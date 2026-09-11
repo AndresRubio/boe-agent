@@ -1,0 +1,93 @@
+# Measurements
+
+All verified against live sources on **2026-09-11**. Recorded so later work does not re-derive them.
+
+## Entity identity
+
+Cruz Roja Española (`Q2866001G`), 2026 YTD: **372 grants, €33,443,097.41** — 74% autonómica, 26% local, 0.02% state. Largest single funder €7.95M.
+
+Those 372 records carry **42 distinct spellings** of one organisation. Names are unusable as keys.
+
+**10% of sampled contract awardees also received grants** in the same period.
+
+## Volumes
+
+BDNS `concesiones` by award year: 2022 `1,129,129` · 2023 `1,151,075` · 2024 `1,204,002` · 2025 `19,692,438` · 2026 YTD `6,358,753`. All-time `29,535,397`. Nothing before 2022.
+
+2025 by month: Jan `2,468,561` · Feb `1,584,529` · Mar `1,519,246` · Apr `766,814` · May `744,851` · Jun `830,316` · Jul `422,375` · Aug `514,429` · Sep `699,262` · Oct `861,341` · Nov `3,203,299` · Dec `6,077,415`.
+
+2025 Q4 `10,142,055` vs 2024 Q4 `431,725` — 23x, same quarter.
+
+2025 supporting streams: `convocatorias` 70,210 · `minimis` 690,899.
+
+Other 2026 YTD streams: `convocatorias` 48,323 · `minimis` 227,519 · `partidospoliticos` 592 · `grandesbeneficiarios` 148,763 (all-time).
+
+Sampled award-day range: **1 to 2,147,632** records. Median ~4,472.
+
+## Publication lag (2,000 January-2026 grants)
+
+min 21 d · max 221 d · **zero published within 20 days**. 31.8% at 8-30 d, 51.8% at 31-90 d, 12.5% at 91-180 d, 4.0% beyond 180 d.
+
+### 2026 truncation
+
+| award month | records | median lag | days since month end |
+|---|---|---|---|
+| 2026-01 | 767,080 | 112 | 223 |
+| 2026-04 | 708,132 | 111 | 134 |
+| 2026-07 | 880,272 | 33 | 42 |
+| 2026-08 | **43,931** | 3 | 11 |
+| 2026-09 | 6,920 | 1 | 0 |
+
+August shows 43,931 where preceding months average ~800,000 — **95% not yet published**. The median lag shrinking toward the present is the truncation signature.
+
+## BOE 5A
+
+~48.7 announcements per publication day -> **~12,200/year**. Mix: 63% formalización, 34% licitación, 2% corrección.
+
+**99.5% state-level** — 436/438 sampled from ministries, zero regional, zero local. Top publishers: Defensa 155, Transportes 57, Transición Ecológica 34.
+
+Templates: awardee root `12` in 156/176, root `5` in 20/176. Heading `Adjudicatarios:` stable in **176/176**.
+
+Awardee NIFs: **96.0% full, 4.0% masked**. Full-NIF prefixes: B 112, A 48, U 4, Q 1, F 1, W 1. Awardees per announcement: 82.4% single, 6.2% multiple (max 13).
+
+## Competition (label-anchored parser, 176 announcements, 456 offer records)
+
+Single-bidder **33.1%** · 2-3 offers 33.3% · 4-9 26.1% · 10+ 7.5%.
+
+By ministry: Sanidad 64.7% (n=17) · Hacienda 56.4% (n=39) · Defensa 49.6% (n=141) · Presidencia 45.5% (n=11) · Ciencia 28.3% (n=46) · Transportes 20.8% (n=53) · Transición Ecológica 13.6% (n=22) · Inclusión 6.2% (n=32) · Interior 6.1% (n=66).
+
+A **10x spread**. Defensa's share is largely legitimate sole-sourcing; small-n figures are indicative only.
+
+> The number-anchored parser gave 45% on the same data. The 12-point error came from silently dropping template B.
+
+## Award route (3,000 2026 convocatorias, regex heuristic)
+
+Direct/nominative share: **ESTADO 34.5% · AUTONOMICA 21.6% · LOCAL 7.8%**. State grants are 4.4x more likely to be direct awards than local ones.
+
+Precision and recall **unmeasured** — this is the one place a model could earn its keep, validated against a hand-labelled sample.
+
+## Taxonomy
+
+`finalidades` — 21 policy areas matching PGE spending categories — with **100% coverage** on 2026 convocatorias: coded sum equals total exactly, both "unknown" buckets empty. Topic classification is a join, not a model output.
+
+Also `actividades` (22 CNAE sections) · `instrumentos` (6) · `regiones` (NUTS tree) · `beneficiarios` (5) · `objetivos` (186) · `reglamentos` (9) · `sectores` (24).
+
+2026 convocatorias by policy area: Cultura 24.1% · Servicios Sociales 18.2% · Educación 13.2% · Otras Prestaciones 10.6% · Otras Económicas 9.4% · Comercio/Turismo/PYMEs 5.4%.
+
+**Counts are not euros.** Sampling Sept 1-11 by amount: Cultura 736 grants/€33.7M · Servicios Sociales 820/€12.8M · Educación 238/€9.0M · **Sanidad 25/€672k · Defensa 0**. Health and defence are funded through budgets and contracts, not subsidies.
+
+## Individual vs organisation
+
+Ordinary day, 1,891 records: **48.7% organisations, 51.3% individuals**. Org NIF prefixes: B 330, G 264, P 241, A 37, F 18, Q 14.
+
+Mega-day 2025-12-01: `finalidad=15` = 2,013,406 records, **100% individuals**, median **€88.50** — the Canarias/Baleares/Ceuta/Melilla resident air-travel discount.
+
+Masking check: 2,622 records over six days, **zero** masked records with organisation-like names in BDNS. In BOE, `Supeim, S.L.` carries `****6112*`.
+
+## Data quality
+
+`BOE-B-2026-29376` declares a selected offer of €28,126.00 against a "highest-cost offer" of €188.51. Internal contradictions exist in the source; per-body error rate is itself a publishable metric.
+
+## Payer identity
+
+BDNS `codigoInvente` NULL in **67.8%** of records; no payer NIF field exists. BOE órgano carries a NIF.
