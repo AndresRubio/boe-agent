@@ -1,0 +1,41 @@
+# Implementation order — post-processing
+
+Runs after the storage units. Each is independently testable.
+
+### P1. Mapping tables
+`tipo_entidad` prefix mapping + curated `Q`/`V` exceptions; buyer -> `dominio_politica`. Published as data.
+**Done when:** `Q2866001G` types as `sin_animo_lucro`; an unmapped buyer yields an explicit unknown, not a null that disappears.
+Spec: [01](01-derivadas.md)
+
+### P2. Arithmetic derivations
+`retraso_publicacion`, `es_ute`, `nombre_preferido`.
+**Done when:** lag distribution reproduces min 21 / max 221 on the 2025 corpus.
+Spec: [01](01-derivadas.md)
+
+### P3. Full-text search
+`spanish` FTS over descriptions, entity names (including every variant), body names. Normalised form indexed beside the raw for mojibake.
+**Done when:** searching `CREU ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` all return `Q2866001G`.
+Spec: [02](02-busqueda.md)
+
+### P4. Labelled evaluation set
+~200 convocatorias hand-labelled, stratified by `nivel1`.
+**Done when:** the set exists, is version-controlled, and per-stratum counts are balanced enough to measure a difference.
+Spec: [03](03-clasificacion.md)
+
+### P5. Award-route classifier v1
+Regex, scored against P4. Precision and recall per class **and per stratum**.
+**Done when:** the error rate is measured. If it differs materially across strata, the 34.5%/7.8% finding is not publishable as-is.
+Spec: [03](03-clasificacion.md)
+
+### P6. Ollama classifier — only if P5 is inadequate
+Evaluated on the same labels. Skipped entirely if the regex suffices.
+Spec: [03](03-clasificacion.md)
+
+### P7. Metric views
+Concentration, timing, composition, contracts, data-quality. Every metric view exposes its own coverage numbers.
+**Done when:** no metric can be rendered without its quarantine / unattributed / unclassified companions.
+Spec: [04](04-metricas.md)
+
+---
+
+P1-P3 complete the queryable store. P4-P5 are what make the award-route finding publishable; skipping them means the most interesting grants number stays unusable. P6 may never be needed.

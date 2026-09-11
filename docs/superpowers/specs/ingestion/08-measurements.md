@@ -64,7 +64,7 @@ A **10x spread**. Defensa's share is largely legitimate sole-sourcing; small-n f
 
 Direct/nominative share: **ESTADO 34.5% · AUTONOMICA 21.6% · LOCAL 7.8%**. State grants are 4.4x more likely to be direct awards than local ones.
 
-Precision and recall **unmeasured** — this is the one place a model could earn its keep, validated against a hand-labelled sample.
+> **Not publishable as-is.** Precision and recall are unmeasured, and the claim is a *difference across `nivel1`* — if the classifier errs differently by stratum, the finding is an artifact. Gated on the labelled evaluation set in [../postproceso/03-clasificacion.md](../postproceso/03-clasificacion.md).
 
 ## Taxonomy
 
@@ -99,6 +99,18 @@ Masking check: 2,622 records over six days, **zero** masked records with organis
 ## Data quality
 
 `BOE-B-2026-29376` declares a selected offer of €28,126.00 against a "highest-cost offer" of €188.51. Internal contradictions exist in the source; per-body error rate is itself a publishable metric.
+
+## Text volume
+
+| Source | Text per unit | |
+|---|---|---|
+| BDNS `descripcion` | 116 chars median, p90 233, **hard-truncated at 255** | a title |
+| BOE 5A `<texto>` | ~2,900 chars median | `<dt>/<dd>` form fields, already columnised |
+| BOE-A via `urlBR` | ~150,000 chars | real prose |
+
+`urlBR` resolves to a BOE id in only **9.7%** of records (582 of 6,000 across 12 days of 2025) and yields **10 distinct dispositions**, two accounting for 505 of 582 references.
+
+**There is no free-text corpus.** See [../postproceso/00-decisions.md](../postproceso/00-decisions.md) decision 19.
 
 ## API query limits
 
