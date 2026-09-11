@@ -12,6 +12,7 @@
 | 8 | **Two unjoinable payer dimensions** — BDNS has no payer NIF, BOE does. No crosswalk. | [05](05-scope-rules.md) |
 | 9 | **No individuals persisted**, including in L0. | [05](05-scope-rules.md) |
 | 10 | **The individual/organisation rule differs per source.** | [05](05-scope-rules.md) |
+| 21 | **Postgres work queue plus cron.** No Temporal, no DBOS. | [09](09-orquestacion.md) |
 
 ## What the system is
 

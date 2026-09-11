@@ -17,6 +17,7 @@ Storage schema (step 2) and everything downstream are out of scope here.
 | [06-validation.md](06-validation.md) | Invariants, quarantine, the three HTTP-200 failure modes |
 | [07-layers.md](07-layers.md) | L0/L1/L2 contract and versioning |
 | [08-measurements.md](08-measurements.md) | Evidence. All verified live 2026-09-11. |
+| [09-orquestacion.md](09-orquestacion.md) | Work queue and scheduling — why no Temporal or DBOS |
 
 Every number in this set was measured against the live sources. Estimates are marked as such.
 
