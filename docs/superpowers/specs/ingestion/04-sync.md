@@ -53,6 +53,12 @@ Time-series views by award date must render recent incomplete months in a visual
 
 **Dormant at the 2025-only seed.** 2025 is settled; nothing to annotate until 2026 is added.
 
+## Query scoping
+
+**Day-scoped only.** A single filtered count over a full year can exceed a 300-second timeout and fail outright (`finalidad=15` over 2025 failed five attempts). Day-scoped counts stay answerable.
+
+Count probes need generous timeouts and retry, and a failed probe is an explicit error state that aborts the run for that day — never a zero.
+
 ## Request discipline
 
 Real `User-Agent`, self-imposed concurrency 2-4, exponential backoff. No rate limit is documented, which is not permission.

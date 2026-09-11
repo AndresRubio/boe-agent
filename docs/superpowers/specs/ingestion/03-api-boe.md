@@ -38,7 +38,7 @@ The heading `Adjudicatarios:` was present in **176/176** announcements while the
 
 > A number-based parser silently dropped **11.4%** of announcements — including a **€4.9M award to CLECE SEGURIDAD S.A.** — and reported a single-bidder rate of 45% where the correct figure is 33.1%. It raised no error and logged nothing.
 
-Awardee count equals selected-offer-value count in every observed bucket, so positional pairing of the two lists is safe. Assert it ([06](06-validation.md)).
+**Pair on the lot number, never on position.** Lot numbering is sparse and zero-padded — `12.01, 12.02, 12.03, 12.04, 12.05, 12.08, 12.11 …` — and the numeric suffix equals the lot number (`12.08` is Lote 08). Awardee and value lists happen to skip the same lots, so positional pairing works today, but a single omission on one side would silently attach an awardee to another lot's amount. Extract the lot number and join on it. Assert that counts match ([06](06-validation.md)).
 
 ## Time boundary
 

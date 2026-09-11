@@ -20,6 +20,8 @@ Violation means **quarantine**, never best-effort admission.
 | re-paged day count **==** count-ledger probe | BDNS |
 | per-entity totals reconcile against `grandesbeneficiarios` | BDNS |
 | `advertencia` field present on paged responses | BDNS |
+| **a failed count is never folded into a sum** — it is an explicit error state, not a zero | both |
+| `finalidad` coverage on ingested concesiones is 100% | BDNS |
 
 ## Differential filter tests in CI
 
@@ -29,6 +31,12 @@ Every filter parameter, every run: **a bogus value must return 0, and a valid va
 - `grandesbeneficiarios?ejercicio=2026` vs `=2025` -> both 148,763, identical to unfiltered — **fails**
 
 This is the only mechanism that catches a filter silently ceasing to filter.
+
+### Why the failed-count invariant exists
+
+Summing 2025 concesiones across all 21 `finalidad` values gave "62.99% uncoded". The largest slice had timed out and been treated as absent. The true figure is **0.000% uncoded**.
+
+Same failure family as the other three: a silent failure producing a confident, wrong number. Treat an unanswered request as an error that aborts the aggregate, never as a zero.
 
 ## Quarantine store
 

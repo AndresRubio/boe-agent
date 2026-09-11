@@ -68,7 +68,19 @@ Precision and recall **unmeasured** — this is the one place a model could earn
 
 ## Taxonomy
 
-`finalidades` — 21 policy areas matching PGE spending categories — with **100% coverage** on 2026 convocatorias: coded sum equals total exactly, both "unknown" buckets empty. Topic classification is a join, not a model output.
+`finalidades` — 21 policy areas matching PGE spending categories.
+
+**100% coverage, verified on both entities:**
+- 2026 *convocatorias*: coded sum equals total exactly; both "unknown" buckets (19, 21) empty.
+- 2025 *concesiones*: 19,692,438 coded vs 19,692,438 total — **0 uncoded (0.000%)**. Coverage holds even for concessions under calls published years earlier (a 2025 concession under `conv.2008` is coded).
+
+Topic classification is a join against an official taxonomy, not a model output.
+
+**`finalidad=15` (SUBVENCIONES AL TRANSPORTE) is 12,403,428 records — 63.0% of all 2025 grants.** Nov (2,655,279) + Dec (4,498,982) alone account for the Q4 anomaly. The slice sampled 100% individual beneficiaries at median EUR 88.50, so decision 9 discards essentially all of it.
+
+Other large 2025 slices: agricultura/pesca 2,555,645 (PAC) · educación 1,668,750 · comercio/turismo/PYMEs 598,511 · cultura 461,317 · servicios sociales 331,614 · defensa 1,287.
+
+**L1 volume estimate:** ~7.3M records survive the transport exclusion; roughly half the remainder are individuals in other categories, so L1 lands near **3-4M rows** (to be confirmed at backfill).
 
 Also `actividades` (22 CNAE sections) · `instrumentos` (6) · `regiones` (NUTS tree) · `beneficiarios` (5) · `objetivos` (186) · `reglamentos` (9) · `sectores` (24).
 
@@ -87,6 +99,12 @@ Masking check: 2,622 records over six days, **zero** masked records with organis
 ## Data quality
 
 `BOE-B-2026-29376` declares a selected offer of €28,126.00 against a "highest-cost offer" of €188.51. Internal contradictions exist in the source; per-body error rate is itself a publishable metric.
+
+## API query limits
+
+`finalidad=15` over the full 2025 year **failed five attempts at a 300-second timeout** — not slow, unanswerable. The same count succeeds month by month.
+
+Year-scope aggregates are unreliable. Day-scoped queries are not. Every aggregate must be computed from our own store, never asked of the API at query time.
 
 ## Payer identity
 
