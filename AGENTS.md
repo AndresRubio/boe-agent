@@ -15,10 +15,12 @@ covers all three administrative tiers. Keep them in separate tables and separate
 counts.
 
 **Current state:** phase 1 is built — HTTP client, migration runner, BDNS source
-module, and the eight taxonomy dimension tables — plus unit 2 of the ingestion
-order: fetch + L0 for a single BDNS day (`db/l0.py`, `l0_paginas`). Grant records
-now reach disk, as organisations only. Nothing is parsed to L1 yet, there is no
-count ledger, and no contract has been touched.
+module, and the eight taxonomy dimension tables — plus units 2 and 3 of the
+ingestion order: fetch + L0 for a single BDNS day (`db/l0.py`, `l0_paginas`),
+and a count ledger and day sweep (`db/conteos.py`, `conteos_dia`; `barrido.py`).
+Grant records now reach disk, as organisations only, and a swept day's coverage
+is either current or explicitly flagged unreconciled — never silently stale.
+Nothing is parsed to L1 yet, and no contract has been touched.
 
 ## Commands
 
@@ -29,6 +31,7 @@ uv run pytest tests/test_bdns.py -v       # one file
 uv run pytest tests/test_http.py::TestBloqueoWAF::test_html_con_200_no_es_dato   # one test
 uv run pytest -m red                      # live API tests — hits a public government service
 uv run python -m boe_agent.db.taxonomias  # apply migrations, then load the 8 taxonomies
+uv run python -m boe_agent.barrido 2026-09-01 2026-09-12   # apply migrations, then sweep a day range (count ledger)
 ```
 
 ### Gherkin scenarios
@@ -64,12 +67,22 @@ loader or anything else that talks to this database.
 
 ## The thing that shapes everything
 
-**The BDNS API has three distinct failure modes that all return HTTP 200:**
+**The BDNS API has five known ways of not giving a clean, expected answer:**
 
-1. A WAF block arrives as a latin-1 HTML page titled *"Página Rechazada"*.
+1. A WAF block arrives as a latin-1 HTML page titled *"Página Rechazada"* — HTTP 200.
 2. An unrecognised query parameter is **silently dropped** and the full
-   unfiltered table comes back. `ZZZbogus=1` returns the same count as no filter.
+   unfiltered table comes back — HTTP 200. `ZZZbogus=1` returns the same count as no filter.
 3. Error bodies are latin-1 where success bodies are UTF-8.
+4. A `204 No Content` with an empty body — a success status, so
+   `raise_for_status()` never fires; invariant 4 arriving in a success
+   costume. `http.py`'s `_get_json_una_vez` has a rung for it, keyed on the
+   stripped body, that raises `RespuestaInvalida` naming the status code.
+5. **An impossible date does not error.** `fechaDesde=fechaHasta=32/13/2025`
+   returns HTTP 200 with 7 records, all dated 2026-02-01: month 13 and day 32
+   silently roll forward to a real day. Found by unit 3's spike (2026-09-12,
+   `PROGRESS.md` §12) — the first code in this project to build dates by
+   arithmetic instead of reading them from a fixture. This is why
+   `bdns.contar_dia` takes a `date`, never a string assembled by hand.
 
 Two rules follow, and most of the code exists to enforce them:
 

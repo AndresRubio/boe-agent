@@ -1,0 +1,747 @@
+"""Tests del libro de conteos (`conteos_dia`): las restricciones CHECK que
+protegen sus invariantes, y el módulo que las envuelve.
+
+Sigue el patrón de `tests/test_l0.py`: donde el criterio es "una guarda
+existe", el test comprueba que la guarda *rechaza*, no solo que el camino
+feliz pasa, y hay un test de completitud que le pregunta a `pg_constraint`
+en vez de mantener una segunda lista a mano.
+
+Ronda de correcciones 1 (revisión: `.superpowers/sdd/unidad-3-conteos/
+revision-tarea-1.md`): añade `error_accion`, `ACCION_VACIA`, el CHECK de
+coherencia entre `accion` y el par de columnas de error, el CHECK de
+formato de `ventana`, arregla `ventanas_no_verificadas_desde` para que un
+`fallo` no cuente como verificación, y sustituye tres tests que pasaban
+sin comprobar lo que decían comprobar."""
+
+import re
+from datetime import datetime, timezone
+
+import psycopg
+import pytest
+
+from boe_agent.db import conteos
+from boe_agent.db.conteos import (
+    ACCION_FALLO,
+    ACCION_INGERIDA,
+    ACCION_REPAGINADA,
+    ACCION_SIN_CAMBIOS,
+    ACCION_VACIA,
+    ObservacionIncoherente,
+    registrar_observacion,
+    ultima_observacion,
+    ventanas_no_verificadas_desde,
+)
+from boe_agent.db.l0 import FUENTE_BDNS
+from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from boe_agent.errores import ErrorIngesta
+from boe_agent.fuentes import bdns
+
+ENDPOINT = bdns.ENDPOINT_CONCESIONES
+
+
+@pytest.fixture
+def conn(conexion_bd):
+    """Conexión con las migraciones aplicadas (0001..0006)."""
+    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
+    return conexion_bd
+
+
+def _filas(conn) -> list[dict]:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT fuente, endpoint, ventana, observado_en, total_elements, "
+            "error, error_accion, accion FROM conteos_dia "
+            "ORDER BY ventana, observado_en, id"
+        )
+        columnas = [d.name for d in cur.description]
+        return [dict(zip(columnas, fila, strict=True)) for fila in cur.fetchall()]
+
+
+@pytest.mark.db
+class TestRegistrarObservacion:
+    def test_registra_un_conteo_con_su_accion(self, conn):
+        registrar_observacion(
+            conn, ventana="2026-09-03", accion=ACCION_INGERIDA, total_elements=291
+        )
+        conn.commit()
+
+        (fila,) = _filas(conn)
+        assert fila["fuente"] == FUENTE_BDNS
+        assert fila["endpoint"] == ENDPOINT
+        assert fila["ventana"] == "2026-09-03"
+        assert fila["total_elements"] == 291
+        assert fila["error"] is None
+        assert fila["error_accion"] is None
+        assert fila["accion"] == ACCION_INGERIDA
+        assert fila["observado_en"] is not None
+
+    def test_registra_un_fallo_de_sonda_sin_conteo(self, conn):
+        """Criterio 3: una sonda que falla no se convierte en un conteo,
+        pero sí deja constancia -- con `error` relleno y `total_elements`
+        vacío -- de que se intentó."""
+        registrar_observacion(
+            conn, ventana="2026-09-03", accion=ACCION_FALLO, error="timeout"
+        )
+        conn.commit()
+
+        (fila,) = _filas(conn)
+        assert fila["total_elements"] is None
+        assert fila["error"] == "timeout"
+        assert fila["error_accion"] is None
+        assert fila["accion"] == ACCION_FALLO
+
+    def test_registra_un_fallo_de_repaginado_conservando_el_conteo_de_la_sonda(
+        self, conn
+    ):
+        """El caso que motivó separar `error` de `error_accion` (revisión,
+        hallazgo I2): la sonda funcionó y declaró un número, pero lo que
+        el barrido hizo después -- el re-paginado -- se cayó. Ese día es
+        justo el que PLAN.md señala como el interesante para la historia
+        de conteos ("a day's count moved... eight days after the award
+        date"), y con `error_accion` aparte no hay que elegir entre
+        guardar el conteo o guardar el diagnóstico."""
+        registrar_observacion(
+            conn,
+            ventana="2026-09-03",
+            accion=ACCION_FALLO,
+            total_elements=600,
+            error_accion="CoberturaIrreconciliable tras un re-paginado",
+        )
+        conn.commit()
+
+        (fila,) = _filas(conn)
+        assert fila["total_elements"] == 600
+        assert fila["error"] is None
+        assert fila["error_accion"] == "CoberturaIrreconciliable tras un re-paginado"
+        assert fila["accion"] == ACCION_FALLO
+
+    def test_registra_un_dia_confirmado_vacio(self, conn):
+        """`ACCION_VACIA`: el único sitio de todo el sistema donde un día
+        que la fuente declara vacío puede quedar registrado -- ver el
+        comentario de `0006_conteos_dia.sql` sobre por qué `l0_paginas` no
+        puede representarlo."""
+        registrar_observacion(
+            conn,
+            ventana="2026-09-03",
+            accion=ACCION_VACIA,
+            error="bdns.VentanaVacia: totalElements=0",
+        )
+        conn.commit()
+
+        (fila,) = _filas(conn)
+        assert fila["total_elements"] is None
+        assert fila["error"] == "bdns.VentanaVacia: totalElements=0"
+        assert fila["accion"] == ACCION_VACIA
+
+    def test_admite_fuente_y_endpoint_explicitos(self, conn):
+        registrar_observacion(
+            conn,
+            ventana="2026-09-03",
+            accion=ACCION_INGERIDA,
+            total_elements=1,
+            fuente="otra_fuente",
+            endpoint="otro/endpoint",
+        )
+        conn.commit()
+
+        (fila,) = _filas(conn)
+        assert fila["fuente"] == "otra_fuente"
+        assert fila["endpoint"] == "otro/endpoint"
+
+    def test_conteo_y_error_a_la_vez_se_rechaza(self, conn):
+        """`conteos_dia_conteo_xor_error`, ahora inequívocamente sobre la
+        SONDA. Sube crudo: quien decide si la sonda tuvo éxito o falló es
+        siempre quien llama, nunca la fuente."""
+        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
+            registrar_observacion(
+                conn,
+                ventana="2026-09-03",
+                accion=ACCION_FALLO,
+                total_elements=5,
+                error="algo",
+            )
+        assert not isinstance(excinfo.value, ErrorIngesta)
+        conn.rollback()
+        assert _filas(conn) == []
+
+    def test_ni_conteo_ni_error_se_rechaza(self, conn):
+        """La otra mitad del xor: una fila que no afirme ni un conteo ni
+        un fallo de sonda no describe ninguna sonda real."""
+        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
+            registrar_observacion(conn, ventana="2026-09-03", accion=ACCION_SIN_CAMBIOS)
+        assert not isinstance(excinfo.value, ErrorIngesta)
+        conn.rollback()
+        assert _filas(conn) == []
+
+    def test_un_total_elements_cero_se_rechaza_estructuralmente(self, conn):
+        """Criterio 4, a través del módulo: un 0 nunca se guarda como
+        conteo. Ver `test_la_bd_rechaza_un_cero_sin_pasar_por_el_modulo`
+        más abajo, que comprueba lo mismo sin pasar por
+        `registrar_observacion` -- éste no distinguiría un CHECK de un
+        `if` de Python; aquél sí."""
+        with pytest.raises(ObservacionIncoherente):
+            registrar_observacion(
+                conn, ventana="2026-09-03", accion=ACCION_INGERIDA, total_elements=0
+            )
+        conn.rollback()
+        assert _filas(conn) == []
+
+    def test_un_total_elements_negativo_tambien_se_rechaza(self, conn):
+        with pytest.raises(ObservacionIncoherente):
+            registrar_observacion(
+                conn, ventana="2026-09-03", accion=ACCION_INGERIDA, total_elements=-1
+            )
+        conn.rollback()
+
+    def test_la_bd_rechaza_un_cero_sin_pasar_por_el_modulo(self, conn):
+        """Revisión, hallazgo I1. El criterio 4 dice "a database CHECK,
+        not a code path": un test que solo llame a `registrar_observacion`
+        no distingue las dos cosas, porque una excepción de Python la
+        levanta igual de bien un `if` que un CHECK -- y de hecho lo hacía:
+        la mutación que movió la guarda a Python dejaba los 20 tests de
+        antes en verde. Un INSERT directo, que rodea el módulo por
+        completo, es el único que exige que sea la COLUMNA la que no pueda
+        contener un 0, no la función."""
+        with pytest.raises(psycopg.errors.CheckViolation):
+            conn.execute(
+                "INSERT INTO conteos_dia "
+                "(fuente, endpoint, ventana, total_elements, accion) "
+                "VALUES ('bdns', 'x', '2026-09-03', 0, 'ingerida')"
+            )
+        conn.rollback()
+        assert _filas(conn) == []
+
+    def test_una_accion_fuera_del_conjunto_cerrado_se_rechaza(self, conn):
+        """`conteos_dia_accion_valida`. Sube cruda: una `accion` inventada
+        es un fallo de quien llama (el barrido), no algo que haya dicho la
+        fuente."""
+        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
+            registrar_observacion(
+                conn, ventana="2026-09-03", accion="bogus", total_elements=5
+            )
+        assert not isinstance(excinfo.value, ErrorIngesta)
+        conn.rollback()
+        assert _filas(conn) == []
+
+    def test_accion_valida_acepta_exactamente_ACCIONES(self, conn):
+        """Revisión, hallazgo I3. `ACCIONES` y el CHECK de SQL son dos
+        listas del mismo conjunto cerrado que podían envejecer por
+        separado sin que nada se pusiera rojo -- el docstring del módulo
+        promete que no, y nada lo sostenía. Se le pregunta a
+        `pg_get_constraintdef` en vez de fiarse de la promesa, igual que
+        el test de completitud le pregunta a `pg_constraint`."""
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                "WHERE conname = 'conteos_dia_accion_valida'"
+            )
+            (definicion,) = cur.fetchone()
+        assert set(re.findall(r"'([^']+)'", definicion)) == set(conteos.ACCIONES)
+
+    def test_las_cinco_acciones_del_conjunto_cerrado_se_aceptan(self, conn):
+        registrar_observacion(
+            conn, ventana="2026-01-01", accion=ACCION_INGERIDA, total_elements=10
+        )
+        registrar_observacion(
+            conn, ventana="2026-01-02", accion=ACCION_REPAGINADA, total_elements=10
+        )
+        registrar_observacion(
+            conn, ventana="2026-01-03", accion=ACCION_SIN_CAMBIOS, total_elements=10
+        )
+        registrar_observacion(
+            conn, ventana="2026-01-04", accion=ACCION_VACIA, error="vacío confirmado"
+        )
+        registrar_observacion(conn, ventana="2026-01-05", accion=ACCION_FALLO, error="x")
+        conn.commit()
+        assert len(_filas(conn)) == 5
+
+    def test_dos_observaciones_del_mismo_instante_violan_el_grano(self, conn):
+        """`conteos_dia_grano`. No es un CHECK -- es UNIQUE -- así que
+        sube cruda por el mismo motivo que en `l0.py`: sería la misma
+        sonda escrita dos veces, algo que arreglar, no que informar."""
+        instante = datetime(2026, 9, 3, 12, 0, 0, tzinfo=timezone.utc)
+        registrar_observacion(
+            conn,
+            ventana="2026-09-03",
+            accion=ACCION_INGERIDA,
+            total_elements=1,
+            observado_en=instante,
+        )
+        conn.commit()
+
+        with pytest.raises(psycopg.errors.UniqueViolation) as excinfo:
+            registrar_observacion(
+                conn,
+                ventana="2026-09-03",
+                accion=ACCION_REPAGINADA,
+                total_elements=2,
+                observado_en=instante,
+            )
+        assert not isinstance(excinfo.value, ErrorIngesta)
+        conn.rollback()
+        (fila,) = _filas(conn)
+        assert fila["total_elements"] == 1
+
+    def test_autocommit_true_se_rechaza(self, conn):
+        conn.rollback()
+        conn.autocommit = True
+        try:
+            with pytest.raises(ValueError):
+                registrar_observacion(
+                    conn,
+                    ventana="2026-09-03",
+                    accion=ACCION_INGERIDA,
+                    total_elements=1,
+                )
+        finally:
+            conn.autocommit = False
+
+    def test_tras_un_rechazo_hace_falta_rollback_antes_de_seguir_escribiendo(
+        self, conn
+    ):
+        """Revisión, hallazgo I4: el contrato de la transacción abortada.
+        `registrar_observacion` no hace `rollback()` -- es del llamante --
+        así que tras una `ObservacionIncoherente` la conexión queda en
+        `InFailedSqlTransaction` hasta que el llamante la deshaga. Sin este
+        `rollback()`, ni el conteo (rechazado) ni el fallo que lo describe
+        se pueden escribir, y el día con la anomalía se queda sin ninguna
+        constancia -- el criterio 5 al revés. Este test fija la secuencia
+        correcta como comportamiento, no solo como docstring."""
+        with pytest.raises(ObservacionIncoherente):
+            registrar_observacion(
+                conn, ventana="2026-09-03", accion=ACCION_INGERIDA, total_elements=0
+            )
+
+        with pytest.raises(psycopg.errors.InFailedSqlTransaction):
+            registrar_observacion(
+                conn, ventana="2026-09-03", accion=ACCION_FALLO, error="conteo inválido"
+            )
+        conn.rollback()
+
+        registrar_observacion(
+            conn, ventana="2026-09-03", accion=ACCION_FALLO, error="conteo inválido"
+        )
+        conn.commit()
+
+        (fila,) = _filas(conn)
+        assert fila["accion"] == ACCION_FALLO
+        assert fila["error"] == "conteo inválido"
+
+    def test_toda_restriccion_check_de_la_tabla_esta_clasificada(self, conn):
+        """El mismo recurso que `test_l0.py`: preguntarle al catálogo de
+        Postgres por los CHECK que tiene de verdad `conteos_dia`, en vez de
+        comparar dos listas escritas a mano que podrían envejecer juntas."""
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT conname FROM pg_constraint "
+                "WHERE conrelid = to_regclass('conteos_dia') AND contype = 'c'"
+            )
+            en_la_tabla = {fila[0] for fila in cur.fetchall()}
+
+        clasificadas = conteos._CHECKS_DE_LA_FUENTE | conteos._CHECKS_DE_ESTE_CODIGO
+
+        assert en_la_tabla, "la tabla debería tener restricciones CHECK"
+        assert en_la_tabla == clasificadas, (
+            "hay restricciones CHECK sin clasificar (o clasificadas y ya "
+            f"inexistentes): {en_la_tabla ^ clasificadas}"
+        )
+        assert not (conteos._CHECKS_DE_LA_FUENTE & conteos._CHECKS_DE_ESTE_CODIGO)
+
+
+@pytest.mark.db
+class TestAccionCoherente:
+    """`conteos_dia_accion_coherente`: cada una de las **cinco acciones**,
+    aceptada donde debe y rechazada donde no. Revisión, hallazgo I2: el
+    CHECK propuesto en la revisión cubría solo 'fallo'; el coordinador lo
+    hizo total sobre las cinco acciones, y esta clase pincha cada una por
+    separado para que una futura edición no vuelva a dejar ninguna sin
+    cubrir.
+
+    Ojo a cómo está escrito el CHECK, porque el comentario de la
+    migración dice "un `CASE` con las cinco ramas" y no lo es (revisión de
+    rama, hallazgo m2): son **tres arms** -- `WHEN 'fallo'`, `WHEN
+    'vacia'` y un `ELSE` que cubre las tres acciones de éxito a la vez.
+    Es total y hoy correcto, pero el `ELSE` es un valor por defecto
+    silencioso: una sexta acción futura quedaría clasificada como patrón
+    de éxito sin que nada se pusiera rojo. La migración está aplicada y su
+    checksum la congela, comentario incluido, así que el aviso vive aquí:
+    quien añada una acción tiene que añadirle su arm en una migración
+    nueva, no fiarse del `ELSE`."""
+
+    def _constraint_de(self, excinfo) -> str:
+        return excinfo.value.diag.constraint_name
+
+    # --- Las tres acciones de éxito (mismo arm del CASE: ELSE) ---
+
+    def test_ingerida_con_error_relleno_se_rechaza(self, conn):
+        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
+            registrar_observacion(
+                conn,
+                ventana="2026-09-03",
+                accion=ACCION_INGERIDA,
+                error="no debería llevar esto",
+            )
+        assert self._constraint_de(excinfo) == "conteos_dia_accion_coherente"
+        conn.rollback()
+
+    def test_sin_cambios_con_error_relleno_se_rechaza(self, conn):
+        """Una fila `accion='sin_cambios'` con `error` relleno era
+        aceptada antes de este CHECK (revisión, EJECUTADA en I2): dos
+        codificaciones de "esto falló" que podían discrepar."""
+        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
+            registrar_observacion(
+                conn, ventana="2026-09-03", accion=ACCION_SIN_CAMBIOS, error="algo"
+            )
+        assert self._constraint_de(excinfo) == "conteos_dia_accion_coherente"
+        conn.rollback()
+
+    def test_repaginada_con_error_accion_relleno_se_rechaza(self, conn):
+        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
+            registrar_observacion(
+                conn,
+                ventana="2026-09-03",
+                accion=ACCION_REPAGINADA,
+                total_elements=10,
+                error_accion="no debería llevar esto",
+            )
+        assert self._constraint_de(excinfo) == "conteos_dia_accion_coherente"
+        conn.rollback()
+
+    # --- 'vacia' ---
+
+    def test_vacia_sin_error_se_rechaza(self, conn):
+        """`accion='vacia'` sin ningún `error` no dice por qué se declaró
+        vacía la ventana -- y, por el xor, no puede llevar `total_elements`
+        tampoco: sin `error` no hay ningún dato en la fila."""
+        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
+            registrar_observacion(conn, ventana="2026-09-03", accion=ACCION_VACIA)
+        assert self._constraint_de(excinfo) == "conteos_dia_accion_coherente"
+        conn.rollback()
+
+    def test_vacia_con_error_accion_relleno_se_rechaza(self, conn):
+        """Un día vacío confirmado no involucra ningún re-paginado, así
+        que no puede llevar un diagnóstico de `error_accion`."""
+        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
+            registrar_observacion(
+                conn,
+                ventana="2026-09-03",
+                accion=ACCION_VACIA,
+                error="vacío confirmado",
+                error_accion="esto no debería estar aquí",
+            )
+        assert self._constraint_de(excinfo) == "conteos_dia_accion_coherente"
+        conn.rollback()
+
+    # --- 'fallo' ---
+
+    def test_fallo_sin_ningun_diagnostico_se_rechaza(self, conn):
+        """`accion='fallo'` sin `error` ni `error_accion` no dice qué
+        falló -- era exactamente la otra fila contradictoria que la
+        revisión demostró aceptada (`accion='fallo', total_elements=99,
+        error=NULL`)."""
+        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
+            registrar_observacion(
+                conn, ventana="2026-09-03", accion=ACCION_FALLO, total_elements=99
+            )
+        assert self._constraint_de(excinfo) == "conteos_dia_accion_coherente"
+        conn.rollback()
+
+    def test_fallo_con_error_de_sonda_se_acepta(self, conn):
+        registrar_observacion(
+            conn, ventana="2026-09-03", accion=ACCION_FALLO, error="timeout"
+        )
+        conn.commit()
+        assert len(_filas(conn)) == 1
+
+    def test_fallo_con_error_accion_y_conteo_de_sonda_se_acepta(self, conn):
+        """El caso sonda-OK/re-paginado-caído: se acepta, y con él el
+        conteo de la sonda sobrevive."""
+        registrar_observacion(
+            conn,
+            ventana="2026-09-03",
+            accion=ACCION_FALLO,
+            total_elements=600,
+            error_accion="timeout al repaginar",
+        )
+        conn.commit()
+        assert len(_filas(conn)) == 1
+
+
+@pytest.mark.db
+class TestVentanaEsIso:
+    """`conteos_dia_ventana_es_iso` (revisión, hallazgo I5)."""
+
+    @pytest.mark.parametrize("ventana", ["no soy una fecha", "01/02/2026", "", "2026-9-3"])
+    def test_una_ventana_mal_formada_se_rechaza(self, conn, ventana):
+        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
+            registrar_observacion(
+                conn, ventana=ventana, accion=ACCION_INGERIDA, total_elements=1
+            )
+        assert excinfo.value.diag.constraint_name == "conteos_dia_ventana_es_iso"
+        assert not isinstance(excinfo.value, ErrorIngesta)
+        conn.rollback()
+
+    def test_una_ventana_iso_se_acepta(self, conn):
+        registrar_observacion(
+            conn, ventana="2026-09-03", accion=ACCION_INGERIDA, total_elements=1
+        )
+        conn.commit()
+        assert len(_filas(conn)) == 1
+
+
+@pytest.mark.db
+class TestErroresNoVacios:
+    """m7: un `error`/`error_accion` de cadena vacía no distingue nada."""
+
+    def test_error_vacio_se_rechaza(self, conn):
+        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
+            registrar_observacion(conn, ventana="2026-09-03", accion=ACCION_FALLO, error="")
+        assert excinfo.value.diag.constraint_name == "conteos_dia_error_no_vacio"
+        conn.rollback()
+
+    def test_error_accion_vacio_se_rechaza(self, conn):
+        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
+            registrar_observacion(
+                conn,
+                ventana="2026-09-03",
+                accion=ACCION_FALLO,
+                total_elements=10,
+                error_accion="",
+            )
+        assert excinfo.value.diag.constraint_name == "conteos_dia_error_accion_no_vacio"
+        conn.rollback()
+
+
+@pytest.mark.db
+class TestUltimaObservacion:
+    def test_ninguna_observacion_devuelve_none(self, conn):
+        """Criterio 6: una ventana nunca vista tiene que distinguirse de
+        una vista y sin cambios, y `None` es esa distinción."""
+        assert ultima_observacion(conn, ventana="2026-09-03") is None
+
+    def test_devuelve_la_mas_reciente(self, conn):
+        registrar_observacion(
+            conn,
+            ventana="2026-09-03",
+            accion=ACCION_INGERIDA,
+            total_elements=291,
+            observado_en=datetime(2026, 9, 3, 8, 0, tzinfo=timezone.utc),
+        )
+        conn.commit()
+        registrar_observacion(
+            conn,
+            ventana="2026-09-03",
+            accion=ACCION_REPAGINADA,
+            total_elements=300,
+            observado_en=datetime(2026, 9, 3, 20, 0, tzinfo=timezone.utc),
+        )
+        conn.commit()
+
+        ultima = ultima_observacion(conn, ventana="2026-09-03")
+        assert ultima["accion"] == ACCION_REPAGINADA
+        assert ultima["total_elements"] == 300
+
+    def test_distingue_ingerida_de_sin_cambios(self, conn):
+        """Criterio 6, la mitad que faltaba (revisión, m6): un día
+        "ingerido" y un día "sin cambios" tienen que distinguirse al
+        leerlos de vuelta, no solo al escribirlos."""
+        registrar_observacion(
+            conn, ventana="2026-09-03", accion=ACCION_INGERIDA, total_elements=291
+        )
+        conn.commit()
+        assert ultima_observacion(conn, ventana="2026-09-03")["accion"] == ACCION_INGERIDA
+
+        # Sin `observado_en` explícito, igual que la primera: cada
+        # `commit()` cierra la transacción anterior, así que el `now()` de
+        # este segundo INSERT cae en una transacción nueva y posterior a
+        # la del primero -- fecharla a mano con una fecha pasada sería el
+        # mismo error que I5 existe para cazar en `ventana`.
+        registrar_observacion(
+            conn, ventana="2026-09-03", accion=ACCION_SIN_CAMBIOS, total_elements=291
+        )
+        conn.commit()
+        assert (
+            ultima_observacion(conn, ventana="2026-09-03")["accion"] == ACCION_SIN_CAMBIOS
+        )
+
+    def test_no_mezcla_ventanas_ni_endpoints_ni_fuentes(self, conn):
+        registrar_observacion(
+            conn, ventana="2026-09-03", accion=ACCION_INGERIDA, total_elements=1
+        )
+        conn.commit()
+
+        assert ultima_observacion(conn, ventana="2026-09-04") is None
+        assert (
+            ultima_observacion(conn, ventana="2026-09-03", endpoint="otro/endpoint")
+            is None
+        )
+        assert (
+            ultima_observacion(conn, ventana="2026-09-03", fuente="otra_fuente") is None
+        )
+
+    def test_la_observacion_se_fecha_en_el_instante_en_que_se_hace(self, conn):
+        """Revisión, hallazgo I6. `assert fila["observado_en"] is not
+        None` no puede fallar -- la columna es NOT NULL --, así que no
+        comprueba lo que el criterio 5 pide ("with its timestamp"): que la
+        marca sea la de AHORA, no una fecha cualquiera fabricada por un
+        `COALESCE` roto. Se acota contra el reloj de la propia base de
+        datos, el único punto de comparación que lo distingue."""
+        (antes,) = conn.execute("SELECT now()").fetchone()
+        registrar_observacion(
+            conn, ventana="2026-09-03", accion=ACCION_INGERIDA, total_elements=291
+        )
+        conn.commit()
+
+        fila = ultima_observacion(conn, ventana="2026-09-03")
+        # now() es el instante de inicio de la transacción; la del INSERT
+        # y la del SELECT de arriba son la misma transacción salvo que se
+        # haga un commit de por medio, así que tienen que coincidir.
+        assert fila["observado_en"] == antes
+
+
+@pytest.mark.db
+class TestVentanasNoVerificadasDesde:
+    def test_una_ventana_nunca_vista_no_aparece(self, conn):
+        """`ventanas_no_verificadas_desde` solo conoce lo que ya está en
+        el libro: "nunca vista" es trabajo del barrido comparando su rango
+        explícito contra `l0.cobertura()`, no de esta función."""
+        assert (
+            ventanas_no_verificadas_desde(conn, antes_de=datetime.now(timezone.utc))
+            == []
+        )
+
+    def test_una_ventana_comprobada_hace_tiempo_aparece(self, conn):
+        registrar_observacion(
+            conn,
+            ventana="2026-01-01",
+            accion=ACCION_SIN_CAMBIOS,
+            total_elements=10,
+            observado_en=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        )
+        conn.commit()
+
+        corte = datetime(2026, 6, 1, tzinfo=timezone.utc)
+        assert ventanas_no_verificadas_desde(conn, antes_de=corte) == ["2026-01-01"]
+
+    def test_una_ventana_comprobada_despues_del_corte_no_aparece(self, conn):
+        registrar_observacion(
+            conn,
+            ventana="2026-06-15",
+            accion=ACCION_SIN_CAMBIOS,
+            total_elements=10,
+            observado_en=datetime(2026, 6, 15, tzinfo=timezone.utc),
+        )
+        conn.commit()
+
+        corte = datetime(2026, 6, 1, tzinfo=timezone.utc)
+        assert ventanas_no_verificadas_desde(conn, antes_de=corte) == []
+
+    def test_usa_la_observacion_mas_reciente_de_cada_ventana(self, conn):
+        """Una ventana con una observación vieja y otra reciente no debe
+        salir como pendiente: cuenta la última vez que se miró, no la
+        primera -- el mismo criterio que `ultima_observacion`, aplicado a
+        un lote."""
+        registrar_observacion(
+            conn,
+            ventana="2026-01-01",
+            accion=ACCION_INGERIDA,
+            total_elements=5,
+            observado_en=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        )
+        conn.commit()
+        registrar_observacion(
+            conn,
+            ventana="2026-01-01",
+            accion=ACCION_SIN_CAMBIOS,
+            total_elements=5,
+            observado_en=datetime(2026, 6, 15, tzinfo=timezone.utc),
+        )
+        conn.commit()
+
+        corte = datetime(2026, 6, 1, tzinfo=timezone.utc)
+        assert ventanas_no_verificadas_desde(conn, antes_de=corte) == []
+
+    def test_no_mezcla_fuentes_ni_endpoints(self, conn):
+        registrar_observacion(
+            conn,
+            ventana="2026-01-01",
+            accion=ACCION_SIN_CAMBIOS,
+            total_elements=5,
+            observado_en=datetime(2026, 1, 1, tzinfo=timezone.utc),
+            fuente="otra_fuente",
+        )
+        conn.commit()
+
+        corte = datetime(2026, 6, 1, tzinfo=timezone.utc)
+        assert ventanas_no_verificadas_desde(conn, antes_de=corte) == []
+        assert ventanas_no_verificadas_desde(
+            conn, antes_de=corte, fuente="otra_fuente"
+        ) == ["2026-01-01"]
+
+        # La mitad del aislamiento que ningún test cubría (revisión, m1):
+        # la misma ventana, la misma fuente, pero otro endpoint.
+        assert ventanas_no_verificadas_desde(
+            conn, antes_de=corte, fuente="otra_fuente", endpoint="otro/endpoint"
+        ) == []
+
+    def test_un_fallo_reciente_no_cuenta_como_verificacion(self, conn):
+        """Revisión, hallazgo C1 -- el crítico. Un fallo no es una
+        verificación. Si lo fuera, el día que más necesita que lo vuelvan a
+        mirar -- aquel cuyo re-paginado se cayó -- sería justo el que el
+        re-barrido periódico deja de mirar, y el agujero no se curaría
+        nunca."""
+        registrar_observacion(
+            conn,
+            ventana="2026-01-01",
+            accion=ACCION_SIN_CAMBIOS,
+            total_elements=500,
+            observado_en=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        )
+        conn.commit()
+        registrar_observacion(
+            conn,
+            ventana="2026-01-01",
+            accion=ACCION_FALLO,
+            error="timeout",
+            observado_en=datetime(2026, 6, 15, tzinfo=timezone.utc),
+        )
+        conn.commit()
+
+        corte = datetime(2026, 6, 1, tzinfo=timezone.utc)
+        assert ventanas_no_verificadas_desde(conn, antes_de=corte) == ["2026-01-01"]
+
+    def test_una_ventana_solo_vista_con_fallos_aparece_siempre(self, conn):
+        """El segundo escenario de C1: una ventana cuya ÚNICA observación
+        de toda su historia es un fallo reciente. Nunca se ha verificado
+        con éxito ni una sola vez, así que tiene que aparecer sea cual sea
+        el corte -- de ahí el `OR count(...) = 0` en la implementación:
+        sin él, `max(...) FILTER (...)` sobre un grupo sin ninguna fila que
+        verifique da NULL, y la comparación `NULL < corte` descartaría la
+        fila en vez de incluirla."""
+        registrar_observacion(
+            conn,
+            ventana="2026-05-05",
+            accion=ACCION_FALLO,
+            error="timeout",
+            observado_en=datetime(2026, 6, 20, tzinfo=timezone.utc),
+        )
+        conn.commit()
+
+        corte = datetime(2026, 6, 1, tzinfo=timezone.utc)
+        assert ventanas_no_verificadas_desde(conn, antes_de=corte) == ["2026-05-05"]
+
+    def test_un_dia_vacio_confirmado_cuenta_como_verificacion(self, conn):
+        """`ACCION_VACIA` no es un fallo: es un hecho comprobado. Si el
+        re-barrido lo tratara como "sin verificar" volvería a sondear para
+        siempre un día que ya se sabe vacío, sin que nada fuera a cambiar."""
+        registrar_observacion(
+            conn,
+            ventana="2026-01-01",
+            accion=ACCION_VACIA,
+            error="vacío confirmado",
+            observado_en=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        )
+        conn.commit()
+
+        corte = datetime(2025, 1, 1, tzinfo=timezone.utc)
+        assert ventanas_no_verificadas_desde(conn, antes_de=corte) == []
