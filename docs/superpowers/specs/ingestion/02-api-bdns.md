@@ -20,7 +20,7 @@ GET /api/concesiones/busqueda?page=0&pageSize=10000&fechaDesde=01/01/2025&fechaH
 |---|---|---|---|
 | `page` | int, 0-based | works | verified to page 2,147 |
 | `pageSize` | int | works | 10,000 honoured |
-| `fechaDesde` / `fechaHasta` | **dd/mm/yyyy** | works, differential-proven | filters `fechaConcesion`; Jan 2025 alone 2,468,555 vs full-year 19,692,455 |
+| `fechaDesde` / `fechaHasta` | **dd/mm/yyyy** | works, differential-proven | filters `fechaConcesion`; Jan 2025 alone 2,468,555 vs full-year 19,692,455. **The wrong format that matters does not fail** — see below |
 | `nifCif` | NIF string | works | `Q2866001G` -> 372 |
 | `finalidad` | int id | works | bogus `999` -> 0 |
 | `instrumentos` | int id | works | `1` -> 6,346,522 |
@@ -31,6 +31,21 @@ GET /api/concesiones/busqueda?page=0&pageSize=10000&fechaDesde=01/01/2025&fechaH
 | `beneficiarios`, `descripcionBeneficiario`, `idPersona`, `nivel1`, `mrr` | — | **silently ignored** | return unfiltered baseline |
 
 `nifCif` is the workhorse — it answers "how much did this entity receive".
+
+### The date format fails silently in the direction that matters
+
+Measured 2026-09-12 on `concesiones/busqueda`, same day either way:
+
+| `fechaDesde`=`fechaHasta` | result |
+|---|---|
+| `03/09/2026` (correct) | 600 records |
+| `2026-09-03` (ISO) | **HTTP 400** |
+| `09/03/2026` (day and month transposed) | **124,471 records, no error** |
+
+ISO fails loudly, which is the harmless case. The one that bites returns a
+different day with status 200 and a valid envelope — a third instance of this
+API's governing pattern, and the reason the ingestion code takes a
+`datetime.date` and formats `dd/mm/yyyy` in exactly one place.
 
 **Record fields:** `id, codConcesion, fechaConcesion, beneficiario, instrumento, importe, ayudaEquivalente, urlBR, tieneProyecto, numeroConvocatoria, idConvocatoria, convocatoria, descripcionCooficial, nivel1, nivel2, nivel3, codigoInvente, idPersona, fechaAlta`.
 

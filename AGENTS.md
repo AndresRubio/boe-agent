@@ -15,8 +15,10 @@ covers all three administrative tiers. Keep them in separate tables and separate
 counts.
 
 **Current state:** phase 1 is built — HTTP client, migration runner, BDNS source
-module, and the eight taxonomy dimension tables. Grant and contract records
-themselves are not ingested yet.
+module, and the eight taxonomy dimension tables — plus unit 2 of the ingestion
+order: fetch + L0 for a single BDNS day (`db/l0.py`, `l0_paginas`). Grant records
+now reach disk, as organisations only. Nothing is parsed to L1 yet, there is no
+count ledger, and no contract has been touched.
 
 ## Commands
 
@@ -28,6 +30,20 @@ uv run pytest tests/test_http.py::TestBloqueoWAF::test_html_con_200_no_es_dato  
 uv run pytest -m red                      # live API tests — hits a public government service
 uv run python -m boe_agent.db.taxonomias  # apply migrations, then load the 8 taxonomies
 ```
+
+### Gherkin scenarios
+
+`tests/features/invariantes/*.feature` holds pytest-bdd scenarios for the four
+design invariants; the step definitions all live in
+`tests/test_bdd_invariantes.py`. The register is fixed and deliberate: **English
+keywords, Spanish domain nouns, verbatim** (`Given the 'finalidades' taxonomy is
+loaded with all 21 records`). Comments and docstrings in the bindings stay
+Spanish, like the rest of the suite. Tags become pytest marks automatically, so
+`@red` and `@db` behave exactly as they do elsewhere — **tag scenarios, not
+features**, or a scenario that needs no database drags a Postgres container
+behind it. Absolute figures from the live API are reported as drift (a
+`UserWarning` naming documented, measured and gap), never asserted. Design and
+rationale: `docs/superpowers/specs/2026-09-12-bdd-gherkin-design.md`.
 
 There is no linter or formatter configured. Database tests start a real Postgres
 via testcontainers (`postgres:16-alpine`, overridable with `BOE_AGENT_TEST_IMAGE`);
@@ -83,7 +99,7 @@ Layered, and the layering is load-bearing:
 boe_agent/errores.py     ErrorIngesta — the one base every expected failure derives from
 boe_agent/http.py        Cliente: fetch + validate. Knows no source.
 boe_agent/fuentes/       BDNS-specific knowledge: URLs, endpoints, response shapes
-boe_agent/db/            conexion · migraciones · taxonomias
+boe_agent/db/            conexion · migraciones · taxonomias · l0
 migraciones/NNNN_*.sql   applied in filename order, checksum-verified
 ```
 
@@ -99,20 +115,36 @@ when a second source arrives, not piecemeal.)
 
 **The store is append-only.** BDNS says its data is *"sometidos a correcciones"*
 and exposes no modification timestamp, so content hashing is the only way to
-detect a correction. Every table carries `content_hash`, `valid_from`,
-`valid_to`, `ingested_at`, `source_url`, `parser_version`. Current state is
-`WHERE valid_to IS NULL`, enforced by a partial unique index. A record that
+detect a correction. Every **versioned** table carries `content_hash`,
+`valid_from`, `valid_to`, `ingested_at`, `source_url`, `parser_version`. Current
+state is `WHERE valid_to IS NULL`, enforced by a partial unique index.
+`l0_paginas` is the exception and carries `content_hash`, `fetched_at`,
+`source_url`, `parser_version` only: an L0 row is never superseded by another, so
+there is no validity interval to close — a changed page appends an observation
+and "current" is the highest `fetched_at`. A record that
 disappears gets a tombstone; **nothing is ever `DELETE`d**. An unchanged record
 must issue *zero* SQL, so its `ingested_at` cannot move.
 
 `source_url` must reproduce the fetch — record the URL actually requested,
 query parameters included, never one reassembled afterwards.
 
+**L0 is a redaction layer, not raw bytes.** The individual filter runs *before*
+it, so what is stored are the surviving organisations re-serialised by us, and
+the content hash is over *our* serialisation. Two consequences: the canonical
+serialiser must stay deterministic, and `contenido` is `text` rather than `jsonb`
+— jsonb reorders keys and drops insignificant whitespace, so the bytes it returns
+would not be the bytes that were hashed. Replaying a row's `source_url` therefore
+returns more records than the row holds (600 against 291 for 2026-09-03); the
+divergence is declared, not a corruption.
+
 ## Conventions
 
 - **Domain names are Spanish and never translated**: `finalidad`, `descripcion`,
   `importe`, `ayuda_equivalente`, `beneficiario`, `concesion`, `anuncio`, `lote`.
-  Only the six lineage columns above are English. Comments and docstrings in the
+  English is for the lineage columns above, plus the envelope and request fields
+  that keep the source's own names (`page_size`, `total_elements` on
+  `l0_paginas`, snake_cased from BDNS's `pageSize` / `totalElements`) — the same
+  "store what the source said" rule applied to field names. Comments and docstrings in the
   Spanish-domain modules are in Spanish; match the file you are editing.
 - **No private individuals anywhere, including raw storage.** Only organisations.
   This is a data-minimisation rule, not a filter to apply later.
@@ -132,9 +164,26 @@ query parameters included, never one reassembled afterwards.
 - Taxonomy endpoints return a **bare JSON array**, not the paged envelope.
 - 2025 grants: 19.7M records, of which `finalidad=15` (transport) is 63% —
   ~100% individuals at a median of €88.50, excluded by the individual rule.
-- Publication lag runs 21–221 days with nothing inside 20, which is why sync uses
-  a trailing re-sweep with a per-day count ledger, never a forward watermark.
+- **Publication lag is long and widely spread, and the "21–221 days, nothing
+  inside 20" figure this file used to give is false** — measured and withdrawn
+  2026-09-12 (`04-sync.md`, `08-measurements.md`, `PROGRESS.md` §9b/S1). 799
+  records dated 2026-09-08 were queryable three days later, and 2026-09-03 shows
+  min 0 / median 1 / max 8 days. For untruncated award months the median is ~112
+  days and 2025-07-15 reaches 416, beyond the old stated maximum. What survives
+  is the conclusion: a forward watermark on award date misses a great deal, so
+  sync uses a trailing re-sweep with a per-day count ledger. Do not reuse the old
+  numbers; this repository exists to catch exactly that kind of reuse.
+- **A day's count is not settled once observed.** 2026-09-03 held 527 records on
+  2026-09-11 and 600 on 2026-09-12 — +13.9% in a day, eight days after the award
+  date, with every row carrying `fechaAlta` ≤ 2026-09-11 (late arrivals are
+  indistinguishable from the originals; `fechaAlta` has day resolution).
 - `pageSize=10000` is honoured and cuts the worst day from 2,148 pages to 215.
+- **A day's record count is not stable once observed.** 2026-09-03 held 527
+  records on 2026-09-11 and 600 on 2026-09-12 — +13.9% in a day, eight days
+  after the award date, with every row carrying `fechaAlta` ≤ 2026-09-11.
+- **`fechaDesde`/`fechaHasta` fail silently in the direction that matters.**
+  `2026-09-03` (ISO) returns 400; `09/03/2026` — day and month transposed —
+  returns 124,471 records with no error. Pass a `date`, format in one place.
 
 ## Specs
 

@@ -14,13 +14,26 @@ Spec: [02](02-api-bdns.md)
 One day, `pageSize=10000`. Organisation filter applied at the boundary, survivors re-serialised
 canonically and content-hashed into L0 ([07](07-layers.md) — L0 is a redaction layer, not raw bytes).
 **Why here:** proves fetch, shape validation, WAF detection and the ingest-boundary filter on a day small enough to inspect by hand.
-**Done when** (rewritten 2026-09-12 — the previous criteria could not fail; fixture day **2026-09-03**):
-1. summed `content` lengths across all pages equal `totalElements` (3 pages of 200/200/127 at `pageSize=200`);
-2. the store holds **275** records for the day and **no stored record has a `beneficiario` beginning `*`**;
-3. the discard count is **252**, per page and summing — a recorded 0 must fail;
+**Done** (2026-09-12). Criteria rewritten that day — the previous ones could not
+fail — and their figures **re-measured on capture**, because the fixture day grew
+from 527 to 600 records in the 24 hours between the two measurements (see below).
+Fixture day **2026-09-03**, captured 2026-09-12, `tests/fixtures/README.md`:
+1. summed `content` lengths across all pages equal `totalElements` (3 pages of 200/200/200 at `pageSize=200`);
+2. the store holds **291** records for the day and **no stored record has a `beneficiario` beginning `*`**;
+3. the discard count is **309**, per page (95 + 85 + 129) and summing — a recorded 0 must fail;
 4. an injected `<html` body is rejected;
 5. a second run of the same day issues zero INSERTs;
 6. the canonical serialiser is deterministic — same input, byte-identical output.
+
+**The day drifted while the criteria were being written.** 527 records measured
+2026-09-11 (252 individuals / 275 organisations); **600** measured 2026-09-12
+(309 / 291), a **+13.9% move in 24 hours**, eight days after the award date. All
+600 carry `fechaAlta` ≤ 2026-09-11, so these are not next-day arrivals: 73 rows
+landed later on 2026-09-11 itself, after the measurement. `fechaAlta` has
+day resolution, so the 527 snapshot is not reconstructible. **Unit 3 must not
+assume a day's count is stable once observed** — the count ledger's whole job is
+to notice this, and here is a measured instance of the size it can reach.
+
 Spec: [02](02-api-bdns.md) · [05](05-scope-rules.md) · [07](07-layers.md)
 
 ### 3. Count ledger and day sweep

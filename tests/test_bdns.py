@@ -10,11 +10,20 @@ from pathlib import Path
 import httpx
 import pytest
 
+import servidor_concesiones
 from boe_agent.fuentes.bdns import (
     BASE,
+    BeneficiarioAusente,
+    FiltroDeFechaIgnorado,
+    PaginacionIncompleta,
+    VentanaVacia,
     aplanar_regiones,
     contar_concesiones,
+    es_persona_fisica,
+    filtrar_personas_fisicas,
+    recorrer_dia,
     traer_taxonomia,
+    url_concesiones,
     url_taxonomia,
 )
 from boe_agent.http import Cliente, RespuestaInvalida
@@ -262,3 +271,349 @@ class TestContarConcesiones:
 
         assert vistos["params"]["page"] == "0"
         assert vistos["params"]["pageSize"] == "1"
+
+
+class TestEsPersonaFisica:
+    """La regla de alcance de BDNS: `beneficiario` que empieza por `*` es
+    una persona física y no se persiste en ninguna capa
+    (docs/superpowers/specs/ingestion/05-scope-rules.md). Es la parte
+    crítica para el RGPD de toda la unidad, así que falla cerrado: ante
+    cualquier duda sobre el campo, se rompe en vez de conservar."""
+
+    def test_beneficiario_enmascarado_es_persona_fisica(self):
+        assert es_persona_fisica({"beneficiario": "****0347* FELIPE X"})
+
+    def test_beneficiario_con_nif_de_organizacion_no_lo_es(self):
+        assert not es_persona_fisica({"beneficiario": "J44511038 AGROGANADERIA SCP"})
+
+    def test_un_espacio_delante_de_la_mascara_no_la_esconde(self):
+        """Medido el 2026-09-12: hoy ninguno de los 600 registros del día
+        trae espacio antes de la máscara, así que esto no parchea nada
+        observado -- es la dirección segura en la que equivocarse. BDNS
+        rellena con espacios otros campos ("ES - ESPAÑA ", el `instrumento`
+        de la fixture), de modo que un espacio a la izquierda de la máscara
+        es plausible; y si apareciera, un `startswith` pelado convertiría a
+        esa persona en organización y la escribiría a disco."""
+        assert es_persona_fisica({"beneficiario": "  ****0347* FELIPE X"})
+
+    def test_sin_la_clave_beneficiario_lanza_en_vez_de_conservar(self):
+        """El fallo que no puede ocurrir: si la API renombra el campo,
+        `registro.get("beneficiario", "")` no empezaría por `*` y **todas**
+        las personas físicas del día pasarían el filtro y acabarían en
+        disco. Una restricción del RGPD no puede depender de que una clave
+        siga llamándose igual, así que la ausencia se trata como error."""
+        with pytest.raises(BeneficiarioAusente):
+            es_persona_fisica({"id": 1, "importe": 10.0})
+
+    def test_beneficiario_nulo_o_no_textual_lanza(self):
+        with pytest.raises(BeneficiarioAusente):
+            es_persona_fisica({"beneficiario": None})
+        with pytest.raises(BeneficiarioAusente):
+            es_persona_fisica({"beneficiario": 12345})
+
+
+class TestFiltrarPersonasFisicas:
+    def test_devuelve_supervivientes_y_cuenta_descartes_conservando_el_orden(self):
+        registros = [
+            {"beneficiario": "A1 ORG UNO"},
+            {"beneficiario": "*** PERSONA"},
+            {"beneficiario": "B2 ORG DOS"},
+            {"beneficiario": "*** OTRA PERSONA"},
+        ]
+
+        supervivientes, descartados = filtrar_personas_fisicas(registros)
+
+        assert descartados == 2
+        assert supervivientes == [
+            {"beneficiario": "A1 ORG UNO"},
+            {"beneficiario": "B2 ORG DOS"},
+        ]
+
+    def test_la_suma_cuadra_siempre(self):
+        registros = servidor_concesiones.registros_del_dia()
+        supervivientes, descartados = filtrar_personas_fisicas(registros)
+        assert len(supervivientes) == servidor_concesiones.ORGANIZACIONES
+        assert descartados == servidor_concesiones.PERSONAS_FISICAS
+        assert len(supervivientes) + descartados == len(registros)
+
+
+def _recorrer(cliente, *, page_size, dia=None):
+    """Recoge las páginas que `recorrer_dia` entrega y devuelve además su
+    resumen. `recorrer_dia` no es un generador a propósito -- ver su
+    docstring --, así que los tests consumen por callback igual que el
+    cargador."""
+    paginas: list = []
+    resumen = recorrer_dia(
+        cliente,
+        dia=dia if dia is not None else servidor_concesiones.DIA,
+        page_size=page_size,
+        al_recibir=paginas.append,
+    )
+    return paginas, resumen
+
+
+class TestRecorrerDia:
+    """Criterio 1 de la unidad 2: la paginación es completa -- la suma de
+    las longitudes de `content` de todas las páginas es `totalElements`."""
+
+    def test_el_dia_completo_en_tres_paginas_de_200(self):
+        pedidas: list = []
+        with cliente_con(servidor_concesiones.servidor(pedidas=pedidas)) as c:
+            paginas, resumen = _recorrer(c, page_size=200)
+
+        # Cada página una sola vez y en orden: un bucle que repitiera la 0
+        # sumaría 600 igualmente.
+        assert pedidas == [(0, 200), (1, 200), (2, 200)]
+        assert [p.numero for p in paginas] == [0, 1, 2]
+        assert [p.recibidos for p in paginas] == [200, 200, 200]
+        assert sum(p.recibidos for p in paginas) == servidor_concesiones.TOTAL
+        assert all(p.total_elements == servidor_concesiones.TOTAL for p in paginas)
+        assert tuple(p.descartados for p in paginas) == (
+            servidor_concesiones.DESCARTES_POR_PAGINA_200
+        )
+        assert tuple(len(p.registros) for p in paginas) == (
+            servidor_concesiones.SUPERVIVIENTES_POR_PAGINA_200
+        )
+        assert resumen == {
+            "paginas": 3,
+            "recibidos": servidor_concesiones.TOTAL,
+            "registros": servidor_concesiones.ORGANIZACIONES,
+            "descartados": servidor_concesiones.PERSONAS_FISICAS,
+            "total_elements": servidor_concesiones.TOTAL,
+        }
+
+    def test_un_page_size_que_no_divide_al_total_deja_la_ultima_pagina_corta(self):
+        """600 = 250 + 250 + 100. El caso de 200 es un múltiplo exacto y
+        deja sin ejercitar la última página parcial, que es donde vive el
+        off-by-one clásico."""
+        with cliente_con(servidor_concesiones.servidor()) as c:
+            paginas, resumen = _recorrer(c, page_size=250)
+
+        assert [p.recibidos for p in paginas] == [250, 250, 100]
+        assert resumen["recibidos"] == servidor_concesiones.TOTAL
+        assert resumen["registros"] == servidor_concesiones.ORGANIZACIONES
+        assert resumen["descartados"] == servidor_concesiones.PERSONAS_FISICAS
+
+    def test_pide_el_dia_en_dd_mm_yyyy_y_exige_la_advertencia(self):
+        """Medido el 2026-09-12 contra la API real: `fechaDesde=2026-09-03`
+        (ISO) devuelve **400**, pero `09/03/2026` -- el mismo día con el
+        día y el mes intercambiados -- devuelve **124.471 registros sin
+        error**. El formato equivocado que importa no falla: responde otro
+        día. Por eso `recorrer_dia` recibe un `datetime.date` y lo formatea
+        en un único sitio."""
+        vistos = {}
+
+        # Un día de un solo registro: basta para que el recorrido se
+        # complete, y una ventana declarada vacía se rechaza (ver
+        # `test_un_dia_que_se_declara_vacio_se_rechaza`).
+        uno = servidor_concesiones.registros_del_dia()[:1]
+
+        def handler(request):
+            vistos["params"] = dict(request.url.params)
+            return httpx.Response(
+                200,
+                content=json.dumps(
+                    servidor_concesiones.sobre(uno, pagina=0, page_size=200)
+                ).encode("utf-8"),
+            )
+
+        with cliente_con(handler) as c:
+            _recorrer(c, page_size=200)
+
+        assert vistos["params"]["fechaDesde"] == servidor_concesiones.DIA_BDNS
+        assert vistos["params"]["fechaHasta"] == servidor_concesiones.DIA_BDNS
+        assert vistos["params"]["pageSize"] == "200"
+        assert vistos["params"]["page"] == "0"
+
+    def test_un_sobre_sin_advertencia_se_rechaza(self):
+        """`advertencia` es la comprobación de forma del sobre paginado
+        (06-validation.md). Se pide `exige_advertencia=True`, así que un
+        sobre sin ella no es dato."""
+
+        def handler(request):
+            cuerpo = servidor_concesiones.sobre([], pagina=0, page_size=200)
+            del cuerpo["advertencia"]
+            return httpx.Response(200, content=json.dumps(cuerpo).encode("utf-8"))
+
+        with cliente_con(handler) as c:
+            with pytest.raises(RespuestaInvalida):
+                _recorrer(c, page_size=200)
+
+    def test_un_sobre_sin_content_se_rechaza(self):
+        """Sin `content` no hay página: debe salir un ErrorIngesta con
+        nombre, no un KeyError que el orquestador no sabe capturar."""
+
+        def handler(request):
+            cuerpo = servidor_concesiones.sobre([], pagina=0, page_size=200)
+            del cuerpo["content"]
+            return httpx.Response(200, content=json.dumps(cuerpo).encode("utf-8"))
+
+        with cliente_con(handler) as c:
+            with pytest.raises(RespuestaInvalida):
+                _recorrer(c, page_size=200)
+
+    def test_la_url_de_cada_pagina_reproduce_su_peticion(self):
+        """Procedencia: `source_url` tiene que poder repetirse. Una URL sin
+        `page` describe otra petición y al repetirla devuelve otra página."""
+        with cliente_con(servidor_concesiones.servidor()) as c:
+            paginas, _resumen = _recorrer(c, page_size=250)
+
+        for p in paginas:
+            assert p.url.startswith(url_concesiones())
+            assert f"page={p.numero}" in p.url
+            assert "pageSize=250" in p.url
+            assert "03%2F09%2F2026" in p.url
+
+    def test_una_pagina_truncada_lanza_paginacion_incompleta(self):
+        """El criterio 1 tiene que poder fallar: si el servidor devuelve 150
+        registros donde dice haber 200, la suma no llega a `totalElements`
+        y el día está incompleto. Admitirlo en silencio publicaría una
+        cobertura que no es la que se midió."""
+
+        def alterar(numero, cuerpo):
+            if numero == 2:
+                cuerpo["content"] = cuerpo["content"][:150]
+            return cuerpo
+
+        with cliente_con(servidor_concesiones.servidor(alterar=alterar)) as c:
+            with pytest.raises(PaginacionIncompleta):
+                _recorrer(c, page_size=200)
+
+    def test_una_pagina_vacia_antes_de_completar_lanza_en_vez_de_girar(self):
+        """Un `content` vacío con páginas pendientes no puede ser la señal
+        de parada -- si lo fuera, el día se daría por completo con menos
+        registros de los que la propia respuesta dice --, ni puede dejar el
+        bucle pidiendo páginas vacías indefinidamente."""
+
+        def alterar(numero, cuerpo):
+            if numero == 1:
+                cuerpo["content"] = []
+            return cuerpo
+
+        with cliente_con(servidor_concesiones.servidor(alterar=alterar)) as c:
+            with pytest.raises(PaginacionIncompleta):
+                _recorrer(c, page_size=200)
+
+    def test_un_total_elements_que_cambia_a_mitad_lanza(self):
+        """Si el día crece o mengua mientras se pagina, la suma contra
+        `totalElements` deja de significar nada: se compararía un recorrido
+        de un estado contra el tamaño de otro. Medido: este mismo día pasó
+        de 527 a 600 registros en 24 horas, así que no es hipotético."""
+
+        def alterar(numero, cuerpo):
+            if numero == 2:
+                cuerpo["totalElements"] = 700
+            return cuerpo
+
+        with cliente_con(servidor_concesiones.servidor(alterar=alterar)) as c:
+            with pytest.raises(PaginacionIncompleta):
+                _recorrer(c, page_size=200)
+
+    def test_un_servidor_que_ignora_page_lanza_aunque_la_suma_cuadre(self):
+        """La guarda de la suma, satisfecha mientras la propiedad que
+        protege se incumple -- el modo de fallo característico de este
+        proyecto, y aquí es el escenario natural: BDNS descarta en silencio
+        los parámetros que no reconoce, así que un `page` que dejara de
+        reconocerse devolvería tres veces la página 0. Las longitudes
+        sumarían 600 = totalElements, el criterio 1 pasaría, y dos tercios
+        del día no se habrían descargado nunca."""
+        registros = servidor_concesiones.registros_del_dia()
+
+        def handler(request):
+            page_size = int(request.url.params.get("pageSize", 20))
+            cuerpo = servidor_concesiones.sobre(registros, pagina=0, page_size=page_size)
+            return httpx.Response(200, content=json.dumps(cuerpo).encode("utf-8"))
+
+        with cliente_con(handler) as c:
+            with pytest.raises(PaginacionIncompleta, match="misma"):
+                _recorrer(c, page_size=200)
+
+    def test_un_registro_de_otro_dia_lanza_filtro_de_fecha_ignorado(self):
+        """El modo de fallo rector de esta API: un parámetro que no
+        reconoce se descarta en silencio y devuelve la tabla entera con
+        status 200. Si eso le pasara a `fechaDesde`/`fechaHasta`, se
+        guardarían millones de registros bajo la etiqueta `ventana` de un
+        único día, y ni el sobre ni el status lo delatarían. Lo único que
+        lo delata es que los registros traen su propia `fechaConcesion`."""
+        registros = servidor_concesiones.registros_del_dia()
+        registros[7] = {**registros[7], "fechaConcesion": "2025-01-15"}
+
+        with cliente_con(servidor_concesiones.servidor(registros)) as c:
+            with pytest.raises(FiltroDeFechaIgnorado):
+                _recorrer(c, page_size=200)
+
+    def test_un_registro_sin_fecha_concesion_lanza(self):
+        """Falla cerrado, igual que el filtro de personas físicas: sin el
+        campo no se puede afirmar que el registro sea del día pedido, y
+        "no se puede afirmar" no es "sí"."""
+        registros = servidor_concesiones.registros_del_dia()
+        registros[3] = {k: v for k, v in registros[3].items() if k != "fechaConcesion"}
+
+        with cliente_con(servidor_concesiones.servidor(registros)) as c:
+            with pytest.raises(FiltroDeFechaIgnorado):
+                _recorrer(c, page_size=200)
+
+    def test_un_dia_que_se_declara_vacio_se_rechaza(self):
+        """Cuarto invariante del proyecto al grano de ventana: un
+        resultado vacío es un estado de error, no un dato.
+
+        `totalElements: 0` con status 200 es indistinguible, desde aquí, de
+        una fuente que falló: la misma API tiene cuatro modos de fallo que
+        no se anuncian, y el que devuelve la tabla entera sin filtrar tiene
+        un gemelo natural que no devuelve nada. Aceptarlo dejaba
+        `recorrer_dia` devolviendo un resumen de ceros con aspecto sano,
+        sin escribir nada, y `cobertura` diciendo después de esa ventana
+        "no se ha ingerido", que es falso: sí se ingirió y el recorrido se
+        declaró completo.
+
+        Un día de BDNS con cero concesiones puede existir. La postura
+        asentada del proyecto es que negarse en voz alta es mejor que
+        aceptar en silencio un vacío sospechoso: un operador lo confirma
+        en un minuto, y nadie descubre meses después que una ventana en
+        blanco se dio por buena."""
+        with cliente_con(servidor_concesiones.servidor([])) as c:
+            with pytest.raises(VentanaVacia):
+                _recorrer(c, page_size=200)
+
+    def test_el_rechazo_del_dia_vacio_corre_antes_de_la_parada(self):
+        """La comprobación tiene que ir *antes* de `recibidos >= total`.
+        Con `total = 0`, esa condición se cumple en la primera vuelta
+        (`0 >= 0`) y rompe el bucle antes de que nada más pueda mirar: la
+        guarda de "página vacía faltando registros" quedaba inalcanzable
+        para la única página que existe, y la comparación final era
+        `0 != 0`. Una guarda colocada después no se ejecutaría nunca, y el
+        test que la acompañase pasaría igualmente."""
+        paginas: list = []
+
+        def handler(request):
+            cuerpo = servidor_concesiones.sobre([], pagina=0, page_size=200)
+            paginas.append(cuerpo["number"])
+            return httpx.Response(200, content=json.dumps(cuerpo).encode("utf-8"))
+
+        with cliente_con(handler) as c:
+            with pytest.raises(VentanaVacia):
+                _recorrer(c, page_size=200)
+
+        # Una sola petición: no se sigue paginando una ventana rechazada.
+        assert paginas == [0]
+
+    def test_page_size_invalido_lanza_value_error(self):
+        with cliente_con(servidor_concesiones.servidor()) as c:
+            with pytest.raises(ValueError):
+                _recorrer(c, page_size=0)
+
+    def test_mas_registros_de_los_declarados_lanza(self):
+        """El otro lado de la comprobación final: un servidor que entrega
+        más de lo que dice tener. La comprobación de "página vacía" no
+        puede cazar esto -- ninguna página llega vacía --, así que sin la
+        comparación final del recorrido se guardaría un día con más
+        registros de los que su propio sobre declara, y la cifra de
+        cobertura que se publicase sería mayor que el universo medido."""
+
+        def alterar(numero, cuerpo):
+            cuerpo["totalElements"] = 500
+            return cuerpo
+
+        with cliente_con(servidor_concesiones.servidor(alterar=alterar)) as c:
+            with pytest.raises(PaginacionIncompleta, match="600"):
+                _recorrer(c, page_size=200)

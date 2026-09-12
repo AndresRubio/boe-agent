@@ -1,9 +1,12 @@
 # PROGRESS
 
-Handoff record for `boe-agent`, phase 1. Written 2026-09-11.
+Handoff record for `boe-agent`. Written 2026-09-11 for phase 1; §11 added
+2026-09-12 for unit 2.
 
-**State:** branch `construccion/fase-1`, 26 commits ahead of `main`, working tree
-clean, **nothing pushed**. Test suite: **77 passed, 1 deselected** in 4.4s.
+**State:** phase 1 squash-merged into `main` as `5bff33d`; work continues on
+branch `construccion/fase-2`, **nothing pushed**. Test suite: **187 passed,
+7 deselected** offline, **7 passed** with `-m red`. The figures elsewhere in this file are as-written on their date
+and are annotated where later measurement moved them.
 
 The project audits Spanish public spending from two sources — BDNS (grant awards)
 and BOE (contract announcements). Its governing property: **every published figure
@@ -13,8 +16,10 @@ must be able to state its own coverage.**
 
 ## 1. What is built
 
-Exactly **unit 1 of 10** in [`docs/superpowers/specs/ingestion/IMPLEMENTATION-ORDER.md`](docs/superpowers/specs/ingestion/IMPLEMENTATION-ORDER.md)
-— the eight BDNS taxonomy dimensions, plus the machinery underneath them.
+**Units 1 and 2 of 10** in [`docs/superpowers/specs/ingestion/IMPLEMENTATION-ORDER.md`](docs/superpowers/specs/ingestion/IMPLEMENTATION-ORDER.md):
+the eight BDNS taxonomy dimensions plus the machinery underneath them (unit 1,
+the table below), and fetch + L0 for a single BDNS day (unit 2, §11). Plus
+pytest-bdd scenarios for the four design invariants (§10b).
 
 | Module | Lines | Tests | Responsibility |
 |---|---:|---:|---|
@@ -24,6 +29,7 @@ Exactly **unit 1 of 10** in [`docs/superpowers/specs/ingestion/IMPLEMENTATION-OR
 | [`src/boe_agent/fuentes/bdns.py`](src/boe_agent/fuentes/bdns.py) | 120 | 15 | The 8 taxonomy endpoints, NUTS tree flattening, `contar_concesiones` |
 | [`src/boe_agent/db/conexion.py`](src/boe_agent/db/conexion.py) | 32 | — | DSN resolution. No pooling, no global connection |
 | [`src/boe_agent/errores.py`](src/boe_agent/errores.py) | 23 | 9 | Common `ErrorIngesta` base |
+| [`src/boe_agent/db/l0.py`](src/boe_agent/db/l0.py) | — | 40 | **Unit 2** — append-only L0 page store, canonical serialisation, reconciling `cobertura`. See §11 |
 
 Migrations: `0001_migracion.sql` (8 lines), `0002_taxonomias.sql` (127), `0003_coherencia_temporal.sql` (51).
 
@@ -43,6 +49,10 @@ behind `-m red` and is the single test that touches the network.
 ---
 
 ## 2. What is NOT built
+
+*(Written for phase 1. Unit 2 landed 2026-09-12 — see §11: one BDNS day now
+reaches L0 as organisations only. Everything below still stands for L1 and
+beyond: nothing is parsed, nothing is queryable per entity, no contract exists.)*
 
 **No spending data is ingested.** The taxonomies are the *labels* — "SUBVENCIÓN",
 "GARANTÍA", "CASTILLA Y LEÓN". Not one grant award (`concesiones`) or contract
@@ -120,6 +130,17 @@ organisations; 19 keys per record; `advertencia` present; at `pageSize=200` it
 yields `totalPages: 3`. One day exercises pagination, a non-zero discard count and
 the envelope shape check in ~200 KB of fixture. The 52.2% organisation share
 corroborates the spec's independently measured 48.7% for an ordinary day.
+
+> **Superseded by measurement 2026-09-12 — and the way it was superseded is the
+> point.** The same day now holds **600** records (309 individuals / 291
+> organisations), **+13.9% in 24 hours**, eight days after the award date. Not
+> next-day arrivals: all 600 carry `fechaAlta` ≤ 2026-09-11, so 73 rows landed
+> later on 2026-09-11 itself, after the measurement above. `fechaAlta` has day
+> resolution, so the 527 snapshot cannot be reconstructed. At `pageSize=200` the
+> day is now 200/200/200, not 200/200/127. Unit 2's fixture and criteria use the
+> 2026-09-12 figures; `tests/fixtures/README.md` records the `fechaAlta`
+> distribution. **Consequence for unit 3: a day's count is not stable once
+> observed**, and this is a measured instance of how far it can move.
 
 ---
 
@@ -400,7 +421,8 @@ the no-individuals rule discards — the store would hold roughly 134k for 2025-
 L0 sizing is computed over all 19.7M records, not the filtered subset. A third
 requirement collides outright: `06-validation`'s "a `source_url` that cannot be replayed
 is worse than no column at all" fails *by design* once L0 is filtered — replaying the
-2026-09-03 URL returns 527 records where the store holds 275. **Consequence for the
+2026-09-03 URL returns 527 records where the store holds 275 (re-measured 2026-09-12:
+600 against 291 — see §5). **Consequence for the
 design in §7: L0 must be documented as an explicit redaction layer with a stated
 replay-divergence rule, not as a raw layer.**
 
@@ -446,8 +468,8 @@ The owner approved adopting BDD to validate the specs. Design:
 [`docs/superpowers/specs/2026-09-12-bdd-gherkin-design.md`](docs/superpowers/specs/2026-09-12-bdd-gherkin-design.md).
 
 In short: `pytest-bdd`; untagged scenarios prove code conformance offline, `@red`
-scenarios probe whether the specs' factual claims still hold live; the 77 existing
-pytest tests stay; English keywords with Spanish domain nouns. Absolute figures are
+scenarios probe whether the specs' factual claims still hold live; the existing
+pytest tests stay (77 when this was written, 165 now); English keywords with Spanish domain nouns. Absolute figures are
 reported as drift, never asserted — BDNS data legitimately changes.
 
 **First cut is the four invariants only**, in a session of its own. Known defects get
@@ -572,6 +594,12 @@ workflow; commit locally, **push nothing**.
 
 ### Replace unit 2's done-criteria
 
+*(Written 2026-09-12 before the fixture was captured. **The three absolute figures below
+are the 2026-09-11 measurement and were superseded the next day** — the day grew from 527
+to 600 records; see §5 and §11. The criteria as built read 600 / 291 / 309 and pages of
+200/200/200. Kept here as written because the structure of each criterion is what
+mattered, and because a set of criteria going stale in 24 hours is itself the finding.)*
+
 The criteria in `IMPLEMENTATION-ORDER.md` cannot fail (finding C3). Use these instead —
 each one is falsifiable, and the fixture day is **2026-09-03**:
 
@@ -614,3 +642,274 @@ Squash-merge `construccion/fase-1` into `main` — already decided, not yet done
 
 Nothing. C1 (autónomos), the licence and the `chunk` table were all decided 2026-09-12 —
 see §8 and §9. Do not re-open them; implement what they say.
+
+---
+
+## 11. Unit 2 — "Fetch + L0 for a single BDNS day". Built 2026-09-12
+
+**The first code that puts spending data on disk.** One BDNS day is fetched,
+paged to completion, filtered at the ingest boundary, and stored per page in L0,
+content-hashed and append-only.
+
+| Module | Responsibility |
+|---|---|
+| [`src/boe_agent/fuentes/bdns.py`](src/boe_agent/fuentes/bdns.py) | `recorrer_dia`, `es_persona_fisica`, `filtrar_personas_fisicas` — paging and the scope rule |
+| [`src/boe_agent/db/l0.py`](src/boe_agent/db/l0.py) | `serializar_canonico`, `guardar_pagina`, `ingerir_dia`, `cobertura` — the append-only page store |
+| `migraciones/0004_l0_paginas.sql`, `0005_l0_page_size.sql` | the `l0_paginas` table, and `page_size` / `total_elements` in its grain |
+
+Run it: `uv run python -m boe_agent.db.l0 2026-09-03` (applies pending
+migrations first, like the taxonomy loader).
+
+**Suite 99 → 160 passed, 2 deselected.** Verified live against the dev database
+on 2026-09-12: 600 received, 291 stored, 309 discarded, Postgres' own
+`sha256(contenido)` equal to the stored `content_hash`, zero masked
+beneficiaries on disk, and a second run reporting `sin_cambios` with no write.
+
+### The three open questions from §7, as implemented
+
+1. **Re-run semantics: skip unchanged pages by content hash.** If the latest
+   observation of that page hashes the same, the SELECT is rolled back and
+   nothing is written — `fetched_at` is part of the grain, so a redundant INSERT
+   would violate no constraint and would silently triple the store on a
+   re-backfill.
+2. **The discard count lives on the page row**, `registros_descartados`; no
+   second table. Day coverage is **`l0.cobertura(conn, ventana=...)`**, never a
+   bare `sum(registros), sum(registros_descartados)` over the window — that
+   query double-counts a page with several observations and mixes two page
+   sizes, and it either returns a wrong number or none at all. `cobertura`
+   reconciles against the recorded `total_elements` and raises rather than
+   publish a figure it cannot stand behind.
+3. **The loader owns the transaction, one commit per page.** A failure mid-day
+   leaves a partial day that re-running completes. The test asserts exactly that
+   and asserts the blocked page is *not* stored.
+
+### Guards added, and what each one would let through if removed
+
+Every one was verified by disabling it and watching its test go red.
+
+- **`PaginacionIncompleta`, repeated-page arm.** The sum-equals-`totalElements`
+  criterion is satisfiable while two thirds of the day are missing: BDNS drops
+  unrecognised parameters silently, so a `page` that stopped being recognised
+  would return page 0 three times and the lengths would still sum to 600. The
+  check is that no page begins with the same record `id` as an earlier one.
+- **`FiltroDeFechaIgnorado`.** The same failure mode aimed at
+  `fechaDesde`/`fechaHasta` would store the whole historical table under one
+  day's `ventana` label with a valid envelope and status 200. Every record
+  carries its own `fechaConcesion`; it must equal the day requested.
+- **`BeneficiarioAusente`.** `get("beneficiario", "")` would mean that a renamed
+  field makes *no* record look like an individual — the whole day written to
+  disk with a discard count of 0, which is precisely the "recorded 0" that
+  criterion 3 exists to reject. Fails closed instead.
+- **`PersonaFisicaEnL0`.** Last line at the persistence boundary, checked over
+  the serialised text rather than the input list, because the property is "this
+  does not reach disk". It caught a real error immediately: a round-trip test of
+  mine sliced the first 50 fixture records without filtering. The test was
+  wrong, not the guard.
+- **`ContenidoAlterado`.** The one that surprised me. Switching `contenido` to
+  `jsonb` breaks **nothing** at write time — the INSERT succeeds, `content_hash`
+  is stored, and criterion 5 stays green, because the unchanged-check compares
+  against the stored *hash*, never against the stored *text*. The damage would
+  surface in unit 4, replaying L0 against a hash that no longer describes it.
+  So the row is re-read inside the same transaction and its hash recomputed,
+  the same shape as `taxonomias._verificar_jerarquia` checking resulting state.
+
+### Two design notes worth not re-deriving
+
+- **`recorrer_dia` takes a callback, not a generator.** The completeness checks
+  can only run at the end of the traversal, and in a generator they run only if
+  the consumer exhausts it — a `break` would switch them off silently. Same
+  reason, same shape as `cargar_todas(al_completar=)`.
+- **A page with zero survivors is stored**, with its discard count. On
+  2025-12-01 (~94% individuals) whole pages will be empty after filtering, and
+  dropping them would lose the very figure that lets coverage be stated. This
+  does not contradict "a suspiciously empty result is an error": there the
+  emptiness arrives from the source, here we produce it and it comes with its
+  explanation.
+
+### Known limits, stated rather than discovered later
+
+- ~~**`registros_descartados` is not part of the content hash.**~~ **Was a
+  correctness defect, fixed in fix round 1 (`dd0dc40`)** — see below.
+- **`PersonaFisicaEnL0` shares its predicate with the filter it checks.** It
+  catches a filter that did not run, not a wrong definition of "individual".
+  The definition is pinned by its own tests.
+- **The whole-day duplicate check is per-page, not per-record.** Two pages that
+  start with different records but overlap in the middle would pass. A set of
+  every id in a day would cost ~130 MB on a mega-day; unit 4's per-record
+  versioning is where that belongs.
+- **Replaying a row's `source_url` returns more records than the row holds**
+  (600 against 291). Declared consequence of L0 being a redaction layer —
+  finding C5 in §9 anticipated exactly this.
+
+### Fix round 1 (2026-09-12) — a stale coverage figure
+
+**The defect.** `guardar_pagina` read only `content_hash` from the last
+observation and returned `sin_cambios` when it matched. `content_hash` covers the
+survivors' canonical text and nothing else, so `registros_descartados` sat outside
+the comparison that decides whether anything is written. A page whose
+organisations do not move but which gains newly-arrived individuals was recorded
+as unchanged, and the coverage figure on disk stayed stale.
+
+The signature failure again, in a new place: the hash comparison is satisfied
+while the property it protects — *this page's recorded coverage is current* — is
+violated. And the corrupted number is a published one. `05-scope-rules.md` wants
+per-day discard counts exactly so a headline can state its own coverage; a stale
+`registros_descartados` makes that sentence false while every guard reports
+health. Reachable and measured: of the 73 records that appeared on 2026-09-03
+between the two observations, **57 were individuals**.
+
+**The fix.** `content_hash` is untouched — it must stay the sha256 of `contenido`,
+which is what `_verificar_ida_y_vuelta` asserts, what
+`l0_paginas_hash_es_sha256_hex` constrains, and what unit 4's replay depends on.
+What widened is the *comparison*: both the hash and the discard count are read,
+and only when both match is nothing written.
+
+**New state `recontada`,** rather than reusing `modificada`. They are different
+facts — "the source corrected this page's content" and "the same survivors with a
+different discard count" — and an operator reading `{'modificadas': 3}` would
+conclude there had been three corrections to grant data when there were none.
+When both change, `modificada` wins: it is the stronger claim.
+
+**`cobertura()` came with it.** Once a page can legitimately hold several
+observations, the obvious coverage query is wrong: summing the whole table
+double-counts. Measured by disabling the `DISTINCT ON`: **582 organisations and
+619 individuals for a day that holds 291 and 310**. Fixing the write path and
+leaving the read path silently wrong would have been the seam defect this project
+keeps producing, so `cobertura(conn, ventana=...)` sums the latest observation per
+page and is what any published coverage figure should call. **That first version of
+`cobertura` was itself defective — see fix round 2.**
+
+### Fix round 2 (2026-09-12) — `cobertura` was the fifth instance
+
+The adversarial whole-diff review passed spec compliance (it mutation-tested all
+six criteria and confirmed the fixture is GDPR-clean by direct inspection), then
+found a Critical **inside the function added in fix round 1 to prevent exactly
+this class of error**. Worth sitting with: the fix for a wrong published number
+shipped a new way to produce a wrong published number.
+
+`DISTINCT ON (pagina)` took the latest observation of *every page ever seen for
+the window*, with no notion of which pages belong to the current traversal.
+Reproduced against a real Postgres before anything was changed:
+
+| scenario | `cobertura` returned | the truth |
+|---|---|---|
+| day shrinks 600 → 380, same `pageSize` | 281 / 299 / 580 | 210 / 170 / 380 |
+| same day re-ingested at `pageSize` 10000 after 200 | 477 / 523 / 1000 | 291 / 309 / 600 |
+
+Neither raised. The second also returned page 0 as `modificada` for a correction
+that never happened.
+
+**The root cause was the data model, not the query.** `pagina` identifies nothing
+on its own — page 3 at `pageSize=200` and page 3 at `pageSize=10000` are different
+slices of the source — and the table stored neither `page_size` nor
+`total_elements`, so no guard *could* have caught it.
+
+`0005_l0_page_size.sql` adds both columns and puts `page_size` in the grain. It is
+`0005` and not an edit to `0004` because **`0004` is applied** to the dev database
+(`migracion` records it at 2026-09-12 06:35:57 — the bookkeeping table is
+`migracion`, which is why a check for `migraciones_aplicadas` came back empty).
+The backfill is exact rather than estimated: `page_size` is recovered from
+`source_url`, which carries the literal parameter, and `total_elements` is derived
+only for single-page windows, where it equals `registros + registros_descartados`
+by definition. Where neither applies, `SET NOT NULL` aborts the migration — a
+migration that cannot interpret existing data must stop, not fill in a plausible
+number.
+
+**`cobertura` now reconciles or refuses.** It takes the most recent `page_size`
+for the window, the latest observation of each of that slice's pages, and compares
+the sum against the recorded `total_elements`. Disagreement raises
+`CoberturaIrreconciliable`; no number is returned. A window whose pages do not
+reconcile is precisely a window whose coverage cannot be stated, and the governing
+property of this project is that every published figure can state its own
+coverage. Re-paging a shrunken day is unit 3's.
+
+Three more from the same review: `_verificar_ida_y_vuelta` now also checks
+`registros` against the real length of `contenido` (a row could claim 291 while
+holding 290, and that column is what the published coverage sums); `cobertura` no
+longer calls `conn.rollback()`, which would silently have discarded a caller's
+pending work; and the fixture's 309 synthetic masks now use four shapes with
+varied digits and amounts spread from €49.84 to €11,599.84, so the end-to-end
+totals can no longer be satisfied by a filter keying on the old shared literal or
+on a small amount.
+
+### Fix round 3 (2026-09-12) — invariant 4 at window grain
+
+The whole-branch review, briefed to hunt interactions between this unit and the
+BDD scenarios written in parallel, found the seventh instance of the signature
+defect — and it is the **inverse** of round 2's.
+
+`recorrer_dia` accepted `totalElements: 0` as a complete traversal. `recibidos >=
+total` fires on `0 >= 0` and breaks *before* the empty-page guard can run, so
+that guard was unreachable for the only page that exists; the final check was
+then `0 != 0`. `ingerir_dia` returned an all-zeros counter dict, wrote nothing,
+and raised nothing. Invariant 4 — *a suspiciously empty result is an error, not
+data* — violated at window grain.
+
+**The interaction is what made it bad, and it indicts reasoning of mine.** §11
+above carves an exception out of invariant 4 for the row grain: `registros = 0`
+is legitimate on an L0 page, because the emptiness is *ours* (the filter dropped
+everything) and arrives explained by `registros_descartados`. That distinction is
+sound and the review confirmed the row-grain case works. But the other half of
+it — empty because *the source* failed — was the case nothing checked, and the
+traversal is the only place it could be checked. Having drawn the distinction, I
+implemented one side of it.
+
+It reached the read path too. `cobertura` reports an unknown window as *"no se ha
+ingerido, que no es lo mismo que no tener registros"* — which was false for such
+a day: it **was** ingested and the traversal declared success. The write path had
+made the distinction the read path exists to draw impossible to draw.
+
+`VentanaVacia(ErrorIngesta)` now rejects a declared total of zero, **before** the
+`recibidos >= total` break — placement is load-bearing, and a guard put after it
+would never run while its test passed. A BDNS day with genuinely zero awards may
+exist; the settled stance is that refusing loudly beats accepting a suspicious
+emptiness silently, and an operator confirms it in a minute.
+
+Round 2's lesson was that a read path can be wrong while the write path is fine.
+This is the same seam from the other side: **the read-path guard was correct and
+the write path made the truth unreachable.** Neither is safe to check alone.
+
+Two more from the same review: `l0_paginas`' CHECK constraints escaped the
+`ErrorIngesta` hierarchy (a page bigger than its `pageSize` surfaced as a raw
+`psycopg.errors.CheckViolation`), now wrapped as `PaginaIncoherente` — only
+`CheckViolation`, since a unique or NOT NULL violation really would be a bug in
+this code rather than an expected source failure. And the window-grain case now
+has the Gherkin scenario it should have had, in
+`vacio-sospechoso-es-error.feature`; `@db` moved from feature level to the
+scenarios that need it, so a scenario needing no database no longer drags a
+Postgres container behind it. Mutation-checked: reverting the fix turns it red,
+and the failure output prints the all-zeros summary itself.
+
+### Fix round 4 (2026-09-12) — which failures are *expected*
+
+Round 3 wrapped `l0_paginas`' CHECK violations into `PaginaIncoherente` so the
+orchestrator could catch them. Right boundary, wrong granularity: those
+constraints are not all the same kind of thing. A page that does not fit its
+`page_size` describes something the **source** did; a `content_hash` that is not
+a sha256 describes that **our own hashing** is broken.
+
+Putting the second kind into `ErrorIngesta` contradicts that class's own
+docstring, which says bugs must not reach the orchestrator's `except`. And the
+orchestrator is unit 3, the next one: built on this, it would have treated a
+broken hash function as an expected source anomaly, skipped the page and carried
+on. Eighth instance of the shape — a guard satisfied while the property it
+protects (bugs surface loudly) is violated — dormant rather than live.
+
+`_CHECKS_DE_LA_FUENTE` is wrapped; `_CHECKS_DE_ESTE_CODIGO` propagates raw, and
+so does any constraint nobody has classified — the safe direction.
+
+**The classification is enforced against the database, not against goodwill.**
+`test_toda_restriccion_check_de_la_tabla_esta_clasificada` asks `pg_constraint`
+what CHECKs the table actually has and requires each one to appear in exactly one
+list, so adding a constraint in a future migration without deciding turns the
+suite red. Same device as `taxonomias._tabla_tiene_jerarquia`: ask the table
+rather than keep a second copy of the truth. It paid for itself on its first run,
+catching two constraints from `0005` that I had not classified — and they fall on
+opposite sides.
+
+### Next: unit 3 — count ledger and day sweep
+
+Read §11 before starting. The one thing this unit measured that unit 3 depends
+on: **a day's count moves after it is first observed**, by 13.9% in 24 hours in
+the only case measured. A ledger that treats the first observation as settled
+would report a false "zero changes".

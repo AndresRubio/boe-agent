@@ -10,7 +10,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "testcontainers[postgres]>=4"]
+dev = [
+    "pytest>=8",
+    "pytest-bdd>=8.1.0",
+    "testcontainers[postgres]>=4",
+]
 
 [build-system]
 requires = ["hatchling"]

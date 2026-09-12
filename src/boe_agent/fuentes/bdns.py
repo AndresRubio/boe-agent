@@ -10,6 +10,11 @@ mecanismo que confirma que un filtro sigue filtrando.
 Ver docs/superpowers/specs/ingestion/02-api-bdns.md
 """
 
+from collections.abc import Callable
+from datetime import date
+from typing import NamedTuple
+
+from boe_agent.errores import ErrorIngesta
 from boe_agent.http import Cliente, RespuestaInvalida
 
 BASE = "https://www.infosubvenciones.es/bdnstrans/api/"
@@ -18,6 +23,10 @@ TAXONOMIAS = (
     "finalidades", "instrumentos", "actividades", "regiones",
     "beneficiarios", "objetivos", "reglamentos", "sectores",
 )
+
+#: El endpoint de concesiones. Se guarda literal en cada fila de L0, así
+#: que la constante y lo almacenado no pueden divergir.
+ENDPOINT_CONCESIONES = "concesiones/busqueda"
 
 
 def url_taxonomia(nombre: str) -> str:
@@ -118,3 +127,381 @@ def contar_concesiones(cliente: Cliente, **filtros) -> int:
     url = f"{BASE}concesiones/busqueda"
     params = {**filtros, "page": 0, "pageSize": 1}
     return cliente.total_elements(url, params=params)
+
+
+class VentanaVacia(ErrorIngesta):
+    """La fuente declara `totalElements: 0` para la ventana pedida.
+
+    El cuarto invariante del proyecto -- *un resultado vacío es un estado
+    de error, no un dato* -- al grano de ventana. Es el gemelo de lo que
+    `traer_taxonomia` ya hace con un `[]` desnudo y de lo que
+    `taxonomias.LoteVacio` hace en la capa de almacenamiento.
+
+    Desde aquí, `totalElements: 0` con status 200 es indistinguible de una
+    fuente que falló. Esta API tiene cuatro modos de fallo documentados
+    que no se anuncian, y el que devuelve la tabla entera sin filtrar
+    tiene un gemelo natural que no devuelve nada.
+
+    **Qué pasaba sin esto, que es lo que lo hace grave.** `recibidos >=
+    total` se cumple en la primera vuelta con `0 >= 0` y rompe el bucle
+    antes de que la guarda de "página vacía faltando registros" pueda
+    mirar; la comparación final queda en `0 != 0`. El recorrido devolvía
+    un resumen de ceros con aspecto sano, sin escribir nada y sin lanzar.
+    Y el daño salía de este módulo: `l0.cobertura` distingue "no ingerida"
+    de "sin registros", y con una ventana aceptada-y-vacía respondía "no
+    se ha ingerido" sobre una ventana que sí se ingirió y cuyo recorrido
+    se declaró completo. La escritura volvía imposible la distinción que
+    la lectura existe para hacer.
+
+    **Un día de BDNS con cero concesiones puede existir.** La postura
+    asentada del proyecto es que negarse en voz alta es mejor que aceptar
+    en silencio un vacío sospechoso: confirmarlo a mano cuesta un minuto,
+    y el fallo contrario no se descubre hasta que alguien publica una
+    cobertura que nadie midió. Si algún día hay que admitir ventanas
+    legítimamente vacías, lo que corresponde es registrarlas como tales de
+    forma explícita -- una observación de "vacío confirmado" --, no
+    ablandar esta guarda."""
+
+
+class BeneficiarioAusente(ErrorIngesta):
+    """Un registro de concesión no trae un `beneficiario` legible, así que
+    no se puede decidir si es una persona física.
+
+    Esta es la única pregunta de la que depende la restricción vinculante
+    del proyecto -- no persistir personas físicas en ninguna capa, ni
+    siquiera en la cruda (`PROGRESS.md` §6) -- y por eso no admite un valor
+    por defecto. Con `registro.get("beneficiario", "")`, un renombrado del
+    campo en la API haría que la cadena vacía no empezase por `*`, que
+    *ningún* registro pareciese una persona física y que el día entero,
+    personas incluidas, se escribiera a disco con un contador de descartes
+    de 0. No es una hipótesis remota: BDNS cambia la forma de sus
+    respuestas y este proyecto ya ha encontrado cuatro modos de fallo
+    suyos que no se anuncian.
+
+    De modo que se falla cerrado: sin el campo no hay decisión, y "no hay
+    decisión" no es "no es una persona física"."""
+
+
+class FiltroDeFechaIgnorado(ErrorIngesta):
+    """La respuesta trae registros cuya `fechaConcesion` no es el día
+    pedido, o que no la traen.
+
+    El modo de fallo rector de esta API: **un parámetro que no reconoce lo
+    descarta en silencio y devuelve la tabla entera con status 200**
+    (`AGENTS.md`, `02-api-bdns.md`). Si eso le ocurriera a `fechaDesde` o
+    `fechaHasta`, la respuesta sería perfectamente válida en forma --
+    sobre correcto, `advertencia` presente, status 200 -- y se guardarían
+    millones de registros de todo el histórico bajo la etiqueta `ventana`
+    de un único día. Ni el sobre ni el status lo delatan.
+
+    Lo único que lo delata es que cada registro trae su propia
+    `fechaConcesion`, así que se comprueba contra el día que se pidió. Es
+    la versión en tiempo de ejecución de la regla "nada es un filtro hasta
+    que una prueba diferencial demuestre que filtra": la prueba
+    diferencial corre en CI sobre un día concreto, esto corre en cada
+    página de cada descarga.
+
+    Y no es teórico en el otro sentido tampoco: medido el 2026-09-12,
+    `fechaDesde=fechaHasta=09/03/2026` -- el mismo día con el día y el mes
+    intercambiados -- devuelve **124.471 registros sin error alguno**. El
+    formato equivocado que de verdad importa no falla: contesta otro día.
+    """
+
+
+class PaginacionIncompleta(ErrorIngesta):
+    """No se puede afirmar que el día se haya recorrido entero.
+
+    Cuatro situaciones distintas con la misma consecuencia -- la cobertura
+    que se publicaría no es la que se midió --, y por eso comparten
+    excepción:
+
+    1. La suma de los `content` recibidos no llega (o se pasa) del
+       `totalElements` que la propia respuesta declara.
+    2. Una página llega vacía quedando registros por recibir. No puede ser
+       la señal de parada (daría el día por completo con menos registros de
+       los que el sobre dice) ni puede dejar el bucle pidiendo páginas
+       vacías indefinidamente.
+    3. `totalElements` cambia a mitad del recorrido. Entonces la suma deja
+       de significar nada: compararía el recorrido de un estado contra el
+       tamaño de otro. Medido: este mismo proyecto vio el día 2026-09-03
+       pasar de 527 a 600 registros en 24 horas.
+    4. Una página empieza por el mismo registro que otra anterior. Es la
+       forma que tomaría un `page` descartado en silencio: el servidor
+       devolvería tres veces la página 0, la suma daría exactamente
+       `totalElements` y la guarda 1 pasaría **mientras dos tercios del día
+       faltan**. Ese patrón -- una guarda satisfecha mientras la propiedad
+       que protege se incumple -- es el modo de fallo característico de
+       este proyecto, así que la comprobación no puede apoyarse solo en la
+       suma.
+    """
+
+
+class PaginaConcesiones(NamedTuple):
+    """Una página ya filtrada, lista para escribirse en L0.
+
+    `page_size` viaja con la página porque la identifica: la página 3 con
+    pageSize=200 y la página 3 con pageSize=10000 son recortes distintos
+    de la fuente, y quien la almacene necesita las dos cosas para no
+    confundirlas. Que la lleve la propia página, y no la vuelva a leer el
+    llamante de su propia variable, es lo que impide que las dos se
+    separen.
+
+    `recibidos` es lo que trajo la respuesta y `len(registros)` lo que
+    sobrevive al filtro; los dos hacen falta, porque el criterio de
+    paginación completa se mide contra lo *recibido* (que es lo que
+    `totalElements` cuenta) y el contenido de L0 es lo *superviviente*.
+    Medir la paginación contra los supervivientes daría un día
+    "incompleto" cada vez que el filtro hiciera su trabajo."""
+
+    numero: int
+    page_size: int
+    registros: list[dict]
+    descartados: int
+    recibidos: int
+    total_elements: int
+    url: str
+
+
+def url_concesiones() -> str:
+    return f"{BASE}{ENDPOINT_CONCESIONES}"
+
+
+def _fecha_bdns(dia: date) -> str:
+    """El día en el formato que exige BDNS: dd/mm/yyyy.
+
+    La conversión vive aquí, en un único sitio, y la API pública de este
+    módulo recibe `datetime.date`, porque los dos formatos en juego se
+    parecen lo bastante como para confundirse y el error no avisa. Medido
+    el 2026-09-12 sobre `concesiones/busqueda`:
+
+    | valor de fechaDesde/fechaHasta | respuesta |
+    |---|---|
+    | `03/09/2026` (correcto) | 600 registros |
+    | `2026-09-03` (ISO) | **HTTP 400** |
+    | `09/03/2026` (día y mes intercambiados) | **124.471 registros** |
+
+    El formato ISO falla ruidosamente, que es lo de menos. El que importa
+    es el tercero: responde otro día, con status 200 y sobre válido."""
+    return dia.strftime("%d/%m/%Y")
+
+
+def es_persona_fisica(registro: dict) -> bool:
+    """¿Es `registro` la concesión a una persona física?
+
+    La regla de BDNS (`05-scope-rules.md`): un `beneficiario` que empieza
+    por `*` es un nombre que la fuente ha decidido no publicar, y lo que la
+    fuente oculta no se re-identifica ni se almacena. Verificado sobre
+    2.622 registros de seis días: ninguno enmascarado tenía nombre de
+    organización.
+
+    Se recorta el espacio antes de mirar el prefijo. El 2026-09-12 ninguno
+    de los 600 registros del día traía espacio delante de la máscara, así
+    que esto no parchea nada observado; pero BDNS sí rellena otros campos
+    con espacios (`"ES - ESPAÑA "`, el `instrumento` de la fixture), y si
+    alguna vez lo hiciera aquí, un `startswith` pelado convertiría a esa
+    persona en organización y la escribiría a disco. De los dos modos de
+    equivocarse, este es el reversible.
+
+    Sin el campo, o con un valor que no es texto, lanza
+    `BeneficiarioAusente` en vez de responder `False`: ver su docstring."""
+    beneficiario = registro.get("beneficiario")
+    if not isinstance(beneficiario, str):
+        raise BeneficiarioAusente(
+            f"un registro de concesión no trae 'beneficiario' legible "
+            f"(es {type(beneficiario).__name__}), así que no se puede "
+            f"decidir si es una persona física; no se admite por defecto"
+        )
+    return beneficiario.strip().startswith("*")
+
+
+def filtrar_personas_fisicas(registros: list[dict]) -> tuple[list[dict], int]:
+    """Separa las organizaciones de las personas físicas.
+
+    Devuelve `(supervivientes, descartados)` conservando el orden de
+    llegada: la posición dentro de la página forma parte de lo que se
+    almacena, y reordenar cambiaría el hash de contenido sin que hubiera
+    cambiado nada en la fuente.
+
+    El descarte se cuenta, no se olvida: es la cifra que permite publicar
+    "de los N registros del día, M eran personas físicas excluidas por
+    alcance" en vez de una cobertura silenciosa."""
+    supervivientes = [r for r in registros if not es_persona_fisica(r)]
+    return supervivientes, len(registros) - len(supervivientes)
+
+
+def _leer_sobre(sobre: object, url: str) -> tuple[list, int]:
+    """Extrae `(content, totalElements)` comprobando la forma. El cliente
+    HTTP ya garantiza que hay `advertencia`; lo que se mira aquí es que las
+    dos claves de las que depende el recorrido existan y sean del tipo que
+    se espera, en vez de dejar que un KeyError -- que no es
+    `ErrorIngesta` -- se escape al orquestador."""
+    if not isinstance(sobre, dict):
+        raise RespuestaInvalida(
+            f"se esperaba el sobre paginado en {url}, se obtuvo "
+            f"{type(sobre).__name__}"
+        )
+    contenido = sobre.get("content")
+    if not isinstance(contenido, list):
+        raise RespuestaInvalida(f"falta 'content' o no es un array en {url}")
+    total = sobre.get("totalElements")
+    if not isinstance(total, int) or isinstance(total, bool):
+        raise RespuestaInvalida(f"'totalElements' ausente o no entero en {url}")
+    return contenido, total
+
+
+def _verificar_dia(contenido: list[dict], dia_iso: str, numero: int, url: str) -> None:
+    """Todo registro recibido tiene que ser del día que se pidió. Ver
+    `FiltroDeFechaIgnorado`."""
+    for registro in contenido:
+        fecha = registro.get("fechaConcesion")
+        if fecha != dia_iso:
+            raise FiltroDeFechaIgnorado(
+                f"la página {numero} de {url} trae un registro con "
+                f"fechaConcesion {fecha!r} cuando se pidió {dia_iso!r}: el "
+                f"filtro de fecha no se está aplicando"
+            )
+
+
+def _primer_id(contenido: list[dict], numero: int, url: str) -> int:
+    primero = contenido[0].get("id")
+    if not isinstance(primero, int) or isinstance(primero, bool):
+        raise RespuestaInvalida(
+            f"el primer registro de la página {numero} de {url} no trae un "
+            f"'id' entero; sin él no se puede comprobar que las páginas no "
+            f"se repitan"
+        )
+    return primero
+
+
+def recorrer_dia(
+    cliente: Cliente,
+    *,
+    dia: date,
+    page_size: int,
+    al_recibir: Callable[[PaginaConcesiones], None],
+) -> dict:
+    """Recorre `concesiones/busqueda` para `dia` entero, página a página,
+    llamando `al_recibir(pagina)` con cada una ya filtrada.
+
+    Devuelve el resumen del recorrido: `paginas`, `recibidos`,
+    `registros` (supervivientes), `descartados` y `total_elements`.
+
+    **No es un generador a propósito.** Las comprobaciones que hacen
+    falsificable el criterio "la paginación es completa" solo pueden
+    hacerse al terminar el recorrido, y en un generador solo se ejecutan si
+    quien consume lo agota: un `break`, un `next()` suelto o un
+    `islice` las saltarían sin ruido, dejando el día a medias con aspecto
+    de completo. Una guarda que el llamante puede apagar sin darse cuenta
+    es el modo de fallo que este proyecto lleva repitiendo. Con el callback
+    el bucle es de esta función y las comprobaciones no se pueden esquivar.
+    Es además el mismo patrón que `taxonomias.cargar_todas(al_completar=)`,
+    y por la misma razón: informar según se avanza, porque el llamante
+    confirma por página y lo ya escrito es estado real aunque el recorrido
+    acabe lanzando.
+
+    Las páginas se piden secuencialmente, sin concurrencia contra la API.
+    """
+    if page_size < 1:
+        raise ValueError(f"page_size debe ser >= 1, no {page_size}")
+
+    fecha = _fecha_bdns(dia)
+    dia_iso = dia.isoformat()
+    url_base = url_concesiones()
+
+    numero = 0
+    total: int | None = None
+    recibidos = 0
+    registros = 0
+    descartados = 0
+    #: id del primer registro de cada página ya vista -> número de página.
+    #: Ver el punto 4 de `PaginacionIncompleta`.
+    primeros: dict[int, int] = {}
+
+    while True:
+        sobre, url = cliente.get_json_con_url(
+            url_base,
+            params={
+                "page": numero,
+                "pageSize": page_size,
+                "fechaDesde": fecha,
+                "fechaHasta": fecha,
+            },
+            exige_advertencia=True,
+        )
+        contenido, total_declarado = _leer_sobre(sobre, url)
+
+        # Antes que nada: una ventana que se declara vacía se rechaza.
+        # El sitio importa. Puesta después del `recibidos >= total` de más
+        # abajo sería inalcanzable -- con total 0 esa condición se cumple
+        # en la primera vuelta --, y el test que la acompañara pasaría sin
+        # ejercitarla nunca.
+        if total_declarado == 0:
+            raise VentanaVacia(
+                f"la fuente declara 0 registros para la ventana {dia_iso} en "
+                f"{url}: un resultado vacío es un estado de error, no un "
+                f"dato. Si el día está legítimamente vacío, confírmalo "
+                f"contra la fuente a mano; no se acepta en silencio"
+            )
+
+        if total is None:
+            total = total_declarado
+        elif total_declarado != total:
+            raise PaginacionIncompleta(
+                f"el día {dia_iso} declaraba {total} registros al empezar y "
+                f"{total_declarado} en la página {numero}: cambió mientras "
+                f"se paginaba, así que la suma recibida no se puede comparar "
+                f"con ningún total"
+            )
+
+        if contenido:
+            primero = _primer_id(contenido, numero, url)
+            if primero in primeros:
+                raise PaginacionIncompleta(
+                    f"la página {numero} de {dia_iso} empieza por el mismo "
+                    f"registro (id {primero}) que la página "
+                    f"{primeros[primero]}: se está devolviendo la misma "
+                    f"página una y otra vez, y la suma de longitudes "
+                    f"llegaría igualmente a {total} con el día a medias"
+                )
+            primeros[primero] = numero
+
+            _verificar_dia(contenido, dia_iso, numero, url)
+
+            supervivientes, descartes_pagina = filtrar_personas_fisicas(contenido)
+            recibidos += len(contenido)
+            registros += len(supervivientes)
+            descartados += descartes_pagina
+            al_recibir(
+                PaginaConcesiones(
+                    numero=numero,
+                    page_size=page_size,
+                    registros=supervivientes,
+                    descartados=descartes_pagina,
+                    recibidos=len(contenido),
+                    total_elements=total,
+                    url=url,
+                )
+            )
+
+        if recibidos >= total:
+            break
+        if not contenido:
+            raise PaginacionIncompleta(
+                f"la página {numero} de {dia_iso} llegó vacía y aún faltan "
+                f"{total - recibidos} de los {total} registros declarados"
+            )
+        numero += 1
+
+    if recibidos != total:
+        raise PaginacionIncompleta(
+            f"del día {dia_iso} se recibieron {recibidos} registros para un "
+            f"totalElements de {total}"
+        )
+
+    return {
+        "paginas": len(primeros),
+        "recibidos": recibidos,
+        "registros": registros,
+        "descartados": descartados,
+        "total_elements": total,
+    }
