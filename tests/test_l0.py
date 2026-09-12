@@ -49,6 +49,54 @@ OTRA_ORGANIZACION = {"id": 2, "beneficiario": "B28000001 ORG DOS", "importe": 20
 UNA_PERSONA_FISICA = {"id": 3, "beneficiario": "****1234* NOMBRE APELLIDO"}
 
 
+def dia_de(cuantos: int) -> list[dict]:
+    """El día de la fixture con exactamente `cuantos` registros.
+
+    Por debajo de 600 recorta por el final, que es como encoge un día en la
+    fuente -- lo que desaparece son concesiones, no las primeras--; por
+    encima añade organizaciones sintéticas al final, que es la forma
+    medida en que un día crece (+13,9 % en 24 horas ocho días después de
+    la fecha de concesión).
+
+    Las añadidas son organizaciones y no personas físicas a propósito:
+    mover a la vez el total declarado y el número de descartes haría que un
+    test no pudiera decir cuál de las dos cosas disparó la escritura. Cada
+    una lleva su propio `id` -- `recorrer_dia` comprueba que dos páginas no
+    empiecen por el mismo registro -- y hereda el `fechaConcesion` de la
+    fixture, que `_verificar_dia` exige que sea el día pedido."""
+    registros = servidor_concesiones.registros_del_dia()
+    if cuantos <= len(registros):
+        return registros[:cuantos]
+    plantilla = next(r for r in registros if not r["beneficiario"].startswith("*"))
+    return registros + [
+        {
+            **plantilla,
+            "id": 999_000_000 + i,
+            "codConcesion": f"SINTETICOTARDIO{i}",
+            "beneficiario": f"A990{i:05d} ORG TARDIA {i}",
+        }
+        for i in range(cuantos - len(registros))
+    ]
+
+
+def cobertura_esperada(registros: list[dict], *, paginas: int, page_size: int) -> dict:
+    """La cobertura que `cobertura()` debería declarar para ese día.
+
+    Las cifras se derivan de los registros y no se escriben a mano: un día
+    recortado a 500 tiene un reparto de personas físicas que solo sale de
+    mirar la fixture, y una constante copiada envejecería en silencio en
+    cuanto la fixture cambiase."""
+    organizaciones = [r for r in registros if not r["beneficiario"].strip().startswith("*")]
+    return {
+        "paginas": paginas,
+        "page_size": page_size,
+        "total_elements": len(registros),
+        "registros": len(organizaciones),
+        "descartados": len(registros) - len(organizaciones),
+        "recibidos": len(registros),
+    }
+
+
 @pytest.fixture
 def conn(conexion_bd):
     """Conexión con las migraciones aplicadas (0001..0004)."""
@@ -346,10 +394,19 @@ class TestGuardarPagina:
         """L0 es append-only: una corrección en la fuente añade una
         observación, no sustituye la anterior. Es el único registro que
         quedará de que el dato cambió -- BDNS solo enseña el presente."""
-        _guardar(conn, [UNA_ORGANIZACION], descartados=5)
+        # `total_elements` se fija a mano en las dos llamadas. Por defecto
+        # `_guardar` lo deriva de los registros, así que el contenido nuevo
+        # movería también el total declarado y la escritura podría venir
+        # de cualquiera de las dos cosas: el test dejaría de poder
+        # distinguir "se compara el contenido" de "se compara el total", y
+        # una comparación que se olvidara del hash seguiría en verde.
+        _guardar(conn, [UNA_ORGANIZACION], descartados=5, total_elements=100)
         antes = _filas(conn)
 
-        estado = _guardar(conn, [UNA_ORGANIZACION, OTRA_ORGANIZACION], descartados=5)
+        estado = _guardar(
+            conn, [UNA_ORGANIZACION, OTRA_ORGANIZACION], descartados=5,
+            total_elements=100,
+        )
 
         assert estado == "modificada"
         filas = _filas(conn)
@@ -374,9 +431,17 @@ class TestGuardarPagina:
 
         Lo correcto en una capa append-only es una observación nueva: son
         dos momentos distintos y los dos son ciertos."""
-        _guardar(conn, [UNA_ORGANIZACION], descartados=5)
+        # `total_elements` fijo en las dos llamadas, y a mano: por defecto
+        # `_guardar` lo deriva de los descartes, de modo que subir el
+        # descarte subiría también el total declarado y la escritura
+        # podría venir de cualquiera de los dos. Desde que la comparación
+        # mira también el total (unidad 3), sin fijarlo este test pasaría
+        # igual con `registros_descartados` fuera de la comparación --
+        # comprobado mutando el código --, que es exactamente la clase de
+        # test satisfecho mientras la propiedad que protege se incumple.
+        _guardar(conn, [UNA_ORGANIZACION], descartados=5, total_elements=100)
 
-        estado = _guardar(conn, [UNA_ORGANIZACION], descartados=99)
+        estado = _guardar(conn, [UNA_ORGANIZACION], descartados=99, total_elements=100)
 
         assert estado == "recontada"
         vieja, nueva = _filas(conn)
@@ -385,6 +450,7 @@ class TestGuardarPagina:
         # descarte.
         assert vieja["content_hash"] == nueva["content_hash"]
         assert vieja["contenido"] == nueva["contenido"]
+        assert vieja["total_elements"] == nueva["total_elements"] == 100
         assert (vieja["registros_descartados"], nueva["registros_descartados"]) == (
             5,
             99,
@@ -396,14 +462,26 @@ class TestGuardarPagina:
         con otra cuenta de descartes" no son lo mismo: un operador que
         leyera `{'modificadas': 3}` concluiría que hubo tres correcciones
         de datos de concesión donde no hubo ninguna. Cuando cambian las
-        dos cosas manda `modificada`, que es la afirmación más fuerte."""
-        _guardar(conn, [UNA_ORGANIZACION], descartados=5)
+        dos cosas manda `modificada`, que es la afirmación más fuerte.
+
+        El `total_elements` se fija a mano y no se mueve en ninguno de los
+        cuatro pasos, para que "solo el descarte" y "solo el contenido"
+        sean literalmente ciertos: con el valor por defecto, que se deriva
+        de los registros y los descartes, cada paso movería también el
+        total y el test no podría decir qué disparó la escritura."""
+        _guardar(conn, [UNA_ORGANIZACION], descartados=5, total_elements=100)
 
         # Solo el descarte.
-        assert _guardar(conn, [UNA_ORGANIZACION], descartados=6) == "recontada"
+        assert (
+            _guardar(conn, [UNA_ORGANIZACION], descartados=6, total_elements=100)
+            == "recontada"
+        )
         # Solo el contenido.
         assert (
-            _guardar(conn, [UNA_ORGANIZACION, OTRA_ORGANIZACION], descartados=6)
+            _guardar(
+                conn, [UNA_ORGANIZACION, OTRA_ORGANIZACION], descartados=6,
+                total_elements=100,
+            )
             == "modificada"
         )
         # Las dos a la vez: manda `modificada`. Este caso hay que montarlo
@@ -412,8 +490,126 @@ class TestGuardarPagina:
         # observación que ya tenía las dos organizaciones, con lo que en
         # realidad solo cambiaba una cosa y el estado correcto era
         # `recontada`.
-        assert _guardar(conn, [UNA_ORGANIZACION], descartados=9) == "modificada"
+        assert (
+            _guardar(conn, [UNA_ORGANIZACION], descartados=9, total_elements=100)
+            == "modificada"
+        )
         assert len(_filas(conn)) == 4
+
+    def test_un_total_declarado_distinto_anade_observacion(self, conn):
+        """El defecto de la unidad 3, en su forma mínima. `total_elements`
+        es lo que la **ventana entera** declara, y no entra en el hash --
+        que cubre el texto de los supervivientes de *esta* página y nada
+        más -- ni en el número de descartes. Una página de un día
+        multipágina que crece sigue trayendo exactamente los mismos
+        registros y los mismos descartes, y con la comparación limitada a
+        esas dos cosas se quedaba en `sin_cambios` declarando para siempre
+        el total viejo.
+
+        Lo que eso rompe no es esta fila, sino la ventana: `cobertura`
+        exige que las páginas vigentes declaren el mismo total, así que un
+        día con una página vieja y otra nueva no vuelve a cuadrar por
+        muchas veces que se re-pagine."""
+        _guardar(conn, [UNA_ORGANIZACION], descartados=5, total_elements=6)
+
+        estado = _guardar(conn, [UNA_ORGANIZACION], descartados=5, total_elements=9)
+
+        assert estado == "redeclarada"
+        vieja, nueva = _filas(conn)
+        # Que falle por la razón correcta: el contenido y el descarte son
+        # idénticos, así que lo único que puede haber disparado la
+        # escritura es el total declarado.
+        assert vieja["content_hash"] == nueva["content_hash"]
+        assert vieja["registros_descartados"] == nueva["registros_descartados"] == 5
+        assert (vieja["total_elements"], nueva["total_elements"]) == (6, 9)
+
+    def test_redeclarada_no_se_confunde_con_recontada_ni_con_modificada(self, conn):
+        """Tres hechos distintos que un solo estado mezclaría, y el motivo
+        de no reutilizar `recontada`: ese nombre ya significa "los mismos
+        supervivientes con otra cuenta de descartes", y un segundo
+        significado encima escondería cuál de las dos cosas se movió.
+
+        El orden de precedencia es el de la afirmación más fuerte a la más
+        débil -- contenido, descartes, total declarado --, por el mismo
+        motivo por el que `modificada` ya mandaba sobre `recontada`:
+        `redeclarada` dice "en esta página no ha cambiado nada, solo lo que
+        la ventana declara", y decirlo de una página cuyo contenido también
+        cambió sería falso."""
+        _guardar(conn, [UNA_ORGANIZACION], descartados=5, total_elements=6)
+
+        # Solo el total de la ventana.
+        assert (
+            _guardar(conn, [UNA_ORGANIZACION], descartados=5, total_elements=9)
+            == "redeclarada"
+        )
+        # El descarte, y de paso el total: manda `recontada`, que es lo que
+        # de verdad se movió en esta página.
+        assert (
+            _guardar(conn, [UNA_ORGANIZACION], descartados=6, total_elements=12)
+            == "recontada"
+        )
+        # El contenido, y de paso las otras dos: manda `modificada`.
+        assert (
+            _guardar(
+                conn,
+                [UNA_ORGANIZACION, OTRA_ORGANIZACION],
+                descartados=7,
+                total_elements=15,
+            )
+            == "modificada"
+        )
+        # Y las tres iguales siguen sin escribir nada.
+        assert (
+            _guardar(
+                conn,
+                [UNA_ORGANIZACION, OTRA_ORGANIZACION],
+                descartados=7,
+                total_elements=15,
+            )
+            == "sin_cambios"
+        )
+        assert len(_filas(conn)) == 4
+
+    def test_reguardar_con_el_mismo_total_sigue_sin_escribir(self, conn, monkeypatch):
+        """La otra cara de haber ampliado la comparación por tercera vez:
+        no puede convertir una re-ejecución idéntica en una escritura. Si
+        lo hiciera, el criterio 5 de la unidad 2 -- re-ejecutar es gratis --
+        se cumpliría por no comparar nada, y un re-backfill del histórico
+        duplicaría L0 entero."""
+        _guardar(conn, [UNA_ORGANIZACION], descartados=5, total_elements=9)
+        antes = _filas(conn)
+
+        espia = EspiaSQL(monkeypatch)
+        estado = _guardar(conn, [UNA_ORGANIZACION], descartados=5, total_elements=9)
+
+        assert estado == "sin_cambios"
+        assert espia.de_tipo("INSERT") == []
+        assert _filas(conn) == antes
+
+    def test_todo_estado_que_devuelve_guardar_pagina_tiene_contador(self, conn):
+        """`ingerir_dia` traduce cada estado a un contador con
+        `_CONTADOR[estado]`, así que un estado nuevo sin entrada allí no es
+        un contador que falte: es un `KeyError` en mitad de una descarga de
+        215 páginas, con las anteriores ya confirmadas.
+
+        Se comprueba ejercitando de verdad los cinco caminos y comparando
+        contra las claves de `_CONTADOR`, no contra una lista escrita a
+        mano en este fichero: dos listas a mano envejecen juntas. La
+        igualdad va en los dos sentidos -- una entrada de `_CONTADOR` que
+        ningún camino produzca también pone esto en rojo, porque sería un
+        contador que informa de un estado que no existe."""
+        estados = {
+            _guardar(conn, [UNA_ORGANIZACION], descartados=5, total_elements=6),
+            _guardar(conn, [UNA_ORGANIZACION], descartados=5, total_elements=6),
+            _guardar(conn, [UNA_ORGANIZACION], descartados=5, total_elements=9),
+            _guardar(conn, [UNA_ORGANIZACION], descartados=6, total_elements=9),
+            _guardar(
+                conn, [UNA_ORGANIZACION, OTRA_ORGANIZACION], descartados=6,
+                total_elements=9,
+            ),
+        }
+
+        assert estados == set(l0._CONTADOR)
 
     def test_reguardar_con_el_mismo_descarte_sigue_sin_escribir(self, conn, monkeypatch):
         """La otra cara: ampliar la comparación no puede convertir una
@@ -741,6 +937,19 @@ class TestIngerirDia:
             servidor_concesiones.PERSONAS_FISICAS + 1
         )
 
+    def test_el_resumen_tiene_un_hueco_para_cada_contador(self, conn):
+        """El reparto por estado se arranca desde `_CONTADOR`, no desde un
+        dict escrito a mano al lado: con dos listas, un estado nuevo suma
+        sobre una clave que nadie lee y el resumen informa de menos páginas
+        de las que se tocaron sin que nada falle."""
+        with cliente_con(servidor_concesiones.servidor()) as cliente:
+            resumen = ingerir_dia(
+                conn, cliente, servidor_concesiones.DIA, page_size=200
+            )
+
+        assert set(l0._CONTADOR.values()) <= set(resumen)
+        assert sum(resumen[n] for n in l0._CONTADOR.values()) == resumen["paginas"]
+
     def test_la_cobertura_del_dia_no_cuenta_dos_veces_una_pagina_reobservada(
         self, conn
     ):
@@ -844,6 +1053,44 @@ class TestCoberturaReconcilia:
         # Las cuatro filas siguen ahí: L0 no borra nada.
         assert len(_filas(conn)) == 4
 
+    def test_una_ventana_que_suma_de_mas_tampoco_declara_cobertura(self, conn):
+        """La mitad que faltaba de la tercera comprobación. Su docstring
+        dice que la suma no puede "llegar (o pasarse)" del total
+        declarado, y el caso de quedarse corta estaba cubierto por el día
+        a medias; el de pasarse, por nada -- una propiedad documentada sin
+        ningún test que la sostenga, que es la forma más barata del fallo
+        característico de este proyecto. Encontrado mutando `!=` a `<` en
+        la comprobación: la suite entera seguía en verde.
+
+        Se llega ahí corrompiendo una fila, que es el modo verosímil: los
+        CHECK de la tabla impiden que **una** página se pase del total,
+        pero no que la **suma** de varias lo haga, y `cobertura` es
+        justamente la función que existe para no publicar un número que no
+        cuadra. Se hincha `registros` de la última página, que a
+        pageSize=200 tiene 100 registros y sitio de sobra dentro de su
+        propia página.
+
+        Que las tres páginas sigan declarando el mismo total importa: si
+        no, saltaría la primera comprobación y esta seguiría sin
+        ejercitarse."""
+        with cliente_con(servidor_concesiones.servidor(dia_de(500))) as cliente:
+            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
+        assert cobertura(conn, ventana=VENTANA)["recibidos"] == 500
+
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE l0_paginas SET registros = registros + 100 "
+                "WHERE ventana = %s AND pagina = 2",
+                (VENTANA,),
+            )
+        conn.commit()
+
+        with pytest.raises(CoberturaIrreconciliable) as excinfo:
+            cobertura(conn, ventana=VENTANA)
+
+        mensaje = str(excinfo.value)
+        assert "600" in mensaje and "500" in mensaje
+
     def test_una_ventana_sin_observaciones_lanza_en_vez_de_devolver_cero(self, conn):
         """Un cero con aspecto de dato es el cuarto invariante del
         proyecto al revés. "No he ingerido esa ventana" y "esa ventana no
@@ -910,6 +1157,218 @@ class TestCoberturaReconcilia:
 
         assert isinstance(excinfo.value, ErrorIngesta)
         assert _filas(conn) == []
+
+
+@pytest.mark.db
+class TestUnDiaMultipaginaQueCambiaDeTamano:
+    """Qué le pasa a una ventana de varias páginas cuando el día se mueve
+    después de ingerido.
+
+    Es el hueco que la unidad 2 no podía ver: sus tests de crecimiento
+    corrían sobre un día de **una sola página**, donde el total declarado
+    va siempre en la misma fila que el contenido y no puede quedarse atrás.
+    El defecto se escondía detrás del tamaño de la fixture, que es la forma
+    más silenciosa del fallo característico de este proyecto -- una guarda
+    satisfecha mientras la propiedad que protege se incumple.
+
+    A `pageSize=10000` esto no es una rareza de laboratorio: afecta
+    exactamente a los días que llevan más dinero (2025-07-15 con 26.144
+    registros en 3 páginas, 2026-03-12 con 124.097 en 13, 2025-12-01 con
+    2.147.632 en 215). Aquí se reproduce con `pageSize=200`, que parte la
+    fixture de 600 en tres páginas de verdad.
+
+    Todo se comprueba contra `cobertura()`, que es quien tiene que
+    contestar, y no contra el reparto por estado que devuelve
+    `ingerir_dia`: un contador que diga `{'redeclaradas': 3}` no demuestra
+    que la ventana vuelva a cuadrar, y es justo la clase de parte de salud
+    que este proyecto lleva corrigiendo."""
+
+    def _sin_escrituras(self, conn, monkeypatch, registros: list[dict]) -> dict:
+        """Vuelve a paginar el día y exige que no se escriba nada.
+
+        Devuelve el resumen. Se mira la sentencia emitida y además las
+        filas, porque contar filas no distingue "no se escribió" de "se
+        escribió y se borró"."""
+        antes = _filas(conn)
+        espia = EspiaSQL(monkeypatch)
+        with cliente_con(servidor_concesiones.servidor(registros)) as cliente:
+            resumen = ingerir_dia(
+                conn, cliente, servidor_concesiones.DIA, page_size=200
+            )
+        assert espia.de_tipo("INSERT") == []
+        assert espia.de_tipo("UPDATE") == []
+        assert espia.de_tipo("DELETE") == []
+        assert _filas(conn) == antes
+        return resumen
+
+    def test_un_dia_que_crece_ganando_una_pagina_vuelve_a_cuadrar(
+        self, conn, monkeypatch
+    ):
+        """El defecto cerrado, en su forma más pura: el día crece por el
+        final y **ninguna** de las páginas que ya estaban cambia de
+        contenido.
+
+        600 registros en 3 páginas de 200 pasan a 630 en 4. Las páginas 0,
+        1 y 2 traen exactamente los mismos registros y los mismos
+        descartes; lo único que se ha movido es el total que declara la
+        ventana. Con la comparación limitada al contenido y al descarte se
+        quedaban en `sin_cambios` declarando 600, la página 3 declaraba
+        630, y `cobertura` veía dos totales conviviendo -- para siempre, por
+        muchas veces que se re-paginase el día.
+
+        Lo que se exige aquí no es un contador: es que `cobertura` conteste
+        con la cifra del día crecido."""
+        with cliente_con(servidor_concesiones.servidor()) as cliente:
+            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
+        assert cobertura(conn, ventana=VENTANA)["total_elements"] == (
+            servidor_concesiones.TOTAL
+        )
+
+        crecido = dia_de(630)
+        with cliente_con(servidor_concesiones.servidor(crecido)) as cliente:
+            resumen = ingerir_dia(
+                conn, cliente, servidor_concesiones.DIA, page_size=200
+            )
+
+        # Ninguna página vieja cambió de contenido ni de descartes: las
+        # tres se re-escriben solo porque la ventana declara otro total.
+        assert resumen["redeclaradas"] == 3
+        assert resumen["nuevas"] == 1
+        assert resumen["modificadas"] == 0
+        assert resumen["recontadas"] == 0
+        assert resumen["sin_cambios"] == 0
+
+        assert cobertura(conn, ventana=VENTANA) == cobertura_esperada(
+            crecido, paginas=4, page_size=200
+        )
+
+        # Y el día ya está quieto: volver a paginarlo no escribe nada.
+        segundo = self._sin_escrituras(conn, monkeypatch, crecido)
+        assert segundo["sin_cambios"] == 4
+        assert cobertura(conn, ventana=VENTANA) == cobertura_esperada(
+            crecido, paginas=4, page_size=200
+        )
+
+    def test_un_dia_que_crece_dentro_de_sus_paginas_tambien_vuelve_a_cuadrar(
+        self, conn, monkeypatch
+    ):
+        """El mismo crecimiento sin estrenar página: 500 registros en 3
+        páginas (200+200+100) pasan a 530 (200+200+130).
+
+        Hace falta además del anterior porque aquí conviven los dos
+        estados nuevos en la misma ventana -- la última página cambia de
+        contenido (`modificada`) y las dos primeras solo de total
+        (`redeclarada`) --, que es la mezcla que un `elif` mal ordenado
+        convertiría en un solo estado sin que la cobertura lo delatase."""
+        inicial = dia_de(500)
+        with cliente_con(servidor_concesiones.servidor(inicial)) as cliente:
+            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
+
+        crecido = dia_de(530)
+        with cliente_con(servidor_concesiones.servidor(crecido)) as cliente:
+            resumen = ingerir_dia(
+                conn, cliente, servidor_concesiones.DIA, page_size=200
+            )
+
+        assert resumen["redeclaradas"] == 2
+        assert resumen["modificadas"] == 1
+        assert resumen["nuevas"] == 0
+        assert cobertura(conn, ventana=VENTANA) == cobertura_esperada(
+            crecido, paginas=3, page_size=200
+        )
+
+        segundo = self._sin_escrituras(conn, monkeypatch, crecido)
+        assert segundo["sin_cambios"] == 3
+
+    def test_un_dia_que_encoge_perdiendo_una_pagina_sigue_sin_cuadrar(
+        self, conn, monkeypatch
+    ):
+        """**Límite conocido, medido y deliberadamente no arreglado.**
+
+        600 registros en 3 páginas encogen a 380, que caben en 2. Las
+        páginas 0 y 1 reciben observación nueva declarando 380, pero la
+        página 2 ya no existe en la fuente: nadie la vuelve a pedir, así
+        que su última observación se queda en la tabla declarando 600. Las
+        páginas vigentes de la ventana no coinciden en el total y
+        `cobertura` se niega, igual que antes de meter `total_elements` en
+        la comparación.
+
+        Meter el total en la comparación **no** arregla esto, y no podía:
+        el problema no es una página que no se reescribe, es una página que
+        ya no se pide. Arreglarlo exigiría que L0 supiera marcar como
+        caducada una observación de una capa que no borra nada, que es un
+        cambio de modelo de datos y no de esta corrección. El proyecto ya
+        se ha llevado un disgusto con un arreglo que amplió su propio
+        alcance.
+
+        Se fija con un test y no con un párrafo porque un límite descrito
+        en prosa envejece sin avisar: si alguien lo arregla de verdad, esto
+        se pone rojo y hay que sustituirlo por la versión que sí cuadra.
+        Encoger nunca se ha observado en vivo -- crecer sí --, y a
+        `pageSize=10000` un día solo llega aquí si pierde 10.000 registros
+        de golpe."""
+        with cliente_con(servidor_concesiones.servidor()) as cliente:
+            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
+
+        encogido = dia_de(380)
+        with cliente_con(servidor_concesiones.servidor(encogido)) as cliente:
+            resumen = ingerir_dia(
+                conn, cliente, servidor_concesiones.DIA, page_size=200
+            )
+
+        # La página 0 no cambia de contenido: solo la declara otro total.
+        assert resumen["redeclaradas"] == 1
+        assert resumen["modificadas"] == 1
+        assert resumen["paginas"] == 2
+
+        with pytest.raises(CoberturaIrreconciliable) as excinfo:
+            cobertura(conn, ventana=VENTANA)
+        # El diagnóstico tiene que nombrar los dos estados que conviven:
+        # 380 es el día de hoy y 600 el que declara la página fantasma.
+        mensaje = str(excinfo.value)
+        assert "totalElements distintos" in mensaje
+        assert "380" in mensaje and "600" in mensaje
+
+        # Y no converge: re-paginarlo no mueve ya nada, así que insistir no
+        # lo cura. Es lo que justifica que el barrido re-pagine una sola
+        # vez y anote el fallo en vez de entrar en bucle.
+        self._sin_escrituras(conn, monkeypatch, encogido)
+        with pytest.raises(CoberturaIrreconciliable):
+            cobertura(conn, ventana=VENTANA)
+
+    def test_un_dia_que_encoge_sin_perder_ninguna_pagina_si_vuelve_a_cuadrar(
+        self, conn, monkeypatch
+    ):
+        """La otra mitad de lo que pasa al encoger, y la parte que sí
+        mejora: 600 registros en 3 páginas encogen a 500, que siguen
+        ocupando 3 (200+200+100).
+
+        Ninguna página desaparece, así que todas reciben observación nueva
+        -- la última porque cambia de contenido, las dos primeras porque el
+        total declarado ya no es el mismo -- y la ventana vuelve a cuadrar.
+        Antes de esta corrección tampoco cuadraba: las dos primeras se
+        quedaban en `sin_cambios` declarando 600.
+
+        Dicho en una frase, porque es la forma precisa del límite y
+        conviene no exagerarlo en ninguna de las dos direcciones: lo que no
+        converge no es encoger, es **perder una página entera**."""
+        with cliente_con(servidor_concesiones.servidor()) as cliente:
+            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
+
+        encogido = dia_de(500)
+        with cliente_con(servidor_concesiones.servidor(encogido)) as cliente:
+            resumen = ingerir_dia(
+                conn, cliente, servidor_concesiones.DIA, page_size=200
+            )
+
+        assert resumen["redeclaradas"] == 2
+        assert resumen["modificadas"] == 1
+        assert cobertura(conn, ventana=VENTANA) == cobertura_esperada(
+            encogido, paginas=3, page_size=200
+        )
+
+        segundo = self._sin_escrituras(conn, monkeypatch, encogido)
+        assert segundo["sin_cambios"] == 3
 
 
 @pytest.mark.db

@@ -982,3 +982,334 @@ Read §11 before starting. The one thing this unit measured that unit 3 depends
 on: **a day's count moves after it is first observed**, by 13.9% in 24 hours in
 the only case measured. A ledger that treats the first observation as settled
 would report a false "zero changes".
+
+---
+
+## 12. Unit 3 — "Count ledger and day sweep". Built 2026-09-12
+
+A day's count is not settled once observed (§11); this unit is what notices
+when it moves. A `pageSize=1` probe per day, compared against what L0 actually
+holds — never a count this same ledger wrote on an earlier sweep — with a full
+re-page only when they disagree. The append-only ledger, `conteos_dia`, exists
+for the one thing L0 cannot answer on its own: that a quiet day was checked at
+all.
+
+| Module | Responsibility |
+|---|---|
+| [`src/boe_agent/db/conteos.py`](src/boe_agent/db/conteos.py) | `registrar_observacion`, `ultima_observacion`, `ventanas_no_verificadas_desde` — the append-only observation ledger, `conteos_dia` |
+| [`src/boe_agent/barrido.py`](src/boe_agent/barrido.py) | `barrer`, `dias_del_rango`, `_sondear`, `_resolver_dia` — the day sweep and its CLI |
+| `migraciones/0006_conteos_dia.sql` | the `conteos_dia` table |
+| [`src/boe_agent/fuentes/bdns.py`](src/boe_agent/fuentes/bdns.py) | `contar_dia` (unit 3 addition) — one guarded date-formatting path for the probe, the same one `recorrer_dia` already used |
+| [`src/boe_agent/db/l0.py`](src/boe_agent/db/l0.py) | `guardar_pagina`'s change detection widened to `total_elements` (unit 3 fix); new public `tiene_observaciones` |
+
+Run it: `uv run python -m boe_agent.barrido 2026-09-01 2026-09-12` (applies
+pending migrations first, like the taxonomy and L0 loaders).
+
+**Suite 187 → 280 passed, 7 deselected offline; 7 passed live.**
+
+### Verified live, against the real BDNS API and the dev database
+
+Which also applied migration `0006` along the way:
+
+- Sweep of 2026-09-03..05: `2026-09-03 sin_cambios (600)` — matching the
+  600/291/309 unit 2 already had on disk — `2026-09-04 ingerida (700)`,
+  `2026-09-05 ingerida (13)`.
+- Second sweep: `l0_paginas` **3 → 3, zero writes**, all three days
+  `sin_cambios`, while `conteos_dia` went **3 → 6**. That second figure is the
+  ledger's reason to exist, demonstrated: three days proved verified on a
+  sweep where L0 recorded nothing at all.
+- Third sweep, `total_elements` corrupted to 701 for 2026-09-04: **exactly
+  one** re-page, `l0_paginas` 3 → 4, only that window touched.
+- Fourth sweep: 4 → 4, healed, no further re-page. **Both done criteria
+  proven live**, not only against fixtures.
+- Corrupting the count *downward* (700 → 699) was **rejected by the
+  database** — `l0_paginas_no_excede_la_ventana`. The corruption the
+  done-criterion describes turns out to be possible in only one direction;
+  the constraint does real work.
+- The whole-branch review's critical (below) verified both ways live: a
+  window L0 already holds, whose source then declares 0, exits **1**
+  (`fallo`, named in `ventanas_con_fallo`); a never-seen day declaring 0
+  exits **0** (`vacia`).
+
+### The load-bearing decision, proven rather than assumed
+
+`.superpowers/sdd/unidad-3-conteos/PLAN.md` settled, before either task
+started, that the ledger is an observation log and the baseline for "did this
+day change?" is always `l0.cobertura()`, never a count `conteos_dia` wrote on
+an earlier sweep — because a day whose probe succeeded but whose re-page then
+crashed would otherwise match its own last probe forever and report "no
+change" over a hole. Two different agents mutation-tested the shortcut a
+reviewer would actually reach for. Task 2's own version (M17) was invisible to
+the first draft of `test_un_total_corrompido_en_l0_dispara_un_unico_repaginado`,
+because the ledger started empty and had nothing to match against; only once
+the test was rewritten to run a first sweep before corrupting the count did
+the mutation surface, failing by requesting zero pages instead of one. The
+whole-branch review's more careful version of the same shortcut (M1b — skip
+`l0.cobertura()` whenever `conteos.ultima_observacion` agrees and its last
+action was not a failure) was killed outright by that same, now-hardened
+test.
+
+### The closed set of `accion`, decided as the unit went
+
+Five values, not the four task 1 first shipped: `ingerida`, `repaginada`,
+`sin_cambios`, `fallo`, and — added mid-build once the spike found that BDNS
+can validly declare a day empty — `vacia`. A day L0 cannot represent at all
+(`l0_paginas_pagina_no_vacia` forbids a zero-record page) needed somewhere to
+be recorded as *checked*, and `conteos_dia` is the only table in the system
+that can hold that fact.
+
+The failure columns split in two during task 1's correction round, over the
+plan's own original design: a single `error` column, xor'd against
+`total_elements`, would force a choice between "the probe found a number" and
+"something failed" — losing exactly the day whose count moved enough to
+trigger a re-page and then failed to complete it. `error` now describes why
+the *probe* produced no number; `error_accion` describes why *what the sweep
+did next* — the re-page, or the coverage check after it — failed. A row can
+carry a probe's count and a later failure at the same time, which is the case
+the ledger most needs to keep (PLAN.md, "the history of how counts move").
+
+### Two design notes worth not re-deriving
+
+- **`barrer` commits once per day and owns the transaction outright** — same
+  shape as `l0.guardar_pagina`'s one-page-one-commit, so a crash mid-sweep
+  leaves a range that resuming completes, and `al_completar` fires only after
+  the commit, so what gets reported is already durable.
+- **A re-paged day's ledger count is the traversal's, not the probe's.** The
+  two can legitimately differ — the day can move in the seconds between the
+  two requests — and the divergence is treated as information about how fast
+  a day moves, not something that has to be reconciled.
+
+### Guards added, and what each would let through if removed
+
+- **`conteos_dia_total_elements_positivo`**, a database CHECK, not a Python
+  `if`. Criterion 4 says the column must be *structurally* incapable of
+  holding a zero; the review demonstrated that moving the guard into
+  `registrar_observacion` left the original 20 tests green, because none of
+  them inserted around the module. `test_la_bd_rechaza_un_cero_sin_pasar_por_el_modulo`
+  now does the INSERT directly.
+- **`conteos_dia_accion_coherente`**, a `CASE` tying `accion` to the
+  `error`/`error_accion` pair. Before it, `(accion='sin_cambios',
+  error='algo salió mal')` and `(accion='fallo', error=NULL)` were both
+  accepted — two independent encodings of "this failed" that the schema let
+  disagree.
+- **`conteos_dia_ventana_es_iso`.** The sweep is the first code in the
+  project to fabricate dates, and it holds both forms of the same date in
+  scope at once (`_fecha_bdns` gives `dd/mm/aaaa` for the request,
+  `date.isoformat()` gives the ledger's label) — writing the wrong one under
+  `ventana=` would create a phantom window that never matches an
+  `l0_paginas` row, and nothing would complain.
+- **`barrer`'s precondition that the connection carry no transaction in
+  progress.** The branch review demonstrated a caller's uncommitted `CREATE
+  TABLE` + `INSERT` disappearing under `barrer`'s per-day `rollback()`; the
+  fix rejects such a connection outright instead of only documenting the
+  precondition.
+- **`_BUGS_QUE_NO_SE_ANOTAN`** (`l0.PersonaFisicaEnL0`, `l0.ContenidoAlterado`),
+  checked *before* the day-level `except`. Without it, a broken scope filter
+  or a hash the stored bytes no longer match would be annotated as a per-day
+  `fallo`, and the sweep would retry the same broken code against the rest of
+  the range — 1,715 more requests against a public API behind a WAF, with a
+  filter already known to be broken.
+- **The per-day CLI line and the summary's counter mapping**, both found
+  unproven by the branch review — reducing `_informar` to `return None`, or
+  swapping two `_CONTADOR` entries, left the whole suite green — and then
+  pinned by tests that read `capsys` line by line and by a hand-written
+  `_CONTADOR_ESPERADO` kept deliberately separate from `barrido._CONTADOR`.
+
+### The multi-page day that grows never reconciled
+
+Task 2 found this, not the plan. `l0.guardar_pagina`'s change detection
+compared `content_hash` and `registros_descartados` only; a page whose
+survivors do not move returns `sin_cambios` and keeps its **old**
+`total_elements`, while a page that does change carries the new one.
+`l0.cobertura` then refuses because the window's pages disagree on the
+declared total — and re-paging cannot fix it, because the untouched pages
+stay untouched. Measured: three re-pages in a row, zero rows moved.
+
+This is worse than the limit the Addendum thought it was documenting. The
+Addendum said only a *shrinking* day could fail to converge; growth was
+assumed to heal on its own. Growth is also the *measured* behaviour of this
+source (+13.9% in 24 hours; a fourteen-month-old day gaining a record), and at
+the production `page_size=10000` it lands exactly on the days carrying the
+most money — 2025-07-15 (3 pages), 2026-03-12 (13), 2025-12-01 (215).
+Single-page days never showed it, which is why unit 2's tests never caught
+it.
+
+Fixed in `l0.guardar_pagina` — not in the sweep, which cannot reach into
+another unit's write guards — the same way unit 2's fix round 1 handled the
+identical shape: **widen the comparison, not the hash**. `content_hash` stays
+the sha256 of `contenido` alone; the change-detection SELECT now also reads
+`total_elements`, and a page where only the declared total moved returns a
+new state, `redeclarada` ("nothing in this page changed, only what the window
+declares about itself"), rather than folding a third meaning into
+`recontada`. Cost, stated rather than discovered later: re-paging a grown day
+now writes an observation of *every* page, not only the ones that changed —
+215 rows on 2025-12-01's worst case — accepted because the alternative was
+not writing less, it was never converging.
+
+Mutation testing (20 mutations, 19 killed, 1 proven equivalent) found the
+same defect one level up, in the test suite itself: the helper `_guardar`
+derived `total_elements` from the very fields the fix now compares, so two of
+unit 2's own guards had gone blind — removing `registros_descartados` or the
+content hash from the comparison left the whole suite green, because raising
+the discard count also raised the derived total. The guards were sound; the
+harness could no longer see them. Pinned by pinning `total_elements`
+explicitly in the three tests whose claim is "only one thing moved".
+
+Shrinkage turned out sharper than either the Addendum or task 2 first stated.
+**A day that shrinks without losing a whole page now converges** — every page
+is re-fetched, so every one gets a fresh total — which improved, and did not
+before. **A day that loses an entire page still never reconciles**, and no
+widened comparison can fix it: the lost page is never requested again, so its
+stale observation sits there forever declaring the old total. Pinned by a
+test, not a paragraph, per the plan's own instruction for exactly this case.
+Fixing it would mean teaching L0 to expire an observation in a layer built
+never to delete one — a data-model change, out of scope, and never observed
+live.
+
+### Three reviews
+
+**Review of task 1** (`revision-tarea-1.md`): spec non-conformant, quality not
+approved — 1 critical, 6 important, 7 minor. The critical: `ventanas_no_verificadas_desde`
+aggregated every observation regardless of `accion`, so a day whose last
+*success* was months ago but whose most recent *attempt* was a failure
+counted as verified — excluded from the periodic re-sweep precisely because
+it had failed. Closed in task 1's correction round by filtering the aggregate
+to the actions that actually verify, plus a second branch for a window whose
+entire history is failures (`NULL < corte` would otherwise discard, not
+include, that row). The reviewer also demonstrated, by mutating the file
+rather than reasoning about it, that the implementer's own nine mutations
+were real but all aimed at guards the implementer's own tests already
+watched, while seven mutations the reviewer chose instead survived with the
+original 20 tests green — including moving the criterion-4 guard from a
+database CHECK to a Python `if`.
+
+**Whole-branch review** (`revision-rama-completa.md`): 1 critical, 3
+important, 10 minor, from 28 adversarial mutations, 24 killed. The critical:
+a day L0 already holds, whose source then declares zero, was classified
+`vacia` — a verified fact, not a failure — without ever asking L0 what it
+held. `fallos: 0`, the CLI exits 0, the day counts as verified for the
+periodic re-sweep, and `l0.cobertura` keeps publishing the stale figure.
+Also found: the per-day CLI report and the summary's counter mapping were
+both unproven (above), and the documented mitigation for the
+in-place-correction gap does not mitigate (below).
+
+**Re-review** (`re-revision.md`): closes the branch review's critical and its
+two importants (the CLI report, the counter mapping) with new
+mutation-verified tests, and elevates two minors to fixed —
+`PersonaFisicaEnL0`/`ContenidoAlterado` propagating raw instead of being
+annotated, and `barrer` rejecting a connection with an open transaction
+rather than silently discarding the caller's pending work. **The mitigation
+finding is marked not fully closed**: `barrido.py`'s docstrings were
+corrected, but `PLAN.md`'s "load-bearing design decision" section — the
+single most likely place a future agent goes looking for what this unit
+guarantees — still asserts the retracted claim verbatim, because no commit in
+this unit has touched that file.
+
+### The defect tally: three more instances (eight after unit 2, eleven now)
+
+9. **`ventanas_no_verificadas_desde` counted a failure as a verification**
+   (above) — a read path, again, added to protect a write path whose own
+   tests stayed green.
+10. **A test helper derived `total_elements` from the very fields being
+    compared** (the multi-page-growth fix, above), so two of unit 2's own
+    guards had gone blind without either guard itself changing. This
+    instance sat in the harness, not in the code it was testing.
+11. **A day L0 already holds, whose source then declares zero, was recorded
+    as `vacia`** — a verified fact, so `fallos: 0`, the CLI exits 0, the day
+    counts as verified for the re-sweep, and `cobertura` keeps publishing the
+    stale figure. This one is the coordinator's own: the `vacia` carve-out
+    from "a suspiciously empty result is an error" was adjudicated without
+    going looking for the case it excluded — the exact lesson unit 2 had
+    already paid for.
+
+Two lessons, in the spirit of unit 2's two:
+
+- **Choosing your own mutations means choosing the ones you already
+  defend.** Task 1's implementer ran nine real, reproducible mutations and
+  still shipped a Critical: every one aimed where the implementer's own
+  tests already pointed, none touched the read path. Seven mutations a
+  reviewer chose instead all survived with the suite green, including moving
+  a guard the plan required to be a database CHECK into a Python `if`.
+- **Prove the mutation harness before trusting it.** Two separate agents hit
+  the same trap independently: an editable install meant a scratch copy of
+  the tree imported the *real* module, so every mutation reported an
+  identical pass while mutating nothing. Both caught it only by noticing how
+  uniform the results were. The fix, adopted afterward by both: a canary
+  mutation that must go red before any other result is believed.
+
+### The plan's author was wrong three times
+
+Each correction came from an agent who said so, not from the plan being
+re-read more carefully — worth a sentence, because it is how this unit was
+actually built. The coordinator's own migration-state check first named the
+wrong bookkeeping table — the same class of mistake unit 2's fix round 2 had
+already caught and documented (§11: "the bookkeeping table is `migracion`,
+which is why a check for `migraciones_aplicadas` came back empty") — before
+task 1's report re-verified applied migrations directly against the real
+table. The Addendum's claim that a growing multi-page day converges was
+wrong, and task 2 found it live in the code, not in a test. And the claim
+that a periodic full re-sweep mitigates the in-place-correction gap — stated
+in `04-sync.md` and repeated in `PLAN.md` — does not survive the
+whole-branch review's measurement: a re-sweep runs the identical probe and
+the identical comparison, so it detects exactly nothing a single sweep would
+not.
+
+### Known limits, stated plainly
+
+- **A day that shrinks past a page boundary still never reconciles.** L0
+  never expires an observation, so the vanished page's last total lingers
+  forever. Pinned by a test rather than a paragraph, per the plan's own
+  instruction for this exact case.
+- **The in-place-correction gap is unmitigated.** A correction that leaves a
+  day's count unchanged is invisible to the probe, and a periodic re-sweep
+  does not help — measured at three passes, zero traversals, the stored hash
+  untouched throughout. A real mitigation would have to re-page a day
+  regardless of its count and compare hashes; none is built, and `barrer`'s
+  guarantee is stated as exactly this: L0 is current in the *number* of
+  records per swept window, never in content.
+- **`0006`'s own comment claims the coherence CHECK has "five branches" when
+  it is three `CASE` arms covering five values.** True today and unfixable
+  in place: the migration is applied, the runner checksums the file whole
+  (comments included), and editing it would raise `MigracionAlterada`. The
+  test docstring that repeated the same error was corrected; the migration's
+  own comment cannot be.
+
+### Measurements carried into the repo from the spike
+
+69 live requests against the real API, 2026-09-12
+(`scratchpad/unidad3-spike.md`):
+
+- **The load-bearing assumption holds, and had never been measured before
+  this unit.** A `pageSize=1` probe returns exactly the same `totalElements`
+  as a full traversal, at every page size tried (1, 2, 10, 200, 10000) on two
+  different days.
+- **Sequential is plainly enough.** 30 daily probes in 2.74 s (median 31 ms);
+  extrapolated, the full 1,716-day history is under three minutes.
+  Concurrency, which `04-sync.md` permits at 2-4, was deliberately not
+  built.
+- **Counts are exactly additive over date ranges** — a 30-day probe matched
+  the sum of 30 daily probes to the record, in 0.127 s. **Rejected as an
+  optimisation**: a month's total is unchanged when one day gains what
+  another loses, so a cheaper check would be satisfied while the property it
+  protects is violated — this project's signature defect, in optimisation
+  form — and the sweep is already fast enough without it.
+- **A fifth HTTP failure mode, not documented before this unit.** An
+  impossible date does not error: `fechaDesde=fechaHasta=32/13/2025` returns
+  HTTP 200 with 7 records, all dated 2026-02-01 — month 13 and day 32 roll
+  forward to a real day. This is why `bdns.contar_dia` takes a `date`, never
+  a hand-formatted string.
+- **Two discrepancies found and not acted on.** The all-time BDNS count
+  measured 29,544,204 against 29,535,397 recorded in `08-measurements.md`.
+  And the 400 body on `concesiones/busqueda` is UTF-8, where `http.py`'s
+  module docstring says error bodies are latin-1 — plausibly overbroad (the
+  latin-1 case was observed on the WAF block, a different path) rather than
+  false, so flagged rather than "fixed".
+
+### Next: unit 4 — BDNS parse to L1
+
+What unit 4 must take as given, stated in `barrer`'s own docstring for
+exactly this reason: L0 is current in the *number* of records per swept
+window, never in their *content*. A correction that does not move a day's
+count is invisible to everything built so far, including the periodic
+re-sweep once one exists — parsing a stale record into L1 will need its own
+way of noticing, because this unit's does not reach that far.

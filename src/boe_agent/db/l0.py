@@ -114,6 +114,7 @@ _CONTADOR = {
     "sin_cambios": "sin_cambios",
     "modificada": "modificadas",
     "recontada": "recontadas",
+    "redeclarada": "redeclaradas",
 }
 
 
@@ -174,8 +175,25 @@ class CoberturaIrreconciliable(ErrorIngesta):
        `total_elements` declarado.** El caso que motivó todo esto: un día
        que encoge de 600 a 380 registros deja la observación vieja de la
        página 2 en la tabla, y sumar la última observación de cada página
-       da 580 para un día de 380. Re-paginar un día que encogió es de la
-       unidad 3; lo que corresponde aquí es no publicar la cifra.
+       da 580 para un día de 380.
+
+    Qué se cura re-paginando y qué no, porque de eso depende que el
+    barrido de la unidad 3 no entre en bucle:
+
+    - Un día que **crece** vuelve a cuadrar en cuanto se re-pagina: todas
+      sus páginas se vuelven a pedir, y `guardar_pagina` compara también
+      el total declarado, así que ninguna se queda con el viejo. Hasta la
+      unidad 3 no era así, y era el defecto más caro de la capa: las
+      páginas sin cambios conservaban el total anterior y el día no
+      cuadraba nunca.
+    - Un día que **encoge perdiendo una página entera** no se cura. Nadie
+      vuelve a pedir esa página, así que su última observación se queda
+      declarando el total viejo. No es un fallo de la comparación de
+      escritura: es que L0 no borra ni caduca nada, y decidir que una
+      observación ha dejado de estar vigente sería otro modelo de datos.
+      Encoger sin perder ninguna página sí cuadra.
+
+    En los dos casos lo que corresponde aquí es no publicar la cifra.
     """
 
 
@@ -355,36 +373,71 @@ def guardar_pagina(
     """Guarda una página en L0 y confirma. Devuelve su estado:
 
     - `"nueva"`: no había ninguna observación previa de esta página.
-    - `"sin_cambios"`: la última observación coincide en contenido **y** en
-      número de descartes. **No se emite ninguna escritura**, ni siquiera
-      para tocar `fetched_at`.
+    - `"sin_cambios"`: la última observación coincide en contenido, en
+      número de descartes **y** en el total declarado de la ventana. **No
+      se emite ninguna escritura**, ni siquiera para tocar `fetched_at`.
     - `"modificada"`: el contenido cambió; se añade una observación nueva y
       la anterior se conserva intacta.
     - `"recontada"`: el contenido es idéntico pero el número de personas
       físicas descartadas no. También añade una observación.
+    - `"redeclarada"`: el contenido y los descartes son idénticos, y lo
+      único que ha cambiado es el `total_elements` que la fuente declara
+      para la **ventana entera**. También añade una observación.
 
-    **Por qué la comparación mira las dos cosas.** `content_hash` cubre el
+    **Por qué la comparación mira las tres cosas.** `content_hash` cubre el
     texto de los supervivientes y nada más -- tiene que seguir siendo el
     sha256 de `contenido`, que es lo que `_verificar_ida_y_vuelta` afirma,
     lo que la restricción `l0_paginas_hash_es_sha256_hex` constriñe y de lo
-    que depende el replay de la unidad 4. Comparar solo ese hash dejaba
-    `registros_descartados` fuera de la decisión de escribir: una página
-    cuyas organizaciones no se mueven pero a la que le llegan personas
-    físicas nuevas se registraba como `sin_cambios` y la cifra de cobertura
-    se quedaba vieja en disco. Y no es una cifra interna --
-    `05-scope-rules.md` pide el descarte por día justamente para que un
-    titular pueda declarar su propia cobertura --, así que la frase
-    publicada sería falsa mientras todas las guardas informan de salud.
-    Medido: entre las dos observaciones del 2026-09-03 llegaron 73
-    registros, 57 de ellos personas físicas.
+    que depende el replay de la unidad 4. Así que lo que se ha ido
+    ampliando dos veces no es el hash, es la **comparación**:
 
-    Se distingue `recontada` de `modificada` en vez de agruparlas porque
-    son dos hechos distintos: "la fuente corrigió los datos de esta
-    página" y "los mismos supervivientes con otra cuenta de descartes". Un
-    operador que leyera `{'modificadas': 3}` concluiría que hubo tres
-    correcciones de concesiones donde no hubo ninguna, que es la clase de
-    dict de contadores de aspecto saludable sobre otra realidad que este
-    proyecto lleva corrigiendo.
+    1. `registros_descartados` (unidad 2, corrección 1). Una página cuyas
+       organizaciones no se mueven pero a la que le llegan personas
+       físicas nuevas se registraba como `sin_cambios` y la cifra de
+       cobertura se quedaba vieja en disco. No es una cifra interna:
+       `05-scope-rules.md` pide el descarte por día justamente para que un
+       titular pueda declarar su propia cobertura, así que la frase
+       publicada sería falsa mientras todas las guardas informan de salud.
+       Medido: entre las dos observaciones del 2026-09-03 llegaron 73
+       registros, 57 de ellos personas físicas.
+    2. `total_elements` (unidad 3). El mismo defecto un grano más arriba, y
+       peor: el total no describe esta página sino la ventana, así que una
+       página que no se mueve lo deja envejecer aunque el día sí se haya
+       movido. En un día de **una sola página** eso no se nota -- el total
+       viaja en la misma fila que el contenido --, que es por lo que los
+       tests de la unidad 2 nunca lo vieron. En un día de varias, las
+       páginas que no cambian conservan el total viejo, la que cambia trae
+       el nuevo, y `cobertura` exige que las páginas vigentes coincidan:
+       el día **no vuelve a cuadrar nunca**, por muchas veces que se
+       re-pagine (medido: tres re-paginados seguidos sin mover nada). Y
+       crecer es el comportamiento medido de esta fuente -- +13,9 % en 24
+       horas, un día de hace catorce meses ganando un registro --, no una
+       hipótesis: a `pageSize=10000` esto afectaba justo a los días que
+       llevan más dinero (2025-07-15, 3 páginas; 2026-03-12, 13;
+       2025-12-01, 215).
+
+    Lo que cuesta la corrección, dicho en voz alta: re-paginar un día que
+    ha crecido escribe ahora una observación de **cada** página, contenido
+    incluido, y no solo de las que cambiaron -- 215 filas en el peor día.
+    Se acepta porque la alternativa no era escribir menos, sino no
+    converger: antes, ese mismo día se re-paginaba en cada barrido y
+    escribía en cada uno; ahora escribe una vez y luego es `sin_cambios`.
+
+    Se distinguen `recontada` y `redeclarada` de `modificada` y entre sí en
+    vez de agruparlas porque son tres hechos distintos: "la fuente corrigió
+    los datos de esta página", "los mismos supervivientes con otra cuenta
+    de descartes" y "en esta página no cambió nada, solo el total que
+    declara el día". Un operador que leyera `{'modificadas': 3}` concluiría
+    que hubo tres correcciones de concesiones donde no hubo ninguna, que es
+    la clase de dict de contadores de aspecto saludable sobre otra realidad
+    que este proyecto lleva corrigiendo; y apilar el tercer significado
+    sobre `recontada` escondería cuál de las dos cifras se movió, que es
+    justo lo que hay que poder distinguir.
+
+    Cuando cambia más de una cosa manda la afirmación más fuerte --
+    contenido, luego descartes, luego total declarado --, por el mismo
+    motivo: decir `redeclarada` de una página cuyo contenido también cambió
+    escondería la corrección detrás del total de la ventana.
 
     L0 no tiene `valid_to` ni estado vigente marcado: es inmutable y
     append-only, y "la versión actual de esta página" es su fila de
@@ -429,7 +482,8 @@ def guardar_pagina(
             # definir.
             cur.execute(
                 sql.SQL(
-                    "SELECT content_hash, registros_descartados FROM {t} "
+                    "SELECT content_hash, registros_descartados, "
+                    "total_elements FROM {t} "
                     "WHERE fuente = %s AND endpoint = %s AND ventana = %s "
                     "AND page_size = %s AND pagina = %s "
                     "ORDER BY fetched_at DESC, id DESC LIMIT 1"
@@ -439,8 +493,15 @@ def guardar_pagina(
             anterior = cur.fetchone()
 
             if anterior is not None:
-                hash_anterior, descartados_anterior = anterior
-                if hash_anterior == hash_ and descartados_anterior == descartados:
+                hash_anterior, descartados_anterior, total_anterior = anterior
+                # Las tres columnas que deciden si hay algo que escribir.
+                # Dejar fuera cualquiera de ellas es dejar envejecer en
+                # disco una cifra que alguien publica: ver el docstring.
+                if (
+                    hash_anterior == hash_
+                    and descartados_anterior == descartados
+                    and total_anterior == total_elements
+                ):
                     # Cero escrituras. El rollback cierra la transacción de
                     # solo lectura que abrió el SELECT: sin él, un llamante
                     # que no cierre la conexión la deja
@@ -497,10 +558,16 @@ def guardar_pagina(
     conn.commit()
     if anterior is None:
         return "nueva"
-    # Cuando cambian las dos cosas manda "modificada": es la afirmación
-    # más fuerte, y decir "recontada" de una página cuyo contenido también
-    # cambió escondería la corrección detrás del recuento.
-    return "modificada" if hash_anterior != hash_ else "recontada"
+    # De la afirmación más fuerte a la más débil: cuando se mueve más de
+    # una cosa manda la primera. Decir "recontada" de una página cuyo
+    # contenido también cambió escondería la corrección detrás del
+    # recuento, y decir "redeclarada" de cualquiera de las dos escondería
+    # lo que de verdad pasó en esta página detrás del total del día.
+    if hash_anterior != hash_:
+        return "modificada"
+    if descartados_anterior != descartados:
+        return "recontada"
+    return "redeclarada"
 
 
 def ingerir_dia(
@@ -518,7 +585,8 @@ def ingerir_dia(
 
     Devuelve el resumen del recorrido (`paginas`, `recibidos`, `registros`,
     `descartados`, `total_elements`) más el reparto por estado (`nuevas`,
-    `sin_cambios`, `modificadas`, `recontadas`).
+    `sin_cambios`, `modificadas`, `recontadas`, `redeclaradas`), uno por
+    cada estado que `guardar_pagina` puede devolver.
 
     Ojo al leer `registros` y `descartados`: son los de **este** recorrido,
     no la cobertura almacenada del día. Si el recorrido falla a mitad, o si
@@ -550,7 +618,12 @@ def ingerir_dia(
     intercambiados -- devuelve otro día sin error.
     """
     ventana = dia.isoformat()
-    contadores = {"nuevas": 0, "sin_cambios": 0, "modificadas": 0, "recontadas": 0}
+    # Los contadores se arrancan desde `_CONTADOR` y no con un dict escrito
+    # al lado: con dos listas, un estado nuevo suma sobre una clave que
+    # nadie lee y el resumen informa de menos páginas de las que se
+    # tocaron sin que nada falle. Es la misma razón por la que `_CONTADOR`
+    # existe -- que un estado sin contador reviente en vez de perderse.
+    contadores = dict.fromkeys(_CONTADOR.values(), 0)
 
     def al_recibir(pagina: bdns.PaginaConcesiones) -> None:
         estado = guardar_pagina(
@@ -573,6 +646,49 @@ def ingerir_dia(
         cliente, dia=dia, page_size=page_size, al_recibir=al_recibir
     )
     return {**resumen, **contadores}
+
+
+def tiene_observaciones(
+    conn: psycopg.Connection,
+    *,
+    ventana: str,
+    fuente: str = FUENTE_BDNS,
+    endpoint: str = bdns.ENDPOINT_CONCESIONES,
+) -> bool:
+    """¿Guarda L0 alguna página de esta ventana, cuadre o no?
+
+    Es la pregunta que `cobertura` **no** contesta y a propósito: allí,
+    "nunca se ingirió" y "está ingerido pero no cuadra" son la misma
+    respuesta -- no hay cifra que publicar -- y las dos salen por la misma
+    excepción. Para quien decide qué hacer con un día, en cambio, son
+    cosas opuestas:
+
+    - Anotar `ingerida` sobre un día que ya estaba, o `repaginada` sobre
+      uno que se veía por primera vez, deja un historial que cuenta algo
+      que no pasó.
+    - Y sobre todo: que la fuente declare cero registros es un hecho
+      comprobado si el día nunca se vio, y una **contradicción** si L0 ya
+      sostiene registros suyos. Sin poder distinguirlo, la segunda se
+      informa como la primera (el crítico C1 de la revisión de la unidad
+      3).
+
+    Devuelve un booleano y no un número de páginas a propósito: la
+    pregunta es de existencia, y cualquier recuento invitaría a usarlo
+    como cobertura, que es justo lo que `cobertura` se niega a dar sin
+    cuadrarlo antes.
+
+    La transacción es del llamante, igual que en `cobertura`: esto lee y
+    no cierra nada."""
+    with conn.cursor() as cur:
+        cur.execute(
+            sql.SQL(
+                "SELECT EXISTS (SELECT 1 FROM {t} "
+                "WHERE fuente = %s AND endpoint = %s AND ventana = %s)"
+            ).format(t=sql.Identifier(_TABLA)),
+            (fuente, endpoint, ventana),
+        )
+        (existe,) = cur.fetchone()
+    return existe
 
 
 def cobertura(

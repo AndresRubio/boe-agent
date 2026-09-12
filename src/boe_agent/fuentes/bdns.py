@@ -129,6 +129,28 @@ def contar_concesiones(cliente: Cliente, **filtros) -> int:
     return cliente.total_elements(url, params=params)
 
 
+def contar_dia(cliente: Cliente, dia: date) -> int:
+    """Cuenta las concesiones que BDNS declara para el día `dia` entero,
+    pedido como ventana cerrada (`fechaDesde == fechaHasta`).
+
+    Existe para que un día generado por aritmética -- lo que hace la unidad
+    3, la primera parte del proyecto que fabrica fechas en vez de leerlas
+    de un fixture -- no pueda llegar a `contar_concesiones` sin pasar por
+    `_fecha_bdns`. Sin esta función, un sondeo de un día tendría dos rutas
+    hacia el mismo endpoint: la de `contar_concesiones`, que reenvía
+    `fechaDesde`/`fechaHasta` tal cual se le pasen porque no sabe qué es una
+    fecha válida, y la de `recorrer_dia`, que sí formatea. Medido en vivo:
+    `fechaDesde=fechaHasta=32/13/2025` -- mes 13, día 32, un valor que
+    `date` nunca produciría pero que una cuenta manual de "un mes tiene 31
+    días" sí puede -- no da error; BDNS hace rodar el desbordamiento hacia
+    adelante y responde 200 con 7 registros para 2026-02-01. Ese conteo
+    sería real y verosímil, y de un día distinto del pedido. Tomar `date`
+    en vez de una cadena hace ese fallo imposible de construir, no solo
+    detectable."""
+    fecha = _fecha_bdns(dia)
+    return contar_concesiones(cliente, fechaDesde=fecha, fechaHasta=fecha)
+
+
 class VentanaVacia(ErrorIngesta):
     """La fuente declara `totalElements: 0` para la ventana pedida.
 

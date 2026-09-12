@@ -19,6 +19,7 @@ from boe_agent.fuentes.bdns import (
     VentanaVacia,
     aplanar_regiones,
     contar_concesiones,
+    contar_dia,
     es_persona_fisica,
     filtrar_personas_fisicas,
     recorrer_dia,
@@ -271,6 +272,60 @@ class TestContarConcesiones:
 
         assert vistos["params"]["page"] == "0"
         assert vistos["params"]["pageSize"] == "1"
+
+
+class TestContarDia:
+    """`contar_dia` colapsa en una sola las dos rutas por las que este
+    módulo llega a `concesiones/busqueda`: la de `contar_concesiones`, que
+    reenvía cadenas tal cual, y la de `recorrer_dia`, que formatea por
+    `_fecha_bdns`. Unidad 3 es la primera parte del proyecto que genera
+    fechas por aritmética, así que es la primera que puede llegar a
+    construir una fecha imposible; medido en vivo, BDNS no la rechaza:
+    `fechaDesde=32/13/2025` responde 200 con 7 registros para 2026-02-01,
+    mes y día desbordados hacia adelante en silencio. Un conteo tomado por
+    esa vía sería real y verosímil -- y del día equivocado."""
+
+    def test_pide_el_dia_en_dd_mm_yyyy_como_ventana_cerrada(self):
+        """Se comprueba la petición que sale, no lo que el transporte
+        simulado decida devolver: lo que hay que fijar es que la fecha
+        viaja en el formato que exige BDNS y que la ventana es un único
+        día cerrado (`fechaDesde == fechaHasta`), no un rango."""
+        vistos = {}
+
+        def handler(request):
+            vistos["params"] = dict(request.url.params)
+            cuerpo = b'{"content":[],"totalElements":7,"advertencia":"x"}'
+            return httpx.Response(200, content=cuerpo)
+
+        with cliente_con(handler) as c:
+            total = contar_dia(c, servidor_concesiones.DIA)
+
+        assert total == 7
+        assert vistos["params"]["fechaDesde"] == servidor_concesiones.DIA_BDNS
+        assert vistos["params"]["fechaHasta"] == servidor_concesiones.DIA_BDNS
+        assert vistos["params"]["fechaDesde"] == vistos["params"]["fechaHasta"]
+        # Delega en `contar_concesiones`: misma página única de tamaño 1.
+        assert vistos["params"]["page"] == "0"
+        assert vistos["params"]["pageSize"] == "1"
+
+    def test_usa_el_mismo_formato_que_recorrer_dia(self):
+        """`servidor_concesiones.DIA` es el 3 de septiembre -- día y mes
+        distintos a propósito -- así que si `contar_dia` formateara la
+        fecha por su cuenta e invirtiera día y mes (el fallo medido en
+        `_fecha_bdns`: `09/03/2026` responde 124.471 registros de otro
+        día), este test lo vería: pediría `09/03/2026` donde
+        `recorrer_dia` pide `03/09/2026` para el mismo `date`."""
+        vistos = {}
+
+        def handler(request):
+            vistos["params"] = dict(request.url.params)
+            cuerpo = b'{"content":[],"totalElements":1,"advertencia":"x"}'
+            return httpx.Response(200, content=cuerpo)
+
+        with cliente_con(handler) as c:
+            contar_dia(c, servidor_concesiones.DIA)
+
+        assert vistos["params"]["fechaDesde"] == "03/09/2026"
 
 
 class TestEsPersonaFisica:
