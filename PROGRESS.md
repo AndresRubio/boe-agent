@@ -142,6 +142,19 @@ corroborates the spec's independently measured 48.7% for an ordinary day.
 > distribution. **Consequence for unit 3: a day's count is not stable once
 > observed**, and this is a measured instance of how far it can move.
 
+> **A second instance, 2026-09-12: 2025-07-15 moved too.** The differential
+> tests' anchor day — picked in
+> `tests/features/invariantes/nada-filtra-hasta-probarlo.feature` as one
+> "already settled and clear of late-publication truncation" — measured
+> **26,144** today against the 26,143 in the table: one record added to a day
+> **fourteen months old**. The size is negligible (0.004%, far under the 5%
+> drift warning, which correctly stayed silent) and the day remains a sound
+> differential anchor. It matters for its shape, not its magnitude: age is not
+> a proxy for finality, so **unit 3's watermark cannot close a day on the
+> grounds that it is old**. The 26,143 figure stays as written — the drift rule
+> reports against a fixed documented measurement, and chasing the number would
+> dissolve the thing drift is measured from.
+
 ---
 
 ## 6. Binding constraints from the owner
