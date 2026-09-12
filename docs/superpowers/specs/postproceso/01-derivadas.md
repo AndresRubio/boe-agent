@@ -18,7 +18,7 @@ Only `ruta_concesion` is inferred. The rest are joins, arithmetic or published m
 
 `fecha_alta - fecha_concesion`, in days. Trivial arithmetic, and nobody else computes it.
 
-The LGS sets legal deadlines for publishing grant awards, so sliced per granting body this is a **compliance metric with a statutory benchmark**. Population figures: min 21 days, max 221, with 51.8% landing at 31-90 days and 16.5% beyond 90.
+The LGS sets legal deadlines for publishing grant awards, so sliced per granting body this is a **compliance metric with a statutory benchmark**. Population figures withdrawn 2026-09-12 as unreproducible — see `ingestion/08-measurements.md`. Because this is a statutory compliance metric, it must be published only on a distribution measured per award month with truncation marked.
 
 Unavailable to anyone querying BDNS live, because the API exposes the two dates but no aggregation.
 

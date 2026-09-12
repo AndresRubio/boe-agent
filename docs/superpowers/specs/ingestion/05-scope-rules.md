@@ -30,9 +30,36 @@ No shared identifier, and a 32%-populated code cannot carry a join. Building a n
 
 ## Individual vs organisation
 
-Applied **at the ingest boundary, before L0**. No individuals are persisted anywhere.
+Applied **at the ingest boundary, before L0**.
 
-The rule differs per source for a principled reason: BDNS individuals are citizens receiving welfare; BOE awardees are economic operators contracting with the state.
+### The governing principle (decided 2026-09-12)
+
+**Mirror the source's own disclosure decision. Never store what the source chose to
+withhold; never withhold what the source published under a statutory transparency duty.**
+
+This replaces the earlier "citizens receiving welfare vs economic operators" reasoning,
+which could not be applied: it required deciding whether each masked BOE awardee was a
+sole trader or a company, and the masking hides the NIF prefix letter that would tell
+you. `Supeim, S.L.` is a limited company with the masked NIF `****6112*`; an autónomo
+looks identical. The distinction is unmakeable, so no rule may depend on it.
+
+The new principle needs no such judgement:
+
+- **BDNS masks the beneficiary's name.** The source itself has decided this person is not
+  to be identified. We honour that and drop the record — we never attempt to re-identify.
+- **BOE publishes the awardee's name in full.** Publication of the awardee of a public
+  contract is a statutory transparency obligation, and the name is already public record.
+  Withholding it would remove public money from scrutiny. A masked NIF means *no usable
+  key*, not a signal to withhold — so the record is kept and bucketed as unidentified.
+
+**Consequence, stated plainly:** some BOE awardees are natural persons — sole traders who
+contract with the state. They are retained, because the state publishes them by law and
+their contracts are public spending. This is a deliberate, bounded exception to
+"no individuals anywhere", which holds absolutely for BDNS.
+
+**The minimisation guard:** store the name exactly as published and nothing further. No
+enrichment, no inference, no cross-source linking of a natural person, and keys remain
+NIF-only. We never make an individual easier to profile than the source already does.
 
 | Source | Rule |
 |---|---|
@@ -41,7 +68,9 @@ The rule differs per source for a principled reason: BDNS individuals are citize
 
 **The BDNS rule is verified safe:** across 2,622 records from six days spanning 2025 and 2026, **zero** masked records had an organisation-like name. Masking there means natural person.
 
-**The rule must not be applied to BOE:** `Supeim, S.L.` — a limited company — carries the masked NIF `****6112*`. Dropping masked awardees would delete real contract awards.
+**The BDNS rule must not be applied to BOE:** dropping masked awardees there would delete
+real contract awards — `Supeim, S.L.` is a limited company carrying the masked NIF
+`****6112*` — and would withhold spending the state publishes by law.
 
 **Per-day discard counts are recorded**, so coverage is stated rather than silent:
 *"of 2,147,632 records on 2025-12-01, 2,013,406 were individual beneficiaries excluded by scope."*

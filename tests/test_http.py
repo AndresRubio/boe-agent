@@ -1,0 +1,349 @@
+"""El contrato de validación: tres modos de fallo que devuelven HTTP 200.
+
+Ver docs/superpowers/specs/ingestion/06-validation.md
+"""
+
+from contextlib import contextmanager
+
+import httpx
+import pytest
+
+from boe_agent.http import (
+    AusenciaEsperada,
+    BloqueoWAF,
+    Cliente,
+    RespuestaInvalida,
+)
+
+# La página real que devuelve BDNS cuando el WAF rechaza, con HTTP 200.
+PAGINA_WAF = (
+    "<html>\n\t<head>\n\t\t<title>P&aacute;gina Rechazada</title>\n"
+    "\t\t<link rel='stylesheet' type='text/css' "
+    "HREF='https://webpub2.igae.hacienda.gob.es/public/include/css/apm.css'>\n"
+    "\t</head>\n\t<body><h1>Acceso Denegado</h1>\n"
+    "<b>Explicaci&oacute;n:</b> La petici\xf3n realizada incumple alguna "
+    "pol\xedtica de seguridad de la organizaci\xf3n"
+    "</body></html>"
+).encode("iso-8859-1")
+
+# El 404 real de BOE en domingo: cuerpo XML aunque se pida JSON.
+NO_HAY_BOLETIN = (
+    b'<?xml version="1.0" encoding="utf-8"?>\n<response>\n  <status>\n'
+    b"    <code>404</code>\n    <text>La informaci\xc3\xb3n solicitada no existe"
+    b"</text>\n  </status>\n</response>"
+)
+
+
+@contextmanager
+def cliente_con(handler, **opciones):
+    """Cliente de prueba sobre un MockTransport, cerrado siempre al salir
+    del bloque `with` -- mismo protocolo de gestor de contexto que usa
+    Cliente en producción (http.py), y el mismo helper que tests/test_bdns.py.
+
+    Devolver un Cliente sin cerrar fugaba un httpx.Client por test, en el
+    fichero que precisamente afirma (TestCicloDeVida) que cerrar importa.
+
+    `reintentos=1` por defecto: la mayoría de estos tests comprueban una
+    sola pasada por la escalera de validación. Los que ejercitan el backoff
+    pasan sus propios `reintentos`/`espera_base` por `opciones`.
+    """
+    cliente = Cliente(
+        transport=httpx.MockTransport(handler), **{"reintentos": 1, **opciones}
+    )
+    try:
+        yield cliente
+    finally:
+        cliente.cerrar()
+
+
+class TestBloqueoWAF:
+    def test_html_con_200_no_es_dato(self):
+        """El fallo que importa: status 200, cuerpo HTML, latin-1."""
+        with cliente_con(lambda r: httpx.Response(200, content=PAGINA_WAF)) as c:
+            with pytest.raises(BloqueoWAF):
+                c.get_json("https://example.test/api")
+
+    def test_html_con_espacios_delante_tambien_se_detecta(self):
+        cuerpo = b"\n  \t" + PAGINA_WAF
+        with cliente_con(lambda r: httpx.Response(200, content=cuerpo)) as c:
+            with pytest.raises(BloqueoWAF):
+                c.get_json("https://example.test/api")
+
+    def test_doctype_tambien_cuenta_como_html(self):
+        cuerpo = b"<!doctype html><html><body>Estado HTTP 404</body></html>"
+        with cliente_con(lambda r: httpx.Response(200, content=cuerpo)) as c:
+            with pytest.raises(BloqueoWAF):
+                c.get_json("https://example.test/api")
+
+    def test_el_bloqueo_nunca_se_convierte_en_cero(self):
+        """Una cuenta fallida no es un cero. Ver 06-validation."""
+        with cliente_con(lambda r: httpx.Response(200, content=PAGINA_WAF)) as c:
+            with pytest.raises(BloqueoWAF):
+                c.total_elements("https://example.test/api")
+
+
+class TestAusenciaEsperada:
+    def test_404_de_boe_es_ausencia_no_error(self):
+        """Domingo: 404 con cuerpo XML aunque Accept sea JSON."""
+        with cliente_con(lambda r: httpx.Response(404, content=NO_HAY_BOLETIN)) as c:
+            with pytest.raises(AusenciaEsperada):
+                c.get_json("https://www.boe.es/datosabiertos/api/boe/sumario/20260906")
+
+    def test_404_con_cuerpo_vacio_sigue_siendo_ausencia_no_respuesta_invalida(self):
+        """Fija el orden entre dos peldaños: el de 404 (paso 3) va
+        deliberadamente *antes* que el de cuerpo vacío (paso 5). Un recurso
+        ausente de verdad -- un domingo sin sumario -- legítimamente no
+        trae cuerpo; si el peldaño de cuerpo vacío se colara por delante
+        del de 404, ese domingo se convertiría en RespuestaInvalida, que
+        está en _REINTENTABLES, y cada domingo se reintentaría tres veces
+        contra una API pública antes de fallar con el diagnóstico
+        equivocado. Quien mueva el peldaño de cuerpo vacío hacia arriba
+        -- razonando, con la propia regla de este módulo ("forma antes que
+        estado"), que debería ir primero -- necesita ver este test ponerse
+        en rojo para saber qué acaba de romper."""
+        with cliente_con(lambda r: httpx.Response(404, content=b"")) as c:
+            with pytest.raises(AusenciaEsperada):
+                c.get_json("https://www.boe.es/datosabiertos/api/boe/sumario/20260906")
+
+
+class TestCabeceras:
+    def test_pide_json_explicitamente(self):
+        """Ambos contratos de fuente especifican `Accept: application/json`
+        (specs/ingestion/02-api-bdns.md, 03-api-boe.md), y el 404 de BOE en
+        domingo está caracterizado *específicamente* bajo esa cabecera: sin
+        ella el cliente enviaba `accept: */*`, que es el valor por defecto de
+        httpx y no el contrato que la fase 2 da por supuesto."""
+        vistos = {}
+
+        def handler(request):
+            vistos["accept"] = request.headers.get("accept")
+            vistos["user-agent"] = request.headers.get("user-agent")
+            return httpx.Response(200, content=b"[]")
+
+        with cliente_con(handler) as c:
+            c.get_json("https://example.test/api")
+
+        assert vistos["accept"] == "application/json"
+        # La cabecera de identificación no debe perderse al añadir Accept.
+        assert vistos["user-agent"].startswith("boe-agent/")
+
+
+class TestCodificacion:
+    def test_json_utf8_se_decodifica(self):
+        cuerpo = '{"content":[{"beneficiario":"Q2866001G CRUZ ROJA ESPAÑOLA"}],"advertencia":"x"}'
+        with cliente_con(
+            lambda r: httpx.Response(200, content=cuerpo.encode("utf-8"))
+        ) as c:
+            d = c.get_json("https://example.test/api")
+        assert d["content"][0]["beneficiario"].endswith("ESPAÑOLA")
+
+    def test_cuerpo_no_json_no_se_traga(self):
+        with cliente_con(lambda r: httpx.Response(200, content=b"no soy json")) as c:
+            with pytest.raises(RespuestaInvalida):
+                c.get_json("https://example.test/api")
+
+
+class TestFormaDeRespuesta:
+    def test_sobre_paginado_exige_advertencia(self):
+        """BDNS incluye 'advertencia' en toda respuesta paginada."""
+        sin = b'{"content":[],"totalElements":0}'
+        with cliente_con(lambda r: httpx.Response(200, content=sin)) as c:
+            with pytest.raises(RespuestaInvalida):
+                c.get_json("https://example.test/api", exige_advertencia=True)
+
+    def test_taxonomia_devuelve_array_desnudo(self):
+        """Los endpoints de taxonomía no usan el sobre paginado."""
+        cuerpo = b'[{"id":1,"descripcion":"JUSTICIA"}]'
+        with cliente_con(lambda r: httpx.Response(200, content=cuerpo)) as c:
+            d = c.get_json("https://example.test/api/finalidades")
+        assert isinstance(d, list) and d[0]["descripcion"] == "JUSTICIA"
+
+    def test_total_elements_lee_el_sobre(self):
+        cuerpo = b'{"content":[],"totalElements":19692438,"advertencia":"x"}'
+        with cliente_con(lambda r: httpx.Response(200, content=cuerpo)) as c:
+            assert c.total_elements("https://example.test/api") == 19692438
+
+    def test_total_elements_ausente_es_error_no_cero(self):
+        cuerpo = b'{"content":[],"advertencia":"x"}'
+        with cliente_con(lambda r: httpx.Response(200, content=cuerpo)) as c:
+            with pytest.raises(RespuestaInvalida):
+                c.total_elements("https://example.test/api")
+
+    def test_json_escalar_no_es_objeto_ni_array(self):
+        """Un cuerpo 200 de 'null' (o un número, o una cadena) decodifica
+        como JSON válido pero no tiene ninguna de las dos formas que este
+        cliente entiende: ni el sobre paginado ni el array de taxonomía."""
+        with cliente_con(lambda r: httpx.Response(200, content=b"null")) as c:
+            with pytest.raises(RespuestaInvalida):
+                c.get_json("https://example.test/api")
+
+
+class TestCuerpoVacio:
+    """El cuarto modo de fallo: 204 con cuerpo vacío. Ver el hallazgo del
+    2026-09-12 en docs/superpowers/specs/ingestion/02-api-bdns.md --
+    ?vpd=ZZZ en /finalidades devuelve 204, Content-Type application/json,
+    cero bytes. Es un éxito de status, así que el paso 4 no dispara; y no
+    hay cuerpo mal formado que decodificar, así que el mensaje no puede
+    hablar de JSON inválido."""
+
+    def test_204_con_cuerpo_vacio_es_respuesta_invalida(self):
+        with cliente_con(lambda r: httpx.Response(204, content=b"")) as c:
+            with pytest.raises(RespuestaInvalida) as excinfo:
+                c.get_json("https://example.test/api/finalidades")
+        assert "204" in str(excinfo.value)
+        assert "JSON" not in str(excinfo.value)
+
+    def test_200_con_cuerpo_vacio_tambien_es_respuesta_invalida(self):
+        """La escalera reacciona a la ausencia de cuerpo, no al 204
+        concretamente: un 200 vacío es igual de inservible."""
+        with cliente_con(lambda r: httpx.Response(200, content=b"")) as c:
+            with pytest.raises(RespuestaInvalida) as excinfo:
+                c.get_json("https://example.test/api/finalidades")
+        assert "200" in str(excinfo.value)
+        assert "JSON" not in str(excinfo.value)
+
+    def test_cuerpo_de_solo_espacios_tambien_se_rechaza(self):
+        """Espacios en blanco tampoco son JSON, y tampoco son dato."""
+        with cliente_con(lambda r: httpx.Response(204, content=b"   \n\t  ")) as c:
+            with pytest.raises(RespuestaInvalida):
+                c.get_json("https://example.test/api/finalidades")
+
+    def test_cuerpo_malformado_pero_no_vacio_sigue_siendo_json_invalido(self):
+        """El diagnóstico de JSON inválido no desaparece: sigue siendo el
+        correcto para un cuerpo no vacío pero ilegible."""
+        with cliente_con(lambda r: httpx.Response(200, content=b"no soy json")) as c:
+            with pytest.raises(RespuestaInvalida) as excinfo:
+                c.get_json("https://example.test/api/finalidades")
+        assert "JSON" in str(excinfo.value)
+
+
+class TestConstruccion:
+    def test_reintentos_menor_que_uno_lanza_value_error(self):
+        """reintentos=0 dejaría el bucle sin ejecutar el cuerpo: es un
+        error de uso, no un estado alcanzable en tiempo de ejecución."""
+        with pytest.raises(ValueError):
+            Cliente(reintentos=0)
+
+
+class TestReintentos:
+    def test_reintenta_y_acaba_saliendo(self):
+        intentos = {"n": 0}
+
+        def handler(request):
+            intentos["n"] += 1
+            if intentos["n"] < 3:
+                return httpx.Response(200, content=PAGINA_WAF)
+            return httpx.Response(200, content=b'[{"id":1}]')
+
+        with cliente_con(handler, reintentos=3, espera_base=0) as c:
+            assert c.get_json("https://example.test/api") == [{"id": 1}]
+        assert intentos["n"] == 3
+
+    def test_agotados_los_reintentos_lanza(self):
+        with cliente_con(
+            lambda r: httpx.Response(200, content=PAGINA_WAF),
+            reintentos=2,
+            espera_base=0,
+        ) as c:
+            with pytest.raises(BloqueoWAF):
+                c.get_json("https://example.test/api")
+
+    def test_ausencia_esperada_no_se_reintenta(self):
+        intentos = {"n": 0}
+
+        def handler(request):
+            intentos["n"] += 1
+            return httpx.Response(404, content=NO_HAY_BOLETIN)
+
+        with cliente_con(handler, reintentos=5, espera_base=0) as c:
+            with pytest.raises(AusenciaEsperada):
+                c.get_json("https://example.test/api")
+        assert intentos["n"] == 1, "un domingo no mejora reintentándolo"
+
+    def test_500_se_reintenta_y_acaba_en_respuesta_invalida(self):
+        """Un 500 persistente se reintenta y, agotados los intentos,
+        se distingue de un bloqueo WAF: es RespuestaInvalida."""
+        intentos = {"n": 0}
+
+        def handler(request):
+            intentos["n"] += 1
+            return httpx.Response(500, content=b"Internal Server Error")
+
+        with cliente_con(handler, reintentos=2, espera_base=0) as c:
+            with pytest.raises(RespuestaInvalida):
+                c.get_json("https://example.test/api")
+        assert intentos["n"] == 2
+
+    def test_error_de_transporte_se_reintenta(self):
+        """Un timeout de conexión (httpx.TransportError) es transitorio
+        y se reintenta igual que un bloqueo WAF o una forma inválida."""
+        intentos = {"n": 0}
+
+        def handler(request):
+            intentos["n"] += 1
+            if intentos["n"] < 2:
+                raise httpx.ConnectTimeout("tiempo de conexión agotado", request=request)
+            return httpx.Response(200, content=b"[{\"id\":1}]")
+
+        with cliente_con(handler, reintentos=2, espera_base=0) as c:
+            assert c.get_json("https://example.test/api") == [{"id": 1}]
+        assert intentos["n"] == 2
+
+    def test_espera_base_cero_no_duerme(self, monkeypatch):
+        """La suite de tests no puede dormir de verdad: espera_base=0
+        debe desactivar el sleep por completo, no dormir 0 segundos.
+        El contador de intentos prueba que la lista vacía es la guarda
+        de espera_base, no la ausencia de reintentos."""
+        llamadas = []
+        monkeypatch.setattr(
+            "boe_agent.http.time.sleep", lambda segundos: llamadas.append(segundos)
+        )
+        intentos = {"n": 0}
+
+        def handler(request):
+            intentos["n"] += 1
+            return httpx.Response(200, content=PAGINA_WAF)
+
+        with cliente_con(handler, reintentos=3, espera_base=0) as c:
+            with pytest.raises(BloqueoWAF):
+                c.get_json("https://example.test/api")
+        assert llamadas == []
+        assert intentos["n"] == 3
+
+    def test_el_backoff_dobla_en_cada_intento(self, monkeypatch):
+        """espera_base * 2 ** (intento - 1): 0.5, 1.0, 2.0. No hay cuarto
+        sleep porque el cuarto intento es el último.
+
+        Se necesitan tres sleeps (reintentos=4), no dos: con solo dos
+        puntos [0.5, 1.0], un backoff exponencial y uno lineal
+        (espera_base * intento) son indistinguibles — ambos dan
+        0.5*1, 0.5*2. Con un tercero divergen: exponencial da 2.0,
+        lineal daría 1.5."""
+        llamadas = []
+        monkeypatch.setattr(
+            "boe_agent.http.time.sleep", lambda segundos: llamadas.append(segundos)
+        )
+        with cliente_con(
+            lambda r: httpx.Response(200, content=PAGINA_WAF),
+            reintentos=4,
+            espera_base=0.5,
+        ) as c:
+            with pytest.raises(BloqueoWAF):
+                c.get_json("https://example.test/api")
+        assert llamadas == [0.5, 1.0, 2.0]
+
+
+class TestCicloDeVida:
+    def test_el_gestor_de_contexto_cierra_el_cliente_http(self):
+        """Un cliente que hace miles de peticiones paginadas no puede
+        dejar el pool de conexiones vivo hasta que el intérprete salga."""
+        with cliente_con(lambda r: httpx.Response(200, content=b"[]")) as c:
+            with c as ctx:
+                assert ctx is c
+                assert not c._http.is_closed
+            assert c._http.is_closed
+
+    def test_cerrar_cierra_el_cliente_http(self):
+        with cliente_con(lambda r: httpx.Response(200, content=b"[]")) as c:
+            c.cerrar()
+            assert c._http.is_closed

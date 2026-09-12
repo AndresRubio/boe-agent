@@ -21,6 +21,7 @@ Violation means **quarantine**, never best-effort admission.
 | per-entity totals reconcile against `grandesbeneficiarios` | BDNS |
 | `advertencia` field present on paged responses | BDNS |
 | **a failed count is never folded into a sum** — it is an explicit error state, not a zero | both |
+| **a suspiciously empty result is an error state, not data** — an empty batch is never applied | both |
 | `finalidad` coverage on ingested concesiones is 100% | BDNS |
 
 ## Differential filter tests in CI
@@ -56,3 +57,40 @@ Every view carries `N records quarantined · €X unattributed` beside the headl
 **Rationale.** The value proposition is that these numbers are auditable. A system that under-reports by a stated amount is credible. One that silently reports wrong numbers is worthless, and you cannot tell which you have.
 
 This is not hypothetical: a number-anchored BOE parser ran clean, reported 60/60 success, dropped 11.4% of announcements including a €4.9M contract, and produced a single-bidder rate 12 points wrong.
+
+## Why the empty-result invariant exists
+
+The same failure family, one layer down. The taxonomy loader treated "no ids in
+this batch" as "every id was withdrawn", so a BDNS `200` carrying an empty array
+would tombstone an entire dimension — all 21 `finalidades`, all 186 `objetivos` —
+return a cheerful counter dict, and raise nothing. The next run would reinsert
+them as new records, fabricating a version-change event that never happened.
+
+`WHERE valid_to IS NULL` is what every downstream join reads, so the coverage
+figure would have gone to zero while every check passed.
+
+Caught in review, before it ran against real data. It is recorded here because
+the original rule was written about *counts* and stopped there: an aggregate
+refusing to swallow a failed count is worth little if the batch beneath it can
+still arrive empty and be believed. **Neither a count nor a batch is allowed to
+fail quietly.**
+
+Guard at both layers — the source rejects an empty array from an endpoint that
+is never legitimately empty, and the loader refuses an empty batch before
+touching the database.
+
+## Provenance must reproduce the fetch
+
+A `source_url` that cannot be replayed is worse than no column at all: it
+invites a reader to trust a check nobody can actually run.
+
+The taxonomy loader first recorded a URL built from the endpoint name, which omitted the
+`vpd=GE` selector that the real request carried. Lineage is now taken from the request
+that actually went out, not re-assembled afterwards.
+
+**Corrected 2026-09-12 — right conclusion, wrong reason.** This passage used to say the
+stored URL pointed at "a different vertical, or none". It does not: `vpd=GE` and `vpd=`
+return byte-identical responses, so the value selects nothing ([02](02-api-bdns.md)). The
+real defect is replayability — replaying `finalidades` without `vpd` returns **HTTP 400**,
+not different data. A provenance URL that 400s on replay is exactly the unusable check
+this section warns about, so the rule stands unchanged.

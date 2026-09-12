@@ -9,10 +9,15 @@ published   8-30 d after award   31.8%
 published  31-90 d after award   51.8%
 published  91-180 d after award  12.5%
 published    >180 d after award   4.0%
-lag: min 21 days, max 221 - ZERO published within 20 days
+lag: withdrawn 2026-09-12, see 08-measurements.md - the figures are unreproducible
 ```
 
-**A forward watermark on award date would miss essentially everything.** Nothing is published inside 21 days of the date it is filed under, so records keep arriving behind any watermark for up to seven months.
+**A forward watermark on award date would miss a great deal.** For award months old
+enough not to be truncated the median lag is around 112 days, and a 2025 day sampled
+on 2026-09-12 reached 416 days, so records keep arriving behind any watermark for
+well over a year. The stronger claim this paragraph used to make — that *nothing* is
+published inside 21 days — is false: 527 records awarded 2026-09-03 carried lags of
+0 to 8 days. The conclusion holds; the absolute bound does not.
 
 ## Per-day count ledger
 

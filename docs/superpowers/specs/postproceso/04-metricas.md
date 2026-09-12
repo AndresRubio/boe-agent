@@ -10,8 +10,11 @@ What is computable from the agreed schema, and what was deliberately given up.
 
 ## Timing — BDNS only
 
-- **`retraso_publicacion` per body**, against the LGS statutory deadline. Population: min 21 d, max 221 d, 51.8% at 31-90 d, 16.5% beyond 90 d
-- **Month-end and year-end concentration**. 2025-12-01 alone carries 2,147,632 awards; Nov+Dec 2025 together 7.15M
+- **`retraso_publicacion` per body**, against the LGS statutory deadline. Population
+  figures withdrawn 2026-09-12 as unreproducible (see `ingestion/08-measurements.md`);
+  measure per award month and mark truncation. **A statutory compliance metric must not
+  be published on figures that cannot be reproduced.**
+- **Month-end and year-end concentration**. 2025-12-01 alone carries 2,147,632 awards (verified 2026-09-12); Nov+Dec 2025 together **9,280,724** (3,203,308 + 6,077,416, measured 2026-09-12 — the earlier 7.15M was wrong). Both figures count records the no-individuals rule discards; the store would hold roughly 134k for 2025-12-01
 
 ## Composition
 

@@ -11,9 +11,16 @@ Fetch the 8 BDNS taxonomy endpoints into dimension tables.
 Spec: [02](02-api-bdns.md)
 
 ### 2. Fetch + L0 for a single BDNS day
-One day, `pageSize=10000`, raw bytes stored content-hashed. Organisation filter applied at the boundary.
+One day, `pageSize=10000`. Organisation filter applied at the boundary, survivors re-serialised
+canonically and content-hashed into L0 ([07](07-layers.md) — L0 is a redaction layer, not raw bytes).
 **Why here:** proves fetch, shape validation, WAF detection and the ingest-boundary filter on a day small enough to inspect by hand.
-**Done when:** a known day's `totalElements` matches rows fetched; an injected `<html` body is rejected; discard count recorded.
+**Done when** (rewritten 2026-09-12 — the previous criteria could not fail; fixture day **2026-09-03**):
+1. summed `content` lengths across all pages equal `totalElements` (3 pages of 200/200/127 at `pageSize=200`);
+2. the store holds **275** records for the day and **no stored record has a `beneficiario` beginning `*`**;
+3. the discard count is **252**, per page and summing — a recorded 0 must fail;
+4. an injected `<html` body is rejected;
+5. a second run of the same day issues zero INSERTs;
+6. the canonical serialiser is deterministic — same input, byte-identical output.
 Spec: [02](02-api-bdns.md) · [05](05-scope-rules.md) · [07](07-layers.md)
 
 ### 3. Count ledger and day sweep

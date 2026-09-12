@@ -26,7 +26,23 @@ Sampled award-day range: **1 to 2,147,632** records. Median ~4,472.
 
 ## Publication lag (2,000 January-2026 grants)
 
-min 21 d · max 221 d · **zero published within 20 days**. 31.8% at 8-30 d, 51.8% at 31-90 d, 12.5% at 91-180 d, 4.0% beyond 180 d.
+> **Withdrawn 2026-09-12. Do not reuse these figures.** They were: *min 21 d · max
+> 221 d · zero published within 20 days. 31.8% at 8-30 d, 51.8% at 31-90 d, 12.5% at
+> 91-180 d, 4.0% beyond 180 d.* They fail three ways. (a) A minimum of 21 days is
+> incompatible with a bucket labelled 8-30 d. (b) The truncation table immediately
+> below records median lags of 3 and 1 day for 2026-08 and 2026-09 — its own
+> refutation of "zero within 20 days". (c) Measured 2026-09-12 (`fechaAlta` − `fechaConcesion`, page-0 sample of up to 1,000 records per day): 2026-09-03 gives
+> min 0 · median 1 · max 8, reproducing the truncation table's 2026-09 row exactly.
+> The bucket percentages also disagree with the table's 2026-01 median of 112 days.
+
+Use the truncation table below as the measured source. Two mature 2025 days,
+measured the same way: **2025-07-15** min 87 · median 206 · **max 416**; **2025-12-01**
+min 147 · median 152 · max 280. The max of 416 exceeds the withdrawn figure of 221.
+
+**What survives:** for months old enough not to be truncated, lag is long and widely
+spread — median 111-112 days for 2026-01 and 2026-04. A forward watermark on award
+date still misses a great deal. What does not survive is any specific min, max or
+bucket share.
 
 ### 2026 truncation
 
@@ -82,7 +98,7 @@ Other large 2025 slices: agricultura/pesca 2,555,645 (PAC) · educación 1,668,7
 
 **L1 volume estimate:** ~7.3M records survive the transport exclusion; roughly half the remainder are individuals in other categories, so L1 lands near **3-4M rows** (to be confirmed at backfill).
 
-Also `actividades` (22 CNAE sections) · `instrumentos` (6) · `regiones` (NUTS tree) · `beneficiarios` (5) · `objetivos` (186) · `reglamentos` (9) · `sectores` (24).
+Also `actividades` (22 CNAE sections) · `instrumentos` (6) · `regiones` (a **list** of 30 roots, not a single NUTS tree — see `storage/04-taxonomias.md`) · `beneficiarios` (5) · `objetivos` (186) · `reglamentos` (9) · `sectores` (24).
 
 2026 convocatorias by policy area: Cultura 24.1% · Servicios Sociales 18.2% · Educación 13.2% · Otras Prestaciones 10.6% · Otras Económicas 9.4% · Comercio/Turismo/PYMEs 5.4%.
 

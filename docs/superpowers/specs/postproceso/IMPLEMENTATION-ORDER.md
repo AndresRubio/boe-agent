@@ -9,7 +9,10 @@ Spec: [01](01-derivadas.md)
 
 ### P2. Arithmetic derivations
 `retraso_publicacion`, `es_ute`, `nombre_preferido`.
-**Done when:** lag distribution reproduces min 21 / max 221 on the 2025 corpus.
+**Done when:** `retraso_publicacion` equals `fechaAlta` − `fechaConcesion` per record,
+and the distribution is reported per award month with its truncation clearly marked.
+**Not** "reproduces min 21 / max 221" — those figures were withdrawn 2026-09-12 as
+unreproducible, and a sampled 2025 day reaches 416 days.
 Spec: [01](01-derivadas.md)
 
 ### P3. Full-text search

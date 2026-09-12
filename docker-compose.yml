@@ -1,0 +1,29 @@
+services:
+  db:
+    # pgvector y no un Postgres liso: fase 1 no usa vectores en absoluto --
+    # esta imagen se hereda de un proyecto anterior abandonado. Se mantiene
+    # tal cual porque cambiar de imagen forzaría recrear el contenedor (con
+    # riesgo para los datos ya cargados), y la búsqueda híbrida planeada
+    # para fase 2 sí la va a necesitar.
+    image: pgvector/pgvector:pg16
+    ports:
+      # 5433, no 5432: src/boe_agent/db/conexion.py usa por defecto
+      # postgresql://boe:boe@localhost:5432/boe, que NO coincide con este
+      # puerto. Quien use este compose debe exportar
+      # BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe -- el
+      # desajuste es real, no se "arregla" cambiando el puerto ni el código.
+      - "5433:5432"
+    environment:
+      POSTGRES_DB: boe
+      POSTGRES_USER: boe
+      POSTGRES_PASSWORD: boe
+    volumes:
+      - boe_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U boe"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  boe_pgdata:

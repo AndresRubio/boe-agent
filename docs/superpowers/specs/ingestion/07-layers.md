@@ -2,7 +2,7 @@
 
 | Layer | Contents | Mutability |
 |---|---|---|
-| **L0 raw** | Exact response bytes per `(source, endpoint, window, fetched_at)`, content-hashed. Organisations only ([05](05-scope-rules.md)). Unparsed. | Immutable, append-only |
+| **L0 redacted** | Surviving records per `(source, endpoint, window, page, fetched_at)`, re-serialised canonically and content-hashed. Organisations only ([05](05-scope-rules.md)) — the individual filter runs *before* this layer, so these are **not** the exact response bytes and the layer is **not** unparsed. | Immutable, append-only |
 | **L1 normalised** | Parsed -> validated -> versioned records. Failures diverted to quarantine. | Versioned |
 | **L2 serving** | Two ledgers, entity + payer + taxonomy dimensions, rollups | Derived, rebuildable |
 

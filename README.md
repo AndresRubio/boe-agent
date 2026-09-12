@@ -1,44 +1,113 @@
-# boe-agent — research notes
+# boe-agent
 
-Groundwork for a production-shaped RAG system over Spanish BOE data. **No code yet.** This folder holds the research findings so a fresh session can start building without re-doing the discovery.
+Audits what Spanish public money is spent on: who receives grants, which
+companies win contracts, and for how much.
 
-Compiled 10 September 2026.
+Two official sources, open and unauthenticated:
 
-## Read this first
+| Source | What it provides | Coverage |
+|---|---|---|
+| **BDNS / SNPSAP** (`infosubvenciones.es`) | Grants and aid | State, regional and local entities |
+| **BOE, section 5A** | Public-sector procurement | 99.5% state-level |
 
-| Document | What's in it |
-|---|---|
-| [docs/design-decisions.md](docs/design-decisions.md) | **What's already decided, and what isn't.** Start here. |
-| [docs/data-sources.md](docs/data-sources.md) | Endpoints, formats, auth, cadence, licences. Verified live where marked. |
-| [docs/gotchas.md](docs/gotchas.md) | The traps. Read before writing the ingestion. |
-| [docs/ontologies-and-standards.md](docs/ontologies-and-standards.md) | ePO, DCAT-AP-ES, ELI, DIR3, SHACL |
-| [docs/red-flag-indicators.md](docs/red-flag-indicators.md) | OCP R001–R073 — **out of current scope**, retained for later |
-| [docs/prior-art.md](docs/prior-art.md) | Civio's methodology, regulator findings, academic grounding |
-| [docs/legal-and-ethics.md](docs/legal-and-ethics.md) | Reuse terms, GDPR, how to phrase findings |
+Their coverage is nearly opposite, so they are stored separately and **never
+summed together**.
 
-## Scope warning
+## What already works
 
-This research originally covered **two different products**, and only one is in scope:
+Phase 1 is built: the HTTP client, the migration runner, the BDNS source
+module, and the eight taxonomy dimensions.
 
-- ✅ **In scope** — an access product over **consolidated legislation** (`legislación consolidada`): ingest, process, retrieve, answer with citations.
-- ⛔ **Out of scope for now** — an investigative product over **public procurement and spending** (PLACSP, IGAE, red-flag indicators). The research is kept because it's good and hard to reproduce, but *don't build it yet*.
+```bash
+uv sync --extra dev
+uv run python -m boe_agent.db.taxonomias
+```
 
-Procurement material is clearly marked in each file. A fresh session should not treat it as a requirement.
+Against an empty database this applies the migrations and loads the eight
+taxonomies from the live API:
 
-## Confidence markers
+```
+finalidades: {'nuevos': 21, 'modificados': 0, 'sin_cambios': 0, 'tombstones': 0}
+instrumentos: {'nuevos': 6, ...}      actividades: {'nuevos': 22, ...}
+regiones: {'nuevos': 153, ...}        beneficiarios: {'nuevos': 5, ...}
+objetivos: {'nuevos': 186, ...}       reglamentos: {'nuevos': 9, ...}
+sectores: {'nuevos': 24, ...}
+```
 
-| Marker | Meaning |
-|---|---|
-| `verified-live` | Behaviour confirmed by an actual HTTP request on the stated date |
-| `primary` | From first-party documentation or specification |
-| `stale-risk` | Source document predates 2026 — re-verify before relying on it |
+Running it again changes nothing: everything comes back as `sin_cambios`.
 
-## Known staleness
+**Not yet ingested:** concesiones (grant awards) or anuncios de contratación
+(contract announcements). The build order is in
+[`docs/superpowers/specs/ingestion/IMPLEMENTATION-ORDER.md`](docs/superpowers/specs/ingestion/IMPLEMENTATION-ORDER.md).
 
-- The PLACSP specification used here is **v1.3, dated 2022-04-29**. Feed URLs and dataset inventory must be re-verified against the live portal.
-- **DCAT-AP-ES 1.0.0** was listed as *"pending publication"* when retrieved. Check whether a formal Resolution has since been published.
-- The **IGAE** index page was last updated 2026-01-29.
+## Why it is built this way
+
+The value proposition is that the figures are **auditable**. A system that
+states how much it leaves out is credible; one that fails silently is
+worthless, and from the outside you cannot tell which one you have.
+
+That is not an abstract stance. The BDNS API has **three distinct failure
+modes that all return HTTP 200**: the WAF responds with a latin-1 HTML page,
+query parameters it does not recognise are **dropped without warning** and it
+returns the full unfiltered table, and error bodies come back in latin-1
+where success bodies come in UTF-8. Trusting the status code produces numbers
+that look authoritative and are wrong.
+
+Hence the rules that govern the code:
+
+- **Content shape is validated before status.** A body starting with `<html`
+  is a block, whatever the status says.
+- **Nothing is a filter until a differential test proves it.** A made-up value
+  must return 0, and a valid one strictly fewer than the unfiltered baseline.
+- **A failed count is never summed as zero.** It is an error that aborts the
+  aggregate.
+- **A suspiciously empty result is an error, not data.**
+
+The store is **append-only**: BDNS warns that its data is *"sometidos a
+correcciones"* (subject to corrections) and exposes no modification
+timestamp, so the content hash is the only way to detect a correction.
+Nothing is ever deleted; what disappears is marked with a tombstone. This
+builds up a history the source itself cannot provide, because the API only
+shows the present.
+
+## Requirements
+
+Python 3.12 and [uv](https://docs.astral.sh/uv/). Postgres for the data — the
+tests spin up their own with testcontainers, so Docker is needed to run them.
+
+```bash
+uv run pytest        # offline suite
+uv run pytest -m red # tests against the live API, run only on explicit request
+```
+
+`BOE_AGENT_DSN` selects the target database.
+
+## Structure
+
+```
+src/boe_agent/      http · fuentes/ · db/
+migraciones/        numbered SQL, applied in filename order
+tests/              includes fixtures captured from the real API
+docs/superpowers/   specs (the source of truth) and plans
+```
+
+To work on the code, start with [AGENTS.md](AGENTS.md): it covers the
+conventions, invariants, and what not to re-derive.
+
+## Data and attribution
+
+The data comes from the Base de Datos Nacional de Subvenciones (IGAE,
+Ministerio de Hacienda) and the Boletín Oficial del Estado. It is reused
+under their respective terms; BDNS includes an `advertencia` in every
+response with those terms, and the client checks that it is present.
+
+Figures derived from this project must be published alongside their
+coverage — how many records were left in quarantine, how much money remains
+unattributed — not buried in a methodology footnote.
 
 ## Licence
 
-Content is [CC BY 4.0](LICENSE). See [NOTICE](NOTICE).
+Code (everything outside `docs/`): [MIT](LICENSE).
+Documents (everything under `docs/`): [CC BY 4.0](docs/LICENSE).
+
+See [NOTICE](NOTICE) — it governs the split.

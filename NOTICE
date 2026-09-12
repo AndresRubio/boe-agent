@@ -1,3 +1,13 @@
 Copyright (c) 2026 Andrés Rubio del Saz
-Licensed under the Creative Commons Attribution 4.0 International License.
 
+This repository is licensed in two parts. Where the MIT text and this notice
+appear to disagree about scope, this notice governs.
+
+  Code        — everything outside docs/ — MIT License, see LICENSE
+  Documents   — everything under docs/   — Creative Commons Attribution 4.0
+                International, see docs/LICENSE
+
+The split is deliberate. The code is a tool and MIT removes every obstacle to
+reusing it. The documents are research output with standalone value -- measured
+API behaviour, recorded figures, the reasoning behind each decision -- and CC BY
+is the licence built for that, requiring only attribution when it is reused.

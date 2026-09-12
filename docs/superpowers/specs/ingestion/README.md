@@ -25,4 +25,4 @@ Every number in this set was measured against the live sources. Estimates are ma
 
 1. **BDNS silently drops unrecognised parameters** — a typo'd filter returns the whole table with HTTP 200, not an error.
 2. **BOE field numbers are not a schema** — two templates coexist; a number-anchored parser silently dropped 11.4% of announcements and a €4.9M contract.
-3. **A forward watermark on award date misses everything** — nothing is published within 21 days of the date it is filed under.
+3. **A forward watermark on award date misses a great deal** — median lag is around 112 days for untruncated award months and reached 416 in a sampled 2025 day. (The older claim that *nothing* publishes within 21 days is false; see `08-measurements.md`.)

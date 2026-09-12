@@ -1,0 +1,169 @@
+"""El ejecutor de migraciones: aplica migraciones/*.sql y lleva la cuenta.
+
+Ver docs/superpowers/specs/storage/IMPLEMENTATION-ORDER.md.
+"""
+
+from pathlib import Path
+
+import psycopg
+import pytest
+
+from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, MigracionAlterada, aplicar
+
+
+def _versiones_en(conn) -> list[str]:
+    with conn.cursor() as cur:
+        cur.execute("SELECT version FROM migracion ORDER BY version")
+        return [fila[0] for fila in cur.fetchall()]
+
+
+@pytest.fixture
+def directorio_con_0001(tmp_path) -> Path:
+    """Directorio nuevo con una copia de la 0001_migracion.sql real dentro.
+
+    Punto de partida común para los tests que arman su propio directorio de
+    migraciones ad hoc (en vez de usar el migraciones/ real del repo).
+    """
+    directorio = tmp_path / "migraciones"
+    directorio.mkdir()
+    (directorio / "0001_migracion.sql").write_text(
+        (DIRECTORIO_POR_DEFECTO / "0001_migracion.sql").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    return directorio
+
+
+@pytest.mark.db
+class TestAplicar:
+    def test_sobre_base_virgen_crea_la_tabla_y_registra_0001(self, conexion_bd):
+        # No se congela el contenido de migraciones/: otras tareas de este
+        # mismo plan añaden ficheros ahí. Lo que importa es que se aplique
+        # exactamente lo que hay en disco, y que 0001 esté entre ello.
+        esperadas = sorted(f.stem for f in DIRECTORIO_POR_DEFECTO.glob("*.sql"))
+
+        aplicadas = aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
+
+        assert aplicadas == esperadas
+        assert "0001_migracion" in aplicadas
+        assert _versiones_en(conexion_bd) == esperadas
+
+    def test_segunda_llamada_no_reaplica_nada(self, conexion_bd):
+        aplicadas = aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
+        # Camino de éxito con trabajo que hacer: cada migración acaba en
+        # commit, así que la conexión queda limpia.
+        assert conexion_bd.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
+
+        aplicadas_de_nuevo = aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
+
+        assert aplicadas_de_nuevo == []
+        # Este es el camino normal de producción: en cada re-ejecución no
+        # hay nada pendiente. _aplicadas() abre una transacción de solo
+        # lectura implícita y, si el bucle no aplica nada, no se llega a
+        # ningún commit ni rollback. INTRANS sigue aceptando consultas, así
+        # que solo IDLE prueba que aplicar() no deja la conexión
+        # idle-in-transaction fijando xmin y bloqueando el vacuum.
+        assert conexion_bd.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
+        assert _versiones_en(conexion_bd) == aplicadas
+
+    def test_editar_una_migracion_ya_aplicada_lanza_y_no_sigue(
+        self, conexion_bd, directorio_con_0001
+    ):
+        directorio = directorio_con_0001
+        aplicar(conexion_bd, directorio)
+
+        # Se manipula la migración ya aplicada.
+        fichero_0001 = directorio / "0001_migracion.sql"
+        fichero_0001.write_text(
+            fichero_0001.read_text(encoding="utf-8") + "\n-- manipulado\n",
+            encoding="utf-8",
+        )
+
+        # Se añade una migración nueva y legítima: tampoco debe aplicarse.
+        (directorio / "0002_segunda.sql").write_text(
+            "CREATE TABLE cosa_nueva (id integer PRIMARY KEY);"
+        )
+
+        with pytest.raises(MigracionAlterada):
+            aplicar(conexion_bd, directorio)
+
+        # No basta con que una consulta posterior funcione: idle-in-transaction
+        # (INTRANS) sigue aceptando consultas, así que solo IDLE prueba que
+        # aplicar() no dejó una transacción de verificación a medias.
+        assert conexion_bd.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
+        assert _versiones_en(conexion_bd) == ["0001_migracion"]
+        (existe,) = conexion_bd.execute(
+            "SELECT to_regclass('cosa_nueva') IS NOT NULL"
+        ).fetchone()
+        assert existe is False
+
+    def test_migracion_rota_no_deja_ni_esquema_ni_fila(
+        self, conexion_bd, directorio_con_0001
+    ):
+        directorio = directorio_con_0001
+        (directorio / "0002_rota.sql").write_text(
+            "CREATE TABLE cosa_rota (id integer PRIMARY KEY);\n"
+            "SELECT 1/0;\n"  # división por cero: la transacción debe deshacerse entera
+        )
+
+        with pytest.raises(psycopg.Error):
+            aplicar(conexion_bd, directorio)
+
+        # La conexión debe seguir siendo utilizable: aplicar() debe haber
+        # hecho rollback, no dejarla con la transacción abortada.
+        assert _versiones_en(conexion_bd) == ["0001_migracion"]
+        (existe,) = conexion_bd.execute(
+            "SELECT to_regclass('cosa_rota') IS NOT NULL"
+        ).fetchone()
+        assert existe is False
+
+    def test_se_aplican_en_orden_de_fichero_no_de_directorio(
+        self, conexion_bd, directorio_con_0001
+    ):
+        directorio = directorio_con_0001
+        # 0003 depende de lo que crea 0002: si no se aplican en orden de
+        # nombre, esto falla con "relation ... does not exist". Se escriben
+        # a disco en orden inverso a propósito (0003 antes que 0002), para no
+        # depender de que el sistema de ficheros devuelva las entradas en
+        # orden de creación.
+        (directorio / "0003_usa_marcador.sql").write_text(
+            "INSERT INTO orden_marcador (n) VALUES (3);"
+        )
+        (directorio / "0002_marcador.sql").write_text(
+            "CREATE TABLE orden_marcador (n integer);"
+        )
+
+        aplicadas = aplicar(conexion_bd, directorio)
+
+        assert aplicadas == ["0001_migracion", "0002_marcador", "0003_usa_marcador"]
+        # _versiones_en no sirve aquí: ordena con ORDER BY, así que no prueba
+        # nada sobre el orden real de aplicación. La prueba real de que 0002
+        # corrió antes que 0003 es que la fila que 0003 inserta existe.
+        valores = conexion_bd.execute("SELECT n FROM orden_marcador").fetchall()
+        assert [n for (n,) in valores] == [3]
+
+    def test_conexion_en_autocommit_lanza(self, conexion_bd):
+        conexion_bd.autocommit = True
+
+        with pytest.raises(ValueError):
+            aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
+
+    def test_directorio_inexistente_lanza_en_vez_de_reportar_vacio(self, conexion_bd, tmp_path):
+        directorio = tmp_path / "no_existe"
+
+        with pytest.raises(FileNotFoundError):
+            aplicar(conexion_bd, directorio)
+
+    def test_fichero_de_una_migracion_aplicada_que_desaparece_lanza(
+        self, conexion_bd, directorio_con_0001
+    ):
+        """No es uno de los 5 comportamientos pedidos, pero sí forma parte del
+        contrato descrito para migraciones.py: un fichero desaparecido es
+        tan grave como uno alterado.
+        """
+        directorio = directorio_con_0001
+        aplicar(conexion_bd, directorio)
+
+        (directorio / "0001_migracion.sql").unlink()
+
+        with pytest.raises(MigracionAlterada):
+            aplicar(conexion_bd, directorio)

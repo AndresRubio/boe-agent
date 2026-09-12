@@ -8,7 +8,7 @@ Stored **denormalised** on the grant row rather than joined at query time, becau
 
 Nullable plus an invariant is defensive: an uncoded record surfaces as a failing assertion, never as a silently missing slice.
 
-Reference tables loaded from the 8 BDNS taxonomy endpoints — `finalidades` (21), `instrumentos` (6), `actividades` (22 CNAE sections), `regiones` (NUTS tree), `beneficiarios` (5), `objetivos` (186), `reglamentos` (9), `sectores` (24). These return a **bare JSON array**, not the paged envelope.
+Reference tables loaded from the 8 BDNS taxonomy endpoints — `finalidades` (21), `instrumentos` (6), `actividades` (22 CNAE sections), `regiones` (tree, 153 nodes — see below), `beneficiarios` (5), `objetivos` (186), `reglamentos` (9), `sectores` (24). These return a **bare JSON array**, not the paged envelope.
 
 ### Distribution
 
@@ -31,3 +31,43 @@ CPV says what was **bought**; `finalidad` says what the money is **for**. A cros
 Instead `dominio_politica` is derived from the **contracting body**: a contract let by Ministerio de Sanidad is health spending whatever it purchased. A small, stable, auditable mapping of ~22 state buyers against 21 policy areas, **published as data**.
 
 **Stated limitation:** cross-cutting buyers break it. Hacienda procures IT for the whole administration; Defensa builds housing. Those land in the buyer's domain, not the beneficiary's. For a 99.5% state-level corpus with ~22 buyers the error is bounded and inspectable — unlike a CPV crosswalk, where it would be spread across thousands of codes and invisible.
+
+## Loading a batch: the shrinkage rule
+
+An id present in the table but absent from an incoming batch is read as a retirement and tombstoned, so a batch that returns a fraction of a dimension would quietly tombstone the rest and report healthy-looking counters. `cargar` therefore rejects a batch that **retains** fewer than 80% of the currently live ids (`UMBRAL_MERMA`). What is counted is survivors, not arrivals: a batch of the right size carrying entirely different ids passes an arrivals count and wipes the dimension. On an empty table the threshold is zero, so the first load needs no special case.
+
+**There is deliberately no override.** If BDNS ever genuinely renumbered a whole dimension, the guard would keep rejecting it, and that is the intended behaviour: from inside the loader, a real wholesale re-coding and a wrong endpoint, wrong vertical, or a 200 carrying someone else's body are the same observation — a batch of unknown ids — and only a person checking against what the source published can tell them apart. Applying one is a judgement call each time, and the exit is to verify it against the source, record the decision and its evidence here and in the commit (the re-coding is itself an auditable event that tombstones alone do not explain), and apply it as a deliberate reviewed change — never by lowering `UMBRAL_MERMA`, which would lower it for every future accident too.
+
+## `regiones` is not only a NUTS tree
+
+Measured, not assumed: **153 nodes, 30 top-level roots, maximum depth 3.**
+
+`ES - ESPAÑA` is one root among thirty. Verified 2026-09-12 against the loaded table:
+**28 of the 30 are countries** (`DE - DEUTSCHLAND` and the rest), used for grants whose
+activity falls outside Spain, and **two are catch-alls** — `XXX - Regiones o países no
+europeos, no contemplados en NUTS` and `XXXX - TODO EL MUNDO`. The catch-alls matter:
+they are not geography and must not be aggregated as if they were. So a regional aggregate that assumes a single Spanish root silently mixes
+cross-border grants into national totals, or drops them.
+
+The earlier description of this dimension as "the NUTS tree" was wrong, and the
+implementation plan repeated the error by describing the flattener's output as
+having "a root". Flattening treats the response as a **list** of roots.
+
+Descriptions are stored exactly as the source sends them, trailing whitespace
+included (`"ES - ESPAÑA "`). Normalising here would mean the stored value no
+longer matches what the source published, which is the one thing this store
+exists to preserve.
+
+`id_padre` carries **no foreign key**. With several versions per id there is no
+single row for it to reference.
+
+**Two hierarchy properties are checked at runtime — orphans and `nivel` consistency, not "the hierarchy" in general.** `cargar` runs both against the resulting state, inside the same transaction as the writes and before the commit, and raises `JerarquiaRota` (rolling back the whole batch) if either fails:
+
+1. **No orphans.** Every live row with a non-null `id_padre` points to a live row — the check from `migraciones/0002_taxonomias.sql`'s comment, which still can't be a FOREIGN KEY for the reason that comment gives.
+2. **`nivel` agrees with `id_padre`.** Every live root has `nivel = 0`, and every live row with a parent has `nivel = parent.nivel + 1`. This makes `nivel` load-bearing instead of decorative — it was written and never read, so a row could be re-rooted (`id_padre` → NULL) while keeping `nivel: 1` and nothing noticed. It also rules out **cycles** as a consequence: every row in a cycle has a live parent, so the orphan check passes it, but `nivel` cannot strictly increase all the way around a cycle. Without this, a batch that turned two rows into a rootless 2-cycle committed silently and any recursive walk downstream would loop forever.
+
+Verified 2026-09-12 against the loaded table: 0 roots with `nivel <> 0`, 0 children with `nivel <> parent.nivel + 1`; `nivel` distribution 0→30, 1→45, 2→19, 3→59.
+
+Which dimensions get checked is decided by **the table's own columns** — does the relation being written have `id_padre`? — never by the shape of the incoming batch. Gating on the batch (`"id_padre" in registros[0]`) switches the check off precisely when it is needed: a flattener that stopped emitting null keys for roots would produce a first record without the key, and the gate would close while the rows themselves still carried their parents. Nothing would then check orphans or `nivel`, and the shrinkage guard would be satisfied because every id survives.
+
+The lookup is `to_regclass` on the same quoted identifier the writes are composed from, checked against `pg_attribute`. Not `information_schema.columns` filtered by `current_schema()`: the point is not merely that a hand-maintained list of hierarchical tables drifts, it is that **the gate must resolve the same relation the writes resolve**. Writes use an unqualified identifier, so `search_path` resolves them, while `current_schema()` is only the first schema on that path — enough divergence to return "no hierarchy" for a table that has one, silently, which is a narrower instance of the very failure the gate exists to eliminate. If `to_regclass` resolves nothing, the load raises rather than answering "no hierarchy".
