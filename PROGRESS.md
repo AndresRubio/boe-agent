@@ -920,6 +920,62 @@ rather than keep a second copy of the truth. It paid for itself on its first run
 catching two constraints from `0005` that I had not classified — and they fall on
 opposite sides.
 
+### The acceptance gate, in Gherkin (2026-09-12)
+
+The BDD first cut was scoped to the four cross-cutting invariants
+(`tests/features/invariantes/`), correctly for its moment: it was written while
+this unit was still landing. With the unit finished, three of its guards were
+invariant-shaped and had no scenario watching them — and the fourth of that kind,
+invariant 4 at window grain, is what fix round 3 above found hiding a Critical.
+
+`tests/features/unidades/unidad-2-*.feature` closes the rest, 17 scenarios bound
+in `tests/test_bdd_unidad_2.py`:
+
+| feature | pins | needs |
+|---|---|---|
+| `el-dia-pedido-es-el-dia-recibido` | `FiltroDeFechaIgnorado` and the `page` twin of it (`PaginacionIncompleta` arm 4) | nothing; 1 scenario is `@red` |
+| `cobertura-o-ninguna-cifra` | `CoberturaIrreconciliable`, all three of its situations plus the reconciling case | `@db` |
+| `un-bug-no-es-una-anomalia-de-la-fuente` | `_CHECKS_DE_LA_FUENTE` / `_CHECKS_DE_ESTE_CODIGO` / neither | `@db` |
+| `ninguna-persona-fisica-llega-a-disco` | `filtrar_personas_fisicas`, `BeneficiarioAusente`, `PersonaFisicaEnL0` | `@db` on 2 of 4 |
+
+**Suite 187 → 203 passed, 8 deselected; `-m red` 7 → 8 passed.** No production
+file was touched: the design doc's coordination rule says this work writes
+scenarios and does not change code, and `git diff -- src migraciones` is empty.
+
+Three things are worth not re-deriving:
+
+- **The `@red` scenario re-measured the docstring.** `FiltroDeFechaIgnorado`
+  records that `09/03/2026` — 2026-09-03 with day and month swapped — answers
+  124,471 records without error. Live on 2026-09-12 it answers exactly 124,471
+  against the correct format's 600. The scenario asserts only that the two
+  counts differ and are non-negative integers; the figure is reported as drift.
+  If BDNS ever starts rejecting that format, the scenario goes red, which is
+  right: the trap the guard exists for would have changed.
+- **The unclassified-CHECK scenario reaches a branch nothing else does.**
+  Classifying by "is it in `_CHECKS_DE_ESTE_CODIGO`?" rather than "is it absent
+  from `_CHECKS_DE_LA_FUENTE`?" leaves every other BDD scenario *and* all of
+  `TestQueSeEnvuelveYQueNo` green while wrapping an unclassified constraint as a
+  source anomaly — verified by running that mutation against all of them. The
+  completeness test against `pg_constraint` is deliberately not duplicated:
+  it answers "is anything unclassified?", these answer "what happens while
+  something is".
+- **A step that only Postgres could fail was rewritten to say what it pins.**
+  "Nothing is written" after a CHECK violation is the database's guarantee, not
+  this code's, and alone it could not fail. What this code owes is that the
+  connection comes back usable — unit 3 catches the wrapped failure and carries
+  on, and a connection in an aborted transaction would take the next page down
+  with it. The step now says both, and removing `guardar_pagina`'s
+  `conn.rollback()` turns all three of that feature's scenarios red.
+- **Two scenarios exist to stop the others being vacuous.** A `cobertura` that
+  refused every window, and a scope filter that discarded every record, would
+  satisfy all the refusal scenarios. `A window ingested whole and coherent does
+  state its coverage` and `Masked beneficiaries are discarded and counted` are
+  what make the refusals mean something.
+
+Every one of the 17 was observed failing under a mutation of the behaviour it
+pins, per the rule the first cut established after shipping a step that counted
+live rows instead of checking which ids were live.
+
 ### Next: unit 3 — count ledger and day sweep
 
 Read §11 before starting. The one thing this unit measured that unit 3 depends

@@ -33,9 +33,12 @@ uv run python -m boe_agent.db.taxonomias  # apply migrations, then load the 8 ta
 
 ### Gherkin scenarios
 
-`tests/features/invariantes/*.feature` holds pytest-bdd scenarios for the four
-design invariants; the step definitions all live in
-`tests/test_bdd_invariantes.py`. The register is fixed and deliberate: **English
+`tests/features/` holds pytest-bdd scenarios in two groups: `invariantes/` for
+the four cross-cutting design invariants (step definitions in
+`tests/test_bdd_invariantes.py`) and `unidades/` for per-unit acceptance gates —
+today `unidad-2-*.feature`, bound in `tests/test_bdd_unidad_2.py`. One
+step-definition module per group, named for it, so scenarios in the same group
+share their steps. The register is fixed and deliberate: **English
 keywords, Spanish domain nouns, verbatim** (`Given the 'finalidades' taxonomy is
 loaded with all 21 records`). Comments and docstrings in the bindings stay
 Spanish, like the rest of the suite. Tags become pytest marks automatically, so
@@ -44,6 +47,12 @@ features**, or a scenario that needs no database drags a Postgres container
 behind it. Absolute figures from the live API are reported as drift (a
 `UserWarning` naming documented, measured and gap), never asserted. Design and
 rationale: `docs/superpowers/specs/2026-09-12-bdd-gherkin-design.md`.
+
+**Every scenario is mutation-tested before it is committed**: break the
+production behaviour it claims to pin, run it, confirm it goes red, restore. A
+scenario never observed failing is a promise, not a test — the first cut shipped
+one that counted live *rows* where it should have checked *which ids* were live,
+and it survived the exact mutation it existed to catch.
 
 There is no linter or formatter configured. Database tests start a real Postgres
 via testcontainers (`postgres:16-alpine`, overridable with `BOE_AGENT_TEST_IMAGE`);

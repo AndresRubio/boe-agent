@@ -5,7 +5,10 @@ the four invariants below exist as `tests/features/invariantes/*.feature` and
 `tests/test_bdd_invariantes.py`, 23 scenarios, verified by adversarial mutation
 testing (22 of 23 genuinely falsifiable as of the second review round; the one
 gap found — a step that measured a live-row *count* instead of *which* ids were
-live — is fixed). Unit 1 and unit 2 features (`unidades/`) are not started.
+live — is fixed). Unit 2's acceptance gate followed on the same day —
+`tests/features/unidades/unidad-2-*.feature` and `tests/test_bdd_unidad_2.py`,
+17 scenarios (16 offline, 1 `@red`), every one of them observed failing under a
+mutation of the behaviour it pins. Unit 1 has no feature file yet.
 
 ## Why
 
@@ -98,17 +101,36 @@ tests/
       nada-filtra-hasta-probarlo.feature
       conteo-fallido-nunca-es-cero.feature
       vacio-sospechoso-es-error.feature
+    unidades/
+      unidad-2-el-dia-pedido-es-el-dia-recibido.feature
+      unidad-2-cobertura-o-ninguna-cifra.feature
+      unidad-2-un-bug-no-es-una-anomalia-de-la-fuente.feature
+      unidad-2-ninguna-persona-fisica-llega-a-disco.feature
   test_bdd_invariantes.py        # scenario bindings and step definitions
+  test_bdd_unidad_2.py           #   "          "     for unidades/unidad-2-*
 ```
+
+One step-definition module per group, not one per feature file: pytest-bdd
+resolves steps within the module that calls `scenarios()`, so the four unit-2
+features share their `Given the day 2026-09-03 is served in pages of 200` and
+`When the page is saved` instead of carrying four copies that could drift. The
+file name is prefixed with the unit because unit 3's gate will sit beside it.
 
 Feature files live under `tests/` so `testpaths = ["tests"]` keeps working and
 `pyproject.toml` needs no discovery change. Step-definition modules must be named
 `test_*.py` for pytest to collect them.
 
 Two groups, mirroring how the project already reasons: `invariantes/` for the four
-cross-cutting rules, and later `unidades/` for per-unit acceptance gates. The
+cross-cutting rules, and `unidades/` for per-unit acceptance gates. The
 invariants get a permanent home because D1 is precisely an invariant implemented
 wrong — it should have had a scenario watching it.
+
+The two groups are not disjoint in subject, and that is the point rather than a
+duplication: `unidades/unidad-2-el-dia-pedido-es-el-dia-recibido.feature` is
+`invariantes/nada-filtra-hasta-probarlo.feature` at run time, and
+`unidad-2-cobertura-o-ninguna-cifra.feature` is `conteo-fallido-nunca-es-cero`
+on the read path. An invariant feature says the rule holds; a unit feature says
+*this unit's code* is where it is enforced, and names the guard that does it.
 
 ## Known-defect scenarios
 
@@ -187,6 +209,103 @@ year-scoped filtered count failing five attempts at a 300-second timeout.
   over a wiped dimension
 - The rejection is total — the previously live rows still have `valid_to IS NULL`, and no
   new version rows exist; a guard that raises after writing is not a guard
+
+## Second cut — unit 2's acceptance gate
+
+Written 2026-09-12, after the whole-branch review of unit 2. The first cut was
+scoped to the four invariants on purpose; unit 2 then landed with guards of its
+own, and three of them are invariant-shaped and were unguarded. One — invariant 4
+at window grain — turned out to hide a Critical (`recorrer_dia` accepted
+`totalElements: 0` as a complete traversal) and got its scenarios in
+`vacio-sospechoso-es-error.feature`, where the invariant lives. The rest are here.
+
+The selection rule used, since "everything unit 2 does" would be a second copy of
+`tests/test_l0.py`: a unit-2 behaviour earns a scenario when losing it would
+violate a property the whole project rests on, not merely break this unit. Four
+qualified, and every one of them is a place where this project's signature
+failure — a guard satisfied while the property it protects is violated — has
+already happened at least once.
+
+### `unidad-2-el-dia-pedido-es-el-dia-recibido.feature`
+`nada-filtra-hasta-probarlo` at run time, on every page of every download rather
+than once in CI on one day. Two parameters can be silently dropped and each has
+its own guard: `fechaDesde`/`fechaHasta` (`FiltroDeFechaIgnorado`, caught because
+every record carries its own `fechaConcesion`) and `page` (`PaginacionIncompleta`
+arm 4, caught because no page may begin with a record already seen — the sum
+criterion alone is satisfied while two thirds of the day are missing).
+- A record from another day is refused
+- A record with no `fechaConcesion` fails closed — a `.get(..., dia)` default
+  turns this scenario red and no other
+- The whole unfiltered table under one day's label is caught on page 0: every
+  record of the page is checked, not just the first, and nothing is stored
+- A repeated page is refused *at the repetition*, not by a final sum that would
+  have matched
+- `@red`: `09/03/2026` — 2026-09-03 with day and month swapped — answers a
+  *different day* rather than failing. Asserts only that the two counts are
+  non-negative integers and differ; reports the swapped day against the
+  documented 124,471 as a `UserWarning` above 5%. Day-scoped on both sides.
+  Measured again on writing: 600 and 124,471, gap 0.0%
+
+### `unidad-2-cobertura-o-ninguna-cifra.feature` — `@db`
+`conteo-fallido-nunca-es-cero` on the read path. Earns a gate of its own because
+`cobertura` was added in fix round 1 to stop a wrong published number and was
+then found, in fix round 2, to be a new way to produce one.
+- Pages that do not sum to the recorded `total_elements` state no coverage
+- A window never ingested is refused, never reported as zero
+- Pages declaring different totals are two states of the source, not one coverage
+- A window re-ingested at another `pageSize` reports the current slice (1 page of
+  10000), not the mix (4 pages, 477/523/1000) — the four rows stay on disk
+- A window ingested whole **does** state its coverage. Load-bearing: without it a
+  `cobertura` that refused everything would satisfy the other four
+
+### `unidad-2-un-bug-no-es-una-anomalia-de-la-fuente.feature` — `@db`
+The `ErrorIngesta` boundary, which matters because unit 3's orchestrator catches
+`ErrorIngesta` and continues: a bug wrapped as a source anomaly is a page skipped
+and a broken process carrying on.
+- A page that does not fit its `page_size` is wrapped as `PaginaIncoherente`, and
+  the message names the constraint
+- A `content_hash` that is not a sha256 propagates raw
+- A CHECK in neither list propagates raw — the safe direction, and the branch no
+  other test reaches: classifying by "is it in `_CHECKS_DE_ESTE_CODIGO`?" instead
+  of "is it absent from `_CHECKS_DE_LA_FUENTE`?" leaves every other scenario and
+  all of `TestQueSeEnvuelveYQueNo` green
+
+Each of the three closes on "nothing is written **and the connection is left
+usable for the next page**". The first half is Postgres' doing — a CHECK
+violation cannot write — and on its own would be a step that cannot fail, which
+is what this whole design exists to avoid. The second half is ours, and it is
+the one unit 3 depends on: it catches the wrapped failure and carries on, and a
+connection left in a failed transaction would abort the next page for a reason
+having nothing to do with it. Reading the table checks both at once, since on an
+aborted transaction the read itself raises; removing `guardar_pagina`'s
+`conn.rollback()` turns all three red.
+
+That the classification stays *complete* is deliberately **not** re-asserted:
+`test_toda_restriccion_check_de_la_tabla_esta_clasificada` already asks
+`pg_constraint` what the table has. A second copy here would be the second copy
+of the truth that test exists to avoid.
+
+### `unidad-2-ninguna-persona-fisica-llega-a-disco.feature`
+The binding constraint of the project (`PROGRESS.md` §6). `@db` on two scenarios,
+on neither of the other two.
+- Masked beneficiaries are discarded **and counted**: 600 received, 291 stored,
+  309 discarded. The positive side, and load-bearing for the same reason as above
+- A record with no readable `beneficiario` fails closed
+- A masked beneficiario at the persistence boundary is refused, nothing written
+- The guard reads the **bytes about to be written**, not the list it was handed —
+  a clean list with a poisoned serialisation is still refused, which is the only
+  mutation that separates this scenario from the one above it
+
+### Mutation testing
+
+Every one of the 17 was observed failing under a mutation of the production
+behaviour it claims to pin, and the production tree was confirmed unmodified
+afterwards. This is not a formality: the first cut shipped a step that counted
+live *rows* instead of checking *which* ids were live, and it passed under the
+exact mutation it existed to catch. Where a scenario claims to be the only one
+that catches something, the mutation was run against the neighbouring scenarios
+and the existing pytest tests to confirm they stay green — that is how the
+unclassified-CHECK and the reads-the-bytes scenarios earned their place.
 
 ## The shrinkage rule (decided 2026-09-12, corrected 2026-09-12)
 
