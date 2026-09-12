@@ -14,9 +14,14 @@ Feature: A bug is not an anomaly of the source
   So the boundary is where the damage is: '_CHECKS_DE_LA_FUENTE' is
   wrapped, '_CHECKS_DE_ESTE_CODIGO' propagates raw, and so does any
   constraint nobody has classified -- the safe direction. Eighth instance
-  of the signature failure, dormant rather than live, because the
-  orchestrator that would have been misled is the next unit. See
-  PROGRESS.md §11, fix round 4.
+  of the signature failure, and it was dormant only until unit 3 landed.
+  'barrido' now catches ErrorIngesta once per day, and it reached the same
+  conclusion from the other side: '_BUGS_QUE_NO_SE_ANOTAN' pulls
+  PersonaFisicaEnL0 and ContenidoAlterado back *out* of that 'except',
+  because they inherit from ErrorIngesta while describing bugs of ours.
+  Two units now depend on this boundary being drawn where it is; what
+  these scenarios pin is which failures reach it at all. See PROGRESS.md
+  §11 fix round 4, and §12.
 
   **That the classification stays complete is deliberately not re-asserted
   here.** It is already enforced against Postgres' own catalogue by
