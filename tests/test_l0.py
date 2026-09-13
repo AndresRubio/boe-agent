@@ -2049,3 +2049,278 @@ class TestColumnasNotNull:
         }
         # Ninguna columna nullable que dejar dicha aparte: las 14 son
         # NOT NULL.
+
+
+@pytest.mark.db
+class TestReanudarUnDiaInterrumpido:
+    """Unidad 6, tarea 8: un mega-día interrumpido se reanuda sin volver a
+    la página 0, y reanudarlo no puede fabricar una ventana incoherente.
+
+    El coste medido: 2025-11-03 son 220 páginas a `pageSize=10000`, 1,57 GB
+    y ~41 minutos, y el coste lo manda el offset, no el tamaño de página
+    (11-14 s por petición pasados ~400.000 de offset). Un fallo en la
+    página 200 tiraba 37 minutos y 1,4 GB ya escritos en L0.
+
+    **La reanudación es exactamente la operación que puede fabricar una
+    ventana que parece completa y no lo es**: mitad de las páginas de una
+    pasada, mitad de otra, y `cobertura()` cuadrando porque los números
+    suman. Por eso hay tres tests de negativa por cada uno de camino feliz,
+    y cada uno aísla *una* de las comprobaciones:
+
+    - el total declarado se ha movido, con el contenido de la página de
+      control intacto -> sólo la comprobación del total puede morder;
+    - el día se ha reordenado conservando el total, con lo que ninguna
+      cifra se mueve -> sólo la comparación de contenido puede morder;
+    - el prefijo almacenado tiene un hueco -> sólo la comprobación de
+      contigüidad puede morder.
+    """
+
+    @staticmethod
+    def _interrumpir_en(numero_roto: int):
+        """Un servidor que devuelve la página de bloqueo del WAF a partir
+        de `numero_roto`: el modo de fallo real de esta fuente, y el que
+        deja el día a medias con lo anterior ya confirmado."""
+
+        def alterar(numero, cuerpo):
+            if numero >= numero_roto:
+                return httpx.Response(200, content=b"<html>Pagina Rechazada</html>")
+            return cuerpo
+
+        return alterar
+
+    @staticmethod
+    def _organizaciones(registros: list[dict]) -> list[dict]:
+        return [
+            r for r in registros if not r["beneficiario"].strip().startswith("*")
+        ]
+
+    @classmethod
+    def _reordenado(cls, registros: list[dict]) -> list[dict]:
+        """El día con **el mismo `totalElements`** y otro contenido: se
+        retira la primera organización y se añade otra al final.
+
+        Es el caso que ninguna cifra delata. El total no se mueve (600
+        antes y después), el número de organizaciones tampoco, el de
+        personas físicas tampoco: `cobertura()` declara exactamente los
+        mismos seis números para los dos días. Lo único que cambia es qué
+        registros hay y en qué posición, que es justo lo que una
+        reanudación a ciegas mezclaría -- y la fuente lo hace: 2025 perdió
+        3.956 registros netos en uno o dos días mientras daba de alta
+        otros."""
+        i = next(
+            i
+            for i, r in enumerate(registros)
+            if not r["beneficiario"].strip().startswith("*")
+        )
+        return [
+            *registros[:i],
+            *registros[i + 1 :],
+            {
+                **registros[i],
+                "id": 999_000_001,
+                "codConcesion": "SINTETICATARDIA",
+                "beneficiario": "A99000001 ORG TARDIA",
+            },
+        ]
+
+    def _interrumpido_en_la_pagina_2(self, conn, registros: list[dict]) -> None:
+        """Deja en L0 las páginas 0 y 1 del día y nada más, por la vía por
+        la que ocurre de verdad: el WAF corta a mitad del recorrido y
+        `guardar_pagina` ya había confirmado lo anterior."""
+        with cliente_con(
+            servidor_concesiones.servidor(registros, alterar=self._interrumpir_en(2))
+        ) as cliente:
+            with pytest.raises(BloqueoWAF):
+                ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
+        assert [f["pagina"] for f in _filas(conn)] == [0, 1]
+
+    def test_reanudar_no_vuelve_a_pedir_las_paginas_ya_almacenadas(self, conn):
+        """El criterio de la tarea. Las páginas 0 y 1 ya están en L0; la
+        segunda pasada pide la 1 (como control) y la 2, y **no pide la 0**.
+
+        Sobre el mega-día esto es la diferencia entre 220 peticiones y 21."""
+        registros = servidor_concesiones.registros_del_dia()
+        self._interrumpido_en_la_pagina_2(conn, registros)
+
+        pedidas: list = []
+        with cliente_con(
+            servidor_concesiones.servidor(registros, pedidas=pedidas)
+        ) as cliente:
+            resumen = ingerir_dia(
+                conn, cliente, servidor_concesiones.DIA, page_size=200
+            )
+
+        assert pedidas == [(1, 200), (2, 200)]
+        assert resumen["desde_pagina"] == 1
+        # La página de control vuelve idéntica: no se reescribe.
+        assert resumen["sin_cambios"] == 1
+        assert resumen["nuevas"] == 1
+        # Y el día queda declarable, igual que si se hubiera traído entero.
+        assert cobertura(conn, ventana=VENTANA) == cobertura_esperada(
+            registros, paginas=3, page_size=200
+        )
+
+    def test_no_se_reanuda_si_el_total_declarado_se_ha_movido(self, conn):
+        """El día crece por el final entre las dos pasadas: 600 -> 630.
+
+        La página de control (la 1) trae **exactamente el mismo
+        contenido** -- se comprueba aquí abajo --, así que la comparación
+        de contenido no puede ser lo que salve esta ventana. Lo único que
+        se ha movido es el `totalElements` que declara la ventana entera, y
+        es esa comprobación la que tiene que impedir la reanudación.
+
+        Sin ella: las páginas 0 y 1 se quedan declarando 600 y las 2 y 3
+        declaran 630, y `cobertura` ve dos estados de la fuente conviviendo
+        para siempre."""
+        registros = servidor_concesiones.registros_del_dia()
+        self._interrumpido_en_la_pagina_2(conn, registros)
+
+        crecido = dia_de(630)
+        assert crecido[200:400] == registros[200:400]
+
+        pedidas: list = []
+        with cliente_con(
+            servidor_concesiones.servidor(crecido, pedidas=pedidas)
+        ) as cliente:
+            resumen = ingerir_dia(
+                conn, cliente, servidor_concesiones.DIA, page_size=200
+            )
+
+        assert sorted({p for p, _ in pedidas}) == [0, 1, 2, 3]
+        assert resumen["desde_pagina"] == 0
+        assert cobertura(conn, ventana=VENTANA) == cobertura_esperada(
+            crecido, paginas=4, page_size=200
+        )
+
+    def test_no_se_reanuda_si_el_dia_se_ha_reordenado_conservando_el_total(
+        self, conn
+    ):
+        """El caso que ninguna cifra delata, y por eso el que de verdad
+        mide si la reanudación es segura.
+
+        El día conserva su `totalElements` (600), su número de
+        organizaciones y su número de personas físicas: los seis números
+        de `cobertura()` son idénticos a los del día anterior, así que
+        **cuadrar no distingue nada aquí**. Lo que ha cambiado es el
+        contenido, y con él la posición de cada registro dentro de su
+        página.
+
+        Sin la comparación de contenido de la página de control, la
+        reanudación seguiría desde la página 2 sobre la numeración nueva:
+        la organización retirada seguiría almacenada en la página 0, el
+        registro que se desplazó de la página 2 a la 1 no lo capturaría
+        nadie, y la suma daría 600 igual. Por eso lo que se afirma aquí no
+        es una cifra: es la lista de registros que L0 sostiene."""
+        registros = servidor_concesiones.registros_del_dia()
+        self._interrumpido_en_la_pagina_2(conn, registros)
+
+        reordenado = self._reordenado(registros)
+        assert len(reordenado) == len(registros)
+        assert len(self._organizaciones(reordenado)) == len(
+            self._organizaciones(registros)
+        )
+        assert reordenado != registros
+
+        pedidas: list = []
+        with cliente_con(
+            servidor_concesiones.servidor(reordenado, pedidas=pedidas)
+        ) as cliente:
+            resumen = ingerir_dia(
+                conn, cliente, servidor_concesiones.DIA, page_size=200
+            )
+
+        assert sorted({p for p, _ in pedidas}) == [0, 1, 2]
+        assert resumen["desde_pagina"] == 0
+        # La cifra cuadra en los dos casos -- ésa es la trampa --, así que
+        # lo que se exige es el contenido: L0 sostiene el día nuevo entero
+        # y en su orden, no una mezcla de dos pasadas que sume 600.
+        assert [
+            r.registro["id"] for r in leer_ventana(conn, ventana=VENTANA)
+        ] == [r["id"] for r in self._organizaciones(reordenado)]
+        assert cobertura(conn, ventana=VENTANA) == cobertura_esperada(
+            reordenado, paginas=3, page_size=200
+        )
+
+    def test_un_prefijo_con_un_hueco_no_se_reanuda(self, conn):
+        """Reanudar desde "la última página almacenada" sin exigir que las
+        anteriores estén todas es reanudar sobre un agujero: las páginas 0
+        y 2 almacenadas dicen "tengo hasta la 2" y la 1 no la tiene nadie.
+
+        No es la forma en que un recorrido interrumpido deja L0 --
+        `guardar_pagina` confirma en orden --, y justamente por eso: un
+        prefijo con hueco significa que pasó otra cosa, y la respuesta a
+        "no sé cómo llegó esto aquí" no puede ser saltársela."""
+        registros = servidor_concesiones.registros_del_dia()
+        for numero in (0, 2):
+            contenido = servidor_concesiones.sobre(
+                registros, pagina=numero, page_size=200
+            )["content"]
+            supervivientes, descartados = bdns.filtrar_personas_fisicas(contenido)
+            _guardar(
+                conn,
+                supervivientes,
+                pagina=numero,
+                descartados=descartados,
+                page_size=200,
+                total_elements=servidor_concesiones.TOTAL,
+            )
+
+        pedidas: list = []
+        with cliente_con(
+            servidor_concesiones.servidor(registros, pedidas=pedidas)
+        ) as cliente:
+            resumen = ingerir_dia(
+                conn, cliente, servidor_concesiones.DIA, page_size=200
+            )
+
+        assert sorted({p for p, _ in pedidas}) == [0, 1, 2]
+        assert resumen["desde_pagina"] == 0
+        assert cobertura(conn, ventana=VENTANA) == cobertura_esperada(
+            registros, paginas=3, page_size=200
+        )
+
+    def test_una_pagina_rezagada_en_medio_del_prefijo_no_se_reanuda(self, conn):
+        """Una página del prefijo declara un total viejo, y las de su
+        alrededor el de hoy.
+
+        Es el estado que L0 admite por ser append-only y no caducar nada:
+        la última observación de la página 1 se quedó declarando 700
+        mientras la 0 y la 2 declaran 800. **Sólo se cura volviéndosela a
+        pedir**, y reanudar es exactamente no volver a pedirla: la
+        reanudación seguiría desde la página 3, la rezagada se quedaría
+        donde está y `cobertura` vería dos totales conviviendo para
+        siempre -- el modo no convergente que el re-paginado entero sí
+        deshace.
+
+        Ninguna de las otras condiciones lo ve: el prefijo es contiguo,
+        tiene tres páginas y lo almacenado (600) no llega al total (800),
+        que es la firma exacta de un día interrumpido."""
+        dia = dia_de(800)
+        for numero, declarado in ((0, 800), (1, 700), (2, 800)):
+            contenido = servidor_concesiones.sobre(
+                dia, pagina=numero, page_size=200
+            )["content"]
+            supervivientes, descartados = bdns.filtrar_personas_fisicas(contenido)
+            _guardar(
+                conn,
+                supervivientes,
+                pagina=numero,
+                descartados=descartados,
+                page_size=200,
+                total_elements=declarado,
+            )
+
+        pedidas: list = []
+        with cliente_con(
+            servidor_concesiones.servidor(dia, pedidas=pedidas)
+        ) as cliente:
+            resumen = ingerir_dia(
+                conn, cliente, servidor_concesiones.DIA, page_size=200
+            )
+
+        assert sorted({p for p, _ in pedidas}) == [0, 1, 2, 3]
+        assert resumen["desde_pagina"] == 0
+        # La rezagada se ha vuelto a pedir, así que el día vuelve a cuadrar.
+        assert cobertura(conn, ventana=VENTANA) == cobertura_esperada(
+            dia, paginas=4, page_size=200
+        )
