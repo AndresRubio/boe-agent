@@ -2024,7 +2024,7 @@ own grouping rather than trusting either one blind.
 
 ---
 
-## 14. Unit 5 — the entity dimension. **In progress**
+## 13b. Unit 5 — open items named by the integration task. **Superseded by §14**
 
 This section is a placeholder for open items, written by unit 5's *integration*
 task (2026-09-13) so that what it could not close is named rather than lost. The
@@ -2060,8 +2060,9 @@ failure mode this repository's phase-1 post-mortem identified:
 2. **There is still no `0009` in any branch, and three candidates now compete for
    it**: the `concesion (fecha_concesion)` index, the `sin_observacion_vigente`
    fix, and any future correction to `0008` once it is applied.
-3. **`AGENTS.md` does not mention `0008`, `entidad` or `entidad_nombre`** — unit
-   closing work, deliberately not done while the unit's code path does not exist.
+3. ~~**`AGENTS.md` does not mention `0008`, `entidad` or `entidad_nombre`**~~ —
+   **CLOSED** at the unit's close: `AGENTS.md` now names all three. Items 1, 2, 4, 5
+   and 6 remain open and are unit 6's inheritance.
 4. **`veces` counts current rows and the schema cannot enforce it**; it only
    guarantees that zero fits.
 5. **Not measured: whether an `idPersona` from the no-NIF bucket also appears
@@ -2082,7 +2083,11 @@ from current L1 (`src/boe_agent/db/entidades.py`), three captured populations
 under `tests/fixtures/`, and 24 Gherkin acceptance scenarios
 (`tests/features/unidades/unidad-5-*.feature`, bound in `tests/test_bdd_unidad_5.py`).
 
-Suite went **895 → 1327 passed**, 8 deselected, 1 xfailed; `-m red` stays at 8.
+Suite went **895 → 1358 passed**, 8 deselected, 1 xfailed; `-m red` stays at 8.
+*(1327 was an intermediate reading, corrected 2026-09-13 against a full run on
+`main` at `ecf028c`: `1358 passed, 8 deselected, 1 xfailed in 159.53s`. The unit
+whose lesson is «zero reads as clean» should not publish a count it did not re-measure
+after its own last commit.)*
 
 ### The fact that shaped the whole unit
 
