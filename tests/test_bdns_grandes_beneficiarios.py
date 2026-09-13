@@ -237,6 +237,24 @@ class TestRecorrido:
                 _recorrer(c)
         assert "vacía" in str(exc.value)
 
+    def test_recibir_mas_de_lo_declarado_tambien_aborta(self):
+        """**La rama que la primera versión de este fichero no tocaba.**
+        La comprobación final es `recibidos != total`, no `<`, y el bucle
+        sale en cuanto `recibidos >= total`: por tanto la única forma de
+        llegar a ella es que una página traiga **más** filas de las que el
+        sobre declara. Sin este test, quitar la comprobación entera no
+        ponía nada en rojo -- lo cazó la ronda de mutación, que es la cara
+        4 del defecto de la casa: una rama a la que no llega población lo
+        pasa todo sin existir.
+
+        Y no es teórica: `pageSize` es una petición, no un contrato, y un
+        servidor que devolviera la tabla entera ignorando `pageSize`
+        entregaría exactamente esto."""
+        with _cliente(_servidor([POBLACION], 5)) as c:
+            with pytest.raises(PaginacionIncompleta) as exc:
+                _recorrer(c, page_size=5)
+        assert "9" in str(exc.value) and "5" in str(exc.value)
+
     def test_recibir_menos_de_lo_declarado_aborta(self):
         """La última página llega corta y el servidor deja de dar páginas:
         `recibidos != total` al terminar."""
