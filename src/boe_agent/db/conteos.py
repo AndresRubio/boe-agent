@@ -35,11 +35,18 @@ from boe_agent.fuentes import bdns
 #: `taxonomias.py`, por consistencia de estilo: es una constante y ningún
 #: test de este fichero la sustituye hoy (a diferencia de
 #: `test_l0.py::test_una_columna_jsonb_se_detecta...`, que sí monkeypatchea
-#: `l0._TABLA` para reproducir un fallo de esquema sin tocar la tabla real
+#: `l0.TABLA` para reproducir un fallo de esquema sin tocar la tabla real
 #: -- aquí no hay un escenario equivalente que lo motive). Revisión,
 #: hallazgo m5: la versión anterior de este comentario afirmaba que sí se
 #: sustituía, y no era cierto.
-_TABLA = "conteos_dia"
+#:
+#: **Pública desde la unidad 6, tarea 4**, y no por estilo: el modo de
+#: sólo lectura de `barrido` tiene que poder comprobar que esta tabla
+#: existe **sin crearla**, y para eso hay que nombrarla desde fuera.
+#: Escribir el nombre a mano allí sería una segunda copia, con la
+#: divergencia de siempre esperando; leer una constante privada desde
+#: otro módulo sería lo mismo peor contado.
+TABLA = "conteos_dia"
 
 #: El conjunto cerrado de `accion`, igual que lo exige el CHECK
 #: `conteos_dia_accion_valida` de `0006_conteos_dia.sql`. Se expone aquí
@@ -221,7 +228,7 @@ def registrar_observacion(
                     "(fuente, endpoint, ventana, observado_en, "
                     "total_elements, error, error_accion, accion) "
                     "VALUES (%s, %s, %s, COALESCE(%s, now()), %s, %s, %s, %s)"
-                ).format(t=sql.Identifier(_TABLA)),
+                ).format(t=sql.Identifier(TABLA)),
                 (
                     fuente,
                     endpoint,
@@ -275,7 +282,7 @@ def ultima_observacion(
                 "total_elements, error, error_accion, accion FROM {t} "
                 "WHERE fuente = %s AND endpoint = %s AND ventana = %s "
                 "ORDER BY observado_en DESC LIMIT 1"
-            ).format(t=sql.Identifier(_TABLA)),
+            ).format(t=sql.Identifier(TABLA)),
             (fuente, endpoint, ventana),
         )
         fila = cur.fetchone()
@@ -365,7 +372,7 @@ def ventanas_no_verificadas_desde(
                 "HAVING max(observado_en) FILTER (WHERE accion = ANY(%s)) < %s "
                 "OR count(*) FILTER (WHERE accion = ANY(%s)) = 0 "
                 "ORDER BY ventana"
-            ).format(t=sql.Identifier(_TABLA)),
+            ).format(t=sql.Identifier(TABLA)),
             (
                 fuente,
                 endpoint,
@@ -445,7 +452,7 @@ def reparto_del_rango(
                 "    AND o.ventana = c.ventana "
                 "  ORDER BY o.observado_en DESC LIMIT 1"
                 ") AS u ON true"
-            ).format(t=sql.Identifier(_TABLA)),
+            ).format(t=sql.Identifier(TABLA)),
             (lista, fuente, endpoint),
         )
         encontrado = dict(cur.fetchall())

@@ -78,7 +78,12 @@ from psycopg import sql
 
 from boe_agent.db import conteos, l0
 from boe_agent.db.conexion import conectar
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from boe_agent.db.migraciones import (
+    DIRECTORIO_POR_DEFECTO,
+    EsquemaIncompleto,
+    aplicar,
+    exigir_tablas,
+)
 from boe_agent.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
 from boe_agent.http import Cliente, RespuestaInvalida
@@ -241,9 +246,9 @@ def _hay_observaciones(conn: psycopg.Connection, *, ventana: str) -> bool:
 
     Delega en `l0.tiene_observaciones`, que es donde vive el conocimiento
     de la tabla: hasta la ronda de correcciones esta función llevaba su
-    propia consulta contra `l0._TABLA` -- un nombre privado de otro
-    módulo --, y C1 la convirtió en una guarda de carga, así que ya no era
-    un atajo aceptable.
+    propia consulta contra el nombre de la tabla de otro módulo, y C1 la
+    convirtió en una guarda de carga, así que ya no era un atajo
+    aceptable.
 
     El barrido la necesita para dos decisiones distintas, y conviene
     verlas juntas porque la segunda es la que se nos pasó:
@@ -456,6 +461,22 @@ def _resolver_dia(
 _ACCIONES_QUE_AFIRMAN_COBERTURA = frozenset(
     {conteos.ACCION_INGERIDA, conteos.ACCION_REPAGINADA, conteos.ACCION_SIN_CAMBIOS}
 )
+
+#: Lo que `completitud_del_rango` necesita poder LEER, y que el modo
+#: `--completitud` comprueba con `exigir_tablas` en vez de fabricar con
+#: `aplicar` (unidad 6, tarea 4; candidato #44).
+#:
+#: **Las dos, siempre, aunque el rango que se pregunte sólo llegue a
+#: tocar una.** `completitud_del_rango` le pregunta a L0 únicamente por
+#: los días que el libro da por traídos, así que sobre un libro vacío
+#: `l0_paginas` no se toca ni una vez: exigir sólo `conteos_dia` dejaría
+#: pasar en verde la base recién migrada y estallaría más tarde, con un
+#: `UndefinedTable` crudo, sobre la base que tiene datos. Ver
+#: `migraciones.exigir_tablas`.
+#:
+#: Derivadas de quien es dueño de cada tabla, no escritas a mano: dos
+#: copias de un nombre de tabla divergen el día que una de ellas cambia.
+TABLAS_DE_COMPLETITUD = (conteos.TABLA, l0.TABLA)
 
 
 def _tramos(ventanas: list[str]) -> list[tuple[str, str]]:
@@ -937,6 +958,22 @@ def _main() -> None:
 
         python -m boe_agent.barrido --completitud 2025-01-01 2025-12-31
 
+    **Este modo es de sólo lectura, y eso incluye no aplicar migraciones**
+    (unidad 6, tarea 4; candidato #44). Hasta entonces `aplicar(conn,
+    DIRECTORIO_POR_DEFECTO)` estaba **antes** del `if`, así que preguntar
+    por la completitud de 2025 contra la base persistente -- que tiene
+    aplicadas `0001`..`0006` y nada más -- habría aplicado `0007` y `0008`
+    y congelado sus checksums (fichero entero, comentarios incluidos) para
+    siempre, antes de leer una sola fila del libro. Las dos seguridades que
+    el modo anunciaba eran ciertas -- no toca la red, no barre -- y entre
+    las dos tapaban la acción más irreversible del proyecto, que las
+    decisiones O6-1 y O6-2 del propietario reservan expresamente a él.
+
+    Lo que el modo necesita de la base lo **comprueba** con
+    `exigir_tablas` en vez de fabricarlo: si `conteos_dia` o `l0_paginas`
+    no están, lo dice y sale distinto de cero. Aplicar migraciones es un
+    cambio, y un cambio se pide con un comando que escriba.
+
     Imprime en qué estado está cada día del rango según el libro y L0, y
     sale con código distinto de cero si el rango no está completo. Cuesta
     cero peticiones a BDNS (restricción 13), así que preguntarle por el
@@ -967,8 +1004,14 @@ def _main() -> None:
 
     conn = conectar()
     try:
-        aplicar(conn, DIRECTORIO_POR_DEFECTO)
         if modo_completitud:
+            # Aquí NO se llama a `aplicar`, y ese hueco es el objeto de la
+            # tarea 4: ver el docstring. Lo que hace falta para contestar
+            # se comprueba, no se fabrica.
+            try:
+                exigir_tablas(conn, TABLAS_DE_COMPLETITUD)
+            except EsquemaIncompleto as falta:
+                raise SystemExit(str(falta)) from falta
             completitud = completitud_del_rango(conn, desde=desde, hasta=hasta)
             conn.rollback()
             _informar_completitud(completitud)
@@ -982,6 +1025,11 @@ def _main() -> None:
                 }
             )
         else:
+            # El modo que barre SÍ aplica las migraciones pendientes, y eso
+            # es deliberado: va a escribir en L0 y en el libro, así que el
+            # esquema que necesita es suyo de crear. La asimetría con la
+            # rama de arriba es la tarea entera.
+            aplicar(conn, DIRECTORIO_POR_DEFECTO)
             with Cliente() as cliente:
                 resumen = barrer(
                     conn, cliente, desde=desde, hasta=hasta, al_completar=_informar

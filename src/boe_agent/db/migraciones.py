@@ -6,6 +6,7 @@ docs/superpowers/specs/storage/01-model.md.
 """
 
 import hashlib
+from collections.abc import Sequence
 from pathlib import Path
 
 import psycopg
@@ -28,6 +29,81 @@ DIRECTORIO_POR_DEFECTO = Path(__file__).resolve().parents[3] / "migraciones"
 
 class MigracionAlterada(ErrorIngesta):
     """Una migración ya aplicada no coincide con su fichero, o el fichero falta."""
+
+
+class EsquemaIncompleto(ErrorIngesta):
+    """Falta en la base alguna tabla que quien pregunta necesita LEER.
+
+    Es la contrapartida de `aplicar` para los caminos de sólo lectura: en
+    vez de fabricar lo que falta, se dice qué falta y quien pregunta se
+    para. Ver `exigir_tablas`."""
+
+
+def exigir_tablas(conn: psycopg.Connection, tablas: Sequence[str]) -> None:
+    """Comprueba que `tablas` existen. **No las crea, ni las repara, ni
+    escribe nada.**
+
+    Existe por el candidato #44 de este proyecto: `barrido._main` llamaba a
+    `aplicar(conn, DIRECTORIO_POR_DEFECTO)` **antes** de mirar qué modo le
+    habían pedido, así que el modo `--completitud` -- que se anuncia, con
+    razón, como "contesta por el rango sin barrer nada y con cero
+    peticiones a BDNS" -- aplicaba de camino todas las migraciones
+    pendientes y congelaba sus checksums para siempre. Las dos seguridades
+    anunciadas eran ciertas y tapaban la acción más irreversible del
+    proyecto.
+
+    Un modo de sólo lectura que se encuentra la base a medias tiene
+    exactamente dos salidas honestas: contestar sobre lo que hay, o decir
+    qué le falta y parar. Fabricar el esquema para poder contestar "no hay
+    nada" es la tercera, y es la que convierte una pregunta en un cambio
+    irreversible.
+
+    **Se comprueban todas las tablas que el camino PUEDE necesitar, no las
+    que necesita en el caso que se dé hoy.** Es la cara 4 del defecto de la
+    casa -- una rama a la que no llega población lo pasa todo sin
+    existir --: `completitud_del_rango` sólo le pregunta a L0 por los días
+    que el libro da por traídos, así que sobre un libro vacío no toca
+    `l0_paginas` ni una vez, y una comprobación que sólo mirase
+    `conteos_dia` pasaría en verde sobre la base vacía para caerse con un
+    `UndefinedTable` crudo el día que el libro tenga filas.
+
+    **El grano es la tabla, y eso se dice en vez de insinuarse.** Un
+    esquema a medio migrar -- la tabla puesta por `0004` pero sin la
+    columna que le añade `0005` -- pasa esta comprobación y falla después,
+    en el `SELECT`, con un `UndefinedColumn`. No es un agujero en la
+    propiedad que esta función defiende: un `SELECT` que falla no escribe
+    nada, y el modo sigue siendo de sólo lectura. Es un mensaje peor, y
+    consta aquí en vez de quedar como una promesa de más alcance del que
+    tiene.
+
+    `to_regclass` devuelve NULL en vez de lanzar cuando el nombre no
+    existe, que es justo lo que hace falta aquí: preguntar por una tabla
+    ausente no puede ser un error de SQL, tiene que ser un dato.
+
+    **La transacción es del llamante** (restricción 9): esta función lee y
+    no cierra nada, igual que `l0.cobertura`.
+    """
+    if not tablas:
+        raise ValueError(
+            "exigir_tablas necesita al menos una tabla: una lista vacía "
+            "diría que no falta nada sin haber mirado nada"
+        )
+    pedidas = list(tablas)
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT t FROM unnest(%s::text[]) AS t WHERE to_regclass(t) IS NULL",
+            (pedidas,),
+        )
+        faltan = [fila[0] for fila in cur.fetchall()]
+
+    if faltan:
+        raise EsquemaIncompleto(
+            f"falta(n) en la base la(s) tabla(s) {', '.join(sorted(faltan))} "
+            f"de la(s) {len(pedidas)} que hacen falta para contestar. "
+            f"Esto es una consulta de sólo lectura y no las crea: aplica "
+            f"las migraciones con un comando que escriba, y vuelve a "
+            f"preguntar"
+        )
 
 
 def _checksum(fichero: Path) -> str:

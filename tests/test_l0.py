@@ -302,7 +302,7 @@ class TestGuardarPagina:
                 "TYPE jsonb USING contenido::jsonb"
             )
         conn.commit()
-        monkeypatch.setattr(l0, "_TABLA", "l0_jsonb")
+        monkeypatch.setattr(l0, "TABLA", "l0_jsonb")
 
         with pytest.raises(l0.ContenidoAlterado, match="jsonb"):
             _guardar(conn, [UNA_ORGANIZACION, OTRA_ORGANIZACION], descartados=1)

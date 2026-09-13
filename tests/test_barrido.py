@@ -14,7 +14,9 @@ Ver `.superpowers/sdd/unidad-3-conteos/PLAN.md`.
 """
 
 import json
+import shutil
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 from typing import NamedTuple
 
@@ -352,7 +354,7 @@ class TestVentanaSinCambios:
             barrer(conn, cliente, desde=ENERO_30, hasta=FEBRERO_2, page_size=2)
 
         # 1. Ninguna escritura en L0: ni el INSERT emitido...
-        assert [s for s in espia.de_tipo("INSERT") if l0._TABLA in s] == []
+        assert [s for s in espia.de_tipo("INSERT") if l0.TABLA in s] == []
         # ...ni las filas resultantes, `fetched_at` incluido.
         assert filas_l0(conn) == antes
         # 2. Una sonda por día y ni una sola página de datos.
@@ -1733,3 +1735,177 @@ class TestCLICompletitud:
 
         assert "365" in capsys.readouterr().out
         assert fuente.peticiones == []
+
+
+def _migraciones_recortadas(tmp_path, numeros) -> Path:
+    """Una copia de `migraciones/` con **sólo** los ficheros cuyos cuatro
+    primeros caracteres estén en `numeros`.
+
+    Copia byte a byte, y eso es lo que la hace utilizable: `aplicar`
+    guarda el checksum del fichero entero, así que una copia que no
+    coincidiera al byte dejaría esa migración "alterada" en cuanto algo
+    volviera a mirar el directorio real.
+
+    Comprueba que encontró exactamente los números pedidos. Sin esa
+    comprobación, renumerar o renombrar una migración dejaría estos tests
+    aplicando menos esquema del que creen y pasando por otro motivo --
+    una base a la que le falta `conteos_dia` también hace que el modo de
+    completitud se niegue, y lo haría por la razón equivocada."""
+    directorio = tmp_path / "migraciones_recortadas"
+    directorio.mkdir()
+    for fichero in sorted(DIRECTORIO_POR_DEFECTO.glob("*.sql")):
+        if fichero.name[:4] in numeros:
+            shutil.copyfile(fichero, directorio / fichero.name)
+    encontrados = {f.name[:4] for f in directorio.glob("*.sql")}
+    if encontrados != set(numeros):
+        raise AssertionError(
+            f"se pidieron las migraciones {sorted(set(numeros))} y en "
+            f"{DIRECTORIO_POR_DEFECTO} sólo están {sorted(encontrados)}"
+        )
+    return directorio
+
+
+#: Los números de migración que la base persistente tiene aplicados hoy
+#: (`_estado-bd.md`): 0001..0006. `0007` y `0008` no se han aplicado
+#: nunca a ninguna base, y mientras siga así son editables.
+HASTA_0006 = ("0001", "0002", "0003", "0004", "0005", "0006")
+
+
+def _versiones_aplicadas(conn) -> list[str]:
+    with conn.cursor() as cur:
+        cur.execute("SELECT version FROM migracion ORDER BY version")
+        return [fila[0] for fila in cur.fetchall()]
+
+
+def _tablas_de(conn) -> set[str]:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT tablename FROM pg_tables WHERE schemaname = current_schema()"
+        )
+        return {fila[0] for fila in cur.fetchall()}
+
+
+@pytest.mark.db
+class TestCompletitudEsDeSoloLectura:
+    """`--completitud` contesta **sin escribir nada**, y en particular sin
+    aplicar migraciones.
+
+    El defecto que estos tests convierten en rojo (candidato #44): el modo
+    se anunciaba como "contesta por el año sin barrer nada y con cero
+    peticiones a BDNS" -- las dos cosas ciertas -- mientras `_main`
+    llamaba a `aplicar(conn, DIRECTORIO_POR_DEFECTO)` **antes** de mirar
+    qué modo era. Sobre la base persistente, que tiene aplicadas 0001..0006
+    y nada más, preguntar por la completitud de 2025 habría aplicado `0007`
+    y `0008` y congelado sus checksums -- fichero entero, comentarios
+    incluidos -- para siempre, que es la acción más irreversible del
+    proyecto y justo lo que las decisiones O6-1 y O6-2 reservan al
+    propietario. La seguridad anunciada era cierta y tapaba lo otro."""
+
+    def test_no_aplica_las_migraciones_pendientes(
+        self, conexion_bd, tmp_path, monkeypatch, capsys
+    ):
+        """La base en la forma exacta de la persistente: 0001..0006
+        aplicadas, 0007 y 0008 pendientes. Preguntar por la completitud de
+        2025 tiene que dejarla igual."""
+        aplicar(conexion_bd, _migraciones_recortadas(tmp_path, HASTA_0006))
+        antes = _versiones_aplicadas(conexion_bd)
+        assert len(antes) == len(HASTA_0006), antes
+
+        _preparar_cli(
+            monkeypatch, conexion_bd, FuenteFalsa(), "2025-01-01", "2025-12-31"
+        )
+        monkeypatch.setattr(
+            "sys.argv", ["barrido", "--completitud", "2025-01-01", "2025-12-31"]
+        )
+
+        with pytest.raises(SystemExit):
+            barrido._main()
+
+        conexion_bd.rollback()
+        assert _versiones_aplicadas(conexion_bd) == antes
+        # Control positivo: el modo llegó a contestar. Sin esto, un modo
+        # que abortara antes de leer nada pasaría este test dejando la
+        # tabla `migracion` intacta -- verde por no haber hecho nada.
+        assert "365" in capsys.readouterr().out
+
+    def test_contesta_igual_sobre_una_sesion_que_no_admite_escrituras(
+        self, conexion_bd, tmp_path, monkeypatch, capsys
+    ):
+        """El instrumento que vigila la propiedad entera y no una de sus
+        consecuencias: la sesión se pone en `READ ONLY` y es PostgreSQL
+        quien se niega. Cualquier escritura -- una migración, un `CREATE
+        TABLE`, un `INSERT` -- aborta con error en vez de pasar
+        desapercibida, y el modo tiene que contestar igual de bien."""
+        aplicar(conexion_bd, _migraciones_recortadas(tmp_path, HASTA_0006))
+        conexion_bd.rollback()
+        conexion_bd.execute("SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY")
+        conexion_bd.commit()
+
+        _preparar_cli(
+            monkeypatch, conexion_bd, FuenteFalsa(), "2025-01-01", "2025-12-31"
+        )
+        monkeypatch.setattr(
+            "sys.argv", ["barrido", "--completitud", "2025-01-01", "2025-12-31"]
+        )
+
+        codigo = None
+        try:
+            barrido._main()
+        except SystemExit as salida:
+            codigo = salida.code
+        except Exception as exc:  # noqa: BLE001 -- el fallo ES el hallazgo
+            pytest.fail(
+                f"--completitud intentó escribir en una sesión de sólo "
+                f"lectura: {exc!r}"
+            )
+
+        assert codigo is not None and codigo != 0
+        assert "365" in capsys.readouterr().out
+
+    def test_sin_el_libro_lo_dice_y_no_lo_fabrica(
+        self, conexion_bd, monkeypatch
+    ):
+        """Base virgen: no hay `conteos_dia` que leer. El modo tiene que
+        **decirlo y salir distinto de cero**, no crear el esquema para
+        poder contestar que no hay nada."""
+        _preparar_cli(
+            monkeypatch, conexion_bd, FuenteFalsa(), "2025-01-01", "2025-12-31"
+        )
+        monkeypatch.setattr(
+            "sys.argv", ["barrido", "--completitud", "2025-01-01", "2025-12-31"]
+        )
+
+        with pytest.raises(SystemExit) as excinfo:
+            barrido._main()
+
+        assert excinfo.value.code != 0
+        assert "conteos_dia" in str(excinfo.value.code)
+        conexion_bd.rollback()
+        assert _tablas_de(conexion_bd) == set()
+
+    def test_exige_l0_aunque_el_libro_este_vacio(
+        self, conexion_bd, tmp_path, monkeypatch
+    ):
+        """La rama a la que no llega población, con población.
+
+        `completitud_del_rango` sólo le pregunta a L0 por los días que el
+        libro da por traídos, así que sobre un libro vacío no toca
+        `l0_paginas` ni una vez. Una comprobación que sólo mirase
+        `conteos_dia` pasaría aquí y el modo se caería más tarde, sobre
+        una base con datos, con un `UndefinedTable` crudo: la comprobación
+        tiene que ser de lo que el modo PUEDE necesitar, no de lo que
+        necesita en el caso que se dé hoy."""
+        aplicar(conexion_bd, _migraciones_recortadas(tmp_path, ("0001", "0006")))
+
+        _preparar_cli(
+            monkeypatch, conexion_bd, FuenteFalsa(), "2025-01-01", "2025-12-31"
+        )
+        monkeypatch.setattr(
+            "sys.argv", ["barrido", "--completitud", "2025-01-01", "2025-12-31"]
+        )
+
+        with pytest.raises(SystemExit) as excinfo:
+            barrido._main()
+
+        assert excinfo.value.code != 0
+        assert "l0_paginas" in str(excinfo.value.code)

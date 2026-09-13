@@ -50,10 +50,21 @@ uv run pytest tests/test_http.py::TestBloqueoWAF::test_html_con_200_no_es_dato  
 uv run pytest -m red                      # live API tests — hits a public government service
 uv run python -m boe_agent.db.taxonomias  # apply migrations, then load the 8 taxonomies
 uv run python -m boe_agent.barrido 2026-09-01 2026-09-12   # apply migrations, then sweep a day range (count ledger)
+uv run python -m boe_agent.barrido --completitud 2025-01-01 2025-12-31   # READ-ONLY: which days of a range were never attempted. No network, no writes, NO MIGRATIONS
 uv run python -m boe_agent.proyeccion 2026-09-01 2026-09-12   # apply migrations, then project L0 -> L1 for a day range
-uv run python -m boe_agent.proyeccion --reprocesar-cuarentena  # reprocess pending cuarentena rows from L0, no network
+uv run python -m boe_agent.proyeccion --reprocesar-cuarentena  # apply migrations, then reprocess pending cuarentena rows from L0, no network
 uv run python -m boe_agent.db.entidades     # apply migrations, then recompute the entity dimension from current L1 (no window, no network)
 ```
+
+**Every command above applies pending migrations before doing its work —
+except `--completitud`, which is the only read-only mode and applies none.**
+Applying a migration freezes its checksum (whole file, comments included)
+forever, so it is the least reversible thing this project does; a mode whose
+whole point is to answer a question must not do it in passing. `--completitud`
+instead *checks* that what it reads (`conteos_dia`, `l0_paginas`) is present
+and refuses with a non-zero exit if it is not — see
+`migraciones.exigir_tablas`. A command's "no network" is not a claim that it
+changes nothing.
 
 ### Gherkin scenarios
 

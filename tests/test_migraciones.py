@@ -8,7 +8,13 @@ from pathlib import Path
 import psycopg
 import pytest
 
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, MigracionAlterada, aplicar
+from boe_agent.db.migraciones import (
+    DIRECTORIO_POR_DEFECTO,
+    EsquemaIncompleto,
+    MigracionAlterada,
+    aplicar,
+    exigir_tablas,
+)
 
 
 def _versiones_en(conn) -> list[str]:
@@ -167,3 +173,58 @@ class TestAplicar:
 
         with pytest.raises(MigracionAlterada):
             aplicar(conexion_bd, directorio)
+
+
+def _tablas_de(conn) -> set[str]:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT tablename FROM pg_tables WHERE schemaname = current_schema()"
+        )
+        return {fila[0] for fila in cur.fetchall()}
+
+
+@pytest.mark.db
+class TestExigirTablas:
+    """La contrapartida de `aplicar` para los caminos de sólo lectura:
+    comprobar que está lo que hace falta leer, **sin fabricarlo**.
+
+    Nace del candidato #44: `barrido._main` aplicaba todas las migraciones
+    pendientes antes de mirar si le habían pedido el modo `--completitud`,
+    que no escribe nada y se anuncia como tal."""
+
+    def test_nombra_las_que_faltan_y_no_crea_ninguna(self, conexion_bd):
+        with pytest.raises(EsquemaIncompleto) as excinfo:
+            exigir_tablas(conexion_bd, ["conteos_dia", "l0_paginas"])
+
+        assert "conteos_dia" in str(excinfo.value)
+        assert "l0_paginas" in str(excinfo.value)
+        conexion_bd.rollback()
+        assert _tablas_de(conexion_bd) == set()
+
+    def test_pasa_cuando_estan_todas(self, conexion_bd):
+        """Control positivo: sin esto, una función que lanzara siempre
+        pasaría el test de arriba."""
+        aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
+
+        exigir_tablas(conexion_bd, ["conteos_dia", "l0_paginas"])
+
+    def test_una_sola_ausente_basta_para_negarse(self, conexion_bd):
+        """La rama que un `all()` mal escrito se comería: la mayoría
+        están, y eso no es "están"."""
+        aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
+
+        with pytest.raises(EsquemaIncompleto) as excinfo:
+            exigir_tablas(conexion_bd, ["conteos_dia", "tabla_que_no_existe"])
+
+        assert "tabla_que_no_existe" in str(excinfo.value)
+        # Y no nombra de más: la que sí está no se declara ausente.
+        assert "conteos_dia" not in str(excinfo.value)
+
+    def test_lista_vacia_lanza_en_vez_de_declarar_que_no_falta_nada(
+        self, conexion_bd
+    ):
+        """Mismo motivo que `reparto_del_rango` con `ventanas` vacío y que
+        `dias_del_rango` con un rango invertido: no mirar nada y salir en
+        verde es el defecto de la casa en su forma más barata."""
+        with pytest.raises(ValueError):
+            exigir_tablas(conexion_bd, [])

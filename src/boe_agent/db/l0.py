@@ -76,7 +76,12 @@ PAGE_SIZE_POR_DEFECTO = 10000
 #: hoy es una constante, pero los tests la sustituyen para reproducir el
 #: fallo de la columna `jsonb`, así que interpolarla a mano dejaría de ser
 #: una cadena literal sin que nada lo notase.
-_TABLA = "l0_paginas"
+#:
+#: **Pública desde la unidad 6, tarea 4**, por el mismo motivo que
+#: `conteos.TABLA`: el modo de sólo lectura de `barrido` comprueba que
+#: esta tabla existe sin crearla, y para eso hay que nombrarla desde
+#: fuera. Ver el comentario de `conteos.TABLA`.
+TABLA = "l0_paginas"
 
 #: Nombre del contador de `ingerir_dia` para cada estado devuelto por
 #: `guardar_pagina`. Explícito para que un estado nuevo no se convierta en
@@ -305,7 +310,7 @@ def _verificar_ida_y_vuelta(
     cur.execute(
         sql.SQL(
             "SELECT contenido, content_hash, registros FROM {t} WHERE id = %s"
-        ).format(t=sql.Identifier(_TABLA)),
+        ).format(t=sql.Identifier(TABLA)),
         (id_fila,),
     )
     leido, hash_leido, registros_leidos = cur.fetchone()
@@ -468,7 +473,7 @@ def guardar_pagina(
                     "WHERE fuente = %s AND endpoint = %s AND ventana = %s "
                     "AND page_size = %s AND pagina = %s "
                     "ORDER BY fetched_at DESC, id DESC LIMIT 1"
-                ).format(t=sql.Identifier(_TABLA)),
+                ).format(t=sql.Identifier(TABLA)),
                 (fuente, endpoint, ventana, page_size, pagina),
             )
             anterior = cur.fetchone()
@@ -499,7 +504,7 @@ def guardar_pagina(
                     "registros_descartados, source_url, parser_version) "
                     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
                     "RETURNING id"
-                ).format(t=sql.Identifier(_TABLA)),
+                ).format(t=sql.Identifier(TABLA)),
                 (
                     fuente,
                     endpoint,
@@ -665,7 +670,7 @@ def tiene_observaciones(
             sql.SQL(
                 "SELECT EXISTS (SELECT 1 FROM {t} "
                 "WHERE fuente = %s AND endpoint = %s AND ventana = %s)"
-            ).format(t=sql.Identifier(_TABLA)),
+            ).format(t=sql.Identifier(TABLA)),
             (fuente, endpoint, ventana),
         )
         (existe,) = cur.fetchone()
@@ -839,7 +844,7 @@ def _recorte_vigente(
                 "SELECT page_size FROM {t} "
                 "WHERE fuente = %s AND endpoint = %s AND ventana = %s "
                 "ORDER BY fetched_at DESC, id DESC LIMIT 1"
-            ).format(t=sql.Identifier(_TABLA)),
+            ).format(t=sql.Identifier(TABLA)),
             (fuente, endpoint, ventana),
         )
         fila = cur.fetchone()
@@ -864,7 +869,7 @@ def _recorte_vigente(
                 "WHERE fuente = %s AND endpoint = %s AND ventana = %s "
                 "AND page_size = %s "
                 "ORDER BY pagina, fetched_at DESC, id DESC"
-            ).format(t=sql.Identifier(_TABLA), columnas=columnas),
+            ).format(t=sql.Identifier(TABLA), columnas=columnas),
             (fuente, endpoint, ventana, page_size),
         )
         filas = [fila_cls(*f) for f in cur.fetchall()]
