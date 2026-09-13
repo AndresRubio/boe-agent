@@ -575,3 +575,83 @@ Las cifras se moverán: el corpus de `Q2866001G` creció 3 registros en dos
 días durante la medición, y el día de la fixture vieja pasó de 527 a 600 a
 668 en nueve días. Eso no es un fallo de la captura; es la razón por la que
 cada fichero lleva su fecha escrita al lado.
+
+---
+
+# `grandesbeneficiarios_2026-09-13.json` — la unidad 6 (tarea 5)
+
+**Qué es.** Las 18 filas que el endpoint agregado `grandesbeneficiarios`
+tiene para **cuatro organizaciones grandes**, traídas una a una con
+`nifCif`. Verbatim, 0 registros fabricados, 0 sospechas de la guarda de
+tres cortes. Se reconstruye con
+`tests/fixtures/capturar_grandes_beneficiarios.py`.
+
+**No es una página del endpoint, y no describe su reparto.** La primera
+versión iba a ser la página 0 con `pageSize=1000`, por la misma razón por
+la que `organizaciones_2025-11-20.json` trae el día entero: el
+denominador de una cuota es tan real como su numerador. Se capturó, se
+midió, y la página 0 no servía:
+
+| sobre las 1.000 filas de la página 0 del agregado | |
+|---|---|
+| sin NIF español extraíble | **941** |
+| con máscara `*` en `beneficiario` | **1** |
+| con NIF de forma de persona física (DNI) | **1** |
+
+El agregado viene ordenado por `beneficiario` **descendente**, así que la
+página 0 es la cola de identificadores extranjeros que empiezan por
+dígito: el 94 % de sus filas no cruza, frente al 0,82 % del conjunto
+(`_medido.md` §4.3). Comitearla habría exigido **fabricar 941
+registros** —la guarda los señala los 941, y hace bien— y el resultado
+habría sido una fixtura casi enteramente inventada que ya no mide nada de
+la fuente. **La cuota con NIF extraíble del agregado (32.665 de 32.934
+filas de 2025, 99,183 %) está medida en `_medido.md`, no aquí, y ningún
+test la afirma sobre este fichero.**
+
+**Por qué estas cuatro entidades.** Por el estado de la conciliación que
+hacen posible **fallar**, no por tamaño:
+
+| NIF | filas | qué ejercita |
+|---|---|---|
+| `U02560001` | 4 | **casan al céntimo**: `concesiones_nif_U02560001.json` trae sus 180 concesiones íntegras, así que las sumas por año coinciden de verdad |
+| `Q2866001G` | 5 | **discrepan**: `concesiones_nif_Q2866001G.json` está adelgazada (1.925 de 5.867), así que su suma de L1 es menor **por construcción y sin haber tocado un dato** |
+| `A85309219` | 4 | **sin contrapartida en L1**: no hay ni una concesión suya en el repositorio |
+| `Q2818002D` | 5 | **sin contrapartida en L1**, un segundo caso para que el estado no dependa de una sola entidad |
+
+Las dos primeras son las **únicas** dos entidades para las que este
+repositorio tiene concesiones con las que cruzar, y una casa mientras la
+otra no.
+
+**Lo que este fichero no puede contener, dicho para que no se lea como un
+cero de la fuente:**
+
+- **Ninguna fila sin NIF extraíble.** Es el cubo de no atribuidos y ahí
+  viven las personas físicas extranjeras que BDNS publica sin máscara; la
+  decisión O1 del propietario las conserva **en la base de datos, nunca
+  en el repositorio**. Ese cubo se ejercita con filas **fabricadas dentro
+  de `tests/test_conciliacion.py`**, que no es una fixtura: sus
+  `idPersona`, sus identificadores y sus nombres son inventados de cabo a
+  rabo.
+- **Ninguna fila enmascarada**, y no por falta de población: hay al menos
+  una en las primeras 1.000 filas del agregado (un solo `*`, en posición
+  interior). El corte 1 de la guarda rechaza cualquier `*` en cualquier
+  posición y **no tiene salida por fabricación** —marca la sospecha antes
+  de llegar al corte 3—, así que una fila enmascarada no es comiteable ni
+  sustituyéndola.
+
+**La guarda se le pasa, aunque `test_poblaciones.py` no lo haga.**
+`TODAS`, en ese fichero, es una lista fija y no un `glob`, y cada uno de
+sus ficheros declara `reconstruible_con = capturar_unidad_5.py`, que aquí
+sería falso. El fichero nuevo pasa los tres cortes en
+`tests/test_conciliacion.py::TestLaGuardaSobreLaFixturaNueva`, con la
+**misma función**, no una copia.
+
+**Sobre `nifCif` en este endpoint.** La unidad 5 dejó explícitamente sin
+probar si `nifCif` filtra en `grandesbeneficiarios`. Probado el
+2026-09-13, con las tres piezas que exige el invariante: `nifCif=Q2866001G`
+→ 5, `nifCif=ZZZZZZZZZ` → **0**, `ZZZnifCif=Q2866001G` → **148.916**, la
+tabla entera. Y `ejercicio` **no** filtra: `2025`, `1999` y `ZZZbogus=1`
+devuelven las 148.916. Lo vigila en vivo
+`tests/test_filtros_diferenciales.py::test_los_filtros_de_grandesbeneficiarios_hacen_lo_que_parece_que_hacen`,
+y en cada descarga lo vigila `bdns._verificar_nif`, que exige el NIF
+pedido como primer token de **toda** fila recibida.

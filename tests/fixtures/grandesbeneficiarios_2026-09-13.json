@@ -1,0 +1,184 @@
+{
+ "_LEEME": "POBLACION VERBATIM, INTEGRA POR ENTIDAD, COMPUESTA A PROPOSITO. Son todas las filas que grandesbeneficiarios tiene para cuatro organizaciones grandes, traidas una a una con nifCif. NO ES UNA PAGINA DEL ENDPOINT y no describe el reparto del agregado: la pagina 0 real trae 941 filas sin NIF de cada 1.000, porque el agregado viene ordenado por beneficiario descendente, y comitearla habria exigido fabricar 941 registros. Aqui no hay ninguno fabricado y la guarda de tres cortes no senala ninguno. Las cuatro entidades estan elegidas por el estado de la conciliacion que hacen posible: U02560001 casa al centimo contra concesiones_nif_U02560001.json, Q2866001G discrepa porque su fixtura esta adelgazada, y las otras dos no tienen contrapartida en L1. NINGUNA CIFRA DE ESTE FICHERO ES UNA CUOTA DEL ENDPOINT: la cuota con NIF extraible del agregado (32.665 de 32.934 filas de 2025, 99,183 %) esta medida en _medido.md, no aqui. El cubo sin NIF y el enmascarado no estan: ahi viven las personas fisicas y un fichero en git es persistencia. Ver tests/fixtures/README.md.",
+ "endpoint": "https://www.infosubvenciones.es/bdnstrans/api/grandesbeneficiarios/busqueda",
+ "consulta": "nifCif=<NIF>, una petición por entidad",
+ "url_pagina_0": "https://www.infosubvenciones.es/bdnstrans/api/grandesbeneficiarios/busqueda?page=0&pageSize=1000&nifCif=U02560001",
+ "capturado": "2026-09-13",
+ "reconstruible_con": "tests/fixtures/capturar_grandes_beneficiarios.py",
+ "page_size_capturado": 1000,
+ "entidades": [
+  {
+   "nif": "U02560001",
+   "filas": 4,
+   "ejercicios": [
+    2022,
+    2023,
+    2024,
+    2025
+   ],
+   "id_persona": [
+    5970851
+   ],
+   "para_que_esta": "casan al céntimo: concesiones_nif_U02560001.json trae sus 180 concesiones íntegras"
+  },
+  {
+   "nif": "Q2866001G",
+   "filas": 5,
+   "ejercicios": [
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "id_persona": [
+    5959420
+   ],
+   "para_que_esta": "discrepan: concesiones_nif_Q2866001G.json está adelgazada (1.925 de 5.867), así que su suma de L1 es menor por construcción"
+  },
+  {
+   "nif": "A85309219",
+   "filas": 4,
+   "ejercicios": [
+    2022,
+    2023,
+    2024,
+    2025
+   ],
+   "id_persona": [
+    5567233
+   ],
+   "para_que_esta": "sin contrapartida en L1: no hay ni una concesión suya en el repositorio"
+  },
+  {
+   "nif": "Q2818002D",
+   "filas": 5,
+   "ejercicios": [
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "id_persona": [
+    5959333
+   ],
+   "para_que_esta": "sin contrapartida en L1, segundo caso para que el estado no dependa de una sola entidad"
+  }
+ ],
+ "registros_verbatim": 18,
+ "registros_sinteticos": 0,
+ "filas": 18,
+ "con_nif_espanol": 18,
+ "sin_nif_espanol": 0,
+ "registros": [
+  {
+   "idPersona": 5970851,
+   "beneficiario": "U02560001 ESCRIBANO CABAÑERO SL TEULADA CITRICS SL",
+   "ejercicio": 2025,
+   "ayudaETotal": 402070.53
+  },
+  {
+   "idPersona": 5970851,
+   "beneficiario": "U02560001 ESCRIBANO CABAÑERO SL TEULADA CITRICS SL",
+   "ejercicio": 2024,
+   "ayudaETotal": 634436.22
+  },
+  {
+   "idPersona": 5970851,
+   "beneficiario": "U02560001 ESCRIBANO CABAÑERO SL TEULADA CITRICS SL",
+   "ejercicio": 2023,
+   "ayudaETotal": 202811.16
+  },
+  {
+   "idPersona": 5970851,
+   "beneficiario": "U02560001 ESCRIBANO CABAÑERO SL TEULADA CITRICS SL",
+   "ejercicio": 2022,
+   "ayudaETotal": 308583.95
+  },
+  {
+   "idPersona": 5959420,
+   "beneficiario": "Q2866001G CRUZ ROJA ESPAÑOLA",
+   "ejercicio": 2026,
+   "ayudaETotal": 34443597.41
+  },
+  {
+   "idPersona": 5959420,
+   "beneficiario": "Q2866001G CRUZ ROJA ESPAÑOLA",
+   "ejercicio": 2025,
+   "ayudaETotal": 193750341.87
+  },
+  {
+   "idPersona": 5959420,
+   "beneficiario": "Q2866001G CRUZ ROJA ESPAÑOLA",
+   "ejercicio": 2024,
+   "ayudaETotal": 157020747.59
+  },
+  {
+   "idPersona": 5959420,
+   "beneficiario": "Q2866001G CRUZ ROJA ESPAÑOLA",
+   "ejercicio": 2023,
+   "ayudaETotal": 154292520.05
+  },
+  {
+   "idPersona": 5959420,
+   "beneficiario": "Q2866001G CRUZ ROJA ESPAÑOLA",
+   "ejercicio": 2022,
+   "ayudaETotal": 464745182.07
+  },
+  {
+   "idPersona": 5567233,
+   "beneficiario": "A85309219 RED ELECTRICA DE ESPAÑA SA",
+   "ejercicio": 2025,
+   "ayudaETotal": 761946962.65
+  },
+  {
+   "idPersona": 5567233,
+   "beneficiario": "A85309219 RED ELECTRICA DE ESPAÑA SA",
+   "ejercicio": 2024,
+   "ayudaETotal": 1254246
+  },
+  {
+   "idPersona": 5567233,
+   "beneficiario": "A85309219 RED ELECTRICA DE ESPAÑA SA",
+   "ejercicio": 2023,
+   "ayudaETotal": 286183.43
+  },
+  {
+   "idPersona": 5567233,
+   "beneficiario": "A85309219 RED ELECTRICA DE ESPAÑA SA",
+   "ejercicio": 2022,
+   "ayudaETotal": 19331357.43
+  },
+  {
+   "idPersona": 5959333,
+   "beneficiario": "Q2818002D AGENCIA ESTATAL CSIC",
+   "ejercicio": 2026,
+   "ayudaETotal": 91250412
+  },
+  {
+   "idPersona": 5959333,
+   "beneficiario": "Q2818002D AGENCIA ESTATAL CSIC",
+   "ejercicio": 2025,
+   "ayudaETotal": 327958849.28
+  },
+  {
+   "idPersona": 5959333,
+   "beneficiario": "Q2818002D AGENCIA ESTATAL CSIC",
+   "ejercicio": 2024,
+   "ayudaETotal": 388139981.64
+  },
+  {
+   "idPersona": 5959333,
+   "beneficiario": "Q2818002D AGENCIA ESTATAL CSIC",
+   "ejercicio": 2023,
+   "ayudaETotal": 330140832.01
+  },
+  {
+   "idPersona": 5959333,
+   "beneficiario": "Q2818002D AGENCIA ESTATAL CSIC",
+   "ejercicio": 2022,
+   "ayudaETotal": 358383348.81
+  }
+ ]
+}

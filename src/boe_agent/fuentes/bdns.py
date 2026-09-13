@@ -10,6 +10,7 @@ mecanismo que confirma que un filtro sigue filtrando.
 Ver docs/superpowers/specs/ingestion/02-api-bdns.md
 """
 
+import time
 from collections.abc import Callable
 from datetime import date
 from typing import NamedTuple
@@ -150,6 +151,252 @@ def contar_dia(cliente: Cliente, dia: date) -> int:
     detectable."""
     fecha = _fecha_bdns(dia)
     return contar_concesiones(cliente, fechaDesde=fecha, fechaHasta=fecha)
+
+
+# --------------------------------------------------- grandesbeneficiarios
+#
+# **Por qué el bloque entero vive aquí arriba y no junto a `recorrer_dia`,
+# que es a quien más se parece.** Por nada de diseño: mientras esto se
+# escribía, otra tarea de la unidad 6 estaba reescribiendo `recorrer_dia`
+# (persistir `ultima_pagina` para reanudar un mega-día), y las dos ramas
+# tocan el mismo fichero. Un bloque nuevo pegado a esa función es un
+# conflicto de fusión garantizado sobre código que ninguna de las dos
+# tareas ha cambiado. El precio es que `recorrer_grandes_beneficiarios`
+# nombra `VentanaVacia`, `PaginacionIncompleta` y `_leer_sobre`, que se
+# definen más abajo: en Python eso se resuelve en tiempo de llamada y no
+# hay ciclo posible dentro de un módulo. Cuando las dos ramas estén
+# integradas, mover este bloque debajo de `_primer_id` es un corte y pega
+# sin cambio de comportamiento.
+
+
+#: El endpoint agregado por (entidad, ejercicio). Se guarda literal en
+#: cualquier fila que lo cite, así que la constante y lo almacenado no
+#: pueden divergir -- misma regla que `ENDPOINT_CONCESIONES`.
+ENDPOINT_GRANDES_BENEFICIARIOS = "grandesbeneficiarios/busqueda"
+
+#: Los cuatro campos que trae un registro del endpoint, y no hay un
+#: quinto. Medido el 2026-09-13 sobre las 148.916 filas
+#: (`_medido.md` §4): `ayudaETotal`, `beneficiario`, `ejercicio`,
+#: `idPersona`. **No hay campo de NIF**: el NIF es el primer token de
+#: `beneficiario`, igual que en `concesiones/busqueda`.
+CAMPOS_GRANDES_BENEFICIARIOS = ("ayudaETotal", "beneficiario", "ejercicio", "idPersona")
+
+
+class FiltroDeNifIgnorado(ErrorIngesta):
+    """Se pidió `nifCif` y llegó una fila que no lo trae como primer
+    token, así que el filtro no se está aplicando.
+
+    Es el gemelo de `FiltroDeFechaIgnorado` para el otro filtro que este
+    proyecto usa, y existe por el mismo motivo: si `nifCif` pasara a
+    descartarse en silencio, la respuesta sería perfectamente válida en
+    forma -- sobre correcto, `advertencia` presente, status 200 -- y se
+    guardaría el agregado entero (148.916 filas) bajo la etiqueta de una
+    entidad. Ni el sobre ni el status lo delatan; lo único que lo delata
+    es que cada fila trae su `beneficiario` y el NIF es su primer token.
+
+    La prueba diferencial de `tests/test_filtros_diferenciales.py` mide
+    esto una vez, contra la API real, cuando alguien corre `-m red`. Esta
+    guarda lo mide en cada página de cada descarga, que es lo que hace
+    confiable una fixtura capturada con `nifCif`."""
+
+
+def url_grandes_beneficiarios() -> str:
+    return f"{BASE}{ENDPOINT_GRANDES_BENEFICIARIOS}"
+
+
+def contar_grandes_beneficiarios(cliente: Cliente, **filtros) -> int:
+    """Cuenta las filas de `grandesbeneficiarios` que cumplen `filtros`,
+    reenviados tal cual igual que en `contar_concesiones`.
+
+    Existe sobre todo para la prueba diferencial: es la única función de
+    este bloque que puede devolver **0** legítimamente, porque un 0 es
+    precisamente la evidencia que la prueba busca (un `nifCif` bogus
+    tiene que dar 0, no la tabla entera). `recorrer_grandes_beneficiarios`
+    no lo admite -- ver su docstring."""
+    params = {**filtros, "page": 0, "pageSize": 1}
+    return cliente.total_elements(url_grandes_beneficiarios(), params=params)
+
+
+def recorrer_grandes_beneficiarios(
+    cliente: Cliente,
+    *,
+    page_size: int,
+    al_recibir: Callable[[list[dict]], None],
+    pausa: float = 0.0,
+    **filtros,
+) -> dict:
+    """Recorre `grandesbeneficiarios` entero (o el recorte que impongan
+    `filtros`), página a página, llamando `al_recibir(registros)`.
+
+    Devuelve `{"paginas", "recibidos", "total_elements"}`.
+
+    Este endpoint **no tiene parámetro de día** -- es un agregado anual
+    por diseño --, así que la regla 4 (*traer datos es por día*) no le
+    aplica y el recorrido completo son 15 páginas de 10.000 medidas en
+    ~1 s cada una. Lo que sí le aplica, entero, es el modo de fallo
+    rector de esta API: un parámetro que no reconoce lo descarta en
+    silencio y devuelve la tabla entera con 200. Medido el 2026-09-13:
+    `ejercicio=2025`, `ejercicio=1999` y `ZZZbogus=1` devuelven las mismas
+    **148.916** filas que no filtrar nada.
+
+    Las cuatro comprobaciones son las mismas que `recorrer_dia` hace sobre
+    un día, por las mismas razones y con las mismas excepciones
+    (`VentanaVacia`, `PaginacionIncompleta`); léanse allí. Sólo cambia la
+    **huella de página**: aquí es `(idPersona, ejercicio)` del primer
+    registro, porque este endpoint no trae `id` y ese par es la clave
+    natural -- medida única: 32.934 filas y 32.934 `idPersona` distintos
+    para 2025 (`_medido.md` §4.2).
+
+    **Un `totalElements` de 0 se rechaza**, aunque un `nifCif` que no
+    exista lo produzca legítimamente. Quien quiera preguntar «¿cuántas
+    filas tiene esta entidad?» usa `contar_grandes_beneficiarios`, que sí
+    admite el 0 porque ahí el 0 es la respuesta. Aquí el 0 llega al final
+    de un recorrido cuyo resultado se va a escribir o a conciliar, y un
+    recorrido que devuelve un resumen de ceros con aspecto sano es
+    exactamente el estado que `VentanaVacia` existe para impedir.
+
+    No es un generador, por el mismo motivo que `recorrer_dia`: las
+    comprobaciones sólo pueden hacerse al terminar, y en un generador un
+    `break` del llamante las saltaría en silencio.
+
+    Las páginas se piden secuencialmente, sin concurrencia contra la API,
+    y `pausa` son los segundos que se espera **entre** peticiones. El
+    valor por defecto es 0 para no meter esperas en los tests offline,
+    que es donde más se corre esta función; todo llamante que vaya contra
+    la fuente de verdad pasa un valor. El recorrido entero son 15 páginas
+    de 10.000 a ~1 s cada una, así que la pausa no cambia el orden de
+    magnitud de nada: cambia el ritmo al que se le pide a un servicio
+    público (restricción 13).
+    """
+    if page_size < 1:
+        raise ValueError(f"page_size debe ser >= 1, no {page_size}")
+
+    nif_pedido = filtros.get("nifCif")
+    url_base = url_grandes_beneficiarios()
+    numero = 0
+    total: int | None = None
+    recibidos = 0
+    #: huella del primer registro de cada página ya vista -> nº de página.
+    primeros: dict[tuple, int] = {}
+
+    while True:
+        sobre, url = cliente.get_json_con_url(
+            url_base,
+            params={**filtros, "page": numero, "pageSize": page_size},
+            exige_advertencia=True,
+        )
+        contenido, total_declarado = _leer_sobre(sobre, url)
+
+        # Antes que nada, y por el mismo motivo que en `recorrer_dia`:
+        # puesta después del `recibidos >= total` de abajo sería
+        # inalcanzable, porque con total 0 esa condición se cumple en la
+        # primera vuelta.
+        if total_declarado == 0:
+            raise VentanaVacia(
+                f"la fuente declara 0 filas para {url}: un resultado vacío "
+                f"es un estado de error, no un dato. Para preguntar por un "
+                f"recuento que puede ser 0 legítimamente está "
+                f"contar_grandes_beneficiarios"
+            )
+
+        if total is None:
+            total = total_declarado
+        elif total_declarado != total:
+            raise PaginacionIncompleta(
+                f"grandesbeneficiarios declaraba {total} filas al empezar y "
+                f"{total_declarado} en la página {numero}: cambió mientras se "
+                f"paginaba, así que la suma recibida no se puede comparar con "
+                f"ningún total"
+            )
+
+        if contenido:
+            huella = _huella_grande_beneficiario(contenido[0], numero, url)
+            if huella in primeros:
+                raise PaginacionIncompleta(
+                    f"la página {numero} empieza por la misma fila "
+                    f"{huella} que la página {primeros[huella]}: se está "
+                    f"devolviendo la misma página una y otra vez, y la suma "
+                    f"de longitudes llegaría igualmente a {total} con el "
+                    f"agregado a medias"
+                )
+            primeros[huella] = numero
+
+            if nif_pedido is not None:
+                _verificar_nif(contenido, nif_pedido, numero, url)
+
+            recibidos += len(contenido)
+            al_recibir(contenido)
+
+        if recibidos >= total:
+            break
+        if not contenido:
+            raise PaginacionIncompleta(
+                f"la página {numero} de {url} llegó vacía y aún faltan "
+                f"{total - recibidos} de las {total} filas declaradas"
+            )
+        numero += 1
+        if pausa:
+            time.sleep(pausa)
+
+    if recibidos != total:
+        raise PaginacionIncompleta(
+            f"de {url_base} se recibieron {recibidos} filas para un "
+            f"totalElements de {total}"
+        )
+
+    return {
+        "paginas": len(primeros),
+        "recibidos": recibidos,
+        "total_elements": total,
+    }
+
+
+def _huella_grande_beneficiario(fila: dict, numero: int, url: str) -> tuple:
+    """`(idPersona, ejercicio)` de una fila: la clave natural del
+    endpoint, y lo único con lo que se puede detectar una página
+    repetida cuando no hay `id`."""
+    id_persona = fila.get("idPersona")
+    ejercicio = fila.get("ejercicio")
+    if not isinstance(id_persona, int) or isinstance(id_persona, bool):
+        raise RespuestaInvalida(
+            f"la primera fila de la página {numero} de {url} no trae un "
+            f"'idPersona' entero; sin él no se puede comprobar que las "
+            f"páginas no se repitan"
+        )
+    if not isinstance(ejercicio, int) or isinstance(ejercicio, bool):
+        raise RespuestaInvalida(
+            f"la primera fila de la página {numero} de {url} no trae un "
+            f"'ejercicio' entero; sin él no se puede comprobar que las "
+            f"páginas no se repitan"
+        )
+    return (id_persona, ejercicio)
+
+
+def _verificar_nif(contenido: list[dict], nif: str, numero: int, url: str) -> None:
+    """Toda fila recibida tiene que traer `nif` como primer token de su
+    `beneficiario`. Ver `FiltroDeNifIgnorado`.
+
+    Se compara el **primer token en crudo**, no `nif.extraer_nif`: lo que
+    se está vigilando es que el servidor haya aplicado el filtro que se le
+    pidió, y eso se responde comparando lo pedido con lo que llegó. Pasar
+    antes por una expresión regular de NIF español metería una segunda
+    razón por la que la comprobación puede fallar."""
+    esperado = nif.strip().upper()
+    for fila in contenido:
+        beneficiario = fila.get("beneficiario")
+        if not isinstance(beneficiario, str):
+            raise FiltroDeNifIgnorado(
+                f"la página {numero} de {url} trae una fila sin "
+                f"'beneficiario' legible, así que no se puede comprobar que "
+                f"el filtro nifCif={esperado} se haya aplicado"
+            )
+        primer_token = beneficiario.split()[:1]
+        if primer_token != [esperado]:
+            raise FiltroDeNifIgnorado(
+                f"la página {numero} de {url} trae una fila cuyo primer "
+                f"token no es {esperado}: el filtro nifCif no se está "
+                f"aplicando"
+            )
 
 
 class VentanaVacia(ErrorIngesta):

@@ -8,9 +8,15 @@ Ver docs/superpowers/specs/ingestion/02-api-bdns.md y
 docs/superpowers/specs/ingestion/06-validation.md
 """
 
+import time
+
 import pytest
 
-from boe_agent.fuentes.bdns import contar_concesiones, url_taxonomia
+from boe_agent.fuentes.bdns import (
+    contar_concesiones,
+    contar_grandes_beneficiarios,
+    url_taxonomia,
+)
 from boe_agent.http import Cliente, RespuestaInvalida
 
 #: Un solo día, no el año. `finalidad=15` sobre 2025 completo falló cinco
@@ -171,3 +177,103 @@ def test_vpd_invalido_no_devuelve_una_respuesta_utilizable():
             url = url_taxonomia(nombre)
             with pytest.raises(RespuestaInvalida):
                 cliente.get_json(url, params={"vpd": "ZZZ"})
+
+
+#: Una entidad grande y estable con filas en `grandesbeneficiarios`: la
+#: Cruz Roja Española. Se elige por tamaño —está en el agregado todos los
+#: ejercicios medidos— para que el conteo filtrado no sea 0 por accidente
+#: y la aserción «estrictamente menos que la base» se cumpla por el motivo
+#: correcto. Que el NIF sea de una organización no es casual: aquí no se
+#: consulta por ninguna persona.
+NIF_GRANDE = "Q2866001G"
+
+#: Mismo número de caracteres y misma forma general que `NIF_GRANDE`, pero
+#: no es el NIF de nadie. Es la pieza que convierte la comparación en
+#: prueba: un filtro real devuelve 0, y un filtro ignorado devuelve la
+#: tabla entera.
+NIF_BOGUS = "ZZZZZZZZZ"
+
+#: Pausa entre peticiones. Es un servicio público de una administración.
+PAUSA = 1.0
+
+
+@pytest.mark.red
+def test_los_filtros_de_grandesbeneficiarios_hacen_lo_que_parece_que_hacen():
+    """`nifCif` **sí** filtra en `grandesbeneficiarios` y `ejercicio`
+    **no**. Las dos mitades hacen falta y ninguna es heredable.
+
+    **Por qué se prueba que algo NO filtra.** `grandesbeneficiarios` es un
+    agregado por (entidad, ejercicio) y trae `ejercicio` como campo, así
+    que la lectura natural de `?ejercicio=2025` es «dame las filas de
+    2025». No lo es: BDNS descarta el parámetro y devuelve la tabla
+    entera, con status 200 y sobre válido. Quien lo creyera un filtro
+    conciliaría 2025 contra las 148.916 filas de los cinco ejercicios y
+    obtendría un desajuste enorme sin saber de dónde sale — o, peor, uno
+    pequeño si su población de L1 fuera pequeña. La conciliación de la
+    unidad 6 pagina el agregado **entero** y separa por el campo
+    `ejercicio` en Python precisamente por esto, y esa decisión sólo se
+    sostiene mientras esta aserción pase.
+
+    Se prueba con **dos** valores de `ejercicio`, no uno: `1999` es un
+    ejercicio para el que no hay ni una fila (el reparto medido son
+    2022–2026), así que si `ejercicio` filtrase de verdad daría 0. Que dé
+    la tabla entera es lo que descarta la explicación alternativa «filtra,
+    y da la casualidad de que 2025 es casi todo».
+
+    Y las tres piezas que exige el invariante, sobre `nifCif`:
+
+    - valor válido → estrictamente entre 0 y la base;
+    - valor bogus de la misma longitud → **0**;
+    - **nombre de parámetro mal escrito → la tabla entera**. Esta última
+      es la que convierte la prueba en prueba: sin ella, un `nifCif=`
+      ignorado y un `nifCif=` obedecido se distinguen sólo por el valor
+      que devuelven, y la base no estaría medida por nada.
+
+    Ninguna cifra absoluta se afirma: las relaciones sí, los números no
+    (`AGENTS.md`). El agregado se mueve — 13.955 filas de 2026 el día que
+    se midió, y 2026 no ha terminado.
+    """
+    with Cliente(reintentos=3, timeout=60.0) as cliente:
+        base = contar_grandes_beneficiarios(cliente)
+        time.sleep(PAUSA)
+        ejercicio_real = contar_grandes_beneficiarios(cliente, ejercicio=2025)
+        time.sleep(PAUSA)
+        ejercicio_inexistente = contar_grandes_beneficiarios(cliente, ejercicio=1999)
+        time.sleep(PAUSA)
+        nif_real = contar_grandes_beneficiarios(cliente, nifCif=NIF_GRANDE)
+        time.sleep(PAUSA)
+        nif_bogus = contar_grandes_beneficiarios(cliente, nifCif=NIF_BOGUS)
+        time.sleep(PAUSA)
+        nombre_mal_escrito = contar_grandes_beneficiarios(cliente, ZZZnifCif=NIF_GRANDE)
+
+    print(f"\nbase (sin filtro) = {base}")
+    print(f"ejercicio=2025 = {ejercicio_real}")
+    print(f"ejercicio=1999 (sin ni una fila) = {ejercicio_inexistente}")
+    print(f"nifCif={NIF_GRANDE} = {nif_real}")
+    print(f"nifCif={NIF_BOGUS} (bogus) = {nif_bogus}")
+    print(f"ZZZnifCif={NIF_GRANDE} (nombre mal escrito) = {nombre_mal_escrito}")
+
+    assert base > 0, "el agregado no está legítimamente vacío"
+    assert nif_bogus == 0, (
+        "un nifCif que no es de nadie debe dar 0, no la tabla entera"
+    )
+    assert 0 < nif_real < base, (
+        "nifCif con un valor real debe reducir estrictamente el recuento"
+    )
+    assert nombre_mal_escrito == base, (
+        "un nombre de parámetro mal escrito debe devolver la tabla sin "
+        "filtrar: si dejara de hacerlo, esta API habría cambiado su modo de "
+        "fallo rector y la prueba diferencial entera habría que rehacerla"
+    )
+    assert ejercicio_real == base, (
+        "`ejercicio` NO filtra en grandesbeneficiarios: se descarta en "
+        "silencio. Si esto se pone rojo, la fuente ha empezado a filtrar "
+        "por ejercicio y `conciliacion.conciliar_ejercicio` —que pagina el "
+        "agregado entero y separa en Python— puede simplificarse; hasta "
+        "entonces, no"
+    )
+    assert ejercicio_inexistente == base, (
+        "`ejercicio=1999` no tiene ni una fila: si `ejercicio` filtrase, "
+        "daría 0. Que dé la tabla entera es lo que descarta 'filtra, y da "
+        "la casualidad de que 2025 es casi todo'"
+    )
