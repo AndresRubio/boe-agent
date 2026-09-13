@@ -48,12 +48,26 @@ one partial page more per day. **Three days of 365 are 48% of the clock** — 20
 44.3 min, 2025-12-01 43.0, 2025-12-19 27.4 — which is what decides retry granularity: a
 failure on page 200 of 2025-11-03 costs 44 minutes if the day is redone whole.
 
-**L0 sizing said "L0 compresses to roughly 1-2 GB". Treat it as unfounded, not as
-measured.** It was computed over all 19.7M records, but the individual filter runs
-*before* L0, so what L0 holds is the surviving organisations — on the measurement below,
-around 0.9M records at ~714 B each before compression. Nobody has measured the compressed
-size of this store; the figure is not replaced here because there is nothing measured to
-replace it with.
+**L0 sizing said "L0 compresses to roughly 1-2 GB". It was unfounded, and it is now
+measured — on Postgres, for the two largest days of the year** (unit 6 task 6,
+2026-09-14). It had been computed over all 19.7M records, but the individual filter runs
+*before* L0, so what L0 holds is only the surviving organisations:
+
+| window, swept end to end | pages | records received | rows in L0 | `contenido` on disk | JSON text |
+|---|---|---|---|---|---|
+| 2025-11-03 | 220 | 2,199,126 | **4,596** | **407 kB** | 3,744,648 chars |
+| 2025-12-01 | 215 | 2,147,632 | **4,291** | **434 kB** | 3,526,740 chars |
+| 2025-06-30 | 6 | 57,519 | 5,186 | 420 kB | 4,282,793 chars |
+| 2025-01-01 | 1 | 4,076 | 1,585 | 111 kB | 1,207,766 chars |
+
+Whole `l0_paginas` table for all four days — 442 pages, 15,658 surviving records —
+**1,736 kB including indexes**. `jsonb` plus TOAST compression puts the stored form at
+roughly **a tenth of the JSON text**, and the JSON text is itself ~0.2% of what was
+downloaded, because 99.8% of a mega-day is discarded at the edge.
+
+**What this does not license:** it is four days, two of them the year's largest, and the
+year's L0 total depends on the 361 days not swept. The measured statement is per-window,
+not annual.
 
 ### Post-filter L1 volume — the 3-4M estimate is refuted
 
@@ -86,4 +100,41 @@ Population measured: **328,266 records of 2025 received** — five days paginate
 of each mega-day, not a random sample, direction of bias unknown. The two routes disagree
 (863k vs 1,005k) precisely because the organisation share swings hard by day. What is
 claimed is the order — **~0.9M, not 3-4M** — and it will move anyway, because 2025 moves
-([04](04-sync.md)). Measuring it properly is still clause 3 of unit 6's done-when.
+([04](04-sync.md)).
+
+#### Measured end to end, 2026-09-14 — and the share route is refuted at the top
+
+Unit 6 task 6 swept the two mega-days **whole**, so their organisation share no longer
+comes from two pages each:
+
+| window | records received | **rows in L0** | **current rows in `concesion`** | `cuarentena` | share reaching L1 |
+|---|---|---|---|---|---|
+| 2025-11-03 | 2,199,126 | 4,596 | **4,446** | 150 | **0.2022%** |
+| 2025-12-01 | 2,147,632 | 4,291 | **4,291** | 0 | **0.1998%** |
+| 2025-06-30 | 57,519 | 5,186 | **5,186** | 0 | 9.016% |
+| 2025-01-01 | 4,076 | 1,585 | **1,585** | 0 | 38.88% |
+| **four days** | **4,408,353** | **15,658** | **15,508** | **150** | **0.3518%** |
+
+Populations, as rule 5 requires: the denominator of every share above is
+*records the source declares for that day* (`totalElements` of `concesiones/busqueda`),
+**not** records stored; `rows in L0` is *organisations surviving the scope filter*;
+`current rows in concesion` is `WHERE valid_to IS NULL` for that `fecha_concesion`.
+`l0.cobertura` balanced all four windows: `registros + descartados == totalElements`.
+
+**The 4.38% organisation share is an artefact of sampling mega-days by page, and the
+mega-day measurement refutes it where it matters most.** The two mega-days are 4.35M of
+the year's 19.69M records — **22.1%** — and applying 4.38% to them predicts ~190,000 L1
+rows. Measured: **8,737**. That single correction takes the share route from ~863,000 to
+roughly **~680,000**, and the same bias applies, undiminished, to the other large days
+that dominate the year (2025-12-19 at 1.51M records, 2025-12-18 at 860k).
+
+**So: ~0.9M should be read as an upper bound, not a centre.** The direction of the error
+is now known — the share route runs long on exactly the days that carry the volume — but
+the year's L1 count is still **not measured**, because 361 of 365 days have never been
+swept (`barrido --completitud 2025-01-01 2025-12-31` says so, and exits non-zero).
+
+One regularity worth recording, offered as an observation and not a model: **the absolute
+number of organisations per day barely moves once a day is large.** 57,519 records yield
+5,186; 200,457 yield 4,917; 2,147,632 yield 4,291; 2,199,126 yield 4,596. It is the share
+that collapses, not the count. If that holds across the year it puts L1 well below 0.9M —
+but seven days chosen by size do not establish it, and saying so is the point.

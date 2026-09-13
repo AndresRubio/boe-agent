@@ -373,9 +373,19 @@ Measured 2026-09-13 over 40,000 records, four pages of 10,000:
 
 **39,376 of 40,000 (98.44%) are masked individuals.** Two consequences. Any statement of
 the form "the store would hold roughly N rows for this day" cannot be derived from the
-non-`finalidad=15` remainder: for 2025-12-01 that remainder is 134,226 records, while
-the measured organisation share of the day — **277 of 20,000 sampled = 1.385%** — puts
-the store nearer **~30,000**. And a fixture cut from a mega-day is 96.6% to 99.99% natural
+non-`finalidad=15` remainder: for 2025-12-01 that remainder is 134,226 records, ~31x the
+truth. But **nor can it be derived from this sample**, and the table above is its own
+warning — 276 of the 277 organisations in those 20,000 records are on page 0. Averaging
+page 0 with page 100 gave **1.385%** and "the store nearer ~30,000", and that is still
+~7x long.
+
+> **Measured end to end, 2026-09-14** (unit 6 task 6, both days swept whole, balanced by
+> `l0.cobertura`): **2025-12-01 → 4,291 organisations of 2,147,632 (0.1998%)**;
+> **2025-11-03 → 4,596 of 2,199,126 (0.209%)**. A mega-day's organisation share cannot
+> be sampled by page, because the share falls with offset depth — which is exactly what
+> the 337 → 10 and 276 → 1 columns above were already saying.
+
+And a fixture cut from a mega-day is 96.6% to 99.99% natural
 persons by construction, so "substitute fabricated records for the individuals" means
 fabricating almost the whole file; a page-0 cut also over-represents organisations by
 about 34x against a page from the middle, so a cut has to declare whether it exists to

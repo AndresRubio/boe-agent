@@ -24,13 +24,19 @@ What is computable from the agreed schema, and what was deliberately given up.
   closed year is an instant, not a constant. Both figures count records the no-individuals
   rule discards.
 
-  > **"The store would hold roughly 134k for 2025-12-01" is withdrawn, measured false
-  > 2026-09-13.** 134,226 is the day's records *outside* `finalidad=15`, and it became a
-  > store estimate by assuming every non-transport record is an organisation. Measured on
-  > 20,000 records of that day (pages 0 and 100 at `pageSize=10000`): **277 organisations,
-  > 1.385%** — the store would hold on the order of **30,000**, about 4x fewer. The same
-  > false premise, in a weaker form ("roughly half"), is what put the 3-4M L1 estimate in
-  > `../ingestion/08-measurements.md` three to four times too high.
+  > **What the store holds for 2025-12-01 is now measured, not estimated: 4,291 rows**
+  > (unit 6 task 6, 2026-09-14 — the day swept end to end, 215 pages, 2,147,632 records
+  > received, 2,143,341 masked individuals discarded; **0.1998%** survives). For
+  > 2025-11-03, the year's largest day: **4,596 of 2,199,126 (0.209%)**.
+  >
+  > Two withdrawn estimates preceded it, and both ran long. **134,226** is the day's
+  > records *outside* `finalidad=15`, which became a store estimate by assuming every
+  > non-transport record is an organisation — ~31x long. **~30,000** (the "1.385%" from
+  > 20,000 records, pages 0 and 100) corrected that by ~4x but was still ~7x long,
+  > because page 0 carries almost all of a mega-day's organisations: 276 of that
+  > sample's 277. **A mega-day cannot be sampled by page** — the organisation share
+  > falls with offset depth. The weaker form of the same false premise ("roughly half")
+  > is what put the 3-4M L1 estimate in `../ingestion/08-measurements.md` too high.
 
 ## Composition
 
