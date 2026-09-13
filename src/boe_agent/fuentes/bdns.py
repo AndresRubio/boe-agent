@@ -14,6 +14,7 @@ from collections.abc import Callable
 from datetime import date
 from typing import NamedTuple
 
+from boe_agent.canonico import hash_canonico, serializar_canonico
 from boe_agent.errores import ErrorIngesta
 from boe_agent.http import Cliente, RespuestaInvalida
 from boe_agent.mascara import es_mascara_inicial
@@ -259,6 +260,93 @@ class PaginacionIncompleta(ErrorIngesta):
     """
 
 
+class Reanudacion(NamedTuple):
+    """Lo que hace falta saber de un día ya empezado para seguirlo sin
+    volver a la página 0 -- y sin que este módulo hable con la base de
+    datos.
+
+    Es la costura de capas de la tarea 8 de la unidad 6, y son cinco
+    valores desnudos a propósito: dos enteros, un total, un hash y un
+    contador. Quien los calcula es `db.l0`, que es el único que sabe qué
+    hay almacenado; aquí sólo se comparan. `recorrer_dia` sigue siendo
+    dueña de su bucle y de sus comprobaciones, que es lo que su propio
+    docstring exige y lo que `_medido.md` (D6-5) avisa que se pierde al
+    hacer reanudable un recorrido a la ligera: *"sus guardas de paginación
+    completa sólo pueden comprobarse al terminar el recorrido"*.
+
+    **Por qué hay una página de control y no un simple `desde_pagina`.**
+    Reanudar es exactamente la operación capaz de fabricar una ventana que
+    parece completa y no lo es: la mitad de las páginas de una pasada, la
+    mitad de otra, y la suma cuadrando. Dos cosas cambian entre dos
+    pasadas separadas por horas, y ninguna de las dos la ve la otra:
+
+    1. **El total declarado se mueve.** Medido: 2025 perdió 3.956
+       registros netos en uno o dos días, y `fechaAlta` muestra altas de
+       hace 562 días. Sobre los ~41 minutos que tarda 2025-11-03 no es
+       hipotético. `total_elements` es lo que declaraban las páginas ya
+       almacenadas; si la fuente declara otro, esas páginas y las que
+       vengan ahora describen dos estados distintos y no se pueden sumar.
+    2. **El contenido se desplaza sin que ninguna cifra se mueva.** Un
+       registro retirado y otro dado de alta dejan el total intacto y
+       corren una posición todas las páginas siguientes. Ninguna suma lo
+       delata -- `cobertura()` cuadraría igual --, así que la única forma
+       de verlo es volver a pedir la última página almacenada y comparar
+       lo que trae contra lo que se guardó. Eso es `pagina_control`, y es
+       **una petición de 220**.
+
+    `content_hash` es el sha256 de la serialización canónica de los
+    **supervivientes** -- exactamente lo que `l0_paginas.content_hash`
+    almacena --, y `descartados` viaja aparte porque el hash no ve las
+    personas físicas: una página cuyas organizaciones no se mueven pero a
+    la que llegan personas físicas nuevas tiene el mismo hash y no es la
+    misma página. Es la corrección 1 de la unidad 2 en `guardar_pagina`,
+    subida aquí: sobre el mega-día las personas físicas son el ~96 % de
+    los registros, así que comparar sólo el hash sería apoyarse en una
+    igualdad que no mira casi nada.
+
+    `recibidos_antes` es la suma de lo recibido por las páginas 0..
+    `pagina_control`-1 (la de control no, que se vuelve a pedir y se
+    cuenta en esta pasada). Sin él, la comprobación final del recorrido
+    -- la que hace falsificable "el día está completo" -- compararía 20
+    páginas contra un total de 220.
+
+    Ninguno de los cinco campos tiene valor por defecto: una reanudación
+    a la que le falte el hash, o el total, no es construible. La
+    alternativa -- un `desde_pagina` suelto -- es la puerta de atrás que
+    esquiva `PaginacionIncompleta`, y no puede existir."""
+
+    pagina_control: int
+    recibidos_antes: int
+    total_elements: int
+    content_hash: str
+    descartados: int
+
+
+def _control_coincide(
+    reanudacion: Reanudacion, contenido: list[dict], total_declarado: int
+) -> bool:
+    """¿Sigue la página de control siendo la que se almacenó, y sigue la
+    ventana declarando el mismo total?
+
+    Las dos preguntas juntas porque las dos condicionan la misma
+    decisión, y separadas en el mensaje de ninguna parte: quien decide qué
+    hacer con un `False` es el recorrido, que no lanza -- vuelve a
+    empezar por la página 0.
+
+    Cada una caza algo que la otra no ve, y por eso están las dos:
+    un día que crece por el final deja la página de control intacta (sólo
+    se mueve el total), y un día que se reordena conservando su tamaño
+    deja el total intacto (sólo se mueve el contenido)."""
+    if total_declarado != reanudacion.total_elements:
+        return False
+    supervivientes, descartados = filtrar_personas_fisicas(contenido)
+    return (
+        descartados == reanudacion.descartados
+        and hash_canonico(serializar_canonico(supervivientes))
+        == reanudacion.content_hash
+    )
+
+
 class PaginaConcesiones(NamedTuple):
     """Una página ya filtrada, lista para escribirse en L0.
 
@@ -402,12 +490,44 @@ def recorrer_dia(
     dia: date,
     page_size: int,
     al_recibir: Callable[[PaginaConcesiones], None],
+    reanudacion: "Reanudacion | None" = None,
 ) -> dict:
     """Recorre `concesiones/busqueda` para `dia` entero, página a página,
     llamando `al_recibir(pagina)` con cada una ya filtrada.
 
-    Devuelve el resumen del recorrido: `paginas`, `recibidos`,
-    `registros` (supervivientes), `descartados` y `total_elements`.
+    Devuelve el resumen del recorrido: `paginas`, `desde_pagina`,
+    `recibidos`, `registros` (supervivientes), `descartados` y
+    `total_elements`. Los cuatro del medio son los de **esta pasada** --
+    lo que se ha traído ahora --, no la cobertura del día: eso lo
+    contesta `l0.cobertura`, y confundirlos es cómo un resumen de aspecto
+    sano acaba describiendo otra cosa. `desde_pagina` es la página por la
+    que el recorrido acabó empezando, que es 0 salvo que se reanudara de
+    verdad.
+
+    **`reanudacion`** (unidad 6, tarea 8). Un día de 220 páginas tarda
+    ~41 minutos, y un fallo en la página 200 tiraba las 200 peticiones y
+    1,4 GB ya escritos en L0. Con una `Reanudacion` -- que la calcula
+    quien sabe qué hay almacenado, no este módulo -- el recorrido empieza
+    en la página de control en vez de en la 0. Ver `Reanudacion` para qué
+    lleva dentro y por qué.
+
+    **Si la reanudación no encaja, se abandona y se recorre el día entero
+    desde la página 0. No se lanza.** Lanzar sería no converger: el
+    barrido re-paginaría, `l0` volvería a ofrecer la misma reanudación,
+    volvería a lanzar, y el día se quedaría en rojo para siempre -- que
+    es justo el modo de fallo que esta tarea existe para cerrar. La
+    reanudación es una optimización de 200 peticiones; cuando su
+    precondición no se cumple, lo correcto es pagarlas.
+
+    **Lo que la reanudación NO relaja.** Ninguna de las cuatro guardas de
+    `PaginacionIncompleta` se apaga. La comparación final se hace contra
+    `recibidos_antes + recibidos`, así que sigue midiendo la ventana
+    entera y no el trozo traído ahora; y el diccionario de primeros
+    registros arranca casi vacío, pero la página de control entra en él,
+    de modo que un `page` descartado en silencio -- que devolvería la
+    página 0 una y otra vez -- no coincide con la página de control,
+    abandona la reanudación y se estrella contra la guarda 4 en la pasada
+    completa.
 
     **No es un generador a propósito.** Las comprobaciones que hacen
     falsificable el criterio "la paginación es completa" solo pueden
@@ -431,7 +551,15 @@ def recorrer_dia(
     dia_iso = dia.isoformat()
     url_base = url_concesiones()
 
-    numero = 0
+    #: La página por la que empieza el recorrido. Se guarda aparte de
+    #: `numero` porque es lo que se informa al terminar, y `numero` avanza.
+    desde_pagina = 0 if reanudacion is None else reanudacion.pagina_control
+    #: Lo recibido por las páginas anteriores a la de control, que esta
+    #: pasada no va a pedir. Entra en la comparación final: ver el
+    #: docstring.
+    recibidos_antes = 0 if reanudacion is None else reanudacion.recibidos_antes
+
+    numero = desde_pagina
     total: int | None = None
     recibidos = 0
     registros = 0
@@ -465,6 +593,25 @@ def recorrer_dia(
                 f"dato. Si el día está legítimamente vacío, confírmalo "
                 f"contra la fuente a mano; no se acepta en silencio"
             )
+
+        # La página de control, y sólo ella: se vuelve a pedir para
+        # comprobar que lo almacenado sigue describiendo esta ventana. Si
+        # no coincide, la reanudación se abandona aquí -- antes de llamar
+        # a `al_recibir`, que es lo que escribe -- y el recorrido vuelve a
+        # empezar por la página 0 con todos sus contadores a cero. Ver el
+        # docstring: no se lanza, porque lanzar sería no converger.
+        if reanudacion is not None and numero == reanudacion.pagina_control:
+            if not _control_coincide(reanudacion, contenido, total_declarado):
+                reanudacion = None
+                desde_pagina = 0
+                recibidos_antes = 0
+                numero = 0
+                total = None
+                recibidos = 0
+                registros = 0
+                descartados = 0
+                primeros = {}
+                continue
 
         if total is None:
             total = total_declarado
@@ -506,23 +653,29 @@ def recorrer_dia(
                 )
             )
 
-        if recibidos >= total:
+        # Contra la ventana entera, no contra lo traído en esta pasada:
+        # con `recibidos` a secas, un recorrido reanudado en la página 200
+        # daría el día por completo con 20 páginas de 220.
+        if recibidos_antes + recibidos >= total:
             break
         if not contenido:
             raise PaginacionIncompleta(
                 f"la página {numero} de {dia_iso} llegó vacía y aún faltan "
-                f"{total - recibidos} de los {total} registros declarados"
+                f"{total - recibidos_antes - recibidos} de los {total} "
+                f"registros declarados"
             )
         numero += 1
 
-    if recibidos != total:
+    if recibidos_antes + recibidos != total:
         raise PaginacionIncompleta(
-            f"del día {dia_iso} se recibieron {recibidos} registros para un "
-            f"totalElements de {total}"
+            f"del día {dia_iso} se recibieron {recibidos_antes + recibidos} "
+            f"registros ({recibidos} en esta pasada desde la página "
+            f"{desde_pagina}) para un totalElements de {total}"
         )
 
     return {
         "paginas": len(primeros),
+        "desde_pagina": desde_pagina,
         "recibidos": recibidos,
         "registros": registros,
         "descartados": descartados,

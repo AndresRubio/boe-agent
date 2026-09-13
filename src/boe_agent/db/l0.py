@@ -556,6 +556,142 @@ def guardar_pagina(
     return "redeclarada"
 
 
+class _FilaDePrefijo(NamedTuple):
+    """Lo que hace falta de cada página almacenada para decidir si un día
+    se puede reanudar. Ver `_reanudacion_almacenada`.
+
+    Los nombres son los de las columnas y el orden es el del `SELECT`,
+    por la misma razón que `_FilaVigenteConContenido`: la lista de
+    columnas se arma con `_fields`, así que la columna que se pide con el
+    nombre `registros` es la que ese nombre designa. `contenido` no está
+    -- 1,4 GB para no mirarlos --; `content_hash` sí, que es lo que se
+    compara."""
+
+    pagina: int
+    total_elements: int
+    registros: int
+    registros_descartados: int
+    content_hash: str
+
+
+def _reanudacion_almacenada(
+    conn: psycopg.Connection,
+    *,
+    ventana: str,
+    fuente: str,
+    endpoint: str,
+    page_size: int,
+) -> bdns.Reanudacion | None:
+    """¿Hay un día a medias que se pueda seguir, y por dónde? `None` si no.
+
+    **No hace falta esquema nuevo, y ésa es la respuesta a la pregunta de
+    diseño de la tarea 8.** `09-orquestacion.md:26` prescribe *"persisting
+    `ultima_pagina`"*, y lo que `l0_paginas` ya guarda es más fuerte que
+    una columna con ese nombre: cada página con su `pagina`, su
+    `page_size`, su `total_elements` (unidad 3) y su `content_hash`. "Qué
+    páginas de esta ventana tengo" es una **consulta**, no una columna. Y
+    una columna aparte sería peor, no mejor: sería una segunda afirmación
+    sobre el mismo hecho, sin nada que la cuadre contra las páginas que de
+    verdad hay, y este proyecto ya sabe qué pasa cuando una cifra
+    almacenada envejece al lado del dato que describe.
+
+    **`fetched_at` dentro del grano no estorba, porque el tiempo es el eje
+    equivocado.** Una reanudación abarca por definición dos instantes
+    distintos, así que `fetched_at` no puede separar "páginas de esta
+    pasada" de "páginas de otra": dos pasadas separadas por minutos pueden
+    ser incompatibles (el día se movió) y dos separadas por días pueden ser
+    perfectamente compatibles (no se movió). Lo que decide la
+    compatibilidad ya está almacenado por página y no es cuándo se trajo,
+    sino **qué declaraba la ventana cuando se trajo** (`total_elements`) y
+    **qué traía** (`content_hash`). Lo único que `fetched_at` tiene que
+    hacer aquí es lo de siempre: elegir la última observación de cada
+    página, que es lo que hace el `DISTINCT ON`.
+
+    Cinco condiciones, y si falla cualquiera se devuelve `None` -- que
+    significa "recórrelo entero", nunca un error:
+
+    0. **Hay al menos dos páginas almacenadas.** Con una sola, la página
+       de control *es* la página 0: la reanudación no se ahorraría ni una
+       petición, porque la de control se vuelve a pedir igual, y sí
+       costaría una de más cuando no encajase. Lo encontró un test que ya
+       existía (`test_un_total_corrompido_en_l0_dispara_un_unico_repaginado`,
+       `test_barrido.py`): corromper el `total_elements` almacenado de un
+       día de una página deja exactamente la firma de un día interrumpido
+       -- lo almacenado no llega al total que declara --, y sin esta
+       condición ese día pedía su única página dos veces. Reanudar lo que
+       no ahorra nada sólo puede costar.
+    1. **El recorte vigente es de este `page_size`.** La página 3 a 200 y
+       la 3 a 10000 son recortes distintos de la fuente, no versiones. Se
+       mira el `page_size` de la observación más reciente, la misma regla
+       que `_recorte_vigente`, para no revivir una partición abandonada.
+    2. **El prefijo es contiguo desde la 0.** Un recorrido interrumpido
+       deja exactamente eso, porque `guardar_pagina` confirma en orden;
+       un hueco significa que pasó otra cosa, y la respuesta a "no sé cómo
+       llegó esto aquí" no puede ser saltárselo.
+    3. **Todas declaran el mismo `total_elements`.** Si no, ya conviven
+       dos estados de la fuente y no hay nada coherente que continuar.
+    4. **Lo almacenado no llega al total declarado.** Es la firma de un
+       día interrumpido. Una ventana que ya suma su total no está a
+       medias: o está bien, o está vieja, y las dos se resuelven
+       re-paginándola entera -- que es lo que el barrido ya hace y lo que
+       hace converger a un día que ha crecido.
+
+    Deliberadamente **no** reutiliza `_recorte_vigente`: aquélla lanza
+    `CoberturaIrreconciliable` en cuanto la suma no cuadra, y un día
+    interrumpido es justo un día cuya suma no cuadra. Reutilizarla habría
+    obligado a pedirle que dejara de comprobar lo que existe para
+    comprobar.
+
+    La transacción es del llamante: esto lee y no cierra nada."""
+    with conn.cursor() as cur:
+        cur.execute(
+            sql.SQL(
+                "SELECT page_size FROM {t} "
+                "WHERE fuente = %s AND endpoint = %s AND ventana = %s "
+                "ORDER BY fetched_at DESC, id DESC LIMIT 1"
+            ).format(t=sql.Identifier(TABLA)),
+            (fuente, endpoint, ventana),
+        )
+        fila = cur.fetchone()
+        if fila is None or fila[0] != page_size:
+            return None
+
+        columnas = sql.SQL(", ").join(
+            sql.Identifier(c) for c in _FilaDePrefijo._fields
+        )
+        cur.execute(
+            sql.SQL(
+                "SELECT DISTINCT ON (pagina) {columnas} FROM {t} "
+                "WHERE fuente = %s AND endpoint = %s AND ventana = %s "
+                "AND page_size = %s "
+                "ORDER BY pagina, fetched_at DESC, id DESC"
+            ).format(t=sql.Identifier(TABLA), columnas=columnas),
+            (fuente, endpoint, ventana, page_size),
+        )
+        filas = [_FilaDePrefijo(*f) for f in cur.fetchall()]
+
+    if len(filas) < 2:
+        return None
+    if [f.pagina for f in filas] != list(range(len(filas))):
+        return None
+    if len({f.total_elements for f in filas}) != 1:
+        return None
+
+    total = filas[0].total_elements
+    recibidos = sum(f.registros + f.registros_descartados for f in filas)
+    if recibidos >= total:
+        return None
+
+    control = filas[-1]
+    return bdns.Reanudacion(
+        pagina_control=control.pagina,
+        recibidos_antes=recibidos - (control.registros + control.registros_descartados),
+        total_elements=total,
+        content_hash=control.content_hash,
+        descartados=control.registros_descartados,
+    )
+
+
 def ingerir_dia(
     conn: psycopg.Connection,
     cliente: Cliente,
@@ -569,10 +705,20 @@ def ingerir_dia(
     Recorre todas las páginas, aplica el filtro de alcance en el borde y
     guarda los supervivientes de cada página en su propia transacción.
 
-    Devuelve el resumen del recorrido (`paginas`, `recibidos`, `registros`,
-    `descartados`, `total_elements`) más el reparto por estado (`nuevas`,
-    `sin_cambios`, `modificadas`, `recontadas`, `redeclaradas`), uno por
-    cada estado que `guardar_pagina` puede devolver.
+    Devuelve el resumen del recorrido (`paginas`, `desde_pagina`,
+    `recibidos`, `registros`, `descartados`, `total_elements`) más el
+    reparto por estado (`nuevas`, `sin_cambios`, `modificadas`,
+    `recontadas`, `redeclaradas`), uno por cada estado que
+    `guardar_pagina` puede devolver.
+
+    **Reanuda un día interrumpido en vez de volver a la página 0**
+    (unidad 6, tarea 8). Antes de pedir nada le pregunta a L0 por dónde
+    se quedó -- `_reanudacion_almacenada`, que es una consulta y no una
+    columna nueva -- y le pasa la respuesta a `recorrer_dia`. Sobre
+    2025-11-03 (220 páginas, 1,57 GB, ~41 minutos) un fallo en la página
+    200 pasa de costar 220 peticiones a costar 21. `desde_pagina` dice
+    por dónde acabó empezando: 0 si no había nada que reanudar o si la
+    reanudación se abandonó por no encajar.
 
     Ojo al leer `registros` y `descartados`: son los de **este** recorrido,
     no la cobertura almacenada del día. Si el recorrido falla a mitad, o si
@@ -628,8 +774,28 @@ def ingerir_dia(
         if al_completar is not None:
             al_completar(pagina.numero, estado)
 
+    # El único sitio donde el almacén le cuenta a la fuente qué hay
+    # almacenado, y lo hace con cinco valores desnudos: `fuentes/` no ve
+    # una conexión ni una consulta. El `rollback` cierra la transacción de
+    # sólo lectura que abre la consulta, igual que el camino `sin_cambios`
+    # de `guardar_pagina` y por el mismo motivo -- dejarla abierta durante
+    # los ~41 minutos de un mega-día sería una transacción
+    # idle-in-transaction sosteniendo un snapshot toda la descarga.
+    reanudacion = _reanudacion_almacenada(
+        conn,
+        ventana=ventana,
+        fuente=FUENTE_BDNS,
+        endpoint=bdns.ENDPOINT_CONCESIONES,
+        page_size=page_size,
+    )
+    conn.rollback()
+
     resumen = bdns.recorrer_dia(
-        cliente, dia=dia, page_size=page_size, al_recibir=al_recibir
+        cliente,
+        dia=dia,
+        page_size=page_size,
+        al_recibir=al_recibir,
+        reanudacion=reanudacion,
     )
     return {**resumen, **contadores}
 

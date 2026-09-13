@@ -11,11 +11,13 @@ import httpx
 import pytest
 
 import servidor_concesiones
+from boe_agent.canonico import hash_canonico, serializar_canonico
 from boe_agent.fuentes.bdns import (
     BASE,
     BeneficiarioAusente,
     FiltroDeFechaIgnorado,
     PaginacionIncompleta,
+    Reanudacion,
     VentanaVacia,
     aplanar_regiones,
     contar_concesiones,
@@ -392,7 +394,7 @@ class TestFiltrarPersonasFisicas:
         assert len(supervivientes) + descartados == len(registros)
 
 
-def _recorrer(cliente, *, page_size, dia=None):
+def _recorrer(cliente, *, page_size, dia=None, reanudacion=None):
     """Recoge las páginas que `recorrer_dia` entrega y devuelve además su
     resumen. `recorrer_dia` no es un generador a propósito -- ver su
     docstring --, así que los tests consumen por callback igual que el
@@ -403,6 +405,7 @@ def _recorrer(cliente, *, page_size, dia=None):
         dia=dia if dia is not None else servidor_concesiones.DIA,
         page_size=page_size,
         al_recibir=paginas.append,
+        reanudacion=reanudacion,
     )
     return paginas, resumen
 
@@ -431,6 +434,9 @@ class TestRecorrerDia:
         )
         assert resumen == {
             "paginas": 3,
+            # Sin nada almacenado que reanudar, el recorrido empieza en la 0
+            # y lo dice: el resumen no deja esa pregunta sin contestar.
+            "desde_pagina": 0,
             "recibidos": servidor_concesiones.TOTAL,
             "registros": servidor_concesiones.ORGANIZACIONES,
             "descartados": servidor_concesiones.PERSONAS_FISICAS,
@@ -672,3 +678,171 @@ class TestRecorrerDia:
         with cliente_con(servidor_concesiones.servidor(alterar=alterar)) as c:
             with pytest.raises(PaginacionIncompleta, match="600"):
                 _recorrer(c, page_size=200)
+
+
+class TestReanudarElRecorrido:
+    """`recorrer_dia` reanudable, sin que `fuentes/` sepa que existe una
+    base de datos.
+
+    `Reanudacion` son cinco valores desnudos -- dos enteros, un entero
+    más, un hash y un contador --: los calcula quien sí habla con L0
+    (`db.l0`), y aquí sólo se comparan. Esa es toda la costura: el
+    recorrido sigue siendo dueño de su bucle y de sus comprobaciones, que
+    es lo que su propio docstring exige ("con el callback el bucle es de
+    esta función y las comprobaciones no se pueden esquivar").
+    """
+
+    @staticmethod
+    def _control(registros, *, pagina, page_size, recibidos_antes, total=None):
+        """La `Reanudacion` que describiría a L0 tras haber guardado las
+        páginas 0..`pagina` de `registros`."""
+        contenido = servidor_concesiones.sobre(
+            registros, pagina=pagina, page_size=page_size
+        )["content"]
+        supervivientes, descartados = filtrar_personas_fisicas(contenido)
+        return Reanudacion(
+            pagina_control=pagina,
+            recibidos_antes=recibidos_antes,
+            total_elements=servidor_concesiones.TOTAL if total is None else total,
+            content_hash=hash_canonico(serializar_canonico(supervivientes)),
+            descartados=descartados,
+        )
+
+    def test_arranca_en_la_pagina_de_control_y_no_en_la_cero(self):
+        registros = servidor_concesiones.registros_del_dia()
+        pedidas: list = []
+        with cliente_con(
+            servidor_concesiones.servidor(registros, pedidas=pedidas)
+        ) as c:
+            paginas, resumen = _recorrer(
+                c,
+                page_size=200,
+                reanudacion=self._control(
+                    registros, pagina=1, page_size=200, recibidos_antes=200
+                ),
+            )
+
+        assert pedidas == [(1, 200), (2, 200)]
+        assert [p.numero for p in paginas] == [1, 2]
+        assert resumen["desde_pagina"] == 1
+        # `recibidos`, `registros` y `descartados` siguen siendo los de
+        # ESTA pasada -- lo que se trajo ahora --, no la cobertura del día:
+        # eso lo contesta `l0.cobertura`, y confundirlos es exactamente
+        # cómo un resumen de aspecto sano acaba describiendo otra cosa.
+        assert resumen["paginas"] == 2
+        assert resumen["recibidos"] == 400
+        assert resumen["total_elements"] == servidor_concesiones.TOTAL
+
+    def test_un_total_distinto_al_almacenado_abandona_la_reanudacion(self):
+        """Y no lanza: **vuelve a recorrer el día entero**. Lanzar sería
+        no converger -- el barrido re-paginaría, volvería a reanudar,
+        volvería a lanzar --, y no converger sobre el mega-día es el modo
+        de fallo que esta tarea existe para cerrar."""
+        registros = servidor_concesiones.registros_del_dia()
+        pedidas: list = []
+        with cliente_con(
+            servidor_concesiones.servidor(registros, pedidas=pedidas)
+        ) as c:
+            paginas, resumen = _recorrer(
+                c,
+                page_size=200,
+                reanudacion=self._control(
+                    registros,
+                    pagina=1,
+                    page_size=200,
+                    recibidos_antes=200,
+                    total=527,
+                ),
+            )
+
+        assert pedidas == [(1, 200), (0, 200), (1, 200), (2, 200)]
+        assert [p.numero for p in paginas] == [0, 1, 2]
+        assert resumen["desde_pagina"] == 0
+        assert resumen["recibidos"] == servidor_concesiones.TOTAL
+
+    def test_un_contenido_distinto_en_la_pagina_de_control_la_abandona(self):
+        """El total no se mueve; lo que cambia es qué registros trae la
+        página de control. Es la mezcla que ninguna suma delata."""
+        registros = servidor_concesiones.registros_del_dia()
+        control = self._control(
+            registros, pagina=1, page_size=200, recibidos_antes=200
+        )
+        mentiroso = control._replace(content_hash=hash_canonico("[]"))
+
+        pedidas: list = []
+        with cliente_con(
+            servidor_concesiones.servidor(registros, pedidas=pedidas)
+        ) as c:
+            _, resumen = _recorrer(c, page_size=200, reanudacion=mentiroso)
+
+        assert pedidas == [(1, 200), (0, 200), (1, 200), (2, 200)]
+        assert resumen["desde_pagina"] == 0
+
+    def test_un_descarte_distinto_en_la_pagina_de_control_tambien_la_abandona(
+        self,
+    ):
+        """Las personas físicas no llegan a L0, así que el hash de
+        contenido no las ve: una página cuyas organizaciones no se mueven
+        pero a la que le llegan personas físicas nuevas tiene el mismo
+        `content_hash` y **no es la misma página**. Es la corrección 1 de
+        la unidad 2 en `guardar_pagina`, aquí arriba: sin comparar también
+        el descarte, la reanudación se apoyaría en una igualdad que no
+        mira el 96 % del mega-día."""
+        registros = servidor_concesiones.registros_del_dia()
+        control = self._control(
+            registros, pagina=1, page_size=200, recibidos_antes=200
+        )
+        mentiroso = control._replace(descartados=control.descartados + 1)
+
+        pedidas: list = []
+        with cliente_con(
+            servidor_concesiones.servidor(registros, pedidas=pedidas)
+        ) as c:
+            _, resumen = _recorrer(c, page_size=200, reanudacion=mentiroso)
+
+        assert pedidas == [(1, 200), (0, 200), (1, 200), (2, 200)]
+        assert resumen["desde_pagina"] == 0
+
+    def test_la_comprobacion_final_del_recorrido_cuenta_tambien_el_prefijo(self):
+        """La guarda que hace falsificable "el día está completo" sólo
+        puede comprobarse al terminar, y una reanudación es exactamente
+        cómo se pierde: si la suma final sólo mirase lo traído en esta
+        pasada, un recorrido que empieza en la página 1 declararía 400 de
+        600 y se daría por bueno.
+
+        Aquí la reanudación miente sobre lo ya recibido (0 en vez de 200) y
+        el recorrido tiene que negarse en vez de cerrar el día."""
+        registros = servidor_concesiones.registros_del_dia()
+        control = self._control(
+            registros, pagina=1, page_size=200, recibidos_antes=0
+        )
+        with cliente_con(servidor_concesiones.servidor(registros)) as c:
+            with pytest.raises(PaginacionIncompleta):
+                _recorrer(c, page_size=200, reanudacion=control)
+
+    def test_un_servidor_que_ignora_page_no_se_cuela_por_la_reanudacion(self):
+        """La guarda 4 de `PaginacionIncompleta` -- dos páginas que
+        empiezan por el mismo registro -- vive en un diccionario que el
+        recorrido construye sobre la marcha, así que una pasada reanudada
+        arranca con él casi vacío. Se comprueba que sigue mordiendo: un
+        servidor que descarta `page` devuelve la página 0 una y otra vez,
+        la página de control no coincide con la almacenada, se abandona la
+        reanudación, y el recorrido entero acaba negándose."""
+        registros = servidor_concesiones.registros_del_dia()
+        control = self._control(
+            registros, pagina=1, page_size=200, recibidos_antes=200
+        )
+
+        def handler(request):
+            page_size = int(request.url.params.get("pageSize", 20))
+            cuerpo = servidor_concesiones.sobre(registros, pagina=0, page_size=page_size)
+            return httpx.Response(200, content=json.dumps(cuerpo).encode("utf-8"))
+
+        with cliente_con(handler) as c:
+            with pytest.raises(PaginacionIncompleta, match="misma"):
+                _recorrer(c, page_size=200, reanudacion=control)
+
+    def test_sin_reanudacion_el_resumen_declara_que_empezo_en_la_cero(self):
+        with cliente_con(servidor_concesiones.servidor()) as c:
+            _, resumen = _recorrer(c, page_size=200)
+        assert resumen["desde_pagina"] == 0
