@@ -36,6 +36,7 @@ from boe_agent.parseo.concesiones import (
     Concesion,
     PersonaFisicaEnL1,
     RegistroEnCuarentena,
+    TaxonomiaInstrumentosVacia,
     indice_de_instrumentos,
     parsear,
 )
@@ -268,6 +269,24 @@ class TestIndiceDeInstrumentos:
     def test_dos_descripciones_distintas_que_normalizan_igual_lanza_value_error(self):
         with pytest.raises(ValueError):
             indice_de_instrumentos([(1, "Subvención  Y Entrega"), (2, "SUBVENCIÓN Y ENTREGA")])
+
+    def test_cero_filas_no_produce_un_indice_vacio_sino_un_error(self):
+        """Unidad 6, C-42. Un índice vacío no empareja con nada, así que
+        **todo** registro saldría `INVARIANTE_INSTRUMENTO`: el día entero
+        a cuarentena y `concesion` sin una fila. El constructor es el
+        único sitio por el que hay que pasar para tener un índice, venga
+        de donde venga la lista, así que la guarda vive aquí."""
+        with pytest.raises(TaxonomiaInstrumentosVacia) as excinfo:
+            indice_de_instrumentos([])
+
+        mensaje = str(excinfo.value)
+        assert "instrumentos" in mensaje
+        # Es un error de OPERACIÓN: el mensaje dice qué hay que correr.
+        assert "taxonomias" in mensaje
+
+    def test_control_positivo_una_sola_fila_sigue_construyendo_indice(self):
+        """El control positivo: la guarda mira "cero filas", no "pocas"."""
+        assert indice_de_instrumentos([(4, "GARANTÍA")]) == {"garantía": 4}
 
 
 class TestLaTrampaDelEmparejamiento:

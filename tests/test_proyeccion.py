@@ -48,6 +48,7 @@ from boe_agent.fuentes.bdns import es_persona_fisica
 from boe_agent.parseo.concesiones import (
     Concesion,
     PersonaFisicaEnL1,
+    TaxonomiaInstrumentosVacia,
     indice_de_instrumentos,
     parsear,
 )
@@ -2040,3 +2041,203 @@ class TestCLI:
 
         assert l1.cuarentena_pendiente(conn) == []
         assert len(l1.vigentes(conn, ventana=VENTANA)) == 291
+
+
+#: El id de "GARANTÍA" en `tests/fixtures/instrumentos.json`. Con este y
+#: `ID_INSTRUMENTO_SUBVENCION` fuera, la taxonomía sigue teniendo filas
+#: (PRÉSTAMO, VENTAJA FISCAL, ...) pero ninguna que empareje con el día:
+#: es la forma de montar una ventana que se va **entera** a cuarentena sin
+#: vaciar la taxonomía, que es lo que distingue esta guarda de la otra.
+ID_INSTRUMENTO_GARANTIA = 4
+
+
+@pytest.mark.db
+class TestTaxonomiaDeInstrumentosVacia:
+    """Unidad 6, C-42, primera mitad: **proyectar contra una taxonomía de
+    instrumentos vacía tiene que ser imposible, no silencioso.**
+
+    Sin esta guarda, `_leer_instrumentos_vigentes` devolvía `[]`,
+    `indice_de_instrumentos([])` devolvía `{}`, y con el índice vacío
+    **todo** registro salía `INVARIANTE_INSTRUMENTO`. Sobre una tabla
+    virgen -- que es donde vive un backfill -- ni `LoteVacio` (no hay
+    vigentes que proteger) ni `VentanaMenguada` (no hay lápidas) saltan,
+    así que la ventana se confirmaba con cero escrituras en `concesion` y
+    un día entero en `cuarentena`, y la corrida salía con código 0."""
+
+    def test_proyectar_una_ventana_sin_la_taxonomia_cargada_aborta(self, conn):
+        _cargar_fixture_en_l0(conn)
+        # La taxonomía NO se carga: es exactamente el olvido de operación
+        # que la guarda nombra.
+
+        with pytest.raises(TaxonomiaInstrumentosVacia) as excinfo:
+            proyectar_ventana(conn, ventana=VENTANA)
+
+        mensaje = str(excinfo.value)
+        assert "instrumentos" in mensaje
+        # El mensaje dice el ARREGLO, no sólo el síntoma: es un error de
+        # operación y quien lo lee tiene que saber qué correr.
+        assert "taxonomias" in mensaje
+
+    def test_no_se_cuarentena_ni_un_registro_antes_de_abortar(self, conn):
+        """Lo que separa esta guarda de "la ventana acaba fallando de
+        todos modos": aborta **antes** del primer registro, así que no
+        deja ni una fila de cuarentena ni una de `concesion`."""
+        _cargar_fixture_en_l0(conn)
+
+        with pytest.raises(TaxonomiaInstrumentosVacia):
+            proyectar_ventana(conn, ventana=VENTANA)
+
+        assert l1.cuarentena_pendiente(conn, ventana=VENTANA) == []
+        assert l1.vigentes(conn, ventana=VENTANA) == []
+        assert _ultimo_valor_de_la_secuencia(conn) == 1
+
+    def test_aborta_la_corrida_entera_y_no_se_anota_como_fallo_de_una_ventana(self, conn):
+        """Un `ErrorIngesta` corriente cuenta como fallo de SU ventana y el
+        barrido sigue. Éste no: si la taxonomía está vacía para el día 1 de
+        un backfill lo está para los 365, y 365 fallos idénticos entierran
+        la causa en un `ventanas_con_fallo` que sólo guarda nombres."""
+        _cargar_fixture_en_l0(conn)
+
+        with pytest.raises(TaxonomiaInstrumentosVacia):
+            proyectar(conn, date(2026, 9, 3), date(2026, 9, 5))
+
+    def test_control_positivo_con_la_taxonomia_cargada_la_ventana_proyecta(self, conn):
+        """El control positivo de las tres de arriba: la misma ventana,
+        la misma llamada, la taxonomía cargada -- y no lanza nada. Sin
+        esto, una guarda que lanzara SIEMPRE pasaría los tres tests
+        anteriores."""
+        _cargar_fixture_en_l0(conn)
+        _cargar_taxonomia_instrumentos(conn)
+
+        resultado = proyectar_ventana(conn, ventana=VENTANA)
+
+        assert resultado.nuevas == 291
+        assert resultado.cuarentenados == 0
+
+
+class TestElUmbralDeCuarentenaEstaDerivado:
+    """Unidad 6, C-42, segunda mitad, en aritmética pura: el umbral y sus
+    bordes, sin base de datos. Los tres números son los tres medidos sobre
+    la misma población -- las 291 organizaciones del día de la fixture."""
+
+    def test_el_escenario_de_aceptacion_de_la_unidad_4_queda_por_debajo(self):
+        """289 de 291 = 99,312 % es un estado que este repositorio
+        **sostiene a propósito** (criterio de aceptación de la unidad 4:
+        cuarentena y reproceso desde L0 sin red). El umbral tiene que
+        dejarlo pasar o habría que desactivarlo para trabajar."""
+        proyeccion._verificar_tasa_de_cuarentena(ventana=VENTANA, leidos=291, cuarentenados=289)
+
+    def test_un_registro_mas_ya_lo_supera(self):
+        """Y justo por encima, rechaza: el umbral no es decorativo."""
+        with pytest.raises(proyeccion.CuarentenaExcesiva):
+            proyeccion._verificar_tasa_de_cuarentena(
+                ventana=VENTANA, leidos=291, cuarentenados=290
+            )
+
+    def test_una_ventana_entera_en_cuarentena_siempre_lanza(self):
+        with pytest.raises(proyeccion.CuarentenaExcesiva):
+            proyeccion._verificar_tasa_de_cuarentena(
+                ventana=VENTANA, leidos=291, cuarentenados=291
+            )
+
+    def test_el_cero_por_vacio_no_se_juzga_y_el_cero_por_roto_si(self):
+        """La restricción 6 de la unidad, en dos líneas: una ventana que
+        no trajo nada no es asunto de esta guarda (ese cero es de
+        `LoteVacio` y de `conteos_dia.accion = 'vacia'`); una que trajo
+        uno y no escribió ninguno sí."""
+        proyeccion._verificar_tasa_de_cuarentena(ventana=VENTANA, leidos=0, cuarentenados=0)
+        with pytest.raises(proyeccion.CuarentenaExcesiva):
+            proyeccion._verificar_tasa_de_cuarentena(ventana=VENTANA, leidos=1, cuarentenados=1)
+
+    def test_no_hace_falta_suelo_porque_una_cuarentena_ordinaria_no_lo_supera(self):
+        """`l1.MINIMO_PARA_JUZGAR_MERMA` existe porque con su umbral UNA
+        lápida -- el caso ordinario -- hundía toda ventana pequeña. Aquí
+        no hace falta suelo: con 0,995, una cuarentena suelta sólo supera
+        el umbral si la ventana trajo un único registro."""
+        for leidos in range(2, 300):
+            proyeccion._verificar_tasa_de_cuarentena(
+                ventana=VENTANA, leidos=leidos, cuarentenados=1
+            )
+
+    def test_el_mensaje_lleva_denominador_y_nombre_de_poblacion(self):
+        """Restricción 5 de la unidad: toda cifra publicada lleva su
+        denominador y el nombre de su población. Una tasa a secas no dice
+        sobre qué se ha medido."""
+        with pytest.raises(proyeccion.CuarentenaExcesiva) as excinfo:
+            proyeccion._verificar_tasa_de_cuarentena(
+                ventana=VENTANA, leidos=291, cuarentenados=291
+            )
+
+        mensaje = str(excinfo.value)
+        assert "291" in mensaje
+        assert proyeccion.POBLACION_CUARENTENA in mensaje
+        assert "99,5" in mensaje or "99.5" in mensaje
+
+
+@pytest.mark.db
+class TestTasaDeCuarentenaSobreLaVentana:
+    """La misma guarda atravesando el conductor entero, con población de
+    verdad: las 291 organizaciones del fixture contra una taxonomía que
+    tiene filas pero ninguna que empareje."""
+
+    def test_una_ventana_que_se_va_entera_a_cuarentena_no_se_confirma(self, conn):
+        _cargar_fixture_en_l0(conn)
+        _cargar_taxonomia_instrumentos(
+            conn,
+            excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION, ID_INSTRUMENTO_GARANTIA}),
+        )
+
+        with pytest.raises(proyeccion.CuarentenaExcesiva) as excinfo:
+            proyectar_ventana(conn, ventana=VENTANA)
+
+        mensaje = str(excinfo.value)
+        assert "291" in mensaje
+        assert proyeccion.POBLACION_CUARENTENA in mensaje
+
+    def test_no_queda_escrita_ni_una_fila_de_las_291_cuarentenas(self, conn):
+        """La guarda salta con las 291 filas de cuarentena ya insertadas
+        en la transacción: lo que prueba que la ventana no se confirma es
+        que después no quede ninguna."""
+        _cargar_fixture_en_l0(conn)
+        _cargar_taxonomia_instrumentos(
+            conn,
+            excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION, ID_INSTRUMENTO_GARANTIA}),
+        )
+
+        with pytest.raises(proyeccion.CuarentenaExcesiva):
+            proyectar_ventana(conn, ventana=VENTANA)
+
+        assert l1.cuarentena_pendiente(conn, ventana=VENTANA) == []
+        assert l1.vigentes(conn, ventana=VENTANA) == []
+
+    def test_control_positivo_289_de_291_sigue_confirmandose(self, conn):
+        """**El control positivo que importa.** El criterio de aceptación
+        de la unidad 4 es una ventana al 99,312 % de cuarentena que se
+        confirma a propósito, porque esas 289 filas con sus coordenadas L0
+        son el camino de vuelta. Si la guarda lo rechazara, alguien la
+        desactivaría -- y entonces no protegería nada."""
+        _cargar_fixture_en_l0(conn)
+        _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
+
+        resultado = proyectar_ventana(conn, ventana=VENTANA)
+
+        assert resultado.cuarentenados == 289
+        assert resultado.nuevas == 2
+        assert len(l1.cuarentena_pendiente(conn, ventana=VENTANA)) == 289
+
+    def test_la_ventana_cuenta_como_fallo_y_el_barrido_sigue(self, conn):
+        """A diferencia de la taxonomía vacía, una tasa alta puede ser de
+        un día concreto (la fuente publicó un instrumento que la taxonomía
+        todavía no tiene), así que se anota y el rango continúa -- pero la
+        corrida no sale limpia."""
+        _cargar_fixture_en_l0(conn)
+        _cargar_taxonomia_instrumentos(
+            conn,
+            excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION, ID_INSTRUMENTO_GARANTIA}),
+        )
+
+        resumen = proyectar(conn, date(2026, 9, 3), date(2026, 9, 4))
+
+        assert resumen["fallos"] == 1
+        assert resumen["ventanas_con_fallo"] == [VENTANA]
+        assert resumen["ventanas"] == 1  # el 2026-09-04, que L0 no sostiene

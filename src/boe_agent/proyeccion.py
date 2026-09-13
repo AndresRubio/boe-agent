@@ -24,7 +24,10 @@ aquí tiene un `Cliente` en su ámbito, así que no hay nada a lo que llamar.
    que `l1.guardar_concesiones` lance `LoteVacio` -- no se adelanta aquí
    ni se traga.
 3. Lee los `instrumentos` vigentes de la base y construye el índice con
-   `parseo.concesiones.indice_de_instrumentos`.
+   `parseo.concesiones.indice_de_instrumentos`. Si no hay ni una fila
+   vigente, ese constructor lanza `TaxonomiaInstrumentosVacia` y aquí no
+   se parsea ni se cuarentena nada: ver "El silencio que no se compone",
+   más abajo.
 4. Parsea cada registro. Una `Concesion` va al lote. Un
    `RegistroEnCuarentena` se manda a `l1.poner_en_cuarentena` con las
    coordenadas L0 del registro, en el momento en que se descubre -- antes
@@ -44,6 +47,11 @@ aquí tiene un `Cliente` en su ámbito, así que no hay nada a lo que llamar.
 5b. Cierra las filas de cuarentena pendientes de la ventana cuyo registro
    **esta pasada** ha dejado escrito, en la misma transacción -- ver
    `_cerrar_las_cuarentenas_que_esta_pasada_ha_escrito`.
+5c. Mide la **tasa de cuarentena** de la ventana con el numerador ya
+   completo (pasos 4 y 5) y el denominador de lo que L0 sostenía, y
+   rechaza la ventana entera si supera `UMBRAL_CUARENTENA` --
+   `CuarentenaExcesiva`, todavía dentro de la transacción, así que no
+   queda escrita ni una de las filas que acaba de contar.
 6. Devuelve el reparto de estados de `guardar_concesiones` más
    `cuarentenados` -- la suma de lo que se cuarentenó en el paso 4 y en el
    paso 5 -- y `reabiertas`, cuántas de esas cuarentenas cayeron sobre una
@@ -63,20 +71,49 @@ quedar confirmada: `conn.commit()` una vez, al final; `conn.rollback()` si
 algo sube -- incluidas `PersonaFisicaEnL1` y `l1.FilaIncoherente`, que se
 relanzan tal cual después de deshacer lo escrito.
 
-## Las dos excepciones que NO se anotan
+## Las excepciones que NO se anotan
 
-`_BUGS_QUE_NO_SE_ANOTAN`, aquí, son dos -- igual que en
-"Añadidos del coordinador" del brief de esta tarea:
+`_BUGS_QUE_NO_SE_ANOTAN` son dos -- igual que en "Añadidos del
+coordinador" del brief de la tarea de la unidad 4:
 
 - `parseo.concesiones.PersonaFisicaEnL1` -- la restricción del propietario.
 - `l1.FilaIncoherente` -- describe siempre un bug de nuestro código, nunca
   una anomalía de la fuente.
 
-Las dos abortan la ventana **y la corrida entera**: `proyectar` (el
+Y desde la unidad 6 hay una tercera, en una tupla aparte porque **no es un
+bug sino un error de operación**: `TaxonomiaInstrumentosVacia`. Las tres
+juntas son `_NO_SE_ANOTA`.
+
+Las tres abortan la ventana **y la corrida entera**: `proyectar` (el
 barrido multi-ventana) las deja subir sin capturarlas, igual que
 `barrido.barrer` no captura las suyas. Cualquier otro `ErrorIngesta` sí se
 anota como un fallo de esa ventana concreta, y el barrido sigue con la
-siguiente.
+siguiente -- `CuarentenaExcesiva` entre ellos.
+
+## El silencio que no se compone (unidad 6, C-42)
+
+Las dos guardas que esta unidad añadió existen por un hueco que **ninguna
+de las que ya había podía ver**, y que sólo aparece sobre una tabla
+virgen, que es exactamente donde vive un backfill:
+
+1. `_leer_instrumentos_vigentes` devolvía `[]` sobre una taxonomía sin
+   cargar, `indice_de_instrumentos([])` devolvía `{}`, y con el índice
+   vacío **todo** registro salía `INVARIANTE_INSTRUMENTO`.
+2. El lote llegaba vacío a `l1.guardar_concesiones`, pero `LoteVacio` sólo
+   salta si L1 **sostiene** versiones vigentes de esa ventana: sobre
+   `concesion` vacía, no salta.
+3. Sin lápidas que poner, `VentanaMenguada` ni se evalúa.
+4. `entidades._verificar_no_vacia` sobre una `concesion` vacía devuelve
+   sin lanzar, y está documentado como deliberado.
+
+Cuatro guardas individualmente correctas componiendo un silencio: 365
+ventanas "procesadas", 0 fallos, `concesion` vacía, ~1,2 M filas de
+cuarentena y tres procesos saliendo con código 0.
+`TaxonomiaInstrumentosVacia` nombra la causa y `CuarentenaExcesiva` cubre
+el caso general -- cualquier otro motivo por el que una ventana se vaya
+entera a cuarentena --, y la segunda no hace redundante a la primera: sin
+ella, un backfill con la taxonomía sin cargar produciría 365 fallos
+idénticos cuyo motivo no aparece en ningún resumen.
 
 ## `reprocesar_cuarentena`
 
@@ -145,6 +182,7 @@ from boe_agent.parseo.concesiones import (
     Concesion,
     PersonaFisicaEnL1,
     RegistroEnCuarentena,
+    TaxonomiaInstrumentosVacia,
     indice_de_instrumentos,
     parsear,
 )
@@ -158,11 +196,103 @@ from boe_agent.parseo.concesiones import (
 #: almacén.
 _BUGS_QUE_NO_SE_ANOTAN = (PersonaFisicaEnL1, l1.FilaIncoherente)
 
+#: El error de OPERACIÓN que tampoco se anota. No es un bug nuestro ni una
+#: anomalía de la fuente: es que falta correr `db.taxonomias`. Se lista
+#: aparte de `_BUGS_QUE_NO_SE_ANOTAN` justamente para no llamarle bug a lo
+#: que no lo es, y comparte con aquellos el único rasgo que importa aquí:
+#: **aborta la corrida entera**. Si la taxonomía está vacía para el día 1
+#: de un backfill, lo está para los 365; anotar 365 fallos idénticos
+#: entierra la causa donde nadie la lee (`ventanas_con_fallo` sólo guarda
+#: nombres de ventana, no motivos).
+_ERRORES_DE_OPERACION_QUE_NO_SE_ANOTAN = (TaxonomiaInstrumentosVacia,)
+
+#: Todo lo que sube en crudo desde una ventana y se lleva la corrida por
+#: delante, por los dos motivos distintos de las dos tuplas de arriba.
+_NO_SE_ANOTA = _BUGS_QUE_NO_SE_ANOTAN + _ERRORES_DE_OPERACION_QUE_NO_SE_ANOTAN
+
+#: Fracción de lo que una ventana **trajo** que puede acabar en cuarentena
+#: sin que la ventana se rechace. Por encima de esto, `CuarentenaExcesiva`:
+#: no se escribe nada y la ventana cuenta como fallo.
+#:
+#: **El número está derivado de lo que este repositorio ha medido, no
+#: elegido redondo.** Las tres únicas tasas de cuarentena que existen
+#: medidas, todas sobre la misma población -- las 291 organizaciones del
+#: día de la fixture, la única que ha llegado nunca a L1 --:
+#:
+#:   * taxonomía completa: **0 de 291 (0 %)** -- el día sano
+#:     (`unidad-4-l1/revision-rama-completa.md:59`: `leidos=291,
+#:     nuevas=291, cuarentenados=0`);
+#:   * taxonomía a la que le falta `GARANTÍA`, la familia más pequeña del
+#:     día: **2 de 291 (0,69 %)**;
+#:   * taxonomía a la que le falta el instrumento dominante: **289 de 291
+#:     (99,312 %)** -- y ésta es la parte que fija el umbral, porque **no
+#:     es una anomalía que este repositorio quiera rechazar**: es su
+#:     criterio de aceptación de la unidad 4 (*"los registros en cuarentena
+#:     se reprocesan desde L0 sin ninguna llamada de red"*), demostrado por
+#:     una veintena de tests y un `.feature`. Ese día se confirma a
+#:     propósito: las 289 filas de cuarentena con sus coordenadas L0 son el
+#:     camino de vuelta, e `ids_cuarentenados` impide que las lápidas se
+#:     lleven lo que ya estaba vigente.
+#:
+#: Así que 99,312 % es un **techo medido y sostenido**, y el umbral tiene
+#: que quedar justo por encima: 0,995 deja pasar 289/291 y rechaza 290/291
+#: (99,656 %). Lo que esto NO cubre, dicho en voz alta: una ventana puede
+#: perder hasta el 99,4 % de lo que trajo y seguir confirmándose. Bajar el
+#: umbral exige antes mover el escenario de aceptación de la unidad 4 al
+#: hueco de `GARANTÍA` (2/291 = 0,69 %), y esa es una decisión del
+#: propietario, no de esta guarda.
+#:
+#: **Sin suelo, y derivado también.** `l1.MINIMO_PARA_JUZGAR_MERMA` existe
+#: porque con su umbral UNA sola lápida -- el caso ordinario -- hundía toda
+#: ventana pequeña. Aquí no hace falta: con 0,995, una sola cuarentena sólo
+#: supera el umbral si la ventana trajo **un** registro, y una ventana que
+#: trajo uno y lo cuarentenó es exactamente el caso que esta guarda existe
+#: para cazar (cero escrito con la fuente publicando), no un falso
+#: positivo. Una ventana de 200 registros necesita cuarentenar los 200.
+UMBRAL_CUARENTENA = 0.995
+
+#: El nombre de la población de `UMBRAL_CUARENTENA`, literal y en el
+#: mensaje (restricción 5 de la unidad 6: toda cifra publicada lleva su
+#: denominador y el nombre de su población). No son "los registros del
+#: día": las personas físicas se filtran en el borde de ingesta y no
+#: llegan a L0, así que el denominador es lo que L0 sostiene.
+POBLACION_CUARENTENA = "registros de organización que L0 sostiene para la ventana"
+
 #: El nombre de la tabla de la taxonomía que este conductor lee. Se
 #: compone con `sql.Identifier`, igual que en `l0.py`/`l1.py`/
 #: `taxonomias.py`, aunque hoy sea una constante: es el mismo hábito de
 #: esta base de código, no una necesidad de este valor en concreto.
 _TABLA_INSTRUMENTOS = "instrumentos"
+
+
+class CuarentenaExcesiva(ErrorIngesta):
+    """La ventana mandó a cuarentena más de `UMBRAL_CUARENTENA` de lo que
+    trajo. No se escribe nada: la transacción entera se deshace.
+
+    Es la hermana de `l1.VentanaMenguada` por el otro lado. Aquella mira
+    lo que la ventana **entierra** de lo que ya estaba; ésta mira lo que la
+    ventana **no consigue escribir** de lo que acaba de traer -- y es el
+    caso que ninguna de las guardas existentes ve sobre una tabla virgen,
+    que es justo donde vive un backfill: `LoteVacio` sólo salta si L1
+    sostiene versiones vigentes de esa ventana, y `VentanaMenguada` sólo
+    se evalúa si hay lápidas que poner. Con `concesion` vacía no hay ni lo
+    uno ni lo otro, y el día entero podía irse a cuarentena con la corrida
+    saliendo con código 0 (unidad 6, candidato C-42).
+
+    **Distingue el cero-por-vacío del cero-por-roto**, que es lo que la
+    restricción 6 de la unidad pide: si la ventana no trajo nada
+    (`leidos == 0`), aquí no se juzga nada -- ese cero es de `LoteVacio` y
+    de `conteos_dia.accion = 'vacia'`. Si trajo registros y no consiguió
+    escribir ninguno, eso no es un día vacío: es un día roto, y lanza.
+
+    Se anota como fallo de su ventana y el barrido sigue: a diferencia de
+    `TaxonomiaInstrumentosVacia`, una tasa alta puede ser de un día y no
+    de la corrida (la fuente publicó ese día un instrumento que la
+    taxonomía todavía no tiene), así que matar los otros 364 días sería
+    desproporcionado. Lo que no puede es pasar desapercibida: la ventana
+    no se confirma, cuenta en `fallos` y `_main` sale con código distinto
+    de cero.
+    """
 
 
 class ResultadoVentana(NamedTuple):
@@ -202,6 +332,47 @@ class ResultadoVentana(NamedTuple):
     lapidas: int
     cuarentenados: int
     reabiertas: int
+
+
+def _verificar_tasa_de_cuarentena(*, ventana: str, leidos: int, cuarentenados: int) -> None:
+    """Rechaza la ventana si más de `UMBRAL_CUARENTENA` de lo que trajo
+    acabó en cuarentena. Ver `CuarentenaExcesiva`.
+
+    `cuarentenados` es el numerador COMPLETO -- lo que apartó el parser
+    más los `Rechazo` del almacén --, el mismo número que
+    `ResultadoVentana.cuarentenados` publica. Que la guarda mida
+    exactamente la cifra que se informa es deliberado: si midiera otra, la
+    guarda y el parte podrían discrepar sin que nada fallase, que es la
+    forma que tiene este proyecto de fallar.
+
+    Se llama con la cuarentena ya escrita en la transacción y ANTES del
+    `commit`: al lanzar no queda ni una fila, porque
+    `_proyectar_ventana_con_detalle` deshace. Mismo sitio y mismo
+    razonamiento que `l1._verificar_ventana_no_menguada`, que también
+    lanza con el lote ya insertado.
+
+    `leidos == 0` no se juzga: ese cero es el de la ventana vacía
+    (`LoteVacio`, `conteos_dia.accion = 'vacia'`), no el de la ventana
+    rota. Es la línea que la restricción 6 de la unidad 6 exige trazar.
+
+    Función pura y con los tres números por parámetro -- no lee la base --
+    para que el umbral y sus bordes se puedan probar sin Postgres, que es
+    donde vive el riesgo de una guarda a la que no llega población."""
+    if leidos == 0:
+        return
+    if cuarentenados <= UMBRAL_CUARENTENA * leidos:
+        return
+    raise CuarentenaExcesiva(
+        f"la proyección de {ventana!r} mandó a cuarentena {cuarentenados} de "
+        f"los {leidos} {POBLACION_CUARENTENA} "
+        f"({cuarentenados / leidos:.3%}), por encima del umbral de "
+        f"cuarentena ({UMBRAL_CUARENTENA:.1%}): no se escribe nada, ni la "
+        f"cuarentena. Un día que la fuente publicó y del que no se consigue "
+        f"escribir casi nada no es un día vacío, es un día roto -- y "
+        f"confirmarlo dejaría `concesion` sin él mientras la corrida sale "
+        f"con código 0. La causa habitual es una taxonomía que no cubre lo "
+        f"que la fuente publicó ese día: mírala antes de reintentar"
+    )
 
 
 def _leer_instrumentos_vigentes(conn: psycopg.Connection) -> list[tuple[int, str]]:
@@ -500,6 +671,12 @@ def _proyectar_sin_transaccion(
         ids_cuarentenados=ids_cuarentenados,
     )
     cuarentenados = cuarentenados_del_parser + len(reparto["rechazos"])
+    # Con el numerador ya completo -- parser y almacén -- y todavía dentro
+    # de la transacción: si lanza, no queda escrita ni una de las filas de
+    # cuarentena que acaba de contar.
+    _verificar_tasa_de_cuarentena(
+        ventana=ventana, leidos=len(registros), cuarentenados=cuarentenados
+    )
     ids_rechazados = {rechazo.id for rechazo in reparto["rechazos"]}
     escritas = {
         coordenada
@@ -626,7 +803,7 @@ def proyectar(
         ventana = dia.isoformat()
         try:
             resultado = proyectar_ventana(conn, ventana=ventana)
-        except _BUGS_QUE_NO_SE_ANOTAN:
+        except _NO_SE_ANOTA:
             raise
         except ErrorIngesta:
             resumen["fallos"] += 1
@@ -733,7 +910,7 @@ def reprocesar_cuarentena(conn: psycopg.Connection, *, ventana: str | None = Non
         pendientes_de_v = [fila for fila in pendientes if fila.ventana == v]
         try:
             resultado, escritas, paginas_vigentes = _proyectar_ventana_con_detalle(conn, v)
-        except _BUGS_QUE_NO_SE_ANOTAN:
+        except _NO_SE_ANOTA:
             raise
         except ErrorIngesta:
             resumen["fallos"] += 1

@@ -304,6 +304,39 @@ class PersonaFisicaEnL1(ErrorIngesta):
     """
 
 
+class TaxonomiaInstrumentosVacia(ErrorIngesta):
+    """Se pidió construir el índice de instrumentos a partir de cero
+    filas. No se parsea nada.
+
+    **Es un error de operación, no una anomalía de la fuente**: la
+    taxonomía `instrumentos` no se ha cargado (o todas sus filas están
+    cerradas), y lo que falta es correr `python -m boe_agent.db.taxonomias`
+    antes de proyectar. Por eso el mensaje dice el arreglo y no sólo el
+    síntoma, y por eso `proyeccion` la deja subir en crudo en vez de
+    anotarla como el fallo de una ventana concreta: si la taxonomía está
+    vacía para el día 1 de un backfill, lo está para los 365, y anotar 365
+    fallos idénticos entierra la causa en vez de nombrarla.
+
+    **Por qué existe, medido** (unidad 6, candidato C-42 del mapa de
+    costuras): sin esta guarda, un índice vacío no lanzaba nada. `.get()`
+    sobre `{}` devuelve `None` para todo instrumento, así que **todo**
+    registro salía `INVARIANTE_INSTRUMENTO` -- ver la cuarentena de
+    `instrumento` en `parsear` --, el lote llegaba vacío a
+    `l1.guardar_concesiones`, y sobre una tabla virgen `LoteVacio` no
+    salta (no hay nada vigente que proteger) ni `VentanaMenguada` tampoco
+    (no hay lápidas). Cuatro guardas individualmente correctas componiendo
+    un silencio: un backfill de 365 días terminando con `concesion` vacía,
+    ~1,2 M filas de cuarentena y código de salida 0.
+
+    Vive en el constructor del índice y no en quien lee la base porque el
+    constructor es el único sitio por el que hay que pasar: `proyeccion`
+    lee la tabla, pero cualquier otro conductor que se escriba mañana --
+    lea de donde lea -- tiene que construir su índice aquí. El caso
+    "la tabla ni siquiera existe" no necesita guarda: ese `SELECT` ya
+    revienta solo.
+    """
+
+
 class RegistroEnCuarentena(NamedTuple):
     """Un registro que no se pudo normalizar, con el motivo.
 
@@ -402,7 +435,20 @@ def indice_de_instrumentos(filas: list[tuple[int, str]]) -> dict[str, int]:
     colisionando en la clave que este módulo usa para todo), no de un
     registro concreto -- por eso lanza `ValueError` en vez de devolver un
     índice silenciosamente incorrecto. La misma descripción repetida (la
-    misma fila dos veces) no es una colisión."""
+    misma fila dos veces) no es una colisión.
+
+    Cero filas lanza `TaxonomiaInstrumentosVacia` en vez de devolver `{}`:
+    ver esa excepción para lo que un índice vacío hacía aguas abajo."""
+    if not filas:
+        raise TaxonomiaInstrumentosVacia(
+            "la taxonomía `instrumentos` no tiene ni una fila vigente, así "
+            "que el índice de instrumentos saldría vacío y NINGÚN registro "
+            "emparejaría: la ventana entera se iría a cuarentena y "
+            "`concesion` se quedaría sin una sola fila. No se parsea nada. "
+            "Es un error de operación, no de los datos de la fuente: carga "
+            "la taxonomía antes de proyectar "
+            "(`python -m boe_agent.db.taxonomias`) y vuelve a intentarlo"
+        )
     indice: dict[str, int] = {}
     original_por_clave: dict[str, str] = {}
     for id_, descripcion in filas:
