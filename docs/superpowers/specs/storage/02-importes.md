@@ -15,6 +15,23 @@ For a guarantee the state has not handed over money — it has assumed risk. `im
 
 `ayuda_equivalente` is strictly better: identical in 99.3% of cases, correct in the 0.7% where they differ.
 
+### Corroborated from outside, 2026-09-13
+
+Until now this decision rested on this file alone. It now has a second, independent
+source: **BDNS's own `grandesbeneficiarios` aggregate sums the same column.** Measured over
+19 (entity, year) cells from four entities, `ayudaETotal` equals our sum of
+`ayudaEquivalente` in **19 of 19, to the cent**, and our sum of `importe` in **17 of 19**
+(`../ingestion/06-validation.md` §"Reconciling by the wrong column", with both misses and
+their sizes). The administration aggregates by `ayudaEquivalente` too.
+
+**Why that matters beyond being reassuring.** It converts the reconciliation invariant
+from a check that could be implemented either way into one that only works one way, and it
+turns the two divergences into a diagnostic: €1,415.00 on €154M and €264,464.91 on €762M
+are exactly the size that gets excused as source rounding. Anyone summing `importe`
+reconciles most entities and fails a patternless minority — the failure mode this
+project's CI test against aggregating `importe` already exists to prevent, now with an
+external witness.
+
 ### 2025 instrument mix
 
 ```

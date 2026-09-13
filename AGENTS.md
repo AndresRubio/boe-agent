@@ -28,7 +28,16 @@ grant with an append-only history — anything the parser or the store could not
 normalise sits in `cuarentena`, reprocessable from L0 alone with no network
 call — and every current `concesion` now rolls up into one `entidad` per NIF
 (or per `idPersona` where the source published no NIF) carrying every observed
-grafía of its name. `entidad` is the one table that is **derived and
+grafía of its name. Unit 6 (the 2025 backfill) is **in progress**: it has added
+range completeness (`barrido.py --completitud`, which answers *which days of a
+range were never attempted* rather than counting the invocation) and
+`boe_agent/conciliacion.py`, which compares per-entity totals against
+`grandesbeneficiarios` summing `ayuda_equivalente` and publishes its coverage
+with a denominator. **No year has been backfilled**: `migraciones/0007` and
+`0008` have never been applied to a persistent database — only to throwaway
+testcontainers — and the 2025 run is the owner's to launch, costed at
+~2,400-2,700 requests, ~4 h and ~14 GB against a public service. `entidad` is
+the one table that is **derived and
 recomputable rather than versioned**: its history is already `concesion`'s, so
 versioning it would store it twice. Recomputable does not mean disposable —
 nothing is deleted, a grafía that stops appearing is retained with `veces = 0`,
@@ -132,6 +141,16 @@ loader or anything else that talks to this database.
    `PROGRESS.md` §12) — the first code in this project to build dates by
    arithmetic instead of reading them from a fixture. This is why
    `bdns.contar_dia` takes a `date`, never a string assembled by hand.
+6. **An expensive query answers HTTP 200 with valid JSON saying the database is
+   down.** Measured 2026-09-13: the 2025 year count with `finalidad=15` returns,
+   after 60.2 s, `{"codigo":"ERR_MANTENIMIENTO_BBDD","error":"Aplicación en
+   Mantenimiento…"}` — 200, UTF-8, a `dict`. It walks past every rung of
+   `http.py` **except `exige_advertencia`, which is an optional parameter**, and
+   costs ~180 s because `RespuestaInvalida` is retryable. `total_elements` and
+   `recorrer_dia` pass `exige_advertencia=True`, so the project is covered; a
+   future caller using `get_json` at its default would eat it as data.
+   (`02-api-bdns.md` calls this the *fifth* failure mode — it numbers only the
+   ones arriving over HTTP and does not count number 5 above.)
 
 Two rules follow, and most of the code exists to enforce them:
 
@@ -164,6 +183,10 @@ boe_agent/fuentes/       BDNS-specific knowledge: URLs, endpoints, response shap
 boe_agent/db/            conexion · migraciones · taxonomias · l0 · conteos · l1 · entidades
 migraciones/NNNN_*.sql   applied in filename order, checksum-verified
 ```
+
+Entry points (`python -m`) sit above that stack, one per unit of the ingestion
+order: `barrido` (unit 3, plus `--completitud`), `proyeccion` (unit 4),
+`db.entidades` (unit 5), `conciliacion` (unit 6), `db.taxonomias` (unit 1).
 
 `http.py` must not learn about BDNS or BOE; `fuentes/` must not do HTTP handling,
 retries, or status branching. (One known violation, deliberately parked: the
@@ -281,7 +304,45 @@ divergence is declared, not a corruption.
   once observed" — both stopping at 600, and neither recording the third point
   measured on this branch. Merged here; no figure is withdrawn, each remains
   correct as an instant.)*
-- `pageSize=10000` is honoured and cuts the worst day from 2,148 pages to 215.
+- **`pageSize=10000` is honoured, and the page size is not a free parameter.** The
+  cost of a request is set by the **offset**, not by how much it returns: past
+  ~400,000 of offset a request takes 11-14 s whether it carries 200 rows or
+  10,000 (measured 2026-09-13). So the largest day of 2025 is **~41 minutes at
+  `pageSize=10000` and ~35 hours at `pageSize=200`** — two orders of magnitude.
+  Any future reason to lower it has to pay that. *(This bullet read "cuts the
+  worst day from 2,148 pages to 215"; 215 pages is **2025-12-01**, which is the
+  **second** largest day — see the next bullet.)*
+- **The largest day of 2025 is 2025-11-03 (2,199,126 records, 220 pages), not
+  2025-12-01 (2,147,632, 215).** The 2,147,632 is exact and stays; what was wrong
+  was calling it the maximum — including in unit 6's own done-when criterion,
+  which would have been satisfiable without ever testing the hardest day. Proved
+  by bounding: only three months of 2025 can hold a bigger day, and all three were
+  swept day by day with each month's days summing exactly to its month total.
+- **A closed year is not a settled year — 2025 still moves, and it shrinks.**
+  Measured 2026-09-13: an award dated 2025-01-01 was registered **562 days
+  later**; 2025-12-02 took 3.25% of its organisations in the preceding six weeks;
+  and the year lost **3,956 records net** (19,692,438 → 19,688,482) over one or
+  two days. Any figure of the form "L1 for 2025 holds N rows" carries a cut-off
+  date or it is wrong. What a withdrawn record means for an append-only store is
+  **not decided** — see `04-sync.md` §"The 2025-only seed is not settled".
+- **A wide-range count answers; a wide-range *filtered* count does not.** 2025
+  entire, unfiltered: **19,688,482 in 2.52 s** (re-probed at 5.68 s and 6.55 s).
+  2025 entire with `finalidad=15`: fails, 60.2 s per attempt. The old "day-scoped
+  only" rule generalised from the second to every wide range. Fetching **rows**
+  over a wide range is still unmeasured and still out of bounds.
+- **L1 for 2025 is on the order of 0.9M rows, not the 3-4M the specs used to
+  say.** That estimate assumed "roughly half" the non-transport records are
+  individuals; measured, it is **~90%** even away from mega-days. Organisations
+  are **14,394 of 328,266 records sampled (4.38%)**.
+- **`nifCif` filters `grandesbeneficiarios`** (`Q2866001G` → 5, bogus → 0,
+  misspelt parameter name → the whole 148,916), while **`ejercicio` there is
+  silently ignored** (verified with two values, including one with no rows at
+  all). Investigating one disagreeing entity costs one request per side.
+- **The reconciliation against `grandesbeneficiarios` is by `ayuda_equivalente`.**
+  19 of 19 (entity, year) cells match to the cent; `importe` matches only 17 of
+  19, and both misses are small and patternless — the size that reads as source
+  rounding for months. Coverage ceiling, measured: **32,665 of 32,934 entities of
+  2025 (99.18%)**, 99.00% of the money; the other 269 are €387,541,216.28.
 - **`fechaDesde`/`fechaHasta` fail silently in the direction that matters.**
   `2026-09-03` (ISO) returns 400; `09/03/2026` — day and month transposed —
   returns 124,471 records with no error. Pass a `date`, format in one place.

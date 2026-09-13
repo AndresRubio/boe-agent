@@ -16,10 +16,16 @@ Storage schema (step 2) and everything downstream are out of scope here.
 | [05-scope-rules.md](05-scope-rules.md) | Entity keying, individual/organisation filtering |
 | [06-validation.md](06-validation.md) | Invariants, quarantine, the three HTTP-200 failure modes |
 | [07-layers.md](07-layers.md) | L0/L1/L2 contract and versioning |
-| [08-measurements.md](08-measurements.md) | Evidence. All verified live 2026-09-11. |
+| [08-measurements.md](08-measurements.md) | Evidence. Original set verified live 2026-09-11; later entries carry their own date, and moved figures keep both readings. |
 | [09-orquestacion.md](09-orquestacion.md) | Work queue and scheduling — why no Temporal or DBOS |
 
 Every number in this set was measured against the live sources. Estimates are marked as such.
+
+**A measured number is an instant, not a constant.** The 2025 corpus moved by −3,956
+records net in one or two days around 2026-09-13, nine months after the year closed, and
+a 2025-01-01 award was registered 562 days late. Where a figure has moved, both readings
+are kept with their dates and the older one is annotated rather than deleted — the
+repository's record of its own wrong figures is how it avoids reusing them.
 
 ## The three things most likely to bite
 

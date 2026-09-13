@@ -8,6 +8,14 @@
 
 **Therefore: validate content shape before status code.** A body beginning `<html` is a block, not data.
 
+Two more have since been measured and live in [02](02-api-bdns.md): a fourth, **`204 No
+Content` with an empty body** (2026-09-12), and a fifth, **HTTP 200 carrying valid JSON
+`{"codigo":"ERR_MANTENIMIENTO_BBDD",...}`** (2026-09-13). The fifth matters here because
+of where it is caught: every rung of `http.py` passes it except `exige_advertencia`, an
+**optional** parameter — and it costs ~180 s per day that provokes it, since
+`RespuestaInvalida` is retryable. A sweep that does not **count** these leaves exactly
+the gap the failed-count invariant below exists to close.
+
 ## Invariants
 
 Violation means **quarantine**, never best-effort admission.
@@ -18,7 +26,7 @@ Violation means **quarantine**, never best-effort admission.
 | awardee count **==** selected-offer-value count | BOE (held 176/176) |
 | any `<dt>` heading label never seen before -> quarantine + alert | BOE |
 | re-paged day count **==** count-ledger probe | BDNS |
-| per-entity totals reconcile against `grandesbeneficiarios` | BDNS |
+| per-entity totals reconcile against `grandesbeneficiarios` **by `ayuda_equivalente`, and the comparison publishes its coverage with a denominator** | BDNS |
 | `advertencia` field present on paged responses | BDNS |
 | **a failed count is never folded into a sum** — it is an explicit error state, not a zero | both |
 | **a suspiciously empty result is an error state, not data** — an empty batch is never applied | both |
@@ -29,9 +37,35 @@ Violation means **quarantine**, never best-effort admission.
 Every filter parameter, every run: **a bogus value must return 0, and a valid value must return strictly less than the unfiltered baseline.**
 
 - `finalidad=999` -> 0 — passes
-- `grandesbeneficiarios?ejercicio=2026` vs `=2025` -> both **148,916**, identical to unfiltered — **fails** (re-measured 2026-09-13; this line recorded **148,763** until then, the count measured 2026-09-11 — the total grows, and `ejercicio` still does not filter it. The verdict of the differential test does not change; the figure does. See `02-api-bdns.md` and `08-measurements.md`, which were annotated on the branch while this copy was missed.)
+- `grandesbeneficiarios?ejercicio=2026` vs `=2025` -> both **148,916**, identical to unfiltered — **fails** (re-measured 2026-09-13; this line recorded **148,763** until then, the count measured 2026-09-11 — the total grows, and `ejercicio` still does not filter it. The verdict of the differential test does not change; the figure does. See `02-api-bdns.md` and `08-measurements.md`, which were annotated on the branch while this copy was missed.) Re-verified 2026-09-13 with a **second** value, `ejercicio=1999`, an exercise with no rows: also 148,916. One value proves less than two.
+- **`grandesbeneficiarios?nifCif=` -> passes**, added 2026-09-13. `Q2866001G` -> **5**, bogus `ZZZZZZZZZ` -> **0**, misspelt `ZZZnifCif=Q2866001G` -> **148,916**. This parameter was previously untested on this endpoint — untested, not broken — so the endpoint had one proven-ignored filter recorded and no proven-working one.
 
 This is the only mechanism that catches a filter silently ceasing to filter.
+
+### Reconciling by the wrong column would not be caught here
+
+Measured 2026-09-13 over **19 (entity, year) cells** from 4 entities chosen by size
+(`Q2866001G`, `A85309219`, `Q1800796C`, `Q2818002D` — 13,887 concession records between
+them): `grandesbeneficiarios.ayudaETotal` equals our sum of **`ayudaEquivalente` in 19 of
+19 cells, to the cent**, and our sum of **`importe` in 17 of 19**. Both misses are small
+and neither has a visible pattern — €1,415.00 on €154,292,520.05 and €264,464.91 on
+€761,946,962.65 — which is how the wrong column survives for months, read as "source
+rounding". Hence the invariant above names the column.
+
+Two things that measurement also settles: `ejercicio` in `grandesbeneficiarios` **is the
+year of `fechaConcesion`** (19/19 cells, so not the call year and not the payment year),
+and the concept is **committed, not paid, with no separate minorations** — there is no
+residue left to explain, and none of the 13,887 records carries a negative `importe` or
+`ayudaEquivalente`.
+
+**Its denominator, because a verdict without one is not a result.** Four entities out of
+32,934 is a tiny sample skewed to the large; what it demonstrates is the *mechanism* —
+had the concept been anything else it would have failed in all four. The ceiling for the
+real thing is measured separately: of the **32,934** `grandesbeneficiarios` rows for
+`ejercicio=2025`, **32,665 (99.18%)** yield an extractable NIF, carrying **98.997%** of
+the money (€38,250,942,381.08 of €38,638,483,597.36). The remaining **269 rows are
+€387,541,216.28** that no NIF key can cross — a figure to publish, not to round away into
+"they all reconcile".
 
 ### Why the failed-count invariant exists
 

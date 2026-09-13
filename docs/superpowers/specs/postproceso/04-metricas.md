@@ -14,7 +14,23 @@ What is computable from the agreed schema, and what was deliberately given up.
   figures withdrawn 2026-09-12 as unreproducible (see `ingestion/08-measurements.md`);
   measure per award month and mark truncation. **A statutory compliance metric must not
   be published on figures that cannot be reproduced.**
-- **Month-end and year-end concentration**. 2025-12-01 alone carries 2,147,632 awards (verified 2026-09-12); Nov+Dec 2025 together **9,280,724** (3,203,308 + 6,077,416, measured 2026-09-12 — the earlier 7.15M was wrong). Both figures count records the no-individuals rule discards; the store would hold roughly 134k for 2025-12-01
+- **Month-end and year-end concentration**. 2025-12-01 carries 2,147,632 awards (verified
+  2026-09-12) — **and it is the second largest day of 2025, not the largest**: 2025-11-03
+  is **2,199,126** (measured 2026-09-13, proved by bounding over the twelve month totals;
+  see `../ingestion/04-sync.md` §Pagination). The 2,147,632 was never wrong, only never
+  the ceiling, and this bullet read as if it were. Nov+Dec 2025 together **9,280,724**
+  (3,203,308 + 6,077,416, measured 2026-09-12 — the earlier 7.15M was wrong); re-measured
+  2026-09-13 the same two months are 3,203,426 + 6,073,310 = **9,276,736**, so even a
+  closed year is an instant, not a constant. Both figures count records the no-individuals
+  rule discards.
+
+  > **"The store would hold roughly 134k for 2025-12-01" is withdrawn, measured false
+  > 2026-09-13.** 134,226 is the day's records *outside* `finalidad=15`, and it became a
+  > store estimate by assuming every non-transport record is an organisation. Measured on
+  > 20,000 records of that day (pages 0 and 100 at `pageSize=10000`): **277 organisations,
+  > 1.385%** — the store would hold on the order of **30,000**, about 4x fewer. The same
+  > false premise, in a weaker form ("roughly half"), is what put the 3-4M L1 estimate in
+  > `../ingestion/08-measurements.md` three to four times too high.
 
 ## Composition
 
@@ -36,6 +52,17 @@ Direct-award share by level. **Gated on [03](03-clasificacion.md)** — no label
 ## Data quality, published as first-class numbers
 
 Quarantine rate · unattributed share · `sin_clasificar` share · `sin_determinar` share · soft-flag rate (`ayuda_equivalente > importe`) · per-day discard counts · reconciliation delta against `grandesbeneficiarios`.
+
+**The reconciliation delta is a delta on `ayuda_equivalente`, and it is never publishable
+without its coverage.** Measured 2026-09-13 (`../ingestion/06-validation.md`
+§"Reconciling by the wrong column"): `ayudaETotal` matches the sum of `ayudaEquivalente`
+in 19 of 19 (entity, year) cells and the sum of `importe` in only 17 of 19 — so a delta
+computed on `importe` would report a spread of small, patternless discrepancies and look
+like source noise. Its denominator is measured too: of the **32,934** rows
+`grandesbeneficiarios` holds for `ejercicio=2025`, **32,665 (99.18%)** can be crossed by
+NIF, carrying **99.00% of the money**; the other 269 rows are **€387,541,216.28**. A
+reconciliation metric renders as "N of 32,934 entities, €X of €38,638,483,597.36, and here
+is what did not cross" — never as a bare delta, and never as "they reconcile".
 
 ## Removed by decision 16
 

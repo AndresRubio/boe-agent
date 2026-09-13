@@ -453,6 +453,17 @@ subtotal is plausible but unverified.) The neighbouring claim "2025-12-01 alone 
 2,147,632 awards" measured **exactly correct**. Note both figures count records that
 the no-individuals rule discards — the store would hold roughly 134k for 2025-12-01.
 
+> **That last clause is withdrawn, measured false 2026-09-13 (unit 6).** 134,226 is the
+> day's records *outside* `finalidad=15`, and it became a store estimate by assuming
+> every non-transport record is an organisation. Measured on 20,000 records of that day
+> (pages 0 and 100 at `pageSize=10000`): **277 organisations — 1.385%**, so the store
+> would hold on the order of **30,000**, about 4x fewer. Corrected in
+> `postproceso/04-metricas.md` and `ingestion/05-scope-rules.md`, which carried the same
+> inference. Two neighbouring figures in this finding **stand**: 2,147,632 for
+> 2025-12-01, and Nov+Dec 9,280,724 as of 2026-09-12 (re-measured 2026-09-13: 9,276,736
+> — the year moves). What did not stand is that **2025-12-01 is not the largest day of
+> 2025**; **2025-11-03 is, with 2,199,126**.
+
 **C5 — the L0 contradiction is wider than §9/S4 records.** Two further specs side with
 `07-layers`: `02-api-bdns` orders "store raw bytes before decoding", and `07`'s 1–2 GB
 L0 sizing is computed over all 19.7M records, not the filtered subset. A third
@@ -464,9 +475,23 @@ design in §7: L0 must be documented as an explicit redaction layer with a state
 replay-divergence rule, not as a raw layer.**
 
 **Unverified, from the auditor — check before acting:**
-- `grandesbeneficiarios` reconciliation may be unsatisfiable: `ejercicio` is silently
+- ~~`grandesbeneficiarios` reconciliation may be unsatisfiable: `ejercicio` is silently
   ignored (all-time 148,763) against a 2025-only, organisations-only ledger. It is
-  simultaneously an invariant, the unit-6 gate, and a published metric.
+  simultaneously an invariant, the unit-6 gate, and a published metric.~~
+  **Checked and resolved 2026-09-13 (unit 6): it is satisfiable.** The auditor's
+  premise was right — `ejercicio` really is ignored, re-verified against two values
+  including one with no rows — and the conclusion does not follow from it, because the
+  filtering does not have to happen at the API. Paginated in full (15 pages, 148,916 of
+  148,916), the rows carry `ejercicio` as a **field**, and for 2025 that is **32,934
+  rows with 32,934 distinct `idPersona`** — one row per entity. Of those, **32,665
+  (99.18%) yield an extractable NIF**, covering **99.00% of the money**; the 269 that do
+  not are **€387,541,216.28**, published rather than rounded away. Against that
+  population, per-entity totals match **19 of 19 (entity, year) cells to the cent** —
+  **summing `ayuda_equivalente`, not `importe`**, which matches only 17 of 19.
+  The organisations-only half of the worry survives in a different form and is unit 6's
+  work: our ledger holds only organisations, so an entity present in the aggregate and
+  absent from L1 must be reported as **no counterpart**, never as a zero — which is the
+  cara-5 distinction, not a coverage gap.
 - BOE awardee statistics may be the discredited parser's output (82.4% + 6.2% = 88.6%
   = exactly 156/176, the template-A share); ministry counts sum to 427, not 176 or 456.
 - `dominio_politica`, decision 12's "common axis", may exist only on BOE (keyed on
@@ -757,11 +782,19 @@ Every one was verified by disabling it and watching its test go red.
   the consumer exhausts it — a `break` would switch them off silently. Same
   reason, same shape as `cargar_todas(al_completar=)`.
 - **A page with zero survivors is stored**, with its discard count. On
-  2025-12-01 (~94% individuals) whole pages will be empty after filtering, and
+  2025-12-01 whole pages will be empty after filtering, and
   dropping them would lose the very figure that lets coverage be stated. This
   does not contradict "a suspiciously empty result is an error": there the
   emptiness arrives from the source, here we produce it and it comes with its
   explanation.
+
+  > **The "~94% individuals" this bullet gave for 2025-12-01 was wrong, corrected
+  > 2026-09-13.** 94% is `finalidad=15`'s share of that day (2,013,406 of 2,147,632),
+  > which is not the same population as "records the mask rule drops": the rule drops
+  > masked beneficiaries in **every** `finalidad`. Measured over 20,000 records of that
+  > day, **98.615% are masked individuals** — 277 organisations in 20,000. The design
+  > conclusion is unchanged and in fact stronger: empty pages are more common than the
+  > old figure implied, so storing them with their discard count matters more, not less.
 
 ### Known limits, stated rather than discovered later
 
@@ -2344,9 +2377,34 @@ all of 2025, with the mega-days as the load test. **Done when:** per-entity tota
 reconcile against `grandesbeneficiarios`; 2025-12-01 completes; L1 volume measured
 and recorded.
 
+> **Two of those three clauses were wrong, and unit 6 amended the criterion on
+> 2026-09-13 after measuring** (`IMPLEMENTATION-ORDER.md` §6 now carries the full
+> reasoning). **"2025-12-01 completes" named the second largest day of 2025** —
+> 2,147,632 against **2025-11-03's 2,199,126**, proved by bounding over the twelve
+> month totals — so the criterion was satisfiable without ever testing the hardest
+> day of the year: the house defect inside the acceptance criterion. **"Per-entity
+> totals reconcile" named no column**, and reconciliation works on
+> `ayuda_equivalente` (19 of 19 entity-year cells, to the cent) but not on `importe`
+> (17 of 19, both misses small and patternless). "L1 volume measured" was correct and
+> stands — though the 3-4M row estimate it was to be checked against is itself
+> refuted, measured at ~0.9M. A fourth clause was added, without which the other
+> three are unfalsifiable: the sweep must be able to say which days were **never
+> attempted**, and an incomplete range must not exit 0. The paragraph above is left
+> as written because it quotes the criterion as it stood.
+
 What this unit hands it: a dimension that is recomputable with no network call, a
 `grandesbeneficiarios` endpoint already characterised (148,916 rows, `ejercicio`
 silently ignored, no NIF field — but the NIF is the first token of `beneficiario`,
 so `extraer_nif` applies, and `idPersona` gives a second join key), and the warning
 that **none of this unit's twelve sampled days is a mega-day**, deliberately: the
 0.673% no-NIF share and the `V`/`Q` distributions are not known to hold there.
+
+> Two of those characterisations were sharpened by measurement on 2026-09-13.
+> **`nifCif` does filter `grandesbeneficiarios`** — `Q2866001G` → 5, a bogus NIF → 0,
+> a misspelt parameter name → the whole 148,916 — which unit 5 had recorded as
+> untested, not as broken; and `ejercicio` is confirmed ignored against a **second**
+> value, `ejercicio=1999`, an exercise with no rows at all. The warning about mega-days
+> was right to be given: measured there, **98.44% of 40,000 mega-day records are masked
+> individuals** and the organisation share falls from 3.37% on page 0 to 0.10% on page
+> 100 — so a fixture cut from a mega-day is 96.6%–99.99% natural persons by
+> construction, and a page-0 cut over-represents organisations by ~34x.

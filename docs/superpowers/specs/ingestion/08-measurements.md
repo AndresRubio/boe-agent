@@ -1,6 +1,9 @@
 # Measurements
 
-All verified against live sources on **2026-09-11**. Recorded so later work does not re-derive them.
+All verified against live sources. The original set was measured **2026-09-11**; entries
+added or re-measured later carry their own date, and where a figure has moved both
+readings are kept with theirs — a withdrawn figure is annotated, never deleted. Recorded
+so later work does not re-derive them.
 
 ## Entity identity
 
@@ -75,7 +78,8 @@ typical. See `../storage/03-entidades.md` §Mapping for what this means for cura
 ## `grandesbeneficiarios`: current shape
 
 Measured 2026-09-13 (two 5-record pages plus two `pageSize=1` counts — the full 148,916 rows
-were not fetched):
+were not fetched *at that point*; they were paginated in full later the same day, see
+"Paginated in full" below):
 
 - `totalElements` **148,916** (this file previously recorded 148,763; it has grown).
 - Paginated exactly like `concesiones/busqueda` — same envelope (`content`, `totalElements`,
@@ -98,11 +102,112 @@ were not fetched):
   ITALIA`, `972307221 TRAVEL WEEKLY GROUP LTD` — the same unattributed population as above,
   not a margin case.
 
+### Paginated in full, 2026-09-13 — and what the whole table contains
+
+The 148,916 rows **were** fetched this time: 15 pages at `pageSize=10000`, **148,916
+received of 148,916 declared**, no page repeating (checked on each page's first
+`idPersona|ejercicio`), ~1 s per page. It is an annual aggregate by design with no day
+parameter, so the day-scoping rule does not apply to it.
+
+| `ejercicio` | rows |
+|---|---|
+| 2022 | 30,822 |
+| 2023 | 37,313 |
+| 2024 | 33,892 |
+| **2025** | **32,934** |
+| 2026 | 13,955 |
+| **total** | **148,916** |
+
+Within `ejercicio=2025` the 32,934 rows carry **32,934 distinct `idPersona` — 1:1**, so
+there a row is an entity. (Across all exercises there are 69,698 distinct `idPersona` for
+148,916 rows, which is the (entity, exercise) grain stated above.)
+
+**`nifCif` filters this endpoint** — differential-proven, table and caveat in
+[02-api-bdns.md](02-api-bdns.md). Unit 5 recorded it as untested, which is not a claim it
+did not work.
+
+#### How much of it can be crossed by NIF — the number the reconciliation rests on
+
+Using `boe_agent.nif.extraer_nif`, the same code the parser uses:
+
+| population | rows | NIF extractable | share |
+|---|---|---|---|
+| **`grandesbeneficiarios`, `ejercicio=2025`** | **32,934** | **32,665** | **99.183%** |
+| `grandesbeneficiarios`, all exercises | 148,916 | 147,701 | 99.184% |
+
+And by money, which is what decides whether reconciling means anything:
+
+| population | `ayudaETotal` | of the NIF-bearing rows | share |
+|---|---|---|---|
+| **`grandesbeneficiarios` 2025** | **€38,638,483,597.36** | **€38,250,942,381.08** | **98.997%** |
+
+**The ceiling on coverage is 99.18% of entities and 99.00% of the money.** The 269 rows of
+2025 with no extractable NIF carry **€387,541,216.28** — not noise, and not roundable into
+"they all reconcile". By the shape of their first token (descriptors, never the token):
+12 digits ×162 · 2 letters + 2 digits ×17 · 2 letters ×14 · 2 digits + 9 letters ×10 ·
+11 digits + 1 letter ×6 · 2 letters + 1 digit ×6 · 54 more across 27 further shapes. It is
+the same unattributed population as "Unattributed recipients" above, reached through the
+second source instead of the first.
+
+Legal-form prefixes of the 32,665 NIF-bearing 2025 rows: `B` 11,670 · `G` 6,806 ·
+`P` 6,309 · `A` 2,499 · `H` 1,591 · `F` 1,325 · `Q` 829 · `R` 582 · `E` 513 · `J` 363 ·
+`S` 128 · `N` 19 · `U` 15 · `W` 13 · `D` 2 · `C` 1. **`D`, `C`, `N` and `W` — the four
+prefixes decision D-6 left unmapped in `../storage/03-entidades.md` — are 35 of 32,665
+(0.107%) and arrive through this source too.**
+
+**Tripwire on this population: 0 of 32,665 NIFs of 2025 have the shape of a natural
+person** (DNI, NIE, K, L or M). Across all 147,701 NIF-bearing rows of every exercise,
+**one**. Stated as found-one-in-147,701; which row and which NIF are not recorded
+anywhere, because recording them would publish a natural person's NIF.
+
+**Also observed, and not in `_medido.md` §4:** `grandesbeneficiarios` publishes at least
+one **masked** `beneficiario` (interior `*`). It does not go into any fixture.
+
+#### The reconciliation works, and its unit is `ayudaEquivalente`
+
+Method: for four entities chosen by size, their `grandesbeneficiarios` rows via `nifCif`
+against **all** their concessions via `nifCif` with no date filter, grouped by the year of
+`fechaConcesion`, summing `importe` and `ayudaEquivalente` separately. Grouping year by
+year rather than 2025 alone is what separates "the amount is a different concept" from
+"the year is a different year".
+
+| entity | concessions in history | `grandesbeneficiarios` rows |
+|---|---|---|
+| `Q2866001G` CRUZ ROJA ESPAÑOLA | 5,867 | 5 |
+| `A85309219` RED ELECTRICA DE ESPAÑA SA | 9 | 4 |
+| `Q1800796C` CONSORCIO IFMIF-DONES ESPAÑA | 12 | 5 |
+| `Q2818002D` AGENCIA ESTATAL CSIC | 7,999 | 5 |
+
+Over **19 (entity, year) cells**:
+
+| claim | cells satisfying it |
+|---|---|
+| `ayudaETotal` == Σ `ayudaEquivalente` for the year | **19 of 19** |
+| `ayudaETotal` == Σ `importe` for the year | **17 of 19** |
+
+To the cent, not approximately. Both misses lean the same way:
+
+| entity | year | `ayudaETotal` | Σ `ayudaEquivalente` | Σ `importe` | difference |
+|---|---|---|---|---|---|
+| `Q2866001G` | 2023 | 154,292,520.05 | **154,292,520.05** | 154,293,935.05 | **€1,415.00** |
+| `A85309219` | 2025 | 761,946,962.65 | **761,946,962.65** | 762,211,427.56 | **€264,464.91** |
+
+Three conclusions: `ejercicio` **is** the year of `fechaConcesion`; the concept is
+**committed, not paid**, with no separate minorations to reconcile away (and no negative
+`importe` or `ayudaEquivalente` among the 13,887 records); and **the unit is
+`ayudaEquivalente`** — an outside confirmation of decision 15 and of what
+`migraciones/0007_l1_concesiones.sql` already encodes, this time from the administration's
+own aggregate.
+
+**Denominator, stated:** four entities of 32,934, 13,887 records of ~29.6M — a tiny sample
+skewed to the large. What it proves is the mechanism, not the coverage: a different
+concept would have failed in all four.
+
 ## Volumes
 
-BDNS `concesiones` by award year: 2022 `1,129,129` · 2023 `1,151,075` · 2024 `1,204,002` · 2025 `19,692,438` · 2026 YTD `6,358,753`. All-time `29,535,397`. Nothing before 2022.
+BDNS `concesiones` by award year, **as of 2026-09-11**: 2022 `1,129,129` · 2023 `1,151,075` · 2024 `1,204,002` · 2025 `19,692,438` · 2026 YTD `6,358,753`. All-time `29,535,397`. Nothing before 2022. **2025 was 19,688,482 on 2026-09-13 — see "2025 re-measured" below; none of these is a constant.**
 
-2025 by month: Jan `2,468,561` · Feb `1,584,529` · Mar `1,519,246` · Apr `766,814` · May `744,851` · Jun `830,316` · Jul `422,375` · Aug `514,429` · Sep `699,262` · Oct `861,341` · Nov `3,203,299` · Dec `6,077,415`.
+2025 by month, **as of 2026-09-11/12**: Jan `2,468,561` · Feb `1,584,529` · Mar `1,519,246` · Apr `766,814` · May `744,851` · Jun `830,316` · Jul `422,375` · Aug `514,429` · Sep `699,262` · Oct `861,341` · Nov `3,203,299` · Dec `6,077,415`. Re-measured 2026-09-13 below.
 
 2025 Q4 `10,142,055` vs 2024 Q4 `431,725` — 23x, same quarter.
 
@@ -110,7 +215,43 @@ BDNS `concesiones` by award year: 2022 `1,129,129` · 2023 `1,151,075` · 2024 `
 
 Other 2026 YTD streams: `convocatorias` 48,323 · `minimis` 227,519 · `partidospoliticos` 592 · `grandesbeneficiarios` 148,763 (all-time, as measured 2026-09-11; **148,916** measured 2026-09-13 — see "`grandesbeneficiarios`: current shape" above; the count grows, `ejercicio` still does not filter it).
 
-Sampled award-day range: **1 to 2,147,632** records. Median ~4,472.
+Sampled award-day range: **1 to 2,199,126** records. Median ~4,472.
+
+*(The top of this range read **2,147,632** — 2025-12-01 — until 2026-09-13. That figure
+is exact and stays; what was wrong was treating it as the maximum. The largest day of
+2025 is **2025-11-03, 2,199,126**, proved by bounding over the twelve month totals and by
+sweeping the only three months that could contain a larger day, day by day, with each
+month's days summing exactly to its month total — see `04-sync.md` §Pagination. Median
+over the 119 days of 2025 probed on 2026-09-13: **19,603**, min 10, and **the ten largest
+days are 69.2% of the sampled records** — which is also why a day sample cannot estimate
+this year: days 1 and 15 of each month extrapolate to 39,243,751 against a real
+19,688,482, an error of **+99.3%**.)*
+
+### 2025 re-measured 2026-09-13 — the year moved, and net downwards
+
+| month | 2026-09-13 | above (2026-09-11/12) | delta |
+|---|---|---|---|
+| 2025-01 | 2,468,555 | 2,468,561 | −6 |
+| 2025-02 | 1,584,532 | 1,584,529 | +3 |
+| 2025-03 | 1,519,250 | 1,519,246 | +4 |
+| 2025-04 | 766,823 | 766,814 | +9 |
+| 2025-05 | 744,859 | 744,851 | +8 |
+| 2025-06 | 830,331 | 830,316 | +15 |
+| 2025-07 | 422,430 | 422,375 | +55 |
+| 2025-08 | 514,444 | 514,429 | +15 |
+| 2025-09 | 699,286 | 699,262 | +24 |
+| 2025-10 | 861,236 | 861,341 | **−105** |
+| 2025-11 | 3,203,426 | 3,203,299 | +127 |
+| 2025-12 | 6,073,310 | 6,077,415 | **−4,105** |
+| **year** | **19,688,482** | 19,692,438 | **−3,956** |
+
+Ten months up, two down, **net 3,956 records lost in one or two days** on a year that
+closed nine months ago. Neither column is withdrawn: each is correct as an instant, and
+the 2026-09-13 twelve sum **exactly** to the 2026-09-13 year total, so that column is at
+least internally consistent. Honest limit: the two columns come from different sessions,
+so this is strong evidence of movement, not proof of these particular deltas. See
+`04-sync.md` §"The 2025-only seed is not settled" for the `fechaAlta` evidence, which
+does not depend on comparing two sessions.
 
 ## Publication lag (2,000 January-2026 grants)
 
@@ -126,6 +267,15 @@ Sampled award-day range: **1 to 2,147,632** records. Median ~4,472.
 Use the truncation table below as the measured source. Two mature 2025 days,
 measured the same way: **2025-07-15** min 87 · median 206 · **max 416**; **2025-12-01**
 min 147 · median 152 · max 280. The max of 416 exceeds the withdrawn figure of 221.
+
+**416 is not the maximum either. Measured 2026-09-13** over the surviving organisations
+of five 2025 days swept end to end (13,770 organisations): **max lag 562 days** — an award
+dated 2025-01-01 registered on 2026-07-17 — and 2025-12-02 took **160 of its 4,917
+organisations (3.25%) in the preceding six weeks**, eighteen of them in the month of the
+measurement. Per-day maxima: 2025-08-15 249 · **2025-01-01 562** · 2025-07-15 423 ·
+2025-06-30 424 · 2025-12-02 279. Read this as a lower bound on the tail, not as its end:
+each of these is the largest lag *found* in one day's organisations. Consequence in
+`04-sync.md` §"The 2025-only seed is not settled".
 
 **What survives:** for months old enough not to be truncated, lag is long and widely
 spread — median 111-112 days for 2026-01 and 2026-04. A forward watermark on award
@@ -184,7 +334,18 @@ Topic classification is a join against an official taxonomy, not a model output.
 
 Other large 2025 slices: agricultura/pesca 2,555,645 (PAC) · educación 1,668,750 · comercio/turismo/PYMEs 598,511 · cultura 461,317 · servicios sociales 331,614 · defensa 1,287.
 
-**L1 volume estimate:** ~7.3M records survive the transport exclusion; roughly half the remainder are individuals in other categories, so L1 lands near **3-4M rows** (to be confirmed at backfill).
+**L1 volume estimate — withdrawn 2026-09-13, its premise measured false.** It read:
+*"~7.3M records survive the transport exclusion; roughly half the remainder are
+individuals in other categories, so L1 lands near **3-4M rows** (to be confirmed at
+backfill)."* The arithmetic was fine; **"roughly half" is not** — measured outside the
+mega-days and outside `finalidad=15`, masked individuals are **2025-07-15 92.3% ·
+2025-06-30 90.1% · 2025-01-01 61.1%**, around 90%, not 50%. Its own path with the measured
+share gives 7.3M × ~10% ≈ 730k. Measured over 328,266 records of 2025 (five full days plus
+four mega-day pages), organisations — what reaches L1 — are **14,394 of 328,266 = 4.38%**,
+which extrapolates to **≈863,000** by share and **≈1,005,000** by organisations-per-day.
+**The order is ~0.9M rows, not 3-4M** — three to four times smaller. Still an estimate,
+sample and caveats in [07-layers.md](07-layers.md) §"Post-filter L1 volume"; measuring it
+for real is unit 6's third done-when clause.
 
 Also `actividades` (22 CNAE sections) · `instrumentos` (6) · `regiones` (a **list** of 30 roots, not a single NUTS tree — see `storage/04-taxonomias.md`) · `beneficiarios` (5) · `objetivos` (186) · `reglamentos` (9) · `sectores` (24).
 
@@ -196,7 +357,29 @@ Also `actividades` (22 CNAE sections) · `instrumentos` (6) · `regiones` (a **l
 
 Ordinary day, 1,891 records: **48.7% organisations, 51.3% individuals**. Org NIF prefixes: B 330, G 264, P 241, A 37, F 18, Q 14.
 
-Mega-day 2025-12-01: `finalidad=15` = 2,013,406 records, **100% individuals**, median **€88.50** — the Canarias/Baleares/Ceuta/Melilla resident air-travel discount.
+Mega-day 2025-12-01 — **the second largest day of 2025, not the largest** (2025-11-03 is
+2,199,126; see Volumes above): `finalidad=15` = 2,013,406 records, **100% individuals**,
+median **€88.50** — the Canarias/Baleares/Ceuta/Melilla resident air-travel discount.
+
+**A mega-day is almost entirely masked individuals, and the share rises with page depth.**
+Measured 2026-09-13 over 40,000 records, four pages of 10,000:
+
+| day | page | masked individuals | organisations |
+|---|---|---|---|
+| 2025-11-03 | 0 | 9,663 (96.63%) | **337** |
+| 2025-11-03 | 100 | 9,990 (99.90%) | **10** |
+| 2025-12-01 | 0 | 9,724 (97.24%) | **276** |
+| 2025-12-01 | 100 | 9,999 (99.99%) | **1** |
+
+**39,376 of 40,000 (98.44%) are masked individuals.** Two consequences. Any statement of
+the form "the store would hold roughly N rows for this day" cannot be derived from the
+non-`finalidad=15` remainder: for 2025-12-01 that remainder is 134,226 records, while
+the measured organisation share of the day — **277 of 20,000 sampled = 1.385%** — puts
+the store nearer **~30,000**. And a fixture cut from a mega-day is 96.6% to 99.99% natural
+persons by construction, so "substitute fabricated records for the individuals" means
+fabricating almost the whole file; a page-0 cut also over-represents organisations by
+about 34x against a page from the middle, so a cut has to declare whether it exists to
+exercise the load or the scope filter.
 
 Masking check: 2,622 records over six days, **zero** masked records with organisation-like names in BDNS. In BOE, `Supeim, S.L.` carries `****6112*`. This proves "masked implies natural person"; it does not prove the converse, which is false — see `05-scope-rules.md` and "Unattributed recipients (BDNS, no extractable NIF)" above (29 unmasked foreign natural persons, measured 2026-09-13).
 
@@ -218,9 +401,28 @@ Masking check: 2,622 records over six days, **zero** masked records with organis
 
 ## API query limits
 
-`finalidad=15` over the full 2025 year **failed five attempts at a 300-second timeout** — not slow, unanswerable. The same count succeeds month by month.
+`finalidad=15` over the full 2025 year **failed five attempts at a 300-second timeout** — not slow, unanswerable. The same count succeeds month by month. **That sentence stands as measured; what has to be corrected is what it was read to mean.**
 
-Year-scope aggregates are unreliable. Day-scoped queries are not. Every aggregate must be computed from our own store, never asked of the API at query time.
+Re-measured 2026-09-13 with the project's own client, and re-probed twice by the
+coordinator:
+
+| count | result |
+|---|---|
+| each of the 12 months of 2025, unfiltered | **all 12 answer**, 0.08 – 1.51 s |
+| **2025 entire, unfiltered** | **answers: 19,688,482**, 2.52 s (coordinator: 5.68 s, 6.55 s) |
+| **2025 entire, `finalidad=15`** | **fails** — 60.2 s per attempt, ReadTimeout at 181.7 s over three retries |
+
+So: an **unfiltered** wide-range count answers, and quickly. What is unanswerable is the
+**filtered** year-scope aggregate. And it does not fail as a timeout — it comes back HTTP
+200 with valid JSON `{"codigo":"ERR_MANTENIMIENTO_BBDD",...}`, a fifth failure mode
+described in [02-api-bdns.md](02-api-bdns.md).
+
+Fetching **rows** over a wide range remains unmeasured and out of bounds; these are
+counts, not paginations. What changes is that the year total and each month total are one
+cheap request each, so a backfill has a measured baseline to reconcile against instead of
+an estimate — the one thing that stops a broken sweep's zero from reading as clean.
+
+Year-scope **filtered** aggregates are unreliable. Day-scoped queries are not. Every aggregate must be computed from our own store, never asked of the API at query time.
 
 ## Payer identity
 

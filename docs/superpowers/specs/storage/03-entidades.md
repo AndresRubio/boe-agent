@@ -107,6 +107,13 @@ extractable NIF, out of 29,413 surviving organisations and 205,485 records recei
 
 `N` + `W` + `D` + `C` together: 26 of 29,215 (0.089%), €393,937.84 (0.037%).
 
+**Confirmed on a second, independent population, 2026-09-13** (unit 6): the 32,665
+NIF-bearing rows of `grandesbeneficiarios` for `ejercicio=2025` carry `N` 19 · `W` 13 ·
+`D` 2 · `C` 1 — **35 of 32,665 (0.107%)**. So the four unmapped prefixes are not an
+artifact of the 12-day `concesiones` sample: they arrive through the aggregate endpoint
+too, at a comparable rate. Full prefix distribution of that population in
+`../ingestion/08-measurements.md`.
+
 Four consequences, one of them new:
 
 1. **`Q` cannot classify Cruz Roja.** It shares the prefix with SEGURIDAD SOCIAL and a state school. "Q = NGO" would count ministries as NGOs; "Q = public body" would classify Cruz Roja as government.
@@ -193,7 +200,17 @@ name matching is untouched.
 **Scale, with denominators** (12-day aggregate sample, measured 2026-09-13 — see
 `../ingestion/08-measurements.md`): BDNS records with no extractable NIF are **198 of 29,413
 organisations (0.673%)**, **0.096% of the 205,485 records received**; 80 distinct
-`beneficiario` strings. This is overwhelmingly **Spanish public spending abroad** —
+`beneficiario` strings.
+
+**Re-measured on 2025-only population, including a mega-day (2026-09-13, unit 6).** The
+12-day sample above spans 2023-2026 and contains **no mega-day**, which was an explicit
+open question. Redone over 2025 alone — five days swept end to end plus four pages of
+10,000 from the two mega-days — the quota holds, slightly lower: **80 of 14,394
+organisations (0.556%)**, and **2 of 624 (0.321%) within the mega-day pages**
+specifically. It varies a lot by day (0/61 · 0.32% · 0.15% · 0.077% · **1.34%** on
+2025-12-02), so no single day fixes it, and 624 organisations is a small window on a
+2.2M-record day. The tripwire agrees on this population too: **0 of 14,394** NIFs have
+the shape of a natural person. This is overwhelmingly **Spanish public spending abroad** —
 development cooperation, emigrant associations, Spanish centres overseas — identified by a
 foreign id (an airline, international bodies, German *Vereinsregister* numbers, Spanish
 consular registry numbers), not data noise. **29 of these 198 (0.099% of organisations,

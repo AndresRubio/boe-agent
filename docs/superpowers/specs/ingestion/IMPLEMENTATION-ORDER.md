@@ -69,7 +69,44 @@ Spec: [05](05-scope-rules.md)
 
 ### 6. 2025 BDNS backfill
 Run units 2-5 across all of 2025. Mega-days are the load test.
-**Done when:** per-entity totals reconcile against `grandesbeneficiarios`; 2025-12-01 completes; L1 volume measured and recorded.
+**Done when:**
+1. per-entity totals reconcile against `grandesbeneficiarios` **summing
+   `ayuda_equivalente`** — the column is named on purpose, see below — and the
+   reconciliation **publishes its coverage with a denominator**, not a bare verdict;
+2. **the largest day of the range, measured, completes.** Today that day is
+   **2025-11-03** — 2,199,126 records, 220 pages at `pageSize=10000`, measured
+   2026-09-13. Re-measure it rather than trusting this number: the largest day moves
+   because the year moves (see `04-sync.md` "The 2025-only seed is not settled");
+3. L1 volume measured and recorded — **the 3-4M row estimate in `08-measurements.md`
+   is refuted**, the measured order is ~0.9M (`07-layers.md` §Sizing);
+4. the sweep can state which days of the range were **never attempted**, and an
+   incomplete range does not exit 0.
+
+> **Two of the three original clauses were wrong, and measurement is what showed it
+> (2026-09-13).** The criterion read: *"per-entity totals reconcile against
+> `grandesbeneficiarios`; 2025-12-01 completes; L1 volume measured and recorded."*
+>
+> - **"2025-12-01 completes"** named the **second** largest day of 2025. 2025-12-01
+>   is 2,147,632 records — that figure was, and still is, exactly right, which is why
+>   nobody caught it — but **2025-11-03 is 2,199,126**, 51,494 more. Proved by
+>   bounding: a day can only beat 2,147,632 if its month does, only three months of
+>   2025 do (Jan 2,468,555 · Nov 3,203,426 · Dec 6,073,310), and all three were swept
+>   day by day — 92 days, zero failures, each month's days summing exactly to the
+>   month total. A backfill that completed 2025-12-01 and fell over on 2025-11-03
+>   would have satisfied this criterion **literally while the property it protects —
+>   the system survives the hardest day of the year — failed**. The house defect, in
+>   the acceptance criterion itself.
+> - **"per-entity totals reconcile"** named no column. Measured over 19 (entity, year)
+>   cells across 4 entities: `ayudaETotal` equals the sum of `ayudaEquivalente` in
+>   **19 of 19**, to the cent, and the sum of `importe` in only **17 of 19**. The two
+>   that diverge do so by €1,415.00 on €154M and €264,464.91 on €762M — small enough,
+>   and patternless enough, to read as "source rounding" for months. `migraciones/0007`
+>   already chooses the right column; the criterion is what someone implements.
+> - **"L1 volume measured"** was correct and stands.
+>
+> Clause 4 is new: without it the first three are unfalsifiable, because a sweep that
+> skipped days in silence can satisfy all three.
+
 Spec: [04](04-sync.md) · [07](07-layers.md)
 
 ### 7. BOE discovery and fetch

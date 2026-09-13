@@ -115,7 +115,18 @@ real contract awards — `Supeim, S.L.` is a limited company carrying the masked
 `****6112*` — and would withhold spending the state publishes by law.
 
 **Per-day discard counts are recorded**, so coverage is stated rather than silent:
-*"of 2,147,632 records on 2025-12-01, 2,013,406 were individual beneficiaries excluded by scope."*
+*"of 2,147,632 records on 2025-12-01, N were individual beneficiaries excluded by scope."*
+
+**The worked example here used to fill that N with 2,013,406, and that is the wrong
+number** — corrected 2026-09-13. 2,013,406 is the `finalidad=15` count for the day
+(`08-measurements.md`), which is **not** the count of records the scope rule discards:
+the rule drops every `beneficiario` beginning `*`, in every `finalidad`. Measured over
+20,000 records of that day (pages 0 and 100 at `pageSize=10000`), **98.615% are masked
+individuals** — 277 organisations in 20,000 — which puts the day's real discard around
+**2,118,000**, not 2,013,406, and the surviving rows around **30,000**, not the 134,226
+that the non-transport remainder suggests. The example understated the discard by about
+105,000 records and overstated what survives by about 4x. The shape of the sentence was
+right; the arithmetic behind it silently equated "individual" with "transport subsidy".
 
 > **Consequence that must appear in the UI:** the headline is never "total 2025 grants". It is "total 2025 grants **to organisations**", with the excluded individual total published beside it.
 

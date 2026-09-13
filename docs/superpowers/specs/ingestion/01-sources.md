@@ -30,13 +30,23 @@ They join only through the entity dimension — and that join pays: **10% of sam
 | BDNS `concesiones` | **2022** | nothing earlier exists |
 | BOE 5A | **>=1960** | current form scheme only from **2018** (LCSP 9/2017) |
 
-BDNS by award year: 2022 `1,129,129` · 2023 `1,151,075` · 2024 `1,204,002` · 2025 `19,692,438` · 2026 YTD `6,358,753`. Sum = `29,535,397` = all-time total.
+BDNS by award year, **measured 2026-09-11**: 2022 `1,129,129` · 2023 `1,151,075` · 2024 `1,204,002` · 2025 `19,692,438` · 2026 YTD `6,358,753`. Sum = `29,535,397` = all-time total. *(2025 measured **19,688,482** on 2026-09-13 — these are instants, not constants; see `08-measurements.md` §"2025 re-measured".)*
 
 > **The 2024 -> 2025 jump is a change in publication coverage, not in spending.** 2025 Q4 = 10,142,055 vs 2024 Q4 = 431,725 — 23x in the same quarter. December 2025 alone is 5x the whole of 2024. Cross-year comparison over that boundary is invalid; 2022–2024 are **under-covered**, not smaller.
 
 ## Seed window
 
-**2025 only**, both sources. It is the only complete, settled year on the current regime: maximum observed publication lag is 221 days and 2025 closed 254 days ago.
+**2025 only**, both sources. It is the only complete year on the current regime.
+
+**It is not a *settled* year, and this sentence said it was.** It read: *"It is the only
+complete, settled year on the current regime: maximum observed publication lag is 221 days
+and 2025 closed 254 days ago."* Both halves fail. The 221-day maximum was **withdrawn
+2026-09-12** as unreproducible (`08-measurements.md`); the largest lag measured since is
+**562 days** — an award dated 2025-01-01 registered 2026-07-17 — which is longer than 2025
+has been closed. And the year still moves in both directions: 2025-12-02 took 3.25% of its
+organisations in the six weeks before 2026-09-13, while the year as a whole **lost 3,956
+records net** over one or two days around that date. The seed is a complete year that is
+still being corrected, which is a reason for the count ledger, not against the seed.
 
 The corpus is an expandable day-partitioned window — extending to 2026 forward and 2022/2018 backward is adding days to the register, not a redesign.
 

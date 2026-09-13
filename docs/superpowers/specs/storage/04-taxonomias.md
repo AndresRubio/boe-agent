@@ -2,7 +2,7 @@
 
 ## Grants: `finalidad`
 
-21 policy areas matching the PGE spending categories. **100% coverage, verified on both entities** — 2026 convocatorias (coded sum equals total, both "unknown" buckets empty) and 2025 concesiones (19,692,438 of 19,692,438, **0 uncoded**), including concessions under calls published years earlier.
+21 policy areas matching the PGE spending categories. **100% coverage, verified on both entities** — 2026 convocatorias (coded sum equals total, both "unknown" buckets empty) and 2025 concesiones (19,692,438 of 19,692,438 **as measured 2026-09-11**, **0 uncoded**), including concessions under calls published years earlier. *(The denominator is an instant: 2025 measured 19,688,482 on 2026-09-13. The coverage claim is 100% of whatever the year holds when it is asked, which is why the invariant is a ratio and not a row count.)*
 
 Stored **denormalised** on the grant row rather than joined at query time, because the API cannot answer year-scope aggregates: `finalidad=15` over 2025 failed five attempts at a 300-second timeout. Aggregation has to live in our store.
 
