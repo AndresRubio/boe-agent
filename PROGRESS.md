@@ -2215,8 +2215,15 @@ and ICU `es-ES`: SQL's `ORDER BY` gives two answers, `nombre_preferido` gives on
 - **The curated list costs what the heuristic did not**: on a new day the lexical
   heuristic resolved 144 of 144 and the curated list resolves 0 of 144. All of it
   goes to whoever recaptures. Written into `tests/fixtures/README.md` with its number.
-- **Still deferred**: the `concesion (fecha_concesion)` index (measured
-  unnecessary here with `EXPLAIN`) and the `sin_observacion_vigente` fix, both to `0009`.
+- **Still deferred**: the `sin_observacion_vigente` fix, to `0009`.
+  *(This line also said the `concesion (fecha_concesion)` index was "measured
+  unnecessary here with `EXPLAIN`" and deferred to `0009`. **Superseded 2026-09-13
+  by owner decision O6-1**: the index now lives inside `0007`. The original
+  measurement was real but its population was 2,739 rows and it travelled without
+  it; unit 6 takes `concesion` to ~1M. Re-measured on 985,755 rows shaped like real
+  2025, the median window goes from 72.5 ms / 54,735 pages to 1.17 ms / 51. A figure
+  that was correct and stopped being correct when the population changed, published
+  without its population — the house defect inside a measurement.)*
 - **`0007` and `0008` are applied to no database.** That is what allowed both to be
   edited in place.
 

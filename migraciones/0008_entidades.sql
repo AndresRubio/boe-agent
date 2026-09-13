@@ -320,13 +320,26 @@
 -- me borres"), así que vive donde puede vivir: en la proyección, y
 -- anotado aquí.
 --
--- (d) **Sin el índice sobre `concesion (fecha_concesion)`.** Había dos
--- items diferidos de la unidad 4 apuntando los dos a un futuro `0008`
--- (`_costuras.md` §8). Éste entra sólo si la proyección lo necesita y ese
--- "necesita" está medido con `EXPLAIN`; esta tarea es el esquema y no
--- tiene ninguna consulta que medir, así que **sigue diferido**. El
--- arreglo de `sin_observacion_vigente` tampoco entra: es asunto de la
--- unidad 4 y mezclarlo haría esta migración irrevisable. Va a `0009`.
+-- (d) **Sin el índice sobre `concesion (fecha_concesion)`, y ya no por
+-- estar diferido.** DEROGADO el 2026-09-13 por la decisión O6-1 del
+-- propietario: el índice **ya existe, dentro de `0007`**, como
+-- `concesion_fecha_concesion_actual_idx`. Este párrafo decía que "sigue
+-- diferido" y que "va a `0009`", y las dos cosas son falsas desde esa
+-- fecha; se corrige aquí y no se borra porque `0008` tampoco se ha
+-- aplicado nunca a ninguna base y el comentario forma parte de su
+-- checksum.
+--
+-- El razonamiento original era correcto y su conclusión dejó de serlo al
+-- cambiar la población: el "necesita" se midió con `EXPLAIN` sobre 2.739
+-- filas, y la unidad 6 lleva `concesion` a ~1 M. Medido sobre 985.755
+-- filas con la forma real de 2025, la ventana mediana pasa de 72,5 ms y
+-- 54.735 páginas a 1,17 ms y 51. Una cifra correcta que deja de serlo al
+-- cambiar el denominador, publicada sin el denominador: el defecto de la
+-- casa dentro de una medición.
+--
+-- El arreglo de `sin_observacion_vigente` **sí sigue diferido**: es
+-- asunto de la unidad 4 y mezclarlo haría esta migración irrevisable. Va
+-- a `0009`, que ahora tiene un candidato menos.
 --
 -- (e) **Sin CHECK que rechace un NIF con forma de DNI o de NIE.** Hay que
 -- decirlo explícitamente porque las restricciones globales de la unidad
