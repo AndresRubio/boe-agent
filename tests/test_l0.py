@@ -2278,3 +2278,49 @@ class TestReanudarUnDiaInterrumpido:
         assert cobertura(conn, ventana=VENTANA) == cobertura_esperada(
             registros, paginas=3, page_size=200
         )
+
+    def test_una_pagina_rezagada_en_medio_del_prefijo_no_se_reanuda(self, conn):
+        """Una página del prefijo declara un total viejo, y las de su
+        alrededor el de hoy.
+
+        Es el estado que L0 admite por ser append-only y no caducar nada:
+        la última observación de la página 1 se quedó declarando 700
+        mientras la 0 y la 2 declaran 800. **Sólo se cura volviéndosela a
+        pedir**, y reanudar es exactamente no volver a pedirla: la
+        reanudación seguiría desde la página 3, la rezagada se quedaría
+        donde está y `cobertura` vería dos totales conviviendo para
+        siempre -- el modo no convergente que el re-paginado entero sí
+        deshace.
+
+        Ninguna de las otras condiciones lo ve: el prefijo es contiguo,
+        tiene tres páginas y lo almacenado (600) no llega al total (800),
+        que es la firma exacta de un día interrumpido."""
+        dia = dia_de(800)
+        for numero, declarado in ((0, 800), (1, 700), (2, 800)):
+            contenido = servidor_concesiones.sobre(
+                dia, pagina=numero, page_size=200
+            )["content"]
+            supervivientes, descartados = bdns.filtrar_personas_fisicas(contenido)
+            _guardar(
+                conn,
+                supervivientes,
+                pagina=numero,
+                descartados=descartados,
+                page_size=200,
+                total_elements=declarado,
+            )
+
+        pedidas: list = []
+        with cliente_con(
+            servidor_concesiones.servidor(dia, pedidas=pedidas)
+        ) as cliente:
+            resumen = ingerir_dia(
+                conn, cliente, servidor_concesiones.DIA, page_size=200
+            )
+
+        assert sorted({p for p, _ in pedidas}) == [0, 1, 2, 3]
+        assert resumen["desde_pagina"] == 0
+        # La rezagada se ha vuelto a pedir, así que el día vuelve a cuadrar.
+        assert cobertura(conn, ventana=VENTANA) == cobertura_esperada(
+            dia, paginas=4, page_size=200
+        )

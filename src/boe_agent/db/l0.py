@@ -620,16 +620,32 @@ def _reanudacion_almacenada(
        -- lo almacenado no llega al total que declara --, y sin esta
        condición ese día pedía su única página dos veces. Reanudar lo que
        no ahorra nada sólo puede costar.
-    1. **El recorte vigente es de este `page_size`.** La página 3 a 200 y
-       la 3 a 10000 son recortes distintos de la fuente, no versiones. Se
-       mira el `page_size` de la observación más reciente, la misma regla
-       que `_recorte_vigente`, para no revivir una partición abandonada.
+    1. **Sólo cuenta el `page_size` con el que se va a pedir.** La página
+       3 a 200 y la 3 a 10000 son recortes distintos de la fuente, no
+       versiones, así que la consulta filtra por el `page_size` de esta
+       llamada y no mira los demás. Una versión anterior comprobaba
+       además que ése fuera el `page_size` de la observación más reciente
+       de la ventana --la regla de `_recorte_vigente`--, y se quitó
+       porque **ninguna mutación la mató**: completar el prefijo de otra
+       partición la deja completa y cuadrando igual, así que la
+       comprobación sólo costaba una consulta y una petición de más. Una
+       guarda que ningún test puede ejercitar es lo que este proyecto no
+       se puede permitir.
     2. **El prefijo es contiguo desde la 0.** Un recorrido interrumpido
        deja exactamente eso, porque `guardar_pagina` confirma en orden;
        un hueco significa que pasó otra cosa, y la respuesta a "no sé cómo
        llegó esto aquí" no puede ser saltárselo.
     3. **Todas declaran el mismo `total_elements`.** Si no, ya conviven
-       dos estados de la fuente y no hay nada coherente que continuar.
+       dos estados de la fuente y no hay nada coherente que continuar. Lo
+       que esta condición protege, y que no es evidente: una página del
+       prefijo cuya última observación declara un total viejo **sólo se
+       cura si alguien se la vuelve a pedir**, y una reanudación es
+       precisamente no volver a pedirla. Sin esta condición, una ventana
+       con una página rezagada en medio se reanudaría desde el final, la
+       rezagada se quedaría donde está y `cobertura` vería dos totales
+       conviviendo para siempre -- justo el estado no convergente que el
+       re-paginado entero sí deshace. Lo fija
+       `test_una_pagina_rezagada_en_medio_del_prefijo_no_se_reanuda`.
     4. **Lo almacenado no llega al total declarado.** Es la firma de un
        día interrumpido. Una ventana que ya suma su total no está a
        medias: o está bien, o está vieja, y las dos se resuelven
@@ -644,18 +660,6 @@ def _reanudacion_almacenada(
 
     La transacción es del llamante: esto lee y no cierra nada."""
     with conn.cursor() as cur:
-        cur.execute(
-            sql.SQL(
-                "SELECT page_size FROM {t} "
-                "WHERE fuente = %s AND endpoint = %s AND ventana = %s "
-                "ORDER BY fetched_at DESC, id DESC LIMIT 1"
-            ).format(t=sql.Identifier(TABLA)),
-            (fuente, endpoint, ventana),
-        )
-        fila = cur.fetchone()
-        if fila is None or fila[0] != page_size:
-            return None
-
         columnas = sql.SQL(", ").join(
             sql.Identifier(c) for c in _FilaDePrefijo._fields
         )
