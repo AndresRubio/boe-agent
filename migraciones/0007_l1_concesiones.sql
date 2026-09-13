@@ -374,6 +374,83 @@ CREATE TABLE concesion (
 -- expresar el `WHERE`.
 CREATE UNIQUE INDEX concesion_id_actual_idx ON concesion (id) WHERE valid_to IS NULL;
 
+-- El índice que sirve al paso de lápidas, y lo único que la unidad 6 añade
+-- a este fichero (decisión O6-1 del propietario, 2026-09-13). La consulta,
+-- en `db/l1.py`, dentro de `guardar_concesiones`:
+--
+--     SELECT version_id FROM concesion
+--      WHERE fecha_concesion = %s AND valid_to IS NULL AND id <> ALL(%s)
+--
+-- Corre UNA VEZ POR VENTANA, siempre: 365 veces en un backfill de año. Las
+-- otras tres consultas de esta tabla que van por ventana -- el `count(*)` de
+-- la guarda de merma, el `EXISTS` de `LoteVacio` y `leer_ventana` -- llevan
+-- ese mismo par de condiciones, así que este índice sirve a las cuatro.
+--
+-- POR QUÉ ENTRA AQUÍ Y NO EN UN `0009`. Porque este fichero todavía no se ha
+-- aplicado a ninguna base. `aplicar()` es lo primero que hace cada `_main`, y
+-- el checksum de una migración es el sha256 del fichero ENTERO, comentarios
+-- incluidos (`db/migraciones.py`): el primer comando de backfill congela este
+-- fichero para siempre, antes de la primera petición HTTP. Mientras siga sin
+-- aplicarse, plegar el índice aquí es gratis; después, imposible.
+--
+-- Eso DEROGA el apartado (d) de la cabecera de `0008`, que dice que este
+-- índice "sigue diferido" y que "va a `0009`". Se dice aquí, donde el índice
+-- existe, y no allí: `0008` es de otra unidad y esta tarea no lo toca. Quien
+-- lea aquel apartado tiene que leer también éste.
+--
+-- LA MEDICIÓN QUE ELIGIÓ ESTA FORMA, CON SU DENOMINADOR. El índice se difirió
+-- en la unidad 4 con un `Seq Scan` de 1,4 ms sobre 2.739 filas, y esa cifra
+-- viajó a `PROGRESS.md` como "measured unnecessary with EXPLAIN" SIN la
+-- población sobre la que valía -- una cifra correcta que deja de serlo al
+-- cambiar la población. El backfill de 2025 lleva esta tabla a ~0,86-1,0 M
+-- filas (`_medido.md` §7.3 de la unidad 6: 14.394 organizaciones sobre
+-- 328.266 registros recibidos = 4,38 %, extrapolado a los 19.688.482 de
+-- 2025). Vuelto a medir sobre 985.755 filas fabricadas repartidas en 365 días
+-- con la forma medida del año -- mediana 841 filas/día, p90 4.523, mega-día
+-- 2025-11-03 con 219.912 --, `EXPLAIN (ANALYZE, BUFFERS)` de la consulta de
+-- arriba, tabla de 428 MB:
+--
+--     ventana                     sin índice           con este índice
+--     mediana    841  (0,085 %)    72,5 ms  54.735 buf    1,17 ms     51 buf
+--     p90      4.523  (0,459 %)   134,3 ms  54.741 buf   30,7 ms     259 buf
+--     mega   219.912  (22,309 %) 1.772,0 ms 54.741 buf 1.203,0 ms  12.413 buf
+--
+-- El día mediano -- el caso de 364 de los 365 -- deja de recorrer la tabla
+-- entera y lee 51 páginas: 62 veces menos reloj. El mega-día mejora poco en
+-- reloj porque allí manda el `id <> ALL(...)` sobre la lista entera de ids
+-- vistos y no el barrido, pero aun así lee 4,4 veces menos.
+--
+-- Y POR QUÉ ESTA FORMA Y NO OTRA, medidas las cuatro sobre esa población:
+--
+--   * `(fecha_concesion, id)`: 30 MB frente a 5,1 MB y no mejora nada --
+--     `id <> ALL(array)` es una negación, no es condición de índice, y `id`
+--     en la clave no filtra ni una fila. En el mega-día sale PEOR
+--     (1.371,4 ms frente a 1.203,0).
+--   * `(fecha_concesion, id) INCLUDE (version_id)`: 38 MB, y compra un
+--     `Index Only Scan` con `Heap Fetches: 0`... medido después de un
+--     `VACUUM`. El paso de lápidas corre DENTRO de la transacción que acaba
+--     de escribir la ventana, con el mapa de visibilidad sucio. Medido así,
+--     sobre una ventana de 841 filas recién escrita y sin commit por medio:
+--     `Heap Fetches: 841` y 55 páginas, frente a `Heap Fetches: 0` y 8
+--     páginas de la misma ventana tras un `VACUUM`. Lo que el `INCLUDE`
+--     compra se evapora exactamente donde esta consulta corre, y cuesta
+--     siete veces el tamaño.
+--   * `(fecha_concesion)` sin el `WHERE`: idéntico a éste mientras no haya
+--     versiones cerradas -- que es como nace la tabla, así que la primera
+--     medición no los distinguía. Repetida con el 25 % de versiones cerradas
+--     que una tabla versionada acumula: 6.792 kB frente a 5.112 kB, y el
+--     completo se trae 248 filas cerradas para descartarlas en el `Filter`
+--     donde el parcial descarta 37. La diferencia crece con la historia.
+--
+-- Así que la forma es la mínima que sirve al filtro, y el `WHERE valid_to IS
+-- NULL` es además el patrón de la casa: los ocho índices de `0002` y el de
+-- arriba lo llevan los nueve, porque toda consulta a una tabla versionada de
+-- este proyecto pregunta por lo vigente. (`0008` no cuenta aquí: sus tablas
+-- no llevan `valid_to` -- la dimensión de entidades es recomputable, no
+-- versionada -- y por eso no declara ningún índice parcial.)
+CREATE INDEX concesion_fecha_concesion_actual_idx
+  ON concesion (fecha_concesion) WHERE valid_to IS NULL;
+
 -- `cuarentena`: registros que la normalización no pudo completar. Guarda
 -- la REFERENCIA a la observación de L0 (fuente, endpoint, ventana,
 -- page_size, página, fetched_at, posición dentro del `contenido` de esa

@@ -2462,14 +2462,28 @@ class TestCompletitudClasificacion:
             conn, "concesion"
         ) | self._restricciones_e_indices_de(conn, "cuarentena")
 
-        clasificadas = l1.RESTRICCIONES_DE_LA_FUENTE | l1.RESTRICCIONES_DE_ESTE_CODIGO
+        clasificadas = (
+            l1.RESTRICCIONES_DE_LA_FUENTE
+            | l1.RESTRICCIONES_DE_ESTE_CODIGO
+            | l1.INDICES_QUE_NO_RESTRINGEN
+        )
 
         assert catalogo - clasificadas == set()
         assert clasificadas - catalogo == set()
 
-    def test_los_dos_conjuntos_son_disjuntos(self):
+    def test_los_tres_conjuntos_son_disjuntos(self):
+        # El tercero lo añade la unidad 6 (O6-1) junto con el índice sobre
+        # `fecha_concesion`: un índice no único no puede violarse, así que
+        # decir de él que "sólo puede saltar por un fallo de este código"
+        # sería afirmar algo que no puede pasar. Ver su comentario en `l1`.
         assert (
             l1.RESTRICCIONES_DE_LA_FUENTE & l1.RESTRICCIONES_DE_ESTE_CODIGO == frozenset()
+        )
+        assert (
+            l1.RESTRICCIONES_DE_LA_FUENTE & l1.INDICES_QUE_NO_RESTRINGEN == frozenset()
+        )
+        assert (
+            l1.RESTRICCIONES_DE_ESTE_CODIGO & l1.INDICES_QUE_NO_RESTRINGEN == frozenset()
         )
 
 

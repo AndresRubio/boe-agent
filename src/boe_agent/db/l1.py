@@ -339,6 +339,30 @@ RESTRICCIONES_DE_ESTE_CODIGO = frozenset(
     }
 )
 
+#: Los índices de estas dos tablas que **no restringen nada**: no son únicos,
+#: así que ninguna escritura puede violarlos, ninguna excepción puede traer su
+#: nombre y `_traducir` no los verá jamás. Existen por velocidad.
+#:
+#: El conjunto existe porque la red de completitud
+#: (`TestCompletitudClasificacion`) le pregunta a `pg_index` además de a
+#: `pg_constraint`, y con razón: esa ampliación es lo que hizo que
+#: `concesion_id_actual_idx` -- un índice que SÍ restringe, y que sostiene la
+#: pieza central de este módulo -- dejara de quedarse fuera de la red. Pero la
+#: misma pregunta trae también los índices que sólo aceleran, y meter uno de
+#: ésos en `RESTRICCIONES_DE_ESTE_CODIGO` afirmaría de él algo falso: que una
+#: violación suya significa un fallo nuestro. No puede haber violación. Se
+#: clasifican, que es lo que la red exige, en el cajón que dice la verdad
+#: sobre ellos -- y quien añada un índice único tiene que ponerlo en el otro,
+#: o la tanda se pone roja igual.
+INDICES_QUE_NO_RESTRINGEN = frozenset(
+    {
+        # Unidad 6, O6-1: el índice que sirve al filtro por ventana del paso
+        # de lápidas. Ver `migraciones/0007_l1_concesiones.sql`, donde vive su
+        # medición con denominador.
+        "concesion_fecha_concesion_actual_idx",
+    }
+)
+
 #: PostgreSQL no admite el byte `NUL` en una columna `text`, y psycopg lo
 #: rechaza con `DataError` -- que **no** es `IntegrityError`, así que no
 #: pasa por `_traducir`, y **no** es una restricción, así que ningún test

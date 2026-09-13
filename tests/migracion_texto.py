@@ -238,3 +238,34 @@ def constraints_que_mencionan(sql: str, caracter: str) -> set[str]:
         if _menciona(limpio[coincidencia.end() : fin]):
             encontradas.add(coincidencia.group(1))
     return encontradas
+
+
+def indices_sobre(tabla: str, columna: str) -> dict[str, str]:
+    """Nombre del índice -> fichero que lo declara, de los índices que
+    `migraciones/` crea sobre `tabla` con `columna` en su lista de columnas.
+
+    Existe por la misma razón que el resto del módulo, y con una trampa
+    concreta que la motiva: **los comentarios de este proyecto nombran
+    índices que no existen**. `0008` razona en prosa, en su apartado (d),
+    sobre *"el índice sobre `concesion (fecha_concesion)`"* justo para
+    decir que **no** lo crea; un barrido sobre el texto crudo lo contaría
+    como si lo declarase, y la atadura que vigila en qué migración vive el
+    índice quedaría verde apuntando al fichero equivocado. `sin_comentarios`
+    es lo que lo evita, y por eso esto vive aquí y no copiado en un test.
+
+    La lista de columnas se recorta hasta el paréntesis que la cierra, así
+    que un `INCLUDE (...)` o un `WHERE ...` posteriores no entran en la
+    comparación: lo que se pregunta es por qué columnas *indexa*.
+    """
+    patron = re.compile(
+        rf"CREATE\s+(?:UNIQUE\s+)?INDEX\s+(\w+)\s+ON\s+{re.escape(tabla)}\s*"
+        rf"\(([^)]*)\)[^;]*;",
+        re.IGNORECASE,
+    )
+    encontrados = {}
+    for sql_file in sorted((RAIZ / "migraciones").glob("*.sql")):
+        limpio = sin_comentarios(sql_file.read_text(encoding="utf-8"))
+        for nombre, columnas in patron.findall(limpio):
+            if re.search(rf"\b{re.escape(columna)}\b", columnas):
+                encontrados[nombre] = sql_file.name
+    return encontrados
