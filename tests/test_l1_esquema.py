@@ -30,10 +30,12 @@ correcciones de comentarios en la migración (N1-N6), sin cambios de
 comportamiento; ver `tarea-1-report.md` para el detalle."""
 
 import re
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import psycopg
 import pytest
+
+from migracion_texto import indices_sobre
 
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 
@@ -1006,6 +1008,11 @@ class TestCompletitudRestricciones:
             # El índice único parcial (R1): no es una restricción de tabla
             # (`pg_constraint` no lo ve), pero sí un índice sobre la tabla.
             "concesion_id_actual_idx",
+            # El índice que sirve al paso de lápidas (unidad 6, O6-1). Aquí
+            # es donde se fija su NOMBRE; que sirva de verdad al filtro por
+            # ventana lo vigila `TestElIndiceQueSirveAlPasoDeLapidas`, y en
+            # qué migración vive, `TestDondeViveElIndiceDeFechaConcesion`.
+            "concesion_fecha_concesion_actual_idx",
             "concesion_hash_es_sha256_hex",
             "concesion_fila_hash_es_sha256_hex",
             "concesion_vigencia_coherente",
@@ -1134,3 +1141,252 @@ class TestColumnasNotNull:
         }
         # Las 3 nullable a propósito: id_origen, parcial, resuelta_en.
         # 12 + 3 = las 15 columnas de la tabla.
+
+
+# --- El índice que sirve al paso de lápidas (unidad 6, tarea 3) ---------------
+
+#: La consulta de `db/l1.py:1508-1514`, literal salvo el nombre de la tabla,
+#: que allí se interpola con `sql.Identifier`. Corre **una vez por ventana,
+#: siempre** -- 365 veces en un backfill de año --, así que es la consulta
+#: cuyo plan decide si `concesion` necesita un índice sobre `fecha_concesion`.
+#: Se copia aquí a propósito: si alguien cambia la forma del filtro allí, este
+#: test sigue midiendo la forma vieja y hay que venir a actualizarlo -- que es
+#: justamente cuando toca volver a medir el índice.
+CONSULTA_DE_LAPIDAS = (
+    "SELECT version_id FROM concesion "
+    "WHERE fecha_concesion = %s AND valid_to IS NULL AND id <> ALL(%s)"
+)
+
+#: La población fabricada de este test, y su denominador, que es lo que la
+#: hace significar algo. Medido en la unidad 6 (`_medido.md` §7.3): L1 de 2025
+#: son ~0,86-1,0 M filas repartidas en 365 días con mediana ~841 filas/día,
+#: es decir **el 0,085 % de la tabla por ventana**. Aquí se modela a escala:
+#: 365 días de 140 filas = 51.100 filas, y una ventana es el **0,27 %**.
+#: La escala es deliberadamente MENOS favorable al índice que la realidad
+#: (una ventana pesa aquí tres veces más sobre el total), así que un plan que
+#: aquí evita el recorrido completo lo evita con más razón a 1 M de filas.
+DIAS_FABRICADOS = 365
+FILAS_POR_DIA_FABRICADO = 140
+
+
+def _poblar_un_anio_fabricado(conn) -> date:
+    """Escribe `DIAS_FABRICADOS` x `FILAS_POR_DIA_FABRICADO` filas vigentes y
+    devuelve el día del medio, que es el que se consulta.
+
+    Todo es **fabricado**: ni un nombre ni un NIF de persona real (Global
+    Constraint 1), y los textos se dejan del largo que tienen los de verdad
+    para que el tamaño de la tabla -- que es la mitad de la comparación de
+    costes que hace el planificador -- no salga artificialmente pequeño.
+    """
+    total = DIAS_FABRICADOS * FILAS_POR_DIA_FABRICADO
+    conn.execute(
+        """
+        INSERT INTO concesion (
+          id, cod_concesion, fecha_concesion, fecha_alta, nif_beneficiario,
+          beneficiario_raw, id_persona, importe, ayuda_equivalente,
+          ayuda_supera_importe, instrumento, instrumento_raw,
+          id_convocatoria, numero_convocatoria, convocatoria, nivel1,
+          tiene_proyecto, content_hash, fila_hash, source_url, parser_version)
+        SELECT
+          g.n,
+          'COD-FABRICADO-' || g.n,
+          DATE '2025-01-01' + (g.n / %(por_dia)s)::int,
+          DATE '2025-01-01' + (g.n / %(por_dia)s)::int,
+          'B' || lpad(((g.n %% 90000000) + 1)::text, 8, '0'),
+          'ENTIDAD FABRICADA NUMERO ' || g.n || ' SOCIEDAD LIMITADA',
+          g.n + 1,
+          100.00, 100.00, false,
+          1, 'SUBVENCION FABRICADA PARA ESTE TEST', 1,
+          'CONV-FABRICADA-' || g.n,
+          'CONVOCATORIA FABRICADA PARA ESTE TEST, NUMERO ' || g.n,
+          'ADMINISTRACION FABRICADA PARA ESTE TEST',
+          false,
+          md5(g.n::text) || md5((g.n + 1)::text),
+          md5((g.n + 2)::text) || md5((g.n + 3)::text),
+          'https://ejemplo.invalido/fabricado/' || g.n,
+          'esquema-l1-test'
+        FROM generate_series(0, %(total)s - 1) AS g(n)
+        """,
+        {"por_dia": FILAS_POR_DIA_FABRICADO, "total": total},
+    )
+    # Sin `ANALYZE` el planificador no tiene estadísticas de esta tabla y
+    # elige sobre estimaciones por defecto: el plan que saliera no diría
+    # nada de lo que pasará en producción, donde autovacuum sí las mantiene.
+    conn.execute("ANALYZE concesion")
+    return date(2025, 1, 1) + timedelta(days=DIAS_FABRICADOS // 2)
+
+
+def _primera_columna_de_clave(conn, indice: str) -> str:
+    """El nombre de la PRIMERA columna de clave de `indice`.
+
+    Es lo que decide si un `Index Cond` acota el barrido o sólo lo filtra:
+    PostgreSQL acepta una condición sobre una columna **no** principal de un
+    índice compuesto y la muestra igual como `Index Cond:`, pero entonces
+    recorre el índice ENTERO. Ver el docstring de
+    `TestElIndiceQueSirveAlPasoDeLapidas` para la medición.
+
+    `indkey[0]` es la primera columna de la clave; las de `INCLUDE` van
+    después y no cuentan como clave, así que no la enmascaran.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT a.attname FROM pg_index i "
+            "JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0] "
+            "WHERE i.indexrelid = to_regclass(%s)",
+            (indice,),
+        )
+        fila = cur.fetchone()
+    assert fila is not None, (
+        f"el plan dice entrar por el índice {indice!r}, pero `pg_index` no lo "
+        f"conoce o su primera columna de clave es una expresión"
+    )
+    return fila[0]
+
+
+def _indice_del_plan(plan: str) -> str:
+    """El índice por el que entra el plan, sea cual sea la forma del nodo."""
+    coincidencia = re.search(
+        r"(?:Index Scan|Index Only Scan|Bitmap Index Scan) using (\w+)", plan
+    )
+    assert coincidencia is not None, (
+        f"el plan no entra por ningún índice. Plan:\n{plan}"
+    )
+    return coincidencia.group(1)
+
+
+def _plan_de_lapidas(conn, dia: date) -> str:
+    with conn.cursor() as cur:
+        cur.execute(
+            "EXPLAIN (ANALYZE, BUFFERS) " + CONSULTA_DE_LAPIDAS,
+            # Ids del tamaño que tienen los de BDNS (bigint): con enteros
+            # pequeños psycopg infiere `smallint[]` y el plan sale con un
+            # cast que en producción no existe.
+            (dia, [1_200_000_001, 1_200_000_002, 1_200_000_003]),
+        )
+        return "\n".join(fila[0] for fila in cur.fetchall())
+
+
+@pytest.mark.db
+class TestElIndiceQueSirveAlPasoDeLapidas:
+    """El paso de lápidas no recorre `concesion` entera para cerrar una
+    ventana -- comprobado sobre el plan que PostgreSQL elige de verdad.
+
+    **Qué propiedad vigila, y por qué ésta y no otra.** Hay dos maneras
+    baratas de creerse que este índice existe, y las dos dejan pasar
+    exactamente el fallo que importa:
+
+      * buscar `CREATE INDEX` en el `.sql` demuestra que alguien escribió
+        la línea, no que el índice llegue a existir en una base ni que el
+        planificador lo use (un índice sobre las columnas equivocadas, o
+        con un `WHERE` que no case con el de la consulta, se queda ahí
+        mirando mientras la consulta recorre el millón de filas);
+      * preguntarle a `pg_indexes` demuestra que el índice existe en
+        **esta** base, y nada más: una base sembrada a mano lo tendría sin
+        que `migraciones/` lo declarase.
+
+    Lo que este test vigila es la propiedad de la que dependen las dos:
+    **en una base construida sólo con `migraciones/`, el plan de la
+    consulta de lápidas usa `fecha_concesion` como condición de índice y no
+    recorre la tabla entera.** La base la levanta la fixture `conn`
+    aplicando `migraciones/` sobre un contenedor vacío, así que un índice
+    creado a mano en cualquier otro sitio no puede hacer pasar este test; y
+    un `CREATE INDEX` mal escrito -- o escrito sobre otra columna -- se
+    queda rojo aunque la cadena esté en el fichero.
+
+    El nombre del índice no se afirma aquí a propósito: lo fija
+    `TestCompletitudRestricciones`, que es la red que existe para eso. Los
+    dos juntos dicen "existe, se llama así, y sirve"; ninguno lo dice solo.
+
+    **Los tres tests, y por qué hacen falta los tres.** Lo aprendió la
+    ronda de mutación de esta misma tarea, que es lo único que lo habría
+    encontrado. Con las dos primeras aserciones solas, el índice mutado a
+    `(id, fecha_concesion)` -- con `id` por delante -- **pasaba la tanda
+    entera**: PostgreSQL acepta una condición de igualdad sobre una columna
+    no principal de un índice compuesto, la muestra igual como
+    `Index Cond: (fecha_concesion = ...)` y no es un `Seq Scan`... pero
+    recorre el índice ENTERO. Medido a la escala de este test, sobre las
+    mismas 51.100 filas y la misma ventana de 140:
+
+        (fecha_concesion) WHERE valid_to IS NULL ->  12 páginas, 0,073 ms
+        (id, fecha_concesion) WHERE valid_to IS NULL -> 207 páginas, 0,558 ms
+        sin índice (Seq Scan)                    -> 3.407 páginas, 7,084 ms
+
+    Las dos primeras aserciones no distinguen la primera línea de la
+    segunda: las dos producen la misma cadena. Lo que las distingue es
+    **cuál es la primera columna de la clave**, que es lo que decide si la
+    condición acota el barrido o sólo lo filtra. Eso es lo que mira el
+    tercer test, y por eso lo mira en `pg_index` y no en el texto del plan.
+    """
+
+    def test_el_plan_de_una_ventana_no_recorre_la_tabla_entera(self, conn):
+        dia = _poblar_un_anio_fabricado(conn)
+        plan = _plan_de_lapidas(conn, dia)
+        assert "Seq Scan on concesion" not in plan, (
+            f"la consulta de lápidas recorre `concesion` ENTERA "
+            f"({DIAS_FABRICADOS * FILAS_POR_DIA_FABRICADO} filas aquí, "
+            f"~1.000.000 tras el backfill de 2025) para cerrar una ventana de "
+            f"{FILAS_POR_DIA_FABRICADO} filas, y lo hace una vez por ventana, "
+            f"365 veces en un año. Falta el índice sobre `fecha_concesion`, o "
+            f"el que hay no sirve a este filtro. Plan:\n{plan}"
+        )
+
+    def test_el_plan_usa_fecha_concesion_como_condicion_de_indice(self, conn):
+        dia = _poblar_un_anio_fabricado(conn)
+        plan = _plan_de_lapidas(conn, dia)
+        assert "Index Cond: (fecha_concesion = " in plan, (
+            f"ningún nodo del plan filtra por `fecha_concesion` desde un "
+            f"índice. Sin esta aserción, el test de arriba lo pasaría "
+            f"cualquier plan que no sea un `Seq Scan` -- incluido uno que "
+            f"entrara por `concesion_id_actual_idx` y filtrara la fecha "
+            f"fila a fila, que es recorrer la tabla con otro nombre. "
+            f"Plan:\n{plan}"
+        )
+
+    def test_la_fecha_es_la_primera_columna_de_clave_del_indice_que_se_usa(
+        self, conn
+    ):
+        dia = _poblar_un_anio_fabricado(conn)
+        plan = _plan_de_lapidas(conn, dia)
+        indice = _indice_del_plan(plan)
+        primera = _primera_columna_de_clave(conn, indice)
+        assert primera == "fecha_concesion", (
+            f"el plan entra por el índice {indice!r}, cuya primera columna de "
+            f"clave es {primera!r} y no `fecha_concesion`. Un `Index Cond` "
+            f"sobre una columna no principal SE MUESTRA IGUAL en el plan, pero "
+            f"no acota nada: recorre el índice entero. Medido en esta misma "
+            f"tanda: 207 páginas frente a las 12 del índice con la fecha por "
+            f"delante. Plan:\n{plan}"
+        )
+
+
+class TestDondeViveElIndiceDeFechaConcesion:
+    """El índice se declara en `0007` y no en una migración posterior.
+
+    **Esta es una propiedad distinta de la de arriba, y ninguna de las dos
+    implica la otra**: un `0009` que creara el índice dejaría verde todo el
+    test de comportamiento y aun así incumpliría la decisión O6-1 de la
+    unidad 6. Lo que O6-1 decide no es *que* el índice exista, es *dónde*:
+    `aplicar()` es lo primero que hace cada `_main` (`barrido.py`) y el
+    checksum de una migración es el sha256 del fichero entero, comentarios
+    incluidos (`db/migraciones.py`), así que **el primer comando de backfill
+    congela `0007` para siempre**. Mientras no se haya aplicado a ninguna
+    base, `0007` es editable y el índice se pliega dentro; después, ya no.
+
+    Es una atadura de texto porque la propiedad es de texto: en qué fichero
+    está escrito. Un test de comportamiento no puede verla -- las dos
+    ubicaciones producen la misma base.
+    """
+
+    def test_el_unico_indice_sobre_fecha_concesion_lo_declara_0007(self):
+        indices = indices_sobre("concesion", "fecha_concesion")
+        assert indices, (
+            "ninguna migración de `migraciones/` declara un índice sobre "
+            "`concesion (fecha_concesion)`. Lo decidió O6-1 de la unidad 6, y "
+            "la ventana para decidirlo se cierra en cuanto `0007` se aplique a "
+            "una base: su checksum es el sha256 del fichero entero"
+        )
+        assert set(indices.values()) == {"0007_l1_concesiones.sql"}, (
+            f"el índice sobre `concesion (fecha_concesion)` tiene que vivir "
+            f"en `0007_l1_concesiones.sql`, que todavía es editable, y no en "
+            f"una migración posterior (O6-1). Declarado en: {indices}"
+        )
