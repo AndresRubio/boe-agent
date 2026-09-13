@@ -745,3 +745,110 @@ class TestVentanasNoVerificadasDesde:
 
         corte = datetime(2025, 1, 1, tzinfo=timezone.utc)
         assert ventanas_no_verificadas_desde(conn, antes_de=corte) == []
+
+
+@pytest.mark.db
+class TestCompletitudRestricciones:
+    """Unidad 4, limpieza de integración: el mismo agujero que la tarea 1
+    encontró y cerró en `tests/test_l1_esquema.py`
+    (`TestCompletitudRestricciones` de ese fichero), medido aquí contra
+    `conteos_dia`.
+
+    `test_toda_restriccion_check_de_la_tabla_esta_clasificada`, en
+    `TestRegistrarObservacion` de más arriba, sólo mira `contype = 'c'` --
+    con razón para lo que comprueba: si un CHECK está clasificado en
+    `conteos._CHECKS_DE_LA_FUENTE` o `conteos._CHECKS_DE_ESTE_CODIGO`, una
+    distinción que sólo tiene sentido para CHECK. Pero es la única red de
+    completitud que tenía esta tabla, así que todo lo que no es CHECK --
+    UNIQUE, FOREIGN KEY, PRIMARY KEY, EXCLUDE, e índices únicos sueltos --
+    llevaba sin ninguna guarda desde la unidad 3: `conteos_dia_grano` (la
+    UNIQUE que sostiene el grano, `(fuente, endpoint, ventana,
+    observado_en)` -- la propiedad "dos sondas del mismo instante son la
+    misma fila contada dos veces", ver `test_dos_observaciones_del_mismo_
+    instante_violan_el_grano`) podía perderse en una migración futura sin
+    que ningún test se enterase. Verificado en esta ronda (no supuesto):
+    se añadió una UNIQUE de prueba sin ningún test que la esperase y la
+    tanda completa se quedó en verde -- ver el report de esta tarea para
+    la salida exacta.
+
+    Mismo patrón que en `test_l1_esquema.py`: `pg_constraint` con los
+    cinco tipos (no sólo `'c'`) unido con `pg_index` (para un índice único
+    suelto, que `pg_constraint` no ve). Para `conteos_dia` la unión no
+    añade nada sobre `pg_constraint` -- no hay ningún índice suelto además
+    de la PK y la UNIQUE del grano, y las dos ya salen de `pg_constraint`
+    --, pero es el mismo método que para `l0_paginas`/`cuarentena`/
+    `concesion`, y sostiene el mismo caso si algún día aparece uno."""
+
+    _TIPOS = ["c", "u", "f", "p", "x"]
+
+    def _restricciones_e_indices_de(self, conn, tabla: str) -> set[str]:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT conname FROM pg_constraint "
+                "WHERE conrelid = to_regclass(%s) AND contype = ANY(%s)",
+                (tabla, self._TIPOS),
+            )
+            restricciones = {fila[0] for fila in cur.fetchall()}
+            cur.execute(
+                "SELECT c.relname FROM pg_index i "
+                "JOIN pg_class c ON c.oid = i.indexrelid "
+                "WHERE i.indrelid = to_regclass(%s)",
+                (tabla,),
+            )
+            indices = {fila[0] for fila in cur.fetchall()}
+        return restricciones | indices
+
+    def test_conteos_dia_tiene_exactamente_las_restricciones_e_indices_esperados(
+        self, conn
+    ):
+        assert self._restricciones_e_indices_de(conn, "conteos_dia") == {
+            "conteos_dia_pkey",
+            "conteos_dia_grano",
+            "conteos_dia_ventana_es_iso",
+            "conteos_dia_conteo_xor_error",
+            "conteos_dia_total_elements_positivo",
+            "conteos_dia_accion_valida",
+            "conteos_dia_accion_coherente",
+            "conteos_dia_error_no_vacio",
+            "conteos_dia_error_accion_no_vacio",
+        }
+
+
+@pytest.mark.db
+class TestColumnasNotNull:
+    """Unidad 4, limpieza de integración: la mitad de la red que
+    `pg_constraint`/`pg_index` no puede dar por sí solos -- `NOT NULL`
+    vive en `pg_attribute` (`attnotnull`), igual que en
+    `test_l1_esquema.py`. Verificado en esta ronda: quitar el `NOT NULL`
+    de una columna de prueba dejó la tanda completa en verde antes de este
+    test -- ver el report de esta tarea.
+
+    `total_elements`, `error` y `error_accion` son nullable a propósito
+    (`conteos_dia_conteo_xor_error` exige que exactamente uno de
+    `total_elements`/`error` esté relleno, nunca los dos ni ninguno;
+    `error_accion` sólo se rellena para la mitad de los fallos -- ver el
+    comentario de la migración sobre por qué es una columna aparte de
+    `error`). Las otras seis son NOT NULL."""
+
+    def _columnas_not_null_de(self, conn, tabla: str) -> set[str]:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT attname FROM pg_attribute "
+                "WHERE attrelid = to_regclass(%s) AND attnum > 0 "
+                "AND NOT attisdropped AND attnotnull",
+                (tabla,),
+            )
+            return {fila[0] for fila in cur.fetchall()}
+
+    def test_conteos_dia_tiene_exactamente_las_columnas_not_null_esperadas(self, conn):
+        assert self._columnas_not_null_de(conn, "conteos_dia") == {
+            "id",
+            "fuente",
+            "endpoint",
+            "ventana",
+            "observado_en",
+            "accion",
+        }
+        # Las 3 nullable a propósito, para que quede dicho aquí también:
+        # total_elements, error, error_accion. 6 + 3 = las 9 columnas de
+        # la tabla.

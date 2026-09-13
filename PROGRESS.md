@@ -109,6 +109,17 @@ Plus: **append-only versioning** — `content_hash` / `valid_from` / `valid_to`,
 partial unique index `(id) WHERE valid_to IS NULL`, tombstones never `DELETE`, and
 the unchanged path issues **zero SQL** so `ingested_at` cannot silently move.
 
+5. **A row of L1 is a function of two things — the raw record and the parser —
+   and change detection must look at both.** `content_hash` covers the source
+   record and catches a correction by the administration; `fila_hash` covers the
+   normalised values and catches a parser that now produces something different.
+   **Unchanged ⟺ both match.** With only the first, a parser fix produces no
+   write at all — the source has not moved, the hash agrees, and the
+   badly-parsed row stays on disk while the replay reports "no changes". Added
+   after unit 4; see §13. Listed here because §4 is the list that says *do not
+   regress these*, and this one was missing from it while being the unit's
+   central decision.
+
 And a Docker trap: declaring volume `boe_pgdata` under project `boe-agent` resolves
 to the existing `boe-agent_boe_pgdata`. Any other name silently yields an empty database.
 
@@ -1313,3 +1324,687 @@ window, never in their *content*. A correction that does not move a day's
 count is invisible to everything built so far, including the periodic
 re-sweep once one exists — parsing a stale record into L1 will need its own
 way of noticing, because this unit's does not reach that far.
+
+## 13. Unit 4 — "BDNS parse to L1". Built 2026-09-13
+
+A row of L1 is a function of two things, not one: the raw record and the
+parser that read it. `content_hash` alone — "hash of the source record as
+fetched" — would let a fix to *our own* parsing code produce zero writes,
+because the source never moved: the misparsed row would sit on disk forever
+while replay reported "sin_cambios" and every guard agreed nothing was wrong.
+This unit's central decision is that "no changes" means **two** hashes agree,
+not one; everything else — the versioned store, the quarantine side-table, the
+conductor that replays L0 into it — exists to make that decision correct and
+to keep it from ever being satisfied for the wrong reason.
+
+| Module | Responsibility |
+|---|---|
+| [`src/boe_agent/canonico.py`](src/boe_agent/canonico.py) | `serializar_canonico`/`hash_canonico`, extracted from `db/l0.py` this unit so the parser (which needs the same canonical form for `content_hash`) does not have to import `psycopg` to get it |
+| [`src/boe_agent/mascara.py`](src/boe_agent/mascara.py) | `MASCARA`, `es_mascara_inicial`, `contiene_mascara` — the one definition of "what BDNS's masking character is, and what 'initial' means", shared by the scope filter, the parser and the store's mirror |
+| [`src/boe_agent/parseo/concesiones.py`](src/boe_agent/parseo/concesiones.py) | `parsear`, `indice_de_instrumentos` — the pure parser, L0 record in, `Concesion` or `RegistroEnCuarentena` out, never both, never neither |
+| [`src/boe_agent/db/l1.py`](src/boe_agent/db/l1.py) | `guardar_concesiones`, `poner_en_cuarentena`, `vigentes`, `cuarentena_pendiente`, `marcar_resuelta` — the versioned store, `concesion` and `cuarentena` |
+| [`src/boe_agent/proyeccion.py`](src/boe_agent/proyeccion.py) | `proyectar_ventana`, `proyectar`, `reprocesar_cuarentena` and their CLI — the conductor that reads L0, drives the parser, and demonstrates both of this unit's done-criteria |
+| `migraciones/0007_l1_concesiones.sql` | `concesion` (versioned, partial-unique-indexed on the current row) and `cuarentena` (coordinates into `l0_paginas`, FK-enforced) |
+| [`src/boe_agent/db/l0.py`](src/boe_agent/db/l0.py) | `leer_ventana`/`RegistroL0`, widened to carry `page_size` — the read door this unit replays through, built for it |
+
+Run it: `uv run python -m boe_agent.proyeccion 2026-09-01 2026-09-12` (applies
+pending migrations first) and `uv run python -m boe_agent.proyeccion
+--reprocesar-cuarentena`.
+
+**Suite 296 → 847 passed, 8 deselected, 1 xfailed across tasks 1-5 of this
+unit; task 6 (this one) adds the four acceptance-gate `.feature` files and
+their bindings: 863 passed, 8 deselected, 1 xfailed, 16 scenarios.** A
+branch-wide review of the whole unit before merge — split into three
+independent passes over the source files rather than the diff, because a
+13,253-line/24-file diff does not get a careful reading from one person —
+found two Critical seam defects between modules and three Critical plus
+three Major gaps in what the acceptance scenarios actually watched (its own
+documentary accuracy pass found nothing false in this section, which is
+exactly why it is now stale in the two ways below: it measured this section
+before the following rounds ran). Fixing them, across two rounds developed in
+parallel and merged without conflict, plus this closing round: **895 passed,
+8 deselected, 1 xfailed, 19 scenarios** — see "Guards added" and "Reviews"
+below for what each round actually closed. `migraciones/0007` is still not
+applied to any real database.
+
+Unlike units 2 and 3, this unit has no `@red` scenario: parsing and storing are
+pure and Postgres-only, so there is nothing live to hit — the network boundary
+this unit cares about is the *absence* of a client, not a real request.
+
+### Acceptance criteria, verified in Gherkin
+
+`docs/superpowers/specs/ingestion/IMPLEMENTATION-ORDER.md` §4, both clauses,
+demonstrated by `uv run pytest tests/test_bdd_unidad_4.py -q` (**19**
+scenarios, up from 16 at this task's own close — the acceptance-gate round of
+the branch-wide review below found and closed three Critical and three Major
+gaps between what these scenarios said and what they watched), each
+mutation-tested once against the property it claims to pin — see "Guards
+added" below for what each mutation showed:
+
+- *"version history records a simulated correction"* —
+  `unidad-4-una-correccion-deja-historial.feature`, now **three** scenarios,
+  not two. A corrected `importe` in L0 closes the old version (`valid_to`
+  set) and opens a new one, with the other 290 records of the window
+  untouched; the counterweight scenario pins that re-projecting an unchanged
+  window opens no second version of anything; the third — added by the
+  acceptance-gate round, Major 2 — projects a day, moves one `instrumentos`
+  id to a different key in the taxonomy, and re-projects: the 289 records
+  that used it gain a second version with the *same* `content_hash` and a
+  *different* `fila_hash` (`reparseadas=289, sin_cambios=2`). This is the
+  first time this unit's own load-bearing decision — two hashes, not one —
+  reached its acceptance door through the real parser and the real driver;
+  every earlier proof of `reparseada` lived one layer down, in `test_l1.py`,
+  on a `Concesion` built and hashed by hand. Forcing the "sin cambios"
+  comparison to always match breaks the first scenario (the correction never
+  lands: `sin_cambios=291`); forcing it to never match breaks the second (all
+  291 records gain a spurious second version, `reparseada`); comparing only
+  `content_hash` breaks the third (`assert 0 == 289`) — three mutations,
+  three scenarios, none surviving either of the other two's.
+- *"quarantined records reprocess from L0 with no network calls"* —
+  `unidad-4-la-cuarentena-se-reprocesa-sin-red.feature`, demonstrated
+  structurally and behaviourally, both hardened by the acceptance-gate round.
+  Structurally: a `Scenario Outline` feeds the import-scanner **seven**
+  syntactic forms — the original five (`import httpx`, `import
+  boe_agent.http`, `from boe_agent import http`, `from boe_agent.http import
+  Cliente`, the relative `from .http import Cliente`) plus two the round
+  added (`import socket`, `import http.client`) after finding the scanner
+  matched only `{http, httpx}` by the import's last segment, which both new
+  forms slipped past unmatched — plus one scenario against
+  `boe_agent/proyeccion.py`'s own source. Weakening the scanner back to a
+  full-name match (the exact bug task 5's review found as C-2) makes four of
+  the seven outline rows go red for the right reason (up from two of five,
+  before the round widened the match to first-and-last segment); injecting
+  `import httpx` into the real module makes the module-source scenario
+  detect it. **The outline itself tests only the scanner helper, not
+  `proyeccion.py`** — the round's Critical 3 finding was that its old title
+  promised to watch the driver while what it actually calibrated lives only
+  in the test file; renamed to say exactly that ("the import scanner detects
+  a network client in any syntactic form"), with the one scenario against
+  `boe_agent/proyeccion.py`'s own source left as the only one of the two that
+  touches production code — a real distinction, not a cosmetic one, so the
+  prose does not promise more than either half delivers.
+  Behaviourally: 289 of 291 records are quarantined for a deliberately
+  incomplete `instrumentos` taxonomy, then reprocessed with every socket and
+  both `httpx.Client.__init__` and `boe_agent.http.Cliente.__init__` rigged to
+  raise on the first touch — the rig now patches `socket.socket` as a
+  **class**, not only the `socket` module's own attribute, after the round
+  found that a driver-side `from socket import socket as _sock` read the
+  unpatched class and reached the real network undetected (Critical 2 of the
+  acceptance-gate round). The reprocess still admits all 289, and the
+  scenario now reads that fact back from `l1.vigentes(...)` — **291** current
+  versions in `concesion` — instead of trusting the driver's own
+  `admitidas`/`cuarentena_pendiente` counters: with those counters alone,
+  suppressing the reprojection entirely and fabricating the return value from
+  the pending rows still passed all 16 scenarios that existed at the time,
+  with only 2 of 291 records actually written (Critical 1 of the same
+  round — the scenario was grading the reprocess with the reprocess's own
+  report). Planting a
+  stray `socket.socket()` call at the top of `reprocesar_cuarentena` makes the
+  rig fire immediately, proving it would have caught a real regression.
+
+### Three corrections to the spec, measured (continuing §9's S1-S4)
+
+**S5 — `finalidad` does not exist in `concesiones/busqueda`. Zero of 600
+fixture records carry it, not even as `null`.** `storage/01-model.md` places
+it on `concesion` with a 100%-coverage invariant, and `06-validation.md`
+repeats the demand; neither is satisfiable from this endpoint; the field is
+only accepted as a *filter* (`finalidad=999` legitimately returns 0), so BDNS
+knows it server-side without publishing it on the concesión. It lives on the
+**convocatoria** instead (`convocatorias/busqueda` accepts it, and a concesión
+carries `idConvocatoria`). **Decision: the column is not created.** A column
+no code path can ever fill is this project's own signature defect rendered as
+schema — a 100%-coverage guard over an always-`NULL` column is satisfied
+vacuously or fails forever, and either way stops informing anyone. `concesion`
+stores `id_convocatoria`; `finalidad` arrives with whichever future unit
+ingests convocatorias.
+
+**S6 — `instrumento` is free text, not an id, and a literal `==` fails
+silently on almost the whole day.** BDNS sends
+`"SUBVENCIÓN y ENTREGA DINERARIA SIN CONTRAPRESTACIÓN "` (lowercase `y`,
+trailing space); the `instrumentos` taxonomy holds
+`"SUBVENCIÓN Y ENTREGA DINERARIA SIN CONTRAPRESTACIÓN "` (uppercase `Y`, no
+trailing space). Measured on the 291 organisations of the fixture day: a
+literal `==` matches only the **2** whose instrument is GARANTÍA — which
+happen to coincide letter for letter — and leaves the other **289** unmatched
+without a sound (the fixture's third GARANTÍA of the day is one of the 309
+synthetic personas físicas and never reaches the parser at all, so it does not
+count against the 291). **Decision: normalise (`casefold` + collapse internal
+whitespace + `strip`) before comparing, and a normalised non-match is
+quarantine, never a `NULL`** — `instrumento` decides whether
+`ayuda_equivalente` is allowed to diverge from `importe`
+(`storage/02-importes.md`), so it is load-bearing for the money, not
+cosmetic. Both the matched id and the raw text are kept (`instrumento`,
+`instrumento_raw`).
+
+**S7 — the NIF is not a field: it is the prefix of `beneficiario`.** The
+response carries no `nifCif` (only as a filter); `beneficiario` looks like
+`"J44511038 AGROGANADERIA BELLES Y BELLES SCP"`. The NIF is extracted from the
+first token when it matches one of the three Spanish NIF shapes; when it does
+not, the record is admitted anyway with `nif_beneficiario = NULL` — the
+"unidentified" bucket of `05-scope-rules.md` — **never quarantined**, because
+the row is still real public spending and its `importe` has to keep balancing
+the paying organism's total. `id_persona` (the source's own key, distinct from
+this extraction) is kept alongside so a future unit can check this
+extraction against BDNS's own grouping instead of trusting it blind.
+
+### The load-bearing decision: two hashes, not one
+
+`content_hash` (sha256 of the canonical raw record, as L0 holds it) detects
+that **the source** corrected a record. `fila_hash` (sha256 of the canonical
+*normalised* values) detects that **the parser** now produces something
+different. "Sin cambios" means both agree; anything else closes the current
+version and inserts a new one, labelled `corregida` when `content_hash` moved
+(the stronger claim: the source changed something) and `reparseada` when only
+`fila_hash` did (we changed something, the source did not) — never the other
+way around, for the same reason `l0.guardar_pagina` prefers `modificada` over
+`recontada`/`redeclarada`: saying "reparseada" of a record the source also
+corrected would hide the correction behind our own fix.
+
+Task 4's own mutation (documented in its code, not only its test) is dropping
+`fila_hash` from the comparison: the suite it shipped against stayed green,
+because the one test that compared the two hashes moved `nivel1`, which
+changes both at once and cannot tell them apart. This task's own acceptance
+scenario brackets the same decision from the outside — forcing the whole
+comparison to always or never match, rather than dropping one hash from
+it — and breaks in the two directions described above.
+
+### Guards added, and what each would let through if removed
+
+- **The two-hash "sin cambios" comparison** (`db/l1.py`) — dropping either
+  hash alone leaves both directions of `unidad-4-una-correccion-deja-historial.feature`
+  green (importe still moves the surviving hash); forcing the comparison as a
+  whole to always or never agree is what this task's mutations used, and each
+  breaks exactly one of the two scenarios, never both.
+- **`source_url` stays out of both hashes, now on a test instead of a
+  comment** (`db/l1.py`, branch-wide review, Minor 10) — a re-pagination that
+  changes every record's `source_url` (measured: all 291) still projects as
+  `sin_cambios=291`, with no fabricated version. Letting `source_url` into
+  either hash would turn that same re-pagination into 291 corrections that
+  never happened. The price is asserted in the same test, not hidden: the
+  current row's `source_url` keeps pointing at the older pagination until the
+  record changes for another reason.
+- **`LoteVacio`** (`db/l1.py`) — refuses a batch of zero `Concesion` over a
+  window L1 already holds versions for. Without it, the tombstone step would
+  read every `vigente` row of that window as absent and close it, and the next
+  pass would reinsert them all as brand-new versions — a fabricated correction
+  history, which is the one thing this store exists to avoid recording
+  falsely. Its counterweight — a window neither L0 nor L1 has ever held
+  projects to all-zero without error — is just as load-bearing: a guard that
+  refused *every* empty batch would also pass the first scenario while making
+  the projector unusable on its own first day. Both directions mutation-tested
+  this task (`if False:`/`if True:` on the guard's own condition).
+- **`VentanaAjena`** (`db/l1.py`) — a batch record whose `fecha_concesion`
+  disagrees with the window being saved. Without it, the tombstone step would
+  read the window's real, present records as "absent" (because the guard
+  didn't stop the foreign one from polluting the batch) and bury them.
+- **`VentanaMenguada`** (`db/l1.py`, branch-wide review) — refuses to
+  tombstone a window once what survives falls below 80% of what was current
+  (`UMBRAL_MERMA`; a floor of 5 current versions keeps the single-tombstone
+  ordinary day — the one this unit is built to support — from tripping it).
+  Its sibling, `taxonomias.LoteMenguado`, already existed two units ago and
+  had never been carried to the table where the money actually lives. It is
+  the net for *any* future door to the "buried, then reinserted as new" damage
+  `LoteVacio` describes — `ids_cuarentenados` below closes the one door the
+  review actually measured open; this is what catches a door nobody has found
+  yet.
+- **`IdRepetido`** (`db/l1.py`, branch-wide review, Important 3) — the same
+  `id` twice in one window is the **source's** anomaly, not this code's, and
+  is now classified as one: a sibling of `VentanaAjena` (the window is
+  annotated as a single failed day and the sweep continues), pulled out of
+  `FilaIncoherente` (which the driver aborts an entire multi-day run for).
+  Measured before the reclassification: `proyectar(D, D+3)` wrote nothing at
+  all — not even the three days after the one with the duplicate — and left
+  no quarantine row to recover through, for as long as the source kept
+  sending the duplicate.
+- **The mandatory `cuarentenar` callback** (`db/l1.py`, `guardar_concesiones`)
+  — an argument, not a key of the returned dict. The previous shape let a
+  caller ignore `reparto['rechazos']` silently, so a record could be counted
+  and never registered anywhere; forgetting the callback now is a `TypeError`
+  at the call site, before anything runs. No key of a dict a caller can choose
+  not to read ever bought that.
+- **`ids_cuarentenados`, the other half of the tombstone step**
+  (`db/l1.py::guardar_concesiones`, threaded through by `proyeccion.py`;
+  branch-wide review, Critical 1) — the `id`s the source published this
+  window that never reach `guardar_concesiones` as a `Concesion` because
+  **the parser** quarantined them first. Without naming them here, the
+  tombstone step reads them as absent and buries their current version.
+  Measured on the one supported path, before this parameter existed (one
+  word changed in an `instrumentos` description): 289 of 291 current
+  concessions tombstoned, reconciliation still reporting `True`, and the 289
+  returning as `nuevas` once the taxonomy was corrected — a fabricated
+  history through a third door neither `LoteVacio` nor `VentanaAjena`
+  watches. The parameter itself went through an optional phase (`()` by
+  default) for a temporary, since-retracted scope reason, and is mandatory
+  again as of this unit's closing round — see "Known limits" for what
+  optional cost, and `db/l1.py::guardar_concesiones`'s own docstring for the
+  full account, left in the code on purpose rather than disguised as a
+  design choice.
+- **`poner_en_cuarentena`'s three-way return** (`db/l1.py`, branch-wide
+  review, Critical 2) — `CUARENTENA_INSERTADA` / `CUARENTENA_REPLAY` /
+  `CUARENTENA_REABIERTA`, all three meaning "a row is pending for this grain
+  on return," replacing a `bool` that both callers discarded. Closes a gap
+  the discarded `bool` made invisible: `cuarentena_grano` does not include
+  `resuelta_en`, so a **new** break on an **already-resolved** row collided
+  with it and `ON CONFLICT DO NOTHING` swallowed the row whole — measured as
+  `cuarentenados=289` with `cuarentena_pendiente=0`, the 289 records in
+  neither table and `reprocesar_cuarentena` reporting zero failures over
+  them. The fix reopens the resolved row (`resuelta_en = NULL`, today's
+  `invariante`/`detalle`, a dated note of when it had been resolved) instead
+  of losing the fact that it broke again; `ResultadoVentana.reabiertas`
+  counts it, and an unrecognised fourth outcome now raises instead of
+  silently falling through a classifier that only knew three.
+- **Zero SQL on a stable replay, now true through the driver**
+  (`db/l1.py::poner_en_cuarentena`, branch-wide review, Important 4) — a
+  `SELECT` on the grain short-circuits before any write when the row already
+  exists and is still pending, so a stable day with 289 chronic quarantines
+  burns no `cuarentena_id_seq` value and emits no `INSERT` on repeat. Before
+  this round, 289 inserts and 289 burnt sequence values were measured on
+  every single replay: the "unchanged path emits no SQL" property held
+  inside the store and broke crossing the driver.
+- **`proyectar_ventana` resolves the quarantine rows it writes, inside its
+  own transaction** (`proyeccion.py`, branch-wide review, Minor 7 and 9) —
+  before this round it only ever wrote to `cuarentena`; closing a row needed
+  a separate, later `reprocesar_cuarentena` call. Now the same L0-coordinate
+  criterion `reprocesar_cuarentena` uses to mark a row resolved runs inside
+  `proyectar_ventana` itself, so a record that starts projecting cleanly
+  again stops showing up in `cuarentena_pendiente` the moment its window is
+  reprojected, not on the next explicit reprocess.
+- **`_revisar_escribible`'s mirror of the mask CHECKs, by asterisk
+  position** (`db/l1.py`) — separates `PersonaFisicaEnL1` (initial asterisk:
+  aborts, never quarantined — the owner's constraint) from `Rechazo`
+  (asterisk elsewhere: quarantined, the window continues) *before* touching
+  Postgres, because a bare `CheckViolation` carries the constraint's name and
+  not the value, so the two cases are indistinguishable from the exception
+  alone. Without the position check (task 1's own Critical, opened by the
+  coordinator widening a CHECK from `'*%'` to `'%*%'` without moving the
+  filter that feeds it — defect #15 below): an organisation name such as
+  `"...ASOCIACION ESTRELLA * DEL MAR"` produced a valid `Concesion` that the
+  base rejected, was mislabelled `PersonaFisicaEnL1`, and permanently aborted
+  the window — every retry reproducing the identical failure, with no
+  quarantine path out.
+- **The per-row `DataError` fallback beneath that mirror** (`db/l1.py`) — a
+  net by exception *class*, not by enumerated CHECK, for whatever the mirror's
+  finite list does not cover (a `NUL` byte, a `bigint` overflow, ...). Task 4's
+  own mutation (M16) showed the two layers are independent, not redundant:
+  removing the mirror only degrades the diagnosis (the row still lands in
+  quarantine, just with a less specific `detalle`); removing the net returns
+  the crash.
+- **Instrument normalisation and mandatory quarantine on no-match**
+  (`parseo/concesiones.py`) — this task's own mutations: reducing
+  `_normalizar_instrumento` to the identity function sends 289 of 291
+  organisations to quarantine instead of matching (proven this task, not
+  assumed); bypassing the "no match" branch entirely produces a `Concesion`
+  with `instrumento=None` (also proven this task) — exactly the silent-`NULL`
+  alternative S6 above rejects.
+- **`ayuda_supera_importe`'s strict `>`** (`parseo/concesiones.py`) — with
+  `>=`, every one of the 600/600 fixture records where `importe ==
+  ayudaEquivalente` would raise the flag, and every one of the 291
+  organisations would then violate `concesion_bandera_coherente` on insert —
+  the whole day failing to load with the parser's own test suite green (Q-3
+  of task 3's review). This task's Scenario Outline reproduces exactly that:
+  the `importe=200, ayudaEquivalente=200` row is the only one of three that
+  catches `>=`.
+- **The four-column reprocess coordinate** (`page_size`, `pagina`, `posicion`,
+  `fetched_at`, in `proyeccion.py`) — narrower coordinates (re-revision, N-1)
+  falsely mark a quarantine row "resolved" when a reorder inside a page (same
+  `page_size`, new `fetched_at`) or a re-page at another `page_size` — which
+  is exactly what a later `barrido` run does — puts a different, already-good
+  record where a stale quarantine row's `(pagina, posicion)` used to point.
+  Reproduced live against Postgres both ways, with the originally broken
+  record still broken in both.
+- **The import scanner, matched by first *and* last segment now, not last
+  alone** (`_nombres_de_red_importados`, a copy each in
+  `tests/test_bdd_unidad_4.py` and `tests/test_proyeccion.py` — **it lives
+  only in the tests**, never in `src/`; see the next bullet for what actually
+  watches `proyeccion.py` itself). The first version compared full dotted
+  names and let `from boe_agent import http` through (task 5's review, C-2);
+  matching only the last segment against `{http, httpx}` (task 6's fix for
+  that) still let `import socket` and `import http.client` — last segment
+  `client` — through unmatched, caught only by the @db scenario's own
+  network rig, not by the scanner claiming to watch for exactly this
+  (branch-wide review, Critical 3, folded into the same finding as the next
+  bullet). The Gherkin outline now pins seven syntactic forms independently,
+  including the relative import task 5's review added and the two
+  (`import socket`, `import http.client`) this branch-wide-review round
+  added to close the gap it found.
+- **The acceptance scenario naming what it actually tests** (branch-wide
+  review, Critical 3) — the outline above calibrates a test helper, and nothing
+  in its 16-scenario-era title said so; it read as a promise to watch the
+  driver. Renamed to describe the helper it tests ("the import scanner
+  detects a network client in any syntactic form"), leaving the *separate*
+  scenario that parses `boe_agent/proyeccion.py`'s own source with `ast.parse`
+  as the one genuinely structural check on production code — unchanged by
+  this finding, because it was never the part that overpromised.
+- **`_BUGS_QUE_NO_SE_ANOTAN`** (`parseo.concesiones.PersonaFisicaEnL1`,
+  `l1.FilaIncoherente`), checked before `proyectar`'s per-window
+  `except ErrorIngesta` — without it, a broken scope filter or a
+  parser/schema divergence would be annotated as one more failed window, and
+  the run would continue re-parsing the rest of the range against the same
+  bug, same shape as `barrido._BUGS_QUE_NO_SE_ANOTAN` in unit 3.
+- **`_RANGOS_ENTEROS` keyed against `pg_attribute`, not a hand-written
+  list** (`db/l1.py`) — a new integer column added to a future migration
+  without updating a hand list would lose its dedicated diagnosis silently to
+  the `DataError` net; asking the catalogue instead makes the completeness
+  test name the missing column by itself.
+- **The completeness net over all five `pg_constraint` kinds plus
+  `pg_index` and `pg_attribute`** (`db/l1.py`, `RESTRICCIONES_DE_ESTE_CODIGO`)
+  — this exact defect, in three different shapes, inside this one unit alone;
+  see the tally below.
+- **The CI guard against aggregating `importe`**
+  (`tests/test_importe_no_se_agrega.py`, built ahead of `l1.py` on purpose, so
+  the guard existed before the code it watches) — `02-importes.md`'s own
+  named requirement. `importe` sits next to `ayuda_equivalente` looking just
+  as authoritative, and for GARANTÍA instruments summing it overstates public
+  spending by up to 16.7×. Scans `src/**/*.py` and `migraciones/*.sql` for an
+  aggregate applied to `importe`, including the JSON form
+  (`sum((parcial->>'importe')::numeric)`) that `cuarentena.parcial` makes
+  real rather than hypothetical, and carries its own canary in both
+  directions so a broken pattern cannot declare the repository clean forever.
+
+### Known limits, declared
+
+- **The in-place-correction gap unit 3 left open now has a visible
+  consequence.** A correction that does not move a day's count is invisible
+  to L0 (`barrido`'s own stated guarantee), so it never reaches L1 either:
+  `content_hash` compares against what L0 currently holds, not against the
+  source, and a source-side edit that never lands in L0 is a correction this
+  entire unit cannot see.
+- **A `reparseada` caused by a taxonomy move does not move `parser_version`.**
+  Declared by the acceptance-gate round when it built the first end-to-end
+  proof of `reparseada` (moving an `instrumentos` id to a new key, not a fake
+  parser): `parser_version` still records only *which parser first produced
+  these values*, so it cannot tell "we fixed the parser" apart from "a
+  dimension moved underneath it" — both are honestly "we changed it, not the
+  source," but they are not the same event, and nothing in this unit's schema
+  distinguishes them.
+- `l1.vigentes()` loads the whole window into memory (134,226 rows on the
+  worst measured day). Decided: not paginated — only tests call it today, and
+  the production path (`guardar_concesiones`) is already O(window) regardless.
+- **The slow `DataError` path has no cap.** One bad row in a batch of 134,226
+  reinserts all 134,226, one savepoint each. Rare, correct, unmeasured.
+- **No index on `fecha_concesion`**, and the tombstone step scans the whole
+  append-only history on every projection, on a table that never stops
+  growing. Needs a new migration; `0007` is already frozen.
+- **A `sin_observacion_vigente` quarantine row cannot be closed at all with
+  today's columns, and it is now the only kind that can't.** Closing it would
+  mean writing `resuelta_en` on a row that was never actually resolved, and
+  `0007` — already frozen — has no column for "closed for a different
+  reason." Before the branch-wide review fixed `proyectar_ventana` to resolve
+  what it writes (see "Guards added"), *every* quarantine row stayed pending
+  until an explicit, separate `reprocesar_cuarentena` call, so this gap did
+  not stand out. With that fixed, `sin_observacion_vigente` rows are the one
+  kind left that never close by any path, reprojecting their window on every
+  subsequent run for as long as they exist. The honest fix is a new
+  migration (`0008`) adding a closed-for-another-reason column; there is no
+  honest fix inside `0007`.
+- The `id_origen IS NULL` bucket has two distinct inhabitants — "no `id` at
+  all" and "the `id` did not fit `bigint`" — distinguishable only by reading
+  `detalle`.
+- The mandatory `cuarentenar` callback makes forgetting it impossible; it does
+  **not** make a caller-supplied `lambda r: None` impossible. Nothing in
+  `db/l1.py` itself pins a no-op callback; `proyeccion.py`'s own reconciliation
+  test (`resultado.cuarentenados == len(l1.cuarentena_pendiente(...))`)
+  happens to catch it for this unit's one real caller, but that guarantee
+  belongs to that test, not to the signature.
+- The mask classification's *definition* now lives in one place
+  (`boe_agent.mascara`), imported identically by the scope filter, the parser
+  and the store's mirror — but the store's mirror deliberately keeps its own
+  *check*: its entire value is not trusting the parser, so that duplication
+  stays on purpose.
+- `migraciones/0007_l1_concesiones.sql` is still not applied to any real
+  database.
+
+### Minor items deferred to the whole-branch review
+
+Per the coordinator's own triage plan at the time (the branch-wide review came
+after this task): m-11 (nothing pins that the "observation still current"
+guard checks `page_size` in addition to `fetched_at`) and m-12 (a comment on
+`_Coordenada` attributes N-1's fix to the widened coordinate when the guard is
+what actually carries it) from task 5's re-review, plus m-1 through m-6, m-9
+and m-10 of `revision-tarea-5.md`, and the two Minors of `revision-mascara.md`.
+**The branch-wide review has since happened** (see "Reviews" below), but none
+of these `m-`-numbered items appear by name in either of its two fix rounds'
+reports — its own scope was the three axes described there (cross-module
+seams, acceptance-gate teeth, documentary accuracy), not a sweep of every
+earlier task's deferred minors. Left here as still open until someone
+confirms otherwise, rather than implied closed by omission.
+
+### The defect tally: ten more instances (eleven after unit 3, twenty-one now)
+
+12. The L0 coordinate test ran over a single page holding a single
+    observation: `fetched_at` and `source_url` could point at an entirely
+    different page and the suite stayed green.
+13. **The completeness test itself**, filtering by `contype='c'`: UNIQUE,
+    FOREIGN KEY, PRIMARY KEY, loose indexes and NOT NULL all escaped it. The
+    guard for "no constraint goes untested" was not watching four of the five
+    kinds it claimed to cover.
+14. `fila_hash = content_hash` left the suite green — this unit's own
+    load-bearing decision, unwatched by its own test suite until closed.
+15. **The coordinator's own.** Widening the mask CHECK from `LIKE '*%'` to
+    `LIKE '%*%'` without moving the predicate that feeds it (`beneficiario.
+    strip().startswith("*")`) opened the gap over non-initial asterisks: a
+    legitimate organisation name aborted the window forever, on every retry.
+16. An audit that declared itself exhaustive and was not: the scan only
+    looked at first-level field values, missing a nested list or dict
+    carrying the same unserialisable content one level down.
+17. Reprocessing marked a quarantine row resolved if its `id` was merely
+    *current*, not if *this reprocessing pass* had produced it — silently
+    losing a real source correction while reporting success.
+18. **The reconciliation returned `True` while 289 of the day's 291 live
+    records were being tombstoned.** Ids the *parser* quarantined never
+    reached the store, so the tombstone step read them as gone from the
+    source. One edited word in an `instrumentos` description was enough, and
+    the guard written to catch exactly "nothing is lost silently" said
+    everything was fine. Found only by a review that looked *between*
+    modules; each module was correctly tested on its own.
+19. **A counter reported 289 records quarantined while the quarantine table
+    held none of them.** A fresh breakage on an already-resolved row was
+    swallowed by `ON CONFLICT DO NOTHING`, and both callers discarded the
+    boolean that `poner_en_cuarentena` returns precisely to say "I recorded
+    nothing".
+20. **The acceptance scenario for "quarantined records reprocess from L0"
+    certified the reprocess using the conductor's own bookkeeping.**
+    Suppressing the reprojection entirely left all sixteen scenarios green
+    with two live records where there should have been 291. A criterion
+    accredited by the report of the thing it is meant to judge.
+21. **The "no network calls" scenario was walked past by an aliased
+    import.** Patching a module attribute does not replace the class, so
+    `from socket import socket as _sock` taken before the patch sailed
+    through the guard that exists to make that impossible.
+
+The two reviews that found #18–#21 were the whole-branch pass, split by
+concern because a single reviewer facing a 656 KB diff produces a review
+that looks thorough and is not. Four of these ten live in seams between
+modules or between a test and the code it claims to watch — places no
+per-task review can reach by construction. That is the argument for the
+final broad review, stated as evidence rather than as process.
+
+### Lessons
+
+- **A mutation turning a test red does not prove the test watches the
+  property it claims to** — it has to go red for the *right* reason. Choosing
+  your own mutations tends to mean choosing ones your own tests already
+  defend; a reviewer's mutation is the one that finds the gap.
+- **"I haven't found one" and "none exists" are not the same claim.** A
+  docstring or a report that states the stronger one without the evidence to
+  back it is a defect in its own right, the same class as a figure with no
+  denominator.
+- **Behavioural tests cannot detect a duplication**, because two copies of the
+  same logic behave identically right up until the day they diverge — which is
+  exactly the day a Critical is born. The mask-consolidation test compares
+  object *identity* across the three importers for this reason, not behaviour.
+- **Don't predict by enumeration what you can wrap.** Five distinct paths made
+  the parser crash instead of producing a quarantine row (`NaN`/infinity, a
+  NUL byte, a lone UTF-16 surrogate, a `bigint` overflow, an integer too large
+  for `str()`/`repr()`), and none of them came from re-reading the spec — all
+  five came from asking "what can the source send that this conversion can't
+  survive?" A sixth appeared only when someone audited the *class* of the
+  problem instead of another case of it.
+- **Each truth lives where its source is, and is never copied.** What *is*
+  duplicated on purpose is the *check*: the store's mirror of the mask CHECKs
+  is valuable precisely because it does not trust the parser's own
+  classification.
+- **Commit before mutating.** The mutation harness restores with
+  `git checkout --`, and anything not committed does not survive it — costing
+  a full round once, on this unit, to two different agents independently.
+- A new variant of the house defect, not seen before this unit: **not a guard
+  that fails to watch, but an inventory nobody consults** — a complete,
+  correct list (`_RANGOS_ENTEROS`) sitting next to code that never looked at
+  it.
+
+### The coordinator was wrong four times
+
+1. **Widening the mask CHECK without moving its predicate** (defect #15
+   above) was decided on "zero of 291 fixture organisation names contain an
+   asterisk" — an inference over free text that 291 different public
+   administrations fill in, not a measurement of the property it was meant to
+   protect.
+2. **The suite baseline carried over from a previous session as 280 passed /
+   7 deselected**, when the real figure on this branch was 296/8 — unit 2's
+   Gherkin scenarios had been merged after that number was taken. Task 2's own
+   implementer measured 296/8 directly and was right to say so.
+3. **An "84.2%" coverage figure was given with no denominator.** 505/600 is
+   84.2% over the whole fixture day, but the only population that ever reaches
+   L1 is organisations, where the same numerator is 199/291 = 68.4% — the only
+   figure comparable to `08-measurements.md`'s corpus-wide 67.8%.
+4. **"Closed by construction" about the L0 coordinates surviving a re-page or
+   a reorder was false**, and was only caught because verification was sent to
+   the code instead of trusting the reasoning behind it: `l0.leer_ventana`
+   resolves by the window's *current* slice, not by the exact observation a
+   quarantine row once pointed to, and the comparison it fed into used two of
+   the grain's six columns. Reproduced live, twice, with the record still
+   broken both times.
+
+### Reviews
+
+Several parallel or sequential tracks, each independently reviewed, most across
+multiple rounds — the full detail lives in
+`.superpowers/sdd/unidad-4-l1/progress.md` and its `revision-*.md`/
+`rerevision-*.md` siblings; this is the shape of it.
+
+**Schema** (`migraciones/0007_l1_concesiones.sql`, task 1): three rounds after
+the first review found 3 Critical (a bare `numeric` accepting `NaN`/`Infinity`
+with `NaN >= 0` true in the money columns; `cuarentena`'s coordinates missing
+`page_size`, so two different L0 pages could match one quarantine row; no
+honest label for a CHECK rejection). A re-review after the fixes found six
+more places where a comment asserted something the file itself disproved, and
+a fourth and largest hole in the completeness net (`NOT NULL` lives in
+`pg_attribute`, escaping both `pg_constraint` and `pg_index` — 23 of 30 and 12
+of 15 columns of the two tables were unwatched). Closed and frozen after a
+third round; the coordinator's own script re-extracted all 38 constraint-like
+identifiers named in the file and matched them against the schema by hand
+before agreeing.
+
+**`l0.leer_ventana` and the read-side refactor it shares with `cobertura()`**
+(task 2): the review's Critical was instance #12
+above — coordinates tested on a single page with a single observation. Three
+fix rounds: the first closed that Critical plus the C1 cost finding (106 MB
+read to return six integers, cut to 414 characters); the second, raised by
+the implementer rather than the review, made the "with contents" and
+"without contents" rows two distinct types instead of one silently returning
+`contenido=None`; the third chased the review's re-opened Important to its
+root cause — two hand-written SQL column lists that could desynchronise —
+until the fetch and the row construction shared one `_fields` tuple and could
+not drift apart. A re-revision confirmed the fix by trying the reviewer's own
+alternative mutation and showing it now fails by exception, not by the
+comparison it used
+to defeat.
+
+**The pure parser** (`parseo/concesiones.py`, task 3): the largest single
+review — 2 Critical, 10 Important, 5 Minor on the first pass, across five
+correction rounds culminating in a fresh implementer for the last two (the
+project's own rule for repeated rounds on the same file). Findings included
+the load-bearing two-hash decision itself unwatched (Q-1), a bare
+`decimal.InvalidOperation` reachable end-to-end through a `NaN` in the raw
+JSON, and — the other half of a bug an earlier round believed it had already
+closed — nine columns that accepted any type at all where the migration
+demanded text (the integer side had been closed; the text side had not).
+Closed with
+a 22-field sweep proving each field independently caught by its own mutation,
+and an `xfail(strict=True)` recording (rather than hiding) the one known
+purity leak that this unit later closed for real.
+
+**The versioned store** (`db/l1.py`, task 4, **opus**): three rounds, the
+third self-initiated by the implementer rather than raised by a review. The
+first review's one Critical was instance #15's downstream effect — the
+mask-widening gap — closed with a Python-side mirror deciding by asterisk
+position before touching Postgres. The second round closed four more crash
+paths a fresh audit kept finding (a NUL byte surviving JSON serialisation, a
+`bigint` overflow, a lone UTF-16 surrogate breaking the hash function, an
+integer too large for Python's own `str()`/`repr()` limit) and made the
+`cuarentenar` callback a mandatory argument instead of an optional return key;
+the third tied `_RANGOS_ENTEROS` to `pg_attribute` instead of a hand-written
+list of columns.
+
+**Integration cleanup and the mask consolidation**: the cleanup review was the
+only clean one in the unit — zero findings — after moving the canonical
+serialiser out of `db/l0.py` and closing the three cross-cutting gaps task 4's
+review had surfaced (a non-initial asterisk, unsanitised quarantine text, a
+lone surrogate) with an explicit decision on *where* each belongs (schema
+facts stay in the store; function-boundary facts stay in the parser). The mask
+consolidation moved the one definition into `boe_agent.mascara` and pinned the
+non-duplication with an object-identity test, not a behavioural one — see
+"Lessons" above.
+
+**The conductor** (`proyeccion.py`, task 5): two rounds. The first review's
+Critical was instance #17 above; the second closed it and confirmed, on
+re-revision, that the acceptance criterion for network-free reprocessing was
+demonstrated as a *protected property* — six import forms injected and all six
+caught, `Cliente.__init__` and the whole HTTP transport exploding, the socket
+closed outside localhost — not merely as a fact about one run that happened
+not to call out.
+
+**Branch-wide review, before merging into `construccion/unidad-4`**: every
+task above passed its own review; this one reads the 24 changed source files
+(not the diff — 13,253 lines was judged too much for one person to read
+carefully) split across three independent, concurrent passes, because each
+task's review could only ever see its own file.
+
+- *Cross-module seams* (opus): six end-to-end properties, with an explicit
+  brief to find whatever one module assumes the next one guarantees and
+  nothing actually watches. Found the two Critical seam defects described
+  under "Guards added" above — `ids_cuarentenados` never reaching the store
+  from the parser's own quarantines (289 of 291 current records of a day
+  tombstoned by editing one taxonomy description, reconciliation still `True`)
+  and a new break on an already-resolved quarantine row disappearing whole
+  through `ON CONFLICT DO NOTHING` plus two callers that discarded the `bool`
+  meant to catch exactly that — plus Important 3-5 (`IdRepetido`,
+  "zero SQL" not holding through the driver, `reparseada` verified in only
+  one of the unit's three layers). Clean otherwise: no private individual
+  persisted through any of four defences, no `DELETE`, `LoteVacio` and
+  `VentanaAjena` both survive crossing the driver.
+- *Acceptance-gate teeth* (opus): all 16 scenarios, one by one, each broken
+  against the property its own title claims — 23 mutations tried for the 10
+  the implementer had declared. Found the three Critical and three Major
+  gaps folded into "Acceptance criteria, verified in Gherkin" above: the
+  reprocess scenario grading itself on the driver's own report instead of the
+  table (16 green with 2 of 291 records actually written); a network escape
+  through an import alias `monkeypatch.setattr` did not reach; five of the
+  sixteen scenarios exercising a scanner that lives only in the test file
+  while their title promised the driver.
+- *Documentary accuracy* (sonnet): every checkable claim in this section and
+  in `AGENTS.md`, re-measured against the code rather than trusted from this
+  notebook — 68 statements, none found false or unmeasurable. It is exactly
+  because this pass came *before* the two fix rounds above that this section
+  went stale again within the same day: a document can be accurate the moment
+  it is checked and wrong an hour later once the code it describes moves.
+
+The two fix rounds this review produced were built in parallel, on disjoint
+files (`tests/features/**`/`test_bdd_unidad_4.py` for acceptance;
+`src/boe_agent/{db/l1,proyeccion}.py`/`test_l1.py`/`test_proyeccion.py` for
+seams), and merged without conflict — composing cleanly cost real care, since
+each round changed behaviour the other round's tests depended on. This
+closing round is the third: making `ids_cuarentenados` mandatory now that the
+scope restriction that left it optional no longer applies, and bringing this
+section and `AGENTS.md` back in line with what three rounds of fixes actually
+changed.
+
+### Next: unit 5 — the entity dimension
+
+`docs/superpowers/specs/ingestion/IMPLEMENTATION-ORDER.md` §5: NIF extraction
+across name variants, an "unattributed" share that can be computed, a UTE
+flag, the raw name kept. What this unit hands it: `nif_beneficiario` per
+version (not per entity — the same NIF can appear on many `concesion` rows
+across many versions), `beneficiario_raw` verbatim, and `id_persona` kept
+specifically so unit 5 can check this unit's own NIF extraction against BDNS's
+own grouping rather than trusting either one blind.

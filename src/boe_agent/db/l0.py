@@ -10,8 +10,10 @@ restricción vinculante del proyecto (`PROGRESS.md` §6).
 Dos consecuencias que conviene tener delante:
 
 - El hash de contenido es sobre *nuestra* serialización, no sobre lo que
-  mandó el servidor. Por eso `serializar_canonico` tiene que ser
-  determinista, y por eso la columna es `text`: ver
+  mandó el servidor. Por eso `serializar_canonico` (`boe_agent.canonico`,
+  re-exportada aquí -- unidad 4, limpieza de integración: un módulo de
+  almacén no es sitio para algo que un parser puro también necesita)
+  tiene que ser determinista, y por eso la columna es `text`: ver
   `migraciones/0004_l0_paginas.sql`.
 - Repetir el `source_url` de una fila devuelve más registros de los que la
   fila contiene -- 600 frente a 291 para el 2026-09-03. La divergencia es
@@ -26,19 +28,32 @@ parseo a L1 (unidad 4).
 """
 
 from collections.abc import Callable
-import hashlib
 import json
 import sys
-from datetime import date
+from datetime import date, datetime
+from typing import NamedTuple
 
 import psycopg
 from psycopg import sql
 
+from boe_agent.canonico import hash_canonico, serializar_canonico
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
 from boe_agent.http import Cliente
+
+#: Re-exportadas desde `boe_agent.canonico` (unidad 4, limpieza de
+#: integración): vivían aquí, pero un módulo de almacén (que arrastra
+#: `psycopg`) no es sitio para algo que un parser puro necesita importar.
+#: Se mantiene el nombre `l0.serializar_canonico`/`l0.hash_canonico`
+#: funcionando -- por `import`, no reimplementación -- porque otros
+#: ficheros siguen refiriéndose a él, monkeypatches de test incluidos
+#: (`tests/test_barrido.py`, `tests/test_bdd_unidad_2.py`, fuera del
+#: alcance de esta tarea). El resto de este módulo llama a
+#: `serializar_canonico`/`hash_canonico` sin cualificar, así que un
+#: `monkeypatch.setattr(l0, "hash_canonico", ...)` externo lo sigue
+#: interceptando exactamente igual que antes de este movimiento.
 
 #: Se guarda junto a cada página para saber, en retrospectiva, qué versión
 #: de esta lógica -- filtro y serializador incluidos -- produjo esos bytes.
@@ -250,40 +265,6 @@ class PersonaFisicaEnL0(ErrorIngesta):
     Esa definición la sujetan sus propios tests. Lo que sí detecta es que
     el filtro no se haya aplicado, que es el fallo verosímil.
     """
-
-
-def serializar_canonico(registros: list[dict]) -> str:
-    """Serialización canónica de los registros de una página.
-
-    Determinista: mismas claves y mismos valores producen los mismos bytes
-    sin importar en qué orden llegaron las claves ni en qué proceso se
-    ejecute. Es lo que hace utilizable el hash de contenido -- si no lo
-    fuera, cada re-ejecución parecería una corrección, L0 crecería sin
-    límite y el almacén fabricaría eventos de cambio que nunca ocurrieron,
-    justo lo que existe para descartar.
-
-    - `sort_keys=True`: el orden de las claves de la fuente no es parte del
-      dato.
-    - El orden de los **registros** sí se conserva: la posición dentro de
-      la página es parte de lo que se observó, y ordenarlos haría que dos
-      páginas distintas pudieran hashear igual.
-    - `ensure_ascii=False` + UTF-8: lo almacenado se parece a lo que
-      devolvió la fuente, y los bytes hasheados son los guardados.
-    - `separators` sin espacios: el espacio incidental no es dato.
-
-    No reutiliza `taxonomias.hash_contenido`, que hace lo mismo con un
-    dict, porque allí el texto canónico es intermedio y se tira, mientras
-    que aquí es lo que se almacena: hacen falta el texto y el hash por
-    separado, y calcularlos dos veces por caminos distintos sería
-    justamente la divergencia que hay que evitar."""
-    return json.dumps(
-        registros, sort_keys=True, ensure_ascii=False, separators=(",", ":")
-    )
-
-
-def hash_canonico(canonico: str) -> str:
-    """sha256 (hex) de la serialización canónica, sobre sus bytes UTF-8."""
-    return hashlib.sha256(canonico.encode("utf-8")).hexdigest()
 
 
 def _verificar_sin_personas_fisicas(canonico: str, ventana: str, pagina: int) -> None:
@@ -691,6 +672,255 @@ def tiene_observaciones(
     return existe
 
 
+class _FilaVigenteConContenido(NamedTuple):
+    """Una fila del recorte vigente, con nombre y no por posición, con
+    todas las columnas -- la forma que devuelve `_recorte_vigente` cuando
+    se llama con `con_contenido=True` (el caso de `leer_ventana`, que sí
+    necesita `contenido`).
+
+    **Esta clase es la única fuente de verdad sobre el orden de columnas
+    del recorte vigente** (revisión de la tarea 2, ronda 3). Todo lo
+    demás sale de aquí, mecánicamente, y no de una segunda lista escrita
+    a mano:
+
+    - `_FilaVigenteSinContenido`, más abajo, se genera quitando
+      `"contenido"` de `_fields` -- no se declara una segunda vez.
+    - Las dos consultas de `_recorte_vigente` piden exactamente
+      `fila_cls._fields`, en ese orden, con `sql.Identifier` por columna.
+
+    Antes había dos cadenas SQL escritas a mano, una por rama de
+    `con_contenido`, y coincidir con el orden de campos de su propio
+    `NamedTuple` era una convención sin nada que la sujetara. La
+    re-revisión de esta tarea encontró la grieta exacta: intercambiar
+    `registros`/`registros_descartados` solo en la lista de columnas de
+    la rama `con_contenido=False` deja `cobertura()` devolviendo el
+    recuento de descartes con la etiqueta `registros` puesta, sin que
+    ningún CHECK, ninguna reconciliación y ningún test de tipos lo
+    note -- porque nombre y posición física se desincronizaron *dentro*
+    de una sola rama, no entre las dos.
+
+    Con las columnas generadas desde `_fields` en vez de escritas aparte,
+    esa grieta deja de ser expresable: pedir la columna `registros` es
+    literalmente pedir la columna que se llama `registros`, y el valor
+    que ocupa esa posición en la fila resultante es -- por construcción,
+    no por convención -- el de esa misma columna. Reordenar los campos de
+    esta clase reordena la consulta con ellos; ya no hay una segunda
+    lista que se pueda dejar atrás."""
+
+    pagina: int
+    registros: int
+    registros_descartados: int
+    total_elements: int
+    contenido: str
+    fetched_at: datetime
+    source_url: str
+
+
+#: `_FilaVigenteSinContenido`, generada -- no escrita -- a partir de
+#: `_FilaVigenteConContenido._fields`. Es la forma que devuelve
+#: `_recorte_vigente` cuando se llama con `con_contenido=False` (el caso
+#: de `cobertura`, que no necesita `contenido`): mismos campos, mismo
+#: orden relativo, menos `"contenido"`. Ver el docstring de
+#: `_FilaVigenteConContenido` para el motivo de generarla en vez de
+#: declararla, y el de la ronda 2 para el motivo de que sea un tipo
+#: aparte -- sin el campo, no con él a `None` -- en primer lugar: leer
+#: `.contenido` aquí es un `AttributeError` inmediato, no un valor que
+#: viaja.
+_FilaVigenteSinContenido = NamedTuple(
+    "_FilaVigenteSinContenido",
+    [
+        (campo, _FilaVigenteConContenido.__annotations__[campo])
+        for campo in _FilaVigenteConContenido._fields
+        if campo != "contenido"
+    ],
+)
+
+
+class _RecorteVigente(NamedTuple):
+    """El recorte vigente de una ventana, ya cuadrado. Ver
+    `_recorte_vigente`."""
+
+    #: El `page_size` de la observación más reciente -- el único que
+    #: cuenta.
+    page_size: int
+    #: Una fila por página vigente, en orden de `pagina`. `total_elements`
+    #: es el mismo en todas -- ya se comprobó -- y se repite por fila
+    #: porque sale de la misma consulta que las demás columnas. El tipo
+    #: exacto de cada fila -- con `contenido` o sin él -- lo decide
+    #: `con_contenido` en la llamada que produjo este recorte.
+    filas: list[_FilaVigenteSinContenido] | list[_FilaVigenteConContenido]
+    paginas: int
+    registros: int
+    descartados: int
+    total_elements: int
+
+
+def _recorte_vigente(
+    conn: psycopg.Connection,
+    *,
+    ventana: str,
+    fuente: str,
+    endpoint: str,
+    con_contenido: bool = False,
+) -> _RecorteVigente | None:
+    """La regla de recorte que `cobertura` y `leer_ventana` comparten:
+    qué filas de `l0_paginas` cuentan para una ventana ahora mismo, y
+    nada más. Dos copias de esta regla podrían divergir -- y la que
+    divergiera sería la que devuelve el contenido --, así que vive en un
+    único sitio.
+
+    Tres pasos, ninguno prescindible: cada uno está aquí porque su
+    ausencia produjo un número falso medido.
+
+    1. **El recorte vigente.** Una ventana puede haberse traído con más de
+       un `pageSize`, y son particiones distintas de lo mismo, no
+       versiones. Se toma el `page_size` de la observación más reciente y
+       se ignoran las demás. Sumarlas mezcla particiones: medido, 477
+       organizaciones y 523 personas físicas para un día de 291 y 309.
+    2. **La última observación de cada página** de ese recorte, con
+       `DISTINCT ON`. L0 es append-only: una página puede tener varias
+       observaciones y sumarlas todas cuenta de más.
+    3. **Cuadrar contra `total_elements`**, no publicar la suma. Los dos
+       primeros pasos, por sí solos, devolvían con aplomo 281/299/580 para
+       un día que había encogido a 380: la observación vieja de una página
+       que ya no existe seguía contando. Ningún paso de agregación puede
+       detectar eso; solo comparar contra el universo que la fuente
+       declaró. Si no cuadra, lanza `CoberturaIrreconciliable` --
+       comportamiento común a los dos llamantes, así que también vive
+       aquí y no en cada uno de ellos.
+
+    Devuelve `None` si la ventana no tiene ninguna observación. Qué hacer
+    con eso **no** es común a los dos llamantes -- "no se ha ingerido" y
+    "no tiene registros" son cosas distintas -- así que se deja a cada
+    uno: `cobertura` no tiene cifra que declarar y lanza; `leer_ventana`
+    contesta la pregunta "¿qué sostiene L0 ahora mismo?" con la lista
+    vacía honesta.
+
+    **`con_contenido`** (revisión de la tarea 2, C1). Por defecto la
+    columna `contenido` no se trae: `cobertura` solo necesita seis
+    enteros y, sin esto, arrastraba el texto completo de cada página
+    vigente para tirarlo -- medido, 230.350 caracteres en el día de
+    fixture y del orden de 106 MB en el peor día real (2025-12-01,
+    134.226 supervivientes en 215 páginas), en una función que
+    `barrido._resolver_dia` llama una vez por cada día que barre, `sin
+    cambios` incluido. `leer_ventana` pasa `con_contenido=True` porque a
+    ella sí le hace falta. La regla de recorte -- qué cuenta como
+    vigente, cómo se cuadra -- sigue siendo una sola; lo único que varía
+    es la proyección, que no es parte de la regla.
+
+    El valor de `con_contenido` no solo decide qué `SELECT` se ejecuta:
+    decide **de qué tipo son las filas** (`_FilaVigenteConContenido` o
+    `_FilaVigenteSinContenido`, ronda 2 de la revisión). No hay ninguna
+    fila con `contenido=None` circulando: quien pida el recorte sin
+    contenido y luego intente leerlo se encuentra un `AttributeError` en
+    el sitio, no un `None` que viaja hasta donde alguien lo intente usar
+    como texto.
+
+    La lista de columnas del `SELECT` **no se escribe aquí**: sale de
+    `fila_cls._fields` (revisión de la tarea 2, ronda 3 -- ver el
+    docstring de `_FilaVigenteConContenido` para el motivo). Antes eran
+    dos cadenas de texto escritas a mano, una por rama, y nada obligaba a
+    que el orden de esa cadena coincidiera con el de los campos del
+    `NamedTuple` que interpretaba la respuesta: la re-revisión encontró
+    que intercambiar dos nombres en una sola de esas cadenas desincroniza
+    la columna física del nombre que lleva puesto, dentro de esa misma
+    rama, sin que ninguna otra guarda lo note. Pedir `fila_cls._fields`
+    en vez de repetirlos hace esa desincronización irrepresentable: la
+    columna que se pide con el nombre `registros` es la que ese nombre
+    designa, siempre, porque es la misma lista la que nombra el campo y
+    la que arma el `SELECT`.
+
+    **La transacción es del llamante.** Esta función lee y no cierra
+    nada: quien abra la conexión decide cuándo termina la transacción,
+    también cuando esto lanza."""
+    with conn.cursor() as cur:
+        cur.execute(
+            sql.SQL(
+                "SELECT page_size FROM {t} "
+                "WHERE fuente = %s AND endpoint = %s AND ventana = %s "
+                "ORDER BY fetched_at DESC, id DESC LIMIT 1"
+            ).format(t=sql.Identifier(_TABLA)),
+            (fuente, endpoint, ventana),
+        )
+        fila = cur.fetchone()
+        if fila is None:
+            return None
+        (page_size,) = fila
+
+        if con_contenido:
+            fila_cls: type = _FilaVigenteConContenido
+        else:
+            fila_cls = _FilaVigenteSinContenido
+        # La única lista de columnas: los propios campos del tipo elegido,
+        # en su propio orden. `sql.Identifier` por columna -- no una
+        # cadena unida a mano -- para que unir mal la lista no pueda
+        # producir SQL válido con las columnas en otro orden.
+        columnas = sql.SQL(", ").join(sql.Identifier(c) for c in fila_cls._fields)
+
+        cur.execute(
+            sql.SQL(
+                "SELECT DISTINCT ON (pagina) {columnas} "
+                "FROM {t} "
+                "WHERE fuente = %s AND endpoint = %s AND ventana = %s "
+                "AND page_size = %s "
+                "ORDER BY pagina, fetched_at DESC, id DESC"
+            ).format(t=sql.Identifier(_TABLA), columnas=columnas),
+            (fuente, endpoint, ventana, page_size),
+        )
+        filas = [fila_cls(*f) for f in cur.fetchall()]
+
+    if not filas:
+        # No debería ser alcanzable: la consulta anterior ya encontró una
+        # observación con este `page_size` para esta ventana, y L0 no
+        # borra nada entre las dos consultas, así que esa misma fila
+        # tiene que aparecer aquí. Se comprueba de todos modos (revisión
+        # de la tarea 2, M1) porque la versión anterior -- agregación en
+        # SQL -- degradaba a `CoberturaIrreconciliable` en este caso, y
+        # un `min()`/`max()` de Python sobre una lista vacía degradaría a
+        # `ValueError`, fuera de la jerarquía `ErrorIngesta`, y se
+        # llevaría el barrido entero por delante en vez de anotar un día.
+        raise CoberturaIrreconciliable(
+            f"la ventana {ventana!r} a pageSize={page_size} no tiene "
+            f"ninguna fila vigente: no debería ser alcanzable, porque la "
+            f"observación que fijó ese page_size tendría que aparecer "
+            f"también en este recorte"
+        )
+
+    total_min = min(f.total_elements for f in filas)
+    total_max = max(f.total_elements for f in filas)
+    if total_min != total_max:
+        raise CoberturaIrreconciliable(
+            f"las {len(filas)} páginas vigentes de la ventana {ventana!r} a "
+            f"pageSize={page_size} declaran totalElements distintos (de "
+            f"{total_min} a {total_max}): conviven observaciones de dos "
+            f"estados de la fuente, así que no hay una cobertura que "
+            f"declarar"
+        )
+
+    registros = sum(f.registros for f in filas)
+    descartados = sum(f.registros_descartados for f in filas)
+    recibidos = registros + descartados
+    if recibidos != total_max:
+        raise CoberturaIrreconciliable(
+            f"la ventana {ventana!r} a pageSize={page_size} suma "
+            f"{recibidos} registros en sus {len(filas)} páginas vigentes "
+            f"({registros} organizaciones + {descartados} personas "
+            f"físicas) frente a los {total_max} que declara la fuente: no "
+            f"cuadra, así que no se publica ninguna cobertura. Un día que "
+            f"encoge deja observaciones de páginas que ya no existen; "
+            f"re-paginarlo es de la unidad 3"
+        )
+
+    return _RecorteVigente(
+        page_size=page_size,
+        filas=filas,
+        paginas=len(filas),
+        registros=registros,
+        descartados=descartados,
+        total_elements=total_max,
+    )
+
+
 def cobertura(
     conn: psycopg.Connection,
     *,
@@ -710,22 +940,12 @@ def cobertura(
     personas físicas excluidos por alcance"*. Y por eso **no devuelve un
     número cuando no puede cuadrarlo**: ver `CoberturaIrreconciliable`.
 
-    Cómo se calcula, y por qué cada paso:
-
-    1. **El recorte vigente.** Una ventana puede haberse traído con más de
-       un `pageSize`, y son particiones distintas de lo mismo, no
-       versiones. Se toma el `page_size` de la observación más reciente y
-       se ignoran las demás. Sumarlas mezcla particiones: medido, 477
-       organizaciones y 523 personas físicas para un día de 291 y 309.
-    2. **La última observación de cada página** de ese recorte, con
-       `DISTINCT ON`. L0 es append-only: una página puede tener varias
-       observaciones y sumarlas todas cuenta de más.
-    3. **Cuadrar contra `total_elements`**, no publicar la suma. Los dos
-       primeros pasos, por sí solos, devolvían con aplomo 281/299/580 para
-       un día que había encogido a 380: la observación vieja de una página
-       que ya no existe seguía contando. Ningún paso de agregación puede
-       detectar eso; solo comparar contra el universo que la fuente
-       declaró.
+    El cálculo -- qué cuenta como vigente, y cuadrarlo contra
+    `total_elements` en vez de publicar la suma -- es `_recorte_vigente`,
+    compartido con `leer_ventana`. Lo único que hace esta función es
+    traducir ese recorte al diccionario que se publica, y decidir que
+    "ninguna observación" es un motivo para lanzar: a diferencia de
+    `leer_ventana`, aquí no hay ninguna cifra honesta que devolver.
 
     **La transacción es del llamante.** Esta función lee y no cierra nada:
     una versión anterior hacía `conn.rollback()` al terminar, lo que
@@ -733,80 +953,143 @@ def cobertura(
     llamara. Quien abra la conexión decide cuándo termina la transacción,
     también cuando esto lanza.
     """
-    with conn.cursor() as cur:
-        cur.execute(
-            sql.SQL(
-                "SELECT page_size FROM {t} "
-                "WHERE fuente = %s AND endpoint = %s AND ventana = %s "
-                "ORDER BY fetched_at DESC, id DESC LIMIT 1"
-            ).format(t=sql.Identifier(_TABLA)),
-            (fuente, endpoint, ventana),
-        )
-        fila = cur.fetchone()
-        if fila is None:
-            raise CoberturaIrreconciliable(
-                f"la ventana {ventana!r} de {fuente}/{endpoint} no tiene "
-                f"ninguna observación en L0: no se ha ingerido, que no es "
-                f"lo mismo que no tener registros"
-            )
-        (page_size,) = fila
-
-        cur.execute(
-            sql.SQL(
-                "SELECT count(*), "
-                "coalesce(sum(registros), 0), "
-                "coalesce(sum(registros_descartados), 0), "
-                "count(DISTINCT total_elements), min(total_elements), "
-                "max(total_elements) "
-                "FROM ("
-                "SELECT DISTINCT ON (pagina) "
-                "registros, registros_descartados, total_elements "
-                "FROM {t} "
-                "WHERE fuente = %s AND endpoint = %s AND ventana = %s "
-                "AND page_size = %s "
-                "ORDER BY pagina, fetched_at DESC, id DESC"
-                ") AS ultima_por_pagina"
-            ).format(t=sql.Identifier(_TABLA)),
-            (fuente, endpoint, ventana, page_size),
-        )
-        (
-            paginas,
-            registros,
-            descartados,
-            totales_distintos,
-            total_min,
-            total_max,
-        ) = cur.fetchone()
-
-    if totales_distintos > 1:
+    recorte = _recorte_vigente(conn, ventana=ventana, fuente=fuente, endpoint=endpoint)
+    if recorte is None:
         raise CoberturaIrreconciliable(
-            f"las {paginas} páginas vigentes de la ventana {ventana!r} a "
-            f"pageSize={page_size} declaran totalElements distintos (de "
-            f"{total_min} a {total_max}): conviven observaciones de dos "
-            f"estados de la fuente, así que no hay una cobertura que "
-            f"declarar"
-        )
-
-    recibidos = registros + descartados
-    if recibidos != total_max:
-        raise CoberturaIrreconciliable(
-            f"la ventana {ventana!r} a pageSize={page_size} suma "
-            f"{recibidos} registros en sus {paginas} páginas vigentes "
-            f"({registros} organizaciones + {descartados} personas "
-            f"físicas) frente a los {total_max} que declara la fuente: no "
-            f"cuadra, así que no se publica ninguna cobertura. Un día que "
-            f"encoge deja observaciones de páginas que ya no existen; "
-            f"re-paginarlo es de la unidad 3"
+            f"la ventana {ventana!r} de {fuente}/{endpoint} no tiene "
+            f"ninguna observación en L0: no se ha ingerido, que no es "
+            f"lo mismo que no tener registros"
         )
 
     return {
-        "paginas": paginas,
-        "page_size": page_size,
-        "total_elements": total_max,
-        "registros": registros,
-        "descartados": descartados,
-        "recibidos": recibidos,
+        "paginas": recorte.paginas,
+        "page_size": recorte.page_size,
+        "total_elements": recorte.total_elements,
+        "registros": recorte.registros,
+        "descartados": recorte.descartados,
+        "recibidos": recorte.registros + recorte.descartados,
     }
+
+
+class RegistroL0(NamedTuple):
+    """Un registro individual, tal y como L0 lo sostiene ahora mismo para
+    una ventana -- ver `leer_ventana`.
+
+    `registro` es el dict ya deserializado (`json.loads` sobre el
+    `contenido` de su página). Los otros cinco son las coordenadas que
+    permiten volver a apuntar a él sin copiarlo -- lo que necesita, por
+    ejemplo, una fila de cuarentena de la unidad 4: `pagina`, `page_size`
+    y `posicion` (el índice dentro de la lista de esa página) lo localizan
+    dentro de L0, y `fetched_at` y `source_url` son la procedencia de la
+    página que lo contiene.
+
+    **`page_size` (coordinación de la unidad 4, limpieza de integración):**
+    el grano de `l0_paginas` -- y el de la `FOREIGN KEY` que la tabla
+    `cuarentena` de la tarea 1 mantiene contra él -- son **seis**
+    columnas: `(fuente, endpoint, ventana, page_size, pagina,
+    fetched_at)`. Sin `page_size` aquí, estas coordenadas no bastaban para
+    identificar una fila de `l0_paginas` -- exactamente la clase de
+    problema que el Critical C2 de la revisión de la tarea 1 encontró en
+    la primera versión de `cuarentena` -- y quien necesitara escribir una
+    fila de cuarentena tenía que ir a buscarlo por otro lado
+    (`cobertura(...)['page_size']`, una segunda consulta para un dato que
+    `_recorte_vigente` ya tenía delante en la misma consulta que trajo
+    todo lo demás)."""
+
+    registro: dict
+    pagina: int
+    page_size: int
+    fetched_at: datetime
+    posicion: int
+    source_url: str
+
+
+def leer_ventana(
+    conn: psycopg.Connection,
+    *,
+    ventana: str,
+    fuente: str = FUENTE_BDNS,
+    endpoint: str = bdns.ENDPOINT_CONCESIONES,
+) -> list[RegistroL0]:
+    """Los registros que L0 sostiene ahora mismo para una ventana, con
+    sus coordenadas de vuelta. Es la puerta de lectura de la unidad 4: lo
+    que el parseo a L1 replaya.
+
+    El recorte -- qué cuenta como vigente -- es exactamente el de
+    `cobertura` (`_recorte_vigente`, compartido): el `page_size` más
+    reciente, la última observación de cada página, y **nunca** una
+    lista que no cuadre contra `total_elements` -- si no cuadra, lanza
+    `CoberturaIrreconciliable`, igual que `cobertura`. Devolver una
+    lista corta con aplomo es el defecto de esta casa.
+
+    Distinto de `cobertura` en un solo punto, y a propósito: una ventana
+    sin ninguna observación devuelve `[]` en vez de lanzar. Aquí la
+    pregunta es "¿qué sostiene L0?" y la respuesta honesta de una ventana
+    nunca ingerida es "nada" -- que eso sea o no un error lo decide quien
+    llama (constraint global 6: un lote vacío no se crea nunca, pero
+    fabricar uno a partir de una ventana ausente no es lo que hace esta
+    función).
+
+    Cada registro sale de `json.loads` sobre el `contenido` de su
+    página -- la serialización canónica que escribió `serializar_canonico`
+    -- y `posicion` es su índice dentro de esa lista. El orden de salida
+    es el de página y, dentro de cada página, el de posición.
+
+    Lo que se cuadra contra `total_elements` en `_recorte_vigente` es la
+    columna `registros` de cada fila, no la lista que esta función
+    construye a partir de `contenido`. Las dos cantidades coinciden hoy
+    porque `_verificar_ida_y_vuelta` ya lo impone en escritura -- pero
+    esta función no se fía de esa otra capa por dos veces: revisión de la
+    tarea 2, M2. Antes de devolver, comprueba que `len()` de lo que
+    realmente construyó coincide con lo que la fila dice contener, y que
+    `contenido` sigue siendo texto y no algo reinterpretado (la regresión
+    a `jsonb` que `ContenidoAlterado` documenta).
+
+    **La transacción es del llamante**, igual que `cobertura`."""
+    recorte = _recorte_vigente(
+        conn, ventana=ventana, fuente=fuente, endpoint=endpoint, con_contenido=True
+    )
+    if recorte is None:
+        return []
+
+    registros: list[RegistroL0] = []
+    for fila in recorte.filas:
+        if not isinstance(fila.contenido, str):
+            raise ContenidoAlterado(
+                f"la página {fila.pagina} de {ventana!r} vuelve de la base "
+                f"de datos como {type(fila.contenido).__name__} y no como "
+                f"texto: la columna 'contenido' no está guardando bytes, "
+                f"sino un valor reinterpretado (¿jsonb?), así que no se "
+                f"puede confiar en lo que dice contener"
+            )
+        for posicion, registro in enumerate(json.loads(fila.contenido)):
+            registros.append(
+                RegistroL0(
+                    registro=registro,
+                    pagina=fila.pagina,
+                    # El mismo `page_size` que ya decidió qué recorte es el
+                    # vigente (`_recorte_vigente`, arriba): una única
+                    # observación por `page_size` puede convivir con otras
+                    # de un `page_size` distinto para la misma ventana
+                    # (`test_dos_page_size_distintos_...`), así que no basta
+                    # con "algún" page_size -- tiene que ser el de esta
+                    # fila, que es el mismo para todas las de `recorte`.
+                    page_size=recorte.page_size,
+                    fetched_at=fila.fetched_at,
+                    posicion=posicion,
+                    source_url=fila.source_url,
+                )
+            )
+
+    if len(registros) != recorte.registros:
+        raise CoberturaIrreconciliable(
+            f"la ventana {ventana!r} declara {recorte.registros} "
+            f"registros en su recorte vigente, pero la lista construida a "
+            f"partir de 'contenido' trae {len(registros)}: la columna que "
+            f"cuenta la cobertura no describe lo que hay realmente "
+            f"almacenado (ver `ContenidoAlterado`)"
+        )
+    return registros
 
 
 def _main() -> None:

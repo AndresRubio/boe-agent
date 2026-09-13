@@ -15,12 +15,16 @@ covers all three administrative tiers. Keep them in separate tables and separate
 counts.
 
 **Current state:** phase 1 is built — HTTP client, migration runner, BDNS source
-module, and the eight taxonomy dimension tables — plus units 2 and 3 of the
-ingestion order: fetch + L0 for a single BDNS day (`db/l0.py`, `l0_paginas`),
-and a count ledger and day sweep (`db/conteos.py`, `conteos_dia`; `barrido.py`).
-Grant records now reach disk, as organisations only, and a swept day's coverage
-is either current or explicitly flagged unreconciled — never silently stale.
-Nothing is parsed to L1 yet, and no contract has been touched.
+module, and the eight taxonomy dimension tables — plus units 2, 3 and 4 of the
+ingestion order: fetch + L0 for a single BDNS day (`db/l0.py`, `l0_paginas`), a
+count ledger and day sweep (`db/conteos.py`, `conteos_dia`; `barrido.py`), and
+BDNS parse to L1 (`parseo/concesiones.py`, `db/l1.py`, `boe_agent/proyeccion.py`;
+`concesion`/`cuarentena`). Grant records now reach disk, as organisations only,
+a swept day's coverage is either current or explicitly flagged unreconciled,
+and a versioned `concesion` row now exists per grant with an append-only
+history — anything the parser or the store could not normalise sits in
+`cuarentena`, reprocessable from L0 alone with no network call. No contract has
+been touched.
 
 ## Commands
 
@@ -32,6 +36,8 @@ uv run pytest tests/test_http.py::TestBloqueoWAF::test_html_con_200_no_es_dato  
 uv run pytest -m red                      # live API tests — hits a public government service
 uv run python -m boe_agent.db.taxonomias  # apply migrations, then load the 8 taxonomies
 uv run python -m boe_agent.barrido 2026-09-01 2026-09-12   # apply migrations, then sweep a day range (count ledger)
+uv run python -m boe_agent.proyeccion 2026-09-01 2026-09-12   # apply migrations, then project L0 -> L1 for a day range
+uv run python -m boe_agent.proyeccion --reprocesar-cuarentena  # reprocess pending cuarentena rows from L0, no network
 ```
 
 ### Gherkin scenarios
@@ -39,7 +45,8 @@ uv run python -m boe_agent.barrido 2026-09-01 2026-09-12   # apply migrations, t
 `tests/features/` holds pytest-bdd scenarios in two groups: `invariantes/` for
 the four cross-cutting design invariants (step definitions in
 `tests/test_bdd_invariantes.py`) and `unidades/` for per-unit acceptance gates —
-today `unidad-2-*.feature`, bound in `tests/test_bdd_unidad_2.py`. One
+today `unidad-2-*.feature` (bound in `tests/test_bdd_unidad_2.py`) and
+`unidad-4-*.feature` (bound in `tests/test_bdd_unidad_4.py`). One
 step-definition module per group, named for it, so scenarios in the same group
 share their steps. The register is fixed and deliberate: **English
 keywords, Spanish domain nouns, verbatim** (`Given the 'finalidades' taxonomy is

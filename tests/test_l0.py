@@ -26,10 +26,12 @@ from boe_agent.db.l0 import (
     CoberturaIrreconciliable,
     PaginaIncoherente,
     PersonaFisicaEnL0,
+    RegistroL0,
     cobertura,
     guardar_pagina,
     hash_canonico,
     ingerir_dia,
+    leer_ventana,
     serializar_canonico,
 )
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
@@ -1160,6 +1162,431 @@ class TestCoberturaReconcilia:
 
 
 @pytest.mark.db
+class TestLeerVentana:
+    """Task 2 de la unidad 4: la puerta de lectura de L0. Devuelve los
+    registros vigentes de una ventana con las coordenadas (`pagina`,
+    `fetched_at`, `posicion`, `source_url`) que permiten volver a
+    apuntarlos sin copiarlos.
+
+    Comparte con `cobertura` la misma regla de recorte
+    (`l0._recorte_vigente`): el `page_size` más reciente, la última
+    observación de cada página y cuadrar contra `total_elements` en vez
+    de publicar la suma. Los dos modos de fallo son los mismos, salvo
+    uno: aquí "la ventana no tiene ninguna observación" no es un error --
+    la pregunta es "¿qué sostiene L0 ahora mismo?" y la respuesta honesta
+    es "nada"--, mientras que "lo que hay no cuadra" sigue siendo
+    `CoberturaIrreconciliable` en los dos sitios."""
+
+    def test_tres_paginas_devuelven_sus_registros_en_orden_de_pagina_y_posicion(
+        self, conn
+    ):
+        with cliente_con(servidor_concesiones.servidor()) as cliente:
+            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
+
+        registros = leer_ventana(conn, ventana=VENTANA)
+
+        # La página no decrece nunca...
+        assert [r.pagina for r in registros] == sorted(r.pagina for r in registros)
+        # ...y dentro de cada página la posición empieza en 0 y sube de
+        # uno en uno: el índice dentro de la lista que trajo esa página.
+        posiciones_por_pagina: dict[int, list[int]] = {}
+        for r in registros:
+            posiciones_por_pagina.setdefault(r.pagina, []).append(r.posicion)
+        for posiciones in posiciones_por_pagina.values():
+            assert posiciones == list(range(len(posiciones)))
+
+        # Y son justo los supervivientes esperados, en ese mismo orden.
+        esperados = [
+            r
+            for r in servidor_concesiones.registros_del_dia()
+            if not r["beneficiario"].strip().startswith("*")
+        ]
+        assert [r.registro for r in registros] == esperados
+
+    def test_una_pagina_con_dos_observaciones_devuelve_solo_la_ultima(self, conn):
+        """`total_elements` se fija a mano en las dos escrituras -- igual
+        que en los tests de `guardar_pagina` -- para que lo único que
+        pueda haber cambiado sea el contenido, y así la lectura de vuelta
+        no pueda confundir "dos observaciones" con "no cuadra".
+
+        Nota de la revisión (I2 la nombra sobre el test 5, pero es la
+        misma observación aquí): bajo la mutación obligatoria (quitar el
+        `DISTINCT ON` de `_recorte_vigente`) esto también se pone rojo,
+        pero por `CoberturaIrreconciliable` -- las dos observaciones
+        duplicadas suman `totalElements` distintos (6 y 7) antes de que
+        la aserción de abajo llegue a evaluarse -- y no por la aserción
+        que seguiría a esta docstring. Se deja igual el `total_elements`
+        distinto entre las dos escrituras, que es lo que hace falta para
+        que el camino feliz no pueda confundir "contenido cambiado" con
+        "total redeclarado" (ver el comentario equivalente en
+        `TestGuardarPagina`); demostrar que esta aserción concreta
+        también puede fallar por sí sola no es lo que este test necesita
+        proteger."""
+        _guardar(conn, [UNA_ORGANIZACION], descartados=5, total_elements=6)
+        _guardar(
+            conn,
+            [UNA_ORGANIZACION, OTRA_ORGANIZACION],
+            descartados=5,
+            total_elements=7,
+        )
+
+        registros = leer_ventana(conn, ventana=VENTANA)
+
+        assert [r.registro for r in registros] == [UNA_ORGANIZACION, OTRA_ORGANIZACION]
+
+    def test_dos_page_size_distintos_devuelve_solo_el_recorte_mas_reciente(
+        self, conn
+    ):
+        """El mismo día, primero a pageSize=200 (3 páginas) y luego al
+        pageSize por defecto (1 página): dos particiones de la misma
+        ventana, y solo la más reciente cuenta."""
+        with cliente_con(servidor_concesiones.servidor()) as cliente:
+            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
+        with cliente_con(servidor_concesiones.servidor()) as cliente:
+            ingerir_dia(conn, cliente, servidor_concesiones.DIA)
+
+        registros = leer_ventana(conn, ventana=VENTANA)
+
+        assert {r.pagina for r in registros} == {0}
+        assert len(registros) == cobertura(conn, ventana=VENTANA)["registros"]
+
+    def test_cada_registro_lleva_el_page_size_del_recorte_vigente(self, conn):
+        """Coordinación, unidad 4: el grano de `l0_paginas` (y de la
+        `FOREIGN KEY` de `cuarentena` contra él, tarea 1) son SEIS
+        columnas -- `(fuente, endpoint, ventana, page_size, pagina,
+        fetched_at)` --, y `RegistroL0` sólo traía cinco: le faltaba
+        `page_size`. Sin él, unas coordenadas de `RegistroL0` no bastan
+        para identificar una página de `l0_paginas` -- quien pone un
+        registro en cuarentena tenía que ir a buscarlo por otro lado
+        (`l0.cobertura(...)['page_size']`, una segunda consulta para un
+        dato que `_recorte_vigente` ya tenía delante)."""
+        _guardar(conn, [UNA_ORGANIZACION, OTRA_ORGANIZACION], descartados=0, page_size=200)
+
+        registros = leer_ventana(conn, ventana=VENTANA)
+
+        assert len(registros) == 2
+        assert all(r.page_size == 200 for r in registros)
+
+    def test_con_dos_page_size_el_registro_lleva_el_de_la_observacion_mas_reciente(
+        self, conn
+    ):
+        """Simetría con `test_dos_page_size_distintos_devuelve_solo_el_
+        recorte_mas_reciente`: no basta con que `RegistroL0.page_size`
+        tenga algún valor, tiene que ser el del recorte VIGENTE -- el
+        `page_size` de la observación más reciente -- y no el de la
+        partición vieja que `_recorte_vigente` descarta."""
+        with cliente_con(servidor_concesiones.servidor()) as cliente:
+            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
+        with cliente_con(servidor_concesiones.servidor()) as cliente:
+            ingerir_dia(conn, cliente, servidor_concesiones.DIA)
+
+        registros = leer_ventana(conn, ventana=VENTANA)
+
+        assert registros
+        assert all(r.page_size == l0.PAGE_SIZE_POR_DEFECTO for r in registros)
+        assert all(r.page_size != 200 for r in registros)
+
+    def test_una_ventana_con_una_pagina_fantasma_no_cuadra_lanza(self, conn):
+        """Reproducción de `TestCoberturaReconcilia`: el día encoge de 600
+        a 380 sin perder ninguna página observada -- la página 2 vieja se
+        queda declarando 600 en disco. `leer_ventana` no puede devolver
+        una lista corta con aplomo: se niega, igual que `cobertura`.
+
+        Esto ejercita el paso 2 de la reconciliación
+        (`total_min != total_max`, "totalElements distintos"), **no** el
+        paso 3 que nombra el test 4 del brief ("las páginas no suman
+        total_elements") -- son dos guardas distintas dentro de
+        `_recorte_vigente` y las dos hacen falta cubrirlas; la de la suma
+        la ejercita el test siguiente."""
+        with cliente_con(servidor_concesiones.servidor()) as cliente:
+            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
+
+        encogido = servidor_concesiones.registros_del_dia()[:380]
+        with cliente_con(servidor_concesiones.servidor(encogido)) as cliente:
+            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
+
+        with pytest.raises(CoberturaIrreconciliable, match="totalElements distintos"):
+            leer_ventana(conn, ventana=VENTANA)
+
+    def test_una_ventana_cuya_suma_no_alcanza_el_total_lanza(self, conn):
+        """El test 4 del brief en su forma mínima, y la que de verdad
+        ejercita el paso 3 ("cuadrar contra `total_elements`, no publicar
+        la suma") sin pasar antes por el paso 2.
+
+        Una sola página, así que `totales_distintos` no puede saltar --
+        solo hay un valor de `total_elements` en juego, el suyo propio --
+        y aun así no cuadra: la fila declara `total_elements=5` pero solo
+        trae un registro y cero descartes. El CHECK de la tabla permite
+        esto (`registros + registros_descartados <= total_elements`, no
+        `==`), así que la escritura se acepta y la reconciliación de
+        lectura es la única que lo detecta.
+
+        Encontrado por mutación: el test que había aquí antes (el día que
+        encoge de 600 a 380) dispara `totalElements distintos` antes de
+        llegar a la comprobación de la suma -- comprobado quitando esa
+        comprobación por completo (`if recibidos != total_max:` ->
+        `if False:`) y viendo que la tanda de `TestLeerVentana` seguía
+        entera en verde. Este escenario sí se pone rojo con esa misma
+        mutación (ver el report para la salida)."""
+        _guardar(conn, [UNA_ORGANIZACION], descartados=0, total_elements=5)
+
+        with pytest.raises(CoberturaIrreconciliable, match="no cuadra"):
+            leer_ventana(conn, ventana=VENTANA)
+
+    def test_leer_ventana_y_cobertura_cuentan_lo_mismo(self, conn):
+        """Que el número de registros que devuelve `leer_ventana` sea el
+        mismo que declara `registros` en `cobertura()`, sobre una ventana
+        con una página reobservada (dos observaciones en una página, una
+        sola en las otras dos).
+
+        **Historia de este docstring, para que la distinción quede a la
+        vista y no se repita.** Tras la ronda de arreglo 1 (I2) esto
+        afirmaba que la mutación obligatoria (quitar el `DISTINCT ON`) no
+        podía validar esta aserción -- cierto, cae por
+        `CoberturaIrreconciliable`, no por el `==` -- y de ahí saltaba a
+        **"no existe ninguna mutación realista que ponga esto en rojo por
+        su propia comparación"**. Esa segunda frase era más fuerte que la
+        evidencia que la sostenía: "no la encontré" y "no existe" no son
+        la misma afirmación, y la re-revisión de la tarea encontró la que
+        sí existía.
+
+        **La mutación que sí valida esto** (encontrada por la
+        re-revisión, reproducida aquí): intercambiar `registros` y
+        `registros_descartados` **solo en la lista de columnas de la rama
+        `con_contenido=False`** de `_recorte_vigente` -- la que usa
+        `cobertura`, no la que usa `leer_ventana`. Con eso, `cobertura()`
+        devuelve el recuento de descartes con la etiqueta `registros`
+        puesta; `leer_ventana` (rama `con_contenido=True`, no tocada)
+        sigue devolviendo el recuento real de organizaciones. Salida real
+        de esa mutación, sobre el código de esta misma ronda antes del
+        arreglo de raíz de más abajo:
+
+        ```
+        FAILED test_leer_ventana_y_cobertura_cuentan_lo_mismo
+        assert 291 == 309
+         +  where 291 = len(leer_ventana(...))
+         +  and 309 = cobertura(...)["registros"]
+        ```
+
+        Rojo por el `==` exacto que este test declara vigilar, no por una
+        excepción: **sí es un test validado por mutación**, y la
+        afirmación de imposibilidad estructural era falsa cuando se
+        escribió.
+
+        **Por qué era posible.** `cobertura()` y `leer_ventana` llaman a
+        `_recorte_vigente` por separado (`con_contenido=False` y `=True`
+        respectivamente), cada llamada con su propia consulta SQL. Elegir
+        el tipo de fila y la lista de columnas "en el mismo `if`" (ronda
+        2) solo protegía que las dos decisiones fueran consistentes
+        *entre sí*; no protegía que la lista de columnas de **cada**
+        rama, escrita como texto a mano, coincidiera con el orden de
+        campos de su propio `NamedTuple`. Ese hueco es la misma raíz que
+        M3 dejó sin cerrar del todo (dos columnas físicas por SQL que
+        conviven con un `NamedTuple` nombrado, pero sin nada que ate una
+        cosa a la otra dentro de una sola rama).
+
+        **Arreglo de raíz (ronda 3), no solo de este test.**
+        `_recorte_vigente` ya no escribe la lista de columnas: la genera
+        con `sql.SQL(", ").join(sql.Identifier(c) for c in
+        fila_cls._fields)`, es decir, pide exactamente los campos del
+        `NamedTuple` elegido, en su propio orden, y con `sql.Identifier`
+        por columna. Pedir la columna `registros` es ahora, literalmente,
+        pedir la columna que se llama así; no hay una segunda cadena de
+        texto que pueda decir otra cosa. Con ese arreglo puesto, reproduje
+        la mutación que sí funcionaba: no es ya expresable de la misma
+        forma, porque no queda ninguna lista de columnas escrita a mano
+        que tocar por separado. La aproximación más cercana posible --
+        intercambiar el **orden de declaración** de `registros` y
+        `registros_descartados` dentro de `_FilaVigenteConContenido`, la
+        única fuente de la que salen las dos ramas -- deja la tanda
+        entera en verde (`306 passed, 8 deselected`), porque el `SELECT`
+        y la construcción de la fila se mueven juntos: cambiar qué
+        columna se pide primero cambia también, a la vez, en qué posición
+        del `NamedTuple` cae su valor.
+
+        **Lo que esto sí permite afirmar, con la evidencia al lado.**
+        Para la clase de divergencia que la re-revisión encontró --nombre
+        de campo y columna física desincronizados dentro de una sola
+        rama-- hoy es estructuralmente imposible, porque ya no hay una
+        segunda lista de texto que pueda desincronizarse: se comprobó
+        intentando la mutación análoga más cercana (arriba) y observando
+        que la tanda completa se queda en verde. Esto **no** es la
+        afirmación más amplia de que ninguna mutación futura pueda
+        romper esta comparación por ningún otro camino -- esa es
+        precisamente la clase de afirmación que este mismo docstring
+        aprendió a no hacer sin haberla puesto a prueba."""
+        with cliente_con(servidor_concesiones.servidor()) as cliente:
+            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
+
+        corregidos = servidor_concesiones.registros_del_dia()
+        indice = next(
+            i
+            for i, r in enumerate(corregidos)
+            if i >= 200 and not r["beneficiario"].startswith("*")
+        )
+        corregidos[indice] = {**corregidos[indice], "importe": 999999.99}
+        with cliente_con(servidor_concesiones.servidor(corregidos)) as cliente:
+            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
+
+        assert len(leer_ventana(conn, ventana=VENTANA)) == (
+            cobertura(conn, ventana=VENTANA)["registros"]
+        )
+
+    def test_ventana_inexistente_devuelve_lista_vacia(self, conn):
+        """"No la he ingerido" no es un error para esta pregunta: es la
+        respuesta. Decidir si eso es un problema le toca a quien llama
+        (tarea 5, restricción global 6), no a esta función."""
+        assert leer_ventana(conn, ventana="2026-01-01") == []
+
+    def test_las_coordenadas_apuntan_a_la_fila_de_l0_de_cada_registro(self, conn):
+        """Las cuatro coordenadas son justo lo que la cuarentena necesita
+        para apuntar a un registro sin copiarlo -- y son justamente las
+        que se confundirían si `leer_ventana` mezclase la procedencia de
+        una página con la de otra.
+
+        Revisión de la tarea 2 (C2): la primera versión de este test
+        montaba **una sola página con una sola observación**, así que
+        "el `fetched_at`/`source_url` de cada registro es el de su
+        propia fila" era verdad por construcción para cualquier
+        implementación que sacara el valor de *alguna* fila -- no había
+        una segunda fila con la que poder confundirse, y `fetched_at`/
+        `source_url` mal calculados pasaban con la tanda entera en verde
+        (comprobado por mutación: tres formas distintas de hacer que
+        todos los registros tomasen la procedencia de la página 0, y las
+        tres, 62 passed).
+
+        Aquí hay **dos páginas y dos observaciones por página**, cada una
+        con su propio `source_url` y su propio contenido, para que una
+        coordenada cruzada -- de página a página, o de una observación
+        vieja a la vigente -- tenga algo con lo que no coincidir."""
+        org_a = {"id": 9001, "beneficiario": "A90010000 ORG A"}
+        org_b = {"id": 9002, "beneficiario": "A90020000 ORG B"}
+        org_c = {"id": 9003, "beneficiario": "A90030000 ORG C"}
+        org_d = {"id": 9004, "beneficiario": "A90040000 ORG D"}
+
+        # Página 0: una observación vieja (descartada por el recorte) y
+        # la vigente. `total_elements` de la vieja no tiene que cuadrar
+        # con nada -- no es la que cuenta.
+        _guardar(
+            conn, [org_a], pagina=0, descartados=0, total_elements=10,
+            source_url="https://x/pagina0-vieja",
+        )
+        _guardar(
+            conn, [org_a, org_b], pagina=0, descartados=0, total_elements=4,
+            source_url="https://x/pagina0-vigente",
+        )
+        # Página 1: lo mismo, con su propio contenido y su propia URL.
+        _guardar(
+            conn, [org_c], pagina=1, descartados=0, total_elements=10,
+            source_url="https://x/pagina1-vieja",
+        )
+        _guardar(
+            conn, [org_c, org_d], pagina=1, descartados=0, total_elements=4,
+            source_url="https://x/pagina1-vigente",
+        )
+
+        # La última observación de cada página, leída de la tabla real:
+        # `_filas` viene ordenada por `fetched_at` ascendente dentro de
+        # cada página, así que la última sobrescribe.
+        ultima_por_pagina: dict[int, dict] = {}
+        for f in _filas(conn):
+            ultima_por_pagina[f["pagina"]] = f
+        assert {f["source_url"] for f in ultima_por_pagina.values()} == {
+            "https://x/pagina0-vigente",
+            "https://x/pagina1-vigente",
+        }
+
+        registros = leer_ventana(conn, ventana=VENTANA)
+
+        assert len(registros) == 4
+        assert {r.pagina for r in registros} == {0, 1}
+        for r in registros:
+            esperada = ultima_por_pagina[r.pagina]
+            assert r.source_url == esperada["source_url"]
+            assert r.fetched_at == esperada["fetched_at"]
+            assert r.registro == json.loads(esperada["contenido"])[r.posicion]
+            assert isinstance(r, RegistroL0)
+
+
+@pytest.mark.db
+class TestRecorteVigenteTiposDeFila:
+    """Revisión de la tarea 2, ronda 2. `_recorte_vigente` devolvía un
+    único tipo de fila con `contenido: str | None`, y `None` era el valor
+    real cuando se llamaba con `con_contenido=False` (el caso de
+    `cobertura`): un contrato implícito -- "si vas a leer `contenido`,
+    acuérdate de pasar `con_contenido=True`" -- que un tercer llamante
+    futuro (la tarea 5 lo será) podía pisar sin ningún aviso, obteniendo
+    `None` donde espera texto y notándolo, si acaso, muy lejos de aquí.
+
+    Ahora son dos tipos: `_FilaVigenteConContenido` tiene el campo,
+    `_FilaVigenteSinContenido` no lo tiene en absoluto. Pisar el contrato
+    es un `AttributeError` inmediato, en el sitio exacto donde se pisa,
+    no un valor que viaja."""
+
+    def test_sin_con_contenido_leer_el_campo_lanza_attributeerror(self, conn):
+        _guardar(conn, [UNA_ORGANIZACION], descartados=5)
+
+        recorte = l0._recorte_vigente(
+            conn,
+            ventana=VENTANA,
+            fuente=l0.FUENTE_BDNS,
+            endpoint=bdns.ENDPOINT_CONCESIONES,
+        )
+
+        assert isinstance(recorte.filas[0], l0._FilaVigenteSinContenido)
+        with pytest.raises(AttributeError):
+            recorte.filas[0].contenido
+
+    def test_con_con_contenido_el_campo_esta_disponible_y_es_correcto(self, conn):
+        _guardar(conn, [UNA_ORGANIZACION], descartados=5)
+
+        recorte = l0._recorte_vigente(
+            conn,
+            ventana=VENTANA,
+            fuente=l0.FUENTE_BDNS,
+            endpoint=bdns.ENDPOINT_CONCESIONES,
+            con_contenido=True,
+        )
+
+        assert isinstance(recorte.filas[0], l0._FilaVigenteConContenido)
+        assert recorte.filas[0].contenido == serializar_canonico([UNA_ORGANIZACION])
+
+    def test_los_campos_numericos_no_se_confunden_entre_si(self, conn):
+        """Defensa en profundidad, añadida en la ronda 3 junto con el
+        arreglo de raíz de `_recorte_vigente` (una sola lista de columnas,
+        generada desde `_fields`, en vez de dos cadenas de texto escritas
+        a mano). El arreglo de raíz es lo que cierra la clase de bug que
+        la re-revisión encontró -- `registros`/`registros_descartados`
+        desincronizados dentro de una rama --, pero un valor por campo que
+        se distinga de los demás es barato y deja una segunda red si
+        alguna vez se vuelve a escribir una lista de columnas a mano en
+        algún sitio nuevo: cuatro cifras distintas (`pagina=0`,
+        `registros=2`, `registros_descartados=5`, `total_elements=7`) para
+        que intercambiar cualquier par de campos numéricos se note aquí
+        también, y no solo en el test que ata `leer_ventana` con
+        `cobertura`."""
+        _guardar(
+            conn,
+            [UNA_ORGANIZACION, OTRA_ORGANIZACION],
+            descartados=5,
+            total_elements=7,
+        )
+
+        recorte = l0._recorte_vigente(
+            conn,
+            ventana=VENTANA,
+            fuente=l0.FUENTE_BDNS,
+            endpoint=bdns.ENDPOINT_CONCESIONES,
+        )
+
+        (fila,) = recorte.filas
+        assert fila.pagina == 0
+        assert fila.registros == 2
+        assert fila.registros_descartados == 5
+        assert fila.total_elements == 7
+
+
+@pytest.mark.db
 class TestUnDiaMultipaginaQueCambiaDeTamano:
     """Qué le pasa a una ventana de varias páginas cuando el día se mueve
     después de ingerido.
@@ -1426,6 +1853,59 @@ class TestQueSeEnvuelveYQueNo:
         assert not isinstance(excinfo.value, ErrorIngesta)
         conn.rollback()
 
+    def test_dos_filas_del_mismo_grano_violan_la_unique_sin_pasar_por_el_modulo(
+        self, conn
+    ):
+        """Hallazgo de la unidad 4, limpieza de integración, al ampliar
+        `TestCompletitudRestricciones` (más abajo) a los cinco tipos de
+        restricción: `l0_paginas_grano` -- la UNIQUE que declara el grano
+        de toda esta tabla append-only, `(fuente, endpoint, ventana,
+        page_size, pagina, fetched_at)` -- no tenía ningún test que la
+        ejercitase. `guardar_pagina` nunca intenta violarla a propósito
+        (compara contra la última observación y sólo escribe si algo
+        cambió, y `fetched_at` es `now()` en cada INSERT), así que hace
+        falta un INSERT directo que rodee el módulo -- el mismo recurso
+        que `test_la_bd_rechaza_un_cero_sin_pasar_por_el_modulo` en
+        `test_conteos.py` -- para demostrar que es la COLUMNA, no una
+        comprobación de Python, la que no admite dos filas del mismo
+        grano.
+
+        Sube cruda, sin envolver en `ErrorIngesta`: ver el docstring de
+        `PaginaIncoherente` -- "una violación de unicidad... sería dos
+        escrituras del mismo grano... y eso es algo que arreglar, no algo
+        de lo que informar"."""
+        columnas = (
+            "fuente, endpoint, ventana, pagina, fetched_at, contenido, "
+            "content_hash, registros, registros_descartados, source_url, "
+            "parser_version, page_size, total_elements"
+        )
+        valores = (
+            l0.FUENTE_BDNS,
+            bdns.ENDPOINT_CONCESIONES,
+            VENTANA,
+            0,
+            "2026-09-03T12:00:00+00:00",
+            "[]",
+            hashlib.sha256(b"grano-de-prueba").hexdigest(),
+            1,
+            0,
+            SOURCE_URL,
+            l0.PARSER_VERSION,
+            200,
+            1,
+        )
+        marcadores = ", ".join(["%s"] * len(valores))
+        sentencia = f"INSERT INTO l0_paginas ({columnas}) VALUES ({marcadores})"
+
+        conn.execute(sentencia, valores)
+        conn.commit()
+
+        with pytest.raises(psycopg.errors.UniqueViolation) as excinfo:
+            conn.execute(sentencia, valores)
+
+        assert not isinstance(excinfo.value, ErrorIngesta)
+        conn.rollback()
+
     def test_toda_restriccion_check_de_la_tabla_esta_clasificada(self, conn):
         """La clasificación no puede quedarse atrás del esquema.
 
@@ -1456,3 +1936,116 @@ class TestQueSeEnvuelveYQueNo:
         )
         # Y ninguna en las dos listas a la vez.
         assert not (l0._CHECKS_DE_LA_FUENTE & l0._CHECKS_DE_ESTE_CODIGO)
+
+
+@pytest.mark.db
+class TestCompletitudRestricciones:
+    """Unidad 4, limpieza de integración: el mismo agujero que la tarea 1
+    encontró y cerró en `tests/test_l1_esquema.py`
+    (`TestCompletitudRestricciones` de ese fichero), medido aquí contra
+    `l0_paginas`.
+
+    `test_toda_restriccion_check_de_la_tabla_esta_clasificada`, arriba,
+    sólo mira `contype = 'c'` -- y con razón para lo que comprueba: si un
+    CHECK está clasificado en `_CHECKS_DE_LA_FUENTE` o
+    `_CHECKS_DE_ESTE_CODIGO`, una distinción que sólo tiene sentido para
+    CHECK. Pero es la única red de completitud que tenía esta tabla, así
+    que todo lo que no es CHECK -- UNIQUE, FOREIGN KEY, PRIMARY KEY,
+    EXCLUDE, y un índice único suelto que no fuera una restricción de
+    tabla -- llevaba sin ninguna guarda desde la unidad 2:
+    `l0_paginas_grano` (la UNIQUE que sostiene el grano de esta tabla,
+    `(fuente, endpoint, ventana, page_size, pagina, fetched_at)`) podía
+    perderse en una migración futura sin que ningún test se enterase.
+    Verificado en esta ronda (no supuesto): se añadió una UNIQUE de prueba
+    sin ningún test que la esperase y la tanda completa se quedó en verde
+    -- ver el report de esta tarea para la salida exacta.
+
+    Mismo patrón que en `test_l1_esquema.py`: se le pregunta al catálogo
+    de Postgres por `pg_constraint` (los cinco tipos, no sólo `'c'`) y por
+    `pg_index` (para los índices únicos sueltos, que `pg_constraint` no
+    ve), y se compara el conjunto contra una lista escrita a mano. Para
+    `l0_paginas` la unión no añade nada sobre `pg_constraint` -- no hay
+    ningún índice suelto además de la PK y la UNIQUE del grano, y las dos
+    ya salen de `pg_constraint` --, pero es el mismo método que para
+    `cuarentena`/`concesion`, y sostiene el mismo caso si algún día
+    aparece uno."""
+
+    _TIPOS = ["c", "u", "f", "p", "x"]
+
+    def _restricciones_e_indices_de(self, conn, tabla: str) -> set[str]:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT conname FROM pg_constraint "
+                "WHERE conrelid = to_regclass(%s) AND contype = ANY(%s)",
+                (tabla, self._TIPOS),
+            )
+            restricciones = {fila[0] for fila in cur.fetchall()}
+            cur.execute(
+                "SELECT c.relname FROM pg_index i "
+                "JOIN pg_class c ON c.oid = i.indexrelid "
+                "WHERE i.indrelid = to_regclass(%s)",
+                (tabla,),
+            )
+            indices = {fila[0] for fila in cur.fetchall()}
+        return restricciones | indices
+
+    def test_l0_paginas_tiene_exactamente_las_restricciones_e_indices_esperados(
+        self, conn
+    ):
+        assert self._restricciones_e_indices_de(conn, "l0_paginas") == {
+            "l0_paginas_pkey",
+            "l0_paginas_grano",
+            "l0_paginas_pagina_no_negativa",
+            "l0_paginas_registros_no_negativos",
+            "l0_paginas_descartados_no_negativos",
+            "l0_paginas_pagina_no_vacia",
+            "l0_paginas_hash_es_sha256_hex",
+            "l0_paginas_page_size_positivo",
+            "l0_paginas_total_elements_no_negativo",
+            "l0_paginas_cabe_en_su_pagina",
+            "l0_paginas_no_excede_la_ventana",
+        }
+
+
+@pytest.mark.db
+class TestColumnasNotNull:
+    """Unidad 4, limpieza de integración: la mitad de la red que
+    `pg_constraint`/`pg_index` no puede dar por sí solos -- `NOT NULL`
+    vive en `pg_attribute` (`attnotnull`), igual que en
+    `test_l1_esquema.py`. Verificado en esta ronda: quitar el `NOT NULL`
+    de una columna de prueba dejó la tanda completa en verde antes de este
+    test -- ver el report de esta tarea.
+
+    `l0_paginas` no tiene ninguna columna nullable: las 14 son `NOT NULL`
+    -- coherente con que sea una tabla append-only donde cada fila describe
+    una petición HTTP completa, sin ningún campo opcional."""
+
+    def _columnas_not_null_de(self, conn, tabla: str) -> set[str]:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT attname FROM pg_attribute "
+                "WHERE attrelid = to_regclass(%s) AND attnum > 0 "
+                "AND NOT attisdropped AND attnotnull",
+                (tabla,),
+            )
+            return {fila[0] for fila in cur.fetchall()}
+
+    def test_l0_paginas_tiene_exactamente_las_columnas_not_null_esperadas(self, conn):
+        assert self._columnas_not_null_de(conn, "l0_paginas") == {
+            "id",
+            "fuente",
+            "endpoint",
+            "ventana",
+            "pagina",
+            "fetched_at",
+            "contenido",
+            "content_hash",
+            "registros",
+            "registros_descartados",
+            "source_url",
+            "parser_version",
+            "page_size",
+            "total_elements",
+        }
+        # Ninguna columna nullable que dejar dicha aparte: las 14 son
+        # NOT NULL.

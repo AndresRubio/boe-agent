@@ -16,6 +16,7 @@ from typing import NamedTuple
 
 from boe_agent.errores import ErrorIngesta
 from boe_agent.http import Cliente, RespuestaInvalida
+from boe_agent.mascara import es_mascara_inicial
 
 BASE = "https://www.infosubvenciones.es/bdnstrans/api/"
 
@@ -311,18 +312,18 @@ def es_persona_fisica(registro: dict) -> bool:
     """¿Es `registro` la concesión a una persona física?
 
     La regla de BDNS (`05-scope-rules.md`): un `beneficiario` que empieza
-    por `*` es un nombre que la fuente ha decidido no publicar, y lo que la
-    fuente oculta no se re-identifica ni se almacena. Verificado sobre
-    2.622 registros de seis días: ninguno enmascarado tenía nombre de
-    organización.
+    por la máscara (`boe_agent.mascara.MASCARA`) es un nombre que la
+    fuente ha decidido no publicar, y lo que la fuente oculta no se
+    re-identifica ni se almacena. Verificado sobre 2.622 registros de seis
+    días: ninguno enmascarado tenía nombre de organización.
 
-    Se recorta el espacio antes de mirar el prefijo. El 2026-09-12 ninguno
-    de los 600 registros del día traía espacio delante de la máscara, así
-    que esto no parchea nada observado; pero BDNS sí rellena otros campos
-    con espacios (`"ES - ESPAÑA "`, el `instrumento` de la fixture), y si
-    alguna vez lo hiciera aquí, un `startswith` pelado convertiría a esa
-    persona en organización y la escribiría a disco. De los dos modos de
-    equivocarse, este es el reversible.
+    El prefijo lo decide `boe_agent.mascara.es_mascara_inicial` -- la
+    misma función que usan `parseo/concesiones.py` y
+    `db/l1.py::_revisar_escribible`, para que los tres sitios donde esto
+    importa (RGPD, no menos) discrepen en cero, no "todavía en cero". Ver
+    ese módulo para el porqué del `.strip()`: BDNS rellena otros campos con
+    espacios (`"ES - ESPAÑA "`, el `instrumento` de la fixture), y un
+    `startswith` pelado convertiría a esa persona en organización.
 
     Sin el campo, o con un valor que no es texto, lanza
     `BeneficiarioAusente` en vez de responder `False`: ver su docstring."""
@@ -333,7 +334,7 @@ def es_persona_fisica(registro: dict) -> bool:
             f"(es {type(beneficiario).__name__}), así que no se puede "
             f"decidir si es una persona física; no se admite por defecto"
         )
-    return beneficiario.strip().startswith("*")
+    return es_mascara_inicial(beneficiario)
 
 
 def filtrar_personas_fisicas(registros: list[dict]) -> tuple[list[dict], int]:
