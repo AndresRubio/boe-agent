@@ -1216,6 +1216,44 @@ def _poblar_un_anio_fabricado(conn) -> date:
     return date(2025, 1, 1) + timedelta(days=DIAS_FABRICADOS // 2)
 
 
+def _primera_columna_de_clave(conn, indice: str) -> str:
+    """El nombre de la PRIMERA columna de clave de `indice`.
+
+    Es lo que decide si un `Index Cond` acota el barrido o sólo lo filtra:
+    PostgreSQL acepta una condición sobre una columna **no** principal de un
+    índice compuesto y la muestra igual como `Index Cond:`, pero entonces
+    recorre el índice ENTERO. Ver el docstring de
+    `TestElIndiceQueSirveAlPasoDeLapidas` para la medición.
+
+    `indkey[0]` es la primera columna de la clave; las de `INCLUDE` van
+    después y no cuentan como clave, así que no la enmascaran.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT a.attname FROM pg_index i "
+            "JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0] "
+            "WHERE i.indexrelid = to_regclass(%s)",
+            (indice,),
+        )
+        fila = cur.fetchone()
+    assert fila is not None, (
+        f"el plan dice entrar por el índice {indice!r}, pero `pg_index` no lo "
+        f"conoce o su primera columna de clave es una expresión"
+    )
+    return fila[0]
+
+
+def _indice_del_plan(plan: str) -> str:
+    """El índice por el que entra el plan, sea cual sea la forma del nodo."""
+    coincidencia = re.search(
+        r"(?:Index Scan|Index Only Scan|Bitmap Index Scan) using (\w+)", plan
+    )
+    assert coincidencia is not None, (
+        f"el plan no entra por ningún índice. Plan:\n{plan}"
+    )
+    return coincidencia.group(1)
+
+
 def _plan_de_lapidas(conn, dia: date) -> str:
     with conn.cursor() as cur:
         cur.execute(
@@ -1258,6 +1296,26 @@ class TestElIndiceQueSirveAlPasoDeLapidas:
     El nombre del índice no se afirma aquí a propósito: lo fija
     `TestCompletitudRestricciones`, que es la red que existe para eso. Los
     dos juntos dicen "existe, se llama así, y sirve"; ninguno lo dice solo.
+
+    **Los tres tests, y por qué hacen falta los tres.** Lo aprendió la
+    ronda de mutación de esta misma tarea, que es lo único que lo habría
+    encontrado. Con las dos primeras aserciones solas, el índice mutado a
+    `(id, fecha_concesion)` -- con `id` por delante -- **pasaba la tanda
+    entera**: PostgreSQL acepta una condición de igualdad sobre una columna
+    no principal de un índice compuesto, la muestra igual como
+    `Index Cond: (fecha_concesion = ...)` y no es un `Seq Scan`... pero
+    recorre el índice ENTERO. Medido a la escala de este test, sobre las
+    mismas 51.100 filas y la misma ventana de 140:
+
+        (fecha_concesion) WHERE valid_to IS NULL ->  12 páginas, 0,073 ms
+        (id, fecha_concesion) WHERE valid_to IS NULL -> 207 páginas, 0,558 ms
+        sin índice (Seq Scan)                    -> 3.407 páginas, 7,084 ms
+
+    Las dos primeras aserciones no distinguen la primera línea de la
+    segunda: las dos producen la misma cadena. Lo que las distingue es
+    **cuál es la primera columna de la clave**, que es lo que decide si la
+    condición acota el barrido o sólo lo filtra. Eso es lo que mira el
+    tercer test, y por eso lo mira en `pg_index` y no en el texto del plan.
     """
 
     def test_el_plan_de_una_ventana_no_recorre_la_tabla_entera(self, conn):
@@ -1282,6 +1340,22 @@ class TestElIndiceQueSirveAlPasoDeLapidas:
             f"entrara por `concesion_id_actual_idx` y filtrara la fecha "
             f"fila a fila, que es recorrer la tabla con otro nombre. "
             f"Plan:\n{plan}"
+        )
+
+    def test_la_fecha_es_la_primera_columna_de_clave_del_indice_que_se_usa(
+        self, conn
+    ):
+        dia = _poblar_un_anio_fabricado(conn)
+        plan = _plan_de_lapidas(conn, dia)
+        indice = _indice_del_plan(plan)
+        primera = _primera_columna_de_clave(conn, indice)
+        assert primera == "fecha_concesion", (
+            f"el plan entra por el índice {indice!r}, cuya primera columna de "
+            f"clave es {primera!r} y no `fecha_concesion`. Un `Index Cond` "
+            f"sobre una columna no principal SE MUESTRA IGUAL en el plan, pero "
+            f"no acota nada: recorre el índice entero. Medido en esta misma "
+            f"tanda: 207 páginas frente a las 12 del índice con la fecha por "
+            f"delante. Plan:\n{plan}"
         )
 
 
