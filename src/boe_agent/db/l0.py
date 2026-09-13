@@ -1111,9 +1111,24 @@ def cobertura(
     que ser `total_elements`).
 
     Responde a la frase que `05-scope-rules.md` exige poder publicar: *"de
-    los 2.147.632 registros del 2025-12-01, 2.013.406 eran beneficiarios
-    personas físicas excluidos por alcance"*. Y por eso **no devuelve un
-    número cuando no puede cuadrarlo**: ver `CoberturaIrreconciliable`.
+    los 2.147.632 registros del 2025-12-01, N eran beneficiarios personas
+    físicas excluidos por alcance"*. Y por eso **no devuelve un número
+    cuando no puede cuadrarlo**: ver `CoberturaIrreconciliable`.
+
+    **Este docstring llenaba esa N con 2.013.406, y era la cifra
+    equivocada** (corregido el 2026-09-13 con el spec, que la sustituyó por
+    la N). 2.013.406 es el conteo de `finalidad=15` de ese día, que **no**
+    es lo que descarta la regla de alcance: la regla tira todo
+    `beneficiario` que empiece por `*`, en todas las finalidades. Medido
+    sobre 20.000 registros de ese día, el 98,615% son personas físicas
+    enmascaradas, así que el descarte real ronda **2.118.000** y lo que
+    sobrevive ronda **30.000**, no 134.226. La frase equiparaba en silencio
+    "persona física" con "subvención al transporte", y esta función existe
+    precisamente para que esa cifra no se publique sin cuadrar.
+
+    Y el 2025-12-01 **no es el mayor día de 2025**: lo es el 2025-11-03 con
+    2.199.126 registros. El ejemplo se conserva con su día porque su cifra
+    es exacta y porque es el que cita el spec, no porque sea el techo.
 
     El cálculo -- qué cuenta como vigente, y cuadrarlo contra
     `total_elements` en vez de publicar la suma -- es `_recorte_vigente`,
