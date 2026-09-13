@@ -353,7 +353,14 @@ def _verificar_tasa_de_cuarentena(*, ventana: str, leidos: int, cuarentenados: i
 
     `leidos == 0` no se juzga: ese cero es el de la ventana vacía
     (`LoteVacio`, `conteos_dia.accion = 'vacia'`), no el de la ventana
-    rota. Es la línea que la restricción 6 de la unidad 6 exige trazar.
+    rota. Es la línea que la restricción 6 de la unidad 6 exige trazar --
+    y **esa primera rama no tiene dientes, medido**: quitarla no pone
+    ningún test en rojo, porque `0 <= UMBRAL * 0` ya es cierto y la
+    comparación de abajo devuelve lo mismo. Lo que sí sostiene, y por eso
+    se queda, es que la división del mensaje no pueda ser nunca por cero
+    si algún día llega aquí un `cuarentenados > 0` con `leidos == 0` (hoy
+    imposible: `_proyectar_sin_transaccion` sale antes si L0 no sostiene
+    nada). Dicho en voz alta para que nadie la lea como una guarda.
 
     Función pura y con los tres números por parámetro -- no lee la base --
     para que el umbral y sus bordes se puedan probar sin Postgres, que es
