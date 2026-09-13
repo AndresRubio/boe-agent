@@ -181,9 +181,13 @@ UMBRAL_MERMA = 0.8
 #: Lo que sí la vigila ahí es `LoteVacio` (si el lote llega vacío) y
 #: `ids_cuarentenados` (el mecanismo que la revisión midió). Un día de
 #: BDNS con menos de cinco concesiones no es donde vive el riesgo que
-#: motiva esta guarda -- el día de fixture trae 291, y el peor día medido
-#: 134.226 (`l0._recorte_vigente`) --, pero el hueco existe y no se
-#: disimula.
+#: motiva esta guarda -- el día de fixture trae 291, y el mayor día real
+#: recorrido entero trae **4.596** organizaciones de 2.199.126 registros
+#: recibidos (2025-11-03, unidad 6 tarea 6, 2026-09-14, vía
+#: `l0.cobertura`). Decía 134.226, que nunca fue una medición de L0 sino
+#: `total − finalidad=15`, o sea la suposición de que todo lo que no es
+#: transporte es una organización.
+#: Pero el hueco existe y no se disimula.
 MINIMO_PARA_JUZGAR_MERMA = 5
 
 ESTADO_NUEVA = "nueva"
@@ -1238,11 +1242,22 @@ def guardar_concesiones(
     **Una sola consulta para todo el lote, no una por registro.** El
     predicado es el mismo que describe el brief (`id = %s AND valid_to IS
     NULL`), sólo que pedido de una vez con `id = ANY(...)`. Lo que lo
-    motiva: el peor día medido son 134.226 supervivientes en 215 páginas
-    (`2025-12-01`, cifra de `l0._recorte_vigente`), y un viaje de ida y
-    vuelta por registro serían 134.226 de ellos. Los cierres y las lápidas
-    van igualmente en una sentencia cada uno, y los INSERT en un
+    motiva: el mayor día real recorrido entero son **4.596**
+    supervivientes en 220 páginas (`2025-11-03`, unidad 6 tarea 6,
+    2026-09-14, vía `l0.cobertura`), y un viaje de ida y vuelta por
+    registro serían 4.596 de ellos. Los cierres y las lápidas van
+    igualmente en una sentencia cada uno, y los INSERT en un
     `executemany`.
+
+    (Esta frase decía **134.226 supervivientes en 215 páginas** del
+    2025-12-01. Esa cifra nunca salió de L0: es `total − finalidad=15`,
+    la suposición de que todo lo que no es transporte es una
+    organización. Medido, ese día tiene 4.291. La decisión de agrupar no
+    cambia -- 4.596 viajes de ida y vuelta en una ventana siguen siendo
+    4.596 --, pero el orden de magnitud que la justificaba era treinta
+    veces mayor que el real, y una decisión de diseño sostenida por una
+    cifra inventada es exactamente lo que este repositorio no se puede
+    permitir aunque la decisión acierte.)
 
     El precio de agrupar, dicho en voz alta: cuando una restricción salta,
     Python ya no sabe qué elemento del lote la disparó. Por eso

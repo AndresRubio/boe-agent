@@ -975,10 +975,18 @@ def _recorte_vigente(
     columna `contenido` no se trae: `cobertura` solo necesita seis
     enteros y, sin esto, arrastraba el texto completo de cada página
     vigente para tirarlo -- medido, 230.350 caracteres en el día de
-    fixture y del orden de 106 MB en el peor día real (2025-12-01,
-    134.226 supervivientes en 215 páginas), en una función que
-    `barrido._resolver_dia` llama una vez por cada día que barre, `sin
-    cambios` incluido. `leer_ventana` pasa `con_contenido=True` porque a
+    fixture y **3.526.740 caracteres (434 kB en disco) en el mayor día
+    real recorrido entero**, 2025-12-01: 215 páginas con **4.291
+    supervivientes**, no los 134.226 que esta frase decía hasta la unidad
+    6, tarea 6 (2026-09-14). Aquella cifra no era una medición de L0: era
+    `2.147.632 − finalidad=15`, o sea la suposición de que todo lo que no
+    es transporte es una organización, y con ella este comentario
+    dimensionaba el ahorro en **~106 MB** cuando lo que se ahorra son
+    ~3,5 MB. La forma del argumento no cambia --sigue siendo una función
+    que `barrido._resolver_dia` llama una vez por cada día que barre,
+    `sin cambios` incluido, y seguir trayendo el `contenido` para tirarlo
+    sigue siendo trabajo por nada--; lo que cambia es que ahora la cifra
+    está medida y es dos órdenes de magnitud menor. `leer_ventana` pasa `con_contenido=True` porque a
     ella sí le hace falta. La regla de recorte -- qué cuenta como
     vigente, cómo se cuadra -- sigue siendo una sola; lo único que varía
     es la proyección, que no es parte de la regla.
@@ -1115,20 +1123,42 @@ def cobertura(
     físicas excluidos por alcance"*. Y por eso **no devuelve un número
     cuando no puede cuadrarlo**: ver `CoberturaIrreconciliable`.
 
-    **Este docstring llenaba esa N con 2.013.406, y era la cifra
-    equivocada** (corregido el 2026-09-13 con el spec, que la sustituyó por
-    la N). 2.013.406 es el conteo de `finalidad=15` de ese día, que **no**
-    es lo que descarta la regla de alcance: la regla tira todo
-    `beneficiario` que empiece por `*`, en todas las finalidades. Medido
-    sobre 20.000 registros de ese día, el 98,615% son personas físicas
-    enmascaradas, así que el descarte real ronda **2.118.000** y lo que
-    sobrevive ronda **30.000**, no 134.226. La frase equiparaba en silencio
-    "persona física" con "subvención al transporte", y esta función existe
-    precisamente para que esa cifra no se publique sin cuadrar.
+    **Esa N ya no hay que estimarla: está medida sobre el día entero**
+    (unidad 6, tarea 6, 2026-09-14). 2025-12-01 se recorrió completo --215
+    páginas a `pageSize=10000`, 2.147.632 registros recibidos-- y esta
+    misma función lo cuadró:
 
-    Y el 2025-12-01 **no es el mayor día de 2025**: lo es el 2025-11-03 con
-    2.199.126 registros. El ejemplo se conserva con su día porque su cifra
-    es exacta y porque es el que cita el spec, no porque sea el techo.
+        paginas 215 · total_elements 2.147.632
+        registros 4.291 · descartados 2.143.341 · recibidos 2.147.632
+
+    De modo que **N = 2.143.341**, y lo que sobrevive son **4.291
+    organizaciones de 2.147.632 registros: el 0,1998%**.
+
+    Las dos cifras que ocuparon esta frase antes eran estimaciones y las
+    dos se quedaban largas, cada una por su propio error:
+
+    - **2.013.406** era el conteo de `finalidad=15` del día, que no es lo
+      que descarta la regla de alcance --la regla tira todo `beneficiario`
+      que empiece por `*`, en todas las finalidades--, y equiparaba en
+      silencio "persona física" con "subvención al transporte". De ahí
+      salía un superviviente de 134.226.
+    - **~30.000** (el 1,385% de `05-scope-rules.md`) corrigió aquello por
+      un factor de 4, pero se midió **sobre 20.000 registros: las páginas
+      0 y 100**. La página 0 sobrerrepresenta las organizaciones -- de las
+      277 de esa muestra, 276 estaban en ella-- y el día entero dice
+      4.291. La estimación se pasa por un factor de ~7.
+
+    La moraleja no es que la segunda cifra fuera descuidada, sino que
+    **este día no se deja muestrear por páginas**: la cuota de
+    organizaciones cae con la profundidad del offset. Y esta función
+    existe precisamente para que ninguna de esas cifras se publique sin
+    cuadrar contra `total_elements`.
+
+    Y el 2025-12-01 **no es el mayor día de 2025**: lo es el 2025-11-03,
+    también recorrido entero por esa tarea --220 páginas, 2.199.126
+    recibidos, **4.596 organizaciones (0,209%)**, 2.194.530 descartados--.
+    El ejemplo se conserva con su día porque es el que cita el spec, no
+    porque sea el techo.
 
     El cálculo -- qué cuenta como vigente, y cuadrarlo contra
     `total_elements` en vez de publicar la suma -- es `_recorte_vigente`,

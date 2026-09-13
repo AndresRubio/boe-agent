@@ -117,16 +117,36 @@ real contract awards — `Supeim, S.L.` is a limited company carrying the masked
 **Per-day discard counts are recorded**, so coverage is stated rather than silent:
 *"of 2,147,632 records on 2025-12-01, N were individual beneficiaries excluded by scope."*
 
-**The worked example here used to fill that N with 2,013,406, and that is the wrong
-number** — corrected 2026-09-13. 2,013,406 is the `finalidad=15` count for the day
-(`08-measurements.md`), which is **not** the count of records the scope rule discards:
-the rule drops every `beneficiario` beginning `*`, in every `finalidad`. Measured over
-20,000 records of that day (pages 0 and 100 at `pageSize=10000`), **98.615% are masked
-individuals** — 277 organisations in 20,000 — which puts the day's real discard around
-**2,118,000**, not 2,013,406, and the surviving rows around **30,000**, not the 134,226
-that the non-transport remainder suggests. The example understated the discard by about
-105,000 records and overstated what survives by about 4x. The shape of the sentence was
-right; the arithmetic behind it silently equated "individual" with "transport subsidy".
+**That N no longer needs estimating: the whole day has been paginated and counted**
+(unit 6 task 6, 2026-09-14). 2025-12-01 was swept end to end — 215 pages at
+`pageSize=10000`, 2,147,632 records received — and `l0.cobertura` balanced it:
+
+| 2025-12-01, measured end to end | |
+|---|---|
+| records received (`totalElements`) | **2,147,632** |
+| **N — masked individuals excluded by scope** | **2,143,341** |
+| **organisations surviving into L0** | **4,291 = 0.1998%** |
+
+The same sweep measured the year's largest day, 2025-11-03: 220 pages, 2,199,126
+received, **4,596 organisations (0.209%)**, 2,194,530 discarded.
+
+**Two earlier figures occupied this sentence, and both ran long — each for its own
+reason.** They are kept here because the pattern matters more than either number:
+
+- **2,013,406** was the day's `finalidad=15` count, which is not what the scope rule
+  discards — the rule drops every `beneficiario` beginning `*`, in every `finalidad`.
+  It silently equated "individual" with "transport subsidy", and implied 134,226
+  survivors.
+- **~30,000** (the 1.385% below) corrected that by ~4x, but was measured over **20,000
+  records: pages 0 and 100**. Page 0 heavily over-represents organisations — of that
+  sample's 277 organisations, 276 were on page 0 — so the extrapolation runs **~7x
+  long** against the measured 4,291.
+
+The lesson is not carelessness; it is that **a mega-day cannot be sampled by page**: the
+organisation share falls with offset depth, which `04-sync.md` had already measured (page
+0 of 2025-11-03 carries 337 organisations per 10,000, page 100 carries 10). Any per-day
+share quoted from a page sample must say which pages, and prefer the end-to-end count now
+that one exists.
 
 > **Consequence that must appear in the UI:** the headline is never "total 2025 grants". It is "total 2025 grants **to organisations**", with the excluded individual total published beside it.
 
