@@ -244,14 +244,22 @@ def indices_sobre(tabla: str, columna: str) -> dict[str, str]:
     """Nombre del índice -> fichero que lo declara, de los índices que
     `migraciones/` crea sobre `tabla` con `columna` en su lista de columnas.
 
-    Existe por la misma razón que el resto del módulo, y con una trampa
-    concreta que la motiva: **los comentarios de este proyecto nombran
-    índices que no existen**. `0008` razona en prosa, en su apartado (d),
-    sobre *"el índice sobre `concesion (fecha_concesion)`"* justo para
-    decir que **no** lo crea; un barrido sobre el texto crudo lo contaría
-    como si lo declarase, y la atadura que vigila en qué migración vive el
-    índice quedaría verde apuntando al fichero equivocado. `sin_comentarios`
-    es lo que lo evita, y por eso esto vive aquí y no copiado en un test.
+    Existe por la misma razón que el resto del módulo: **los comentarios de
+    este proyecto nombran índices que no existen**. `0008` razona en prosa,
+    en su apartado (d), sobre *"el índice sobre `concesion
+    (fecha_concesion)`"* justo para decir que **no** lo crea.
+
+    **Y aquí va dicho hasta dónde llega hoy esa precaución, porque se
+    midió.** Se mutó este `sin_comentarios` a leer el texto crudo y la tanda
+    **siguió verde**: ninguna prosa de `migraciones/` deletrea hoy
+    `CREATE INDEX ... ON <tabla> (`, que es lo que el patrón exige, así que
+    quitarlo no cambia ni un resultado. Se queda igualmente, y no es
+    decoración: estas cabeceras citan a propósito las formas que
+    **descartaron** -- `0007` escribe las tres variantes de índice que midió
+    y rechazó -- y el día que una de esas citas se escriba entera es el día
+    en que esta atadura empezaría a contar un índice inexistente sin que
+    nadie tocase el esquema. La alternativa era dejar la precaución fuera y
+    descubrirlo entonces.
 
     La lista de columnas se recorta hasta el paréntesis que la cierra, así
     que un `INCLUDE (...)` o un `WHERE ...` posteriores no entran en la
