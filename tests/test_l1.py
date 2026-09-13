@@ -2471,3 +2471,53 @@ class TestCompletitudClasificacion:
         assert (
             l1.RESTRICCIONES_DE_LA_FUENTE & l1.RESTRICCIONES_DE_ESTE_CODIGO == frozenset()
         )
+
+
+@pytest.mark.db
+class TestUnIdPersonaNoPositivoVaACuarentena:
+    """El espejo en Python de `concesion_id_persona_positivo`, que la
+    revisión de costuras de la unidad 5 añadió a `0007` (C-1).
+
+    **Esta clase existe porque la mutación la pidió.** Apagar la quinta
+    comprobación de `_revisar_escribible` dejaba `tests/test_l1.py` entero
+    en verde: la CHECK del esquema sí estaba probada, y el espejo -- que es
+    lo que convierte un aborto de ventana en una fila de cuarentena -- no lo
+    vigilaba nadie. La diferencia entre los dos importa: sin el espejo, la
+    `CheckViolation` llega desde la base y se lleva por delante la ventana
+    entera; con él, la fila va a `cuarentena` y las otras 290 del día se
+    escriben."""
+
+    @pytest.mark.parametrize("valor", [0, -1])
+    def test_no_se_escribe_y_vuelve_como_rechazo(self, conn, valor):
+        (concesion,) = _parsear(_organizaciones(1))
+        recolector = Recolector()
+        reparto = _guardar(
+            conn, [concesion._replace(id_persona=valor)], cuarentenar=recolector
+        )
+
+        assert reparto["nuevas"] == 0
+        assert _filas(conn) == []
+        (rechazo,) = recolector.recibidos
+        assert rechazo.id == concesion.id
+        assert "id_persona" in rechazo.detalle
+        assert str(valor) in rechazo.detalle
+
+    def test_una_ventana_con_una_fila_mala_escribe_las_demas(self, conn):
+        """Lo que el espejo compra, y es todo el motivo de que exista: la
+        anomalía es un hecho sobre esa fila, no sobre la ventana."""
+        concesiones = _parsear(_organizaciones(5))
+        malas = [concesiones[0]._replace(id_persona=0), *concesiones[1:]]
+        recolector = Recolector()
+        reparto = _guardar(conn, malas, cuarentenar=recolector)
+
+        assert reparto["nuevas"] == 4
+        assert len(recolector.recibidos) == 1
+        assert len(_filas(conn)) == 4
+
+    def test_un_id_persona_positivo_no_se_rechaza(self, conn):
+        """Control positivo: la comprobación no puede rechazar de más."""
+        (concesion,) = _parsear(_organizaciones(1))
+        recolector = Recolector()
+        reparto = _guardar(conn, [concesion], cuarentenar=recolector)
+        assert reparto["nuevas"] == 1
+        assert recolector.recibidos == []

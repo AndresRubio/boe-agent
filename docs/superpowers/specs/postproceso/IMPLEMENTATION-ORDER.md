@@ -3,8 +3,19 @@
 Runs after the storage units. Each is independently testable.
 
 ### P1. Mapping tables
-`tipo_entidad` prefix mapping + curated `Q`/`V` exceptions; buyer -> `dominio_politica`. Published as data.
-**Done when:** `Q2866001G` types as `sin_animo_lucro`; an unmapped buyer yields an explicit unknown, not a null that disappears.
+`tipo_entidad` prefix mapping; buyer -> `dominio_politica`. Published as data. **This item
+previously said "curated `Q`/`V` exceptions" as if both prefixes were equally curable —
+corrected 2026-09-13** (`../storage/00-decisions.md` decision 18, `../storage/03-entidades.md`
+§Mapping): `Q` does resolve well via a curated list (25 distinct NIFs -> 95% of `Q`'s money,
+measured on a 12-day sample); `V` does not — **420 distinct NIFs in 12 days, only 16
+repeating**, with 71.1% of `V`'s money sitting in single-film companies that mint a new NIF
+every time. A curated list for `V` would be stale before this unit shipped it. What to do
+with `tipo_entidad` for `V` is an **open owner decision, `PLAN.md` D-1** — build `Q`'s
+curation here, but do not build a `V` curation as if the same premise held for it without
+that decision first.
+**Done when:** `Q2866001G` types as `sin_animo_lucro`; an unmapped buyer yields an explicit
+unknown, not a null that disappears; `V` has whatever treatment D-1 settles on, not a curated
+list assumed by default.
 Spec: [01](01-derivadas.md)
 
 ### P2. Arithmetic derivations

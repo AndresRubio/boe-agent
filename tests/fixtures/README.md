@@ -6,6 +6,31 @@ corra sin red. Las ocho taxonomías (`finalidades.json`, `instrumentos.json`,
 `reglamentos.json`, `sectores.json`) son verbatim: son listas de etiquetas,
 no contienen datos de nadie.
 
+Los ficheros de concesiones son cuatro y **no son intercambiables**:
+
+| fichero | qué población es | para qué criterio existe |
+|---|---|---|
+| `concesiones_2026-09-03.json` | un día entero de BDNS, 600 registros, 309 fabricados | unidades 2, 3 y 4 (paginación, filtro, parseo) |
+| `concesiones_nif_Q2866001G.json` | una entidad bajo 133 grafías | «un NIF resuelve a una sola entidad» |
+| `concesiones_nif_U02560001.json` | una UTE con 180 concesiones | la bandera de UTE |
+| `organizaciones_2025-11-20.json` | las organizaciones de un día denso | la cuota de no atribuidos |
+
+Y tres ficheros de código los acompañan, todos bajo `tests/fixtures/`:
+
+| fichero | qué es |
+|---|---|
+| `guarda_persona_fisica.py` | los tres cortes de la guarda de persona física, **una sola definición** |
+| `capturar_unidad_5.py` | captura y reconstruye las tres fixturas de la unidad 5 |
+| `test_poblaciones.py` | que cada fixtura contiene la población que dice contener, y que la guarda no señala a nadie |
+
+`test_poblaciones.py` está ahí, y no junto a los demás `test_*.py`, por la
+frontera de ficheros de la tarea que lo escribió. Moverlo a `tests/` cuesta
+**una línea** —la constante `FIXTURES`—, y eso está comprobado corriendo la
+sonda, no supuesto: durante una ronda fue falso, porque el módulo pasó a
+depender de que pytest metiera `tests/fixtures/` en `sys.path`. Hoy el
+`sys.path` lo pone el propio módulo a partir de `FIXTURES`, así que el
+import sigue a la constante.
+
 ## `concesiones_2026-09-03.json` — parcialmente sintética, a propósito
 
 **309 de sus 600 registros están fabricados. No los devuelvas a su valor
@@ -83,3 +108,470 @@ petición. La descarga fueron tres páginas de `pageSize=200`
 volver a sanear: sustituir **todos** los registros cuyo `beneficiario`
 empiece por `*`, no solo los que se parezcan a un nombre, y comprobar
 después que ninguna cadena enmascarada real sobrevive en el fichero.
+
+**Y hay más sitios que actualizar de los que esta lista solía decir.** El
+309 de esta fixtura está cableado en **al menos seis**:
+`tests/servidor_concesiones.py` (`PERSONAS_FISICAS`, y `ORGANIZACIONES =
+291`), `tests/test_bdd_unidad_4.py` (`REGISTROS_DEL_DIA = 291`),
+`tests/fixtures/test_poblaciones.py`
+(`test_la_guarda_detecta_la_fixture_vieja`, que usa esos 309 como columna
+de control de que la guarda detecta lo que dice detectar),
+`tests/test_parseo_concesiones.py:325` (`assert len(personas) == 309`) y
+`tests/test_entidades_esquema.py:1371`. Desenmascarar un
+solo registro pone en rojo unos 40 tests repartidos por siete ficheros.
+Quitar una de las copias no se nota, porque las demás siguen
+sosteniendo la constante en silencio.
+
+> Corregido 2026-09-13 (revisión de rama, m-3): este párrafo decía
+> **«cuatro sitios»** y **«las otras tres»**. La cuenta ya se había
+> revisado una vez en esta rama — de ahí el «hay un sitio más que
+> actualizar del que esta lista solía decir» con que abría — y **aun así
+> quedó corta**: faltaba `tests/test_parseo_concesiones.py:325`, que ya
+> existía en `fba2a32`, y `tests/test_entidades_esquema.py:1371`, que
+> **esta rama añadió**. Por eso ahora dice «al menos seis» y no un número
+> cerrado: la cuenta exacta es justo lo que se ha equivocado dos veces.
+
+---
+
+# Las tres fixtures de la unidad 5 — poblaciones donde el test puede fallar
+
+**Por qué existen.** Dos de los tres criterios de «hecho cuando» de la
+unidad 5 **no tienen ni una sola instancia natural** en
+`concesiones_2026-09-03.json`:
+
+| criterio | población en `concesiones_2026-09-03.json` |
+|---|---|
+| cuota de no atribuidos | **0** registros sin NIF, sobre 291 organizaciones |
+| bandera de UTE | **0** NIF con prefijo `U`, sobre 291 organizaciones |
+| `Q2866001G` bajo muchas grafías | 4 registros, **1** grafía |
+
+Un test que afirme «la cuota de no atribuidos es 0 %» sobre esa población
+pasa para siempre y no vigila nada. Es el defecto de la casa —una guarda
+satisfecha mientras la propiedad que protege se incumple— en su forma más
+barata. Estos tres ficheros traen poblaciones **donde esos tests se pueden
+poner rojos**, y cada uno se rompió a propósito para comprobarlo antes de
+comitearse.
+
+**La fixture del día no se tocó.** Sostiene las cifras de aceptación de las
+unidades 2, 3 y 4 (600 / 291 / 309 y los hashes de contenido); añadirle un
+solo registro las rompería todas. Por eso las poblaciones nuevas van en
+ficheros nuevos.
+
+**Todos se capturaron el 2026-09-13** con el cliente del proyecto
+(`boe_agent.http.Cliente` + `boe_agent.fuentes.bdns`), secuencialmente y
+con pausa entre páginas, nunca con `httpx` a pelo: la escalera de
+validación es lo que distingue un bloqueo del WAF —HTML con status 200— de
+un dato.
+
+## Antes de nada: `nifCif` filtra, y está probado que filtra
+
+Dos de los tres ficheros se capturan con `nifCif`, y en esta API *nada es
+un filtro hasta que una prueba diferencial lo demuestre*: un parámetro que
+no reconoce lo descarta en silencio y devuelve la tabla entera con status
+200. Medido el 2026-09-13, antes de capturar nada:
+
+| consulta | `totalElements` |
+|---|---|
+| sin filtro | 29.605.348 |
+| `nifCif=Q2866001G` | 5.867 |
+| `nifCif=U02560001` | 180 |
+| `nifCif=ZZZZZZZZZ` (valor bogus) | **0** |
+| `ZZZnifCif=Q2866001G` (nombre de parámetro bogus) | **29.605.348** |
+
+Valor bogus → 0, valor válido → estrictamente menos que sin filtro, y un
+nombre de parámetro mal escrito devuelve la tabla entera — que es justo el
+modo de fallo que la prueba existe para detectar. Además, **durante la
+captura se comprobó registro a registro** que el primer token de cada
+`beneficiario` es el NIF pedido: es la versión en tiempo de ejecución de la
+misma regla, el equivalente de lo que `bdns._verificar_dia` hace con la
+fecha.
+
+## `concesiones_nif_Q2866001G.json` — un NIF, 133 grafías, una entidad
+
+```
+https://www.infosubvenciones.es/bdnstrans/api/concesiones/busqueda?page=0&pageSize=1000&nifCif=Q2866001G
+```
+
+Seis páginas de `pageSize=1000`, 5.867 de 5.867 declarados, 0 descartados
+por el filtro de persona física. En la fuente: **133 grafías distintas, un
+solo `idPersona`, un solo primer token**, `fechaConcesion` de 2022-01-01 a
+2026-09-10.
+
+**El criterio NO es el número 42.** La spec decía «42 distinct spellings» y
+es correcta *para la ventana 2026-YTD* (hoy da 375 registros y exactamente
+42), pero 2025 da 100 y el corpus entero da 133: **42 es propiedad de una
+ventana móvil, no de la entidad.** Ningún test debe afirmar un número de
+grafías de la fuente; el test afirma *una entidad*, y afirma el número de
+grafías **de este fichero**, que es una propiedad del fichero.
+
+**Adelgazamiento, que es la única decisión de forma que hubo aquí.** El
+fichero trae **1.925 de los 5.867 registros**, todos verbatim:
+
+- las **132 grafías no dominantes, enteras** — 1.530 registros;
+- de la grafía dominante (4.337 registros, el 73,9 % del corpus),
+  **uno de cada 11** → 395.
+
+El fichero es por tanto una **subsecuencia de la respuesta, en su orden**
+(la API devuelve `fechaConcesion` descendente). Tres cosas que el paso de
+11 conserva a propósito, y por las que no vale cualquier otro número:
+
+1. **Las 133 grafías siguen estando.** Es la propiedad entera del fichero.
+2. **La dominante sigue ganando por goleada** (395 frente a 191 de la
+   segunda, ×2,07), así que `nombre_preferido` por frecuencia tiene un
+   ganador estricto. Un techo plano —«máximo 100 por grafía»— habría
+   empatado la primera con la segunda y dejado la elección a merced del
+   orden de iteración, que es un fallo que no se ve hasta comparar dos
+   ejecuciones.
+3. **El span de fechas de la dominante se conserva** (2022-02-04 →
+   2026-09-10). Quedarse con los 395 primeros la habría reducido a los
+   últimos meses.
+
+`total_elements` (5.867) y `registros_en_la_fuente` quedan en la cabecera
+junto a `registros_verbatim` (1.925) para que la diferencia esté declarada
+y no parezca una descarga incompleta.
+
+## `concesiones_nif_U02560001.json` — una UTE de verdad
+
+```
+https://www.infosubvenciones.es/bdnstrans/api/concesiones/busqueda?page=0&pageSize=1000&nifCif=U02560001
+```
+
+Una página, **180 registros verbatim**, un solo NIF, un solo `idPersona`,
+2 grafías. `forma_juridica` = `U`, así que `es_ute` sale `true` para los
+180.
+
+**Por qué una consulta por NIF y no un día.** Las UTE son **5 de 29.413
+organizaciones (0,017 %)** en la muestra de doce días de `_medido.md` — 32
+veces más raras que el «4 de 726» de `03-entidades.md`, y el 2,4 % de
+`05-scope-rules.md` es una cifra de adjudicatarios de BOE que no es
+trasladable a BDNS. Ningún día alcanza para ejercitar la bandera.
+
+**Y por qué no una UTE declarada a mano:** fabricar el registro fabricaría
+el prefijo `U`, que es exactamente y únicamente lo que la bandera lee. El
+test pasaría comprobando su propio dato de entrada.
+
+## `organizaciones_2025-11-20.json` — la cuota de no atribuidos
+
+```
+https://www.infosubvenciones.es/bdnstrans/api/concesiones/busqueda?page=0&pageSize=10000&fechaDesde=20%2F11%2F2025&fechaHasta=20%2F11%2F2025
+```
+
+Tres páginas de `pageSize=10000` vía `bdns.recorrer_dia`, que es quien
+formatea la fecha en un solo sitio. **23.246 recibidos = 2.739
+organizaciones + 20.507 personas físicas descartadas.**
+
+| | |
+|---|---|
+| organizaciones (lo que trae el fichero) | **2.739**, verbatim |
+| sin NIF español | **144** |
+| **cuota de no atribuidos** | **5,257 %** |
+| entidades distintas entre los sin NIF (`idPersona`) | **31** |
+| primeros tokens distintos entre los sin NIF | **31**, 1:1 con los `idPersona` |
+| NIF con prefijo `U` | **4** |
+
+**Este fichero no es una página de la API.** Son los supervivientes del
+filtro de persona física, que es exactamente lo que `l0_paginas` almacena
+(`AGENTS.md`: *«L0 is a redaction layer, not raw bytes»*). Los 20.507
+descartados **no están aquí, ni verbatim ni fabricados**: lo que la fuente
+enmascaró no se guarda, y fabricar 20.507 registros para conservar la
+aritmética de página habría dado un fichero de 20 MB para sostener una
+cifra que la cabecera ya declara. Por eso el nombre empieza por
+`organizaciones_` y no por `concesiones_`: quien lo lea no debe confundir
+2.739 con «el día entero». La resta la comprueban
+`tests/fixtures/test_poblaciones.py::TestCuotaDeNoAtribuidos::test_la_declaracion_del_dia_es_internamente_coherente`
+y `tests/fixtures/test_poblaciones.py::test_las_paginas_declaradas_suman_lo_recibido`.
+
+> Corregido 2026-09-13 (revisión de rama, m-2): esta frase citaba
+> `test_la_aritmetica_del_dia_cuadra`, que **no existe** — el
+> identificador devuelve «no tests collected», así que quien fuera a
+> comprobar la resta concluía que nadie la comprueba. Los dos de arriba
+> resuelven y pasan.
+
+**Por qué el día entero y no sólo los 144.** Porque la cuota es el
+criterio, y **su denominador es tan real como su numerador**. Quedarse con
+los 144 daría el 100 %; recortar los 2.595 atribuidos daría una cuota
+inventada con formato JSON.
+
+**Por qué este día.** Es el más denso de los doce medidos (5,26 % frente al
+0,673 % de la muestra agrupada, y 0,00 % el día de la fixture vieja). Los
+144 sin NIF **no son «falta el primer token»**: todos traen un
+identificador, sólo que extranjero — numéricos largos de cooperación al
+desarrollo, números fiscales alemanes con barras de asociaciones de
+emigrantes españoles, y el registro consular de centros españoles en el
+exterior. El cubo de no atribuidos de BDNS es, casi enteramente, gasto
+español fuera de España.
+
+**Aviso sobre una fecha.** El brief y el `PLAN.md` de la unidad citan este
+día como «2026-11-20». Es un error de tecleo: `contar_dia(2026-11-20)`
+devuelve **0** —es una fecha futura y `recorrer_dia` lanzaría
+`VentanaVacia`— y **2025-11-20** devuelve los 23.246 que la tabla de
+`_medido.md` recoge. El día bueno es 2025-11-20.
+
+## La comprobación de persona física, y qué encontró
+
+**Un fichero en git es persistencia**, y la restricción vinculante del
+propietario es que no se persista ninguna persona física en ninguna capa.
+La decisión del propietario de **conservar los registros sin NIF con su
+nombre (`PLAN.md` §O1) es una decisión sobre la base de datos, no sobre
+git**: la medición encontró **29 de 29.413 organizaciones que son personas
+físicas extranjeras que BDNS publica con nombre y apellidos y sin la
+máscara `*`**, invisibles para `bdns.es_persona_fisica`.
+
+La guarda vive en **`tests/fixtures/guarda_persona_fisica.py`**, en un
+módulo propio y no dentro del script ni dentro del test, **porque la usan
+los dos**: `capturar_unidad_5.py` la aplica antes de escribir y
+`test_poblaciones.py` sobre lo que quedó escrito. Dos copias se
+comportarían igual hasta el día exacto en que divergieran, que es el día en
+que se comitea a una persona; `TestUnaSolaGuarda` lo fija con un test de
+identidad de objeto (`is`), como `tests/test_mascara.py` hace con el suyo.
+
+Tres cortes, cualquiera de los cuales **aborta la escritura entera**:
+
+1. **máscara en cualquier posición** (`contiene_mascara`), no sólo al
+   principio. La primera versión usaba `es_mascara_inicial` y dejaba pasar
+   `"<CIF válido> ***1234* <nombre>"`. Eso es exactamente la forma del
+   Crítico C-1 ya registrado en el proyecto: la `CHECK` de
+   `migraciones/0007_l1_concesiones.sql` se ensanchó a `NOT LIKE '%*%'`
+   mientras el predicado que la alimentaba seguía mirando el prefijo. Esta
+   guarda tiene que rechazar **lo mismo que rechaza el esquema**, o la
+   fixture rompería a quien la usara: esa fila es inescribible en L1 y
+   **también** en cuarentena.
+2. **NIF con forma de persona física**: DNI (`^[0-9]{8}[A-Z]\Z`), NIE
+   (`^[XYZ][0-9]{7}[A-Z]\Z`) **y los prefijos `K`, `L` y `M`**. Los tres
+   últimos los asigna la AEAT a personas físicas y la expresión de CIF del
+   proyecto (`^[A-HJ-NP-SUVW][0-9]{7}[0-9A-J]\Z`) los acepta como si fueran
+   organizaciones.
+
+   > Corregido 2026-09-13 (revisión de rama, m-5): estos literales
+   > terminaban en **`$`** (`^[0-9]{8}[A-Z]$`, `^[XYZ][0-9]{7}[A-Z]$`).
+   > **Las seis expresiones públicas de `boe_agent.nif` terminan en `\Z`
+   > desde la integración** (I-2/I-7), y el motivo por el que se cambiaron
+   > es justo que el `$` de Python **no** es el `$` de POSIX: acepta un
+   > salto de línea final, así que `boe_agent.nif` daba por bueno
+   > `'Q2866001G\n'` y la `CHECK` del esquema lo rechazaba. Un lector que
+   > copiase los literales viejos de aquí reintroducía el defecto que esta
+   > rama cerró.
+
+   Fuente: AEAT, *Guía práctica de cumplimentación del
+   modelo censal 036*, anexo «Composición del NIF · Personas físicas» —
+   *«L, para los españoles residentes en el extranjero; K, para los
+   españoles que, residiendo en España, sean menores de 14 años»*, y la
+   `M` para extranjeros sin NIE.
+
+   **Corregido 2026-09-13 (revisión de rama, M-6).** Este párrafo decía
+   hasta hoy que *«`boe_agent.nif.tiene_forma_de_persona_fisica` tiene este
+   mismo hueco y su arreglo es una tarea de `src/`; aquí se cubre sin
+   tocarlo»*. **Ya no es cierto, y era el fichero al que remitían las dos
+   copias que la integración sí corrigió**
+   (`guarda_persona_fisica.py:55-61`, I-3/I-4, y
+   `migraciones/0008_entidades.sql`, I-4). Ese predicado **reconoce K/L/M
+   desde la ronda de arreglo 1 de la tarea 1**:
+   `nif.py` es `DNI.match(nif) or NIE.match(nif) or K.match(nif) or
+   L.match(nif) or M.match(nif)`, fijado por
+   `tests/test_nif.py::TestTieneFormaDePersonaFisica::test_dni_nie_k_l_m_son_forma_de_persona_fisica_cif_no`.
+
+   **La absorción no fue completa, y lo que queda es deliberado.** El hueco
+   residual es más estrecho que el que este README describía: un K/L/M con
+   carácter de verificación **numérico** (`K12345678`, `L00000000`,
+   `M99999999`), que el RGAT no reconoce como K/L/M — por eso el predicado
+   de `src/` dice `False` — y que esta guarda marca igual, **por prefijo, a
+   propósito**. La diferencia va en la dirección segura y está fijada, no
+   descubierta por accidente, en
+   `tests/fixtures/test_poblaciones.py::TestLaGuardaDeFixturasEsMasAnchaAProposito`:
+   la guarda es más ancha porque decide qué se **comitea a git**, donde la
+   regla sigue siendo «en la duda, persona» (`_constraints.md` 1), mientras
+   que el predicado de `src/` responde sobre la forma.
+3. **sin NIF español: por defecto, FABRICAR.** Es el único corte que ve la
+   población del hallazgo de `_medido.md`, y **ninguna heurística sobre el
+   nombre decide aquí**.
+
+   Se intentó dos veces y se perdió las dos. La primera versión emparejaba
+   subcadenas sobre un centenar de raíces y dejaba pasar **doce de trece**
+   nombres con forma de persona, porque `CASA`, `GALLEGO`, `ESPAÑOL`,
+   `CÁMARA`, `GRUPO` y `UNIÓN` son apellidos corrientes. La segunda exigía
+   token completo o prefijo de token, y seguía dejando pasar tres formas:
+   un nombre de pila compuesto que se sale del techo de tokens; dos
+   apellidos distintos donde uno **empieza** por una raíz (`SCHULE`,
+   `CENTRO`, `GOVERN`, `BUREAU`); y unas iniciales `E. V.` que el propio
+   código unía en una sigla de la lista. **Cada raíz que se añade para
+   cerrar un caso abre un apellido, y cada raíz que se quita para no
+   sobre-disparar abre un nombre de persona.** El que escribe la lista va
+   siempre por detrás.
+
+   La salida es la que este proyecto ya usa cuando una población es pequeña
+   y estable: **curar en vez de heurizar** — `03-entidades.md` lo argumenta
+   con esas palabras para `Q`/`V`. Y aquí encaja de verdad, que es lo que
+   no pasaba con `V`: la población sin NIF de este día son **31 entidades**,
+   se leyeron **una a una**, y `ENTIDADES_SIN_NIF_REVISADAS` es esa
+   adjudicación escrita — `idPersona` → (primer token, **huella**, forma
+   jurídica observada), tres campos, como dice el apartado de
+   mantenimiento sesenta líneas más abajo y como declara la firma
+   (`guarda_persona_fisica.py:178`, `dict[int, tuple[str, str, str]]`).
+
+   > Corregido 2026-09-13 (revisión de rama, m-4): esta frase describía la
+   > adjudicación con **dos** campos — «(primer token, forma jurídica
+   > observada)» — y el que se dejaba fuera era precisamente **la
+   > huella**, que es lo que `_lecciones.md` registra como la lección de
+   > este corte: *anclar a un identificador estable no ancla el
+   > contenido*. La adjudicación por `(idPersona, primer token)` seguía
+   > verde al cambiar el nombre por debajo; la huella de la cadena exacta
+   > revisada es lo que cerró ese hueco, y era el campo que faltaba en la
+   > descripción.
+
+   Reparto: 19 `e.V.` alemanas, 5 centros de españoles en el
+   exterior, 2 fundaciones, y una de cada una de Ltd., asociación, órgano
+   municipal, empresa de servicios y oficina de ONG.
+
+   De modo que un registro sin NIF cuyo `idPersona` no esté adjudicado es
+   sospecha **sin que se le mire el nombre**; una adjudicación sólo vale
+   para el primer token con el que se revisó; y la heurística léxica que
+   queda es **red de seguridad que sólo puede añadir sospechas**, nunca
+   conservar nada.
+
+**Y esto deja de emparejar nombres para decidir.** La clave es `idPersona`,
+un identificador **de la fuente** — la misma clave alternativa que el
+propietario eligió en `PLAN.md` §O2 para el cubo de no atribuidos. La
+decisión 2 de `ingestion/00-decisions.md` prohíbe emparejar nombres; esta
+guarda ya no lo hace.
+
+**En la duda, persona.** Un falso positivo cuesta un rojo y una
+adjudicación; comitear a una persona no se deshace.
+
+Resultado de los tres cortes sobre los tres ficheros: **4.844 registros
+revisados, cero sospechas, cero registros fabricados.** Ninguna de las
+cinco formas de identificador con las que `_medido.md` caracterizó a las 29
+personas físicas extranjeras aparece en este día.
+
+**Que la guarda comprueba algo** no se da por supuesto: «cero sospechas»
+tiene exactamente la forma de una guarda vacua. `TestLosTresCortes`
+ejercita cada corte con registros **fabricados**, y usa
+`concesiones_2026-09-03.json` como **columna de control** — sobre sus 309
+registros enmascarados a propósito la guarda señala exactamente 309.
+
+Se afirma: **los tres cortes no señalan ninguno de los 4.844 registros
+comiteados.** No se afirma que no haya personas físicas en otras capturas
+de BDNS: las hay, medidas, en otros dos días.
+
+## Cómo volver a capturarlas
+
+```bash
+uv run python tests/fixtures/capturar_unidad_5.py capturar /tmp/crudo
+uv run python tests/fixtures/capturar_unidad_5.py construir /tmp/crudo
+```
+
+Dos fases a propósito: `capturar` es lo único que toca la red —diez
+peticiones secuenciales con pausa— y `construir` es determinista, así que
+se puede rehacer la fixtura, cambiar el adelgazamiento o volver a pasar la
+guarda **sin volver a descargar 23.246 registros**. El directorio crudo no
+se comitea: puede contener personas físicas que aún no han pasado la
+guarda. `construir` **aborta sin escribir nada** si la guarda señala un
+solo registro.
+
+Quien recapture tiene que:
+
+1. **Volver a pasar los tres cortes** — `construir` los pasa solo y aborta
+   sin escribir nada si señalan algo.
+
+   **Mirar cada sospecha antes de fabricar nada.** Una sospecha no es un
+   veredicto: es la guarda diciendo «esto no lo ha revisado nadie». Un
+   registro sin NIF de un día nuevo **siempre** sale señalado, porque
+   `ENTIDADES_SIN_NIF_REVISADAS` es de un día concreto. Fabricar por
+   inercia lo que sólo había que adjudicar convierte una organización real
+   en un registro inventado, que es la forma silenciosa de degradar la
+   fixtura.
+
+   Para cada sospecha, una de dos — y **las dos tienen camino verde**:
+
+   - **es una organización** → **adjudícala**. Añade su `idPersona` a
+     `ENTIDADES_SIN_NIF_REVISADAS` con **tres** campos:
+
+     ```python
+     <idPersona>: ("<primer token>", "<huella>", "<forma jurídica observada>"),
+     ```
+
+     La **huella** se calcula con
+     `guarda_persona_fisica.huella_beneficiario(beneficiario)` sobre la
+     cadena exacta que acabas de revisar, y es lo que ancla la adjudicación
+     a lo que de verdad miraste. La **forma jurídica** es la justificación
+     que hace auditable la decisión sin persistir el nombre.
+
+   - **es o puede ser una persona** → **sustitúyela por un registro
+     fabricado y decláralo en la casilla de fabricados.** Son tres gestos y
+     hacen falta los tres:
+
+     1. sustituye el registro por uno fabricado de la misma forma —mismas
+        claves, misma posición, mismo recuento—, como se hizo con los 309
+        de `concesiones_2026-09-03.json`. Dentro del cubo de no atribuidos,
+        dale además un `idPersona` y un primer token **fabricados** (rango
+        reservado `9000000xx`, como la fixtura vieja), para conservar el
+        1:1 entre `idPersona` y primer token que la decisión O2 necesita;
+     2. declara esa entidad en **`ENTIDADES_SIN_NIF_FABRICADAS`**, con la
+        misma forma de tres campos, y en el tercero **qué sustituye** —la
+        *forma*, nunca el nombre: «persona física extranjera sin máscara,
+        identificador numérico de 12 dígitos»;
+     3. declara el registro en `_LEEME` y en `registros_sinteticos`, que
+        existe para que un cero sea una afirmación y no un olvido.
+
+     **Por qué hay una casilla aparte y no se adjudica el fabricado en la
+     lista de revisadas.** Se probó a hacerlo sin ella y **el
+     procedimiento no tenía salida verde**: dejarlo en la lista de
+     revisadas obliga a escribir una «forma jurídica observada» que nadie
+     observó —mentir justo donde el mecanismo guarda su justificación—;
+     quitar la adjudicación lo deja en `sin revisar` para siempre; y darle
+     un CIF lo saca del cubo de no atribuidos y **mueve el numerador de la
+     cuota**, que es el criterio de aceptación de la unidad. Un registro
+     fabricado no es una sospecha sin resolver ni una entidad real
+     revisada: es un tercer estado y tiene su propia casilla.
+
+   **En la duda, persona.** Y nunca al revés: no se baja la guarda para que
+   pase.
+2. **Conservar el 1:1 entre `idPersona` y primer token** en cualquier
+   registro que fabrique dentro del cubo de no atribuidos: la decisión O2
+   es *una entidad por `idPersona`*, y fundir dos borraría una entidad
+   real.
+3. **Actualizar las constantes de `test_poblaciones.py`**, que están
+   escritas allí *además* de en la cabecera de cada fichero justamente para
+   que ajustar la cabecera no baste para poner el test verde sobre una
+   población que ya no existe.
+
+4. **Contar con que la deriva cosmética pondrá la fixtura roja.** La huella
+   es `sha256` de la cadena exacta: un espacio doblado, un espacio final,
+   un cambio de mayúsculas o una corrección de mojibake dan `cambio de
+   beneficiario`. Es deliberado —cero falsos negativos— y en un corpus
+   donde una sola entidad aparece bajo 133 grafías con cinco familias de
+   mojibake, **va a pasar**. Cuando pase, se vuelve a mirar el registro y
+   se **re-adjudica** con la huella nueva. Eso es una revisión, no un
+   trámite: es la ocasión de comprobar que sigue siendo la misma
+   organización.
+
+### El coste de la lista curada, dicho con su número
+
+La adjudicación sustituyó a una heurística léxica que decidía por el
+nombre, y eso fue lo correcto: la heurística perdía una carrera
+armamentística sin final —cada raíz que cerraba un caso abría un
+apellido— y decidir por el nombre es lo que la decisión 2 de
+`ingestion/00-decisions.md` prohíbe. Pero **tiene un precio y conviene
+saberlo antes de capturar, no después**:
+
+| sobre un día NUEVO, sin adjudicar | registros sin NIF resueltos automáticamente |
+|---|---|
+| heurística léxica (la que había) | **144 de 144** |
+| lista curada (la que hay) | **0 de 144** |
+
+**El 100 % de la población sin NIF de cualquier día nuevo pasa al ojo de
+quien recaptura.** No es un fallo, es la elección: el juicio queda escrito
+y auditable en vez de disuelto en una lista de raíces. Pero significa que
+recapturar un día denso **no es apretar un botón**: 2025-11-20 trae 144
+registros y 31 entidades que adjudicar una a una.
+
+Y significa una segunda cosa, que está en el docstring de la guarda y se
+repite aquí porque es donde se lee: **la red de seguridad no te va a salvar
+de una adjudicación equivocada.** Sólo ve nombres que repiten un apellido
+con cuatro tokens o menos; la forma española corriente —`APELLIDO1 NOMBRE
+APELLIDO2`, dos apellidos distintos— no repite ninguno y es invisible para
+ella. La defensa es la revisión.
+
+Las cifras se moverán: el corpus de `Q2866001G` creció 3 registros en dos
+días durante la medición, y el día de la fixture vieja pasó de 527 a 600 a
+668 en nueve días. Eso no es un fallo de la captura; es la razón por la que
+cada fichero lleva su fecha escrita al lado.

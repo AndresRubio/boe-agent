@@ -21,7 +21,7 @@ GET /api/concesiones/busqueda?page=0&pageSize=10000&fechaDesde=01/01/2025&fechaH
 | `page` | int, 0-based | works | verified to page 2,147 |
 | `pageSize` | int | works | 10,000 honoured |
 | `fechaDesde` / `fechaHasta` | **dd/mm/yyyy** | works, differential-proven | filters `fechaConcesion`; Jan 2025 alone 2,468,555 vs full-year 19,692,455. **The wrong format that matters does not fail** — see below |
-| `nifCif` | NIF string | works | `Q2866001G` -> 372 |
+| `nifCif` | NIF string | works, **not year-scoped** | `Q2866001G` -> **5,867** (full history, 2022-01-01 -> 2026-09-10, measured 2026-09-13); combines with `fechaDesde`/`fechaHasta` — scoped to 2026 YTD alone it is 375 |
 | `finalidad` | int id | works | bogus `999` -> 0 |
 | `instrumentos` | int id | works | `1` -> 6,346,522 |
 | `regiones` | int id | works | `3` -> 124,180 |
@@ -31,6 +31,16 @@ GET /api/concesiones/busqueda?page=0&pageSize=10000&fechaDesde=01/01/2025&fechaH
 | `beneficiarios`, `descripcionBeneficiario`, `idPersona`, `nivel1`, `mrr` | — | **silently ignored** | return unfiltered baseline |
 
 `nifCif` is the workhorse — it answers "how much did this entity receive".
+
+### `nifCif` is not scoped to the current year
+
+The 372/42 figure in `08-measurements.md` and elsewhere in this spec set was measured within
+a 2026-YTD context, and is correct for that window — it describes **the context the number
+was taken in, not a limit `nifCif` enforces**. Measured 2026-09-13 on `Q2866001G`: `nifCif`
+alone, with no date filter, returns the **entire history** — 5,867 records, 2022-01-01 ->
+2026-09-10, 133 distinct spellings, one `idPersona`. It combines correctly with
+`fechaDesde`/`fechaHasta`: scoped to 2026 YTD it gives 375 (still 42 spellings); scoped to
+2025 it gives 1,290 (100 spellings). See `08-measurements.md` "Entity identity".
 
 ### The date format fails silently in the direction that matters
 
@@ -61,7 +71,14 @@ GET /api/grandesbeneficiarios/busqueda?page=&pageSize=
 GET /api/{finalidades|instrumentos|actividades|regiones|beneficiarios|objetivos|reglamentos|sectores}?vpd=GE
 ```
 
-- `grandesbeneficiarios?ejercicio=` is **silently ignored** — 2025 and 2026 both return 148,763, identical to unfiltered.
+- `grandesbeneficiarios?ejercicio=` is **silently ignored** — measured 2026-09-13,
+  `ejercicio=2025` and unfiltered both return **148,916** (this total has grown since the
+  148,763 last recorded here — see `08-measurements.md`). Paginated exactly like
+  `concesiones/busqueda` (same envelope, `advertencia` present, `page=1` != `page=0` by
+  `idPersona`). Record shape: **`ayudaETotal`, `beneficiario`, `ejercicio`, `idPersona`** —
+  four fields, no `nif` field, but the NIF is the first token of `beneficiario` just as in
+  `concesiones/busqueda`, and `idPersona` is also present. A row is (entity, `ejercicio`), not
+  entity. See `08-measurements.md` for the full findings.
 - Taxonomy endpoints return a **bare JSON array**, not the paged envelope. The parser must branch. `regiones` is a nested tree with `children`.
 
 ### `vpd` is a required gate whose value does not filter

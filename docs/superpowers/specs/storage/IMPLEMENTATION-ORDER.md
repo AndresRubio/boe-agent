@@ -18,8 +18,20 @@ Pairs with ingestion unit 4. Spec: [01](01-model.md) · [02](02-importes.md)
 Spec: [05](05-versionado.md)
 
 ### S4. `entidad` + `entidad_nombre`
-NIF key, `forma_juridica` from prefix, `tipo_entidad` from the mapping, curated `Q`/`V` exceptions, unidentified buckets, UTE flag.
-**Done when:** `Q2866001G` resolves to one entity across all 42 name variants and types as `sin_animo_lucro`; `sin_clasificar` count is queryable.
+Key admitting both NIF and (amended 2026-09-13, see `03-entidades.md`) `idPersona` for BDNS's
+unkeyable bucket; `forma_juridica` from prefix; unidentified buckets; UTE flag.
+`tipo_entidad` and the curated `Q`/`V` exceptions are **out of scope for unit 5** — P1's, and
+undeliverable today (no curated-list data directory exists yet; see `03-entidades.md`
+§Mapping).
+**Done when:** `Q2866001G` resolves to exactly one entity across all observed name variants,
+however many there are (measured 2026-09-13: 133, over the full history — see
+`../ingestion/08-measurements.md`; do not restate as a fixed number); the unattributed share
+is queryable; **and the `nif IS NOT NULL AND forma_juridica IS NULL` population is counted
+and published with its denominator**, as owner decision O1.3 requires (`PLAN.md` §O1, as
+amended by integration I-6 to the K/L/M superset). *(That last clause was added 2026-09-13,
+branch review m-14: until then neither this gate nor `../ingestion/IMPLEMENTATION-ORDER.md`
+§5 named the quota O1.3 makes mandatory, so it could have been removed with both gates
+still green.)*
 Pairs with ingestion unit 5. Spec: [03](03-entidades.md)
 
 ### S5. `convocante` payer dimension

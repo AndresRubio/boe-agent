@@ -50,4 +50,4 @@ This removed the only observed BOE data-quality contradiction — `BOE-B-2026-29
 
 **Never sum `ayuda_equivalente` and `valor_oferta_seleccionada` into one total.** Different instruments, and incompatible source coverage — BOE 5A is 99.5% state-level while BDNS covers all three tiers.
 
-Verified reference figure: **Cruz Roja Española (`Q2866001G`), 2025 — 1,290 grants, EUR 193,750,341.87**, identical under both amount columns (all straight subvenciones). 2026 YTD: 372 grants, EUR 33,443,097.41.
+Verified reference figure: **Cruz Roja Española (`Q2866001G`), 2025 — 1,290 grants, EUR 193,750,341.87**, identical under both amount columns (all straight subvenciones). 2026 YTD (measured 2026-09-11): 372 grants, EUR 33,443,097.41 — the count has since moved to 375 (measured 2026-09-13, still the same organisation under `nifCif=Q2866001G`), see `../ingestion/08-measurements.md`.

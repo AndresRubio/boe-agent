@@ -1,0 +1,1109 @@
+-- La dimensión de entidades: `entidad`, una fila por organización
+-- beneficiaria, y `entidad_nombre`, una fila por grafía observada de su
+-- nombre.
+--
+-- Ver docs/superpowers/specs/storage/03-entidades.md,
+-- docs/superpowers/specs/storage/01-model.md,
+-- docs/superpowers/specs/ingestion/00-decisions.md (decisión 2) y
+-- docs/superpowers/specs/ingestion/05-scope-rules.md -- las cuatro
+-- existen en el repositorio y se han comprobado una a una.
+--
+-- Se cita además el PLAN de esta unidad y sus mediciones
+-- (`.superpowers/sdd/unidad-5-entidades/PLAN.md` y `_medido.md`). **Esos
+-- dos NO están en el repositorio**: `.superpowers/` está en `.gitignore`,
+-- son notas de trabajo de la sesión que produjo este fichero. Se citan
+-- como procedencia, no como dependencia -- toda cifra de la que depende
+-- una decisión de abajo está copiada aquí con su denominador, para que
+-- este fichero se sostenga solo cuando esas notas ya no existan. `0007`
+-- hace lo mismo y conviene que el proyecto decida si la convención le
+-- gusta; no es un descuido de esta migración.
+--
+-- Igual que `0007`, cada decisión se razona aquí, en su sitio, porque el
+-- runner verifica el checksum del fichero entero -- comentarios
+-- incluidos -- y una migración aplicada no se puede volver a editar.
+--
+-- **Ronda de arreglo 1**
+-- (`.superpowers/sdd/unidad-5-entidades/revision-tarea-2.md`): este mismo
+-- fichero se editó en vez de crear un `0009`, porque en ese momento
+-- seguía sin aplicar en ninguna base de datos -- exactamente el mismo
+-- caso, y el mismo trato, que `0007` documenta en su cabecera. Los
+-- cambios de esa ronda van marcados abajo como "revisión". Tres de ellos
+-- corrigen COMENTARIOS que decían algo falso, y eso importa tanto como el
+-- resto: un comentario que se congela mintiendo es peor que no tenerlo.
+--
+-- Nota de población y denominador, por el mismo motivo que la lleva
+-- `0007`: una migración congelada no puede llevar una cifra suelta sin
+-- decir sobre qué se midió. En este fichero conviven DOS poblaciones y no
+-- son intercambiables:
+--
+--   * **291 organizaciones**, las de `tests/fixtures/concesiones_2026-09-03.json`
+--     (un día, el mismo que sostiene las cifras de las unidades 2-4).
+--   * **29.413 organizaciones / 29.215 con NIF / 23.922 NIF distintos**,
+--     el barrido de doce días no consecutivos entre 2023-05-18 y
+--     2026-09-08 que `_medido.md` describe en "La muestra".
+--
+-- Donde se cita una cifra, se dice cuál de las dos es.
+--
+-- Revisión, m5: las cifras del fixture (291 organizaciones, 309
+-- beneficiarios enmascarados, 600 en total) son propiedades de un fichero
+-- que puede recapturarse, y este comentario no puede. Dos avisos, los
+-- dos medidos:
+--
+--   * `tests/test_entidades_esquema.py::TestLasCifrasDelFixtureQueEsteFicheroCongela`
+--     las fija: si alguien recaptura el fixture, ese test se pone rojo y
+--     obliga a mirar este comentario antes de que mienta en silencio.
+--   * **Ese día ya se ha movido en la fuente.** El barrido de doce días lo
+--     vuelve a medir en vivo y da **354 organizaciones sobre 668
+--     registros**, frente a las 291 sobre 600 de la captura. Las dos son
+--     correctas: el fixture es una foto de 600 de un día que hoy trae 668
+--     (AGENTS.md: *"A day's count is not settled once observed"*). Cuando
+--     este fichero dice "291", habla de la captura, nunca del día.
+--
+--
+-- ============================================================
+-- (1) LA DECISIÓN PORTANTE: DE QUÉ ESTÁ HECHA LA CLAVE
+-- ============================================================
+--
+-- `03-entidades.md` escribía `entidad` con `nif text PK` y la decisión 2
+-- de `ingestion/00-decisions.md` decía que el NIF es la única clave.
+-- **Eso ya no vale**, y no por comodidad: el propietario lo enmendó el
+-- 2026-09-13 tras ver la medición (PLAN, decisión O2). (Los dos ficheros
+-- están ya enmendados: `00-decisions.md` decisión 2 el mismo día, y el
+-- bloque de esquema de `03-entidades.md` en la revisión de rama, M-11,
+-- que lo reescribió con `clave` como PK. Este comentario conserva la
+-- forma vieja para que se vea de qué se viene.)
+--
+-- Medido: **198 de 29.413 organizaciones (0,673 %) no traen NIF español
+-- extraíble**. No son basura ni ruido -- son, casi enteramente, gasto
+-- español fuera de España: cooperación al desarrollo, centros de
+-- emigrantes, organismos internacionales. Un solo beneficiario sin NIF,
+-- `000001045470 RYANAIR LTD`, acumula 114 concesiones. Y sobre
+-- 2025-11-20, los 144 registros sin NIF de ese día dan **31 primeros
+-- tokens distintos y 31 `idPersona` distintos, 1:1 en los dos sentidos**:
+-- la propia BDNS ya los distingue entre sí.
+--
+-- Mandarlos todos a "una entidad sintética por fuente", como pide
+-- `03-entidades.md`, fundiría en una sola esas 31 entidades reales, y con
+-- ellas los 114 registros de la aerolínea. Así que **cada `idPersona`
+-- distinto es su propia entidad**, y `entidad` necesita una clave que
+-- admita las dos procedencias.
+--
+-- **La forma elegida: `clave`, columna generada, `'nif:' || nif` o
+-- `'idp:' || id_persona`.** Cuatro propiedades, que son exactamente las
+-- cuatro que se le exigían:
+--
+--   (i) **No fabrica ningún NIF.** La alternativa evidente -- rellenar
+--   `nif` con un valor sintético para el cubo sin NIF (`'SIN-NIF-31'`,
+--   `'BDNS:6276670'`) -- es inaceptable: sería un valor con forma de
+--   clave publicada que nadie publicó, que es precisamente la clase de
+--   dato que este proyecto existe para no crear. Aquí `nif` se queda a
+--   NULL y la clave se construye por el otro lado.
+--
+--   (ii) **Ningún nombre entra en la clave, ni entero ni en parte.** La
+--   decisión 2 de `00-decisions.md` prohíbe emparejar nombres y sigue en
+--   pie sin una sola excepción: Cruz Roja aparece bajo 42 grafías en una
+--   ventana de 2026 y **133 en el histórico completo**, en cuatro
+--   idiomas y con cinco familias de mojibake -- emparejar por nombre
+--   partiría una entidad en decenas o fundiría dos distintas, y los dos
+--   errores son invisibles. `idPersona` es admisible donde un nombre no
+--   lo es porque es un **identificador de la fuente**, no un parecido de
+--   texto: BDNS lo asigna, nosotros lo copiamos.
+--
+--   (iii) **Es determinista.** La misma entidad produce siempre la misma
+--   clave, porque la clave no la escribe quien inserta: es
+--   `GENERATED ALWAYS ... STORED`, calculada por la base a partir de las
+--   dos columnas que tiene al lado. Es la versión fuerte del recurso que
+--   `0007` usa en `concesion_bandera_coherente` (un CHECK que ata una
+--   columna a sus vecinas): con un CHECK, quien inserta puede escribir un
+--   valor y la base sólo comprueba que coincida; con una columna generada
+--   **no hay ningún valor que escribir**, y la pregunta "¿y si el
+--   proyector calcula la clave de otra manera?" deja de poder formularse.
+--   El precio, dicho aquí para que nadie lo descubra depurando: un
+--   `INSERT` no puede darle a `clave`, `forma_juridica` ni `es_ute` un
+--   VALOR -- sí puede nombrarlas con `DEFAULT`, que es la forma
+--   idiomática y funciona (`VALUES (DEFAULT, ...)` deja que la columna se
+--   calcule) --, y un upsert tiene que arbitrar por `ON CONFLICT (clave)`
+--   o por `ON CONFLICT ON CONSTRAINT entidad_pkey` (las dos comprobadas
+--   contra una Postgres 16 real antes de escribir esto;
+--   `ON CONFLICT (nif)` NO funciona -- ver el punto (2) de más abajo).
+--   *(Revisión, m3: la primera versión decía "no puede nombrar", que es
+--   falso. Lo que no puede es escribir un valor.)*
+--
+--   (iv) **No es ambigua, y esto sí hay que demostrarlo.** La exigencia
+--   era: dos entidades distintas no pueden colisionar, y la misma entidad
+--   no puede producir dos claves.
+--
+--     - *No colisionan.* Las dos ramas se distinguen por un PREFIJO FIJO
+--       de cuatro caracteres, no por un separador. Ésa es la diferencia
+--       que importa: un esquema de concatenación con separador (`a|b`
+--       frente a `ab|`) colisiona en cuanto una de las partes puede
+--       contener el separador, y hay que ir a demostrar que no puede.
+--       Aquí no hace falta ninguna hipótesis sobre el contenido de `nif`
+--       ni de `id_persona`: `'nif:' || x` y `'idp:' || y` difieren SIEMPRE
+--       en el primer carácter, sea cual sea `x` e `y`. La inyectividad
+--       dentro de cada rama es la de la concatenación con un prefijo
+--       constante, que es total. Dicho al revés, y es lo que prueba el
+--       test que acompaña a esta migración: **no existe ningún valor de
+--       `nif` que fabrique la clave de algún `id_persona`, ni al revés**,
+--       ni siquiera un `nif` que empezara literalmente por `idp:` (que
+--       además `entidad_nif_es_una_forma_publicada` ya rechaza).
+--
+--     - *La misma entidad no produce dos claves **a la vez**.* El `CASE`
+--       es total y prioriza el NIF: si hay NIF, la clave es la del NIF,
+--       siempre -- nunca se decide por `id_persona` una fila que tiene
+--       las dos cosas. Lo que quedaría suelto es que la MISMA entidad
+--       llegara una vez con NIF y otra sin él, y produjera `nif:X` e
+--       `idp:N`. Eso lo cierra `entidad_id_persona_unico` (ver su
+--       comentario): un `id_persona` no puede estar en dos filas, así que
+--       la fila `idp:N` no puede coexistir con una fila que lleve ese
+--       mismo `id_persona` y un NIF.
+--
+--       **Revisión, M5: "a la vez" no es "nunca", y la primera versión de
+--       este párrafo confundía las dos cosas.** A lo largo de su vida la
+--       clave de una entidad SÍ puede cambiar, y eso está tratado en el
+--       apartado (4), abajo, que existe entero por este hallazgo.
+--
+-- Lo que esta clave NO es: un identificador estable publicable hacia
+-- fuera. Es la clave de esta tabla y el destino de la FK de
+-- `entidad_nombre`. Si un día hace falta un id opaco y perpetuo, se
+-- añade; hoy no lo pide nadie y `version_id` en `0007` ya dejó dicho que
+-- darle clave propia a una fila es barato cuando de verdad se necesita.
+--
+--
+-- ============================================================
+-- (2) `nif` E `id_persona` VIVEN JUNTOS, Y ESO CONVIERTE UNA
+--     COMPROBACIÓN CRUZADA EN UNA PROPIEDAD DEL ESQUEMA
+-- ============================================================
+--
+-- Medido sobre las 29.215 organizaciones con NIF de los doce días, que
+-- dan 23.922 NIF distintos:
+--
+--   * NIF con más de un `idPersona`: **0 de 23.922**.
+--   * `idPersona` con más de un NIF: **0 de 23.922**.
+--
+-- Es 1:1 exacto en los dos sentidos. La unidad 4 guardó `id_persona` en
+-- `concesion` precisamente para poder contrastar nuestra extracción de
+-- NIF contra la agrupación que hace la propia BDNS; guardar los dos
+-- juntos AQUÍ convierte ese contraste en una propiedad del esquema en vez
+-- de en un test aparte que alguien tiene que acordarse de correr:
+--
+--   * "un `idPersona` no pertenece a dos entidades" lo impone
+--     `entidad_id_persona_unico`, más abajo;
+--   * "un NIF no pertenece a dos entidades" lo impone la PRIMARY KEY
+--     sobre `clave`, sin necesidad de una UNIQUE aparte sobre `nif`:
+--     `'nif:' || nif` es inyectiva en `nif`, así que dos filas con el
+--     mismo NIF tendrían la misma `clave` y la PK las rechaza. **Una
+--     `UNIQUE (nif)` aquí sería exactamente redundante**, y se omite a
+--     propósito -- se dice en voz alta porque su ausencia parece un
+--     descuido y no lo es.
+--
+--     Consecuencia práctica, medida contra Postgres 16 y anotada aquí
+--     para quien escriba la proyección: sin esa UNIQUE, `nif` no tiene
+--     índice propio, así que `ON CONFLICT (nif)` falla con *"there is no
+--     unique or exclusion constraint matching the ON CONFLICT
+--     specification"*. El upsert arbitra por `clave`, que es lo correcto
+--     de todos modos: es la clave de la tabla para las dos procedencias,
+--     y `nif` sólo la tiene una de ellas.
+--
+-- Advertencia contra el uso perezoso, que `_medido.md` deja escrita y
+-- conviene que viaje con el esquema: **esto no dice que `idPersona` pueda
+-- sustituir al NIF como clave donde hay NIF**. `idPersona` es un id
+-- interno de BDNS sin contrato público, existe también para los 198 sin
+-- NIF (donde no hay nada que comparar), y no lo publica BOE en absoluto.
+-- Sirve como verificación y como clave de último recurso, no como clave
+-- preferente: por eso el `CASE` prioriza el NIF.
+--
+-- **Y una segunda advertencia, que la primera versión de este fichero no
+-- hacía (revisión, M5): el 1:1 de arriba se midió SOBRE LAS 29.215
+-- ORGANIZACIONES CON NIF, que es justo la población donde el caso
+-- interesante no puede darse.** No dice nada sobre si un `idPersona` del
+-- cubo sin NIF aparece ALGUNA VEZ también con NIF -- en otro día, en otra
+-- ventana, o el día que nuestra propia extracción mejore. Los artefactos
+-- de la medición no permiten decidirlo: haría falta rehacer el barrido
+-- cruzando las dos poblaciones. Así que `entidad_id_persona_unico` no
+-- descansa sobre "eso no pasa"; descansa sobre "si pasa, es la misma
+-- entidad y hay que promoverla, no duplicarla" -- que es exactamente lo
+-- que la restricción dice al fallar. Ver el apartado (4).
+--
+--
+-- ============================================================
+-- (3) LO QUE ESTA MIGRACIÓN NO CREA, Y POR QUÉ
+-- ============================================================
+--
+-- (a) **Sin `tipo_entidad`.** `03-entidades.md` la define como un mapeo
+-- de prefijos con una lista curada para `Q` y `V`, "published as data
+-- alongside the code", y `postproceso/IMPLEMENTATION-ORDER.md` P1 es su
+-- dueño. En el repositorio no existe hoy ningún directorio de datos donde
+-- esa lista pueda vivir, y ningún camino de código de esta unidad podría
+-- rellenar la columna. Es el argumento (a) con el que `0007` se negó a
+-- crear `finalidad`, literalmente el mismo: *una columna que ningún
+-- camino de código puede rellenar nunca es la guarda satisfecha mientras
+-- la propiedad se incumple, en forma de esquema* -- el invariante de
+-- cobertura se cumpliría vacuamente (siempre NULL) o fallaría siempre, y
+-- las dos maneras dejan de informar nada.
+--
+-- Refuerzo medido, que además refuta la premisa: `03-entidades.md`
+-- justifica la curación diciendo que "`Q` y `V` son 29 de 726 registros y
+-- las entidades de valor son pocas y estables". Sobre los doce días hay
+-- **420 NIF `V` distintos, de los que sólo 16 aparecen en más de un
+-- día** (3,8 %), con 1,13 registros por NIF -- es una cola, no un
+-- conjunto, y cada película estrena su propia A.I.E. Una lista curada de
+-- `V` nace caducada. Congelar hoy la columna sería congelar una forma que
+-- P1 probablemente no querrá.
+--
+-- (b) **Sin `FOREIGN KEY` desde `concesion.nif_beneficiario`.**
+-- `01-model.md:13` la dibuja (`nif_beneficiario text -> entidad`). No se
+-- crea, y el motivo es **distinto** del de `concesion.instrumento` en
+-- `0007`: allí era estructuralmente imposible (el destino es un índice
+-- único PARCIAL y PostgreSQL no deja referenciar eso). Aquí no hay esa
+-- imposibilidad, así que hace falta el argumento:
+--
+--   1. **Invierte el orden de escritura.** `l1.guardar_concesiones`
+--      escribe `concesion` sin saber nada de entidades. Con la FK, L1
+--      dejaría de ser escribible hasta que una dimensión **derivada de
+--      L1** estuviera poblada: una tabla derivada se convertiría en
+--      requisito previo de la tabla de la que deriva, y la unidad 4
+--      quedaría acoplada a la 5 en la dirección equivocada.
+--
+--   2. **Y rompe lo que ya existe, medido y no supuesto.** El PLAN (D4)
+--      marcaba esto como creencia del coordinador y pedía comprobarlo
+--      antes de apoyarse en ello. Comprobado: añadiendo de verdad la
+--      `UNIQUE (nif)` y la FK sobre una Postgres 16 con las migraciones
+--      0001-0008 puestas, `uv run pytest -m db` pasa de 506 verdes a
+--      **111 fallos** -- 46 en `tests/test_l1.py`, 42 en
+--      `tests/test_proyeccion.py`, 18 en `tests/test_l1_esquema.py` y 5
+--      en `tests/test_bdd_unidad_4.py` --, todos con la misma forma:
+--      *"insert or update on table "concesion" violates foreign key
+--      constraint ... Key (nif_beneficiario)=(J44511038) is not present
+--      in table "entidad""*. No es una rareza de los tests: es la
+--      consecuencia (1) hecha síntoma. Escribir una concesión exige hoy
+--      -- y debe seguir exigiendo -- no saber nada de entidades.
+--
+--   3. Hay además un detalle de forma que la nota de `01-model.md` no
+--      podía prever: con la clave de esta migración, esa FK **ni
+--      siquiera es declarable tal cual**. `nif` no tiene índice único
+--      propio (punto (2) de arriba), así que
+--      `REFERENCES entidad (nif)` falla -- medido, no supuesto -- con
+--      *"there is no unique constraint matching given keys for
+--      referenced table "entidad""*, exactamente el mismo error que
+--      `0007` documenta para `instrumentos`. Habría que añadir primero
+--      una `UNIQUE (nif)` redundante. Es una razón más, pero la de
+--      fondo sigue siendo la (1): el orden de escritura.
+--
+-- La referencia no se abandona, se vigila **con un test en vez de con una
+-- FK**: tras proyectar, todo `nif_beneficiario` no nulo de una
+-- `concesion` vigente tiene fila en `entidad`. Ese test lo escribe la
+-- tarea de proyección; este esquema sólo tiene que hacerlo posible, y lo
+-- hace -- `entidad.nif` guarda el NIF tal cual, sin adornar, así que la
+-- comprobación es un `LEFT JOIN ... WHERE entidad.nif IS NULL` y nada
+-- más.
+--
+-- (c) **Sin columnas de versionado ni de linaje** -- ni `content_hash`,
+-- ni `fila_hash`, ni `valid_from`/`valid_to`, ni `ingested_at`,
+-- `source_url` o `parser_version`. AGENTS.md las exige en "every
+-- **ingested** table", y ésta no lo es: `entidad` es **derivada y
+-- recomputable**, un `GROUP BY` sobre `concesion` (PLAN, decisión D1,
+-- apoyada en `postproceso/01-derivadas.md`: *"All derived columns are
+-- rebuildable from L1 with no network traffic"*). Su historia ya está
+-- entera en la historia de `concesion`, que sí está versionada;
+-- guardarla otra vez aquí la guardaría DOS VECES, con la posibilidad de
+-- que las dos copias discrepen -- que es la forma exacta en la que este
+-- proyecto genera Críticos.
+--
+-- La tensión con "nada se borra nunca" está resuelta y conviene dejarla
+-- escrita junto a las tablas, no sólo en el plan: una dimensión
+-- recomputable parece pedir `TRUNCATE`/`DELETE` al reconstruirse, y **no
+-- lo tiene**. La reconstrucción es un upsert; una entidad que deja de
+-- aparecer en el L1 vigente conserva su fila con sus contadores a cero,
+-- porque una versión histórica de `concesion` todavía la referencia. El
+-- esquema no puede imponer eso por sí solo (no hay CHECK que exprese "no
+-- me borres"), así que vive donde puede vivir: en la proyección, y
+-- anotado aquí.
+--
+-- (d) **Sin el índice sobre `concesion (fecha_concesion)`.** Había dos
+-- items diferidos de la unidad 4 apuntando los dos a un futuro `0008`
+-- (`_costuras.md` §8). Éste entra sólo si la proyección lo necesita y ese
+-- "necesita" está medido con `EXPLAIN`; esta tarea es el esquema y no
+-- tiene ninguna consulta que medir, así que **sigue diferido**. El
+-- arreglo de `sin_observacion_vigente` tampoco entra: es asunto de la
+-- unidad 4 y mezclarlo haría esta migración irrevisable. Va a `0009`.
+--
+-- (e) **Sin CHECK que rechace un NIF con forma de DNI o de NIE.** Hay que
+-- decirlo explícitamente porque las restricciones globales de la unidad
+-- pedían justo lo contrario, y el propietario lo cambió después (PLAN,
+-- decisión O1.3, de 2026-09-13). El razonamiento antiguo era: un NIF con
+-- forma `^[0-9]{8}[A-Z]$` (DNI) o `^[XYZ][0-9]{7}[A-Z]$` (NIE) llegando
+-- aquí es una persona física identificada, luego se rechaza. La medición
+-- que lo derribó: **29 de las 198 organizaciones sin NIF son personas
+-- físicas que BDNS publica con nombre y apellidos y SIN la máscara `*`**,
+-- y `05-scope-rules.md` manda *"Mirror the source's own disclosure
+-- decision... never withhold what the source published under a statutory
+-- transparency duty"*. La fuente las publicó. Un CHECK que las rechazara
+-- abortaría la ventana entera; la conducta correcta es contarlas y
+-- publicar la cifra (`sin_clasificar` y la cuota de no atribuidos), que
+-- es trabajo de la proyección y de la cobertura, no del esquema.
+-- Medido, y con la forma exacta que exige `_constraints.md`: **0 DNI y 0
+-- NIE sobre las 29.215 organizaciones con NIF** -- *no he encontrado
+-- ninguno*, que no es lo mismo que *no existe ninguno*.
+--
+-- Lo que sí sigue siendo absoluto, y sí tiene CHECK: nunca desenmascarar,
+-- nunca reidentificar, nunca guardar lo que la fuente ocultó. Ver las dos
+-- CHECK de máscara más abajo.
+--
+--
+-- ============================================================
+-- (4) CUANDO UNA ENTIDAD ADQUIERE UN NIF (revisión, M5)
+-- ============================================================
+--
+-- La primera versión de este fichero razonaba la clave sólo sobre filas
+-- que coexisten, y se le escapó la dimensión temporal. Una entidad del
+-- cubo sin NIF **puede adquirir un NIF**, por tres caminos que no tienen
+-- nada de exótico:
+--
+--   (a) BDNS empieza a publicar el NIF de un beneficiario que antes no lo
+--       traía;
+--   (b) **nuestra propia extracción mejora** -- hay tres registros
+--       medidos con NIF español y guiones (`J-07517430-5`,
+--       `J08520905-0`, `J-08520905-0`) que hoy no extraen y extraerían el
+--       día que alguien normalice el guion;
+--   (c) el mismo `idPersona` aparece con prefijo de NIF en unos registros
+--       y sin él en otros dentro de la misma ventana.
+--
+-- Cuando pasa, `clave` cambia: `idp:6276670` -> `nif:A28015865`. Hay que
+-- decidir qué hace el esquema, y las tres opciones tienen precio:
+--
+--   * **Prohibirlo** (dejar la FK en `NO ACTION`, que es lo que la
+--     primera versión hacía sin decirlo): una entidad `idp:` que ya
+--     tuviera grafías **no podría adquirir un NIF nunca**, salvo borrando
+--     sus grafías -- que es justo lo que `entidad_nombre` existe para no
+--     hacer. Medido: el `UPDATE` falla con *"update or delete on table
+--     "entidad" violates foreign key constraint
+--     "entidad_nombre_entidad_fk""*. Inaceptable: convierte una mejora de
+--     nuestro parser en un callejón sin salida.
+--   * **`ON DELETE CASCADE`**: no aplica, aquí nada borra.
+--   * **`ON UPDATE CASCADE`**, que es lo elegido: la reclave se propaga a
+--     todas las grafías de esa entidad en la misma sentencia. La entidad
+--     conserva su historia entera y cambia de nombre de pila.
+--
+-- Por qué `ON UPDATE CASCADE` no es "un cambio silencioso de identidad",
+-- que es la objeción obvia: **nada puede disparar esa reclave por
+-- accidente.** `clave` es generada, así que sólo se mueve si alguien
+-- cambia `nif` o `id_persona` de una fila viva, y eso es una sentencia
+-- que hay que escribir a propósito. Lo que el CASCADE evita es el otro
+-- resultado, mucho peor: media reclave, con la entidad en `nif:` y sus
+-- grafías huérfanas apuntando a `idp:`.
+--
+-- **La receta para quien escriba la proyección** -- aquí porque este
+-- fichero es lo único que se congela con el esquema:
+--
+--   1. El camino normal es un upsert por `ON CONFLICT (clave)`.
+--   2. Ese upsert **no ve** el caso de arriba: la clave nueva
+--      (`nif:A28015865`) no choca con la vieja (`idp:6276670`), así que la
+--      PK no dice nada y lo que salta es `entidad_id_persona_unico`.
+--      Medido: *"duplicate key value violates unique constraint
+--      "entidad_id_persona_unico""*. Eso NO es un error que reintentar ni
+--      una fila que mandar a cuarentena: es el esquema diciendo "esta
+--      entidad ya está, promuévela".
+--   3. La promoción es
+--      `UPDATE entidad SET nif = ... WHERE id_persona = ...`, y el
+--      CASCADE arrastra las grafías. `forma_juridica` y `es_ute` se
+--      recalculan solas por ser generadas.
+--
+-- Lo que el esquema NO decide, y la proyección sí tiene que decidir: si
+-- una entidad que ya tiene NIF puede PERDERLO (volver a `idp:`). El
+-- esquema lo permite mecánicamente; el sentido común dice que una clave
+-- publicada no se desaprende, y que si la fuente deja de traerla es más
+-- probable que sea un hueco de la fuente que una corrección. No se
+-- prohíbe aquí porque prohibirlo exigiría saber cuál de las dos cosas es,
+-- y el esquema no puede saberlo.
+CREATE TABLE entidad (
+  -- La clave de las dos procedencias. Ver el apartado (1) de la cabecera
+  -- para la justificación completa y para la demostración de que no es
+  -- ambigua. `GENERATED ALWAYS ... STORED` y no un CHECK de coherencia:
+  -- así no existe ningún valor que quien inserta pueda escribir mal.
+  clave            text    GENERATED ALWAYS AS (
+                             CASE WHEN nif IS NOT NULL
+                                  THEN 'nif:' || nif
+                                  ELSE 'idp:' || id_persona::text
+                             END
+                           ) STORED PRIMARY KEY,
+
+  -- El NIF español publicado por la fuente, extraído del primer token de
+  -- `beneficiario` (`0007`, apartado (c)) y en mayúsculas. NULL en el
+  -- 0,673 % de las organizaciones medidas -- las 198 sin NIF español
+  -- extraíble --, y ese NULL es el cubo de no atribuidos de
+  -- `05-scope-rules.md`, no un defecto.
+  nif              text,
+
+  -- El `idPersona` de BDNS, tal cual. Nullable porque BOE no lo publica:
+  -- una entidad que sólo se hubiera visto como órgano o adjudicatario de
+  -- un anuncio (`01-model.md`, `organo`/`lote`) tendrá NIF y no tendrá
+  -- esto. Lo que el esquema no permite es que falten los dos a la vez:
+  -- entonces la expresión de `clave` da NULL y la PRIMARY KEY la rechaza
+  -- (comprobado: `null value in column "clave" ... violates not-null
+  -- constraint`). Se deja que sea la PK quien lo diga, SIN un
+  -- `CHECK (nif IS NOT NULL OR id_persona IS NOT NULL)` al lado, porque
+  -- ese CHECK sería inalcanzable: PostgreSQL comprueba los NOT NULL de
+  -- las columnas antes que las CHECK de tabla, así que el CHECK nunca
+  -- llegaría a evaluarse y sería una guarda que no puede fallar --
+  -- decorativa, y este proyecto tiene veintiuna instancias registradas de
+  -- exactamente esa forma de defecto. Verificado contra Postgres 16 con
+  -- las dos restricciones puestas a la vez: gana el NOT NULL de `clave`.
+  id_persona       bigint,
+
+  -- OBJETIVO, no derivado con criterio: la letra inicial del NIF **tal y
+  -- como la publica la fuente**, sin mapeo ninguno
+  -- (`postproceso/01-derivadas.md`). Es NULL cuando `nif` es NULL, y eso
+  -- es deliberado: no se inventa una forma jurídica para quien no
+  -- publicó un NIF español. Columna generada por el mismo motivo que
+  -- `clave` -- no hay nada que quien inserta pueda escribir distinto de
+  -- lo que dice el NIF de su propia fila.
+  --
+  -- **Revisión, M3: y es NULL también cuando el NIF no es de una persona
+  -- jurídica**, que es el cambio de esta ronda y hay que justificarlo
+  -- porque la primera versión ponía `left(nif, 1)` a secas.
+  --
+  -- La lista de abajo son las diecisiete letras que la **Orden
+  -- EHA/451/2008, arts. 2-5** asigna a personas jurídicas y entidades sin
+  -- personalidad. No es una lista curada de las que la decisión D2
+  -- rechaza (aquélla es una lista de ENTIDADES, con criterio y
+  -- mantenimiento); ésta es una tabla publicada en una Orden
+  -- ministerial, y `U` está dentro -- de ahí sale `es_ute`.
+  --
+  -- Lo que la primera versión dejaba pasar, medido contra el esquema
+  -- real: `left(nif, 1)` guardaba `'K'`, `'L'` o `'M'` como si fueran
+  -- formas jurídicas, y **no lo son**. El Real Decreto 1065/2007,
+  -- arts. 19-20, las reserva a personas físicas: `L` a los españoles
+  -- residentes en el extranjero, `K` a los menores de 14 años, `M` a los
+  -- extranjeros sin NIE. Las tres emparejan el patrón de CIF
+  -- (`[A-HJ-NP-SUVW]` incluye `J-N`, y por tanto `K`, `L` y `M`), así que
+  -- el `nif` sí entra -- y debe entrar, ver el apartado (3)(e) -- pero la
+  -- forma jurídica no existe. Peor todavía con un DNI: `12345678Z` daba
+  -- `forma_juridica = '1'`, un dígito presentado como forma jurídica.
+  --
+  -- Y esto no es cosmética, es la decisión O1.3 del propietario: manda
+  -- **contar y publicar** esas filas. Con esta expresión el esquema da el
+  -- asidero: `nif IS NOT NULL AND forma_juridica IS NULL` es exactamente
+  -- "tiene NIF y no es de una persona jurídica", computable **sin
+  -- depender de ningún predicado de Python**.
+  --
+  -- *(Integración, I-4: aquí decía que
+  -- `boe_agent.nif.tiene_forma_de_persona_fisica` "hoy sólo mira DNI y
+  -- NIE". Era cierto cuando se escribió y dejó de serlo al fusionarse las
+  -- ramas: ese predicado reconoce `K`/`L`/`M` desde la ronda de arreglo 1
+  -- de la tarea 1. Se corrige porque una afirmación falsa dentro de una
+  -- migración es la que más dura -- el fichero se congela por checksum en
+  -- cuanto se aplique.*
+  --
+  -- *Lo que el predicado sigue sin cubrir, y el argumento de arriba no lo
+  -- necesita: un `K`/`L`/`M` con carácter de verificación **numérico**
+  -- -- `K12345678` -- no tiene forma de K/L/M según el RGAT, así que el
+  -- predicado dice `False`. Esta columna le da NULL igual, porque `K` no
+  -- está entre las diecisiete, así que **entra en la población de O1.3 de
+  -- todos modos**. Ésa es justo la razón por la que el asidero se pone en
+  -- el esquema y no en un predicado: no depende de qué reconozca Python.)*
+  --
+  -- Exposición medida: **0 NIF con prefijo `K`, `L` o `M` sobre las
+  -- 29.215 organizaciones con NIF** -- *no he encontrado ninguno*, que no
+  -- es *no existe ninguno*. Y la diferencia importa: `L` (españoles
+  -- residentes en el extranjero) es justo la población de las
+  -- asociaciones de emigrantes que llenan el cubo sin NIF.
+  --
+  -- Riesgo que queda, dicho para que se vea: si la AEAT asignara una
+  -- letra nueva a personas jurídicas, esta columna daría NULL para ella
+  -- en silencio. Se prefiere ese fallo (una fila que se cuenta de más en
+  -- "sin forma jurídica", visible en la cuota que O1.3 obliga a publicar)
+  -- al contrario (una persona física contada como organización, invisible
+  -- por definición).
+  --
+  -- Existen prefijos que `03-entidades.md` no mapea (`N`, `W`, `D`, `C`:
+  -- 26 de las 29.215 organizaciones con NIF medidas). Aquí no rompen
+  -- nada, porque aquí no hay mapeo -- se guarda la letra y ya. Queda
+  -- anotado para quien implemente `tipo_entidad` (apartado (3)(a)): ese
+  -- código no puede lanzar `KeyError` ante un prefijo desconocido.
+  forma_juridica   char(1) GENERATED ALWAYS AS (
+                             CASE WHEN left(nif, 1) IN (
+                                    'A','B','C','D','E','F','G','H','J',
+                                    'N','P','Q','R','S','U','V','W')
+                                  THEN left(nif, 1)
+                             END
+                           ) STORED,
+
+  -- Se deriva de `nif` y no de `forma_juridica` porque PostgreSQL no deja
+  -- que una columna generada referencie a otra columna generada
+  -- (*"A generated column cannot reference another generated column"*).
+  --
+  -- **`es_ute` YA NO ES `(forma_juridica = 'U')`, y esta migración no va
+  -- a decir que sí** (revisión ronda 2, Mayor 1). La versión anterior de
+  -- este comentario afirmaba que "el resultado es idéntico"; era cierto
+  -- cuando `forma_juridica` era `left(nif, 1)` a secas y dejó de serlo al
+  -- estrecharla a las diecisiete letras de la Orden. Medido sobre seis
+  -- filas: **tres divergen**.
+  --
+  --   nif          forma_juridica   es_ute   (forma_juridica = 'U')
+  --   U02560001    U                true     true      <- coinciden
+  --   Q2866001G    Q                false    false     <- coinciden
+  --   NULL         NULL             NULL     NULL      <- coinciden
+  --   12345678Z    NULL             false    NULL      <- DIVERGEN
+  --   X1234567L    NULL             false    NULL      <- DIVERGEN
+  --   K2866001G    NULL             false    NULL      <- DIVERGEN
+  --
+  -- **La decisión, y es una decisión: se conserva `false` ahí, no NULL.**
+  -- Los dos valores son defendibles y significan cosas distintas, así que
+  -- hay que elegir con un criterio y no por inercia. El criterio es el de
+  -- toda esta migración: NULL se reserva para "no hay dato", nunca para
+  -- "hay dato y es negativo".
+  --
+  --   * `nif IS NULL` -> no hay NIF, luego no hay nada que mirar, luego
+  --     `es_ute` es NULL. Ése es el único caso de ausencia de evidencia, y
+  --     el apartado de más abajo lo defiende entero.
+  --   * `nif` es un DNI, un NIE o un `K`/`L`/`M` -> es el NIF de una
+  --     **persona física**, y una persona física **no es** una Unión
+  --     Temporal de Empresas. `false` ahí no es un valor por defecto: es
+  --     conocimiento, y del más firme que hay en esta tabla. Ponerle NULL
+  --     sería tirar un dato cierto para parecerse a una fórmula.
+  --
+  -- Dicho al revés, que es como hay que leer la columna: **`es_ute IS
+  -- NULL` si y sólo si `nif IS NULL`**, y eso hace que la cuota de UTEs y
+  -- su denominador se puedan calcular sin mirar ninguna otra columna
+  -- (`_constraints.md` 6). Con NULL en las tres filas de persona física,
+  -- el cubo de "no se sabe" mezclaría dos poblaciones distintas -- las que
+  -- no traen NIF y las que traen uno de persona física -- y el
+  -- denominador dejaría de ser recuperable.
+  --
+  -- **Consecuencia que había que enrutar, y ya está enrutada:**
+  -- `postproceso/01-derivadas.md` definía `es_ute` como
+  -- `forma_juridica = 'U'` y `forma_juridica` como *"the NIF prefix, as
+  -- published"*, y esta migración no cumple ninguna de las dos al pie de
+  -- la letra. Y `PLAN.md` O1.3 hablaba de "un NIF con forma de DNI o
+  -- NIE", mientras que la población que este esquema separa es el
+  -- superconjunto correcto (añade `K`/`L`/`M`).
+  --
+  -- **Las tres enmiendas están hechas** (integración, I-1/I-6):
+  -- `01-derivadas.md` §"`forma_juridica` and `es_ute`, amended
+  -- 2026-09-13" lleva las dos filas reescritas, `storage/03-entidades.md`
+  -- las repite, y `PLAN.md` O1.3 lleva la nota de I-6 que amplía la
+  -- población al superconjunto. (Este párrafo decía "necesitan enmienda
+  -- de spec ... nombradas en el informe de esta ronda para que alguien
+  -- las asigne", y se quedó en futuro después de que se asignaran y se
+  -- hicieran: corregido en la revisión de rama, 2026-09-13. Se deja
+  -- escrito lo que decía porque el fichero se congela por checksum.)
+  --
+  -- La divergencia no puede crecer en silencio:
+  -- `tests/test_entidades_esquema.py::TestEsUteYFormaJuridicaDivergenYSeSabeDonde`
+  -- fija que es **exactamente** la población de NIF de persona física, y
+  -- que fuera de ella las dos expresiones coinciden letra a letra.
+  --
+  -- **Por qué NULL y no `false` cuando no hay NIF.**
+  --
+  -- Revisión, M4: la primera versión sostenía esto con un contraejemplo
+  -- que **no lo era**, y se sustituye entero en vez de remendarlo.
+  -- Aquella decía que `U800349X FUNDACIÓ RAMON LLULL`, del cubo sin NIF,
+  -- sería una UTE mal marcada como `false`. Es falso por dos lados: la
+  -- `U` de ese identificador no es la de "Unión Temporal de Empresas"
+  -- -- el formato letra + 6 dígitos + letra es el **NRT andorrano**, donde
+  -- `U` designa entidades parapúblicas --, y la entidad es una fundación
+  -- con sede en Andorra. Para ese registro `false` habría **acertado**.
+  -- El ejemplo estaba citado en contra de la conclusión que sostenía.
+  --
+  -- El argumento que sí vale no necesita ningún ejemplo: `es_ute` lee
+  -- `left(nif, 1)`, y sin NIF no hay letra inicial que mirar.
+  --
+  -- (Revisión de rama, M-1, corregido 2026-09-13. **Esta misma frase decía
+  -- hasta hoy** *"`es_ute` está definido como `forma_juridica = 'U'`, y sin
+  -- NIF no hay forma jurídica que mirar"*: la fórmula retirada sesenta y
+  -- seis líneas más arriba, reaparecida dentro del comentario que la
+  -- retira. Se deja escrita aquí en vez de borrarla, porque una fórmula que
+  -- desaparece sin rastro vuelve. El argumento -- NULL se reserva para
+  -- ausencia de dato -- no dependía nunca de la fórmula vieja y sobrevive
+  -- intacto a la reescritura.)
+  --
+  -- `false` no sería "no es una UTE", sería "no lo sé, y lo
+  -- registro como que no" -- y al hacerlo funde en un solo cubo las dos
+  -- poblaciones que `_constraints.md` 6 obliga a mantener separadas: las
+  -- que se sabe que no lo son y aquellas sobre las que no hay dato. Con
+  -- `false`, el denominador de cualquier cifra de UTEs sería
+  -- irrecuperable desde la propia tabla.
+  --
+  -- Medido, y con la forma que exige la casa: entre las **80 cadenas
+  -- distintas** del cubo sin NIF **no hay ninguna UTE** -- *no he
+  -- encontrado ninguna*, no *no existe ninguna*. Es decir: hoy `false`
+  -- acertaría en todas. Y eso es precisamente el motivo para no ponerlo.
+  -- Un valor que acierta por casualidad sobre toda la población observada
+  -- es la forma exacta del defecto de esta casa.
+  --
+  -- **Y un riesgo que nadie había escrito** (revisión, M4): la regla del
+  -- spec `es_ute = (forma_juridica = 'U')` es correcta **para un CIF
+  -- español**, y `entidad_nif_es_una_forma_publicada` no establece que un
+  -- valor SEA un CIF español: establece que tenga su FORMA. Un
+  -- identificador extranjero con forma `U` + 7 dígitos + [0-9A-J] entraría
+  -- en `nif` y saldría con `es_ute = true` sin ser una UTE. El NRT
+  -- andorrano tiene 6 dígitos y por eso no entra hoy; nada garantiza que
+  -- el siguiente formato extranjero que aparezca en el cubo tenga 6 y no
+  -- 7. No hay guarda posible en el esquema -- distinguir "CIF español" de
+  -- "cadena con forma de CIF español" exige un dato que no tenemos -- así
+  -- que queda nombrado aquí, que es lo único que se puede hacer con él.
+  es_ute           boolean GENERATED ALWAYS AS (left(nif, 1) = 'U') STORED,
+
+  -- La grafía más frecuente de las observadas, **sólo para mostrar**.
+  -- NUNCA es clave ni parte de una (decisión 2 de `00-decisions.md`), y
+  -- se elige por frecuencia sobre CADENAS EXACTAS: jamás por parecido,
+  -- normalización agresiva, quitar acentos o `LIKE`. El esquema no puede
+  -- imponer esa forma de elegir, pero sí puede dejar dicho aquí que
+  -- cualquier otra la incumple.
+  --
+  -- NOT NULL: toda entidad nace de al menos un registro observado, y ese
+  -- registro trae `beneficiario` (que en `concesion` es NOT NULL y no
+  -- vacío). Una entidad sin ningún nombre sería un fallo de la
+  -- proyección, no una fila legítima.
+  --
+  -- Revisión, M6: y esa frase ahora es una restricción, no una
+  -- aspiración -- ver `entidad_nombre_preferido_observado`, al final del
+  -- fichero.
+  nombre_preferido text    NOT NULL,
+
+  -- De qué libro salió la grafía preferida (revisión, M6). No es "la
+  -- fuente de la entidad" -- `entidad` no tiene una, a propósito: una
+  -- entidad puede verse en los dos libros, es *"the only thing joining
+  -- the two ledgers"* (`01-model.md`). Es la fuente **de la grafía
+  -- elegida**, y existe porque sin ella la referencia a `entidad_nombre`
+  -- no se puede escribir: el grano de esa tabla es
+  -- `(entidad_clave, nombre_raw, fuente)`, y no se puede señalar una de
+  -- sus filas sin nombrar las tres columnas.
+  --
+  -- Sin CHECK de conjunto cerrado propio: `entidad_nombre_preferido_observado`
+  -- obliga a que el trío exista en `entidad_nombre`, cuya `fuente` ya pasó
+  -- por `entidad_nombre_fuente_valida`. Añadir aquí una segunda copia de
+  -- la lista `('bdns','boe')` sería una segunda cosa que mantener
+  -- sincronizada con la primera, que es como este proyecto se gana los
+  -- Críticos.
+  nombre_preferido_fuente text NOT NULL,
+
+  -- **Cuándo se recomputó esta fila por última vez** (revisión de rama,
+  -- eje de costuras, M-5). Es la única columna de tiempo de la dimensión,
+  -- y hay que distinguirla con cuidado de las de linaje que el apartado
+  -- (3)(c) rechaza, porque a primera vista parecen lo mismo.
+  --
+  -- Lo que (3)(c) rechaza es el **versionado**: `content_hash`,
+  -- `valid_from`/`valid_to`, `ingested_at`, `source_url`,
+  -- `parser_version`. El argumento era que la historia de esta tabla ya
+  -- está entera en la historia de `concesion`, y guardarla otra vez aquí
+  -- la guardaría dos veces con la posibilidad de que las dos copias
+  -- discrepen. Ese argumento sigue en pie y esta columna no lo toca: no
+  -- guarda **historia**, guarda **frescura**. No hay dos copias de nada
+  -- que puedan discrepar, porque `concesion` no sabe cuándo se proyectó.
+  --
+  -- Por qué hace falta: medido por la revisión, `proyectar_entidades` no
+  -- tiene más llamante que su propio `_main` -- ni `barrido.py` ni
+  -- `proyeccion.py` la invocan --, y la tabla no llevaba ninguna marca de
+  -- tiempo. Un ranking leído de `entidad_nombre.veces` podía estar a un
+  -- día, a un mes o a diez barridos de distancia del `concesion` que dice
+  -- resumir, y **nada permitía saberlo**. `veces` está definida como
+  -- "filas vigentes, para que sea consistente con cualquier total de
+  -- dinero calculado sobre el mismo criterio", y esa consistencia sólo es
+  -- cierta en el instante de la proyección: sin poder datar ese instante,
+  -- la afirmación no es comprobable. Todo lo demás del proyecto lleva su
+  -- marca -- `concesion.ingested_at`, `cuarentena.detectada_en`, el libro
+  -- de conteos de la unidad 3 -- y esto no la llevaba.
+  --
+  -- `now()` es la hora de inicio de la transacción, así que todas las
+  -- filas de una misma pasada comparten valor exactamente: la marca es de
+  -- la PASADA, no de la fila, y por eso se puede usar para datar la
+  -- dimensión entera (`min`/`max` sobre la columna dicen si hubo una sola
+  -- pasada o varias a medias).
+  --
+  -- Se mueve en cada recomputación **a propósito**, y eso NO choca con la
+  -- regla de AGENTS.md de que "un registro sin cambios no emite SQL y su
+  -- `ingested_at` no se mueve": aquella protege la fecha de una
+  -- OBSERVACIÓN, que es un hecho histórico. Ésta responde "¿de cuándo es
+  -- este resumen?", y la respuesta correcta para una fila recomputada es
+  -- la pasada de ahora, aunque los valores no hayan cambiado.
+  proyectada_en timestamptz NOT NULL DEFAULT now(),
+
+  -- "Nunca se fabrica un NIF", subido de promesa a restricción. Las tres
+  -- formas son, literalmente, los tres patrones de `boe_agent.nif`
+  -- (`DNI`, `NIE`, `CIF`), el módulo que la tarea 1 de esta unidad creó
+  -- para que la definición de NIF exista en un solo sitio; y
+  -- `tests/test_nif.py` compara ESTE TEXTO contra esas tres constantes,
+  -- igual que `tests/test_mascara.py` compara las CHECK de máscara contra
+  -- `boe_agent.mascara.MASCARA`. Sin esa comparación, el esquema y el
+  -- código podrían separarse el día que alguien toque uno de los dos --
+  -- que es la forma exacta en la que este proyecto ya se ganó un Crítico
+  -- (ver la cabecera de `boe_agent.mascara`).
+  --
+  -- No valida el dígito de control, a propósito y siguiendo a
+  -- `boe_agent.nif`: un NIF mal calculado sigue siendo la clave que
+  -- publicó la fuente, y rechazarlo perdería el gasto. Lo que esta CHECK
+  -- impide es lo otro: que alguien meta en `nif` algo que la fuente no
+  -- publicó como NIF -- un cubo sintético (`'SIN-NIF'`), un IVA francés
+  -- (`FR381624139`), un número consular (`I20001568`, que empieza por `I`
+  -- y el propio patrón de CIF excluye), un NIF con guiones
+  -- (`J-07517430-5`). Los cuatro están medidos en el cubo sin NIF: su
+  -- sitio es `nif IS NULL` con su `id_persona`, no `nif` con un valor
+  -- inventado.
+  --
+  -- Subsume además "no vacío": ninguna de las tres formas empareja `''`,
+  -- así que no hace falta un `entidad_nif_no_vacio` aparte.
+  -- **ACOPLE, y está resuelto** (integración, I-2/I-7; antes "AVISO DE
+  -- ACOPLE" de la revisión ronda 2, Menor 5). Los tres literales de abajo
+  -- se comparan CARÁCTER A CARÁCTER contra `boe_agent.nif.CIF/DNI/NIE`
+  -- (`tests/test_nif.py::TestElPatronDeLaMigracionNoSeMueveSinElCodigo`).
+  -- Ese módulo tenía sus tres patrones terminados en `$`, que en Python
+  -- empareja **antes de un salto de línea final** y en POSIX no, así que
+  -- `boe_agent.nif` aceptaba `'Q2866001G\n'` y esta CHECK lo rechazaba.
+  -- La integración lo arregló: los tres patrones del módulo terminan
+  -- ahora en `\Z`, y los tres literales de aquí abajo con ellos, **en el
+  -- mismo commit** -- que es lo que esta nota pedía.
+  --
+  -- Para PostgreSQL el cambio **no altera nada de lo que esta CHECK
+  -- acepta**: sin `newline-sensitive matching`, el `$` de una ARE ya
+  -- emparejaba sólo al final de la cadena, y `\Z` dice exactamente eso.
+  -- Quien se mueve es Python; el `.sql` lo sigue hasta el carácter para
+  -- que el test de texto pueda seguir comparándolos.
+  --
+  -- **Y por qué se pudo hacer así**: `0008` no se ha aplicado en ninguna
+  -- base de datos, y el runner verifica el checksum del fichero entero,
+  -- comentarios incluidos. Aplicada, esto habría sido un `0009`
+  -- obligatorio o un rojo permanente. Ése era el motivo para enrutar el
+  -- arreglo de `boe_agent.nif` ANTES de aplicar esta migración, y por eso
+  -- se hizo antes.
+  CONSTRAINT entidad_nif_es_una_forma_publicada
+    CHECK (nif IS NULL
+           OR nif ~ '^[A-HJ-NP-SUVW][0-9]{7}[0-9A-J]\Z'
+           OR nif ~ '^[0-9]{8}[A-Z]\Z'
+           OR nif ~ '^[XYZ][0-9]{7}[A-Z]\Z'),
+
+  -- La otra mitad de "nunca se fabrica una clave". `id_persona` es la
+  -- procedencia del cubo sin NIF, así que un centinela ahí -- un `0`, un
+  -- `-1` -- haría exactamente lo que O2 se propuso evitar: fundir en una
+  -- sola fila (`idp:0`) a todas las entidades cuyo `idPersona` no se
+  -- supiera. Medido: sobre las 291 organizaciones del fixture,
+  -- `idPersona` va de **5.543.201 a 22.286.265** y no falta en ninguna.
+  -- Ningún cero, ningún negativo, ningún nulo. Esa cifra la fija
+  -- `tests/test_entidades_esquema.py::TestLasCifrasDelFixtureQueEsteFicheroCongela`,
+  -- así que no puede quedarse mintiendo en silencio.
+  --
+  -- Revisión, m4: la primera versión añadía "sobre el cubo sin NIF de
+  -- 2025-11-20, de 6.276.670 a 21.549.371", y esa cifra **no es
+  -- verificable con los artefactos que se entregaron**: de los 31
+  -- `idPersona` de ese día sólo se conservaron 10, así que el mínimo y el
+  -- máximo sobre los 31 no se pueden reconstruir. Se retira. Lo que sí
+  -- sostienen esos artefactos, y basta para esta guarda: los 10
+  -- conservados son enteros positivos de siete y ocho cifras, ninguno
+  -- cero ni negativo.
+  CONSTRAINT entidad_id_persona_positivo
+    CHECK (id_persona IS NULL OR id_persona > 0),
+
+  -- El 1:1 medido de NIF <-> `idPersona`, en la dirección que la PRIMARY
+  -- KEY no cubre. Ver el apartado (2) de la cabecera: la PK ya impide que
+  -- un NIF esté en dos filas; esto impide lo contrario, que un `idPersona`
+  -- lo esté -- y de paso cierra el único hueco que le quedaba a "la misma
+  -- entidad no produce dos claves", porque una fila `idp:N` no puede
+  -- coexistir con una fila que lleve ese mismo `id_persona` y un NIF.
+  -- Medido: 0 violaciones sobre 23.922 NIF distintos, en los dos
+  -- sentidos. Nullable, así que no estorba a las entidades de BOE, que no
+  -- tienen `idPersona`: PostgreSQL admite tantos NULL como haga falta en
+  -- una UNIQUE.
+  CONSTRAINT entidad_id_persona_unico
+    UNIQUE (id_persona),
+
+  -- "Un valor vacío no es un dato", el mismo criterio que las CHECK
+  -- `*_no_vacio` de `0007`. Un `nombre_preferido = ''` pasaría el NOT
+  -- NULL y dejaría a la entidad sin nombre que mostrar, que es lo único
+  -- para lo que existe la columna.
+  --
+  -- Revisión, m1: una clase POSIX y no `<> ''` a secas. La primera
+  -- versión heredó la forma de `0007`
+  -- (`concesion_beneficiario_no_vacio`) y con ella su
+  -- agujero: `'   '` pasa un `<> ''` y deja a la entidad exactamente sin
+  -- nombre que mostrar. En `0007` había una excusa -- el parser rechaza
+  -- eso aguas arriba --; aquí no, porque el argumento entero de la guarda
+  -- duplicada es no fiarse de la clasificación que trae el llamante, y un
+  -- espejo más débil que el original no es un espejo.
+  --
+  -- (Revisión de rama, M-9, corregido 2026-09-13. Este bloque **abría
+  -- anunciando `btrim`** -- *"Revisión, m1: `btrim` y no `<> ''` a
+  -- secas"* -- y cerraba explicando que el predicado es una clase POSIX
+  -- **y no** un `btrim`; la restricción real nunca tuvo `btrim`. La
+  -- apertura describía una versión intermedia del código. Y la línea
+  -- siguiente terminaba en el fragmento huérfano *"`btrim` quita"*, de una
+  -- edición a medio aplicar, suprimido aquí. Se anota en vez de borrarse
+  -- en silencio: el fichero se congela por checksum al aplicarse.)
+  --
+  -- El predicado es "contiene al menos un carácter que no sea espacio en
+  -- blanco", y no un `btrim(...) <> ''`: `btrim` sin segundo argumento
+  -- quita **sólo espacios**, así que un `'\t'` lo habría atravesado igual
+  -- que atravesaba el `<> ''`. La clase POSIX `[:space:]` cubre espacio,
+  -- tabulador, salto de línea, retorno y avance de página de una vez.
+  CONSTRAINT entidad_nombre_preferido_no_vacio
+    CHECK (nombre_preferido ~ '[^[:space:]]'),
+
+  -- La restricción del propietario, en el esquema, **duplicada a
+  -- propósito** respecto a `concesion_beneficiario_no_enmascarado`
+  -- (`0007`). Ésta es una tabla de NOMBRES: un nombre enmascarado que
+  -- llegue aquí es una persona física que la fuente decidió ocultar, y
+  -- eso sigue siendo absoluto (PLAN, O1.2 -- lo que O1 abrió fue
+  -- conservar lo que la fuente SÍ publicó, no desenmascarar lo que
+  -- ocultó).
+  --
+  -- La duplicación no es un descuido ni una optimización: el valor de un
+  -- espejo está justamente en no fiarse de la clasificación que trae el
+  -- llamante. `concesion` ya rechaza el enmascarado, la proyección leerá
+  -- de `concesion`, y aun así esta tabla lo vuelve a comprobar -- porque
+  -- si el filtro de río arriba fallara, esta CHECK es la que queda.
+  --
+  -- El patrón es `'%*%'` -- el asterisco en CUALQUIER posición, no sólo
+  -- al principio -- por el mismo motivo medido que en `0007`: los 309
+  -- beneficiarios enmascarados del día del fixture contienen `*`, y
+  -- ninguno de los 291 nombres de organización lo contiene en ninguna
+  -- posición, así que la red más ancha es estrictamente más fuerte y no
+  -- cuesta ni un falso rechazo. `tests/test_mascara.py` compara este
+  -- patrón contra `boe_agent.mascara.MASCARA` leyendo este fichero como
+  -- texto, para que la CHECK y la constante no puedan separarse.
+  CONSTRAINT entidad_nombre_preferido_no_enmascarado
+    CHECK (nombre_preferido NOT LIKE '%*%')
+);
+
+-- `entidad_nombre`: **todas** las grafías observadas de un nombre, una
+-- fila por (entidad, grafía, fuente).
+--
+-- Por qué existe, con la cifra que lo justifica: `Q2866001G` (Cruz Roja
+-- Española) aparece bajo **133 grafías distintas en el histórico completo**
+-- -- 5.867 concesiones entre 2022-01-01 y 2026-09-10, bajo un solo
+-- `idPersona` -- en cuatro idiomas y con cinco familias de mojibake. Tres
+-- de las cinco, tomadas de lo que se midió: `ESPA¿OLA` (81 registros,
+-- `U+00BF`), `ESPAÃ¿OLA` (49, `U+00C3 U+00BF`), `ESPAÐOLA` (43,
+-- `U+00D0`); las otras dos son `ESPAÃ‘OLA COMITÃ‰...` (9) y `ESPAÃ?OLA`
+-- (4). Las cinco están en `_medido.md` Q1 con su punto de código.
+--
+-- (Revisión de rama, M-2, corregido 2026-09-13. **Esta lista citaba hasta
+-- hoy la grafía `ESPA&XD1OLA`** como una de las cinco observadas. La
+-- re-medición de los 5.867 registros **no la encontró** -- que no es lo
+-- mismo que decir que no exista: no está en esos 5.867. Se retira del
+-- ejemplario y se deja anotada aquí, en vez de borrarla, porque este
+-- fichero se congela por checksum en cuanto se aplique y una grafía
+-- retirada sin rastro vuelve. `ingestion/05-scope-rules.md`,
+-- `ingestion/08-measurements.md`, `storage/03-entidades.md` y
+-- `postproceso/02-busqueda.md` llevan la misma anotación.)
+--
+-- En una ventana de 2026 son 42, y eso es lo que `03-entidades.md`
+-- fotografió: **42 es una propiedad de una ventana móvil, no de la
+-- entidad**, y ningún test debe afirmar ese número. Sobre los doce días medidos, **673 de 23.922 NIF (2,8 %) llevan
+-- más de una grafía**.
+--
+-- Los nombres son sólo para mostrar y nunca una clave; conservar las
+-- variantes permite construir más adelante una tabla de candidatos a
+-- emparejar *"without re-fetching"* (`03-entidades.md`), que es justo lo
+-- que esta tabla compra.
+--
+-- **Nunca pierde una grafía ya observada.** Es literalmente para lo que
+-- existe: una grafía cuya última fila de `concesion` fue superseded sigue
+-- aquí, con `veces = 0`. Como en `entidad`, el esquema no puede imponer
+-- "no me borres" con un CHECK -- lo impone la proyección, que hace upsert
+-- y nunca `DELETE`/`TRUNCATE` --, pero sí puede no ponerlo difícil: por
+-- eso `veces` admite el cero explícitamente (ver su CHECK) en vez de
+-- exigir `> 0`, que habría convertido "grafía retenida sin filas
+-- vigentes" en una fila imposible de escribir.
+--
+-- Diferencia con `03-entidades.md`, y es consecuencia directa de la
+-- decisión O2: el spec escribe `nif text -> entidad`. Aquí la referencia
+-- es `entidad_clave -> entidad(clave)`, porque `entidad` ya no está
+-- keyed por NIF y una entidad sin NIF no tendría por dónde ser
+-- referenciada. Es la MISMA relación, expresada sobre la clave que la
+-- tabla de verdad tiene.
+CREATE TABLE entidad_nombre (
+  -- Clave propia por fila, igual que `cuarentena` en `0007`: la tabla
+  -- tiene un grano natural (ver `entidad_nombre_grano`) pero darle además
+  -- un identificador corto es gratis y dimensiona la tabla de candidatos
+  -- a emparejar que `03-entidades.md` anticipa, que necesitará apuntar a
+  -- una grafía concreta.
+  id            bigint  GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+
+  entidad_clave text    NOT NULL,
+
+  -- La grafía **tal y como se publicó**, verbatim, incluidos los
+  -- artefactos del servidor: mojibake, espacios finales, mayúsculas
+  -- inconsistentes. Store what the source said (AGENTS.md). Normalizar
+  -- aquí borraría exactamente la evidencia que esta tabla existe para
+  -- conservar.
+  nombre_raw    text    NOT NULL,
+
+  -- `bdns` | `boe`. Es el único sitio de la dimensión donde la fuente
+  -- aparece: `entidad` no la lleva a propósito, porque una entidad puede
+  -- verse en los dos libros -- es "the only thing joining the two
+  -- ledgers" (`01-model.md`) -- y ponerle una fuente obligaría a elegir
+  -- una de las dos o a duplicar la fila. Una GRAFÍA, en cambio, sí es de
+  -- un libro concreto, y saber que un nombre viene de BOE y otro de BDNS
+  -- es parte de lo que se quiere conservar.
+  fuente        text    NOT NULL,
+
+  -- Cuántas filas **VIGENTES** (`valid_to IS NULL` en `concesion`) llevan
+  -- esta grafía. Vigentes y no históricas, para que sea consistente con
+  -- cualquier total de dinero calculado sobre el mismo criterio: si
+  -- `veces` contara todas las versiones, una concesión corregida tres
+  -- veces pesaría tres veces en el recuento de grafías y una sola en el
+  -- importe, y las dos cifras dejarían de poder ponerse en la misma
+  -- tabla. Sin DEFAULT: quien proyecta tiene que decir el número, no
+  -- heredarlo.
+  veces         integer NOT NULL,
+
+  -- Conjunto cerrado, mismo patrón que `cuarentena_invariante_valido` en
+  -- `0007` y que las CHECK de `accion` en `conteos_dia`. Dos valores
+  -- porque hay dos libros (`01-model.md`) y no se cruzan nunca; un
+  -- tercero sería una fuente que este proyecto no ingiere.
+  CONSTRAINT entidad_nombre_fuente_valida
+    CHECK (fuente IN ('bdns', 'boe')),
+
+  -- Revisión, m1: "al menos un carácter que no sea espacio en blanco",
+  -- por el mismo motivo y con la misma forma que
+  -- `entidad_nombre_preferido_no_vacio` -- ver su comentario. Una grafía
+  -- de sólo espacios no es una grafía observada, es un hueco.
+  CONSTRAINT entidad_nombre_raw_no_vacio
+    CHECK (nombre_raw ~ '[^[:space:]]'),
+
+  -- El espejo de `entidad_nombre_preferido_no_enmascarado`, sobre la otra
+  -- tabla de nombres. Ver el comentario largo de aquella: la duplicación
+  -- es deliberada, y el patrón `'%*%'` (cualquier posición) es el mismo
+  -- que `boe_agent.mascara.MASCARA` con el que `tests/test_mascara.py`
+  -- contrasta este fichero.
+  --
+  -- Aquí la guarda es, si cabe, más necesaria que en `entidad`: esta
+  -- tabla guarda TODAS las grafías observadas, no sólo la preferida, así
+  -- que es la superficie más ancha de la unidad y la que más fácilmente
+  -- recogería un nombre enmascarado si el filtro de río arriba fallara.
+  CONSTRAINT entidad_nombre_raw_no_enmascarado
+    CHECK (nombre_raw NOT LIKE '%*%'),
+
+  -- **Cero es legítimo y portante**, no un descuido: es el valor de una
+  -- grafía retenida cuya única fila de `concesion` fue superseded (ver el
+  -- comentario de cabecera de esta tabla). Negativo no lo es: sería un
+  -- recuento que no cuenta nada.
+  CONSTRAINT entidad_nombre_veces_no_negativo
+    CHECK (veces >= 0),
+
+  -- El grano. Una grafía, de una fuente, para una entidad, aparece una
+  -- sola vez -- reproyectar no puede duplicarla, y `veces` es el sitio
+  -- donde va el recuento, no un número de filas. `fuente` está dentro
+  -- porque la misma cadena vista en BDNS y en BOE son dos observaciones
+  -- distintas: fundirlas perdería de qué libro salió cada una, que es
+  -- para lo que la columna existe.
+  --
+  -- Es además el índice que sostiene el acceso normal a esta tabla
+  -- ("dame las grafías de esta entidad"): `entidad_clave` es la primera
+  -- columna del índice único que crea esta UNIQUE, así que **no hace
+  -- falta un índice suelto sobre `entidad_clave`** y no se crea. Se dice
+  -- porque su ausencia, con una FOREIGN KEY al lado, parece un descuido:
+  -- PostgreSQL no indexa el lado que referencia, y aquí ya está indexado
+  -- por este otro camino.
+  --
+  -- Revisión, m2: y trae un techo que hay que decir en voz alta, porque
+  -- choca de frente con "esta tabla nunca pierde una grafía ya
+  -- observada". Un índice btree no admite una fila de más de ~2.704
+  -- bytes, así que **existe una grafía que `concesion` acepta y que esta
+  -- tabla no puede retener**: la del beneficiario con un nombre
+  -- incompresible de ~3.000 bytes. `concesion.beneficiario_raw` no tiene
+  -- ese techo. Distancia medida hoy: el `beneficiario` más largo de las
+  -- 291 organizaciones del fixture son **135 caracteres** (con el relleno
+  -- de espacios que mete la fuente), un orden de magnitud por debajo.
+  --
+  -- No se pone límite de longitud a la columna: inventar un número que la
+  -- fuente no da sería fabricar un dato, y además convertiría un fallo
+  -- ruidoso en un truncamiento silencioso. Lo que pasa hoy si ocurre es
+  -- un `ERROR: index row size ... exceeds btree version 4 maximum` que
+  -- aborta la ventana -- ruidoso, atribuible y sin pérdida. Se prefiere
+  -- eso a perder la grafía sin enterarse, que es lo único que esta tabla
+  -- no puede permitirse.
+  CONSTRAINT entidad_nombre_grano
+    UNIQUE (entidad_clave, nombre_raw, fuente),
+
+  -- La FK que aquí SÍ es declarable, al revés que la de
+  -- `concesion.nif_beneficiario` del apartado (3)(b) -- y la diferencia
+  -- no es de fuerza, es de dirección. Aquí la dependencia va de lo
+  -- derivado a lo derivado, dentro de la misma unidad y del mismo paso de
+  -- proyección: `entidad_nombre` no existe sin `entidad`, y escribir
+  -- primero la entidad y después sus grafías es el orden natural de quien
+  -- las calcula. Allí la FK habría hecho de una tabla derivada un
+  -- requisito previo de la tabla de la que deriva.
+  --
+  -- Sin `ON DELETE`: nada borra nunca en este esquema, así que declarar
+  -- una acción de borrado sería documentar una operación que no puede
+  -- ocurrir. Si ocurriera, que falle: es un puntero colgante lo que
+  -- estaría a punto de crearse, y el mismo razonamiento que
+  -- `cuarentena_l0_paginas_fk` en `0007`.
+  --
+  -- **Con `ON UPDATE CASCADE`, y eso sí hay que declararlo** (revisión,
+  -- M5). La primera versión razonaba la ausencia de `ON DELETE` y ni
+  -- mencionaba `ON UPDATE`, que es precisamente la que importa cuando la
+  -- clave del padre es una columna generada que puede cambiar con la fila
+  -- viva. El argumento completo está en el apartado (4) de la cabecera;
+  -- en corto: una entidad del cubo sin NIF que adquiere un NIF cambia de
+  -- clave, y sin el CASCADE no podría hacerlo nunca sin borrar antes sus
+  -- grafías -- que es lo que esta tabla existe para no hacer.
+  CONSTRAINT entidad_nombre_entidad_fk
+    FOREIGN KEY (entidad_clave) REFERENCES entidad (clave) ON UPDATE CASCADE
+);
+
+-- La mitad APLICABLE de la decisión 2, puesta y no sólo documentada
+-- (revisión, M6).
+--
+-- La decisión 2 de `ingestion/00-decisions.md` y `_constraints.md` 2
+-- dicen que `nombre_preferido` se elige *"por frecuencia sobre cadenas
+-- exactas"*, jamás por parecido, normalización agresiva, quitar acentos o
+-- `LIKE`. La primera versión de este fichero concluyó que el esquema no
+-- puede imponer eso y se detuvo ahí. Es verdad para **la frecuencia** -- y
+-- falso para **la pertenencia**: "es una de las grafías observadas de esta
+-- entidad" sí es expresable, y es justo la mitad que atrapa los cuatro
+-- caminos prohibidos. Los cuatro producen una cadena que la fuente nunca
+-- publicó; ninguno produce una cadena que ya esté en `entidad_nombre`.
+--
+-- De propina cierra el otro hueco del mismo sitio: una entidad **sin
+-- ninguna grafía** deja de ser escribible, que es lo que el `NOT NULL` de
+-- `nombre_preferido` decía ("toda entidad nace de al menos un registro
+-- observado") sin poder sostenerlo.
+--
+-- `DEFERRABLE INITIALLY DEFERRED` porque la dependencia es circular:
+-- `entidad_nombre` referencia a `entidad` y ahora `entidad` referencia a
+-- `entidad_nombre`. Una de las dos tiene que poder estar
+-- momentáneamente insatisfecha dentro de la transacción, y es ésta --
+-- la otra (`entidad_nombre_entidad_fk`) sigue siendo inmediata, porque el
+-- orden natural de escritura es entidad primero y sus grafías después.
+-- El precio, para quien escriba la proyección: **el fallo llega en el
+-- `COMMIT`**, no en el `INSERT`, y el mensaje nombra esta restricción.
+--
+-- Por qué el trío entero y no `(clave, nombre_preferido)`: eso exigiría
+-- una `UNIQUE (entidad_clave, nombre_raw)` en la tabla de grafías, y esa
+-- UNIQUE **prohibiría que la misma grafía apareciera en los dos libros**,
+-- obligando a fundir sus dos `veces` en una. Es exactamente el cruce de
+-- libros que AGENTS.md prohíbe (*"Keep them in separate tables and
+-- separate counts"*), así que se descarta: la referencia usa el grano
+-- completo, que ya existe, y por eso `entidad` lleva
+-- `nombre_preferido_fuente`.
+--
+-- Va en un `ALTER TABLE` y no en la lista de columnas de `entidad` porque
+-- cuando se crea `entidad` la tabla a la que apunta todavía no existe.
+ALTER TABLE entidad
+  ADD CONSTRAINT entidad_nombre_preferido_observado
+  FOREIGN KEY (clave, nombre_preferido, nombre_preferido_fuente)
+  REFERENCES entidad_nombre (entidad_clave, nombre_raw, fuente)
+  DEFERRABLE INITIALLY DEFERRED;
+
+-- Y aquí se acaba. **Ni un trigger, ni una regla** (revisión ronda 2,
+-- Mayor 2), y conviene decirlo porque su ausencia es una propiedad y no
+-- un final de fichero.
+--
+-- Todo lo que este esquema promete lo prometen sus CHECK, y una CHECK
+-- sólo puede RECHAZAR. Un `BEFORE INSERT` puede **reescribir**, y eso
+-- vuelve del revés la guarda más importante de la migración: medido, un
+-- trigger de once líneas que normalizase guiones metería
+-- `'J-07517430'` -- uno de los cuatro identificadores que el apartado (3)
+-- nombra como prohibidos, y uno de los tres medidos en el cubo sin NIF --
+-- como `nif:J07517430`, fabricado, con su `forma_juridica` y su clave, sin
+-- que `entidad_nif_es_una_forma_publicada` llegue a verlo nunca. "Nunca se
+-- fabrica un NIF" dejaría de ser cierto sin que ninguna CHECK cambiase.
+--
+-- Así que la ausencia se vigila igual que se vigila una restricción:
+-- `tests/test_entidades_esquema.py::TestNadaReescribeLoQueSeEscribe`
+-- exige que `pg_trigger` (no internos) y `pg_rewrite` estén vacíos para
+-- las dos tablas. Si alguna vez hiciera falta uno, tendrá que declararse
+-- en ese test y razonarse aquí -- las dos cosas, como cualquier otra
+-- guarda de este fichero.

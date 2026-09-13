@@ -6,12 +6,16 @@ puede volver a separarse":
 
 - `TestPredicados`: los predicados hacen lo que dicen, sobre valores
   sueltos -- offline, sin fixture ni base de datos.
-- `TestElPatronDeLaMigracionNoSeMueveSinElCodigo`: el texto de las cuatro
-  `CHECK ... NOT LIKE '%*%'` de `migraciones/0007_l1_concesiones.sql` se
-  lee y se compara contra `MASCARA`, en vez de asumir que el esquema sigue
-  diciendo lo que decía la última vez que alguien lo leyó a mano. Es la
-  pieza que el Critical original no tenía: el esquema y el predicado que
-  dice espejarlo, contrastados por texto, no por memoria.
+- `TestElPatronDeLaMigracionNoSeMueveSinElCodigo`: el texto de las
+  `CHECK ... NOT LIKE '%*%'` del esquema se lee y se compara contra
+  `MASCARA`, en vez de asumir que el esquema sigue diciendo lo que decía
+  la última vez que alguien lo leyó a mano. Es la pieza que el Critical
+  original no tenía: el esquema y el predicado que dice espejarlo,
+  contrastados por texto, no por memoria. Son seis: las cuatro de
+  `migraciones/0007_l1_concesiones.sql` y las dos que la unidad 5 añade
+  sobre las tablas de nombres en `migraciones/0008_entidades.sql`. Y un
+  test más que barre las migraciones para que esa lista de seis no pueda
+  quedarse corta sola.
 - `TestLasTresImportacionesComparten`: `fuentes/bdns.py`,
   `parseo/concesiones.py` y `db/l1.py` tienen que ser, literalmente, la
   misma función -- no una copia que hoy calcula lo mismo. Compara
@@ -22,12 +26,18 @@ puede volver a separarse":
 """
 
 import re
-from pathlib import Path
 
 import pytest
 
 from boe_agent import mascara
 from boe_agent.mascara import MASCARA, contiene_mascara, es_mascara_inicial
+from migracion_texto import (
+    RAIZ,
+    SIN_NOMBRE,
+    constraints_que_mencionan,
+    cuerpo_de_constraint,
+    ultima_que_define,
+)
 
 #: El contraejemplo exacto de la revisión que abrió esta unidad (C-1): una
 #: organización cuyo nombre lleva un asterisco que no está al principio.
@@ -78,61 +88,71 @@ class TestPredicados:
         assert contiene_mascara(ORG_CON_ASTERISCO)
 
 
-def _ruta_migracion_concesion() -> Path | None:
-    """Localiza `migraciones/0007_l1_concesiones.sql` en la raíz del
-    repositorio -- mismo patrón que
-    `tests/test_parseo_concesiones.py::_ruta_migracion_concesion`, sin
-    rastrear worktrees hermanos (ya está fusionada en esta rama)."""
-    raiz_repo = Path(__file__).resolve().parents[1]
-    candidata = raiz_repo / "migraciones" / "0007_l1_concesiones.sql"
-    if candidata.is_file():
-        return candidata
-    return None
-
-
-#: Las cuatro CHECK de la migración que dicen espejar `MASCARA`
-#: (`db/l1.py::RESTRICCIONES_ESPEJADAS_EN_PYTHON`).
+#: Todas las CHECK del esquema que dicen espejar `MASCARA`, con el fichero
+#: en el que vive cada una.
+#:
+#: Las cuatro de `0007` son las de `db/l1.py::
+#: RESTRICCIONES_ESPEJADAS_EN_PYTHON`. Las dos de `0008` son la guarda
+#: duplicada a propósito sobre las dos **tablas de nombres** de la unidad
+#: 5: un nombre enmascarado que llegue a `entidad.nombre_preferido` o a
+#: `entidad_nombre.nombre_raw` es una persona física que la fuente decidió
+#: ocultar, y eso sigue siendo absoluto.
+#:
+#: La tarea 1 de la unidad 5 dejó dicho en `tests/test_nif.py` que no
+#: podía tener esta tanda porque no creaba ninguna migración contra la que
+#: contrastar. `0008` es esa migración, y dejarla fuera de aquí habría
+#: reabierto exactamente el hueco que esta clase existe para cerrar: la
+#: constante y la CHECK pueden separarse el día que alguien toque una de
+#: las dos, que es literalmente como nació el Critical de la máscara.
 _CONSTRAINTS_DE_MASCARA = (
-    "concesion_beneficiario_no_enmascarado",
-    "concesion_nif_beneficiario_no_enmascarado",
-    "cuarentena_detalle_no_enmascarado",
-    "cuarentena_parcial_no_enmascarado",
+    ("0007_l1_concesiones.sql", "concesion_beneficiario_no_enmascarado"),
+    ("0007_l1_concesiones.sql", "concesion_nif_beneficiario_no_enmascarado"),
+    ("0007_l1_concesiones.sql", "cuarentena_detalle_no_enmascarado"),
+    ("0007_l1_concesiones.sql", "cuarentena_parcial_no_enmascarado"),
+    ("0008_entidades.sql", "entidad_nombre_preferido_no_enmascarado"),
+    ("0008_entidades.sql", "entidad_nombre_raw_no_enmascarado"),
 )
 
 
 def _patron_not_like(sql: str, constraint: str) -> str:
-    """El patrón literal entre comillas de la primera `NOT LIKE '...'` que
-    aparece después de `CONSTRAINT {constraint}` en `sql`.
+    """El patrón literal de la primera `NOT LIKE '...'` del cuerpo de esa
+    restricción.
 
-    No hace falta contar paréntesis como en
-    `test_parseo_concesiones.py::_columnas_de_tabla`: cada CHECK de
-    máscara es una línea, así que un fragmento corto tras la marca de
-    inicio ya contiene el `NOT LIKE` completo."""
-    marca = f"CONSTRAINT {constraint}"
-    inicio = sql.index(marca)
-    fragmento = sql[inicio : inicio + 300]
-    coincidencia = re.search(r"NOT LIKE\s*'([^']*)'", fragmento)
+    Ronda de arreglo 1 (m6): el cuerpo lo recorta
+    `tests/migracion_texto.cuerpo_de_constraint`, que quita los
+    comentarios. Antes esta función tomaba los 300 caracteres siguientes a
+    la marca sobre el texto crudo, y se salvaba sólo por cómo estaban
+    maquetados los comentarios de `0007` -- las citas de `NOT LIKE '*%'`
+    van ANTES de la línea `CONSTRAINT`, no entre ella y su `CHECK`. Una
+    guarda que depende de dónde alguien ponga un comentario no es una
+    guarda."""
+    coincidencia = re.search(
+        r"NOT LIKE\s*'([^']*)'", cuerpo_de_constraint(sql, constraint)
+    )
     if not coincidencia:
         raise AssertionError(
-            f"no se encontró 'NOT LIKE' tras {marca!r} en las 300 columnas "
-            f"siguientes del fichero"
+            f"la restricción {constraint!r} no lleva ningún 'NOT LIKE': el "
+            f"espejo de la máscara no puede comprobarse contra ella"
         )
     return coincidencia.group(1)
 
 
-@pytest.mark.skipif(
-    _ruta_migracion_concesion() is None,
-    reason="migraciones/0007_l1_concesiones.sql no está en este checkout",
-)
 class TestElPatronDeLaMigracionNoSeMueveSinElCodigo:
     """La pieza que el Critical original no tenía: el predicado del
     espejo, contrastado contra el TEXTO de la CHECK que dice espejar --
-    `migraciones/0007_l1_concesiones.sql` no se puede editar (el runner
-    verifica su checksum), pero nada impide que un futuro `0008` reabra el
-    mismo hueco ensanchando o estrechando el patrón de una de estas cuatro
-    CHECK sin tocar `MASCARA`/`contiene_mascara`. Si eso pasara, esta clase
-    es la que se pone roja -- no una memoria de "la última vez que until
-    miré el fichero decía `%*%`".
+    una migración aplicada no se puede editar (el runner verifica su
+    checksum), pero nada impide que la siguiente reabra el mismo hueco
+    ensanchando o estrechando el patrón de una de estas CHECK sin tocar
+    `MASCARA`/`contiene_mascara`. Si eso pasara, esta clase es la que se
+    pone roja -- no una memoria de "la última vez que miré el fichero
+    decía `%*%`".
+
+    Cuando esta clase se escribió, la única migración con CHECK de
+    máscara era `0007`; hoy son dos, y el mecanismo es el mismo para las
+    dos. Por eso el fichero viaja dentro del parámetro en vez de estar
+    fijado en el ayudante: añadir una CHECK de máscara en una migración
+    futura es añadir una línea a `_CONSTRAINTS_DE_MASCARA`, no reescribir
+    esto.
 
     No corre contra una Postgres real: lee el `.sql` como texto, igual que
     ya hacen `test_parseo_concesiones.py::TestColumnasDeDominioCoincidenConLaMigracion`
@@ -141,16 +161,44 @@ class TestElPatronDeLaMigracionNoSeMueveSinElCodigo:
     real; ésta es la que no necesita Postgres para fallar por el motivo
     correcto."""
 
-    @pytest.mark.parametrize("constraint", _CONSTRAINTS_DE_MASCARA)
+    @pytest.mark.parametrize("fichero,constraint", _CONSTRAINTS_DE_MASCARA)
     def test_la_check_sigue_siendo_not_like_porcentaje_mascara_porcentaje(
-        self, constraint
+        self, fichero, constraint
     ):
-        sql = _ruta_migracion_concesion().read_text(encoding="utf-8")
-        patron = _patron_not_like(sql, constraint)
+        # Se resuelve por el NOMBRE DE LA RESTRICCIÓN y no por el del
+        # fichero (revisión de dientes, m-3). Aquí había un `pytest.skip`
+        # cuando `ruta(fichero)` era `None`, así que superseder la
+        # migración dejaba esta atadura sin vigilar y con código de salida
+        # 0. `fichero` se conserva para el mensaje: dice dónde nació la
+        # CHECK, mientras que lo que se compara es su definición vigente.
+        camino = ultima_que_define(constraint)
+        patron = _patron_not_like(camino.read_text(encoding="utf-8"), constraint)
         assert patron == f"%{MASCARA}%", (
-            f"{constraint} dice NOT LIKE '{patron}', pero MASCARA en "
-            f"boe_agent.mascara es {MASCARA!r}: el patrón de la migración y "
-            f"la constante del código ya no coinciden"
+            f"{constraint} ({fichero}) dice NOT LIKE '{patron}', pero MASCARA "
+            f"en boe_agent.mascara es {MASCARA!r}: el patrón de la migración "
+            f"y la constante del código ya no coinciden"
+        )
+
+    def test_ninguna_check_de_mascara_del_esquema_se_queda_fuera_de_la_lista(self):
+        """La red que hace que la lista de arriba no envejezca sola: barre
+        **todas** las migraciones buscando `NOT LIKE '%*%'` y comprueba que
+        cada CHECK que lo usa está declarada en `_CONSTRAINTS_DE_MASCARA`.
+
+        Sin esto, la lista es una segunda copia escrita a mano -- y una
+        CHECK de máscara nueva, en `0009` o donde sea, nacería fuera de la
+        red sin que nada se pusiera rojo. Es el defecto de completitud
+        que `tests/test_l1_esquema.py` tuvo que arreglar tres veces,
+        aplicado al texto de las migraciones en vez de al catálogo."""
+        declaradas = {c for _, c in _CONSTRAINTS_DE_MASCARA}
+        encontradas = set()
+        for sql in sorted((RAIZ / "migraciones").glob("*.sql")):
+            encontradas |= constraints_que_mencionan(
+                sql.read_text(encoding="utf-8"), MASCARA
+            )
+        assert encontradas == declaradas, (
+            "las CHECK de máscara del esquema y _CONSTRAINTS_DE_MASCARA ya no "
+            f"coinciden: sólo en el esquema {sorted(encontradas - declaradas)}, "
+            f"sólo en la lista {sorted(declaradas - encontradas)}"
         )
 
 
@@ -187,3 +235,76 @@ class TestLasTresImportacionesComparten:
         assert l1.es_mascara_inicial is mascara.es_mascara_inicial
         assert l1.contiene_mascara is mascara.contiene_mascara
         assert l1.MASCARA is mascara.MASCARA
+
+
+class TestElBarridoNoTienePuntoCiego:
+    """Menor 3 de la re-revisión, ronda 2: `constraints_que_mencionan`
+    partía el SQL por las marcas `CONSTRAINT nombre` y recorría los trozos
+    **entre** marcas, así que todo lo anterior a la primera quedaba fuera
+    del barrido.
+
+    Ahí es donde vive una guarda escrita **en línea sobre la columna**,
+    que es una forma perfectamente idiomática y que PostgreSQL acepta sin
+    nombre. Medido por la re-revisión: añadir
+    `CHECK (nombre_preferido NOT LIKE '*%')` en línea -- la máscara
+    ESTRECHADA, que es el hueco exacto del Critical original -- dejaba el
+    barrido en 22 verdes.
+
+    Para `entidad`/`entidad_nombre` la red de completitud lo taparía por
+    el nombre automático que les pone PostgreSQL. Para una tabla futura sin
+    esa red, no hay nada -- que es literalmente el argumento con el que
+    este barrido existe.
+
+    Estos tests no leen ninguna migración: le dan a la función un SQL
+    construido aquí, para poder ejercitar la forma sin tocar el esquema
+    real."""
+
+    def test_ve_una_guarda_de_mascara_escrita_en_linea_sobre_la_columna(self):
+        sql = (
+            "CREATE TABLE t (\n"
+            "  nombre text NOT NULL CHECK (nombre NOT LIKE '*%'),\n"
+            "  CONSTRAINT t_otra_cosa CHECK (nombre <> '')\n"
+            ");"
+        )
+        assert constraints_que_mencionan(sql, MASCARA) == {SIN_NOMBRE}
+
+    def test_una_guarda_con_nombre_sigue_saliendo_con_su_nombre(self):
+        sql = (
+            "CREATE TABLE t (\n"
+            "  nombre text NOT NULL,\n"
+            "  CONSTRAINT t_no_enmascarado CHECK (nombre NOT LIKE '%*%')\n"
+            ");"
+        )
+        assert constraints_que_mencionan(sql, MASCARA) == {"t_no_enmascarado"}
+
+    def test_un_comentario_antes_del_primer_constraint_no_cuenta(self):
+        """La cabecera de toda migración de este proyecto es un comentario
+        larguísimo que cita patrones -- `0008` cita `'%*%'` varias veces
+        antes de la primera `CONSTRAINT`. Mirar esa región sin quitar
+        comentarios habría cambiado un punto ciego por un falso rojo
+        permanente."""
+        sql = (
+            "-- Esta tabla lleva CHECK (nombre NOT LIKE '%*%') sobre el nombre.\n"
+            "CREATE TABLE t (\n"
+            "  nombre text NOT NULL,\n"
+            "  CONSTRAINT t_no_vacio CHECK (nombre <> '')\n"
+            ");"
+        )
+        assert constraints_que_mencionan(sql, MASCARA) == set()
+
+    def test_el_esquema_real_no_tiene_ninguna_guarda_sin_nombre(self):
+        """Y la consecuencia sobre el esquema de verdad: si alguna
+        migración llevara una guarda de máscara sin nombre,
+        `_CONSTRAINTS_DE_MASCARA` no podría declararla (no hay nombre que
+        declarar) y el barrido general se pondría rojo. Esto lo dice
+        aparte y con un mensaje que explica qué hacer."""
+        for sql in sorted((RAIZ / "migraciones").glob("*.sql")):
+            encontradas = constraints_que_mencionan(
+                sql.read_text(encoding="utf-8"), MASCARA
+            )
+            assert SIN_NOMBRE not in encontradas, (
+                f"{sql.name} lleva una guarda de máscara SIN NOMBRE, escrita en "
+                f"línea sobre la columna. Dale un `CONSTRAINT <nombre>` y "
+                f"añádelo a _CONSTRAINTS_DE_MASCARA: una guarda sin nombre no "
+                f"se puede declarar, y por tanto no se puede vigilar"
+            )

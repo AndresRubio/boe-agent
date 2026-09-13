@@ -15,15 +15,29 @@ covers all three administrative tiers. Keep them in separate tables and separate
 counts.
 
 **Current state:** phase 1 is built — HTTP client, migration runner, BDNS source
-module, and the eight taxonomy dimension tables — plus units 2, 3 and 4 of the
+module, and the eight taxonomy dimension tables — plus units 2, 3, 4 and 5 of the
 ingestion order: fetch + L0 for a single BDNS day (`db/l0.py`, `l0_paginas`), a
-count ledger and day sweep (`db/conteos.py`, `conteos_dia`; `barrido.py`), and
+count ledger and day sweep (`db/conteos.py`, `conteos_dia`; `barrido.py`),
 BDNS parse to L1 (`parseo/concesiones.py`, `db/l1.py`, `boe_agent/proyeccion.py`;
-`concesion`/`cuarentena`). Grant records now reach disk, as organisations only,
-a swept day's coverage is either current or explicitly flagged unreconciled,
-and a versioned `concesion` row now exists per grant with an append-only
-history — anything the parser or the store could not normalise sits in
-`cuarentena`, reprocessable from L0 alone with no network call. No contract has
+`concesion`/`cuarentena`), and the entity dimension (`boe_agent/nif.py`,
+`db/entidades.py`, migration `0008`; `entidad`/`entidad_nombre`). Grant records
+now reach disk, as organisations only apart from the bounded exception under
+Conventions below, a swept day's coverage is either current
+or explicitly flagged unreconciled, a versioned `concesion` row now exists per
+grant with an append-only history — anything the parser or the store could not
+normalise sits in `cuarentena`, reprocessable from L0 alone with no network
+call — and every current `concesion` now rolls up into one `entidad` per NIF
+(or per `idPersona` where the source published no NIF) carrying every observed
+grafía of its name. `entidad` is the one table that is **derived and
+recomputable rather than versioned**: its history is already `concesion`'s, so
+versioning it would store it twice. Recomputable does not mean disposable —
+nothing is deleted, a grafía that stops appearing is retained with `veces = 0`,
+and the projection **never touches the network and never re-extracts a NIF** —
+it aggregates current `concesion` and reads `entidad`/`entidad_nombre` back so it
+can upsert and retain spellings rather than rewrite them. *(This sentence read
+"the projection reads `concesion` alone" until 2026-09-13; that was false as
+written — `entidades.py` reads both dimension tables — while what it meant to say,
+and what is true, is the no-network, no-re-extraction property.)* No contract has
 been touched.
 
 ## Commands
@@ -38,6 +52,7 @@ uv run python -m boe_agent.db.taxonomias  # apply migrations, then load the 8 ta
 uv run python -m boe_agent.barrido 2026-09-01 2026-09-12   # apply migrations, then sweep a day range (count ledger)
 uv run python -m boe_agent.proyeccion 2026-09-01 2026-09-12   # apply migrations, then project L0 -> L1 for a day range
 uv run python -m boe_agent.proyeccion --reprocesar-cuarentena  # reprocess pending cuarentena rows from L0, no network
+uv run python -m boe_agent.db.entidades     # apply migrations, then recompute the entity dimension from current L1 (no window, no network)
 ```
 
 ### Gherkin scenarios
@@ -45,8 +60,9 @@ uv run python -m boe_agent.proyeccion --reprocesar-cuarentena  # reprocess pendi
 `tests/features/` holds pytest-bdd scenarios in two groups: `invariantes/` for
 the four cross-cutting design invariants (step definitions in
 `tests/test_bdd_invariantes.py`) and `unidades/` for per-unit acceptance gates —
-today `unidad-2-*.feature` (bound in `tests/test_bdd_unidad_2.py`) and
-`unidad-4-*.feature` (bound in `tests/test_bdd_unidad_4.py`). One
+today `unidad-2-*.feature` (bound in `tests/test_bdd_unidad_2.py`),
+`unidad-4-*.feature` (bound in `tests/test_bdd_unidad_4.py`) and
+`unidad-5-*.feature` (bound in `tests/test_bdd_unidad_5.py`). One
 step-definition module per group, named for it, so scenarios in the same group
 share their steps. The register is fixed and deliberate: **English
 keywords, Spanish domain nouns, verbatim** (`Given the 'finalidades' taxonomy is
@@ -128,7 +144,7 @@ Layered, and the layering is load-bearing:
 boe_agent/errores.py     ErrorIngesta — the one base every expected failure derives from
 boe_agent/http.py        Cliente: fetch + validate. Knows no source.
 boe_agent/fuentes/       BDNS-specific knowledge: URLs, endpoints, response shapes
-boe_agent/db/            conexion · migraciones · taxonomias · l0
+boe_agent/db/            conexion · migraciones · taxonomias · l0 · conteos · l1 · entidades
 migraciones/NNNN_*.sql   applied in filename order, checksum-verified
 ```
 
@@ -147,11 +163,22 @@ and exposes no modification timestamp, so content hashing is the only way to
 detect a correction. Every **versioned** table carries `content_hash`,
 `valid_from`, `valid_to`, `ingested_at`, `source_url`, `parser_version`. Current
 state is `WHERE valid_to IS NULL`, enforced by a partial unique index.
-`l0_paginas` is the exception and carries `content_hash`, `fetched_at`,
-`source_url`, `parser_version` only: an L0 row is never superseded by another, so
-there is no validity interval to close — a changed page appends an observation
-and "current" is the highest `fetched_at`. A record that
-disappears gets a tombstone; **nothing is ever `DELETE`d**. An unchanged record
+There are **two** classes of exception, and both are deliberate:
+
+- `l0_paginas` carries `content_hash`, `fetched_at`, `source_url`,
+  `parser_version` only: an L0 row is never superseded by another, so there is no
+  validity interval to close — a changed page appends an observation and
+  "current" is the highest `fetched_at`.
+- **`entidad` and `entidad_nombre` carry no lineage columns at all** (added here
+  2026-09-13; the rule above listed only `l0_paginas` until then). They are
+  **derived and recomputable** — a `GROUP BY` over current `concesion`
+  (`PLAN.md` decision D1, `migraciones/0008_entidades.sql`) — so their history is
+  already held in full by `concesion`, which *is* versioned. Versioning them
+  again would store it twice, with two copies free to diverge. They are still not
+  rebuilt by deletion: the recompute is an upsert, never `TRUNCATE`/`DELETE`, and
+  a spelling that stops appearing is retained with `veces = 0`.
+
+A record that disappears gets a tombstone; **nothing is ever `DELETE`d**. An unchanged record
 must issue *zero* SQL, so its `ingested_at` cannot move.
 
 `source_url` must reproduce the fetch — record the URL actually requested,
@@ -169,14 +196,35 @@ divergence is declared, not a corruption.
 ## Conventions
 
 - **Domain names are Spanish and never translated**: `finalidad`, `descripcion`,
-  `importe`, `ayuda_equivalente`, `beneficiario`, `concesion`, `anuncio`, `lote`.
+  `importe`, `ayuda_equivalente`, `beneficiario`, `concesion`, `anuncio`, `lote`,
+  and — added with unit 5's entity dimension, 2026-09-13 — `entidad`,
+  `entidad_nombre`, `nif`, `forma_juridica`, `tipo_entidad`, `nombre_preferido`,
+  `es_ute`, `nombre_raw`, `fuente`, `veces`.
   English is for the lineage columns above, plus the envelope and request fields
   that keep the source's own names (`page_size`, `total_elements` on
   `l0_paginas`, snake_cased from BDNS's `pageSize` / `totalElements`) — the same
   "store what the source said" rule applied to field names. Comments and docstrings in the
   Spanish-domain modules are in Spanish; match the file you are editing.
-- **No private individuals anywhere, including raw storage.** Only organisations.
-  This is a data-minimisation rule, not a filter to apply later.
+- **Organisations only — with one small, bounded, measured, owner-accepted
+  exception.** This is a data-minimisation rule, not a filter to apply later.
+  **This file said "No private individuals anywhere, including raw storage" with
+  no exception until 2026-09-13; that absolute is false and was measured false on
+  this branch** (12 days, 205,485 records received, 29,413 surviving
+  organisations): **29 of those 29,413 organisations (0.099%)**, **29 of the
+  205,485 records received (0.014%)**, are foreign natural persons that BDNS
+  publishes with full name and surname and **without** the `*` mask. None begins
+  with `*`, so the boundary filter passes every one of them as an organisation —
+  they reach L0 and L1 with the person's full name, today, in production. The
+  owner decided (`PLAN.md` §O1) to **keep them, with the name**: the money has to
+  be traceable to whoever received it, and the source published these names
+  itself. Kept **in the database, never in git** — a committed fixture still
+  substitutes fabricated records for every natural person.
+  **What remains absolute:** never unmask, never re-identify, never store what
+  the source chose to withhold. A masked `beneficiario` never reaches L1 and
+  `PersonaFisicaEnL1` is a raw abort, never a quarantine row. Figures and
+  reasoning: [`05-scope-rules.md`](docs/superpowers/specs/ingestion/05-scope-rules.md)
+  ("Individual vs organisation"), decision 9 in
+  [`00-decisions.md`](docs/superpowers/specs/ingestion/00-decisions.md).
 - **`ayuda_equivalente` is authoritative for money, not `importe`.** For
   GARANTÍA instruments `importe` overstates by up to 16.7×.
 - Store what the source said. Server artefacts are preserved verbatim, including
@@ -202,14 +250,21 @@ divergence is declared, not a corruption.
   is the conclusion: a forward watermark on award date misses a great deal, so
   sync uses a trailing re-sweep with a per-day count ledger. Do not reuse the old
   numbers; this repository exists to catch exactly that kind of reuse.
-- **A day's count is not settled once observed.** 2026-09-03 held 527 records on
-  2026-09-11 and 600 on 2026-09-12 — +13.9% in a day, eight days after the award
-  date, with every row carrying `fechaAlta` ≤ 2026-09-11 (late arrivals are
-  indistinguishable from the originals; `fechaAlta` has day resolution).
+- **A day's count is not settled once observed, and the series has three points,
+  not two.** 2026-09-03 held **527** records on 2026-09-11, **600** on
+  2026-09-12 (+13.9% in a day, eight days after the award date) and **668** on
+  2026-09-13 (`_medido.md`, unit 5; `migraciones/0008_entidades.sql` records it
+  too). Its surviving organisations went from **291 to 354** over the same span,
+  so the committed fixture — a 2026-09-12 cut — no longer describes the day.
+  Every row carries `fechaAlta` ≤ the observation date: late arrivals are
+  indistinguishable from the originals, and `fechaAlta` has day resolution. Any
+  criterion written as an absolute count over that day expires by itself.
+  *(Until 2026-09-13 this file carried two near-identical bullets — "A day's
+  count is not settled once observed" and "A day's record count is not stable
+  once observed" — both stopping at 600, and neither recording the third point
+  measured on this branch. Merged here; no figure is withdrawn, each remains
+  correct as an instant.)*
 - `pageSize=10000` is honoured and cuts the worst day from 2,148 pages to 215.
-- **A day's record count is not stable once observed.** 2026-09-03 held 527
-  records on 2026-09-11 and 600 on 2026-09-12 — +13.9% in a day, eight days
-  after the award date, with every row carrying `fechaAlta` ≤ 2026-09-11.
 - **`fechaDesde`/`fechaHasta` fail silently in the direction that matters.**
   `2026-09-03` (ISO) returns 400; `09/03/2026` — day and month transposed —
   returns 124,471 records with no error. Pass a `date`, format in one place.

@@ -4,15 +4,43 @@ Everything here is produced from L1. Each carries the method that produced it, s
 
 | Column | On | Produced from | Certainty |
 |---|---|---|---|
-| `forma_juridica` | `entidad` | NIF prefix, as published | **objective** |
-| `tipo_entidad` | `entidad` | prefix mapping + curated `Q`/`V` list | mapping, auditable |
+| `forma_juridica` | `entidad` | NIF prefix, as published, **but only the seventeen letters Orden EHA/451/2008 arts. 2-5 assign to legal persons and entities without personality (`A B C D E F G H J N P Q R S U V W`) — `NULL` otherwise; amended 2026-09-13, see below** | **objective** |
+| `tipo_entidad` | `entidad` | prefix mapping; **`Q`/`V` corrected 2026-09-13** — curated list holds for `Q` (25 distinct NIFs -> 95% of `Q`'s money, measured) but is refuted for `V` (420 distinct NIFs in 12 days, only 16 repeat) — see [storage/00-decisions.md](../storage/00-decisions.md) decision 18 and `PLAN.md` D-1, open | mapping, auditable |
 | `dominio_politica` | `anuncio` | `nif_organo` -> buyer mapping | mapping, auditable |
 | `retraso_publicacion` | `concesion` | `fecha_alta - fecha_concesion` | **arithmetic** |
 | `ruta_concesion` | `convocatoria` | classifier over `descripcion` | **uncertain — see [03](03-clasificacion.md)** |
-| `es_ute` | `entidad` | `forma_juridica = 'U'` | **objective** |
+| `es_ute` | `entidad` | `left(nif, 1) = 'U'` — **not** `forma_juridica = 'U'`; the two diverge on natural-person NIFs, **amended 2026-09-13, see below** | **objective** |
 | `nombre_preferido` | `entidad` | most frequent observed variant | display only |
 
 Only `ruta_concesion` is inferred. The rest are joins, arithmetic or published mappings — because `finalidad`, CPV, `instrumento` and `forma_juridica` all arrive coded from source at 100% coverage.
+
+## `forma_juridica` and `es_ute`, amended 2026-09-13
+
+Unit 5's integration task amended both rows. The old wording — `forma_juridica` = "NIF
+prefix, as published", `es_ute` = `forma_juridica = 'U'` — is what `migraciones/0008_entidades.sql`
+and `boe_agent.nif` **stopped doing**, so leaving it here would have been a spec and a
+schema diverging with nothing watching. The reasoning is in the migration, next to each
+generated column; the short version:
+
+**`forma_juridica` is `NULL` outside the seventeen letters.** "The NIF prefix, as published"
+read literally put things in the column that are not a legal form of anything: a DNI gave
+the **digit** `'1'`, and `K`/`L`/`M` — which RD 1065/2007 (RGAT) arts. 19-20 reserve for
+natural persons, and which the CIF character class `[A-HJ-NP-SUVW]` accepts in good faith —
+gave a natural-person marker dressed as a legal form. Restricting it to the Orden's
+seventeen letters is what makes `nif IS NOT NULL AND forma_juridica IS NULL` mean exactly
+"has a NIF and it is not a legal person's" — which is the population owner decision O1.3
+requires to be **counted and published**. Still objective: the published letter or nothing,
+no mapping. The letters are written once, in
+`boe_agent.nif.LETRAS_DE_PERSONA_JURIDICA`, and a text test pins the migration's copy to it.
+
+**`es_ute` is `left(nif, 1) = 'U'`, and it is not the same expression any more.** They agree
+wherever `forma_juridica` is non-NULL, and diverge on exactly the natural-person NIFs: for
+`12345678Z`, `X1234567L` or `K2866001G` the column says `false` and the old rule would say
+`NULL`. `false` is deliberate and is the stronger claim — a natural person **is not** a
+temporary business union, and that is knowledge, not absence of evidence. `NULL` is reserved
+for `nif IS NULL`, so that `es_ute IS NULL` if and only if `nif IS NULL` and the UTE rate
+keeps a recoverable denominator. `tests/test_entidades_esquema.py::TestEsUteYFormaJuridicaDivergenYSeSabeDonde`
+pins the divergence to exactly that population, so it cannot grow in silence.
 
 ## `retraso_publicacion`
 

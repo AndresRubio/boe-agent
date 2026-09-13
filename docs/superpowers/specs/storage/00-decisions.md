@@ -9,7 +9,7 @@
 | 15 | **`ayuda_equivalente` is the authoritative aggregate column.** `importe` is detail-only, excluded from the rollup view, enforced by a CI test. |
 | 16 | **Winners and final amounts only.** Losing-bid values and offer counts are not stored. |
 | 17 | **BOE stays in v1**, on a narrower rationale than before. |
-| 18 | **`forma_juridica` (objective) and `tipo_entidad` (derived)** are separate columns; `Q` and `V` resolve via a curated exception list. |
+| 18 | **`forma_juridica` (objective) and `tipo_entidad` (derived)** are separate columns. **Corrected 2026-09-13** — this row previously said "`Q` and `V` resolve via a curated exception list"; that premise does not survive measurement for `V` (420 distinct NIFs in 12 days, only 16 repeat, 71.1% of `V`'s money in single-film companies that mint a new NIF each time) and `tipo_entidad` is **out of scope for unit 5** entirely (no curated-list data directory exists, no code path to fill it). `Q` resolves better via a curated list (25 NIFs -> 95% of `Q`'s money, measured) but that is a design note for P1, not something built here. See [03-entidades.md](03-entidades.md) §Mapping and `PLAN.md` D-1 (open, owner's decision). |
 
 ## 11 - contract grain
 

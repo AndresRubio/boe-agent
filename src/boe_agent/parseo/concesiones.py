@@ -94,11 +94,33 @@ además, sabía hablar con la red. Moverla a `boe_agent.mascara` deja las
 dos reutilizaciones de este módulo con la misma forma: una definición
 compartida, sin dependencias, en vez de un módulo hermano que hace falta
 importar entero por una función.
+
+La extracción de NIF (punto 3 de la lista de arriba) sigue exactamente la
+misma consolidación, en la unidad 5, tarea 1 (PLAN, decisión D6):
+`_DNI`/`_NIE`/`_CIF` y `_extraer_nif` vivían definidas aquí y en ningún
+otro sitio -- la propia unidad 5 iba a necesitar la misma lógica en la
+proyección de entidades, y ahí es donde nacen las copias, exactamente
+como pasó con la máscara. Se consolidan en `boe_agent.nif` -- sin
+dependencias fuera de la librería estándar, igual que `boe_agent.canonico`
+y `boe_agent.mascara` -- **antes** de que exista una segunda copia: este
+módulo importa `extraer_nif` de ahí (como `_extraer_nif`, para no tocar
+ningún sitio que ya lo llama ni ningún test que lo parchea) en vez de
+definirlo. `tests/test_nif.py` prueba la consolidación en las mismas tres
+formas que `tests/test_mascara.py`, **incluida la comparación de texto
+contra `migraciones/0008_entidades.sql`**.
+
+(Revisión de rama, M-7, corregido 2026-09-13. Este párrafo terminaba en
+*"-- salvo la comparación contra una migración, que todavía no existe
+para `entidad`"*. Era cierto cuando lo escribió la tarea 1 y dejó de
+serlo en esta misma rama: `migraciones/0008_entidades.sql` existe, su
+CHECK `entidad_nif_es_una_forma_publicada` lleva los tres literales, y
+`tests/test_nif.py::TestElPatronDeLaMigracionNoSeMueveSinElCodigo` hace
+exactamente esa comparación. La salvedad se retira; las tres formas se
+prueban sin excepción.)
 """
 
 from __future__ import annotations
 
-import re
 from datetime import date
 from decimal import Decimal
 from typing import NamedTuple
@@ -106,6 +128,7 @@ from typing import NamedTuple
 from boe_agent import canonico
 from boe_agent.errores import ErrorIngesta
 from boe_agent.mascara import MASCARA, contiene_mascara, es_mascara_inicial
+from boe_agent.nif import extraer_nif as _extraer_nif
 
 #: Versión de este parser: qué lógica produjo por primera vez los valores
 #: de una fila. No cambia cuando un parser nuevo produce los mismos
@@ -140,14 +163,12 @@ INVARIANTES = frozenset(
     }
 )
 
-#: Las tres formas de NIF español que `beneficiario` puede traer como
-#: prefijo (`05-scope-rules.md`; visto en la fuente como
-#: `"J44511038 AGROGANADERIA..."`). No se valida la letra/dígito de
-#: control: un NIF mal calculado sigue siendo la clave que publicó la
-#: fuente, y rechazarlo perdería el gasto.
-_DNI = re.compile(r"^[0-9]{8}[A-Z]$")
-_NIE = re.compile(r"^[XYZ][0-9]{7}[A-Z]$")
-_CIF = re.compile(r"^[A-HJ-NP-SUVW][0-9]{7}[0-9A-J]$")
+# Las tres formas de NIF español y su extracción del prefijo de
+# `beneficiario` vivían aquí hasta la unidad 5, tarea 1 -- ver el
+# docstring del módulo. Ahora viven en `boe_agent.nif`
+# (`DNI`/`NIE`/`CIF`, `extraer_nif`), importado arriba como
+# `_extraer_nif`. (Ronda de arreglo 1, m-7: este bloque no documenta
+# ninguna asignación -- `#` normal, no `#:` de Sphinx.)
 
 #: Campos NOT NULL de la tabla `concesion` (`migraciones/0007_l1_concesiones.sql`,
 #: la fuente de verdad de nulabilidad -- ver la ronda de arreglo 1 de esta
@@ -396,16 +417,6 @@ def indice_de_instrumentos(filas: list[tuple[int, str]]) -> dict[str, int]:
         original_por_clave[clave] = descripcion
         indice[clave] = id_
     return indice
-
-
-def _extraer_nif(beneficiario: str) -> str | None:
-    """El primer token de `beneficiario`, en mayúsculas, si empareja
-    alguna de las tres formas de NIF español. No valida el dígito de
-    control -- ver el docstring de `_DNI`/`_NIE`/`_CIF`."""
-    primer_token = beneficiario.split()[0].upper()
-    if _DNI.match(primer_token) or _NIE.match(primer_token) or _CIF.match(primer_token):
-        return primer_token
-    return None
 
 
 def _ausente(registro: dict, campo: str) -> bool:
@@ -846,10 +857,10 @@ def parsear(registro: dict, *, instrumentos: dict[str, int]) -> Concesion | Regi
     # (`beneficiario_raw`, `numero_convocatoria`, `id_persona`...), o bien
     # una extracción de patrón estricto que no puede producir ninguno de
     # los dos problemas (`nif_beneficiario`, que sólo sale de
-    # `_DNI`/`_NIE`/`_CIF`) -- ningún camino de este módulo sintetiza
-    # texto ni enteros nuevos de primer nivel; `importe`/`ayuda_equivalente`
-    # ya son `Decimal` a estas alturas, y `str(Decimal)` no sufre el mismo
-    # límite que `str(int)` (comprobado).
+    # `_extraer_nif`, hoy `boe_agent.nif.extraer_nif`) -- ningún camino de
+    # este módulo sintetiza texto ni enteros nuevos de primer nivel;
+    # `importe`/`ayuda_equivalente` ya son `Decimal` a estas alturas, y
+    # `str(Decimal)` no sufre el mismo límite que `str(int)` (comprobado).
     #
     # Misma familia que el `NaN`/`Infinity` de la ronda 2:
     # `INVARIANTE_VALOR_FUERA_DE_RANGO`, porque el tipo (`str`/`int`) es

@@ -7,7 +7,14 @@ ni en `test_l1.py`:
 
 - `TestSinRedEstructural`, que lee las propias importaciones del módulo
   con `ast.parse` -- no una promesa del docstring, sino algo que un futuro
-  `import httpx` rompe de verdad.
+  `import httpx` rompe de verdad. El escáner (`nombres_de_red_importados`)
+  ya no vive aquí: la versión que este fichero escribió en la unidad 4
+  sólo miraba el último segmento del nombre importado y dejaba pasar
+  `import socket`, `from socket import socket as _sock` e `import
+  http.client` -- instancia #21 de `PROGRESS.md` §13, cerrada en la
+  limpieza de la unidad 5 consolidando las cuatro copias que había en el
+  árbol (`tests/escaner_red.py`, que explica la historia completa) en una
+  sola, importada aquí y en los otros tres ficheros que la necesitan.
 - `TestReconciliacion`, que cuadra los registros leídos de L0 contra la
   suma de los cuatro contadores de estado más las cuarentenas: la firma de
   `l1.guardar_concesiones` hace obligatorio el callback de cuarentena
@@ -30,6 +37,7 @@ import psycopg
 import pytest
 
 import servidor_concesiones
+from escaner_red import nombres_de_red_importados
 
 from boe_agent import proyeccion
 from boe_agent.db import l0, l1, taxonomias
@@ -1207,45 +1215,28 @@ class TestCuarentenaYReproceso:
         assert l1.cuarentena_pendiente(conn, ventana=VENTANA) == pendientes_antes
 
 
-def _nombres_de_red_importados(codigo_fuente: str) -> list[str]:
-    """Los nombres importados en `codigo_fuente` cuyo **último segmento**
-    es `http` o `httpx` -- en cualquier forma sintáctica: `import x`,
-    `import a.b`, `from a import b`, o relativo (`from .b import c`,
-    `from . import b`).
-
-    Revisión, C-2: comparar el nombre completo contra `("httpx",
-    "boe_agent.http")` -- lo que hacía la primera versión -- deja pasar
-    `from boe_agent import http` (`nodo.module` vale `"boe_agent"`, el
-    paquete, y los `names` no se miraban) y cualquier import relativo
-    (`nodo.module` no incluye nunca el paquete que resuelven los puntos).
-    Mirar sólo el último segmento, "más simple y más fuerte" como lo dijo
-    el revisor, no necesita resolver relativos contra el paquete del
-    fichero para acertar: sea cual sea la forma, si lo que se importa se
-    llama `http` o `httpx`, se cuela aquí."""
-    import ast
-
-    arbol = ast.parse(codigo_fuente)
-    candidatos: set[str] = set()
-    for nodo in ast.walk(arbol):
-        if isinstance(nodo, ast.Import):
-            candidatos.update(alias.name for alias in nodo.names)
-        elif isinstance(nodo, ast.ImportFrom):
-            if nodo.module:
-                candidatos.add(nodo.module)
-            # Los `names` de un `ImportFrom` son siempre identificadores
-            # simples (nunca llevan un punto), así que aquí cada uno ES ya
-            # su propio "último segmento" -- por eso basta con añadirlos
-            # tal cual, sin partir nada.
-            candidatos.update(alias.name for alias in nodo.names)
-    prohibidos = {"http", "httpx"}
-    return sorted(nombre for nombre in candidatos if nombre.rsplit(".", 1)[-1] in prohibidos)
-
-
 class TestSinRedEstructural:
     """El criterio de aceptación de la unidad, hecho estructural: se lee
     el propio código fuente del módulo con `ast.parse` en vez de fiarse
     del docstring. Un futuro `import httpx` (o `from boe_agent.http import
-    ...`) tiene que romper esta tanda, no pasar desapercibido."""
+    ...`) tiene que romper esta tanda, no pasar desapercibido.
+
+    El escáner (`nombres_de_red_importados`, importado de
+    `tests/escaner_red.py`) ya no es el que este fichero escribió en la
+    unidad 4. Aquella primera versión prohibía `http`/`httpx` mirando sólo
+    el **último segmento** del nombre importado -- "más simple y más
+    fuerte" como lo dijo entonces el revisor, y suficiente para las cinco
+    formas que esa ronda comprobó -- pero dejaba pasar tres formas reales:
+    `import socket`, `from socket import socket as _sock` e `import
+    http.client` (su último segmento es `client`, no `http`). Es la
+    instancia #21 de `PROGRESS.md` §13, y quedó abierta EN ESTE FICHERO
+    durante dos unidades enteras aunque el mismo defecto se arregló tres
+    veces en otros tres (`tests/test_bdd_unidad_4.py`,
+    `tests/test_entidades.py`, `tests/test_bdd_unidad_5.py`) -- cada vez
+    pegando una copia nueva de la regla fuerte en vez de corregir ésta.
+    La limpieza de la unidad 5 consolidó las cuatro copias en
+    `tests/escaner_red.py`, que es de donde viene la función de aquí en
+    adelante."""
 
     def test_el_modulo_no_importa_httpx_ni_boe_agent_http(self):
         """Revisión, C-2: la primera versión de este test sólo miraba
@@ -1254,19 +1245,9 @@ class TestSinRedEstructural:
         `"boe_agent"` (el paquete, no el módulo importado) y los `names`
         ni se miraban. Medido: esa forma pasaba con la tanda entera en
         verde, y es exactamente el idioma que este mismo fichero usa para
-        sus propios hermanos (`from boe_agent.db import l0, l1`).
-
-        La regla ahora es la que el revisor propuso como "más simple y más
-        fuerte": prohibir por el **último segmento** de cualquier nombre
-        importado, venga como venga -- `import httpx`, `import
-        boe_agent.http`, `from boe_agent import http`, `from boe_agent.http
-        import Cliente`, `from .http import Cliente` (relativo) son las
-        cinco formas que se comprueban explícitamente más abajo, y las
-        cinco tienen que ponerse rojas si se escriben de verdad."""
-        import ast
-
+        sus propios hermanos (`from boe_agent.db import l0, l1`)."""
         codigo_fuente = Path(proyeccion.__file__).read_text(encoding="utf-8")
-        colados = _nombres_de_red_importados(codigo_fuente)
+        colados = nombres_de_red_importados(codigo_fuente)
         assert colados == [], (
             f"boe_agent.proyeccion importa {colados}: el criterio de "
             f"aceptación de la unidad ('reprocesar desde L0 sin ninguna "
@@ -1284,16 +1265,25 @@ class TestSinRedEstructural:
             "from boe_agent import http",
             "from boe_agent.http import Cliente",
             "from .http import Cliente",
+            "import socket",
+            "from socket import socket as _sock",
+            "import http.client",
         ],
     )
     def test_cada_forma_de_import_prohibida_se_detecta_por_separado(self, fragmento):
-        """Cinco formas, comprobadas una a una y no sólo con el módulo
+        """Ocho formas, comprobadas una a una y no sólo con el módulo
         real: la primera versión de este test caía justo en la segunda y
         la quinta de esta lista (`from boe_agent import http`, medida en
         producción; `from .http import Cliente`, la forma relativa que el
-        revisor añadió), así que quedan aquí como control permanente,
-        cada una capaz de fallar por su cuenta."""
-        assert _nombres_de_red_importados(fragmento) != []
+        revisor añadió), así que quedan aquí como control permanente, cada
+        una capaz de fallar por su cuenta.
+
+        Las tres últimas son la instancia #21 de `PROGRESS.md` §13: con la
+        regla que este fichero escribía antes de la consolidación (último
+        segmento, sin `socket`), las tres pasaban de largo -- es el
+        control de regresión de ese defecto exacto, en el fichero exacto
+        donde vivió."""
+        assert nombres_de_red_importados(fragmento) != []
 
     def test_ninguna_funcion_publica_declara_un_parametro_cliente(self):
         """Complementa el test de importaciones: ni siquiera con `httpx`

@@ -207,6 +207,48 @@ CREATE TABLE concesion (
   CONSTRAINT concesion_bandera_coherente
     CHECK (ayuda_supera_importe = (ayuda_equivalente > importe)),
 
+  -- **Añadida por la revisión de costuras de la unidad 5 (C-1), y hay que
+  -- justificar por qué se toca un fichero de la unidad 4.**
+  --
+  -- `migraciones/0008_entidades.sql` impone
+  -- `entidad_id_persona_positivo CHECK (id_persona IS NULL OR
+  -- id_persona > 0)` y **apoya en ella su clave primaria generada**
+  -- (`'idp:' || id_persona::text`). Esta tabla no imponía nada
+  -- equivalente: medido, `parsear` acepta `idPersona: 0` y `-1`, el
+  -- espejo de `l1._revisar_escribible` devolvía `None`, la fila se
+  -- escribía y la ventana informaba éxito. El daño no aparecía hasta la
+  -- siguiente recomputación de la dimensión, y entonces era permanente:
+  -- `CheckViolation` cruda -- fuera de `ErrorIngesta` --, transacción del
+  -- llamante rota, y como la proyección de entidades es de toda la tabla
+  -- y no tiene ventana, **un solo registro dejaba la dimensión entera sin
+  -- poder construirse en cada reintento**.
+  --
+  -- Se cierra AQUÍ, y no sólo donde dolía, porque el defecto era
+  -- exactamente que una restricción de la unidad 5 se apoyaba en una
+  -- invariante que la unidad 4 no ofrecía. Arreglarlo sólo en el parser o
+  -- sólo en la proyección lo habría dejado como convención -- que es el
+  -- mismo patrón que la revisión señala aparte para `nif_beneficiario`.
+  --
+  -- Se puede editar este fichero porque **`0007` no se ha aplicado en
+  -- ninguna base de datos**, exactamente el caso -- y el mismo trato --
+  -- que `0008` documenta en su propia cabecera para sí mismo. Aplicada,
+  -- esto habría tenido que ser un `0009`.
+  --
+  -- `NOT NULL` ya está en la columna, así que aquí no hace falta la rama
+  -- `IS NULL` que sí lleva `0008` (allí la columna es nullable porque BOE
+  -- no publica `idPersona`).
+  --
+  -- Su espejo en Python es la quinta comprobación de
+  -- `l1._revisar_escribible`, que manda la fila a `cuarentena` en vez de
+  -- abortar la ventana: una fila inescribible es un hecho sobre esa fila.
+  -- Medido sobre las 291 organizaciones del fixture y sobre las 29.413 de
+  -- la muestra de doce días: `idPersona` va de 5.543.201 a 22.286.265 y
+  -- no falta en ninguna; **no he encontrado ningún cero ni ningún
+  -- negativo**, que no es lo mismo que no exista ninguno -- y `idPersona`
+  -- es un identificador interno de BDNS sin contrato público.
+  CONSTRAINT concesion_id_persona_positivo
+    CHECK (id_persona > 0),
+
   -- "Un valor vacío no es un dato". En los 291 registros de organización
   -- medidos (ver la nota de población, cabecera) `cod_concesion` y
   -- `beneficiario_raw` vienen siempre rellenos; si algún

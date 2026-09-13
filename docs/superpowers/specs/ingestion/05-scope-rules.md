@@ -2,16 +2,16 @@
 
 ## Recipient key: NIF only
 
-**No name matching.** Cruz Roja Española (`Q2866001G`) appears under **42 distinct spellings** in 372 records — four languages (`CREU ROJA`, `CRUZ VERMELLA`, `MUNGIALDEKO GURUTZE GORRIA`) plus three mojibake corruptions (`ESPAÃ‘OLA`, `ESPAÐOLA`, `ESPA&XD1OLA`). Name matching would shatter one entity into dozens, or silently merge two distinct ones. Both errors are invisible and both corrupt the concentration metrics.
+**No name matching.** Cruz Roja Española (`Q2866001G`) appears under **133 distinct spellings** across its full history (5,867 records, 2022-01-01 -> 2026-09-10, one `idPersona`, measured 2026-09-13 via `nifCif=Q2866001G` — see `08-measurements.md`) — four languages (`CREU ROJA`, `CRUZ VERMELLA`, `MUNGIALDEKO GURUTZE GORRIA`) plus **five** mojibake corruptions of `ESPAÑOLA`. The earlier "42 spellings in 372 records" was correct as a 2026-YTD snapshot and still is today (2026-09-13: 375 records, still exactly 42) — it was never wrong, only a moving-window figure mistaken for a property of the entity. **`ESPA&XD1OLA`, cited here previously, was not reproduced in the 5,867-record re-measurement** — that is not a claim that it does not exist, only that it was not found there. Name matching would shatter one entity into dozens, or silently merge two distinct ones. Both errors are invisible and both corrupt the concentration metrics.
 
-- NIF is the sole key; names are display-only (most frequent variant shown)
-- Records without a usable NIF stay in the ledger against a synthetic **"unidentified recipient"**, so body-level totals remain correct
+- NIF is the sole key **for entities that have one**; for BDNS's no-NIF bucket the key is the source-issued `idPersona` (amended 2026-09-13 — see the next bullet and `00-decisions.md` decision 2). Names are display-only (most frequent variant shown) and **never** a key, without exception. *(This bullet read "NIF is the sole key; names are display-only" until 2026-09-13 — the premise the very next bullet amends, left standing in the document decision 2 points at as its detail page. `00-decisions.md:6` and `../storage/03-entidades.md:3` were amended then; this copy was missed, because a numeric sweep cannot see a premise that carries no digits.)*
+- Records without a usable NIF stay in the ledger — for BOE, against a synthetic **"unidentified recipient"** per source. **For BDNS, amended 2026-09-13** (`00-decisions.md` decision 2, `PLAN.md` §O2): one entity per `idPersona`, because BDNS already separates these records itself (measured: 144 no-NIF BDNS records on 2025-11-20 are 31 distinct `idPersona`, 1:1). Either way, body-level totals remain correct
 - The **unattributed share is published** beside entity rankings
 - Raw name strings are retained per record, so a candidate-match table can be generated later without re-fetching
 
 ### UTEs
 
-`U`-prefix NIFs are joint ventures — 2.4% of sampled awardees. Participation shares are not public (Civio's FOI request *and* appeal both failed). Treated as **first-class entities, never decomposed**.
+`U`-prefix NIFs are joint ventures. **2.4% of sampled awardees is a BOE contract-award figure** (`08-measurements.md`: `U` 4 among **167** full-NIF-bearing awardees sampled, out of 176 BOE 5A announcements — 176 is the announcement count, not the awardee denominator; 4/167 = 2.4%, not 4/176) and **does not transfer to BDNS grants** — it measures a different population. Measured on BDNS grants (12-day sample, 2026-09-13, `08-measurements.md`): UTEs are far rarer there — **5 of 29,413 grant organisations (0.017%)**, 5 distinct NIFs, none repeating across more than one of the 12 sampled days, carrying **€63,278.10 of the €1,050,988,328.33 sampled (0.006%)**. Participation shares are not public (Civio's FOI request *and* appeal both failed). Treated as **first-class entities, never decomposed**.
 
 ## Payer key: two dimensions, unjoinable
 
@@ -55,7 +55,13 @@ The new principle needs no such judgement:
 **Consequence, stated plainly:** some BOE awardees are natural persons — sole traders who
 contract with the state. They are retained, because the state publishes them by law and
 their contracts are public spending. This is a deliberate, bounded exception to
-"no individuals anywhere", which holds absolutely for BDNS.
+"no individuals anywhere".
+
+**This document previously said that exception "holds absolutely for BDNS". That is
+false, measured 2026-09-13** (12 days, `08-measurements.md`): BDNS also publishes a small
+number of natural persons unmasked — foreign individuals identified by a non-Spanish id,
+with no leading `*` for the boundary filter to catch. See "The BDNS rule is verified safe"
+below for the figures and the owner's decision to keep them.
 
 **The minimisation guard:** store the name exactly as published and nothing further. No
 enrichment, no inference, no cross-source linking of a natural person, and keys remain
@@ -67,6 +73,42 @@ NIF-only. We never make an individual easier to profile than the source already 
 | **BOE** | **All awardees kept.** The ~4% with masked NIFs have no usable key -> "unidentified recipient" |
 
 **The BDNS rule is verified safe:** across 2,622 records from six days spanning 2025 and 2026, **zero** masked records had an organisation-like name. Masking there means natural person.
+
+**What that verification does not cover: the converse.** "Masked implies natural person" is
+not "unmasked implies organisation", and that direction was never tested until now. Measured
+2026-09-13 against live BDNS (12 days, 205,485 records received, 29,413 surviving
+organisations — see `08-measurements.md`): **29 of those 29,413 organisations (0.099%)**,
+and **29 of the 205,485 records received (0.014%)**, are foreign natural persons that BDNS
+publishes with full name and surname and **without** the `*` mask. Five distinct identifier
+forms, all foreign (an Italian *codice fiscale*, a 9-digit numeric id, a 10-digit numeric id,
+a Georgian id, a zero-padded 10-digit id), concentrated in 2 of the 12 sampled days. None
+begins with `*`, so `es_persona_fisica` — the boundary filter — passes every one of them as
+an organisation: they reach L0, parse as valid grant records with `nif_beneficiario = None`,
+and are stored with the person's full name in the raw beneficiary field, today, in
+production.
+
+**Owner's decision (2026-09-13, `PLAN.md` §O1): they are kept, with the name.** Reason, in
+the owner's own terms: this is information needed to trace where the money went and who —
+person or company — received it.
+
+**This does not reverse the governing principle above; it applies it.** That principle
+reads: "Never store what the source chose to withhold; never withhold what the source
+published under a statutory transparency duty." BDNS **published** these 29 names — it did
+not choose to withhold them the way it withholds a masked record. What was wrong was the
+belief that the `*` mask alone captured every natural person; the correction is to that
+belief, not to the rule.
+
+**What stays absolute, restated:** never unmask a record BDNS chose to mask; never
+re-identify one; never store what the source withheld. A `beneficiario` beginning `*` still
+never reaches L1, and a masked record recovered by other means is still `PersonaFisicaEnL1`
+territory — a raw abort, never a quarantine, because a quarantined row is still persistence.
+The minimisation guard above is unchanged, word for word: the name is stored exactly as
+published and nothing further — no enrichment, no inference, no cross-source linking of a
+natural person, and keys remain NIF-only where a NIF exists.
+
+**Affirmed, not overclaimed:** this is 29 **found**, in a 12-day sample — not a claim that 29
+is the total, nor that these five identifier forms are the only ones a natural person can
+arrive under unmasked.
 
 **The BDNS rule must not be applied to BOE:** dropping masked awardees there would delete
 real contract awards — `Supeim, S.L.` is a limited company carrying the masked NIF

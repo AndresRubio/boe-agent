@@ -94,8 +94,11 @@ Docker volume `boe-agent_boe_pgdata`.
 
 ## 4. Design invariants — do not regress these
 
-Four rules earned from observed BDNS behaviour. All three failure modes below
-return **HTTP 200**:
+**Six rules.** The first four were earned from observed BDNS behaviour — all three
+failure modes below return **HTTP 200** — and rules 5 and 6 were added later, by
+units 4 and 5, from defects this project produced itself. The count said "four"
+for two units after it stopped being four, which is a small instance of the thing
+this list exists to prevent:
 
 1. **Validate content shape before status code.** A WAF block arrives as latin-1
    HTML with status 200.
@@ -119,6 +122,16 @@ the unchanged path issues **zero SQL** so `ingested_at` cannot silently move.
    after unit 4; see §13. Listed here because §4 is the list that says *do not
    regress these*, and this one was missing from it while being the unit's
    central decision.
+
+6. **A figure is never published without its denominator and the name of its
+   population.** Not a style rule — it has cost this project two wrong decisions.
+   "62.99% uncoded" was produced by a timed-out slice folded in as zero (the true
+   figure is 0.000%), and "84.2%" was 505/600 over a whole day where the only
+   population that reaches L1 makes it 199/291 = 68.4%. Unit 5 made it
+   structural rather than disciplinary: shares are a `Cuota(numerador,
+   denominador, poblacion)` whose type cannot express a bare percentage, and
+   whose `porcentaje` is `None` — never `0.0` — when there is no denominator.
+   Added after unit 5; see §14.
 
 And a Docker trap: declaring volume `boe_pgdata` under project `boe-agent` resolves
 to the existing `boe-agent_boe_pgdata`. Any other name silently yields an empty database.
@@ -2008,3 +2021,320 @@ version (not per entity — the same NIF can appear on many `concesion` rows
 across many versions), `beneficiario_raw` verbatim, and `id_persona` kept
 specifically so unit 5 can check this unit's own NIF extraction against BDNS's
 own grouping rather than trusting either one blind.
+
+---
+
+## 14. Unit 5 — the entity dimension. **In progress**
+
+This section is a placeholder for open items, written by unit 5's *integration*
+task (2026-09-13) so that what it could not close is named rather than lost. The
+unit's own section is written when the unit closes; the projection module
+(`src/boe_agent/db/entidades.py`) does not exist yet.
+
+### What the integration task closed
+
+Four branches (`u5/especificacion`, `u5/esquema`, `u5/fixturas`, and the NIF
+consolidation on `construccion/unidad-5`) were merged and three **seam defects**
+fixed — each one invisible from inside any single branch, which is the dominant
+failure mode this repository's phase-1 post-mortem identified:
+
+- **`forma_juridica` was written twice and already disagreed.** Python returned
+  `nif[0]` unconditionally; the generated column returns NULL outside the
+  seventeen letters of Orden EHA/451/2008. The population owner decision O1.3
+  requires to be counted is `nif IS NOT NULL AND forma_juridica IS NULL`, so the
+  Python side would have published a zero where there are people. One definition
+  now, in `boe_agent.nif.LETRAS_DE_PERSONA_JURIDICA`, with the migration's copy
+  pinned by a **text** test — a behaviour test cannot detect a duplication.
+- **Python's `$` is not POSIX's `$`.** `boe_agent.nif` accepted `'Q2866001G\n'`
+  and the CHECK did not. Fixed with `\Z` on both sides in one commit.
+- **The `K`/`L`/`M` half of the natural-person predicate had no negative case**,
+  so a bare prefix check passed the whole suite — and that bare prefix check is
+  what the fixtures guard actually uses, so the two branches disagreed in
+  silence about values `extraer_nif` really produces.
+
+### Open, and named
+
+1. **`migraciones/0007` and `0008` have never been applied to any database.**
+   `0008` is still editable *only* because of that, and the migration runner
+   checksums the whole file, comments included. Applying it freezes it forever.
+2. **There is still no `0009` in any branch, and three candidates now compete for
+   it**: the `concesion (fecha_concesion)` index, the `sin_observacion_vigente`
+   fix, and any future correction to `0008` once it is applied.
+3. **`AGENTS.md` does not mention `0008`, `entidad` or `entidad_nombre`** — unit
+   closing work, deliberately not done while the unit's code path does not exist.
+4. **`veces` counts current rows and the schema cannot enforce it**; it only
+   guarantees that zero fits.
+5. **Not measured: whether an `idPersona` from the no-NIF bucket also appears
+   with a NIF.** It needs a fresh live sweep crossing both populations. The
+   schema no longer depends on it not happening.
+6. **No `FOREIGN KEY` from `concesion.nif_beneficiario` to `entidad`**, by
+   decision (`PLAN.md` D4) and now also because `entidad` is no longer keyed by
+   `nif` alone. A test replaces it after projection exists. The spec drawings in
+   `storage/01-model.md` now say so.
+
+---
+
+## 14. Unit 5 — "The entity dimension". Built 2026-09-13
+
+`entidad` and `entidad_nombre` (`migraciones/0008_entidades.sql`), one definition
+of the NIF (`src/boe_agent/nif.py`), the projection that maintains the dimension
+from current L1 (`src/boe_agent/db/entidades.py`), three captured populations
+under `tests/fixtures/`, and 24 Gherkin acceptance scenarios
+(`tests/features/unidades/unidad-5-*.feature`, bound in `tests/test_bdd_unidad_5.py`).
+
+Suite went **895 → 1327 passed**, 8 deselected, 1 xfailed; `-m red` stays at 8.
+
+### The fact that shaped the whole unit
+
+**Two of the three done-when criteria had zero natural instances in the only
+fixture the project owned.** Over the 291 organisation records of
+`concesiones_2026-09-03.json`: 291 yield an extractable NIF, so the unattributed
+share can only be zero; zero carry a `U` prefix, so there is no UTE; and
+`Q2866001G` appears four times under one spelling where the criterion names 42.
+
+A test asserting "the unattributed share is 0%" over that population passes for
+ever and watches nothing. Three populations were captured for exactly this reason,
+and the unit's first deliverable was **the ability of its own criteria to fail**.
+
+### Acceptance criteria, verified in Gherkin
+
+1. **`Q2866001G` resolves to exactly one entity across every observed spelling.**
+   No scenario asserts a *count* of spellings — 42 is a property of a moving
+   window (375 records today), the full history holds **133** over 5,867 records
+   and one `idPersona`. The assertion is the **relation**: retained spellings
+   equal the distinct `beneficiario_raw` of current `concesion`.
+2. **The unattributed share is computable and non-zero**: 144/2,739 records
+   (5.257%) and €2,940,475.17 of €118,862,534.11 (2.474%) over
+   `organizaciones_2025-11-20.json`.
+3. **The UTE flag over a real population**: `nifCif=U02560001`, 180 grants.
+
+Suppressing each criterion's subject reddens the gates — one entity per spelling
+leaves 12 of 24 scenarios red, suppressing the cuota leaves 2, suppressing
+`es_ute` leaves 14 — and a projection that reads, passes its guards and writes
+nothing dies on the first `Then`. **No `Then` reads the projection's own return
+value**; each selects from the database and recounts against `concesion`.
+
+### The owner's two decisions (2026-09-13) — not reopened without him
+
+**O1 — records with no Spanish NIF are kept, with their name.** Measured: 198 of
+29,413 organisations (0.673%) over twelve days carry no extractable Spanish NIF,
+and **29 of those 29,413 (0.099%; 29 of 205,485 records received, 0.014%) are
+foreign natural persons that BDNS publishes with full name and no `*` mask**, in
+five identifier forms. The owner's reason: this is what lets you trace where the
+money went and who received it.
+
+**This applies `05-scope-rules.md`'s governing principle rather than bending it** —
+*"never withhold what the source published"*. BDNS published them. What was wrong
+was the belief that the mask caught every natural person.
+
+- `fuentes/bdns.py::es_persona_fisica` does not change. The correction is to the
+  documentation that claimed the mask was complete.
+- **Still absolute:** never unmask, never re-identify, never store what the source
+  withheld. A masked `beneficiario` never reaches L1, and `PersonaFisicaEnL1`
+  remains a raw abort, never a quarantine row.
+- The DNI/NIE guard drops from abort to **a counted, published figure**, and
+  integration widened the population correctly: not "DNI or NIE" but
+  `nif IS NOT NULL AND forma_juridica IS NULL`, which also catches `K`/`L`/`M`
+  (RGAT arts. 19–20) and is computable from the schema without trusting any
+  Python predicate.
+- **What O1 does not say:** keeping a record in the database is not permission to
+  commit a person's name to git. The fixtures still substitute fabricated records,
+  and the three-cut guard defaults to *fabricate*.
+
+**O2 — the unidentified bucket is one entity per `idPersona`, not one synthetic
+row per source.** Measured: on 2025-11-20 the 144 no-NIF records are **31 distinct
+`idPersona`, 1:1 with 31 distinct first tokens**, and one of the 31 holds 114 of
+the 144. This amends ingestion decision 2: `entidad` is no longer keyed by `nif`
+alone. What does **not** change: a name is never a key. `idPersona` is an
+identifier the source publishes, not a text resemblance.
+
+### The load-bearing decision: derived and recomputable, not versioned
+
+`entidad` is the only table in the project that is not versioned. It mirrors no
+source table — it is a `GROUP BY` over `concesion`, whose history already holds its
+history. Versioning it would store that history twice, with the possibility that
+the two copies disagree, which is how this project generates Criticals.
+
+Three consequences the code has to carry, because the schema cannot:
+
+- Rebuilding is **upsert**, never `TRUNCATE`, never `DELETE`. An entity that stops
+  appearing keeps its row with counters at zero.
+- **`entidad_nombre` never loses a spelling once observed**, even when no current
+  row carries it. That is the table's entire purpose.
+- **`veces` counts current rows**, so it stays consistent with any money total. A
+  retained spelling whose only row was superseded reads `veces = 0` and stays.
+
+`nombre_preferido` breaks ties by **code point, not SQL collation** — collation
+varies with `lc_collate`, and a dimension that is not reproducible across databases
+loses its only justification for being derived. Verified by running it under `C`
+and ICU `es-ES`: SQL's `ORDER BY` gives two answers, `nombre_preferido` gives one.
+
+### Guards added, and what each would let through if removed
+
+| guard | what it lets through |
+|---|---|
+| `DimensionVacia` | An empty batch would set `veces = 0` on every spelling, zero every ranking, and return a normal-looking report. Unit 4's measured precedent: 289 of 291 live records tombstoned with reconciliation returning `True`. |
+| `DimensionMenguada` (`UMBRAL_MERMA`) | The middle case: 3 of 133 spellings is not "empty" and zeroes the other 130. It counts **records, not distinct strings** — the first version let 1,792 of Cruz Roja's 1,925 rows be buried, a 93.1% collapse of `sum(veces)`, in silence, because one row per spelling survived. No flag and no environment variable skips it. |
+| `EntidadHundida` | A collapse inside one entity is small from the table: −92.7% of `Q2866001G` is −38.4% of the table. Published with its denominator rather than refused, because **2,068 of 2,238 entities (92.4%) on a real day hold exactly one grant**, so a per-entity threshold would abort on any single withdrawal. |
+| `GrafiaInretenible` / `EntidadSinGrafiaRetenible` | A `ProgramLimitExceeded` escaping `ErrorIngesta` with the transaction broken — and since the projection covers the whole table, **one long beneficiary name would block the entire dimension** while its row stayed current. |
+| `entidad_nif_es_una_forma_publicada` | A value the source never published as a NIF: a synthetic bucket key, a French VAT number, a consular number, a hyphenated NIF. All four are measured in the no-NIF bucket. |
+| `entidad_id_persona_unico` | One `idPersona` on two rows: promotion would duplicate an entity instead of promoting it. It is what turns the NIF↔`idPersona` cross-check into a property of the schema. |
+| Both mask CHECKs (`entidad`, `entidad_nombre`) | A masked name in a table **of names**. Deliberately duplicated against `0007`: a mirror is valuable precisely because it does not trust the caller's classification. |
+| `entidad_nombre_preferido_observado` (deferred FK) | A `nombre_preferido` the source never published — which is what all four paths decision 2 forbids would produce — and an entity with no spelling at all. |
+| `forma_juridica` restricted to the seventeen letters | A DNI would yield `'1'` and a `K1234567A` would yield `'K'` as a "legal form", and **the population O1.3 requires counting would be empty by construction**: a zero published where there are people. |
+| `TestNadaReescribeLoQueSeEscribe` (`pg_trigger`/`pg_rewrite`) | An eleven-line `BEFORE INSERT` normalising hyphens would insert a fabricated NIF with a key and a legal form **without the CHECK ever seeing it**. "We never fabricate a NIF" would stop being true with no CHECK changed. |
+| `concesion_id_persona_positivo` + its Python mirror | `idPersona: 0` parses, stores, and reports a successful window — then kills every subsequent projection with a raw `CheckViolation`. The bad state lives in L1, so **one record made the dimension permanently unreconstructible**. |
+| The three cuts of `guarda_persona_fisica.py` | A natural person committed to git. Cut 1 uses `contiene_mascara` (any position), cut 2 covers DNI/NIE **and** K/L/M, cut 3 **defaults to fabricate** and looks at nobody's name to decide. |
+
+### Known limits, declared
+
+- **The evidence behind the scope filter proves the wrong direction.** "Masked ⇒
+  natural person" is verified over 2,622 records. "Unmasked ⇒ organisation" was
+  never measured and is **false**: 29 of 29,413. It exceeds unit 5 and is open.
+- **The 1:1 NIF↔`idPersona` was measured over the 29,215 organisations *with* a
+  NIF** — exactly the population where the interesting case cannot occur. The
+  schema does not rest on "it never happens" but on "if it happens, promote".
+- **The K/L/M gap has two populations whose figures differ by four orders of
+  magnitude**: over numeric-bodied K/L/M, `extraer_nif` reaches 39.13%; over
+  RGAT-well-formed ones, 0.005%. An earlier report gave the first number under the
+  second's name, understating the gap.
+- **`es_ute` can read `true`** for a foreign identifier shaped `U` + 7 digits. No
+  schema guard is possible; it is counted and published with its denominator.
+- **`entidad_nombre_grano` has a btree ceiling** near 2,704 bytes, so a spelling
+  exists that `concesion` accepts and this table cannot retain. Measured distance:
+  the longest fixture `beneficiario` is 135 characters.
+- **The projection loads the whole current table.** Declared, not fixed.
+- **The import guard does not prove the absence of network access** — `socket`,
+  `ssl` and `urllib` are already in the graph via psycopg. What is structural is
+  that no function receives a `Cliente`; behaviour is covered separately.
+- **The curated list costs what the heuristic did not**: on a new day the lexical
+  heuristic resolved 144 of 144 and the curated list resolves 0 of 144. All of it
+  goes to whoever recaptures. Written into `tests/fixtures/README.md` with its number.
+- **Still deferred**: the `concesion (fecha_concesion)` index (measured
+  unnecessary here with `EXPLAIN`) and the `sin_observacion_vigente` fix, both to `0009`.
+- **`0007` and `0008` are applied to no database.** That is what allowed both to be
+  edited in place.
+
+### The defect tally: twenty more instances (twenty-one after unit 4, forty-one now)
+
+22. **The test forbidding check-digit validation used a NIF whose check letter was
+    correct.** Adding the validation it existed to prevent left the whole suite
+    green. Inherited from unit 4 — it watched nothing for two units.
+23. The fixture guard checked for an **initial** mask where the schema checks any
+    position — unit 4's Critical C-1, one layer up.
+24. The "unmistakable organisation" cut did the opposite of its name: 12 of 13
+    person-shaped names passed, because several of its stems are common surnames.
+25. `tiene_forma_de_persona_fisica` claimed to cover "both forms of natural person"
+    and missed `K`/`L`/`M` — and `M` is the very population behind O1.
+26. A CHECK sweep counted **quotations of a pattern inside comments** as CHECKs —
+    and the commit that fixed it left its twin untouched.
+27. The shrink guard counted **spellings** where its docstring promised **records**.
+28. **`forma_juridica` written twice and already divergent**: `"K"` in Python, NULL
+    in the database. O1.3's population was empty by construction on the Python side.
+29. A docstring warning about a CHECK **nobody had written** — the wrong hazard
+    recorded. *A seam documented with the wrong collision is worse than one not
+    documented at all*, because the reader looks for the named collision, fails to
+    find it, and marks the seam closed.
+30. **Python's `$` is not POSIX's `$`**: `'Q2866001G\n'` accepted by the module and
+    rejected by the CHECK — the shape of unit 4's worst Critical.
+31. A migration asserting its own change left "the result identical" when three of
+    six rows diverged.
+32. **A sweep for retired figures cannot see a retired premise** — a claim with no
+    digits survived an otherwise impeccable numeric sweep, in the same commit that
+    corrected it in two sibling files.
+33. **An empty list makes the branch that serves it dead code**, and dead code
+    passes everything.
+34. **Anchoring to a stable identifier does not anchor the content**: adjudication
+    by `(idPersona, first token)` stayed green when the name changed underneath.
+35. **The no-network guard repeated unit 4's instance #21 verbatim**, matching only
+    the last path segment. The lesson was written in §13 and the implementation was
+    not inherited. **Measured at consolidation, and worse than it looked:** there
+    were **four** copies, not three. Unit 4 found its own gap during acceptance
+    review and fixed it by *pasting a corrected copy into a second file*, saying so
+    in a comment; two more copies were then pasted the same way. So every fix made
+    the duplication worse while **leaving the weak original exactly where §13 points
+    when it records #21** — the defect stayed open in the one file the record names.
+    Now one definition in `tests/escaner_red.py`, imported by all four, pinned by
+    `is`-identity against every importer.
+36. **`AGENTS.md` kept the absolute this unit had just measured false.** Every
+    sibling document was amended; the file every agent reads first was not. The
+    most expensive documentary shape: the claim with the widest reach is corrected
+    last, because it belongs to nobody.
+37. **`id_persona <= 0` — a seam neither unit owns.** `0008` requires positive,
+    `0007` required nothing, and the record that violates it reports a successful
+    window before killing every later projection.
+38. **A mutation reported "mutated" having never been applied**, because its anchor
+    no longer matched. Green, and meaningless.
+39. **A sweep passed by breaking**: an unquoted variable sent eight paths to `grep`
+    as one nonexistent path, ten patterns returned zero, and zero read as clean.
+40. **A restoration can fail to take effect.** Every harness restored the source and
+    not the bytecode; a same-size substitution inside one second leaves CPython
+    running the stale `.pyc`, and a file hash is blind to it by construction.
+41. **An inventory of what exists, maintained by hand, was already stale** — two
+    copies of the same whitelist disagreed on the day they were written.
+
+### Lessons
+
+**The six faces of mutation discipline**, three inherited and three earned here:
+
+1. A **red** does not prove the test watches the property it claims to.
+2. A **green** does not prove the constraint was lifted — hence at least one
+   **positive control** per task.
+3. A result means nothing if **the mutation never applied** — hash before and
+   after, and refuse to run.
+4. A branch **no population reaches** passes everything without existing.
+5. **A broken sweep returns zero, and zero reads as clean** — run every
+   search-based check first against something you know is there.
+6. **A restoration can fail to take effect** — `PYTHONDONTWRITEBYTECODE=1`, and
+   after restoring, re-run and demand the exact baseline.
+
+And three more:
+
+- **A report that names its own scope is telling you where it did not look**, and
+  that is the sentence the reader skips. "Zero survivors in `ingestion/` and
+  `storage/`" was true, complete, and left `postproceso/` unswept.
+- **Amending a spec ages everyone who quotes it** — including a migration whose
+  comments freeze on first apply.
+- **Curate when the population is small and stable; do not tune a lexical
+  heuristic.** The argument that killed the heuristic was not the bypasses a
+  reviewer built, it was the measurement: 19 of the 31 real entities resolved on a
+  single two-letter signal that its own docstring said should not be there.
+
+### The coordinator was wrong twice
+
+1. **Wrote `2026-11-20` where the measurement said `2025-11-20`.** The implementer
+   measured instead of believing it: the date is in the future, returns nothing,
+   and would have aborted with an empty window.
+2. **Read a scope as a totality.** The spec task reported "zero surviving premises
+   in `ingestion/` and `storage/`" — its own words naming its own boundary. I read
+   it as "zero", and `postproceso/02-busqueda.md` went unswept, keeping an expiring
+   figure, a mojibake spelling the re-measurement did not find, and a populated
+   `tipo_entidad` this unit had deliberately not created.
+
+### Reviews
+
+Five per-task reviews with their fix rounds and scoped re-reviews, one integration
+task for the seams that only existed between branches, and a **three-axis
+whole-branch review** — cross-module seams, whether the gates have teeth, and
+documentary accuracy — run in parallel in isolated worktrees, because a single
+reviewer facing a 41-commit diff produces a review that looks thorough and is not.
+
+The split earned itself: the seams axis found two Criticals that no per-task review
+could reach by construction, the teeth axis found the bytecode defect that
+retroactively questioned every same-size mutation in the unit, and the documentary
+axis found the `AGENTS.md` Critical and three more findings its own corrected sweep
+turned up that the review itself had missed.
+
+### Next: unit 6 — the 2025 BDNS backfill
+
+`docs/superpowers/specs/ingestion/IMPLEMENTATION-ORDER.md` §6: run units 2–5 across
+all of 2025, with the mega-days as the load test. **Done when:** per-entity totals
+reconcile against `grandesbeneficiarios`; 2025-12-01 completes; L1 volume measured
+and recorded.
+
+What this unit hands it: a dimension that is recomputable with no network call, a
+`grandesbeneficiarios` endpoint already characterised (148,916 rows, `ejercicio`
+silently ignored, no NIF field — but the NIF is the first token of `beneficiario`,
+so `extraer_nif` applies, and `idPersona` gives a second join key), and the warning
+that **none of this unit's twelve sampled days is a mega-day**, deliberately: the
+0.673% no-NIF share and the `V`/`Q` distributions are not known to hold there.

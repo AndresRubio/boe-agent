@@ -290,6 +290,13 @@ RESTRICCIONES_DE_ESTE_CODIGO = frozenset(
         # `ayuda_supera_importe` es una FUNCIÓN de las otras dos columnas,
         # y quien la calcula es el parser.
         "concesion_bandera_coherente",
+        # Revisión de costuras de la unidad 5, C-1. Es de ESTE código y no
+        # de la fuente aunque el valor venga de BDNS: el `idPersona` no
+        # positivo es una anomalía de la fuente, sí, pero para cuando la
+        # base pudiera verla el espejo de `_revisar_escribible` ya la ha
+        # mandado a `cuarentena`. Que la base la rechace significa que el
+        # espejo se quedó corto, y eso es nuestro.
+        "concesion_id_persona_positivo",
         # Todas las de cadena vacía: el parser ya las manda a cuarentena.
         "concesion_cod_concesion_no_vacio",
         "concesion_beneficiario_no_vacio",
@@ -405,6 +412,15 @@ RESTRICCIONES_ESPEJADAS_EN_PYTHON = frozenset(
         "concesion_nif_beneficiario_no_enmascarado",
         "cuarentena_detalle_no_enmascarado",
         "cuarentena_parcial_no_enmascarado",
+        # Revisión de costuras de la unidad 5, C-1. La añadió esa ronda a
+        # `0007` y la espeja la quinta comprobación de
+        # `_revisar_escribible`: una fila con `id_persona <= 0` va a
+        # `cuarentena` en vez de abortar la ventana, y la base nunca llega
+        # a verla. Que esté clasificada aquí significa que si la base la
+        # rechaza de todas formas, el espejo se ha quedado corto -- y eso
+        # es un bug nuestro, que es justo lo que `_traducir` dice de este
+        # lado de la clasificación.
+        "concesion_id_persona_positivo",
     }
 )
 
@@ -735,7 +751,7 @@ def _revisar_escribible(concesion: Concesion) -> Rechazo | None:
     razonamiento completo y para por qué el espejo se limita a las dos
     columnas que de verdad llevan la CHECK.
 
-    Cuatro cosas comprueba, **en este orden y no en otro**, y ninguna es
+    Cinco cosas comprueba, **en este orden y no en otro**, y ninguna es
     más estricta que el esquema:
 
     1. `es_mascara_inicial` en `beneficiario_raw` / `nif_beneficiario` ->
@@ -759,6 +775,17 @@ def _revisar_escribible(concesion: Concesion) -> Rechazo | None:
        produce una `Concesion` válida que Postgres rechaza con
        `NumericValueOutOfRange` -- `DataError`, ni `IntegrityError` ni
        `ErrorIngesta`. Ver `_RANGOS_ENTEROS`.
+
+    5. `id_persona <= 0` (revisión de costuras de la unidad 5, C-1). Es
+       el espejo de `concesion_id_persona_positivo`, añadida a `0007` en
+       esa misma ronda. No es del tipo ni del rango -- cabe de sobra en un
+       `bigint` --, es del **dominio**: `entidad` construye su clave
+       primaria generada sobre este valor (`'idp:' || id_persona`) y lo
+       rechaza si no es positivo, así que un cero escrito aquí dejaba la
+       dimensión de la unidad 5 sin poder construirse **en cada
+       reintento**, con una `CheckViolation` cruda. Va por el canal de
+       `Rechazo` -> `cuarentena`, que es el que la unidad 4 tiene
+       justamente para una anomalía de la fuente sobre una fila concreta.
 
     **Esta lista no está acotada por nada legible en la migración**, y por
     eso no es la única defensa: el `NUL` y el desbordamiento no son CHECK
@@ -808,6 +835,19 @@ def _revisar_escribible(concesion: Concesion) -> Rechazo | None:
                 f"{valor.index(_NUL)}: PostgreSQL no lo admite en una columna "
                 f"text. El valor original está en L0",
             )
+
+    # 5. El dominio de `id_persona`. Va antes que el rango porque el
+    # diagnóstico es más específico: "no es positivo" dice qué pasa; "no
+    # cabe en su columna" mandaría a buscar un desbordamiento que no hay.
+    if concesion.id_persona <= 0:
+        return Rechazo(
+            concesion.id,
+            INVARIANTE_VALOR_FUERA_DE_RANGO,
+            f"id_persona vale {concesion.id_persona}, que no es positivo: "
+            f"`concesion_id_persona_positivo` lo rechaza, y la dimensión de "
+            f"entidades construye su clave sobre este valor. El registro "
+            f"original está en L0 y se puede reprocesar",
+        )
 
     # 4. Los enteros fuera del rango de su columna.
     for (tabla, campo), (minimo, maximo) in _RANGOS_ENTEROS.items():

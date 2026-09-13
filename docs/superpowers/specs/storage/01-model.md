@@ -23,6 +23,27 @@ concesion
 
 One `concesión` is one award. No lot concept.
 
+> **The `-> entidad` arrows are references, not declared foreign keys** (unit 5, integration
+> task, 2026-09-13 — completing the O2 spec amendment, which had only reached
+> [03-entidades.md](03-entidades.md) and [ingestion/00-decisions.md](../ingestion/00-decisions.md)).
+> Two reasons, and only the second is new:
+>
+> 1. A FK inverts the write order. `l1.guardar_concesiones` writes `concesion` knowing
+>    nothing about entities; with the FK, L1 would stop being writable until a dimension
+>    **derived from L1** were populated — which makes a derived table a precondition of the
+>    table it derives from (`PLAN.md` D4). Measured — by the schema task, against a real
+>    Postgres 16 with migrations 0001-0008 applied, and written up with its breakdown in
+>    `migraciones/0008_entidades.sql`: adding a `UNIQUE (nif)` and the FK takes `pytest -m db`
+>    from 506 green to **111 failures**, all of them `concesion` rows inserted by tests that
+>    know nothing about entities.
+> 2. Since the O2 amendment it is not even declarable as drawn. `entidad` is no longer keyed
+>    by `nif` alone — the no-NIF bucket is one entity per `idPersona` — so `nif_beneficiario`
+>    has no single-column unique target to point at.
+>
+> What replaces it is a test, not a hope: after projecting, every non-null `nif_beneficiario`
+> of a current `concesion` row has a row in `entidad`. Auditable, and without inverting the
+> dependency. The same applies to `lote.nif_adjudicatario` below.
+
 ## Contracts — BOE
 
 ```

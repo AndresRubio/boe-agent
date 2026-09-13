@@ -24,6 +24,18 @@ y tests/test_l1.py ya tengan versiones equivalentes: son ficheros de test,
 no una librería compartida, y una dependencia entre tandas de test podría
 romper ésta por un cambio pensado sólo para la otra.
 
+**Excepción, deliberada y única**: el escáner de imports de red
+(`nombres_de_red_importados`, de `tests/escaner_red.py`) sí se importa.
+No es "otro fichero de test" en el sentido de arriba -- es una librería
+sin tests propios ni dependencias fuera de la estándar, igual que
+`tests/migracion_texto.py` -- y la regla que calcula es una propiedad de
+aceptación que este fichero, `tests/test_entidades.py` y
+`tests/test_bdd_unidad_5.py` afirman por separado sobre el mismo hecho.
+Cuatro copias de esa regla, una de ellas sin corregir durante dos
+unidades (instancia #21 de `PROGRESS.md` §13), es justo el riesgo que el
+andamiaje de fixtures no corre: nadie afirma la misma fixture dos veces
+con la esperanza de que no diverjan.
+
 Ver PROGRESS.md §13 y .superpowers/sdd/unidad-4-l1/progress.md.
 """
 
@@ -38,6 +50,7 @@ import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
 import servidor_concesiones
+from escaner_red import nombres_de_red_importados
 
 from boe_agent import proyeccion
 from boe_agent import http as boe_http
@@ -242,55 +255,14 @@ class _EspiaSQL:
         return self.de_tipo("INSERT") + self.de_tipo("UPDATE") + self.de_tipo("DELETE")
 
 
-#: Los tres nombres que valen por "esto puede hablar con la red":
-#: `httpx` (el cliente del proyecto), `http` (tanto `boe_agent.http` como
-#: el `http.client` de la librería estándar) y `socket` (el transporte que
-#: hay debajo de los dos). `socket` y el prefijo `http.` los añade la
-#: revisión de aceptación: la primera versión de la regla prohibía sólo
-#: `{http, httpx}` por el ÚLTIMO segmento, así que `import socket` y
-#: `import http.client` -- cuyo último segmento es `client` -- pasaban el
-#: escáner de largo (los cazaba sólo el andamio de red del escenario @db).
-_SEGMENTOS_DE_RED = frozenset({"http", "httpx", "socket"})
-
-
-def _nombres_de_red_importados(codigo_fuente: str) -> list[str]:
-    """Los nombres importados en `codigo_fuente` cuyo primer o último
-    segmento es uno de `_SEGMENTOS_DE_RED`, en cualquier forma sintáctica.
-
-    Copia deliberada de `tests/test_proyeccion.py::_nombres_de_red_importados`
-    (misma lógica, mismo motivo para no importarla: ver el docstring del
-    módulo). **Hoy las dos copias divergen**: ésta prohíbe además `socket`
-    y el prefijo `http.`; la de `test_proyeccion.py` es la de la revisión
-    C-2 y pertenece a otra ronda de arreglo. La divergencia es en el
-    sentido seguro -- ésta marca un superconjunto de lo que marca
-    aquélla -- y el escenario que corre contra el módulo real sigue en
-    verde con las dos.
-
-    Revisión, C-2: comparar el nombre completo contra
-    `("httpx", "boe_agent.http")` deja pasar `from boe_agent import http`
-    (`nodo.module` vale `"boe_agent"`, el paquete) y cualquier import
-    relativo. Mirar los segmentos de los extremos acierta en las siete
-    formas sin tener que resolver relativos contra el paquete del
-    fichero: el último segmento caza `boe_agent.http`, y el primero
-    `http.client`."""
-    import ast
-
-    arbol = ast.parse(codigo_fuente)
-    candidatos: set[str] = set()
-    for nodo in ast.walk(arbol):
-        if isinstance(nodo, ast.Import):
-            candidatos.update(alias.name for alias in nodo.names)
-        elif isinstance(nodo, ast.ImportFrom):
-            if nodo.module:
-                candidatos.add(nodo.module)
-            candidatos.update(alias.name for alias in nodo.names)
-
-    def _es_de_red(nombre: str) -> bool:
-        segmentos = nombre.split(".")
-        return bool(_SEGMENTOS_DE_RED & {segmentos[0], segmentos[-1]})
-
-    return sorted(nombre for nombre in candidatos if _es_de_red(nombre))
-
+# El escáner de imports de red ya no vive aquí. Esta misma revisión de
+# aceptación lo escribió por segunda vez -- ensanchando a `socket` y al
+# prefijo `http.` -- en vez de corregir la primera versión, la de
+# tests/test_proyeccion.py, que se quedó por detrás durante dos unidades
+# (instancia #21 de PROGRESS.md §13). La limpieza de la unidad 5 consolidó
+# esa copia y las otras dos que la unidad 5 añadió (test_entidades.py,
+# test_bdd_unidad_5.py) en tests/escaner_red.py; nombres_de_red_importados
+# se importa de ahí.
 
 # ---------------------------------------------------------------------------
 # unidad-4-una-correccion-deja-historial.feature (@db)
@@ -542,7 +514,7 @@ def _dado_fuente_del_modulo():
 
 @when("it is scanned for an import of the network client")
 def _escanea_importaciones(contexto_red):
-    contexto_red["colados"] = _nombres_de_red_importados(contexto_red["codigo"])
+    contexto_red["colados"] = nombres_de_red_importados(contexto_red["codigo"])
 
 
 @then("a network import is detected")

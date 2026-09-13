@@ -1011,6 +1011,7 @@ class TestCompletitudRestricciones:
             "concesion_vigencia_coherente",
             "concesion_importes_no_negativos",
             "concesion_bandera_coherente",
+            "concesion_id_persona_positivo",
             "concesion_cod_concesion_no_vacio",
             "concesion_beneficiario_no_vacio",
             "concesion_instrumento_raw_no_vacio",

@@ -21,6 +21,8 @@ from typing import get_args, get_type_hints
 
 import pytest
 
+from migracion_texto import sin_comentarios
+
 from boe_agent.errores import ErrorIngesta
 from boe_agent.fuentes.bdns import es_persona_fisica
 from boe_agent.parseo.concesiones import (
@@ -110,7 +112,16 @@ def _valores_de_invariante_en_migracion(sql: str) -> frozenset[str]:
     `cuarentena`, misma migración): el conjunto cerrado de valores que
     Postgres acepta en `cuarentena.invariante`. Localiza el bloque
     contando paréntesis -- igual que `_columnas_de_tabla` -- y extrae las
-    cadenas entre comillas simples de dentro."""
+    cadenas entre comillas simples de dentro.
+
+    Unidad 5, ronda de arreglo 1 (C1): el SQL pasa antes por
+    `migracion_texto.sin_comentarios`. Estas tres ataduras leían el texto
+    crudo, igual que las de `test_mascara.py`/`test_nif.py`, así que un
+    comentario que citase uno de los valores del conjunto cerrado -- o una
+    columna -- se contaba como si fuera esquema. Hoy ninguna migración lo
+    hace; el arreglo es para que siga sin importar mañana, y para que la
+    lógica viva en un solo sitio."""
+    sql = sin_comentarios(sql)
     marca = "CONSTRAINT cuarentena_invariante_valido"
     inicio = sql.index(marca)
     inicio_parentesis = sql.index("(", inicio)
@@ -142,7 +153,28 @@ def _columnas_con_nulabilidad(sql: str, tabla: str) -> dict[str, bool]:
 
     Revisión, Q-5: la atadura con la migración comparaba sólo nombres; el
     docstring de `Concesion` promete que ata también la nulabilidad. Esta
-    función es la pieza que faltaba para que esa promesa sea cierta."""
+    función es la pieza que faltaba para que esa promesa sea cierta.
+
+    Unidad 5, ronda de arreglo 2 (Menor 1): el SQL pasa primero por
+    `migracion_texto.sin_comentarios`. El recorte por CONTEO DE PARÉNTESIS
+    se hacía sobre el texto crudo, y eso lo rompía en las dos direcciones,
+    las dos medidas sobre `0007` real:
+
+      - **falso rojo**: un comentario que cita la cabecera de la tabla
+        (`-- ... CREATE TABLE concesion ( ... )`) secuestra el `index` y la
+        atadura pasa de 27 columnas a **0**;
+      - **falso verde**: un paréntesis de cierre suelto en prosa normal
+        (`-- Nota: ver el apartado c) de 05-scope-rules.md.`) cierra el
+        recuento antes de tiempo, la atadura pasa a 19 columnas y las 8
+        que van detrás -- `tiene_proyecto` entre ellas -- **desaparecen sin
+        que nada se ponga rojo**.
+
+    Es la misma vulnerabilidad que el Crítico de la unidad 5 (un
+    comentario derrota una guarda de texto), y era el cuarto gemelo que la
+    consolidación de `migracion_texto` había dejado fuera. El `split("--")`
+    por línea de más abajo se conserva: ya no hace falta para esto, pero
+    sigue siendo cierto lo que dice y no cuesta nada."""
+    sql = sin_comentarios(sql)
     inicio = sql.index(f"CREATE TABLE {tabla} (")
     inicio_parentesis = sql.index("(", inicio)
     profundidad = 0
@@ -423,17 +455,30 @@ class TestNif:
         assert resultado.beneficiario_raw == "ASOCIACION SIN NIF RECONOCIBLE EN CABEZA"
 
     def test_nif_mal_digito_de_control_no_se_valida_y_se_acepta(self):
-        # DNI con letra de control con toda seguridad incorrecta: no se
+        # DNI con letra de control demostrablemente incorrecta: no se
         # rechaza por eso -- el brief prohíbe validar el dígito/letra de
         # control, porque sigue siendo la clave que publicó la fuente.
+        #
+        # Ronda de arreglo 1, M-1: este test usaba "12345678Z", y esa letra
+        # es la CORRECTA (algoritmo oficial: posición `numero % 23` en la
+        # cadena de 23 letras de abajo -- para 12345678 da Z), así que no
+        # demostraba nada: un `_extraer_nif` que sí validase el dígito de
+        # control habría aceptado ese valor igual. El cálculo va en el
+        # propio test para que quede demostrado, no afirmado.
+        letra_correcta = "TRWAGMYFPDXBNJZSQVHLCKE"[12345678 % 23]
+        assert letra_correcta == "Z"
+        letra_incorrecta = "A"
+        assert letra_incorrecta != letra_correcta
+
         instrumentos = _instrumentos()
         registro = _plantilla()
-        registro["beneficiario"] = "12345678Z NOMBRE CUALQUIERA SL"
+        nif_mal_calculado = f"12345678{letra_incorrecta}"
+        registro["beneficiario"] = f"{nif_mal_calculado} NOMBRE CUALQUIERA SL"
 
         resultado = parsear(registro, instrumentos=instrumentos)
 
         assert isinstance(resultado, Concesion)
-        assert resultado.nif_beneficiario == "12345678Z"
+        assert resultado.nif_beneficiario == nif_mal_calculado
 
 
 class TestExtraccionDeNifParametrizada:
@@ -2115,3 +2160,55 @@ class TestPurezaEstructural:
         )
         cargados = resultado.stdout.strip()
         assert cargados == "", f"módulos prohibidos cargados transitivamente: {cargados}"
+
+
+class TestElRecorteDeColumnasNoSeDejaEnganarPorUnComentario:
+    """Unidad 5, ronda de arreglo 2 (Menor 1). `_columnas_con_nulabilidad`
+    localiza el `CREATE TABLE` y recorta el bloque **contando
+    paréntesis**. Hasta este arreglo lo hacía sobre el texto crudo, y eso
+    lo rompía en las dos direcciones -- las dos medidas sobre
+    `0007_l1_concesiones.sql` real, no inventadas:
+
+    - **falso rojo**: un comentario que cita la cabecera de la tabla
+      secuestra el `index` y la atadura pasa de 27 columnas a 0;
+    - **falso verde**: un paréntesis de cierre suelto en prosa normal
+      cierra el recuento antes de tiempo, la atadura pasa a 19 columnas y
+      las 8 que van detrás desaparecen **sin que nada se ponga rojo**.
+
+    Es la misma forma que el Crítico de la unidad 5 -- un comentario
+    derrota una guarda de texto -- y era el cuarto gemelo que la
+    consolidación de `migracion_texto` había dejado fuera.
+
+    Estos tests no tocan ninguna migración: construyen el SQL aquí, con
+    las dos trampas, y le preguntan a la función."""
+
+    _TABLA = (
+        "CREATE TABLE ejemplo (\n"
+        "  primera   text    NOT NULL,\n"
+        "  segunda   integer,\n"
+        "  tercera   boolean NOT NULL,\n"
+        "  CONSTRAINT ejemplo_primera_no_vacia CHECK (primera <> '')\n"
+        ");\n"
+    )
+
+    def test_las_tres_columnas_sin_trampa(self):
+        assert _columnas_de_tabla(self._TABLA, "ejemplo") == {
+            "primera",
+            "segunda",
+            "tercera",
+        }
+
+    def test_un_comentario_que_cita_la_cabecera_no_secuestra_el_recorte(self):
+        sql = "-- Ojo: aquí se define CREATE TABLE ejemplo ( ... )\n" + self._TABLA
+        assert _columnas_de_tabla(sql, "ejemplo") == {"primera", "segunda", "tercera"}
+
+    def test_un_parentesis_suelto_en_prosa_no_cierra_el_bloque_antes_de_tiempo(self):
+        """La dirección peligrosa: ésta no hace ruido. Sin el arreglo,
+        `tercera` desaparece de la atadura y la migración podría perder
+        esa columna sin que ningún test lo viera."""
+        sql = self._TABLA.replace(
+            "  tercera   boolean NOT NULL,",
+            "  -- Nota: ver el apartado c) de 05-scope-rules.md.\n"
+            "  tercera   boolean NOT NULL,",
+        )
+        assert _columnas_de_tabla(sql, "ejemplo") == {"primera", "segunda", "tercera"}

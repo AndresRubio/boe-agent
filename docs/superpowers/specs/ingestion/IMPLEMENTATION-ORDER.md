@@ -48,7 +48,23 @@ Spec: [06](06-validation.md) · [07](07-layers.md)
 
 ### 5. Entity dimension
 NIF extraction, unidentified bucket, UTE flag, raw name retention.
-**Done when:** `Q2866001G` resolves to one entity across all 42 name variants; unattributed share is computable.
+**Done when:** `Q2866001G` resolves to exactly one entity across **all observed name
+variants, however many there are** — not a fixed count; unattributed share is computable;
+**and the `nif IS NOT NULL AND forma_juridica IS NULL` population is counted and published
+with its denominator**, as owner decision O1.3 requires (`PLAN.md` §O1, as amended by
+integration I-6 to the K/L/M superset). *(That last clause was added 2026-09-13, branch
+review m-14: this criterion and `../storage/IMPLEMENTATION-ORDER.md` §S4 both said only
+"unattributed share is computable/queryable", so the quota O1.3 makes mandatory —
+implemented and printed by `db/entidades.py` — could have been removed with both gates
+still green.)*
+
+*(The variant count is a property of a moving window, not of the entity — do not restate it
+as a number in a test. Measured 2026-09-13, full history via `nifCif=Q2866001G`: 5,867
+records, 2022-01-01 -> 2026-09-10, **133** distinct spellings, one `idPersona`. The earlier
+"42 variants" was correct as a 2026-YTD figure — it still is, today: 375 records, still
+exactly 42 — but 42 was never a property of `Q2866001G`, only of that window. A test
+asserting "42" against the live source goes red on its own as the window moves; the same
+assertion against a fixture only checks the fixture's size. See `08-measurements.md`.)*
 Spec: [05](05-scope-rules.md)
 
 ### 6. 2025 BDNS backfill

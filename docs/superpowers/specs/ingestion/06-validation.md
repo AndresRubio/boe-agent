@@ -29,7 +29,7 @@ Violation means **quarantine**, never best-effort admission.
 Every filter parameter, every run: **a bogus value must return 0, and a valid value must return strictly less than the unfiltered baseline.**
 
 - `finalidad=999` -> 0 — passes
-- `grandesbeneficiarios?ejercicio=2026` vs `=2025` -> both 148,763, identical to unfiltered — **fails**
+- `grandesbeneficiarios?ejercicio=2026` vs `=2025` -> both **148,916**, identical to unfiltered — **fails** (re-measured 2026-09-13; this line recorded **148,763** until then, the count measured 2026-09-11 — the total grows, and `ejercicio` still does not filter it. The verdict of the differential test does not change; the figure does. See `02-api-bdns.md` and `08-measurements.md`, which were annotated on the branch while this copy was missed.)
 
 This is the only mechanism that catches a filter silently ceasing to filter.
 
