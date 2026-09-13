@@ -73,7 +73,7 @@ date or it is wrong the week after.
 **A day that shrinks is a case nobody has decided.** L0 is append-only, so records the
 source has withdrawn stay in our tables; whether that is a withdrawal to represent, a
 correction to ignore, or a contradiction to escalate is an open owner decision
-(`.superpowers/sdd/unidad-6-backfill/_medido.md` D6-3). At 365 days, with December
+(`PROGRESS.md` §14b, D6-3). At 365 days, with December
 losing 4,105 in two days, it will happen.
 
 ## Pagination

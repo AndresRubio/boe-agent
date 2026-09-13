@@ -175,7 +175,7 @@ which is an optional parameter.** Three consequences worth having in front of yo
 Open decisions this raises, none of them taken: whether `exige_advertencia` should stop
 being optional for enveloped endpoints, whether a body carrying `codigo: ERR_*` deserves
 its own rung and its own exception, and whether this is worth retrying at 60 s a go at
-all (`.superpowers/sdd/unidad-6-backfill/_medido.md` D6-6).
+all (`PROGRESS.md` §14b, D6-6).
 
 **How that body was read.** The project's client raised `RespuestaInvalida` without
 showing it. To describe the failure mode, **one** request was made with `httpx` directly,

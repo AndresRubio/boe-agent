@@ -1763,11 +1763,22 @@ it — and breaks in the two directions described above.
   dimension moved underneath it" — both are honestly "we changed it, not the
   source," but they are not the same event, and nothing in this unit's schema
   distinguishes them.
-- `l1.vigentes()` loads the whole window into memory (134,226 rows on the
-  worst measured day). Decided: not paginated — only tests call it today, and
-  the production path (`guardar_concesiones`) is already O(window) regardless.
-- **The slow `DataError` path has no cap.** One bad row in a batch of 134,226
-  reinserts all 134,226, one savepoint each. Rare, correct, unmeasured.
+- `l1.vigentes()` loads the whole window into memory (**4,596** rows on the
+  worst measured day — 2025-11-03, via `l0.cobertura`). Decided: not paginated
+  — only tests call it today, and the production path (`guardar_concesiones`)
+  is already O(window) regardless.
+- **The slow `DataError` path has no cap.** One bad row in a batch of **4,596**
+  reinserts all of them, one savepoint each. Rare, correct, unmeasured.
+
+  *(These three figures said **134,226** and called it "the worst measured day"
+  until 2026-09-14. It was never a measurement of L0 — it was the day's
+  non-`finalidad=15` remainder, which assumed everything outside the transport
+  subsidy is an organisation. Unit 6 paged both mega-days end to end: 2025-11-03
+  yields **4,596** received and **4,446** current L1 rows, 2025-12-01 **4,291**.
+  The intermediate correction, ~30,000 at 1.385%, was also wrong — it sampled
+  pages 0 and 100, and **276 of its 277 organisations were on page 0**, a bias
+  printed in the table beside it and never applied. Three published values, two
+  of them wrong, before anyone paged a whole day.)*
 - **No index on `fecha_concesion`**, and the tombstone step scans the whole
   append-only history on every projection, on a table that never stops
   growing. Needs a new migration; `0007` is already frozen.
@@ -2105,6 +2116,109 @@ failure mode this repository's phase-1 post-mortem identified:
    decision (`PLAN.md` D4) and now also because `entidad` is no longer keyed by
    `nif` alone. A test replaces it after projection exists. The spec drawings in
    `storage/01-model.md` now say so.
+
+---
+
+## 14b. Unit 6 — decisions, taken and open. **Versioned on purpose**
+
+This section exists because the documentation review of 2026-09-14 found **sixteen
+citations from versioned files** (`docs/`, `src/`, `tests/`, `migraciones/`) into
+`.superpowers/sdd/...`, **which is in `.gitignore`**. Anyone who clones this repository
+gets specs and migration comments pointing at decision IDs they cannot read. The working
+notes may stay ignored; **the decisions may not.** New citations go here.
+
+### Taken by the owner, 2026-09-13 — not reopened without him
+
+- **O6-1 — the `concesion (fecha_concesion)` index folds into `0007`.** Taken while
+  `0007` was still applied to no database, which is the only window in which it was free.
+  Shape chosen by `EXPLAIN (ANALYZE, BUFFERS)` over 985,755 rows: the median window goes
+  from 72.5 ms / 54,735 pages to 1.17 ms / 51. The deferral that preceded it rested on a
+  `Seq Scan` measured over **2,739** rows and travelled without that denominator.
+- **O6-2 — the unit builds everything; the owner launches the year.** Measured cost of
+  2025: ~2,400–2,700 requests, ~4 h wall clock, ~14 GB, plus ~65–73 min of local work
+  the first budget omitted. Nothing touches the persistent database without him, so
+  `0007` and `0008` close this unit still applied to no database — **verified before and
+  after the load test: six migrations, and `concesion`/`entidad` do not exist.**
+
+### Resolved by measurement during the unit
+
+- **D6-1 — the done-when named the wrong mega-day.** `2025-11-03` = **2,199,126** beats
+  `2025-12-01` = 2,147,632. The second figure is exact, which is why it survived. Fixed.
+- **D6-2 — the reconciliation criterion must name its column.** `ayudaEquivalente`
+  reconciles 19/19 entity-year cells; `importe` only 17/19. Fixed.
+- **D6-4 — `pageSize` is not a free parameter.** Cost tracks **offset**, not page size:
+  11–14 s per request past ~400,000 offset. The mega-day is ~41 min at 10,000 and ~35 h
+  at 200.
+- **D6-8 — the published L1 volume was wrong, three times over.** 134,226 (never a
+  measurement), then ~30,000 at 1.385% (sampled from pages 0 and 100, **276 of its 277
+  organisations on page 0**, a bias printed beside it and never applied). Paged end to
+  end: **4,596 received and 4,446 current rows for 2025-11-03; 4,291 for 2025-12-01** —
+  **0.20%**, not 1.385%.
+
+### Taken by the coordinator
+
+- **D6-10 — `aplicar()` gets no "allow new migrations" flag.** *(Numbered 10 because
+  this section found a collision: the measurement notes already used D6-1.)* C-44 was not
+  a bad decision but an unmade one — the line was copy-pasted five times until a mode
+  appeared that should not have had it. A flag copy-pastes just as well and **looks**
+  deliberate, which is worse. What replaces it is the explicit asymmetry plus
+  `exigir_tablas`. Reopens if the project reaches three or four read-only modes.
+
+### Open — the owner's, and nobody should take them in passing
+
+- **D6-3 — what it means when the source *withdraws* a record it already published.**
+  L0 is append-only, so withdrawn records stay. Is that a withdrawal to represent, a
+  correction to ignore, or a contradiction to escalate? December lost 4,105 records in
+  two days; over 365 days it will happen.
+- **D6-5 — a four-hour run needs retry granularity.** Three days are 48% of the clock.
+  Partly addressed by resumption, which now restarts from a control page rather than
+  page 0 — but **resumption cannot absorb `PaginacionIncompleta`**: `_control_coincide`
+  compares the declared total first and gives up, so source drift still costs a whole day.
+- **D6-6 — the fifth failure mode costs 60 s and is retried three times.** HTTP 200 with
+  valid JSON `{"codigo":"ERR_MANTENIMIENTO_BBDD",...}`, stopped only by `exige_advertencia`,
+  which is **optional**. Should it stop being optional for enveloped endpoints? Should an
+  `ERR_*` body get its own rung and exception? Is it worth retrying at 60 s a go?
+- **D6-7 — the mega-day fixture is 1.57 GB and cannot be committed.** Which cut, and
+  how the natural persons in it are fabricated. The measuring task deliberately declined
+  to choose: picking it from inside a measurement would have taken the decision silently.
+- **D6-9 — 150 quarantined rows with valid NIFs and none natural-person-shaped**,
+  rejected by `CHECK (beneficiario_raw NOT LIKE '%*%')`: 3.264% of the biggest day's
+  organisations, €195,964.71 of €115,056,660.20. **The first time that branch has ever
+  had population.** `0007` and `0008` both still say this check "does not cost a single
+  false rejection", and both are still editable.
+
+  **Characterised 2026-09-14 so the decision can be informed** (live probe over
+  `grandesbeneficiarios`: 148,916 names, 15 pages, 1.0 s pacing): **44 carry an asterisk,
+  0 carry an initial mask, and 44/44 have a corporate-form NIF.**
+  - **Partial masking is ruled out**, not merely unobserved: BDNS's mask always falls on
+    the first token, and **0 of 148,916** names do that here.
+  - At least two distinct populations: **fixed-width truncation** (names of exactly 40
+    characters whose 40th is `*`; 28 of 44 end in one) and **annotation on local-corporation
+    names** (`P` NIFs, ending in space-asterisk, lengths 23–25 — not truncation).
+  - The 150 are **concentrated**, not spread: 0 of 2,739 organisations on 2025-11-20
+    against 150 of 4,596 on 2025-11-03. Uniformity would put that at p ≈ e⁻⁸⁹.
+  - Still unmeasured, and answerable with the same 15 requests: the length distribution
+    that would separate the two populations cleanly.
+
+### Seams found by the branch review, 2026-09-14
+
+- **CRITICAL — the reconciliation and the quarantine do not know each other.**
+  `conciliacion.py` never names `cuarentena`; `totales_de_l1` sums only `concesion`, and
+  `exigir_tablas` does not even require the quarantine table to exist. D6-9 is the first
+  population that forces them to meet: **those 150 rows' entities will report as
+  `DISCREPA` in the year's reconciliation, with no line saying the cause is our table
+  rather than BDNS.** None of the three tasks involved could see it — the branch had no
+  population when the reconciliation was written. A report that blames the source for our
+  own omission is the house defect wearing its best suit.
+- **SERIOUS — the year's request path has no pacing at any layer.** The only `time.sleep`
+  on a happy path in all of `src/` is `bdns.py:340`, reached by ~15 requests; `http.py`
+  sleeps only in retry backoff. The year is 2,024–2,297 pages **plus 365 `contar_dia`
+  probes**, all at 0 s. Its home is `http.Cliente` — the one file no task could touch,
+  so the gap is the sum of several individually correct abstentions.
+- **SERIOUS — the emptying gap, measured.** 4,573 quarantined of 4,596 (**99.4996%**)
+  passes `UMBRAL_CUARENTENA = 0.995`; 23 rows get written and the other three guards are
+  inert on a virgin table. Not the threshold's fault — it is well argued — but there is
+  **no range-level quarantine quota with a denominator**.
 
 ---
 

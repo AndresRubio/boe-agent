@@ -1,8 +1,11 @@
 Feature: Coverage is reconciled, or no figure is published
   The governing property of this project is that **every published figure
   can state its own coverage**: "de los 2.147.632 registros del
-  2025-12-01, 2.013.406 eran beneficiarios personas físicas excluidos por
-  alcance" (docs/superpowers/specs/ingestion/05-scope-rules.md). A window
+  2025-12-01, 2.143.341 eran beneficiarios personas físicas excluidos por
+  alcance" (docs/superpowers/specs/ingestion/05-scope-rules.md). Esa cifra
+  decia 2.013.406 hasta la unidad 6, que pagino el dia entero: 2.013.406 es
+  el conteo de finalidad=15, no lo que descarta la regla de alcance, que
+  tira todo beneficiario que empiece por asterisco en todas las finalidades. A window
   that does not reconcile against the universe the source itself declared
   is precisely a window whose coverage cannot be stated, so 'cobertura'
   refuses -- CoberturaIrreconciliable -- instead of returning the sum of

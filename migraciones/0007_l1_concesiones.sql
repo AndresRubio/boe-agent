@@ -420,6 +420,24 @@ CREATE UNIQUE INDEX concesion_id_actual_idx ON concesion (id) WHERE valid_to IS 
 -- reloj porque allí manda el `id <> ALL(...)` sobre la lista entera de ids
 -- vistos y no el barrido, pero aun así lee 4,4 veces menos.
 --
+-- AVISO SOBRE LA FILA «mega» DE ESA TABLA, escrito antes de que este fichero
+-- se congele (2026-09-14). Sus 219.912 filas son una población FABRICADA a
+-- partir de una extrapolación que la propia unidad 6 desmintió después: se
+-- supuso que del mega-día sobrevivirían ~10 % de 2,2 M. La prueba de carga
+-- paginó el día entero contra la fuente y son **4.446 filas vigentes**
+-- (4.596 recibidas), o sea **0,20 %**, no el 4,38 % ni el 10 %. Remedido
+-- sobre `concesion` real, el paso de lápidas tarda **52,8 ms** con los 4.398
+-- ids reales y 63.842 ms con 219.912.
+--
+-- Qué cambia y qué no: **la decisión de crear este índice no cambia** -- la
+-- sostiene el día mediano, que es 364 de los 365 casos, y ese número se midió
+-- sobre una población con la forma real del año. Lo que es falso es la frase
+-- de arriba «en el mega-día manda el `id <> ALL`»: es cierta para 219.912 ids
+-- e irrelevante para 4.398. Se deja escrita y corregida en vez de borrada,
+-- porque es el defecto de la casa dentro de un comentario -- un argumento
+-- correcto sobre la población equivocada -- y este fichero va a congelarse
+-- con él dentro en cuanto alguien aplique una migración.
+--
 -- Y POR QUÉ ESTA FORMA Y NO OTRA, medidas las cuatro sobre esa población:
 --
 --   * `(fecha_concesion, id)`: 30 MB frente a 5,1 MB y no mejora nada --
