@@ -47,6 +47,16 @@ Qué se anota de cada día, en la `accion` del libro:
 Este módulo depende de que `db.conteos` ofrezca las cinco acciones y el
 parámetro `error_accion`.
 
+**Y la sexta situación, que no es una `accion` porque no hay fila donde
+escribirla: el día que nunca se intentó.** El libro la representa por
+ausencia -- ninguna fila --, y hasta la unidad 6 nadie preguntaba por
+ella: `barrer` informaba de lo que su bucle había hecho, no del rango, de
+modo que un backfill muerto en el día 200 y relanzado sobre los 165
+restantes salía con código 0 sin que nada dijera nada de los otros 200.
+`completitud_del_rango` es la consulta que contesta esa pregunta sobre un
+calendario explícito, y `_motivos_de_salida` la que la convierte en un
+código de salida.
+
 **Qué garantiza este barrido, y qué no** -- dicho aquí porque es lo que
 la unidad 4 va a dar por sabido. Garantiza que, para cada ventana del
 rango barrido, L0 está al día en el **número** de registros que la fuente
@@ -440,6 +450,270 @@ def _resolver_dia(
     return ResultadoDia(ventana, accion, resumen["total_elements"], None)
 
 
+#: Las acciones del libro que AFIRMAN que el día quedó traído. Son
+#: exactamente las que `completitud_del_rango` no se cree sin
+#: preguntárselo a L0.
+_ACCIONES_QUE_AFIRMAN_COBERTURA = frozenset(
+    {conteos.ACCION_INGERIDA, conteos.ACCION_REPAGINADA, conteos.ACCION_SIN_CAMBIOS}
+)
+
+
+def _tramos(ventanas: list[str]) -> list[tuple[str, str]]:
+    """Agrupa una lista **ordenada** de días ISO en tramos contiguos.
+
+    A 365 días, una lista suelta de 200 fechas es ilegible y una truncada
+    es una mentira -- y truncar el parte de lo que falta es precisamente
+    el defecto que esta tarea existe para cerrar. Los tramos son la lista
+    entera, comprimida a lo que un operador vuelve a pasarle al barrido
+    tal cual: `[("2025-01-01", "2025-07-19")]`.
+
+    La contigüidad se decide por aritmética de `date`, no comparando
+    cadenas: el 31 de enero y el 1 de febrero son contiguos y sus dos
+    cadenas no se parecen en nada."""
+    tramos: list[tuple[str, str]] = []
+    for ventana in ventanas:
+        actual = date.fromisoformat(ventana)
+        if tramos and date.fromisoformat(tramos[-1][1]) + timedelta(days=1) == actual:
+            tramos[-1] = (tramos[-1][0], ventana)
+        else:
+            tramos.append((ventana, ventana))
+    return tramos
+
+
+def completitud_del_rango(
+    conn: psycopg.Connection,
+    *,
+    desde: date,
+    hasta: date,
+    fuente: str = l0.FUENTE_BDNS,
+    endpoint: str = bdns.ENDPOINT_CONCESIONES,
+) -> dict:
+    """En qué estado está cada día de `[desde, hasta]`, sin ambigüedad y
+    **sin pedirle nada a la fuente**.
+
+    Es la consulta que el criterio "el año 2025 está completo" necesitaba
+    y que no existía en ningún sitio del repositorio: el libro distingue
+    los tres estados desde la migración `0006`, `_barrer_dia` clasifica
+    bien un día, y nadie preguntaba por un rango. Sin ella, relanzar el
+    backfill como `2025-07-20 2025-12-31` imprimía `{'dias': 165,
+    'fallos': 0}` y salía con 0 sin que nada dijera que los otros 200 días
+    del año no se han mirado nunca.
+
+    Cinco estados, y son una **partición** del calendario -- suman
+    exactamente `dias_pedidos`, comprobado en la propia función:
+
+    - `cubiertos`: el libro dice que el día se trajo (`ingerida`,
+      `repaginada` o `sin_cambios`) **y L0 puede declarar su cobertura**.
+    - `vacios`: el libro dice `vacia`. Un día que la fuente declara sin
+      registros es un hecho comprobado, no un agujero, y esta fila es el
+      único sitio del sistema donde puede constar.
+    - `fallidos`: el libro dice `fallo`.
+    - `nunca_intentados`: **el día no tiene ninguna fila en el libro**. Es
+      el modo de fallo dominante a 365 días y el que no tenía forma de
+      salir a la luz.
+    - `sin_respaldo_en_l0`: el libro AFIRMA que el día se trajo y
+      `l0.cobertura` se niega a declararlo. Son dos afirmaciones que no
+      pueden ser las dos ciertas, y creerse la del libro es publicar
+      cobertura sobre un agujero.
+
+    **Por qué la quinta rama existe y por qué la cifra no se satisface a
+    sí misma.** El encargo pedía cuatro estados y define "cubierto" como
+    *hay observación **y L0 la sostiene***. Fundir el caso en que L0 no la
+    sostiene dentro de "cubierto" sería construir exactamente la consulta
+    contra la que avisa el mapa de costuras: una que se cree el libro
+    porque el libro es lo que está leyendo. Por eso a los días que el
+    libro da por traídos se les pregunta a L0, uno a uno, con
+    `l0.cobertura` -- la misma línea base que usa `_barrer_dia`, nunca un
+    conteo copiado.
+
+    **Y por qué a `vacia` no se le pregunta a L0, que es una asimetría
+    deliberada.** El único escritor de `ACCION_VACIA` en todo el sistema
+    es `_barrer_dia`, y ya se niega a escribirlo cuando L0 sostiene
+    registros de ese día (anota `fallo` en su lugar): la contradicción
+    "vacío según el libro, con páginas según L0" está impedida en el
+    momento de escribir, no pendiente de detectarse al leer. "Cubierto",
+    en cambio, es una afirmación sobre el CONTENIDO de L0, que puede
+    dejar de ser cierta después de escrita -- y solo L0 puede confirmarla.
+
+    **El denominador es el calendario, no las filas.** `dias_pedidos` sale
+    de `dias_del_rango(desde, hasta)`, que además rechaza un rango
+    invertido: no hay forma de pedir un rango de cero días y recibir
+    "completo". Sobre un libro vacío, un año da `nunca_intentados: 365` y
+    `completo: False`; sobre un libro con 365 filas `vacia`, da `vacios:
+    365` y `completo: True`. Las dos situaciones tienen `cubiertos: 0`, y
+    solo una es completa: ahí está la diferencia entre el cero-por-vacío y
+    el cero-por-roto, y es estructural, no una convención.
+
+    `completo` es `nunca_intentados == fallidos == sin_respaldo_en_l0 ==
+    0`, o sea `cubiertos + vacios == dias_pedidos`.
+
+    **Coste, medido.** Una consulta al libro para todo el rango, más una
+    consulta a L0 por cada día que el libro da por traído. Sobre un año
+    entero (365 días) en una Postgres 16 de testcontainers:
+
+        reparto_del_rango, 365 días / 1.095 filas del libro    2,9 ms
+        completitud, 365 días `vacia` (0 consultas a L0)       2,0 ms
+        completitud, 365 días que afirman cobertura            98,2 ms
+          (o sea 365 consultas a L0, una por día)
+
+    La tercera cifra se midió con `l0_paginas` **vacía**, así que es el
+    coste de las 365 idas y vueltas, no el de resolver cobertura sobre un
+    L0 lleno: eso no está medido aquí y no se afirma. Aun así, el orden de
+    magnitud es irrelevante frente a un barrido de un año (365 peticiones
+    HTTP a BDNS, minutos), y la restricción 4 -- corregida el 2026-09-13 a
+    "traer datos es por día, contar puede ser por rango" -- permite
+    expresamente la consulta de rango. Esto además **no le pide nada a la
+    fuente** (restricción 13): preguntar por el año entero cuesta cero
+    peticiones a BDNS.
+
+    **La transacción es del llamante** (restricción 9): esta función lee y
+    no cierra nada, igual que `l0.cobertura`, que es de quien hereda la
+    deuda. Quien la llame fuera de `barrer` tiene que cerrar la
+    transacción de lectura que deja abierta."""
+    dias = dias_del_rango(desde, hasta)
+    ventanas = [dia.isoformat() for dia in dias]
+    reparto = conteos.reparto_del_rango(
+        conn, ventanas=ventanas, fuente=fuente, endpoint=endpoint
+    )
+
+    cubiertas: list[str] = []
+    vacias: list[str] = []
+    fallidas: list[str] = []
+    nunca: list[str] = []
+    sin_respaldo: list[str] = []
+
+    for ventana in ventanas:
+        accion = reparto[ventana]
+        if accion is None:
+            nunca.append(ventana)
+        elif accion == conteos.ACCION_VACIA:
+            vacias.append(ventana)
+        elif accion == conteos.ACCION_FALLO:
+            fallidas.append(ventana)
+        elif accion in _ACCIONES_QUE_AFIRMAN_COBERTURA:
+            try:
+                l0.cobertura(conn, ventana=ventana, fuente=fuente, endpoint=endpoint)
+            except l0.CoberturaIrreconciliable:
+                sin_respaldo.append(ventana)
+            else:
+                cubiertas.append(ventana)
+        else:  # pragma: no cover - el conjunto de acciones es cerrado
+            # Explícito, como `_CONTADOR`: una acción nueva tiene que
+            # romper aquí en vez de desaparecer del reparto y hacer que
+            # las cinco ramas dejen de sumar el denominador en silencio.
+            raise ValueError(
+                f"la ventana {ventana!r} tiene la accion {accion!r}, que "
+                f"esta función no sabe clasificar"
+            )
+
+    resultado = {
+        "desde": desde.isoformat(),
+        "hasta": hasta.isoformat(),
+        "dias_pedidos": len(dias),
+        "cubiertos": len(cubiertas),
+        "vacios": len(vacias),
+        "fallidos": len(fallidas),
+        "nunca_intentados": len(nunca),
+        "sin_respaldo_en_l0": len(sin_respaldo),
+        "ventanas_fallidas": fallidas,
+        "ventanas_sin_respaldo_en_l0": sin_respaldo,
+        "tramos_nunca_intentados": _tramos(nunca),
+        "completo": not (nunca or fallidas or sin_respaldo),
+    }
+
+    # La partición, comprobada donde se construye. Si las cinco ramas
+    # dejaran de sumar el denominador, la cifra publicada tendría un
+    # agujero del tamaño de la diferencia -- y sería un agujero silencioso,
+    # que es la forma que tiene este defecto de sobrevivir.
+    repartidos = (
+        resultado["cubiertos"]
+        + resultado["vacios"]
+        + resultado["fallidos"]
+        + resultado["nunca_intentados"]
+        + resultado["sin_respaldo_en_l0"]
+    )
+    if repartidos != resultado["dias_pedidos"]:
+        raise ValueError(
+            f"el reparto de [{desde.isoformat()}, {hasta.isoformat()}] "
+            f"clasifica {repartidos} días de los {resultado['dias_pedidos']} "
+            f"del calendario: faltan {resultado['dias_pedidos'] - repartidos}"
+        )
+    return resultado
+
+
+def _motivos_de_salida(resumen: dict) -> list[str]:
+    """Por qué este barrido no puede salir con código 0. Vacía si puede.
+
+    Aparte de `_main` porque es la decisión, y una decisión de cuatro
+    ramas necesita que las cuatro tengan población en los tests -- una
+    rama a la que no llega población lo pasa todo sin existir.
+
+    Hasta esta tarea la única rama era `resumen["fallos"]`, y eso dejaba
+    salir con 0 al caso que más importa a 365 días: **el rango que quedó a
+    medias sin que fallara ningún día**. Un cron en verde sobre 200 días
+    que nadie ha mirado es el falso parte de salud que la restricción 6
+    prohíbe.
+
+    Los motivos llevan su denominador (restricción 5): "200 de 365", no
+    "200"."""
+    completitud = resumen["completitud"]
+    motivos: list[str] = []
+
+    if resumen["fallos"]:
+        motivos.append(
+            f"{resumen['fallos']} de {resumen['dias']} días fallaron: "
+            f"{', '.join(resumen['ventanas_con_fallo'])}"
+        )
+    if resumen["dias"] != resumen["dias_pedidos"]:
+        motivos.append(
+            f"el barrido recorrió {resumen['dias']} días de los "
+            f"{resumen['dias_pedidos']} del rango pedido"
+        )
+    if completitud["nunca_intentados"]:
+        tramos = ", ".join(
+            desde if desde == hasta else f"{desde}..{hasta}"
+            for desde, hasta in completitud["tramos_nunca_intentados"]
+        )
+        motivos.append(
+            f"{completitud['nunca_intentados']} de los "
+            f"{completitud['dias_pedidos']} días de "
+            f"[{completitud['desde']}, {completitud['hasta']}] no se han "
+            f"intentado nunca: {tramos}"
+        )
+    # Los días fallidos DEL RANGO, que no son los mismos que
+    # `resumen["fallos"]`: ése cuenta los que falló esta invocación, y
+    # éste incluye los que dejó fallidos una pasada anterior y ésta no ha
+    # vuelto a tocar. El rango no está completo por su culpa igual.
+    if completitud["fallidos"]:
+        motivos.append(
+            f"{completitud['fallidos']} de los "
+            f"{completitud['dias_pedidos']} días de "
+            f"[{completitud['desde']}, {completitud['hasta']}] constan "
+            f"fallidos en el libro: "
+            f"{', '.join(completitud['ventanas_fallidas'])}"
+        )
+    if completitud["sin_respaldo_en_l0"]:
+        motivos.append(
+            f"{completitud['sin_respaldo_en_l0']} de los "
+            f"{completitud['dias_pedidos']} días constan traídos en el "
+            f"libro y L0 no los sostiene: "
+            f"{', '.join(completitud['ventanas_sin_respaldo_en_l0'])}"
+        )
+    # Y la guarda de cierre: que `completo` sea falso y no haya ni un
+    # motivo sería un bug de esta función -- un código de salida cero
+    # sobre un rango que la consulta acaba de declarar incompleto, o sea
+    # el defecto entero de vuelta por la puerta de atrás. No se puede
+    # provocar con las cinco ramas de `completitud_del_rango` de hoy; está
+    # para que una rama nueva no se cuele en silencio.
+    if not completitud["completo"] and not motivos:
+        motivos.append(
+            f"el rango [{completitud['desde']}, {completitud['hasta']}] no "
+            f"está completo: {completitud['cubiertos']} cubiertos y "
+            f"{completitud['vacios']} vacíos de {completitud['dias_pedidos']}"
+        )
+    return motivos
+
+
 def barrer(
     conn: psycopg.Connection,
     cliente: Cliente,
@@ -456,6 +730,30 @@ def barrer(
     `ventanas_con_fallo`. `vacias` va aparte de `fallos` a propósito: un
     día vacío confirmado no es algo que haya salido mal y no hay nada que
     reintentar.
+
+    **Y describe el RANGO, no solo la invocación** (unidad 6, tarea 2).
+    Esos contadores los produce el propio bucle -- `resumen["dias"] += 1`
+    una vez por vuelta --, así que ninguno de ellos puede delatar que el
+    bucle haya cubierto menos días de los que se le pidieron: la cifra y
+    lo que la cifra vigila salen del mismo sitio. A eso se le añaden
+    cuatro claves que no dependen del bucle:
+
+    - `desde` / `hasta`: el rango, en ISO. `{'dias': 165}` a secas no dice
+      qué 165 días son.
+    - `dias_pedidos`: el denominador, contado sobre `dias_del_rango`
+      (restricción 5: toda cifra lleva su denominador).
+    - `completitud`: el reparto del rango **releído del libro y de L0**
+      cuando el bucle ha terminado -- ver `completitud_del_rango`. Es lo
+      único del resumen que puede contradecir a los contadores, y por eso
+      es lo único que sirve para decidir el código de salida.
+
+    Las claves viejas siguen donde estaban y con el mismo significado: lo
+    de arriba se añade, no sustituye.
+
+    Al terminar hace `conn.rollback()`: la lectura de completitud abre una
+    transacción y `barrer` exige recibir la conexión sin ninguna en curso,
+    así que dejarla abierta rompería el siguiente `barrer` sobre la misma
+    conexión. No descarta nada de nadie -- el último día ya confirmó.
 
     Secuencial, sin concurrencia, y medido: 30 sondas en 2,74 s (mediana
     31 ms), lo que pone el histórico entero (1.716 días) por debajo de
@@ -560,6 +858,21 @@ def barrer(
         if al_completar is not None:
             al_completar(resultado)
 
+    # El rango, y el denominador contado sobre el calendario en vez de
+    # sobre las vueltas del bucle: si el bucle dejara de cubrir su propio
+    # rango, `dias` y `dias_pedidos` se separarían y `_motivos_de_salida`
+    # lo convertiría en un código de salida distinto de cero.
+    resumen["desde"] = desde.isoformat()
+    resumen["hasta"] = hasta.isoformat()
+    resumen["dias_pedidos"] = len(dias)
+    # Releído del libro y de L0, no copiado de los contadores de arriba:
+    # una cifra que se comprueba a sí misma no comprueba nada.
+    resumen["completitud"] = completitud_del_rango(conn, desde=desde, hasta=hasta)
+    # La lectura de completitud deja una transacción abierta (la
+    # transacción es del llamante y ni `reparto_del_rango` ni
+    # `l0.cobertura` la cierran). `barrer` sí es dueña de la suya, y tiene
+    # que devolver la conexión como la exige a la entrada.
+    conn.rollback()
     return resumen
 
 
@@ -585,6 +898,30 @@ def _informar(resultado: ResultadoDia) -> None:
         )
 
 
+def _informar_completitud(completitud: dict) -> None:
+    """El parte del RANGO, con su denominador en cada línea.
+
+    Restricción 5: toda cifra publicada lleva su denominador y el nombre
+    de su población. "165" no es un resultado; "165 de 365 días de
+    [2025-01-01, 2025-12-31]" sí."""
+    total = completitud["dias_pedidos"]
+    print(
+        f"completitud de [{completitud['desde']}, {completitud['hasta']}] "
+        f"-- {total} días:"
+    )
+    for clave, nombre in (
+        ("cubiertos", "cubiertos (L0 los sostiene)"),
+        ("vacios", "vacíos confirmados por la fuente"),
+        ("fallidos", "fallidos"),
+        ("sin_respaldo_en_l0", "traídos según el libro y sin respaldo en L0"),
+        ("nunca_intentados", "NUNCA INTENTADOS (no hay fila en el libro)"),
+    ):
+        print(f"  {completitud[clave]:>6} de {total}  {nombre}")
+    for desde, hasta in completitud["tramos_nunca_intentados"]:
+        print(f"  sin intentar: {desde} .. {hasta}")
+    print(f"  completo: {completitud['completo']}")
+
+
 def _main() -> None:
     """Punto de entrada: aplica las migraciones pendientes y barre un
     rango de días contra la base configurada en BOE_AGENT_DSN.
@@ -595,32 +932,68 @@ def _main() -> None:
     a propósito -- no hay "ventana activa" implícita que el script
     adivine.
 
-    **Sale con código distinto de cero si algún día falló.** Es la mitad
-    operativa del criterio 3: un barrido que se traga el fallo de un día
-    y sale con 0 le dice a un cron que todo está en orden sobre un día
-    del que no se sabe nada. El detalle de cada fallo ya se ha impreso
-    según ocurría, y queda además en `conteos_dia`."""
-    if len(sys.argv) != 3:
-        raise SystemExit("uso: python -m boe_agent.barrido AAAA-MM-DD AAAA-MM-DD")
-    desde = date.fromisoformat(sys.argv[1])
-    hasta = date.fromisoformat(sys.argv[2])
+    **Y un segundo modo, `--completitud`, que no barre nada** (unidad 6,
+    tarea 2):
+
+        python -m boe_agent.barrido --completitud 2025-01-01 2025-12-31
+
+    Imprime en qué estado está cada día del rango según el libro y L0, y
+    sale con código distinto de cero si el rango no está completo. Cuesta
+    cero peticiones a BDNS (restricción 13), así que preguntarle por el
+    año entero es gratis para la fuente. Es lo que faltaba para que el
+    criterio "el año 2025 está completo" fuera comprobable: hasta ahora,
+    relanzar el backfill como `2025-07-20 2025-12-31` imprimía
+    `{'dias': 165, 'fallos': 0}` y salía con 0 sin que ningún artefacto
+    dijera que los otros 200 días del año no se habían mirado nunca.
+
+    **Sale con código distinto de cero si algún día falló, y también si el
+    rango quedó incompleto.** Lo primero es la mitad operativa del
+    criterio 3: un barrido que se traga el fallo de un día y sale con 0 le
+    dice a un cron que todo está en orden sobre un día del que no se sabe
+    nada. Lo segundo es la restricción 6 a escala de año: a 365 días el
+    modo de fallo dominante no es el día que falló sino **el día que no se
+    intentó**, y ése no lo cuenta `fallos`. Las dos decisiones viven en
+    `_motivos_de_salida`, aparte y con tests propios. El detalle de cada
+    fallo ya se ha impreso según ocurría, y queda además en
+    `conteos_dia`."""
+    modo_completitud = len(sys.argv) == 4 and sys.argv[1] == "--completitud"
+    if not modo_completitud and len(sys.argv) != 3:
+        raise SystemExit(
+            "uso: python -m boe_agent.barrido AAAA-MM-DD AAAA-MM-DD\n"
+            "     python -m boe_agent.barrido --completitud AAAA-MM-DD AAAA-MM-DD"
+        )
+    desde = date.fromisoformat(sys.argv[-2])
+    hasta = date.fromisoformat(sys.argv[-1])
 
     conn = conectar()
     try:
         aplicar(conn, DIRECTORIO_POR_DEFECTO)
-        with Cliente() as cliente:
-            resumen = barrer(
-                conn, cliente, desde=desde, hasta=hasta, al_completar=_informar
+        if modo_completitud:
+            completitud = completitud_del_rango(conn, desde=desde, hasta=hasta)
+            conn.rollback()
+            _informar_completitud(completitud)
+            motivos = _motivos_de_salida(
+                {
+                    "dias": completitud["dias_pedidos"],
+                    "dias_pedidos": completitud["dias_pedidos"],
+                    "fallos": 0,
+                    "ventanas_con_fallo": [],
+                    "completitud": completitud,
+                }
             )
-        print(resumen)
+        else:
+            with Cliente() as cliente:
+                resumen = barrer(
+                    conn, cliente, desde=desde, hasta=hasta, al_completar=_informar
+                )
+            print({c: v for c, v in resumen.items() if c != "completitud"})
+            _informar_completitud(resumen["completitud"])
+            motivos = _motivos_de_salida(resumen)
     finally:
         conn.close()
 
-    if resumen["fallos"]:
-        raise SystemExit(
-            f"{resumen['fallos']} de {resumen['dias']} días fallaron: "
-            f"{', '.join(resumen['ventanas_con_fallo'])}"
-        )
+    if motivos:
+        raise SystemExit("; ".join(motivos))
 
 
 if __name__ == "__main__":

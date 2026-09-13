@@ -1240,3 +1240,496 @@ class TestTrabajoSinConfirmarDelLlamante:
         conn.rollback()
         # Y no se hizo ni una petición: se rechaza en la puerta.
         assert fuente.peticiones == []
+
+
+# --------------------------------------------------------------------------
+# Unidad 6, tarea 2: la completitud de un rango.
+# --------------------------------------------------------------------------
+
+ENERO_1 = date(2025, 1, 1)
+DICIEMBRE_31 = date(2025, 12, 31)
+
+
+def _anotar(conn, ventana: str, accion: str, **extra) -> None:
+    """Escribe una fila del libro sin pasar por el barrido, y confirma.
+
+    Es la manera de dar población a `fallo` y a `vacia`, que en la base
+    persistente del proyecto no tienen ni una instancia real (cara 4 del
+    defecto de la casa)."""
+    conteos.registrar_observacion(conn, ventana=ventana, accion=accion, **extra)
+    conn.commit()
+
+
+def _completitud(conn, desde: date, hasta: date) -> dict:
+    """`completitud_del_rango` y el rollback de su transacción de lectura.
+
+    La transacción es del llamante (restricción 9), así que la función no
+    la cierra: en los tests la cierra esto, igual que `filas_l0`."""
+    resultado = barrido.completitud_del_rango(conn, desde=desde, hasta=hasta)
+    conn.rollback()
+    return resultado
+
+
+@pytest.mark.db
+class TestCompletitudDelRango:
+    """La consulta que faltaba: dado `[desde, hasta]`, en qué estado está
+    cada día. Es la costura §3 del mapa de la unidad 6.
+
+    La propiedad que estos tests vigilan, y es la única que importa: **la
+    cifra se ancla en el calendario pedido, no en las filas encontradas**.
+    Una consulta que contase los días que encontró diría "completo" sobre
+    un rango que nadie ha mirado -- el cero-por-roto leído como
+    cero-por-vacío, la cara 5 del defecto de la casa."""
+
+    def test_un_ano_sin_ninguna_fila_no_es_completo(self, conn):
+        """El cero-por-ROTO. 365 días, libro vacío: no es "nada que
+        informar", son 365 días que nadie ha mirado."""
+        resultado = _completitud(conn, ENERO_1, DICIEMBRE_31)
+
+        assert resultado["dias_pedidos"] == 365
+        assert resultado["nunca_intentados"] == 365
+        assert resultado["cubiertos"] == 0
+        assert resultado["completo"] is False
+
+    def test_un_ano_entero_de_dias_vacios_confirmados_si_es_completo(self, conn):
+        """El cero-por-VACÍO, y es el test hermano del de arriba: las dos
+        situaciones dan `cubiertos == 0`, y solo una de las dos es
+        completa. Si el reparto no distinguiera "sin fila" de "fila que
+        dice vacía", los dos tests no podrían pasar a la vez."""
+        for dia in dias_del_rango(ENERO_1, DICIEMBRE_31):
+            conteos.registrar_observacion(
+                conn,
+                ventana=dia.isoformat(),
+                accion=conteos.ACCION_VACIA,
+                error="la fuente declara 0 registros",
+            )
+        conn.commit()
+
+        resultado = _completitud(conn, ENERO_1, DICIEMBRE_31)
+
+        assert resultado["dias_pedidos"] == 365
+        assert resultado["vacios"] == 365
+        assert resultado["nunca_intentados"] == 0
+        assert resultado["cubiertos"] == 0
+        assert resultado["completo"] is True
+
+    def test_las_cinco_ramas_tienen_poblacion_y_suman_el_denominador(self, conn):
+        """Criterio C: las cuatro ramas del encargo más la quinta que el
+        cruce con L0 hace aparecer, todas con población real, y la suma
+        cuadrando contra el denominador.
+
+            2025-02-01  ingerida en el libro y sostenida por L0  -> cubierto
+            2025-02-02  vacia                                    -> vacio
+            2025-02-03  fallo                                    -> fallido
+            2025-02-04  sin fila ninguna                         -> nunca intentado
+            2025-02-05  sin_cambios en el libro, nada en L0      -> sin respaldo
+        """
+        cubierto = date(2025, 2, 1)
+        ingerir(conn, fuente_con([cubierto]), [cubierto], page_size=10)
+        _anotar(
+            conn,
+            cubierto.isoformat(),
+            conteos.ACCION_INGERIDA,
+            total_elements=5,
+        )
+        _anotar(
+            conn,
+            "2025-02-02",
+            conteos.ACCION_VACIA,
+            error="la fuente declara 0 registros",
+        )
+        _anotar(conn, "2025-02-03", conteos.ACCION_FALLO, error="la red se cayó")
+        # 2025-02-04 no se anota: es el día que nunca se intentó.
+        _anotar(
+            conn, "2025-02-05", conteos.ACCION_SIN_CAMBIOS, total_elements=5
+        )
+
+        resultado = _completitud(conn, cubierto, date(2025, 2, 5))
+
+        assert resultado["dias_pedidos"] == 5
+        assert resultado["cubiertos"] == 1
+        assert resultado["vacios"] == 1
+        assert resultado["fallidos"] == 1
+        assert resultado["nunca_intentados"] == 1
+        assert resultado["sin_respaldo_en_l0"] == 1
+        assert resultado["completo"] is False
+        assert resultado["ventanas_fallidas"] == ["2025-02-03"]
+        assert resultado["ventanas_sin_respaldo_en_l0"] == ["2025-02-05"]
+        assert resultado["tramos_nunca_intentados"] == [("2025-02-04", "2025-02-04")]
+        # El reparto es una PARTICIÓN del calendario: nada se cuenta dos
+        # veces y nada se queda fuera.
+        assert (
+            resultado["cubiertos"]
+            + resultado["vacios"]
+            + resultado["fallidos"]
+            + resultado["nunca_intentados"]
+            + resultado["sin_respaldo_en_l0"]
+        ) == resultado["dias_pedidos"]
+
+    def test_un_dia_que_el_libro_da_por_traido_pero_l0_no_sostiene_no_es_cubierto(
+        self, conn
+    ):
+        """El libro dice `sin_cambios` y L0 no tiene nada de ese día: son
+        dos afirmaciones que no pueden ser las dos ciertas, y creerse la
+        del libro es publicar cobertura sobre un agujero. Por eso la
+        consulta **le pregunta a L0** en vez de fiarse de la acción."""
+        _anotar(conn, "2025-04-10", conteos.ACCION_SIN_CAMBIOS, total_elements=5)
+
+        resultado = _completitud(conn, date(2025, 4, 10), date(2025, 4, 10))
+
+        assert resultado["cubiertos"] == 0
+        assert resultado["sin_respaldo_en_l0"] == 1
+        assert resultado["completo"] is False
+
+    def test_un_dia_ingerido_de_verdad_si_cuenta_como_cubierto(self, conn):
+        """Control positivo del test de arriba: la misma acción del libro,
+        pero con L0 sosteniéndola de verdad, sí es cobertura. Sin este
+        test, una consulta que nunca diera `cubierto` pasaría el anterior."""
+        dia = date(2025, 4, 11)
+        ingerir(conn, fuente_con([dia]), [dia], page_size=10)
+        _anotar(conn, dia.isoformat(), conteos.ACCION_INGERIDA, total_elements=5)
+
+        resultado = _completitud(conn, dia, dia)
+
+        assert resultado["cubiertos"] == 1
+        assert resultado["sin_respaldo_en_l0"] == 0
+        assert resultado["completo"] is True
+
+    def test_no_mira_los_dias_de_fuera_del_rango(self, conn):
+        """Un fallo de octubre no puede ensuciar el parte de marzo, ni un
+        día cubierto de octubre puede taparle un agujero."""
+        _anotar(conn, "2025-10-01", conteos.ACCION_FALLO, error="la red se cayó")
+        _anotar(
+            conn,
+            "2025-03-01",
+            conteos.ACCION_VACIA,
+            error="la fuente declara 0 registros",
+        )
+
+        resultado = _completitud(conn, date(2025, 3, 1), date(2025, 3, 1))
+
+        assert resultado["dias_pedidos"] == 1
+        assert resultado["fallidos"] == 0
+        assert resultado["completo"] is True
+
+    def test_los_dias_nunca_intentados_se_agrupan_en_tramos_contiguos(self, conn):
+        """A 365 días la lista suelta es ilegible y la truncada es una
+        mentira. Los tramos son la lista entera, comprimida: lo que un
+        operador vuelve a pasarle al barrido tal cual."""
+        for dia in ("2025-01-03", "2025-01-04", "2025-01-08"):
+            _anotar(
+                conn,
+                dia,
+                conteos.ACCION_VACIA,
+                error="la fuente declara 0 registros",
+            )
+
+        resultado = _completitud(conn, ENERO_1, date(2025, 1, 10))
+
+        assert resultado["tramos_nunca_intentados"] == [
+            ("2025-01-01", "2025-01-02"),
+            ("2025-01-05", "2025-01-07"),
+            ("2025-01-09", "2025-01-10"),
+        ]
+        assert resultado["nunca_intentados"] == 7
+
+    def test_un_rango_invertido_se_rechaza(self, conn):
+        """Hereda la guarda de `dias_del_rango`: un calendario vacío daría
+        "completo" sobre cero días mirados."""
+        with pytest.raises(ValueError):
+            barrido.completitud_del_rango(
+                conn, desde=DICIEMBRE_31, hasta=ENERO_1
+            )
+
+
+@pytest.mark.db
+class TestElResumenDescribeElRango:
+    """Criterio B: el resumen de `barrer` tiene que describir el RANGO, no
+    la invocación.
+
+    Hasta esta tarea, `dias` se construía sumando uno por vuelta del bucle
+    (`resumen["dias"] += 1`): una cifra que no puede delatar que el bucle
+    haya recorrido menos días de los que se le pidieron, porque es el
+    propio bucle quien la produce."""
+
+    def test_el_resumen_lleva_el_rango_y_su_denominador(self, conn):
+        with cliente_con(fuente_con(CUATRO_DIAS).handler) as cliente:
+            resumen = barrer(
+                conn, cliente, desde=ENERO_30, hasta=FEBRERO_2, page_size=10
+            )
+
+        assert resumen["desde"] == "2026-01-30"
+        assert resumen["hasta"] == "2026-02-02"
+        assert resumen["dias_pedidos"] == 4
+
+    def test_el_resumen_lleva_la_completitud_leida_del_libro(self, conn):
+        """Y no copiada de los contadores: el día que falló aparece como
+        fallido porque su fila del libro lo dice, no porque el bucle lo
+        contase."""
+
+        def alterar(peticion, cuerpo):
+            if peticion.ventana == "2026-01-31" and peticion.page_size == 1:
+                raise httpx.ConnectError("la red se cayó")
+            return cuerpo
+
+        fuente = FuenteFalsa(
+            {d.isoformat(): registros(d, 5) for d in CUATRO_DIAS}, alterar=alterar
+        )
+        with cliente_con(fuente.handler) as cliente:
+            resumen = barrer(
+                conn, cliente, desde=ENERO_30, hasta=FEBRERO_2, page_size=10
+            )
+
+        completitud = resumen["completitud"]
+        assert completitud["dias_pedidos"] == 4
+        assert completitud["cubiertos"] == 3
+        assert completitud["fallidos"] == 1
+        assert completitud["ventanas_fallidas"] == ["2026-01-31"]
+        assert completitud["nunca_intentados"] == 0
+        assert completitud["completo"] is False
+
+    def test_un_barrido_limpio_declara_el_rango_completo(self, conn):
+        """Control positivo: si `completo` fuera siempre falso, el test de
+        arriba pasaría sin vigilar nada."""
+        with cliente_con(fuente_con(CUATRO_DIAS).handler) as cliente:
+            resumen = barrer(
+                conn, cliente, desde=ENERO_30, hasta=FEBRERO_2, page_size=10
+            )
+
+        assert resumen["completitud"]["completo"] is True
+        assert resumen["completitud"]["cubiertos"] == 4
+
+    def test_barrer_devuelve_la_conexion_sin_transaccion_en_curso(self, conn):
+        """La lectura de completitud abre una transacción, y `barrer` exige
+        recibir la conexión sin ninguna en curso: dejarla abierta rompería
+        el siguiente `barrer` sobre la misma conexión."""
+        with cliente_con(fuente_con([ENERO_30]).handler) as cliente:
+            barrer(conn, cliente, desde=ENERO_30, hasta=ENERO_30, page_size=10)
+
+        assert conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
+
+
+class TestMotivosDeSalida:
+    """Por qué el CLI no puede salir con 0. Se prueba aparte del `_main`
+    entero porque es la decisión, y una decisión con cuatro ramas necesita
+    que las cuatro tengan población.
+
+    Hoy `_main` solo mira `resumen["fallos"]`: un rango incompleto sin
+    ningún fallo sale con 0, que es el parte de salud sobre un año que
+    nadie ha mirado."""
+
+    @staticmethod
+    def _resumen(**cambios) -> dict:
+        base = {
+            "dias": 4,
+            "dias_pedidos": 4,
+            "fallos": 0,
+            "ventanas_con_fallo": [],
+            "completitud": {
+                "desde": "2026-01-30",
+                "hasta": "2026-02-02",
+                "dias_pedidos": 4,
+                "cubiertos": 4,
+                "vacios": 0,
+                "fallidos": 0,
+                "nunca_intentados": 0,
+                "sin_respaldo_en_l0": 0,
+                "ventanas_fallidas": [],
+                "ventanas_sin_respaldo_en_l0": [],
+                "tramos_nunca_intentados": [],
+                "completo": True,
+            },
+        }
+        completitud = cambios.pop("completitud", {})
+        base.update(cambios)
+        base["completitud"].update(completitud)
+        return base
+
+    def test_un_barrido_limpio_no_da_ningun_motivo(self):
+        """Control positivo. Sin él, un `_motivos_de_salida` que devolviera
+        siempre algo pasaría todos los tests de abajo."""
+        assert barrido._motivos_de_salida(self._resumen()) == []
+
+    def test_un_dia_fallido_da_motivo(self):
+        motivos = barrido._motivos_de_salida(
+            self._resumen(
+                fallos=1,
+                ventanas_con_fallo=["2026-01-31"],
+                completitud={
+                    "cubiertos": 3,
+                    "fallidos": 1,
+                    "ventanas_fallidas": ["2026-01-31"],
+                    "completo": False,
+                },
+            )
+        )
+
+        assert motivos != []
+        assert any("2026-01-31" in m for m in motivos)
+
+    def test_un_rango_incompleto_sin_ningun_fallo_da_motivo(self):
+        """El corazón de la tarea: `fallos` en cero y el rango a medias.
+        Es lo que hoy sale con código 0."""
+        motivos = barrido._motivos_de_salida(
+            self._resumen(
+                dias=165,
+                dias_pedidos=165,
+                completitud={
+                    "desde": "2025-01-01",
+                    "hasta": "2025-12-31",
+                    "dias_pedidos": 365,
+                    "cubiertos": 165,
+                    "nunca_intentados": 200,
+                    "tramos_nunca_intentados": [("2025-01-01", "2025-07-19")],
+                    "completo": False,
+                },
+            )
+        )
+
+        assert motivos != []
+        assert any("200" in m and "365" in m for m in motivos)
+
+    def test_un_dia_sin_respaldo_en_l0_da_motivo(self):
+        motivos = barrido._motivos_de_salida(
+            self._resumen(
+                completitud={
+                    "cubiertos": 3,
+                    "sin_respaldo_en_l0": 1,
+                    "ventanas_sin_respaldo_en_l0": ["2026-02-02"],
+                    "completo": False,
+                }
+            )
+        )
+
+        assert motivos != []
+        assert any("2026-02-02" in m for m in motivos)
+
+    def test_un_fallo_heredado_de_otra_pasada_da_motivo(self):
+        """`fallos` cuenta lo que falló ESTA invocación; el rango incluye
+        además los días que dejó fallidos una pasada anterior y ésta no ha
+        vuelto a tocar. El rango sigue sin estar completo por su culpa."""
+        motivos = barrido._motivos_de_salida(
+            self._resumen(
+                fallos=0,
+                ventanas_con_fallo=[],
+                completitud={
+                    "cubiertos": 3,
+                    "fallidos": 1,
+                    "ventanas_fallidas": ["2026-01-15"],
+                    "completo": False,
+                },
+            )
+        )
+
+        assert motivos != []
+        assert any("2026-01-15" in m for m in motivos)
+
+    def test_un_rango_incompleto_sin_ninguna_rama_conocida_da_motivo(self):
+        """La guarda de cierre. Que `completo` sea falso y no haya ni un
+        motivo es un código de salida cero sobre un rango que la consulta
+        acaba de declarar incompleto -- el defecto entero de vuelta por la
+        puerta de atrás. Hoy no se puede provocar con las cinco ramas de
+        `completitud_del_rango`; este test le da población para que una
+        rama nueva no se cuele en silencio."""
+        motivos = barrido._motivos_de_salida(
+            self._resumen(completitud={"completo": False})
+        )
+
+        assert motivos != []
+
+    def test_recorrer_menos_dias_de_los_pedidos_da_motivo(self):
+        """El bucle que no cubre su propio rango. No puede pasar hoy, y por
+        eso mismo hace falta la guarda: si algún día pasa, tiene que ser
+        ruidoso en vez de salir en verde con un denominador más pequeño."""
+        motivos = barrido._motivos_de_salida(
+            self._resumen(dias=3, dias_pedidos=4)
+        )
+
+        assert motivos != []
+        assert any("3" in m and "4" in m for m in motivos)
+
+
+@pytest.mark.db
+class TestCLICompletitud:
+    """El modo que el backfill de un año necesitaba y no existía: preguntar
+    por la completitud de un rango **sin barrerlo**.
+
+    Es lo que cierra el escenario del mapa de costuras: el backfill muere
+    en el día 200, se relanza como `2025-07-20 2025-12-31`, el segundo
+    proceso sale con 0 -- y hasta ahora no había ningún artefacto que
+    dijera que los otros 200 días del año no se han mirado nunca."""
+
+    def test_sale_distinto_de_cero_sobre_un_ano_que_nadie_ha_barrido(
+        self, conn, monkeypatch, capsys
+    ):
+        _preparar_cli(monkeypatch, conn, FuenteFalsa(), "2025-01-01", "2025-12-31")
+        monkeypatch.setattr(
+            "sys.argv", ["barrido", "--completitud", "2025-01-01", "2025-12-31"]
+        )
+
+        with pytest.raises(SystemExit) as excinfo:
+            barrido._main()
+
+        assert excinfo.value.code != 0
+        salida = capsys.readouterr().out
+        assert "365" in salida
+        assert "2025-01-01" in salida and "2025-12-31" in salida
+
+    def test_ve_los_dias_que_el_barrido_relanzado_no_tocó(
+        self, conn, monkeypatch, capsys
+    ):
+        """El escenario entero, en pequeño: se barren los dos últimos días
+        de un rango de cinco y se pregunta por los cinco."""
+        barridos = [date(2025, 3, 4), date(2025, 3, 5)]
+        with cliente_con(fuente_con(barridos).handler) as cliente:
+            barrer(
+                conn, cliente, desde=barridos[0], hasta=barridos[1], page_size=10
+            )
+
+        _preparar_cli(monkeypatch, conn, FuenteFalsa(), "2025-03-01", "2025-03-05")
+        monkeypatch.setattr(
+            "sys.argv", ["barrido", "--completitud", "2025-03-01", "2025-03-05"]
+        )
+
+        with pytest.raises(SystemExit) as excinfo:
+            barrido._main()
+
+        assert excinfo.value.code != 0
+        salida = capsys.readouterr().out
+        assert "2025-03-01" in salida and "2025-03-03" in salida
+
+    def test_sale_con_cero_cuando_el_rango_esta_completo(
+        self, conn, monkeypatch
+    ):
+        """Control positivo: el modo tiene que poder decir que sí."""
+        with cliente_con(fuente_con(CUATRO_DIAS).handler) as cliente:
+            barrer(conn, cliente, desde=ENERO_30, hasta=FEBRERO_2, page_size=10)
+
+        _preparar_cli(monkeypatch, conn, FuenteFalsa(), "2026-01-30", "2026-02-02")
+        monkeypatch.setattr(
+            "sys.argv", ["barrido", "--completitud", "2026-01-30", "2026-02-02"]
+        )
+
+        barrido._main()  # no lanza SystemExit: el código de salida es 0
+
+    def test_el_modo_completitud_no_pide_nada_a_la_fuente(
+        self, conn, monkeypatch, capsys
+    ):
+        """Restricción 13: la fuente es un servicio público en vivo.
+        Preguntarle al libro por un año no puede costar 365 peticiones.
+
+        La aserción sobre la salida no es adorno: sin ella, este test lo
+        pasaba el `SystemExit` del mensaje de uso -- cero peticiones
+        porque el modo no existía todavía. Un test verde sobre una rama
+        que no se ejecuta es el defecto de la casa en forma de test."""
+        fuente = FuenteFalsa()
+        _preparar_cli(monkeypatch, conn, fuente, "2025-01-01", "2025-12-31")
+        monkeypatch.setattr(
+            "sys.argv", ["barrido", "--completitud", "2025-01-01", "2025-12-31"]
+        )
+
+        with pytest.raises(SystemExit):
+            barrido._main()
+
+        assert "365" in capsys.readouterr().out
+        assert fuente.peticiones == []

@@ -29,6 +29,7 @@ from boe_agent.db.conteos import (
     ObservacionIncoherente,
     registrar_observacion,
     ultima_observacion,
+    reparto_del_rango,
     ventanas_no_verificadas_desde,
 )
 from boe_agent.db.l0 import FUENTE_BDNS
@@ -852,3 +853,148 @@ class TestColumnasNotNull:
         # Las 3 nullable a propósito, para que quede dicho aquí también:
         # total_elements, error, error_accion. 6 + 3 = las 9 columnas de
         # la tabla.
+
+
+@pytest.mark.db
+class TestRepartoDelRango:
+    """La mitad de libro de la consulta de completitud (unidad 6, tarea 2).
+
+    Contesta la pregunta que `ventanas_no_verificadas_desde` dice
+    explícitamente que no contesta: *«¿qué días de este calendario no
+    tienen ninguna fila?»*. No la contradice -- **sigue sin conocer ningún
+    calendario**: se lo pasan entero en `ventanas`, y quien lo fabrica es
+    `barrido.dias_del_rango`, que es "quien recorre el rango explícito".
+
+    Lo que se vigila aquí es una sola propiedad, y es la cara 5 del defecto
+    de la casa: **el resultado se ancla en el calendario recibido, no en
+    las filas encontradas.** Un día sin fila tiene que SALIR, con `None`,
+    en vez de no salir."""
+
+    def test_una_ventana_sin_ninguna_fila_sale_con_none(self, conn):
+        """El día que nunca se intentó. Si no apareciera, quien lee el
+        reparto contaría los días que encontró y llamaría completo a un
+        rango que nadie ha mirado."""
+        registrar_observacion(
+            conn, ventana="2025-03-02", accion=ACCION_INGERIDA, total_elements=7
+        )
+        conn.commit()
+
+        reparto = reparto_del_rango(
+            conn, ventanas=["2025-03-01", "2025-03-02", "2025-03-03"]
+        )
+
+        assert reparto == {
+            "2025-03-01": None,
+            "2025-03-02": ACCION_INGERIDA,
+            "2025-03-03": None,
+        }
+
+    def test_un_calendario_entero_sin_libro_sale_entero_con_none(self, conn):
+        """Cero filas no es cero días: el cero-por-roto. Un libro vacío
+        sobre un calendario de diez días son diez días sin intentar, no un
+        reparto vacío."""
+        ventanas = [f"2025-05-{dia:02d}" for dia in range(1, 11)]
+
+        reparto = reparto_del_rango(conn, ventanas=ventanas)
+
+        assert list(reparto) == ventanas
+        assert set(reparto.values()) == {None}
+
+    def test_las_cinco_acciones_tienen_poblacion_en_el_reparto(self, conn):
+        """Criterio C de la tarea: una rama a la que no llega población lo
+        pasa todo sin existir. `vacia` y `fallo` no tienen ni una instancia
+        en la base persistente, así que se fabrican aquí."""
+        registrar_observacion(
+            conn, ventana="2025-06-01", accion=ACCION_INGERIDA, total_elements=3
+        )
+        registrar_observacion(
+            conn, ventana="2025-06-02", accion=ACCION_REPAGINADA, total_elements=4
+        )
+        registrar_observacion(
+            conn, ventana="2025-06-03", accion=ACCION_SIN_CAMBIOS, total_elements=5
+        )
+        registrar_observacion(
+            conn,
+            ventana="2025-06-04",
+            accion=ACCION_VACIA,
+            error="la fuente declara 0 registros",
+        )
+        registrar_observacion(
+            conn, ventana="2025-06-05", accion=ACCION_FALLO, error="la red se cayó"
+        )
+        conn.commit()
+
+        reparto = reparto_del_rango(
+            conn, ventanas=[f"2025-06-{dia:02d}" for dia in range(1, 7)]
+        )
+
+        assert reparto == {
+            "2025-06-01": ACCION_INGERIDA,
+            "2025-06-02": ACCION_REPAGINADA,
+            "2025-06-03": ACCION_SIN_CAMBIOS,
+            "2025-06-04": ACCION_VACIA,
+            "2025-06-05": ACCION_FALLO,
+            "2025-06-06": None,
+        }
+
+    def test_devuelve_la_observacion_mas_reciente_de_cada_ventana(self, conn):
+        """Un día re-barrido tiene varias filas; la que describe su estado
+        es la última, igual que en `ultima_observacion`."""
+        antes = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        despues = datetime(2026, 2, 1, tzinfo=timezone.utc)
+        registrar_observacion(
+            conn,
+            ventana="2025-07-04",
+            accion=ACCION_FALLO,
+            error="la red se cayó",
+            observado_en=antes,
+        )
+        registrar_observacion(
+            conn,
+            ventana="2025-07-04",
+            accion=ACCION_INGERIDA,
+            total_elements=9,
+            observado_en=despues,
+        )
+        conn.commit()
+
+        assert reparto_del_rango(conn, ventanas=["2025-07-04"]) == {
+            "2025-07-04": ACCION_INGERIDA
+        }
+
+    def test_un_dia_del_libro_fuera_del_calendario_no_se_cuela(self, conn):
+        """El calendario manda. Una fila de un día que no se ha preguntado
+        no puede inflar el reparto: el denominador es el que pasó quien
+        llama, no el que tenga la tabla."""
+        registrar_observacion(
+            conn, ventana="2025-08-15", accion=ACCION_INGERIDA, total_elements=2
+        )
+        conn.commit()
+
+        assert reparto_del_rango(conn, ventanas=["2025-08-14"]) == {
+            "2025-08-14": None
+        }
+
+    def test_no_mezcla_fuentes_ni_endpoints(self, conn):
+        registrar_observacion(
+            conn,
+            ventana="2025-09-09",
+            accion=ACCION_INGERIDA,
+            total_elements=2,
+            endpoint="/otro",
+        )
+        conn.commit()
+
+        assert reparto_del_rango(conn, ventanas=["2025-09-09"]) == {
+            "2025-09-09": None
+        }
+        assert reparto_del_rango(
+            conn, ventanas=["2025-09-09"], endpoint="/otro"
+        ) == {"2025-09-09": ACCION_INGERIDA}
+
+    def test_un_calendario_vacio_se_rechaza(self, conn):
+        """Un reparto de cero días no tiene nada que decir y lo diría en
+        verde. Es el mismo motivo por el que `dias_del_rango` rechaza un
+        rango invertido en vez de devolver una lista vacía."""
+        with pytest.raises(ValueError):
+            reparto_del_rango(conn, ventanas=[])

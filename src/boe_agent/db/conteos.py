@@ -5,9 +5,13 @@
 volver a paginarlo o si la sonda falló es trabajo del barrido
 (`boe_agent.barrido`, tarea 2). Lo que hay aquí es la tabla que deja
 constancia de lo que pasó: `registrar_observacion` escribe una fila,
-`ultima_observacion` lee la más reciente de una ventana, y
+`ultima_observacion` lee la más reciente de una ventana,
 `ventanas_no_verificadas_desde` dice qué ventanas llevan sin comprobarse
-desde un instante dado -- lo que necesita el re-barrido periódico.
+desde un instante dado -- lo que necesita el re-barrido periódico -- y
+`reparto_del_rango` dice, para un calendario que le pasan entero, cuál
+fue la última acción de cada día **y qué días no tienen ninguna fila**,
+que es lo que el backfill de un año necesita y ninguna de las otras dos
+contesta.
 
 La decisión que sostiene todo esto -- el libro es un registro de
 observaciones, no una caché de la verdad, y la línea base de "¿cambió este
@@ -17,6 +21,7 @@ comparado después -- está tomada en
 módulo; se limita a proveer el registro que esa decisión necesita.
 """
 
+from collections.abc import Sequence
 from datetime import datetime
 
 import psycopg
@@ -308,6 +313,14 @@ def ventanas_no_verificadas_desde(
     cosas distintas, y la primera la detecta el barrido comparando su
     rango explícito contra `l0.cobertura()`, no este libro.
 
+    Esa frase describía hasta la unidad 6 algo que **no existía en ningún
+    sitio del repositorio**: el barrido no tenía cómo preguntar por un
+    rango. Ya lo tiene, y sigue siendo el barrido quien lo hace --
+    `barrido.completitud_del_rango`, que fabrica el calendario con
+    `dias_del_rango` y cruza contra `l0.cobertura` --, apoyándose en
+    `reparto_del_rango` de este mismo módulo para la mitad de libro.
+    `reparto_del_rango` tampoco conoce ningún calendario: se lo pasan.
+
     **Qué cuenta como "verificación" y qué no, y por qué.** `ACCION_FALLO`
     NO cuenta: una fila con `accion='fallo'` es la constancia de que la
     sonda o el re-paginado fallaron, no de que el día quedó comprobado, y
@@ -362,3 +375,88 @@ def ventanas_no_verificadas_desde(
             ),
         )
         return [fila[0] for fila in cur.fetchall()]
+
+
+def reparto_del_rango(
+    conn: psycopg.Connection,
+    *,
+    ventanas: Sequence[str],
+    fuente: str = FUENTE_BDNS,
+    endpoint: str = bdns.ENDPOINT_CONCESIONES,
+) -> dict[str, str | None]:
+    """La última `accion` del libro para cada una de `ventanas`, y `None`
+    para las que no tienen ninguna fila.
+
+    Es la mitad de libro de la pregunta que el backfill de un año no podía
+    hacer: *"¿qué días de este calendario no se han intentado nunca?"*. La
+    otra mitad -- cruzar lo que el libro AFIRMA contra lo que L0 sostiene
+    -- es `barrido.completitud_del_rango`, porque este módulo no compara
+    nada (ver la cabecera).
+
+    **Por qué esto no contradice a `ventanas_no_verificadas_desde`.** Esa
+    función dice de sí misma que "no conoce ningún calendario" y que quien
+    recorre el rango explícito es el barrido. Sigue siendo verdad, y esta
+    función tampoco lo conoce: **el calendario llega entero en `ventanas`**,
+    fabricado por `barrido.dias_del_rango`, que es la única aritmética de
+    fechas del proyecto y la única que sabe que después del 28 de febrero
+    de 2026 viene el 1 de marzo. Lo que esta función añade no es un
+    calendario propio sino la capacidad de contestar *sobre* uno recibido,
+    que es justo lo que aquel docstring remitía al barrido y el barrido no
+    tenía cómo preguntar: `ultima_observacion` contesta de un día, y
+    repetirla 365 veces son 365 viajes de ida y vuelta para una pregunta
+    que es una sola consulta.
+
+    **El calendario manda, no las filas.** La consulta es un `LEFT JOIN`
+    contra `unnest(ventanas)`, con el calendario en el lado izquierdo: un
+    día sin ninguna fila sale igual, con `None`. Esto no es una
+    preferencia de estilo -- es la única forma que no se satisface a sí
+    misma. Un `SELECT ... WHERE ventana = ANY(...) GROUP BY ventana`
+    devolvería, sobre un libro vacío, cero filas; y cero filas leídas como
+    "nada que informar" es exactamente el barrido roto que devuelve cero y
+    se lee como limpio. Aquí, sobre un libro vacío, un calendario de 365
+    días devuelve 365 `None`.
+
+    `ventanas` vacío se rechaza en vez de devolver `{}`: un reparto de
+    cero días no tiene nada que decir y lo diría en verde, que es el mismo
+    motivo por el que `dias_del_rango` rechaza un rango invertido en vez
+    de devolver una lista vacía.
+
+    El orden de las claves es el de `ventanas` (los `dict` de Python
+    conservan el de inserción), así que quien pase un calendario ordenado
+    recibe un reparto ordenado sin tener que volver a ordenarlo.
+
+    La transacción es del llamante, igual que el resto de este módulo:
+    esta función lee y no cierra nada."""
+    if not ventanas:
+        raise ValueError(
+            "reparto_del_rango necesita al menos una ventana: un reparto "
+            "de cero días diría que no falta nada sin haber mirado nada"
+        )
+
+    lista = list(ventanas)
+    with conn.cursor() as cur:
+        cur.execute(
+            sql.SQL(
+                "SELECT c.ventana, u.accion "
+                "FROM unnest(%s::text[]) AS c(ventana) "
+                "LEFT JOIN LATERAL ("
+                "  SELECT accion FROM {t} AS o "
+                "  WHERE o.fuente = %s AND o.endpoint = %s "
+                "    AND o.ventana = c.ventana "
+                "  ORDER BY o.observado_en DESC LIMIT 1"
+                ") AS u ON true"
+            ).format(t=sql.Identifier(_TABLA)),
+            (lista, fuente, endpoint),
+        )
+        encontrado = dict(cur.fetchall())
+
+    # Reconstruido desde el calendario, no desde lo que devolvió la
+    # consulta: si algún día el `LEFT JOIN` dejara de ser exterior, el día
+    # perdido tendría que aparecer como `None` -- nunca desaparecer.
+    reparto: dict[str, str | None] = {v: encontrado.get(v) for v in lista}
+    if len(reparto) != len(set(lista)):  # pragma: no cover - defensivo
+        raise ValueError(
+            f"el reparto tiene {len(reparto)} días para un calendario de "
+            f"{len(set(lista))}: la consulta no cubrió el calendario"
+        )
+    return reparto
