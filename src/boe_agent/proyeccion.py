@@ -81,10 +81,12 @@ coordinador" del brief de la tarea de la unidad 4:
   una anomalía de la fuente.
 
 Y desde la unidad 6 hay una tercera, en una tupla aparte porque **no es un
-bug sino un error de operación**: `TaxonomiaInstrumentosVacia`. Las tres
-juntas son `_NO_SE_ANOTA`.
+bug sino un error de operación**: `TaxonomiaInstrumentosVacia`. Desde la
+ronda D de arreglos hay una cuarta, en una tercera tupla y por un tercer
+motivo -- **no describe una ventana, describe el final de la corrida**:
+`CuotaDeCuarentenaDeRangoExcedida`. Las cuatro juntas son `_NO_SE_ANOTA`.
 
-Las tres abortan la ventana **y la corrida entera**: `proyectar` (el
+Las cuatro abortan la ventana **y la corrida entera**: `proyectar` (el
 barrido multi-ventana) las deja subir sin capturarlas, igual que
 `barrido.barrer` no captura las suyas. Cualquier otro `ErrorIngesta` sí se
 anota como un fallo de esa ventana concreta, y el barrido sigue con la
@@ -207,29 +209,6 @@ from boe_agent.parseo.concesiones import (
     indice_de_instrumentos,
     parsear,
 )
-
-#: Las dos excepciones que describen un bug nuestro y no una anomalía de
-#: la fuente -- ver "Las dos excepciones que NO se anotan" en la cabecera
-#: del módulo. Explícito y en un solo sitio, igual que
-#: `barrido._BUGS_QUE_NO_SE_ANOTAN`, del que esto es la versión de esta
-#: unidad: aquí no hay fallo de transporte que añadir (no hay red), así
-#: que la lista se reduce a los dos bugs propios de la capa de parseo y
-#: almacén.
-_BUGS_QUE_NO_SE_ANOTAN = (PersonaFisicaEnL1, l1.FilaIncoherente)
-
-#: El error de OPERACIÓN que tampoco se anota. No es un bug nuestro ni una
-#: anomalía de la fuente: es que falta correr `db.taxonomias`. Se lista
-#: aparte de `_BUGS_QUE_NO_SE_ANOTAN` justamente para no llamarle bug a lo
-#: que no lo es, y comparte con aquellos el único rasgo que importa aquí:
-#: **aborta la corrida entera**. Si la taxonomía está vacía para el día 1
-#: de un backfill, lo está para los 365; anotar 365 fallos idénticos
-#: entierra la causa donde nadie la lee (`ventanas_con_fallo` sólo guarda
-#: nombres de ventana, no motivos).
-_ERRORES_DE_OPERACION_QUE_NO_SE_ANOTAN = (TaxonomiaInstrumentosVacia,)
-
-#: Todo lo que sube en crudo desde una ventana y se lleva la corrida por
-#: delante, por los dos motivos distintos de las dos tuplas de arriba.
-_NO_SE_ANOTA = _BUGS_QUE_NO_SE_ANOTAN + _ERRORES_DE_OPERACION_QUE_NO_SE_ANOTAN
 
 #: Fracción de lo que una ventana **trajo** que puede acabar en cuarentena
 #: sin que la ventana se rechace. Por encima de esto, `CuarentenaExcesiva`:
@@ -436,9 +415,20 @@ MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO = 2
 #: así que una cuota "del rango" sería una cifra sobre un denominador que
 #: nadie ha leído -- la cara 5 del defecto de la casa, el cero-por-roto
 #: leído como limpio.
+#:
+#: **Lleva dentro cuántas ventanas son** (`{ventanas}`, que se rellena con
+#: `len(proyectadas)`) desde la ronda D, y no es cosmética: un nombre de
+#: población sin cifra sólo se puede comprobar contra sí mismo. Medido en
+#: la ronda C: sustituido por *"registros de organización proyectados de
+#: TODO el rango pedido"* -- que es exactamente la lectura falsa que esta
+#: constante existe para impedir --, la suite entera seguía verde, porque
+#: las tres afirmaciones que lo miraban comparaban la constante consigo
+#: misma. Con la cifra dentro, el texto se puede contrastar con la
+#: aritmética que la guarda ejecuta: son 2 de las 10 ventanas pedidas, y lo
+#: dice.
 POBLACION_CUARENTENA_RANGO = (
-    "registros de organización que L0 sostuvo para las ventanas del rango "
-    "que se llegaron a proyectar"
+    "registros de organización que L0 sostuvo para las {ventanas} "
+    "ventana(s) del rango que se llegaron a proyectar"
 )
 
 #: El nombre de la tabla de la taxonomía que este conductor lee. Se
@@ -495,13 +485,23 @@ class CuotaDeCuarentenaDeRangoExcedida(ErrorIngesta):
     así que cuando esto se lanza lo ya confirmado sigue escrito -- con su
     cuarentena, que es el camino de vuelta desde L0. Lo único que hace al
     saltar es **dejar de escribir más** y que la corrida no pueda
-    confundirse con un rango completo: `_main` sale con código distinto de
-    cero y el parte va rotulado como parcial.
+    confundirse con un rango limpio: `_main` sale con código distinto de
+    cero y el parte va rotulado.
+
+    **Dos desenlaces, y no se rotulan igual** (`rango_intentado_entero`):
+    si quedaban ventanas por intentar, la corrida se paró a mitad y el
+    rango NO está completo -- se reanuda por la primera sin intentar. Si no
+    quedaba ninguna, el rango se intentó entero y **termina** por encima de
+    la cuota: no hay nada que reanudar y lo que hay que mirar es la tasa.
+    Confundirlos manda al operador a buscar una ventana que no existe, que
+    es lo que este mensaje hacía hasta la ronda D.
 
     No se anota como el fallo de una ventana, a diferencia de
     `CuarentenaExcesiva`: no describe un día, describe la corrida. Por eso
-    `proyectar` la lanza **fuera** del `try` que anota fallos, y no entra
-    en `_NO_SE_ANOTA`, que es para lo que sube en crudo sin parte ninguno.
+    `proyectar` la llama **fuera** del `try` que anota fallos **y** por eso
+    está en `_NO_SE_ANOTA` (en su propia tupla,
+    `_FIN_DE_CORRIDA_QUE_NO_SE_ANOTA`): la colocación sola dejaba la
+    propiedad a merced de un movimiento inocente de nueve líneas.
 
     Lleva, en atributos y no sólo en el texto, lo que hace falta para
     reanudar: `proyectadas`, `con_fallo` y `sin_intentar` -- las tres
@@ -524,9 +524,56 @@ class CuotaDeCuarentenaDeRangoExcedida(ErrorIngesta):
         self.proyectadas = proyectadas
         self.sin_intentar = sin_intentar
         self.con_fallo = con_fallo
+        #: **El rango se intentó entero**: la cuota saltó sin que quedara
+        #: ninguna ventana por intentar. Derivado de `sin_intentar` aquí, y
+        #: no recibido, para que no puedan discrepar. Es la diferencia
+        #: entre los dos desenlaces que el parte tiene que separar, y por
+        #: la que `_main` elige rótulo.
+        self.rango_intentado_entero: bool = not sin_intentar
         #: El parte parcial, que sólo `proyectar` puede componer. `None`
         #: cuando la guarda se llama suelta (los tests de aritmética).
         self.resumen: dict | None = None
+
+
+#: Las dos excepciones que describen un bug nuestro y no una anomalía de
+#: la fuente -- ver "Las excepciones que NO se anotan" en la cabecera
+#: del módulo. Explícito y en un solo sitio, igual que
+#: `barrido._BUGS_QUE_NO_SE_ANOTAN`, del que esto es la versión de esta
+#: unidad: aquí no hay fallo de transporte que añadir (no hay red), así
+#: que la lista se reduce a los dos bugs propios de la capa de parseo y
+#: almacén.
+_BUGS_QUE_NO_SE_ANOTAN = (PersonaFisicaEnL1, l1.FilaIncoherente)
+
+#: El error de OPERACIÓN que tampoco se anota. No es un bug nuestro ni una
+#: anomalía de la fuente: es que falta correr `db.taxonomias`. Se lista
+#: aparte de `_BUGS_QUE_NO_SE_ANOTAN` justamente para no llamarle bug a lo
+#: que no lo es, y comparte con aquellos el único rasgo que importa aquí:
+#: **aborta la corrida entera**. Si la taxonomía está vacía para el día 1
+#: de un backfill, lo está para los 365; anotar 365 fallos idénticos
+#: entierra la causa donde nadie la lee (`ventanas_con_fallo` sólo guarda
+#: nombres de ventana, no motivos).
+_ERRORES_DE_OPERACION_QUE_NO_SE_ANOTAN = (TaxonomiaInstrumentosVacia,)
+
+#: El final de corrida, que tampoco se anota **y por un tercer motivo**:
+#: no describe una ventana, describe la corrida entera. Va aquí, y no en
+#: las dos tuplas de arriba, porque no es un bug nuestro ni una taxonomía
+#: sin cargar -- y va en alguna, en vez de quedarse fuera, porque hasta la
+#: ronda D lo único que impedía que un `except ErrorIngesta` la degradase a
+#: "fallo de ventana" era **dónde** está escrita la llamada a la guarda
+#: (fuera del `try` del bucle). Medido entonces: lanzada desde dentro, el
+#: final de la corrida se convertía en tres contadores y el bucle seguía.
+#: Hacer inconstruible la omisión gana a añadir una comprobación: al estar
+#: en `_NO_SE_ANOTA`, el `except` que la relanza va **antes** que el que
+#: anota, así que la propiedad la sostiene el tipo y no la colocación.
+_FIN_DE_CORRIDA_QUE_NO_SE_ANOTA = (CuotaDeCuarentenaDeRangoExcedida,)
+
+#: Todo lo que sube en crudo desde una ventana y se lleva la corrida por
+#: delante, por los tres motivos distintos de las tres tuplas de arriba.
+_NO_SE_ANOTA = (
+    _BUGS_QUE_NO_SE_ANOTAN
+    + _ERRORES_DE_OPERACION_QUE_NO_SE_ANOTAN
+    + _FIN_DE_CORRIDA_QUE_NO_SE_ANOTA
+)
 
 
 class ResultadoVentana(NamedTuple):
@@ -643,6 +690,14 @@ def _verificar_cuota_de_cuarentena_del_rango(
     `sin_intentar` es siempre el cola contigua del rango, así que su
     primera y su última la describen entera.
 
+    **Y son la diferencia entre los dos desenlaces**, que el mensaje separa
+    porque exigen acciones distintas: con ventanas pendientes la corrida se
+    paró a mitad y se reanuda por la primera sin intentar; con
+    `sin_intentar` vacío --la cuota saltó en la última ventana, que es el
+    desenlace más probable de un backfill real-- el rango se intentó entero
+    y no hay nada que reanudar. Hasta la ronda D el texto decía las dos
+    cosas a la vez y terminaba mandando a mirar una ventana que no existe.
+
     Los **dos suelos** están los dos aquí y son dos decisiones distintas:
     `MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO` (esto es un rango o es una
     ventana con otro nombre) y `MINIMO_PARA_JUZGAR_CUOTA_DE_RANGO` (el
@@ -664,28 +719,57 @@ def _verificar_cuota_de_cuarentena_del_rango(
         if con_fallo
         else ""
     )
-    pendientes = (
-        f"{len(sin_intentar)} ventana(s) NO se han intentado "
-        f"({sin_intentar[0]}..{sin_intentar[-1]})"
-        if sin_intentar
-        else "no queda ninguna ventana por intentar, pero el rango tampoco está limpio"
-    )
+    # Los dos desenlaces, que NO son el mismo y no se cuentan igual. Ver
+    # `CuotaDeCuarentenaDeRangoExcedida`: con ventanas pendientes la
+    # corrida se paró a mitad y se reanuda; sin ninguna, el rango se
+    # intentó entero y lo que hay que mirar es la tasa. Un texto que los
+    # funda manda al operador a buscar una ventana que no existe.
+    if sin_intentar:
+        cabeza = f"la corrida se para en {proyectadas[-1]!r}"
+        pendientes = (
+            f"{len(sin_intentar)} ventana(s) NO se han intentado "
+            f"({sin_intentar[0]}..{sin_intentar[-1]})"
+        )
+        desenlace = (
+            "**El rango no está completo y no puede leerse como tal.** Lo ya "
+            "confirmado sigue escrito, con su cuarentena: cada ventana hace "
+            "su propio commit y esta cuota no lo puede deshacer -- lo que "
+            "hace es dejar de escribir más."
+        )
+        cierre = "Mírala antes de reanudar por la primera ventana que no se intentó"
+    else:
+        cabeza = f"el rango se acaba en {proyectadas[-1]!r} por encima de la cuota"
+        pendientes = "no queda ninguna ventana por intentar"
+        desenlace = (
+            "**El rango se intentó entero: esto no es una corrida parada a "
+            "mitad, es un rango que termina sucio.** Lo escrito sigue "
+            "escrito, con su cuarentena: cada ventana hizo su propio commit "
+            "y esta cuota no deshace nada."
+        ) + (
+            f" Las {len(con_fallo)} que fallaron siguen sin proyectar, así "
+            "que tampoco está completo por ese lado."
+            if con_fallo
+            else ""
+        )
+        cierre = (
+            "No hay ninguna ventana pendiente por la que reanudar: lo que hay "
+            "que mirar es la tasa, y lo que la cuarentena retiene vuelve con "
+            "--reprocesar-cuarentena, sin red, en cuanto la causa esté "
+            "arreglada"
+        )
     raise CuotaDeCuarentenaDeRangoExcedida(
-        f"la corrida se para en {proyectadas[-1]!r}: el rango lleva "
-        f"{cuarentenados} de los {leidos} {POBLACION_CUARENTENA_RANGO} en "
+        f"{cabeza}: el rango lleva "
+        f"{cuarentenados} de los {leidos} "
+        f"{POBLACION_CUARENTENA_RANGO.format(ventanas=len(proyectadas))} en "
         f"cuarentena ({cuarentenados / leidos:.3%}), por encima de la cuota "
         f"de cuarentena de rango ({UMBRAL_CUARENTENA_RANGO:.1%}). Se "
         f"intentaron {len(intentadas)} ventana(s) "
-        f"({intentadas[0]}..{intentadas[-1]}){fallidas}; {pendientes}. **El "
-        f"rango no está completo y no puede leerse como tal.** Lo ya "
-        f"confirmado sigue escrito, con su cuarentena: cada ventana hace su "
-        f"propio commit y esta cuota no lo puede deshacer -- lo que hace es "
-        f"dejar de escribir más. Un día suelto que se va a cuarentena es "
+        f"({intentadas[0]}..{intentadas[-1]}){fallidas}; {pendientes}. "
+        f"{desenlace} Un día suelto que se va a cuarentena es "
         f"asunto de la ventana; que se vaya el rango entero significa que "
         f"algo de lo nuestro no lee lo que la fuente publica: la taxonomía "
         f"sin cargar del todo, o un cambio de la fuente que el parser "
-        f"todavía no sigue. Mírala antes de reanudar por la primera ventana "
-        f"que no se intentó",
+        f"todavía no sigue. {cierre}",
         leidos=leidos,
         cuarentenados=cuarentenados,
         proyectadas=proyectadas,
@@ -1093,6 +1177,22 @@ _RESUMEN_CERO: dict = {
 }
 
 
+def _parte_parcial(resumen: dict) -> dict:
+    """Una **instantánea** del resumen acumulado, para que viaje con la
+    excepción que para la corrida.
+
+    Instantánea y no el diccionario vivo: un parte ya emitido no puede
+    cambiar porque alguien siga escribiendo en el resumen. Hoy nadie
+    escribe después del corte --`proyectar` relanza en la misma línea--,
+    así que la copia no se ve desde fuera; existe como función para que se
+    pueda ver desde un test, que es la diferencia entre una propiedad y una
+    costumbre. `ventanas_con_fallo` se copia aparte porque `dict()` es
+    superficial y esa lista es la única mutable del resumen."""
+    parte = dict(resumen)
+    parte["ventanas_con_fallo"] = list(resumen["ventanas_con_fallo"])
+    return parte
+
+
 def proyectar(
     conn: psycopg.Connection,
     desde: date,
@@ -1178,10 +1278,10 @@ def proyectar(
             )
         except CuotaDeCuarentenaDeRangoExcedida as excedida:
             # El parte parcial viaja con la excepción: es lo que `_main`
-            # imprime rotulado como parcial, y sin él la única salida de una
-            # corrida parada sería un traceback.
-            excedida.resumen = dict(resumen)
-            excedida.resumen["ventanas_con_fallo"] = list(resumen["ventanas_con_fallo"])
+            # imprime rotulado, y sin él la única salida de una corrida
+            # parada sería la palabra `None` (medido en la ronda C: el
+            # bloque se podía borrar entero con la suite en verde).
+            excedida.resumen = _parte_parcial(resumen)
             raise
 
     return resumen
@@ -1328,9 +1428,12 @@ def _main() -> None:
 
     Sale con código distinto de cero si alguna ventana falló -- misma
     mitad operativa del criterio 3 que `barrido._main` -- y también si la
-    cuota de cuarentena de rango paró la corrida, que es un desenlace
-    distinto y se imprime distinto: el parte va rotulado como **PARCIAL**
-    para que no pueda leerse como un rango completo.
+    cuota de cuarentena de rango habló, que son **dos** desenlaces
+    distintos y se imprimen distinto: **PARCIAL** si la corrida se paró a
+    mitad (quedaban ventanas por intentar, y el rango no puede leerse como
+    completo) y **COMPLETO PERO POR ENCIMA DE LA CUOTA** si el rango se
+    intentó entero y terminó sucio. Los dos salen con código distinto de
+    cero; lo que cambia es lo que el operador tiene que hacer después.
 
     Los argumentos se validan **antes** de conectar -- mismo orden que
     `barrido._main` --, para que un uso incorrecto salga con un mensaje
@@ -1361,11 +1464,18 @@ def _main() -> None:
         except CuotaDeCuarentenaDeRangoExcedida as excedida:
             # El parte va rotulado y el proceso sale con código distinto de
             # cero: una corrida parada a mitad no puede imprimir lo mismo
-            # que una entera. Ver `CuotaDeCuarentenaDeRangoExcedida`.
-            print(
-                "resumen PARCIAL (la corrida se paró, el rango NO está "
-                f"completo): {excedida.resumen}"
+            # que una entera. Y los DOS desenlaces de la cuota tampoco se
+            # rotulan igual -- un rango que se intentó entero y terminó
+            # sucio no es un rango incompleto, y llamarlo PARCIAL es la
+            # misma mentira de rótulo del otro lado. Ver
+            # `CuotaDeCuarentenaDeRangoExcedida`.
+            rotulo = (
+                "resumen COMPLETO PERO POR ENCIMA DE LA CUOTA (el rango se "
+                "intentó entero; no se paró a mitad, pero no está limpio)"
+                if excedida.rango_intentado_entero
+                else "resumen PARCIAL (la corrida se paró, el rango NO está completo)"
             )
+            print(f"{rotulo}: {excedida.resumen}")
             raise SystemExit(str(excedida)) from excedida
         print(resumen)
     finally:

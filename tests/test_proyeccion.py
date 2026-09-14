@@ -26,8 +26,10 @@ taxonomía real (`tests/fixtures/instrumentos.json`), no de diccionarios
 escritos a mano -- igual que `test_l1.py`.
 """
 
+import ast
 import itertools
 import json
+import re
 import subprocess
 import sys
 from datetime import date, timedelta
@@ -2400,10 +2402,37 @@ class TestLaCuotaDeCuarentenaDeRangoEstaDerivada:
         `UMBRAL_CUARENTENA_RANGO` deja perder **229 filas** de 4.596
         antes de parar la corrida (`⌊0,05·4.596⌋ = 229`, calculado a mano:
         un esperado derivado de la fórmula de la guarda no comprueba
-        nada). La ventana sola dejaba perder 4.573."""
+        nada). La ventana sola dejaba perder 4.573.
+
+        **El denominador son 4.596 acumulados sobre DOS ventanas o más**
+        -- las que `_verificar_rango` pone por defecto --, no un día
+        corrido como su propio rango: ahí esta cuota no juzga y el precio
+        es otro. Lo mide el test de abajo; esta cifra no se publica sin
+        él."""
         _verificar_rango(leidos=4596, cuarentenados=229)
         with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida):
             _verificar_rango(leidos=4596, cuarentenados=230)
+
+    def test_las_229_filas_no_son_el_precio_de_un_dia_corrido_solo(self):
+        """**El sesgo de la cifra de arriba, aplicado en vez de sabido**
+        (C-47 es exactamente este defecto: una medición con denominador y
+        población correctos cuyo sesgo conocido nunca se aplica).
+
+        `MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO = 2` sale del mismo commit
+        que el umbral, así que el mayor día real corrido como su propio
+        rango **no llega nunca a esta cuota**: no pierde 229 de 4.596,
+        puede perder los 4.596 menos los 23 que la guarda de ventana
+        confirma. Las 229 son el precio de un rango de dos ventanas o más
+        cuyo acumulado sea 4.596."""
+        # Un día solo, a la tasa que la guarda de ventana confirma a
+        # propósito: esta cuota no dice nada.
+        _verificar_rango(leidos=4596, cuarentenados=4573, proyectadas=["2025-11-03"])
+        # Y tampoco a 230, que es donde sí para en cuanto hay dos ventanas.
+        _verificar_rango(leidos=4596, cuarentenados=230, proyectadas=["2025-11-03"])
+        with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida):
+            _verificar_rango(
+                leidos=4596, cuarentenados=230, proyectadas=["2025-11-03", "2025-11-04"]
+            )
 
     def test_el_suelo_deja_pasar_la_primera_ventana_de_un_solo_registro(self):
         """El caso que obliga a que haya suelo: sin él, la primera ventana
@@ -2435,6 +2464,32 @@ class TestLaCuotaDeCuarentenaDeRangoEstaDerivada:
         _verificar_rango(leidos=suelo - 1, cuarentenados=suelo - 1)
         with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida):
             _verificar_rango(leidos=suelo, cuarentenados=suelo)
+
+    def test_el_hueco_entre_los_dos_suelos_esta_medido_y_no_supuesto(self):
+        """**El hueco que ninguna de las dos guardas ve**, escrito como
+        test porque un hueco declarado es lo más barato de verificar y lo
+        más fácil de olvidar.
+
+        El comentario de `MINIMO_PARA_JUZGAR_CUOTA_DE_RANGO` dice que lo
+        que el suelo deja pasar lo tapa `UMBRAL_CUARENTENA`, *"que juzga
+        esa ventana entera y a 1/1 lanza"*. Es cierto a 1/1 y falso en
+        medio: tres ventanas de 6 registros con 2 en cuarentena cada una
+        son **6 de 18 = 33,33 %** perdido, y no lo ve ninguna de las dos --
+        el rango no llega al suelo de denominador (18 < 20) y cada ventana
+        está en el 33 %, lejísimos del 99,5 %.
+
+        No es alcanzable con la población real medida (el día más pequeño
+        que este repositorio ha proyectado trae 291 organizaciones), y por
+        eso el hueco se declara en vez de cerrarse. Si alguien mueve
+        cualquiera de los dos suelos, este test dice qué deja de ser
+        cierto."""
+        _verificar_rango(
+            leidos=18, cuarentenados=6, proyectadas=["2025-01-01", "2025-01-02", "2025-01-03"]
+        )
+        for _ in range(3):
+            proyeccion._verificar_tasa_de_cuarentena(
+                ventana="2025-01-01", leidos=6, cuarentenados=2
+            )
 
     def test_un_rango_de_una_sola_ventana_no_es_un_rango(self):
         """**El segundo suelo, y lo midió la tanda.** Con una sola ventana
@@ -2485,7 +2540,14 @@ class TestLaCuotaDeCuarentenaDeRangoEstaDerivada:
         assert "4596" in mensaje
         assert "10.009%" in mensaje  # 460/4596, con tres decimales
         assert f"{proyeccion.UMBRAL_CUARENTENA_RANGO:.1%}" in mensaje
-        assert proyeccion.POBLACION_CUARENTENA_RANGO in mensaje
+        # La población lleva dentro cuántas ventanas aportaron el
+        # denominador, así que se nombra con su cifra. **Esta afirmación no
+        # vale por sí sola** -- compara la constante consigo misma, que es
+        # como la ronda C dejó pasar un nombre falso --; quien comprueba
+        # que el nombre dice la verdad es
+        # `TestElParteDeUnaCorridaParada::test_el_nombre_de_la_poblacion_se_comprueba_contra_la_aritmetica`,
+        # que escribe el texto a mano contra la aritmética.
+        assert proyeccion.POBLACION_CUARENTENA_RANGO.format(ventanas=2) in mensaje
         assert proyeccion.POBLACION_CUARENTENA_RANGO != proyeccion.POBLACION_CUARENTENA
 
     def test_el_mensaje_dice_lo_proyectado_lo_fallido_y_lo_que_no_se_intento(self):
@@ -2529,6 +2591,81 @@ class TestLaCuotaDeCuarentenaDeRangoEstaDerivada:
         assert excinfo.value.leidos == 100
         assert str(excinfo.value).count("2025-01-0") >= 2
 
+    def test_la_guarda_llamada_suelta_no_trae_parte_y_lo_dice_con_None(self):
+        """`resumen` es el parte parcial, y sólo `proyectar` puede
+        componerlo: la guarda es pura y no ve el resumen. Llamada suelta
+        --como en toda esta clase-- el atributo tiene que **existir** y
+        valer `None`, porque `_main` lo lee siempre.
+
+        Sin el valor por defecto esto es un `AttributeError` en el camino
+        de salida de una corrida parada, que es el peor sitio para
+        tenerlo."""
+        with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida) as excinfo:
+            _verificar_rango(leidos=1000, cuarentenados=500)
+
+        assert excinfo.value.resumen is None
+
+
+class TestElBordeDeLaUltimaVentanaDelRango:
+    """Cuando la cuota salta en la **última** ventana (`sin_intentar`
+    vacío) no queda nada por intentar: el rango se intentó entero y
+    terminó por encima de la cuota. **No es lo mismo que una corrida
+    parada a mitad**, y el operador tiene que hacer una cosa distinta
+    --mirar la tasa, no reanudar--, así que el parte tiene que decir una
+    cosa distinta.
+
+    Es, además, el desenlace **más probable** de un backfill real: la tasa
+    acumulada se cruza tarde, no en la ventana 2.
+
+    Hasta la ronda D esta rama no tenía un solo test encima y el mensaje
+    decía a la vez *"no queda ninguna ventana por intentar"* y *"Mírala
+    antes de reanudar por la primera ventana que no se intentó"* -- una
+    instrucción que no se puede seguir."""
+
+    def test_sin_ventanas_pendientes_el_parte_no_promete_una_para_reanudar(self):
+        """500 de 9.192 (5,44 %) en un rango de dos ventanas, las dos
+        confirmadas. La cuota salta y no hay ninguna ventana pendiente."""
+        with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida) as excinfo:
+            _verificar_rango(
+                leidos=9192,
+                cuarentenados=500,
+                proyectadas=["2025-01-01", "2025-01-02"],
+                sin_intentar=[],
+            )
+
+        error = excinfo.value
+        mensaje = str(error)
+        assert error.sin_intentar == ()
+        assert error.rango_intentado_entero is True
+        # Lo que no se puede prometer: una ventana que no existe.
+        assert "reanudar por la primera ventana que no se intentó" not in mensaje
+        # Ni llamar "parada" a una corrida que llegó al final del rango.
+        assert "la corrida se para en" not in mensaje
+        # Lo que sí es cierto, y es lo único que era cierto antes.
+        assert "no queda ninguna ventana por intentar" in mensaje
+        assert "El rango se intentó entero" in mensaje
+
+    def test_con_ventanas_pendientes_el_parte_sigue_diciendo_por_donde_reanudar(self):
+        """**Control positivo, y es el que hace que el de arriba
+        signifique algo**: el caso de la corrida parada a mitad no cambia.
+        Un mensaje que dejase de decir por dónde reanudar pasaría el test
+        de arriba y rompería éste."""
+        with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida) as excinfo:
+            _verificar_rango(
+                leidos=9192,
+                cuarentenados=500,
+                proyectadas=["2025-01-01", "2025-01-02"],
+                sin_intentar=["2025-01-03", "2025-01-04"],
+            )
+
+        error = excinfo.value
+        mensaje = str(error)
+        assert error.rango_intentado_entero is False
+        assert "la corrida se para en '2025-01-02'" in mensaje
+        assert "reanudar por la primera ventana que no se intentó" in mensaje
+        assert "2 ventana(s) NO se han intentado (2025-01-03..2025-01-04)" in mensaje
+        assert "El rango se intentó entero" not in mensaje
+
 
 def _plan_de_ventanas(monkeypatch, plan):
     """Sustituye `proyectar_ventana` por un plan `ventana -> (leidos,
@@ -2563,6 +2700,39 @@ def _plan_de_ventanas(monkeypatch, plan):
 
     monkeypatch.setattr(proyeccion, "proyectar_ventana", falso_proyectar_ventana)
     return intentadas
+
+
+class _ConexionDePapel:
+    """La conexión que `_main` abre y cierra cuando el test no quiere
+    Postgres. Lo que se prueba con ella es el **rótulo y el parte**, que se
+    componen en `_main` y en `proyectar` antes de cualquier SQL; la mitad
+    que sí toca la base está en `TestLaCuotaDeRangoSobrePoblacionReal`."""
+
+    def close(self) -> None:
+        pass
+
+
+def _main_con_plan(monkeypatch, plan, desde: str, hasta: str) -> SystemExit:
+    """`python -m boe_agent.proyeccion desde hasta` con el plan de ventanas
+    de `_plan_de_ventanas`, sin base y sin migraciones. Devuelve el
+    `SystemExit` con el que sale."""
+    _plan_de_ventanas(monkeypatch, plan)
+    monkeypatch.setattr(proyeccion, "conectar", lambda: _ConexionDePapel())
+    monkeypatch.setattr(proyeccion, "aplicar", lambda conn, directorio: None)
+    monkeypatch.setattr("sys.argv", ["proyeccion", desde, hasta])
+
+    with pytest.raises(SystemExit) as excinfo:
+        proyeccion._main()
+    return excinfo.value
+
+
+def _parte_impreso(salida: str, rotulo: str) -> dict:
+    """El parte que `_main` imprime, leído como diccionario. Que se pueda
+    leer así es la mitad del asunto: `excedida.resumen = None` imprime la
+    palabra `None` y aquí no hay nada que leer."""
+    lineas = [linea for linea in salida.splitlines() if linea.startswith(rotulo)]
+    assert len(lineas) == 1, f"esperaba una línea que empiece por {rotulo!r}: {salida!r}"
+    return ast.literal_eval(lineas[0][lineas[0].index("{") :])
 
 
 #: Un año entero, que es la escala a la que este backfill va a correr.
@@ -2719,6 +2889,226 @@ class TestLaCuotaDeRangoAEscalaDeAnio:
         assert vistas == ["2025-01-01", "2025-01-02"]
 
 
+class TestElParteDeUnaCorridaParada:
+    """Todo lo que va **desde que la guarda decide parar hasta que el
+    operador lee por qué**. La ronda C dejó ese tramo entero sin dientes:
+    el parte parcial se podía borrar con la suite en verde (y lo que se
+    imprimía era `None`), el mensaje podía nombrar una ventana distinta de
+    aquella en la que la corrida se paró, contar mal las intentadas y
+    mentir sobre su propia población.
+
+    **La población de estos tests está elegida para que ningún número sea
+    dos cosas a la vez**, que es como los tests de la ronda C pasaban por
+    coincidencia: el rango pedido es 2025-03-01..2025-03-10 (diez
+    ventanas), las dos primeras fallan, las dos siguientes proyectan 1.000
+    leídos con 100 en cuarentena, y la cuota salta en 2025-03-04 con 200 de
+    2.000 = 10 %. Así:
+
+    - la ventana donde se para (`2025-03-04`) **no** es un extremo del
+      rango pedido;
+    - la primera proyectada (`2025-03-03`) **no aparece en ninguna otra
+      parte** del mensaje, así que si aparece es que el mensaje nombra la
+      ventana equivocada;
+    - el denominador (2.000) no es ni el del rango pedido (10.000) ni el de
+      lo intentado (4.000)."""
+
+    DESDE = date(2025, 3, 1)
+    HASTA = date(2025, 3, 10)
+    VENTANAS_PEDIDAS = 10
+    FALLIDAS = ("2025-03-01", "2025-03-02")
+    PROYECTADAS = ("2025-03-03", "2025-03-04")
+
+    def _plan(self, ventana):
+        if ventana in self.FALLIDAS:
+            return l1.LoteVacio(f"{ventana}: L1 sostiene lo que L0 ya no trae")
+        return (1000, 100)
+
+    def _parar(self, monkeypatch) -> proyeccion.CuotaDeCuarentenaDeRangoExcedida:
+        _plan_de_ventanas(monkeypatch, self._plan)
+        with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida) as excinfo:
+            proyectar(object(), self.DESDE, self.HASTA)
+        return excinfo.value
+
+    def test_el_mensaje_nombra_la_ventana_en_la_que_se_paro_y_no_otra(self, monkeypatch):
+        """El mensaje termina diciendo *"Mírala antes de reanudar"*, así
+        que la ventana que nombra es la que el operador va a mirar. Tiene
+        que ser la **última confirmada**, que es donde la corrida se paró,
+        no la primera: en un rango largo la diferencia no es de un día."""
+        error = self._parar(monkeypatch)
+        mensaje = str(error)
+
+        assert error.proyectadas == self.PROYECTADAS
+        assert "la corrida se para en '2025-03-04'" in mensaje
+        # La primera proyectada no sale por ninguna otra ruta del mensaje.
+        assert "2025-03-03" not in mensaje
+
+    def test_el_recuento_de_intentadas_cuenta_tambien_las_que_fallaron(self, monkeypatch):
+        """Un parte no puede contradecirse a sí mismo: decir *"se
+        intentaron 2, de las que 2 fallaron"* mientras publica dos ventanas
+        confirmadas, y nombrar como fallidas dos fechas que caen **fuera**
+        del intervalo que acaba de publicar como intentado."""
+        error = self._parar(monkeypatch)
+        mensaje = str(error)
+
+        publicado = re.search(
+            r"Se intentaron (\d+) ventana\(s\) \((\d{4}-\d\d-\d\d)\.\.(\d{4}-\d\d-\d\d)\)",
+            mensaje,
+        )
+        assert publicado is not None, mensaje
+        cuantas, primera, ultima = int(publicado.group(1)), *publicado.group(2, 3)
+
+        assert cuantas == len(error.proyectadas) + len(error.con_fallo) == 4
+        assert (primera, ultima) == ("2025-03-01", "2025-03-04")
+        # La propiedad, y no sólo las cifras: ninguna ventana que el
+        # mensaje llame fallida puede caer fuera del intervalo que él mismo
+        # publica como intentado.
+        for fallida in error.con_fallo:
+            assert primera <= fallida <= ultima
+
+    def test_el_nombre_de_la_poblacion_se_comprueba_contra_la_aritmetica(self, monkeypatch):
+        """**Restricción 5, verificada de verdad.** Las afirmaciones que
+        había comparaban la constante consigo misma (`POBLACION_… in
+        mensaje`), así que cualquier nombre pasaba -- incluido uno que
+        dijese *"de TODO el rango pedido"*, que es justo la lectura que la
+        constante existe para impedir.
+
+        Aquí el texto está escrito **a mano** y se comprueba contra la
+        aritmética que la función ejecuta: el denominador son las 2
+        ventanas que se llegaron a proyectar, no las 10 pedidas ni las 4
+        intentadas, y el nombre lleva ese 2 dentro. Si se cambia el
+        nombre, este test hay que cambiarlo a mano: ése es el precio de que
+        no se compare consigo mismo."""
+        error = self._parar(monkeypatch)
+        mensaje = str(error)
+
+        # La aritmética: sólo lo proyectado aporta denominador.
+        assert error.leidos == 2000
+        assert error.leidos != 1000 * self.VENTANAS_PEDIDAS  # no es el rango pedido
+        assert len(error.proyectadas) == 2
+        assert len(error.proyectadas) + len(error.con_fallo) == 4  # ni lo intentado
+
+        # Y el texto que la nombra, con su cifra dentro.
+        assert (
+            "200 de los 2000 registros de organización que L0 sostuvo para las "
+            "2 ventana(s) del rango que se llegaron a proyectar en cuarentena "
+            "(10.000%)"
+        ) in mensaje
+
+    def test_el_parte_parcial_viaja_entero_con_la_excepcion(self, monkeypatch):
+        """**El hallazgo mayor de la revisión de dientes**: el bloque que
+        traslada el parte a la excepción se podía borrar entero con la
+        suite en verde, y lo que el operador leía era `resumen PARCIAL
+        (...): None`.
+
+        El parte es el único sitio donde están las filas escritas: el
+        mensaje da tasas y ventanas, no `nuevas`. Se compara **entero**
+        para que no haya media asignación que pase."""
+        error = self._parar(monkeypatch)
+
+        assert error.resumen == {
+            "ventanas": 2,
+            "leidos": 2000,
+            "nuevas": 1800,
+            "sin_cambios": 0,
+            "corregidas": 0,
+            "reparseadas": 0,
+            "lapidas": 0,
+            "cuarentenados": 200,
+            "reabiertas": 0,
+            "fallos": 2,
+            "ventanas_con_fallo": list(self.FALLIDAS),
+        }
+
+    def test_el_parte_parcial_es_una_copia_y_no_el_resumen_vivo(self):
+        """El parte viaja con la excepción, así que tiene que ser una
+        instantánea: si compartiera la lista de `ventanas_con_fallo` con el
+        resumen vivo, cualquier escritura posterior cambiaría un parte ya
+        emitido. Hoy no hay ninguna, y por eso la copia no se ve desde
+        fuera -- se prueba aquí, donde sí se ve."""
+        vivo = {"ventanas": 1, "fallos": 1, "ventanas_con_fallo": ["2025-03-01"]}
+
+        copia = proyeccion._parte_parcial(vivo)
+        vivo["ventanas"] = 99
+        vivo["ventanas_con_fallo"].append("2025-03-02")
+
+        assert copia == {"ventanas": 1, "fallos": 1, "ventanas_con_fallo": ["2025-03-01"]}
+
+    def test_main_imprime_el_parte_parcial_entero_y_no_la_palabra_None(
+        self, monkeypatch, capsys
+    ):
+        """La mitad operativa del parte: lo que sale por `stdout` tiene que
+        poder leerse como el parte, no como la palabra `None`. Se afirma
+        sobre `ventanas` y `nuevas`, que `_informar` **no** imprime: la
+        línea por ventana no puede sostener este verde."""
+        salida_del_sistema = _main_con_plan(
+            monkeypatch, self._plan, self.DESDE.isoformat(), self.HASTA.isoformat()
+        )
+        salida = capsys.readouterr().out
+
+        parte = _parte_impreso(salida, "resumen PARCIAL")
+        assert parte["ventanas"] == 2
+        assert parte["nuevas"] == 1800
+        assert parte["leidos"] == 2000
+        assert parte["cuarentenados"] == 200
+        assert parte["fallos"] == 2
+        assert parte["ventanas_con_fallo"] == list(self.FALLIDAS)
+        assert salida_del_sistema.code != 0
+
+    def test_main_no_rotula_PARCIAL_un_rango_que_se_intento_entero(self, monkeypatch, capsys):
+        """**El borde de la última ventana, atravesando `_main`.** Las dos
+        ventanas del rango se intentaron y se confirmaron: el parte es el
+        parte **completo** y llamarlo PARCIAL es la misma mentira de rótulo
+        del otro lado. Sigue saliendo con código distinto de cero -- el
+        rango está sucio --, pero no manda a nadie a reanudar por una
+        ventana que no existe."""
+        salida_del_sistema = _main_con_plan(
+            monkeypatch,
+            lambda ventana: (4596, 0) if ventana == "2025-01-01" else (4596, 500),
+            "2025-01-01",
+            "2025-01-02",
+        )
+        salida = capsys.readouterr().out
+
+        assert "PARCIAL" not in salida
+        parte = _parte_impreso(salida, "resumen COMPLETO PERO POR ENCIMA DE LA CUOTA")
+        assert parte["ventanas"] == 2
+        assert parte["leidos"] == 9192
+        assert parte["cuarentenados"] == 500
+        assert salida_del_sistema.code != 0
+        assert "reanudar por la primera ventana que no se intentó" not in str(
+            salida_del_sistema.code
+        )
+
+    def test_la_parada_de_corrida_no_se_degrada_a_fallo_de_ventana(self, monkeypatch):
+        """**Que esto pare la corrida no puede depender de dónde está
+        escrita la llamada.** La guarda se llama fuera del `try` que anota
+        fallos de ventana, a propósito; pero si alguien mueve esas líneas
+        dentro --o si algún día la lanza `proyectar_ventana`--, un
+        `except ErrorIngesta` la convertiría en tres contadores y el bucle
+        seguiría. Aquí se lanza desde dentro del `try` y tiene que subir
+        igual: la propiedad la sostiene el **tipo**, no la colocación.
+
+        El control positivo de que esto no apaga la anotación de fallos
+        está al lado: `test_las_ventanas_que_fallan_no_entran_en_el_denominador`
+        y `TestProyectarRangoDeVentanas::test_ventana_fallida_se_anota_y_las_demas_siguen`
+        siguen anotando `LoteVacio` ventana a ventana."""
+
+        def plan(ventana):
+            return proyeccion.CuotaDeCuarentenaDeRangoExcedida(
+                f"{ventana}: lanzada desde dentro del try de la ventana",
+                leidos=1000,
+                cuarentenados=1000,
+                proyectadas=(ventana,),
+                sin_intentar=(),
+                con_fallo=(),
+            )
+
+        _plan_de_ventanas(monkeypatch, plan)
+
+        with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida):
+            proyectar(object(), ENERO, NOCHEVIEJA)
+
+
 #: Las 2.739 organizaciones reales del 2025-11-20 (`organizaciones_2025-11-20.json`),
 #: repartidas en las tres páginas con las que se capturaron. Medido con el
 #: parser real: con la taxonomía completa, **0 de 2.739** caen en
@@ -2802,7 +3192,16 @@ class TestLaCuotaDeRangoSobrePoblacionReal:
         mensaje = str(error)
         assert str(CUARENTENA_REAL_SIN_SUBVENCION) in mensaje
         assert str(ORGANIZACIONES_REALES_2025) in mensaje
-        assert proyeccion.POBLACION_CUARENTENA_RANGO in mensaje
+        # Sobre población real, el texto entero: las 2.739 organizaciones
+        # salieron de UNA ventana, pero el denominador lo aportan las dos
+        # que se llegaron a proyectar -- la del día real y el día vacío del
+        # 21, que suma ventana y no suma denominador. El nombre de la
+        # población lo dice con su cifra.
+        assert (
+            f"{CUARENTENA_REAL_SIN_SUBVENCION} de los {ORGANIZACIONES_REALES_2025} "
+            "registros de organización que L0 sostuvo para las 2 ventana(s) del "
+            "rango que se llegaron a proyectar en cuarentena"
+        ) in mensaje
 
     def test_lo_ya_confirmado_sigue_escrito_porque_la_cuota_no_deshace(self, conn):
         """Lo que esta guarda **no** puede hacer, medido en vez de
