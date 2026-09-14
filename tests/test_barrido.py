@@ -1513,12 +1513,38 @@ class TestElResumenDescribeElRango:
 
 class TestMotivosDeSalida:
     """Por qué el CLI no puede salir con 0. Se prueba aparte del `_main`
-    entero porque es la decisión, y una decisión con cuatro ramas necesita
-    que las cuatro tengan población.
+    entero porque es la decisión, y una decisión con seis ramas necesita
+    que las seis tengan población.
+
+    *(Decía "cuatro ramas" desde la tarea 2, cuando eran cuatro.)*
+
+    **Y población en la ENTRADA no es población en la SALIDA, que es la
+    instancia 48 del defecto de la casa.** Hasta la ronda A de arreglos,
+    `test_un_dia_sin_respaldo_en_l0_da_motivo` buscaba `"2026-02-02"` en la
+    salida y esa fecha es **también el `hasta` del resumen de abajo**: con
+    la rama `sin_respaldo_en_l0` borrada entera dispara la guarda de
+    cierre, que imprime `[desde, hasta]`, y la aserción se satisfacía con
+    el extremo del rango. La tanda completa seguía en `1499 passed`.
+
+    Dos instrumentos, y hacen falta los dos:
+
+    1. **`DIA_INTERIOR`**, que no es ni `desde` ni `hasta`, así que ningún
+       motivo que sólo imprima los extremos del rango puede nombrarlo;
+    2. **la firma del motivo** (`barrido.MOTIVO_SIN_RESPALDO`,
+       `"fallaron"`, `"constan fallidos en el libro"`), porque el día
+       nombrado dice *cuál* y no *por qué*, y sobre un rango de un día
+       todos los motivos nombran el día.
 
     Hoy `_main` solo mira `resumen["fallos"]`: un rango incompleto sin
     ningún fallo sale con 0, que es el parte de salud sobre un año que
     nadie ha mirado."""
+
+    #: Un día **estrictamente dentro** del rango del resumen de abajo
+    #: (`[2026-01-30, 2026-02-02]`): ni `desde` ni `hasta`. Es lo que hace
+    #: que "el motivo nombra el día" no se pueda satisfacer imprimiendo un
+    #: extremo del rango. Su control está en
+    #: `test_la_guarda_de_cierre_no_puede_nombrar_un_dia_interior`.
+    DIA_INTERIOR = "2026-02-01"
 
     @staticmethod
     def _resumen(**cambios) -> dict:
@@ -1553,6 +1579,18 @@ class TestMotivosDeSalida:
         assert barrido._motivos_de_salida(self._resumen()) == []
 
     def test_un_dia_fallido_da_motivo(self):
+        """**Dos motivos, no uno**, y ahí está la población que distingue
+        la primera rama de la cuarta. Un día que falla en esta invocación
+        queda anotado en el libro en la misma vuelta, así que sale por las
+        dos: `fallos` dice qué rompió ESTA corrida y `completitud`
+        ["fallidos"] qué consta roto en el libro.
+
+        Con `any("2026-01-31" in m)` a secas, la cuarta rama satisfacía la
+        aserción sola y la primera se podía borrar entera con la tanda en
+        `1499 passed`. El par con
+        `test_un_fallo_heredado_de_otra_pasada_da_motivo` --que da UNO-- es
+        lo que fija que la primera rama dispara exactamente cuando
+        `fallos` no es cero."""
         motivos = barrido._motivos_de_salida(
             self._resumen(
                 fallos=1,
@@ -1566,8 +1604,13 @@ class TestMotivosDeSalida:
             )
         )
 
-        assert motivos != []
-        assert any("2026-01-31" in m for m in motivos)
+        assert len(motivos) == 2, motivos
+        de_la_invocacion = [m for m in motivos if "días fallaron" in m]
+        del_libro = [m for m in motivos if "constan fallidos en el libro" in m]
+        assert len(de_la_invocacion) == 1, motivos
+        assert len(del_libro) == 1, motivos
+        assert "2026-01-31" in de_la_invocacion[0]
+        assert "2026-01-31" in del_libro[0]
 
     def test_un_rango_incompleto_sin_ningun_fallo_da_motivo(self):
         """El corazón de la tarea: `fallos` en cero y el rango a medias.
@@ -1592,19 +1635,47 @@ class TestMotivosDeSalida:
         assert any("200" in m and "365" in m for m in motivos)
 
     def test_un_dia_sin_respaldo_en_l0_da_motivo(self):
+        """**Instancia 48 del defecto de la casa, cerrada.** El día era
+        `"2026-02-02"`, que es el `hasta` del resumen compartido; con la
+        rama borrada entera disparaba la guarda de cierre --que imprime
+        `[desde, hasta]`-- y `any("2026-02-02" in m)` seguía pasando.
+
+        Qué otra cosa podría satisfacer las aserciones de abajo, dicho en
+        voz alta:
+
+        * `DIA_INTERIOR in motivo` la satisfaría cualquier motivo que
+          imprimiera la lista de días del rango, o un rango cuyo extremo
+          fuera ese día. Lo primero no lo hace ninguna de las seis ramas
+          (la guarda de cierre imprime los dos extremos y dos conteos, y
+          eso está fijado por
+          `test_la_guarda_de_cierre_no_puede_nombrar_un_dia_interior`);
+          lo segundo es imposible por construcción, porque el día está
+          estrictamente dentro de `[desde, hasta]`.
+        * `MOTIVO_SIN_RESPALDO in motivo` la satisfaría otra rama que
+          copiase la frase. Ninguna la copia, y por eso la frase vive en
+          una constante del módulo en vez de en cinco literales.
+        * `len(motivos) == 1` cierra el hueco que queda entre las dos: que
+          el día y la frase salieran en motivos distintos.
+
+        Las tres a la vez sólo las satisface la rama que se está
+        vigilando."""
         motivos = barrido._motivos_de_salida(
             self._resumen(
                 completitud={
                     "cubiertos": 3,
                     "sin_respaldo_en_l0": 1,
-                    "ventanas_sin_respaldo_en_l0": ["2026-02-02"],
+                    "ventanas_sin_respaldo_en_l0": [self.DIA_INTERIOR],
                     "completo": False,
                 }
             )
         )
 
-        assert motivos != []
-        assert any("2026-02-02" in m for m in motivos)
+        assert len(motivos) == 1, motivos
+        (motivo,) = motivos
+        assert self.DIA_INTERIOR in motivo, motivo
+        assert barrido.MOTIVO_SIN_RESPALDO in motivo, motivo
+        # Restricción 5: la cifra con su denominador, no "1" a secas.
+        assert "1 de los 4 días" in motivo, motivo
 
     def test_un_fallo_heredado_de_otra_pasada_da_motivo(self):
         """`fallos` cuenta lo que falló ESTA invocación; el rango incluye
@@ -1623,8 +1694,14 @@ class TestMotivosDeSalida:
             )
         )
 
-        assert motivos != []
-        assert any("2026-01-15" in m for m in motivos)
+        assert len(motivos) == 1, motivos
+        (motivo,) = motivos
+        # UNO, y ésa es la mitad que le da dientes a la primera rama: con
+        # `fallos == 0` no puede haber motivo de invocación. El par con
+        # `test_un_dia_fallido_da_motivo` --que da DOS-- fija que la
+        # primera rama dispara exactamente cuando `fallos` no es cero.
+        assert "constan fallidos en el libro" in motivo, motivo
+        assert "2026-01-15" in motivo, motivo
 
     def test_un_rango_incompleto_sin_ninguna_rama_conocida_da_motivo(self):
         """La guarda de cierre. Que `completo` sea falso y no haya ni un
@@ -1639,16 +1716,47 @@ class TestMotivosDeSalida:
 
         assert motivos != []
 
+    def test_la_guarda_de_cierre_no_puede_nombrar_un_dia_interior(self):
+        """**El control que le da dientes a
+        `test_un_dia_sin_respaldo_en_l0_da_motivo`**, y sin él aquella
+        prueba sería otra vez una coincidencia de cadenas: lo único que la
+        guarda de cierre nombra son los DOS EXTREMOS del rango y dos
+        conteos. Un día interior no puede salir de aquí -- así que si
+        aparece en la salida, sólo puede haberlo puesto la rama que lo
+        cuenta.
+
+        Es el mismo caso que el test de arriba, mirado por el otro lado:
+        aquél mide que la rama nombra el día, éste que el motivo genérico
+        no puede. La instancia 48 existía exactamente porque faltaba éste:
+        nadie había comprobado qué imprime la guarda de cierre, y resultó
+        imprimir una cadena que las dos aserciones aceptaban."""
+        motivos = barrido._motivos_de_salida(
+            self._resumen(completitud={"completo": False})
+        )
+
+        assert len(motivos) == 1, motivos
+        (motivo,) = motivos
+        assert self.DIA_INTERIOR not in motivo, motivo
+        assert barrido.MOTIVO_SIN_RESPALDO not in motivo, motivo
+        # Lo que sí nombra, y es todo lo que nombra: los dos extremos.
+        assert "2026-01-30" in motivo and "2026-02-02" in motivo, motivo
+
     def test_recorrer_menos_dias_de_los_pedidos_da_motivo(self):
-        """El bucle que no cubre su propio rango. No puede pasar hoy, y por
-        eso mismo hace falta la guarda: si algún día pasa, tiene que ser
-        ruidoso en vez de salir en verde con un denominador más pequeño."""
+        """El bucle que no cubre su propio rango. No puede pasar hoy --no
+        lo alcanza ninguno de los dos llamantes-- y por eso mismo hace
+        falta la guarda: si algún día pasa, tiene que ser ruidosa en vez de
+        salir en verde con un denominador más pequeño.
+
+        La aserción era `any("3" in m and "4" in m)`, y dos dígitos sueltos
+        los produce cualquier fecha del resumen. Ahora se exige la cifra
+        con su denominador en la misma frase, que es lo que la restricción
+        5 publica."""
         motivos = barrido._motivos_de_salida(
             self._resumen(dias=3, dias_pedidos=4)
         )
 
-        assert motivos != []
-        assert any("3" in m and "4" in m for m in motivos)
+        assert len(motivos) == 1, motivos
+        assert "recorrió 3 días de los 4" in motivos[0], motivos
 
 
 @pytest.mark.db

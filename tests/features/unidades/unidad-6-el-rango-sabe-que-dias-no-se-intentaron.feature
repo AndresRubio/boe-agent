@@ -53,11 +53,21 @@ Feature: The rango knows which days were never attempted, and an incomplete rang
     Then 365 of the 365 days are vacíos and none is cubierto
     And the rango is completo, and no motivo de salida is raised for that rango
 
+  # **El rango es de cinco días y el día va en medio, y eso es la
+  # instancia 48 del defecto de la casa.** Este escenario preguntaba por
+  # `2026-09-03 .. 2026-09-03`: la ventana y los dos extremos del rango
+  # eran la misma cadena, así que «the motivo de salida names the day» lo
+  # satisfacía la guarda de cierre --que sólo imprime `[desde, hasta]`--
+  # con la rama entera borrada. Los cuatro vecinos van como `vacía`
+  # porque un día vacío no aporta motivo: el único motivo que este rango
+  # produce sigue siendo el del día sin respaldo, y ahora su nombre no
+  # puede venir de un extremo.
   @db
   Scenario: A day the book calls traído and L0 does not sostener is not cubierto
     Given a book that says 2026-09-03 was ingerida, and nothing in L0
-    When the completitud of the rango 2026-09-03 .. 2026-09-03 is asked
-    Then the day counts as sin respaldo en L0, 1 de 1, and not as cubierto
+    And a vacía observación for the other 4 days of 2026-09-01 .. 2026-09-05
+    When the completitud of the rango 2026-09-01 .. 2026-09-05 is asked
+    Then the day counts as sin respaldo en L0, 1 de 5, and not as cubierto
     And the rango is not completo, and the motivo de salida names the day
 
   # C-44, sobre el estado REAL de la base persistente: `0001`..`0006`

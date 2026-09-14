@@ -662,12 +662,85 @@ def completitud_del_rango(
     return resultado
 
 
+#: La frase que dice POR QUÉ un día que el libro da por traído no cuenta
+#: como cubierto. Nombrada aparte, igual que `proyeccion.POBLACION_CUARENTENA`,
+#: porque es texto publicado que un test tiene que poder exigir sin
+#: copiarlo a mano -- y aquí hace falta que lo exija.
+#:
+#: **Es la instancia 48 del defecto de la casa, cerrada.** Las dos únicas
+#: pruebas de la rama `sin_respaldo_en_l0` buscaban la FECHA del día en la
+#: salida, y la fecha que buscaban era además un extremo del rango:
+#: `hasta` en la unitaria, y los dos extremos a la vez en un escenario
+#: sobre un rango de un solo día. Con la rama borrada entera dispara la
+#: guarda de cierre de abajo, que imprime `[desde, hasta]`, y las dos
+#: aserciones se satisfacían con el extremo del rango: la rama se podía
+#: borrar con la tanda en verde (`1499 passed`, medido dos veces). El
+#: código de salida seguía siendo distinto de cero -- lo salvaba la guarda
+#: de cierre, declarada "no provocable" --, pero el operador perdía QUÉ
+#: DÍA, sobre 365.
+#:
+#: Nombrar el día no basta, entonces, y ésa es la lección: sobre un rango
+#: de un solo día TODOS los motivos lo nombran. Hace falta además decir
+#: por qué, y esto es lo único que ningún otro de los seis motivos dice.
+MOTIVO_SIN_RESPALDO = "constan traídos en el libro y L0 no los sostiene"
+
+
 def _motivos_de_salida(resumen: dict) -> list[str]:
     """Por qué este barrido no puede salir con código 0. Vacía si puede.
 
-    Aparte de `_main` porque es la decisión, y una decisión de cuatro
-    ramas necesita que las cuatro tengan población en los tests -- una
+    Aparte de `_main` porque es la decisión, y una decisión de seis
+    ramas necesita que las seis tengan población en los tests -- una
     rama a la que no llega población lo pasa todo sin existir.
+
+    *(Este párrafo decía "cuatro ramas" desde la tarea 2, cuando eran
+    cuatro. La tarea 4 añadió las dos de completitud y la cuenta vieja se
+    arrastró sin corregir; se corrige en la ronda A de arreglos. Una
+    función que se describe a sí misma con menos ramas de las que tiene es
+    el sitio donde una rama sin población se esconde.)*
+
+    **Qué rama puede alcanzar cada llamante, dicho en voz alta porque a
+    dos de ellas no llega ninguno** (verificado por mutación en la ronda
+    A; "no" significa que el llamante no puede producirla, no que no esté
+    probada):
+
+        rama                     barrer              --completitud
+        fallos                   sí, redundante      no: `_main` la fija a 0
+        dias != dias_pedidos     no: el bucle        no: `_main` las iguala
+        nunca_intentados         sí                  sí
+        fallidos (del libro)     sí                  sí
+        sin_respaldo_en_l0       sí                  sí
+        guarda de cierre         no con estas cinco  no
+
+    **La redundancia de `fallos` es deliberada y se queda.** Medido:
+    borrar esa rama entera deja la tanda en `1499 passed`. Y es cierto que
+    es redundante *por pertenencia*: todo día que entra en
+    `resumen["fallos"]` ha pasado antes por
+    `conteos.registrar_observacion(accion='fallo')` y un `commit`, así que
+    `completitud["fallidos"]` lo recoge también y la cuarta rama es un
+    superconjunto de la primera. Lo que **no** es superconjunto es lo que
+    cada una dice: la primera nombra lo que rompió ESTA invocación; la
+    cuarta, lo que consta roto en el libro, que incluye lo que dejó
+    fallido una pasada anterior y ésta no ha vuelto a tocar. Sobre un
+    backfill de 365 días ésa es justo la pregunta que separa "qué acabo de
+    romper" de "qué está roto", y las dos se contestan en el mismo parte.
+    Quitar una defensa correcta porque ningún test la alcanza es cómo se
+    fabrica el defecto siguiente; lo que faltaba no era la rama sino una
+    prueba que la distinguiera de la cuarta, y desde la ronda A la hay
+    (`TestMotivosDeSalida`: un fallo de esta invocación da DOS motivos, uno
+    heredado del libro da UNO).
+
+    **Lo que la haría necesaria en vez de redundante**, y por eso se
+    documenta en vez de borrarse: que `barrer` dejara de escribir en el
+    libro antes de contar un fallo (hoy lo hace en la misma vuelta), o que
+    apareciera un llamante que construyera el resumen sin pasar por el
+    libro -- que es exactamente lo que hace `_main` en modo
+    `--completitud` con `"fallos": 0`.
+
+    **`dias != dias_pedidos` tampoco la alcanza ningún llamante, y
+    también se queda**, por el motivo que su propio test ya dice: no puede
+    pasar hoy, y si algún día pasa tiene que ser ruidosa en vez de salir
+    en verde con un denominador más pequeño. Su población es la del test
+    unitario, que construye el resumen a mano.
 
     Hasta esta tarea la única rama era `resumen["fallos"]`, y eso dejaba
     salir con 0 al caso que más importa a 365 días: **el rango que quedó a
@@ -716,8 +789,8 @@ def _motivos_de_salida(resumen: dict) -> list[str]:
     if completitud["sin_respaldo_en_l0"]:
         motivos.append(
             f"{completitud['sin_respaldo_en_l0']} de los "
-            f"{completitud['dias_pedidos']} días constan traídos en el "
-            f"libro y L0 no los sostiene: "
+            f"{completitud['dias_pedidos']} días "
+            f"{MOTIVO_SIN_RESPALDO}: "
             f"{', '.join(completitud['ventanas_sin_respaldo_en_l0'])}"
         )
     # Y la guarda de cierre: que `completo` sea falso y no haya ni un

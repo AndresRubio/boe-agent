@@ -1013,6 +1013,36 @@ def _dado_libro_sin_respaldo(conn, ventana):
     return {"conn": conn, "ventana": ventana}
 
 
+@given(
+    parsers.parse("a vacía observación for the other {cuantos:d} days of {desde} .. {hasta}")
+)
+def _dadas_las_vacias_alrededor(contexto, cuantos, desde, hasta):
+    """Los vecinos del día sin respaldo, anotados `vacia`, para que el
+    rango tenga cinco días y **el día quede en medio**.
+
+    Es el arreglo de la instancia 48 por el lado del escenario: mientras el
+    rango fue `2026-09-03 .. 2026-09-03`, la ventana y los dos extremos del
+    rango eran la misma cadena, así que "el motivo nombra el día" lo
+    satisfacía igual de bien la guarda de cierre, que sólo imprime
+    `[desde, hasta]`.
+
+    `vacia` y no `ingerida` a propósito, por el mismo motivo que
+    `_dado_libro_a_medias`: un día vacío es un hecho comprobado, no aporta
+    motivo de salida y no deja nada en L0, así que el único motivo que este
+    rango produce sigue siendo el del día sin respaldo -- y el nombre de
+    ese día ya no puede salir de un extremo."""
+    dias = [
+        dia
+        for dia in barrido.dias_del_rango(
+            date.fromisoformat(desde), date.fromisoformat(hasta)
+        )
+        if dia.isoformat() != contexto["ventana"]
+    ]
+    assert len(dias) == cuantos, dias
+    assert contexto["ventana"] not in (desde, hasta), contexto["ventana"]
+    _anotar_vacias(contexto["conn"], dias)
+
+
 @given("every socket and the HTTP client are rigged to explode if touched")
 def _dada_red_rota(contexto, monkeypatch):
     """Cuatro andamios independientes, cada uno capaz de tumbar el
@@ -1121,11 +1151,32 @@ def _el_dia_no_tiene_respaldo(contexto, cuantos, pedidos):
 
 @then("the rango is not completo, and the motivo de salida names the day")
 def _rango_incompleto_nombrando_el_dia(contexto):
+    """**Instancia 48 del defecto de la casa, cerrada.** La aserción era
+    `any(ventana in motivo)` a secas, y los dos escenarios que usan este
+    paso preguntaban por un rango de un solo día: la ventana y los dos
+    extremos del rango son la misma cadena, así que la guarda de cierre de
+    `_motivos_de_salida` --que imprime `[desde, hasta]`-- la satisfacía
+    igual. Con la rama `sin_respaldo_en_l0` borrada entera, este paso
+    seguía verde y la tanda completa en `1499 passed`.
+
+    Qué otra cosa podría satisfacer la aserción de abajo: cualquier motivo
+    que nombrara el día Y dijera esa frase. La frase vive en una constante
+    del módulo (`barrido.MOTIVO_SIN_RESPALDO`) y no la copia ninguna de las
+    otras cinco ramas, así que sólo la produce la que se vigila. Y en el
+    escenario de `unidad-6-el-rango-sabe-que-dias-no-se-intentaron` el
+    rango es de cinco días con el día en medio, para que el nombre del día
+    tampoco pueda salir de un extremo -- dos instrumentos independientes
+    sobre la misma propiedad."""
     completitud = contexto["completitud"]
     assert completitud["completo"] is False
     motivos = _motivos(completitud)
     assert motivos, completitud
-    assert any(contexto["ventana"] in motivo for motivo in motivos), motivos
+    culpables = [
+        motivo
+        for motivo in motivos
+        if contexto["ventana"] in motivo and barrido.MOTIVO_SIN_RESPALDO in motivo
+    ]
+    assert len(culpables) == 1, motivos
 
 
 @then("L0 refuses to declare any cobertura for the day rather than declaring a smaller one")

@@ -2118,7 +2118,24 @@ class TestTaxonomiaDeInstrumentosVacia:
 class TestElUmbralDeCuarentenaEstaDerivado:
     """Unidad 6, C-42, segunda mitad, en aritmética pura: el umbral y sus
     bordes, sin base de datos. Los tres números son los tres medidos sobre
-    la misma población -- las 291 organizaciones del día de la fixture."""
+    la misma población -- las 291 organizaciones del día de la fixture.
+
+    **Y desde la ronda A de arreglos, también sobre los dos mega-días.**
+    Hasta entonces toda la población de `leidos` en esta clase era
+    `{0, 1, 291}`: la cara 4 del defecto de la casa -- la rama a la escala
+    en la que esta guarda va a correr de verdad no existía para los tests.
+    Lo que 291 no puede ver, medido: `UMBRAL_CUARENTENA = 0.9954` se
+    comporta a 291 exactamente igual que 0,995 (pasa 289, rechaza 290, y el
+    mensaje sigue diciendo 99,5 %) y a 4.596 deja perder una fila más."""
+
+    #: Los dos mega-días que la unidad 6 recorrió enteros, con el techo que
+    #: `UMBRAL_CUARENTENA` les deja: `(leidos, pasa_hasta, rechaza_desde)`.
+    #: 4.291 es 2025-12-01 y 4.596 es 2025-11-03 -- las dos cifras están
+    #: medidas y escritas en `db/l0.py:979` y `db/l1.py:185`, no elegidas
+    #: aquí. El techo es `⌊0,995·n⌋`, calculado a mano a propósito: un
+    #: esperado derivado de la misma fórmula que la guarda no comprueba
+    #: nada.
+    MEGA_DIAS = ((4291, 4269, 4270), (4596, 4573, 4574))
 
     def test_el_escenario_de_aceptacion_de_la_unidad_4_queda_por_debajo(self):
         """289 de 291 = 99,312 % es un estado que este repositorio
@@ -2158,6 +2175,42 @@ class TestElUmbralDeCuarentenaEstaDerivado:
             proyeccion._verificar_tasa_de_cuarentena(
                 ventana=VENTANA, leidos=leidos, cuarentenados=1
             )
+
+    def test_el_techo_del_mega_dia_esta_en_filas_y_no_solo_en_porcentaje(self):
+        """**Cara 4 del defecto de la casa, cerrada.** La consecuencia que
+        el comentario de `UMBRAL_CUARENTENA` publica --"una ventana puede
+        perder hasta el 99,4 %"-- es el techo de una ventana de 291 filas:
+        289 concesiones. Sobre el mayor día real del año son **4.573**, y
+        esa magnitud no aparecía en ningún sitio del código.
+
+        Qué otra cosa podría satisfacer estas aserciones: cualquier guarda
+        que aceptase `techo` y rechazase `uno_mas` para los dos mega-días.
+        Eso es exactamente la propiedad, no una coincidencia -- el par
+        (pasa, rechaza) en el borde es lo único que fija un umbral. Lo que
+        NO afirman, y hace falta decirlo: que 0,995 sea el valor correcto.
+        Afirman qué precio tiene, con su denominador."""
+        for leidos, techo, uno_mas in self.MEGA_DIAS:
+            proyeccion._verificar_tasa_de_cuarentena(
+                ventana=VENTANA, leidos=leidos, cuarentenados=techo
+            )
+            with pytest.raises(proyeccion.CuarentenaExcesiva):
+                proyeccion._verificar_tasa_de_cuarentena(
+                    ventana=VENTANA, leidos=leidos, cuarentenados=uno_mas
+                )
+
+    def test_el_mensaje_del_mega_dia_lleva_su_denominador_real_y_no_el_de_291(self):
+        """Restricción 5 a escala de mega-día. Un mensaje probado sólo
+        sobre 291 no acredita que el denominador sea el de la ventana en
+        vez de una constante: aquí el denominador es 4.596."""
+        with pytest.raises(proyeccion.CuarentenaExcesiva) as excinfo:
+            proyeccion._verificar_tasa_de_cuarentena(
+                ventana=VENTANA, leidos=4596, cuarentenados=4574
+            )
+
+        mensaje = str(excinfo.value)
+        assert "4596" in mensaje
+        assert "4574" in mensaje
+        assert proyeccion.POBLACION_CUARENTENA in mensaje
 
     def test_el_mensaje_lleva_denominador_y_nombre_de_poblacion(self):
         """Restricción 5 de la unidad: toda cifra publicada lleva su

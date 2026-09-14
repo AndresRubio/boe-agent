@@ -242,6 +242,47 @@ _NO_SE_ANOTA = _BUGS_QUE_NO_SE_ANOTAN + _ERRORES_DE_OPERACION_QUE_NO_SE_ANOTAN
 #: hueco de `GARANTÍA` (2/291 = 0,69 %), y esa es una decisión del
 #: propietario, no de esta guarda.
 #:
+#: **Ese «99,4 %» es el techo de una ventana de 291 filas, y se escribió
+#: cuando 291 era la única población que existía** (unidad 4). La frase se
+#: conserva porque su población es cierta; lo que le faltaba es el
+#: denominador a la escala a la que esta guarda va a correr. Porque el
+#: techo no es una constante: es `⌊0,995·n⌋ / n`, que **crece con n**
+#: hacia el 99,5 %. Medido sobre los dos mega-días que la unidad 6
+#: recorrió enteros (`db/l0.py:979`, `db/l1.py:185`):
+#:
+#:     ventana                leídos   pasa hasta          en %   rechaza
+#:     fixture 2026-09-03        291          289    99,3127 %       290
+#:     mega-día 2025-12-01     4.291        4.269    99,4873 %     4.270
+#:     mega-día 2025-11-03     4.596        4.573    99,4996 %     4.574
+#:
+#: Y ésta es la cifra que no estaba escrita en ninguna parte del código:
+#: sobre el mayor día real del año, **4.573 concesiones pueden irse a
+#: cuarentena y la ventana se confirma igual**, escribiendo 23 filas, con
+#: la corrida saliendo con código 0. No son 289: son **quince veces más**.
+#: El porcentaje casi no se mueve (99,3127 % -> 99,4996 %) y la magnitud
+#: se multiplica por quince, que es exactamente por qué un techo publicado
+#: en porcentaje sin su denominador no dice lo que el lector cree que
+#: dice. (`PROGRESS.md` §13 ya lo tenía medido; el sitio donde se toma la
+#: decisión, que es este comentario, no.)
+#:
+#: **El valor del umbral no cambia por esto y no se cambia aquí.** Sigue
+#: siendo el que deja pasar el 289/291 que la unidad 4 confirma a
+#: propósito, y bajarlo sigue exigiendo mover antes ese escenario de
+#: aceptación al hueco de `GARANTÍA`: decisión del propietario. Lo que
+#: cambia es que el precio está escrito a la escala a la que se va a
+#: pagar. Lo que esta guarda **no** es, y también hace falta decirlo: una
+#: cuota de cuarentena de RANGO. Juzga cada ventana por separado, así que
+#: 365 días al 99 % pasan uno a uno.
+#:
+#: **Y la guarda tiene población a esa escala desde la ronda A de
+#: arreglos** (`TestElUmbralDeCuarentenaEstaDerivado`, los casos de 4.291
+#: y 4.596). Hasta entonces toda la población de `leidos` en sus tests era
+#: `{0, 1, 291}` -- la cara 4 del defecto de la casa: una rama a la que no
+#: llega población lo pasa todo sin existir. Medido: `UMBRAL_CUARENTENA =
+#: 0.9954`, que a 291 se comporta **exactamente igual** (pasa 289, rechaza
+#: 290, y el mensaje sigue diciendo 99,5 %), pasaba la tanda entera
+#: mientras a 4.596 dejaba perder una fila más.
+#:
 #: **Sin suelo, y derivado también.** `l1.MINIMO_PARA_JUZGAR_MERMA` existe
 #: porque con su umbral UNA sola lápida -- el caso ordinario -- hundía toda
 #: ventana pequeña. Aquí no hace falta: con 0,995, una sola cuarentena sólo
