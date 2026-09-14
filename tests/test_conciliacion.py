@@ -1067,6 +1067,43 @@ class TestElParteDelAnioNoLeEchaABdnsLoQueEsNuestro:
         assert r.cuota_discrepancias_con_retencion.numerador == 1
         assert r.cuota_discrepancias_con_retencion.denominador == r.filas
 
+    def test_el_camino_de_produccion_lee_la_cuarentena_sin_que_nadie_lo_pida(self, bd):
+        """`conciliar_ejercicio` es lo que corre el punto de entrada, y es
+        el sitio donde la retención se podría haber quedado fuera sin que
+        ningún test puro lo notara: `conciliar` la exige, pero alguien
+        tiene que ir a buscarla a la base.
+
+        El `Cliente` lleva `transport` inyectado, así que no sale a la red
+        ni lleva ritmo -- que es exactamente la regla del arreglo del
+        ritmo: se apaga inyectando el transporte, y sólo así."""
+        import httpx
+
+        from boe_agent.conciliacion import conciliar_ejercicio
+        from boe_agent.http import Cliente
+
+        _sembrar(bd, _concesiones(F_CRUZ_ROJA))
+        _sembrar_l0(
+            bd,
+            [_registro_l0(f"{NIF_DISCREPA} ENTIDAD FABRICADA *", 1234.56, 700009)],
+        )
+        _cuarentenar(bd, posicion=0)
+        filas = _cargar(F_GB)["registros"]
+        sobre = {
+            "advertencia": "x",
+            "totalElements": len(filas),
+            "content": filas,
+        }
+
+        def handler(request):
+            return httpx.Response(200, json=sobre)
+
+        with Cliente(transport=httpx.MockTransport(handler), reintentos=1) as cliente:
+            assert cliente.pausa == 0.0
+            r = conciliar_ejercicio(bd, cliente, ejercicio=2025, page_size=10000)
+        assert r.retencion.filas == 1
+        celda = next(c for c in r.celdas if c.nif == NIF_DISCREPA)
+        assert celda.retenido == Decimal("1234.56")
+
 
 @pytest.mark.db
 class TestDeExtremoAExtremo:
