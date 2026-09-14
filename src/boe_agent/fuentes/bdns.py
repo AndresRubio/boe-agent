@@ -10,7 +10,6 @@ mecanismo que confirma que un filtro sigue filtrando.
 Ver docs/superpowers/specs/ingestion/02-api-bdns.md
 """
 
-import time
 from collections.abc import Callable
 from datetime import date
 from typing import NamedTuple
@@ -223,7 +222,6 @@ def recorrer_grandes_beneficiarios(
     *,
     page_size: int,
     al_recibir: Callable[[list[dict]], None],
-    pausa: float = 0.0,
     **filtros,
 ) -> dict:
     """Recorre `grandesbeneficiarios` entero (o el recorte que impongan
@@ -261,13 +259,20 @@ def recorrer_grandes_beneficiarios(
     `break` del llamante las saltaría en silencio.
 
     Las páginas se piden secuencialmente, sin concurrencia contra la API,
-    y `pausa` son los segundos que se espera **entre** peticiones. El
-    valor por defecto es 0 para no meter esperas en los tests offline,
-    que es donde más se corre esta función; todo llamante que vaya contra
-    la fuente de verdad pasa un valor. El recorrido entero son 15 páginas
-    de 10.000 a ~1 s cada una, así que la pausa no cambia el orden de
-    magnitud de nada: cambia el ritmo al que se le pide a un servicio
-    público (restricción 13).
+    y **el ritmo no está aquí**: lo impone `http.Cliente` con un intervalo
+    mínimo entre peticiones (`http.PAUSA_POR_DEFECTO`), igual para éste
+    que para el barrido del año.
+
+    Hasta la revisión de costuras de la unidad 6 esta función tenía un
+    parámetro `pausa` y un `time.sleep`, y eran **el único ritmo de un
+    camino feliz en todo `src/`**: 15 peticiones por corrida de
+    conciliación, el 0,6 % del tráfico del año. Se ha quitado en vez de
+    dejarlo conviviendo con el del cliente. Dos capas durmiendo no habrían
+    duplicado la espera de hecho -- el intervalo del cliente se mide entre
+    comienzos de petición y habría absorbido ésta --, pero sí habrían
+    dejado dos sitios donde buscar el ritmo y uno solo donde cambiarlo de
+    verdad. Manda el cliente, que es por donde pasan todas las peticiones
+    del proyecto.
     """
     if page_size < 1:
         raise ValueError(f"page_size debe ser >= 1, no {page_size}")
@@ -336,8 +341,6 @@ def recorrer_grandes_beneficiarios(
                 f"{total - recibidos} de las {total} filas declaradas"
             )
         numero += 1
-        if pausa:
-            time.sleep(pausa)
 
     if recibidos != total:
         raise PaginacionIncompleta(
