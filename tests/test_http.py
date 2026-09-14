@@ -460,6 +460,69 @@ class TestElRitmoContraLaFuente:
         assert len(dormido) == 1 and 0 < dormido[0] <= 0.05
 
 
+class TestElRitmoLlegaAlCaminoDelAnio:
+    """Que el cliente sepa llevar el ritmo no basta: el encargo era que el
+    **camino del año** lo tenga sin que nadie se acuerde de pedirlo.
+
+    Esto lo lee del código fuente, no de una ejecución, porque la corrida
+    del año no se puede ejecutar en un test: son ~2.400 peticiones a un
+    servicio público y la lanza el propietario (decisión O6-2). Lo que sí
+    se puede comprobar es la única forma que hay de perder el ritmo -- un
+    `transport` inyectado -- y que ningún punto de entrada de producción
+    la use."""
+
+    def _construcciones_de_cliente(self):
+        import ast
+        from pathlib import Path
+
+        raiz = Path(__file__).resolve().parent.parent / "src" / "boe_agent"
+        for fichero in sorted(raiz.rglob("*.py")):
+            arbol = ast.parse(fichero.read_text(encoding="utf-8"))
+            for nodo in ast.walk(arbol):
+                if not isinstance(nodo, ast.Call):
+                    continue
+                nombre = nodo.func
+                llamado = (
+                    nombre.id
+                    if isinstance(nombre, ast.Name)
+                    else nombre.attr
+                    if isinstance(nombre, ast.Attribute)
+                    else None
+                )
+                if llamado == "Cliente":
+                    yield fichero.name, nodo
+
+    def test_hay_construcciones_de_cliente_que_mirar(self):
+        """Control positivo. Sin él, el test de abajo pasaría igual de bien
+        si el escáner no encontrara nada -- la cara 4 del defecto de la
+        casa: una rama a la que no llega población lo pasa todo sin
+        existir."""
+        encontradas = list(self._construcciones_de_cliente())
+        assert len(encontradas) >= 4, encontradas
+        assert {f for f, _ in encontradas} >= {
+            "barrido.py",
+            "conciliacion.py",
+            "l0.py",
+            "taxonomias.py",
+        }
+
+    def test_ningun_punto_de_entrada_de_produccion_se_quita_el_ritmo(self):
+        """Las dos formas de perder el ritmo, las dos prohibidas en `src/`:
+        inyectar un `transport` (lo apaga) y pasar `pausa` (que sólo puede
+        subirlo, pero si alguien lo escribe aquí es que quiso tocarlo y
+        conviene que esta prueba lo cuente)."""
+        culpables = [
+            (fichero, palabra.arg)
+            for fichero, nodo in self._construcciones_de_cliente()
+            for palabra in nodo.keywords
+            if palabra.arg in ("transport", "pausa")
+        ]
+        assert culpables == [], (
+            "un Cliente de producción con transport inyectado no lleva el "
+            "ritmo de la restricción 13: " + repr(culpables)
+        )
+
+
 class TestCicloDeVida:
     def test_el_gestor_de_contexto_cierra_el_cliente_http(self):
         """Un cliente que hace miles de peticiones paginadas no puede
