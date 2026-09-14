@@ -3269,8 +3269,18 @@ class TestLaCuotaDeRangoSobrePoblacionReal:
     def test_main_sale_con_codigo_no_cero_y_el_parte_no_dice_rango_completo(
         self, conn, monkeypatch, capsys
     ):
-        """La mitad operativa: `_main` no puede salir con 0 ni imprimir un
-        resumen que se lea como una corrida entera."""
+        """La mitad operativa, sobre la base real: `_main` no puede salir
+        con 0 ni imprimir un resumen que se lea como una corrida entera.
+
+        **Las dos afirmaciones que este test tenía no lo comprobaban.**
+        `"PARCIAL" in salida` lo pone la cadena literal del `print`, y
+        `VENTANA_REAL_2025 in salida` se satisface con la línea que
+        `_informar` imprime por cada ventana -- `"2025-11-20"` es a la vez
+        el primer día del rango, una línea del informe por ventana y
+        contenido del parte. Con el traslado del parte borrado, las dos
+        seguían verdes mientras lo que se imprimía era la palabra `None`.
+        Ahora el parte se lee como diccionario y se afirma sobre
+        `ventanas`/`nuevas`, que **sólo** puede haber puesto el parte."""
         _cargar_dia_real_de_2025_en_l0(conn)
         _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
         conn.commit()
@@ -3282,5 +3292,9 @@ class TestLaCuotaDeRangoSobrePoblacionReal:
 
         assert excinfo.value.code != 0
         salida = capsys.readouterr().out
-        assert "PARCIAL" in salida
-        assert VENTANA_REAL_2025 in salida
+        parte = _parte_impreso(salida, "resumen PARCIAL")
+        assert parte["ventanas"] == 2  # el día real y el 21, que L0 no sostiene
+        assert parte["leidos"] == ORGANIZACIONES_REALES_2025
+        assert parte["cuarentenados"] == CUARENTENA_REAL_SIN_SUBVENCION
+        assert parte["nuevas"] == ORGANIZACIONES_REALES_2025 - CUARENTENA_REAL_SIN_SUBVENCION
+        assert parte["fallos"] == 0
