@@ -112,6 +112,20 @@ scenario never observed failing is a promise, not a test — the first cut shipp
 one that counted live *rows* where it should have checked *which ids* were live,
 and it survived the exact mutation it existed to catch.
 
+**Mutate the sentence the operator reads, not only the number it contains.**
+Added 2026-09-14 after two independent reviews of the same guard: its threshold
+and both its floors died against their *neighbouring* values, while everything
+between *deciding to stop* and *saying why* survived — the partial report could
+be deleted whole with the suite green (the run then printed the word `None`), the
+population's name could be replaced by one that meant the opposite, and the
+message could name a different window from the one the run stopped at. Two rules
+fall out, both cheap: **assert on something only the thing you are watching can
+produce** (a value that is also a range endpoint, also a line of the per-window
+report, or also the threshold itself, proves nothing), and **give every published
+population a quantity** — `"for the 2 window(s) of the range that were projected"`
+cannot be quietly turned into `"of the whole range requested"`; the count
+contradicts it.
+
 There is no linter or formatter configured. Database tests start a real Postgres
 via testcontainers (`postgres:16-alpine`, overridable with `BOE_AGENT_TEST_IMAGE`);
 they skip cleanly if Docker is unavailable. `BOE_AGENT_DSN` selects the target
