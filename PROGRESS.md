@@ -2119,6 +2119,107 @@ failure mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 15. Unit 6 — "The 2025 BDNS backfill". Built 2026-09-13/14
+
+**Read the first paragraph before the numbers.** This unit closes on a
+**demonstration at real peak load, not on the year being loaded.** Owner decision
+**O6-2** kept every byte of it out of the persistent database, so `0007` and `0008`
+close this unit applied to **no** database — verified before and after a 457-request,
+3.196 GB load test: six migrations, and `concesion`/`entidad` do not exist. The year
+is one authorised command, and it is the owner's to run. A unit that closes on a
+demonstration rather than on the thing itself should say so in the same sentence
+where it claims to be done.
+
+52 files, **+10,769/−149**, 29 commits. Suite **1358 → 1537 passed**, 10 deselected,
+1 xfailed; `-m red` **8 → 10**.
+
+### What it delivers
+
+- **The two mega-days complete against the live source.** 2025-11-03: 220 pages,
+  2,199,126 records, 1.573 GB, 52 min. 2025-12-01: 215 pages, 1.558 GB, 39 min.
+  457 requests at 1 s pacing, **zero non-200 responses** — no WAF, no 429, no
+  maintenance body, no `PaginacionIncompleta`.
+- **Reconciliation against `grandesbeneficiarios`** (`src/boe_agent/conciliacion.py`),
+  by `ayuda_equivalente`, which cannot publish a discrepancy without separating the
+  part that is our own quarantine.
+- **Range completeness** — `barrido.completitud_del_rango` and a read-only
+  `--completitud` mode, so "365 days complete" is checkable rather than asserted.
+- **Mega-day resumption** with no new schema, and **pacing in `http.Cliente`**.
+- **27 Gherkin scenarios** (`tests/features/unidades/unidad-6-*.feature`).
+
+### The criterion was wrong, and measuring is what found it
+
+`IMPLEMENTATION-ORDER.md` §6 said *"2025-12-01 completes"* and *"totals reconcile"*.
+**2025-11-03 is the bigger day** (2,199,126 vs 2,147,632 — a figure that is exact,
+which is why it survived), so the criterion pointed at the second-largest day and was
+satisfiable **without ever testing peak load**. And "reconcile" named no column:
+`ayuda_equivalente` matches 19/19 entity-year cells, `importe` only 17/19. A fourth
+clause was added, without which the other three are unfalsifiable: **the sweep must
+say which days it never attempted, and an incomplete range must not exit 0.**
+
+### The defect tally: 41 → 48
+
+- **C-42.** An empty `instrumentos` taxonomy → empty index → everything quarantined →
+  `LoteVacio` silent on a virgin table → no tombstones so `VentanaMenguada` silent too.
+  365 days, zero failures, three processes exiting 0, `concesion` empty. **Four
+  individually correct guards composing a silence**, and no quarantine-rate guard
+  existed anywhere in the repository.
+- **C-43.** `barrer`'s summary counted the invocation, not the range. The schema
+  distinguished all three states; **no function ever asked.**
+- **C-44.** The read-only mode called `aplicar()` before branching — it would have
+  frozen `0007`/`0008` forever. **Its advertised safety was true and hid the
+  irreversible act.** Found by the coordinator about to run it.
+- **C-45.** Two thirds of it were false: only `DerivaNifIdPersona` goes uncounted.
+  And its "0 warnings" instrument **cannot count a downpour** — `catch_warnings`
+  without `simplefilter("always")` collapses 1,000 identical warnings to 1. The zero
+  holds; no other figure from it would have.
+- **C-46.** `mutar2.py` had `RAIZ` hardcoded to the main checkout, so a worktree agent
+  running it would `git checkout --` **in another agent's tree**.
+- **C-47 — a new shape.** *A measurement with its denominator and population correctly
+  stated, whose known bias was never applied.* Survival on a mega-day was published as
+  ~1.385% from pages 0 and 100, with **276 of its 277 organisations on page 0** — the
+  bias printed in the table beside it. Paged end to end: **0.20%**. Generalised into
+  `AGENTS.md`: **on this source a day is not a page.**
+- **C-48.** `_motivos_de_salida`'s `sin_respaldo_en_l0` branch could be **deleted
+  entirely with the suite green**: both its tests passed by string coincidence, each
+  asserting on a date that was also an endpoint of its range.
+
+### Lessons
+
+1. **A criterion can carry the defect.** §6 pointed at the wrong day for months and
+   nobody noticed, because its number was right.
+2. **A guard's home is the constructor, not the reader.** The reader is *a* door.
+3. **Making the omission unconstructible beats adding a check.** `retencion` has no
+   default anywhere; forgetting it is a `TypeError`, not a wrong report.
+4. **Declared gaps are the cheapest to verify and the easiest to forget.** Every task
+   that declared one was right to, and the teeth review found one *worse* than declared.
+5. **A gap can be the sum of correct abstentions.** The year had no pacing because its
+   home is `http.py`, the file no single task had a mandate to touch.
+
+### The coordinator was wrong, repeatedly, and that is the mechanism working
+
+**Sixteen of my premises were disproved by agents who measured instead of agreeing** —
+the survival rate (7× off), `ultima_pagina` being needed (the column would have been
+*worse*), `recorrer_agregado` existing at all, four `_main`s rather than five, `l1.py`'s
+path, the mega-day fixture population. I also created a `D6-1` collision with the
+measurement notes, and wrote a pacing rule into "prohibitions" that every agent
+reasonably read as applying to the code rather than to its own exploration — until one
+made **149 consecutive unpaced requests** to a public service and declared it.
+
+### Open, and named
+
+Five decisions are the owner's and are recorded in **§14b** — versioned on purpose,
+because the documentation review found **sixteen citations from versioned files into
+`.gitignore`d working notes**. Most consequential: **D6-9**, 150 quarantined rows with
+valid NIFs (partial masking ruled out; two populations; concentrated in one call), and
+**D6-5**, that resumption **cannot absorb `PaginacionIncompleta`** — source drift still
+costs a whole day, and the year's budget does not account for it.
+
+Also open: there is **no range-level quarantine quota with a denominator**, so 365 days
+at 99% each pass one at a time.
+
+---
+
 ## 14b. Unit 6 — decisions, taken and open. **Versioned on purpose**
 
 This section exists because the documentation review of 2026-09-14 found **sixteen
