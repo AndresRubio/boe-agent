@@ -582,6 +582,19 @@ class TestNoSePuedePublicarUnaDiscrepanciaSinSepararLaCuarentenaPropia:
         assert cuota.numerador == Decimal("100.00")
         assert cuota.denominador == r.dinero_de_la_fuente == Decimal("400.0")
 
+    def test_el_parte_dice_en_voz_alta_que_la_causa_puede_ser_nuestra(self):
+        """La línea que el encargo pedía y que no existía: «ni una línea
+        que diga que la causa es nuestra tabla y no BDNS». Va **antes** del
+        detalle de celdas, para que quien lea el parte de arriba abajo la
+        encuentre antes que la primera cifra que podría echarle la culpa a
+        la fuente."""
+        informe = _informe_vacio().splitlines()
+        cabecera = [i for i, l in enumerate(informe) if "NUESTRA CUARENTENA" in l]
+        assert len(cabecera) == 1, informe
+        assert "por causa nuestra, no de BDNS" in informe[cabecera[0]]
+        detalle = [i for i, l in enumerate(informe) if l.startswith("    ")]
+        assert all(i > cabecera[0] for i in detalle), informe
+
     def test_el_modo_de_solo_lectura_exige_las_tres_tablas_que_lee(self):
         """`_main` exigía sólo `concesion`: la conciliación podía correr
         sobre una base sin `cuarentena` y publicar sus discrepancias sin
@@ -982,14 +995,18 @@ class TestLaRetencionSeLeeDeL0PorLasCoordenadasDeCuarentena:
         la retención se puede filtrar por la ventana, que siempre está y
         siempre es ISO, sin depender de que el registro roto tenga una
         `fechaConcesion` legible."""
-        _sembrar_l0(
-            bd,
-            [_registro_l0("G11111111 ENTIDAD FABRICADA", 50.0, 700001)],
-            ventana="2024-11-03",
-        )
-        _cuarentenar(bd, posicion=0, ventana="2024-11-03")
+        for ventana in ("2024-11-03", "2026-11-03"):
+            _sembrar_l0(
+                bd,
+                [_registro_l0("G11111111 ENTIDAD FABRICADA", 50.0, 700001)],
+                ventana=ventana,
+            )
+            _cuarentenar(bd, posicion=0, ventana=ventana)
+        # Los dos bordes, no sólo el de abajo: con una sola ventana
+        # anterior, un límite superior que no limitara pasaría en verde.
         assert retencion_de_cuarentena(bd, ejercicio=2025).filas == 0
         assert retencion_de_cuarentena(bd, ejercicio=2024).filas == 1
+        assert retencion_de_cuarentena(bd, ejercicio=2026).filas == 1
 
     def test_un_registro_sin_importe_legible_cuenta_en_el_denominador(self, bd):
         """Una fila de cuarentena es, por definición, un registro que no se
