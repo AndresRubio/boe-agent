@@ -253,6 +253,58 @@ so this is strong evidence of movement, not proof of these particular deltas. Se
 `04-sync.md` §"The 2025-only seed is not settled" for the `fechaAlta` evidence, which
 does not depend on comparing two sessions.
 
+## Projection L0 → L1: every window ever projected, and its quarantine rate
+
+Measured during unit 6 (2026-09-13/14). **This table is the derivation record of
+`proyeccion.UMBRAL_CUARENTENA_RANGO = 0.05`** and it lives here, versioned, because the
+run records it was extracted from were written to a session working directory that will
+be deleted: a guard that runs over a whole year cannot have its provenance in `/tmp`.
+Only aggregates were carried across — the raw run files were read in full first and hold
+no personal data, but they are not the kind of thing that belongs in git either.
+
+The denominator's population is **organisation records L0 held for that window**, not
+"the day's records": masked natural persons are filtered at the ingestion boundary and
+never reach L0, which is what the `discarded` column is.
+
+| window | L0 pages | received (`total_elements`) | discarded before L0 | **read** | **quarantined** | rate | provenance |
+|---|---:|---:|---:|---:|---:|---:|---|
+| 2026-09-03 | 3 @ 200 | 600 | 309 | **291** | 0 | 0.0000% | committed fixture `tests/fixtures/concesiones_2026-09-03.json` (2026-09-12 cut, 309 natural persons fabricated); reprojected by the suite on every run |
+| 2025-01-01 | 1 @ 10,000 | 4,076 | 2,491 | **1,585** | 0 | 0.0000% | unit 6, end-to-end run of a small day, 2026-09-13 |
+| 2025-06-30 | 6 @ 10,000 | 57,519 | 52,333 | **5,186** | 0 | 0.0000% | unit 6, paged end to end, 2026-09-13 |
+| **2025-11-03** | 220 @ 10,000 | 2,199,126 | 2,194,530 | **4,596** | **150** | **3.2637%** | unit 6, mega-day paged end to end, 2026-09-14 |
+| 2025-12-01 | 215 @ 10,000 | 2,147,632 | 2,143,341 | **4,291** | 0 | 0.0000% | unit 6, mega-day paged end to end, 2026-09-14 |
+| **aggregate** | | | | **15,949** | **150** | **0.9405%** | sum of the five |
+
+Two things this table is the evidence for, and one it is not:
+
+- **The lower bound of the range quota is the worst day, not the aggregate**: 3.2637%,
+  because the quota is evaluated on every prefix of a range and a prefix can be that day
+  alone. Deriving from 0.9405% would stop a run on the only day this repository has ever
+  seen quarantine on.
+- **L1 volume is ~0.20% of what the source publishes on a mega-day** (4,596 of 2,199,126;
+  4,291 of 2,147,632) — the figure that replaced the page-sampled 1.385%, see "Individual
+  vs organisation".
+- **It is not a rate for the year.** Five windows, one of which carries every quarantined
+  row, and the 150 are concentrated rather than spread (see below). The 3σ binomial bound
+  around 150/4,596 is **4.0500%**, and that bound assumes independence which this
+  population does not show.
+
+**The 150 of 2025-11-03, characterised** (same runs): 150 of 150 carry an extractable
+NIF, **0 of 150 are natural-person-shaped**, and the mask that rejects them is interior —
+147 have their first `*` at the end of the name and 3 in the middle. In money they are
+**€195,964.71 of €115,056,660.20 (0.1703%)**, against 3.264% of the rows: the quota
+counts rows, not euros. This is the population of the owner's open decision **D6-9**
+(`PROGRESS.md` §14b); nothing here decides it.
+
+**A sixth complete window exists and is deliberately outside the derivation**:
+`tests/fixtures/organizaciones_2025-11-20.json`, 2,739 organisations of 23,246 received,
+projects **0 of 2,739** with the full taxonomy in the suite. It was captured to
+characterise D6-9 rather than as a projection measurement, and round C's derivation did
+not include it; adding it would move the aggregate to 150/18,688 = **0.8027%** and would
+not move the lower bound, which is the worst day. What it does show is that the 150 are
+**concentrated**: 0 of 2,739 on one day against 150 of 4,596 on another. Under a uniform
+3.264% that is p ≈ e⁻⁸⁹.
+
 ## Publication lag (2,000 January-2026 grants)
 
 > **Withdrawn 2026-09-12. Do not reuse these figures.** They were: *min 21 d · max

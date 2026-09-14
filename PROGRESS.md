@@ -2131,7 +2131,9 @@ demonstration rather than on the thing itself should say so in the same sentence
 where it claims to be done.
 
 52 files, **+10,769/−149**, 29 commits. Suite **1358 → 1537 passed**, 10 deselected,
-1 xfailed; `-m red` **8 → 10**.
+1 xfailed; `-m red` **8 → 10**. *(Fix rounds A–C took it to **1,561**; round D, which
+gave teeth to the path from the guard to the operator, to **1,574**. `-m red` stays at
+10 — nothing here touches the live source.)*
 
 ### What it delivers
 
@@ -2157,7 +2159,7 @@ satisfiable **without ever testing peak load**. And "reconcile" named no column:
 clause was added, without which the other three are unfalsifiable: **the sweep must
 say which days it never attempted, and an incomplete range must not exit 0.**
 
-### The defect tally: 41 → 48
+### The defect tally: 41 → 48, and 48 → 52 after the round-C reviews
 
 - **C-42.** An empty `instrumentos` taxonomy → empty index → everything quarantined →
   `LoteVacio` silent on a virgin table → no tombstones so `VentanaMenguada` silent too.
@@ -2184,6 +2186,36 @@ say which days it never attempted, and an incomplete range must not exit 0.**
   entirely with the suite green**: both its tests passed by string coincidence, each
   asserting on a date that was also an endpoint of its range.
 
+#### 48 → 52, from the two adversarial reviews of fix round C (2026-09-14)
+
+Every one of these is in the **same place**: the path from *the guard decides to stop* to
+*the operator reads why*. The arithmetic it guards — threshold, both floors, the three
+early exits — died against its neighbours in both reviews. All four are fixed in round D,
+each with a mutation that now reddens the suite.
+
+- **C-49 — C-48's shape, again, and the review found it by asking the same question.**
+  The block carrying the partial report onto the exception could be **deleted entirely
+  with the suite at 1,561 passed**; what a stopped year printed its operator was
+  `resumen PARCIAL (…): None`. The test that should have seen it asserted
+  `VENTANA in salida` on a date that is simultaneously the range's first day, a line
+  `_informar` prints per window, and content of the report.
+- **C-50 — a true figure under a label that lies, in the *other* direction.** When the
+  quota trips on the **last** window the range was attempted entire, yet the message said
+  "the run stops at X", "the range is not complete" and "look at it before resuming from
+  the first window never attempted" — which does not exist — while `_main` labelled the
+  **complete** report PARCIAL. Two different outcomes needing two different operator
+  actions, fused into one text. It is also the most likely ending of a real backfill.
+- **C-51 — C-47 again, one round later.** "0.05 loses 229 rows of 4,596 on the biggest
+  real day" is correct arithmetic (`⌊0.05·4,596⌋`) describing **a run this code cannot
+  make**: the two-window floor from the same commit means a day run as its own range
+  never reaches the quota, so what it loses there is 4,573. A bias known, documented
+  forty lines below, and not applied.
+- **C-52 — provenance in `/tmp`.** The threshold of a year-scale guard was derived from
+  run records in a session working directory that will be deleted, cited from
+  `PROGRESS.md`, which is versioned. The figures were real and the files did exist — the
+  review that called them missing was wrong about that — but nobody who clones this
+  repository could check them. Now in `08-measurements.md`, aggregates only.
+
 ### Lessons
 
 1. **A criterion can carry the defect.** §6 pointed at the wrong day for months and
@@ -2195,6 +2227,16 @@ say which days it never attempted, and an incomplete range must not exit 0.**
    that declared one was right to, and the teeth review found one *worse* than declared.
 5. **A gap can be the sum of correct abstentions.** The year had no pacing because its
    home is `http.py`, the file no single task had a mandate to touch.
+6. **A guard's teeth stop where its arithmetic stops.** Round C's threshold and both
+   floors died against their neighbours; everything between *deciding to stop* and
+   *saying why* — the report, the population's name, which window it names, the label —
+   survived every mutation. The eleven mutations its author ran were all aimed at the
+   arithmetic. **Mutate the sentence the operator reads, not only the number it
+   contains.**
+7. **A figure's population has to carry a quantity, or it can only be compared with
+   itself.** `"…for the windows of the range that were projected"` passed a mutation that
+   made it `"…of the WHOLE range requested"`. `"…for the 2 window(s) of the range that
+   were projected"` cannot: the count contradicts the lie.
 
 ### The coordinator was wrong, repeatedly, and that is the mechanism working
 
@@ -2215,24 +2257,79 @@ valid NIFs (partial masking ruled out; two populations; concentrated in one call
 **D6-5**, that resumption **cannot absorb `PaginacionIncompleta`** — source drift still
 costs a whole day, and the year's budget does not account for it.
 
-~~Also open: there is **no range-level quarantine quota with a denominator**, so 365 days
-at 99% each pass one at a time.~~ **Closed 2026-09-14 by fix round C**
-(`proyeccion.UMBRAL_CUARENTENA_RANGO = 0.05`, `.superpowers/sdd/unidad-6-backfill/arreglo-c-report.md`).
-The silence it named was measured first: 365 windows at the rate the per-window guard
-confirms on purpose (4,573 of 4,596) gave **365 windows "processed", 0 failures,
-1,669,145 rows quarantined, 8,395 written and exit 0**. The quota now stops that run at
-window **2** — 9,192 read, 46 written — names which windows were projected and which were
-never attempted, and exits non-zero. Two things it carries forward, both open:
+Also open, **and not closed by fix round C — this bullet was struck through on
+2026-09-14 and is un-struck here, because half of it is still true at the digit**:
+there was **no range-level quarantine quota with a denominator**, so 365 days at 99% each
+pass one at a time. Round C added the quota
+(`proyeccion.UMBRAL_CUARENTENA_RANGO = 0.05`; derivation record in
+[`08-measurements.md`](docs/superpowers/specs/ingestion/08-measurements.md) §"Projection
+L0 → L1"). **What that closed, and what it did not:**
 
-- **The threshold depends on D6-9 and does not decide it.** It is derived from the five
-  windows this repository has ever projected (15,949 organisations read, 150 quarantined):
-  the lower bound is the worst measured day, **150/4,596 = 3.2637%**, plus its 3σ
-  binomial bound (4.0500%). If the 150 are normal, 0.05 stands; if they are a defect of
-  ours, the threshold goes **below 3.2637%** and the floor moves with it.
-- **A range of one window is not judged** (`MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO = 2`),
-  because with one window both guards judge the *same* number and the unit-4 acceptance
-  scenario — 289 of 291, confirmed on purpose — is run as a one-day range. So **365
-  one-day invocations still escape entirely**; the per-window guard is the only judge there.
+- **Closed: one invocation over a range cannot lose the year in silence.** Measured
+  before: 365 windows at the rate the per-window guard confirms on purpose (4,573 of
+  4,596) gave **365 windows "processed", 0 failures, 1,669,145 rows quarantined, 8,395
+  written and exit 0**. The quota stops that run at window **2** — 9,192 read, 46
+  written — names which windows were projected and which were never attempted, and exits
+  non-zero.
+- **Not closed: "365 days at 99% each pass one at a time" is still literally true**, and
+  "one at a time" is exactly the mode that escapes. Measured 2026-09-14 by the round-C
+  seams review and unchanged by round D: **365 one-day invocations → 0 stops, 0 non-zero
+  exits, 1,669,145 quarantined, 8,395 written.** The original scenario, entire — because
+  a range of one window is not judged (`MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO = 2`:
+  with one window both guards judge the *same* number, and the unit-4 acceptance
+  scenario — 289 of 291, confirmed on purpose — is run as a one-day range). The quota
+  bounds the damage **per invocation, not per range of work**: even by the range route,
+  resuming blindly from `sin_intentar[0]` restores the same 1,669,145 / 8,395 in **183
+  invocations, 182 of which stop** (re-measured 2026-09-14 by round D; the round-C review
+  published 182, which is the number of stops — the 183rd invocation is the leftover
+  single day, which no range quota judges, and it exits 0). "182× less damage" is a
+  per-invocation figure and now says so where it is published.
+- **Not closed: a year just under the threshold trips nothing.** The accumulated rate
+  never exceeds the worst window's (it is a weighted mean), so a range in which no window
+  passes 4.9% loses 4.9% of everything in silence: over a year shaped like the measured
+  days that is **56,940 rows of 1,164,277 read (4.8906%) retained with no stop and no
+  non-zero exit** — the per-window guard silent too (on its largest window, 254 ≤ 5,160).
+  Measured by round D, through the real conductor.
+- **The threshold depends on D6-9 and does not decide it.** Derived from the five windows
+  this repository has ever projected (15,949 organisations read, 150 quarantined): the
+  lower bound is the worst measured day, **150/4,596 = 3.2637%**, plus its 3σ binomial
+  bound (4.0500%) — a bound that assumes an independence this population does not show,
+  since the 150 are concentrated in one day. If the 150 are normal, 0.05 stands; if they
+  are a defect of ours, the threshold goes **below 3.2637%** and the floor moves with it.
+
+### What the range quota still does not see — 2026-09-14, fix round D
+
+Declared gaps are the cheapest to verify and the easiest to forget, so they are here and
+not only in working notes. Beyond the three bullets above:
+
+- **`reprocesar_cuarentena` has no range quota at all**, and its `_main` exits non-zero
+  only if a window *failed*: a reprocess in which everything stays quarantined
+  (`siguen_en_cuarentena`) exits **0**. The same hole one floor down, open.
+- **The quota counts rows, not euros.** The 150 rows of D6-9 are 3.264% of their day's
+  rows and **0.1703%** of its money (€195,964.71 of €115,056,660.20). A run can stop over
+  cheap rows and pass while retaining expensive ones.
+- **A stopped run leaves no durable mark.** The projection does not write to
+  `conteos_dia`, and `barrido --completitud` — the only tool that answers "which days were
+  never attempted" — asks L0 (`conteos_dia`, `l0_paginas`). Over an already-swept year it
+  will report the year complete and exit 0 with L1 holding 2 days of 365. **There is no
+  `--completitud` for the projection**, and after a stopped run `db.entidades` and
+  `conciliacion` read the half-written store with nothing telling them so.
+- **A range in which almost everything fails has quota 0%**: failed windows are outside
+  the denominator on purpose (that is what the population's name says), so 364 failures
+  and one clean window is a disaster this guard is silent about. What speaks there is
+  `fallos`, `ventanas_con_fallo` and the exit code.
+- **The numerator is this run's quarantine, not the store's.** Nothing in the project
+  measures "what fraction of L1 is in quarantine today" as a state.
+- **Between the two floors there is a 33% that neither guard sees**: 3 windows of 6
+  records with 2 quarantined each is 6 of 18, under the denominator floor (18 < 20) and
+  nowhere near 99.5% per window. Not reachable with the measured population — the
+  smallest day ever projected holds 291 organisations — so it is declared, with a test,
+  rather than closed.
+- **It does not distinguish the cause**: 6% from an incomplete taxonomy and 6% from
+  D6-9-shaped rows read identically; the message names both hypotheses and separates
+  neither.
+- **The verdict depends on order**, and that is the design decision: ten broken windows at
+  the end of a range are diluted and pass; the same ten at the start stop the run.
 
 ---
 
@@ -2335,10 +2432,12 @@ notes may stay ignored; **the decisions may not.** New citations go here.
 - **SERIOUS — the emptying gap, measured.** 4,573 quarantined of 4,596 (**99.4996%**)
   passes `UMBRAL_CUARENTENA = 0.995`; 23 rows get written and the other three guards are
   inert on a virgin table. Not the threshold's fault — it is well argued — but there is
-  **no range-level quarantine quota with a denominator**. *(Fixed 2026-09-14 by round C:
+  **no range-level quarantine quota with a denominator**. *(Round C added one 2026-09-14:
   `UMBRAL_CUARENTENA_RANGO = 0.05`, derived from the five windows ever projected, with
-  the D6-9 dependency written into the constant. The per-window figure above is unchanged
-  and still true — a single window may still lose 99.4996%. See §15.)*
+  the D6-9 dependency written into the constant. It bounds the damage **per invocation**;
+  365 one-day invocations still escape entire. The per-window figure above is unchanged
+  and still true — a single window may still lose 99.4996%. See §15 for what it closed
+  and what it did not.)*
 
 ---
 

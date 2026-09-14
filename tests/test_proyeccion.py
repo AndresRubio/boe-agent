@@ -2306,17 +2306,23 @@ class TestTasaDeCuarentenaSobreLaVentana:
 #: `leidos` son organizaciones que L0 sostuvo de verdad; la quinta
 #: columna de cuarentena que no es cero son las 150 filas de D6-9.
 #:
-#: | ventana | leídos | cuarentenados | fuente |
-#: |---|---|---|---|
-#: | 2026-09-03 | 291 | 0 | unidad 4, `revision-rama-completa.md:59` |
-#: | 2025-01-01 | 1.585 | 0 | unidad 6, tarea 6 §10.1 |
-#: | 2025-06-30 | 5.186 | 0 | unidad 6, tarea 6 §10.1 |
-#: | 2025-11-03 | 4.596 | **150** | unidad 6, tarea 6 §8.4 (D6-9) |
-#: | 2025-12-01 | 4.291 | 0 | unidad 6, tarea 6 §9 |
+#: | ventana | leídos | cuarentenados |
+#: |---|---|---|
+#: | 2026-09-03 | 291 | 0 |
+#: | 2025-01-01 | 1.585 | 0 |
+#: | 2025-06-30 | 5.186 | 0 |
+#: | 2025-11-03 | 4.596 | **150** |
+#: | 2025-12-01 | 4.291 | 0 |
 #:
-#: El 2025-06-30 **no** estaba en el encargo de este arreglo, que
-#: enumeraba cuatro: está medido en `tarea-6-report.md:528` y se añade
-#: aquí porque la población manda sobre la premisa.
+#: **La procedencia de cada fila, con su cobertura L0 y su fecha de
+#: medición, está en `docs/superpowers/specs/ingestion/08-measurements.md`
+#: §"Projection L0 -> L1"** -- versionada desde la ronda D, porque hasta
+#: entonces vivía en notas de sesión ignoradas por git y en un directorio
+#: temporal que se borra.
+#:
+#: El 2025-06-30 **no** estaba en el encargo del arreglo de la ronda C,
+#: que enumeraba cuatro: se añadió porque la población manda sobre la
+#: premisa.
 CUARENTENA_MEDIDA = (
     ("2026-09-03", 291, 0),
     ("2025-01-01", 1585, 0),

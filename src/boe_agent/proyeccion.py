@@ -228,9 +228,10 @@ from boe_agent.parseo.concesiones import (
 #: medidas, todas sobre la misma población -- las 291 organizaciones del
 #: día de la fixture, la única que ha llegado nunca a L1 --:
 #:
-#:   * taxonomía completa: **0 de 291 (0 %)** -- el día sano
-#:     (`unidad-4-l1/revision-rama-completa.md:59`: `leidos=291,
-#:     nuevas=291, cuarentenados=0`);
+#:   * taxonomía completa: **0 de 291 (0 %)** -- el día sano (`leidos=291,
+#:     nuevas=291, cuarentenados=0`; ver
+#:     `docs/superpowers/specs/ingestion/08-measurements.md`
+#:     §"Projection L0 -> L1", que es donde vive esa medición versionada);
 #:   * taxonomía a la que le falta `GARANTÍA`, la familia más pequeña del
 #:     día: **2 de 291 (0,69 %)**;
 #:   * taxonomía a la que le falta el instrumento dominante: **289 de 291
@@ -323,7 +324,10 @@ POBLACION_CUARENTENA = "registros de organización que L0 sostiene para la venta
 #:
 #: **El valor está derivado de población medida, y ésta es la población**
 #: -- las cinco ventanas que este repositorio ha proyectado de verdad con
-#: la taxonomía completa:
+#: la taxonomía completa. La tabla con su procedencia, su cobertura L0 y
+#: su fecha de medición está versionada en
+#: `docs/superpowers/specs/ingestion/08-measurements.md`
+#: §"Projection L0 -> L1":
 #:
 #:     ventana       leídos  cuarentenados     tasa
 #:     2026-09-03       291              0   0,0000 %   (fixture, unidad 4)
@@ -442,11 +446,11 @@ MINIMO_PARA_JUZGAR_CUOTA_DE_RANGO = 20
 #: de 1.677.540 / 8.395 / 1.669.145. Sigue siendo 182 veces menos daño que
 #: no tener la cuota **por invocación**, y ese calificativo es la mitad de
 #: la cifra: `1.669.145 / 9.146 = 182,50` es lo que ahorra **una** llamada,
-#: y **182 reanudaciones ciegas por `sin_intentar[0]` restituyen el daño
-#: entero** (medido en la revisión de costuras de la ronda C: los mismos
-#: 1.669.145 y 8.395). Ahí el operador sí ve 182 salidas distintas de cero
-#: --no es el silencio de antes--, pero la cuota acota el daño por
-#: invocación, no por trabajo.
+#: y reanudar a ciegas por `sin_intentar[0]` **restituye el daño entero en
+#: 183 invocaciones, 182 de ellas con parada** (medido en la ronda D; la
+#: 183ª es el día suelto que queda, que ningún rango juzga, y sale con 0).
+#: Ahí el operador sí ve 182 salidas distintas de cero --no es el silencio
+#: de antes--, pero la cuota acota el daño por invocación, no por trabajo.
 #:
 #: El hueco que deja, dicho en voz alta: **365 corridas de un día se
 #: escapan enteras**, porque ninguna llega a dos ventanas. Esta cuota no
