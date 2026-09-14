@@ -31,6 +31,30 @@ USER_AGENT = "boe-agent/0.1 (+https://github.com/boe-agent; auditoria de gasto p
 #: contrato.
 ACCEPT = "application/json"
 
+#: Intervalo mínimo entre los **comienzos** de dos peticiones, en segundos.
+#:
+#: La restricción 13 dice que la fuente es un servicio público de una
+#: administración y que el ritmo es parte del diseño. Hasta la revisión de
+#: costuras de la unidad 6 el proyecto la cumplía sobre el **0,6 %** de su
+#: tráfico: el único `time.sleep` de un camino feliz en todo `src/` estaba
+#: dentro de `recorrer_grandes_beneficiarios` -- 15 peticiones por corrida
+#: de conciliación --, mientras que el barrido del año (2.024-2.297
+#: páginas más 365 sondas de `contar_dia`, ~4 h, ~14 GB) iba tan rápido
+#: como la red lo sirviera. No fue una decisión de nadie: `http.py` era el
+#: fichero que ninguna tarea de la unidad podía tocar, y la suma de dos
+#: abstenciones individualmente correctas dejó el hueco.
+#:
+#: Vive aquí y no en cada recorrido porque éste es el único punto por el
+#: que pasan las tres poblaciones de peticiones del proyecto. Un `pausa=`
+#: en `recorrer_dia` dejaría fuera las sondas de `contar_dia`, habría que
+#: enhebrarlo por tres firmas, y un endpoint nuevo nacería sin él. En el
+#: cliente no hay que acordarse.
+#:
+#: El valor sale de lo medido en la tarea 5 de la unidad: 149 peticiones
+#: seguidas al agregado sin pausa no produjeron ningún 429, y de ahí se
+#: fijó 1,0 s como ritmo del proyecto.
+PAUSA_POR_DEFECTO = 1.0
+
 
 class ErrorFuente(ErrorIngesta):
     """Base de todos los errores al obtener datos de una fuente."""
@@ -53,8 +77,69 @@ class RespuestaInvalida(ErrorFuente):
 _REINTENTABLES = (BloqueoWAF, RespuestaInvalida, httpx.TransportError)
 
 
+def _ritmo(pausa: float | None, *, va_a_la_fuente: bool) -> float:
+    """El intervalo mínimo entre peticiones con el que nace un cliente.
+
+    **Cómo se apaga el ritmo en un test, y por qué apagarlo no es el
+    camino fácil en producción.**
+
+    Se apaga inyectando un `transport`, y no hay otra forma. Un cliente
+    con `transport` inyectado no habla con ningún servicio: es un
+    `httpx.MockTransport`, que es un objeto de test. Los ~1.500 tests
+    offline de este proyecto ya lo inyectan todos -- no hubo que tocar
+    ninguno -- y ninguno de los cuatro llamantes de producción
+    (`barrido`, `taxonomias`, `l0`, `conciliacion`) pasa transporte.
+
+    Y en un cliente que **sí** va a la fuente el ritmo no se puede bajar:
+    `pausa` por debajo de `PAUSA_POR_DEFECTO` es un `ValueError`, no una
+    opción. Esto es deliberado y es la diferencia con un `pausa=0`
+    corriente, que se copia y se pega igual de bien que la llamada
+    desnuda y encima parece deliberado (la misma razón por la que la
+    decisión D6-1 rechazó una bandera en `aplicar()`). Subirlo sí se
+    puede: ir más despacio con una administración nunca es un error.
+
+    El único gesto capaz de dejar sin ritmo a una corrida real es
+    sustituir el transporte de la fuente por otro, y quien hace eso ya no
+    está hablando con la fuente."""
+    if pausa is None:
+        return PAUSA_POR_DEFECTO if va_a_la_fuente else 0.0
+    if pausa < 0:
+        raise ValueError(f"pausa debe ser >= 0, no {pausa}")
+    if va_a_la_fuente and pausa < PAUSA_POR_DEFECTO:
+        raise ValueError(
+            f"pausa={pausa} baja el ritmo por debajo de los "
+            f"{PAUSA_POR_DEFECTO} s del proyecto en un cliente que va a la "
+            f"fuente real. El ritmo no se apaga desde aquí: la fuente es un "
+            f"servicio público de una administración (restricción 13) y el "
+            f"barrido del año le pide miles de peticiones. Para un test, "
+            f"inyecta un transport; para ir más despacio, sube la pausa"
+        )
+    return pausa
+
+
+def _espera_pendiente(pausa: float, ultima: float | None, ahora: float) -> float:
+    """Lo que falta para que se cumpla el intervalo mínimo, o 0.
+
+    **Entre comienzos, no entre respuesta y petición.** El coste de una
+    petición lo manda el offset, no el `pageSize`: pasados ~400.000 de
+    offset una página cuesta 11-14 s. Un hueco ciego de 1 s tras cada
+    respuesta le añadiría ~40 minutos al año entero sin pedirle a la
+    fuente ni una petición menos por segundo. Medir desde el comienzo de
+    la anterior acota el ritmo a lo que de verdad protege -- una petición
+    por segundo como mucho -- y, de paso, hace que este ritmo **componga**
+    con cualquier espera que ya hubiera arriba (el backoff de
+    `_con_reintentos`, o la pausa de un recorrido) en vez de sumarse a
+    ella."""
+    if not pausa or ultima is None:
+        return 0.0
+    return max(0.0, pausa - (ahora - ultima))
+
+
 class Cliente:
-    """Cliente HTTP de solo lectura que valida forma antes que estado."""
+    """Cliente HTTP de solo lectura que valida forma antes que estado.
+
+    **Y el sitio donde vive el ritmo con el que se le pide a la fuente.**
+    Ver `PAUSA_POR_DEFECTO` y `_ritmo`."""
 
     def __init__(
         self,
@@ -63,16 +148,28 @@ class Cliente:
         reintentos: int = 3,
         espera_base: float = 0.5,
         timeout: float = 60.0,
+        pausa: float | None = None,
     ) -> None:
         if reintentos < 1:
             raise ValueError(f"reintentos debe ser >= 1, no {reintentos}")
         self._reintentos = reintentos
         self._espera_base = espera_base
+        self._pausa = _ritmo(pausa, va_a_la_fuente=transport is None)
+        #: Comienzo de la última petición, en el reloj monótono. `None`
+        #: mientras no haya salido ninguna: la primera nunca espera.
+        self._ultima_peticion: float | None = None
         self._http = httpx.Client(
             transport=transport,
             timeout=timeout,
             headers={"User-Agent": USER_AGENT, "Accept": ACCEPT},
         )
+
+    @property
+    def pausa(self) -> float:
+        """El intervalo mínimo entre peticiones de este cliente, en
+        segundos. Se lee, no se cambia: un cliente a medio recorrido no
+        puede bajarse el ritmo."""
+        return self._pausa
 
     def __enter__(self) -> "Cliente":
         return self
@@ -128,6 +225,16 @@ class Cliente:
                     time.sleep(self._espera_base * (2 ** (intento - 1)))
         raise AssertionError("inalcanzable: __init__ exige reintentos >= 1")
 
+    def _esperar_turno(self) -> None:
+        """Espera lo que falte para el intervalo mínimo y anota el
+        comienzo de esta petición."""
+        espera = _espera_pendiente(
+            self._pausa, self._ultima_peticion, time.monotonic()
+        )
+        if espera > 0:
+            time.sleep(espera)
+        self._ultima_peticion = time.monotonic()
+
     def _total_elements_una_vez(self, url: str, params: dict | None) -> int:
         datos, _url_efectiva = self._get_json_una_vez(
             url, params, exige_advertencia=True
@@ -142,6 +249,14 @@ class Cliente:
     def _get_json_una_vez(
         self, url: str, params: dict | None, *, exige_advertencia: bool
     ) -> tuple[dict | list, str]:
+        # 0. El ritmo. Va aquí, en la única función que de verdad sale a
+        #    la red, para que lo tengan las tres poblaciones de peticiones
+        #    del proyecto -- las páginas de `recorrer_dia`, las sondas de
+        #    `contar_dia` (que entran por `total_elements`, no por
+        #    `get_json`) y el agregado de `grandesbeneficiarios` -- y
+        #    también los reintentos, que son peticiones como las demás.
+        self._esperar_turno()
+
         # 1. La petición y la lectura del cuerpo como bytes crudos.
         response = self._http.get(url, params=params)
         contenido = response.content

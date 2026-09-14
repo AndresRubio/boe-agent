@@ -4,11 +4,13 @@ Ver docs/superpowers/specs/ingestion/06-validation.md
 """
 
 from contextlib import contextmanager
+import time
 
 import httpx
 import pytest
 
 from boe_agent.http import (
+    PAUSA_POR_DEFECTO,
     AusenciaEsperada,
     BloqueoWAF,
     Cliente,
@@ -331,6 +333,131 @@ class TestReintentos:
             with pytest.raises(BloqueoWAF):
                 c.get_json("https://example.test/api")
         assert llamadas == [0.5, 1.0, 2.0]
+
+
+class TestElRitmoContraLaFuente:
+    """Restricción 13: la fuente es un servicio público de una
+    administración, y el barrido del año son 2.024-2.297 páginas más 365
+    sondas de `contar_dia`.
+
+    El ritmo vive aquí, en el cliente, y no en cada recorrido, porque es
+    el único punto por el que pasan **las tres** poblaciones de peticiones
+    del proyecto. Un parámetro en `recorrer_dia` deja fuera las sondas, y
+    un endpoint nuevo nacería sin ritmo -- que es exactamente cómo nació
+    `recorrer_dia` sin él y `recorrer_grandes_beneficiarios` con él, sobre
+    el 0,6 % del tráfico del año.
+    """
+
+    def test_un_cliente_que_va_a_la_fuente_nace_con_ritmo(self):
+        """Sin `transport` inyectado el cliente habla con la fuente real,
+        y nadie tiene que acordarse de pedir el ritmo: viene puesto."""
+        c = Cliente()
+        try:
+            assert c.pausa == PAUSA_POR_DEFECTO
+            assert PAUSA_POR_DEFECTO >= 1.0
+        finally:
+            c.cerrar()
+
+    def test_un_transporte_inyectado_es_lo_que_apaga_el_ritmo(self):
+        """Cómo se desactiva en test: inyectando el transporte, que es lo
+        que los ~1.500 tests offline ya hacen. No hay que acordarse de
+        nada y no hay ningún parámetro que copiar a producción."""
+        with cliente_con(lambda r: httpx.Response(200, content=b"[]")) as c:
+            assert c.pausa == 0.0
+
+    @pytest.mark.parametrize("bajada", [0.0, 0.5])
+    def test_el_ritmo_de_la_fuente_real_no_se_puede_bajar(self, bajada):
+        """Y por qué desactivarlo no es el camino fácil en producción: en
+        un cliente sin `transport` **no se puede**. `pausa=0` no es un
+        atajo, es un `ValueError`."""
+        with pytest.raises(ValueError) as excinfo:
+            Cliente(pausa=bajada)
+        assert "pausa" in str(excinfo.value)
+
+    def test_el_ritmo_si_se_puede_subir(self):
+        """Ir más despacio con la fuente nunca es un error."""
+        c = Cliente(pausa=PAUSA_POR_DEFECTO * 2)
+        try:
+            assert c.pausa == PAUSA_POR_DEFECTO * 2
+        finally:
+            c.cerrar()
+
+    def test_la_segunda_peticion_espera_lo_que_le_falte_al_intervalo(
+        self, monkeypatch
+    ):
+        """El ritmo es un **intervalo mínimo entre peticiones**, no una
+        espera ciega: la primera no espera y la segunda espera lo que le
+        falte."""
+        dormido = []
+        monkeypatch.setattr(
+            "boe_agent.http.time.sleep", lambda segundos: dormido.append(segundos)
+        )
+        with cliente_con(
+            lambda r: httpx.Response(200, content=b"[]"), pausa=0.05
+        ) as c:
+            c.get_json("https://example.test/api")
+            assert dormido == []
+            c.get_json("https://example.test/api")
+        assert len(dormido) == 1
+        assert 0 < dormido[0] <= 0.05
+
+    def test_una_peticion_lenta_no_paga_ninguna_espera_de_mas(self, monkeypatch):
+        """Intervalo entre **comienzos**, no hueco entre respuesta y
+        petición. Las peticiones del mega-día cuestan 11-14 s cada una
+        pasados ~400.000 de offset: un hueco ciego les añadiría ~40 min al
+        año entero sin proteger nada más. Y es lo que hace que el ritmo
+        **componga** con cualquier pausa que ya hubiera arriba en vez de
+        duplicarla."""
+        dormido = []
+        monkeypatch.setattr(
+            "boe_agent.http.time.sleep", lambda segundos: dormido.append(segundos)
+        )
+
+        def handler(request):
+            fin = time.monotonic() + 0.06
+            while time.monotonic() < fin:
+                pass
+            return httpx.Response(200, content=b"[]")
+
+        with cliente_con(handler, pausa=0.05) as c:
+            c.get_json("https://example.test/api")
+            c.get_json("https://example.test/api")
+        assert dormido == []
+
+    def test_el_ritmo_alcanza_tambien_a_total_elements(self, monkeypatch):
+        """Las 365 sondas de `contar_dia` del barrido del año entran por
+        `total_elements`, no por `get_json`. Si el ritmo viviera en el
+        recorrido de páginas, quedarían fuera."""
+        dormido = []
+        monkeypatch.setattr(
+            "boe_agent.http.time.sleep", lambda segundos: dormido.append(segundos)
+        )
+        sobre = b'{"advertencia":"x","totalElements":7,"content":[]}'
+        with cliente_con(lambda r: httpx.Response(200, content=sobre), pausa=0.05) as c:
+            c.total_elements("https://example.test/api")
+            c.total_elements("https://example.test/api")
+        assert len(dormido) == 1
+
+    def test_el_reintento_tambien_pasa_por_el_ritmo(self, monkeypatch):
+        """Un reintento es otra petición a la misma administración. El
+        backoff de `_con_reintentos` es otra cosa -- corre **tras** un
+        fallo -- y los dos se suman sobre el mismo reloj sin duplicarse,
+        porque el ritmo mide desde el comienzo de la petición anterior."""
+        dormido = []
+        monkeypatch.setattr(
+            "boe_agent.http.time.sleep", lambda segundos: dormido.append(segundos)
+        )
+        intentos = {"n": 0}
+
+        def handler(request):
+            intentos["n"] += 1
+            if intentos["n"] < 2:
+                return httpx.Response(200, content=PAGINA_WAF)
+            return httpx.Response(200, content=b"[]")
+
+        with cliente_con(handler, reintentos=2, espera_base=0, pausa=0.05) as c:
+            assert c.get_json("https://example.test/api") == []
+        assert len(dormido) == 1 and 0 < dormido[0] <= 0.05
 
 
 class TestCicloDeVida:

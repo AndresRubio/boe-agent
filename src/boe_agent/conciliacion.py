@@ -565,9 +565,13 @@ def _acumular(destino: dict, clave, suma: Decimal, cuantas: int, id_persona: int
 #: medido: 15 páginas a ~1 s cada una para las 148.916 filas.
 PAGE_SIZE = 10000
 
-#: Segundos entre peticiones. Es un servicio público de una
-#: administración (restricción 13).
-PAUSA = 1.0
+#: El ritmo contra la fuente **no está aquí**. Hasta la revisión de
+#: costuras de la unidad 6 este módulo tenía un `PAUSA = 1.0` que enhebraba
+#: hasta `recorrer_grandes_beneficiarios`, y era el único ritmo de un
+#: camino feliz de todo `src/`: 15 peticiones por corrida, el 0,6 % del
+#: tráfico del año. Ahora lo impone `http.Cliente` para todas las
+#: peticiones del proyecto (`http.PAUSA_POR_DEFECTO`), y aquí no queda
+#: ninguna copia que pueda quedarse desincronizada de aquélla.
 
 
 def conciliar_ejercicio(
@@ -576,7 +580,6 @@ def conciliar_ejercicio(
     *,
     ejercicio: int,
     page_size: int = PAGE_SIZE,
-    pausa: float = PAUSA,
 ) -> ResultadoConciliacion:
     """Trae el agregado entero y lo cruza contra L1.
 
@@ -590,7 +593,7 @@ def conciliar_ejercicio(
     La transacción es del llamante, como en todo lo que lee o escribe."""
     filas: list[dict] = []
     bdns.recorrer_grandes_beneficiarios(
-        cliente, page_size=page_size, al_recibir=filas.extend, pausa=pausa
+        cliente, page_size=page_size, al_recibir=filas.extend
     )
     return conciliar(
         filas, ejercicio=ejercicio, totales=totales_de_l1(conn, ejercicio=ejercicio)
@@ -616,7 +619,8 @@ def _main() -> None:
     conciliación es una lectura y un informe: si se encuentra la base a
     medias, dice qué le falta y sale distinto de cero.
 
-    **Sí toca la red**: son 15 peticiones al agregado, con pausa. No es un
+    **Sí toca la red**: son 15 peticiones al agregado, con el ritmo que
+    `http.Cliente` impone a todas las peticiones del proyecto. No es un
     modo gratis para la fuente, a diferencia de `--completitud`, y por eso
     se dice aquí en vez de dejarlo deducir.
 
