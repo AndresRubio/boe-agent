@@ -78,7 +78,13 @@ forever, so it is the least reversible thing this project does; a mode whose
 whole point is to answer a question must not do it in passing. `--completitud`
 instead *checks* that what it reads (`conteos_dia`, `l0_paginas`) is present
 and refuses with a non-zero exit if it is not — see
-`migraciones.exigir_tablas`; `conciliacion` does the same with `concesion`.
+`migraciones.exigir_tablas`; `conciliacion` does the same with **`concesion`,
+`cuarentena` and `l0_paginas`** (`TABLAS_EXIGIDAS`). *(This said "with
+`concesion`" until 2026-09-14. It became three tables when the reconciliation
+learnt to separate what BDNS did not publish from what **we** withheld, and the
+euros of the second come from a join against L0. Corrected here because the fix's
+own author flagged it and declined to touch a file that was not theirs — which is
+how a figure survives a sweep.)*
 A command's "no network" is not a claim that it changes nothing.
 
 ### Gherkin scenarios
@@ -330,10 +336,20 @@ divergence is declared, not a corruption.
   2025 entire with `finalidad=15`: fails, 60.2 s per attempt. The old "day-scoped
   only" rule generalised from the second to every wide range. Fetching **rows**
   over a wide range is still unmeasured and still out of bounds.
-- **L1 for 2025 is on the order of 0.9M rows, not the 3-4M the specs used to
-  say.** That estimate assumed "roughly half" the non-transport records are
-  individuals; measured, it is **~90%** even away from mega-days. Organisations
-  are **14,394 of 328,266 records sampled (4.38%)**.
+- **L1 for 2025: the published figure has been wrong three times, and the third
+  time was the sampling.** The specs said 3-4M, from assuming "roughly half" the
+  non-transport records are individuals; measured, it is **~90%** even away from
+  mega-days. The correction was **~0.9M**, from organisations being **14,394 of
+  328,266 records sampled (4.38%)** — but that sample is **pages, not days**.
+  Paged end to end against the source (2026-09-14), the two mega-days give
+  **4,596 received / 4,446 current rows for 2025-11-03** and **4,291 for
+  2025-12-01**: **0.20%**, not 4.38%. Treat 0.9M as an **upper bound with a
+  page-sampling bias inside it**, never as a centre. The intermediate estimate of
+  ~30,000 survivors for a mega-day (1.385%) failed the same way and worse: it
+  sampled pages 0 and 100, and **276 of its 277 organisations were on page 0** —
+  a bias printed in the table beside it and never carried into the arithmetic.
+  **The lesson generalises: on this source, a day is not a page, and a figure
+  sampled by page carries page-order bias into every day-scoped claim.**
 - **`nifCif` filters `grandesbeneficiarios`** (`Q2866001G` → 5, bogus → 0,
   misspelt parameter name → the whole 148,916), while **`ejercicio` there is
   silently ignored** (verified with two values, including one with no rows at
