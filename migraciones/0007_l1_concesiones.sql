@@ -331,12 +331,54 @@ CREATE TABLE concesion (
   -- Revisión, I4: la versión original comprobaba solo el PREFIJO
   -- (`NOT LIKE '*%'`), y la base aceptaba `' ***7919** ...'` (un espacio
   -- delante) y `'7919***** ...'` (la máscara no empieza en la primera
-  -- posición). Medido sobre los 600 registros: los 309 beneficiarios
-  -- enmascarados contienen `*` -- los 309 en el mismo patrón de prefijo --
-  -- y NINGUNO de los 291 nombres de organización, en ningún campo,
-  -- contiene un asterisco en ninguna posición. La red más ancha
-  -- (`NOT LIKE '%*%'`) es estrictamente más fuerte y no cuesta ni un falso
-  -- rechazo el día medido, así que para "la ÚLTIMA línea" es la que toca.
+  -- posición). Medido sobre los 600 registros de aquel fixture de un
+  -- día: los 309 beneficiarios enmascarados contienen `*` -- los 309 en
+  -- el mismo patrón de prefijo -- y NINGUNO de los 291 nombres de
+  -- organización, en ningún campo, contiene un asterisco en ninguna
+  -- posición. La red más ancha (`NOT LIKE '%*%'`) es estrictamente más
+  -- fuerte, y SOBRE ESA POBLACIÓN -- 309 enmascarados, 291
+  -- organizaciones, un solo día -- no costaba ni un falso rechazo. Eso
+  -- es lo que este comentario dijo, sin más matiz, hasta 2026-09-14.
+  --
+  -- (Corregido 2026-09-14: la frase de arriba es falsa fuera de la
+  -- población que la midió, y está medido que lo es -- se anota, no se
+  -- borra, porque en este proyecto una cifra vieja se anota y no
+  -- desaparece. Dos sondas en vivo, 2026-09-14:
+  --
+  --   (a) `grandesbeneficiarios` completo -- 149.057 filas leídas: 47
+  --       llevan asterisco, en 16 organizaciones distintas repetidas
+  --       por ejercicio (2022-2026); las 47 con NIF de forma societaria
+  --       válida (P/B/G/R/W), y en 0 de 47 el asterisco cae dentro del
+  --       primer token (el NIF).
+  --   (b) cuatro días en vivo más fixtures -- 154.588 `beneficiario`
+  --       examinados: 154 llevan el asterisco fuera del primer token
+  --       con NIF societario válido -- 150 de ellas en una sola página
+  --       (2025-11-03, página 219), 149 con NIF de forma `P`
+  --       (ayuntamientos).
+  --
+  -- Esos 47 y esos 154 SON falsos rechazos de la red ancha. La
+  -- hipótesis que circulaba para explicarlos -- "truncamiento a 40
+  -- caracteres" -- también se midió y es falsa: 0 de los 47 miden 40
+  -- caracteres con el asterisco en la posición 39. Las formas
+  -- observadas son otras: asterisco suelto al final
+  -- (`AYUNTAMIENTO DE MACASTRE *`), asterisco suelto en medio
+  -- (`SHOREVIEW * S.L.`), asterisco pegado dentro de una palabra
+  -- (`ASOC LGBTI* DIVERSAS`, que parece ser el nombre real), y un caso a
+  -- 50 caracteres donde el asterisco cae justo donde iría la `Ñ` de
+  -- `ESPAÑA`. Y el dato que decide que la posición del asterisco no
+  -- basta sola como criterio: la misma forma de asterisco suelto al
+  -- final aparece TAMBIÉN en personas físicas -- 15 de las 134.327
+  -- enmascaradas de la sonda (b) la llevan --, así que un asterisco
+  -- fuera del primer token no es, por sí solo, una marca de
+  -- organización.
+  --
+  -- Si esos 47+154 casos son un defecto de la fuente que hay que
+  -- tolerar o un defecto propio que hay que corregir es exactamente
+  -- **D6-9** (`PROGRESS.md` §14b), decisión DEL PROPIETARIO y hoy
+  -- ABIERTA. Mientras siga abierta, esta CHECK se queda ANCHA -- no
+  -- porque sea gratis, que no lo es, sino porque estrechar el patrón
+  -- sin decidir D6-9 antes arriesgaría dejar pasar justo la forma de
+  -- asterisco que la persona física comparte con la organización.)
   CONSTRAINT concesion_beneficiario_no_enmascarado
     CHECK (beneficiario_raw NOT LIKE '%*%'),
 
@@ -594,8 +636,14 @@ CREATE TABLE cuarentena (
   -- admite una copia literal del registro crudo, justo lo que esta tabla
   -- se diseñó para no guardar). Medido sobre los 600 registros: los 309
   -- beneficiarios enmascarados contienen `*`, y ninguno de los 291
-  -- registros de organización lo contiene en ningún campo -- el mismo
-  -- margen gratuito que `concesion_beneficiario_no_enmascarado`.
+  -- registros de organización lo contiene en ningún campo.
+  --
+  -- (Corregido 2026-09-14: esto YA NO se cita como "el mismo margen
+  -- gratuito que `concesion_beneficiario_no_enmascarado`" -- ese margen
+  -- no es gratuito fuera del día que lo midió; ver el comentario
+  -- corregido de esa CHECK, arriba, para el porqué con sus
+  -- denominadores. Lo que sostiene ESTA guarda no es el coste sino
+  -- Global Constraint 1 más D6-9 (`PROGRESS.md` §14b) seguir abierta.)
   --
   -- ESTO NO ES COMPLETO, y hay que decirlo: comprueba el patrón de
   -- enmascarado de BDNS (un '*' literal), no "esto es una persona física"

@@ -866,13 +866,33 @@ CREATE TABLE entidad (
   -- si el filtro de río arriba fallara, esta CHECK es la que queda.
   --
   -- El patrón es `'%*%'` -- el asterisco en CUALQUIER posición, no sólo
-  -- al principio -- por el mismo motivo medido que en `0007`: los 309
-  -- beneficiarios enmascarados del día del fixture contienen `*`, y
-  -- ninguno de los 291 nombres de organización lo contiene en ninguna
-  -- posición, así que la red más ancha es estrictamente más fuerte y no
-  -- cuesta ni un falso rechazo. `tests/test_mascara.py` compara este
-  -- patrón contra `boe_agent.mascara.MASCARA` leyendo este fichero como
-  -- texto, para que la CHECK y la constante no puedan separarse.
+  -- al principio -- por el mismo motivo medido que en `0007`: sobre los
+  -- 309 beneficiarios enmascarados y 291 organizaciones del fixture de
+  -- un día, ninguna organización llevaba `*` en ninguna posición. Esa
+  -- frase -- "no cuesta ni un falso rechazo" -- era cierta sobre ESA
+  -- población y es falsa fuera de ella; está medido que lo es.
+  --
+  -- (Corregido 2026-09-14, mismo criterio que
+  -- `concesion_beneficiario_no_enmascarado` en `0007` -- ver su
+  -- comentario para el desglose completo. Resumen con denominadores: dos
+  -- sondas en vivo, 2026-09-14 -- (a) `grandesbeneficiarios` completo,
+  -- 149.057 filas leídas, 47 con asterisco en 16 organizaciones
+  -- distintas, las 47 con NIF de forma societaria válida y 0 de 47 con
+  -- el asterisco dentro del primer token; (b) cuatro días en vivo más
+  -- fixtures, 154.588 `beneficiario` examinados, 154 con el asterisco
+  -- fuera del primer token y NIF societario válido (150 de ellas en la
+  -- página 219 de 2025-11-03, 149 con NIF de forma `P`). La hipótesis de
+  -- "truncamiento a 40 caracteres" se midió y es falsa (0 de 47 miden 40
+  -- caracteres con el asterisco en la posición 39), y el asterisco fuera
+  -- del primer token aparece TAMBIÉN en personas físicas -- 15 de
+  -- 134.327 enmascaradas de la sonda (b) -- así que su posición sola no
+  -- distingue organización de persona física. **D6-9** (`PROGRESS.md`
+  -- §14b) es la decisión del propietario, y sigue ABIERTA: esta CHECK se
+  -- queda ANCHA mientras lo esté, no porque sea gratis.)
+  --
+  -- `tests/test_mascara.py` compara este patrón contra
+  -- `boe_agent.mascara.MASCARA` leyendo este fichero como texto, para
+  -- que la CHECK y la constante no puedan separarse.
   CONSTRAINT entidad_nombre_preferido_no_enmascarado
     CHECK (nombre_preferido NOT LIKE '%*%')
 );
@@ -975,10 +995,27 @@ CREATE TABLE entidad_nombre (
     CHECK (nombre_raw ~ '[^[:space:]]'),
 
   -- El espejo de `entidad_nombre_preferido_no_enmascarado`, sobre la otra
-  -- tabla de nombres. Ver el comentario largo de aquella: la duplicación
-  -- es deliberada, y el patrón `'%*%'` (cualquier posición) es el mismo
-  -- que `boe_agent.mascara.MASCARA` con el que `tests/test_mascara.py`
-  -- contrasta este fichero.
+  -- tabla de nombres. Ver el comentario largo de aquella (y el de
+  -- `concesion_beneficiario_no_enmascarado` en `0007`) para el desglose
+  -- completo: la duplicación es deliberada, y el patrón `'%*%'`
+  -- (cualquier posición) es el mismo que `boe_agent.mascara.MASCARA` con
+  -- el que `tests/test_mascara.py` contrasta este fichero.
+  --
+  -- Por qué sigue siendo ancho, resumido con sus denominadores: medido
+  -- 2026-09-14 sobre `grandesbeneficiarios` (149.057 filas leídas, 47
+  -- con asterisco en 16 organizaciones, 0 de 47 dentro del primer token)
+  -- y sobre cuatro días en vivo más fixtures (154.588 `beneficiario`
+  -- examinados, 154 con el asterisco fuera del primer token y NIF
+  -- societario válido, 150 de ellas en la página 219 de 2025-11-03), la
+  -- red ancha SÍ cuesta falsos rechazos -- la hipótesis de "truncamiento
+  -- a 40 caracteres" es falsa (0 de 47) y el asterisco fuera del primer
+  -- token aparece TAMBIÉN en 15 de 134.327 personas físicas
+  -- enmascaradas, así que su posición sola no distingue. Sigue ancha
+  -- porque **D6-9** (`PROGRESS.md` §14b) -- decisión del propietario --
+  -- está ABIERTA, no porque sea gratis: la frase "no cuesta ni un falso
+  -- rechazo" que este comentario citaba era cierta sólo sobre los 309
+  -- enmascarados y 291 organizaciones de un fixture de un día, y es
+  -- falsa fuera de esa población.
   --
   -- Aquí la guarda es, si cabe, más necesaria que en `entidad`: esta
   -- tabla guarda TODAS las grafías observadas, no sólo la preferida, así

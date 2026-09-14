@@ -439,10 +439,27 @@ class TestConcesionBeneficiarioNoEnmascarado:
     Revisión, I4: la versión original comprobaba solo el PREFIJO
     (`NOT LIKE '*%'`) y aceptaba una máscara desplazada por un espacio
     inicial o que no empezaba en la primera posición. Se sustituye por
-    `NOT LIKE '%*%'`, estrictamente más fuerte y sin coste medido: los 309
-    beneficiarios enmascarados de los 600 registros contienen `*`, y
-    ninguno de los 291 nombres de organización lo hace en ninguna
-    posición."""
+    `NOT LIKE '%*%'`, estrictamente más fuerte: los 309 beneficiarios
+    enmascarados de los 600 registros contienen `*`, y ninguno de los 291
+    nombres de organización lo hace en ninguna posición -- sobre ESA
+    población de un solo día.
+
+    Corrección 2026-09-14: "sin coste medido" era la frase de aquí hasta
+    esta fecha, y es falsa fuera de esa población -- está medido que lo
+    es. Dos sondas en vivo, 2026-09-14: `grandesbeneficiarios` completo
+    (149.057 filas, 47 con asterisco en 16 organizaciones, todas con NIF
+    societario válido y 0 de 47 con el asterisco dentro del primer
+    token) y cuatro días en vivo más fixtures (154.588 `beneficiario`,
+    154 con el asterisco fuera del primer token y NIF societario válido,
+    150 de ellas en la página 219 de 2025-11-03). La red ancha SÍ cuesta
+    esos falsos rechazos; la hipótesis de truncamiento a 40 caracteres es
+    falsa (0 de 47); y el asterisco fuera del primer token aparece
+    también en 15 de 134.327 personas físicas enmascaradas, así que su
+    posición sola no distingue. El desglose completo vive en el
+    comentario de `concesion_beneficiario_no_enmascarado` en
+    `migraciones/0007_l1_concesiones.sql`. La CHECK se queda ancha
+    mientras **D6-9** (`PROGRESS.md` §14b) siga abierta -- decisión del
+    propietario, no de este test."""
 
     def test_beneficiario_enmascarado_al_principio_se_rechaza(self, conn):
         with pytest.raises(psycopg.errors.CheckViolation) as excinfo:

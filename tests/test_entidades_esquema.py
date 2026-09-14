@@ -466,7 +466,22 @@ class TestEntidadNombrePreferido:
         en `0007`: los 309 beneficiarios enmascarados del día del fixture
         contienen `*` y ninguno de los 291 nombres de organización lo
         contiene en ninguna posición, así que la red ancha es
-        estrictamente más fuerte y no cuesta ni un falso rechazo."""
+        estrictamente más fuerte -- sobre ESA población de un solo día.
+
+        Corrección 2026-09-14: "no cuesta ni un falso rechazo" era la
+        frase de aquí hasta esta fecha, y es falsa fuera de esa
+        población -- está medido que lo es (dos sondas en vivo,
+        2026-09-14: 47 de 149.057 en `grandesbeneficiarios` y 154 de
+        154.588 `beneficiario` en cuatro días más fixtures, ambas con
+        NIF societario válido y el asterisco fuera del primer token; la
+        hipótesis de truncamiento a 40 caracteres es falsa, 0 de 47; y
+        15 de 134.327 personas físicas enmascaradas llevan la misma
+        forma de asterisco suelto al final, así que la posición sola no
+        distingue). Desglose completo en el comentario de
+        `concesion_beneficiario_no_enmascarado`,
+        `migraciones/0007_l1_concesiones.sql`. La CHECK se queda ancha
+        mientras **D6-9** (`PROGRESS.md` §14b) -- del propietario --
+        siga abierta."""
         with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
             _insertar_entidad(conn, nombre_preferido="ASOCIACION ESTRELLA * DEL MAR")
         assert (

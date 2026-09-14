@@ -2425,8 +2425,10 @@ notes may stay ignored; **the decisions may not.** New citations go here.
 - **D6-9 — 150 quarantined rows with valid NIFs and none natural-person-shaped**,
   rejected by `CHECK (beneficiario_raw NOT LIKE '%*%')`: 3.264% of the biggest day's
   organisations, €195,964.71 of €115,056,660.20. **The first time that branch has ever
-  had population.** `0007` and `0008` both still say this check "does not cost a single
-  false rejection", and both are still editable.
+  had population.** `0007` and `0008` said this check "does not cost a single false
+  rejection" until 2026-09-14, when two live probes measured that it does; both files now
+  carry the measured figures with the old claim scoped to the 309/291 population that
+  justified it, and both are still editable.
 
   **Characterised 2026-09-14 so the decision can be informed** (live probe over
   `grandesbeneficiarios`: 148,916 names, 15 pages, 1.0 s pacing): **44 carry an asterisk,
