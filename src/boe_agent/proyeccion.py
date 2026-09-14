@@ -115,6 +115,25 @@ entera a cuarentena --, y la segunda no hace redundante a la primera: sin
 ella, un backfill con la taxonomía sin cargar produciría 365 fallos
 idénticos cuyo motivo no aparece en ningún resumen.
 
+## La cuota de cuarentena de RANGO (ronda C de arreglos)
+
+Y quedaba un tercer silencio, que era el que las dos guardas de arriba
+decían de sí mismas que no cubrían: **juzgan cada ventana por separado**.
+Medido con la tasa que `UMBRAL_CUARENTENA` confirma a propósito
+(4.573 de 4.596): 365 ventanas "procesadas", 0 fallos, **1.669.145 filas
+en cuarentena, 8.395 escritas** y `_main` saliendo con 0. Ninguna ventana
+hizo nada prohibido; el rango entero sí.
+
+`UMBRAL_CUARENTENA_RANGO` lo cierra: la cuota de lo que el rango ha
+llegado a leer que puede quedarse en cuarentena, evaluada **después de
+cada ventana** (o sea, sobre cada prefijo), con su propio suelo
+(`MINIMO_PARA_JUZGAR_CUOTA_DE_RANGO`) y su propia población
+(`POBLACION_CUARENTENA_RANGO`, que **no** es la de la ventana: las
+ventanas que fallaron no aportan denominador). Cuando salta, la corrida
+se para, dice qué se proyectó y qué no se intentó, y `_main` sale con
+código distinto de cero -- ver `CuotaDeCuarentenaDeRangoExcedida` para lo
+que esta guarda **no** puede hacer, que es deshacer lo ya confirmado.
+
 ## `reprocesar_cuarentena`
 
 Reprocesa, ventana por ventana, las filas de `cuarentena` con
@@ -272,7 +291,10 @@ _NO_SE_ANOTA = _BUGS_QUE_NO_SE_ANOTAN + _ERRORES_DE_OPERACION_QUE_NO_SE_ANOTAN
 #: cambia es que el precio está escrito a la escala a la que se va a
 #: pagar. Lo que esta guarda **no** es, y también hace falta decirlo: una
 #: cuota de cuarentena de RANGO. Juzga cada ventana por separado, así que
-#: 365 días al 99 % pasan uno a uno.
+#: 365 días al 99 % pasan uno a uno. *(Ese hueco está cerrado desde la
+#: ronda C de arreglos por `UMBRAL_CUARENTENA_RANGO`, que es otra guarda,
+#: con otra población y otro denominador; esta frase se queda porque sigue
+#: describiendo lo que **esta** constante hace y lo que no.)*
 #:
 #: **Y la guarda tiene población a esa escala desde la ronda A de
 #: arreglos** (`TestElUmbralDeCuarentenaEstaDerivado`, los casos de 4.291
@@ -298,6 +320,124 @@ UMBRAL_CUARENTENA = 0.995
 #: día": las personas físicas se filtran en el borde de ingesta y no
 #: llegan a L0, así que el denominador es lo que L0 sostiene.
 POBLACION_CUARENTENA = "registros de organización que L0 sostiene para la ventana"
+
+#: **La cuota de cuarentena de RANGO**: la fracción de lo que el rango ha
+#: llegado a leer que puede quedarse en cuarentena antes de que la corrida
+#: se pare. Es lo que `UMBRAL_CUARENTENA` dice de sí mismo que NO es --
+#: *"juzga cada ventana por separado, así que 365 días al 99 % pasan uno a
+#: uno"* --, medido: 365 ventanas a 4.573/4.596 (la tasa que la guarda de
+#: ventana confirma) dan **365 ventanas "procesadas", 0 fallos, 1.669.145
+#: filas en cuarentena, 8.395 escritas y salida 0**.
+#:
+#: **El valor está derivado de población medida, y ésta es la población**
+#: -- las cinco ventanas que este repositorio ha proyectado de verdad con
+#: la taxonomía completa:
+#:
+#:     ventana       leídos  cuarentenados     tasa
+#:     2026-09-03       291              0   0,0000 %   (fixture, unidad 4)
+#:     2025-01-01     1.585              0   0,0000 %
+#:     2025-06-30     5.186              0   0,0000 %
+#:     2025-11-03     4.596            150   3,2637 %   (las 150 de D6-9)
+#:     2025-12-01     4.291              0   0,0000 %
+#:     -----------------------------------------------
+#:     agregado      15.949            150   0,9405 %
+#:
+#: La derivación, en tres pasos y con su dependencia abierta:
+#:
+#: 1. **Cota inferior, forzada por la medición**: 3,2637 % (150/4.596,
+#:    2025-11-03). Mientras **D6-9** esté sin decidir, esas 150 filas son
+#:    producción, no una anomalía que rechazar, así que un rango que se
+#:    comporte como el peor día real medido tiene que pasar. Y como esta
+#:    cuota se evalúa por prefijos (ver `proyectar`), el peor prefijo
+#:    posible es ese día solo: la cota es la del día, no la del agregado.
+#: 2. **Margen, derivado también**: un día no es una cifra cerrada en este
+#:    proyecto. La cota superior a 3σ de esa misma proporción binomial
+#:    (`p ± 3·√(p(1−p)/n)` con `p = 150/4.596`) es **4,0500 %**.
+#: 3. **Cota superior**: la guarda tiene que rechazar el año al 99,4996 %
+#:    que la de ventana deja pasar, así que cualquier valor por debajo de
+#:    0,994 lo caza. Entre 4,05 % y 99,4 % se toma el más ajustado que
+#:    deja el suelo en un entero redondo: **0,05**, con
+#:    `MINIMO_PARA_JUZGAR_CUOTA_DE_RANGO = 1/0,05 = 20`.
+#:
+#: **La dependencia, dicha donde se decide: D6-9 mueve este número.** Si
+#: el propietario decide que esas 150 filas (NIF válido, ninguna con forma
+#: de persona física, 195.964,71 € de 115.056.660,20 €) son normales,
+#: 0,05 se queda: el peor día medido gasta el 65 % de la cuota. Si decide
+#: que son un defecto nuestro -- la `CHECK (beneficiario_raw NOT LIKE
+#: '%*%')` de `0007` rechazando lo que la fuente trunca --, entonces el
+#: umbral tiene que bajar **por debajo de 3,2637 %** para que un rango que
+#: sólo contenga ese día se pare, y el suelo sube con él (`1/U`). No se
+#: decide aquí: se deja escrito qué cambia.
+#:
+#: **El precio, en filas y no sólo en porcentaje** (restricción 5): sobre
+#: el mayor día real, 0,05 deja perder **229 filas de 4.596** antes de
+#: parar. La guarda de ventana deja perder 4.573.
+UMBRAL_CUARENTENA_RANGO = 0.05
+
+#: Cuánto denominador tiene que haber acumulado el rango para que
+#: `UMBRAL_CUARENTENA_RANGO` signifique algo. Por debajo no se juzga.
+#:
+#: **Derivado, como `l1.MINIMO_PARA_JUZGAR_MERMA` y por el mismo motivo**,
+#: que es el que aquí sí aplica y en la guarda de ventana no: con la cuota
+#: en 5 %, **una sola cuarentena** -- el caso ordinario, y medido: las 150
+#: de D6-9 existen en producción -- supera la cuota mientras el rango
+#: lleve menos de `1 / 0,05 = 20` registros leídos. Sin suelo, la primera
+#: ventana con `leidos = 1, cuarentenados = 1` pararía la corrida en el
+#: día 1, y la guarda sería de las que hay que desactivar para trabajar.
+#: `UMBRAL_CUARENTENA` no necesita suelo porque a 0,995 esa misma
+#: cuarentena suelta sólo supera el umbral si la ventana trajo un único
+#: registro.
+#:
+#: El hueco que deja, dicho en voz alta: un rango que se para en su
+#: primera ventana de menos de 20 registros no lo dice esta cuota. Lo dice
+#: `UMBRAL_CUARENTENA`, que juzga esa ventana entera y a 1/1 lanza.
+MINIMO_PARA_JUZGAR_CUOTA_DE_RANGO = 20
+
+#: El **segundo** suelo, y el que no estaba en el encargo de este arreglo:
+#: cuántas ventanas tiene que haber confirmado el rango para que esta
+#: cuota diga algo que `UMBRAL_CUARENTENA` no diga ya.
+#:
+#: **Lo midió la tanda, no lo eligió el autor.** Con la cuota evaluándose
+#: desde la primera ventana, el escenario de aceptación de la unidad 4
+#: --289 de 291 a cuarentena, un día que este repositorio confirma A
+#: PROPÓSITO porque esas filas con sus coordenadas L0 son el camino de
+#: vuelta-- se paraba al correrlo como rango de un día, que es como lo
+#: corre `tests/features/unidades/unidad-6-el-volumen-de-l1-se-mide-con-denominador.feature`.
+#: Y ahí las dos guardas juzgan **el mismo número**: con una sola ventana
+#: confirmada, `leidos` y `cuarentenados` del rango SON los de la ventana.
+#: Dos umbrales distintos sobre la misma medición es una contradicción, y
+#: encima sobre un valor que tiene decisión del propietario detrás (ver
+#: `UMBRAL_CUARENTENA`: bajarlo exige mover antes ese escenario). Una
+#: guarda que obliga a desactivarla para hacer el trabajo ordinario es la
+#: forma exacta de guarda que este proyecto no quiere.
+#:
+#: Así que **2**: la cuota de rango sólo habla donde la de ventana calla,
+#: que es sobre la COMPOSICIÓN de ventanas. Un rango de una ventana no es
+#: un rango, es una ventana, y ya tiene juez.
+#:
+#: El precio, medido: el año al 99,4996 % ya no para en la ventana 1 sino
+#: en la 2 -- 9.192 leídos, 46 filas escritas y 9.146 en cuarentena en vez
+#: de 1.677.540 / 8.395 / 1.669.145. Sigue siendo 182 veces menos daño que
+#: no tener la cuota.
+#:
+#: El hueco que deja, dicho en voz alta: **365 corridas de un día se
+#: escapan enteras**, porque ninguna llega a dos ventanas. Esta cuota no
+#: ve a través de invocaciones, igual que `UMBRAL_CUARENTENA` no ve a
+#: través de ventanas.
+MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO = 2
+
+#: El nombre de la población de `UMBRAL_CUARENTENA_RANGO`, literal y en el
+#: mensaje (restricción 5). **No es la misma población que
+#: `POBLACION_CUARENTENA` y por eso no comparte constante**: el
+#: denominador de rango suma sólo las ventanas que se llegaron a
+#: proyectar. Una ventana que falló no escribió nada y no aporta `leidos`,
+#: así que una cuota "del rango" sería una cifra sobre un denominador que
+#: nadie ha leído -- la cara 5 del defecto de la casa, el cero-por-roto
+#: leído como limpio.
+POBLACION_CUARENTENA_RANGO = (
+    "registros de organización que L0 sostuvo para las ventanas del rango "
+    "que se llegaron a proyectar"
+)
 
 #: El nombre de la tabla de la taxonomía que este conductor lee. Se
 #: compone con `sql.Identifier`, igual que en `l0.py`/`l1.py`/
@@ -334,6 +474,57 @@ class CuarentenaExcesiva(ErrorIngesta):
     no se confirma, cuenta en `fallos` y `_main` sale con código distinto
     de cero.
     """
+
+
+class CuotaDeCuarentenaDeRangoExcedida(ErrorIngesta):
+    """El RANGO -- no una ventana -- se ha dejado en cuarentena más de
+    `UMBRAL_CUARENTENA_RANGO` de lo que llegó a leer. **La corrida se
+    para.**
+
+    Es la hermana de `CuarentenaExcesiva` un nivel más arriba, y existe
+    porque aquélla dice de sí misma lo que no cubre: juzga cada ventana
+    por separado, así que 365 días al 99 % pasan uno a uno. Medido, con la
+    tasa que la guarda de ventana confirma (4.573 de 4.596): 365 ventanas
+    "procesadas", 0 fallos, 1.669.145 filas en cuarentena, 8.395 escritas
+    y `_main` saliendo con 0.
+
+    **Lo que esta guarda no puede hacer, y hay que decirlo donde se lee:
+    deshacer.** Cada ventana hace su propio `commit` (`proyectar_ventana`),
+    así que cuando esto se lanza lo ya confirmado sigue escrito -- con su
+    cuarentena, que es el camino de vuelta desde L0. Lo único que hace al
+    saltar es **dejar de escribir más** y que la corrida no pueda
+    confundirse con un rango completo: `_main` sale con código distinto de
+    cero y el parte va rotulado como parcial.
+
+    No se anota como el fallo de una ventana, a diferencia de
+    `CuarentenaExcesiva`: no describe un día, describe la corrida. Por eso
+    `proyectar` la lanza **fuera** del `try` que anota fallos, y no entra
+    en `_NO_SE_ANOTA`, que es para lo que sube en crudo sin parte ninguno.
+
+    Lleva, en atributos y no sólo en el texto, lo que hace falta para
+    reanudar: `proyectadas`, `con_fallo` y `sin_intentar` -- las tres
+    listas exactas -- más `leidos`/`cuarentenados`. `resumen` lo rellena
+    `proyectar` con el parte parcial acumulado hasta el corte."""
+
+    def __init__(
+        self,
+        mensaje: str,
+        *,
+        leidos: int,
+        cuarentenados: int,
+        proyectadas: tuple[str, ...],
+        sin_intentar: tuple[str, ...],
+        con_fallo: tuple[str, ...],
+    ) -> None:
+        super().__init__(mensaje)
+        self.leidos = leidos
+        self.cuarentenados = cuarentenados
+        self.proyectadas = proyectadas
+        self.sin_intentar = sin_intentar
+        self.con_fallo = con_fallo
+        #: El parte parcial, que sólo `proyectar` puede componer. `None`
+        #: cuando la guarda se llama suelta (los tests de aritmética).
+        self.resumen: dict | None = None
 
 
 class ResultadoVentana(NamedTuple):
@@ -420,6 +611,84 @@ def _verificar_tasa_de_cuarentena(*, ventana: str, leidos: int, cuarentenados: i
         f"confirmarlo dejaría `concesion` sin él mientras la corrida sale "
         f"con código 0. La causa habitual es una taxonomía que no cubre lo "
         f"que la fuente publicó ese día: mírala antes de reintentar"
+    )
+
+
+def _verificar_cuota_de_cuarentena_del_rango(
+    *,
+    leidos: int,
+    cuarentenados: int,
+    proyectadas: tuple[str, ...],
+    sin_intentar: tuple[str, ...],
+    con_fallo: tuple[str, ...] = (),
+) -> None:
+    """Para la corrida si el rango lleva en cuarentena más de
+    `UMBRAL_CUARENTENA_RANGO` de lo que ha llegado a leer. Ver
+    `CuotaDeCuarentenaDeRangoExcedida`.
+
+    Los dos números son **acumulados del rango**, no de una ventana:
+    `leidos` sólo suma las ventanas de `proyectadas` -- las que fallaron
+    no escribieron nada y no aportan denominador, que es exactamente lo
+    que `POBLACION_CUARENTENA_RANGO` dice --, y `cuarentenados` es el
+    mismo numerador completo que publica el resumen. Que la guarda mida la
+    cifra que se informa es deliberado, igual que en
+    `_verificar_tasa_de_cuarentena`: si midiera otra, guarda y parte
+    podrían discrepar sin que nada fallase.
+
+    `proyectadas` y `sin_intentar` no son decoración del mensaje: son la
+    diferencia entre "la corrida se paró" y "el rango está completo", y el
+    operador las necesita para reanudar sin reproyectar lo que ya está.
+    `sin_intentar` es siempre el cola contigua del rango, así que su
+    primera y su última la describen entera.
+
+    Los **dos suelos** están los dos aquí y son dos decisiones distintas:
+    `MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO` (esto es un rango o es una
+    ventana con otro nombre) y `MINIMO_PARA_JUZGAR_CUOTA_DE_RANGO` (el
+    denominador da para que un 5 % signifique algo).
+
+    Función pura y con todo por parámetro -- no lee la base, no toca el
+    resumen -- para que el umbral, los suelos y sus bordes se puedan probar
+    sin Postgres a escalas que ninguna base de tests va a sostener: la
+    población de estos tests va de 1 a 365.000 leídos."""
+    if len(proyectadas) < MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO:
+        return
+    if leidos < MINIMO_PARA_JUZGAR_CUOTA_DE_RANGO:
+        return
+    if cuarentenados <= UMBRAL_CUARENTENA_RANGO * leidos:
+        return
+    intentadas = tuple(sorted(proyectadas + con_fallo))
+    fallidas = (
+        f", de las que {len(con_fallo)} fallaron ({', '.join(con_fallo)})"
+        if con_fallo
+        else ""
+    )
+    pendientes = (
+        f"{len(sin_intentar)} ventana(s) NO se han intentado "
+        f"({sin_intentar[0]}..{sin_intentar[-1]})"
+        if sin_intentar
+        else "no queda ninguna ventana por intentar, pero el rango tampoco está limpio"
+    )
+    raise CuotaDeCuarentenaDeRangoExcedida(
+        f"la corrida se para en {proyectadas[-1]!r}: el rango lleva "
+        f"{cuarentenados} de los {leidos} {POBLACION_CUARENTENA_RANGO} en "
+        f"cuarentena ({cuarentenados / leidos:.3%}), por encima de la cuota "
+        f"de cuarentena de rango ({UMBRAL_CUARENTENA_RANGO:.1%}). Se "
+        f"intentaron {len(intentadas)} ventana(s) "
+        f"({intentadas[0]}..{intentadas[-1]}){fallidas}; {pendientes}. **El "
+        f"rango no está completo y no puede leerse como tal.** Lo ya "
+        f"confirmado sigue escrito, con su cuarentena: cada ventana hace su "
+        f"propio commit y esta cuota no lo puede deshacer -- lo que hace es "
+        f"dejar de escribir más. Un día suelto que se va a cuarentena es "
+        f"asunto de la ventana; que se vaya el rango entero significa que "
+        f"algo de lo nuestro no lee lo que la fuente publica: la taxonomía "
+        f"sin cargar del todo, o un cambio de la fuente que el parser "
+        f"todavía no sigue. Mírala antes de reanudar por la primera ventana "
+        f"que no se intentó",
+        leidos=leidos,
+        cuarentenados=cuarentenados,
+        proyectadas=proyectadas,
+        sin_intentar=sin_intentar,
+        con_fallo=con_fallo,
     )
 
 
@@ -843,11 +1112,34 @@ def proyectar(
     nuestros, y anotarlas convertiría la ventana en "procesada".
 
     Si se pasa, `al_completar(resultado)` se llama según cada ventana se
-    confirma, no al final -- misma razón que en `barrido.barrer`."""
+    confirma, no al final -- misma razón que en `barrido.barrer`.
+
+    **La cuota de cuarentena de rango se evalúa después de CADA ventana**,
+    no al final, y la decisión tiene un argumento y no una preferencia:
+    evaluar después de cada ventana es evaluar cada **prefijo** del rango,
+    y el rango entero es uno de ellos -- el último. Así que detecta todo lo
+    que detectaría una evaluación al final y además para antes de escribir
+    las ventanas que quedaban. Al final, con 365 días ya confirmados, el
+    parte llegaría tarde para lo único que esta guarda puede hacer, que es
+    dejar de escribir: deshacer no puede (cada ventana ya hizo su commit).
+
+    El precio, dicho en voz alta: **un mismo conjunto de ventanas da
+    veredicto distinto según el orden**. Diez ventanas al 90 % al principio
+    de 2025 paran la corrida en la primera; las mismas diez al final quedan
+    diluidas por los 355 días limpios (9.000 de 365.000 = 2,47 %) y no la
+    paran. La cuota juzga el prefijo tal y como es, no como habría acabado.
+    Y lo que ya está escrito sigue escrito: `CuotaDeCuarentenaDeRangoExcedida`
+    no es un `rollback`, es un "no sigo"."""
     resumen = dict(_RESUMEN_CERO)
     resumen["ventanas_con_fallo"] = []
+    dias = _dias_del_rango(desde, hasta)
+    #: Las ventanas que se han **confirmado**, en orden. No es
+    #: `resumen["ventanas"]` (que es un recuento) ni el complementario de
+    #: `ventanas_con_fallo`: es lo que la cuota de rango necesita nombrar
+    #: exactamente cuando para la corrida.
+    proyectadas: list[str] = []
 
-    for dia in _dias_del_rango(desde, hasta):
+    for indice, dia in enumerate(dias):
         ventana = dia.isoformat()
         try:
             resultado = proyectar_ventana(conn, ventana=ventana)
@@ -858,6 +1150,7 @@ def proyectar(
             resumen["ventanas_con_fallo"].append(ventana)
             continue
         resumen["ventanas"] += 1
+        proyectadas.append(ventana)
         resumen["leidos"] += resultado.leidos
         resumen["nuevas"] += resultado.nuevas
         resumen["sin_cambios"] += resultado.sin_cambios
@@ -868,6 +1161,26 @@ def proyectar(
         resumen["reabiertas"] += resultado.reabiertas
         if al_completar is not None:
             al_completar(resultado)
+
+        # Fuera del `try` de arriba a propósito: esto no es el fallo de una
+        # ventana que se anota y se sigue, es el final de la corrida. Y
+        # después de `al_completar`, para que quien lee la salida vea la
+        # ventana que la disparó y no un corte a oscuras.
+        try:
+            _verificar_cuota_de_cuarentena_del_rango(
+                leidos=resumen["leidos"],
+                cuarentenados=resumen["cuarentenados"],
+                proyectadas=tuple(proyectadas),
+                sin_intentar=tuple(d.isoformat() for d in dias[indice + 1 :]),
+                con_fallo=tuple(resumen["ventanas_con_fallo"]),
+            )
+        except CuotaDeCuarentenaDeRangoExcedida as excedida:
+            # El parte parcial viaja con la excepción: es lo que `_main`
+            # imprime rotulado como parcial, y sin él la única salida de una
+            # corrida parada sería un traceback.
+            excedida.resumen = dict(resumen)
+            excedida.resumen["ventanas_con_fallo"] = list(resumen["ventanas_con_fallo"])
+            raise
 
     return resumen
 
@@ -1012,7 +1325,10 @@ def _main() -> None:
         python -m boe_agent.proyeccion --reprocesar-cuarentena
 
     Sale con código distinto de cero si alguna ventana falló -- misma
-    mitad operativa del criterio 3 que `barrido._main`.
+    mitad operativa del criterio 3 que `barrido._main` -- y también si la
+    cuota de cuarentena de rango paró la corrida, que es un desenlace
+    distinto y se imprime distinto: el parte va rotulado como **PARCIAL**
+    para que no pueda leerse como un rango completo.
 
     Los argumentos se validan **antes** de conectar -- mismo orden que
     `barrido._main` --, para que un uso incorrecto salga con un mensaje
@@ -1038,7 +1354,17 @@ def _main() -> None:
                 raise SystemExit(f"{resumen['fallos']} ventana(s) fallaron al reprocesar")
             return
 
-        resumen = proyectar(conn, desde, hasta, al_completar=_informar)
+        try:
+            resumen = proyectar(conn, desde, hasta, al_completar=_informar)
+        except CuotaDeCuarentenaDeRangoExcedida as excedida:
+            # El parte va rotulado y el proceso sale con código distinto de
+            # cero: una corrida parada a mitad no puede imprimir lo mismo
+            # que una entera. Ver `CuotaDeCuarentenaDeRangoExcedida`.
+            print(
+                "resumen PARCIAL (la corrida se paró, el rango NO está "
+                f"completo): {excedida.resumen}"
+            )
+            raise SystemExit(str(excedida)) from excedida
         print(resumen)
     finally:
         conn.close()

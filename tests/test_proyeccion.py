@@ -26,6 +26,7 @@ taxonomía real (`tests/fixtures/instrumentos.json`), no de diccionarios
 escritos a mano -- igual que `test_l1.py`.
 """
 
+import itertools
 import json
 import subprocess
 import sys
@@ -43,6 +44,7 @@ from boe_agent import proyeccion
 from boe_agent.db import l0, l1, taxonomias
 from boe_agent.db.l0 import hash_canonico, serializar_canonico
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from boe_agent.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
 from boe_agent.fuentes.bdns import es_persona_fisica
 from boe_agent.parseo.concesiones import (
@@ -2294,3 +2296,584 @@ class TestTasaDeCuarentenaSobreLaVentana:
         assert resumen["fallos"] == 1
         assert resumen["ventanas_con_fallo"] == [VENTANA]
         assert resumen["ventanas"] == 1  # el 2026-09-04, que L0 no sostiene
+
+
+#: **Las cinco tasas de cuarentena que este repositorio ha medido sobre
+#: datos reales**, `(ventana, leidos, cuarentenados)`, y la población de
+#: la que sale `UMBRAL_CUARENTENA_RANGO`. Las cuatro primeras cifras de
+#: `leidos` son organizaciones que L0 sostuvo de verdad; la quinta
+#: columna de cuarentena que no es cero son las 150 filas de D6-9.
+#:
+#: | ventana | leídos | cuarentenados | fuente |
+#: |---|---|---|---|
+#: | 2026-09-03 | 291 | 0 | unidad 4, `revision-rama-completa.md:59` |
+#: | 2025-01-01 | 1.585 | 0 | unidad 6, tarea 6 §10.1 |
+#: | 2025-06-30 | 5.186 | 0 | unidad 6, tarea 6 §10.1 |
+#: | 2025-11-03 | 4.596 | **150** | unidad 6, tarea 6 §8.4 (D6-9) |
+#: | 2025-12-01 | 4.291 | 0 | unidad 6, tarea 6 §9 |
+#:
+#: El 2025-06-30 **no** estaba en el encargo de este arreglo, que
+#: enumeraba cuatro: está medido en `tarea-6-report.md:528` y se añade
+#: aquí porque la población manda sobre la premisa.
+CUARENTENA_MEDIDA = (
+    ("2026-09-03", 291, 0),
+    ("2025-01-01", 1585, 0),
+    ("2025-06-30", 5186, 0),
+    ("2025-11-03", 4596, 150),
+    ("2025-12-01", 4291, 0),
+)
+
+#: El agregado de la tabla de arriba: 150 de 15.949 = 0,9405 %. Es la
+#: única "tasa de rango" que este repositorio ha medido nunca.
+LEIDOS_MEDIDOS = sum(leidos for _, leidos, _ in CUARENTENA_MEDIDA)
+CUARENTENADOS_MEDIDOS = sum(c for _, _, c in CUARENTENA_MEDIDA)
+
+
+def _verificar_rango(
+    *,
+    leidos,
+    cuarentenados,
+    proyectadas=("2025-01-01", "2025-01-02"),
+    sin_intentar=(),
+    con_fallo=(),
+):
+    """Llamada corta a la guarda pura, con los dos números delante. Las
+    tres listas tienen valor por defecto porque los tests del umbral y del
+    suelo de denominador hablan de la aritmética, no de qué ventana se
+    proyectó -- **dos** ventanas por defecto, que es el otro suelo:
+    `MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO`, probado aparte."""
+    proyeccion._verificar_cuota_de_cuarentena_del_rango(
+        leidos=leidos,
+        cuarentenados=cuarentenados,
+        proyectadas=tuple(proyectadas),
+        sin_intentar=tuple(sin_intentar),
+        con_fallo=tuple(con_fallo),
+    )
+
+
+class TestLaCuotaDeCuarentenaDeRangoEstaDerivada:
+    """La cuota de RANGO, en aritmética pura y sin base de datos: el
+    hueco que `UMBRAL_CUARENTENA` dice de sí mismo que no cubre --
+    *"juzga cada ventana por separado, así que 365 días al 99 % pasan uno
+    a uno"*.
+
+    Toda la población de estos tests está medida: las cinco ventanas de
+    `CUARENTENA_MEDIDA` y las dos escalas que separan este umbral de sus
+    vecinos. La cara 4 del defecto de la casa se cierra por construcción
+    -- `leidos` va de 1 a 365.000 y no de `{0, 1, 291}`."""
+
+    def test_la_poblacion_medida_entera_pasa_en_cualquier_orden(self):
+        """**El control positivo que manda.** Las cinco ventanas medidas,
+        acumuladas prefijo a prefijo en las 120 ordenaciones posibles:
+        ninguna dispara la cuota. Si la disparase, el arreglo estaría
+        rechazando lo único que este repositorio ha visto de verdad --
+        que es la forma exacta de guarda que hay que desactivar para
+        trabajar.
+
+        Las 120 ordenaciones y no sólo la cronológica porque la cuota se
+        evalúa **después de cada ventana**: lo que se juzga es cada
+        prefijo, y el peor prefijo posible es el mega-día de D6-9 solo,
+        al 3,264 %."""
+        for orden in itertools.permutations(CUARENTENA_MEDIDA):
+            leidos = cuarentenados = 0
+            for indice, (_ventana, l_ventana, c_ventana) in enumerate(orden):
+                leidos += l_ventana
+                cuarentenados += c_ventana
+                _verificar_rango(
+                    leidos=leidos,
+                    cuarentenados=cuarentenados,
+                    proyectadas=[v for v, _, _ in orden[: indice + 1]],
+                    sin_intentar=[v for v, _, _ in orden[indice + 1 :]],
+                )
+
+    def test_el_peor_prefijo_medido_es_el_mega_dia_de_d6_9_y_pasa(self):
+        """150 de 4.596 = 3,2637 % (2025-11-03, unidad 6 tarea 6 §8.4).
+        Es la tasa de cuarentena más alta que este repositorio ha medido
+        con la taxonomía completa, y **pasa**: mientras D6-9 esté abierta,
+        esas 150 filas son producción, no una anomalía que rechazar."""
+        _verificar_rango(leidos=4596, cuarentenados=150)
+
+    def test_el_techo_del_rango_esta_en_filas_y_no_solo_en_porcentaje(self):
+        """Restricción 5 aplicada al precio: sobre el mayor día real,
+        `UMBRAL_CUARENTENA_RANGO` deja perder **229 filas** de 4.596
+        antes de parar la corrida (`⌊0,05·4.596⌋ = 229`, calculado a mano:
+        un esperado derivado de la fórmula de la guarda no comprueba
+        nada). La ventana sola dejaba perder 4.573."""
+        _verificar_rango(leidos=4596, cuarentenados=229)
+        with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida):
+            _verificar_rango(leidos=4596, cuarentenados=230)
+
+    def test_el_suelo_deja_pasar_la_primera_ventana_de_un_solo_registro(self):
+        """El caso que obliga a que haya suelo: sin él, la primera ventana
+        con `leidos=1, cuarentenados=1` dispararía una cuota del 5 % y la
+        corrida se pararía en el día 1. La ventana ya tiene quien la
+        juzgue -- `UMBRAL_CUARENTENA`, que a 1/1 sí lanza."""
+        _verificar_rango(leidos=1, cuarentenados=1)
+
+    def test_el_suelo_esta_derivado_del_umbral_y_no_elegido(self):
+        """`MINIMO_PARA_JUZGAR_CUOTA_DE_RANGO` es el denominador a partir
+        del cual **una cuarentena suelta** -- el caso ordinario, y medido:
+        las 150 de D6-9 existen en producción -- deja de superar la cuota.
+        Por debajo la superaría, y la guarda rechazaría el funcionamiento
+        normal en vez de una anomalía.
+
+        Escrito como la propiedad y no como la fórmula: `1 / 19 = 5,26 %`
+        está por encima del 5 % y `1 / 20 = 5 %` no."""
+        suelo = proyeccion.MINIMO_PARA_JUZGAR_CUOTA_DE_RANGO
+        assert 1 > proyeccion.UMBRAL_CUARENTENA_RANGO * (suelo - 1)
+        assert 1 <= proyeccion.UMBRAL_CUARENTENA_RANGO * suelo
+        for leidos in range(suelo, 6000):
+            _verificar_rango(leidos=leidos, cuarentenados=1)
+
+    def test_en_el_suelo_la_cuota_ya_juzga(self):
+        """Y el otro lado del suelo, que es lo que impide que sea una
+        puerta abierta: en cuanto el rango acumula el denominador del
+        suelo, una ventana que se va entera a cuarentena para la corrida."""
+        suelo = proyeccion.MINIMO_PARA_JUZGAR_CUOTA_DE_RANGO
+        _verificar_rango(leidos=suelo - 1, cuarentenados=suelo - 1)
+        with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida):
+            _verificar_rango(leidos=suelo, cuarentenados=suelo)
+
+    def test_un_rango_de_una_sola_ventana_no_es_un_rango(self):
+        """**El segundo suelo, y lo midió la tanda.** Con una sola ventana
+        confirmada, `leidos` y `cuarentenados` del rango SON los de la
+        ventana: las dos guardas juzgarían el mismo número con dos
+        umbrales. Y ese número tiene decisión del propietario detrás --
+        289 de 291 es el escenario de aceptación de la unidad 4, un día
+        que se confirma a propósito. La cuota de rango sólo habla de la
+        COMPOSICIÓN de ventanas, que es lo que la de ventana no ve.
+
+        En cuanto hay dos, habla."""
+        _verificar_rango(leidos=291, cuarentenados=289, proyectadas=["2026-09-03"])
+        with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida):
+            _verificar_rango(
+                leidos=291, cuarentenados=289, proyectadas=["2026-09-03", "2026-09-04"]
+            )
+
+    def test_la_poblacion_distingue_este_umbral_de_sus_vecinos(self):
+        """**Cara 4, dicha al revés:** un umbral que se comporta igual que
+        otro valor sobre toda la población de test no está probado. Estos
+        dos casos separan 0,05 de los dos vecinos que la derivación
+        consideró: 4 % (por debajo de la cota 3σ del propio día medido) y
+        6,5 % (el doble de la tasa medida).
+
+        - 450 de 10.000 = 4,5 % -> pasa a 5 %, **lanzaría** a 4 %.
+        - 550 de 10.000 = 5,5 % -> lanza a 5 %, **pasaría** a 6,5 %."""
+        _verificar_rango(leidos=10000, cuarentenados=450)
+        assert 450 > 0.04 * 10000  # a 4 % ese mismo rango se pararía
+
+        with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida):
+            _verificar_rango(leidos=10000, cuarentenados=550)
+        assert 550 <= 0.065 * 10000  # a 6,5 % ese mismo rango seguiría
+
+    def test_el_mensaje_lleva_numerador_denominador_porcentaje_umbral_y_poblacion(self):
+        """Restricción 5 de la unidad 6, en el sitio donde se lee. Y la
+        población es **otra** que la de la ventana: el denominador de
+        rango sólo suma las ventanas que se llegaron a proyectar."""
+        with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida) as excinfo:
+            _verificar_rango(
+                leidos=4596,
+                cuarentenados=460,
+                proyectadas=["2025-11-03", "2025-11-04"],
+                sin_intentar=["2025-11-05", "2025-11-06"],
+            )
+
+        mensaje = str(excinfo.value)
+        assert "460" in mensaje
+        assert "4596" in mensaje
+        assert "10.009%" in mensaje  # 460/4596, con tres decimales
+        assert f"{proyeccion.UMBRAL_CUARENTENA_RANGO:.1%}" in mensaje
+        assert proyeccion.POBLACION_CUARENTENA_RANGO in mensaje
+        assert proyeccion.POBLACION_CUARENTENA_RANGO != proyeccion.POBLACION_CUARENTENA
+
+    def test_el_mensaje_dice_lo_proyectado_lo_fallido_y_lo_que_no_se_intento(self):
+        """Lo que un operador necesita para reanudar sin volver a
+        proyectar lo que ya está: qué se intentó, qué falló y **desde
+        dónde** sigue pendiente. Y que no se pueda leer como "rango
+        completo"."""
+        with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida) as excinfo:
+            _verificar_rango(
+                leidos=1000,
+                cuarentenados=500,
+                proyectadas=["2025-01-01", "2025-01-03"],
+                sin_intentar=["2025-01-04", "2025-01-05", "2025-01-06"],
+                con_fallo=["2025-01-02"],
+            )
+
+        error = excinfo.value
+        assert error.proyectadas == ("2025-01-01", "2025-01-03")
+        assert error.sin_intentar == ("2025-01-04", "2025-01-05", "2025-01-06")
+        assert error.con_fallo == ("2025-01-02",)
+        mensaje = str(error)
+        assert "2025-01-02" in mensaje  # la que falló, por su nombre
+        assert "2025-01-04" in mensaje and "2025-01-06" in mensaje  # lo pendiente
+        assert "no se" in mensaje.lower()
+
+    def test_las_ventanas_que_fallaron_no_aportan_denominador_y_se_dice(self):
+        """El denominador de rango es lo proyectado, no lo pedido: una
+        ventana que falló no escribió nada y no aporta `leidos`. Si no se
+        dijera, la cuota se leería como "del rango" cuando es "de lo que
+        se llegó a proyectar" -- la cara 5 del defecto de la casa, que es
+        la que esta unidad tiene señalada."""
+        with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida) as excinfo:
+            _verificar_rango(
+                leidos=100,
+                cuarentenados=50,
+                proyectadas=["2025-01-01", "2025-01-04"],
+                con_fallo=["2025-01-02", "2025-01-03"],
+            )
+
+        assert "proyect" in proyeccion.POBLACION_CUARENTENA_RANGO
+        assert excinfo.value.leidos == 100
+        assert str(excinfo.value).count("2025-01-0") >= 2
+
+
+def _plan_de_ventanas(monkeypatch, plan):
+    """Sustituye `proyectar_ventana` por un plan `ventana -> (leidos,
+    cuarentenados)` (o una excepción que lanzar), y devuelve la lista de
+    ventanas que el conductor llega a **intentar**.
+
+    Es la única forma de meterle a `proyectar` población de RANGO de
+    verdad -- cientos de ventanas, con los tamaños medidos -- sin pedirle
+    a Postgres 365 días de mega-día. Lo que se prueba aquí es el
+    conductor: cómo acumula, cuándo para y qué dice haber hecho; lo que
+    se prueba contra la base, con las 2.739 organizaciones reales del
+    2025-11-20, está más abajo."""
+    intentadas: list[str] = []
+
+    def falso_proyectar_ventana(conn, *, ventana):
+        intentadas.append(ventana)
+        efecto = plan(ventana)
+        if isinstance(efecto, Exception):
+            raise efecto
+        leidos, cuarentenados = efecto
+        return ResultadoVentana(
+            ventana=ventana,
+            leidos=leidos,
+            nuevas=leidos - cuarentenados,
+            sin_cambios=0,
+            corregidas=0,
+            reparseadas=0,
+            lapidas=0,
+            cuarentenados=cuarentenados,
+            reabiertas=0,
+        )
+
+    monkeypatch.setattr(proyeccion, "proyectar_ventana", falso_proyectar_ventana)
+    return intentadas
+
+
+#: Un año entero, que es la escala a la que este backfill va a correr.
+ENERO = date(2025, 1, 1)
+NOCHEVIEJA = date(2025, 12, 31)
+DIAS_DE_2025 = 365
+
+
+class TestLaCuotaDeRangoAEscalaDeAnio:
+    """El conductor de rango con **365 ventanas**, no tres. Los tamaños de
+    `leidos` son los medidos (`CUARENTENA_MEDIDA`), y las dos escalas que
+    pide la cara 4 están las dos: la que la cuota tiene que dejar pasar
+    (un año como el medido) y la que tiene que rechazar (el año al 99 %
+    que `UMBRAL_CUARENTENA` deja pasar ventana a ventana)."""
+
+    def _tamano_medido(self, ventana: str) -> tuple[int, int]:
+        """El tamaño de una de las cinco ventanas medidas, rotando. Un año
+        de días de 291 registros no sería un año de este backfill."""
+        dia = date.fromisoformat(ventana)
+        _, leidos, cuarentenados = CUARENTENA_MEDIDA[dia.toordinal() % len(CUARENTENA_MEDIDA)]
+        return leidos, cuarentenados
+
+    def test_un_anio_como_el_medido_se_proyecta_entero(self, monkeypatch):
+        """**Control positivo a escala de año.** 365 ventanas con los
+        tamaños y las cuarentenas medidos -- incluidos los días con las
+        150 filas de D6-9 -- y la corrida llega a Nochevieja. Un umbral
+        que parase aquí sería un umbral que hay que desactivar para
+        hacer el backfill."""
+        intentadas = _plan_de_ventanas(monkeypatch, self._tamano_medido)
+
+        resumen = proyectar(object(), ENERO, NOCHEVIEJA)
+
+        assert len(intentadas) == DIAS_DE_2025
+        assert resumen["ventanas"] == DIAS_DE_2025
+        assert resumen["fallos"] == 0
+        assert resumen["leidos"] > 1_000_000  # población de rango de verdad
+        assert resumen["cuarentenados"] / resumen["leidos"] < proyeccion.UMBRAL_CUARENTENA_RANGO
+
+    def test_el_anio_al_99_por_ciento_que_la_ventana_deja_pasar_se_para_en_el_dia_2(
+        self, monkeypatch
+    ):
+        """**El hueco, cerrado.** 4.573 de 4.596 (99,4996 %) es la tasa
+        medida que `UMBRAL_CUARENTENA` confirma ventana a ventana: 23
+        filas escritas de un mega-día y la corrida saliendo con 0. A 365
+        días eso son 365 ventanas "procesadas", 1.669.145 filas retenidas
+        y 8.395 escritas -- medido, no supuesto.
+
+        Para en la **segunda**, que es donde empieza a haber rango
+        (`MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO`): 9.192 leídos en vez
+        de 1.677.540."""
+        intentadas = _plan_de_ventanas(monkeypatch, lambda _v: (4596, 4573))
+
+        with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida) as excinfo:
+            proyectar(object(), ENERO, NOCHEVIEJA)
+
+        error = excinfo.value
+        assert intentadas == ["2025-01-01", "2025-01-02"]
+        assert error.proyectadas == ("2025-01-01", "2025-01-02")
+        assert error.leidos == 2 * 4596
+        assert len(error.sin_intentar) == DIAS_DE_2025 - 2
+        assert error.sin_intentar[0] == "2025-01-03"
+        assert error.sin_intentar[-1] == "2025-12-31"
+
+    def test_control_positivo_esa_misma_ventana_la_guarda_de_ventana_la_confirma(self):
+        """**Cara 2: un verde no demuestra que la restricción se
+        levantara.** El test de arriba no valdría nada si esa ventana ya
+        fallase por su cuenta: lo que hace que sea el hueco y no un
+        duplicado es que `UMBRAL_CUARENTENA` la deja pasar."""
+        proyeccion._verificar_tasa_de_cuarentena(
+            ventana="2025-01-01", leidos=4596, cuarentenados=4573
+        )
+
+    def test_un_anio_al_4_5_por_ciento_pasa_y_uno_al_5_5_se_para(self, monkeypatch):
+        """La misma población que separa el umbral de sus vecinos, pero a
+        escala de año y atravesando el conductor: 365 ventanas de 10.000
+        al 4,5 % llegan a Nochevieja; al 5,5 % la corrida para."""
+        intentadas = _plan_de_ventanas(monkeypatch, lambda _v: (10000, 450))
+        resumen = proyectar(object(), ENERO, NOCHEVIEJA)
+        assert resumen["ventanas"] == DIAS_DE_2025
+        assert len(intentadas) == DIAS_DE_2025
+
+        _plan_de_ventanas(monkeypatch, lambda _v: (10000, 550))
+        with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida):
+            proyectar(object(), ENERO, NOCHEVIEJA)
+
+    def test_las_ventanas_que_fallan_no_entran_en_el_denominador(self, monkeypatch):
+        """La población de esta cuota tiene nombre propio porque su
+        denominador **no** es el rango: una ventana que falló no escribió
+        nada y no aporta `leidos`. Aquí la mitad del rango falla y el
+        denominador es exactamente el de la otra mitad."""
+
+        fallidas = ("2025-01-01", "2025-01-02", "2025-01-03")
+
+        def plan(ventana):
+            if ventana in fallidas:
+                return l1.LoteVacio(f"{ventana}: L1 sostiene lo que L0 ya no trae")
+            return (1000, 100)
+
+        _plan_de_ventanas(monkeypatch, plan)
+
+        with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida) as excinfo:
+            proyectar(object(), ENERO, NOCHEVIEJA)
+
+        error = excinfo.value
+        # Tres ventanas fallidas delante y el denominador sigue siendo el
+        # de las dos que se proyectaron: 200/2.000, no 200/5.000.
+        assert error.con_fallo == fallidas
+        assert error.proyectadas == ("2025-01-04", "2025-01-05")
+        assert error.leidos == 2000
+        assert error.cuarentenados == 200
+
+    def test_la_cuota_se_evalua_por_prefijos_y_eso_es_la_decision(self, monkeypatch):
+        """**Dónde se evalúa, pinchado como propiedad.** Evaluar después
+        de cada ventana es evaluar cada PREFIJO, y el final del rango es
+        uno de ellos: detecta todo lo que detectaría una evaluación al
+        final, y además para antes de escribir el resto.
+
+        El precio, que se dice en voz alta: un mismo conjunto de ventanas
+        da un veredicto distinto según el orden. Diez ventanas al 90 % al
+        principio paran la corrida en la primera; las mismas diez al final
+        quedan diluidas por los 355 días limpios (9.000 de 365.000 =
+        2,47 %) y no la paran. La cuota juzga el prefijo tal y como es, no
+        como habría acabado."""
+        rotas_al_principio = {(ENERO + timedelta(days=n)).isoformat() for n in range(10)}
+        intentadas_al_principio = _plan_de_ventanas(
+            monkeypatch,
+            lambda v: (1000, 900) if v in rotas_al_principio else (1000, 0),
+        )
+        with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida) as excinfo:
+            proyectar(object(), ENERO, NOCHEVIEJA)
+        assert excinfo.value.proyectadas == ("2025-01-01", "2025-01-02")
+        assert len(intentadas_al_principio) == 2  # 363 días sin escribir nada
+
+        rotas_al_final = {(NOCHEVIEJA - timedelta(days=n)).isoformat() for n in range(10)}
+        intentadas = _plan_de_ventanas(
+            monkeypatch,
+            lambda v: (1000, 900) if v in rotas_al_final else (1000, 0),
+        )
+        resumen = proyectar(object(), ENERO, NOCHEVIEJA)
+        assert len(intentadas) == DIAS_DE_2025
+        assert resumen["cuarentenados"] == 9000
+        assert resumen["cuarentenados"] / resumen["leidos"] < proyeccion.UMBRAL_CUARENTENA_RANGO
+
+    def test_al_completar_ve_la_ventana_que_dispara_la_cuota(self, monkeypatch):
+        """El parte por ventana se emite antes de que la cuota pare: quien
+        lee la salida ve la ventana que la disparó, no un corte a
+        oscuras."""
+        _plan_de_ventanas(monkeypatch, lambda _v: (4596, 4573))
+        vistas: list[str] = []
+
+        with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida):
+            proyectar(object(), ENERO, NOCHEVIEJA, al_completar=lambda r: vistas.append(r.ventana))
+
+        assert vistas == ["2025-01-01", "2025-01-02"]
+
+
+#: Las 2.739 organizaciones reales del 2025-11-20 (`organizaciones_2025-11-20.json`),
+#: repartidas en las tres páginas con las que se capturaron. Medido con el
+#: parser real: con la taxonomía completa, **0 de 2.739** caen en
+#: cuarentena; sin `SUBVENCIÓN Y ENTREGA DINERARIA...` (id 1), **2.438 de
+#: 2.739 = 89,01 %** -- por debajo de `UMBRAL_CUARENTENA`, así que la
+#: ventana se confirma, que es justo lo que hace falta para probar la
+#: cuota de rango con población real.
+F_DIA_REAL_2025 = "organizaciones_2025-11-20"
+VENTANA_REAL_2025 = "2025-11-20"
+CUARENTENA_REAL_SIN_SUBVENCION = 2438
+ORGANIZACIONES_REALES_2025 = 2739
+
+
+def _cargar_dia_real_de_2025_en_l0(conn) -> None:
+    """Carga el día real de 2.739 organizaciones en L0 con la misma
+    estructura de páginas con la que se capturó (`paginas_capturadas`):
+    tres páginas de `pageSize=10000` con 867, 532 y 1.340 supervivientes y
+    sus descartes de persona física. No se fabrica nada y no se
+    subsamplea: el denominador de los tests de abajo es el real."""
+    fixture = json.loads((FIXTURES / f"{F_DIA_REAL_2025}.json").read_bytes().decode("utf-8"))
+    registros = fixture["registros"]
+    inicio = 0
+    for pagina in fixture["paginas_capturadas"]:
+        supervivientes = pagina["recibidos"] - pagina["descartados"]
+        l0.guardar_pagina(
+            conn,
+            fuente=l0.FUENTE_BDNS,
+            endpoint=bdns.ENDPOINT_CONCESIONES,
+            ventana=VENTANA_REAL_2025,
+            page_size=fixture["page_size_capturado"],
+            pagina=pagina["numero"],
+            total_elements=fixture["total_elements"],
+            registros=registros[inicio : inicio + supervivientes],
+            descartados=pagina["descartados"],
+            source_url=f"{fixture['url_pagina_0']}&_pagina={pagina['numero']}",
+        )
+        inicio += supervivientes
+    assert inicio == len(registros) == ORGANIZACIONES_REALES_2025
+
+
+@pytest.mark.db
+class TestLaCuotaDeRangoSobrePoblacionReal:
+    """La cuota de rango atravesando el conductor entero, con las 2.739
+    organizaciones verbatim del 2025-11-20 y una taxonomía a la que le
+    falta el instrumento dominante -- la causa real y medida de una
+    cuarentena masiva (la revisión de la unidad 4 la disparó cambiando
+    una palabra de una descripción).
+
+    89,01 % es el número que hace falta: por debajo de
+    `UMBRAL_CUARENTENA`, así que la ventana **se confirma** y el hueco
+    que esta guarda cierra queda a la vista."""
+
+    def test_la_corrida_no_puede_salir_limpia_dejandose_el_89_por_ciento(self, conn):
+        """La propiedad, dicha sin nombrar la guarda que la sostiene (cara
+        1): un rango que retiene casi nueve de cada diez registros que
+        leyó no puede devolver un resumen y punto."""
+        _cargar_dia_real_de_2025_en_l0(conn)
+        _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
+
+        with pytest.raises(ErrorIngesta):
+            proyectar(conn, date(2025, 11, 20), date(2025, 11, 30))
+
+    def test_para_la_corrida_nombrando_las_dos_cifras_reales(self, conn):
+        _cargar_dia_real_de_2025_en_l0(conn)
+        _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
+
+        with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida) as excinfo:
+            proyectar(conn, date(2025, 11, 20), date(2025, 11, 30))
+
+        error = excinfo.value
+        assert error.leidos == ORGANIZACIONES_REALES_2025
+        assert error.cuarentenados == CUARENTENA_REAL_SIN_SUBVENCION
+        # Dos ventanas confirmadas -- el día real y el 21, que L0 no
+        # sostiene -- porque con una sola la cuota de rango no juzga
+        # (`MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO`). Un día vacío suma
+        # ventana y no suma denominador, que es exactamente lo que dice el
+        # nombre de la población.
+        assert error.proyectadas == (VENTANA_REAL_2025, "2025-11-21")
+        assert len(error.sin_intentar) == 9
+        assert error.sin_intentar[0] == "2025-11-22"
+        mensaje = str(error)
+        assert str(CUARENTENA_REAL_SIN_SUBVENCION) in mensaje
+        assert str(ORGANIZACIONES_REALES_2025) in mensaje
+        assert proyeccion.POBLACION_CUARENTENA_RANGO in mensaje
+
+    def test_lo_ya_confirmado_sigue_escrito_porque_la_cuota_no_deshace(self, conn):
+        """Lo que esta guarda **no** puede hacer, medido en vez de
+        prometido: la ventana ya hizo su `commit` antes de que la cuota
+        mirase, así que las 301 concesiones y las 2.438 cuarentenas siguen
+        ahí. Parar la corrida es dejar de escribir más, no deshacer -- y
+        el camino de vuelta desde L0 sigue intacto."""
+        _cargar_dia_real_de_2025_en_l0(conn)
+        _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
+
+        with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida):
+            proyectar(conn, date(2025, 11, 20), date(2025, 11, 30))
+
+        vigentes = l1.vigentes(conn, ventana=VENTANA_REAL_2025)
+        pendientes = l1.cuarentena_pendiente(conn, ventana=VENTANA_REAL_2025)
+        assert len(vigentes) == ORGANIZACIONES_REALES_2025 - CUARENTENA_REAL_SIN_SUBVENCION
+        assert len(pendientes) == CUARENTENA_REAL_SIN_SUBVENCION
+
+    def test_el_dia_de_aceptacion_de_la_unidad_4_corrido_como_rango_sigue_saliendo_limpio(
+        self, conn
+    ):
+        """**El control positivo que midió el segundo suelo.** 289 de 291
+        a cuarentena es el escenario de aceptación de la unidad 4, y
+        `unidad-6-el-volumen-de-l1-se-mide-con-denominador.feature` lo
+        corre como rango de un día. Con la cuota juzgando desde la primera
+        ventana, esa corrida se paraba: dos guardas sobre el mismo número,
+        y una de ellas contra una decisión del propietario.
+
+        Aquí queda pinchado en la tanda de este módulo para que no vuelva
+        a colarse: el día se confirma, la corrida sale limpia y las 289
+        filas de cuarentena -- el camino de vuelta desde L0 -- siguen
+        ahí."""
+        _cargar_fixture_en_l0(conn)
+        _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
+
+        resumen = proyectar(conn, date(2026, 9, 3), date(2026, 9, 3))
+
+        assert resumen["ventanas"] == 1
+        assert resumen["fallos"] == 0
+        assert resumen["leidos"] == 291
+        assert resumen["cuarentenados"] == 289
+        assert len(l1.cuarentena_pendiente(conn, ventana=VENTANA)) == 289
+
+    def test_control_positivo_el_mismo_dia_con_la_taxonomia_completa_entra_entero(self, conn):
+        """**Cara 2.** La misma población, el mismo rango, la taxonomía
+        completa: 2.739 de 2.739 entran y la corrida llega al final. Sin
+        esto, una cuota que parase siempre pasaría los tres tests de
+        arriba."""
+        _cargar_dia_real_de_2025_en_l0(conn)
+        _cargar_taxonomia_instrumentos(conn)
+
+        resumen = proyectar(conn, date(2025, 11, 20), date(2025, 11, 30))
+
+        assert resumen["ventanas"] == 11
+        assert resumen["leidos"] == ORGANIZACIONES_REALES_2025
+        assert resumen["cuarentenados"] == 0
+        assert len(l1.vigentes(conn, ventana=VENTANA_REAL_2025)) == ORGANIZACIONES_REALES_2025
+
+    def test_main_sale_con_codigo_no_cero_y_el_parte_no_dice_rango_completo(
+        self, conn, monkeypatch, capsys
+    ):
+        """La mitad operativa: `_main` no puede salir con 0 ni imprimir un
+        resumen que se lea como una corrida entera."""
+        _cargar_dia_real_de_2025_en_l0(conn)
+        _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
+        conn.commit()
+        monkeypatch.setattr(proyeccion, "conectar", lambda: ConexionQueNoSeCierra(conn))
+        monkeypatch.setattr("sys.argv", ["proyeccion", "2025-11-20", "2025-11-30"])
+
+        with pytest.raises(SystemExit) as excinfo:
+            proyeccion._main()
+
+        assert excinfo.value.code != 0
+        salida = capsys.readouterr().out
+        assert "PARCIAL" in salida
+        assert VENTANA_REAL_2025 in salida
