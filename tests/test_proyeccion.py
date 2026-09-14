@@ -2372,8 +2372,10 @@ class TestLaCuotaDeCuarentenaDeRangoEstaDerivada:
 
         Las 120 ordenaciones y no sólo la cronológica porque la cuota se
         evalúa **después de cada ventana**: lo que se juzga es cada
-        prefijo, y el peor prefijo posible es el mega-día de D6-9 solo,
-        al 3,264 %."""
+        prefijo, y el peor prefijo juzgable es el mega-día de D6-9 con la
+        ventana más pequeña detrás (150 de 4.887 = 3,069 %); el 3,2637 %
+        del mega-día solo es la cota que fija el umbral, aunque ese
+        prefijo de una ventana no llegue a juzgarse."""
         for orden in itertools.permutations(CUARENTENA_MEDIDA):
             leidos = cuarentenados = 0
             for indice, (_ventana, l_ventana, c_ventana) in enumerate(orden):

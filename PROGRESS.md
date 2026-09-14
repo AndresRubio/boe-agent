@@ -2215,8 +2215,24 @@ valid NIFs (partial masking ruled out; two populations; concentrated in one call
 **D6-5**, that resumption **cannot absorb `PaginacionIncompleta`** — source drift still
 costs a whole day, and the year's budget does not account for it.
 
-Also open: there is **no range-level quarantine quota with a denominator**, so 365 days
-at 99% each pass one at a time.
+~~Also open: there is **no range-level quarantine quota with a denominator**, so 365 days
+at 99% each pass one at a time.~~ **Closed 2026-09-14 by fix round C**
+(`proyeccion.UMBRAL_CUARENTENA_RANGO = 0.05`, `.superpowers/sdd/unidad-6-backfill/arreglo-c-report.md`).
+The silence it named was measured first: 365 windows at the rate the per-window guard
+confirms on purpose (4,573 of 4,596) gave **365 windows "processed", 0 failures,
+1,669,145 rows quarantined, 8,395 written and exit 0**. The quota now stops that run at
+window **2** — 9,192 read, 46 written — names which windows were projected and which were
+never attempted, and exits non-zero. Two things it carries forward, both open:
+
+- **The threshold depends on D6-9 and does not decide it.** It is derived from the five
+  windows this repository has ever projected (15,949 organisations read, 150 quarantined):
+  the lower bound is the worst measured day, **150/4,596 = 3.2637%**, plus its 3σ
+  binomial bound (4.0500%). If the 150 are normal, 0.05 stands; if they are a defect of
+  ours, the threshold goes **below 3.2637%** and the floor moves with it.
+- **A range of one window is not judged** (`MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO = 2`),
+  because with one window both guards judge the *same* number and the unit-4 acceptance
+  scenario — 289 of 291, confirmed on purpose — is run as a one-day range. So **365
+  one-day invocations still escape entirely**; the per-window guard is the only judge there.
 
 ---
 
@@ -2319,7 +2335,10 @@ notes may stay ignored; **the decisions may not.** New citations go here.
 - **SERIOUS — the emptying gap, measured.** 4,573 quarantined of 4,596 (**99.4996%**)
   passes `UMBRAL_CUARENTENA = 0.995`; 23 rows get written and the other three guards are
   inert on a virgin table. Not the threshold's fault — it is well argued — but there is
-  **no range-level quarantine quota with a denominator**.
+  **no range-level quarantine quota with a denominator**. *(Fixed 2026-09-14 by round C:
+  `UMBRAL_CUARENTENA_RANGO = 0.05`, derived from the five windows ever projected, with
+  the D6-9 dependency written into the constant. The per-window figure above is unchanged
+  and still true — a single window may still lose 99.4996%. See §15.)*
 
 ---
 

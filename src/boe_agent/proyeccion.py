@@ -126,8 +126,10 @@ hizo nada prohibido; el rango entero sí.
 
 `UMBRAL_CUARENTENA_RANGO` lo cierra: la cuota de lo que el rango ha
 llegado a leer que puede quedarse en cuarentena, evaluada **después de
-cada ventana** (o sea, sobre cada prefijo), con su propio suelo
-(`MINIMO_PARA_JUZGAR_CUOTA_DE_RANGO`) y su propia población
+cada ventana** (o sea, sobre cada prefijo), con **dos** suelos -- uno de
+denominador (`MINIMO_PARA_JUZGAR_CUOTA_DE_RANGO`) y uno de número de
+ventanas (`MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO`, porque un rango de
+una ventana es una ventana y ya tiene juez) -- y su propia población
 (`POBLACION_CUARENTENA_RANGO`, que **no** es la de la ventana: las
 ventanas que fallaron no aportan denominador). Cuando salta, la corrida
 se para, dice qué se proyectó y qué no se intentó, y `_main` sale con
