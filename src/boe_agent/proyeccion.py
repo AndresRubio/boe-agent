@@ -138,6 +138,15 @@ se para, dice qué se proyectó y qué no se intentó, y `_main` sale con
 código distinto de cero -- ver `CuotaDeCuarentenaDeRangoExcedida` para lo
 que esta guarda **no** puede hacer, que es deshacer lo ya confirmado.
 
+**Qué cierra y qué no, que no es lo mismo** (medido en la revisión de la
+ronda C y comprobado en la D): acota el daño **por invocación**. Las
+mismas 365 ventanas al 99,4996 %, corridas **de una en una** -- `python -m
+boe_agent.proyeccion D D`, 365 veces --, siguen dando 0 paradas, 0 salidas
+distintas de cero y los mismos 1.669.145 / 8.395, porque ninguna llega a
+dos ventanas; y por el camino de rangos, 182 reanudaciones ciegas por
+`sin_intentar[0]` restituyen ese mismo daño con 182 salidas distintas de
+cero. El silencio de una sola corrida está cerrado; el del año no.
+
 ## `reprocesar_cuarentena`
 
 Reprocesa, ventana por ventana, las filas de `cuarentena` con
@@ -256,7 +265,9 @@ from boe_agent.parseo.concesiones import (
 #:     mega-día 2025-11-03     4.596        4.573    99,4996 %     4.574
 #:
 #: Y ésta es la cifra que no estaba escrita en ninguna parte del código:
-#: sobre el mayor día real del año, **4.573 concesiones pueden irse a
+#: sobre 2025-11-03 --el mayor día del año **por registros de la fuente**
+#: (2.199.126, `AGENTS.md`), que no es el mayor por organizaciones de L0:
+#: ahí 2025-06-30 trae 5.186--, **4.573 concesiones pueden irse a
 #: cuarentena y la ventana se confirma igual**, escribiendo 23 filas, con
 #: la corrida saliendo con código 0. No son 289: son **quince veces más**.
 #: El porcentaje casi no se mueve (99,3127 % -> 99,4996 %) y la magnitud
@@ -350,9 +361,29 @@ POBLACION_CUARENTENA = "registros de organización que L0 sostiene para la venta
 #: sólo contenga ese día se pare, y el suelo sube con él (`1/U`). No se
 #: decide aquí: se deja escrito qué cambia.
 #:
-#: **El precio, en filas y no sólo en porcentaje** (restricción 5): sobre
-#: el mayor día real, 0,05 deja perder **229 filas de 4.596** antes de
-#: parar. La guarda de ventana deja perder 4.573.
+#: **El precio, en filas y no sólo en porcentaje** (restricción 5), **con
+#: su sesgo aplicado y no sólo sabido**: sobre un rango de **dos ventanas
+#: o más** cuyo acumulado sea 4.596 --el tamaño de 2025-11-03, el día de
+#: mayor tasa medida--, 0,05 deja perder **229 filas** (`⌊0,05·4.596⌋`)
+#: antes de parar.
+#:
+#: Lo que esa frase NO dice, y hay que decirlo aquí porque el suelo sale
+#: del mismo commit: **ese mismo día corrido como su propio rango no llega
+#: nunca a esta cuota** (`MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO = 2`), y
+#: entonces el precio no es 229 sino el de la guarda de ventana: **4.573
+#: de 4.596**. La cifra publicada en la ronda C decía «sobre el mayor día
+#: real, 0,05 deja perder 229 filas de 4.596» y describía una corrida que
+#: este código no puede hacer -- la misma forma de C-47, una aritmética
+#: correcta cuyo sesgo conocido nunca se aplicó. Lo mide
+#: `test_las_229_filas_no_son_el_precio_de_un_dia_corrido_solo`.
+#:
+#: *(«El mayor día real» era ambiguo justo donde se usa un denominador: a
+#: escala de registros de la fuente el mayor día de 2025 es 2025-11-03
+#: --2.199.126, `AGENTS.md`--, pero a escala de organizaciones de L0, que
+#: es la población de esta guarda, la tabla de aquí arriba tiene a
+#: 2025-06-30 con 5.186 por encima de sus 4.596. Lo que 2025-11-03 es sin
+#: ambigüedad es **el día de mayor tasa medida**, que es lo que fija la
+#: cota.)*
 UMBRAL_CUARENTENA_RANGO = 0.05
 
 #: Cuánto denominador tiene que haber acumulado el rango para que
@@ -372,6 +403,16 @@ UMBRAL_CUARENTENA_RANGO = 0.05
 #: El hueco que deja, dicho en voz alta: un rango que se para en su
 #: primera ventana de menos de 20 registros no lo dice esta cuota. Lo dice
 #: `UMBRAL_CUARENTENA`, que juzga esa ventana entera y a 1/1 lanza.
+#:
+#: **Y a 1/1 sólo.** Entre los dos suelos queda un hueco que ninguna de
+#: las dos guardas ve: tres ventanas de 6 registros con 2 en cuarentena
+#: cada una son **6 de 18 = 33,33 %** perdido, y ni el rango llega a este
+#: suelo (18 < 20) ni ninguna ventana se acerca al 99,5 %. No es
+#: alcanzable con la población real medida --el día más pequeño que este
+#: repositorio ha proyectado trae 291 organizaciones--, así que el hueco
+#: se declara en vez de cerrarse; lo fija
+#: `test_el_hueco_entre_los_dos_suelos_esta_medido_y_no_supuesto`, para
+#: que mover cualquiera de los dos suelos diga qué deja de ser cierto.
 MINIMO_PARA_JUZGAR_CUOTA_DE_RANGO = 20
 
 #: El **segundo** suelo, y el que no estaba en el encargo de este arreglo:
@@ -399,12 +440,21 @@ MINIMO_PARA_JUZGAR_CUOTA_DE_RANGO = 20
 #: El precio, medido: el año al 99,4996 % ya no para en la ventana 1 sino
 #: en la 2 -- 9.192 leídos, 46 filas escritas y 9.146 en cuarentena en vez
 #: de 1.677.540 / 8.395 / 1.669.145. Sigue siendo 182 veces menos daño que
-#: no tener la cuota.
+#: no tener la cuota **por invocación**, y ese calificativo es la mitad de
+#: la cifra: `1.669.145 / 9.146 = 182,50` es lo que ahorra **una** llamada,
+#: y **182 reanudaciones ciegas por `sin_intentar[0]` restituyen el daño
+#: entero** (medido en la revisión de costuras de la ronda C: los mismos
+#: 1.669.145 y 8.395). Ahí el operador sí ve 182 salidas distintas de cero
+#: --no es el silencio de antes--, pero la cuota acota el daño por
+#: invocación, no por trabajo.
 #:
 #: El hueco que deja, dicho en voz alta: **365 corridas de un día se
 #: escapan enteras**, porque ninguna llega a dos ventanas. Esta cuota no
 #: ve a través de invocaciones, igual que `UMBRAL_CUARENTENA` no ve a
-#: través de ventanas.
+#: través de ventanas. Y medido, con las mismas cifras que el silencio que
+#: esta constante dice haber cerrado: 365 invocaciones de un día a
+#: 4.573/4.596 dan **0 paradas, 0 salidas distintas de cero, 1.669.145 en
+#: cuarentena y 8.395 escritas**. El escenario original, entero.
 MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO = 2
 
 #: El nombre de la población de `UMBRAL_CUARENTENA_RANGO`, literal y en el
