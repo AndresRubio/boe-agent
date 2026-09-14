@@ -47,12 +47,18 @@ from boe_agent.conciliacion import (
     DISCREPA,
     SIN_CLAVE,
     SIN_CONTRAPARTIDA,
+    Celda,
+    CeldaIncoherente,
+    CeldaRetenida,
     PoblacionVacia,
     ResultadoConciliacion,
+    RetencionCuarentena,
     TotalesL1,
     TotalL1,
     conciliar,
     nombre_de_la_poblacion,
+    nombre_de_la_poblacion_retenida,
+    retencion_de_cuarentena,
     totales_de_l1,
 )
 from boe_agent.db.entidades import Cuota
@@ -114,13 +120,36 @@ def _totales(por_nif=None, por_id=None, ejercicio=2025) -> TotalesL1:
     )
 
 
+def _retencion(retenidas=(), ejercicio=2025) -> RetencionCuarentena:
+    """La cuarentena propia del ejercicio, como censo de filas y no como
+    cifra: `RetencionCuarentena` guarda una celda por fila pendiente y
+    deriva de ahí todo lo que publica, igual que `ResultadoConciliacion`.
+
+    Una retención **vacía** es un estado medido legítimo -- "no tenemos
+    nada retenido de ese ejercicio" -- y no un valor por defecto: por eso
+    todo test que concilie tiene que pasar una, aunque sea ésta."""
+    return RetencionCuarentena(
+        ejercicio=ejercicio,
+        celdas=tuple(
+            CeldaRetenida(
+                ventana=f"{ejercicio}-11-03",
+                invariante="valor_fuera_de_rango",
+                nif=nif,
+                id_persona=id_persona,
+                ayuda_equivalente=None if ayuda is None else Decimal(ayuda),
+            )
+            for nif, id_persona, ayuda in retenidas
+        ),
+    )
+
+
 class TestLosCuatroEstados:
     """Toda fila cae en exactamente uno, y el estado es **derivado**: una
     celda no puede estar etiquetada de una manera y contener otra."""
 
     def test_una_fila_que_casa_al_centimo(self):
         filas = [_fila("G11111111", 2025, 1000.55, 700001)]
-        r = conciliar(filas, ejercicio=2025, totales=_totales({"G11111111": "1000.55"}))
+        r = conciliar(filas, ejercicio=2025, totales=_totales({"G11111111": "1000.55"}), retencion=_retencion())
         assert [c.estado for c in r.celdas] == [CASA]
         assert r.celdas[0].diferencia == Decimal(0)
 
@@ -129,7 +158,7 @@ class TestLosCuatroEstados:
         en la medición lo hicieron por 1.415 € sobre 154 M y por
         264.464,91 € sobre 762 M, y una tolerancia las habría tapado."""
         filas = [_fila("G11111111", 2025, 1000.55, 700001)]
-        r = conciliar(filas, ejercicio=2025, totales=_totales({"G11111111": "1000.56"}))
+        r = conciliar(filas, ejercicio=2025, totales=_totales({"G11111111": "1000.56"}), retencion=_retencion())
         assert [c.estado for c in r.celdas] == [DISCREPA]
         assert r.celdas[0].diferencia == Decimal("-0.01")
 
@@ -140,7 +169,7 @@ class TestLosCuatroEstados:
         `Decimal(0)`, y `diferencia` es `None`, no la cifra de la fuente
         disfrazada de diferencia."""
         filas = [_fila("G11111111", 2025, 1000.55, 700001)]
-        r = conciliar(filas, ejercicio=2025, totales=_totales())
+        r = conciliar(filas, ejercicio=2025, totales=_totales(), retencion=_retencion())
         assert [c.estado for c in r.celdas] == [SIN_CONTRAPARTIDA]
         assert r.celdas[0].l1 is None
         assert r.celdas[0].diferencia is None
@@ -152,7 +181,7 @@ class TestLosCuatroEstados:
         discrepancia. Sin este test, tratar la ausencia como cero y
         tratar el cero como ausencia darían el mismo verde."""
         filas = [_fila("G11111111", 2025, 1000.55, 700001)]
-        r = conciliar(filas, ejercicio=2025, totales=_totales({"G11111111": "0"}))
+        r = conciliar(filas, ejercicio=2025, totales=_totales({"G11111111": "0"}), retencion=_retencion())
         assert [c.estado for c in r.celdas] == [DISCREPA]
         assert r.celdas[0].l1 == Decimal(0)
 
@@ -162,7 +191,7 @@ class TestLosCuatroEstados:
         como la más frecuente del cubo sin NIF (12 dígitos, 162 de 269) y
         no es el de nadie."""
         filas = [_fila("900000011001", 2025, 500.0, 700002)]
-        r = conciliar(filas, ejercicio=2025, totales=_totales(por_id={700002: "500.00"}))
+        r = conciliar(filas, ejercicio=2025, totales=_totales(por_id={700002: "500.00"}), retencion=_retencion())
         assert [c.estado for c in r.celdas] == [CASA]
         assert r.celdas[0].clave == "id_persona"
         assert r.celdas[0].nif is None
@@ -170,7 +199,7 @@ class TestLosCuatroEstados:
     def test_una_fila_sin_nif_y_sin_id_persona_no_tiene_clave_alguna(self):
         filas = [{"beneficiario": "ZZ99 ENTIDAD FABRICADA", "ejercicio": 2025,
                   "ayudaETotal": 7.0}]
-        r = conciliar(filas, ejercicio=2025, totales=_totales())
+        r = conciliar(filas, ejercicio=2025, totales=_totales(), retencion=_retencion())
         assert [c.estado for c in r.celdas] == [SIN_CLAVE]
         assert r.celdas[0].clave is None
 
@@ -182,7 +211,8 @@ class TestLosCuatroEstados:
         identificador mientras nadie lo mida."""
         filas = [_fila("G11111111", 2025, 1000.0, 700003)]
         r = conciliar(
-            filas, ejercicio=2025, totales=_totales(por_id={700003: "1000.00"})
+            filas, ejercicio=2025, totales=_totales(por_id={700003: "1000.00"}),
+            retencion=_retencion(),
         )
         assert [c.estado for c in r.celdas] == [SIN_CONTRAPARTIDA]
         assert r.celdas[0].clave == "nif"
@@ -202,6 +232,7 @@ class TestLosCuatroEstados:
             filas,
             ejercicio=2025,
             totales=_totales({"G11111111": "100.00", "A22222222": "99.00"}),
+            retencion=_retencion(),
         )
         cubos = (r.casan, r.discrepancias, r.sin_contrapartida, r.sin_clave)
         assert sum(len(c) for c in cubos) == r.filas == 5
@@ -227,7 +258,7 @@ class TestLaCoberturaVaPegadaAlResultado:
             _fila("B44444444", 2025, 100.0, 700004),
             _fila("Q55555555", 2025, 100.0, 700005),
         ]
-        r = conciliar(filas, ejercicio=2025, totales=_totales({"G11111111": "100.00"}))
+        r = conciliar(filas, ejercicio=2025, totales=_totales({"G11111111": "100.00"}), retencion=_retencion())
 
         assert r.filas == 5
         assert r.cuota_conciliada == Cuota(1, 5, nombre_de_la_poblacion(2025))
@@ -245,7 +276,7 @@ class TestLaCoberturaVaPegadaAlResultado:
         que la cobertura es 0 de 5 y que las cinco filas están en el cubo
         de sin contrapartida, con su dinero contado."""
         filas = [_fila(f"G1111111{i}", 2025, 100.0, 700000 + i) for i in range(5)]
-        r = conciliar(filas, ejercicio=2025, totales=_totales())
+        r = conciliar(filas, ejercicio=2025, totales=_totales(), retencion=_retencion())
 
         assert r.discrepancias == ()
         assert r.filas == 5
@@ -264,7 +295,7 @@ class TestLaCoberturaVaPegadaAlResultado:
         Se afirma que las tres cosas están **en el mismo texto**: quien
         copie una línea suelta se lleva su denominador con ella."""
         filas = [_fila(f"G1111111{i}", 2025, 100.0, 700000 + i) for i in range(5)]
-        informe = conciliar(filas, ejercicio=2025, totales=_totales()).informe()
+        informe = conciliar(filas, ejercicio=2025, totales=_totales(), retencion=_retencion()).informe()
 
         assert nombre_de_la_poblacion(2025) in informe
         assert "0 de 5" in informe
@@ -279,8 +310,19 @@ class TestLaCoberturaVaPegadaAlResultado:
 
         Si algún día alguien añade un `casan: int` al tipo, esto se pone
         rojo, y así tiene que ser: el campo sería el primer sitio donde un
-        recuento y su población podrían divergir."""
-        assert ResultadoConciliacion._fields == ("poblacion", "ejercicio", "celdas")
+        recuento y su población podrían divergir.
+
+        `retencion` es la excepción que confirma la regla, y no la rompe:
+        tampoco es un recuento, es **otro censo** -- una celda por fila de
+        nuestra cuarentena -- que deriva sus propias cifras igual que
+        éste."""
+        assert ResultadoConciliacion._fields == (
+            "poblacion",
+            "ejercicio",
+            "celdas",
+            "retencion",
+        )
+        assert RetencionCuarentena._fields == ("ejercicio", "celdas")
 
     def test_la_cuota_con_nif_extraible_publica_el_cubo_que_no_cruza(self):
         """Las 269 filas de 2025 sin NIF extraíble se llevan
@@ -293,7 +335,7 @@ class TestLaCoberturaVaPegadaAlResultado:
             _fila("900000011001", 2025, 200.0, 700004),
             _fila("ZZ99", 2025, 50.0, 700005),
         ]
-        r = conciliar(filas, ejercicio=2025, totales=_totales())
+        r = conciliar(filas, ejercicio=2025, totales=_totales(), retencion=_retencion())
         assert r.cuota_con_nif_extraible == Cuota(3, 5, nombre_de_la_poblacion(2025))
         assert r.cuota_dinero_con_nif_extraible == Cuota(
             Decimal("250.0"), Decimal("500.0"), nombre_de_la_poblacion(2025)
@@ -310,6 +352,7 @@ class TestLaCoberturaVaPegadaAlResultado:
                 [_fila("G11111111", 2024, 100.0, 700001)],
                 ejercicio=2025,
                 totales=_totales(),
+                retencion=_retencion(),
             )
 
     def test_las_filas_de_otros_ejercicios_no_entran_en_el_denominador(self):
@@ -323,7 +366,7 @@ class TestLaCoberturaVaPegadaAlResultado:
             _fila("A22222222", 2024, 100.0, 700002),
             _fila("P33333333", 2026, 100.0, 700003),
         ]
-        r = conciliar(filas, ejercicio=2025, totales=_totales())
+        r = conciliar(filas, ejercicio=2025, totales=_totales(), retencion=_retencion())
         assert r.filas == 1
         assert r.ejercicio == 2025
         assert all(c.ejercicio == 2025 for c in r.celdas)
@@ -343,7 +386,7 @@ class TestCoherenciaDeIdPersona:
             por_nif={"G11111111": TotalL1(Decimal("100.00"), 3, (700001,))},
             por_id_persona={},
         )
-        r = conciliar(filas, ejercicio=2025, totales=totales)
+        r = conciliar(filas, ejercicio=2025, totales=totales, retencion=_retencion())
         assert r.cuota_coherencia_id_persona == Cuota(
             1, 1, f"filas de {nombre_de_la_poblacion(2025)} cruzadas por NIF "
             f"y con contrapartida"
@@ -359,7 +402,7 @@ class TestCoherenciaDeIdPersona:
             por_nif={"G11111111": TotalL1(Decimal("100.00"), 3, (999999,))},
             por_id_persona={},
         )
-        r = conciliar(filas, ejercicio=2025, totales=totales)
+        r = conciliar(filas, ejercicio=2025, totales=totales, retencion=_retencion())
         assert r.cuota_coherencia_id_persona.numerador == 0
         assert r.cuota_coherencia_id_persona.denominador == 1
 
@@ -367,9 +410,267 @@ class TestCoherenciaDeIdPersona:
         """Denominador cero -> `porcentaje is None`, no `0.0`. Una cuota
         sobre una población vacía no es «0 %»."""
         filas = [_fila("G11111111", 2025, 100.0, 700001)]
-        r = conciliar(filas, ejercicio=2025, totales=_totales())
+        r = conciliar(filas, ejercicio=2025, totales=_totales(), retencion=_retencion())
         assert r.cuota_coherencia_id_persona.denominador == 0
         assert r.cuota_coherencia_id_persona.porcentaje is None
+
+
+class TestNoSePuedePublicarUnaDiscrepanciaSinSepararLaCuarentenaPropia:
+    """**La costura crítica de la unidad 6.** `conciliacion.py` no nombraba
+    `cuarentena` ni una vez: `totales_de_l1` sumaba sólo `concesion` y
+    `_main` ni siquiera exigía que la tabla de cuarentena existiera. Daba
+    igual mientras esa rama no tuviera población; la prueba de carga le
+    encontró 150 filas con NIF válido en el mayor día de 2025 -- 3,264 %
+    de sus organizaciones, 195.964,71 € de 115.056.660,20 € -- rechazadas
+    por `CHECK (beneficiario_raw NOT LIKE '%*%')`.
+
+    Sin esto, esas entidades salen `DISCREPA` en el parte del año y no hay
+    **ni una línea** que diga que la causa es nuestra tabla y no BDNS: la
+    cara 5 del defecto de la casa girada 180º -- aquí el cero no se lee
+    como limpio, **el no-cero se lee como culpa de la fuente**."""
+
+    def test_no_se_puede_conciliar_sin_decir_que_hay_en_nuestra_cuarentena(self):
+        """La forma de hacerlo imposible, y es la misma que usa
+        `ResultadoConciliacion` para el denominador: no es un parámetro con
+        valor por defecto que se pueda olvidar, es un argumento sin el cual
+        no hay resultado. Una retención vacía es una respuesta; omitirla,
+        no."""
+        filas = [_fila("G11111111", 2025, 1000.55, 700001)]
+        with pytest.raises(TypeError):
+            conciliar(filas, ejercicio=2025, totales=_totales())
+
+    def test_una_discrepancia_dice_cuanto_de_ella_es_cuarentena_nuestra(self):
+        """Las tres cifras son distintas a propósito: si la diferencia y lo
+        retenido coincidieran, la línea podría estar publicando dos veces
+        el mismo número y el test pasaría por coincidencia de cadenas."""
+        filas = [_fila("G11111111", 2025, 1000.55, 700001)]
+        r = conciliar(
+            filas,
+            ejercicio=2025,
+            totales=_totales({"G11111111": "800.55"}),
+            retencion=_retencion([("G11111111", 700001, "120.00")]),
+        )
+        (celda,) = r.celdas
+        assert celda.estado == DISCREPA
+        assert celda.diferencia == Decimal("200.00")
+        assert celda.retenido == Decimal("120.00")
+        assert celda.diferencia_no_retenida == Decimal("80.00")
+
+        linea = _la_linea_de(r.informe(), "G11111111")
+        assert "200.00" in linea and "120.00" in linea and "80.00" in linea
+
+    def test_el_parte_publica_las_discrepancias_y_no_las_publica_nadie_mas(self):
+        """El detalle de discrepancias vivía en `_main`, que las imprimía
+        con la diferencia a secas. Publicarlas desde `informe()` es lo que
+        hace que no haya un sitio donde se puedan sacar sin la retención al
+        lado."""
+        fuente = (
+            Path(__file__).resolve().parent.parent
+            / "src/boe_agent/conciliacion.py"
+        ).read_text(encoding="utf-8")
+        cuerpo_de_main = fuente.split("def _main()", 1)[1]
+        assert "for celda" not in cuerpo_de_main, (
+            "si _main vuelve a recorrer las celdas por su cuenta, vuelve a "
+            "poder publicarlas sin la retención al lado"
+        )
+        # `print` sólo el parte entero: ése y el de stderr del esquema.
+        assert cuerpo_de_main.count("print(") == 2, cuerpo_de_main
+        assert "print(resultado.informe())" in cuerpo_de_main
+
+    def test_una_entidad_que_L1_no_tiene_porque_la_cuarentenamos_lo_dice(self):
+        """El caso que el parte ocultaba peor. Si TODAS las filas de una
+        entidad se cuarentenaron, L1 no tiene nada suyo y la celda queda
+        *sin contrapartida* -- que se lee como «el backfill nunca la
+        trajo», cuando lo que pasó es que la trajimos y la rechazamos
+        nosotros."""
+        filas = [_fila("G11111111", 2025, 1000.55, 700001)]
+        r = conciliar(
+            filas,
+            ejercicio=2025,
+            totales=_totales(),
+            retencion=_retencion([("G11111111", 700001, "1000.55")]),
+        )
+        (celda,) = r.celdas
+        assert celda.estado == SIN_CONTRAPARTIDA
+        assert celda.diferencia is None
+        assert celda.retenido == Decimal("1000.55")
+        assert celda.diferencia_no_retenida is None
+        assert "1000.55" in _la_linea_de(r.informe(), "G11111111")
+
+    def test_sin_clave_cruzable_no_se_le_puede_atribuir_ninguna_retencion(self):
+        """`retenido is None`, no `Decimal(0)`: la misma distinción que
+        `l1 is None` frente a `Decimal(0)`. Cero euros retenidos es una
+        medición; «no hay clave con la que atribuir nada» es otra cosa."""
+        filas = [{"beneficiario": "ZZ ENTIDAD", "ejercicio": 2025, "ayudaETotal": 10.0}]
+        r = conciliar(
+            filas,
+            ejercicio=2025,
+            totales=_totales(),
+            retencion=_retencion([("G11111111", 700001, "50.00")]),
+        )
+        (celda,) = r.celdas
+        assert celda.estado == SIN_CLAVE
+        assert celda.retenido is None
+
+    def test_una_celda_sin_clave_y_con_retencion_es_incoherente(self):
+        """Igual que `clave is None` con `l1` puesto: una de las dos cosas
+        es falsa, y la comprobación vive en `__new__` para que no haya
+        forma de construirla."""
+        with pytest.raises(CeldaIncoherente):
+            Celda(
+                nif=None,
+                id_persona=None,
+                ejercicio=2025,
+                fuente=Decimal("10"),
+                l1=None,
+                clave=None,
+                id_persona_en_l1=None,
+                retenido=Decimal("1"),
+            )
+
+    def test_una_celda_con_clave_y_sin_retencion_medida_es_incoherente(self):
+        """El control positivo del de arriba, y el que impide el atajo: si
+        `retenido=None` se aceptara junto a una clave, la retención sería
+        opcional otra vez y bastaría no calcularla."""
+        with pytest.raises(CeldaIncoherente):
+            Celda(
+                nif="G11111111",
+                id_persona=700001,
+                ejercicio=2025,
+                fuente=Decimal("10"),
+                l1=None,
+                clave="nif",
+                id_persona_en_l1=None,
+                retenido=None,
+            )
+
+    def test_la_cuota_de_cuarentena_no_se_normaliza_sobre_lo_que_cruzo(self):
+        """**La trampa nombrada antes de empezar.** «La cuarentena explica
+        el 100 % de las discrepancias» sobre la única que se consiguió
+        cruzar es exactamente el error que `ResultadoConciliacion` existe
+        para impedir. El denominador es la población entera del agregado."""
+        filas = [
+            _fila("G11111111", 2025, 100.0, 700001),  # discrepa, con retención
+            _fila("A22222222", 2025, 100.0, 700002),  # sin contrapartida
+            _fila("P33333333", 2025, 100.0, 700003),  # sin contrapartida
+            _fila("Q44444444", 2025, 100.0, 700004),  # sin contrapartida
+        ]
+        r = conciliar(
+            filas,
+            ejercicio=2025,
+            totales=_totales({"G11111111": "40.00"}),
+            retencion=_retencion([("G11111111", 700001, "60.00")]),
+        )
+        assert len(r.discrepancias) == 1
+        cuota = r.cuota_discrepancias_con_retencion
+        assert cuota.numerador == 1
+        assert cuota.denominador == r.filas == 4, (
+            "normalizada sobre las discrepancias diría 1 de 1 y publicaría "
+            "un 100 % que no significa nada"
+        )
+        assert cuota.poblacion == nombre_de_la_poblacion(2025)
+
+    def test_el_dinero_retenido_se_publica_sobre_el_dinero_de_la_fuente(self):
+        filas = [_fila("G11111111", 2025, 400.0, 700001)]
+        r = conciliar(
+            filas,
+            ejercicio=2025,
+            totales=_totales({"G11111111": "300.00"}),
+            retencion=_retencion([("G11111111", 700001, "100.00")]),
+        )
+        cuota = r.cuota_dinero_retenido
+        assert cuota.numerador == Decimal("100.00")
+        assert cuota.denominador == r.dinero_de_la_fuente == Decimal("400.0")
+
+    def test_el_modo_de_solo_lectura_exige_las_tres_tablas_que_lee(self):
+        """`_main` exigía sólo `concesion`: la conciliación podía correr
+        sobre una base sin `cuarentena` y publicar sus discrepancias sin
+        haber podido mirar nunca la causa. Las tres tablas son las que se
+        leen de verdad, y `exigir_tablas` las comprueba en vez de
+        fabricarlas -- este modo no aplica migraciones (O6-1, O6-2)."""
+        from boe_agent import conciliacion as modulo
+
+        assert modulo.TABLAS_EXIGIDAS == ("concesion", "cuarentena", "l0_paginas")
+        fuente = (
+            Path(__file__).resolve().parent.parent
+            / "src/boe_agent/conciliacion.py"
+        ).read_text(encoding="utf-8")
+        assert "exigir_tablas(conn, TABLAS_EXIGIDAS)" in fuente
+
+    def test_el_ejercicio_de_la_retencion_tiene_que_ser_el_que_se_concilia(self):
+        """Del mismo modo que el de los totales de L1. Conciliar 2025
+        restando la cuarentena de 2024 fabricaría explicaciones."""
+        filas = [_fila("G11111111", 2025, 100.0, 700001)]
+        with pytest.raises(ValueError) as excinfo:
+            conciliar(
+                filas,
+                ejercicio=2025,
+                totales=_totales(),
+                retencion=_retencion(ejercicio=2024),
+            )
+        assert "2024" in str(excinfo.value)
+
+
+class TestLaRetencionPublicaSuPropiaPoblacion:
+    """`RetencionCuarentena` es el mismo diseño que `ResultadoConciliacion`
+    un nivel más abajo: guarda una celda por fila de cuarentena pendiente y
+    no almacena ningún recuento, así que tampoco puede entregar un
+    numerador sin su denominador."""
+
+    def test_las_cuotas_van_contra_las_filas_de_cuarentena_no_contra_las_legibles(self):
+        retencion = _retencion(
+            [
+                ("G11111111", 700001, "10.00"),  # atribuible
+                (None, 700002, "20.00"),  # atribuible por idPersona
+                ("A22222222", 700003, None),  # sin importe legible
+                (None, None, None),  # ni clave ni importe
+            ]
+        )
+        assert retencion.filas == 4
+        assert retencion.dinero == Decimal("30.00")
+        assert retencion.cuota_con_importe_legible == Cuota(
+            2, 4, nombre_de_la_poblacion_retenida(2025)
+        )
+        assert retencion.cuota_atribuible == Cuota(
+            2, 4, nombre_de_la_poblacion_retenida(2025)
+        )
+
+    def test_sin_filas_en_cuarentena_las_cuotas_dicen_sin_denominador(self):
+        """Cero por ciento y «no hay población» no son lo mismo, y el parte
+        del año tiene que poder distinguir «no retenemos nada» de «no se ha
+        mirado»."""
+        retencion = _retencion()
+        assert retencion.filas == 0
+        assert retencion.cuota_atribuible.porcentaje is None
+        informe = _informe_vacio()
+        assert "0 filas en 0 días" in informe
+        assert "0 de 0 (sin denominador)" in informe
+
+    def test_el_nif_manda_y_el_id_persona_solo_rescata_tambien_aqui(self):
+        """La misma regla que `_resolver`, por la misma razón: las dos
+        claves no están medidas como el mismo identificador entre los dos
+        endpoints."""
+        retencion = _retencion([("G11111111", 700001, "10.00")])
+        assert retencion.por_nif == {"G11111111": Decimal("10.00")}
+        assert retencion.por_id_persona == {700001: Decimal("10.00")}
+        # Una celda cruzada por idPersona no ve la retención por NIF de
+        # otra entidad.
+        assert retencion.retenido_de(nif=None, id_persona=999999) == Decimal(0)
+
+
+def _la_linea_de(informe: str, aguja: str) -> str:
+    lineas = [l for l in informe.splitlines() if aguja in l]
+    assert len(lineas) == 1, (aguja, informe)
+    return lineas[0]
+
+
+def _informe_vacio() -> str:
+    return conciliar(
+        [_fila("G11111111", 2025, 100.0, 700001)],
+        ejercicio=2025,
+        totales=_totales(),
+        retencion=_retencion(),
+    ).informe()
 
 
 class TestNuncaSeEmparejanNombres:
@@ -387,7 +688,7 @@ class TestNuncaSeEmparejanNombres:
             por_nif={"A99999999": TotalL1(Decimal("100.00"), 1, (700001,))},
             por_id_persona={},
         )
-        r = conciliar(filas, ejercicio=2025, totales=totales)
+        r = conciliar(filas, ejercicio=2025, totales=totales, retencion=_retencion())
         assert [c.estado for c in r.celdas] == [SIN_CONTRAPARTIDA]
 
     def test_el_modulo_no_importa_nada_que_empareje_texto(self):
@@ -558,6 +859,198 @@ class TestTotalesDeL1:
         assert base.id_persona in totales.por_id_persona
 
 
+#: Las coordenadas de L0 a las que apuntan las filas de cuarentena de
+#: estos tests. Son las seis del grano de `l0_paginas` desde `0005`.
+Q_VENTANA = "2025-11-03"
+Q_FETCHED_AT = "2026-09-13T10:00:00+00:00"
+
+
+def _sembrar_l0(conn, registros: list[dict], *, ventana: str = Q_VENTANA) -> None:
+    """Una página de L0 con `registros` dentro, serializada como la
+    serializa el proyecto. `cuarentena_l0_paginas_fk` la exige, y la
+    retención la lee de aquí: `cuarentena` guarda una **referencia** a la
+    observación de L0, nunca una copia del registro."""
+    from boe_agent.canonico import hash_canonico, serializar_canonico
+
+    contenido = serializar_canonico(registros)
+    conn.execute(
+        "INSERT INTO l0_paginas (fuente, endpoint, ventana, page_size, pagina, "
+        "total_elements, fetched_at, contenido, content_hash, registros, "
+        "registros_descartados, source_url, parser_version) "
+        "VALUES ('bdns', 'concesiones/busqueda', %s, 10000, 0, %s, %s, %s, %s, "
+        "%s, 0, %s, 'concesiones_l0/1')",
+        (
+            ventana,
+            len(registros),
+            Q_FETCHED_AT,
+            contenido,
+            hash_canonico(contenido),
+            len(registros),
+            SOURCE_URL,
+        ),
+    )
+
+
+def _cuarentenar(conn, posicion: int, *, ventana: str = Q_VENTANA, resuelta=None):
+    conn.execute(
+        "INSERT INTO cuarentena (fuente, endpoint, ventana, page_size, pagina, "
+        "fetched_at, posicion, id_origen, invariante, detalle, parser_version, "
+        "resuelta_en) VALUES ('bdns', 'concesiones/busqueda', %s, 10000, 0, %s, "
+        "%s, NULL, 'valor_fuera_de_rango', 'asterisco no inicial en "
+        "beneficiario', 'concesiones/1', %s)",
+        (ventana, Q_FETCHED_AT, posicion, resuelta),
+    )
+
+
+def _registro_l0(beneficiario: str, ayuda, id_persona: int) -> dict:
+    """Un registro crudo de `concesiones/busqueda` con los tres campos que
+    la retención lee. Ninguno es de una persona real."""
+    registro = {
+        "id": 900000 + id_persona,
+        "beneficiario": beneficiario,
+        "idPersona": id_persona,
+        "fechaConcesion": Q_VENTANA,
+    }
+    if ayuda is not None:
+        registro["ayudaEquivalente"] = ayuda
+    return registro
+
+
+@pytest.mark.db
+class TestLaRetencionSeLeeDeL0PorLasCoordenadasDeCuarentena:
+    """`cuarentena` no guarda ni el NIF ni el dinero -- guarda la
+    referencia a la observación de L0 y nada más, y esa decisión está
+    argumentada en `0007`. Así que los euros retenidos por entidad **no
+    son una columna, son una consulta**: las seis coordenadas resuelven a
+    una única fila de `l0_paginas` y `posicion` al registro dentro de su
+    `contenido`.
+
+    Lo que sale de esa consulta es un NIF y un importe. **El nombre no
+    sale**: se lee para extraer el primer token y no se conserva, no se
+    imprime y no se escribe en ninguna parte (restricción 1)."""
+
+    def test_lee_el_nif_y_el_dinero_del_registro_crudo(self, bd):
+        _sembrar_l0(
+            bd,
+            [
+                _registro_l0("G11111111 ENTIDAD FABRICADA * UNO", 195.64, 700001),
+                _registro_l0("A22222222 ENTIDAD FABRICADA DOS", 10.0, 700002),
+            ],
+        )
+        _cuarentenar(bd, posicion=0)
+        retencion = retencion_de_cuarentena(bd, ejercicio=2025)
+        assert retencion.filas == 1
+        (celda,) = retencion.celdas
+        assert celda.nif == "G11111111"
+        assert celda.id_persona == 700001
+        assert celda.ayuda_equivalente == Decimal("195.64")
+        assert celda.ventana == Q_VENTANA
+        assert retencion.por_nif == {"G11111111": Decimal("195.64")}
+
+    def test_el_nombre_no_sale_de_la_consulta(self, bd):
+        """El beneficiario de las 150 filas de D6-9 lleva un asterisco no
+        inicial. Se lee para sacarle el primer token y ahí acaba: ni viaja
+        en la celda, ni aparece en el parte."""
+        _sembrar_l0(bd, [_registro_l0("G11111111 NOMBRE QUE NO DEBE SALIR *", 1.0, 700001)])
+        _cuarentenar(bd, posicion=0)
+        retencion = retencion_de_cuarentena(bd, ejercicio=2025)
+        assert "NOMBRE QUE NO DEBE SALIR" not in repr(retencion)
+        assert not any(
+            "NOMBRE" in str(v) for celda in retencion.celdas for v in celda
+        )
+
+    def test_una_fila_ya_resuelta_no_retiene_nada(self, bd):
+        """`resuelta_en IS NOT NULL` significa que el registro se
+        reprocesó y está en L1: contarlo otra vez restaría dos veces el
+        mismo euro del mismo hueco."""
+        _sembrar_l0(bd, [_registro_l0("G11111111 ENTIDAD FABRICADA", 50.0, 700001)])
+        _cuarentenar(bd, posicion=0, resuelta="2027-01-01T00:00:00+00:00")
+        assert retencion_de_cuarentena(bd, ejercicio=2025).filas == 0
+
+    def test_una_fila_resuelta_es_lo_unico_que_cambia(self, bd):
+        """Control positivo del test de arriba: la misma fila sin resolver
+        sí cuenta. Sin él, un `WHERE` que no devolviera nunca nada pasaría
+        igual de verde."""
+        _sembrar_l0(bd, [_registro_l0("G11111111 ENTIDAD FABRICADA", 50.0, 700001)])
+        _cuarentenar(bd, posicion=0)
+        assert retencion_de_cuarentena(bd, ejercicio=2025).filas == 1
+
+    def test_la_ventana_de_otro_ejercicio_no_entra(self, bd):
+        """`ventana` **es** la `fecha_concesion` del registro, no una
+        etiqueta aproximada: `l1.guardar_concesiones` rechaza el lote
+        entero si alguna concesión trae otra fecha. Por eso el ejercicio de
+        la retención se puede filtrar por la ventana, que siempre está y
+        siempre es ISO, sin depender de que el registro roto tenga una
+        `fechaConcesion` legible."""
+        _sembrar_l0(
+            bd,
+            [_registro_l0("G11111111 ENTIDAD FABRICADA", 50.0, 700001)],
+            ventana="2024-11-03",
+        )
+        _cuarentenar(bd, posicion=0, ventana="2024-11-03")
+        assert retencion_de_cuarentena(bd, ejercicio=2025).filas == 0
+        assert retencion_de_cuarentena(bd, ejercicio=2024).filas == 1
+
+    def test_un_registro_sin_importe_legible_cuenta_en_el_denominador(self, bd):
+        """Una fila de cuarentena es, por definición, un registro que no se
+        pudo normalizar: puede no traer importe. Eso **no** es cero euros
+        retenidos, es un euro que no sabemos contar -- y la cuota lo
+        publica en vez de redondearlo."""
+        _sembrar_l0(
+            bd,
+            [
+                _registro_l0("G11111111 ENTIDAD FABRICADA", None, 700001),
+                _registro_l0("A22222222 ENTIDAD FABRICADA", 20.0, 700002),
+            ],
+        )
+        _cuarentenar(bd, posicion=0)
+        _cuarentenar(bd, posicion=1)
+        retencion = retencion_de_cuarentena(bd, ejercicio=2025)
+        assert retencion.filas == 2
+        assert retencion.dinero == Decimal("20.0")
+        assert retencion.cuota_con_importe_legible.numerador == 1
+        assert retencion.cuota_con_importe_legible.denominador == 2
+
+    def test_la_transaccion_es_del_llamante(self, bd):
+        with pytest.raises(RuntimeError):
+            bd.autocommit = True
+            try:
+                retencion_de_cuarentena(bd, ejercicio=2025)
+            finally:
+                bd.autocommit = False
+
+
+@pytest.mark.db
+class TestElParteDelAnioNoLeEchaABdnsLoQueEsNuestro:
+    """La costura entera, de punta a punta y sobre Postgres: L1 sembrada a
+    medias porque una parte de sus registros está en `cuarentena`, y el
+    parte diciendo qué parte de la discrepancia es nuestra."""
+
+    def test_la_discrepancia_se_publica_con_su_parte_retenida(self, bd):
+        _sembrar(bd, _concesiones(F_CRUZ_ROJA))
+        _sembrar_l0(
+            bd,
+            [_registro_l0(f"{NIF_DISCREPA} ENTIDAD FABRICADA *", 1234.56, 700009)],
+        )
+        _cuarentenar(bd, posicion=0)
+        totales = totales_de_l1(bd, ejercicio=2025)
+        retencion = retencion_de_cuarentena(bd, ejercicio=2025)
+        r = conciliar(
+            _cargar(F_GB)["registros"],
+            ejercicio=2025,
+            totales=totales,
+            retencion=retencion,
+        )
+        celda = next(c for c in r.celdas if c.nif == NIF_DISCREPA)
+        assert celda.estado == DISCREPA
+        assert celda.retenido == Decimal("1234.56")
+        assert celda.diferencia_no_retenida == celda.diferencia - Decimal("1234.56")
+        informe = r.informe()
+        assert "1234.56" in _la_linea_de(informe, NIF_DISCREPA)
+        assert r.cuota_discrepancias_con_retencion.numerador == 1
+        assert r.cuota_discrepancias_con_retencion.denominador == r.filas
+
+
 @pytest.mark.db
 class TestDeExtremoAExtremo:
     """El agregado real contra L1 real, con los cuatro estados a la vez.
@@ -569,7 +1062,7 @@ class TestDeExtremoAExtremo:
     def test_los_estados_salen_de_los_datos_y_no_de_una_etiqueta(self, bd):
         _sembrar(bd, _concesiones(F_UTE) + _concesiones(F_CRUZ_ROJA))
         totales = totales_de_l1(bd, ejercicio=2025)
-        r = conciliar(_cargar(F_GB)["registros"], ejercicio=2025, totales=totales)
+        r = conciliar(_cargar(F_GB)["registros"], ejercicio=2025, totales=totales, retencion=_retencion())
 
         por_nif = {c.nif: c for c in r.celdas}
         assert r.filas == 4, "una fila de 2025 por cada una de las cuatro entidades"
@@ -597,7 +1090,12 @@ class TestDeExtremoAExtremo:
         casadas = 0
         for ejercicio in (2022, 2023, 2024, 2025):
             totales = totales_de_l1(bd, ejercicio=ejercicio)
-            r = conciliar(filas, ejercicio=ejercicio, totales=totales)
+            r = conciliar(
+                filas,
+                ejercicio=ejercicio,
+                totales=totales,
+                retencion=_retencion(ejercicio=ejercicio),
+            )
             celda = next(c for c in r.celdas if c.nif == NIF_CASA)
             assert celda.estado == CASA, (ejercicio, celda)
             assert celda.diferencia == Decimal(0)
@@ -609,7 +1107,7 @@ class TestDeExtremoAExtremo:
         Cero discrepancias **y** cobertura 0 de 4. La primera cifra sola
         se leería como «todo cuadra»."""
         totales = totales_de_l1(bd, ejercicio=2025)
-        r = conciliar(_cargar(F_GB)["registros"], ejercicio=2025, totales=totales)
+        r = conciliar(_cargar(F_GB)["registros"], ejercicio=2025, totales=totales, retencion=_retencion())
         assert r.discrepancias == ()
         assert r.cuota_cubierta == Cuota(0, 4, nombre_de_la_poblacion(2025))
         assert r.cuota_conciliada.porcentaje == 0.0

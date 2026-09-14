@@ -594,9 +594,13 @@ def _dada_base_a_medias(conexion_bd, tmp_path, hasta):
 def _concilia(contexto, ejercicio):
     conn = contexto["conn"]
     totales = conciliacion.totales_de_l1(conn, ejercicio=ejercicio)
+    # La cuarentena propia se lee de la misma base y en la misma
+    # transacción de sólo lectura, como en producción: el parte no puede
+    # publicar una discrepancia sin decir qué parte de ella es nuestra.
+    retencion = conciliacion.retencion_de_cuarentena(conn, ejercicio=ejercicio)
     conn.rollback()
     contexto["resultado"] = conciliacion.conciliar(
-        contexto["filas"], ejercicio=ejercicio, totales=totales
+        contexto["filas"], ejercicio=ejercicio, totales=totales, retencion=retencion
     )
 
 
@@ -610,9 +614,13 @@ def _concilia_sin_base(contexto, ejercicio):
     vacío. El escenario que separa «población vacía» de «cobertura cero»
     no necesita una base para existir."""
     totales = conciliacion.TotalesL1(ejercicio=ejercicio, por_nif={}, por_id_persona={})
+    # Y una cuarentena vacía es otro valor vacío: «de este ejercicio no
+    # retenemos nada» es una respuesta medida, con su denominador cero,
+    # distinta de no haber mirado.
+    retencion = conciliacion.RetencionCuarentena(ejercicio=ejercicio, celdas=())
     try:
         contexto["resultado"] = conciliacion.conciliar(
-            contexto["filas"], ejercicio=ejercicio, totales=totales
+            contexto["filas"], ejercicio=ejercicio, totales=totales, retencion=retencion
         )
     except conciliacion.PoblacionVacia as exc:
         contexto["error"] = exc
