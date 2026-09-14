@@ -2159,7 +2159,7 @@ satisfiable **without ever testing peak load**. And "reconcile" named no column:
 clause was added, without which the other three are unfalsifiable: **the sweep must
 say which days it never attempted, and an incomplete range must not exit 0.**
 
-### The defect tally: 41 → 48, and 48 → 52 after the round-C reviews
+### The defect tally: 41 → 48, 48 → 52 after the round-C reviews, 52 → 54 in the coordinator's own tooling
 
 - **C-42.** An empty `instrumentos` taxonomy → empty index → everything quarantined →
   `LoteVacio` silent on a virgin table → no tombstones so `VentanaMenguada` silent too.
@@ -2215,6 +2215,26 @@ each with a mutation that now reddens the suite.
   `PROGRESS.md`, which is versioned. The figures were real and the files did exist — the
   review that called them missing was wrong about that — but nobody who clones this
   repository could check them. Now in `08-measurements.md`, aggregates only.
+- **C-53 — face 5, in the instrument rather than the code.** Four background shells
+  waited for the mega-day runs with `while pgrep -f "fase3_megadia.py barrer <day>";
+  do sleep N; done`. `pgrep -f` matches **full command lines, including the polling
+  shell's own**, so each loop found itself and waited on its own existence. Two per
+  mega-day, ~11 minutes apart: when the first did not fire the agent assumed the watcher
+  had failed and started a second, doubling the leak twice. They ran **7h10m**. What
+  makes it this defect and not a plain bug is the ending: a loop that prints nothing
+  until it exits leaves a **0-byte output file, indistinguishable from "still working"**,
+  so the agent read the run's own log instead and abandoned the watchers without ever
+  noticing they were broken — **a broken sweep returns zero, and zero reads as clean**.
+  *The coordinator then compounded it*: asked whether anything was running, he grepped
+  for `pytest|uv run|testcontainer` — precisely the workloads those shells did **not**
+  carry — and reported nothing running. The filter encoded the expected answer. The user
+  was right and the coordinator was wrong, twice, before the evidence was gathered.
+- **C-54 — C-46's mechanism, in new hands, one unit later.** Round D's first mutation
+  harness restored with `git checkout --` and **destroyed its own uncommitted edits**;
+  it was rebuilt around an in-memory snapshot and the work redone. C-46 was the same
+  verb reaching into another agent's tree; this is the same verb reaching into the
+  agent's own unsaved work. The author volunteered it rather than hiding it, which is
+  the only reason it is counted here.
 
 ### Lessons
 
@@ -2237,6 +2257,13 @@ each with a mutation that now reddens the suite.
    itself.** `"…for the windows of the range that were projected"` passed a mutation that
    made it `"…of the WHOLE range requested"`. `"…for the 2 window(s) of the range that
    were projected"` cannot: the count contradicts the lie.
+8. **A watcher that prints nothing cannot be distinguished from a watcher that is
+   stuck**, and `pgrep -f` in a wait loop always matches itself. Wait on a PID file, on
+   `pgrep -f pattern | grep -v $$`, or on a sentinel the long job touches when it ends —
+   and make the watcher say something, so silence means broken rather than patient.
+   Starting a second watcher because the first did not fire is the moment to inspect the
+   first, not to duplicate it. When asked *"is anything running"*, look for live
+   processes, not for the workload you expect to find.
 
 ### The coordinator was wrong, repeatedly, and that is the mechanism working
 
