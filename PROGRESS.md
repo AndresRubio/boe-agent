@@ -4,7 +4,10 @@ Handoff record for `boe-agent`. Written 2026-09-11 for phase 1; §11 added
 2026-09-12 for unit 2.
 
 **State:** phase 1 squash-merged into `main` as `5bff33d`; work continues on
-branch `construccion/fase-2`, **nothing pushed**. Test suite: **187 passed,
+branch `construccion/fase-2`, **nothing pushed**. *(2026-09-15: units 1–6 built, and
+**January 2025 is loaded into the persistent database** — 8 migrations, 41,170
+`concesion` rows, 27,374 entities, 0 quarantined. The other eleven months are the
+owner's to command; see §16.)* Test suite: **187 passed,
 7 deselected** offline, **7 passed** with `-m red`. The figures elsewhere in this file are as-written on their date
 and are annotated where later measurement moved them.
 
@@ -2119,6 +2122,90 @@ failure mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 16. Unit 6 in production — January 2025. Loaded 2026-09-15
+
+The first real data this project has ever kept. Four commands, no code written to run
+them, and **the persistent database stopped being empty**: 6 migrations → 8, 9.4 MB →
+62 MB. The owner authorised one month, not the year.
+
+| Stage | Wall clock | Result |
+|---|---|---|
+| `barrido 2025-01-01 2025-01-31` | **21 min 59 s** | 31/31 days ingested, 0 failures, 0 repaginated |
+| `proyeccion 2025-01-01 2025-01-31` | **7 s** | 41,170 read, 41,170 written, **0 quarantined** |
+| `db.entidades` | **3 s** | 27,374 entities, 28,006 spellings |
+| `conciliacion 2025` | ~1 min | **exit 1**, correctly: 1 month of 12 |
+| `barrido --completitud` | 0 requests | 31/31 covered, 0 never attempted, `completo: True` |
+
+### What the source actually contains in January
+
+**2,468,555 records received** across 31 days — the pre-flight probe predicted that
+figure to the record, from 31 `contar_dia` calls. Of them, **41,170 are organisations
+and 2,427,385 are natural persons dropped at the boundary**: an organisation share of
+**1.6678%**, measured here for the first time. That single number explains a 500×
+spread in the disk budget, which had to be quoted as *4.6 MB to 2.31 GB* because the
+share had only ever been measured at **0.20%** (mega-days) and **48.5%** (one small
+day). January sits near the bottom, and the database grew by 53 MB rather than by
+gigabytes.
+
+**Money, January only:** €976,437,322.50 `importe`, €733,729,335.83
+`ayuda_equivalente`. NIF extractable on **38,227 of 41,170 rows (92.852%)**.
+
+**Requests:** 298 — 31 counting probes and 267 pages, exactly the predicted page
+count, at the 1.0 s pacing `http.Cliente` now imposes on all three request
+populations.
+
+### The estimate was wrong by 2.2×, and it was wrong in a knowable way
+
+Budgeted **~9–10 min**, took **22**. The budget counted network and pacing only; the
+task that produced it said so in writing (*"el procesado local no se midió, exigiría
+escribir en la base"*). The missing half is local: parsing 2.47M records, filtering
+2.43M natural persons, canonical serialisation and hashing. **A budget that names the
+half it did not measure is honest; a reader who quotes its total is not.** The year's
+standing figure (~4 h, plus ~65–73 min local) is the same shape and should be read the
+same way. The projection and the dimension, by contrast, are 10 seconds together —
+the local cost lives in the sweep, not downstream.
+
+### What January did **not** prove
+
+**Zero rows were quarantined.** Not one, of 41,170. So the quarantine guard, the
+per-window threshold, `UMBRAL_CUARENTENA_RANGO` and every teeth-giving test written in
+fix rounds C and D were **never reached by this run**. A branch no population reaches
+passes everything without existing (the tally's own C-42 shape). January is evidence
+about the happy path and nothing else, and a clean January must not be read as
+evidence that the guards work.
+
+It also contains **no mega-day**: its heaviest is 2025-01-08 at 542,458 records
+against 2025-11-03's 2,199,126. It exercised the 31-window *range* machinery hard and
+the single-enormous-day path not at all.
+
+### What it did prove, that nothing else could
+
+- **The reconciliation no longer charges BDNS for our own retention.** Every
+  discrepancy line reads `retenido en nuestra cuarentena 0, sin explicar X` — the
+  CRITICAL seam of 2026-09-14, closed in `e5deeb0`, doing its job on live data.
+- **Coverage states itself.** `conciliacion 2025` over 32,970 source rows
+  (€38,648,405,690.01 declared): **4,598 compared (13.946%)**, money coverage
+  **16.744%**, **138 cells matching to the cent (0.419%)**, `idPersona` coherent
+  **4,597/4,597 (100.000%)**, and **0 € retained by our quarantine**. Exit 1, because
+  coverage is not complete — which is the correct answer with one month loaded.
+- **A sampled figure was 10× optimistic, and the money says it barely matters.**
+  Unattributed grants: **2,943 of 41,170 = 7.148%** of current BDNS rows, against the
+  **0.673%** unit 5 measured on its 12-day sample. But those rows are **€182,354.99 of
+  €733,729,335.83 = 0.025%** of the money. Both halves have to be published together;
+  either alone misleads in opposite directions.
+- **Zero drift in 31 days.** `repaginadas: 0`, no `PaginacionIncompleta`. First live
+  evidence bearing on **D6-5**, and a month is a small sample for a rare event.
+
+### An operational trap, found by nearly falling into it
+
+`conexion._DSN_POR_DEFECTO` is `postgresql://boe:boe@localhost:5432/boe`. The
+persistent database listens on **5433**, and nothing listens on 5432. Every command in
+this section had to carry `BOE_AGENT_DSN` explicitly. It fails closed rather than
+writing somewhere wrong, but no docstring in `barrido`, `proyeccion`, `entidades` or
+`conciliacion` says so, and each of them prints its usage line without it.
+
+---
+
 ## 15. Unit 6 — "The 2025 BDNS backfill". Built 2026-09-13/14
 
 **Read the first paragraph before the numbers.** This unit closes on a
@@ -2129,6 +2216,15 @@ close this unit applied to **no** database — verified before and after a 457-r
 is one authorised command, and it is the owner's to run. A unit that closes on a
 demonstration rather than on the thing itself should say so in the same sentence
 where it claims to be done.
+
+> **Superseded in part, 2026-09-15.** The owner authorised **January 2025** as a
+> scoped trial before the year (`yes January … then when the whole system is ready I
+> will command you to ingest the rest`). `0007` and `0008` were applied to the
+> persistent database at **2026-09-14 21:32:43 UTC** and their checksums are now
+> frozen: **8 migrations**, and `concesion`/`entidad`/`cuarentena` exist. The
+> sentence above is left as written because it was true for the life of the unit;
+> §16 records what replaced it. **The year is still unloaded** — O6-2 stands for the
+> other eleven months.
 
 52 files, **+10,769/−149**, 29 commits. Suite **1358 → 1537 passed**, 10 deselected,
 1 xfailed; `-m red` **8 → 10**. *(Fix rounds A–C took it to **1,561**; round D, which
@@ -2159,7 +2255,7 @@ satisfiable **without ever testing peak load**. And "reconcile" named no column:
 clause was added, without which the other three are unfalsifiable: **the sweep must
 say which days it never attempted, and an incomplete range must not exit 0.**
 
-### The defect tally: 41 → 48, 48 → 52 after the round-C reviews, 52 → 54 in the coordinator's own tooling
+### The defect tally: 41 → 48, 48 → 52 after the round-C reviews, 52 → 54 in the coordinator's own tooling, 54 → 57 in the record itself
 
 - **C-42.** An empty `instrumentos` taxonomy → empty index → everything quarantined →
   `LoteVacio` silent on a virgin table → no tombstones so `VentanaMenguada` silent too.
@@ -2235,6 +2331,29 @@ each with a mutation that now reddens the suite.
   verb reaching into another agent's tree; this is the same verb reaching into the
   agent's own unsaved work. The author volunteered it rather than hiding it, which is
   the only reason it is counted here.
+- **C-55 — a correct count wearing a mechanism nobody tested.** §14b characterised the
+  asterisk rows as *"fixed-width truncation (names of exactly 40 characters whose 40th
+  is `*`; 28 of 44 end in one)"*. Re-measured 2026-09-14: the **count reproduces**
+  (25 of 47 end in an asterisk) and the **mechanism does not** — exactly **1 of 47**
+  has a 40-character name. The number was measured; the explanation glued to it never
+  was, and sitting beside measured figures made it read as one. It then travelled: into
+  the coordinator's summary to the owner as plain fact, and from there into a fix brief.
+  **The house defect in a document rather than in code** — a characterisation satisfied
+  by its own arithmetic while the property it claims to describe is absent.
+- **C-56 — a findings log read as a to-do list.** §14b's *"Seams found by the branch
+  review"* records what a review **found**; it does not say what remains open. The
+  coordinator quoted two of its entries to the owner as current work — the missing
+  pacing and the reconciliation blaming BDNS — when both had been closed in `be997de`
+  and `e5deeb0`. Neither the section nor the entries were wrong; **reading a dated
+  finding as a present state** is what was. The code answered in one `grep` each.
+- **C-57 — a refutation measured on the wrong field, then frozen.** Correcting C-55 in
+  `0007`, the coordinator wrote *"0 de los 47 miden 40 caracteres con el asterisco en la
+  posición 39"* — true of the **whole `beneficiario` string**, while the claim being
+  refuted was about **names**. On names the honest figure is **1 of 47**, not 0. The
+  conclusion survives (1 is not a population); the sentence does not measure what it is
+  used to refute. It was committed in `ebb18ad` and **frozen 20 minutes later** when
+  `barrido` applied `0007`, so it can no longer be edited — only annotated from a later
+  migration, the precedent at `0008_entidades.sql:326`.
 
 ### Lessons
 
@@ -2264,6 +2383,15 @@ each with a mutation that now reddens the suite.
    Starting a second watcher because the first did not fire is the moment to inspect the
    first, not to duplicate it. When asked *"is anything running"*, look for live
    processes, not for the workload you expect to find.
+9. **A comment's editable window closes when its migration is applied, not when it is
+   committed.** `0007` and `0008` were correctable for two days and then permanently
+   fixed at `21:32:43`, twenty minutes after the last correction went in. **A
+   correction written against a deadline inherits the deadline's care.** If it cannot
+   be verified as carefully as the thing it replaces, apply the migration later.
+10. **A clean run is not evidence that the guards work.** January quarantined 0 of
+   41,170, so every threshold argued over for two days was never reached. Before
+   reading a green run as reassurance, ask which branches the population actually
+   entered — and say so in the same breath as the result.
 
 ### The coordinator was wrong, repeatedly, and that is the mechanism working
 
@@ -2274,6 +2402,17 @@ path, the mega-day fixture population. I also created a `D6-1` collision with th
 measurement notes, and wrote a pacing rule into "prohibitions" that every agent
 reasonably read as applying to the code rather than to its own exploration — until one
 made **149 consecutive unpaced requests** to a public service and declared it.
+
+**And four more on 2026-09-15, loading January.** I told the owner the asterisk rows
+were names *"cut off at 40 characters"* — a mechanism I had read in §14b and never
+checked (**C-55**). I named the missing pacing and the reconciliation seam as work
+still to do; both had been closed for a day (**C-56**). I refuted the truncation claim
+with a measurement of the wrong field and froze it into an applied migration
+(**C-57**). And I read `conteos_dia`'s 27 rows as *27 of 31 January days* when the
+table already held September 2026 development rows — the sweep was at 15. Only the
+last was caught before it reached the owner. **The pattern across all four is one
+thing: trusting a written record over the artefact it describes.** The probes, the
+`grep`s and the `psql` queries that corrected them each cost under a minute.
 
 ### Open, and named
 
@@ -2442,6 +2581,44 @@ notes may stay ignored; **the decisions may not.** New citations go here.
     against 150 of 4,596 on 2025-11-03. Uniformity would put that at p ≈ e⁻⁸⁹.
   - Still unmeasured, and answerable with the same 15 requests: the length distribution
     that would separate the two populations cleanly.
+
+  **Re-measured 2026-09-14/15 with two probes, and one of the bullets above does not
+  survive.** Raw data in the session scratchpad; aggregates here because that is where
+  they have to live (C-52).
+  - **The denominators moved**: `grandesbeneficiarios` now returns **149,057 rows**
+    (not 148,916) and **47 carry an asterisk** (not 44) — but those 47 are only **16
+    distinct organisations**, each repeated across exercises 2022–2026. **47 of 47**
+    have a corporate-form NIF (P, B, G, R, W) and **0 of 47** carry the asterisk inside
+    the first token. The "44" was a row count read as an organisation count.
+  - **"Fixed-width truncation at 40 characters" was never measured, and does not hold.**
+    Of the 47, **exactly 1** has a name of 40 characters ending in `*`
+    (`SERENI ORIZZONTI 1 SPA SUCURSAL EN ESPA*` — where the `*` falls precisely where
+    the `Ñ` of `ESPAÑA` belongs). What **does** reproduce is the count the bullet was
+    built on: **25 of 47 end in an asterisk** (28 of 44 before). *The tally is right;
+    the mechanism bolted to it was never tested.* See **C-55**.
+  - The observed shapes are at least four, not two: trailing ` *` on local-corporation
+    names (`AYUNTAMIENTO DE MACASTRE *`), a loose `*` mid-name (`SHOREVIEW * S.L.`), an
+    asterisk inside a word that looks like the registered name itself
+    (`ASOC LGBTI* DIVERSAS`, `... MENORES TRANS*`), and the `ESPAÑA` case. **No single
+    mechanism explains them**, and none was identified.
+  - **The finding that decides the shape of any fix**: the same trailing ` *` appears
+    on **natural persons** — **15 of 134,327** masked individuals carry one. An
+    asterisk outside the NIF is **not** an organisation marker. Those 15 are caught
+    only because BDNS also masked their NIF, and `AGENTS.md` records that BDNS
+    publishes **29 of 205,485** natural persons with **no mask at all**.
+  - **No counterexample exists in the population swept**: over **154,588**
+    `beneficiario` (4 live days + fixtures), the cell *asterisk outside the first token
+    **and** first token not a valid corporate NIF* is **empty**; the split is
+    **134,327** masked-in-token / **154** outside-token-with-corporate-NIF, of which
+    **150 sit on one page** (2025-11-03, page 219) and **149 are `P`** NIFs. Both
+    probes carried positive controls, including one that proves the dangerous cell
+    *can* be produced — without it a detector stuck at `False` would have returned the
+    same empty cell.
+  - **Therefore the rule "asterisk outside the NIF ⇒ organisation" is unsafe on its
+    own**, and any narrowing must also require the first token to be a valid
+    **corporate-form** NIF. Residual risk under that two-part rule, unmeasured: a
+    natural person published under a corporate-form NIF.
+  - **January 2025 adds nothing either way**: 0 of 41,170 organisations quarantined.
 
 ### Seams found by the branch review, 2026-09-14
 
