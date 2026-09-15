@@ -1,13 +1,14 @@
 """Cliente HTTP con validación de forma antes que estado.
 
-Esta API tiene tres modos de fallo que devuelven HTTP 200: un bloqueo del
-WAF llega como página HTML en latin-1; un parámetro de consulta desconocido
-se ignora en silencio y se devuelve la tabla completa sin filtrar; un
-cuerpo de error llega en una codificación distinta a la de éxito (UTF-8).
-Confiar en el status code produce números confiados y equivocados.
-
-Por eso la forma del cuerpo se valida antes que el status code. Ver
-docs/superpowers/specs/ingestion/06-validation.md.
+La mayoría de los modos de fallo de esta API devuelven HTTP 200: el WAF
+responde una página HTML en latin-1, un parámetro desconocido se ignora en
+silencio y vuelve la tabla entera sin filtrar, un cuerpo de error llega en
+latin-1 donde los de éxito son UTF-8, un 204 trae cero bytes, y una consulta
+cara contesta JSON válido diciendo que la base está en mantenimiento. Confiar
+en el status code produce números confiados y equivocados, así que la forma del
+cuerpo se valida antes -- la escalera numerada de `_get_json_una_vez` está
+ordenada a propósito y no se reordena. Lista completa: `AGENTS.md`;
+caracterización: `ingestion/02-api-bdns.md` y `06-validation.md`.
 """
 
 from collections.abc import Callable
@@ -34,25 +35,20 @@ ACCEPT = "application/json"
 #: Intervalo mínimo entre los **comienzos** de dos peticiones, en segundos.
 #:
 #: La restricción 13 dice que la fuente es un servicio público de una
-#: administración y que el ritmo es parte del diseño. Hasta la revisión de
-#: costuras de la unidad 6 el proyecto la cumplía sobre el **0,6 %** de su
-#: tráfico: el único `time.sleep` de un camino feliz en todo `src/` estaba
-#: dentro de `recorrer_grandes_beneficiarios` -- 15 peticiones por corrida
-#: de conciliación --, mientras que el barrido del año (2.024-2.297
-#: páginas más 365 sondas de `contar_dia`, ~4 h, ~14 GB) iba tan rápido
-#: como la red lo sirviera. No fue una decisión de nadie: `http.py` era el
-#: fichero que ninguna tarea de la unidad podía tocar, y la suma de dos
-#: abstenciones individualmente correctas dejó el hueco.
+#: administración y que el ritmo es parte del diseño. Hasta la unidad 6 el
+#: proyecto la cumplía sobre el **0,6 %** de su tráfico: el único `time.sleep`
+#: de camino feliz en todo `src/` estaba en `recorrer_grandes_beneficiarios`
+#: (15 peticiones por conciliación), mientras el barrido del año --2.024-2.297
+#: páginas más 365 sondas, ~4 h, ~14 GB-- iba tan rápido como la red lo
+#: sirviera.
 #:
-#: Vive aquí y no en cada recorrido porque éste es el único punto por el
-#: que pasan las tres poblaciones de peticiones del proyecto. Un `pausa=`
-#: en `recorrer_dia` dejaría fuera las sondas de `contar_dia`, habría que
-#: enhebrarlo por tres firmas, y un endpoint nuevo nacería sin él. En el
-#: cliente no hay que acordarse.
+#: Vive aquí y no en cada recorrido porque éste es el único punto por el que
+#: pasan las tres poblaciones de peticiones del proyecto: un `pausa=` en
+#: `recorrer_dia` dejaría fuera las sondas de `contar_dia`, habría que
+#: enhebrarlo por tres firmas, y un endpoint nuevo nacería sin él.
 #:
-#: El valor sale de lo medido en la tarea 5 de la unidad: 149 peticiones
-#: seguidas al agregado sin pausa no produjeron ningún 429, y de ahí se
-#: fijó 1,0 s como ritmo del proyecto.
+#: Valor medido: 149 peticiones seguidas al agregado sin pausa no produjeron
+#: ningún 429, y de ahí se fijó 1,0 s como ritmo del proyecto.
 PAUSA_POR_DEFECTO = 1.0
 
 
@@ -80,27 +76,19 @@ _REINTENTABLES = (BloqueoWAF, RespuestaInvalida, httpx.TransportError)
 def _ritmo(pausa: float | None, *, va_a_la_fuente: bool) -> float:
     """El intervalo mínimo entre peticiones con el que nace un cliente.
 
-    **Cómo se apaga el ritmo en un test, y por qué apagarlo no es el
-    camino fácil en producción.**
+    **El ritmo sólo se apaga inyectando un `transport`**, y no hay otra forma.
+    Un cliente con transporte inyectado no habla con ningún servicio: es un
+    `httpx.MockTransport`. Los ~1.500 tests offline ya lo inyectan todos, y
+    ninguno de los cuatro llamantes de producción (`barrido`, `taxonomias`,
+    `l0`, `conciliacion`) pasa transporte.
 
-    Se apaga inyectando un `transport`, y no hay otra forma. Un cliente
-    con `transport` inyectado no habla con ningún servicio: es un
-    `httpx.MockTransport`, que es un objeto de test. Los ~1.500 tests
-    offline de este proyecto ya lo inyectan todos -- no hubo que tocar
-    ninguno -- y ninguno de los cuatro llamantes de producción
-    (`barrido`, `taxonomias`, `l0`, `conciliacion`) pasa transporte.
-
-    Y en un cliente que **sí** va a la fuente el ritmo no se puede bajar:
-    `pausa` por debajo de `PAUSA_POR_DEFECTO` es un `ValueError`, no una
-    opción. Esto es deliberado y es la diferencia con un `pausa=0`
-    corriente, que se copia y se pega igual de bien que la llamada
-    desnuda y encima parece deliberado (la misma razón por la que la
-    decisión D6-1 rechazó una bandera en `aplicar()`). Subirlo sí se
-    puede: ir más despacio con una administración nunca es un error.
-
-    El único gesto capaz de dejar sin ritmo a una corrida real es
-    sustituir el transporte de la fuente por otro, y quien hace eso ya no
-    está hablando con la fuente."""
+    En un cliente que **sí** va a la fuente, `pausa` por debajo de
+    `PAUSA_POR_DEFECTO` es un `ValueError`, no una opción -- la diferencia con
+    un `pausa=0` corriente, que se copia y se pega igual de bien que la llamada
+    desnuda y encima parece deliberado (misma razón que la decisión D6-1 para
+    rechazar una bandera en `aplicar()`). Subirlo sí se puede: ir más despacio
+    con una administración nunca es un error.
+    """
     if pausa is None:
         return PAUSA_POR_DEFECTO if va_a_la_fuente else 0.0
     if pausa < 0:
@@ -121,15 +109,13 @@ def _espera_pendiente(pausa: float, ultima: float | None, ahora: float) -> float
     """Lo que falta para que se cumpla el intervalo mínimo, o 0.
 
     **Entre comienzos, no entre respuesta y petición.** El coste de una
-    petición lo manda el offset, no el `pageSize`: pasados ~400.000 de
-    offset una página cuesta 11-14 s. Un hueco ciego de 1 s tras cada
-    respuesta le añadiría ~40 minutos al año entero sin pedirle a la
-    fuente ni una petición menos por segundo. Medir desde el comienzo de
-    la anterior acota el ritmo a lo que de verdad protege -- una petición
-    por segundo como mucho -- y, de paso, hace que este ritmo **componga**
-    con cualquier espera que ya hubiera arriba (el backoff de
-    `_con_reintentos`, o la pausa de un recorrido) en vez de sumarse a
-    ella."""
+    petición lo manda el offset: pasados ~400.000 una página cuesta 11-14 s, y
+    un hueco ciego de 1 s tras cada respuesta añadiría ~40 minutos al año
+    entero sin pedirle a la fuente ni una petición menos por segundo. Medir
+    desde el comienzo de la anterior acota el ritmo a lo que de verdad protege
+    y hace que **componga** con cualquier espera de arriba (el backoff de
+    `_con_reintentos`, la pausa de un recorrido) en vez de sumarse a ella.
+    """
     if not pausa or ultima is None:
         return 0.0
     return max(0.0, pausa - (ahora - ultima))
@@ -262,15 +248,11 @@ class Cliente:
         contenido = response.content
 
         # 2. Forma antes que estado: un bloqueo del WAF llega como HTML con
-        #    status 200. Esta comprobación precede a cualquier otra.
-        #
-        #    `lstrip()` copia el cuerpo entero, y se acepta a sabiendas: el
-        #    paso 1 ya lo materializó completo en memoria con `.content`,
-        #    así que no hay copia que ahorrar. Recortar antes de limpiar
+        #    status 200, así que esto precede a cualquier otra comprobación.
+        #    `lstrip()` copia el cuerpo entero a sabiendas -- el paso 1 ya lo
+        #    materializó con `.content`. Recortar antes de limpiar
         #    (`contenido[:N].lstrip()`) sí cambiaría el comportamiento: un
-        #    prefijo de espacios más largo que N escondería el `<html` que
-        #    viene detrás y el bloqueo se colaría como dato. Detectarlo
-        #    siempre vale más que ahorrar una copia que no cuesta nada.
+        #    prefijo de espacios más largo que N escondería el `<html`.
         inicio = contenido.lstrip()[:16].lower()
         if inicio.startswith(b"<html") or inicio.startswith(b"<!doctype html"):
             raise BloqueoWAF(f"el WAF bloqueó la petición a {url}")
@@ -283,27 +265,20 @@ class Cliente:
         if response.status_code >= 400:
             raise RespuestaInvalida(f"{url} devolvió el status {response.status_code}")
 
-        # 5. Cuerpo vacío con un status que no es de error: un cuarto modo
-        #    de fallo, real y no hipotético (hallazgo del 2026-09-12,
-        #    docs/superpowers/specs/ingestion/02-api-bdns.md). `?vpd=ZZZ`
-        #    en /finalidades devuelve 204, Content-Type application/json,
-        #    cero bytes. Es más traicionero que los pasos 3 y 4 porque 204
-        #    es éxito -- nunca dispara el paso 4 -- y el cuerpo no está
-        #    mal formado: sencillamente no está. Sin esta comprobación, el
-        #    paso 6 fallaría con JSONDecodeError y el mensaje acusaría
-        #    "no es JSON UTF-8 válido", el diagnóstico equivocado: no hay
-        #    nada que decodificar, y un operador que lo lea se pondría a
-        #    buscar un bug de codificación que no existe. Un cuerpo de
-        #    solo espacios se trata igual -- tampoco es JSON y tampoco es
-        #    dato -- por eso se compara `contenido.strip()` y no
-        #    `contenido` a secas. Para el cuarto invariante del proyecto
-        #    ("un resultado vacío es un error, no un dato"), esto es esa
-        #    trampa disfrazada de éxito.
+        # 5. Cuerpo vacío con status que no es de error. Real, no hipotético
+        #    (2026-09-12, `02-api-bdns.md`): `?vpd=ZZZ` en /finalidades
+        #    devuelve 204, Content-Type application/json, cero bytes. Más
+        #    traicionero que los pasos 3 y 4 porque 204 es éxito y el cuerpo no
+        #    está mal formado: sencillamente no está. Sin esto, el paso 6
+        #    fallaría con JSONDecodeError acusando "no es JSON UTF-8 válido" --
+        #    el diagnóstico equivocado, que manda al operador a buscar un bug
+        #    de codificación inexistente. Se compara `contenido.strip()` para
+        #    tratar igual un cuerpo de sólo espacios. Es el cuarto invariante
+        #    ("un resultado vacío es un error, no un dato") disfrazado de éxito.
         #
-        #    RespuestaInvalida sigue en _REINTENTABLES a propósito: el
-        #    módulo ya trata un sobre truncado como transitorio, y un
-        #    cuerpo vacío es el caso límite de un truncamiento. Es una
-        #    decisión, no un olvido.
+        #    `RespuestaInvalida` sigue en `_REINTENTABLES` a propósito: un
+        #    cuerpo vacío es el caso límite de un sobre truncado, que el módulo
+        #    ya trata como transitorio. Es una decisión, no un olvido.
         if not contenido.strip():
             raise RespuestaInvalida(
                 f"{url} devolvió el status {response.status_code} con el cuerpo vacío"

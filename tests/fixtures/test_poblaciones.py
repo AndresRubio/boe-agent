@@ -44,8 +44,8 @@ from pathlib import Path
 
 import pytest
 
-from boe_agent.mascara import contiene_mascara
-from boe_agent.nif import es_ute, extraer_nif, tiene_forma_de_persona_fisica
+from boe_agent.dominio.mascara import contiene_mascara
+from boe_agent.dominio.nif import es_ute, extraer_nif, tiene_forma_de_persona_fisica
 
 #: El directorio de fixturas. Si este fichero se mueve a `tests/`, esto
 #: pasa a ser `Path(__file__).resolve().parent / "fixtures"` y **no hay
@@ -138,7 +138,7 @@ class TestUnaSolaGuarda:
         assert capturar_unidad_5.revisar is guarda_persona_fisica.revisar
 
     def test_la_guarda_usa_el_predicado_de_mascara_del_proyecto(self):
-        """Y **el ancho**, no el estrecho. `boe_agent.mascara` existe
+        """Y **el ancho**, no el estrecho. `boe_agent.dominio.mascara` existe
         porque este predicado llegó a estar escrito tres veces y una
         `CHECK` se ensanchó sin que Python se moviera con ella."""
         assert guarda_persona_fisica.contiene_mascara is contiene_mascara
@@ -156,12 +156,12 @@ class TestLaGuardaDeFixturasEsMasAnchaAProposito:
 
     El corte 2 pregunta dos cosas: `tiene_forma_de_persona_fisica(nif)`
     **o** `nif[0] in PREFIJOS_NIF_PERSONA_FISICA`. El comentario que las
-    une decía que el día que `boe_agent.nif` se ensanchara a K/L/M *«la
+    une decía que el día que `boe_agent.dominio.nif` se ensanchara a K/L/M *«la
     primera condición absorberá a la segunda»*. **Ese día llegó y la
     absorción no fue completa**, y conviene que esté fijado y no
     descubierto por accidente dentro de un año:
 
-    - `boe_agent.nif` sigue al RGAT: un `K`/`L`/`M` tiene siete
+    - `boe_agent.dominio.nif` sigue al RGAT: un `K`/`L`/`M` tiene siete
       caracteres alfanuméricos y un carácter de verificación
       **alfabético**. `K12345678` no lo cumple, así que el predicado dice
       `False`;
@@ -258,7 +258,7 @@ class TestLosTresCortes:
         **Se afirma la propiedad —el registro es sospechoso—, no qué rama
         la vio.** La versión anterior afirmaba la etiqueta (`"nif K"`), y
         eso convertía este test en un bloqueo para la tarea que ensanche
-        `boe_agent.nif.tiene_forma_de_persona_fisica` a K/L/M: ese día la
+        `boe_agent.dominio.nif.tiene_forma_de_persona_fisica` a K/L/M: ese día la
         rama que dispara cambia, la etiqueta también, y tres tests se
         ponían rojos sin que nada se hubiera roto. La misma regla escrita
         en dos sitios no puede tener un test que afirme cuál de los dos la
@@ -299,7 +299,7 @@ class TestLosTresCortes:
     def test_corte_3_no_revienta_con_un_beneficiario_degenerado(self, beneficiario):
         """Un `beneficiario` vacío o de sólo espacios bajo un `idPersona`
         adjudicado lanzaba `IndexError` — el mismo que
-        `boe_agent.nif.extraer_nif` documenta haber dejado de lanzar a
+        `boe_agent.dominio.nif.extraer_nif` documenta haber dejado de lanzar a
         propósito, reaparecido una capa por encima, en el código que
         vigila.
 

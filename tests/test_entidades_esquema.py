@@ -39,7 +39,7 @@ import string
 import psycopg
 import pytest
 
-from boe_agent import nif as modulo_nif
+from boe_agent.dominio import nif as modulo_nif
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 
 #: Los 36 primeros caracteres posibles de un identificador, para barrer sin
@@ -48,12 +48,12 @@ _ALFABETO_Y_DIGITOS = list(string.ascii_uppercase) + list(string.digits)
 
 
 def _es_forma_publicada(valor: str) -> bool:
-    """El oráculo: ¿reconoce `boe_agent.nif` este valor como una de las
+    """El oráculo: ¿reconoce `boe_agent.dominio.nif` este valor como una de las
     tres formas de NIF español publicadas?
 
     Se llama a las tres expresiones regulares del módulo y no se
     reescriben aquí -- por el mismo motivo por el que existe
-    `boe_agent.nif`: una copia local se comportaría igual hasta el día en
+    `boe_agent.dominio.nif`: una copia local se comportaría igual hasta el día en
     que divergiera."""
     return bool(
         modulo_nif.DNI.match(valor)
@@ -314,7 +314,7 @@ class TestEntidadColumnasGeneradas:
 class TestEntidadNifEsUnaFormaPublicada:
     """`entidad_nif_es_una_forma_publicada`: "nunca se fabrica un NIF",
     subido de promesa a restricción. Los tres patrones son literalmente los
-    de `boe_agent.nif` (ver
+    de `boe_agent.dominio.nif` (ver
     `tests/test_nif.py::TestElPatronDeLaMigracionNoSeMueveSinElCodigo`, que
     los compara como texto contra este mismo fichero)."""
 
@@ -926,7 +926,7 @@ _NO_SON_NIF_PUBLICADO = [
     "T2866001G",        # la T tampoco
     "Q2866001Z",        # carácter de control fuera de [0-9A-J]
     # Integración, I-2/I-7: el valor que estaba aquí excluido porque el
-    # oráculo y la base discrepaban sobre él. `boe_agent.nif` terminaba
+    # oráculo y la base discrepaban sobre él. `boe_agent.dominio.nif` terminaba
     # sus tres patrones en `$` -- que en Python empareja antes de un
     # salto de línea final y en POSIX no --, así que el módulo lo
     # aceptaba y esta CHECK lo rechazaba. Con `\Z` en los dos lados ya no
@@ -948,8 +948,8 @@ class TestEntidadNifAceptaExactamenteLoQueLaFuentePublica:
     prohibidos.
 
     El enunciado correcto no habla de alternativas ni de regex: **la base
-    acepta un valor en `entidad.nif` si y sólo si `boe_agent.nif` lo
-    reconoce como una de las tres formas publicadas.** `boe_agent.nif` es
+    acepta un valor en `entidad.nif` si y sólo si `boe_agent.dominio.nif` lo
+    reconoce como una de las tres formas publicadas.** `boe_agent.dominio.nif` es
     el oráculo -- la única definición de NIF del proyecto -- y la base
     tiene que coincidir con él sobre cualquier cadena, no sobre siete
     elegidas a mano."""
@@ -966,7 +966,7 @@ class TestEntidadNifAceptaExactamenteLoQueLaFuentePublica:
 
     # Integración, I-2/I-7: aquí vivía
     # `test_el_unico_punto_en_que_la_base_y_el_oraculo_discrepan`, escrito
-    # para retirarse solo el día que alguien arreglara `boe_agent.nif`.
+    # para retirarse solo el día que alguien arreglara `boe_agent.dominio.nif`.
     # Ese día llegó: los tres patrones del módulo terminan en `\Z` y los
     # tres literales de `entidad_nif_es_una_forma_publicada` con ellos, en
     # el mismo commit. Ya no hay ningún punto de discrepancia, así que el
@@ -1441,7 +1441,7 @@ class TestFormaJuridicaSoloParaPersonasJuridicas:
     predicado de Python**.
 
     *(Integración, I-4: aquí decía que
-    `boe_agent.nif.tiene_forma_de_persona_fisica` "sólo mira DNI y NIE".
+    `boe_agent.dominio.nif.tiene_forma_de_persona_fisica` "sólo mira DNI y NIE".
     Era cierto al escribirlo y dejó de serlo al fusionarse las ramas -- ese
     predicado reconoce `K`/`L`/`M` desde la ronda de arreglo 1 de la tarea
     1. Y el argumento se sostiene mejor sin él: un `K12345678`, con
@@ -1459,7 +1459,7 @@ class TestFormaJuridicaSoloParaPersonasJuridicas:
     #: copia literal de las diecisiete letras, que era la TERCERA del
     #: proyecto -- Python, SQL y este test --, y dos de las tres ya
     #: discrepaban. La definición vive ahora en
-    #: `boe_agent.nif.LETRAS_DE_PERSONA_JURIDICA`; el texto de la
+    #: `boe_agent.dominio.nif.LETRAS_DE_PERSONA_JURIDICA`; el texto de la
     #: migración se ata a ella en
     #: `tests/test_nif.py::TestElPatronDeLaMigracionNoSeMueveSinElCodigo`,
     #: y este test la ata al comportamiento de una Postgres real. Leerla

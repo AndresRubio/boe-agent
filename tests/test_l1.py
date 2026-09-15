@@ -45,7 +45,7 @@ import psycopg
 import pytest
 from psycopg.types.json import Jsonb
 
-from boe_agent import mascara
+from boe_agent.dominio import mascara
 from boe_agent.db import l1
 from boe_agent.db.l0 import hash_canonico, serializar_canonico
 from boe_agent.db.l1 import (
@@ -925,10 +925,10 @@ class TestFilaIncoherente:
         discrepar a propósito: se le cambia el carácter que mira y se le
         cuela un asterisco.
 
-        Se monkeypatchea `boe_agent.mascara.MASCARA`, no una copia local
+        Se monkeypatchea `boe_agent.dominio.mascara.MASCARA`, no una copia local
         de `l1.py` -- desde la consolidación del predicado de la máscara,
         `l1.py` ya no tiene una: `es_mascara_inicial`/`contiene_mascara`
-        son, literalmente, las funciones de `boe_agent.mascara`
+        son, literalmente, las funciones de `boe_agent.dominio.mascara`
         (`tests/test_mascara.py::TestLasTresImportacionesComparten`), y
         ambas resuelven `MASCARA` en el espacio de nombres de ese módulo
         en el momento de la llamada -- así que tocarla ahí es suficiente

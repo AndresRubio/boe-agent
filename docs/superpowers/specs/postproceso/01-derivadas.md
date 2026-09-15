@@ -18,7 +18,7 @@ Only `ruta_concesion` is inferred. The rest are joins, arithmetic or published m
 
 Unit 5's integration task amended both rows. The old wording — `forma_juridica` = "NIF
 prefix, as published", `es_ute` = `forma_juridica = 'U'` — is what `migraciones/0008_entidades.sql`
-and `boe_agent.nif` **stopped doing**, so leaving it here would have been a spec and a
+and `boe_agent.dominio.nif` **stopped doing**, so leaving it here would have been a spec and a
 schema diverging with nothing watching. The reasoning is in the migration, next to each
 generated column; the short version:
 
@@ -31,7 +31,7 @@ seventeen letters is what makes `nif IS NOT NULL AND forma_juridica IS NULL` mea
 "has a NIF and it is not a legal person's" — which is the population owner decision O1.3
 requires to be **counted and published**. Still objective: the published letter or nothing,
 no mapping. The letters are written once, in
-`boe_agent.nif.LETRAS_DE_PERSONA_JURIDICA`, and a text test pins the migration's copy to it.
+`boe_agent.dominio.nif.LETRAS_DE_PERSONA_JURIDICA`, and a text test pins the migration's copy to it.
 
 **`es_ute` is `left(nif, 1) = 'U'`, and it is not the same expression any more.** They agree
 wherever `forma_juridica` is non-NULL, and diverge on exactly the natural-person NIFs: for

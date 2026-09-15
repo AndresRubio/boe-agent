@@ -531,7 +531,7 @@ def _dado_agregado_solo_con_nombre(contexto):
     # Control positivo del propio Given: si el nombre solo diera NIF
     # extraíble, la fila cruzaría por NIF y el escenario no ejercitaría
     # nada de lo que dice vigilar.
-    from boe_agent.nif import extraer_nif
+    from boe_agent.dominio.nif import extraer_nif
 
     assert extraer_nif(solo_nombre) is None, solo_nombre
     contexto["nif_copiado"] = nif

@@ -344,10 +344,10 @@ Tres cortes, cualquiera de los cuales **aborta la escritura entera**:
 
    > Corregido 2026-09-13 (revisión de rama, m-5): estos literales
    > terminaban en **`$`** (`^[0-9]{8}[A-Z]$`, `^[XYZ][0-9]{7}[A-Z]$`).
-   > **Las seis expresiones públicas de `boe_agent.nif` terminan en `\Z`
+   > **Las seis expresiones públicas de `boe_agent.dominio.nif` terminan en `\Z`
    > desde la integración** (I-2/I-7), y el motivo por el que se cambiaron
    > es justo que el `$` de Python **no** es el `$` de POSIX: acepta un
-   > salto de línea final, así que `boe_agent.nif` daba por bueno
+   > salto de línea final, así que `boe_agent.dominio.nif` daba por bueno
    > `'Q2866001G\n'` y la `CHECK` del esquema lo rechazaba. Un lector que
    > copiase los literales viejos de aquí reintroducía el defecto que esta
    > rama cerró.
@@ -359,7 +359,7 @@ Tres cortes, cualquiera de los cuales **aborta la escritura entera**:
    `M` para extranjeros sin NIE.
 
    **Corregido 2026-09-13 (revisión de rama, M-6).** Este párrafo decía
-   hasta hoy que *«`boe_agent.nif.tiene_forma_de_persona_fisica` tiene este
+   hasta hoy que *«`boe_agent.dominio.nif.tiene_forma_de_persona_fisica` tiene este
    mismo hueco y su arreglo es una tarea de `src/`; aquí se cubre sin
    tocarlo»*. **Ya no es cierto, y era el fichero al que remitían las dos
    copias que la integración sí corrigió**

@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 import servidor_concesiones
-from boe_agent.canonico import hash_canonico, serializar_canonico
+from boe_agent.dominio.canonico import hash_canonico, serializar_canonico
 from boe_agent.fuentes.bdns import (
     BASE,
     BeneficiarioAusente,

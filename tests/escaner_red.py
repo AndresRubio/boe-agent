@@ -33,7 +33,7 @@ módulo: *"son ficheros de test, no una librería compartida"*) -- válido para
 andamiaje de fixtures que cada tanda puede permitirse reinventar, y que aquí
 se aplicó a una regla que **no** puede permitirse dos copias: es exactamente
 la clase de invariante que ya protagonizó un Critical en este proyecto
-cuando vivía repetida (`boe_agent.mascara`, sobre el carácter de máscara).
+cuando vivía repetida (`boe_agent.dominio.mascara`, sobre el carácter de máscara).
 
 Resultado, medido al empezar esta tarea de limpieza: **cuatro** definiciones
 de la misma función en el árbol -- `tests/test_proyeccion.py` (la débil,
@@ -59,7 +59,7 @@ andamiaje de cada tanda (fixtures, cargadores, formas de línea) para que un
 cambio pensado para una tanda no rompa otra por accidente. No protege -- y
 nunca protegió -- una propiedad de aceptación que varias tandas afirman por
 separado sobre el mismo hecho: eso es precisamente lo que
-`boe_agent.mascara` y `tests/migracion_texto.py` existen para dejar de
+`boe_agent.dominio.mascara` y `tests/migracion_texto.py` existen para dejar de
 duplicar.
 
 Sin dependencias fuera de la librería estándar (`ast`), por el mismo motivo

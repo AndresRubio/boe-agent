@@ -3,177 +3,155 @@ mantiene `entidad` y `entidad_nombre`.
 
 ## Lo que la hace distinta de todo lo demás del proyecto
 
-`entidad` **no refleja ninguna tabla de la fuente**. Las taxonomías
-(`0002`) están versionadas porque reflejan una tabla de BDNS que puede
-cambiar bajo nuestros pies; `concesion` lo está porque BDNS corrige
-registros. Esto es una proyección: **su historia ya está en la historia de
-`concesion`**, y versionarla la guardaría dos veces, con la posibilidad de
-que las dos copias discrepen -- que es la forma en la que este proyecto
+`entidad` **no refleja ninguna tabla de la fuente**. Las taxonomías están
+versionadas porque reflejan una tabla de BDNS que puede cambiar bajo nuestros
+pies, y `concesion` porque BDNS corrige registros. Esto es una proyección: **su
+historia ya está en la historia de `concesion`**, y versionarla la guardaría dos
+veces con dos copias libres de discrepar -- que es la forma en que este proyecto
 genera Críticos. Por eso es **derivada y recomputable**
-(`postproceso/01-derivadas.md`: *"All derived columns are rebuildable from
-L1 with no network traffic. A mapping change is a re-run, not a
-re-ingest"*).
+(`postproceso/01-derivadas.md`: *"All derived columns are rebuildable from L1
+with no network traffic. A mapping change is a re-run, not a re-ingest"*).
 
-**La tensión que eso abre, resuelta y no esquivada.** "Nada se borra
-nunca" protege observaciones de la fuente, y una dimensión recomputable
-parece pedir `TRUNCATE`. No lo pide:
+**La tensión que eso abre, resuelta y no esquivada.** "Nada se borra nunca"
+protege observaciones de la fuente, y una dimensión recomputable parece pedir
+`TRUNCATE`. No lo pide:
 
-- La reconstrucción es **upsert**. Nunca `TRUNCATE`, nunca `DELETE`; hay
-  un test que espía las sentencias, y desde la ronda de arreglo 1 lo hace
-  sobre una pasada que recorre **los cuatro** caminos de escritura --
-  promoción, liberación, alta y retención a cero --, porque el escenario
-  anterior sólo recorría el de alta y un `DELETE` en cualquiera de los otros
-  tres pasaba con la tanda en verde.
-- Una entidad que deja de aparecer en el L1 vigente **conserva su fila**,
-  con sus contadores a cero. Una versión histórica de `concesion` todavía
-  la referencia.
-- **`entidad_nombre` nunca pierde una grafía ya observada**, aunque
-  ninguna fila vigente la lleve. Es literalmente para lo que existe la
-  tabla.
-- **`veces` cuenta filas vigentes** (`valid_to IS NULL`), para que sea
-  consistente con cualquier total de dinero calculado sobre el mismo
-  criterio. Una grafía retenida cuya única fila fue superseded tiene
-  `veces = 0` y **sigue estando**.
+- La reconstrucción es **upsert**. Nunca `TRUNCATE`, nunca `DELETE`; un test
+  espía las sentencias sobre una pasada que recorre **los cuatro** caminos de
+  escritura --promoción, liberación, alta y retención a cero--, porque el
+  escenario que sólo recorría el de alta dejaba pasar en verde un `DELETE` en
+  cualquiera de los otros tres.
+- Una entidad que deja de aparecer en el L1 vigente **conserva su fila**, con
+  sus contadores a cero: una versión histórica de `concesion` la referencia.
+- **`entidad_nombre` nunca pierde una grafía ya observada**, aunque ninguna fila
+  vigente la lleve. Es literalmente para lo que existe la tabla.
+- **`veces` cuenta filas vigentes** (`valid_to IS NULL`), para ser consistente
+  con cualquier total de dinero calculado sobre el mismo criterio. Una grafía
+  retenida cuya única fila fue superseded tiene `veces = 0` y **sigue estando**.
 
 `migraciones/0008_entidades.sql` documenta las dos últimas y **no puede
-imponerlas** (no hay CHECK que exprese "no me borres"). Las impone este
-módulo y las vigila `tests/test_entidades.py::TestNadaSeBorraNunca`.
+imponerlas** (no hay CHECK que exprese "no me borres"). Las impone este módulo y
+las vigila `tests/test_entidades.py::TestNadaSeBorraNunca`.
 
 ## `nombre_preferido`: donde es más fácil violar la decisión 2
 
-La variante más frecuente, **por frecuencia sobre cadenas exactas**. Jamás
-por parecido, ni normalizando acentos, ni pasando a mayúsculas para
-"unificar", ni con `LIKE`. `Q2866001G` aparece bajo 133 grafías en cuatro
-idiomas y con cinco familias de mojibake; emparejar nombres rompería una
-entidad en decenas o fundiría dos distintas, y **los dos errores son
-invisibles**.
+La variante más frecuente, **por frecuencia sobre cadenas exactas**. Jamás por
+parecido, ni normalizando acentos, ni pasando a mayúsculas para "unificar", ni
+con `LIKE`. `Q2866001G` aparece bajo 133 grafías en cuatro idiomas y con cinco
+familias de mojibake; emparejar nombres rompería una entidad en decenas o
+fundiría dos distintas, y **los dos errores son invisibles**.
 
-**El empate se rompe por el orden de puntos de código de la cadena**
-(`sorted` de Python sobre `str`), y eso es una decisión, no un descuido:
+**El empate se rompe por el orden de puntos de código** (`sorted` de Python
+sobre `str`), y es una decisión, no un descuido:
 
-- Tiene que estar roto de forma determinista o la dimensión no es
-  recomputable -- y "recomputable" es su única justificación para no estar
-  versionada. Sin desempate, dos ejecuciones sobre los mismos datos pueden
-  dar `nombre_preferido` distinto según el orden en que la base devuelva
-  las filas, y eso no se ve hasta comparar dos ejecuciones.
-- **No se delega en `ORDER BY` de SQL**: la colación de PostgreSQL depende
-  de `lc_collate` de la base, así que la misma tabla proyectada en dos
-  bases distintas daría dos nombres preferidos distintos. El orden de
-  puntos de código no depende de la configuración de nadie.
-- **No es emparejar nombres.** Ordenar no funde nada: las dos grafías
-  empatadas siguen siendo dos filas de `entidad_nombre` con su `veces`.
-  Sólo se elige cuál se muestra.
+- Tiene que estar roto de forma determinista o la dimensión no es recomputable
+  -- y "recomputable" es su única justificación para no estar versionada. Sin
+  desempate, dos ejecuciones sobre los mismos datos pueden dar
+  `nombre_preferido` distinto según el orden en que la base devuelva las filas.
+- **No se delega en `ORDER BY` de SQL**: la colación de PostgreSQL depende del
+  `lc_collate` de la base, así que la misma tabla proyectada en dos bases daría
+  dos nombres preferidos distintos. El orden de puntos de código no depende de
+  la configuración de nadie.
+- **No es emparejar nombres.** Ordenar no funde nada: las dos grafías empatadas
+  siguen siendo dos filas de `entidad_nombre` con su `veces`; sólo se elige cuál
+  se muestra.
 
 ## La guarda del lote vacío, y por qué no reutiliza la de `taxonomias`
 
-Si una proyección sobre un L1 que **sí tiene filas** produce cero
-entidades, es un error, no la orden de vaciar la dimensión. Y si produce
-cero entidades sobre un L1 vacío mientras la dimensión sostiene recuentos,
-también: aplicarlo pondría a cero todos los `veces` y devolvería un
-reparto de aspecto normal. En la unidad 4 una reconciliación devolvió
-`True` mientras **289 de los 291 registros vivos del día se enterraban con
-lápidas**; una sola palabra editada en una descripción bastaba.
+Si una proyección sobre un L1 que **sí tiene filas** produce cero entidades, es
+un error, no la orden de vaciar la dimensión. Y si produce cero sobre un L1
+vacío mientras la dimensión sostiene recuentos, también: aplicarlo pondría a
+cero todos los `veces` y devolvería un reparto de aspecto normal. En la unidad 4
+una reconciliación devolvió `True` mientras **289 de los 291 registros vivos del
+día se enterraban con lápidas**, y bastó una palabra editada en una descripción.
 
-`taxonomias.LoteVacio`/`LoteMenguado` son las hermanas de estas dos
-guardas, y aun así **no se reutilizan ni se heredan**. El motivo es
-estructural y está medido, no es de estilo: `boe_agent.db.taxonomias`
-importa `boe_agent.http.Cliente`, así que heredar de sus excepciones
-metería un cliente HTTP en el grafo de importación de la proyección --
-justo la propiedad que la restricción 4 de esta unidad convierte en
-estructural ("si el cliente no está en el ámbito, no se puede llamar").
-`tests/test_entidades.py::TestSinRedEstructural` fija las dos mitades: que
-este módulo no importa `taxonomias`, y que `taxonomias` sí arrastra un
-cliente -- para que el día que deje de hacerlo alguien vuelva a decidir
-esto en vez de heredar el argumento caducado.
+`taxonomias.LoteVacio`/`LoteMenguado` son las hermanas de estas dos guardas y
+aun así **no se reutilizan ni se heredan**, por un motivo estructural y medido:
+`db.taxonomias` importa `http.Cliente`, así que heredar de sus excepciones
+metería un cliente HTTP en el grafo de importación de la proyección -- justo la
+propiedad que la restricción 4 convierte en estructural ("si el cliente no está
+en el ámbito, no se puede llamar"). `TestSinRedEstructural` fija las dos
+mitades: que este módulo no importa `taxonomias`, y que `taxonomias` sí arrastra
+un cliente -- para que el día que deje de hacerlo alguien vuelva a decidir esto
+en vez de heredar el argumento caducado.
 
-Lo que sí se hereda es la doctrina, palabra por palabra: se cuentan
-**supervivientes, no llegadas** (un lote de tamaño normal cuyas claves no
-son las vigentes tumba la dimensión entera mientras el contador de filas
-dice que todo va bien), el umbral es una **proporción** de lo ya
-almacenado y no un suelo fijo, y **no hay bandera ni variable de entorno
-para saltárselo**.
+Lo que sí se hereda es la doctrina: se cuentan **supervivientes, no llegadas**
+(un lote de tamaño normal cuyas claves no son las vigentes tumba la dimensión
+entera mientras el contador de filas dice que todo va bien), el umbral es una
+**proporción** de lo ya almacenado y no un suelo fijo, y **no hay bandera ni
+variable de entorno para saltárselo**.
 
-**Y la guarda mide RECUENTOS, no cadenas distintas** (ronda de arreglo 1,
-C-1). La primera versión contaba una grafía como superviviente si estaba en
-el lote, sin mirar cuántas filas vigentes la llevaban: enterrando 1.792 de
-las 1.925 filas de `Q2866001G` y dejando viva una fila por grafía,
-`suma(veces)` caía un 93,1 % y la guarda no decía nada. Superviviente es
-ahora `min(veces_antes, veces_después)` -- lo que queda **de lo que
-había** --, así que el crecimiento no puede tapar una pérdida.
+**Y la guarda mide RECUENTOS, no cadenas distintas** (C-1). La primera versión
+contaba una grafía como superviviente si estaba en el lote, sin mirar cuántas
+filas vigentes la llevaban: enterrando 1.792 de las 1.925 filas de `Q2866001G` y
+dejando viva una fila por grafía, `suma(veces)` caía un 93,1 % y la guarda no
+decía nada. Superviviente es ahora `min(veces_antes, veces_después)` --lo que
+queda **de lo que había**-- así que el crecimiento no puede tapar una pérdida.
 
 La otra mitad de C-1 tiene su propia respuesta, distinta a propósito: una
 catástrofe concentrada en **una** entidad es pequeña vista desde la tabla
-entera, y un rechazo por entidad al mismo umbral es inusable porque el
-92,4 % de las entidades de un día real tienen una sola concesión. Se
-cuenta, se publica con su denominador y se avisa -- ver `EntidadHundida`.
+entera, y un rechazo por entidad al mismo umbral es inusable porque el 92,4 % de
+las entidades de un día real tienen una sola concesión. Se cuenta, se publica
+con su denominador y se avisa -- ver `EntidadHundida`.
 
 ## La frontera de errores: lo que esta proyección rechaza por fila
 
-`l1.py` tiene `cuarentena` para las filas que no puede escribir; aquí no
-hay tabla equivalente, y aun así hace falta la distinción, porque **esta
-proyección es de toda la tabla**: un fallo por una fila deja la dimensión
-entera sin poder construirse mientras esa fila siga vigente en L1. Una
-grafía que no cabe en el índice se aparta, se cuenta y se avisa
-(`GrafiaInretenible`), con el mismo criterio que `l1.Rechazo` -- *una fila
-inescribible es un hecho sobre esa fila, no sobre la ventana*. Sólo cuando
-una entidad se queda sin **ninguna** grafía escribible aborta, y entonces
-lo hace con nombre y dentro de `ErrorIngesta`
+`l1.py` tiene `cuarentena` para las filas que no puede escribir; aquí no hay
+tabla equivalente, y aun así hace falta la distinción, porque **esta proyección
+es de toda la tabla**: un fallo por una fila deja la dimensión entera sin poder
+construirse mientras esa fila siga vigente en L1. Una grafía que no cabe en el
+índice se aparta, se cuenta y se avisa (`GrafiaInretenible`), con el mismo
+criterio que `l1.Rechazo` -- *una fila inescribible es un hecho sobre esa fila,
+no sobre la ventana*. Sólo cuando una entidad se queda sin **ninguna** grafía
+escribible aborta, y entonces con nombre y dentro de `ErrorIngesta`
 (`EntidadSinGrafiaRetenible`).
 
 ## Nada de red, y nada de re-extraer NIF
 
-Ninguna función de este módulo recibe un `Cliente` ni importa
-`boe_agent.http`. **Lo que eso vale, con precisión, separando lo
-garantizado de lo meramente probable** (revisión de costuras, M-3; la
-redacción es suya):
+Ninguna función recibe un `Cliente` ni importa `boe_agent.http`. **Lo que eso
+vale, con precisión, separando lo garantizado de lo meramente probable** (M-3):
 
-*Lo garantizado:* la proyección **no construye ni recibe un cliente HTTP**
--- `test_ninguna_funcion_publica_declara_un_parametro_cliente` exige la
-lista exacta de parámetros de las funciones públicas, así que un parámetro
-de más rompe aunque se llame `sesion` o `descargador` --, no importa
-`taxonomias` (que sí arrastra un cliente, con su control positivo), y no
-llama a `connect` / `connect_ex` / `create_connection`.
+*Garantizado:* la proyección **no construye ni recibe un cliente HTTP** --
+`test_ninguna_funcion_publica_declara_un_parametro_cliente` exige la lista
+exacta de parámetros de las funciones públicas, así que un parámetro de más
+rompe aunque se llame `sesion` o `descargador`--, no importa `taxonomias` (que
+sí arrastra un cliente, con su control positivo), y no llama a `connect` /
+`connect_ex` / `create_connection`.
 
-*Lo meramente probable:* **cualquier otro transporte sobre los módulos que
-psycopg ya deja en el grafo -- `_socket.sendto`, `asyncio.open_connection`,
-un `AF_UNIX`, un descriptor heredado -- es invisible a las dos guardas.**
-Medido: un `sendto` UDP real dentro de `proyectar_entidades`, **sin
-ninguna sentencia `import`**, deja la tanda entera en verde. `socket`,
-`ssl`, `asyncio` y `urllib.parse` están en `sys.modules` en cuanto se
-importa este módulo, arrastrados por psycopg.
+*Meramente probable:* **cualquier otro transporte sobre los módulos que psycopg
+ya deja en el grafo --`_socket.sendto`, `asyncio.open_connection`, un `AF_UNIX`,
+un descriptor heredado-- es invisible a las dos guardas.** Medido: un `sendto`
+UDP real dentro de `proyectar_entidades`, **sin ninguna sentencia `import`**,
+deja la tanda entera en verde, porque `socket`, `ssl`, `asyncio` y
+`urllib.parse` están en `sys.modules` en cuanto se importa este módulo. No se
+entra en una carrera armamentística contra esa lista: se dice qué cubre cada
+guarda, porque una guarda que promete más de lo que da es peor que ninguna.
 
-No se entra en una carrera armamentística contra esa lista: se dice qué
-cubre cada guarda. Una guarda que promete más de lo que da es peor que
-ninguna, porque el siguiente no vuelve a mirarla. Tampoco importa `boe_agent.nif`, y eso también es
-deliberado: `concesion.nif_beneficiario` **ya es** el resultado de esa
-extracción (`0007`, apartado (c)), y volver a extraerlo aquí desde
-`beneficiario_raw` crearía la segunda copia de la lógica que
-`boe_agent.nif` existe para impedir. `forma_juridica` y `es_ute` son
-columnas generadas del esquema: este módulo no las calcula ni las escribe.
+Tampoco importa `dominio.nif`, y eso también es deliberado:
+`concesion.nif_beneficiario` **ya es** el resultado de esa extracción (`0007`,
+apartado (c)), y volver a extraerlo desde `beneficiario_raw` crearía la segunda
+copia de la lógica que ese módulo existe para impedir. `forma_juridica` y
+`es_ute` son columnas generadas del esquema: aquí no se calculan ni se escriben.
 
 ## La transacción es del llamante
 
 Como `l0.py`, `conteos.py` y `l1.py` -- y **no** como `taxonomias.py`, que
-comitea por dentro. Ninguna función de aquí hace `commit()` ni
-`rollback()`, ni siquiera cuando lanza: quien conduzca la proyección puede
-querer escribir otras cosas en la misma transacción, y una función que la
-cerrase por su cuenta se las llevaría por delante. Consecuencia que hay que
-tener delante, la misma que documentan `l1` y `conteos`: **si algo de aquí
-lanza después de haber tocado la base, la conexión queda en
-`InFailedSqlTransaction` hasta que el llamante haga `rollback()`**. Las
-dos guardas de lote corren **antes** de escribir nada, así que no dependen
-de que el llamante deshaga.
+comitea por dentro. Ninguna función de aquí hace `commit()` ni `rollback()`, ni
+siquiera cuando lanza: quien conduzca la proyección puede querer escribir otras
+cosas en la misma transacción. Consecuencia que hay que tener delante: **si algo
+de aquí lanza después de haber tocado la base, la conexión queda en
+`InFailedSqlTransaction` hasta que el llamante haga `rollback()`**. Las dos
+guardas de lote corren **antes** de escribir nada, así que no dependen de eso.
 
 ## El techo de memoria, dicho y no corregido
 
-`proyectar_entidades` carga en memoria el agregado de todo `concesion`
-vigente (una fila por entidad y grafía, no una por concesión) y todas las
-filas de `entidad_nombre`. Es el mismo techo que `l1.vigentes` ya tiene
-declarado para una ventana, a mayor escala. Se declara en vez de paginar
-porque el agregado es órdenes de magnitud menor que la tabla y porque
-paginar la resolución de claves -- que necesita ver todos los `id_persona`
-a la vez para decidir a qué entidad va cada uno -- exigiría dos pasadas y
-una tabla temporal; hoy nadie lo pide.
+`proyectar_entidades` carga en memoria el agregado de todo `concesion` vigente
+(una fila por entidad y grafía, no una por concesión) y todas las filas de
+`entidad_nombre`. Es el mismo techo que `l1.vigentes` ya declara para una
+ventana, a mayor escala. Se declara en vez de paginar porque el agregado es
+órdenes de magnitud menor que la tabla, y porque paginar la resolución de claves
+--que necesita ver todos los `id_persona` a la vez para decidir a qué entidad va
+cada uno-- exigiría dos pasadas y una tabla temporal; hoy nadie lo pide.
 """
 
 from __future__ import annotations
@@ -284,31 +262,28 @@ POBLACION_RECUENTOS = (
 )
 
 #: Los cuatro textos de arriba se comparan **literalmente** en
-#: `tests/test_entidades.py::TestLosNombresDePoblacionDicenLaVerdad`, igual
-#: que `tests/test_mascara.py` compara el patrón de la CHECK contra la
-#: constante. Es la única forma de comprobar que una cadena **dice la
-#: verdad**: la revisión midió que sustituir `POBLACION_CONCESIONES` por
-#: exactamente el denominador equivocado del incidente del «84,2 %»
-#: -- *"registros recibidos de la API el día entero"* -- dejaba la tanda
-#: entera en verde, porque los tests que la vigilaban afirmaban
-#: `isinstance(str)` y `.strip()`.
+#: `TestLosNombresDePoblacionDicenLaVerdad`, igual que `test_mascara.py` compara
+#: el patrón de la CHECK contra la constante. Es la única forma de comprobar que
+#: una cadena **dice la verdad**: medido, sustituir `POBLACION_CONCESIONES` por
+#: el denominador equivocado del incidente del «84,2 %» --*"registros recibidos
+#: de la API el día entero"*-- dejaba la tanda entera en verde, porque los tests
+#: que la vigilaban afirmaban `isinstance(str)` y `.strip()`.
 
 
 class DimensionVacia(ErrorIngesta):
     """La proyección produjo cero entidades y aplicarla vaciaría una
     dimensión que sostiene recuentos. No se escribe nada.
 
-    Es el cuarto invariante del proyecto ("un resultado vacío es un error,
-    no un dato") en la dimensión derivada, y la hermana de
-    `taxonomias.LoteVacio` y `l1.LoteVacio`. El daño concreto no es
-    teórico: aplicar un lote vacío pondría `veces = 0` en **todas** las
-    grafías, dejaría todo ranking de entidades a cero y devolvería un
-    reparto de aspecto perfectamente normal. En la unidad 4, la versión de
-    este mismo fallo enterró 289 de los 291 registros vivos de un día
-    mientras la reconciliación devolvía `True`.
+    Es el cuarto invariante del proyecto ("un resultado vacío es un error, no un
+    dato") en la dimensión derivada, hermana de `taxonomias.LoteVacio` y
+    `l1.LoteVacio`. El daño no es teórico: un lote vacío pondría `veces = 0` en
+    **todas** las grafías, dejaría todo ranking a cero y devolvería un reparto
+    de aspecto normal -- en la unidad 4 la versión de este mismo fallo enterró
+    289 de los 291 registros vivos de un día mientras la reconciliación devolvía
+    `True`.
 
-    Cubre las dos maneras de llegar ahí, y el mensaje las distingue porque
-    el arreglo es distinto:
+    Cubre las dos maneras de llegar ahí, y el mensaje las distingue porque el
+    arreglo es distinto:
 
     - **L1 tiene filas vigentes y no salió ninguna entidad.** Es un bug de
       este módulo o de la consulta: cada fila vigente de `concesion` trae
@@ -318,11 +293,10 @@ class DimensionVacia(ErrorIngesta):
       recuentos.** Es el caso de la unidad 4: algo enterró la tabla entera.
       La dimensión se deja intacta.
 
-    Lo que **no** es un error, y por eso la guarda no es "si el lote está
-    vacío, lanza": proyectar sobre una base recién migrada, donde no hay
-    nada que destruir. Eso devuelve un reparto a cero. Sin esa distinción,
-    la primera ejecución de todas no tendría camino de vuelta -- que es
-    exactamente lo que `l1.LoteVacio` documenta para su propio caso.
+    Lo que **no** es un error, y por eso la guarda no es "si el lote está vacío,
+    lanza": proyectar sobre una base recién migrada, donde no hay nada que
+    destruir. Eso devuelve un reparto a cero -- sin esa distinción, la primera
+    ejecución de todas no tendría camino de vuelta.
     """
 
 
@@ -330,30 +304,27 @@ class DimensionMenguada(ErrorIngesta):
     """La proyección conservaría menos grafías con recuento de las que
     `UMBRAL_MERMA` permite. No se escribe nada.
 
-    `DimensionVacia` sólo detecta el extremo. Una proyección que trae tres
-    de las 133 grafías de una entidad no está vacía, y aun así pone a cero
-    las otras 130 y devuelve un reparto de aspecto normal. Es el mismo
-    fallo visto en un punto intermedio, y tiene los mismos dos precedentes:
-    `taxonomias.LoteMenguado` y `l1.VentanaMenguada`.
+    `DimensionVacia` sólo detecta el extremo. Una proyección que trae tres de
+    las 133 grafías de una entidad no está vacía, y aun así pone a cero las
+    otras 130 y devuelve un reparto de aspecto normal: el mismo fallo en un
+    punto intermedio, con los mismos dos precedentes (`taxonomias.LoteMenguado`,
+    `l1.VentanaMenguada`).
 
-    **Cuenta supervivientes, no llegadas.** Contar lo que llega no dice
-    nada sobre lo que se conserva: un lote de 133 grafías nuevas para
-    entidades nuevas cumpliría cualquier comparación de tamaño y dejaría
-    las 133 anteriores a cero. Superviviente es una grafía que tenía
-    `veces > 0` y sigue teniéndolo -- mirando su clave **después** de las
-    promociones, para que una entidad que adquiere un NIF (y por tanto
-    cambia de clave) no cuente como pérdida.
+    **Cuenta supervivientes, no llegadas.** Contar lo que llega no dice nada
+    sobre lo que se conserva: un lote de 133 grafías nuevas para entidades
+    nuevas cumpliría cualquier comparación de tamaño y dejaría las 133
+    anteriores a cero. Superviviente es una grafía que tenía `veces > 0` y sigue
+    teniéndolo, mirando su clave **después** de las promociones, para que una
+    entidad que adquiere un NIF --y por tanto cambia de clave-- no cuente como
+    pérdida.
 
-    **Qué hacer si la desaparición es real.** Si BDNS retirase de verdad
-    casi todo, esta guarda lo rechazaría una y otra vez, y no hay bandera,
-    variable de entorno ni parámetro para saltársela: la ausencia de escape
-    es deliberada, porque el escape dejaría pasar también todos los
-    vaciados accidentales futuros. La salida es la misma que en sus dos
-    hermanas: comprobar contra la fuente que la desaparición es real,
-    dejar registrada la decisión donde este proyecto las registra, y
-    aplicarla como un cambio deliberado y revisado -- **no** bajando
-    `UMBRAL_MERMA` para que quepa un caso, que lo deja bajado para todos
-    los demás.
+    **Si la desaparición fuera real**, esta guarda la rechazaría una y otra vez
+    y no hay bandera ni variable de entorno para saltársela: el escape dejaría
+    pasar también todos los vaciados accidentales futuros. La salida es la de
+    sus dos hermanas: comprobar contra la fuente que es real, dejar registrada
+    la decisión donde este proyecto las registra, y aplicarla como un cambio
+    deliberado -- **no** bajando `UMBRAL_MERMA` para que quepa un caso, que lo
+    deja bajado para todos los demás.
     """
 
 
@@ -361,69 +332,63 @@ class IdPersonaNoPositivo(ErrorIngesta):
     """`concesion` vigente sostiene un `id_persona` que no es positivo. No
     se escribe nada.
 
-    Es la segunda mitad de C-1 de la revisión de costuras. La primera está
-    donde tiene que estar -- `concesion_id_persona_positivo` en `0007` y su
-    espejo en `l1._revisar_escribible`, que manda la fila a `cuarentena` --,
-    así que por el camino normal este valor ya no llega a L1. Esto cubre lo
-    que aquello no puede: **las filas que se escribieron antes de que esa
-    guarda existiera**. Sin esto, una de ellas mataba la proyección con una
-    `CheckViolation` cruda, fuera de `ErrorIngesta`, con la transacción rota
-    y de forma permanente -- toda pasada posterior abortaba igual, porque
-    esta proyección es de toda la tabla y no tiene ventana que aislar.
+    Segunda mitad de C-1. La primera está donde tiene que estar
+    --`concesion_id_persona_positivo` en `0007` y su espejo en
+    `l1._revisar_escribible`, que manda la fila a `cuarentena`-- así que por el
+    camino normal este valor ya no llega a L1. Esto cubre lo que aquello no
+    puede: **las filas escritas antes de que esa guarda existiera**. Sin esto,
+    una de ellas mataba la proyección con una `CheckViolation` cruda, fuera de
+    `ErrorIngesta`, con la transacción rota y de forma permanente -- toda pasada
+    posterior abortaba igual, porque esta proyección es de toda la tabla y no
+    tiene ventana que aislar.
 
-    Con esto el fallo sigue siendo permanente hasta que alguien arregle el
-    dato, y ésa es la diferencia que importa: es **nombrado, dentro de la
-    frontera de errores, antes de escribir nada y con la transacción del
-    llamante viva**, y el mensaje dice qué `id` de `concesion` hay que
-    mirar. Un fallo permanente y diagnosticable se arregla; uno permanente
-    y anónimo se abandona."""
+    El fallo sigue siendo permanente hasta que alguien arregle el dato, y ésa es
+    la diferencia que importa: es **nombrado, dentro de la frontera de errores,
+    antes de escribir nada y con la transacción del llamante viva**, y el
+    mensaje dice qué `id` mirar. Un fallo permanente y diagnosticable se
+    arregla; uno permanente y anónimo se abandona."""
 
 
 class DimensionIncoherente(ErrorIngesta):
     """Una restricción de `entidad` o `entidad_nombre` rechazó una fila que
     esta proyección intentó escribir.
 
-    Es la hermana de `l1.FilaIncoherente` y existe por el mismo motivo, con
-    la misma inversión deliberada: **describe un bug nuestro y aun así se
-    reetiqueta**. El contrato de todo lo demás del proyecto (`l1`,
-    `taxonomias`, `conteos`) es que un fallo esperado de ingesta llega como
-    `ErrorIngesta`; un llamante que capture `ErrorIngesta` no veía pasar
-    ninguno de los cuatro caminos que la revisión de costuras inventarió en
-    M-6, porque todos subían como excepción cruda de psycopg.
+    Hermana de `l1.FilaIncoherente` y por el mismo motivo, con la misma
+    inversión deliberada: **describe un bug nuestro y aun así se reetiqueta**.
+    El contrato del resto del proyecto es que un fallo esperado de ingesta llega
+    como `ErrorIngesta`, y un llamante que capturase `ErrorIngesta` no veía
+    pasar ninguno de los cuatro caminos que M-6 inventarió, porque todos subían
+    como excepción cruda de psycopg.
 
-    **Lo que esta clase NO arregla, y hay que decirlo**: la transacción del
-    llamante queda rota igual (`InFailedSqlTransaction`), porque el error
-    llega de la base después de haber escrito. Lo que cambia es que el
-    llamante puede **reconocerlo** y hacer `rollback()` en su manejador de
-    `ErrorIngesta` en vez de dejar subir una excepción que su contrato no
-    nombra. Es exactamente lo que hace `l1.FilaIncoherente`, y el
-    diagnóstico que aporta es el mismo: la restricción por su nombre."""
+    **Lo que NO arregla**: la transacción del llamante queda rota igual
+    (`InFailedSqlTransaction`), porque el error llega de la base después de
+    haber escrito. Lo que cambia es que el llamante puede **reconocerlo** y
+    hacer `rollback()` en su manejador de `ErrorIngesta` en vez de dejar subir
+    una excepción que su contrato no nombra. El diagnóstico que aporta es el
+    mismo que allí: la restricción por su nombre."""
 
 
 class EntidadSinGrafiaRetenible(ErrorIngesta):
     """Una entidad se queda sin ninguna grafía que el índice pueda guardar.
     No se escribe nada.
 
-    Es el extremo de `GrafiaInretenible`: mientras a la entidad le quede una
-    grafía escribible, la larga se rechaza y la proyección sigue (es el
-    trato de `l1.Rechazo`: *una fila inescribible es un hecho sobre esa
-    fila, no sobre la ventana*). Si no le queda ninguna, no hay
-    `nombre_preferido` que escribir -- la columna es NOT NULL y
-    `entidad_nombre_preferido_observado` exige que sea una grafía observada
-    --, así que la entidad no es escribible y sus concesiones se quedarían
-    sin fila en `entidad`. Eso rompería la referencia que sustituye a la
-    FOREIGN KEY de `01-model.md`, y prefiero un error con nombre y
-    `ErrorIngesta` antes que una entidad que desaparece en silencio.
+    El extremo de `GrafiaInretenible`: mientras a la entidad le quede una grafía
+    escribible, la larga se rechaza y la proyección sigue (el trato de
+    `l1.Rechazo`: *una fila inescribible es un hecho sobre esa fila, no sobre la
+    ventana*). Si no le queda ninguna, no hay `nombre_preferido` que escribir
+    --la columna es NOT NULL y `entidad_nombre_preferido_observado` exige que
+    sea una grafía observada-- así que la entidad no es escribible y sus
+    concesiones se quedarían sin fila en `entidad`, rompiendo la referencia que
+    sustituye a la FOREIGN KEY de `01-model.md`. Mejor un error con nombre que
+    una entidad que desaparece en silencio.
 
-    Se lanza **antes de escribir nada en la dimensión**, así que la
-    transacción del llamante sigue viva y `entidad`/`entidad_nombre` quedan
-    como estaban. El matiz de "nada" es de la revisión de costuras (m-7) y
-    es real: `_cribar_grafias_inretenibles` corre antes que las dos guardas
-    de lote y, cuando hay alguna grafía candidata, ejecuta un
-    `CREATE TEMP TABLE ... ON COMMIT DROP`. Es DDL dentro de la transacción
-    del llamante -- transaccional, invisible fuera de la sesión y retirada
-    en el `COMMIT` --, pero es una escritura, y decirlo es más barato que
-    que alguien la descubra depurando."""
+    Se lanza **antes de escribir nada en la dimensión**, así que la transacción
+    del llamante sigue viva. El matiz de "nada" es real (m-7):
+    `_cribar_grafias_inretenibles` corre antes que las dos guardas de lote y,
+    cuando hay alguna grafía candidata, ejecuta un
+    `CREATE TEMP TABLE ... ON COMMIT DROP` -- DDL transaccional, invisible fuera
+    de la sesión y retirada en el `COMMIT`, pero escritura al fin, y decirlo es
+    más barato que que alguien la descubra depurando."""
 
 
 class GrafiaInretenible(UserWarning):
@@ -435,12 +400,12 @@ class GrafiaInretenible(UserWarning):
     dicho el techo y elige **no** poner límite de longitud a la columna,
     porque inventar un número que la fuente no da sería fabricar un dato.
 
-    Lo que la revisión midió es que el daño era mucho mayor que «se pierde
-    esa grafía»: el `ProgramLimitExceeded` subía **fuera de `ErrorIngesta`**,
-    con la transacción del llamante rota, y como esta proyección es de toda
-    la tabla y no tiene ventana ni cuarentena, **toda la dimensión** dejaba
-    de poder construirse mientras esa fila siguiera vigente en L1. Un
-    beneficiario con un nombre largo bloqueaba el proyecto entero.
+    Lo que se midió es que el daño era mucho mayor que «se pierde esa grafía»:
+    el `ProgramLimitExceeded` subía **fuera de `ErrorIngesta`** con la
+    transacción del llamante rota, y como esta proyección es de toda la tabla y
+    no tiene ventana ni cuarentena, **toda la dimensión** dejaba de poder
+    construirse mientras esa fila siguiera vigente en L1. Un beneficiario con un
+    nombre largo bloqueaba el proyecto entero.
 
     Quien decide si cabe es **la base y no una constante**: PostgreSQL
     comprime antes de medir, así que 4.000 caracteres repetitivos caben y
@@ -453,17 +418,14 @@ class EntidadHundida(UserWarning):
     rechaza.
 
     **Por qué no rechaza, y está medido.** `DimensionMenguada` mira la tabla
-    entera, así que una catástrofe concentrada en una sola entidad -- que es
-    lo único que importa para un ranking de entidades, que es para lo que
-    existe esta dimensión -- puede ser pequeña vista desde arriba: la
-    revisión midió un −92,7 % de `Q2866001G` que es sólo un −38,4 % de la
-    tabla. Pero un rechazo **por entidad** al mismo umbral es inusable:
-    sobre `organizaciones_2025-11-20.json`, **2.068 de las 2.238 entidades
-    (92,4 %) tienen una sola concesión**, así que retirar un solo registro
-    de cualquiera de ellas es una pérdida del 100 % de esa entidad y
-    tumbaría la proyección entera -- sin bandera para saltárselo, que es
-    justamente el daño permanente que la propia revisión llama irrecuperable
-    en otro sitio.
+    entera, así que una catástrofe concentrada en una sola entidad --lo único
+    que importa para un ranking, que es para lo que existe esta dimensión--
+    puede ser pequeña vista desde arriba: medido, un −92,7 % de `Q2866001G` es
+    sólo un −38,4 % de la tabla. Pero un rechazo **por entidad** al mismo umbral
+    es inusable: sobre `organizaciones_2025-11-20.json`, **2.068 de las 2.238
+    entidades (92,4 %) tienen una sola concesión**, así que retirar un registro
+    de cualquiera es una pérdida del 100 % de esa entidad y tumbaría la
+    proyección entera, sin bandera para saltárselo.
 
     Así que las dos magnitudes se tratan distinto y a propósito: la global
     **rechaza** (es la hermana de `taxonomias.LoteMenguado` y
@@ -624,16 +586,15 @@ def _agregado_de_l1(conn: psycopg.Connection) -> list[tuple]:
     magnitud menos filas que `concesion`.
 
     **Trae el dinero porque es UNA SOLA SENTENCIA, y por tanto una sola
-    instantánea** (revisión de costuras, M-1). `conectar()` no fija nivel de
-    aislamiento, así que la conexión está en `READ COMMITTED` y **cada
-    sentencia toma su propia instantánea**. Con las cifras repartidas entre
-    cuatro lecturas de `concesion`, un `ResultadoEntidades` llegó a publicar
-    `concesiones_vigentes=8` junto a `cuota_no_atribuidos=41/48`: seis
-    cifras de las que **no hubo ningún instante en que todas fueran
-    ciertas a la vez**, y la pasada devolvía éxito. Publicar eso es
-    exactamente lo que `_constraints.md` 6 existe para impedir -- el
-    denominador está para que la cifra sea comprobable, y uno de otra
-    instantánea la hace incomprobable sin que nada se ponga rojo.
+    instantánea** (M-1). `conectar()` no fija nivel de aislamiento, así que la
+    conexión está en `READ COMMITTED` y **cada sentencia toma su propia
+    instantánea**. Con las cifras repartidas entre cuatro lecturas de
+    `concesion`, un `ResultadoEntidades` llegó a publicar
+    `concesiones_vigentes=8` junto a `cuota_no_atribuidos=41/48`: seis cifras de
+    las que **no hubo ningún instante en que todas fueran ciertas a la vez**, y
+    la pasada devolvía éxito. El denominador está para que la cifra sea
+    comprobable, y uno de otra instantánea la hace incomprobable sin que nada se
+    ponga rojo.
 
     Ahora `concesiones_vigentes` y las dos cuotas sobre `concesion` salen
     **de estas filas**, no de tres consultas más. Las funciones públicas
@@ -771,37 +732,32 @@ def _un_solo_dueno_por_id_persona(entidades: dict[str, _Entidad]) -> None:
     """La invariante, en un solo sitio: **ningún `id_persona` se reclama
     dos veces en un lote**.
 
-    C-2 de la revisión de costuras, y el hallazgo tiene su propia lección.
-    El arreglo del Crítico anterior (no promover contra una clave ocupada)
-    devolvía a la entidad del lote el `id_persona` **almacenado**, sin
-    comprobar que ninguna otra entidad de ese mismo lote ya lo reclamaba.
-    Cuando dos derivas se cruzaban sobre el mismo par, `_upsert_entidades`
-    chocaba contra `entidad_id_persona_unico` con una `UniqueViolation`
-    cruda, permanente y **después de haber escrito** -- que es justo lo que
-    D-5 del PLAN prohíbe: *«advertencia de deriva, no aborto»*.
+    C-2, y el hallazgo tiene su lección. El arreglo del Crítico anterior (no
+    promover contra una clave ocupada) devolvía a la entidad del lote el
+    `id_persona` **almacenado**, sin comprobar que ninguna otra entidad del mismo
+    lote ya lo reclamaba: cuando dos derivas se cruzaban sobre el mismo par,
+    `_upsert_entidades` chocaba contra `entidad_id_persona_unico` con una
+    `UniqueViolation` cruda, permanente y **después de haber escrito** -- justo
+    lo que D-5 del PLAN prohíbe (*«advertencia de deriva, no aborto»*).
 
-    Cerrar un Crítico abriendo a su hermano es lo que pasa cuando el
-    arreglo toca una invariante compartida y la invariante no vive en
-    ningún sitio. Ahora vive aquí, corre **siempre** -- no sólo en el
-    camino que la rompió -- y hay un test que la afirma como invariante y
-    no como síntoma.
+    Cerrar un Crítico abriendo a su hermano es lo que pasa cuando el arreglo
+    toca una invariante compartida y la invariante no vive en ningún sitio. Ahora
+    vive aquí, corre **siempre** --no sólo en el camino que la rompió-- y hay un
+    test que la afirma como invariante y no como síntoma.
 
-    **Quién gana el empate: la clave menor en orden de puntos de código.**
-    Determinista, que es lo que exige que la dimensión sea recomputable.
+    **Gana el empate la clave menor en orden de puntos de código**, que es lo
+    determinista y lo que exige que la dimensión sea recomputable. Esa regla
+    sola protege lo único que había que proteger: una entidad `idp:N` **no
+    puede** ceder su `id_persona` --es parte de su clave generada, y quitárselo
+    la dejaría inescribible-- y no hace falta ninguna excepción para ella,
+    porque `'idp:' < 'nif:'` y los dos prefijos son los únicos que `0008` puede
+    producir.
 
-    Y esa regla sola ya protege lo único que había que proteger: una
-    entidad `idp:N` **no puede** ceder su `id_persona` -- es parte de su
-    clave generada, y quitárselo la dejaría inescribible --, y no hace
-    falta ninguna excepción para ella porque `'idp:' < 'nif:'` en orden de
-    puntos de código, así que un `idp:` siempre gana a un `nif:`. Los dos
-    prefijos son los dos únicos que `0008` puede producir.
-
-    *(La primera versión de este arreglo llevaba esa excepción escrita
-    aparte. Una mutación que la borraba dejó la tanda entera en verde: era
-    **código muerto**, porque `sorted` ya hacía lo mismo. Se quita en vez de
-    taparla con un test que la fingiera alcanzable, y lo que se fija es el
-    hecho del que depende -- el orden de los dos prefijos --, que es lo que
-    se rompería si alguien los cambiara.)*"""
+    *(La primera versión llevaba esa excepción escrita aparte. Una mutación que
+    la borraba dejó la tanda en verde: era **código muerto**, porque `sorted` ya
+    hacía lo mismo. Se quita en vez de taparla con un test que la fingiera
+    alcanzable, y lo que se fija es el hecho del que depende: el orden de los dos
+    prefijos.)*"""
     duenyo: dict[int, str] = {}
     for clave, entidad in sorted(entidades.items()):
         id_persona = entidad.id_persona
@@ -937,22 +893,20 @@ def _cribar_grafias_inretenibles(
     """Aparta las grafías que `entidad_nombre_grano` no puede guardar.
     Devuelve cuántas.
 
-    **Quien decide si cabe es la base, no una constante**, y eso es la
-    decisión de este arreglo. Un tope estático de bytes rechazaría grafías
-    que la base sí puede guardar -- PostgreSQL comprime el dato antes de
-    medir la tupla del índice, así que `'A' * 4000` cabe y 4.000 caracteres
-    de ruido no --, y perder una grafía que cabe es lo único que esta tabla
-    no puede permitirse (`0008`). `LIMITE_SEGURO_GRAFIA_BYTES` no decide
-    nada: sólo dice **a quién hay que preguntar**, para que una población
-    normal no pague una sola consulta de más (medido: el `beneficiario_raw`
-    más largo de las tres fixturas son 136 bytes, así que el camino normal
-    ni crea la tabla temporal).
+    **Quien decide si cabe es la base, no una constante.** Un tope estático de
+    bytes rechazaría grafías que la base sí puede guardar --PostgreSQL comprime
+    el dato antes de medir la tupla del índice, así que `'A' * 4000` cabe y
+    4.000 caracteres de ruido no-- y perder una grafía que cabe es lo único que
+    esta tabla no puede permitirse (`0008`). `LIMITE_SEGURO_GRAFIA_BYTES` no
+    decide nada: sólo dice **a quién hay que preguntar**, para que una población
+    normal no pague una consulta de más (medido: el `beneficiario_raw` más largo
+    de las tres fixturas son 136 bytes, así que el camino normal ni crea la
+    tabla temporal).
 
     La pregunta se hace contra una tabla **temporal** con el mismo índice y
-    dentro de un SAVEPOINT: la fila de prueba nunca llega a existir, y un
-    fallo no rompe la transacción del llamante. No se pregunta contra
-    `entidad_nombre` porque su FOREIGN KEY es inmediata y la entidad puede
-    no existir todavía -- y en una primera pasada no existe ninguna.
+    dentro de un SAVEPOINT: la fila de prueba nunca llega a existir y un fallo no
+    rompe la transacción del llamante. No se pregunta contra `entidad_nombre`
+    porque su FOREIGN KEY es inmediata y la entidad puede no existir todavía.
 
     Se hace **antes de las guardas y antes de escribir nada**: una grafía
     apartada no puede ser `nombre_preferido`, y la entidad que se quede sin
@@ -1314,7 +1268,7 @@ def cuota_de_nif_sin_forma_juridica(conn: psycopg.Connection) -> Cuota:
     Se escribe como `nif IS NOT NULL AND forma_juridica IS NULL` **contra
     la columna generada**, sin pasar por ningún predicado de Python. Ésa es
     justo la razón por la que `0008` puso el asidero en el esquema: no
-    depende de qué reconozca `boe_agent.nif` -- un `K12345678` con carácter
+    depende de qué reconozca `boe_agent.dominio.nif` -- un `K12345678` con carácter
     de verificación numérico no tiene forma de K/L/M según el RGAT y el
     predicado dice `False`, pero `K` no está entre las diecisiete letras de
     la Orden EHA/451/2008 y la columna le da NULL igual, así que entra en

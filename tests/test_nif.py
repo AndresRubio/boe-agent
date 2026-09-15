@@ -1,4 +1,4 @@
-"""Tests de `boe_agent.nif`: la única definición de NIF español del
+"""Tests de `boe_agent.dominio.nif`: la única definición de NIF español del
 proyecto -- las tres formas, su extracción, y las dos derivadas objetivas
 que `postproceso/01-derivadas.md` pide (`forma_juridica`, `es_ute`).
 
@@ -12,17 +12,17 @@ todavía:
 - `TestElPatronDeLaMigracionNoSeMueveSinElCodigo`: **la tanda que la
   tarea 1 dejó abierta a propósito**. Su docstring decía que no podía
   existir todavía porque esa tarea no creaba ninguna migración y no había
-  ningún patrón SQL contra el que contrastar `boe_agent.nif` -- inventar
+  ningún patrón SQL contra el que contrastar `boe_agent.dominio.nif` -- inventar
   un equivalente sin nada real que comparar habría sido la guarda
   satisfecha sin la propiedad detrás. `migraciones/0008_entidades.sql`
   es esa migración: su `entidad_nif_es_una_forma_publicada` lleva los
   tres patrones literales, y aquí se comparan contra `DNI`/`NIE`/`CIF`
   leyendo el fichero como texto. Dejarlo sin cerrar habría reabierto el
-  hueco exacto del que nació `boe_agent.mascara`: una CHECK y su
+  hueco exacto del que nació `boe_agent.dominio.mascara`: una CHECK y su
   constante que se separan el día que alguien toca una de las dos.
 - `TestConcesionesImportaExtraerNif`: identidad de objeto (`is`), no
   comportamiento -- `boe_agent.parseo.concesiones` tiene que compartir el
-  mismo objeto función que `boe_agent.nif`, no una copia que hoy calcula
+  mismo objeto función que `boe_agent.dominio.nif`, no una copia que hoy calcula
   lo mismo. Hoy sólo hay un importador (la propia unidad 5 es la razón de
   ser de esta consolidación: la proyección de entidades, en una tarea
   futura, sería el segundo), pero la propiedad que se vigila es la misma
@@ -41,8 +41,8 @@ probado, uniforme entre `forma_juridica`/`es_ute`/`tiene_forma_de_persona_fisica
 
 import pytest
 
-from boe_agent import nif
-from boe_agent.nif import es_ute, extraer_nif, forma_juridica, tiene_forma_de_persona_fisica
+from boe_agent.dominio import nif
+from boe_agent.dominio.nif import es_ute, extraer_nif, forma_juridica, tiene_forma_de_persona_fisica
 from migracion_texto import (
     literales_de_columna_generada,
     literales_de_constraint,
@@ -61,7 +61,7 @@ class TestExtraerNif:
         # El brief prohíbe validar el dígito/letra de control: un NIF mal
         # calculado sigue siendo la clave que publicó la fuente, y
         # rechazarlo perdería el gasto (ver el docstring de `DNI`/`NIE`/`CIF`
-        # en `boe_agent.nif`).
+        # en `boe_agent.dominio.nif`).
         #
         # Ronda de arreglo 1, M-1: la versión original de este test usaba
         # "12345678Z", y esa letra de control es la CORRECTA -- el
@@ -140,7 +140,7 @@ class TestFormaJuridica:
     forma_juridica IS NULL`. Con la versión de Python, esa cuenta habría
     publicado un cero donde hay gente.
 
-    Se elige la definición del esquema, y `boe_agent.nif` pasa a ser su
+    Se elige la definición del esquema, y `boe_agent.dominio.nif` pasa a ser su
     dueño: `LETRAS_DE_PERSONA_JURIDICA` se escribe **una vez**, y
     `TestLasDiecisieteLetrasDeLaOrdenSeEscribenUnaSolaVez` comprueba
     contra el texto de la migración que la copia de SQL no se ha movido."""
@@ -247,7 +247,7 @@ class TestTieneFormaDePersonaFisica:
 
     Ronda de arreglo 1, M-2: además de DNI y NIE, cubre K/L/M -- los tres
     prefijos que la normativa española (Real Decreto 1065/2007, RGAT,
-    artículos 19.2 y 20.2, citados en `boe_agent.nif` junto a las
+    artículos 19.2 y 20.2, citados en `boe_agent.dominio.nif` junto a las
     constantes `K`/`L`/`M`) reserva a personas físicas fuera de DNI/NIE, y
     que la clase de caracteres de `CIF` (`[A-HJ-NP-SUVW]`, que incluye el
     rango `J-N`) aceptaba de buena fe como si fueran una organización."""
@@ -336,7 +336,7 @@ class TestUnKLMMalformadoNoPasaPorOrganizacion:
 
     `K12345678`, `L00000000` y `M99999999` son los tres valores donde
     `construccion/unidad-5` y `u5/fixturas` decían cosas distintas:
-    *organización* para el predicado de `boe_agent.nif` (su control es
+    *organización* para el predicado de `boe_agent.dominio.nif` (su control es
     numérico, así que no emparejan `K`/`L`/`M`, que exigen control
     alfabético según el RGAT) y *sospechoso* para la guarda de fixturas
     (que mira sólo el prefijo). `extraer_nif` los produce de verdad -- los
@@ -378,7 +378,7 @@ class TestElAnclaFinalEsLaDePosixYNoLaDePython:
     r"""**Integración, I-2/I-7.** En Python `$` empareja al final de la
     cadena **o justo antes de un salto de línea final**; el `$` de POSIX
     que usa el `~` de PostgreSQL, no. Con los tres patrones terminados en
-    `$`, `boe_agent.nif` aceptaba `'Q2866001G\n'` y
+    `$`, `boe_agent.dominio.nif` aceptaba `'Q2866001G\n'` y
     `entidad_nif_es_una_forma_publicada` lo rechazaba: una divergencia
     entre "la única definición de NIF del proyecto" y el esquema que dice
     espejarla, que es **la forma exacta del peor Crítico de la unidad 4**
@@ -462,7 +462,7 @@ class TestElPatronDeLaMigracionNoSeMueveSinElCodigo:
 
     `migraciones/0008_entidades.sql` dice, en el comentario de
     `entidad_nif_es_una_forma_publicada`, que sus tres patrones son
-    "literalmente los tres patrones de `boe_agent.nif`". Esta clase lo
+    "literalmente los tres patrones de `boe_agent.dominio.nif`". Esta clase lo
     comprueba en vez de creérselo: lee el `.sql` como texto y compara.
     Una migración aplicada no se puede editar -- el runner verifica su
     checksum -- pero nada impide que la siguiente ensanche o estreche uno
@@ -482,7 +482,7 @@ class TestElPatronDeLaMigracionNoSeMueveSinElCodigo:
     él la guarda se podía satisfacer con un comentario: retirar la forma
     de DNI de la CHECK y dejarla **citada** un par de líneas más abajo
     dejaba los dos tests en verde. Es literalmente el defecto que
-    `boe_agent.mascara` existe para no repetir, y estaba escrito en el
+    `boe_agent.dominio.mascara` existe para no repetir, y estaba escrito en el
     mismo commit que su arreglo en el fichero de al lado.
 
     **Ronda de arreglo 1 (M1)**: y esto sigue sin ser suficiente por sí
@@ -503,7 +503,7 @@ class TestElPatronDeLaMigracionNoSeMueveSinElCodigo:
         sql = _sql_de_la_migracion_de_nif()
         patrones = literales_de_constraint(sql, _CONSTRAINT_DE_NIF)
         assert set(patrones) == {nif.CIF.pattern, nif.DNI.pattern, nif.NIE.pattern}, (
-            f"{_CONSTRAINT_DE_NIF} lleva {patrones}, pero boe_agent.nif define "
+            f"{_CONSTRAINT_DE_NIF} lleva {patrones}, pero boe_agent.dominio.nif define "
             f"CIF={nif.CIF.pattern!r}, DNI={nif.DNI.pattern!r}, "
             f"NIE={nif.NIE.pattern!r}: el esquema y la única definición de NIF "
             f"del proyecto ya no coinciden"
@@ -511,7 +511,7 @@ class TestElPatronDeLaMigracionNoSeMueveSinElCodigo:
 
     def test_las_diecisiete_letras_de_la_orden_se_escriben_una_sola_vez(self):
         """**Integración, I-1.** La misma verdad estaba escrita dos veces
-        -- `boe_agent.nif.forma_juridica` devolvía `nif[0]` siempre, y la
+        -- `boe_agent.dominio.nif.forma_juridica` devolvía `nif[0]` siempre, y la
         columna generada `entidad.forma_juridica` devuelve NULL fuera de
         las diecisiete letras de la Orden EHA/451/2008 -- y las dos copias
         **ya discrepaban**: `forma_juridica("K1234567A")` daba `"K"` en
@@ -533,7 +533,7 @@ class TestElPatronDeLaMigracionNoSeMueveSinElCodigo:
         letras = literales_de_columna_generada(sql, "forma_juridica")
         assert set(letras) == set(nif.LETRAS_DE_PERSONA_JURIDICA), (
             f"la columna generada entidad.forma_juridica lleva "
-            f"{sorted(set(letras))}, pero boe_agent.nif define "
+            f"{sorted(set(letras))}, pero boe_agent.dominio.nif define "
             f"LETRAS_DE_PERSONA_JURIDICA="
             f"{sorted(nif.LETRAS_DE_PERSONA_JURIDICA)}: el esquema y la única "
             f"definición de forma jurídica del proyecto ya no coinciden"

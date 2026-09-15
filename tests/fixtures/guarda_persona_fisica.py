@@ -53,14 +53,14 @@ los K/L/M están cubiertos por los dos cortes entre los dos, no hay ninguna
 cuota que se escape por aquí.
 
 **Corregido en la integración (I-3/I-4).** Aquí se decía que
-`boe_agent.nif.tiene_forma_de_persona_fisica` «sólo empareja DNI y NIE» y
+`boe_agent.dominio.nif.tiene_forma_de_persona_fisica` «sólo empareja DNI y NIE» y
 que el día que `src/` se ensanchara a K/L/M este corte «pasará a ser
 redundante». Lo primero dejó de ser cierto al fusionarse las ramas: ese
 predicado reconoce K/L/M desde la ronda de arreglo 1 de la tarea 1. **Y lo
 segundo no llegó a cumplirse**: la absorción no es completa, y la parte que
 queda es deliberada.
 
-`boe_agent.nif` sigue al RGAT — el carácter de verificación de un K/L/M es
+`boe_agent.dominio.nif` sigue al RGAT — el carácter de verificación de un K/L/M es
 **alfabético** —, así que `K12345678` (control numérico) no tiene forma de
 K/L/M para el predicado: es una cadena malformada que la expresión de CIF
 acepta de buena fe. Este corte lo marca igual, por prefijo, y así tiene que
@@ -139,8 +139,8 @@ import hashlib
 import re
 from typing import NamedTuple
 
-from boe_agent.mascara import contiene_mascara
-from boe_agent.nif import extraer_nif, tiene_forma_de_persona_fisica
+from boe_agent.dominio.mascara import contiene_mascara
+from boe_agent.dominio.nif import extraer_nif, tiene_forma_de_persona_fisica
 
 #: Letras iniciales de NIF que la AEAT asigna a **personas físicas** y que
 #: la expresión de CIF del proyecto acepta. Ver el corte 2.
@@ -342,7 +342,7 @@ def revisar(registros: list[dict]) -> list[Sospecha]:
         nif = extraer_nif(beneficiario)
         if nif is not None:
             # Corte 2. Se afirma la propiedad, no la rama. Integración,
-            # I-3: `boe_agent.nif` ya reconoce K/L/M, y la absorción que
+            # I-3: `boe_agent.dominio.nif` ya reconoce K/L/M, y la absorción que
             # este comentario prometía **no fue completa** -- la segunda
             # condición sigue siendo la única que atrapa un K/L/M con
             # carácter de verificación numérico (`K12345678`), que para el
@@ -368,7 +368,7 @@ def revisar(registros: list[dict]) -> list[Sospecha]:
         token_adjudicado, huella_adjudicada, _justificacion = adjudicada
         # `split()[:1]` y no `split()[0]`: sobre un `beneficiario` vacío o
         # de sólo espacios, el segundo lanza `IndexError` -- exactamente el
-        # que `boe_agent.nif.extraer_nif` documenta haber dejado de lanzar a
+        # que `boe_agent.dominio.nif.extraer_nif` documenta haber dejado de lanzar a
         # propósito, "un detalle de `.split()`, no una decisión de dominio".
         # Reintroducirlo aquí era peor que allí: sube por encima de
         # `capturar_unidad_5._guarda`, se lleva el mensaje "NO BAJES LA

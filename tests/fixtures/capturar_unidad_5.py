@@ -250,7 +250,7 @@ def _adelgazar_f1(registros: list[dict]) -> tuple[list[dict], str, int]:
 
 
 def construir(crudo: Path) -> None:
-    from boe_agent.nif import es_ute, extraer_nif
+    from boe_agent.dominio.nif import es_ute, extraer_nif
 
     capturado = date.today().isoformat()
 

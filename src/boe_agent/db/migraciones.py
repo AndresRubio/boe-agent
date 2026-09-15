@@ -13,17 +13,14 @@ import psycopg
 
 from boe_agent.errores import ErrorIngesta
 
-#: El directorio `migraciones/` de este repositorio, calculado una sola vez
-#: y en un solo sitio: antes se recomponía por separado en taxonomias.py y
-#: en dos ficheros de test, tres definiciones de la misma ruta que podían
-#: divergir sin que nada lo notase.
+#: El directorio `migraciones/`, calculado una sola vez y en un solo sitio:
+#: antes se recomponía en `taxonomias.py` y en dos ficheros de test, tres
+#: definiciones de la misma ruta libres de divergir.
 #:
-#: src/boe_agent/db/migraciones.py -> db -> boe_agent -> src -> raíz del repo.
-#: Depende, pues, del layout del repositorio: si algún día el paquete se
-#: instalara (site-packages), esta ruta no existiría. Eso no rompe a
-#: `aplicar`, que recibe el directorio como argumento precisamente para no
-#: depender de esta constante; solo dejaría de servir como valor por
-#: defecto y habría que pasarle uno explícito.
+#: `db/migraciones.py` -> db -> boe_agent -> src -> raíz, así que depende del
+#: layout del repositorio y no existiría con el paquete instalado. No rompe a
+#: `aplicar`, que recibe el directorio como argumento justo para no depender de
+#: esta constante; sólo dejaría de servir como valor por defecto.
 DIRECTORIO_POR_DEFECTO = Path(__file__).resolve().parents[3] / "migraciones"
 
 
@@ -43,45 +40,35 @@ def exigir_tablas(conn: psycopg.Connection, tablas: Sequence[str]) -> None:
     """Comprueba que `tablas` existen. **No las crea, ni las repara, ni
     escribe nada.**
 
-    Existe por el candidato #44 de este proyecto: `barrido._main` llamaba a
-    `aplicar(conn, DIRECTORIO_POR_DEFECTO)` **antes** de mirar qué modo le
-    habían pedido, así que el modo `--completitud` -- que se anuncia, con
-    razón, como "contesta por el rango sin barrer nada y con cero
-    peticiones a BDNS" -- aplicaba de camino todas las migraciones
-    pendientes y congelaba sus checksums para siempre. Las dos seguridades
-    anunciadas eran ciertas y tapaban la acción más irreversible del
-    proyecto.
+    Existe por el candidato #44: `barrido._main` llamaba a `aplicar` **antes**
+    de mirar qué modo le habían pedido, así que `--completitud` --que se
+    anuncia, con razón, como "contesta sin barrer nada y con cero peticiones"--
+    aplicaba de camino todas las migraciones pendientes y congelaba sus
+    checksums para siempre. Las dos seguridades anunciadas eran ciertas y
+    tapaban la acción más irreversible del proyecto.
 
-    Un modo de sólo lectura que se encuentra la base a medias tiene
-    exactamente dos salidas honestas: contestar sobre lo que hay, o decir
-    qué le falta y parar. Fabricar el esquema para poder contestar "no hay
-    nada" es la tercera, y es la que convierte una pregunta en un cambio
-    irreversible.
+    Un modo de sólo lectura que encuentra la base a medias tiene dos salidas
+    honestas: contestar sobre lo que hay, o decir qué falta y parar. Fabricar
+    el esquema para poder contestar "no hay nada" es la tercera.
 
-    **Se comprueban todas las tablas que el camino PUEDE necesitar, no las
-    que necesita en el caso que se dé hoy.** Es la cara 4 del defecto de la
-    casa -- una rama a la que no llega población lo pasa todo sin
-    existir --: `completitud_del_rango` sólo le pregunta a L0 por los días
-    que el libro da por traídos, así que sobre un libro vacío no toca
-    `l0_paginas` ni una vez, y una comprobación que sólo mirase
-    `conteos_dia` pasaría en verde sobre la base vacía para caerse con un
-    `UndefinedTable` crudo el día que el libro tenga filas.
+    **Se comprueban todas las tablas que el camino PUEDE necesitar, no las que
+    necesita hoy** -- una rama a la que no llega población lo pasa todo sin
+    existir. `completitud_del_rango` sólo pregunta a L0 por los días que el
+    libro da por traídos, así que sobre un libro vacío no toca `l0_paginas` ni
+    una vez: una comprobación que sólo mirase `conteos_dia` pasaría en verde
+    sobre la base vacía para caerse con un `UndefinedTable` el día que el libro
+    tenga filas.
 
-    **El grano es la tabla, y eso se dice en vez de insinuarse.** Un
-    esquema a medio migrar -- la tabla puesta por `0004` pero sin la
-    columna que le añade `0005` -- pasa esta comprobación y falla después,
-    en el `SELECT`, con un `UndefinedColumn`. No es un agujero en la
-    propiedad que esta función defiende: un `SELECT` que falla no escribe
-    nada, y el modo sigue siendo de sólo lectura. Es un mensaje peor, y
-    consta aquí en vez de quedar como una promesa de más alcance del que
-    tiene.
+    **El grano es la tabla**, y se dice en vez de insinuarse: un esquema a
+    medio migrar --la tabla de `0004` sin la columna que le añade `0005`--
+    pasa aquí y falla luego en el `SELECT` con `UndefinedColumn`. No es un
+    agujero en la propiedad defendida (un `SELECT` que falla no escribe nada);
+    es un mensaje peor.
 
-    `to_regclass` devuelve NULL en vez de lanzar cuando el nombre no
-    existe, que es justo lo que hace falta aquí: preguntar por una tabla
-    ausente no puede ser un error de SQL, tiene que ser un dato.
+    `to_regclass` devuelve NULL en vez de lanzar cuando el nombre no existe:
+    preguntar por una tabla ausente tiene que ser un dato, no un error de SQL.
 
-    **La transacción es del llamante** (restricción 9): esta función lee y
-    no cierra nada, igual que `l0.cobertura`.
+    **La transacción es del llamante** (restricción 9), igual que `l0.cobertura`.
     """
     if not tablas:
         raise ValueError(
@@ -154,12 +141,10 @@ def aplicar(conn: psycopg.Connection, directorio: Path | str) -> list[str]:
     aplicadas = _aplicadas(conn)
 
     # Antes de aplicar nada, lo ya aplicado debe seguir coincidiendo con el
-    # fichero en disco. Un fichero editado tras aplicarse, o desaparecido, es
-    # una corrupción: se aborta sin tocar la base de datos. _aplicadas() ya
-    # dejó una transacción de solo lectura abierta (autocommit=False abre una
-    # implícita en el primer SELECT); si se lanza desde aquí sin rollback, la
-    # conexión queda idle-in-transaction en vez de limpia, igual que el bucle
-    # de aplicación de abajo necesita su propio rollback ante un fallo.
+    # fichero en disco: editado o desaparecido es corrupción, y se aborta sin
+    # tocar la base. `_aplicadas()` ya dejó abierta una transacción de sólo
+    # lectura (autocommit=False abre una implícita en el primer SELECT), así
+    # que lanzar sin rollback dejaría la conexión idle-in-transaction.
     try:
         for version, checksum_guardado in aplicadas.items():
             fichero = ficheros_por_version.get(version)
@@ -172,9 +157,8 @@ def aplicar(conn: psycopg.Connection, directorio: Path | str) -> list[str]:
                     f"la migración {version} ya se aplicó y su fichero ha cambiado desde entonces"
                 )
     except Exception:
-        # No solo MigracionAlterada: cualquier fallo aquí dentro (p. ej. un
-        # PermissionError de _checksum() leyendo un fichero) deja la misma
-        # transacción de solo lectura a medias si no se deshace.
+        # No sólo MigracionAlterada: cualquier fallo aquí (un PermissionError
+        # de `_checksum`, por ejemplo) deja esa transacción a medias.
         conn.rollback()
         raise
 
@@ -199,13 +183,10 @@ def aplicar(conn: psycopg.Connection, directorio: Path | str) -> list[str]:
         conn.commit()
         aplicadas_ahora.append(version)
 
-    # La transacción de solo lectura que abrió _aplicadas() sigue viva si el
-    # bucle de arriba no llegó a confirmar nada -- y ese es justamente el
-    # camino normal en producción: en toda re-ejecución no hay nada
-    # pendiente. Sin este rollback, cualquier llamador que no cierre la
-    # conexión acto seguido (a diferencia de _main) la deja
-    # idle-in-transaction indefinidamente, fijando xmin y bloqueando el
-    # vacuum. Es inofensivo cuando sí hubo commits: allí no hay nada abierto
-    # que deshacer.
+    # La transacción de sólo lectura de `_aplicadas()` sigue viva si el bucle
+    # no confirmó nada -- el camino normal en producción, donde casi siempre no
+    # hay nada pendiente. Sin este rollback, un llamante que no cierre la
+    # conexión la deja idle-in-transaction, fijando xmin y bloqueando el
+    # vacuum. Inofensivo cuando sí hubo commits: no queda nada abierto.
     conn.rollback()
     return aplicadas_ahora

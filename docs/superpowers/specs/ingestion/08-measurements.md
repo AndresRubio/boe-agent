@@ -128,7 +128,7 @@ did not work.
 
 #### How much of it can be crossed by NIF — the number the reconciliation rests on
 
-Using `boe_agent.nif.extraer_nif`, the same code the parser uses:
+Using `boe_agent.dominio.nif.extraer_nif`, the same code the parser uses:
 
 | population | rows | NIF extractable | share |
 |---|---|---|---|

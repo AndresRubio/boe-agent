@@ -532,8 +532,8 @@ def _funciones_publicas_del_modulo() -> dict[str, object]:
     caduca -- le faltaba `cuota_de_utes`, pública desde la ronda de arreglo
     de la tarea 5 -- y su gemela de `tests/test_entidades.py` sí la tenía,
     así que las dos copias de la misma verdad ya discrepaban. Es el defecto
-    que esta unidad persiguió un piso más abajo en `boe_agent.nif` y
-    `boe_agent.mascara`. Una lista que enumera lo que existe envejece cada
+    que esta unidad persiguió un piso más abajo en `boe_agent.dominio.nif` y
+    `boe_agent.dominio.mascara`. Una lista que enumera lo que existe envejece cada
     vez que alguien añade algo, y nadie se entera hasta que importa: añadir
     un `cuota_de_prueba(conn, cliente)` dejaba la tanda entera en verde con
     la restricción 4 incumplida en el fichero.

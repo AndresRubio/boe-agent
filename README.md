@@ -85,7 +85,7 @@ uv run pytest -m red # tests against the live API, run only on explicit request
 ## Structure
 
 ```
-src/boe_agent/      http · fuentes/ · db/
+src/boe_agent/      errores · dominio/ · http · fuentes/ · parseo/ · db/
 migraciones/        numbered SQL, applied in filename order
 tests/              includes fixtures captured from the real API
 docs/superpowers/   specs (the source of truth) and plans

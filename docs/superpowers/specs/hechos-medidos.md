@@ -1,0 +1,92 @@
+# Measured facts worth not re-deriving
+
+Every figure here was measured, carries the date it was measured on, and — where
+an earlier figure was withdrawn — says what was wrong with it and how it was
+caught. This file was carved out of `AGENTS.md` unchanged; nothing is summarised.
+
+**Never reuse a number from memory.** This repository exists to catch exactly
+that. A figure without a cut-off date is wrong.
+
+
+- `regiones` is **not** just the NUTS tree: 153 nodes, **30 top-level roots**,
+  depth 3. `ES - ESPAÑA` is one root; the other 29 are country-level roots for
+  cross-border grants.
+- Taxonomy endpoints return a **bare JSON array**, not the paged envelope.
+- 2025 grants: 19.7M records, of which `finalidad=15` (transport) is 63% —
+  ~100% individuals at a median of €88.50, excluded by the individual rule.
+- **Publication lag is long and widely spread, and the "21–221 days, nothing
+  inside 20" figure this file used to give is false** — measured and withdrawn
+  2026-09-12 (`04-sync.md`, `08-measurements.md`, `PROGRESS.md` §9b/S1). 799
+  records dated 2026-09-08 were queryable three days later, and 2026-09-03 shows
+  min 0 / median 1 / max 8 days. For untruncated award months the median is ~112
+  days and 2025-07-15 reaches 416, beyond the old stated maximum. What survives
+  is the conclusion: a forward watermark on award date misses a great deal, so
+  sync uses a trailing re-sweep with a per-day count ledger. Do not reuse the old
+  numbers; this repository exists to catch exactly that kind of reuse.
+- **A day's count is not settled once observed, and the series has three points,
+  not two.** 2026-09-03 held **527** records on 2026-09-11, **600** on
+  2026-09-12 (+13.9% in a day, eight days after the award date) and **668** on
+  2026-09-13 (`_medido.md`, unit 5; `migraciones/0008_entidades.sql` records it
+  too). Its surviving organisations went from **291 to 354** over the same span,
+  so the committed fixture — a 2026-09-12 cut — no longer describes the day.
+  Every row carries `fechaAlta` ≤ the observation date: late arrivals are
+  indistinguishable from the originals, and `fechaAlta` has day resolution. Any
+  criterion written as an absolute count over that day expires by itself.
+  *(Until 2026-09-13 this file carried two near-identical bullets — "A day's
+  count is not settled once observed" and "A day's record count is not stable
+  once observed" — both stopping at 600, and neither recording the third point
+  measured on this branch. Merged here; no figure is withdrawn, each remains
+  correct as an instant.)*
+- **`pageSize=10000` is honoured, and the page size is not a free parameter.** The
+  cost of a request is set by the **offset**, not by how much it returns: past
+  ~400,000 of offset a request takes 11-14 s whether it carries 200 rows or
+  10,000 (measured 2026-09-13). So the largest day of 2025 is **~41 minutes at
+  `pageSize=10000` and ~35 hours at `pageSize=200`** — two orders of magnitude.
+  Any future reason to lower it has to pay that. *(This bullet read "cuts the
+  worst day from 2,148 pages to 215"; 215 pages is **2025-12-01**, which is the
+  **second** largest day — see the next bullet.)*
+- **The largest day of 2025 is 2025-11-03 (2,199,126 records, 220 pages), not
+  2025-12-01 (2,147,632, 215).** The 2,147,632 is exact and stays; what was wrong
+  was calling it the maximum — including in unit 6's own done-when criterion,
+  which would have been satisfiable without ever testing the hardest day. Proved
+  by bounding: only three months of 2025 can hold a bigger day, and all three were
+  swept day by day with each month's days summing exactly to its month total.
+- **A closed year is not a settled year — 2025 still moves, and it shrinks.**
+  Measured 2026-09-13: an award dated 2025-01-01 was registered **562 days
+  later**; 2025-12-02 took 3.25% of its organisations in the preceding six weeks;
+  and the year lost **3,956 records net** (19,692,438 → 19,688,482) over one or
+  two days. Any figure of the form "L1 for 2025 holds N rows" carries a cut-off
+  date or it is wrong. What a withdrawn record means for an append-only store is
+  **not decided** — see `04-sync.md` §"The 2025-only seed is not settled".
+- **A wide-range count answers; a wide-range *filtered* count does not.** 2025
+  entire, unfiltered: **19,688,482 in 2.52 s** (re-probed at 5.68 s and 6.55 s).
+  2025 entire with `finalidad=15`: fails, 60.2 s per attempt. The old "day-scoped
+  only" rule generalised from the second to every wide range. Fetching **rows**
+  over a wide range is still unmeasured and still out of bounds.
+- **L1 for 2025: the published figure has been wrong three times, and the third
+  time was the sampling.** The specs said 3-4M, from assuming "roughly half" the
+  non-transport records are individuals; measured, it is **~90%** even away from
+  mega-days. The correction was **~0.9M**, from organisations being **14,394 of
+  328,266 records sampled (4.38%)** — but that sample is **pages, not days**.
+  Paged end to end against the source (2026-09-14), the two mega-days give
+  **4,596 received / 4,446 current rows for 2025-11-03** and **4,291 for
+  2025-12-01**: **0.20%**, not 4.38%. Treat 0.9M as an **upper bound with a
+  page-sampling bias inside it**, never as a centre. The intermediate estimate of
+  ~30,000 survivors for a mega-day (1.385%) failed the same way and worse: it
+  sampled pages 0 and 100, and **276 of its 277 organisations were on page 0** —
+  a bias printed in the table beside it and never carried into the arithmetic.
+  **The lesson generalises: on this source, a day is not a page, and a figure
+  sampled by page carries page-order bias into every day-scoped claim.**
+- **`nifCif` filters `grandesbeneficiarios`** (`Q2866001G` → 5, bogus → 0,
+  misspelt parameter name → the whole 148,916), while **`ejercicio` there is
+  silently ignored** (verified with two values, including one with no rows at
+  all). Investigating one disagreeing entity costs one request per side.
+- **The reconciliation against `grandesbeneficiarios` is by `ayuda_equivalente`.**
+  19 of 19 (entity, year) cells match to the cent; `importe` matches only 17 of
+  19, and both misses are small and patternless — the size that reads as source
+  rounding for months. Coverage ceiling, measured: **32,665 of 32,934 entities of
+  2025 (99.18%)**, 99.00% of the money; the other 269 are €387,541,216.28.
+- **`fechaDesde`/`fechaHasta` fail silently in the direction that matters.**
+  `2026-09-03` (ISO) returns 400; `09/03/2026` — day and month transposed —
+  returns 124,471 records with no error. Pass a `date`, format in one place.
+

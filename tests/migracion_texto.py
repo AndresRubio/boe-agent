@@ -2,8 +2,8 @@
 
 Varios tests atan el código a lo que el esquema dice de verdad leyendo el
 `.sql`: `test_mascara.py` compara las `CHECK ... NOT LIKE '%*%'` contra
-`boe_agent.mascara.MASCARA`, `test_nif.py` compara los patrones de
-`entidad_nif_es_una_forma_publicada` contra `boe_agent.nif`, y
+`boe_agent.dominio.mascara.MASCARA`, `test_nif.py` compara los patrones de
+`entidad_nif_es_una_forma_publicada` contra `boe_agent.dominio.nif`, y
 `test_parseo_concesiones.py` ata el conjunto de campos de `Concesion` al de
 columnas de la tabla real. Los tres necesitan lo mismo: encontrar el
 fichero, y recortar el trozo de SQL que les interesa.
@@ -16,7 +16,7 @@ quedó atrás -- con la consecuencia exacta de siempre: retirar una forma de
 NIF de la CHECK y dejarla **citada en un comentario** dejaba los dos tests
 textuales en verde, y al revés, un comentario inocuo que citase un regex
 los ponía rojos sin tocar el esquema. Es el mismo defecto que hizo nacer
-`boe_agent.mascara`, un piso más arriba: dos copias de la misma lógica se
+`boe_agent.dominio.mascara`, un piso más arriba: dos copias de la misma lógica se
 comportan igual hasta el día exacto en que divergen.
 
 Sin dependencias fuera de la librería estándar.
@@ -153,7 +153,7 @@ def cuerpo_de_columna_generada(sql: str, columna: str) -> str:
     lado (integración, I-1): una columna generada también puede llevar
     una **copia** de algo que el código Python define -- `forma_juridica`
     lleva las diecisiete letras de la Orden EHA/451/2008, que
-    `boe_agent.nif.LETRAS_DE_PERSONA_JURIDICA` define --, y la única
+    `boe_agent.dominio.nif.LETRAS_DE_PERSONA_JURIDICA` define --, y la única
     forma de atar las dos copias es leer el `.sql` como texto. Un test de
     comportamiento no puede detectar una duplicación: las dos copias se
     comportan igual hasta el día exacto en que divergen.

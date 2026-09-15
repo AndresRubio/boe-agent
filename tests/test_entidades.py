@@ -1209,9 +1209,10 @@ class TestSinRedEstructural:
         a aquélla le faltaba `cuota_de_utes`. Una lista que enumera lo que
         existe envejece cada vez que alguien añade algo y nadie se entera
         hasta que importa -- exactamente el defecto que esta unidad
-        persiguió un piso más abajo entre `boe_agent.nif` y el texto de la
-        migración. Ahora no hay ninguna lista: se recorre lo que el módulo
-        tiene, así que una función pública nueva entra sola."""
+        persiguió un piso más abajo entre `boe_agent.dominio.nif` y el
+        texto de la migración. Ahora no hay ninguna lista: se recorre lo
+        que el módulo tiene, así que una función pública nueva entra
+        sola."""
         import inspect
 
         publicas = {
@@ -2626,8 +2627,8 @@ class TestLoQueLosControlesPositivosDeCosturasEncontraron:
 class TestElEslabonDelMedioDelNif:
     """**M-4 de la revisión de costuras.** `entidad.nif` exige una de las
     tres formas publicadas (`entidad_nif_es_una_forma_publicada`, atada
-    carácter a carácter a `boe_agent.nif`); `concesion.nif_beneficiario` no
-    exige ninguna. Lo único que hace verdad la forma es el parser, y ese
+    carácter a carácter a `boe_agent.dominio.nif`);
+    `concesion.nif_beneficiario` no exige ninguna. Lo único que hace verdad la forma es el parser, y ese
     eslabón no estaba fijado por nada.
 
     **Lo que este test da y lo que no.** Da la propiedad sobre las
@@ -2643,7 +2644,7 @@ class TestElEslabonDelMedioDelNif:
 
     @pytest.mark.parametrize("fixtura", [F_CRUZ_ROJA, F_UTE, F_DIA_SIN_NIF])
     def test_todo_nif_del_parser_tiene_forma_publicada(self, fixtura):
-        from boe_agent import nif as modulo_nif
+        from boe_agent.dominio import nif as modulo_nif
 
         nifs = {
             c.nif_beneficiario

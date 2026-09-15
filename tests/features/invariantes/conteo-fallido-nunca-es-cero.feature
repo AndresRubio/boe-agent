@@ -2,7 +2,7 @@ Feature: A failed count is never zero
   An unanswered request is an error that aborts the aggregate, never a
   zero. Summing over 'finalidad' once produced "62.99% uncoded" because
   the largest slice had timed out and was folded in as 0; the true
-  figure was 0.000%. See AGENTS.md, "Two sibling invariants".
+  figure was 0.000%. See AGENTS.md, "The thing that shapes everything".
 
   Scenario: A failing count request raises instead of returning 0
     Given a 'total_elements' request that the server answers with a WAF block

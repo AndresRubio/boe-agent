@@ -38,18 +38,16 @@ una fila es una entidad.
    nuestra.** Añadido en la ronda de arreglos B de la unidad 6; ver
    `RetencionCuarentena`.
 
-**La cuarentena y la conciliación.** Hasta esa ronda, este fichero no
-nombraba `cuarentena` ni una vez: `totales_de_l1` sumaba sólo `concesion`
-y `_main` ni siquiera exigía que la tabla de cuarentena existiera. Daba
-igual mientras esa rama no tuviera población. La prueba de carga de la
-unidad le encontró **150 filas con NIF válido en el mayor día de 2025**
--- 3,264 % de sus organizaciones, 195.964,71 € de 115.056.660,20 € --
-rechazadas por `CHECK (beneficiario_raw NOT LIKE '%*%')` (D6-9). Sus
-entidades saldrían `DISCREPA` en el parte del año sin una sola línea que
-dijera que la causa es nuestra tabla y no BDNS: el operador se pondría a
-buscar en la fuente lo que está en su propia base. Es la cara 5 del
-defecto de la casa girada 180º -- aquí el cero no se lee como limpio,
-**el no-cero se lee como culpa de la fuente**.
+**La cuarentena y la conciliación.** Este fichero no nombraba `cuarentena` ni
+una vez: `totales_de_l1` sumaba sólo `concesion` y `_main` ni exigía que la
+tabla existiera. Daba igual mientras esa rama no tuviera población. La prueba de
+carga le encontró **150 filas con NIF válido en el mayor día de 2025** --3,264 %
+de sus organizaciones, 195.964,71 € de 115.056.660,20 €-- rechazadas por
+`CHECK (beneficiario_raw NOT LIKE '%*%')` (D6-9). Sus entidades saldrían
+`DISCREPA` en el parte del año sin una línea que dijera que la causa es nuestra
+tabla y no BDNS, y el operador se pondría a buscar en la fuente lo que está en
+su propia base. Es la cara 5 del defecto de la casa girada 180º: aquí el cero no
+se lee como limpio, **el no-cero se lee como culpa de la fuente**.
 """
 
 from __future__ import annotations
@@ -63,7 +61,7 @@ import psycopg
 from boe_agent.db.entidades import Cuota
 from boe_agent.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
-from boe_agent.nif import extraer_nif
+from boe_agent.dominio.nif import extraer_nif
 
 #: Los cuatro estados en que puede quedar una fila del agregado. Son una
 #: partición: toda fila cae en exactamente uno, y el estado se **deriva**
@@ -131,15 +129,14 @@ class CeldaRetenida(NamedTuple):
     consulta, y esta celda es su resultado.
 
     **Los tres valores pueden faltar, y faltar significa algo distinto de
-    cero.** Una fila de cuarentena es por definición un registro que no se
-    pudo normalizar: puede no traer importe legible, o no dar NIF. Por eso
-    son `| None` y por eso `RetencionCuarentena` publica dos cuotas sobre
-    cuántas filas se pudieron leer y cuántas atribuir.
+    cero**: una fila de cuarentena es por definición un registro que no se pudo
+    normalizar, y puede no traer importe legible ni dar NIF. Por eso son
+    `| None`, y por eso `RetencionCuarentena` publica dos cuotas sobre cuántas
+    filas se pudieron leer y cuántas atribuir.
 
-    **El nombre no está aquí.** `beneficiario` se lee en la consulta para
-    sacarle el primer token y ahí acaba: no viaja en la celda, no se
-    imprime y no se escribe. Las filas de D6-9 llevan un asterisco no
-    inicial en el nombre, y la restricción 1 no se negocia por comodidad de
+    **El nombre no está aquí**: `beneficiario` se lee en la consulta para
+    sacarle el primer token y ahí acaba. Las filas de D6-9 llevan un asterisco
+    no inicial en el nombre, y la restricción 1 no se negocia por comodidad de
     diagnóstico."""
 
     ventana: str
@@ -157,20 +154,18 @@ class RetencionCuarentena(NamedTuple):
     """Lo que **nosotros** retenemos del ejercicio, con su cobertura
     pegada.
 
-    Mismo diseño que `ResultadoConciliacion` un nivel más abajo, y por la
-    misma razón: guarda **una celda por fila de cuarentena pendiente** y no
-    almacena ningún recuento, así que tampoco aquí se puede entregar un
-    numerador sin su denominador. Los euros retenidos de un ejercicio no
-    son un `Decimal` suelto que alguien calcule y pase: son una propiedad
-    derivada de un censo que viaja entero.
+    Mismo diseño que `ResultadoConciliacion` y por la misma razón: guarda **una
+    celda por fila de cuarentena pendiente** y no almacena ningún recuento, así
+    que tampoco aquí se puede entregar un numerador sin denominador. Los euros
+    retenidos de un ejercicio no son un `Decimal` suelto que alguien calcule y
+    pase: son una propiedad derivada de un censo que viaja entero.
 
-    **La trampa que esto evita, dicha antes de escribirlo:** una cuota de
-    cuarentena normalizada sobre lo que la conciliación consiguió cruzar
-    -- «la cuarentena explica el 100 % de las discrepancias» sobre la única
-    que cruzó -- es exactamente el error que `ResultadoConciliacion` existe
-    para impedir. Cada cuota de aquí lleva su denominador y el nombre de su
-    población, y son dos poblaciones distintas que no se mezclan: las filas
-    de cuarentena (aquí) y las filas del agregado (allí)."""
+    **La trampa que evita:** una cuota de cuarentena normalizada sobre lo que la
+    conciliación consiguió cruzar --«la cuarentena explica el 100 % de las
+    discrepancias» sobre la única que cruzó-- es el error que
+    `ResultadoConciliacion` existe para impedir. Cada cuota lleva su denominador
+    y el nombre de su población, y son dos poblaciones que no se mezclan: las
+    filas de cuarentena (aquí) y las del agregado (allí)."""
 
     ejercicio: int
     celdas: tuple[CeldaRetenida, ...]
@@ -398,23 +393,20 @@ class ResultadoConciliacion(NamedTuple):
     de cada `Cuota` es `len(self.celdas)`, la población entera, y no el
     subconjunto que se consiguió cruzar.
 
-    **Eso es lo que esta clase existe para hacer imposible.** El defecto
-    de la casa en esta unidad, dicho antes de empezar, era *«una
-    conciliación que informa casan todas sobre las entidades que consiguió
-    cruzar»*. Escrita así, la frase no se puede formular.
+    **Eso es lo que esta clase existe para hacer imposible.** El defecto de la
+    casa en esta unidad era *«una conciliación que informa casan todas sobre las
+    entidades que consiguió cruzar»*; escrita así, la frase no se puede formular.
 
-    Tampoco hay campo booleano de «concilia». Con L1 sin cargar el
-    resultado tiene **cero discrepancias** -- que es el aspecto exacto de
-    «todo cuadra» -- y a la vez cobertura 0 de 32.934. Por eso
-    `informe()` imprime los cuatro estados siempre, y el de sin
-    contrapartida antes que el de discrepancias.
+    Tampoco hay campo booleano de «concilia». Con L1 sin cargar el resultado
+    tiene **cero discrepancias** --el aspecto exacto de «todo cuadra»-- y a la
+    vez cobertura 0 de 32.934. Por eso `informe()` imprime los cuatro estados
+    siempre, y el de sin contrapartida antes que el de discrepancias.
 
-    **Y guarda la retención de nuestra propia cuarentena, obligatoria.**
-    `retencion` no tiene valor por defecto: no hay forma de construir un
-    resultado -- ni de llamar a `conciliar` -- sin haber mirado qué parte
-    del hueco es nuestra. Es el mismo mecanismo que el denominador: no una
-    comprobación que alguien pueda olvidar ejecutar, sino un dato sin el
-    cual el objeto no existe."""
+    **Y guarda la retención de nuestra cuarentena, obligatoria.** `retencion` no
+    tiene valor por defecto: no hay forma de construir un resultado --ni de
+    llamar a `conciliar`-- sin haber mirado qué parte del hueco es nuestra. Es
+    el mismo mecanismo que el denominador: no una comprobación que alguien pueda
+    olvidar, sino un dato sin el cual el objeto no existe."""
 
     poblacion: str
     ejercicio: int
@@ -584,19 +576,16 @@ class ResultadoConciliacion(NamedTuple):
         """El parte, con los cuatro estados **siempre** y la cobertura
         antes que las discrepancias.
 
-        El orden no es estético. Una lista de discrepancias vacía sobre
-        cobertura cero es el aspecto exacto de «todo cuadra», y es el
-        estado en que está este proyecto hasta que el propietario lance la
-        corrida del año (decisión O6-2).
+        El orden no es estético: una lista de discrepancias vacía sobre
+        cobertura cero es el aspecto exacto de «todo cuadra», y es el estado en
+        que está este proyecto hasta que el propietario lance la corrida del año
+        (O6-2).
 
-        **El detalle de las celdas lo publica este método y no `_main`.**
-        Vivía allí, con la diferencia a secas y sin la retención al lado;
-        moverlo aquí es lo que hace que no quede un sitio donde publicar
-        una discrepancia sin decir qué parte de ella es nuestra. Se
-        imprimen las 20 mayores por diferencia absoluta y, **antes**, las
-        que nuestra cuarentena explica aunque no discrepen -- las *sin
-        contrapartida* con retención, que es el caso que el parte ocultaba
-        peor."""
+        **El detalle de las celdas lo publica este método y no `_main`**, donde
+        vivía con la diferencia a secas y sin la retención al lado. Se imprimen
+        las 20 mayores por diferencia absoluta y, **antes**, las que nuestra
+        cuarentena explica aunque no discrepen -- las *sin contrapartida* con
+        retención, el caso que el parte ocultaba peor."""
         retenidas_sin_comparar = tuple(
             c for c in self.con_retencion if c.l1 is None
         )
@@ -841,14 +830,11 @@ def totales_de_l1(conn: psycopg.Connection, *, ejercicio: int) -> TotalesL1:
     contaría el mismo euro otra vez por cada corrección que BDNS haya
     publicado.
 
-    **El ejercicio se filtra por rango medio abierto sobre
-    `fecha_concesion`**, no con `EXTRACT(YEAR FROM ...)`. Las dos dan el
-    mismo resultado, y **ninguna de las dos usa el índice de
-    `fecha_concesion` que la decisión O6-1 metió dentro de `0007`.**
-    Este docstring afirmaba que sólo la forma de rango podía usarlo; es
-    falso, y lo es por medición, no por opinión -- revisión de costuras
-    §5.1, sobre una `concesion` real de 654.906 filas, 256 MB, tras
-    `VACUUM ANALYZE`:
+    **El ejercicio se filtra por rango medio abierto sobre `fecha_concesion`**,
+    no con `EXTRACT(YEAR FROM ...)`. Las dos dan el mismo resultado, y
+    **ninguna de las dos usa el índice de `fecha_concesion` que la decisión O6-1
+    metió en `0007`** -- medido sobre una `concesion` real de 654.906 filas,
+    256 MB, tras `VACUUM ANALYZE`:
 
     | forma | plan | tiempo |
     |---|---|---|
@@ -856,18 +842,15 @@ def totales_de_l1(conn: psycopg.Connection, *, ejercicio: int) -> TotalesL1:
     | `EXTRACT(YEAR …) = 2025` | Parallel Seq Scan | 634 ms |
     | rango con `enable_seqscan=off` | Index Scan | **759 ms** -- *peor* |
 
-    El motivo no es la forma de la consulta: es la selectividad. El rango
-    pedido es el **100 %** de la tabla que el backfill de 2025 produce, y
-    un índice no puede ayudar a una consulta que quiere todas las fechas.
-    Esto **no** dice que O6-1 esté mal: el índice sirve al paso de lápidas,
-    que va por día (0,487 ms con Index Scan sobre un día mediano), que es
-    justo lo que la migración dice que hace.
-
-    Lo que sí queda en pie del rango medio abierto es que será la forma
-    correcta el día que `concesion` sostenga más de un ejercicio. Hoy no
-    compra rendimiento, y decirlo así es gratis: la alternativa era dejar
-    escrita una ventaja que no existe, y que la próxima persona que quiera
-    tocar esta consulta creyera que no puede.
+    El motivo es la selectividad, no la forma de la consulta: el rango pedido es
+    el **100 %** de la tabla que produce el backfill de 2025, y un índice no
+    puede ayudar a una consulta que quiere todas las fechas. Esto **no** dice
+    que O6-1 esté mal -- el índice sirve al paso de lápidas, que va por día
+    (0,487 ms con Index Scan sobre un día mediano), que es lo que la migración
+    dice que hace. Lo que queda en pie del rango medio abierto es que será la
+    forma correcta el día que `concesion` sostenga más de un ejercicio; hoy no
+    compra rendimiento, y decirlo es más barato que dejar escrita una ventaja
+    que no existe.
 
     Que `ejercicio` **sea** el año de `fechaConcesion` está medido: 19 de
     19 celdas (entidad, año), no es el año de convocatoria ni el de pago.
@@ -927,50 +910,41 @@ def retencion_de_cuarentena(
     """Lo que nuestra propia `cuarentena` retiene de `ejercicio`, resuelto
     contra L0.
 
-    **Por qué hace falta una consulta y no una columna.** `cuarentena` no
-    guarda ni el NIF ni el importe: guarda la referencia a la observación
-    de L0 -- las seis coordenadas del grano de `l0_paginas` más la
-    `posicion` del registro dentro de su `contenido` -- y nunca una copia
-    del registro. Está argumentado en `0007`: L0 ya es la copia, y una
-    segunda podría divergir de la primera. La contrapartida es ésta: para
-    saber de quién y de cuánto son los euros retenidos hay que volver a L0
-    por donde la fila de cuarentena dice.
+    **Por qué hace falta una consulta y no una columna.** `cuarentena` no guarda
+    ni el NIF ni el importe: guarda la referencia a la observación de L0 --las
+    seis coordenadas del grano más la `posicion` dentro del `contenido`-- y
+    nunca una copia del registro, porque L0 ya es la copia y una segunda podría
+    divergir. La contrapartida es que para saber de quién y de cuánto son los
+    euros retenidos hay que volver a L0 por donde la fila dice.
 
-    **Por qué el ejercicio se filtra por `ventana` y no por la
-    `fechaConcesion` del registro.** Porque `ventana` **es** la
-    `fecha_concesion`: `l1.guardar_concesiones` rechaza el lote entero si
-    alguna concesión trae otra fecha (`VentanaAjena`), así que la etiqueta
-    y el campo no pueden divergir. Y porque `ventana` siempre está y
-    siempre es ISO (`cuarentena_ventana_es_iso`), mientras que una fila de
-    cuarentena es por definición un registro que no se pudo normalizar y
-    puede que su `fechaConcesion` no sea legible. Filtrar por lo que puede
-    faltar dejaría fuera justo las filas más rotas.
+    **Por qué el ejercicio se filtra por `ventana` y no por la `fechaConcesion`
+    del registro.** Porque `ventana` **es** la `fecha_concesion`
+    (`guardar_concesiones` rechaza el lote entero si alguna concesión trae otra,
+    `VentanaAjena`), y porque `ventana` siempre está y siempre es ISO, mientras
+    que una fila de cuarentena puede no tener una `fechaConcesion` legible.
+    Filtrar por lo que puede faltar dejaría fuera justo las filas más rotas.
 
     **Sólo las pendientes** (`resuelta_en IS NULL`). Una fila resuelta se
     reprocesó y ya está en L1: contarla otra vez restaría dos veces el
     mismo euro del mismo hueco.
 
-    **Qué sale de aquí y qué no.** Salen el NIF, el `idPersona` y el
-    importe. **El nombre no sale**: se lee para extraer el primer token y
-    ahí acaba. Las filas de D6-9 llevan un asterisco no inicial en el
-    `beneficiario`, y la restricción 1 no se relaja por comodidad de
-    diagnóstico -- ni se persiste, ni se imprime, ni viaja en la celda.
+    **Qué sale de aquí y qué no.** Salen el NIF, el `idPersona` y el importe.
+    **El nombre no**: se lee para extraer el primer token y ahí acaba -- las
+    filas de D6-9 llevan un asterisco no inicial en el `beneficiario`, y la
+    restricción 1 no se relaja por comodidad de diagnóstico.
 
-    **Lo que esta función no puede resolver, y lo publica en vez de
-    disimularlo.** Un registro sin importe legible, o sin NIF ni
-    `idPersona`, entra en el censo y no en la atribución:
-    `cuota_con_importe_legible` y `cuota_atribuible` lo dicen con su
-    denominador. Una `posicion` que caiga fuera del array de su página
-    -- que no debería ocurrir, porque `fetched_at` fija la observación
-    exacta -- da los tres valores a `None` y cae en el mismo sitio.
+    **Lo que no puede resolver, publicado en vez de disimulado.** Un registro
+    sin importe legible, o sin NIF ni `idPersona`, entra en el censo y no en la
+    atribución: `cuota_con_importe_legible` y `cuota_atribuible` lo dicen con su
+    denominador. Una `posicion` fuera del array de su página --que no debería
+    ocurrir, porque `fetched_at` fija la observación exacta-- da los tres
+    valores a `None` y cae en el mismo sitio.
 
-    **Coste.** Una fila de `cuarentena` pendiente por vuelta, con el
-    `contenido` de su página convertido a `jsonb` una sola vez por fila
-    (de ahí el `LATERAL`). No está medida a escala de año contra una base
-    real, porque el proyecto no tiene ninguna con el año cargado: `0007`
-    y `0008` no se han aplicado nunca a ninguna base persistente. Lo que
-    sí está medido es la población que la hace necesaria: 150 filas en el
-    mayor día de 2025.
+    **Coste.** Una fila pendiente por vuelta, con el `contenido` de su página
+    convertido a `jsonb` una sola vez por fila (de ahí el `LATERAL`). No está
+    medido a escala de año contra una base real, porque el proyecto no tiene
+    ninguna con el año cargado. Lo que sí está medido es la población que lo
+    hace necesario: 150 filas en el mayor día de 2025.
 
     La transacción es del llamante, como en todo lo que lee o escribe."""
     _exigir_transaccion(conn, "retencion_de_cuarentena")
@@ -1092,28 +1066,23 @@ def _main() -> None:
     uv run python -m boe_agent.conciliacion 2025
     ```
 
-    **Este modo no escribe nada en la base, y eso incluye no aplicar
-    migraciones.** Es el segundo modo de sólo lectura del proyecto, y
-    copia al primero (`barrido --completitud`, candidato C-44): lo que
-    necesita de la base lo **comprueba** con `exigir_tablas` en vez de
-    fabricarlo con `aplicar`. `migraciones/0007` y `0008` no se han
-    aplicado nunca a ninguna base, y aplicarlas congela sus checksums
-    -- fichero entero, comentarios incluidos -- para siempre; las
-    decisiones O6-1 y O6-2 del propietario reservan ese gesto a él. Una
-    conciliación es una lectura y un informe: si se encuentra la base a
-    medias, dice qué le falta y sale distinto de cero.
+    **No escribe nada en la base, y eso incluye no aplicar migraciones.** Es el
+    segundo modo de sólo lectura del proyecto y copia al primero
+    (`barrido --completitud`, C-44): lo que necesita de la base lo **comprueba**
+    con `exigir_tablas` en vez de fabricarlo. `0007` y `0008` no se han aplicado
+    nunca a ninguna base, y aplicarlas congela sus checksums --fichero entero,
+    comentarios incluidos-- para siempre; O6-1 y O6-2 reservan ese gesto al
+    propietario. Si se encuentra la base a medias, dice qué le falta y sale
+    distinto de cero.
 
-    **Sí toca la red**: son 15 peticiones al agregado, con el ritmo que
-    `http.Cliente` impone a todas las peticiones del proyecto. No es un
-    modo gratis para la fuente, a diferencia de `--completitud`, y por eso
-    se dice aquí en vez de dejarlo deducir.
+    **Sí toca la red**: 15 peticiones al agregado, con el ritmo que
+    `http.Cliente` impone a todo el proyecto. No es gratis para la fuente, a
+    diferencia de `--completitud`.
 
-    **Sale distinto de cero si la cobertura no es completa.** Un
-    resultado con cobertura cero es un resultado legítimo y se imprime
-    entero -- es el estado del proyecto hasta que el propietario lance la
-    corrida del año --, pero no es un éxito, y salir con 0 lo convertiría
-    en uno a ojos de cualquier automatismo. Es la misma lección que la
-    tarea 2: *un rango incompleto no sale con 0*."""
+    **Sale distinto de cero si la cobertura no es completa.** Un resultado con
+    cobertura cero es legítimo y se imprime entero --es el estado del proyecto
+    hasta que el propietario lance la corrida del año-- pero no es un éxito, y
+    salir con 0 lo convertiría en uno a ojos de cualquier automatismo."""
     import os
     import sys
 

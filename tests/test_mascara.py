@@ -1,4 +1,4 @@
-"""Tests de `boe_agent.mascara`: el carácter de máscara de BDNS y sus dos
+"""Tests de `boe_agent.dominio.mascara`: el carácter de máscara de BDNS y sus dos
 predicados derivados.
 
 Tres tandas de tests, cada una defendiendo una pieza distinta de "esto no
@@ -29,8 +29,8 @@ import re
 
 import pytest
 
-from boe_agent import mascara
-from boe_agent.mascara import MASCARA, contiene_mascara, es_mascara_inicial
+from boe_agent.dominio import mascara
+from boe_agent.dominio.mascara import MASCARA, contiene_mascara, es_mascara_inicial
 from migracion_texto import (
     RAIZ,
     SIN_NOMBRE,
@@ -175,7 +175,7 @@ class TestElPatronDeLaMigracionNoSeMueveSinElCodigo:
         patron = _patron_not_like(camino.read_text(encoding="utf-8"), constraint)
         assert patron == f"%{MASCARA}%", (
             f"{constraint} ({fichero}) dice NOT LIKE '{patron}', pero MASCARA "
-            f"en boe_agent.mascara es {MASCARA!r}: el patrón de la migración "
+            f"en boe_agent.dominio.mascara es {MASCARA!r}: el patrón de la migración "
             f"y la constante del código ya no coinciden"
         )
 

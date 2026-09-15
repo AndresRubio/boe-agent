@@ -883,7 +883,7 @@ def _sembrar_l0(conn, registros: list[dict], *, ventana: str = Q_VENTANA) -> Non
     serializa el proyecto. `cuarentena_l0_paginas_fk` la exige, y la
     retención la lee de aquí: `cuarentena` guarda una **referencia** a la
     observación de L0, nunca una copia del registro."""
-    from boe_agent.canonico import hash_canonico, serializar_canonico
+    from boe_agent.dominio.canonico import hash_canonico, serializar_canonico
 
     contenido = serializar_canonico(registros)
     conn.execute(

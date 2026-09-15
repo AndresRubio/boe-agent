@@ -1768,13 +1768,13 @@ class TestFilaHashCubreTodosLosValoresNormalizados:
 
     def test_el_payload_de_fila_hash_lleva_exactamente_los_valores_normalizados(self, monkeypatch):
         # Unidad 4, limpieza de integración: `serializar_canonico` se movió
-        # de `boe_agent.db.l0` a `boe_agent.canonico`, y `parsear` llama a
+        # de `boe_agent.db.l0` a `boe_agent.dominio.canonico`, y `parsear` llama a
         # `canonico.serializar_canonico` (cualificado, no importado por
         # nombre) -- ver `parseo/concesiones.py`. El espía tiene que
         # apuntar a donde vive la función *ahora*: espiar `l0` seguiría
         # importando sin fallar, pero dejaría de ver ninguna llamada,
         # porque `parsear` ya no pasa por `l0` en absoluto.
-        from boe_agent import canonico
+        from boe_agent.dominio import canonico
 
         serializar_real = canonico.serializar_canonico
         payloads: list[object] = []
@@ -2131,7 +2131,7 @@ class TestPurezaEstructural:
 
     **Primera fuga cerrada en la limpieza de integración de la unidad 4.**
     `serializar_canonico`/`hash_canonico` se movieron de `boe_agent.db.l0`
-    (que arrastra `psycopg`) a `boe_agent.canonico` (sin dependencias
+    (que arrastra `psycopg`) a `boe_agent.dominio.canonico` (sin dependencias
     fuera de la librería estándar). Desde entonces y hasta la
     consolidación del predicado de la máscara, este test seguía marcado
     `xfail(strict=True)`: `httpx`/`boe_agent.http` seguían cargando de
@@ -2146,8 +2146,8 @@ class TestPurezaEstructural:
     no pudieran divergir en silencio (el mismo Critical, C-1, que motivó
     la consolidación: la definición vivía copiada en tres sitios y dejó
     de coincidir sin que nada avisara). Esa definición se movió a
-    `boe_agent.mascara` -- sin dependencias fuera de la librería
-    estándar, igual que `boe_agent.canonico` -- así que este módulo ya no
+    `boe_agent.dominio.mascara` -- sin dependencias fuera de la librería
+    estándar, igual que `boe_agent.dominio.canonico` -- así que este módulo ya no
     tiene ningún motivo para importar `fuentes.bdns`. Con las dos fugas
     cerradas, `xfail` deja de describir la realidad y se retira: el
     `XPASS` que habría producido dejarlo puesto es la señal exacta de que

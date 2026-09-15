@@ -2,19 +2,15 @@
 aceptación de la unidad -- *"los registros en cuarentena se reprocesan
 desde L0 sin ninguna llamada de red"*.
 
-Ninguna función de este módulo recibe un `Cliente`, y el fichero **no
-importa `httpx` ni `boe_agent.http`**. No es una promesa de docstring:
-`tests/test_proyeccion.py::TestSinRedEstructural` lee las propias
-importaciones del módulo con `ast.parse` sobre su fuente, así que un
-futuro `import httpx` rompe la tanda en vez de pasar desapercibido. La
-propiedad real que esto sostiene -- igual que ya lo dicen `db/l1.py` y
-`parseo/concesiones.py` de sí mismos -- es estructural y no transitiva:
-importar este módulo carga `boe_agent.db.l1` y
-`boe_agent.parseo.concesiones`, que a su vez arrastran `httpx` y
-`boe_agent.http` de forma transitiva (vía `es_persona_fisica` de
-`fuentes.bdns`); eso es una fuga ya conocida y fuera de alcance de esta
-tarea. Lo que sí es cierto, y es lo que importa, es que ninguna función de
-aquí tiene un `Cliente` en su ámbito, así que no hay nada a lo que llamar.
+Ninguna función de este módulo recibe un `Cliente`, y el fichero **no importa
+`httpx` ni `boe_agent.http`**. No es una promesa de docstring:
+`tests/test_proyeccion.py::TestSinRedEstructural` lee las importaciones del
+módulo con `ast.parse` sobre su fuente. La propiedad es estructural y **no
+transitiva**: importar este módulo carga `db.l1` y `parseo.concesiones`, que
+arrastran `httpx` de forma transitiva (vía `es_persona_fisica` de
+`fuentes.bdns`) -- una fuga conocida y fuera de alcance. Lo que sí es cierto es
+que ninguna función de aquí tiene un `Cliente` en su ámbito, así que no hay
+nada a lo que llamar.
 
 ## Qué hace `proyectar_ventana`
 
@@ -57,14 +53,13 @@ aquí tiene un `Cliente` en su ámbito, así que no hay nada a lo que llamar.
    paso 5 -- y `reabiertas`, cuántas de esas cuarentenas cayeron sobre una
    fila que ya estaba resuelta (`l1.CUARENTENA_REABIERTA`).
 
-Y, atravesando los pasos 4 y 5, **los ids que el parser apartó se le
-nombran al almacén** (`ids_cuarentenados`). Sin eso, `guardar_concesiones`
-no puede saber que existen -- un `RegistroEnCuarentena` no produce
-`Concesion` -- y su paso de lápidas los da por ausentes de la fuente: la
-revisión de rama completa lo midió enterrando 289 de las 291 concesiones
-vigentes de un día con una palabra cambiada en una descripción de la
-taxonomía `instrumentos`, y devolviéndolas como `nuevas` a la pasada
-siguiente. Ver `l1.guardar_concesiones` y `l1.VentanaMenguada`.
+Y, atravesando los pasos 4 y 5, **los ids que el parser apartó se le nombran al
+almacén** (`ids_cuarentenados`). Sin eso, `guardar_concesiones` no puede saber
+que existen --un `RegistroEnCuarentena` no produce `Concesion`-- y su paso de
+lápidas los da por ausentes de la fuente: medido, entierra 289 de las 291
+concesiones vigentes de un día con una palabra cambiada en una descripción de
+la taxonomía `instrumentos`, y las devuelve como `nuevas` a la pasada
+siguiente.
 
 **Todo en una transacción por ventana.** Una ventana a medias no puede
 quedar confirmada: `conn.commit()` una vez, al final; `conn.rollback()` si
@@ -73,24 +68,20 @@ relanzan tal cual después de deshacer lo escrito.
 
 ## Las excepciones que NO se anotan
 
-`_BUGS_QUE_NO_SE_ANOTAN` son dos -- igual que en "Añadidos del
-coordinador" del brief de la tarea de la unidad 4:
+Cuatro, repartidas en tres tuplas porque son tres clases de cosa, y las tres
+juntas son `_NO_SE_ANOTA`:
 
-- `parseo.concesiones.PersonaFisicaEnL1` -- la restricción del propietario.
-- `l1.FilaIncoherente` -- describe siempre un bug de nuestro código, nunca
-  una anomalía de la fuente.
+- `_BUGS_QUE_NO_SE_ANOTAN`: `PersonaFisicaEnL1` (la restricción del
+  propietario) y `l1.FilaIncoherente` (siempre un bug nuestro, nunca una
+  anomalía de la fuente).
+- `TaxonomiaInstrumentosVacia`: no es un bug sino un **error de operación**.
+- `CuotaDeCuarentenaDeRangoExcedida`: no describe una ventana, describe **el
+  final de la corrida**.
 
-Y desde la unidad 6 hay una tercera, en una tupla aparte porque **no es un
-bug sino un error de operación**: `TaxonomiaInstrumentosVacia`. Desde la
-ronda D de arreglos hay una cuarta, en una tercera tupla y por un tercer
-motivo -- **no describe una ventana, describe el final de la corrida**:
-`CuotaDeCuarentenaDeRangoExcedida`. Las cuatro juntas son `_NO_SE_ANOTA`.
-
-Las cuatro abortan la ventana **y la corrida entera**: `proyectar` (el
-barrido multi-ventana) las deja subir sin capturarlas, igual que
-`barrido.barrer` no captura las suyas. Cualquier otro `ErrorIngesta` sí se
-anota como un fallo de esa ventana concreta, y el barrido sigue con la
-siguiente -- `CuarentenaExcesiva` entre ellos.
+Las cuatro abortan la ventana **y la corrida entera**: `proyectar` las deja
+subir sin capturarlas, igual que `barrido.barrer` con las suyas. Cualquier otro
+`ErrorIngesta` se anota como fallo de esa ventana y el barrido sigue --
+`CuarentenaExcesiva` entre ellos.
 
 ## El silencio que no se compone (unidad 6, C-42)
 
@@ -108,14 +99,12 @@ virgen, que es exactamente donde vive un backfill:
 4. `entidades._verificar_no_vacia` sobre una `concesion` vacía devuelve
    sin lanzar, y está documentado como deliberado.
 
-Cuatro guardas individualmente correctas componiendo un silencio: 365
-ventanas "procesadas", 0 fallos, `concesion` vacía, ~1,2 M filas de
-cuarentena y tres procesos saliendo con código 0.
-`TaxonomiaInstrumentosVacia` nombra la causa y `CuarentenaExcesiva` cubre
-el caso general -- cualquier otro motivo por el que una ventana se vaya
-entera a cuarentena --, y la segunda no hace redundante a la primera: sin
-ella, un backfill con la taxonomía sin cargar produciría 365 fallos
-idénticos cuyo motivo no aparece en ningún resumen.
+Cuatro guardas individualmente correctas componiendo un silencio: 365 ventanas
+"procesadas", 0 fallos, `concesion` vacía, ~1,2 M filas de cuarentena y tres
+procesos saliendo con código 0. `TaxonomiaInstrumentosVacia` nombra la causa y
+`CuarentenaExcesiva` cubre el caso general; la segunda no hace redundante a la
+primera, porque sin ella un backfill con la taxonomía sin cargar produciría 365
+fallos idénticos cuyo motivo no aparece en ningún resumen.
 
 ## La cuota de cuarentena de RANGO (ronda C de arreglos)
 
@@ -138,14 +127,12 @@ se para, dice qué se proyectó y qué no se intentó, y `_main` sale con
 código distinto de cero -- ver `CuotaDeCuarentenaDeRangoExcedida` para lo
 que esta guarda **no** puede hacer, que es deshacer lo ya confirmado.
 
-**Qué cierra y qué no, que no es lo mismo** (medido en la revisión de la
-ronda C y comprobado en la D): acota el daño **por invocación**. Las
-mismas 365 ventanas al 99,4996 %, corridas **de una en una** -- `python -m
-boe_agent.proyeccion D D`, 365 veces --, siguen dando 0 paradas, 0 salidas
-distintas de cero y los mismos 1.669.145 / 8.395, porque ninguna llega a
-dos ventanas; y por el camino de rangos, 182 reanudaciones ciegas por
-`sin_intentar[0]` restituyen ese mismo daño con 182 salidas distintas de
-cero. El silencio de una sola corrida está cerrado; el del año no.
+**Qué cierra y qué no**: acota el daño **por invocación**. Las mismas 365
+ventanas al 99,4996 % corridas **de una en una** siguen dando 0 paradas, 0
+salidas distintas de cero y los mismos 1.669.145 / 8.395, porque ninguna llega
+a dos ventanas; y por el camino de rangos, 182 reanudaciones ciegas por
+`sin_intentar[0]` restituyen ese daño con 182 salidas distintas de cero. El
+silencio de una sola corrida está cerrado; el del año no.
 
 ## `reprocesar_cuarentena`
 
@@ -161,34 +148,25 @@ ventana entera es idempotente para lo que ya estaba bien -- sale
 `sin_cambios` -- y admite lo que ahora sí parsea, sin arriesgar nada de lo
 demás.
 
-Cada fila pendiente se marca resuelta si y sólo si **esta pasada la ha
-escrito de verdad** en `concesion` -- por sus coordenadas L0 (página,
-posición), no por si su `id` está vigente. La marca la pone la propia
-reproyección, dentro de su transacción
-(`_cerrar_las_cuarentenas_que_esta_pasada_ha_escrito`), y no este bucle
-después: así la resolución y la escritura que la justifica entran o no
-entran juntas, y `proyectar_ventana` -- que es lo que corre un barrido
-diario -- deja de escribir cuarentena sin cerrarla nunca (revisión de
-rama completa, Minor 7 y Minor 9). Aquí lo que queda es **clasificar**
-cada pendiente para el reparto.
+Cada fila pendiente se marca resuelta si y sólo si **esta pasada la ha escrito
+de verdad** en `concesion` -- por sus coordenadas L0 (página, posición), no por
+si su `id` está vigente. La marca la pone la propia reproyección dentro de su
+transacción (`_cerrar_las_cuarentenas_que_esta_pasada_ha_escrito`) y no este
+bucle después, así que la resolución y la escritura que la justifica entran o
+no entran juntas; aquí lo que queda es **clasificar** cada pendiente.
 
-Revisión, C-1: mirar la vigencia del `id` es un proxy que miente en un
-caso real: `guardar_concesiones` deja todo `Rechazo` del almacén fuera
-del paso de lápidas, así que un `id` que ya tenía versión vigente sigue
-vigente con esa versión ANTERIOR aunque la corrección que motivó el
-reproceso se haya rechazado otra vez. Marcar esa fila "resuelta" cerraría
-el único registro de que ese día sigue incompleto, y la corrección se
-perdería sin que nada lo dijera -- ver el docstring de
-`reprocesar_cuarentena` para el reparto completo (`admitidas`,
-`siguen_en_cuarentena`, `sin_id_origen`, `sin_observacion_vigente`).
+Mirar la vigencia del `id` sería un proxy que miente en un caso real:
+`guardar_concesiones` deja todo `Rechazo` del almacén fuera del paso de
+lápidas, así que un `id` que ya tenía versión vigente sigue vigente con esa
+versión ANTERIOR aunque la corrección que motivó el reproceso se haya rechazado
+otra vez. Marcar esa fila "resuelta" cerraría el único registro de que ese día
+sigue incompleto.
 
-`poner_en_cuarentena` (dentro de `proyectar_ventana`) ya se encarga, sin
-ayuda de este módulo, de la otra mitad del contrato -- "si sigue en
-cuarentena y el `parser_version` es distinto, añade una fila nueva": es
-exactamente lo que hace de todos modos al reparsear cada registro con el
-parser actual, porque el grano de `cuarentena` incluye `parser_version` y
-el `ON CONFLICT` de esa función ya decide si es un replay, una fila nueva
-o una fila resuelta que hay que reabrir (ver `l1.poner_en_cuarentena`).
+`poner_en_cuarentena` ya se encarga de la otra mitad del contrato --"si sigue en
+cuarentena y el `parser_version` es distinto, añade una fila nueva"-- sin ayuda
+de este módulo: es lo que hace al reparsear cada registro con el parser actual,
+porque el grano de `cuarentena` incluye `parser_version` y su `ON CONFLICT`
+decide si es un replay, una fila nueva o una resuelta que hay que reabrir.
 
 **Sin red**: `reprocesar_cuarentena` no hace nada que `proyectar_ventana`
 no haga ya, y esa función no importa un cliente HTTP -- ver la cabecera de
@@ -219,92 +197,59 @@ from boe_agent.parseo.concesiones import (
     parsear,
 )
 
-#: Fracción de lo que una ventana **trajo** que puede acabar en cuarentena
-#: sin que la ventana se rechace. Por encima de esto, `CuarentenaExcesiva`:
-#: no se escribe nada y la ventana cuenta como fallo.
+#: Fracción de lo que una ventana **trajo** que puede acabar en cuarentena sin
+#: que la ventana se rechace. Por encima, `CuarentenaExcesiva`: no se escribe
+#: nada y la ventana cuenta como fallo.
 #:
-#: **El número está derivado de lo que este repositorio ha medido, no
-#: elegido redondo.** Las tres únicas tasas de cuarentena que existen
-#: medidas, todas sobre la misma población -- las 291 organizaciones del
-#: día de la fixture, la única que ha llegado nunca a L1 --:
+#: **Derivado de lo medido, no elegido redondo.** Las tres tasas de cuarentena
+#: medidas sobre las 291 organizaciones del día de la fixture:
 #:
-#:   * taxonomía completa: **0 de 291 (0 %)** -- el día sano (`leidos=291,
-#:     nuevas=291, cuarentenados=0`; ver
-#:     `docs/superpowers/specs/ingestion/08-measurements.md`
-#:     §"Projection L0 -> L1", que es donde vive esa medición versionada);
-#:   * taxonomía a la que le falta `GARANTÍA`, la familia más pequeña del
-#:     día: **2 de 291 (0,69 %)**;
-#:   * taxonomía a la que le falta el instrumento dominante: **289 de 291
-#:     (99,312 %)** -- y ésta es la parte que fija el umbral, porque **no
-#:     es una anomalía que este repositorio quiera rechazar**: es su
-#:     criterio de aceptación de la unidad 4 (*"los registros en cuarentena
-#:     se reprocesan desde L0 sin ninguna llamada de red"*), demostrado por
-#:     una veintena de tests y un `.feature`. Ese día se confirma a
-#:     propósito: las 289 filas de cuarentena con sus coordenadas L0 son el
-#:     camino de vuelta, e `ids_cuarentenados` impide que las lápidas se
-#:     lleven lo que ya estaba vigente.
+#:   * taxonomía completa: **0 de 291 (0 %)** -- el día sano
+#:     (`08-measurements.md` §"Projection L0 -> L1");
+#:   * sin `GARANTÍA`, la familia más pequeña del día: **2 de 291 (0,69 %)**;
+#:   * sin el instrumento dominante: **289 de 291 (99,312 %)**, y ésta es la que
+#:     fija el umbral, porque **no es una anomalía que rechazar**: es el
+#:     criterio de aceptación de la unidad 4 (*"los registros en cuarentena se
+#:     reprocesan desde L0 sin ninguna llamada de red"*). Ese día se confirma a
+#:     propósito -- las 289 filas con sus coordenadas L0 son el camino de
+#:     vuelta, e `ids_cuarentenados` impide que las lápidas se lleven lo vigente.
 #:
-#: Así que 99,312 % es un **techo medido y sostenido**, y el umbral tiene
-#: que quedar justo por encima: 0,995 deja pasar 289/291 y rechaza 290/291
-#: (99,656 %). Lo que esto NO cubre, dicho en voz alta: una ventana puede
-#: perder hasta el 99,4 % de lo que trajo y seguir confirmándose. Bajar el
-#: umbral exige antes mover el escenario de aceptación de la unidad 4 al
-#: hueco de `GARANTÍA` (2/291 = 0,69 %), y esa es una decisión del
-#: propietario, no de esta guarda.
+#: Así que 99,312 % es un techo medido y sostenido, y el umbral queda justo por
+#: encima: 0,995 deja pasar 289/291 y rechaza 290/291 (99,656 %).
 #:
-#: **Ese «99,4 %» es el techo de una ventana de 291 filas, y se escribió
-#: cuando 291 era la única población que existía** (unidad 4). La frase se
-#: conserva porque su población es cierta; lo que le faltaba es el
-#: denominador a la escala a la que esta guarda va a correr. Porque el
-#: techo no es una constante: es `⌊0,995·n⌋ / n`, que **crece con n**
-#: hacia el 99,5 %. Medido sobre los dos mega-días que la unidad 6
-#: recorrió enteros (`db/l0.py:979`, `db/l1.py:185`):
+#: **El techo no es una constante: es `⌊0,995·n⌋ / n`, que crece con n** hacia
+#: el 99,5 %. Sobre los dos mega-días recorridos enteros:
 #:
 #:     ventana                leídos   pasa hasta          en %   rechaza
 #:     fixture 2026-09-03        291          289    99,3127 %       290
 #:     mega-día 2025-12-01     4.291        4.269    99,4873 %     4.270
 #:     mega-día 2025-11-03     4.596        4.573    99,4996 %     4.574
 #:
-#: Y ésta es la cifra que no estaba escrita en ninguna parte del código:
-#: sobre 2025-11-03 --el mayor día del año **por registros de la fuente**
-#: (2.199.126, `AGENTS.md`), que no es el mayor por organizaciones de L0:
-#: ahí 2025-06-30 trae 5.186--, **4.573 concesiones pueden irse a
-#: cuarentena y la ventana se confirma igual**, escribiendo 23 filas, con
-#: la corrida saliendo con código 0. No son 289: son **quince veces más**.
-#: El porcentaje casi no se mueve (99,3127 % -> 99,4996 %) y la magnitud
-#: se multiplica por quince, que es exactamente por qué un techo publicado
-#: en porcentaje sin su denominador no dice lo que el lector cree que
-#: dice. (`PROGRESS.md` §13 ya lo tenía medido; el sitio donde se toma la
-#: decisión, que es este comentario, no.)
+#: O sea: sobre 2025-11-03 **4.573 concesiones pueden irse a cuarentena y la
+#: ventana se confirma igual**, escribiendo 23 filas y saliendo con código 0. No
+#: son 289: son quince veces más. El porcentaje casi no se mueve y la magnitud
+#: se multiplica por quince, que es por qué un techo publicado en porcentaje sin
+#: su denominador no dice lo que el lector cree.
 #:
-#: **El valor del umbral no cambia por esto y no se cambia aquí.** Sigue
-#: siendo el que deja pasar el 289/291 que la unidad 4 confirma a
-#: propósito, y bajarlo sigue exigiendo mover antes ese escenario de
-#: aceptación al hueco de `GARANTÍA`: decisión del propietario. Lo que
-#: cambia es que el precio está escrito a la escala a la que se va a
-#: pagar. Lo que esta guarda **no** es, y también hace falta decirlo: una
-#: cuota de cuarentena de RANGO. Juzga cada ventana por separado, así que
-#: 365 días al 99 % pasan uno a uno. *(Ese hueco está cerrado desde la
-#: ronda C de arreglos por `UMBRAL_CUARENTENA_RANGO`, que es otra guarda,
-#: con otra población y otro denominador; esta frase se queda porque sigue
-#: describiendo lo que **esta** constante hace y lo que no.)*
+#: **El valor no se cambia aquí.** Bajarlo exige mover antes el escenario de
+#: aceptación de la unidad 4 al hueco de `GARANTÍA` (2/291 = 0,69 %), y esa es
+#: una decisión del propietario. Lo que esta guarda **no** es: una cuota de
+#: rango -- juzga cada ventana por separado, así que 365 días al 99 % pasan uno
+#: a uno. Ese hueco lo cierra `UMBRAL_CUARENTENA_RANGO`, que es otra guarda con
+#: otra población y otro denominador.
 #:
-#: **Y la guarda tiene población a esa escala desde la ronda A de
-#: arreglos** (`TestElUmbralDeCuarentenaEstaDerivado`, los casos de 4.291
-#: y 4.596). Hasta entonces toda la población de `leidos` en sus tests era
-#: `{0, 1, 291}` -- la cara 4 del defecto de la casa: una rama a la que no
-#: llega población lo pasa todo sin existir. Medido: `UMBRAL_CUARENTENA =
-#: 0.9954`, que a 291 se comporta **exactamente igual** (pasa 289, rechaza
-#: 290, y el mensaje sigue diciendo 99,5 %), pasaba la tanda entera
-#: mientras a 4.596 dejaba perder una fila más.
+#: **Tiene población a esa escala** (`TestElUmbralDeCuarentenaEstaDerivado`, los
+#: casos de 4.291 y 4.596). Hasta que la tuvo, toda la población de `leidos` en
+#: sus tests era 0, 1 y 291 -- una rama a la que no llega población lo pasa todo
+#: sin existir. Medido: un umbral de 0,9954, que a 291 se comporta
+#: **exactamente igual**, pasaba la tanda entera mientras a 4.596 dejaba perder
+#: una fila más.
 #:
 #: **Sin suelo, y derivado también.** `l1.MINIMO_PARA_JUZGAR_MERMA` existe
-#: porque con su umbral UNA sola lápida -- el caso ordinario -- hundía toda
-#: ventana pequeña. Aquí no hace falta: con 0,995, una sola cuarentena sólo
-#: supera el umbral si la ventana trajo **un** registro, y una ventana que
-#: trajo uno y lo cuarentenó es exactamente el caso que esta guarda existe
-#: para cazar (cero escrito con la fuente publicando), no un falso
-#: positivo. Una ventana de 200 registros necesita cuarentenar los 200.
+#: porque con su umbral UNA lápida --el caso ordinario-- hundía toda ventana
+#: pequeña. Aquí no hace falta: a 0,995, una sola cuarentena sólo supera el
+#: umbral si la ventana trajo **un** registro, y una ventana que trajo uno y lo
+#: cuarentenó es justo lo que esta guarda existe para cazar.
 UMBRAL_CUARENTENA = 0.995
 
 #: El nombre de la población de `UMBRAL_CUARENTENA`, literal y en el
@@ -315,19 +260,14 @@ UMBRAL_CUARENTENA = 0.995
 POBLACION_CUARENTENA = "registros de organización que L0 sostiene para la ventana"
 
 #: **La cuota de cuarentena de RANGO**: la fracción de lo que el rango ha
-#: llegado a leer que puede quedarse en cuarentena antes de que la corrida
-#: se pare. Es lo que `UMBRAL_CUARENTENA` dice de sí mismo que NO es --
-#: *"juzga cada ventana por separado, así que 365 días al 99 % pasan uno a
-#: uno"* --, medido: 365 ventanas a 4.573/4.596 (la tasa que la guarda de
-#: ventana confirma) dan **365 ventanas "procesadas", 0 fallos, 1.669.145
-#: filas en cuarentena, 8.395 escritas y salida 0**.
+#: llegado a leer que puede quedarse en cuarentena antes de que la corrida se
+#: pare. Es lo que `UMBRAL_CUARENTENA` dice de sí mismo que NO es. Medido: 365
+#: ventanas a 4.573/4.596 dan **365 "procesadas", 0 fallos, 1.669.145 filas en
+#: cuarentena, 8.395 escritas y salida 0**.
 #:
-#: **El valor está derivado de población medida, y ésta es la población**
-#: -- las cinco ventanas que este repositorio ha proyectado de verdad con
-#: la taxonomía completa. La tabla con su procedencia, su cobertura L0 y
-#: su fecha de medición está versionada en
-#: `docs/superpowers/specs/ingestion/08-measurements.md`
-#: §"Projection L0 -> L1":
+#: **Derivado de población medida** -- las cinco ventanas que este repositorio
+#: ha proyectado de verdad con la taxonomía completa. La tabla con su
+#: procedencia y su fecha está versionada en `08-measurements.md`:
 #:
 #:     ventana       leídos  cuarentenados     tasa
 #:     2026-09-03       291              0   0,0000 %   (fixture, unidad 4)
@@ -338,148 +278,115 @@ POBLACION_CUARENTENA = "registros de organización que L0 sostiene para la venta
 #:     -----------------------------------------------
 #:     agregado      15.949            150   0,9405 %
 #:
-#: La derivación, en tres pasos y con su dependencia abierta:
+#: La derivación, en tres pasos:
 #:
-#: 1. **Cota inferior, forzada por la medición**: 3,2637 % (150/4.596,
-#:    2025-11-03). Mientras **D6-9** esté sin decidir, esas 150 filas son
-#:    producción, no una anomalía que rechazar, así que un rango que se
-#:    comporte como el peor día real medido tiene que pasar. Y como esta
-#:    cuota se evalúa por prefijos (ver `proyectar`), el peor prefijo
-#:    posible es ese día solo: la cota es la del día, no la del agregado.
-#: 2. **Margen, derivado también**: un día no es una cifra cerrada en este
-#:    proyecto. La cota superior a 3σ de esa misma proporción binomial
-#:    (`p ± 3·√(p(1−p)/n)` con `p = 150/4.596`) es **4,0500 %**.
-#: 3. **Cota superior**: la guarda tiene que rechazar el año al 99,4996 %
-#:    que la de ventana deja pasar, así que cualquier valor por debajo de
-#:    0,994 lo caza. Entre 4,05 % y 99,4 % se toma el más ajustado que
-#:    deja el suelo en un entero redondo: **0,05**, con
-#:    `MINIMO_PARA_JUZGAR_CUOTA_DE_RANGO = 1/0,05 = 20`.
+#: 1. **Cota inferior, forzada por la medición**: 3,2637 % (150/4.596). Mientras
+#:    **D6-9** esté sin decidir, esas 150 filas son producción y un rango que se
+#:    comporte como el peor día real tiene que pasar. Como la cuota se evalúa
+#:    por prefijos, el peor prefijo posible es ese día solo: la cota es la del
+#:    día, no la del agregado.
+#: 2. **Margen**: un día no es una cifra cerrada en este proyecto. La cota
+#:    superior a 3σ de esa misma proporción binomial (`p ± 3·√(p(1−p)/n)` con
+#:    `p = 150/4.596`) es **4,0500 %**.
+#: 3. **Cota superior**: tiene que rechazar el año al 99,4996 % que la guarda de
+#:    ventana deja pasar, así que sirve cualquier valor por debajo de 0,994.
+#:    Entre 4,05 % y 99,4 % se toma el más ajustado que deja el suelo en un
+#:    entero redondo: **0,05**, con `MINIMO_PARA_JUZGAR_CUOTA_DE_RANGO = 20`.
 #:
-#: **La dependencia, dicha donde se decide: D6-9 mueve este número.** Si
-#: el propietario decide que esas 150 filas (NIF válido, ninguna con forma
-#: de persona física, 195.964,71 € de 115.056.660,20 €) son normales,
-#: 0,05 se queda: el peor día medido gasta el 65 % de la cuota. Si decide
-#: que son un defecto nuestro -- la `CHECK (beneficiario_raw NOT LIKE
-#: '%*%')` de `0007` rechazando lo que la fuente trunca --, entonces el
-#: umbral tiene que bajar **por debajo de 3,2637 %** para que un rango que
-#: sólo contenga ese día se pare, y el suelo sube con él (`1/U`). No se
-#: decide aquí: se deja escrito qué cambia.
+#: **D6-9 mueve este número.** Si el propietario decide que esas 150 filas (NIF
+#: válido, ninguna con forma de persona física, 195.964,71 € de
+#: 115.056.660,20 €) son normales, 0,05 se queda y el peor día medido gasta el
+#: 65 % de la cuota. Si decide que son un defecto nuestro --la CHECK de
+#: `beneficiario_raw` de `0007` rechazando lo que la fuente trunca--, el umbral
+#: tiene que bajar **por debajo de 3,2637 %** y el suelo sube con él (`1/U`). No
+#: se
+#: decide aquí; se deja escrito qué cambia.
 #:
-#: **El precio, en filas y no sólo en porcentaje** (restricción 5), **con
-#: su sesgo aplicado y no sólo sabido**: sobre un rango de **dos ventanas
-#: o más** cuyo acumulado sea 4.596 --el tamaño de 2025-11-03, el día de
-#: mayor tasa medida--, 0,05 deja perder **229 filas** (`⌊0,05·4.596⌋`)
-#: antes de parar.
-#:
-#: Lo que esa frase NO dice, y hay que decirlo aquí porque el suelo sale
-#: del mismo commit: **ese mismo día corrido como su propio rango no llega
-#: nunca a esta cuota** (`MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO = 2`), y
-#: entonces el precio no es 229 sino el de la guarda de ventana: **4.573
-#: de 4.596**. La cifra publicada en la ronda C decía «sobre el mayor día
-#: real, 0,05 deja perder 229 filas de 4.596» y describía una corrida que
-#: este código no puede hacer -- la misma forma de C-47, una aritmética
+#: **El precio en filas** (restricción 5), **con su sesgo aplicado**: sobre un
+#: rango de **dos ventanas o más** cuyo acumulado sea 4.596, 0,05 deja perder
+#: **229 filas** antes de parar. Lo que esa frase NO dice: **ese mismo día
+#: corrido como su propio rango no llega nunca a esta cuota**
+#: (`MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO`), y entonces el precio no es 229
+#: sino el de la guarda de ventana, **4.573 de 4.596**. La cifra publicada
+#: primero decía «sobre el mayor día real, 0,05 deja perder 229 filas de 4.596»
+#: y describía una corrida que este código no puede hacer -- una aritmética
 #: correcta cuyo sesgo conocido nunca se aplicó. Lo mide
 #: `test_las_229_filas_no_son_el_precio_de_un_dia_corrido_solo`.
 #:
-#: *(«El mayor día real» era ambiguo justo donde se usa un denominador: a
-#: escala de registros de la fuente el mayor día de 2025 es 2025-11-03
-#: --2.199.126, `AGENTS.md`--, pero a escala de organizaciones de L0, que
-#: es la población de esta guarda, la tabla de aquí arriba tiene a
-#: 2025-06-30 con 5.186 por encima de sus 4.596. Lo que 2025-11-03 es sin
-#: ambigüedad es **el día de mayor tasa medida**, que es lo que fija la
-#: cota.)*
+#: *(«El mayor día real» es ambiguo justo donde se usa un denominador: por
+#: registros de la fuente el mayor día de 2025 es 2025-11-03 (2.199.126), pero
+#: por organizaciones de L0, que es la población de esta guarda, 2025-06-30 trae
+#: 5.186. Lo que 2025-11-03 es sin ambigüedad es **el día de mayor tasa
+#: medida**, que es lo que fija la cota.)*
 UMBRAL_CUARENTENA_RANGO = 0.05
 
 #: Cuánto denominador tiene que haber acumulado el rango para que
 #: `UMBRAL_CUARENTENA_RANGO` signifique algo. Por debajo no se juzga.
 #:
-#: **Derivado, como `l1.MINIMO_PARA_JUZGAR_MERMA` y por el mismo motivo**,
-#: que es el que aquí sí aplica y en la guarda de ventana no: con la cuota
-#: en 5 %, **una sola cuarentena** -- el caso ordinario, y medido: las 150
-#: de D6-9 existen en producción -- supera la cuota mientras el rango
-#: lleve menos de `1 / 0,05 = 20` registros leídos. Sin suelo, la primera
-#: ventana con `leidos = 1, cuarentenados = 1` pararía la corrida en el
-#: día 1, y la guarda sería de las que hay que desactivar para trabajar.
-#: `UMBRAL_CUARENTENA` no necesita suelo porque a 0,995 esa misma
-#: cuarentena suelta sólo supera el umbral si la ventana trajo un único
-#: registro.
+#: **Derivado, como `l1.MINIMO_PARA_JUZGAR_MERMA`**: con la cuota en 5 %, **una
+#: sola cuarentena** --el caso ordinario, y medido: las 150 de D6-9 existen en
+#: producción-- supera la cuota mientras el rango lleve menos de `1/0,05 = 20`
+#: registros leídos. Sin suelo, la primera ventana con `leidos = 1, cuarentenados = 1`
+#: pararía la corrida el día 1, y la guarda sería de las que hay que desactivar
+#: para trabajar.
 #:
-#: El hueco que deja, dicho en voz alta: un rango que se para en su
-#: primera ventana de menos de 20 registros no lo dice esta cuota. Lo dice
-#: `UMBRAL_CUARENTENA`, que juzga esa ventana entera y a 1/1 lanza.
-#:
-#: **Y a 1/1 sólo.** Entre los dos suelos queda un hueco que ninguna de
-#: las dos guardas ve: tres ventanas de 6 registros con 2 en cuarentena
-#: cada una son **6 de 18 = 33,33 %** perdido, y ni el rango llega a este
-#: suelo (18 < 20) ni ninguna ventana se acerca al 99,5 %. No es
-#: alcanzable con la población real medida --el día más pequeño que este
-#: repositorio ha proyectado trae 291 organizaciones--, así que el hueco
-#: se declara en vez de cerrarse; lo fija
-#: `test_el_hueco_entre_los_dos_suelos_esta_medido_y_no_supuesto`, para
-#: que mover cualquiera de los dos suelos diga qué deja de ser cierto.
+#: El hueco que deja: un rango que se para en su primera ventana de menos de 20
+#: registros no lo dice esta cuota, lo dice `UMBRAL_CUARENTENA`, que juzga esa
+#: ventana entera y a 1/1 lanza. **Y a 1/1 sólo**: entre los dos suelos queda un
+#: hueco que ninguna guarda ve -- tres ventanas de 6 registros con 2 en
+#: cuarentena cada una son **6 de 18 = 33,33 %** perdido, y ni el rango llega a
+#: este suelo (18 < 20) ni ninguna ventana se acerca al 99,5 %. No es alcanzable
+#: con la población real medida --el día más pequeño proyectado trae 291
+#: organizaciones-- así que el hueco se declara en vez de cerrarse; lo fija
+#: `test_el_hueco_entre_los_dos_suelos_esta_medido_y_no_supuesto`.
 MINIMO_PARA_JUZGAR_CUOTA_DE_RANGO = 20
 
-#: El **segundo** suelo, y el que no estaba en el encargo de este arreglo:
-#: cuántas ventanas tiene que haber confirmado el rango para que esta
-#: cuota diga algo que `UMBRAL_CUARENTENA` no diga ya.
+#: El **segundo** suelo: cuántas ventanas tiene que haber confirmado el rango
+#: para que esta cuota diga algo que `UMBRAL_CUARENTENA` no diga ya.
 #:
-#: **Lo midió la tanda, no lo eligió el autor.** Con la cuota evaluándose
-#: desde la primera ventana, el escenario de aceptación de la unidad 4
-#: --289 de 291 a cuarentena, un día que este repositorio confirma A
-#: PROPÓSITO porque esas filas con sus coordenadas L0 son el camino de
-#: vuelta-- se paraba al correrlo como rango de un día, que es como lo
-#: corre `tests/features/unidades/unidad-6-el-volumen-de-l1-se-mide-con-denominador.feature`.
-#: Y ahí las dos guardas juzgan **el mismo número**: con una sola ventana
-#: confirmada, `leidos` y `cuarentenados` del rango SON los de la ventana.
-#: Dos umbrales distintos sobre la misma medición es una contradicción, y
-#: encima sobre un valor que tiene decisión del propietario detrás (ver
-#: `UMBRAL_CUARENTENA`: bajarlo exige mover antes ese escenario). Una
-#: guarda que obliga a desactivarla para hacer el trabajo ordinario es la
-#: forma exacta de guarda que este proyecto no quiere.
+#: **Lo midió la tanda, no lo eligió el autor.** Con la cuota evaluándose desde
+#: la primera ventana, el escenario de aceptación de la unidad 4 --289 de 291 a
+#: cuarentena, un día que este repositorio confirma A PROPÓSITO-- se paraba al
+#: correrlo como rango de un día, que es como lo corre
+#: `unidad-6-el-volumen-de-l1-se-mide-con-denominador.feature`. Y ahí las dos
+#: guardas juzgan **el mismo número**: con una sola ventana confirmada, `leidos`
+#: y `cuarentenados` del rango SON los de la ventana. Dos umbrales distintos
+#: sobre la misma medición es una contradicción, y encima sobre un valor con
+#: decisión del propietario detrás.
 #:
-#: Así que **2**: la cuota de rango sólo habla donde la de ventana calla,
-#: que es sobre la COMPOSICIÓN de ventanas. Un rango de una ventana no es
-#: un rango, es una ventana, y ya tiene juez.
+#: Así que **2**: la cuota de rango sólo habla donde la de ventana calla, que es
+#: sobre la COMPOSICIÓN de ventanas. Un rango de una ventana no es un rango, es
+#: una ventana, y ya tiene juez.
 #:
-#: El precio, medido: el año al 99,4996 % ya no para en la ventana 1 sino
-#: en la 2 -- 9.192 leídos, 46 filas escritas y 9.146 en cuarentena en vez
-#: de 1.677.540 / 8.395 / 1.669.145. Sigue siendo 182 veces menos daño que
-#: no tener la cuota **por invocación**, y ese calificativo es la mitad de
-#: la cifra: `1.669.145 / 9.146 = 182,50` es lo que ahorra **una** llamada,
-#: y reanudar a ciegas por `sin_intentar[0]` **restituye el daño entero en
-#: 183 invocaciones, 182 de ellas con parada** (medido en la ronda D; la
-#: 183ª es el día suelto que queda, que ningún rango juzga, y sale con 0).
-#: Ahí el operador sí ve 182 salidas distintas de cero --no es el silencio
-#: de antes--, pero la cuota acota el daño por invocación, no por trabajo.
+#: El precio, medido: el año al 99,4996 % ya no para en la ventana 1 sino en la
+#: 2 -- 9.192 leídos, 46 filas escritas y 9.146 en cuarentena, en vez de
+#: 1.677.540 / 8.395 / 1.669.145. Sigue siendo 182 veces menos daño que no tener
+#: la cuota **por invocación**, y ese calificativo es la mitad de la cifra:
+#: `1.669.145 / 9.146 = 182,50` es lo que ahorra **una** llamada, y reanudar a
+#: ciegas por `sin_intentar[0]` **restituye el daño entero en 183 invocaciones,
+#: 182 de ellas con parada**. Ahí el operador sí ve 182 salidas distintas de
+#: cero --no es el silencio de antes--, pero la cuota acota el daño por
+#: invocación, no por trabajo.
 #:
-#: El hueco que deja, dicho en voz alta: **365 corridas de un día se
-#: escapan enteras**, porque ninguna llega a dos ventanas. Esta cuota no
-#: ve a través de invocaciones, igual que `UMBRAL_CUARENTENA` no ve a
-#: través de ventanas. Y medido, con las mismas cifras que el silencio que
-#: esta constante dice haber cerrado: 365 invocaciones de un día a
+#: El hueco que deja: **365 corridas de un día se escapan enteras**, porque
+#: ninguna llega a dos ventanas. Medido: 365 invocaciones de un día a
 #: 4.573/4.596 dan **0 paradas, 0 salidas distintas de cero, 1.669.145 en
-#: cuarentena y 8.395 escritas**. El escenario original, entero.
+#: cuarentena y 8.395 escritas** -- el escenario original, entero.
 MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO = 2
 
 #: El nombre de la población de `UMBRAL_CUARENTENA_RANGO`, literal y en el
 #: mensaje (restricción 5). **No es la misma población que
-#: `POBLACION_CUARENTENA` y por eso no comparte constante**: el
-#: denominador de rango suma sólo las ventanas que se llegaron a
-#: proyectar. Una ventana que falló no escribió nada y no aporta `leidos`,
-#: así que una cuota "del rango" sería una cifra sobre un denominador que
-#: nadie ha leído -- la cara 5 del defecto de la casa, el cero-por-roto
-#: leído como limpio.
+#: `POBLACION_CUARENTENA`, y por eso no comparte constante**: el denominador de
+#: rango suma sólo las ventanas que se llegaron a proyectar. Una ventana que
+#: falló no escribió nada y no aporta `leidos`, así que una cuota "del rango"
+#: sería una cifra sobre un denominador que nadie ha leído.
 #:
-#: **Lleva dentro cuántas ventanas son** (`{ventanas}`, que se rellena con
-#: `len(proyectadas)`) desde la ronda D, y no es cosmética: un nombre de
-#: población sin cifra sólo se puede comprobar contra sí mismo. Medido en
-#: la ronda C: sustituido por *"registros de organización proyectados de
-#: TODO el rango pedido"* -- que es exactamente la lectura falsa que esta
-#: constante existe para impedir --, la suite entera seguía verde, porque
-#: las tres afirmaciones que lo miraban comparaban la constante consigo
-#: misma. Con la cifra dentro, el texto se puede contrastar con la
-#: aritmética que la guarda ejecuta: son 2 de las 10 ventanas pedidas, y lo
-#: dice.
+#: **Lleva dentro cuántas ventanas son** (`{ventanas}`, rellenado con
+#: `len(proyectadas)`), y no es cosmética: un nombre de población sin cifra sólo
+#: se puede comprobar contra sí mismo. Medido: sustituido por *"registros de
+#: organización proyectados de TODO el rango pedido"* --la lectura falsa que
+#: esta constante existe para impedir-- la suite entera seguía verde, porque las
+#: tres afirmaciones que lo miraban comparaban la constante consigo misma.
 POBLACION_CUARENTENA_RANGO = (
     "registros de organización que L0 sostuvo para las {ventanas} "
     "ventana(s) del rango que se llegaron a proyectar"
@@ -496,15 +403,13 @@ class CuarentenaExcesiva(ErrorIngesta):
     """La ventana mandó a cuarentena más de `UMBRAL_CUARENTENA` de lo que
     trajo. No se escribe nada: la transacción entera se deshace.
 
-    Es la hermana de `l1.VentanaMenguada` por el otro lado. Aquella mira
-    lo que la ventana **entierra** de lo que ya estaba; ésta mira lo que la
-    ventana **no consigue escribir** de lo que acaba de traer -- y es el
-    caso que ninguna de las guardas existentes ve sobre una tabla virgen,
-    que es justo donde vive un backfill: `LoteVacio` sólo salta si L1
-    sostiene versiones vigentes de esa ventana, y `VentanaMenguada` sólo
-    se evalúa si hay lápidas que poner. Con `concesion` vacía no hay ni lo
-    uno ni lo otro, y el día entero podía irse a cuarentena con la corrida
-    saliendo con código 0 (unidad 6, candidato C-42).
+    Hermana de `l1.VentanaMenguada` por el otro lado: aquélla mira lo que la
+    ventana **entierra** de lo que ya estaba, ésta lo que **no consigue
+    escribir** de lo que acaba de traer. Es el caso que ninguna guarda existente
+    ve sobre una tabla virgen, que es donde vive un backfill: `LoteVacio` sólo
+    salta si L1 sostiene versiones vigentes de esa ventana, y `VentanaMenguada`
+    sólo se evalúa si hay lápidas. Con `concesion` vacía no hay ni lo uno ni lo
+    otro, y el día entero podía irse a cuarentena saliendo con código 0 (C-42).
 
     **Distingue el cero-por-vacío del cero-por-roto**, que es lo que la
     restricción 6 de la unidad pide: si la ventana no trajo nada
@@ -527,12 +432,11 @@ class CuotaDeCuarentenaDeRangoExcedida(ErrorIngesta):
     `UMBRAL_CUARENTENA_RANGO` de lo que llegó a leer. **La corrida se
     para.**
 
-    Es la hermana de `CuarentenaExcesiva` un nivel más arriba, y existe
-    porque aquélla dice de sí misma lo que no cubre: juzga cada ventana
-    por separado, así que 365 días al 99 % pasan uno a uno. Medido, con la
-    tasa que la guarda de ventana confirma (4.573 de 4.596): 365 ventanas
-    "procesadas", 0 fallos, 1.669.145 filas en cuarentena, 8.395 escritas
-    y `_main` saliendo con 0.
+    Hermana de `CuarentenaExcesiva` un nivel más arriba, y existe porque aquélla
+    dice de sí misma lo que no cubre: juzga cada ventana por separado, así que
+    365 días al 99 % pasan uno a uno. Medido con la tasa que la guarda de
+    ventana confirma (4.573 de 4.596): 365 ventanas "procesadas", 0 fallos,
+    1.669.145 filas en cuarentena, 8.395 escritas y `_main` saliendo con 0.
 
     **Lo que esta guarda no puede hacer, y hay que decirlo donde se lee:
     deshacer.** Cada ventana hace su propio `commit` (`proyectar_ventana`),
@@ -542,20 +446,18 @@ class CuotaDeCuarentenaDeRangoExcedida(ErrorIngesta):
     confundirse con un rango limpio: `_main` sale con código distinto de
     cero y el parte va rotulado.
 
-    **Dos desenlaces, y no se rotulan igual** (`rango_intentado_entero`):
-    si quedaban ventanas por intentar, la corrida se paró a mitad y el
-    rango NO está completo -- se reanuda por la primera sin intentar. Si no
-    quedaba ninguna, el rango se intentó entero y **termina** por encima de
-    la cuota: no hay nada que reanudar y lo que hay que mirar es la tasa.
-    Confundirlos manda al operador a buscar una ventana que no existe, que
-    es lo que este mensaje hacía hasta la ronda D.
+    **Dos desenlaces, y no se rotulan igual** (`rango_intentado_entero`): si
+    quedaban ventanas por intentar, la corrida se paró a mitad y el rango NO
+    está completo -- se reanuda por la primera sin intentar. Si no quedaba
+    ninguna, el rango se intentó entero y **termina** por encima de la cuota: no
+    hay nada que reanudar y lo que hay que mirar es la tasa. Confundirlos manda
+    al operador a buscar una ventana que no existe.
 
-    No se anota como el fallo de una ventana, a diferencia de
-    `CuarentenaExcesiva`: no describe un día, describe la corrida. Por eso
-    `proyectar` la llama **fuera** del `try` que anota fallos **y** por eso
-    está en `_NO_SE_ANOTA` (en su propia tupla,
-    `_FIN_DE_CORRIDA_QUE_NO_SE_ANOTA`): la colocación sola dejaba la
-    propiedad a merced de un movimiento inocente de nueve líneas.
+    No se anota como fallo de una ventana, a diferencia de `CuarentenaExcesiva`:
+    no describe un día, describe la corrida. Por eso `proyectar` la llama
+    **fuera** del `try` que anota fallos **y** está en su propia tupla dentro de
+    `_NO_SE_ANOTA`: la colocación sola dejaba la propiedad a merced de un
+    movimiento inocente de nueve líneas.
 
     Lleva, en atributos y no sólo en el texto, lo que hace falta para
     reanudar: `proyectadas`, `con_fallo` y `sin_intentar` -- las tres
@@ -673,33 +575,26 @@ def _verificar_tasa_de_cuarentena(*, ventana: str, leidos: int, cuarentenados: i
     """Rechaza la ventana si más de `UMBRAL_CUARENTENA` de lo que trajo
     acabó en cuarentena. Ver `CuarentenaExcesiva`.
 
-    `cuarentenados` es el numerador COMPLETO -- lo que apartó el parser
-    más los `Rechazo` del almacén --, el mismo número que
-    `ResultadoVentana.cuarentenados` publica. Que la guarda mida
-    exactamente la cifra que se informa es deliberado: si midiera otra, la
-    guarda y el parte podrían discrepar sin que nada fallase, que es la
-    forma que tiene este proyecto de fallar.
+    `cuarentenados` es el numerador COMPLETO --lo que apartó el parser más los
+    `Rechazo` del almacén--, el mismo número que publica
+    `ResultadoVentana.cuarentenados`. Que la guarda mida exactamente la cifra
+    que se informa es deliberado: si midiera otra, guarda y parte podrían
+    discrepar sin que nada fallase.
 
-    Se llama con la cuarentena ya escrita en la transacción y ANTES del
-    `commit`: al lanzar no queda ni una fila, porque
-    `_proyectar_ventana_con_detalle` deshace. Mismo sitio y mismo
-    razonamiento que `l1._verificar_ventana_no_menguada`, que también
-    lanza con el lote ya insertado.
+    Se llama con la cuarentena ya escrita y ANTES del `commit`: al lanzar no
+    queda ni una fila, porque `_proyectar_ventana_con_detalle` deshace. Mismo
+    sitio que `l1._verificar_ventana_no_menguada`.
 
-    `leidos == 0` no se juzga: ese cero es el de la ventana vacía
-    (`LoteVacio`, `conteos_dia.accion = 'vacia'`), no el de la ventana
-    rota. Es la línea que la restricción 6 de la unidad 6 exige trazar --
-    y **esa primera rama no tiene dientes, medido**: quitarla no pone
-    ningún test en rojo, porque `0 <= UMBRAL * 0` ya es cierto y la
-    comparación de abajo devuelve lo mismo. Lo que sí sostiene, y por eso
-    se queda, es que la división del mensaje no pueda ser nunca por cero
-    si algún día llega aquí un `cuarentenados > 0` con `leidos == 0` (hoy
-    imposible: `_proyectar_sin_transaccion` sale antes si L0 no sostiene
-    nada). Dicho en voz alta para que nadie la lea como una guarda.
+    `leidos == 0` no se juzga: ese cero es el de la ventana vacía, no el de la
+    ventana rota. **Esa primera rama no tiene dientes, medido**: quitarla no
+    pone ningún test en rojo, porque `0 <= UMBRAL * 0` ya es cierto. Lo que sí
+    sostiene, y por eso se queda, es que la división del mensaje no pueda ser
+    por cero si algún día llega un `cuarentenados > 0` con `leidos == 0` (hoy
+    imposible). Dicho en voz alta para que nadie la lea como una guarda.
 
-    Función pura y con los tres números por parámetro -- no lee la base --
-    para que el umbral y sus bordes se puedan probar sin Postgres, que es
-    donde vive el riesgo de una guarda a la que no llega población."""
+    Función pura y con los tres números por parámetro --no lee la base-- para
+    que el umbral y sus bordes se prueben sin Postgres, que es donde vive el
+    riesgo de una guarda a la que no llega población."""
     if leidos == 0:
         return
     if cuarentenados <= UMBRAL_CUARENTENA * leidos:
@@ -729,38 +624,30 @@ def _verificar_cuota_de_cuarentena_del_rango(
     `UMBRAL_CUARENTENA_RANGO` de lo que ha llegado a leer. Ver
     `CuotaDeCuarentenaDeRangoExcedida`.
 
-    Los dos números son **acumulados del rango**, no de una ventana:
-    `leidos` sólo suma las ventanas de `proyectadas` -- las que fallaron
-    no escribieron nada y no aportan denominador, que es exactamente lo
-    que `POBLACION_CUARENTENA_RANGO` dice --, y `cuarentenados` es el
-    mismo numerador completo que publica el resumen. Que la guarda mida la
-    cifra que se informa es deliberado, igual que en
-    `_verificar_tasa_de_cuarentena`: si midiera otra, guarda y parte
-    podrían discrepar sin que nada fallase.
+    Los dos números son **acumulados del rango**, no de una ventana: `leidos`
+    sólo suma las ventanas de `proyectadas` --las que fallaron no escribieron
+    nada y no aportan denominador, que es lo que dice
+    `POBLACION_CUARENTENA_RANGO`--, y `cuarentenados` es el mismo numerador
+    completo que publica el resumen.
 
-    `proyectadas` y `sin_intentar` no son decoración del mensaje: son la
-    diferencia entre "la corrida se paró" y "el rango está completo", y el
-    operador las necesita para reanudar sin reproyectar lo que ya está.
-    `sin_intentar` es siempre el cola contigua del rango, así que su
-    primera y su última la describen entera.
+    `proyectadas` y `sin_intentar` no son decoración: son la diferencia entre
+    "la corrida se paró" y "el rango está completo", y el operador las necesita
+    para reanudar sin reproyectar lo que ya está. `sin_intentar` es siempre la
+    cola contigua del rango, así que su primera y su última la describen entera.
+    El mensaje separa los dos desenlaces porque exigen acciones distintas: con
+    ventanas pendientes se reanuda por la primera sin intentar; con
+    `sin_intentar` vacío --la cuota saltó en la última ventana, el desenlace más
+    probable de un backfill real-- no hay nada que reanudar.
 
-    **Y son la diferencia entre los dos desenlaces**, que el mensaje separa
-    porque exigen acciones distintas: con ventanas pendientes la corrida se
-    paró a mitad y se reanuda por la primera sin intentar; con
-    `sin_intentar` vacío --la cuota saltó en la última ventana, que es el
-    desenlace más probable de un backfill real-- el rango se intentó entero
-    y no hay nada que reanudar. Hasta la ronda D el texto decía las dos
-    cosas a la vez y terminaba mandando a mirar una ventana que no existe.
+    Los **dos suelos** son dos decisiones distintas:
+    `MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO` (esto es un rango o es una ventana
+    con otro nombre) y `MINIMO_PARA_JUZGAR_CUOTA_DE_RANGO` (el denominador da
+    para que un 5 % signifique algo).
 
-    Los **dos suelos** están los dos aquí y son dos decisiones distintas:
-    `MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO` (esto es un rango o es una
-    ventana con otro nombre) y `MINIMO_PARA_JUZGAR_CUOTA_DE_RANGO` (el
-    denominador da para que un 5 % signifique algo).
-
-    Función pura y con todo por parámetro -- no lee la base, no toca el
-    resumen -- para que el umbral, los suelos y sus bordes se puedan probar
-    sin Postgres a escalas que ninguna base de tests va a sostener: la
-    población de estos tests va de 1 a 365.000 leídos."""
+    Función pura y con todo por parámetro --no lee la base, no toca el resumen--
+    para que el umbral, los suelos y sus bordes se prueben sin Postgres a
+    escalas que ninguna base de tests va a sostener: la población de estos tests
+    va de 1 a 365.000 leídos."""
     if len(proyectadas) < MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO:
         return
     if leidos < MINIMO_PARA_JUZGAR_CUOTA_DE_RANGO:
@@ -773,11 +660,10 @@ def _verificar_cuota_de_cuarentena_del_rango(
         if con_fallo
         else ""
     )
-    # Los dos desenlaces, que NO son el mismo y no se cuentan igual. Ver
-    # `CuotaDeCuarentenaDeRangoExcedida`: con ventanas pendientes la
-    # corrida se paró a mitad y se reanuda; sin ninguna, el rango se
-    # intentó entero y lo que hay que mirar es la tasa. Un texto que los
-    # funda manda al operador a buscar una ventana que no existe.
+    # Los dos desenlaces, que no se cuentan igual: con ventanas pendientes la
+    # corrida se paró a mitad y se reanuda; sin ninguna, el rango se intentó
+    # entero y lo que hay que mirar es la tasa. Un texto que los funda manda al
+    # operador a buscar una ventana que no existe.
     if sin_intentar:
         cabeza = f"la corrida se para en {proyectadas[-1]!r}"
         pendientes = (
@@ -874,18 +760,15 @@ def _contar_reabierta(desenlace: str) -> int:
     conocidos. Un desenlace que no sea ninguno de los tres lanza.
 
     Aquí es donde el conductor **atiende** el valor de retorno de
-    `l1.poner_en_cuarentena`, que es la mitad del Critical 2 de la
-    revisión de rama completa que vive en este fichero: los dos llamantes
-    lo tiraban y sumaban 1 a `cuarentenados` igual, así que el contador
-    afirmaba que había constancia cuando la fila nueva se la había tragado
-    el `ON CONFLICT` de una fila ya resuelta. Ahora los tres desenlaces
-    garantizan una fila pendiente (ver `l1.poner_en_cuarentena`) y el
+    `l1.poner_en_cuarentena` (Critical 2): los dos llamantes lo tiraban y sumaban
+    1 a `cuarentenados` igual, así que el contador afirmaba que había constancia
+    cuando la fila nueva se la había tragado el `ON CONFLICT` de una fila ya
+    resuelta. Ahora los tres desenlaces garantizan una fila pendiente y el
     tercero, además, se cuenta.
 
-    Un valor desconocido no se ignora ni se cuenta como cero: sería
-    exactamente la forma de fallo que esta función existe para cerrar --
-    un desenlace nuevo que nadie mira. Mismo criterio que
-    `_cuarentenar_inalcanzable`."""
+    Un valor desconocido no se ignora ni se cuenta como cero: sería la forma de
+    fallo que esta función existe para cerrar -- un desenlace nuevo que nadie
+    mira."""
     if desenlace == l1.CUARENTENA_REABIERTA:
         return 1
     if desenlace in l1.DESENLACES_DE_CUARENTENA:
@@ -927,24 +810,18 @@ def _cuarentenar_inalcanzable(rechazo: l1.Rechazo) -> None:
 #: con su versión ANTERIOR porque `guardar_concesiones` deja todo
 #: `Rechazo` fuera del paso de lápidas).
 #:
-#: **Por qué CUATRO columnas y no dos.** La primera versión de esta
-#: constante era `(pagina, posicion)`, y la re-revisión (N-1) demostró que
-#: eso también miente: `l0.leer_ventana` resuelve por el RECORTE VIGENTE
-#: de la ventana, no por la observación exacta que una fila de cuarentena
-#: señaló, así que `(pagina, posicion)` identifica una POSICIÓN dentro de
-#: la lectura de HOY, no el registro que se cuarentenó ayer. Dos vías
-#: reproducidas contra una Postgres real, con el registro todavía roto en
-#: las dos: reordenar el contenido de una página (misma `page_size`, nuevo
-#: `fetched_at`) hace que una posición que antes tenía el registro roto
-#: pase a tener otro; re-paginar a otro `page_size` (lo que hace
-#: `l0.ingerir_dia`/`barrido` en cualquier barrido posterior) cambia qué
-#: `pagina` existe siquiera. En las dos, comparar sólo `(pagina, posicion)`
-#: haría creer que la fila se resolvió cuando lo que ocupa esa posición
-#: hoy es otra cosa. `page_size` y `fetched_at` son el desempate: si
-#: coinciden con los que la fila de cuarentena guardó, es -- por la
-#: restricción `l0_paginas_grano` -- la misma fila de `l0_paginas`, byte a
-#: byte, y sólo entonces la posición dentro de ella significa lo mismo que
-#: significaba cuando se cuarentenó.
+#: **Por qué CUATRO columnas y no dos.** `(pagina, posicion)` también miente:
+#: `l0.leer_ventana` resuelve por el RECORTE VIGENTE de la ventana, no por la
+#: observación exacta que una fila de cuarentena señaló, así que ese par
+#: identifica una POSICIÓN dentro de la lectura de HOY, no el registro que se
+#: cuarentenó ayer. Dos vías reproducidas contra una Postgres real, con el
+#: registro todavía roto en las dos: reordenar el contenido de una página (misma
+#: `page_size`, nuevo `fetched_at`) hace que una posición que antes tenía el
+#: registro roto pase a tener otro; re-paginar a otro `page_size` --lo que hace
+#: cualquier barrido posterior-- cambia qué `pagina` existe siquiera.
+#: `page_size` y `fetched_at` son el desempate: si coinciden con los que la fila
+#: de cuarentena guardó es, por `l0_paginas_grano`, la misma fila de
+#: `l0_paginas` byte a byte, y sólo entonces la posición significa lo mismo.
 _Coordenada = tuple[int, int, int, datetime]  # (page_size, pagina, posicion, fetched_at)
 
 
@@ -959,32 +836,28 @@ def _cerrar_las_cuarentenas_que_esta_pasada_ha_escrito(
     cuyo registro **esta pasada** ha dejado escrito en `concesion`, desde
     la misma observación de L0 que la fila señaló.
 
-    Vive aquí -- dentro de la transacción de la ventana -- y no sólo en
-    `reprocesar_cuarentena`, por dos motivos que la revisión de rama
-    completa midió por separado:
+    Vive aquí --dentro de la transacción de la ventana-- y no sólo en
+    `reprocesar_cuarentena`, por dos motivos medidos por separado:
 
-    - Minor 7: `proyectar_ventana` escribía cuarentena y no la resolvía
-      nunca. Tras romper una taxonomía, arreglarla y reproyectar con
-      `proyectar_ventana` (que es lo que hace un barrido diario normal),
-      el día quedaba con sus 291 vigentes y 289 filas de cuarentena
-      todavía `resuelta_en IS NULL` sobre registros perfectamente
-      escritos. El libro mentía en la dirección segura, pero mentía -- y
-      esas filas muertas hacen que cada `reprocesar_cuarentena` posterior
-      reproyecte ese día para siempre.
-    - Minor 9: en `reprocesar_cuarentena` las marcas se confirmaban con
-      el `commit` del final del bucle, con la proyección ya confirmada
-      por su cuenta. Un fallo entre medias dejaba el día escrito y sus
-      cuarentenas sin cerrar. Aquí la marca entra en la MISMA transacción
-      que la escritura que la justifica: o las dos o ninguna.
+    - `proyectar_ventana` escribía cuarentena y no la resolvía nunca. Tras
+      romper una taxonomía, arreglarla y reproyectar (que es lo que hace un
+      barrido diario), el día quedaba con sus 291 vigentes y 289 filas de
+      cuarentena todavía `resuelta_en IS NULL` sobre registros perfectamente
+      escritos. El libro mentía en la dirección segura, pero mentía -- y esas
+      filas muertas hacen que cada `reprocesar_cuarentena` posterior reproyecte
+      ese día para siempre.
+    - En `reprocesar_cuarentena` las marcas se confirmaban con el `commit` del
+      final del bucle, con la proyección ya confirmada por su cuenta, así que un
+      fallo entre medias dejaba el día escrito y sus cuarentenas sin cerrar.
+      Aquí la marca entra en la MISMA transacción que la escritura que la
+      justifica: o las dos o ninguna.
 
-    El criterio de qué se cierra es exactamente el de
-    `reprocesar_cuarentena`, y por el mismo par de razones medidas: la
-    coordenada L0 completa (no "¿está vigente su `id`?", que miente con
-    un `Rechazo` del almacén; no `(pagina, posicion)` a solas, que miente
-    con un reordenamiento o un re-paginado). Lo que no se hace aquí es
-    **clasificar** lo que no se cierra: eso es el reparto de
-    `reprocesar_cuarentena`, que es quien tiene una pregunta que
-    contestar sobre cada fila pendiente."""
+    El criterio de qué se cierra es el de `reprocesar_cuarentena`, por el mismo
+    par de razones medidas: la coordenada L0 completa, y no "¿está vigente su
+    `id`?" (que miente con un `Rechazo` del almacén) ni `(pagina, posicion)` a
+    solas (que miente con un reordenamiento o un re-paginado). Lo que no se hace
+    aquí es **clasificar** lo que no se cierra: eso es el reparto de
+    `reprocesar_cuarentena`."""
     for fila in l1.cuarentena_pendiente(conn, ventana=ventana):
         if paginas_vigentes.get(fila.pagina) != (fila.page_size, fila.fetched_at):
             continue
@@ -1270,22 +1143,20 @@ def proyectar(
     Si se pasa, `al_completar(resultado)` se llama según cada ventana se
     confirma, no al final -- misma razón que en `barrido.barrer`.
 
-    **La cuota de cuarentena de rango se evalúa después de CADA ventana**,
-    no al final, y la decisión tiene un argumento y no una preferencia:
-    evaluar después de cada ventana es evaluar cada **prefijo** del rango,
-    y el rango entero es uno de ellos -- el último. Así que detecta todo lo
-    que detectaría una evaluación al final y además para antes de escribir
-    las ventanas que quedaban. Al final, con 365 días ya confirmados, el
-    parte llegaría tarde para lo único que esta guarda puede hacer, que es
-    dejar de escribir: deshacer no puede (cada ventana ya hizo su commit).
+    **La cuota de cuarentena de rango se evalúa después de CADA ventana**, no al
+    final, y la decisión tiene un argumento: evaluar después de cada ventana es
+    evaluar cada **prefijo** del rango, y el rango entero es uno de ellos -- el
+    último. Detecta todo lo que detectaría una evaluación al final y además para
+    antes de escribir las ventanas que quedaban. Al final, con 365 días ya
+    confirmados, el parte llegaría tarde para lo único que esta guarda puede
+    hacer, que es dejar de escribir: deshacer no puede.
 
-    El precio, dicho en voz alta: **un mismo conjunto de ventanas da
-    veredicto distinto según el orden**. Diez ventanas al 90 % al principio
-    de 2025 paran la corrida en la primera; las mismas diez al final quedan
-    diluidas por los 355 días limpios (9.000 de 365.000 = 2,47 %) y no la
-    paran. La cuota juzga el prefijo tal y como es, no como habría acabado.
-    Y lo que ya está escrito sigue escrito: `CuotaDeCuarentenaDeRangoExcedida`
-    no es un `rollback`, es un "no sigo"."""
+    El precio: **un mismo conjunto de ventanas da veredicto distinto según el
+    orden**. Diez ventanas al 90 % al principio de 2025 paran la corrida en la
+    primera; las mismas diez al final quedan diluidas por los 355 días limpios
+    (9.000 de 365.000 = 2,47 %) y no la paran. La cuota juzga el prefijo tal y
+    como es, no como habría acabado. Y lo escrito sigue escrito:
+    `CuotaDeCuarentenaDeRangoExcedida` no es un `rollback`, es un "no sigo"."""
     resumen = dict(_RESUMEN_CERO)
     resumen["ventanas_con_fallo"] = []
     dias = _dias_del_rango(desde, hasta)
@@ -1332,9 +1203,9 @@ def proyectar(
             )
         except CuotaDeCuarentenaDeRangoExcedida as excedida:
             # El parte parcial viaja con la excepción: es lo que `_main`
-            # imprime rotulado, y sin él la única salida de una corrida
-            # parada sería la palabra `None` (medido en la ronda C: el
-            # bloque se podía borrar entero con la suite en verde).
+            # imprime rotulado, y sin él la única salida de una corrida parada
+            # sería la palabra `None` (medido: el bloque se podía borrar entero
+            # con la suite en verde).
             excedida.resumen = _parte_parcial(resumen)
             raise
 
@@ -1353,57 +1224,41 @@ def reprocesar_cuarentena(conn: psycopg.Connection, *, ventana: str | None = Non
     Devuelve `{'ventanas', 'admitidas', 'siguen_en_cuarentena',
     'sin_id_origen', 'sin_observacion_vigente', 'reabiertas', 'fallos'}`.
 
-    `reabiertas` no es un reparto de las filas pendientes como los otros
-    cuatro: es lo que las reproyecciones de este reproceso encontraron por
-    su cuenta -- filas de cuarentena **ya resueltas** cuyo grano se ha
-    vuelto a romper (`l1.CUARENTENA_REABIERTA`). Se informa aquí porque
-    este es el camino que un operador ejecuta cuando cree que un día se
-    puede recuperar, y "algo que dabas por arreglado no lo está" es
-    precisamente lo que necesita saber antes de leer el resto del parte.
+    `reabiertas` no es un reparto de las filas pendientes como los otros cuatro:
+    es lo que las reproyecciones encontraron por su cuenta -- filas **ya
+    resueltas** cuyo grano se ha vuelto a romper (`l1.CUARENTENA_REABIERTA`). Se
+    informa aquí porque éste es el camino que un operador ejecuta cuando cree
+    que un día se puede recuperar, y "algo que dabas por arreglado no lo está"
+    es lo que necesita saber antes de leer el resto del parte.
 
-    **Una fila se marca resuelta si y sólo si ESTA reproyección la ha
-    escrito de verdad en `concesion`, de la MISMA observación que la
-    cuarentena señaló** -- comprobado por su coordenada L0 completa
-    (`_proyectar_ventana_con_detalle` las devuelve en `escritas`; ver
-    `_Coordenada`), nunca mirando si su `id` está vigente ni fiándose de
-    `pagina`/`posicion` a solas. Dos motivos, medidos los dos:
+    **Una fila se marca resuelta si y sólo si ESTA reproyección la ha escrito de
+    verdad en `concesion`, de la MISMA observación que la cuarentena señaló** --
+    comprobado por su coordenada L0 completa (`escritas`, ver `_Coordenada`),
+    nunca mirando si su `id` está vigente ni fiándose de `pagina`/`posicion` a
+    solas. Los dos proxies mienten, y los dos casos están medidos: un `Rechazo`
+    del almacén deja fuera del paso de lápidas al registro rechazado, así que si
+    ya tenía versión vigente esa versión ANTERIOR sigue vigente sin que esta
+    pasada haya escrito nada suyo; y `l0.leer_ventana` resuelve por el RECORTE
+    VIGENTE, así que un reordenamiento dentro de una página o un re-paginado a
+    otro `page_size` cambian qué registro cae en cada posición.
 
-    - Revisión, C-1: "¿está vigente?" es un proxy que miente en un caso
-      real y documentado -- un `Rechazo` del almacén
-      (`l1._revisar_escribible`, o el fondo de red de `DataError`) deja
-      fuera del paso de lápidas al registro rechazado, así que si ya
-      tenía una versión vigente, esa versión ANTERIOR sigue vigente sin
-      que esta pasada haya escrito nada suyo.
-    - Re-revisión, N-1: `(pagina, posicion)` a solas también miente,
-      porque `l0.leer_ventana` resuelve por el RECORTE VIGENTE de la
-      ventana, no por la observación exacta que la cuarentena señaló. Un
-      reordenamiento dentro de una página (misma `page_size`, nuevo
-      `fetched_at`) o un re-paginado a otro `page_size` cambian qué
-      registro cae en cada posición sin que `pagina` ni `posicion`, por sí
-      solas, lo delaten.
+    Antes de mirar `escritas`, cada fila se contrasta contra `paginas_vigentes`:
+    si la observación de su `pagina` no coincide en `page_size` y `fetched_at`
+    con la que la fila guardó, la posición ya no significa lo mismo y cuenta en
+    `sin_observacion_vigente` sin más comprobación.
 
-    Antes de mirar `escritas`, cada fila pendiente se contrasta contra
-    `paginas_vigentes`: si la observación de su `pagina` que esta lectura
-    considera vigente no coincide en `page_size` y `fetched_at` con la que
-    la fila guardó, la posición ya no significa lo mismo y no se puede
-    confiar en ella -- cuenta en `sin_observacion_vigente`, sin más
-    comprobación.
+    Las que se leen de la observación correcta pero esta pasada no ha escrito se
+    reparten en dos contadores, porque son dos situaciones distintas para quien
+    opera:
 
-    Las filas que sí se leen de la observación correcta pero esta pasada
-    no ha escrito se reparten en dos contadores, y no en uno, porque son
-    dos situaciones distintas para quien opera:
-
-    - `siguen_en_cuarentena` -- sigue rota hoy, pero mañana podría no
-      estarlo (una taxonomía que se complete, una corrección de la
-      fuente). Se sabe su `id_origen`.
-    - `sin_id_origen` -- `id_origen IS NULL`: el registro no dejó leer ni
-      siquiera su propio `id` (`_id_origen_seguro`), o el `id` no cabía en
-      la columna (`l1.poner_en_cuarentena`). El nombre describe un hecho
-      de ESTA pasada, no una promesa: una fila así se reconcilia
-      exactamente igual que cualquier otra en cuanto esta pasada la
-      escribe -- entra en `admitidas`, no aquí --; lo único que falta es
-      el `id` con el que un operador podría ir a mirarla mientras siga sin
-      escribirse.
+    - `siguen_en_cuarentena` -- sigue rota hoy, pero mañana podría no estarlo
+      (una taxonomía que se complete, una corrección de la fuente). Se sabe su
+      `id_origen`.
+    - `sin_id_origen` -- el registro no dejó leer ni su propio `id`, o el `id` no
+      cabía en la columna. Describe un hecho de ESTA pasada, no una promesa: una
+      fila así se reconcilia igual que cualquier otra en cuanto se escribe
+      --entra en `admitidas`--; lo que falta es el `id` con el que un operador
+      podría ir a mirarla mientras siga sin escribirse.
 
     Una ventana cuya reproyección lance un `ErrorIngesta` que no sea de
     `_BUGS_QUE_NO_SE_ANOTAN` cuenta en `fallos` y sus pendientes se dejan
@@ -1440,12 +1295,10 @@ def reprocesar_cuarentena(conn: psycopg.Connection, *, ventana: str | None = Non
                 continue
             coordenada = (fila.page_size, fila.pagina, fila.posicion, fila.fetched_at)
             if coordenada in escritas:
-                # La marca ya la puso la reproyección, dentro de SU
-                # transacción y con el mismo criterio
-                # (`_cerrar_las_cuarentenas_que_esta_pasada_ha_escrito`).
-                # Aquí sólo se cuenta: repetir el `marcar_resuelta` sería
-                # una segunda copia de la decisión, y confirmarla en otra
-                # transacción es justamente el Minor 9.
+                # La marca ya la puso la reproyección, dentro de SU transacción
+                # y con el mismo criterio. Aquí sólo se cuenta: repetir el
+                # `marcar_resuelta` sería una segunda copia de la decisión, y
+                # confirmarla en otra transacción es el defecto de arriba.
                 resumen["admitidas"] += 1
             elif fila.id_origen is None:
                 resumen["sin_id_origen"] += 1
@@ -1474,24 +1327,19 @@ def _main() -> None:
     rango de días -- o reprocesa la cuarentena pendiente -- contra la base
     configurada en `BOE_AGENT_DSN`.
 
-    Un script, no un CLI: sin argparse, sin opciones, igual que
-    `barrido._main`/`l0._main`.
+    Un script, no un CLI: sin argparse, sin opciones.
 
         python -m boe_agent.proyeccion AAAA-MM-DD AAAA-MM-DD
         python -m boe_agent.proyeccion --reprocesar-cuarentena
 
-    Sale con código distinto de cero si alguna ventana falló -- misma
-    mitad operativa del criterio 3 que `barrido._main` -- y también si la
-    cuota de cuarentena de rango habló, que son **dos** desenlaces
-    distintos y se imprimen distinto: **PARCIAL** si la corrida se paró a
-    mitad (quedaban ventanas por intentar, y el rango no puede leerse como
-    completo) y **COMPLETO PERO POR ENCIMA DE LA CUOTA** si el rango se
-    intentó entero y terminó sucio. Los dos salen con código distinto de
-    cero; lo que cambia es lo que el operador tiene que hacer después.
+    Sale con código distinto de cero si alguna ventana falló, y también si habló
+    la cuota de cuarentena de rango -- que son **dos** desenlaces y se imprimen
+    distinto: **PARCIAL** si la corrida se paró a mitad, y **COMPLETO PERO POR
+    ENCIMA DE LA CUOTA** si el rango se intentó entero y terminó sucio. Los dos
+    salen distinto de cero; lo que cambia es qué tiene que hacer el operador.
 
-    Los argumentos se validan **antes** de conectar -- mismo orden que
-    `barrido._main` --, para que un uso incorrecto salga con un mensaje
-    de ayuda sin haber tocado la base."""
+    Los argumentos se validan **antes** de conectar, para que un uso incorrecto
+    salga con un mensaje de ayuda sin haber tocado la base."""
     reprocesar = sys.argv[1:] == ["--reprocesar-cuarentena"]
     if not reprocesar:
         if len(sys.argv) != 3:
@@ -1516,13 +1364,11 @@ def _main() -> None:
         try:
             resumen = proyectar(conn, desde, hasta, al_completar=_informar)
         except CuotaDeCuarentenaDeRangoExcedida as excedida:
-            # El parte va rotulado y el proceso sale con código distinto de
-            # cero: una corrida parada a mitad no puede imprimir lo mismo
-            # que una entera. Y los DOS desenlaces de la cuota tampoco se
-            # rotulan igual -- un rango que se intentó entero y terminó
-            # sucio no es un rango incompleto, y llamarlo PARCIAL es la
-            # misma mentira de rótulo del otro lado. Ver
-            # `CuotaDeCuarentenaDeRangoExcedida`.
+            # El parte va rotulado y el proceso sale distinto de cero: una
+            # corrida parada a mitad no puede imprimir lo mismo que una entera.
+            # Y los dos desenlaces de la cuota tampoco se rotulan igual -- un
+            # rango que se intentó entero y terminó sucio no es incompleto, y
+            # llamarlo PARCIAL es la misma mentira del otro lado.
             rotulo = (
                 "resumen COMPLETO PERO POR ENCIMA DE LA CUOTA (el rango se "
                 "intentó entero; no se paró a mitad, pero no está limpio)"
