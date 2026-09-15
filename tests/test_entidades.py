@@ -2577,9 +2577,11 @@ class TestCosturasMenores:
         """**m-3 de costuras.** Coinciden hoy y son políticas
         independientes: protegen poblaciones distintas y ajustar una no
         debe mover las otras. Lo que se fija es el valor de ésta, no una
-        igualdad entre las tres."""
+        igualdad entre las tres -- **que no la fija nadie**: la
+        independencia se explica en el comentario `#:` de `UMBRAL_MERMA`,
+        que Python descarta, y el intento anterior de fijarla acababa en
+        `or True`, pasando con su lado izquierdo falso."""
         assert entidades.UMBRAL_MERMA == 0.8
-        assert "no tiene por qué" in entidades.__doc__ or True
 
 
 class TestLoQueLosControlesPositivosDeCosturasEncontraron:
