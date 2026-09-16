@@ -44,9 +44,10 @@ class SumarioIlegible(ErrorIngesta):
     """El sumario no tiene una forma que este proyecto conozca.
 
     Cubre `data.sumario.diario` ausente o inutilizable, un item sin
-    `identificador`, un sumario que no declara el suyo, y **una 5A que existe
-    y no rinde ni un identificador**: una sección presente y vacía no es un
-    día tranquilo, es una forma que no entendemos.
+    `identificador`, un sumario que no declara el suyo, **un departamento que
+    no cuelga sus items ni de `item` ni de `texto`** (o que no rinde ninguno),
+    y **una 5A que existe y no rinde ni un identificador**: una sección
+    presente y vacía no es un día tranquilo, es una forma que no entendemos.
 
     Antes esto y `SinSeccion5A` eran la misma excepción, `Seccion5AAusente`,
     cuyo nombre describía el caso legítimo y cuyo comportamiento era el del
@@ -71,14 +72,68 @@ def _como_lista(valor) -> list:
     del día en silencio. **Es el defensivo el que pierde datos**, y en
     revisión esa línea se lee como prudencia.
 
-    Se aplica en los tres niveles -- sección, departamento, item -- porque es
-    una propiedad del serializador y no de `item`: el día con una sola
-    sección, o con un solo departamento en la 5A, colapsaría igual, y no hay
-    ninguna fixtura que lo contenga.
+    Se aplica en los cuatro niveles -- sección, departamento, `texto`, item --
+    porque es una propiedad del serializador y no de `item`: el día con una
+    sola sección, o con un solo departamento en la 5A, colapsaría igual, y no
+    hay ninguna fixtura que lo contenga.
     """
     if valor is None:
         return []
     return valor if isinstance(valor, list) else [valor]
+
+
+def _items_del_departamento(departamento: dict) -> list:
+    """Los items de un departamento de la 5A, venga como venga.
+
+    **Un departamento cuelga sus anuncios de `item`, o interpone un nivel
+    `texto`.** Medido 2026-09-16 sobre cuatro sumarios cacheados:
+
+    | día | deps 5A | con `texto` | items directos | items bajo `texto` |
+    |---|---:|---:|---:|---:|
+    | 2025-03-12 | 15 | 0 | 46 | 0 |
+    | 2025-06-11 | 14 | 0 | 58 | 0 |
+    | 2025-08-15 | 1 | 1 | 0 | 1 |
+    | 2025-01-01 | 0 | 0 | 0 | 0 (sin 5A) |
+
+    El 2025-08-15 el único departamento trae exactamente
+    `['codigo', 'nombre', 'texto']`; los 29 de los otros dos días traen
+    `['codigo', 'item', 'nombre']`. Los dos días sobre los que se escribió la
+    §1.1 contienen **cero** casos de esta forma: no era cuestión de mirar
+    aquellas fixturas con más cuidado, la forma no estaba en ellas.
+
+    Es la §1.1 un nivel más arriba y, como allí, **es silencioso**:
+    `departamento.get("item")` da `None`, `_como_lista(None)` da `[]` y el
+    departamento no aporta nada sin levantar nada. El 2025-08-15 se salvó por
+    suerte -- todos sus departamentos eran así, el total salió vacío y saltó
+    la guarda de 5A vacía --; en un día mixto el total no sale vacío, no salta
+    nada y los anuncios bajo `texto` se pierden sin rastro.
+
+    De ahí la otra mitad: se **enumera** lo conocido y se rechaza lo demás en
+    voz alta, nombrando las claves que traía. `get("item") or nada` es
+    justamente lo que convirtió una forma desconocida en un cero.
+    """
+    claves = sorted(departamento)
+    if departamento.get("item") is not None:
+        items = _como_lista(departamento["item"])
+    elif departamento.get("texto") is not None:
+        items = []
+        for texto in _como_lista(departamento["texto"]):
+            if not isinstance(texto, dict) or texto.get("item") is None:
+                raise SumarioIlegible(
+                    "un `texto` de un departamento de la 5A no trae `item`: "
+                    f"claves {sorted(texto) if isinstance(texto, dict) else texto!r}"
+                )
+            items.extend(_como_lista(texto["item"]))
+    else:
+        raise SumarioIlegible(
+            "un departamento de la 5A no trae ni `item` ni `texto`: "
+            f"claves {claves}"
+        )
+    if not items:
+        raise SumarioIlegible(
+            f"un departamento de la 5A no rinde ningún item: claves {claves}"
+        )
+    return items
 
 
 def identificadores_5a(sumario: dict) -> list[str]:
@@ -98,7 +153,7 @@ def identificadores_5a(sumario: dict) -> list[str]:
                 continue
             hay_5a = True
             for departamento in _como_lista(seccion.get("departamento")):
-                for item in _como_lista(departamento.get("item")):
+                for item in _items_del_departamento(departamento):
                     ident = item.get("identificador") if isinstance(item, dict) else None
                     if not ident:
                         raise SumarioIlegible(

@@ -34,6 +34,17 @@ def _item(ident: str) -> dict:
     return {"identificador": ident, "titulo": "t", "url_xml": {"texto": "u"}}
 
 
+def _dep_texto(nombre: str, texto):
+    """Un departamento que cuelga sus anuncios de `texto` en vez de `item`.
+
+    Medido 2026-09-16 sobre el sumario del 2025-08-15: el único departamento
+    de su 5A trae exactamente las claves `['codigo', 'nombre', 'texto']`, y no
+    `['codigo', 'item', 'nombre']` como los 29 departamentos de los dos días
+    sobre los que se escribió la §1.1.
+    """
+    return {"codigo": "C", "nombre": nombre, "texto": texto}
+
+
 class TestElItemPuedeSerListaOObjetoSuelto:
     """Medido 2026-09-16: 7 de 15 departamentos del 2025-03-12 traen `item`
     como objeto suelto, y un recorrido con `isinstance(it, dict)` pierde el
@@ -78,6 +89,116 @@ class TestLaNormalizacionEsDeTodoslosNiveles:
                             _dep("A", [_item("BOE-B-2025-1")])]}}],
         }}}
         assert identificadores_5a(s) == ["BOE-B-2025-1"]
+
+
+class TestElDepartamentoPuedeColgarSusItemsDeTexto:
+    """Medido 2026-09-16 sobre cuatro sumarios cacheados: el departamento no
+    lleva siempre `item`; a veces interpone un nivel `texto`.
+
+    | día | deps 5A | con `texto` | items directos | items bajo `texto` |
+    |---|---:|---:|---:|---:|
+    | 2025-03-12 | 15 | 0 | 46 | 0 |
+    | 2025-06-11 | 14 | 0 | 58 | 0 |
+    | 2025-08-15 | 1 | 1 | 0 | 1 |
+    | 2025-01-01 | 0 | 0 | 0 | 0 (sin 5A) |
+
+    Los dos días sobre los que se escribió la §1.1 traen **cero** casos de esta
+    forma, así que ninguna fixtura construida a partir de ellos podía cazarla.
+
+    Es el mismo fallo silencioso que la §1.1, un nivel más arriba:
+    `departamento.get("item")` devuelve `None` en un departamento con `texto`,
+    `_como_lista(None)` devuelve `[]`, y ese departamento no aporta nada sin
+    levantar nada. El 2025-08-15 se salvó por suerte -- *todos* sus
+    departamentos eran de esta forma, el total salió vacío y saltó la guarda de
+    5A vacía -- pero en un día mixto el total no sale vacío y los anuncios
+    bajo `texto` se pierden sin rastro.
+    """
+
+    def test_recoge_el_item_unico_bajo_un_texto_suelto(self):
+        # La forma exacta del 2025-08-15: `texto` es un dict pelado cuya única
+        # clave es `item`, y ese `item` es a su vez un objeto suelto.
+        s = _sumario([{"codigo": "5A",
+                       "departamento": _dep_texto("A", {"item": _item("BOE-B-2025-1")})}])
+        assert identificadores_5a(s) == ["BOE-B-2025-1"]
+
+    def test_recoge_la_lista_de_items_bajo_texto(self):
+        # `item` bajo `texto` también es lista-o-objeto: medido el mismo día
+        # sobre la 5C del 2025-06-11, cuyo departamento con `texto` trae el
+        # `item` como lista. No es una excepción a la regla del serializador,
+        # es la regla otra vez.
+        s = _sumario([{"codigo": "5A", "departamento": [
+            _dep_texto("A", {"item": [_item("BOE-B-2025-1"), _item("BOE-B-2025-2")]})]}])
+        assert identificadores_5a(s) == ["BOE-B-2025-1", "BOE-B-2025-2"]
+
+    def test_texto_tambien_se_normaliza_si_viene_como_lista(self):
+        # No se ha observado un `texto` como lista en los cuatro cuerpos
+        # cacheados -- siempre dict pelado -- y por eso justamente se
+        # normaliza: es el mismo artefacto del serializador que la §1.1
+        # documenta, y el día que lo colapse es el que ninguna fixtura tiene.
+        s = _sumario([{"codigo": "5A", "departamento": [
+            _dep_texto("A", [{"item": _item("BOE-B-2025-1")},
+                             {"item": [_item("BOE-B-2025-2")]}])]}])
+        assert identificadores_5a(s) == ["BOE-B-2025-1", "BOE-B-2025-2"]
+
+    def test_un_dia_mixto_no_pierde_los_de_texto(self):
+        # **El caso que falla en silencio.** Con departamentos directos en la
+        # misma 5A el total no sale vacío, la guarda de 5A vacía no salta y
+        # los anuncios colgados de `texto` desaparecen sin error ni registro.
+        # Ningún test de sólo-`texto` puede cazarlo: aquel salta por la guarda.
+        s = _sumario([{"codigo": "5A", "departamento": [
+            _dep("A", [_item("BOE-B-2025-1")]),
+            _dep_texto("B", {"item": _item("BOE-B-2025-2")}),
+            _dep("C", _item("BOE-B-2025-3")),
+            _dep_texto("D", {"item": [_item("BOE-B-2025-4"), _item("BOE-B-2025-5")]}),
+            _dep("E", [_item("BOE-B-2025-6"), _item("BOE-B-2025-7")])]}])
+        assert identificadores_5a(s) == [
+            "BOE-B-2025-1", "BOE-B-2025-2", "BOE-B-2025-3", "BOE-B-2025-4",
+            "BOE-B-2025-5", "BOE-B-2025-6", "BOE-B-2025-7"]
+
+
+class TestUnDepartamentoDeFormaDesconocidaNoEsUnCero:
+    """La lección entera del defecto: `get("item") or nada` convirtió una
+    forma desconocida en un cero. Se enumera lo conocido -- `item` y `texto` --
+    y se rechaza lo demás en voz alta, nombrando las claves que traía."""
+
+    def test_un_departamento_sin_item_ni_texto_es_ilegible(self):
+        # `epigrafe` existe de verdad en el sumario -- las secciones 1, 2A, 2B
+        # y 3 de los cuatro días lo traen -- pero nunca se ha observado en una
+        # 5A. Si aparece, tiene que llegar como error y no como cero.
+        s = _sumario([{"codigo": "5A", "departamento": [
+            {"codigo": "C", "nombre": "A",
+             "epigrafe": [{"nombre": "e", "item": [_item("BOE-B-2025-1")]}]}]}])
+        with pytest.raises(SumarioIlegible) as exc:
+            identificadores_5a(s)
+        # Nombra lo que traía: sin las claves, el error no dice qué medir.
+        assert "epigrafe" in str(exc.value)
+
+    def test_un_departamento_desconocido_no_se_esconde_tras_los_demas(self):
+        # Mismo caso, en un día mixto: la forma desconocida no puede quedar
+        # tapada por los departamentos que sí se entienden.
+        s = _sumario([{"codigo": "5A", "departamento": [
+            _dep("A", [_item("BOE-B-2025-1")]),
+            {"codigo": "C", "nombre": "B", "epigrafe": []}]}])
+        with pytest.raises(SumarioIlegible):
+            identificadores_5a(s)
+
+    def test_un_texto_que_no_trae_item_es_ilegible(self):
+        # El mismo razonamiento un nivel más abajo: un `texto` con `epigrafe`
+        # dentro es la forma que traen las secciones 1 y 2A del 2025-01-01 y
+        # del 2025-08-15. Desconocida aquí, así que se rechaza.
+        s = _sumario([{"codigo": "5A", "departamento": [
+            _dep_texto("A", {"epigrafe": [{"nombre": "e"}]})]}])
+        with pytest.raises(SumarioIlegible) as exc:
+            identificadores_5a(s)
+        assert "epigrafe" in str(exc.value)
+
+    def test_un_departamento_que_no_rinde_ningun_item_es_ilegible(self):
+        # `item` presente y vacío es la misma silenciosa cifra cero por otra
+        # puerta. Un departamento existe porque publicó algo.
+        s = _sumario([{"codigo": "5A", "departamento": [
+            _dep("A", [_item("BOE-B-2025-1")]), _dep("B", [])]}])
+        with pytest.raises(SumarioIlegible):
+            identificadores_5a(s)
 
 
 class TestSoloLa5A:
