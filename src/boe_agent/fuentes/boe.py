@@ -23,14 +23,38 @@ RAIZ_DOCUMENTO = "documento"
 DOMINGO = 6
 
 
-class Seccion5AAusente(ErrorIngesta):
-    """El sumario no trae una 5A utilizable.
+class SinSeccion5A(ErrorIngesta):
+    """El sumario está bien formado y no trae sección 5A: el día publicó
+    edición, y en ella no hay anuncios de contratación.
 
-    Es un error y no una lista vacía a propósito: el cuarto invariante del
-    proyecto dice que un resultado sospechosamente vacío es un estado de
-    error, no un dato. Devolver `[]` haría que un sumario cambiado de forma
-    se contabilizara como "día sin contratos", que es exactamente la cifra
-    silenciosamente falsa que este repositorio existe para no publicar.
+    Es legítimo, está medido y se repite. **2025-01-01, medido 2026-09-16**:
+    miércoles corriente, HTTP 200, sumario `BOE-S-2025-1` con las secciones
+    `1`, `2A`, `2B` y `3` y ninguna `5A`. No es domingo y no hay 404 que lo
+    excuse, así que `es_ausencia_de_edicion` dice `False` con razón: la
+    ausencia no es del día, es de la sección.
+
+    Sigue siendo una excepción y no un `[]` -- el cuarto invariante no se
+    toca: un resultado vacío es un estado de error, no un dato. Lo que
+    distingue este caso del otro es **cuál** excepción llega, no un valor de
+    retorno. El conductor la trata como día completo con cero anuncios.
+    """
+
+
+class SumarioIlegible(ErrorIngesta):
+    """El sumario no tiene una forma que este proyecto conozca.
+
+    Cubre `data.sumario.diario` ausente o inutilizable, un item sin
+    `identificador`, un sumario que no declara el suyo, y **una 5A que existe
+    y no rinde ni un identificador**: una sección presente y vacía no es un
+    día tranquilo, es una forma que no entendemos.
+
+    Antes esto y `SinSeccion5A` eran la misma excepción, `Seccion5AAusente`,
+    cuyo nombre describía el caso legítimo y cuyo comportamiento era el del
+    defecto. Con una sola clase, "la fuente no publicó nada que contratar" y
+    "nuestro recorrido está roto" llegaban idénticos al conductor, y un día
+    real y recurrente se leía como el defecto que la excepción existe para
+    cazar. Separarlas es lo único que permite dar por completo el primero sin
+    dar por completo el segundo.
     """
 
 
@@ -62,24 +86,38 @@ def identificadores_5a(sumario: dict) -> list[str]:
     try:
         diario = _como_lista(sumario["data"]["sumario"]["diario"])
     except (KeyError, TypeError) as exc:
-        raise Seccion5AAusente(f"el sumario no tiene la forma esperada: {exc}") from exc
+        raise SumarioIlegible(f"el sumario no tiene la forma esperada: {exc}") from exc
+    if not diario:
+        raise SumarioIlegible("el sumario no trae ningún diario")
 
+    hay_5a = False
     identificadores: list[str] = []
     for dia in diario:
         for seccion in _como_lista(dia.get("seccion")):
             if seccion.get("codigo") != SECCION_CONTRATACION:
                 continue
+            hay_5a = True
             for departamento in _como_lista(seccion.get("departamento")):
                 for item in _como_lista(departamento.get("item")):
                     ident = item.get("identificador") if isinstance(item, dict) else None
                     if not ident:
-                        raise Seccion5AAusente(
+                        raise SumarioIlegible(
                             f"un item de la 5A no trae identificador: {item!r}"
                         )
                     identificadores.append(ident)
 
+    # El reparto. Se mira si la sección **existe**, no si la lista salió
+    # vacía: son los dos hechos distintos que antes se confundían en uno.
+    if not hay_5a:
+        raise SinSeccion5A(
+            "el sumario no trae sección 5A: día publicado sin anuncios de "
+            "contratación (medido el 2025-01-01)"
+        )
     if not identificadores:
-        raise Seccion5AAusente("el sumario no trae ningún anuncio en la sección 5A")
+        raise SumarioIlegible(
+            "la sección 5A existe y no rinde ningún identificador: una 5A "
+            "presente y vacía no es un día tranquilo, es una forma desconocida"
+        )
     return identificadores
 
 
@@ -89,7 +127,7 @@ def identificador_del_sumario(sumario: dict) -> str:
         diario = _como_lista(sumario["data"]["sumario"]["diario"])
         return diario[0]["sumario_diario"]["identificador"]
     except (KeyError, IndexError, TypeError) as exc:
-        raise Seccion5AAusente(f"el sumario no declara su identificador: {exc}") from exc
+        raise SumarioIlegible(f"el sumario no declara su identificador: {exc}") from exc
 
 
 class DocumentoInesperado(ErrorIngesta):

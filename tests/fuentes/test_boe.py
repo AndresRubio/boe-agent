@@ -6,7 +6,8 @@ import pytest
 
 from boe_agent.fuentes.boe import (
     DocumentoInesperado,
-    Seccion5AAusente,
+    SinSeccion5A,
+    SumarioIlegible,
     es_ausencia_de_edicion,
     exigir_documento,
     identificador_del_sumario,
@@ -92,15 +93,69 @@ class TestSoloLa5A:
         # Cuarto invariante: un resultado vacío es un estado de error, no un
         # dato. Una lista vacía aquí se sumaría como "día sin contratos".
         s = _sumario([{"codigo": "1", "departamento": [_dep("X", [_item("BOE-A-2025-9")])]}])
-        with pytest.raises(Seccion5AAusente):
+        with pytest.raises(SinSeccion5A):
             identificadores_5a(s)
+
+    def test_el_1_de_enero_de_2025_publica_sin_5a_y_no_es_un_sumario_ilegible(self):
+        """El día real, medido 2026-09-16: el 2025-01-01 es un miércoles
+        corriente que publica edición corriente (`BOE-S-2025-1`, HTTP 200) con
+        las secciones `1`, `2A`, `2B` y `3` y **ninguna 5A**.
+
+        No es un domingo, no hay 404 que lo excuse y el sumario es válido: es
+        un día legítimo sin anuncios de contratación, y el conductor lo dará
+        por completo con cero anuncios. Por eso tiene que llegarle
+        `SinSeccion5A` y no `SumarioIlegible`: si las dos cosas fueran la
+        misma excepción, un día que se repite cada año sería indistinguible
+        del defecto que la excepción existe para cazar.
+
+        La captura no se commitea -- la `2A` del día es *Nombramientos* y
+        lleva nombres de personas físicas (D7-7) -- así que la forma se fija
+        sintéticamente. Lo medido que se reproduce aquí es la **lista de
+        secciones**; los metadatos son los del ayudante `_sumario`.
+        """
+        s = _sumario([
+            {"codigo": "1", "departamento": [_dep("X", [_item("BOE-A-2025-1")])]},
+            {"codigo": "2A", "departamento": [_dep("Y", _item("BOE-A-2025-2"))]},
+            {"codigo": "2B", "departamento": [_dep("Y", [_item("BOE-A-2025-3")])]},
+            {"codigo": "3", "departamento": [_dep("Z", [_item("BOE-A-2025-4")])]},
+        ])
+        with pytest.raises(SinSeccion5A) as exc:
+            identificadores_5a(s)
+        # Hermanas, no una subclase de la otra: el conductor distingue por la
+        # clase, y esta aserción es la que muere si alguien las funde.
+        assert not isinstance(exc.value, SumarioIlegible)
+
+
+class TestUnaFormaQueNoConocemos:
+    """La otra mitad del reparto: `SumarioIlegible` es "nuestro recorrido no
+    entiende esto", nunca "el día no publicó contratos". Un sumario ilegible
+    no se puede dar por día completo, y por eso no comparte excepción con el
+    1 de enero."""
+
+    def test_una_5a_presente_pero_sin_identificadores_es_ilegible(self):
+        # Una 5A que existe y no rinde nada no es un día tranquilo: es una
+        # forma que no entendemos. Contarla como cero anuncios publicaría la
+        # cifra silenciosamente falsa de siempre.
+        s = _sumario([{"codigo": "5A", "departamento": []}])
+        with pytest.raises(SumarioIlegible):
+            identificadores_5a(s)
+
+    def test_un_sumario_sin_diario_utilizable_es_ilegible(self):
+        with pytest.raises(SumarioIlegible):
+            identificadores_5a({"data": {"sumario": {"metadatos": {}}}})
+
+    def test_un_diario_vacio_es_ilegible(self):
+        # Sin ninguna edición dentro, el sumario no declara nada: no hay día
+        # sobre el que afirmar que no hubo contratos.
+        with pytest.raises(SumarioIlegible):
+            identificadores_5a({"data": {"sumario": {"diario": []}}})
 
 
 class TestNoInventaIdentificadores:
     def test_un_item_sin_identificador_es_un_error(self):
         s = _sumario([{"codigo": "5A", "departamento": [
             _dep("A", [{"titulo": "sin identificador"}])]}])
-        with pytest.raises(Seccion5AAusente):
+        with pytest.raises(SumarioIlegible):
             identificadores_5a(s)
 
 
@@ -114,11 +169,13 @@ class TestIdentificadorDelSumario:
             _dep("A", [_item("BOE-B-2025-1")])]}])
         assert identificador_del_sumario(s) == "BOE-S-2025-61"
 
-    def test_un_sumario_malformado_levanta_seccion_5a_ausente(self):
+    def test_un_sumario_que_no_declara_su_identificador_es_ilegible(self):
         # No KeyError ni IndexError crudos: el mismo cuarto invariante que
         # protege a `identificadores_5a` -- un fallo de forma es un
-        # ErrorIngesta nombrado, no una excepción interna del intérprete.
-        with pytest.raises(Seccion5AAusente):
+        # ErrorIngesta nombrado, no una excepción interna del intérprete. Y es
+        # `SumarioIlegible`, no `SinSeccion5A`: un sumario que no dice cómo se
+        # llama no es un día sin contratos, es una forma desconocida.
+        with pytest.raises(SumarioIlegible):
             identificador_del_sumario({"data": {"sumario": {"diario": []}}})
 
 
