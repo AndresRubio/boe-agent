@@ -1,11 +1,18 @@
 """El recorrido del sumario. Puro: recibe un dict, devuelve identificadores."""
 
+from datetime import date
+
 import pytest
 
 from boe_agent.fuentes.boe import (
+    DocumentoInesperado,
     Seccion5AAusente,
+    es_ausencia_de_edicion,
+    exigir_documento,
     identificador_del_sumario,
     identificadores_5a,
+    url_anuncio,
+    url_sumario,
 )
 
 
@@ -113,3 +120,57 @@ class TestIdentificadorDelSumario:
         # ErrorIngesta nombrado, no una excepción interna del intérprete.
         with pytest.raises(Seccion5AAusente):
             identificador_del_sumario({"data": {"sumario": {"diario": []}}})
+
+
+class TestLasUrls:
+    def test_el_sumario_lleva_la_fecha_compacta(self):
+        assert url_sumario(date(2025, 3, 12)).endswith("/sumario/20250312")
+
+    def test_el_sumario_toma_un_date_no_una_cadena(self):
+        # La quinta forma de mentir de BDNS -- 32/13/2025 devuelve 200 con
+        # registros de otro día -- enseñó que una fecha montada a mano es una
+        # fuente de fallo silencioso. Aquí se aplica la misma regla.
+        with pytest.raises((AttributeError, TypeError)):
+            url_sumario("20250312")
+
+    def test_el_anuncio_va_por_id(self):
+        assert url_anuncio("BOE-B-2025-8957").endswith("xml.php?id=BOE-B-2025-8957")
+
+
+class TestElDomingoSeObserva:
+    """El predicado, dicho entero: la petición se hace siempre; un 404 sólo
+    es ausencia esperada en domingo; un domingo que conteste 200 se guarda
+    como cualquier día."""
+
+    def test_el_domingo_admite_la_ausencia(self):
+        assert es_ausencia_de_edicion(date(2025, 3, 9)) is True
+
+    def test_el_miercoles_no(self):
+        assert es_ausencia_de_edicion(date(2025, 3, 12)) is False
+
+    def test_un_festivo_entre_semana_tampoco(self):
+        # 1 de enero publica con normalidad (03-api-boe.md), así que no hace
+        # falta calendario de festivos y no se construye ninguno.
+        assert es_ausencia_de_edicion(date(2025, 1, 1)) is False
+
+
+class TestElSobreDeErrorNoEsUnAnuncio:
+    """El sobre de error del BOE es XML bien formado. Con un 200 pasaría
+    entera la escalera de `red/cliente.py`, que después del peldaño 2 no mira
+    la forma de un cuerpo de texto."""
+
+    def test_un_documento_de_verdad_pasa(self):
+        exigir_documento('<?xml version="1.0"?><documento><metadatos/></documento>',
+                         "BOE-B-2025-8957")
+
+    def test_el_sobre_de_error_no(self):
+        with pytest.raises(DocumentoInesperado):
+            exigir_documento(
+                '<?xml version="1.0"?><response><status><code>404</code>'
+                "</status><data/></response>",
+                "BOE-B-2025-8957",
+            )
+
+    def test_un_xml_roto_no(self):
+        with pytest.raises(DocumentoInesperado):
+            exigir_documento("<documento", "BOE-B-2025-8957")

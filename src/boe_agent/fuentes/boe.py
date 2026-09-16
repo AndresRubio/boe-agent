@@ -5,10 +5,22 @@ No abre sockets ni reintenta -- eso es `red/cliente.py` -- y no lee dentro del
 documento -- eso es la unidad 8.
 """
 
+import xml.etree.ElementTree as ET
+from datetime import date
+
 from boe_agent.dominio.errores import ErrorIngesta
 
 #: La sección de anuncios de contratación del BOE.
 SECCION_CONTRATACION = "5A"
+
+BASE_DATOS_ABIERTOS = "https://www.boe.es/datosabiertos/api/boe/sumario"
+BASE_XML = "https://www.boe.es/diario_boe/xml.php"
+
+#: La raíz de un anuncio. El sobre de error del BOE usa `response`.
+RAIZ_DOCUMENTO = "documento"
+
+#: `date.weekday()`: el domingo es 6.
+DOMINGO = 6
 
 
 class Seccion5AAusente(ErrorIngesta):
@@ -78,3 +90,53 @@ def identificador_del_sumario(sumario: dict) -> str:
         return diario[0]["sumario_diario"]["identificador"]
     except (KeyError, IndexError, TypeError) as exc:
         raise Seccion5AAusente(f"el sumario no declara su identificador: {exc}") from exc
+
+
+class DocumentoInesperado(ErrorIngesta):
+    """Lo descargado no es un anuncio.
+
+    El sobre de error del BOE es XML bien formado
+    (`<response><status><code>404`), así que con un status 200 pasaría entera
+    la escalera de `red/cliente.py`: después del peldaño 2 no queda ningún
+    peldaño que mire la forma de un cuerpo que no es JSON. Guardarlo sería
+    almacenar un error como si fuera un anuncio, con su hash y su
+    procedencia, indistinguible de un dato.
+
+    Mirar la etiqueta raíz es conocimiento de la fuente, así que vive aquí y
+    no en `red/`. No es parsear: lee el elemento documento y nada de dentro.
+    """
+
+
+def url_sumario(dia: date) -> str:
+    """La URL del sumario de un día. Toma un `date`, nunca una cadena."""
+    return f"{BASE_DATOS_ABIERTOS}/{dia.strftime('%Y%m%d')}"
+
+
+def url_anuncio(identificador: str) -> str:
+    return f"{BASE_XML}?id={identificador}"
+
+
+def es_ausencia_de_edicion(dia: date) -> bool:
+    """Si un 404 en `dia` es una ausencia esperada o una anomalía.
+
+    La petición se hace **siempre**: cerrar el día por calendario sin
+    preguntar cumpliría "los domingos no dan error" con cero peticiones y no
+    descargaría jamás una edición extraordinaria de domingo. La ausencia se
+    observa, no se supone.
+
+    Y no se ensancha a "cualquier 404 vale": eso convierte una caída del BOE,
+    o una URL mal montada, en un día vacío en silencio.
+    """
+    return dia.weekday() == DOMINGO
+
+
+def exigir_documento(texto: str, identificador: str) -> None:
+    """Levanta si `texto` no es un anuncio del BOE."""
+    try:
+        raiz = ET.fromstring(texto)
+    except ET.ParseError as exc:
+        raise DocumentoInesperado(f"{identificador}: el cuerpo no es XML: {exc}") from exc
+    if raiz.tag != RAIZ_DOCUMENTO:
+        raise DocumentoInesperado(
+            f"{identificador}: la raíz es <{raiz.tag}>, no <{RAIZ_DOCUMENTO}>"
+        )
