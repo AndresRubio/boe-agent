@@ -92,6 +92,65 @@ because reading inside the document is parsing and parsing is unit 8. Recorded
 here because it changes what unit 8/9 can do for change detection, and that is a
 decision someone will otherwise take by not noticing.
 
+### 1.4 The department hangs its items from `item` **or** from `texto` — measured 2026-09-16
+
+Found by Task 6's own measurement, not by review. The walk did
+`departamento → item`; BOE also emits `departamento → texto → item`.
+
+| Day | 5A departments | with `texto` | items direct | items under `texto` |
+|---|---|---:|---:|---:|---:|
+| 2025-03-12 | 15 | 0 | 46 | 0 |
+| 2025-06-11 | 14 | 0 | 58 | 0 |
+| 2025-08-15 | 1 | **1** | 0 | **1** |
+| 2025-01-01 | 0 | 0 | 0 | 0 (no 5A) |
+
+**The two days this whole spec was built on contain zero instances of the
+shape.** No amount of care with those two fixtures could have found it; it took
+a light day, and it surfaced while measuring something else entirely. §1.1 is
+about a shape the serialiser collapses; this is a shape it *nests*, and the same
+sentence covers both: a sample of two cannot enumerate a source's shapes.
+
+**It was silent, and it raised only by luck.** `departamento.get("item")` returns
+`None` for a `texto`-shaped department, so that department contributes nothing.
+On 2025-08-15 *every* department was `texto`-shaped, the total came out empty,
+and the empty-5A guard fired. **On a mixed day the total is non-empty, nothing
+raises, and the `texto` announcements are dropped without a trace** — §1.1's
+defensive-walk failure exactly, one level up. The mixed day is the case that is
+fixed and *not* the case that is observed: it is reasoned from the two
+single-shape days, and the test for it is synthetic.
+
+**An unknown third shape is now refused, not zeroed.** A department carrying
+neither `item` nor `texto` raises `SumarioIlegible` naming the keys it did carry.
+The lesson of this defect is precisely that `get("item") or nothing` turns a shape
+we do not know into a number we believe.
+
+#### 1.4b `epigrafe` exists, and refusing it in 5A is a decision
+
+Department key-sets across all four cached days, by section:
+
+| Section | `item` | `texto` | `epigrafe` |
+|---|---:|---:|---:|
+| 1, 2A, 2B, 3 — *dispositions* | 0 | 2 | **96** |
+| 5A, 5B, 5C — *announcements* | **50** | 2 | **0** |
+
+`epigrafe` is a real and common level (96 instances, always a list, twice nested
+under `texto` for a five-level path). It appears **only** in the dispositions
+sections, and `item` appears **only** in the announcements sections. The split is
+clean across four days.
+
+So the walk does **not** descend `epigrafe`: a 5A department carrying one raises
+`SumarioIlegible`. That is a decision with a cost — such a day fails whole rather
+than short-counting — taken because loud refusal of an unknown shape is what this
+defect just taught, and because 50 announcement departments with zero `epigrafe`
+is a pattern rather than an absence of evidence. Four days is still four days; a
+sweep counting 5A department key-sets over a month would settle it, and has not
+been spent.
+
+`texto` is a bare object in all five instances observed and is normalised as
+list-or-bare anyway, on §1.1's rule. The list form is predicted, not seen.
+
+---
+
 ### 1.3 A published day can have no 5A at all — measured 2026-09-16
 
 Three requests, spent to settle whether

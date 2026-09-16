@@ -90,3 +90,46 @@ that. A figure without a cut-off date is wrong.
   `2026-09-03` (ISO) returns 400; `09/03/2026` — day and month transposed —
   returns 124,471 records with no error. Pass a `date`, format in one place.
 
+
+## BOE — measured 2026-09-16 (unit 7)
+
+Until this date the file had **zero** BOE entries while unit 7's design already
+rested on several BOE facts. Every figure below carries its population; the
+`Accept` header under which all of them were obtained is `application/json`,
+which is what `red/cliente.py` sends for everything even though the announcement
+endpoint serves `application/xml` (decision D7-9's sibling: measured as-is rather
+than tidied, because a changed request is a changed experiment).
+
+- **The same announcement fetched twice is byte-identical.** `BOE-B-2025-8957`,
+  two consecutive requests: identical, 9,147 characters both times. The criterion
+  *"a re-run writes nothing"* rested on this and had only ever been proven against
+  a mock, where identical bytes are true by construction. Population: one document,
+  two requests, one day. It is evidence that BOE does not reserialise per request,
+  not proof that it never will.
+- **A published weekday can carry no `5A` section at all.** 2025-01-01: an
+  ordinary edition (`BOE-S-2025-1`) with sections `1`, `2A`, `2B`, `3` and no
+  `5A`. Not a Sunday, not a 404 — a 200 with a valid summary and nothing to
+  contract. See design §1.3.
+- **The identifier's year matches the window on the one day that could falsify
+  it.** 2026-01-01: 37 announcements, all `BOE-B-2026-*`, zero cross-year. 1
+  January is the only day on which a previous-year identifier could plausibly
+  appear. This is what allowed `l0_documentos_anio_concuerda_con_ventana` to be
+  frozen into `0009`.
+- **A department hangs its items from `item` *or* from `texto`.** Over four days:
+  2025-03-12 (15 departments, 0 with `texto`, 46 items), 2025-06-11 (14, 0, 58),
+  2025-08-15 (1, **1**, 1 item under `texto`), 2025-01-01 (no 5A). The two days
+  the design was built on contain **zero** instances, so the fixtures could not
+  have found it. A `texto`-shaped department contributed nothing to the old walk
+  and raised only because that day had no other kind. See design §1.4.
+- **`departamento` itself collapses to a bare object on a light day.** 2025-08-15
+  carries one 5A department, emitted as a bare dict rather than a one-element
+  list — and its `texto` and its `item` are bare too, three collapse levels in one
+  department. Normalising all three levels was a bet on §1.1's artefact being a
+  property of the serialiser rather than of `item`; this is the first day that
+  could have settled it, and it settled it in favour.
+- **`epigrafe` is a dispositions-section level, not an announcements one.**
+  Department key-sets across the four days: sections 1/2A/2B/3 give `epigrafe` 96
+  times and `item` 0; sections 5A/5B/5C give `item` 50 times and `epigrafe` 0.
+  `texto` appears twice on each side. The walk therefore refuses a 5A `epigrafe`
+  rather than descending it. Four days is four days: a sweep of 5A department
+  key-sets over a month would settle it and has not been spent.
