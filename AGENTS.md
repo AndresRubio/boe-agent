@@ -76,9 +76,10 @@ says what it may import.
 dominio/         errores · canonico · mascara · nif -- one definition each, stdlib only
 red/             http: Cliente, fetch + validate. Knows no source.
 fuentes/         source-specific knowledge: URLs, endpoints, response shapes (bdns · boe)
-parseo/          pure parsers: dicts in, objects out, nothing opened
+parseo/          pure parsers: a record in, objects out, nothing opened
 db/              conexion · migraciones · taxonomias · paginas_redactadas ·
-                 documentos_integros · conteos · concesiones_versionadas · entidades
+                 documentos_integros · conteos · concesiones_versionadas · entidades ·
+                 contratos
 comandos/        the `python -m` entry points, one per unit. Nothing imports them.
 migraciones/     NNNN_*.sql, applied in filename order, checksum-verified
 ```

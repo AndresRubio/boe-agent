@@ -1296,7 +1296,7 @@ class TestFormaDeLasColumnas:
         `TestCompletitudRestriccionesEntidades` y esta clase cubren dos
         tablas **por nombre**, así que una tercera entraría sin que nada
         se enterase. Se pregunta al catálogo por todas las tablas del
-        esquema `public` y se compara con la lista completa que las nueve
+        esquema `public` y se compara con la lista completa que las diez
         migraciones crean.
 
         La unidad 7 lo puso a prueba de verdad: `0009` crea
@@ -1330,6 +1330,14 @@ class TestFormaDeLasColumnas:
             "cuarentena",
             "entidad",
             "entidad_nombre",
+            # `0010`. Hermana de `concesion` y no una fila suya: una
+            # subvención tiene un beneficiario y dos importes, un contrato
+            # tiene un lote, un adjudicatario por lote y un solo importe que
+            # signifique algo.
+            "contrato",
+            # Hermana de `cuarentena`, anclada a las coordenadas de
+            # `l0_documentos`: `pagina` y `page_size` no significan nada aquí.
+            "contrato_cuarentena",
         }
 
 

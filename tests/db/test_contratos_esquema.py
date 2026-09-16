@@ -1,0 +1,140 @@
+"""Cada CHECK de `0010` salta, y cada uno está clasificado."""
+
+from __future__ import annotations
+
+import psycopg
+import pytest
+
+from boe_agent.db import contratos
+from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+
+pytestmark = pytest.mark.db
+
+HASH_OK = "b" * 64
+
+
+@pytest.fixture
+def conn(conexion_bd):
+    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
+    return conexion_bd
+
+
+def _fila(conn, **cambios):
+    fila = {
+        "documento_id": "BOE-B-2025-8960",
+        "lote": None,
+        "adjudicatario_raw": "Suministros Fabricados Uno, S.A.",
+        "nif_adjudicatario": "A08435356",
+        "importe_adjudicacion": "4526.60",
+        "ofertas_recibidas": 3,
+        "fila_hash": HASH_OK,
+        "source_url": "https://www.boe.es/x",
+        "parser_version": "anuncios_l1/1",
+    }
+    fila.update(cambios)
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO contrato (documento_id, lote, adjudicatario_raw,"
+            " nif_adjudicatario, importe_adjudicacion, ofertas_recibidas,"
+            " fila_hash, source_url, parser_version) VALUES"
+            " (%(documento_id)s, %(lote)s, %(adjudicatario_raw)s,"
+            " %(nif_adjudicatario)s, %(importe_adjudicacion)s,"
+            " %(ofertas_recibidas)s, %(fila_hash)s, %(source_url)s,"
+            " %(parser_version)s)",
+            fila,
+        )
+
+
+class TestLaFilaValidaEntra:
+    """Control positivo: sin él, toda esta clase pasa porque nada entra."""
+
+    def test_una_fila_sin_lote_entra(self, conn):
+        _fila(conn)
+
+    def test_una_fila_con_lote_entra(self, conn):
+        _fila(conn, lote="001")
+
+    def test_un_nif_enmascarado_entra(self, conn):
+        # **La divergencia con BDNS.** `0007` prohíbe el `*` en cuatro
+        # columnas porque allí una máscara significa persona física y el
+        # proyecto no las persiste. Aquí el BOE conserva a todos sus
+        # adjudicatarios por decisión del propietario, y **4 de 30** NIF
+        # medidos vienen enmascarados. Una CHECK como la de `0007` habría
+        # rechazado el 13% de las filas válidas.
+        _fila(conn, nif_adjudicatario="****6603*")
+
+
+class TestCadaCheckSalta:
+    @pytest.mark.parametrize(
+        "cambios, restriccion",
+        [
+            ({"fila_hash": "corto"}, "contrato_fila_hash_es_sha256_hex"),
+            ({"importe_adjudicacion": "0"}, "contrato_importe_positivo"),
+            ({"importe_adjudicacion": "-1"}, "contrato_importe_positivo"),
+            ({"documento_id": "BDNS-1"}, "contrato_documento_es_un_anuncio"),
+            ({"lote": "uno"}, "contrato_lote_es_numerico"),
+            ({"ofertas_recibidas": 0}, "contrato_ofertas_positivas"),
+            ({"adjudicatario_raw": ""}, "contrato_adjudicatario_no_vacio"),
+        ],
+    )
+    def test_la_restriccion_nombrada_es_la_que_salta(self, conn, cambios, restriccion):
+        with pytest.raises(psycopg.errors.CheckViolation) as exc:
+            _fila(conn, **cambios)
+        assert exc.value.diag.constraint_name == restriccion
+
+
+class TestUnSoloContratoVigentePorLote:
+    def test_dos_filas_vivas_del_mismo_lote_se_rechazan(self, conn):
+        _fila(conn)
+        with pytest.raises(psycopg.errors.UniqueViolation):
+            _fila(conn)
+
+    def test_pero_una_cerrada_y_una_viva_conviven(self, conn):
+        _fila(conn)
+        with conn.cursor() as cur:
+            cur.execute("UPDATE contrato SET valid_to = now()")
+        _fila(conn)
+        with conn.cursor() as cur:
+            cur.execute("SELECT count(*) FROM contrato")
+            assert cur.fetchone()[0] == 2
+
+    def test_lotes_distintos_del_mismo_documento_conviven(self, conn):
+        _fila(conn, lote="1")
+        _fila(conn, lote="2")
+        with conn.cursor() as cur:
+            cur.execute("SELECT count(*) FROM contrato WHERE valid_to IS NULL")
+            assert cur.fetchone()[0] == 2
+
+
+class TestLasRestriccionesEstanClasificadas:
+    def test_ninguna_queda_sin_clasificar(self, conn):
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT conname FROM pg_constraint c JOIN pg_class t"
+                " ON t.oid = c.conrelid WHERE t.relname = 'contrato'"
+                " AND c.contype = 'c'"
+            )
+            en_la_base = {f[0] for f in cur.fetchall()}
+        clasificadas = contratos._CHECKS_DE_LA_FUENTE | contratos._CHECKS_DE_ESTE_CODIGO
+        assert en_la_base == clasificadas
+
+    def test_las_dos_familias_son_disjuntas(self):
+        assert not (contratos._CHECKS_DE_LA_FUENTE & contratos._CHECKS_DE_ESTE_CODIGO)
+
+
+class TestNoHayCheckDeMascara:
+    def test_ninguna_restriccion_prohibe_el_asterisco(self, conn):
+        """Lo contrario de `0007`, y dicho como test y no sólo como comentario.
+
+        Si alguien copiase la CHECK de `concesion` a esta tabla "por
+        coherencia", rechazaría las 4 de 30 filas cuyo NIF el BOE enmascara.
+        """
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c"
+                " JOIN pg_class t ON t.oid = c.conrelid"
+                " WHERE t.relname = 'contrato' AND c.contype = 'c'"
+            )
+            definiciones = [f[0] for f in cur.fetchall()]
+        con_mascara = [d for d in definiciones if "*" in d and "LIKE" in d.upper()]
+        assert con_mascara == [], con_mascara

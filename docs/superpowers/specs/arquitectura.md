@@ -7,9 +7,10 @@ diagram and the one-line rules — this file keeps the reasoning.
 dominio/         errores · canonico · mascara · nif -- one definition each, stdlib only
 red/             http: Cliente, fetch + validate. Knows no source.
 fuentes/         source-specific knowledge: URLs, endpoints, response shapes (bdns · boe)
-parseo/          pure parsers: dicts in, objects out, nothing opened
+parseo/          pure parsers: a record in, objects out, nothing opened
 db/              conexion · migraciones · taxonomias · paginas_redactadas ·
-                 documentos_integros · conteos · concesiones_versionadas · entidades
+                 documentos_integros · conteos · concesiones_versionadas · entidades ·
+                 contratos
 comandos/        the `python -m` entry points. Nothing imports them.
 migraciones/     NNNN_*.sql, applied in filename order, checksum-verified
 ```
@@ -55,8 +56,11 @@ so that a copy cannot drift. The project has paid for that twice already — see
 the docstring of `dominio/mascara.py` for the `CHECK` that widened without its
 Python predicate following it.
 
-`parseo/` is pure in the same sense: it receives dictionaries and returns
-objects, and opens nothing. That is what made `dominio/canonico.py` necessary —
+`parseo/` is pure in the same sense: it receives **a record the fetch layer
+already obtained** and returns objects, and opens nothing. The record is a
+`dict` for BDNS (`parseo/concesiones.py`) and the announcement's **XML text**
+for BOE (`parseo/anuncios.py`, 2026-09-17) — the layer's rule is that it opens
+nothing, not that everything arrives as a dictionary. That is what made `dominio/canonico.py` necessary —
 the canonical serialiser used to live in `db/paginas_redactadas.py`, so importing it dragged
 `psycopg` into a pure parser.
 
