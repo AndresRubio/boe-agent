@@ -133,3 +133,27 @@ than tidied, because a changed request is a changed experiment).
   `texto` appears twice on each side. The walk therefore refuses a 5A `epigrafe`
   rather than descending it. Four days is four days: a sweep of 5A department
   key-sets over a month would settle it and has not been spent.
+
+## BOE announcements, parsed — measured 2026-09-17 (unit 8)
+
+Population: the 47 committed announcements of `tests/fixtures/boe/`, of which **29
+formalizaciones**, from two publication days (2025-03-12, 2025-08-15). No network.
+
+- **The `Adjudicatarios` heading is present in 29 of 29 formalizaciones (100%)**,
+  while its numeric root is `12` in 26 and `5` in 3. In the same corpus `5` is
+  *Códigos CPV* in fourteen other announcements: one number, two meanings, one day.
+- **Depth, not position, says whether there are lots.** `12.1` (27 keys) is
+  field-index-within-block and means no lots; `12.1.1` (3 keys, 2 announcements) means
+  *lot 1*. A parser reading the second segment as a lot turns a single-lot
+  announcement into three lots.
+- **The three `Valor de las ofertas` fields are not commensurable.** In **4 of 29
+  (13.8%)** the selected offer exceeds the "highest-cost" offer, twice by orders of
+  magnitude: 627.792,00 € against 32,45 € (19,346×) and 96.000,00 € against 125,83 €
+  (763×). Those are unit-price contracts — the bids are rates, the selected figure is
+  the award. Adding or comparing `mayor coste`/`menor coste` across announcements adds
+  euros-per-hour to euros-per-contract. Two further cases sit at 1,12×, which is not a
+  Spanish VAT rate and is **unexplained**.
+- **10 of 30 lots declare only the selected offer**, with no highest/lowest at all.
+- **28 of 29 formalizaciones have exactly one awardee.** The lot-pairing defect that
+  `03-api-boe.md` warns about cannot be demonstrated against this corpus; only
+  `BOE-B-2025-8986` has two awardees.
