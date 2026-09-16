@@ -62,34 +62,17 @@ separado sobre el mismo hecho: eso es precisamente lo que
 `boe_agent.dominio.mascara` y `tests/apoyo/migracion_texto.py` existen para dejar de
 duplicar.
 
-## 2026-09-16: la regla dejó de depender de cómo se llame el módulo
+## 2026-09-16: la regla mira el paquete, no el nombre del módulo
 
-`red/http.py` pasó a `red/cliente.py`, y eso destapó que la regla **fuerte**
-tenía una debilidad que nadie había visto porque nunca se había puesto a
-prueba: cazaba al cliente del proyecto por la palabra `http`, que estaba en
-`SEGMENTOS_DE_RED` por `http.client` de la librería estándar. Las dos cosas
-compartían una entrada. Era gratis mientras el fichero se llamó así.
-
-Medido antes de tocar nada, aplicando la regla anterior a los nombres nuevos:
-
-    import boe_agent.red.cliente                    -> []
-    from boe_agent.red.cliente import Cliente       -> []
-    from boe_agent.red import cliente               -> []
-    from boe_agent.red.cliente import Cliente as _c -> []
-
-**Las cuatro formas, ciegas, y la tanda entera en verde.** Una guarda que
-depende de cómo se llame hoy el fichero que vigila deja de vigilarlo el día
-que alguien lo renombra por buenas razones -- y no se pone roja al hacerlo,
-que es lo que la separa de un test que falla.
-
-La regla mira ahora el **paquete** (`PAQUETE_DE_RED`), que es la propiedad
-que de verdad se quiere vigilar: `red/` es la única capa que puede abrir un
-socket (`docs/superpowers/specs/arquitectura.md`), se llame su módulo
-`cliente`, `http` o como se llame mañana.
-`TestLaGuardaNoDependeDeComoSeLlameElModulo` parametriza justamente el
-nombre del módulo, así que si alguien vuelve a atar la regla a una palabra
-concreta, tres de sus cuatro casos se ponen rojos -- y el cuarto, `http`, no,
-porque es el que la versión atada al nombre acertaba por casualidad.
+Hasta ese día la guarda cazaba al cliente del proyecto por la palabra
+`http`, que estaba aquí por `http.client` de la estándar: dos cosas
+distintas compartiendo una entrada. Renombrar `red/http.py` a
+`red/cliente.py` la dejó ciega a las cuatro formas de importarlo, con la
+tanda entera en verde. Mira ahora `PAQUETE_DE_RED`, que es la propiedad que
+se quería vigilar desde el principio: `red/` es la única capa que puede
+abrir un socket (`docs/superpowers/specs/arquitectura.md`), se llame su
+módulo como se llame. Las cuatro medidas y el razonamiento entero, en el
+commit `93f566f`.
 
 Sin dependencias fuera de la librería estándar (`ast`), por el mismo motivo
 que los dos módulos citados arriba: cualquier fichero de test tiene que
@@ -112,9 +95,8 @@ import ast
 #: llamaba `boe_agent.red.http` y `"http"` lo cazaba de paso, gratis. Era una
 #: economía frágil: renombrarlo a `cliente` dejaba la guarda pasando sin
 #: mirar, porque ni el primer ni el último segmento de
-#: `boe_agent.red.cliente` es una palabra de red. Una guarda que depende de
-#: cómo se llame hoy el fichero que vigila deja de vigilarlo el día que
-#: alguien lo renombra por buenas razones -- y no se pone roja al hacerlo.
+#: `boe_agent.red.cliente` es una palabra de red. Lo caza ahora
+#: `PAQUETE_DE_RED`, que no depende de cómo se llame el fichero.
 SEGMENTOS_DE_RED = frozenset({"http", "httpx", "socket"})
 
 #: El paquete de red del proyecto. La regla mira **el paquete, no el nombre
