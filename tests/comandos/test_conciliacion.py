@@ -722,10 +722,7 @@ class TestLaGuardaSobreLaFixturaNueva:
     pasa aquí, con la misma función -- no una copia."""
 
     def test_los_tres_cortes_no_senalan_ninguna_fila(self):
-        import sys
-
-        sys.path.insert(0, str(FIXTURES))
-        import guarda_persona_fisica
+        from tests.fixtures import guarda_persona_fisica
 
         assert guarda_persona_fisica.revisar(_cargar(F_GB)["registros"]) == []
 

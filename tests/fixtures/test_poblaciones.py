@@ -26,19 +26,22 @@ Este fichero está bajo `tests/fixtures/` y no junto a los demás
 
 **Sobre moverlo a `tests/`.** La ronda 1 afirmó que costaba «sólo cambiar
 `FIXTURES`», y era falso: al introducir `import guarda_persona_fisica` el
-módulo pasó a depender de que pytest meta `tests/fixtures/` en `sys.path`
-—cosa que hace sólo porque el test vive ahí y el directorio no es
-paquete—, de modo que moverlo daba `ModuleNotFoundError` en la recogida.
-Arreglado: `FIXTURES` se calcula primero y **es lo que se mete en
-`sys.path`**, así que el import sigue a la constante. Moverlo a `tests/`
-vuelve a costar exactamente una línea (`FIXTURES = ... / "fixtures"`), y
-eso está comprobado, no supuesto.
+módulo pasó a depender de que pytest metiera `tests/fixtures/` en
+`sys.path` —cosa que hacía sólo porque el directorio no era paquete—, de
+modo que moverlo daba `ModuleNotFoundError` en la recogida. Se arregló
+haciendo que `FIXTURES` fuese lo que se metía en `sys.path`.
+
+**Desde 2026-09-16 la dependencia no existe.** `tests/fixtures/` es un
+paquete como el resto de la suite, la guarda se importa por su ruta
+(`from tests.fixtures import ...`) y no queda ningún `sys.path.insert`.
+Mover este fichero vuelve a costar una línea (`FIXTURES = ... /
+"fixtures"`), ahora porque la constante sólo sirve ya para encontrar los
+`.json`, no para encontrar un módulo.
 
 Ver `tests/fixtures/README.md` para la procedencia de cada fichero.
 """
 
 import json
-import sys
 from collections import Counter
 from pathlib import Path
 
@@ -47,15 +50,13 @@ import pytest
 from boe_agent.dominio.mascara import contiene_mascara
 from boe_agent.dominio.nif import es_ute, extraer_nif, tiene_forma_de_persona_fisica
 
-#: El directorio de fixturas. Si este fichero se mueve a `tests/`, esto
-#: pasa a ser `Path(__file__).resolve().parent / "fixtures"` y **no hay
-#: nada más que cambiar**: la línea de `sys.path` de abajo lo sigue.
+#: El directorio de fixturas, sólo para encontrar los `.json`. Si este
+#: fichero se mueve a `tests/`, pasa a ser
+#: `Path(__file__).resolve().parent / "fixtures"` y no hay nada más que
+#: cambiar: ningún import depende ya de él.
 FIXTURES = Path(__file__).resolve().parent
 
-# El import de la guarda va por `FIXTURES`, no por el azar de que pytest
-# meta el directorio del test en `sys.path`. Ver el docstring del módulo.
-sys.path.insert(0, str(FIXTURES))
-import guarda_persona_fisica  # noqa: E402
+from tests.fixtures import guarda_persona_fisica
 
 #: Medidas sobre la captura del 2026-09-13. Son las cifras que hacen
 #: falsificables los criterios de la unidad 5, y están escritas aquí
@@ -133,7 +134,7 @@ class TestUnaSolaGuarda:
     """
 
     def test_el_script_de_captura_usa_esta_misma_guarda(self):
-        import capturar_unidad_5
+        from tests.fixtures import capturar_unidad_5
 
         assert capturar_unidad_5.revisar is guarda_persona_fisica.revisar
 

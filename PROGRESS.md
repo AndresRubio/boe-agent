@@ -2478,7 +2478,7 @@ not only in working notes. Beyond the three bullets above:
   `conteos_dia`, and `barrido --completitud` — the only tool that answers "which days were
   never attempted" — asks L0 (`conteos_dia`, `l0_paginas`). Over an already-swept year it
   will report the year complete and exit 0 with L1 holding 2 days of 365. **There is no
-  `--completitud` for the projection**, and after a stopped run `db.entidades` and
+  `--completitud` for the projection**, and after a stopped run `comandos.entidades` and
   `conciliacion` read the half-written store with nothing telling them so.
 - **A range in which almost everything fails has quota 0%**: failed windows are outside
   the denominator on purpose (that is what the population's name says), so 364 failures
@@ -2506,6 +2506,30 @@ citations from versioned files** (`docs/`, `src/`, `tests/`, `migraciones/`) int
 `.superpowers/sdd/...`, **which is in `.gitignore`**. Anyone who clones this repository
 gets specs and migration comments pointing at decision IDs they cannot read. The working
 notes may stay ignored; **the decisions may not.** New citations go here.
+
+> **2026-09-16 — the ignored notes were rewritten, and this is the entry that says
+> so.** The rename sweep that moved `l0.py`/`l1.py`/`http.py` ran over `.superpowers/`
+> as well: **62 of its 146 markdown notes now contain module names that did not exist
+> on the day they were written**, and 90 files carry that date's mtime. They are
+> untracked and gitignored, so there is no earlier version to restore — the rewrite is
+> not reversible.
+>
+> **Nothing depends on them, and that is verified rather than assumed.** `0008`'s own
+> header says why: *"Se citan como procedencia, no como dependencia — toda cifra de la
+> que depende una decisión de abajo está copiada aquí con su denominador, para que este
+> fichero se sostenga solo cuando esas notas ya no existan."* That convention, plus this
+> section, is what turned an unrecoverable loss into a bookkeeping note. The sixteen
+> citations still point into `.gitignore` — two of them from `0007` and `0008`, whose
+> checksums are frozen, so they will point there forever.
+>
+> **The rule that generalises**, and it is the one `arquitectura.md` already states for
+> migrations: *a rename that sweeps the codebase stops at the places that record
+> history.* It stops at `migraciones/` because a checksum freezes them. It should stop
+> at `.superpowers/` because those notes are dated evidence of what was believed on a
+> day, and a note silently updated to today's vocabulary is no longer evidence of
+> anything. This repository's whole discipline is that a figure carries its date and a
+> superseded claim stays visible beside its replacement; a sweep that edits the record
+> in place is that discipline's exact inverse.
 
 ### Taken by the owner, 2026-09-13 — not reopened without him
 

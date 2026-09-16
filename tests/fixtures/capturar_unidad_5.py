@@ -58,8 +58,7 @@ from boe_agent.fuentes.bdns import (
 )
 from boe_agent.red.http import Cliente
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from guarda_persona_fisica import revisar  # noqa: E402
+from tests.fixtures.guarda_persona_fisica import revisar
 
 DESTINO = Path(__file__).resolve().parent
 

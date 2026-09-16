@@ -455,8 +455,8 @@ de BDNS: las hay, medidas, en otros dos días.
 ## Cómo volver a capturarlas
 
 ```bash
-uv run python tests/fixtures/capturar_unidad_5.py capturar /tmp/crudo
-uv run python tests/fixtures/capturar_unidad_5.py construir /tmp/crudo
+uv run python -m tests.fixtures.capturar_unidad_5 capturar /tmp/crudo
+uv run python -m tests.fixtures.capturar_unidad_5 construir /tmp/crudo
 ```
 
 Dos fases a propósito: `capturar` es lo único que toca la red —diez
