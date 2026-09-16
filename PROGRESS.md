@@ -2528,15 +2528,6 @@ notes may stay ignored; **the decisions may not.** New citations go here.
 > section, is what turned an unrecoverable loss into a bookkeeping note. The sixteen
 > citations still point into `.gitignore` — two of them from `0007` and `0008`, whose
 > checksums are frozen, so they will point there forever.
->
-> **The rule that generalises**, and it is the one `arquitectura.md` already states for
-> migrations: *a rename that sweeps the codebase stops at the places that record
-> history.* It stops at `migraciones/` because a checksum freezes them. It should stop
-> at `.superpowers/` because those notes are dated evidence of what was believed on a
-> day, and a note silently updated to today's vocabulary is no longer evidence of
-> anything. This repository's whole discipline is that a figure carries its date and a
-> superseded claim stays visible beside its replacement; a sweep that edits the record
-> in place is that discipline's exact inverse.
 
 ### Taken by the owner, 2026-09-13 — not reopened without him
 
