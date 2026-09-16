@@ -7,8 +7,20 @@ Handoff record for `boe-agent`. Written 2026-09-11 for phase 1; §11 added
 branch `construccion/fase-2`, **nothing pushed**. *(2026-09-15: units 1–6 built, and
 **January 2025 is loaded into the persistent database** — 8 migrations, 41,170
 `concesion` rows, 27,374 entities, 0 quarantined. The other eleven months are the
-owner's to command; see §16.)* Test suite: **187 passed,
-7 deselected** offline, **7 passed** with `-m red`. The figures elsewhere in this file are as-written on their date
+owner's to command; see §16.)* *(2026-09-17: **unit 7 built** — the second source.
+BOE's whole documents land in `l0_documentos`, a ninth migration that has **not** been
+applied to the persistent database, so its CHECKs are still editable; see §17.)*
+Test suite: **1,746 passed, 11 deselected, 1 xfailed** offline, and **11** tests carry
+`-m red`, of which unit 7's byte-identity test is the only one run this session (it
+passed, 2026-09-17).
+
+> The header's own figures were **187 passed, 7 deselected** until 2026-09-17, which
+> was the phase-1 count from 2026-09-11 — five units out of date. Step 3 of unit 7's
+> plan exists because the line nobody owns is the line nobody updates, and a handoff
+> record whose first numbers are stale spends the reader's trust before its content
+> gets a chance.
+
+The figures elsewhere in this file are as-written on their date
 and are annotated where later measurement moved them.
 
 The project audits Spanish public spending from two sources — BDNS (grant awards)
@@ -2129,6 +2141,163 @@ failure mode this repository's phase-1 post-mortem identified:
    decision (`PLAN.md` D4) and now also because `entidad` is no longer keyed by
    `nif` alone. A test replaces it after projection exists. The spec drawings in
    `storage/01-model.md` now say so.
+
+---
+
+## 17. Unit 7 — "BOE: a day's contracting announcements into L0". Built 2026-09-16/17
+
+The second source. One published day in, whole documents out, nothing parsed — the
+parser is unit 8. Spec:
+[`2026-09-16-unidad-7-boe-design.md`](docs/superpowers/specs/2026-09-16-unidad-7-boe-design.md);
+plan: [`2026-09-16-unidad-7-boe.md`](docs/superpowers/plans/2026-09-16-unidad-7-boe.md).
+
+| Module | Responsibility |
+|---|---|
+| [`src/boe_agent/red/cliente.py`](src/boe_agent/red/cliente.py) | `_traer_cuerpo` — rungs 0–5 extracted so the text door and the JSON door share **one** ladder, not a copy; `get_texto` / `get_texto_con_url` on top of it |
+| [`src/boe_agent/fuentes/boe.py`](src/boe_agent/fuentes/boe.py) | The 5A walk (`identificadores_5a`), URLs, the root-tag check (`exigir_documento`), the Sunday predicate (`es_ausencia_de_edicion`). Pure; opens no socket |
+| [`migraciones/0009_l0_documentos.sql`](migraciones/0009_l0_documentos.sql) | `l0_documentos` — a **sibling** of `l0_paginas`, not a reuse. Six CHECKs and a named grain |
+| [`src/boe_agent/db/documentos_integros.py`](src/boe_agent/db/documentos_integros.py) | Append-only whole-document store; the unchanged path issues **zero** SQL |
+| [`src/boe_agent/comandos/recogida_boe.py`](src/boe_agent/comandos/recogida_boe.py) | The seventh entry point. Summary written **before** the walk, one commit per document, exit codes |
+| [`tests/fixtures/sustitucion_boe.py`](tests/fixtures/sustitucion_boe.py) | The one definition of what gets fabricated before a BOE fixture reaches git (D7-7) |
+
+Suite: **1,746 passed, 11 deselected, 1 xfailed** offline; the eleventh deselected is
+unit 7's own `@red` byte-identity test, which **passed** when run (2026-09-17).
+
+### Why BOE needed a second L0 table
+
+A page is a slice of a declared universe and carries `page_size`/`total_elements`;
+a document is a whole thing with its own identifier and carries neither. Forcing one
+into the other would have fabricated two audit values. And the storage rules are
+opposite: `l0_paginas` holds **our** re-serialisation of the survivors of a filter,
+so repeating its `source_url` returns *more* than the row contains (600 against 291);
+`l0_documentos` holds the source's exact bytes, because **BOE runs no filter at the
+edge** — all awardees are kept, sole traders included, by the owner's decision
+(`05-scope-rules.md`). That is why §6's first constraint is now scoped to BDNS.
+
+### Measured, with dates and populations
+
+Everything here is in [`hechos-medidos.md`](docs/superpowers/specs/hechos-medidos.md),
+which had **zero** BOE entries before this unit while the design already leaned on
+BOE facts. Four of the measurements changed the design after the plan was written:
+
+1. **A published weekday can carry no `5A` at all.** 2025-01-01: an ordinary edition
+   (`BOE-S-2025-1`), sections `1`/`2A`/`2B`/`3`, no announcements section. Not a
+   Sunday, not a 404. One exception was covering both "the source published nothing
+   to contract" and "our walk is broken", so a legitimate recurring day looked exactly
+   like the defect. Split into `SinSeccion5A` and `SumarioIlegible`, and the conductor
+   now writes the summary **before** walking it — as planned it fetched a valid
+   summary and threw it away.
+2. **A department hangs its items from `item` *or* from `texto`.** 2025-03-12 (15
+   departments) and 2025-06-11 (14) carry **zero** `texto`; 2025-08-15 carries nothing
+   else. Both days the design was built on lacked the shape, so no care with those
+   fixtures could have found it. `departamento.get("item")` returned `None` and that
+   department contributed zero. It raised on 2025-08-15 **only because every**
+   department there was that shape; on a mixed day the total is non-empty, nothing
+   raises, and the announcements are dropped without a trace.
+3. **`epigrafe` is a dispositions-section level.** 96 instances over four days in
+   sections 1/2A/2B/3, **zero** in 5A/5B/5C, where `item` appears 50 times. The walk
+   refuses a 5A `epigrafe` rather than descending it.
+4. **BOE masks NIFs with the same convention as BDNS** (`****6603*`) — two of 54
+   distinct NIFs in the captured day, each beside a name the source *does* publish
+   whole. No document in this project said BOE did this.
+
+Byte stability was also measured, because the "a re-run writes nothing" criterion
+rested on it and had only ever been proven against a mock, where identical bytes are
+true by construction: `BOE-B-2025-8957` fetched twice is identical, 9,147 characters
+both times. Population: one document, two requests, one day.
+
+### What a clean run does **not** prove
+
+Unit 6's §16 put it as *"a branch no population reaches passes everything without
+existing."* Unit 7's version:
+
+- **No day with a collapsed `seccion` has ever been ingested.** `departamento`,
+  `texto` and `item` were all observed bare on 2025-08-15, so the three-level
+  normalisation is measured at three levels — but `seccion` collapsing has been
+  observed on **no** day. It is normalised on the serialiser rule, not on evidence.
+- **The incomplete-day path was exercised only by an injected 404.** No real
+  announcement that a real summary declared has ever failed to arrive. The criterion
+  bites — the mutation that deletes the whole partial report puts it red — but what
+  it has bitten is a fault we planted.
+- **Every natural person in the fixture is fabricated**, so byte-identity against
+  what BOE really sends rests entirely on the **single** `@red` test, one document,
+  one request. The fixture proves the pipeline against bytes we wrote.
+- **`0009` has never been applied to a persistent database.** Every CHECK in it is
+  still editable. After the first real run, never: the checksum covers the file
+  including comments.
+- **The 5A walk has seen four days.** 2025-03-12, 2025-06-11, 2025-08-15, 2025-01-01,
+  plus 2026-01-01's identifiers. Two of those four were enough to hide `texto`
+  completely. Four is not obviously enough to enumerate the department level, and a
+  sweep of 5A department key-sets over a month would settle it for a few tens of
+  requests. It has not been spent.
+
+### The request ledger
+
+**~109 live requests**, all against a public administration's service at 1.0 s
+pacing. 2 settling the year premise + 1 characterising 2025-01-01 + 3 for §4.1's
+measurements + 1 characterising the empty 5A + **50 for a fixture capture that was
+thrown away** + 50 for the one that was kept + 1 for the `@red` test + 1 timing a
+bare fetch. The fifty that were thrown away are the cost of a defect described below.
+
+### Three defects found by executing the plan, not by reviewing it
+
+- **A mutation that killed nothing.** The plan's Task 1 said moving the `<html` rung
+  below the 404 rung must fail a named test. It failed none: ten scenarios in
+  `forma-antes-que-estado.feature` and not one combined a 404 status with an HTML
+  body. The feature's own header called the ordering load-bearing "most sharply at the
+  empty-body rung" — and that one *was* pinned. There were two, and only one had a
+  test. Inverted, a WAF block arriving with a 404 becomes an expected absence,
+  attempted once, never retried: a day the source never served, filed as a day that
+  legitimately holds nothing. That is the Sunday predicate this unit is built on.
+- **A matcher that keyed on a word the format does not guarantee.** The fixture
+  substitution looked for "adjudicatario" in a `<dt>` and matched **zero** times over
+  47 announcements — not for want of awardees, there are 26 blocks. The word is on the
+  parent heading and the name is in a nested `<dl>`. Field `12.` is *Adjudicatarios*
+  in 26 announcements and *Tipo de procedimiento* in 14. `03-api-boe.md` is headed
+  *"Field numbers are not a schema"*, and the script fell into exactly that. Only the
+  luck of those 26 awardees being companies kept a real person out of git.
+- **A substitution that fused identities.** Six fabricated names dealt out with
+  `% 6` put **28 distinct awardees into 6 names and 31 signatories into 10**. The
+  fixture said one firm won seven contracts that day. Replacing an identity is the
+  goal; **merging several into one fabricates a fact about the source**. The
+  generator is now combinatorial and raises rather than repeat — but the originals
+  were already overwritten, which is why fifty requests were spent twice.
+
+### Also found while executing
+
+Task 9 was to amend **eleven** carriers of claims this unit falsified; it amended
+**eighteen**. Four were on no list — `README.md`, and three test docstrings outside
+`tests/fixtures/` — because §2.4 was built by grepping for *sentences*, and a
+docstring in `tests/` was outside the sweep. §2.4 also pointed at §4 of this file,
+where the sentence is not; it is in §6, in open contradiction with §6's own fourth
+bullet since that bullet was written.
+
+Two closed sets were falsified by additions no sentence mentions: the table inventory
+in `test_entidades_esquema.py` (which went red the moment `0009` landed, five tasks
+before the one meant to prepare it) and the design spec's own "Seven criteria" above
+a list of nine. And `AGENTS.md`'s checkable entry-point count was never literally
+checkable: `grep -rn 'if __name__' src/` matches `comandos/__init__.py`'s own
+docstring quoting it, so it returned seven for six. It now names the strict form,
+which returns exactly seven.
+
+### Open — named, not built
+
+- **D7-4. Which weekday.** Taken at capture: 2025-03-12, plus 2025-08-15 added by the
+  owner once `texto` was measured, so the shape is pinned against real bytes.
+- **D7-5. What a *withdrawn* announcement means.** D6-3 in a different hat, open for
+  BDNS too. Unit 7 stores observations and decides nothing.
+- **D7-6. Whether the summary's non-5A sections are worth reading.** The bytes are
+  kept either way; no code depends on the answer.
+- **D7-8. Who owns the BOE count ledger.** `conteos_dia` and `barrido --completitud`
+  answer *"which days of a range were never attempted"* for BDNS only. Unit 9 needs
+  the BOE analogue; building it here would be YAGNI against a spec nobody has written.
+  Named because an unowned ledger is how unit 6 got a reconciliation that blamed the
+  source for our own omission.
+- **D7-9. `0009`'s window CHECK.** Taken by the owner: it stays as written, checking
+  the *shape* of a date and not a date — it accepts `2025-13-45` and `2025-00-00`.
+  Defensible because `ventana` comes from `date.isoformat()`, never from the source,
+  which is also why it is classified as our-bug rather than source-violable. Recorded
+  with its hole visible because the checksum will freeze it.
 
 ---
 
