@@ -232,9 +232,14 @@ class Cliente:
             )
         return total
 
-    def _get_json_una_vez(
-        self, url: str, params: dict | None, *, exige_advertencia: bool
-    ) -> tuple[dict | list, str]:
+    def _traer_cuerpo(self, url: str, params: dict | None) -> tuple[bytes, httpx.Response]:
+        """Los peldaños 0-5 de la escalera: los que no miran el formato.
+
+        Los comparten la puerta de JSON y la de texto. Están aquí, y no
+        copiados en cada una, porque una copia deriva: el peldaño 5 (cuerpo
+        vacío) se añadió después que el resto, y en dos copias habría
+        aterrizado en una sola.
+        """
         # 0. El ritmo. Va aquí, en la única función que de verdad sale a
         #    la red, para que lo tengan las tres poblaciones de peticiones
         #    del proyecto -- las páginas de `recorrer_dia`, las sondas de
@@ -283,6 +288,35 @@ class Cliente:
             raise RespuestaInvalida(
                 f"{url} devolvió el status {response.status_code} con el cuerpo vacío"
             )
+
+        return contenido, response
+
+    def _get_texto_una_vez(self, url: str, params: dict | None) -> tuple[str, str]:
+        contenido, response = self._traer_cuerpo(url, params)
+
+        # Los cuerpos de éxito son UTF-8; no se cae a latin-1. Caer aquí
+        # fabricaría texto plausible desde bytes rotos, y el content_hash de
+        # L0 se calcularía sobre esa fabricación en vez de sobre lo que la
+        # fuente mandó.
+        try:
+            texto = contenido.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise RespuestaInvalida(f"el cuerpo de {url} no es UTF-8 válido: {exc}") from exc
+
+        return texto, str(response.request.url)
+
+    def get_texto(self, url: str, params: dict | None = None) -> str:
+        """El cuerpo como texto. Para fuentes que no hablan JSON (BOE: XML)."""
+        return self.get_texto_con_url(url, params)[0]
+
+    def get_texto_con_url(self, url: str, params: dict | None = None) -> tuple[str, str]:
+        """El texto y la URL que de verdad salió, para la procedencia."""
+        return self._con_reintentos(lambda: self._get_texto_una_vez(url, params))
+
+    def _get_json_una_vez(
+        self, url: str, params: dict | None, *, exige_advertencia: bool
+    ) -> tuple[dict | list, str]:
+        contenido, response = self._traer_cuerpo(url, params)
 
         # 6. Los cuerpos de éxito son UTF-8; no se cae a latin-1 aquí.
         try:
