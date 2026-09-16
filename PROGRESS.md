@@ -722,7 +722,7 @@ content-hashed and append-only.
 | [`src/boe_agent/db/paginas_redactadas.py`](src/boe_agent/db/paginas_redactadas.py) | `serializar_canonico`, `guardar_pagina`, `ingerir_dia`, `cobertura` — the append-only page store |
 | `migraciones/0004_l0_paginas.sql`, `0005_l0_page_size.sql` | the `l0_paginas` table, and `page_size` / `total_elements` in its grain |
 
-Run it: `uv run python -m boe_agent.db.paginas_redactadas 2026-09-03` (applies pending
+Run it: `uv run python -m boe_agent.comandos.ingesta_de_un_dia 2026-09-03` (applies pending
 migrations first, like the taxonomy loader).
 
 **Suite 99 → 160 passed, 2 deselected.** Verified live against the dev database

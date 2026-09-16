@@ -490,20 +490,28 @@ class TestElRitmoLlegaAlCaminoDelAnio:
                     else None
                 )
                 if llamado == "Cliente":
-                    yield fichero.name, nodo
+                    yield str(fichero.relative_to(raiz)), nodo
 
     def test_hay_construcciones_de_cliente_que_mirar(self):
         """Control positivo. Sin él, el test de abajo pasaría igual de bien
         si el escáner no encontrara nada -- la cara 4 del defecto de la
         casa: una rama a la que no llega población lo pasa todo sin
-        existir."""
+        existir.
+
+        **Por ruta y no por nombre de fichero** (revisión de la reordenación
+        del árbol): desde que existe `comandos/`, `taxonomias.py` es dos
+        ficheros -- el almacén y su enganche -- y una comparación por
+        basename daba por cubierto el que no construye ningún `Cliente`.
+        Comparar rutas también dice **dónde** se construye, que es lo que
+        esta clase vigila: los `Cliente` de producción los levanta quien
+        conduce, no un módulo de almacén."""
         encontradas = list(self._construcciones_de_cliente())
         assert len(encontradas) >= 4, encontradas
         assert {f for f, _ in encontradas} >= {
-            "barrido.py",
-            "conciliacion.py",
-            "paginas_redactadas.py",
-            "taxonomias.py",
+            "comandos/barrido.py",
+            "comandos/conciliacion.py",
+            "comandos/ingesta_de_un_dia.py",
+            "comandos/taxonomias.py",
         }
 
     def test_ningun_punto_de_entrada_de_produccion_se_quita_el_ritmo(self):

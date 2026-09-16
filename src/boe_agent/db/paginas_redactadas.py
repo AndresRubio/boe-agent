@@ -29,7 +29,6 @@ parseo a L1 (unidad 4).
 
 from collections.abc import Callable
 import json
-import sys
 from datetime import date, datetime
 from typing import NamedTuple
 
@@ -37,8 +36,6 @@ import psycopg
 from psycopg import sql
 
 from boe_agent.dominio.canonico import hash_canonico, serializar_canonico
-from boe_agent.db.conexion import conectar
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
 from boe_agent.red.http import Cliente
@@ -1169,39 +1166,3 @@ def leer_ventana(
             f"almacenado (ver `ContenidoAlterado`)"
         )
     return registros
-
-
-def _main() -> None:
-    """Punto de entrada: aplica las migraciones pendientes e ingiere un día
-    en L0, contra la base configurada en BOE_AGENT_DSN.
-
-    Un script, no un CLI: sin argparse, sin opciones. El día se pasa en ISO
-    como único argumento (`python -m boe_agent.db.paginas_redactadas 2026-09-03`) porque
-    esta unidad ingiere un día, y el barrido de varios es la unidad 3.
-    """
-    if len(sys.argv) != 2:
-        raise SystemExit("uso: python -m boe_agent.db.paginas_redactadas AAAA-MM-DD")
-    dia = date.fromisoformat(sys.argv[1])
-
-    conn = conectar()
-    try:
-        aplicar(conn, DIRECTORIO_POR_DEFECTO)
-        with Cliente() as cliente:
-            # Se informa de cada página según se confirma: si la descarga se
-            # rompe a mitad, lo ya escrito es estado real y el operador tiene
-            # que poder verlo sin consultar la base.
-            resumen = ingerir_dia(
-                conn,
-                cliente,
-                dia,
-                al_completar=lambda pagina, estado: print(
-                    f"página {pagina}: {estado}"
-                ),
-            )
-            print(resumen)
-    finally:
-        conn.close()
-
-
-if __name__ == "__main__":
-    _main()

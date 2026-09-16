@@ -22,6 +22,7 @@ uv sync --extra dev                                                             
 uv run pytest                                                                    # offline suite; `red` deselected by default
 uv run pytest -m red                                                             # live API -- hits a public government service
 uv run python -m boe_agent.comandos.taxonomias                                   # load the 8 taxonomies
+uv run python -m boe_agent.comandos.ingesta_de_un_dia 2026-09-03                 # ingest one day into L0
 uv run python -m boe_agent.comandos.barrido 2026-09-01 2026-09-12                # sweep a day range
 uv run python -m boe_agent.comandos.barrido --completitud 2025-01-01 2025-12-31  # which days were never attempted
 uv run python -m boe_agent.comandos.proyeccion 2026-09-01 2026-09-12             # project L0 -> L1
@@ -93,11 +94,14 @@ column and symbol that already carried them (`RegistroL0`, `PersonaFisicaEnL1`,
 `registro_l0`).
 
 Entry points (`python -m`) sit above the stack and **nothing imports them**, one
-per unit: `comandos.barrido` (3), `comandos.proyeccion` (4),
-`comandos.entidades` (5), `comandos.conciliacion` (6), `comandos.taxonomias` (1).
-`taxonomias` and `entidades` kept their `_main` inside their `db/` module until
-this layout; that was what made those two the only storage modules importing
-`conexion` and `migraciones`.
+per unit, **six of them**: `comandos.taxonomias` (1),
+`comandos.ingesta_de_un_dia` (2), `comandos.barrido` (3),
+`comandos.proyeccion` (4), `comandos.entidades` (5), `comandos.conciliacion` (6).
+Three of them — 1, 2 and 5 — kept their `_main` inside a `db/` module until this
+layout, which is what made those three the only storage modules importing
+`conexion` and `migraciones`. **The list is checkable**, and worth checking
+rather than trusting: `grep -rn 'if __name__' src/` must return exactly these
+six and nothing under `db/`.
 
 - `red/` must not learn about BDNS or BOE; `fuentes/` must not do HTTP handling, retries or status branching; **nothing under `dominio/` may acquire a dependency** — those are the leaves of the import graph, each the only definition of its concept so a copy cannot drift. One violation, parked: the `advertencia`/`totalElements` envelope vocabulary lives in `red/http.py`; resolve it when a second source arrives.
 - **Editing an already-applied migration raises `MigracionAlterada`** — that is the runner working; add a new numbered file. The checksum covers the whole file, comments included, so a codebase-wide rename stops at `migraciones/`.
