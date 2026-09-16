@@ -1,0 +1,177 @@
+"""El parser de anuncios del BOE. Puro: recibe XML, devuelve contratos.
+
+Corre sobre la fixtura comiteada (`tests/fixtures/boe/`), que es real salvo por
+los nombres de persona, fabricados por la D7-7. Ningún test sale a la red.
+"""
+
+from __future__ import annotations
+
+import re
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from boe_agent.parseo.anuncios import (
+    Contrato,
+    ContratoEnCuarentena,
+    NoEsUnaFormalizacion,
+    parsear,
+)
+
+FIXTURA = Path(__file__).parents[1] / "fixtures" / "boe" / "anuncios"
+
+
+def _anuncio(identificador: str) -> str:
+    return (FIXTURA / f"{identificador}.xml").read_text(encoding="utf-8")
+
+
+def _todas() -> list[tuple[str, str]]:
+    return [(p.stem, p.read_text(encoding="utf-8")) for p in sorted(FIXTURA.glob("*.xml"))]
+
+
+class TestLaReglaEsLaEtiqueta:
+    """`Adjudicatarios` está en 29 de 29 formalizaciones; su raíz numérica es
+    `12` en 26 y `5` en 3. Y `5` es *Códigos CPV* en otros catorce anuncios del
+    mismo día: un número, dos significados (diseño §1)."""
+
+    def test_las_29_formalizaciones_rinden_al_menos_un_adjudicatario(self):
+        formalizaciones = [
+            (i, t) for i, t in _todas() if "Formalización contrato" in t
+        ]
+        assert len(formalizaciones) == 29, "la fixtura cambió de población"
+        for identificador, texto in formalizaciones:
+            salida = parsear(texto, identificador)
+            assert isinstance(salida, list), f"{identificador}: {salida}"
+            assert salida, f"{identificador}: lista vacía"
+
+    def test_la_raiz_5_se_lee_igual_que_la_12(self):
+        # Los 3 anuncios de plantilla B. Un parser anclado en el número los
+        # perdería, que es el 11,4% histórico del §03.
+        por_raiz = {"12": 0, "5": 0}
+        for identificador, texto in _todas():
+            m = re.search(r"<dt>\s*(\d+)\.\s*Adjudicatarios", texto)
+            if not m:
+                continue
+            por_raiz[m.group(1)] = por_raiz.get(m.group(1), 0) + 1
+            assert isinstance(parsear(texto, identificador), list)
+        assert por_raiz == {"12": 26, "5": 3}
+
+
+class TestLaProfundidadDecideSiHayLotes:
+    def test_sin_lotes_el_lote_es_none(self):
+        # `12.1) Nombre` -> dos segmentos -> índice de campo, no lote.
+        salida = parsear(_anuncio("BOE-B-2025-8960"), "BOE-B-2025-8960")
+        assert [c.lote for c in salida] == [None]
+
+    def test_con_lotes_el_segmento_del_medio_es_el_lote(self):
+        # `12.1.1` y `12.2.1` -> tres segmentos -> lotes 1 y 2.
+        salida = parsear(_anuncio("BOE-B-2025-8986"), "BOE-B-2025-8986")
+        assert sorted(c.lote for c in salida) == ["1", "2"]
+
+    def test_un_anuncio_de_un_lote_no_se_convierte_en_tres(self):
+        # El defecto exacto que la regla evita: leer el segundo segmento como
+        # número de lote convierte `13.1/13.2/13.3` --que son las tres CLASES
+        # de valor-- en tres lotes.
+        salida = parsear(_anuncio("BOE-B-2025-8960"), "BOE-B-2025-8960")
+        assert len(salida) == 1
+
+
+class TestElImporteEsElDeLaOfertaSeleccionada:
+    def test_lee_el_formato_espanol(self):
+        salida = parsear(_anuncio("BOE-B-2025-9001"), "BOE-B-2025-9001")
+        assert salida[0].importe_adjudicacion == Decimal("627792.00")
+
+    def test_cada_lote_lleva_el_suyo(self):
+        salida = parsear(_anuncio("BOE-B-2025-8986"), "BOE-B-2025-8986")
+        por_lote = {c.lote: c.importe_adjudicacion for c in salida}
+        assert por_lote == {"1": Decimal("222401.01"), "2": Decimal("201343.23")}
+
+
+class TestLosOtrosDosValoresNoSeGuardan:
+    """Medido: en 4 de 29 (13,8%) la seleccionada supera a la de *mayor* coste,
+    dos veces por órdenes de magnitud --627.792,00 € contra 32,45 €--. Son
+    contratos a precio unitario: las ofertas son tarifas y la seleccionada es
+    la adjudicación. Sumarlas entre anuncios suma euros-por-hora con
+    euros-por-contrato.
+
+    No se guardan en L1. L0 conserva los bytes, así que no se pierde nada, y
+    la cifra falsa se vuelve **imposible** en vez de quedar sólo desaconsejada.
+    """
+
+    def test_contrato_no_tiene_campo_para_ellas(self):
+        campos = set(Contrato._fields)
+        prohibidos = {c for c in campos if "mayor" in c or "menor" in c or c == "importe"}
+        assert prohibidos == set(), f"L1 no debe cargar con esas cifras: {prohibidos}"
+
+    def test_el_importe_guardado_es_el_de_la_adjudicacion_y_no_el_menor(self):
+        # 9001: seleccionada 627.792,00, mayor 32,45, menor 20,00. Si el parser
+        # cogiera "el primer importe del bloque" o "el menor", este test lo dice.
+        salida = parsear(_anuncio("BOE-B-2025-9001"), "BOE-B-2025-9001")
+        assert salida[0].importe_adjudicacion == Decimal("627792.00")
+        assert salida[0].importe_adjudicacion != Decimal("32.45")
+        assert salida[0].importe_adjudicacion != Decimal("20.00")
+
+
+class TestUnaLicitacionNoEsUnDefecto:
+    """La lección de la unidad 7: un documento que legítimamente no trae lo que
+    buscamos no puede llegar por la misma puerta que uno que no entendemos."""
+
+    def test_una_licitacion_levanta_su_propia_senal(self):
+        licitacion = next(i for i, t in _todas() if "Licitación" in t and "Formalización" not in t)
+        with pytest.raises(NoEsUnaFormalizacion):
+            parsear(_anuncio(licitacion), licitacion)
+
+    def test_y_no_devuelve_lista_vacia(self):
+        # Cuarto invariante: un resultado vacío es un error, no un dato.
+        for identificador, texto in _todas():
+            try:
+                salida = parsear(texto, identificador)
+            except NoEsUnaFormalizacion:
+                continue
+            if isinstance(salida, list):
+                assert salida, f"{identificador} devolvió []"
+
+
+class TestLoQueNoSeEntiendeSeCuarentena:
+    def test_una_formalizacion_sin_bloque_de_adjudicatarios_se_cuarentena(self):
+        texto = _anuncio("BOE-B-2025-8960").replace("Adjudicatarios", "Agraciados")
+        salida = parsear(texto, "BOE-B-2025-8960")
+        assert isinstance(salida, ContratoEnCuarentena)
+        assert "Adjudicatarios" in salida.detalle
+
+    def test_una_formalizacion_sin_importe_se_cuarentena(self):
+        texto = _anuncio("BOE-B-2025-8960").replace("Valor de las ofertas", "Precio")
+        salida = parsear(texto, "BOE-B-2025-8960")
+        assert isinstance(salida, ContratoEnCuarentena)
+
+    def test_la_cuarentena_dice_que_invariante_se_rompio(self):
+        texto = _anuncio("BOE-B-2025-8960").replace("Adjudicatarios", "Agraciados")
+        salida = parsear(texto, "BOE-B-2025-8960")
+        assert salida.invariante in {"sin_adjudicatarios", "sin_importe", "xml_ilegible"}
+
+    def test_un_xml_roto_se_cuarentena_y_no_revienta(self):
+        salida = parsear("<documento", "BOE-B-2025-0000")
+        assert isinstance(salida, ContratoEnCuarentena)
+        assert salida.invariante == "xml_ilegible"
+
+
+class TestNoInventaNada:
+    def test_el_numero_de_contratos_es_el_de_adjudicatarios_declarados(self):
+        # El criterio del §8: "awardee count equals value count". Se compara
+        # contra un recuento hecho **fuera** del parser, por regex sobre el
+        # texto, para que un defecto del recorrido no se esconda a sí mismo.
+        for identificador, texto in _todas():
+            if "Formalización contrato" not in texto:
+                continue
+            m = re.search(r"<dt>\s*(\d+)\.\s*Adjudicatarios[^<]*</dt>\s*<dd>", texto)
+            raiz = m.group(1)
+            declarados = len(
+                re.findall(rf"<dt>\s*{raiz}(?:\.\d+)+\)?\s*Nombre:?\s*</dt>", texto)
+            )
+            salida = parsear(texto, identificador)
+            assert len(salida) == declarados, identificador
+
+    def test_cada_contrato_lleva_su_documento(self):
+        salida = parsear(_anuncio("BOE-B-2025-8986"), "BOE-B-2025-8986")
+        assert {c.documento_id for c in salida} == {"BOE-B-2025-8986"}
