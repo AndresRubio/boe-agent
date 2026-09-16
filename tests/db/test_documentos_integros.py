@@ -139,3 +139,27 @@ class TestLoQueLaFuentePuedeRomper:
             _guardar(conn)
         assert not isinstance(exc.value, docs.DocumentoIncoherente)
         assert exc.value.diag.constraint_name == "l0_documentos_hash_es_sha256_hex"
+
+
+class TestLeerLosAnunciosDeUnaVentana:
+    def test_devuelve_lo_almacenado_con_su_procedencia(self, conn):
+        _guardar(conn, documento_id="BOE-B-2025-1")
+        filas = docs.anuncios_de(conn, "2025-03-12")
+        assert [(f[0], f[1], f[2]) for f in filas] == [
+            ("BOE-B-2025-1", DOC, "https://www.boe.es/x")
+        ]
+
+    def test_de_dos_observaciones_del_mismo_documento_devuelve_la_ultima(self, conn):
+        # Una fila de L0 no se sustituye nunca, así que un documento corregido
+        # por la fuente tiene dos. Proyectar las dos escribiría dos versiones
+        # de L1 en la misma pasada, la segunda pisando a la primera por nada.
+        _guardar(conn, documento_id="BOE-B-2025-1")
+        nuevo = DOC.replace("<metadatos/>", "<metadatos>corregido</metadatos>")
+        _guardar(conn, contenido=nuevo, documento_id="BOE-B-2025-1")
+        filas = docs.anuncios_de(conn, "2025-03-12")
+        assert len(filas) == 1
+        assert filas[0][1] == nuevo
+
+    def test_no_mezcla_ventanas(self, conn):
+        _guardar(conn, documento_id="BOE-B-2025-1")
+        assert docs.anuncios_de(conn, "2025-06-11") == []

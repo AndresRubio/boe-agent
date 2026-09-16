@@ -19,7 +19,7 @@ tandas e imprimir. `db/`, `fuentes/`, `parseo/` y `dominio/` no saben que
 existe, y por eso ninguna de esas capas tiene que decidir si commitea, si
 imprime o si aplica migraciones -- eso lo decide quien conduce.
 
-**Son siete, y se han contado mal dos veces.** `taxonomias`, `entidades` e
+**Son ocho, y se han contado mal tres veces.** `taxonomias`, `entidades` e
 `ingesta_de_un_dia` llevaban su `_main` dentro del módulo de almacén
 correspondiente (`db/taxonomias.py`, `db/entidades.py`,
 `db/paginas_redactadas.py`), que es como acabaron siendo los tres puntos de
@@ -35,13 +35,20 @@ esta lista siguió diciendo seis, igual que `AGENTS.md` y
 `specs/arquitectura.md`: **tres copias de la misma frase**, ninguna con un
 test detrás. Una lista escrita a mano no envejece una vez.
 
+**Y hubo una tercera.** `proyeccion_boe` (unidad 8, 2026-09-17) entró al día
+siguiente y las tres copias volvieron a quedarse atrás, en el mismo párrafo
+que acababa de decir que eso pasa. Lo que faltaba no era otra advertencia:
+era el test. `tests/apoyo/test_puntos_de_entrada.py` compara ahora **la cifra
+que afirma cada una de las tres** contra la que devuelve la orden, así que
+la próxima vez se pone rojo en vez de envejecer.
+
 **Y el instrumento se contaba a sí mismo.** El contraste era
 `grep -rn 'if __name__' src/`, que devuelve **ocho** líneas para siete
-puntos de entrada: la octava es esta misma docstring, que cita la orden. Ya
+puntos de entrada -- hoy nueve para ocho--: la última es esta misma docstring, que cita la orden. Ya
 devolvía siete cuando aquí ponía seis, así que quien lo ejecutase habría
 concluido que había un punto de entrada sin documentar. La orden correcta
 añade al patrón el `== "__main__"` literal, y así devuelve exactamente
-siete; está escrita entera en `AGENTS.md` y en `specs/arquitectura.md`, y
+ocho; está escrita entera en `AGENTS.md` y en `specs/arquitectura.md`, y
 **no se copia aquí a propósito**: este fichero está dentro de `src/`, así
 que escribirla la haría volver a contarse a sí misma.
 

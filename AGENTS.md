@@ -102,16 +102,16 @@ column and symbol that already carried them (`RegistroL0`, `PersonaFisicaEnL1`,
 `registro_l0`).
 
 Entry points (`python -m`) sit above the stack and **nothing imports them**, one
-per unit, **seven of them**: `comandos.taxonomias` (1),
+per unit, **eight of them**: `comandos.taxonomias` (1),
 `comandos.ingesta_de_un_dia` (2), `comandos.barrido` (3),
 `comandos.proyeccion` (4), `comandos.entidades` (5), `comandos.conciliacion` (6),
-`comandos.recogida_boe` (7).
+`comandos.recogida_boe` (7), `comandos.proyeccion_boe` (8).
 Three of them — 1, 2 and 5 — kept their `_main` inside a `db/` module until this
 layout, which is what made those three the only storage modules importing
 `conexion` and `migraciones`. **The list is checkable**, and worth checking
 rather than trusting: `grep -rn 'if __name__ == "__main__"' src/` must return
-exactly these seven and nothing under `db/`. The `== "__main__"` is not
-decoration: the looser `grep -rn 'if __name__' src/` returns **eight**, because
+exactly these eight and nothing under `db/`. The `== "__main__"` is not
+decoration: the looser `grep -rn 'if __name__' src/` returns **nine**, because
 `comandos/__init__.py` quotes the grep in its own docstring and the check
 matches its own documentation. That was already true when this file said six and
 the loose grep returned seven, and anyone who ran it then would have concluded

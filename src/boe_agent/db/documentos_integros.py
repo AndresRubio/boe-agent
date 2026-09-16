@@ -125,3 +125,29 @@ def documentos_de(conn, ventana: str, *, fuente: str = FUENTE_BOE) -> set[str]:
             (fuente, ENDPOINT_ANUNCIO, ventana),
         )
         return {f[0] for f in cur.fetchall()}
+
+
+def anuncios_de(conn, ventana: str, *, fuente: str = FUENTE_BOE) -> list[tuple]:
+    """La **última** observación de cada anuncio de una ventana.
+
+    `(documento_id, contenido, source_url, fetched_at)`, ordenado por
+    identificador. Añadido 2026-09-17 para la unidad 8: L0 guardaba documentos
+    y no tenía por dónde leerlos, así que el conductor del parseo habría
+    escrito su propio SELECT -- y con él su propia idea de qué observación es
+    la vigente.
+
+    **La última, no todas.** Una fila de L0 no se sustituye nunca, así que un
+    documento corregido por la fuente tiene dos observaciones y las dos son
+    válidas; proyectar las dos escribiría dos versiones de L1 en la misma
+    pasada, la segunda pisando a la primera por nada. `DISTINCT ON` fija cuál
+    es la vigente en un solo sitio.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            f"SELECT DISTINCT ON (documento_id)"
+            f" documento_id, contenido, source_url, fetched_at FROM {TABLA}"
+            " WHERE fuente = %s AND endpoint = %s AND ventana = %s"
+            " ORDER BY documento_id, fetched_at DESC",
+            (fuente, ENDPOINT_ANUNCIO, ventana),
+        )
+        return cur.fetchall()
