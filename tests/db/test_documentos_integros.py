@@ -1,0 +1,141 @@
+"""El almacén de documentos enteros: append-only, y el camino sin cambios
+no emite SQL.
+
+Hermano de `tests/db/test_paginas_redactadas.py`, con la diferencia que
+justifica que sean dos tablas: aquí no corre ningún filtro en el borde, así
+que lo almacenado son los bytes que mandó la fuente y el hash es sobre ellos.
+"""
+
+import hashlib
+
+import pytest
+
+from boe_agent.db import documentos_integros as docs
+from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+
+pytestmark = pytest.mark.db
+
+DOC = '<?xml version="1.0"?><documento><metadatos/></documento>'
+
+
+@pytest.fixture
+def conn(conexion_bd):
+    """Conexión con las migraciones aplicadas (0001..0009)."""
+    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
+    return conexion_bd
+
+
+def _guardar(conn, contenido=DOC, documento_id="BOE-B-2025-8957"):
+    return docs.guardar_documento(
+        conn, fuente=docs.FUENTE_BOE, endpoint=docs.ENDPOINT_ANUNCIO,
+        ventana="2025-03-12", documento_id=documento_id,
+        contenido=contenido, source_url="https://www.boe.es/x",
+    )
+
+
+class TestGuardarUnDocumento:
+    def test_la_primera_vez_es_nuevo(self, conn):
+        assert _guardar(conn) == "nuevo"
+
+    def test_los_bytes_vuelven_identicos(self, conn):
+        _guardar(conn)
+        with conn.cursor() as cur:
+            cur.execute("SELECT contenido FROM l0_documentos")
+            assert cur.fetchone()[0] == DOC
+
+    def test_el_hash_es_el_de_los_bytes_almacenados(self, conn):
+        _guardar(conn)
+        with conn.cursor() as cur:
+            cur.execute("SELECT contenido, content_hash FROM l0_documentos")
+            contenido, h = cur.fetchone()
+        assert h == hashlib.sha256(contenido.encode("utf-8")).hexdigest()
+
+    def test_la_version_del_almacen_queda_registrada(self, conn):
+        _guardar(conn)
+        with conn.cursor() as cur:
+            cur.execute("SELECT parser_version FROM l0_documentos")
+            assert cur.fetchone()[0] == docs.PARSER_VERSION
+
+
+class TestReejecutar:
+    def test_el_mismo_documento_no_escribe_nada(self, conn):
+        _guardar(conn)
+        with conn.cursor() as cur:
+            cur.execute("SELECT fetched_at FROM l0_documentos")
+            antes = cur.fetchone()[0]
+        assert _guardar(conn) == "sin_cambios"
+        with conn.cursor() as cur:
+            cur.execute("SELECT count(*), max(fetched_at) FROM l0_documentos")
+            n, despues = cur.fetchone()
+        # Ni una fila nueva, ni `fetched_at` movido: el camino sin cambios
+        # no emite SQL, así que no puede mentir sobre cuándo se observó.
+        assert (n, despues) == (1, antes)
+
+    def test_un_documento_cambiado_anade_observacion_y_conserva_la_vieja(self, conn):
+        _guardar(conn)
+        assert _guardar(conn, contenido=DOC.replace("<metadatos/>", "<metadatos>x</metadatos>")) == "modificado"
+        with conn.cursor() as cur:
+            cur.execute("SELECT count(*) FROM l0_documentos")
+            assert cur.fetchone()[0] == 2
+
+    def test_la_observacion_vieja_conserva_sus_bytes(self, conn):
+        """Append-only dicho como se lee: la primera observación sigue ahí,
+        byte a byte, después de que la fuente corrigiese el documento."""
+        _guardar(conn)
+        cambiado = DOC.replace("<metadatos/>", "<metadatos>x</metadatos>")
+        _guardar(conn, contenido=cambiado)
+        with conn.cursor() as cur:
+            cur.execute("SELECT contenido FROM l0_documentos ORDER BY id")
+            assert [f[0] for f in cur.fetchall()] == [DOC, cambiado]
+
+
+class TestCobertura:
+    def test_devuelve_los_identificadores_almacenados_de_la_ventana(self, conn):
+        _guardar(conn, documento_id="BOE-B-2025-1")
+        _guardar(conn, documento_id="BOE-B-2025-2")
+        assert docs.documentos_de(conn, "2025-03-12") == {"BOE-B-2025-1", "BOE-B-2025-2"}
+
+    def test_no_mezcla_ventanas(self, conn):
+        _guardar(conn, documento_id="BOE-B-2025-1")
+        docs.guardar_documento(
+            conn, fuente=docs.FUENTE_BOE, endpoint=docs.ENDPOINT_ANUNCIO,
+            ventana="2025-06-11", documento_id="BOE-B-2025-9",
+            contenido=DOC, source_url="https://x")
+        assert docs.documentos_de(conn, "2025-03-12") == {"BOE-B-2025-1"}
+
+    def test_el_sumario_no_cuenta_como_anuncio(self, conn):
+        """La cobertura es una diferencia de conjuntos contra los anuncios que
+        el sumario declara. Si el propio sumario se colase en el conjunto
+        almacenado, la diferencia daría por completo un día al que le falta
+        justo un anuncio."""
+        docs.guardar_documento(
+            conn, fuente=docs.FUENTE_BOE, endpoint=docs.ENDPOINT_SUMARIO,
+            ventana="2025-03-12", documento_id="BOE-S-2025-61",
+            contenido=DOC, source_url="https://x")
+        _guardar(conn, documento_id="BOE-B-2025-1")
+        assert docs.documentos_de(conn, "2025-03-12") == {"BOE-B-2025-1"}
+
+    def test_una_ventana_sin_nada_es_un_conjunto_vacio(self, conn):
+        assert docs.documentos_de(conn, "2025-03-12") == set()
+
+
+class TestLoQueLaFuentePuedeRomper:
+    def test_un_anio_que_no_es_el_de_la_ventana_es_DocumentoIncoherente(self, conn):
+        """El identificador lo declara el sumario, así que un año que no cuadra
+        es una anomalía de la fuente: entra en `ErrorIngesta` y el conductor
+        puede anotarlo y seguir."""
+        with pytest.raises(docs.DocumentoIncoherente):
+            _guardar(conn, documento_id="BOE-B-2024-8957")
+
+    def test_un_hash_roto_no_se_disfraza_de_error_de_la_fuente(self, conn, monkeypatch):
+        """Un sha256 que no lo es describe que NUESTRA función está rota. Sube
+        crudo, fuera de `ErrorIngesta`: entrando por la puerta del
+        `except ErrorIngesta` del conductor, el proceso seguiría saltándose
+        documentos con la función estropeada."""
+        import psycopg
+
+        monkeypatch.setattr(docs, "hash_documento", lambda contenido: "nope")
+        with pytest.raises(psycopg.errors.CheckViolation) as exc:
+            _guardar(conn)
+        assert not isinstance(exc.value, docs.DocumentoIncoherente)
+        assert exc.value.diag.constraint_name == "l0_documentos_hash_es_sha256_hex"

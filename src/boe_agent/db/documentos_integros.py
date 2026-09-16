@@ -1,0 +1,127 @@
+"""L0 para documentos enteros: una fila por documento traído.
+
+Hermano de `paginas_redactadas`, con una diferencia que es la razón de que
+sean dos tablas y no una: **aquí no corre ningún filtro en el borde**. En el
+BOE se quedan todos los adjudicatarios, así que `contenido` son los bytes
+exactos que mandó la fuente y repetir `source_url` devuelve exactamente lo
+almacenado -- lo contrario de la divergencia declarada de `l0_paginas`.
+
+Y el grano es otro: una página es un recorte de un universo declarado y
+lleva `page_size`/`total_elements`; un documento es una cosa entera con
+identificador propio y no lleva ninguno de los dos.
+"""
+
+import hashlib
+
+import psycopg
+
+from boe_agent.dominio.errores import ErrorIngesta
+
+#: Versiona el recorrido de la 5A y la convención de almacenamiento: lo que
+#: cambiaría lo guardado a partir de bytes idénticos. No es una versión de
+#: parser porque aquí no se parsea nada, y se dice para que no sea una
+#: columna con un solo valor disfrazada de linaje.
+PARSER_VERSION = "boe_documentos_l0/1"
+
+FUENTE_BOE = "boe"
+ENDPOINT_SUMARIO = "sumario"
+ENDPOINT_ANUNCIO = "anuncio"
+
+TABLA = "l0_documentos"
+
+#: Las que puede violar **la fuente**: un identificador con otro año, o un
+#: prefijo que no concuerda, llegan de lo que el sumario declare.
+_CHECKS_DE_LA_FUENTE = frozenset({
+    "l0_documentos_prefijo_concuerda_con_endpoint",
+    "l0_documentos_anio_concuerda_con_ventana",
+})
+
+#: Las que sólo puede violar **este módulo**. Suben crudas, fuera de
+#: `ErrorIngesta`, por la misma razón que en `paginas_redactadas`: el
+#: `except ErrorIngesta` del conductor significa "la fuente devolvió algo
+#: raro, anótalo y sigue", y un hash roto entrando por esa puerta se saltaría
+#: el documento mientras el proceso continúa con la función estropeada.
+_CHECKS_DE_ESTE_CODIGO = frozenset({
+    "l0_documentos_hash_es_sha256_hex",
+    "l0_documentos_contenido_no_vacio",
+    "l0_documentos_endpoint_conocido",
+    "l0_documentos_ventana_es_fecha_iso",
+})
+
+
+class DocumentoIncoherente(ErrorIngesta):
+    """La fila que se iba a escribir incumple una restricción que la fuente
+    puede violar."""
+
+
+def hash_documento(contenido: str) -> str:
+    """sha256 del documento tal y como se almacena."""
+    return hashlib.sha256(contenido.encode("utf-8")).hexdigest()
+
+
+def guardar_documento(
+    conn,
+    *,
+    fuente: str,
+    endpoint: str,
+    ventana: str,
+    documento_id: str,
+    contenido: str,
+    source_url: str,
+) -> str:
+    """Guarda un documento y confirma. Devuelve su estado:
+
+    - `"nuevo"`: no había observación previa.
+    - `"sin_cambios"`: la última observación coincide byte a byte. **No se
+      emite ninguna escritura**, ni siquiera para tocar `fetched_at`.
+    - `"modificado"`: el contenido cambió; se añade una observación y la
+      anterior se conserva intacta.
+    """
+    nuevo_hash = hash_documento(contenido)
+
+    with conn.cursor() as cur:
+        cur.execute(
+            f"SELECT content_hash FROM {TABLA}"
+            " WHERE fuente = %s AND endpoint = %s AND ventana = %s"
+            "   AND documento_id = %s"
+            " ORDER BY fetched_at DESC LIMIT 1",
+            (fuente, endpoint, ventana, documento_id),
+        )
+        ultima = cur.fetchone()
+
+    if ultima is not None and ultima[0] == nuevo_hash:
+        # Cero SQL. `ingested_at` no existe aquí, pero `fetched_at` sí, y
+        # moverlo diría que se volvió a observar algo que no se volvió a
+        # mirar.
+        return "sin_cambios"
+
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"INSERT INTO {TABLA} (fuente, endpoint, ventana, documento_id,"
+                " contenido, content_hash, source_url, parser_version)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                (fuente, endpoint, ventana, documento_id, contenido,
+                 nuevo_hash, source_url, PARSER_VERSION),
+            )
+        conn.commit()
+    except psycopg.errors.CheckViolation as exc:
+        conn.rollback()
+        if exc.diag.constraint_name in _CHECKS_DE_LA_FUENTE:
+            raise DocumentoIncoherente(
+                f"{documento_id}: {exc.diag.constraint_name}"
+            ) from exc
+        raise
+
+    return "nuevo" if ultima is None else "modificado"
+
+
+def documentos_de(conn, ventana: str, *, fuente: str = FUENTE_BOE) -> set[str]:
+    """Los identificadores de anuncio almacenados para una ventana."""
+    with conn.cursor() as cur:
+        cur.execute(
+            f"SELECT DISTINCT documento_id FROM {TABLA}"
+            " WHERE fuente = %s AND endpoint = %s AND ventana = %s",
+            (fuente, ENDPOINT_ANUNCIO, ventana),
+        )
+        return {f[0] for f in cur.fetchall()}
