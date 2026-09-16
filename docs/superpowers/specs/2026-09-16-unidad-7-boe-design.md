@@ -301,7 +301,7 @@ it appears unqualified:
 | `tests/fixtures/README.md` | three places |
 | `tests/fixtures/guarda_persona_fisica.py` | header |
 | `tests/bdd/.../unidad-2-ninguna-persona-fisica-llega-a-disco.feature` | preamble: *"in any layer, not even the raw one"* — an acceptance gate whose title becomes false as written |
-| `PROGRESS.md` §4 | invariant list |
+| `PROGRESS.md` §6 | owner's binding constraints — **not** §4, which this table said until 2026-09-16; §4 is the invariant list and never carried the sentence |
 
 **`migraciones/0004_l0_paginas.sql` carries it too and CANNOT be edited** — its
 checksum is frozen and applied. `0009`'s own header is therefore the one place
@@ -440,8 +440,17 @@ takes the set difference, and fetches only what is absent.
 
 ## 4. Done when
 
-Seven criteria. Each can fail; that is the point, after finding C3 (criteria that
-could not fail) and the unit 6 criterion that named the wrong mega-day.
+**Nine** criteria. Each can fail; that is the point, after finding C3 (criteria
+that could not fail) and the unit 6 criterion that named the wrong mega-day.
+
+*(This line said **seven** above a list of nine, from the first draft until
+2026-09-16. Two criteria were added during review — the incomplete-day one that
+Fable's review found missing, and the three-way byte identity — and the count
+above them was not. It is the exact shape the plan's Task 9 note warns about: a
+closed set is falsified by an addition that no sentence mentions, and the warning
+was written three days after this line stopped being true. Found by the agent
+executing Task 9, which flagged it rather than fixing it, because a spec is the
+record of what was decided and its author has to correct it.)*
 
 1. **The stored identifier set equals the declared set** for the fixture day —
    set equality, not a count. A count is satisfiable by storing the right number
