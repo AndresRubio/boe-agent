@@ -7,10 +7,11 @@ Handoff record for `boe-agent`. Written 2026-09-11 for phase 1; §11 added
 branch `construccion/fase-2`, **nothing pushed**. *(2026-09-15: units 1–6 built, and
 **January 2025 is loaded into the persistent database** — 8 migrations, 41,170
 `concesion` rows, 27,374 entities, 0 quarantined. The other eleven months are the
-owner's to command; see §16.)* *(2026-09-17: **unit 7 built** — the second source.
-BOE's whole documents land in `l0_documentos`, a ninth migration that has **not** been
-applied to the persistent database, so its CHECKs are still editable; see §17.)*
-Test suite: **1,746 passed, 11 deselected, 1 xfailed** offline, and **11** tests carry
+owner's to command; see §16.)* *(2026-09-17: **units 7 and 8 built** — the second source, end to end.
+BOE's whole documents land in `l0_documentos` and its contracts in `contrato`.
+Migrations `0009` and `0010` have **not** been applied to the persistent database, so
+their CHECKs are still editable; see §17 and §18.)*
+Test suite: **1,815 passed, 11 deselected, 1 xfailed** offline, and **11** tests carry
 `-m red`, of which unit 7's byte-identity test is the only one run this session (it
 passed, 2026-09-17).
 
@@ -2141,6 +2142,96 @@ failure mode this repository's phase-1 post-mortem identified:
    decision (`PLAN.md` D4) and now also because `entidad` is no longer keyed by
    `nif` alone. A test replaces it after projection exists. The spec drawings in
    `storage/01-model.md` now say so.
+
+---
+
+## 18. Unit 8 — "BOE parse to L1". Built 2026-09-17
+
+The announcements unit 7 stored become contracts. Spec:
+[`2026-09-17-unidad-8-boe-parseo-design.md`](docs/superpowers/specs/2026-09-17-unidad-8-boe-parseo-design.md).
+**One live request** — the regression fixture §8 names. Everything else was
+measured against the corpus unit 7 already committed.
+
+| Module | Responsibility |
+|---|---|
+| [`src/boe_agent/parseo/anuncios.py`](src/boe_agent/parseo/anuncios.py) | `parsear` — XML in, `list[Contrato]` or `ContratoEnCuarentena`, never both, never neither. Pure |
+| [`migraciones/0010_l1_contratos.sql`](migraciones/0010_l1_contratos.sql) | `contrato` and `contrato_cuarentena`. Seven CHECKs, all calibrated against the measured population |
+| [`src/boe_agent/db/contratos.py`](src/boe_agent/db/contratos.py) | Versioned store; the unchanged path issues zero writes |
+| [`src/boe_agent/comandos/proyeccion_boe.py`](src/boe_agent/comandos/proyeccion_boe.py) | The **eighth** entry point. L0 in, L1 out, no network |
+
+Suite: **1,815 passed, 11 deselected, 1 xfailed**.
+
+### The finding that shaped it: the three offer values are not commensurable
+
+The `Valor de las ofertas` block carries up to three labelled fields. In **4 of
+29 formalizaciones (13.8%)** the *selected* offer exceeds the *highest-cost*
+offer, twice by orders of magnitude — **627.792,00 € against 32,45 €** (19,346×)
+and 96.000,00 € against 125,83 € (763×). Those are unit-price contracts: the
+bids are hourly or per-unit rates and the selected figure is the award.
+
+Adding or comparing `mayor coste`/`menor coste` across announcements adds
+euros-per-hour to euros-per-contract. The number would not be wrong; its
+**population** would be undeclared — the fourth invariant in a new coat.
+
+**So L1 has no column for them.** `l0_documentos` keeps the exact bytes, so
+storing only the award loses nothing and makes the false aggregate *impossible*
+rather than merely discouraged. A test fails if anyone adds a field named
+`importe`, `mayor` or `menor` to `Contrato`.
+
+Two further cases sit at 1,12×, which is not a Spanish VAT rate and is
+**unexplained**.
+
+### Measured 2026-09-17, population 29 formalizaciones of two days
+
+- `Adjudicatarios` is present in **29 of 29** (100%) while its root is `12` in
+  26 and `5` in 3. In the same corpus **`5` is *Códigos CPV* in fourteen other
+  announcements**: one number, two meanings, one day. Anchoring on the number
+  loses a whole template family — historically 11.4%, including the 4,9 M€
+  award that is now this unit's regression fixture.
+- **Depth, not position, says whether there are lots.** `12.1` is
+  field-index-within-block; `12.1.1` is *lot 1*. A parser reading the second
+  segment as a lot turns one single-lot announcement into three.
+- Lot numbers are **zero-padded unevenly** — `001` and `1` coexist in the same
+  fixture — so `lote` is stored as text, verbatim. `NULL` means the source
+  declared no lots (27 of 30); no synthetic lot `0` is invented, because that
+  would assert one exists.
+- **The `*` that `0007` forbids is legal here.** BOE masks some NIFs with BDNS's
+  own convention: **4 of 30 (13.3%)**, each beside a name the source publishes
+  whole. Copying `concesion`'s no-mask CHECK "for consistency" would reject 13%
+  of valid rows. Said in `0010`'s header — `0007` is applied and frozen — and
+  pinned by a test, so writing it down is not the only defence.
+
+### What a clean run does **not** prove
+
+- **Lot pairing is barely exercised.** 28 of 29 formalizaciones have exactly one
+  awardee, where positional and lot-anchored pairing agree. Only
+  `BOE-B-2025-8986` has two. The defect `03-api-boe.md` warns about cannot be
+  demonstrated against this corpus.
+- **No regression asserts an awardee's name.** D7-7 fabricates every one, and
+  the substitution does not classify, so the historical *"dropped a €4.9M award
+  to CLECE SEGURIDAD S.A."* is asserted by **amount and identifier** instead.
+- **Two publication days.** Every figure above has that population.
+- **`0010` has never been applied to a persistent database**, so its CHECKs are
+  still editable. After the first real run, never.
+
+### Three defects found by building, not by reviewing
+
+- **`_main` used the connection after closing it**, reading the quarantine list
+  in the `finally`'s shadow. It only fires when there *are* quarantines — the
+  path a green day never walks. Found by writing the first test of `_main`, not
+  by reading the code.
+- **A filter of mine returned a silent subset.** `BOE-B-2025-8*` loaded **43 of
+  the 46** announcements while the scenario said 47; 9001 and 9002 vanished and
+  nothing went red, because nothing asserted how many should enter. The same
+  defect class this unit exists to catch, committed in the test that certifies
+  it. Now read from the capture manifest, with the count asserted aloud.
+- **The entry-point list was miscounted a third time.** `proyeccion_boe` made it
+  eight while all three carriers still said seven — inside the very paragraph
+  explaining that a hand-written list ages, which also said of itself that the
+  three copies had no test behind them. The missing thing was not another
+  warning: `tests/apoyo/test_puntos_de_entrada.py` now compares each carrier's
+  claimed figure against what the command returns, and pins that the loose grep
+  counts one too many because it matches the line quoting it.
 
 ---
 

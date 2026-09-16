@@ -159,10 +159,35 @@ place in the project where natural persons are stored ([05](05-scope-rules.md), 
 Spec: [03](03-api-boe.md) · [05](05-scope-rules.md) · [07](07-layers.md) ·
 [`2026-09-16-unidad-7-boe-design.md`](../2026-09-16-unidad-7-boe-design.md)
 
-### 8. BOE parse to L1
+### 8. BOE parse to L1 — **built 2026-09-17**
 Label-anchored extraction with numeric-root inheritance. Both templates.
-**Done when:** 100% of sampled formalizaciones yield >=1 awardee; awardee count equals value count; an unseen heading quarantines rather than drops. Regression fixture: `BOE-B-2026-29418` (template B, €4.9M) must parse.
-Spec: [03](03-api-boe.md) · [06](06-validation.md)
+
+**Done when**, rewritten in place as units 2, 6 and 7 rewrote theirs, because the
+original three clauses were all satisfiable by a parser that still published a false
+figure:
+
+1. **100% of formalizaciones yield ≥1 awardee** — 29 of 29 measured.
+2. **The contract count equals the awardee count the raw XML declares**, with the
+   declared side counted by regex *outside* the parser. Deriving both sides from the
+   walk makes a walk defect invisible to the criterion that exists to catch it.
+3. **An unseen heading quarantines rather than drops**, naming the invariant it broke,
+   and the rest of the day is projected anyway.
+4. **`BOE-B-2026-29418` parses** — template B, root `5`, **4.946.512,18 €**. Asserted
+   by amount and identifier, never by name: D7-7 fabricates every awardee name before
+   a fixture reaches git, so the historical *"dropped a €4.9M award to CLECE
+   SEGURIDAD S.A."* can only be pinned by what was actually lost — the money and the
+   announcement.
+5. **L1 carries no figure it cannot compare.** Added after measuring that the three
+   `Valor de las ofertas` fields are not commensurable: in 4 of 29 (13.8%) the
+   selected offer exceeds the highest-cost offer, twice by orders of magnitude,
+   because those are unit-price contracts. Without this clause the other four pass on
+   a schema that invites summing euros-per-hour with euros-per-contract.
+6. **A window that was never collected raises**, rather than reporting zero contracts.
+
+*The original wording is superseded, not annotated: it said "awardee count equals value
+count", which a parser reading both from its own walk satisfies trivially.*
+
+Spec: [03](03-api-boe.md) · [06](06-validation.md) · [unit 8 design](../2026-09-17-unidad-8-boe-parseo-design.md)
 
 ### 9. 2025 BOE backfill
 ~12,200 announcements, N+1.
