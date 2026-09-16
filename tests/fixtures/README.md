@@ -666,3 +666,87 @@ devuelven las 148.916. Lo vigila en vivo
 `tests/fuentes/test_filtros_diferenciales.py::test_los_filtros_de_grandesbeneficiarios_hacen_lo_que_parece_que_hacen`,
 y en cada descarga lo vigila `bdns._verificar_nif`, que exige el NIF
 pedido como primer token de **toda** fila recibida.
+
+---
+
+# `boe/` — la unidad 7. Tres días, 90 identidades fabricadas
+
+Capturada el 2026-09-16 con `uv run python -m tests.fixtures.capturar_unidad_7`.
+50 peticiones a 1,0 s, más 50 de una primera captura que hubo que tirar (abajo).
+
+| Día | Qué es | Sumario | Anuncios |
+|---|---|---|---:|
+| 2025-03-12 | miércoles normal | sí | 46 |
+| 2025-03-09 | domingo | **no**: `AusenciaEsperada` | — |
+| 2025-08-15 | viernes festivo, un solo departamento y **en forma `texto`** | sí | 1 |
+
+El tercer día no estaba en el plan. Se añadió porque es el único medido cuyo
+departamento de la 5A cuelga sus items de `texto` y no de `item` (diseño §1.4),
+que es la forma que causó un defecto de pérdida silenciosa. Sin él la regresión
+sólo quedaría fijada de manera sintética.
+
+Del domingo no se guarda cuerpo: el peldaño 3 de la escalera levanta
+`AusenciaEsperada` antes de que `get_texto` devuelva nada. Lo que la fixtura
+tiene que fijar es **que levanta**, y eso cabe en `manifiesto.json`.
+
+## Lo que no entró en git: 90 sustituciones, tres carriers
+
+    firma          47   la línea de firma del anuncio: `..., <NOMBRE>.`
+    adjudicatario  30   todo `Nombre:` dentro del bloque `Adjudicatarios`
+    titulo         13   todo tratamiento (`don`, `doña`, `D.`…) del sumario
+
+**El tercero no estaba en el plan de la tarea 7.** El conductor almacena el
+sumario **entero**, no sólo su 5A, y la sección 2A (*Nombramientos*) lleva
+nombres: 10 de 16 títulos del 2025-03-12. La 5A no lleva ninguno — la
+exposición estaba entera en las secciones que la unidad no lee pero sí guarda.
+
+**No se clasifica.** `05-scope-rules.md` dice que la distinción
+autónomo/sociedad no se puede hacer desde lo que la fuente publica, así que en
+los campos que pueden llevar una persona se fabrica **todo**, sociedades
+incluidas. Fabricar de más cuesta literalidad; fabricar de menos cuesta
+comitear a una persona.
+
+La fuente lo confirma: **el BOE enmascara NIF con la misma convención que
+BDNS**, cosa que ningún documento del proyecto decía antes del 2026-09-16. Hay
+dos enmascarados (`****6603*`, `****1945*`) sobre 54 NIF distintos, y se
+conservan tal cual: *nunca desenmascarar, nunca reidentificar, nunca almacenar
+lo que la fuente decidió retener.*
+
+## Dos defectos de la primera captura, dichos porque los dos enseñan algo
+
+**1. El patrón de adjudicatarios casó cero veces sobre 47 anuncios**, y no
+porque no hubiera adjudicatarios: hay 26 bloques. Exigía la palabra y el `<dd>`
+en el mismo par, y la palabra está en el **padre** (`12. Adjudicatarios:`)
+mientras el nombre está en el **hijo** (`12.1) Nombre:`). Y el número tampoco
+sirve: medido sobre lo capturado, `12.` es *Adjudicatarios* en 26 anuncios y
+*Tipo de procedimiento* en 14. Es literalmente el aviso que encabeza
+`03-api-boe.md` — «Field numbers are not a schema» — y el script cayó en él.
+Sólo la suerte de que esos 26 adjudicatarios fueran sociedades evitó comitear a
+alguien.
+
+**2. La lista de nombres fabricados era de seis, y se repartía con `% 6`.**
+Resultado: **28 adjudicatarios distintos en 6 nombres y 31 firmantes en 10**.
+La fixtura decía que la misma empresa se llevó siete contratos ese día.
+Sustituir una identidad por otra es el objetivo; **fundir varias en una es
+fabricar un hecho sobre la fuente**, que es justo lo que este repositorio
+existe para no publicar. El generador es ahora combinatorio (400 razones
+sociales, 100 personas) y **levanta** si alguna vez repitiera.
+
+Los originales ya estaban sobrescritos cuando se vio, así que la captura se
+tiró entera y se repitió. De ahí las 100 peticiones.
+
+## Cómo volver a capturarla
+
+```bash
+rm -rf tests/fixtures/boe
+uv run python -m tests.fixtures.capturar_unidad_7
+uv run pytest tests/fixtures/test_fixtura_boe.py -q
+```
+
+Son ~50 peticiones a un servicio público. `tests/fixtures/test_fixtura_boe.py`
+comprueba sobre **lo escrito** — no sobre el script, que se puede haber
+cambiado entre capturar y comitear — que no hay nombre sin fabricar tras un
+tratamiento, ni adjudicatario sin fabricar, ni NIF entero con forma de DNI o
+NIE, y que los distintos siguen siendo distintos. Sus tres guardas están
+comprobadas por mutación: plantar un nombre real de adjudicatario, un `don
+<nombre>` en un sumario y un DNI en un campo fiscal pone roja a cada una.

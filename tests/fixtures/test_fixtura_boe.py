@@ -1,0 +1,203 @@
+"""Lo que se comiteó del BOE, comprobado sobre lo escrito.
+
+Espejo de `test_poblaciones.py`, que hace lo mismo con las fixturas de BDNS:
+`capturar_unidad_7.py` aplica la sustitución **antes** de escribir, y este
+fichero la comprueba **después**, sobre los bytes que están en git. Los dos
+importan `sustitucion_boe` del mismo sitio, así que no hay dos definiciones
+de qué se sustituye.
+
+La comprobación tiene que ser sobre lo escrito y no sobre la función: una
+captura se puede hacer con una versión del script y comitear con otra, y lo
+que protege al repositorio es lo que hay en el árbol, no lo que el script
+hacía el día que corrió.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import xml.etree.ElementTree as ET
+from collections import Counter
+from pathlib import Path
+
+import pytest
+
+from boe_agent.dominio.mascara import contiene_mascara
+from tests.fixtures.sustitucion_boe import (
+    PATRON_ENCABEZADO_ADJUDICATARIOS,
+    PATRON_NOMBRE,
+    TRATAMIENTOS,
+    Sustituidor,
+    _bloque_tras,
+    _entidad,
+)
+
+FIXTURA = Path(__file__).parent / "boe"
+ANUNCIOS = sorted((FIXTURA / "anuncios").glob("*.xml"))
+SUMARIOS = sorted(FIXTURA.glob("sumario-*.json"))
+
+#: Los apellidos del generador. Un nombre que lleve uno de éstos está
+#: fabricado; cualquier otro es de alguien.
+MARCAS_FABRICADO = (
+    "Fabricad", "Sintétic", "Supuest", "Figurad", "Ficticio",
+    "Inventad", "Simulad", "Postiz", "Aparent", "Nominal",
+)
+
+#: Un DNI (8 dígitos + letra) o un NIE identifican a una persona física.
+#: Un CIF empieza por letra. La distinción es la que `05-scope-rules.md`
+#: dice que **no** se puede hacer desde un NIF enmascarado -- por eso la
+#: sustitución no clasifica-- pero sí se puede desde uno sin enmascarar, y
+#: aquí sirve para comprobar que ninguno llegó entero.
+DNI = re.compile(r"^\s*\d{8}-?[A-Za-z]\s*\.?\s*$")
+NIE = re.compile(r"^\s*[XYZxyz]\d{7}-?[A-Za-z]\s*\.?\s*$")
+
+TRATO = re.compile(
+    rf"\b(?:{TRATAMIENTOS})\s+([A-ZÁÉÍÓÚÑ][\w áéíóúñÁÉÍÓÚÑ'’-]{{2,60}})"
+)
+
+
+def _pares(xml: str) -> list[tuple[str, str]]:
+    return re.findall(r"<dt>([^<]*)</dt>\s*<dd>([^<]*)</dd>", xml)
+
+
+def _nombres_de_adjudicatario(xml: str) -> list[str]:
+    nombres = []
+    for m in PATRON_ENCABEZADO_ADJUDICATARIOS.finditer(xml):
+        bloque = xml[m.end() : _bloque_tras(xml, m.end())]
+        nombres += [n.group(2).strip() for n in PATRON_NOMBRE.finditer(bloque)]
+    return nombres
+
+
+def _esta_fabricado(nombre: str) -> bool:
+    return any(marca in nombre for marca in MARCAS_FABRICADO)
+
+
+class TestLaFixturaEsLoQueDiceSer:
+    def test_hay_anuncios_y_sumarios(self):
+        # Sin esto, todos los demás tests de este fichero pasan sobre cero
+        # ficheros: es el control positivo de la clase entera.
+        assert len(ANUNCIOS) == 47
+        assert len(SUMARIOS) == 2
+
+    @pytest.mark.parametrize("ruta", ANUNCIOS, ids=lambda p: p.stem)
+    def test_cada_anuncio_sigue_siendo_un_documento(self, ruta: Path):
+        # La sustitución reescribe dentro del XML. Si rompiera la forma, la
+        # fixtura probaría el parser contra algo que la fuente nunca manda.
+        assert ET.fromstring(ruta.read_text(encoding="utf-8")).tag == "documento"
+
+    @pytest.mark.parametrize("ruta", SUMARIOS, ids=lambda p: p.stem)
+    def test_cada_sumario_sigue_siendo_json_con_su_sumario(self, ruta: Path):
+        datos = json.loads(ruta.read_text(encoding="utf-8"))
+        assert "sumario" in datos["data"]
+
+
+class TestNingunaPersonaFisicaLlegoAGit:
+    """La D7-7, comprobada sobre el árbol y no sobre el script."""
+
+    def test_ningun_nombre_tras_un_tratamiento_es_de_alguien(self):
+        crudos = []
+        for ruta in ANUNCIOS + SUMARIOS:
+            for m in TRATO.finditer(ruta.read_text(encoding="utf-8")):
+                if not _esta_fabricado(m.group(1)):
+                    crudos.append((ruta.name, m.group(0)[:40]))
+        assert crudos == [], f"nombres sin fabricar tras un tratamiento: {crudos[:5]}"
+
+    def test_ningun_adjudicatario_es_de_alguien(self):
+        crudos = [
+            (ruta.name, n)
+            for ruta in ANUNCIOS
+            for n in _nombres_de_adjudicatario(ruta.read_text(encoding="utf-8"))
+            if not _esta_fabricado(n)
+        ]
+        assert crudos == [], f"adjudicatarios sin fabricar: {crudos[:5]}"
+
+    def test_hay_adjudicatarios_que_comprobar(self):
+        # Control positivo del test de arriba: sin él, un patrón que dejara
+        # de casar lo pondría verde por no encontrar nada que mirar.
+        total = sum(
+            len(_nombres_de_adjudicatario(r.read_text(encoding="utf-8")))
+            for r in ANUNCIOS
+        )
+        assert total == 30
+
+    def test_ningun_nif_entero_tiene_forma_de_persona_fisica(self):
+        personas = []
+        for ruta in ANUNCIOS:
+            for etiqueta, valor in _pares(ruta.read_text(encoding="utf-8")):
+                if "fiscal" not in etiqueta.lower():
+                    continue
+                if DNI.match(valor) or NIE.match(valor):
+                    personas.append((ruta.name, etiqueta.strip()))
+        assert personas == [], f"NIF con forma de persona física: {personas[:5]}"
+
+    def test_los_nif_enmascarados_se_conservan_tal_cual(self):
+        """Lo que la fuente decidió no publicar entero, no se toca.
+
+        *"Nunca desenmascarar, nunca reidentificar, nunca almacenar lo que la
+        fuente decidió retener."* Y es un hallazgo por sí mismo: **el BOE
+        enmascara NIF con la misma convención que BDNS**, cosa que ningún
+        documento del proyecto decía antes del 2026-09-16. Aquí hay dos,
+        sobre 54 NIF distintos.
+        """
+        enmascarados = [
+            valor.strip()
+            for ruta in ANUNCIOS
+            for _, valor in _pares(ruta.read_text(encoding="utf-8"))
+            if contiene_mascara(valor)
+        ]
+        assert len(enmascarados) == 4, enmascarados
+        assert len(set(enmascarados)) == 2, enmascarados
+
+
+class TestLaSustitucionNoFundeIdentidades:
+    """Dos originales distintos no pueden acabar en un mismo sustituto.
+
+    La primera captura repartía de una lista de seis y metió **28
+    adjudicatarios distintos en 6 nombres**: la fixtura decía que la misma
+    empresa se llevó siete contratos ese día. Sustituir una identidad es el
+    objetivo; fundir varias es fabricar un hecho sobre la fuente, que es
+    justo lo que este repositorio existe para no publicar.
+    """
+
+    def test_el_generador_no_repite_en_un_rango_mayor_que_la_captura(self):
+        s = Sustituidor()
+        entidades = {s.entidad("adjudicatario", f"e-{i}") for i in range(200)}
+        personas = {s.persona("firma", f"p-{i}") for i in range(90)}
+        assert len(entidades) == 200
+        assert len(personas) == 90
+
+    def test_el_generador_levanta_si_alguna_vez_repitiera(self):
+        """El mecanismo, no sólo el rango.
+
+        Hay que inyectar **el valor que el generador va a producir a
+        continuación**, y ese índice depende de cuántas entidades haya ya:
+        inyectar una entrada mueve el contador, así que plantar el valor del
+        índice 0 hace que el generador lo salte en vez de chocar con él. La
+        primera versión de este test plantaba justo ése y no levantaba nada
+        en 300 vueltas -- un test que habría dado por comprobada una guarda
+        que nunca se ejecutó.
+        """
+        s = Sustituidor()
+        s.entidad("adjudicatario", "uno")
+        # Tras la inyección habrá 2 entidades, así que la siguiente es la 2.
+        s.asignados[("entidad", "huella-plantada")] = _entidad(2)
+        with pytest.raises(RuntimeError, match="dos identidades distintas"):
+            s.entidad("adjudicatario", "la-que-choca")
+
+    def test_lo_comiteado_conserva_las_repeticiones_reales(self):
+        """Un nombre repetido en la fixtura es un original repetido.
+
+        No se comprueba que todos sean distintos --el mismo cargo firma
+        varios anuncios del mismo órgano, y eso es cierto de la fuente-- sino
+        que el número de distintos no se ha hundido.
+        """
+        firmas: Counter[str] = Counter()
+        for ruta in ANUNCIOS:
+            for m in re.finditer(
+                r"<p[^>]*>[^<]*\.-\s*[^<]*?,\s*([^,<]+?)\.\s*</p>",
+                ruta.read_text(encoding="utf-8"),
+            ):
+                firmas[m.group(1).strip()] += 1
+        assert sum(firmas.values()) == 47
+        # 31 firmantes distintos, medido. La captura fundida daba 10.
+        assert len(firmas) == 31

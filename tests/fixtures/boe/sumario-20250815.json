@@ -1,0 +1,794 @@
+{
+ "status": {
+  "code": "200",
+  "text": "ok"
+ },
+ "data": {
+  "sumario": {
+   "metadatos": {
+    "publicacion": "BOE",
+    "fecha_publicacion": "20250815"
+   },
+   "diario": [
+    {
+     "numero": "196",
+     "sumario_diario": {
+      "identificador": "BOE-S-2025-196",
+      "url_pdf": {
+       "szBytes": "234779",
+       "szKBytes": "229",
+       "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-S-2025-196.pdf"
+      }
+     },
+     "seccion": [
+      {
+       "codigo": "1",
+       "nombre": "I. Disposiciones generales",
+       "departamento": [
+        {
+         "codigo": "8070",
+         "nombre": "COMUNIDAD AUTÓNOMA DE CATALUÑA",
+         "epigrafe": [
+          {
+           "nombre": "Energía eléctrica",
+           "item": {
+            "identificador": "BOE-A-2025-16905",
+            "control": "2025/12752",
+            "titulo": "Decreto-ley 12/2025, de 3 de junio, para aumentar la resiliencia del suministro eléctrico en Cataluña.",
+            "url_pdf": {
+             "szBytes": "241259",
+             "szKBytes": "236",
+             "pagina_inicial": "111539",
+             "pagina_final": "111547",
+             "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16905.pdf"
+            },
+            "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16905",
+            "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16905"
+           }
+          },
+          {
+           "nombre": "Educación",
+           "item": {
+            "identificador": "BOE-A-2025-16906",
+            "control": "2025/12753",
+            "titulo": "Decreto-ley 13/2025, de 1 de julio, por el que se adoptan medidas urgentes en materia de escolarización a partir del curso 2025-2026.",
+            "url_pdf": {
+             "szBytes": "234071",
+             "szKBytes": "229",
+             "pagina_inicial": "111548",
+             "pagina_final": "111553",
+             "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16906.pdf"
+            },
+            "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16906",
+            "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16906"
+           }
+          },
+          {
+           "nombre": "Protección Civil",
+           "item": {
+            "identificador": "BOE-A-2025-16907",
+            "control": "2025/12754",
+            "titulo": "Decreto-ley 14/2025, de 15 de julio, por el que se modifica la Ley 5/1994, de 4 de mayo, de regulación de los servicios de prevención y extinción de incendios y de salvamentos de Cataluña.",
+            "url_pdf": {
+             "szBytes": "236338",
+             "szKBytes": "231",
+             "pagina_inicial": "111554",
+             "pagina_final": "111561",
+             "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16907.pdf"
+            },
+            "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16907",
+            "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16907"
+           }
+          }
+         ]
+        },
+        {
+         "codigo": "8020",
+         "nombre": "COMUNIDAD AUTÓNOMA DE ARAGÓN",
+         "epigrafe": [
+          {
+           "nombre": "Medidas urgentes",
+           "item": {
+            "identificador": "BOE-A-2025-16908",
+            "control": "2025/12755",
+            "titulo": "Decreto-ley 5/2025, de 18 de julio, del Gobierno de Aragón, por el que se establecen medidas urgentes para la reparación de los daños causados y las pérdidas producidas en el territorio de Aragón como consecuencia de las lluvias torrenciales de los días 11 y 12 de julio de 2025.",
+            "url_pdf": {
+             "szBytes": "238728",
+             "szKBytes": "233",
+             "pagina_inicial": "111562",
+             "pagina_final": "111568",
+             "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16908.pdf"
+            },
+            "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16908",
+            "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16908"
+           }
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "codigo": "2A",
+       "nombre": "II. Autoridades y personal. - A. Nombramientos, situaciones e incidencias",
+       "departamento": {
+        "codigo": "1820",
+        "nombre": "CONSEJO GENERAL DEL PODER JUDICIAL",
+        "texto": {
+         "epigrafe": [
+          {
+           "nombre": "Situaciones",
+           "item": [
+            {
+             "identificador": "BOE-A-2025-16909",
+             "control": "2025/10204",
+             "titulo": "Acuerdo de 8 de abril de 2025, de la Comisión Permanente del Consejo General del Poder Judicial, por el que se declara la jubilación voluntaria de la Magistrada doña Beatriz Ficticio Dos.",
+             "url_pdf": {
+              "szBytes": "191258",
+              "szKBytes": "187",
+              "pagina_inicial": "111569",
+              "pagina_final": "111569",
+              "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16909.pdf"
+             },
+             "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16909",
+             "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16909"
+            },
+            {
+             "identificador": "BOE-A-2025-16910",
+             "control": "2025/10199",
+             "titulo": "Acuerdo de 13 de mayo de 2025, de la Comisión Permanente del Consejo General del Poder Judicial, por el que se declara la jubilación forzosa del Magistrado don Carlos Ficticio Tres.",
+             "url_pdf": {
+              "szBytes": "191593",
+              "szKBytes": "187",
+              "pagina_inicial": "111570",
+              "pagina_final": "111570",
+              "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16910.pdf"
+             },
+             "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16910",
+             "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16910"
+            }
+           ]
+          }
+         ]
+        }
+       }
+      },
+      {
+       "codigo": "2B",
+       "nombre": "II. Autoridades y personal. - B. Oposiciones y concursos",
+       "departamento": [
+        {
+         "codigo": "6110",
+         "nombre": "MINISTERIO DE DEFENSA",
+         "epigrafe": [
+          {
+           "nombre": "Cuerpos y escalas de las Fuerzas Armadas",
+           "item": [
+            {
+             "identificador": "BOE-A-2025-16911",
+             "control": "2025/12817",
+             "titulo": "Resolución 452/38388/2025, de 13 de agosto, de la Dirección General de Reclutamiento y Enseñanza Militar, por la que se publica la relación definitiva de personas propuestas para ser nombradas alumnos y alumnas para el ingreso en los centros docentes militares de formación, mediante la forma de ingreso directo, con y sin exigencia de titulación universitaria previa, para la incorporación, como militar de carrera o adscripción como militar de complemento a las Escalas de Oficiales de los Cuerpos Generales, del Cuerpo de Infantería de Marina y del Cuerpo de la Guardia Civil.",
+             "url_pdf": {
+              "szBytes": "697463",
+              "szKBytes": "681",
+              "pagina_inicial": "111571",
+              "pagina_final": "111588",
+              "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16911.pdf"
+             },
+             "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16911",
+             "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16911"
+            },
+            {
+             "identificador": "BOE-A-2025-16912",
+             "control": "2025/12826",
+             "titulo": "Resolución 452/38391/2025, de 13 de agosto, de la Dirección General de Reclutamiento y Enseñanza Militar, por la que se publica la relación definitiva de personas propuestas para ser nombradas alumnos y alumnas para el ingreso en los centros docentes militares de formación para la incorporación, como militar de carrera, a la Escala de Oficiales del Cuerpo Militar de Sanidad, especialidad fundamental Medicina, sin titulación universitaria previa.",
+             "url_pdf": {
+              "szBytes": "246510",
+              "szKBytes": "241",
+              "pagina_inicial": "111589",
+              "pagina_final": "111591",
+              "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16912.pdf"
+             },
+             "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16912",
+             "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16912"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "codigo": "9590",
+         "nombre": "MINISTERIO DE EDUCACIÓN, FORMACIÓN PROFESIONAL Y DEPORTES",
+         "epigrafe": [
+          {
+           "nombre": "Personal laboral",
+           "item": {
+            "identificador": "BOE-A-2025-16913",
+            "control": "2025/12827",
+            "titulo": "Resolución de 30 de julio de 2025, de la Subsecretaría, por la que se modifica la composición del Tribunal calificador del proceso selectivo para ingreso, por el sistema general de acceso libre, como personal laboral fijo fuera de convenio, en la Agencia Estatal Comisión Española para la Lucha Antidopaje en el Deporte, convocado por Resolución de 23 de diciembre de 2024.",
+            "url_pdf": {
+             "szBytes": "192417",
+             "szKBytes": "188",
+             "pagina_inicial": "111592",
+             "pagina_final": "111592",
+             "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16913.pdf"
+            },
+            "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16913",
+            "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16913"
+           }
+          }
+         ]
+        },
+        {
+         "codigo": "9525",
+         "nombre": "ADMINISTRACIÓN LOCAL",
+         "epigrafe": [
+          {
+           "nombre": "Personal funcionario",
+           "item": [
+            {
+             "identificador": "BOE-A-2025-16914",
+             "control": "2025/103956",
+             "titulo": "Resolución de 30 de julio de 2025, de la Diputación Provincial de Cáceres, referente a la convocatoria para proveer puestos de trabajo por el sistema de libre designación.",
+             "url_pdf": {
+              "szBytes": "193081",
+              "szKBytes": "189",
+              "pagina_inicial": "111593",
+              "pagina_final": "111593",
+              "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16914.pdf"
+             },
+             "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16914",
+             "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16914"
+            },
+            {
+             "identificador": "BOE-A-2025-16915",
+             "control": "2025/104047",
+             "titulo": "Resolución de 5 de agosto de 2025, del Ayuntamiento de Pozuelo de Alarcón (Madrid), referente a la convocatoria para proveer puestos de trabajo por el sistema de libre designación.",
+             "url_pdf": {
+              "szBytes": "191248",
+              "szKBytes": "187",
+              "pagina_inicial": "111594",
+              "pagina_final": "111594",
+              "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16915.pdf"
+             },
+             "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16915",
+             "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16915"
+            },
+            {
+             "identificador": "BOE-A-2025-16916",
+             "control": "2025/104050",
+             "titulo": "Resolución de 6 de agosto de 2025, del Ayuntamiento de Los Barrios (Cádiz), referente a la convocatoria para proveer puesto de trabajo por el sistema de libre designación.",
+             "url_pdf": {
+              "szBytes": "191041",
+              "szKBytes": "187",
+              "pagina_inicial": "111595",
+              "pagina_final": "111595",
+              "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16916.pdf"
+             },
+             "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16916",
+             "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16916"
+            },
+            {
+             "identificador": "BOE-A-2025-16917",
+             "control": "2025/104159",
+             "titulo": "Resolución de 13 de agosto de 2025, del Ayuntamiento de Las Palmas de Gran Canaria (Las Palmas), referente a la convocatoria para proveer puesto de trabajo por el sistema de libre designación.",
+             "url_pdf": {
+              "szBytes": "191229",
+              "szKBytes": "187",
+              "pagina_inicial": "111596",
+              "pagina_final": "111596",
+              "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16917.pdf"
+             },
+             "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16917",
+             "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16917"
+            }
+           ]
+          },
+          {
+           "nombre": "Personal funcionario y laboral",
+           "item": [
+            {
+             "identificador": "BOE-A-2025-16918",
+             "control": "2025/104064",
+             "titulo": "Resolución de 6 de agosto de 2025, del Ayuntamiento de València (Valencia/València), referente a la convocatoria para proveer varias plazas.",
+             "url_pdf": {
+              "szBytes": "191088",
+              "szKBytes": "187",
+              "pagina_inicial": "111597",
+              "pagina_final": "111597",
+              "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16918.pdf"
+             },
+             "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16918",
+             "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16918"
+            },
+            {
+             "identificador": "BOE-A-2025-16919",
+             "control": "2025/104065",
+             "titulo": "Resolución de 6 de agosto de 2025, del Ayuntamiento de València (Valencia/València), referente a la convocatoria para proveer varias plazas.",
+             "url_pdf": {
+              "szBytes": "190447",
+              "szKBytes": "186",
+              "pagina_inicial": "111598",
+              "pagina_final": "111598",
+              "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16919.pdf"
+             },
+             "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16919",
+             "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16919"
+            },
+            {
+             "identificador": "BOE-A-2025-16920",
+             "control": "2025/104066",
+             "titulo": "Resolución de 6 de agosto de 2025, del Ayuntamiento de València (Valencia/València), referente a la convocatoria para proveer varias plazas.",
+             "url_pdf": {
+              "szBytes": "190652",
+              "szKBytes": "186",
+              "pagina_inicial": "111599",
+              "pagina_final": "111599",
+              "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16920.pdf"
+             },
+             "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16920",
+             "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16920"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "codigo": "3",
+       "nombre": "III. Otras disposiciones",
+       "departamento": [
+        {
+         "codigo": "1220",
+         "nombre": "CORTES GENERALES",
+         "epigrafe": [
+          {
+           "nombre": "Fiscalizaciones",
+           "item": [
+            {
+             "identificador": "BOE-A-2025-16921",
+             "control": "2025/12562",
+             "titulo": "Resolución de 10 de junio de 2025, aprobada por la Comisión Mixta para las Relaciones con el Tribunal de Cuentas, en relación con el Informe remitido por ese Alto Tribunal acerca del Informe de fiscalización de la actuación de la Sociedad Estatal de Participaciones Industriales en el procedimiento de aprobación de operaciones de respaldo público temporal del Fondo de apoyo a la solvencia de empresas estratégicas F.C.P.J.",
+             "url_pdf": {
+              "szBytes": "2471325",
+              "szKBytes": "2413",
+              "pagina_inicial": "111600",
+              "pagina_final": "111730",
+              "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16921.pdf"
+             },
+             "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16921",
+             "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16921"
+            },
+            {
+             "identificador": "BOE-A-2025-16922",
+             "control": "2025/12563",
+             "titulo": "Resolución de 10 de junio de 2025, aprobada por la Comisión Mixta para las Relaciones con el Tribunal de Cuentas, en relación con la Moción sobre la necesidad de adaptar la regulación de la Ley 19/2013, de 9 de diciembre, de transparencia, acceso a la información pública y buen gobierno, al marco institucional de las entidades locales.",
+             "url_pdf": {
+              "szBytes": "504377",
+              "szKBytes": "493",
+              "pagina_inicial": "111731",
+              "pagina_final": "111754",
+              "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16922.pdf"
+             },
+             "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16922",
+             "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16922"
+            },
+            {
+             "identificador": "BOE-A-2025-16923",
+             "control": "2025/12564",
+             "titulo": "Resolución de 24 de junio de 2025, aprobada por la Comisión Mixta para las Relaciones con el Tribunal de Cuentas, en relación con el Informe de fiscalización de la asistencia a los municipios prestada por las diputaciones provinciales de la Comunidad Autónoma de Castilla-La Mancha, ejercicio 2022.",
+             "url_pdf": {
+              "szBytes": "2614030",
+              "szKBytes": "2553",
+              "pagina_inicial": "111755",
+              "pagina_final": "111892",
+              "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16923.pdf"
+             },
+             "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16923",
+             "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16923"
+            },
+            {
+             "identificador": "BOE-A-2025-16924",
+             "control": "2025/12565",
+             "titulo": "Resolución de 24 de junio de 2025, aprobada por la Comisión Mixta para las Relaciones con el Tribunal de Cuentas, en relación con el Informe de fiscalización de las medidas implantadas por los municipios con población entre 100.000 y 200.000 habitantes para la protección del informante, ejercicio 2023.",
+             "url_pdf": {
+              "szBytes": "1652078",
+              "szKBytes": "1613",
+              "pagina_inicial": "111893",
+              "pagina_final": "111966",
+              "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16924.pdf"
+             },
+             "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16924",
+             "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16924"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "codigo": "6110",
+         "nombre": "MINISTERIO DE DEFENSA",
+         "epigrafe": [
+          {
+           "nombre": "Comunidad Autónoma de Galicia. Convenio",
+           "item": {
+            "identificador": "BOE-A-2025-16925",
+            "control": "2025/12705",
+            "titulo": "Resolución 420/38381/2025, de 5 de agosto, de la Secretaría General Técnica, por la que se publica el Convenio con la Xunta de Galicia, para la utilización de la cámara hiperbárica de la Unidad de Buceo de Ferrol.",
+            "url_pdf": {
+             "szBytes": "229454",
+             "szKBytes": "224",
+             "pagina_inicial": "111967",
+             "pagina_final": "111972",
+             "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16925.pdf"
+            },
+            "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16925",
+            "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16925"
+           }
+          }
+         ]
+        },
+        {
+         "codigo": "9590",
+         "nombre": "MINISTERIO DE EDUCACIÓN, FORMACIÓN PROFESIONAL Y DEPORTES",
+         "epigrafe": [
+          {
+           "nombre": "Ciudad de Melilla. Convenio",
+           "item": {
+            "identificador": "BOE-A-2025-16926",
+            "control": "2025/12769",
+            "titulo": "Resolución de 11 de agosto de 2025, de la Secretaría General Técnica, por la que se publica el Convenio con la Ciudad de Melilla, para el apoyo de profesionales de enfermería escolar en centros docentes de educación infantil y primaria sostenidos con fondos públicos, durante el curso escolar 2025/2026.",
+            "url_pdf": {
+             "szBytes": "224467",
+             "szKBytes": "219",
+             "pagina_inicial": "111973",
+             "pagina_final": "111978",
+             "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16926.pdf"
+            },
+            "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16926",
+            "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16926"
+           }
+          }
+         ]
+        },
+        {
+         "codigo": "3120",
+         "nombre": "MINISTERIO DE AGRICULTURA, PESCA Y ALIMENTACIÓN",
+         "epigrafe": [
+          {
+           "nombre": "Comunidad Autónoma de Cataluña. Convenio",
+           "item": {
+            "identificador": "BOE-A-2025-16927",
+            "control": "2025/12740",
+            "titulo": "Resolución de 6 de agosto de 2025, de la Subsecretaría, por la que se publica el Convenio con la Generalitat de Catalunya, en materia de estadística para el año 2025.",
+            "url_pdf": {
+             "szBytes": "267842",
+             "szKBytes": "262",
+             "pagina_inicial": "111979",
+             "pagina_final": "111985",
+             "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16927.pdf"
+            },
+            "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16927",
+            "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16927"
+           }
+          },
+          {
+           "nombre": "Comunidad de Madrid. Convenio",
+           "item": {
+            "identificador": "BOE-A-2025-16928",
+            "control": "2025/12771",
+            "titulo": "Resolución de 22 de julio de 2025, de la Subsecretaría, por la que se publica el Convenio con la Comunidad de Madrid, en materia de estadística para el año 2025.",
+            "url_pdf": {
+             "szBytes": "269462",
+             "szKBytes": "263",
+             "pagina_inicial": "111986",
+             "pagina_final": "111992",
+             "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16928.pdf"
+            },
+            "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16928",
+            "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16928"
+           }
+          },
+          {
+           "nombre": "Pesca marítima",
+           "item": {
+            "identificador": "BOE-A-2025-16929",
+            "control": "2025/12853",
+            "titulo": "Resolución de 13 de agosto de 2025, de la Secretaría General de Pesca, por la que se lleva a cabo el reparto de la cuota de sardina ibérica de la zona 8C y 9A de ICES (stock PIL/8C9A) obtenida por intercambio con Portugal.",
+            "url_pdf": {
+             "szBytes": "303513",
+             "szKBytes": "296",
+             "pagina_inicial": "111993",
+             "pagina_final": "111997",
+             "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16929.pdf"
+            },
+            "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16929",
+            "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16929"
+           }
+          }
+         ]
+        },
+        {
+         "codigo": "9593",
+         "nombre": "MINISTERIO DE POLÍTICA TERRITORIAL Y MEMORIA DEMOCRÁTICA",
+         "epigrafe": [
+          {
+           "nombre": "Convenios",
+           "item": {
+            "identificador": "BOE-A-2025-16930",
+            "control": "2025/12708",
+            "titulo": "Resolución de 7 de agosto de 2025, de la Secretaría de Estado de Memoria Democrática, por la que se publica el Convenio con la Fábrica Gestión Más Cultura, para la organización de un conjunto de actividades en la programación del Festival de las Ideas y el Festival Eñe, en el marco de la celebración de los 50 años de España en libertad.",
+            "url_pdf": {
+             "szBytes": "302366",
+             "szKBytes": "295",
+             "pagina_inicial": "111998",
+             "pagina_final": "112009",
+             "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16930.pdf"
+            },
+            "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16930",
+            "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16930"
+           }
+          }
+         ]
+        },
+        {
+         "codigo": "9588",
+         "nombre": "MINISTERIO DE DERECHOS SOCIALES, CONSUMO Y AGENDA 2030",
+         "epigrafe": [
+          {
+           "nombre": "Convenios",
+           "item": {
+            "identificador": "BOE-A-2025-16931",
+            "control": "2025/12775",
+            "titulo": "Resolución de 6 de agosto de 2025, del Instituto de Mayores y Servicios Sociales, por la que se publica el Convenio entre el Centro de Referencia Estatal y Atención a Personas con Enfermedad de Alzheimer y otras Demencias y la Universidad Católica Santa Teresa de Jesús de Ávila, para la realización de prácticas académicas en centros del Imserso.",
+            "url_pdf": {
+             "szBytes": "253294",
+             "szKBytes": "247",
+             "pagina_inicial": "112010",
+             "pagina_final": "112017",
+             "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16931.pdf"
+            },
+            "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16931",
+            "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16931"
+           }
+          }
+         ]
+        },
+        {
+         "codigo": "9565",
+         "nombre": "MINISTERIO DE CIENCIA, INNOVACIÓN Y UNIVERSIDADES",
+         "epigrafe": [
+          {
+           "nombre": "Convenios",
+           "item": {
+            "identificador": "BOE-A-2025-16932",
+            "control": "2025/12715",
+            "titulo": "Resolución de 5 de agosto de 2025, de la Universidad Internacional Menéndez Pelayo, O.A., por la que se publica el Convenio con Viajes de Autor, SL, para la realización de prácticas académicas externas por parte de estudiantes de postgrado.",
+            "url_pdf": {
+             "szBytes": "373680",
+             "szKBytes": "365",
+             "pagina_inicial": "112018",
+             "pagina_final": "112030",
+             "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16932.pdf"
+            },
+            "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16932",
+            "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16932"
+           }
+          }
+         ]
+        },
+        {
+         "codigo": "9579",
+         "nombre": "MINISTERIO DE INCLUSIÓN, SEGURIDAD SOCIAL Y MIGRACIONES",
+         "epigrafe": [
+          {
+           "nombre": "Comunidad Autónoma de Andalucía. Convenio",
+           "item": {
+            "identificador": "BOE-A-2025-16933",
+            "control": "2025/12850",
+            "titulo": "Resolución de 12 de agosto de 2025, de la Secretaría General Técnica, por la que se publica el Convenio de cooperación educativa entre la Secretaría de Estado de la Seguridad Social y la Universidad de Huelva, para la realización de prácticas académicas externas curriculares en la Intervención General de la Seguridad Social.",
+            "url_pdf": {
+             "szBytes": "251353",
+             "szKBytes": "245",
+             "pagina_inicial": "112031",
+             "pagina_final": "112037",
+             "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16933.pdf"
+            },
+            "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16933",
+            "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16933"
+           }
+          },
+          {
+           "nombre": "Personal laboral",
+           "item": {
+            "identificador": "BOE-A-2025-16934",
+            "control": "2025/12851",
+            "titulo": "Resolución de 12 de agosto de 2025, de la Secretaría de Estado de la Seguridad Social y Pensiones, por la que se declara la asimilación a funcionarios, al personal laboral al servicio de las misiones diplomáticas y oficinas consulares españolas en un Estado miembro de la Unión Europea o del Espacio Económico Europeo, en Suiza o en el Reino Unido, contratados por la Administración española a partir de 1 de mayo de 2010, a los exclusivos efectos de la aplicación del artículo 11.3.b) del Reglamento CE n.º 883/2004 del Parlamento Europeo y del Consejo, de 29 de abril de 2004, sobre la coordinación de los sistemas de seguridad social.",
+            "url_pdf": {
+             "szBytes": "206999",
+             "szKBytes": "202",
+             "pagina_inicial": "112038",
+             "pagina_final": "112040",
+             "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16934.pdf"
+            },
+            "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16934",
+            "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16934"
+           }
+          }
+         ]
+        },
+        {
+         "codigo": "1020",
+         "nombre": "BANCO DE ESPAÑA",
+         "epigrafe": [
+          {
+           "nombre": "Mercado de divisas",
+           "item": {
+            "identificador": "BOE-A-2025-16935",
+            "control": "2025/12852",
+            "titulo": "Resolución de 14 de agosto de 2025, del Banco de España, por la que se publican los cambios del euro correspondientes al día 14 de agosto de 2025, publicados por el Banco Central Europeo, que tendrán la consideración de cambios oficiales, de acuerdo con lo dispuesto en el artículo 36 de la Ley 46/1998, de 17 de diciembre, sobre la Introducción del Euro.",
+            "url_pdf": {
+             "szBytes": "217182",
+             "szKBytes": "212",
+             "pagina_inicial": "112041",
+             "pagina_final": "112042",
+             "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16935.pdf"
+            },
+            "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16935",
+            "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16935"
+           }
+          }
+         ]
+        },
+        {
+         "codigo": "310",
+         "nombre": "UNIVERSIDADES",
+         "epigrafe": [
+          {
+           "nombre": "Planes de estudios",
+           "item": [
+            {
+             "identificador": "BOE-A-2025-16936",
+             "control": "2025/12648",
+             "titulo": "Resolución de 28 de marzo de 2025, de la Universidad Católica San Antonio, por la que se publica la modificación del plan de estudios de Graduado o Graduada en Comunicación Audiovisual.",
+             "url_pdf": {
+              "szBytes": "265696",
+              "szKBytes": "259",
+              "pagina_inicial": "112043",
+              "pagina_final": "112046",
+              "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16936.pdf"
+             },
+             "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16936",
+             "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16936"
+            },
+            {
+             "identificador": "BOE-A-2025-16937",
+             "control": "2025/12649",
+             "titulo": "Resolución de 28 de marzo de 2025, de la Universidad Católica San Antonio, por la que se publica la modificación del plan de estudios de Graduado o Graduada en Periodismo.",
+             "url_pdf": {
+              "szBytes": "263866",
+              "szKBytes": "258",
+              "pagina_inicial": "112047",
+              "pagina_final": "112050",
+              "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16937.pdf"
+             },
+             "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16937",
+             "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16937"
+            },
+            {
+             "identificador": "BOE-A-2025-16938",
+             "control": "2025/12650",
+             "titulo": "Resolución de 28 de marzo de 2025, de la Universidad Católica San Antonio, por la que se publica la modificación del plan de estudios de Graduado o Graduada en Publicidad, Relaciones Públicas y Marketing de Contenidos.",
+             "url_pdf": {
+              "szBytes": "259999",
+              "szKBytes": "254",
+              "pagina_inicial": "112051",
+              "pagina_final": "112053",
+              "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16938.pdf"
+             },
+             "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16938",
+             "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16938"
+            },
+            {
+             "identificador": "BOE-A-2025-16939",
+             "control": "2025/12651",
+             "titulo": "Resolución de 28 de marzo de 2025, de la Universidad Católica San Antonio, por la que se publica la modificación del plan de estudios de Máster Universitario en Formación del Profesorado de Educación Secundaria Obligatoria y Bachillerato, Formación Profesional y Enseñanza de Idiomas.",
+             "url_pdf": {
+              "szBytes": "334428",
+              "szKBytes": "327",
+              "pagina_inicial": "112054",
+              "pagina_final": "112059",
+              "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16939.pdf"
+             },
+             "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16939",
+             "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16939"
+            },
+            {
+             "identificador": "BOE-A-2025-16940",
+             "control": "2025/12652",
+             "titulo": "Resolución de 27 de mayo de 2025, de la Universidad Católica San Antonio, por la que se publica la modificación del plan de estudios de Graduado o Graduada en Farmacia.",
+             "url_pdf": {
+              "szBytes": "269582",
+              "szKBytes": "263",
+              "pagina_inicial": "112060",
+              "pagina_final": "112063",
+              "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-A-2025-16940.pdf"
+             },
+             "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-16940",
+             "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-16940"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "codigo": "5A",
+       "nombre": "V. Anuncios. - A. Contratación del Sector Público",
+       "departamento": {
+        "codigo": "9565",
+        "nombre": "MINISTERIO DE CIENCIA, INNOVACIÓN Y UNIVERSIDADES",
+        "texto": {
+         "item": {
+          "identificador": "BOE-B-2025-29615",
+          "titulo": "Anuncio de licitación de: Dirección del Consorcio para el Diseño, la Construcción, el Equipamiento y la Explotación de la Plataforma Oceánica de Canarias. Objeto: El objeto del contrato es el servicio de limpieza de los edificios en tierra en Gran Canaria (LOTE 1) y offshore (LOTE 2) del Consorcio. Expediente: L-CPS-PA-12-2025.",
+          "url_pdf": {
+           "szBytes": "223061",
+           "szKBytes": "218",
+           "pagina_inicial": "46581",
+           "pagina_final": "46584",
+           "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-B-2025-29615.pdf"
+          },
+          "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-B-2025-29615",
+          "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-B-2025-29615"
+         }
+        }
+       }
+      },
+      {
+       "codigo": "5B",
+       "nombre": "V. Anuncios. - B. Otros anuncios oficiales",
+       "departamento": [
+        {
+         "codigo": "9591",
+         "nombre": "MINISTERIO DE INDUSTRIA Y TURISMO",
+         "item": {
+          "identificador": "BOE-B-2025-29616",
+          "titulo": "Extracto de la Orden de 12 de agosto de 2025, del Ministerio de Industria y Turismo, por la que se modifica la convocatoria de concesión de ayudas a proyectos de producción de baterías del vehículo eléctrico dentro del Plan para la Recuperación, Transformación y Resiliencia en el año 2024, para ampliar la cuantía fijada en la convocatoria, modificada por la Orden de 3 de septiembre y por la Orden de 8 de octubre de 2024.",
+          "url_pdf": {
+           "szBytes": "208121",
+           "szKBytes": "203",
+           "pagina_inicial": "46585",
+           "pagina_final": "46586",
+           "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-B-2025-29616.pdf"
+          },
+          "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-B-2025-29616",
+          "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-B-2025-29616"
+         }
+        },
+        {
+         "codigo": "9575",
+         "nombre": "MINISTERIO PARA LA TRANSICIÓN ECOLÓGICA Y EL RETO DEMOGRÁFICO",
+         "item": {
+          "identificador": "BOE-B-2025-29617",
+          "titulo": "Extracto de la Resolución de fecha 10 de agosto de 2025 de la Dirección de la Fundación Biodiversidad, F.S.P., por la que se modifica la convocatoria de subvenciones, en régimen de concurrencia competitiva, para apoyo a programas y proyectos de impulso a la bioeconomía, cofinanciada por el Fondo Europeo de Desarrollo Regional (FEDER)",
+          "url_pdf": {
+           "szBytes": "208716",
+           "szKBytes": "204",
+           "pagina_inicial": "46587",
+           "pagina_final": "46588",
+           "texto": "https://www.boe.es/boe/dias/2025/08/15/pdfs/BOE-B-2025-29617.pdf"
+          },
+          "url_html": "https://www.boe.es/diario_boe/txt.php?id=BOE-B-2025-29617",
+          "url_xml": "https://www.boe.es/diario_boe/xml.php?id=BOE-B-2025-29617"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
+}
