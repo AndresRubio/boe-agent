@@ -14,7 +14,7 @@ Source contract: [`03-api-boe.md`](ingestion/03-api-boe.md). Build order:
 
 ## 1. The source, measured 2026-09-16
 
-Five requests, paced at 1.0 s. `03-api-boe.md` was measured 2026-09-11 against a
+Four requests, paced at 1.0 s. `03-api-boe.md` was measured 2026-09-11 against a
 2025-09-11 summary; this re-measures the shape the code will be written against,
 because the repository's standing rule is that a figure without a cut-off date is
 wrong.
@@ -112,13 +112,9 @@ already an owner-accepted exception.
 So for BOE, `contenido` is the exact XML text received and `content_hash` is over
 what BOE actually sent. **Replaying `source_url` returns exactly what is stored.**
 
-This makes the sentence `AGENTS.md` and
-[`arquitectura.md`](arquitectura.md) both carry — *"L0 is a redaction layer, not
-raw bytes"* — **source-dependent**. It is true of `l0_paginas` and false of
-`l0_documentos`, and both files plus
-[`07-layers.md`](ingestion/07-layers.md) must say which they mean. Amending them
-is in scope for this unit; leaving the sentence unqualified would make the
-project's own architecture note wrong the moment the table exists.
+This makes the sentence *"L0 is a redaction layer, not raw bytes"*
+**source-dependent** — true of `l0_paginas`, false of `l0_documentos` — and that
+sentence has more carriers than it looks. See §2.4.
 
 ### D7-2. Coverage is a set difference, not arithmetic
 
@@ -142,6 +138,79 @@ measurement, and this one would be a definition.
 `registros` goes with it, for the mirror reason: one row is one document, so the
 count would be 1 on every row of the table. A column with one possible value
 states nothing and invites a sum that means nothing.
+
+**`fuente` stays, and the distinction is not a quibble.** `registros` would be 1
+**by definition** — no future source can change that. `fuente` is single-valued
+**today**, contingently, and a whole-document store is not intrinsically BOE-only;
+`09-orquestacion.md` already keys work on `fuente ∈ {bdns_concesiones,
+bdns_convocatorias, boe}`. A column that is constant by definition is noise; one
+that is constant by current population is a denominator waiting for its second
+value.
+
+### D7-3b. The existing store says the two sources *share* the L0 table
+
+`db/paginas_redactadas.py:58-61` states it outright: *"Las dos fuentes del
+proyecto (subvenciones de BDNS, contratos del BOE) **comparten tabla de L0** y no
+se suman nunca; la columna es lo que las mantiene separadas."*
+
+That was written before anyone had looked at a BOE response, and this unit
+falsifies it: the grains differ irreconcilably (a page is a slice of a declared
+universe and carries `page_size`/`total_elements`; a document is a whole thing
+with its own identifier and carries neither), so BOE does **not** share
+`l0_paginas`. The docstring is in the amend list of §2.4. Recording it here
+because a sibling table that leaves that sentence standing would leave the
+codebase asserting two incompatible things about where BOE's L0 lives.
+
+## 2.4 What this unit falsifies elsewhere
+
+Every file below states something that stops being true when `l0_documentos`
+exists or when a seventh entry point appears. Amending them is **in scope for this
+unit**, and the list is enumerated rather than summarised because the phase-1
+post-mortem's finding was that seam defects live in the gap between instructions.
+
+**The redaction sentence** — must be scoped to BDNS, or to `l0_paginas`, wherever
+it appears unqualified:
+
+| File | What it says |
+|---|---|
+| `AGENTS.md` | "L0 is a redaction layer, not raw bytes" (Architecture bullets) |
+| `arquitectura.md` | the same, at length, under *L0 is a redaction layer* |
+| `ingestion/07-layers.md` | the L0 row of the layer table |
+| `ingestion/IMPLEMENTATION-ORDER.md` | unit 2's line |
+| `db/paginas_redactadas.py` | module docstring, plus the shared-table claim (D7-3b) |
+| `fuentes/bdns.py`, `parseo/concesiones.py` | in-line restatements |
+| `tests/fixtures/README.md` | three places |
+| `tests/fixtures/guarda_persona_fisica.py` | header |
+| `tests/bdd/.../unidad-2-ninguna-persona-fisica-llega-a-disco.feature` | preamble: *"in any layer, not even the raw one"* — an acceptance gate whose title becomes false as written |
+| `PROGRESS.md` §4 | invariant list |
+
+**`migraciones/0004_l0_paginas.sql` carries it too and CANNOT be edited** — its
+checksum is frozen and applied. `0009`'s own header is therefore the one place
+inside `migraciones/` where the two tables' divergence gets stated, and it must
+state it, because `0004` will go on saying the other thing forever.
+
+**The entry-point count.** `AGENTS.md` and `arquitectura.md` both say **six**, and
+`AGENTS.md` makes it checkable: *"`grep -rn 'if __name__' src/` must return exactly
+these six and nothing under `db/`."* Verified 2026-09-16 — it returns exactly six.
+`comandos/recogida_boe.py` makes seven. No test enforces the number, so nothing
+goes red; both files must be amended by hand or the repo's one self-checking
+assertion about its own shape becomes false.
+
+**The "one exception" sentence.** `AGENTS.md` Conventions reads *"Organisations
+only — with **one** bounded, measured, owner-accepted exception"*, and indexes
+only the BDNS foreign-natural-person case (29 of 29,413), as does decision 9 in
+`ingestion/00-decisions.md`. BOE's retention of sole traders is a **second**
+exception, and it lives only in a detail page today. Both must name it — and note
+that unlike the BDNS one it is **not measured**: `05-scope-rules.md` says the
+sole-trader/company distinction is unmakeable from a masked NIF, so the BOE
+exception is bounded by statute, not by a percentage.
+
+**Two more, minor but load-bearing:** `ingestion/IMPLEMENTATION-ORDER.md` §7 still
+carries the criterion this spec replaces ("a sampled day yields the expected
+announcement count"), and units 2 and 6 rewrote their own §-entries in place — so
+this unit rewrites §7 rather than leaving two criteria standing. And
+`estado-actual.md` says *"No contract has been touched"*, which stops being true
+the moment the first announcement is stored.
 
 ---
 
@@ -171,17 +240,82 @@ observations of two instants.
 
 No `page_size`, no `total_elements`, no `registros_descartados` (D7-2, D7-3).
 
+**The constraints are part of the design, not of the implementation.** `0004` and
+`0005` carry eight CHECKs between them, and `0006` explicitly regrets that
+`ventana` was left unconstrained in `0004` — prose does not survive a refactor and
+a CHECK does. `0009` specifies at least:
+
+| Constraint | Why |
+|---|---|
+| grain `UNIQUE (fuente, endpoint, ventana, documento_id, fetched_at)`, **named** | the grain declared in the schema, not only in this file |
+| `content_hash ~ '^[0-9a-f]{64}$'` | a truncated or different-algorithm hash makes "unchanged" compare different things |
+| `length(contenido) > 0` | the empty-result invariant, and the analogue of `l0_paginas_pagina_no_vacia`. Unlike L0 pages, **zero length is never legitimate here**: there is no filter that could empty a document |
+| `endpoint IN ('sumario','anuncio')` | two endpoints exist; a third means someone changed the grain |
+| `documento_id` prefix agrees with `endpoint` — `BOE-S-` / `BOE-B-` | the pair is the key; a summary filed as an announcement corrupts the coverage set difference silently |
+| year inside `documento_id` equals the year of `ventana` | catches a day fetched into the wrong window, which set-difference coverage would otherwise report as complete |
+| `ventana` is an ISO date | `0006`'s stated regret, not repeated |
+
+Each CHECK is classified into `_CHECKS_DE_LA_FUENTE` or `_CHECKS_DE_ESTE_CODIGO`,
+as the unit-2 gate requires of every CHECK — the distinction being whether the
+source could violate it or only our own code could.
+
+`parser_version` needs a meaning in a store that parses nothing. It versions **the
+5A walk and the storage convention** — the thing that would change what gets
+stored from identical bytes. Said explicitly, because otherwise it is D7-3's
+column-with-one-value wearing a lineage column's name.
+
 ### 3.2 Sunday, and the guard on the guard
 
 `red/http.py` already raises `AusenciaEsperada` on any 404 and already excludes it
 from the retry tuple — *"a Sunday does not improve on the second ask"*. That
 carries no BOE knowledge and needs no change.
 
-The BOE-specific judgement lives in `fuentes/boe.py`: **a day with no edition is
-an expected absence; a 404 on a day that should have one is not.** Without that
-distinction the criterion "Sundays produce no error" is satisfiable by swallowing
-every 404, which would turn a BOE outage into a silently empty day — the house
-defect exactly.
+The BOE-specific judgement lives in `fuentes/boe.py`, and the predicate is stated
+here rather than left to the implementer, because every loose reading of it
+defeats one of the acceptance criteria:
+
+> **The request is always issued.** A 404 is an expected absence **only** when the
+> requested day is a Sunday. On any other weekday a 404 is an anomaly and
+> propagates. A Sunday that answers 200 is stored like any other day.
+
+Three things follow, and each one is a criterion below:
+
+- **Never skip the fetch on a calendar rule.** "Sunday → don't ask" would satisfy
+  "Sundays produce no error" with zero HTTP requests, and would silently never
+  fetch an extraordinary Sunday edition. The absence must be *observed*, not
+  assumed — this is the project's own "a suspiciously empty result is an error
+  state, not data" applied to a day.
+- **Never widen it to "any 404 is fine."** That turns a BOE outage, or a
+  mis-built URL, into a silently empty day.
+- **Holidays are not Sundays.** `03-api-boe.md` records that holidays publish
+  normally (1 January returned 200), so no holiday calendar is needed and none is
+  built.
+
+**The same predicate does not extend to announcements.** `red/http.py` raises
+`AusenciaEsperada` for *any* 404, so a handler written for the summary will
+swallow a 404 on an announcement the summary itself declared. That is a missing
+document, never an expected absence, and it is the failure criterion 6 exists to
+catch.
+
+### 3.3 Two seams this spec names an owner for
+
+**Who decides the text is an announcement.** `get_texto` reuses the ladder, but
+rungs 6–8 of `red/http.py` are JSON-specific, so after the `<html` check a text
+response has no shape rung at all. BOE's own error envelope — the
+`<response><status><code>404` body measured in §1 — is well-formed XML, and BDNS's
+sixth failure mode is precisely a 200 carrying an error body. Delivered with a
+200, it would be stored as an announcement.
+
+Checking that the root tag is `documento` is **source knowledge**, so it belongs in
+`fuentes/boe.py`, not in `red/`. That is a root-tag check, not parsing: it reads
+the document element and nothing inside it, which keeps unit 8's boundary intact.
+
+**Write order and commit granularity.** The summary row is written **first**, then
+each announcement, **one commit per document**. A crash then leaves a day that
+describes itself — the declared universe is on disk and the set difference names
+exactly what is missing — rather than announcements with no declared universe,
+which is `CoberturaIrreconciliable`'s first case. A re-run re-fetches the summary,
+takes the set difference, and fetches only what is absent.
 
 ---
 
@@ -193,19 +327,40 @@ could not fail) and the unit 6 criterion that named the wrong mega-day.
 1. **The stored identifier set equals the declared set** for the fixture day —
    set equality, not a count. A count is satisfiable by storing the right number
    of wrong things, which is the mutation §10b caught once already.
+   **The declared set in the test is a literal**, or a `BOE-B-\d{4}-\d+` regex over
+   the raw summary text — *never* the production 5A walk. Deriving both sides from
+   the walk makes a walk defect invisible to the criterion that exists to catch it
+   (the same-predicate limit `paginas_redactadas.py` documents for
+   `PersonaFisicaEnL0`).
 2. **A bare-object department's announcement is stored, asserted by identifier.**
    The fixture must contain at least one, and the test states how many it has, so
    a fixture that drifts to all-lists cannot quietly retire the check.
-3. **A Sunday is reported as a day with no edition; the command exits 0** and
-   raises nothing.
-4. **A 404 on a publication day propagates** and the command exits non-zero.
-   Without this, 3 is satisfiable by swallowing all 404s.
-5. **Re-running the same day issues zero INSERTs** — the unchanged path writes no
+3. **A Sunday is reported as a day with no edition; the command exits 0** — *and
+   the request was actually issued*, asserted by counting calls on the mock
+   transport. Without the call assertion this passes on a calendar shortcut that
+   never asks (§3.2).
+4. **A 404 on the summary of a non-Sunday propagates** and the command exits
+   non-zero. Without this, 3 is satisfiable by swallowing all 404s.
+5. **A Sunday that answers 200 is stored like any other day** — the absence is
+   observed, never assumed.
+6. **An incomplete day exits non-zero and names what is missing, with its
+   denominator**: `45 de 46 almacenados; falta BOE-B-2025-8957`. A 404 or a
+   transport failure on an announcement the summary declared is a **missing
+   document, not an expected absence**, and must not be swallowed by the Sunday
+   handler.
+
+   *This is the criterion unit 6 had to add as its clause 4, in the same shape and
+   for the same reason: without it, criteria 1–5 are all satisfiable by a run that
+   drops announcements and reports success. The fixture must therefore include a
+   failing fetch, not only successful ones.*
+7. **Re-running the same day issues zero INSERTs** — the unchanged path writes no
    SQL, so `fetched_at` cannot silently move.
-6. **An injected `<html` body is rejected on the XML door too** — `get_texto` runs
+8. **An injected `<html` body is rejected on the XML door too** — `get_texto` runs
    the same ladder, shape before status.
-7. **`contenido` round-trips**: the stored text, encoded UTF-8, hashes to the
-   stored `content_hash`.
+9. **`contenido` round-trips three ways**: `sha256(bytes received)` ==
+   stored `content_hash` == `sha256(stored text encoded UTF-8)`. Two-way is not
+   enough — D7-1 claims the hash is over *what BOE sent*, and only the three-way
+   form actually pins that to the bytes on the wire rather than to our decode.
 
 Every scenario is mutation-tested before commit, and mutated on the sentence the
 operator reads, not only on the number inside it
@@ -213,20 +368,108 @@ operator reads, not only on the number inside it
 
 ---
 
+## 4.1 Three measurements to spend before the DDL is written
+
+Each is cheap, and each pins a claim this spec currently rests on rather than has.
+
+1. **Byte-stability across fetches** (2 requests). Criterion 7 — a re-run issues
+   zero INSERTs — assumes the same document fetched twice is byte-identical.
+   **Nothing measured that**: no document was fetched twice, and against a mock
+   transport the bytes are stable by construction, so the test would pass while the
+   live property failed. `0004`'s own comment names the consequence — *"cada
+   re-ejecución parecería un cambio"*. Fetch one summary and one announcement twice,
+   ≥1 s apart, compare bytes, record with the date in `hechos-medidos.md`.
+2. **A light day** (1 request). §1.1 measures the list-or-object artefact for
+   `item` only, on two ordinary Wednesdays with 14–15 departments. The same
+   serialiser behaviour must be expected to collapse `departamento` on a day whose
+   5A has exactly one department, and `seccion` on a day with one section. **The
+   normalisation is therefore specified at every level of the walk**, and a light
+   day is what can falsify it — the light-day analogue of unit 6's hardest-day
+   argument, and neither fixture candidate contains it.
+3. **The `Accept` header** (0 extra). `red/http.py` sets `application/json`
+   client-wide. `03-api-boe.md` characterised the Sunday 404 under that header; §1's
+   200 measurement did not record which header it sent. Pick the header the
+   announcement door will use, and measure the Sunday under **that** one.
+
+**Also undecided and cheap to settle: what a publication day with no 5A section, or
+a 5A section yielding zero identifiers, means.** Stored fact or error state?
+`AGENTS.md`'s *"a suspiciously empty result is an error state, not data"* points one
+way; a genuinely quiet day points the other. Not decided here.
+
+## 4.2 What a verbatim announcement actually contains
+
+Measured 2026-09-16 on `BOE-B-2025-8957`, the one announcement fetched, because
+D7-1 stores the document whole and "verbatim" cannot be final until someone has
+looked at what that includes beyond the awardee:
+
+- **A named natural person**: the closing `<p>` is a signature line — *"Madrid, 6 de
+  marzo de 2025.- Secretario general del Consejo General del Poder Judicial,
+  M…"*. A public official signing in an official capacity, but a personal name
+  nonetheless, and **not** an awardee.
+- **A contact mailbox**: `unidad.contratacion@servicios.cgpj.es` — a role address,
+  not an individual's.
+- **No DNI or NIE**: zero matches for the natural-person NIF shape. One
+  organisation NIF (`S2804008G`, the contracting body).
+- 68 `dt` field labels; `<texto>` is `dl` + `p`.
+
+*A pattern search also flagged six "phone numbers" — `64000000`, `64200000`,
+`64210000` and neighbours. They are **CPV codes**, not telephone numbers. Recorded
+because the figure would otherwise travel, and this file's own rule is that a
+number without its population is wrong.*
+
+**n = 1.** One announcement from one contracting body is not the population, and
+the signature line is the kind of field whose shape varies by department. What it
+establishes is that the question is real, not that it is answered.
+
 ## 5. Fixture
 
 Owner-authorised 2026-09-16: **one full weekday plus one Sunday**, ~51 requests at
 1.0 s pacing, under two minutes. A 2025 weekday — inside the 2018-present numbered
 template regime, and inside the range unit 9 will sweep.
 
-At ~9 kB per announcement a 46-announcement day is ~425 kB of XML plus a 284 kB
-summary. Committable.
+Size, stated with its population: **one** announcement measured, at 9,250 B. A
+46-announcement day extrapolates to ~425 kB plus a 284 kB summary — an
+extrapolation from n=1, not a measurement, and announcement length varies with the
+number of lots. `08-measurements.md` holds a 176-announcement distribution for
+`<texto>` that should anchor it instead.
 
-**No natural-person substitution applies.** The BDNS fixtures fabricate every
-natural person before anything reaches git; BOE awardees are public record by
-statute and are committed as published. This is the one place the two sources'
-fixture rules diverge, and it follows from `05-scope-rules.md`, not from
-convenience.
+### D7-7 — BLOCKING, and the owner's. May BOE names be committed to git?
+
+**An earlier draft of this spec decided this, and decided it wrong.** It said "no
+natural-person substitution applies … committed as published", citing
+`05-scope-rules.md`. That citation does not support it: `05-scope-rules.md`
+governs **the database boundary**, and says nothing about git.
+
+The git rule is separate, and as written it is unconditional:
+
+> `AGENTS.md`, Conventions: *"Kept **in the database, never in git**; a committed
+> fixture still substitutes fabricated records for every natural person."*
+>
+> `tests/fixtures/README.md`: *"un fichero versionado en git es persistencia, y
+> este repositorio **puede hacerse público**"*, citing `PROGRESS.md` §6 — *"No
+> individuals persisted anywhere, at any layer, including raw."*
+
+What is genuinely settled is that BOE awardees are kept **in the ledger**
+(`PROGRESS.md` §6: *"The BOE rule is the opposite of the BDNS one"*). What has
+**never** been decided is whether they may be committed to a repository that may
+become public. No `PLAN.md` §O, no `PROGRESS.md` §14b entry, and no owner decision
+records a waiver.
+
+And it is not only awardees: §4.2 measured a **named public official** in the
+signature line of the one announcement examined.
+
+Publishing is the one irreversible act in this unit — git history outlives a
+`git rm`, and a public push cannot be recalled. So it is escalated, not taken:
+
+| Option | What the fixture holds |
+|---|---|
+| **A — substitute, as BDNS does** | awardee names, and the signature line, replaced by fabricated values of the same shape; the count of substituted documents stated in `tests/fixtures/README.md`. Consistent with every rule as currently written. Costs: the fixture no longer proves we store what BOE actually sent, so criterion 9's byte-identity is proved against our own fabrication. |
+| **B — commit verbatim, and amend the rules** | the fixture is what BOE published. Requires the owner to record the waiver explicitly, and `AGENTS.md`'s "never in git" to be scoped to BDNS. |
+| **C — capture but do not commit** | fixture kept out of git, tests that need it marked and skipped without it. Costs: the offline suite stops being self-contained, which is the property that makes it runnable at all. |
+
+**Until this is decided, no BOE fixture is committed.** The measurements in §1,
+§1.1 and §4.2 are aggregates and field names, which is why they are in this file
+and the documents are not.
 
 ---
 
@@ -246,12 +489,46 @@ measure is honest only if the reader does not quote its total.
 
 ## 7. Open — not taken here
 
-- **D7-4. Which weekday.** Chosen at capture from the two probed candidates, and
-  the reason recorded with it. Not fixed in advance: picking a fixture day from
-  inside a measurement is how unit 6's D6-7 went wrong.
+- **D7-4. Which weekday.** Chosen at capture from the probed candidates, and the
+  reason recorded with it. Deliberately not fixed here, following what unit 6's
+  D6-7 did right: that task declined to pick its fixture cut from inside a
+  measurement, because choosing there takes the decision silently.
 - **D7-5. What a *withdrawn* announcement means.** BOE can supersede an
   announcement. This is D6-3 wearing a different hat, is open for BDNS, and is the
   owner's. Unit 7 stores observations and decides nothing.
 - **D7-6. Whether the summary's non-5A sections are worth storing.** Unit 7 stores
   the whole summary document, so the bytes are kept either way; what is open is
   whether anything ever reads them. No code depends on the answer.
+- **D7-7. May BOE names be committed to git?** §5. **Blocking, and the owner's.**
+- **D7-8. Who owns the BOE count ledger.** `conteos_dia` and `barrido
+  --completitud` answer *"which days of a range were never attempted"* for BDNS
+  only. Unit 9 needs the BOE analogue, and unit 7 is where it would be cheapest to
+  design and most tempting to leave implicit. Named here because `AGENTS.md` ends
+  on exactly this instruction — *name the owner of every shared value* — and an
+  unowned ledger is how unit 6 got a reconciliation that blamed the source for our
+  own omission.
+
+---
+
+## 8. Provenance of this document
+
+Drafted 2026-09-16 from four live measurements. Reviewed the same day by a second
+model reading the repository's own standards; that review found **thirteen
+confirmed defects**, of which the three that changed the design are recorded where
+they land rather than in a list here:
+
+- the git/natural-person decision this spec had taken and should not have (§5,
+  D7-7) — the finding that matters, because the draft would have committed
+  personal data to a repository that may be made public;
+- the missing incomplete-day criterion (§4.6), which is unit 6's clause 4 in a new
+  coat: without it, every other criterion passes on a run that silently drops
+  announcements;
+- the amend list, which named three carriers of a sentence that has eleven (§2.4),
+  one of them a checksum-frozen migration that can never be edited.
+
+It also caught this document misreporting its own repository's history: the draft
+said unit 6's D6-7 *went wrong* by picking a fixture from inside a measurement,
+where `PROGRESS.md` records that D6-7 **deliberately declined** to pick, for that
+exact reason. Corrected in §7. A spec that misquotes the post-mortem it claims to
+learn from is the failure mode this project is built to catch, and it was caught
+by review rather than by the author.
