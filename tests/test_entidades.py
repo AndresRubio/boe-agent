@@ -2577,11 +2577,111 @@ class TestCosturasMenores:
         """**m-3 de costuras.** Coinciden hoy y son políticas
         independientes: protegen poblaciones distintas y ajustar una no
         debe mover las otras. Lo que se fija es el valor de ésta, no una
-        igualdad entre las tres -- **que no la fija nadie**: la
-        independencia se explica en el comentario `#:` de `UMBRAL_MERMA`,
-        que Python descarta, y el intento anterior de fijarla acababa en
-        `or True`, pasando con su lado izquierdo falso."""
+        igualdad entre las tres. La independencia **entre** los tres no
+        la fija este test sino `TestLosTresUmbralesSonTresPoliticas`, aquí
+        debajo: fijar un valor no ve una atadura, porque una atadura pasa
+        en verde mientras los valores coincidan."""
         assert entidades.UMBRAL_MERMA == 0.8
+
+
+class TestLosTresUmbralesSonTresPoliticas:
+    """**m-3 de costuras, cerrado por estructura.** Fijar el valor de uno
+    de los tres no ve el acoplamiento que m-3 prohíbe: atar
+    `entidades.UMBRAL_MERMA` a otro pasa en verde mientras los valores
+    coincidan, y sólo se notaría el día que uno se moviera -- justo el día
+    en que ya no se puede mover uno sin mover el otro.
+
+    Medido sobre este fichero entero (129 tests) antes de escribir nada,
+    con tres formas del mismo pecado en `db/entidades.py`:
+
+      (a) `UMBRAL_MERMA = _tx.UMBRAL_MERMA`, importando `taxonomias`:
+          1 fallo, `test_el_modulo_no_importa_taxonomias`.
+      (b) `_BASE = 0.8` y `UMBRAL_MERMA = _BASE`: 129 passed.
+      (c) `UMBRAL_MERMA = _l1.UMBRAL_MERMA`, importando `l1`: 129 passed.
+
+    Sólo (a) se detectaba, y de rebote: ese test existe para que `httpx` no
+    entre en el grafo de la proyección, no para vigilar umbrales, y su
+    propio control positivo (`test_taxonomias_si_arrastra_un_cliente`) dice
+    que el argumento caduca el día que `taxonomias` deje de importar
+    `boe_agent.http`. (b) y (c) no los veía nadie.
+
+    Lo que se fija es que cada uno **se escribe a mano**: un literal en su
+    módulo, no un nombre ni un atributo. La propiedad es "no hay atadura",
+    y una atadura es una forma del fuente, así que se mide el fuente, como
+    `TestSinRedEstructural`.
+
+    Y se mide además lo que Python carga, no sólo lo que dice el fuente
+    (m-8: `ast.parse` no mide lo que de verdad se importa). Ese segundo
+    test cubre un caso real aparecido comprobando este mismo arreglo: `0.8`
+    y `0.7` ocupan los mismos bytes, así que restaurar un mutante dentro
+    del mismo segundo deja a Python leyendo el `.pyc` del mutante con el
+    fuente ya sano -- fuente y valor cargado discrepando."""
+
+    MODULOS_CON_UMBRAL = (
+        "boe_agent.db.entidades",
+        "boe_agent.db.taxonomias",
+        "boe_agent.db.l1",
+    )
+
+    @staticmethod
+    def _asignaciones_de_umbral(nombre_modulo):
+        """Las asignaciones a `UMBRAL_MERMA` a nivel de módulo, y el módulo.
+
+        A nivel de módulo y no `ast.walk`: una asignacion dentro de una
+        funcion no decide el valor que ve quien importa."""
+        import ast
+        import importlib
+
+        modulo = importlib.import_module(nombre_modulo)
+        arbol = ast.parse(Path(modulo.__file__).read_text(encoding="utf-8"))
+        encontradas = []
+        for nodo in arbol.body:
+            if isinstance(nodo, ast.Assign):
+                destinos = nodo.targets
+            elif isinstance(nodo, ast.AnnAssign):
+                destinos = [nodo.target]
+            else:
+                continue
+            if any(
+                isinstance(d, ast.Name) and d.id == "UMBRAL_MERMA" for d in destinos
+            ):
+                encontradas.append(nodo)
+        return modulo, encontradas
+
+    @pytest.mark.parametrize("nombre_modulo", MODULOS_CON_UMBRAL)
+    def test_cada_umbral_se_escribe_a_mano(self, nombre_modulo):
+        import ast
+
+        _, encontradas = self._asignaciones_de_umbral(nombre_modulo)
+        assert len(encontradas) == 1, (
+            f"{nombre_modulo} asigna UMBRAL_MERMA {len(encontradas)} veces a "
+            f"nivel de módulo; con más de una, cuál gana depende del orden"
+        )
+        valor = encontradas[0].value
+        assert isinstance(valor, ast.Constant) and isinstance(valor.value, float), (
+            f"{nombre_modulo} no escribe UMBRAL_MERMA a mano: lo toma de "
+            f"`{ast.unparse(valor)}`. Los tres son tres políticas "
+            f"independientes (m-3), y atarlos hace que ajustar una mueva las "
+            f"otras sin que nadie lo pida. Si de verdad han de compartir "
+            f"valor, eso se decide y se escribe, no se hereda por un import"
+        )
+
+    @pytest.mark.parametrize("nombre_modulo", MODULOS_CON_UMBRAL)
+    def test_el_literal_del_fuente_es_el_que_carga_python(self, nombre_modulo):
+        import ast
+
+        modulo, encontradas = self._asignaciones_de_umbral(nombre_modulo)
+        assert len(encontradas) == 1
+        valor = encontradas[0].value
+        assert isinstance(valor, ast.Constant), (
+            f"{nombre_modulo}: UMBRAL_MERMA no es un literal; lo explica "
+            f"test_cada_umbral_se_escribe_a_mano"
+        )
+        assert modulo.UMBRAL_MERMA == valor.value, (
+            f"{nombre_modulo}: el fuente dice {valor.value!r} y Python carga "
+            f"{modulo.UMBRAL_MERMA!r}. Con un `.pyc` viejo el fuente puede "
+            f"estar sano y el valor no"
+        )
 
 
 class TestLoQueLosControlesPositivosDeCosturasEncontraron:
