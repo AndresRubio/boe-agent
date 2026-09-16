@@ -1296,8 +1296,13 @@ class TestFormaDeLasColumnas:
         `TestCompletitudRestriccionesEntidades` y esta clase cubren dos
         tablas **por nombre**, así que una tercera entraría sin que nada
         se enterase. Se pregunta al catálogo por todas las tablas del
-        esquema `public` y se compara con la lista completa que las ocho
-        migraciones crean."""
+        esquema `public` y se compara con la lista completa que las nueve
+        migraciones crean.
+
+        La unidad 7 lo puso a prueba de verdad: `0009` crea
+        `l0_documentos` y este test se puso rojo antes de que ninguna otra
+        cosa lo notara. El inventario **no se mantiene solo**, y ése es su
+        precio: toda migración que cree una tabla pasa por aquí."""
         with conn.cursor() as cur:
             cur.execute(
                 "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
@@ -1315,6 +1320,11 @@ class TestFormaDeLasColumnas:
             "regiones",
             "objetivos",
             "l0_paginas",
+            # `0009`. Hermana de `l0_paginas` y no una fila suya: una
+            # página es un recorte de un universo declarado y lleva
+            # `page_size`/`total_elements`; un documento es una cosa
+            # entera con identificador propio y no lleva ninguno.
+            "l0_documentos",
             "conteos_dia",
             "concesion",
             "cuarentena",
