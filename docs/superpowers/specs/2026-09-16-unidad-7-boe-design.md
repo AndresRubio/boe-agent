@@ -128,7 +128,29 @@ the walk — `identificadores_5a` is right to refuse to return `[]`.
 The capture is **not** committed. 2025-01-01's summary has a `2A`
 (*Nombramientos*) section, which carries natural-person names, and D7-7 says none
 reaches git unfabricated. The shape is pinned synthetically instead, by
-`tests/fuentes/test_boe.py::TestSoloLa5A::test_sin_seccion_5a_es_un_error_no_una_lista_vacia`.
+`tests/fuentes/test_boe.py::TestSoloLa5A::test_el_1_de_enero_de_2025_publica_sin_5a_y_no_es_un_sumario_ilegible`,
+whose summary carries sections `1`, `2A`, `2B` and `3` and no `5A`.
+
+*(This sentence first named `test_sin_seccion_5a_es_un_error_no_una_lista_vacia`,
+whose summary carries only a section `1`. That test pins the rule; it does not
+reproduce the measured day. Caught in review of the amendment below, by the agent
+that had to make the reference resolve.)*
+
+**Resolved 2026-09-16, in the walk rather than the conductor** (owner's decision,
+both halves). `Seccion5AAusente` is split in two, both siblings under
+`ErrorIngesta` and neither a subclass of the other:
+
+- **`SinSeccion5A`** — a well-formed summary carrying no `5A`. The measured,
+  legitimate, recurring case.
+- **`SumarioIlegible`** — a shape this project does not know: no usable
+  `data.sumario.diario`, an item without `identificador`, a summary that does not
+  declare its own identifier, **or a `5A` that exists and yields nothing** — a
+  present-but-empty section is not a quiet day.
+
+The old name is gone entirely. It described the legitimate case while behaving as
+the defect one, which is exactly the conflation being removed.
+`identificadores_5a` still never returns `[]`: the distinction is carried by which
+exception, not by a return value, so the fourth invariant is untouched.
 
 ---
 
