@@ -14,10 +14,18 @@ Feature: Shape before status
 
   This feature covers modes 1, 3 and 4: the body's shape must be validated
   before the status code, in the order fixed by src/boe_agent/red/cliente.py --
-  an order that is itself load-bearing, most sharply at the empty-body
-  rung, which must stay *below* the 404 rung so an empty-bodied Sunday
-  stays an expected absence rather than a retried failure. See AGENTS.md,
-  "The thing that shapes everything".
+  an order that is itself load-bearing, and in two places, both of which
+  decide whether a day that was never served gets recorded as a day that
+  legitimately holds nothing:
+    - the empty-body rung must stay *below* the 404 rung, so an
+      empty-bodied Sunday stays an expected absence rather than a retried
+      failure;
+    - the '<html' rung must stay *above* the 404 rung, so a WAF block that
+      happens to arrive with a 404 stays a retried failure rather than
+      being filed as that same expected absence.
+  Until 2026-09-16 only the first was pinned: moving the '<html' rung below
+  the 404 rung left the whole suite green. See AGENTS.md, "The thing that
+  shapes everything".
 
   Scenario: A body starting with '<html' is rejected as a WAF block, not parsed as data
     Given a response with status 200 and the WAF rejection page as body
@@ -69,3 +77,9 @@ Feature: Shape before status
     Given a response with status 404 and an empty body
     When the client requests the JSON
     Then it is rejected as an expected absence
+
+  Scenario: A WAF block arriving with a 404 status is a block, not an absence
+    Given a response with status 404 and the WAF rejection page as body
+    When the client requests the JSON allowing 5 retries
+    Then it is rejected as a WAF block
+    And the request is attempted 5 times

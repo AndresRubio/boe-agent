@@ -41,7 +41,7 @@ URL_PRUEBA = "https://example.test/api"
 # forma-antes-que-estado.feature
 # ---------------------------------------------------------------------------
 
-# Copia mínima de la página real de bloqueo del WAF (ver tests/red/test_http.py):
+# Copia mínima de la página real de bloqueo del WAF (ver tests/red/test_cliente.py):
 # deliberadamente independiente de ese módulo, para que esta suite no
 # dependa de otra suite de test para su propio fixture.
 PAGINA_WAF_BDD = (
@@ -104,6 +104,22 @@ def _dado_404():
     return {"status": 404, "cuerpo": b""}
 
 
+@given(
+    "a response with status 404 and the WAF rejection page as body",
+    target_fixture="contexto",
+)
+def _dado_404_con_pagina_waf():
+    """El único caso que distingue el orden del paso 2 y el del paso 3.
+
+    Todas las demás escenas de esta feature dejan el par 2-3 sin fijar: la
+    del WAF trae un 200, así que el peldaño del 404 no se ejecuta se ponga
+    donde se ponga, y la del 404 trae el cuerpo vacío, que no empieza por
+    `<html`. Medido el 2026-09-16 bajando el paso 2 por debajo del 3: la
+    tanda entera seguía verde.
+    """
+    return {"status": 404, "cuerpo": PAGINA_WAF_BDD}
+
+
 @given("a response with status 204 and an empty body", target_fixture="contexto")
 def _dado_204_vacio():
     return {"status": 204, "cuerpo": b""}
@@ -111,7 +127,7 @@ def _dado_204_vacio():
 
 @given("a response with status 204 and a whitespace-only body", target_fixture="contexto")
 def _dado_204_solo_espacios():
-    # Espejo de tests/red/test_http.py::TestCuerpoVacio.test_cuerpo_de_solo_espacios...:
+    # Espejo de tests/red/test_cliente.py::TestCuerpoVacio.test_cuerpo_de_solo_espacios_tambien_se_rechaza:
     # el paso 5 compara `contenido.strip()`, no `contenido` a secas, así que
     # espacios-y-nada-más tiene que caer por el mismo peldaño que un cuerpo
     # de longitud cero.
@@ -190,6 +206,18 @@ def _rechazado_ausencia(contexto):
 @then("the request is attempted only once")
 def _un_solo_intento(contexto):
     assert contexto["intentos"] == 1
+
+
+@then("the request is attempted 5 times")
+def _cinco_intentos(contexto):
+    """La consecuencia que hace visible el orden, no sólo el tipo de error.
+
+    Un bloqueo del WAF es transitorio y se reintenta; una ausencia esperada
+    no. Si el paso 2 cayera por debajo del 3, este mismo cuerpo saldría por
+    `AusenciaEsperada` **con un solo intento**, y un día que la fuente no
+    llegó a servir quedaría anotado como un día que legítimamente no existe.
+    """
+    assert contexto["intentos"] == 5
 
 
 # ---------------------------------------------------------------------------
