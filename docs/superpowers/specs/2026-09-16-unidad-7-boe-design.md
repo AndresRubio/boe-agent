@@ -92,6 +92,44 @@ because reading inside the document is parsing and parsing is unit 8. Recorded
 here because it changes what unit 8/9 can do for change detection, and that is a
 decision someone will otherwise take by not noticing.
 
+### 1.3 A published day can have no 5A at all — measured 2026-09-16
+
+Three requests, spent to settle whether
+`l0_documentos_anio_concuerda_con_ventana` could freeze a wrong premise into
+`0009`. The premise held. Something else did not.
+
+| Window | Result | 5A announcements | Years inside the identifiers |
+|---|---|---:|---|
+| 2026-01-01 | 200, summary `BOE-S-2026-1` | 37 | `{2026: 37}` — **no cross-year identifier** |
+| 2025-01-01 | 200, summary `BOE-S-2025-1` | **none: the section does not exist** | — |
+
+**The year premise is settled for the case that could have broken it.** 1 January
+is the only day on which an identifier from the previous year could plausibly
+appear, and on the one measurable 1 January every one of the 37 identifiers
+carried the window's own year. `0009` may freeze.
+
+**But 2025-01-01 falsifies an assumption nobody had written down.** It is an
+ordinary Wednesday, it publishes an ordinary edition, and its summary carries
+sections `1`, `2A`, `2B` and `3` — and no `5A`. So:
+
+- `es_ausencia_de_edicion(2025-01-01)` is `False`, correctly: it is not a Sunday
+  and there is no 404 to excuse. §3.2 is unaffected.
+- The request succeeds. The body is a valid summary.
+- `identificadores_5a` raises `Seccion5AAusente`, also correctly by its own
+  contract: the fourth invariant says an empty result is an error, not a datum.
+
+**The two meanings collapse into one exception.** "This day genuinely had no
+contracting announcements" and "the summary changed shape and our walk found
+nothing" both arrive as `Seccion5AAusente`, and the conductor cannot tell them
+apart. A measured, legitimate, recurring day is currently indistinguishable from
+the defect the exception exists to catch. Owned by §3 (the conductor), not by
+the walk — `identificadores_5a` is right to refuse to return `[]`.
+
+The capture is **not** committed. 2025-01-01's summary has a `2A`
+(*Nombramientos*) section, which carries natural-person names, and D7-7 says none
+reaches git unfabricated. The shape is pinned synthetically instead, by
+`tests/fuentes/test_boe.py::TestSoloLa5A::test_sin_seccion_5a_es_un_error_no_una_lista_vacia`.
+
 ---
 
 ## 2. What differs from BDNS, stated rather than inherited
@@ -524,6 +562,19 @@ measure is honest only if the reader does not quote its total.
   whether anything ever reads them. No code depends on the answer.
 - ~~**D7-7. May BOE names be committed to git?**~~ **Taken 2026-09-16: option A,
   substitute as the BDNS fixtures do.** See §5.
+- ~~**D7-9. Should `0009`'s window CHECK validate a date or only its shape?**~~
+  **Taken by the owner 2026-09-16: it stays as written,
+  `'^\d{4}-\d{2}-\d{2}$'`.** Raised during Task 4 because the CHECK accepts
+  `2025-13-45` and `2025-00-00`, and `AGENTS.md` records BDNS failure mode 5 as
+  precisely *"an impossible date does not error"*. The stricter immutable form —
+  `'^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$'` — was offered and declined.
+  The reasoning that supports the decision: `ventana` is produced by
+  `date.isoformat()`, never by the source, which is also why the CHECK is
+  classified in `_CHECKS_DE_ESTE_CODIGO` rather than `_CHECKS_DE_LA_FUENTE`; and
+  no CHECK can reject `2025-02-30` in any case, since `text::date` is `stable`,
+  not `immutable`. Recorded because `0009`'s checksum freezes this the first time
+  it is applied, and a later reader finding the hole must be able to see it was
+  seen.
 - **D7-8. Who owns the BOE count ledger.** `conteos_dia` and `barrido
   --completitud` answer *"which days of a range were never attempted"* for BDNS
   only. Unit 9 needs the BOE analogue, and unit 7 is where it would be cheapest to
