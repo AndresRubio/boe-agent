@@ -33,7 +33,13 @@ from tests.fixtures.sustitucion_boe import (
 )
 
 FIXTURA = Path(__file__).parent / "boe"
-ANUNCIOS = sorted((FIXTURA / "anuncios").glob("*.xml"))
+#: Los del día capturado **y** el de regresión de la unidad 8. El segundo se
+#: añadió el 2026-09-17 en su propia carpeta para no mover las cuentas que los
+#: escenarios de la unidad 7 afirman (47), y la guarda tiene que alcanzarlo
+#: igual: una fixtura sin vigilar es exactamente por donde entra una persona.
+ANUNCIOS = sorted((FIXTURA / "anuncios").glob("*.xml")) + sorted(
+    (FIXTURA / "regresion").glob("*.xml")
+)
 SUMARIOS = sorted(FIXTURA.glob("sumario-*.json"))
 
 #: Los apellidos del generador. Un nombre que lleve uno de éstos está
@@ -76,7 +82,7 @@ class TestLaFixturaEsLoQueDiceSer:
     def test_hay_anuncios_y_sumarios(self):
         # Sin esto, todos los demás tests de este fichero pasan sobre cero
         # ficheros: es el control positivo de la clase entera.
-        assert len(ANUNCIOS) == 47
+        assert len(ANUNCIOS) == 48   # 47 del día + 1 de regresión
         assert len(SUMARIOS) == 2
 
     @pytest.mark.parametrize("ruta", ANUNCIOS, ids=lambda p: p.stem)
@@ -118,7 +124,7 @@ class TestNingunaPersonaFisicaLlegoAGit:
             len(_nombres_de_adjudicatario(r.read_text(encoding="utf-8")))
             for r in ANUNCIOS
         )
-        assert total == 30
+        assert total == 31   # 30 del día + 1 del de regresión
 
     def test_ningun_nif_entero_tiene_forma_de_persona_fisica(self):
         personas = []
@@ -198,6 +204,6 @@ class TestLaSustitucionNoFundeIdentidades:
                 ruta.read_text(encoding="utf-8"),
             ):
                 firmas[m.group(1).strip()] += 1
-        assert sum(firmas.values()) == 47
+        assert sum(firmas.values()) == 48
         # 31 firmantes distintos, medido. La captura fundida daba 10.
-        assert len(firmas) == 31
+        assert len(firmas) == 32

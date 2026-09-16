@@ -27,11 +27,17 @@ def conn(conexion_bd):
 
 def _cargar_l0(conn, cuantos: int | None = None, transformar=None) -> int:
     """Mete los anuncios de la fixtura en L0, como haría la unidad 7."""
+    import json
+
+    # Del manifiesto, no de un `glob` por prefijo: `BOE-B-2025-8*` cargaba 43
+    # de los 46 del día -- 9001 y 9002 se caían en silencio-- y el test seguía
+    # en verde porque nada afirmaba cuántos tenían que entrar.
+    manifiesto = json.loads(
+        open("tests/fixtures/boe/manifiesto.json", encoding="utf-8").read()
+    )
     n = 0
-    for ruta in sorted(glob.glob("tests/fixtures/boe/anuncios/*.xml")):
-        identificador = ruta.split("/")[-1][:-4]
-        if not identificador.startswith("BOE-B-2025-8"):
-            continue                      # sólo el día 2025-03-12
+    for identificador in manifiesto[VENTANA]["guardados"]:
+        ruta = f"tests/fixtures/boe/anuncios/{identificador}.xml"
         texto = open(ruta, encoding="utf-8").read()
         if transformar is not None:
             texto = transformar(identificador, texto)
