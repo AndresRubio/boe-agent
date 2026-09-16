@@ -433,7 +433,30 @@ extrapolation from n=1, not a measurement, and announcement length varies with t
 number of lots. `08-measurements.md` holds a 176-announcement distribution for
 `<texto>` that should anchor it instead.
 
-### D7-7 — BLOCKING, and the owner's. May BOE names be committed to git?
+### D7-7 — TAKEN by the owner 2026-09-16: **option A, substitute as BDNS does**
+
+Every name of a natural person is fabricated before the fixture reaches git —
+awardees **and** the signature line §4.2 measured — with the count of substituted
+documents stated in `tests/fixtures/README.md`, as the BDNS fixture does for its
+309 records. No rule is amended, because none needed to be: the rule already said
+this, and the draft had read a database-boundary document as if it governed git.
+
+**The cost is real and is paid here, not hidden.** A fabricated fixture cannot
+prove we store what BOE actually sent: criterion 9's three-way byte-identity
+would be proved against our own fabrication, which is exactly the shape of test
+`pruebas.md` calls a promise rather than a test.
+
+**Mitigation, and it costs one request.** Criterion 9 is additionally asserted by
+a `@red` test that fetches one announcement live and checks
+`sha256(bytes received) == sha256(stored text UTF-8)` **without storing the
+document** — the same seam the project already uses for the one live BDNS test.
+The fabricated fixture proves the pipeline; the live test proves the pipeline
+handles what the source really sends. Neither alone does both.
+
+The reasoning that produced the decision is kept below, because a decision
+recorded without the alternatives it beat is one nobody can revisit.
+
+#### The question as it was put
 
 **An earlier draft of this spec decided this, and decided it wrong.** It said "no
 natural-person substitution applies … committed as published", citing
@@ -467,9 +490,9 @@ Publishing is the one irreversible act in this unit — git history outlives a
 | **B — commit verbatim, and amend the rules** | the fixture is what BOE published. Requires the owner to record the waiver explicitly, and `AGENTS.md`'s "never in git" to be scoped to BDNS. |
 | **C — capture but do not commit** | fixture kept out of git, tests that need it marked and skipped without it. Costs: the offline suite stops being self-contained, which is the property that makes it runnable at all. |
 
-**Until this is decided, no BOE fixture is committed.** The measurements in §1,
-§1.1 and §4.2 are aggregates and field names, which is why they are in this file
-and the documents are not.
+*(Resolved as A, above. The measurements in §1, §1.1 and §4.2 are aggregates and
+field names, which is why they are in this file and the documents are not — that
+was true while the question was open and stays true now.)*
 
 ---
 
@@ -499,7 +522,8 @@ measure is honest only if the reader does not quote its total.
 - **D7-6. Whether the summary's non-5A sections are worth storing.** Unit 7 stores
   the whole summary document, so the bytes are kept either way; what is open is
   whether anything ever reads them. No code depends on the answer.
-- **D7-7. May BOE names be committed to git?** §5. **Blocking, and the owner's.**
+- ~~**D7-7. May BOE names be committed to git?**~~ **Taken 2026-09-16: option A,
+  substitute as the BDNS fixtures do.** See §5.
 - **D7-8. Who owns the BOE count ledger.** `conteos_dia` and `barrido
   --completitud` answer *"which days of a range were never attempted"* for BDNS
   only. Unit 9 needs the BOE analogue, and unit 7 is where it would be cheapest to
