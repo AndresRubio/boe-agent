@@ -17,7 +17,7 @@ from boe_agent.fuentes.bdns import (
     contar_grandes_beneficiarios,
     url_taxonomia,
 )
-from boe_agent.http import Cliente, RespuestaInvalida
+from boe_agent.red.http import Cliente, RespuestaInvalida
 
 #: Un solo día, no el año. `finalidad=15` sobre 2025 completo falló cinco
 #: intentos seguidos a un timeout de 300s (docs/superpowers/specs/ingestion/

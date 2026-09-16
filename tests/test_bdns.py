@@ -29,7 +29,7 @@ from boe_agent.fuentes.bdns import (
     url_concesiones,
     url_taxonomia,
 )
-from boe_agent.http import Cliente, RespuestaInvalida
+from boe_agent.red.http import Cliente, RespuestaInvalida
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -727,7 +727,7 @@ class TestReanudarElRecorrido:
         assert resumen["desde_pagina"] == 1
         # `recibidos`, `registros` y `descartados` siguen siendo los de
         # ESTA pasada -- lo que se trajo ahora --, no la cobertura del día:
-        # eso lo contesta `l0.cobertura`, y confundirlos es exactamente
+        # eso lo contesta `paginas_redactadas.cobertura`, y confundirlos es exactamente
         # cómo un resumen de aspecto sano acaba describiendo otra cosa.
         assert resumen["paginas"] == 2
         assert resumen["recibidos"] == 400

@@ -3,7 +3,7 @@ Feature: An empty batch never buries a day
   an error, not data" (invariant 4 of the project, PROGRESS.md §11-§12) --
   here read as "the projection of a window L1 already holds must not
   produce zero registros". A naive projector fed an empty batch would
-  reach the tombstone step of 'l1.guardar_concesiones' and close every
+  reach the tombstone step of 'concesiones_versionadas.guardar_concesiones' and close every
   'vigente' row of that window as absent, and the next projection would
   reinsert them all as brand new versions -- fabricating a correction
   history that never happened, which is the one thing this store exists to
@@ -18,7 +18,7 @@ Feature: An empty batch never buries a day
   nothing is not an error, because there is nothing to bury.
 
   "Nothing is written" is read at the grain of the fabricated history the
-  paragraph above names, and not at the grain of 'l1.vigentes'. That view
+  paragraph above names, and not at the grain of 'concesiones_versionadas.vigentes'. That view
   filters 'valid_to IS NULL', so counting one current row cannot tell
   "the seeded version was never touched" from "it was closed and
   reinserted as a new version" -- which is the damage itself, and it

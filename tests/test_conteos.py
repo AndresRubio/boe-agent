@@ -32,9 +32,9 @@ from boe_agent.db.conteos import (
     reparto_del_rango,
     ventanas_no_verificadas_desde,
 )
-from boe_agent.db.l0 import FUENTE_BDNS
+from boe_agent.db.paginas_redactadas import FUENTE_BDNS
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
-from boe_agent.errores import ErrorIngesta
+from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
 
 ENDPOINT = bdns.ENDPOINT_CONCESIONES
@@ -258,7 +258,7 @@ class TestRegistrarObservacion:
 
     def test_dos_observaciones_del_mismo_instante_violan_el_grano(self, conn):
         """`conteos_dia_grano`. No es un CHECK -- es UNIQUE -- así que
-        sube cruda por el mismo motivo que en `l0.py`: sería la misma
+        sube cruda por el mismo motivo que en `paginas_redactadas.py`: sería la misma
         sonda escrita dos veces, algo que arreglar, no que informar."""
         instante = datetime(2026, 9, 3, 12, 0, 0, tzinfo=timezone.utc)
         registrar_observacion(
@@ -605,7 +605,7 @@ class TestVentanasNoVerificadasDesde:
     def test_una_ventana_nunca_vista_no_aparece(self, conn):
         """`ventanas_no_verificadas_desde` solo conoce lo que ya está en
         el libro: "nunca vista" es trabajo del barrido comparando su rango
-        explícito contra `l0.cobertura()`, no de esta función."""
+        explícito contra `paginas_redactadas.cobertura()`, no de esta función."""
         assert (
             ventanas_no_verificadas_desde(conn, antes_de=datetime.now(timezone.utc))
             == []

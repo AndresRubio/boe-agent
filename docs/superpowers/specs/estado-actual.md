@@ -12,9 +12,9 @@ taxonomy dimension tables. Then units 2, 3, 4 and 5 of the ingestion order:
 
 | Unit | What it added | Where |
 |---|---|---|
-| 2 | fetch + L0 for a single BDNS day | `db/l0.py`, `l0_paginas` |
+| 2 | fetch + L0 for a single BDNS day | `db/paginas_redactadas.py`, `l0_paginas` |
 | 3 | count ledger and day sweep | `db/conteos.py`, `conteos_dia`; `barrido.py` |
-| 4 | BDNS parse to L1 | `parseo/concesiones.py`, `db/l1.py`, `proyeccion.py`; `concesion`/`cuarentena` |
+| 4 | BDNS parse to L1 | `parseo/concesiones.py`, `db/concesiones_versionadas.py`, `proyeccion.py`; `concesion`/`cuarentena` |
 | 5 | the entity dimension | `dominio/nif.py`, `db/entidades.py`, migration `0008`; `entidad`/`entidad_nombre` |
 
 Grant records now reach disk, as organisations only apart from the bounded

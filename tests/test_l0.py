@@ -20,8 +20,8 @@ import servidor_concesiones
 # mismo protocolo de cliente de prueba y dos copias podrían divergir.
 from test_bdns import cliente_con
 
-from boe_agent.db import l0
-from boe_agent.db.l0 import (
+from boe_agent.db import paginas_redactadas
+from boe_agent.db.paginas_redactadas import (
     PARSER_VERSION,
     CoberturaIrreconciliable,
     PaginaIncoherente,
@@ -35,10 +35,10 @@ from boe_agent.db.l0 import (
     serializar_canonico,
 )
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
-from boe_agent.errores import ErrorIngesta
+from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
 from boe_agent.fuentes.bdns import BeneficiarioAusente, VentanaVacia
-from boe_agent.http import BloqueoWAF
+from boe_agent.red.http import BloqueoWAF
 
 VENTANA = servidor_concesiones.DIA.isoformat()
 SOURCE_URL = (
@@ -148,7 +148,7 @@ def _guardar(
     las restricciones de la tabla exigen."""
     return guardar_pagina(
         conn,
-        fuente=l0.FUENTE_BDNS,
+        fuente=paginas_redactadas.FUENTE_BDNS,
         endpoint=bdns.ENDPOINT_CONCESIONES,
         ventana=VENTANA,
         page_size=page_size,
@@ -302,9 +302,9 @@ class TestGuardarPagina:
                 "TYPE jsonb USING contenido::jsonb"
             )
         conn.commit()
-        monkeypatch.setattr(l0, "TABLA", "l0_jsonb")
+        monkeypatch.setattr(paginas_redactadas, "TABLA", "l0_jsonb")
 
-        with pytest.raises(l0.ContenidoAlterado, match="jsonb"):
+        with pytest.raises(paginas_redactadas.ContenidoAlterado, match="jsonb"):
             _guardar(conn, [UNA_ORGANIZACION, OTRA_ORGANIZACION], descartados=1)
 
         with conn.cursor() as cur:
@@ -611,7 +611,7 @@ class TestGuardarPagina:
             ),
         }
 
-        assert estados == set(l0._CONTADOR)
+        assert estados == set(paginas_redactadas._CONTADOR)
 
     def test_reguardar_con_el_mismo_descarte_sigue_sin_escribir(self, conn, monkeypatch):
         """La otra cara: ampliar la comparación no puede convertir una
@@ -949,8 +949,8 @@ class TestIngerirDia:
                 conn, cliente, servidor_concesiones.DIA, page_size=200
             )
 
-        assert set(l0._CONTADOR.values()) <= set(resumen)
-        assert sum(resumen[n] for n in l0._CONTADOR.values()) == resumen["paginas"]
+        assert set(paginas_redactadas._CONTADOR.values()) <= set(resumen)
+        assert sum(resumen[n] for n in paginas_redactadas._CONTADOR.values()) == resumen["paginas"]
 
     def test_la_cobertura_del_dia_no_cuenta_dos_veces_una_pagina_reobservada(
         self, conn
@@ -969,7 +969,7 @@ class TestIngerirDia:
         assert len(_filas(conn)) == 2
         assert cobertura(conn, ventana=VENTANA) == {
             "paginas": 1,
-            "page_size": l0.PAGE_SIZE_POR_DEFECTO,
+            "page_size": paginas_redactadas.PAGE_SIZE_POR_DEFECTO,
             "total_elements": servidor_concesiones.TOTAL + 1,
             "registros": servidor_concesiones.ORGANIZACIONES,
             "descartados": servidor_concesiones.PERSONAS_FISICAS + 1,
@@ -1046,7 +1046,7 @@ class TestCoberturaReconcilia:
 
         assert cobertura(conn, ventana=VENTANA) == {
             "paginas": 1,
-            "page_size": l0.PAGE_SIZE_POR_DEFECTO,
+            "page_size": paginas_redactadas.PAGE_SIZE_POR_DEFECTO,
             "registros": servidor_concesiones.ORGANIZACIONES,
             "descartados": servidor_concesiones.PERSONAS_FISICAS,
             "recibidos": servidor_concesiones.TOTAL,
@@ -1169,7 +1169,7 @@ class TestLeerVentana:
     apuntarlos sin copiarlos.
 
     Comparte con `cobertura` la misma regla de recorte
-    (`l0._recorte_vigente`): el `page_size` más reciente, la última
+    (`paginas_redactadas._recorte_vigente`): el `page_size` más reciente, la última
     observación de cada página y cuadrar contra `total_elements` en vez
     de publicar la suma. Los dos modos de fallo son los mismos, salvo
     uno: aquí "la ventana no tiene ninguna observación" no es un error --
@@ -1258,7 +1258,7 @@ class TestLeerVentana:
         `page_size`. Sin él, unas coordenadas de `RegistroL0` no bastan
         para identificar una página de `l0_paginas` -- quien pone un
         registro en cuarentena tenía que ir a buscarlo por otro lado
-        (`l0.cobertura(...)['page_size']`, una segunda consulta para un
+        (`paginas_redactadas.cobertura(...)['page_size']`, una segunda consulta para un
         dato que `_recorte_vigente` ya tenía delante)."""
         _guardar(conn, [UNA_ORGANIZACION, OTRA_ORGANIZACION], descartados=0, page_size=200)
 
@@ -1283,7 +1283,7 @@ class TestLeerVentana:
         registros = leer_ventana(conn, ventana=VENTANA)
 
         assert registros
-        assert all(r.page_size == l0.PAGE_SIZE_POR_DEFECTO for r in registros)
+        assert all(r.page_size == paginas_redactadas.PAGE_SIZE_POR_DEFECTO for r in registros)
         assert all(r.page_size != 200 for r in registros)
 
     def test_una_ventana_con_una_pagina_fantasma_no_cuadra_lanza(self, conn):
@@ -1526,29 +1526,29 @@ class TestRecorteVigenteTiposDeFila:
     def test_sin_con_contenido_leer_el_campo_lanza_attributeerror(self, conn):
         _guardar(conn, [UNA_ORGANIZACION], descartados=5)
 
-        recorte = l0._recorte_vigente(
+        recorte = paginas_redactadas._recorte_vigente(
             conn,
             ventana=VENTANA,
-            fuente=l0.FUENTE_BDNS,
+            fuente=paginas_redactadas.FUENTE_BDNS,
             endpoint=bdns.ENDPOINT_CONCESIONES,
         )
 
-        assert isinstance(recorte.filas[0], l0._FilaVigenteSinContenido)
+        assert isinstance(recorte.filas[0], paginas_redactadas._FilaVigenteSinContenido)
         with pytest.raises(AttributeError):
             recorte.filas[0].contenido
 
     def test_con_con_contenido_el_campo_esta_disponible_y_es_correcto(self, conn):
         _guardar(conn, [UNA_ORGANIZACION], descartados=5)
 
-        recorte = l0._recorte_vigente(
+        recorte = paginas_redactadas._recorte_vigente(
             conn,
             ventana=VENTANA,
-            fuente=l0.FUENTE_BDNS,
+            fuente=paginas_redactadas.FUENTE_BDNS,
             endpoint=bdns.ENDPOINT_CONCESIONES,
             con_contenido=True,
         )
 
-        assert isinstance(recorte.filas[0], l0._FilaVigenteConContenido)
+        assert isinstance(recorte.filas[0], paginas_redactadas._FilaVigenteConContenido)
         assert recorte.filas[0].contenido == serializar_canonico([UNA_ORGANIZACION])
 
     def test_los_campos_numericos_no_se_confunden_entre_si(self, conn):
@@ -1572,10 +1572,10 @@ class TestRecorteVigenteTiposDeFila:
             total_elements=7,
         )
 
-        recorte = l0._recorte_vigente(
+        recorte = paginas_redactadas._recorte_vigente(
             conn,
             ventana=VENTANA,
-            fuente=l0.FUENTE_BDNS,
+            fuente=paginas_redactadas.FUENTE_BDNS,
             endpoint=bdns.ENDPOINT_CONCESIONES,
         )
 
@@ -1835,7 +1835,7 @@ class TestQueSeEnvuelveYQueNo:
         está roto. Tiene que subir crudo, fuera de `ErrorIngesta`, para
         que el orquestador no lo anote como una página anómala más y siga
         adelante con el hash estropeado."""
-        monkeypatch.setattr(l0, "hash_canonico", lambda _canonico: "no-es-un-sha256")
+        monkeypatch.setattr(paginas_redactadas, "hash_canonico", lambda _canonico: "no-es-un-sha256")
 
         with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
             _guardar(conn, [UNA_ORGANIZACION], descartados=1)
@@ -1880,7 +1880,7 @@ class TestQueSeEnvuelveYQueNo:
             "parser_version, page_size, total_elements"
         )
         valores = (
-            l0.FUENTE_BDNS,
+            paginas_redactadas.FUENTE_BDNS,
             bdns.ENDPOINT_CONCESIONES,
             VENTANA,
             0,
@@ -1890,7 +1890,7 @@ class TestQueSeEnvuelveYQueNo:
             1,
             0,
             SOURCE_URL,
-            l0.PARSER_VERSION,
+            paginas_redactadas.PARSER_VERSION,
             200,
             1,
         )
@@ -1927,7 +1927,7 @@ class TestQueSeEnvuelveYQueNo:
             )
             en_la_tabla = {fila[0] for fila in cur.fetchall()}
 
-        clasificadas = l0._CHECKS_DE_LA_FUENTE | l0._CHECKS_DE_ESTE_CODIGO
+        clasificadas = paginas_redactadas._CHECKS_DE_LA_FUENTE | paginas_redactadas._CHECKS_DE_ESTE_CODIGO
 
         assert en_la_tabla, "la tabla debería tener restricciones CHECK"
         assert en_la_tabla == clasificadas, (
@@ -1935,7 +1935,7 @@ class TestQueSeEnvuelveYQueNo:
             f"inexistentes): {en_la_tabla ^ clasificadas}"
         )
         # Y ninguna en las dos listas a la vez.
-        assert not (l0._CHECKS_DE_LA_FUENTE & l0._CHECKS_DE_ESTE_CODIGO)
+        assert not (paginas_redactadas._CHECKS_DE_LA_FUENTE & paginas_redactadas._CHECKS_DE_ESTE_CODIGO)
 
 
 @pytest.mark.db

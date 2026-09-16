@@ -11,15 +11,15 @@ sonda de `pageSize=1` cuesta una y devuelve el mismo `totalElements` que
 el recorrido completo (medido sobre cinco tamaños de página en dos días
 distintos).
 
-**La línea base es `l0.cobertura()`, nunca un conteo guardado en el libro
-de conteos.** Esa decisión está tomada en
+**La línea base es `paginas_redactadas.cobertura()`, nunca un conteo guardado
+en el libro de conteos.** Esa decisión está tomada en
 `.superpowers/sdd/unidad-3-conteos/PLAN.md` y aquí no se rediscute, pero
-conviene tener delante por qué, porque el atajo es tentador: si la
-comparación fuera contra el último conteo que este mismo barrido anotó,
-un día cuya sonda funcionó pero cuyo re-paginado se cayó a mitad volvería
-a sondear el mismo número, coincidiría consigo mismo y quedaría "sin
-cambios" para siempre sobre un agujero. Preguntarle a la tabla lo que de
-verdad tiene es lo que hace que ese día se cure solo.
+conviene tener delante por qué, porque el atajo es tentador: si la comparación
+fuera contra el último conteo que este mismo barrido anotó, un día cuya sonda
+funcionó pero cuyo re-paginado se cayó a mitad volvería a sondear el mismo
+número, coincidiría consigo mismo y quedaría "sin cambios" para siempre sobre
+un agujero. Preguntarle a la tabla lo que de verdad tiene es lo que hace que
+ese día se cure solo.
 
 El libro de conteos (`db.conteos`) no es entonces la línea base, sino la
 constancia: qué se sondeó, cuándo, y qué se hizo al respecto -- lo único
@@ -74,7 +74,7 @@ import httpx
 import psycopg
 from psycopg import sql
 
-from boe_agent.db import conteos, l0
+from boe_agent.db import conteos, paginas_redactadas
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import (
     DIRECTORIO_POR_DEFECTO,
@@ -82,9 +82,9 @@ from boe_agent.db.migraciones import (
     aplicar,
     exigir_tablas,
 )
-from boe_agent.errores import ErrorIngesta
+from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
-from boe_agent.http import Cliente, RespuestaInvalida
+from boe_agent.red.http import Cliente, RespuestaInvalida
 
 #: Lo que un día puede lanzar sin que eso tumbe el barrido: se anota como
 #: fallo, se sigue con el día siguiente y el resumen lo cuenta.
@@ -119,12 +119,16 @@ _FALLOS_DE_UN_DIA = (ErrorIngesta, httpx.TransportError)
 #:   se hashearon. De eso depende poder re-parsear L0 sin red; seguir barriendo
 #:   es seguir escribiendo filas que nadie podrá volver a leer.
 #:
-#: Que estén aquí y no en `l0` fuera de `ErrorIngesta` es deliberado: son fallos
+#: Que estén aquí y no en `paginas_redactadas` fuera de `ErrorIngesta` es
+#: deliberado: son fallos
 #: esperados *de ingesta* para quien los lanza, y bugs para quien orquesta.
-_BUGS_QUE_NO_SE_ANOTAN = (l0.PersonaFisicaEnL0, l0.ContenidoAlterado)
+_BUGS_QUE_NO_SE_ANOTAN = (
+    paginas_redactadas.PersonaFisicaEnL0,
+    paginas_redactadas.ContenidoAlterado,
+)
 
-#: Nombre del contador del resumen para cada `accion` del libro.
-#: Explícito, como `l0._CONTADOR`: una acción nueva tiene que romper aquí
+#: Nombre del contador del resumen para cada `accion` del libro. Explícito,
+#: como `paginas_redactadas._CONTADOR`: una acción nueva tiene que romper aquí
 #: en vez de dejar de contarse en silencio.
 _CONTADOR = {
     conteos.ACCION_INGERIDA: "ingeridas",
@@ -226,9 +230,10 @@ def _sondear(cliente: Cliente, dia: date) -> int:
 def _hay_observaciones(conn: psycopg.Connection, *, ventana: str) -> bool:
     """¿Tiene L0 alguna observación de `ventana`, cuadre o no?
 
-    Delega en `l0.tiene_observaciones`, donde vive el conocimiento de la tabla:
-    esta función llevaba su propia consulta contra el nombre de la tabla de otro
-    módulo, y C1 la convirtió en una guarda de carga.
+    Delega en `paginas_redactadas.tiene_observaciones`, donde vive el
+    conocimiento de la tabla: esta función llevaba su propia consulta contra el
+    nombre de la tabla de otro módulo, y C1 la convirtió en una guarda de
+    carga.
 
     El barrido la necesita para dos decisiones distintas:
 
@@ -238,10 +243,10 @@ def _hay_observaciones(conn: psycopg.Connection, *, ventana: str) -> bool:
        visto") acierta casi siempre y falla con un día ya traído con otro
        `pageSize`.
     2. Si un `totalElements: 0` es un hecho o una contradicción."""
-    return l0.tiene_observaciones(
+    return paginas_redactadas.tiene_observaciones(
         conn,
         ventana=ventana,
-        fuente=l0.FUENTE_BDNS,
+        fuente=paginas_redactadas.FUENTE_BDNS,
         endpoint=bdns.ENDPOINT_CONCESIONES,
     )
 
@@ -319,8 +324,8 @@ def _barrer_dia(
         # fallo silenciosos de la API. Desde aquí no se distinguen y las dos
         # piden mirada humana: `fallo`, para que cuente en el parte y el CLI
         # salga distinto de cero. Llamarlo `vacia` era informar de normalidad
-        # mientras `l0.cobertura` seguía publicando la cifra vieja: el crítico
-        # C1, y la forma exacta del defecto de la casa.
+        # mientras `paginas_redactadas.cobertura` seguía publicando la cifra
+        # vieja: el crítico C1, y la forma exacta del defecto de la casa.
         #
         # No se re-pagina en ninguno de los dos casos: traer un día que la
         # fuente declara vacío sólo puede volver a lanzar `VentanaVacia`. El día
@@ -375,13 +380,14 @@ def _resolver_dia(
     fallo que corresponda."""
     ventana = dia.isoformat()
     try:
-        almacenada = l0.cobertura(conn, ventana=ventana)
-    except l0.CoberturaIrreconciliable:
+        almacenada = paginas_redactadas.cobertura(conn, ventana=ventana)
+    except paginas_redactadas.CoberturaIrreconciliable:
         # El rollback no descarta nada de nadie: `barrer` exige la conexión sin
         # transacción en curso, el día anterior cerró con `commit` y de éste no
         # se ha escrito nada. Esa precondición es lo que lo hace seguro -- sin
         # ella estaría tirando el trabajo pendiente del llamante, que es el
-        # defecto por el que `l0.cobertura` tuvo que quitar el suyo.
+        # defecto por el que `paginas_redactadas.cobertura` tuvo que quitar el
+        # suyo.
         #
         # Y hace falta: es el único sitio del barrido donde se sigue usando la
         # conexión tras tragarse una excepción. Si la negativa hubiera venido de
@@ -400,10 +406,10 @@ def _resolver_dia(
         if _hay_observaciones(conn, ventana=ventana)
         else conteos.ACCION_INGERIDA
     )
-    resumen = l0.ingerir_dia(conn, cliente, dia, page_size=page_size)
+    resumen = paginas_redactadas.ingerir_dia(conn, cliente, dia, page_size=page_size)
     # Si esto lanza, el día se anota como fallo: se re-paginó una vez y
     # sigue sin poder declarar cobertura.
-    l0.cobertura(conn, ventana=ventana)
+    paginas_redactadas.cobertura(conn, ventana=ventana)
     return ResultadoDia(ventana, accion, resumen["total_elements"], None)
 
 
@@ -426,7 +432,7 @@ _ACCIONES_QUE_AFIRMAN_COBERTURA = frozenset(
 #:
 #: Derivadas de quien es dueño de cada tabla, no escritas a mano: dos
 #: copias de un nombre de tabla divergen el día que una de ellas cambia.
-TABLAS_DE_COMPLETITUD = (conteos.TABLA, l0.TABLA)
+TABLAS_DE_COMPLETITUD = (conteos.TABLA, paginas_redactadas.TABLA)
 
 
 def _tramos(ventanas: list[str]) -> list[tuple[str, str]]:
@@ -455,7 +461,7 @@ def completitud_del_rango(
     *,
     desde: date,
     hasta: date,
-    fuente: str = l0.FUENTE_BDNS,
+    fuente: str = paginas_redactadas.FUENTE_BDNS,
     endpoint: str = bdns.ENDPOINT_CONCESIONES,
 ) -> dict:
     """En qué estado está cada día de `[desde, hasta]`, sin ambigüedad y
@@ -471,26 +477,24 @@ def completitud_del_rango(
     Cinco estados, y son una **partición** del calendario -- suman
     exactamente `dias_pedidos`, comprobado en la propia función:
 
-    - `cubiertos`: el libro dice que el día se trajo (`ingerida`,
-      `repaginada` o `sin_cambios`) **y L0 puede declarar su cobertura**.
-    - `vacios`: el libro dice `vacia`. Un día que la fuente declara sin
-      registros es un hecho comprobado, no un agujero, y esta fila es el
-      único sitio del sistema donde puede constar.
-    - `fallidos`: el libro dice `fallo`.
-    - `nunca_intentados`: **el día no tiene ninguna fila en el libro**. Es
-      el modo de fallo dominante a 365 días y el que no tenía forma de
-      salir a la luz.
-    - `sin_respaldo_en_l0`: el libro AFIRMA que el día se trajo y
-      `l0.cobertura` se niega a declararlo. Son dos afirmaciones que no
-      pueden ser las dos ciertas, y creerse la del libro es publicar
-      cobertura sobre un agujero.
+    - `cubiertos`: el libro dice que el día se trajo (`ingerida`, `repaginada`
+      o `sin_cambios`) **y L0 puede declarar su cobertura**. - `vacios`: el
+      libro dice `vacia`. Un día que la fuente declara sin registros es un
+      hecho comprobado, no un agujero, y esta fila es el único sitio del
+      sistema donde puede constar. - `fallidos`: el libro dice `fallo`. -
+      `nunca_intentados`: **el día no tiene ninguna fila en el libro**. Es el
+      modo de fallo dominante a 365 días y el que no tenía forma de salir a la
+      luz. - `sin_respaldo_en_l0`: el libro AFIRMA que el día se trajo y
+      `paginas_redactadas.cobertura` se niega a declararlo. Son dos
+      afirmaciones que no pueden ser las dos ciertas, y creerse la del libro es
+      publicar cobertura sobre un agujero.
 
     **Por qué la quinta rama existe.** "Cubierto" es *hay observación **y L0 la
     sostiene***; fundir dentro de "cubierto" el caso en que L0 no la sostiene
     sería construir una consulta que se cree el libro porque el libro es lo que
-    está leyendo. Por eso a los días que el libro da por traídos se les pregunta
-    a L0 uno a uno con `l0.cobertura` -- la misma línea base que usa
-    `_barrer_dia`, nunca un conteo copiado.
+    está leyendo. Por eso a los días que el libro da por traídos se les
+    pregunta a L0 uno a uno con `paginas_redactadas.cobertura` -- la misma
+    línea base que usa `_barrer_dia`, nunca un conteo copiado.
 
     **A `vacia` no se le pregunta a L0, y la asimetría es deliberada**: el único
     escritor de `ACCION_VACIA` es `_barrer_dia`, que ya se niega a escribirlo
@@ -527,9 +531,10 @@ def completitud_del_rango(
     permite expresamente la consulta de rango. Esto además **no le pide nada a
     la fuente**: preguntar por el año entero cuesta cero peticiones.
 
-    **La transacción es del llamante** (restricción 9): lee y no cierra nada,
-    igual que `l0.cobertura`, de quien hereda la deuda. Quien la llame fuera de
-    `barrer` tiene que cerrar la transacción de lectura que deja abierta."""
+    **La transacción es del llamante** (restricción 9): lee y no cierra
+    nada, igual que `paginas_redactadas.cobertura`, de quien hereda la
+    deuda. Quien la llame fuera de `barrer` tiene que cerrar la transacción
+    de lectura que deja abierta."""
     dias = dias_del_rango(desde, hasta)
     ventanas = [dia.isoformat() for dia in dias]
     reparto = conteos.reparto_del_rango(
@@ -552,8 +557,10 @@ def completitud_del_rango(
             fallidas.append(ventana)
         elif accion in _ACCIONES_QUE_AFIRMAN_COBERTURA:
             try:
-                l0.cobertura(conn, ventana=ventana, fuente=fuente, endpoint=endpoint)
-            except l0.CoberturaIrreconciliable:
+                paginas_redactadas.cobertura(
+                    conn, ventana=ventana, fuente=fuente, endpoint=endpoint
+                )
+            except paginas_redactadas.CoberturaIrreconciliable:
                 sin_respaldo.append(ventana)
             else:
                 cubiertas.append(ventana)
@@ -726,7 +733,7 @@ def barrer(
     *,
     desde: date,
     hasta: date,
-    page_size: int = l0.PAGE_SIZE_POR_DEFECTO,
+    page_size: int = paginas_redactadas.PAGE_SIZE_POR_DEFECTO,
     al_completar: Callable[[ResultadoDia], None] | None = None,
 ) -> dict:
     """Barre `[desde, hasta]` día a día y devuelve el resumen.
@@ -763,9 +770,9 @@ def barrer(
     `04-sync.md` permitiría concurrencia 2-4; sería complejidad para nada.
 
     `al_completar(resultado)`, si se pasa, se llama según cada día se confirma
-    --misma razón que `l0.ingerir_dia(al_completar=)`--, porque lo anotado antes
-    de un fallo es estado real y un informe emitido sólo al devolver se lo
-    lleva por delante la excepción.
+    --misma razón que `paginas_redactadas.ingerir_dia(al_completar=)`--, porque
+    lo anotado antes de un fallo es estado real y un informe emitido sólo al
+    devolver se lo lleva por delante la excepción.
 
     **Un día que falla no tumba el barrido** pero tampoco desaparece: se anota
     como `fallo` con su motivo, cuenta en `fallos` y `ventanas_con_fallo`, y el
@@ -855,8 +862,9 @@ def barrer(
     # una cifra que se comprueba a sí misma no comprueba nada.
     resumen["completitud"] = completitud_del_rango(conn, desde=desde, hasta=hasta)
     # La lectura de completitud deja una transacción abierta (es del llamante,
-    # y ni `reparto_del_rango` ni `l0.cobertura` la cierran). `barrer` sí es
-    # dueña de la suya y devuelve la conexión como la exige a la entrada.
+    # y ni `reparto_del_rango` ni `paginas_redactadas.cobertura` la cierran).
+    # `barrer` sí es dueña de la suya y devuelve la conexión como la exige a la
+    # entrada.
     conn.rollback()
     return resumen
 
@@ -916,7 +924,7 @@ def _main() -> None:
 
     **Y un segundo modo, `--completitud`, que no barre nada**:
 
-        python -m boe_agent.barrido --completitud 2025-01-01 2025-12-31
+        python -m boe_agent.comandos.barrido --completitud 2025-01-01 2025-12-31
 
     **Ese modo es de sólo lectura, y eso incluye no aplicar migraciones**
     (candidato #44). `aplicar` estaba **antes** del `if`, así que preguntar por
@@ -944,8 +952,9 @@ def _main() -> None:
     modo_completitud = len(sys.argv) == 4 and sys.argv[1] == "--completitud"
     if not modo_completitud and len(sys.argv) != 3:
         raise SystemExit(
-            "uso: python -m boe_agent.barrido AAAA-MM-DD AAAA-MM-DD\n"
-            "     python -m boe_agent.barrido --completitud AAAA-MM-DD AAAA-MM-DD"
+            "uso: python -m boe_agent.comandos.barrido AAAA-MM-DD AAAA-MM-DD\n"
+            "     python -m boe_agent.comandos.barrido --completitud "
+            "AAAA-MM-DD AAAA-MM-DD"
         )
     desde = date.fromisoformat(sys.argv[-2])
     hasta = date.fromisoformat(sys.argv[-1])

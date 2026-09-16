@@ -23,7 +23,7 @@ import pytest
 
 from migracion_texto import sin_comentarios
 
-from boe_agent.errores import ErrorIngesta
+from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes.bdns import es_persona_fisica
 from boe_agent.parseo.concesiones import (
     INVARIANTE_CAMPO_AUSENTE,
@@ -380,7 +380,7 @@ class TestPersonaFisica:
 
 class TestBeneficiarioConAsteriscoNoInicial:
     """Ronda de revisión posterior a la limpieza de integración: el
-    Critical C-1 que abrió la revisión del almacén (`db/l1.py`), en
+    Critical C-1 que abrió la revisión del almacén (`db/concesiones_versionadas.py`), en
     paralelo. `es_persona_fisica` (`fuentes/bdns.py`) sólo mira el
     PREFIJO -- `beneficiario.strip().startswith("*")` --, pero
     `concesion_beneficiario_no_enmascarado` rechaza un asterisco en
@@ -1768,12 +1768,13 @@ class TestFilaHashCubreTodosLosValoresNormalizados:
 
     def test_el_payload_de_fila_hash_lleva_exactamente_los_valores_normalizados(self, monkeypatch):
         # Unidad 4, limpieza de integración: `serializar_canonico` se movió
-        # de `boe_agent.db.l0` a `boe_agent.dominio.canonico`, y `parsear` llama a
+        # de `boe_agent.db.paginas_redactadas` a `boe_agent.dominio.canonico`, y `parsear` llama a
         # `canonico.serializar_canonico` (cualificado, no importado por
         # nombre) -- ver `parseo/concesiones.py`. El espía tiene que
-        # apuntar a donde vive la función *ahora*: espiar `l0` seguiría
+        # apuntar a donde vive la función *ahora*: espiar
+        # `paginas_redactadas` seguiría
         # importando sin fallar, pero dejaría de ver ninguna llamada,
-        # porque `parsear` ya no pasa por `l0` en absoluto.
+        # porque `parsear` ya no pasa por `paginas_redactadas` en absoluto.
         from boe_agent.dominio import canonico
 
         serializar_real = canonico.serializar_canonico
@@ -2025,7 +2026,7 @@ class TestValoresAnidadosNoEnumerablesPorElEscaneo:
     va a fallar, y predecir exige enumerar -- exactamente la técnica que
     esta unidad ya ha demostrado, varias veces, que no se puede hacer
     completa (contype='c', los cinco tipos de restricción, el 21 en vez
-    de 20...). El espejo del almacén (`db/l1.py`) resolvió el mismo
+    de 20...). El espejo del almacén (`db/concesiones_versionadas.py`) resolvió el mismo
     problema con DOS capas: el espejo nombrado -- rápido, con buen
     diagnóstico, para lo que sí se puede enumerar -- y un fondo de red
     por debajo que atrapa la CLASE entera (`except DataError`) para lo
@@ -2125,19 +2126,19 @@ class TestPurezaEstructural:
     ninguna guarda que la comprobara -- y por eso el docstring del módulo
     pudo afirmar "no importa httpx" durante toda la ronda de arreglo 1 sin
     que nada lo contradijese, cuando en realidad era falso (medido
-    entonces: importaba `httpx`, `boe_agent.http` y `psycopg` de forma
+    entonces: importaba `httpx`, `boe_agent.red.http` y `psycopg` de forma
     transitiva, vía `es_persona_fisica` de `bdns` y
-    `l0.serializar_canonico`/`hash_canonico`).
+    `paginas_redactadas.serializar_canonico`/`hash_canonico`).
 
     **Primera fuga cerrada en la limpieza de integración de la unidad 4.**
-    `serializar_canonico`/`hash_canonico` se movieron de `boe_agent.db.l0`
+    `serializar_canonico`/`hash_canonico` se movieron de `boe_agent.db.paginas_redactadas`
     (que arrastra `psycopg`) a `boe_agent.dominio.canonico` (sin dependencias
     fuera de la librería estándar). Desde entonces y hasta la
     consolidación del predicado de la máscara, este test seguía marcado
-    `xfail(strict=True)`: `httpx`/`boe_agent.http` seguían cargando de
+    `xfail(strict=True)`: `httpx`/`boe_agent.red.http` seguían cargando de
     forma transitiva, porque `from boe_agent.fuentes.bdns import
     es_persona_fisica` arrastraba `fuentes/bdns.py`, que hace `from
-    boe_agent.http import Cliente, RespuestaInvalida`.
+    boe_agent.red.http import Cliente, RespuestaInvalida`.
 
     **Segunda fuga cerrada en la consolidación del predicado de la
     máscara.** La única razón por la que este módulo necesitaba
@@ -2163,7 +2164,7 @@ class TestPurezaEstructural:
             "import sys\n"
             "import boe_agent.parseo.concesiones\n"
             "prohibidos = sorted(\n"
-            "    m for m in ('httpx', 'boe_agent.http', 'psycopg') if m in sys.modules\n"
+            "    m for m in ('httpx', 'boe_agent.red.http', 'psycopg') if m in sys.modules\n"
             ")\n"
             "print(','.join(prohibidos))\n"
         )

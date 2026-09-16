@@ -27,7 +27,7 @@ from boe_agent.db.taxonomias import (
 )
 from boe_agent.fuentes import bdns
 from boe_agent.fuentes.bdns import aplanar_regiones
-from boe_agent.http import Cliente, RespuestaInvalida
+from boe_agent.red.http import Cliente, RespuestaInvalida
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 

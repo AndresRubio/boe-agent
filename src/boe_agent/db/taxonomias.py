@@ -14,11 +14,9 @@ import json
 import psycopg
 from psycopg import sql
 
-from boe_agent.db.conexion import conectar
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
-from boe_agent.errores import ErrorIngesta
+from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
-from boe_agent.http import Cliente
+from boe_agent.red.http import Cliente
 
 #: Se guarda junto a cada fila cargada para poder saber, en retrospectiva,
 #: qué versión de esta lógica produjo esa fila.
@@ -500,28 +498,3 @@ def cargar_todas(
         if al_completar is not None:
             al_completar(nombre, contadores)
     return resultados
-
-
-def _main() -> None:
-    """Punto de entrada: aplica migraciones pendientes y carga las 8
-    taxonomías contra la base configurada en BOE_AGENT_DSN. Un script, no
-    un CLI: sin argparse, sin opciones."""
-    conn = conectar()
-    try:
-        aplicar(conn, DIRECTORIO_POR_DEFECTO)
-        with Cliente() as cliente:
-            # Se informa de cada tabla según termina: si la quinta falla, las
-            # cuatro anteriores son estado real y duradero. Con el bucle de
-            # impresión al final, la excepción atravesaba el `finally` y el
-            # operador no se enteraba de ninguna.
-            cargar_todas(
-                conn,
-                cliente,
-                al_completar=lambda tabla, contadores: print(f"{tabla}: {contadores}"),
-            )
-    finally:
-        conn.close()
-
-
-if __name__ == "__main__":
-    _main()

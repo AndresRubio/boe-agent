@@ -119,7 +119,7 @@ real contract awards — `Supeim, S.L.` is a limited company carrying the masked
 
 **That N no longer needs estimating: the whole day has been paginated and counted**
 (unit 6 task 6, 2026-09-14). 2025-12-01 was swept end to end — 215 pages at
-`pageSize=10000`, 2,147,632 records received — and `l0.cobertura` balanced it:
+`pageSize=10000`, 2,147,632 records received — and `paginas_redactadas.cobertura` balanced it:
 
 | 2025-12-01, measured end to end | |
 |---|---|

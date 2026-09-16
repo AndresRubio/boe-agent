@@ -11,7 +11,7 @@ Este módulo **no parsea nada**. Recibe `Concesion` ya normalizadas
 (`boe_agent.parseo.concesiones.parsear`) y decide qué hacer con cada una
 frente a lo que la tabla ya sostiene. Quién las parsea, de dónde salen los
 registros crudos y en qué orden se recorre una ventana es la unidad 4,
-tarea 5 (`boe_agent.proyeccion`).
+tarea 5 (`boe_agent.comandos.proyeccion`).
 
 ## La decisión portante: dos hashes, no uno
 
@@ -25,11 +25,12 @@ parser -- así que la detección de cambios mira las dos:
 
 Sin cambios si y sólo si los **dos** coinciden. Si la comparación mirase sólo
 `content_hash`, un arreglo del parser --que es el motivo por el que existe la
-capa cruda-- no produciría ninguna escritura: la fuente no se ha movido, el hash
-coincide, y la fila mal parseada se queda en disco mientras el replay informa
-"sin cambios". El arreglo se habría desplegado sin arreglar nada y todas las
-guardas dirían que todo está bien. Es la variante exacta que la unidad 3 pagó
-con `total_elements` fuera de la comparación de `l0.guardar_pagina`.
+capa cruda-- no produciría ninguna escritura: la fuente no se ha movido, el
+hash coincide, y la fila mal parseada se queda en disco mientras el replay
+informa "sin cambios". El arreglo se habría desplegado sin arreglar nada y
+todas las guardas dirían que todo está bien. Es la variante exacta que la
+unidad 3 pagó con `total_elements` fuera de la comparación de
+`paginas_redactadas.guardar_pagina`.
 
 Por eso `corregida` y `reparseada` son dos estados distintos y no uno: sin
 la distinción, el historial de versiones no podría separar una corrección
@@ -43,12 +44,12 @@ sigue siendo verdad quién los produjo primero.
 
 ## La transacción es del llamante
 
-Como `l0.cobertura`, `l0.leer_ventana` y todo `conteos.py`: ninguna
-función de este módulo hace `commit` ni `rollback`, ni siquiera cuando
-lanza. La proyección de una ventana es atómica *para quien la conduce*
-(tarea 5: un `commit` al final, `rollback` si algo sube), y una función de
-aquí que cerrara la transacción por su cuenta se llevaría por delante las
-filas de cuarentena que se escribieron antes en esa misma ventana.
+Como `paginas_redactadas.cobertura`, `paginas_redactadas.leer_ventana` y todo
+`conteos.py`: ninguna función de este módulo hace `commit` ni `rollback`, ni
+siquiera cuando lanza. La proyección de una ventana es atómica *para quien la
+conduce* (tarea 5: un `commit` al final, `rollback` si algo sube), y una
+función de aquí que cerrara la transacción por su cuenta se llevaría por
+delante las filas de cuarentena que se escribieron antes en esa misma ventana.
 
 Consecuencia que hay que tener delante, la misma que documenta
 `conteos.registrar_observacion`: **si algo de aquí lanza después de haber
@@ -57,16 +58,16 @@ llamante haga `rollback()`**.
 
 ## Nada de red
 
-Ninguna función recibe un `Cliente` y el fichero no importa `boe_agent.http`.
-Lo que **sí** hay que decir: importar este módulo carga `psycopg` directamente
-(es un módulo de almacén) y `parseo.concesiones` de forma transitiva, para
-`Concesion` y `PARSER_VERSION`. Esa segunda importación arrastraba además
-`httpx` mientras `parseo/concesiones.py` reutilizaba `es_persona_fisica` de
-`fuentes.bdns`; ya no, desde que la definición de la máscara vive en
-`dominio/mascara.py` sin dependencias fuera de la librería estándar
-(`TestPurezaEstructural`, que ya no lleva `xfail`). La propiedad estructural que
-sí se sostiene aquí: no hay ningún `Cliente` en el ámbito de ninguna función,
-así que no hay nada a lo que llamar.
+Ninguna función recibe un `Cliente` y el fichero no importa
+`boe_agent.red.http`. Lo que **sí** hay que decir: importar este módulo carga
+`psycopg` directamente (es un módulo de almacén) y `parseo.concesiones` de
+forma transitiva, para `Concesion` y `PARSER_VERSION`. Esa segunda importación
+arrastraba además `httpx` mientras `parseo/concesiones.py` reutilizaba
+`es_persona_fisica` de `fuentes.bdns`; ya no, desde que la definición de la
+máscara vive en `dominio/mascara.py` sin dependencias fuera de la librería
+estándar (`TestPurezaEstructural`, que ya no lleva `xfail`). La propiedad
+estructural que sí se sostiene aquí: no hay ningún `Cliente` en el ámbito de
+ninguna función, así que no hay nada a lo que llamar.
 """
 
 from collections.abc import Callable, Collection
@@ -77,7 +78,7 @@ import psycopg
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
-from boe_agent.errores import ErrorIngesta
+from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.dominio.mascara import MASCARA, contiene_mascara, es_mascara_inicial
 from boe_agent.parseo.concesiones import (
     INVARIANTE_VALOR_FUERA_DE_RANGO,
@@ -86,21 +87,20 @@ from boe_agent.parseo.concesiones import (
     PersonaFisicaEnL1,
 )
 
-#: Las tablas se componen con `sql.Identifier`, igual que en `l0.py`,
-#: `conteos.py` y `taxonomias.py`.
+#: Las tablas se componen con `sql.Identifier`, igual que en
+#: `paginas_redactadas.py`, `conteos.py` y `taxonomias.py`.
 _TABLA_CONCESION = "concesion"
 _TABLA_CUARENTENA = "cuarentena"
 
-#: Las columnas que este módulo **escribe** en `concesion`, y su única
-#: fuente de verdad: los campos de `Concesion` en su propio orden, más las
-#: dos de linaje que el parser no produce. Nada de una segunda lista
-#: escrita a mano al lado -- es la lección de `l0._FilaVigenteConContenido`
-#: (revisión de la tarea 2, ronda 3): con dos listas, intercambiar dos
-#: nombres en una de ellas desincroniza la columna física del nombre que
-#: lleva puesto y ninguna otra guarda lo nota. Pedir `Concesion._fields` es
-#: literalmente pedir los campos que ese tipo declara, en su orden, y los
-#: valores salen de `tuple(concesion)`, que es ese mismo orden por
-#: construcción.
+#: Las columnas que este módulo **escribe** en `concesion`, y su única fuente
+#: de verdad: los campos de `Concesion` en su propio orden, más las dos de
+#: linaje que el parser no produce. Nada de una segunda lista escrita a mano al
+#: lado -- es la lección de `paginas_redactadas._FilaVigenteConContenido`
+#: (revisión de la tarea 2, ronda 3): con dos listas, intercambiar dos nombres
+#: en una de ellas desincroniza la columna física del nombre que lleva puesto y
+#: ninguna otra guarda lo nota. Pedir `Concesion._fields` es literalmente pedir
+#: los campos que ese tipo declara, en su orden, y los valores salen de
+#: `tuple(concesion)`, que es ese mismo orden por construcción.
 #:
 #: Las cuatro que faltan para las treinta de la tabla las pone la base:
 #: `version_id` (identity), `valid_from`/`ingested_at` (DEFAULT now()) y
@@ -173,9 +173,10 @@ UMBRAL_MERMA = 0.8
 #: (si el lote llega vacío) e `ids_cuarentenados`. Un día con menos de cinco
 #: concesiones no es donde vive el riesgo que motiva esto --el día de fixture
 #: trae 291, y el mayor día real recorrido entero trae **4.596** organizaciones
-#: de 2.199.126 registros recibidos (2025-11-03, vía `l0.cobertura`); esta cifra
-#: decía 134.226, que nunca fue una medición de L0 sino `total − finalidad=15`.
-#: Pero el hueco existe y no se disimula.
+#: de 2.199.126 registros recibidos (2025-11-03, vía
+#: `paginas_redactadas.cobertura`); esta cifra decía 134.226, que nunca fue una
+#: medición de L0 sino `total − finalidad=15`. Pero el hueco existe y no se
+#: disimula.
 MINIMO_PARA_JUZGAR_MERMA = 5
 
 ESTADO_NUEVA = "nueva"
@@ -185,9 +186,9 @@ ESTADO_REPARSEADA = "reparseada"
 ESTADO_LAPIDA = "lapida"
 
 #: Nombre del contador del reparto para cada estado. Explícito, como
-#: `l0._CONTADOR` y `barrido._CONTADOR`, y por el mismo motivo: con dos
-#: listas sueltas, un estado nuevo suma sobre una clave que nadie lee y el
-#: reparto informa de menos filas de las que se tocaron sin que nada falle.
+#: `paginas_redactadas._CONTADOR` y `barrido._CONTADOR`, y por el mismo motivo:
+#: con dos listas sueltas, un estado nuevo suma sobre una clave que nadie lee y
+#: el reparto informa de menos filas de las que se tocaron sin que nada falle.
 _CONTADOR = {
     ESTADO_NUEVA: "nuevas",
     ESTADO_SIN_CAMBIOS: "sin_cambios",
@@ -549,11 +550,11 @@ class VentanaAjena(ErrorIngesta):
     queda con lápida y se inserta un registro que no es de ella.
 
     Es una anomalía de la fuente y no un bug nuestro: BDNS descarta en silencio
-    los parámetros que no reconoce, y `l0.ingerir_dia` tiene su propia versión
-    de esta guarda un nivel más arriba (`FiltroDeFechaIgnorado`). Que exista
-    arriba no la hace redundante aquí: L1 se reproyecta desde L0 sin volver a
-    pasar por `ingerir_dia`, y una guarda que sólo corre en el camino que ya no
-    se recorre no es una guarda.
+    los parámetros que no reconoce, y `paginas_redactadas.ingerir_dia` tiene su
+    propia versión de esta guarda un nivel más arriba
+    (`FiltroDeFechaIgnorado`). Que exista arriba no la hace redundante aquí: L1
+    se reproyecta desde L0 sin volver a pasar por `ingerir_dia`, y una guarda
+    que sólo corre en el camino que ya no se recorre no es una guarda.
     """
 
 
@@ -619,24 +620,26 @@ class FilaIncoherente(ErrorIngesta):
     `concesion` o de `cuarentena`.
 
     **Esto describe un bug nuestro, y aun así se reetiqueta.** Es lo contrario
-    de lo que hace `l0.guardar_pagina` --allí se traducen las anomalías de la
-    fuente y los bugs suben en crudo-- y la inversión es deliberada: en L1 no
-    hay anomalías de la fuente que puedan violar una restricción, porque el
-    parser ya las convirtió en filas de cuarentena antes de llegar aquí (de ahí
-    que `RESTRICCIONES_DE_LA_FUENTE` esté vacío). Si esta clase envolviera ese
-    conjunto vacío sería una excepción que ningún camino puede lanzar nunca: la
-    guarda satisfecha con la propiedad incumplida, en forma de excepción. Lo que
-    aporta reetiquetar es diagnóstico: una `CheckViolation` desnuda dice el
-    nombre de la restricción y nada más; esto dice además qué ventana y qué fila.
+    de lo que hace `paginas_redactadas.guardar_pagina` --allí se traducen las
+    anomalías de la fuente y los bugs suben en crudo-- y la inversión es
+    deliberada: en L1 no hay anomalías de la fuente que puedan violar una
+    restricción, porque el parser ya las convirtió en filas de cuarentena antes
+    de llegar aquí (de ahí que `RESTRICCIONES_DE_LA_FUENTE` esté vacío). Si
+    esta clase envolviera ese conjunto vacío sería una excepción que ningún
+    camino puede lanzar nunca: la guarda satisfecha con la propiedad
+    incumplida, en forma de excepción. Lo que aporta reetiquetar es
+    diagnóstico: una `CheckViolation` desnuda dice el nombre de la restricción
+    y nada más; esto dice además qué ventana y qué fila.
 
-    **Que sea `ErrorIngesta` no la convierte en algo de lo que informar.** Mismo
-    caso que `l0.PersonaFisicaEnL0` y `l0.ContenidoAlterado`, que también
-    derivan de `ErrorIngesta` y que `barrido` lista en `_BUGS_QUE_NO_SE_ANOTAN`
-    para re-lanzarlas **antes** del `except` general: fallos esperados de
-    ingesta para quien las lanza, bugs para quien orquesta. Quien conduzca la
+    **Que sea `ErrorIngesta` no la convierte en algo de lo que informar.**
+    Mismo caso que `paginas_redactadas.PersonaFisicaEnL0` y
+    `paginas_redactadas.ContenidoAlterado`, que también derivan de
+    `ErrorIngesta` y que `barrido` lista en `_BUGS_QUE_NO_SE_ANOTAN` para
+    re-lanzarlas **antes** del `except` general: fallos esperados de ingesta
+    para quien las lanza, bugs para quien orquesta. Quien conduzca la
     proyección tiene que ponerla en su lista equivalente; si la anota y sigue,
-    habrá convertido una divergencia entre el parser y el esquema en una ventana
-    "procesada".
+    habrá convertido una divergencia entre el parser y el esquema en una
+    ventana "procesada".
 
     Una restricción **sin clasificar** sube en crudo, que es la dirección
     segura, y un test compara los dos conjuntos contra `pg_constraint` +
@@ -656,7 +659,7 @@ class FilaCuarentena(NamedTuple):
     `FilaCuarentena._fields`, uno a uno con `sql.Identifier`, en vez de con
     una cadena escrita a mano que podría desincronizarse del
     `NamedTuple` que la interpreta (la grieta que encontró la re-revisión
-    de la tarea 2 en `l0._recorte_vigente`).
+    de la tarea 2 en `paginas_redactadas._recorte_vigente`).
 
     Lleva las seis coordenadas de L0 porque son lo que permite recuperar el
     registro crudo sin haberlo copiado -- `cuarentena` guarda una
@@ -682,7 +685,7 @@ class FilaCuarentena(NamedTuple):
 
 def _exigir_transaccion(conn: psycopg.Connection, funcion: str) -> None:
     """Precondición común a todo lo que escribe aquí, igual que en
-    `l0.guardar_pagina`, `conteos.registrar_observacion` y
+    `paginas_redactadas.guardar_pagina`, `conteos.registrar_observacion` y
     `migraciones.aplicar`: sin `autocommit=False` no hay transacción que el
     llamante controle, y la atomicidad "una ventana, un commit" de la que
     depende la tarea 5 dejaría de existir sin que nada fallara."""
@@ -948,7 +951,8 @@ def _traducir(exc: psycopg.errors.IntegrityError, contexto: str) -> NoReturn:
             f"{contexto}: la restricción {nombre} ha rechazado un valor que "
             f"el espejo en Python de este módulo daba por escribible. Los "
             f"dos predicados han dejado de coincidir: ver "
-            f"RESTRICCIONES_ESPEJADAS_EN_PYTHON en boe_agent.db.l1. No "
+            f"RESTRICCIONES_ESPEJADAS_EN_PYTHON en "
+            f"boe_agent.db.concesiones_versionadas. No "
             f"afirma nada sobre si había o no una persona física; eso lo "
             f"decide el espejo, por la posición del asterisco, antes de "
             f"llegar a la base. {detalle}"
@@ -959,7 +963,7 @@ def _traducir(exc: psycopg.errors.IntegrityError, contexto: str) -> NoReturn:
             f"clasificada como algo que sólo puede saltar por un fallo de "
             f"este código o del parser que le da de comer, no por nada que "
             f"dijera la fuente: ver RESTRICCIONES_DE_ESTE_CODIGO en "
-            f"boe_agent.db.l1 para qué la protege. {detalle}"
+            f"boe_agent.db.concesiones_versionadas para qué la protege. {detalle}"
         ) from exc
     # Sin clasificar -- incluido cualquier `NOT NULL`, que no trae nombre
     # de restricción -- sube tal cual: ante la duda, que se vea.
@@ -1123,11 +1127,12 @@ def guardar_concesiones(
       cierre e inserción. La fuente no cambió; cambiamos nosotros.
 
     Y al final las **lápidas**: todo `id` con versión vigente cuya
-    `fecha_concesion` es la ventana y que no viene en `concesiones` se cierra con
-    `valid_to = now()`. Nunca un `DELETE`. Cuando se mueven los dos hashes manda
-    `corregida`, la afirmación más fuerte -- mismo criterio que
-    `l0.guardar_pagina`: decir `reparseada` de un registro que la fuente también
-    corrigió escondería la corrección detrás de un arreglo nuestro.
+    `fecha_concesion` es la ventana y que no viene en `concesiones` se cierra
+    con `valid_to = now()`. Nunca un `DELETE`. Cuando se mueven los dos hashes
+    manda `corregida`, la afirmación más fuerte -- mismo criterio que
+    `paginas_redactadas.guardar_pagina`: decir `reparseada` de un registro que
+    la fuente también corrigió escondería la corrección detrás de un arreglo
+    nuestro.
 
     **Cuatro guardas, y ninguna deja nada en la tabla**: `VentanaAjena` (un
     registro de otro día), `IdRepetido` (el mismo `id` dos veces en el lote),
@@ -1151,12 +1156,12 @@ def guardar_concesiones(
     la propiedad -- y `ingested_at` marca cuándo se observó este valor, no cuándo
     se volvió a mirar.
 
-    **Una sola consulta para todo el lote, no una por registro.** El predicado es
-    el mismo (`id = %s AND valid_to IS NULL`), pedido de una vez con
-    `id = ANY(...)`. Lo motiva que el mayor día real recorrido entero son
-    **4.596** supervivientes en 220 páginas (2025-11-03, vía `l0.cobertura`), y
-    un viaje de ida y vuelta por registro serían 4.596 de ellos. Los cierres y
-    las lápidas van en una sentencia cada uno, y los INSERT en un `executemany`.
+    **Una sola consulta para todo el lote, no una por registro.** El predicado es el
+    mismo (`id = %s AND valid_to IS NULL`), pedido de una vez con `id = ANY(...)`. Lo
+    motiva que el mayor día real recorrido entero son **4.596** supervivientes en 220
+    páginas (2025-11-03, vía `paginas_redactadas.cobertura`), y un viaje de ida y vuelta
+    por registro serían 4.596 de ellos. Los cierres y las lápidas van en una sentencia
+    cada uno, y los INSERT en un `executemany`.
 
     (Esta frase decía **134.226 supervivientes en 215 páginas** del 2025-12-01.
     Esa cifra nunca salió de L0: es `total − finalidad=15`, la suposición de que
@@ -1562,8 +1567,8 @@ def poner_en_cuarentena(
     **`page_size` hace falta** aunque no esté en la superficie que el brief
     describe: `cuarentena_l0_paginas_fk` referencia `l0_paginas_grano`, que
     desde `0005` son **seis** columnas, así que sin él la fila no tiene a qué
-    apuntar. Y `l0.leer_ventana` no lo devolvía, así que quien conduzca la
-    proyección tiene que sacarlo de otro sitio.
+    apuntar. Y `paginas_redactadas.leer_ventana` no lo devolvía, así que quien
+    conduzca la proyección tiene que sacarlo de otro sitio.
 
     **`detalle` y `parcial` se redactan si llevan el carácter de máscara o un
     `NUL`** (C-1 (b)). El caso real medido: el `detalle` que el parser construye
@@ -1787,12 +1792,13 @@ def vigentes(conn: psycopg.Connection, *, ventana: str) -> list[dict[str, Any]]:
     """Las versiones vigentes (`valid_to IS NULL`) de una ventana, en orden
     de `id`, como diccionarios con las treinta columnas de la tabla.
 
-    Es la vista que contesta "¿qué sostiene L1 ahora mismo para este día?"
-    -- la que un lote vacío creído habría dejado a cero. Devuelve `[]` para
-    una ventana que no se ha proyectado: igual que `l0.leer_ventana`, la
-    respuesta honesta de una ventana vacía es "nada", y que eso sea o no un
-    error lo decide quien llama (es `guardar_concesiones` quien tiene el
-    contexto para saberlo, y por eso la guarda de `LoteVacio` vive allí).
+    Es la vista que contesta "¿qué sostiene L1 ahora mismo para este día?" --
+    la que un lote vacío creído habría dejado a cero. Devuelve `[]` para una
+    ventana que no se ha proyectado: igual que
+    `paginas_redactadas.leer_ventana`, la respuesta honesta de una ventana
+    vacía es "nada", y que eso sea o no un error lo decide quien llama (es
+    `guardar_concesiones` quien tiene el contexto para saberlo, y por eso la
+    guarda de `LoteVacio` vive allí).
 
     La lista de columnas es `COLUMNAS_VERSION`, derivada de
     `Concesion._fields`, no escrita a mano: ver el comentario de esa

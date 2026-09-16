@@ -9,7 +9,7 @@ import time
 import httpx
 import pytest
 
-from boe_agent.http import (
+from boe_agent.red.http import (
     PAUSA_POR_DEFECTO,
     AusenciaEsperada,
     BloqueoWAF,
@@ -298,7 +298,7 @@ class TestReintentos:
         de espera_base, no la ausencia de reintentos."""
         llamadas = []
         monkeypatch.setattr(
-            "boe_agent.http.time.sleep", lambda segundos: llamadas.append(segundos)
+            "boe_agent.red.http.time.sleep", lambda segundos: llamadas.append(segundos)
         )
         intentos = {"n": 0}
 
@@ -323,7 +323,7 @@ class TestReintentos:
         lineal daría 1.5."""
         llamadas = []
         monkeypatch.setattr(
-            "boe_agent.http.time.sleep", lambda segundos: llamadas.append(segundos)
+            "boe_agent.red.http.time.sleep", lambda segundos: llamadas.append(segundos)
         )
         with cliente_con(
             lambda r: httpx.Response(200, content=PAGINA_WAF),
@@ -390,7 +390,7 @@ class TestElRitmoContraLaFuente:
         falte."""
         dormido = []
         monkeypatch.setattr(
-            "boe_agent.http.time.sleep", lambda segundos: dormido.append(segundos)
+            "boe_agent.red.http.time.sleep", lambda segundos: dormido.append(segundos)
         )
         with cliente_con(
             lambda r: httpx.Response(200, content=b"[]"), pausa=0.05
@@ -410,7 +410,7 @@ class TestElRitmoContraLaFuente:
         duplicarla."""
         dormido = []
         monkeypatch.setattr(
-            "boe_agent.http.time.sleep", lambda segundos: dormido.append(segundos)
+            "boe_agent.red.http.time.sleep", lambda segundos: dormido.append(segundos)
         )
 
         def handler(request):
@@ -430,7 +430,7 @@ class TestElRitmoContraLaFuente:
         recorrido de páginas, quedarían fuera."""
         dormido = []
         monkeypatch.setattr(
-            "boe_agent.http.time.sleep", lambda segundos: dormido.append(segundos)
+            "boe_agent.red.http.time.sleep", lambda segundos: dormido.append(segundos)
         )
         sobre = b'{"advertencia":"x","totalElements":7,"content":[]}'
         with cliente_con(lambda r: httpx.Response(200, content=sobre), pausa=0.05) as c:
@@ -445,7 +445,7 @@ class TestElRitmoContraLaFuente:
         porque el ritmo mide desde el comienzo de la petición anterior."""
         dormido = []
         monkeypatch.setattr(
-            "boe_agent.http.time.sleep", lambda segundos: dormido.append(segundos)
+            "boe_agent.red.http.time.sleep", lambda segundos: dormido.append(segundos)
         )
         intentos = {"n": 0}
 
@@ -502,7 +502,7 @@ class TestElRitmoLlegaAlCaminoDelAnio:
         assert {f for f, _ in encontradas} >= {
             "barrido.py",
             "conciliacion.py",
-            "l0.py",
+            "paginas_redactadas.py",
             "taxonomias.py",
         }
 

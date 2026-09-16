@@ -32,9 +32,9 @@ import servidor_concesiones
 from test_bdns import cliente_con
 from test_l0 import EspiaSQL
 
-from boe_agent import barrido
-from boe_agent.barrido import barrer, dias_del_rango
-from boe_agent.db import conteos, l0
+from boe_agent.comandos import barrido
+from boe_agent.comandos.barrido import barrer, dias_del_rango
+from boe_agent.db import conteos, paginas_redactadas
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.fuentes import bdns
 
@@ -214,7 +214,7 @@ def filas_l0(conn) -> list[dict]:
     una conexión con una transacción en curso, y `barrer` exige que no la
     haya: confirma una vez por día, así que arrastraría lo que hubiera
     pendiente. Es la misma disciplina que `migraciones.aplicar` y el
-    camino "sin cambios" de `l0.guardar_pagina`."""
+    camino "sin cambios" de `paginas_redactadas.guardar_pagina`."""
     with conn.cursor() as cur:
         cur.execute(
             f"SELECT {', '.join(_COLUMNAS_L0)} FROM l0_paginas "
@@ -246,7 +246,7 @@ def ingerir(conn, fuente: FuenteFalsa, dias, *, page_size=2) -> None:
     comprueban qué hace el barrido sobre lo ya ingerido."""
     with cliente_con(fuente.handler) as cliente:
         for dia in dias:
-            l0.ingerir_dia(conn, cliente, dia, page_size=page_size)
+            paginas_redactadas.ingerir_dia(conn, cliente, dia, page_size=page_size)
 
 
 class TestDiasDelRango:
@@ -308,7 +308,7 @@ class ConexionFalsa:
 
 class TestPrecondiciones:
     def test_una_conexion_en_autocommit_se_rechaza(self):
-        """Igual que `l0.guardar_pagina` y `conteos.registrar_observacion`:
+        """Igual que `paginas_redactadas.guardar_pagina` y `conteos.registrar_observacion`:
         el barrido confirma una vez por día, y con autocommit no hay
         transacción que controlar."""
         with pytest.raises(ValueError, match="autocommit"):
@@ -324,7 +324,7 @@ class TestPrecondiciones:
         y la deshace cuando un día falla. Recibir una con trabajo dentro
         significa confirmar o descartar lo que otro dejó a medias, y eso
         no se puede hacer en silencio -- es el defecto por el que
-        `l0.cobertura` tuvo que quitar su `rollback`, un piso más arriba.
+        `paginas_redactadas.cobertura` tuvo que quitar su `rollback`, un piso más arriba.
         Se rechaza en la puerta en vez de documentarlo y confiar."""
         with pytest.raises(ValueError, match="transacción"):
             barrer(
@@ -354,7 +354,7 @@ class TestVentanaSinCambios:
             barrer(conn, cliente, desde=ENERO_30, hasta=FEBRERO_2, page_size=2)
 
         # 1. Ninguna escritura en L0: ni el INSERT emitido...
-        assert [s for s in espia.de_tipo("INSERT") if l0.TABLA in s] == []
+        assert [s for s in espia.de_tipo("INSERT") if paginas_redactadas.TABLA in s] == []
         # ...ni las filas resultantes, `fetched_at` incluido.
         assert filas_l0(conn) == antes
         # 2. Una sonda por día y ni una sola página de datos.
@@ -421,7 +421,7 @@ class TestDiaNuevo:
         filas = filas_l0(conn)
         assert [f["ventana"] for f in filas] == ["2026-01-30"] * 3
         assert sum(f["registros"] for f in filas) == 5
-        assert l0.cobertura(conn, ventana="2026-01-30")["total_elements"] == 5
+        assert paginas_redactadas.cobertura(conn, ventana="2026-01-30")["total_elements"] == 5
 
     def test_el_libro_distingue_ingerida_de_sin_cambios(self, conn):
         with cliente_con(fuente_con([ENERO_30]).handler) as cliente:
@@ -471,7 +471,7 @@ class TestCambioDetectado:
         assert [f for f in despues if f["id"] in antes] == list(antes.values())
         # El día vuelve a cuadrar: el re-paginado no es un apunte en el
         # libro, es una curación comprobable contra L0.
-        assert l0.cobertura(conn, ventana="2026-02-01")["total_elements"] == 7
+        assert paginas_redactadas.cobertura(conn, ventana="2026-02-01")["total_elements"] == 7
 
         libro = {o["ventana"]: o for o in observaciones(conn)}
         assert libro["2026-02-01"]["accion"] == conteos.ACCION_REPAGINADA
@@ -486,7 +486,7 @@ class TestCambioDetectado:
         almacenado** -- no lo que dice la fuente -- y el barrido tiene que
         notarlo y no dar el día por bueno.
 
-        Es lo que hace falsificable que la línea base sea `l0.cobertura()`
+        Es lo que hace falsificable que la línea base sea `paginas_redactadas.cobertura()`
         y no un conteo copiado en el libro: contra un conteo copiado, este
         día coincidiría consigo mismo y quedaría "sin cambios" para
         siempre sobre una fila corrupta.
@@ -496,7 +496,7 @@ class TestCambioDetectado:
         el 6 corrupto deja de ser la última observación de esa página. Una
         pasada basta.
 
-        Hasta la corrección de `l0.guardar_pagina` (unidad 3) no era así:
+        Hasta la corrección de `paginas_redactadas.guardar_pagina` (unidad 3) no era así:
         la comparación miraba el contenido y los descartes, ninguno de los
         dos se había movido, y el total corrupto se quedaba donde estaba,
         de modo que el día se anotaba como fallo pasada tras pasada. La
@@ -545,13 +545,13 @@ class TestCambioDetectado:
         # La curación se comprueba contra L0, no contra el apunte del
         # libro: el día vuelve a poder declarar su cobertura, con el total
         # que declara la fuente y no con el corrupto.
-        assert l0.cobertura(conn, ventana="2026-01-31")["total_elements"] == 5
+        assert paginas_redactadas.cobertura(conn, ventana="2026-01-31")["total_elements"] == 5
 
     def test_un_dia_multipagina_que_crece_vuelve_a_cuadrar(self, conn):
         """**El defecto que esta tarea encontró, ya cerrado.** Un día que
         crece y ocupa más de una página se cura con un solo re-paginado.
 
-        Antes no: `l0.guardar_pagina` decidía si escribir comparando
+        Antes no: `paginas_redactadas.guardar_pagina` decidía si escribir comparando
         contenido y descartes, no el `total_elements` declarado, así que
         las páginas cuyo contenido no cambiaba conservaban el total viejo,
         `cobertura` veía dos totales conviviendo y el día no cuadraba por
@@ -584,7 +584,7 @@ class TestCambioDetectado:
         assert libro["2026-02-01"]["error_accion"] is None
         assert resumen["fallos"] == 0
         assert resumen["ventanas_con_fallo"] == []
-        assert l0.cobertura(conn, ventana="2026-02-01") == {
+        assert paginas_redactadas.cobertura(conn, ventana="2026-02-01") == {
             "paginas": 4,
             "page_size": 2,
             "total_elements": 7,
@@ -641,8 +641,8 @@ class TestCambioDetectado:
         assert "totalElements distintos" in libro["2026-02-01"]["error_accion"]
         assert resumen["fallos"] == 1
         assert resumen["ventanas_con_fallo"] == ["2026-02-01"]
-        with pytest.raises(l0.CoberturaIrreconciliable):
-            l0.cobertura(conn, ventana="2026-02-01")
+        with pytest.raises(paginas_redactadas.CoberturaIrreconciliable):
+            paginas_redactadas.cobertura(conn, ventana="2026-02-01")
 
 
 @pytest.mark.db
@@ -733,7 +733,7 @@ class TestSondaQueFalla:
         contradicción: no contaba en `fallos`, el CLI salía con 0, y el
         día quedaba además marcado como **verificado** para el re-barrido
         periódico (`conteos._ACCIONES_QUE_VERIFICAN` incluye `vacia`),
-        mientras `l0.cobertura` seguía publicando la cifra vieja con todo
+        mientras `paginas_redactadas.cobertura` seguía publicando la cifra vieja con todo
         aplomo. La guarda -- el parte de fallos -- se cumplía mientras la
         propiedad que protege se incumplía.
 
@@ -816,7 +816,7 @@ class TestSondaQueFalla:
         Se simula con una consulta que revienta dentro de `cobertura` y
         se envuelve en el error de dominio que esa función declara, que
         es la forma que tendría el caso real."""
-        original = l0.cobertura
+        original = paginas_redactadas.cobertura
 
         def cobertura_que_aborta(conn_, *, ventana, **kwargs):
             if ventana == "2026-01-31":
@@ -824,12 +824,12 @@ class TestSondaQueFalla:
                     with conn_.cursor() as cur:
                         cur.execute("SELECT 1 / 0")
                 except psycopg.errors.DivisionByZero as exc:
-                    raise l0.CoberturaIrreconciliable(
+                    raise paginas_redactadas.CoberturaIrreconciliable(
                         "la consulta de cobertura no pudo terminar"
                     ) from exc
             return original(conn_, ventana=ventana, **kwargs)
 
-        monkeypatch.setattr(l0, "cobertura", cobertura_que_aborta)
+        monkeypatch.setattr(paginas_redactadas, "cobertura", cobertura_que_aborta)
 
         fuente = fuente_con(CUATRO_DIAS)
         with cliente_con(fuente.handler) as cliente:
@@ -874,7 +874,7 @@ class TestSondaQueFalla:
         assert [f["pagina"] for f in filas_l0(conn) if f["ventana"] == "2026-01-31"] == [0]
         # Y los días de después del roto están ingeridos del todo.
         assert libro["2026-02-02"]["accion"] == conteos.ACCION_INGERIDA
-        assert l0.cobertura(conn, ventana="2026-02-02")["total_elements"] == 5
+        assert paginas_redactadas.cobertura(conn, ventana="2026-02-02")["total_elements"] == 5
         assert resumen["fallos"] == 1
         assert resumen["dias"] == 4
 
@@ -926,7 +926,7 @@ class TestProgreso:
 @pytest.mark.db
 class TestCLI:
     """El punto de entrada. Un script, no un CLI, igual que
-    `l0._main`: el rango se pasa como dos fechas ISO."""
+    `paginas_redactadas._main`: el rango se pasa como dos fechas ISO."""
 
     def test_sale_con_codigo_no_cero_cuando_algun_dia_falla(
         self, conn, monkeypatch, capsys
@@ -1015,7 +1015,7 @@ _CONTADOR_ESPERADO = {
 class TestContadoresDelResumen:
     """El parte que lee una persona. El libro puede quedar perfecto y el
     resumen mentir: es la misma clase de cosa contra la que avisa el
-    docstring de `l0.guardar_pagina` ("un dict de contadores de aspecto
+    docstring de `paginas_redactadas.guardar_pagina` ("un dict de contadores de aspecto
     saludable sobre otra realidad"), un nivel más arriba."""
 
     def test_cada_accion_del_libro_tiene_su_contador(self):
@@ -1096,7 +1096,8 @@ class TestBugsQueNoSeTragan:
     sigue". Hay fallos que son `ErrorIngesta` por herencia pero describen
     un bug **nuestro**, y tragárselos convierte el barrido en una máquina
     de reintentar un programa roto 1.716 veces contra una API pública
-    detrás de un WAF. Es el mismo razonamiento que `l0` ya dejó escrito en
+    detrás de un WAF. Es el mismo razonamiento que `paginas_redactadas` ya
+    dejó escrito en
     `_CHECKS_DE_ESTE_CODIGO` ("convertir un bug en un fallo esperado es
     una guarda que se cumple mientras la propiedad que protege -- que los
     bugs salgan a la luz -- se incumple"), aplicado a la puerta de
@@ -1128,7 +1129,7 @@ class TestBugsQueNoSeTragan:
         )
 
         with cliente_con(fuente.handler) as cliente:
-            with pytest.raises(l0.PersonaFisicaEnL0):
+            with pytest.raises(paginas_redactadas.PersonaFisicaEnL0):
                 barrer(conn, cliente, desde=ENERO_30, hasta=ENERO_31, page_size=10)
 
         # El barrido se para en el día roto: no hay fila de fallo que lo
@@ -1143,16 +1144,16 @@ class TestBugsQueNoSeTragan:
         red. Su docstring nombra "nuestra propia función de hash rota"
         como una de las causas; eso es lo que se simula."""
         contador = iter(range(1000))
-        original = l0.hash_canonico
+        original = paginas_redactadas.hash_canonico
         monkeypatch.setattr(
-            l0,
+            paginas_redactadas,
             "hash_canonico",
             lambda canonico: original(f"{canonico}{next(contador)}"),
         )
         fuente = fuente_con([ENERO_30, ENERO_31])
 
         with cliente_con(fuente.handler) as cliente:
-            with pytest.raises(l0.ContenidoAlterado):
+            with pytest.raises(paginas_redactadas.ContenidoAlterado):
                 barrer(conn, cliente, desde=ENERO_30, hasta=ENERO_31, page_size=10)
 
         assert observaciones(conn) == []

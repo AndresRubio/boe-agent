@@ -1,6 +1,6 @@
 Feature: Quarantined records reprocess from L0 with no network calls
   IMPLEMENTATION-ORDER.md §4's second done-criterion: "quarantined records
-  reprocess from L0 with no network calls". 'boe_agent.proyeccion' is the
+  reprocess from L0 with no network calls". 'boe_agent.comandos.proyeccion' is the
   conductor that demonstrates it, and the property is structural, not a
   fact about one run: no function in the module takes a 'Cliente', and the
   module itself cannot import one -- reprocessing a taxonomy fix or a
@@ -10,13 +10,13 @@ Feature: Quarantined records reprocess from L0 with no network calls
   Structural, because a behavioural test alone proves only "this run did
   not happen to call the network", which is what the first version of this
   very check got wrong (whole-branch review, C-1): it matched imported
-  names literally against ("httpx", "boe_agent.http") and let
-  'from boe_agent import http' straight through -- the exact idiom this
+  names literally against ("httpx", "boe_agent.red.http") and let
+  'from boe_agent.red import http' straight through -- the exact idiom this
   project's own sibling modules use for their honest imports
-  ('from boe_agent.db import l0, l1'). The fix walks every import node and
+  ('from boe_agent.db import paginas_redactadas, concesiones_versionadas'). The fix walks every import node and
   looks at the **first and last segment** of whatever name it binds, so
-  'import httpx', 'import boe_agent.http', 'from boe_agent import http',
-  'from boe_agent.http import Cliente', the relative 'from .http import
+  'import httpx', 'import boe_agent.red.http', 'from boe_agent.red import http',
+  'from boe_agent.red.http import Cliente', the relative 'from .http import
   Cliente', 'import socket' and 'import http.client' are all caught by the
   same rule instead of seven separate patterns that could individually go
   stale. The last two are the acceptance review's own scope note: the
@@ -26,7 +26,7 @@ Feature: Quarantined records reprocess from L0 with no network calls
 
   The outline that follows says what it measures: it feeds **source
   fragments** to that scanner, so it exercises the scanner and not a
-  single line of 'boe_agent.proyeccion'. Its previous title claimed the
+  single line of 'boe_agent.comandos.proyeccion'. Its previous title claimed the
   projector and delivered a test helper (acceptance review, C-3), which is
   the one thing an acceptance document must not do. It stays because it is
   the calibration of the scanner the next scenario depends on, and the
@@ -44,9 +44,9 @@ Feature: Quarantined records reprocess from L0 with no network calls
     Examples:
       | fragmento                          |
       | import httpx                       |
-      | import boe_agent.http              |
-      | from boe_agent import http         |
-      | from boe_agent.http import Cliente |
+      | import boe_agent.red.http              |
+      | from boe_agent.red import http         |
+      | from boe_agent.red.http import Cliente |
       | from .http import Cliente          |
       | import socket                      |
       | import http.client                 |
@@ -56,7 +56,7 @@ Feature: Quarantined records reprocess from L0 with no network calls
   # in boe_agent/proyeccion.py breaks this scenario instead of only a unit
   # test nobody is looking at.
   Scenario: The projection module's own source imports no network client
-    Given the source of boe_agent.proyeccion
+    Given the source of boe_agent.comandos.proyeccion
     When it is scanned for an import of the network client
     Then no network import is detected
 

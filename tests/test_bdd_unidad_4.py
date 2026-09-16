@@ -52,9 +52,9 @@ from pytest_bdd import given, parsers, scenarios, then, when
 import servidor_concesiones
 from escaner_red import nombres_de_red_importados
 
-from boe_agent import proyeccion
-from boe_agent import http as boe_http
-from boe_agent.db import l0, l1, taxonomias
+from boe_agent.comandos import proyeccion
+from boe_agent.red import http as boe_http
+from boe_agent.db import paginas_redactadas, concesiones_versionadas, taxonomias
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.fuentes import bdns
 from boe_agent.fuentes.bdns import es_persona_fisica
@@ -134,9 +134,9 @@ def _cargar_fixture_en_l0(conn, *, page_size: int = PAGE_SIZE) -> None:
         trozo = registros[inicio : inicio + page_size]
         supervivientes = [r for r in trozo if not es_persona_fisica(r)]
         descartados = len(trozo) - len(supervivientes)
-        l0.guardar_pagina(
+        paginas_redactadas.guardar_pagina(
             conn,
-            fuente=l0.FUENTE_BDNS,
+            fuente=paginas_redactadas.FUENTE_BDNS,
             endpoint=bdns.ENDPOINT_CONCESIONES,
             ventana=VENTANA,
             page_size=page_size,
@@ -203,7 +203,7 @@ def _sembrar_vigente(conn, *, id_: int, fecha_concesion: date, ventana: str) -> 
     distinguir la fila sembrada de una fila **reinsertada** con los mismos
     valores: es la identidad de la versión, no de la concesión."""
     concesion = _concesion_de_prueba(id_=id_, fecha_concesion=fecha_concesion)
-    l1.guardar_concesiones(
+    concesiones_versionadas.guardar_concesiones(
         conn,
         ventana=ventana,
         concesiones=[concesion],
@@ -297,9 +297,9 @@ def _corrige_importe_y_reproyecta(contexto_historial):
         {**r, "importe": r["importe"] + 1} if r["id"] == id_corregido else r
         for r in supervivientes
     ]
-    l0.guardar_pagina(
+    paginas_redactadas.guardar_pagina(
         conn,
-        fuente=l0.FUENTE_BDNS,
+        fuente=paginas_redactadas.FUENTE_BDNS,
         endpoint=bdns.ENDPOINT_CONCESIONES,
         ventana=VENTANA,
         page_size=PAGE_SIZE,
@@ -507,7 +507,7 @@ def _dado_fragmento(fragmento):
     return {"codigo": fragmento}
 
 
-@given("the source of boe_agent.proyeccion", target_fixture="contexto_red")
+@given("the source of boe_agent.comandos.proyeccion", target_fixture="contexto_red")
 def _dado_fuente_del_modulo():
     return {"codigo": Path(proyeccion.__file__).read_text(encoding="utf-8")}
 
@@ -539,7 +539,7 @@ def _dado_cuarentena_por_taxonomia_incompleta(conn, pendientes):
     _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
     resultado = proyeccion.proyectar_ventana(conn, ventana=VENTANA)
     assert resultado.cuarentenados == pendientes
-    assert len(l1.cuarentena_pendiente(conn, ventana=VENTANA)) == pendientes
+    assert len(concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)) == pendientes
     return {"conn": conn}
 
 
@@ -550,7 +550,7 @@ def _dado_red_rota(contexto_reproceso, monkeypatch):
     constructor de sockets de la librería estándar (lo que usaría
     cualquier transporte HTTP por debajo), **la clase de socket en sí**
     (`connect`/`connect_ex`), y los constructores de `httpx.Client` y de
-    `boe_agent.http.Cliente` -- éste último por si algo lo instanciase sin
+    `boe_agent.red.http.Cliente` -- éste último por si algo lo instanciase sin
     pasar por `httpx` directamente.
 
     La clase, y no sólo el atributo del módulo, porque parchear
@@ -588,7 +588,7 @@ def _completa_taxonomia_y_reprocesa(contexto_reproceso):
 def _los_pendientes_se_admiten(contexto_reproceso, pendientes):
     resumen = contexto_reproceso["resumen"]
     assert resumen["admitidas"] == pendientes
-    assert l1.cuarentena_pendiente(contexto_reproceso["conn"]) == []
+    assert concesiones_versionadas.cuarentena_pendiente(contexto_reproceso["conn"]) == []
 
 
 @then(
@@ -604,7 +604,7 @@ def _l1_sostiene_el_dia_entero(contexto_reproceso, total):
     marcó las filas resueltas). Un reproceso que no reproyectara nada, no
     escribiera un solo registro y se limitara a marcarlas las satisfacía
     las dos con `concesion` en 2 registros en vez de 291."""
-    vigentes = l1.vigentes(contexto_reproceso["conn"], ventana=VENTANA)
+    vigentes = concesiones_versionadas.vigentes(contexto_reproceso["conn"], ventana=VENTANA)
     assert len(vigentes) == total
 
 
@@ -622,7 +622,7 @@ def _dado_version_sembrada(conn):
     version_id = _sembrar_vigente(
         conn, id_=ID_SEMBRADO, fecha_concesion=date(2026, 9, 5), ventana=ventana
     )
-    assert l0.leer_ventana(conn, ventana=ventana) == []
+    assert paginas_redactadas.leer_ventana(conn, ventana=ventana) == []
     return {"conn": conn, "ventana": ventana, "version_id": version_id}
 
 
@@ -632,8 +632,8 @@ def _dado_version_sembrada(conn):
 )
 def _dado_ventana_virgen(conn):
     ventana = "2099-01-01"
-    assert l0.leer_ventana(conn, ventana=ventana) == []
-    assert l1.vigentes(conn, ventana=ventana) == []
+    assert paginas_redactadas.leer_ventana(conn, ventana=ventana) == []
+    assert concesiones_versionadas.vigentes(conn, ventana=ventana) == []
     return {"conn": conn, "ventana": ventana}
 
 
@@ -643,7 +643,7 @@ def _proyecta_capturando_lote_vacio(contexto_lote_vacio) -> None:
         contexto_lote_vacio["resultado"] = proyeccion.proyectar_ventana(
             conn, ventana=contexto_lote_vacio["ventana"]
         )
-    except l1.LoteVacio as exc:
+    except concesiones_versionadas.LoteVacio as exc:
         contexto_lote_vacio["error"] = exc
 
 
@@ -659,7 +659,7 @@ def _proyecta_la_ventana(contexto_lote_vacio):
 
 @then("it refuses as an empty batch over a window L1 already holds")
 def _rechaza_como_lote_vacio(contexto_lote_vacio):
-    assert isinstance(contexto_lote_vacio.get("error"), l1.LoteVacio)
+    assert isinstance(contexto_lote_vacio.get("error"), concesiones_versionadas.LoteVacio)
     assert "resultado" not in contexto_lote_vacio
 
 
@@ -672,7 +672,7 @@ def _nada_escrito_en_l1(contexto_lote_vacio):
     ha puesto lápida (que sería el daño exacto del que protege
     `LoteVacio`) ni se ha insertado ninguna versión nueva.
 
-    Se lee por `SELECT` sobre todas las versiones y no por `l1.vigentes`,
+    Se lee por `SELECT` sobre todas las versiones y no por `concesiones_versionadas.vigentes`,
     que filtra `valid_to IS NULL`: mirando sólo lo vigente, "la fila está
     intacta" y "se cerró y se reinsertó una versión nueva" cuentan lo
     mismo -- y lo segundo es justo el historial fabricado que el
@@ -691,7 +691,7 @@ def _nada_escrito_en_l1(contexto_lote_vacio):
     assert valid_to is None
     # Y la ventana entera: lo sembrado es lo único que L1 sostiene de ese
     # día, sin filas nuevas de ningún otro `id`.
-    vigentes = l1.vigentes(conn, ventana=contexto_lote_vacio["ventana"])
+    vigentes = concesiones_versionadas.vigentes(conn, ventana=contexto_lote_vacio["ventana"])
     assert [v["id"] for v in vigentes] == [ID_SEMBRADO]
 
 
@@ -717,14 +717,14 @@ def _l1_sigue_sin_sostener_nada(contexto_lote_vacio):
     de la ventana, no sólo las vigentes."""
     conn = contexto_lote_vacio["conn"]
     ventana = contexto_lote_vacio["ventana"]
-    assert l1.vigentes(conn, ventana=ventana) == []
+    assert concesiones_versionadas.vigentes(conn, ventana=ventana) == []
     with conn.cursor() as cur:
         cur.execute(
             "SELECT COUNT(*) FROM concesion WHERE fecha_concesion = %s", (ventana,)
         )
         (versiones,) = cur.fetchone()
     assert versiones == 0
-    assert l1.cuarentena_pendiente(conn, ventana=ventana) == []
+    assert concesiones_versionadas.cuarentena_pendiente(conn, ventana=ventana) == []
 
 
 # ---------------------------------------------------------------------------

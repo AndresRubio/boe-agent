@@ -23,7 +23,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.taxonomias import LoteMenguado, LoteVacio, cargar
 from boe_agent.fuentes.bdns import VentanaVacia, contar_concesiones, recorrer_dia
-from boe_agent.http import (
+from boe_agent.red.http import (
     AusenciaEsperada,
     BloqueoWAF,
     Cliente,
@@ -247,7 +247,7 @@ def _acumula_total(contexto_conteo):
     # Patrón de acumulación tal cual lo haría un llamante real: sumar
     # `total_elements` de varios 'finalidad' en un bucle. Desde la unidad 2
     # sí hay funciones de producción que acumulan (`bdns.recorrer_dia` suma
-    # las longitudes de `content` contra `totalElements`, y `l0.cobertura`
+    # las longitudes de `content` contra `totalElements`, y `paginas_redactadas.cobertura`
     # suma páginas contra el total registrado); las dos descansan en el
     # mismo contrato que este escenario protege -- Cliente.total_elements
     # lanza, nunca devuelve 0 -- y ninguna de las dos toma el camino de

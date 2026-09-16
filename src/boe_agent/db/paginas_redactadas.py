@@ -39,17 +39,17 @@ from psycopg import sql
 from boe_agent.dominio.canonico import hash_canonico, serializar_canonico
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
-from boe_agent.errores import ErrorIngesta
+from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
-from boe_agent.http import Cliente
+from boe_agent.red.http import Cliente
 
 #: `serializar_canonico`/`hash_canonico` vivían aquí y ahora se importan de
-#: `dominio.canonico`: un módulo de almacén, que arrastra `psycopg`, no es sitio
-#: para algo que un parser puro necesita. Se re-exportan --por `import`, no
+#: `dominio.canonico`: un módulo de almacén, que arrastra `psycopg`, no es sitio para
+#: algo que un parser puro necesita. Se re-exportan --por `import`, no
 #: reimplementación-- porque otros ficheros siguen refiriéndose a
-#: `l0.serializar_canonico`, monkeypatches de test incluidos. El resto de este
-#: módulo las llama sin cualificar, así que un `monkeypatch.setattr(l0, ...)`
-#: las sigue interceptando igual.
+#: `paginas_redactadas.serializar_canonico`, monkeypatches de test incluidos. El resto
+#: de este módulo las llama sin cualificar, así que un
+#: `monkeypatch.setattr(paginas_redactadas, ...)` las sigue interceptando igual.
 
 #: Se guarda junto a cada página para saber, en retrospectiva, qué versión
 #: de esta lógica -- filtro y serializador incluidos -- produjo esos bytes.
@@ -1176,11 +1176,11 @@ def _main() -> None:
     en L0, contra la base configurada en BOE_AGENT_DSN.
 
     Un script, no un CLI: sin argparse, sin opciones. El día se pasa en ISO
-    como único argumento (`python -m boe_agent.db.l0 2026-09-03`) porque
+    como único argumento (`python -m boe_agent.db.paginas_redactadas 2026-09-03`) porque
     esta unidad ingiere un día, y el barrido de varios es la unidad 3.
     """
     if len(sys.argv) != 2:
-        raise SystemExit("uso: python -m boe_agent.db.l0 AAAA-MM-DD")
+        raise SystemExit("uso: python -m boe_agent.db.paginas_redactadas AAAA-MM-DD")
     dia = date.fromisoformat(sys.argv[1])
 
     conn = conectar()

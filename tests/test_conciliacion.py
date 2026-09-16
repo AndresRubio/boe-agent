@@ -42,7 +42,7 @@ from pathlib import Path
 
 import pytest
 
-from boe_agent.conciliacion import (
+from boe_agent.comandos.conciliacion import (
     CASA,
     DISCREPA,
     SIN_CLAVE,
@@ -466,7 +466,7 @@ class TestNoSePuedePublicarUnaDiscrepanciaSinSepararLaCuarentenaPropia:
         lado."""
         fuente = (
             Path(__file__).resolve().parent.parent
-            / "src/boe_agent/conciliacion.py"
+            / "src/boe_agent/comandos/conciliacion.py"
         ).read_text(encoding="utf-8")
         cuerpo_de_main = fuente.split("def _main()", 1)[1]
         assert "for celda" not in cuerpo_de_main, (
@@ -601,12 +601,12 @@ class TestNoSePuedePublicarUnaDiscrepanciaSinSepararLaCuarentenaPropia:
         haber podido mirar nunca la causa. Las tres tablas son las que se
         leen de verdad, y `exigir_tablas` las comprueba en vez de
         fabricarlas -- este modo no aplica migraciones (O6-1, O6-2)."""
-        from boe_agent import conciliacion as modulo
+        from boe_agent.comandos import conciliacion as modulo
 
         assert modulo.TABLAS_EXIGIDAS == ("concesion", "cuarentena", "l0_paginas")
         fuente = (
             Path(__file__).resolve().parent.parent
-            / "src/boe_agent/conciliacion.py"
+            / "src/boe_agent/comandos/conciliacion.py"
         ).read_text(encoding="utf-8")
         assert "exigir_tablas(conn, TABLAS_EXIGIDAS)" in fuente
 
@@ -710,7 +710,7 @@ class TestNuncaSeEmparejanNombres:
         entrado por la puerta de atrás."""
         fuente = (
             Path(__file__).resolve().parent.parent
-            / "src/boe_agent/conciliacion.py"
+            / "src/boe_agent/comandos/conciliacion.py"
         ).read_text(encoding="utf-8")
         for prohibido in ("difflib", "SequenceMatcher", "levenshtein", "ILIKE"):
             assert prohibido not in fuente
@@ -766,7 +766,7 @@ def _concesiones(nombre: str) -> list[Concesion]:
 
 def _sembrar(conn, concesiones: list[Concesion]) -> None:
     """Escribe versiones vigentes de `concesion` directamente, igual que
-    `tests/test_entidades.py`: pasar por `l1.guardar_concesiones`
+    `tests/test_entidades.py`: pasar por `concesiones_versionadas.guardar_concesiones`
     obligaría a trocear cada fixtura en ventanas de un día y mediría la
     conducción de la unidad 4, no esto."""
     marcadores = ", ".join(f"%({c})s" for c in _COLUMNAS)
@@ -990,7 +990,7 @@ class TestLaRetencionSeLeeDeL0PorLasCoordenadasDeCuarentena:
 
     def test_la_ventana_de_otro_ejercicio_no_entra(self, bd):
         """`ventana` **es** la `fecha_concesion` del registro, no una
-        etiqueta aproximada: `l1.guardar_concesiones` rechaza el lote
+        etiqueta aproximada: `concesiones_versionadas.guardar_concesiones` rechaza el lote
         entero si alguna concesión trae otra fecha. Por eso el ejercicio de
         la retención se puede filtrar por la ventana, que siempre está y
         siempre es ISO, sin depender de que el registro roto tenga una
@@ -1078,8 +1078,8 @@ class TestElParteDelAnioNoLeEchaABdnsLoQueEsNuestro:
         ritmo: se apaga inyectando el transporte, y sólo así."""
         import httpx
 
-        from boe_agent.conciliacion import conciliar_ejercicio
-        from boe_agent.http import Cliente
+        from boe_agent.comandos.conciliacion import conciliar_ejercicio
+        from boe_agent.red.http import Cliente
 
         _sembrar(bd, _concesiones(F_CRUZ_ROJA))
         _sembrar_l0(

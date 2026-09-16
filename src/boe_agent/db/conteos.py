@@ -3,7 +3,7 @@
 
 **Este módulo no compara nada.** Decidir si un día cambió, si hay que
 volver a paginarlo o si la sonda falló es trabajo del barrido
-(`boe_agent.barrido`, tarea 2). Lo que hay aquí es la tabla que deja
+(`boe_agent.comandos.barrido`, tarea 2). Lo que hay aquí es la tabla que deja
 constancia de lo que pasó: `registrar_observacion` escribe una fila,
 `ultima_observacion` lee la más reciente de una ventana,
 `ventanas_no_verificadas_desde` dice qué ventanas llevan sin comprobarse
@@ -13,12 +13,12 @@ fue la última acción de cada día **y qué días no tienen ninguna fila**,
 que es lo que el backfill de un año necesita y ninguna de las otras dos
 contesta.
 
-La decisión que sostiene todo esto -- el libro es un registro de
-observaciones, no una caché de la verdad, y la línea base de "¿cambió este
-día?" es siempre `l0.cobertura()`, nunca un conteo copiado aquí y
-comparado después -- está tomada en
-`.superpowers/sdd/unidad-3-conteos/PLAN.md` y no se rediscute en este
-módulo; se limita a proveer el registro que esa decisión necesita.
+La decisión que sostiene todo esto -- el libro es un registro de observaciones,
+no una caché de la verdad, y la línea base de "¿cambió este día?" es siempre
+`paginas_redactadas.cobertura()`, nunca un conteo copiado aquí y comparado
+después -- está tomada en `.superpowers/sdd/unidad-3-conteos/PLAN.md` y no se
+rediscute en este módulo; se limita a proveer el registro que esa decisión
+necesita.
 """
 
 from collections.abc import Sequence
@@ -27,12 +27,13 @@ from datetime import datetime
 import psycopg
 from psycopg import sql
 
-from boe_agent.db.l0 import FUENTE_BDNS
-from boe_agent.errores import ErrorIngesta
+from boe_agent.db.paginas_redactadas import FUENTE_BDNS
+from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
 
-#: Se compone con `sql.Identifier`, igual que en `l0.py` y `taxonomias.py`, por
-#: consistencia de estilo: es una constante y ningún test la sustituye.
+#: Se compone con `sql.Identifier`, igual que en `paginas_redactadas.py` y
+#: `taxonomias.py`, por consistencia de estilo: es una constante y ningún test
+#: la sustituye.
 #:
 #: **Pública**, y no por estilo: el modo de sólo lectura de `barrido` tiene que
 #: poder comprobar que esta tabla existe **sin crearla**, y para eso hay que
@@ -66,8 +67,9 @@ _ACCIONES_QUE_VERIFICAN = ACCIONES - {ACCION_FALLO}
 
 #: Las CHECK de `conteos_dia` que describen una **anomalía de la fuente**.
 #: `total_elements` llega tal cual lo devolvió `bdns.contar_concesiones`: esta
-#: función no le da sentido, igual que `l0.guardar_pagina` tampoco se lo da al
-#: de una página. Un valor no positivo es algo que dijo la fuente, no un bug.
+#: función no le da sentido, igual que `paginas_redactadas.guardar_pagina`
+#: tampoco se lo da al de una página. Un valor no positivo es algo que dijo la
+#: fuente, no un bug.
 _CHECKS_DE_LA_FUENTE = frozenset(
     {
         "conteos_dia_total_elements_positivo",
@@ -77,7 +79,8 @@ _CHECKS_DE_LA_FUENTE = frozenset(
 #: Las que sólo pueden saltar por un **fallo de quien llama**: qué columnas
 #: rellenar y qué `accion` usar lo decide siempre nuestro código, nunca la
 #: fuente. Suben crudas, fuera de `ErrorIngesta`, por el mismo motivo que en
-#: `l0.py`: no son algo de lo que informar, sino algo que arreglar.
+#: `paginas_redactadas.py`: no son algo de lo que informar, sino algo que
+#: arreglar.
 #:
 #: - `conteos_dia_conteo_xor_error`: pasar `total_elements` y `error` a la
 #:   vez (o ninguno de los dos) para la SONDA.
@@ -139,11 +142,11 @@ def registrar_observacion(
     mutuamente excluyentes: dio un número, o dio un fallo, nunca las dos ni
     ninguna. `error_accion` es distinto -- describe por qué falló lo que se
     hizo DESPUÉS de la sonda (el re-paginado, la comprobación de
-    `l0.cobertura`) -- y por eso convive con un `total_elements` no nulo: el
-    día cuya sonda funcionó pero cuyo re-paginado se cayó conserva su conteo y
-    su diagnóstico, que es justo el día que la historia de conteos no puede
-    permitirse perder. `accion` tiene que estar en `ACCIONES` y ser coherente
-    con ese par. Las tres reglas las impone la base
+    `paginas_redactadas.cobertura`) -- y por eso convive con un
+    `total_elements` no nulo: el día cuya sonda funcionó pero cuyo re-paginado
+    se cayó conserva su conteo y su diagnóstico, que es justo el día que la
+    historia de conteos no puede permitirse perder. `accion` tiene que estar en
+    `ACCIONES` y ser coherente con ese par. Las tres reglas las impone la base
     (`conteos_dia_conteo_xor_error`, `_accion_valida`, `_accion_coherente`) y
     no se repiten aquí en Python, para que no haya dos sitios que diverjan.
 
@@ -151,23 +154,24 @@ def registrar_observacion(
     común a toda la pasada; si no se pasa, el `COALESCE` lo resuelve con
     `now()`. **`now()` en Postgres es `transaction_timestamp()`**, el instante
     en que arrancó la transacción y no el del INSERT: en el camino
-    `sin_cambios` la transacción empieza en la consulta de `l0.cobertura`, así
-    que la fila queda marcada con el instante de esa consulta. Inofensivo para
-    lo que el libro contesta (el orden entre pasadas se conserva), pero quien
-    mida latencias con esta columna estaría midiendo otra cosa.
+    `sin_cambios` la transacción empieza en la consulta de
+    `paginas_redactadas.cobertura`, así que la fila queda marcada con el
+    instante de esa consulta. Inofensivo para lo que el libro contesta (el
+    orden entre pasadas se conserva), pero quien mida latencias con esta
+    columna estaría midiendo otra cosa.
 
     **La transacción es del llamante**, también cuando esto lanza --
-    `conn.autocommit` debe ser False. A diferencia de `l0.guardar_pagina` (que
-    sí hace `rollback` en su manejador porque es dueña de su transacción, "una
-    página, un commit"), aquí tras una `ObservacionIncoherente` la conexión
-    queda en `InFailedSqlTransaction` hasta que **el llamante** haga
-    `conn.rollback()`. No es un detalle interno: registrar la fila de
-    `ACCION_FALLO` que describe el rechazo en esa misma transacción, sin
-    rollback de por medio, no escribe nada -- y el día con la anomalía se
-    quedaría sin constancia ninguna, ni el conteo (rechazado) ni el fallo
-    (imposible de escribir), que es el criterio 5 invertido. Conviene que esta
-    observación no comparta transacción con trabajo que un rollback se llevaría
-    por delante.
+    `conn.autocommit` debe ser False. A diferencia de
+    `paginas_redactadas.guardar_pagina` (que sí hace `rollback` en su manejador
+    porque es dueña de su transacción, "una página, un commit"), aquí tras una
+    `ObservacionIncoherente` la conexión queda en `InFailedSqlTransaction`
+    hasta que **el llamante** haga `conn.rollback()`. No es un detalle interno:
+    registrar la fila de `ACCION_FALLO` que describe el rechazo en esa misma
+    transacción, sin rollback de por medio, no escribe nada -- y el día con la
+    anomalía se quedaría sin constancia ninguna, ni el conteo (rechazado) ni el
+    fallo (imposible de escribir), que es el criterio 5 invertido. Conviene que
+    esta observación no comparta transacción con trabajo que un rollback se
+    llevaría por delante.
 
     Lanza `ObservacionIncoherente` si `total_elements` no es positivo. Cualquier
     otra violación (CHECK sin clasificar, el grano UNIQUE, un NOT NULL) sube
@@ -223,8 +227,9 @@ def ultima_observacion(
     sondeado.
 
     Deliberadamente **no** es la línea base de "¿cambió este día?" -- ésa es
-    `l0.cobertura()`, siempre. Ésta contesta lo que el libro sí existe para
-    contestar: si un día se ha comprobado alguna vez y qué se decidió.
+    `paginas_redactadas.cobertura()`, siempre. Ésta contesta lo que el libro sí
+    existe para contestar: si un día se ha comprobado alguna vez y qué se
+    decidió.
 
     Sin desempate por `id`: dentro de `(fuente, endpoint, ventana)`, que es lo
     que filtra el `WHERE`, `conteos_dia_grano` hace de `observado_en` una clave
@@ -270,7 +275,7 @@ def ventanas_no_verificadas_desde(
     conoce ningún calendario-- sino "de las que ya se han mirado alguna vez,
     cuáles hay que volver a mirar". Una ventana que nunca aparece en el libro
     no sale aquí: "nunca vista" lo detecta `barrido.completitud_del_rango`
-    cruzando su calendario contra `l0.cobertura`, no este libro.
+    cruzando su calendario contra `paginas_redactadas.cobertura`, no este libro.
 
     **`ACCION_FALLO` NO cuenta como verificación**: una fila de fallo es la
     constancia de que la sonda o el re-paginado fallaron, no de que el día
@@ -288,13 +293,13 @@ def ventanas_no_verificadas_desde(
     se descartaría -- el mismo bug con otra cara.
 
     `GROUP BY` en vez de subconsulta correlacionada: la misma
-    última-observación-por-grupo que `l0.cobertura` hace con `DISTINCT ON`,
-    aquí sin las demás columnas. Medido sobre 626.340 filas (142 MB): 43-48 ms,
-    `Seq Scan` + `HashAggregate` paralelo, que el planificador prefiere al
-    índice del grano porque `fuente` y `endpoint` no discriminan nada. Frente a
-    un barrido de menos de tres minutos para la historia completa no justifica
-    un índice nuevo; si algún día importa, la vía es pasarle el rango explícito
-    que el barrido ya tiene.
+    última-observación-por-grupo que `paginas_redactadas.cobertura` hace con
+    `DISTINCT ON`, aquí sin las demás columnas. Medido sobre 626.340 filas (142
+    MB): 43-48 ms, `Seq Scan` + `HashAggregate` paralelo, que el planificador
+    prefiere al índice del grano porque `fuente` y `endpoint` no discriminan
+    nada. Frente a un barrido de menos de tres minutos para la historia
+    completa no justifica un índice nuevo; si algún día importa, la vía es
+    pasarle el rango explícito que el barrido ya tiene.
 
     La transacción es del llamante, igual que el resto del módulo."""
     with conn.cursor() as cur:

@@ -57,19 +57,32 @@ Feature: The dimensión is derived with no network, and its CLI with it
     Then a network import is detected
 
     Examples:
-      | fragmento                             |
-      | import httpx                          |
-      | import boe_agent.http                 |
-      | from boe_agent import http            |
-      | from boe_agent.http import Cliente    |
-      | from .http import Cliente             |
-      | from boe_agent.http import Cliente as _c |
-      | import socket                         |
-      | from socket import socket as _sock    |
-      | import http.client                    |
+      | fragmento                                    |
+      | import httpx                                 |
+      | import boe_agent.red.http                    |
+      | from boe_agent.red import http               |
+      | from boe_agent.red.http import Cliente       |
+      | from .http import Cliente                    |
+      | from boe_agent.red.http import Cliente as _c |
+      | import socket                                |
+      | from socket import socket as _sock           |
+      | import http.client                           |
 
   Scenario: The source of boe_agent.db.entidades imports no network client
     Given the source of boe_agent.db.entidades
+    When it is scanned for an import of the network client
+    Then no network import is detected
+
+  # El `_main` vivía dentro de `boe_agent/db/entidades.py` y lo cubría el
+  # escenario de arriba de pasada. Al mudarse a `boe_agent/comandos/entidades.py`
+  # se llevó consigo los imports de `conexion` y `migraciones` -- y habría
+  # salido del alcance del escáner sin que ningún escenario se pusiera rojo,
+  # que es exactamente la forma de agujero que esta Feature existe para no
+  # tener. El escenario conductual de abajo corre el enganche entero con los
+  # sockets amañados, pero eso prueba "esta ejecución no llamó a la red", que
+  # es la afirmación más débil: la estructural se dice aquí, por su fichero.
+  Scenario: The source of boe_agent.comandos.entidades imports no network client
+    Given the source of boe_agent.comandos.entidades
     When it is scanned for an import of the network client
     Then no network import is detected
 
@@ -82,7 +95,7 @@ Feature: The dimensión is derived with no network, and its CLI with it
     Then each of them declares exactly the parameters it is allowed to declare
 
   # La mitad conductual, y sobre el enganche entero: `python -m
-  # boe_agent.db.entidades`. Es el camino que un operador corre de verdad,
+  # boe_agent.comandos.entidades`. Es el camino que un operador corre de verdad,
   # y el que aplica migraciones y confirma -- si algo de todo eso quisiera
   # hablar con la red, aquí explota. Y lo que se lee al final no es lo que
   # el CLI imprime de sí mismo, sino la tabla.
@@ -100,7 +113,7 @@ Feature: The dimensión is derived with no network, and its CLI with it
   Scenario: The whole CLI runs with every socket and the HTTP client rigged to explode
     Given the concesiones of the NIF Q2866001G are current in L1
     And every socket and the HTTP client are rigged to explode if touched
-    When the dimensión is recomputed through python -m boe_agent.db.entidades
+    When the dimensión is recomputed through python -m boe_agent.comandos.entidades
     Then entidad and entidad_nombre hold the dimensión, read back from the tables
     And every cifra it published carries its denominador and the name of its población
     And the cuotas the unit publishes are among them, and no cuota without denominador reads as zero per cent

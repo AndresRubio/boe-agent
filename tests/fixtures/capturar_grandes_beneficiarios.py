@@ -81,7 +81,7 @@ from boe_agent.fuentes.bdns import (
     recorrer_grandes_beneficiarios,
     url_grandes_beneficiarios,
 )
-from boe_agent.http import Cliente
+from boe_agent.red.http import Cliente
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from guarda_persona_fisica import revisar  # noqa: E402

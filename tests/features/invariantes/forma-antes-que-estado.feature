@@ -13,7 +13,7 @@ Feature: Shape before status
        ingestion/02-api-bdns.md, PROGRESS.md §9c).
 
   This feature covers modes 1, 3 and 4: the body's shape must be validated
-  before the status code, in the order fixed by src/boe_agent/http.py --
+  before the status code, in the order fixed by src/boe_agent/red/http.py --
   an order that is itself load-bearing, most sharply at the empty-body
   rung, which must stay *below* the 404 rung so an empty-bodied Sunday
   stays an expected absence rather than a retried failure. See AGENTS.md,

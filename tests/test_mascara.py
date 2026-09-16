@@ -17,7 +17,7 @@ puede volver a separarse":
   test más que barre las migraciones para que esa lista de seis no pueda
   quedarse corta sola.
 - `TestLasTresImportacionesComparten`: `fuentes/bdns.py`,
-  `parseo/concesiones.py` y `db/l1.py` tienen que ser, literalmente, la
+  `parseo/concesiones.py` y `db/concesiones_versionadas.py` tienen que ser, literalmente, la
   misma función -- no una copia que hoy calcula lo mismo. Compara
   identidad de objeto (`is`), no comportamiento: dos funciones que hacen
   lo mismo hoy pueden divergir mañana sin que ningún test de
@@ -91,7 +91,7 @@ class TestPredicados:
 #: Todas las CHECK del esquema que dicen espejar `MASCARA`, con el fichero
 #: en el que vive cada una.
 #:
-#: Las cuatro de `0007` son las de `db/l1.py::
+#: Las cuatro de `0007` son las de `db/concesiones_versionadas.py::
 #: RESTRICCIONES_ESPEJADAS_EN_PYTHON`. Las dos de `0008` son la guarda
 #: duplicada a propósito sobre las dos **tablas de nombres** de la unidad
 #: 5: un nombre enmascarado que llegue a `entidad.nombre_preferido` o a
@@ -203,7 +203,7 @@ class TestElPatronDeLaMigracionNoSeMueveSinElCodigo:
 
 
 class TestLasTresImportacionesComparten:
-    """`fuentes/bdns.py`, `parseo/concesiones.py` y `db/l1.py` tienen que
+    """`fuentes/bdns.py`, `parseo/concesiones.py` y `db/concesiones_versionadas.py` tienen que
     importar estas funciones, no reescribirlas. Se compara identidad de
     objeto (`is`), a propósito y no equivalencia de comportamiento: una
     reimplementación local que hoy calcula exactamente lo mismo pasaría
@@ -230,11 +230,11 @@ class TestLasTresImportacionesComparten:
         assert concesiones.contiene_mascara is mascara.contiene_mascara
 
     def test_l1_importa_las_dos_funciones_y_la_constante(self):
-        from boe_agent.db import l1
+        from boe_agent.db import concesiones_versionadas
 
-        assert l1.es_mascara_inicial is mascara.es_mascara_inicial
-        assert l1.contiene_mascara is mascara.contiene_mascara
-        assert l1.MASCARA is mascara.MASCARA
+        assert concesiones_versionadas.es_mascara_inicial is mascara.es_mascara_inicial
+        assert concesiones_versionadas.contiene_mascara is mascara.contiene_mascara
+        assert concesiones_versionadas.MASCARA is mascara.MASCARA
 
 
 class TestElBarridoNoTienePuntoCiego:

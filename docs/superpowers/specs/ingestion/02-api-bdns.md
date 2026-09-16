@@ -179,7 +179,7 @@ all (`PROGRESS.md` §14b, D6-6).
 
 **How that body was read.** The project's client raised `RespuestaInvalida` without
 showing it. To describe the failure mode, **one** request was made with `httpx` directly,
-carrying the same `USER_AGENT` and `ACCEPT` imported from `boe_agent.http` — the only
+carrying the same `USER_AGENT` and `ACCEPT` imported from `boe_agent.red.http` — the only
 request of that measurement session not made through the client, and it only read what
 the client had already rejected.
 

@@ -21,11 +21,11 @@ Feature: The mega-day completes, and a mega-day that did not is never called com
   measuring testcontainers rather than the guard.
 
   **Where the población comes from and how it can fail.** The two days are
-  seeded into L0 page by page through `l0.guardar_pagina` -- the same
+  seeded into L0 page by page through `paginas_redactadas.guardar_pagina` -- the same
   function the real ingesta calls -- with the measured shape above, and the
   book is written through `conteos.registrar_observacion`. Nothing here
   reads the summary of the thing under judgement: every Then asks
-  `l0.cobertura` and `barrido.completitud_del_rango`, which recount from
+  `paginas_redactadas.cobertura` and `barrido.completitud_del_rango`, which recount from
   the tables. The falsifying scenario is the third one: a single page taken
   out of a 220-page day leaves the book still saying `ingerida`, and the
   day must stop being cubierto -- it becomes `sin_respaldo_en_l0`, which is

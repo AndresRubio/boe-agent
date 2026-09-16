@@ -2,7 +2,7 @@
 ("la dimensión de entidades"): un NIF es una entidad sean las grafías que
 sean, la cuota de no atribuidos es computable y no es cero, la bandera de
 UTE sobre población real, la dimensión no se vacía ni se borra nunca, y
-todo el enganche -- `python -m boe_agent.db.entidades` incluido -- corre
+todo el enganche -- `python -m boe_agent.comandos.entidades` incluido -- corre
 sin tocar la red.
 
 ## La regla que ordena todos los pasos de este fichero
@@ -32,7 +32,7 @@ cumpliría sobre una sola grafía.
 ## Por qué se siembra `concesion` con un INSERT directo
 
 Mismo motivo que `tests/test_entidades.py`: la proyección lee `concesion`,
-no L0 ni la red, y sembrar por `l1.guardar_concesiones` obligaría a
+no L0 ni la red, y sembrar por `concesiones_versionadas.guardar_concesiones` obligaría a
 trocear cada fixtura en ventanas de un día (`VentanaAjena` rechaza un lote
 con dos fechas). Lo que sí se conserva es el parser real: cada fila sale
 de `parseo.concesiones.parsear` sobre el registro verbatim de la fixtura,
@@ -79,8 +79,9 @@ import pytest
 from escaner_red import nombres_de_red_importados
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from boe_agent import http as boe_http
+from boe_agent.red import http as boe_http
 from boe_agent.db import entidades
+from boe_agent.comandos import entidades as comando_entidades
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.parseo.concesiones import (
@@ -147,7 +148,7 @@ _COLUMNAS = list(Concesion._fields) + ["source_url", "parser_version"]
 
 def _sembrar(conn, concesiones: list[Concesion]) -> None:
     """Escribe versiones vigentes de `concesion` directamente. Ver la
-    cabecera del módulo para por qué no pasa por `l1.guardar_concesiones`."""
+    cabecera del módulo para por qué no pasa por `concesiones_versionadas.guardar_concesiones`."""
     marcadores = ", ".join(f"%({c})s" for c in _COLUMNAS)
     with conn.cursor() as cur:
         cur.executemany(
@@ -161,7 +162,8 @@ def _sembrar(conn, concesiones: list[Concesion]) -> None:
 
 def _enterrar(conn, ids) -> int:
     """Pone lápida a las versiones vigentes de esos `id`: es lo que hace el
-    paso de lápidas de `l1` cuando la fuente deja de publicar un registro,
+    paso de lápidas de `concesiones_versionadas` cuando la fuente deja de
+    publicar un registro,
     y lo que hizo de más en el incidente de la unidad 4 (289 de 291)."""
     with conn.cursor() as cur:
         cur.execute(
@@ -491,7 +493,7 @@ def _dado_red_rota(contexto, monkeypatch):
     """Cuatro andamios independientes, cada uno capaz de tumbar el
     escenario por su cuenta: el constructor de sockets de la librería
     estándar, **la clase de socket en sí** (`connect`/`connect_ex`), y los
-    constructores de `httpx.Client` y de `boe_agent.http.Cliente`.
+    constructores de `httpx.Client` y de `boe_agent.red.http.Cliente`.
 
     La clase, y no sólo el atributo del módulo, porque parchear
     `socket.socket` sustituye **el nombre en el módulo** y no la clase: un
@@ -522,6 +524,15 @@ def _dado_fragmento(fragmento):
 @given("the source of boe_agent.db.entidades", target_fixture="contexto_red")
 def _dado_fuente_del_modulo():
     return {"codigo": Path(entidades.__file__).read_text(encoding="utf-8")}
+
+
+@given("the source of boe_agent.comandos.entidades", target_fixture="contexto_red")
+def _dado_fuente_del_enganche():
+    """El fichero del `python -m`, que desde que el `_main` salió de
+    `db/entidades.py` es **otro fichero** y no lo cubre el escenario de
+    arriba. Es quien importa `conexion` y `migraciones`, así que es el que
+    más cerca está de poder arrastrar un cliente sin querer."""
+    return {"codigo": Path(comando_entidades.__file__).read_text(encoding="utf-8")}
 
 
 def _funciones_publicas_del_modulo() -> dict[str, object]:
@@ -581,7 +592,7 @@ def _proyecta_espiada(contexto, monkeypatch):
     _proyectar(contexto)
 
 
-@when("the dimensión is recomputed through python -m boe_agent.db.entidades")
+@when("the dimensión is recomputed through python -m boe_agent.comandos.entidades")
 def _corre_el_cli(contexto, monkeypatch, capsys):
     """El enganche entero, que es el camino que un operador corre de
     verdad: aplica migraciones, proyecta y **confirma** -- el CLI es el
@@ -592,9 +603,9 @@ def _corre_el_cli(contexto, monkeypatch, capsys):
     pies de la proyección."""
     contexto["conn"].commit()
     monkeypatch.setattr(
-        entidades, "conectar", lambda: _ConexionQueNoSeCierra(contexto["conn"])
+        comando_entidades, "conectar", lambda: _ConexionQueNoSeCierra(contexto["conn"])
     )
-    entidades._main()
+    comando_entidades._main()
     contexto["salida"] = capsys.readouterr().out
 
 
@@ -1062,7 +1073,7 @@ def _ninguna_funcion_recibe_un_cliente(contexto_red):
     for nombre, funcion in sorted(publicas.items()):
         parametros = list(inspect.signature(funcion).parameters)
         assert parametros == ["conn"], (nombre, parametros)
-    assert list(inspect.signature(entidades._main).parameters) == []
+    assert list(inspect.signature(comando_entidades._main).parameters) == []
 
 
 @then("entidad and entidad_nombre hold the dimensión, read back from the tables")

@@ -7,7 +7,7 @@ Feature: A simulated correction leaves a version history
   store does that) but "the old value survives, closed, next to the new
   one, and nothing else in the window moved".
 
-  The guard behind this is 'l1.guardar_concesiones' comparing **two**
+  The guard behind this is 'concesiones_versionadas.guardar_concesiones' comparing **two**
   hashes, not one: 'content_hash' over the raw record as L0 holds it, and
   'fila_hash' over the parser's own normalised values (PROGRESS.md §13,
   "the load-bearing design decision"). A store that compared only one hash

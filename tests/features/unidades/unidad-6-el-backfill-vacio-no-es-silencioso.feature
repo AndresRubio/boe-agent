@@ -4,7 +4,7 @@ Feature: A backfill that writes nothing is never silent about it
   happened: with the `instrumentos` taxonomy empty, the index comes out
   empty, `.get()` over `{}` returns `None` for every record, **every**
   record goes to cuarentena as `INVARIANTE_INSTRUMENTO`, the batch reaches
-  `l1.guardar_concesiones` empty, and over a virgin table `LoteVacio` does
+  `concesiones_versionadas.guardar_concesiones` empty, and over a virgin table `LoteVacio` does
   not fire (there is nothing live to protect) and `VentanaMenguada` does not
   either (there are no lápidas). **Four individually correct guards
   composing one silence**: 365 days, zero failures, three processes exiting
@@ -12,7 +12,7 @@ Feature: A backfill that writes nothing is never silent about it
 
   **Where the población comes from, and how each scenario can fail.** All
   four run over the 291 organisations of `concesiones_2026-09-03.json`,
-  loaded into L0 page by page through `l0.guardar_pagina` and projected
+  loaded into L0 page by page through `paginas_redactadas.guardar_pagina` and projected
   through `proyeccion.proyectar`, and over the real `instrumentos.json`
   taxonomy loaded through `taxonomias.cargar`. That population is what
   makes the last two scenarios possible at all, and the numbers are

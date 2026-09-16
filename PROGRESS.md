@@ -26,13 +26,13 @@ pytest-bdd scenarios for the four design invariants (§10b).
 
 | Module | Lines | Tests | Responsibility |
 |---|---:|---:|---|
-| [`src/boe_agent/http.py`](src/boe_agent/http.py) | 193 | 23 | HTTP client. Validates content *shape* before status code; retries WAF blocks, malformed envelopes and transport errors; never retries a legitimate 404 |
+| [`src/boe_agent/red/http.py`](src/boe_agent/red/http.py) | 193 | 23 | HTTP client. Validates content *shape* before status code; retries WAF blocks, malformed envelopes and transport errors; never retries a legitimate 404 |
 | [`src/boe_agent/db/taxonomias.py`](src/boe_agent/db/taxonomias.py) | 284 | 22 | Append-only loader: content hashing, `valid_from`/`valid_to` versioning, tombstones |
 | [`src/boe_agent/db/migraciones.py`](src/boe_agent/db/migraciones.py) | 135 | 8 | Checksummed migration runner; refuses to run if an applied file changed |
 | [`src/boe_agent/fuentes/bdns.py`](src/boe_agent/fuentes/bdns.py) | 120 | 15 | The 8 taxonomy endpoints, NUTS tree flattening, `contar_concesiones` |
 | [`src/boe_agent/db/conexion.py`](src/boe_agent/db/conexion.py) | 32 | — | DSN resolution. No pooling, no global connection |
-| [`src/boe_agent/errores.py`](src/boe_agent/errores.py) | 23 | 9 | Common `ErrorIngesta` base |
-| [`src/boe_agent/db/l0.py`](src/boe_agent/db/l0.py) | — | 40 | **Unit 2** — append-only L0 page store, canonical serialisation, reconciling `cobertura`. See §11 |
+| [`src/boe_agent/dominio/errores.py`](src/boe_agent/dominio/errores.py) | 23 | 9 | Common `ErrorIngesta` base |
+| [`src/boe_agent/db/paginas_redactadas.py`](src/boe_agent/db/paginas_redactadas.py) | — | 40 | **Unit 2** — append-only L0 page store, canonical serialisation, reconciling `cobertura`. See §11 |
 
 Migrations: `0001_migracion.sql` (8 lines), `0002_taxonomias.sql` (127), `0003_coherencia_temporal.sql` (51).
 
@@ -76,7 +76,7 @@ search, dashboard, Ollama, observability, chat, cloud, security) are untouched.
 ```bash
 docker compose up -d                                          # Postgres on host port 5433
 export BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe   # required: the default assumes 5432
-uv run python -m boe_agent.db.taxonomias                       # applies migrations, THEN loads the 8 dimensions
+uv run python -m boe_agent.comandos.taxonomias                       # applies migrations, THEN loads the 8 dimensions
 uv run pytest -q                                               # offline suite
 uv run pytest -m red                                           # the one live-API test
 ```
@@ -519,7 +519,7 @@ semantics living inside the HTTP client that `AGENTS.md` says must not know abou
   `migracion` holds only `0001` and `0002`, both applied 2026-09-11 17:27 UTC — before
   `0003` was written. Its 8 `CHECK (valid_to IS NULL OR valid_to >= valid_from)`
   constraints are absent from the running container. Tests pass because they build a
-  fresh database from all three files. Fix: `uv run python -m boe_agent.db.taxonomias`
+  fresh database from all three files. Fix: `uv run python -m boe_agent.comandos.taxonomias`
   against the dev DSN — it applies pending migrations first.
 - **No standalone migration entry point.** `migraciones.py` has no `__main__` block, so
   applying a migration requires running the taxonomy loader, which also performs network
@@ -719,10 +719,10 @@ content-hashed and append-only.
 | Module | Responsibility |
 |---|---|
 | [`src/boe_agent/fuentes/bdns.py`](src/boe_agent/fuentes/bdns.py) | `recorrer_dia`, `es_persona_fisica`, `filtrar_personas_fisicas` — paging and the scope rule |
-| [`src/boe_agent/db/l0.py`](src/boe_agent/db/l0.py) | `serializar_canonico`, `guardar_pagina`, `ingerir_dia`, `cobertura` — the append-only page store |
+| [`src/boe_agent/db/paginas_redactadas.py`](src/boe_agent/db/paginas_redactadas.py) | `serializar_canonico`, `guardar_pagina`, `ingerir_dia`, `cobertura` — the append-only page store |
 | `migraciones/0004_l0_paginas.sql`, `0005_l0_page_size.sql` | the `l0_paginas` table, and `page_size` / `total_elements` in its grain |
 
-Run it: `uv run python -m boe_agent.db.l0 2026-09-03` (applies pending
+Run it: `uv run python -m boe_agent.db.paginas_redactadas 2026-09-03` (applies pending
 migrations first, like the taxonomy loader).
 
 **Suite 99 → 160 passed, 2 deselected.** Verified live against the dev database
@@ -738,7 +738,7 @@ beneficiaries on disk, and a second run reporting `sin_cambios` with no write.
    would violate no constraint and would silently triple the store on a
    re-backfill.
 2. **The discard count lives on the page row**, `registros_descartados`; no
-   second table. Day coverage is **`l0.cobertura(conn, ventana=...)`**, never a
+   second table. Day coverage is **`paginas_redactadas.cobertura(conn, ventana=...)`**, never a
    bare `sum(registros), sum(registros_descartados)` over the window — that
    query double-counts a page with several observations and mixes two page
    sizes, and it either returns a wrong number or none at all. `cobertura`
@@ -1057,12 +1057,12 @@ all.
 | Module | Responsibility |
 |---|---|
 | [`src/boe_agent/db/conteos.py`](src/boe_agent/db/conteos.py) | `registrar_observacion`, `ultima_observacion`, `ventanas_no_verificadas_desde` — the append-only observation ledger, `conteos_dia` |
-| [`src/boe_agent/barrido.py`](src/boe_agent/barrido.py) | `barrer`, `dias_del_rango`, `_sondear`, `_resolver_dia` — the day sweep and its CLI |
+| [`src/boe_agent/comandos/barrido.py`](src/boe_agent/comandos/barrido.py) | `barrer`, `dias_del_rango`, `_sondear`, `_resolver_dia` — the day sweep and its CLI |
 | `migraciones/0006_conteos_dia.sql` | the `conteos_dia` table |
 | [`src/boe_agent/fuentes/bdns.py`](src/boe_agent/fuentes/bdns.py) | `contar_dia` (unit 3 addition) — one guarded date-formatting path for the probe, the same one `recorrer_dia` already used |
-| [`src/boe_agent/db/l0.py`](src/boe_agent/db/l0.py) | `guardar_pagina`'s change detection widened to `total_elements` (unit 3 fix); new public `tiene_observaciones` |
+| [`src/boe_agent/db/paginas_redactadas.py`](src/boe_agent/db/paginas_redactadas.py) | `guardar_pagina`'s change detection widened to `total_elements` (unit 3 fix); new public `tiene_observaciones` |
 
-Run it: `uv run python -m boe_agent.barrido 2026-09-01 2026-09-12` (applies
+Run it: `uv run python -m boe_agent.comandos.barrido 2026-09-01 2026-09-12` (applies
 pending migrations first, like the taxonomy and L0 loaders).
 
 **Suite 187 → 280 passed, 7 deselected offline; 7 passed live.**
@@ -1095,7 +1095,7 @@ Which also applied migration `0006` along the way:
 
 `.superpowers/sdd/unidad-3-conteos/PLAN.md` settled, before either task
 started, that the ledger is an observation log and the baseline for "did this
-day change?" is always `l0.cobertura()`, never a count `conteos_dia` wrote on
+day change?" is always `paginas_redactadas.cobertura()`, never a count `conteos_dia` wrote on
 an earlier sweep — because a day whose probe succeeded but whose re-page then
 crashed would otherwise match its own last probe forever and report "no
 change" over a hole. Two different agents mutation-tested the shortcut a
@@ -1105,7 +1105,7 @@ because the ledger started empty and had nothing to match against; only once
 the test was rewritten to run a first sweep before corrupting the count did
 the mutation surface, failing by requesting zero pages instead of one. The
 whole-branch review's more careful version of the same shortcut (M1b — skip
-`l0.cobertura()` whenever `conteos.ultima_observacion` agrees and its last
+`paginas_redactadas.cobertura()` whenever `conteos.ultima_observacion` agrees and its last
 action was not a failure) was killed outright by that same, now-hardened
 test.
 
@@ -1131,7 +1131,7 @@ the ledger most needs to keep (PLAN.md, "the history of how counts move").
 ### Two design notes worth not re-deriving
 
 - **`barrer` commits once per day and owns the transaction outright** — same
-  shape as `l0.guardar_pagina`'s one-page-one-commit, so a crash mid-sweep
+  shape as `paginas_redactadas.guardar_pagina`'s one-page-one-commit, so a crash mid-sweep
   leaves a range that resuming completes, and `al_completar` fires only after
   the commit, so what gets reported is already durable.
 - **A re-paged day's ledger count is the traversal's, not the probe's.** The
@@ -1163,7 +1163,7 @@ the ledger most needs to keep (PLAN.md, "the history of how counts move").
   TABLE` + `INSERT` disappearing under `barrer`'s per-day `rollback()`; the
   fix rejects such a connection outright instead of only documenting the
   precondition.
-- **`_BUGS_QUE_NO_SE_ANOTAN`** (`l0.PersonaFisicaEnL0`, `l0.ContenidoAlterado`),
+- **`_BUGS_QUE_NO_SE_ANOTAN`** (`paginas_redactadas.PersonaFisicaEnL0`, `paginas_redactadas.ContenidoAlterado`),
   checked *before* the day-level `except`. Without it, a broken scope filter
   or a hash the stored bytes no longer match would be annotated as a per-day
   `fallo`, and the sweep would retry the same broken code against the rest of
@@ -1177,11 +1177,11 @@ the ledger most needs to keep (PLAN.md, "the history of how counts move").
 
 ### The multi-page day that grows never reconciled
 
-Task 2 found this, not the plan. `l0.guardar_pagina`'s change detection
+Task 2 found this, not the plan. `paginas_redactadas.guardar_pagina`'s change detection
 compared `content_hash` and `registros_descartados` only; a page whose
 survivors do not move returns `sin_cambios` and keeps its **old**
 `total_elements`, while a page that does change carries the new one.
-`l0.cobertura` then refuses because the window's pages disagree on the
+`paginas_redactadas.cobertura` then refuses because the window's pages disagree on the
 declared total — and re-paging cannot fix it, because the untouched pages
 stay untouched. Measured: three re-pages in a row, zero rows moved.
 
@@ -1194,7 +1194,7 @@ most money — 2025-07-15 (3 pages), 2026-03-12 (13), 2025-12-01 (215).
 Single-page days never showed it, which is why unit 2's tests never caught
 it.
 
-Fixed in `l0.guardar_pagina` — not in the sweep, which cannot reach into
+Fixed in `paginas_redactadas.guardar_pagina` — not in the sweep, which cannot reach into
 another unit's write guards — the same way unit 2's fix round 1 handled the
 identical shape: **widen the comparison, not the hash**. `content_hash` stays
 the sha256 of `contenido` alone; the change-detection SELECT now also reads
@@ -1248,7 +1248,7 @@ important, 10 minor, from 28 adversarial mutations, 24 killed. The critical:
 a day L0 already holds, whose source then declares zero, was classified
 `vacia` — a verified fact, not a failure — without ever asking L0 what it
 held. `fallos: 0`, the CLI exits 0, the day counts as verified for the
-periodic re-sweep, and `l0.cobertura` keeps publishing the stale figure.
+periodic re-sweep, and `paginas_redactadas.cobertura` keeps publishing the stale figure.
 Also found: the per-day CLI report and the summary's counter mapping were
 both unproven (above), and the documented mitigation for the
 in-place-correction gap does not mitigate (below).
@@ -1388,16 +1388,16 @@ to keep it from ever being satisfied for the wrong reason.
 
 | Module | Responsibility |
 |---|---|
-| [`src/boe_agent/canonico.py`](src/boe_agent/canonico.py) | `serializar_canonico`/`hash_canonico`, extracted from `db/l0.py` this unit so the parser (which needs the same canonical form for `content_hash`) does not have to import `psycopg` to get it |
+| [`src/boe_agent/canonico.py`](src/boe_agent/canonico.py) | `serializar_canonico`/`hash_canonico`, extracted from `db/paginas_redactadas.py` this unit so the parser (which needs the same canonical form for `content_hash`) does not have to import `psycopg` to get it |
 | [`src/boe_agent/mascara.py`](src/boe_agent/mascara.py) | `MASCARA`, `es_mascara_inicial`, `contiene_mascara` — the one definition of "what BDNS's masking character is, and what 'initial' means", shared by the scope filter, the parser and the store's mirror |
 | [`src/boe_agent/parseo/concesiones.py`](src/boe_agent/parseo/concesiones.py) | `parsear`, `indice_de_instrumentos` — the pure parser, L0 record in, `Concesion` or `RegistroEnCuarentena` out, never both, never neither |
-| [`src/boe_agent/db/l1.py`](src/boe_agent/db/l1.py) | `guardar_concesiones`, `poner_en_cuarentena`, `vigentes`, `cuarentena_pendiente`, `marcar_resuelta` — the versioned store, `concesion` and `cuarentena` |
-| [`src/boe_agent/proyeccion.py`](src/boe_agent/proyeccion.py) | `proyectar_ventana`, `proyectar`, `reprocesar_cuarentena` and their CLI — the conductor that reads L0, drives the parser, and demonstrates both of this unit's done-criteria |
+| [`src/boe_agent/db/concesiones_versionadas.py`](src/boe_agent/db/concesiones_versionadas.py) | `guardar_concesiones`, `poner_en_cuarentena`, `vigentes`, `cuarentena_pendiente`, `marcar_resuelta` — the versioned store, `concesion` and `cuarentena` |
+| [`src/boe_agent/comandos/proyeccion.py`](src/boe_agent/comandos/proyeccion.py) | `proyectar_ventana`, `proyectar`, `reprocesar_cuarentena` and their CLI — the conductor that reads L0, drives the parser, and demonstrates both of this unit's done-criteria |
 | `migraciones/0007_l1_concesiones.sql` | `concesion` (versioned, partial-unique-indexed on the current row) and `cuarentena` (coordinates into `l0_paginas`, FK-enforced) |
-| [`src/boe_agent/db/l0.py`](src/boe_agent/db/l0.py) | `leer_ventana`/`RegistroL0`, widened to carry `page_size` — the read door this unit replays through, built for it |
+| [`src/boe_agent/db/paginas_redactadas.py`](src/boe_agent/db/paginas_redactadas.py) | `leer_ventana`/`RegistroL0`, widened to carry `page_size` — the read door this unit replays through, built for it |
 
-Run it: `uv run python -m boe_agent.proyeccion 2026-09-01 2026-09-12` (applies
-pending migrations first) and `uv run python -m boe_agent.proyeccion
+Run it: `uv run python -m boe_agent.comandos.proyeccion 2026-09-01 2026-09-12` (applies
+pending migrations first) and `uv run python -m boe_agent.comandos.proyeccion
 --reprocesar-cuarentena`.
 
 **Suite 296 → 847 passed, 8 deselected, 1 xfailed across tasks 1-5 of this
@@ -1454,7 +1454,7 @@ added" below for what each mutation showed:
   structurally and behaviourally, both hardened by the acceptance-gate round.
   Structurally: a `Scenario Outline` feeds the import-scanner **seven**
   syntactic forms — the original five (`import httpx`, `import
-  boe_agent.http`, `from boe_agent import http`, `from boe_agent.http import
+  boe_agent.red.http`, `from boe_agent.red import http`, `from boe_agent.red.http import
   Cliente`, the relative `from .http import Cliente`) plus two the round
   added (`import socket`, `import http.client`) after finding the scanner
   matched only `{http, httpx}` by the import's last segment, which both new
@@ -1474,13 +1474,13 @@ added" below for what each mutation showed:
   prose does not promise more than either half delivers.
   Behaviourally: 289 of 291 records are quarantined for a deliberately
   incomplete `instrumentos` taxonomy, then reprocessed with every socket and
-  both `httpx.Client.__init__` and `boe_agent.http.Cliente.__init__` rigged to
+  both `httpx.Client.__init__` and `boe_agent.red.http.Cliente.__init__` rigged to
   raise on the first touch — the rig now patches `socket.socket` as a
   **class**, not only the `socket` module's own attribute, after the round
   found that a driver-side `from socket import socket as _sock` read the
   unpatched class and reached the real network undetected (Critical 2 of the
   acceptance-gate round). The reprocess still admits all 289, and the
-  scenario now reads that fact back from `l1.vigentes(...)` — **291** current
+  scenario now reads that fact back from `concesiones_versionadas.vigentes(...)` — **291** current
   versions in `concesion` — instead of trusting the driver's own
   `admitidas`/`cuarentena_pendiente` counters: with those counters alone,
   suppressing the reprojection entirely and fabricating the return value from
@@ -1545,7 +1545,7 @@ different. "Sin cambios" means both agree; anything else closes the current
 version and inserts a new one, labelled `corregida` when `content_hash` moved
 (the stronger claim: the source changed something) and `reparseada` when only
 `fila_hash` did (we changed something, the source did not) — never the other
-way around, for the same reason `l0.guardar_pagina` prefers `modificada` over
+way around, for the same reason `paginas_redactadas.guardar_pagina` prefers `modificada` over
 `recontada`/`redeclarada`: saying "reparseada" of a record the source also
 corrected would hide the correction behind our own fix.
 
@@ -1559,20 +1559,20 @@ it — and breaks in the two directions described above.
 
 ### Guards added, and what each would let through if removed
 
-- **The two-hash "sin cambios" comparison** (`db/l1.py`) — dropping either
+- **The two-hash "sin cambios" comparison** (`db/concesiones_versionadas.py`) — dropping either
   hash alone leaves both directions of `unidad-4-una-correccion-deja-historial.feature`
   green (importe still moves the surviving hash); forcing the comparison as a
   whole to always or never agree is what this task's mutations used, and each
   breaks exactly one of the two scenarios, never both.
 - **`source_url` stays out of both hashes, now on a test instead of a
-  comment** (`db/l1.py`, branch-wide review, Minor 10) — a re-pagination that
+  comment** (`db/concesiones_versionadas.py`, branch-wide review, Minor 10) — a re-pagination that
   changes every record's `source_url` (measured: all 291) still projects as
   `sin_cambios=291`, with no fabricated version. Letting `source_url` into
   either hash would turn that same re-pagination into 291 corrections that
   never happened. The price is asserted in the same test, not hidden: the
   current row's `source_url` keeps pointing at the older pagination until the
   record changes for another reason.
-- **`LoteVacio`** (`db/l1.py`) — refuses a batch of zero `Concesion` over a
+- **`LoteVacio`** (`db/concesiones_versionadas.py`) — refuses a batch of zero `Concesion` over a
   window L1 already holds versions for. Without it, the tombstone step would
   read every `vigente` row of that window as absent and close it, and the next
   pass would reinsert them all as brand-new versions — a fabricated correction
@@ -1582,11 +1582,11 @@ it — and breaks in the two directions described above.
   refused *every* empty batch would also pass the first scenario while making
   the projector unusable on its own first day. Both directions mutation-tested
   this task (`if False:`/`if True:` on the guard's own condition).
-- **`VentanaAjena`** (`db/l1.py`) — a batch record whose `fecha_concesion`
+- **`VentanaAjena`** (`db/concesiones_versionadas.py`) — a batch record whose `fecha_concesion`
   disagrees with the window being saved. Without it, the tombstone step would
   read the window's real, present records as "absent" (because the guard
   didn't stop the foreign one from polluting the batch) and bury them.
-- **`VentanaMenguada`** (`db/l1.py`, branch-wide review) — refuses to
+- **`VentanaMenguada`** (`db/concesiones_versionadas.py`, branch-wide review) — refuses to
   tombstone a window once what survives falls below 80% of what was current
   (`UMBRAL_MERMA`; a floor of 5 current versions keeps the single-tombstone
   ordinary day — the one this unit is built to support — from tripping it).
@@ -1596,7 +1596,7 @@ it — and breaks in the two directions described above.
   `LoteVacio` describes — `ids_cuarentenados` below closes the one door the
   review actually measured open; this is what catches a door nobody has found
   yet.
-- **`IdRepetido`** (`db/l1.py`, branch-wide review, Important 3) — the same
+- **`IdRepetido`** (`db/concesiones_versionadas.py`, branch-wide review, Important 3) — the same
   `id` twice in one window is the **source's** anomaly, not this code's, and
   is now classified as one: a sibling of `VentanaAjena` (the window is
   annotated as a single failed day and the sweep continues), pulled out of
@@ -1605,14 +1605,14 @@ it — and breaks in the two directions described above.
   all — not even the three days after the one with the duplicate — and left
   no quarantine row to recover through, for as long as the source kept
   sending the duplicate.
-- **The mandatory `cuarentenar` callback** (`db/l1.py`, `guardar_concesiones`)
+- **The mandatory `cuarentenar` callback** (`db/concesiones_versionadas.py`, `guardar_concesiones`)
   — an argument, not a key of the returned dict. The previous shape let a
   caller ignore `reparto['rechazos']` silently, so a record could be counted
   and never registered anywhere; forgetting the callback now is a `TypeError`
   at the call site, before anything runs. No key of a dict a caller can choose
   not to read ever bought that.
 - **`ids_cuarentenados`, the other half of the tombstone step**
-  (`db/l1.py::guardar_concesiones`, threaded through by `proyeccion.py`;
+  (`db/concesiones_versionadas.py::guardar_concesiones`, threaded through by `proyeccion.py`;
   branch-wide review, Critical 1) — the `id`s the source published this
   window that never reach `guardar_concesiones` as a `Concesion` because
   **the parser** quarantined them first. Without naming them here, the
@@ -1625,10 +1625,10 @@ it — and breaks in the two directions described above.
   watches. The parameter itself went through an optional phase (`()` by
   default) for a temporary, since-retracted scope reason, and is mandatory
   again as of this unit's closing round — see "Known limits" for what
-  optional cost, and `db/l1.py::guardar_concesiones`'s own docstring for the
+  optional cost, and `db/concesiones_versionadas.py::guardar_concesiones`'s own docstring for the
   full account, left in the code on purpose rather than disguised as a
   design choice.
-- **`poner_en_cuarentena`'s three-way return** (`db/l1.py`, branch-wide
+- **`poner_en_cuarentena`'s three-way return** (`db/concesiones_versionadas.py`, branch-wide
   review, Critical 2) — `CUARENTENA_INSERTADA` / `CUARENTENA_REPLAY` /
   `CUARENTENA_REABIERTA`, all three meaning "a row is pending for this grain
   on return," replacing a `bool` that both callers discarded. Closes a gap
@@ -1643,7 +1643,7 @@ it — and breaks in the two directions described above.
   counts it, and an unrecognised fourth outcome now raises instead of
   silently falling through a classifier that only knew three.
 - **Zero SQL on a stable replay, now true through the driver**
-  (`db/l1.py::poner_en_cuarentena`, branch-wide review, Important 4) — a
+  (`db/concesiones_versionadas.py::poner_en_cuarentena`, branch-wide review, Important 4) — a
   `SELECT` on the grain short-circuits before any write when the row already
   exists and is still pending, so a stable day with 289 chronic quarantines
   burns no `cuarentena_id_seq` value and emits no `INSERT` on repeat. Before
@@ -1659,7 +1659,7 @@ it — and breaks in the two directions described above.
   again stops showing up in `cuarentena_pendiente` the moment its window is
   reprojected, not on the next explicit reprocess.
 - **`_revisar_escribible`'s mirror of the mask CHECKs, by asterisk
-  position** (`db/l1.py`) — separates `PersonaFisicaEnL1` (initial asterisk:
+  position** (`db/concesiones_versionadas.py`) — separates `PersonaFisicaEnL1` (initial asterisk:
   aborts, never quarantined — the owner's constraint) from `Rechazo`
   (asterisk elsewhere: quarantined, the window continues) *before* touching
   Postgres, because a bare `CheckViolation` carries the constraint's name and
@@ -1671,7 +1671,7 @@ it — and breaks in the two directions described above.
   base rejected, was mislabelled `PersonaFisicaEnL1`, and permanently aborted
   the window — every retry reproducing the identical failure, with no
   quarantine path out.
-- **The per-row `DataError` fallback beneath that mirror** (`db/l1.py`) — a
+- **The per-row `DataError` fallback beneath that mirror** (`db/concesiones_versionadas.py`) — a
   net by exception *class*, not by enumerated CHECK, for whatever the mirror's
   finite list does not cover (a `NUL` byte, a `bigint` overflow, ...). Task 4's
   own mutation (M16) showed the two layers are independent, not redundant:
@@ -1706,7 +1706,7 @@ it — and breaks in the two directions described above.
   `tests/test_bdd_unidad_4.py` and `tests/test_proyeccion.py` — **it lives
   only in the tests**, never in `src/`; see the next bullet for what actually
   watches `proyeccion.py` itself). The first version compared full dotted
-  names and let `from boe_agent import http` through (task 5's review, C-2);
+  names and let `from boe_agent.red import http` through (task 5's review, C-2);
   matching only the last segment against `{http, httpx}` (task 6's fix for
   that) still let `import socket` and `import http.client` — last segment
   `client` — through unmatched, caught only by the @db scenario's own
@@ -1725,22 +1725,22 @@ it — and breaks in the two directions described above.
   as the one genuinely structural check on production code — unchanged by
   this finding, because it was never the part that overpromised.
 - **`_BUGS_QUE_NO_SE_ANOTAN`** (`parseo.concesiones.PersonaFisicaEnL1`,
-  `l1.FilaIncoherente`), checked before `proyectar`'s per-window
+  `concesiones_versionadas.FilaIncoherente`), checked before `proyectar`'s per-window
   `except ErrorIngesta` — without it, a broken scope filter or a
   parser/schema divergence would be annotated as one more failed window, and
   the run would continue re-parsing the rest of the range against the same
   bug, same shape as `barrido._BUGS_QUE_NO_SE_ANOTAN` in unit 3.
 - **`_RANGOS_ENTEROS` keyed against `pg_attribute`, not a hand-written
-  list** (`db/l1.py`) — a new integer column added to a future migration
+  list** (`db/concesiones_versionadas.py`) — a new integer column added to a future migration
   without updating a hand list would lose its dedicated diagnosis silently to
   the `DataError` net; asking the catalogue instead makes the completeness
   test name the missing column by itself.
 - **The completeness net over all five `pg_constraint` kinds plus
-  `pg_index` and `pg_attribute`** (`db/l1.py`, `RESTRICCIONES_DE_ESTE_CODIGO`)
+  `pg_index` and `pg_attribute`** (`db/concesiones_versionadas.py`, `RESTRICCIONES_DE_ESTE_CODIGO`)
   — this exact defect, in three different shapes, inside this one unit alone;
   see the tally below.
 - **The CI guard against aggregating `importe`**
-  (`tests/test_importe_no_se_agrega.py`, built ahead of `l1.py` on purpose, so
+  (`tests/test_importe_no_se_agrega.py`, built ahead of `concesiones_versionadas.py` on purpose, so
   the guard existed before the code it watches) — `02-importes.md`'s own
   named requirement. `importe` sits next to `ayuda_equivalente` looking just
   as authoritative, and for GARANTÍA instruments summing it overstates public
@@ -1766,8 +1766,8 @@ it — and breaks in the two directions described above.
   dimension moved underneath it" — both are honestly "we changed it, not the
   source," but they are not the same event, and nothing in this unit's schema
   distinguishes them.
-- `l1.vigentes()` loads the whole window into memory (**4,596** rows on the
-  worst measured day — 2025-11-03, via `l0.cobertura`). Decided: not paginated
+- `concesiones_versionadas.vigentes()` loads the whole window into memory (**4,596** rows on the
+  worst measured day — 2025-11-03, via `paginas_redactadas.cobertura`). Decided: not paginated
   — only tests call it today, and the production path (`guardar_concesiones`)
   is already O(window) regardless.
 - **The slow `DataError` path has no cap.** One bad row in a batch of **4,596**
@@ -1802,8 +1802,8 @@ it — and breaks in the two directions described above.
   `detalle`.
 - The mandatory `cuarentenar` callback makes forgetting it impossible; it does
   **not** make a caller-supplied `lambda r: None` impossible. Nothing in
-  `db/l1.py` itself pins a no-op callback; `proyeccion.py`'s own reconciliation
-  test (`resultado.cuarentenados == len(l1.cuarentena_pendiente(...))`)
+  `db/concesiones_versionadas.py` itself pins a no-op callback; `proyeccion.py`'s own reconciliation
+  test (`resultado.cuarentenados == len(concesiones_versionadas.cuarentena_pendiente(...))`)
   happens to catch it for this unit's one real caller, but that guarantee
   belongs to that test, not to the signature.
 - The mask classification's *definition* now lives in one place
@@ -1929,7 +1929,7 @@ final broad review, stated as evidence rather than as process.
    figure comparable to `08-measurements.md`'s corpus-wide 67.8%.
 4. **"Closed by construction" about the L0 coordinates surviving a re-page or
    a reorder was false**, and was only caught because verification was sent to
-   the code instead of trusting the reasoning behind it: `l0.leer_ventana`
+   the code instead of trusting the reasoning behind it: `paginas_redactadas.leer_ventana`
    resolves by the window's *current* slice, not by the exact observation a
    quarantine row once pointed to, and the comparison it fed into used two of
    the grain's six columns. Reproduced live, twice, with the record still
@@ -1955,7 +1955,7 @@ third round; the coordinator's own script re-extracted all 38 constraint-like
 identifiers named in the file and matched them against the schema by hand
 before agreeing.
 
-**`l0.leer_ventana` and the read-side refactor it shares with `cobertura()`**
+**`paginas_redactadas.leer_ventana` and the read-side refactor it shares with `cobertura()`**
 (task 2): the review's Critical was instance #12
 above — coordinates tested on a single page with a single observation. Three
 fix rounds: the first closed that Critical plus the C1 cost finding (106 MB
@@ -1984,7 +1984,7 @@ a 22-field sweep proving each field independently caught by its own mutation,
 and an `xfail(strict=True)` recording (rather than hiding) the one known
 purity leak that this unit later closed for real.
 
-**The versioned store** (`db/l1.py`, task 4, **opus**): three rounds, the
+**The versioned store** (`db/concesiones_versionadas.py`, task 4, **opus**): three rounds, the
 third self-initiated by the implementer rather than raised by a review. The
 first review's one Critical was instance #15's downstream effect — the
 mask-widening gap — closed with a Python-side mirror deciding by asterisk
@@ -1998,7 +1998,7 @@ list of columns.
 
 **Integration cleanup and the mask consolidation**: the cleanup review was the
 only clean one in the unit — zero findings — after moving the canonical
-serialiser out of `db/l0.py` and closing the three cross-cutting gaps task 4's
+serialiser out of `db/paginas_redactadas.py` and closing the three cross-cutting gaps task 4's
 review had surfaced (a non-initial asterisk, unsanitised quarantine text, a
 lone surrogate) with an explicit decision on *where* each belongs (schema
 facts stay in the store; function-boundary facts stay in the parser). The mask
@@ -2237,7 +2237,7 @@ gave teeth to the path from the guard to the operator, to **1,574**. `-m red` st
   2,199,126 records, 1.573 GB, 52 min. 2025-12-01: 215 pages, 1.558 GB, 39 min.
   457 requests at 1 s pacing, **zero non-200 responses** — no WAF, no 429, no
   maintenance body, no `PaginacionIncompleta`.
-- **Reconciliation against `grandesbeneficiarios`** (`src/boe_agent/conciliacion.py`),
+- **Reconciliation against `grandesbeneficiarios`** (`src/boe_agent/comandos/conciliacion.py`),
   by `ayuda_equivalente`, which cannot publish a discrepancy without separating the
   part that is our own quarantine.
 - **Range completeness** — `barrido.completitud_del_rango` and a read-only
@@ -2397,7 +2397,7 @@ each with a mutation that now reddens the suite.
 
 **Sixteen of my premises were disproved by agents who measured instead of agreeing** —
 the survival rate (7× off), `ultima_pagina` being needed (the column would have been
-*worse*), `recorrer_agregado` existing at all, four `_main`s rather than five, `l1.py`'s
+*worse*), `recorrer_agregado` existing at all, four `_main`s rather than five, `concesiones_versionadas.py`'s
 path, the mega-day fixture population. I also created a `D6-1` collision with the
 measurement notes, and wrote a pacing rule into "prohibitions" that every agent
 reasonably read as applying to the code rather than to its own exploration — until one

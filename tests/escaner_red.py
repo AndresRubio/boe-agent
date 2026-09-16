@@ -73,7 +73,7 @@ from __future__ import annotations
 import ast
 
 #: Los tres nombres que valen por "esto puede hablar con la red": `httpx`
-#: (el cliente del proyecto), `http` (tanto `boe_agent.http` como el
+#: (el cliente del proyecto), `http` (tanto `boe_agent.red.http` como el
 #: `http.client` de la librería estándar) y `socket` (el transporte que hay
 #: debajo de los dos). Ver el docstring del módulo para la historia de por
 #: qué la primera versión de esta constante sólo tenía `{"http", "httpx"}`
@@ -91,13 +91,15 @@ def nombres_de_red_importados(codigo_fuente: str) -> list[str]:
     Mirar los segmentos de los EXTREMOS acierta en las nueve formas
     comprobadas en `tests/test_escaner_red.py` sin tener que resolver los
     imports relativos contra el paquete del fichero: el último segmento
-    caza `boe_agent.http` y `from boe_agent import http`; el primero caza
-    `http.client` y `socket.socket`. Comparar el nombre completo contra un
-    conjunto de nombres literales -- la primerísima versión de esta regla,
-    en la unidad 4 -- deja pasar `from boe_agent import http` (`nodo.module`
-    vale `"boe_agent"`, el paquete, no el módulo importado) y cualquier
-    import relativo (`nodo.module` nunca incluye el paquete que resuelven
-    los puntos). Mirar sólo el ÚLTIMO segmento -- la versión que quedó
+    caza `boe_agent.red.http`, y `from boe_agent.red import http` se caza por
+    el `alias.name`, que es a la vez su primer y su último segmento; el
+    primero caza `http.client` y `socket.socket`. Comparar el nombre completo
+    contra un conjunto de nombres literales -- la primerísima versión de esta
+    regla, en la unidad 4 -- deja pasar `from boe_agent.red import http`
+    (`nodo.module` vale `"boe_agent.red"`, el paquete, no el módulo importado;
+    valía `"boe_agent"` cuando `http` colgaba de la raíz, y la forma sigue
+    colándose igual) y cualquier import relativo (`nodo.module` nunca incluye
+    el paquete que resuelven los puntos). Mirar sólo el ÚLTIMO segmento -- la versión que quedó
     escrita en `tests/test_proyeccion.py` y nunca se corrigió en su sitio,
     instancia #21 de `PROGRESS.md` §13 -- acierta en esas formas pero deja
     pasar `import socket`, `from socket import socket as _sock` e `import

@@ -1,12 +1,13 @@
 """Serialización canónica y hash de contenido, sin dependencias fuera de la
 librería estándar.
 
-Vivían en `db/l0.py`, que arrastra `psycopg`. `parseo/concesiones.py` es un
-parser puro y las necesita para calcular `content_hash`/`fila_hash` con la misma
-forma canónica que usa L0, así que importarlas de `l0` le metía `psycopg` como
-dependencia de import: un parser puro dependiendo del almacén. `db/l0.py` sigue
-re-exportándolas porque varios ficheros --y monkeypatches de test-- se refieren
-a `l0.serializar_canonico` / `l0.hash_canonico`.
+Vivían en `db/paginas_redactadas.py`, que arrastra `psycopg`.
+`parseo/concesiones.py` es un parser puro y las necesita para calcular
+`content_hash`/`fila_hash` con la misma forma canónica que usa L0, así que
+importarlas de `l0` le metía `psycopg` como dependencia de import: un parser
+puro dependiendo del almacén. `db/paginas_redactadas.py` sigue re-exportándolas
+porque varios ficheros --y monkeypatches de test-- se refieren a
+`paginas_redactadas.serializar_canonico` / `paginas_redactadas.hash_canonico`.
 """
 
 import hashlib

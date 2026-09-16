@@ -1,4 +1,4 @@
-"""Tests del almacén versionado de L1 (`boe_agent.db.l1`).
+"""Tests del almacén versionado de L1 (`boe_agent.db.concesiones_versionadas`).
 
 Todos llevan `@pytest.mark.db`: lo que se prueba aquí son semánticas de
 versión sobre una Postgres real -- qué cierra una versión, qué abre otra y
@@ -13,7 +13,7 @@ de dónde:
   deja el mismo recuento. Lo que se comprueba es que la sentencia no llega
   a emitirse. **Con una diferencia medida y necesaria**: este espía
   intercepta también `Cursor.executemany`, que el de `test_l0.py` no
-  intercepta porque `l0.guardar_pagina` no lo usa. `l1.guardar_concesiones`
+  intercepta porque `paginas_redactadas.guardar_pagina` no lo usa. `concesiones_versionadas.guardar_concesiones`
   sí lo usa para insertar el lote entero, así que un espía que sólo mirase
   `execute` daría "cero INSERT" mientras se insertan 291 filas -- la forma
   exacta de guarda satisfecha con la propiedad incumplida que esta unidad
@@ -46,9 +46,9 @@ import pytest
 from psycopg.types.json import Jsonb
 
 from boe_agent.dominio import mascara
-from boe_agent.db import l1
-from boe_agent.db.l0 import hash_canonico, serializar_canonico
-from boe_agent.db.l1 import (
+from boe_agent.db import concesiones_versionadas
+from boe_agent.db.paginas_redactadas import hash_canonico, serializar_canonico
+from boe_agent.db.concesiones_versionadas import (
     CUARENTENA_INSERTADA,
     CUARENTENA_REABIERTA,
     CUARENTENA_REPLAY,
@@ -66,7 +66,7 @@ from boe_agent.db.l1 import (
     vigentes,
 )
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
-from boe_agent.errores import ErrorIngesta
+from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes.bdns import es_persona_fisica
 from boe_agent.parseo.concesiones import (
     INVARIANTE_VALOR_FUERA_DE_RANGO,
@@ -138,9 +138,9 @@ class Recolector:
     que el argumento obligatorio existe para sostener."""
 
     def __init__(self):
-        self.recibidos: list[l1.Rechazo] = []
+        self.recibidos: list[concesiones_versionadas.Rechazo] = []
 
-    def __call__(self, rechazo: l1.Rechazo) -> None:
+    def __call__(self, rechazo: concesiones_versionadas.Rechazo) -> None:
         self.recibidos.append(rechazo)
 
 
@@ -272,7 +272,7 @@ REPARTO_CERO = {
     "lapidas": 0,
     # La sexta clave del reparto, añadida en la ronda de arreglo 1: las
     # filas que el esquema no admite y que por tanto no se escriben. Ver
-    # `l1.Rechazo` y `TestRechazoDeFilasInescribibles`.
+    # `concesiones_versionadas.Rechazo` y `TestRechazoDeFilasInescribibles`.
     "rechazos": [],
 }
 
@@ -926,8 +926,8 @@ class TestFilaIncoherente:
         cuela un asterisco.
 
         Se monkeypatchea `boe_agent.dominio.mascara.MASCARA`, no una copia local
-        de `l1.py` -- desde la consolidación del predicado de la máscara,
-        `l1.py` ya no tiene una: `es_mascara_inicial`/`contiene_mascara`
+        de `concesiones_versionadas.py` -- desde la consolidación del predicado de la máscara,
+        `concesiones_versionadas.py` ya no tiene una: `es_mascara_inicial`/`contiene_mascara`
         son, literalmente, las funciones de `boe_agent.dominio.mascara`
         (`tests/test_mascara.py::TestLasTresImportacionesComparten`), y
         ambas resuelven `MASCARA` en el espacio de nombres de ese módulo
@@ -959,7 +959,7 @@ class TestFilaIncoherente:
         `RESTRICCIONES_DE_ESTE_CODIGO`, el test de completitud contra el
         catálogo lo daría por no clasificado."""
         assert (
-            l1.RESTRICCIONES_ESPEJADAS_EN_PYTHON <= l1.RESTRICCIONES_DE_ESTE_CODIGO
+            concesiones_versionadas.RESTRICCIONES_ESPEJADAS_EN_PYTHON <= concesiones_versionadas.RESTRICCIONES_DE_ESTE_CODIGO
         )
 
     def test_un_not_null_sube_en_crudo(self, conn):
@@ -1380,7 +1380,7 @@ class TestEnterosQueNoCabenEnSuColumna:
             ("instrumento", 2**31 - 1, True),
             ("instrumento", 2**31, False),
         ]:
-            minimo, maximo = l1._RANGOS_ENTEROS[("concesion", campo)]
+            minimo, maximo = concesiones_versionadas._RANGOS_ENTEROS[("concesion", campo)]
             espejo_lo_acepta = minimo <= valor <= maximo
             assert espejo_lo_acepta == cabe, (campo, valor)
 
@@ -1530,7 +1530,7 @@ class TestElFondoDeRed:
     ):
         (concesion,) = _parsear(_organizaciones(1))
         # El espejo la da por escribible: es la premisa del test.
-        assert l1._revisar_escribible(self._con_importe_enorme(concesion)) is None
+        assert concesiones_versionadas._revisar_escribible(self._con_importe_enorme(concesion)) is None
 
         recolector = Recolector()
         reparto = _guardar(
@@ -1707,11 +1707,11 @@ class TestElEspejoCoincideConElEsquema:
     @pytest.mark.parametrize("valor", VALORES)
     @pytest.mark.parametrize("columna", ["beneficiario_raw", "nif_beneficiario"])
     def test_concesion_el_espejo_y_la_base_dicen_lo_mismo(self, conn, columna, valor):
-        assert l1._texto_sucio(valor) == self._rechaza_concesion(conn, columna, valor)
+        assert concesiones_versionadas._texto_sucio(valor) == self._rechaza_concesion(conn, columna, valor)
 
     @pytest.mark.parametrize("valor", VALORES)
     def test_cuarentena_detalle_el_espejo_y_la_base_dicen_lo_mismo(self, conn, valor):
-        assert l1._texto_sucio(valor) == self._rechaza_cuarentena(
+        assert concesiones_versionadas._texto_sucio(valor) == self._rechaza_cuarentena(
             conn, "detalle", valor
         )
 
@@ -1722,7 +1722,7 @@ class TestElEspejoCoincideConElEsquema:
         predicado decía "limpio" mientras la base devolvía
         `UntranslatableCharacter`."""
         parcial = {"instrumento": valor}
-        assert l1._texto_sucio(parcial) == self._rechaza_cuarentena(
+        assert concesiones_versionadas._texto_sucio(parcial) == self._rechaza_cuarentena(
             conn, "parcial", Jsonb(parcial)
         )
 
@@ -1735,11 +1735,11 @@ class TestElEspejoCoincideConElEsquema:
 
         if valor.strip().startswith("*"):
             with pytest.raises(PersonaFisicaEnL1):
-                l1._revisar_escribible(fila)
+                concesiones_versionadas._revisar_escribible(fila)
             return
 
-        rechazo = l1._revisar_escribible(fila)
-        if l1._texto_sucio(valor):
+        rechazo = concesiones_versionadas._revisar_escribible(fila)
+        if concesiones_versionadas._texto_sucio(valor):
             assert rechazo is not None
             assert rechazo.invariante == INVARIANTE_VALOR_FUERA_DE_RANGO
         else:
@@ -1980,7 +1980,7 @@ class TestVigentes:
         filas = vigentes(conn, ventana=VENTANA)
 
         assert len(filas) == 3
-        assert set(filas[0]) == set(l1.COLUMNAS_VERSION)
+        assert set(filas[0]) == set(concesiones_versionadas.COLUMNAS_VERSION)
         assert all(f["valid_to"] is None for f in filas)
         assert all(f["source_url"] == SOURCE_URL for f in filas)
         assert all(f["parser_version"] == PARSER_VERSION for f in filas)
@@ -1999,7 +1999,7 @@ class TestVigentes:
             )
             columnas = {fila[0] for fila in cur.fetchall()}
 
-        assert set(l1.COLUMNAS_VERSION) == columnas
+        assert set(concesiones_versionadas.COLUMNAS_VERSION) == columnas
 
     def test_una_ventana_sin_nada_devuelve_la_lista_vacia(self, conn):
         assert vigentes(conn, ventana=VENTANA) == []
@@ -2334,11 +2334,11 @@ class TestCompletitudDeLosRangosEnteros:
     def test_rangos_enteros_cubre_exactamente_las_columnas_enteras(self, conn):
         catalogo = self._columnas_enteras(conn)
 
-        assert set(l1._RANGOS_ENTEROS) == set(catalogo), (
+        assert set(concesiones_versionadas._RANGOS_ENTEROS) == set(catalogo), (
             "columnas enteras sin rango declarado: "
-            f"{sorted(set(catalogo) - set(l1._RANGOS_ENTEROS))}; "
+            f"{sorted(set(catalogo) - set(concesiones_versionadas._RANGOS_ENTEROS))}; "
             "rangos declarados que ya no son columnas enteras: "
-            f"{sorted(set(l1._RANGOS_ENTEROS) - set(catalogo))}"
+            f"{sorted(set(concesiones_versionadas._RANGOS_ENTEROS) - set(catalogo))}"
         )
 
     def test_cada_rango_coincide_con_el_ancho_de_su_tipo(self, conn):
@@ -2348,7 +2348,7 @@ class TestCompletitudDeLosRangosEnteros:
         rechaza, y el diagnóstico se perdería igual -- sólo que en un caso
         más difícil de ver."""
         for clave, tipo in self._columnas_enteras(conn).items():
-            assert l1._RANGOS_ENTEROS[clave] == self._ANCHOS[tipo], (clave, tipo)
+            assert concesiones_versionadas._RANGOS_ENTEROS[clave] == self._ANCHOS[tipo], (clave, tipo)
 
 
 @pytest.mark.db
@@ -2463,9 +2463,9 @@ class TestCompletitudClasificacion:
         ) | self._restricciones_e_indices_de(conn, "cuarentena")
 
         clasificadas = (
-            l1.RESTRICCIONES_DE_LA_FUENTE
-            | l1.RESTRICCIONES_DE_ESTE_CODIGO
-            | l1.INDICES_QUE_NO_RESTRINGEN
+            concesiones_versionadas.RESTRICCIONES_DE_LA_FUENTE
+            | concesiones_versionadas.RESTRICCIONES_DE_ESTE_CODIGO
+            | concesiones_versionadas.INDICES_QUE_NO_RESTRINGEN
         )
 
         assert catalogo - clasificadas == set()
@@ -2477,13 +2477,13 @@ class TestCompletitudClasificacion:
         # decir de él que "sólo puede saltar por un fallo de este código"
         # sería afirmar algo que no puede pasar. Ver su comentario en `l1`.
         assert (
-            l1.RESTRICCIONES_DE_LA_FUENTE & l1.RESTRICCIONES_DE_ESTE_CODIGO == frozenset()
+            concesiones_versionadas.RESTRICCIONES_DE_LA_FUENTE & concesiones_versionadas.RESTRICCIONES_DE_ESTE_CODIGO == frozenset()
         )
         assert (
-            l1.RESTRICCIONES_DE_LA_FUENTE & l1.INDICES_QUE_NO_RESTRINGEN == frozenset()
+            concesiones_versionadas.RESTRICCIONES_DE_LA_FUENTE & concesiones_versionadas.INDICES_QUE_NO_RESTRINGEN == frozenset()
         )
         assert (
-            l1.RESTRICCIONES_DE_ESTE_CODIGO & l1.INDICES_QUE_NO_RESTRINGEN == frozenset()
+            concesiones_versionadas.RESTRICCIONES_DE_ESTE_CODIGO & concesiones_versionadas.INDICES_QUE_NO_RESTRINGEN == frozenset()
         )
 
 

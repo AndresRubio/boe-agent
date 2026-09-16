@@ -29,8 +29,8 @@ import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
 import servidor_concesiones
-from boe_agent.db import l0
-from boe_agent.db.l0 import (
+from boe_agent.db import paginas_redactadas
+from boe_agent.db.paginas_redactadas import (
     CoberturaIrreconciliable,
     PaginaIncoherente,
     PersonaFisicaEnL0,
@@ -39,7 +39,7 @@ from boe_agent.db.l0 import (
     ingerir_dia,
 )
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
-from boe_agent.errores import ErrorIngesta
+from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
 from boe_agent.fuentes.bdns import (
     BeneficiarioAusente,
@@ -48,7 +48,7 @@ from boe_agent.fuentes.bdns import (
     contar_concesiones,
     recorrer_dia,
 )
-from boe_agent.http import BloqueoWAF, Cliente
+from boe_agent.red.http import BloqueoWAF, Cliente
 
 scenarios("features/unidades/unidad-2-el-dia-pedido-es-el-dia-recibido.feature")
 scenarios("features/unidades/unidad-2-cobertura-o-ninguna-cifra.feature")
@@ -618,7 +618,7 @@ def _dado_pagina_que_no_cabe(conn, cuantos, page_size):
     target_fixture="contexto_pagina",
 )
 def _dado_hash_roto(conn, monkeypatch):
-    monkeypatch.setattr(l0, "hash_canonico", lambda _canonico: "no-es-un-sha256")
+    monkeypatch.setattr(paginas_redactadas, "hash_canonico", lambda _canonico: "no-es-un-sha256")
     return _contexto_de_pagina(conn)
 
 
@@ -636,7 +636,7 @@ def _dado_check_sin_clasificar(conn, monkeypatch):
     La restricción se añade en vivo, sobre la base efímera de este test,
     en vez de en una migración: una migración la dejaría puesta para todo
     el proyecto y el test de completitud -- con razón -- se pondría rojo."""
-    clasificadas = l0._CHECKS_DE_LA_FUENTE | l0._CHECKS_DE_ESTE_CODIGO
+    clasificadas = paginas_redactadas._CHECKS_DE_LA_FUENTE | paginas_redactadas._CHECKS_DE_ESTE_CODIGO
     assert CHECK_SIN_CLASIFICAR not in clasificadas
 
     with conn.cursor() as cur:
@@ -645,7 +645,7 @@ def _dado_check_sin_clasificar(conn, monkeypatch):
             f"CHECK (parser_version <> 'sin-clasificar')"
         )
     conn.commit()
-    monkeypatch.setattr(l0, "PARSER_VERSION", "sin-clasificar")
+    monkeypatch.setattr(paginas_redactadas, "PARSER_VERSION", "sin-clasificar")
     return _contexto_de_pagina(conn)
 
 
@@ -680,7 +680,7 @@ def _dado_serializacion_que_reintroduce(conn, monkeypatch):
         ensure_ascii=False,
         separators=(",", ":"),
     )
-    monkeypatch.setattr(l0, "serializar_canonico", lambda _registros: envenenado)
+    monkeypatch.setattr(paginas_redactadas, "serializar_canonico", lambda _registros: envenenado)
     return _contexto_de_pagina(
         conn, registros=limpios, descartados=0, total_elements=2
     )
@@ -694,7 +694,7 @@ def _guarda_la_pagina(contexto_pagina):
     try:
         contexto_pagina["estado"] = guardar_pagina(
             contexto_pagina["conn"],
-            fuente=l0.FUENTE_BDNS,
+            fuente=paginas_redactadas.FUENTE_BDNS,
             endpoint=bdns.ENDPOINT_CONCESIONES,
             ventana=servidor_concesiones.DIA.isoformat(),
             page_size=contexto_pagina["page_size"],
@@ -724,7 +724,7 @@ def _el_mensaje_nombra_la_restriccion(contexto_pagina):
     página y seguir, así que la anotación tiene que decir qué restricción
     saltó o nadie podrá reconstruir después qué hizo la fuente."""
     mensaje = str(contexto_pagina["error"])
-    nombradas = {c for c in l0._CHECKS_DE_LA_FUENTE if c in mensaje}
+    nombradas = {c for c in paginas_redactadas._CHECKS_DE_LA_FUENTE if c in mensaje}
     assert nombradas == {"l0_paginas_cabe_en_su_pagina"}
 
 

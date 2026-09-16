@@ -18,16 +18,16 @@ costs, the two exceptions to the storage rules:
 ## Commands
 
 ```bash
-uv sync --extra dev                                     # Python 3.12, uv only -- never pip
-uv run pytest                                           # offline suite; `red` deselected by default
-uv run pytest -m red                                    # live API -- hits a public government service
-uv run python -m boe_agent.db.taxonomias                # load the 8 taxonomies
-uv run python -m boe_agent.barrido 2026-09-01 2026-09-12              # sweep a day range
-uv run python -m boe_agent.barrido --completitud 2025-01-01 2025-12-31 # which days were never attempted
-uv run python -m boe_agent.proyeccion 2026-09-01 2026-09-12           # project L0 -> L1
-uv run python -m boe_agent.proyeccion --reprocesar-cuarentena         # reprocess cuarentena from L0
-uv run python -m boe_agent.db.entidades                 # recompute the entity dimension
-uv run python -m boe_agent.conciliacion 2025            # totals vs `grandesbeneficiarios`
+uv sync --extra dev                                                              # Python 3.12, uv only -- never pip
+uv run pytest                                                                    # offline suite; `red` deselected by default
+uv run pytest -m red                                                             # live API -- hits a public government service
+uv run python -m boe_agent.comandos.taxonomias                                   # load the 8 taxonomies
+uv run python -m boe_agent.comandos.barrido 2026-09-01 2026-09-12                # sweep a day range
+uv run python -m boe_agent.comandos.barrido --completitud 2025-01-01 2025-12-31  # which days were never attempted
+uv run python -m boe_agent.comandos.proyeccion 2026-09-01 2026-09-12             # project L0 -> L1
+uv run python -m boe_agent.comandos.proyeccion --reprocesar-cuarentena           # reprocess cuarentena from L0
+uv run python -m boe_agent.comandos.entidades                                    # recompute the entity dimension
+uv run python -m boe_agent.comandos.conciliacion 2025                            # totals vs `grandesbeneficiarios`
 ```
 
 Every one **applies pending migrations first, except `--completitud` and
@@ -44,15 +44,15 @@ silently defaulting `BOE_AGENT_DSN`, Gherkin and mutation testing:
 1. A WAF block arrives as a latin-1 HTML page titled *"Página Rechazada"* — 200.
 2. An unrecognised query parameter is **silently dropped** and the full unfiltered table comes back — 200. `ZZZbogus=1` returns the same count as no filter.
 3. Error bodies are latin-1 where success bodies are UTF-8.
-4. `204 No Content` with an empty body — a success status, so `raise_for_status()` never fires. `http.py`'s `_get_json_una_vez` has a rung for it, keyed on the stripped body, raising `RespuestaInvalida` naming the status.
+4. `204 No Content` with an empty body — a success status, so `raise_for_status()` never fires. `red/http.py`'s `_get_json_una_vez` has a rung for it, keyed on the stripped body, raising `RespuestaInvalida` naming the status.
 5. **An impossible date does not error.** `fechaDesde=fechaHasta=32/13/2025` returns 200 with 7 records all dated 2026-02-01 — month 13 and day 32 roll forward silently. This is why `bdns.contar_dia` takes a `date`, never a string assembled by hand.
-6. **An expensive query answers 200 with valid JSON saying the database is down**: `ERR_MANTENIMIENTO_BBDD`, after 60.2 s, UTF-8, a `dict`. It passes every rung of `http.py` **except `exige_advertencia`, which is an optional parameter**, and costs ~180 s because `RespuestaInvalida` is retryable. `total_elements` and `recorrer_dia` pass it, so the project is covered; a caller using `get_json` at its default would eat it as data.
+6. **An expensive query answers 200 with valid JSON saying the database is down**: `ERR_MANTENIMIENTO_BBDD`, after 60.2 s, UTF-8, a `dict`. It passes every rung of `red/http.py` **except `exige_advertencia`, which is an optional parameter**, and costs ~180 s because `RespuestaInvalida` is retryable. `total_elements` and `recorrer_dia` pass it, so the project is covered; a caller using `get_json` at its default would eat it as data.
 
 Full characterisation: [`02-api-bdns.md`](docs/superpowers/specs/ingestion/02-api-bdns.md)
 and [`06-validation.md`](docs/superpowers/specs/ingestion/06-validation.md). Four rules
 follow, and most of the code exists to enforce them:
 
-- **Validate content shape before status code.** A body starting `<html` is a block whatever the status says. The ladder in `http.py` is numbered and ordered deliberately — do not reorder it.
+- **Validate content shape before status code.** A body starting `<html` is a block whatever the status says. The ladder in `red/http.py` is numbered and ordered deliberately — do not reorder it.
 - **Nothing is a filter until a differential test proves it.** A bogus value must return 0 and a valid one strictly fewer than unfiltered (`tests/test_filtros_diferenciales.py`). Never add a query parameter without proving it filters.
 - **A failed count is never folded into a sum.** An unanswered request aborts the aggregate, never counts as zero. Summing over `finalidad` once produced "62.99% uncoded" because the largest slice had timed out; the true figure is 0.000%.
 - **A suspiciously empty result is an error state, not data.** An empty batch is refused, never applied — otherwise it tombstones an entire dimension and reports success.
@@ -63,20 +63,40 @@ Layered, and the layering is load-bearing. Full reasoning, the migration
 contract, the append-only exceptions and why L0 is a redaction layer:
 [`arquitectura.md`](docs/superpowers/specs/arquitectura.md).
 
+**Every module lives in the package of its layer — there are no loose files
+under `boe_agent/`**, and the package a file sits in is the first thing that
+says what it may import.
+
 ```
-errores.py       ErrorIngesta -- the one base every expected failure derives from
-dominio/         canonico · mascara · nif -- one definition each, stdlib only
-http.py          Cliente: fetch + validate. Knows no source.
+dominio/         errores · canonico · mascara · nif -- one definition each, stdlib only
+red/             http: Cliente, fetch + validate. Knows no source.
 fuentes/         BDNS-specific knowledge: URLs, endpoints, response shapes
 parseo/          pure parsers: dicts in, objects out, nothing opened
-db/              conexion · migraciones · taxonomias · l0 · conteos · l1 · entidades
+db/              conexion · migraciones · taxonomias · paginas_redactadas ·
+                 conteos · concesiones_versionadas · entidades
+comandos/        the `python -m` entry points, one per unit. Nothing imports them.
 migraciones/     NNNN_*.sql, applied in filename order, checksum-verified
 ```
 
-Entry points (`python -m`) sit above the stack, one per unit: `barrido` (3),
-`proyeccion` (4), `db.entidades` (5), `conciliacion` (6), `db.taxonomias` (1).
+**`paginas_redactadas` is L0 and `concesiones_versionadas` is L1** — the module
+names say what the layer *is* (a page store that is redacted before it is
+written; a concesion store that keeps every version) instead of what number it
+carries. **The tables did not move with them**: they are still `l0_paginas` and
+`concesion`/`cuarentena`, because a migration's checksum covers the whole file
+and renaming a table means a new numbered migration, not an edit. L0/L1 stay
+the vocabulary for the *layers* in the specs
+([`07-layers.md`](docs/superpowers/specs/ingestion/07-layers.md)) and in every
+column and symbol that already carried them (`RegistroL0`, `PersonaFisicaEnL1`,
+`registro_l0`).
 
-- `http.py` must not learn about BDNS or BOE; `fuentes/` must not do HTTP handling, retries or status branching; **nothing under `dominio/` may acquire a dependency** — those are the leaves of the import graph, each the only definition of its concept so a copy cannot drift. One violation, parked: the `advertencia`/`totalElements` envelope vocabulary lives in `http.py`; resolve it when a second source arrives.
+Entry points (`python -m`) sit above the stack and **nothing imports them**, one
+per unit: `comandos.barrido` (3), `comandos.proyeccion` (4),
+`comandos.entidades` (5), `comandos.conciliacion` (6), `comandos.taxonomias` (1).
+`taxonomias` and `entidades` kept their `_main` inside their `db/` module until
+this layout; that was what made those two the only storage modules importing
+`conexion` and `migraciones`.
+
+- `red/` must not learn about BDNS or BOE; `fuentes/` must not do HTTP handling, retries or status branching; **nothing under `dominio/` may acquire a dependency** — those are the leaves of the import graph, each the only definition of its concept so a copy cannot drift. One violation, parked: the `advertencia`/`totalElements` envelope vocabulary lives in `red/http.py`; resolve it when a second source arrives.
 - **Editing an already-applied migration raises `MigracionAlterada`** — that is the runner working; add a new numbered file. The checksum covers the whole file, comments included, so a codebase-wide rename stops at `migraciones/`.
 - **The store is append-only.** Versioned tables carry `content_hash`, `valid_from`, `valid_to`, `ingested_at`, `source_url`, `parser_version`; current state is `WHERE valid_to IS NULL`. A record that disappears gets a tombstone, **nothing is ever `DELETE`d**, and an unchanged record must issue *zero* SQL so its `ingested_at` cannot move.
 - **L0 is a redaction layer, not raw bytes**: the individual filter runs before it, the hash is over *our* serialisation, and replaying a row's `source_url` returns more records than the row holds.

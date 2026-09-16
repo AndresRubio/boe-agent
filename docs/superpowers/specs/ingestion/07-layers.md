@@ -119,7 +119,7 @@ Populations, as rule 5 requires: the denominator of every share above is
 *records the source declares for that day* (`totalElements` of `concesiones/busqueda`),
 **not** records stored; `rows in L0` is *organisations surviving the scope filter*;
 `current rows in concesion` is `WHERE valid_to IS NULL` for that `fecha_concesion`.
-`l0.cobertura` balanced all four windows: `registros + descartados == totalElements`.
+`paginas_redactadas.cobertura` balanced all four windows: `registros + descartados == totalElements`.
 
 **The 4.38% organisation share is an artefact of sampling mega-days by page, and the
 mega-day measurement refutes it where it matters most.** The two mega-days are 4.35M of

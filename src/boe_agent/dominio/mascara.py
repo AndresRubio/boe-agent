@@ -2,30 +2,32 @@
 predicados que se derivan de él: la única definición de "qué es una máscara" y
 de "posición inicial" frente a "en cualquier posición" en todo el proyecto.
 
-`fuentes/bdns.py`, `parseo/concesiones.py` y `db/l1.py` importan de aquí en vez
-de escribir cada uno su copia, y `tests/test_mascara.py` comprueba por identidad
-de objeto que siguen siendo las mismas funciones. Las tres copias existieron, y
-el hueco entre ellas es el Critical C-1 de la unidad 4: la CHECK del esquema se
-ensanchó de `'*%'` (sólo prefijo) a `'%*%'` (cualquier posición) sin que el
-predicado de Python se moviera con ella, y dejó pasar como `Concesion` válida
---que la base rechazaba-- un nombre de organización legítimo con un asterisco en
-medio, abortando la ventana entera y para siempre. Relato completo: `db/l1.py`,
-cabecera de `RESTRICCIONES_ESPEJADAS_EN_PYTHON`.
+`fuentes/bdns.py`, `parseo/concesiones.py` y `db/concesiones_versionadas.py`
+importan de aquí en vez de escribir cada uno su copia, y
+`tests/test_mascara.py` comprueba por identidad de objeto que siguen siendo las
+mismas funciones. Las tres copias existieron, y el hueco entre ellas es el
+Critical C-1 de la unidad 4: la CHECK del esquema se ensanchó de `'*%'` (sólo
+prefijo) a `'%*%'` (cualquier posición) sin que el predicado de Python se
+moviera con ella, y dejó pasar como `Concesion` válida --que la base
+rechazaba-- un nombre de organización legítimo con un asterisco en medio,
+abortando la ventana entera y para siempre. Relato completo:
+`db/concesiones_versionadas.py`, cabecera de
+`RESTRICCIONES_ESPEJADAS_EN_PYTHON`.
 
 **Lo que este módulo NO decide**: qué significa "persona física" ni qué hacer
 con una fila que lleva la máscara (lanzar, cuarentenar, descartar antes de L0).
 Sólo dice qué carácter es y en qué posición está; el significado es de quien
 pregunta.
 
-**El espejo de `db/l1.py` sigue siendo un espejo**, no una llamada al parser:
-`_revisar_escribible` aplica estos predicados por su cuenta antes de escribir en
-vez de fiarse de que el parser ya los aplicó, porque si el parser se equivocara
-tiene que poder atraparlo. Compartir la definición cierra el hueco del Critical;
-no toca esa última línea de defensa.
+**El espejo de `db/concesiones_versionadas.py` sigue siendo un espejo**, no una
+llamada al parser: `_revisar_escribible` aplica estos predicados por su cuenta
+antes de escribir en vez de fiarse de que el parser ya los aplicó, porque si el
+parser se equivocara tiene que poder atraparlo. Compartir la definición cierra
+el hueco del Critical; no toca esa última línea de defensa.
 
 Sin dependencias fuera de la librería estándar, como todo `dominio/`: lo importa
 `parseo/concesiones.py`, que es un parser puro y no debe arrastrar
-`httpx`/`boe_agent.http` ni `psycopg`
+`httpx`/`boe_agent.red.http` ni `psycopg`
 (`tests/test_parseo_concesiones.py::TestPurezaEstructural`).
 """
 
@@ -56,6 +58,6 @@ def contiene_mascara(valor: str) -> bool:
     pero no al revés, y esa diferencia es justo la que separa "persona física"
     (se aborta, Global Constraint 1) de "fila inescribible" (cuarentena,
     `INVARIANTE_VALOR_FUERA_DE_RANGO`) en `parseo/concesiones.py` y en
-    `db/l1.py::_revisar_escribible`.
+    `db/concesiones_versionadas.py::_revisar_escribible`.
     """
     return MASCARA in valor

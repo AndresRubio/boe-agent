@@ -2,11 +2,12 @@
 
 No importa `httpx` ni `psycopg`, no recibe un `Cliente` y `parsear` no hace
 ninguna llamada de red. Es una propiedad estructural comprobada, no una promesa
-(Global Constraint 3): `tests/test_parseo_concesiones.py::TestPurezaEstructural`
-importa el módulo en un intérprete limpio y mira `sys.modules`. La sostienen
-las tres definiciones compartidas de `boe_agent.dominio` --`canonico` para los
-hashes, `mascara` para la máscara, `nif` para la extracción--, todas sin
-dependencias fuera de la librería estándar; cuando vivían en `db/l0.py` y
+(Global Constraint 3):
+`tests/test_parseo_concesiones.py::TestPurezaEstructural` importa el módulo en
+un intérprete limpio y mira `sys.modules`. La sostienen las tres definiciones
+compartidas de `boe_agent.dominio` --`canonico` para los hashes, `mascara` para
+la máscara, `nif` para la extracción--, todas sin dependencias fuera de la
+librería estándar; cuando vivían en `db/paginas_redactadas.py` y
 `fuentes/bdns.py` arrastraban `psycopg` y `httpx` hasta aquí.
 
 `parsear` recibe el diccionario tal y como lo guardó L0 y devuelve un objeto de
@@ -61,7 +62,7 @@ from decimal import Decimal
 from typing import NamedTuple
 
 from boe_agent.dominio import canonico
-from boe_agent.errores import ErrorIngesta
+from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.dominio.mascara import MASCARA, contiene_mascara, es_mascara_inicial
 from boe_agent.dominio.nif import extraer_nif as _extraer_nif
 
@@ -199,7 +200,7 @@ class TaxonomiaInstrumentosVacia(ErrorIngesta):
 
     **Es un error de operación, no una anomalía de la fuente**: la
     taxonomía `instrumentos` no se ha cargado (o todas sus filas están
-    cerradas), y lo que falta es correr `python -m boe_agent.db.taxonomias`
+    cerradas), y lo que falta es correr `python -m boe_agent.comandos.taxonomias`
     antes de proyectar. Por eso el mensaje dice el arreglo y no sólo el
     síntoma, y por eso `proyeccion` la deja subir en crudo en vez de
     anotarla como el fallo de una ventana concreta: si la taxonomía está
@@ -209,11 +210,12 @@ class TaxonomiaInstrumentosVacia(ErrorIngesta):
     **Por qué existe, medido** (candidato C-42 del mapa de costuras): sin esta
     guarda, un índice vacío no lanzaba nada. `.get()` sobre `{}` devuelve
     `None` para todo instrumento, así que **todo** registro salía
-    `INVARIANTE_INSTRUMENTO`, el lote llegaba vacío a `l1.guardar_concesiones`,
-    y sobre una tabla virgen no salta `LoteVacio` (no hay nada vigente que
-    proteger) ni `VentanaMenguada` (no hay lápidas). Cuatro guardas
-    individualmente correctas componiendo un silencio: un backfill de 365 días
-    terminando con `concesion` vacía, ~1,2 M filas de cuarentena y salida 0.
+    `INVARIANTE_INSTRUMENTO`, el lote llegaba vacío a
+    `concesiones_versionadas.guardar_concesiones`, y sobre una tabla virgen no
+    salta `LoteVacio` (no hay nada vigente que proteger) ni `VentanaMenguada`
+    (no hay lápidas). Cuatro guardas individualmente correctas componiendo un
+    silencio: un backfill de 365 días terminando con `concesion` vacía, ~1,2 M
+    filas de cuarentena y salida 0.
 
     Vive en el constructor del índice y no en quien lee la base porque el
     constructor es el único sitio por el que hay que pasar: cualquier conductor
@@ -294,14 +296,15 @@ def _saneado_para_detalle(texto: str) -> str:
     cuarentena misma se vuelve inescribible, justo en el camino que existe
     para lo que no se pudo normalizar.
 
-    A diferencia de `beneficiario`, donde un `*` puede ser el enmascarado real
-    de una persona física y limpiarlo escondería el resto de un nombre (Global
-    Constraint 1 no admite ese riesgo), el texto que pasa por aquí nunca decide
-    si hay persona física: es texto libre de la fuente, hoy sólo `instrumento`.
-    Por eso se SUSTITUYE el carácter en vez de redactar el mensaje entero --que
-    es lo que hace `db/l1.py` como último recurso, cuando el texto sucio llega
-    al almacén sin pasar por aquí--: el diagnóstico sigue siendo legible, y
-    `'#'` no lo vigila ninguna CHECK."""
+    A diferencia de `beneficiario`, donde un `*` puede ser el enmascarado
+    real de una persona física y limpiarlo escondería el resto de un nombre
+    (Global Constraint 1 no admite ese riesgo), el texto que pasa por aquí
+    nunca decide si hay persona física: es texto libre de la fuente, hoy
+    sólo `instrumento`. Por eso se SUSTITUYE el carácter en vez de redactar
+    el mensaje entero --que es lo que hace `db/concesiones_versionadas.py`
+    como último recurso, cuando el texto sucio llega al almacén sin pasar
+    por aquí--: el diagnóstico sigue siendo legible, y `'#'` no lo vigila
+    ninguna CHECK."""
     return texto.replace(MASCARA, "#")
 
 
@@ -326,7 +329,7 @@ def indice_de_instrumentos(filas: list[tuple[int, str]]) -> dict[str, int]:
             "`concesion` se quedaría sin una sola fila. No se parsea nada. "
             "Es un error de operación, no de los datos de la fuente: carga "
             "la taxonomía antes de proyectar "
-            "(`python -m boe_agent.db.taxonomias`) y vuelve a intentarlo"
+            "(`python -m boe_agent.comandos.taxonomias`) y vuelve a intentarlo"
         )
     indice: dict[str, int] = {}
     original_por_clave: dict[str, str] = {}
@@ -476,8 +479,8 @@ def _primer_campo_no_serializable(datos: dict) -> str | None:
 
     Dos motivos, ambos de las funciones que ese módulo llama por debajo
     (`json.dumps`, `str.encode`) y no del esquema de Postgres, que sigue siendo
-    cosa de `db/l1.py` (un NUL en una columna `text`, un entero que desborda su
-    `bigint`):
+    cosa de `db/concesiones_versionadas.py` (un NUL en una columna `text`, un
+    entero que desborda su `bigint`):
 
     - Un `str` con un sustituto UTF-16 solitario
       (`_tiene_sustituto_solitario`): `json.dumps` no lo rechaza,
@@ -741,9 +744,9 @@ def parsear(registro: dict, *, instrumentos: dict[str, int]) -> Concesion | Regi
     # el espejo sin que nada lo note (reproducido y confirmado en rojo).
     # Enumerar los niveles de anidamiento es el ejercicio que esta unidad ya ha
     # demostrado varias veces que no se puede agotar, así que no se cierra con
-    # recursión: se añade la segunda capa que `db/l1.py` ya usa para el mismo
-    # problema, un `except` acotado a la CLASE de excepción alrededor de la
-    # operación que puede fallar.
+    # recursión: se añade la segunda capa que `db/concesiones_versionadas.py`
+    # ya usa para el mismo problema, un `except` acotado a la CLASE de
+    # excepción alrededor de la operación que puede fallar.
     #
     # Acotado a `(ValueError, UnicodeEncodeError)` y a estas dos líneas -- no un
     # `except Exception` envolviendo `parsear` entero, que convertiría un futuro

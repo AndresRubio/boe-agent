@@ -77,7 +77,7 @@ Feature: The rango knows which days were never attempted, and an incomplete rang
   @db
   Scenario: The completitud mode answers over a half-migrated base and applies no migración
     Given a base with only the migraciones up to 0006 applied
-    When the completitud of 2025 is asked through python -m boe_agent.barrido --completitud
+    When the completitud of 2025 is asked through python -m boe_agent.comandos.barrido --completitud
     Then it exits non-zero because the 365 days of the year were never attempted
     And the migraciones the base had applied are exactly the ones it still has, row by row
 
@@ -88,7 +88,7 @@ Feature: The rango knows which days were never attempted, and an incomplete rang
   @db
   Scenario: The completitud mode over a base without the tables says what is missing and applies nothing
     Given a base with only the migraciones up to 0003 applied
-    When the completitud of 2025 is asked through python -m boe_agent.barrido --completitud
+    When the completitud of 2025 is asked through python -m boe_agent.comandos.barrido --completitud
     Then it exits non-zero naming the tablas it cannot read
     And the migraciones the base had applied are exactly the ones it still has, row by row
 
@@ -96,6 +96,6 @@ Feature: The rango knows which days were never attempted, and an incomplete rang
   Scenario: The completitud mode asks the fuente for nothing at all
     Given a book with a vacía observación for each day of 2025 from 2025-07-20
     And every socket and the HTTP client are rigged to explode if touched
-    When the completitud of 2025 is asked through python -m boe_agent.barrido --completitud
+    When the completitud of 2025 is asked through python -m boe_agent.comandos.barrido --completitud
     Then it exits non-zero, and what it printed carries every cifra with its denominador
     And the 200 days never attempted are named in what it printed

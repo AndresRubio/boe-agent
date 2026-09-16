@@ -11,7 +11,7 @@ Feature: The volume of L1 is measured with its denominador, or it is not measure
   four for as long as it likes.
 
   So what earns a scenario here is not a number but the machinery that
-  makes the number inseparable from its denominador: `l0.cobertura`, which
+  makes the number inseparable from its denominador: `paginas_redactadas.cobertura`, which
   answers the sentence `05-scope-rules.md` asks the project to be able to
   publish -- *"of the N records of the day, M were physical-person
   beneficiaries excluded by scope"* -- **and refuses to answer at all when
@@ -20,7 +20,7 @@ Feature: The volume of L1 is measured with its denominador, or it is not measure
 
   **The población, and why it can fail.** `concesiones_2026-09-03.json`:
   600 verbatim records of one day, of which **291 are organisations and 309
-  are masked**, ingested through `l0.guardar_pagina` in the three real
+  are masked**, ingested through `paginas_redactadas.guardar_pagina` in the three real
   pages of pageSize 200 -- 95 + 85 + 129 discards, the real per-page split
   and not three equal thirds -- and projected through
   `proyeccion.proyectar`. The discard is 51,5 % of the day, so a scenario

@@ -432,7 +432,7 @@ page 0 with page 100 gave **1.385%** and "the store nearer ~30,000", and that is
 ~7x long.
 
 > **Measured end to end, 2026-09-14** (unit 6 task 6, both days swept whole, balanced by
-> `l0.cobertura`): **2025-12-01 → 4,291 organisations of 2,147,632 (0.1998%)**;
+> `paginas_redactadas.cobertura`): **2025-12-01 → 4,291 organisations of 2,147,632 (0.1998%)**;
 > **2025-11-03 → 4,596 of 2,199,126 (0.209%)**. A mega-day's organisation share cannot
 > be sampled by page, because the share falls with offset depth — which is exactly what
 > the 337 → 10 and 276 → 1 columns above were already saying.

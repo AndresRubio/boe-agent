@@ -33,7 +33,7 @@ mueva.
 ## Por qué se siembra `concesion` con un INSERT directo
 
 La proyección lee `concesion`, no L0 ni la red. Sembrar a través de
-`l1.guardar_concesiones` obligaría a trocear cada fixtura en ventanas de un
+`concesiones_versionadas.guardar_concesiones` obligaría a trocear cada fixtura en ventanas de un
 día (`VentanaAjena` rechaza un lote con dos fechas) -- 1.925 registros de
 `Q2866001G` reparten sus fechas entre 2022-01-01 y 2026-09-10 --, y eso
 mediría la conducción de la unidad 4, no la proyección de la 5. Lo que sí
@@ -59,8 +59,9 @@ import pytest
 from escaner_red import nombres_de_red_importados
 
 from boe_agent.db import entidades
+from boe_agent.comandos import entidades as comando_entidades
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
-from boe_agent.errores import ErrorIngesta
+from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.parseo.concesiones import (
     PARSER_VERSION,
     Concesion,
@@ -115,7 +116,7 @@ _COLUMNAS = list(Concesion._fields) + ["source_url", "parser_version"]
 
 def _sembrar(conn, concesiones: list[Concesion]) -> None:
     """Escribe versiones vigentes de `concesion` directamente. Ver la
-    cabecera del módulo para por qué no pasa por `l1.guardar_concesiones`."""
+    cabecera del módulo para por qué no pasa por `concesiones_versionadas.guardar_concesiones`."""
     marcadores = ", ".join(f"%({c})s" for c in _COLUMNAS)
     with conn.cursor() as cur:
         cur.executemany(
@@ -133,7 +134,8 @@ def _sembrar(conn, concesiones: list[Concesion]) -> None:
 
 def _enterrar(conn, ids) -> int:
     """Pone lápida a las versiones vigentes de esos `id`. Es lo que hace el
-    paso de lápidas de `l1` cuando la fuente deja de publicar un registro,
+    paso de lápidas de `concesiones_versionadas` cuando la fuente deja de
+    publicar un registro,
     y lo que hizo de más en el incidente de la unidad 4 (289 de 291)."""
     with conn.cursor() as cur:
         cur.execute(
@@ -1150,11 +1152,11 @@ class TestSinRedEstructural:
         "fragmento",
         [
             "import httpx",
-            "import boe_agent.http",
-            "from boe_agent import http",
-            "from boe_agent.http import Cliente",
+            "import boe_agent.red.http",
+            "from boe_agent.red import http",
+            "from boe_agent.red.http import Cliente",
             "from .http import Cliente",
-            "from boe_agent.http import Cliente as _c",
+            "from boe_agent.red.http import Cliente as _c",
             "import socket",
             "from socket import socket as _sock",
             "import http.client",
@@ -1171,7 +1173,7 @@ class TestSinRedEstructural:
         assert nombres_de_red_importados(fragmento) != []
 
     def test_el_modulo_no_importa_taxonomias(self):
-        """`taxonomias.py` importa `boe_agent.http.Cliente`, así que
+        """`taxonomias.py` importa `boe_agent.red.http.Cliente`, así que
         reutilizar sus `LoteVacio`/`LoteMenguado` metería un cliente HTTP
         en el grafo de importación de la proyección. La decisión de no
         reutilizarlos es esto, medido, no una preferencia de estilo."""
@@ -1190,7 +1192,7 @@ class TestSinRedEstructural:
 
     def test_taxonomias_si_arrastra_un_cliente(self):
         """Control positivo de lo anterior: si algún día `taxonomias`
-        dejara de importar `boe_agent.http`, el argumento de arriba habría
+        dejara de importar `boe_agent.red.http`, el argumento de arriba habría
         caducado y hay que volver a decidirlo, no heredarlo."""
         from boe_agent.db import taxonomias
 
@@ -1225,11 +1227,11 @@ class TestSinRedEstructural:
         for nombre, funcion in sorted(publicas.items()):
             parametros = list(inspect.signature(funcion).parameters)
             assert parametros == ["conn"], (nombre, parametros)
-        assert list(inspect.signature(entidades._main).parameters) == []
+        assert list(inspect.signature(comando_entidades._main).parameters) == []
 
 
 class TestLaTransaccionEsDelLlamante:
-    """Como `l0.py`, `conteos.py` y `l1.py` -- y **no** como
+    """Como `paginas_redactadas.py`, `conteos.py` y `concesiones_versionadas.py` -- y **no** como
     `taxonomias.py`, que comitea por dentro. Una función de aquí que
     cerrase la transacción por su cuenta se llevaría por delante lo que el
     conductor hubiera escrito antes en la misma."""
@@ -1378,9 +1380,9 @@ class TestCLI:
         # o desaparece antes de que la proyección lo vea.
         conn.commit()
         monkeypatch.setattr(
-            entidades, "conectar", lambda: ConexionQueNoSeCierra(conn)
+            comando_entidades, "conectar", lambda: ConexionQueNoSeCierra(conn)
         )
-        entidades._main()
+        comando_entidades._main()
 
         assert _entidades(conn), "el CLI no dejó nada escrito"
         salida = capsys.readouterr().out
@@ -1421,15 +1423,15 @@ class TestCLI:
         _sembrar(conn, concesiones)
         conn.commit()
         monkeypatch.setattr(
-            entidades, "conectar", lambda: ConexionQueNoSeCierra(conn)
+            comando_entidades, "conectar", lambda: ConexionQueNoSeCierra(conn)
         )
-        entidades._main()
+        comando_entidades._main()
         antes = _grafias(conn)
 
         _enterrar(conn, [c.id for c in concesiones])
         conn.commit()
         with pytest.raises(entidades.DimensionVacia):
-            entidades._main()
+            comando_entidades._main()
         assert _grafias(conn) == antes
 
 
@@ -1835,7 +1837,7 @@ class TestUnaGrafiaQueNoCabeEnElIndice:
     tiene ventana ni cuarentena, **toda la dimensión** dejaba de poder
     construirse mientras esa fila siguiera vigente en L1.
 
-    El trato es el de `l1.Rechazo`: *una fila inescribible es un hecho sobre
+    El trato es el de `concesiones_versionadas.Rechazo`: *una fila inescribible es un hecho sobre
     esa fila, no sobre la ventana*. Se cuenta, se publica y se avisa."""
 
     def _con_un_nombre_largo(self, conn, nombre: str):
@@ -2159,7 +2161,8 @@ class TestUnIdPersonaNoPositivo:
     `0008` impone `entidad_id_persona_positivo` y construye su clave
     primaria generada sobre `id_persona`; `0007` no imponía nada
     equivalente, así que `parsear` aceptaba `idPersona: 0`, el espejo de
-    `l1` devolvía `None`, la fila se escribía y **la ventana informaba
+    `concesiones_versionadas` devolvía `None`, la fila se escribía y **la
+    ventana informaba
     éxito**. El daño salía en la siguiente recomputación: `CheckViolation`
     cruda, fuera de `ErrorIngesta`, transacción rota -- y **permanente**,
     porque el estado vive en L1 y esta proyección es de toda la tabla.
@@ -2173,7 +2176,7 @@ class TestUnIdPersonaNoPositivo:
        señala aparte para `nif_beneficiario`. Se puede editar porque `0007`
        no está aplicada en ninguna base, el mismo caso y el mismo trato que
        `0008` documenta para sí misma.
-    2. **`l1._revisar_escribible`**, quinta comprobación, espejo exacto de
+    2. **`concesiones_versionadas._revisar_escribible`**, quinta comprobación, espejo exacto de
        esa CHECK: la fila va a `cuarentena` y la ventana sigue. Una fila
        inescribible es un hecho sobre esa fila, no sobre la ventana.
     3. **`entidades`**, `IdPersonaNoPositivo`: para las filas que ya
@@ -2564,14 +2567,15 @@ class TestCosturasMenores:
         assert "nif:B44444444" in _entidades(conn)
 
     def test_los_dos_literales_del_libro_de_bdns_son_el_mismo(self):
-        """**m-4 de costuras.** `entidades.FUENTE` y `l0.FUENTE_BDNS` son la
-        misma verdad escrita dos veces. Atarlos por import metería `l0` --
+        """**m-4 de costuras.** `entidades.FUENTE` y `paginas_redactadas.FUENTE_BDNS` son la
+        misma verdad escrita dos veces. Atarlos por import metería
+        `paginas_redactadas` --
         y con él la ingesta entera -- en el grafo de la proyección, así que
         se atan desde el test, que es el único sitio que puede importar los
         dos sin coste."""
-        from boe_agent.db import l0
+        from boe_agent.db import paginas_redactadas
 
-        assert entidades.FUENTE == l0.FUENTE_BDNS
+        assert entidades.FUENTE == paginas_redactadas.FUENTE_BDNS
 
     def test_los_tres_umbrales_no_estan_atados_y_se_dice(self):
         """**m-3 de costuras.** Coinciden hoy y son políticas
@@ -2603,7 +2607,7 @@ class TestLosTresUmbralesSonTresPoliticas:
     entre en el grafo de la proyección, no para vigilar umbrales, y su
     propio control positivo (`test_taxonomias_si_arrastra_un_cliente`) dice
     que el argumento caduca el día que `taxonomias` deje de importar
-    `boe_agent.http`. (b) y (c) no los veía nadie.
+    `boe_agent.red.http`. (b) y (c) no los veía nadie.
 
     Lo que se fija es que cada uno **se escribe a mano**: un literal en su
     módulo, no un nombre ni un atributo. La propiedad es "no hay atadura",
@@ -2620,7 +2624,7 @@ class TestLosTresUmbralesSonTresPoliticas:
     MODULOS_CON_UMBRAL = (
         "boe_agent.db.entidades",
         "boe_agent.db.taxonomias",
-        "boe_agent.db.l1",
+        "boe_agent.db.concesiones_versionadas",
     )
 
     @staticmethod
@@ -2714,7 +2718,8 @@ class TestLoQueLosControlesPositivosDeCosturasEncontraron:
 
         La frontera de errores existe para nombrar **condiciones de
         ingesta**, no para tragarse bugs. Ésta es la misma dirección que
-        `l1` toma con los `NOT NULL`: lo que no está clasificado sube en
+        `concesiones_versionadas` toma con los `NOT NULL`: lo que no está
+    clasificado sube en
         crudo."""
 
         def revienta(*_args, **_kwargs):

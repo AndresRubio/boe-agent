@@ -20,7 +20,7 @@ module, and the eight taxonomy dimensions.
 
 ```bash
 uv sync --extra dev
-uv run python -m boe_agent.db.taxonomias
+uv run python -m boe_agent.comandos.taxonomias
 ```
 
 Against an empty database this applies the migrations and loads the eight
@@ -84,12 +84,26 @@ uv run pytest -m red # tests against the live API, run only on explicit request
 
 ## Structure
 
+Every module lives in the package of its layer; there are no loose files
+under `src/boe_agent/`.
+
 ```
-src/boe_agent/      errores · dominio/ · http · fuentes/ · parseo/ · db/
+src/boe_agent/
+  dominio/          errores · canonico · mascara · nif — stdlib only, the leaves
+  red/              http — fetch and validate, knows no source
+  fuentes/          BDNS-specific knowledge: URLs, endpoints, response shapes
+  parseo/           pure parsers: dicts in, objects out
+  db/               conexion · migraciones · taxonomias · paginas_redactadas ·
+                    conteos · concesiones_versionadas · entidades
+  comandos/         the `python -m` entry points, one per unit
 migraciones/        numbered SQL, applied in filename order
-tests/              includes fixtures captured from the real API
+tests/              mirrors the packages above; fixtures captured from the real API
 docs/superpowers/   specs (the source of truth) and plans
 ```
+
+`paginas_redactadas` is the L0 layer and `concesiones_versionadas` is L1; the
+tables keep their own names (`l0_paginas`, `concesion`), because a migration is
+never edited.
 
 To work on the code, start with [AGENTS.md](AGENTS.md): it covers the
 conventions, invariants, and what not to re-derive.

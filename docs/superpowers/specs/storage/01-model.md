@@ -28,7 +28,7 @@ One `concesión` is one award. No lot concept.
 > [03-entidades.md](03-entidades.md) and [ingestion/00-decisions.md](../ingestion/00-decisions.md)).
 > Two reasons, and only the second is new:
 >
-> 1. A FK inverts the write order. `l1.guardar_concesiones` writes `concesion` knowing
+> 1. A FK inverts the write order. `concesiones_versionadas.guardar_concesiones` writes `concesion` knowing
 >    nothing about entities; with the FK, L1 would stop being writable until a dimension
 >    **derived from L1** were populated — which makes a derived table a precondition of the
 >    table it derives from (`PLAN.md` D4). Measured — by the schema task, against a real

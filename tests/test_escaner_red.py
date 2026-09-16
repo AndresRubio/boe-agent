@@ -48,15 +48,15 @@ from migracion_texto import RAIZ
 #: Las nueve formas que tienen que detectarse -- las cinco de la primera
 #: versión de la regla (unidad 4, revisión C-2) más las tres de la
 #: instancia #21 (`import socket`, el alias, `import http.client`) más el
-#: alias sobre `boe_agent.http.Cliente` que la tarea 6 añadió. Unión de lo
+#: alias sobre `boe_agent.red.http.Cliente` que la tarea 6 añadió. Unión de lo
 #: que antes vivía repartido, parametrizado, en cuatro ficheros distintos.
 FORMAS_PROHIBIDAS = [
     "import httpx",
-    "import boe_agent.http",
-    "from boe_agent import http",
-    "from boe_agent.http import Cliente",
+    "import boe_agent.red.http",
+    "from boe_agent.red import http",
+    "from boe_agent.red.http import Cliente",
     "from .http import Cliente",
-    "from boe_agent.http import Cliente as _c",
+    "from boe_agent.red.http import Cliente as _c",
     "import socket",
     "from socket import socket as _sock",
     "import http.client",
@@ -102,7 +102,7 @@ class TestFormasPermitidas:
             "import re",
             "import psycopg",
             "from pathlib import Path",
-            "from boe_agent.db import l0, l1",
+            "from boe_agent.db import paginas_redactadas, concesiones_versionadas",
             "from decimal import Decimal",
         ],
     )
@@ -131,10 +131,10 @@ class TestFormasPermitidas:
 
     def test_los_modulos_de_produccion_que_no_deben_hablar_con_la_red_pasan_limpios(self):
         """El control positivo real y no fabricado: los dos módulos que
-        esta regla existe para vigilar -- `boe_agent.proyeccion` y
+        esta regla existe para vigilar -- `boe_agent.comandos.proyeccion` y
         `boe_agent.db.entidades` -- pasan hoy, con la regla fuerte, tal y
         como pasaban antes con cada una de las cuatro copias."""
-        from boe_agent import proyeccion
+        from boe_agent.comandos import proyeccion
         from boe_agent.db import entidades
 
         for modulo in (proyeccion, entidades):

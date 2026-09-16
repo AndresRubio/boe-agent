@@ -30,7 +30,7 @@ Python predicate following it.
 
 `parseo/` is pure in the same sense: it receives dictionaries and returns
 objects, and opens nothing. That is what made `dominio/canonico.py` necessary —
-the canonical serialiser used to live in `db/l0.py`, so importing it dragged
+the canonical serialiser used to live in `db/paginas_redactadas.py`, so importing it dragged
 `psycopg` into a pure parser.
 
 One violation, deliberately parked: the `advertencia`/`totalElements` envelope

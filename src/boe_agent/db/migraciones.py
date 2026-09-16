@@ -11,7 +11,7 @@ from pathlib import Path
 
 import psycopg
 
-from boe_agent.errores import ErrorIngesta
+from boe_agent.dominio.errores import ErrorIngesta
 
 #: El directorio `migraciones/`, calculado una sola vez y en un solo sitio:
 #: antes se recomponía en `taxonomias.py` y en dos ficheros de test, tres
@@ -68,7 +68,8 @@ def exigir_tablas(conn: psycopg.Connection, tablas: Sequence[str]) -> None:
     `to_regclass` devuelve NULL en vez de lanzar cuando el nombre no existe:
     preguntar por una tabla ausente tiene que ser un dato, no un error de SQL.
 
-    **La transacción es del llamante** (restricción 9), igual que `l0.cobertura`.
+    **La transacción es del llamante** (restricción 9), igual que
+    `paginas_redactadas.cobertura`.
     """
     if not tablas:
         raise ValueError(

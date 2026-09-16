@@ -92,12 +92,12 @@ Feature: The conciliación publishes its cobertura, with a denominador, or it is
   @db
   Scenario: The CLI over a base without L1 says what is missing and applies no migración
     Given a base with only the migraciones up to 0006 applied
-    When the ejercicio 2025 is reconciled through python -m boe_agent.conciliacion
+    When the ejercicio 2025 is reconciled through python -m boe_agent.comandos.conciliacion
     Then it exits non-zero naming the tablas it cannot read
     And the migraciones the base had applied are exactly the ones it still has, row by row
 
   @db
   Scenario: The CLI exits non-zero when the cobertura is not complete
     Given the 4 rows of ejercicio 2025 of grandesbeneficiarios, and nothing in L1
-    When the ejercicio 2025 is reconciled through python -m boe_agent.conciliacion
+    When the ejercicio 2025 is reconciled through python -m boe_agent.comandos.conciliacion
     Then it exits non-zero, and the informe it printed carries the cobertura and its denominador

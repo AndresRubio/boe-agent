@@ -1162,7 +1162,7 @@ class TestColumnasNotNull:
 
 # --- El índice que sirve al paso de lápidas (unidad 6, tarea 3) ---------------
 
-#: La consulta de `db/l1.py:1508-1514`, literal salvo el nombre de la tabla,
+#: La consulta de `db/concesiones_versionadas.py:1508-1514`, literal salvo el nombre de la tabla,
 #: que allí se interpola con `sql.Identifier`. Corre **una vez por ventana,
 #: siempre** -- 365 veces en un backfill de año --, así que es la consulta
 #: cuyo plan decide si `concesion` necesita un índice sobre `fecha_concesion`.

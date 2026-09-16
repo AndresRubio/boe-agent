@@ -59,7 +59,7 @@ from typing import NamedTuple
 import psycopg
 
 from boe_agent.db.entidades import Cuota
-from boe_agent.errores import ErrorIngesta
+from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
 from boe_agent.dominio.nif import extraer_nif
 
@@ -1063,7 +1063,7 @@ def _main() -> None:
     en `BOE_AGENT_DSN` e imprime el parte.
 
     ```
-    uv run python -m boe_agent.conciliacion 2025
+    uv run python -m boe_agent.comandos.conciliacion 2025
     ```
 
     **No escribe nada en la base, y eso incluye no aplicar migraciones.** Es el
@@ -1088,10 +1088,10 @@ def _main() -> None:
 
     from boe_agent.db.conexion import conectar
     from boe_agent.db.migraciones import EsquemaIncompleto, exigir_tablas
-    from boe_agent.http import Cliente
+    from boe_agent.red.http import Cliente
 
     if len(sys.argv) != 2:
-        raise SystemExit("uso: python -m boe_agent.conciliacion <ejercicio>")
+        raise SystemExit("uso: python -m boe_agent.comandos.conciliacion <ejercicio>")
     ejercicio = int(sys.argv[1])
 
     dsn = os.environ.get("BOE_AGENT_DSN", "postgresql://boe:boe@localhost:5432/boe")

@@ -3,10 +3,11 @@ aceptación de la unidad -- *"los registros en cuarentena se reprocesan
 desde L0 sin ninguna llamada de red"*.
 
 Ninguna función de este módulo recibe un `Cliente`, y el fichero **no importa
-`httpx` ni `boe_agent.http`**. No es una promesa de docstring:
+`httpx` ni `boe_agent.red.http`**. No es una promesa de docstring:
 `tests/test_proyeccion.py::TestSinRedEstructural` lee las importaciones del
 módulo con `ast.parse` sobre su fuente. La propiedad es estructural y **no
-transitiva**: importar este módulo carga `db.l1` y `parseo.concesiones`, que
+transitiva**: importar este módulo carga `db.concesiones_versionadas` y
+`parseo.concesiones`, que
 arrastran `httpx` de forma transitiva (vía `es_persona_fisica` de
 `fuentes.bdns`) -- una fuga conocida y fuera de alcance. Lo que sí es cierto es
 que ninguna función de aquí tiene un `Cliente` en su ámbito, así que no hay
@@ -14,44 +15,42 @@ nada a lo que llamar.
 
 ## Qué hace `proyectar_ventana`
 
-1. Lee la ventana de L0 (`l0.leer_ventana`).
+1. Lee la ventana de L0 (`paginas_redactadas.leer_ventana`).
 2. Si L0 no sostiene nada: si L1 tampoco sostiene nada de esa ventana, el
-   resultado es a cero y no hay error. Si L1 **sí** sostiene algo, se deja
-   que `l1.guardar_concesiones` lance `LoteVacio` -- no se adelanta aquí
-   ni se traga.
+   resultado es a cero y no hay error. Si L1 **sí** sostiene algo, se deja que
+   `concesiones_versionadas.guardar_concesiones` lance `LoteVacio` -- no se
+   adelanta aquí ni se traga.
 3. Lee los `instrumentos` vigentes de la base y construye el índice con
-   `parseo.concesiones.indice_de_instrumentos`. Si no hay ni una fila
-   vigente, ese constructor lanza `TaxonomiaInstrumentosVacia` y aquí no
-   se parsea ni se cuarentena nada: ver "El silencio que no se compone",
-   más abajo.
-4. Parsea cada registro. Una `Concesion` va al lote. Un
-   `RegistroEnCuarentena` se manda a `l1.poner_en_cuarentena` con las
-   coordenadas L0 del registro, en el momento en que se descubre -- antes
-   de llamar a `guardar_concesiones` --, porque si el paso 5 falla después
-   de escribir cuarentenas, esas cuarentenas tienen que deshacerse con
-   ellas: de ahí que todo viva en una única transacción por ventana.
-   `PersonaFisicaEnL1` **no se captura**: sube en crudo y aborta la
-   ventana. Mismo criterio que `barrido._BUGS_QUE_NO_SE_ANOTAN`, y por el
-   mismo motivo -- es un bug nuestro, no una anomalía de la fuente, y
-   anotarlo como si fuera un resultado lo convertiría en una ventana
-   "procesada".
-5. Llama a `l1.guardar_concesiones` con el lote de `Concesion` que
-   sobrevivió al parseo. El callback `cuarentenar` que exige esa firma
-   escribe, para cada `Rechazo`, la fila de cuarentena correspondiente con
-   las coordenadas L0 de esa concesión (`l0_por_id`, construido durante el
-   parseo).
+   `parseo.concesiones.indice_de_instrumentos`. Si no hay ni una fila vigente,
+   ese constructor lanza `TaxonomiaInstrumentosVacia` y aquí no se parsea ni se
+   cuarentena nada: ver "El silencio que no se compone", más abajo.
+4. Parsea cada registro. Una `Concesion` va al lote. Un `RegistroEnCuarentena`
+   se manda a `concesiones_versionadas.poner_en_cuarentena` con las coordenadas
+   L0 del registro, en el momento en que se descubre -- antes de llamar a
+   `guardar_concesiones` --, porque si el paso 5 falla después de escribir
+   cuarentenas, esas cuarentenas tienen que deshacerse con ellas: de ahí que
+   todo viva en una única transacción por ventana. `PersonaFisicaEnL1` **no se
+   captura**: sube en crudo y aborta la ventana. Mismo criterio que
+   `barrido._BUGS_QUE_NO_SE_ANOTAN`, y por el mismo motivo -- es un bug
+   nuestro, no una anomalía de la fuente, y anotarlo como si fuera un resultado
+   lo convertiría en una ventana "procesada".
+5. Llama a `concesiones_versionadas.guardar_concesiones` con el lote de
+   `Concesion` que sobrevivió al parseo. El callback `cuarentenar` que exige
+   esa firma escribe, para cada `Rechazo`, la fila de cuarentena
+   correspondiente con las coordenadas L0 de esa concesión (`l0_por_id`,
+   construido durante el parseo).
 5b. Cierra las filas de cuarentena pendientes de la ventana cuyo registro
-   **esta pasada** ha dejado escrito, en la misma transacción -- ver
-   `_cerrar_las_cuarentenas_que_esta_pasada_ha_escrito`.
-5c. Mide la **tasa de cuarentena** de la ventana con el numerador ya
-   completo (pasos 4 y 5) y el denominador de lo que L0 sostenía, y
-   rechaza la ventana entera si supera `UMBRAL_CUARENTENA` --
-   `CuarentenaExcesiva`, todavía dentro de la transacción, así que no
-   queda escrita ni una de las filas que acaba de contar.
-6. Devuelve el reparto de estados de `guardar_concesiones` más
-   `cuarentenados` -- la suma de lo que se cuarentenó en el paso 4 y en el
-   paso 5 -- y `reabiertas`, cuántas de esas cuarentenas cayeron sobre una
-   fila que ya estaba resuelta (`l1.CUARENTENA_REABIERTA`).
+    **esta pasada** ha dejado escrito, en la misma transacción -- ver
+    `_cerrar_las_cuarentenas_que_esta_pasada_ha_escrito`.
+5c. Mide la **tasa de cuarentena** de la ventana con el numerador ya completo
+    (pasos 4 y 5) y el denominador de lo que L0 sostenía, y rechaza la ventana
+    entera si supera `UMBRAL_CUARENTENA` -- `CuarentenaExcesiva`, todavía
+    dentro de la transacción, así que no queda escrita ni una de las filas que
+    acaba de contar.
+6. Devuelve el reparto de estados de `guardar_concesiones` más `cuarentenados`
+   -- la suma de lo que se cuarentenó en el paso 4 y en el paso 5 -- y
+   `reabiertas`, cuántas de esas cuarentenas cayeron sobre una fila que ya
+   estaba resuelta (`concesiones_versionadas.CUARENTENA_REABIERTA`).
 
 Y, atravesando los pasos 4 y 5, **los ids que el parser apartó se le nombran al
 almacén** (`ids_cuarentenados`). Sin eso, `guardar_concesiones` no puede saber
@@ -61,10 +60,10 @@ concesiones vigentes de un día con una palabra cambiada en una descripción de
 la taxonomía `instrumentos`, y las devuelve como `nuevas` a la pasada
 siguiente.
 
-**Todo en una transacción por ventana.** Una ventana a medias no puede
-quedar confirmada: `conn.commit()` una vez, al final; `conn.rollback()` si
-algo sube -- incluidas `PersonaFisicaEnL1` y `l1.FilaIncoherente`, que se
-relanzan tal cual después de deshacer lo escrito.
+**Todo en una transacción por ventana.** Una ventana a medias no puede quedar
+confirmada: `conn.commit()` una vez, al final; `conn.rollback()` si algo sube
+-- incluidas `PersonaFisicaEnL1` y `concesiones_versionadas.FilaIncoherente`,
+que se relanzan tal cual después de deshacer lo escrito.
 
 ## Las excepciones que NO se anotan
 
@@ -72,10 +71,10 @@ Cuatro, repartidas en tres tuplas porque son tres clases de cosa, y las tres
 juntas son `_NO_SE_ANOTA`:
 
 - `_BUGS_QUE_NO_SE_ANOTAN`: `PersonaFisicaEnL1` (la restricción del
-  propietario) y `l1.FilaIncoherente` (siempre un bug nuestro, nunca una
-  anomalía de la fuente).
-- `TaxonomiaInstrumentosVacia`: no es un bug sino un **error de operación**.
-- `CuotaDeCuarentenaDeRangoExcedida`: no describe una ventana, describe **el
+  propietario) y `concesiones_versionadas.FilaIncoherente` (siempre un bug
+  nuestro, nunca una anomalía de la fuente). - `TaxonomiaInstrumentosVacia`: no
+  es un bug sino un **error de operación**. -
+  `CuotaDeCuarentenaDeRangoExcedida`: no describe una ventana, describe **el
   final de la corrida**.
 
 Las cuatro abortan la ventana **y la corrida entera**: `proyectar` las deja
@@ -89,15 +88,15 @@ Las dos guardas que esta unidad añadió existen por un hueco que **ninguna
 de las que ya había podía ver**, y que sólo aparece sobre una tabla
 virgen, que es exactamente donde vive un backfill:
 
-1. `_leer_instrumentos_vigentes` devolvía `[]` sobre una taxonomía sin
-   cargar, `indice_de_instrumentos([])` devolvía `{}`, y con el índice
-   vacío **todo** registro salía `INVARIANTE_INSTRUMENTO`.
-2. El lote llegaba vacío a `l1.guardar_concesiones`, pero `LoteVacio` sólo
-   salta si L1 **sostiene** versiones vigentes de esa ventana: sobre
-   `concesion` vacía, no salta.
+1. `_leer_instrumentos_vigentes` devolvía `[]` sobre una taxonomía sin cargar,
+   `indice_de_instrumentos([])` devolvía `{}`, y con el índice vacío **todo**
+   registro salía `INVARIANTE_INSTRUMENTO`.
+2. El lote llegaba vacío a `concesiones_versionadas.guardar_concesiones`, pero
+   `LoteVacio` sólo salta si L1 **sostiene** versiones vigentes de esa ventana:
+   sobre `concesion` vacía, no salta.
 3. Sin lápidas que poner, `VentanaMenguada` ni se evalúa.
-4. `entidades._verificar_no_vacia` sobre una `concesion` vacía devuelve
-   sin lanzar, y está documentado como deliberado.
+4. `entidades._verificar_no_vacia` sobre una `concesion` vacía devuelve sin
+   lanzar, y está documentado como deliberado.
 
 Cuatro guardas individualmente correctas componiendo un silencio: 365 ventanas
 "procesadas", 0 fallos, `concesion` vacía, ~1,2 M filas de cuarentena y tres
@@ -136,17 +135,16 @@ silencio de una sola corrida está cerrado; el del año no.
 
 ## `reprocesar_cuarentena`
 
-Reprocesa, ventana por ventana, las filas de `cuarentena` con
-`resuelta_en IS NULL`. Para cada ventana con pendientes, vuelve a
-proyectarla entera (`proyectar_ventana`) -- **no** una a una: pasarle a
-`l1.guardar_concesiones` un lote con sólo los registros recién arreglados
-haría que su paso de lápidas enterrase todo lo demás que ya estaba vigente
-en esa ventana, por no venir en ese lote parcial (ver el docstring de
-`guardar_concesiones`: "todo `id` vigente cuya `fecha_concesion` es la
-ventana y que no viene en `concesiones` se cierra"). Reproyectar la
-ventana entera es idempotente para lo que ya estaba bien -- sale
-`sin_cambios` -- y admite lo que ahora sí parsea, sin arriesgar nada de lo
-demás.
+Reprocesa, ventana por ventana, las filas de `cuarentena` con `resuelta_en IS
+NULL`. Para cada ventana con pendientes, vuelve a proyectarla entera
+(`proyectar_ventana`) -- **no** una a una: pasarle a
+`concesiones_versionadas.guardar_concesiones` un lote con sólo los registros
+recién arreglados haría que su paso de lápidas enterrase todo lo demás que ya
+estaba vigente en esa ventana, por no venir en ese lote parcial (ver el
+docstring de `guardar_concesiones`: "todo `id` vigente cuya `fecha_concesion`
+es la ventana y que no viene en `concesiones` se cierra"). Reproyectar la
+ventana entera es idempotente para lo que ya estaba bien -- sale `sin_cambios`
+-- y admite lo que ahora sí parsea, sin arriesgar nada de lo demás.
 
 Cada fila pendiente se marca resuelta si y sólo si **esta pasada la ha escrito
 de verdad** en `concesion` -- por sus coordenadas L0 (página, posición), no por
@@ -181,11 +179,11 @@ from typing import NamedTuple
 import psycopg
 from psycopg import sql
 
-from boe_agent.db import l0, l1
+from boe_agent.db import paginas_redactadas, concesiones_versionadas
 from boe_agent.db.conexion import conectar
-from boe_agent.db.l0 import RegistroL0
+from boe_agent.db.paginas_redactadas import RegistroL0
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
-from boe_agent.errores import ErrorIngesta
+from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes.bdns import ENDPOINT_CONCESIONES
 from boe_agent.parseo.concesiones import (
     PARSER_VERSION,
@@ -245,11 +243,12 @@ from boe_agent.parseo.concesiones import (
 #: **exactamente igual**, pasaba la tanda entera mientras a 4.596 dejaba perder
 #: una fila más.
 #:
-#: **Sin suelo, y derivado también.** `l1.MINIMO_PARA_JUZGAR_MERMA` existe
-#: porque con su umbral UNA lápida --el caso ordinario-- hundía toda ventana
-#: pequeña. Aquí no hace falta: a 0,995, una sola cuarentena sólo supera el
-#: umbral si la ventana trajo **un** registro, y una ventana que trajo uno y lo
-#: cuarentenó es justo lo que esta guarda existe para cazar.
+#: **Sin suelo, y derivado también.**
+#: `concesiones_versionadas.MINIMO_PARA_JUZGAR_MERMA` existe porque con su
+#: umbral UNA lápida --el caso ordinario-- hundía toda ventana pequeña. Aquí no
+#: hace falta: a 0,995, una sola cuarentena sólo supera el umbral si la ventana
+#: trajo **un** registro, y una ventana que trajo uno y lo cuarentenó es justo
+#: lo que esta guarda existe para cazar.
 UMBRAL_CUARENTENA = 0.995
 
 #: El nombre de la población de `UMBRAL_CUARENTENA`, literal y en el
@@ -323,12 +322,12 @@ UMBRAL_CUARENTENA_RANGO = 0.05
 #: Cuánto denominador tiene que haber acumulado el rango para que
 #: `UMBRAL_CUARENTENA_RANGO` signifique algo. Por debajo no se juzga.
 #:
-#: **Derivado, como `l1.MINIMO_PARA_JUZGAR_MERMA`**: con la cuota en 5 %, **una
-#: sola cuarentena** --el caso ordinario, y medido: las 150 de D6-9 existen en
-#: producción-- supera la cuota mientras el rango lleve menos de `1/0,05 = 20`
-#: registros leídos. Sin suelo, la primera ventana con `leidos = 1, cuarentenados = 1`
-#: pararía la corrida el día 1, y la guarda sería de las que hay que desactivar
-#: para trabajar.
+#: **Derivado, como `concesiones_versionadas.MINIMO_PARA_JUZGAR_MERMA`**: con
+#: la cuota en 5 %, **una sola cuarentena** --el caso ordinario, y medido: las
+#: 150 de D6-9 existen en producción-- supera la cuota mientras el rango lleve
+#: menos de `1/0,05 = 20` registros leídos. Sin suelo, la primera ventana con
+#: `leidos = 1, cuarentenados = 1` pararía la corrida el día 1, y la guarda
+#: sería de las que hay que desactivar para trabajar.
 #:
 #: El hueco que deja: un rango que se para en su primera ventana de menos de 20
 #: registros no lo dice esta cuota, lo dice `UMBRAL_CUARENTENA`, que juzga esa
@@ -392,10 +391,11 @@ POBLACION_CUARENTENA_RANGO = (
     "ventana(s) del rango que se llegaron a proyectar"
 )
 
-#: El nombre de la tabla de la taxonomía que este conductor lee. Se
-#: compone con `sql.Identifier`, igual que en `l0.py`/`l1.py`/
-#: `taxonomias.py`, aunque hoy sea una constante: es el mismo hábito de
-#: esta base de código, no una necesidad de este valor en concreto.
+#: El nombre de la tabla de la taxonomía que este conductor lee. Se compone con
+#: `sql.Identifier`, igual que en
+#: `paginas_redactadas.py`/`concesiones_versionadas.py`/ `taxonomias.py`,
+#: aunque hoy sea una constante: es el mismo hábito de esta base de código, no
+#: una necesidad de este valor en concreto.
 _TABLA_INSTRUMENTOS = "instrumentos"
 
 
@@ -403,13 +403,14 @@ class CuarentenaExcesiva(ErrorIngesta):
     """La ventana mandó a cuarentena más de `UMBRAL_CUARENTENA` de lo que
     trajo. No se escribe nada: la transacción entera se deshace.
 
-    Hermana de `l1.VentanaMenguada` por el otro lado: aquélla mira lo que la
-    ventana **entierra** de lo que ya estaba, ésta lo que **no consigue
-    escribir** de lo que acaba de traer. Es el caso que ninguna guarda existente
-    ve sobre una tabla virgen, que es donde vive un backfill: `LoteVacio` sólo
-    salta si L1 sostiene versiones vigentes de esa ventana, y `VentanaMenguada`
-    sólo se evalúa si hay lápidas. Con `concesion` vacía no hay ni lo uno ni lo
-    otro, y el día entero podía irse a cuarentena saliendo con código 0 (C-42).
+    Hermana de `concesiones_versionadas.VentanaMenguada` por el otro lado:
+    aquélla mira lo que la ventana **entierra** de lo que ya estaba, ésta lo
+    que **no consigue escribir** de lo que acaba de traer. Es el caso que
+    ninguna guarda existente ve sobre una tabla virgen, que es donde vive un
+    backfill: `LoteVacio` sólo salta si L1 sostiene versiones vigentes de esa
+    ventana, y `VentanaMenguada` sólo se evalúa si hay lápidas. Con `concesion`
+    vacía no hay ni lo uno ni lo otro, y el día entero podía irse a cuarentena
+    saliendo con código 0 (C-42).
 
     **Distingue el cero-por-vacío del cero-por-roto**, que es lo que la
     restricción 6 de la unidad pide: si la ventana no trajo nada
@@ -498,7 +499,7 @@ class CuotaDeCuarentenaDeRangoExcedida(ErrorIngesta):
 #: unidad: aquí no hay fallo de transporte que añadir (no hay red), así
 #: que la lista se reduce a los dos bugs propios de la capa de parseo y
 #: almacén.
-_BUGS_QUE_NO_SE_ANOTAN = (PersonaFisicaEnL1, l1.FilaIncoherente)
+_BUGS_QUE_NO_SE_ANOTAN = (PersonaFisicaEnL1, concesiones_versionadas.FilaIncoherente)
 
 #: El error de OPERACIÓN que tampoco se anota. No es un bug nuestro ni una
 #: anomalía de la fuente: es que falta correr `db.taxonomias`. Se lista
@@ -542,23 +543,24 @@ class ResultadoVentana(NamedTuple):
     propósito: describe registros **ausentes** del lote, no registros
     leídos en esta pasada.
 
-    `cuarentenados` es la suma de dos orígenes distintos y no se
-    distinguen aquí -- si hace falta separarlos, `l1.cuarentena_pendiente`
-    tiene el detalle por fila --: los que el parser mandó a cuarentena
-    antes de intentar escribir nada (`RegistroEnCuarentena`), y los que
-    `l1.guardar_concesiones` rechazó ya con la fila delante
-    (`Rechazo`, vía el callback `cuarentenar`).
+    `cuarentenados` es la suma de dos orígenes distintos y no se distinguen
+    aquí -- si hace falta separarlos,
+    `concesiones_versionadas.cuarentena_pendiente` tiene el detalle por fila
+    --: los que el parser mandó a cuarentena antes de intentar escribir nada
+    (`RegistroEnCuarentena`), y los que
+    `concesiones_versionadas.guardar_concesiones` rechazó ya con la fila
+    delante (`Rechazo`, vía el callback `cuarentenar`).
 
     `reabiertas` es **un subconjunto de `cuarentenados`**, no un destino
-    más, y por eso tampoco entra en la suma de la reconciliación: cuántas
-    de las cuarentenas de esta pasada cayeron sobre una fila que ya
-    estaba **resuelta** (`l1.CUARENTENA_REABIERTA`). Un número distinto
-    de cero dice que algo que se había arreglado se ha vuelto a romper --
-    una taxonomía que retrocede, una corrección de la fuente que se
-    deshace --, que es el hecho que la revisión de rama completa
-    (Critical 2) encontró desapareciendo sin dejar rastro: la fila nueva
-    se la tragaba el `ON CONFLICT` de la vieja y el contador de
-    `cuarentenados` seguía sumando."""
+    más, y por eso tampoco entra en la suma de la reconciliación: cuántas de
+    las cuarentenas de esta pasada cayeron sobre una fila que ya estaba
+    **resuelta** (`concesiones_versionadas.CUARENTENA_REABIERTA`). Un número
+    distinto de cero dice que algo que se había arreglado se ha vuelto a
+    romper -- una taxonomía que retrocede, una corrección de la fuente que
+    se deshace --, que es el hecho que la revisión de rama completa
+    (Critical 2) encontró desapareciendo sin dejar rastro: la fila nueva se
+    la tragaba el `ON CONFLICT` de la vieja y el contador de `cuarentenados`
+    seguía sumando."""
 
     ventana: str
     leidos: int
@@ -583,7 +585,7 @@ def _verificar_tasa_de_cuarentena(*, ventana: str, leidos: int, cuarentenados: i
 
     Se llama con la cuarentena ya escrita y ANTES del `commit`: al lanzar no
     queda ni una fila, porque `_proyectar_ventana_con_detalle` deshace. Mismo
-    sitio que `l1._verificar_ventana_no_menguada`.
+    sitio que `concesiones_versionadas._verificar_ventana_no_menguada`.
 
     `leidos == 0` no se juzga: ese cero es el de la ventana vacía, no el de la
     ventana rota. **Esa primera rama no tiene dientes, medido**: quitarla no
@@ -724,9 +726,9 @@ def _leer_instrumentos_vigentes(conn: psycopg.Connection) -> list[tuple[int, str
     `parseo.concesiones.indice_de_instrumentos` espera.
 
     Consulta propia, y no una función de `db.taxonomias`: ese módulo sólo
-    expone escritura (`cargar`/`cargar_todas`), no una lectura de una
-    dimensión vigente -- la misma razón por la que `l1.py` tiene su propia
-    `vigentes()` en vez de pedírsela a otro módulo.
+    expone escritura (`cargar`/`cargar_todas`), no una lectura de una dimensión
+    vigente -- la misma razón por la que `concesiones_versionadas.py` tiene su
+    propia `vigentes()` en vez de pedírsela a otro módulo.
 
     La transacción es del llamante: esto lee y no cierra nada."""
     with conn.cursor() as cur:
@@ -760,36 +762,37 @@ def _contar_reabierta(desenlace: str) -> int:
     conocidos. Un desenlace que no sea ninguno de los tres lanza.
 
     Aquí es donde el conductor **atiende** el valor de retorno de
-    `l1.poner_en_cuarentena` (Critical 2): los dos llamantes lo tiraban y sumaban
-    1 a `cuarentenados` igual, así que el contador afirmaba que había constancia
-    cuando la fila nueva se la había tragado el `ON CONFLICT` de una fila ya
-    resuelta. Ahora los tres desenlaces garantizan una fila pendiente y el
-    tercero, además, se cuenta.
+    `concesiones_versionadas.poner_en_cuarentena` (Critical 2): los dos
+    llamantes lo tiraban y sumaban 1 a `cuarentenados` igual, así que el
+    contador afirmaba que había constancia cuando la fila nueva se la había
+    tragado el `ON CONFLICT` de una fila ya resuelta. Ahora los tres desenlaces
+    garantizan una fila pendiente y el tercero, además, se cuenta.
 
     Un valor desconocido no se ignora ni se cuenta como cero: sería la forma de
     fallo que esta función existe para cerrar -- un desenlace nuevo que nadie
     mira."""
-    if desenlace == l1.CUARENTENA_REABIERTA:
+    if desenlace == concesiones_versionadas.CUARENTENA_REABIERTA:
         return 1
-    if desenlace in l1.DESENLACES_DE_CUARENTENA:
+    if desenlace in concesiones_versionadas.DESENLACES_DE_CUARENTENA:
         return 0
     raise AssertionError(
-        f"l1.poner_en_cuarentena ha devuelto un desenlace que este "
-        f"conductor no sabe tratar: {desenlace!r}. Los conocidos son "
-        f"{sorted(l1.DESENLACES_DE_CUARENTENA)}. Contarlo como uno de "
-        f"ellos sería afirmar que hay constancia del registro sin saberlo"
+        f"concesiones_versionadas.poner_en_cuarentena ha devuelto un "
+        f"desenlace que este conductor no sabe tratar: {desenlace!r}. Los "
+        f"conocidos son {sorted(concesiones_versionadas.DESENLACES_DE_CUARENTENA)}. "
+        f"Contarlo como uno de ellos sería afirmar que hay constancia del "
+        f"registro sin saberlo"
     )
 
 
-def _cuarentenar_inalcanzable(rechazo: l1.Rechazo) -> None:
+def _cuarentenar_inalcanzable(rechazo: concesiones_versionadas.Rechazo) -> None:
     """El callback que se pasa a `guardar_concesiones` cuando el lote está
-    vacío. No debería ser alcanzable: un lote vacío no tiene concesiones
-    que pudieran rechazarse, así que si esto se llama es que
+    vacío. No debería ser alcanzable: un lote vacío no tiene concesiones que
+    pudieran rechazarse, así que si esto se llama es que
     `guardar_concesiones` ha dejado de tratar `concesiones=[]` como el
-    camino de lote vacío. Comprobarlo con una excepción en vez de un
-    `pass` silencioso es lo que impide que ese cambio pase desapercibido
-    (misma disciplina que `l0._recorte_vigente` con sus "no debería ser
-    alcanzable")."""
+    camino de lote vacío. Comprobarlo con una excepción en vez de un `pass`
+    silencioso es lo que impide que ese cambio pase desapercibido (misma
+    disciplina que `paginas_redactadas._recorte_vigente` con sus "no debería
+    ser alcanzable")."""
     raise AssertionError(
         f"cuarentenar invocado con el lote vacío (rechazo id={rechazo.id}): "
         f"no debería ser alcanzable -- un lote vacío no puede producir "
@@ -811,17 +814,18 @@ def _cuarentenar_inalcanzable(rechazo: l1.Rechazo) -> None:
 #: `Rechazo` fuera del paso de lápidas).
 #:
 #: **Por qué CUATRO columnas y no dos.** `(pagina, posicion)` también miente:
-#: `l0.leer_ventana` resuelve por el RECORTE VIGENTE de la ventana, no por la
-#: observación exacta que una fila de cuarentena señaló, así que ese par
-#: identifica una POSICIÓN dentro de la lectura de HOY, no el registro que se
-#: cuarentenó ayer. Dos vías reproducidas contra una Postgres real, con el
-#: registro todavía roto en las dos: reordenar el contenido de una página (misma
-#: `page_size`, nuevo `fetched_at`) hace que una posición que antes tenía el
-#: registro roto pase a tener otro; re-paginar a otro `page_size` --lo que hace
-#: cualquier barrido posterior-- cambia qué `pagina` existe siquiera.
-#: `page_size` y `fetched_at` son el desempate: si coinciden con los que la fila
-#: de cuarentena guardó es, por `l0_paginas_grano`, la misma fila de
-#: `l0_paginas` byte a byte, y sólo entonces la posición significa lo mismo.
+#: `paginas_redactadas.leer_ventana` resuelve por el RECORTE VIGENTE de la
+#: ventana, no por la observación exacta que una fila de cuarentena señaló, así
+#: que ese par identifica una POSICIÓN dentro de la lectura de HOY, no el
+#: registro que se cuarentenó ayer. Dos vías reproducidas contra una Postgres
+#: real, con el registro todavía roto en las dos: reordenar el contenido de una
+#: página (misma `page_size`, nuevo `fetched_at`) hace que una posición que
+#: antes tenía el registro roto pase a tener otro; re-paginar a otro
+#: `page_size` --lo que hace cualquier barrido posterior-- cambia qué `pagina`
+#: existe siquiera. `page_size` y `fetched_at` son el desempate: si coinciden
+#: con los que la fila de cuarentena guardó es, por `l0_paginas_grano`, la
+#: misma fila de `l0_paginas` byte a byte, y sólo entonces la posición
+#: significa lo mismo.
 _Coordenada = tuple[int, int, int, datetime]  # (page_size, pagina, posicion, fetched_at)
 
 
@@ -858,11 +862,11 @@ def _cerrar_las_cuarentenas_que_esta_pasada_ha_escrito(
     solas (que miente con un reordenamiento o un re-paginado). Lo que no se hace
     aquí es **clasificar** lo que no se cierra: eso es el reparto de
     `reprocesar_cuarentena`."""
-    for fila in l1.cuarentena_pendiente(conn, ventana=ventana):
+    for fila in concesiones_versionadas.cuarentena_pendiente(conn, ventana=ventana):
         if paginas_vigentes.get(fila.pagina) != (fila.page_size, fila.fetched_at):
             continue
         if (fila.page_size, fila.pagina, fila.posicion, fila.fetched_at) in escritas:
-            l1.marcar_resuelta(conn, id_cuarentena=fila.id)
+            concesiones_versionadas.marcar_resuelta(conn, id_cuarentena=fila.id)
 
 
 def _proyectar_sin_transaccion(
@@ -873,11 +877,11 @@ def _proyectar_sin_transaccion(
     quede confirmada. Devuelve `(reparto, leidos, cuarentenados,
     reabiertas, escritas, paginas_vigentes)`.
 
-    `reabiertas` es cuántas de esas cuarentenas cayeron sobre una fila que
-    **ya estaba resuelta** -- ver `l1.poner_en_cuarentena` y
-    `_contar_reabierta`. Es un subconjunto de `cuarentenados`, no un
-    destino aparte, así que no entra en la reconciliación: el registro
-    está en cuarentena en los dos casos.
+    `reabiertas` es cuántas de esas cuarentenas cayeron sobre una fila que **ya
+    estaba resuelta** -- ver `concesiones_versionadas.poner_en_cuarentena` y
+    `_contar_reabierta`. Es un subconjunto de `cuarentenados`, no un destino
+    aparte, así que no entra en la reconciliación: el registro está en
+    cuarentena en los dos casos.
 
     `escritas` es el conjunto de coordenadas completas (`_Coordenada`) de
     los registros de L0 que **esta pasada** ha dejado escritos de verdad
@@ -892,9 +896,9 @@ def _proyectar_sin_transaccion(
     permite a `reprocesar_cuarentena` reconocer, ANTES de mirar
     `escritas`, que la observación que una fila de cuarentena señaló ya no
     es la vigente, y no fiarse de la posición en ese caso."""
-    registros = l0.leer_ventana(conn, ventana=ventana)
+    registros = paginas_redactadas.leer_ventana(conn, ventana=ventana)
     if not registros:
-        reparto = l1.guardar_concesiones(
+        reparto = concesiones_versionadas.guardar_concesiones(
             conn,
             ventana=ventana,
             concesiones=[],
@@ -929,7 +933,10 @@ def _proyectar_sin_transaccion(
         # Una entrada por página, no por registro -- todos los registros
         # de una misma `pagina` comparten `page_size`/`fetched_at`, así
         # que escribirla varias veces sería redundante, no incorrecta.
-        paginas_vigentes[registro_l0.pagina] = (registro_l0.page_size, registro_l0.fetched_at)
+        paginas_vigentes[registro_l0.pagina] = (
+            registro_l0.page_size,
+            registro_l0.fetched_at,
+        )
         resultado = parsear(registro_l0.registro, instrumentos=instrumentos)
         # PersonaFisicaEnL1 no se captura aquí: sube en crudo y aborta la
         # ventana (ver la cabecera del módulo).
@@ -948,9 +955,9 @@ def _proyectar_sin_transaccion(
         id_origen = _id_origen_seguro(registro_l0.registro)
         if id_origen is not None:
             ids_cuarentenados.add(id_origen)
-        desenlace = l1.poner_en_cuarentena(
+        desenlace = concesiones_versionadas.poner_en_cuarentena(
             conn,
-            fuente=l0.FUENTE_BDNS,
+            fuente=paginas_redactadas.FUENTE_BDNS,
             endpoint=ENDPOINT_CONCESIONES,
             ventana=ventana,
             page_size=registro_l0.page_size,
@@ -966,7 +973,7 @@ def _proyectar_sin_transaccion(
         reabiertas += _contar_reabierta(desenlace)
         cuarentenados_del_parser += 1
 
-    def _cuarentenar_rechazo(rechazo: l1.Rechazo) -> None:
+    def _cuarentenar_rechazo(rechazo: concesiones_versionadas.Rechazo) -> None:
         """El callback de `guardar_concesiones`: escribe la cuarentena de
         un `Rechazo` del almacén con las coordenadas L0 que sólo este
         conductor tiene -- `l0_por_id`, construido arriba durante el
@@ -975,9 +982,9 @@ def _proyectar_sin_transaccion(
         `guardar_concesiones`), así que siempre está en `l0_por_id`."""
         nonlocal reabiertas
         registro_l0 = l0_por_id[rechazo.id]
-        desenlace = l1.poner_en_cuarentena(
+        desenlace = concesiones_versionadas.poner_en_cuarentena(
             conn,
-            fuente=l0.FUENTE_BDNS,
+            fuente=paginas_redactadas.FUENTE_BDNS,
             endpoint=ENDPOINT_CONCESIONES,
             ventana=ventana,
             page_size=registro_l0.page_size,
@@ -992,7 +999,7 @@ def _proyectar_sin_transaccion(
         )
         reabiertas += _contar_reabierta(desenlace)
 
-    reparto = l1.guardar_concesiones(
+    reparto = concesiones_versionadas.guardar_concesiones(
         conn,
         ventana=ventana,
         concesiones=concesiones,
@@ -1060,17 +1067,18 @@ def proyectar_ventana(conn: psycopg.Connection, *, ventana: str) -> ResultadoVen
     """Proyecta una ventana de L0 sobre L1. Ver la cabecera del módulo
     para los seis pasos.
 
-    Lanza lo que lancen `l0.leer_ventana` o `l1.guardar_concesiones` --
-    entre otras, `l1.LoteVacio` (una ventana vacía sobre L1 poblada) y
-    `l1.VentanaAjena` -- sin adelantarlas ni tragarlas: es responsabilidad
-    de quien orquesta (`proyectar`) decidir qué hacer con ellas. Las dos
-    excepciones de `_BUGS_QUE_NO_SE_ANOTAN` reciben el mismo trato aquí --
-    suben tal cual, después de deshacer la transacción -- y sólo se
-    distinguen de las demás en `proyectar`, donde importa no anotarlas.
+    Lanza lo que lancen `paginas_redactadas.leer_ventana` o
+    `concesiones_versionadas.guardar_concesiones` -- entre otras,
+    `concesiones_versionadas.LoteVacio` (una ventana vacía sobre L1 poblada) y
+    `concesiones_versionadas.VentanaAjena` -- sin adelantarlas ni tragarlas: es
+    responsabilidad de quien orquesta (`proyectar`) decidir qué hacer con
+    ellas. Las dos excepciones de `_BUGS_QUE_NO_SE_ANOTAN` reciben el mismo
+    trato aquí -- suben tal cual, después de deshacer la transacción -- y sólo
+    se distinguen de las demás en `proyectar`, donde importa no anotarlas.
 
     Precondición: `conn.autocommit` debe ser `False` -- lo exigen
-    `l1.guardar_concesiones`/`l1.poner_en_cuarentena`, que son quienes
-    tocan la base aquí."""
+    `concesiones_versionadas.guardar_concesiones`/`concesiones_versionadas.poner_en_cuarentena`,
+    que son quienes tocan la base aquí."""
     resultado, _escritas, _paginas_vigentes = _proyectar_ventana_con_detalle(conn, ventana)
     return resultado
 
@@ -1224,23 +1232,25 @@ def reprocesar_cuarentena(conn: psycopg.Connection, *, ventana: str | None = Non
     Devuelve `{'ventanas', 'admitidas', 'siguen_en_cuarentena',
     'sin_id_origen', 'sin_observacion_vigente', 'reabiertas', 'fallos'}`.
 
-    `reabiertas` no es un reparto de las filas pendientes como los otros cuatro:
-    es lo que las reproyecciones encontraron por su cuenta -- filas **ya
-    resueltas** cuyo grano se ha vuelto a romper (`l1.CUARENTENA_REABIERTA`). Se
-    informa aquí porque éste es el camino que un operador ejecuta cuando cree
-    que un día se puede recuperar, y "algo que dabas por arreglado no lo está"
-    es lo que necesita saber antes de leer el resto del parte.
+    `reabiertas` no es un reparto de las filas pendientes como los otros
+    cuatro: es lo que las reproyecciones encontraron por su cuenta -- filas
+    **ya resueltas** cuyo grano se ha vuelto a romper
+    (`concesiones_versionadas.CUARENTENA_REABIERTA`). Se informa aquí porque
+    éste es el camino que un operador ejecuta cuando cree que un día se puede
+    recuperar, y "algo que dabas por arreglado no lo está" es lo que necesita
+    saber antes de leer el resto del parte.
 
-    **Una fila se marca resuelta si y sólo si ESTA reproyección la ha escrito de
-    verdad en `concesion`, de la MISMA observación que la cuarentena señaló** --
-    comprobado por su coordenada L0 completa (`escritas`, ver `_Coordenada`),
-    nunca mirando si su `id` está vigente ni fiándose de `pagina`/`posicion` a
-    solas. Los dos proxies mienten, y los dos casos están medidos: un `Rechazo`
-    del almacén deja fuera del paso de lápidas al registro rechazado, así que si
-    ya tenía versión vigente esa versión ANTERIOR sigue vigente sin que esta
-    pasada haya escrito nada suyo; y `l0.leer_ventana` resuelve por el RECORTE
-    VIGENTE, así que un reordenamiento dentro de una página o un re-paginado a
-    otro `page_size` cambian qué registro cae en cada posición.
+    **Una fila se marca resuelta si y sólo si ESTA reproyección la ha escrito
+    de verdad en `concesion`, de la MISMA observación que la cuarentena
+    señaló** -- comprobado por su coordenada L0 completa (`escritas`, ver
+    `_Coordenada`), nunca mirando si su `id` está vigente ni fiándose de
+    `pagina`/`posicion` a solas. Los dos proxies mienten, y los dos casos están
+    medidos: un `Rechazo` del almacén deja fuera del paso de lápidas al
+    registro rechazado, así que si ya tenía versión vigente esa versión
+    ANTERIOR sigue vigente sin que esta pasada haya escrito nada suyo; y
+    `paginas_redactadas.leer_ventana` resuelve por el RECORTE VIGENTE, así que
+    un reordenamiento dentro de una página o un re-paginado a otro `page_size`
+    cambian qué registro cae en cada posición.
 
     Antes de mirar `escritas`, cada fila se contrasta contra `paginas_vigentes`:
     si la observación de su `pagina` no coincide en `page_size` y `fetched_at`
@@ -1265,7 +1275,7 @@ def reprocesar_cuarentena(conn: psycopg.Connection, *, ventana: str | None = Non
     tal cual -- ninguna se marca resuelta, ni se reparte entre los demás
     contadores, porque no se sabe si lo están.
     `_BUGS_QUE_NO_SE_ANOTAN` sube en crudo, igual que en `proyectar`."""
-    pendientes = l1.cuarentena_pendiente(conn, ventana=ventana)
+    pendientes = concesiones_versionadas.cuarentena_pendiente(conn, ventana=ventana)
     ventanas = sorted({fila.ventana for fila in pendientes})
 
     resumen = {
@@ -1329,8 +1339,8 @@ def _main() -> None:
 
     Un script, no un CLI: sin argparse, sin opciones.
 
-        python -m boe_agent.proyeccion AAAA-MM-DD AAAA-MM-DD
-        python -m boe_agent.proyeccion --reprocesar-cuarentena
+        python -m boe_agent.comandos.proyeccion AAAA-MM-DD AAAA-MM-DD
+        python -m boe_agent.comandos.proyeccion --reprocesar-cuarentena
 
     Sale con código distinto de cero si alguna ventana falló, y también si habló
     la cuota de cuarentena de rango -- que son **dos** desenlaces y se imprimen
@@ -1344,7 +1354,7 @@ def _main() -> None:
     if not reprocesar:
         if len(sys.argv) != 3:
             raise SystemExit(
-                "uso: python -m boe_agent.proyeccion AAAA-MM-DD AAAA-MM-DD "
+                "uso: python -m boe_agent.comandos.proyeccion AAAA-MM-DD AAAA-MM-DD "
                 "[o --reprocesar-cuarentena]"
             )
         desde = date.fromisoformat(sys.argv[1])

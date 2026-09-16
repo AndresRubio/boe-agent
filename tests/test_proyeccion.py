@@ -1,4 +1,4 @@
-"""Tests del conductor de proyección L0 -> L1 (`boe_agent.proyeccion`).
+"""Tests del conductor de proyección L0 -> L1 (`boe_agent.comandos.proyeccion`).
 
 Este es el módulo que demuestra el criterio de aceptación de la unidad:
 *"los registros en cuarentena se reprocesan desde L0 sin ninguna llamada de
@@ -17,7 +17,7 @@ ni en `test_l1.py`:
   sola, importada aquí y en los otros tres ficheros que la necesitan.
 - `TestReconciliacion`, que cuadra los registros leídos de L0 contra la
   suma de los cuatro contadores de estado más las cuarentenas: la firma de
-  `l1.guardar_concesiones` hace obligatorio el callback de cuarentena
+  `concesiones_versionadas.guardar_concesiones` hace obligatorio el callback de cuarentena
   precisamente para que esa suma no pueda dejar de cuadrar en silencio.
 
 Las `Concesion`/registros de estos tests salen del fixture real
@@ -42,11 +42,11 @@ import pytest
 import servidor_concesiones
 from escaner_red import nombres_de_red_importados
 
-from boe_agent import proyeccion
-from boe_agent.db import l0, l1, taxonomias
-from boe_agent.db.l0 import hash_canonico, serializar_canonico
+from boe_agent.comandos import proyeccion
+from boe_agent.db import paginas_redactadas, concesiones_versionadas, taxonomias
+from boe_agent.db.paginas_redactadas import hash_canonico, serializar_canonico
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
-from boe_agent.errores import ErrorIngesta
+from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
 from boe_agent.fuentes.bdns import es_persona_fisica
 from boe_agent.parseo.concesiones import (
@@ -56,7 +56,7 @@ from boe_agent.parseo.concesiones import (
     indice_de_instrumentos,
     parsear,
 )
-from boe_agent.proyeccion import (
+from boe_agent.comandos.proyeccion import (
     ResultadoVentana,
     proyectar,
     proyectar_ventana,
@@ -146,7 +146,7 @@ def _cargar_json(nombre: str) -> list[dict]:
 
 def _cargar_fixture_en_l0(conn, *, page_size: int = PAGE_SIZE) -> None:
     """Carga las tres páginas reales del fixture en L0 con
-    `l0.guardar_pagina`, como hace `tests/test_l0.py`: cada página se
+    `paginas_redactadas.guardar_pagina`, como hace `tests/test_l0.py`: cada página se
     filtra antes de guardarse (L0 nunca admite una persona física) y el
     número de descartes se guarda aparte."""
     registros = servidor_concesiones.registros_del_dia()
@@ -157,9 +157,9 @@ def _cargar_fixture_en_l0(conn, *, page_size: int = PAGE_SIZE) -> None:
         trozo = registros[inicio : inicio + page_size]
         supervivientes = [r for r in trozo if not es_persona_fisica(r)]
         descartados = len(trozo) - len(supervivientes)
-        l0.guardar_pagina(
+        paginas_redactadas.guardar_pagina(
             conn,
-            fuente=l0.FUENTE_BDNS,
+            fuente=paginas_redactadas.FUENTE_BDNS,
             endpoint=bdns.ENDPOINT_CONCESIONES,
             ventana=VENTANA,
             page_size=page_size,
@@ -219,7 +219,7 @@ def _cargar_dia_pequeno_en_l0(conn, *, ventana: str, cuantos: int) -> list[int]:
     fixture, con su `fechaConcesion` reescrita a `ventana`.
 
     `total_elements` va igual a `cuantos`, que es lo que hace que el
-    recorte vigente de `l0._recorte_vigente` cuadre: lo que se simula es
+    recorte vigente de `paginas_redactadas._recorte_vigente` cuadre: lo que se simula es
     una fuente que publica menos registros para ese día, no una lectura
     incompleta de los mismos. Devuelve los `id` escritos.
 
@@ -230,9 +230,9 @@ def _cargar_dia_pequeno_en_l0(conn, *, ventana: str, cuantos: int) -> list[int]:
         for r in servidor_concesiones.registros_del_dia()
         if not es_persona_fisica(r)
     ][:cuantos]
-    l0.guardar_pagina(
+    paginas_redactadas.guardar_pagina(
         conn,
-        fuente=l0.FUENTE_BDNS,
+        fuente=paginas_redactadas.FUENTE_BDNS,
         endpoint=bdns.ENDPOINT_CONCESIONES,
         ventana=ventana,
         page_size=PAGE_SIZE,
@@ -278,7 +278,7 @@ def _rechazo_inesperado(rechazo) -> None:
 
 def _sembrar_vigente(conn, *, id_: int, fecha_concesion: date, ventana: str) -> None:
     concesion = _concesion_de_prueba(id_=id_, fecha_concesion=fecha_concesion)
-    l1.guardar_concesiones(
+    concesiones_versionadas.guardar_concesiones(
         conn,
         ventana=ventana,
         concesiones=[concesion],
@@ -292,7 +292,7 @@ def _sembrar_vigente(conn, *, id_: int, fecha_concesion: date, ventana: str) -> 
 def _duplicar_id_en_l0(conn, *, pagina: int = 0, page_size: int = PAGE_SIZE) -> None:
     """Reescribe `pagina` en L0 (una observación nueva) con dos
     supervivientes distintos que comparten `id`. Es la vía más directa
-    -- sin tocar la base a mano -- para que `l1.guardar_concesiones` lance
+    -- sin tocar la base a mano -- para que `concesiones_versionadas.guardar_concesiones` lance
     `FilaIncoherente` por "el lote trae el mismo id repetido": no hace
     falta ninguna violación de esquema, sólo dos registros de la fuente
     con el mismo `id`."""
@@ -301,9 +301,9 @@ def _duplicar_id_en_l0(conn, *, pagina: int = 0, page_size: int = PAGE_SIZE) -> 
     descartados = len(trozo) - len(supervivientes)
     duplicados = [dict(r) for r in supervivientes]
     duplicados[1]["id"] = duplicados[0]["id"]
-    l0.guardar_pagina(
+    paginas_redactadas.guardar_pagina(
         conn,
-        fuente=l0.FUENTE_BDNS,
+        fuente=paginas_redactadas.FUENTE_BDNS,
         endpoint=bdns.ENDPOINT_CONCESIONES,
         ventana=VENTANA,
         page_size=page_size,
@@ -317,12 +317,12 @@ def _duplicar_id_en_l0(conn, *, pagina: int = 0, page_size: int = PAGE_SIZE) -> 
 
 def _plantar_persona_fisica_en_l0(conn, *, pagina: int = 0, page_size: int = PAGE_SIZE) -> None:
     """Escribe una observación nueva de `pagina` en `l0_paginas` **sin
-    pasar por `l0.guardar_pagina`** -- con un beneficiario enmascarado
+    pasar por `paginas_redactadas.guardar_pagina`** -- con un beneficiario enmascarado
     colado entre los supervivientes.
 
     Es la única manera de reproducir el escenario que protege
     `PersonaFisicaEnL1`: un filtro de una capa anterior que falló.
-    `l0.guardar_pagina` normal lo rechaza siempre (`PersonaFisicaEnL0`,
+    `paginas_redactadas.guardar_pagina` normal lo rechaza siempre (`PersonaFisicaEnL0`,
     comprobado en `tests/test_l0.py`), así que probar esta guarda del
     conductor exige escribir la fila directamente, simulando justo el bug
     -- "el filtro no se aplicó" -- que la excepción documenta.
@@ -330,7 +330,7 @@ def _plantar_persona_fisica_en_l0(conn, *, pagina: int = 0, page_size: int = PAG
     Las cifras (`registros`, `registros_descartados`, `total_elements`) se
     dejan exactamente como estaban: sólo se sustituye el `beneficiario` de
     un superviviente por uno enmascarado, así que la contabilidad de
-    `l0._recorte_vigente` sigue cuadrando (nada cambia en los conteos, sólo
+    `paginas_redactadas._recorte_vigente` sigue cuadrando (nada cambia en los conteos, sólo
     en el contenido de una fila)."""
     trozo = servidor_concesiones.registros_del_dia()[pagina * page_size : (pagina + 1) * page_size]
     supervivientes = [r for r in trozo if not es_persona_fisica(r)]
@@ -346,7 +346,7 @@ def _plantar_persona_fisica_en_l0(conn, *, pagina: int = 0, page_size: int = PAG
             "total_elements, contenido, content_hash, registros, registros_descartados, "
             "source_url, parser_version) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
             (
-                l0.FUENTE_BDNS,
+                paginas_redactadas.FUENTE_BDNS,
                 bdns.ENDPOINT_CONCESIONES,
                 VENTANA,
                 pagina,
@@ -357,7 +357,7 @@ def _plantar_persona_fisica_en_l0(conn, *, pagina: int = 0, page_size: int = PAG
                 len(contaminados),
                 descartados,
                 SOURCE_URL_BASE.format(pagina=pagina),
-                l0.PARSER_VERSION,
+                paginas_redactadas.PARSER_VERSION,
             ),
         )
     conn.commit()
@@ -368,7 +368,7 @@ def _cargar_fixture_en_l0_con_convocatoria_nul(conn, *, page_size: int = PAGE_SI
     `convocatoria` de la primera organización del fixture.
 
     El parser (`parseo.concesiones.parsear`) no comprueba NUL en ningún
-    campo de texto -- sólo lo hace `l1._revisar_escribible`, el espejo del
+    campo de texto -- sólo lo hace `concesiones_versionadas._revisar_escribible`, el espejo del
     almacén -- así que este registro sale de `parsear` como una
     `Concesion` perfectamente válida y es `guardar_concesiones` quien la
     aparta como `Rechazo`. Es el único camino reproducible -- sin escribir
@@ -392,9 +392,9 @@ def _cargar_fixture_en_l0_con_convocatoria_nul(conn, *, page_size: int = PAGE_SI
         trozo = registros[inicio : inicio + page_size]
         supervivientes = [r for r in trozo if not es_persona_fisica(r)]
         descartados = len(trozo) - len(supervivientes)
-        l0.guardar_pagina(
+        paginas_redactadas.guardar_pagina(
             conn,
-            fuente=l0.FUENTE_BDNS,
+            fuente=paginas_redactadas.FUENTE_BDNS,
             endpoint=bdns.ENDPOINT_CONCESIONES,
             ventana=VENTANA,
             page_size=page_size,
@@ -440,8 +440,8 @@ class TestExtremoAExtremo:
             cuarentenados=0,
             reabiertas=0,
         )
-        assert len(l1.vigentes(conn, ventana=VENTANA)) == 291
-        assert l1.cuarentena_pendiente(conn) == []
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA)) == 291
+        assert concesiones_versionadas.cuarentena_pendiente(conn) == []
 
         with conn.cursor() as cur:
             cur.execute("SELECT SUM(ayuda_equivalente) FROM concesion WHERE valid_to IS NULL")
@@ -492,9 +492,9 @@ class TestCorreccionDeLaFuente:
             {**r, "importe": r["importe"] + 1} if r["id"] == id_corregido else r
             for r in supervivientes
         ]
-        l0.guardar_pagina(
+        paginas_redactadas.guardar_pagina(
             conn,
-            fuente=l0.FUENTE_BDNS,
+            fuente=paginas_redactadas.FUENTE_BDNS,
             endpoint=bdns.ENDPOINT_CONCESIONES,
             ventana=VENTANA,
             page_size=PAGE_SIZE,
@@ -527,7 +527,7 @@ class TestLapidas:
     través del conductor -- fijar el campo a `0` en `proyectar_ventana`
     dejaba la tanda entera en verde. La Global Constraint 4 ("una
     desaparición es una lápida, nunca un DELETE") es justo lo que este
-    campo tiene que propagar desde `l1.guardar_concesiones`."""
+    campo tiene que propagar desde `concesiones_versionadas.guardar_concesiones`."""
 
     def test_un_registro_que_desaparece_de_l0_pone_lapida_y_se_observa_en_el_resultado(self, conn):
         _cargar_fixture_en_l0(conn)
@@ -536,7 +536,7 @@ class TestLapidas:
 
         # Una nueva observación de las TRES páginas, todas declarando el
         # mismo total_elements reducido en uno: encoger una sola página
-        # sin re-declarar las demás rompería `l0._recorte_vigente` (los
+        # sin re-declarar las demás rompería `paginas_redactadas._recorte_vigente` (los
         # `total_elements` de las páginas vigentes dejarían de coincidir).
         registros = servidor_concesiones.registros_del_dia()
         nuevo_total = len(registros) - 1
@@ -553,9 +553,9 @@ class TestLapidas:
                 trozo = trozo[:idx_ultimo_superviviente] + trozo[idx_ultimo_superviviente + 1 :]
             supervivientes = [r for r in trozo if not es_persona_fisica(r)]
             descartados = len(trozo) - len(supervivientes)
-            l0.guardar_pagina(
+            paginas_redactadas.guardar_pagina(
                 conn,
-                fuente=l0.FUENTE_BDNS,
+                fuente=paginas_redactadas.FUENTE_BDNS,
                 endpoint=bdns.ENDPOINT_CONCESIONES,
                 ventana=VENTANA,
                 page_size=PAGE_SIZE,
@@ -578,7 +578,7 @@ class TestLapidas:
         assert resultado.reparseadas == 0
         assert resultado.cuarentenados == 0
 
-        vigentes_ids = {f["id"] for f in l1.vigentes(conn, ventana=VENTANA)}
+        vigentes_ids = {f["id"] for f in concesiones_versionadas.vigentes(conn, ventana=VENTANA)}
         assert id_desaparecido not in vigentes_ids
         assert len(vigentes_ids) == 290
 
@@ -587,7 +587,7 @@ class TestLapidas:
 class TestUnaCuarentenaDelParserNoEntierraElRegistro:
     """Revisión de rama completa, **Critical 1**. La propiedad es *"un
     registro que la fuente sigue publicando no recibe lápida"*, y vivía
-    entera en la costura: `l1.guardar_concesiones` sólo puede proteger los
+    entera en la costura: `concesiones_versionadas.guardar_concesiones` sólo puede proteger los
     ids que le pasan, y el conductor no le nombraba los que el parser
     había apartado. Ninguna revisión de una sola tarea podía verlo.
 
@@ -614,7 +614,7 @@ class TestUnaCuarentenaDelParserNoEntierraElRegistro:
         # Lo que la revisión midió aquí: 2. El importe del día seguía
         # cuadrando sólo para dos registros y la reconciliación decía
         # True igualmente, porque `lapidas` queda fuera de esa suma.
-        assert len(l1.vigentes(conn, ventana=VENTANA)) == 291
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA)) == 291
         assert segunda.leidos == (
             segunda.nuevas
             + segunda.sin_cambios
@@ -658,7 +658,7 @@ class TestUnaCuarentenaDelParserNoEntierraElRegistro:
         assert enterradas == 0
 
     def test_un_rechazo_del_almacen_tampoco_entierra_su_id(self, conn):
-        """La mitad que `l1.py` ya protegía, aquí atravesando el conductor
+        """La mitad que `concesiones_versionadas.py` ya protegía, aquí atravesando el conductor
         para que las dos queden ejercitadas por el mismo camino: un
         `Rechazo` del ALMACÉN (un NUL que el parser no mira) deja vivo el
         `id` con su versión anterior."""
@@ -671,7 +671,7 @@ class TestUnaCuarentenaDelParserNoEntierraElRegistro:
 
         assert resultado.cuarentenados == 1
         assert resultado.lapidas == 0
-        assert id_contaminado in {f["id"] for f in l1.vigentes(conn, ventana=VENTANA)}
+        assert id_contaminado in {f["id"] for f in concesiones_versionadas.vigentes(conn, ventana=VENTANA)}
 
 
 @pytest.mark.db
@@ -686,17 +686,17 @@ class TestVentanaMenguada:
         _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=10)
         _cargar_taxonomia_instrumentos(conn)
         proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
-        assert len(l1.vigentes(conn, ventana=VENTANA_PEQUENA)) == 10
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA)) == 10
 
         _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=1)
 
-        with pytest.raises(l1.VentanaMenguada) as excinfo:
+        with pytest.raises(concesiones_versionadas.VentanaMenguada) as excinfo:
             proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
 
         assert "9 de las 10" in str(excinfo.value)
         # Y no se escribe nada: la ventana se queda como estaba, con sus
         # diez vigentes, no con una.
-        assert len(l1.vigentes(conn, ventana=VENTANA_PEQUENA)) == 10
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA)) == 10
 
     def test_una_desaparicion_ordinaria_sigue_poniendo_su_lapida(self, conn):
         """La otra mitad, sin la cual la guarda sería inútil por
@@ -710,7 +710,7 @@ class TestVentanaMenguada:
         resultado = proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
 
         assert resultado.lapidas == 1
-        assert len(l1.vigentes(conn, ventana=VENTANA_PEQUENA)) == 9
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_PEQUENA)) == 9
 
     def test_el_suelo_esta_derivado_del_umbral_y_no_elegido(self):
         """`MINIMO_PARA_JUZGAR_MERMA` no es un número redondo puesto a
@@ -718,15 +718,15 @@ class TestVentanaMenguada:
         arriba -- ya incumpliría el umbral, y la guarda rechazaría el
         funcionamiento normal en vez de una anomalía. Si alguien mueve
         `UMBRAL_MERMA` sin mover el suelo, esto se pone rojo."""
-        suelo = l1.MINIMO_PARA_JUZGAR_MERMA
+        suelo = concesiones_versionadas.MINIMO_PARA_JUZGAR_MERMA
         # La aritmética es la de la guarda, tal cual (`supervivientes >=
         # UMBRAL * vigentes`), y no una reescritura algebraica: con
         # `1 - 0.8` de por medio, la reescritura da 0,9999... y diría que
         # no en el caso justo, que es el que aquí se está fijando.
-        assert (suelo - 1) >= l1.UMBRAL_MERMA * suelo, (
+        assert (suelo - 1) >= concesiones_versionadas.UMBRAL_MERMA * suelo, (
             "en el suelo, una sola lápida tiene que pasar la guarda"
         )
-        assert not ((suelo - 1) - 1 >= l1.UMBRAL_MERMA * (suelo - 1)), (
+        assert not ((suelo - 1) - 1 >= concesiones_versionadas.UMBRAL_MERMA * (suelo - 1)), (
             "un escalón por debajo del suelo, una sola lápida ya la "
             "incumpliría: por eso el suelo está donde está"
         )
@@ -746,10 +746,10 @@ class TestCuarentenaYReproceso:
         assert primero.leidos == 291
         assert primero.nuevas == 2  # las dos GARANTÍA -- ver el módulo docstring
         assert primero.cuarentenados == 289
-        pendientes = l1.cuarentena_pendiente(conn, ventana=VENTANA)
+        pendientes = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
         assert len(pendientes) == 289
         assert {f.invariante for f in pendientes} == {"instrumento_desconocido"}
-        assert len(l1.vigentes(conn, ventana=VENTANA)) == 2
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA)) == 2
 
         _cargar_taxonomia_instrumentos(conn)  # taxonomía completa
 
@@ -757,8 +757,8 @@ class TestCuarentenaYReproceso:
 
         assert resumen["admitidas"] == 289
         assert resumen["siguen_en_cuarentena"] == 0
-        assert l1.cuarentena_pendiente(conn) == []
-        assert len(l1.vigentes(conn, ventana=VENTANA)) == 291
+        assert concesiones_versionadas.cuarentena_pendiente(conn) == []
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA)) == 291
 
     def test_proyectar_ventana_cierra_las_cuarentenas_que_ha_escrito(self, conn):
         """Revisión de rama completa, Minor 7. Un barrido diario normal
@@ -771,14 +771,14 @@ class TestCuarentenaYReproceso:
             conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION})
         )
         proyectar_ventana(conn, ventana=VENTANA)
-        assert len(l1.cuarentena_pendiente(conn, ventana=VENTANA)) == 289
+        assert len(concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)) == 289
 
         _cargar_taxonomia_instrumentos(conn)
         resultado = proyectar_ventana(conn, ventana=VENTANA)
 
         assert resultado.nuevas == 289
-        assert len(l1.vigentes(conn, ventana=VENTANA)) == 291
-        assert l1.cuarentena_pendiente(conn, ventana=VENTANA) == []
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA)) == 291
+        assert concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA) == []
 
     def test_una_cuarentena_que_sigue_rota_no_se_cierra_al_reproyectar(self, conn):
         """El canario de lo anterior: cerrar "lo que esta pasada ha
@@ -793,7 +793,7 @@ class TestCuarentenaYReproceso:
 
         proyectar_ventana(conn, ventana=VENTANA)
 
-        assert len(l1.cuarentena_pendiente(conn, ventana=VENTANA)) == 289
+        assert len(concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)) == 289
 
     def test_las_marcas_de_resuelta_viajan_con_la_proyeccion_que_las_justifica(
         self, conn, monkeypatch
@@ -822,8 +822,8 @@ class TestCuarentenaYReproceso:
         conn.rollback()
 
         # Ni la proyección ni las marcas: las dos cosas o ninguna.
-        assert len(l1.vigentes(conn, ventana=VENTANA)) == 2
-        assert len(l1.cuarentena_pendiente(conn, ventana=VENTANA)) == 289
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA)) == 2
+        assert len(concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)) == 289
 
     def test_reprocesar_sin_pendientes_no_hace_nada(self, conn):
         _cargar_fixture_en_l0(conn)
@@ -841,13 +841,13 @@ class TestCuarentenaYReproceso:
             "reabiertas": 0,
             "fallos": 0,
         }
-        assert len(l1.vigentes(conn, ventana=VENTANA)) == 291
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA)) == 291
 
     def test_un_rechazo_del_almacen_sobre_un_id_ya_vigente_no_se_marca_resuelto(self, conn):
         """Revisión, C-1: `reprocesar_cuarentena` no puede decidir "resuelto"
         mirando si el `id` está vigente -- un `id` puede seguir vigente con
         su versión ANTERIOR precisamente porque `guardar_concesiones` deja
-        fuera del paso de lápidas a todo lo que rechaza (`db/l1.py`,
+        fuera del paso de lápidas a todo lo que rechaza (`db/concesiones_versionadas.py`,
         docstring de `guardar_concesiones`, "Un id rechazado queda fuera
         del paso de lápidas"). El caso: un registro ya vigente recibe una
         observación nueva con un NUL en `convocatoria` (que el parser no
@@ -859,7 +859,7 @@ class TestCuarentenaYReproceso:
         _cargar_fixture_en_l0(conn)
         _cargar_taxonomia_instrumentos(conn)
         proyectar_ventana(conn, ventana=VENTANA)
-        assert l1.cuarentena_pendiente(conn) == []
+        assert concesiones_versionadas.cuarentena_pendiente(conn) == []
 
         trozo = servidor_concesiones.registros_del_dia()[:PAGE_SIZE]
         supervivientes = [r for r in trozo if not es_persona_fisica(r)]
@@ -872,9 +872,9 @@ class TestCuarentenaYReproceso:
             else r
             for r in supervivientes
         ]
-        l0.guardar_pagina(
+        paginas_redactadas.guardar_pagina(
             conn,
-            fuente=l0.FUENTE_BDNS,
+            fuente=paginas_redactadas.FUENTE_BDNS,
             endpoint=bdns.ENDPOINT_CONCESIONES,
             ventana=VENTANA,
             page_size=PAGE_SIZE,
@@ -886,19 +886,19 @@ class TestCuarentenaYReproceso:
         )
 
         proyectar_ventana(conn, ventana=VENTANA)  # crea la fila de cuarentena
-        pendientes = l1.cuarentena_pendiente(conn, ventana=VENTANA)
+        pendientes = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
         assert len(pendientes) == 1
         assert pendientes[0].id_origen == id_afectado
-        vigente_antes = next(f for f in l1.vigentes(conn, ventana=VENTANA) if f["id"] == id_afectado)
+        vigente_antes = next(f for f in concesiones_versionadas.vigentes(conn, ventana=VENTANA) if f["id"] == id_afectado)
         assert vigente_antes["ayuda_equivalente"] == importe_viejo
 
         resumen = reprocesar_cuarentena(conn)
 
         assert resumen["admitidas"] == 0
-        pendientes_despues = l1.cuarentena_pendiente(conn, ventana=VENTANA)
+        pendientes_despues = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
         assert len(pendientes_despues) == 1
         assert pendientes_despues[0].id_origen == id_afectado
-        vigente_despues = next(f for f in l1.vigentes(conn, ventana=VENTANA) if f["id"] == id_afectado)
+        vigente_despues = next(f for f in concesiones_versionadas.vigentes(conn, ventana=VENTANA) if f["id"] == id_afectado)
         assert vigente_despues["ayuda_equivalente"] == importe_viejo
         assert vigente_despues["version_id"] == vigente_antes["version_id"]
 
@@ -914,12 +914,12 @@ class TestCuarentenaYReproceso:
         de cuarentena vieja (que apuntaba a esa posición) se marcase
         resuelta por error, mientras el registro que de verdad seguía roto
         -- ahora en otra posición -- generaría una fila nueva. El
-        registro nunca se pierde (`db/l1.py` sigue sosteniendo su versión
+        registro nunca se pierde (`db/concesiones_versionadas.py` sigue sosteniendo su versión
         vieja), pero `resuelta_en` y `admitidas` mentirían."""
         _cargar_fixture_en_l0(conn)
         _cargar_taxonomia_instrumentos(conn)
         proyectar_ventana(conn, ventana=VENTANA)
-        assert l1.cuarentena_pendiente(conn) == []
+        assert concesiones_versionadas.cuarentena_pendiente(conn) == []
 
         trozo = servidor_concesiones.registros_del_dia()[:PAGE_SIZE]
         supervivientes = [r for r in trozo if not es_persona_fisica(r)]
@@ -929,9 +929,9 @@ class TestCuarentenaYReproceso:
             {**r, "convocatoria": r["convocatoria"] + "\x00"} if r["id"] == id_roto else r
             for r in supervivientes
         ]
-        l0.guardar_pagina(
+        paginas_redactadas.guardar_pagina(
             conn,
-            fuente=l0.FUENTE_BDNS,
+            fuente=paginas_redactadas.FUENTE_BDNS,
             endpoint=bdns.ENDPOINT_CONCESIONES,
             ventana=VENTANA,
             page_size=PAGE_SIZE,
@@ -942,7 +942,7 @@ class TestCuarentenaYReproceso:
             source_url=SOURCE_URL_BASE.format(pagina=0),
         )
         proyectar_ventana(conn, ventana=VENTANA)  # crea la fila de cuarentena, en posición 0
-        pendientes_antes = l1.cuarentena_pendiente(conn, ventana=VENTANA)
+        pendientes_antes = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
         assert len(pendientes_antes) == 1
         assert pendientes_antes[0].posicion == 0
         id_fila_vieja = pendientes_antes[0].id
@@ -952,9 +952,9 @@ class TestCuarentenaYReproceso:
         # sólo cambia de posición -- y el que ahora ocupa la posición 0
         # siempre fue válido.
         reordenados = [contaminados[1], contaminados[0], *contaminados[2:]]
-        l0.guardar_pagina(
+        paginas_redactadas.guardar_pagina(
             conn,
-            fuente=l0.FUENTE_BDNS,
+            fuente=paginas_redactadas.FUENTE_BDNS,
             endpoint=bdns.ENDPOINT_CONCESIONES,
             ventana=VENTANA,
             page_size=PAGE_SIZE,
@@ -969,18 +969,18 @@ class TestCuarentenaYReproceso:
 
         assert resumen["admitidas"] == 0
         assert resumen["sin_observacion_vigente"] == 1
-        pendientes_despues = l1.cuarentena_pendiente(conn, ventana=VENTANA)
+        pendientes_despues = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
         # La fila vieja sigue sin resolver -- sigue apuntando a una
         # observación que ya no es la vigente --, y aparece una fila
         # nueva para el mismo registro roto, ahora en su nueva posición.
         assert {f.id for f in pendientes_despues} >= {id_fila_vieja}
         assert any(f.id_origen == id_roto and f.posicion == 1 for f in pendientes_despues)
-        vigente = next(f for f in l1.vigentes(conn, ventana=VENTANA) if f["id"] == id_roto)
+        vigente = next(f for f in concesiones_versionadas.vigentes(conn, ventana=VENTANA) if f["id"] == id_roto)
         assert vigente is not None  # sigue vigente con su versión anterior, no perdido
 
     def test_repaginar_a_otro_page_size_no_admite_por_error_la_fila_vieja(self, conn):
         """Re-revisión, N-1, segunda vía: re-paginar la ventana entera a
-        otro `page_size` -- lo que hace `l0.ingerir_dia`/`barrido` en
+        otro `page_size` -- lo que hace `paginas_redactadas.ingerir_dia`/`barrido` en
         cualquier barrido posterior, no un caso de laboratorio -- deja de
         existir la `pagina` que una fila de cuarentena señaló, o la
         reasigna a otra cosa. Aquí el día entero se re-observa en una
@@ -990,7 +990,7 @@ class TestCuarentenaYReproceso:
         _cargar_fixture_en_l0(conn)
         _cargar_taxonomia_instrumentos(conn)
         proyectar_ventana(conn, ventana=VENTANA)
-        assert l1.cuarentena_pendiente(conn) == []
+        assert concesiones_versionadas.cuarentena_pendiente(conn) == []
 
         trozo = servidor_concesiones.registros_del_dia()[:PAGE_SIZE]
         supervivientes = [r for r in trozo if not es_persona_fisica(r)]
@@ -1000,9 +1000,9 @@ class TestCuarentenaYReproceso:
             {**r, "convocatoria": r["convocatoria"] + "\x00"} if r["id"] == id_roto else r
             for r in supervivientes
         ]
-        l0.guardar_pagina(
+        paginas_redactadas.guardar_pagina(
             conn,
-            fuente=l0.FUENTE_BDNS,
+            fuente=paginas_redactadas.FUENTE_BDNS,
             endpoint=bdns.ENDPOINT_CONCESIONES,
             ventana=VENTANA,
             page_size=PAGE_SIZE,
@@ -1013,7 +1013,7 @@ class TestCuarentenaYReproceso:
             source_url=SOURCE_URL_BASE.format(pagina=0),
         )
         proyectar_ventana(conn, ventana=VENTANA)  # crea la fila de cuarentena
-        pendientes_antes = l1.cuarentena_pendiente(conn, ventana=VENTANA)
+        pendientes_antes = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
         assert len(pendientes_antes) == 1
         id_fila_vieja = pendientes_antes[0].id
 
@@ -1027,9 +1027,9 @@ class TestCuarentenaYReproceso:
         supervivientes_dia = [r for r in todos_contaminados if not es_persona_fisica(r)]
         descartados_dia = len(todos_contaminados) - len(supervivientes_dia)
         page_size_nuevo = servidor_concesiones.TOTAL
-        l0.guardar_pagina(
+        paginas_redactadas.guardar_pagina(
             conn,
-            fuente=l0.FUENTE_BDNS,
+            fuente=paginas_redactadas.FUENTE_BDNS,
             endpoint=bdns.ENDPOINT_CONCESIONES,
             ventana=VENTANA,
             page_size=page_size_nuevo,
@@ -1044,7 +1044,7 @@ class TestCuarentenaYReproceso:
 
         assert resumen["admitidas"] == 0
         assert resumen["sin_observacion_vigente"] == 1
-        pendientes_despues = l1.cuarentena_pendiente(conn, ventana=VENTANA)
+        pendientes_despues = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
         assert any(f.id == id_fila_vieja and f.resuelta_en is None for f in pendientes_despues)
         assert any(f.id_origen == id_roto and f.page_size == page_size_nuevo for f in pendientes_despues)
 
@@ -1059,7 +1059,7 @@ class TestCuarentenaYReproceso:
         - "El id no cabía": un `id` que SÍ es un entero de verdad, pero
           por encima de `2**63-1` -- el parser sólo comprueba el tipo
           (`isinstance(valor, int)`), así que la fila llega hasta
-          `l1._revisar_escribible`, que la aparta como `Rechazo`
+          `concesiones_versionadas._revisar_escribible`, que la aparta como `Rechazo`
           (`valor_fuera_de_rango`). `poner_en_cuarentena` recibe ese `id`
           como `id_origen`, lo encuentra fuera de rango, lo anula y
           **añade** una nota al `detalle` que ya traía."""
@@ -1082,9 +1082,9 @@ class TestCuarentenaYReproceso:
             trozo = modificados[inicio : inicio + PAGE_SIZE]
             supervivientes = [r for r in trozo if not es_persona_fisica(r)]
             descartados = len(trozo) - len(supervivientes)
-            l0.guardar_pagina(
+            paginas_redactadas.guardar_pagina(
                 conn,
-                fuente=l0.FUENTE_BDNS,
+                fuente=paginas_redactadas.FUENTE_BDNS,
                 endpoint=bdns.ENDPOINT_CONCESIONES,
                 ventana=VENTANA,
                 page_size=PAGE_SIZE,
@@ -1100,7 +1100,7 @@ class TestCuarentenaYReproceso:
 
         proyectar_ventana(conn, ventana=VENTANA)
 
-        pendientes = l1.cuarentena_pendiente(conn, ventana=VENTANA)
+        pendientes = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
         sin_id_pendientes = [f for f in pendientes if f.invariante == "campo_obligatorio_ausente"]
         desbordados_pendientes = [
             f for f in pendientes if f.invariante == "valor_fuera_de_rango" and f.id_origen is None
@@ -1118,7 +1118,7 @@ class TestCuarentenaYReproceso:
     def test_una_cuarentena_con_id_origen_null_que_sigue_rota_cuenta_como_sin_id_origen(self, conn):
         """Revisión, I-2/re-revisión: una fila sin `id_origen` (el `id` no
         cabía en su columna, o ni siquiera se pudo leer -- ver
-        `l1.poner_en_cuarentena`) que sigue sin resolverse esta pasada se
+        `concesiones_versionadas.poner_en_cuarentena`) que sigue sin resolverse esta pasada se
         cuenta aparte de `siguen_en_cuarentena`: no hay `id` con el que un
         operador pueda ir a mirarla.
 
@@ -1130,7 +1130,7 @@ class TestCuarentenaYReproceso:
         _cargar_fixture_en_l0(conn)
         _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
         proyectar_ventana(conn, ventana=VENTANA)
-        pendientes = l1.cuarentena_pendiente(conn, ventana=VENTANA)
+        pendientes = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
         assert len(pendientes) == 289
         fila_falseada = pendientes[0]
         with conn.cursor() as cur:
@@ -1156,7 +1156,7 @@ class TestCuarentenaYReproceso:
         _cargar_fixture_en_l0(conn)
         _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
         proyectar_ventana(conn, ventana=VENTANA)
-        pendientes = l1.cuarentena_pendiente(conn, ventana=VENTANA)
+        pendientes = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
         assert len(pendientes) == 289
         fila_falseada = pendientes[0]
         with conn.cursor() as cur:
@@ -1170,7 +1170,7 @@ class TestCuarentenaYReproceso:
         assert resumen["admitidas"] == 289
         assert resumen["sin_id_origen"] == 0
         assert resumen["siguen_en_cuarentena"] == 0
-        assert l1.cuarentena_pendiente(conn) == []
+        assert concesiones_versionadas.cuarentena_pendiente(conn) == []
 
     def test_una_ventana_cuya_reproyeccion_falla_se_anota_como_fallo_y_no_toca_sus_pendientes(
         self, conn
@@ -1180,25 +1180,25 @@ class TestCuarentenaYReproceso:
         entera seguía en verde. Aquí se provoca un `ErrorIngesta` genuino
         (no de `_BUGS_QUE_NO_SE_ANOTAN`) durante la reproyección: dos
         observaciones vigentes de la misma ventana declarando dos
-        `total_elements` distintos hacen que `l0.leer_ventana` -- y por
+        `total_elements` distintos hacen que `paginas_redactadas.leer_ventana` -- y por
         tanto `proyectar_ventana`, dentro de `reprocesar_cuarentena` --
         lance `CoberturaIrreconciliable`."""
         _cargar_fixture_en_l0(conn)
         _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
         proyectar_ventana(conn, ventana=VENTANA)
-        pendientes_antes = l1.cuarentena_pendiente(conn, ventana=VENTANA)
+        pendientes_antes = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
         assert len(pendientes_antes) == 289
 
         _cargar_taxonomia_instrumentos(conn)  # se arreglaría bien de no ser por lo de abajo
 
         # Página 0 declara un total_elements distinto al de las páginas
-        # 1 y 2: `l0._recorte_vigente` deja de poder cuadrar la ventana.
+        # 1 y 2: `paginas_redactadas._recorte_vigente` deja de poder cuadrar la ventana.
         trozo = servidor_concesiones.registros_del_dia()[:PAGE_SIZE]
         supervivientes = [r for r in trozo if not es_persona_fisica(r)]
         descartados = len(trozo) - len(supervivientes)
-        l0.guardar_pagina(
+        paginas_redactadas.guardar_pagina(
             conn,
-            fuente=l0.FUENTE_BDNS,
+            fuente=paginas_redactadas.FUENTE_BDNS,
             endpoint=bdns.ENDPOINT_CONCESIONES,
             ventana=VENTANA,
             page_size=PAGE_SIZE,
@@ -1217,13 +1217,13 @@ class TestCuarentenaYReproceso:
         assert resumen["siguen_en_cuarentena"] == 0
         assert resumen["sin_id_origen"] == 0
         assert resumen["sin_observacion_vigente"] == 0
-        assert l1.cuarentena_pendiente(conn, ventana=VENTANA) == pendientes_antes
+        assert concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA) == pendientes_antes
 
 
 class TestSinRedEstructural:
     """El criterio de aceptación de la unidad, hecho estructural: se lee
     el propio código fuente del módulo con `ast.parse` en vez de fiarse
-    del docstring. Un futuro `import httpx` (o `from boe_agent.http import
+    del docstring. Un futuro `import httpx` (o `from boe_agent.red.http import
     ...`) tiene que romper esta tanda, no pasar desapercibido.
 
     El escáner (`nombres_de_red_importados`, importado de
@@ -1246,15 +1246,15 @@ class TestSinRedEstructural:
     def test_el_modulo_no_importa_httpx_ni_boe_agent_http(self):
         """Revisión, C-2: la primera versión de este test sólo miraba
         `alias.name` de `ast.Import` y `nodo.module` de `ast.ImportFrom` --
-        y para `from boe_agent import http`, `nodo.module` vale
+        y para `from boe_agent.red import http`, `nodo.module` vale
         `"boe_agent"` (el paquete, no el módulo importado) y los `names`
         ni se miraban. Medido: esa forma pasaba con la tanda entera en
         verde, y es exactamente el idioma que este mismo fichero usa para
-        sus propios hermanos (`from boe_agent.db import l0, l1`)."""
+        sus propios hermanos (`from boe_agent.db import paginas_redactadas, concesiones_versionadas`)."""
         codigo_fuente = Path(proyeccion.__file__).read_text(encoding="utf-8")
         colados = nombres_de_red_importados(codigo_fuente)
         assert colados == [], (
-            f"boe_agent.proyeccion importa {colados}: el criterio de "
+            f"boe_agent.comandos.proyeccion importa {colados}: el criterio de "
             f"aceptación de la unidad ('reprocesar desde L0 sin ninguna "
             f"llamada de red') es una propiedad estructural, no una "
             f"promesa -- ninguna función de este módulo puede recibir un "
@@ -1266,9 +1266,9 @@ class TestSinRedEstructural:
         "fragmento",
         [
             "import httpx",
-            "import boe_agent.http",
-            "from boe_agent import http",
-            "from boe_agent.http import Cliente",
+            "import boe_agent.red.http",
+            "from boe_agent.red import http",
+            "from boe_agent.red.http import Cliente",
             "from .http import Cliente",
             "import socket",
             "from socket import socket as _sock",
@@ -1278,7 +1278,7 @@ class TestSinRedEstructural:
     def test_cada_forma_de_import_prohibida_se_detecta_por_separado(self, fragmento):
         """Ocho formas, comprobadas una a una y no sólo con el módulo
         real: la primera versión de este test caía justo en la segunda y
-        la quinta de esta lista (`from boe_agent import http`, medida en
+        la quinta de esta lista (`from boe_agent.red import http`, medida en
         producción; `from .http import Cliente`, la forma relativa que el
         revisor añadió), así que quedan aquí como control permanente, cada
         una capaz de fallar por su cuenta.
@@ -1333,14 +1333,14 @@ class TestPurezaEstructural:
     cuando llega aquí ya ha importado media librería estándar del proyecto
     por otras razones):
 
-        $ uv run python -c "import sys; import boe_agent.proyeccion; \\
-              print('httpx' in sys.modules, 'boe_agent.http' in sys.modules)"
+        $ uv run python -c "import sys; import boe_agent.comandos.proyeccion; \\
+              print('httpx' in sys.modules, 'boe_agent.red.http' in sys.modules)"
         True True
 
-    Es la misma fuga que documentan `db/l1.py` y `parseo/concesiones.py`
-    de sí mismos: importar `boe_agent.proyeccion` carga `boe_agent.db.l1` y
+    Es la misma fuga que documentan `db/concesiones_versionadas.py` y `parseo/concesiones.py`
+    de sí mismos: importar `boe_agent.comandos.proyeccion` carga `boe_agent.db.concesiones_versionadas` y
     `boe_agent.parseo.concesiones`, que a su vez arrastran `httpx` y
-    `boe_agent.http` de forma transitiva vía `es_persona_fisica`
+    `boe_agent.red.http` de forma transitiva vía `es_persona_fisica`
     (`fuentes.bdns`). No es un acoplamiento que esta tarea deba deshacer --
     exigiría tocar `fuentes/bdns.py`, fuera de los ficheros permitidos --,
     pero mientras exista, tiene que estar medido y no sólo declarado: se
@@ -1351,9 +1351,9 @@ class TestPurezaEstructural:
         strict=True,
         reason=(
             "fuga estructural conocida, fuera de alcance de esta tarea (ver el "
-            "docstring del módulo boe_agent.proyeccion): importar "
-            "boe_agent.proyeccion carga httpx y boe_agent.http de forma "
-            "transitiva, porque importa boe_agent.db.l1 y "
+            "docstring del módulo boe_agent.comandos.proyeccion): importar "
+            "boe_agent.comandos.proyeccion carga httpx y boe_agent.red.http de forma "
+            "transitiva, porque importa boe_agent.db.concesiones_versionadas y "
             "boe_agent.parseo.concesiones, que reutilizan es_persona_fisica "
             "(fuentes.bdns). Deshacer ese acoplamiento no es parte de esta "
             "tarea; si algún día se resuelve, este test debería pasar -- y "
@@ -1363,9 +1363,9 @@ class TestPurezaEstructural:
     def test_importar_el_modulo_no_carga_httpx_ni_boe_agent_http(self):
         codigo = (
             "import sys\n"
-            "import boe_agent.proyeccion\n"
+            "import boe_agent.comandos.proyeccion\n"
             "prohibidos = sorted(\n"
-            "    m for m in ('httpx', 'boe_agent.http') if m in sys.modules\n"
+            "    m for m in ('httpx', 'boe_agent.red.http') if m in sys.modules\n"
             ")\n"
             "print(','.join(prohibidos))\n"
         )
@@ -1397,7 +1397,7 @@ class TestReconciliacion:
     sustituir `cuarentenar` por un no-op deja las tres aserciones de
     aritmética en verde. Lo que de verdad protege la propiedad -- que cada
     cuarentena contada tenga su fila -- es la aserción de más abajo, que
-    cuadra contra `l1.cuarentena_pendiente`, la base de datos, no contra
+    cuadra contra `concesiones_versionadas.cuarentena_pendiente`, la base de datos, no contra
     otro campo del mismo `ResultadoVentana`."""
 
     def test_leidos_igual_a_la_suma_de_estados_mas_cuarentena_taxonomia_completa(self, conn):
@@ -1414,7 +1414,7 @@ class TestReconciliacion:
             + resultado.reparseadas
             + resultado.cuarentenados
         )
-        assert resultado.cuarentenados == len(l1.cuarentena_pendiente(conn, ventana=VENTANA))
+        assert resultado.cuarentenados == len(concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA))
 
     def test_leidos_igual_a_la_suma_de_estados_mas_cuarentena_taxonomia_incompleta(self, conn):
         _cargar_fixture_en_l0(conn)
@@ -1430,7 +1430,7 @@ class TestReconciliacion:
             + resultado.reparseadas
             + resultado.cuarentenados
         )
-        assert resultado.cuarentenados == len(l1.cuarentena_pendiente(conn, ventana=VENTANA))
+        assert resultado.cuarentenados == len(concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA))
 
     def test_leidos_igual_a_la_suma_de_estados_mas_rechazo_del_almacen(self, conn):
         """A diferencia de los dos tests anteriores, aquí
@@ -1452,8 +1452,8 @@ class TestReconciliacion:
             + resultado.reparseadas
             + resultado.cuarentenados
         )
-        assert resultado.cuarentenados == len(l1.cuarentena_pendiente(conn, ventana=VENTANA))
-        pendientes = l1.cuarentena_pendiente(conn, ventana=VENTANA)
+        assert resultado.cuarentenados == len(concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA))
+        pendientes = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
         assert any(f.id_origen == id_contaminado for f in pendientes)
 
 
@@ -1480,7 +1480,7 @@ class TestVentanaAjena:
     def test_ventana_vacia_sobre_l1_poblada_deja_pasar_lotevacio(self, conn):
         _sembrar_vigente(conn, id_=900000001, fecha_concesion=date(2026, 9, 5), ventana="2026-09-05")
 
-        with pytest.raises(l1.LoteVacio):
+        with pytest.raises(concesiones_versionadas.LoteVacio):
             proyectar_ventana(conn, ventana="2026-09-05")
 
 
@@ -1523,8 +1523,8 @@ class TestBugsQueNoSeAnotan:
         with pytest.raises(PersonaFisicaEnL1):
             proyectar_ventana(conn, ventana=VENTANA)
 
-        assert l1.vigentes(conn, ventana=VENTANA) == []
-        assert l1.cuarentena_pendiente(conn) == []
+        assert concesiones_versionadas.vigentes(conn, ventana=VENTANA) == []
+        assert concesiones_versionadas.cuarentena_pendiente(conn) == []
 
     def test_persona_fisica_en_l1_sube_en_crudo_desde_reprocesar_cuarentena(self, conn):
         """La misma propiedad, del lado de `reprocesar_cuarentena`: si la
@@ -1533,7 +1533,7 @@ class TestBugsQueNoSeAnotan:
         _cargar_fixture_en_l0(conn)
         _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
         proyectar_ventana(conn, ventana=VENTANA)  # deja pendientes en cuarentena
-        assert l1.cuarentena_pendiente(conn, ventana=VENTANA) != []
+        assert concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA) != []
 
         _plantar_persona_fisica_en_l0(conn)
         _cargar_taxonomia_instrumentos(conn)  # taxonomía completa: se reprocesaría bien de no ser por el bug
@@ -1551,7 +1551,7 @@ class TestUnaRepaginacionNoFabricaCorrecciones:
 
     La cara buena, que es la que decide: si `source_url` entrase en
     cualquiera de los dos hashes, una re-paginación de L0 -- que
-    `l0.ingerir_dia` hace en cualquier barrido con otro `page_size`, sin
+    `paginas_redactadas.ingerir_dia` hace en cualquier barrido con otro `page_size`, sin
     que la fuente haya cambiado ni un dato -- produciría una versión
     nueva de cada registro del día. 291 `corregidas` (o 291
     `reparseadas`) que nunca ocurrieron, en un almacén cuya única
@@ -1571,9 +1571,9 @@ class TestUnaRepaginacionNoFabricaCorrecciones:
         for pagina, inicio in enumerate(range(0, len(todos), page_size)):
             trozo = todos[inicio : inicio + page_size]
             supervivientes = [r for r in trozo if not es_persona_fisica(r)]
-            l0.guardar_pagina(
+            paginas_redactadas.guardar_pagina(
                 conn,
-                fuente=l0.FUENTE_BDNS,
+                fuente=paginas_redactadas.FUENTE_BDNS,
                 endpoint=bdns.ENDPOINT_CONCESIONES,
                 ventana=VENTANA,
                 page_size=page_size,
@@ -1593,7 +1593,7 @@ class TestUnaRepaginacionNoFabricaCorrecciones:
         self._cargar_con_url_por_page_size(conn, page_size=200)
         _cargar_taxonomia_instrumentos(conn)
         proyectar_ventana(conn, ventana=VENTANA)
-        urls_antes = {f["id"]: f["source_url"] for f in l1.vigentes(conn, ventana=VENTANA)}
+        urls_antes = {f["id"]: f["source_url"] for f in concesiones_versionadas.vigentes(conn, ventana=VENTANA)}
         assert {u.split("pageSize=")[1][:3] for u in urls_antes.values()} == {"200"}
 
         self._cargar_con_url_por_page_size(conn, page_size=100)
@@ -1604,17 +1604,17 @@ class TestUnaRepaginacionNoFabricaCorrecciones:
         assert resultado.reparseadas == 0
         # Y el precio, dicho: el linaje se queda apuntando a la
         # paginación vieja. Es un hecho declarado, no una sorpresa.
-        urls_despues = {f["id"]: f["source_url"] for f in l1.vigentes(conn, ventana=VENTANA)}
+        urls_despues = {f["id"]: f["source_url"] for f in concesiones_versionadas.vigentes(conn, ventana=VENTANA)}
         assert urls_despues == urls_antes
 
     def test_la_repaginacion_de_verdad_cambia_la_url_de_los_registros(self, conn):
         """El canario: si las dos paginaciones produjeran la misma URL
         para cada registro, el test de arriba pasaría sin probar nada."""
         self._cargar_con_url_por_page_size(conn, page_size=200)
-        urls_200 = {r.registro["id"]: r.source_url for r in l0.leer_ventana(conn, ventana=VENTANA)}
+        urls_200 = {r.registro["id"]: r.source_url for r in paginas_redactadas.leer_ventana(conn, ventana=VENTANA)}
 
         self._cargar_con_url_por_page_size(conn, page_size=100)
-        urls_100 = {r.registro["id"]: r.source_url for r in l0.leer_ventana(conn, ventana=VENTANA)}
+        urls_100 = {r.registro["id"]: r.source_url for r in paginas_redactadas.leer_ventana(conn, ventana=VENTANA)}
 
         assert urls_200.keys() == urls_100.keys()
         assert all(urls_200[id_] != urls_100[id_] for id_ in urls_200)
@@ -1660,7 +1660,7 @@ class TestReparseadaDePuntaAPunta:
             self._parser_sin_nif(parser_viejo)
             primera = proyectar_ventana(conn, ventana=VENTANA)
         assert primera.nuevas == 291
-        vigentes_antes = {f["id"]: f for f in l1.vigentes(conn, ventana=VENTANA)}
+        vigentes_antes = {f["id"]: f for f in concesiones_versionadas.vigentes(conn, ventana=VENTANA)}
         assert all(f["nif_beneficiario"] is None for f in vigentes_antes.values())
 
         # Ni una escritura en L0 entre las dos pasadas: lo único que ha
@@ -1673,7 +1673,7 @@ class TestReparseadaDePuntaAPunta:
         assert segunda.nuevas == 0
         assert segunda.lapidas == 0
 
-        vigentes_despues = {f["id"]: f for f in l1.vigentes(conn, ventana=VENTANA)}
+        vigentes_despues = {f["id"]: f for f in concesiones_versionadas.vigentes(conn, ventana=VENTANA)}
         assert len(vigentes_despues) == 291
         assert all(f["nif_beneficiario"] is not None for f in vigentes_despues.values())
         # Los dos hashes, cada uno diciendo lo suyo: el crudo no se ha
@@ -1749,8 +1749,8 @@ class TestUnaRoturaSobreUnaFilaYaResuelta:
         _cargar_taxonomia_instrumentos(conn)
         resumen = reprocesar_cuarentena(conn)
         assert resumen["admitidas"] == 289
-        assert l1.cuarentena_pendiente(conn) == []
-        assert len(l1.vigentes(conn, ventana=VENTANA)) == 291
+        assert concesiones_versionadas.cuarentena_pendiente(conn) == []
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA)) == 291
 
     def test_la_rotura_siguiente_deja_constancia_y_se_cuenta_como_reabierta(self, conn):
         self._romper_arreglar_y_reprocesar(conn)
@@ -1769,11 +1769,11 @@ class TestUnaRoturaSobreUnaFilaYaResuelta:
         # LA aserción del hallazgo: el contador cuadrado contra la BASE,
         # no contra otro contador. Antes valía 0 aquí.
         assert resultado.cuarentenados == len(
-            l1.cuarentena_pendiente(conn, ventana=VENTANA)
+            concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
         )
         # Y, con Critical 1 arreglado, siguen vigentes con sus valores
         # anteriores en vez de enterradas.
-        assert len(l1.vigentes(conn, ventana=VENTANA)) == 291
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA)) == 291
 
     def test_y_el_reproceso_los_vuelve_a_recuperar(self, conn):
         """El daño real era que `reprocesar_cuarentena` -- la herramienta
@@ -1792,8 +1792,8 @@ class TestUnaRoturaSobreUnaFilaYaResuelta:
 
         assert resumen["ventanas"] == 1
         assert resumen["admitidas"] == 289
-        assert l1.cuarentena_pendiente(conn) == []
-        assert len(l1.vigentes(conn, ventana=VENTANA)) == 291
+        assert concesiones_versionadas.cuarentena_pendiente(conn) == []
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA)) == 291
 
     def test_reabrir_no_borra_en_silencio_que_estuvo_resuelta(self, conn):
         """Reabrir pisa `resuelta_en`, que es un hecho. No se puede
@@ -1806,7 +1806,7 @@ class TestUnaRoturaSobreUnaFilaYaResuelta:
 
         proyectar_ventana(conn, ventana=VENTANA)
 
-        pendientes = l1.cuarentena_pendiente(conn, ventana=VENTANA)
+        pendientes = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
         assert len(pendientes) == 289
         assert all("reabierta" in f.detalle for f in pendientes)
         assert all(f.invariante == "instrumento_desconocido" for f in pendientes)
@@ -1832,7 +1832,7 @@ class TestUnaRoturaSobreUnaFilaYaResuelta:
 
         assert segunda.cuarentenados == 289
         assert segunda.reabiertas == 0
-        assert len(l1.cuarentena_pendiente(conn, ventana=VENTANA)) == 289
+        assert len(concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)) == 289
 
     def test_el_conductor_no_se_traga_un_desenlace_que_no_conoce(self, monkeypatch):
         """La otra mitad de "atiende el valor de retorno": un desenlace
@@ -1844,15 +1844,15 @@ class TestUnaRoturaSobreUnaFilaYaResuelta:
             proyeccion._contar_reabierta("un_desenlace_que_no_existe")
 
         assert "no sabe tratar" in str(excinfo.value)
-        assert proyeccion._contar_reabierta(l1.CUARENTENA_INSERTADA) == 0
-        assert proyeccion._contar_reabierta(l1.CUARENTENA_REPLAY) == 0
-        assert proyeccion._contar_reabierta(l1.CUARENTENA_REABIERTA) == 1
+        assert proyeccion._contar_reabierta(concesiones_versionadas.CUARENTENA_INSERTADA) == 0
+        assert proyeccion._contar_reabierta(concesiones_versionadas.CUARENTENA_REPLAY) == 0
+        assert proyeccion._contar_reabierta(concesiones_versionadas.CUARENTENA_REABIERTA) == 1
 
 
 @pytest.mark.db
 class TestCeroEscriturasAtravesandoElConductor:
     """Revisión de rama completa, **Important 4**. "El camino sin cambios
-    no emite SQL" se sostenía en `l1.guardar_concesiones` -- y su test lo
+    no emite SQL" se sostenía en `concesiones_versionadas.guardar_concesiones` -- y su test lo
     comprobaba espiando sólo el almacén -- pero no atravesando el
     conductor: una ventana estable con 289 cuarentenas emitía 289
     `INSERT ... ON CONFLICT DO NOTHING` por pasada y quemaba 289 valores
@@ -1910,7 +1910,7 @@ class TestCeroEscriturasAtravesandoElConductor:
 @pytest.mark.db
 class TestUnIdRepetidoEsUnaAnomaliaDeLaFuente:
     """Revisión de rama completa, Important 3. Un `id` repetido lo produce
-    la FUENTE -- el comentario de la guarda en `l1.py` lo dice: *"la
+    la FUENTE -- el comentario de la guarda en `concesiones_versionadas.py` lo dice: *"la
     ventana trajo el mismo registro dos veces"*, y nada en L0 lo impediría
     --, así que tiene que clasificarse como `VentanaAjena`, la otra
     anomalía de lote: se anota como fallo de esa ventana y el barrido
@@ -1922,13 +1922,13 @@ class TestUnIdRepetidoEsUnaAnomaliaDeLaFuente:
         _cargar_taxonomia_instrumentos(conn)
         _duplicar_id_en_l0(conn)
 
-        with pytest.raises(l1.IdRepetido) as excinfo:
+        with pytest.raises(concesiones_versionadas.IdRepetido) as excinfo:
             proyectar_ventana(conn, ventana=VENTANA)
 
         # La mitad que de verdad importa, y la que la clasificación
         # anterior incumplía: no es de las que abortan la corrida.
         assert not isinstance(excinfo.value, proyeccion._BUGS_QUE_NO_SE_ANOTAN)
-        assert not isinstance(excinfo.value, l1.FilaIncoherente)
+        assert not isinstance(excinfo.value, concesiones_versionadas.FilaIncoherente)
         assert "repetidos" in str(excinfo.value)
 
     def test_desde_proyectar_se_anota_como_fallo_y_los_demas_dias_siguen(self, conn):
@@ -1947,7 +1947,7 @@ class TestUnIdRepetidoEsUnaAnomaliaDeLaFuente:
         assert resumen["fallos"] == 1
         assert resumen["ventanas_con_fallo"] == [VENTANA]
         assert resumen["ventanas"] == 3  # los tres días siguientes, vacíos en L0 y en L1
-        assert l1.vigentes(conn, ventana=VENTANA) == []
+        assert concesiones_versionadas.vigentes(conn, ventana=VENTANA) == []
 
     def test_el_dia_vuelve_a_proyectarse_cuando_la_fuente_deja_de_duplicar(self, conn):
         """El otro lado de "no deja el día sin camino de vuelta": la
@@ -1956,7 +1956,7 @@ class TestUnIdRepetidoEsUnaAnomaliaDeLaFuente:
         _cargar_fixture_en_l0(conn)
         _cargar_taxonomia_instrumentos(conn)
         _duplicar_id_en_l0(conn)
-        with pytest.raises(l1.IdRepetido):
+        with pytest.raises(concesiones_versionadas.IdRepetido):
             proyectar_ventana(conn, ventana=VENTANA)
 
         _cargar_fixture_en_l0(conn)  # observación nueva, ya sin el duplicado
@@ -1964,7 +1964,7 @@ class TestUnIdRepetidoEsUnaAnomaliaDeLaFuente:
         resultado = proyectar_ventana(conn, ventana=VENTANA)
 
         assert resultado.nuevas == 291
-        assert len(l1.vigentes(conn, ventana=VENTANA)) == 291
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA)) == 291
 
 
 @pytest.mark.db
@@ -2005,7 +2005,7 @@ class ConexionQueNoSeCierra:
 @pytest.mark.db
 class TestCLI:
     """El punto de entrada. Un script, no un CLI, igual que
-    `barrido._main`/`l0._main`."""
+    `barrido._main`/`paginas_redactadas._main`."""
 
     def test_sin_los_dos_argumentos_ni_el_flag_no_hace_nada(self, monkeypatch):
         monkeypatch.setattr("sys.argv", ["proyeccion", VENTANA])
@@ -2020,7 +2020,7 @@ class TestCLI:
 
         proyeccion._main()  # no lanza SystemExit: el código de salida es 0
 
-        assert len(l1.vigentes(conn, ventana=VENTANA)) == 291
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA)) == 291
 
     def test_sale_con_codigo_no_cero_cuando_alguna_ventana_falla(self, conn, monkeypatch, capsys):
         _sembrar_vigente(conn, id_=900000003, fecha_concesion=date(2026, 9, 6), ventana="2026-09-06")
@@ -2043,8 +2043,8 @@ class TestCLI:
 
         proyeccion._main()
 
-        assert l1.cuarentena_pendiente(conn) == []
-        assert len(l1.vigentes(conn, ventana=VENTANA)) == 291
+        assert concesiones_versionadas.cuarentena_pendiente(conn) == []
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA)) == 291
 
 
 #: El id de "GARANTÍA" en `tests/fixtures/instrumentos.json`. Con este y
@@ -2091,8 +2091,8 @@ class TestTaxonomiaDeInstrumentosVacia:
         with pytest.raises(TaxonomiaInstrumentosVacia):
             proyectar_ventana(conn, ventana=VENTANA)
 
-        assert l1.cuarentena_pendiente(conn, ventana=VENTANA) == []
-        assert l1.vigentes(conn, ventana=VENTANA) == []
+        assert concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA) == []
+        assert concesiones_versionadas.vigentes(conn, ventana=VENTANA) == []
         assert _ultimo_valor_de_la_secuencia(conn) == 1
 
     def test_aborta_la_corrida_entera_y_no_se_anota_como_fallo_de_una_ventana(self, conn):
@@ -2135,7 +2135,7 @@ class TestElUmbralDeCuarentenaEstaDerivado:
     #: Los dos mega-días que la unidad 6 recorrió enteros, con el techo que
     #: `UMBRAL_CUARENTENA` les deja: `(leidos, pasa_hasta, rechaza_desde)`.
     #: 4.291 es 2025-12-01 y 4.596 es 2025-11-03 -- las dos cifras están
-    #: medidas y escritas en `db/l0.py:979` y `db/l1.py:185`, no elegidas
+    #: medidas y escritas en `db/paginas_redactadas.py:979` y `db/concesiones_versionadas.py:185`, no elegidas
     #: aquí. El techo es `⌊0,995·n⌋`, calculado a mano a propósito: un
     #: esperado derivado de la misma fórmula que la guarda no comprueba
     #: nada.
@@ -2171,7 +2171,7 @@ class TestElUmbralDeCuarentenaEstaDerivado:
             proyeccion._verificar_tasa_de_cuarentena(ventana=VENTANA, leidos=1, cuarentenados=1)
 
     def test_no_hace_falta_suelo_porque_una_cuarentena_ordinaria_no_lo_supera(self):
-        """`l1.MINIMO_PARA_JUZGAR_MERMA` existe porque con su umbral UNA
+        """`concesiones_versionadas.MINIMO_PARA_JUZGAR_MERMA` existe porque con su umbral UNA
         lápida -- el caso ordinario -- hundía toda ventana pequeña. Aquí
         no hace falta suelo: con 0,995, una cuarentena suelta sólo supera
         el umbral si la ventana trajo un único registro."""
@@ -2264,8 +2264,8 @@ class TestTasaDeCuarentenaSobreLaVentana:
         with pytest.raises(proyeccion.CuarentenaExcesiva):
             proyectar_ventana(conn, ventana=VENTANA)
 
-        assert l1.cuarentena_pendiente(conn, ventana=VENTANA) == []
-        assert l1.vigentes(conn, ventana=VENTANA) == []
+        assert concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA) == []
+        assert concesiones_versionadas.vigentes(conn, ventana=VENTANA) == []
 
     def test_control_positivo_289_de_291_sigue_confirmandose(self, conn):
         """**El control positivo que importa.** El criterio de aceptación
@@ -2280,7 +2280,7 @@ class TestTasaDeCuarentenaSobreLaVentana:
 
         assert resultado.cuarentenados == 289
         assert resultado.nuevas == 2
-        assert len(l1.cuarentena_pendiente(conn, ventana=VENTANA)) == 289
+        assert len(concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)) == 289
 
     def test_la_ventana_cuenta_como_fallo_y_el_barrido_sigue(self, conn):
         """A diferencia de la taxonomía vacía, una tasa alta puede ser de
@@ -2719,7 +2719,7 @@ class _ConexionDePapel:
 
 
 def _main_con_plan(monkeypatch, plan, desde: str, hasta: str) -> SystemExit:
-    """`python -m boe_agent.proyeccion desde hasta` con el plan de ventanas
+    """`python -m boe_agent.comandos.proyeccion desde hasta` con el plan de ventanas
     de `_plan_de_ventanas`, sin base y sin migraciones. Devuelve el
     `SystemExit` con el que sale."""
     _plan_de_ventanas(monkeypatch, plan)
@@ -2834,7 +2834,7 @@ class TestLaCuotaDeRangoAEscalaDeAnio:
 
         def plan(ventana):
             if ventana in fallidas:
-                return l1.LoteVacio(f"{ventana}: L1 sostiene lo que L0 ya no trae")
+                return concesiones_versionadas.LoteVacio(f"{ventana}: L1 sostiene lo que L0 ya no trae")
             return (1000, 100)
 
         _plan_de_ventanas(monkeypatch, plan)
@@ -2926,7 +2926,7 @@ class TestElParteDeUnaCorridaParada:
 
     def _plan(self, ventana):
         if ventana in self.FALLIDAS:
-            return l1.LoteVacio(f"{ventana}: L1 sostiene lo que L0 ya no trae")
+            return concesiones_versionadas.LoteVacio(f"{ventana}: L1 sostiene lo que L0 ya no trae")
         return (1000, 100)
 
     def _parar(self, monkeypatch) -> proyeccion.CuotaDeCuarentenaDeRangoExcedida:
@@ -3139,9 +3139,9 @@ def _cargar_dia_real_de_2025_en_l0(conn) -> None:
     inicio = 0
     for pagina in fixture["paginas_capturadas"]:
         supervivientes = pagina["recibidos"] - pagina["descartados"]
-        l0.guardar_pagina(
+        paginas_redactadas.guardar_pagina(
             conn,
-            fuente=l0.FUENTE_BDNS,
+            fuente=paginas_redactadas.FUENTE_BDNS,
             endpoint=bdns.ENDPOINT_CONCESIONES,
             ventana=VENTANA_REAL_2025,
             page_size=fixture["page_size_capturado"],
@@ -3221,8 +3221,8 @@ class TestLaCuotaDeRangoSobrePoblacionReal:
         with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida):
             proyectar(conn, date(2025, 11, 20), date(2025, 11, 30))
 
-        vigentes = l1.vigentes(conn, ventana=VENTANA_REAL_2025)
-        pendientes = l1.cuarentena_pendiente(conn, ventana=VENTANA_REAL_2025)
+        vigentes = concesiones_versionadas.vigentes(conn, ventana=VENTANA_REAL_2025)
+        pendientes = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA_REAL_2025)
         assert len(vigentes) == ORGANIZACIONES_REALES_2025 - CUARENTENA_REAL_SIN_SUBVENCION
         assert len(pendientes) == CUARENTENA_REAL_SIN_SUBVENCION
 
@@ -3249,7 +3249,7 @@ class TestLaCuotaDeRangoSobrePoblacionReal:
         assert resumen["fallos"] == 0
         assert resumen["leidos"] == 291
         assert resumen["cuarentenados"] == 289
-        assert len(l1.cuarentena_pendiente(conn, ventana=VENTANA)) == 289
+        assert len(concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)) == 289
 
     def test_control_positivo_el_mismo_dia_con_la_taxonomia_completa_entra_entero(self, conn):
         """**Cara 2.** La misma población, el mismo rango, la taxonomía
@@ -3264,7 +3264,7 @@ class TestLaCuotaDeRangoSobrePoblacionReal:
         assert resumen["ventanas"] == 11
         assert resumen["leidos"] == ORGANIZACIONES_REALES_2025
         assert resumen["cuarentenados"] == 0
-        assert len(l1.vigentes(conn, ventana=VENTANA_REAL_2025)) == ORGANIZACIONES_REALES_2025
+        assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA_REAL_2025)) == ORGANIZACIONES_REALES_2025
 
     def test_main_sale_con_codigo_no_cero_y_el_parte_no_dice_rango_completo(
         self, conn, monkeypatch, capsys

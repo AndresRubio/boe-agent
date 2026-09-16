@@ -15,8 +15,8 @@ from datetime import date
 from typing import NamedTuple
 
 from boe_agent.dominio.canonico import hash_canonico, serializar_canonico
-from boe_agent.errores import ErrorIngesta
-from boe_agent.http import Cliente, RespuestaInvalida
+from boe_agent.dominio.errores import ErrorIngesta
+from boe_agent.red.http import Cliente, RespuestaInvalida
 from boe_agent.dominio.mascara import es_mascara_inicial
 
 BASE = "https://www.infosubvenciones.es/bdnstrans/api/"
@@ -390,11 +390,11 @@ class VentanaVacia(ErrorIngesta):
     vuelta con `0 >= 0` y rompe el bucle antes de que la guarda de "página
     vacía faltando registros" mire; la comparación final queda en `0 != 0`. El
     recorrido devolvía un resumen de ceros con aspecto sano, sin escribir nada
-    y sin lanzar. Y el daño salía de este módulo: `l0.cobertura` distingue "no
-    ingerida" de "sin registros", y ante una ventana aceptada-y-vacía
-    respondía "no se ha ingerido" sobre una que sí se ingirió y cuyo recorrido
-    se declaró completo -- la escritura volvía imposible la distinción que la
-    lectura existe para hacer.
+    y sin lanzar. Y el daño salía de este módulo:
+    `paginas_redactadas.cobertura` distingue "no ingerida" de "sin registros",
+    y ante una ventana aceptada-y-vacía respondía "no se ha ingerido" sobre una
+    que sí se ingirió y cuyo recorrido se declaró completo -- la escritura
+    volvía imposible la distinción que la lectura existe para hacer.
 
     **Un día con cero concesiones puede existir.** La postura del proyecto es
     que negarse en voz alta es mejor que aceptar en silencio un vacío
@@ -473,11 +473,12 @@ class Reanudacion(NamedTuple):
     volver a la página 0 -- y sin que este módulo hable con la base de
     datos.
 
-    Cinco valores desnudos a propósito. Quien los calcula es `db.l0`, el único
-    que sabe qué hay almacenado; aquí sólo se comparan, y `recorrer_dia` sigue
-    siendo dueña de su bucle y de sus comprobaciones -- que es lo que se pierde
-    al hacer reanudable un recorrido a la ligera (`_medido.md` D6-5: *"sus
-    guardas de paginación completa sólo pueden comprobarse al terminar"*).
+    Cinco valores desnudos a propósito. Quien los calcula es
+    `db.paginas_redactadas`, el que sabe qué hay almacenado; aquí sólo se
+    comparan, y `recorrer_dia` sigue siendo dueña de su bucle y de sus
+    comprobaciones -- que es lo que se pierde al hacer reanudable un recorrido
+    a la ligera (`_medido.md` D6-5: *"sus guardas de paginación completa sólo
+    pueden comprobarse al terminar"*).
 
     **Por qué hay una página de control y no un simple `desde_pagina`.**
     Reanudar es justo la operación capaz de fabricar una ventana que parece
@@ -596,9 +597,10 @@ def es_persona_fisica(registro: dict) -> bool:
     registros de seis días: ninguno enmascarado tenía nombre de organización.
 
     El prefijo lo decide `dominio.mascara.es_mascara_inicial`, la misma función
-    que usan `parseo/concesiones.py` y `db/l1.py::_revisar_escribible`, para
-    que los tres sitios donde esto importa (RGPD, no menos) discrepen en cero y
-    no "todavía en cero". Ver ese módulo para el porqué del `.strip()`.
+    que usan `parseo/concesiones.py` y
+    `db/concesiones_versionadas.py::_revisar_escribible`, para que los tres
+    sitios donde esto importa (RGPD, no menos) discrepen en cero y no "todavía
+    en cero". Ver ese módulo para el porqué del `.strip()`.
 
     Sin el campo, o con un valor que no es texto, lanza `BeneficiarioAusente`
     en vez de responder `False`."""
@@ -679,14 +681,13 @@ def recorrer_dia(
     """Recorre `concesiones/busqueda` para `dia` entero, página a página,
     llamando `al_recibir(pagina)` con cada una ya filtrada.
 
-    Devuelve el resumen del recorrido: `paginas`, `desde_pagina`,
-    `recibidos`, `registros` (supervivientes), `descartados` y
-    `total_elements`. Los cuatro del medio son los de **esta pasada** --
-    lo que se ha traído ahora --, no la cobertura del día: eso lo
-    contesta `l0.cobertura`, y confundirlos es cómo un resumen de aspecto
-    sano acaba describiendo otra cosa. `desde_pagina` es la página por la
-    que el recorrido acabó empezando, que es 0 salvo que se reanudara de
-    verdad.
+    Devuelve el resumen del recorrido: `paginas`, `desde_pagina`, `recibidos`,
+    `registros` (supervivientes), `descartados` y `total_elements`. Los cuatro
+    del medio son los de **esta pasada** -- lo que se ha traído ahora --, no la
+    cobertura del día: eso lo contesta `paginas_redactadas.cobertura`, y
+    confundirlos es cómo un resumen de aspecto sano acaba describiendo otra
+    cosa. `desde_pagina` es la página por la que el recorrido acabó empezando,
+    que es 0 salvo que se reanudara de verdad.
 
     **`reanudacion`.** Un día de 220 páginas tarda ~41 minutos, y un fallo en
     la página 200 tiraba las 200 peticiones y 1,4 GB ya escritos en L0. Con una
@@ -695,7 +696,8 @@ def recorrer_dia(
 
     **Si la reanudación no encaja, se abandona y se recorre el día entero
     desde la página 0. No se lanza.** Lanzar sería no converger: el
-    barrido re-paginaría, `l0` volvería a ofrecer la misma reanudación,
+    barrido re-paginaría, `paginas_redactadas` volvería a ofrecer la misma
+    reanudación,
     volvería a lanzar, y el día se quedaría en rojo para siempre -- que
     es justo el modo de fallo que esta tarea existe para cerrar. La
     reanudación es una optimización de 200 peticiones; cuando su

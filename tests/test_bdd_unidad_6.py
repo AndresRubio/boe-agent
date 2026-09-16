@@ -78,10 +78,10 @@ import httpx
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from boe_agent import barrido, conciliacion, proyeccion
-from boe_agent import http as boe_http
-from boe_agent.db import conteos, l0, taxonomias
-from boe_agent.errores import ErrorIngesta
+from boe_agent.comandos import barrido, conciliacion, proyeccion
+from boe_agent.red import http as boe_http
+from boe_agent.db import conteos, paginas_redactadas, taxonomias
+from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.fuentes import bdns
 from boe_agent.parseo.concesiones import (
@@ -189,7 +189,7 @@ def _sembrar(conn, concesiones: list[Concesion]) -> None:
     """Escribe versiones vigentes de `concesion` directamente.
 
     Mismo motivo que en `tests/test_bdd_unidad_5.py`: la conciliación lee
-    `concesion`, y sembrar por `l1.guardar_concesiones` obligaría a
+    `concesion`, y sembrar por `concesiones_versionadas.guardar_concesiones` obligaría a
     trocear cada fixtura en ventanas de un día. Lo que sí se conserva es
     el parser real, así que `nif_beneficiario` y `ayuda_equivalente` son
     los que extrae el código de producción."""
@@ -385,7 +385,7 @@ class ClienteDeFixtura:
         )
 
     #: La clase real, capturada al definir el módulo. El CLI se parchea
-    #: sustituyendo `boe_agent.http.Cliente` por esta fábrica, así que
+    #: sustituyendo `boe_agent.red.http.Cliente` por esta fábrica, así que
     #: pedirle la clase al módulo aquí dentro sería pedírsela al parche.
     _CLASE = boe_http.Cliente
 
@@ -795,7 +795,7 @@ def _poblacion_vacia(contexto):
 
 @when(
     parsers.parse(
-        "the ejercicio {ejercicio:d} is reconciled through python -m boe_agent.conciliacion"
+        "the ejercicio {ejercicio:d} is reconciled through python -m boe_agent.comandos.conciliacion"
     )
 )
 def _corre_cli_conciliacion(contexto, ejercicio, monkeypatch, capsys):
@@ -811,14 +811,14 @@ def _corre_cli_conciliacion(contexto, ejercicio, monkeypatch, capsys):
         modulo_conexion, "conectar", lambda *_a, **_k: ConexionQueNoSeCierra(contexto["conn"])
     )
     monkeypatch.setattr(boe_http, "Cliente", cliente.cliente)
-    monkeypatch.setattr(sys, "argv", ["boe_agent.conciliacion", str(ejercicio)])
+    monkeypatch.setattr(sys, "argv", ["boe_agent.comandos.conciliacion", str(ejercicio)])
     with pytest.raises(SystemExit) as salida:
         conciliacion._main()
     contexto["salida"] = salida.value
     contexto["impreso"] = capsys.readouterr()
 
 
-@when("the completitud of 2025 is asked through python -m boe_agent.barrido --completitud")
+@when("the completitud of 2025 is asked through python -m boe_agent.comandos.barrido --completitud")
 def _corre_cli_completitud(contexto, monkeypatch, capsys):
     monkeypatch.setattr(
         barrido, "conectar", lambda *_a, **_k: ConexionQueNoSeCierra(contexto["conn"])
@@ -826,7 +826,7 @@ def _corre_cli_completitud(contexto, monkeypatch, capsys):
     monkeypatch.setattr(
         sys,
         "argv",
-        ["boe_agent.barrido", "--completitud", "2025-01-01", "2025-12-31"],
+        ["boe_agent.comandos.barrido", "--completitud", "2025-01-01", "2025-12-31"],
     )
     with pytest.raises(SystemExit) as salida:
         barrido._main()
@@ -905,9 +905,9 @@ def _sembrar_dia_en_l0(conn, *, ventana: str, total: int, page_size: int, pagina
     for numero in range(paginas):
         recibidos = min(page_size, restantes)
         cuantas = min(ORGANIZACIONES_POR_PAGINA_MEGA, recibidos)
-        l0.guardar_pagina(
+        paginas_redactadas.guardar_pagina(
             conn,
-            fuente=l0.FUENTE_BDNS,
+            fuente=paginas_redactadas.FUENTE_BDNS,
             endpoint=bdns.ENDPOINT_CONCESIONES,
             ventana=ventana,
             page_size=page_size,
@@ -1112,7 +1112,7 @@ def _pregunta_completitud(contexto, desde, hasta):
 )
 def _l0_declara_la_cobertura(contexto, ventana, registros, paginas):
     conn = contexto["conn"]
-    cobertura = l0.cobertura(conn, ventana=ventana)
+    cobertura = paginas_redactadas.cobertura(conn, ventana=ventana)
     conn.rollback()
     assert cobertura["total_elements"] == registros
     assert cobertura["recibidos"] == registros
@@ -1190,8 +1190,8 @@ def _rango_incompleto_nombrando_el_dia(contexto):
 @then("L0 refuses to declare any cobertura for the day rather than declaring a smaller one")
 def _l0_se_niega_a_declarar(contexto):
     conn = contexto["conn"]
-    with pytest.raises(l0.CoberturaIrreconciliable):
-        l0.cobertura(conn, ventana=contexto["ventana"])
+    with pytest.raises(paginas_redactadas.CoberturaIrreconciliable):
+        paginas_redactadas.cobertura(conn, ventana=contexto["ventana"])
     conn.rollback()
 
 
@@ -1299,9 +1299,9 @@ def _sembrar_prefijo(conn, fuente: FuenteFalsa, *, cuantas: int, total: int) -> 
             numero * PAGE_SIZE_REANUDACION : (numero + 1) * PAGE_SIZE_REANUDACION
         ]
         supervivientes, descartados = bdns.filtrar_personas_fisicas(trozo)
-        l0.guardar_pagina(
+        paginas_redactadas.guardar_pagina(
             conn,
-            fuente=l0.FUENTE_BDNS,
+            fuente=paginas_redactadas.FUENTE_BDNS,
             endpoint=bdns.ENDPOINT_CONCESIONES,
             ventana=ventana,
             page_size=PAGE_SIZE_REANUDACION,
@@ -1372,7 +1372,7 @@ def _ingiere_de_nuevo(contexto):
     fuente = contexto["fuente"]
     fuente.paginas_pedidas.clear()
     with fuente.cliente() as cliente:
-        contexto["resumen"] = l0.ingerir_dia(
+        contexto["resumen"] = paginas_redactadas.ingerir_dia(
             contexto["conn"],
             cliente,
             fuente.dia,
@@ -1404,7 +1404,7 @@ def _paga_el_dia_entero(contexto):
 @then("every page of the day is in L0 afterwards, and its cobertura cuadra")
 def _el_dia_queda_entero(contexto):
     conn = contexto["conn"]
-    cobertura = l0.cobertura(conn, ventana=contexto["ventana"])
+    cobertura = paginas_redactadas.cobertura(conn, ventana=contexto["ventana"])
     conn.rollback()
     assert cobertura["paginas"] == contexto["paginas"]
     assert cobertura["recibidos"] == contexto["total"]
@@ -1428,9 +1428,9 @@ def _sembrar_600_en_l0(conn, *, page_size: int = PAGE_SIZE_600) -> None:
     for numero, inicio in enumerate(range(0, len(registros), page_size)):
         trozo = registros[inicio : inicio + page_size]
         supervivientes, descartados = bdns.filtrar_personas_fisicas(trozo)
-        l0.guardar_pagina(
+        paginas_redactadas.guardar_pagina(
             conn,
-            fuente=l0.FUENTE_BDNS,
+            fuente=paginas_redactadas.FUENTE_BDNS,
             endpoint=bdns.ENDPOINT_CONCESIONES,
             ventana=DIA_600,
             page_size=page_size,
@@ -1516,7 +1516,7 @@ def _dada_taxonomia_entera(contexto):
 @given("the instrumentos taxonomy holds no vigente row")
 def _dada_taxonomia_vacia(contexto):
     """Ni una fila vigente: es el estado de una base a la que no se le ha
-    corrido `python -m boe_agent.db.taxonomias`, que es exactamente el
+    corrido `python -m boe_agent.comandos.taxonomias`, que es exactamente el
     principio de un backfill."""
     assert _contar(contexto["conn"], "instrumentos", "WHERE valid_to IS NULL") == 0
     contexto["conn"].rollback()
@@ -1531,9 +1531,9 @@ def _sembrar_ventana(conn, *, ventana: str, registros: list[dict]) -> None:
     """Una ventana de L0 con `registros`, fechados en ella."""
     dia = date.fromisoformat(ventana)
     fechados = [{**r, "fechaConcesion": dia.isoformat()} for r in registros]
-    l0.guardar_pagina(
+    paginas_redactadas.guardar_pagina(
         conn,
-        fuente=l0.FUENTE_BDNS,
+        fuente=paginas_redactadas.FUENTE_BDNS,
         endpoint=bdns.ENDPOINT_CONCESIONES,
         ventana=ventana,
         page_size=max(1, len(fechados)),
@@ -1646,8 +1646,8 @@ def _proyecta_el_dia_600(contexto):
 def _pregunta_cobertura(contexto):
     conn = contexto["conn"]
     try:
-        contexto["cobertura"] = l0.cobertura(conn, ventana=contexto["ventana"])
-    except l0.CoberturaIrreconciliable as exc:
+        contexto["cobertura"] = paginas_redactadas.cobertura(conn, ventana=contexto["ventana"])
+    except paginas_redactadas.CoberturaIrreconciliable as exc:
         contexto["error"] = exc
     conn.rollback()
 
@@ -1751,7 +1751,7 @@ def _el_umbral_esta_justo_encima(contexto):
 )
 def _el_volumen_con_su_denominador(contexto, registros, descartados, recibidos, total):
     conn = contexto["conn"]
-    cobertura = l0.cobertura(conn, ventana=contexto["ventana"])
+    cobertura = paginas_redactadas.cobertura(conn, ventana=contexto["ventana"])
     conn.rollback()
     assert cobertura["registros"] == registros
     assert cobertura["descartados"] == descartados
@@ -1781,7 +1781,7 @@ def _el_descarte_es_grande(contexto):
 @then("L0 refuses to declare it, naming the ventana")
 def _se_niega_nombrando_la_ventana(contexto):
     error = contexto.get("error")
-    assert isinstance(error, l0.CoberturaIrreconciliable), contexto
+    assert isinstance(error, paginas_redactadas.CoberturaIrreconciliable), contexto
     assert contexto["ventana"] in str(error)
 
 
@@ -1828,7 +1828,7 @@ def _los_leidos_salen_de_l0(contexto):
     `leidos` producido por el propio bucle cuadraría con cualquier
     reparto. Se recuenta contra L0."""
     conn = contexto["conn"]
-    cobertura = l0.cobertura(conn, ventana=contexto["ventana"])
+    cobertura = paginas_redactadas.cobertura(conn, ventana=contexto["ventana"])
     conn.rollback()
     assert contexto["resumen"]["leidos"] == cobertura["registros"]
 

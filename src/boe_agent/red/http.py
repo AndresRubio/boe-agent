@@ -17,7 +17,7 @@ import time
 
 import httpx
 
-from boe_agent.errores import ErrorIngesta
+from boe_agent.dominio.errores import ErrorIngesta
 
 #: Identifica el proyecto ante una API pública de la administración, sin
 #: datos personales: esta cabecera se envía en cada petición y este
@@ -80,7 +80,7 @@ def _ritmo(pausa: float | None, *, va_a_la_fuente: bool) -> float:
     Un cliente con transporte inyectado no habla con ningún servicio: es un
     `httpx.MockTransport`. Los ~1.500 tests offline ya lo inyectan todos, y
     ninguno de los cuatro llamantes de producción (`barrido`, `taxonomias`,
-    `l0`, `conciliacion`) pasa transporte.
+    `paginas_redactadas`, `conciliacion`) pasa transporte.
 
     En un cliente que **sí** va a la fuente, `pausa` por debajo de
     `PAUSA_POR_DEFECTO` es un `ValueError`, no una opción -- la diferencia con

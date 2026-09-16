@@ -350,7 +350,7 @@ CREATE TABLE <nombre> (
   - the whole batch applies in one transaction
 - `cargar_todas(conn, cliente) -> dict[str, dict]` loops `bdns.TAXONOMIAS`, flattening
   `regiones` through `bdns.aplanar_regiones` first.
-- A `python -m boe_agent.db.taxonomias` entry point that runs migrations then
+- A `python -m boe_agent.comandos.taxonomias` entry point that runs migrations then
   `cargar_todas`, printing one line per table. Keep it to a handful of lines — this is
   a script, not a CLI framework.
 
@@ -374,7 +374,7 @@ CREATE TABLE <nombre> (
 
 - `uv run pytest tests/test_taxonomias.py -v` green against a real container.
 - `uv run pytest` green overall excluding `-m red`.
-- A live run of `uv run python -m boe_agent.db.taxonomias` loads all 8 tables; quote
+- A live run of `uv run python -m boe_agent.comandos.taxonomias` loads all 8 tables; quote
   the per-table row counts in your report. Spec expects `finalidades` 21,
   `instrumentos` 6, `actividades` 22, `beneficiarios` 5, `objetivos` 186,
   `reglamentos` 9, `sectores` 24, `regiones` a tree. Report any count that differs
