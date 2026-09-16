@@ -2509,8 +2509,15 @@ notes may stay ignored; **the decisions may not.** New citations go here.
 
 > **2026-09-16 — the ignored notes were rewritten, and this is the entry that says
 > so.** The rename sweep that moved `l0.py`/`l1.py`/`http.py` ran over `.superpowers/`
-> as well: **62 of its 146 markdown notes now contain module names that did not exist
-> on the day they were written**, and 90 files carry that date's mtime. They are
+> as well: **90 of its 146 markdown notes now contain module names that did not exist
+> on the day they were written**, and the same 90 files carry that date's mtime.
+>
+> *(This entry first said **62**, on 2026-09-16, and 62 is a real measurement of a
+> different population: the notes mentioning `paginas_redactadas`, one name of the
+> four. Re-counted over the union — `paginas_redactadas` 62, `concesiones_versionadas`
+> 46, `comandos.` 33, `boe_agent.red` 40 — it is 90. The figure was right and its
+> label was wrong, which is the failure this whole section is about, committed inside
+> the entry recording it.)* They are
 > untracked and gitignored, so there is no earlier version to restore — the rewrite is
 > not reversible.
 >
