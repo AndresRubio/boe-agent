@@ -276,11 +276,31 @@ class TestLaGuardaNoDependeDeComoSeLlameElModulo:
         assert nombres_de_red_importados(f"from {PAQUETE_DE_RED} import {modulo}")
 
     def test_un_paquete_que_solo_empieza_igual_no_se_caza(self):
-        """`boe_agent.redaccion` empieza por `boe_agent.red` como cadena.
-        La comparación es por segmento (`boe_agent.red.`), no por prefijo
-        de texto, o cazaría paquetes que no existen todavía y que no
-        abrirían ningún socket."""
+        """`boe_agent.redaccion` empieza por `boe_agent.red` como cadena, y
+        no se caza: la comparación lleva el punto (`boe_agent.red.`), así
+        que corta en la frontera de segmento aunque esté escrita como un
+        prefijo de texto.
+
+        **Con control positivo.** Un `== []` a secas lo cumple también una
+        función rota que no cace nada, así que el caso negativo va con un
+        nombre hermano que SÍ tiene que cazarse: si el escáner se quedara
+        mudo, la segunda afirmación lo delata. Es la disciplina que las
+        sondas del D6-9 llevan escrita (`PROGRESS.md` §14b): una casilla
+        vacía sin control positivo no prueba nada."""
         assert nombres_de_red_importados("import boe_agent.redaccion") == []
+        # Control positivo: mismo prefijo, pero dentro del paquete.
+        assert nombres_de_red_importados("import boe_agent.red.accion") != []
+
+    def test_cualquier_ultimo_segmento_red_se_caza_aunque_no_sea_el_paquete(self):
+        """El peldaño 3 mira el último segmento, así que `from foo import
+        red` se caza aunque `foo.red` no sea nuestro paquete.
+
+        Es un falso positivo, y es el lado seguro: un falso positivo pone
+        roja una guarda y alguien lo mira; un falso negativo deja pasar un
+        socket sin que nadie se entere. Se escribe porque el peldaño existe
+        para la forma relativa (`from ..red import cliente`), que llega aquí
+        indistinguible de ésta -- `nodo.module` vale `"red"` en las dos."""
+        assert nombres_de_red_importados("from foo import red") != []
 
     def test_lo_que_esta_regla_no_caza_y_por_que(self):
         """`from .cliente import Cliente` -- la forma relativa **dentro** de
@@ -293,5 +313,11 @@ class TestLaGuardaNoDependeDeComoSeLlameElModulo:
         `nodo.module` vale `"red"` -- y ésa sí está en FORMAS_PROHIBIDAS.
 
         Se escribe el límite en vez de dejarlo implícito: la instancia #21
-        fue exactamente un hueco que nadie había puesto por escrito."""
+        fue exactamente un hueco que nadie había puesto por escrito.
+
+        **Con control positivo**, por lo mismo que el test de arriba: la
+        segunda afirmación es la forma que este hueco NO alcanza, y se pone
+        roja si el escáner deja de cazar del todo."""
         assert nombres_de_red_importados("from .cliente import Cliente") == []
+        # Control positivo: la forma relativa que sí llega desde fuera.
+        assert nombres_de_red_importados("from ..red import cliente") != []
