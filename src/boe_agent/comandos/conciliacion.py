@@ -1024,8 +1024,8 @@ PAGE_SIZE = 10000
 #: costuras de la unidad 6 este módulo tenía un `PAUSA = 1.0` que enhebraba
 #: hasta `recorrer_grandes_beneficiarios`, y era el único ritmo de un
 #: camino feliz de todo `src/`: 15 peticiones por corrida, el 0,6 % del
-#: tráfico del año. Ahora lo impone `http.Cliente` para todas las
-#: peticiones del proyecto (`http.PAUSA_POR_DEFECTO`), y aquí no queda
+#: tráfico del año. Ahora lo impone `cliente.Cliente` para todas las
+#: peticiones del proyecto (`cliente.PAUSA_POR_DEFECTO`), y aquí no queda
 #: ninguna copia que pueda quedarse desincronizada de aquélla.
 
 
@@ -1076,7 +1076,7 @@ def _main() -> None:
     distinto de cero.
 
     **Sí toca la red**: 15 peticiones al agregado, con el ritmo que
-    `http.Cliente` impone a todo el proyecto. No es gratis para la fuente, a
+    `cliente.Cliente` impone a todo el proyecto. No es gratis para la fuente, a
     diferencia de `--completitud`.
 
     **Sale distinto de cero si la cobertura no es completa.** Un resultado con
@@ -1088,7 +1088,7 @@ def _main() -> None:
 
     from boe_agent.db.conexion import conectar
     from boe_agent.db.migraciones import EsquemaIncompleto, exigir_tablas
-    from boe_agent.red.http import Cliente
+    from boe_agent.red.cliente import Cliente
 
     if len(sys.argv) != 2:
         raise SystemExit("uso: python -m boe_agent.comandos.conciliacion <ejercicio>")

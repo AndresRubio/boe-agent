@@ -10,13 +10,13 @@ Feature: Quarantined records reprocess from L0 with no network calls
   Structural, because a behavioural test alone proves only "this run did
   not happen to call the network", which is what the first version of this
   very check got wrong (whole-branch review, C-1): it matched imported
-  names literally against ("httpx", "boe_agent.red.http") and let
-  'from boe_agent.red import http' straight through -- the exact idiom this
+  names literally against ("httpx", "boe_agent.red.cliente") and let
+  'from boe_agent.red import cliente' straight through -- the exact idiom this
   project's own sibling modules use for their honest imports
   ('from boe_agent.db import paginas_redactadas, concesiones_versionadas'). The fix walks every import node and
   looks at the **first and last segment** of whatever name it binds, so
-  'import httpx', 'import boe_agent.red.http', 'from boe_agent.red import http',
-  'from boe_agent.red.http import Cliente', the relative 'from .http import
+  'import httpx', 'import boe_agent.red.cliente', 'from boe_agent.red import cliente',
+  'from boe_agent.red.cliente import Cliente', the relative 'from .http import
   Cliente', 'import socket' and 'import http.client' are all caught by the
   same rule instead of seven separate patterns that could individually go
   stale. The last two are the acceptance review's own scope note: the
@@ -44,9 +44,9 @@ Feature: Quarantined records reprocess from L0 with no network calls
     Examples:
       | fragmento                          |
       | import httpx                       |
-      | import boe_agent.red.http              |
-      | from boe_agent.red import http         |
-      | from boe_agent.red.http import Cliente |
+      | import boe_agent.red.cliente              |
+      | from boe_agent.red import cliente         |
+      | from boe_agent.red.cliente import Cliente |
       | from .http import Cliente          |
       | import socket                      |
       | import http.client                 |

@@ -84,13 +84,13 @@ from boe_agent.db.migraciones import (
 )
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
-from boe_agent.red.http import Cliente, RespuestaInvalida
+from boe_agent.red.cliente import Cliente, RespuestaInvalida
 
 #: Lo que un día puede lanzar sin que eso tumbe el barrido: se anota como
 #: fallo, se sigue con el día siguiente y el resumen lo cuenta.
 #:
 #: `ErrorIngesta` sola no llega: **un fallo de transporte no es
-#: `ErrorIngesta`**. `http.Cliente` lo reintenta y, agotados los reintentos, lo
+#: `ErrorIngesta`**. `cliente.Cliente` lo reintenta y, agotados los reintentos, lo
 #: vuelve a lanzar crudo. Un corte de red de dos segundos en mitad del barrido
 #: del histórico dejaría 1.700 días sin barrer y una excepción cruda en la
 #: consola, que es lo que "un día que falla no aborta el barrido" prohíbe. Por

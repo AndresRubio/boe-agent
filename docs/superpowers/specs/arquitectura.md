@@ -49,7 +49,7 @@ the canonical serialiser used to live in `db/paginas_redactadas.py`, so importin
 `psycopg` into a pure parser.
 
 One violation, deliberately parked: the `advertencia`/`totalElements` envelope
-vocabulary lives in `red/http.py`. Resolve it when a second source arrives, not
+vocabulary lives in `red/cliente.py`. Resolve it when a second source arrives, not
 piecemeal.
 
 ## Migrations

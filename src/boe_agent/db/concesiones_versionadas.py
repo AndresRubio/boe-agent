@@ -59,7 +59,7 @@ llamante haga `rollback()`**.
 ## Nada de red
 
 Ninguna función recibe un `Cliente` y el fichero no importa
-`boe_agent.red.http`. Lo que **sí** hay que decir: importar este módulo carga
+`boe_agent.red.cliente`. Lo que **sí** hay que decir: importar este módulo carga
 `psycopg` directamente (es un módulo de almacén) y `parseo.concesiones` de
 forma transitiva, para `Concesion` y `PARSER_VERSION`. Esa segunda importación
 arrastraba además `httpx` mientras `parseo/concesiones.py` reutilizaba

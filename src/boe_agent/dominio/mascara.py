@@ -27,7 +27,7 @@ el hueco del Critical; no toca esa última línea de defensa.
 
 Sin dependencias fuera de la librería estándar, como todo `dominio/`: lo importa
 `parseo/concesiones.py`, que es un parser puro y no debe arrastrar
-`httpx`/`boe_agent.red.http` ni `psycopg`
+`httpx`/`boe_agent.red.cliente` ni `psycopg`
 (`tests/parseo/test_concesiones.py::TestPurezaEstructural`).
 """
 

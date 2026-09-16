@@ -218,7 +218,7 @@ the moment the first announcement is stored.
 
 | Piece | Responsibility | Layer rule it obeys |
 |---|---|---|
-| `red/http.py` — `Cliente.get_texto` | Source-agnostic text door: same retry ladder, same 1.0 s pacing, same `<html` shape-before-status check, 404 -> `AusenciaEsperada`. Returns text + effective URL. | `red/` must not learn about BDNS or BOE |
+| `red/cliente.py` — `Cliente.get_texto` | Source-agnostic text door: same retry ladder, same 1.0 s pacing, same `<html` shape-before-status check, 404 -> `AusenciaEsperada`. Returns text + effective URL. | `red/` must not learn about BDNS or BOE |
 | `fuentes/boe.py` | The two URLs, the 5A walk (list-or-object normalised), and the judgement *"this day has no edition"*. | `fuentes/` must not do HTTP handling, retries or status branching |
 | `db/documentos_integros.py` | Append-only document store. Sibling to `paginas_redactadas.py`; the name states the property, as that rename established — these documents are stored **whole**, those pages are stored **redacted**. | |
 | `migraciones/0009_l0_documentos.sql` | New table. Keeps the `l0_` prefix: tables did not move in the module rename, and L0 stays the vocabulary of the *layer*. | |
@@ -266,7 +266,7 @@ column-with-one-value wearing a lineage column's name.
 
 ### 3.2 Sunday, and the guard on the guard
 
-`red/http.py` already raises `AusenciaEsperada` on any 404 and already excludes it
+`red/cliente.py` already raises `AusenciaEsperada` on any 404 and already excludes it
 from the retry tuple — *"a Sunday does not improve on the second ask"*. That
 carries no BOE knowledge and needs no change.
 
@@ -291,7 +291,7 @@ Three things follow, and each one is a criterion below:
   normally (1 January returned 200), so no holiday calendar is needed and none is
   built.
 
-**The same predicate does not extend to announcements.** `red/http.py` raises
+**The same predicate does not extend to announcements.** `red/cliente.py` raises
 `AusenciaEsperada` for *any* 404, so a handler written for the summary will
 swallow a 404 on an announcement the summary itself declared. That is a missing
 document, never an expected absence, and it is the failure criterion 6 exists to
@@ -300,7 +300,7 @@ catch.
 ### 3.3 Two seams this spec names an owner for
 
 **Who decides the text is an announcement.** `get_texto` reuses the ladder, but
-rungs 6–8 of `red/http.py` are JSON-specific, so after the `<html` check a text
+rungs 6–8 of `red/cliente.py` are JSON-specific, so after the `<html` check a text
 response has no shape rung at all. BOE's own error envelope — the
 `<response><status><code>404` body measured in §1 — is well-formed XML, and BDNS's
 sixth failure mode is precisely a 200 carrying an error body. Delivered with a
@@ -386,7 +386,7 @@ Each is cheap, and each pins a claim this spec currently rests on rather than ha
    normalisation is therefore specified at every level of the walk**, and a light
    day is what can falsify it — the light-day analogue of unit 6's hardest-day
    argument, and neither fixture candidate contains it.
-3. **The `Accept` header** (0 extra). `red/http.py` sets `application/json`
+3. **The `Accept` header** (0 extra). `red/cliente.py` sets `application/json`
    client-wide. `03-api-boe.md` characterised the Sunday 404 under that header; §1's
    200 measurement did not record which header it sent. Pick the header the
    announcement door will use, and measure the Sunday under **that** one.

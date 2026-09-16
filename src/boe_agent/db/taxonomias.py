@@ -16,7 +16,7 @@ from psycopg import sql
 
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
-from boe_agent.red.http import Cliente
+from boe_agent.red.cliente import Cliente
 
 #: Se guarda junto a cada fila cargada para poder saber, en retrospectiva,
 #: qué versión de esta lógica produjo esa fila.

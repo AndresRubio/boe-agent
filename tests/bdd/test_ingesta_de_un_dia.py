@@ -48,7 +48,7 @@ from boe_agent.fuentes.bdns import (
     contar_concesiones,
     recorrer_dia,
 )
-from boe_agent.red.http import BloqueoWAF, Cliente
+from boe_agent.red.cliente import BloqueoWAF, Cliente
 
 scenarios("features/unidades/unidad-2-el-dia-pedido-es-el-dia-recibido.feature")
 scenarios("features/unidades/unidad-2-cobertura-o-ninguna-cifra.feature")

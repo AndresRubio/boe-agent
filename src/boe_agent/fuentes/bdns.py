@@ -16,7 +16,7 @@ from typing import NamedTuple
 
 from boe_agent.dominio.canonico import hash_canonico, serializar_canonico
 from boe_agent.dominio.errores import ErrorIngesta
-from boe_agent.red.http import Cliente, RespuestaInvalida
+from boe_agent.red.cliente import Cliente, RespuestaInvalida
 from boe_agent.dominio.mascara import es_mascara_inicial
 
 BASE = "https://www.infosubvenciones.es/bdnstrans/api/"
@@ -240,7 +240,7 @@ def recorrer_grandes_beneficiarios(
     las saltaría en silencio.
 
     Las páginas se piden secuencialmente y **el ritmo no está aquí**: lo impone
-    `http.Cliente` (`PAUSA_POR_DEFECTO`), igual para ésta que para el barrido
+    `cliente.Cliente` (`PAUSA_POR_DEFECTO`), igual para ésta que para el barrido
     del año. Tuvo un `pausa` y un `time.sleep` propios --el único ritmo de un
     camino feliz en todo `src/`, el 0,6 % del tráfico-- y se quitaron en vez de
     dejarlos conviviendo con el del cliente: no habrían duplicado la espera (el

@@ -1152,11 +1152,11 @@ class TestSinRedEstructural:
         "fragmento",
         [
             "import httpx",
-            "import boe_agent.red.http",
-            "from boe_agent.red import http",
-            "from boe_agent.red.http import Cliente",
+            "import boe_agent.red.cliente",
+            "from boe_agent.red import cliente",
+            "from boe_agent.red.cliente import Cliente",
             "from .http import Cliente",
-            "from boe_agent.red.http import Cliente as _c",
+            "from boe_agent.red.cliente import Cliente as _c",
             "import socket",
             "from socket import socket as _sock",
             "import http.client",
@@ -1173,7 +1173,7 @@ class TestSinRedEstructural:
         assert nombres_de_red_importados(fragmento) != []
 
     def test_el_modulo_no_importa_taxonomias(self):
-        """`taxonomias.py` importa `boe_agent.red.http.Cliente`, así que
+        """`taxonomias.py` importa `boe_agent.red.cliente.Cliente`, así que
         reutilizar sus `LoteVacio`/`LoteMenguado` metería un cliente HTTP
         en el grafo de importación de la proyección. La decisión de no
         reutilizarlos es esto, medido, no una preferencia de estilo."""
@@ -1192,7 +1192,7 @@ class TestSinRedEstructural:
 
     def test_taxonomias_si_arrastra_un_cliente(self):
         """Control positivo de lo anterior: si algún día `taxonomias`
-        dejara de importar `boe_agent.red.http`, el argumento de arriba habría
+        dejara de importar `boe_agent.red.cliente`, el argumento de arriba habría
         caducado y hay que volver a decidirlo, no heredarlo."""
         from boe_agent.db import taxonomias
 
@@ -2607,7 +2607,7 @@ class TestLosTresUmbralesSonTresPoliticas:
     entre en el grafo de la proyección, no para vigilar umbrales, y su
     propio control positivo (`test_taxonomias_si_arrastra_un_cliente`) dice
     que el argumento caduca el día que `taxonomias` deje de importar
-    `boe_agent.red.http`. (b) y (c) no los veía nadie.
+    `boe_agent.red.cliente`. (b) y (c) no los veía nadie.
 
     Lo que se fija es que cada uno **se escribe a mano**: un literal en su
     módulo, no un nombre ni un atributo. La propiedad es "no hay atadura",

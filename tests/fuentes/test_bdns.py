@@ -29,7 +29,7 @@ from boe_agent.fuentes.bdns import (
     url_concesiones,
     url_taxonomia,
 )
-from boe_agent.red.http import Cliente, RespuestaInvalida
+from boe_agent.red.cliente import Cliente, RespuestaInvalida
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 

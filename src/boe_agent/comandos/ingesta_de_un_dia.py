@@ -17,7 +17,7 @@ import sys
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.paginas_redactadas import ingerir_dia
-from boe_agent.red.http import Cliente
+from boe_agent.red.cliente import Cliente
 
 
 def _main() -> None:

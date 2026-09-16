@@ -158,7 +158,7 @@ solo registro las rompería todas. Por eso las poblaciones nuevas van en
 ficheros nuevos.
 
 **Todos se capturaron el 2026-09-13** con el cliente del proyecto
-(`boe_agent.red.http.Cliente` + `boe_agent.fuentes.bdns`), secuencialmente y
+(`boe_agent.red.cliente.Cliente` + `boe_agent.fuentes.bdns`), secuencialmente y
 con pausa entre páginas, nunca con `httpx` a pelo: la escalera de
 validación es lo que distingue un bloqueo del WAF —HTML con status 200— de
 un dato.

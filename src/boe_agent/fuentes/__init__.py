@@ -10,7 +10,7 @@ estado, ni codificaciones. Un módulo de aquí recibe un `Cliente` y le pide
 una URL; lo que ocurra entre la petición y un JSON válido no es asunto suyo.
 
 Una violación, aparcada a propósito: el vocabulario de sobre
-(`advertencia`, `totalElements`) vive en `red/http.py` y no aquí. Se resuelve
+(`advertencia`, `totalElements`) vive en `red/cliente.py` y no aquí. Se resuelve
 cuando llegue la segunda fuente, no a trozos
 (`docs/superpowers/specs/arquitectura.md`).
 """

@@ -62,6 +62,35 @@ separado sobre el mismo hecho: eso es precisamente lo que
 `boe_agent.dominio.mascara` y `tests/apoyo/migracion_texto.py` existen para dejar de
 duplicar.
 
+## 2026-09-16: la regla dejó de depender de cómo se llame el módulo
+
+`red/http.py` pasó a `red/cliente.py`, y eso destapó que la regla **fuerte**
+tenía una debilidad que nadie había visto porque nunca se había puesto a
+prueba: cazaba al cliente del proyecto por la palabra `http`, que estaba en
+`SEGMENTOS_DE_RED` por `http.client` de la librería estándar. Las dos cosas
+compartían una entrada. Era gratis mientras el fichero se llamó así.
+
+Medido antes de tocar nada, aplicando la regla anterior a los nombres nuevos:
+
+    import boe_agent.red.cliente                    -> []
+    from boe_agent.red.cliente import Cliente       -> []
+    from boe_agent.red import cliente               -> []
+    from boe_agent.red.cliente import Cliente as _c -> []
+
+**Las cuatro formas, ciegas, y la tanda entera en verde.** Una guarda que
+depende de cómo se llame hoy el fichero que vigila deja de vigilarlo el día
+que alguien lo renombra por buenas razones -- y no se pone roja al hacerlo,
+que es lo que la separa de un test que falla.
+
+La regla mira ahora el **paquete** (`PAQUETE_DE_RED`), que es la propiedad
+que de verdad se quiere vigilar: `red/` es la única capa que puede abrir un
+socket (`docs/superpowers/specs/arquitectura.md`), se llame su módulo
+`cliente`, `http` o como se llame mañana.
+`TestLaGuardaNoDependeDeComoSeLlameElModulo` parametriza justamente el
+nombre del módulo, así que si alguien vuelve a atar la regla a una palabra
+concreta, tres de sus cuatro casos se ponen rojos -- y el cuarto, `http`, no,
+porque es el que la versión atada al nombre acertaba por casualidad.
+
 Sin dependencias fuera de la librería estándar (`ast`), por el mismo motivo
 que los dos módulos citados arriba: cualquier fichero de test tiene que
 poder importar esto sin arrastrar pytest-bdd, psycopg ni las fixtures de
@@ -72,13 +101,34 @@ from __future__ import annotations
 
 import ast
 
-#: Los tres nombres que valen por "esto puede hablar con la red": `httpx`
-#: (el cliente del proyecto), `http` (tanto `boe_agent.red.http` como el
-#: `http.client` de la librería estándar) y `socket` (el transporte que hay
-#: debajo de los dos). Ver el docstring del módulo para la historia de por
-#: qué la primera versión de esta constante sólo tenía `{"http", "httpx"}`
-#: y por qué eso dejaba pasar la instancia #21 de `PROGRESS.md` §13.
+#: Los nombres de **librería** que valen por "esto puede hablar con la red":
+#: `httpx` (el cliente de terceros), `http` (la estándar: `http.client`) y
+#: `socket` (el transporte que hay debajo de los dos). Ver el docstring del
+#: módulo para la historia de por qué la primera versión de esta constante
+#: sólo tenía `{"http", "httpx"}` y por qué eso dejaba pasar la instancia
+#: #21 de `PROGRESS.md` §13.
+#:
+#: **Ya no contiene el cliente del proyecto.** Hasta 2026-09-16 el módulo se
+#: llamaba `boe_agent.red.http` y `"http"` lo cazaba de paso, gratis. Era una
+#: economía frágil: renombrarlo a `cliente` dejaba la guarda pasando sin
+#: mirar, porque ni el primer ni el último segmento de
+#: `boe_agent.red.cliente` es una palabra de red. Una guarda que depende de
+#: cómo se llame hoy el fichero que vigila deja de vigilarlo el día que
+#: alguien lo renombra por buenas razones -- y no se pone roja al hacerlo.
 SEGMENTOS_DE_RED = frozenset({"http", "httpx", "socket"})
+
+#: El paquete de red del proyecto. La regla mira **el paquete, no el nombre
+#: del módulo**: cualquier cosa que cuelgue de aquí abre sockets, se llame
+#: `cliente`, `http` o como se llame mañana. Es la única capa que puede
+#: abrirlos (`docs/superpowers/specs/arquitectura.md`), así que el paquete
+#: es la propiedad que se quiere vigilar y el nombre del módulo nunca lo
+#: fue.
+PAQUETE_DE_RED = "boe_agent.red"
+
+#: El último segmento de `PAQUETE_DE_RED`, para los imports **relativos**:
+#: `from ..red import cliente` deja `nodo.module` en `"red"`, sin el paquete
+#: que resuelven los puntos, así que la comparación por prefijo no lo ve.
+SEGMENTO_DEL_PAQUETE_DE_RED = PAQUETE_DE_RED.rsplit(".", 1)[-1]
 
 
 def nombres_de_red_importados(codigo_fuente: str) -> list[str]:
@@ -91,11 +141,11 @@ def nombres_de_red_importados(codigo_fuente: str) -> list[str]:
     Mirar los segmentos de los EXTREMOS acierta en las nueve formas
     comprobadas en `tests/apoyo/test_escaner_red.py` sin tener que resolver los
     imports relativos contra el paquete del fichero: el último segmento
-    caza `boe_agent.red.http`, y `from boe_agent.red import http` se caza por
+    caza `boe_agent.red.cliente`, y `from boe_agent.red import cliente` se caza por
     el `alias.name`, que es a la vez su primer y su último segmento; el
     primero caza `http.client` y `socket.socket`. Comparar el nombre completo
     contra un conjunto de nombres literales -- la primerísima versión de esta
-    regla, en la unidad 4 -- deja pasar `from boe_agent.red import http`
+    regla, en la unidad 4 -- deja pasar `from boe_agent.red import cliente`
     (`nodo.module` vale `"boe_agent.red"`, el paquete, no el módulo importado;
     valía `"boe_agent"` cuando `http` colgaba de la raíz, y la forma sigue
     colándose igual) y cualquier import relativo (`nodo.module` nunca incluye
@@ -128,6 +178,14 @@ def nombres_de_red_importados(codigo_fuente: str) -> list[str]:
 
     def _es_de_red(nombre: str) -> bool:
         segmentos = nombre.split(".")
-        return bool(SEGMENTOS_DE_RED & {segmentos[0], segmentos[-1]})
+        # 1. Librerías: por el primer o el último segmento.
+        if SEGMENTOS_DE_RED & {segmentos[0], segmentos[-1]}:
+            return True
+        # 2. El cliente del proyecto: por su PAQUETE, no por su nombre.
+        if nombre == PAQUETE_DE_RED or nombre.startswith(f"{PAQUETE_DE_RED}."):
+            return True
+        # 3. La forma relativa (`from ..red import cliente`), que deja
+        #    `nodo.module` en `"red"` y no llega al prefijo de 2.
+        return segmentos[-1] == SEGMENTO_DEL_PAQUETE_DE_RED
 
     return sorted(nombre for nombre in candidatos if _es_de_red(nombre))

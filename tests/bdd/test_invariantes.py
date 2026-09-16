@@ -23,7 +23,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.taxonomias import LoteMenguado, LoteVacio, cargar
 from boe_agent.fuentes.bdns import VentanaVacia, contar_concesiones, recorrer_dia
-from boe_agent.red.http import (
+from boe_agent.red.cliente import (
     AusenciaEsperada,
     BloqueoWAF,
     Cliente,

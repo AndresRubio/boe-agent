@@ -56,7 +56,7 @@ from boe_agent.fuentes.bdns import (
     recorrer_dia,
     url_concesiones,
 )
-from boe_agent.red.http import Cliente
+from boe_agent.red.cliente import Cliente
 
 from tests.fixtures.guarda_persona_fisica import revisar
 

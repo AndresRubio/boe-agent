@@ -2128,7 +2128,7 @@ class TestPurezaEstructural:
     ninguna guarda que la comprobara -- y por eso el docstring del módulo
     pudo afirmar "no importa httpx" durante toda la ronda de arreglo 1 sin
     que nada lo contradijese, cuando en realidad era falso (medido
-    entonces: importaba `httpx`, `boe_agent.red.http` y `psycopg` de forma
+    entonces: importaba `httpx`, `boe_agent.red.cliente` y `psycopg` de forma
     transitiva, vía `es_persona_fisica` de `bdns` y
     `paginas_redactadas.serializar_canonico`/`hash_canonico`).
 
@@ -2137,10 +2137,10 @@ class TestPurezaEstructural:
     (que arrastra `psycopg`) a `boe_agent.dominio.canonico` (sin dependencias
     fuera de la librería estándar). Desde entonces y hasta la
     consolidación del predicado de la máscara, este test seguía marcado
-    `xfail(strict=True)`: `httpx`/`boe_agent.red.http` seguían cargando de
+    `xfail(strict=True)`: `httpx`/`boe_agent.red.cliente` seguían cargando de
     forma transitiva, porque `from boe_agent.fuentes.bdns import
     es_persona_fisica` arrastraba `fuentes/bdns.py`, que hace `from
-    boe_agent.red.http import Cliente, RespuestaInvalida`.
+    boe_agent.red.cliente import Cliente, RespuestaInvalida`.
 
     **Segunda fuga cerrada en la consolidación del predicado de la
     máscara.** La única razón por la que este módulo necesitaba
@@ -2166,7 +2166,7 @@ class TestPurezaEstructural:
             "import sys\n"
             "import boe_agent.parseo.concesiones\n"
             "prohibidos = sorted(\n"
-            "    m for m in ('httpx', 'boe_agent.red.http', 'psycopg') if m in sys.modules\n"
+            "    m for m in ('httpx', 'boe_agent.red.cliente', 'psycopg') if m in sys.modules\n"
             ")\n"
             "print(','.join(prohibidos))\n"
         )

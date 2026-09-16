@@ -59,11 +59,11 @@ Feature: The dimensión is derived with no network, and its CLI with it
     Examples:
       | fragmento                                    |
       | import httpx                                 |
-      | import boe_agent.red.http                    |
-      | from boe_agent.red import http               |
-      | from boe_agent.red.http import Cliente       |
+      | import boe_agent.red.cliente                    |
+      | from boe_agent.red import cliente               |
+      | from boe_agent.red.cliente import Cliente       |
       | from .http import Cliente                    |
-      | from boe_agent.red.http import Cliente as _c |
+      | from boe_agent.red.cliente import Cliente as _c |
       | import socket                                |
       | from socket import socket as _sock           |
       | import http.client                           |

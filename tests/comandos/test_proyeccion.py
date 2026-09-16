@@ -1223,7 +1223,7 @@ class TestCuarentenaYReproceso:
 class TestSinRedEstructural:
     """El criterio de aceptación de la unidad, hecho estructural: se lee
     el propio código fuente del módulo con `ast.parse` en vez de fiarse
-    del docstring. Un futuro `import httpx` (o `from boe_agent.red.http import
+    del docstring. Un futuro `import httpx` (o `from boe_agent.red.cliente import
     ...`) tiene que romper esta tanda, no pasar desapercibido.
 
     El escáner (`nombres_de_red_importados`, importado de
@@ -1246,7 +1246,7 @@ class TestSinRedEstructural:
     def test_el_modulo_no_importa_httpx_ni_boe_agent_http(self):
         """Revisión, C-2: la primera versión de este test sólo miraba
         `alias.name` de `ast.Import` y `nodo.module` de `ast.ImportFrom` --
-        y para `from boe_agent.red import http`, `nodo.module` vale
+        y para `from boe_agent.red import cliente`, `nodo.module` vale
         `"boe_agent"` (el paquete, no el módulo importado) y los `names`
         ni se miraban. Medido: esa forma pasaba con la tanda entera en
         verde, y es exactamente el idioma que este mismo fichero usa para
@@ -1266,9 +1266,9 @@ class TestSinRedEstructural:
         "fragmento",
         [
             "import httpx",
-            "import boe_agent.red.http",
-            "from boe_agent.red import http",
-            "from boe_agent.red.http import Cliente",
+            "import boe_agent.red.cliente",
+            "from boe_agent.red import cliente",
+            "from boe_agent.red.cliente import Cliente",
             "from .http import Cliente",
             "import socket",
             "from socket import socket as _sock",
@@ -1278,7 +1278,7 @@ class TestSinRedEstructural:
     def test_cada_forma_de_import_prohibida_se_detecta_por_separado(self, fragmento):
         """Ocho formas, comprobadas una a una y no sólo con el módulo
         real: la primera versión de este test caía justo en la segunda y
-        la quinta de esta lista (`from boe_agent.red import http`, medida en
+        la quinta de esta lista (`from boe_agent.red import cliente`, medida en
         producción; `from .http import Cliente`, la forma relativa que el
         revisor añadió), así que quedan aquí como control permanente, cada
         una capaz de fallar por su cuenta.
@@ -1334,13 +1334,13 @@ class TestPurezaEstructural:
     por otras razones):
 
         $ uv run python -c "import sys; import boe_agent.comandos.proyeccion; \\
-              print('httpx' in sys.modules, 'boe_agent.red.http' in sys.modules)"
+              print('httpx' in sys.modules, 'boe_agent.red.cliente' in sys.modules)"
         True True
 
     Es la misma fuga que documentan `db/concesiones_versionadas.py` y `parseo/concesiones.py`
     de sí mismos: importar `boe_agent.comandos.proyeccion` carga `boe_agent.db.concesiones_versionadas` y
     `boe_agent.parseo.concesiones`, que a su vez arrastran `httpx` y
-    `boe_agent.red.http` de forma transitiva vía `es_persona_fisica`
+    `boe_agent.red.cliente` de forma transitiva vía `es_persona_fisica`
     (`fuentes.bdns`). No es un acoplamiento que esta tarea deba deshacer --
     exigiría tocar `fuentes/bdns.py`, fuera de los ficheros permitidos --,
     pero mientras exista, tiene que estar medido y no sólo declarado: se
@@ -1352,7 +1352,7 @@ class TestPurezaEstructural:
         reason=(
             "fuga estructural conocida, fuera de alcance de esta tarea (ver el "
             "docstring del módulo boe_agent.comandos.proyeccion): importar "
-            "boe_agent.comandos.proyeccion carga httpx y boe_agent.red.http de forma "
+            "boe_agent.comandos.proyeccion carga httpx y boe_agent.red.cliente de forma "
             "transitiva, porque importa boe_agent.db.concesiones_versionadas y "
             "boe_agent.parseo.concesiones, que reutilizan es_persona_fisica "
             "(fuentes.bdns). Deshacer ese acoplamiento no es parte de esta "
@@ -1365,7 +1365,7 @@ class TestPurezaEstructural:
             "import sys\n"
             "import boe_agent.comandos.proyeccion\n"
             "prohibidos = sorted(\n"
-            "    m for m in ('httpx', 'boe_agent.red.http') if m in sys.modules\n"
+            "    m for m in ('httpx', 'boe_agent.red.cliente') if m in sys.modules\n"
             ")\n"
             "print(','.join(prohibidos))\n"
         )

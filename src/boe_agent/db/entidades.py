@@ -67,7 +67,7 @@ día se enterraban con lápidas**, y bastó una palabra editada en una descripci
 
 `taxonomias.LoteVacio`/`LoteMenguado` son las hermanas de estas dos guardas y
 aun así **no se reutilizan ni se heredan**, por un motivo estructural y medido:
-`db.taxonomias` importa `http.Cliente`, así que heredar de sus excepciones
+`db.taxonomias` importa `cliente.Cliente`, así que heredar de sus excepciones
 metería un cliente HTTP en el grafo de importación de la proyección -- justo la
 propiedad que la restricción 4 convierte en estructural ("si el cliente no está
 en el ámbito, no se puede llamar"). `TestSinRedEstructural` fija las dos
@@ -109,7 +109,7 @@ esa fila, no sobre la ventana*. Sólo cuando una entidad se queda sin
 
 ## Nada de red, y nada de re-extraer NIF
 
-Ninguna función recibe un `Cliente` ni importa `boe_agent.red.http`. **Lo que
+Ninguna función recibe un `Cliente` ni importa `boe_agent.red.cliente`. **Lo que
 eso vale, con precisión, separando lo garantizado de lo meramente probable**
 (M-3):
 

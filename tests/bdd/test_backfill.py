@@ -79,7 +79,7 @@ import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from boe_agent.comandos import barrido, conciliacion, proyeccion
-from boe_agent.red import http as boe_http
+from boe_agent.red import cliente as red_cliente
 from boe_agent.db import conteos, paginas_redactadas, taxonomias
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
@@ -351,8 +351,8 @@ class FuenteFalsa:
             headers={"Content-Type": "application/json"},
         )
 
-    def cliente(self) -> boe_http.Cliente:
-        return boe_http.Cliente(
+    def cliente(self) -> red_cliente.Cliente:
+        return red_cliente.Cliente(
             transport=httpx.MockTransport(self.handler), reintentos=1
         )
 
@@ -385,9 +385,9 @@ class ClienteDeFixtura:
         )
 
     #: La clase real, capturada al definir el módulo. El CLI se parchea
-    #: sustituyendo `boe_agent.red.http.Cliente` por esta fábrica, así que
+    #: sustituyendo `boe_agent.red.cliente.Cliente` por esta fábrica, así que
     #: pedirle la clase al módulo aquí dentro sería pedírsela al parche.
-    _CLASE = boe_http.Cliente
+    _CLASE = red_cliente.Cliente
 
     def cliente(self, **_kwargs):
         return self._CLASE(transport=httpx.MockTransport(self.handler), reintentos=1)
@@ -810,7 +810,7 @@ def _corre_cli_conciliacion(contexto, ejercicio, monkeypatch, capsys):
     monkeypatch.setattr(
         modulo_conexion, "conectar", lambda *_a, **_k: ConexionQueNoSeCierra(contexto["conn"])
     )
-    monkeypatch.setattr(boe_http, "Cliente", cliente.cliente)
+    monkeypatch.setattr(red_cliente, "Cliente", cliente.cliente)
     monkeypatch.setattr(sys, "argv", ["boe_agent.comandos.conciliacion", str(ejercicio)])
     with pytest.raises(SystemExit) as salida:
         conciliacion._main()
@@ -1071,7 +1071,7 @@ def _dada_red_rota(contexto, monkeypatch):
     monkeypatch.setattr(clase_socket, "connect_ex", _explota)
     monkeypatch.setattr(socket, "socket", _explota)
     monkeypatch.setattr(httpx.Client, "__init__", _explota)
-    monkeypatch.setattr(boe_http.Cliente, "__init__", _explota)
+    monkeypatch.setattr(red_cliente.Cliente, "__init__", _explota)
 
 
 def _motivos(completitud: dict) -> list[str]:
@@ -1852,7 +1852,7 @@ def _dada_la_api_en_vivo():
 def _cuenta_los_dos_dias(primero, segundo):
     """Dos peticiones, de día y nunca de rango ancho, con pausa entre
     ellas: la fuente es un servicio público (restricción 13)."""
-    with boe_http.Cliente(reintentos=3, timeout=60.0) as cliente:
+    with red_cliente.Cliente(reintentos=3, timeout=60.0) as cliente:
         mayor = bdns.contar_dia(cliente, date.fromisoformat(primero))
         time.sleep(PAUSA_RED)
         segundo_conteo = bdns.contar_dia(cliente, date.fromisoformat(segundo))

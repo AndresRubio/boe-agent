@@ -8,7 +8,7 @@ import pytest
 from boe_agent.db.migraciones import MigracionAlterada
 from boe_agent.db.taxonomias import LoteConIdDuplicado, LoteVacio
 from boe_agent.dominio.errores import ErrorIngesta
-from boe_agent.red.http import (
+from boe_agent.red.cliente import (
     AusenciaEsperada,
     BloqueoWAF,
     Cliente,

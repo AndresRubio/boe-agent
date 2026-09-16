@@ -26,7 +26,7 @@ pytest-bdd scenarios for the four design invariants (§10b).
 
 | Module | Lines | Tests | Responsibility |
 |---|---:|---:|---|
-| [`src/boe_agent/red/http.py`](src/boe_agent/red/http.py) | 193 | 23 | HTTP client. Validates content *shape* before status code; retries WAF blocks, malformed envelopes and transport errors; never retries a legitimate 404 |
+| [`src/boe_agent/red/cliente.py`](src/boe_agent/red/cliente.py) | 193 | 23 | HTTP client. Validates content *shape* before status code; retries WAF blocks, malformed envelopes and transport errors; never retries a legitimate 404 |
 | [`src/boe_agent/db/taxonomias.py`](src/boe_agent/db/taxonomias.py) | 284 | 22 | Append-only loader: content hashing, `valid_from`/`valid_to` versioning, tombstones |
 | [`src/boe_agent/db/migraciones.py`](src/boe_agent/db/migraciones.py) | 135 | 8 | Checksummed migration runner; refuses to run if an applied file changed |
 | [`src/boe_agent/fuentes/bdns.py`](src/boe_agent/fuentes/bdns.py) | 120 | 15 | The 8 taxonomy endpoints, NUTS tree flattening, `contar_concesiones` |
@@ -1388,8 +1388,8 @@ to keep it from ever being satisfied for the wrong reason.
 
 | Module | Responsibility |
 |---|---|
-| [`src/boe_agent/canonico.py`](src/boe_agent/canonico.py) | `serializar_canonico`/`hash_canonico`, extracted from `db/paginas_redactadas.py` this unit so the parser (which needs the same canonical form for `content_hash`) does not have to import `psycopg` to get it |
-| [`src/boe_agent/mascara.py`](src/boe_agent/mascara.py) | `MASCARA`, `es_mascara_inicial`, `contiene_mascara` — the one definition of "what BDNS's masking character is, and what 'initial' means", shared by the scope filter, the parser and the store's mirror |
+| [`src/boe_agent/dominio/canonico.py`](src/boe_agent/dominio/canonico.py) | `serializar_canonico`/`hash_canonico`, extracted from `db/paginas_redactadas.py` this unit so the parser (which needs the same canonical form for `content_hash`) does not have to import `psycopg` to get it |
+| [`src/boe_agent/dominio/mascara.py`](src/boe_agent/dominio/mascara.py) | `MASCARA`, `es_mascara_inicial`, `contiene_mascara` — the one definition of "what BDNS's masking character is, and what 'initial' means", shared by the scope filter, the parser and the store's mirror |
 | [`src/boe_agent/parseo/concesiones.py`](src/boe_agent/parseo/concesiones.py) | `parsear`, `indice_de_instrumentos` — the pure parser, L0 record in, `Concesion` or `RegistroEnCuarentena` out, never both, never neither |
 | [`src/boe_agent/db/concesiones_versionadas.py`](src/boe_agent/db/concesiones_versionadas.py) | `guardar_concesiones`, `poner_en_cuarentena`, `vigentes`, `cuarentena_pendiente`, `marcar_resuelta` — the versioned store, `concesion` and `cuarentena` |
 | [`src/boe_agent/comandos/proyeccion.py`](src/boe_agent/comandos/proyeccion.py) | `proyectar_ventana`, `proyectar`, `reprocesar_cuarentena` and their CLI — the conductor that reads L0, drives the parser, and demonstrates both of this unit's done-criteria |

@@ -38,7 +38,7 @@ from psycopg import sql
 from boe_agent.dominio.canonico import hash_canonico, serializar_canonico
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
-from boe_agent.red.http import Cliente
+from boe_agent.red.cliente import Cliente
 
 #: `serializar_canonico`/`hash_canonico` vivían aquí y ahora se importan de
 #: `dominio.canonico`: un módulo de almacén, que arrastra `psycopg`, no es sitio para

@@ -79,7 +79,7 @@ import pytest
 from tests.apoyo.escaner_red import nombres_de_red_importados
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from boe_agent.red import http as boe_http
+from boe_agent.red import cliente as red_cliente
 from boe_agent.db import entidades
 from boe_agent.comandos import entidades as comando_entidades
 from boe_agent.db.conexion import conectar
@@ -493,7 +493,7 @@ def _dado_red_rota(contexto, monkeypatch):
     """Cuatro andamios independientes, cada uno capaz de tumbar el
     escenario por su cuenta: el constructor de sockets de la librería
     estándar, **la clase de socket en sí** (`connect`/`connect_ex`), y los
-    constructores de `httpx.Client` y de `boe_agent.red.http.Cliente`.
+    constructores de `httpx.Client` y de `boe_agent.red.cliente.Cliente`.
 
     La clase, y no sólo el atributo del módulo, porque parchear
     `socket.socket` sustituye **el nombre en el módulo** y no la clase: un
@@ -513,7 +513,7 @@ def _dado_red_rota(contexto, monkeypatch):
     monkeypatch.setattr(clase_socket, "connect_ex", _explota)
     monkeypatch.setattr(socket, "socket", _explota)
     monkeypatch.setattr(httpx.Client, "__init__", _explota)
-    monkeypatch.setattr(boe_http.Cliente, "__init__", _explota)
+    monkeypatch.setattr(red_cliente.Cliente, "__init__", _explota)
 
 
 @given(parsers.parse('a source fragment that reads "{fragmento}"'), target_fixture="contexto_red")

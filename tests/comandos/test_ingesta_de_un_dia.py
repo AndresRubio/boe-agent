@@ -27,7 +27,7 @@ import pytest
 from tests.apoyo import servidor_concesiones
 
 from boe_agent.comandos import ingesta_de_un_dia
-from boe_agent.red.http import Cliente
+from boe_agent.red.cliente import Cliente
 
 
 class ConexionQueNoSeCierra:

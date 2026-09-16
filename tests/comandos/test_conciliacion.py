@@ -1076,7 +1076,7 @@ class TestElParteDelAnioNoLeEchaABdnsLoQueEsNuestro:
         import httpx
 
         from boe_agent.comandos.conciliacion import conciliar_ejercicio
-        from boe_agent.red.http import Cliente
+        from boe_agent.red.cliente import Cliente
 
         _sembrar(bd, _concesiones(F_CRUZ_ROJA))
         _sembrar_l0(

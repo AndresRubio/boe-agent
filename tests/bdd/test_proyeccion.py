@@ -53,7 +53,7 @@ from tests.apoyo import servidor_concesiones
 from tests.apoyo.escaner_red import nombres_de_red_importados
 
 from boe_agent.comandos import proyeccion
-from boe_agent.red import http as boe_http
+from boe_agent.red import cliente as red_cliente
 from boe_agent.db import paginas_redactadas, concesiones_versionadas, taxonomias
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.fuentes import bdns
@@ -550,7 +550,7 @@ def _dado_red_rota(contexto_reproceso, monkeypatch):
     constructor de sockets de la librería estándar (lo que usaría
     cualquier transporte HTTP por debajo), **la clase de socket en sí**
     (`connect`/`connect_ex`), y los constructores de `httpx.Client` y de
-    `boe_agent.red.http.Cliente` -- éste último por si algo lo instanciase sin
+    `boe_agent.red.cliente.Cliente` -- éste último por si algo lo instanciase sin
     pasar por `httpx` directamente.
 
     La clase, y no sólo el atributo del módulo, porque parchear
@@ -574,7 +574,7 @@ def _dado_red_rota(contexto_reproceso, monkeypatch):
     monkeypatch.setattr(clase_socket, "connect_ex", _explota)
     monkeypatch.setattr(socket, "socket", _explota)
     monkeypatch.setattr(httpx.Client, "__init__", _explota)
-    monkeypatch.setattr(boe_http.Cliente, "__init__", _explota)
+    monkeypatch.setattr(red_cliente.Cliente, "__init__", _explota)
 
 
 @when("the taxonomy is completed and the quarantine is reprocessed")

@@ -30,7 +30,7 @@ from boe_agent.fuentes.bdns import (
     recorrer_grandes_beneficiarios,
     url_grandes_beneficiarios,
 )
-from boe_agent.red.http import Cliente
+from boe_agent.red.cliente import Cliente
 
 #: Una población de mentira de nueve filas, tres entidades por tres
 #: ejercicios, con la forma exacta que la fuente publica: cuatro campos y

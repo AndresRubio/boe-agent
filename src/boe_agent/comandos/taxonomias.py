@@ -13,7 +13,7 @@ comando, y que `db/taxonomias.py` ha dejado de saber que existe.
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.taxonomias import cargar_todas
-from boe_agent.red.http import Cliente
+from boe_agent.red.cliente import Cliente
 
 
 def _main() -> None:

@@ -38,7 +38,7 @@ from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
 from boe_agent.fuentes.bdns import BeneficiarioAusente, VentanaVacia
-from boe_agent.red.http import BloqueoWAF
+from boe_agent.red.cliente import BloqueoWAF
 
 VENTANA = servidor_concesiones.DIA.isoformat()
 SOURCE_URL = (

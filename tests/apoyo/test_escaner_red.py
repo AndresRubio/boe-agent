@@ -42,21 +42,26 @@ from pathlib import Path
 
 import pytest
 
-from tests.apoyo.escaner_red import SEGMENTOS_DE_RED, nombres_de_red_importados
+from tests.apoyo.escaner_red import (
+    PAQUETE_DE_RED,
+    SEGMENTOS_DE_RED,
+    nombres_de_red_importados,
+)
 from tests.apoyo.migracion_texto import RAIZ
 
-#: Las nueve formas que tienen que detectarse -- las cinco de la primera
-#: versión de la regla (unidad 4, revisión C-2) más las tres de la
-#: instancia #21 (`import socket`, el alias, `import http.client`) más el
-#: alias sobre `boe_agent.red.http.Cliente` que la tarea 6 añadió. Unión de lo
-#: que antes vivía repartido, parametrizado, en cuatro ficheros distintos.
+#: Las diez formas que tienen que detectarse -- las cinco de la primera
+#: versión de la regla (unidad 4, revisión C-2), las tres de la instancia
+#: #21 (`import socket`, el alias, `import http.client`), el alias sobre
+#: `Cliente` que la tarea 6 añadió, y la relativa al paquete de red que el
+#: renombrado de 2026-09-16 hizo necesaria.
 FORMAS_PROHIBIDAS = [
     "import httpx",
-    "import boe_agent.red.http",
-    "from boe_agent.red import http",
-    "from boe_agent.red.http import Cliente",
+    "import boe_agent.red.cliente",
+    "from boe_agent.red import cliente",
+    "from boe_agent.red.cliente import Cliente",
     "from .http import Cliente",
-    "from boe_agent.red.http import Cliente as _c",
+    "from boe_agent.red.cliente import Cliente as _c",
+    "from ..red import cliente",
     "import socket",
     "from socket import socket as _sock",
     "import http.client",
@@ -235,3 +240,58 @@ class TestConstanteCompartida:
 
     def test_la_constante_es_el_conjunto_esperado(self):
         assert SEGMENTOS_DE_RED == {"http", "httpx", "socket"}
+
+    def test_la_constante_ya_no_nombra_al_cliente_del_proyecto(self):
+        """`"http"` está ahí por `http.client` de la estándar, no por
+        nosotros. Hasta 2026-09-16 valía para las dos cosas porque el
+        módulo se llamaba `boe_agent.red.http`; era gratis y era frágil."""
+        assert "cliente" not in SEGMENTOS_DE_RED
+
+
+class TestLaGuardaNoDependeDeComoSeLlameElModulo:
+    """El cambio de 2026-09-16, y el test que impide deshacerlo sin querer.
+
+    Mientras el cliente se llamó `boe_agent.red.http`, `"http"` lo cazaba de
+    paso. Renombrarlo a `cliente` dejó la regla anterior **ciega a las
+    cuatro formas**, sin ponerse roja: medido antes de cambiarla, las cuatro
+    devolvían `[]`. Una guarda que depende de cómo se llame hoy el fichero
+    que vigila deja de vigilarlo el día que alguien lo renombra por buenas
+    razones.
+
+    La regla mira ahora el **paquete**, que es la propiedad que de verdad se
+    quiere vigilar: `red/` es la única capa que puede abrir un socket
+    (`arquitectura.md`), se llame su módulo como se llame."""
+
+    @pytest.mark.parametrize(
+        "modulo", ["cliente", "http", "transporte", "loquesea_de_manana"]
+    )
+    def test_cualquier_modulo_del_paquete_de_red_se_caza(self, modulo):
+        # El nombre del módulo es deliberadamente una variable: si alguien
+        # vuelve a atar la regla a una palabra concreta, tres de estos
+        # cuatro casos se ponen rojos.
+        assert nombres_de_red_importados(f"import {PAQUETE_DE_RED}.{modulo}")
+        assert nombres_de_red_importados(
+            f"from {PAQUETE_DE_RED}.{modulo} import Cliente"
+        )
+        assert nombres_de_red_importados(f"from {PAQUETE_DE_RED} import {modulo}")
+
+    def test_un_paquete_que_solo_empieza_igual_no_se_caza(self):
+        """`boe_agent.redaccion` empieza por `boe_agent.red` como cadena.
+        La comparación es por segmento (`boe_agent.red.`), no por prefijo
+        de texto, o cazaría paquetes que no existen todavía y que no
+        abrirían ningún socket."""
+        assert nombres_de_red_importados("import boe_agent.redaccion") == []
+
+    def test_lo_que_esta_regla_no_caza_y_por_que(self):
+        """`from .cliente import Cliente` -- la forma relativa **dentro** de
+        `red/` -- no se caza, y es deliberado.
+
+        Sólo puede escribirla un hermano de `cliente.py`, es decir un módulo
+        que ya está en la capa de red; el escáner nunca se apunta a `red/`,
+        sino a los módulos que NO deben hablar con la red. Desde `db/` o
+        `comandos/` la forma relativa es `from ..red import cliente`, cuyo
+        `nodo.module` vale `"red"` -- y ésa sí está en FORMAS_PROHIBIDAS.
+
+        Se escribe el límite en vez de dejarlo implícito: la instancia #21
+        fue exactamente un hueco que nadie había puesto por escrito."""
+        assert nombres_de_red_importados("from .cliente import Cliente") == []
