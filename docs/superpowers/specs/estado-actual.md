@@ -39,7 +39,16 @@ applied to a persistent database — only to throwaway testcontainers. The 2025
 run is the owner's to launch, costed at **~2,400-2,700 requests, ~4 h and ~14 GB**
 against a public service.
 
-No contract has been touched.
+**Contracts are no longer untouched, and no contract has been parsed.** Unit 7
+(2026-09-16) added `migraciones/0009_l0_documentos.sql`, `fuentes/boe.py`,
+`db/documentos_integros.py` and the seventh entry point,
+`comandos.recogida_boe` — a day's 5A summary and its announcements stored whole
+and verbatim in `l0_documentos`. That is fetch and store only: **nothing is
+parsed to L1** (unit 8) and **no range has been swept** (unit 9). `0009` has
+**never been applied to a persistent database** — the same caveat `0007` and
+`0008` carry above. Everything unit 7 knows about BOE it learned from **four
+cached days** (2025-01-01, 2025-03-12, 2025-06-11, 2025-08-15); `recogida_boe`
+has not been run end to end against a live database.
 
 ## `entidad` is derived, not versioned
 

@@ -12,7 +12,8 @@ Spec: [02](02-api-bdns.md)
 
 ### 2. Fetch + L0 for a single BDNS day
 One day, `pageSize=10000`. Organisation filter applied at the boundary, survivors re-serialised
-canonically and content-hashed into L0 ([07](07-layers.md) — L0 is a redaction layer, not raw bytes).
+canonically and content-hashed into `l0_paginas` ([07](07-layers.md) — **BDNS's L0 is a redaction
+layer, not raw bytes**; BOE's `l0_documentos`, added by unit 7, is the opposite and runs no edge filter).
 **Why here:** proves fetch, shape validation, WAF detection and the ingest-boundary filter on a day small enough to inspect by hand.
 **Done** (2026-09-12). Criteria rewritten that day — the previous ones could not
 fail — and their figures **re-measured on capture**, because the fixture day grew
@@ -110,9 +111,53 @@ Run units 2-5 across all of 2025. Mega-days are the load test.
 Spec: [04](04-sync.md) · [07](07-layers.md)
 
 ### 7. BOE discovery and fetch
-Summary -> 5A identifiers -> per-announcement XML into L0. Sunday 404 handled as expected absence.
-**Done when:** a sampled day yields the expected announcement count; Sundays produce no error.
-Spec: [03](03-api-boe.md)
+Summary -> 5A identifiers -> per-announcement XML into `l0_documentos`, **verbatim and
+unfiltered** — a sibling table to `l0_paginas`, not a `fuente` value in it, and the one
+place in the project where natural persons are stored ([05](05-scope-rules.md), and
+[07](07-layers.md) for why the grains cannot share a table). Sunday 404 handled as
+**observed** absence, never assumed.
+**Done when:** nine criteria, each of which can fail.
+1. **The stored identifier set equals the declared set** for the fixture day — set
+   equality, not a count. The declared side is a literal or a `BOE-B-\d{4}-\d+` regex over
+   the raw summary text, **never** the production 5A walk: deriving both sides from the
+   walk makes a walk defect invisible to the criterion that exists to catch it.
+2. **A bare-object department's announcement is stored, asserted by identifier**, and the
+   test states how many the fixture holds, so a fixture drifting to all-lists cannot
+   quietly retire the check.
+3. **A Sunday is reported as a day with no edition and the command exits 0 — *and the
+   request was actually issued***, asserted by counting calls on the mock transport.
+   Without the call assertion this passes on a calendar shortcut that never asks.
+4. **A 404 on the summary of a non-Sunday propagates** and the command exits non-zero.
+   Without this, 3 is satisfiable by swallowing every 404.
+5. **A Sunday that answers 200 is stored like any other day** — the absence is observed.
+6. **An incomplete day exits non-zero and names what is missing, with its denominator**
+   (`45 de 46 almacenados; falta BOE-B-2025-8957`). A 404 or transport failure on an
+   announcement the summary declared is a **missing document, not an expected absence**.
+   Unit 6 had to add the same clause for the same reason: without it, 1-5 are all
+   satisfiable by a run that drops announcements and reports success.
+7. **Re-running the same day issues zero INSERTs**, so `fetched_at` cannot silently move.
+8. **An injected `<html` body is rejected on the XML door too** — shape before status, the
+   same ladder as the JSON door.
+9. **`contenido` round-trips three ways**: `sha256(bytes received)` == stored
+   `content_hash` == `sha256(stored text encoded UTF-8)`. Two-way is not enough — D7-1
+   claims the hash is over *what BOE sent*, and only the three-way form pins that to the
+   bytes on the wire rather than to our decode.
+
+> **Rewritten 2026-09-16, in place, as units 2 and 6 rewrote theirs.** The previous
+> criterion read *"a sampled day yields the expected announcement count; Sundays produce
+> no error"*, and both halves were unfalsifiable in the way this file keeps finding.
+> **"The expected announcement count"** is satisfiable by storing the right *number* of
+> the wrong things — criterion 1 is set equality for exactly that reason. **"Sundays
+> produce no error"** is satisfiable by a calendar shortcut that never issues the request,
+> which is why criterion 3 counts transport calls and criterion 5 exists at all.
+>
+> Two things this unit measured that no criterion above could have predicted, both found
+> while measuring something else: a department hangs its items from `item` **or** from
+> `texto` (2025-08-15 is entirely `texto`-shaped), and **a published, ordinary weekday can
+> carry no 5A section at all** (2025-01-01). Neither is a Sunday and neither is an error.
+
+Spec: [03](03-api-boe.md) · [05](05-scope-rules.md) · [07](07-layers.md) ·
+[`2026-09-16-unidad-7-boe-design.md`](../2026-09-16-unidad-7-boe-design.md)
 
 ### 8. BOE parse to L1
 Label-anchored extraction with numeric-root inheritance. Both templates.

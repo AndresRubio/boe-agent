@@ -10,7 +10,7 @@
 | 6 | **Both dates stored**; publication truncation annotated, never hidden. Dormant while corpus is 2025-only. | [04](04-sync.md) |
 | 7 | **Corpus is an expandable day-partitioned window.** Seed = 2025 only, both sources. | [01](01-sources.md) |
 | 8 | **Two unjoinable payer dimensions** — BDNS has no payer NIF, BOE does. No crosswalk. | [05](05-scope-rules.md) |
-| 9 | **No individuals persisted**, including in L0 — **except a small, bounded, owner-accepted exception measured in BDNS 2026-09-13** (foreign natural persons BDNS itself publishes unmasked; see [05](05-scope-rules.md)). | [05](05-scope-rules.md) |
+| 9 | **No BDNS individual persisted**, including in L0 — **except a small, bounded, owner-accepted exception measured 2026-09-13** (foreign natural persons BDNS itself publishes unmasked, 29 of 29,413). **Second exception, BOE, added 2026-09-16 with unit 7:** no natural-person filter runs at the BOE edge at all, so sole traders are kept with their names in `l0_documentos`. It is **bounded by statute and not measured** — publication of a contract awardee is a transparency duty, and [05](05-scope-rules.md) shows the sole-trader/company distinction is unmakeable from a masked NIF, so there is no percentage to quote and there never will be. **Neither exception touches git**: every committed fixture fabricates every natural person (D7-7, 2026-09-16). | [05](05-scope-rules.md) |
 | 10 | **The individual/organisation rule differs per source.** | [05](05-scope-rules.md) |
 | 21 | **Postgres work queue plus cron.** No Temporal, no DBOS. | [09](09-orquestacion.md) |
 

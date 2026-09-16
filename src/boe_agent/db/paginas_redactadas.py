@@ -1,11 +1,22 @@
 """Capa L0 de concesiones: una fila por página HTTP, append-only.
 
-L0 es una capa de **redacción**, no los bytes crudos de la respuesta
-(docs/superpowers/specs/ingestion/07-layers.md). El filtro de personas
-físicas corre en el borde de ingesta, antes de llegar aquí, así que lo que
-se guarda son las organizaciones supervivientes re-serializadas por
-nosotros. Ninguna persona física llega a disco en ninguna capa: es la
-restricción vinculante del proyecto (`PROGRESS.md` §6).
+**El L0 de BDNS** es una capa de **redacción**, no los bytes crudos de la
+respuesta (docs/superpowers/specs/ingestion/07-layers.md). El filtro de
+personas físicas corre en el borde de ingesta, antes de llegar aquí, así que
+lo que se guarda son las organizaciones supervivientes re-serializadas por
+nosotros. Ninguna persona física de BDNS llega a disco en ninguna capa:
+es la restricción vinculante del proyecto **para esta fuente**
+(`PROGRESS.md` §6).
+
+**Y sólo para ésta.** `documentos_integros` --el L0 del BOE, tabla
+hermana-- es la regla contraria: allí no corre ningún filtro en el borde y
+se quedan todos los adjudicatarios, autónomos incluidos, porque el Estado
+los publica por obligación legal (`05-scope-rules.md`). No es una
+excepción a esta regla sino la otra mitad de la misma: *reflejar la
+decisión de divulgación de la fuente*. Lo que no se ha relajado por eso:
+nada de desenmascarar, nada de reidentificar, nada de guardar lo que la
+fuente decidió retener, y ninguna persona física --de ninguna de las dos
+fuentes-- entra en git (D7-7).
 
 Dos consecuencias que conviene tener delante:
 
@@ -56,8 +67,18 @@ from boe_agent.red.cliente import Cliente
 PARSER_VERSION = "concesiones_l0/1"
 
 #: El valor de la columna `fuente`. Las dos fuentes del proyecto
-#: (subvenciones de BDNS, contratos del BOE) comparten tabla de L0 y no se
-#: suman nunca; la columna es lo que las mantiene separadas.
+#: (subvenciones de BDNS, contratos del BOE) **no comparten tabla de L0**: el
+#: BOE vive en `l0_documentos` (`db/documentos_integros.py`), tabla hermana y
+#: no una fila de ésta. Los granos son irreconciliables --una página es un
+#: recorte de un universo declarado y lleva `page_size`/`total_elements`; un
+#: documento es una cosa entera con identificador propio y no lleva ninguno
+#: de los dos-- y las convenciones de almacenamiento son opuestas: aquí se
+#: guarda nuestra re-serialización de los supervivientes, allí los bytes
+#: exactos de la fuente. La columna se queda porque es de valor único
+#: **hoy** y no por definición --`09-orquestacion.md` ya reparte trabajo por
+#: `fuente ∈ {bdns_concesiones, bdns_convocatorias, boe}`-- pero lo que ya
+#: no hace es separar BDNS del BOE: eso lo hace la tabla. Las dos fuentes no
+#: se suman nunca, y eso no ha cambiado.
 FUENTE_BDNS = "bdns"
 
 #: `pageSize=10000` está honrado y medido, y recorta el peor día de 2.148

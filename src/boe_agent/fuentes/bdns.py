@@ -409,8 +409,11 @@ class BeneficiarioAusente(ErrorIngesta):
     no se puede decidir si es una persona física.
 
     Es la única pregunta de la que depende la restricción vinculante del
-    proyecto --no persistir personas físicas en ninguna capa, ni en la cruda--
-    y por eso no admite valor por defecto. Con `registro.get("beneficiario",
+    proyecto **para BDNS** --no persistir personas físicas de esta fuente en
+    ninguna capa, ni en la cruda-- y por eso no admite valor por defecto. La
+    regla del BOE es la contraria y vive en otra tabla (`l0_documentos`):
+    allí no hay filtro de borde que pueda fallar cerrado, porque no hay
+    filtro. Eso no relaja nada de lo de aquí. Con `registro.get("beneficiario",
     "")`, un renombrado del campo haría que la cadena vacía no empezase por
     `*`, que *ningún* registro pareciese persona física y que el día entero,
     personas incluidas, se escribiera a disco con 0 descartes. No es remoto:

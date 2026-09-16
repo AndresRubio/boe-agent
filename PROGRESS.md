@@ -186,10 +186,20 @@ corroborates the spec's independently measured 48.7% for an ordinary day.
 
 ## 6. Binding constraints from the owner
 
-- **No individuals persisted anywhere, at any layer, including raw.** GDPR
+- **No BDNS individual persisted anywhere, at any layer, including raw.** GDPR
   minimisation. BDNS `beneficiario` beginning `*` means a natural person —
   verified safe across 2,622 records from six days: zero masked records had an
-  organisation-like name.
+  organisation-like name. **Scoped to BDNS 2026-09-16**: this read "no
+  individuals persisted anywhere" and was in plain contradiction with the fourth
+  bullet below from the day that bullet was written. Unit 7 made the
+  contradiction concrete — `l0_documentos` exists and BOE natural persons are on
+  disk — so the sentence is narrowed to the source it was ever true of.
+- **No individual in git, from either source.** The half that is *not* scoped,
+  and the one that governs `tests/fixtures/`: a versioned file is persistence and
+  this repository may be made public. Decision D7-7 (2026-09-16) extends the same
+  fabricated-record substitution to BOE fixtures. **Never unmask, never
+  re-identify, never store what a source chose to withhold** is likewise absolute
+  for both.
 - **Domain field names stay in Spanish.** Only lineage columns are English.
 - **Nothing is pushed** without explicit instruction.
 - The BOE rule is the opposite of the BDNS one: **all BOE awardees are kept**.

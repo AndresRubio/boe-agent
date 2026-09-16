@@ -1,9 +1,19 @@
-Feature: No persona física reaches disk
-  The binding constraint of the project: no persona física is persisted in
-  any layer, not even the raw one (PROGRESS.md §6). BDNS publishes
-  individuals' names masked behind a leading '*', and what the source has
-  decided not to publish is neither re-identified nor stored
+Feature: No persona física from BDNS reaches disk
+  The binding constraint of the project **for BDNS**: no BDNS persona física
+  is persisted in any layer, not even the raw one (PROGRESS.md §6). BDNS
+  publishes individuals' names masked behind a leading '*', and what the
+  source has decided not to publish is neither re-identified nor stored
   (docs/superpowers/specs/ingestion/05-scope-rules.md).
+
+  Scoped to BDNS 2026-09-16, and the scoping does not move a single
+  scenario. Unit 7 added 'l0_documentos', BOE's L0, where **no filter runs
+  at the edge at all**: every BOE awardee is kept, sole traders included,
+  because the state publishes them under a statutory duty. That is the
+  other half of one rule -- mirror the source's own disclosure decision --
+  not an exception to this one. Nothing below is relaxed by it: these four
+  scenarios are about BDNS records reaching 'l0_paginas', and all four
+  still refuse exactly what they refused before. The guards named here are
+  BDNS-only by construction; BOE reaches none of them.
 
   Three guards hold it up, and they fail in three different directions:
 

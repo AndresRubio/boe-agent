@@ -6,6 +6,7 @@
     python -m boe_agent.comandos.proyeccion           # unidad 4
     python -m boe_agent.comandos.entidades            # unidad 5
     python -m boe_agent.comandos.conciliacion         # unidad 6
+    python -m boe_agent.comandos.recogida_boe         # unidad 7
 
 Son scripts, no un CLI: sin framework de línea de órdenes, con `sys.argv`
 leído a mano y `argparse` sólo donde ya hacía falta. Añadir uno es añadir
@@ -18,7 +19,7 @@ tandas e imprimir. `db/`, `fuentes/`, `parseo/` y `dominio/` no saben que
 existe, y por eso ninguna de esas capas tiene que decidir si commitea, si
 imprime o si aplica migraciones -- eso lo decide quien conduce.
 
-**Son seis, y se contaron mal la primera vez.** `taxonomias`, `entidades` e
+**Son siete, y se han contado mal dos veces.** `taxonomias`, `entidades` e
 `ingesta_de_un_dia` llevaban su `_main` dentro del módulo de almacén
 correspondiente (`db/taxonomias.py`, `db/entidades.py`,
 `db/paginas_redactadas.py`), que es como acabaron siendo los tres puntos de
@@ -27,6 +28,23 @@ importaban `conexion` y `migraciones`. Cuando se creó este paquete se
 movieron los dos primeros y **el tercero se quedó atrás**: la lista decía
 "cinco, todos aquí" mientras `python -m boe_agent.db.paginas_redactadas`
 seguía existiendo. La enumeración era la parte falsa, no el reparto -- que
-es la forma en que una lista escrita a mano envejece, y el motivo por el que
-la de aquí se puede contrastar contra `grep -rn 'if __name__' src/`.
+es la forma en que una lista escrita a mano envejece.
+
+**La segunda vez fue ésta.** `recogida_boe` (unidad 7, 2026-09-16) entró y
+esta lista siguió diciendo seis, igual que `AGENTS.md` y
+`specs/arquitectura.md`: **tres copias de la misma frase**, ninguna con un
+test detrás. Una lista escrita a mano no envejece una vez.
+
+**Y el instrumento se contaba a sí mismo.** El contraste era
+`grep -rn 'if __name__' src/`, que devuelve **ocho** líneas para siete
+puntos de entrada: la octava es esta misma docstring, que cita la orden. Ya
+devolvía siete cuando aquí ponía seis, así que quien lo ejecutase habría
+concluido que había un punto de entrada sin documentar. La orden correcta
+añade al patrón el `== "__main__"` literal, y así devuelve exactamente
+siete; está escrita entera en `AGENTS.md` y en `specs/arquitectura.md`, y
+**no se copia aquí a propósito**: este fichero está dentro de `src/`, así
+que escribirla la haría volver a contarse a sí misma.
+
+Una afirmación comprobable que no sobrevive a la comprobación es peor que
+una que no se ofrece: gasta la confianza del lector antes de fallar.
 """

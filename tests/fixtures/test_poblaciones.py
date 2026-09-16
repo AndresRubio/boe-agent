@@ -437,9 +437,16 @@ class TestLosTresCortes:
 
 
 class TestNingunaPersonaFisica:
-    """La restricción vinculante del propietario: ninguna persona física se
-    persiste en ninguna capa, y un fichero versionado en git es
-    persistencia.
+    """La restricción vinculante del propietario, en la mitad que gobierna
+    este directorio y que **no tiene excepciones**: en git no entra ninguna
+    persona física, de ninguna de las dos fuentes, y un fichero versionado
+    en git es persistencia.
+
+    La otra mitad --*ni en ninguna capa, ni en la cruda*-- es sólo de BDNS
+    desde la unidad 7: el BOE no filtra en el borde y conserva a todos sus
+    adjudicatarios en `l0_documentos` (`05-scope-rules.md`). La decisión
+    D7-7 extiende a las fixturas del BOE la misma sustitución que estos
+    tests comprueban aquí, así que este criterio es el ancho de los dos.
     """
 
     @pytest.mark.parametrize("nombre", TODAS)

@@ -1107,8 +1107,10 @@ class TestBugsQueNoSeTragan:
         self, conn, monkeypatch
     ):
         """`PersonaFisicaEnL0` salta cuando el filtro de alcance no se ha
-        aplicado, y protege la restricción vinculante del proyecto: no
-        persistir personas físicas en ninguna capa. Anotarla como "un día
+        aplicado, y protege la restricción vinculante del proyecto **para
+        BDNS**: no persistir personas físicas de esta fuente en ninguna
+        capa. (El BOE no tiene filtro de borde que romper y no entra por
+        este barrido; la guarda de aquí no se relaja por eso.) Anotarla como "un día
         malo" y seguir con los otros 1.715 es tratar un filtro roto como
         una anomalía de la fuente.
 

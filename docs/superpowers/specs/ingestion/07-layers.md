@@ -2,7 +2,8 @@
 
 | Layer | Contents | Mutability |
 |---|---|---|
-| **L0 redacted** | Surviving records per `(source, endpoint, window, page, fetched_at)`, re-serialised canonically and content-hashed. Organisations only ([05](05-scope-rules.md)) — the individual filter runs *before* this layer, so these are **not** the exact response bytes and the layer is **not** unparsed. | Immutable, append-only |
+| **L0 redacted — BDNS only** (`l0_paginas`) | Surviving records per `(source, endpoint, window, page, fetched_at)`, re-serialised canonically and content-hashed. Organisations only ([05](05-scope-rules.md)) — the individual filter runs *before* this layer, so these are **not** the exact response bytes and the layer is **not** unparsed. | Immutable, append-only |
+| **L0 verbatim — BOE only** (`l0_documentos`) | One whole announcement or summary per `(source, endpoint, window, documento_id, fetched_at)`, stored as the exact bytes received and hashed over them. **No filter runs at the edge**: all awardees are kept ([05](05-scope-rules.md)), natural persons included, so this layer *is* unparsed and replaying `source_url` returns exactly what is stored. A sibling table, not a `fuente` value in the one above — a page is a slice of a declared universe and carries `page_size`/`total_elements`; a document is a whole thing with its own identifier and carries neither. | Immutable, append-only |
 | **L1 normalised** | Parsed -> validated -> versioned records. Failures diverted to quarantine. | Versioned |
 | **L2 serving** | Two ledgers, entity + payer + taxonomy dimensions, rollups | Derived, rebuildable |
 
@@ -50,8 +51,9 @@ failure on page 200 of 2025-11-03 costs 44 minutes if the day is redone whole.
 
 **L0 sizing said "L0 compresses to roughly 1-2 GB". It was unfounded, and it is now
 measured — on Postgres, for the two largest days of the year** (unit 6 task 6,
-2026-09-14). It had been computed over all 19.7M records, but the individual filter runs
-*before* L0, so what L0 holds is only the surviving organisations:
+2026-09-14). Figures below are `l0_paginas` only; `l0_documentos` is unmeasured. It had
+been computed over all 19.7M records, but the individual filter runs
+*before* `l0_paginas`, so what that table holds is only the surviving organisations:
 
 | window, swept end to end | pages | records received | rows in L0 | `contenido` on disk | JSON text |
 |---|---|---|---|---|---|

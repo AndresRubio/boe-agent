@@ -184,13 +184,19 @@ _CAMPOS_ENTEROS_OBLIGATORIOS = ("id", "idConvocatoria", "idPersona")
 class PersonaFisicaEnL1(ErrorIngesta):
     """Un registro con `beneficiario` enmascarado llegó a L1.
 
-    La restricción vinculante del proyecto es estructural: ninguna persona
-    física se persiste en ninguna capa, y el filtro corre en el borde de
-    ingesta, antes de L0. Si uno de estos registros llega hasta aquí, el
-    filtro de arriba falló -- es un bug nuestro, no una anomalía de la
-    fuente -- y por eso se lanza en crudo. **Nunca se pone en cuarentena**:
-    una fila de cuarentena es persistencia (aunque sea provisional), y
-    persistir a esa persona es exactamente lo que la restricción prohíbe.
+    La restricción vinculante del proyecto es estructural **para BDNS**:
+    ninguna persona física de esta fuente se persiste en ninguna capa, y el
+    filtro corre en el borde de ingesta, antes de `l0_paginas`. Si uno de
+    estos registros llega hasta aquí, el filtro de arriba falló -- es un bug
+    nuestro, no una anomalía de la fuente -- y por eso se lanza en crudo.
+    **Nunca se pone en cuarentena**: una fila de cuarentena es persistencia
+    (aunque sea provisional), y persistir a esa persona es exactamente lo que
+    la restricción prohíbe.
+
+    El BOE es el caso contrario --se quedan todos los adjudicatarios,
+    `05-scope-rules.md`-- y no llega por aquí: este parser es de concesiones
+    de BDNS. Que exista esa otra regla no ensancha ni un milímetro ésta: un
+    `beneficiario` enmascarado de BDNS sigue siendo un aborto en crudo.
     """
 
 

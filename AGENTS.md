@@ -29,6 +29,7 @@ uv run python -m boe_agent.comandos.proyeccion 2026-09-01 2026-09-12            
 uv run python -m boe_agent.comandos.proyeccion --reprocesar-cuarentena           # reprocess cuarentena from L0
 uv run python -m boe_agent.comandos.entidades                                    # recompute the entity dimension
 uv run python -m boe_agent.comandos.conciliacion 2025                            # totals vs `grandesbeneficiarios`
+uv run python -m boe_agent.comandos.recogida_boe 2025-03-12                      # BOE: one day's 5A announcements into L0
 ```
 
 Every one **applies pending migrations first, except `--completitud` and
@@ -74,18 +75,24 @@ says what it may import.
 ```
 dominio/         errores · canonico · mascara · nif -- one definition each, stdlib only
 red/             http: Cliente, fetch + validate. Knows no source.
-fuentes/         BDNS-specific knowledge: URLs, endpoints, response shapes
+fuentes/         source-specific knowledge: URLs, endpoints, response shapes (bdns · boe)
 parseo/          pure parsers: dicts in, objects out, nothing opened
 db/              conexion · migraciones · taxonomias · paginas_redactadas ·
-                 conteos · concesiones_versionadas · entidades
+                 documentos_integros · conteos · concesiones_versionadas · entidades
 comandos/        the `python -m` entry points, one per unit. Nothing imports them.
 migraciones/     NNNN_*.sql, applied in filename order, checksum-verified
 ```
 
-**`paginas_redactadas` is L0 and `concesiones_versionadas` is L1** — the module
-names say what the layer *is* (a page store that is redacted before it is
-written; a concesion store that keeps every version) instead of what number it
-carries. **The tables did not move with them**: they are still `l0_paginas` and
+**L0 is two sibling stores, one per source, and `concesiones_versionadas` is
+L1** — the module names say what the layer *is* (a page store that is redacted
+before it is written; a store of whole documents kept verbatim; a concesion
+store that keeps every version) instead of what number it carries.
+`paginas_redactadas` is BDNS's L0 and `documentos_integros` is BOE's; they are
+**siblings, not one table with a `fuente` column**, because the grains are
+irreconcilable — a page is a slice of a declared universe and carries
+`page_size`/`total_elements`, a document is a whole thing with its own
+identifier and carries neither. **The tables did not move with them**: they are
+still `l0_paginas`, `l0_documentos` and
 `concesion`/`cuarentena`, because a migration's checksum covers the whole file
 and renaming a table means a new numbered migration, not an edit. L0/L1 stay
 the vocabulary for the *layers* in the specs
@@ -94,24 +101,30 @@ column and symbol that already carried them (`RegistroL0`, `PersonaFisicaEnL1`,
 `registro_l0`).
 
 Entry points (`python -m`) sit above the stack and **nothing imports them**, one
-per unit, **six of them**: `comandos.taxonomias` (1),
+per unit, **seven of them**: `comandos.taxonomias` (1),
 `comandos.ingesta_de_un_dia` (2), `comandos.barrido` (3),
-`comandos.proyeccion` (4), `comandos.entidades` (5), `comandos.conciliacion` (6).
+`comandos.proyeccion` (4), `comandos.entidades` (5), `comandos.conciliacion` (6),
+`comandos.recogida_boe` (7).
 Three of them — 1, 2 and 5 — kept their `_main` inside a `db/` module until this
 layout, which is what made those three the only storage modules importing
 `conexion` and `migraciones`. **The list is checkable**, and worth checking
-rather than trusting: `grep -rn 'if __name__' src/` must return exactly these
-six and nothing under `db/`.
+rather than trusting: `grep -rn 'if __name__ == "__main__"' src/` must return
+exactly these seven and nothing under `db/`. The `== "__main__"` is not
+decoration: the looser `grep -rn 'if __name__' src/` returns **eight**, because
+`comandos/__init__.py` quotes the grep in its own docstring and the check
+matches its own documentation. That was already true when this file said six and
+the loose grep returned seven, and anyone who ran it then would have concluded
+there was an undocumented entry point.
 
 - `red/` must not learn about BDNS or BOE; `fuentes/` must not do HTTP handling, retries or status branching; **nothing under `dominio/` may acquire a dependency** — those are the leaves of the import graph, each the only definition of its concept so a copy cannot drift. One violation, parked: the `advertencia`/`totalElements` envelope vocabulary lives in `red/cliente.py`; resolve it when a second source arrives.
 - **Editing an already-applied migration raises `MigracionAlterada`** — that is the runner working; add a new numbered file. The checksum covers the whole file, comments included, so a codebase-wide rename stops at `migraciones/`.
 - **The store is append-only.** Versioned tables carry `content_hash`, `valid_from`, `valid_to`, `ingested_at`, `source_url`, `parser_version`; current state is `WHERE valid_to IS NULL`. A record that disappears gets a tombstone, **nothing is ever `DELETE`d**, and an unchanged record must issue *zero* SQL so its `ingested_at` cannot move.
-- **L0 is a redaction layer, not raw bytes**: the individual filter runs before it, the hash is over *our* serialisation, and replaying a row's `source_url` returns more records than the row holds.
+- **BDNS's L0 is a redaction layer, not raw bytes; BOE's is the raw bytes.** They are the two halves of one rule — *mirror the source's own disclosure decision* — and they diverge because the sources do. `l0_paginas`: the individual filter runs before it, the hash is over *our* serialisation, and replaying a row's `source_url` returns more records than the row holds (600 against 291). `l0_documentos`: **no filter runs at the edge**, all BOE awardees are kept by the owner's decision ([`05-scope-rules.md`](docs/superpowers/specs/ingestion/05-scope-rules.md)), so `contenido` is exactly what the source sent, the hash is over *its* bytes, and replaying `source_url` returns exactly what is stored. `migraciones/0004_l0_paginas.sql` states the redaction claim unqualified and is applied, so it can never be edited; `0009`'s header is where the divergence is recorded inside `migraciones/`.
 
 ## Conventions
 
 - **Domain names are Spanish and never translated** (`finalidad`, `importe`, `concesion`, `entidad`, `nif`, `es_ute`, `veces`…). English is for the lineage columns above, plus envelope and request fields that keep the source's own names (`page_size`, `total_elements`) — the same "store what the source said" rule applied to field names. Comments and docstrings match the file you are editing: Spanish in the Spanish-domain modules.
-- **Organisations only — with one bounded, measured, owner-accepted exception.** A data-minimisation rule, not a filter to apply later. Measured on this branch (12 days, 205,485 records received, 29,413 surviving organisations): **29 of those 29,413 organisations (0.099%)**, **29 of the 205,485 records received (0.014%)**, are foreign natural persons that BDNS publishes with full name and **without** the `*` mask, so the boundary filter passes them. The owner decided (`PLAN.md` §O1) to keep them with the name — the money must be traceable, and the source published it. Kept **in the database, never in git**; a committed fixture still substitutes fabricated records for every natural person. **What remains absolute:** never unmask, never re-identify, never store what the source chose to withhold. A masked `beneficiario` never reaches L1 and `PersonaFisicaEnL1` is a raw abort, never a quarantine row. Figures: [`05-scope-rules.md`](docs/superpowers/specs/ingestion/05-scope-rules.md), decision 9 in [`00-decisions.md`](docs/superpowers/specs/ingestion/00-decisions.md).
+- **Organisations only — with two bounded, owner-accepted exceptions, and only one of them is measured.** A data-minimisation rule, not a filter to apply later. **The second exception is BOE, and it is the larger one**: no natural-person filter runs at the BOE edge at all, so sole traders who contract with the state are kept with their names in `l0_documentos`. It is **bounded by statute, not by a percentage** — publication of a contract awardee is a statutory transparency duty — and it is **not measured and cannot be**, because [`05-scope-rules.md`](docs/superpowers/specs/ingestion/05-scope-rules.md) shows the sole-trader/company distinction is unmakeable from a masked NIF (`Supeim, S.L.` is a limited company carrying `****6112*`; an autónomo looks identical). The BDNS exception, by contrast, is a measured residue of a filter that does run. Measured on this branch (12 days, 205,485 records received, 29,413 surviving organisations): **29 of those 29,413 organisations (0.099%)**, **29 of the 205,485 records received (0.014%)**, are foreign natural persons that BDNS publishes with full name and **without** the `*` mask, so the boundary filter passes them. The owner decided (`PLAN.md` §O1) to keep them with the name — the money must be traceable, and the source published it. Kept **in the database, never in git**; a committed fixture still substitutes fabricated records for every natural person. **The git rule covers both exceptions and is not narrowed by either** — decision D7-7 (2026-09-16) applies the same substitution to BOE fixtures, so no natural person reaches a versioned file from either source. **What else remains absolute:** never unmask, never re-identify, never store what the source chose to withhold. A masked `beneficiario` never reaches L1 and `PersonaFisicaEnL1` is a raw abort, never a quarantine row. Figures: [`05-scope-rules.md`](docs/superpowers/specs/ingestion/05-scope-rules.md), decision 9 in [`00-decisions.md`](docs/superpowers/specs/ingestion/00-decisions.md).
 - **`ayuda_equivalente` is authoritative for money, not `importe`** — for GARANTÍA instruments `importe` overstates by up to 16.7×. Store what the source said: server artefacts verbatim, including the trailing space in `"ES - ESPAÑA "`.
 - Runtime dependencies are `httpx` and `psycopg[binary]`; ask before adding one. YAGNI is enforced in review: no ORM, no CLI framework, no async, no caching layer, no config system.
 

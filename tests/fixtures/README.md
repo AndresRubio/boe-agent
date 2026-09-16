@@ -36,10 +36,15 @@ import sigue a la constante.
 **309 de sus 600 registros están fabricados. No los devuelvas a su valor
 real.**
 
-La restricción vinculante del propietario (`PROGRESS.md` §6) es que **no se
-persista ninguna persona física en ninguna capa, ni siquiera en la cruda**.
-Un fichero versionado en git es persistencia, y este repositorio puede
-hacerse público. Pero el filtro de personas físicas no se puede demostrar
+La restricción vinculante del propietario (`PROGRESS.md` §6) es que **de
+BDNS no se persista ninguna persona física en ninguna capa, ni siquiera en
+la cruda** --del BOE se quedan todas, que es la regla contraria y también
+del propietario (`05-scope-rules.md`)--, y que **ninguna de las dos fuentes
+meta una persona física en git**. Esa segunda mitad es la que manda aquí y
+**no tiene excepciones**: un fichero versionado en git es persistencia, este
+repositorio puede hacerse público, y la decisión D7-7 (2026-09-16) extiende
+la misma sustitución a las fixturas del BOE. Pero el filtro de personas
+físicas no se puede demostrar
 que filtra si su entrada no contiene registros que deba descartar. Las dos
 cosas se resuelven a la vez sustituyendo cada registro enmascarado por uno
 fabricado de la misma forma:
@@ -271,7 +276,9 @@ organizaciones + 20.507 personas físicas descartadas.**
 
 **Este fichero no es una página de la API.** Son los supervivientes del
 filtro de persona física, que es exactamente lo que `l0_paginas` almacena
-(`AGENTS.md`: *«L0 is a redaction layer, not raw bytes»*). Los 20.507
+(`AGENTS.md`: *«BDNS's L0 is a redaction layer, not raw bytes; BOE's is the
+raw bytes»* --la mitad citada es la de BDNS, y es la que aplica a este
+fichero). Los 20.507
 descartados **no están aquí, ni verbatim ni fabricados**: lo que la fuente
 enmascaró no se guarda, y fabricar 20.507 registros para conservar la
 aritmética de página habría dado un fichero de 20 MB para sostener una
@@ -310,7 +317,11 @@ devuelve **0** —es una fecha futura y `recorrer_dia` lanzaría
 ## La comprobación de persona física, y qué encontró
 
 **Un fichero en git es persistencia**, y la restricción vinculante del
-propietario es que no se persista ninguna persona física en ninguna capa.
+propietario es que en git no entre ninguna persona física, venga de la
+fuente que venga. (La otra mitad --*en ninguna capa, ni en la cruda*-- es
+sólo de BDNS: el BOE conserva a todos sus adjudicatarios en
+`l0_documentos`, `05-scope-rules.md`. La mitad que gobierna este directorio
+es la de git, y esa **no se ha estrechado**: D7-7 la extiende al BOE.)
 La decisión del propietario de **conservar los registros sin NIF con su
 nombre (`PLAN.md` §O1) es una decisión sobre la base de datos, no sobre
 git**: la medición encontró **29 de 29.413 organizaciones que son personas

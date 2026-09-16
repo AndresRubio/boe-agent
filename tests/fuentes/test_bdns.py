@@ -331,9 +331,11 @@ class TestContarDia:
 
 
 class TestEsPersonaFisica:
-    """La regla de alcance de BDNS: `beneficiario` que empieza por `*` es
-    una persona física y no se persiste en ninguna capa
-    (docs/superpowers/specs/ingestion/05-scope-rules.md). Es la parte
+    """La regla de alcance **de BDNS**: `beneficiario` que empieza por `*` es
+    una persona física y no se persiste en ninguna capa de esta fuente
+    (docs/superpowers/specs/ingestion/05-scope-rules.md). La regla del BOE es
+    la contraria --se quedan todos los adjudicatarios-- y no pasa por aquí;
+    que exista no ensancha ni un caso de los de abajo. Es la parte
     crítica para el RGPD de toda la unidad, así que falla cerrado: ante
     cualquier duda sobre el campo, se rompe en vez de conservar."""
 

@@ -6,31 +6,43 @@ diagram and the one-line rules — this file keeps the reasoning.
 ```
 dominio/         errores · canonico · mascara · nif -- one definition each, stdlib only
 red/             http: Cliente, fetch + validate. Knows no source.
-fuentes/         BDNS-specific knowledge: URLs, endpoints, response shapes
+fuentes/         source-specific knowledge: URLs, endpoints, response shapes (bdns · boe)
 parseo/          pure parsers: dicts in, objects out, nothing opened
 db/              conexion · migraciones · taxonomias · paginas_redactadas ·
-                 conteos · concesiones_versionadas · entidades
+                 documentos_integros · conteos · concesiones_versionadas · entidades
 comandos/        the `python -m` entry points. Nothing imports them.
 migraciones/     NNNN_*.sql, applied in filename order, checksum-verified
 ```
 
 **Every module is in the package of its layer**; there are no loose files under
-`boe_agent/`. `paginas_redactadas` is the L0 layer and `concesiones_versionadas`
-is L1 — the names say what the layer is rather than what number it carries. The
-tables did not move with them (`l0_paginas`, `concesion`, `cuarentena`): a
+`boe_agent/`. L0 is **two sibling modules, one per source** —
+`paginas_redactadas` for BDNS, `documentos_integros` for BOE — and
+`concesiones_versionadas` is L1; the names say what the layer is rather than
+what number it carries. The two L0 stores are siblings rather than one table
+with a `fuente` column because their grains are irreconcilable: a page is a
+slice of a declared universe and carries `page_size`/`total_elements`, a
+document is a whole thing with its own identifier and carries neither. The
+tables did not move with them (`l0_paginas`, `l0_documentos`, `concesion`,
+`cuarentena`): a
 migration's checksum covers the whole file, so renaming a table is a new numbered
 migration, not an edit. L0/L1 remain the vocabulary for the *layers*
 ([`ingestion/07-layers.md`](ingestion/07-layers.md)) and for every column and
 symbol that already carried them.
 
 Entry points (`python -m`) sit above the stack, one per unit of the ingestion
-order, **six of them**: `comandos.taxonomias` (1),
+order, **seven of them**: `comandos.taxonomias` (1),
 `comandos.ingesta_de_un_dia` (2), `comandos.barrido` (3, plus `--completitud`),
-`comandos.proyeccion` (4), `comandos.entidades` (5), `comandos.conciliacion` (6).
+`comandos.proyeccion` (4), `comandos.entidades` (5), `comandos.conciliacion` (6),
+`comandos.recogida_boe` (7).
 Three of those lived inside a `db/` module before this layout — which is how
 `db/` came to import `conexion` and `migraciones` at all — and the first attempt
 at collecting them moved two and left `ingesta_de_un_dia` behind while claiming
-all of them were here. `grep -rn 'if __name__' src/` settles it in one line.
+all of them were here. `grep -rn 'if __name__ == "__main__"' src/` settles it in
+one line — **with the `== "__main__"`**, which is not decoration: the looser
+`grep -rn 'if __name__' src/` returns one line more, because
+`comandos/__init__.py` quotes the grep command in its own docstring and the
+check matches its own documentation. A claim that does not survive being checked
+spends the reader's trust before it fails.
 
 ## The directions that must not be crossed
 
@@ -78,10 +90,10 @@ Every **versioned** table carries `content_hash`, `valid_from`, `valid_to`,
 
 There are **two** classes of exception, both deliberate:
 
-- `l0_paginas` carries `content_hash`, `fetched_at`, `source_url`,
-  `parser_version` only: an L0 row is never superseded by another, so there is no
-  validity interval to close — a changed page appends an observation and
-  "current" is the highest `fetched_at`.
+- `l0_paginas` and `l0_documentos` carry `content_hash`, `fetched_at`,
+  `source_url`, `parser_version` only: an L0 row is never superseded by another,
+  so there is no validity interval to close — a changed page or document appends
+  an observation and "current" is the highest `fetched_at`.
 - **`entidad` and `entidad_nombre` carry no lineage columns at all.** They are
   derived and recomputable, so their history is already held by `concesion`.
   Detail in [`estado-actual.md`](estado-actual.md).
@@ -92,11 +104,16 @@ unchanged record must issue *zero* SQL, so its `ingested_at` cannot move.
 `source_url` must reproduce the fetch — record the URL actually requested, query
 parameters included, never one reassembled afterwards.
 
-## L0 is a redaction layer, not raw bytes
+## BDNS's L0 is a redaction layer; BOE's is the raw bytes
 
-The individual filter runs *before* L0, so what is stored are the surviving
-organisations re-serialised by us, and the content hash is over *our*
-serialisation. Two consequences:
+**This is one rule, not two** — *mirror the source's own disclosure decision*
+([`05-scope-rules.md`](ingestion/05-scope-rules.md)) — and it produces opposite
+storage because the sources behave oppositely. Which store a row is in says
+which half applies; there is no `fuente` column to read.
+
+**`l0_paginas` (BDNS) — redacted.** The individual filter runs *before* L0, so
+what is stored are the surviving organisations re-serialised by us, and the
+content hash is over *our* serialisation. Two consequences:
 
 1. The canonical serialiser must stay deterministic.
 2. `contenido` is `text` rather than `jsonb` — jsonb reorders keys and drops
@@ -106,3 +123,19 @@ serialisation. Two consequences:
 Replaying a row's `source_url` therefore returns more records than the row holds
 (600 against 291 for 2026-09-03); the divergence is declared, not a corruption.
 See [`07-layers.md`](ingestion/07-layers.md).
+
+**`l0_documentos` (BOE) — verbatim.** **No filter runs at the edge at all.** All
+BOE awardees are kept — the owner's decision, because publication of a contract
+awardee is a statutory transparency duty — so `contenido` is exactly the bytes
+the source sent, the hash is over *those* bytes, and replaying `source_url`
+returns exactly what is stored. Consequence said out loud: some BOE awardees are
+natural persons (sole traders contracting with the state), and they are on disk
+with their published names. Nothing changes about git: every committed fixture
+still fabricates every natural person (D7-7). `contenido` is `text` and not
+`xml` here for the same reason it is not `jsonb` there — Postgres's `xml` type
+normalises, and what it returned would not be what was hashed.
+
+**`migraciones/0004_l0_paginas.sql` states the redaction claim unqualified and
+cannot be corrected.** It is applied and its checksum covers the whole file,
+comments included. `0009_l0_documentos.sql`'s header is therefore the only place
+inside `migraciones/` where the divergence is recorded, and it records it.

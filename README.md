@@ -91,19 +91,28 @@ under `src/boe_agent/`.
 src/boe_agent/
   dominio/          errores · canonico · mascara · nif — stdlib only, the leaves
   red/              http — fetch and validate, knows no source
-  fuentes/          BDNS-specific knowledge: URLs, endpoints, response shapes
+  fuentes/          source-specific knowledge: URLs, endpoints, response shapes (bdns · boe)
   parseo/           pure parsers: dicts in, objects out
   db/               conexion · migraciones · taxonomias · paginas_redactadas ·
-                    conteos · concesiones_versionadas · entidades
+                    documentos_integros · conteos · concesiones_versionadas ·
+                    entidades
   comandos/         the `python -m` entry points, one per unit
 migraciones/        numbered SQL, applied in filename order
 tests/              mirrors the packages above; fixtures captured from the real API
 docs/superpowers/   specs (the source of truth) and plans
 ```
 
-`paginas_redactadas` is the L0 layer and `concesiones_versionadas` is L1; the
-tables keep their own names (`l0_paginas`, `concesion`), because a migration is
-never edited.
+L0 is two sibling stores, one per source — `paginas_redactadas` for BDNS,
+`documentos_integros` for BOE — and `concesiones_versionadas` is L1. They are
+siblings rather than one table because the grains differ: a page is a slice of a
+declared universe, a document is a whole thing with its own identifier. The
+storage rules differ with them, and that is the same rule applied to two
+different sources — *mirror the source's own disclosure decision*. BDNS masks
+individuals' names, so they are filtered out before `l0_paginas` and what is
+stored is our re-serialisation of the survivors. BOE publishes contract awardees
+in full under a statutory duty, so nothing is filtered and `l0_documentos` holds
+the exact bytes received. The tables keep their own names (`l0_paginas`,
+`l0_documentos`, `concesion`), because a migration is never edited.
 
 To work on the code, start with [AGENTS.md](AGENTS.md): it covers the
 conventions, invariants, and what not to re-derive.

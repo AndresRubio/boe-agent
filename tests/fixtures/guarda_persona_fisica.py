@@ -1,9 +1,18 @@
 """La guarda de persona física de las fixturas: una definición, un sitio.
 
 **Un fichero versionado en git es persistencia**, y la restricción
-vinculante del propietario es que ninguna persona física se persista en
-ninguna capa. Este módulo es lo único que decide si un registro capturado
-de BDNS puede escribirse a `tests/fixtures/`.
+vinculante del propietario es que **en git no entre ninguna persona
+física, de ninguna de las dos fuentes**. Este módulo es lo único que decide
+si un registro capturado de BDNS puede escribirse a `tests/fixtures/`.
+
+La otra mitad de la restricción --*ni en ninguna capa, ni en la cruda*--
+es **sólo de BDNS**, y conviene decirlo aquí porque desde 2026-09-16 ya no
+es cierta del proyecto entero: el BOE no filtra en el borde y conserva a
+todos sus adjudicatarios, autónomos incluidos, en `l0_documentos`
+(`05-scope-rules.md`). **La mitad de git no se estrecha con ella**: la
+decisión D7-7 extiende esta misma sustitución a las fixturas del BOE, así
+que el criterio que aplica este fichero sigue siendo el más ancho de los
+dos y no admite excepciones.
 
 Vive en su propio módulo, y no dentro del script de captura ni dentro del
 `test_*.py`, **porque lo usan los dos**: `capturar_unidad_5.py` lo aplica
