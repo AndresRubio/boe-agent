@@ -667,7 +667,7 @@ def conciliar(
     agregado tal cual lo devuelve la fuente, **de todos los ejercicios**:
     el parámetro `ejercicio` de la API se descarta en silencio y devuelve
     la tabla entera (`_medido.md` §4.1, y
-    `tests/test_filtros_diferenciales.py` lo comprueba en vivo), así que
+    `tests/fuentes/test_filtros_diferenciales.py` lo comprueba en vivo), así que
     la separación por ejercicio se hace aquí y no allí. Si alguna vez
     empieza a filtrar, esa prueba diferencial se pone roja y esto se puede
     simplificar; hasta entonces, no.

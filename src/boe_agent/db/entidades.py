@@ -31,7 +31,7 @@ protege observaciones de la fuente, y una dimensión recomputable parece pedir
 
 `migraciones/0008_entidades.sql` documenta las dos últimas y **no puede
 imponerlas** (no hay CHECK que exprese "no me borres"). Las impone este módulo y
-las vigila `tests/test_entidades.py::TestNadaSeBorraNunca`.
+las vigila `tests/db/test_entidades.py::TestNadaSeBorraNunca`.
 
 ## `nombre_preferido`: donde es más fácil violar la decisión 2
 

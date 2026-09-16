@@ -33,8 +33,11 @@ uv run python -m boe_agent.comandos.conciliacion 2025                           
 Every one **applies pending migrations first, except `--completitud` and
 `conciliacion`** — read-only means *the database*, and `conciliacion` still costs
 BDNS ~15 requests ([`estado-actual.md`](docs/superpowers/specs/estado-actual.md)).
-No linter or formatter. Test setup, the dev database on port **5433**, the
-silently defaulting `BOE_AGENT_DSN`, Gherkin and mutation testing:
+No linter or formatter. **`tests/` is a package and mirrors the packages above**
+(`tests/db/test_entidades.py`, `tests/apoyo/` for what several files share,
+`tests/bdd/` for the Gherkin gates). That, the dev database on port **5433**, the
+silently defaulting `BOE_AGENT_DSN`, mutation testing, and the map from the test
+paths frozen in the migrations' comments to where those files live now:
 [`pruebas.md`](docs/superpowers/specs/pruebas.md).
 
 ## The thing that shapes everything
@@ -53,7 +56,7 @@ and [`06-validation.md`](docs/superpowers/specs/ingestion/06-validation.md). Fou
 follow, and most of the code exists to enforce them:
 
 - **Validate content shape before status code.** A body starting `<html` is a block whatever the status says. The ladder in `red/http.py` is numbered and ordered deliberately — do not reorder it.
-- **Nothing is a filter until a differential test proves it.** A bogus value must return 0 and a valid one strictly fewer than unfiltered (`tests/test_filtros_diferenciales.py`). Never add a query parameter without proving it filters.
+- **Nothing is a filter until a differential test proves it.** A bogus value must return 0 and a valid one strictly fewer than unfiltered (`tests/fuentes/test_filtros_diferenciales.py`). Never add a query parameter without proving it filters.
 - **A failed count is never folded into a sum.** An unanswered request aborts the aggregate, never counts as zero. Summing over `finalidad` once produced "62.99% uncoded" because the largest slice had timed out; the true figure is 0.000%.
 - **A suspiciously empty result is an error state, not data.** An empty batch is refused, never applied — otherwise it tombstones an entire dimension and reports success.
 
@@ -113,7 +116,8 @@ this layout; that was what made those two the only storage modules importing
 Measured figures, each with its date and — where one was withdrawn — what was
 wrong with it: [`hechos-medidos.md`](docs/superpowers/specs/hechos-medidos.md).
 **Never reuse a number from memory**; this repository exists to catch that.
-Plans live in `docs/superpowers/plans/`; the phase-1 plan ends with a post-mortem
-of its own defects, most of them **seam defects** — each unit did what it was told
+Plans live in `docs/superpowers/plans/`, and they are records: **a rename does not
+reach them**, so the paths a plan names are the ones that existed when it was
+written. The phase-1 plan ends with a post-mortem of its own defects, most of them **seam defects** — each unit did what it was told
 and the gap was between the instructions. When writing a plan, name the owner of
 every shared value: a lineage column, a URL, an envelope.

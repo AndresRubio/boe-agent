@@ -128,8 +128,8 @@ class TestUnaSolaGuarda:
     No es ceremonia: *los tests de comportamiento no pueden detectar una
     duplicación*, porque dos copias se comportan igual hasta el día exacto
     en que divergen — que es el día en que se comitea a una persona. Es el
-    mismo test de identidad que `tests/test_mascara.py` y
-    `tests/test_nif.py` hacen sobre sus módulos, y por la misma razón.
+    mismo test de identidad que `tests/dominio/test_mascara.py` y
+    `tests/dominio/test_nif.py` hacen sobre sus módulos, y por la misma razón.
     """
 
     def test_el_script_de_captura_usa_esta_misma_guarda(self):

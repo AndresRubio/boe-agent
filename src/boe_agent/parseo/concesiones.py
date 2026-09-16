@@ -3,7 +3,7 @@
 No importa `httpx` ni `psycopg`, no recibe un `Cliente` y `parsear` no hace
 ninguna llamada de red. Es una propiedad estructural comprobada, no una promesa
 (Global Constraint 3):
-`tests/test_parseo_concesiones.py::TestPurezaEstructural` importa el módulo en
+`tests/parseo/test_concesiones.py::TestPurezaEstructural` importa el módulo en
 un intérprete limpio y mira `sys.modules`. La sostienen las tres definiciones
 compartidas de `boe_agent.dominio` --`canonico` para los hashes, `mascara` para
 la máscara, `nif` para la extracción--, todas sin dependencias fuera de la

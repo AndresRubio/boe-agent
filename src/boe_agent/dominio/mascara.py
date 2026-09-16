@@ -4,7 +4,7 @@ de "posición inicial" frente a "en cualquier posición" en todo el proyecto.
 
 `fuentes/bdns.py`, `parseo/concesiones.py` y `db/concesiones_versionadas.py`
 importan de aquí en vez de escribir cada uno su copia, y
-`tests/test_mascara.py` comprueba por identidad de objeto que siguen siendo las
+`tests/dominio/test_mascara.py` comprueba por identidad de objeto que siguen siendo las
 mismas funciones. Las tres copias existieron, y el hueco entre ellas es el
 Critical C-1 de la unidad 4: la CHECK del esquema se ensanchó de `'*%'` (sólo
 prefijo) a `'%*%'` (cualquier posición) sin que el predicado de Python se
@@ -28,7 +28,7 @@ el hueco del Critical; no toca esa última línea de defensa.
 Sin dependencias fuera de la librería estándar, como todo `dominio/`: lo importa
 `parseo/concesiones.py`, que es un parser puro y no debe arrastrar
 `httpx`/`boe_agent.red.http` ni `psycopg`
-(`tests/test_parseo_concesiones.py::TestPurezaEstructural`).
+(`tests/parseo/test_concesiones.py::TestPurezaEstructural`).
 """
 
 #: El carácter con el que BDNS enmascara el nombre de una persona física

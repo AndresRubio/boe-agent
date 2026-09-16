@@ -3,6 +3,49 @@
 Carved out of `AGENTS.md`; the substance is unchanged. Gherkin design and
 rationale: [`2026-09-12-bdd-gherkin-design.md`](2026-09-12-bdd-gherkin-design.md).
 
+## Layout
+
+`tests/` is a package and mirrors the package it tests — `tests/<paquete>/test_<modulo>.py`
+for each `src/boe_agent/<paquete>/<modulo>.py` — plus four folders that mirror nothing,
+because their subject is not a module:
+
+| | |
+|---|---|
+| `tests/apoyo/` | what several test files share and must not be duplicated: `escaner_red`, `migracion_texto`, `servidor_concesiones` |
+| `tests/bdd/` | the Gherkin acceptance gates, with `features/` beside them |
+| `tests/guardas/` | checks over the whole tree rather than over a module |
+| `tests/fixtures/` | data captured from the real API, and the scripts that capture it |
+
+Two consequences worth knowing before adding a file:
+
+- **`__init__.py` everywhere** (except `fixtures/`), so a test module is imported by its
+  full dotted path. That is what lets `tests/bdd/test_proyeccion.py` and
+  `tests/comandos/test_proyeccion.py` both exist, and it is why a helper is imported as
+  `from tests.apoyo.escaner_red import ...` rather than as a top-level module that only
+  resolves because pytest put `tests/` on `sys.path`.
+- **A path derived from `__file__` is now two levels from the root**, not one
+  (`Path(__file__).resolve().parents[2]`). `tests/apoyo/migracion_texto.py` derives the
+  repo root this way, and three test modules derive `migraciones/` from it.
+
+### The migrations point at the old names, and cannot be corrected
+
+`0008_entidades.sql` cites `tests/test_l1.py`, `tests/test_nif.py`,
+`tests/test_mascara.py`, `tests/test_proyeccion.py`, `tests/test_l1_esquema.py`,
+`tests/test_bdd_unidad_4.py` and `tests/test_entidades_esquema.py` in its comments. Those
+files exist, under other names. **The comments cannot be updated**: a migration's checksum
+covers the whole file, comments included, so editing one raises `MigracionAlterada` — the
+runner working as designed. The map, once:
+
+| the migrations say | it is now |
+|---|---|
+| `tests/test_l0.py` | `tests/db/test_paginas_redactadas.py` |
+| `tests/test_l1.py` | `tests/db/test_concesiones_versionadas.py` |
+| `tests/test_l1_esquema.py` | `tests/db/test_concesiones_versionadas_esquema.py` |
+| `tests/test_entidades_esquema.py` | `tests/db/test_entidades_esquema.py` |
+| `tests/test_nif.py`, `tests/test_mascara.py` | `tests/dominio/` |
+| `tests/test_proyeccion.py` | `tests/comandos/test_proyeccion.py` |
+| `tests/test_bdd_unidad_4.py` | `tests/bdd/test_proyeccion.py` |
+
 ## Environment
 
 There is no linter or formatter configured.
@@ -28,12 +71,12 @@ anything else that talks to this database.
 
 ## Gherkin scenarios
 
-`tests/features/` holds pytest-bdd scenarios in two groups:
+`tests/bdd/features/` holds pytest-bdd scenarios in two groups:
 
 - `invariantes/` — the four cross-cutting design invariants; step definitions in
-  `tests/test_bdd_invariantes.py`.
+  `tests/bdd/test_invariantes.py`.
 - `unidades/` — per-unit acceptance gates: today `unidad-2-*.feature` (bound in
-  `tests/test_bdd_unidad_2.py`), `unidad-4-*.feature`, `unidad-5-*.feature` and
+  `tests/bdd/test_ingesta_de_un_dia.py`), `unidad-4-*.feature`, `unidad-5-*.feature` and
   `unidad-6-*.feature`, each bound in the module named for it.
 
 One step-definition module per group, named for it, so scenarios in the same

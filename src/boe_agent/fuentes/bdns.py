@@ -4,7 +4,7 @@ BDNS descarta en silencio los parámetros de consulta que no reconoce: una
 petición con un filtro mal escrito no falla, devuelve HTTP 200 con la tabla
 entera sin filtrar. Por eso los nombres de filtro de `contar_concesiones` se
 reenvían tal cual el llamante los pase — nunca se inventan aquí — y la
-prueba diferencial (`tests/test_filtros_diferenciales.py`) es el único
+prueba diferencial (`tests/fuentes/test_filtros_diferenciales.py`) es el único
 mecanismo que confirma que un filtro sigue filtrando.
 
 Ver docs/superpowers/specs/ingestion/02-api-bdns.md
@@ -182,7 +182,7 @@ class FiltroDeNifIgnorado(ErrorIngesta):
     una entidad. Lo único que lo delata es que cada fila trae su `beneficiario`
     y el NIF es su primer token.
 
-    `tests/test_filtros_diferenciales.py` mide esto una vez contra la API real
+    `tests/fuentes/test_filtros_diferenciales.py` mide esto una vez contra la API real
     con `-m red`; esta guarda lo mide en cada página de cada descarga, que es
     lo que hace confiable una fixtura capturada con `nifCif`."""
 

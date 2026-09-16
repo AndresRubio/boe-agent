@@ -4,7 +4,7 @@ desde L0 sin ninguna llamada de red"*.
 
 Ninguna función de este módulo recibe un `Cliente`, y el fichero **no importa
 `httpx` ni `boe_agent.red.http`**. No es una promesa de docstring:
-`tests/test_proyeccion.py::TestSinRedEstructural` lee las importaciones del
+`tests/comandos/test_proyeccion.py::TestSinRedEstructural` lee las importaciones del
 módulo con `ast.parse` sobre su fuente. La propiedad es estructural y **no
 transitiva**: importar este módulo carga `db.concesiones_versionadas` y
 `parseo.concesiones`, que

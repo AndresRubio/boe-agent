@@ -1,0 +1,340 @@
+"""`grandesbeneficiarios`: el agregado por (entidad, ejercicio) de BDNS,
+offline y con un servidor de mentira.
+
+Fichero aparte de `tests/fuentes/test_bdns.py` a propósito: mientras esto se
+escribía, otra tarea de la unidad 6 estaba reescribiendo `recorrer_dia` y
+sus tests. Dos ficheros no se pisan; uno sí.
+
+**Qué población hay detrás de las cifras de este fichero.** Las que
+aparecen como esperadas son del servidor de mentira de aquí, no de la
+fuente. Lo medido en vivo el 2026-09-13 (`_medido.md` §4) está en la
+prueba diferencial de `tests/fuentes/test_filtros_diferenciales.py`, que es donde
+tiene que estar: aquí no se afirma ninguna cifra de la API real, porque
+una cifra de una fuente que se mueve no es una aserción, es una fecha de
+caducidad.
+"""
+
+import json
+
+import httpx
+import pytest
+
+from boe_agent.fuentes.bdns import (
+    BASE,
+    CAMPOS_GRANDES_BENEFICIARIOS,
+    ENDPOINT_GRANDES_BENEFICIARIOS,
+    FiltroDeNifIgnorado,
+    PaginacionIncompleta,
+    VentanaVacia,
+    contar_grandes_beneficiarios,
+    recorrer_grandes_beneficiarios,
+    url_grandes_beneficiarios,
+)
+from boe_agent.red.http import Cliente
+
+#: Una población de mentira de nueve filas, tres entidades por tres
+#: ejercicios, con la forma exacta que la fuente publica: cuatro campos y
+#: el NIF como primer token de `beneficiario`. Los NIF son reales en su
+#: *forma* (CIF de organización) y los nombres son inventados: un fichero
+#: de test es persistencia igual que una fixtura.
+POBLACION = [
+    {
+        "idPersona": 1000 + i,
+        "ejercicio": ejercicio,
+        "beneficiario": f"{nif} ENTIDAD DE MENTIRA {i}",
+        "ayudaETotal": 1000.0 * (i + 1),
+    }
+    for i, (nif, ejercicio) in enumerate(
+        [
+            ("G11111111", 2024),
+            ("G11111111", 2025),
+            ("A22222222", 2024),
+            ("A22222222", 2025),
+            ("P33333333", 2025),
+            ("B44444444", 2025),
+            ("Q55555555", 2025),
+            ("F66666666", 2026),
+            ("E77777777", 2026),
+        ]
+    )
+]
+
+
+def _sobre(contenido: list[dict], total: int) -> bytes:
+    """El sobre paginado tal cual lo devuelve la fuente, con las doce
+    claves medidas. Sólo `content`, `totalElements` y `advertencia`
+    importan al código; las otras van porque un sobre recortado no
+    probaría que el lector se queda con lo que necesita."""
+    return json.dumps(
+        {
+            "advertencia": "Los datos ofrecidos están sometidos a correcciones",
+            "content": contenido,
+            "empty": not contenido,
+            "first": True,
+            "last": False,
+            "number": 0,
+            "numberOfElements": len(contenido),
+            "pageable": {},
+            "size": len(contenido),
+            "sort": {},
+            "totalElements": total,
+            "totalPages": 1,
+        }
+    ).encode("utf-8")
+
+
+def _servidor(paginas: list[list[dict]], total: int, pedidas: list | None = None):
+    """Devuelve `paginas[n]` para `page=n`, declarando siempre `total`."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        numero = int(request.url.params["page"])
+        if pedidas is not None:
+            pedidas.append((numero, int(request.url.params["pageSize"])))
+        contenido = paginas[numero] if numero < len(paginas) else []
+        return httpx.Response(
+            200, content=_sobre(contenido, total), headers={"content-type": "application/json"}
+        )
+
+    return handler
+
+
+def _cliente(handler) -> Cliente:
+    return Cliente(transport=httpx.MockTransport(handler), reintentos=1)
+
+
+def _recorrer(cliente, *, page_size=4, **filtros) -> tuple[list[dict], dict]:
+    recibidos: list[dict] = []
+    resumen = recorrer_grandes_beneficiarios(
+        cliente,
+        page_size=page_size,
+        al_recibir=recibidos.extend,
+        **filtros,
+    )
+    return recibidos, resumen
+
+
+class TestLaUrlYLosCampos:
+    def test_la_url_es_la_del_endpoint_agregado(self):
+        assert url_grandes_beneficiarios() == f"{BASE}{ENDPOINT_GRANDES_BENEFICIARIOS}"
+        assert ENDPOINT_GRANDES_BENEFICIARIOS == "grandesbeneficiarios/busqueda"
+
+    def test_los_campos_declarados_son_los_cuatro_medidos(self):
+        """Y **no** hay campo de NIF. Es la propiedad de la que depende
+        toda la conciliación: si algún día la fuente añadiera `nif`,
+        seguir extrayéndolo del primer token sería una decisión, no un
+        descuido, y esta constante es donde se vería."""
+        assert CAMPOS_GRANDES_BENEFICIARIOS == (
+            "ayudaETotal",
+            "beneficiario",
+            "ejercicio",
+            "idPersona",
+        )
+        assert not any(
+            "nif" in campo.lower() for campo in CAMPOS_GRANDES_BENEFICIARIOS
+        )
+
+
+class TestRecorrido:
+    def test_el_recorrido_completo_pide_cada_pagina_una_vez_y_en_orden(self):
+        pedidas: list = []
+        paginas = [POBLACION[0:4], POBLACION[4:8], POBLACION[8:9]]
+        with _cliente(_servidor(paginas, len(POBLACION), pedidas)) as c:
+            recibidos, resumen = _recorrer(c, page_size=4)
+
+        assert pedidas == [(0, 4), (1, 4), (2, 4)]
+        assert recibidos == POBLACION
+        assert resumen == {
+            "paginas": 3,
+            "recibidos": len(POBLACION),
+            "total_elements": len(POBLACION),
+        }
+
+    def test_los_filtros_viajan_tal_cual_junto_a_page_y_pagesize(self):
+        """No se inventan ni se traducen nombres de parámetro, igual que
+        en `contar_concesiones`: uno mal escrito no da error en esta API,
+        da la tabla entera sin filtrar."""
+        vistos: dict = {}
+
+        def handler(request):
+            vistos.update(dict(request.url.params))
+            return httpx.Response(
+                200,
+                content=_sobre(POBLACION[:1], 1),
+                headers={"content-type": "application/json"},
+            )
+
+        with _cliente(handler) as c:
+            _recorrer(c, page_size=7, nifCif="G11111111")
+
+        assert vistos["nifCif"] == "G11111111"
+        assert vistos["page"] == "0"
+        assert vistos["pageSize"] == "7"
+
+    def test_una_poblacion_declarada_vacia_se_rechaza(self):
+        """`totalElements: 0` con 200 es el gemelo natural del modo de
+        fallo que devuelve la tabla entera, y este endpoint no está
+        legítimamente vacío: son 148.916 filas.
+
+        La comprobación tiene que estar **antes** que la de
+        `recibidos >= total`, o con total 0 esa condición se cumple en la
+        primera vuelta y el recorrido devuelve un resumen de ceros con
+        aspecto sano. Es literalmente lo que le pasó a `recorrer_dia`
+        antes de `VentanaVacia`."""
+        with _cliente(_servidor([[]], 0)) as c:
+            with pytest.raises(VentanaVacia):
+                _recorrer(c)
+
+    def test_un_total_que_cambia_a_mitad_del_recorrido_aborta(self):
+        """La suma dejaría de significar nada: compararía el recorrido de
+        un estado contra el tamaño de otro."""
+        paginas = [POBLACION[0:4], POBLACION[4:8]]
+
+        def handler(request):
+            numero = int(request.url.params["page"])
+            total = 9 if numero == 0 else 8
+            contenido = paginas[numero] if numero < len(paginas) else []
+            return httpx.Response(
+                200,
+                content=_sobre(contenido, total),
+                headers={"content-type": "application/json"},
+            )
+
+        with _cliente(handler) as c:
+            with pytest.raises(PaginacionIncompleta) as exc:
+                _recorrer(c)
+        assert "8" in str(exc.value) and "9" in str(exc.value)
+
+    def test_la_misma_pagina_una_y_otra_vez_no_pasa_por_recorrido_completo(self):
+        """**El test que más importa de este fichero.** Es la forma que
+        toma un `page` descartado en silencio: el servidor devuelve tres
+        veces la página 0, la suma de longitudes da exactamente
+        `totalElements` y un recorrido que sólo mire la suma declara el
+        agregado completo **con dos tercios sin ver**.
+
+        La huella de página es `(idPersona, ejercicio)` de su primer
+        registro, no `id`: este endpoint no trae `id`, y ese par es la
+        clave natural medida como única (32.934 filas y 32.934
+        `idPersona` para 2025, `_medido.md` §4.2)."""
+        pagina_0 = POBLACION[0:3]
+
+        def handler(request):
+            return httpx.Response(
+                200,
+                content=_sobre(pagina_0, 9),
+                headers={"content-type": "application/json"},
+            )
+
+        with _cliente(handler) as c:
+            with pytest.raises(PaginacionIncompleta) as exc:
+                _recorrer(c, page_size=3)
+        assert "misma" in str(exc.value).lower() or "repet" in str(exc.value).lower()
+
+    def test_una_pagina_vacia_faltando_registros_aborta(self):
+        """No puede ser la señal de parada: daría el agregado por
+        completo con menos filas de las que el sobre declara."""
+        with _cliente(_servidor([POBLACION[0:4], []], 9)) as c:
+            with pytest.raises(PaginacionIncompleta) as exc:
+                _recorrer(c)
+        assert "vacía" in str(exc.value)
+
+    def test_recibir_mas_de_lo_declarado_tambien_aborta(self):
+        """**La rama que la primera versión de este fichero no tocaba.**
+        La comprobación final es `recibidos != total`, no `<`, y el bucle
+        sale en cuanto `recibidos >= total`: por tanto la única forma de
+        llegar a ella es que una página traiga **más** filas de las que el
+        sobre declara. Sin este test, quitar la comprobación entera no
+        ponía nada en rojo -- lo cazó la ronda de mutación, que es la cara
+        4 del defecto de la casa: una rama a la que no llega población lo
+        pasa todo sin existir.
+
+        Y no es teórica: `pageSize` es una petición, no un contrato, y un
+        servidor que devolviera la tabla entera ignorando `pageSize`
+        entregaría exactamente esto."""
+        with _cliente(_servidor([POBLACION], 5)) as c:
+            with pytest.raises(PaginacionIncompleta) as exc:
+                _recorrer(c, page_size=5)
+        assert "9" in str(exc.value) and "5" in str(exc.value)
+
+    def test_recibir_menos_de_lo_declarado_aborta(self):
+        """La última página llega corta y el servidor deja de dar páginas:
+        `recibidos != total` al terminar."""
+
+        def handler(request):
+            numero = int(request.url.params["page"])
+            contenido = POBLACION[0:4] if numero == 0 else POBLACION[4:6]
+            # Declara 9 pero sólo hay 6 que dar, y la segunda página ya es
+            # corta, así que el bucle sale por `len(contenido) < page_size`
+            # si alguien decidiera parar por ahí.
+            return httpx.Response(
+                200,
+                content=_sobre(contenido, 9),
+                headers={"content-type": "application/json"},
+            )
+
+        with _cliente(handler) as c:
+            with pytest.raises(PaginacionIncompleta):
+                _recorrer(c, page_size=4)
+
+
+class TestElNifPedidoSeVerificaEnCadaFila:
+    """La versión en tiempo de ejecución de «nada es un filtro hasta que
+    una prueba diferencial lo demuestre». La prueba diferencial corre en
+    `-m red`; esto corre en cada página de cada descarga, que es lo que
+    hace confiable una fixtura capturada con `nifCif`."""
+
+    def test_una_fila_con_otro_nif_aborta_el_recorrido(self):
+        ajena = dict(POBLACION[2])  # A22222222, no G11111111
+        with _cliente(_servidor([[POBLACION[0], ajena]], 2)) as c:
+            with pytest.raises(FiltroDeNifIgnorado) as exc:
+                _recorrer(c, nifCif="G11111111")
+        assert "G11111111" in str(exc.value)
+
+    def test_con_el_nif_pedido_en_todas_las_filas_el_recorrido_pasa(self):
+        """Control positivo: la guarda de arriba tiene que poder no
+        dispararse, o estaría prohibiendo el caso bueno."""
+        filas = [POBLACION[0], POBLACION[1]]
+        with _cliente(_servidor([filas], 2)) as c:
+            recibidos, _ = _recorrer(c, nifCif="G11111111")
+        assert recibidos == filas
+
+    def test_sin_nifcif_no_se_exige_ningun_nif(self):
+        """Sin el parámetro no hay nada que verificar, y el recorrido
+        completo del endpoint trae 1.215 filas cuyo primer token no es un
+        NIF español (`_medido.md` §4.3). Exigirlo siempre haría
+        imposible el recorrido completo."""
+        with _cliente(_servidor([POBLACION[0:4], POBLACION[4:8], POBLACION[8:9]], 9)) as c:
+            recibidos, _ = _recorrer(c, page_size=4)
+        assert len(recibidos) == 9
+
+
+class TestContar:
+    def test_cuenta_con_pagesize_1_y_devuelve_total_elements(self):
+        vistos: dict = {}
+
+        def handler(request):
+            vistos.update(dict(request.url.params))
+            return httpx.Response(
+                200,
+                content=_sobre([POBLACION[0]], 148916),
+                headers={"content-type": "application/json"},
+            )
+
+        with _cliente(handler) as c:
+            assert contar_grandes_beneficiarios(c, nifCif="G11111111") == 148916
+        assert vistos["pageSize"] == "1"
+        assert vistos["nifCif"] == "G11111111"
+
+    def test_un_cero_es_un_resultado_legitimo_al_contar(self):
+        """A diferencia del recorrido. Es la asimetría que hace posible la
+        prueba diferencial: `nifCif=ZZZZZZZZZ` tiene que poder devolver 0
+        sin lanzar, porque ese 0 **es** la evidencia."""
+
+        def handler(request):
+            return httpx.Response(
+                200,
+                content=_sobre([], 0),
+                headers={"content-type": "application/json"},
+            )
+
+        with _cliente(handler) as c:
+            assert contar_grandes_beneficiarios(c, nifCif="ZZZZZZZZZ") == 0

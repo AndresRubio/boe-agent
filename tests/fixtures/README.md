@@ -111,13 +111,13 @@ después que ninguna cadena enmascarada real sobrevive en el fichero.
 
 **Y hay más sitios que actualizar de los que esta lista solía decir.** El
 309 de esta fixtura está cableado en **al menos seis**:
-`tests/servidor_concesiones.py` (`PERSONAS_FISICAS`, y `ORGANIZACIONES =
-291`), `tests/test_bdd_unidad_4.py` (`REGISTROS_DEL_DIA = 291`),
+`tests/apoyo/servidor_concesiones.py` (`PERSONAS_FISICAS`, y `ORGANIZACIONES =
+291`), `tests/bdd/test_proyeccion.py` (`REGISTROS_DEL_DIA = 291`),
 `tests/fixtures/test_poblaciones.py`
 (`test_la_guarda_detecta_la_fixture_vieja`, que usa esos 309 como columna
 de control de que la guarda detecta lo que dice detectar),
-`tests/test_parseo_concesiones.py:325` (`assert len(personas) == 309`) y
-`tests/test_entidades_esquema.py:1371`. Desenmascarar un
+`tests/parseo/test_concesiones.py:325` (`assert len(personas) == 309`) y
+`tests/db/test_entidades_esquema.py:1371`. Desenmascarar un
 solo registro pone en rojo unos 40 tests repartidos por siete ficheros.
 Quitar una de las copias no se nota, porque las demás siguen
 sosteniendo la constante en silencio.
@@ -126,8 +126,8 @@ sosteniendo la constante en silencio.
 > **«cuatro sitios»** y **«las otras tres»**. La cuenta ya se había
 > revisado una vez en esta rama — de ahí el «hay un sitio más que
 > actualizar del que esta lista solía decir» con que abría — y **aun así
-> quedó corta**: faltaba `tests/test_parseo_concesiones.py:325`, que ya
-> existía en `fba2a32`, y `tests/test_entidades_esquema.py:1371`, que
+> quedó corta**: faltaba `tests/parseo/test_concesiones.py:325`, que ya
+> existía en `fba2a32`, y `tests/db/test_entidades_esquema.py:1371`, que
 > **esta rama añadió**. Por eso ahora dice «al menos seis» y no un número
 > cerrado: la cuenta exacta es justo lo que se ha equivocado dos veces.
 
@@ -323,7 +323,7 @@ los dos**: `capturar_unidad_5.py` la aplica antes de escribir y
 `test_poblaciones.py` sobre lo que quedó escrito. Dos copias se
 comportarían igual hasta el día exacto en que divergieran, que es el día en
 que se comitea a una persona; `TestUnaSolaGuarda` lo fija con un test de
-identidad de objeto (`is`), como `tests/test_mascara.py` hace con el suyo.
+identidad de objeto (`is`), como `tests/dominio/test_mascara.py` hace con el suyo.
 
 Tres cortes, cualquiera de los cuales **aborta la escritura entera**:
 
@@ -368,7 +368,7 @@ Tres cortes, cualquiera de los cuales **aborta la escritura entera**:
    desde la ronda de arreglo 1 de la tarea 1**:
    `nif.py` es `DNI.match(nif) or NIE.match(nif) or K.match(nif) or
    L.match(nif) or M.match(nif)`, fijado por
-   `tests/test_nif.py::TestTieneFormaDePersonaFisica::test_dni_nie_k_l_m_son_forma_de_persona_fisica_cif_no`.
+   `tests/dominio/test_nif.py::TestTieneFormaDePersonaFisica::test_dni_nie_k_l_m_son_forma_de_persona_fisica_cif_no`.
 
    **La absorción no fue completa, y lo que queda es deliberado.** El hueco
    residual es más estrecho que el que este README describía: un K/L/M con
@@ -629,7 +629,7 @@ cero de la fuente:**
   viven las personas físicas extranjeras que BDNS publica sin máscara; la
   decisión O1 del propietario las conserva **en la base de datos, nunca
   en el repositorio**. Ese cubo se ejercita con filas **fabricadas dentro
-  de `tests/test_conciliacion.py`**, que no es una fixtura: sus
+  de `tests/comandos/test_conciliacion.py`**, que no es una fixtura: sus
   `idPersona`, sus identificadores y sus nombres son inventados de cabo a
   rabo.
 - **Ninguna fila enmascarada**, y no por falta de población: hay al menos
@@ -643,7 +643,7 @@ cero de la fuente:**
 `TODAS`, en ese fichero, es una lista fija y no un `glob`, y cada uno de
 sus ficheros declara `reconstruible_con = capturar_unidad_5.py`, que aquí
 sería falso. El fichero nuevo pasa los tres cortes en
-`tests/test_conciliacion.py::TestLaGuardaSobreLaFixturaNueva`, con la
+`tests/comandos/test_conciliacion.py::TestLaGuardaSobreLaFixturaNueva`, con la
 **misma función**, no una copia.
 
 **Sobre `nifCif` en este endpoint.** La unidad 5 dejó explícitamente sin
@@ -652,6 +652,6 @@ probar si `nifCif` filtra en `grandesbeneficiarios`. Probado el
 → 5, `nifCif=ZZZZZZZZZ` → **0**, `ZZZnifCif=Q2866001G` → **148.916**, la
 tabla entera. Y `ejercicio` **no** filtra: `2025`, `1999` y `ZZZbogus=1`
 devuelven las 148.916. Lo vigila en vivo
-`tests/test_filtros_diferenciales.py::test_los_filtros_de_grandesbeneficiarios_hacen_lo_que_parece_que_hacen`,
+`tests/fuentes/test_filtros_diferenciales.py::test_los_filtros_de_grandesbeneficiarios_hacen_lo_que_parece_que_hacen`,
 y en cada descarga lo vigila `bdns._verificar_nif`, que exige el NIF
 pedido como primer token de **toda** fila recibida.

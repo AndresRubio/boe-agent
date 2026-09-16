@@ -34,7 +34,7 @@ la fuente.
 Lo que se comitea, entonces, es **lo verbatim que no necesita fabricarse
 nada**: las filas de cuatro organizaciones grandes, traídas una a una con
 `nifCif` (probado diferencialmente como filtro, `_medido.md` §4.1 y
-`tests/test_filtros_diferenciales.py`). Cero registros fabricados, cero
+`tests/fuentes/test_filtros_diferenciales.py`). Cero registros fabricados, cero
 sospechas de la guarda.
 
 **Lo que esta fixtura NO puede contener, dicho para que no se confunda con
@@ -44,7 +44,7 @@ un cero de la fuente:**
   es donde viven las personas físicas extranjeras que BDNS publica sin
   máscara; la decisión O1 del propietario las conserva **en la base de
   datos, nunca en el repositorio**. El cubo se ejercita con filas
-  fabricadas dentro de `tests/test_conciliacion.py`, que no es una
+  fabricadas dentro de `tests/comandos/test_conciliacion.py`, que no es una
   fixtura y no persiste a nadie.
 - **Ninguna fila enmascarada**, y no por falta de población: hay al menos
   una en las primeras 1.000 filas del agregado. El corte 1 de la guarda

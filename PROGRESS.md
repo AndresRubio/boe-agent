@@ -37,7 +37,7 @@ pytest-bdd scenarios for the four design invariants (§10b).
 Migrations: `0001_migracion.sql` (8 lines), `0002_taxonomias.sql` (127), `0003_coherencia_temporal.sql` (51).
 
 Fixtures: all 8 taxonomies captured under `tests/fixtures/`, so the default suite
-runs offline. One live-API test, `tests/test_filtros_diferenciales.py`, is held
+runs offline. One live-API test, `tests/fuentes/test_filtros_diferenciales.py`, is held
 behind `-m red` and is the single test that touches the network.
 
 ### Unit 1 done-criteria — met
@@ -171,7 +171,7 @@ corroborates the spec's independently measured 48.7% for an ordinary day.
 
 > **A second instance, 2026-09-12: 2025-07-15 moved too.** The differential
 > tests' anchor day — picked in
-> `tests/features/invariantes/nada-filtra-hasta-probarlo.feature` as one
+> `tests/bdd/features/invariantes/nada-filtra-hasta-probarlo.feature` as one
 > "already settled and clear of late-publication truncation" — measured
 > **26,144** today against the 26,143 in the table: one record added to a day
 > **fourteen months old**. The size is negligible (0.004%, far under the 5%
@@ -292,7 +292,7 @@ holds `actuales`, so the guard is free. Full reasoning and the per-table floors 
 [the BDD design doc](docs/superpowers/specs/2026-09-12-bdd-gherkin-design.md).
 
 **D2 — The only CI gate is built to fail. FIXED 2026-09-12** — see §9c.
-[`tests/test_filtros_diferenciales.py:40`](tests/test_filtros_diferenciales.py) runs
+[`tests/fuentes/test_filtros_diferenciales.py:40`](tests/fuentes/test_filtros_diferenciales.py) runs
 year-scoped filtered counts at `timeout=60.0`. The project's own measurements say that
 cannot work: `04-sync.md:63` and `08-measurements.md:133` both record `finalidad=15`
 over full-year 2025 **failing five attempts at a 300-second timeout**, and `04-sync.md:63`
@@ -303,7 +303,7 @@ and then nothing detects it. Fix: scope the differential test to a day.
 **D3 — `regiones` hierarchy has no runtime check. FIXED 2026-09-12** (spec and code) — see §9c.
 `storage/04-taxonomias.md` used to claim "the hierarchy is checked in the loader instead".
 It is not — `cargar` writes `id_padre` and never reads it. The check exists only at
-`tests/test_taxonomias.py:256-257`, which is exactly what `0002_taxonomias.sql:113-114`
+`tests/db/test_taxonomias.py:256-257`, which is exactly what `0002_taxonomias.sql:113-114`
 says. **So the SQL comment is right and the spec is wrong.** *(The auditor reported the
 check as absent; it exists, but only as a test assertion over fixture data, which does
 not protect production.)* Tombstoning a parent while its children survive orphans a live
@@ -983,13 +983,13 @@ opposite sides.
 ### The acceptance gate, in Gherkin (2026-09-12)
 
 The BDD first cut was scoped to the four cross-cutting invariants
-(`tests/features/invariantes/`), correctly for its moment: it was written while
+(`tests/bdd/features/invariantes/`), correctly for its moment: it was written while
 this unit was still landing. With the unit finished, three of its guards were
 invariant-shaped and had no scenario watching them — and the fourth of that kind,
 invariant 4 at window grain, is what fix round 3 above found hiding a Critical.
 
-`tests/features/unidades/unidad-2-*.feature` closes the rest, 17 scenarios bound
-in `tests/test_bdd_unidad_2.py`:
+`tests/bdd/features/unidades/unidad-2-*.feature` closes the rest, 17 scenarios bound
+in `tests/bdd/test_ingesta_de_un_dia.py`:
 
 | feature | pins | needs |
 |---|---|---|
@@ -1423,7 +1423,7 @@ this unit cares about is the *absence* of a client, not a real request.
 ### Acceptance criteria, verified in Gherkin
 
 `docs/superpowers/specs/ingestion/IMPLEMENTATION-ORDER.md` §4, both clauses,
-demonstrated by `uv run pytest tests/test_bdd_unidad_4.py -q` (**19**
+demonstrated by `uv run pytest tests/bdd/test_proyeccion.py -q` (**19**
 scenarios, up from 16 at this task's own close — the acceptance-gate round of
 the branch-wide review below found and closed three Critical and three Major
 gaps between what these scenarios said and what they watched), each
@@ -1703,7 +1703,7 @@ it — and breaks in the two directions described above.
   record still broken in both.
 - **The import scanner, matched by first *and* last segment now, not last
   alone** (`_nombres_de_red_importados`, a copy each in
-  `tests/test_bdd_unidad_4.py` and `tests/test_proyeccion.py` — **it lives
+  `tests/bdd/test_proyeccion.py` and `tests/comandos/test_proyeccion.py` — **it lives
   only in the tests**, never in `src/`; see the next bullet for what actually
   watches `proyeccion.py` itself). The first version compared full dotted
   names and let `from boe_agent.red import http` through (task 5's review, C-2);
@@ -1740,7 +1740,7 @@ it — and breaks in the two directions described above.
   — this exact defect, in three different shapes, inside this one unit alone;
   see the tally below.
 - **The CI guard against aggregating `importe`**
-  (`tests/test_importe_no_se_agrega.py`, built ahead of `concesiones_versionadas.py` on purpose, so
+  (`tests/guardas/test_importe_no_se_agrega.py`, built ahead of `concesiones_versionadas.py` on purpose, so
   the guard existed before the code it watches) — `02-importes.md`'s own
   named requirement. `importe` sits next to `ayuda_equivalente` looking just
   as authoritative, and for GARANTÍA instruments summing it overstates public
@@ -2050,7 +2050,7 @@ task's review could only ever see its own file.
   it is checked and wrong an hour later once the code it describes moves.
 
 The two fix rounds this review produced were built in parallel, on disjoint
-files (`tests/features/**`/`test_bdd_unidad_4.py` for acceptance;
+files (`tests/bdd/features/**`/`test_bdd_unidad_4.py` for acceptance;
 `src/boe_agent/{db/l1,proyeccion}.py`/`test_l1.py`/`test_proyeccion.py` for
 seams), and merged without conflict — composing cleanly cost real care, since
 each round changed behaviour the other round's tests depended on. This
@@ -2243,7 +2243,7 @@ gave teeth to the path from the guard to the operator, to **1,574**. `-m red` st
 - **Range completeness** — `barrido.completitud_del_rango` and a read-only
   `--completitud` mode, so "365 days complete" is checkable rather than asserted.
 - **Mega-day resumption** with no new schema, and **pacing in `http.Cliente`**.
-- **27 Gherkin scenarios** (`tests/features/unidades/unidad-6-*.feature`).
+- **27 Gherkin scenarios** (`tests/bdd/features/unidades/unidad-6-*.feature`).
 
 ### The criterion was wrong, and measuring is what found it
 
@@ -2653,7 +2653,7 @@ notes may stay ignored; **the decisions may not.** New citations go here.
 of the NIF (`src/boe_agent/nif.py`), the projection that maintains the dimension
 from current L1 (`src/boe_agent/db/entidades.py`), three captured populations
 under `tests/fixtures/`, and 24 Gherkin acceptance scenarios
-(`tests/features/unidades/unidad-5-*.feature`, bound in `tests/test_bdd_unidad_5.py`).
+(`tests/bdd/features/unidades/unidad-5-*.feature`, bound in `tests/bdd/test_entidades.py`).
 
 Suite went **895 → 1358 passed**, 8 deselected, 1 xfailed; `-m red` stays at 8.
 *(1327 was an intermediate reading, corrected 2026-09-13 against a full run on
@@ -2838,7 +2838,7 @@ and ICU `es-ES`: SQL's `ORDER BY` gives two answers, `nombre_preferido` gives on
     in a comment; two more copies were then pasted the same way. So every fix made
     the duplication worse while **leaving the weak original exactly where §13 points
     when it records #21** — the defect stayed open in the one file the record names.
-    Now one definition in `tests/escaner_red.py`, imported by all four, pinned by
+    Now one definition in `tests/apoyo/escaner_red.py`, imported by all four, pinned by
     `is`-identity against every importer.
 36. **`AGENTS.md` kept the absolute this unit had just measured false.** Every
     sibling document was amended; the file every agent reads first was not. The

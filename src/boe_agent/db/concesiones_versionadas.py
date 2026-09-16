@@ -407,7 +407,7 @@ _NUL = "\x00"
 #: `fuentes.bdns::es_persona_fisica` (el filtro de alcance) y
 #: `parseo.concesiones` (la clasificación de `valor_fuera_de_rango`) --
 #: importan `MASCARA`/`es_mascara_inicial`/`contiene_mascara` de
-#: `boe_agent.dominio.mascara`, la única definición. `tests/test_mascara.py`
+#: `boe_agent.dominio.mascara`, la única definición. `tests/dominio/test_mascara.py`
 #: comprueba que las tres importaciones son literalmente las mismas
 #: funciones (identidad de objeto), y que el patrón `%*%` de las cuatro
 #: CHECK de arriba sigue coincidiendo con `MASCARA` leyendo el texto de
@@ -1088,7 +1088,7 @@ def guardar_concesiones(
     **También es obligatorio**, por el mismo motivo que `cuarentenar`. No lo fue
     al principio, y la razón que se dio entonces --que un llamante que ya trae
     `Concesion` hechas "no tiene nada que pasar"-- era una racionalización de una
-    restricción de alcance, no una decisión libre: `tests/test_bdd_unidad_4.py`
+    restricción de alcance, no una decisión libre: `tests/bdd/test_proyeccion.py`
     llama a esta función directamente y estaba fuera de alcance, así que un
     parámetro obligatorio lo habría puesto en rojo. Queda dicho en vez de
     disimulado.

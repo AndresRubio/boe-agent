@@ -11,7 +11,7 @@ que no es una derivada de esa spec.
 Hasta la unidad 5 esta lógica vivía sólo en `parseo/concesiones.py`. Se
 consolidó aquí **antes** de que naciera la segunda copia, que es el precio que
 este proyecto ya pagó una vez con `dominio/mascara.py` (ver su docstring);
-`tests/test_nif.py` lo ata con un test de identidad de objeto.
+`tests/dominio/test_nif.py` lo ata con un test de identidad de objeto.
 
 **Qué NO decide este módulo**: ni excepción, ni cuarentena, ni base de datos, ni
 qué hacer con un NIF que tiene forma de persona física -- hoy, contarlo y
@@ -40,7 +40,7 @@ import re
 #:
 #: Los tres literales se comparan carácter a carácter contra esa CHECK de
 #: `migraciones/0008_entidades.sql`
-#: (`tests/test_nif.py::TestElPatronDeLaMigracionNoSeMueveSinElCodigo`), así que
+#: (`tests/dominio/test_nif.py::TestElPatronDeLaMigracionNoSeMueveSinElCodigo`), así que
 #: tocar uno obliga a tocar el otro en el mismo commit.
 DNI = re.compile(r"^[0-9]{8}[A-Z]\Z")
 NIE = re.compile(r"^[XYZ][0-9]{7}[A-Z]\Z")
@@ -116,9 +116,9 @@ M = re.compile(r"^M[0-9A-Z]{7}[A-Z]\Z")
 #:
 #: La copia de SQL no puede desaparecer (una columna generada no puede llamar a
 #: Python), así que se ata con **un test de texto** contra la migración:
-#: `tests/test_nif.py::TestElPatronDeLaMigracionNoSeMueveSinElCodigo::
+#: `tests/dominio/test_nif.py::TestElPatronDeLaMigracionNoSeMueveSinElCodigo::
 #: test_las_diecisiete_letras_de_la_orden_se_escriben_una_sola_vez`
-#: (`tests/test_nif.py:504`). Tiene que ser de texto y no de comportamiento
+#: (`tests/dominio/test_nif.py:504`). Tiene que ser de texto y no de comportamiento
 #: porque *un test de comportamiento no puede detectar una duplicación*: dos
 #: copias se comportan igual hasta el día en que divergen -- y aquí ese día ya
 #: había llegado.

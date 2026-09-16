@@ -39,7 +39,7 @@ wherever `forma_juridica` is non-NULL, and diverge on exactly the natural-person
 `NULL`. `false` is deliberate and is the stronger claim — a natural person **is not** a
 temporary business union, and that is knowledge, not absence of evidence. `NULL` is reserved
 for `nif IS NULL`, so that `es_ute IS NULL` if and only if `nif IS NULL` and the UTE rate
-keeps a recoverable denominator. `tests/test_entidades_esquema.py::TestEsUteYFormaJuridicaDivergenYSeSabeDonde`
+keeps a recoverable denominator. `tests/db/test_entidades_esquema.py::TestEsUteYFormaJuridicaDivergenYSeSabeDonde`
 pins the divergence to exactly that population, so it cannot grow in silence.
 
 ## `retraso_publicacion`

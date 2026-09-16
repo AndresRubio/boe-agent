@@ -1,12 +1,12 @@
 # BDD with Gherkin to validate the specs
 
 Design agreed 2026-09-12. Status: approved; first cut implemented 2026-09-12 —
-the four invariants below exist as `tests/features/invariantes/*.feature` and
-`tests/test_bdd_invariantes.py`, 23 scenarios, verified by adversarial mutation
+the four invariants below exist as `tests/bdd/features/invariantes/*.feature` and
+`tests/bdd/test_invariantes.py`, 23 scenarios, verified by adversarial mutation
 testing (22 of 23 genuinely falsifiable as of the second review round; the one
 gap found — a step that measured a live-row *count* instead of *which* ids were
 live — is fixed). Unit 2's acceptance gate followed on the same day —
-`tests/features/unidades/unidad-2-*.feature` and `tests/test_bdd_unidad_2.py`,
+`tests/bdd/features/unidades/unidad-2-*.feature` and `tests/bdd/test_ingesta_de_un_dia.py`,
 17 scenarios (16 offline, 1 `@red`), every one of them observed failing under a
 mutation of the behaviour it pins. Unit 1 has no feature file yet.
 
@@ -220,7 +220,7 @@ at window grain — turned out to hide a Critical (`recorrer_dia` accepted
 `vacio-sospechoso-es-error.feature`, where the invariant lives. The rest are here.
 
 The selection rule used, since "everything unit 2 does" would be a second copy of
-`tests/test_l0.py`: a unit-2 behaviour earns a scenario when losing it would
+`tests/db/test_paginas_redactadas.py`: a unit-2 behaviour earns a scenario when losing it would
 violate a property the whole project rests on, not merely break this unit. Four
 qualified, and every one of them is a place where this project's signature
 failure — a guard satisfied while the property it protects is violated — has
@@ -384,7 +384,7 @@ Write one throwaway feature with two scenarios — one `@red`, one needing the `
 fixture — and confirm that pytest-bdd honours the existing markers, the `addopts`
 exclusion and the testcontainers fixture. Decision 4 rests on this and it is untested.
 
-**Done 2026-09-12, result: holds.** A throwaway `tests/features/_spike/spike.feature`
+**Done 2026-09-12, result: holds.** A throwaway `tests/bdd/features/_spike/spike.feature`
 with one `@red` scenario (a live call to BDNS `finalidades`) and one `@db` scenario
 (a query against `conexion_bd`) was bound in a throwaway `tests/test_bdd_spike.py` and
 run three ways, alone and combined with the full existing suite:
@@ -395,7 +395,7 @@ run three ways, alone and combined with the full existing suite:
   21 `finalidades` records back — not a mock);
 - the `@db` scenario received a real `psycopg` connection from the session-scoped
   `dsn_contenedor`/`conexion_bd` fixtures and ran `SELECT 1` against it successfully;
-  running it alongside `tests/test_taxonomias.py` in the same session did not start a
+  running it alongside `tests/db/test_taxonomias.py` in the same session did not start a
   second container.
 
 `pytest-bdd` applies each Gherkin tag as `pytest.mark.<tag>` automatically
