@@ -1686,6 +1686,41 @@ class TestElFondoDeRed:
         assert _version_por_id(conn) == antes
         assert len(_filas(conn)) == 3
 
+    def test_cada_superviviente_de_la_red_cuenta_con_SU_estado(self, conn):
+        """El contador del camino lento, con dos estados a la vez.
+
+        `_escribir_fila_a_fila` hace `contadores[_CONTADOR[entrada.estado]]
+        += 1`, y hasta aquí ningún test podía distinguir eso de un
+        `ESTADO_NUEVA` fijo: los lotes que recorren la red o son todos
+        nuevos, o su única `corregida` es justo la fila que la red aparta.
+        Aquí sobrevive una `corregida` al lado de una `sin_cambios` y de la
+        que cae, así que los tres números dicen cosas distintas."""
+        registros = _organizaciones(3)
+        _guardar(conn, _parsear(registros))
+        conn.commit()
+
+        # Las DOS que se tocan tienen que ser `corregida` de verdad --crudo
+        # distinto, luego `content_hash` distinto--. Con `_replace` a secas
+        # los dos hashes coincidirían, la fila saldría `sin_cambios`, no se
+        # insertaría y no habría red que recorrer: es el mismo tropiezo que
+        # documenta `test_una_corregida_que_la_red_aparta...`, y lo volví a
+        # dar aquí.
+        crudos = _organizaciones(3)
+        for i in (0, 2):
+            crudos[i]["importe"] = 77.0
+            crudos[i]["ayudaEquivalente"] = 77.0
+        segunda = _parsear(crudos)
+        segunda[2] = self._con_importe_enorme(segunda[2])  # la que tumba el lote
+
+        reparto = _guardar(conn, segunda)
+        conn.commit()
+
+        assert len(reparto["rechazos"]) == 1
+        assert reparto["corregidas"] == 1
+        assert reparto["sin_cambios"] == 1
+        assert reparto["nuevas"] == 0
+        assert reparto["lapidas"] == 0
+
     def test_el_camino_rapido_no_reinserta_fila_a_fila(self, conn, monkeypatch):
         """La red es un camino lento que sólo se recorre cuando salta un
         `DataError`. Sin esta comprobación, reinsertar siempre fila a fila
@@ -2040,7 +2075,12 @@ class TestElOrdenDeLasGuardasDeLote:
     ponga rojo.
 
     **Mutación obligatoria**: intercambiar dos guardas -> el test que las
-    enfrenta, en rojo."""
+    enfrenta, en rojo.
+
+    Son tres parejas adyacentes y hacen falta las tres: la revisión de
+    2026-09-17 señaló que las dos primeras estaban y la tercera --el espejo
+    contra `source_url`-- no, así que ese intercambio concreto seguía siendo
+    invisible."""
 
     def test_una_ajena_se_diagnostica_antes_que_un_id_repetido(self, conn):
         (propia, otra) = _parsear(_organizaciones(2))
@@ -2072,6 +2112,33 @@ class TestElOrdenDeLasGuardasDeLote:
         conn.commit()  # sin rollback: revisión, N-1
 
         assert recolector.recibidos == []
+        assert _filas(conn) == []
+
+    def test_el_espejo_se_diagnostica_antes_que_un_source_url_que_falta(self, conn):
+        """La tercera pareja, y la que menos se nota si se invierte.
+
+        Las dos salidas rechazan el lote entero y ninguna escribe, así que
+        la Global Constraint 1 aguanta en los dos órdenes. Lo que cambia es
+        el diagnóstico: con el espejo detrás, un lote que trae una persona
+        física **y** un `source_url` que falta vuelve como `ValueError` --un
+        error de uso de la API interna-- en vez de como `PersonaFisicaEnL1`,
+        que es el invariante más duro del proyecto. Degradar en silencio la
+        etiqueta del peor hallazgo es justo lo que esta clase existe para
+        impedir."""
+        (concesion,) = _parsear(_organizaciones(1))
+        enmascarada = concesion._replace(beneficiario_raw=PERSONA_ENMASCARADA)
+
+        with pytest.raises(PersonaFisicaEnL1):
+            guardar_concesiones(
+                conn,
+                ventana=VENTANA,
+                concesiones=[enmascarada],
+                source_url_por_id={},  # el otro defecto del mismo lote
+                cuarentenar=Recolector(),
+                ids_cuarentenados=(),
+            )
+        conn.commit()  # sin rollback: revisión, N-1
+
         assert _filas(conn) == []
 
 

@@ -1728,6 +1728,13 @@ class TestUnHundimientoDeUnaSolaEntidadNoEsInvisible:
         assert (peor.numerador, peor.denominador) == (1, 10)
         assert "B55555555" in peor.poblacion
         assert "B55555555" in " ".join(str(a.message) for a in avisos)
+        # **Dónde dice el aviso que pasó**, no sólo qué dice. `stacklevel`
+        # se subió a 3 al sacar el `warn` a `_avisar_de_hundidas`, y nada
+        # lo sostenía: el siguiente reparto que añada un marco haría que el
+        # aviso culpase a `entidades.py` en vez de a quien lo llamó, con
+        # este `pytest.warns` igual de verde. `pruebas.md`: se muta la
+        # frase que lee el operador, no sólo el número que lleva dentro.
+        assert avisos[0].filename == __file__
 
     def test_la_guarda_global_no_podia_verlo(self, cruz_roja):
         """El control que hace falsificable al anterior: la pérdida es tan

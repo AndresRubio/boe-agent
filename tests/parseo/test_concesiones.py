@@ -1143,9 +1143,13 @@ class TestElPrimerDefectoGana:
         resultado = parsear(registro, instrumentos=_instrumentos())
 
         assert isinstance(resultado, RegistroEnCuarentena)
-        assert (resultado.invariante, resultado.detalle.split("=")[0]) == (
-            invariante, detalle.split("=")[0]
-        )
+        # `startswith` y no un `split("=")` en los dos lados: partiendo
+        # también el esperado, el caso del instrumento comparaba
+        # `"instrumento"` contra `"instrumento"` y no miraba nunca el texto
+        # que viene detrás del `=`. Así dice lo mismo en once casos y algo
+        # más en el duodécimo.
+        assert resultado.invariante == invariante
+        assert resultado.detalle.startswith(detalle)
 
 
 class TestClasificacionDeInvarianteRonda3:
