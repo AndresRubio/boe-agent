@@ -39,16 +39,28 @@ applied to a persistent database — only to throwaway testcontainers. The 2025
 run is the owner's to launch, costed at **~2,400-2,700 requests, ~4 h and ~14 GB**
 against a public service.
 
-**Contracts are no longer untouched, and no contract has been parsed.** Unit 7
+**Contracts are no longer untouched, and contracts are now parsed.** Unit 7
 (2026-09-16) added `migraciones/0009_l0_documentos.sql`, `fuentes/boe.py`,
 `db/documentos_integros.py` and the seventh entry point,
 `comandos.recogida_boe` — a day's 5A summary and its announcements stored whole
-and verbatim in `l0_documentos`. That is fetch and store only: **nothing is
-parsed to L1** (unit 8) and **no range has been swept** (unit 9). `0009` has
-**never been applied to a persistent database** — the same caveat `0007` and
-`0008` carry above. Everything unit 7 knows about BOE it learned from **four
-cached days** (2025-01-01, 2025-03-12, 2025-06-11, 2025-08-15); `recogida_boe`
-has not been run end to end against a live database.
+and verbatim in `l0_documentos`. Unit 8 (2026-09-17) added
+`migraciones/0010_l1_contratos.sql`, `parseo/anuncios.py`, `db/contratos.py` and
+the eighth entry point, `comandos.proyeccion_boe` — L0 in, one `contrato` row per
+awardee and lot out, no network. **No range has been swept** (unit 9).
+
+**Neither `0009` nor `0010` has ever been applied to a persistent database** —
+the same caveat `0007` and `0008` carry above, and the reason `0010` could still
+be edited in place on 2026-09-17 when `ofertas_recibidas` came out of it (storage
+decision 16). After the first real run, never again. Everything units 7 and 8
+know about BOE they learned from **four cached days** (2025-01-01, 2025-03-12,
+2025-06-11, 2025-08-15); neither `recogida_boe` nor `proyeccion_boe` has been run
+end to end against a live database.
+
+*This paragraph said "no contract has been parsed … nothing is parsed to L1" and
+named the `0009` caveat alone, for the whole of 2026-09-17. AGENTS.md sends every
+reader here first, so it is the one page where a stale "what exists" costs the
+most — and the justification for editing `0010` rested on a fact this page did
+not carry.*
 
 ## `entidad` is derived, not versioned
 

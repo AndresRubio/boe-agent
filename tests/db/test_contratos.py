@@ -9,6 +9,7 @@ import pytest
 
 from boe_agent.db import contratos
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from boe_agent.parseo import anuncios
 from boe_agent.parseo.anuncios import Contrato, ContratoEnCuarentena
 
 pytestmark = pytest.mark.db
@@ -49,6 +50,17 @@ class TestGuardar:
             ("BOE-B-2025-8960", None, "Suministros Fabricados Uno, S.A.",
              "A08435356", Decimal("4526.60"))
         ]
+
+
+class TestLaProcedencia:
+    def test_la_fila_guarda_la_version_del_parser_que_la_produjo(self, conn):
+        """Sin esto, `contrato` era la única L1 cuyo `parser_version` no
+        comprobaba nadie: `paginas_redactadas`, `taxonomias`,
+        `concesiones_versionadas` y `documentos_integros` sí lo hacen."""
+        _guardar(conn)
+        with conn.cursor() as cur:
+            cur.execute("SELECT parser_version, source_url FROM contrato")
+            assert cur.fetchone() == (anuncios.PARSER_VERSION, "https://www.boe.es/x")
 
 
 class TestReejecutar:

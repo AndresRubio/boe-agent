@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from boe_agent.parseo import anuncios
 from boe_agent.parseo.anuncios import (
     Contrato,
     ContratoEnCuarentena,
@@ -131,6 +132,13 @@ class TestL1NoLlevaNadaDeLaPuja:
 
     def test_el_conjunto_de_campos_esta_cerrado(self):
         assert Contrato._fields == CAMPOS_DE_L1
+
+    def test_la_version_del_parser_esta_fijada(self):
+        # Como `test_concesiones.py` fija `concesiones_l1/1`. El `/2` se puso
+        # al salir `ofertas_recibidas`, porque los mismos bytes pasaron a dar
+        # otro `fila_hash`; sin fijarlo, el siguiente cambio de lo que este
+        # módulo produce podría olvidarse sin que nada lo dijera.
+        assert anuncios.PARSER_VERSION == "anuncios_l1/2"
 
     def test_el_importe_guardado_es_el_de_la_adjudicacion_y_no_el_menor(self):
         # 9001: seleccionada 627.792,00, mayor 32,45, menor 20,00. Si el parser

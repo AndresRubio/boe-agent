@@ -157,3 +157,9 @@ formalizaciones**, from two publication days (2025-03-12, 2025-08-15). No networ
 - **28 of 29 formalizaciones have exactly one awardee.** The lot-pairing defect that
   `03-api-boe.md` warns about cannot be demonstrated against this corpus; only
   `BOE-B-2025-8986` has two awardees.
+- **Offers received: 0 nulls and a minimum of 1, over 30 contracts.** Recorded here
+  *because it is no longer anywhere else*. It was measured to calibrate a
+  `contrato_ofertas_positivas` CHECK; storage decision 16 excludes offer counts, so
+  both the column and the CHECK came out on 2026-09-17 and the figure went with them.
+  A measurement that cost a corpus pass should not have to be re-derived if the owner
+  ever reopens that decision — which is what this file is for.

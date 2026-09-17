@@ -22,7 +22,7 @@
 
 No shared identifier, and a 32%-populated code cannot carry a join. Building a name crosswalk would be the name-matching forbidden above, applied to a messier field.
 
-**Accepted.** It costs almost nothing, because every headline metric is already single-ledger: procedure type by ministry (BOE — *negociado sin publicidad* is the named risk indicator that survives decision 16, see [storage/00-decisions.md](../storage/00-decisions.md) decision 17), direct-award share by body (BDNS), publication lag by body (BDNS), concentration per body (within-ledger). The only loss is "total from Ministry X across both" — which decision 1 forbids anyway.
+**Accepted.** It costs almost nothing, because every headline metric is already single-ledger: procedure type by ministry (BOE — *negociado sin publicidad* is the named risk indicator that survives decision 16, see [storage/00-decisions.md](../storage/00-decisions.md) decision 17; **planned, not available: `procedimiento` is not stored yet**, and `contrato`'s column set is closed, so adding it is a deliberate edit to two tests), direct-award share by body (BDNS), publication lag by body (BDNS), concentration per body (within-ledger). The only loss is "total from Ministry X across both" — which decision 1 forbids anyway.
 
 *This sentence led with **single-bidder by ministry (BOE)** until 2026-09-17. Decision 16 had removed that metric — it needs `numero_ofertas_recibidas`, which is not stored — and this copy went on citing it as a headline. It is the same failure mode as the amended bullet above: a decision recorded in one document and a premise left standing in another. Found while unit 8 was building `contrato`, after the column had already been written on the strength of **this** sentence.*
 

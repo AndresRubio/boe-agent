@@ -1,4 +1,4 @@
-Feature: The parseo loses no adjudicación, and L1 carries no figure it cannot compare
+Feature: The parseo loses no adjudicación, and L1 carries nothing of the bidding
 
   The four done-criteria of IMPLEMENTATION-ORDER §8, plus the scope rule the
   unit nearly broke: decision 16 is 'winners and final amounts only', so L1

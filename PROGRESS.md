@@ -2158,7 +2158,7 @@ measured against the corpus unit 7 already committed.
 | Module | Responsibility |
 |---|---|
 | [`src/boe_agent/parseo/anuncios.py`](src/boe_agent/parseo/anuncios.py) | `parsear` — XML in, `list[Contrato]` or `ContratoEnCuarentena`, never both, never neither. Pure |
-| [`migraciones/0010_l1_contratos.sql`](migraciones/0010_l1_contratos.sql) | `contrato` and `contrato_cuarentena`. Seven CHECKs, all calibrated against the measured population |
+| [`migraciones/0010_l1_contratos.sql`](migraciones/0010_l1_contratos.sql) | `contrato` and `contrato_cuarentena`. **Seven** named CHECKs, all calibrated against the measured population — this cell said seven when `grep -c CONSTRAINT` said **eight**, and became right by accident when `contrato_ofertas_positivas` came out |
 | [`src/boe_agent/db/contratos.py`](src/boe_agent/db/contratos.py) | Versioned store; the unchanged path issues zero writes |
 | [`src/boe_agent/comandos/proyeccion_boe.py`](src/boe_agent/comandos/proyeccion_boe.py) | The **eighth** entry point. L0 in, L1 out, no network |
 
@@ -2176,10 +2176,18 @@ Adding or comparing `mayor coste`/`menor coste` across announcements adds
 euros-per-hour to euros-per-contract. The number would not be wrong; its
 **population** would be undeclared — the fourth invariant in a new coat.
 
-**So L1 has no column for them.** `l0_documentos` keeps the exact bytes, so
-storing only the award loses nothing and makes the false aggregate *impossible*
-rather than merely discouraged. A test fails if anyone adds a field named
-`importe`, `mayor` or `menor` to `Contrato`.
+**So L1 has no column for them — nor for the offer count.** `l0_documentos`
+keeps the exact bytes, so storing only the award loses nothing and makes the
+false aggregate *impossible* rather than merely discouraged.
+
+*This paragraph said the rule was enforced by "a test that fails if anyone adds
+a field named `importe`, `mayor` or `menor`". That test was deleted the same
+day, by the commit described below, because a blacklist passes `ofertas_pymes`
+— and because the measurement this paragraph reasons from never reached the
+offer count in the first place. The live guards are the two closed sets named
+there: `Contrato._fields` and `contrato`'s columns. Left corrected rather than
+rewritten, because a narrative that still advertises a deleted guard is the
+same defect the commit exists to close, one file away.*
 
 Two further cases sit at 1,12×, which is not a Spanish VAT rate and is
 **unexplained**.

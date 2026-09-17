@@ -7,6 +7,7 @@ import pytest
 
 from boe_agent.db import contratos
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from tests.parseo.test_anuncios import CAMPOS_DE_L1
 
 pytestmark = pytest.mark.db
 
@@ -74,26 +75,52 @@ class TestLaTablaNoTieneColumnaParaLaPuja:
     `numero_ofertas_pymes`; el propietario la reafirmó el 2026-09-17.
     """
 
-    def test_el_conjunto_de_columnas_esta_cerrado(self, conn):
+    def _columnas(self, conn, tabla: str) -> list[str]:
         with conn.cursor() as cur:
             cur.execute(
                 "SELECT column_name FROM information_schema.columns"
-                " WHERE table_name = 'contrato' ORDER BY ordinal_position"
+                " WHERE table_name = %s ORDER BY ordinal_position",
+                (tabla,),
             )
-            columnas = [f[0] for f in cur.fetchall()]
-        assert columnas == [
+            return [f[0] for f in cur.fetchall()]
+
+    def test_el_conjunto_de_columnas_esta_cerrado(self, conn):
+        # `CAMPOS_DE_L1` importado y no copiado: la lista blanca vive en un
+        # solo sitio de verdad. Copiada aquí, las dos podrían separarse --
+        # ruidosamente, pero separarse-- y el comentario que dice "un solo
+        # sitio" sería falso.
+        assert self._columnas(conn, "contrato") == [
             "version_id",
-            "documento_id",
-            "lote",
-            "adjudicatario_raw",
-            "nif_adjudicatario",
-            "importe_adjudicacion",
-            "fila_hash",
+            *CAMPOS_DE_L1,
             "valid_from",
             "valid_to",
             "ingested_at",
             "source_url",
             "parser_version",
+        ]
+
+    def test_la_cuarentena_tampoco_tiene_columna_para_la_puja(self, conn):
+        """La hermana por la que se colaría lo que las otras dos cierran.
+
+        `contrato` y `Contrato` están cerrados; `contrato_cuarentena` no lo
+        estaba, así que una migración podía añadirle `ofertas_recibidas` con
+        los dos tests en verde. Queda dicho también que `parcial` es `jsonb`
+        libre: lo que va ahí son RECUENTOS de lo que no se entendió
+        (`{"adjudicatarios": n, "importes": n}`), nunca valores de oferta --
+        eso no lo puede fijar una lista de columnas, y por eso se dice aquí."""
+        assert self._columnas(conn, "contrato_cuarentena") == [
+            "id",
+            "fuente",
+            "endpoint",
+            "ventana",
+            "documento_id",
+            "fetched_at",
+            "invariante",
+            "detalle",
+            "parcial",
+            "parser_version",
+            "detectada_en",
+            "resuelta_en",
         ]
 
 
