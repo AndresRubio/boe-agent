@@ -367,8 +367,8 @@ def _o_none(valor: object) -> object | None:
     cuarentena.
 
     **No comprueba el tipo**: cuando la llama `parsear`, el valor ya pasó por
-    el bucle de `_CAMPOS_TEXTO_NULABLES`, que cuarentena cualquier no-`str` que
-    no sea `None`. Sin ese bucle delante, un `12345` o un `{'a': 1}` saldría de
+    `_revisar_textos_nulables`, que cuarentena cualquier no-`str` que
+    no sea `None`. Sin ese peldaño delante, un `12345` o un `{'a': 1}` saldría de
     aquí tal cual y entraría sin convertir en un campo anotado `str | None`."""
     if valor is None or valor == "":
         return None
@@ -511,54 +511,11 @@ def _primer_campo_no_serializable(datos: dict) -> str | None:
     return None
 
 
-def parsear(registro: dict, *, instrumentos: dict[str, int]) -> Concesion | RegistroEnCuarentena:
-    """Convierte un registro crudo de `concesiones/busqueda` (tal y como
-    lo guardó L0) en una `Concesion`, o explica por qué no se pudo en un
-    `RegistroEnCuarentena`.
-
-    No lanza nada salvo `PersonaFisicaEnL1`: cualquier otro problema con
-    el registro es un valor de retorno, no una excepción, porque parsear
-    una ventana de miles de registros no puede detenerse porque uno esté
-    mal formado.
-
-    `instrumentos` es el índice que devuelve `indice_de_instrumentos`
-    sobre la taxonomía cargada; esta función no sabe descargarla ni la
-    recibe como argumento por su cuenta -- otra forma de la misma regla de
-    pureza.
-
-    **El criterio de clasificación de cuarentena**, aplicado literalmente en
-    todo lo que sigue:
-
-    - `INVARIANTE_CAMPO_AUSENTE` -- el campo **no está** o vale `None`.
-      Ausencia, nada más.
-    - `INVARIANTE_VALOR_FUERA_DE_RANGO` -- el campo **está**, tiene el
-      tipo correcto, y su valor es uno que la tabla rechaza, o que rompe
-      la serialización/el hash canónico antes de llegar a la tabla: una
-      cadena obligatoria **vacía** (o en blanco tras `strip()`), un
-      importe **negativo** o **no finito** (`NaN`/`Infinity`/`-Infinity`
-      son `Decimal` válidos: el tipo no es el problema), un `beneficiario`
-      con el carácter de máscara de BDNS en una posición que **no** es la
-      inicial (la inicial es persona física y lanza, más abajo; en
-      cualquier otra posición la tabla la rechaza igual), un entero que
-      excede el límite de conversión `int` -> `str` de Python 3.12
-      (`importe`/`ayudaEquivalente`, o cualquier otro entero de primer
-      nivel del crudo -- `id`, `idConvocatoria`, `idPersona`), o un campo
-      con un sustituto UTF-16 solitario. Estos dos últimos, **medidos
-      hasta el nivel comprobado**: `_primer_campo_no_serializable` nombra el
-      campo exacto cuando el valor problemático está en el **primer nivel** de
-      `registro`; si está anidado en una lista o un diccionario (que el fixture
-      real nunca trae, pero nada en el tipo prohíbe), el fondo de red de justo
-      antes de hashear lo sigue atrapando, con `detalle="registro"` y sin poder
-      nombrar el campo anidado.
-    - `INVARIANTE_TIPO` -- el valor no es del tipo que toca y no se puede
-      convertir (un `tieneProyecto` que llega como la cadena `"false"`,
-      un importe que llega como `"hola"`, un `id`/`idConvocatoria`/
-      `idPersona` que no es `int`, o -- ronda 4, re-revisión N-3 -- un
-      campo de texto que llega como `int`, `float`, `list` o `dict`).
-
-    Se comprueba en el orden en que aparece abajo, y el primer problema
-    encontrado es el que se devuelve: un registro con dos defectos vuelve con
-    el motivo del primero."""
+def _revisar_beneficiario(registro: dict) -> RegistroEnCuarentena | None:
+    """El primer peldaño, y aparte de los demás campos porque de él depende
+    la detección de persona física: ausente, no texto, en blanco, máscara
+    inicial (lanza `PersonaFisicaEnL1`, la única excepción de este módulo)
+    o máscara en cualquier otra posición."""
     beneficiario = registro.get("beneficiario")
     if beneficiario is None:
         return RegistroEnCuarentena(INVARIANTE_CAMPO_AUSENTE, "beneficiario", None)
@@ -600,16 +557,30 @@ def parsear(registro: dict, *, instrumentos: dict[str, int]) -> Concesion | Regi
         # espejo del predicado del esquema -- la primera línea de defensa
         # haciendo el trabajo de la última.
         return RegistroEnCuarentena(INVARIANTE_VALOR_FUERA_DE_RANGO, "beneficiario", None)
+    return None
 
+
+def _revisar_presencia(registro: dict) -> RegistroEnCuarentena | None:
+    """Ausencia, nada más: ver `_CAMPOS_OBLIGATORIOS`."""
     for campo in _CAMPOS_OBLIGATORIOS:
         if _ausente(registro, campo):
             return RegistroEnCuarentena(INVARIANTE_CAMPO_AUSENTE, campo, None)
+    return None
 
+
+def _revisar_enteros(registro: dict) -> RegistroEnCuarentena | None:
+    """Los `bigint` obligatorios tienen que ser `int` de verdad, y `bool`
+    no cuenta: ver `_CAMPOS_ENTEROS_OBLIGATORIOS`."""
     for campo in _CAMPOS_ENTEROS_OBLIGATORIOS:
         valor = registro[campo]
         if isinstance(valor, bool) or not isinstance(valor, int):
             return RegistroEnCuarentena(INVARIANTE_TIPO, campo, None)
+    return None
 
+
+def _revisar_textos_obligatorios(registro: dict) -> RegistroEnCuarentena | None:
+    """Dos comprobaciones en este orden, porque son dos fallos distintos:
+    ver `_CAMPOS_TEXTO_OBLIGATORIOS`."""
     for campo in _CAMPOS_TEXTO_OBLIGATORIOS:
         valor = registro[campo]
         if not isinstance(valor, str):
@@ -624,42 +595,61 @@ def parsear(registro: dict, *, instrumentos: dict[str, int]) -> Concesion | Regi
             # puros espacios sigue siendo texto y viola el mismo
             # `CHECK ... <> ''` que una cadena vacía: Postgres no tiene una
             # tercera categoría. El `strip()` es sólo para esta decisión -- lo
-            # que se guarda abajo es `registro[campo]` verbatim.
+            # que se guarda en `_construir` es `registro[campo]` verbatim.
             return RegistroEnCuarentena(INVARIANTE_VALOR_FUERA_DE_RANGO, campo, None)
+    return None
 
+
+def _revisar_textos_nulables(registro: dict) -> RegistroEnCuarentena | None:
+    """Nullable no quiere decir de cualquier tipo: ver
+    `_CAMPOS_TEXTO_NULABLES`."""
     for campo in _CAMPOS_TEXTO_NULABLES:
         valor = registro.get(campo)
         # `None` (o la clave ausente) es legítimo: la columna es nullable y
-        # `_o_none` lo deja en `None` más abajo. Cualquier otro no-`str`,
-        # no.
+        # `_o_none` lo deja en `None` en `_construir`. Cualquier otro
+        # no-`str`, no.
         if valor is not None and not isinstance(valor, str):
             return RegistroEnCuarentena(INVARIANTE_TIPO, campo, None)
+    return None
 
-    importe = _importe_o_cuarentena(registro["importe"], "importe")
-    if isinstance(importe, RegistroEnCuarentena):
-        return importe
 
-    ayuda_equivalente = _importe_o_cuarentena(registro["ayudaEquivalente"], "ayudaEquivalente")
-    if isinstance(ayuda_equivalente, RegistroEnCuarentena):
-        return ayuda_equivalente
+#: La escalera de comprobaciones que no producen ningún valor: cada peldaño
+#: recibe el registro y devuelve `None` (pasa) o el `RegistroEnCuarentena`
+#: que detiene el parseo. **El orden es portante y es exactamente el que
+#: `parsear` tenía en línea antes de repartirse en peldaños**: el primer
+#: problema encontrado es el que se devuelve, así que intercambiar dos
+#: peldaños cambia el motivo con el que vuelve un registro con dos defectos.
+#: `TestElPrimerDefectoGana` enfrenta cada pareja de peldaños consecutivos, y
+#: `TestPersonaFisica` (Q-6) la razón de que `_revisar_beneficiario` vaya el
+#: primero: la persona física gana a cualquier otra clasificación. Detrás de
+#: la escalera vienen, en `parsear` y también en orden, las conversiones que
+#: sí producen un valor (`_importe_o_cuarentena` y compañía), y al final
+#: `_construir`.
+_ESCALERA = (
+    _revisar_beneficiario,
+    _revisar_presencia,
+    _revisar_enteros,
+    _revisar_textos_obligatorios,
+    _revisar_textos_nulables,
+)
 
-    tiene_proyecto = registro["tieneProyecto"]
-    if not isinstance(tiene_proyecto, bool):
-        # No `bool(valor)`: `bool("false")` es `True`.
-        return RegistroEnCuarentena(INVARIANTE_TIPO, "tieneProyecto", None)
 
+def _fecha_o_cuarentena(valor: object, campo: str) -> date | RegistroEnCuarentena:
+    """`date.fromisoformat`, o `INVARIANTE_FECHA` si el valor no es una
+    fecha ISO (o no es texto). Nunca lanza."""
     try:
-        fecha_concesion = date.fromisoformat(registro["fechaConcesion"])
+        return date.fromisoformat(valor)
     except (TypeError, ValueError):
-        return RegistroEnCuarentena(INVARIANTE_FECHA, "fechaConcesion", None)
+        return RegistroEnCuarentena(INVARIANTE_FECHA, campo, None)
 
-    try:
-        fecha_alta = date.fromisoformat(registro["fechaAlta"])
-    except (TypeError, ValueError):
-        return RegistroEnCuarentena(INVARIANTE_FECHA, "fechaAlta", None)
 
-    instrumento_valor = registro["instrumento"]
-    if not isinstance(instrumento_valor, str):
+def _instrumento_o_cuarentena(
+    valor: object, instrumentos: dict[str, int]
+) -> int | RegistroEnCuarentena:
+    """El id de la taxonomía para el texto libre de `instrumento`, o el
+    motivo por el que no hay uno. Tres motivos, en este orden porque cada
+    etiqueta afirma algo distinto sobre lo que llegó."""
+    if not isinstance(valor, str):
         # Esto daba `INVARIANTE_INSTRUMENTO`, y era defendible --`str()`
         # convertía antes de guardar y el registro iba a cuarentena igual--
         # pero no honesto: `instrumento_desconocido` afirma "lo busqué en la
@@ -667,7 +657,7 @@ def parsear(registro: dict, *, instrumentos: dict[str, int]) -> Concesion | Regi
         # taxonomía. Si lo que llegó es un entero, la taxonomía no tiene ningún
         # problema. `tipo_invalido` dice lo que pasó.
         return RegistroEnCuarentena(INVARIANTE_TIPO, "instrumento", None)
-    if not instrumento_valor.strip():
+    if not valor.strip():
         # Está y es `str`: `instrumento_raw` tiene su `CHECK ... <> ''`.
         # Vacío tras `strip()` no es lo mismo que "no coincide con la
         # taxonomía", que es `INVARIANTE_INSTRUMENTO` más abajo. Antes sólo se
@@ -677,40 +667,54 @@ def parsear(registro: dict, *, instrumentos: dict[str, int]) -> Concesion | Regi
         # `INVARIANTE_INSTRUMENTO` -- una etiqueta que afirma "lo busqué en la
         # taxonomía y no está" sobre un campo que sólo traía espacios.
         return RegistroEnCuarentena(INVARIANTE_VALOR_FUERA_DE_RANGO, "instrumento", None)
-    # Ya es `str`: se guarda verbatim, sin `str()` y sin normalizar (Q-10).
-    instrumento_raw = instrumento_valor
-    instrumento_id = instrumentos.get(_normalizar_instrumento(instrumento_raw))
+    instrumento_id = instrumentos.get(_normalizar_instrumento(valor))
     if instrumento_id is None:
-        # `_saneado_para_detalle`, no `instrumento_raw` tal cual: el texto
-        # crudo puede llevar el carácter de máscara, y `detalle` tiene su
-        # propia CHECK de no-enmascarado (ver el docstring de esa
-        # función).
+        # `_saneado_para_detalle`, no el texto tal cual: el texto crudo
+        # puede llevar el carácter de máscara, y `detalle` tiene su propia
+        # CHECK de no-enmascarado (ver el docstring de esa función).
         return RegistroEnCuarentena(
             INVARIANTE_INSTRUMENTO,
-            f"instrumento={_saneado_para_detalle(instrumento_raw)!r}",
+            f"instrumento={_saneado_para_detalle(valor)!r}",
             None,
         )
+    return instrumento_id
 
-    nif_beneficiario = _extraer_nif(beneficiario)
 
-    # idPersona ya se comprobó ausente/entero en los dos bucles de arriba.
-    id_persona = registro["idPersona"]
+def _construir(
+    registro: dict,
+    *,
+    importe: Decimal,
+    ayuda_equivalente: Decimal,
+    tiene_proyecto: bool,
+    fecha_concesion: date,
+    fecha_alta: date,
+    instrumento: int,
+) -> Concesion | RegistroEnCuarentena:
+    """La fábrica: la `Concesion` a partir del registro ya validado y de
+    los valores ya convertidos. Lo que no se convirtió se guarda verbatim
+    del crudo -- `beneficiario`, `instrumento_raw` (ya es `str`: sin
+    `str()` y sin normalizar, Q-10), los textos, los enteros.
 
-    ayuda_supera_importe = ayuda_equivalente > importe
-
+    Es también donde se calculan los dos hashes, y por eso puede devolver
+    todavía un `RegistroEnCuarentena`: la última comprobación antes de
+    hashear tiene que ser la última, y el fondo de red va alrededor de la
+    operación que puede fallar."""
+    beneficiario = registro["beneficiario"]
     valores = {
         "id": registro["id"],
         "cod_concesion": registro["codConcesion"],
         "fecha_concesion": fecha_concesion,
         "fecha_alta": fecha_alta,
-        "nif_beneficiario": nif_beneficiario,
+        "nif_beneficiario": _extraer_nif(beneficiario),
         "beneficiario_raw": beneficiario,
-        "id_persona": id_persona,
+        # idPersona ya se comprobó ausente/entero en `_revisar_presencia` y
+        # `_revisar_enteros`.
+        "id_persona": registro["idPersona"],
         "importe": importe,
         "ayuda_equivalente": ayuda_equivalente,
-        "ayuda_supera_importe": ayuda_supera_importe,
-        "instrumento": instrumento_id,
-        "instrumento_raw": instrumento_raw,
+        "ayuda_supera_importe": ayuda_equivalente > importe,
+        "instrumento": instrumento,
+        "instrumento_raw": registro["instrumento"],
         "id_convocatoria": registro["idConvocatoria"],
         "numero_convocatoria": registro["numeroConvocatoria"],
         "convocatoria": registro["convocatoria"],
@@ -767,3 +771,95 @@ def parsear(registro: dict, *, instrumentos: dict[str, int]) -> Concesion | Regi
         return RegistroEnCuarentena(INVARIANTE_VALOR_FUERA_DE_RANGO, "registro", None)
 
     return Concesion(**valores, content_hash=content_hash, fila_hash=fila_hash)
+
+
+def parsear(registro: dict, *, instrumentos: dict[str, int]) -> Concesion | RegistroEnCuarentena:
+    """Convierte un registro crudo de `concesiones/busqueda` (tal y como
+    lo guardó L0) en una `Concesion`, o explica por qué no se pudo en un
+    `RegistroEnCuarentena`.
+
+    No lanza nada salvo `PersonaFisicaEnL1`: cualquier otro problema con
+    el registro es un valor de retorno, no una excepción, porque parsear
+    una ventana de miles de registros no puede detenerse porque uno esté
+    mal formado.
+
+    `instrumentos` es el índice que devuelve `indice_de_instrumentos`
+    sobre la taxonomía cargada; esta función no sabe descargarla ni la
+    recibe como argumento por su cuenta -- otra forma de la misma regla de
+    pureza.
+
+    **El criterio de clasificación de cuarentena**, aplicado literalmente en
+    todo lo que sigue:
+
+    - `INVARIANTE_CAMPO_AUSENTE` -- el campo **no está** o vale `None`.
+      Ausencia, nada más.
+    - `INVARIANTE_VALOR_FUERA_DE_RANGO` -- el campo **está**, tiene el
+      tipo correcto, y su valor es uno que la tabla rechaza, o que rompe
+      la serialización/el hash canónico antes de llegar a la tabla: una
+      cadena obligatoria **vacía** (o en blanco tras `strip()`), un
+      importe **negativo** o **no finito** (`NaN`/`Infinity`/`-Infinity`
+      son `Decimal` válidos: el tipo no es el problema), un `beneficiario`
+      con el carácter de máscara de BDNS en una posición que **no** es la
+      inicial (la inicial es persona física y lanza, en `_revisar_beneficiario`; en
+      cualquier otra posición la tabla la rechaza igual), un entero que
+      excede el límite de conversión `int` -> `str` de Python 3.12
+      (`importe`/`ayudaEquivalente`, o cualquier otro entero de primer
+      nivel del crudo -- `id`, `idConvocatoria`, `idPersona`), o un campo
+      con un sustituto UTF-16 solitario. Estos dos últimos, **medidos
+      hasta el nivel comprobado**: `_primer_campo_no_serializable` nombra el
+      campo exacto cuando el valor problemático está en el **primer nivel** de
+      `registro`; si está anidado en una lista o un diccionario (que el fixture
+      real nunca trae, pero nada en el tipo prohíbe), el fondo de red de justo
+      antes de hashear lo sigue atrapando, con `detalle="registro"` y sin poder
+      nombrar el campo anidado.
+    - `INVARIANTE_TIPO` -- el valor no es del tipo que toca y no se puede
+      convertir (un `tieneProyecto` que llega como la cadena `"false"`,
+      un importe que llega como `"hola"`, un `id`/`idConvocatoria`/
+      `idPersona` que no es `int`, o -- ronda 4, re-revisión N-3 -- un
+      campo de texto que llega como `int`, `float`, `list` o `dict`).
+
+    Se comprueba en el orden de `_ESCALERA` y después en el de las
+    conversiones de abajo, y el primer problema encontrado es el que se
+    devuelve: un registro con dos defectos vuelve con el motivo del primero.
+    `TestElPrimerDefectoGana` sostiene ese orden peldaño a peldaño."""
+    for peldano in _ESCALERA:
+        cuarentena = peldano(registro)
+        if cuarentena is not None:
+            return cuarentena
+
+    # Las conversiones, en este orden (ver `_ESCALERA`): cada una devuelve
+    # el valor o el motivo, nunca lanza.
+    importe = _importe_o_cuarentena(registro["importe"], "importe")
+    if isinstance(importe, RegistroEnCuarentena):
+        return importe
+
+    ayuda_equivalente = _importe_o_cuarentena(registro["ayudaEquivalente"], "ayudaEquivalente")
+    if isinstance(ayuda_equivalente, RegistroEnCuarentena):
+        return ayuda_equivalente
+
+    tiene_proyecto = registro["tieneProyecto"]
+    if not isinstance(tiene_proyecto, bool):
+        # No `bool(valor)`: `bool("false")` es `True`.
+        return RegistroEnCuarentena(INVARIANTE_TIPO, "tieneProyecto", None)
+
+    fecha_concesion = _fecha_o_cuarentena(registro["fechaConcesion"], "fechaConcesion")
+    if isinstance(fecha_concesion, RegistroEnCuarentena):
+        return fecha_concesion
+
+    fecha_alta = _fecha_o_cuarentena(registro["fechaAlta"], "fechaAlta")
+    if isinstance(fecha_alta, RegistroEnCuarentena):
+        return fecha_alta
+
+    instrumento = _instrumento_o_cuarentena(registro["instrumento"], instrumentos)
+    if isinstance(instrumento, RegistroEnCuarentena):
+        return instrumento
+
+    return _construir(
+        registro,
+        importe=importe,
+        ayuda_equivalente=ayuda_equivalente,
+        tiene_proyecto=tiene_proyecto,
+        fecha_concesion=fecha_concesion,
+        fecha_alta=fecha_alta,
+        instrumento=instrumento,
+    )

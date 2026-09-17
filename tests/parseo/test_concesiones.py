@@ -1049,6 +1049,105 @@ class TestCuarentenaPorInvariante:
         assert "instrumento" in resultado.detalle
 
 
+AUSENTE = object()
+
+
+class TestElPrimerDefectoGana:
+    """El docstring de `parsear` promete que las comprobaciones corren "en el
+    orden en que aparece abajo, y el primer problema encontrado es el que se
+    devuelve". Hasta aquí sólo la persona física tenía ese orden sostenido
+    (`TestPersonaFisica`, Q-6); cada otro peldaño se probaba solo, con un
+    registro que sólo disparaba a él. Un registro con **dos** defectos en
+    peldaños consecutivos es lo único que dice cuál corre antes, y es
+    exactamente lo que un reparto de la escalera en funciones puede
+    reordenar sin que nada se ponga rojo.
+
+    Un caso por cada pareja de peldaños consecutivos, de arriba abajo.
+    **Mutación obligatoria**: intercambiar dos peldaños -> su caso en rojo."""
+
+    @pytest.mark.parametrize(
+        ("defectos", "invariante", "detalle"),
+        [
+            pytest.param(
+                {"beneficiario": "   ", "codConcesion": AUSENTE},
+                INVARIANTE_VALOR_FUERA_DE_RANGO, "beneficiario",
+                id="beneficiario antes que los obligatorios",
+            ),
+            pytest.param(
+                {"codConcesion": AUSENTE, "id": "x"},
+                INVARIANTE_CAMPO_AUSENTE, "codConcesion",
+                id="obligatorios antes que los enteros",
+            ),
+            pytest.param(
+                {"id": "x", "nivel1": 5},
+                INVARIANTE_TIPO, "id",
+                id="enteros antes que los textos obligatorios",
+            ),
+            pytest.param(
+                {"nivel1": 5, "nivel2": 5},
+                INVARIANTE_TIPO, "nivel1",
+                id="textos obligatorios antes que los nulables",
+            ),
+            pytest.param(
+                {"nivel2": 5, "importe": "hola"},
+                INVARIANTE_TIPO, "nivel2",
+                id="textos nulables antes que importe",
+            ),
+            pytest.param(
+                {"importe": "hola", "ayudaEquivalente": "hola"},
+                INVARIANTE_TIPO, "importe",
+                id="importe antes que ayudaEquivalente",
+            ),
+            pytest.param(
+                {"ayudaEquivalente": "hola", "tieneProyecto": "false"},
+                INVARIANTE_TIPO, "ayudaEquivalente",
+                id="ayudaEquivalente antes que tieneProyecto",
+            ),
+            pytest.param(
+                {"tieneProyecto": "false", "fechaConcesion": "x"},
+                INVARIANTE_TIPO, "tieneProyecto",
+                id="tieneProyecto antes que fechaConcesion",
+            ),
+            pytest.param(
+                {"fechaConcesion": "x", "fechaAlta": "x"},
+                INVARIANTE_FECHA, "fechaConcesion",
+                id="fechaConcesion antes que fechaAlta",
+            ),
+            pytest.param(
+                {"fechaAlta": "x", "instrumento": "NO EXISTE"},
+                INVARIANTE_FECHA, "fechaAlta",
+                id="fechaAlta antes que instrumento",
+            ),
+            pytest.param(
+                {"instrumento": "NO EXISTE", "finalidad": 10**5000},
+                INVARIANTE_INSTRUMENTO, "instrumento=",
+                id="instrumento antes que el espejo de serialización",
+            ),
+            pytest.param(
+                {"finalidad": 10**5000, "anidado": [10**5000]},
+                INVARIANTE_VALOR_FUERA_DE_RANGO, "finalidad",
+                id="el espejo nombra el campo antes de que el fondo de red diga 'registro'",
+            ),
+        ],
+    )
+    def test_el_primer_peldano_que_falla_es_el_que_se_devuelve(
+        self, defectos, invariante, detalle
+    ):
+        registro = _plantilla()
+        for campo, valor in defectos.items():
+            if valor is AUSENTE:
+                del registro[campo]
+            else:
+                registro[campo] = valor
+
+        resultado = parsear(registro, instrumentos=_instrumentos())
+
+        assert isinstance(resultado, RegistroEnCuarentena)
+        assert (resultado.invariante, resultado.detalle.split("=")[0]) == (
+            invariante, detalle.split("=")[0]
+        )
+
+
 class TestClasificacionDeInvarianteRonda3:
     """Ronda 3: casos nuevos que el criterio del coordinador distingue por
     primera vez -- antes de esta ronda, todos caían en
