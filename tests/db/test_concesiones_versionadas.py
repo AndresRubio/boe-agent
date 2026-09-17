@@ -445,6 +445,100 @@ class TestReparseadaNoSeConfundeConCorregida:
             assert _rehashear_fila(concesion).fila_hash == concesion.fila_hash
 
 
+class TestElPlanDeEscritura:
+    """`_planificar` es la decisión sin la ejecución: recibe las
+    escribibles y lo vigente por id, y devuelve qué se escribe, con qué
+    estado y qué versión cierra. No abre ninguna conexión, así que los
+    cuatro desenlaces se pueden afirmar sin Postgres -- y la tabla
+    `_ESTADO_POR_HASHES` que los decide se comprueba entera, para que
+    ninguna de las cuatro combinaciones quede implícita.
+
+    **Mutación obligatoria**: la misma que la clase de arriba -- poner
+    `(True, False)` a `sin_cambios` en la tabla -- y además la que sólo
+    esta clase ve: `(False, False)` a `reparseada`."""
+
+    VERSION_ID = 4242
+
+    def _vigente(self, concesion: Concesion, **cambios) -> dict:
+        vigente = {"content_hash": concesion.content_hash, "fila_hash": concesion.fila_hash}
+        vigente.update(cambios)
+        return {
+            concesion.id: (self.VERSION_ID, vigente["content_hash"], vigente["fila_hash"])
+        }
+
+    def test_sin_version_vigente_es_nueva_y_no_cierra_nada(self):
+        (concesion,) = _parsear(_organizaciones(1))
+        plan, sin_cambios = concesiones_versionadas._planificar([concesion], {})
+        assert sin_cambios == 0
+        (entrada,) = plan
+        assert entrada.concesion is concesion
+        assert entrada.cierra is None
+        assert entrada.estado == concesiones_versionadas.ESTADO_NUEVA
+
+    def test_los_dos_hashes_iguales_no_entra_en_el_plan(self):
+        (concesion,) = _parsear(_organizaciones(1))
+        plan, sin_cambios = concesiones_versionadas._planificar(
+            [concesion], self._vigente(concesion)
+        )
+        assert plan == []
+        assert sin_cambios == 1
+
+    def test_el_crudo_distinto_es_corregida_y_cierra_la_vigente(self):
+        (concesion,) = _parsear(_organizaciones(1))
+        plan, sin_cambios = concesiones_versionadas._planificar(
+            [concesion], self._vigente(concesion, content_hash="otro crudo")
+        )
+        assert sin_cambios == 0
+        (entrada,) = plan
+        assert entrada.cierra == self.VERSION_ID
+        assert entrada.estado == concesiones_versionadas.ESTADO_CORREGIDA
+
+    def test_el_mismo_crudo_con_otro_fila_hash_es_reparseada(self):
+        (concesion,) = _parsear(_organizaciones(1))
+        plan, _ = concesiones_versionadas._planificar(
+            [concesion], self._vigente(concesion, fila_hash="otro parser")
+        )
+        (entrada,) = plan
+        assert entrada.cierra == self.VERSION_ID
+        assert entrada.estado == concesiones_versionadas.ESTADO_REPARSEADA
+
+    def test_cuando_se_mueven_los_dos_hashes_manda_corregida(self):
+        """La afirmación más fuerte: decir `reparseada` de un registro que
+        la fuente también corrigió escondería la corrección detrás de un
+        arreglo nuestro."""
+        (concesion,) = _parsear(_organizaciones(1))
+        plan, _ = concesiones_versionadas._planificar(
+            [concesion],
+            self._vigente(concesion, content_hash="otro crudo", fila_hash="otro parser"),
+        )
+        (entrada,) = plan
+        assert entrada.estado == concesiones_versionadas.ESTADO_CORREGIDA
+
+    def test_un_lote_mixto_conserva_el_orden_de_las_escribibles(self):
+        nueva, igual, corregida = _parsear(_organizaciones(3))
+        vigentes_por_id = {
+            **self._vigente(igual),
+            **self._vigente(corregida, content_hash="otro crudo"),
+        }
+        plan, sin_cambios = concesiones_versionadas._planificar(
+            [nueva, igual, corregida], vigentes_por_id
+        )
+        assert sin_cambios == 1
+        assert [(e.concesion.id, e.estado) for e in plan] == [
+            (nueva.id, concesiones_versionadas.ESTADO_NUEVA),
+            (corregida.id, concesiones_versionadas.ESTADO_CORREGIDA),
+        ]
+
+    def test_la_tabla_de_estados_cubre_las_cuatro_combinaciones(self):
+        """Las claves son `(¿coincide content_hash?, ¿coincide fila_hash?)`
+        y tienen que estar las cuatro: una combinación ausente sería un
+        `KeyError` en mitad de una ventana, no un estado."""
+        tabla = concesiones_versionadas._ESTADO_POR_HASHES
+        assert set(tabla) == {(True, True), (True, False), (False, True), (False, False)}
+        assert set(tabla.values()) <= set(concesiones_versionadas._CONTADOR)
+        assert concesiones_versionadas.ESTADO_NUEVA not in tabla.values()
+
+
 # --- cero SQL en el camino sin cambios ---------------------------------------
 
 
@@ -1933,6 +2027,52 @@ class TestIdRepetidoEnElLote:
         reparto = _guardar(conn, _parsear(_organizaciones(2)))
         conn.commit()
         assert reparto == _reparto(nuevas=2)
+
+
+@pytest.mark.db
+class TestElOrdenDeLasGuardasDeLote:
+    """El docstring de `guardar_concesiones` dice que `VentanaAjena`,
+    `IdRepetido` y el espejo de `_revisar_escribible` se comprueban **en ese
+    orden**, y hasta aquí ningún test lo sostenía: cada guarda se probaba
+    sola, con un lote que sólo disparaba a ella. Un lote que dispare dos a
+    la vez es lo único que puede decir cuál gana, y es lo que un reparto de
+    las guardas en funciones separadas puede reordenar sin que nada se
+    ponga rojo.
+
+    **Mutación obligatoria**: intercambiar dos guardas -> el test que las
+    enfrenta, en rojo."""
+
+    def test_una_ajena_se_diagnostica_antes_que_un_id_repetido(self, conn):
+        (propia, otra) = _parsear(_organizaciones(2))
+        ajeno = _organizaciones(1)
+        ajeno[0]["id"] = 999_000_004
+        ajeno[0]["fechaConcesion"] = OTRA_VENTANA
+        (ajena,) = _parsear(ajeno)
+
+        with pytest.raises(VentanaAjena):
+            _guardar(conn, [propia, ajena, otra, otra])
+        conn.commit()  # sin rollback: revisión, N-1
+
+        assert _filas(conn) == []
+
+    def test_un_id_repetido_se_diagnostica_antes_que_el_espejo(self, conn):
+        """Las dos copias llevan además la máscara inicial, que en el
+        espejo es `PersonaFisicaEnL1`: es la única fila que el espejo no
+        aparta sino que **lanza**, y por eso la única que puede decir qué
+        guarda corrió primero (un asterisco no inicial da un `Rechazo` que
+        no aborta, y `IdRepetido` saltaría igual después). Gana la guarda
+        de lote, como el docstring documenta; ninguna de las dos persiste
+        nada, así que la Global Constraint 1 queda igual de sostenida."""
+        (concesion,) = _parsear(_organizaciones(1))
+        enmascarada = concesion._replace(beneficiario_raw=PERSONA_ENMASCARADA)
+        recolector = Recolector()
+
+        with pytest.raises(IdRepetido):
+            _guardar(conn, [enmascarada, enmascarada], cuarentenar=recolector)
+        conn.commit()  # sin rollback: revisión, N-1
+
+        assert recolector.recibidos == []
+        assert _filas(conn) == []
 
 
 @pytest.mark.db

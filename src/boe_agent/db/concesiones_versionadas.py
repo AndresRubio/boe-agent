@@ -197,6 +197,23 @@ _CONTADOR = {
     ESTADO_LAPIDA: "lapidas",
 }
 
+#: El estado de una concesión frente a su versión vigente, por
+#: `(¿coincide content_hash?, ¿coincide fila_hash?)`. Las cuatro
+#: combinaciones escritas y ninguna implícita, que es lo que la cabecera
+#: pide: LOS DOS HASHES. Quitar `fila_hash` de la clave es la mutación que
+#: esta unidad exige ver en rojo -- sin él, un arreglo del parser informa
+#: "sin cambios" y la fila mal parseada se queda en disco. Cuando se mueven
+#: los dos manda `corregida`, la afirmación más fuerte -- mismo criterio que
+#: `paginas_redactadas.guardar_pagina`: decir `reparseada` de un registro
+#: que la fuente también corrigió escondería la corrección detrás de un
+#: arreglo nuestro. `nueva` no está: no hay vigente con la que comparar.
+_ESTADO_POR_HASHES = {
+    (True, True): ESTADO_SIN_CAMBIOS,
+    (False, True): ESTADO_CORREGIDA,
+    (False, False): ESTADO_CORREGIDA,
+    (True, False): ESTADO_REPARSEADA,
+}
+
 #: Las restricciones de `concesion`/`cuarentena` cuya **violación** habría que
 #: leer como una anomalía de la fuente. Está vacío, y no por la razón que este
 #: comentario dio primero: decía que el parser ponía "un camino de cuarentena
@@ -769,7 +786,7 @@ def _revisar_escribible(concesion: Concesion) -> Rechazo | None:
     eso no es la única defensa: el `NUL` y el desbordamiento no son CHECK
     sino el tipo, y la codificación no es ni siquiera cosa de Postgres. El
     fondo de red por clase de excepción (`except DataError` en
-    `guardar_concesiones`) recoge lo que esta enumeración no previó. Este
+    `_escribir_plan`) recoge lo que esta enumeración no previó. Este
     espejo sigue haciendo falta para lo que sólo él puede hacer: separar
     la persona física del rechazo por la **posición** del asterisco, que
     desde la excepción es indistinguible.
@@ -1031,6 +1048,338 @@ def _verificar_ventana_no_menguada(
     )
 
 
+def _exigir_ventana_propia(
+    concesiones: list[Concesion], ventana: str, dia: date
+) -> None:
+    """`VentanaAjena` si alguna concesión del lote trae otra
+    `fecha_concesion` que la ventana. Ver la clase para el daño que evita:
+    el paso de lápidas daría por ausentes a los registros reales del día."""
+    ajenas = [c for c in concesiones if c.fecha_concesion != dia]
+    if ajenas:
+        raise VentanaAjena(
+            f"{len(ajenas)} de las {len(concesiones)} concesiones del lote de "
+            f"{ventana!r} traen otra fecha_concesion "
+            f"(ids {[c.id for c in ajenas[:5]]}, fechas "
+            f"{sorted({c.fecha_concesion.isoformat() for c in ajenas})}): no se "
+            f"escribe nada. Guardarlas aquí haría que el paso de lápidas "
+            f"diera por ausentes a los registros reales de {ventana!r} y los "
+            f"enterrase a todos"
+        )
+
+
+def _ids_del_lote(concesiones: list[Concesion], ventana: str) -> set[int]:
+    """Los ids distintos que trae el lote, o `IdRepetido` si alguno viene
+    más de una vez.
+
+    No está en el brief, y **no es una guarda de seguridad**: es de
+    diagnóstico. Conviene decirlo con precisión, porque la primera versión
+    de este comentario afirmaba lo contrario -- que sin la guarda se
+    fabricaría una versión `corregida` falsa -- y resultó ser falso al
+    medirlo.
+
+    Lo que se midió, quitando la guarda y ejecutando el caso: un `id`
+    repetido en el lote NO produce ninguna versión fabricada. Los dos
+    ejemplares se clasifican contra el mismo `SELECT` inicial (hecho antes
+    de insertar nada, así que la primera inserción no es visible para la
+    segunda clasificación), los dos van al `executemany`, y
+    `concesion_id_actual_idx` -- el índice único parcial sobre `valid_to IS
+    NULL` -- rechaza el segundo. Cero filas escritas, en los dos órdenes
+    probados (el `id` sin versión previa y el `id` con una versión ya
+    vigente). El esquema ya sostiene la propiedad.
+
+    Lo que la guarda sí cambia es QUÉ SE LE CUENTA A QUIEN DEPURA. Sin ella
+    el mensaje es "incumple la restricción concesion_id_actual_idx ... el
+    parser y el esquema han divergido", que manda a mirar el parser y el
+    esquema cuando lo que pasó es que la ventana trajo el mismo registro
+    dos veces. Es el criterio de la ronda 5 de la tarea 3 -- `tipo_invalido`
+    en vez de `instrumento_desconocido` para un `instrumento` que no es
+    texto -- aplicado aquí: los dos caminos rechazan la fila, pero sólo uno
+    dice la verdad sobre por qué.
+
+    Que el caso sea alcanzable es INFERENCIA, no medición: en el día de
+    fixture (600 registros) no hay ningún `id` repetido, y nada en L0 lo
+    impediría si lo hubiera -- `_recorte_vigente` cuadra el RECUENTO contra
+    `total_elements`, y un registro repetido en dos páginas cuadra igual que
+    dos distintos. Que los días crecen sí está medido (+13,9 % en 24 horas,
+    `tests/fixtures/README.md`); que el orden de la fuente se desplace bajo
+    ese crecimiento y duplique un registro entre páginas no lo he comprobado
+    contra la API, y esta unidad no toca la red."""
+    repetidos: list[int] = []
+    del_lote: set[int] = set()
+    for concesion in concesiones:
+        if concesion.id in del_lote:
+            repetidos.append(concesion.id)
+        del_lote.add(concesion.id)
+    if repetidos:
+        raise IdRepetido(
+            f"el lote de {ventana!r} trae {len(repetidos)} id(s) repetidos "
+            f"({sorted(set(repetidos))[:5]}): la ventana entrega el mismo "
+            f"registro más de una vez, así que no hay una sola versión que "
+            f"guardar para ese id. No se escribe nada. (Sin esta comprobación "
+            f"la base lo rechazaría igual, por concesion_id_actual_idx, pero "
+            f"culpando al parser)"
+        )
+    return del_lote
+
+
+def _separar_escribibles(
+    concesiones: list[Concesion],
+) -> tuple[list[Concesion], list[Rechazo]]:
+    """El espejo del esquema, fila a fila y antes de cualquier SQL. Puede
+    lanzar `PersonaFisicaEnL1` (asterisco inicial: Global Constraint 1,
+    se aborta) o apartar la fila como `Rechazo` (asterisco no inicial, o
+    un NUL: no es escribible, pero tampoco es motivo para tirar la
+    ventana). Ver `RESTRICCIONES_ESPEJADAS_EN_PYTHON`."""
+    rechazos: list[Rechazo] = []
+    escribibles: list[Concesion] = []
+    for concesion in concesiones:
+        rechazo = _revisar_escribible(concesion)
+        if rechazo is None:
+            escribibles.append(concesion)
+        else:
+            rechazos.append(rechazo)
+    return escribibles, rechazos
+
+
+def _exigir_source_url(
+    escribibles: list[Concesion], source_url_por_id: dict[int, str], ventana: str
+) -> None:
+    """Error de uso de la API interna, no un fallo de ingesta: quien llama
+    tiene el `source_url` de cada registro porque se lo dio L0. Sólo se
+    exige de las escribibles: una fila rechazada no se inserta, así que su
+    `source_url` no hace falta."""
+    sin_url = sorted(c.id for c in escribibles if not source_url_por_id.get(c.id))
+    if sin_url:
+        raise ValueError(
+            f"faltan source_url para {len(sin_url)} concesiones del lote de "
+            f"{ventana!r} ({sin_url[:5]}); `concesion.source_url` es NOT NULL "
+            f"y no vacío, así que no se escribe nada"
+        )
+
+
+class _Escritura(NamedTuple):
+    """Una entrada del plan de `guardar_concesiones`: la fila que se
+    inserta, la versión vigente que cierra (`None` si es `nueva`) y el
+    estado con el que contará en el reparto."""
+
+    concesion: Concesion
+    cierra: int | None
+    estado: str
+
+
+def _planificar(
+    escribibles: list[Concesion], vigente_por_id: dict[int, tuple[int, str, str]]
+) -> tuple[list[_Escritura], int]:
+    """El plan: una entrada por fila que hay que escribir, con la versión
+    que cierra (si la hay) y el estado con el que contará; y aparte, cuántas
+    quedan `sin_cambios`, que no entran en el plan porque no se escriben
+    (cero SQL). Se materializa en vez de ir escribiendo sobre la marcha
+    porque el fondo de red necesita poder **rehacer fila a fila** lo que el
+    lote hizo de golpe, cierre incluido.
+
+    Es la decisión sin la ejecución: no toca la base, así que sus cuatro
+    desenlaces se afirman sin Postgres (`TestElPlanDeEscritura`). Quién
+    decide el estado es `_ESTADO_POR_HASHES`, y su comentario dice por qué
+    son los dos hashes y no uno."""
+    plan: list[_Escritura] = []
+    sin_cambios = 0
+    for concesion in escribibles:
+        anterior = vigente_por_id.get(concesion.id)
+        if anterior is None:
+            plan.append(_Escritura(concesion, None, ESTADO_NUEVA))
+            continue
+        version_id, content_hash, fila_hash = anterior
+        estado = _ESTADO_POR_HASHES[
+            (content_hash == concesion.content_hash, fila_hash == concesion.fila_hash)
+        ]
+        if estado == ESTADO_SIN_CAMBIOS:
+            sin_cambios += 1
+            continue
+        plan.append(_Escritura(concesion, version_id, estado))
+    return plan, sin_cambios
+
+
+def _verificar_ventana_no_sostenida(
+    cur: psycopg.Cursor, tabla: sql.Identifier, ventana: str, dia: date
+) -> None:
+    """`LoteVacio` si L1 sostiene versiones **vigentes** de la ventana: un
+    lote vacío sobre ellas no se cree. Sobre una ventana que no sostiene
+    nada -- nunca proyectada, o ya enterrada del todo -- no es un error.
+    Ver la clase."""
+    cur.execute(
+        sql.SQL(
+            "SELECT EXISTS (SELECT 1 FROM {t} "
+            "WHERE fecha_concesion = %s AND valid_to IS NULL)"
+        ).format(t=tabla),
+        (dia,),
+    )
+    (sostiene,) = cur.fetchone()
+    if sostiene:
+        raise LoteVacio(
+            f"la proyección de {ventana!r} no ha producido ningún "
+            f"registro, pero L1 sostiene versiones vigentes de esa "
+            f"ventana: un lote vacío creído les pondría lápida a "
+            f"todas y la siguiente pasada las reinsertaría "
+            f"fabricando un historial de correcciones que nunca "
+            f"ocurrió. No se escribe nada"
+        )
+
+
+def _vigentes_por_id(
+    cur: psycopg.Cursor, tabla: sql.Identifier, concesiones: list[Concesion]
+) -> dict[int, tuple[int, str, str]]:
+    """La versión vigente de cada id del lote, como
+    `id -> (version_id, content_hash, fila_hash)`. **Una sola consulta para
+    todo el lote**, con `id = ANY(...)`, y no una por registro: ver el
+    docstring de `guardar_concesiones` para la cifra que lo motiva."""
+    cur.execute(
+        sql.SQL(
+            "SELECT id, version_id, content_hash, fila_hash FROM {t} "
+            "WHERE valid_to IS NULL AND id = ANY(%s)"
+        ).format(t=tabla),
+        (sorted(c.id for c in concesiones),),
+    )
+    return {
+        id_: (version_id, content_hash, fila_hash)
+        for id_, version_id, content_hash, fila_hash in cur.fetchall()
+    }
+
+
+def _valores_insertables(concesion: Concesion, source_url_por_id: dict[int, str]) -> tuple:
+    """Los valores de una fila en el orden de `COLUMNAS_INSERTABLES`, que
+    es el de `Concesion._fields` por construcción (ver esa constante)."""
+    return tuple(concesion) + (source_url_por_id[concesion.id], PARSER_VERSION)
+
+
+def _escribir_plan(
+    cur: psycopg.Cursor,
+    tabla: sql.Identifier,
+    plan: list[_Escritura],
+    source_url_por_id: dict[int, str],
+    contadores: dict[str, Any],
+    rechazos: list[Rechazo],
+) -> None:
+    """Ejecuta el plan: los cierres en una sentencia y las inserciones en
+    un `executemany`, dentro de un savepoint; si el lote salta con
+    `DataError`, se deshace hasta ahí y se rehace **fila a fila**. Cuenta
+    en `contadores` cada fila que de verdad entró, con su estado, y añade a
+    `rechazos` las que la red apartó -- ver "El fondo de red" en el
+    docstring de `guardar_concesiones`.
+
+    El cierre **y** la inserción del lote van dentro del mismo savepoint. El
+    cierre tiene que entrar también -- si se quedara fuera, una fila
+    `corregida` cuya inserción fallara dejaría su versión anterior cerrada y
+    ninguna nueva: el registro desaparecería de `vigentes` sin que nada lo
+    dijera.
+
+    SQL explícito y no `conn.transaction()`: ese gestor abre una transacción
+    de verdad -- con su COMMIT -- si la conexión no estaba ya en una, y aquí
+    la transacción es del llamante. El SELECT de `_vigentes_por_id` ya nos
+    ha dejado dentro de una, así que el SAVEPOINT es válido."""
+    insercion = sql.SQL("INSERT INTO {t} ({cols}) VALUES ({vals})").format(
+        t=tabla,
+        cols=sql.SQL(", ").join(sql.Identifier(c) for c in COLUMNAS_INSERTABLES),
+        vals=sql.SQL(", ").join(sql.Placeholder() * len(COLUMNAS_INSERTABLES)),
+    )
+    cierre = sql.SQL(
+        "UPDATE {t} SET valid_to = now() WHERE version_id = ANY(%s)"
+    ).format(t=tabla)
+
+    a_cerrar = [e.cierra for e in plan if e.cierra is not None]
+    cur.execute("SAVEPOINT antes_del_lote")
+    try:
+        # Cerrar antes de insertar: `concesion_id_actual_idx` no admite dos
+        # versiones vigentes del mismo `id` ni por un instante dentro de la
+        # misma transacción.
+        if a_cerrar:
+            cur.execute(cierre, (a_cerrar,))
+        cur.executemany(
+            insercion, [_valores_insertables(e.concesion, source_url_por_id) for e in plan]
+        )
+    except psycopg.errors.DataError:
+        cur.execute("ROLLBACK TO SAVEPOINT antes_del_lote")
+        _escribir_fila_a_fila(
+            cur, plan, insercion, cierre, source_url_por_id, contadores, rechazos
+        )
+    else:
+        cur.execute("RELEASE SAVEPOINT antes_del_lote")
+        for entrada in plan:
+            contadores[_CONTADOR[entrada.estado]] += 1
+
+
+def _escribir_fila_a_fila(
+    cur: psycopg.Cursor,
+    plan: list[_Escritura],
+    insercion: sql.Composed,
+    cierre: sql.Composed,
+    source_url_por_id: dict[int, str],
+    contadores: dict[str, Any],
+    rechazos: list[Rechazo],
+) -> None:
+    """El camino lento del fondo de red, que por definición se recorre
+    casi nunca: cada entrada del plan en su propio savepoint, cierre
+    incluido; la que falle con `DataError` sale como `Rechazo` en vez de
+    tumbar la ventana, y las demás cuentan con su estado."""
+    for entrada in plan:
+        cur.execute("SAVEPOINT una_fila")
+        try:
+            if entrada.cierra is not None:
+                cur.execute(cierre, ([entrada.cierra],))
+            cur.execute(
+                insercion, _valores_insertables(entrada.concesion, source_url_por_id)
+            )
+        except psycopg.errors.DataError as exc:
+            cur.execute("ROLLBACK TO SAVEPOINT una_fila")
+            rechazos.append(_rechazo_de_la_red(entrada.concesion, exc))
+        else:
+            cur.execute("RELEASE SAVEPOINT una_fila")
+            contadores[_CONTADOR[entrada.estado]] += 1
+
+
+def _poner_lapidas(
+    cur: psycopg.Cursor,
+    tabla: sql.Identifier,
+    ventana: str,
+    dia: date,
+    vistos: Collection[int],
+) -> int:
+    """Las lápidas, al final y sobre el estado ya actualizado: todo lo
+    vigente de esta ventana que no venga en el lote. Devuelve cuántas puso.
+    Se consulta primero y sólo se emite el UPDATE si hay algo que cerrar --
+    ver "cero SQL" en el docstring de `guardar_concesiones`.
+
+    `vistos` -- TODOS los ids que la ventana trajo: los del lote, rechazados
+    incluidos, **y los que el parser mandó a cuarentena**
+    (`ids_cuarentenados`). Un `id` que la fuente sigue publicando no está
+    ausente de la ventana sólo porque esta capa no pueda almacenar su
+    versión nueva; enterrarlo haría desaparecer del total del organismo un
+    importe que la versión anterior sí tenía, y encima en silencio
+    (revisión, C-1, requisito 2; y revisión de rama completa, Critical 1,
+    para la mitad que faltaba: los del parser).
+
+    Antes del UPDATE, `_verificar_ventana_no_menguada`: si iba a enterrar
+    más de lo que `UMBRAL_MERMA` consiente, `VentanaMenguada` con las
+    lápidas todavía sin poner."""
+    cur.execute(
+        sql.SQL(
+            "SELECT version_id FROM {t} WHERE fecha_concesion = %s "
+            "AND valid_to IS NULL AND id <> ALL(%s)"
+        ).format(t=tabla),
+        (dia, sorted(vistos)),
+    )
+    lapidas = [fila[0] for fila in cur.fetchall()]
+    if not lapidas:
+        return 0
+    _verificar_ventana_no_menguada(cur, tabla, ventana, dia, len(lapidas), len(vistos))
+    cur.execute(
+        sql.SQL("UPDATE {t} SET valid_to = now() WHERE version_id = ANY(%s)").format(
+            t=tabla
+        ),
+        (lapidas,),
+    )
+    return len(lapidas)
+
+
 def guardar_concesiones(
     conn: psycopg.Connection,
     *,
@@ -1186,9 +1535,10 @@ def guardar_concesiones(
     excepción**: el `executemany` corre dentro de un `SAVEPOINT` y, si salta un
     `psycopg.errors.DataError`, se deshace hasta ahí y el lote se reinserta
     **fila a fila**, cada una en su savepoint; las que fallen con `DataError`
-    salen como `Rechazo` en vez de tumbar la ventana. Es un camino lento que por
-    definición se recorre casi nunca, y convierte "una vía nueva tumba la
-    corrida" en "una vía nueva se cuarentena con un detalle menos específico".
+    salen como `Rechazo` en vez de tumbar la ventana (`_escribir_plan` y
+    `_escribir_fila_a_fila`). Es un camino lento que por definición se recorre
+    casi nunca, y convierte "una vía nueva tumba la corrida" en "una vía nueva
+    se cuarentena con un detalle menos específico".
 
     El espejo no sobra por tener la red: es lo único que puede separar una
     persona física de un rechazo por la **posición** del asterisco --desde la
@@ -1203,8 +1553,9 @@ def guardar_concesiones(
     # de fechas del barrido), no una anomalía de la fuente: `ValueError`,
     # fuera de `ErrorIngesta`. Mismo criterio que
     # `conteos_dia_ventana_es_iso`. Y tiene que ser lo primero: sin
-    # convertirla, la comparación de más abajo diría que TODO el lote es de
-    # otra ventana y `VentanaAjena` daría un diagnóstico falso.
+    # convertirla, la comparación de `_exigir_ventana_propia` diría que
+    # TODO el lote es de otra ventana y `VentanaAjena` daría un
+    # diagnóstico falso.
     dia = date.fromisoformat(ventana)
 
     # Cinco contadores y una lista: la sexta clave, `rechazos`, se declara
@@ -1213,17 +1564,14 @@ def guardar_concesiones(
     contadores: dict[str, Any] = dict.fromkeys(_CONTADOR.values(), 0)
     contadores["rechazos"] = []
 
-    ajenas = [c for c in concesiones if c.fecha_concesion != dia]
-    if ajenas:
-        raise VentanaAjena(
-            f"{len(ajenas)} de las {len(concesiones)} concesiones del lote de "
-            f"{ventana!r} traen otra fecha_concesion "
-            f"(ids {[c.id for c in ajenas[:5]]}, fechas "
-            f"{sorted({c.fecha_concesion.isoformat() for c in ajenas})}): no se "
-            f"escribe nada. Guardarlas aquí haría que el paso de lápidas "
-            f"diera por ausentes a los registros reales de {ventana!r} y los "
-            f"enterrase a todos"
-        )
+    # Las guardas que no necesitan la base, **en este orden**:
+    # `VentanaAjena`, `IdRepetido`, y después el espejo de fila y el
+    # `source_url`; todas antes de cualquier escritura, así que al lanzar
+    # no hay nada que deshacer. (`LoteVacio`, la tercera guarda de lote,
+    # tiene que mirar la tabla y va dentro de la transacción.) El orden no
+    # es decorativo: `TestElOrdenDeLasGuardasDeLote` enfrenta dos guardas
+    # en un mismo lote y dice cuál gana.
+    _exigir_ventana_propia(concesiones, ventana, dia)
 
     # `vistos` arranca con los ids que el PARSER apartó, no con el lote:
     # son ids que la fuente publicó en esta ventana igual que los demás,
@@ -1232,244 +1580,29 @@ def guardar_concesiones(
     # ejemplares del mismo `id` en `concesiones` son dos versiones que
     # guardar para un id: un id cuarentenado y un id del lote no chocan
     # entre sí -- el cuarentenado no se escribe.
-    vistos: set[int] = set(ids_cuarentenados)
-    repetidos: list[int] = []
-    del_lote: set[int] = set()
-    for concesion in concesiones:
-        if concesion.id in del_lote:
-            repetidos.append(concesion.id)
-        del_lote.add(concesion.id)
-    vistos |= del_lote
-    if repetidos:
-        # No está en el brief, y **no es una guarda de seguridad**: es de
-        # diagnóstico. Conviene decirlo con precisión, porque la primera
-        # versión de este comentario afirmaba lo contrario -- que sin la
-        # guarda se fabricaría una versión `corregida` falsa -- y resultó
-        # ser falso al medirlo.
-        #
-        # Lo que se midió, quitando la guarda y ejecutando el caso: un
-        # `id` repetido en el lote NO produce ninguna versión fabricada.
-        # Los dos ejemplares se clasifican contra el mismo `SELECT`
-        # inicial (hecho antes de insertar nada, así que la primera
-        # inserción no es visible para la segunda clasificación), los dos
-        # van al `executemany`, y `concesion_id_actual_idx` -- el índice
-        # único parcial sobre `valid_to IS NULL` -- rechaza el segundo.
-        # Cero filas escritas, en los dos órdenes probados (el `id` sin
-        # versión previa y el `id` con una versión ya vigente). El esquema
-        # ya sostiene la propiedad.
-        #
-        # Lo que la guarda sí cambia es QUÉ SE LE CUENTA A QUIEN DEPURA.
-        # Sin ella el mensaje es "incumple la restricción
-        # concesion_id_actual_idx ... el parser y el esquema han
-        # divergido", que manda a mirar el parser y el esquema cuando lo
-        # que pasó es que la ventana trajo el mismo registro dos veces. Es
-        # el criterio de la ronda 5 de la tarea 3 -- `tipo_invalido` en
-        # vez de `instrumento_desconocido` para un `instrumento` que no es
-        # texto -- aplicado aquí: los dos caminos rechazan la fila, pero
-        # sólo uno dice la verdad sobre por qué.
-        #
-        # Que el caso sea alcanzable es INFERENCIA, no medición: en el día
-        # de fixture (600 registros) no hay ningún `id` repetido, y nada
-        # en L0 lo impediría si lo hubiera -- `_recorte_vigente` cuadra el
-        # RECUENTO contra `total_elements`, y un registro repetido en dos
-        # páginas cuadra igual que dos distintos. Que los días crecen sí
-        # está medido (+13,9 % en 24 horas, `tests/fixtures/README.md`);
-        # que el orden de la fuente se desplace bajo ese crecimiento y
-        # duplique un registro entre páginas no lo he comprobado contra la
-        # API, y esta unidad no toca la red.
-        raise IdRepetido(
-            f"el lote de {ventana!r} trae {len(repetidos)} id(s) repetidos "
-            f"({sorted(set(repetidos))[:5]}): la ventana entrega el mismo "
-            f"registro más de una vez, así que no hay una sola versión que "
-            f"guardar para ese id. No se escribe nada. (Sin esta comprobación "
-            f"la base lo rechazaría igual, por concesion_id_actual_idx, pero "
-            f"culpando al parser)"
-        )
+    vistos: set[int] = set(ids_cuarentenados) | _ids_del_lote(concesiones, ventana)
 
-    # El espejo del esquema, fila a fila y antes de cualquier SQL. Puede
-    # lanzar `PersonaFisicaEnL1` (asterisco inicial: Global Constraint 1,
-    # se aborta) o apartar la fila como `Rechazo` (asterisco no inicial, o
-    # un NUL: no es escribible, pero tampoco es motivo para tirar la
-    # ventana). Ver `RESTRICCIONES_ESPEJADAS_EN_PYTHON`.
-    rechazos: list[Rechazo] = []
-    escribibles: list[Concesion] = []
-    for concesion in concesiones:
-        rechazo = _revisar_escribible(concesion)
-        if rechazo is None:
-            escribibles.append(concesion)
-        else:
-            rechazos.append(rechazo)
+    escribibles, rechazos = _separar_escribibles(concesiones)
     contadores["rechazos"] = rechazos
 
-    sin_url = sorted(c.id for c in escribibles if not source_url_por_id.get(c.id))
-    if sin_url:
-        # Error de uso de la API interna, no un fallo de ingesta: quien
-        # llama tiene el `source_url` de cada registro porque se lo dio L0.
-        # Sólo se exige de las escribibles: una fila rechazada no se
-        # inserta, así que su `source_url` no hace falta.
-        raise ValueError(
-            f"faltan source_url para {len(sin_url)} concesiones del lote de "
-            f"{ventana!r} ({sin_url[:5]}); `concesion.source_url` es NOT NULL "
-            f"y no vacío, así que no se escribe nada"
-        )
+    _exigir_source_url(escribibles, source_url_por_id, ventana)
 
     tabla = sql.Identifier(_TABLA_CONCESION)
     try:
         with conn.cursor() as cur:
             if not concesiones:
-                cur.execute(
-                    sql.SQL(
-                        "SELECT EXISTS (SELECT 1 FROM {t} "
-                        "WHERE fecha_concesion = %s AND valid_to IS NULL)"
-                    ).format(t=tabla),
-                    (dia,),
-                )
-                (sostiene,) = cur.fetchone()
-                if sostiene:
-                    raise LoteVacio(
-                        f"la proyección de {ventana!r} no ha producido ningún "
-                        f"registro, pero L1 sostiene versiones vigentes de esa "
-                        f"ventana: un lote vacío creído les pondría lápida a "
-                        f"todas y la siguiente pasada las reinsertaría "
-                        f"fabricando un historial de correcciones que nunca "
-                        f"ocurrió. No se escribe nada"
-                    )
+                _verificar_ventana_no_sostenida(cur, tabla, ventana, dia)
                 return contadores
 
-            cur.execute(
-                sql.SQL(
-                    "SELECT id, version_id, content_hash, fila_hash FROM {t} "
-                    "WHERE valid_to IS NULL AND id = ANY(%s)"
-                ).format(t=tabla),
-                (sorted(c.id for c in escribibles),),
+            plan, sin_cambios = _planificar(
+                escribibles, _vigentes_por_id(cur, tabla, escribibles)
             )
-            vigente_por_id = {
-                id_: (version_id, content_hash, fila_hash)
-                for id_, version_id, content_hash, fila_hash in cur.fetchall()
-            }
-
-            # El plan: una entrada por fila que hay que escribir, con la
-            # versión que cierra (si la hay) y el estado con el que
-            # contará. Se materializa en vez de ir escribiendo sobre la
-            # marcha porque el fondo de red necesita poder **rehacer fila
-            # a fila** lo que el lote hizo de golpe, cierre incluido.
-            plan: list[tuple[Concesion, int | None, str]] = []
-            for concesion in escribibles:
-                anterior = vigente_por_id.get(concesion.id)
-                if anterior is None:
-                    plan.append((concesion, None, ESTADO_NUEVA))
-                    continue
-                version_id, content_hash, fila_hash = anterior
-                # LOS DOS HASHES. Quitar `fila_hash` de aquí es la
-                # mutación que esta unidad exige ver en rojo: sin él, un
-                # arreglo del parser informa "sin cambios" y la fila mal
-                # parseada se queda en disco. Ver la cabecera.
-                if (
-                    content_hash == concesion.content_hash
-                    and fila_hash == concesion.fila_hash
-                ):
-                    contadores[_CONTADOR[ESTADO_SIN_CAMBIOS]] += 1
-                    continue
-                estado = (
-                    ESTADO_CORREGIDA
-                    if content_hash != concesion.content_hash
-                    else ESTADO_REPARSEADA
-                )
-                plan.append((concesion, version_id, estado))
-
-            insercion = sql.SQL("INSERT INTO {t} ({cols}) VALUES ({vals})").format(
-                t=tabla,
-                cols=sql.SQL(", ").join(
-                    sql.Identifier(c) for c in COLUMNAS_INSERTABLES
-                ),
-                vals=sql.SQL(", ").join(
-                    sql.Placeholder() * len(COLUMNAS_INSERTABLES)
-                ),
-            )
-            cierre = sql.SQL(
-                "UPDATE {t} SET valid_to = now() WHERE version_id = ANY(%s)"
-            ).format(t=tabla)
-
-            def _valores(concesion: Concesion) -> tuple:
-                return tuple(concesion) + (
-                    source_url_por_id[concesion.id],
-                    PARSER_VERSION,
-                )
-
+            contadores[_CONTADOR[ESTADO_SIN_CAMBIOS]] += sin_cambios
             if plan:
-                a_cerrar = [v for _, v, _ in plan if v is not None]
-                # El fondo de red: el cierre **y** la inserción del lote
-                # dentro de un mismo savepoint. El cierre tiene que entrar
-                # también -- si se quedara fuera, una fila `corregida`
-                # cuya inserción fallara dejaría su versión anterior
-                # cerrada y ninguna nueva: el registro desaparecería de
-                # `vigentes` sin que nada lo dijera.
-                #
-                # SQL explícito y no `conn.transaction()`: ese gestor abre
-                # una transacción de verdad -- con su COMMIT -- si la
-                # conexión no estaba ya en una, y aquí la transacción es
-                # del llamante. El SELECT de arriba ya nos ha dejado
-                # dentro de una, así que el SAVEPOINT es válido.
-                cur.execute("SAVEPOINT antes_del_lote")
-                try:
-                    # Cerrar antes de insertar: `concesion_id_actual_idx`
-                    # no admite dos versiones vigentes del mismo `id` ni
-                    # por un instante dentro de la misma transacción.
-                    if a_cerrar:
-                        cur.execute(cierre, (a_cerrar,))
-                    cur.executemany(insercion, [_valores(c) for c, _, _ in plan])
-                except psycopg.errors.DataError:
-                    cur.execute("ROLLBACK TO SAVEPOINT antes_del_lote")
-                    for concesion, version_id, estado in plan:
-                        cur.execute("SAVEPOINT una_fila")
-                        try:
-                            if version_id is not None:
-                                cur.execute(cierre, ([version_id],))
-                            cur.execute(insercion, _valores(concesion))
-                        except psycopg.errors.DataError as exc:
-                            cur.execute("ROLLBACK TO SAVEPOINT una_fila")
-                            rechazos.append(_rechazo_de_la_red(concesion, exc))
-                        else:
-                            cur.execute("RELEASE SAVEPOINT una_fila")
-                            contadores[_CONTADOR[estado]] += 1
-                else:
-                    cur.execute("RELEASE SAVEPOINT antes_del_lote")
-                    for _, _, estado in plan:
-                        contadores[_CONTADOR[estado]] += 1
-
-            # Las lápidas, al final y sobre el estado ya actualizado: todo
-            # lo vigente de esta ventana que no venga en el lote. Se
-            # consulta primero y sólo se emite el UPDATE si hay algo que
-            # cerrar -- ver "cero SQL" en el docstring.
-            #
-            # `vistos` -- TODOS los ids que la ventana trajo: los del
-            # lote, rechazados incluidos, **y los que el parser mandó a
-            # cuarentena** (`ids_cuarentenados`). Un `id` que la fuente
-            # sigue publicando no está ausente de la ventana sólo porque
-            # esta capa no pueda almacenar su versión nueva; enterrarlo
-            # haría desaparecer del total del organismo un importe que la
-            # versión anterior sí tenía, y encima en silencio (revisión,
-            # C-1, requisito 2; y revisión de rama completa, Critical 1,
-            # para la mitad que faltaba: los del parser).
-            cur.execute(
-                sql.SQL(
-                    "SELECT version_id FROM {t} WHERE fecha_concesion = %s "
-                    "AND valid_to IS NULL AND id <> ALL(%s)"
-                ).format(t=tabla),
-                (dia, sorted(vistos)),
+                _escribir_plan(cur, tabla, plan, source_url_por_id, contadores, rechazos)
+            contadores[_CONTADOR[ESTADO_LAPIDA]] = _poner_lapidas(
+                cur, tabla, ventana, dia, vistos
             )
-            lapidas = [fila[0] for fila in cur.fetchall()]
-            if lapidas:
-                _verificar_ventana_no_menguada(
-                    cur, tabla, ventana, dia, len(lapidas), len(vistos)
-                )
-                cur.execute(
-                    sql.SQL(
-                        "UPDATE {t} SET valid_to = now() WHERE version_id = ANY(%s)"
-                    ).format(t=tabla),
-                    (lapidas,),
-                )
-                contadores[_CONTADOR[ESTADO_LAPIDA]] = len(lapidas)
     except psycopg.errors.IntegrityError as exc:
         _traducir(exc, f"una fila del lote de {ventana!r}")
 
