@@ -1333,6 +1333,164 @@ def cuota_de_utes(conn: psycopg.Connection) -> Cuota:
 # --- la proyección ------------------------------------------------------------
 
 
+class _Merma(NamedTuple):
+    """Los recuentos vigentes que sostenía la dimensión antes de la pasada y
+    lo que sobrevive de ellos, en total y por entidad. Es lo que juzgan
+    `_verificar_no_menguada` (el total) y `_entidades_hundidas` (por
+    entidad), y lo que se publica como `cuota_recuentos_conservados`."""
+
+    anteriores: int
+    supervivientes: int
+    antes_por_entidad: dict[str, int]
+    despues_por_entidad: dict[str, int]
+
+
+def _clave_efectiva(promociones: dict[str, str], clave: str) -> str:
+    """La clave de algo almacenado, vista DESPUÉS de las promociones: una
+    entidad que adquiere un NIF cambia de clave, y contarla como pérdida
+    dispararía la guarda de merma sobre una mejora -- y como alta, en el
+    reparto, una entidad que ya existía."""
+    return promociones.get(clave, clave)
+
+
+def _cifras_de_concesion(agregado: list[tuple]) -> tuple[int, int, Decimal, Decimal]:
+    """`(vigentes, sin_nif_registros, dinero_total, dinero_sin_nif)`. Las
+    cifras sobre `concesion` salen del MISMO agregado, que es una sola
+    sentencia y por tanto una sola instantánea (M-1). No se vuelven a
+    consultar."""
+    vigentes = sum(fila[3] for fila in agregado)
+    sin_nif_registros = sum(fila[3] for fila in agregado if fila[0] is None)
+    dinero_total = sum((fila[4] for fila in agregado), Decimal(0))
+    dinero_sin_nif = sum(
+        (fila[4] for fila in agregado if fila[0] is None), Decimal(0)
+    )
+    return vigentes, sin_nif_registros, dinero_total, dinero_sin_nif
+
+
+def _grafias_del_lote(entidades: dict[str, _Entidad]) -> dict[tuple[str, str, str], int]:
+    """`(clave, nombre, fuente) -> veces` de todo lo que esta pasada trae."""
+    return {
+        (entidad.clave, nombre, FUENTE): veces
+        for entidad in entidades.values()
+        for nombre, veces in entidad.grafias.items()
+    }
+
+
+def _recuentos_conservados(
+    con_recuento: list[tuple],
+    del_lote: dict[tuple[str, str, str], int],
+    promociones: dict[str, str],
+) -> _Merma:
+    """La merma, sobre RECUENTOS y no sobre cadenas distintas (C-1 de la
+    ronda anterior): superviviente es `min(veces_antes, veces_después)`, lo
+    que queda de lo que había, así que el crecimiento no puede tapar una
+    pérdida. Y por entidad además de en total, porque una catástrofe
+    concentrada en una sola entidad es pequeña vista desde la tabla -- ver
+    `EntidadHundida` para por qué la de una entidad se publica en vez de
+    rechazar. No abre ninguna conexión: `TestLaContabilidadDeLaMerma` la
+    afirma sin Postgres."""
+    anteriores = supervivientes = 0
+    antes_por_entidad: dict[str, int] = {}
+    despues_por_entidad: dict[str, int] = {}
+    for _id, clave, nombre, fuente, veces in con_recuento:
+        efectiva = _clave_efectiva(promociones, clave)
+        sobrevive = min(veces, del_lote.get((efectiva, nombre, fuente), 0))
+        anteriores += veces
+        supervivientes += sobrevive
+        antes_por_entidad[efectiva] = antes_por_entidad.get(efectiva, 0) + veces
+        despues_por_entidad[efectiva] = despues_por_entidad.get(efectiva, 0) + sobrevive
+    return _Merma(anteriores, supervivientes, antes_por_entidad, despues_por_entidad)
+
+
+def _entidades_hundidas(antes: dict[str, int], despues: dict[str, int]) -> list[str]:
+    """Las entidades que pierden más de `1 - UMBRAL_MERMA` de sus recuentos
+    vigentes en esta pasada, por clave y en orden estable."""
+    return sorted(
+        clave
+        for clave, anteriores in antes.items()
+        if despues[clave] < UMBRAL_MERMA * anteriores
+    )
+
+
+def _avisar_de_hundidas(hundidas: list[str], peor: Cuota, merma: _Merma) -> None:
+    """La otra mitad de C-1: un hundimiento concentrado en una entidad no
+    se rechaza, se cuenta, se publica con su denominador y se avisa. Ver
+    `EntidadHundida`. `stacklevel=3` para que el aviso siga señalando a
+    quien llamó a `proyectar_entidades`, como cuando el `warn` vivía en
+    línea."""
+    if not hundidas:
+        return
+    warnings.warn(
+        f"{len(hundidas)} entidad(es) pierden más del "
+        f"{1 - UMBRAL_MERMA:.0%} de sus recuentos vigentes en esta "
+        f"pasada; la mayor caída es {peor.poblacion}: "
+        f"{peor.numerador}/{peor.denominador}. La guarda global no "
+        f"rechaza porque la pérdida es pequeña vista desde la tabla "
+        f"entera: {merma.supervivientes}/{merma.anteriores}",
+        EntidadHundida,
+        stacklevel=3,
+    )
+
+
+def _grafias_a_cero(
+    con_recuento: list[tuple],
+    del_lote: dict[tuple[str, str, str], int],
+    promociones: dict[str, str],
+) -> list[int]:
+    """Los ids de `entidad_nombre` con recuento que esta pasada no trae: se
+    retienen con `veces = 0`, nunca se borran (ver la cabecera)."""
+    return [
+        id_
+        for id_, clave, nombre, fuente, _veces in con_recuento
+        if (_clave_efectiva(promociones, clave), nombre, fuente) not in del_lote
+    ]
+
+
+def _escribir(
+    conn: psycopg.Connection,
+    entidades: dict[str, _Entidad],
+    almacenadas: dict[str, tuple],
+    promociones: dict[str, str],
+    a_cero: list[int],
+) -> tuple[int, int]:
+    """Los cuatro caminos de escritura -- promoción, liberación, alta y
+    retención a cero -- en este orden, y la restricción diferida forzada al
+    final. Desde aquí cualquier error de la base se reetiqueta dentro de la
+    frontera del proyecto (M-6); ver `DimensionIncoherente` para qué
+    arregla y qué no. Devuelve `(promovidas, liberadas)`."""
+    with _errores_de_la_dimension():
+        promovidas = _promover(conn, promociones)
+        liberadas = _liberar_id_persona(conn, entidades, almacenadas, promociones)
+        _upsert_entidades(conn, entidades)
+        _upsert_grafias(conn, entidades)
+        _retener_a_cero(conn, a_cero)
+        _forzar_la_restriccion_diferida(conn)
+    return promovidas, liberadas
+
+
+def _claves_previas(
+    almacenadas: dict[str, tuple],
+    grafias_previas: list[tuple],
+    promociones: dict[str, str],
+) -> tuple[set[str], set[str], set[tuple[str, str, str]]]:
+    """`(previas, previas_de_este_libro, trios_previos)`, las tres vistas
+    después de las promociones. `previas` para altas/actualizaciones son
+    TODAS las filas de `entidad` (una entidad que escribió el otro libro ya
+    existe, así que verla aquí no es un alta). Para retenidas, sólo las que
+    este libro conocía: si no, cada proyección de BDNS contaría como
+    «retenida» toda entidad que sólo existe en BOE (m-8 de la revisión de
+    costuras)."""
+    previas = {_clave_efectiva(promociones, c) for c in almacenadas}
+    previas_de_este_libro = {
+        _clave_efectiva(promociones, clave) for _id, clave, _n, _f, _v in grafias_previas
+    }
+    trios_previos = {
+        (_clave_efectiva(promociones, clave), nombre, fuente)
+        for _id, clave, nombre, fuente, _veces in grafias_previas
+    }
+    return previas, previas_de_este_libro, trios_previos
+
+
 def proyectar_entidades(conn: psycopg.Connection) -> ResultadoEntidades:
     """Recomputa la dimensión entera desde `concesion` vigente y devuelve
     el reparto con las seis cuotas (ver `ResultadoEntidades`; decían "las
@@ -1348,7 +1506,13 @@ def proyectar_entidades(conn: psycopg.Connection) -> ResultadoEntidades:
     en qué orden, que es lo único que hace comparable la cifra publicada.
 
     La transacción es del llamante: esta función no comitea ni deshace. Las
-    dos guardas de lote corren antes de escribir nada."""
+    dos guardas de lote corren antes de escribir nada.
+
+    Los pasos son funciones de este módulo y van **en este orden**: leer y
+    resolver (`_resolver`), las cifras del agregado, la criba, la guarda del
+    vacío, la contabilidad de la merma (`_recuentos_conservados`,
+    `_entidades_hundidas`, `_verificar_no_menguada`, `_avisar_de_hundidas`),
+    la escritura (`_escribir`) y el reparto."""
     _exigir_transaccion(conn, "proyectar_entidades")
     _tomar_el_candado(conn)
 
@@ -1356,15 +1520,8 @@ def proyectar_entidades(conn: psycopg.Connection) -> ResultadoEntidades:
     almacenadas = _entidades_almacenadas(conn)
     grafias_previas = _grafias_almacenadas(conn)
     entidades, promociones = _resolver(agregado, almacenadas)
-
-    # Las tres cifras sobre `concesion` salen del MISMO agregado, que es una
-    # sola sentencia y por tanto una sola instantánea (M-1). No se vuelven a
-    # consultar.
-    vigentes = sum(fila[3] for fila in agregado)
-    sin_nif_registros = sum(fila[3] for fila in agregado if fila[0] is None)
-    dinero_total = sum((fila[4] for fila in agregado), Decimal(0))
-    dinero_sin_nif = sum(
-        (fila[4] for fila in agregado if fila[0] is None), Decimal(0)
+    vigentes, sin_nif_registros, dinero_total, dinero_sin_nif = _cifras_de_concesion(
+        agregado
     )
 
     # La criba va antes que las guardas y antes de escribir: una grafía
@@ -1380,83 +1537,21 @@ def proyectar_entidades(conn: psycopg.Connection) -> ResultadoEntidades:
         sum(g[4] for g in con_recuento),
     )
 
-    # Las claves de lo almacenado, vistas DESPUÉS de las promociones: una
-    # entidad que adquiere un NIF cambia de clave, y contarla como pérdida
-    # dispararía la guarda de merma sobre una mejora.
-    def _clave_efectiva(clave: str) -> str:
-        return promociones.get(clave, clave)
-
-    del_lote = {
-        (entidad.clave, nombre, FUENTE): veces
-        for entidad in entidades.values()
-        for nombre, veces in entidad.grafias.items()
-    }
-
-    # La merma, sobre RECUENTOS y no sobre cadenas distintas (C-1 de la
-    # ronda anterior). Y por entidad además de en total, porque una
-    # catástrofe concentrada en una sola entidad es pequeña vista desde la
-    # tabla -- ver `EntidadHundida` para por qué la de una entidad se
-    # publica en vez de rechazar.
-    anteriores = supervivientes = 0
-    antes_por_entidad: dict[str, int] = {}
-    despues_por_entidad: dict[str, int] = {}
-    for _id, clave, nombre, fuente, veces in con_recuento:
-        efectiva = _clave_efectiva(clave)
-        sobrevive = min(veces, del_lote.get((efectiva, nombre, fuente), 0))
-        anteriores += veces
-        supervivientes += sobrevive
-        antes_por_entidad[efectiva] = antes_por_entidad.get(efectiva, 0) + veces
-        despues_por_entidad[efectiva] = despues_por_entidad.get(efectiva, 0) + sobrevive
-
-    hundidas = sorted(
-        clave
-        for clave, antes in antes_por_entidad.items()
-        if despues_por_entidad[clave] < UMBRAL_MERMA * antes
+    del_lote = _grafias_del_lote(entidades)
+    merma = _recuentos_conservados(con_recuento, del_lote, promociones)
+    hundidas = _entidades_hundidas(merma.antes_por_entidad, merma.despues_por_entidad)
+    peor = _peor_hundimiento(merma.antes_por_entidad, merma.despues_por_entidad)
+    _verificar_no_menguada(
+        merma.supervivientes, merma.anteriores, peor if hundidas else None
     )
-    peor = _peor_hundimiento(antes_por_entidad, despues_por_entidad)
-    _verificar_no_menguada(supervivientes, anteriores, peor if hundidas else None)
-    if hundidas:
-        warnings.warn(
-            f"{len(hundidas)} entidad(es) pierden más del "
-            f"{1 - UMBRAL_MERMA:.0%} de sus recuentos vigentes en esta "
-            f"pasada; la mayor caída es {peor.poblacion}: "
-            f"{peor.numerador}/{peor.denominador}. La guarda global no "
-            f"rechaza porque la pérdida es pequeña vista desde la tabla "
-            f"entera: {supervivientes}/{anteriores}",
-            EntidadHundida,
-            stacklevel=2,
-        )
+    _avisar_de_hundidas(hundidas, peor, merma)
+    a_cero = _grafias_a_cero(con_recuento, del_lote, promociones)
 
-    a_cero = [
-        id_
-        for id_, clave, nombre, fuente, _veces in con_recuento
-        if (_clave_efectiva(clave), nombre, fuente) not in del_lote
-    ]
+    promovidas, liberadas = _escribir(conn, entidades, almacenadas, promociones, a_cero)
 
-    # Desde aquí se escribe, y desde aquí cualquier error de la base se
-    # reetiqueta dentro de la frontera del proyecto (M-6). Ver
-    # `DimensionIncoherente` para qué arregla y qué no.
-    with _errores_de_la_dimension():
-        promovidas = _promover(conn, promociones)
-        liberadas = _liberar_id_persona(conn, entidades, almacenadas, promociones)
-        _upsert_entidades(conn, entidades)
-        _upsert_grafias(conn, entidades)
-        _retener_a_cero(conn, a_cero)
-        _forzar_la_restriccion_diferida(conn)
-
-    # `previas` para altas/actualizaciones son TODAS las filas de `entidad`
-    # (una entidad que escribió el otro libro ya existe, así que verla aquí
-    # no es un alta). Para retenidas, sólo las que este libro conocía: si no,
-    # cada proyección de BDNS contaría como «retenida» toda entidad que sólo
-    # existe en BOE (m-8 de la revisión de costuras).
-    previas = {_clave_efectiva(c) for c in almacenadas}
-    previas_de_este_libro = {
-        _clave_efectiva(clave) for _id, clave, _n, _f, _v in grafias_previas
-    }
-    trios_previos = {
-        (_clave_efectiva(clave), nombre, fuente)
-        for _id, clave, nombre, fuente, _veces in grafias_previas
-    }
+    previas, previas_de_este_libro, trios_previos = _claves_previas(
+        almacenadas, grafias_previas, promociones
+    )
     return ResultadoEntidades(
         concesiones_vigentes=vigentes,
         entidades_nuevas=len(set(entidades) - previas),
@@ -1471,14 +1566,13 @@ def proyectar_entidades(conn: psycopg.Connection) -> ResultadoEntidades:
         grafias_inretenibles=inretenibles,
         peor_hundimiento=peor,
         cuota_recuentos_conservados=Cuota(
-            supervivientes, anteriores, POBLACION_RECUENTOS
+            merma.supervivientes, merma.anteriores, POBLACION_RECUENTOS
         ),
         cuota_no_atribuidos=Cuota(sin_nif_registros, vigentes, POBLACION_CONCESIONES),
         cuota_dinero_no_atribuido=Cuota(dinero_sin_nif, dinero_total, POBLACION_DINERO),
         cuota_nif_sin_forma_juridica=cuota_de_nif_sin_forma_juridica(conn),
         cuota_utes=cuota_de_utes(conn),
     )
-
 
 def _tomar_el_candado(conn: psycopg.Connection) -> None:
     """Serializa las proyecciones entre sí (M-7 de la revisión de costuras).

@@ -1035,6 +1035,114 @@ class TestUnaEntidadQueAdquiereUnNif:
         assert sin_nif.beneficiario_raw in de_la_entidad
 
 
+class TestElRepartoCuentaAltasYActualizaciones:
+    """`entidades_actualizadas`, `grafias_nuevas` y `grafias_actualizadas`
+    no las leía ningún test: la proyección las calculaba y las publicaba, y
+    cualquiera de las tres podía dejar de cuadrar con la tabla sin que nada
+    se pusiera rojo. Se atan aquí por RELACIÓN con lo que hay en la base
+    (cuántas entidades y grafías hay), no por un número, y se ata además lo
+    único delicado del cálculo: `previas` mira las claves **después** de las
+    promociones, así que una entidad que adquiere un NIF es una
+    actualización, no un alta -- la misma razón por la que la merma no la
+    cuenta como pérdida.
+
+    **Mutación obligatoria**: quitar `_clave_efectiva` de `previas` (o de
+    `trios_previos`) -> el tercer test en rojo."""
+
+    def test_la_primera_pasada_es_toda_altas(self, conn):
+        _sembrar(conn, _concesiones(F_UTE))
+        resultado = entidades.proyectar_entidades(conn)
+
+        assert resultado.entidades_nuevas == len(_entidades(conn)) > 0
+        assert resultado.entidades_actualizadas == 0
+        assert resultado.grafias_nuevas == len(_grafias(conn)) > 0
+        assert resultado.grafias_actualizadas == 0
+
+    def test_la_segunda_pasada_es_toda_actualizaciones(self, conn):
+        _sembrar(conn, _concesiones(F_UTE))
+        entidades.proyectar_entidades(conn)
+        resultado = entidades.proyectar_entidades(conn)
+
+        assert resultado.entidades_nuevas == 0
+        assert resultado.entidades_actualizadas == len(_entidades(conn)) > 0
+        assert resultado.grafias_nuevas == 0
+        assert resultado.grafias_actualizadas == len(_grafias(conn)) > 0
+
+    def test_una_promocion_es_una_actualizacion_y_no_un_alta(self, conn):
+        base = _concesiones(F_UTE)[0]
+        sin_nif = base._replace(
+            id=base.id + 40_000_000,
+            cod_concesion=f"{base.cod_concesion}-SN",
+            nif_beneficiario=None,
+            beneficiario_raw="000001045470 ORGANIZACION EXTRANJERA DE PRUEBA",
+            id_persona=base.id_persona + 40_000_000,
+        )
+        _sembrar(conn, [sin_nif])
+        entidades.proyectar_entidades(conn)
+
+        con_nif = sin_nif._replace(
+            id=sin_nif.id + 1,
+            cod_concesion=f"{sin_nif.cod_concesion}-CN",
+            nif_beneficiario="U02560001",
+            beneficiario_raw="U02560001 ORGANIZACION EXTRANJERA DE PRUEBA",
+        )
+        _sembrar(conn, [con_nif])
+        resultado = entidades.proyectar_entidades(conn)
+
+        assert resultado.entidades_promovidas == 1
+        assert (resultado.entidades_nuevas, resultado.entidades_actualizadas) == (0, 1)
+        assert resultado.entidades_retenidas == 0
+        # La grafía vieja siguió a la entidad por la promoción y se
+        # actualiza; la que trae el NIF es la única nueva.
+        assert (resultado.grafias_nuevas, resultado.grafias_actualizadas) == (1, 1)
+        assert resultado.grafias_retenidas_a_cero == 0
+
+
+class TestLaContabilidadDeLaMerma:
+    """La cuenta de supervivientes, la lista de hundidas y las grafías que
+    se retienen a cero son decisión sin ejecución: reciben lo que había con
+    recuento, lo que trae el lote y las promociones, y no abren ninguna
+    conexión. Se afirman aquí sin Postgres, con la doctrina de C-1 escrita
+    caso a caso: superviviente es `min(antes, después)`, **el crecimiento no
+    es supervivencia**, y una clave promovida se mira por su clave nueva.
+
+    **Mutación obligatoria**: sustituir el `min` por el recuento del lote
+    (contar llegadas) -> el primer test en rojo."""
+
+    GRAFIA = (1, "nif:A", "A SOCIEDAD", entidades.FUENTE, 5)
+
+    def test_el_crecimiento_no_es_supervivencia(self):
+        del_lote = {("nif:A", "A SOCIEDAD", entidades.FUENTE): 9}
+        merma = entidades._recuentos_conservados([self.GRAFIA], del_lote, {})
+        assert (merma.anteriores, merma.supervivientes) == (5, 5)
+        assert merma.antes_por_entidad == {"nif:A": 5}
+        assert merma.despues_por_entidad == {"nif:A": 5}
+
+    def test_una_perdida_se_cuenta_por_recuentos(self):
+        del_lote = {("nif:A", "A SOCIEDAD", entidades.FUENTE): 2}
+        merma = entidades._recuentos_conservados([self.GRAFIA], del_lote, {})
+        assert (merma.anteriores, merma.supervivientes) == (5, 2)
+
+    def test_una_grafia_ausente_del_lote_sobrevive_cero_y_se_retiene_a_cero(self):
+        merma = entidades._recuentos_conservados([self.GRAFIA], {}, {})
+        assert (merma.anteriores, merma.supervivientes) == (5, 0)
+        assert entidades._grafias_a_cero([self.GRAFIA], {}, {}) == [1]
+
+    def test_una_clave_promovida_se_mira_por_su_clave_nueva(self):
+        previa = (7, "idp:7", "X ORGANIZACION", entidades.FUENTE, 4)
+        promociones = {"idp:7": "nif:B"}
+        del_lote = {("nif:B", "X ORGANIZACION", entidades.FUENTE): 4}
+        merma = entidades._recuentos_conservados([previa], del_lote, promociones)
+        assert merma.supervivientes == 4
+        assert merma.antes_por_entidad == {"nif:B": 4}
+        assert entidades._grafias_a_cero([previa], del_lote, promociones) == []
+
+    def test_una_entidad_se_hunde_por_debajo_del_umbral_y_no_en_el(self):
+        antes = {"nif:A": 10, "nif:B": 10}
+        despues = {"nif:A": 7, "nif:B": 8}
+        assert entidades._entidades_hundidas(antes, despues) == ["nif:A"]
+
+
 class TestDerivaEntreNifEIdPersona:
     """Medido 1:1 sobre 23.922 NIF, en los dos sentidos, cero violaciones.
     La unidad 4 guardó `id_persona` **precisamente** para poder contrastar
