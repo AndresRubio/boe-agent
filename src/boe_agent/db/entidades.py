@@ -1574,6 +1574,7 @@ def proyectar_entidades(conn: psycopg.Connection) -> ResultadoEntidades:
         cuota_utes=cuota_de_utes(conn),
     )
 
+
 def _tomar_el_candado(conn: psycopg.Connection) -> None:
     """Serializa las proyecciones entre sí (M-7 de la revisión de costuras).
 
