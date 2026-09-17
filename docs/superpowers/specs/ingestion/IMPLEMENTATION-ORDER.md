@@ -177,11 +177,19 @@ figure:
    a fixture reaches git, so the historical *"dropped a €4.9M award to CLECE
    SEGURIDAD S.A."* can only be pinned by what was actually lost — the money and the
    announcement.
-5. **L1 carries no figure it cannot compare.** Added after measuring that the three
-   `Valor de las ofertas` fields are not commensurable: in 4 of 29 (13.8%) the
-   selected offer exceeds the highest-cost offer, twice by orders of magnitude,
-   because those are unit-price contracts. Without this clause the other four pass on
-   a schema that invites summing euros-per-hour with euros-per-contract.
+5. **L1 carries the awardee and the award, and nothing else of the bidding** — the
+   field set is closed, in `Contrato` *and* in `contrato`'s columns, because a
+   migration can add a column without touching the parser. This is
+   [storage decision 16](../storage/00-decisions.md) — *winners and final amounts
+   only* — reaffirmed by the owner 2026-09-17. It covers the two losing-offer values
+   **and the offer count**.
+   *Reworded 2026-09-17. It first read "L1 carries no figure it cannot compare",
+   drawn from unit 8's own measurement that the three `Valor de las ofertas` fields
+   are not commensurable (in 4 of 29 the selected offer exceeds the highest-cost one,
+   twice by orders of magnitude, because those are unit-price contracts). That
+   measurement is sound and still worth reading — but it reaches only the two value
+   fields, and a criterion phrased around it let `ofertas_recibidas` into `0010` and
+   passed green. The decision reaches further than the measurement did.*
 6. **A window that was never collected raises**, rather than reporting zero contracts.
 
 *The original wording is superseded, not annotated: it said "awardee count equals value

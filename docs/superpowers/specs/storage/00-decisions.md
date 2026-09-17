@@ -7,7 +7,7 @@
 | 13 | **`finalidad` denormalised onto the grant row**, nullable, with an invariant asserting 100% coverage. |
 | 14 | **Source-derived columns keep Spanish names**; system/lineage columns are English. |
 | 15 | **`ayuda_equivalente` is the authoritative aggregate column.** `importe` is detail-only, excluded from the rollup view, enforced by a CI test. **Corroborated from outside 2026-09-13**: BDNS's own `grandesbeneficiarios` aggregate matches a sum of `ayudaEquivalente` in 19 of 19 (entity, year) cells and a sum of `importe` in 17 of 19 — see [02-importes.md](02-importes.md) §Corroborated. |
-| 16 | **Winners and final amounts only.** Losing-bid values and offer counts are not stored. |
+| 16 | **Winners and final amounts only.** Losing-bid values and offer counts are not stored. **Reaffirmed by the owner 2026-09-17** in their own terms — *"I do not want to track bids, I only want final winner or consolidated assignations; the intention is to know how money is assigned and who, not to track how bids evolve"* — after unit 8 had shipped `ofertas_recibidas` in `contrato`. See below. |
 | 17 | **BOE stays in v1**, on a narrower rationale than before. |
 | 18 | **`forma_juridica` (objective) and `tipo_entidad` (derived)** are separate columns. **Corrected 2026-09-13** — this row previously said "`Q` and `V` resolve via a curated exception list"; that premise does not survive measurement for `V` (420 distinct NIFs in 12 days, only 16 repeat, 71.1% of `V`'s money in single-film companies that mint a new NIF each time) and `tipo_entidad` is **out of scope for unit 5** entirely (no curated-list data directory exists, no code path to fill it). `Q` resolves better via a curated list (25 NIFs -> 95% of `Q`'s money, measured) but that is a design note for P1, not something built here. See [03-entidades.md](03-entidades.md) §Mapping and `PLAN.md` D-1 (open, owner's decision). |
 
@@ -30,6 +30,44 @@ Dropped: `valor_oferta_mayor_coste`, `valor_oferta_menor_coste`, `numero_ofertas
 **What this costs, recorded deliberately:** the single-bidder rate (measured 33.1%), the 10x spread across ministries (Sanidad 64.7% down to Interior 6.1%), PYME participation, and award-vs-lowest-offer spread. These were the strongest findings in the contracts corpus and BDNS cannot supply them.
 
 `es_pyme` survives — it describes the **winner**, not the bidders.
+
+## Decision 16, reaffirmed 2026-09-17 — and the column it removed after the fact
+
+**Unit 8 stored `ofertas_recibidas` anyway.** `migraciones/0010_l1_contratos.sql` shipped
+2026-09-17 with an integer column for the offer count, a `contrato_ofertas_positivas`
+CHECK calibrated from the corpus, and the field on `parseo.anuncios.Contrato`. Decision 16
+names `numero_ofertas_recibidas` explicitly as dropped. Nothing went red, because nothing
+tested it.
+
+**How it got in, stated because the mechanism matters more than the column.** The unit
+argued the exclusion from a *measurement* it made itself — the three `Valor de las ofertas`
+fields are incommensurable, 4 of 29 have a selected offer above the "highest" one — and
+that measurement covers `mayor coste` and `menor coste` and **stops there**. An offer
+*count* is a plain comparable integer, so the unit's own reasoning positively argued for
+keeping it. It then found corroboration in
+[`../ingestion/05-scope-rules.md`](../ingestion/05-scope-rules.md), which listed
+"single-bidder by ministry (BOE)" among the headline metrics — a sentence decision 16 had
+invalidated and nobody had amended. Two independent-looking sources agreeing, both
+downstream of the same gap.
+
+**What the fix is.** The column, the CHECK and the field are gone as of 2026-09-17 —
+legal to edit `0010` in place because it had not been applied to any persistent database.
+The stale sentence in `05-scope-rules.md` is amended. And the rule is now enforced as a
+**closed set in two places**, not as a ban on particular names:
+
+- `tests/parseo/test_anuncios.py::TestL1NoLlevaNadaDeLaPuja` pins `Contrato._fields` exactly
+- `tests/db/test_contratos_esquema.py::TestLaTablaNoTieneColumnaParaLaPuja` pins `contrato`'s
+  columns from `information_schema`, because a migration can add one without touching `Contrato`
+
+The previous guard was a blacklist — field names containing `mayor`, `menor`, or equal to
+`importe`. Verified by mutation 2026-09-17: it passes `ofertas_pymes`, the fourth field
+decision 16 names. A blacklist only forbids the names someone thought of.
+
+**What it costs is unchanged and already recorded** in
+[`../postproceso/04-metricas.md`](../postproceso/04-metricas.md) §*Removed by decision 16*:
+the single-bidder rate (33.1% measured), its 10x spread across ministries, PYME
+participation. `l0_documentos` keeps the exact bytes, so restoring them is an
+`ALTER TABLE ... ADD COLUMN` in a new migration and a re-parse — not a re-fetch.
 
 ## 17 - BOE stays, on a narrower rationale
 

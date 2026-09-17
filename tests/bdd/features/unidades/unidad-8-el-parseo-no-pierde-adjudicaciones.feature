@@ -1,8 +1,12 @@
 Feature: The parseo loses no adjudicación, and L1 carries no figure it cannot compare
 
-  The four done-criteria of IMPLEMENTATION-ORDER §8, plus the one this unit
-  added after measuring: the three fields of 'Valor de las ofertas' are not
-  commensurable with each other, so L1 stores exactly one of them.
+  The four done-criteria of IMPLEMENTATION-ORDER §8, plus the scope rule the
+  unit nearly broke: decision 16 is 'winners and final amounts only', so L1
+  carries the awardee and the award and nothing else of the bidding -- not the
+  other two offer values, and not the offer count either. The unit's own
+  measurement (the three 'Valor de las ofertas' fields are not commensurable)
+  argues only the first half, which is how ofertas_recibidas got shipped for a
+  few hours on 2026-09-17.
 
   Everything runs against tests/fixtures/boe/, captured live and committed with
   every natural person fabricated (D7-7). Two consequences, stated because they
@@ -41,6 +45,6 @@ Feature: The parseo loses no adjudicación, and L1 carries no figure it cannot c
     Then it is a formalización whose Adjudicatarios block hangs from root 5, not 12
     And parsing it yields exactly one contrato of 4946512.18 euros
 
-  Scenario: L1 has no column for a figure it cannot compare
+  Scenario: L1 carries the award and nothing else of the bidding
     Given the anuncio BOE-B-2025-9001, whose oferta seleccionada exceeds its oferta de mayor coste
-    Then the contrato carries 627792.00 euros and no field for the other two
+    Then the contrato carries 627792.00 euros and its fields are exactly the closed set of decision 16

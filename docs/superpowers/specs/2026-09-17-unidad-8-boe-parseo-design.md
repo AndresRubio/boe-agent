@@ -72,6 +72,37 @@ Only `seleccionada` is a contract amount, and even it is a claim about one lot.
 The 1,12× pair is different and probably VAT (21% would be 1,21; 12% is not a Spanish
 VAT rate, so this is *not* explained and is recorded as unexplained).
 
+### 2.1 Amended the same day: the measurement was the weaker of two reasons
+
+**This section reasoned from a measurement it made itself, and never checked whether
+the question was already decided.** It was. [`storage/00-decisions.md`](storage/00-decisions.md)
+**decision 16** — *"winners and final amounts only"* — drops four fields by name:
+`valor_oferta_mayor_coste`, `valor_oferta_menor_coste`, `numero_ofertas_recibidas`
+and `numero_ofertas_pymes`. The owner reaffirmed it on 2026-09-17: *know how much is
+assigned and to whom, not how the bidding evolved.*
+
+The two reasons do not cover the same ground, and the gap is where the defect landed:
+
+| | `mayor coste` / `menor coste` | offer **count** |
+|---|---|---|
+| Incommensurable (the measurement) | yes — rates vs totals | **no.** A plain comparable integer |
+| Out of scope (decision 16) | yes | **yes** |
+
+So the measurement argued the two value fields out and — reasoning only from itself —
+argued the count *in*. Unit 8 shipped `ofertas_recibidas` on `Contrato` and in `0010`,
+with a CHECK calibrated from the corpus. It was removed the same day, before `0010`
+reached any persistent database.
+
+The corroboration that made it feel safe was
+[`ingestion/05-scope-rules.md`](ingestion/05-scope-rules.md), which still listed
+"single-bidder by ministry (BOE)" among the headline metrics — a sentence decision 16
+had invalidated and nobody had amended. It is amended now. Two sources agreeing is
+worth nothing when both are downstream of the same unamended premise.
+
+**The rule is now a closed set, in the parser and in the schema, verified by mutation.**
+The previous guard was a blacklist over field names (`mayor`, `menor`, `importe`); it
+passes `ofertas_pymes`, which is the fourth field decision 16 names.
+
 ## 3. What the fixture cannot prove, said now rather than discovered later
 
 - **Lot pairing is barely exercised.** 28 of 29 formalizaciones have exactly **one**
@@ -104,6 +135,9 @@ VAT rate, so this is *not* explained and is recorded as unexplained).
 - **D8-3. Whether `mayor coste`/`menor coste` are stored at all.** They are
   measurably not comparable with each other across announcements. Storing them with
   their label is honest; storing them is also an invitation to sum them.
+  ***Superseded the same day (see §2.1): this was not a decision unit 8 had to take.
+  Decision 16 had already taken it, and had taken it wider — the offer count goes too.
+  Framing a settled question as open is how the wider half got lost.***
 - **D8-4. What an unseen heading does.** §8's criterion says *quarantine rather than
   drop*. Unit 4's `RegistroEnCuarentena` is the precedent.
 

@@ -26,20 +26,19 @@ def _fila(conn, **cambios):
         "adjudicatario_raw": "Suministros Fabricados Uno, S.A.",
         "nif_adjudicatario": "A08435356",
         "importe_adjudicacion": "4526.60",
-        "ofertas_recibidas": 3,
         "fila_hash": HASH_OK,
         "source_url": "https://www.boe.es/x",
-        "parser_version": "anuncios_l1/1",
+        "parser_version": "anuncios_l1/2",
     }
     fila.update(cambios)
     with conn.cursor() as cur:
         cur.execute(
             "INSERT INTO contrato (documento_id, lote, adjudicatario_raw,"
-            " nif_adjudicatario, importe_adjudicacion, ofertas_recibidas,"
+            " nif_adjudicatario, importe_adjudicacion,"
             " fila_hash, source_url, parser_version) VALUES"
             " (%(documento_id)s, %(lote)s, %(adjudicatario_raw)s,"
             " %(nif_adjudicatario)s, %(importe_adjudicacion)s,"
-            " %(ofertas_recibidas)s, %(fila_hash)s, %(source_url)s,"
+            " %(fila_hash)s, %(source_url)s,"
             " %(parser_version)s)",
             fila,
         )
@@ -64,6 +63,40 @@ class TestLaFilaValidaEntra:
         _fila(conn, nif_adjudicatario="****6603*")
 
 
+class TestLaTablaNoTieneColumnaParaLaPuja:
+    """El mismo cierre que `TestL1NoLlevaNadaDeLaPuja`, un nivel más abajo.
+
+    Hace falta aquí además de en el parser porque una columna puede entrar en
+    la tabla sin pasar por `Contrato`: una migración posterior que la añada
+    *«por si acaso»* dejaría verde el test del parser. La decisión 16
+    (`specs/storage/00-decisions.md`) descarta `valor_oferta_mayor_coste`,
+    `valor_oferta_menor_coste`, `numero_ofertas_recibidas` y
+    `numero_ofertas_pymes`; el propietario la reafirmó el 2026-09-17.
+    """
+
+    def test_el_conjunto_de_columnas_esta_cerrado(self, conn):
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT column_name FROM information_schema.columns"
+                " WHERE table_name = 'contrato' ORDER BY ordinal_position"
+            )
+            columnas = [f[0] for f in cur.fetchall()]
+        assert columnas == [
+            "version_id",
+            "documento_id",
+            "lote",
+            "adjudicatario_raw",
+            "nif_adjudicatario",
+            "importe_adjudicacion",
+            "fila_hash",
+            "valid_from",
+            "valid_to",
+            "ingested_at",
+            "source_url",
+            "parser_version",
+        ]
+
+
 class TestCadaCheckSalta:
     @pytest.mark.parametrize(
         "cambios, restriccion",
@@ -73,7 +106,6 @@ class TestCadaCheckSalta:
             ({"importe_adjudicacion": "-1"}, "contrato_importe_positivo"),
             ({"documento_id": "BDNS-1"}, "contrato_documento_es_un_anuncio"),
             ({"lote": "uno"}, "contrato_lote_es_numerico"),
-            ({"ofertas_recibidas": 0}, "contrato_ofertas_positivas"),
             ({"adjudicatario_raw": ""}, "contrato_adjudicatario_no_vacio"),
         ],
     )

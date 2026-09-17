@@ -8,9 +8,12 @@ branch `construccion/fase-2`, **nothing pushed**. *(2026-09-15: units 1–6 buil
 **January 2025 is loaded into the persistent database** — 8 migrations, 41,170
 `concesion` rows, 27,374 entities, 0 quarantined. The other eleven months are the
 owner's to command; see §16.)* *(2026-09-17: **units 7 and 8 built** — the second source, end to end.
-BOE's whole documents land in `l0_documentos` and its contracts in `contrato`.
-Migrations `0009` and `0010` have **not** been applied to the persistent database, so
-their CHECKs are still editable; see §17 and §18.)*
+BOE's whole documents land in `l0_documentos` and its contracts in `contrato` — in a
+test container; **neither `0009` nor `0010` has been applied to the persistent
+database**, so every CHECK in both is still editable, and `contrato` holds no
+persistent row. See §17 and §18.)* *(2026-09-17, later: the owner reaffirmed decision
+16 — winners and final amounts only — and `ofertas_recibidas` came out of `0010`,
+`Contrato` and `db/contratos.py`. §18.)*
 Test suite: **1,815 passed, 11 deselected, 1 xfailed** offline, and **11** tests carry
 `-m red`, of which unit 7's byte-identity test is the only one run this session (it
 passed, 2026-09-17).
@@ -2232,6 +2235,60 @@ Two further cases sit at 1,12×, which is not a Spanish VAT rate and is
   warning: `tests/apoyo/test_puntos_de_entrada.py` now compares each carrier's
   claimed figure against what the command returns, and pins that the loose grep
   counts one too many because it matches the line quoting it.
+
+### The fourth, found by the owner the same day: a column decision 16 had already forbidden
+
+The owner, reading the finished unit: *"I do not want to track bids, I only want
+final winner or consolidated assignations. The intention is to know about how money
+is assigned and who, not to track how bids evolve."*
+
+That is [`storage/00-decisions.md`](docs/superpowers/specs/storage/00-decisions.md)
+**decision 16**, written long before this unit, which drops four fields **by name**:
+`valor_oferta_mayor_coste`, `valor_oferta_menor_coste`, `numero_ofertas_recibidas`,
+`numero_ofertas_pymes`. Unit 8 had shipped `ofertas_recibidas` — a column in `0010`,
+a field on `Contrato`, and a `contrato_ofertas_positivas` CHECK calibrated from the
+corpus. Removed 2026-09-17, legally in place, because `0010` had not been applied to
+any persistent database.
+
+**Worth recording is how it got in, because the column is the cheap part.**
+
+1. The unit argued the exclusion from **its own measurement** — the three
+   `Valor de las ofertas` fields are incommensurable, 4 of 29 have a selected offer
+   above the "highest". True, and it covers `mayor coste` and `menor coste` **and
+   stops there**. An offer *count* is a plain comparable integer, so that same
+   reasoning positively argued for keeping it.
+2. It then found corroboration in
+   [`ingestion/05-scope-rules.md`](docs/superpowers/specs/ingestion/05-scope-rules.md),
+   which listed "single-bidder by ministry (BOE)" among the headline metrics — a
+   sentence decision 16 had invalidated and nobody had amended.
+3. Two sources agreeing felt like confirmation. Both were downstream of the same
+   unamended premise, and neither was the decision register.
+
+The reflex the unit skipped is **read the decision before measuring the question**.
+A measurement can only settle what it measured; it cannot tell you the question was
+already closed, and closed wider.
+
+**The guard was also weaker than it looked.** It was a blacklist over field names —
+anything containing `mayor` or `menor`, or equal to `importe`. Verified by mutation
+2026-09-17: it **passes** `ofertas_pymes`, the fourth field decision 16 names. It is
+now a closed set in two places, each mutation-verified:
+
+- `tests/parseo/test_anuncios.py::TestL1NoLlevaNadaDeLaPuja` pins `Contrato._fields`
+- `tests/db/test_contratos_esquema.py::TestLaTablaNoTieneColumnaParaLaPuja` pins
+  `contrato`'s columns from `information_schema` — a migration can add one without
+  ever touching `Contrato`, and then the parser-side test stays green
+
+`PARSER_VERSION` went to `anuncios_l1/2`: the same bytes now hash to a different
+`fila_hash`, and a `/1` row left in a development database would read as *modificada*
+with nothing on record saying why.
+
+**What it costs was already written down** and is unchanged —
+[`postproceso/04-metricas.md`](docs/superpowers/specs/postproceso/04-metricas.md)
+§*Removed by decision 16*: the single-bidder rate (33.1% measured), its 10x spread
+across ministries (Sanidad 64.7% to Interior 6.1%), PYME participation. `l0_documentos`
+holds the exact bytes, so restoring any of it is `ALTER TABLE ... ADD COLUMN` in a new
+migration plus a re-parse — never a re-fetch. That is the property that made removing
+it cheap, and it is the argument for L0 in one line.
 
 ---
 

@@ -88,21 +88,49 @@ class TestElImporteEsElDeLaOfertaSeleccionada:
         assert por_lote == {"1": Decimal("222401.01"), "2": Decimal("201343.23")}
 
 
-class TestLosOtrosDosValoresNoSeGuardan:
-    """Medido: en 4 de 29 (13,8%) la seleccionada supera a la de *mayor* coste,
-    dos veces por órdenes de magnitud --627.792,00 € contra 32,45 €--. Son
-    contratos a precio unitario: las ofertas son tarifas y la seleccionada es
-    la adjudicación. Sumarlas entre anuncios suma euros-por-hora con
-    euros-por-contrato.
+#: Lo único que L1 lleva de un anuncio, **enumerado y cerrado**.
+#:
+#: La decisión 16 (`specs/storage/00-decisions.md`) se llama *«winners and
+#: final amounts only»* y nombra lo que se descarta: `valor_oferta_mayor_coste`,
+#: `valor_oferta_menor_coste`, `numero_ofertas_recibidas` y
+#: `numero_ofertas_pymes`. El propietario la reafirmó el 2026-09-17 en sus
+#: propios términos: *«sólo el ganador final o las asignaciones consolidadas;
+#: saber a cuánto y a quién se asigna el dinero, no cómo evolucionan las
+#: pujas»*.
+#:
+#: Se escribe como lista blanca y no como lista negra porque una lista negra
+#: sólo prohíbe los nombres que alguien previó. `ofertas_pymes` no lleva
+#: *mayor*, ni *menor*, ni se llama *importe*, y la versión anterior de este
+#: test lo habría dejado entrar.
+CAMPOS_DE_L1 = (
+    "documento_id",
+    "lote",
+    "adjudicatario_raw",
+    "nif_adjudicatario",
+    "importe_adjudicacion",
+    "fila_hash",
+)
 
-    No se guardan en L1. L0 conserva los bytes, así que no se pierde nada, y
-    la cifra falsa se vuelve **imposible** en vez de quedar sólo desaconsejada.
+
+class TestL1NoLlevaNadaDeLaPuja:
+    """Dos razones independientes, y basta con la segunda.
+
+    **Medida:** en 4 de 29 (13,8%) la seleccionada supera a la de *mayor*
+    coste, dos veces por órdenes de magnitud --627.792,00 € contra 32,45 €--.
+    Son contratos a precio unitario: las ofertas son tarifas y la seleccionada
+    es la adjudicación, así que sumarlas entre anuncios suma euros-por-hora
+    con euros-por-contrato.
+
+    **De alcance:** la decisión 16. Aunque las tres cifras fueran comparables,
+    seguirían fuera. La medida por sí sola dejaría la regla a merced de un
+    corpus más limpio; la decisión no.
+
+    L0 conserva los bytes exactos, así que no traerlas aquí no pierde nada:
+    vuelve la cifra falsa **imposible** en vez de dejarla desaconsejada.
     """
 
-    def test_contrato_no_tiene_campo_para_ellas(self):
-        campos = set(Contrato._fields)
-        prohibidos = {c for c in campos if "mayor" in c or "menor" in c or c == "importe"}
-        assert prohibidos == set(), f"L1 no debe cargar con esas cifras: {prohibidos}"
+    def test_el_conjunto_de_campos_esta_cerrado(self):
+        assert Contrato._fields == CAMPOS_DE_L1
 
     def test_el_importe_guardado_es_el_de_la_adjudicacion_y_no_el_menor(self):
         # 9001: seleccionada 627.792,00, mayor 32,45, menor 20,00. Si el parser

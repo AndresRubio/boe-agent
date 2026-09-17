@@ -23,18 +23,31 @@
 -- filas. Se dice en este encabezado porque `0007` está aplicada y su checksum
 -- cubre el fichero entero: no se puede anotar allí nunca más.
 --
--- ## Por qué no hay columna para las otras dos ofertas
+-- ## Por qué no hay ninguna columna de la puja
 --
--- El bloque `Valor de las ofertas` del anuncio trae hasta tres campos, y **no
--- son comparables entre sí**. Medido sobre 29 formalizaciones: en 4 (13,8%)
--- la seleccionada supera a la de *mayor* coste, dos veces por órdenes de
--- magnitud -- 627.792,00 € contra 32,45 €--. Son contratos a precio unitario:
--- las ofertas son tarifas y la seleccionada es la adjudicación.
+-- **La decisión 16** (`specs/storage/00-decisions.md`, *«winners and final
+-- amounts only»*) descarta cuatro campos por su nombre:
+-- `valor_oferta_mayor_coste`, `valor_oferta_menor_coste`,
+-- `numero_ofertas_recibidas` y `numero_ofertas_pymes`. El propietario la
+-- reafirmó el 2026-09-17: lo que se guarda es a cuánto y a quién se asigna el
+-- dinero, no cómo evolucionan las pujas. `es_pyme` sobrevive allí porque
+-- describe al **ganador**, no a los licitadores.
 --
--- Sumar o comparar `mayor coste` / `menor coste` entre anuncios suma
--- euros-por-hora con euros-por-contrato. `l0_documentos` conserva los bytes
--- exactos, así que no traerlos aquí no pierde nada y vuelve esa cifra
--- **imposible** en vez de sólo desaconsejada.
+-- Hay además una razón medida, y **sólo alcanza a dos de los cuatro**: el
+-- bloque `Valor de las ofertas` trae hasta tres campos que **no son
+-- comparables entre sí** -- en 4 de 29 (13,8%) la seleccionada supera a la de
+-- *mayor* coste, 627.792,00 € contra 32,45 €, porque son contratos a precio
+-- unitario y las ofertas son tarifas--. El **recuento** de ofertas no tiene
+-- ese defecto: es un entero comparable, y estuvo aquí como
+-- `ofertas_recibidas` hasta el 2026-09-17, cuando esta migración todavía no se
+-- había aplicado a ninguna base persistente. Salió por alcance, no por
+-- calidad del dato.
+--
+-- Lo que eso cuesta está anotado en `specs/postproceso/04-metricas.md`
+-- §*Removed by decision 16* -- la tasa de licitador único, 33,1% medida-- y
+-- volver a traerlo es un `ALTER TABLE ... ADD COLUMN` en una migración nueva,
+-- no una edición de ésta. `l0_documentos` conserva los bytes exactos, así que
+-- el dato sigue estando: lo que no está es la columna que lo agregaría.
 --
 -- ## `lote` es texto, y `NULL` quiere decir algo
 --
@@ -55,7 +68,6 @@ CREATE TABLE contrato (
   adjudicatario_raw    text        NOT NULL,   -- crudo, sin normalizar
   nif_adjudicatario    text,                   -- puede venir ENMASCARADO; ver el encabezado
   importe_adjudicacion numeric     NOT NULL,   -- SÓLO la oferta seleccionada
-  ofertas_recibidas    integer,
   fila_hash            text        NOT NULL,   -- sha256 de lo normalizado (detecta cambio de parser)
   valid_from           timestamptz NOT NULL DEFAULT now(),
   valid_to             timestamptz,
@@ -77,11 +89,6 @@ CREATE TABLE contrato (
   -- Numérico aunque se guarde como texto: `001` pasa, `uno` no.
   CONSTRAINT contrato_lote_es_numerico
     CHECK (lote IS NULL OR lote ~ '^\d+$'),
-
-  -- Medido: 0 nulos y mínimo 1 sobre 30. Un contrato con cero ofertas
-  -- recibidas y un adjudicatario se contradice a sí mismo.
-  CONSTRAINT contrato_ofertas_positivas
-    CHECK (ofertas_recibidas IS NULL OR ofertas_recibidas > 0),
 
   CONSTRAINT contrato_adjudicatario_no_vacio
     CHECK (length(adjudicatario_raw) > 0)

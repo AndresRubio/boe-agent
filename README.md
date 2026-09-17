@@ -39,13 +39,17 @@ Running it again changes nothing: everything comes back as `sin_cambios`.
 **Built, both sources:** grant awards from BDNS (units 1–6, with January 2025
 loaded into the persistent database) and contract announcements from BOE (units 7–8,
 2026-09-16/17 — a publication day's documents into `l0_documentos`, its awards into
-`contrato`). **Not yet run at range:** the other eleven months of BDNS, and any BOE
-range beyond a single day. The build order is in
+`contrato`). **Not yet loaded:** the BOE half runs end to end against a test
+container only; migrations `0009` and `0010` have never been applied to the
+persistent database. **Not yet run at range:** the other eleven months of BDNS, and
+any BOE range beyond a single day. The build order is in
 [`docs/superpowers/specs/ingestion/IMPLEMENTATION-ORDER.md`](docs/superpowers/specs/ingestion/IMPLEMENTATION-ORDER.md).
 
 *This paragraph said "not yet ingested: concesiones or anuncios de contratación"
-until 2026-09-17 — both halves false, the first since unit 2. A project's front
-door is the sentence nobody owns and everybody reads.*
+until 2026-09-17 — both halves false, the first since unit 2. Its replacement then
+read as if BOE rows were in the persistent database, which they are not; the
+"not yet loaded" sentence was added the same day. A project's front door is the
+sentence nobody owns and everybody reads.*
 
 ## Why it is built this way
 

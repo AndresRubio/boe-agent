@@ -21,14 +21,12 @@ TABLA = "contrato"
 TABLA_CUARENTENA = "contrato_cuarentena"
 
 #: Las que puede violar **la fuente**: todas salen de lo que el anuncio
-#: publica. Un importe de cero, un lote que no es un número, cero ofertas
-#: recibidas junto a un adjudicatario o un nombre vacío son anomalías del
-#: BOE, y la regla del proyecto ante una anomalía de la fuente es anotarla y
-#: seguir, no abortar el día.
+#: publica. Un importe de cero, un lote que no es un número o un nombre vacío
+#: son anomalías del BOE, y la regla del proyecto ante una anomalía de la
+#: fuente es anotarla y seguir, no abortar el día.
 _CHECKS_DE_LA_FUENTE = frozenset({
     "contrato_importe_positivo",
     "contrato_lote_es_numerico",
-    "contrato_ofertas_positivas",
     "contrato_adjudicatario_no_vacio",
 })
 
@@ -86,13 +84,13 @@ def guardar_contrato(conn, contrato: Contrato, *, source_url: str) -> str:
                 )
             cur.execute(
                 f"INSERT INTO {TABLA} (documento_id, lote, adjudicatario_raw,"
-                " nif_adjudicatario, importe_adjudicacion, ofertas_recibidas,"
+                " nif_adjudicatario, importe_adjudicacion,"
                 " fila_hash, source_url, parser_version)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     contrato.documento_id, contrato.lote,
                     contrato.adjudicatario_raw, contrato.nif_adjudicatario,
-                    contrato.importe_adjudicacion, contrato.ofertas_recibidas,
+                    contrato.importe_adjudicacion,
                     contrato.fila_hash, source_url, _parser_version(),
                 ),
             )
@@ -153,7 +151,7 @@ def vigentes(conn, documento_id: str) -> list[tuple]:
     with conn.cursor() as cur:
         cur.execute(
             f"SELECT documento_id, lote, adjudicatario_raw, nif_adjudicatario,"
-            f" importe_adjudicacion, ofertas_recibidas FROM {TABLA}"
+            f" importe_adjudicacion FROM {TABLA}"
             " WHERE documento_id = %s AND valid_to IS NULL"
             " ORDER BY coalesce(lote, '-')",
             (documento_id,),

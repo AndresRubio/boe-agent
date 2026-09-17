@@ -20,6 +20,7 @@ from boe_agent.db import contratos as db_contratos
 from boe_agent.db import documentos_integros as docs
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.parseo import anuncios
+from tests.parseo.test_anuncios import CAMPOS_DE_L1
 
 scenarios("features/unidades/unidad-8-el-parseo-no-pierde-adjudicaciones.feature")
 
@@ -185,9 +186,13 @@ def _entonces_el_importe_de_49_millones(contexto):
     assert salida[0].documento_id == "BOE-B-2026-29418"
 
 
-@then("the contrato carries 627792.00 euros and no field for the other two")
+@then(
+    "the contrato carries 627792.00 euros and its fields are exactly the closed"
+    " set of decision 16"
+)
 def _entonces_solo_un_importe(contexto):
     salida = anuncios.parsear(contexto["texto"], contexto["identificador"])
     assert salida[0].importe_adjudicacion == Decimal("627792.00")
-    campos = set(anuncios.Contrato._fields)
-    assert not {c for c in campos if "mayor" in c or "menor" in c or c == "importe"}
+    # La lista blanca vive en un solo sitio: una copia aquí envejecería sola,
+    # que es exactamente lo que le pasó a la frase de `05-scope-rules.md`.
+    assert anuncios.Contrato._fields == CAMPOS_DE_L1

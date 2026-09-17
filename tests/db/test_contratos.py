@@ -27,7 +27,6 @@ def _contrato(**cambios) -> Contrato:
         "adjudicatario_raw": "Suministros Fabricados Uno, S.A.",
         "nif_adjudicatario": "A08435356",
         "importe_adjudicacion": Decimal("4526.60"),
-        "ofertas_recibidas": 3,
         "fila_hash": "c" * 64,
     }
     base.update(cambios)
@@ -48,7 +47,7 @@ class TestGuardar:
         _guardar(conn)
         assert contratos.vigentes(conn, "BOE-B-2025-8960") == [
             ("BOE-B-2025-8960", None, "Suministros Fabricados Uno, S.A.",
-             "A08435356", Decimal("4526.60"), 3)
+             "A08435356", Decimal("4526.60"))
         ]
 
 

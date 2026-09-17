@@ -25,19 +25,36 @@ Lo mismo en los valores: `13.1`, `13.2` y `13.3` son las tres **clases** de
 valor de un anuncio sin lotes, no tres lotes. Leer el segundo segmento como
 número de lote convierte un anuncio de un lote en tres.
 
-## Por qué sólo se guarda un importe
+## De la puja no se lleva nada: ni valores ni recuento
 
-El bloque `Valor de las ofertas` trae hasta tres campos, y **no son
-comparables entre sí**. Medido sobre los 29: en 4 (13,8%) la seleccionada
-supera a la de *mayor* coste, dos veces por órdenes de magnitud --627.792,00 €
-contra 32,45 €--. No es un error: es un contrato a precio unitario, donde las
-ofertas son tarifas por hora o por unidad y la seleccionada es la adjudicación.
+**La razón de alcance, que es la que manda.** La decisión 16
+(`specs/storage/00-decisions.md`) se titula *«winners and final amounts only»*
+y nombra lo descartado: `valor_oferta_mayor_coste`, `valor_oferta_menor_coste`,
+`numero_ofertas_recibidas` y `numero_ofertas_pymes`. El propietario la
+reafirmó el 2026-09-17 en sus propios términos -- *saber a cuánto y a quién se
+asigna el dinero, no cómo evolucionan las pujas*--. Lo que L1 guarda es el
+adjudicatario y su importe; lo demás describe el proceso, no la asignación.
 
-Sumar `mayor coste` o `menor coste` entre anuncios suma euros-por-hora con
-euros-por-contrato: el número no estaría mal, su **población** no estaría
-declarada. Así que L1 no los lleva. `l0_documentos` conserva los bytes exactos,
-de modo que no se pierde nada y la cifra falsa se vuelve *imposible* en vez de
-quedar sólo desaconsejada.
+**Y una razón medida, independiente, para dos de las cuatro.** El bloque
+`Valor de las ofertas` trae hasta tres campos y **no son comparables entre
+sí**: medido sobre los 29, en 4 (13,8%) la seleccionada supera a la de *mayor*
+coste, dos veces por órdenes de magnitud --627.792,00 € contra 32,45 €--. No
+es un error, es un contrato a precio unitario: las ofertas son tarifas por
+hora y la seleccionada es la adjudicación. Sumarlas entre anuncios suma
+euros-por-hora con euros-por-contrato.
+
+Las dos razones no se solapan del todo, y por eso están las dos escritas. La
+medida podría caerse ante un corpus más limpio; la decisión no. Y la medida no
+alcanzaba al **recuento** de ofertas, que es un entero perfectamente
+comparable: `ofertas_recibidas` estuvo en `Contrato` y en `0010` hasta el
+2026-09-17, porque esta unidad se argumentó desde la incomparabilidad sin
+leer la decisión que ya lo había resuelto. Lo que cuesta está anotado en
+`specs/postproceso/04-metricas.md` §*Removed by decision 16*: la tasa de
+licitador único (33,1%) y su horquilla entre ministerios.
+
+`l0_documentos` conserva los bytes exactos, así que no traer nada de esto no
+pierde nada: vuelve la cifra falsa **imposible** en vez de desaconsejada, y
+deja la vuelta atrás a un `ALTER TABLE` si el propietario reabre la 16.
 """
 
 from __future__ import annotations
@@ -51,7 +68,12 @@ from typing import NamedTuple
 from boe_agent.dominio.errores import ErrorIngesta
 
 #: Versiona lo que produce este módulo a partir de bytes idénticos.
-PARSER_VERSION = "anuncios_l1/1"
+#:
+#: `/2` desde el 2026-09-17: al salir `ofertas_recibidas` cambia el
+#: `fila_hash` de los mismos bytes. `0010` no está aplicada en ninguna base
+#: persistente, pero una fila `/1` en una base de desarrollo se leería como
+#: *modificada* sin nada que dijese por qué.
+PARSER_VERSION = "anuncios_l1/2"
 
 #: La modalidad que adjudica. `Licitación` convoca y `Otros` es otra cosa.
 MODALIDAD_ADJUDICA = "Formalización contrato"
@@ -59,7 +81,6 @@ MODALIDAD_ADJUDICA = "Formalización contrato"
 #: Las etiquetas de bloque en las que se ancla. Nunca un número.
 ETIQUETA_ADJUDICATARIOS = "Adjudicatarios"
 ETIQUETA_VALORES = "Valor de las ofertas"
-ETIQUETA_OFERTAS = "Ofertas recibidas"
 
 #: El campo del bloque de valores que **sí** es un importe de contrato.
 CAMPO_IMPORTE = "seleccionada"
@@ -88,8 +109,11 @@ class ContratoEnCuarentena(NamedTuple):
 class Contrato(NamedTuple):
     """Una adjudicación: un lote de un anuncio, para un adjudicatario.
 
-    Sin `importe` a secas y sin las ofertas de mayor y menor coste: ver el
-    docstring del módulo. El nombre es `importe_adjudicacion` y no `importe`
+    Sin `importe` a secas, sin las ofertas de mayor y menor coste y sin el
+    recuento de ofertas recibidas: ver el docstring del módulo. Los campos son
+    un conjunto **cerrado**, y el test que lo cierra es una lista blanca --una
+    negra sólo prohíbe los nombres que alguien previó--. El nombre es
+    `importe_adjudicacion` y no `importe`
     para que nadie lo sume con el `importe` de `concesion`, que es una
     subvención y además ahí es SOLO DETALLE (`02-importes.md`).
     """
@@ -99,13 +123,11 @@ class Contrato(NamedTuple):
     adjudicatario_raw: str
     nif_adjudicatario: str | None
     importe_adjudicacion: Decimal
-    ofertas_recibidas: int | None
     fila_hash: str
 
 
 _PAR = re.compile(r"<dt>\s*([\d.]+)\)?\s*([^<]*?):?\s*</dt>\s*<dd>([^<]*)</dd>")
 _IMPORTE = re.compile(r"([\d.]*\d,\d{2})\s*euros")
-_ENTERO = re.compile(r"(\d+)")
 
 
 def _bloque(texto: str, etiqueta: str) -> tuple[str, str] | None:
@@ -224,17 +246,6 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
         if cantidad is not None:
             importes[_lote_de(par.group(1))] = cantidad
 
-    ofertas = _bloque(texto, ETIQUETA_OFERTAS)
-    recibidas: dict[str | None, int] = {}
-    if ofertas is not None:
-        for par in _PAR.finditer(ofertas[1]):
-            etiqueta = par.group(2).strip().lower()
-            if etiqueta != "número de ofertas recibidas":
-                continue
-            m = _ENTERO.search(par.group(3))
-            if m:
-                recibidas[_lote_de(par.group(1))] = int(m.group(1))
-
     contratos = []
     for lote, nombre, nif in sorted(nombres.values(), key=lambda v: (v[0] or "", v[1])):
         importe = importes.get(lote)
@@ -245,6 +256,6 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
                 f"el lote {lote!r} no trae un valor {CAMPO_IMPORTE!r}",
                 {"adjudicatarios": len(nombres), "importes": len(importes)},
             )
-        campos = (documento_id, lote, nombre, nif, importe, recibidas.get(lote))
+        campos = (documento_id, lote, nombre, nif, importe)
         contratos.append(Contrato(*campos, _fila_hash(campos)))
     return contratos
