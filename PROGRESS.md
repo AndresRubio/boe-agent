@@ -3,8 +3,10 @@
 Handoff record for `boe-agent`. Written 2026-09-11 for phase 1; §11 added
 2026-09-12 for unit 2.
 
-**State:** phase 1 squash-merged into `main` as `5bff33d`; work continues on
-branch `construccion/fase-2`, **nothing pushed**. *(2026-09-15: units 1–6 built, and
+**State:** phase 1 squash-merged into `main` as `5bff33d`; work continues **on
+`main`**, **nothing pushed**. *(This line said "on branch `construccion/fase-2`"
+until 2026-09-17, when that branch was deleted along with 23 others — it had not
+been the working branch since 2026-09-12. See §19.)* *(2026-09-15: units 1–6 built, and
 **January 2025 is loaded into the persistent database** — 8 migrations, 41,170
 `concesion` rows, 27,374 entities, 0 quarantined. The other eleven months are the
 owner's to command; see §16.)* *(2026-09-17: **units 7 and 8 built** — the second source, end to end.
@@ -3304,3 +3306,62 @@ that **none of this unit's twelve sampled days is a mega-day**, deliberately: th
 > individuals** and the organisation share falls from 3.37% on page 0 to 0.10% on page
 > 100 — so a fixture cut from a mega-day is 96.6%–99.99% natural persons by
 > construction, and a page-0 cut over-represents organisations by ~34x.
+
+
+---
+
+## 19. The branches, deleted 2026-09-17
+
+**Twenty-four deleted; `main` is the only one left.** Recorded here because the
+deletion is only safe if it is reversible, and a list that lives nowhere is not a
+record.
+
+**None of them was "merged", and that says nothing.** `git branch --merged main`
+returned empty for all twenty-four, and a path-level `git diff main...<branch>`
+called every one of them unique. Both are artefacts of two facts about this
+repository: phase 1 landed as a **squash** (`5bff33d`), so no branch is an
+ancestor of `main`; and `9a6718a` **renamed almost every file** — `errores.py` →
+`dominio/errores.py`, `http.py` → `red/cliente.py`, `db/l0.py` →
+`db/paginas_redactadas.py`, `db/l1.py` → `db/concesiones_versionadas.py`,
+`barrido.py` → `comandos/barrido.py`, `canonico.py`/`mascara.py`/`nif.py` →
+`dominio/`, `tests/features/` → `tests/bdd/features/`, `tests/test_*.py` →
+`tests/<capa>/`. Against a renamed tree, a path diff reports every old branch as
+carrying unique work.
+
+**The question that does answer it** is: does the branch hold a file `main` has
+under *no* name? Run across all twenty-four, every hit traced to that one rename
+commit, and all nine renamed modules plus `tests/apoyo/servidor_concesiones.py`
+exist today. **No branch held work that never landed.** The one that needed real
+checking was `worktree-agent-adc8eddabe88a47e5` — the pytest-bdd introduction of
+2026-09-12; its four invariant features are in `tests/bdd/features/invariantes/`
+and `pytest-bdd>=8.1.0` is in `pyproject.toml`.
+
+Recover any of them with `git branch <name> <sha>`; the objects stay until `gc`
+prunes them, so this table has a shelf life.
+
+| Branch | Tip |
+|---|---|
+| `construccion/fase-1` | `1e88c17` |
+| `construccion/fase-2` | `308be58` |
+| `construccion/unidad-3` | `be64491` |
+| `construccion/unidad-3-barrido` | `3d8da7b` |
+| `construccion/unidad-3-contar-dia` | `7a8f0e9` |
+| `construccion/unidad-4` | `47a76f8` |
+| `construccion/unidad-5` | `3699c57` |
+| `u4/aceptacion` | `9506587` |
+| `u4/almacen` | `92f1cc9` |
+| `u4/cierre` | `d7ce16a` |
+| `u4/conductor` | `972a167` |
+| `u4/costuras` | `4e117a4` |
+| `u4/documentacion` | `4f8390b` |
+| `u4/esquema` | `fe5836d` |
+| `u4/guarda-importe` | `8cafa55` |
+| `u4/leer-l0` | `12588f6` |
+| `u4/limpieza` | `2580a9e` |
+| `u4/mascara` | `4c8ab21` |
+| `u4/parseo` | `2e06906` |
+| `u5/aceptacion` | `d55e0c2` |
+| `u5/especificacion` | `439c1a9` |
+| `u5/esquema` | `551a35c` |
+| `u5/fixturas` | `c3b2005` |
+| `worktree-agent-adc8eddabe88a47e5` | `8bc3186` |
