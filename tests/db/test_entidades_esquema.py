@@ -1338,6 +1338,15 @@ class TestFormaDeLasColumnas:
             # Hermana de `cuarentena`, anclada a las coordenadas de
             # `l0_documentos`: `pagina` y `page_size` no significan nada aquí.
             "contrato_cuarentena",
+            # `0011`. Hermana de `conteos_dia` y **no una fila suya**, aunque
+            # aquélla tenga columna `fuente`: sus CHECK codifican la
+            # semántica de BDNS y están congeladas, y
+            # `conteos_dia_total_elements_positivo` prohíbe el cero. Un día
+            # del BOE con edición y sin sección 5A -- 3 de los 27 días de
+            # publicación de enero de 2025, el 11% -- es una observación con
+            # ÉXITO cuyo conteo es cero, y allí es inescribible salvo
+            # declarándola fallida.
+            "observaciones_boe",
         }
 
 

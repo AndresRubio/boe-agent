@@ -79,8 +79,8 @@ red/             http: Cliente, fetch + validate. Knows no source.
 fuentes/         source-specific knowledge: URLs, endpoints, response shapes (bdns · boe)
 parseo/          pure parsers: a record in, objects out, nothing opened
 db/              conexion · migraciones · taxonomias · paginas_redactadas ·
-                 documentos_integros · conteos · concesiones_versionadas · entidades ·
-                 contratos
+                 documentos_integros · conteos · observaciones_boe ·
+                 concesiones_versionadas · entidades · contratos
 comandos/        the `python -m` entry points, one per unit. Nothing imports them.
 migraciones/     NNNN_*.sql, applied in filename order, checksum-verified
 ```
