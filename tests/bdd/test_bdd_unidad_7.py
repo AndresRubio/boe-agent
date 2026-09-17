@@ -448,6 +448,10 @@ def _dado_el_dia_ya_recogido(contexto, conn, marca):
     contexto["conn"] = conn
     contexto["filas_antes"] = _filas(conn, contexto["ventana"])
     assert contexto["filas_antes"], "la primera recogida no dejó nada que comparar"
+    # Dónde acaba la primera pasada en el cuaderno del transporte. El mismo
+    # transporte sirve las dos, así que sin esta marca la segunda pasada se
+    # contaría con las peticiones de la primera dentro.
+    contexto["pedidas_de_la_primera"] = list(contexto["transporte"].pedidas)
 
 
 @given(
@@ -586,7 +590,9 @@ def _cuando_se_recoge_otra_vez(contexto, conn, marca):
     assert marca == contexto["ventana"]
     espia = ConexionQueApunta(conn)
     with contexto["transporte"].cliente() as cliente:
-        recogida_boe.recoger_dia(espia, cliente, contexto["dia"])
+        contexto["resultado"] = recogida_boe.recoger_dia(
+            espia, cliente, contexto["dia"]
+        )
     contexto["espia"] = espia
     contexto["conn"] = conn
 
@@ -787,6 +793,73 @@ def _entonces_fetched_at_no_se_movio(contexto, cuantos):
     # Fila a fila, `fetched_at` incluido: un `ingested_at` que se mueve dice
     # que se volvió a observar algo que no se volvió a mirar.
     assert despues == contexto["filas_antes"]
+
+
+def _pedidas_de_la_segunda(contexto) -> list[str]:
+    """Lo que la segunda pasada pidió, sin la primera dentro."""
+    return contexto["transporte"].pedidas[len(contexto["pedidas_de_la_primera"]):]
+
+
+@then(
+    parsers.parse("only the sumario was pedido, and not one of the {cuantos:d} anuncios")
+)
+def _entonces_no_se_pidio_ni_un_anuncio(contexto, cuantos):
+    """Lo que esta unidad paga por una re-ejecución está en el cable.
+
+    El escenario de arriba cuenta INSERT y sale verde con las 46 descargas
+    hechas, porque el camino sin cambios del almacén no escribe nada. Aquí
+    se cuenta lo que de verdad salió por el transporte.
+    """
+    nuevas = _pedidas_de_la_segunda(contexto)
+    anuncios = [u for u in nuevas if "/sumario/" not in u]
+    assert anuncios == [], (
+        f"la re-ejecución volvió a pedirle al BOE {len(anuncios)} de los "
+        f"{cuantos} anuncios que ya tenía en disco: {anuncios[:3]}"
+    )
+    # El sumario sí se vuelve a pedir, y no es un descuido: de él sale el
+    # conjunto declarado, y sin él la cobertura sería una creencia en vez de
+    # una diferencia de conjuntos. Es una petición por día, no N.
+    assert len(nuevas) == 1, nuevas
+
+
+@then(
+    parsers.parse(
+        "the first pasada did ask for all {cuantos:d}, so the cuaderno counts what "
+        "it claims to count"
+    )
+)
+def _entonces_la_primera_pasada_si_pidio(contexto, cuantos):
+    """El control positivo. Un cuaderno que hubiera dejado de apuntar --o un
+    transporte que nunca se usó-- pondría el paso anterior en verde sin
+    haber mirado nada."""
+    primera = contexto["pedidas_de_la_primera"]
+    anuncios = [u for u in primera if "/sumario/" not in u]
+    assert len(anuncios) == cuantos
+    assert len(set(anuncios)) == cuantos
+
+
+@then(
+    parsers.parse(
+        "the resultado still says {almacenados:d} de {declarados:d} with "
+        "{omitidos:d} omitidos, so a re-ejecución does not read as an empty día"
+    )
+)
+def _entonces_la_reejecucion_no_parece_un_dia_vacio(
+    contexto, almacenados, declarados, omitidos
+):
+    """La cuarta invariante del proyecto: un resultado vacío es un estado de
+    error, no un dato.
+
+    Una pasada que no pide nada y no escribe nada es donde más cerca está de
+    romperse. El parte conserva su denominador y dice **cuántos se
+    omitieron**, así que «el día ya estaba entero» no puede leerse como «el
+    día no declaró nada», que es el día sin 5A y tiene su propia frase.
+    """
+    resultado = contexto["resultado"]
+    assert (resultado.almacenados, resultado.declarados) == (almacenados, declarados)
+    assert resultado.omitidos == omitidos
+    assert resultado.faltan == []
+    assert (resultado.sin_edicion, resultado.sin_5a) == (False, False)
 
 
 @then("it is refused as a bloqueo del WAF, and never as an ausencia esperada")

@@ -1,6 +1,12 @@
 Feature: The conjunto declarado is stored whole, and nothing here derives it from the recorrido under judgement
-  Criteria 1, 2, 7, 8 and 9 of unit 7's design §4, plus one shape the
-  plan could not list because it was found after the plan was written.
+  Criteria 1, 2, 7, 8 and 9 of unit 7's design §4, plus two shapes the
+  plan could not list because they were found after it was written: the
+  departamento that hangs its items from 'texto', and the re-ejecución
+  that re-asked the BOE for every anuncio it already held.
+
+  *(This line said "one shape" until 2026-09-17, and the closed set was
+  falsified by the addition rather than by a sentence — the same shape
+  the design's own §4 note warns about.)*
 
   **Where the población comes from.** Every scenario below runs over
   `tests/fixtures/boe/`, captured live on 2026-09-16 and committed with
@@ -77,6 +83,21 @@ Feature: The conjunto declarado is stored whole, and nothing here derives it fro
     When the día 2025-03-12 is recogido again through a conexión that writes down every sentencia
     Then not one INSERT was issued
     And every fetched_at is where it was, and the 47 documentos are still there
+
+  # No es un criterio numerado del §4: es el defecto que el criterio 7 de
+  # arriba dejó pasar, y por eso va pegado a él. Contar INSERT sale verde
+  # con la N+1 entera encima --el camino sin cambios del almacén no
+  # escribe nada--, así que lo que se mide aquí son **las peticiones**. A
+  # escala de rango es el coste dominante: relanzar un mes le volvía a
+  # pedir al BOE ~1.200 documentos que ya tenía en disco.
+  @db
+  Scenario: Re-running 2025-03-12 asks the BOE for the sumario and for not one anuncio
+    Given the captured sumario of 2025-03-12 and its 46 anuncios
+    And the día 2025-03-12 is already recogido whole
+    When the día 2025-03-12 is recogido again through a conexión that writes down every sentencia
+    Then only the sumario was pedido, and not one of the 46 anuncios
+    And the first pasada did ask for all 46, so the cuaderno counts what it claims to count
+    And the resultado still says 46 de 46 with 46 omitidos, so a re-ejecución does not read as an empty día
 
   # Criterio 8. La puerta de XML corre la misma escalera: forma antes que
   # estado. Con status 404 el peldaño del WAF tiene que ganarle al de la

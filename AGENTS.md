@@ -30,6 +30,7 @@ uv run python -m boe_agent.comandos.proyeccion --reprocesar-cuarentena          
 uv run python -m boe_agent.comandos.entidades                                    # recompute the entity dimension
 uv run python -m boe_agent.comandos.conciliacion 2025                            # totals vs `grandesbeneficiarios`
 uv run python -m boe_agent.comandos.recogida_boe 2025-03-12                      # BOE: one day's 5A announcements into L0
+uv run python -m boe_agent.comandos.recogida_boe --re-observar 2025-03-12        # …re-asking BOE for the ones already stored
 ```
 
 Every one **applies pending migrations first, except `--completitud` and

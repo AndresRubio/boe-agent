@@ -2457,6 +2457,39 @@ which returns exactly seven.
   which is also why it is classified as our-bug rather than source-violable. Recorded
   with its hole visible because the checksum will freeze it.
 
+### Amended 2026-09-17: the set difference was taken after the fetching
+
+`recoger_dia` fetched **every** identifier the summary declared and only then took
+the difference that says what was missing, so a day already collected whole cost the
+full N+1 in live requests against a public service on every re-run — at range scale
+the dominant operational cost, ~1,200 documents re-asked for over a month.
+
+**Criterion 7 could not see it.** It counts INSERTs, and the store's unchanged path
+genuinely issues zero SQL, so a day re-downloaded document by document leaves no
+statement and no trace. The transport was never asserted. The gate added beside it
+counts **requests**, over the committed 46-announcement fixture.
+
+The skip is **per document, not per day**: a day cut off halfway must resume and
+fetch only the rest, which is the property that makes a month-long run restartable.
+The summary is never skipped — it is where the declared set comes from, one request
+per day rather than N.
+
+**What the skip costs, and why BOE can pay it.** A document that is never re-observed
+cannot show a source-side correction. That is acceptable here and would not be for
+BDNS: BDNS warns its data is *"sometidos a correcciones"* and publishes no
+modification timestamp, so re-fetching and comparing is the only detector — which is
+what `content_hash` exists for. The BOE is a *boletín oficial*: the published document
+is the legal record of what was published, and corrections are issued as **new
+documents** (*corrección de errores*) with their own identifiers, which a later day's
+sweep collects on its own. The premise is about a source, and this project's premises
+about sources have fallen before, so there is an explicit door: `re_observar`, reachable
+as `--re-observar`. When a document *is* re-observed, `content_hash` works as always.
+
+`Resultado` gained `omitidos`, and the operator's line says it. A re-run that fetches
+nothing and writes nothing is where the fourth invariant — an empty result is an error
+state, not a datum — is closest to breaking: without the figure, "the day was already
+whole" and "the day declared nothing" would differ only by a network bill nobody sees.
+
 ---
 
 ## 16. Unit 6 in production — January 2025. Loaded 2026-09-15
