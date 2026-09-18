@@ -209,6 +209,32 @@ CREATE TABLE contrato_cuarentena (
   -- L0 es UN documento entero y `anuncios.parsear` devuelve como mucho UNA
   -- `ContratoEnCuarentena` por documento -- todos sus caminos de cuarentena
   -- son `return`--. `documento_id` hace el papel que allí hacía `posicion`.
+  --
+  -- **`resuelta_en` NO está en el grano, y es deliberado.** Si estuviera, una
+  -- fila resuelta dejaría de colisionar y cada ciclo romper-arreglar-romper
+  -- añadiría un ejemplar más diciendo lo mismo. Al no estarlo, una rotura
+  -- nueva sobre un grano **ya resuelto** choca contra esta UNIQUE, y lo que
+  -- hace el único llamante --`db/contratos.py::poner_en_cuarentena`, que es
+  -- el que nombra esta restricción en su `ON CONFLICT`-- es **reabrir** la
+  -- fila: `resuelta_en = NULL` con el invariante y el detalle de hoy, más una
+  -- nota que dice desde cuándo se la creía arreglada.
+  --
+  -- Reabrir no es la opción cómoda, es la única que no miente, y hay una
+  -- medición detrás: `0007` tenía este mismo grano con un `ON CONFLICT DO
+  -- NOTHING` y la revisión Critical 2 de la unidad 4 la midió tragándose la
+  -- fila entera -- `cuarentenados=289` con `cuarentena_pendiente=0`, 289
+  -- registros en ninguna de las dos tablas de L1--. Aquí saldría igual de
+  -- caro: `contrato_cuarentena_pendiente`, el índice de más abajo, filtra por
+  -- `resuelta_en IS NULL`, así que un anuncio roto que se tragase este
+  -- `ON CONFLICT` **desaparecería del parte** de la tercera guarda de la
+  -- unidad 9. Un anuncio roto del que no se informa es peor que una fila
+  -- repetida: es el cuarto invariante con otra ropa.
+  --
+  -- Lo que reabrir **no** arregla, dicho para que no se confunda con una
+  -- promesa: `detectada_en` se queda con la fecha de la PRIMERA detección de
+  -- este grano, porque una fila es una fila. La fecha de la rotura de hoy no
+  -- tiene columna; lo que queda es que la nota del `detalle` fecha la
+  -- resolución anterior, así que el intervalo sigue siendo legible.
   CONSTRAINT contrato_cuarentena_grano
     UNIQUE (fuente, endpoint, ventana, documento_id, fetched_at, parser_version),
 

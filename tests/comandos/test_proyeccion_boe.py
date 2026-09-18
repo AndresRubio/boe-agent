@@ -1342,6 +1342,34 @@ def _cargar_rango(conn, rotas_por_ventana: dict | None = None) -> dict[str, list
     return rotas
 
 
+def _romper_arreglar_y_volver_a_romper(conn, monkeypatch, **kwargs) -> dict:
+    """Tres pasadas sobre las mismas coordenadas de L0: rota, arreglada y rota
+    otra vez. Devuelve el resumen de la tercera.
+
+    Es el camino por el que hoy se llega a una reapertura, y no es
+    hipotético: volver al parser de antes --revertir el bump de
+    `PARSER_VERSION`, correr un `checkout` anterior-- rompe otra vez los
+    mismos anuncios sobre la misma observación, que es un grano ya resuelto.
+    `marcar_cuarentena_resuelta` cierra por `(ventana, documento_id)`, más
+    grueso que el grano, así que la pasada arreglada cierra la fila que dejó
+    la rota."""
+    _cargar_rango(conn, {VENTANA: 3})
+    proyeccion_boe.proyectar(conn, RANGO_DESDE, RANGO_HASTA, **kwargs)
+    parsear_original = anuncios.parsear
+    monkeypatch.setattr(
+        proyeccion_boe.anuncios,
+        "parsear",
+        lambda texto, documento_id: parsear_original(
+            texto.replace("Agraciados", "Adjudicatarios"), documento_id
+        ),
+    )
+    arreglada = proyeccion_boe.proyectar(conn, RANGO_DESDE, RANGO_HASTA, **kwargs)
+    assert arreglada["resueltas"] == 3
+
+    monkeypatch.undo()
+    return proyeccion_boe.proyectar(conn, RANGO_DESDE, RANGO_HASTA, **kwargs)
+
+
 @pytest.mark.db
 class TestUnRangoDeVerdad:
     def test_tres_ventanas_limpias_se_proyectan_enteras(self, conn):
@@ -1452,6 +1480,27 @@ class TestLasDosGuardasSobrePoblacionReal:
         assert resumen["formalizaciones"] == 3 * FORMALIZACIONES_DEL_DIA
 
 
+class TestElConductorAtiendeElDesenlaceQueLeDevuelven:
+    """Sin base de datos: la aritmética de un contador que en BDNS estuvo
+    tirado durante una unidad entera."""
+
+    def test_solo_la_reapertura_cuenta_como_reapertura(self):
+        assert proyeccion_boe._contar_reabierta(contratos.CUARENTENA_REABIERTA) == 1
+        assert proyeccion_boe._contar_reabierta(contratos.CUARENTENA_NUEVA) == 0
+        assert proyeccion_boe._contar_reabierta(contratos.CUARENTENA_REPLAY) == 0
+
+    def test_un_desenlace_que_este_conductor_no_conoce_lanza_y_lo_nombra(self):
+        """No se ignora ni se cuenta como cero: contarlo sería afirmar que se
+        sabe qué pasó con ese anuncio. El mensaje nombra el valor recibido y
+        los que sí sabe tratar, porque un `AssertionError` desnudo obligaría a
+        leer el código para saber qué se añadió."""
+        with pytest.raises(AssertionError) as excinfo:
+            proyeccion_boe._contar_reabierta("me_lo_invento")
+
+        assert "me_lo_invento" in str(excinfo.value)
+        assert contratos.CUARENTENA_REABIERTA in str(excinfo.value)
+
+
 @pytest.mark.db
 class TestInformarEsLaTerceraGuarda:
     """*"Cada registro en cuarentena, con su `documento_id` y el invariante que
@@ -1483,11 +1532,10 @@ class TestInformarEsLaTerceraGuarda:
         assert {fila[0] for fila in parte} == {VENTANA_ANTERIOR}
 
     def test_correr_el_rango_tres_veces_no_triplica_el_parte(self, conn):
-        """**Re-ejecutable de verdad.** `0010` no pone ninguna UNIQUE sobre
-        `contrato_cuarentena`, así que sin la comprobación de
-        `poner_en_cuarentena` cada pasada añadía una fila más del mismo
-        anuncio: tres corridas y el parte nombraba tres anuncios rotos donde
-        hay uno."""
+        """**Re-ejecutable de verdad.** Sin `contrato_cuarentena_grano` --la
+        UNIQUE de `0010` que `poner_en_cuarentena` nombra en su
+        `ON CONFLICT`-- cada pasada añadía una fila más del mismo anuncio:
+        tres corridas y el parte nombraba tres anuncios rotos donde hay uno."""
         _cargar_rango(conn, {VENTANA: 3})
         for _ in range(3):
             proyeccion_boe.proyectar(conn, RANGO_DESDE, RANGO_HASTA)
@@ -1528,6 +1576,54 @@ class TestInformarEsLaTerceraGuarda:
         assert proyeccion_boe.cuarentena_del_rango(conn, [VENTANA]) == []
         for documento_id in rotas:
             assert contratos.vigentes(conn, documento_id)
+
+    def test_lo_que_se_dio_por_arreglado_y_se_vuelve_a_romper_regresa_al_parte(
+        self, conn, monkeypatch
+    ):
+        """La afirmación es sobre el parte: los tres vuelven a estar nombrados.
+        Un `ON CONFLICT DO NOTHING` los dejaría fuera con la corrida
+        contándolos, que es el defecto que la unidad 4 midió
+        (`cuarentenados=289` con `cuarentena_pendiente=0`) y el cuarto
+        invariante con otra ropa."""
+        de_nuevo_rota = _romper_arreglar_y_volver_a_romper(conn, monkeypatch)
+
+        assert de_nuevo_rota["cuarentenados"] == 3
+        assert de_nuevo_rota["reabiertas"] == 3
+        parte = proyeccion_boe.cuarentena_del_rango(conn, [v for v, _ in RANGO])
+        assert len({fila[1] for fila in parte}) == 3
+        for _ventana, _documento_id, _invariante, detalle in parte:
+            assert "ya se había resuelto" in detalle
+
+    def test_la_linea_del_dia_distingue_lo_roto_de_nuevo_de_lo_que_ya_se_arreglo_una_vez(
+        self, conn, monkeypatch, capsys
+    ):
+        """La frase que el operador lee, no sólo el número que lleva dentro.
+        "3 en cuarentena" y "3 en cuarentena, y las 3 se daban por arregladas"
+        piden cosas distintas: la segunda dice que una corrección no aguantó.
+
+        El recuento va **dentro** del paréntesis de `cuarentenados` porque es
+        un subconjunto suyo; una línea que los pusiera al mismo nivel
+        invitaría a sumarlos."""
+        _romper_arreglar_y_volver_a_romper(
+            conn, monkeypatch, al_completar=proyeccion_boe._informar
+        )
+
+        linea = [
+            salida for salida in capsys.readouterr().out.splitlines()
+            if salida.startswith(VENTANA)
+        ][-1]
+        assert "3 en cuarentena (3 de ellas ya se habían dado por resueltas)" in linea
+
+    def test_una_rotura_nueva_no_se_cuenta_como_una_reapertura(self, conn):
+        """El control negativo del contador: `reabiertas` es un subconjunto de
+        `cuarentenados`, no un sinónimo. Sin esta prueba, un contador que
+        sumara en los tres desenlaces pasaría igual."""
+        _cargar_rango(conn, {VENTANA: 3})
+
+        resumen = proyeccion_boe.proyectar(conn, RANGO_DESDE, RANGO_HASTA)
+
+        assert resumen["cuarentenados"] == 3
+        assert resumen["reabiertas"] == 0
 
 
 @pytest.mark.db

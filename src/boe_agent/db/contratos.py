@@ -12,6 +12,8 @@ observar algo que no se volvió a mirar.
 
 from __future__ import annotations
 
+import json
+
 import psycopg
 
 from boe_agent.dominio.errores import ErrorIngesta
@@ -19,6 +21,46 @@ from boe_agent.parseo.anuncios import Contrato, ContratoEnCuarentena
 
 TABLA = "contrato"
 TABLA_CUARENTENA = "contrato_cuarentena"
+
+#: El grano de `contrato_cuarentena`, **nombrado una sola vez**: es la UNIQUE
+#: que declara `0010` y la que `poner_en_cuarentena` cita en su `ON CONFLICT`.
+#: Escribir aquí la lista de columnas otra vez sería una segunda definición
+#: capaz de discrepar en silencio de la del esquema, que es exactamente el
+#: defecto que este módulo tenía: la migración decidía una cosa y un `SELECT`
+#: de Python decidía otra.
+RESTRICCION_GRANO_CUARENTENA = "contrato_cuarentena_grano"
+
+#: Los tres desenlaces de `poner_en_cuarentena`, y **los tres significan lo
+#: mismo al volver**: hay una fila pendiente para este grano. Se distinguen
+#: por lo que hizo falta para dejarla, y uno de los tres es un hecho del que
+#: informar.
+#:
+#: - `CUARENTENA_NUEVA`: no había fila para este grano y se escribió.
+#: - `CUARENTENA_REPLAY`: ya había una y seguía pendiente. Cero escrituras.
+#: - `CUARENTENA_REABIERTA`: había una y estaba **resuelta**; el mismo grano
+#:   se ha vuelto a romper y la fila vuelve a estar pendiente.
+#:
+#: En un solo sitio y no escritos a mano en cada llamante, por el motivo de
+#: `_CONTADOR` en `concesiones_versionadas`: con el literal repetido, un cuarto
+#: caso futuro se cuenta sobre una rama que nadie mira.
+CUARENTENA_NUEVA = "nueva"
+CUARENTENA_REPLAY = "replay"
+CUARENTENA_REABIERTA = "reabierta"
+DESENLACES_DE_CUARENTENA = (
+    CUARENTENA_NUEVA, CUARENTENA_REPLAY, CUARENTENA_REABIERTA,
+)
+
+#: Lo que se le añade al `detalle` al reabrir una fila. Va en el texto que el
+#: operador lee --no en una columna-- porque `0010` no tiene ninguna donde
+#: quepa la fecha de resolución que se está borrando, y porque el parte de la
+#: tercera guarda imprime `detalle`: una reapertura que sólo constara en el
+#: esquema no llegaría a quien tiene que mirarla. **No se acumula**: cada
+#: reapertura reconstruye el `detalle` desde el de hoy (`EXCLUDED.detalle`),
+#: no desde el ya anotado, así que diez ciclos dejan una nota y no diez.
+NOTA_DE_REAPERTURA = (
+    " [reabierta: este anuncio ya se había resuelto y el mismo grano ha "
+    "vuelto a romperse; resuelta_en anterior: "
+)
 
 #: Las que puede violar **la fuente**: todas salen de lo que el anuncio
 #: publica. Un importe de cero, un lote que no es un número o un nombre vacío
@@ -141,62 +183,112 @@ def poner_en_cuarentena(
     fetched_at,
 ) -> str:
     """Anota un anuncio que adjudica y no se entendió, y confirma. Devuelve
-    `nueva` o `replay`.
+    cuál de los tres desenlaces de `DESENLACES_DE_CUARENTENA` ocurrió, y **al
+    volver hay siempre una fila pendiente para ese grano**: eso es lo que
+    significan los tres, y es la única razón por la que el conductor puede
+    contar un anuncio como "en cuarentena".
 
     **Idempotente sobre la misma observación y el mismo parser**, y no es un
     lujo: la unidad 9 proyecta rangos y un rango tiene que poder volver a
-    correrse (L0 guarda los bytes, reproyectar cuesta segundos). Sin esto,
-    `0010` no pone ninguna UNIQUE sobre esta tabla, así que cada pasada sobre
-    una ventana que sigue rota **añadía una fila más**: tres corridas de un
-    mes con un anuncio ilegible dejaban tres filas pendientes del mismo
-    `documento_id`, y el parte que las nombra --la tercera guarda de la
-    unidad 9, la que habla pase lo que pase-- lo nombraba tres veces. Un
-    operador leyendo "3 en cuarentena" contaría tres anuncios rotos donde hay
-    uno.
+    correrse (L0 guarda los bytes, reproyectar cuesta segundos). Sin esa
+    propiedad, cada pasada sobre una ventana que sigue rota **añadía una fila
+    más**: tres corridas de un mes con un anuncio ilegible dejaban tres filas
+    pendientes del mismo `documento_id`, y el parte que las nombra --la
+    tercera guarda de la unidad 9, la que habla pase lo que pase-- lo nombraba
+    tres veces. Un operador leyendo "3 en cuarentena" contaría tres anuncios
+    rotos donde hay uno.
 
-    El grano es `(fuente, endpoint, ventana, documento_id, fetched_at,
-    parser_version)`, el mismo que usa `concesiones_versionadas` para lo suyo:
-    **con `parser_version` dentro a propósito**. Un parser nuevo que sigue sin
-    entender el anuncio es un hecho distinto --se intentó otra vez, con otra
-    versión, y volvió a fallar-- y merece su fila; la misma versión sobre los
-    mismos bytes no lo es.
+    **El grano lo declara `0010` y no este fichero.** Es la UNIQUE
+    `contrato_cuarentena_grano` --`(fuente, endpoint, ventana, documento_id,
+    fetched_at, parser_version)`, con `parser_version` dentro a propósito: un
+    parser nuevo que sigue sin entender el anuncio es un hecho distinto y
+    merece su fila-- y aquí se la **nombra**, no se la copia: el `ON CONFLICT
+    ON CONSTRAINT` la cita por su nombre, así que no hay una segunda lista de
+    columnas que pueda discrepar de la del esquema. Que la decidiera un
+    `SELECT` de Python mientras la migración declaraba otra cosa es el defecto
+    que esta función tenía: las dos respondían distinto al anuncio que se
+    arregló y volvió a romperse.
 
-    Se comprueba en SQL y no con un `ON CONFLICT` porque no hay índice único
-    que nombrar, y añadir uno son una migración nueva y una CHECK congelada
-    para siempre en cuanto una base persistente la aplique (D9-0). El precio es
-    el de rigor: entre el `SELECT` y el `INSERT` cabe otra conexión. Esta tabla
-    la escribe un conductor que corre en un proceso, no diez."""
-    import json
+    **Una fila resuelta que se vuelve a romper se REABRE**, y es el tercer
+    desenlace. `contrato_cuarentena_grano` no incluye `resuelta_en`, así que
+    esa rotura choca con la fila vieja; el `DO UPDATE` le devuelve
+    `resuelta_en = NULL` con el invariante, el detalle y el parcial de hoy, y
+    le deja en el `detalle` una nota que dice **desde cuándo se la creía
+    arreglada**, para que reabrir no borre en silencio que una vez se resolvió.
+    La alternativa cómoda --`DO NOTHING`-- está medida en la unidad 4
+    (Critical 2 de `0007`, el mismo grano): se tragaba la fila entera,
+    `cuarentenados=289` con `cuarentena_pendiente=0`. Aquí saldría peor,
+    porque `cuarentena_pendiente` filtra por `resuelta_en IS NULL` y el
+    anuncio roto **desaparecería del parte**.
 
-    with conn.cursor() as cur:
-        cur.execute(
-            f"SELECT 1 FROM {TABLA_CUARENTENA}"
-            " WHERE fuente = %s AND endpoint = %s AND ventana = %s"
-            "   AND documento_id = %s AND fetched_at = %s AND parser_version = %s"
-            "   AND resuelta_en IS NULL",
-            (fuente, endpoint, ventana, cuarentena.documento_id, fetched_at,
-             _parser_version()),
-        )
-        if cur.fetchone() is not None:
-            # Cero escrituras. El rollback cierra la transacción de sólo
-            # lectura: mismo motivo que el camino `sin_cambios` de
-            # `guardar_contrato`.
+    El `SELECT` de la primera sentencia **no decide nada**: es un atajo que
+    sólo puede ahorrar trabajo. Si encuentra la fila pendiente, esta función
+    termina sin una sola escritura ni un valor quemado de la secuencia que da
+    los `id` --lo que un día estable con cuarentenas crónicas gastaría en cada
+    replay--. Si no la encuentra, la decisión la toma el motor en una sola
+    sentencia, sin ventana de carrera: inserta si no había fila, reabre si la
+    había resuelta, y no hace nada si entre medias alguien dejó una pendiente.
+    `xmax = 0` es cómo se le pregunta al motor cuál de las dos ramas corrió --
+    en una fila recién insertada el `xmax` de la versión visible es 0 y en una
+    actualizada lleva el `xid` de esta transacción--; se le pregunta a él en
+    vez de deducirlo del `SELECT`, que puede haber quedado obsoleto."""
+    version = _parser_version()
+    grano = (
+        fuente, endpoint, ventana, cuarentena.documento_id, fetched_at, version,
+    )
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"SELECT 1 FROM {TABLA_CUARENTENA}"
+                " WHERE fuente = %s AND endpoint = %s AND ventana = %s"
+                "   AND documento_id = %s AND fetched_at = %s AND parser_version = %s"
+                "   AND resuelta_en IS NULL",
+                grano,
+            )
+            if cur.fetchone() is not None:
+                # Cero escrituras. El rollback cierra la transacción de sólo
+                # lectura: mismo motivo que el camino `sin_cambios` de
+                # `guardar_contrato`.
+                conn.rollback()
+                return CUARENTENA_REPLAY
+
+            cur.execute(
+                f"INSERT INTO {TABLA_CUARENTENA} (fuente, endpoint, ventana,"
+                " documento_id, fetched_at, invariante, detalle, parcial,"
+                " parser_version) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                f" ON CONFLICT ON CONSTRAINT {RESTRICCION_GRANO_CUARENTENA}"
+                " DO UPDATE SET resuelta_en = NULL,"
+                "   invariante = EXCLUDED.invariante,"
+                "   parcial = EXCLUDED.parcial,"
+                "   detalle = EXCLUDED.detalle || %s ||"
+                f"     {TABLA_CUARENTENA}.resuelta_en || ']'"
+                f" WHERE {TABLA_CUARENTENA}.resuelta_en IS NOT NULL"
+                " RETURNING (xmax = 0)",
+                (
+                    fuente, endpoint, ventana, cuarentena.documento_id,
+                    fetched_at, cuarentena.invariante, cuarentena.detalle,
+                    json.dumps(cuarentena.parcial) if cuarentena.parcial else None,
+                    version, NOTA_DE_REAPERTURA,
+                ),
+            )
+            fila = cur.fetchone()
+        if fila is None:
+            # La fila existe y está pendiente: entre el `SELECT` y el `INSERT`
+            # alguien la dejó así. El desenlace es un replay, que es lo que de
+            # verdad ha pasado, y no hay nada que confirmar.
             conn.rollback()
-            return "replay"
+            return CUARENTENA_REPLAY
+    except Exception:
+        # Mismo motivo que en `guardar_contrato`: sin este rollback, una
+        # violación deja la transacción abortada y las cuarentenas siguientes
+        # del mismo día fallan en cascada con `InFailedSqlTransaction`, que no
+        # dice nada de lo que pasó de verdad.
+        conn.rollback()
+        raise
 
-        cur.execute(
-            f"INSERT INTO {TABLA_CUARENTENA} (fuente, endpoint, ventana,"
-            " documento_id, fetched_at, invariante, detalle, parcial,"
-            " parser_version) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
-            (
-                fuente, endpoint, ventana, cuarentena.documento_id, fetched_at,
-                cuarentena.invariante, cuarentena.detalle,
-                json.dumps(cuarentena.parcial) if cuarentena.parcial else None,
-                _parser_version(),
-            ),
-        )
     conn.commit()
-    return "nueva"
+    (insertada,) = fila
+    return CUARENTENA_NUEVA if insertada else CUARENTENA_REABIERTA
 
 
 def marcar_cuarentena_resuelta(conn, *, ventana: str, documento_id: str) -> int:
@@ -217,7 +309,18 @@ def marcar_cuarentena_resuelta(conn, *, ventana: str, documento_id: str) -> int:
     `contrato_cuarentena_pendiente` filtraba por ella, así que la lista de
     pendientes sólo crecía. El parte de la unidad 9 seguiría nombrando un
     anuncio arreglado hace tres corridas, que es informar de un hecho falso
-    justo en la guarda que existe para informar."""
+    justo en la guarda que existe para informar.
+
+    **Su clave es más gruesa que el grano de la cuarentena**, y de ahí sale el
+    único camino por el que hoy se llega a una reapertura. Cierra por
+    `(ventana, documento_id)`, sin `fetched_at` ni `parser_version`, porque lo
+    que ha dejado de ser cierto es "este anuncio no se entiende" y eso no
+    depende de con qué versión se dijo. La consecuencia: una pasada con el
+    parser B cierra la fila que dejó el parser A, y una pasada posterior con A
+    --volver a un `checkout` anterior, revertir el bump de `PARSER_VERSION`--
+    vuelve a romper ese mismo grano, que ahora está resuelto, y
+    `poner_en_cuarentena` lo reabre. No hace falta que el parser cambie de
+    comportamiento: basta con que vuelva una versión que ya escribió aquí."""
     with conn.cursor() as cur:
         cur.execute(
             f"UPDATE {TABLA_CUARENTENA} SET resuelta_en = now()"

@@ -8,9 +8,11 @@ from decimal import Decimal
 import pytest
 
 from boe_agent.db import contratos
+from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.parseo import anuncios
 from boe_agent.parseo.anuncios import Contrato, ContratoEnCuarentena
+from tests.conftest import _con_base_de_datos
 
 pytestmark = pytest.mark.db
 
@@ -40,11 +42,20 @@ def _guardar(conn, **cambios) -> str:
     )
 
 
+#: Las coordenadas del anuncio que estas pruebas cuarentenan. Con nombre
+#: porque el grano de `contrato_cuarentena` las lleva dentro y varias pruebas
+#: tienen que volver a nombrarlas exactamente: escribirlas a mano en cada una
+#: haría que un cambio de ventana pasara por "no había fila" en vez de por el
+#: camino que se quiere probar.
+DOCUMENTO_CUARENTENA = "BOE-B-2025-9999"
+VENTANA_CUARENTENA = "2025-03-12"
+
+
 def _anclar(
     conn,
     *,
-    documento_id: str = "BOE-B-2025-9999",
-    ventana: str = "2025-03-12",
+    documento_id: str = DOCUMENTO_CUARENTENA,
+    ventana: str = VENTANA_CUARENTENA,
     fuente: str = "boe",
     endpoint: str = "anuncio",
 ) -> datetime:
@@ -70,6 +81,78 @@ def _anclar(
         )
     conn.commit()
     return fetched_at
+
+
+def _cuarentenar(conn, fetched_at, *, detalle: str = "no trae valor") -> str:
+    """Cuarentena el anuncio anclado por `_anclar`, sobre esa misma
+    observación. Devuelve el desenlace."""
+    return contratos.poner_en_cuarentena(
+        conn,
+        ContratoEnCuarentena(DOCUMENTO_CUARENTENA, "sin_importe", detalle, None),
+        fuente="boe", endpoint="anuncio", ventana=VENTANA_CUARENTENA,
+        fetched_at=fetched_at,
+    )
+
+
+class _CursorConUnIntruso:
+    """Un cursor que deja correr a otra conexión justo después del `SELECT` de
+    atajo de `poner_en_cuarentena`, y una sola vez.
+
+    Es la única forma de que la carrera ocurra en un test **determinista**: el
+    hueco que se quiere abrir está entre dos sentencias de la misma función, y
+    con dos hilos de verdad el test pasaría o no según el planificador."""
+
+    def __init__(self, cur, intruso):
+        self._cur = cur
+        self._intruso = intruso
+
+    def execute(self, consulta, parametros=None):
+        resultado = self._cur.execute(consulta, parametros)
+        if consulta.lstrip().startswith("SELECT 1 FROM contrato_cuarentena"):
+            self._intruso()
+        return resultado
+
+    def __getattr__(self, nombre):
+        return getattr(self._cur, nombre)
+
+    def __enter__(self):
+        self._cur.__enter__()
+        return self
+
+    def __exit__(self, *excepcion):
+        return self._cur.__exit__(*excepcion)
+
+
+class _ConexionConUnIntruso:
+    """La conexión de siempre, con `cursor()` envuelto. Se llama al intruso
+    una sola vez: la segunda sentencia tiene que encontrarse la fila ya
+    puesta, no otra."""
+
+    def __init__(self, conn, intruso):
+        self._conn = conn
+        self._pendiente = [intruso]
+
+    def cursor(self):
+        return _CursorConUnIntruso(self._conn.cursor(), self._una_vez)
+
+    def _una_vez(self):
+        if self._pendiente:
+            self._pendiente.pop()()
+
+    def __getattr__(self, nombre):
+        return getattr(self._conn, nombre)
+
+
+def _ultimo_id(conn) -> int | None:
+    """`last_value` de la secuencia de `contrato_cuarentena`, o `None` si
+    todavía no ha dado ninguno. Es cómo se comprueba que un camino no escribió:
+    una fila insertada y borrada no dejaría rastro en `count(*)` y sí aquí."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT pg_sequence_last_value("
+            " pg_get_serial_sequence('contrato_cuarentena', 'id'))"
+        )
+        return cur.fetchone()[0]
 
 
 class TestGuardar:
@@ -196,6 +279,170 @@ class TestCuarentena:
                 fuente="boe", endpoint="anuncio", ventana="2025-03-12",
                 fetched_at=datetime.now(timezone.utc),
             )
+
+    def test_volver_a_proyectar_el_mismo_anuncio_roto_no_lo_anota_dos_veces(self, conn):
+        """Un replay no es una anomalía nueva. Lo decide
+        `contrato_cuarentena_grano`, no el `SELECT` de atajo."""
+        fetched_at = _anclar(conn)
+
+        primero = _cuarentenar(conn, fetched_at)
+        segundo = _cuarentenar(conn, fetched_at)
+
+        assert (primero, segundo) == (
+            contratos.CUARENTENA_NUEVA, contratos.CUARENTENA_REPLAY
+        )
+        assert len(contratos.cuarentena_pendiente(conn, VENTANA_CUARENTENA)) == 1
+
+    def test_el_replay_no_gasta_ni_un_valor_de_la_secuencia(self, conn):
+        """"Cero escrituras" es literal: ni una fila, ni un `id` quemado. Un
+        día estable con cuarentenas crónicas se reproyecta a diario."""
+        fetched_at = _anclar(conn)
+        _cuarentenar(conn, fetched_at)
+        antes = _ultimo_id(conn)
+
+        _cuarentenar(conn, fetched_at)
+
+        assert _ultimo_id(conn) == antes
+
+    def test_otra_version_del_parser_sobre_el_mismo_anuncio_deja_su_propia_anotacion(
+        self, conn, monkeypatch
+    ):
+        """Que la versión 3 también lo rechace es un hecho distinto de que lo
+        rechazara la 2, y es justo lo que este libro conserva."""
+        fetched_at = _anclar(conn)
+        _cuarentenar(conn, fetched_at)
+
+        monkeypatch.setattr(anuncios, "PARSER_VERSION", "anuncios_l1/3")
+        assert _cuarentenar(conn, fetched_at) == contratos.CUARENTENA_NUEVA
+
+        assert len(contratos.cuarentena_pendiente(conn, VENTANA_CUARENTENA)) == 2
+
+
+class TestElAnuncioQueSeArreglaYVuelveARomperse:
+    """La divergencia que la unidad 9 dejó abierta: `contrato_cuarentena_grano`
+    **no** incluye `resuelta_en`, así que una rotura nueva sobre un grano ya
+    resuelto choca con la fila vieja. Lo que se hace con ella es reabrirla.
+
+    No es hipotético aunque el parser sea determinista:
+    `marcar_cuarentena_resuelta` cierra por `(ventana, documento_id)`, que es
+    más grueso que el grano, así que una pasada con el parser B cierra la fila
+    que dejó el parser A y volver a A --revertir el bump de `PARSER_VERSION`--
+    rompe otra vez ese mismo grano."""
+
+    def test_vuelve_a_la_lista_de_pendientes_en_vez_de_desaparecer_del_parte(
+        self, conn
+    ):
+        """**La afirmación que importa**, y la que un `ON CONFLICT DO NOTHING`
+        rompería en silencio: `cuarentena_pendiente` filtra por `resuelta_en
+        IS NULL`, así que tragarse la colisión borraría del parte un anuncio
+        que de verdad está roto. Medido en la unidad 4 con este mismo grano
+        (Critical 2 de `0007`): `cuarentenados=289` con
+        `cuarentena_pendiente=0`."""
+        fetched_at = _anclar(conn)
+        _cuarentenar(conn, fetched_at)
+        contratos.marcar_cuarentena_resuelta(
+            conn, ventana=VENTANA_CUARENTENA, documento_id=DOCUMENTO_CUARENTENA
+        )
+        assert contratos.cuarentena_pendiente(conn, VENTANA_CUARENTENA) == []
+
+        desenlace = _cuarentenar(conn, fetched_at, detalle="sigue sin traer valor")
+
+        assert desenlace == contratos.CUARENTENA_REABIERTA
+        pendientes = contratos.cuarentena_pendiente(conn, VENTANA_CUARENTENA)
+        assert [fila[0] for fila in pendientes] == [DOCUMENTO_CUARENTENA]
+        assert pendientes[0][2].startswith("sigue sin traer valor")
+
+    def test_el_parte_dice_desde_cuando_se_le_creia_arreglado(self, conn):
+        """Reabrir no puede borrar en silencio que una vez se resolvió: el
+        `detalle` --que es lo que la tercera guarda imprime-- fecha la
+        resolución anterior. `detectada_en` no puede decirlo: una fila es una
+        fila y se queda con la PRIMERA detección."""
+        fetched_at = _anclar(conn)
+        _cuarentenar(conn, fetched_at)
+        contratos.marcar_cuarentena_resuelta(
+            conn, ventana=VENTANA_CUARENTENA, documento_id=DOCUMENTO_CUARENTENA
+        )
+        with conn.cursor() as cur:
+            cur.execute("SELECT resuelta_en FROM contrato_cuarentena")
+            (resuelta_en,) = cur.fetchone()
+
+        _cuarentenar(conn, fetched_at)
+
+        (detalle,) = [
+            fila[2] for fila in contratos.cuarentena_pendiente(conn, VENTANA_CUARENTENA)
+        ]
+        assert "ya se había resuelto" in detalle
+        assert str(resuelta_en.year) in detalle
+        assert f"{resuelta_en.month:02d}-{resuelta_en.day:02d}" in detalle
+
+    def test_el_regreso_no_inventa_una_segunda_anotacion(self, conn):
+        """Una fila por grano sigue siendo una fila por grano: reabrir es lo
+        contrario de duplicar, y `detectada_en` no se mueve."""
+        fetched_at = _anclar(conn)
+        _cuarentenar(conn, fetched_at)
+        with conn.cursor() as cur:
+            cur.execute("SELECT detectada_en FROM contrato_cuarentena")
+            (detectada_en,) = cur.fetchone()
+        contratos.marcar_cuarentena_resuelta(
+            conn, ventana=VENTANA_CUARENTENA, documento_id=DOCUMENTO_CUARENTENA
+        )
+
+        _cuarentenar(conn, fetched_at)
+
+        with conn.cursor() as cur:
+            cur.execute("SELECT count(*), min(detectada_en) FROM contrato_cuarentena")
+            assert cur.fetchone() == (1, detectada_en)
+
+    def test_si_otro_proceso_se_adelanta_no_le_pisa_la_anotacion(
+        self, conn, dsn_contenedor
+    ):
+        """La carrera que el `SELECT` de atajo **no** puede cerrar, y que por
+        eso cierra el `WHERE ... resuelta_en IS NOT NULL` del `DO UPDATE`.
+
+        El atajo lee "no hay fila pendiente" y entre esa lectura y el `INSERT`
+        otra conexión deja una. La sentencia es una sola, así que el motor ve
+        el conflicto: sin ese `WHERE`, el `DO UPDATE` se dispararía contra una
+        fila **pendiente**, cuyo `resuelta_en` es `NULL`, y concatenarlo
+        dejaría el `detalle` entero en `NULL` -- una `NotNullViolation` en
+        medio de la proyección de un mes por una fila que ya estaba bien
+        anotada. Con el `WHERE`, el desenlace es el que de verdad ha pasado:
+        un replay."""
+        fetched_at = _anclar(conn)
+        intruso = conectar(_con_base_de_datos(dsn_contenedor, conn.info.dbname))
+        try:
+            desenlace = contratos.poner_en_cuarentena(
+                _ConexionConUnIntruso(
+                    conn, lambda: _cuarentenar(intruso, fetched_at, detalle="el intruso")
+                ),
+                ContratoEnCuarentena(DOCUMENTO_CUARENTENA, "sin_importe", "el tarde", None),
+                fuente="boe", endpoint="anuncio", ventana=VENTANA_CUARENTENA,
+                fetched_at=fetched_at,
+            )
+        finally:
+            intruso.close()
+
+        assert desenlace == contratos.CUARENTENA_REPLAY
+        assert contratos.cuarentena_pendiente(conn, VENTANA_CUARENTENA) == [
+            (DOCUMENTO_CUARENTENA, "sin_importe", "el intruso")
+        ]
+
+    def test_diez_ciclos_no_dejan_diez_notas_pegadas(self, conn):
+        """El `detalle` se reconstruye desde el de hoy (`EXCLUDED.detalle`) y
+        no desde el ya anotado, así que la nota no se acumula. Un `detalle`
+        que creciera en cada ciclo dejaría ilegible justo la línea que el
+        operador lee."""
+        fetched_at = _anclar(conn)
+        for _ in range(10):
+            _cuarentenar(conn, fetched_at)
+            contratos.marcar_cuarentena_resuelta(
+                conn, ventana=VENTANA_CUARENTENA, documento_id=DOCUMENTO_CUARENTENA
+            )
+        _cuarentenar(conn, fetched_at)
+
+        (detalle,) = [
+            fila[2] for fila in contratos.cuarentena_pendiente(conn, VENTANA_CUARENTENA)
+        ]
+        assert detalle.count("ya se había resuelto") == 1
 
 
 class TestLaFixturaEnteraEntra:

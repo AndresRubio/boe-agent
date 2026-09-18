@@ -137,7 +137,10 @@ Cada ventana confirma por su cuenta, así que una parada a mitad deja escrito
 lo que llegó a proyectarse -- con su cuarentena, que es el camino de vuelta.
 Volver a proyectar el rango entero es idempotente: lo que ya está sale
 `sin_cambios` y no emite ni una escritura (`db/contratos.py` no mueve
-`ingested_at` de lo que no ha cambiado). Por eso el parte de una parada nombra
+`ingested_at` de lo que no ha cambiado), y una cuarentena que sigue rota sobre
+la misma observación y el mismo parser tampoco añade una fila. La excepción,
+que se cuenta y no se esconde: un anuncio que se dio por resuelto y vuelve a
+romperse **reabre** su fila y suma en `reabiertas`. Por eso el parte de una parada nombra
 `sin_intentar` con su primera y su última: se reanuda por ahí, y reproyectar de
 más no cuesta nada salvo segundos.
 """
@@ -444,7 +447,16 @@ class Resultado(NamedTuple):
     cuántas filas de `contrato_cuarentena` que estaban **pendientes al empezar
     esta pasada** han quedado cerradas porque esta misma pasada escribió sus
     contratos. Es el contador que prueba que reprocesar funciona, y sin él el
-    parte de cuarentena seguiría nombrando lo ya arreglado."""
+    parte de cuarentena seguiría nombrando lo ya arreglado.
+
+    `reabiertas` es su inverso y **es un subconjunto de `cuarentenados`**, no
+    un destino aparte: de los anuncios que hoy van a cuarentena, cuántos ya se
+    habían dado por resueltos alguna vez. "Se ha roto algo nuevo" y "se ha
+    vuelto a romper lo que dábamos por arreglado" son dos frases distintas y
+    sólo una de ellas dice que una corrección no aguantó. Tirar el desenlace
+    que `poner_en_cuarentena` devuelve --un `bool` que los dos llamantes de
+    BDNS tiraban-- es la mitad de lo que hizo invisible el defecto Critical 2
+    de la unidad 4."""
 
     ventana: str
     documentos: int
@@ -454,6 +466,27 @@ class Resultado(NamedTuple):
     sin_cambios: int
     cuarentenados: int
     resueltas: int = 0
+    reabiertas: int = 0
+
+
+def _contar_reabierta(desenlace: str) -> int:
+    """1 si el desenlace dice que una fila ya resuelta se ha vuelto a romper,
+    0 si es uno de los otros dos conocidos.
+
+    Un valor desconocido **no** se ignora ni se cuenta como cero: contarlo
+    sería afirmar que se sabe qué pasó con ese anuncio. Es la misma guarda que
+    `proyeccion._contar_reabierta` para BDNS, y existe porque allí un `bool`
+    que los dos llamantes tiraban es lo que mantuvo invisible el defecto
+    Critical 2 hasta la revisión de rama de la unidad 4."""
+    if desenlace == db_contratos.CUARENTENA_REABIERTA:
+        return 1
+    if desenlace in db_contratos.DESENLACES_DE_CUARENTENA:
+        return 0
+    raise AssertionError(
+        f"db/contratos.py::poner_en_cuarentena ha devuelto un desenlace que "
+        f"este conductor no sabe tratar: {desenlace!r}. Los conocidos son "
+        f"{sorted(db_contratos.DESENLACES_DE_CUARENTENA)}"
+    )
 
 
 def proyectar_ventana(conn, ventana: str) -> Resultado:
@@ -461,9 +494,14 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
 
     Idempotente: lo que ya está sale `sin_cambios` y no emite ni una
     escritura, y una cuarentena que sigue rota sobre la misma observación y el
-    mismo parser no añade una fila (`db/contratos.py::poner_en_cuarentena`).
-    Eso es lo que hace que un rango se pueda volver a correr entero sin
-    pensarlo, que es la mitad barata de la asimetría de D9-7."""
+    mismo parser no añade una fila -- la fija `contrato_cuarentena_grano` en
+    `0010`, que `db/contratos.py::poner_en_cuarentena` nombra en su
+    `ON CONFLICT`. Eso es lo que hace que un rango se pueda volver a correr
+    entero sin pensarlo, que es la mitad barata de la asimetría de D9-7.
+
+    Lo que **no** es idempotente, y por eso se cuenta: un anuncio que se dio
+    por resuelto y hoy vuelve a romperse reabre su fila y suma en
+    `reabiertas`."""
     filas = docs.anuncios_de(conn, ventana)
     if not filas:
         raise VentanaSinDocumentos(
@@ -480,7 +518,7 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
     }
 
     formalizaciones = sin_adjudicacion = escritos = sin_cambios = cuarentenados = 0
-    resueltas = 0
+    resueltas = reabiertas = 0
     for documento_id, contenido, source_url, fetched_at in filas:
         try:
             salida = anuncios.parsear(contenido, documento_id)
@@ -490,12 +528,16 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
 
         formalizaciones += 1
         if isinstance(salida, anuncios.ContratoEnCuarentena):
-            db_contratos.poner_en_cuarentena(
+            desenlace = db_contratos.poner_en_cuarentena(
                 conn, salida, fuente=docs.FUENTE_BOE,
                 endpoint=docs.ENDPOINT_ANUNCIO, ventana=ventana,
                 fetched_at=fetched_at,
             )
+            # Los tres desenlaces significan "hay una fila pendiente para este
+            # grano", así que los tres cuentan como cuarentenado. Sólo uno de
+            # los tres dice además que una corrección no aguantó.
             cuarentenados += 1
+            reabiertas += _contar_reabierta(desenlace)
             continue
 
         for contrato in salida:
@@ -517,7 +559,7 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
 
     return Resultado(
         ventana, len(filas), formalizaciones, sin_adjudicacion,
-        escritos, sin_cambios, cuarentenados, resueltas,
+        escritos, sin_cambios, cuarentenados, resueltas, reabiertas,
     )
 
 
@@ -687,6 +729,7 @@ _RESUMEN_CERO: dict = {
     "sin_cambios": 0,
     "cuarentenados": 0,
     "resueltas": 0,
+    "reabiertas": 0,
     "fallos": 0,
     "ventanas_con_fallo": [],
 }
@@ -772,6 +815,7 @@ def proyectar(
         resumen["sin_cambios"] += resultado.sin_cambios
         resumen["cuarentenados"] += resultado.cuarentenados
         resumen["resueltas"] += resultado.resueltas
+        resumen["reabiertas"] += resultado.reabiertas
         if al_completar is not None:
             al_completar(resultado)
 
@@ -841,13 +885,18 @@ def _informar_la_cuarentena(parte: list[tuple[str, str, str, str]]) -> None:
 
 def _informar(resultado: Resultado) -> None:
     """Una línea por ventana, según se proyecta -- misma forma que
-    `proyeccion._informar` y `barrido._informar`."""
+    `proyeccion._informar` y `barrido._informar`.
+
+    `reabiertas` va **dentro del paréntesis de `cuarentenados`** y no como un
+    quinto número suelto, porque es un subconjunto suyo y no un destino más:
+    una línea que los pusiera al mismo nivel invitaría a sumarlos."""
     print(
         f"{resultado.ventana}: {resultado.documentos} anuncios leídos de L0 -> "
         f"{resultado.formalizaciones} formalizaciones, "
         f"{resultado.sin_adjudicacion} sin adjudicación, "
         f"{resultado.contratos} contratos ({resultado.sin_cambios} sin cambios), "
-        f"{resultado.cuarentenados} en cuarentena, "
+        f"{resultado.cuarentenados} en cuarentena "
+        f"({resultado.reabiertas} de ellas ya se habían dado por resueltas), "
         f"{resultado.resueltas} cuarentenas resueltas"
     )
 
