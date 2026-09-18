@@ -2160,7 +2160,7 @@ measured against the corpus unit 7 already committed.
 | Module | Responsibility |
 |---|---|
 | [`src/boe_agent/parseo/anuncios.py`](src/boe_agent/parseo/anuncios.py) | `parsear` — XML in, `list[Contrato]` or `ContratoEnCuarentena`, never both, never neither. Pure |
-| [`migraciones/0010_l1_contratos.sql`](migraciones/0010_l1_contratos.sql) | `contrato` and `contrato_cuarentena`. **Seven** named CHECKs, all calibrated against the measured population — this cell said seven when `grep -c CONSTRAINT` said **eight**, and became right by accident when `contrato_ofertas_positivas` came out |
+| [`migraciones/0010_l1_contratos.sql`](migraciones/0010_l1_contratos.sql) | `contrato` and `contrato_cuarentena`. **Eighteen** named constraints (2026-09-18). This cell said seven when `grep -c CONSTRAINT` said **eight**, then became right by accident when `contrato_ofertas_positivas` came out, and is now wrong again for a better reason: the pre-freeze audit added **eleven** guards `0007` already had. `contrato_importe_positivo` was `CHECK (… > 0)` and so **accepted `'NaN'`/`'Infinity'`** (NaN sorts above every finite `numeric`; one row NaNs the table's `sum()`); the quarantine had no grain, so re-projecting duplicated its rows and inflated the rate D9-6 thresholds on; and its promised anchor to `l0_documentos` was a header sentence with no foreign key. **Three times this cell has been stale — count with `grep`, do not quote it** |
 | [`src/boe_agent/db/contratos.py`](src/boe_agent/db/contratos.py) | Versioned store; the unchanged path issues zero writes |
 | [`src/boe_agent/comandos/proyeccion_boe.py`](src/boe_agent/comandos/proyeccion_boe.py) | The **eighth** entry point. L0 in, L1 out, no network |
 

@@ -483,7 +483,11 @@ violate the independence its 3σ bound assumes.
 
 **Two further reasons the number cannot be borrowed from unit 6.** The denominators are
 not the same kind of thing: BDNS's is rows of a day, BOE's would be formalizaciones of a
-day, and a light BOE day has **one** (2025-08-15). A per-day rate over a denominator of 1
+day, and a light BOE day has **one announcement and zero formalizaciones**
+(2025-08-15 — corrected 2026-09-18: its single announcement `BOE-B-2025-29615` is an
+*Anuncio de licitación*, a tender notice, so it never reaches this guard at all; this
+line previously said one formalización, which was wrong. The argument is unharmed and
+the denominator is smaller than it claimed). A per-day rate over a denominator of 1
 is 0% or 100%. And unit 6's guards carry a
 `MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO = 2` and a denominator floor of 20 precisely
 because of this, with a measured 33% band between the two floors that neither guard sees.
@@ -550,6 +554,22 @@ reporting one, is **D9-6** and the owner's.
 > raises `MigracionAlterada`. That is **fourteen named constraints across the two files**
 > — thirteen CHECKs and `0009`'s named grain, counted today with `grep -o 'CONSTRAINT
 > [a-z_0-9]*'`, seven in each file — including
+>
+> > **Superseded on 2026-09-18, before the run, and the correction is the point.** The
+> > pre-freeze audit this paragraph asked for found that `0010` was missing eleven guards
+> > its sibling `0007` already had, so the file went from 7 named constraints to **18**,
+> > and the three files together from 23 to **34**. The largest was
+> > `contrato_importe_positivo`, which read `CHECK (importe_adjudicacion > 0)` and
+> > therefore **accepted `'NaN'` and `'Infinity'`** — in `numeric` ordering NaN compares
+> > greater than every finite value, and one such row turns `sum()` and `max()` over the
+> > whole table into NaN. `0007` had guarded its two money columns against exactly this
+> > since review C1; `0010` was written without it. Also added: the quarantine's grain
+> > (re-projecting a broken window duplicated its row, which would have inflated the very
+> > rate D9-6 thresholds on), its foreign key to `l0_documentos` (this file's header
+> > promised reprocessability from exact bytes and nothing enforced the anchor),
+> > `valid_to >= valid_from`, and six non-empty text guards. Count before quoting.
+>
+> Including
 > `0009`'s window CHECK with the hole D7-9 deliberately left in it (it accepts
 > `2025-13-45`), `0009`'s year-agreement CHECK resting on one measured 1 January, and
 > `0010`'s permission of the `*` mask calibrated on 4 of 30 contracts. This is the single
