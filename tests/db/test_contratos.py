@@ -40,6 +40,38 @@ def _guardar(conn, **cambios) -> str:
     )
 
 
+def _anclar(
+    conn,
+    *,
+    documento_id: str = "BOE-B-2025-9999",
+    ventana: str = "2025-03-12",
+    fuente: str = "boe",
+    endpoint: str = "anuncio",
+) -> datetime:
+    """Deja en L0 el documento del que una cuarentena va a colgar.
+
+    Hace falta desde que `contrato_cuarentena_l0_documentos_fk` existe: una
+    cuarentena es un puntero a los bytes exactos que la produjeron, y sin
+    fila en `l0_documentos` ese puntero no apunta a nada. Antes estas pruebas
+    inventaban las coordenadas y la base las aceptaba, que es justo lo que la
+    FK vino a impedir. El camino real --`proyeccion_boe.proyectar_ventana`--
+    nunca las inventó: saca las cinco de la propia fila de L0.
+
+    Devuelve el `fetched_at` almacenado, que es la quinta coordenada.
+    """
+    fetched_at = datetime.now(timezone.utc)
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO l0_documentos (fuente, endpoint, ventana,"
+            " documento_id, fetched_at, contenido, content_hash, source_url,"
+            " parser_version) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            (fuente, endpoint, ventana, documento_id, fetched_at,
+             "<x/>", "a" * 64, "https://www.boe.es/x", "boe_l0/1"),
+        )
+    conn.commit()
+    return fetched_at
+
+
 class TestGuardar:
     def test_la_primera_vez_es_nuevo(self, conn):
         assert _guardar(conn) == "nuevo"
@@ -127,24 +159,26 @@ class TestLoQueLaFuentePuedeRomper:
 
 class TestCuarentena:
     def test_lo_que_no_se_entendio_queda_anotado(self, conn):
+        fetched_at = _anclar(conn)
         contratos.poner_en_cuarentena(
             conn,
             ContratoEnCuarentena("BOE-B-2025-9999", "sin_importe", "no trae valor", None),
             fuente="boe", endpoint="anuncio", ventana="2025-03-12",
-            fetched_at=datetime.now(timezone.utc),
+            fetched_at=fetched_at,
         )
         assert contratos.cuarentena_pendiente(conn, "2025-03-12") == [
             ("BOE-B-2025-9999", "sin_importe", "no trae valor")
         ]
 
     def test_conserva_lo_que_si_se_pudo_leer(self, conn):
+        fetched_at = _anclar(conn)
         contratos.poner_en_cuarentena(
             conn,
             ContratoEnCuarentena(
                 "BOE-B-2025-9999", "sin_importe", "x", {"adjudicatarios": 2}
             ),
             fuente="boe", endpoint="anuncio", ventana="2025-03-12",
-            fetched_at=datetime.now(timezone.utc),
+            fetched_at=fetched_at,
         )
         with conn.cursor() as cur:
             cur.execute("SELECT parcial FROM contrato_cuarentena")
