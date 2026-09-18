@@ -112,6 +112,23 @@ class Resultado(NamedTuple):
     estado de error, no un dato. Va al final y con valor por defecto porque
     es un campo añadido a un contrato ya impreso; 0 es la cifra correcta para
     los dos desenlaces que no llegan a recorrer la 5A, que no omitieron nada.
+
+    `sumario_id` es el identificador que el sumario declara de sí mismo
+    (`BOE-S-AAAA-N`), y va aquí porque el barrido de la unidad 9 lo necesita
+    para escribir la fila del día: `observaciones_boe_desenlace_coherente`
+    exige `sumario_id IS NOT NULL` en los tres desenlaces que afirman que
+    hubo edición, y **un día sin 5A es uno de ellos** -- sin este campo, el
+    día publicado sin contratación no sería anotable. Se devuelve en vez de
+    releerse de `l0_documentos` porque aquí se conoce de primera mano y sin
+    consulta: el sumario se pide siempre, incluso en el día ya recogido. Es
+    `None` sólo cuando no hubo edición que lo declarase, que es exactamente
+    lo que aquella CHECK exige de `sin_edicion`.
+
+    **No se usa para comprobar la secuencia de ediciones** (D9-2, sin
+    construir): un hueco en `BOE-S-AAAA-N` es evidencia gratis de un día que
+    nunca vimos, pero la regularidad no es un invariante -- se cumplió en los
+    27 días de publicación de enero de 2025 y falla fuera del mes
+    (2025-08-15, desviada en +1).
     """
 
     declarados: int
@@ -120,6 +137,7 @@ class Resultado(NamedTuple):
     sin_edicion: bool
     sin_5a: bool
     omitidos: int = 0
+    sumario_id: str | None = None
 
 
 def recoger_dia(
@@ -170,7 +188,10 @@ def recoger_dia(
     try:
         declarados = boe.identificadores_5a(sumario)
     except boe.SinSeccion5A:
-        return Resultado(0, 0, [], sin_edicion=False, sin_5a=True)
+        return Resultado(
+            0, 0, [], sin_edicion=False, sin_5a=True,
+            sumario_id=identificador_sumario,
+        )
 
     # 5. La diferencia de conjuntos se toma **antes** de descargar. Tomarla
     #    después -- como se hacía -- la dejaba sirviendo sólo para el parte
@@ -213,6 +234,7 @@ def recoger_dia(
     return Resultado(
         len(declarados), len(almacenados), faltan,
         sin_edicion=False, sin_5a=False, omitidos=omitidos,
+        sumario_id=identificador_sumario,
     )
 
 
