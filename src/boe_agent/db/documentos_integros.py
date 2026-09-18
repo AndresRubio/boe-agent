@@ -116,13 +116,32 @@ def guardar_documento(
     return "nuevo" if ultima is None else "modificado"
 
 
-def documentos_de(conn, ventana: str, *, fuente: str = FUENTE_BOE) -> set[str]:
-    """Los identificadores de anuncio almacenados para una ventana."""
+def documentos_de(
+    conn,
+    ventana: str,
+    *,
+    fuente: str = FUENTE_BOE,
+    endpoint: str = ENDPOINT_ANUNCIO,
+) -> set[str]:
+    """Los identificadores almacenados para una ventana, por endpoint.
+
+    `endpoint` por defecto es el de los anuncios, que es lo que todos sus
+    llamantes pedían cuando esta función sólo sabía contestar eso. La unidad
+    9 necesita además **el sumario**: preguntar si el día que el libro da por
+    recogido tiene su sumario en L0 es lo único que puede desmentir al libro
+    sin gastar red, y el orden de escritura de la unidad 7 --el sumario
+    antes de recorrer nada-- es lo que hace que esa pregunta signifique algo.
+
+    El parámetro está aquí y no en una consulta escrita por el conductor
+    porque el nombre de la tabla y el de sus columnas son conocimiento de
+    este módulo: una copia en `comandos/` es la guarda de carga que el
+    crítico C1 encontró en `barrido._hay_observaciones`.
+    """
     with conn.cursor() as cur:
         cur.execute(
             f"SELECT DISTINCT documento_id FROM {TABLA}"
             " WHERE fuente = %s AND endpoint = %s AND ventana = %s",
-            (fuente, ENDPOINT_ANUNCIO, ventana),
+            (fuente, endpoint, ventana),
         )
         return {f[0] for f in cur.fetchall()}
 

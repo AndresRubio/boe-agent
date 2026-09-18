@@ -194,6 +194,16 @@ class TestUnDiaCompleto:
         assert (r.declarados, r.almacenados, r.faltan) == (3, 3, [])
         assert (r.sin_edicion, r.sin_5a) == (False, False)
 
+    def test_el_resultado_devuelve_el_identificador_del_sumario(self, conn):
+        """Lo necesita el barrido de la unidad 9 para escribir la fila del
+        día: `observaciones_boe_desenlace_coherente` exige `sumario_id` en los
+        tres desenlaces que afirman que hubo edición. Se devuelve en vez de
+        releerse de L0 porque aquí se conoce de primera mano y sin consulta.
+        """
+        with _cliente(_todo_bien(["BOE-B-2025-1"])) as c:
+            r = recogida_boe.recoger_dia(conn, c, MIERCOLES)
+        assert r.sumario_id == "BOE-S-2025-61"
+
     def test_el_sumario_se_escribe_antes_que_los_anuncios(self, conn):
         # Una caída a mitad deja un día que se describe a sí mismo: el
         # universo declarado está en disco y la diferencia de conjuntos dice
@@ -426,6 +436,10 @@ class TestUnDiaPublicadoSinSeccion5A:
         with _cliente(_solo_sumario(_sumario_sin_5a())) as c:
             r = recogida_boe.recoger_dia(conn, c, EL_1_DE_ENERO)
         assert (r.declarados, r.almacenados, r.faltan) == (0, 0, [])
+        # Y con su identificador de sumario: el día publicó, así que el libro
+        # de la unidad 9 puede --y tiene que-- decir qué edición fue. Sin él,
+        # `sin_5a` no sería una fila escribible.
+        assert r.sumario_id == "BOE-S-2025-1"
 
     def test_el_sumario_se_almacena_aunque_no_haya_5a(self, conn):
         # Recorrer antes de escribir tira un sumario válido a la basura: la

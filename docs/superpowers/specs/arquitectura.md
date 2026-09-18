@@ -31,10 +31,11 @@ migration, not an edit. L0/L1 remain the vocabulary for the *layers*
 symbol that already carried them.
 
 Entry points (`python -m`) sit above the stack, one per unit of the ingestion
-order, **eight of them**: `comandos.taxonomias` (1),
+order, **nine of them**: `comandos.taxonomias` (1),
 `comandos.ingesta_de_un_dia` (2), `comandos.barrido` (3, plus `--completitud`),
 `comandos.proyeccion` (4), `comandos.entidades` (5), `comandos.conciliacion` (6),
-`comandos.recogida_boe` (7), `comandos.proyeccion_boe` (8).
+`comandos.recogida_boe` (7), `comandos.proyeccion_boe` (8),
+`comandos.barrido_boe` (9, plus `--completitud` and `--re-observar`).
 Three of those lived inside a `db/` module before this layout — which is how
 `db/` came to import `conexion` and `migraciones` at all — and the first attempt
 at collecting them moved two and left `ingesta_de_un_dia` behind while claiming
