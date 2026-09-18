@@ -33,6 +33,8 @@ uv run python -m boe_agent.comandos.recogida_boe 2025-03-12                     
 uv run python -m boe_agent.comandos.recogida_boe --re-observar 2025-03-12        # …re-asking BOE for the ones already stored
 uv run python -m boe_agent.comandos.barrido_boe 2025-01-01 2025-01-31          # BOE: a range of days, one ledger row each
 uv run python -m boe_agent.comandos.barrido_boe --completitud 2025-01-01 2025-01-31  # which BOE days were never attempted
+uv run python -m boe_agent.comandos.proyeccion_boe 2025-03-12                    # BOE: project one day L0 -> L1
+uv run python -m boe_agent.comandos.proyeccion_boe 2025-01-01 2025-01-31         # …a range, under the three quarantine guards
 ```
 
 Every one **applies pending migrations first, except `--completitud` and
