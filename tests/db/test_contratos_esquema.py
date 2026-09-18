@@ -175,6 +175,194 @@ class TestElImporteEsUnNumeroYNoSoloPositivo:
         assert not suma.is_nan(), suma
 
 
+def _anclar(
+    conn,
+    *,
+    documento_id: str = "BOE-B-2025-8960",
+    ventana: str = "2025-01-02",
+    fuente: str = "boe",
+    endpoint: str = "anuncio",
+    fetched_at: str = "1999-01-01",
+) -> str:
+    """El documento de L0 del que cuelga una cuarentena. Devuelve `fetched_at`."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO l0_documentos (fuente, endpoint, ventana,"
+            " documento_id, fetched_at, contenido, content_hash, source_url,"
+            " parser_version) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            (fuente, endpoint, ventana, documento_id, fetched_at,
+             "<x/>", "a" * 64, "https://www.boe.es/x", "boe_l0/1"),
+        )
+    return fetched_at
+
+
+def _cuarentena(conn, **cambios):
+    fila = {
+        "fuente": "boe",
+        "endpoint": "anuncio",
+        "ventana": "2025-01-02",
+        "documento_id": "BOE-B-2025-8960",
+        "fetched_at": "1999-01-01",
+        "invariante": "xml_ilegible",
+        "detalle": "no se entiende",
+        "parser_version": "anuncios_l1/2",
+    }
+    fila.update(cambios)
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO contrato_cuarentena (fuente, endpoint, ventana,"
+            " documento_id, fetched_at, invariante, detalle, parser_version)"
+            " VALUES (%(fuente)s, %(endpoint)s, %(ventana)s, %(documento_id)s,"
+            " %(fetched_at)s, %(invariante)s, %(detalle)s, %(parser_version)s)",
+            fila,
+        )
+
+
+class TestUnaVersionNoTerminaAntesDeEmpezar:
+    """`contrato_vigencia_coherente`, copiada de `0007`.
+
+    `valid_from`/`valid_to` los pone este código con `now()`, así que un
+    intervalo invertido es un bug nuestro, no una anomalía del BOE.
+    """
+
+    def test_valid_to_anterior_a_valid_from_se_rechaza(self, conn):
+        with conn.cursor() as cur, pytest.raises(psycopg.errors.CheckViolation) as exc:
+            cur.execute(
+                "INSERT INTO contrato (documento_id, adjudicatario_raw,"
+                " importe_adjudicacion, fila_hash, source_url, parser_version,"
+                " valid_from, valid_to) VALUES ('BOE-B-2025-1', 'X, S.L.', 1,"
+                " %s, 'u', 'p', '2026-01-01', '2020-01-01')",
+                ("a" * 64,),
+            )
+        assert exc.value.diag.constraint_name == "contrato_vigencia_coherente"
+
+    def test_una_version_abierta_y_una_cerrada_en_orden_conviven(self, conn):
+        _fila(conn)
+        with conn.cursor() as cur:
+            cur.execute("UPDATE contrato SET valid_to = now()")
+        _fila(conn)
+
+
+class TestNingunaColumnaDeTextoGuardaLaCadenaVacia:
+    """La regla I1 de `0007` --"un valor vacío no es un dato"-- en las tres
+    columnas de `contrato` que no la tenían.
+
+    `nif_adjudicatario` es el caso con matiz: `NULL` es legítimo (el BOE
+    publica anuncios sin NIF) y `''` no lo es. Y la CHECK **no** prohíbe el
+    asterisco, que sigue siendo legal aquí: `<> ''` no es `NOT LIKE '%*%'`.
+    """
+
+    @pytest.mark.parametrize(
+        "cambios, restriccion",
+        [
+            ({"nif_adjudicatario": ""}, "contrato_nif_adjudicatario_no_vacio"),
+            ({"source_url": ""}, "contrato_source_url_no_vacio"),
+            ({"parser_version": ""}, "contrato_parser_version_no_vacio"),
+        ],
+    )
+    def test_la_restriccion_nombrada_es_la_que_salta(self, conn, cambios, restriccion):
+        with pytest.raises(psycopg.errors.CheckViolation) as exc:
+            _fila(conn, **cambios)
+        assert exc.value.diag.constraint_name == restriccion
+
+    def test_pero_un_nif_ausente_de_verdad_sigue_entrando(self, conn):
+        _fila(conn, nif_adjudicatario=None)
+
+    def test_y_el_nif_enmascarado_sigue_entrando(self, conn):
+        _fila(conn, nif_adjudicatario="****6603*")
+
+
+class TestLaCuarentenaCuelgaDeUnDocumentoQueExiste:
+    """`contrato_cuarentena_l0_documentos_fk`, la revisión C2 de `0007`.
+
+    El encabezado de `0010` promete que una cuarentena se puede reprocesar
+    *«desde los bytes exactos que la produjeron, sin red»*. Hasta esta FK era
+    sólo una promesa: una fila con la `ventana` o el `fetched_at` mal escritos
+    era un puntero colgante y los bytes se volvían irrecuperables.
+    """
+
+    def test_sin_fila_en_l0_la_cuarentena_no_entra(self, conn):
+        with pytest.raises(psycopg.errors.ForeignKeyViolation) as exc:
+            _cuarentena(conn, documento_id="NO-EXISTE-EN-L0")
+        assert (
+            exc.value.diag.constraint_name == "contrato_cuarentena_l0_documentos_fk"
+        )
+
+    def test_con_su_documento_en_l0_entra(self, conn):
+        _anclar(conn)
+        _cuarentena(conn)
+
+    def test_las_cinco_coordenadas_cuentan_no_solo_el_documento(self, conn):
+        """Anclar el documento en OTRA ventana no vale: la FK es sobre las
+        cinco columnas, que es lo que hace del par un puntero y no un nombre."""
+        _anclar(conn, ventana="2025-01-02")
+        with pytest.raises(psycopg.errors.ForeignKeyViolation):
+            _cuarentena(conn, ventana="2025-01-03")
+
+
+class TestReproyectarNoDuplicaLaCuarentena:
+    """`contrato_cuarentena_grano`, y es lo que sostiene las guardas de la D9-6.
+
+    Las tasas de cuarentena por día y acumulada del rango se cuentan sobre
+    esta tabla y **detienen el barrido**. Reproyectar es lo barato (22 minutos
+    recoger un mes, 7 segundos proyectarlo) y por tanto lo frecuente, así que
+    sin este UNIQUE cada replay infla el numerador y la guarda acaba
+    disparándose contra sus propias repeticiones.
+    """
+
+    def test_el_mismo_parser_sobre_la_misma_observacion_no_duplica(self, conn):
+        _anclar(conn)
+        _cuarentena(conn)
+        with pytest.raises(psycopg.errors.UniqueViolation) as exc:
+            _cuarentena(conn)
+        assert exc.value.diag.constraint_name == "contrato_cuarentena_grano"
+
+    def test_pero_OTRO_parser_si_anade_una_fila(self, conn):
+        """Saber que la versión 3 también lo rechazó --o que dejó de
+        rechazarlo-- es información que este libro existe para conservar. Es
+        la mitad del grano que un `UNIQUE` sin `parser_version` perdería."""
+        _anclar(conn)
+        _cuarentena(conn, parser_version="anuncios_l1/2")
+        _cuarentena(conn, parser_version="anuncios_l1/3")
+        with conn.cursor() as cur:
+            cur.execute("SELECT count(*) FROM contrato_cuarentena")
+            assert cur.fetchone()[0] == 2
+
+
+class TestLaCuarentenaTambienExigeQueSusTextosDiganAlgo:
+    @pytest.mark.parametrize(
+        "cambios, restriccion",
+        [
+            ({"fuente": ""}, "contrato_cuarentena_fuente_no_vacio"),
+            ({"endpoint": ""}, "contrato_cuarentena_endpoint_no_vacio"),
+            ({"detalle": ""}, "contrato_cuarentena_detalle_no_vacio"),
+            ({"parser_version": ""},
+             "contrato_cuarentena_parser_version_no_vacio"),
+        ],
+    )
+    def test_la_restriccion_nombrada_es_la_que_salta(self, conn, cambios, restriccion):
+        # Las CHECK se evalúan antes que la FK, así que no hace falta anclar:
+        # la fila muere en la CHECK y el nombre que sale es el suyo.
+        with pytest.raises(psycopg.errors.CheckViolation) as exc:
+            _cuarentena(conn, **cambios)
+        assert exc.value.diag.constraint_name == restriccion
+
+    def test_no_se_resuelve_algo_antes_de_detectarlo(self, conn):
+        _anclar(conn)
+        with conn.cursor() as cur, pytest.raises(psycopg.errors.CheckViolation) as exc:
+            cur.execute(
+                "INSERT INTO contrato_cuarentena (fuente, endpoint, ventana,"
+                " documento_id, fetched_at, invariante, detalle,"
+                " parser_version, detectada_en, resuelta_en) VALUES"
+                " ('boe', 'anuncio', '2025-01-02', 'BOE-B-2025-8960',"
+                " '1999-01-01', 'xml_ilegible', 'x', 'p', '2026-01-01',"
+                " '2020-01-01')"
+            )
+        assert (
+            exc.value.diag.constraint_name == "contrato_cuarentena_resuelta_despues"
+        )
+
+
 class TestUnSoloContratoVigentePorLote:
     def test_dos_filas_vivas_del_mismo_lote_se_rechazan(self, conn):
         _fila(conn)

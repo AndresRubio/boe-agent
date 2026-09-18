@@ -104,7 +104,35 @@ CREATE TABLE contrato (
     CHECK (lote IS NULL OR lote ~ '^\d+$'),
 
   CONSTRAINT contrato_adjudicatario_no_vacio
-    CHECK (length(adjudicatario_raw) > 0)
+    CHECK (length(adjudicatario_raw) > 0),
+
+  -- Una versión que termina antes de empezar no es una versión. Copiada de
+  -- `concesion_vigencia_coherente` (`0007`) porque las dos tablas llevan el
+  -- mismo par de columnas puesto por el mismo mecanismo -- `now()` al abrir
+  -- la fila y `now()` al cerrarla-- y no hay razón para que difieran en qué
+  -- consideran un intervalo. Es de este código: la fuente no escribe
+  -- vigencias.
+  CONSTRAINT contrato_vigencia_coherente
+    CHECK (valid_to IS NULL OR valid_to >= valid_from),
+
+  -- "Un valor vacío no es un dato", la misma regla que `0007` extendió a
+  -- todas sus columnas de texto en la revisión I1. Aquí faltaba en las tres
+  -- que no tenían guarda. `nif_adjudicatario` es nullable de verdad --el BOE
+  -- publica anuncios sin NIF-- así que lo que se prohíbe es la cadena vacía,
+  -- no la ausencia; `NULL` significa "no lo dijo" y `''` no significa nada.
+  --
+  -- Ojo con lo que esta CHECK **no** dice: el asterisco sigue siendo legal en
+  -- esta columna, que es la divergencia con `0007` que explica el encabezado.
+  -- `<> ''` no es `NOT LIKE '%*%'`.
+  CONSTRAINT contrato_nif_adjudicatario_no_vacio
+    CHECK (nif_adjudicatario IS NULL OR nif_adjudicatario <> ''),
+
+  -- Éstas dos no vienen de la fuente en absoluto: las pone este código. Una
+  -- fila de linaje vacía es una fila sin linaje.
+  CONSTRAINT contrato_source_url_no_vacio
+    CHECK (source_url <> ''),
+  CONSTRAINT contrato_parser_version_no_vacio
+    CHECK (parser_version <> '')
 );
 
 -- Un solo contrato vigente por documento y lote. `coalesce` porque en
@@ -139,7 +167,67 @@ CREATE TABLE contrato_cuarentena (
   -- Conjunto cerrado a propósito: un invariante nuevo obliga a pasar por
   -- aquí, que es donde se decide si de verdad es uno nuevo.
   CONSTRAINT contrato_cuarentena_invariante_conocido
-    CHECK (invariante IN ('xml_ilegible', 'sin_adjudicatarios', 'sin_importe'))
+    CHECK (invariante IN ('xml_ilegible', 'sin_adjudicatarios', 'sin_importe')),
+
+  -- La misma regla I1 de `0007` en las columnas de texto NOT NULL que aquí
+  -- no tenían guarda (`ventana` e `invariante` ya quedan fijadas arriba, y
+  -- `documento_id` lo fija la FK del final, que no puede apuntar a nada).
+  -- Una cuarentena que no dice por qué lo es vale lo mismo que no tenerla.
+  CONSTRAINT contrato_cuarentena_fuente_no_vacio
+    CHECK (fuente <> ''),
+  CONSTRAINT contrato_cuarentena_endpoint_no_vacio
+    CHECK (endpoint <> ''),
+  CONSTRAINT contrato_cuarentena_detalle_no_vacio
+    CHECK (detalle <> ''),
+  CONSTRAINT contrato_cuarentena_parser_version_no_vacio
+    CHECK (parser_version <> ''),
+
+  -- No se puede resolver algo antes de detectarlo. Igual que
+  -- `cuarentena_resuelta_despues` en `0007`.
+  CONSTRAINT contrato_cuarentena_resuelta_despues
+    CHECK (resuelta_en IS NULL OR resuelta_en >= detectada_en),
+
+  -- El grano, y es el que sostiene las guardas de la unidad 9.
+  --
+  -- Reproyectar la misma observación de L0 con el mismo parser no puede
+  -- duplicar la fila: un replay no es una anomalía nueva. Con un
+  -- `parser_version` DISTINTO sí se añade otra, porque saber que la versión 2
+  -- del parser también lo rechazó --o que dejó de rechazarlo-- es justo lo
+  -- que este libro conserva. Es el razonamiento de `cuarentena_grano` en
+  -- `0007`, y aquí no es sólo higiene: la tasa de cuarentena por día y la
+  -- acumulada del rango se cuentan sobre esta tabla y **detienen el barrido**
+  -- al pasar sus umbrales. Sin este UNIQUE, cada reproyección infla el
+  -- numerador y la guarda acaba disparándose contra sus propias repeticiones
+  -- -- y reproyectar es lo barato y por tanto lo frecuente: la unidad 6 midió
+  -- 22 minutos para recoger un mes y 7 segundos para proyectarlo, que es la
+  -- razón de que recogida y proyección sean dos mandatos.
+  --
+  -- **Dos columnas de `0007` no tienen análogo aquí, y se dice para que la
+  -- diferencia no sea muda.** `page_size` no existe: el BOE no pagina
+  -- (`0009`). Y `posicion` tampoco: una página de BDNS lleva muchos
+  -- registros y hacía falta decir cuál cayó, mientras que aquí una fila de
+  -- L0 es UN documento entero y `anuncios.parsear` devuelve como mucho UNA
+  -- `ContratoEnCuarentena` por documento -- todos sus caminos de cuarentena
+  -- son `return`--. `documento_id` hace el papel que allí hacía `posicion`.
+  CONSTRAINT contrato_cuarentena_grano
+    UNIQUE (fuente, endpoint, ventana, documento_id, fetched_at, parser_version),
+
+  -- El ancla, que hasta ahora era una promesa del encabezado y nada más.
+  -- `l0_documentos_grano` (`0009`) es una UNIQUE de tabla completa sobre
+  -- exactamente estas cinco columnas y en este orden, así que la FK es
+  -- declarable. Sin ella, una cuarentena con la `ventana` o el `fetched_at`
+  -- mal escritos es un puntero colgante: los bytes exactos que la
+  -- produjeron se vuelven irrecuperables y "se puede reprocesar sin red"
+  -- deja de ser cierto justo cuando hace falta. Es la revisión C2 de `0007`,
+  -- que allí apuntaba a `l0_paginas`.
+  --
+  -- Da además una comprobación gratis: `0009` exige que un `documento_id` con
+  -- `endpoint = 'anuncio'` empiece por `BOE-B-`, así que no hace falta
+  -- repetir aquí ese prefijo -- no se puede referenciar una fila que no
+  -- exista, y la que exista ya lo cumple.
+  CONSTRAINT contrato_cuarentena_l0_documentos_fk
+    FOREIGN KEY (fuente, endpoint, ventana, documento_id, fetched_at)
+    REFERENCES l0_documentos (fuente, endpoint, ventana, documento_id, fetched_at)
 );
 
 CREATE INDEX contrato_cuarentena_pendiente

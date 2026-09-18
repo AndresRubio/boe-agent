@@ -28,6 +28,11 @@ _CHECKS_DE_LA_FUENTE = frozenset({
     "contrato_importe_positivo",
     "contrato_lote_es_numerico",
     "contrato_adjudicatario_no_vacio",
+    # Mismo origen y misma forma que `contrato_adjudicatario_no_vacio`: el
+    # NIF sale del anuncio, y uno vacío es una anomalía del BOE, no un fallo
+    # nuestro. `NULL` no es una anomalía --el BOE publica anuncios sin NIF--
+    # y por eso la CHECK sólo prohíbe la cadena vacía.
+    "contrato_nif_adjudicatario_no_vacio",
 })
 
 #: Las que sólo puede violar **este código**. Suben crudas, fuera de
@@ -42,6 +47,13 @@ _CHECKS_DE_LA_FUENTE = frozenset({
 _CHECKS_DE_ESTE_CODIGO = frozenset({
     "contrato_fila_hash_es_sha256_hex",
     "contrato_documento_es_un_anuncio",
+    # `valid_from`/`valid_to` los pone este módulo con `now()`, igual que
+    # `concesion_vigencia_coherente` en `concesiones_versionadas`.
+    "contrato_vigencia_coherente",
+    # No vienen de la fuente en absoluto: `source_url` lo pasa el conductor y
+    # `parser_version` lo pone `_parser_version()`.
+    "contrato_source_url_no_vacio",
+    "contrato_parser_version_no_vacio",
 })
 
 
