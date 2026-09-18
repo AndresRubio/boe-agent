@@ -80,8 +80,21 @@ CREATE TABLE contrato (
 
   -- Medido: mínimo 4.526,60 €, máximo 1.288.142,90 €, ninguno <= 0. Un
   -- contrato adjudicado en cero no es un dato, es el cuarto invariante.
+  --
+  -- El `<> 'NaN'` y el `< 'Infinity'` no son adorno. `numeric` admite los dos,
+  -- y en el orden de `numeric` NaN compara como MAYOR que cualquier finito,
+  -- así que un `> 0` desnudo **los acepta** (medido contra este mismo fichero
+  -- el 2026-09-18: `'NaN'::numeric > 0` es `true`, y una fila con NaN dejó en
+  -- NaN el `sum()` y el `max()` de la tabla entera). Es la corrección que la
+  -- revisión C1 le hizo a `concesion_importes_no_negativos` en `0007`, y aquí
+  -- pesa más: `concesion` tiene dos columnas de dinero y un contrato tiene
+  -- UNA, la que significa algo. Es el defecto característico del proyecto --la
+  -- guarda diciendo "es positivo" mientras lo que se incumple es "esto es un
+  -- número"-- y se arregla aquí porque después no se puede.
   CONSTRAINT contrato_importe_positivo
-    CHECK (importe_adjudicacion > 0),
+    CHECK (importe_adjudicacion > 0
+       AND importe_adjudicacion <> 'NaN'
+       AND importe_adjudicacion < 'Infinity'),
 
   CONSTRAINT contrato_documento_es_un_anuncio
     CHECK (documento_id LIKE 'BOE-B-%'),

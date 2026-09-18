@@ -142,6 +142,39 @@ class TestCadaCheckSalta:
         assert exc.value.diag.constraint_name == restriccion
 
 
+class TestElImporteEsUnNumeroYNoSoloPositivo:
+    """`> 0` no dice "es un número", y `numeric` tiene dos valores que no lo son.
+
+    PostgreSQL admite `'NaN'` e `'Infinity'` en una columna `numeric`, y en el
+    orden de `numeric` NaN compara como **mayor** que cualquier finito: un
+    `importe_adjudicacion > 0` desnudo los deja pasar a los dos. Es la misma
+    corrección que la revisión C1 le hizo a `concesion_importes_no_negativos`
+    en `0007`, y aquí pesa más porque un contrato tiene una sola columna de
+    dinero.
+
+    El test no se queda en que la fila no entra: comprueba **por qué importa**,
+    que es que un `sum()` sobre la tabla siga siendo un número. Sin la guarda,
+    una sola fila lo convierte todo en NaN sin que nada se queje.
+    """
+
+    @pytest.mark.parametrize("valor", ["NaN", "Infinity"])
+    def test_ni_nan_ni_infinito_entran(self, conn, valor):
+        with pytest.raises(psycopg.errors.CheckViolation) as exc:
+            _fila(conn, importe_adjudicacion=valor)
+        assert exc.value.diag.constraint_name == "contrato_importe_positivo"
+
+    def test_y_por_eso_el_agregado_sigue_siendo_un_numero(self, conn):
+        _fila(conn)
+        conn.commit()
+        with pytest.raises(psycopg.errors.CheckViolation):
+            _fila(conn, documento_id="BOE-B-2025-9001", importe_adjudicacion="NaN")
+        conn.rollback()
+        with conn.cursor() as cur:
+            cur.execute("SELECT sum(importe_adjudicacion) FROM contrato")
+            suma = cur.fetchone()[0]
+        assert not suma.is_nan(), suma
+
+
 class TestUnSoloContratoVigentePorLote:
     def test_dos_filas_vivas_del_mismo_lote_se_rechazan(self, conn):
         _fila(conn)
