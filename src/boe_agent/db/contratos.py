@@ -127,11 +127,51 @@ def poner_en_cuarentena(
     endpoint: str,
     ventana: str,
     fetched_at,
-) -> None:
-    """Anota un anuncio que adjudica y no se entendió, y confirma."""
+) -> str:
+    """Anota un anuncio que adjudica y no se entendió, y confirma. Devuelve
+    `nueva` o `replay`.
+
+    **Idempotente sobre la misma observación y el mismo parser**, y no es un
+    lujo: la unidad 9 proyecta rangos y un rango tiene que poder volver a
+    correrse (L0 guarda los bytes, reproyectar cuesta segundos). Sin esto,
+    `0010` no pone ninguna UNIQUE sobre esta tabla, así que cada pasada sobre
+    una ventana que sigue rota **añadía una fila más**: tres corridas de un
+    mes con un anuncio ilegible dejaban tres filas pendientes del mismo
+    `documento_id`, y el parte que las nombra --la tercera guarda de la
+    unidad 9, la que habla pase lo que pase-- lo nombraba tres veces. Un
+    operador leyendo "3 en cuarentena" contaría tres anuncios rotos donde hay
+    uno.
+
+    El grano es `(fuente, endpoint, ventana, documento_id, fetched_at,
+    parser_version)`, el mismo que usa `concesiones_versionadas` para lo suyo:
+    **con `parser_version` dentro a propósito**. Un parser nuevo que sigue sin
+    entender el anuncio es un hecho distinto --se intentó otra vez, con otra
+    versión, y volvió a fallar-- y merece su fila; la misma versión sobre los
+    mismos bytes no lo es.
+
+    Se comprueba en SQL y no con un `ON CONFLICT` porque no hay índice único
+    que nombrar, y añadir uno son una migración nueva y una CHECK congelada
+    para siempre en cuanto una base persistente la aplique (D9-0). El precio es
+    el de rigor: entre el `SELECT` y el `INSERT` cabe otra conexión. Esta tabla
+    la escribe un conductor que corre en un proceso, no diez."""
     import json
 
     with conn.cursor() as cur:
+        cur.execute(
+            f"SELECT 1 FROM {TABLA_CUARENTENA}"
+            " WHERE fuente = %s AND endpoint = %s AND ventana = %s"
+            "   AND documento_id = %s AND fetched_at = %s AND parser_version = %s"
+            "   AND resuelta_en IS NULL",
+            (fuente, endpoint, ventana, cuarentena.documento_id, fetched_at,
+             _parser_version()),
+        )
+        if cur.fetchone() is not None:
+            # Cero escrituras. El rollback cierra la transacción de sólo
+            # lectura: mismo motivo que el camino `sin_cambios` de
+            # `guardar_contrato`.
+            conn.rollback()
+            return "replay"
+
         cur.execute(
             f"INSERT INTO {TABLA_CUARENTENA} (fuente, endpoint, ventana,"
             " documento_id, fetched_at, invariante, detalle, parcial,"
@@ -144,6 +184,37 @@ def poner_en_cuarentena(
             ),
         )
     conn.commit()
+    return "nueva"
+
+
+def marcar_cuarentena_resuelta(conn, *, ventana: str, documento_id: str) -> int:
+    """Cierra las cuarentenas pendientes de un anuncio y confirma. Devuelve
+    cuántas cerró.
+
+    **Se llama sólo cuando esta pasada ha escrito de verdad los contratos de
+    ese anuncio**, nunca porque su `id` esté vigente -- el proxy que la
+    unidad 4 midió mintiendo para BDNS. Aquí el grano lo hace fácil y hay que
+    decir por qué: la cuarentena del BOE se ancla al `documento_id`, que es el
+    documento entero, así que "este anuncio se ha escrito" y "la fila que lo
+    señalaba ya no describe el presente" son la misma afirmación. En BDNS no lo
+    son, porque allí la coordenada es `(pagina, posicion)` de un recorte que se
+    repagina.
+
+    Sin esto, `contrato_cuarentena.resuelta_en` no lo escribía **nadie**: la
+    columna existía desde `0010` y el índice parcial
+    `contrato_cuarentena_pendiente` filtraba por ella, así que la lista de
+    pendientes sólo crecía. El parte de la unidad 9 seguiría nombrando un
+    anuncio arreglado hace tres corridas, que es informar de un hecho falso
+    justo en la guarda que existe para informar."""
+    with conn.cursor() as cur:
+        cur.execute(
+            f"UPDATE {TABLA_CUARENTENA} SET resuelta_en = now()"
+            " WHERE ventana = %s AND documento_id = %s AND resuelta_en IS NULL",
+            (ventana, documento_id),
+        )
+        cerradas = cur.rowcount
+    conn.commit()
+    return cerradas
 
 
 def vigentes(conn, documento_id: str) -> list[tuple]:
