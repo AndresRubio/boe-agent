@@ -22,9 +22,8 @@ from datetime import date, datetime
 from typing import NamedTuple
 
 import psycopg
-from psycopg import sql
 
-from boe_agent.db import paginas_redactadas, concesiones_versionadas
+from boe_agent.db import paginas_redactadas, concesiones_versionadas, taxonomias
 from boe_agent.db.conexion import conectar
 from boe_agent.db.paginas_redactadas import RegistroL0
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
@@ -78,11 +77,6 @@ POBLACION_CUARENTENA_RANGO = (
     "registros de organización que L0 sostuvo para las {ventanas} "
     "ventana(s) del rango que se llegaron a proyectar"
 )
-
-#: La tabla de la taxonomía que este conductor lee. Se compone con
-#: `sql.Identifier`, el hábito de esta base de código, aunque hoy sea constante.
-_TABLA_INSTRUMENTOS = "instrumentos"
-
 
 class CuarentenaExcesiva(ErrorIngesta):
     """La ventana mandó a cuarentena más de `UMBRAL_CUARENTENA` de lo que
@@ -337,25 +331,6 @@ def _verificar_cuota_de_cuarentena_del_rango(
     )
 
 
-def _leer_instrumentos_vigentes(conn: psycopg.Connection) -> list[tuple[int, str]]:
-    """Las filas vigentes (`valid_to IS NULL`) de la taxonomía
-    `instrumentos`, en la forma `(id, descripcion)` que
-    `parseo.concesiones.indice_de_instrumentos` espera.
-
-    Transacción: del llamante. No sale a la red.
-
-    Por qué la consulta es propia y no de `db.taxonomias`: ese módulo sólo
-    expone escritura (`cargar`/`cargar_todas`), no la lectura de una dimensión
-    vigente."""
-    with conn.cursor() as cur:
-        cur.execute(
-            sql.SQL("SELECT id, descripcion FROM {t} WHERE valid_to IS NULL").format(
-                t=sql.Identifier(_TABLA_INSTRUMENTOS)
-            )
-        )
-        return cur.fetchall()
-
-
 def _id_origen_seguro(registro: dict) -> int | None:
     """El `id` de `registro`, si es un entero de verdad -- `None` en
     cualquier otro caso (ausente, de otro tipo, o `bool`, que en Python es
@@ -480,7 +455,7 @@ def _proyectar_sin_transaccion(
         )
         return reparto, 0, 0, 0, set(), {}
 
-    instrumentos = indice_de_instrumentos(_leer_instrumentos_vigentes(conn))
+    instrumentos = indice_de_instrumentos(taxonomias.instrumentos_vigentes(conn))
 
     concesiones: list[Concesion] = []
     source_url_por_id: dict[int, str] = {}

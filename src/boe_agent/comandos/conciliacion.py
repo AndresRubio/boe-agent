@@ -46,7 +46,18 @@ from typing import NamedTuple
 
 import psycopg
 
+from boe_agent.db import concesiones_versionadas
+from boe_agent.db.concesiones_versionadas import (
+    CeldaRetenida,
+    RetencionCuarentena,
+    TotalL1,
+    TotalesL1,
+    nombre_de_la_poblacion_retenida,
+    retencion_de_cuarentena,
+    totales_de_l1,
+)
 from boe_agent.db.entidades import Cuota
+from boe_agent.db.paginas_redactadas import TABLA as TABLA_L0
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
 from boe_agent.dominio.nif import extraer_nif
@@ -78,166 +89,6 @@ class PoblacionVacia(ErrorIngesta):
 class CeldaIncoherente(ErrorIngesta):
     """Una celda dice a la vez que no tuvo clave con la que cruzar y que
     encontró contrapartida en L1. Una de las dos cosas es falsa."""
-
-
-class TotalL1(NamedTuple):
-    """Lo que L1 sostiene para una clave y un ejercicio.
-
-    `ids_persona` viaja con el total porque es lo único que permite
-    comprobar, sin una medición aparte, que el `idPersona` de
-    `grandesbeneficiarios` y el de `concesiones/busqueda` son el mismo
-    identificador. Ver `ResultadoConciliacion.cuota_coherencia_id_persona`."""
-
-    ayuda_equivalente: Decimal
-    concesiones: int
-    ids_persona: tuple[int, ...]
-
-
-class TotalesL1(NamedTuple):
-    """Los totales de un ejercicio, por las **dos** claves que la
-    restricción 2 admite. Nunca por nombre."""
-
-    ejercicio: int
-    por_nif: dict[str, TotalL1]
-    por_id_persona: dict[int, TotalL1]
-
-
-class CeldaRetenida(NamedTuple):
-    """Una fila de **nuestra** `cuarentena`, pendiente, resuelta contra el
-    registro crudo de L0 al que apunta.
-
-    `cuarentena` no guarda ni el NIF ni el dinero: guarda la **referencia**
-    a la observación de L0 -- las seis coordenadas del grano más la
-    posición dentro de la página (`0007`: L0 ya es la copia, una copia en
-    cuarentena sería persistencia adicional de un registro que quizá no
-    debería estar en ningún sitio). Los euros retenidos por entidad no son
-    una columna: son una consulta, y esta celda es su resultado.
-
-    **Los tres valores pueden faltar, y faltar significa algo distinto de
-    cero**: una fila de cuarentena es por definición un registro que no se pudo
-    normalizar, y puede no traer importe legible ni dar NIF. Por eso son
-    `| None`, y por eso `RetencionCuarentena` publica dos cuotas sobre cuántas
-    filas se pudieron leer y cuántas atribuir.
-
-    **El nombre no está aquí**: `beneficiario` se lee en la consulta para
-    sacarle el primer token y ahí acaba. La restricción 1 no se negocia por
-    comodidad de diagnóstico."""
-
-    ventana: str
-    invariante: str
-    nif: str | None
-    id_persona: int | None
-    ayuda_equivalente: Decimal | None
-
-
-def nombre_de_la_poblacion_retenida(ejercicio: int) -> str:
-    return f"filas de cuarentena pendientes con ventana en {ejercicio}"
-
-
-class RetencionCuarentena(NamedTuple):
-    """Lo que **nosotros** retenemos del ejercicio, con su cobertura
-    pegada.
-
-    Mismo diseño que `ResultadoConciliacion`: guarda **una celda por fila de
-    cuarentena pendiente** y no almacena ningún recuento, así que no se
-    puede entregar un numerador sin denominador. Los euros retenidos de un
-    ejercicio son una propiedad derivada de un censo que viaja entero, no
-    un `Decimal` suelto.
-
-    **La trampa que evita:** normalizar la cuarentena sobre lo que la
-    conciliación consiguió cruzar --«explica el 100 % de las discrepancias»
-    sobre la única que cruzó. Cada cuota lleva su denominador y el nombre de
-    su población; las filas de cuarentena (aquí) y las del agregado (allí)
-    son dos poblaciones que no se mezclan."""
-
-    ejercicio: int
-    celdas: tuple[CeldaRetenida, ...]
-
-    @property
-    def poblacion(self) -> str:
-        return nombre_de_la_poblacion_retenida(self.ejercicio)
-
-    @property
-    def filas(self) -> int:
-        """El denominador de todo lo que se publica aquí."""
-        return len(self.celdas)
-
-    @property
-    def ventanas(self) -> tuple[str, ...]:
-        """Los días del ejercicio que tienen alguna fila retenida. Un
-        recuento de euros reparte mal la sospecha; saber que están
-        concentrados en pocos días la reparte bien -- se midieron 150 de
-        4.596 en un día y **0 de 2.739** en otro."""
-        return tuple(sorted({c.ventana for c in self.celdas}))
-
-    @property
-    def dinero(self) -> Decimal:
-        """Los euros retenidos que se pudieron leer. **No es «los euros
-        retenidos»**: lo que no se pudo leer no es cero, y de eso informa
-        `cuota_con_importe_legible`."""
-        return sum(
-            (c.ayuda_equivalente for c in self.celdas if c.ayuda_equivalente is not None),
-            Decimal(0),
-        )
-
-    @property
-    def cuota_con_importe_legible(self) -> Cuota:
-        return Cuota(
-            sum(1 for c in self.celdas if c.ayuda_equivalente is not None),
-            self.filas,
-            self.poblacion,
-        )
-
-    @property
-    def cuota_atribuible(self) -> Cuota:
-        """Filas que se pueden imputar a una entidad concreta del agregado:
-        las que dan clave **y** importe. Es la cuota que califica toda la
-        atribución por entidad: por debajo del 100 %, hay dinero retenido
-        que ninguna celda del parte se lleva, y el parte lo dice."""
-        return Cuota(
-            sum(
-                1
-                for c in self.celdas
-                if c.ayuda_equivalente is not None
-                and (c.nif is not None or c.id_persona is not None)
-            ),
-            self.filas,
-            self.poblacion,
-        )
-
-    @property
-    def por_nif(self) -> dict[str, Decimal]:
-        return self._indice(lambda c: c.nif)
-
-    @property
-    def por_id_persona(self) -> dict[int, Decimal]:
-        return self._indice(lambda c: c.id_persona)
-
-    def _indice(self, clave_de) -> dict:
-        indice: dict = {}
-        for celda in self.celdas:
-            clave = clave_de(celda)
-            if clave is None or celda.ayuda_equivalente is None:
-                continue
-            indice[clave] = indice.get(clave, Decimal(0)) + celda.ayuda_equivalente
-        return indice
-
-    def retenido_de(self, *, nif: str | None, id_persona: int | None) -> Decimal:
-        """Los euros retenidos imputables a una entidad.
-
-        **El NIF manda y el `idPersona` sólo rescata**, igual que en
-        `_resolver` y por la misma razón: las dos claves no están medidas
-        como el mismo identificador entre los dos endpoints, así que una
-        entidad que cruzó por NIF no se reintenta por `idPersona`.
-
-        Devuelve `Decimal(0)` cuando no hay nada retenido de esa entidad, y
-        ese cero **está medido**: el censo entero viaja en `self.celdas` y
-        `cuota_atribuible` dice qué parte de él se pudo imputar."""
-        if nif is not None:
-            return self.por_nif.get(nif, Decimal(0))
-        if id_persona is not None:
-            return self.por_id_persona.get(id_persona, Decimal(0))
-        return Decimal(0)
 
 
 class _CeldaBase(NamedTuple):
@@ -759,214 +610,19 @@ def _euros(valor: object) -> Decimal:
 
 # ------------------------------------------------------------ lado de L1
 
-#: La tabla que la conciliación lee. Derivada de quien es su dueño, no
-#: escrita a mano: dos copias de un nombre de tabla divergen el día que
-#: una de ellas cambia.
-TABLA = "concesion"
-
-#: Las otras dos. `cuarentena` guarda la referencia y `l0_paginas` el
-#: registro al que apunta: hacen falta las dos para saber cuántos euros de
-#: un ejercicio están retenidos por causa nuestra.
-CUARENTENA = "cuarentena"
-TABLA_L0 = "l0_paginas"
+#: Las tres tablas que la conciliación lee, **derivadas de quien es su
+#: dueño** y no escritas a mano: `concesion` y `cuarentena` son de
+#: `concesiones_versionadas`, `l0_paginas` de `paginas_redactadas`. Aquí sólo
+#: se re-exportan para el modo de sólo lectura; las consultas que las tocan
+#: viven con sus tablas.
+TABLA = concesiones_versionadas.TABLA
+CUARENTENA = concesiones_versionadas.CUARENTENA
 
 #: Lo que el modo de sólo lectura **comprueba** antes de leer -- no lo que
 #: fabrica: este modo no aplica migraciones. Sin `cuarentena` la
 #: conciliación publicaría discrepancias sin poder mirar su causa.
 TABLAS_EXIGIDAS = (TABLA, CUARENTENA, TABLA_L0)
 
-
-def _exigir_transaccion(conn: psycopg.Connection, funcion: str) -> None:
-    """La transacción es del llamante (restricción 9)."""
-    if conn.autocommit:
-        raise RuntimeError(
-            f"{funcion} exige una conexión con autocommit=False: la "
-            f"transacción la abre y la cierra quien llama"
-        )
-
-
-def totales_de_l1(conn: psycopg.Connection, *, ejercicio: int) -> TotalesL1:
-    """Los totales vigentes de L1 para `ejercicio`, por NIF y por
-    `idPersona`.
-
-    **Suma `ayuda_equivalente`, y no hay una rama que sume `importe`.**
-    `migraciones/0007_l1_concesiones.sql` ya marca las dos columnas
-    (*AUTORITATIVO* / *SOLO DETALLE*), confirmado desde fuera con una
-    segunda fuente de la propia administración (ver spec del módulo).
-
-    **Sólo el estado vigente** (`valid_to IS NULL`): `concesion` es
-    append-only y versionada, así que sumar las versiones cerradas
-    contaría el mismo euro otra vez por cada corrección que BDNS haya
-    publicado.
-
-    **El ejercicio se filtra por rango medio abierto sobre `fecha_concesion`**,
-    no con `EXTRACT(YEAR FROM ...)`: dan el mismo resultado, y ninguna de
-    las dos formas usa el índice de `fecha_concesion` que O6-1 metió en
-    `0007` -- medido, ese índice sirve al paso de lápidas (que va por día),
-    no a una consulta que pide el 100 % de la tabla. Será la forma correcta
-    el día que `concesion` sostenga más de un ejercicio; hoy no compra
-    rendimiento.
-
-    Que `ejercicio` **sea** el año de `fechaConcesion` está medido sobre
-    19 celdas (entidad, año): no es el año de convocatoria ni el de pago.
-
-    Devuelve los dos diccionarios porque el cruce usa las dos claves y
-    ninguna más. **El nombre no es una clave** y no se lee aquí."""
-    _exigir_transaccion(conn, "totales_de_l1")
-    desde = date(ejercicio, 1, 1)
-    hasta = date(ejercicio + 1, 1, 1)
-    with conn.cursor() as cur:
-        cur.execute(
-            f"""
-            SELECT nif_beneficiario,
-                   id_persona,
-                   sum(ayuda_equivalente),
-                   count(*)
-              FROM {TABLA}
-             WHERE valid_to IS NULL
-               AND fecha_concesion >= %s
-               AND fecha_concesion < %s
-             GROUP BY nif_beneficiario, id_persona
-            """,
-            (desde, hasta),
-        )
-        filas = cur.fetchall()
-
-    por_nif: dict[str, TotalL1] = {}
-    por_id_persona: dict[int, TotalL1] = {}
-    for nif, id_persona, suma, cuantas in filas:
-        if nif is not None:
-            _acumular(por_nif, nif, suma, cuantas, id_persona)
-        _acumular(por_id_persona, id_persona, suma, cuantas, id_persona)
-    return TotalesL1(
-        ejercicio=ejercicio, por_nif=por_nif, por_id_persona=por_id_persona
-    )
-
-
-def _acumular(destino: dict, clave, suma: Decimal, cuantas: int, id_persona: int):
-    """Un NIF puede aparecer bajo varios `idPersona` (`entidades.py` tiene
-    una resolución escrita para ello), así que el agregado por NIF suma
-    los grupos en vez de quedarse con el último."""
-    previo = destino.get(clave)
-    if previo is None:
-        destino[clave] = TotalL1(suma, cuantas, (id_persona,))
-        return
-    destino[clave] = TotalL1(
-        previo.ayuda_equivalente + suma,
-        previo.concesiones + cuantas,
-        previo.ids_persona + (id_persona,),
-    )
-
-
-def retencion_de_cuarentena(
-    conn: psycopg.Connection, *, ejercicio: int
-) -> RetencionCuarentena:
-    """Lo que nuestra propia `cuarentena` retiene de `ejercicio`, resuelto
-    contra L0.
-
-    **Por qué hace falta una consulta y no una columna.** `cuarentena` no guarda
-    ni el NIF ni el importe: guarda la referencia a la observación de L0 --las
-    seis coordenadas del grano más la `posicion` dentro del `contenido`-- y
-    nunca una copia del registro, porque L0 ya es la copia y una segunda podría
-    divergir. La contrapartida es que para saber de quién y de cuánto son los
-    euros retenidos hay que volver a L0 por donde la fila dice.
-
-    **Por qué el ejercicio se filtra por `ventana` y no por la `fechaConcesion`
-    del registro.** Porque `ventana` **es** la `fecha_concesion`
-    (`guardar_concesiones` rechaza el lote entero si alguna concesión trae otra,
-    `VentanaAjena`), y porque `ventana` siempre está y siempre es ISO, mientras
-    que una fila de cuarentena puede no tener una `fechaConcesion` legible.
-    Filtrar por lo que puede faltar dejaría fuera justo las filas más rotas.
-
-    **Sólo las pendientes** (`resuelta_en IS NULL`). Una fila resuelta se
-    reprocesó y ya está en L1: contarla otra vez restaría dos veces el
-    mismo euro del mismo hueco.
-
-    **Qué sale de aquí y qué no.** Salen el NIF, el `idPersona` y el importe.
-    **El nombre no**: se lee para extraer el primer token y ahí acaba -- la
-    restricción 1 no se relaja por comodidad de diagnóstico.
-
-    **Lo que no puede resolver, publicado en vez de disimulado.** Un registro
-    sin importe legible, o sin NIF ni `idPersona`, entra en el censo y no en la
-    atribución: `cuota_con_importe_legible` y `cuota_atribuible` lo dicen con su
-    denominador. Una `posicion` fuera del array de su página --que no debería
-    ocurrir, porque `fetched_at` fija la observación exacta-- da los tres
-    valores a `None` y cae en el mismo sitio.
-
-    **Coste.** Una fila pendiente por vuelta, con el `contenido` de su página
-    convertido a `jsonb` una sola vez por fila (de ahí el `LATERAL`). No está
-    medido a escala de año contra una base real; sí está medida la población
-    que lo hace necesario, en la spec del módulo.
-
-    Transacción: del llamante."""
-    _exigir_transaccion(conn, "retencion_de_cuarentena")
-    desde = f"{ejercicio:04d}-01-01"
-    hasta = f"{ejercicio + 1:04d}-01-01"
-    with conn.cursor() as cur:
-        cur.execute(
-            f"""
-            SELECT c.ventana,
-                   c.invariante,
-                   r.registro ->> 'beneficiario',
-                   r.registro ->> 'idPersona',
-                   r.registro ->> 'ayudaEquivalente'
-              FROM {CUARENTENA} c
-              JOIN {TABLA_L0} l
-                ON  l.fuente     = c.fuente
-                AND l.endpoint   = c.endpoint
-                AND l.ventana    = c.ventana
-                AND l.page_size  = c.page_size
-                AND l.pagina     = c.pagina
-                AND l.fetched_at = c.fetched_at
-             CROSS JOIN LATERAL (
-                   SELECT (l.contenido::jsonb -> c.posicion) AS registro
-             ) r
-             WHERE c.resuelta_en IS NULL
-               AND c.ventana >= %s
-               AND c.ventana <  %s
-             ORDER BY c.id
-            """,
-            (desde, hasta),
-        )
-        filas = cur.fetchall()
-
-    return RetencionCuarentena(
-        ejercicio=ejercicio,
-        celdas=tuple(
-            CeldaRetenida(
-                ventana=ventana,
-                invariante=invariante,
-                nif=extraer_nif(beneficiario) if isinstance(beneficiario, str) else None,
-                id_persona=_entero(id_persona),
-                ayuda_equivalente=_euros_o_nada(ayuda),
-            )
-            for ventana, invariante, beneficiario, id_persona, ayuda in filas
-        ),
-    )
-
-
-def _entero(valor: object) -> int | None:
-    try:
-        return int(valor)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return None
-
-
-def _euros_o_nada(valor: object) -> Decimal | None:
-    """Como `_euros`, pero un importe ausente o ilegible **no es un error
-    aquí**: es lo normal en una tabla de registros que no se pudieron
-    normalizar, y se cuenta en `cuota_con_importe_legible` en vez de
-    abortar el parte entero. Donde sí es un error es en el agregado, y
-    allí `_euros` lo sigue siendo."""
-    if valor is None:
-        return None
-    try:
-        return Decimal(str(valor))
-    except ArithmeticError:
-        return None
-
-
-# --------------------------------------------- la conciliación completa
 
 #: Lo que el paginado del agregado usa contra la fuente real. 10.000 es lo
 #: medido: 15 páginas a ~1 s cada una para las 148.916 filas.

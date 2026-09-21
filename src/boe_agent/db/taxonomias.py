@@ -449,3 +449,28 @@ def cargar_todas(
         if al_completar is not None:
             al_completar(nombre, contadores)
     return resultados
+
+
+#: La tabla de la taxonomía de instrumentos de ayuda. Se compone con
+#: `sql.Identifier`, el hábito de esta base de código, aunque hoy sea
+#: constante.
+TABLA_INSTRUMENTOS = "instrumentos"
+
+
+def instrumentos_vigentes(conn: psycopg.Connection) -> list[tuple[int, str]]:
+    """Las filas vigentes (`valid_to IS NULL`) de la taxonomía
+    `instrumentos`, en la forma `(id, descripcion)` que
+    `parseo.concesiones.indice_de_instrumentos` espera.
+
+    Transacción: del llamante. No sale a la red.
+
+    Por qué vive aquí: la tabla es de este módulo. La consulta nació en
+    `comandos/proyeccion` porque aquí sólo había escritura, y un `SELECT` que
+    nombra una tabla ajena es el nombre de esa tabla escrito dos veces."""
+    with conn.cursor() as cur:
+        cur.execute(
+            sql.SQL("SELECT id, descripcion FROM {t} WHERE valid_to IS NULL").format(
+                t=sql.Identifier(TABLA_INSTRUMENTOS)
+            )
+        )
+        return cur.fetchall()
