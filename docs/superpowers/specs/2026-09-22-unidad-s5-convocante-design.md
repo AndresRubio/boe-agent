@@ -393,7 +393,7 @@ must make it go red. A criterion whose mutation has not been run is not a criter
 
 | # | Criterion | Mutation that must turn it red |
 |---|---|---|
-| **C1** | **Coverage is 100% and is published with its denominator.** After a recompute, `SELECT count(*) FROM concesion c WHERE c.valid_to IS NULL AND NOT EXISTS (SELECT 1 FROM convocante_grafia g WHERE g.nivel1_raw = c.nivel1 AND g.nivel2_raw IS NOT DISTINCT FROM c.nivel2 AND g.nivel3_raw IS NOT DISTINCT FROM c.nivel3)` returns **0**, and the command prints `41170/41170 [concesiones vigentes]`. | Make the projection's `SELECT` add `AND nivel3 IS NOT NULL`. 251 of 41,170 rows become orphans and C1 fails. **The `IS NOT DISTINCT FROM` is load-bearing**: written as `=`, the check passes vacuously on exactly the 12 null-`nivel3` payers, so the mutation must also be run against a `=` version and be seen to *not* fail it. |
+| **C1** | **Coverage is 100% and is published with its denominator.** After a recompute, `SELECT count(*) FROM concesion c WHERE c.valid_to IS NULL AND NOT EXISTS (SELECT 1 FROM convocante_grafia g WHERE g.nivel1_raw = c.nivel1 AND g.nivel2_raw IS NOT DISTINCT FROM c.nivel2 AND g.nivel3_raw IS NOT DISTINCT FROM c.nivel3)` returns **0**, and the command prints `41170/41170 [concesiones vigentes]`. | Make the projection's `SELECT` add `AND nivel3 IS NOT NULL`. 251 of 41,170 rows become orphans and C1 fails. **The `IS NOT DISTINCT FROM` is load-bearing** — *this cell said it was load-bearing for the opposite reason until 2026-09-22; see below.* |
 | **C2** | **The key merges only what it can be shown to merge.** On the January population, the projection produces **exactly 421 `convocante` rows from 41,170 `concesion` rows**, and **421 rows in `convocante_grafia`, every one with `grafias = 1`**. | Add accent-stripping to `clave_convocante`. The count must still be 421 — and if a future population makes it move, C2 fails and the change is visible instead of silent. Second mutation: make the normaliser the identity function; C3 fails while C2 still passes, which is why both exist. |
 | **C3** | **The normaliser does the one thing it claims.** `clave_convocante` maps `('ESTADO', 'X', '  A  B ')` and `('estado', 'x', 'a b')` to the same key, and maps `('ESTADO','X','ÁLAMO, EL')` and `('ESTADO','X','EL ALAMO')` to **different** keys. | Remove `.casefold()` → the first assertion fails. Add `unicodedata` accent stripping and punctuation removal → the second fails. |
 | **C4** | **An absent level is not an empty level.** `clave_convocante('A', None, None)` and `clave_convocante('A', '', '')` produce the same key, and it is **different** from any key with a published level. `(n1, n2, NULL)` and `(n1, n2, 'X')` are two `convocante` rows. | Replace `coalesce(nivel3, E'\x1E')` with `coalesce(nivel3, '')` in `0012` → the last assertion fails, on a synthetic pair because the corpus has none (§1.5). |
@@ -403,6 +403,28 @@ must make it go red. A criterion whose mutation has not been run is not a criter
 | **C8** | **Recomputing twice in a row writes no second version and changes no `id`.** Run, capture `(id, clave)` for all 421, run again, compare. | Make the upsert insert instead of `ON CONFLICT DO UPDATE` → the ids move and the test fails. |
 | **C9** | **`AGENTS.md`'s entry-point count is the real one.** `tests/apoyo/test_puntos_de_entrada.py` passes with **ten**. | Revert `AGENTS.md` to `Nine` → that test fails. It is already written; it must be **observed failing** before `AGENTS.md` is edited, or the edit is untested. |
 | **C10** | **The published quotas carry denominators.** The command prints, for each: numerator, denominator and population name. Payers with a `codigo_invente`: `66/421 [convocantes vigentes]`. Payers with more than one grafía: `0/421`. Rows covered: `41170/41170 [concesiones vigentes]`. | Delete the denominator from any line → its test fails. Swap `[convocantes vigentes]` for `[concesiones vigentes]` on the `codigo_invente` line → the population test fails, because 66/41170 and 66/421 are different claims. |
+
+### C1's `IS NOT DISTINCT FROM`: right operator, wrong reason. Corrected 2026-09-22
+
+**This section said, until the unit was built, that writing C1's coverage check with `=`
+instead of `IS NOT DISTINCT FROM` would make it "pass vacuously on exactly the 12
+null-`nivel3` payers", and that the mutation therefore had to be seen *not* to fail.
+Executed, it does the opposite, and the plan's Task 3 mutation 2 carried the same error.**
+
+The check is `count(*) FROM concesion c WHERE … NOT EXISTS (SELECT 1 FROM convocante_grafia g
+WHERE … g.nivel3_raw = c.nivel3)`. With a null on either side, `g.nivel3_raw = c.nivel3` is
+NULL, the inner `SELECT` matches nothing, `NOT EXISTS` is **true**, and the row is counted.
+So over an **intact** projection the `=` form does not return 0: it returns the 251 January
+rows whose `nivel3` is null and reports them as uncovered. It is a **false alarm on a whole
+dimension**, not a blind spot.
+
+The operator stands, for the opposite reason. `IS NOT DISTINCT FROM` is what makes
+"this payer has no third level" join to itself; `=` makes the 12 null-`nivel3` payers
+permanently unreachable and the gate permanently red. The mutation to run is therefore the
+ordinary one — rewrite the check with `=` and watch it **fail** on an untouched projection —
+and the finding to carry is that **the wrong operator here is loud, not silent**. Recorded
+because the original claim was the more comfortable of the two: a reviewer who believed it
+would have accepted an `=` in the coverage query on the grounds that it merely under-tests.
 
 **C1 and C10's figures are January's and will move.** They are asserted against the
 *projection's own input count*, never against the literal 41,170 — the literal appears in

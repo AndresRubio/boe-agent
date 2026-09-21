@@ -504,7 +504,7 @@ it; if not, the confirmation of failure is done by mutation in Step 5 instead, a
 
 - [ ] **Step 5: Mutation-test the schema** (design §5, C4)
 
-1. Change `coalesce(nivel3, E'\x1E')` to `coalesce(nivel3, '')` in both generated columns → `test_dos_convocantes_solo_se_distinguen_por_la_ausencia_del_tercer_nivel` must fail.
+1. Change `coalesce(nivel3, E'\x1E')` to `coalesce(nivel3, '')` in both generated columns → `test_dos_convocantes_solo_se_distinguen_por_la_ausencia_del_tercer_nivel` must fail. *(Executed 2026-09-22: **this mutation cannot make any test fail**, and the reason is a guard written three lines above it. `convocante_nivel3_no_vacio` forbids the empty string, so the pair the mutation is meant to collide — `(n1, n2, NULL)` against `(n1, n2, '')` — cannot both exist: the second is rejected at INSERT. The collision is unreachable by any valid insert, so the sentinel's value here is not that it is testable but that it survives a future weakening of that CHECK. The distinction it protects is still tested, on `clave_convocante` in Task 1 (C4's first half), where no CHECK intervenes.)*
 2. Drop `convocante_niveles_sin_control` → its test must fail.
 3. Drop the `UNIQUE` from `convocante_grafia_por_triple` → the two-payers-one-spelling test must fail.
 4. Weaken `convocante_ayuda_finita` to `CHECK (ayuda_equivalente_vigente >= 0)` alone → the `'NaN'` test must fail. Measured on Postgres 16: `'NaN'::numeric >= 0` is `true`, so the bare comparison genuinely lets NaN through and this mutation bites. A mutation to `x = x` must **also** be run and seen to bite, because `NaN = NaN` is `true` in `numeric` and that is the wrong guard someone will write.
@@ -591,6 +591,12 @@ Expected: FAIL — `ModuleNotFoundError: No module named 'boe_agent.db.convocant
 
 Module docstring, ≤ 15 lines, in the house order:
 
+> *The docstring dictated below is **19 lines**, against this plan's own ≤ 15 rule (§ the
+> binding comment-style note). It was kept as dictated on 2026-09-22 rather than cut,
+> because every line it exceeds by is an invariant, and a plan that dictates text verbatim
+> and a rule that text breaks is a contradiction in the plan, not in the module. Noted so
+> the next reader does not "fix" one of them at random.*
+
 ```python
 """La dimensión de pagador de BDNS: un `GROUP BY` sobre `concesion` vigente
 que mantiene `convocante` y `convocante_grafia`.
@@ -662,7 +668,7 @@ touches `concesion`.
 
 For each: break it, confirm red, restore.
 1. Add `AND nivel3 IS NOT NULL` to the aggregate's `WHERE` → the coverage test must fail.
-2. Rewrite the coverage query's `IS NOT DISTINCT FROM` as `=`, leaving the projection whole → the test must **still pass**, and that is the finding: run mutation 1 again against the `=` version and confirm it **does not** fail. That is why the operator sees `IS NOT DISTINCT FROM`.
+2. Rewrite the coverage query's `IS NOT DISTINCT FROM` as `=`, leaving the projection whole → the coverage test must **fail**. *(This step said the test must still pass, and that the `=` form "passes vacuously on the 12 null-`nivel3` payers". Executed 2026-09-22, the opposite: in `count(*) … WHERE NOT EXISTS (…)`, a null level makes `=` yield NULL, `NOT EXISTS` becomes true, and those rows are counted as orphans — so the `=` form raises a **false alarm on an intact projection**, 251 of 41,170 January rows. The operator is still load-bearing, for the opposite reason. Design §5, "C1's `IS NOT DISTINCT FROM`: right operator, wrong reason".)*
 3. Replace `ConvocanteIncoherente` with `max(codigos)` → the conflict test must fail, and its sibling asserting **zero rows written** must fail too.
 4. Replace the retain-at-zero branch with `DELETE` → `TestNuncaBorra` must fail.
 5. Set `UMBRAL_MERMA = 0.0` → the shrink test must fail.
@@ -700,6 +706,11 @@ map already contains `ten`; no test file changes.)
 - [ ] **Step 2: Write the failing conductor tests**
 
 `tests/comandos/test_convocantes.py`, `@pytest.mark.db`:
+
+> *This task named `tests/comandos/test_entidades.py` as the sibling to mirror. **That file
+> does not exist** — `comandos/entidades.py` has no test module of its own, which is itself
+> worth knowing. `tests/comandos/test_ingesta_de_un_dia.py` was used instead, 2026-09-22:
+> same layer, same fixtures, and it already tests a conductor's transaction order.*
 
 ```python
 class TestElOrdenDeLasTransacciones:
@@ -766,6 +777,15 @@ to confirm they are the ten `AGENTS.md` lists.
 4. Delete the distinct-`nivel1` line entirely → its test must fail (a deleted report is the failure `pruebas.md` records surviving every numeric mutation).
 5. Move `conn.commit()` above `proyectar_convocantes` → the failed-projection test must fail.
 
+> *Executed 2026-09-22: **mutations 2, 3 and 5 did not go red against the tests as sketched
+> above.** A dropped denominator, a swapped population name and a premature commit all
+> survived, because the assertions as drafted checked that the expected substring was
+> present rather than that the wrong one was absent, and the transaction test asserted on
+> the exception rather than on the database. Each needed a stronger assertion, and the
+> premature commit needed a new test as well —
+> `test_confirma_la_proyeccion_tras_escribirla`. A mutation that does not bite is not a
+> passing step; it is a test that was not yet a test.*
+
 - [ ] **Step 7: Commit** — `src/boe_agent/comandos/convocantes.py`, `tests/comandos/test_convocantes.py`, `AGENTS.md`, `docs/superpowers/specs/arquitectura.md`, by explicit path.
 
 ---
@@ -795,6 +815,12 @@ Feature: un triple crudo siempre tiene convocante
     Then every current 'concesion' row has a row in 'convocante_grafia'
     And the command reports coverage with its denominator
 ```
+
+> *The step text above is illustrative only. **Multi-line step phrasing of this shape is not
+> valid for pytest-bdd's parser** — it reads one step per line and treats a continuation as
+> a new, unmatched step. Executed 2026-09-22, every step was collapsed to a single line. The
+> scenarios are otherwise the ones drawn here; see
+> `tests/bdd/features/unidades/unidad-s5-*.feature` for the text that actually binds.*
 
 - [ ] **Step 2: Write the step definitions**, Spanish comments and docstrings, one module for the group.
 

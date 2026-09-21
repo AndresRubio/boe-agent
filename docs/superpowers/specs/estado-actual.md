@@ -16,6 +16,10 @@ taxonomy dimension tables. Then units 2, 3, 4 and 5 of the ingestion order:
 | 3 | count ledger and day sweep | `db/conteos.py`, `conteos_dia`; `barrido.py` |
 | 4 | BDNS parse to L1 | `parseo/concesiones.py`, `db/concesiones_versionadas.py`, `proyeccion.py`; `concesion`/`cuarentena` |
 | 5 | the entity dimension | `dominio/nif.py`, `db/entidades.py`, migration `0008`; `entidad`/`entidad_nombre` |
+| 7 | a BOE day's announcements into L0 | `fuentes/boe.py`, `db/documentos_integros.py`, `comandos/recogida_boe.py`, migration `0009`; `l0_documentos` |
+| 8 | BOE parse to L1 | `parseo/anuncios.py`, `db/contratos.py`, `comandos/proyeccion_boe.py`, migration `0010`; `anuncio`/`lote` |
+| 9 | the BOE range sweep | `comandos/barrido_boe.py`, migration `0011`; `observaciones_boe` |
+| S5 | the payer dimension | `dominio/convocante.py`, `db/convocantes.py`, `comandos/convocantes.py`, migration `0012`; `convocante`/`convocante_grafia` |
 
 Grant records now reach disk, as organisations only apart from the bounded
 exception in `AGENTS.md` under Conventions. A swept day's coverage is either
@@ -34,10 +38,8 @@ invocation) and `conciliacion.py`, which compares per-entity totals against
 `grandesbeneficiarios` summing `ayuda_equivalente` and publishes its coverage
 with a denominator.
 
-**No year has been backfilled.** `migraciones/0007` and `0008` have never been
-applied to a persistent database — only to throwaway testcontainers. The 2025
-run is the owner's to launch, costed at **~2,400-2,700 requests, ~4 h and ~14 GB**
-against a public service.
+**No year has been backfilled.** The 2025 run is the owner's to launch, costed at
+**~2,400-2,700 requests, ~4 h and ~14 GB** against a public service.
 
 **Contracts are no longer untouched, and contracts are now parsed.** Unit 7
 (2026-09-16) added `migraciones/0009_l0_documentos.sql`, `fuentes/boe.py`,
@@ -46,12 +48,32 @@ against a public service.
 and verbatim in `l0_documentos`. Unit 8 (2026-09-17) added
 `migraciones/0010_l1_contratos.sql`, `parseo/anuncios.py`, `db/contratos.py` and
 the eighth entry point, `comandos.proyeccion_boe` — L0 in, one `contrato` row per
-awardee and lot out, no network. **No range has been swept** (unit 9).
+awardee and lot out, no network. Unit 9 (2026-09-17/22) added
+`migraciones/0011_observaciones_boe.sql` and the ninth entry point,
+`comandos.barrido_boe`, so the range sweep now exists — *this paragraph said
+"**no range has been swept** (unit 9)" until 2026-09-22; the command is built and
+tested, and **no range has been swept against a persistent database**, which is
+the narrower claim that is still true.* Unit S5 (2026-09-22) added
+`migraciones/0012_convocantes.sql`, `dominio/convocante.py`, `db/convocantes.py`
+and the tenth entry point, `comandos.convocantes` — the BDNS payer dimension,
+derived from current `concesion` by upsert, no network (`PROGRESS.md` §20).
 
-**Neither `0009` nor `0010` has ever been applied to a persistent database** —
-the same caveat `0007` and `0008` carry above, and the reason `0010` could still
-be edited in place on 2026-09-17 when `ofertas_recibidas` came out of it (storage
-decision 16). After the first real run, never again. Everything units 7 and 8
+**`0009`, `0010`, `0011` and `0012` have never been applied to a persistent
+database** — which is the reason `0010` could still be edited in place on
+2026-09-17 when `ofertas_recibidas` came out of it (storage decision 16), and the
+reason `0012` is still editable today. After the first real run, never again.
+
+> *This paragraph, and the one above it, said `0007` and `0008` had never been
+> applied either, and carried that from 2026-09-13 until 2026-09-22. **It stopped
+> being true on 2026-09-14**, when unit 6 loaded January 2025: queried read-only on
+> 2026-09-22, the dev database on 5433 holds `migracion` rows for `0001` through
+> `0008`, `0007_l1_concesiones` and `0008_entidades` both stamped 2026-09-14
+> 21:32 UTC, and 41,170 current `concesion` rows. `PROGRESS.md` §16 recorded the
+> load; this page, which `AGENTS.md` sends every reader to first, went on saying
+> the opposite for eight days. The caveat was right about the wrong migrations —
+> which is worse than being stale, because it reads as current.*
+
+Everything units 7 and 8
 know about BOE they learned from **four cached days** (2025-01-01, 2025-03-12,
 2025-06-11, 2025-08-15); neither `recogida_boe` nor `proyeccion_boe` has been run
 end to end against a live database.

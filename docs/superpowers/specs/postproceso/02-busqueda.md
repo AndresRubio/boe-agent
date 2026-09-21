@@ -31,6 +31,16 @@ instrumento · ruta_concesion
 rango de importe · rango de fechas (concesion y alta)
 ```
 
+A third correction, 2026-09-22 (unit S5): **`nivel1`'s values are `ESTADO`, `AUTONOMICA`,
+`LOCAL` and `OTROS` — four, not three, and the first is not `ESTATAL`.** Measured read-only
+on the dev database over the 41,170 current January 2025 `concesion` rows, where all four
+occur: `ESTADO` 24,032 rows, `AUTONOMICA` 11,243, `LOCAL` 5,644, `OTROS` 251. A filter built
+from this sketch would have offered a value the column never holds and silently hidden the
+`OTROS` bucket. `migraciones/0012_convocantes.sql` deliberately puts **no CHECK** on the
+column — a fifth value must be publishable, not an abort against a frozen file — so nothing
+in the schema would have caught the sketch either; the command publishes the distinct count
+instead.
+
 Two corrections to that sketch, 2026-09-13:
 
 - **it read `entidad (nif)`**. `entidad` is no longer keyed by NIF: decision O2 (`../ingestion/00-decisions.md`, decision 2 as amended) gives the no-NIF bucket one entity per `idPersona`, and `migraciones/0008_entidades.sql` keys the table on a generated `clave` (`'nif:' || nif` / `'idp:' || id_persona`), with `nif` and `id_persona` both nullable columns beside it. Filtering by NIF is still possible — on the `nif` column, not on the key.

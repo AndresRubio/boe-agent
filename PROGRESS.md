@@ -2150,6 +2150,168 @@ failure mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 20. Unit S5 — "The payer dimension". Built 2026-09-22, **not yet run**
+
+BDNS's payer stops being three loose strings on `concesion`. `convocante` and
+`convocante_grafia` (`migraciones/0012_convocantes.sql`), one definition of the key
+(`src/boe_agent/dominio/convocante.py`), the projection that maintains the dimension from
+current L1 (`src/boe_agent/db/convocantes.py`), the tenth entry point
+(`src/boe_agent/comandos/convocantes.py`), and three Gherkin acceptance features
+(`tests/bdd/features/unidades/unidad-s5-*.feature`, bound in `tests/bdd/test_convocantes.py`).
+Design: [`2026-09-22-unidad-s5-convocante-design.md`](docs/superpowers/specs/2026-09-22-unidad-s5-convocante-design.md).
+
+| commit | what it settled |
+|---|---|
+| `9f04add` | design + plan. No code. The measurement that decides the unit is in it. |
+| `0c29cb5` | Task 1 — `dominio/convocante.py`: the key as a pure function. Whitespace and case, nothing more. |
+| `d73d5bf` | Task 2 — `0012`: two tables, the raw triple retained for all three levels, the key a generated column. |
+| `1639e77` | Task 3 — `db/convocantes.py`: upsert, retain-at-zero, `codigo_invente` refused rather than arbitrated. |
+| `0a6b8ea` | Task 4 — `comandos/convocantes.py`, and both documents that said nine entry points say ten in the same commit. |
+| `151450a` | Task 5 — the acceptance gates in Gherkin. |
+
+### The line this section exists to carry
+
+**The first real recompute has not happened.** `migraciones/0012_convocantes.sql` is applied
+to no persistent database, `convocante` and `convocante_grafia` do not exist on the
+development database (confirmed read-only, `to_regclass` → NULL, 2026-09-22), and the unit
+therefore closes **on a demonstration, not on a run** — every test in it ran against
+throwaway testcontainers.
+
+That is deliberate and it is not this unit's call to make. Applying `0012` would apply
+`0009`, `0010` and `0011` with it and freeze all four checksums, whole-file and comments
+included, on the one database that keeps data. **The owner launches the run**, as with unit
+6's January (§16) and by the same precedent design decision O6-2 records. What §16 could
+publish and this section cannot is a column of real numbers.
+
+The command, when he runs it:
+
+```
+BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe \
+  uv run python -m boe_agent.comandos.convocantes
+```
+
+No window, no `argparse`, no options — the projection is of the whole current table. It
+applies pending migrations first and commits that separately, so **a failed projection
+leaves the schema applied and the dimension untouched**, never the reverse. The DSN has to
+be carried explicitly: the default still points at 5432 and nothing listens there (§16's
+operational trap, still unfixed and still undocumented in any command's docstring).
+
+### The figures that exist, and the population they belong to
+
+**These are the design's read-only measurement of 2026-09-22 over January 2025 — a `SELECT`
+against a database nothing has written to, not the output of a recompute.** They are what
+the dimension *will* produce if the source has not moved; they are not what it produced.
+Re-confirmed read-only on 2026-09-22 before this section was written:
+
+| | current `concesion`, January 2025 | fixture `concesiones_2026-09-03.json` |
+|---|---:|---:|
+| rows in scope | **41,170** | **291** organisations of 600 received |
+| distinct raw `(nivel1, nivel2, nivel3)` | **421** | **48** |
+| distinct `nivel1` | **4** (`ESTADO`, `AUTONOMICA`, `LOCAL`, `OTROS`) | **4** |
+| rows with `nivel3 IS NULL` | **251 (0.610%)** — **12 of 421 payers** | **5 (1.718%)** |
+| rows with `codigo_invente IS NULL` | **26,575 of 41,170 (64.55%)** | **199 of 291 (68.38%)** |
+| payers carrying a `codigo_invente` | **66 of 421 (15.68%)** | — |
+| payers whose rows disagree about `codigo_invente` | **0 of 421** | **0 of 48** |
+
+`ESTADO` is **58.4% of the rows and 3.1% of the payers**; `LOCAL` is **13.7% of the rows and
+65.1% of the payers**. A dimension sized off the row counts would be sized for the wrong
+table. The corpus figure on record for `codigo_invente` — **67.8%**, `05-scope-rules.md`, a
+12-day 2025 corpus — is a **third population**: it lands near the other two and is never
+substituted for either.
+
+**The finding of the unit is a zero, and it is a measured zero.** Every candidate
+normalisation of the raw triple — whitespace, case-fold, accent-stripping, punctuation, and
+one rung deliberately too aggressive to ship — leaves 421 distinct payers at 421. Per
+component, a more sensitive instrument: 406 distinct `nivel3` stay 406, 305 distinct
+`nivel2` stay 305. The source is already canonical there — of the 1,251 non-null level
+strings, 0 have edge whitespace, 0 have a lowercase letter, 0 have a control character, 3
+have a double space. So the rule shipped is the cheapest one that covers `0007`'s named
+risk, and every rung above it has a **measured benefit of exactly zero and a demonstrable
+failure mode on strings in the corpus today**: `ALICANTE/ALACANT` and `AGURAIN/SALVATIERRA`
+are single municipalities whose halves are each a different real place.
+
+### Four things the plan and the design said, that executing them contradicted
+
+Recorded here in full because three of the four are the comfortable reading, and a reviewer
+who believed them would have accepted weaker code.
+
+1. **The `=` coverage check raises a false alarm; it does not pass vacuously.** Design §C1
+   and plan Task 3 mutation 2 both said that writing the coverage check with `=` instead of
+   `IS NOT DISTINCT FROM` would pass vacuously on the 12 null-`nivel3` payers, and that the
+   mutation therefore had to be seen *not* to fail. The opposite is true. In
+   `count(*) … WHERE NOT EXISTS (…)`, a null level makes `=` yield NULL, the inner select
+   matches nothing, `NOT EXISTS` becomes **true**, and those rows are counted as orphans —
+   251 of 41,170 on an **intact** projection. `IS NOT DISTINCT FROM` is still the correct
+   operator, for the opposite reason: with `=` the 12 payers are permanently unreachable and
+   the gate permanently red. Amended in both documents.
+2. **One of `0012`'s mutations cannot bite, and a guard three lines above it is why.**
+   Plan Task 2 Step 5 mutation 1 replaces `coalesce(nivel3, E'\x1E')` with
+   `coalesce(nivel3, '')` and expects the collision test to fail. It cannot:
+   `convocante_nivel3_no_vacio` already forbids the empty string, so the colliding pair is
+   unreachable by any valid insert. The sentinel's value is that it survives a future
+   weakening of that CHECK, not that it is testable through it. The distinction it protects
+   is tested where no CHECK intervenes, on `clave_convocante` in Task 1.
+3. **The sibling the plan said to mirror does not exist, and three mutations did not bite.**
+   Task 4 named `tests/comandos/test_entidades.py`; there is no such file —
+   `comandos/entidades.py` has no test module of its own.
+   `tests/comandos/test_ingesta_de_un_dia.py` was used instead. Of Task 4's Step 6
+   mutations, **three survived the tests as sketched**: a dropped denominator, a swapped
+   population name, and a commit moved above the projection. The first two because the
+   assertions checked that the right substring was present rather than that the wrong one
+   was absent; the third because the test asserted on the exception rather than on the
+   database. Each needed a stronger assertion, and the premature commit needed a new test,
+   `test_confirma_la_proyeccion_tras_escribirla`. **A mutation that does not bite is not a
+   step that passed.**
+4. **Two texts the plan dictated could not be used as dictated.** Its Gherkin steps are
+   multi-line, which pytest-bdd's parser does not accept — it reads one step per line and
+   treats the continuation as a new, unmatched step — so every step was collapsed to one
+   line. And the module docstring it dictates verbatim for `db/convocantes.py` is **19
+   lines against the plan's own ≤ 15 rule**. It was kept as dictated: every line over is an
+   invariant, and the contradiction is in the plan, not in the module. Both noted in the
+   plan so the next reader does not resolve either one at random.
+
+### What the sweep of the other documents turned up
+
+- **`estado-actual.md` was wrong about which migrations are frozen, not merely stale.** It
+  said `0007` and `0008` had never been applied to a persistent database, and carried that
+  from 2026-09-13 to 2026-09-22. It stopped being true on **2026-09-14**, when §16's January
+  load applied them: `migracion` on 5433 holds `0001`–`0008`, both stamped 2026-09-14
+  21:32 UTC. `AGENTS.md` sends every reader to that page first. A caveat that names the
+  wrong migrations is worse than a missing one, because it reads as current — and the same
+  page's justification for editing `0010` in place rested on it. Its Built table also
+  omitted units 7, 8 and 9 and still said no range had been swept. All amended; the true
+  caveat is now `0009`–`0012`.
+- **`postproceso/02-busqueda.md` offered a `nivel1` value the column never holds.** Its
+  filter sketch reads `nivel1 (ESTATAL|AUTONOMICA|LOCAL)`. The values are `ESTADO`,
+  `AUTONOMICA`, `LOCAL` and `OTROS` — four, and the first is not `ESTATAL`. A filter built
+  from the sketch would have offered a dead value and silently hidden the `OTROS` bucket
+  (251 January rows, €3,810,739.40). **No schema guard would have caught it**: `0012`
+  deliberately puts no CHECK on `nivel1`, so that a fifth value published one day is
+  reported rather than aborting against a frozen file. What exists instead is the command's
+  distinct-`nivel1` line. Amended, dated, in that file's own correction style.
+- **`storage/01-model.md` drew the wrong table**, and `IMPLEMENTATION-ORDER.md` §S5 was the
+  only S-unit with no **Done when**. Both fixed in this commit — the sketch now shows the
+  two tables, the generated key and the raw triple retained for all three levels, with the
+  reason the three-column `UNIQUE` it drew would have constrained nothing on exactly the 12
+  fragile payers.
+
+### What this unit therefore does not know
+
+- **Nothing about the projection's behaviour on a real population.** Every figure above is a
+  `SELECT` over data unit 6 wrote. The guards — `DimensionVacia`, `DimensionMenguada`,
+  `ConvocanteIncoherente` — have been reached only by synthetic fixtures, which is §16's
+  lesson about January's zero quarantines one unit later and one degree worse: January at
+  least ran.
+- **`nivel2` is nullable in the schema and null in 0 of 41,170 rows and 0 of 291.** The key
+  function handles it; no population has ever shown it. Its tests are synthetic and say so.
+- **0 of 421 payers disagree about `codigo_invente`** is a measurement over one month, not a
+  guarantee. It is exactly the kind of quantity that is 0 until the month it is 1 — which is
+  why the projection refuses instead of arbitrating.
+- **Whether `0012` survives contact with the real table unedited.** It is editable today
+  only because it is applied nowhere. The first run ends that, permanently.
+
+---
+
 ## 18. Unit 8 — "BOE parse to L1". Built 2026-09-17
 
 The announcements unit 7 stored become contracts. Spec:
