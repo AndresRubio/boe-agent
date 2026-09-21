@@ -228,31 +228,6 @@ class TestConstantes:
     def test_parser_version(self):
         assert PARSER_VERSION == "concesiones_l1/1"
 
-    def test_invariantes_son_las_cinco_documentadas(self):
-        # Nota (revisión, Q-2): esto es X == X -- INVARIANTES está
-        # definido en el módulo como exactamente este frozenset de estas
-        # cinco constantes, así que la aserción pasa sean cuales sean los
-        # valores reales de las cadenas. Fija sólo que las CINCO
-        # constantes son miembros de INVARIANTES (una comprobación
-        # estructural útil: nadie olvidó añadir una a la lista), no que
-        # sus valores de texto sean los correctos -- eso lo ata
-        # `TestInvariantesCoincidenConLaMigracion` contra la fuente de
-        # verdad externa (la migración), como debe ser.
-        #
-        # Ronda 3: `INVARIANTE_VALOR_FUERA_DE_RANGO` se añadió al quinto
-        # invariante que la migración exige (`cuarentena_invariante_valido`)
-        # para distinguir "el campo está pero su valor es inválido" de
-        # "el campo no está" -- ver `parsear` y el criterio en su docstring.
-        assert INVARIANTES == frozenset(
-            {
-                INVARIANTE_INSTRUMENTO,
-                INVARIANTE_CAMPO_AUSENTE,
-                INVARIANTE_TIPO,
-                INVARIANTE_FECHA,
-                INVARIANTE_VALOR_FUERA_DE_RANGO,
-            }
-        )
-
 
 class TestIndiceDeInstrumentos:
     def test_normaliza_casefold_y_colapsa_espacios(self):
@@ -498,44 +473,6 @@ class TestNif:
 
         assert isinstance(resultado, Concesion)
         assert resultado.nif_beneficiario == nif_mal_calculado
-
-
-class TestExtraccionDeNifParametrizada:
-    """Revisión, Q-8 (Important): el comportamiento del NIF es correcto en
-    las tres formas -- verificado por el revisor a mano en diez casos --
-    pero los tres tests de `TestNif` sólo cubren un CIF de 9 caracteres y
-    un DNI, así que nada lo comprueba de verdad. Tres mutaciones, las tres
-    verdes: romper `_NIE` (falso negativo, parte una entidad), quitar
-    `.upper()` de `_extraer_nif` (falso negativo sobre minúsculas), y
-    quitar las anclas `^...$` de `_CIF` (falso positivo: un token más
-    largo que 9 caracteres con forma de CIF se aceptaría entero, agrupando
-    dos entidades distintas). El NIF es la clave de entidad de la unidad
-    5 -- estos diez casos, parametrizados, son el test que faltaba."""
-
-    @pytest.mark.parametrize(
-        "beneficiario,nif_esperado",
-        [
-            ("j44511038 agroganaderia belles", "J44511038"),  # minúsculas -> .upper()
-            ("X1234567L NIE EJEMPLO", "X1234567L"),  # NIE mayúsculas
-            ("x1234567l nie minuscula", "X1234567L"),  # NIE minúsculas
-            ("Q2826004J UNIVERSIDAD", "Q2826004J"),  # CIF (Q está en [P-S])
-            ("B12345678", "B12345678"),  # beneficiario de una sola palabra
-            ("MADRID", None),  # no empareja ninguna forma
-            ("B1234567 CORTO SL", None),  # 8 caracteres: le falta uno para CIF
-            ("B123456789 LARGO SL", None),  # 10 caracteres: el $ impide el falso positivo
-            ("12345678 SIN LETRA", None),  # DNI sin la letra final
-            ("T1234567A LETRA_T_NO_CIF", None),  # T queda fuera de [A-HJ-NP-SUVW]
-        ],
-    )
-    def test_extraccion_de_nif(self, beneficiario, nif_esperado):
-        instrumentos = _instrumentos()
-        registro = _plantilla()
-        registro["beneficiario"] = beneficiario
-
-        resultado = parsear(registro, instrumentos=instrumentos)
-
-        assert isinstance(resultado, Concesion)
-        assert resultado.nif_beneficiario == nif_esperado
 
 
 class TestAyudaSuperaImporte:

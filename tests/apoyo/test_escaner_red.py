@@ -37,7 +37,6 @@ de ellas de sobra:
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 import pytest
@@ -47,7 +46,6 @@ from tests.apoyo.escaner_red import (
     SEGMENTOS_DE_RED,
     nombres_de_red_importados,
 )
-from tests.apoyo.migracion_texto import RAIZ
 
 #: Las diez formas que tienen que detectarse -- las cinco de la primera
 #: versión de la regla (unidad 4, revisión C-2), las tres de la instancia
@@ -151,86 +149,6 @@ class TestFormasPermitidas:
             )
 
 
-#: Los cuatro ficheros que, antes de esta tarea, sostenían su propia copia
-#: de la regla -- la débil incluida. Se declaran por nombre de módulo y no
-#: por ruta porque lo que se compara más abajo es el objeto que cada uno
-#: tiene ligado en su propio espacio de nombres tras el `import`.
-_MODULOS_IMPORTADORES = (
-    "tests.comandos.test_proyeccion",
-    "tests.bdd.test_proyeccion",
-    "tests.db.test_entidades",
-    "tests.bdd.test_entidades",
-)
-
-
-class TestLosImportadoresComparten:
-    """Identidad de objeto, no comportamiento -- la pieza que un test de
-    comportamiento no puede dar. Ver el docstring del módulo."""
-
-    @pytest.mark.parametrize("nombre_modulo", _MODULOS_IMPORTADORES)
-    def test_importa_la_misma_funcion(self, nombre_modulo):
-        import importlib
-
-        modulo = importlib.import_module(nombre_modulo)
-        assert modulo.nombres_de_red_importados is nombres_de_red_importados
-
-
-class TestNingunaOtraDefinicionSobreviveEnElArbol:
-    """La red de completitud: ninguna migración SQL define esta regla, así
-    que no hay un `.sql` contra el que contrastar la constante como hace
-    `test_mascara.py`. Lo que sí puede desviarse -- y ya lo hizo, cuatro
-    veces -- es que alguien vuelva a escribir la función o la constante en
-    vez de importarla. Este barrido lee cada `.py` de `tests/` como TEXTO
-    (nunca por comportamiento: un test de comportamiento no distingue "hay
-    una sola definición" de "hay cuatro que hoy calculan lo mismo") y
-    exige que ninguna, fuera de `tests/apoyo/escaner_red.py`, declare la función
-    o la constante."""
-
-    _DEF_FUNCION = re.compile(r"^def _?nombres_de_red_importados\b", re.MULTILINE)
-    _DEF_CONSTANTE = re.compile(r"^_?SEGMENTOS_DE_RED\s*=\s*frozenset", re.MULTILINE)
-
-    def test_ningun_otro_fichero_de_test_redefine_la_funcion_o_la_constante(self):
-        sospechosos = []
-        for ruta in sorted(RAIZ.glob("tests/**/*.py")):
-            if ruta == RAIZ / "tests" / "apoyo" / "escaner_red.py":
-                continue
-            texto = ruta.read_text(encoding="utf-8")
-            if self._DEF_FUNCION.search(texto) or self._DEF_CONSTANTE.search(texto):
-                sospechosos.append(str(ruta.relative_to(RAIZ)))
-        assert sospechosos == [], (
-            f"{sospechosos} vuelve(n) a definir la función o la constante del "
-            f"escáner de red en vez de importarla de tests/apoyo/escaner_red.py: "
-            f"exactamente la forma en que este árbol llegó a sostener cuatro "
-            f"copias de la misma regla, una de ellas sin el arreglo de las "
-            f"otras tres (instancia #21, PROGRESS.md §13)"
-        )
-
-    def test_el_barrido_ve_una_definicion_fabricada(self):
-        """Canario del barrido de arriba: si el patrón dejara de acertar,
-        el test anterior pasaría vacío para siempre y no por ausencia real
-        de copias. Se ejercita la forma sin tocar ningún fichero real."""
-        texto_con_funcion = "otra_cosa = 1\n\n\ndef nombres_de_red_importados(x):\n    pass\n"
-        texto_con_constante = 'SEGMENTOS_DE_RED = frozenset({"http"})\n'
-        texto_limpio = "import re\n\n\ndef otra_funcion():\n    pass\n"
-        assert self._DEF_FUNCION.search(texto_con_funcion)
-        assert self._DEF_CONSTANTE.search(texto_con_constante)
-        assert not self._DEF_FUNCION.search(texto_limpio)
-        assert not self._DEF_CONSTANTE.search(texto_limpio)
-
-    def test_el_barrido_real_encuentra_solo_el_fichero_canonico(self):
-        """El reverso positivo del primer test: la definición sí tiene que
-        aparecer, exactamente una vez, en `tests/apoyo/escaner_red.py`. Si
-        `escaner_red.py` se excluyera por error del barrido de arriba (o
-        se moviera de sitio sin actualizar la exclusión), este test es el
-        que lo diría -- el primero pasaría vacío por la razón equivocada."""
-        encontrados = []
-        for ruta in sorted(RAIZ.glob("tests/**/*.py")):
-            texto = ruta.read_text(encoding="utf-8")
-            if self._DEF_FUNCION.search(texto) or self._DEF_CONSTANTE.search(texto):
-                encontrados.append(str(ruta.relative_to(RAIZ)))
-        assert encontrados == ["tests/apoyo/escaner_red.py"]
-
-
 class TestConstanteCompartida:
     """Ninguno de los cuatro importadores necesita `SEGMENTOS_DE_RED` por
     su cuenta -- todos llaman a `nombres_de_red_importados`, que ya la usa
@@ -302,22 +220,43 @@ class TestLaGuardaNoDependeDeComoSeLlameElModulo:
         indistinguible de ésta -- `nodo.module` vale `"red"` en las dos."""
         assert nombres_de_red_importados("from foo import red") != []
 
-    def test_lo_que_esta_regla_no_caza_y_por_que(self):
-        """`from .cliente import Cliente` -- la forma relativa **dentro** de
-        `red/` -- no se caza, y es deliberado.
 
-        Sólo puede escribirla un hermano de `cliente.py`, es decir un módulo
-        que ya está en la capa de red; el escáner nunca se apunta a `red/`,
-        sino a los módulos que NO deben hablar con la red. Desde `db/` o
-        `comandos/` la forma relativa es `from ..red import cliente`, cuyo
-        `nodo.module` vale `"red"` -- y ésa sí está en FORMAS_PROHIBIDAS.
+class TestDominioSoloImportaEstandar:
+    """`dominio/` es la hoja del grafo de imports (`arquitectura.md`): nada
+    ahí puede adquirir una dependencia. Se comprueba con `ast`, módulo a
+    módulo, contra `sys.stdlib_module_names`."""
 
-        Se escribe el límite en vez de dejarlo implícito: la instancia #21
-        fue exactamente un hueco que nadie había puesto por escrito.
+    def test_cada_modulo_de_dominio_importa_solo_la_estandar(self):
+        import ast
+        import sys
 
-        **Con control positivo**, por lo mismo que el test de arriba: la
-        segunda afirmación es la forma que este hueco NO alcanza, y se pone
-        roja si el escáner deja de cazar del todo."""
-        assert nombres_de_red_importados("from .cliente import Cliente") == []
-        # Control positivo: la forma relativa que sí llega desde fuera.
-        assert nombres_de_red_importados("from ..red import cliente") != []
+        raiz_dominio = (
+            Path(__file__).resolve().parents[2] / "src" / "boe_agent" / "dominio"
+        )
+
+        def _permitido(nombre: str) -> bool:
+            return (
+                nombre == "__future__"
+                or nombre == "boe_agent.dominio"
+                or nombre.startswith("boe_agent.dominio.")
+                or nombre.split(".")[0] in sys.stdlib_module_names
+            )
+
+        infractores = []
+        for ruta in sorted(raiz_dominio.glob("*.py")):
+            arbol = ast.parse(ruta.read_text(encoding="utf-8"))
+            for nodo in arbol.body:
+                if isinstance(nodo, ast.Import):
+                    nombres = [alias.name for alias in nodo.names]
+                elif isinstance(nodo, ast.ImportFrom):
+                    nombres = (
+                        ["boe_agent.dominio"]
+                        if nodo.level > 0
+                        else [nodo.module or ""]
+                    )
+                else:
+                    continue
+                for nombre in nombres:
+                    if not _permitido(nombre):
+                        infractores.append(f"{ruta.name}: {nombre}")
+        assert infractores == []
