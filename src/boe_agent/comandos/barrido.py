@@ -44,6 +44,7 @@ import httpx
 import psycopg
 from psycopg import sql
 
+from boe_agent.comandos.ingesta_de_un_dia import ingerir_dia
 from boe_agent.db import conteos, paginas_redactadas
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import (
@@ -261,7 +262,7 @@ def _resolver_dia(
         if _hay_observaciones(conn, ventana=ventana)
         else conteos.ACCION_INGERIDA
     )
-    resumen = paginas_redactadas.ingerir_dia(conn, cliente, dia, page_size=page_size)
+    resumen = ingerir_dia(conn, cliente, dia, page_size=page_size)
     # Si esto lanza, el día se anota como fallo: se re-paginó una vez y
     # sigue sin poder declarar cobertura.
     paginas_redactadas.cobertura(conn, ventana=ventana)

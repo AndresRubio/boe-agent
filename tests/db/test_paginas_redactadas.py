@@ -20,6 +20,7 @@ from tests.apoyo import servidor_concesiones
 # mismo protocolo de cliente de prueba y dos copias podrían divergir.
 from tests.fuentes.test_bdns import cliente_con
 
+from boe_agent.comandos.ingesta_de_un_dia import ingerir_dia
 from boe_agent.db import paginas_redactadas
 from boe_agent.db.paginas_redactadas import (
     PARSER_VERSION,
@@ -30,7 +31,6 @@ from boe_agent.db.paginas_redactadas import (
     cobertura,
     guardar_pagina,
     hash_canonico,
-    ingerir_dia,
     leer_ventana,
     serializar_canonico,
 )
@@ -590,14 +590,14 @@ class TestGuardarPagina:
 
     def test_todo_estado_que_devuelve_guardar_pagina_tiene_contador(self, conn):
         """`ingerir_dia` traduce cada estado a un contador con
-        `_CONTADOR[estado]`, así que un estado nuevo sin entrada allí no es
+        `CONTADOR[estado]`, así que un estado nuevo sin entrada allí no es
         un contador que falte: es un `KeyError` en mitad de una descarga de
         215 páginas, con las anteriores ya confirmadas.
 
         Se comprueba ejercitando de verdad los cinco caminos y comparando
-        contra las claves de `_CONTADOR`, no contra una lista escrita a
+        contra las claves de `CONTADOR`, no contra una lista escrita a
         mano en este fichero: dos listas a mano envejecen juntas. La
-        igualdad va en los dos sentidos -- una entrada de `_CONTADOR` que
+        igualdad va en los dos sentidos -- una entrada de `CONTADOR` que
         ningún camino produzca también pone esto en rojo, porque sería un
         contador que informa de un estado que no existe."""
         estados = {
@@ -611,7 +611,7 @@ class TestGuardarPagina:
             ),
         }
 
-        assert estados == set(paginas_redactadas._CONTADOR)
+        assert estados == set(paginas_redactadas.CONTADOR)
 
     def test_reguardar_con_el_mismo_descarte_sigue_sin_escribir(self, conn, monkeypatch):
         """La otra cara: ampliar la comparación no puede convertir una
@@ -940,7 +940,7 @@ class TestIngerirDia:
         )
 
     def test_el_resumen_tiene_un_hueco_para_cada_contador(self, conn):
-        """El reparto por estado se arranca desde `_CONTADOR`, no desde un
+        """El reparto por estado se arranca desde `CONTADOR`, no desde un
         dict escrito a mano al lado: con dos listas, un estado nuevo suma
         sobre una clave que nadie lee y el resumen informa de menos páginas
         de las que se tocaron sin que nada falle."""
@@ -949,8 +949,8 @@ class TestIngerirDia:
                 conn, cliente, servidor_concesiones.DIA, page_size=200
             )
 
-        assert set(paginas_redactadas._CONTADOR.values()) <= set(resumen)
-        assert sum(resumen[n] for n in paginas_redactadas._CONTADOR.values()) == resumen["paginas"]
+        assert set(paginas_redactadas.CONTADOR.values()) <= set(resumen)
+        assert sum(resumen[n] for n in paginas_redactadas.CONTADOR.values()) == resumen["paginas"]
 
     def test_la_cobertura_del_dia_no_cuenta_dos_veces_una_pagina_reobservada(
         self, conn

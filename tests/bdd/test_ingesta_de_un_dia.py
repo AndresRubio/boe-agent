@@ -29,6 +29,7 @@ import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from tests.apoyo import servidor_concesiones
+from boe_agent.comandos.ingesta_de_un_dia import ingerir_dia
 from boe_agent.db import paginas_redactadas
 from boe_agent.db.paginas_redactadas import (
     CoberturaIrreconciliable,
@@ -36,7 +37,6 @@ from boe_agent.db.paginas_redactadas import (
     PersonaFisicaEnL0,
     cobertura,
     guardar_pagina,
-    ingerir_dia,
 )
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.dominio.errores import ErrorIngesta

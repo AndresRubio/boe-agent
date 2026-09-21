@@ -78,7 +78,7 @@ import httpx
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from boe_agent.comandos import barrido, conciliacion, proyeccion
+from boe_agent.comandos import barrido, conciliacion, ingesta_de_un_dia, proyeccion
 from boe_agent.red import cliente as red_cliente
 from boe_agent.db import conteos, paginas_redactadas, taxonomias
 from boe_agent.dominio.errores import ErrorIngesta
@@ -1372,7 +1372,7 @@ def _ingiere_de_nuevo(contexto):
     fuente = contexto["fuente"]
     fuente.paginas_pedidas.clear()
     with fuente.cliente() as cliente:
-        contexto["resumen"] = paginas_redactadas.ingerir_dia(
+        contexto["resumen"] = ingesta_de_un_dia.ingerir_dia(
             contexto["conn"],
             cliente,
             fuente.dia,

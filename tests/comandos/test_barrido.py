@@ -32,7 +32,7 @@ from tests.apoyo import servidor_concesiones
 from tests.fuentes.test_bdns import cliente_con
 from tests.db.test_paginas_redactadas import EspiaSQL
 
-from boe_agent.comandos import barrido
+from boe_agent.comandos import barrido, ingesta_de_un_dia
 from boe_agent.comandos.barrido import barrer, dias_del_rango
 from boe_agent.db import conteos, paginas_redactadas
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
@@ -246,7 +246,7 @@ def ingerir(conn, fuente: FuenteFalsa, dias, *, page_size=2) -> None:
     comprueban qué hace el barrido sobre lo ya ingerido."""
     with cliente_con(fuente.handler) as cliente:
         for dia in dias:
-            paginas_redactadas.ingerir_dia(conn, cliente, dia, page_size=page_size)
+            ingesta_de_un_dia.ingerir_dia(conn, cliente, dia, page_size=page_size)
 
 
 class TestDiasDelRango:

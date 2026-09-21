@@ -12,6 +12,7 @@ import psycopg
 import pytest
 from psycopg import sql
 
+from boe_agent.comandos.taxonomias import cargar_todas
 from boe_agent.db import taxonomias
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.taxonomias import (
@@ -22,7 +23,6 @@ from boe_agent.db.taxonomias import (
     LoteMenguado,
     LoteVacio,
     cargar,
-    cargar_todas,
     hash_contenido,
 )
 from boe_agent.fuentes import bdns
