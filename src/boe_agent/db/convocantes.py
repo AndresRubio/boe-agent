@@ -200,6 +200,24 @@ def _clave_de_grafia(triple: tuple[str, str | None, str | None]) -> str:
 # --- lectura ------------------------------------------------------------------
 
 
+def _concesiones_vigentes(conn: psycopg.Connection) -> int:
+    """El recuento de `concesion` vigente, con su propia sentencia y
+    ajeno al `GROUP BY` de `_agregado_de_l1`. Transacción: del llamante.
+
+    Por qué no reutiliza la suma del agregado: numerador y denominador de
+    `cuota_cobertura` tienen que venir de dos preguntas distintas a la
+    base -- si comparten fuente, una fila que el agregado pierda por el
+    camino desaparece de las dos cifras a la vez y la cuota nunca puede
+    bajar del 100 %, por muchas filas huérfanas que haya."""
+    with conn.cursor() as cur:
+        cur.execute(
+            sql.SQL("SELECT count(*) FROM {t} WHERE valid_to IS NULL").format(
+                t=sql.Identifier(_TABLA_CONCESION)
+            )
+        )
+        return cur.fetchone()[0]
+
+
 def _agregado_de_l1(conn: psycopg.Connection) -> list[tuple]:
     """Una fila por triple CRUDO de `concesion` vigente, con su recuento,
     su suma de `ayuda_equivalente` y sus `codigo_invente` distintos. Es la
@@ -277,6 +295,12 @@ def _plegar(agregado: list[tuple]) -> dict[str, _Convocante]:
 
 
 def _exigir_un_solo_codigo(convocante: _Convocante) -> None:
+    """Lanza `ConvocanteIncoherente` si `convocante` reúne más de un
+    `codigo_invente` distinto entre sus filas vigentes. No toca la base.
+
+    Por qué: dos códigos dentro del mismo convocante no tienen un valor
+    correcto que elegir sin arbitrar, y `_plegar` exige esto de cada
+    convocante antes de devolver nada."""
     if len(convocante.codigos) <= 1:
         return
     encontrados = ", ".join(sorted(convocante.codigos))
@@ -389,6 +413,12 @@ def _retener_convocantes_a_cero(conn: psycopg.Connection, claves: list[str]) -> 
 
 
 def _ids_por_clave(conn: psycopg.Connection) -> dict[str, int]:
+    """`clave -> id` de todo lo que ya hay en `convocante`, para poder
+    escribir las grafías de esta pasada contra el `id` de su convocante.
+    Transacción: del llamante.
+
+    Por qué se relee después del upsert: los convocantes nuevos de esta
+    pasada aún no tenían `id` antes de escribirse."""
     with conn.cursor() as cur:
         cur.execute(
             sql.SQL("SELECT clave, id FROM {t}").format(
@@ -466,6 +496,7 @@ def proyectar_convocantes(conn: psycopg.Connection) -> ResultadoConvocantes:
     _tomar_el_candado(conn)
 
     agregado = _agregado_de_l1(conn)
+    concesiones_totales = _concesiones_vigentes(conn)
     almacenados = _convocantes_almacenados(conn)
     grafias_previas = _grafias_almacenadas(conn)
 
@@ -514,7 +545,7 @@ def proyectar_convocantes(conn: psycopg.Connection) -> ResultadoConvocantes:
         grafias_actualizadas=len(del_lote & set(grafias_previas)),
         grafias_retenidas_a_cero=len(grafias_a_cero),
         niveles1_distintos=len({c.niveles[0] for c in convocantes.values()}),
-        cuota_cobertura=Cuota(cubiertas, vigentes, POBLACION_CONCESIONES),
+        cuota_cobertura=Cuota(cubiertas, concesiones_totales, POBLACION_CONCESIONES),
         cuota_con_codigo_invente=Cuota(
             con_codigo, len(convocantes), POBLACION_CONVOCANTES
         ),

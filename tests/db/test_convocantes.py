@@ -26,10 +26,14 @@ test sembró, que dos grafías de lo mismo son un convocante.
 
 import inspect
 from decimal import Decimal
+from urllib.parse import urlsplit, urlunsplit
 
+import psycopg
 import pytest
 
+from boe_agent.db import convocantes
 from boe_agent.db.convocantes import (
+    CLAVE_DE_CANDADO,
     UMBRAL_MERMA_CONVOCANTES,
     ConvocanteIncoherente,
     Cuota,
@@ -139,6 +143,13 @@ def _todo(conn, consulta: str, parametros=()):
     with conn.cursor() as cur:
         cur.execute(consulta, parametros)
         return cur.fetchall()
+
+
+def _otra_conexion(conn, dsn_contenedor):
+    """Una segunda conexión a la MISMA base que `conn`, para reproducir las
+    costuras de concurrencia del candado."""
+    partes = urlsplit(dsn_contenedor)
+    return psycopg.connect(urlunsplit(partes._replace(path=f"/{conn.info.dbname}")))
 
 
 class TestElTripleCrudoSiempreTieneConvocante:
@@ -348,6 +359,109 @@ class TestLasGuardas:
         assert "forzar" not in inspect.signature(proyectar_convocantes).parameters
 
 
+class TestElCandadoYLaTransaccion:
+    def test_la_proyeccion_toma_un_candado_de_transaccion(self, conn, dsn_contenedor):
+        _sembrar_concesiones(conn, TRIPLES_MEDIDOS)
+        proyectar_convocantes(conn)
+        otra = _otra_conexion(conn, dsn_contenedor)
+        try:
+            with otra.cursor() as cur:
+                cur.execute(
+                    "SELECT pg_try_advisory_xact_lock(%s)", (CLAVE_DE_CANDADO,)
+                )
+                (libre,) = cur.fetchone()
+            assert libre is False, "otra proyección podría entrar a la vez"
+        finally:
+            otra.rollback()
+            otra.close()
+
+    def test_el_candado_se_suelta_al_deshacer(self, conn, dsn_contenedor):
+        """Control positivo: un candado que no se soltara sería peor que no
+        tenerlo. Es de transacción, así que el `rollback` del llamante lo
+        libera -- incluido el camino en el que la proyección lanza."""
+        _sembrar_concesiones(conn, TRIPLES_MEDIDOS)
+        proyectar_convocantes(conn)
+        conn.rollback()
+        otra = _otra_conexion(conn, dsn_contenedor)
+        try:
+            with otra.cursor() as cur:
+                cur.execute(
+                    "SELECT pg_try_advisory_xact_lock(%s)", (CLAVE_DE_CANDADO,)
+                )
+                (libre,) = cur.fetchone()
+            assert libre is True
+        finally:
+            otra.rollback()
+            otra.close()
+
+    def test_sin_transaccion_del_llamante_no_proyecta(self, conn):
+        conn.autocommit = True
+        with pytest.raises(ValueError) as excinfo:
+            proyectar_convocantes(conn)
+        assert "autocommit" in str(excinfo.value)
+
+
+class TestElSuperviviente:
+    def test_todos_los_convocantes_presentes_pero_hundidos_es_una_merma(self, conn):
+        # Los 5 convocantes de TRIPLES_MEDIDOS siguen apareciendo -- cada
+        # uno conserva una fila viva --, pero pierden 9 de cada 10: la
+        # dimensión sigue "completa" en claves y hundida en recuentos.
+        _sembrar_concesiones(conn, TRIPLES_MEDIDOS, veces=10)
+        proyectar_convocantes(conn)
+        conn.commit()
+
+        enterradas = _enterrar(conn, "id %% 1000 > 1")
+        assert enterradas == 45
+
+        with pytest.raises(DimensionMenguada) as excinfo:
+            proyectar_convocantes(conn)
+        assert "5" in str(excinfo.value) and "50" in str(excinfo.value)
+        assert _uno(conn, "SELECT sum(concesiones_vigentes) FROM convocante") == 50
+
+
+class TestElDineroEsDecimal:
+    def test_mil_centimos_no_arrastran_error_de_coma_flotante(self, conn):
+        # 1.000 filas de 0,01 de la MISMA grafía normalizada pero con una
+        # cantidad DISTINTA de espacios interiores -- así el `GROUP BY` de
+        # SQL no las junta antes de que el pliegue de Python las sume, que
+        # es donde vive la acumulación en coma flotante. `sum(0.01 * 1000)`
+        # en `float` se queda en 9,999999999999831, no en 10,00: un error
+        # bien por debajo del redondeo de 15 dígitos que hace `numeric`.
+        grafias_raw = [f"DG{' ' * (k + 1)}Y" for k in range(1000)]
+        with conn.cursor() as cur:
+            cur.executemany(
+                "INSERT INTO concesion (id, cod_concesion, fecha_concesion, "
+                "  fecha_alta, nif_beneficiario, beneficiario_raw, "
+                "  id_persona, importe, ayuda_equivalente, "
+                "  ayuda_supera_importe, instrumento, instrumento_raw, "
+                "  id_convocatoria, numero_convocatoria, convocatoria, "
+                "  descripcion_cooficial, nivel1, nivel2, nivel3, "
+                "  codigo_invente, url_br, tiene_proyecto, content_hash, "
+                "  fila_hash, source_url, parser_version) "
+                "VALUES (%(id)s, %(cod)s, '2025-01-15', '2025-01-16', "
+                "  'Q2866001G', 'ENTIDAD BENEFICIARIA', 5543201, 0.01, "
+                "  0.01, FALSE, 1, 'SUBVENCION', 1, 'NC1', 'CONVOCATORIA', "
+                "  NULL, 'ESTADO', 'MINISTERIO DE X', %(nivel3)s, NULL, "
+                "  NULL, FALSE, %(hash)s, %(hash)s, %(url)s, %(version)s)",
+                [
+                    {
+                        "id": i,
+                        "cod": f"C{i}",
+                        "nivel3": nivel3,
+                        "hash": f"{i:064x}",
+                        "url": SOURCE_URL,
+                        "version": PARSER_VERSION,
+                    }
+                    for i, nivel3 in enumerate(grafias_raw, start=1)
+                ],
+            )
+        proyectar_convocantes(conn)
+        assert _uno(conn, "SELECT count(*) FROM convocante") == 1
+        assert _uno(
+            conn, "SELECT ayuda_equivalente_vigente FROM convocante"
+        ) == Decimal("10.00")
+
+
 class TestEsRecomputable:
     def test_dos_pasadas_seguidas_no_mueven_ningun_id(self, conn):
         _sembrar_concesiones(conn, TRIPLES_MEDIDOS, veces=3)
@@ -373,6 +487,102 @@ class TestEsRecomputable:
         assert _todo(conn, consulta) == antes
         assert segundo.convocantes_nuevos == 0
         assert segundo.grafias_nuevas == 0
+
+
+class TestElUpsertActualizaLoQueCambio:
+    def test_la_segunda_pasada_mueve_codigo_grafias_concesiones_y_ayuda(self, conn):
+        _sembrar_concesiones(
+            conn, [("ESTADO", "MINISTERIO DE X", "DG Y", None)], veces=20
+        )
+        conn.execute(
+            "INSERT INTO concesion (id, cod_concesion, fecha_concesion, "
+            "  fecha_alta, nif_beneficiario, beneficiario_raw, id_persona, "
+            "  importe, ayuda_equivalente, ayuda_supera_importe, instrumento, "
+            "  instrumento_raw, id_convocatoria, numero_convocatoria, "
+            "  convocatoria, descripcion_cooficial, nivel1, nivel2, nivel3, "
+            "  codigo_invente, url_br, tiene_proyecto, content_hash, "
+            "  fila_hash, source_url, parser_version) "
+            "VALUES (9000, 'C9000', '2025-01-15', '2025-01-16', 'Q2866001G', "
+            "  'ENTIDAD BENEFICIARIA', 5543201, 100.00, 100.00, FALSE, 1, "
+            "  'SUBVENCION', 1, 'NC1', 'CONVOCATORIA', NULL, 'LOCAL', "
+            "  'AYUNTAMIENTO DE MACASTRE', 'INTERVENCION', NULL, NULL, FALSE, "
+            f"  '{9000:064x}', '{9000:064x}', %s, %s)",
+            (SOURCE_URL, PARSER_VERSION),
+        )
+        proyectar_convocantes(conn)
+        conn.commit()
+
+        # `codigo_invente` donde antes no había ninguno.
+        conn.execute(
+            "UPDATE concesion SET codigo_invente = %s "
+            "WHERE nivel1 = 'ESTADO' AND valid_to IS NULL",
+            ("E00123456",),
+        )
+        # Una segunda grafía cruda del mismo triple normalizado.
+        conn.execute(
+            "INSERT INTO concesion (id, cod_concesion, fecha_concesion, "
+            "  fecha_alta, nif_beneficiario, beneficiario_raw, id_persona, "
+            "  importe, ayuda_equivalente, ayuda_supera_importe, instrumento, "
+            "  instrumento_raw, id_convocatoria, numero_convocatoria, "
+            "  convocatoria, descripcion_cooficial, nivel1, nivel2, nivel3, "
+            "  codigo_invente, url_br, tiene_proyecto, content_hash, "
+            "  fila_hash, source_url, parser_version) "
+            "VALUES (9001, 'C9001', '2025-01-15', '2025-01-16', 'Q2866001G', "
+            "  'ENTIDAD BENEFICIARIA', 5543201, 100.00, 100.00, FALSE, 1, "
+            "  'SUBVENCION', 1, 'NC1', 'CONVOCATORIA', NULL, 'estado', "
+            "  'ministerio de x', 'dg y', 'E00123456', NULL, FALSE, "
+            f"  '{9001:064x}', '{9001:064x}', %s, %s)",
+            (SOURCE_URL, PARSER_VERSION),
+        )
+        # Se entierra entero al pagador LOCAL.
+        assert _enterrar(conn, "nivel1 = %s", ("LOCAL",)) == 1
+
+        proyectar_convocantes(conn)
+
+        assert _uno(
+            conn, "SELECT codigo_invente FROM convocante WHERE nivel1 = 'estado'"
+        ) == "E00123456"
+        assert _uno(
+            conn, "SELECT grafias FROM convocante WHERE nivel1 = 'estado'"
+        ) == 2
+        assert _uno(
+            conn,
+            "SELECT concesiones_vigentes FROM convocante WHERE nivel1 = 'estado'",
+        ) == 21
+        assert _uno(
+            conn,
+            "SELECT ayuda_equivalente_vigente FROM convocante WHERE nivel1 = 'estado'",
+        ) == Decimal("2100.00")
+        assert _uno(
+            conn,
+            "SELECT concesiones_vigentes FROM convocante WHERE nivel1 = 'local'",
+        ) == 0
+        assert _uno(
+            conn,
+            "SELECT ayuda_equivalente_vigente FROM convocante WHERE nivel1 = 'local'",
+        ) == Decimal("0")
+
+
+class TestElDenominadorDeCoberturaEsIndependiente:
+    def test_filas_huerfanas_del_agregado_bajan_la_cuota_por_debajo_del_cien_por_cien(
+        self, conn, monkeypatch
+    ):
+        # `nivel3` NULL es una de las dos formas frágiles que TRIPLES_MEDIDOS
+        # siembra a propósito: si el agregado las pierde por el camino, un
+        # denominador que comparta fuente con el numerador nunca podría
+        # notarlo -- las dos cifras bajarían juntas y la cuota seguiría en
+        # el 100 %.
+        _sembrar_concesiones(conn, TRIPLES_MEDIDOS, veces=2)
+        original = convocantes._agregado_de_l1
+
+        def agregado_sin_nivel3_nulo(conn):
+            return [fila for fila in original(conn) if fila[2] is not None]
+
+        monkeypatch.setattr(convocantes, "_agregado_de_l1", agregado_sin_nivel3_nulo)
+
+        resultado = proyectar_convocantes(conn)
+        cuota = resultado.cuota_cobertura
+        assert cuota.numerador < cuota.denominador
 
 
 class TestLasCuotasLlevanDenominador:
