@@ -133,19 +133,22 @@ class TestFormasPermitidas:
         assert nombres_de_red_importados(fragmento) == []
 
     def test_los_modulos_de_produccion_que_no_deben_hablar_con_la_red_pasan_limpios(self):
-        """El control positivo real y no fabricado: los dos módulos que
-        esta regla existe para vigilar -- `boe_agent.comandos.proyeccion` y
-        `boe_agent.db.entidades` -- pasan hoy, con la regla fuerte, tal y
-        como pasaban antes con cada una de las cuatro copias."""
-        from boe_agent.comandos import proyeccion
-        from boe_agent.db import entidades
+        """El control positivo real: `comandos.proyeccion` y **todo** `db/`
+        pasan limpios. Un almacén no sale a la red -- los bucles de
+        descarga viven en `comandos/` -- así que un import de red bajo
+        `db/` es una regresión de capa, no una excepción."""
+        import pkgutil
 
-        for modulo in (proyeccion, entidades):
-            codigo = Path(modulo.__file__).read_text(encoding="utf-8")
+        from boe_agent import db
+        from boe_agent.comandos import proyeccion
+
+        rutas = [Path(proyeccion.__file__)]
+        rutas += [Path(db.__path__[0]) / f"{m.name}.py" for m in pkgutil.iter_modules(db.__path__)]
+        assert len(rutas) > 5
+        for ruta in rutas:
+            codigo = ruta.read_text(encoding="utf-8")
             assert nombres_de_red_importados(codigo) == [], (
-                f"{modulo.__name__} importa un nombre de red: la regla "
-                f"fuerte tiene que seguir viendo estos dos módulos limpios, "
-                f"o el control positivo ha dejado de significar algo"
+                f"{ruta.name} importa un nombre de red: `db/` no habla con la red"
             )
 
 

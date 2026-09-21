@@ -1280,33 +1280,6 @@ class TestSinRedEstructural:
         fichero entero en verde."""
         assert nombres_de_red_importados(fragmento) != []
 
-    def test_el_modulo_no_importa_taxonomias(self):
-        """`taxonomias.py` importa `boe_agent.red.cliente.Cliente`, así que
-        reutilizar sus `LoteVacio`/`LoteMenguado` metería un cliente HTTP
-        en el grafo de importación de la proyección. La decisión de no
-        reutilizarlos es esto, medido, no una preferencia de estilo."""
-        import ast
-
-        codigo = Path(entidades.__file__).read_text(encoding="utf-8")
-        nombres: set[str] = set()
-        for nodo in ast.walk(ast.parse(codigo)):
-            if isinstance(nodo, ast.Import):
-                nombres.update(a.name for a in nodo.names)
-            elif isinstance(nodo, ast.ImportFrom):
-                if nodo.module:
-                    nombres.add(nodo.module)
-                nombres.update(a.name for a in nodo.names)
-        assert "taxonomias" not in {n.rsplit(".", 1)[-1] for n in nombres}
-
-    def test_taxonomias_si_arrastra_un_cliente(self):
-        """Control positivo de lo anterior: si algún día `taxonomias`
-        dejara de importar `boe_agent.red.cliente`, el argumento de arriba habría
-        caducado y hay que volver a decidirlo, no heredarlo."""
-        from boe_agent.db import taxonomias
-
-        codigo = Path(taxonomias.__file__).read_text(encoding="utf-8")
-        assert nombres_de_red_importados(codigo) != []
-
     def test_ninguna_funcion_publica_declara_un_parametro_cliente(self):
         """No basta con el import: una función podría recibir un objeto que
         otro módulo construyó. Se exige la lista **completa y exacta** de
