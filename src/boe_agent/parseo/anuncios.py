@@ -1,60 +1,22 @@
 """El parser de anuncios de contratación del BOE: XML dentro, contratos fuera.
 
-Puro. No abre sockets, no toca la base de datos, no lee ficheros. Recibe el
-texto que `l0_documentos` almacenó y devuelve o contratos o una cuarentena,
-**nunca las dos cosas y nunca ninguna** -- la misma forma que
-`parseo/concesiones.py` fijó para BDNS en la unidad 4.
+Capa `parseo/`. Puro: no abre sockets, no toca la base de datos, no lee
+ficheros; recibe el texto que `l0_documentos` almacenó.
 
-## La regla: anclar en la etiqueta, heredar su raíz
+Invariantes:
+- Devuelve contratos o una cuarentena, nunca las dos cosas y nunca ninguna
+  (la lista de contratos no está nunca vacía).
+- Se ancla en la etiqueta (`Adjudicatarios`, `Valor de las ofertas`), nunca
+  en su raíz numérica: la raíz varía entre plantillas y hasta dentro del
+  mismo día, la etiqueta no.
+- La profundidad de la clave decide si hay lotes: `12.1)` (dos segmentos) es
+  índice de campo, sin lote; `12.1.1)` (tres) trae el lote en el segmento
+  del medio.
+- No se guarda nada de la puja (valores de oferta, recuento de ofertas):
+  decisión 16, `docs/superpowers/specs/storage/00-decisions.md`. `L0`
+  conserva los bytes exactos, así que nada de esto se pierde de verdad.
 
-`03-api-boe.md` lo midió sobre 176 anuncios y la unidad 8 lo remidió sobre los
-47 comiteados: la etiqueta `Adjudicatarios` está en **29 de 29** formalizaciones
-mientras su raíz numérica es `12` en 26 y `5` en 3. Un parser anclado en el
-número pierde una de las dos familias -- históricamente el 11,4%, incluyendo
-una adjudicación de 4,9 M€, sin levantar un error ni escribir una línea de log.
-
-Y el número no sólo varía entre plantillas: en el mismo día, `5` es
-*Adjudicatarios* en tres anuncios y *Códigos CPV* en catorce.
-
-## La profundidad decide si hay lotes
-
-    12.1)    Nombre     -> dos segmentos: índice de campo. NO hay lotes.
-    12.1.1)  Nombre     -> tres: el segmento del MEDIO es el lote.
-
-Lo mismo en los valores: `13.1`, `13.2` y `13.3` son las tres **clases** de
-valor de un anuncio sin lotes, no tres lotes. Leer el segundo segmento como
-número de lote convierte un anuncio de un lote en tres.
-
-## De la puja no se lleva nada: ni valores ni recuento
-
-**La razón de alcance, que es la que manda.** La decisión 16
-(`specs/storage/00-decisions.md`) se titula *«winners and final amounts only»*
-y nombra lo descartado: `valor_oferta_mayor_coste`, `valor_oferta_menor_coste`,
-`numero_ofertas_recibidas` y `numero_ofertas_pymes`. El propietario la
-reafirmó el 2026-09-17 en sus propios términos -- *saber a cuánto y a quién se
-asigna el dinero, no cómo evolucionan las pujas*--. Lo que L1 guarda es el
-adjudicatario y su importe; lo demás describe el proceso, no la asignación.
-
-**Y una razón medida, independiente, para dos de las cuatro.** El bloque
-`Valor de las ofertas` trae hasta tres campos y **no son comparables entre
-sí**: medido sobre los 29, en 4 (13,8%) la seleccionada supera a la de *mayor*
-coste, dos veces por órdenes de magnitud --627.792,00 € contra 32,45 €--. No
-es un error, es un contrato a precio unitario: las ofertas son tarifas por
-hora y la seleccionada es la adjudicación. Sumarlas entre anuncios suma
-euros-por-hora con euros-por-contrato.
-
-Las dos razones no se solapan del todo, y por eso están las dos escritas. La
-medida podría caerse ante un corpus más limpio; la decisión no. Y la medida no
-alcanzaba al **recuento** de ofertas, que es un entero perfectamente
-comparable: `ofertas_recibidas` estuvo en `Contrato` y en `0010` hasta el
-2026-09-17, porque esta unidad se argumentó desde la incomparabilidad sin
-leer la decisión que ya lo había resuelto. Lo que cuesta está anotado en
-`specs/postproceso/04-metricas.md` §*Removed by decision 16*: la tasa de
-licitador único (33,1%) y su horquilla entre ministerios.
-
-`l0_documentos` conserva los bytes exactos, así que no traer nada de esto no
-pierde nada: vuelve la cifra falsa **imposible** en vez de desaconsejada, y
-deja la vuelta atrás a un `ALTER TABLE` si el propietario reabre la 16.
+Spec: `docs/superpowers/specs/storage/00-decisions.md`.
 """
 
 from __future__ import annotations
@@ -67,12 +29,9 @@ from typing import NamedTuple
 
 from boe_agent.dominio.errores import ErrorIngesta
 
-#: Versiona lo que produce este módulo a partir de bytes idénticos.
-#:
-#: `/2` desde el 2026-09-17: al salir `ofertas_recibidas` cambia el
-#: `fila_hash` de los mismos bytes. `0010` no está aplicada en ninguna base
-#: persistente, pero una fila `/1` en una base de desarrollo se leería como
-#: *modificada* sin nada que dijese por qué.
+#: Versiona lo que produce este módulo a partir de bytes idénticos: sube
+#: cuando cambia el cálculo de `fila_hash`, para que una fila reprocesada
+#: con el mismo contenido no se lea como "modificada" sin motivo.
 PARSER_VERSION = "anuncios_l1/2"
 
 #: La modalidad que adjudica. `Licitación` convoca y `Otros` es otra cosa.
@@ -87,13 +46,12 @@ CAMPO_IMPORTE = "seleccionada"
 
 
 class NoEsUnaFormalizacion(ErrorIngesta):
-    """El documento no adjudica nada, y eso es legítimo.
+    """El documento no adjudica nada, y eso es legítimo (una licitación
+    convoca, no adjudica).
 
-    16 de los 47 anuncios comiteados son licitaciones: convocan, no adjudican.
-    Es la lección de la unidad 7 aplicada aquí -- un documento que
-    legítimamente no trae lo que buscamos no puede llegar por la misma puerta
-    que uno que no entendemos-- y por eso es una señal propia y no una
-    cuarentena ni una lista vacía.
+    Por qué: un documento que legítimamente no trae lo que buscamos no puede
+    llegar por la misma puerta que uno que no entendemos, así que es una
+    señal propia y no una cuarentena ni una lista vacía.
     """
 
 
@@ -109,13 +67,10 @@ class ContratoEnCuarentena(NamedTuple):
 class Contrato(NamedTuple):
     """Una adjudicación: un lote de un anuncio, para un adjudicatario.
 
-    Sin `importe` a secas, sin las ofertas de mayor y menor coste y sin el
-    recuento de ofertas recibidas: ver el docstring del módulo. Los campos son
-    un conjunto **cerrado**, y el test que lo cierra es una lista blanca --una
-    negra sólo prohíbe los nombres que alguien previó--. El nombre es
-    `importe_adjudicacion` y no `importe`
-    para que nadie lo sume con el `importe` de `concesion`, que es una
-    subvención y además ahí es SOLO DETALLE (`02-importes.md`).
+    Por qué: sin las ofertas de mayor/menor coste ni el recuento de ofertas
+    (ver docstring del módulo). El campo es `importe_adjudicacion`, no
+    `importe`, para que nadie lo sume con el `importe` de `concesion` (una
+    subvención, otro concepto).
     """
 
     documento_id: str
@@ -209,7 +164,7 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
     _, bloque_adj = adjudicatarios
 
     # Nombre y NIF viven en el mismo grupo de clave, así que se indexan por
-    # su prefijo (`12.1` o `12.1` dentro de `12.1.2`) y no por su posición.
+    # su prefijo y no por su posición.
     nombres: dict[str, tuple[str | None, str, str | None]] = {}
     for par in _PAR.finditer(bloque_adj):
         clave, etiqueta, valor = par.group(1), par.group(2).strip(), par.group(3).strip()

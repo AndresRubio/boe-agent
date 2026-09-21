@@ -4,15 +4,13 @@ Criterio 1 de la unidad 6: *los totales por entidad concilian contra
 `grandesbeneficiarios` sumando `ayudaEquivalente`, y la conciliación
 publica su cobertura con denominador.*
 
-**La columna está nombrada en el criterio a propósito.** Medido el
-2026-09-13 sobre 19 celdas (entidad, año) de cuatro entidades
-(`_medido.md` §5): `ayudaETotal` casa **al céntimo** con la suma de
-`ayudaEquivalente` en 19 de 19, y con la de `importe` sólo en 17 de 19.
-Las dos que discrepan lo hacen por poco -- 1.415 € sobre 154 M y
-264.464,91 € sobre 762 M -- y sin patrón visible, que es exactamente la
-forma en que una conciliación equivocada sobrevive meses leyéndose como
-«redondeos de la fuente». Aquí se suma `ayuda_equivalente` y no hay una
-rama que sume `importe`.
+**La columna está nombrada en el criterio a propósito.** `ayudaETotal` casa
+**al céntimo** con la suma de `ayudaEquivalente` en 19 de 19 celdas
+(entidad, año) medidas, y con la de `importe` sólo en 17 de 19 -- sin
+patrón visible en las dos que discrepan, que es exactamente la forma en
+que una conciliación equivocada sobrevive leyéndose como «redondeos de la
+fuente». Aquí se suma `ayuda_equivalente` y no hay una rama que sume
+`importe`.
 
 **Qué es una fila de `grandesbeneficiarios`.** Un agregado por (entidad,
 ejercicio) con cuatro campos -- `ayudaETotal`, `beneficiario`,
@@ -35,19 +33,9 @@ una fila es una entidad.
    cruzan por ninguna clave (restricción 2, decisión O2 del propietario).
    Las claves son el NIF extraído y el `idPersona`, y no hay una tercera.
 4. **Publicar una discrepancia sin decir qué parte de ella es cuarentena
-   nuestra.** Añadido en la ronda de arreglos B de la unidad 6; ver
-   `RetencionCuarentena`.
+   nuestra.** Ver `RetencionCuarentena`.
 
-**La cuarentena y la conciliación.** Este fichero no nombraba `cuarentena` ni
-una vez: `totales_de_l1` sumaba sólo `concesion` y `_main` ni exigía que la
-tabla existiera. Daba igual mientras esa rama no tuviera población. La prueba de
-carga le encontró **150 filas con NIF válido en el mayor día de 2025** --3,264 %
-de sus organizaciones, 195.964,71 € de 115.056.660,20 €-- rechazadas por
-`CHECK (beneficiario_raw NOT LIKE '%*%')` (D6-9). Sus entidades saldrían
-`DISCREPA` en el parte del año sin una línea que dijera que la causa es nuestra
-tabla y no BDNS, y el operador se pondría a buscar en la fuente lo que está en
-su propia base. Es la cara 5 del defecto de la casa girada 180º: aquí el cero no
-se lee como limpio, **el no-cero se lee como culpa de la fuente**.
+Spec: `docs/superpowers/specs/storage/02-importes.md`.
 """
 
 from __future__ import annotations
@@ -81,12 +69,10 @@ class PoblacionVacia(ErrorIngesta):
     """El agregado no trajo ni una fila del ejercicio pedido.
 
     **No es una conciliación con cobertura cero, es una conciliación que
-    no se ha hecho.** La diferencia importa porque con denominador cero
-    todas las cuotas dicen `None` y un informe de `None` es indistinguible
-    de una fuente caída. Es el gemelo de `bdns.VentanaVacia` y de
-    `taxonomias.LoteVacio` al grano de esta tarea: el reparto medido del
-    agregado son 2022–2026, así que un ejercicio de ese rango sin ni una
-    fila es un modo de fallo de la fuente, no un dato."""
+    no se ha hecho.** Con denominador cero todas las cuotas dicen `None`,
+    indistinguible de una fuente caída. Gemelo de `bdns.VentanaVacia` y
+    `taxonomias.LoteVacio`: el agregado cubre 2022-2026, así que un
+    ejercicio de ese rango sin ni una fila es fallo de la fuente, no dato."""
 
 
 class CeldaIncoherente(ErrorIngesta):
@@ -122,11 +108,10 @@ class CeldaRetenida(NamedTuple):
 
     `cuarentena` no guarda ni el NIF ni el dinero: guarda la **referencia**
     a la observación de L0 -- las seis coordenadas del grano más la
-    posición dentro de la página -- y esa decisión está argumentada en
-    `0007` (L0 ya es la copia; una copia en cuarentena sería persistencia
-    adicional de un registro que quizá no debería estar en ningún sitio).
-    Así que los euros retenidos por entidad no son una columna: son una
-    consulta, y esta celda es su resultado.
+    posición dentro de la página (`0007`: L0 ya es la copia, una copia en
+    cuarentena sería persistencia adicional de un registro que quizá no
+    debería estar en ningún sitio). Los euros retenidos por entidad no son
+    una columna: son una consulta, y esta celda es su resultado.
 
     **Los tres valores pueden faltar, y faltar significa algo distinto de
     cero**: una fila de cuarentena es por definición un registro que no se pudo
@@ -135,9 +120,8 @@ class CeldaRetenida(NamedTuple):
     filas se pudieron leer y cuántas atribuir.
 
     **El nombre no está aquí**: `beneficiario` se lee en la consulta para
-    sacarle el primer token y ahí acaba. Las filas de D6-9 llevan un asterisco
-    no inicial en el nombre, y la restricción 1 no se negocia por comodidad de
-    diagnóstico."""
+    sacarle el primer token y ahí acaba. La restricción 1 no se negocia por
+    comodidad de diagnóstico."""
 
     ventana: str
     invariante: str
@@ -154,18 +138,17 @@ class RetencionCuarentena(NamedTuple):
     """Lo que **nosotros** retenemos del ejercicio, con su cobertura
     pegada.
 
-    Mismo diseño que `ResultadoConciliacion` y por la misma razón: guarda **una
-    celda por fila de cuarentena pendiente** y no almacena ningún recuento, así
-    que tampoco aquí se puede entregar un numerador sin denominador. Los euros
-    retenidos de un ejercicio no son un `Decimal` suelto que alguien calcule y
-    pase: son una propiedad derivada de un censo que viaja entero.
+    Mismo diseño que `ResultadoConciliacion`: guarda **una celda por fila de
+    cuarentena pendiente** y no almacena ningún recuento, así que no se
+    puede entregar un numerador sin denominador. Los euros retenidos de un
+    ejercicio son una propiedad derivada de un censo que viaja entero, no
+    un `Decimal` suelto.
 
-    **La trampa que evita:** una cuota de cuarentena normalizada sobre lo que la
-    conciliación consiguió cruzar --«la cuarentena explica el 100 % de las
-    discrepancias» sobre la única que cruzó-- es el error que
-    `ResultadoConciliacion` existe para impedir. Cada cuota lleva su denominador
-    y el nombre de su población, y son dos poblaciones que no se mezclan: las
-    filas de cuarentena (aquí) y las del agregado (allí)."""
+    **La trampa que evita:** normalizar la cuarentena sobre lo que la
+    conciliación consiguió cruzar --«explica el 100 % de las discrepancias»
+    sobre la única que cruzó. Cada cuota lleva su denominador y el nombre de
+    su población; las filas de cuarentena (aquí) y las del agregado (allí)
+    son dos poblaciones que no se mezclan."""
 
     ejercicio: int
     celdas: tuple[CeldaRetenida, ...]
@@ -183,7 +166,7 @@ class RetencionCuarentena(NamedTuple):
     def ventanas(self) -> tuple[str, ...]:
         """Los días del ejercicio que tienen alguna fila retenida. Un
         recuento de euros reparte mal la sospecha; saber que están
-        concentrados en pocos días la reparte bien -- D6-9 midió 150 de
+        concentrados en pocos días la reparte bien -- se midieron 150 de
         4.596 en un día y **0 de 2.739** en otro."""
         return tuple(sorted({c.ventana for c in self.celdas}))
 
@@ -367,10 +350,8 @@ class Celda(_CeldaBase):
         """La línea con la que esta celda se publica en el parte.
 
         Existe para que **no haya un sitio donde una discrepancia se pueda
-        imprimir sin su retención al lado**. El detalle de discrepancias
-        vivía en `_main`, que las sacaba con la diferencia a secas; ahora
-        el tipo es el dueño de la línea y la retención no es opcional en
-        ella."""
+        imprimir sin su retención al lado**: el tipo es el dueño de la
+        línea y la retención no es opcional en ella."""
         cabeza = f"    {self.nif or self.id_persona}: fuente {self.fuente}"
         if self.l1 is None:
             return (
@@ -563,9 +544,8 @@ class ResultadoConciliacion(NamedTuple):
     @property
     def cuota_dinero_retenido(self) -> Cuota:
         """Euros del ejercicio que están en **nuestra** cuarentena y no en
-        L1, sobre el dinero que declara la fuente. Es la cifra que el
-        propietario necesita para decidir D6-9: sin ella, «dejarlo como
-        está» es indistinguible de no haber decidido."""
+        L1, sobre el dinero que declara la fuente. Sin esta cifra, «dejarlo
+        como está» es indistinguible de no haber decidido."""
         return Cuota(
             sum((c.retenido for c in self.celdas if c.retenido), Decimal(0)),
             self.dinero_de_la_fuente,
@@ -577,15 +557,12 @@ class ResultadoConciliacion(NamedTuple):
         antes que las discrepancias.
 
         El orden no es estético: una lista de discrepancias vacía sobre
-        cobertura cero es el aspecto exacto de «todo cuadra», y es el estado en
-        que está este proyecto hasta que el propietario lance la corrida del año
-        (O6-2).
+        cobertura cero es el aspecto exacto de «todo cuadra».
 
-        **El detalle de las celdas lo publica este método y no `_main`**, donde
-        vivía con la diferencia a secas y sin la retención al lado. Se imprimen
-        las 20 mayores por diferencia absoluta y, **antes**, las que nuestra
-        cuarentena explica aunque no discrepen -- las *sin contrapartida* con
-        retención, el caso que el parte ocultaba peor."""
+        **El detalle de las celdas lo publica este método, no el llamante.**
+        Se imprimen las 20 mayores por diferencia absoluta y, **antes**, las
+        que nuestra cuarentena explica aunque no discrepen -- las *sin
+        contrapartida* con retención, el caso que el parte oculta peor."""
         retenidas_sin_comparar = tuple(
             c for c in self.con_retencion if c.l1 is None
         )
@@ -666,11 +643,9 @@ def conciliar(
     Función pura: ni red, ni base de datos, ni reloj. `filas` es el
     agregado tal cual lo devuelve la fuente, **de todos los ejercicios**:
     el parámetro `ejercicio` de la API se descarta en silencio y devuelve
-    la tabla entera (`_medido.md` §4.1, y
-    `tests/fuentes/test_filtros_diferenciales.py` lo comprueba en vivo), así que
-    la separación por ejercicio se hace aquí y no allí. Si alguna vez
-    empieza a filtrar, esa prueba diferencial se pone roja y esto se puede
-    simplificar; hasta entonces, no.
+    la tabla entera, así que la separación por ejercicio se hace aquí y no
+    allí. Si alguna vez empieza a filtrar, la prueba diferencial que lo
+    comprueba se pone roja y esto se puede simplificar; hasta entonces, no.
 
     `retencion` no lleva valor por defecto **a propósito**: es lo que hace
     imposible producir un resultado sin haber mirado la cuarentena. Una
@@ -771,10 +746,8 @@ def _euros(valor: object) -> Decimal:
 
     `Decimal(761946962.65)` arrastra el error binario del float y deja de
     casar al céntimo con un `numeric` de PostgreSQL; `Decimal("761946962.65")`
-    es exacto. La conciliación entera se juega en el céntimo -- las dos
-    celdas que fallaron en la medición lo hicieron por 1.415 € sobre
-    154 M -- así que la conversión no puede ser aproximada en ningún
-    punto."""
+    es exacto. La conciliación entera se juega en el céntimo, así que la
+    conversión no puede ser aproximada en ningún punto."""
     if valor is None:
         raise ValueError(
             "una fila de grandesbeneficiarios sin 'ayudaETotal': sin importe "
@@ -798,10 +771,8 @@ CUARENTENA = "cuarentena"
 TABLA_L0 = "l0_paginas"
 
 #: Lo que el modo de sólo lectura **comprueba** antes de leer -- no lo que
-#: fabrica: este modo no aplica migraciones (O6-1, O6-2). Hasta la ronda de
-#: arreglos B exigía sólo `concesion`, así que la conciliación podía correr
-#: sobre una base sin `cuarentena` y publicar discrepancias sin haber
-#: podido mirar nunca su causa.
+#: fabrica: este modo no aplica migraciones. Sin `cuarentena` la
+#: conciliación publicaría discrepancias sin poder mirar su causa.
 TABLAS_EXIGIDAS = (TABLA, CUARENTENA, TABLA_L0)
 
 
@@ -820,10 +791,8 @@ def totales_de_l1(conn: psycopg.Connection, *, ejercicio: int) -> TotalesL1:
 
     **Suma `ayuda_equivalente`, y no hay una rama que sume `importe`.**
     `migraciones/0007_l1_concesiones.sql` ya marca las dos columnas
-    (*AUTORITATIVO* / *SOLO DETALLE*), y la medición de `_medido.md` §5 lo
-    confirma desde fuera con una segunda fuente de la propia
-    administración: 19 de 19 celdas con `ayudaEquivalente`, 17 de 19 con
-    `importe`.
+    (*AUTORITATIVO* / *SOLO DETALLE*), confirmado desde fuera con una
+    segunda fuente de la propia administración (ver spec del módulo).
 
     **Sólo el estado vigente** (`valid_to IS NULL`): `concesion` es
     append-only y versionada, así que sumar las versiones cerradas
@@ -831,29 +800,15 @@ def totales_de_l1(conn: psycopg.Connection, *, ejercicio: int) -> TotalesL1:
     publicado.
 
     **El ejercicio se filtra por rango medio abierto sobre `fecha_concesion`**,
-    no con `EXTRACT(YEAR FROM ...)`. Las dos dan el mismo resultado, y
-    **ninguna de las dos usa el índice de `fecha_concesion` que la decisión O6-1
-    metió en `0007`** -- medido sobre una `concesion` real de 654.906 filas,
-    256 MB, tras `VACUUM ANALYZE`:
+    no con `EXTRACT(YEAR FROM ...)`: dan el mismo resultado, y ninguna de
+    las dos formas usa el índice de `fecha_concesion` que O6-1 metió en
+    `0007` -- medido, ese índice sirve al paso de lápidas (que va por día),
+    no a una consulta que pide el 100 % de la tabla. Será la forma correcta
+    el día que `concesion` sostenga más de un ejercicio; hoy no compra
+    rendimiento.
 
-    | forma | plan | tiempo |
-    |---|---|---|
-    | rango medio abierto (ésta) | **Seq Scan** | 836 / 694 ms |
-    | `EXTRACT(YEAR …) = 2025` | Parallel Seq Scan | 634 ms |
-    | rango con `enable_seqscan=off` | Index Scan | **759 ms** -- *peor* |
-
-    El motivo es la selectividad, no la forma de la consulta: el rango pedido es
-    el **100 %** de la tabla que produce el backfill de 2025, y un índice no
-    puede ayudar a una consulta que quiere todas las fechas. Esto **no** dice
-    que O6-1 esté mal -- el índice sirve al paso de lápidas, que va por día
-    (0,487 ms con Index Scan sobre un día mediano), que es lo que la migración
-    dice que hace. Lo que queda en pie del rango medio abierto es que será la
-    forma correcta el día que `concesion` sostenga más de un ejercicio; hoy no
-    compra rendimiento, y decirlo es más barato que dejar escrita una ventaja
-    que no existe.
-
-    Que `ejercicio` **sea** el año de `fechaConcesion` está medido: 19 de
-    19 celdas (entidad, año), no es el año de convocatoria ni el de pago.
+    Que `ejercicio` **sea** el año de `fechaConcesion` está medido sobre
+    19 celdas (entidad, año): no es el año de convocatoria ni el de pago.
 
     Devuelve los dos diccionarios porque el cruce usa las dos claves y
     ninguna más. **El nombre no es una clave** y no se lee aquí."""
@@ -889,10 +844,9 @@ def totales_de_l1(conn: psycopg.Connection, *, ejercicio: int) -> TotalesL1:
 
 
 def _acumular(destino: dict, clave, suma: Decimal, cuantas: int, id_persona: int):
-    """Un NIF puede aparecer bajo varios `idPersona` -- la unidad 5 lo
-    midió y `entidades.py` tiene una resolución escrita para ello -- así
-    que el agregado por NIF suma los grupos en vez de quedarse con el
-    último."""
+    """Un NIF puede aparecer bajo varios `idPersona` (`entidades.py` tiene
+    una resolución escrita para ello), así que el agregado por NIF suma
+    los grupos en vez de quedarse con el último."""
     previo = destino.get(clave)
     if previo is None:
         destino[clave] = TotalL1(suma, cuantas, (id_persona,))
@@ -929,8 +883,7 @@ def retencion_de_cuarentena(
     mismo euro del mismo hueco.
 
     **Qué sale de aquí y qué no.** Salen el NIF, el `idPersona` y el importe.
-    **El nombre no**: se lee para extraer el primer token y ahí acaba -- las
-    filas de D6-9 llevan un asterisco no inicial en el `beneficiario`, y la
+    **El nombre no**: se lee para extraer el primer token y ahí acaba -- la
     restricción 1 no se relaja por comodidad de diagnóstico.
 
     **Lo que no puede resolver, publicado en vez de disimulado.** Un registro
@@ -942,11 +895,10 @@ def retencion_de_cuarentena(
 
     **Coste.** Una fila pendiente por vuelta, con el `contenido` de su página
     convertido a `jsonb` una sola vez por fila (de ahí el `LATERAL`). No está
-    medido a escala de año contra una base real, porque el proyecto no tiene
-    ninguna con el año cargado. Lo que sí está medido es la población que lo
-    hace necesario: 150 filas en el mayor día de 2025.
+    medido a escala de año contra una base real; sí está medida la población
+    que lo hace necesario, en la spec del módulo.
 
-    La transacción es del llamante, como en todo lo que lee o escribe."""
+    Transacción: del llamante."""
     _exigir_transaccion(conn, "retencion_de_cuarentena")
     desde = f"{ejercicio:04d}-01-01"
     hasta = f"{ejercicio + 1:04d}-01-01"
@@ -1020,13 +972,9 @@ def _euros_o_nada(valor: object) -> Decimal | None:
 #: medido: 15 páginas a ~1 s cada una para las 148.916 filas.
 PAGE_SIZE = 10000
 
-#: El ritmo contra la fuente **no está aquí**. Hasta la revisión de
-#: costuras de la unidad 6 este módulo tenía un `PAUSA = 1.0` que enhebraba
-#: hasta `recorrer_grandes_beneficiarios`, y era el único ritmo de un
-#: camino feliz de todo `src/`: 15 peticiones por corrida, el 0,6 % del
-#: tráfico del año. Ahora lo impone `cliente.Cliente` para todas las
-#: peticiones del proyecto (`cliente.PAUSA_POR_DEFECTO`), y aquí no queda
-#: ninguna copia que pueda quedarse desincronizada de aquélla.
+#: El ritmo contra la fuente **no está aquí**: lo impone `cliente.Cliente`
+#: para todas las peticiones del proyecto (`cliente.PAUSA_POR_DEFECTO`), y
+#: aquí no queda ninguna copia que pueda desincronizarse de aquélla.
 
 
 def conciliar_ejercicio(
@@ -1067,13 +1015,11 @@ def _main() -> None:
     ```
 
     **No escribe nada en la base, y eso incluye no aplicar migraciones.** Es el
-    segundo modo de sólo lectura del proyecto y copia al primero
-    (`barrido --completitud`, C-44): lo que necesita de la base lo **comprueba**
-    con `exigir_tablas` en vez de fabricarlo. `0007` y `0008` no se han aplicado
-    nunca a ninguna base, y aplicarlas congela sus checksums --fichero entero,
-    comentarios incluidos-- para siempre; O6-1 y O6-2 reservan ese gesto al
-    propietario. Si se encuentra la base a medias, dice qué le falta y sale
-    distinto de cero.
+    segundo modo de sólo lectura del proyecto, igual que `barrido --completitud`:
+    lo que necesita de la base lo **comprueba** con `exigir_tablas` en vez de
+    fabricarlo. Aplicar migraciones congela sus checksums --fichero entero,
+    comentarios incluidos-- para siempre; ese gesto se reserva al propietario.
+    Si se encuentra la base a medias, dice qué le falta y sale distinto de cero.
 
     **Sí toca la red**: 15 peticiones al agregado, con el ritmo que
     `cliente.Cliente` impone a todo el proyecto. No es gratis para la fuente, a
@@ -1105,10 +1051,8 @@ def _main() -> None:
             resultado = conciliar_ejercicio(conn, cliente, ejercicio=ejercicio)
         conn.rollback()
 
-    # El detalle por celda lo publica `informe()`, no este bucle. Vivía
-    # aquí, imprimiendo la diferencia a secas, y era el único sitio del
-    # proyecto capaz de publicar una discrepancia sin decir qué parte de
-    # ella es nuestra cuarentena.
+    # El detalle por celda lo publica `informe()`, no este bucle: es el
+    # único sitio con la retención al lado de cada discrepancia.
     print(resultado.informe())
     if resultado.cuota_cubierta.numerador != resultado.filas:
         raise SystemExit(1)

@@ -18,11 +18,9 @@ def dsn() -> str:
 
 def conectar(cadena: str | None = None) -> psycopg.Connection:
     """Abre una conexión nueva a `cadena` (o a la que devuelva `dsn()` si no
-    se especifica).
-
-    El parámetro no se llama `dsn` para no tapar a la función `dsn()` dentro
-    del cuerpo: esa colisión de nombres era la única razón de ser del
-    `_resolver_dsn()` que duplicaba a `dsn()`.
+    se especifica). `dsn()` lee `BOE_AGENT_DSN` y, si no está definida, usa
+    el valor por defecto local -- en silencio, sin avisar de que está usando
+    ese valor por defecto.
 
     autocommit se fija explícitamente a False: cada conexión empieza en una
     transacción implícita que el llamador controla con commit()/rollback().

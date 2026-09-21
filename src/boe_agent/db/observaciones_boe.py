@@ -43,13 +43,16 @@ TABLA = "observaciones_boe"
 #: El conjunto cerrado de `desenlace`, igual que lo exige el CHECK
 #: `observaciones_boe_desenlace_valido` de `0011`. Se expone para que el
 #: conductor no repita las cinco cadenas a mano ni pueda divergir de lo que
-#: la base acepta: `test_desenlace_valido_acepta_exactamente_DESENLACES`
-#: compara esta constante contra `pg_get_constraintdef`, así que la promesa
-#: está pinchada y no sólo escrita.
+#: la base acepta.
 #:
-#: `sin_5a` y `sin_edicion` son **dos hechos distintos** y nunca son ciertos
-#: a la vez -- la misma separación que `Resultado` lleva en `recogida_boe` y
-#: que `SinSeccion5A`/`SumarioIlegible` llevan en `fuentes/boe.py`.
+#: - `completo`: el día tiene sumario y se guardó todo lo declarado.
+#: - `incompleto`: el día tiene sumario pero falta algo de lo declarado.
+#: - `sin_5a`: el sumario existe pero no trae sección 5A.
+#: - `sin_edicion`: el día no tiene sumario (domingo, festivo declarado).
+#: - `fallo`: el intento no llegó a un desenlace observable.
+#:
+#: `sin_5a` y `sin_edicion` son dos hechos distintos y nunca son ciertos a
+#: la vez.
 DESENLACE_COMPLETO = "completo"
 DESENLACE_INCOMPLETO = "incompleto"
 DESENLACE_SIN_5A = "sin_5a"

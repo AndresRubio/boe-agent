@@ -1,16 +1,16 @@
-"""Punto de entrada de la unidad 5: recomputar la dimensión de entidades.
+"""Punto de entrada para recomputar la dimensión de entidades.
 
     python -m boe_agent.comandos.entidades
 
-Vivía dentro de `boe_agent.db.entidades` por el mismo motivo -- y con el
-mismo efecto -- que el de la unidad 1: era el único sitio desde el que ese
-módulo de almacén importaba `conexion` y `migraciones`, y sacarlo de ahí
-deja a `db/entidades.py` sin saber quién abre la conexión ni quién decide
-cuándo se aplican migraciones. Mismo comando y mismo comportamiento.
+Capa `comandos/`: abre la conexión, aplica migraciones, conduce la proyección
+e imprime. No sabe nada del esquema; `db/entidades.py` no sabe nada de quién
+abre la conexión ni de si alguien va a mostrar el resultado.
 
-`_informar` viene con él porque imprime, y quien imprime es el comando:
-`proyectar_entidades` devuelve un `ResultadoEntidades` y no sabe si alguien
-lo va a mostrar por pantalla, meterlo en un informe o descartarlo.
+Invariantes:
+- La proyección es de toda la tabla vigente: este comando no toma ventana.
+- Toda cifra impresa sale con su denominador y el nombre de su población.
+
+Spec: `docs/superpowers/specs/storage/03-entidades.md`.
 """
 
 from boe_agent.db.conexion import conectar
@@ -19,15 +19,14 @@ from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 
 
 def _informar(resultado: ResultadoEntidades) -> None:
-    """El reparto y sus cuotas -- las **seis** que imprime el bucle de
-    abajo --, cada una con su denominador y el nombre de su población.
-    (Decía "las tres cuotas" hasta la revisión de rama M-8, 2026-09-13.)
+    """Imprime por pantalla el reparto y las seis cuotas del resultado, cada
+    una con su denominador y el nombre de su población. No devuelve nada, no
+    toca la base y no sale a la red.
 
-    Se imprimen `numerador/denominador` y **después** el porcentaje, en ese
-    orden y nunca el porcentaje solo: `_constraints.md` 6 lo exige, y el
-    motivo tiene nombre propio en este proyecto -- "84,2 %" le costó a una
-    sesión anterior una decisión equivocada porque nadie podía ver que el
-    denominador era el día entero y no las organizaciones."""
+    Por qué: se imprime `numerador/denominador` y **después** el porcentaje,
+    nunca el porcentaje solo. Un porcentaje suelto no dice sobre qué
+    población se mide, y dos poblaciones distintas del mismo día dan cifras
+    distintas que nadie puede distinguir al leerlas."""
     print(
         f"{resultado.concesiones_vigentes} concesiones vigentes; "
         f"entidades: {resultado.entidades_nuevas} nuevas, "
@@ -59,24 +58,17 @@ def _informar(resultado: ResultadoEntidades) -> None:
 
 
 def _main() -> None:
-    """Punto de entrada: aplica las migraciones pendientes y recomputa la
-    dimensión entera contra la base configurada en `BOE_AGENT_DSN`. Un
-    script, no un CLI: sin argparse y sin opciones, igual que
-    `taxonomias._main`.
+    """Aplica las migraciones pendientes, recomputa la dimensión entera contra
+    la base configurada en `BOE_AGENT_DSN`, confirma e imprime el reparto.
+    Cierra siempre la conexión. Un script, no un CLI: sin argparse y sin
+    opciones, y sin rango de fechas porque la proyección es de toda la tabla
+    vigente.
 
-        python -m boe_agent.comandos.entidades
+    Transacción: **dos**, no una. `migraciones.aplicar` commitea por dentro;
+    la de la proyección es de este script, que la confirma aquí.
 
-    No toma rango de fechas, y eso es la API haciéndose visible: la
-    proyección es de toda la tabla vigente, no de una ventana.
-
-    **Son dos transacciones, no una** (revisión de costuras, m-6): la
-    versión anterior de este docstring decía "confirma aquí, una sola vez",
-    y `migraciones.aplicar` comitea por dentro. El orden es el correcto y no
-    hay nada a medias -- una migración confirmada antes de una proyección
-    fallida deja el esquema puesto y la dimensión intacta, que es lo
-    deseable --, pero la frase describía una atomicidad que no existe. Lo
-    que sí es cierto y es lo que importa: **la transacción de la proyección
-    es del llamante**, y en este camino el llamante es este script."""
+    Por qué el orden es ése: una migración confirmada antes de una proyección
+    fallida deja el esquema puesto y la dimensión intacta."""
     conn = conectar()
     try:
         aplicar(conn, DIRECTORIO_POR_DEFECTO)

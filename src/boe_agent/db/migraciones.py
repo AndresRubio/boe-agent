@@ -38,38 +38,19 @@ class EsquemaIncompleto(ErrorIngesta):
 
 def exigir_tablas(conn: psycopg.Connection, tablas: Sequence[str]) -> None:
     """Comprueba que `tablas` existen. **No las crea, ni las repara, ni
-    escribe nada.**
+    escribe nada.** Lanza `EsquemaIncompleto` si falta alguna.
 
-    Existe por el candidato #44: `barrido._main` llamaba a `aplicar` **antes**
-    de mirar qué modo le habían pedido, así que `--completitud` --que se
-    anuncia, con razón, como "contesta sin barrer nada y con cero peticiones"--
-    aplicaba de camino todas las migraciones pendientes y congelaba sus
-    checksums para siempre. Las dos seguridades anunciadas eran ciertas y
-    tapaban la acción más irreversible del proyecto.
+    `to_regclass` devuelve NULL en vez de lanzar cuando el nombre no existe,
+    así que preguntar por una tabla ausente es un dato, no un error de SQL.
+    Transacción: del llamante.
 
-    Un modo de sólo lectura que encuentra la base a medias tiene dos salidas
-    honestas: contestar sobre lo que hay, o decir qué falta y parar. Fabricar
-    el esquema para poder contestar "no hay nada" es la tercera.
-
-    **Se comprueban todas las tablas que el camino PUEDE necesitar, no las que
-    necesita hoy** -- una rama a la que no llega población lo pasa todo sin
-    existir. `completitud_del_rango` sólo pregunta a L0 por los días que el
-    libro da por traídos, así que sobre un libro vacío no toca `l0_paginas` ni
-    una vez: una comprobación que sólo mirase `conteos_dia` pasaría en verde
-    sobre la base vacía para caerse con un `UndefinedTable` el día que el libro
-    tenga filas.
-
-    **El grano es la tabla**, y se dice en vez de insinuarse: un esquema a
-    medio migrar --la tabla de `0004` sin la columna que le añade `0005`--
-    pasa aquí y falla luego en el `SELECT` con `UndefinedColumn`. No es un
-    agujero en la propiedad defendida (un `SELECT` que falla no escribe nada);
-    es un mensaje peor.
-
-    `to_regclass` devuelve NULL en vez de lanzar cuando el nombre no existe:
-    preguntar por una tabla ausente tiene que ser un dato, no un error de SQL.
-
-    **La transacción es del llamante** (restricción 9), igual que
-    `paginas_redactadas.cobertura`.
+    Por qué: un modo de sólo lectura que encuentra la base a medias sólo
+    tiene dos salidas honestas -- contestar sobre lo que hay, o decir qué
+    falta y parar -- nunca fabricar el esquema para poder contestar. Se
+    comprueban todas las tablas que el camino PUEDE necesitar, no sólo las
+    que usa con la base actual: una rama sin población las pasaría sin
+    existir. El grano es la tabla, no la columna: un esquema a medio migrar
+    falla más tarde en el `SELECT` con `UndefinedColumn`.
     """
     if not tablas:
         raise ValueError(

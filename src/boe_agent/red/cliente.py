@@ -1,14 +1,16 @@
 """Cliente HTTP con validación de forma antes que estado.
 
-La mayoría de los modos de fallo de esta API devuelven HTTP 200: el WAF
-responde una página HTML en latin-1, un parámetro desconocido se ignora en
-silencio y vuelve la tabla entera sin filtrar, un cuerpo de error llega en
-latin-1 donde los de éxito son UTF-8, un 204 trae cero bytes, y una consulta
-cara contesta JSON válido diciendo que la base está en mantenimiento. Confiar
-en el status code produce números confiados y equivocados, así que la forma del
-cuerpo se valida antes -- la escalera numerada de `_get_json_una_vez` está
-ordenada a propósito y no se reordena. Lista completa: `AGENTS.md`;
-caracterización: `ingestion/02-api-bdns.md` y `06-validation.md`.
+Capa `red/`. No sabe de ninguna fuente concreta.
+
+Invariantes:
+- La mayoría de los modos de fallo de esta API devuelven HTTP 200 (WAF en
+  HTML, parámetro ignorado en silencio, 204 con cuerpo vacío, JSON válido
+  de mantenimiento): confiar en el status code produce números confiados y
+  equivocados, así que la forma del cuerpo se valida antes.
+- La escalera numerada de `_get_json_una_vez`/`_traer_cuerpo` está ordenada
+  a propósito y no se reordena.
+
+Spec: `docs/superpowers/specs/ingestion/02-api-bdns.md`.
 """
 
 from collections.abc import Callable
@@ -33,22 +35,10 @@ USER_AGENT = "boe-agent/0.1 (+https://github.com/boe-agent; auditoria de gasto p
 ACCEPT = "application/json"
 
 #: Intervalo mínimo entre los **comienzos** de dos peticiones, en segundos.
-#:
-#: La restricción 13 dice que la fuente es un servicio público de una
-#: administración y que el ritmo es parte del diseño. Hasta la unidad 6 el
-#: proyecto la cumplía sobre el **0,6 %** de su tráfico: el único `time.sleep`
-#: de camino feliz en todo `src/` estaba en `recorrer_grandes_beneficiarios`
-#: (15 peticiones por conciliación), mientras el barrido del año --2.024-2.297
-#: páginas más 365 sondas, ~4 h, ~14 GB-- iba tan rápido como la red lo
-#: sirviera.
-#:
-#: Vive aquí y no en cada recorrido porque éste es el único punto por el que
-#: pasan las tres poblaciones de peticiones del proyecto: un `pausa=` en
-#: `recorrer_dia` dejaría fuera las sondas de `contar_dia`, habría que
-#: enhebrarlo por tres firmas, y un endpoint nuevo nacería sin él.
-#:
-#: Valor medido: 149 peticiones seguidas al agregado sin pausa no produjeron
-#: ningún 429, y de ahí se fijó 1,0 s como ritmo del proyecto.
+#: La restricción 13 pide respetar el ritmo de un servicio público; vive
+#: aquí y no en cada recorrido porque es el único punto por el que pasan
+#: las tres poblaciones de peticiones del proyecto. 149 peticiones seguidas
+#: sin pausa no produjeron ningún 429; de ahí 1,0 s.
 PAUSA_POR_DEFECTO = 1.0
 
 
@@ -76,18 +66,13 @@ _REINTENTABLES = (BloqueoWAF, RespuestaInvalida, httpx.TransportError)
 def _ritmo(pausa: float | None, *, va_a_la_fuente: bool) -> float:
     """El intervalo mínimo entre peticiones con el que nace un cliente.
 
-    **El ritmo sólo se apaga inyectando un `transport`**, y no hay otra forma.
-    Un cliente con transporte inyectado no habla con ningún servicio: es un
-    `httpx.MockTransport`. Los ~1.500 tests offline ya lo inyectan todos, y
-    ninguno de los cuatro llamantes de producción (`barrido`, `taxonomias`,
-    `paginas_redactadas`, `conciliacion`) pasa transporte.
+    Lanza `ValueError` si `pausa` es negativa, o si es menor que
+    `PAUSA_POR_DEFECTO` en un cliente que va a la fuente real.
 
-    En un cliente que **sí** va a la fuente, `pausa` por debajo de
-    `PAUSA_POR_DEFECTO` es un `ValueError`, no una opción -- la diferencia con
-    un `pausa=0` corriente, que se copia y se pega igual de bien que la llamada
-    desnuda y encima parece deliberado (misma razón que la decisión D6-1 para
-    rechazar una bandera en `aplicar()`). Subirlo sí se puede: ir más despacio
-    con una administración nunca es un error.
+    Por qué: el ritmo sólo se apaga inyectando un `transport` (ningún
+    llamante de producción lo hace). Bajarlo con `pausa=` en un cliente real
+    se rechaza a propósito, para que no se copie y pegue como si fuera una
+    opción cualquiera; subirlo sí se admite.
     """
     if pausa is None:
         return PAUSA_POR_DEFECTO if va_a_la_fuente else 0.0
@@ -106,14 +91,13 @@ def _ritmo(pausa: float | None, *, va_a_la_fuente: bool) -> float:
 
 
 def _espera_pendiente(pausa: float, ultima: float | None, ahora: float) -> float:
-    """Lo que falta para que se cumpla el intervalo mínimo, o 0.
+    """Segundos que faltan para el intervalo mínimo, o 0.
 
-    **Entre comienzos, no entre respuesta y petición.** El coste de una
-    petición lo manda el offset: pasados ~400.000 una página cuesta 11-14 s, y
-    un hueco ciego de 1 s tras cada respuesta añadiría ~40 minutos al año
-    entero sin pedirle a la fuente ni una petición menos por segundo. Medir
-    desde el comienzo de la anterior acota el ritmo a lo que de verdad protege
-    y hace que **componga** con cualquier espera de arriba (el backoff de
+    `ultima` es el comienzo de la petición anterior (reloj monótono), o
+    `None` si no ha salido ninguna: la primera nunca espera.
+
+    Por qué: el intervalo se mide **entre comienzos**, no entre respuesta y
+    petición. Así compone con cualquier espera de arriba (el backoff de
     `_con_reintentos`, la pausa de un recorrido) en vez de sumarse a ella.
     """
     if not pausa or ultima is None:
@@ -124,8 +108,8 @@ def _espera_pendiente(pausa: float, ultima: float | None, ahora: float) -> float
 class Cliente:
     """Cliente HTTP de solo lectura que valida forma antes que estado.
 
-    **Y el sitio donde vive el ritmo con el que se le pide a la fuente.**
-    Ver `PAUSA_POR_DEFECTO` y `_ritmo`."""
+    También el sitio donde vive el ritmo con el que se le pide a la fuente:
+    ver `PAUSA_POR_DEFECTO` y `_ritmo`."""
 
     def __init__(
         self,
@@ -179,14 +163,12 @@ class Cliente:
         self, url: str, params: dict | None = None, *, exige_advertencia: bool = False
     ) -> tuple[dict | list, str]:
         """Como `get_json`, pero devuelve además la URL efectivamente
-        solicitada: la que compuso httpx con `params` incluidos, leída de
-        la petición que de verdad salió, no reensamblada a mano aquí.
+        solicitada: la que compuso httpx con `params` incluidos, leída de la
+        petición que de verdad salió, no reensamblada a mano aquí.
 
-        Existe para poder registrar procedencia. Guardar como `source_url`
-        una URL sin sus parámetros de consulta describe una petición
-        distinta de la que se hizo: replayed, devuelve otro recorte o la
-        tabla entera. En un sistema cuya propiedad rectora es la
-        auditabilidad, eso es peor que no tener la columna.
+        Por qué: para registrar procedencia. Guardar `source_url` sin sus
+        parámetros describe una petición distinta de la que se hizo --
+        replayed, devuelve otro recorte o la tabla entera.
         """
         return self._con_reintentos(
             lambda: self._get_json_una_vez(
@@ -235,29 +217,22 @@ class Cliente:
     def _traer_cuerpo(self, url: str, params: dict | None) -> tuple[bytes, httpx.Response]:
         """Los peldaños 0-5 de la escalera: los que no miran el formato.
 
-        Los comparten la puerta de JSON y la de texto. Están aquí, y no
-        copiados en cada una, porque una copia deriva: el peldaño 5 (cuerpo
-        vacío) se añadió después que el resto, y en dos copias habría
-        aterrizado en una sola.
+        Por qué: los comparten la puerta de JSON y la de texto. Una copia en
+        cada una deriva -- así ya pasó con el peldaño 5 (cuerpo vacío).
         """
-        # 0. El ritmo. Va aquí, en la única función que de verdad sale a
-        #    la red, para que lo tengan las tres poblaciones de peticiones
-        #    del proyecto -- las páginas de `recorrer_dia`, las sondas de
-        #    `contar_dia` (que entran por `total_elements`, no por
-        #    `get_json`) y el agregado de `grandesbeneficiarios` -- y
-        #    también los reintentos, que son peticiones como las demás.
+        # 0. El ritmo: va aquí, en la única función que de verdad sale a la
+        #    red, para que lo tengan las tres poblaciones de peticiones del
+        #    proyecto y también los reintentos.
         self._esperar_turno()
 
-        # 1. La petición y la lectura del cuerpo como bytes crudos.
         response = self._http.get(url, params=params)
         contenido = response.content
 
         # 2. Forma antes que estado: un bloqueo del WAF llega como HTML con
         #    status 200, así que esto precede a cualquier otra comprobación.
-        #    `lstrip()` copia el cuerpo entero a sabiendas -- el paso 1 ya lo
-        #    materializó con `.content`. Recortar antes de limpiar
-        #    (`contenido[:N].lstrip()`) sí cambiaría el comportamiento: un
-        #    prefijo de espacios más largo que N escondería el `<html`.
+        #    Recortar antes de limpiar (`contenido[:N].lstrip()`) sí cambiaría
+        #    el comportamiento: un prefijo de espacios más largo que N
+        #    escondería el `<html`.
         inicio = contenido.lstrip()[:16].lower()
         if inicio.startswith(b"<html") or inicio.startswith(b"<!doctype html"):
             raise BloqueoWAF(f"el WAF bloqueó la petición a {url}")
@@ -270,20 +245,13 @@ class Cliente:
         if response.status_code >= 400:
             raise RespuestaInvalida(f"{url} devolvió el status {response.status_code}")
 
-        # 5. Cuerpo vacío con status que no es de error. Real, no hipotético
-        #    (2026-09-12, `02-api-bdns.md`): `?vpd=ZZZ` en /finalidades
-        #    devuelve 204, Content-Type application/json, cero bytes. Más
-        #    traicionero que los pasos 3 y 4 porque 204 es éxito y el cuerpo no
-        #    está mal formado: sencillamente no está. Sin esto, el paso 6
-        #    fallaría con JSONDecodeError acusando "no es JSON UTF-8 válido" --
-        #    el diagnóstico equivocado, que manda al operador a buscar un bug
-        #    de codificación inexistente. Se compara `contenido.strip()` para
-        #    tratar igual un cuerpo de sólo espacios. Es el cuarto invariante
-        #    ("un resultado vacío es un error, no un dato") disfrazado de éxito.
-        #
-        #    `RespuestaInvalida` sigue en `_REINTENTABLES` a propósito: un
-        #    cuerpo vacío es el caso límite de un sobre truncado, que el módulo
-        #    ya trata como transitorio. Es una decisión, no un olvido.
+        # 5. Cuerpo vacío con status que no es de error: real, no hipotético
+        #    (`?vpd=ZZZ` en /finalidades devuelve 204, JSON, cero bytes). Más
+        #    traicionero que 3 y 4 porque 204 es éxito y el cuerpo no está mal
+        #    formado, sencillamente no está; sin esto el paso 6 acusaría "no
+        #    es JSON UTF-8 válido", el diagnóstico equivocado. Sigue en
+        #    `_REINTENTABLES` a propósito: es el caso límite de un sobre
+        #    truncado, que el módulo ya trata como transitorio.
         if not contenido.strip():
             raise RespuestaInvalida(
                 f"{url} devolvió el status {response.status_code} con el cuerpo vacío"
@@ -294,10 +262,9 @@ class Cliente:
     def _get_texto_una_vez(self, url: str, params: dict | None) -> tuple[str, str]:
         contenido, response = self._traer_cuerpo(url, params)
 
-        # Los cuerpos de éxito son UTF-8; no se cae a latin-1. Caer aquí
-        # fabricaría texto plausible desde bytes rotos, y el content_hash de
-        # L0 se calcularía sobre esa fabricación en vez de sobre lo que la
-        # fuente mandó.
+        # Los cuerpos de éxito son UTF-8; no se cae a latin-1: fabricaría
+        # texto plausible desde bytes rotos, y el content_hash de L0 se
+        # calcularía sobre esa fabricación en vez de lo que mandó la fuente.
         try:
             texto = contenido.decode("utf-8")
         except UnicodeDecodeError as exc:

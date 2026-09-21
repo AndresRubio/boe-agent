@@ -1,11 +1,8 @@
 """Base común de los fallos esperados de ingesta.
 
-Las unidades de la fase 1 (cliente HTTP, ejecutor de migraciones, carga de
-taxonomías) se construyeron en paralelo y cada una definió su jerarquía de
-excepciones sin relación con las demás. El resultado es que no había forma
-de escribir un solo `except` para "un fallo de ingesta esperado", que es
-exactamente lo que el orquestador de la fase 2 necesita. Cada módulo nuevo
-encarece introducirlo después.
+Define `ErrorIngesta`, de la que deriva todo error de fuente, de migración
+o de lote inaceptable, para que el orquestador pueda escribir un solo
+`except` para "un fallo de ingesta esperado".
 """
 
 

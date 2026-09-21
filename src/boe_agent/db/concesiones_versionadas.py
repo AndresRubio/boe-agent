@@ -1,73 +1,21 @@
-"""L1 de concesiones: el almacén versionado, y la cuarentena de lo que no
-se pudo normalizar.
+"""L1 de concesiones: el almacén versionado, y la cuarentena de lo que no se
+pudo normalizar.
 
-L0 guarda una fila por página HTTP y no caduca nada. L1 guarda una fila
-por **versión** de un registro: `id` no es la clave primaria, "la fila
-actual" es la de `valid_to IS NULL`, y una desaparición es una lápida
-(`valid_to`), nunca un `DELETE`. Ese historial es lo que este proyecto
-acumula y la fuente no ofrece: BDNS sólo enseña el presente.
+Capa `db/`. **No parsea nada**: recibe `Concesion` ya normalizadas y decide
+qué hacer con cada una frente a lo que la tabla sostiene. No sale a la red:
+ninguna función recibe un `Cliente`.
 
-Este módulo **no parsea nada**. Recibe `Concesion` ya normalizadas
-(`boe_agent.parseo.concesiones.parsear`) y decide qué hacer con cada una
-frente a lo que la tabla ya sostiene. Quién las parsea, de dónde salen los
-registros crudos y en qué orden se recorre una ventana es la unidad 4,
-tarea 5 (`boe_agent.comandos.proyeccion`).
+Invariantes:
+- Una fila por **versión**: `id` no es la clave primaria, la vigente es la de
+  `valid_to IS NULL`, y una desaparición es una lápida, nunca un `DELETE`.
+- Sin cambios si y sólo si coinciden los **dos** hashes: `content_hash` (la
+  fuente corrigió el registro) y `fila_hash` (el parser produce otra cosa).
+  De ahí que `corregida` y `reparseada` sean dos estados y no uno.
+- `parser_version` es la versión que produjo **por primera vez** esos valores;
+  no se toca cuando un parser nuevo reproduce los mismos.
+- Transacción: del llamante, también cuando se lanza.
 
-## La decisión portante: dos hashes, no uno
-
-Una fila de L1 es función de **dos** cosas -- el registro crudo y el
-parser -- así que la detección de cambios mira las dos:
-
-- `content_hash`: sha256 de la forma canónica del registro crudo tal y
-  como lo trae L0. Detecta que **la fuente** corrigió el registro.
-- `fila_hash`: sha256 de la forma canónica de los valores ya
-  normalizados. Detecta que **el parser** produce ahora algo distinto.
-
-Sin cambios si y sólo si los **dos** coinciden. Si la comparación mirase sólo
-`content_hash`, un arreglo del parser --que es el motivo por el que existe la
-capa cruda-- no produciría ninguna escritura: la fuente no se ha movido, el
-hash coincide, y la fila mal parseada se queda en disco mientras el replay
-informa "sin cambios". El arreglo se habría desplegado sin arreglar nada y
-todas las guardas dirían que todo está bien. Es la variante exacta que la
-unidad 3 pagó con `total_elements` fuera de la comparación de
-`paginas_redactadas.guardar_pagina`.
-
-Por eso `corregida` y `reparseada` son dos estados distintos y no uno: sin
-la distinción, el historial de versiones no podría separar una corrección
-de la administración de un arreglo nuestro, que es justamente lo que este
-almacén existe para conservar (`05-versionado.md`).
-
-`parser_version` queda entonces con un significado exacto: **la versión
-del parser que produjo por primera vez estos valores**. No se toca cuando
-un parser nuevo reproduce los mismos valores, y eso no es una mentira --
-sigue siendo verdad quién los produjo primero.
-
-## La transacción es del llamante
-
-Como `paginas_redactadas.cobertura`, `paginas_redactadas.leer_ventana` y todo
-`conteos.py`: ninguna función de este módulo hace `commit` ni `rollback`, ni
-siquiera cuando lanza. La proyección de una ventana es atómica *para quien la
-conduce* (tarea 5: un `commit` al final, `rollback` si algo sube), y una
-función de aquí que cerrara la transacción por su cuenta se llevaría por
-delante las filas de cuarentena que se escribieron antes en esa misma ventana.
-
-Consecuencia que hay que tener delante, la misma que documenta
-`conteos.registrar_observacion`: **si algo de aquí lanza después de haber
-tocado la base, la conexión queda en `InFailedSqlTransaction` hasta que el
-llamante haga `rollback()`**.
-
-## Nada de red
-
-Ninguna función recibe un `Cliente` y el fichero no importa
-`boe_agent.red.cliente`. Lo que **sí** hay que decir: importar este módulo carga
-`psycopg` directamente (es un módulo de almacén) y `parseo.concesiones` de
-forma transitiva, para `Concesion` y `PARSER_VERSION`. Esa segunda importación
-arrastraba además `httpx` mientras `parseo/concesiones.py` reutilizaba
-`es_persona_fisica` de `fuentes.bdns`; ya no, desde que la definición de la
-máscara vive en `dominio/mascara.py` sin dependencias fuera de la librería
-estándar (`TestPurezaEstructural`, que ya no lleva `xfail`). La propiedad
-estructural que sí se sostiene aquí: no hay ningún `Cliente` en el ámbito de
-ninguna función, así que no hay nada a lo que llamar.
+Spec: `docs/superpowers/specs/storage/05-versionado.md`.
 """
 
 from collections.abc import Callable, Collection
@@ -87,51 +35,29 @@ from boe_agent.parseo.concesiones import (
     PersonaFisicaEnL1,
 )
 
-#: Las tablas se componen con `sql.Identifier`, igual que en
-#: `paginas_redactadas.py`, `conteos.py` y `taxonomias.py`.
+#: Las tablas se componen con `sql.Identifier`, igual que en el resto de `db/`.
 _TABLA_CONCESION = "concesion"
 _TABLA_CUARENTENA = "cuarentena"
 
-#: Las columnas que este módulo **escribe** en `concesion`, y su única fuente
-#: de verdad: los campos de `Concesion` en su propio orden, más las dos de
-#: linaje que el parser no produce. Nada de una segunda lista escrita a mano al
-#: lado -- es la lección de `paginas_redactadas._FilaVigenteConContenido`
-#: (revisión de la tarea 2, ronda 3): con dos listas, intercambiar dos nombres
-#: en una de ellas desincroniza la columna física del nombre que lleva puesto y
-#: ninguna otra guarda lo nota. Pedir `Concesion._fields` es literalmente pedir
-#: los campos que ese tipo declara, en su orden, y los valores salen de
-#: `tuple(concesion)`, que es ese mismo orden por construcción.
-#:
-#: Las cuatro que faltan para las treinta de la tabla las pone la base:
-#: `version_id` (identity), `valid_from`/`ingested_at` (DEFAULT now()) y
-#: `valid_to` (NULL = vigente).
+#: Las columnas que este módulo **escribe** en `concesion`, derivadas y no
+#: escritas a mano: pedir `Concesion._fields` es pedir los campos que ese tipo
+#: declara, en su orden, y los valores salen de `tuple(concesion)`, que es ese
+#: mismo orden por construcción. Las que faltan las pone la base por defecto.
 COLUMNAS_INSERTABLES = Concesion._fields + ("source_url", "parser_version")
 
-#: Todas las columnas de una fila de `concesion`, en el orden de la
-#: migración. Es lo que devuelve `vigentes`, y
-#: `test_l1.py::test_columnas_version_es_exactamente_la_tabla` la ata
-#: contra `pg_attribute` -- contra el catálogo de la base, no contra el
-#: texto de la migración.
+#: Todas las columnas de una fila de `concesion`, en el orden de la migración:
+#: es lo que devuelve `vigentes`. Atada contra el catálogo de la base, no
+#: contra el texto de la migración.
 COLUMNAS_VERSION = (
     ("version_id",)
     + Concesion._fields
     + ("valid_from", "valid_to", "ingested_at", "source_url", "parser_version")
 )
 
-#: Los tres desenlaces de `poner_en_cuarentena`, que **los tres**
-#: significan "al volver hay una fila pendiente para este grano". Se
-#: distinguen porque lo que hizo falta para dejarla es distinto, y porque
-#: uno de los tres es un hecho del que informar:
-#:
-#: - `CUARENTENA_INSERTADA`: no había fila para este grano y se escribió.
-#: - `CUARENTENA_REPLAY`: ya había una y sigue pendiente. Cero escrituras.
-#: - `CUARENTENA_REABIERTA`: había una y estaba **resuelta**; el mismo
-#:   grano se ha vuelto a romper y la fila vuelve a estar pendiente, con
-#:   el motivo de hoy y una nota que dice cuándo estaba resuelta.
-#:
-#: Explícito y en un solo sitio, igual que `_CONTADOR` y por el mismo
-#: motivo: con el desenlace escrito a mano en cada llamante, un cuarto
-#: caso futuro se cuenta sobre una rama que nadie mira.
+#: Los tres desenlaces de `poner_en_cuarentena`, que **los tres** significan
+#: "al volver hay una fila pendiente para este grano": no había y se escribió,
+#: ya había y sigue pendiente (cero escrituras), o había una resuelta y el
+#: mismo grano ha vuelto a romperse. El tercero es un hecho del que informar.
 CUARENTENA_INSERTADA = "insertada"
 CUARENTENA_REPLAY = "replay"
 CUARENTENA_REABIERTA = "reabierta"
@@ -144,39 +70,19 @@ DESENLACES_DE_CUARENTENA = frozenset(
 )
 
 #: Fracción de lo vigente de una ventana que una proyección tiene que
-#: **conservar** para que se le deje poner lápidas. Por debajo de esto,
-#: `VentanaMenguada`: no se escribe nada.
-#:
-#: Mismo valor y mismo razonamiento que `taxonomias.UMBRAL_MERMA`, y una
-#: constante propia a propósito y no un import de aquel módulo: son dos
-#: decisiones distintas sobre dos tablas con dinámicas distintas -- una
-#: dimensión es la tabla entera y se recarga completa; una ventana de
-#: `concesion` es un día y se reproyecta sola --, y atarlas obligaría a
-#: mover las dos cada vez que se quisiera mover una. Que hoy coincidan es
-#: un hecho, no una dependencia.
+#: **conservar** para que se le deje poner lápidas; por debajo,
+#: `VentanaMenguada` y no se escribe nada. Constante propia y no un import de
+#: `taxonomias`: que coincidan hoy es un hecho, no una dependencia.
 UMBRAL_MERMA = 0.8
 
-#: Cuántas versiones vigentes tiene que sostener una ventana para que
-#: `UMBRAL_MERMA` signifique algo sobre ella. Por debajo de esto no se
-#: juzga la merma.
-#:
-#: El número **está derivado, no elegido**: con el umbral en 80 %, una sola
-#: lápida deja los supervivientes por debajo en cuanto la ventana sostiene menos
-#: de `1 / (1 - UMBRAL_MERMA)` = 5 versiones. Y una sola lápida es el caso
-#: ORDINARIO y soportado --un registro que la fuente deja de publicar-- con su
-#: propio criterio de aceptación. Sin el suelo, la guarda rechazaría el
-#: funcionamiento normal de toda ventana pequeña, que es la forma exacta de
-#: guarda que este proyecto no quiere: una que hay que desactivar para trabajar.
+#: Suelo por debajo del cual no se juzga la merma. Derivado, no elegido: con
+#: el umbral en 80 %, una sola lápida --el caso ordinario-- deja los
+#: supervivientes por debajo en cuanto la ventana sostiene menos de
+#: `1 / (1 - UMBRAL_MERMA)` = 5 versiones.
 #:
 #: El hueco que deja: una ventana de cuatro registros o menos puede quedar
-#: enterrada del todo sin que esta guarda diga nada. Ahí la vigilan `LoteVacio`
-#: (si el lote llega vacío) e `ids_cuarentenados`. Un día con menos de cinco
-#: concesiones no es donde vive el riesgo que motiva esto --el día de fixture
-#: trae 291, y el mayor día real recorrido entero trae **4.596** organizaciones
-#: de 2.199.126 registros recibidos (2025-11-03, vía
-#: `paginas_redactadas.cobertura`); esta cifra decía 134.226, que nunca fue una
-#: medición de L0 sino `total − finalidad=15`. Pero el hueco existe y no se
-#: disimula.
+#: enterrada del todo sin que esta guarda diga nada; ahí la vigilan `LoteVacio`
+#: e `ids_cuarentenados`.
 MINIMO_PARA_JUZGAR_MERMA = 5
 
 ESTADO_NUEVA = "nueva"
@@ -185,10 +91,9 @@ ESTADO_CORREGIDA = "corregida"
 ESTADO_REPARSEADA = "reparseada"
 ESTADO_LAPIDA = "lapida"
 
-#: Nombre del contador del reparto para cada estado. Explícito, como
-#: `paginas_redactadas._CONTADOR` y `barrido._CONTADOR`, y por el mismo motivo:
-#: con dos listas sueltas, un estado nuevo suma sobre una clave que nadie lee y
-#: el reparto informa de menos filas de las que se tocaron sin que nada falle.
+#: Nombre del contador del reparto para cada estado. Explícito y en un solo
+#: sitio: con dos listas sueltas, un estado nuevo suma sobre una clave que
+#: nadie lee y el reparto informa de menos filas de las que se tocaron.
 _CONTADOR = {
     ESTADO_NUEVA: "nuevas",
     ESTADO_SIN_CAMBIOS: "sin_cambios",
@@ -197,16 +102,11 @@ _CONTADOR = {
     ESTADO_LAPIDA: "lapidas",
 }
 
-#: El estado de una concesión frente a su versión vigente, por
-#: `(¿coincide content_hash?, ¿coincide fila_hash?)`. Las cuatro
-#: combinaciones escritas y ninguna implícita, que es lo que la cabecera
-#: pide: LOS DOS HASHES. Quitar `fila_hash` de la clave es la mutación que
-#: esta unidad exige ver en rojo -- sin él, un arreglo del parser informa
-#: "sin cambios" y la fila mal parseada se queda en disco. Cuando se mueven
-#: los dos manda `corregida`, la afirmación más fuerte -- mismo criterio que
-#: `paginas_redactadas.guardar_pagina`: decir `reparseada` de un registro
-#: que la fuente también corrigió escondería la corrección detrás de un
-#: arreglo nuestro. `nueva` no está: no hay vigente con la que comparar.
+#: El estado frente a la versión vigente, por `(¿coincide content_hash?,
+#: ¿coincide fila_hash?)`: las cuatro combinaciones escritas y ninguna
+#: implícita. Sin `fila_hash` en la clave, un arreglo del parser informa "sin
+#: cambios" y la fila mal parseada se queda en disco. `nueva` no está aquí:
+#: no hay vigente con la que comparar.
 _ESTADO_POR_HASHES = {
     (True, True): ESTADO_SIN_CAMBIOS,
     (False, True): ESTADO_CORREGIDA,
@@ -214,61 +114,18 @@ _ESTADO_POR_HASHES = {
     (True, False): ESTADO_REPARSEADA,
 }
 
-#: Las restricciones de `concesion`/`cuarentena` cuya **violación** habría que
-#: leer como una anomalía de la fuente. Está vacío, y no por la razón que este
-#: comentario dio primero: decía que el parser ponía "un camino de cuarentena
-#: delante de cada CHECK", y C-1 lo desmintió con dos contraejemplos ejecutados
-#: -- el filtro de alcance mira `strip().startswith("*")` mientras la CHECK mira
-#: `NOT LIKE '%*%'`, así que un asterisco no inicial producía una `Concesion`
-#: válida que la base rechazaba; y las CHECK de la propia `cuarentena` no pueden
-#: tener nada delante, porque la fila de cuarentena ya es el último recurso.
-#:
-#: Lo que hace que HOY esté vacío es comprobable en vez de inferible: **este
-#: módulo replica en Python, carácter por carácter, el predicado de las cuatro
-#: CHECK que la fuente podía disparar** (`RESTRICCIONES_ESPEJADAS_EN_PYTHON`, y
-#: `contiene_mascara`/`es_mascara_inicial` de `dominio.mascara`) y convierte lo
-#: que caiga ahí en un `Rechazo` en vez de en una excepción. El espejo usa
-#: exactamente `contiene_mascara` frente al `LIKE '%*%'` del esquema, no un
-#: predicado más flojo --que fue el error que abrió el hueco anterior-- y
-#: `TestElEspejoCoincideConElEsquema` compara los dos contra una Postgres real,
-#: valor a valor, en las cuatro columnas espejadas.
-#:
-#: **Lo que este conjunto vacío NO afirma**: no dice que la fuente no pueda
-#: producir una fila inescribible. Puede, por al menos dos vías -- el asterisco
-#: no inicial, y un `NUL` en cualquier campo de texto, que Postgres rechaza con
-#: `DataError` y que ni siquiera es una violación de restricción, así que ningún
-#: test contra `pg_constraint` puede cubrirlo (N-2). Dice sólo que, cuando eso
-#: pasa, la respuesta de este módulo **no es una violación de restricción** sino
-#: el canal de `rechazos`. El día que aparezca una tercera vía que sí llegue a la
-#: base, su restricción entra aquí con su traducción.
-#:
-#: Las otras dos anomalías de la fuente que este módulo reconoce tampoco
-#: son restricciones: `LoteVacio` y `VentanaAjena` hablan del **lote**, no
-#: de la fila, y no son expresables como CHECK. (La tercera comprobación de
-#: lote, el `id` repetido, sí la sostiene el esquema --
-#: `concesion_id_actual_idx` -- y por eso la guarda en Python que la
-#: acompaña es de diagnóstico y no de seguridad; ver su comentario.)
-#:
-#: El conjunto sigue existiendo, vacío, porque el test de completitud lo
-#: lee: quien añada una restricción tiene que decidir de qué lado cae o la
-#: tanda se pone roja. Lo que **no** hace es alimentar ningún camino de
-#: código: un nombre puesto aquí sin escribir su traducción sube en crudo,
-#: que es la dirección segura.
+#: Vacío: lo que la fuente podía disparar lo replica este módulo en Python
+#: (`RESTRICCIONES_ESPEJADAS_EN_PYTHON`) y sale por el canal de `rechazos`. No
+#: afirma que la fuente no pueda producir una fila inescribible -- puede, y la
+#: respuesta a eso no es una violación de restricción. Sigue existiendo porque
+#: la red de completitud lo lee: quien añada una restricción decide de qué lado
+#: cae, y un nombre puesto aquí sin traducción sube en crudo.
 RESTRICCIONES_DE_LA_FUENTE: frozenset[str] = frozenset()
 
-#: Las restricciones que sólo pueden saltar por un **fallo de este código**
-#: (o del parser que le da de comer). Se reetiquetan como `FilaIncoherente`
-#: -- ver el docstring de esa clase para por qué se reetiquetan en vez de
-#: subir en crudo, y por qué eso **no** las convierte en algo de lo que
-#: informar.
-#:
-#: Están las treinta y cinco de las dos tablas, incluidas las que no son
-#: CHECK: `pg_constraint` con los cinco `contype`, más los índices sueltos
-#: de `pg_index`. Filtrar por `contype = 'c'` -- lo que hacía
-#: `test_conteos.py` -- dejaría fuera `cuarentena_grano` (UNIQUE),
-#: `cuarentena_l0_paginas_fk` (FOREIGN KEY), las dos primary key y
-#: `concesion_id_actual_idx`, que es el índice que sostiene "una sola
-#: versión vigente por id", o sea la pieza central de este módulo.
+#: Las que sólo pueden saltar por un **fallo de este código** (o del parser que
+#: le da de comer). Se reetiquetan como `FilaIncoherente`. Están todas las de
+#: las dos tablas y no sólo las CHECK: filtrar por `contype = 'c'` dejaría
+#: fuera el índice que sostiene "una sola versión vigente por id".
 RESTRICCIONES_DE_ESTE_CODIGO = frozenset(
     {
         # -- `concesion` --------------------------------------------------
@@ -290,12 +147,10 @@ RESTRICCIONES_DE_ESTE_CODIGO = frozenset(
         # `ayuda_supera_importe` es una FUNCIÓN de las otras dos columnas,
         # y quien la calcula es el parser.
         "concesion_bandera_coherente",
-        # Revisión de costuras de la unidad 5, C-1. Es de ESTE código y no
-        # de la fuente aunque el valor venga de BDNS: el `idPersona` no
-        # positivo es una anomalía de la fuente, sí, pero para cuando la
-        # base pudiera verla el espejo de `_revisar_escribible` ya la ha
-        # mandado a `cuarentena`. Que la base la rechace significa que el
-        # espejo se quedó corto, y eso es nuestro.
+        # De ESTE código aunque el valor venga de BDNS: para cuando la base
+        # pudiera ver un `idPersona` no positivo, el espejo de
+        # `_revisar_escribible` ya lo ha mandado a `cuarentena`. Que la base
+        # lo rechace significa que el espejo se quedó corto.
         "concesion_id_persona_positivo",
         # Todas las de cadena vacía: el parser ya las manda a cuarentena.
         "concesion_cod_concesion_no_vacio",
@@ -339,160 +194,73 @@ RESTRICCIONES_DE_ESTE_CODIGO = frozenset(
     }
 )
 
-#: Los índices de estas dos tablas que **no restringen nada**: no son únicos,
-#: así que ninguna escritura puede violarlos, ninguna excepción puede traer su
-#: nombre y `_traducir` no los verá jamás. Existen por velocidad.
-#:
-#: El conjunto existe porque la red de completitud
-#: (`TestCompletitudClasificacion`) le pregunta a `pg_index` además de a
-#: `pg_constraint`, y con razón: esa ampliación es lo que hizo que
-#: `concesion_id_actual_idx` -- un índice que SÍ restringe, y que sostiene la
-#: pieza central de este módulo -- dejara de quedarse fuera de la red. Pero la
-#: misma pregunta trae también los índices que sólo aceleran, y meter uno de
-#: ésos en `RESTRICCIONES_DE_ESTE_CODIGO` afirmaría de él algo falso: que una
-#: violación suya significa un fallo nuestro. No puede haber violación. Se
-#: clasifican, que es lo que la red exige, en el cajón que dice la verdad
-#: sobre ellos -- y quien añada un índice único tiene que ponerlo en el otro,
-#: o la tanda se pone roja igual.
+#: Los índices que **no restringen nada**: no son únicos, así que ninguna
+#: escritura puede violarlos y `_traducir` no los verá jamás. Se clasifican
+#: aparte porque la red de completitud pregunta también a `pg_index`, y
+#: meterlos en el otro cajón afirmaría que una violación suya es un bug.
 INDICES_QUE_NO_RESTRINGEN = frozenset(
     {
-        # Unidad 6, O6-1: el índice que sirve al filtro por ventana del paso
-        # de lápidas. Ver `migraciones/0007_l1_concesiones.sql`, donde vive su
-        # medición con denominador.
+        # Sirve al filtro por ventana del paso de lápidas; su medición con
+        # denominador vive en la migración que lo crea.
         "concesion_fecha_concesion_actual_idx",
     }
 )
 
-#: PostgreSQL no admite el byte `NUL` en una columna `text`, y psycopg lo
-#: rechaza con `DataError` -- que **no** es `IntegrityError`, así que no
-#: pasa por `_traducir`, y **no** es una restricción, así que ningún test
-#: contra `pg_constraint` lo puede ver (revisión, N-2). `json.loads` de la
-#: librería estándar sí lo acepta y `l0_paginas.contenido` es `text`, de
-#: modo que llega de punta a punta desde la fuente. Se trata por el mismo
-#: canal que el asterisco no inicial: `Rechazo`, no excepción.
+#: PostgreSQL no admite el byte `NUL` en una columna `text` y psycopg lo
+#: rechaza con `DataError`, que no es `IntegrityError` ni una restricción: ni
+#: pasa por `_traducir` ni lo ve ningún test contra `pg_constraint`. `json`
+#: sí lo acepta, así que llega desde la fuente. Sale por `Rechazo`.
 _NUL = "\x00"
 
-#: Las cuatro CHECK del esquema que **este módulo replica en Python**, con
-#: el mismo predicado y sobre las mismas columnas, para que la fuente no
-#: pueda dispararlas nunca.
-#:
-#: Son las de la máscara: `NOT LIKE '%*%'` sobre `concesion.beneficiario_raw`
-#: y `concesion.nif_beneficiario`, y sobre `cuarentena.detalle` y
-#: `cuarentena.parcial`. El espejo vive en `_revisar_escribible` (para
+#: Las CHECK del esquema que **este módulo replica en Python**, con el mismo
+#: predicado y sobre las mismas columnas, para que la fuente no pueda
+#: dispararlas nunca. El espejo vive en `_revisar_escribible` (para
 #: `concesion`) y en `_sanear_para_cuarentena` (para `cuarentena`).
 #:
-#: **Por qué un espejo y no la traducción de la excepción**, que es lo que
-#: había antes y lo que la revisión tumbó (C-1): el filtro de alcance de
-#: `fuentes.bdns` mira `beneficiario.strip().startswith("*")` y la CHECK
-#: mira `'%*%'`. El hueco entre los dos predicados son los asteriscos **no
-#: iniciales**, y un nombre de organización que lleve uno
-#: (`"J44511038 ASOCIACION ESTRELLA * DEL MAR"`) produce una `Concesion`
-#: válida que la base rechaza. Traducir esa excepción a
-#: `PersonaFisicaEnL1` afirmaba tres cosas falsas a la vez: que el filtro
-#: de alcance había fallado (no había fallado), que había una persona
-#: física (no la había), y -- por el significado que la tarea 5 le da a ese
-#: nombre -- dejaba el día **permanentemente improyectable**, porque cada
-#: reintento reproducía el mismo fallo y el camino de cuarentena quedaba
-#: cerrado.
+#: **Un espejo y no la traducción de la excepción** porque el filtro de
+#: alcance mira `strip().startswith("*")` y la CHECK mira `'%*%'`: el hueco
+#: entre los dos predicados son los asteriscos no iniciales, que en un nombre
+#: de organización producen una `Concesion` válida que la base rechaza.
+#: Decidido en Python, antes de tocar la base, donde sí se tiene el valor:
 #:
-#: Con el espejo, el reparto de casos es el que debe ser y se decide **en
-#: Python, antes de tocar la base**, donde sí se tiene el valor:
+#: - asterisco **inicial** (tras `strip()`) -> es el patrón de enmascarado de
+#:   BDNS: `PersonaFisicaEnL1` en crudo, se aborta, y **nunca** a cuarentena.
+#: - asterisco en **cualquier otra posición** -> `Rechazo`: la fila no se
+#:   escribe y el conductor la manda a cuarentena, sin abortar la ventana.
 #:
-#: - asterisco **en posición inicial** (tras `strip()`) en
-#:   `beneficiario_raw` o `nif_beneficiario` -> es el patrón de enmascarado
-#:   de BDNS: `PersonaFisicaEnL1` en crudo, se aborta, y **nunca** a
-#:   cuarentena (Global Constraint 1).
-#: - asterisco en **cualquier otra posición** -> no es el patrón de
-#:   enmascarado: `Rechazo` con invariante `valor_fuera_de_rango`, la fila
-#:   no se escribe y el conductor la manda a cuarentena. Ni aborta la
-#:   ventana ni desaparece en silencio.
-#:
-#: Un asterisco en cualquier OTRA columna de texto (`convocatoria`,
-#: `nivel1`...) no se toca: esas columnas no tienen CHECK de máscara, así
-#: que replicarla ahí sería una guarda más estricta que el esquema,
-#: rechazando filas que la base acepta.
-#:
-#: Que el espejo y el esquema coincidan **no se promete, se comprueba**
-#: contra una Postgres real, valor a valor, en
-#: `TestElEspejoCoincideConElEsquema`. Esa igualdad es lo único
-#: que sostiene que `RESTRICCIONES_DE_LA_FUENTE` esté vacío; si el espejo
-#: se afloja, deja de estarlo.
-#:
-#: **El carácter y los dos predicados (`_MASCARA`/`startswith`/`in` de
-#: antes) ya no se escriben aquí a mano.** Unidad de consolidación: los
-#: mismos tres sitios que podían discrepar -- este espejo,
-#: `fuentes.bdns::es_persona_fisica` (el filtro de alcance) y
-#: `parseo.concesiones` (la clasificación de `valor_fuera_de_rango`) --
-#: importan `MASCARA`/`es_mascara_inicial`/`contiene_mascara` de
-#: `boe_agent.dominio.mascara`, la única definición. `tests/dominio/test_mascara.py`
-#: comprueba que las tres importaciones son literalmente las mismas
-#: funciones (identidad de objeto), y que el patrón `%*%` de las cuatro
-#: CHECK de arriba sigue coincidiendo con `MASCARA` leyendo el texto de
-#: `migraciones/0007_l1_concesiones.sql` -- sin necesitar una Postgres
-#: real para esa parte.
+#: Sólo en las columnas que llevan la CHECK: replicarla en las demás sería más
+#: estricto que el esquema. El carácter y los predicados se importan de
+#: `dominio.mascara`, la única definición, y que el espejo y el esquema
+#: coincidan se comprueba contra una Postgres real: esa igualdad es lo único
+#: que sostiene que `RESTRICCIONES_DE_LA_FUENTE` esté vacío.
 RESTRICCIONES_ESPEJADAS_EN_PYTHON = frozenset(
     {
         "concesion_beneficiario_no_enmascarado",
         "concesion_nif_beneficiario_no_enmascarado",
         "cuarentena_detalle_no_enmascarado",
         "cuarentena_parcial_no_enmascarado",
-        # Revisión de costuras de la unidad 5, C-1. La añadió esa ronda a
-        # `0007` y la espeja la quinta comprobación de
-        # `_revisar_escribible`: una fila con `id_persona <= 0` va a
-        # `cuarentena` en vez de abortar la ventana, y la base nunca llega
-        # a verla. Que esté clasificada aquí significa que si la base la
-        # rechaza de todas formas, el espejo se ha quedado corto -- y eso
-        # es un bug nuestro, que es justo lo que `_traducir` dice de este
-        # lado de la clasificación.
+        # La espeja la quinta comprobación de `_revisar_escribible`: una fila
+        # con `id_persona <= 0` va a `cuarentena` en vez de abortar la
+        # ventana, y la base nunca llega a verla.
         "concesion_id_persona_positivo",
     }
 )
 
-#: Las columnas de `Concesion` sobre las que corre el espejo de la máscara,
-#: y **sólo** ésas: son exactamente las dos que llevan
-#: `CHECK ... NOT LIKE '%*%'` en `migraciones/0007_l1_concesiones.sql`.
+#: Las columnas de `Concesion` sobre las que corre el espejo de la máscara, y
+#: **sólo** ésas: las dos que llevan `CHECK ... NOT LIKE '%*%'`.
 _COLUMNAS_CON_CHECK_DE_MASCARA = ("beneficiario_raw", "nif_beneficiario")
 
-#: El rango de **cada columna entera escribible** de `concesion` y de
-#: `cuarentena`, leído de su TIPO en la migración. Aquí no hay ninguna
-#: CHECK que replicar: el límite es el tipo.
+#: El rango de **cada columna entera escribible** de las dos tablas, leído de
+#: su TIPO: aquí no hay CHECK que replicar, el límite es el tipo. Los `int` de
+#: Python no tienen tamaño y el parser sólo comprueba `isinstance`, así que un
+#: `id` por encima de `2**63-1` produce una `Concesion` válida que Postgres
+#: rechaza con `DataError` -- ni `IntegrityError` ni `ErrorIngesta`.
 #:
-#: Re-revisión ronda 2, NUEVO-2. El parser comprueba `isinstance(valor,
-#: int)` y nada más, y los `int` de Python no tienen tamaño: un `id` por
-#: encima de `2**63-1` produce una `Concesion` perfectamente válida que
-#: Postgres rechaza con `NumericValueOutOfRange` -- `DataError`, así que
-#: escapaba al espejo (que sólo miraba cadenas), escapaba a `_traducir` (no
-#: es `IntegrityError`) y no era `ErrorIngesta`. Tercera vía de la misma
-#: forma que el `NUL`.
-#:
-#: **Ronda 3: la lista está atada al catálogo, no escrita a mano.** En la
-#: ronda 2 esto era una lista de columnas conocidas que se creía completa
-#: -- la forma exacta del defecto que esta unidad lleva quince instancias
-#: persiguiendo -- y lo dije como preocupación en vez de arreglarlo: los
-#: límites estaban comprobados contra la base valor a valor, pero **no**
-#: que la lista de columnas enteras fuera la lista de columnas enteras. Si
-#: alguien añadía una columna `integer`, el espejo no la cubría, sólo la
-#: recogía el fondo de red, y el diagnóstico se perdía sin que nada
-#: avisara. `TestCompletitudDeLosRangosEnteros` le pregunta a
-#: `pg_attribute` qué columnas enteras tienen de verdad las dos tablas y
-#: exige que el conjunto coincida **exactamente** con estas claves, y que
-#: además cada rango coincida con el ANCHO de su tipo (`int8`/`int4`/
-#: `int2`). Añadir una columna entera sin registrarla aquí pone la tanda
-#: en rojo nombrándola.
-#:
-#: **Qué queda fuera y por qué no es una excepción escrita a mano:** las
-#: dos columnas `GENERATED ALWAYS AS IDENTITY` (`concesion.version_id`,
-#: `cuarentena.id`). No las escribe este módulo -- las genera Postgres --
-#: así que no hay ningún valor nuestro que comprobar. El test las excluye
-#: preguntándole al catálogo (`attidentity <> ''`), no por una lista de
-#: nombres: si mañana una de ellas dejara de ser identity, el test la
-#: exigiría aquí.
-#:
-#: **Verosimilitud, dicha sin inflarla:** no está medido contra la API, y
-#: los `id` de BDNS rondan los nueve dígitos, así que es bastante menos
-#: plausible que el asterisco. Está aquí porque el módulo afirma ahora que
-#: la respuesta a una fila inescribible es el canal de `rechazos`, y una
-#: excepción en crudo contradecía esa afirmación.
+#: La lista está atada al catálogo: una red de completitud pregunta a
+#: `pg_attribute` qué columnas enteras tienen de verdad las dos tablas, exige
+#: que el conjunto coincida exactamente con estas claves y que cada rango
+#: coincida con el ancho de su tipo. Quedan fuera las `IDENTITY`, que las
+#: genera Postgres, y las excluye el catálogo y no una lista de nombres.
 _BIGINT = (-(2**63), 2**63 - 1)
 _INTEGER = (-(2**31), 2**31 - 1)
 
@@ -513,21 +281,16 @@ class Rechazo(NamedTuple):
     tanto **no se escribe**, con el motivo ya listo para
     `poner_en_cuarentena`.
 
-    Viaja de vuelta en `guardar_concesiones(...)['rechazos']` en vez de
-    subir como excepción, y ésa es la decisión: una fila inescribible es un
-    hecho sobre **esa fila**, no sobre la ventana, y abortar la ventana por
-    ella deja el día improyectable para siempre (revisión, C-1).
+    **Lo que el conductor tiene que hacer**: una llamada a
+    `poner_en_cuarentena` por cada `Rechazo`, con las coordenadas L0 del
+    registro. Si no lo hace, el registro no queda en ninguna parte -- el
+    reparto lo cuenta, y contar no es dejar constancia.
 
-    `detalle` está construido aquí, no copiado del valor ofensor: no lleva ni el
-    texto crudo ni el carácter de máscara, porque ese texto es lo que no puede
-    persistirse -- y una fila de cuarentena también es persistencia. Quien
-    necesite el valor original lo tiene en L0, que es el motivo por el que
-    `cuarentena` guarda coordenadas y no copias.
-
-    **Lo que el conductor tiene que hacer**: una llamada a `poner_en_cuarentena`
-    por cada `Rechazo`, con las coordenadas L0 del registro. Si no lo hace, el
-    registro no queda en ninguna parte -- el reparto lo cuenta, y contar no es
-    dejar constancia."""
+    Por qué viaja de vuelta en vez de subir como excepción: una fila
+    inescribible es un hecho sobre **esa fila**, no sobre la ventana, y abortar
+    la ventana por ella deja el día improyectable para siempre. `detalle` se
+    construye aquí y no copia el valor ofensor, porque ese texto es justo lo
+    que no puede persistirse y una fila de cuarentena también es persistencia."""
 
     id: int
     invariante: str
@@ -538,19 +301,15 @@ class LoteVacio(ErrorIngesta):
     """La proyección de una ventana que L1 **ya sostiene** produjo cero
     registros, así que no se escribe nada.
 
-    Es el cuarto invariante del proyecto ("un resultado vacío es un error, no un
-    dato") en la capa de versionado. El daño no es teórico: un lote vacío creído
-    habría puesto lápida a un día entero --el paso de lápidas cierra todo lo
-    vigente que no venga en el lote-- dejando `WHERE valid_to IS NULL` a cero, y
-    la siguiente pasada lo habría reinsertado entero fabricando un historial de
-    correcciones que nunca ocurrió. Un historial fabricado es peor que no tener
-    historial: es la única cosa que este almacén aporta sobre la fuente.
+    Un lote vacío sobre una ventana que L1 **tampoco** sostiene no es un error.
+    La guarda mira las versiones **vigentes**, no las filas que haya: una
+    ventana ya enterrada del todo no sostiene nada, y lanzar para siempre la
+    dejaría sin poder reproyectarse nunca.
 
-    Un lote vacío sobre una ventana que L1 **tampoco** sostiene no es un error:
-    no hay nada que destruir, y el reparto vuelve a cero. La guarda mira las
-    versiones **vigentes** de esa ventana, no las filas que haya -- una ventana
-    ya enterrada del todo no sostiene nada, y lanzar para siempre la dejaría sin
-    poder reproyectarse nunca.
+    Por qué: un lote vacío creído pone lápida al día entero --el paso de
+    lápidas cierra todo lo vigente que no venga en el lote-- y la pasada
+    siguiente lo reinserta entero, fabricando un historial de correcciones que
+    nunca ocurrió. El historial es lo único que este almacén aporta.
     """
 
 
@@ -558,20 +317,14 @@ class VentanaAjena(ErrorIngesta):
     """Alguna concesión del lote tiene una `fecha_concesion` distinta de
     la ventana que se está guardando. No se escribe nada.
 
-    Sin esta guarda, un registro de otro día colado en la ventana
-    equivocada haría que el paso de lápidas considerase "ausentes" a los
-    registros reales del día y los enterrase **a todos** -- exactamente el
-    daño del que protege `LoteVacio`, pero por una puerta que `LoteVacio`
-    no vigila, porque el lote no está vacío. En el caso límite (un lote de
-    un solo registro ajeno sobre una ventana de 291) la ventana entera
-    queda con lápida y se inserta un registro que no es de ella.
-
     Es una anomalía de la fuente y no un bug nuestro: BDNS descarta en silencio
-    los parámetros que no reconoce, y `paginas_redactadas.ingerir_dia` tiene su
-    propia versión de esta guarda un nivel más arriba
-    (`FiltroDeFechaIgnorado`). Que exista arriba no la hace redundante aquí: L1
-    se reproyecta desde L0 sin volver a pasar por `ingerir_dia`, y una guarda
-    que sólo corre en el camino que ya no se recorre no es una guarda.
+    los parámetros que no reconoce.
+
+    Por qué: sin esta guarda, un registro de otro día colado en la ventana hace
+    que el paso de lápidas dé por ausentes a los registros reales del día y los
+    entierre a todos, por una puerta que `LoteVacio` no vigila. Que
+    `ingerir_dia` tenga su propia versión un nivel más arriba no la hace
+    redundante: L1 se reproyecta desde L0 sin volver a pasar por allí.
     """
 
 
@@ -580,29 +333,19 @@ class VentanaMenguada(ErrorIngesta):
     ventana que lo que sobrevive queda por debajo de `UMBRAL_MERMA`. No se
     escribe nada.
 
-    Hermana de `taxonomias.LoteMenguado` en la tabla donde vive el dinero, y por
-    el mismo motivo: el caso extremo --el lote vacío-- ya tiene guarda, y el
-    intermedio --un lote que trae una fracción de la ventana-- no estaba
-    vigilado por nadie. `LoteVacio` mira "¿viene algo?" y `VentanaAjena` "¿es de
-    este día?"; ninguna mira **cuánto** se está a punto de enterrar.
+    Cuenta supervivientes, no llegadas: los ids que quedan vigentes tras
+    escribir el lote, frente a los que había justo antes del paso de lápidas.
+    Un `id` `corregido` o `reparseado` sobrevive --su versión anterior se
+    cerró, pero hay una nueva-- así que sólo cuentan las lápidas.
 
-    La tercera puerta al mismo daño está medida: con una palabra cambiada en una
-    descripción de `instrumentos`, 289 de las 291 concesiones vigentes de un día
-    recibían lápida, la reconciliación seguía cuadrando y la pasada siguiente las
-    reinsertaba como `nuevas`. Esa puerta la cierra `ids_cuarentenados`; esta
-    guarda es la red por si hay una cuarta -- es de **cuánto**, no de **por
-    qué**, así que no depende de conocer el mecanismo.
+    **Si la desaparición fuera real**, esta guarda la rechazaría una y otra vez
+    y no hay bandera para saltársela: comprobar contra la fuente y aplicarlo
+    como un cambio deliberado, no bajar `UMBRAL_MERMA` para que quepa un caso.
 
-    Cuenta supervivientes, no llegadas, igual que `LoteMenguado`: los ids que
-    quedan vigentes tras escribir el lote, frente a los que había justo antes del
-    paso de lápidas. Un `id` `corregido` o `reparseado` sobrevive --su versión
-    anterior se cerró, pero hay una nueva-- así que sólo cuentan las lápidas.
-
-    **Si la desaparición fuera real**, esta guarda la rechazaría una y otra vez y
-    no hay bandera para saltársela: el escape dejaría pasar también todos los
-    vaciados accidentales futuros. La salida es la de `LoteMenguado` --
-    comprobar contra la fuente, dejar registrada la decisión, y aplicarla como un
-    cambio deliberado, no bajando `UMBRAL_MERMA` para que quepa un caso.
+    Por qué: `LoteVacio` mira "¿viene algo?" y `VentanaAjena` "¿es de este
+    día?"; ninguna mira **cuánto** se está a punto de enterrar. Es la red por
+    si hay una puerta más al mismo daño: pregunta por el cuánto, no por el por
+    qué, así que no depende de conocer el mecanismo.
     """
 
 
@@ -611,24 +354,15 @@ class IdRepetido(ErrorIngesta):
     sola versión que guardar para ese id. No se escribe nada.
 
     **Es una anomalía de la FUENTE, no un bug nuestro**, y por eso es una clase
-    aparte de `FilaIncoherente`. Antes viajaba como `FilaIncoherente`, que el
-    conductor lista entre los bugs que **no se anotan**: una ventana con un `id`
-    duplicado abortaba la corrida entera --medido: `proyectar(D, D+3)` no
-    escribía nada, no llegaba a intentar los tres días siguientes y no dejaba el
-    registro en cuarentena-- y el día quedaba sin camino de vuelta mientras la
-    fuente siguiera publicando el duplicado. Nada en L0 lo impediría:
-    `_recorte_vigente` cuadra el RECUENTO contra `total_elements`, y un registro
-    repetido en dos páginas cuadra igual que dos distintos.
+    aparte de `FilaIncoherente` --que el conductor lista entre los bugs que no
+    se anotan--: se anota como fallo de esa ventana y el barrido sigue, igual
+    que `VentanaAjena`. Nada en L0 lo impediría: un registro repetido en dos
+    páginas cuadra contra `total_elements` igual que dos distintos.
 
-    La referencia es `VentanaAjena`, la otra guarda de lote que describe una
-    anomalía de la fuente: se anota como fallo de esa ventana y el barrido sigue.
-    Las dos tienen la misma forma --un hecho sobre el lote que impide
-    escribirlo-- así que tienen la misma clasificación.
-
-    Es además una guarda de **diagnóstico** y no de seguridad: sin ella
-    `concesion_id_actual_idx` rechaza el segundo ejemplar igual (medido: cero
-    filas escritas en los dos órdenes probados), pero culpando al parser y al
-    esquema en vez de decir que la ventana trajo el mismo registro dos veces.
+    Por qué: es una guarda de **diagnóstico** y no de seguridad. Sin ella
+    `concesion_id_actual_idx` rechaza el segundo ejemplar igual, pero culpando
+    al parser y al esquema en vez de decir que la ventana trajo el mismo
+    registro dos veces.
     """
 
 
@@ -636,35 +370,23 @@ class FilaIncoherente(ErrorIngesta):
     """La fila que se iba a escribir incumple una restricción de
     `concesion` o de `cuarentena`.
 
-    **Esto describe un bug nuestro, y aun así se reetiqueta.** Es lo contrario
-    de lo que hace `paginas_redactadas.guardar_pagina` --allí se traducen las
-    anomalías de la fuente y los bugs suben en crudo-- y la inversión es
-    deliberada: en L1 no hay anomalías de la fuente que puedan violar una
-    restricción, porque el parser ya las convirtió en filas de cuarentena antes
-    de llegar aquí (de ahí que `RESTRICCIONES_DE_LA_FUENTE` esté vacío). Si
-    esta clase envolviera ese conjunto vacío sería una excepción que ningún
-    camino puede lanzar nunca: la guarda satisfecha con la propiedad
-    incumplida, en forma de excepción. Lo que aporta reetiquetar es
-    diagnóstico: una `CheckViolation` desnuda dice el nombre de la restricción
-    y nada más; esto dice además qué ventana y qué fila.
+    **Esto describe un bug nuestro, y aun así se reetiqueta** -- lo contrario
+    de lo que hace `paginas_redactadas.guardar_pagina`: en L1 no hay anomalías
+    de la fuente que puedan violar una restricción, porque el parser ya las
+    convirtió en filas de cuarentena antes de llegar aquí.
 
-    **Que sea `ErrorIngesta` no la convierte en algo de lo que informar.**
-    Mismo caso que `paginas_redactadas.PersonaFisicaEnL0` y
-    `paginas_redactadas.ContenidoAlterado`, que también derivan de
-    `ErrorIngesta` y que `barrido` lista en `_BUGS_QUE_NO_SE_ANOTAN` para
-    re-lanzarlas **antes** del `except` general: fallos esperados de ingesta
-    para quien las lanza, bugs para quien orquesta. Quien conduzca la
-    proyección tiene que ponerla en su lista equivalente; si la anota y sigue,
-    habrá convertido una divergencia entre el parser y el esquema en una
-    ventana "procesada".
+    **Que sea `ErrorIngesta` no la convierte en algo de lo que informar.** Quien
+    conduzca la proyección tiene que ponerla en su lista de bugs que no se
+    anotan; si la anota y sigue, habrá convertido una divergencia entre el
+    parser y el esquema en una ventana "procesada".
 
     Una restricción **sin clasificar** sube en crudo, que es la dirección
-    segura, y un test compara los dos conjuntos contra `pg_constraint` +
-    `pg_index` para que añadir una sin decidir de qué lado cae ponga la tanda en
-    rojo. Un `NOT NULL` también sube en crudo, pero por otro motivo: no tiene
-    nombre de restricción (vive en `pg_attribute.attnotnull`), así que
-    `exc.diag.constraint_name` llega a `None` y no hay nada por lo que
-    clasificarlo. Comprobado en `test_un_not_null_sube_en_crudo`.
+    segura. Un `NOT NULL` también, pero por otro motivo: no tiene nombre de
+    restricción, así que `exc.diag.constraint_name` llega a `None` y no hay
+    nada por lo que clasificarlo.
+
+    Por qué reetiquetar: una `CheckViolation` desnuda dice el nombre de la
+    restricción y nada más; esto dice además qué ventana y qué fila.
     """
 
 
@@ -673,14 +395,12 @@ class FilaCuarentena(NamedTuple):
 
     Es también **la única fuente de verdad del orden de columnas** de las
     consultas de cuarentena de este módulo: el `SELECT` se arma con
-    `FilaCuarentena._fields`, uno a uno con `sql.Identifier`, en vez de con
-    una cadena escrita a mano que podría desincronizarse del
-    `NamedTuple` que la interpreta (la grieta que encontró la re-revisión
-    de la tarea 2 en `paginas_redactadas._recorte_vigente`).
+    `FilaCuarentena._fields`, uno a uno con `sql.Identifier`, en vez de con una
+    cadena escrita a mano que podría desincronizarse del `NamedTuple` que la
+    interpreta.
 
-    Lleva las seis coordenadas de L0 porque son lo que permite recuperar el
-    registro crudo sin haberlo copiado -- `cuarentena` guarda una
-    referencia, nunca una copia, y esa decisión sólo se sostiene si las
+    Por qué lleva las seis coordenadas de L0: `cuarentena` guarda una
+    referencia y nunca una copia, y esa decisión sólo se sostiene si las
     coordenadas resuelven a una única fila de `l0_paginas`."""
 
     id: int
@@ -701,11 +421,12 @@ class FilaCuarentena(NamedTuple):
 
 
 def _exigir_transaccion(conn: psycopg.Connection, funcion: str) -> None:
-    """Precondición común a todo lo que escribe aquí, igual que en
-    `paginas_redactadas.guardar_pagina`, `conteos.registrar_observacion` y
-    `migraciones.aplicar`: sin `autocommit=False` no hay transacción que el
-    llamante controle, y la atomicidad "una ventana, un commit" de la que
-    depende la tarea 5 dejaría de existir sin que nada fallara."""
+    """`ValueError` si `conn.autocommit` es True. Precondición común a todo lo
+    que escribe aquí.
+
+    Por qué: sin `autocommit=False` no hay transacción que el llamante
+    controle, y la atomicidad "una ventana, un commit" dejaría de existir sin
+    que nada fallara."""
     if conn.autocommit:
         raise ValueError(
             f"{funcion} necesita una conexión con autocommit=False: la "
@@ -718,9 +439,8 @@ def _texto_sucio(valor: object) -> bool:
     """¿Hay un carácter de máscara o un `NUL` en alguna cadena de `valor`,
     por anidada que esté?
 
-    Recorre la **estructura** (claves y valores de un `dict`, elementos de
-    una lista) y no su serialización. Ver el porqué en
-    `_sanear_para_cuarentena`: `json.dumps` escapa el `NUL`, así que
+    Por qué recorre la **estructura** (claves y valores de un `dict`, elementos
+    de una lista) y no su serialización: `json.dumps` escapa el `NUL`, así que
     buscarlo en el texto serializado nunca lo encuentra."""
     if isinstance(valor, str):
         return contiene_mascara(valor) or _NUL in valor
@@ -737,59 +457,33 @@ def _revisar_escribible(concesion: Concesion) -> Rechazo | None:
     """El espejo en Python de lo que el esquema de `concesion` rechaza por
     el **valor** de un texto. Devuelve `None` si la fila es escribible, un
     `Rechazo` si no, y lanza `PersonaFisicaEnL1` si el valor lleva la
-    máscara de BDNS en posición inicial.
+    máscara de BDNS en posición inicial. No toca la base.
 
-    Corre **antes de tocar la base**, que es lo que permite decidir por la
-    posición del asterisco: la excepción de Postgres no trae el valor, sólo
-    el nombre de la restricción, y desde ahí los dos casos son
-    indistinguibles. Ver `RESTRICCIONES_ESPEJADAS_EN_PYTHON` para el
-    razonamiento completo y para por qué el espejo se limita a las dos
-    columnas que de verdad llevan la CHECK.
-
-    Cinco cosas comprueba, **en este orden y no en otro**, y ninguna es
-    más estricta que el esquema:
+    Cinco cosas comprueba, **en este orden y no en otro**, y ninguna es más
+    estricta que el esquema:
 
     1. `es_mascara_inicial` en `beneficiario_raw` / `nif_beneficiario` ->
-       `PersonaFisicaEnL1`. Va primero, y en una pasada propia sobre las
-       dos columnas, porque **la restricción del propietario gana a
-       cualquier otra clasificación** (re-revisión, NUEVO-3). Antes las
-       cuatro comprobaciones iban entrelazadas en un solo bucle por campo,
-       y una fila con un NUL *y* una máscara inicial salía como `Rechazo`
-       -- o sea, a cuarentena, que es exactamente lo que la Global
-       Constraint 1 prohíbe. No persistía ningún dato de la persona (el
-       `detalle` lo construye este módulo) y sólo se alcanzaba con una
-       `Concesion` construida a mano, pero el orden correcto es gratis.
+       `PersonaFisicaEnL1`. Va primero, y en una pasada propia sobre las dos
+       columnas, porque **la restricción del propietario gana a cualquier otra
+       clasificación**: entrelazado con las demás, una fila con un NUL *y* una
+       máscara inicial saldría como `Rechazo`, o sea a cuarentena, que es
+       justo lo que la Global Constraint 1 prohíbe.
     2. `contiene_mascara` en cualquier otra posición, en esas mismas dos
        columnas -- el espejo exacto de `NOT LIKE '%*%'`. `Rechazo`.
     3. `_NUL` en **cualquier** columna de texto: Postgres no lo admite en
-       `text` en ninguna de ellas, así que aquí el "esquema" es el tipo y
-       no una CHECK (revisión, N-2).
-    4. Los enteros que no caben en su columna (re-revisión, NUEVO-2). El
-       parser sólo comprueba `isinstance(valor, int)` y los `int` de
-       Python no tienen tamaño, así que un `id` por encima de `2**63-1`
-       produce una `Concesion` válida que Postgres rechaza con
-       `NumericValueOutOfRange` -- `DataError`, ni `IntegrityError` ni
-       `ErrorIngesta`. Ver `_RANGOS_ENTEROS`.
+       `text` en ninguna, así que aquí el "esquema" es el tipo y no una CHECK.
+    4. Los enteros que no caben en su columna. Ver `_RANGOS_ENTEROS`.
+    5. `id_persona <= 0`: no es del tipo ni del rango --cabe de sobra en un
+       `bigint`--, es del **dominio**, porque `entidad` construye su clave
+       primaria sobre este valor y la rechaza si no es positivo. Un cero
+       escrito aquí dejaba esa dimensión sin poder construirse en cada
+       reintento, con una `CheckViolation` cruda.
 
-    5. `id_persona <= 0` (revisión de costuras de la unidad 5, C-1). Es
-       el espejo de `concesion_id_persona_positivo`, añadida a `0007` en
-       esa misma ronda. No es del tipo ni del rango -- cabe de sobra en un
-       `bigint` --, es del **dominio**: `entidad` construye su clave
-       primaria generada sobre este valor (`'idp:' || id_persona`) y lo
-       rechaza si no es positivo, así que un cero escrito aquí dejaba la
-       dimensión de la unidad 5 sin poder construirse **en cada
-       reintento**, con una `CheckViolation` cruda. Va por el canal de
-       `Rechazo` -> `cuarentena`, que es el que la unidad 4 tiene
-       justamente para una anomalía de la fuente sobre una fila concreta.
-
-    **Esta lista no está acotada por nada legible en la migración**, y por
-    eso no es la única defensa: el `NUL` y el desbordamiento no son CHECK
-    sino el tipo, y la codificación no es ni siquiera cosa de Postgres. El
-    fondo de red por clase de excepción (`except DataError` en
-    `_escribir_plan`) recoge lo que esta enumeración no previó. Este
-    espejo sigue haciendo falta para lo que sólo él puede hacer: separar
-    la persona física del rechazo por la **posición** del asterisco, que
-    desde la excepción es indistinguible.
+    Por qué corre antes de tocar la base: la excepción de Postgres no trae el
+    valor, sólo el nombre de la restricción, y desde ahí los dos casos del
+    asterisco son indistinguibles. Y por qué no es la única defensa: la lista
+    no está acotada por nada legible en la migración, así que detrás está el
+    fondo de red por clase de excepción de `_escribir_plan`.
     """
     # 1. La máscara inicial, primero y aparte.
     for campo in _COLUMNAS_CON_CHECK_DE_MASCARA:
@@ -832,8 +526,8 @@ def _revisar_escribible(concesion: Concesion) -> Rechazo | None:
             )
 
     # 5. El dominio de `id_persona`. Va antes que el rango porque el
-    # diagnóstico es más específico: "no es positivo" dice qué pasa; "no
-    # cabe en su columna" mandaría a buscar un desbordamiento que no hay.
+    # diagnóstico es más específico: "no cabe en su columna" mandaría a
+    # buscar un desbordamiento que no hay.
     if concesion.id_persona <= 0:
         return Rechazo(
             concesion.id,
@@ -866,44 +560,26 @@ def _sanear_para_cuarentena(
     detalle: str, parcial: dict | None, coordenadas: str
 ) -> tuple[str, dict | None]:
     """El mismo espejo, del lado de `cuarentena`: si `detalle` o `parcial`
-    llevan el carácter de máscara o un `NUL`, **no se persisten**.
+    llevan el carácter de máscara o un `NUL`, **no se persisten**. Devuelve el
+    par ya saneado; no toca la base.
 
-    No es una excepción y no es un silencio: la fila de cuarentena se
-    escribe igual -- que es lo que mantiene el registro visible y
-    reprocesable -- pero con un `detalle` redactado que dice qué pasó y
-    remite a L0.
+    No es una excepción y no es un silencio: la fila de cuarentena se escribe
+    igual --que es lo que mantiene el registro visible y reprocesable-- pero
+    con un `detalle` redactado que dice qué pasó y remite a L0. `parcial` se
+    pone a `None` en vez de redactarse: hoy el parser nunca lo rellena, así que
+    no hay una forma redactada que alguien vaya a leer.
 
-    Por qué redactar y no rechazar: el caso real que la revisión midió
-    (C-1, b) es el `detalle` de `instrumento_desconocido`, que el parser
-    construye como `f"instrumento={instrumento_raw!r}"` e incrusta el texto
-    crudo de la fuente. Un asterisco ahí no dice nada sobre personas
-    físicas -- dice que el texto del instrumento lleva un asterisco -- pero
-    la CHECK lo rechaza y la fila de cuarentena no llegaría a escribirse,
-    dejando el día improyectable justo por el camino que existe para lo que
-    no se puede normalizar.
+    **Se mira la estructura, no su serialización**: `json.dumps` escapa el
+    `NUL` en una secuencia de seis caracteres, así que buscarlo en el texto
+    serializado es siempre falso y la fila llegaría a `jsonb` para que Postgres
+    la rechace con `DataError`.
 
-    Por qué redactar y no sanear carácter a carácter: si el texto FUERA el
-    nombre enmascarado de una persona física, quitarle los asteriscos
-    persistiría el resto del nombre. Global Constraint 1 no admite ese
-    riesgo, y la información no se pierde: `cuarentena` guarda coordenadas
-    precisamente porque L0 ya es la copia.
-
-    `parcial` se pone a `None` en vez de redactarse: es `jsonb` y hoy el
-    parser nunca lo rellena, así que no hay una forma redactada que alguien
-    vaya a leer.
-
-    **Se mira la estructura, no su serialización** (re-revisión, NUEVO-1).
-    La versión anterior hacía `json.dumps(parcial)` y buscaba los dos
-    caracteres en el texto resultante. Para el asterisco funcionaba; para
-    el `NUL` **no**, porque JSON obliga a escapar los caracteres de
-    control y `json.dumps` lo convierte en una secuencia de seis
-    caracteres -- con `ensure_ascii=False` igual que sin él --, de modo que
-    `_NUL in texto` era **siempre falso**. La fila llegaba a `jsonb` y
-    PostgreSQL la rechazaba con `UntranslatableCharacter`, que es
-    `DataError`: ni `IntegrityError` (no pasaba por `_traducir`) ni
-    `ErrorIngesta` (se llevaba la corrida). Era N-2 otra vez, por la otra
-    columna de esta misma función, en la ronda que lo cerró. `_texto_sucio`
-    recorre el `dict` y mira las cadenas de verdad."""
+    Por qué redactar y no rechazar: un asterisco en el `detalle` de
+    `instrumento_desconocido` --que incrusta el texto crudo de la fuente-- no
+    dice nada sobre personas físicas, pero la CHECK lo rechaza y tiraría la
+    fila de cuarentena, que es el único camino que le queda a ese registro. Y
+    no se sanea carácter a carácter porque, si el texto FUERA el nombre
+    enmascarado de una persona, quitarle los asteriscos persistiría el resto."""
     if not _texto_sucio(detalle) and not _texto_sucio(parcial):
         return detalle, parcial
     return (
@@ -919,16 +595,15 @@ def _rechazo_de_la_red(
     concesion: Concesion, exc: psycopg.errors.DataError
 ) -> Rechazo:
     """El `Rechazo` que produce el fondo de red: una fila que el motor
-    rechazó por una vía que el espejo no previó.
+    rechazó por una vía que el espejo no previó. No toca la base.
 
-    El detalle es a propósito **menos específico** que el del espejo -- es
-    la degradación que se compra a cambio de no tumbar la ventana -- y no
-    incrusta el valor ofensor. `exc.diag.message_primary` es texto que
-    escribe el servidor, pero para algunos SQLSTATE lleva dentro el valor
-    que falló (`invalid input syntax for type X: "..."`), así que sólo se
-    copia si está limpio; si no, se dice que se omitió. Copiarlo sucio no
-    haría daño -- `_sanear_para_cuarentena` lo redactaría al escribirlo --
-    pero se llevaría por delante también la parte útil del mensaje."""
+    El detalle es a propósito **menos específico** que el del espejo: es la
+    degradación que se compra a cambio de no tumbar la ventana.
+
+    Por qué el mensaje del servidor sólo se copia si está limpio: para algunos
+    SQLSTATE lleva dentro el valor que falló. Copiarlo sucio no haría daño
+    --`_sanear_para_cuarentena` lo redactaría al escribirlo-- pero se llevaría
+    por delante también la parte útil del mensaje."""
     primario = exc.diag.message_primary or ""
     if _texto_sucio(primario):
         primario = (
@@ -947,23 +622,19 @@ def _rechazo_de_la_red(
 
 def _traducir(exc: psycopg.errors.IntegrityError, contexto: str) -> NoReturn:
     """Reetiqueta una violación de restricción según su nombre, o la deja
-    subir en crudo si nadie la ha clasificado. Ver `FilaIncoherente`.
+    subir en crudo si nadie la ha clasificado. Siempre lanza; ver
+    `FilaIncoherente`.
 
-    `exc.diag.message_detail` es lo que Postgres manda como "Failing row
-    contains (...)" (o, en una FK, "Key (...) is not present in table
-    ..."): es lo que identifica **qué** fila del lote falló, que es
-    justamente lo que un `executemany` no puede decir desde Python."""
+    Por qué mete `exc.diag.message_detail` en el mensaje: es donde Postgres
+    dice qué fila del lote falló, y eso es justamente lo que un `executemany`
+    no puede decir desde Python."""
     nombre = exc.diag.constraint_name
     detalle = exc.diag.message_detail or ""
     if nombre in RESTRICCIONES_ESPEJADAS_EN_PYTHON:
-        # Estas cuatro las replica este módulo en Python antes de escribir
-        # (ver `RESTRICCIONES_ESPEJADAS_EN_PYTHON`), así que si la base las
-        # dispara es que el espejo y el esquema han dejado de coincidir.
-        # **No se dice "el filtro de alcance ha fallado"**: era la
-        # afirmación falsa que la revisión tumbó (C-1). Ni se escala a
-        # `PersonaFisicaEnL1`, que aquí sería otra afirmación sin base --
-        # este punto no sabe dónde está el asterisco, y el espejo, que sí
-        # lo sabe, ya separó los dos casos.
+        # Si la base dispara una de las espejadas es que el espejo y el
+        # esquema han dejado de coincidir. No se dice "el filtro de alcance
+        # ha fallado" ni se escala a `PersonaFisicaEnL1`: este punto no sabe
+        # dónde está el asterisco, y el espejo, que sí, ya separó los casos.
         raise FilaIncoherente(
             f"{contexto}: la restricción {nombre} ha rechazado un valor que "
             f"el espejo en Python de este módulo daba por escribible. Los "
@@ -995,27 +666,21 @@ def _verificar_ventana_no_menguada(
     lapidas: int,
     trajo: int,
 ) -> None:
-    """Rechaza la proyección si el paso de lápidas iba a enterrar tanto
-    que lo que sobrevive queda por debajo de `UMBRAL_MERMA`. Ver
-    `VentanaMenguada`.
+    """`VentanaMenguada` si el paso de lápidas iba a enterrar tanto que lo que
+    sobrevive queda por debajo de `UMBRAL_MERMA`.
 
-    Se llama con las lápidas ya calculadas y **antes** de emitir su
-    UPDATE, así que al lanzar no hay ninguna lápida puesta -- pero sí el
-    lote insertado, que deshace el `rollback` del llamante.
+    Se llama con las lápidas ya calculadas y **antes** de emitir su UPDATE, así
+    que al lanzar no hay ninguna lápida puesta -- pero sí el lote insertado,
+    que deshace el `rollback` del llamante.
 
-    `trajo` es el número de ids distintos que la ventana entregó (lote y
-    cuarentenas del parser): es lo que separa "la ventana vino corta" de
-    "la ventana vino llena pero de otros ids", que un recuento de lápidas
-    a solas confunde -- mismo criterio que el mensaje de
-    `taxonomias.LoteMenguado`.
+    `trajo` es el número de ids distintos que la ventana entregó, lote y
+    cuarentenas del parser: es lo que separa "la ventana vino corta" de "vino
+    llena pero de otros ids", que un recuento de lápidas a solas confunde.
 
-    La cuenta de vigentes se hace aquí y no se recibe hecha: tiene que ser
-    el estado **resultante** (con el lote de esta pasada ya escrito),
-    porque un `id` `corregido` o `reparseado` sobrevive a la pasada aunque
-    su versión anterior se haya cerrado. Es el mismo motivo por el que
-    `taxonomias._verificar_jerarquia` mira el estado **resultante** de la
-    tabla, ya tombstoneada y dentro de la misma transacción, en vez del
-    lote entrante."""
+    Por qué cuenta los vigentes aquí en vez de recibir la cifra hecha: tiene
+    que ser el estado **resultante**, con el lote de esta pasada ya escrito,
+    porque un `id` `corregido` o `reparseado` sobrevive aunque su versión
+    anterior se haya cerrado."""
     cur.execute(
         sql.SQL(
             "SELECT count(*) FROM {t} WHERE fecha_concesion = %s AND valid_to IS NULL"
@@ -1068,42 +733,21 @@ def _exigir_ventana_propia(
 
 
 def _ids_del_lote(concesiones: list[Concesion], ventana: str) -> set[int]:
-    """Los ids distintos que trae el lote, o `IdRepetido` si alguno viene
-    más de una vez.
+    """Los ids distintos que trae el lote; `IdRepetido` si alguno viene más de
+    una vez. No toca la base.
 
-    No está en el brief, y **no es una guarda de seguridad**: es de
-    diagnóstico. Conviene decirlo con precisión, porque la primera versión
-    de este comentario afirmaba lo contrario -- que sin la guarda se
-    fabricaría una versión `corregida` falsa -- y resultó ser falso al
-    medirlo.
+    **No es una guarda de seguridad, es de diagnóstico**: el esquema ya
+    sostiene la propiedad. Sin ella, los dos ejemplares se clasifican contra el
+    mismo `SELECT` inicial, los dos van al `executemany` y
+    `concesion_id_actual_idx` rechaza el segundo, sin escribir nada.
 
-    Lo que se midió, quitando la guarda y ejecutando el caso: un `id`
-    repetido en el lote NO produce ninguna versión fabricada. Los dos
-    ejemplares se clasifican contra el mismo `SELECT` inicial (hecho antes
-    de insertar nada, así que la primera inserción no es visible para la
-    segunda clasificación), los dos van al `executemany`, y
-    `concesion_id_actual_idx` -- el índice único parcial sobre `valid_to IS
-    NULL` -- rechaza el segundo. Cero filas escritas, en los dos órdenes
-    probados (el `id` sin versión previa y el `id` con una versión ya
-    vigente). El esquema ya sostiene la propiedad.
+    Que el caso sea alcanzable es inferencia, no medición: nada en L0 lo
+    impediría, porque un registro repetido en dos páginas cuadra contra
+    `total_elements` igual que dos distintos.
 
-    Lo que la guarda sí cambia es QUÉ SE LE CUENTA A QUIEN DEPURA. Sin ella
-    el mensaje es "incumple la restricción concesion_id_actual_idx ... el
-    parser y el esquema han divergido", que manda a mirar el parser y el
-    esquema cuando lo que pasó es que la ventana trajo el mismo registro
-    dos veces. Es el criterio de la ronda 5 de la tarea 3 -- `tipo_invalido`
-    en vez de `instrumento_desconocido` para un `instrumento` que no es
-    texto -- aplicado aquí: los dos caminos rechazan la fila, pero sólo uno
-    dice la verdad sobre por qué.
-
-    Que el caso sea alcanzable es INFERENCIA, no medición: en el día de
-    fixture (600 registros) no hay ningún `id` repetido, y nada en L0 lo
-    impediría si lo hubiera -- `_recorte_vigente` cuadra el RECUENTO contra
-    `total_elements`, y un registro repetido en dos páginas cuadra igual que
-    dos distintos. Que los días crecen sí está medido (+13,9 % en 24 horas,
-    `tests/fixtures/README.md`); que el orden de la fuente se desplace bajo
-    ese crecimiento y duplique un registro entre páginas no lo he comprobado
-    contra la API, y esta unidad no toca la red."""
+    Por qué: lo que la guarda cambia es qué se le cuenta a quien depura. Sin
+    ella el mensaje manda a mirar el parser y el esquema cuando lo que pasó es
+    que la ventana trajo el mismo registro dos veces."""
     repetidos: list[int] = []
     del_lote: set[int] = set()
     for concesion in concesiones:
@@ -1125,11 +769,12 @@ def _ids_del_lote(concesiones: list[Concesion], ventana: str) -> set[int]:
 def _separar_escribibles(
     concesiones: list[Concesion],
 ) -> tuple[list[Concesion], list[Rechazo]]:
-    """El espejo del esquema, fila a fila y antes de cualquier SQL. Puede
-    lanzar `PersonaFisicaEnL1` (asterisco inicial: Global Constraint 1,
-    se aborta) o apartar la fila como `Rechazo` (asterisco no inicial, o
-    un NUL: no es escribible, pero tampoco es motivo para tirar la
-    ventana). Ver `RESTRICCIONES_ESPEJADAS_EN_PYTHON`."""
+    """Parte el lote en `(escribibles, rechazos)` pasando cada fila por el
+    espejo del esquema, antes de cualquier SQL.
+
+    Puede lanzar `PersonaFisicaEnL1` (asterisco inicial: se aborta y nunca a
+    cuarentena) o apartar la fila como `Rechazo` (asterisco no inicial, o un
+    NUL: no es escribible, pero tampoco es motivo para tirar la ventana)."""
     rechazos: list[Rechazo] = []
     escribibles: list[Concesion] = []
     for concesion in concesiones:
@@ -1144,10 +789,12 @@ def _separar_escribibles(
 def _exigir_source_url(
     escribibles: list[Concesion], source_url_por_id: dict[int, str], ventana: str
 ) -> None:
-    """Error de uso de la API interna, no un fallo de ingesta: quien llama
-    tiene el `source_url` de cada registro porque se lo dio L0. Sólo se
-    exige de las escribibles: una fila rechazada no se inserta, así que su
-    `source_url` no hace falta."""
+    """`ValueError` si falta el `source_url` de alguna fila escribible. Sólo se
+    exige de ésas: una fila rechazada no se inserta.
+
+    Por qué `ValueError` y no `ErrorIngesta`: es un error de uso de la API
+    interna, no un fallo de ingesta -- quien llama tiene el `source_url` de
+    cada registro porque se lo dio L0."""
     sin_url = sorted(c.id for c in escribibles if not source_url_por_id.get(c.id))
     if sin_url:
         raise ValueError(
@@ -1173,14 +820,12 @@ def _planificar(
     """El plan: una entrada por fila que hay que escribir, con la versión
     que cierra (si la hay) y el estado con el que contará; y aparte, cuántas
     quedan `sin_cambios`, que no entran en el plan porque no se escriben
-    (cero SQL). Se materializa en vez de ir escribiendo sobre la marcha
-    porque el fondo de red necesita poder **rehacer fila a fila** lo que el
-    lote hizo de golpe, cierre incluido.
+    (cero SQL). Es la decisión sin la ejecución: no toca la base. Quién decide
+    el estado es `_ESTADO_POR_HASHES`.
 
-    Es la decisión sin la ejecución: no toca la base, así que sus cuatro
-    desenlaces se afirman sin Postgres (`TestElPlanDeEscritura`). Quién
-    decide el estado es `_ESTADO_POR_HASHES`, y su comentario dice por qué
-    son los dos hashes y no uno."""
+    Por qué se materializa en vez de ir escribiendo sobre la marcha: el fondo
+    de red necesita poder **rehacer fila a fila** lo que el lote hizo de golpe,
+    cierre incluido."""
     plan: list[_Escritura] = []
     sin_cambios = 0
     for concesion in escribibles:
@@ -1229,9 +874,11 @@ def _vigentes_por_id(
     cur: psycopg.Cursor, tabla: sql.Identifier, concesiones: list[Concesion]
 ) -> dict[int, tuple[int, str, str]]:
     """La versión vigente de cada id del lote, como
-    `id -> (version_id, content_hash, fila_hash)`. **Una sola consulta para
-    todo el lote**, con `id = ANY(...)`, y no una por registro: ver el
-    docstring de `guardar_concesiones` para la cifra que lo motiva."""
+    `id -> (version_id, content_hash, fila_hash)`.
+
+    Por qué: **una sola consulta para todo el lote**, con `id = ANY(...)`, y no
+    una por registro -- el mayor día recorrido entero son 4.596 supervivientes,
+    y serían 4.596 viajes de ida y vuelta."""
     cur.execute(
         sql.SQL(
             "SELECT id, version_id, content_hash, fila_hash FROM {t} "
@@ -1259,23 +906,19 @@ def _escribir_plan(
     contadores: dict[str, Any],
     rechazos: list[Rechazo],
 ) -> None:
-    """Ejecuta el plan: los cierres en una sentencia y las inserciones en
-    un `executemany`, dentro de un savepoint; si el lote salta con
-    `DataError`, se deshace hasta ahí y se rehace **fila a fila**. Cuenta
-    en `contadores` cada fila que de verdad entró, con su estado, y añade a
-    `rechazos` las que la red apartó -- ver "El fondo de red" en el
-    docstring de `guardar_concesiones`.
+    """Ejecuta el plan: los cierres en una sentencia y las inserciones en un
+    `executemany`, dentro de un savepoint; si el lote salta con `DataError`, se
+    deshace hasta ahí y se rehace **fila a fila**. Muta `contadores` con cada
+    fila que de verdad entró y añade a `rechazos` las que la red apartó.
 
-    El cierre **y** la inserción del lote van dentro del mismo savepoint. El
-    cierre tiene que entrar también -- si se quedara fuera, una fila
-    `corregida` cuya inserción fallara dejaría su versión anterior cerrada y
-    ninguna nueva: el registro desaparecería de `vigentes` sin que nada lo
-    dijera.
+    Transacción: del llamante; esto sólo abre y suelta savepoints dentro de la
+    suya.
 
-    SQL explícito y no `conn.transaction()`: ese gestor abre una transacción
-    de verdad -- con su COMMIT -- si la conexión no estaba ya en una, y aquí
-    la transacción es del llamante. El SELECT de `_vigentes_por_id` ya nos
-    ha dejado dentro de una, así que el SAVEPOINT es válido."""
+    Por qué el cierre entra en el mismo savepoint que la inserción: si se
+    quedara fuera, una fila `corregida` cuya inserción fallara dejaría su
+    versión anterior cerrada y ninguna nueva. Y SAVEPOINT explícito y no
+    `conn.transaction()`, que ese gestor abre una transacción de verdad --con
+    su COMMIT-- si la conexión no estaba ya en una."""
     insercion = sql.SQL("INSERT INTO {t} ({cols}) VALUES ({vals})").format(
         t=tabla,
         cols=sql.SQL(", ").join(sql.Identifier(c) for c in COLUMNAS_INSERTABLES),
@@ -1289,8 +932,7 @@ def _escribir_plan(
     cur.execute("SAVEPOINT antes_del_lote")
     try:
         # Cerrar antes de insertar: `concesion_id_actual_idx` no admite dos
-        # versiones vigentes del mismo `id` ni por un instante dentro de la
-        # misma transacción.
+        # versiones vigentes del mismo `id` ni por un instante.
         if a_cerrar:
             cur.execute(cierre, (a_cerrar,))
         cur.executemany(
@@ -1316,10 +958,10 @@ def _escribir_fila_a_fila(
     contadores: dict[str, Any],
     rechazos: list[Rechazo],
 ) -> None:
-    """El camino lento del fondo de red, que por definición se recorre
-    casi nunca: cada entrada del plan en su propio savepoint, cierre
-    incluido; la que falle con `DataError` sale como `Rechazo` en vez de
-    tumbar la ventana, y las demás cuentan con su estado."""
+    """El camino lento del fondo de red: cada entrada del plan en su propio
+    savepoint, cierre incluido; la que falle con `DataError` sale como
+    `Rechazo` en vez de tumbar la ventana, y las demás cuentan con su estado.
+    Por definición se recorre casi nunca."""
     for entrada in plan:
         cur.execute("SAVEPOINT una_fila")
         try:
@@ -1343,23 +985,21 @@ def _poner_lapidas(
     dia: date,
     vistos: Collection[int],
 ) -> int:
-    """Las lápidas, al final y sobre el estado ya actualizado: todo lo
-    vigente de esta ventana que no venga en el lote. Devuelve cuántas puso.
-    Se consulta primero y sólo se emite el UPDATE si hay algo que cerrar --
-    ver "cero SQL" en el docstring de `guardar_concesiones`.
+    """Las lápidas, al final y sobre el estado ya actualizado: todo lo vigente
+    de esta ventana que no venga en el lote. Devuelve cuántas puso, y sólo
+    emite el UPDATE si hay algo que cerrar.
 
-    `vistos` -- TODOS los ids que la ventana trajo: los del lote, rechazados
-    incluidos, **y los que el parser mandó a cuarentena**
-    (`ids_cuarentenados`). Un `id` que la fuente sigue publicando no está
-    ausente de la ventana sólo porque esta capa no pueda almacenar su
-    versión nueva; enterrarlo haría desaparecer del total del organismo un
-    importe que la versión anterior sí tenía, y encima en silencio
-    (revisión, C-1, requisito 2; y revisión de rama completa, Critical 1,
-    para la mitad que faltaba: los del parser).
+    `vistos` son TODOS los ids que la ventana trajo: los del lote, rechazados
+    incluidos, **y los que el parser mandó a cuarentena**.
 
-    Antes del UPDATE, `_verificar_ventana_no_menguada`: si iba a enterrar
-    más de lo que `UMBRAL_MERMA` consiente, `VentanaMenguada` con las
-    lápidas todavía sin poner."""
+    Antes del UPDATE, `_verificar_ventana_no_menguada`: si iba a enterrar más
+    de lo que `UMBRAL_MERMA` consiente, `VentanaMenguada` con las lápidas
+    todavía sin poner.
+
+    Por qué `vistos` incluye los cuarentenados: un `id` que la fuente sigue
+    publicando no está ausente de la ventana sólo porque esta capa no pueda
+    almacenar su versión nueva, y enterrarlo haría desaparecer en silencio del
+    total del organismo un importe que la versión anterior sí tenía."""
     cur.execute(
         sql.SQL(
             "SELECT version_id FROM {t} WHERE fecha_concesion = %s "
@@ -1393,78 +1033,6 @@ def guardar_concesiones(
     `{'nuevas', 'sin_cambios', 'corregidas', 'reparseadas', 'lapidas',
     'rechazos'}`.
 
-    **`cuarentenar` es obligatorio y es el destino de las filas que no se pueden
-    escribir.** Se llama una vez por cada `Rechazo`, al final y con todo lo demás
-    ya escrito; lo normal es que envuelva `poner_en_cuarentena` con las
-    coordenadas L0 que sólo el conductor tiene:
-
-    ```python
-    guardar_concesiones(
-        conn, ventana=..., concesiones=..., source_url_por_id=...,
-        cuarentenar=lambda r: poner_en_cuarentena(conn, ..., id_origen=r.id,
-                                                  invariante=r.invariante,
-                                                  detalle=r.detalle, ...),
-    )
-    ```
-
-    Que sea **obligatorio** y no una clave del valor de retorno es la diferencia
-    entre "documentado" e "imposible de olvidar": una versión anterior devolvía
-    los rechazos en `reparto['rechazos']` y nada obligaba a mirarlos, así que un
-    registro podía quedar contado y no registrado, en silencio. Ahora olvidarse
-    es un `TypeError` en el sitio de la llamada, antes de que corra nada.
-
-    Este módulo sigue **sin** escribir la cuarentena: la escribe el callback.
-    `'rechazos'` se conserva en el reparto como información y no como destino --
-    es lo que permite al conductor cuadrar *registros leídos = nuevas +
-    sin_cambios + corregidas + reparseadas + len(rechazos)* sin contar
-    invocaciones del callback. Un `Rechazo` no aborta la ventana: una fila
-    inescribible es un hecho sobre esa fila. Ver `Rechazo` y
-    `RESTRICCIONES_ESPEJADAS_EN_PYTHON`.
-
-    **`ids_cuarentenados` es la otra mitad del paso de lápidas** (Critical 1).
-    Son los `id` que la fuente SÍ publicó en esta ventana y que no llegan en
-    `concesiones` porque **el parser** los apartó antes: un
-    `RegistroEnCuarentena` no produce `Concesion`, así que sin nombrarlos aquí
-    este módulo no puede saber que existen y los da por ausentes de la fuente.
-    Medido antes de que existiera, por el camino soportado (una palabra cambiada
-    en una descripción de `instrumentos`): 289 de las 291 concesiones vigentes
-    del día recibían lápida, la reconciliación seguía devolviendo `True`, y al
-    corregir la taxonomía las 289 volvían como `nuevas` -- 289 lápidas y 289
-    primeras apariciones que nunca ocurrieron. Es el daño que describe
-    `LoteVacio`, por una puerta que ni `LoteVacio` (el lote trae 2) ni
-    `VentanaAjena` (no es de otro día) vigilan.
-
-    **También es obligatorio**, por el mismo motivo que `cuarentenar`. No lo fue
-    al principio, y la razón que se dio entonces --que un llamante que ya trae
-    `Concesion` hechas "no tiene nada que pasar"-- era una racionalización de una
-    restricción de alcance, no una decisión libre: `tests/bdd/test_proyeccion.py`
-    llama a esta función directamente y estaba fuera de alcance, así que un
-    parámetro obligatorio lo habría puesto en rojo. Queda dicho en vez de
-    disimulado.
-
-    Olvidarse de `cuarentenar` pierde el registro siempre. Olvidarse de esto
-    tiene una segunda defensa --en cuanto lo olvidado es una fracción apreciable
-    de la ventana, el paso de lápidas se topa con `VentanaMenguada`-- pero con un
-    hueco propio: un lote donde sólo uno o dos ids estén cuarentenados y
-    olvidados queda por encima del umbral y recibe su lápida falsa en silencio.
-    Medido: quitando este argumento de la llamada del conductor, el escenario del
-    hallazgo pasa de enterrar 289 de 291 a lanzar `VentanaMenguada` sin escribir
-    nada; pero un lote que sólo pierde uno o dos no llega a disparar esa segunda
-    defensa, y un valor por defecto convertía ese hueco en el único camino de
-    vuelta. Escribir `ids_cuarentenados=()` en un llamante que de verdad no tiene
-    ids que declarar no compra ninguna protección, pero tampoco cuesta nada.
-
-    Lo único que se hace con estos ids es meterlos en `vistos`: no se escribe
-    ninguna fila, y su destino --la fila de `cuarentena`-- lo escribe el
-    conductor, que es quien tiene las coordenadas L0.
-
-    Un `id` rechazado **queda fuera del paso de lápidas**. Si ya tenía versión
-    vigente, ésa sigue viva con sus valores anteriores: el importe sigue
-    cuadrando el total del organismo mientras la anomalía queda visible en
-    cuarentena. Si el registro es nuevo, no entra en `concesion` y su importe
-    **no** cuenta -- lo que queda de él es la fila de cuarentena, que es lo que
-    hace declarable "de los N registros del día, M no se pudieron almacenar".
-
     Para cada concesión escribible, frente a su versión vigente:
 
     - no hay vigente -> **`nueva`**: INSERT.
@@ -1475,111 +1043,86 @@ def guardar_concesiones(
     - `content_hash` coincide y `fila_hash` difiere -> **`reparseada`**: mismo
       cierre e inserción. La fuente no cambió; cambiamos nosotros.
 
-    Y al final las **lápidas**: todo `id` con versión vigente cuya
-    `fecha_concesion` es la ventana y que no viene en `concesiones` se cierra
-    con `valid_to = now()`. Nunca un `DELETE`. Cuando se mueven los dos hashes
-    manda `corregida`, la afirmación más fuerte -- mismo criterio que
-    `paginas_redactadas.guardar_pagina`: decir `reparseada` de un registro que
-    la fuente también corrigió escondería la corrección detrás de un arreglo
-    nuestro.
+    Y al final las **lápidas**: todo `id` con versión vigente de esta ventana
+    que no viene en `concesiones` se cierra con `valid_to = now()`, nunca un
+    `DELETE`. Cuando se mueven los dos hashes manda `corregida`, la afirmación
+    más fuerte: decir `reparseada` de un registro que la fuente también
+    corrigió escondería la corrección detrás de un arreglo nuestro.
 
-    **Cuatro guardas, y ninguna deja nada en la tabla**: `VentanaAjena` (un
-    registro de otro día), `IdRepetido` (el mismo `id` dos veces en el lote),
-    `LoteVacio` (un lote vacío sobre una ventana que L1 sostiene) y
-    `VentanaMenguada` (el paso de lápidas iba a enterrar más de lo que
-    `UMBRAL_MERMA` consiente). Las tres primeras se comprueban en ese orden y
-    antes de cualquier escritura, así que al lanzar no hay nada que deshacer. La
-    cuarta no puede: cuánto se va a enterrar no se sabe hasta tener el lote
-    escrito y la lista de lápidas delante, así que salta con filas ya insertadas
-    y **exige el `rollback` del llamante** -- el mismo que ya hace
-    `proyeccion._proyectar_ventana_con_detalle` para cualquier excepción.
+    **`cuarentenar` es obligatorio y es el destino de las filas que no se
+    pueden escribir.** Se llama una vez por cada `Rechazo`, al final y con todo
+    lo demás ya escrito; lo normal es que envuelva `poner_en_cuarentena` con
+    las coordenadas L0 que sólo el conductor tiene. Este módulo sigue **sin**
+    escribir la cuarentena: la escribe el callback. `'rechazos'` viaja en el
+    reparto como información y no como destino -- es lo que permite cuadrar
+    *registros leídos = nuevas + sin_cambios + corregidas + reparseadas +
+    len(rechazos)*. Un `Rechazo` no aborta la ventana, y un `id` rechazado
+    **queda fuera del paso de lápidas**: si ya tenía versión vigente, ésa sigue
+    viva con sus valores anteriores.
 
-    Una quinta cosa se comprueba en el mismo sitio y **no** es una guarda de lote
-    sino de fila, `_revisar_escribible`: puede lanzar `PersonaFisicaEnL1` (un
-    beneficiario enmascarado, Global Constraint 1) o apartar la fila como
-    `Rechazo`.
+    **`ids_cuarentenados` es la otra mitad del paso de lápidas**, y también
+    obligatorio: son los `id` que la fuente SÍ publicó en esta ventana y que no
+    llegan en `concesiones` porque el parser los apartó antes, así que sin
+    nombrarlos aquí este módulo los da por ausentes de la fuente. Lo único que
+    se hace con ellos es meterlos en `vistos`.
+
+    **Cuatro guardas de lote, y ninguna deja nada en la tabla**: `VentanaAjena`,
+    `IdRepetido`, `LoteVacio` y `VentanaMenguada`. Las tres primeras se
+    comprueban en ese orden y antes de cualquier escritura, así que al lanzar no
+    hay nada que deshacer; la cuarta no puede, porque cuánto se va a enterrar no
+    se sabe hasta tener el lote escrito, así que salta con filas ya insertadas y
+    **exige el `rollback` del llamante**. Una quinta comprobación es de fila y
+    no de lote, `_revisar_escribible`: puede lanzar `PersonaFisicaEnL1` o
+    apartar la fila como `Rechazo`.
 
     **Cero SQL en el camino sin cambios**, y eso incluye el paso de lápidas: la
     sentencia de cierre sólo se emite si hay algo que cerrar. Un
     `UPDATE ... WHERE <nada>` no rompería nada visible, pero haría inobservable
-    la propiedad -- y `ingested_at` marca cuándo se observó este valor, no cuándo
-    se volvió a mirar.
-
-    **Una sola consulta para todo el lote, no una por registro.** El predicado es el
-    mismo (`id = %s AND valid_to IS NULL`), pedido de una vez con `id = ANY(...)`. Lo
-    motiva que el mayor día real recorrido entero son **4.596** supervivientes en 220
-    páginas (2025-11-03, vía `paginas_redactadas.cobertura`), y un viaje de ida y vuelta
-    por registro serían 4.596 de ellos. Los cierres y las lápidas van en una sentencia
-    cada uno, y los INSERT en un `executemany`.
-
-    (Esta frase decía **134.226 supervivientes en 215 páginas** del 2025-12-01.
-    Esa cifra nunca salió de L0: es `total − finalidad=15`, la suposición de que
-    todo lo que no es transporte es una organización; medido, ese día tiene
-    4.291. La decisión de agrupar no cambia, pero el orden de magnitud que la
-    justificaba era treinta veces mayor que el real, y una decisión de diseño
-    sostenida por una cifra inventada es lo que este repositorio no se puede
-    permitir aunque la decisión acierte.)
-
-    El precio de agrupar: cuando una restricción salta, Python ya no sabe qué
-    elemento del lote la disparó. Por eso `_traducir` mete
-    `exc.diag.message_detail` en el mensaje, que es donde Postgres pone la fila
-    que falló, y por eso el fondo de red de `DataError` reintenta fila a fila.
+    la propiedad -- y `ingested_at` marca cuándo se observó este valor, no
+    cuándo se volvió a mirar.
 
     **El fondo de red.** El espejo de `_revisar_escribible` es una lista de
     valores malos conocidos, y el conjunto de formas en que un valor puede ser
-    inaceptable para el motor **no está acotado por nada legible en la
-    migración**: el `NUL` y el desbordamiento no son CHECK sino el tipo, y la
-    codificación no es siquiera cosa de Postgres. Tres vías se han encontrado
-    midiendo, y la advertencia de que la lista no estaba cerrada se cumplió en la
-    propia re-revisión. Así que además del espejo hay una red por **clase de
-    excepción**: el `executemany` corre dentro de un `SAVEPOINT` y, si salta un
-    `psycopg.errors.DataError`, se deshace hasta ahí y el lote se reinserta
-    **fila a fila**, cada una en su savepoint; las que fallen con `DataError`
-    salen como `Rechazo` en vez de tumbar la ventana (`_escribir_plan` y
-    `_escribir_fila_a_fila`). Es un camino lento que por definición se recorre
-    casi nunca, y convierte "una vía nueva tumba la corrida" en "una vía nueva
-    se cuarentena con un detalle menos específico".
+    inaceptable para el motor no está acotado por nada legible en la migración.
+    Así que el `executemany` corre dentro de un `SAVEPOINT` y, si salta un
+    `DataError`, el lote se reinserta fila a fila, cada una en la suya; las que
+    fallen salen como `Rechazo` en vez de tumbar la ventana. El espejo no sobra
+    por tener la red: es lo único que puede separar una persona física de un
+    rechazo por la **posición** del asterisco.
 
-    El espejo no sobra por tener la red: es lo único que puede separar una
-    persona física de un rechazo por la **posición** del asterisco --desde la
-    excepción son indistinguibles-- y lo que da los detalles nombrados.
-
-    Precondición: `conn.autocommit` debe ser False. La transacción es del
-    llamante y esta función no hace `commit` ni `rollback` -- tampoco al lanzar,
+    Transacción: del llamante -- ni `commit` ni `rollback`, tampoco al lanzar,
     así que la conexión puede quedar abortada hasta que el llamante la cierre.
+    `ValueError` si `conn.autocommit` es True. No sale a la red.
+
+    Por qué obligatorios y no opcionales: olvidarse de `cuarentenar` pierde el
+    registro siempre, y ahora es un `TypeError` en el sitio de la llamada.
+    Olvidarse de `ids_cuarentenados` tiene una segunda defensa en
+    `VentanaMenguada`, pero con un hueco propio -- un lote donde sólo uno o dos
+    ids estén cuarentenados queda por encima del umbral y recibe su lápida
+    falsa en silencio.
     """
     _exigir_transaccion(conn, "guardar_concesiones")
-    # Un `ventana` que no sea ISO es un bug de quien llama (la aritmética
-    # de fechas del barrido), no una anomalía de la fuente: `ValueError`,
-    # fuera de `ErrorIngesta`. Mismo criterio que
-    # `conteos_dia_ventana_es_iso`. Y tiene que ser lo primero: sin
-    # convertirla, la comparación de `_exigir_ventana_propia` diría que
-    # TODO el lote es de otra ventana y `VentanaAjena` daría un
-    # diagnóstico falso.
+    # Un `ventana` que no sea ISO es un bug de quien llama, no una anomalía
+    # de la fuente: `ValueError`, fuera de `ErrorIngesta`. Y tiene que ser lo
+    # primero: sin convertirla, `_exigir_ventana_propia` diría que TODO el
+    # lote es de otra ventana y `VentanaAjena` daría un diagnóstico falso.
     dia = date.fromisoformat(ventana)
 
-    # Cinco contadores y una lista: la sexta clave, `rechazos`, se declara
-    # aquí para que el reparto tenga siempre la misma forma, también en el
-    # camino del lote vacío.
+    # `rechazos` se declara aquí para que el reparto tenga siempre la misma
+    # forma, también en el camino del lote vacío.
     contadores: dict[str, Any] = dict.fromkeys(_CONTADOR.values(), 0)
     contadores["rechazos"] = []
 
-    # Las guardas que no necesitan la base, **en este orden**:
-    # `VentanaAjena`, `IdRepetido`, y después el espejo de fila y el
-    # `source_url`; todas antes de cualquier escritura, así que al lanzar
-    # no hay nada que deshacer. (`LoteVacio`, la tercera guarda de lote,
-    # tiene que mirar la tabla y va dentro de la transacción.) El orden no
-    # es decorativo: `TestElOrdenDeLasGuardasDeLote` enfrenta dos guardas
-    # en un mismo lote y dice cuál gana.
+    # Las guardas que no necesitan la base, en este orden: `VentanaAjena`,
+    # `IdRepetido`, y después el espejo de fila y el `source_url`; todas antes
+    # de cualquier escritura. (`LoteVacio` tiene que mirar la tabla y va
+    # dentro de la transacción.)
     _exigir_ventana_propia(concesiones, ventana, dia)
 
-    # `vistos` arranca con los ids que el PARSER apartó, no con el lote:
-    # son ids que la fuente publicó en esta ventana igual que los demás,
-    # y lo único que los distingue es que esta capa no recibe su versión
-    # nueva. La guarda de `id` repetido, en cambio, sólo mira el lote: dos
-    # ejemplares del mismo `id` en `concesiones` son dos versiones que
-    # guardar para un id: un id cuarentenado y un id del lote no chocan
-    # entre sí -- el cuarentenado no se escribe.
+    # `vistos` arranca con los ids que el PARSER apartó: la fuente los publicó
+    # en esta ventana igual que los demás. La guarda de `id` repetido sólo
+    # mira el lote, en cambio, porque un id cuarentenado y uno del lote no
+    # chocan entre sí -- el cuarentenado no se escribe.
     vistos: set[int] = set(ids_cuarentenados) | _ids_del_lote(concesiones, ventana)
 
     escribibles, rechazos = _separar_escribibles(concesiones)
@@ -1606,17 +1149,11 @@ def guardar_concesiones(
     except psycopg.errors.IntegrityError as exc:
         _traducir(exc, f"una fila del lote de {ventana!r}")
 
-    # El destino de las filas que no se han podido escribir, y lo último
-    # que hace esta función. Va al final, con el lote ya escrito, por dos
-    # razones: si el callback falla, no deja a medias la escritura de L1
-    # (aunque la atomicidad real la da la transacción del llamante), y si
-    # fallara ANTES, la transacción quedaría abortada y todo el SQL de
-    # arriba reventaría con un `InFailedSqlTransaction` que no dice nada
-    # de lo que pasó de verdad.
-    #
-    # Lo que este callback lance sube tal cual: no se captura. Un registro
-    # que no se puede escribir en `concesion` **ni** poner en cuarentena no
-    # tiene dónde quedar, y seguir adelante sería perderlo en silencio.
+    # Va al final, con el lote ya escrito: si el callback fallara antes, la
+    # transacción quedaría abortada y todo el SQL de arriba reventaría con un
+    # `InFailedSqlTransaction` que no dice nada de lo que pasó. Lo que lance
+    # sube tal cual: un registro que no se puede escribir en `concesion` ni
+    # poner en cuarentena no tiene dónde quedar.
     for rechazo in rechazos:
         cuarentenar(rechazo)
 
@@ -1639,101 +1176,64 @@ def poner_en_cuarentena(
     parcial: dict | None,
     parser_version: str,
 ) -> str:
-    """Anota que un registro de L0 no se pudo normalizar. Devuelve cuál de
-    los tres desenlaces ocurrió -- `CUARENTENA_INSERTADA`,
-    `CUARENTENA_REPLAY` o `CUARENTENA_REABIERTA` --, y **al volver hay
-    siempre una fila pendiente para ese grano**: eso es lo que significan
-    los tres, y es la única razón por la que quien llama puede contar un
-    registro como "en cuarentena".
+    """Anota que un registro de L0 no se pudo normalizar. Devuelve cuál de los
+    tres desenlaces ocurrió -- `CUARENTENA_INSERTADA`, `CUARENTENA_REPLAY` o
+    `CUARENTENA_REABIERTA` --, y **al volver hay siempre una fila pendiente
+    para ese grano**: eso es lo que significan los tres, y es la única razón
+    por la que quien llama puede contar un registro como "en cuarentena".
 
     Reproyectar la misma observación con el **mismo** parser no duplica la
-    fila: un replay no es una anomalía nueva. Con un parser distinto sí
-    añade otra, porque saber que la versión 2 también lo rechazó -- o que
-    dejó de rechazarlo -- es información que este libro existe para
-    conservar. Lo decide `cuarentena_grano`, no una lectura: ver más abajo
-    por qué la lectura que sí se hace no puede decidir nada.
+    fila: un replay no es una anomalía nueva. Con un parser distinto sí añade
+    otra, porque saber que la versión 2 también lo rechazó --o que dejó de
+    rechazarlo-- es información que este libro existe para conservar. Lo decide
+    `cuarentena_grano`, no una lectura.
 
-    **El tercer desenlace, y por qué hacía falta** (Critical 2).
-    `cuarentena_grano` no incluye `resuelta_en`, así que una rotura nueva sobre
-    una fila **ya resuelta** colisionaba con ella y el `ON CONFLICT DO NOTHING`
-    se la tragaba entera: el conductor sumaba 1 a `cuarentenados` y no quedaba
-    nada -- medido, `cuarentenados=289` con `cuarentena_pendiente=0` y
-    `vigentes=2`, los 289 registros en ninguna de las dos tablas de L1 y
-    `reprocesar_cuarentena` devolviendo `{'ventanas': 0, 'fallos': 0}`. El grano
-    vive en `0007`, ya fusionada, así que el arreglo tiene que caber aquí: la
-    fila resuelta **se reabre** (`resuelta_en = NULL`) con el `invariante`, el
-    `detalle` y el `parcial` de hoy, y el `detalle` se queda con una nota que
-    nombra **cuándo estaba resuelta**, para que reabrirla no borre en silencio
-    el hecho de que una vez se resolvió.
+    **Reabrir**: el grano no incluye `resuelta_en`, así que una rotura nueva
+    sobre una fila ya resuelta colisionaría con ella y el `ON CONFLICT DO
+    NOTHING` se la tragaría entera, dejando al conductor sumando uno a
+    `cuarentenados` sin que quedara nada. La fila resuelta se reabre con el
+    `invariante`, el `detalle` y el `parcial` de hoy, y el `detalle` se queda
+    con una nota que nombra **cuándo estaba resuelta**. Lo que reabrir no puede
+    arreglar: `detectada_en` se queda con la PRIMERA detección de ese grano,
+    porque una fila es una fila.
 
-    Lo que reabrir **no** puede arreglar: `detectada_en` se queda con la fecha
-    de la PRIMERA detección de ese grano, porque una fila es una fila. La fecha
-    de la rotura de hoy no cabe en ninguna columna de `0007`; lo que queda es
-    que la nota de `detalle` fecha la resolución anterior, así que el intervalo
-    sigue siendo legible aunque no esté en columnas propias.
+    **Cero escrituras en el replay**: la primera sentencia es un `SELECT` del
+    grano, y si la fila ya existe y sigue pendiente esta función termina ahí,
+    sin quemar ningún valor de secuencia. Ese `SELECT` **no decide** si se
+    inserta -- entre él y el `INSERT` cabría otra transacción --: es un atajo
+    que sólo puede ahorrar trabajo, y la decisión la sigue tomando el motor en
+    una sola sentencia que cubre los tres casos sin ventana de carrera.
 
-    Que el desenlace sea un valor de retorno y no un detalle interno es
-    deliberado: "una fila resuelta se ha vuelto a romper" es un hecho del que
-    informar, y el conductor lo cuenta en `ResultadoVentana.reabiertas`. El
-    contrato anterior --un `bool` que los dos llamantes tiraban-- es la otra
-    mitad de lo que hizo invisible este fallo.
-
-    **Cero escrituras en el replay** (Important 4). La primera sentencia es un
-    `SELECT` del grano, y si la fila ya existe y sigue pendiente esta función
-    termina ahí: ninguna escritura, ningún valor de `cuarentena_id_seq` quemado.
-    Antes se emitía un `INSERT ... ON CONFLICT DO NOTHING` por registro y por
-    pasada, así que un día estable con 289 cuarentenas crónicas gastaba 289
-    sentencias y 289 valores de secuencia en cada replay (medido: `last_value`
-    de 289 a 578 tras la segunda proyección) -- la propiedad "el camino sin
-    cambios no emite SQL" se sostenía en el almacén y se rompía atravesando el
-    conductor.
-
-    Ese `SELECT` **no decide** si se inserta --que es lo que el contrato
-    anterior evitaba a propósito, porque entre el `SELECT` y el `INSERT` cabría
-    otra transacción--: es un atajo que sólo puede ahorrar trabajo. Si dice que
-    no hay fila pendiente, la decisión la sigue tomando el motor en una sola
-    sentencia (`INSERT ... ON CONFLICT ON CONSTRAINT cuarentena_grano DO UPDATE
-    ... WHERE cuarentena.resuelta_en IS NOT NULL`), que cubre los tres casos sin
-    ventana de carrera: inserta si no había fila, reabre si la había resuelta, y
-    no hace nada si entre medias alguien dejó una pendiente.
-
-    **`page_size` hace falta** aunque no esté en la superficie que el brief
-    describe: `cuarentena_l0_paginas_fk` referencia `l0_paginas_grano`, que
-    desde `0005` son **seis** columnas, así que sin él la fila no tiene a qué
-    apuntar. Y `paginas_redactadas.leer_ventana` no lo devolvía, así que quien
-    conduzca la proyección tiene que sacarlo de otro sitio.
+    **`page_size` hace falta** aunque no esté en la superficie del registro:
+    `cuarentena_l0_paginas_fk` referencia un grano de seis columnas, así que
+    sin él la fila no tiene a qué apuntar. `paginas_redactadas.leer_ventana` no
+    lo devuelve, así que quien conduzca la proyección tiene que sacarlo de otro
+    sitio.
 
     **`detalle` y `parcial` se redactan si llevan el carácter de máscara o un
-    `NUL`** (C-1 (b)). El caso real medido: el `detalle` que el parser construye
-    para `instrumento_desconocido` incrusta el texto crudo de la fuente, que
-    puede llevar un asterisco, y `cuarentena_detalle_no_enmascarado` lo rechaza
-    -- eso tiraba la fila de cuarentena y con ella el único camino que le
-    quedaba a ese registro. Ahora la fila **se escribe igual**, con un `detalle`
-    redactado que dice qué pasó y remite a L0. Ver `_sanear_para_cuarentena`
-    para por qué se redacta entero en vez de quitarle los asteriscos.
-
-    `parcial` viaja como `jsonb` de verdad (`Jsonb`), no como texto: la
-    columna es `jsonb` y mandar una cadena la guardaría como un escalar
-    JSON de tipo string. `None` se escribe como SQL NULL, no como el
-    `'null'::jsonb` que produciría `Jsonb(None)` -- son cosas distintas y
-    la columna es nullable precisamente para la primera.
+    `NUL`**, y la fila se escribe igual: ver `_sanear_para_cuarentena`.
+    `parcial` viaja como `jsonb` de verdad, no como texto, y `None` se escribe
+    como SQL NULL y no como el `'null'::jsonb` que produciría `Jsonb(None)`.
 
     **Los cuatro enteros se comprueban contra el ancho de su columna**
-    (ronda 3), con los mismos rangos que el espejo de `concesion`:
-    `_RANGOS_ENTEROS`. No es simetría por simetría, son dos casos
-    distintos y se tratan distinto:
+    (`_RANGOS_ENTEROS`), y no igual, porque son dos casos distintos:
 
     - `page_size`, `pagina` y `posicion` los produce **nuestro** código a
-      partir de coordenadas que L0 ya guarda como `integer`, así que uno
-      fuera de rango es un bug nuestro: `FilaIncoherente`.
-    - `id_origen` viene del **registro de la fuente** y la columna es
-      nullable. Un `id` que no cabe en `bigint` no puede tirar la fila de
-      cuarentena -- detrás de ella no hay nada --, así que se escribe con
-      `id_origen = NULL` y el motivo en el `detalle`. El `id` sigue
-      recuperable desde L0 por las coordenadas, que es el trato de esta
-      tabla desde el principio.
+      partir de coordenadas que L0 ya guarda como `integer`, así que uno fuera
+      de rango es un bug nuestro: `FilaIncoherente`.
+    - `id_origen` viene del **registro de la fuente** y la columna es nullable.
+      Un `id` que no cabe en `bigint` no puede tirar la fila de cuarentena
+      --detrás de ella no hay nada--, así que se escribe con `id_origen = NULL`
+      y el motivo en el `detalle`; el `id` sigue recuperable desde L0 por las
+      coordenadas.
 
-    La transacción es del llamante, igual que todo lo de este módulo.
+    Transacción: del llamante. `ValueError` si `conn.autocommit` es True. No
+    sale a la red.
+
+    Por qué el desenlace es un valor de retorno y no un detalle interno: "una
+    fila resuelta se ha vuelto a romper" es un hecho del que informar, y el
+    conductor lo cuenta. Un `bool` que los dos llamantes tiraban es la otra
+    mitad de lo que hizo invisible este fallo.
     """
     _exigir_transaccion(conn, "poner_en_cuarentena")
     coordenadas = (
@@ -1825,13 +1325,11 @@ def poner_en_cuarentena(
                     "parcial = EXCLUDED.parcial, "
                     "detalle = EXCLUDED.detalle || {nota} || {t}.resuelta_en || ']' "
                     "WHERE {t}.resuelta_en IS NOT NULL "
-                    # `xmax = 0` es la forma de preguntarle al motor cuál
-                    # de las dos ramas del upsert corrió: en una fila
-                    # recién INSERTADA el xmax de la versión visible es 0,
-                    # y en una ACTUALIZADA lleva el xid de esta
-                    # transacción. Se pregunta en vez de deducirlo del
-                    # SELECT de arriba porque el SELECT no vale como
-                    # prueba de nada -- puede haber quedado obsoleto.
+                    # `xmax = 0` pregunta al motor cuál de las dos ramas del
+                    # upsert corrió: en una fila recién INSERTADA es 0, y en
+                    # una ACTUALIZADA lleva el xid de esta transacción. Se
+                    # pregunta en vez de deducirlo del SELECT de arriba,
+                    # que puede haber quedado obsoleto.
                     "RETURNING (xmax = 0)"
                 ).format(
                     t=sql.Identifier(_TABLA_CUARENTENA),
@@ -1867,13 +1365,13 @@ def cuarentena_pendiente(
     """Las filas de cuarentena sin resolver (`resuelta_en IS NULL`), en
     orden de inserción.
 
-    `ventana=None` las devuelve todas: es lo que necesita el modo
-    "reprocesa lo que haya" de la tarea 5, mientras que pasar una ventana
-    es para reprocesar un día concreto. No se ofrece un filtro por
-    `invariante` porque hoy nadie lo necesita y un parámetro sin llamante
-    no se puede comprobar que funcione.
+    `ventana=None` las devuelve todas, que es lo que necesita el modo
+    "reprocesa lo que haya"; pasar una ventana es para reprocesar un día
+    concreto. No se ofrece un filtro por `invariante`: hoy nadie lo necesita y
+    de un parámetro sin llamante no se puede comprobar que funcione.
 
-    La transacción es del llamante: esto lee y no cierra nada."""
+    Transacción: del llamante, que esto lee y no cierra nada. No sale a la
+    red."""
     consulta = sql.SQL("SELECT {cols} FROM {t} WHERE resuelta_en IS NULL").format(
         cols=sql.SQL(", ").join(sql.Identifier(c) for c in FilaCuarentena._fields),
         t=sql.Identifier(_TABLA_CUARENTENA),
@@ -1893,13 +1391,15 @@ def marcar_resuelta(conn: psycopg.Connection, *, id_cuarentena: int) -> None:
     """Marca una fila de cuarentena como resuelta (`resuelta_en = now()`).
 
     Una fila que **ya** estaba resuelta no se vuelve a marcar y no se emite
-    ninguna escritura: reprocesar dos veces no puede reescribir cuándo se
-    resolvió, por el mismo motivo por el que el camino `sin_cambios` no
-    mueve `ingested_at`. Un `id` que no existe es un error de uso
-    (`ValueError`), no un no-op silencioso: "no he encontrado la fila" y
-    "ya estaba" son cosas distintas y sólo una de las dos es correcta.
+    ninguna escritura. Un `id` que no existe es `ValueError`, no un no-op
+    silencioso.
 
-    La transacción es del llamante."""
+    Transacción: del llamante. `ValueError` si `conn.autocommit` es True. No
+    sale a la red.
+
+    Por qué: reprocesar dos veces no puede reescribir cuándo se resolvió, por
+    el mismo motivo por el que el camino `sin_cambios` no mueve `ingested_at`.
+    Y "no he encontrado la fila" y "ya estaba" son cosas distintas."""
     _exigir_transaccion(conn, "marcar_resuelta")
     tabla = sql.Identifier(_TABLA_CUARENTENA)
     with conn.cursor() as cur:
@@ -1923,21 +1423,15 @@ def marcar_resuelta(conn: psycopg.Connection, *, id_cuarentena: int) -> None:
 
 def vigentes(conn: psycopg.Connection, *, ventana: str) -> list[dict[str, Any]]:
     """Las versiones vigentes (`valid_to IS NULL`) de una ventana, en orden
-    de `id`, como diccionarios con las treinta columnas de la tabla.
+    de `id`, como diccionarios con todas las columnas de la tabla
+    (`COLUMNAS_VERSION`, derivada y no escrita a mano).
 
-    Es la vista que contesta "¿qué sostiene L1 ahora mismo para este día?" --
-    la que un lote vacío creído habría dejado a cero. Devuelve `[]` para una
-    ventana que no se ha proyectado: igual que
-    `paginas_redactadas.leer_ventana`, la respuesta honesta de una ventana
-    vacía es "nada", y que eso sea o no un error lo decide quien llama (es
-    `guardar_concesiones` quien tiene el contexto para saberlo, y por eso la
-    guarda de `LoteVacio` vive allí).
+    Devuelve `[]` para una ventana que no se ha proyectado: la respuesta
+    honesta de una ventana vacía es "nada", y que eso sea o no un error lo
+    decide quien llama -- por eso la guarda de `LoteVacio` vive en
+    `guardar_concesiones`, que sí tiene el contexto para saberlo.
 
-    La lista de columnas es `COLUMNAS_VERSION`, derivada de
-    `Concesion._fields`, no escrita a mano: ver el comentario de esa
-    constante.
-
-    La transacción es del llamante."""
+    Transacción: del llamante. No sale a la red."""
     dia = date.fromisoformat(ventana)
     with conn.cursor() as cur:
         cur.execute(

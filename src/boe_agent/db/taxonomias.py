@@ -49,93 +49,44 @@ UMBRAL_MERMA = 0.8
 class LoteConIdDuplicado(ErrorIngesta):
     """El lote a cargar trae el mismo id más de una vez.
 
-    `actuales` se fotografía una vez al principio de `cargar` y no se actualiza
-    mientras se insertan filas del mismo lote, así que una segunda aparición
-    del mismo id no puede tratarse como la versión que sustituye a la primera:
-    ambas parecerían id-nuevo y la segunda chocaría contra el índice único
-    parcial. Tampoco hay criterio no ambiguo para decidir cuál es "la"
-    entrante -- aceptar la segunda como corrección fabricaría una versión con
-    `valid_from` casi idéntico al de la que sustituye, escondiendo que el lote
-    está mal formado. `aplanar_regiones` trata un id repetido igual.
+    Se lanza en `cargar`, antes de escribir nada: no hay forma no ambigua de
+    decidir cuál de las dos apariciones es "la" entrante, y tratar la segunda
+    como corrección escondería que el lote está mal formado.
     """
 
 
 class LoteVacio(ErrorIngesta):
     """El lote a cargar no trae ningún registro.
 
-    Un lote vacío no es "no hay novedades": `cargar` interpreta la ausencia de
-    un id como su retirada, así que aplicarlo tumbaría la fila actual de
-    *todos* los ids, devolvería contadores de aspecto normal y no lanzaría
-    nada. Como `WHERE valid_to IS NULL` es lo que leen todos los joins de aguas
-    abajo, la dimensión entera desaparecería sin señal de error, y la siguiente
-    ejecución la reinsertaría como `nuevos` fabricando un evento de versión que
-    nunca ocurrió.
-
-    Ninguna de las ocho taxonomías está legítimamente vacía, y la fuente tiene
-    varios modos de fallo que devuelven HTTP 200: un lote vacío es un fallo de
-    obtención, no una observación. Es el gemelo en el almacén de "un conteo
-    fallido nunca se dobla en una suma: es un error explícito, no un cero".
+    Se lanza en `cargar`, antes de escribir nada: un lote vacío tumbaría
+    (como retirada) la fila vigente de todos los ids de la dimensión. La
+    fuente tiene modos de fallo que devuelven HTTP 200 vacío, así que esto es
+    un fallo de obtención, no una observación real.
     """
 
 
 class JerarquiaRota(ErrorIngesta):
     """Tras aplicar el lote, la jerarquía de una dimensión que la tiene
-    (`regiones`) queda incoherente: o bien alguna fila vigente tiene un
-    `id_padre` que ya no tiene fila vigente a la que apuntar, o bien su
-    `nivel` no cuadra con su `id_padre` -- una raíz con nivel distinto de
-    0, o una fila cuyo nivel no es el de su padre más uno.
+    (`regiones`) queda incoherente: una fila vigente con `id_padre` sin fila
+    vigente a la que apuntar, o con `nivel` que no cuadra con su padre.
 
-    `migraciones/0002_taxonomias.sql` deja `id_padre` sin FOREIGN KEY a
-    propósito: con varias versiones por id no hay una única fila a la que
-    apuntar sin ambigüedad (¿la vigente del padre?, ¿la que lo estaba cuando se
-    observó el hijo?). Una FK exigiría elegir una y mentiría sobre la otra, así
-    que la comprobación tiene que vivir aquí.
-
-    Antes, `cargar` escribía `id_padre` y nunca lo leía: nada impedía que un
-    lote tumbara un padre con sus hijos vigentes, dejando un subárbol huérfano
-    sin más señal que unos contadores saludables, y cualquier agregación
-    regional que hiciera JOIN contra el padre perdería esas filas en silencio.
-    Con `nivel` era peor: no lo leía nadie, ni aquí ni aguas abajo.
-
-    Se comprueba el estado *resultante* --la tabla tras el tombstoning, dentro
-    de la misma transacción-- y no el lote entrante: validar sólo la entrada
-    detectaría un lote malformado, pero no un bug del aplanador, del propio
-    tombstoning, o de cualquier punto que deje huérfano a un id bien
-    formado."""
+    Se lanza en `cargar`, sobre el estado *resultante* tras escribir, dentro
+    de la misma transacción -- `id_padre` no lleva FOREIGN KEY (ver
+    `migraciones/0002_taxonomias.sql`) porque con versionado no hay una única
+    fila del padre a la que apuntar sin ambigüedad.
+    """
 
 
 class LoteMenguado(ErrorIngesta):
     """El lote a cargar conserva menos filas vigentes de las que
     `UMBRAL_MERMA` permite frente a las que hay actualmente vigentes.
 
-    `_verificar_lote_no_vacio` sólo detecta el extremo. Un lote con 3 de las 21
-    filas no está vacío, pero `cargar` interpreta la ausencia de un id como
-    retirada igual: tumbaría las 18 restantes con contadores de aspecto normal,
-    y la siguiente ejecución las reinsertaría como `nuevos`, fabricando eventos
-    de versión que nunca ocurrieron. Es el fallo de `LoteVacio` visto en un
-    punto intermedio; dejar la dimensión desactualizada es preferible a
-    dejarla vaciada.
-
-    La cuenta es de supervivientes, no de llegadas, y el mensaje distingue dos
-    situaciones que un recuento de filas confunde: un lote demasiado pequeño, y
-    un lote de tamaño normal cuyos ids no son los vigentes. El segundo tumba la
-    dimensión entera mientras el contador dice que todo va bien -- sin la
-    distinción, "21 registros frente a 21 vigentes" junto a un rechazo es
-    incomprensible.
-
-    **Si la recodificación fuera real**, esta guarda la rechazaría una y otra
-    vez, y no hay bandera ni variable de entorno para saltársela: el escape
-    dejaría pasar también todos los vaciados accidentales futuros. Tampoco
-    puede haberlo automático -- desde aquí, "la fuente renumeró todo" y "hemos
-    pedido el endpoint equivocado, u otra vertical, o un 200 con el cuerpo de
-    otra cosa" son el mismo dato, y sólo una persona que compare contra lo
-    publicado los distingue. La salida: (1) comprobar contra la fuente que la
-    recodificación es real y completa, pidiendo el endpoint a mano; (2) dejar
-    registrada la decisión en la spec de la dimensión y en el commit que lleve
-    la evidencia, porque "la fuente renumeró esta dimensión el día tal" es un
-    hecho que un almacén de auditoría conserva y los tombstones no explican;
-    (3) aplicarla como cambio deliberado, **no** relajando `UMBRAL_MERMA`, que
-    quedaría bajado para todos los demás casos.
+    Se lanza en `cargar` cuando el lote no está vacío pero sus ids no son
+    (en su mayoría) los vigentes -- el mismo riesgo que `LoteVacio` visto a
+    medio camino: tumbar la dimensión con contadores de aspecto normal. No
+    hay forma de saltarse esta guarda: una recodificación real de la fuente
+    se aplica subiendo `UMBRAL_MERMA` deliberadamente, no relajándola para
+    este caso.
     """
 
 

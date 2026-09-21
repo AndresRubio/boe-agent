@@ -2,12 +2,8 @@
 
     python -m boe_agent.comandos.taxonomias
 
-Vivía dentro de `boe_agent.db.taxonomias`, que es lo que hacía de ese
-módulo de almacén el único sitio donde `conexion` y `migraciones` se
-importaban para conducir y no para guardar. Aquí no cambia nada de lo que
-hace: abre la conexión, aplica las migraciones pendientes y llama a
-`cargar_todas`. Lo que cambia es que ahora se ve desde fuera que es un
-comando, y que `db/taxonomias.py` ha dejado de saber que existe.
+Abre la conexión configurada en `BOE_AGENT_DSN`, aplica las migraciones
+pendientes y carga las 8 taxonomías. Sin argumentos.
 """
 
 from boe_agent.db.conexion import conectar
@@ -24,10 +20,9 @@ def _main() -> None:
     try:
         aplicar(conn, DIRECTORIO_POR_DEFECTO)
         with Cliente() as cliente:
-            # Se informa de cada tabla según termina: si la quinta falla, las
-            # cuatro anteriores son estado real y duradero. Con el bucle de
-            # impresión al final, la excepción atravesaba el `finally` y el
-            # operador no se enteraba de ninguna.
+            # Se informa de cada tabla según termina, no al final: si una
+            # falla, las anteriores ya se vieron y no se pierden en la
+            # excepción.
             cargar_todas(
                 conn,
                 cliente,

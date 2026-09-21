@@ -1,8 +1,16 @@
 """Lo que este proyecto sabe del BOE: URLs, forma de la respuesta, y cuándo
 un 404 es una ausencia esperada.
 
-No abre sockets ni reintenta -- eso es `red/cliente.py` -- y no lee dentro del
-documento -- eso es la unidad 8.
+Capa `fuentes/`. No abre sockets ni reintenta (eso es `red/cliente.py`) y no
+lee dentro del documento (eso es el parseo).
+
+Invariantes:
+- Un resultado vacío es un estado de error, no un dato: una 5A presente y
+  vacía, o un departamento sin items, se rechaza en voz alta.
+- Un item puede llegar como lista o como objeto suelto según haya varios
+  hermanos o uno.
+
+Spec: docs/superpowers/specs/ingestion/03-api-boe.md
 """
 
 import xml.etree.ElementTree as ET
@@ -25,18 +33,13 @@ DOMINGO = 6
 
 class SinSeccion5A(ErrorIngesta):
     """El sumario está bien formado y no trae sección 5A: el día publicó
-    edición, y en ella no hay anuncios de contratación.
+    edición, y en ella no hay anuncios de contratación. Legítimo y se repite
+    (p. ej. días laborables sin 404 y sin ninguna sección `5A`).
 
-    Es legítimo, está medido y se repite. **2025-01-01, medido 2026-09-16**:
-    miércoles corriente, HTTP 200, sumario `BOE-S-2025-1` con las secciones
-    `1`, `2A`, `2B` y `3` y ninguna `5A`. No es domingo y no hay 404 que lo
-    excuse, así que `es_ausencia_de_edicion` dice `False` con razón: la
-    ausencia no es del día, es de la sección.
-
-    Sigue siendo una excepción y no un `[]` -- el cuarto invariante no se
-    toca: un resultado vacío es un estado de error, no un dato. Lo que
-    distingue este caso del otro es **cuál** excepción llega, no un valor de
-    retorno. El conductor la trata como día completo con cero anuncios.
+    Por qué: sigue siendo una excepción y no un `[]` -- un resultado vacío es
+    un estado de error, no un dato. Lo que distingue este caso de
+    `SumarioIlegible` es cuál excepción llega, no un valor de retorno; el
+    conductor trata ésta como día completo con cero anuncios.
     """
 
 
@@ -44,38 +47,27 @@ class SumarioIlegible(ErrorIngesta):
     """El sumario no tiene una forma que este proyecto conozca.
 
     Cubre `data.sumario.diario` ausente o inutilizable, un item sin
-    `identificador`, un sumario que no declara el suyo, **un departamento que
-    no cuelga sus items ni de `item` ni de `texto`** (o que no rinde ninguno),
-    y **una 5A que existe y no rinde ni un identificador**: una sección
-    presente y vacía no es un día tranquilo, es una forma que no entendemos.
+    `identificador`, un sumario que no declara el suyo, un departamento que
+    no cuelga sus items ni de `item` ni de `texto` (o que no rinde ninguno),
+    y una 5A que existe y no rinde ni un identificador: una sección presente
+    y vacía no es un día tranquilo, es una forma que no entendemos.
 
-    Antes esto y `SinSeccion5A` eran la misma excepción, `Seccion5AAusente`,
-    cuyo nombre describía el caso legítimo y cuyo comportamiento era el del
-    defecto. Con una sola clase, "la fuente no publicó nada que contratar" y
-    "nuestro recorrido está roto" llegaban idénticos al conductor, y un día
-    real y recurrente se leía como el defecto que la excepción existe para
-    cazar. Separarlas es lo único que permite dar por completo el primero sin
-    dar por completo el segundo.
+    Por qué: separada de `SinSeccion5A` para que "la fuente no publicó nada
+    que contratar" (día completo) y "nuestro recorrido está roto" (fallo)
+    no lleguen idénticos al conductor.
     """
 
 
 def _como_lista(valor) -> list:
     """Un nodo del sumario, siempre como lista.
 
-    El serializador del BOE emite una lista cuando hay varios hermanos y el
-    objeto suelto cuando hay uno. Medido 2026-09-16 sobre `item`: 7 de 15
-    departamentos del 2025-03-12 y 6 de 14 del 2025-06-11 lo traen suelto.
-
-    Iterar el objeto suelto no levanta nada: recorre sus **claves**, que son
-    cadenas. De ahí que el recorrido ingenuo (`it["identificador"]`) se caiga
-    con TypeError y el defensivo (`if isinstance(it, dict)`) se coma el 15,2 %
-    del día en silencio. **Es el defensivo el que pierde datos**, y en
-    revisión esa línea se lee como prudencia.
-
-    Se aplica en los cuatro niveles -- sección, departamento, `texto`, item --
-    porque es una propiedad del serializador y no de `item`: el día con una
-    sola sección, o con un solo departamento en la 5A, colapsaría igual, y no
-    hay ninguna fixtura que lo contenga.
+    Por qué: el serializador del BOE emite una lista cuando hay varios
+    hermanos y el objeto suelto cuando hay uno. Iterar el objeto suelto no
+    levanta nada -- recorre sus claves, que son cadenas --, así que un
+    filtro defensivo (`if isinstance(it, dict)`) se comería esos items en
+    silencio en vez de fallar. Se aplica en los cuatro niveles (sección,
+    departamento, `texto`, item) porque es propiedad del serializador, no
+    de un nivel concreto.
     """
     if valor is None:
         return []
@@ -85,32 +77,15 @@ def _como_lista(valor) -> list:
 def _items_del_departamento(departamento: dict) -> list:
     """Los items de un departamento de la 5A, venga como venga.
 
-    **Un departamento cuelga sus anuncios de `item`, o interpone un nivel
-    `texto`.** Medido 2026-09-16 sobre cuatro sumarios cacheados:
+    Un departamento cuelga sus anuncios de `item`, o interpone un nivel
+    `texto`. Lanza `SumarioIlegible` para cualquier otra forma, o si no
+    rinde ningún item.
 
-    | día | deps 5A | con `texto` | items directos | items bajo `texto` |
-    |---|---:|---:|---:|---:|
-    | 2025-03-12 | 15 | 0 | 46 | 0 |
-    | 2025-06-11 | 14 | 0 | 58 | 0 |
-    | 2025-08-15 | 1 | 1 | 0 | 1 |
-    | 2025-01-01 | 0 | 0 | 0 | 0 (sin 5A) |
-
-    El 2025-08-15 el único departamento trae exactamente
-    `['codigo', 'nombre', 'texto']`; los 29 de los otros dos días traen
-    `['codigo', 'item', 'nombre']`. Los dos días sobre los que se escribió la
-    §1.1 contienen **cero** casos de esta forma: no era cuestión de mirar
-    aquellas fixturas con más cuidado, la forma no estaba en ellas.
-
-    Es la §1.1 un nivel más arriba y, como allí, **es silencioso**:
-    `departamento.get("item")` da `None`, `_como_lista(None)` da `[]` y el
-    departamento no aporta nada sin levantar nada. El 2025-08-15 se salvó por
-    suerte -- todos sus departamentos eran así, el total salió vacío y saltó
-    la guarda de 5A vacía --; en un día mixto el total no sale vacío, no salta
-    nada y los anuncios bajo `texto` se pierden sin rastro.
-
-    De ahí la otra mitad: se **enumera** lo conocido y se rechaza lo demás en
-    voz alta, nombrando las claves que traía. `get("item") or nada` es
-    justamente lo que convirtió una forma desconocida en un cero.
+    Por qué: `departamento.get("item")` es silencioso -- da `None`,
+    `_como_lista(None)` da `[]`, y un departamento con la forma equivocada no
+    aportaría nada sin levantar nada. En un día mixto (algunos departamentos
+    con `item`, otros con `texto`) eso perdería anuncios sin rastro, así que
+    se enumera lo conocido (`item`, `texto`) y se rechaza lo demás en voz alta.
     """
     claves = sorted(departamento)
     if departamento.get("item") is not None:
@@ -188,15 +163,11 @@ def identificador_del_sumario(sumario: dict) -> str:
 class DocumentoInesperado(ErrorIngesta):
     """Lo descargado no es un anuncio.
 
-    El sobre de error del BOE es XML bien formado
-    (`<response><status><code>404`), así que con un status 200 pasaría entera
-    la escalera de `red/cliente.py`: después del peldaño 2 no queda ningún
-    peldaño que mire la forma de un cuerpo que no es JSON. Guardarlo sería
-    almacenar un error como si fuera un anuncio, con su hash y su
-    procedencia, indistinguible de un dato.
-
-    Mirar la etiqueta raíz es conocimiento de la fuente, así que vive aquí y
-    no en `red/`. No es parsear: lee el elemento documento y nada de dentro.
+    Por qué: el sobre de error del BOE es XML bien formado
+    (`<response><status><code>404`) con status 200, así que pasa entera la
+    escalera de `red/cliente.py` -- ningún peldaño mira la forma de un
+    cuerpo que no es JSON. Sin esto se guardaría un error como si fuera un
+    anuncio, indistinguible de un dato.
     """
 
 
@@ -212,13 +183,10 @@ def url_anuncio(identificador: str) -> str:
 def es_ausencia_de_edicion(dia: date) -> bool:
     """Si un 404 en `dia` es una ausencia esperada o una anomalía.
 
-    La petición se hace **siempre**: cerrar el día por calendario sin
-    preguntar cumpliría "los domingos no dan error" con cero peticiones y no
-    descargaría jamás una edición extraordinaria de domingo. La ausencia se
-    observa, no se supone.
-
-    Y no se ensancha a "cualquier 404 vale": eso convierte una caída del BOE,
-    o una URL mal montada, en un día vacío en silencio.
+    Por qué: la petición se hace siempre -- cerrar el día por calendario sin
+    preguntar nunca descargaría una edición extraordinaria de domingo -- y
+    esto no se ensancha a "cualquier 404 vale", que convertiría una caída
+    del BOE en un día vacío en silencio.
     """
     return dia.weekday() == DOMINGO
 

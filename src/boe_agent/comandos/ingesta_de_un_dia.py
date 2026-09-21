@@ -2,13 +2,9 @@
 
     python -m boe_agent.comandos.ingesta_de_un_dia 2026-09-03
 
-Un día, no un rango: el barrido de varios es la unidad 3
-(`comandos/barrido.py`). Vivía dentro de `boe_agent.db.paginas_redactadas`,
-y era **el sexto** punto de entrada del proyecto -- el que no se movió con
-los otros cinco cuando se creó este paquete, porque nadie lo contó. Sacarlo
-deja a `db/paginas_redactadas.py` sin `conexion`, sin `migraciones` y sin
-`sys`, que es lo que un módulo de almacén no tiene por qué saber: quién
-abre la conexión y cuándo se aplican migraciones lo decide quien conduce.
+Abre la conexión configurada en `BOE_AGENT_DSN`, aplica las migraciones
+pendientes e ingiere ese día en L0. Un día, no un rango: el barrido de
+varios es la unidad 3 (`comandos/barrido.py`).
 """
 
 from datetime import date
@@ -25,8 +21,7 @@ def _main() -> None:
     en L0, contra la base configurada en BOE_AGENT_DSN.
 
     Un script, no un CLI: sin argparse, sin opciones. El día se pasa en ISO
-    como único argumento, porque esta unidad ingiere un día y el barrido de
-    varios es la unidad 3.
+    como único argumento.
     """
     if len(sys.argv) != 2:
         raise SystemExit(
@@ -38,9 +33,9 @@ def _main() -> None:
     try:
         aplicar(conn, DIRECTORIO_POR_DEFECTO)
         with Cliente() as cliente:
-            # Se informa de cada página según se confirma: si la descarga se
-            # rompe a mitad, lo ya escrito es estado real y el operador tiene
-            # que poder verlo sin consultar la base.
+            # Se informa de cada página según se confirma, no al final: si
+            # la descarga se rompe a mitad, lo ya escrito sigue siendo
+            # visible sin consultar la base.
             resumen = ingerir_dia(
                 conn,
                 cliente,

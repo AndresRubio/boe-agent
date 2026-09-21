@@ -1,13 +1,16 @@
 """Fuente BDNS (infosubvenciones.es): taxonomías y conteo de concesiones.
 
-BDNS descarta en silencio los parámetros de consulta que no reconoce: una
-petición con un filtro mal escrito no falla, devuelve HTTP 200 con la tabla
-entera sin filtrar. Por eso los nombres de filtro de `contar_concesiones` se
-reenvían tal cual el llamante los pase — nunca se inventan aquí — y la
-prueba diferencial (`tests/fuentes/test_filtros_diferenciales.py`) es el único
-mecanismo que confirma que un filtro sigue filtrando.
+Capa `fuentes/`: conoce la forma de las respuestas de BDNS, no abre sockets
+ni reintenta (eso es `red/cliente.py`).
 
-Ver docs/superpowers/specs/ingestion/02-api-bdns.md
+Invariantes:
+- BDNS descarta en silencio los parámetros de consulta que no reconoce: una
+  petición con un filtro mal escrito no falla, devuelve HTTP 200 con la
+  tabla entera sin filtrar. Por eso los nombres de filtro se reenvían tal
+  cual el llamante los pase — nunca se inventan aquí.
+- Un resultado vacío es un estado de error, no un dato.
+
+Spec: docs/superpowers/specs/ingestion/02-api-bdns.md
 """
 
 from collections.abc import Callable
@@ -45,22 +48,22 @@ def url_taxonomia(nombre: str) -> str:
 
 
 def traer_taxonomia(cliente: Cliente, nombre: str) -> tuple[list[dict], str]:
-    """Trae un endpoint de taxonomía. A diferencia de `concesiones/busqueda`,
-    estos endpoints devuelven un array JSON desnudo, no el sobre paginado
-    -- por eso no se pide `exige_advertencia`. Si el cuerpo no es una lista
-    (p. ej. si el endpoint empezara a envolver la respuesta), se rompe alto
-    en vez de admitir en silencio una forma que ya no entendemos.
+    """Trae un endpoint de taxonomía. Devuelve `(registros, url_efectiva)`.
+
+    A diferencia de `concesiones/busqueda`, estos endpoints devuelven un
+    array JSON desnudo, no el sobre paginado -- por eso no se pide
+    `exige_advertencia`. Si el cuerpo no es una lista, se rompe alto en vez
+    de admitir en silencio una forma que ya no entendemos.
 
     Un array vacío tampoco se admite: ninguna de las ocho taxonomías está
-    legítimamente vacía, así que `[]` con status 200 es un modo de fallo más,
-    no la observación de que la dimensión se quedó sin registros.
-    `db.taxonomias.cargar` lo vuelve a rechazar por su cuenta (`LoteVacio`):
-    allí el daño sería tumbar la dimensión entera, así que la guarda no puede
-    depender de que los datos hayan llegado por aquí.
+    legítimamente vacía, así que `[]` con status 200 es un modo de fallo más.
+    `db.taxonomias.cargar` lo vuelve a rechazar por su cuenta (`LoteVacio`),
+    porque la guarda no puede depender de que los datos hayan llegado por
+    aquí.
 
-    Devuelve `(registros, url_efectiva)`: la URL viaja pegada a los datos
-    porque es su procedencia, y `url_taxonomia` no sirve para eso -- omite
-    `vpd=GE` a propósito, así que describe otra petición."""
+    La URL viaja pegada a los datos porque es su procedencia; `url_taxonomia`
+    no sirve para eso -- omite `vpd=GE` a propósito, así que describe otra
+    petición."""
     url = url_taxonomia(nombre)
     datos, url_efectiva = cliente.get_json_con_url(url, params={"vpd": "GE"})
     if not isinstance(datos, list):
@@ -113,16 +116,12 @@ def aplanar_regiones(arbol: list[dict]) -> list[dict]:
 
 def contar_concesiones(cliente: Cliente, **filtros) -> int:
     """Cuenta las concesiones que cumplen `filtros`, reenviados tal cual a
-    `concesiones/busqueda` (p. ej. `finalidad=12`,
-    `fechaDesde="01/01/2025"`). No se inventan ni traducen nombres de
-    parámetro: uno mal escrito no da error, da la tabla sin filtrar, que es
-    exactamente el fallo que la prueba diferencial existe para detectar.
+    `concesiones/busqueda` (p. ej. `finalidad=12`, `fechaDesde="01/01/2025"`).
 
-    `pageSize=1` porque solo se necesita `totalElements` del sobre
-    paginado, no el contenido. `page`/`pageSize` van al final del dict para
-    que ganen sobre cualquier filtro que (por error) use esos mismos
-    nombres -- de lo contrario un `contar_concesiones(c, pageSize=100)`
-    pediría en silencio cien filas en vez de una."""
+    Por qué: no se inventan ni traducen nombres de parámetro -- uno mal
+    escrito no da error, da la tabla sin filtrar. `page`/`pageSize` van al
+    final del dict para ganar sobre un filtro que use esos mismos nombres
+    por error."""
     url = f"{BASE}concesiones/busqueda"
     params = {**filtros, "page": 0, "pageSize": 1}
     return cliente.total_elements(url, params=params)
@@ -132,30 +131,20 @@ def contar_dia(cliente: Cliente, dia: date) -> int:
     """Cuenta las concesiones que BDNS declara para el día `dia` entero,
     pedido como ventana cerrada (`fechaDesde == fechaHasta`).
 
-    Existe para que un día generado por aritmética no pueda llegar a
-    `contar_concesiones` sin pasar por `_fecha_bdns`. Sin ella habría dos
-    rutas al mismo endpoint: `contar_concesiones`, que reenvía
-    `fechaDesde`/`fechaHasta` tal cual porque no sabe qué es una fecha válida,
-    y `recorrer_dia`, que sí formatea.
-
-    Medido en vivo: `fechaDesde=fechaHasta=32/13/2025` --mes 13, día 32, un
-    valor que `date` nunca produce pero que una cuenta manual de "un mes tiene
-    31 días" sí-- no da error: BDNS rueda el desbordamiento hacia adelante y
-    responde 200 con 7 registros para 2026-02-01. Un conteo real y verosímil,
-    de un día distinto del pedido. Tomar `date` hace ese fallo imposible de
-    construir, no sólo detectable."""
+    Por qué: toma `date`, no una cadena, para que un día generado por
+    aritmética no pueda llegar a `contar_concesiones` sin pasar por
+    `_fecha_bdns`. BDNS no valida la fecha: un valor imposible como
+    `32/13/2025` no da error, rueda el desbordamiento hacia adelante y
+    responde 200 con un conteo real de otro día."""
     fecha = _fecha_bdns(dia)
     return contar_concesiones(cliente, fechaDesde=fecha, fechaHasta=fecha)
 
 
 # --------------------------------------------------- grandesbeneficiarios
 #
-# Este bloque vive aquí arriba y no junto a `recorrer_dia`, a quien más se
-# parece, por razones de fusión y no de diseño: se escribió mientras otra rama
-# reescribía `recorrer_dia`. El precio es que `recorrer_grandes_beneficiarios`
-# nombra `VentanaVacia`, `PaginacionIncompleta` y `_leer_sobre`, definidos más
-# abajo -- en Python se resuelve en tiempo de llamada. Moverlo debajo de
-# `_primer_id` es un corte y pega sin cambio de comportamiento.
+# Vive aquí arriba y no junto a `recorrer_dia`, a quien más se parece; nombra
+# `VentanaVacia`, `PaginacionIncompleta` y `_leer_sobre`, definidos más abajo
+# -- en Python se resuelve en tiempo de llamada.
 
 
 #: El endpoint agregado por (entidad, ejercicio). Se guarda literal en
@@ -164,10 +153,9 @@ def contar_dia(cliente: Cliente, dia: date) -> int:
 ENDPOINT_GRANDES_BENEFICIARIOS = "grandesbeneficiarios/busqueda"
 
 #: Los cuatro campos que trae un registro del endpoint, y no hay un
-#: quinto. Medido el 2026-09-13 sobre las 148.916 filas
-#: (`_medido.md` §4): `ayudaETotal`, `beneficiario`, `ejercicio`,
-#: `idPersona`. **No hay campo de NIF**: el NIF es el primer token de
-#: `beneficiario`, igual que en `concesiones/busqueda`.
+#: quinto: `ayudaETotal`, `beneficiario`, `ejercicio`, `idPersona`.
+#: **No hay campo de NIF**: el NIF es el primer token de `beneficiario`,
+#: igual que en `concesiones/busqueda`.
 CAMPOS_GRANDES_BENEFICIARIOS = ("ayudaETotal", "beneficiario", "ejercicio", "idPersona")
 
 
@@ -178,13 +166,9 @@ class FiltroDeNifIgnorado(ErrorIngesta):
     Gemelo de `FiltroDeFechaIgnorado` para el otro filtro que usa el proyecto,
     y por el mismo motivo: si `nifCif` pasara a descartarse en silencio, la
     respuesta sería válida en forma --sobre correcto, `advertencia` presente,
-    200-- y se guardaría el agregado entero (148.916 filas) bajo la etiqueta de
-    una entidad. Lo único que lo delata es que cada fila trae su `beneficiario`
-    y el NIF es su primer token.
-
-    `tests/fuentes/test_filtros_diferenciales.py` mide esto una vez contra la API real
-    con `-m red`; esta guarda lo mide en cada página de cada descarga, que es
-    lo que hace confiable una fixtura capturada con `nifCif`."""
+    200-- y se guardaría el agregado entero bajo la etiqueta de una entidad.
+    Lo único que lo delata es que cada fila trae su `beneficiario` y el NIF
+    es su primer token."""
 
 
 def url_grandes_beneficiarios() -> str:
@@ -195,10 +179,9 @@ def contar_grandes_beneficiarios(cliente: Cliente, **filtros) -> int:
     """Cuenta las filas de `grandesbeneficiarios` que cumplen `filtros`,
     reenviados tal cual igual que en `contar_concesiones`.
 
-    Es la única función del bloque que puede devolver **0** legítimamente,
-    porque un 0 es la evidencia que busca la prueba diferencial: un `nifCif`
-    bogus tiene que dar 0, no la tabla entera. `recorrer_grandes_beneficiarios`
-    no lo admite."""
+    Es la única función del bloque que puede devolver **0** legítimamente:
+    un `nifCif` bogus tiene que dar 0, no la tabla entera.
+    `recorrer_grandes_beneficiarios` no lo admite."""
     params = {**filtros, "page": 0, "pageSize": 1}
     return cliente.total_elements(url_grandes_beneficiarios(), params=params)
 
@@ -216,36 +199,31 @@ def recorrer_grandes_beneficiarios(
     Devuelve `{"paginas", "recibidos", "total_elements"}`.
 
     Este endpoint **no tiene parámetro de día** --es un agregado anual por
-    diseño--, así que la regla 4 (*traer datos es por día*) no le aplica: el
-    recorrido completo son 15 páginas de 10.000, ~1 s cada una. Lo que sí le
-    aplica entero es el modo de fallo rector de esta API. Medido el
-    2026-09-13: `ejercicio=2025`, `ejercicio=1999` y `ZZZbogus=1` devuelven las
-    mismas **148.916** filas que no filtrar nada.
+    diseño--, así que la regla de "traer datos es por día" no le aplica. Lo
+    que sí le aplica entero es el modo de fallo rector de esta API: un
+    filtro ignorado devuelve la tabla completa sin avisar.
 
-    Las cuatro comprobaciones son las de `recorrer_dia`, por las mismas razones
-    y con las mismas excepciones; léanse allí. Sólo cambia la **huella de
-    página**: aquí es `(idPersona, ejercicio)` del primer registro, porque este
-    endpoint no trae `id` y ese par es la clave natural -- 32.934 filas y
-    32.934 `idPersona` distintos para 2025 (`_medido.md` §4.2).
+    Las cuatro comprobaciones son las de `recorrer_dia`, por las mismas
+    razones y con las mismas excepciones; léanse allí. Sólo cambia la
+    **huella de página**: aquí es `(idPersona, ejercicio)` del primer
+    registro, porque este endpoint no trae `id` y ese par es la clave
+    natural.
 
     **Un `totalElements` de 0 se rechaza**, aunque un `nifCif` inexistente lo
-    produzca legítimamente: para preguntar «¿cuántas filas tiene esta entidad?»
-    está `contar_grandes_beneficiarios`, donde el 0 es la respuesta. Aquí el 0
-    llega al final de un recorrido cuyo resultado se va a escribir o a
-    conciliar, y un resumen de ceros con aspecto sano es justo lo que
-    `VentanaVacia` impide.
+    produzca legítimamente: para preguntar «¿cuántas filas tiene esta
+    entidad?» está `contar_grandes_beneficiarios`, donde el 0 es la
+    respuesta. Aquí el 0 llega al final de un recorrido cuyo resultado se va
+    a escribir o a conciliar, y un resumen de ceros con aspecto sano es
+    justo lo que `VentanaVacia` impide.
 
     No es un generador, por el mismo motivo que `recorrer_dia`: las
-    comprobaciones sólo pueden hacerse al terminar, y un `break` del llamante
-    las saltaría en silencio.
+    comprobaciones sólo pueden hacerse al terminar, y un `break` del
+    llamante las saltaría en silencio.
 
-    Las páginas se piden secuencialmente y **el ritmo no está aquí**: lo impone
-    `cliente.Cliente` (`PAUSA_POR_DEFECTO`), igual para ésta que para el barrido
-    del año. Tuvo un `pausa` y un `time.sleep` propios --el único ritmo de un
-    camino feliz en todo `src/`, el 0,6 % del tráfico-- y se quitaron en vez de
-    dejarlos conviviendo con el del cliente: no habrían duplicado la espera (el
-    intervalo se mide entre comienzos y la habría absorbido), pero sí habrían
-    dejado dos sitios donde buscar el ritmo y uno solo donde cambiarlo.
+    Las páginas se piden secuencialmente y **el ritmo no está aquí**: lo
+    impone `cliente.Cliente` (`PAUSA_POR_DEFECTO`), igual para ésta que para
+    el barrido del año -- un ritmo propio aquí dejaría dos sitios donde
+    buscarlo y uno solo donde cambiarlo.
     """
     if page_size < 1:
         raise ValueError(f"page_size debe ser >= 1, no {page_size}")
@@ -266,10 +244,9 @@ def recorrer_grandes_beneficiarios(
         )
         contenido, total_declarado = _leer_sobre(sobre, url)
 
-        # Antes que nada, y por el mismo motivo que en `recorrer_dia`:
-        # puesta después del `recibidos >= total` de abajo sería
-        # inalcanzable, porque con total 0 esa condición se cumple en la
-        # primera vuelta.
+        # Antes que nada: puesta después del `recibidos >= total` de abajo
+        # sería inalcanzable, porque con total 0 esa condición se cumple en
+        # la primera vuelta.
         if total_declarado == 0:
             raise VentanaVacia(
                 f"la fuente declara 0 filas para {url}: un resultado vacío "
@@ -379,69 +356,36 @@ def _verificar_nif(contenido: list[dict], nif: str, numero: int, url: str) -> No
 class VentanaVacia(ErrorIngesta):
     """La fuente declara `totalElements: 0` para la ventana pedida.
 
-    El cuarto invariante --*un resultado vacío es un estado de error, no un
-    dato*-- al grano de ventana; gemelo de lo que `traer_taxonomia` hace con un
-    `[]` desnudo y `taxonomias.LoteVacio` en el almacén. Desde aquí,
+    Por qué: un resultado vacío es un estado de error, no un dato --
     `totalElements: 0` con status 200 es indistinguible de una fuente que
-    falló, y el modo de fallo que devuelve la tabla entera sin filtrar tiene un
-    gemelo natural que no devuelve nada.
-
-    **Qué pasaba sin esto.** `recibidos >= total` se cumple en la primera
-    vuelta con `0 >= 0` y rompe el bucle antes de que la guarda de "página
-    vacía faltando registros" mire; la comparación final queda en `0 != 0`. El
-    recorrido devolvía un resumen de ceros con aspecto sano, sin escribir nada
-    y sin lanzar. Y el daño salía de este módulo:
-    `paginas_redactadas.cobertura` distingue "no ingerida" de "sin registros",
-    y ante una ventana aceptada-y-vacía respondía "no se ha ingerido" sobre una
-    que sí se ingirió y cuyo recorrido se declaró completo -- la escritura
-    volvía imposible la distinción que la lectura existe para hacer.
-
-    **Un día con cero concesiones puede existir.** La postura del proyecto es
-    que negarse en voz alta es mejor que aceptar en silencio un vacío
-    sospechoso: confirmarlo a mano cuesta un minuto, y el fallo contrario no se
-    descubre hasta que alguien publica una cobertura que nadie midió. Si hay
-    que admitirlas, lo que corresponde es registrarlas explícitamente --una
-    observación de "vacío confirmado"--, no ablandar esta guarda."""
+    falló. Sin esta guarda, `recibidos >= total` se cumple en la primera
+    vuelta con `0 >= 0` y el recorrido devuelve un resumen de ceros con
+    aspecto sano. Un día con cero concesiones puede existir de verdad; si
+    hay que admitirlo, lo correcto es registrarlo explícitamente, no
+    ablandar esta guarda."""
 
 
 class BeneficiarioAusente(ErrorIngesta):
     """Un registro de concesión no trae un `beneficiario` legible, así que
     no se puede decidir si es una persona física.
 
-    Es la única pregunta de la que depende la restricción vinculante del
-    proyecto **para BDNS** --no persistir personas físicas de esta fuente en
-    ninguna capa, ni en la cruda-- y por eso no admite valor por defecto. La
-    regla del BOE es la contraria y vive en otra tabla (`l0_documentos`):
-    allí no hay filtro de borde que pueda fallar cerrado, porque no hay
-    filtro. Eso no relaja nada de lo de aquí. Con `registro.get("beneficiario",
-    "")`, un renombrado del campo haría que la cadena vacía no empezase por
-    `*`, que *ningún* registro pareciese persona física y que el día entero,
-    personas incluidas, se escribiera a disco con 0 descartes. No es remoto:
-    BDNS cambia la forma de sus respuestas y ya se le conocen varios modos de
-    fallo que no se anuncian.
-
-    Se falla cerrado: sin el campo no hay decisión, y "no hay decisión" no es
-    "no es una persona física"."""
+    Por qué: de esta pregunta depende la restricción de no persistir
+    personas físicas de BDNS en ninguna capa, así que no admite valor por
+    defecto. Con `registro.get("beneficiario", "")`, un renombrado del
+    campo haría que ningún registro pareciera persona física y el día
+    entero se escribiera con 0 descartes. Se falla cerrado: "no hay
+    decisión" no es "no es una persona física"."""
 
 
 class FiltroDeFechaIgnorado(ErrorIngesta):
     """La respuesta trae registros cuya `fechaConcesion` no es el día
     pedido, o que no la traen.
 
-    El modo de fallo rector de esta API: **un parámetro que no reconoce lo
-    descarta en silencio y devuelve la tabla entera con status 200**. Si le
-    ocurriera a `fechaDesde`/`fechaHasta`, la respuesta sería válida en forma y
-    se guardarían millones de registros de todo el histórico bajo la etiqueta
-    `ventana` de un único día. Lo único que lo delata es que cada registro trae
-    su `fechaConcesion`, así que se comprueba contra el día pedido: la versión
-    en tiempo de ejecución de "nada es un filtro hasta que una prueba
-    diferencial lo demuestre", corriendo en cada página de cada descarga en vez
-    de una vez en CI.
-
-    Tampoco es teórico en el otro sentido: medido el 2026-09-12,
-    `fechaDesde=fechaHasta=09/03/2026` --el mismo día con día y mes
-    intercambiados-- devuelve **124.471 registros sin error alguno**. El
-    formato equivocado que importa no falla: contesta otro día.
+    Por qué: si `fechaDesde`/`fechaHasta` se descartara en silencio (el
+    modo de fallo rector de esta API), se guardarían millones de registros
+    del histórico bajo la etiqueta de un único día. Lo único que lo delata
+    es que cada registro trae su `fechaConcesion`, comprobado en cada
+    página de cada descarga.
     """
 
 
@@ -458,16 +402,16 @@ class PaginacionIncompleta(ErrorIngesta):
        la señal de parada (daría el día por completo con menos registros de
        los que el sobre dice) ni puede dejar el bucle pidiendo páginas
        vacías indefinidamente.
-    3. `totalElements` cambia a mitad del recorrido. Entonces la suma deja
-       de significar nada: compararía el recorrido de un estado contra el
-       tamaño de otro. Medido: este mismo proyecto vio el día 2026-09-03
-       pasar de 527 a 600 registros en 24 horas.
+    3. `totalElements` cambia a mitad del recorrido: la suma deja de
+       significar nada, porque compararía el recorrido de un estado contra
+       el tamaño de otro (un día puede ganar o perder registros entre dos
+       peticiones).
     4. Una página empieza por el mismo registro que otra anterior: la forma
        que tomaría un `page` descartado en silencio. El servidor devolvería
-       tres veces la página 0, la suma daría exactamente `totalElements` y la
-       guarda 1 pasaría **mientras faltan dos tercios del día**. Una guarda
-       satisfecha mientras la propiedad que protege se incumple es el modo de
-       fallo característico de este proyecto.
+       tres veces la página 0, la suma daría exactamente `totalElements` y
+       la guarda 1 pasaría **mientras faltan dos tercios del día**. Una
+       guarda satisfecha mientras la propiedad que protege se incumple es
+       el modo de fallo característico de este proyecto.
     """
 
 
@@ -479,9 +423,9 @@ class Reanudacion(NamedTuple):
     Cinco valores desnudos a propósito. Quien los calcula es
     `db.paginas_redactadas`, el que sabe qué hay almacenado; aquí sólo se
     comparan, y `recorrer_dia` sigue siendo dueña de su bucle y de sus
-    comprobaciones -- que es lo que se pierde al hacer reanudable un recorrido
-    a la ligera (`_medido.md` D6-5: *"sus guardas de paginación completa sólo
-    pueden comprobarse al terminar"*).
+    comprobaciones -- que es lo que se pierde al hacer reanudable un
+    recorrido a la ligera, porque sus guardas de paginación completa sólo
+    pueden comprobarse al terminar.
 
     **Por qué hay una página de control y no un simple `desde_pagina`.**
     Reanudar es justo la operación capaz de fabricar una ventana que parece
@@ -489,25 +433,21 @@ class Reanudacion(NamedTuple):
     otra, y la suma cuadrando. Dos cosas cambian entre pasadas separadas por
     horas, y ninguna ve a la otra:
 
-    1. **El total declarado se mueve.** Medido: 2025 perdió 3.956 registros
-       netos en uno o dos días, y `fechaAlta` muestra altas de hace 562. Sobre
-       los ~41 minutos de 2025-11-03 no es hipotético. Si la fuente declara un
-       total distinto del que declaraban las páginas almacenadas, unas y otras
+    1. **El total declarado se mueve.** Si la fuente declara un total
+       distinto del que declaraban las páginas almacenadas, unas y otras
        describen estados distintos y no se pueden sumar.
-    2. **El contenido se desplaza sin que ninguna cifra se mueva.** Un registro
-       retirado y otro dado de alta dejan el total intacto y corren una
-       posición todas las páginas siguientes. Ninguna suma lo delata
+    2. **El contenido se desplaza sin que ninguna cifra se mueva.** Un
+       registro retirado y otro dado de alta dejan el total intacto y corren
+       una posición todas las páginas siguientes. Ninguna suma lo delata
        --`cobertura()` cuadraría igual--, así que la única forma de verlo es
        volver a pedir la última página almacenada y comparar. Eso es
-       `pagina_control`: **una petición de 220**.
+       `pagina_control`.
 
     `content_hash` es el sha256 de la serialización canónica de los
     **supervivientes**, exactamente lo que almacena `l0_paginas.content_hash`.
     `descartados` viaja aparte porque el hash no ve las personas físicas: una
     página cuyas organizaciones no se mueven pero a la que llegan personas
-    físicas nuevas tiene el mismo hash y no es la misma página. Sobre el
-    mega-día las personas físicas son el ~96 % de los registros, así que
-    comparar sólo el hash sería apoyarse en una igualdad que no mira casi nada.
+    físicas nuevas tiene el mismo hash y no es la misma página.
 
     `recibidos_antes` es lo recibido por las páginas 0..`pagina_control`-1 (la
     de control no: se vuelve a pedir y se cuenta en esta pasada). Sin él, la
@@ -577,33 +517,27 @@ def _fecha_bdns(dia: date) -> str:
     """El día en el formato que exige BDNS: dd/mm/yyyy.
 
     La conversión vive en un único sitio y la API pública recibe
-    `datetime.date`, porque los formatos en juego se parecen lo bastante para
-    confundirse y el error no avisa. Medido el 2026-09-12:
-
-    | valor de fechaDesde/fechaHasta | respuesta |
-    |---|---|
-    | `03/09/2026` (correcto) | 600 registros |
-    | `2026-09-03` (ISO) | **HTTP 400** |
-    | `09/03/2026` (día y mes intercambiados) | **124.471 registros** |
-
-    El formato ISO falla ruidosamente, que es lo de menos. El que importa
-    es el tercero: responde otro día, con status 200 y sobre válido."""
+    `datetime.date`, porque los formatos en juego se parecen lo bastante
+    para confundirse y el error no avisa: el formato ISO falla con HTTP 400,
+    ruidoso y sin daño, pero día y mes intercambiados (`09/03/2026` en vez
+    de `03/09/2026`) responde con status 200 y sobre válido -- otro día
+    distinto del pedido."""
     return dia.strftime("%d/%m/%Y")
 
 
 def es_persona_fisica(registro: dict) -> bool:
     """¿Es `registro` la concesión a una persona física?
 
-    La regla de BDNS (`05-scope-rules.md`): un `beneficiario` que empieza por
-    la máscara es un nombre que la fuente decidió no publicar, y lo que la
-    fuente oculta no se re-identifica ni se almacena. Verificado sobre 2.622
-    registros de seis días: ninguno enmascarado tenía nombre de organización.
+    La regla de BDNS (`docs/superpowers/specs/ingestion/05-scope-rules.md`):
+    un `beneficiario` que empieza por la máscara es un nombre que la fuente
+    decidió no publicar, y lo que la fuente oculta no se re-identifica ni se
+    almacena.
 
-    El prefijo lo decide `dominio.mascara.es_mascara_inicial`, la misma función
-    que usan `parseo/concesiones.py` y
+    El prefijo lo decide `dominio.mascara.es_mascara_inicial`, la misma
+    función que usan `parseo/concesiones.py` y
     `db/concesiones_versionadas.py::_revisar_escribible`, para que los tres
-    sitios donde esto importa (RGPD, no menos) discrepen en cero y no "todavía
-    en cero". Ver ese módulo para el porqué del `.strip()`.
+    sitios donde esto importa (RGPD, no menos) discrepen en cero y no
+    "todavía en cero". Ver ese módulo para el porqué del `.strip()`.
 
     Sin el campo, o con un valor que no es texto, lanza `BeneficiarioAusente`
     en vez de responder `False`."""
@@ -692,19 +626,17 @@ def recorrer_dia(
     cosa. `desde_pagina` es la página por la que el recorrido acabó empezando,
     que es 0 salvo que se reanudara de verdad.
 
-    **`reanudacion`.** Un día de 220 páginas tarda ~41 minutos, y un fallo en
-    la página 200 tiraba las 200 peticiones y 1,4 GB ya escritos en L0. Con una
+    **`reanudacion`.** Un día grande tarda decenas de minutos, y un fallo
+    tardío tiraba todas las peticiones y lo ya escrito en L0. Con una
     `Reanudacion` --que la calcula quien sabe qué hay almacenado, no este
     módulo-- el recorrido empieza en la página de control en vez de en la 0.
 
     **Si la reanudación no encaja, se abandona y se recorre el día entero
-    desde la página 0. No se lanza.** Lanzar sería no converger: el
-    barrido re-paginaría, `paginas_redactadas` volvería a ofrecer la misma
-    reanudación,
-    volvería a lanzar, y el día se quedaría en rojo para siempre -- que
-    es justo el modo de fallo que esta tarea existe para cerrar. La
-    reanudación es una optimización de 200 peticiones; cuando su
-    precondición no se cumple, lo correcto es pagarlas.
+    desde la página 0. No se lanza.** Lanzar sería no converger: el barrido
+    re-paginaría, `paginas_redactadas` volvería a ofrecer la misma
+    reanudación, volvería a lanzar, y el día se quedaría en rojo para
+    siempre. La reanudación es una optimización; cuando su precondición no
+    se cumple, lo correcto es pagar el recorrido completo.
 
     **Lo que la reanudación NO relaja.** Ninguna de las cuatro guardas de
     `PaginacionIncompleta` se apaga. La comparación final es contra
@@ -764,11 +696,9 @@ def recorrer_dia(
         )
         contenido, total_declarado = _leer_sobre(sobre, url)
 
-        # Antes que nada: una ventana que se declara vacía se rechaza.
-        # El sitio importa. Puesta después del `recibidos >= total` de más
-        # abajo sería inalcanzable -- con total 0 esa condición se cumple
-        # en la primera vuelta --, y el test que la acompañara pasaría sin
-        # ejercitarla nunca.
+        # Antes que nada: el sitio importa. Puesta después del
+        # `recibidos >= total` de más abajo sería inalcanzable -- con total
+        # 0 esa condición se cumple en la primera vuelta.
         if total_declarado == 0:
             raise VentanaVacia(
                 f"la fuente declara 0 registros para la ventana {dia_iso} en "

@@ -1,41 +1,20 @@
-"""Capa L0 de concesiones: una fila por página HTTP, append-only.
+"""L0 de concesiones de BDNS: una fila por página HTTP, append-only.
 
-**El L0 de BDNS** es una capa de **redacción**, no los bytes crudos de la
-respuesta (docs/superpowers/specs/ingestion/07-layers.md). El filtro de
-personas físicas corre en el borde de ingesta, antes de llegar aquí, así que
-lo que se guarda son las organizaciones supervivientes re-serializadas por
-nosotros. Ninguna persona física de BDNS llega a disco en ninguna capa:
-es la restricción vinculante del proyecto **para esta fuente**
-(`PROGRESS.md` §6).
+Capa `db/`. Es una capa de **redacción**, no los bytes crudos: el filtro de
+personas físicas corre en el borde de ingesta y aquí sólo llegan las
+organizaciones supervivientes, re-serializadas por nosotros. No detecta
+cambios entre días ni parsea a L1.
 
-**Y sólo para ésta.** `documentos_integros` --el L0 del BOE, tabla
-hermana-- es la regla contraria: allí no corre ningún filtro en el borde y
-se quedan todos los adjudicatarios, autónomos incluidos, porque el Estado
-los publica por obligación legal (`05-scope-rules.md`). No es una
-excepción a esta regla sino la otra mitad de la misma: *reflejar la
-decisión de divulgación de la fuente*. Lo que no se ha relajado por eso:
-nada de desenmascarar, nada de reidentificar, nada de guardar lo que la
-fuente decidió retener, y ninguna persona física --de ninguna de las dos
-fuentes-- entra en git (D7-7).
-
-Dos consecuencias que conviene tener delante:
-
-- El hash de contenido es sobre *nuestra* serialización, no sobre lo que
-  mandó el servidor. Por eso `serializar_canonico` (`boe_agent.dominio.canonico`,
-  re-exportada aquí -- unidad 4, limpieza de integración: un módulo de
-  almacén no es sitio para algo que un parser puro también necesita)
-  tiene que ser determinista, y por eso la columna es `text`: ver
-  `migraciones/0004_l0_paginas.sql`.
+Invariantes:
+- Ninguna persona física de BDNS llega a disco, en ninguna capa.
+- `content_hash` es el sha256 de *nuestra* serialización, no de lo que mandó
+  el servidor: `serializar_canonico` tiene que ser determinista y la columna
+  tiene que ser `text`.
 - Repetir el `source_url` de una fila devuelve más registros de los que la
-  fila contiene -- 600 frente a 291 para el 2026-09-03. La divergencia es
-  deliberada. `06-validation.md` exige que el `source_url` reproduzca la
-  *petición*, y la reproduce exactamente; lo que no reproduce es el
-  contenido almacenado, porque entre una cosa y otra hay una redacción
-  declarada.
+  fila contiene; la divergencia es deliberada, el url reproduce la petición
+  y no el contenido almacenado.
 
-Fuera de alcance aquí, y a propósito: la detección de cambios entre días,
-el re-paginado ante discrepancia y el libro de conteos (unidad 3), y el
-parseo a L1 (unidad 4).
+Spec: `docs/superpowers/specs/ingestion/07-layers.md`.
 """
 
 from collections.abc import Callable
@@ -51,56 +30,36 @@ from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
 from boe_agent.red.cliente import Cliente
 
-#: `serializar_canonico`/`hash_canonico` vivían aquí y ahora se importan de
-#: `dominio.canonico`: un módulo de almacén, que arrastra `psycopg`, no es sitio para
-#: algo que un parser puro necesita. Se re-exportan --por `import`, no
-#: reimplementación-- porque otros ficheros siguen refiriéndose a
-#: `paginas_redactadas.serializar_canonico`, monkeypatches de test incluidos. El resto
-#: de este módulo las llama sin cualificar, así que un
-#: `monkeypatch.setattr(paginas_redactadas, ...)` las sigue interceptando igual.
+#: `serializar_canonico`/`hash_canonico` se re-exportan desde
+#: `dominio.canonico` --por `import`, no reimplementación-- porque otros
+#: ficheros se refieren a ellas por este módulo. El resto de este fichero las
+#: llama sin cualificar, así que un `monkeypatch` sobre él las intercepta.
 
-#: Se guarda junto a cada página para saber, en retrospectiva, qué versión
-#: de esta lógica -- filtro y serializador incluidos -- produjo esos bytes.
-#: Si el serializador cambiase, todas las páginas parecerían corregidas a
-#: la vez; esta columna es lo que permitirá distinguir ese caso de una
-#: corrección real de la fuente.
+#: Versiona la lógica --filtro y serializador incluidos-- que produjo esos
+#: bytes. Si el serializador cambiase, todas las páginas parecerían corregidas
+#: a la vez; esta columna distingue ese caso de una corrección de la fuente.
 PARSER_VERSION = "concesiones_l0/1"
 
-#: El valor de la columna `fuente`. Las dos fuentes del proyecto
-#: (subvenciones de BDNS, contratos del BOE) **no comparten tabla de L0**: el
-#: BOE vive en `l0_documentos` (`db/documentos_integros.py`), tabla hermana y
-#: no una fila de ésta. Los granos son irreconciliables --una página es un
-#: recorte de un universo declarado y lleva `page_size`/`total_elements`; un
-#: documento es una cosa entera con identificador propio y no lleva ninguno
-#: de los dos-- y las convenciones de almacenamiento son opuestas: aquí se
-#: guarda nuestra re-serialización de los supervivientes, allí los bytes
-#: exactos de la fuente. La columna se queda porque es de valor único
-#: **hoy** y no por definición --`09-orquestacion.md` ya reparte trabajo por
-#: `fuente ∈ {bdns_concesiones, bdns_convocatorias, boe}`-- pero lo que ya
-#: no hace es separar BDNS del BOE: eso lo hace la tabla. Las dos fuentes no
-#: se suman nunca, y eso no ha cambiado.
+#: El valor de la columna `fuente`. El BOE **no comparte esta tabla**: vive en
+#: `l0_documentos`, porque los granos son irreconciliables y las convenciones
+#: de almacenamiento, opuestas. Las dos fuentes no se suman nunca.
 FUENTE_BDNS = "bdns"
 
-#: `pageSize=10000` está honrado y medido, y recorta el peor día de 2.148
-#: páginas a 215 (`AGENTS.md`). Los tests bajan a 200 para ejercitar la
-#: paginación de verdad con un día pequeño.
+#: `pageSize=10000` está honrado y medido: recorta el peor día de 2.148
+#: páginas a 215. Los tests bajan a 200 para ejercitar la paginación de
+#: verdad con un día pequeño.
 PAGE_SIZE_POR_DEFECTO = 10000
 
-#: Se compone con `sql.Identifier`: hoy es una constante, pero los tests la
-#: sustituyen para reproducir el fallo de la columna `jsonb`. **Pública** por el
-#: mismo motivo que `conteos.TABLA`: el modo de sólo lectura de `barrido`
-#: comprueba que existe sin crearla, y para eso hay que nombrarla desde fuera.
+#: Se compone con `sql.Identifier` porque los tests la sustituyen para
+#: reproducir el fallo de la columna `jsonb`. **Pública**: el modo de sólo
+#: lectura de `barrido` comprueba que la tabla existe sin crearla, y para eso
+#: hay que nombrarla desde fuera.
 TABLA = "l0_paginas"
 
-#: Nombre del contador de `ingerir_dia` para cada estado devuelto por
-#: `guardar_pagina`. Explícito para que un estado nuevo no se convierta en
-#: un KeyError en mitad de una descarga larga.
-#: Las restricciones CHECK de `l0_paginas` que describen una **anomalía
-#: de la fuente**: la respuesta trajo más filas de las que se pidieron, o
-#: más de las que la propia ventana declara. Son fallos esperados de una
-#: API que descarta en silencio los parámetros que no reconoce, así que
-#: se traducen a `PaginaIncoherente` y el orquestador puede capturarlas
-#: con el mismo `except ErrorIngesta` que todo lo demás.
+#: Las CHECK que describen una **anomalía de la fuente**: la respuesta trajo
+#: más filas de las que se pidieron, o más de las que declara la ventana. Son
+#: fallos esperados de una API que descarta en silencio los parámetros que no
+#: reconoce, así que se traducen a `PaginaIncoherente`.
 _CHECKS_DE_LA_FUENTE = frozenset(
     {
         # Más filas de las que se pidieron en el `pageSize`.
@@ -113,17 +72,10 @@ _CHECKS_DE_LA_FUENTE = frozenset(
     }
 )
 
-#: Las que sólo pueden saltar por un **fallo de este módulo**: un número de
-#: página negativo, un contador negativo, un `page_size` que `recorrer_dia` ya
-#: rechaza antes de pedir nada, una página sin registros ni descartes (que
-#: `recorrer_dia` no entrega nunca), o un `content_hash` que no es sha256
-#: (nuestra función de hash rota). Suben crudas, fuera de `ErrorIngesta`, y es
-#: deliberado: el `except ErrorIngesta` del orquestador significa "la fuente
-#: devolvió algo raro: anótalo y sigue", y un hash roto entrando por esa puerta
-#: se saltaría la página mientras el proceso continúa con la función
-#: estropeada. Convertir un bug en un fallo esperado es una guarda que se cumple
-#: mientras la propiedad que protege -- que los bugs salgan a la luz -- se
-#: incumple.
+#: Las que sólo puede violar **este módulo**. Suben crudas, fuera de
+#: `ErrorIngesta`: el `except ErrorIngesta` del orquestador significa "la
+#: fuente devolvió algo raro, anótalo y sigue", y un hash roto entrando por
+#: esa puerta se saltaría la página mientras el proceso continúa estropeado.
 _CHECKS_DE_ESTE_CODIGO = frozenset(
     {
         "l0_paginas_pagina_no_negativa",
@@ -136,6 +88,9 @@ _CHECKS_DE_ESTE_CODIGO = frozenset(
     }
 )
 
+#: Nombre del contador de `ingerir_dia` para cada estado que devuelve
+#: `guardar_pagina`. Explícito para que un estado nuevo no se convierta en un
+#: KeyError en mitad de una descarga larga.
 _CONTADOR = {
     "nueva": "nuevas",
     "sin_cambios": "sin_cambios",
@@ -147,66 +102,36 @@ _CONTADOR = {
 
 class PaginaIncoherente(ErrorIngesta):
     """La fila que se iba a escribir incumple una de las restricciones que
-    `l0_paginas` impone sobre sí misma.
+    `l0_paginas` impone sobre sí misma **y que la fuente puede violar**.
 
-    Las CHECK de `0004`/`0005` protegen invariantes reales --una página no trae
-    más registros de los que caben en su `page_size`, ni más de los que declara
-    la ventana, ni cero de ambas-- pero al saltar llegaban como
-    `CheckViolation` cruda. "La fuente devolvió más filas de las que se le
-    pidieron" es un fallo esperado de esta API, no un error de programación: un
-    `pageSize` que dejara de reconocerse produce exactamente esto, y el
-    orquestador tiene que poder capturarlo con el mismo `except ErrorIngesta`
-    que todo lo demás.
-
-    **No se traduce toda violación de CHECK, sólo las de la fuente.** Que una
-    página no quepa en su `page_size` describe algo que hizo el origen; que
-    `content_hash` no sea un sha256 describe que nuestra función de hash está
-    rota. `_CHECKS_DE_LA_FUENTE` y `_CHECKS_DE_ESTE_CODIGO` las reparten, y lo
-    segundo sube crudo. Un CHECK sin clasificar también --es la dirección
-    segura-- y un test compara las dos listas contra el catálogo de Postgres, de
-    modo que añadir una restricción sin decidir de qué lado cae pone la suite en
-    rojo. Unicidad y NOT NULL suben crudas por el mismo motivo."""
+    Por qué: "la fuente devolvió más filas de las que se le pidieron" es un
+    fallo esperado de esta API, no un error de programación, y el orquestador
+    tiene que poder capturarlo con el mismo `except ErrorIngesta` que todo lo
+    demás. Un CHECK sin clasificar sube crudo: es la dirección segura."""
 
 
 class CoberturaIrreconciliable(ErrorIngesta):
     """No se puede declarar la cobertura de una ventana, así que no se
     declara ningún número.
 
-    La propiedad rectora del proyecto es que **toda cifra publicada pueda
-    declarar su propia cobertura**: cuando lo almacenado para una ventana no
-    cuadra contra el universo que la fuente declaró, la respuesta correcta es
-    negarse, no devolver la suma de lo que haya.
-
     Tres situaciones lo provocan:
 
-    1. **La ventana no tiene ninguna observación.** "No la he ingerido" y
-       "no tiene registros" son cosas distintas, y un 0 confiado las
-       confunde justo cuando se publica una cobertura. Es el cuarto
-       invariante del proyecto ("un resultado vacío es un error, no un
-       dato") en la capa de lectura.
-    2. **Las páginas del recorte vigente declaran `total_elements`
-       distintos.** Dentro de un recorrido `recorrer_dia` los iguala, así
-       que una discrepancia significa que conviven observaciones de dos
-       estados de la fuente.
-    3. **La suma de las páginas no llega (o se pasa) al
-       `total_elements` declarado.** El caso que motivó todo esto: un día
-       que encoge de 600 a 380 registros deja la observación vieja de la
-       página 2 en la tabla, y sumar la última observación de cada página
-       da 580 para un día de 380.
+    1. **La ventana no tiene ninguna observación.** "No la he ingerido" y "no
+       tiene registros" son cosas distintas, y un 0 confiado las confunde.
+    2. **Las páginas del recorte vigente declaran `total_elements` distintos**:
+       conviven observaciones de dos estados de la fuente.
+    3. **La suma de las páginas no llega (o se pasa) al `total_elements`
+       declarado**, que es lo que deja un día que encoge: la observación vieja
+       de una página que ya no existe sigue contando.
 
-    Qué se cura re-paginando y qué no, porque de eso depende que el barrido no
-    entre en bucle:
+    Qué se cura re-paginando: un día que **crece** vuelve a cuadrar, porque
+    `guardar_pagina` compara también el total declarado. Un día que **encoge
+    perdiendo una página entera** no, porque nadie vuelve a pedir esa página y
+    L0 no borra ni caduca nada.
 
-    - Un día que **crece** vuelve a cuadrar en cuanto se re-pagina: todas sus
-      páginas se vuelven a pedir y `guardar_pagina` compara también el total
-      declarado, así que ninguna se queda con el viejo. No siempre fue así, y
-      era el defecto más caro de la capa.
-    - Un día que **encoge perdiendo una página entera** no se cura: nadie vuelve
-      a pedir esa página, así que su última observación se queda declarando el
-      total viejo. No es un fallo de la comparación de escritura -- es que L0 no
-      borra ni caduca nada. Encoger sin perder ninguna página sí cuadra.
-
-    En los dos casos lo que corresponde aquí es no publicar la cifra.
+    Por qué: toda cifra publicada tiene que poder declarar su propia cobertura,
+    así que cuando lo almacenado no cuadra contra el universo que la fuente
+    declaró lo correcto es negarse, no devolver la suma de lo que haya.
     """
 
 
@@ -214,58 +139,43 @@ class ContenidoAlterado(ErrorIngesta):
     """Lo que Postgres devuelve para `contenido` no son los bytes que se
     hashearon.
 
-    La afirmación central de L0 es que `content_hash` es el sha256 de
-    `contenido`. Si deja de serlo, la capa pierde su sentido: `07-layers.md`
-    promete que un arreglo del parser se reproduce desde L0 sin red, y se
-    replayarían unos bytes cuyo hash no cuadra con el registrado, sin manera de
-    saber cuál de los dos miente.
-
     Cubre también el otro modo de que la fila no se describa a sí misma: que
     `registros` no coincida con el número de elementos de `contenido`. Es la
     columna que suma la cobertura publicada, así que una fila que diga 291
     conteniendo 290 desplaza un número publicado sin romper nada más.
 
-    La forma verosímil de romperlo es cambiar la columna a `jsonb`, que reordena
-    claves y descarta el espacio insignificante: devuelve un JSON equivalente
-    pero no los mismos bytes, y lo hace en silencio -- las escrituras siguen
-    funcionando y la comparación de "sin cambios" sigue dando bien, porque
-    compara contra el hash almacenado y no contra el texto. Nada falla hasta que
-    alguien vuelve a leer L0, meses después y en otra unidad.
+    La forma verosímil de romperlo es cambiar la columna a `jsonb`, que
+    reordena claves y descarta el espacio insignificante: devuelve un JSON
+    equivalente pero no los mismos bytes, y en silencio -- la comparación de
+    "sin cambios" sigue dando bien, porque compara contra el hash almacenado.
 
-    Por eso se comprueba contra el estado *resultante* y dentro de la misma
-    transacción, igual que `taxonomias._verificar_jerarquia`: cuesta un SELECT
-    por página --nada al lado de la petición HTTP que la trajo-- y convierte una
-    promesa en algo verificado."""
+    Por qué: la afirmación central de L0 es que `content_hash` es el sha256 de
+    `contenido`, y de ella depende que un arreglo del parser se reproduzca
+    desde L0 sin red. Se comprueba contra el estado *resultante* y dentro de la
+    misma transacción, al coste de un SELECT por página."""
 
 
 class PersonaFisicaEnL0(ErrorIngesta):
     """Una página a punto de escribirse contiene una persona física.
 
-    El filtro vive en la fuente (`bdns.filtrar_personas_fisicas`); esta
-    guarda comprueba, ya en el borde de persistencia y sobre los bytes
-    exactos que iban a escribirse, que el filtro efectivamente corrió. Un
-    refactor que desconectara el filtro, un llamante que pasara el
-    `content` sin filtrar, o un orden de operaciones invertido acaban aquí
-    en vez de en disco.
+    El filtro vive en la fuente (`bdns.filtrar_personas_fisicas`); esta guarda
+    comprueba, ya en el borde de persistencia, que efectivamente corrió. Lo
+    que **no** cubre: comparte predicado con el filtro, así que no detectaría
+    que la *definición* de persona física sea errónea.
 
-    Se comprueba el texto ya serializado y no la lista de entrada: la propiedad
-    protegida es "esto no llega a disco", así que lo que hay que mirar es
+    Por qué se mira el texto ya serializado y no la lista de entrada: la
+    propiedad protegida es "esto no llega a disco", así que hay que mirar
     exactamente lo que iría a disco. Una guarda que valida una cosa mientras se
-    escribe otra es la forma precisa del fallo que este proyecto repite.
-
-    Lo que **no** cubre: comparte predicado con el filtro
-    (`bdns.es_persona_fisica`), así que no detectaría que la *definición* de
-    persona física sea errónea -- eso lo sujetan sus propios tests. Lo que sí
-    detecta es que el filtro no se haya aplicado, que es el fallo verosímil.
+    escribe otra no es una guarda.
     """
 
 
 def _verificar_sin_personas_fisicas(canonico: str, ventana: str, pagina: int) -> None:
     """Relee el texto que está a punto de escribirse y comprueba que no
-    queda ninguna persona física. Ver `PersonaFisicaEnL0`.
+    queda ninguna persona física. Lanza `PersonaFisicaEnL0`; no escribe nada.
 
-    Relee en vez de mirar la lista recibida porque lo que se escribe es el
-    texto: si la serialización y la lista llegaran a diferir, lo que
+    Por qué relee en vez de mirar la lista recibida: lo que se escribe es el
+    texto, así que si la serialización y la lista llegaran a diferir, lo que
     importa es el texto."""
     for registro in json.loads(canonico):
         # es_persona_fisica lanza BeneficiarioAusente si el campo no está
@@ -289,12 +199,12 @@ def _verificar_ida_y_vuelta(
     pagina: int,
 ) -> None:
     """Relee la fila recién insertada y comprueba que `contenido` vuelve
-    byte a byte como se escribió. Ver `ContenidoAlterado`.
+    byte a byte como se escribió. Lanza `ContenidoAlterado`.
 
-    Se compara el texto y además se recalcula el hash sobre lo leído: lo
-    que hay que sostener no es "el texto se parece", sino "sha256 de lo
-    almacenado == content_hash almacenado", que es la afirmación de la
-    que depende todo lo que lea L0 después."""
+    Por qué se recalcula el hash sobre lo leído y no basta con comparar el
+    texto: lo que hay que sostener no es "el texto se parece", sino "sha256 de
+    lo almacenado == content_hash almacenado", que es la afirmación de la que
+    depende todo lo que lea L0 después."""
     cur.execute(
         sql.SQL(
             "SELECT contenido, content_hash, registros FROM {t} WHERE id = %s"
@@ -316,10 +226,9 @@ def _verificar_ida_y_vuelta(
             f"el sha256 de lo almacenado es {hash_canonico(leido)} y el "
             f"content_hash registrado es {hash_leido}"
         )
-    # `registros` es la cifra que suma la cobertura publicada, y nadie la
-    # contrastaba contra el contenido que dice describir: una fila podía
-    # afirmar 291 conteniendo 290 sin que nada lo notara. Se cuenta sobre lo
-    # leído de la base, no sobre la lista de entrada.
+    # `registros` es la cifra que suma la cobertura publicada, así que se
+    # cuenta sobre lo leído de la base y no sobre la lista de entrada: una
+    # fila que afirme 291 conteniendo 290 desplaza un número publicado.
     almacenados = len(json.loads(leido))
     if almacenados != registros_leidos or registros_leidos != registros:
         raise ContenidoAlterado(
@@ -357,64 +266,33 @@ def guardar_pagina(
       único que ha cambiado es el `total_elements` que la fuente declara
       para la **ventana entera**. También añade una observación.
 
-    **Por qué la comparación mira las tres cosas.** `content_hash` cubre el
-    texto de los supervivientes y nada más: tiene que seguir siendo el sha256 de
-    `contenido`, que es lo que afirma `_verificar_ida_y_vuelta`, lo que
-    constriñe `l0_paginas_hash_es_sha256_hex` y de lo que depende el replay. Lo
-    que se amplió dos veces no es el hash, es la **comparación**:
+    Lanza `PersonaFisicaEnL0` si el texto a escribir no está filtrado,
+    `PaginaIncoherente` si la fila viola una CHECK que la fuente puede violar,
+    `ContenidoAlterado` si lo almacenado no vuelve como se escribió, y
+    `ValueError` si `conn.autocommit` es True.
 
-    1. `registros_descartados`. Una página cuyas organizaciones no se mueven
-       pero a la que llegan personas físicas nuevas se registraba como
-       `sin_cambios` y la cifra de cobertura se quedaba vieja en disco. No es
-       una cifra interna: `05-scope-rules.md` pide el descarte por día para que
-       un titular pueda declarar su cobertura, así que la frase publicada sería
-       falsa mientras todas las guardas informan de salud. Medido: entre las dos
-       observaciones del 2026-09-03 llegaron 73 registros, 57 personas físicas.
-    2. `total_elements`. El mismo defecto un grano más arriba y peor: el total
-       no describe esta página sino la ventana, así que una página que no se
-       mueve lo deja envejecer aunque el día sí se haya movido. En un día de
-       **una sola página** no se nota --el total viaja en la misma fila que el
-       contenido--, por lo que los tests de la unidad 2 nunca lo vieron. En un
-       día de varias, las que no cambian conservan el total viejo, la que cambia
-       trae el nuevo, y `cobertura` exige que coincidan: el día **no vuelve a
-       cuadrar nunca** (medido: tres re-paginados seguidos sin mover nada). Y
-       crecer es el comportamiento medido de esta fuente --+13,9 % en 24 horas,
-       un día de hace catorce meses ganando un registro--, que a
-       `pageSize=10000` afectaba justo a los días con más dinero (2025-07-15,
-       3 páginas; 2026-03-12, 13; 2025-12-01, 215).
+    **La comparación mira las tres cosas** --contenido, descartes y total
+    declarado-- y no sólo el hash. `registros_descartados` es la cifra de
+    cobertura que se publica por día; `total_elements` no describe esta página
+    sino la ventana, así que una página que no se mueve lo dejaría envejecer
+    aunque el día sí se haya movido, y entonces `cobertura` --que exige que
+    todas las páginas declaren el mismo-- no vuelve a cuadrar nunca. El coste
+    de mirarlo: re-paginar un día que creció escribe una observación de cada
+    página, hasta 215 en el peor día, pero luego converge a `sin_cambios`.
 
-    Lo que cuesta la corrección: re-paginar un día que ha crecido escribe una
-    observación de **cada** página, contenido incluido, y no sólo de las que
-    cambiaron -- 215 filas en el peor día. Se acepta porque la alternativa no
-    era escribir menos sino no converger: antes ese día se re-paginaba y
-    escribía en cada barrido; ahora escribe una vez y luego es `sin_cambios`.
+    Los cinco estados son cinco hechos distintos, y cuando cambia más de una
+    cosa manda la afirmación más fuerte --contenido, luego descartes, luego
+    total declarado--: decir `redeclarada` de una página cuyo contenido también
+    cambió escondería la corrección.
 
-    `recontada` y `redeclarada` se distinguen de `modificada` y entre sí porque
-    son tres hechos distintos: "la fuente corrigió los datos de esta página",
-    "los mismos supervivientes con otra cuenta de descartes" y "en esta página
-    no cambió nada, sólo el total que declara el día". Quien leyera
-    `{'modificadas': 3}` concluiría que hubo tres correcciones donde no hubo
-    ninguna. Cuando cambia más de una cosa manda la afirmación más fuerte
-    --contenido, luego descartes, luego total declarado--: decir `redeclarada`
-    de una página cuyo contenido también cambió escondería la corrección.
+    Transacción: commitea por dentro -- una página, un commit --, y hace
+    `rollback` tanto en el camino `sin_cambios` como ante cualquier excepción.
 
-    L0 no tiene `valid_to` ni estado vigente marcado: es inmutable y
-    append-only, y "la versión actual de esta página" es su fila de `fetched_at`
-    más alto. Una corrección de la fuente añade una fila, no sustituye ninguna;
-    BDNS sólo enseña el presente, así que esas filas son el único sitio donde
-    queda constancia de que el dato cambió.
-
-    El camino "sin cambios" emite cero escrituras a propósito: `fetched_at`
-    forma parte del grano, así que un INSERT de más no chocaría contra ninguna
-    restricción -- pasaría inadvertido, triplicaría el almacén en cada
-    re-backfill y movería la fecha de observación de un dato que no se ha vuelto
-    a observar cambiar.
-
-    La transacción es de esta función: una página, un commit. Un fallo a mitad
-    de día deja un día parcial que la siguiente ejecución completa, en vez de
-    mantener una transacción abierta a lo largo de 215 peticiones.
-
-    Precondición: `conn.autocommit` debe ser False.
+    Por qué: L0 es inmutable y append-only, sin `valid_to`; una corrección de
+    la fuente añade una fila y BDNS sólo enseña el presente, así que esas filas
+    son el único sitio donde queda constancia de que el dato cambió. Y un fallo
+    a mitad de día deja un día parcial que la siguiente ejecución completa, en
+    vez de una transacción abierta a lo largo de 215 peticiones.
     """
     if conn.autocommit:
         raise ValueError(
@@ -450,16 +328,17 @@ def guardar_pagina(
             if anterior is not None:
                 hash_anterior, descartados_anterior, total_anterior = anterior
                 # Las tres columnas que deciden si hay algo que escribir:
-                # dejar fuera cualquiera es dejar envejecer en disco una
-                # cifra que alguien publica.
+                # dejar fuera cualquiera deja envejecer en disco una cifra
+                # que alguien publica.
                 if (
                     hash_anterior == hash_
                     and descartados_anterior == descartados
                     and total_anterior == total_elements
                 ):
-                    # Cero escrituras. El rollback cierra la transacción de
-                    # sólo lectura del SELECT: sin él, un llamante que no
-                    # cierre la conexión la deja idle-in-transaction.
+                    # Cero escrituras: `fetched_at` está en el grano, así que
+                    # un INSERT de más pasaría inadvertido y movería la fecha
+                    # de observación de un dato que nadie ha vuelto a mirar.
+                    # El rollback cierra la transacción de sólo lectura.
                     conn.rollback()
                     return "sin_cambios"
 
@@ -493,9 +372,9 @@ def guardar_pagina(
             )
     except psycopg.errors.CheckViolation as exc:
         conn.rollback()
-        # Solo las anomalías de la fuente entran en la jerarquía de
-        # errores esperados. Lo demás -- incluido un CHECK que nadie haya
-        # clasificado todavía -- sube crudo: ante la duda, que se vea.
+        # Sólo las anomalías de la fuente entran en la jerarquía de errores
+        # esperados. Un CHECK sin clasificar sube crudo: ante la duda, que
+        # se vea.
         if exc.diag.constraint_name not in _CHECKS_DE_LA_FUENTE:
             raise
         raise PaginaIncoherente(
@@ -511,9 +390,9 @@ def guardar_pagina(
     conn.commit()
     if anterior is None:
         return "nueva"
-    # De la afirmación más fuerte a la más débil: cuando se mueve más de una
-    # cosa manda la primera, porque decir "recontada" de una página cuyo
-    # contenido también cambió escondería la corrección detrás del recuento.
+    # De la afirmación más fuerte a la más débil: decir "recontada" de una
+    # página cuyo contenido también cambió escondería la corrección detrás
+    # del recuento.
     if hash_anterior != hash_:
         return "modificada"
     if descartados_anterior != descartados:
@@ -525,11 +404,11 @@ class _FilaDePrefijo(NamedTuple):
     """Lo que hace falta de cada página almacenada para decidir si un día
     se puede reanudar. Ver `_reanudacion_almacenada`.
 
-    Los nombres son los de las columnas y el orden es el del `SELECT`, por la
-    misma razón que `_FilaVigenteConContenido`: la lista se arma con `_fields`,
-    así que la columna que se pide con el nombre `registros` es la que ese
-    nombre designa. `contenido` no está --1,4 GB para no mirarlos--;
-    `content_hash` sí, que es lo que se compara."""
+    Por qué: los nombres son los de las columnas y la lista del `SELECT` se
+    arma con `_fields`, así que la columna que se pide con el nombre
+    `registros` es la que ese nombre designa. `contenido` no está --sería
+    traerse gigabytes para no mirarlos--; `content_hash` sí, que es lo que se
+    compara."""
 
     pagina: int
     total_elements: int
@@ -548,62 +427,29 @@ def _reanudacion_almacenada(
 ) -> bdns.Reanudacion | None:
     """¿Hay un día a medias que se pueda seguir, y por dónde? `None` si no.
 
-    **No hace falta esquema nuevo.** `09-orquestacion.md:26` prescribe
-    *"persisting `ultima_pagina`"*, y lo que `l0_paginas` ya guarda es más
-    fuerte que esa columna: cada página con su `pagina`, su `page_size`, su
-    `total_elements` y su `content_hash`. "Qué páginas de esta ventana tengo" es
-    una **consulta**, no una columna -- y una columna aparte sería una segunda
-    afirmación sobre el mismo hecho, sin nada que la cuadre contra las páginas
-    que de verdad hay.
-
-    **`fetched_at` dentro del grano no estorba, porque el tiempo es el eje
-    equivocado.** Una reanudación abarca por definición dos instantes distintos:
-    dos pasadas separadas por minutos pueden ser incompatibles (el día se movió)
-    y dos separadas por días pueden ser compatibles (no se movió). Lo que decide
-    la compatibilidad ya está almacenado por página y no es cuándo se trajo,
-    sino **qué declaraba la ventana** (`total_elements`) y **qué traía**
-    (`content_hash`). `fetched_at` sólo elige la última observación de cada
-    página, que es lo que hace el `DISTINCT ON`.
-
     Cinco condiciones, y si falla cualquiera se devuelve `None` -- que
     significa "recórrelo entero", nunca un error:
 
     0. **Hay al menos dos páginas almacenadas.** Con una sola, la página de
-       control *es* la 0: la reanudación no se ahorraría ninguna petición
-       --la de control se vuelve a pedir igual-- y costaría una de más cuando
-       no encajase. Lo encontró
-       `test_un_total_corrompido_en_l0_dispara_un_unico_repaginado`: corromper
-       el `total_elements` almacenado de un día de una página deja la firma
-       exacta de un día interrumpido, y sin esta condición ese día pedía su
-       única página dos veces.
+       control *es* la 0: no se ahorraría ninguna petición y costaría una de
+       más cuando no encajase.
     1. **Sólo cuenta el `page_size` con el que se va a pedir.** La página 3 a
-       200 y la 3 a 10000 son recortes distintos, no versiones. Una versión
-       anterior comprobaba además que fuera el `page_size` de la observación más
-       reciente --la regla de `_recorte_vigente`-- y se quitó porque **ninguna
-       mutación la mató**: completar el prefijo de otra partición la deja
-       completa y cuadrando igual, así que sólo costaba una consulta y una
-       petición de más.
-    2. **El prefijo es contiguo desde la 0.** Un recorrido interrumpido deja
-       exactamente eso, porque `guardar_pagina` confirma en orden; un hueco
-       significa que pasó otra cosa, y la respuesta a "no sé cómo llegó esto
-       aquí" no puede ser saltárselo.
-    3. **Todas declaran el mismo `total_elements`.** Si no, ya conviven dos
-       estados de la fuente. Lo que protege y no es evidente: una página del
-       prefijo cuya última observación declara un total viejo **sólo se cura si
-       alguien se la vuelve a pedir**, y reanudar es precisamente no volver a
-       pedirla -- sin esta condición, una ventana con una página rezagada en
-       medio se reanudaría desde el final, la rezagada se quedaría donde está y
-       `cobertura` vería dos totales conviviendo para siempre. Lo fija
-       `test_una_pagina_rezagada_en_medio_del_prefijo_no_se_reanuda`.
+       200 y la 3 a 10000 son recortes distintos, no versiones.
+    2. **El prefijo es contiguo desde la 0.** Es lo que deja un recorrido
+       interrumpido, porque `guardar_pagina` confirma en orden; un hueco
+       significa que pasó otra cosa, y saltárselo no es la respuesta.
+    3. **Todas declaran el mismo `total_elements`.** Una página rezagada sólo
+       se cura si alguien se la vuelve a pedir, y reanudar es no volver a
+       pedirla: sin esto, `cobertura` vería dos totales para siempre.
     4. **Lo almacenado no llega al total declarado**: la firma de un día
-       interrumpido. Una ventana que ya suma su total no está a medias -- o está
-       bien, o está vieja, y las dos se resuelven re-paginándola entera.
+       interrumpido. Una ventana que ya suma su total no está a medias.
 
-    Deliberadamente **no** reutiliza `_recorte_vigente`: aquélla lanza
-    `CoberturaIrreconciliable` en cuanto la suma no cuadra, y un día
-    interrumpido es justo un día cuya suma no cuadra.
+    Transacción: del llamante, que esto lee y no cierra nada. No sale a la red.
 
-    La transacción es del llamante: esto lee y no cierra nada."""
+    Por qué no hace falta esquema nuevo: "qué páginas de esta ventana tengo" es
+    una consulta, no una columna, y una columna aparte sería una segunda
+    afirmación sobre el mismo hecho. Y no reutiliza `_recorte_vigente` porque
+    aquélla lanza en cuanto la suma no cuadra, que es justo lo que pasa aquí."""
     with conn.cursor() as cur:
         columnas = sql.SQL(", ").join(
             sql.Identifier(c) for c in _FilaDePrefijo._fields
@@ -660,18 +506,14 @@ def ingerir_dia(
     `recontadas`, `redeclaradas`), uno por cada estado que
     `guardar_pagina` puede devolver.
 
-    **Reanuda un día interrumpido en vez de volver a la página 0.** Antes de
-    pedir nada le pregunta a L0 por dónde se quedó --`_reanudacion_almacenada`,
-    que es una consulta y no una columna nueva-- y le pasa la respuesta a
-    `recorrer_dia`. Sobre 2025-11-03 (220 páginas, 1,57 GB, ~41 minutos) un
-    fallo en la página 200 pasa de costar 220 peticiones a 21. `desde_pagina`
-    dice por dónde acabó empezando: 0 si no había nada que reanudar o si la
-    reanudación se abandonó por no encajar.
+    **Reanuda un día interrumpido en vez de volver a la página 0**: antes de
+    pedir nada le pregunta a L0 por dónde se quedó y le pasa la respuesta a
+    `recorrer_dia`. Sobre un día de 220 páginas, un fallo en la 200 pasa de
+    costar 220 peticiones a 21. `desde_pagina` dice por dónde acabó empezando:
+    0 si no había nada que reanudar o si la reanudación no encajaba.
 
-    Ojo al leer `registros` y `descartados`: son los de **este** recorrido,
-    no la cobertura almacenada del día. Si el recorrido falla a mitad, o si
-    otras páginas vienen de ejecuciones anteriores, la cobertura vigente es
-    la que devuelve `cobertura()`.
+    Ojo al leer `registros` y `descartados`: son los de **este** recorrido, no
+    la cobertura almacenada del día -- ésa la da `cobertura()`.
 
     Lanza -- sin deshacer las páginas ya confirmadas, que son observaciones
     válidas -- `VentanaVacia` si la fuente declara cero registros para el
@@ -684,20 +526,21 @@ def ingerir_dia(
     `RespuestaInvalida`) ante una respuesta que no es dato.
 
     `al_completar(pagina, estado)`, si se pasa, se llama según cada página se
-    confirma: lo escrito antes de un fallo es estado real, y un informe emitido
-    sólo al final se lo lleva por delante la excepción. En un día grande (215
-    páginas) es además la única señal de avance.
+    confirma.
 
-    La `ventana` que se almacena es el día en ISO (`2026-09-03`), no el
-    `dd/mm/yyyy` que pide la API: ordena bien y no depende del formato de
-    la fuente. La conversión al formato de BDNS la hace `recorrer_dia` en
-    un único sitio, porque `09/03/2026` -- el mismo día con día y mes
-    intercambiados -- devuelve otro día sin error.
+    Transacción: la de `guardar_pagina`, una por página; esta función hace
+    `rollback` de la lectura de reanudación antes de empezar a pedir. Sale a la
+    red a través de `cliente`.
+
+    Por qué: lo escrito antes de un fallo es estado real, así que un informe
+    emitido sólo al final se lo lleva la excepción. La `ventana` se almacena en
+    ISO y no en el `dd/mm/yyyy` de la API porque `09/03/2026` -- el mismo día
+    con día y mes intercambiados -- devuelve otro día sin error.
     """
     ventana = dia.isoformat()
     # Los contadores salen de `_CONTADOR` y no de un dict escrito al lado: con
     # dos listas, un estado nuevo sumaría sobre una clave que nadie lee y el
-    # resumen informaría de menos páginas de las que se tocaron sin fallar.
+    # resumen informaría de menos páginas de las que se tocaron.
     contadores = dict.fromkeys(_CONTADOR.values(), 0)
 
     def al_recibir(pagina: bdns.PaginaConcesiones) -> None:
@@ -718,10 +561,9 @@ def ingerir_dia(
             al_completar(pagina.numero, estado)
 
     # El único sitio donde el almacén le cuenta a la fuente qué hay almacenado,
-    # y lo hace con cinco valores desnudos: `fuentes/` no ve una conexión ni una
-    # consulta. El `rollback` cierra la transacción de sólo lectura -- dejarla
-    # abierta durante los ~41 minutos de un mega-día sería un
-    # idle-in-transaction sosteniendo un snapshot toda la descarga.
+    # y lo hace con cinco valores desnudos: `fuentes/` no ve una conexión ni
+    # una consulta. El `rollback` cierra la transacción de sólo lectura, que
+    # si no sostendría un snapshot durante toda la descarga.
     reanudacion = _reanudacion_almacenada(
         conn,
         ventana=ventana,
@@ -750,24 +592,16 @@ def tiene_observaciones(
 ) -> bool:
     """¿Guarda L0 alguna página de esta ventana, cuadre o no?
 
-    Es la pregunta que `cobertura` **no** contesta, a propósito: allí "nunca se
-    ingirió" y "está ingerido pero no cuadra" son la misma respuesta --no hay
-    cifra que publicar-- y salen por la misma excepción. Para quien decide qué
-    hacer con un día son cosas opuestas:
-
-    - Anotar `ingerida` sobre un día que ya estaba, o `repaginada` sobre
-      uno que se veía por primera vez, deja un historial que cuenta algo
-      que no pasó.
-    - Y sobre todo: que la fuente declare cero registros es un hecho comprobado
-      si el día nunca se vio, y una **contradicción** si L0 ya sostiene
-      registros suyos. Sin poder distinguirlo, la segunda se informa como la
-      primera (el crítico C1 de la unidad 3).
-
     Devuelve un booleano y no un número de páginas a propósito: la pregunta es
     de existencia, y cualquier recuento invitaría a usarlo como cobertura, que
     es lo que `cobertura` se niega a dar sin cuadrarlo antes.
 
-    La transacción es del llamante."""
+    Transacción: del llamante. No sale a la red.
+
+    Por qué: `cobertura` no distingue "nunca se ingirió" de "está ingerido pero
+    no cuadra" --las dos salen por la misma excepción-- y para quien decide qué
+    hacer con un día son opuestas: que la fuente declare cero registros es un
+    hecho comprobado si el día nunca se vio, y una contradicción si no."""
     with conn.cursor() as cur:
         cur.execute(
             sql.SQL(
@@ -789,22 +623,14 @@ class _FilaVigenteConContenido(NamedTuple):
     **Esta clase es la única fuente de verdad sobre el orden de columnas del
     recorte vigente.** Todo lo demás sale de aquí mecánicamente:
     `_FilaVigenteSinContenido` se genera quitando `"contenido"` de `_fields`, y
-    las dos consultas de `_recorte_vigente` piden exactamente `fila_cls._fields`
-    con `sql.Identifier` por columna.
+    las dos consultas de `_recorte_vigente` piden exactamente
+    `fila_cls._fields` con `sql.Identifier` por columna.
 
-    Antes había dos cadenas SQL escritas a mano, una por rama de
-    `con_contenido`, y coincidir con el orden de campos de su propio
-    `NamedTuple` era una convención sin nada que la sujetara. La grieta exacta:
-    intercambiar `registros`/`registros_descartados` sólo en la lista de la rama
-    `con_contenido=False` deja `cobertura()` devolviendo el recuento de
-    descartes con la etiqueta `registros` puesta, sin que ningún CHECK, ninguna
-    reconciliación ni ningún test de tipos lo note -- porque nombre y posición
-    física se desincronizan *dentro* de una sola rama, no entre las dos.
-
-    Generando las columnas desde `_fields`, esa grieta deja de ser expresable:
-    pedir la columna `registros` es pedir la columna que se llama `registros`, y
-    el valor que ocupa esa posición es el de esa columna por construcción.
-    Reordenar los campos reordena la consulta con ellos."""
+    Por qué: con la lista del `SELECT` escrita a mano, intercambiar
+    `registros`/`registros_descartados` en una sola de las dos ramas deja
+    `cobertura()` devolviendo el recuento de descartes con la etiqueta
+    `registros` puesta, y nada lo nota. Generándola desde `_fields`, esa grieta
+    deja de ser expresable."""
 
     pagina: int
     registros: int
@@ -815,9 +641,8 @@ class _FilaVigenteConContenido(NamedTuple):
     source_url: str
 
 
-#: Generada --no escrita-- a partir de `_FilaVigenteConContenido._fields`: es
-#: lo que devuelve `_recorte_vigente` con `con_contenido=False`, el caso de
-#: `cobertura`. Mismos campos y mismo orden, menos `"contenido"`. Es un tipo
+#: Generada --no escrita-- a partir de `_FilaVigenteConContenido._fields`: lo
+#: que devuelve `_recorte_vigente` con `con_contenido=False`. Es un tipo
 #: aparte, sin el campo y no con él a `None`, para que leer `.contenido` aquí
 #: sea un `AttributeError` inmediato y no un valor que viaja.
 _FilaVigenteSinContenido = NamedTuple(
@@ -837,11 +662,9 @@ class _RecorteVigente(NamedTuple):
     #: El `page_size` de la observación más reciente -- el único que
     #: cuenta.
     page_size: int
-    #: Una fila por página vigente, en orden de `pagina`. `total_elements`
-    #: es el mismo en todas -- ya se comprobó -- y se repite por fila
-    #: porque sale de la misma consulta que las demás columnas. El tipo
-    #: exacto de cada fila -- con `contenido` o sin él -- lo decide
-    #: `con_contenido` en la llamada que produjo este recorte.
+    #: Una fila por página vigente, en orden de `pagina`. `total_elements` es
+    #: el mismo en todas -- ya se comprobó -- y se repite por fila porque sale
+    #: de la misma consulta. El tipo de cada fila lo decide `con_contenido`.
     filas: list[_FilaVigenteSinContenido] | list[_FilaVigenteConContenido]
     paginas: int
     registros: int
@@ -857,65 +680,30 @@ def _recorte_vigente(
     endpoint: str,
     con_contenido: bool = False,
 ) -> _RecorteVigente | None:
-    """La regla de recorte que `cobertura` y `leer_ventana` comparten:
-    qué filas de `l0_paginas` cuentan para una ventana ahora mismo, y
-    nada más. Dos copias de esta regla podrían divergir -- y la que
-    divergiera sería la que devuelve el contenido --, así que vive en un
-    único sitio.
+    """Qué filas de `l0_paginas` cuentan para una ventana ahora mismo, ya
+    cuadradas; `None` si la ventana no tiene ninguna observación.
 
-    Tres pasos, ninguno prescindible: cada uno está aquí porque su ausencia
-    produjo un número falso medido.
+    Tres pasos, ninguno prescindible:
 
-    1. **El recorte vigente.** Una ventana puede haberse traído con más de
-       un `pageSize`, y son particiones distintas de lo mismo, no
-       versiones. Se toma el `page_size` de la observación más reciente y
-       se ignoran las demás. Sumarlas mezcla particiones: medido, 477
-       organizaciones y 523 personas físicas para un día de 291 y 309.
+    1. **El recorte vigente**: el `page_size` de la observación más reciente, y
+       las demás se ignoran. Una ventana puede haberse traído con más de un
+       `pageSize` y son particiones distintas de lo mismo, no versiones.
     2. **La última observación de cada página** de ese recorte, con
-       `DISTINCT ON`. L0 es append-only: una página puede tener varias
-       observaciones y sumarlas todas cuenta de más.
-    3. **Cuadrar contra `total_elements`**, no publicar la suma. Los dos
-       primeros pasos, por sí solos, devolvían con aplomo 281/299/580 para
-       un día que había encogido a 380: la observación vieja de una página
-       que ya no existe seguía contando. Ningún paso de agregación puede
-       detectar eso; solo comparar contra el universo que la fuente
-       declaró. Si no cuadra, lanza `CoberturaIrreconciliable` --
-       comportamiento común a los dos llamantes, así que también vive
-       aquí y no en cada uno de ellos.
+       `DISTINCT ON`: L0 es append-only y sumarlas todas cuenta de más.
+    3. **Cuadrar contra `total_elements`**, no publicar la suma. Si no cuadra,
+       `CoberturaIrreconciliable`.
 
-    Devuelve `None` si la ventana no tiene ninguna observación. Qué hacer
-    con eso **no** es común a los dos llamantes -- "no se ha ingerido" y
-    "no tiene registros" son cosas distintas -- así que se deja a cada
-    uno: `cobertura` no tiene cifra que declarar y lanza; `leer_ventana`
-    contesta la pregunta "¿qué sostiene L0 ahora mismo?" con la lista
-    vacía honesta.
+    `con_contenido` decide qué `SELECT` se ejecuta y **de qué tipo son las
+    filas**: no hay ninguna fila con `contenido=None` circulando. Por defecto no
+    se trae la columna, que `cobertura` sólo necesita seis enteros y esta
+    función corre una vez por cada día que barre el barrido.
 
-    **`con_contenido`.** Por defecto la columna `contenido` no se trae:
-    `cobertura` sólo necesita seis enteros y, sin esto, arrastraba el texto
-    completo de cada página vigente para tirarlo -- 230.350 caracteres en el día
-    de fixture, y **3.526.740 (434 kB en disco) en el mayor día real recorrido
-    entero**, 2025-12-01, con sus 215 páginas y **4.291 supervivientes**.
-    (Esta frase dijo 134.226 supervivientes y ~106 MB de ahorro hasta
-    2026-09-14: aquella cifra no era una medición de L0 sino
-    `2.147.632 − finalidad=15`, o sea la suposición de que todo lo que no es
-    transporte es una organización. El ahorro real son ~3,5 MB, dos órdenes de
-    magnitud menos, y el argumento no cambia: `barrido._resolver_dia` llama a
-    esta función una vez por cada día que barre, `sin cambios` incluido.)
-    `leer_ventana` pasa `con_contenido=True` porque a ella sí le hace falta; la
-    regla de recorte sigue siendo una sola y lo único que varía es la
-    proyección.
+    Transacción: del llamante, también cuando se lanza. No sale a la red.
 
-    `con_contenido` no sólo decide qué `SELECT` se ejecuta: decide **de qué tipo
-    son las filas**. No hay ninguna fila con `contenido=None` circulando -- quien
-    pida el recorte sin contenido e intente leerlo se encuentra un
-    `AttributeError` en el sitio.
-
-    La lista de columnas del `SELECT` **no se escribe aquí**: sale de
-    `fila_cls._fields`, por el motivo del docstring de
-    `_FilaVigenteConContenido`.
-
-    **La transacción es del llamante**: lee y no cierra nada, también cuando
-    esto lanza."""
+    Por qué vive en un solo sitio: dos copias de la regla podrían divergir, y la
+    que divergiera sería la que devuelve el contenido. Qué hacer con `None` no
+    es común a los dos llamantes --"no se ha ingerido" y "no tiene registros"
+    son distintas-- así que se deja a cada uno."""
     with conn.cursor() as cur:
         cur.execute(
             sql.SQL(
@@ -934,9 +722,9 @@ def _recorte_vigente(
             fila_cls: type = _FilaVigenteConContenido
         else:
             fila_cls = _FilaVigenteSinContenido
-        # La única lista de columnas: los campos del tipo elegido, en su orden.
-        # `sql.Identifier` por columna --no una cadena unida a mano-- para que
-        # unir mal la lista no pueda producir SQL válido con otro orden.
+        # La única lista de columnas: los campos del tipo elegido, en su orden,
+        # con `sql.Identifier` por columna para que unir mal la lista no pueda
+        # producir SQL válido con otro orden.
         columnas = sql.SQL(", ").join(sql.Identifier(c) for c in fila_cls._fields)
 
         cur.execute(
@@ -952,11 +740,9 @@ def _recorte_vigente(
         filas = [fila_cls(*f) for f in cur.fetchall()]
 
     if not filas:
-        # No debería ser alcanzable: la consulta anterior encontró una
-        # observación con este `page_size`, y L0 no borra nada entre las dos.
-        # Se comprueba igual porque un `min()`/`max()` sobre una lista vacía
-        # degradaría a `ValueError`, fuera de `ErrorIngesta`, y se llevaría el
-        # barrido entero por delante en vez de anotar un día.
+        # No debería ser alcanzable, pero se comprueba igual: un `min()` sobre
+        # una lista vacía degradaría a `ValueError`, fuera de `ErrorIngesta`,
+        # y se llevaría el barrido entero en vez de anotar un día.
         raise CoberturaIrreconciliable(
             f"la ventana {ventana!r} a pageSize={page_size} no tiene "
             f"ninguna fila vigente: no debería ser alcanzable, porque la "
@@ -1013,52 +799,22 @@ def cobertura(
     excluidas por alcance) y `recibidos` (la suma de los dos, que tiene
     que ser `total_elements`).
 
-    Responde a la frase que `05-scope-rules.md` exige poder publicar: *"de
-    los 2.147.632 registros del 2025-12-01, N eran beneficiarios personas
-    físicas excluidos por alcance"*. Y por eso **no devuelve un número
-    cuando no puede cuadrarlo**: ver `CoberturaIrreconciliable`.
+    Lanza `CoberturaIrreconciliable` si la ventana no tiene ninguna observación
+    o si lo almacenado no cuadra contra lo que la fuente declara. El cálculo es
+    `_recorte_vigente`, compartido con `leer_ventana`; esta función sólo lo
+    traduce al diccionario que se publica.
 
-    **Esa N ya no hay que estimarla: está medida sobre el día entero**
-    (2026-09-14). 2025-12-01 se recorrió completo --215 páginas a
-    `pageSize=10000`, 2.147.632 registros recibidos-- y esta función lo cuadró:
+    Transacción: del llamante, que esto lee y no cierra nada -- un `rollback`
+    aquí descartaría en silencio el trabajo pendiente de quien llama. No sale a
+    la red.
 
-        paginas 215 · total_elements 2.147.632
-        registros 4.291 · descartados 2.143.341 · recibidos 2.147.632
+    Por qué: responde a la frase que hay que poder publicar --"de los N
+    registros de este día, M eran beneficiarios personas físicas excluidos por
+    alcance"--, y por eso **no devuelve un número cuando no puede cuadrarlo**.
+    Medido sobre el mayor día recorrido entero: 4.596 organizaciones de
+    2.199.126 registros, el 0,209%.
 
-    De modo que **N = 2.143.341**, y lo que sobrevive son **4.291
-    organizaciones de 2.147.632 registros: el 0,1998%**.
-
-    Las dos cifras que ocuparon esta frase antes eran estimaciones, y las dos
-    se quedaban largas por su propio error:
-
-    - **2.013.406** era el conteo de `finalidad=15` del día, que no es lo que
-      descarta la regla de alcance --ésta tira todo `beneficiario` que empiece
-      por `*`, en todas las finalidades-- y equiparaba en silencio "persona
-      física" con "subvención al transporte". De ahí salía un superviviente de
-      134.226.
-    - **~30.000** (el 1,385% de `05-scope-rules.md`) corrigió aquello por un
-      factor de 4, pero se midió **sobre 20.000 registros: las páginas 0 y
-      100**, y la página 0 sobrerrepresenta las organizaciones -- de las 277 de
-      esa muestra, 276 estaban en ella. Se pasa por un factor de ~7.
-
-    La moraleja no es que la segunda fuera descuidada, sino que **este día no se
-    deja muestrear por páginas**: la cuota de organizaciones cae con la
-    profundidad del offset. Y esta función existe para que ninguna de esas
-    cifras se publique sin cuadrar contra `total_elements`.
-
-    El 2025-12-01 **no es el mayor día de 2025**: lo es el 2025-11-03, también
-    recorrido entero --220 páginas, 2.199.126 recibidos, **4.596 organizaciones
-    (0,209%)**, 2.194.530 descartados--. El ejemplo se conserva con su día
-    porque es el que cita el spec, no porque sea el techo.
-
-    El cálculo es `_recorte_vigente`, compartido con `leer_ventana`; esta
-    función sólo traduce el recorte al diccionario que se publica y decide que
-    "ninguna observación" es motivo para lanzar -- a diferencia de
-    `leer_ventana`, aquí no hay cifra honesta que devolver.
-
-    **La transacción es del llamante**: lee y no cierra nada. Una versión
-    anterior hacía `conn.rollback()` al terminar, lo que habría descartado en
-    silencio el trabajo pendiente de quien la llamara.
+    Spec: `docs/superpowers/specs/ingestion/05-scope-rules.md`.
     """
     recorte = _recorte_vigente(conn, ventana=ventana, fuente=fuente, endpoint=endpoint)
     if recorte is None:
@@ -1082,21 +838,14 @@ class RegistroL0(NamedTuple):
     """Un registro individual, tal y como L0 lo sostiene ahora mismo para
     una ventana -- ver `leer_ventana`.
 
-    `registro` es el dict ya deserializado (`json.loads` sobre el
-    `contenido` de su página). Los otros cinco son las coordenadas que
-    permiten volver a apuntar a él sin copiarlo -- lo que necesita, por
-    ejemplo, una fila de cuarentena de la unidad 4: `pagina`, `page_size`
-    y `posicion` (el índice dentro de la lista de esa página) lo localizan
-    dentro de L0, y `fetched_at` y `source_url` son la procedencia de la
-    página que lo contiene.
+    `registro` es el dict ya deserializado (`json.loads` sobre el `contenido`
+    de su página). Los otros cinco son las coordenadas que permiten volver a
+    apuntar a él sin copiarlo: `pagina`, `page_size` y `posicion` lo localizan
+    dentro de L0, y `fetched_at` y `source_url` son la procedencia.
 
-    **`page_size`**: el grano de `l0_paginas` --y el de la FOREIGN KEY que
-    `cuarentena` mantiene contra él-- son **seis** columnas: `(fuente, endpoint,
-    ventana, page_size, pagina, fetched_at)`. Sin él aquí, estas coordenadas no
-    bastan para identificar una fila de `l0_paginas` (el Critical C2 de la
-    tarea 1) y quien escribiera una fila de cuarentena tendría que buscarlo por
-    otro lado, con una segunda consulta para un dato que `_recorte_vigente` ya
-    tenía delante."""
+    Por qué `page_size`: el grano de `l0_paginas` --y el de la FOREIGN KEY que
+    `cuarentena` mantiene contra él-- son seis columnas, así que sin él estas
+    coordenadas no identifican una fila."""
 
     registro: dict
     pagina: int
@@ -1113,39 +862,26 @@ def leer_ventana(
     fuente: str = FUENTE_BDNS,
     endpoint: str = bdns.ENDPOINT_CONCESIONES,
 ) -> list[RegistroL0]:
-    """Los registros que L0 sostiene ahora mismo para una ventana, con
-    sus coordenadas de vuelta. Es la puerta de lectura de la unidad 4: lo
-    que el parseo a L1 replaya.
+    """Los registros que L0 sostiene ahora mismo para una ventana, con sus
+    coordenadas de vuelta: lo que el parseo a L1 replaya.
 
-    El recorte -- qué cuenta como vigente -- es exactamente el de
-    `cobertura` (`_recorte_vigente`, compartido): el `page_size` más
-    reciente, la última observación de cada página, y **nunca** una
-    lista que no cuadre contra `total_elements` -- si no cuadra, lanza
-    `CoberturaIrreconciliable`, igual que `cobertura`. Devolver una
-    lista corta con aplomo es el defecto de esta casa.
+    El recorte -- qué cuenta como vigente -- es el de `cobertura`, compartido
+    en `_recorte_vigente`, y **nunca** devuelve una lista que no cuadre contra
+    `total_elements`: `CoberturaIrreconciliable` si no cuadra. Distinto de
+    `cobertura` en un solo punto y a propósito: una ventana sin ninguna
+    observación devuelve `[]` en vez de lanzar, porque aquí la pregunta es
+    "¿qué sostiene L0?" y la respuesta honesta de una ventana nunca ingerida es
+    "nada". `ContenidoAlterado` si `contenido` no vuelve como texto.
 
-    Distinto de `cobertura` en un solo punto, y a propósito: una ventana
-    sin ninguna observación devuelve `[]` en vez de lanzar. Aquí la
-    pregunta es "¿qué sostiene L0?" y la respuesta honesta de una ventana
-    nunca ingerida es "nada" -- que eso sea o no un error lo decide quien
-    llama (constraint global 6: un lote vacío no se crea nunca, pero
-    fabricar uno a partir de una ventana ausente no es lo que hace esta
-    función).
+    El orden de salida es el de página y, dentro de cada página, el de
+    posición.
 
-    Cada registro sale de `json.loads` sobre el `contenido` de su
-    página -- la serialización canónica que escribió `serializar_canonico`
-    -- y `posicion` es su índice dentro de esa lista. El orden de salida
-    es el de página y, dentro de cada página, el de posición.
+    Transacción: del llamante. No sale a la red.
 
-    Lo que se cuadra contra `total_elements` en `_recorte_vigente` es la columna
-    `registros` de cada fila, no la lista que esta función construye a partir de
-    `contenido`. Coinciden hoy porque `_verificar_ida_y_vuelta` lo impone en
-    escritura, pero esta función no se fía de esa otra capa: antes de devolver
-    comprueba que `len()` de lo que construyó coincide con lo que la fila dice
-    contener, y que `contenido` sigue siendo texto y no algo reinterpretado (la
-    regresión a `jsonb` que documenta `ContenidoAlterado`).
-
-    **La transacción es del llamante**, igual que `cobertura`."""
+    Por qué vuelve a contar lo construido: lo que se cuadró en
+    `_recorte_vigente` es la columna `registros`, no esta lista. Coinciden
+    porque `_verificar_ida_y_vuelta` lo impone en escritura, y esta función no
+    se fía de esa otra capa."""
     recorte = _recorte_vigente(
         conn, ventana=ventana, fuente=fuente, endpoint=endpoint, con_contenido=True
     )
@@ -1167,10 +903,9 @@ def leer_ventana(
                 RegistroL0(
                     registro=registro,
                     pagina=fila.pagina,
-                    # El mismo `page_size` que ya decidió cuál es el recorte
-                    # vigente: para una misma ventana pueden convivir
-                    # observaciones de varios `page_size`, así que no basta con
-                    # "alguno" -- tiene que ser el de este recorte.
+                    # El mismo `page_size` que decidió cuál es el recorte
+                    # vigente: en una ventana pueden convivir observaciones de
+                    # varios, así que no basta con "alguno".
                     page_size=recorte.page_size,
                     fetched_at=fila.fetched_at,
                     posicion=posicion,
