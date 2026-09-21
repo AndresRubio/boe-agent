@@ -18,7 +18,7 @@ Spec: `docs/superpowers/specs/ingestion/07-layers.md`.
 
 import sys
 from collections.abc import Callable
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from typing import NamedTuple
 
 import psycopg
@@ -28,6 +28,7 @@ from boe_agent.db import paginas_redactadas, concesiones_versionadas
 from boe_agent.db.conexion import conectar
 from boe_agent.db.paginas_redactadas import RegistroL0
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from boe_agent.dominio.calendario import dias_del_rango
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes.bdns import ENDPOINT_CONCESIONES
 from boe_agent.parseo.concesiones import (
@@ -650,22 +651,6 @@ def proyectar_ventana(conn: psycopg.Connection, *, ventana: str) -> ResultadoVen
     return resultado
 
 
-def _dias_del_rango(desde: date, hasta: date) -> list[date]:
-    """Los días de `[desde, hasta]`, los dos extremos incluidos. Mismo
-    Un rango al revés lanza `ValueError`.
-
-    Por qué: aritmética de `date`/`timedelta`, nunca de cadenas; y un rango al
-    revés que devolviera cero días informaría de que todo está en orden sin
-    haber mirado nada."""
-    if hasta < desde:
-        raise ValueError(
-            f"el rango va al revés: desde={desde.isoformat()} es posterior "
-            f"a hasta={hasta.isoformat()}; una proyección de cero ventanas "
-            f"informaría de que todo está en orden sin haber mirado nada"
-        )
-    return [desde + timedelta(days=n) for n in range((hasta - desde).days + 1)]
-
-
 _RESUMEN_CERO: dict = {
     "ventanas": 0,
     "leidos": 0,
@@ -723,7 +708,7 @@ def proyectar(
     porque se juzga el prefijo tal y como es, no como habría acabado."""
     resumen = dict(_RESUMEN_CERO)
     resumen["ventanas_con_fallo"] = []
-    dias = _dias_del_rango(desde, hasta)
+    dias = dias_del_rango(desde, hasta)
     #: Las ventanas **confirmadas**, en orden. No es `resumen["ventanas"]` (un
     #: recuento) ni el complementario de `ventanas_con_fallo`: es lo que la cuota
     #: de rango necesita nombrar exactamente cuando para la corrida.

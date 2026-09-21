@@ -43,7 +43,7 @@ BDNS ~15 requests. No linter or formatter.
 ## Architecture
 
 ```
-dominio/         errores · canonico · mascara · nif -- one definition each, stdlib only
+dominio/         errores · canonico · mascara · nif · calendario -- one definition each, stdlib only
 red/             http: Cliente, fetch + validate. Knows no source.
 fuentes/         source-specific knowledge: URLs, endpoints, response shapes (bdns · boe)
 parseo/          pure parsers: a record in, objects out, nothing opened

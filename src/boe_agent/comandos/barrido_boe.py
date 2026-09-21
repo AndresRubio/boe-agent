@@ -48,7 +48,6 @@ from boe_agent.comandos import recogida_boe
 # un tercer llamante el sitio correcto dejaría de ser el módulo donde nacieron.
 # `AGENTS.md` permite que un comando importe los auxiliares puros de otro; lo
 # que prohíbe es que alguien de debajo importe `comandos/`.
-from boe_agent.comandos.barrido import _describir, _tramos, dias_del_rango
 from boe_agent.db import documentos_integros as docs
 from boe_agent.db import observaciones_boe as obs
 from boe_agent.db.conexion import conectar
@@ -58,6 +57,7 @@ from boe_agent.db.migraciones import (
     aplicar,
     exigir_tablas,
 )
+from boe_agent.dominio.calendario import describir, dias_del_rango, tramos
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import boe
 from boe_agent.red.cliente import Cliente
@@ -240,7 +240,7 @@ def _observar_dia(
         conn.rollback()
         return ResultadoDia(
             ventana, obs.DESENLACE_FALLO, None, None, None,
-            error=_describir(exc),
+            error=describir(exc),
         )
     return _observacion_del_resultado(ventana, resultado)
 
@@ -388,7 +388,7 @@ def completitud_del_rango(
         "ventanas_incompletas": incompletos,
         "ventanas_fallidas": fallidos,
         "ventanas_sin_respaldo_en_l0": sin_respaldo,
-        "tramos_nunca_intentados": _tramos(nunca),
+        "tramos_nunca_intentados": tramos(nunca),
         "completo": not (nunca or incompletos or fallidos or sin_respaldo),
     }
 

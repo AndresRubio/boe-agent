@@ -37,7 +37,7 @@ Spec: `docs/superpowers/specs/ingestion/09-orquestacion.md`.
 
 import sys
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import date
 from typing import NamedTuple
 
 import httpx
@@ -52,6 +52,7 @@ from boe_agent.db.migraciones import (
     aplicar,
     exigir_tablas,
 )
+from boe_agent.dominio.calendario import describir, dias_del_rango, tramos
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
 from boe_agent.red.cliente import Cliente, RespuestaInvalida
@@ -110,26 +111,6 @@ class ResultadoDia(NamedTuple):
     error_accion: str | None = None
 
 
-def dias_del_rango(desde: date, hasta: date) -> list[date]:
-    """Los días de `[desde, hasta]`, los dos extremos incluidos.
-
-    Lanza si el rango va al revés, en vez de devolver una lista vacía.
-    No sale a la red.
-
-    Por qué: aritmética de `date`, nunca de cadenas, porque la fuente no avisa
-    cuando una fecha sale mal -- `32/13/2025` no da error, rueda el
-    desbordamiento y contesta 200 con registros de otro día. Y un rango de cero
-    días informaría "0 días, 0 fallos": un parte de salud sobre un rango que
-    nadie ha mirado."""
-    if hasta < desde:
-        raise ValueError(
-            f"el rango va al revés: desde={desde.isoformat()} es posterior "
-            f"a hasta={hasta.isoformat()}; un barrido de cero días "
-            f"informaría de que todo está en orden sin haber mirado nada"
-        )
-    return [desde + timedelta(days=n) for n in range((hasta - desde).days + 1)]
-
-
 def _sondear(cliente: Cliente, dia: date) -> int:
     """El conteo que la fuente declara para `dia`.
 
@@ -175,13 +156,6 @@ def _hay_observaciones(conn: psycopg.Connection, *, ventana: str) -> bool:
     )
 
 
-def _describir(exc: BaseException) -> str:
-    """El texto que va al libro. Lleva el tipo además del mensaje: los
-    mensajes de esta base de código son explícitos, pero `ConnectError('')`
-    existe y una fila que solo diga `''` no sirve para decidir nada."""
-    return f"{type(exc).__name__}: {exc}"
-
-
 def _barrer_dia(
     conn: psycopg.Connection, cliente: Cliente, dia: date, *, page_size: int
 ) -> ResultadoDia:
@@ -225,14 +199,14 @@ def _barrer_dia(
         # es una decisión de un barrido automático.
         if _hay_observaciones(conn, ventana=ventana):
             return ResultadoDia(
-                ventana, conteos.ACCION_FALLO, None, error=_describir(exc)
+                ventana, conteos.ACCION_FALLO, None, error=describir(exc)
             )
-        return ResultadoDia(ventana, conteos.ACCION_VACIA, None, error=_describir(exc))
+        return ResultadoDia(ventana, conteos.ACCION_VACIA, None, error=describir(exc))
     except _FALLOS_DE_UN_DIA as exc:
         # Aquí no hace falta la cláusula de `_BUGS_QUE_NO_SE_ANOTAN`: la sonda
         # es una petición HTTP y una comparación, no toca ni el filtro de
         # alcance ni la base, así que no puede lanzar ninguno de los dos.
-        return ResultadoDia(ventana, conteos.ACCION_FALLO, None, error=_describir(exc))
+        return ResultadoDia(ventana, conteos.ACCION_FALLO, None, error=describir(exc))
 
     try:
         return _resolver_dia(conn, cliente, dia, declarado, page_size=page_size)
@@ -251,7 +225,7 @@ def _barrer_dia(
             ventana,
             conteos.ACCION_FALLO,
             declarado,
-            error_accion=_describir(exc),
+            error_accion=describir(exc),
         )
 
 
@@ -307,26 +281,6 @@ _ACCIONES_QUE_AFIRMAN_COBERTURA = frozenset(
 #: pasar en verde la base recién migrada para estallar luego sobre la que tiene
 #: datos. Derivadas de quien es dueño de cada tabla, no escritas a mano.
 TABLAS_DE_COMPLETITUD = (conteos.TABLA, paginas_redactadas.TABLA)
-
-
-def _tramos(ventanas: list[str]) -> list[tuple[str, str]]:
-    """Agrupa una lista **ordenada** de días ISO en tramos contiguos.
-
-    No sale a la red.
-
-    Por qué: a 365 días una lista suelta de 200 fechas es ilegible y una
-    truncada es una mentira; el tramo es la lista entera comprimida a lo que un
-    operador vuelve a pasarle al barrido tal cual. La contigüidad se decide por
-    aritmética de `date`: el 31 de enero y el 1 de febrero son contiguos y sus
-    dos cadenas no se parecen en nada."""
-    tramos: list[tuple[str, str]] = []
-    for ventana in ventanas:
-        actual = date.fromisoformat(ventana)
-        if tramos and date.fromisoformat(tramos[-1][1]) + timedelta(days=1) == actual:
-            tramos[-1] = (tramos[-1][0], ventana)
-        else:
-            tramos.append((ventana, ventana))
-    return tramos
 
 
 def completitud_del_rango(
@@ -412,7 +366,7 @@ def completitud_del_rango(
         "sin_respaldo_en_l0": len(sin_respaldo),
         "ventanas_fallidas": fallidas,
         "ventanas_sin_respaldo_en_l0": sin_respaldo,
-        "tramos_nunca_intentados": _tramos(nunca),
+        "tramos_nunca_intentados": tramos(nunca),
         "completo": not (nunca or fallidas or sin_respaldo),
     }
 

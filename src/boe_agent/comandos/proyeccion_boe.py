@@ -22,13 +22,14 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import date
 from typing import NamedTuple
 
 from boe_agent.db import contratos as db_contratos
 from boe_agent.db import documentos_integros as docs
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from boe_agent.dominio.calendario import dias_del_rango
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.parseo import anuncios
 from boe_agent.parseo.concesiones import PersonaFisicaEnL1
@@ -458,22 +459,6 @@ def _frase_de_reanudacion(
     )
 
 
-def _dias_del_rango(desde: date, hasta: date) -> list[date]:
-    """Los días de `[desde, hasta]`, los dos extremos incluidos. Un rango al
-    revés lanza `ValueError`.
-
-    Por qué: aritmética de `date`/`timedelta`, nunca de cadenas; y un rango al
-    revés que devolviera cero días informaría de que todo está en orden sin
-    haber mirado nada."""
-    if hasta < desde:
-        raise ValueError(
-            f"el rango va al revés: desde={desde.isoformat()} es posterior "
-            f"a hasta={hasta.isoformat()}; una proyección de cero ventanas "
-            f"informaría de que todo está en orden sin haber mirado nada"
-        )
-    return [desde + timedelta(days=n) for n in range((hasta - desde).days + 1)]
-
-
 _RESUMEN_CERO: dict = {
     "ventanas": 0,
     "documentos": 0,
@@ -529,7 +514,7 @@ def proyectar(
     ventanas da veredicto distinto según el orden."""
     resumen = dict(_RESUMEN_CERO)
     resumen["ventanas_con_fallo"] = []
-    dias = _dias_del_rango(desde, hasta)
+    dias = dias_del_rango(desde, hasta)
     #: Las ventanas que se han **proyectado**, en orden. No es `resumen["ventanas"]`
     #: (un recuento) ni el complementario de `ventanas_con_fallo`: es lo que las dos
     #: guardas necesitan nombrar exactamente cuando paran la corrida.
@@ -739,7 +724,7 @@ def _ventanas_proyectadas(desde: date, hasta: date, resumen: dict) -> list[str]:
     parte que se imprime, y una lista de 31 fechas dentro de él no aporta nada
     que `ventanas_con_fallo` no diga ya."""
     con_fallo = set(resumen["ventanas_con_fallo"])
-    return [d.isoformat() for d in _dias_del_rango(desde, hasta) if d.isoformat() not in con_fallo]
+    return [d.isoformat() for d in dias_del_rango(desde, hasta) if d.isoformat() not in con_fallo]
 
 
 def _main() -> None:

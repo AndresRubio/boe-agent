@@ -794,7 +794,7 @@ DIAS_DE_2025 = 365
 
 
 def _dias(desde: date, hasta: date) -> list[str]:
-    return [d.isoformat() for d in proyeccion_boe._dias_del_rango(desde, hasta)]
+    return [d.isoformat() for d in proyeccion_boe.dias_del_rango(desde, hasta)]
 
 
 class TestUnaVentanaFallidaNoSePliegaComoCero:
