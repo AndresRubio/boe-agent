@@ -109,6 +109,11 @@ CAMPOS_DE_L1 = (
     "adjudicatario_raw",
     "nif_adjudicatario",
     "importe_adjudicacion",
+    "nif_organo",
+    "organo_raw",
+    "nuts_organo",
+    "departamento_codigo",
+    "departamento_raw",
     "fila_hash",
 )
 
@@ -138,7 +143,7 @@ class TestL1NoLlevaNadaDeLaPuja:
         # al salir `ofertas_recibidas`, porque los mismos bytes pasaron a dar
         # otro `fila_hash`; sin fijarlo, el siguiente cambio de lo que este
         # módulo produce podría olvidarse sin que nada lo dijera.
-        assert anuncios.PARSER_VERSION == "anuncios_l1/2"
+        assert anuncios.PARSER_VERSION == "anuncios_l1/3"
 
     def test_el_importe_guardado_es_el_de_la_adjudicacion_y_no_el_menor(self):
         # 9001: seleccionada 627.792,00, mayor 32,45, menor 20,00. Si el parser
@@ -211,3 +216,109 @@ class TestNoInventaNada:
     def test_cada_contrato_lleva_su_documento(self):
         salida = parsear(_anuncio("BOE-B-2025-8986"), "BOE-B-2025-8986")
         assert {c.documento_id for c in salida} == {"BOE-B-2025-8986"}
+
+
+class TestElCompradorSaleDelAnuncio:
+    """El comprador está en dos sitios del XML, y ninguno es el texto libre:
+    el bloque `1. Poder adjudicador` y el `<departamento codigo>` de los
+    metadatos. Los valores de cada test salen del fichero que nombra."""
+
+    def test_el_nif_del_organo_sale_del_bloque_1_2(self):
+        # BOE-B-2025-8960: `1.2) Número de identificación fiscal: S2826007C.`
+        salida = parsear(_anuncio("BOE-B-2025-8960"), "BOE-B-2025-8960")
+        assert [c.nif_organo for c in salida] == ["S2826007C"]
+        # El NIF del comprador no es el del adjudicatario.
+        assert salida[0].nif_organo != salida[0].nif_adjudicatario
+
+    def test_el_nombre_y_el_nuts_salen_del_mismo_bloque(self):
+        # BOE-B-2025-8960: `1.1) Nombre` y `1.8) Código NUTS` -> ES300.
+        salida = parsear(_anuncio("BOE-B-2025-8960"), "BOE-B-2025-8960")
+        assert salida[0].organo_raw == (
+            "Dirección Adjunta de Medios Personales y Materiales de la "
+            "Abogacía General del Estado"
+        )
+        assert salida[0].nuts_organo == "ES300"
+        # No se cuela la dirección ni el teléfono del mismo bloque.
+        assert salida[0].organo_raw != "Marqués de la Ensenada 8"
+
+    def test_el_departamento_sale_de_los_metadatos_no_del_texto(self):
+        # BOE-B-2025-8960: `<departamento codigo="9585">`. Es el único sitio
+        # donde está: el bloque `1.` no trae ningún departamento.
+        salida = parsear(_anuncio("BOE-B-2025-8960"), "BOE-B-2025-8960")
+        assert salida[0].departamento_codigo == "9585"
+        assert salida[0].departamento_raw == (
+            "Ministerio de la Presidencia, Justicia y Relaciones con las Cortes"
+        )
+        # Y no es el NIF ni el nombre del órgano, que es el error fácil.
+        assert salida[0].departamento_raw != salida[0].organo_raw
+
+    def test_la_etiqueta_manda_aunque_la_raiz_cambie(self):
+        # La raíz del bloque es `1` en los 43 que lo traen, así que sobre esta
+        # fixtura un lector anclado en el número acierta por casualidad. Se
+        # renumera el bloque para que la regla del módulo --etiqueta, nunca
+        # número-- quede comprobada y no supuesta.
+        texto = _anuncio("BOE-B-2025-8960").replace(
+            "<dt>1. Poder adjudicador: </dt>", "<dt>7. Poder adjudicador: </dt>"
+        )
+        salida = parsear(texto, "BOE-B-2025-8960")
+        assert [c.nif_organo for c in salida] == ["S2826007C"]
+
+    def test_un_anuncio_sin_bloque_de_poder_adjudicador_no_es_una_cuarentena(self):
+        # 4 de los 47 no traen el bloque --29615, 8980, 8984 y 9002-- y
+        # ninguno de los 4 es una formalización, así que el caso se comprueba
+        # además quitándoselo a una que sí lo es. Un comprador ausente es un
+        # `None`, no un error.
+        sin_bloque = [
+            i
+            for i, t in _todas()
+            if not re.search(r"<dt>\s*\d+\.\s*Poder adjudicador", t)
+        ]
+        assert sorted(sin_bloque) == [
+            "BOE-B-2025-29615",
+            "BOE-B-2025-8980",
+            "BOE-B-2025-8984",
+            "BOE-B-2025-9002",
+        ]
+        for identificador in sin_bloque:
+            with pytest.raises(NoEsUnaFormalizacion):
+                parsear(_anuncio(identificador), identificador)
+
+        texto = _anuncio("BOE-B-2025-8960").replace("Poder adjudicador", "Quien compra")
+        salida = parsear(texto, "BOE-B-2025-8960")
+        assert isinstance(salida, list), salida
+        assert salida[0].nif_organo is None
+        assert salida[0].organo_raw is None
+        assert salida[0].nuts_organo is None
+        # Ausencia no es cadena vacía: `0013` rechaza `''`.
+        assert salida[0].nif_organo != ""
+        assert salida[0].organo_raw != ""
+        assert salida[0].nuts_organo != ""
+        # Y el departamento, que vive fuera del bloque, sigue ahí.
+        assert salida[0].departamento_codigo == "9585"
+
+    def test_el_punto_final_no_entra_en_el_nif(self):
+        # La fuente escribe `S2826007C.`; `0009` y `0013` no admiten el punto.
+        salida = parsear(_anuncio("BOE-B-2025-8960"), "BOE-B-2025-8960")
+        assert salida[0].nif_organo == "S2826007C"
+        assert salida[0].nif_organo != "S2826007C."
+        assert salida[0].nuts_organo != "ES300."
+
+    def test_el_espacio_final_de_un_nombre_se_conserva(self):
+        # BOE-B-2025-8996 publica `… Servicios Sociales .`: el punto se va, el
+        # espacio no. `organo_raw` es lo que la fuente publicó
+        # (`05-scope-rules.md`), y esa fixtura es una licitación, así que el
+        # caso sólo se ve llamando al lector del bloque.
+        _, nombre, _, _, _ = anuncios._poder_adjudicador(_anuncio("BOE-B-2025-8996"))
+        assert nombre == (
+            "Subdirección General de Análisis Presupuestario y Gestión "
+            "Financiera del Instituto de Mayores y Servicios Sociales "
+        )
+        assert nombre != nombre.strip()
+
+
+class TestLaVersionDelParserSeMueveCuandoLoQueProduceCambia:
+    def test_la_version_no_es_la_anterior(self):
+        # Cinco campos más en la tupla hasheada: los mismos bytes dan otro
+        # `fila_hash`, y sin mover la versión un reproceso sería
+        # indistinguible de una reobservación.
+        assert anuncios.PARSER_VERSION != "anuncios_l1/2"

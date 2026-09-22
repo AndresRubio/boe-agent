@@ -366,6 +366,11 @@ must print nothing new.
 
 1. Anchor `_bloque` on the root `1` instead of the label `Poder adjudicador` → the
    departamento test still passes, the buyer tests must fail on at least one fixture.
+   **Medido 2026-09-22: falso sobre esta fixtura.** La raíz es `1` en los 43 anuncios que
+   traen el bloque, y los 4 que no lo traen no tienen ningún `<dt>1.`, así que un lector
+   anclado en el número acierta en los 47. La mutación se hizo morder añadiendo
+   `test_la_etiqueta_manda_aunque_la_raiz_cambie`, que renumera el bloque a `7.` sobre
+   `BOE-B-2025-8960`.
 2. Return `""` instead of `None` for an absent buyer → the no-block test must fail.
 3. Drop the `.rstrip(".")` → the punctuation test must fail.
 4. Leave `PARSER_VERSION` at `anuncios_l1/2` → the version test must fail. **This one is

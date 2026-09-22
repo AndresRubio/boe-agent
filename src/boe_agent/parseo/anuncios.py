@@ -32,7 +32,7 @@ from boe_agent.dominio.errores import ErrorIngesta
 #: Versiona lo que produce este módulo a partir de bytes idénticos: sube
 #: cuando cambia el cálculo de `fila_hash`, para que una fila reprocesada
 #: con el mismo contenido no se lea como "modificada" sin motivo.
-PARSER_VERSION = "anuncios_l1/2"
+PARSER_VERSION = "anuncios_l1/3"
 
 #: La modalidad que adjudica. `Licitación` convoca y `Otros` es otra cosa.
 MODALIDAD_ADJUDICA = "Formalización contrato"
@@ -43,6 +43,14 @@ ETIQUETA_VALORES = "Valor de las ofertas"
 
 #: El campo del bloque de valores que **sí** es un importe de contrato.
 CAMPO_IMPORTE = "seleccionada"
+
+#: El comprador: la etiqueta de su bloque y los dos campos suyos que se
+#: reconocen por nombre. El NIF se reconoce como el del adjudicatario, por
+#: «identificación» y «fiscal», porque la fuente escribe esa etiqueta igual
+#: en los dos bloques.
+ETIQUETA_PODER_ADJUDICADOR = "Poder adjudicador"
+CAMPO_NOMBRE = "Nombre"
+CAMPO_NUTS = "NUTS"
 
 
 class NoEsUnaFormalizacion(ErrorIngesta):
@@ -78,11 +86,17 @@ class Contrato(NamedTuple):
     adjudicatario_raw: str
     nif_adjudicatario: str | None
     importe_adjudicacion: Decimal
+    nif_organo: str | None
+    organo_raw: str | None
+    nuts_organo: str | None
+    departamento_codigo: str | None
+    departamento_raw: str | None
     fila_hash: str
 
 
 _PAR = re.compile(r"<dt>\s*([\d.]+)\)?\s*([^<]*?):?\s*</dt>\s*<dd>([^<]*)</dd>")
 _IMPORTE = re.compile(r"([\d.]*\d,\d{2})\s*euros")
+_DEPARTAMENTO = re.compile(r'<departamento\s+codigo="([^"]*)"\s*>([^<]*)</departamento>')
 
 
 def _bloque(texto: str, etiqueta: str) -> tuple[str, str] | None:
@@ -101,6 +115,39 @@ def _bloque(texto: str, etiqueta: str) -> tuple[str, str] | None:
         if profundidad == 0:
             return m.group(1), texto[m.end() : m.end() + cierre.start()]
     return m.group(1), texto[m.end() :]
+
+
+def _poder_adjudicador(
+    texto: str,
+) -> tuple[str | None, str | None, str | None, str | None, str | None]:
+    """El comprador: `(nif, nombre, nuts, departamento_codigo, departamento)`.
+
+    Cada nivel que la fuente no publicó vale `None`, nunca `""`, y un anuncio
+    sin bloque devuelve los cinco a `None`: la ausencia de comprador es un
+    dato legítimo, no un defecto. El punto final que la fuente escribe en cada
+    `<dd>` no entra en el valor; el espacio final de un nombre sí, porque
+    `organo_raw` es lo que se publicó.
+
+    Por qué: el bloque se busca por su etiqueta y no por su raíz numérica,
+    como el de adjudicatarios, porque la raíz varía entre plantillas. El
+    departamento se lee de los metadatos porque es el único sitio donde
+    está: el bloque del texto no lo trae.
+    """
+    nif = nombre = nuts = None
+    bloque = _bloque(texto, ETIQUETA_PODER_ADJUDICADOR)
+    if bloque is not None:
+        for par in _PAR.finditer(bloque[1]):
+            etiqueta, valor = par.group(2).strip(), par.group(3)
+            if etiqueta == CAMPO_NOMBRE:
+                nombre = valor.rstrip(".") or None
+            elif CAMPO_NUTS in etiqueta:
+                nuts = valor.strip().rstrip(".") or None
+            elif "identificaci" in etiqueta.lower() and "fiscal" in etiqueta.lower():
+                nif = valor.strip().rstrip(".") or None
+    m = _DEPARTAMENTO.search(texto)
+    if m is None:
+        return nif, nombre, nuts, None, None
+    return nif, nombre, nuts, m.group(1).strip() or None, m.group(2) or None
 
 
 def _lote_de(clave: str) -> str | None:
@@ -201,6 +248,8 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
         if cantidad is not None:
             importes[_lote_de(par.group(1))] = cantidad
 
+    comprador = _poder_adjudicador(texto)
+
     contratos = []
     for lote, nombre, nif in sorted(nombres.values(), key=lambda v: (v[0] or "", v[1])):
         importe = importes.get(lote)
@@ -211,6 +260,6 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
                 f"el lote {lote!r} no trae un valor {CAMPO_IMPORTE!r}",
                 {"adjudicatarios": len(nombres), "importes": len(importes)},
             )
-        campos = (documento_id, lote, nombre, nif, importe)
+        campos = (documento_id, lote, nombre, nif, importe, *comprador)
         contratos.append(Contrato(*campos, _fila_hash(campos)))
     return contratos
