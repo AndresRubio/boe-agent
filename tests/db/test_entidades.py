@@ -61,6 +61,7 @@ from tests.apoyo.escaner_red import nombres_de_red_importados
 from boe_agent.db import entidades
 from boe_agent.comandos import entidades as comando_entidades
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from boe_agent.dominio import tipo_entidad as dominio_tipo_entidad
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.parseo.concesiones import (
     PARSER_VERSION,
@@ -2739,3 +2740,227 @@ class TestElEslabonDelMedioDelNif:
             )
         )
         assert sin_forma == []
+
+
+# --- tipo_entidad (unidad P1) -------------------------------------------------
+#
+# Spec: `docs/superpowers/specs/2026-09-22-unidad-p1-tipo-entidad-design.md`
+# §3.4 y §5 (P1-C5, P1-C6). Los dos NIF sembrados son sintéticos y
+# declarados: `B00000077` (prefijo de sociedad limitada -> `empresa`) y
+# `N0085425G` (entidad extranjera, sin fila de prefijo -> `sin_clasificar`).
+
+_NIF_B = "B00000077"
+_NIF_N = "N0085425G"
+_NIF_HUERFANO = "B00000099"
+
+
+def _con_un_b_y_un_n(conn):
+    base = _concesiones(F_UTE)[0]
+    _sembrar(
+        conn,
+        [
+            _fila(
+                base, 77, nif_beneficiario=_NIF_B,
+                beneficiario_raw=f"{_NIF_B} SOCIEDAD DE PRUEBA SL (SINTETICA)",
+                id_persona=base.id_persona + 77_000_000,
+                ayuda_equivalente=Decimal("1000.00"),
+            ),
+            _fila(
+                base, 78, nif_beneficiario=_NIF_N,
+                beneficiario_raw=f"{_NIF_N} ENTIDAD EXTRANJERA DE PRUEBA (SINTETICA)",
+                id_persona=base.id_persona + 78_000_000,
+                ayuda_equivalente=Decimal("250.50"),
+            ),
+        ],
+    )
+    return conn
+
+
+def _tipo(conn, nif: str) -> str | None:
+    with conn.cursor() as cur:
+        cur.execute("SELECT tipo_entidad FROM entidad WHERE nif = %s", (nif,))
+        fila = cur.fetchone()
+    return None if fila is None else fila[0]
+
+
+def _pareja_de_dinero_independiente(conn) -> tuple[Decimal, Decimal]:
+    """La definición del diseño §3.3, escrita aquí a mano: INNER JOIN."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT coalesce(sum(c.ayuda_equivalente) FILTER "
+            "         (WHERE e.tipo_entidad = 'sin_clasificar'), 0), "
+            "       coalesce(sum(c.ayuda_equivalente), 0) "
+            "  FROM concesion c JOIN entidad e ON e.nif = c.nif_beneficiario "
+            " WHERE c.valid_to IS NULL"
+        )
+        return cur.fetchone()
+
+
+class TestTipoEntidadSeEscribe:
+    """P1-C5: toda fila sale con un tipo del conjunto cerrado, y la lista
+    curada gana al prefijo."""
+
+    def test_cruz_roja_es_sin_animo_lucro(self, cruz_roja):
+        entidades.proyectar_entidades(cruz_roja)
+        assert _tipo(cruz_roja, "Q2866001G") == "sin_animo_lucro"
+
+    def test_ninguna_fila_nula_y_todas_en_el_conjunto(self, cruz_roja):
+        _con_un_b_y_un_n(cruz_roja)
+        entidades.proyectar_entidades(cruz_roja)
+        with cruz_roja.cursor() as cur:
+            cur.execute("SELECT count(*) FROM entidad WHERE tipo_entidad IS NULL")
+            assert cur.fetchone()[0] == 0
+            cur.execute("SELECT DISTINCT tipo_entidad FROM entidad")
+            tipos = {f[0] for f in cur.fetchall()}
+        assert tipos <= dominio_tipo_entidad.TIPOS
+
+    def test_el_prefijo_b_es_empresa_y_el_n_sin_clasificar(self, conn):
+        _con_un_b_y_un_n(conn)
+        entidades.proyectar_entidades(conn)
+        assert _tipo(conn, _NIF_B) == "empresa"
+        assert _tipo(conn, _NIF_B) != "sin_clasificar"
+        assert _tipo(conn, _NIF_N) == "sin_clasificar"
+        assert _tipo(conn, _NIF_N) != "empresa"
+
+
+class TestUnCambioDelMapaEsUnaPasadaYNoUnaReingesta:
+    """P1-C5, la mutación de la fila: cambiar el CSV y volver a proyectar
+    mueve la fila por el `DO UPDATE`, sin tocar `concesion`."""
+
+    def test_la_segunda_pasada_mueve_la_fila(self, cruz_roja, monkeypatch, tmp_path):
+        entidades.proyectar_entidades(cruz_roja)
+        assert _tipo(cruz_roja, "Q2866001G") == "sin_animo_lucro"
+        with cruz_roja.cursor() as cur:
+            cur.execute(
+                "SELECT count(*), max(version_id), max(ingested_at) "
+                "FROM concesion WHERE valid_to IS NULL"
+            )
+            concesion_antes = cur.fetchone()
+
+        otro = tmp_path / "excepciones.csv"
+        otro.write_text(
+            "nif,nombre_observado,tipo,nota\n"
+            "Q2866001G,CRUZ ROJA ESPAÑOLA,otros,prueba\n",
+            encoding="utf-8",
+        )
+        real = dominio_tipo_entidad.tipo_de
+        monkeypatch.setattr(
+            entidades,
+            "tipo_de",
+            lambda nif: dominio_tipo_entidad.cargar_excepciones(ruta=otro).get(
+                nif, real(nif)
+            ),
+        )
+        entidades.proyectar_entidades(cruz_roja)
+
+        assert _tipo(cruz_roja, "Q2866001G") == "otros"
+        assert _tipo(cruz_roja, "Q2866001G") != "sin_animo_lucro"
+        with cruz_roja.cursor() as cur:
+            cur.execute(
+                "SELECT count(*), max(version_id), max(ingested_at) "
+                "FROM concesion WHERE valid_to IS NULL"
+            )
+            assert cur.fetchone() == concesion_antes
+
+
+class TestCuotaDeSinClasificar:
+    """P1-C6: las dos cuotas nuevas son pares contados con su población, y
+    el par del dinero es el mismo que sirve `v_cobertura`."""
+
+    def test_la_cuota_de_entidades_iguala_un_select_independiente(self, dia_sin_nif):
+        _con_un_b_y_un_n(dia_sin_nif)
+        resultado = entidades.proyectar_entidades(dia_sin_nif)
+        with dia_sin_nif.cursor() as cur:
+            cur.execute(
+                "SELECT count(*) FILTER (WHERE tipo_entidad = 'sin_clasificar'), "
+                "       count(*) FROM entidad WHERE nif IS NOT NULL"
+            )
+            esperado = cur.fetchone()
+            cur.execute("SELECT count(*) FROM entidad")
+            (todas,) = cur.fetchone()
+        cuota = resultado.cuota_sin_clasificar
+        assert (cuota.numerador, cuota.denominador) == esperado
+        assert cuota.numerador >= 1
+        # La población con NIF no es la de todas: el día tiene entidades sin NIF.
+        assert cuota.denominador != todas
+        assert cuota.poblacion == entidades.POBLACION_ENTIDADES_CON_NIF
+        assert "con NIF" in cuota.poblacion
+        assert cuota.poblacion != entidades.POBLACION_ENTIDADES
+        assert entidades.cuota_de_sin_clasificar(dia_sin_nif) == cuota
+
+    def test_la_cuota_de_dinero_iguala_un_select_independiente(self, dia_sin_nif):
+        _con_un_b_y_un_n(dia_sin_nif)
+        resultado = entidades.proyectar_entidades(dia_sin_nif)
+        cuota = resultado.cuota_dinero_sin_clasificar
+        assert (cuota.numerador, cuota.denominador) == _pareja_de_dinero_independiente(
+            dia_sin_nif
+        )
+        assert cuota.numerador >= Decimal("250.50")
+        assert isinstance(cuota.numerador, Decimal)
+        assert cuota.poblacion == (
+            "euros de ayuda_equivalente vigentes con fila en entidad"
+        )
+        assert entidades.POBLACION_DINERO_CON_ENTIDAD == cuota.poblacion
+        assert "ayuda_equivalente" in cuota.poblacion
+        assert "importe" not in cuota.poblacion
+        assert entidades.cuota_de_dinero_sin_clasificar(dia_sin_nif) == cuota
+
+    def test_las_dos_definiciones_coinciden_con_un_huerfano(self, conn):
+        """El huérfano -- una concesión vigente cuyo NIF la dimensión aún no
+        conoce -- se siembra DESPUÉS de proyectar: la proyección crea una
+        fila para todo NIF que ve. Sin él, un `LEFT JOIN` daría lo mismo."""
+        _con_un_b_y_un_n(conn)
+        entidades.proyectar_entidades(conn)
+        base = _concesiones(F_UTE)[0]
+        _sembrar(
+            conn,
+            [
+                _fila(
+                    base, 99, nif_beneficiario=_NIF_HUERFANO,
+                    beneficiario_raw=f"{_NIF_HUERFANO} HUERFANA DE PRUEBA (SINTETICA)",
+                    id_persona=base.id_persona + 99_000_000,
+                    ayuda_equivalente=Decimal("777.00"),
+                )
+            ],
+        )
+        assert _tipo(conn, _NIF_HUERFANO) is None
+        cuota = entidades.cuota_de_dinero_sin_clasificar(conn)
+        independiente = _pareja_de_dinero_independiente(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT numerador, denominador, poblacion FROM v_cobertura "
+                "WHERE figura = 'dinero de beneficiario sin tipo'"
+            )
+            vista = cur.fetchone()
+        assert (cuota.numerador, cuota.denominador) == independiente
+        assert (vista[0], vista[1]) == (cuota.numerador, cuota.denominador)
+        assert vista[2] == cuota.poblacion
+
+
+class TestLaFraseDeSinTipo:
+    """P1-C6, lo que lee el operador: `n/d = %  [población]`, con la
+    población de las entidades con NIF y nunca la de todas."""
+
+    def test_informar_imprime_las_dos_lineas(self, dia_sin_nif, capsys):
+        _con_un_b_y_un_n(dia_sin_nif)
+        resultado = entidades.proyectar_entidades(dia_sin_nif)
+        capsys.readouterr()
+        comando_entidades._informar(resultado)
+        salida = capsys.readouterr().out
+        cuota = resultado.cuota_sin_clasificar
+        prefijo = f"  sin tipo de entidad: {cuota.numerador}/{cuota.denominador} = "
+        lineas = [l for l in salida.splitlines() if l.startswith(prefijo)]
+        assert len(lineas) == 1, salida
+        assert lineas[0].endswith(f"[{entidades.POBLACION_ENTIDADES_CON_NIF}]"), lineas
+        assert f"[{entidades.POBLACION_ENTIDADES}]" not in lineas[0]
+        assert "  dinero sin tipo de entidad: " in salida
+        dinero = resultado.cuota_dinero_sin_clasificar
+        assert (
+            f"  dinero sin tipo de entidad: {dinero.numerador}/{dinero.denominador} = "
+            in salida
+        )
+        # La cifra sobre la población equivocada no aparece en ninguna línea.
+        with dia_sin_nif.cursor() as cur:
+            cur.execute("SELECT count(*) FROM entidad")
+            (todas,) = cur.fetchone()
+        assert f"sin tipo de entidad: {cuota.numerador}/{todas} = " not in salida

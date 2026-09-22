@@ -30,6 +30,7 @@ import psycopg
 from psycopg import sql
 
 from boe_agent.dominio.errores import ErrorIngesta
+from boe_agent.dominio.tipo_entidad import SIN_CLASIFICAR, tipo_de
 
 #: El libro del que salen las grafías que proyecta este módulo. `entidad` no
 #: lleva fuente a propósito (una entidad puede verse en los dos libros y es lo
@@ -81,6 +82,7 @@ POBLACION_ENTIDADES = "filas de la dimensión entidad (todas las procedencias)"
 POBLACION_ENTIDADES_CON_NIF = (
     "entidades de la dimensión con NIF (entidad WHERE nif IS NOT NULL)"
 )
+POBLACION_DINERO_CON_ENTIDAD = "euros de ayuda_equivalente vigentes con fila en entidad"
 POBLACION_RECUENTOS = (
     "recuentos vigentes que la dimensión sostenía antes de esta pasada "
     "(suma de entidad_nombre.veces > 0 de este libro)"
@@ -239,10 +241,10 @@ class Cuota(NamedTuple):
 
 
 class ResultadoEntidades(NamedTuple):
-    """El reparto de una proyección, con las seis cuotas que publica:
+    """El reparto de una proyección, con las ocho cuotas que publica:
     `peor_hundimiento`, `cuota_recuentos_conservados`, `cuota_no_atribuidos`,
-    `cuota_dinero_no_atribuido`, `cuota_nif_sin_forma_juridica` y
-    `cuota_utes`.
+    `cuota_dinero_no_atribuido`, `cuota_nif_sin_forma_juridica`,
+    `cuota_utes`, `cuota_sin_clasificar` y `cuota_dinero_sin_clasificar`.
 
     `concesiones_vigentes` es el denominador de todo lo demás y por eso viaja
     aquí: un reparto sin él no permite comprobar que la suma cuadra."""
@@ -264,6 +266,8 @@ class ResultadoEntidades(NamedTuple):
     cuota_dinero_no_atribuido: Cuota
     cuota_nif_sin_forma_juridica: Cuota
     cuota_utes: Cuota
+    cuota_sin_clasificar: Cuota
+    cuota_dinero_sin_clasificar: Cuota
 
 
 class _Entidad:
@@ -784,17 +788,22 @@ def _upsert_entidades(conn: psycopg.Connection, entidades: dict[str, _Entidad]) 
     specification"*.
 
     `clave`, `forma_juridica` y `es_ute` no se nombran: son generadas, y no
-    hay ningún valor que quien inserta pueda escribir mal."""
+    hay ningún valor que quien inserta pueda escribir mal.
+    `tipo_entidad` sí se escribe, aquí y en el `DO UPDATE`: depende de dos
+    CSV publicados que una columna generada no ve (`0016`, apartado (a)), y
+    se mueve en cada pasada para que cambiar el mapeo sea re-proyectar."""
     with conn.cursor() as cur:
         cur.executemany(
             sql.SQL(
                 "INSERT INTO {t} "
-                "  (nif, id_persona, nombre_preferido, nombre_preferido_fuente) "
-                "VALUES (%(nif)s, %(id_persona)s, %(nombre)s, %(fuente)s) "
+                "  (nif, id_persona, nombre_preferido, nombre_preferido_fuente, "
+                "   tipo_entidad) "
+                "VALUES (%(nif)s, %(id_persona)s, %(nombre)s, %(fuente)s, %(tipo)s) "
                 "ON CONFLICT (clave) DO UPDATE SET "
                 "  id_persona = EXCLUDED.id_persona, "
                 "  nombre_preferido = EXCLUDED.nombre_preferido, "
                 "  nombre_preferido_fuente = EXCLUDED.nombre_preferido_fuente, "
+                "  tipo_entidad = EXCLUDED.tipo_entidad, "
                 # La marca de frescura se mueve también cuando los valores
                 # no cambian: la pregunta que contesta es "¿de cuándo es
                 # este resumen?", no "¿cuándo cambió". Ver `0008`.
@@ -806,6 +815,7 @@ def _upsert_entidades(conn: psycopg.Connection, entidades: dict[str, _Entidad]) 
                     "id_persona": e.id_persona,
                     "nombre": e.nombre_preferido,
                     "fuente": FUENTE,
+                    "tipo": tipo_de(e.nif),
                 }
                 for e in entidades.values()
             ],
@@ -969,6 +979,57 @@ def cuota_de_utes(conn: psycopg.Connection) -> Cuota:
     return Cuota(numerador, denominador, POBLACION_ENTIDADES_CON_NIF)
 
 
+def cuota_de_sin_clasificar(conn: psycopg.Connection) -> Cuota:
+    """Las entidades con `tipo_entidad = SIN_CLASIFICAR`, sobre las entidades
+    **con NIF**.
+
+    Transacción: del llamante; no escribe nada. No sale a la red.
+
+    Por qué sobre las que tienen NIF: una entidad de procedencia `id_persona`
+    no tiene prefijo que mirar, y meterla abajo diluiría la cifra con filas
+    que ningún mapeo podría clasificar nunca (diseño P1, §3.3)."""
+    with conn.cursor() as cur:
+        cur.execute(
+            sql.SQL(
+                "SELECT count(*) FILTER (WHERE tipo_entidad = %s), count(*) "
+                "FROM {t} WHERE nif IS NOT NULL"
+            ).format(t=sql.Identifier(_TABLA_ENTIDAD)),
+            (SIN_CLASIFICAR,),
+        )
+        numerador, denominador = cur.fetchone()
+    return Cuota(numerador, denominador, POBLACION_ENTIDADES_CON_NIF)
+
+
+def cuota_de_dinero_sin_clasificar(conn: psycopg.Connection) -> Cuota:
+    """El `ayuda_equivalente` vigente cuya entidad es `SIN_CLASIFICAR`, sobre
+    el de las concesiones vigentes **con fila en `entidad`** (`INNER JOIN`
+    por `nif`). `Decimal`, nunca `float`.
+
+    Transacción: del llamante; no escribe nada. No sale a la red. Es la misma
+    consulta que la fila `dinero de beneficiario sin tipo` de `v_cobertura`
+    en `0016`, escrita dos veces porque una vista no puede llamar a Python;
+    `tests/db/test_vistas.py` y los tests de este módulo tienen que dar el
+    mismo par sobre la misma población sembrada.
+
+    Por qué `INNER`: el dinero cuyo NIF la dimensión aún no conoce no está
+    "sin clasificar" sino "no mirado"; lo cuenta su compañera en la vista."""
+    with conn.cursor() as cur:
+        cur.execute(
+            sql.SQL(
+                "SELECT coalesce(sum(c.ayuda_equivalente) FILTER "
+                "         (WHERE e.tipo_entidad = %s), 0), "
+                "       coalesce(sum(c.ayuda_equivalente), 0) "
+                "FROM {c} c JOIN {e} e ON e.nif = c.nif_beneficiario "
+                "WHERE c.valid_to IS NULL"
+            ).format(
+                c=sql.Identifier(_TABLA_CONCESION), e=sql.Identifier(_TABLA_ENTIDAD)
+            ),
+            (SIN_CLASIFICAR,),
+        )
+        numerador, denominador = cur.fetchone()
+    return Cuota(numerador, denominador, POBLACION_DINERO_CON_ENTIDAD)
+
+
 # --- la proyección ------------------------------------------------------------
 
 
@@ -1129,7 +1190,7 @@ def _claves_previas(
 
 def proyectar_entidades(conn: psycopg.Connection) -> ResultadoEntidades:
     """Recomputa la dimensión entera desde `concesion` vigente y devuelve el
-    reparto con las seis cuotas (ver `ResultadoEntidades`).
+    reparto con las ocho cuotas (ver `ResultadoEntidades`).
 
     Exige `conn.autocommit is False`. Transacción: del llamante, que también
     suelta el candado; esta función no comitea ni deshace. Las dos guardas de
@@ -1202,6 +1263,8 @@ def proyectar_entidades(conn: psycopg.Connection) -> ResultadoEntidades:
         cuota_dinero_no_atribuido=Cuota(dinero_sin_nif, dinero_total, POBLACION_DINERO),
         cuota_nif_sin_forma_juridica=cuota_de_nif_sin_forma_juridica(conn),
         cuota_utes=cuota_de_utes(conn),
+        cuota_sin_clasificar=cuota_de_sin_clasificar(conn),
+        cuota_dinero_sin_clasificar=cuota_de_dinero_sin_clasificar(conn),
     )
 
 

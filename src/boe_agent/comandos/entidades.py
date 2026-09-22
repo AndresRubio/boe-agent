@@ -19,7 +19,7 @@ from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 
 
 def _informar(resultado: ResultadoEntidades) -> None:
-    """Imprime por pantalla el reparto y las seis cuotas del resultado, cada
+    """Imprime por pantalla el reparto y las ocho cuotas del resultado, cada
     una con su denominador y el nombre de su población. No devuelve nada, no
     toca la base y no sale a la red.
 
@@ -47,6 +47,8 @@ def _informar(resultado: ResultadoEntidades) -> None:
         ("dinero no atribuido", resultado.cuota_dinero_no_atribuido),
         ("NIF sin forma jurídica", resultado.cuota_nif_sin_forma_juridica),
         ("UTEs", resultado.cuota_utes),
+        ("sin tipo de entidad", resultado.cuota_sin_clasificar),
+        ("dinero sin tipo de entidad", resultado.cuota_dinero_sin_clasificar),
     ):
         porcentaje = (
             "sin denominador" if cuota.porcentaje is None else f"{cuota.porcentaje:.3f}%"
