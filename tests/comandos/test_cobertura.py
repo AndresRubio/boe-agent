@@ -189,7 +189,7 @@ class TestLaFraseQueLeeElOperador:
         # 4/30 y 4/26 son afirmaciones distintas: la población tiene que ser
         # la de ESTA fila, no la de otra con el mismo numerador/denominador.
         assert lineas_cuarentena[0].endswith(
-            "[anuncios del BOE intentados (contratos vigentes + cuarentena abierta)]"
+            "[anuncios del BOE intentados (anuncios con contrato vigente + cuarentena abierta)]"
         ), lineas_cuarentena[0]
 
     def test_las_lineas_por_ventana_van_rotuladas_con_su_ventana(self, conn, capsys):

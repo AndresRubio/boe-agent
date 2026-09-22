@@ -4,8 +4,9 @@
 -- `v_concesion_rollup` es esa superficie para BDNS, y NO lleva `importe`.
 -- `v_adjudicacion` es la misma para BOE, y no descarta ninguna adjudicación.
 -- `v_cobertura` es la tabla de compañeras -- cuarentena, no atribuidos,
--- descartes, bandera blanda -- publicada como numerador/denominador/
--- población, nunca como porcentaje.
+-- descartes, bandera blanda, días a oscuras y los dos nulos que las otras
+-- dos vistas sirven -- publicada como numerador/denominador/población,
+-- nunca como porcentaje.
 --
 -- El predicado de "adjudicatario sin clave" se define UNA sola vez, en
 -- `v_adjudicacion.adjudicatario_sin_clave`, y `v_cobertura` lo lee de ahí:
@@ -74,17 +75,34 @@
 -- test de conjunto cerrado (C1) puede sostenerla, y "se me olvidó excluir
 -- `importe`" deja de ser un estado posible del fichero. Decisión DS8-6.
 --
--- ## (c) Por qué el join al pagador es `LEFT` y usa `IS NOT DISTINCT FROM`
+-- ## (c) Por qué el join al pagador es `LEFT` y va por `clave_grafia`
 --
 -- `convocante`/`convocante_grafia` son derivadas, recomputables, y hoy no
 -- existen en ninguna base persistente: un `INNER JOIN` haría desaparecer el
 -- dinero hasta que alguien corriera la proyección, que es el fallo que este
 -- repositorio ya registró con otro nombre (S5, revisión de
--- `db/convocantes.py`). `IS NOT DISTINCT FROM` sobre los niveles nulables
--- es la misma corrección que esa revisión le hizo a la consulta de
--- cobertura: con `=`, los 251 pagadores de enero con `nivel3` NULO (12 de
--- los 421 convocantes) no encontrarían pareja y su `convocante_id` saldría
--- NULO en silencio. Se copia el operador, no se re-inventa.
+-- `db/convocantes.py`). De ahí el `LEFT`.
+--
+-- La igualdad es contra `g.clave_grafia`, con el triple de la concesión
+-- codificado EXACTAMENTE como lo codifica la columna generada de `0012`
+-- (`E'\x1F'` entre niveles, `E'\x1E'` por el nivel que la fuente no
+-- publicó). Tres `IS NOT DISTINCT FROM` sobre `nivel1`/`nivel2`/`nivel3`
+-- dicen lo mismo -- los 251 pagadores de enero con `nivel3` NULO (12 de los
+-- 421 convocantes) encuentran pareja con las dos formas--, pero con tres
+-- comparaciones el planner sólo puede hashear por `nivel1` y las otras dos
+-- caen a un `Join Filter` fila a fila. Medido en contenedor sobre 41.170
+-- filas vigentes sintéticas con un solo `nivel1` y 832
+-- grafías --el peor caso de esa forma, no la población A, que tiene cuatro
+-- primeros niveles--: `Rows Removed by Join Filter: 17.106.135` y 2.083 ms,
+-- frente a 20,5 ms y NINGÚN par descartado con la igualdad única. Ésta cae
+-- sobre el índice UNIQUE `convocante_grafia_por_triple`, que es el que
+-- `0012` dice haber creado para este join, con las mismas semánticas de
+-- NULO.
+--
+-- El precio, dicho: la codificación vive ahora en dos sitios, aquí y en
+-- `0012`. Lo que impide que diverjan es un test que lee los dos textos y
+-- compara las dos expresiones sobre una fila con `nivel3` NULO y otra con
+-- los tres niveles (`tests/db/test_vistas_esquema.py`), no la confianza.
 --
 -- ## (d) Por qué `v_adjudicacion` no filtra `nif_adjudicatario IS NOT NULL`
 --
@@ -154,6 +172,72 @@
 -- una segunda definición que puede divergir de la primera. Diseño §4.2 y
 -- §4.3.
 
+--
+-- ## (j) Por qué el denominador de la cuarentena de contratos cuenta
+-- anuncios distintos
+--
+-- La población que esa fila nombra son ANUNCIOS intentados, y los dos
+-- sumandos no están en el mismo grano: `contrato` es una fila por
+-- adjudicación (`(documento_id, lote)`, índice `contrato_vigente_unico`) y
+-- `contrato_cuarentena` una fila por anuncio. Sumar `count(*)` de la
+-- primera a `count(*)` de la segunda infla el denominador con cada lote y
+-- hace que la cuarentena parezca menor cuanto más troceados vengan los
+-- anuncios que SÍ se entendieron. `count(DISTINCT documento_id)` pone las
+-- dos mitades en anuncios. Medido en la fixtura: 27 de los 47 anuncios no
+-- declaran lote, así que sobre ELLA las dos formas coinciden -- que es
+-- exactamente por qué este corpus no puede enseñar el defecto y hace falta
+-- una fila sintética con tres lotes.
+--
+-- ## (k) Por qué el filtro de `declarados` va FUERA del `DISTINCT ON`
+--
+-- `0011` deja `declarados` a NULL en los dos desenlaces que no traen
+-- declaración: `'sin_edicion'` (4 de los 31 días de enero) y `'fallo'`. Con
+-- el filtro DENTRO de la subconsulta, el `DISTINCT ON` elige la última
+-- observación CON cifras en vez de la última observación: un 3/5 de la
+-- mañana se publicaría como el estado del día aunque la observación de la
+-- tarde fuese un fallo, y el día a oscuras no aparecería en ninguna fila
+-- de la vista. Fuera, se toma la última y punto; la que no
+-- trae denominador no se sirve -- `v_cobertura` no publica una cifra sin
+-- par, y un `numerador 0 / denominador NULL` sería justo eso.
+--
+-- Lo que la hace visible es la fila de al lado, 'ventanas cuya última
+-- observación es fallo': numerador las ventanas cuya última observación se
+-- cayó, denominador las ventanas observadas. Un día a oscuras deja de ser
+-- una ausencia y pasa a ser una cifra, que es lo mismo que `0011` hizo por
+-- `sin_edicion` un piso más abajo. No cubre `'sin_edicion'`: un domingo sin
+-- edición no es un día perdido, y contarlo aquí volvería a mezclar los dos
+-- hechos que aquella tabla existe para separar.
+--
+-- ## (l) Por qué 'comprador sin dominio mapeado' sólo mira órganos con
+-- contratos vigentes
+--
+-- `db/organos.py` conserva la fila de un órgano que deja de llevar
+-- contratos vigentes y le pone `contratos_vigentes = 0` (nada se borra
+-- nunca). Su población, `POBLACION_ORGANOS`, es "órganos vigentes de esta
+-- pasada", y ésa es la que esta fila dice publicar: sin el
+-- `contratos_vigentes > 0` el denominador iría creciendo con cada órgano
+-- retenido y la cifra mediría la historia de la dimensión en vez de su
+-- estado. La alternativa era renombrar la población a "órganos conocidos"
+-- --el otro denominador que `db/organos.py` sí nombra-- y se descarta:
+-- el nombre que ya estaba escrito es el que dice la verdad.
+--
+-- ## (m) Las dos compañeras de los nulos SERVIDOS
+--
+-- Las dos vistas de servicio publican un NULO que significa algo, y cada
+-- uno necesita una cifra que diga sobre cuántas filas pasa.
+-- `v_concesion_rollup.convocante_id` NULO es "la dimensión de pagador no
+-- conoce este triple"; `v_adjudicacion.dominio_politica` NULO con
+-- `nif_organo` presente es "la dimensión de comprador no conoce este NIF"
+-- (`organo.dominio_politica` es `NOT NULL` en `0013`, así que el NULO sólo
+-- puede venir del `LEFT JOIN`). Las dos se leen de la vista que las sirve,
+-- no de una segunda consulta: el apartado (e) decide que esos tres estados
+-- no se colapsan, y una compañera es lo que hace esa decisión auditable.
+--
+-- Ninguna de las dos es una cuota que ya viva en Python. `db/organos.py`
+-- publica "contratos vigentes CON comprador sobre contratos vigentes", que
+-- es si el anuncio trae NIF; ésta es si ese NIF tiene fila en la dimensión.
+-- Son dos preguntas distintas y ninguna se deduce de la otra.
+
 CREATE VIEW v_concesion_rollup AS
 SELECT c.id,
        c.cod_concesion,
@@ -177,9 +261,9 @@ SELECT c.id,
        c.url_br
 FROM concesion AS c
 LEFT JOIN convocante_grafia AS g
-       ON g.nivel1_raw = c.nivel1
-      AND g.nivel2_raw IS NOT DISTINCT FROM c.nivel2
-      AND g.nivel3_raw IS NOT DISTINCT FROM c.nivel3
+       ON c.nivel1 || E'\x1F' ||
+          coalesce(c.nivel2, E'\x1E') || E'\x1F' ||
+          coalesce(c.nivel3, E'\x1E') = g.clave_grafia
 WHERE c.valid_to IS NULL;
 
 CREATE VIEW v_adjudicacion AS
@@ -241,9 +325,9 @@ SELECT 'concesiones', 'descartes de L0', ventana,        -- el mismo grano del l
 UNION ALL
 SELECT 'contratos', 'cuarentena', NULL,
        (SELECT count(*) FROM contrato_cuarentena WHERE resuelta_en IS NULL)::numeric,
-       ((SELECT count(*) FROM contrato WHERE valid_to IS NULL)
+       ((SELECT count(DISTINCT documento_id) FROM contrato WHERE valid_to IS NULL)
         + (SELECT count(*) FROM contrato_cuarentena WHERE resuelta_en IS NULL))::numeric,
-       'anuncios del BOE intentados (contratos vigentes + cuarentena abierta)'
+       'anuncios del BOE intentados (anuncios con contrato vigente + cuarentena abierta)'
 UNION ALL
 SELECT 'contratos', 'adjudicatario sin clave', NULL,
        count(*) FILTER (WHERE adjudicatario_sin_clave)::numeric,
@@ -261,12 +345,34 @@ SELECT 'contratos', 'comprador sin dominio mapeado', NULL,
        count(*) FILTER (WHERE dominio_politica = 0)::numeric,
        count(*)::numeric,
        'organos vigentes'
-  FROM organo
+  FROM organo WHERE contratos_vigentes > 0
 UNION ALL
 SELECT 'contratos', 'completitud del sumario', ventana,
        almacenados::numeric, declarados::numeric,
        'anuncios 5A declarados por el sumario de la ventana'
   FROM (SELECT DISTINCT ON (ventana) ventana, declarados, almacenados
           FROM observaciones_boe
-         WHERE declarados IS NOT NULL
-         ORDER BY ventana, observado_en DESC) AS u;
+         ORDER BY ventana, observado_en DESC) AS u
+ WHERE declarados IS NOT NULL          -- el filtro va FUERA: ver (k)
+UNION ALL
+SELECT 'contratos', 'ventanas cuya última observación es fallo', NULL,
+       count(*) FILTER (WHERE desenlace = 'fallo')::numeric,
+       count(*)::numeric,
+       'ventanas del BOE observadas'
+  FROM (SELECT DISTINCT ON (ventana) ventana, desenlace
+          FROM observaciones_boe
+         ORDER BY ventana, observado_en DESC) AS d
+-- ------------------------------------------- compañeras de los nulos servidos
+UNION ALL
+SELECT 'concesiones', 'sin convocante en la dimension', NULL,
+       count(*) FILTER (WHERE convocante_id IS NULL)::numeric,
+       count(*)::numeric,
+       'concesiones vigentes'
+  FROM v_concesion_rollup
+UNION ALL
+SELECT 'contratos', 'comprador sin fila en organo', NULL,
+       count(*) FILTER (WHERE nif_organo IS NOT NULL
+                          AND dominio_politica IS NULL)::numeric,
+       count(*)::numeric,
+       'contratos vigentes'
+  FROM v_adjudicacion;

@@ -183,31 +183,77 @@ def _sembrar_cuarentena(conn, n: int, *, ventana: str = "2025-01-15") -> None:
             )
 
 
+def _sembrar_contrato_cuarentena(conn, n: int, *, ventana: str = "2025-01-15") -> None:
+    """Deja `n` filas de `contrato_cuarentena` ABIERTA, cada una anclada a
+    su propio documento de L0 -- la FK `contrato_cuarentena_l0_documentos_fk`
+    lo exige, y `endpoint = 'anuncio'` es el único valor que `0009` acepta
+    para un `documento_id` `BOE-B-...`."""
+    for i in range(n):
+        documento_id = f"BOE-B-2025-{8_000 + i}"
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO l0_documentos (fuente, endpoint, ventana,"
+                " documento_id, contenido, content_hash, source_url,"
+                " parser_version) VALUES ('boe', 'anuncio', %s, %s,"
+                " '<xml/>', %s, %s, %s) RETURNING fetched_at",
+                (
+                    ventana,
+                    documento_id,
+                    f"{8_000 + i:064x}",
+                    SOURCE_URL,
+                    PARSER_VERSION,
+                ),
+            )
+            (fetched_at,) = cur.fetchone()
+            cur.execute(
+                "INSERT INTO contrato_cuarentena (fuente, endpoint, ventana,"
+                " documento_id, fetched_at, invariante, detalle,"
+                " parser_version) VALUES ('boe', 'anuncio', %s, %s, %s,"
+                " 'xml_ilegible', 'no se pudo leer', %s)",
+                (ventana, documento_id, fetched_at, PARSER_VERSION),
+            )
+
+
 def _sembrar_observacion_boe(
     conn,
     ventana: str,
     *,
-    declarados: int,
-    almacenados: int,
+    declarados: int | None = None,
+    almacenados: int | None = None,
+    desenlace: str | None = None,
+    error: str | None = None,
     sumario_id: str | None = None,
     observado_en: str | None = None,
 ) -> None:
     """`observado_en` explícito porque `(ventana, observado_en)` es UNIQUE
     (`observaciones_boe_grano`) y dos llamadas seguidas con `now()` pueden
-    caer en el mismo instante."""
-    desenlace = "completo" if almacenados == declarados else "incompleto"
+    caer en el mismo instante.
+
+    `desenlace` se deduce de las cifras cuando no se nombra; los dos
+    desenlaces que `0011` deja SIN `declarados` -- `'fallo'` y
+    `'sin_edicion'` -- hay que pedirlos por su nombre, que es justamente
+    la mitad de la población que la figura de completitud no puede servir."""
+    if desenlace is None:
+        desenlace = "completo" if almacenados == declarados else "incompleto"
+    if desenlace == "fallo" and error is None:
+        error = "SumarioIlegible"
+    if desenlace == "sin_edicion":
+        sumario_id = None
+    elif sumario_id is None:
+        sumario_id = f"BOE-S-{ventana[:4]}-1"
     with conn.cursor() as cur:
         cur.execute(
             "INSERT INTO observaciones_boe (ventana, observado_en, desenlace,"
-            " sumario_id, declarados, almacenados) VALUES"
-            " (%s, coalesce(%s, now()), %s, %s, %s, %s)",
+            " sumario_id, declarados, almacenados, error) VALUES"
+            " (%s, coalesce(%s, now()), %s, %s, %s, %s, %s)",
             (
                 ventana,
                 observado_en,
                 desenlace,
-                sumario_id or f"BOE-S-{ventana[:4]}-1",
+                sumario_id,
                 declarados,
                 almacenados,
+                error,
             ),
         )
 
@@ -254,6 +300,50 @@ class TestElRollupNoPierdeNiMultiplicaFilas:
         proyectar_convocantes(conn)
         fila = _fila(conn, "SELECT convocante_id FROM v_concesion_rollup")
         assert fila[0] is not None
+
+
+class TestLaVistaDeAdjudicacionNoSirveLapidas:
+    """El espejo de `test_una_lapida_no_sale` en el libro de contratos.
+    Sin esta tanda, quitarle a `v_adjudicacion` su `WHERE k.valid_to IS
+    NULL` se escapaba de la tanda entera -- medido: 45 de 45 en verde con
+    el filtro borrado."""
+
+    def test_una_lapida_no_sale(self, conn):
+        _sembrar_contratos(conn, [{}])
+        with conn.cursor() as cur:
+            cur.execute("UPDATE contrato SET valid_to = now()")
+        assert _uno(conn, "SELECT count(*) FROM v_adjudicacion") == 0
+
+    def test_una_lapida_no_entra_en_las_dos_cifras_de_contratos(self, conn):
+        # La lápida lleva NIF enmascarado y 1.000 €: si `v_adjudicacion`
+        # la sirviera, las dos cifras que leen de ella se moverían las dos
+        # -- el numerador de claves y los dos lados del dinero.
+        _sembrar_contratos(
+            conn,
+            [
+                {"nif_adjudicatario": "A08435356", "importe_adjudicacion": Decimal("500.00")},
+                {"nif_adjudicatario": "****6603*", "importe_adjudicacion": Decimal("1000.00")},
+            ],
+        )
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE contrato SET valid_to = now()"
+                " WHERE nif_adjudicatario = '****6603*'"
+            )
+        claves = _fila(
+            conn,
+            "SELECT numerador, denominador FROM v_cobertura"
+            " WHERE libro = 'contratos' AND figura = 'adjudicatario sin clave'"
+            "   AND ventana IS NULL",
+        )
+        dinero = _fila(
+            conn,
+            "SELECT numerador, denominador FROM v_cobertura"
+            " WHERE libro = 'contratos' AND figura = 'dinero sin clave'"
+            "   AND ventana IS NULL",
+        )
+        assert claves == (Decimal("0"), Decimal("1"))
+        assert dinero == (Decimal("0"), Decimal("500.00"))
 
 
 class TestElRollupNoLlevaImporte:
@@ -392,6 +482,101 @@ class TestCadaCifraTraeSuDenominador:
         )
         assert fila == (Decimal("2"), Decimal("3"))
 
+    def test_la_cuarentena_de_contratos_cuenta_anuncios_y_no_lotes(self, conn):
+        # La población que esta fila nombra es "anuncios del BOE
+        # intentados", y `contrato` es una fila por ADJUDICACIÓN
+        # (`(documento_id, lote)`, índice `contrato_vigente_unico`)
+        # mientras que `contrato_cuarentena` es una fila por ANUNCIO. Un
+        # anuncio con tres lotes más un anuncio cuarentenado son DOS
+        # anuncios intentados, no cuatro: con `count(*)` la cifra sale
+        # 1/4 y el denominador mezcla dos granos. Sintético a propósito:
+        # 27 de los 47 anuncios de la fixtura no declaran lote.
+        _sembrar_contratos(
+            conn,
+            [
+                {"documento_id": "BOE-B-2025-7001", "lote": "1"},
+                {"documento_id": "BOE-B-2025-7001", "lote": "2"},
+                {"documento_id": "BOE-B-2025-7001", "lote": "3"},
+            ],
+        )
+        _sembrar_contrato_cuarentena(conn, 1)
+        fila = _fila(
+            conn,
+            "SELECT numerador, denominador FROM v_cobertura"
+            " WHERE libro = 'contratos' AND figura = 'cuarentena'"
+            "   AND ventana IS NULL",
+        )
+        assert fila == (Decimal("1"), Decimal("2"))
+
+    def test_el_comprador_sin_dominio_no_cuenta_organos_retenidos_a_cero(self, conn):
+        # S7 conserva la fila de un órgano que deja de llevar contratos
+        # vigentes y le pone `contratos_vigentes = 0` (`db/organos.py`,
+        # `_retener_a_cero`). Esa fila no es un "órgano vigente", así que
+        # no puede engordar el denominador de esta cifra ni aportar al
+        # numerador. Sintético: dos órganos, uno retenido a cero y sin
+        # mapear, y el vigente sí mapeado.
+        with conn.cursor() as cur:
+            cur.executemany(
+                "INSERT INTO organo (nif_organo, departamento_codigo,"
+                " dominio_politica, contratos_vigentes,"
+                " importe_adjudicacion_vigente, grafias)"
+                " VALUES (%s, %s, %s, %s, 0, 1)",
+                [
+                    ("Q1111111A", "E05108", 3, 5),
+                    ("Q2222222B", "ZZZZZ", 0, 0),
+                ],
+            )
+        fila = _fila(
+            conn,
+            "SELECT numerador, denominador FROM v_cobertura"
+            " WHERE libro = 'contratos'"
+            "   AND figura = 'comprador sin dominio mapeado'"
+            "   AND ventana IS NULL",
+        )
+        assert fila == (Decimal("0"), Decimal("1"))
+
+    def test_una_concesion_sin_convocante_tiene_su_propia_companera(self, conn):
+        # Compañera de un NULO SERVIDO: `v_concesion_rollup.convocante_id`
+        # sale NULL cuando la dimensión no está proyectada, y sin esta
+        # fila nadie puede saber sobre cuántas filas pasa. Sintético:
+        # `proyectar_convocantes` no se llama para la segunda.
+        _sembrar_concesiones(conn, [{}, {}])
+        proyectar_convocantes(conn)
+        _sembrar_concesiones(conn, [{"id": 950_000, "cod_concesion": "V950000",
+                                     "nivel3": "DIRECCION GENERAL HUERFANA",
+                                     "content_hash": f"{950_000:064x}",
+                                     "fila_hash": f"{950_000:064x}"}])
+        fila = _fila(
+            conn,
+            "SELECT numerador, denominador FROM v_cobertura"
+            " WHERE libro = 'concesiones'"
+            "   AND figura = 'sin convocante en la dimension'"
+            "   AND ventana IS NULL",
+        )
+        assert fila == (Decimal("1"), Decimal("3"))
+
+    def test_un_comprador_sin_fila_en_organo_tiene_su_propia_companera(self, conn):
+        # El otro NULO SERVIDO: `v_adjudicacion.dominio_politica` NULL con
+        # `nif_organo` presente significa "comprador que la dimensión aún
+        # no conoce", y es distinto de "contrato sin comprador". El
+        # numerador cuenta sólo el primero.
+        _sembrar_contratos(
+            conn,
+            [
+                {"documento_id": "BOE-B-2025-7101", "nif_organo": "Q3333333C"},
+                {"documento_id": "BOE-B-2025-7102", "nif_organo": None,
+                 "departamento_codigo": None, "departamento_raw": None},
+            ],
+        )
+        fila = _fila(
+            conn,
+            "SELECT numerador, denominador FROM v_cobertura"
+            " WHERE libro = 'contratos'"
+            "   AND figura = 'comprador sin fila en organo'"
+            "   AND ventana IS NULL",
+        )
+        assert fila == (Decimal("1"), Decimal("2"))
+
     def test_una_poblacion_vacia_da_denominador_cero_y_no_una_fila_menos(self, conn):
         # Nada sembrado: `concesion`, `cuarentena`, `l0_paginas` vacías.
         fila = _fila(
@@ -438,12 +623,17 @@ class TestLosDosGranos:
         assert fila == ("2025-01-01/2025-01-31", Decimal("1"), Decimal("11"))
 
     def test_la_completitud_del_sumario_toma_la_ultima_observacion(self, conn):
+        # La última observación es la INCOMPLETA, y sus dos cifras son
+        # distintas entre sí a propósito: con `(10, 10)` -- la forma que
+        # este test tenía -- intercambiar numerador y denominador en la
+        # vista no movía nada. 'incompleto' no se observó en enero de
+        # 2025 (`0011`): las dos observaciones son sintéticas.
         _sembrar_observacion_boe(
-            conn, "2025-03-12", declarados=10, almacenados=7,
+            conn, "2025-03-12", declarados=10, almacenados=10,
             observado_en="2025-03-12T10:00:00Z",
         )
         _sembrar_observacion_boe(
-            conn, "2025-03-12", declarados=10, almacenados=10,
+            conn, "2025-03-12", declarados=10, almacenados=7,
             observado_en="2025-03-12T18:00:00Z",
         )
         fila = _fila(
@@ -452,11 +642,103 @@ class TestLosDosGranos:
             " WHERE libro = 'contratos' AND figura = 'completitud del sumario'"
             "   AND ventana = '2025-03-12'",
         )
-        assert fila == (Decimal("10"), Decimal("10"))
+        assert fila == (Decimal("7"), Decimal("10"))
+
+
+class TestUnDiaAOscurasSeVeYSeCuenta:
+    """`0011` deja `declarados` a NULL en los dos desenlaces que no traen
+    declaración (`'fallo'` y `'sin_edicion'`), así que la figura de
+    completitud no puede servirlos sin romper `numerador <= denominador`.
+    Lo que no puede pasar es que desaparezcan: un día cuya última
+    observación es un fallo se cuenta en su propia figura."""
+
+    def test_una_ventana_solo_con_fallo_no_sale_en_completitud(self, conn):
+        _sembrar_observacion_boe(
+            conn, "2025-03-13", desenlace="fallo",
+            observado_en="2025-03-13T10:00:00Z",
+        )
+        filas = _todo(
+            conn,
+            "SELECT 1 FROM v_cobertura WHERE libro = 'contratos'"
+            "   AND figura = 'completitud del sumario'"
+            "   AND ventana = '2025-03-13'",
+        )
+        assert filas == []
+
+    def test_una_ventana_solo_con_fallo_se_cuenta_en_su_figura(self, conn):
+        _sembrar_observacion_boe(
+            conn, "2025-03-13", desenlace="fallo",
+            observado_en="2025-03-13T10:00:00Z",
+        )
+        _sembrar_observacion_boe(
+            conn, "2025-03-14", declarados=5, almacenados=5,
+            observado_en="2025-03-14T10:00:00Z",
+        )
+        fila = _fila(
+            conn,
+            "SELECT numerador, denominador, poblacion FROM v_cobertura"
+            " WHERE libro = 'contratos'"
+            "   AND figura = 'ventanas cuya última observación es fallo'"
+            "   AND ventana IS NULL",
+        )
+        assert fila == (Decimal("1"), Decimal("2"), "ventanas del BOE observadas")
+
+    def test_un_exito_viejo_no_tapa_un_fallo_nuevo(self, conn):
+        # El defecto que esta tanda cierra: con `WHERE declarados IS NOT
+        # NULL` DENTRO del `DISTINCT ON`, el 3/5 de las diez de la mañana
+        # seguía sirviéndose como si fuera el estado del día, y el fallo
+        # de las seis de la tarde no aparecía en ninguna fila de la vista.
+        _sembrar_observacion_boe(
+            conn, "2025-03-13", declarados=5, almacenados=3,
+            observado_en="2025-03-13T10:00:00Z",
+        )
+        _sembrar_observacion_boe(
+            conn, "2025-03-13", desenlace="fallo",
+            observado_en="2025-03-13T18:00:00Z",
+        )
+        completitud = _todo(
+            conn,
+            "SELECT 1 FROM v_cobertura WHERE libro = 'contratos'"
+            "   AND figura = 'completitud del sumario'"
+            "   AND ventana = '2025-03-13'",
+        )
+        fallos = _fila(
+            conn,
+            "SELECT numerador, denominador FROM v_cobertura"
+            " WHERE libro = 'contratos'"
+            "   AND figura = 'ventanas cuya última observación es fallo'"
+            "   AND ventana IS NULL",
+        )
+        assert completitud == []
+        assert fallos == (Decimal("1"), Decimal("1"))
+
+    def test_un_dia_sin_edicion_tampoco_sale_en_completitud(self, conn):
+        # 4 de los 31 días de enero de 2025 (`0011`): un domingo no
+        # declara nada, así que tampoco tiene denominador -- y no es un
+        # fallo, así que no engorda el numerador de la figura de arriba.
+        _sembrar_observacion_boe(
+            conn, "2025-01-05", desenlace="sin_edicion",
+            observado_en="2025-01-05T10:00:00Z",
+        )
+        completitud = _todo(
+            conn,
+            "SELECT 1 FROM v_cobertura WHERE libro = 'contratos'"
+            "   AND figura = 'completitud del sumario'"
+            "   AND ventana = '2025-01-05'",
+        )
+        fallos = _fila(
+            conn,
+            "SELECT numerador, denominador FROM v_cobertura"
+            " WHERE libro = 'contratos'"
+            "   AND figura = 'ventanas cuya última observación es fallo'"
+            "   AND ventana IS NULL",
+        )
+        assert completitud == []
+        assert fallos == (Decimal("0"), Decimal("1"))
 
 
 class TestLasCompaneras:
-    def test_concesiones_trae_sus_cuatro(self, conn):
+    def test_concesiones_trae_todas_sus_companeras(self, conn):
         figuras = {
             figura
             for (figura,) in _todo(
@@ -471,6 +753,7 @@ class TestLasCompaneras:
             "dinero no atribuido",
             "bandera blanda",
             "descartes de L0",
+            "sin convocante en la dimension",
         }
 
     def test_contratos_trae_cuarentena(self, conn):
@@ -501,4 +784,10 @@ class TestLasCompaneras:
                 " WHERE left(table_name, 2) = 'v_'",
             )
         }
-        assert vistas == {"v_concesion_rollup", "v_adjudicacion", "v_cobertura"}
+        assert vistas == {"v_concesion_rollup", "v_adjudicacion", "v_cobertura"}, (
+            "una vista de servicio que no esté en este conjunto no está "
+            "prohibida: le falta su libro en `v_cobertura`. C13 ata las dos "
+            "cosas -- añadir una cuarta vista es añadirle aquí su nombre Y "
+            "darle en `v_cobertura` las compañeras que sus nulos servidos "
+            "necesiten, no quitarla"
+        )

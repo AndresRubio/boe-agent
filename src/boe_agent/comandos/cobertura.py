@@ -7,10 +7,15 @@ congela sus checksums, comentarios incluidos, para siempre; ese gesto se
 reserva al propietario, no a quien sólo quiere leer una cifra.
 
 Invariantes:
-- Toda fila sale como `numerador/denominador [poblacion]`, nunca como un
-  porcentaje suelto: `db.entidades.Cuota` es la única definición de esa
-  regla.
-- Sale siempre con 0: una cobertura mala es una cifra publicada.
+- Toda fila sale como `numerador/denominador = porcentaje [poblacion]`,
+  nunca como un porcentaje suelto: el par va siempre delante, y quien
+  quiera el cociente tiene el denominador a la vista.
+  `db.entidades.Cuota` es la única definición de esa regla, incluido el
+  `sin denominador` que se imprime en lugar del cociente cuando la
+  población está vacía.
+- Sale siempre con 0, **salvo cuando el esquema está a medias (sale con
+  2)**: una cobertura mala es una cifra publicada, pero una cobertura que
+  no se ha podido leer no es ninguna cifra.
 
 Spec: `docs/superpowers/specs/2026-09-22-unidad-s8-vistas-design.md`.
 """
