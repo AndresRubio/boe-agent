@@ -27,7 +27,7 @@ MIGRACION = RAIZ / "migraciones" / "0018_busqueda.sql"
 #: Las cinco familias del diseño §1.1, como literales SQL, en el orden en
 #: que tienen que aplicarse: las de dos caracteres antes que `¿` suelto,
 #: porque `Ã¿` contiene `¿` y reemplazar primero el corto dejaría `ÃÑ`.
-FAMILIAS = ("'Ã‘'", "'Ã¿'", "'Ã?'", "'Ã‰'", "'¿'", "'Ð'")
+FAMILIAS = ("'&XD1'", "'Ã‘'", "'Ã¿'", "'Ã?'", "'Ã‰'", "'¿'", "'Ð'")
 
 #: Las cuatro funciones de consulta del diseño §2.3.
 FUNCIONES_DE_BUSQUEDA = (

@@ -54,6 +54,8 @@ The source ships corrupted text, in **five** measured families — `ESPA¿OLA` (
 
 **This document listed `ESPA&XD1OLA` here as observed text until 2026-09-13.** The 5,867-record re-measurement **did not find it** — that is not a claim that it does not exist, only that it is not in those records. It is withdrawn from the examples and recorded here rather than deleted. `../ingestion/05-scope-rules.md`, `../ingestion/08-measurements.md` and `../storage/03-entidades.md` carry the same annotation.
 
+> *Corrected 2026-09-23 (unit P3): `ESPA&XD1OLA` **is** in the records. `tests/fixtures/concesiones_nif_Q2866001G.json` — 1,925 of those 5,867, captured the same 2026-09-13 — contains it **14 times** as one spelling (`Q2866001G CRUZ ROJA ESPA&XD1OLA`), a mutilated HTML entity `&#XD1;`. The 2026-09-13 re-measurement missed it, most likely because it searched for the five UTF-8/latin-1 shapes and not for an entity. Mojibake is therefore **six** families, and `normalizar_busqueda` in `migraciones/0018_busqueda.sql` handles all six.*
+
 ## Legal-basis reference table
 
 The ~10 BOE-A dispositions reachable via `urlBR` are stored as a small reference table. They are the legal basis a citation should point at — not a search corpus.

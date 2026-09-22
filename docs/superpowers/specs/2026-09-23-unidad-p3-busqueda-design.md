@@ -33,6 +33,7 @@ Spec: [`postproceso/02-busqueda.md`](postproceso/02-busqueda.md);
 | `ESPAÐOLA` (`U+00D0`) | 43 |
 | `ESPAÃ‘OLA … COMITÃ‰` (`U+00C3 U+2018` / `U+2030`) | 9 |
 | `ESPAÃ?OLA` (`U+00C3` + `?`) | 4 |
+| `ESPA&XD1OLA` (mutilated `&#XD1;`) — **found by Task 1, 2026-09-23**; the specs had withdrawn it as "not found" | 14 |
 
 Every string starts with the NIF token (`Q2866001G CRUZ ROJA …`), which is how BDNS
 publishes `beneficiario` and how `entidad_nombre.nombre_raw` stores it.
@@ -85,7 +86,7 @@ function. No extension, no new dependency.
 A SQL function in migration `0018`, `IMMUTABLE STRICT`, applied to **both** the indexed
 text and the query text, so there is one definition and the two sides cannot drift:
 
-1. the five measured mojibake families, longest first (`Ã‘`, `Ã¿`, `Ã?` → `Ñ`; `Ã‰` → `É`;
+1. the six mojibake families, longest first (`&XD1`, `Ã‘`, `Ã¿`, `Ã?` → `Ñ`; `Ã‰` → `É`;
    then the single characters `¿` → `Ñ`, `Ð` → `Ñ`);
 2. `upper()`;
 3. `translate('ÁÉÍÓÚÜ' → 'AEIOUU')` — accents removed so `Coruña`/`Coruna` and `PolÍtica`

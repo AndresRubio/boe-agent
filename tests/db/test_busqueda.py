@@ -44,7 +44,7 @@ pytestmark = pytest.mark.db
 
 NIF_CRUZ_ROJA = "Q2866001G"
 
-#: Las cinco familias de mojibake del diseño §1.1, cada una como la palabra
+#: Las seis familias de mojibake: las cinco del diseño §1.1 más `&XD1`, cada una como la palabra
 #: `ESPAÑOLA` corrompida tal y como la publica BDNS en la fixtura.
 ESPANOLA_CORROMPIDA = (
     "ESPA¿OLA",  # U+00BF
@@ -52,14 +52,15 @@ ESPANOLA_CORROMPIDA = (
     "ESPAÐOLA",  # U+00D0
     "ESPAÃ‘OLA",  # U+00C3 U+2018
     "ESPAÃ?OLA",  # U+00C3 + '?'
+    "ESPA&XD1OLA",  # `&#XD1;` mutilada: 14 registros de la fixtura, la sexta
 )
 
-#: `ESPAÑOLA` como PALABRA entera, limpia o en cualquiera de las cinco
+#: `ESPAÑOLA` como PALABRA entera, limpia o en cualquiera de las seis
 #: familias. Palabra entera porque la búsqueda trabaja por lexemas:
 #: `ESPAÑOLACUENCA` (una grafía real de la fixtura, 32 registros) contiene
 #: la cadena y no es la palabra, y ningún normalizador la parte.
 _PALABRA_ESPANOLA = re.compile(
-    r"(?<!\w)ESPA(?:Ñ|¿|Ã¿|Ð|Ã‘|Ã\?)OLA(?!\w)"
+    r"(?<!\w)ESPA(?:Ñ|¿|Ã¿|Ð|Ã‘|Ã\?|&XD1)OLA(?!\w)"
 )
 
 

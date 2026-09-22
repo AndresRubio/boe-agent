@@ -70,6 +70,8 @@ previously, `ESPA&XD1OLA`, was **not found** in the 5,867-record re-measurement 
 that it never existed, only that it is not there now. Names are display-only and never a key;
 retaining the variants lets a candidate-match table be built later without re-fetching.
 
+> *Corrected 2026-09-23 (unit P3): `ESPA&XD1OLA` **is** in the records. `tests/fixtures/concesiones_nif_Q2866001G.json` — 1,925 of those 5,867, captured the same 2026-09-13 — contains it **14 times** as one spelling (`Q2866001G CRUZ ROJA ESPA&XD1OLA`), a mutilated HTML entity `&#XD1;`. The 2026-09-13 re-measurement missed it, most likely because it searched for the five UTF-8/latin-1 shapes and not for an entity. Mojibake is therefore **six** families, and `normalizar_busqueda` in `migraciones/0018_busqueda.sql` handles all six.*
+
 ## Legal form is not entity type
 
 The prefix is reliable as **legal form** and unreliable as **entity type**. Two measurements

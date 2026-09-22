@@ -25,6 +25,8 @@ three:** `ESPA¿OLA` (81, `U+00BF`), `ESPAÃ¿OLA` (49, `U+00C3 U+00BF`), `ESPA�
 `U+00C3` + `?`). The spelling `ESPA&XD1OLA`, cited elsewhere in this spec set, **was not
 found** in these 5,867 records — not a claim it never existed, only that it is not here.
 
+> *Corrected 2026-09-23 (unit P3): `ESPA&XD1OLA` **is** in the records. `tests/fixtures/concesiones_nif_Q2866001G.json` — 1,925 of those 5,867, captured the same 2026-09-13 — contains it **14 times** as one spelling (`Q2866001G CRUZ ROJA ESPA&XD1OLA`), a mutilated HTML entity `&#XD1;`. The 2026-09-13 re-measurement missed it, most likely because it searched for the five UTF-8/latin-1 shapes and not for an entity. Mojibake is therefore **six** families, and `normalizar_busqueda` in `migraciones/0018_busqueda.sql` handles all six.*
+
 ## Unattributed recipients (BDNS, no extractable NIF)
 
 Measured 2026-09-13, 12-day aggregate sample: **205,485 records received**, **29,413**

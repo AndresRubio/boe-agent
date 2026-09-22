@@ -8,7 +8,7 @@
 --
 -- ## (a) Por qué un solo normalizador, y aplicado a los dos lados
 --
--- Cruz Roja (`Q2866001G`) existe bajo 133 grafías en cuatro lenguas y cinco
+-- Cruz Roja (`Q2866001G`) existe bajo 133 grafías en cuatro lenguas y seis
 -- familias de mojibake (`tests/fixtures/concesiones_nif_Q2866001G.json`,
 -- 1.925 registros verbatim). La configuración `spanish` lematiza bien
 -- (`ESPAÑOLA` -> `español`, `VERMELLA` -> `vermell`), pero una `Ñ` corrupta
@@ -25,7 +25,7 @@
 --
 -- ## (b) Qué hace, en este orden
 --
--- 1. Las cinco familias medidas (`ingestion/08-measurements.md`, diseño
+-- 1. Las seis familias: las cinco medidas (`ingestion/08-measurements.md`, diseño
 --    §1.1), **las de dos caracteres primero**: `Ã‘`, `Ã¿`, `Ã?` -> `Ñ`;
 --    `Ã‰` -> `É`; y sólo después los sueltos `¿` -> `Ñ` y `Ð` -> `Ñ`. El
 --    orden no es estético: `Ã¿` CONTIENE `¿`, y reemplazar primero el corto
@@ -100,13 +100,19 @@
 -- recuento descendente y su clave, sólo para que dos llamadas iguales
 -- devuelvan lo mismo en el mismo orden.
 
+-- `&XD1` es la sexta familia: `ESPA&XD1OLA` (una entidad HTML `&#XD1;`
+-- mutilada) aparece 14 veces en la fixtura de 1.925 registros. Los specs la
+-- daban por "no encontrada" en la re-medición de 5.867 registros del
+-- 2026-09-13; la fixtura, capturada ese mismo día, la contiene. Va la
+-- primera porque es la más larga y no comparte prefijo con las otras.
 CREATE FUNCTION normalizar_busqueda(texto text) RETURNS text
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 AS $$
   SELECT translate(
            upper(
-             replace(replace(replace(replace(replace(replace(
+             replace(replace(replace(replace(replace(replace(replace(
                $1,
+               '&XD1', 'Ñ'),
                'Ã‘', 'Ñ'),
                'Ã¿', 'Ñ'),
                'Ã?', 'Ñ'),
