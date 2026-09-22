@@ -12,6 +12,9 @@ from pathlib import Path
 import pytest
 
 from tests.apoyo.escaner_red import nombres_de_red_importados
+from tests.apoyo.migracion_texto import literales_de_constraint
+
+from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO
 
 from boe_agent.dominio.tipo_entidad import (
     SIN_CLASIFICAR,
@@ -219,3 +222,40 @@ class TestSinRed:
         ruta = Path(__file__).resolve().parents[2] / "src" / "boe_agent" / "dominio" / "tipo_entidad.py"
         codigo = ruta.read_text(encoding="utf-8")
         assert nombres_de_red_importados(codigo) == []
+
+
+class TestElCodominioSeEscribeUnaVez:
+    def test_la_check_de_0016_lleva_exactamente_los_tipos_del_modulo(self):
+        """**P1-C4.** El codominio de `tipo_entidad` está escrito dos
+        veces -- `TIPOS` en este módulo y la CHECK
+        `entidad_tipo_en_el_conjunto_cerrado` de `0016` -- y la segunda es
+        la copia que no se puede evitar (una CHECK no puede llamar a
+        Python). Este test las compara como **texto**, no por
+        comportamiento: un test de comportamiento no puede detectar una
+        duplicación, porque dos copias se comportan igual hasta el día
+        exacto en que divergen.
+
+        Es el mismo instrumento que
+        `test_las_diecisiete_letras_de_la_orden_se_escriben_una_sola_vez`
+        (`tests/dominio/test_nif.py`), aplicado a una CHECK en vez de a una
+        columna generada. La longitud se afirma aparte: un literal repetido
+        en la CHECK pasaría la igualdad de conjuntos.
+
+        Se le pasa sólo la sentencia que declara la CHECK:
+        `cuerpo_de_constraint` recorta hasta la siguiente `CONSTRAINT` o el
+        final del fichero, y en `0016` detrás viene `v_cobertura`, cuyos
+        literales (`'concesiones'`, `'entidades con NIF'`...) entrarían
+        como si fueran del codominio."""
+        sql = (DIRECTORIO_POR_DEFECTO / "0016_tipo_entidad.sql").read_text(
+            encoding="utf-8"
+        )
+        nombre = "entidad_tipo_en_el_conjunto_cerrado"
+        (sentencia,) = [s for s in sql.split(";") if f"CONSTRAINT {nombre}" in s]
+        literales = literales_de_constraint(sentencia, nombre)
+        assert set(literales) == TIPOS, (
+            f"la CHECK entidad_tipo_en_el_conjunto_cerrado lleva "
+            f"{sorted(set(literales))}, pero boe_agent.dominio.tipo_entidad "
+            f"define TIPOS={sorted(TIPOS)}: el esquema y la única definición "
+            f"del codominio ya no coinciden"
+        )
+        assert len(literales) == 5

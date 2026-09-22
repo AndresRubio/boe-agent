@@ -114,6 +114,11 @@ class TestSoloLee:
 
         cobertura._main()  # no debe llamar a `aplicar`; si lo hace, `_rota` revienta
 
+    def test_exige_la_tabla_de_entidades_que_lee_0016(self):
+        # `0016` hace que `v_cobertura` lea `entidad`; un esquema sin ella
+        # tiene que fallar por nombre en `exigir_tablas`, no más tarde.
+        assert "entidad" in cobertura.TABLAS_EXIGIDAS
+
     def test_con_el_esquema_a_medias_dice_que_falta_y_sale_distinto_de_cero(
         self, conexion_bd, monkeypatch
     ):

@@ -40,6 +40,7 @@ import psycopg
 import pytest
 
 from boe_agent.dominio import nif as modulo_nif
+from boe_agent.dominio.tipo_entidad import TIPOS
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 
 #: Los 36 primeros caracteres posibles de un identificador, para barrer sin
@@ -816,6 +817,11 @@ class TestCompletitudRestriccionesEntidades:
             # índice sobre `entidad` -- PostgreSQL no indexa el lado que
             # referencia --, así que sólo aparece por `pg_constraint`.
             "entidad_nombre_preferido_observado",
+            # `0016` (unidad P1): el conjunto cerrado de `tipo_entidad` y su
+            # índice suelto, que no crea ninguna restricción y por eso sólo
+            # sale de `pg_index`.
+            "entidad_tipo_en_el_conjunto_cerrado",
+            "entidad_por_tipo",
         }
         # Sin índice suelto: los dos que hay (`entidad_pkey` y
         # `entidad_id_persona_unico`) los crea una restricción de tabla, así
@@ -847,11 +853,13 @@ class TestCompletitudRestriccionesEntidades:
             "nombre_preferido",
             "nombre_preferido_fuente",
             "proyectada_en",
+            "tipo_entidad",
         }
         # Las 4 nullable a propósito: `nif` e `id_persona` porque cada
         # procedencia tiene una de las dos, y `forma_juridica`/`es_ute`
-        # porque no se inventan cuando no hay NIF. 4 + 4 = las 8 columnas
-        # de la tabla. El conjunto exacto de columnas lo ata
+        # porque no se inventan cuando no hay NIF. 5 + 4 = las 9 columnas
+        # de la tabla (`tipo_entidad` llega en `0016`, `NOT NULL`: el
+        # desconocido es `'sin_clasificar'`, nunca NULO). El conjunto exacto de columnas lo ata
         # `TestFormaDeLasColumnas`, que además ve el tipo y el DEFAULT.
 
     def test_entidad_nombre_tiene_exactamente_las_columnas_not_null_esperadas(
@@ -1582,3 +1590,45 @@ class TestDefaultSeNombraPeroNoSeEscribe:
         )
         conn.commit()
         assert _contar_entidades(conn) == 1
+
+
+@pytest.mark.db
+class TestTipoEntidad:
+    """`0016` (unidad P1, P1-C4): `entidad.tipo_entidad` es un conjunto
+    cerrado de cinco literales, con nombre, y el desconocido se escribe
+    `'sin_clasificar'` -- nunca NULO. Diseño §3.3 y §4."""
+
+    def _tipo_de_la_unica_fila(self, conn) -> str | None:
+        with conn.cursor() as cur:
+            cur.execute("SELECT tipo_entidad FROM entidad")
+            (tipo,) = cur.fetchone()
+        return tipo
+
+    def test_una_fila_que_no_nombra_la_columna_lee_sin_clasificar(self, conn):
+        # `ENTIDAD_VALIDA` no nombra `tipo_entidad`: es el caso de las
+        # 27.374 filas que ya existían en 5433 cuando `0016` se aplique.
+        _insertar_entidad(conn)
+        tipo = self._tipo_de_la_unica_fila(conn)
+        assert tipo is not None
+        assert tipo == "sin_clasificar"
+
+    def test_un_tipo_fuera_del_conjunto_se_rechaza_por_su_nombre(self, conn):
+        with pytest.raises(psycopg.errors.CheckViolation) as exc:
+            _insertar_entidad(conn, tipo_entidad="persona_fisica")
+        assert exc.value.diag.constraint_name == "entidad_tipo_en_el_conjunto_cerrado"
+
+    def test_nulo_explicito_se_rechaza(self, conn):
+        with pytest.raises(psycopg.errors.NotNullViolation):
+            _insertar_entidad(conn, tipo_entidad=None)
+
+    def test_el_modulo_define_exactamente_cinco_literales(self):
+        # Si alguien añade un sexto a `TIPOS`, la parametrización de abajo
+        # lo probaría contra la base y fallaría allí; esto lo dice antes y
+        # con el número.
+        assert len(sorted(TIPOS)) == 5
+
+    @pytest.mark.parametrize("tipo", sorted(TIPOS))
+    def test_cada_literal_del_modulo_se_acepta(self, conn, tipo):
+        _insertar_entidad(conn, tipo_entidad=tipo)
+        conn.commit()
+        assert self._tipo_de_la_unica_fila(conn) == tipo

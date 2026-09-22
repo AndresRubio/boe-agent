@@ -588,6 +588,132 @@ class TestCadaCifraTraeSuDenominador:
         assert fila == (Decimal("0"), Decimal("0"))
 
 
+def _sembrar_entidad(conn, nif: str, nombre: str, tipo_entidad: str) -> None:
+    """Una fila de `entidad` con su grafía observada (la FK diferida
+    `entidad_nombre_preferido_observado` de `0008` la exige al COMMIT).
+    INSERT directo, no `proyectar_entidades`: aquí se mide la vista, y el
+    tipo se nombra a mano para no depender de los dos CSV."""
+    conn.execute(
+        "INSERT INTO entidad (nif, nombre_preferido, nombre_preferido_fuente,"
+        "                     tipo_entidad)"
+        " VALUES (%s, %s, 'bdns', %s)",
+        (nif, nombre, tipo_entidad),
+    )
+    conn.execute(
+        "INSERT INTO entidad_nombre (entidad_clave, nombre_raw, fuente, veces)"
+        " VALUES (%s, %s, 'bdns', 1)",
+        ("nif:" + nif, nombre),
+    )
+
+
+class TestElTipoSinClasificarSeCuenta:
+    """**P1-C7.** Las tres filas de `0016`, con las poblaciones del diseño
+    §3.3. Todo sintético a propósito: dos entidades (una `sin_clasificar`,
+    una `empresa`), una concesión vigente de cada una, una tercera cuyo NIF
+    no tiene fila en `entidad`, y una lápida que no debe contar en nada.
+    Los importes son distintos entre sí para que una suma equivocada no
+    pueda coincidir por accidente."""
+
+    @pytest.fixture
+    def sembrada(self, conn):
+        _sembrar_entidad(conn, "N0085425G", "ENTIDAD SIN TIPO", "sin_clasificar")
+        _sembrar_entidad(conn, "B96863766", "EMPRESA CON TIPO", "empresa")
+        _sembrar_concesiones(
+            conn,
+            [
+                {"nif_beneficiario": "N0085425G", "importe": Decimal("10.00"), "ayuda_equivalente": Decimal("10.00")},
+                {"nif_beneficiario": "B96863766", "importe": Decimal("200.00"), "ayuda_equivalente": Decimal("200.00")},
+                # Sin fila en `entidad`: la dimensión aún no la ha visto.
+                {"nif_beneficiario": "A08435356", "importe": Decimal("3000.00"), "ayuda_equivalente": Decimal("3000.00")},
+                # La lápida: mismo NIF sin fila, y otra más del sin tipo;
+                # ninguna de las dos debe entrar en ninguna cifra.
+                {"nif_beneficiario": "A08435356", "importe": Decimal("40000.00"), "ayuda_equivalente": Decimal("40000.00")},
+                {"nif_beneficiario": "N0085425G", "importe": Decimal("500000.00"), "ayuda_equivalente": Decimal("500000.00")},
+            ],
+        )
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE concesion SET valid_to = now() WHERE id IN (900003, 900004)"
+            )
+        conn.commit()
+        return conn
+
+    def _fila(self, conn, figura: str):
+        filas = _todo(
+            conn,
+            "SELECT numerador, denominador, poblacion FROM v_cobertura"
+            " WHERE libro = 'concesiones' AND figura = %s AND ventana IS NULL",
+            (figura,),
+        )
+        assert len(filas) == 1, filas
+        return filas[0]
+
+    def test_beneficiario_sin_tipo_cuenta_entidades_con_nif(self, sembrada):
+        assert self._fila(sembrada, "beneficiario sin tipo de entidad") == (
+            Decimal("1"),
+            Decimal("2"),
+            "entidades con NIF",
+        )
+
+    def test_una_entidad_sin_nif_no_entra_en_el_denominador(self, sembrada):
+        # El nombre de la población es `entidades con NIF`: una entidad de
+        # la procedencia `id_persona` no puede engordarlo.
+        sembrada.execute(
+            "INSERT INTO entidad (id_persona, nombre_preferido,"
+            "                     nombre_preferido_fuente)"
+            " VALUES (6276670, 'RYANAIR LTD', 'bdns')"
+        )
+        sembrada.execute(
+            "INSERT INTO entidad_nombre (entidad_clave, nombre_raw, fuente, veces)"
+            " VALUES ('idp:6276670', 'RYANAIR LTD', 'bdns', 1)"
+        )
+        numerador, denominador, _ = self._fila(
+            sembrada, "beneficiario sin tipo de entidad"
+        )
+        assert (numerador, denominador) == (Decimal("1"), Decimal("2"))
+
+    def test_el_dinero_huerfano_no_esta_en_ninguno_de_los_dos_lados(self, sembrada):
+        numerador, denominador, poblacion = self._fila(
+            sembrada, "dinero de beneficiario sin tipo"
+        )
+        assert (numerador, denominador) == (Decimal("10.00"), Decimal("210.00"))
+        # Lo que daría un `LEFT JOIN` (el huérfano en el denominador) y lo
+        # que daría olvidar la lápida -- ausentes, no sólo "otra cifra".
+        assert denominador != Decimal("3210.00")
+        assert numerador != Decimal("500010.00")
+        assert poblacion == "euros de ayuda_equivalente vigentes con fila en entidad"
+
+    def test_la_companera_cuenta_la_concesion_sin_fila_en_entidad(self, sembrada):
+        assert self._fila(sembrada, "beneficiario sin fila en entidad") == (
+            Decimal("1"),
+            Decimal("3"),
+            "concesiones vigentes con NIF",
+        )
+
+    def test_una_concesion_sin_nif_no_entra_en_la_companera(self, sembrada):
+        # `concesiones vigentes con NIF`: la no atribuida ya tiene su fila
+        # ('no atribuidos'); contarla aquí la metería como "sin fila en
+        # entidad", que es otra pregunta.
+        _sembrar_concesiones(
+            sembrada,
+            [{"id": 900_010, "cod_concesion": "V900010", "nif_beneficiario": None,
+              "content_hash": f"{900_010:064x}", "fila_hash": f"{900_010:064x}"}],
+        )
+        numerador, denominador, _ = self._fila(
+            sembrada, "beneficiario sin fila en entidad"
+        )
+        assert (numerador, denominador) == (Decimal("1"), Decimal("3"))
+
+    def test_las_tres_filas_siguen_sin_porcentaje(self, sembrada):
+        for figura in (
+            "beneficiario sin tipo de entidad",
+            "dinero de beneficiario sin tipo",
+            "beneficiario sin fila en entidad",
+        ):
+            numerador, denominador, _ = self._fila(sembrada, figura)
+            assert 0 <= numerador <= denominador
+
+
 class TestLosDosGranos:
     def test_las_ventanas_suman_la_fila_sin_ventana(self, conn):
         # C7: la fila `ventana IS NULL` y la suma de las filas por ventana
@@ -609,18 +735,16 @@ class TestLosDosGranos:
         assert total == suma_por_ventana
         assert total == (Decimal("8"), Decimal("158"))
 
-    def test_una_ventana_que_no_es_una_fecha_se_sirve_igual(self, conn):
-        # C10. '2025-01-01/2025-01-31' es legal en `l0_paginas`: esa
-        # columna no tiene el CHECK de fecha ISO que sí tienen sus cuatro
-        # hermanas.
-        _sembrar_l0_paginas(conn, "2025-01-01/2025-01-31", 10, 1)
-        fila = _fila(
-            conn,
-            "SELECT ventana, numerador, denominador FROM v_cobertura"
-            " WHERE libro = 'concesiones' AND figura = 'descartes de L0'"
-            "   AND ventana = '2025-01-01/2025-01-31'",
-        )
-        assert fila == ("2025-01-01/2025-01-31", Decimal("1"), Decimal("11"))
+    def test_la_vista_no_convierte_la_ventana_en_fecha(self, conn):
+        # C10. Este test sembraba '2025-01-01/2025-01-31' en `l0_paginas` y
+        # comprobaba que la vista lo servía igual. Desde `0015` esa fila ya
+        # no se puede escribir (`l0_paginas_ventana_es_fecha_iso`; el rechazo
+        # lo prueba `test_paginas_redactadas_esquema.py`), así que se afirma
+        # lo que C10 protegía: que la vista trata `ventana` como texto y no
+        # la convierte a fecha, que es lo que la haría caer ante un valor
+        # que no lo sea.
+        definicion = _fila(conn, "SELECT pg_get_viewdef('v_cobertura'::regclass)")[0]
+        assert "::date" not in definicion
 
     def test_la_completitud_del_sumario_toma_la_ultima_observacion(self, conn):
         # La última observación es la INCOMPLETA, y sus dos cifras son
@@ -754,6 +878,11 @@ class TestLasCompaneras:
             "bandera blanda",
             "descartes de L0",
             "sin convocante en la dimension",
+            # `0016` (unidad P1, P1-C7): el tipo desconocido, su dinero y
+            # la compañera del JOIN que el dinero hace.
+            "beneficiario sin tipo de entidad",
+            "dinero de beneficiario sin tipo",
+            "beneficiario sin fila en entidad",
         }
 
     def test_contratos_trae_cuarentena(self, conn):

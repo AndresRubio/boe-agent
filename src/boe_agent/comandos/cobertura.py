@@ -37,6 +37,7 @@ TABLAS_EXIGIDAS = (
     "contrato_cuarentena",
     "organo",
     "observaciones_boe",
+    "entidad",  # desde `0016`: las tres filas de `tipo_entidad`
 )
 
 
