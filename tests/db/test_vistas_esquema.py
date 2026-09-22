@@ -85,6 +85,20 @@ COLUMNAS_ADJUDICACION = {
     "dominio_politica",
 }
 
+#: Diseño P2 §3.2 (`0017`), en el orden de la vista.
+COLUMNAS_RETRASO = [
+    "mes",
+    "concesiones",
+    "retraso_min",
+    "retraso_p50",
+    "retraso_p90",
+    "retraso_max",
+    "ventanas_barridas",
+    "dias_del_mes",
+    "horizonte_dias",
+    "p90_censurado",
+]
+
 #: Diseño §3.3.
 COLUMNAS_COBERTURA = {
     "libro",
@@ -121,6 +135,21 @@ class TestVAdjudicacionColumnas:
 
     def test_lleva_adjudicatario_sin_clave(self, conn):
         assert "adjudicatario_sin_clave" in _columnas(conn, "v_adjudicacion")
+
+
+@pytest.mark.db
+class TestVRetrasoPublicacionColumnas:
+    def test_las_columnas_son_las_del_diseno_y_en_su_orden(self, conn):
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT column_name FROM information_schema.columns"
+                " WHERE table_name = 'v_retraso_publicacion'"
+                " ORDER BY ordinal_position"
+            )
+            assert [f[0] for f in cur.fetchall()] == COLUMNAS_RETRASO
+
+    def test_no_lleva_porcentaje(self, conn):
+        assert not any("porcentaje" in c for c in _columnas(conn, "v_retraso_publicacion"))
 
 
 @pytest.mark.db
@@ -284,7 +313,8 @@ class TestLasTresSonVistasPlanas:
     Task 2 comprueba con comportamiento."""
 
     @pytest.mark.parametrize(
-        "vista", ["v_concesion_rollup", "v_adjudicacion", "v_cobertura"]
+        "vista",
+        ["v_concesion_rollup", "v_adjudicacion", "v_cobertura", "v_retraso_publicacion"],
     )
     def test_aparece_en_information_schema_views(self, conn, vista):
         with conn.cursor() as cur:
@@ -297,7 +327,8 @@ class TestLasTresSonVistasPlanas:
         assert n == 1
 
     @pytest.mark.parametrize(
-        "vista", ["v_concesion_rollup", "v_adjudicacion", "v_cobertura"]
+        "vista",
+        ["v_concesion_rollup", "v_adjudicacion", "v_cobertura", "v_retraso_publicacion"],
     )
     def test_no_aparece_en_pg_matviews(self, conn, vista):
         with conn.cursor() as cur:
@@ -319,6 +350,7 @@ class TestNingunaEsActualizable:
             ("v_concesion_rollup", "id"),
             ("v_adjudicacion", "documento_id"),
             ("v_cobertura", "libro"),
+            ("v_retraso_publicacion", "mes"),
         ],
     )
     def test_insert_falla(self, conn, vista, columnas):

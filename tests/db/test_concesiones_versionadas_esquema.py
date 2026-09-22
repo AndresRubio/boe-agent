@@ -590,6 +590,46 @@ class TestConcesionIndiceUnicoParcial:
         assert _contar_concesiones(conn, 12) == 2
 
 
+
+@pytest.mark.db
+class TestRetrasoPublicacionEsGenerado:
+    """**P2-C1** (`0017`). `retraso_publicacion` es `fecha_alta -
+    fecha_concesion` en días por construcción: ninguna ruta de código puede
+    escribirlo mal porque ninguna puede escribirlo. Las fechas son
+    sintéticas a propósito, elegidas para que el signo y la magnitud no
+    puedan salir bien por accidente (41 días, no 0 ni 1)."""
+
+    def test_el_valor_es_alta_menos_concesion(self, conn):
+        _insertar_concesion(
+            conn, fecha_concesion=date(2025, 1, 3), fecha_alta=date(2025, 2, 13)
+        )
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT retraso_publicacion, fecha_alta - fecha_concesion"
+                " FROM concesion WHERE id = 1"
+            )
+            retraso, diferencia = cur.fetchone()
+        assert retraso == diferencia == 41
+
+    def test_nombrar_la_columna_en_un_insert_revienta(self, conn):
+        with pytest.raises(psycopg.errors.GeneratedAlways):
+            _insertar_concesion(conn, retraso_publicacion=41)
+        conn.rollback()
+
+    def test_un_retraso_negativo_se_acepta_y_se_lee_negativo(self, conn):
+        # Sin CHECK de signo (DP2-1): una alta anterior a la concesión es un
+        # hecho de la fuente que `v_cobertura` cuenta, no algo que el
+        # esquema rechace.
+        _insertar_concesion(
+            conn, fecha_concesion=date(2025, 1, 10), fecha_alta=date(2025, 1, 7)
+        )
+        conn.commit()
+        with conn.cursor() as cur:
+            cur.execute("SELECT retraso_publicacion FROM concesion WHERE id = 1")
+            (retraso,) = cur.fetchone()
+        assert retraso == -3
+
+
 # --- `cuarentena` ------------------------------------------------------------
 
 CUARENTENA_VALIDA = {
@@ -1033,6 +1073,8 @@ class TestCompletitudRestricciones:
             # ventana lo vigila `TestElIndiceQueSirveAlPasoDeLapidas`, y en
             # qué migración vive, `TestDondeViveElIndiceDeFechaConcesion`.
             "concesion_fecha_concesion_actual_idx",
+            # `0017` (unidad P2): el índice parcial sobre el retraso vigente.
+            "concesion_por_retraso",
             "concesion_hash_es_sha256_hex",
             "concesion_fila_hash_es_sha256_hex",
             "concesion_vigencia_coherente",
@@ -1138,11 +1180,14 @@ class TestColumnasNotNull:
             "ingested_at",
             "source_url",
             "parser_version",
+            # `0017` (unidad P2): generada sobre dos columnas NOT NULL, y
+            # NOT NULL declarado para que el catálogo lo diga.
+            "retraso_publicacion",
         }
         # Las 7 nullable a propósito, para que quede dicho aquí también:
         # nif_beneficiario, descripcion_cooficial, nivel2, nivel3,
-        # codigo_invente, url_br, valid_to. 23 + 7 = las 30 columnas de la
-        # tabla.
+        # codigo_invente, url_br, valid_to. 24 + 7 = las 31 columnas de la
+        # tabla desde `0017`.
 
     def test_cuarentena_tiene_exactamente_las_columnas_not_null_esperadas(self, conn):
         assert self._columnas_not_null_de(conn, "cuarentena") == {

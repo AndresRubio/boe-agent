@@ -2532,8 +2532,9 @@ class TestCompletitudDeLosRangosEnteros:
                 "AND a.attnum > 0 AND NOT a.attisdropped "
                 "AND t.typname = ANY(%s) "
                 # Las identity las genera Postgres: este módulo no escribe
-                # ningún valor suyo que pudiera no caber.
-                "AND a.attidentity = ''",
+                # ningún valor suyo que pudiera no caber. Las generadas
+                # (`retraso_publicacion`, `0017`), por lo mismo.
+                "AND a.attidentity = '' AND a.attgenerated = ''",
                 (["concesion", "cuarentena"], list(self._ANCHOS)),
             )
             return {(tabla, columna): tipo for tabla, columna, tipo in cur.fetchall()}

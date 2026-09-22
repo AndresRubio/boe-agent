@@ -19,6 +19,7 @@ Cada valor lleva al lado si viene de la fixture/corpus medido o si es
 sintético a propósito -- nunca del plan ni del diseño.
 """
 
+from datetime import date, timedelta
 from decimal import Decimal
 
 import psycopg
@@ -714,6 +715,165 @@ class TestElTipoSinClasificarSeCuenta:
             assert 0 <= numerador <= denominador
 
 
+def _sembrar_ventana_barrida(conn, ventana: str, fetched_at: str) -> None:
+    """Una página de L0 de BDNS con `fetched_at` nombrado: el horizonte de
+    `v_retraso_publicacion` se mide contra la última recogida de cada
+    ventana, así que aquí la fecha de recogida es el dato, no un `now()`."""
+    conn.execute(
+        "INSERT INTO l0_paginas (fuente, endpoint, ventana, page_size,"
+        " total_elements, pagina, fetched_at, contenido, content_hash, registros,"
+        " registros_descartados, source_url, parser_version) VALUES"
+        " ('bdns', 'concesiones', %s, 100, 1, 0, %s, '{}', %s, 1, 0, %s, %s)",
+        (ventana, fetched_at, f"{abs(hash((ventana, fetched_at))):064x}",
+         SOURCE_URL, PARSER_VERSION),
+    )
+
+
+def _concesiones_con_retrasos(mes_y_retrasos, *, desde: int = 0) -> list[dict]:
+    """Un `dict` por concesión, con `fecha_alta` puesta a `retraso` días de
+    `fecha_concesion`: `[("2025-03-10", [5, 30])]` son dos concesiones del
+    10 de marzo registradas a los 5 y a los 30 días."""
+    filas = []
+    for dia, retrasos in mes_y_retrasos:
+        concedida = date.fromisoformat(dia)
+        for retraso in retrasos:
+            clave = 910_000 + desde + len(filas)
+            filas.append(
+                {
+                    "id": clave,
+                    "cod_concesion": f"V{clave}",
+                    "fecha_concesion": concedida,
+                    "fecha_alta": concedida + timedelta(days=retraso),
+                    "content_hash": f"{clave:064x}",
+                    "fila_hash": f"{clave:064x}",
+                }
+            )
+    return filas
+
+
+def _mes(conn, mes: str) -> dict:
+    with conn.cursor() as cur:
+        cur.execute("SELECT * FROM v_retraso_publicacion WHERE mes = %s", (mes,))
+        filas = cur.fetchall()
+        nombres = [d.name for d in cur.description]
+    assert len(filas) == 1, filas
+    return dict(zip(nombres, filas[0]))
+
+
+class TestElRetrasoSeSirvePorMesDeConcesion:
+    """**P2-C2..C5** (`0017`). Todo sintético a propósito: las filas
+    interesantes (un mes joven, un barrido parcial) no existen en la base
+    de desarrollo, que sólo tiene enero de 2025 visto 19 meses tarde
+    (diseño §7)."""
+
+    def test_los_cuantiles_son_valores_observados(self, conn):
+        # C2. Con `{1, 10}` `percentile_disc(0.5)` da 1 y `percentile_cont`
+        # 5,5; con `{1, 2, 10}` los dos darían 2 y el test no mordería.
+        _sembrar_concesiones(conn, _concesiones_con_retrasos([("2025-02-10", [1, 10])]))
+        fila = _mes(conn, "2025-02")
+        assert fila["retraso_p50"] == 1
+        assert fila["retraso_p90"] == 10
+        assert (fila["retraso_min"], fila["retraso_max"]) == (1, 10)
+        assert fila["concesiones"] == 2
+
+    def test_las_lapidas_no_entran_ni_en_la_cuenta_ni_en_los_cuantiles(self, conn):
+        _sembrar_concesiones(
+            conn,
+            _concesiones_con_retrasos(
+                [("2025-02-10", [1, 10, 500]), ("2025-05-10", [7])]
+            ),
+        )
+        with conn.cursor() as cur:
+            # La de 500 días y el único de mayo pasan a lápida.
+            cur.execute(
+                "UPDATE concesion SET valid_to = now() WHERE id IN (910002, 910003)"
+            )
+        fila = _mes(conn, "2025-02")
+        assert fila["concesiones"] == 2
+        assert (fila["retraso_max"], fila["retraso_p90"]) == (10, 10)
+        assert _todo(
+            conn, "SELECT mes FROM v_retraso_publicacion WHERE mes = '2025-05'"
+        ) == []
+
+    def test_el_horizonte_es_el_de_la_ventana_peor_recogida(self, conn):
+        # C3. Dos ventanas de marzo: la del día 1, recogida por última vez
+        # el 30 de abril (60 días); la del 31, recogida el 5 y el 20 de
+        # abril (cuenta la última: 20 días). El horizonte del mes es 20;
+        # `max` sobre ventanas daría 60 y `min` sobre recogidas daría 5.
+        _sembrar_ventana_barrida(conn, "2025-03-01", "2025-04-30T12:00:00Z")
+        _sembrar_ventana_barrida(conn, "2025-03-31", "2025-04-05T12:00:00Z")
+        _sembrar_ventana_barrida(conn, "2025-03-31", "2025-04-20T12:00:00Z")
+        _sembrar_concesiones(conn, _concesiones_con_retrasos([("2025-03-10", [5, 10])]))
+        fila = _mes(conn, "2025-03")
+        assert fila["horizonte_dias"] == 20
+        assert (fila["ventanas_barridas"], fila["dias_del_mes"]) == (2, 31)
+        # p90 = 10 < 20: un cuantil de verdad.
+        assert fila["p90_censurado"] is False
+
+    def test_un_p90_que_alcanza_el_horizonte_va_marcado(self, conn):
+        _sembrar_ventana_barrida(conn, "2025-03-01", "2025-04-30T12:00:00Z")
+        _sembrar_ventana_barrida(conn, "2025-03-31", "2025-04-20T12:00:00Z")
+        _sembrar_concesiones(conn, _concesiones_con_retrasos([("2025-03-10", [5, 30])]))
+        fila = _mes(conn, "2025-03")
+        assert (fila["retraso_p90"], fila["horizonte_dias"]) == (30, 20)
+        assert fila["p90_censurado"] is True
+
+    def test_un_p90_igual_al_horizonte_tambien_va_marcado(self, conn):
+        _sembrar_ventana_barrida(conn, "2025-03-31", "2025-04-20T12:00:00Z")
+        _sembrar_concesiones(conn, _concesiones_con_retrasos([("2025-03-10", [5, 20])]))
+        fila = _mes(conn, "2025-03")
+        assert (fila["retraso_p90"], fila["horizonte_dias"]) == (20, 20)
+        assert fila["p90_censurado"] is True
+
+    def test_un_mes_sin_ventana_barrida_no_tiene_horizonte_ni_marca(self, conn):
+        # C4. Sin ventana no se sabe: NULL, nunca `false`. `is None` y no
+        # `== False` ni `not ...`, que dejarían pasar un `coalesce`.
+        _sembrar_ventana_barrida(conn, "2025-03-31", "2025-04-20T12:00:00Z")
+        _sembrar_concesiones(conn, _concesiones_con_retrasos([("2025-02-10", [1, 10])]))
+        fila = _mes(conn, "2025-02")
+        assert fila["horizonte_dias"] is None
+        assert fila["p90_censurado"] is None
+        assert (fila["ventanas_barridas"], fila["dias_del_mes"]) == (0, 28)
+        assert _uno(
+            conn,
+            "SELECT count(*) FROM v_retraso_publicacion"
+            " WHERE mes = '2025-02' AND horizonte_dias IS NULL"
+            "   AND p90_censurado IS NULL",
+        ) == 1
+
+    def test_el_retraso_negativo_se_cuenta_sobre_las_vigentes(self, conn):
+        # C5. Una negativa vigente, dos positivas vigentes, una negativa
+        # lápida que no debe contar en ningún lado.
+        _sembrar_concesiones(
+            conn, _concesiones_con_retrasos([("2025-01-10", [-3, 4, 9, -8])])
+        )
+        with conn.cursor() as cur:
+            cur.execute("UPDATE concesion SET valid_to = now() WHERE id = 910003")
+        filas = _todo(
+            conn,
+            "SELECT numerador, denominador, poblacion FROM v_cobertura"
+            " WHERE libro = 'concesiones' AND figura = 'retraso negativo'"
+            "   AND ventana IS NULL",
+        )
+        assert filas == [(Decimal("1"), Decimal("3"), "concesiones vigentes")]
+
+    def test_las_ventanas_del_mes_van_al_grano_del_mes(self, conn):
+        # C5. Enero con dos ventanas barridas (una recogida dos veces: sigue
+        # siendo una ventana) sobre 31 días.
+        _sembrar_ventana_barrida(conn, "2025-01-01", "2025-02-01T12:00:00Z")
+        _sembrar_ventana_barrida(conn, "2025-01-01", "2025-02-02T12:00:00Z")
+        _sembrar_ventana_barrida(conn, "2025-01-15", "2025-02-01T12:00:00Z")
+        _sembrar_concesiones(conn, _concesiones_con_retrasos([("2025-01-10", [3])]))
+        filas = _todo(
+            conn,
+            "SELECT ventana, numerador, denominador, poblacion FROM v_cobertura"
+            " WHERE libro = 'concesiones' AND figura = 'ventanas del mes barridas'",
+        )
+        assert filas == [
+            ("2025-01", Decimal("2"), Decimal("31"), "dias del mes de concesion")
+        ]
+
+
 class TestLosDosGranos:
     def test_las_ventanas_suman_la_fila_sin_ventana(self, conn):
         # C7: la fila `ventana IS NULL` y la suma de las filas por ventana
@@ -883,6 +1043,10 @@ class TestLasCompaneras:
             "beneficiario sin tipo de entidad",
             "dinero de beneficiario sin tipo",
             "beneficiario sin fila en entidad",
+            # `0017` (unidad P2, P2-C5). Sólo una: su hermana `ventanas del
+            # mes barridas` va al grano del mes y no sale con `ventana IS
+            # NULL` -- la vigila `TestElRetrasoSeSirvePorMesDeConcesion`.
+            "retraso negativo",
         }
 
     def test_contratos_trae_cuarentena(self, conn):
@@ -913,7 +1077,14 @@ class TestLasCompaneras:
                 " WHERE left(table_name, 2) = 'v_'",
             )
         }
-        assert vistas == {"v_concesion_rollup", "v_adjudicacion", "v_cobertura"}, (
+        assert vistas == {
+            "v_concesion_rollup",
+            "v_adjudicacion",
+            "v_cobertura",
+            # `0017`: su libro en `v_cobertura` es `ventanas del mes
+            # barridas`, y su negativo, `retraso negativo`.
+            "v_retraso_publicacion",
+        }, (
             "una vista de servicio que no esté en este conjunto no está "
             "prohibida: le falta su libro en `v_cobertura`. C13 ata las dos "
             "cosas -- añadir una cuarta vista es añadirle aquí su nombre Y "

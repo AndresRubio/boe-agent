@@ -59,6 +59,9 @@ COLUMNAS_VERSION = (
     ("version_id",)
     + Concesion._fields
     + ("valid_from", "valid_to", "ingested_at", "source_url", "parser_version")
+    # `0017` (unidad P2): generada, así que se lee y nunca se escribe --
+    # no está en `COLUMNAS_INSERTABLES` ni puede estar (`GeneratedAlways`).
+    + ("retraso_publicacion",)
 )
 
 #: Los tres desenlaces de `poner_en_cuarentena`, que **los tres** significan
@@ -210,6 +213,9 @@ INDICES_QUE_NO_RESTRINGEN = frozenset(
         # Sirve al filtro por ventana del paso de lápidas; su medición con
         # denominador vive en la migración que lo crea.
         "concesion_fecha_concesion_actual_idx",
+        # `0017` (unidad P2): parcial sobre el retraso vigente, para
+        # `v_retraso_publicacion`; no rechaza ninguna fila.
+        "concesion_por_retraso",
     }
 )
 
