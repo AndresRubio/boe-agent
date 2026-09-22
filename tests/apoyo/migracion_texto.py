@@ -140,6 +140,48 @@ def cuerpo_de_constraint(sql: str, nombre: str) -> str:
     return resto if siguiente == -1 else resto[:siguiente]
 
 
+_MARCA_DE_VISTA = r"CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+{}\b"
+
+
+def ultima_que_define_vista(vista: str) -> Path:
+    """La migración de mayor número que declara la vista `vista`.
+
+    Mismo trato que `ultima_que_define`, y por el mismo motivo: se busca
+    por el nombre de la vista y no por el del fichero, y su desaparición
+    del esquema es un rojo, no un motivo para saltarse el test."""
+    marca = re.compile(_MARCA_DE_VISTA.format(re.escape(vista)), re.IGNORECASE)
+    definidas = [
+        sql
+        for sql in sorted((RAIZ / "migraciones").glob("*.sql"))
+        if marca.search(sin_comentarios(sql.read_text(encoding="utf-8")))
+    ]
+    assert definidas, (
+        f"ninguna migración de migraciones/ declara la vista {vista!r}. Esta "
+        f"atadura existe para comparar su cuerpo contra la constante de "
+        f"Python que dice espejar, así que su desaparición es un fallo y no "
+        f"un motivo para saltarse el test"
+    )
+    return definidas[-1]
+
+
+def cuerpo_de_vista(sql: str, vista: str) -> str:
+    """El SQL de la vista `vista`: desde su nombre hasta el `;` que la
+    cierra, sin comentarios.
+
+    Se corta en el primer `;` porque ninguna vista de `migraciones/` lleva
+    uno dentro. Lanza `AssertionError` si la vista no está: un test que
+    busca una guarda y no la encuentra tiene que ponerse rojo, no pasar."""
+    limpio = sin_comentarios(sql)
+    marca = re.search(_MARCA_DE_VISTA.format(re.escape(vista)), limpio, re.IGNORECASE)
+    assert marca is not None, (
+        f"no hay ninguna vista {vista!r} en el SQL (fuera de comentarios): la "
+        f"guarda que este test vigila no existe, o se ha renombrado"
+    )
+    resto = limpio[marca.end() :]
+    fin = resto.find(";")
+    return resto if fin == -1 else resto[:fin]
+
+
 def literales_de_constraint(sql: str, nombre: str) -> list[str]:
     """Las cadenas entre comillas simples del cuerpo de esa restricción,
     en orden de aparición."""
@@ -220,11 +262,25 @@ def constraints_que_mencionan(sql: str, caracter: str) -> set[str]:
     centinela `SIN_NOMBRE`, y quien la escriba se encuentra con un rojo
     que le pide que la nombre.
 
+    **Una vista también es una marca.** `CREATE VIEW <nombre>` y
+    `CREATE OR REPLACE VIEW <nombre>` cuentan igual que `CONSTRAINT
+    <nombre>`: el cuerpo de una vista puede llevar la regla de la máscara
+    igual que una CHECK, y sin la marca salía como `SIN_NOMBRE` -- un
+    centinela que no se puede declarar por una guarda que sí tiene nombre.
+    La región de una vista acaba en su `;`: lo que venga detrás vuelve al
+    centinela, para que la marca nueva no absorba una guarda en línea.
+
     Los comentarios se quitan antes, así que la cabecera de la migración
     -- que cita `'%*%'` varias veces y está toda por delante de la primera
     `CONSTRAINT` -- no produce un falso rojo permanente."""
     limpio = sin_comentarios(sql)
-    marcas = list(re.finditer(r"CONSTRAINT\s+(\w+)", limpio))
+    marcas = list(
+        re.finditer(
+            r"CONSTRAINT\s+(\w+)|CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+(\w+)",
+            limpio,
+            re.IGNORECASE,
+        )
+    )
     encontradas = set()
 
     def _menciona(fragmento: str) -> bool:
@@ -236,8 +292,19 @@ def constraints_que_mencionan(sql: str, caracter: str) -> set[str]:
         encontradas.add(SIN_NOMBRE)
     for i, coincidencia in enumerate(marcas):
         fin = marcas[i + 1].start() if i + 1 < len(marcas) else len(limpio)
-        if _menciona(limpio[coincidencia.end() : fin]):
-            encontradas.add(coincidencia.group(1))
+        region = limpio[coincidencia.end() : fin]
+        if coincidencia.group(2) is not None:
+            # Una vista termina en su `;`, y lo que venga después NO es
+            # suya: sin este corte, una guarda en línea escrita detrás de
+            # una vista saldría con el nombre de la vista en vez de con el
+            # centinela.
+            corte = region.find(";")
+            if corte != -1:
+                region, sobrante = region[: corte + 1], region[corte + 1 :]
+                if _menciona(sobrante):
+                    encontradas.add(SIN_NOMBRE)
+        if _menciona(region):
+            encontradas.add(coincidencia.group(1) or coincidencia.group(2))
     return encontradas
 
 

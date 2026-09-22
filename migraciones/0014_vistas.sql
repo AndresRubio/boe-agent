@@ -7,6 +7,11 @@
 -- descartes, bandera blanda -- publicada como numerador/denominador/
 -- población, nunca como porcentaje.
 --
+-- El predicado de "adjudicatario sin clave" se define UNA sola vez, en
+-- `v_adjudicacion.adjudicatario_sin_clave`, y `v_cobertura` lo lee de ahí:
+-- la regla de la máscara protege a personas físicas y dos copias de ella
+-- se comportan igual hasta el día exacto en que divergen.
+--
 -- Diseño: docs/superpowers/specs/2026-09-22-unidad-s8-vistas-design.md.
 -- No se recomputa ninguna métrica aquí -- eso es P7
 -- (docs/superpowers/specs/postproceso/IMPLEMENTATION-ORDER.md §P7); esta
@@ -241,18 +246,16 @@ SELECT 'contratos', 'cuarentena', NULL,
        'anuncios del BOE intentados (contratos vigentes + cuarentena abierta)'
 UNION ALL
 SELECT 'contratos', 'adjudicatario sin clave', NULL,
-       count(*) FILTER (WHERE nif_adjudicatario IS NULL
-                           OR nif_adjudicatario LIKE '%*%')::numeric,
+       count(*) FILTER (WHERE adjudicatario_sin_clave)::numeric,
        count(*)::numeric,
        'contratos vigentes'
-  FROM contrato WHERE valid_to IS NULL
+  FROM v_adjudicacion
 UNION ALL
 SELECT 'contratos', 'dinero sin clave', NULL,
-       coalesce(sum(importe_adjudicacion) FILTER (WHERE nif_adjudicatario IS NULL
-                                                     OR nif_adjudicatario LIKE '%*%'), 0),
+       coalesce(sum(importe_adjudicacion) FILTER (WHERE adjudicatario_sin_clave), 0),
        coalesce(sum(importe_adjudicacion), 0),
        'euros adjudicados vigentes'
-  FROM contrato WHERE valid_to IS NULL
+  FROM v_adjudicacion
 UNION ALL
 SELECT 'contratos', 'comprador sin dominio mapeado', NULL,
        count(*) FILTER (WHERE dominio_politica = 0)::numeric,

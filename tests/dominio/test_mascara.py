@@ -36,7 +36,9 @@ from tests.apoyo.migracion_texto import (
     SIN_NOMBRE,
     constraints_que_mencionan,
     cuerpo_de_constraint,
+    cuerpo_de_vista,
     ultima_que_define,
+    ultima_que_define_vista,
 )
 
 #: El contraejemplo exacto de la revisión que abrió esta unidad (C-1): una
@@ -113,6 +115,20 @@ _CONSTRAINTS_DE_MASCARA = (
     ("0008_entidades.sql", "entidad_nombre_raw_no_enmascarado"),
 )
 
+#: Las vistas del esquema que MIRAN la máscara en vez de rechazarla. Una
+#: CHECK dice "esta fila no se escribe"; una vista dice "esta fila va
+#: marcada", y las dos son la misma regla escrita con la polaridad
+#: contraria -- por eso viajan en dos listas y no en una: el cuerpo de una
+#: vista no se recorta como el de una restricción, y el patrón que se
+#: busca es `LIKE` y no `NOT LIKE`. Lo que sí comparten es el patrón, y es
+#: lo único que se compara contra `MASCARA`.
+#:
+#: `v_adjudicacion.adjudicatario_sin_clave` es hoy la única, y es la
+#: definición ÚNICA del predicado: `v_cobertura` lee esa columna en vez de
+#: repetir el `LIKE`, que es la duplicación que este fichero existe para
+#: impedir.
+_VISTAS_DE_MASCARA = (("0014_vistas.sql", "v_adjudicacion"),)
+
 
 def _patron_not_like(sql: str, constraint: str) -> str:
     """El patrón literal de la primera `NOT LIKE '...'` del cuerpo de esa
@@ -179,6 +195,28 @@ class TestElPatronDeLaMigracionNoSeMueveSinElCodigo:
             f"y la constante del código ya no coinciden"
         )
 
+    @pytest.mark.parametrize("fichero,vista", _VISTAS_DE_MASCARA)
+    def test_la_vista_marca_con_el_mismo_patron_que_la_constante(self, fichero, vista):
+        """El espejo con la polaridad contraria: una CHECK RECHAZA lo
+        enmascarado, una vista lo MARCA. El operador cambia (`LIKE`, no
+        `NOT LIKE`); el patrón no puede cambiar, porque es el mismo
+        `MASCARA` el que decide qué es una persona física escondida por la
+        fuente. Estrechar el patrón a `'*%'` -- el hueco exacto del
+        Critical original -- pone esto rojo."""
+        camino = ultima_que_define_vista(vista)
+        cuerpo = cuerpo_de_vista(camino.read_text(encoding="utf-8"), vista)
+        coincidencia = re.search(r"(?<!NOT )\bLIKE\s*'([^']*)'", cuerpo)
+        assert coincidencia is not None, (
+            f"la vista {vista!r} ({fichero}) no lleva ningún `LIKE`: el espejo "
+            f"de la máscara no puede comprobarse contra ella"
+        )
+        patron = coincidencia.group(1)
+        assert patron == f"%{MASCARA}%", (
+            f"{vista} ({fichero}) dice LIKE '{patron}', pero MASCARA en "
+            f"boe_agent.dominio.mascara es {MASCARA!r}: el patrón de la vista y "
+            f"la constante del código ya no coinciden"
+        )
+
     def test_ninguna_check_de_mascara_del_esquema_se_queda_fuera_de_la_lista(self):
         """La red que hace que la lista de arriba no envejezca sola: barre
         **todas** las migraciones buscando `NOT LIKE '%*%'` y comprueba que
@@ -189,7 +227,9 @@ class TestElPatronDeLaMigracionNoSeMueveSinElCodigo:
         red sin que nada se pusiera rojo. Es el defecto de completitud
         que `tests/db/test_concesiones_versionadas_esquema.py` tuvo que arreglar tres veces,
         aplicado al texto de las migraciones en vez de al catálogo."""
-        declaradas = {c for _, c in _CONSTRAINTS_DE_MASCARA}
+        declaradas = {c for _, c in _CONSTRAINTS_DE_MASCARA} | {
+            v for _, v in _VISTAS_DE_MASCARA
+        }
         encontradas = set()
         for sql in sorted((RAIZ / "migraciones").glob("*.sql")):
             encontradas |= constraints_que_mencionan(
@@ -291,6 +331,58 @@ class TestElBarridoNoTienePuntoCiego:
             ");"
         )
         assert constraints_que_mencionan(sql, MASCARA) == set()
+
+    def test_el_cuerpo_de_una_vista_sale_con_el_nombre_de_la_vista(self):
+        """Una vista puede llevar la regla de la máscara igual que una
+        CHECK, y antes salía como `SIN_NOMBRE` -- un centinela que pide
+        "nómbrala" por una guarda que ya tiene nombre. Ahora
+        `CREATE VIEW <nombre>` es una marca más."""
+        sql = (
+            "CREATE VIEW v_algo AS\n"
+            "SELECT nif, (nif LIKE '%*%') AS sin_clave FROM t;"
+        )
+        assert constraints_que_mencionan(sql, MASCARA) == {"v_algo"}
+
+    def test_create_or_replace_view_tambien_es_una_marca(self):
+        sql = (
+            "CREATE OR REPLACE VIEW v_algo AS\n"
+            "SELECT nif, (nif LIKE '%*%') AS sin_clave FROM t;"
+        )
+        assert constraints_que_mencionan(sql, MASCARA) == {"v_algo"}
+
+    def test_una_check_en_linea_sigue_siendo_sin_nombre_habiendo_vistas(self):
+        """La marca nueva no puede tapar la vieja: una guarda en línea
+        DENTRO de un fichero que también crea vistas sigue saliendo con el
+        centinela, no absorbida por la vista de al lado."""
+        sql = (
+            "CREATE TABLE t (\n"
+            "  nombre text NOT NULL CHECK (nombre NOT LIKE '*%')\n"
+            ");\n"
+            "CREATE VIEW v_algo AS SELECT nombre FROM t;"
+        )
+        assert constraints_que_mencionan(sql, MASCARA) == {SIN_NOMBRE}
+
+    def test_una_check_en_linea_DETRAS_de_una_vista_sigue_siendo_sin_nombre(self):
+        """El riesgo que trae la marca nueva: una vista no tiene final si
+        la región llega hasta la marca siguiente, así que una guarda en
+        línea escrita detrás saldría bautizada con el nombre de la vista.
+        Medido antes de cortar por el `;`: salía `v_algo`."""
+        sql = (
+            "CREATE VIEW v_algo AS SELECT nombre FROM t;\n"
+            "CREATE TABLE u (\n"
+            "  nombre text NOT NULL CHECK (nombre NOT LIKE '%*%')\n"
+            ");"
+        )
+        assert constraints_que_mencionan(sql, MASCARA) == {SIN_NOMBRE}
+
+    def test_una_mencion_antes_de_cualquier_marca_sigue_siendo_sin_nombre(self):
+        """La región anterior a la PRIMERA marca se sigue mirando, sea esa
+        marca una `CONSTRAINT` o un `CREATE VIEW`."""
+        sql = (
+            "UPDATE t SET marcado = true WHERE nombre LIKE '%*%';\n"
+            "CREATE VIEW v_algo AS SELECT nombre FROM t;"
+        )
+        assert constraints_que_mencionan(sql, MASCARA) == {SIN_NOMBRE}
 
     def test_el_esquema_real_no_tiene_ninguna_guarda_sin_nombre(self):
         """Y la consecuencia sobre el esquema de verdad: si alguna
