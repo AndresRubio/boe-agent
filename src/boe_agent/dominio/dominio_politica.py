@@ -17,6 +17,7 @@ Spec: `docs/superpowers/specs/2026-09-22-unidad-s7-organo-design.md` (DS7-3..5).
 from __future__ import annotations
 
 import csv
+import functools
 from importlib import resources
 from pathlib import Path
 
@@ -28,11 +29,19 @@ _PAQUETE_DATOS = "boe_agent.datos"
 _NOMBRE_CSV = "dominio_politica.csv"
 
 
+@functools.cache
 def cargar_dominios(*, ruta: Path | None = None) -> dict[str, int]:
     """El mapa `departamento_codigo -> finalidad`, leído del CSV publicado.
 
-    Lanza `ValueError` si una `finalidad` no es un entero o si un código
-    aparece dos veces. No sale a la red.
+    Lanza `ValueError` si una `finalidad` no es un entero mayor que cero,
+    si un código aparece dos veces, si una fila trae un código vacío o si
+    una fila corta hace que la lectura del CSV falle. No sale a la red.
+
+    Cacheada con `functools.cache`, con clave `ruta` incluida: el CSV
+    publicado no cambia entre llamadas dentro de un proceso, y sin caché
+    `dominio_de` reabriría el fichero en cada NIF. La caché es por `ruta`,
+    así que dos rutas distintas -- por ejemplo un fichero temporal de test
+    y el CSV publicado -- no se pisan entre sí.
 
     Por qué: un mapa que se deja pisar por la última fila, o que acepta una
     `finalidad` no numérica sin quejarse, es un fichero que nadie audita de
@@ -47,18 +56,33 @@ def cargar_dominios(*, ruta: Path | None = None) -> dict[str, int]:
     mapa: dict[str, int] = {}
     lector = csv.DictReader(texto.splitlines())
     for fila in lector:
-        codigo = fila["departamento_codigo"]
+        try:
+            codigo = fila["departamento_codigo"].strip()
+        except (TypeError, ValueError, AttributeError, KeyError) as exc:
+            raise ValueError(
+                f"fila incompleta en {_NOMBRE_CSV}: {fila!r}"
+            ) from exc
+        if not codigo:
+            raise ValueError(
+                f"departamento_codigo vacío en {_NOMBRE_CSV}: {fila!r}"
+            )
         if codigo in mapa:
             raise ValueError(
                 f"código de departamento repetido en {_NOMBRE_CSV}: {codigo!r}"
             )
         try:
             finalidad = int(fila["finalidad"])
-        except ValueError as exc:
+        except (TypeError, ValueError) as exc:
             raise ValueError(
                 f"finalidad no entera en {_NOMBRE_CSV} para {codigo!r}: "
                 f"{fila['finalidad']!r}"
             ) from exc
+        if finalidad <= 0:
+            raise ValueError(
+                f"finalidad no positiva en {_NOMBRE_CSV} para {codigo!r}: "
+                f"{finalidad}. 0 es DOMINIO_SIN_MAPEAR, reservado para "
+                f"\"sin fila\" y no escribible desde el fichero"
+            )
         mapa[codigo] = finalidad
     return mapa
 

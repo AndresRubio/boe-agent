@@ -81,3 +81,64 @@ class TestElFicheroMalFormadoSeQueja:
         )
         with pytest.raises(ValueError):
             cargar_dominios(ruta=ruta)
+
+    def test_un_codigo_con_espacios_no_carga_silenciosamente(self, tmp_path):
+        # C2: ' 4335 ' no es '4335' -- sin `.strip()` carga una clave que
+        # `dominio_de("4335")` nunca alcanza.
+        ruta = tmp_path / "dominio_politica.csv"
+        ruta.write_text(
+            "departamento_codigo,departamento_nombre,finalidad,nota\n"
+            " 4335 ,Ministerio de Sanidad,9,x\n",
+            encoding="utf-8",
+        )
+        assert cargar_dominios(ruta=ruta) == {"4335": 9}
+
+    def test_un_codigo_vacio_es_un_error(self, tmp_path):
+        ruta = tmp_path / "dominio_politica.csv"
+        ruta.write_text(
+            "departamento_codigo,departamento_nombre,finalidad,nota\n"
+            ",Ministerio de Sanidad,9,x\n",
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError):
+            cargar_dominios(ruta=ruta)
+
+    def test_una_finalidad_negativa_es_un_error(self, tmp_path):
+        ruta = tmp_path / "dominio_politica.csv"
+        ruta.write_text(
+            "departamento_codigo,departamento_nombre,finalidad,nota\n"
+            "4335,Ministerio de Sanidad,-3,x\n",
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError):
+            cargar_dominios(ruta=ruta)
+
+    def test_una_finalidad_cero_es_un_error(self, tmp_path):
+        # 0 es DOMINIO_SIN_MAPEAR, reservado para "sin fila": el CSV no
+        # puede escribirlo.
+        ruta = tmp_path / "dominio_politica.csv"
+        ruta.write_text(
+            "departamento_codigo,departamento_nombre,finalidad,nota\n"
+            "4335,Ministerio de Sanidad,0,x\n",
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError):
+            cargar_dominios(ruta=ruta)
+
+    def test_una_fila_corta_da_valueerror_no_typeerror(self, tmp_path):
+        # C4: el docstring promete ValueError; una fila corta le da al lector
+        # `None` en las columnas que faltan, y eso reventaba con TypeError.
+        ruta = tmp_path / "dominio_politica.csv"
+        ruta.write_text(
+            "departamento_codigo,departamento_nombre,finalidad,nota\n"
+            "4335\n",
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError):
+            cargar_dominios(ruta=ruta)
+
+
+class TestElMapaSeCachea:
+    def test_dos_llamadas_devuelven_el_mismo_objeto(self):
+        # C5: sin caché, cada `dominio_de` reabre y reparsea el CSV.
+        assert cargar_dominios() is cargar_dominios()

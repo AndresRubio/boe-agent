@@ -528,6 +528,12 @@ class TestElUpsertActualizaLoQueCambio:
         )
         assert _uno(conn, "SELECT departamento_codigo FROM organo") == \
             DEPARTAMENTO_MAPEADO
+        # `organo_grafia.veces` es el recuento real de esta pasada, no un
+        # marcador de presencia: 20, no 1.
+        assert _uno(
+            conn,
+            "SELECT veces FROM organo_grafia WHERE organo_raw = 'ADIF - Presidencia'",
+        ) == 20
 
 
 class TestElCandadoYLaTransaccion:
@@ -655,7 +661,7 @@ class TestLasCuotasLlevanDenominador:
 
         retenidos = resultado.cuota_retenidos_a_cero
         assert (retenidos.numerador, retenidos.denominador) == (0, 3)
-        assert "órganos vigentes" in retenidos.poblacion
+        assert "conocidos" in retenidos.poblacion
 
         contratos = resultado.cuota_contratos_con_organo
         assert (contratos.numerador, contratos.denominador) == (10, 12)
@@ -664,3 +670,34 @@ class TestLasCuotasLlevanDenominador:
     def test_una_poblacion_vacia_da_none_y_no_cero(self, conn):
         assert Cuota(0, 0, "ninguna población").porcentaje is None
         assert Cuota(1, 2, "media").porcentaje == 50.0
+
+
+class TestElRetenidoSeMideSobreOrganosConocidos:
+    """C1 §21: numerador y denominador de `cuota_retenidos_a_cero` eran
+    conjuntos disjuntos -- un retenido nunca está en `len(organos)`, así
+    que la cuota no medía una parte de nada y podía superar el 100 %."""
+
+    def test_un_retenido_entre_cuatro_conocidos_da_uno_de_cuatro(self, conn):
+        # Tres compradores grandes (27 contratos cada uno) y uno pequeño
+        # (9): enterrar el pequeño entero pierde 9 de 90 -- 90% sobrevive,
+        # por encima de UMBRAL_MERMA_ORGANOS, así que la guarda no salta.
+        grandes = [
+            ("Q2801660H", "ADIF - Presidencia", "ES300", DEPARTAMENTO_SIN_MAPEAR, "Adif"),
+            ("Q2826000H", "AEAT", "ES300", DEPARTAMENTO_SIN_MAPEAR, "Hacienda"),
+            ("S2817015G", "Salud Pública", "ES300", DEPARTAMENTO_MAPEADO, "Sanidad"),
+        ]
+        pequeno = [("Q2820002J", "CIEMAT", "ES300", DEPARTAMENTO_SIN_MAPEAR, "X")]
+        _sembrar_contratos(conn, grandes, veces=27)
+        _sembrar_contratos(conn, pequeno, veces=9, desplazamiento=100_000)
+        proyectar_organos(conn)
+        conn.commit()
+
+        _enterrar(conn, "nif_organo = %s", ("Q2820002J",))
+        resultado = proyectar_organos(conn)
+
+        retenidos = resultado.cuota_retenidos_a_cero
+        # La lectura honesta es 1 de 4 -- vigentes (3) + retenidos (1) --
+        # no 1 de 3, que es lo que `len(organos)` solo publicaba.
+        assert (retenidos.numerador, retenidos.denominador) == (1, 4)
+        assert "conocidos" in retenidos.poblacion
+        assert retenidos.porcentaje == 25.0

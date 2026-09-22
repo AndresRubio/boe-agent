@@ -64,6 +64,16 @@ POBLACION_CONTRATOS = (
 )
 POBLACION_ORGANOS = "órganos vigentes de esta pasada (nif_organo distintos)"
 
+#: La población de `cuota_retenidos_a_cero`: el numerador cuenta órganos que
+#: **no** están en `POBLACION_ORGANOS` -- los retenidos a cero de esta
+#: pasada --, así que compartir el denominador con las demás cuotas
+#: publicaría una cifra que puede superar el 100 %. Nombre distinto a
+#: propósito: no es un sinónimo de `POBLACION_ORGANOS`, es la unión de lo
+#: visto y lo retenido.
+POBLACION_ORGANOS_CONOCIDOS = (
+    "órganos conocidos (vigentes y retenidos de nif_organo distintos)"
+)
+
 
 class DimensionVacia(ErrorIngesta):
     """La proyección produjo cero órganos y aplicarla vaciaría una
@@ -372,7 +382,11 @@ def _verificar_no_menguada(supervivientes: int, anteriores: int) -> None:
 def _upsert_organos(conn: psycopg.Connection, organos: dict[str, _Organo]) -> None:
     """Upsert, nunca `TRUNCATE` ni `DELETE`. Arbitra por `ON CONFLICT
     (nif_organo)`, que es la clave primaria y la única columna que la
-    fuente publica. Transacción: del llamante."""
+    fuente publica. Transacción: del llamante.
+
+    #: `organo.grafias` es el recuento de grafías **vigentes de esta
+    #: pasada**, no de las filas que sostiene `organo_grafia`: una grafía
+    #: que deja de aparecer se retiene allí a cero y no se resta aquí."""
     with conn.cursor() as cur:
         cur.executemany(
             sql.SQL(
@@ -559,7 +573,9 @@ def proyectar_organos(conn: psycopg.Connection) -> ResultadoOrganos:
         cuota_nif_valido=Cuota(con_nif_valido, len(organos), POBLACION_ORGANOS),
         cuota_con_dominio=Cuota(con_dominio, len(organos), POBLACION_ORGANOS),
         cuota_con_varias_grafias=Cuota(con_varias, len(organos), POBLACION_ORGANOS),
-        cuota_retenidos_a_cero=Cuota(len(ausentes), len(organos), POBLACION_ORGANOS),
+        cuota_retenidos_a_cero=Cuota(
+            len(ausentes), len(organos) + len(ausentes), POBLACION_ORGANOS_CONOCIDOS
+        ),
         cuota_dominios_distintos=Cuota(
             len(dominios), len(organos), POBLACION_ORGANOS
         ),

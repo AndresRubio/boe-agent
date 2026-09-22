@@ -2552,6 +2552,11 @@ the quota block. **This is an open item, not a fix**: no code was changed for it
 because the design is what is wrong and amending the sentence without amending the design
 would leave the same contradiction one file away.
 
+**Resolved in review S7-7:** the denominator is now `len(organos) + len(ausentes)` under a
+distinct population string, `POBLACION_ORGANOS_CONOCIDOS` — "órganos conocidos (vigentes y
+retenidos de nif_organo distintos)" — so the quota reads as a share of the union it was
+always meant to describe, never above 100%.
+
 ### What the sweep of the other documents turned up
 
 - **`estado-actual.md` credited unit 8 with `anuncio`/`lote`.** The single most consequential
