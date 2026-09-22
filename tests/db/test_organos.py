@@ -254,6 +254,26 @@ class TestLaClaveEsElNifQuePublicaLaFuente:
         assert _uno(conn, "SELECT grafias FROM organo") == 2
 
 
+class TestElNifSinNombreSeProyecta:
+    """`organo_raw` de `contrato` es nullable (`0013`): el parser publica
+    `nif_organo` y `organo_raw` de forma independiente, y un comprador con
+    NIF y sin nombre es publicable. La proyección no puede exigir lo que la
+    fuente no promete."""
+
+    def test_un_comprador_con_nif_y_sin_nombre_se_proyecta_con_grafia_raw_null(
+        self, conn
+    ):
+        _sembrar_contratos(
+            conn,
+            [("S2817015G", None, None, None, None)],
+        )
+        proyectar_organos(conn)
+        assert _uno(conn, "SELECT count(*) FROM organo") == 1
+        assert _uno(conn, "SELECT nif_organo FROM organo") == "S2817015G"
+        assert _uno(conn, "SELECT count(*) FROM organo_grafia") == 1
+        assert _uno(conn, "SELECT organo_raw FROM organo_grafia") is None
+
+
 class TestElDepartamentoSeRechazaNoSeArbitra:
     def test_dos_departamentos_bajo_un_nif_levantan_y_no_escriben_nada(self, conn):
         # C5. Medido 0 de 26 y 0 de 18: sintético a propósito, y el umbral

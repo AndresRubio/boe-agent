@@ -312,6 +312,17 @@ class TestOrganoGrafiaColumnasNoVacias:
         )
         conn_con_organo.rollback()
 
+    def test_organo_raw_null_se_acepta(self, conn_con_organo):
+        # `organo_raw` es nullable (a diferencia de `0012`'s
+        # `convocante_grafia`): el parser publica `nif_organo` y
+        # `organo_raw` de forma independiente, así que un comprador con NIF
+        # y sin nombre es publicable -- corrige el desacuerdo que dejaba
+        # esta columna `NOT NULL` mientras `contrato.organo_raw` (la fuente
+        # de esta proyección) es nullable desde el mismo `0013`.
+        _insertar_grafia(conn_con_organo, organo_raw=None)
+        conn_con_organo.commit()
+        assert _contar_grafias(conn_con_organo) == 1
+
     def test_nuts_raw_vacio_se_rechaza(self, conn_con_organo):
         with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
             _insertar_grafia(conn_con_organo, nuts_raw="")

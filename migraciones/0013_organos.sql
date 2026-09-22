@@ -103,6 +103,10 @@
 -- que no hay una sola fila a la que apuntar (el mismo motivo que
 -- `regiones.id_padre` en `04-taxonomias.md`). Diseño §3.4, DS7-4.
 --
+-- `organo_grafia.organo_raw` es nullable porque el parser publica
+-- `nif_organo` y `organo_raw` de forma independiente, así que un comprador
+-- con NIF y sin nombre es publicable.
+--
 -- ## (f) El cierre de F6, y por qué vive aquí
 --
 -- `0012` le dio a `convocante` una CHECK de control de caracteres sobre sus
@@ -170,7 +174,10 @@ CREATE TABLE organo_grafia (
 
   -- El cuádruple CRUDO, verbatim de la fuente -- diseño §1.3: el grano de
   -- la fuente es más fino que su propia clave, y esto es lo que lo retiene.
-  organo_raw              text NOT NULL,
+  -- `organo_raw` es nullable porque el parser publica `nif_organo` y
+  -- `organo_raw` de forma independiente: un comprador con NIF y sin nombre
+  -- es publicable.
+  organo_raw              text,
   nuts_raw                text,
   departamento_codigo_raw text,
   departamento_raw        text,
@@ -180,7 +187,7 @@ CREATE TABLE organo_grafia (
   -- importada en Python desde `dominio.convocante.SEPARADOR`/`AUSENTE` y no
   -- re-declarada aquí.
   clave_grafia            text GENERATED ALWAYS AS (
-                            organo_raw || E'\x1F' ||
+                            coalesce(organo_raw, E'\x1E') || E'\x1F' ||
                             coalesce(nuts_raw, E'\x1E') || E'\x1F' ||
                             coalesce(departamento_codigo_raw, E'\x1E') || E'\x1F' ||
                             coalesce(departamento_raw, E'\x1E')
@@ -189,7 +196,8 @@ CREATE TABLE organo_grafia (
   veces                   integer NOT NULL,
 
   CONSTRAINT organo_grafia_grano PRIMARY KEY (nif_organo, clave_grafia),
-  CONSTRAINT organo_grafia_organo_raw_no_vacio CHECK (organo_raw <> ''),
+  CONSTRAINT organo_grafia_organo_raw_no_vacio
+    CHECK (organo_raw IS NULL OR organo_raw <> ''),
   CONSTRAINT organo_grafia_nuts_raw_no_vacio
     CHECK (nuts_raw IS NULL OR nuts_raw <> ''),
   CONSTRAINT organo_grafia_departamento_codigo_raw_no_vacio
