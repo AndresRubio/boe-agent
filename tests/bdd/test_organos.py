@@ -32,9 +32,11 @@ PARSER_VERSION = "test-bdd-organos"
 
 #: El departamento que `datos/dominio_politica.csv` sí mapea (Sanidad -> 9).
 DEPARTAMENTO_MAPEADO = "4335"
-#: Un código que no aparece en el CSV publicado -- el "no mapeado" del
-#: escenario C6.
-DEPARTAMENTO_SIN_MAPEAR = "9586"
+#: El código que el CSV publicado deja sin fila a propósito (`5140`, Hacienda)
+#: -- el "no mapeado" del escenario C6. Era `9586` hasta que el CSV mapeó
+#: Transportes a 16; `tests/dominio/test_dominio_politica.py` fija que `5140`
+#: siga fuera.
+DEPARTAMENTO_SIN_MAPEAR = "5140"
 
 
 @pytest.fixture

@@ -49,7 +49,12 @@ PARSER_VERSION = "test-organos"
 #: El departamento que el CSV publicado sí mapea (`4335`, Sanidad -> 9). Se
 #: nombra aquí una vez para que ningún test repita el número suelto.
 DEPARTAMENTO_MAPEADO = "4335"
-DEPARTAMENTO_SIN_MAPEAR = "9586"
+#: El departamento que el CSV publicado deja sin fila a propósito (`5140`,
+#: Hacienda); `tests/dominio/test_dominio_politica.py` fija que siga fuera.
+#: Fue `9586` mientras el CSV tenía una sola fila: desde que Transportes mapea
+#: a 16, un código "sin mapear" elegido por no estar todavía rellenado deja de
+#: serlo sin que ningún test de aquí lo note.
+DEPARTAMENTO_SIN_MAPEAR = "5140"
 
 #: Los compradores que se siembran por defecto: `(nif, nombre, nuts,
 #: departamento_codigo, departamento_raw)`. Llevan las tres formas que el
@@ -492,7 +497,8 @@ class TestElUpsertActualizaLoQueCambio:
     def test_la_segunda_pasada_mueve_grafias_contratos_importe_y_dominio(self, conn):
         _sembrar_contratos(
             conn,
-            [("Q2801660H", "ADIF - Presidencia", "ES300", "9586", "Adif")],
+            [("Q2801660H", "ADIF - Presidencia", "ES300", DEPARTAMENTO_SIN_MAPEAR,
+              "Adif")],
             veces=20,
         )
         proyectar_organos(conn)

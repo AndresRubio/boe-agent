@@ -2004,6 +2004,7 @@ class TestCompletitudRestricciones:
             "l0_paginas_total_elements_no_negativo",
             "l0_paginas_cabe_en_su_pagina",
             "l0_paginas_no_excede_la_ventana",
+            "l0_paginas_ventana_es_fecha_iso",
         }
 
 

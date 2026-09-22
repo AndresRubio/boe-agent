@@ -698,8 +698,11 @@ class TestCuarentenaVentanaEsIso:
 
     @pytest.mark.parametrize("ventana", ["no soy una fecha", "03/09/2026", "", "2026-9-3"])
     def test_una_ventana_mal_formada_se_rechaza(self, conn, ventana):
+        # con_l0=False: desde `0015` l0_paginas también exige una ventana
+        # ISO (`l0_paginas_ventana_es_fecha_iso`), así que la página de
+        # relleno fallaría antes del INSERT de cuarentena que se quiere aislar.
         with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_cuarentena(conn, ventana=ventana)
+            _insertar_cuarentena(conn, ventana=ventana, con_l0=False)
         assert excinfo.value.diag.constraint_name == "cuarentena_ventana_es_iso"
         conn.rollback()
 

@@ -84,6 +84,10 @@ _CHECKS_DE_ESTE_CODIGO = frozenset(
         "l0_paginas_descartados_no_negativos",
         "l0_paginas_pagina_no_vacia",
         "l0_paginas_hash_es_sha256_hex",
+        # `0015`. La ventana no viene de la fuente: la escribe `barrido`
+        # con `dia.isoformat()`, así que una ventana mal formada es un
+        # fallo de quien llama.
+        "l0_paginas_ventana_es_fecha_iso",
     }
 )
 
