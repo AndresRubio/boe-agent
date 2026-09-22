@@ -149,12 +149,17 @@ def guardar_contrato(conn, contrato: Contrato, *, source_url: str) -> str:
             cur.execute(
                 f"INSERT INTO {TABLA} (documento_id, lote, adjudicatario_raw,"
                 " nif_adjudicatario, importe_adjudicacion,"
+                " nif_organo, organo_raw, nuts_organo,"
+                " departamento_codigo, departamento_raw,"
                 " fila_hash, source_url, parser_version)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     contrato.documento_id, contrato.lote,
                     contrato.adjudicatario_raw, contrato.nif_adjudicatario,
                     contrato.importe_adjudicacion,
+                    contrato.nif_organo, contrato.organo_raw,
+                    contrato.nuts_organo, contrato.departamento_codigo,
+                    contrato.departamento_raw,
                     contrato.fila_hash, source_url, _parser_version(),
                 ),
             )

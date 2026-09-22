@@ -30,6 +30,11 @@ def _contrato(**cambios) -> Contrato:
         "adjudicatario_raw": "Suministros Fabricados Uno, S.A.",
         "nif_adjudicatario": "A08435356",
         "importe_adjudicacion": Decimal("4526.60"),
+        "nif_organo": "Q2826000H",
+        "organo_raw": "Agencia Estatal de Administración Tributaria",
+        "nuts_organo": "ES300",
+        "departamento_codigo": "E05108",
+        "departamento_raw": "MINISTERIO DE HACIENDA",
         "fila_hash": "c" * 64,
     }
     base.update(cambios)
@@ -312,7 +317,7 @@ class TestCuarentena:
         fetched_at = _anclar(conn)
         _cuarentenar(conn, fetched_at)
 
-        monkeypatch.setattr(anuncios, "PARSER_VERSION", "anuncios_l1/3")
+        monkeypatch.setattr(anuncios, "PARSER_VERSION", "anuncios_l1/4")
         assert _cuarentenar(conn, fetched_at) == contratos.CUARENTENA_NUEVA
 
         assert len(contratos.cuarentena_pendiente(conn, VENTANA_CUARENTENA)) == 2
@@ -443,6 +448,74 @@ class TestElAnuncioQueSeArreglaYVuelveARomperse:
             fila[2] for fila in contratos.cuarentena_pendiente(conn, VENTANA_CUARENTENA)
         ]
         assert detalle.count("ya se había resuelto") == 1
+
+
+class TestElCompradorLlegaAL1:
+    """`0013` le da cinco columnas al comprador en `contrato`. Las cuatro
+    pruebas de esta clase son la contrapartida de `db/contratos.py`: que las
+    cinco viajen tal cual, que su ausencia sea legítima, que no rompan el
+    camino sin cambios y que un comprador distinto sí sea un cambio."""
+
+    def test_las_cinco_columnas_guardan_lo_que_el_parser_saco(self, conn):
+        _guardar(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT nif_organo, organo_raw, nuts_organo,"
+                " departamento_codigo, departamento_raw FROM contrato"
+            )
+            assert cur.fetchone() == (
+                "Q2826000H", "Agencia Estatal de Administración Tributaria",
+                "ES300", "E05108", "MINISTERIO DE HACIENDA",
+            )
+
+    def test_un_contrato_sin_comprador_se_guarda_igual(self, conn):
+        # `nif_organo` es nullable: nada se descarta en silencio.
+        _guardar(
+            conn, nif_organo=None, organo_raw=None, nuts_organo=None,
+            departamento_codigo=None, departamento_raw=None,
+        )
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT nif_organo, organo_raw, nuts_organo,"
+                " departamento_codigo, departamento_raw FROM contrato"
+            )
+            assert cur.fetchone() == (None, None, None, None, None)
+
+    def test_el_camino_sin_cambios_sigue_sin_escribir_nada(self, conn):
+        # La disciplina de `0010`: mismo `fila_hash`, cero escrituras, y
+        # `ingested_at` no se mueve.
+        _guardar(conn)
+        with conn.cursor() as cur:
+            cur.execute("SELECT ingested_at FROM contrato")
+            antes = cur.fetchone()[0]
+        assert _guardar(conn) == "sin_cambios"
+        with conn.cursor() as cur:
+            cur.execute("SELECT count(*), max(ingested_at) FROM contrato")
+            assert cur.fetchone() == (1, antes)
+
+    def test_un_comprador_distinto_sobre_el_mismo_grano_abre_version_nueva(self, conn):
+        # El comprador entra en `fila_hash`, así que cambiarlo es un cambio.
+        _guardar(conn)
+        assert _guardar(
+            conn, nif_organo="Q2801660H", organo_raw="ADIF - Presidencia",
+            fila_hash="d" * 64,
+        ) == "modificado"
+        with conn.cursor() as cur:
+            cur.execute("SELECT count(*) FROM contrato")
+            assert cur.fetchone()[0] == 2
+            cur.execute(
+                "SELECT nif_organo, organo_raw FROM contrato"
+                " WHERE valid_to IS NOT NULL"
+            )
+            # El viejo sigue ahí, intacto: nada se borra.
+            assert cur.fetchone() == (
+                "Q2826000H", "Agencia Estatal de Administración Tributaria",
+            )
+            cur.execute(
+                "SELECT nif_organo, organo_raw FROM contrato"
+                " WHERE valid_to IS NULL"
+            )
+            assert cur.fetchone() == ("Q2801660H", "ADIF - Presidencia")
 
 
 class TestLaFixturaEnteraEntra:
