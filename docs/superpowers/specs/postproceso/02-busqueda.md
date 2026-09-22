@@ -4,14 +4,79 @@
 
 ## What exists
 
-```
-Postgres full-text search, 'spanish' configuration, over:
-  concesion.descripcion / convocatoria.descripcion   (116 chars median)
-  entidad.nombre_preferido  +  entidad_nombre.nombre_raw
-  convocante.nivel3
-  lote.descripcion
-  anuncio.organo_raw
-```
+**Built 2026-09-23 (unit P3)** — [design](../2026-09-23-unidad-p3-busqueda-design.md),
+`PROGRESS.md` §26; `migraciones/0018_busqueda.sql` and `src/boe_agent/comandos/buscar.py`.
+`0018` is **written and unapplied on 5433**. Postgres full-text search, `spanish`
+configuration, over this corpus (row counts read-only on the dev database, January 2025,
+design §1.3):
+
+| text column | rows | notes |
+|---|---:|---|
+| `entidad_nombre.nombre_raw` | 28,006 | 109 rows carry `¿`, `Ã` or `Ð` |
+| `entidad.nombre_preferido` | 27,374 | |
+| `concesion.convocatoria` (current) | 41,170 rows, 1,120 distinct | median length 145, max 255; versioned |
+| `concesion.descripcion_cooficial` (current, non-null) | 6,046 rows, 235 distinct | indexed together with `convocatoria` |
+| `convocante_grafia` (`nivel1_raw`/`nivel2_raw`/`nivel3_raw`) | 421 | the three raw levels, joined |
+| `organo_grafia.organo_raw` | 7 | BOE: the buyer's name |
+| `contrato.adjudicatario_raw` (current) | 7 | BOE: the awardee's name; versioned |
+
+- **The normaliser**, `normalizar_busqueda(text)`, one SQL function, `IMMUTABLE STRICT`,
+  applied to **both** the indexed expression and the query, so the two sides cannot drift.
+  In order: the **six** mojibake families, longest first (`&XD1`, `Ã‘`, `Ã¿`, `Ã?` → `Ñ`;
+  `Ã‰` → `É`; then the single characters `¿` → `Ñ`, `Ð` → `Ñ` — `Ã¿` contains `¿`, so the
+  order matters); `upper()`; `translate('ÁÉÍÓÚÜ' → 'AEIOUU')`. **`Ñ` is kept** (it is a
+  letter; stripping it would merge `AÑO` with `ANO`). **Only those six accented letters are
+  stripped**: Catalan `È` and `Ò` (and any other accent outside `ÁÉÍÓÚÜ`) are not, so
+  `VALÈNCIA` and `VALENCIA` do not meet. It is a search heuristic, not a repair: a literal
+  `¿` in a description indexes as `Ñ`.
+- **Six expression GIN indexes**, `gin (to_tsvector('spanish', normalizar_busqueda(…)))`, one
+  per row of the table above except that `convocatoria` and `descripcion_cooficial` share
+  one: `entidad_nombre_busqueda_idx`, `entidad_busqueda_idx`,
+  `convocante_grafia_busqueda_idx`, `organo_grafia_busqueda_idx`, `concesion_busqueda_idx`
+  and `contrato_busqueda_idx`. The last two are **partial** (`WHERE valid_to IS NULL`):
+  current rows are the only population a search serves. **No stored `tsvector` column**:
+  `concesion` is versioned (~19.7M rows per backfilled year), a stored column would be
+  written for every tombstoned version too and `COLUMNAS_VERSION` would gain a column nobody
+  reads; an expression index occupies no space in the row and changes no `INSERT`.
+  `contrato_busqueda_idx` has **no function reading it** in v1.
+- **Four functions**, all `STABLE`, all on `plainto_tsquery('spanish',
+  normalizar_busqueda($1))` — an empty or stop-word-only query (`''`, `'de la'`) is an empty
+  `tsquery` and returns zero rows, never an error and never everything. No ranking; the
+  orders exist so two identical calls agree:
+
+  | function | one row per | order |
+  |---|---|---|
+  | `buscar_entidades(texto)` | `entidad` (`clave, nif, nombre_preferido, grafias_coincidentes, veces_coincidentes`), matched through `entidad_nombre` **or** `nombre_preferido` — two indexed lookups joined, not one `OR`, so both GIN indexes are used | `veces_coincidentes DESC, clave` |
+  | `buscar_convocantes(texto)` | `convocante` (`id, nivel1, nivel2, nivel3, grafias_coincidentes`) | `grafias_coincidentes DESC, id` |
+  | `buscar_organos(texto)` | `organo` (`nif_organo, grafias_coincidentes`) | `grafias_coincidentes DESC, nif_organo` |
+  | `buscar_convocatorias(texto)` | distinct current `(id_convocatoria, convocatoria)` (`… , concesiones`) | `concesiones DESC, id_convocatoria, convocatoria` |
+
+- **The reporter**, `python -m boe_agent.comandos.buscar <texto>` — the fourteenth entry
+  point and the fifth read-only mode (applies no migration). One summary line
+  `"<texto>": N entidades · N convocantes · N órganos · N convocatorias` with each corpus's
+  true count, then up to 20 rows per corpus; no percentage; exit 2 with no argument, or on a
+  base missing a table or one of the four functions (a base through `0017` has every table
+  and no function, so it checks `to_regprocedure` too).
+- **Extensions: available, not installed, not needed.** `unaccent`, `pg_trgm` and
+  `fuzzystrmatch` are available on the dev server and not installed (measured 2026-09-23).
+  `CREATE EXTENSION` needs privileges this project should not assume, and `unaccent()` is
+  `STABLE`, which an expression index cannot use; everything above is `replace`, `upper` and
+  `translate`, all `IMMUTABLE`.
+
+**`lote.descripcion` and `anuncio.organo_raw` never existed.** Decision 16 collapsed the pair
+into `contrato` (`../storage/00-decisions.md`, "Decision 16, reaffirmed"), which carries no
+description column at all. What BOE contributes to the search corpus instead is the buyer's
+name, `organo_grafia.organo_raw`, and the awardee's, `contrato.adjudicatario_raw`. The
+sketch this section carried until 2026-09-23 is kept as it stood:
+
+> ```
+> Postgres full-text search, 'spanish' configuration, over:
+>   concesion.descripcion / convocatoria.descripcion   (116 chars median)
+>   entidad.nombre_preferido  +  entidad_nombre.nombre_raw
+>   convocante.nivel3
+>   lote.descripcion
+>   anuncio.organo_raw
+> ```
 
 Indexing `entidad_nombre` matters: Cruz Roja (`Q2866001G`) appears under **133 distinct spellings** across its full history (5,867 records, 2022-01-01 -> 2026-09-10, one `idPersona`, measured 2026-09-13 via `nifCif=Q2866001G` — see `../ingestion/08-measurements.md`), including `CREU ROJA`, `CRUZ VERMELLA` and `MUNGIALDEKO GURUTZE GORRIA`. A search for any variant must find the entity, even though the variants are never used as a key.
 
@@ -46,9 +111,18 @@ Two corrections to that sketch, 2026-09-13:
 - **it read `entidad (nif)`**. `entidad` is no longer keyed by NIF: decision O2 (`../ingestion/00-decisions.md`, decision 2 as amended) gives the no-NIF bucket one entity per `idPersona`, and `migraciones/0008_entidades.sql` keys the table on a generated `clave` (`'nif:' || nif` / `'idp:' || id_persona`), with `nif` and `id_persona` both nullable columns beside it. Filtering by NIF is still possible — on the `nif` column, not on the key.
 - **`tipo_entidad` is not populated.** Unit 5 deliberately did not create it (`PLAN.md`, decision D2): there is no data directory for the curated list and no code path that would fill it, and the curation premise for `V` is refuted with its denominator in `../storage/03-entidades.md`. It stays in this sketch as an intended filter, not an available one. `forma_juridica` — the published NIF prefix, restricted to the seventeen letters of Orden EHA/451/2008 — is the one that exists today.
 
+> *2026-09-22 (unit P1): **`tipo_entidad` is now available as a filter.** The bullet above
+> stays as it stood; `migraciones/0016_tipo_entidad.sql` added `entidad.tipo_entidad`, and
+> `comandos.entidades` writes it from two published CSVs (`src/boe_agent/datos/`) — the
+> curated `Q` list included, `V` still mapped to `sin_clasificar` pending `PLAN.md` D-1
+> (`IMPLEMENTATION-ORDER.md` §P1, `PROGRESS.md` §24). Unit P3 (2026-09-23) does not filter
+> by it: search is the entry, `tipo_entidad` a filter applied to what it returns.*
+
 "How much did Cruz Roja receive in 2025" is `nifCif` + date range, not a search query.
 
 ## Mojibake
+
+**The count is six now** (2026-09-23): the five below plus `ESPA&XD1OLA`, 14 records of the fixture — see the correction at the end of this section. `normalizar_busqueda` handles all six. The paragraph as it stood:
 
 The source ships corrupted text, in **five** measured families — `ESPA¿OLA` (81 records, `U+00BF`), `ESPAÃ¿OLA` (49, `U+00C3 U+00BF`), `ESPAÐOLA` (43, `U+00D0`), `ESPAÃ‘OLA COMITÃ‰...` (9) and `ESPAÃ?OLA` (4), measured 2026-09-13 over the 5,867 records of `nifCif=Q2866001G`. Store raw, and index a normalised form alongside so a correctly-spelled query still matches a corrupted record. Never repair the raw value in place: it is evidence of what the source published.
 

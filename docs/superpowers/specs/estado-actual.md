@@ -24,6 +24,7 @@ taxonomy dimension tables. Then units 2, 3, 4 and 5 of the ingestion order:
 | S8 | the three serving views | migration `0014`; `v_concesion_rollup` (no `importe`), `v_adjudicacion` (drops no award), `v_cobertura` (pairs and a population, never a rate), plus `comandos/cobertura.py`, the read-only reporter |
 | P1 | `tipo_entidad` and the curated Q list | `dominio/tipo_entidad.py` + `datos/tipo_entidad_prefijos.csv` + `datos/tipo_entidad_excepciones.csv`, migration `0016`; `entidad.tipo_entidad`, three more `v_cobertura` rows |
 | P2 | `retraso_publicacion` | generated column on `concesion`, `v_retraso_publicacion`, two `v_cobertura` rows, `comandos/retrasos.py` (read-only), migration `0017` |
+| P3 | full-text search | migration `0018`: `normalizar_busqueda`, six GIN expression indexes, `buscar_entidades`/`buscar_convocantes`/`buscar_organos`/`buscar_convocatorias`; `comandos/buscar.py` (read-only); `db/lectura.py` shared reader |
 
 > *The unit-8 row read "`anuncio`/`lote`" from 2026-09-17 to 2026-09-22. **Neither table
 > has ever existed**: unit 8 built `contrato` and `contrato_cuarentena`, decision 16 having
@@ -101,6 +102,13 @@ lets them gain it first). Until then its CHECK and its view body are still edita
 a writing command runs there (the intended one is `entidades` or any projection;
 `retrasos` itself applies nothing and exits 2 until then). Until then its column and both
 view bodies are still editable in place. PROGRESS.md §25.
+
+**`0018_busqueda.sql` (P3) was written 2026-09-23 and is unapplied on 5433** as well: `0017`
+and `0018` are both written and unapplied there, and the next writing command applies and
+freezes the two together. `0018` adds a normaliser, six indexes and four search functions and
+writes no row, so applying it changes no stored value; until then its normaliser — the six mojibake
+families and the accent list — and the four function bodies are still editable in place.
+`buscar` applies nothing and exits 2 on a base without the four functions. PROGRESS.md §26.
 
 > *The paragraph below was true until that run and is kept as it stood:*
 >
@@ -180,9 +188,14 @@ rewrite them.
 
 ## Read-only modes and migrations
 
-Every command applies pending migrations before doing its work **except the four
-read-only modes**, `--completitud`, `conciliacion`, `cobertura` and `retrasos`, which apply
-none.
+Every command applies pending migrations before doing its work **except the five
+read-only modes**, `--completitud`, `conciliacion`, `cobertura`, `retrasos` and `buscar`,
+which apply none.
+
+> *Later on 2026-09-23 this paragraph read, as it stood: "Every command applies pending
+> migrations before doing its work **except the four read-only modes**, `--completitud`,
+> `conciliacion`, `cobertura` and `retrasos`, which apply none." Unit P3 added
+> `comandos.buscar`, the fifth.*
 
 > *This paragraph read "the three read-only modes, `--completitud`, `conciliacion` and
 > `cobertura`" until 2026-09-23, when unit P2 added `comandos.retrasos`, the fourth.*
@@ -213,6 +226,11 @@ refuses with a non-zero exit if it is not — see `migraciones.exigir_tablas`:
   `observaciones_boe`, `entidad` — because a half-migrated schema otherwise fails later and with a
   worse error. `exigir_tablas` resolves a view through `to_regclass`, so a view name is a
   legal entry in that tuple; S8 is what made it one.
+- `buscar` requires the seven tables its four functions read — `entidad`, `entidad_nombre`,
+  `convocante`, `convocante_grafia`, `organo`, `organo_grafia`, `concesion` — **and the four
+  functions themselves**, checked with `to_regprocedure`: a base migrated through `0017` has
+  every table and no function, so `exigir_tablas` alone would let it through to an
+  `UndefinedFunction`. It exits 2 naming what is missing.
 
 > *`0014` is applied on 5433 since 2026-09-22 and `cobertura` reads there. Before that it
 > refused with `EsquemaIncompleto` and a non-zero exit, by design: the exemption means the

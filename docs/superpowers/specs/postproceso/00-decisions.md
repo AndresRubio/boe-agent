@@ -23,6 +23,15 @@ Embedding 116-character truncated titles costs real money and adds close to noth
 
 **Consequence for Ollama:** its role reduces to two bounded jobs — the award-route classifier (gated by decision 20) and NL -> SQL for the chat step.
 
+> *Built 2026-09-23 (unit P3, `IMPLEMENTATION-ORDER.md` §P3, `PROGRESS.md` §26): **full-text
+> search only.** `migraciones/0018_busqueda.sql` gives `spanish` FTS over names and
+> descriptions through one `IMMUTABLE` normaliser and six expression GIN indexes, with no
+> extension and no vector layer; `0018` is written and unapplied on 5433. **Fuzzy matching is
+> not part of it.** `pg_trgm` (and `unaccent`, `fuzzystrmatch`) are available on the dev
+> server and not installed; adding trigram similarity needs `CREATE EXTENSION`, which needs
+> privileges this project does not assume, so it would be an **owner decision**, not a
+> unit's. There is no relevance corpus either, so no ranking beyond a deterministic order.*
+
 ## 20 - award route classification
 
 **BDNS does not code the award procedure.** Six candidate filter parameters (`tipoConvocatoria`, `procedimiento`, `procedimientoConcesion`, `tipoProcedimiento`, `concesionDirecta`, `formaConcesion`) all return the unfiltered 70,210 baseline, identical to a `ZZZbogus` control. No reference endpoint exists. Verified by differential test, with `tipoAdministracion=C` returning 2,022 to prove the test valid.

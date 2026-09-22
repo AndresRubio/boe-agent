@@ -71,6 +71,26 @@ Spec: [01](01-derivadas.md)
 ### P3. Full-text search
 `spanish` FTS over descriptions, entity names (including every variant), body names. Normalised form indexed beside the raw for mojibake.
 **Done when:** searching `CREU ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` all return `Q2866001G`.
+
+**Built 2026-09-23** ([design](../2026-09-23-unidad-p3-busqueda-design.md), `PROGRESS.md`
+§26; migration `0018`, `comandos/buscar.py`). `0018` is written and **unapplied on 5433**.
+Status against the done-when:
+- **The three queries return `Q2866001G`** — `buscar_entidades('CREU ROJA')`,
+  `('CRUZ VERMELLA')` and `('CRUZ ROJA ESPAÃ‘OLA')` each return exactly one row, `nif =
+  'Q2866001G'`, over the Cruz Roja fixture (1,925 records, 133 spellings) projected by
+  `entidades`; pinned by `tests/db/test_busqueda.py` and the Gherkin feature
+  `unidad-p3-toda-grafia-encuentra-su-entidad.feature`.
+- **The criterion was strengthened in execution.** As designed, it did not catch dropping the
+  `Ã‘` replacement: with both the index and the query broken the same way, the corrupted
+  query still met the corrupted spelling. It now also requires **the corrupted query to
+  return the same row and the same counts as the clean one** (`CRUZ ROJA ESPAÑOLA`), and a
+  decoy entity, `FUNDACION CASA ROJA` (shares `ROJA`, not `CREU` or `CRUZ`), is seeded so
+  that "exactly one row" can fail — with a single entity seeded it could not.
+- **`ESPAÑOLACUENCA` cannot match, by construction**: it is one word in the source (a real
+  spelling of the fixture, 32 records), search works on lexemes, and no normaliser splits it.
+  The `ESPAÑOLA` count is therefore taken by whole-word regex, not by substring.
+- **Mojibake is six families, not five**: the fixture holds `ESPA&XD1OLA` 14 times, and
+  `normalizar_busqueda` handles it (`765c0f3`).
 Spec: [02](02-busqueda.md)
 
 ### P4. Labelled evaluation set

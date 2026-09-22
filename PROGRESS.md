@@ -17,8 +17,8 @@ persistent row. See §17 and §18.)* *(2026-09-17, later: the owner reaffirmed d
 16 — winners and final amounts only — and `ofertas_recibidas` came out of `0010`,
 `Contrato` and `db/contratos.py`. §18.)* *(2026-09-22: **unit P1 built** — `tipo_entidad`
 on `entidad` from two published CSVs, the curated `Q` list of twenty NIFs, migration `0016`
-**applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)* *(2026-09-23: **unit P2 built** — `concesion.retraso_publicacion` generated, `v_retraso_publicacion` per award month with its truncation horizon in the row, the read-only `retrasos` reporter (thirteenth entry point); migration `0017` **written, unapplied on 5433**. §25.)*
-Test suite: **2,426 passed, 11 deselected, 1 xfailed** offline (2026-09-23, after P2, §25; 2,400 after P1),
+**applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)* *(2026-09-23: **unit P2 built** — `concesion.retraso_publicacion` generated, `v_retraso_publicacion` per award month with its truncation horizon in the row, the read-only `retrasos` reporter (thirteenth entry point); migration `0017` **written, unapplied on 5433**. §25.)* *(2026-09-23: **unit P3 built** — `spanish` full-text search over names and descriptions through one `IMMUTABLE` normaliser (six mojibake families), six expression GIN indexes and four `buscar_*` functions; the read-only `buscar` reporter (fourteenth entry point); `CREU ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` resolve to `Q2866001G`; migration `0018` **written, unapplied on 5433**. §26.)*
+Test suite: **2,497 passed, 11 deselected, 1 xfailed** offline (2026-09-23, after P3, §26; 2,426 after P2, 2,400 after P1),
 and **11** tests carry `-m red`, of which unit 7's byte-identity test is the only one
 ever run (it passed, 2026-09-17). *(This line read 1,815 from 2026-09-17 to 2026-09-22.)*
 
@@ -2149,6 +2149,183 @@ failure mode this repository's phase-1 post-mortem identified:
    decision (`PLAN.md` D4) and now also because `entidad` is no longer keyed by
    `nif` alone. A test replaces it after projection exists. The spec drawings in
    `storage/01-model.md` now say so.
+
+---
+
+## 26. Unit P3 — "Full-text search". Built 2026-09-23
+
+The third post-processing unit. Design:
+[`docs/superpowers/specs/2026-09-23-unidad-p3-busqueda-design.md`](docs/superpowers/specs/2026-09-23-unidad-p3-busqueda-design.md);
+plan: `docs/superpowers/plans/2026-09-23-unidad-p3-busqueda.md`. **One new entry point** (the
+fourteenth, and the fifth read-only mode), no network, no new dependency, no `CREATE
+EXTENSION`, nothing run on 5433: **`0018` is written and unapplied there**, beside `0017`.
+Decision 19 held: full-text search only, no vector layer. The order's done-when — `CREU
+ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` all return `Q2866001G` — is met.
+
+### What was built
+
+| commit | subject |
+|---|---|
+| `e3755d6` | P3 queda diseñada y planificada: un solo normalizador SQL inmutable a los dos lados de la búsqueda, índices GIN de expresión sin columnas nuevas, cuatro funciones `buscar_*`, y las 133 grafías de Cruz Roja como población de la puerta de aceptación |
+| `3a73f92` | `0018` da búsqueda de texto completo sin tocar lo crudo: un solo `normalizar_busqueda` inmutable a los dos lados, seis GIN de expresión y cuatro `buscar_*`, y `CREU ROJA`, `CRUZ VERMELLA` y `CRUZ ROJA ESPAÃ‘OLA` resuelven a Q2866001G |
+| `765c0f3` | La sexta familia de mojibake existe: `ESPA&XD1OLA` está 14 veces en la fixtura que los specs daban por vacía de ella, y el normalizador de `0018` la trata antes de congelarse |
+| `9ee5fc0` | `comandos.buscar` es el decimocuarto punto de entrada y el quinto de sólo lectura: un resumen con la cuenta verdadera de los cuatro corpus, veinte filas por corpus, y salida 2 nombrando `buscar_entidades` sobre una base que tiene las tablas y no `0018` |
+
+- `migraciones/0018_busqueda.sql` — `normalizar_busqueda(text)`, `LANGUAGE sql IMMUTABLE
+  STRICT PARALLEL SAFE`: the six mojibake families longest first (`&XD1`, `Ã‘`, `Ã¿`, `Ã?`
+  → `Ñ`; `Ã‰` → `É`; then `¿` → `Ñ`, `Ð` → `Ñ`), `upper()`, `translate('ÁÉÍÓÚÜ',
+  'AEIOUU')`, `Ñ` kept. Six expression GIN indexes on `to_tsvector('spanish',
+  normalizar_busqueda(…))` — `entidad_nombre_busqueda_idx`, `entidad_busqueda_idx`,
+  `convocante_grafia_busqueda_idx`, `organo_grafia_busqueda_idx`, and the partial (`WHERE
+  valid_to IS NULL`) `concesion_busqueda_idx` and `contrato_busqueda_idx`. Four `STABLE`
+  functions — `buscar_entidades`, `buscar_convocantes`, `buscar_organos`,
+  `buscar_convocatorias` — on `plainto_tsquery('spanish', normalizar_busqueda($1))`. No
+  new column, no `UPDATE`, no `DELETE`.
+- `src/boe_agent/db/concesiones_versionadas.py` — `INDICES_QUE_NO_RESTRINGEN` gains
+  `concesion_busqueda_idx`.
+- `src/boe_agent/comandos/buscar.py` — the read-only reporter: one summary line
+  `"<texto>": N entidades · N convocantes · N órganos · N convocatorias` with each corpus's
+  true count, up to 20 rows per corpus, no percentage; exit 2 with no argument (usage on
+  stderr, no connection), on a missing table, or on a missing `buscar_*` function
+  (`to_regprocedure`). `AGENTS.md` and `arquitectura.md` say fourteen entry points.
+- `src/boe_agent/db/lectura.py` — `leer` gains `parametros`, optional, passed to `execute`.
+- Tests: `tests/db/test_busqueda.py` (new, C1, C2, C4, C5 and the three other functions),
+  `tests/db/test_busqueda_texto.py` (new, C3 and the text half of C4, no DB),
+  `tests/comandos/test_buscar.py` (new, C6), `tests/db/test_lectura.py`,
+  `tests/apoyo/test_puntos_de_entrada.py`, `tests/db/test_concesiones_versionadas_esquema.py`,
+  `tests/db/test_entidades_esquema.py`; Gherkin (Task 3)
+  `unidad-p3-toda-grafia-encuentra-su-entidad.feature` in `tests/bdd/`.
+- Docs (Task 4, 2026-09-23): `postproceso/02-busqueda.md`, `postproceso/IMPLEMENTATION-ORDER.md`
+  §P3, `postproceso/00-decisions.md` decision 19, `estado-actual.md`, `AGENTS.md`, this section.
+
+### Measured facts (fixture and read-only `SELECT`s on 5433, 2026-09-23)
+
+- **Cruz Roja, `tests/fixtures/concesiones_nif_Q2866001G.json`**: 1,925 verbatim records of
+  the 5,867 in BDNS's history (captured 2026-09-13; every non-dominant spelling kept whole),
+  **133** distinct `beneficiario` strings, one NIF, one `idPersona`. Records containing
+  `CREU ROJA` 404 (32 spellings) · `CRUZ VERMELLA` 25 (4) · `GURUTZE` 15 (4).
+- **Mojibake of `ESPAÑOLA`, six families, one spelling each**, records of 1,925: `ESPA¿OLA`
+  (`U+00BF`) 81 · `ESPAÃ¿OLA` (`U+00C3 U+00BF`) 49 · `ESPAÐOLA` (`U+00D0`) 43 ·
+  `ESPAÃ‘OLA … COMITÃ‰` (`U+00C3 U+2018` / `U+2030`) 9 · `ESPAÃ?OLA` 4 ·
+  **`ESPA&XD1OLA` (a mutilated `&#XD1;`) 14**. `ESPAÑOLACUENCA`, one word, 32 records.
+- **What `spanish` does unaided**: `CRUZ ROJA ESPAÑOLA` → `'cruz' 'español' 'roj'`; `CREU
+  ROJA` → `'creu' 'roj'`; `ESPA¿OLA` → `'espa' 'ola'` and `ESPAÃ‘OLA` → `'espaã' 'ola'`,
+  two wrong tokens each. Stemming is right (`ESPAÑOLA` → `español`, `VERMELLA` → `vermell`);
+  a corrupted `Ñ` splits the word, which is the gap the normaliser closes.
+- **The corpus on 5433, January 2025**: `entidad_nombre.nombre_raw` 28,006 rows (109 carry
+  `¿`, `Ã` or `Ð`); `entidad.nombre_preferido` 27,374; current `concesion.convocatoria`
+  41,170 rows, 1,120 distinct, median length 145, max 255; current non-null
+  `descripcion_cooficial` 6,046 rows, 235 distinct; `convocante_grafia` 421;
+  `organo_grafia.organo_raw` 7; current `contrato.adjudicatario_raw` 7.
+- **`lote.descripcion` and `anuncio.organo_raw`, listed by `02-busqueda.md`, never existed**
+  (decision 16); BOE contributes `organo_grafia.organo_raw` and `contrato.adjudicatario_raw`.
+- **Extensions**: `unaccent`, `pg_trgm` and `fuzzystrmatch` are available on the dev server
+  and not installed; none is needed. `unaccent()` is `STABLE`, which an expression index
+  cannot use.
+
+### Decisions
+
+| # | decision | reversible? |
+|---|---|---|
+| DP3-1 | one `IMMUTABLE` SQL normaliser applied to both sides: six families (five as designed, `&XD1` added before the freeze) + the accents `ÁÉÍÓÚÜ`, `Ñ` kept | no — freezes with `0018` |
+| DP3-2 | expression GIN indexes, partial on the versioned tables; no stored `tsvector` | no |
+| DP3-3 | four `STABLE` search functions with the return shapes and orders of design §2.3 | no |
+| DP3-4 | a fourteenth entry point rather than a subcommand | yes |
+| DP3-5 | no ranking; no `pg_trgm` fuzzy matching — adding it needs `CREATE EXTENSION`, an owner decision | yes |
+
+### Mutations run, per task
+
+- **Task 1** — eight, all bit (P3-C1..C5, plus the sixth family), each restored
+  byte-identical:
+
+  | # | mutation | criterion red |
+  |---|---|---|
+  | 1 | the `Ã‘` replacement dropped from `normalizar_busqueda` | C1 — the corrupted query no longer returns the clean query's row and counts |
+  | 2 | `buscar_entidades` searches `nombre_preferido` only | C1 — `CREU ROJA` and `CRUZ VERMELLA` (the preferred name is Castilian) |
+  | 3 | the column side left unnormalised (index and function) | C2 — `ESPAÑOLA` no longer counts the mojibake grafías |
+  | 4 | the query side left unnormalised | C2 — `ESPA¿OLA` no longer finds the clean spellings |
+  | 5 | one `normalizar_busqueda(` call removed | C3 — the text test over `0018` |
+  | 6 | an `UPDATE entidad_nombre SET nombre_raw = normalizar_busqueda(nombre_raw)` added | C4 — both the text test and the byte-identity of `nombre_raw` |
+  | 7 | `entidad_nombre_busqueda_idx` dropped | C5 — no Bitmap Index Scan on it |
+  | 8 | the `&XD1` replacement dropped | the normaliser test for `ESPA&XD1OLA`, C2 per grafía, and the family text pin |
+
+- **Task 2** — six, all bit (P3-C6, C7), plus three extra, all bit, each restored
+  byte-identical: the summary line deleted; a percentage printed; the `to_regprocedure`
+  check removed (the exit-2 test on a base through `0017` red); `_main` made to call
+  `aplicar` (the exit-2 test red, the functions get created); `NUMEROS` reverted (guard
+  red); `AGENTS.md` reverted to "Thirteen" (guard red). The three extra:
+  plus three extra: `leer` ignoring `parametros` (9 red), the row cap set to 21 (2 red), a NULL level printed as `None` (1 red). The entry-point guard (C7) was
+  **observed failing** with `comandos/buscar.py` written and before the count went to
+  fourteen.
+- **Task 3** — four, all bit: the `Ã‘` replacement dropped → scenario 2 red on the count
+  (71 ≥ 72, a one-spelling margin; scenario 1 stays green because index and query break the
+  same way); `normalizar_busqueda` removed from the query side → scenarios 1 and 2 red; an
+  `UPDATE entidad_nombre SET nombre_raw = nombre_raw || ' '` in `0018` → all three red as a
+  migration error (`entidad_nombre_grano`: spellings differ by a trailing space), and a
+  constraint-safe rewrite (`|| ' .'` on non-preferred spellings) → scenario 2 red at the
+  byte-set comparison; the summary line deleted → scenario 3 red. The Given migrates to
+  `0017`, seeds and commits, then applies `0018`, so the `UPDATE` mutation has rows to hit;
+  a decoy `B12345674 FUNDACION CASA ROJA` makes "exactly one entidad" falsifiable.
+
+### What the execution found
+
+1. **P3-C1 as designed did not catch the `Ã‘` mutation.** With the replacement dropped from
+   the one normaliser, index and query are broken *the same way*, so `CRUZ ROJA ESPAÃ‘OLA`
+   still met the equally corrupted spelling and returned Cruz Roja — one row, right NIF,
+   green. Strengthened: the corrupted query must return **the same row and counts as the
+   clean one** (`CRUZ ROJA ESPAÑOLA`, which matches more than one grafía), and a decoy entity,
+   `B12345674 FUNDACION CASA ROJA` (shares `ROJA`, not `CREU` or `CRUZ`), is seeded so that
+   "exactly one row" can fail; a test asserts the decoy is projected and that `roja` alone
+   finds both.
+2. **C2 cannot count by substring**: `ESPAÑOLACUENCA` (32 records) contains the string, is one
+   word, and cannot match a lexeme search by construction — no normaliser splits it. The
+   expected spellings are computed from the fixture with a whole-word regex over the clean
+   form and the six families.
+3. **`VERMELLA` stems to `vermell`**, not `vermella`. Harmless: the same stemmer runs on both
+   sides.
+4. **`plainto_tsquery` of `''` and of `'de la'` is empty** (PostgreSQL raises a `NOTICE`), `@@`
+   is false for every row and the function returns zero rows — never an error, never the
+   whole table. Pinned by a test that the `tsquery` is really empty, not assumed.
+5. **The fixture holds a sixth family, `ESPA&XD1OLA`, 14 records**, one spelling
+   (`Q2866001G CRUZ ROJA ESPA&XD1OLA`). Four specs — `ingestion/05-scope-rules.md`,
+   `ingestion/08-measurements.md`, `storage/03-entidades.md`, `postproceso/02-busqueda.md` —
+   had withdrawn it on 2026-09-13 as "not found" in the 5,867-record re-measurement, which
+   most likely searched for the five UTF-8/latin-1 shapes and not for an entity. It was added
+   to the normaliser before `0018` froze and the four specs carry a dated correction
+   (`765c0f3`).
+6. **Only `ÁÉÍÓÚÜ` lose their accent.** Catalan `È` and `Ò` (and any other accented letter)
+   are not stripped, so `VALÈNCIA` and `VALENCIA` do not meet. Adding them is a one-line
+   change while `0018` is unapplied, and a new migration after.
+7. **`buscar_entidades` is two indexed lookups joined, not one `OR`** — one CTE over
+   `entidad_nombre`, one over `entidad.nombre_preferido`, combined by `IN (… UNION ALL …)` —
+   so each side uses its own GIN index; C5's `EXPLAIN` confirms both.
+8. **`contrato_busqueda_idx` exists with no function reading it.** Design §2.3 has four
+   functions and none serves the awardee's name; the index is there for the one that will.
+9. **Four pinned index sets gained the new names**: `INDICES_QUE_NO_RESTRINGEN` in
+   `db/concesiones_versionadas.py` and the completeness test in
+   `test_concesiones_versionadas_esquema.py` (`concesion_busqueda_idx`), and the `entidad` and
+   `entidad_nombre` sets in `test_entidades_esquema.py` (`entidad_busqueda_idx`,
+   `entidad_nombre_busqueda_idx`), each classified as non-restricting.
+10. **`CREU ROJA` matches 210 convocatorias of the fixture**, not zero: the Catalan titles of
+    calls addressed to its local branches name `CREU ROJA` themselves. The command test counts them with its
+    own `SELECT` over `concesion` instead of writing 0, and the same population, past twenty,
+    pins the row cut.
+11. **`db/lectura.leer` gained `parametros`**, optional and passed to `execute`, with its test:
+    the P2 reader took no parameters and `buscar` is the first reader with a user-supplied
+    value.
+
+- Test suite after P3, offline, 2026-09-23: **2,497 passed, 11 deselected, 1 xfailed** in 6:38.
+
+### What is left
+
+- **Apply `0017` and `0018` on 5433** — the next writing command there (`entidades` or any
+  projection) applies and freezes both; `retrasos` and `buscar` apply nothing and exit 2
+  until then. `0018` writes no row, so the run changes no stored value, but it freezes the
+  normaliser: a seventh family or another accent after that is a new migration.
+- **Ranking** — none in v1; there is no relevance corpus to judge one against.
+- **Fuzzy matching** — `pg_trgm` needs `CREATE EXTENSION`: an owner decision (decision 19's
+  dated note, DP3-5).
+- **P4**, the labelled evaluation set, is next in `postproceso/IMPLEMENTATION-ORDER.md`.
 
 ---
 
