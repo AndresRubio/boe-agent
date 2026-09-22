@@ -822,6 +822,10 @@ class TestCompletitudRestriccionesEntidades:
             # sale de `pg_index`.
             "entidad_tipo_en_el_conjunto_cerrado",
             "entidad_por_tipo",
+            # `0018` (unidad P3): el GIN de expresión sobre
+            # `nombre_preferido` que sirve a `buscar_entidades`. No es único,
+            # así que no restringe nada; sólo sale de `pg_index`.
+            "entidad_busqueda_idx",
         }
         # Sin índice suelto: los dos que hay (`entidad_pkey` y
         # `entidad_id_persona_unico`) los crea una restricción de tabla, así
@@ -841,6 +845,10 @@ class TestCompletitudRestriccionesEntidades:
             "entidad_nombre_raw_no_vacio",
             "entidad_nombre_raw_no_enmascarado",
             "entidad_nombre_veces_no_negativo",
+            # `0018` (unidad P3): el GIN de expresión sobre `nombre_raw` que
+            # sirve a `buscar_entidades`. No es único, así que no restringe
+            # nada, y no toca `nombre_raw`: indexa su forma normalizada.
+            "entidad_nombre_busqueda_idx",
         }
         # Sin índice suelto sobre `entidad_clave`: es la primera columna del
         # índice único que crea `entidad_nombre_grano`, así que el acceso

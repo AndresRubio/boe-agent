@@ -1073,6 +1073,9 @@ class TestCompletitudRestricciones:
             # ventana lo vigila `TestElIndiceQueSirveAlPasoDeLapidas`, y en
             # qué migración vive, `TestDondeViveElIndiceDeFechaConcesion`.
             "concesion_fecha_concesion_actual_idx",
+            # `0018` (unidad P3): el GIN de expresión de la búsqueda de
+            # texto, parcial sobre las vigentes. No restringe nada.
+            "concesion_busqueda_idx",
             "concesion_hash_es_sha256_hex",
             "concesion_fila_hash_es_sha256_hex",
             "concesion_vigencia_coherente",

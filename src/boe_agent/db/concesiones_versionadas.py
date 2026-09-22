@@ -213,6 +213,9 @@ INDICES_QUE_NO_RESTRINGEN = frozenset(
         # Sirve al filtro por ventana del paso de lápidas; su medición con
         # denominador vive en la migración que lo crea.
         "concesion_fecha_concesion_actual_idx",
+        # `0018` (unidad P3): el GIN de expresión que sirve a
+        # `buscar_convocatorias`, parcial sobre las vigentes. No es único.
+        "concesion_busqueda_idx",
     }
 )
 
