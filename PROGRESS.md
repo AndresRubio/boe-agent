@@ -15,10 +15,12 @@ test container; **neither `0009` nor `0010` has been applied to the persistent
 database**, so every CHECK in both is still editable, and `contrato` holds no
 persistent row. See §17 and §18.)* *(2026-09-17, later: the owner reaffirmed decision
 16 — winners and final amounts only — and `ofertas_recibidas` came out of `0010`,
-`Contrato` and `db/contratos.py`. §18.)*
-Test suite: **1,815 passed, 11 deselected, 1 xfailed** offline, and **11** tests carry
-`-m red`, of which unit 7's byte-identity test is the only one run this session (it
-passed, 2026-09-17).
+`Contrato` and `db/contratos.py`. §18.)* *(2026-09-22: **unit P1 built** — `tipo_entidad`
+on `entidad` from two published CSVs, the curated `Q` list of twenty NIFs, migration `0016`
+**written and unapplied on 5433** until the owner runs `entidades`; `V` still D-1. §24.)*
+Test suite: **2,400 passed, 11 deselected, 1 xfailed** offline (2026-09-22, after P1, §24),
+and **11** tests carry `-m red`, of which unit 7's byte-identity test is the only one
+ever run (it passed, 2026-09-17). *(This line read 1,815 from 2026-09-17 to 2026-09-22.)*
 
 > The header's own figures were **187 passed, 7 deselected** until 2026-09-17, which
 > was the phase-1 count from 2026-09-11 — five units out of date. Step 3 of unit 7's
@@ -2147,6 +2149,121 @@ failure mode this repository's phase-1 post-mortem identified:
    decision (`PLAN.md` D4) and now also because `entidad` is no longer keyed by
    `nif` alone. A test replaces it after projection exists. The spec drawings in
    `storage/01-model.md` now say so.
+
+---
+
+## 24. Unit P1 — "`tipo_entidad` and the curated `Q` list". Built 2026-09-22
+
+The first post-processing unit. Design:
+[`docs/superpowers/specs/2026-09-22-unidad-p1-tipo-entidad-design.md`](docs/superpowers/specs/2026-09-22-unidad-p1-tipo-entidad-design.md);
+plan: `docs/superpowers/plans/2026-09-22-unidad-p1-tipo-entidad.md`. **No new entry point**
+(still twelve), no network, nothing run on 5433.
+
+### What was built
+
+| commit | subject |
+|---|---|
+| `5288edb` | El mapeo tipo_entidad nace como dato: catorce prefijos y veinte Q curados, Cruz Roja tipa sin_animo_lucro y ningún NIF revienta |
+| `755cdd2` | `0016` da a `entidad` su `tipo_entidad` cerrado en cinco literales, y `v_cobertura` sirve el tipo desconocido, su dinero y la compañera del JOIN que ese dinero hace |
+| `ab1a825` | La proyección de entidades escribe `tipo_entidad` en cada pasada y el comando imprime sobre cuántas entidades con NIF y cuántos euros no se sabe el tipo |
+
+- `src/boe_agent/datos/tipo_entidad_prefijos.csv` — fourteen rows: `A B C D E F J U →
+  empresa`, `G R → sin_animo_lucro`, `P S → administracion`, `H → otros`, `V →
+  sin_clasificar`; each `nota` cites Orden EHA/451/2008 or D-1. No `Q`, `N` or `W` row.
+- `src/boe_agent/datos/tipo_entidad_excepciones.csv` — twenty `Q` NIFs observed in January
+  2025, read from 5433 with a read-only `SELECT`: `administracion` 13, `otros` 4,
+  `sin_animo_lucro` 3 (Cruz Roja `Q2866001G` among them).
+- `src/boe_agent/dominio/tipo_entidad.py` — `TIPOS`, `SIN_CLASIFICAR`, `cargar_prefijos`,
+  `cargar_excepciones`, total `tipo_de`; stdlib; refuses a lying file at load.
+- `migraciones/0016_tipo_entidad.sql` — `entidad.tipo_entidad text NOT NULL DEFAULT
+  'sin_clasificar'`, CHECK `entidad_tipo_en_el_conjunto_cerrado`, index `entidad_por_tipo`;
+  `v_cobertura` re-created as `0014`'s body plus three rows (`beneficiario sin tipo de
+  entidad`, `dinero de beneficiario sin tipo`, `beneficiario sin fila en entidad`).
+- `db/entidades.py` writes `tipo_de(nif)` on insert and `DO UPDATE`; two quotas
+  `cuota_sin_clasificar`, `cuota_dinero_sin_clasificar` on `ResultadoEntidades`;
+  `comandos/entidades.py` prints them; `comandos/cobertura.py`'s `TABLAS_EXIGIDAS` gains
+  `entidad`.
+- Tests: `tests/dominio/test_tipo_entidad.py` (new), `tests/db/test_entidades_esquema.py`,
+  `tests/db/test_entidades.py`, `tests/db/test_vistas.py`, `tests/comandos/test_cobertura.py`;
+  Gherkin `tests/bdd/features/unidades/unidad-p1-el-tipo-sin-clasificar-se-cuenta.feature` +
+  `tests/bdd/test_tipo_entidad.py` (Task 4, committed with this section).
+
+### Measured facts (read-only on 5433, January 2025, `valid_to IS NULL`)
+
+- Population: 41,170 current `concesion` rows, €976,437,322.50 of `importe`; 27,374 `entidad`
+  rows, 27,339 with a NIF.
+- **The prefix table alone resolves 95.68% of January's money**; the rest is `V` (2.88%),
+  `Q` (1.44%) and crumbs (`N W C D Y`).
+- `Q`: 496 distinct NIFs, €14,083,898.34, **1.44% of all money**. Top 25 → **59.05%** of
+  `Q`'s money, top 100 → **80.59%**, top 200 → 93.57%. The 12-day "25 NIFs → 95%"
+  (2026-09-13) was dominated by one €85M grant (60.9% of that sample's `Q` money).
+- **414 public schools** (by name regex, characterisation only): €5,793,592.50, ≈ 41.1% of
+  `Q`'s money, ≈ **0.59% of all money** — left `sin_clasificar`.
+- `V`: 685 NIFs, €28,087,707.33 (2.88%); 27 `A.I.E.` (28.3% of `V`), 83 municipal party
+  groups (13.4%), 575 unrecognisable (58.3%). Not touched.
+- `C` 2 NIFs, `D` 1: mapped to `empresa` on Orden EHA/451/2008 art. 3. `N` 32, `W` 5: no row.
+
+### Decisions
+
+| # | decision | reversible? |
+|---|---|---|
+| DP1-1 | `entidad.tipo_entidad text NOT NULL DEFAULT 'sin_clasificar'`, CHECK on five literals | no — freezes with `0016` |
+| DP1-2 | five values, no `persona_fisica` (`forma_juridica IS NULL AND nif IS NOT NULL` says it) | no |
+| DP1-3 | three `v_cobertura` rows by `CREATE OR REPLACE VIEW` in `0016` | no |
+| DP1-4 | twenty curated rows; `TESORERO SCE` (`Q8855008B`, €141k) and the 414 schools left out | yes — a CSV line |
+| DP1-5 | `V → sin_clasificar` by an explicit row; D-1 the owner's | yes |
+| DP1-6 | corporaciones de derecho público → `otros` | yes |
+| DP1-7 | `C D → empresa`, departing from `03-entidades.md`'s block on the Orden's text | yes |
+| DP1-8 | exceptions are `Q`-only in the file's validation | yes — one check |
+
+### Mutations run, per task
+
+- **Task 1** — five, all bit: delete Cruz Roja's row; `tipo_de` indexing the dict
+  (`KeyError`); `tipo_de` returning `None`; delete the `V` row (the file-presence test goes
+  red while `tipo_de("V…")` still says `sin_clasificar`); drop the "no `Q` prefix row"
+  refusal. Restored byte-identical.
+- **Task 2** — (a) `'persona_fisica'` added to the CHECK only → the text pin red; (b) one
+  `v_cobertura` branch removed → closed-set test red; (c) the money join as `LEFT JOIN` → the
+  companion test red; plus `entidad` removed from `TABLAS_EXIGIDAS` → red. All bit. Note: the
+  schema test that counts literals does not see a CHECK literal added to the file; the text
+  pin does, which is why it exists.
+- **Task 3** — four, all bit: `tipo_entidad` dropped from `DO UPDATE`; the printed line
+  deleted; the population swapped; the money `JOIN` changed.
+- **Task 4** — four: Cruz Roja's row deleted → scenario 1 red; `_upsert_entidades` writing
+  `SIN_CLASIFICAR` for every row → scenario 1 red and scenario 2 **green**, as expected (the
+  seeded `N…` NIF reaches `sin_clasificar` by the normal path, so that mutation is invisible
+  to it); the view's population string changed in `0016` → scenario 2 red; the printed
+  quota swapped for `cuota_utes` → scenario 3 red. One lesson: BSD `sed -i` silently no-op'd
+  the first attempt at mutation 3, caught because the run stayed green — a mutation that
+  "did not bite" is first suspected of not having been applied.
+
+### What the execution found
+
+1. **`literales_de_constraint` reads to the next `CONSTRAINT` or end of file**
+   (`tests/apoyo/migracion_texto.py`). Given the whole of `0016` it would sweep the view
+   body's literals into the CHECK's list, so the text pin passes it only the `ALTER`
+   statement.
+2. **The P1-C6 population string is not the design's literal.** `POBLACION_ENTIDADES_CON_NIF`
+   reads "entidades de la dimensión con NIF (entidad WHERE nif IS NOT NULL)" and an older
+   test pins it, so the printed `sin tipo de entidad` line ends with that longer string,
+   while `v_cobertura`'s row uses the short `entidades con NIF`. Same population, two
+   strings: cosmetic, but real. The design's §5 row P1-C6 carries a dated note.
+3. **Five uncommitted edits were found in the tree during execution**, not P1's, left
+   uncommitted for the owner: `src/boe_agent/db/paginas_redactadas.py`,
+   `tests/bdd/test_organos.py`, `tests/db/test_concesiones_versionadas_esquema.py`,
+   `tests/db/test_organos.py`, `tests/db/test_paginas_redactadas.py`. They repair tests
+   broken by `0015`'s ISO CHECK and by `9586` gaining a CSV row (§23).
+
+### What is left
+
+- **D-1** (`V`), the owner's, open.
+- **The 414 schools** — `sin_clasificar` until something citable says their NIF digits
+  encode "school".
+- **Run `python -m boe_agent.comandos.entidades` on 5433** — it applies and freezes `0016`
+  and classifies the 27,374 rows. Not run.
+- Test suite after P1, offline, 2026-09-22: **2,400 passed, 11 deselected, 1 xfailed** in
+  7:04, with the five uncommitted repairs above present in the tree (without them, four
+  tests broken by `0015` and by the seven-row CSV stay red — they are not P1's).
 
 ---
 

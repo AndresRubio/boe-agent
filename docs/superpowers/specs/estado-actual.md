@@ -22,6 +22,7 @@ taxonomy dimension tables. Then units 2, 3, 4 and 5 of the ingestion order:
 | S5 | the payer dimension | `dominio/convocante.py`, `db/convocantes.py`, `comandos/convocantes.py`, migration `0012`; `convocante`/`convocante_grafia` |
 | S7 | the BOE buyer dimension and `dominio_politica` | the buyer's five columns on `contrato`, `dominio/dominio_politica.py` + `datos/dominio_politica.csv`, `db/organos.py`, `comandos/organos.py`, migration `0013`; `organo`/`organo_grafia` |
 | S8 | the three serving views | migration `0014`; `v_concesion_rollup` (no `importe`), `v_adjudicacion` (drops no award), `v_cobertura` (pairs and a population, never a rate), plus `comandos/cobertura.py`, the read-only reporter |
+| P1 | `tipo_entidad` and the curated Q list | `dominio/tipo_entidad.py` + `datos/tipo_entidad_prefijos.csv` + `datos/tipo_entidad_excepciones.csv`, migration `0016`; `entidad.tipo_entidad`, three more `v_cobertura` rows |
 
 > *The unit-8 row read "`anuncio`/`lote`" from 2026-09-17 to 2026-09-22. **Neither table
 > has ever existed**: unit 8 built `contrato` and `contrato_cuarentena`, decision 16 having
@@ -82,6 +83,12 @@ against 5433, `PROGRESS.md` §23) applied the six together; their checksums are 
 `migracion` says they are, and a correction to any of them is a `0015`-or-later. The first
 such was `0015_l0_paginas_ventana_iso.sql`, written the same day and applied hours later by a
 second `organos` run: `0001`–`0015` are frozen on 5433.
+
+**`0016_tipo_entidad.sql` (P1) was written 2026-09-22 and is unapplied on 5433.** The next
+command there that applies migrations — the intended one is the owner's
+`python -m boe_agent.comandos.entidades` — applies and freezes it, and the same run writes
+`tipo_entidad` on the 27,374 `entidad` rows (the column's `DEFAULT 'sin_clasificar'` is what
+lets them gain it first). Until then its CHECK and its view body are still editable in place.
 
 > *The paragraph below was true until that run and is kept as it stood:*
 >
@@ -185,9 +192,9 @@ refuses with a non-zero exit if it is not — see `migraciones.exigir_tablas`:
 - `--completitud` requires `conteos_dia` and `l0_paginas`.
 - `conciliacion` requires `concesion`, `cuarentena` and `l0_paginas`
   (`TABLAS_EXIGIDAS`).
-- `cobertura` requires `v_cobertura` itself plus the seven base tables it reads —
+- `cobertura` requires `v_cobertura` itself plus the eight base tables it reads —
   `concesion`, `cuarentena`, `l0_paginas`, `contrato`, `contrato_cuarentena`, `organo`,
-  `observaciones_boe` — because a half-migrated schema otherwise fails later and with a
+  `observaciones_boe`, `entidad` — because a half-migrated schema otherwise fails later and with a
   worse error. `exigir_tablas` resolves a view through `to_regclass`, so a view name is a
   legal entry in that tuple; S8 is what made it one.
 
@@ -195,6 +202,12 @@ refuses with a non-zero exit if it is not — see `migraciones.exigir_tablas`:
 > refused with `EsquemaIncompleto` and a non-zero exit, by design: the exemption means the
 > reporter never applies the migration that would let it read. `0015` does not affect it —
 > `cobertura` requires tables and views, not a migration level.*
+
+> *The list read "seven base tables", without `entidad`, until 2026-09-22, when P1 added
+> `entidad` to `TABLAS_EXIGIDAS` because `0016`'s rows read it. `entidad` exists on 5433 since
+> `0008`, so `cobertura` does **not** start refusing there: it keeps running, and until `0016`
+> is applied the `v_cobertura` it reads is `0014`'s, without the three P1 rows. It checks
+> tables, not a migration level, so it cannot tell the two apart.*
 
 > *That said "with `concesion`" until 2026-09-14. It became three tables when the
 > reconciliation learnt to separate what BDNS did not publish from what **we**

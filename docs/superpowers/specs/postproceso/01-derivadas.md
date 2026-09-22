@@ -5,7 +5,7 @@ Everything here is produced from L1. Each carries the method that produced it, s
 | Column | On | Produced from | Certainty |
 |---|---|---|---|
 | `forma_juridica` | `entidad` | NIF prefix, as published, **but only the seventeen letters Orden EHA/451/2008 arts. 2-5 assign to legal persons and entities without personality (`A B C D E F G H J N P Q R S U V W`) — `NULL` otherwise; amended 2026-09-13, see below** | **objective** |
-| `tipo_entidad` | `entidad` | prefix mapping; **`Q`/`V` corrected 2026-09-13** — curated list holds for `Q` (25 distinct NIFs -> 95% of `Q`'s money, measured) but is refuted for `V` (420 distinct NIFs in 12 days, only 16 repeat) — see [storage/00-decisions.md](../storage/00-decisions.md) decision 18 and `PLAN.md` D-1, open | mapping, auditable |
+| `tipo_entidad` | `entidad` | prefix mapping plus a curated `Q` list, two published CSVs (`datos/tipo_entidad_prefijos.csv`, `datos/tipo_entidad_excepciones.csv`); the unknown is `sin_clasificar` (the analogue of `dominio_politica`'s `0`), `NOT NULL`, counted. **Built 2026-09-22 by P1** (`0016`, see below). **`Q`/`V` corrected 2026-09-13** — curated list holds for `Q` but is refuted for `V` (420 distinct NIFs in 12 days, only 16 repeat) — see [storage/00-decisions.md](../storage/00-decisions.md) decision 18 and `PLAN.md` D-1, open; `V` maps to `sin_clasificar` by an explicit row. *The `Q` cell read "25 distinct NIFs -> 95% of `Q`'s money, measured" until 2026-09-22, when January 2025 gave 25 NIFs -> 59.05% of `Q`'s €14,083,898.34 (496 NIFs); the 12-day figure was dominated by one €85M grant* | mapping, auditable |
 | `dominio_politica` | `organo` | `<departamento codigo>` -> `finalidad` id, via a published CSV; `0` = unmapped. **Amended 2026-09-22** — this row said "on `anuncio`, from `nif_organo` -> buyer mapping"; `anuncio` never existed, and keying on the NIF was rejected by measurement (see below) | mapping, auditable |
 | `retraso_publicacion` | `concesion` | `fecha_alta - fecha_concesion` | **arithmetic** |
 | `ruta_concesion` | `convocatoria` | classifier over `descripcion` | **uncertain — see [03](03-clasificacion.md)** |
@@ -65,6 +65,25 @@ under two codes; its right-hand side is `finalidad`'s integer id so the common a
 no translation step; and its unknown is the integer `0`, outside `finalidades`'s 1–21,
 `NOT NULL`, counted by a published quota. **The file ships with one row of twelve observed
 departamentos**, deliberately — `../storage/04-taxonomias.md` and §P1.
+
+**`tipo_entidad` was built 2026-09-22 by P1**
+([design](../2026-09-22-unidad-p1-tipo-entidad-design.md), `PROGRESS.md` §24). It lives on
+`entidad` as a **written** column, not a generated one: a generated column sees only its own
+row, and this value depends on two files (`src/boe_agent/datos/tipo_entidad_prefijos.csv`,
+fourteen prefix rows citing Orden EHA/451/2008; `src/boe_agent/datos/tipo_entidad_excepciones.csv`,
+twenty curated `Q` NIFs observed in January 2025). `proyectar_entidades` writes
+`tipo_de(nif)` on insert and on `DO UPDATE`, so a CSV change is a re-run of `entidades`.
+It is **not on `concesion`**, for the reason `dominio_politica` is not on the contract: a
+versioned row whose hash depended on a CSV would re-version every grant of every school for
+one edited line. Its unknown is `sin_clasificar`, one of five literals held by the CHECK
+`entidad_tipo_en_el_conjunto_cerrado` in migration `0016` (`NOT NULL DEFAULT
+'sin_clasificar'`). The `entidades` command prints two quotas — `sin tipo de entidad` over
+the entities with a NIF, and `dinero sin tipo de entidad` over current `ayuda_equivalente`
+with an `entidad` row — and `0016` re-creates `v_cobertura` with three more rows:
+`beneficiario sin tipo de entidad` [`entidades con NIF`], `dinero de beneficiario sin tipo`
+[`euros de ayuda_equivalente vigentes con fila en entidad`], and its companion
+`beneficiario sin fila en entidad` [`concesiones vigentes con NIF`], because the money
+row's join can miss. `V` is `sin_clasificar` by an explicit row, D-1 still open.
 
 ## Recomputation
 

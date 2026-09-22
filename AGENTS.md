@@ -10,7 +10,7 @@ unauthenticated JSON REST) and **contratos** from BOE section 5A (XML per
 announcement). Current state: phase 1, ingestion units 2-5 and the BOE units
 7-9 are built; unit 6 (the 2025 backfill) is in progress and **no year has
 been backfilled**; the dev database on 5433 holds `0001`-`0015`, frozen on
-2026-09-22 by the first real run (one BOE day, 2025-01-15). What exists and what the backfill costs:
+2026-09-22 by the first real run (one BOE day, 2025-01-15); `0016` (P1, `tipo_entidad`) is written and unapplied there. What exists and what the backfill costs:
 [`estado-actual.md`](docs/superpowers/specs/estado-actual.md).
 
 ## Commands
@@ -25,7 +25,7 @@ uv run python -m boe_agent.comandos.barrido 2026-09-01 2026-09-12               
 uv run python -m boe_agent.comandos.barrido --completitud 2025-01-01 2025-12-31  # which days were never attempted
 uv run python -m boe_agent.comandos.proyeccion 2026-09-01 2026-09-12             # project L0 -> L1
 uv run python -m boe_agent.comandos.proyeccion --reprocesar-cuarentena           # reprocess cuarentena from L0
-uv run python -m boe_agent.comandos.entidades                                    # recompute the entity dimension
+uv run python -m boe_agent.comandos.entidades                                    # recompute the entity dimension (writes tipo_entidad since P1)
 uv run python -m boe_agent.comandos.convocantes                                  # recompute the payer dimension
 uv run python -m boe_agent.comandos.organos                                      # recompute the BOE buyer dimension
 uv run python -m boe_agent.comandos.cobertura                                     # print v_cobertura, read-only

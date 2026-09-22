@@ -14,7 +14,10 @@ entidad
   forma_juridica     char(1)    OBJECTIVE - the published NIF prefix, but only the
                                 seventeen letters of Orden EHA/451/2008 arts. 2-5;
                                 NULL otherwise (amended 2026-09-13, see below)
-  tipo_entidad       text       DERIVED   - NOT populated in unit 5, see "Mapping" below
+  tipo_entidad       text       DERIVED   - NOT NULL DEFAULT 'sin_clasificar', CHECK on five
+                                literals; written by P1 (migration 0016, 2026-09-22),
+                                see "Mapping" below. Read "NOT populated in unit 5"
+                                until 2026-09-22
   nombre_preferido   text       most frequent observed variant, display only
   nombre_preferido_fuente text  which ledger that spelling came from
   es_ute             boolean    left(nif, 1) = 'U' - NOT forma_juridica = 'U'; the two
@@ -123,15 +126,62 @@ Four consequences, one of them new:
 
 ## Mapping
 
-**Not implemented in unit 5.** The mapping and the curated `Q`/`V` exception list are P1's
-([postproceso/IMPLEMENTATION-ORDER.md](../postproceso/IMPLEMENTATION-ORDER.md)), and today
-there is **no data directory anywhere in this repository** where a curated list could live,
-and no code path in this unit that could populate `tipo_entidad`. A column no code path can
-fill is the house defect in schema form — the same reason unit 4 refused to create
-`finalidad` in `0007`: the coverage invariant would either pass vacuously (always `NULL`) or
-fail always, and either way it stops informing anything. `tipo_entidad` is created when the
-curated list exists as data and a code path applies it — not before. `forma_juridica` (the
-published prefix — see above) is populated in this unit; `tipo_entidad` is not.
+**Built by P1, 2026-09-22** ([design](../2026-09-22-unidad-p1-tipo-entidad-design.md),
+`PROGRESS.md` §24). The mapping is data: `src/boe_agent/datos/tipo_entidad_prefijos.csv`
+(`prefijo,tipo,nota`, fourteen rows, each citing Orden EHA/451/2008 or the decision) and
+`src/boe_agent/datos/tipo_entidad_excepciones.csv` (`nif,nombre_observado,tipo,nota`, the
+curated `Q` list). `src/boe_agent/dominio/tipo_entidad.py` (stdlib, the shape of
+`dominio_politica.py`) loads both, refuses a file that lies at load time, and gives a
+**total** `tipo_de(nif)` — `None`, an unmapped prefix and the empty string all return
+`sin_clasificar`, never `KeyError` (the note with teeth below is honoured). Migration `0016`
+adds `entidad.tipo_entidad text NOT NULL DEFAULT 'sin_clasificar'` with CHECK
+`entidad_tipo_en_el_conjunto_cerrado` on five literals, and `proyectar_entidades`
+(`_upsert_entidades`) writes `tipo_de(nif)` on insert and on `DO UPDATE`, so a CSV change
+is a re-run of `entidades`, never a re-ingest.
+
+What the build settled against the block below:
+
+- **`C D -> empresa`.** Orden EHA/451/2008 art. 3 assigns `C` to sociedades colectivas and
+  `D` to sociedades comanditarias, both commercial companies; the block left them out for
+  lack of measurement, not doubt. A departure from the block, reversible (DP1-7).
+- **`V -> sin_clasificar` by an explicit row** in the prefix file, whose `nota` names D-1,
+  so the absence is readable. D-1 is still the owner's, open.
+- **`N W` have no row** — foreign entities and permanent establishments of non-residents,
+  a legal situation rather than a form — and fall to `sin_clasificar`, counted. `Q` has no
+  prefix row on purpose: an uncurated `Q` is `sin_clasificar`.
+- **The curated `Q` list is twenty rows, all observed in January 2025**, none from memory:
+  `administracion` 13 (eight public universities — Barcelona, Burgos, Málaga, Cantabria,
+  Politècnica de València, Valladolid, Vigo, and the Instituto Universitario General
+  Gutiérrez Mellado — CSIC, ADIF-Alta Velocidad, Autoridad Portuaria de Vigo, CREAF,
+  AECT Galicia–Norte de Portugal); `otros` 4 (corporaciones de derecho público: two
+  consejos reguladores, two colegios oficiales; DP1-6); `sin_animo_lucro` 3 (Cruz Roja
+  Española `Q2866001G`, two sports federations). **`TESORERO SCE`** (`Q8855008B`, €141k)
+  is left out: its name does not say what it is, and a curated row that cannot cite its
+  basis is a guess with a file extension.
+- **The 12-day `Q` premise did not transfer.** On January 2025 (41,170 current grants with
+  a NIF, €976,437,322.50), `Q` is 496 distinct NIFs carrying €14,083,898.34, **1.44% of the
+  money**. The top 25 `Q` NIFs resolve **59.05%** of `Q`'s money and the top 100 **80.59%**
+  — not the 95% of 25 NIFs measured below on 12 days, which was dominated by one €85M grant
+  (60.9% of that sample's `Q` money). The tail is **414 public schools** (measured by name
+  regex for characterisation only, never keyed on): ≈ 41.1% of `Q`'s money, ≈ **0.59% of all
+  money**, left `sin_clasificar` and counted, because nothing citable says their NIF digits
+  encode "school".
+
+The paragraph below is kept as it was written:
+
+> **Not implemented in unit 5.** The mapping and the curated `Q`/`V` exception list are P1's
+> ([postproceso/IMPLEMENTATION-ORDER.md](../postproceso/IMPLEMENTATION-ORDER.md)), and today
+> there is **no data directory anywhere in this repository** where a curated list could live,
+> and no code path in this unit that could populate `tipo_entidad`. A column no code path can
+> fill is the house defect in schema form — the same reason unit 4 refused to create
+> `finalidad` in `0007`: the coverage invariant would either pass vacuously (always `NULL`) or
+> fail always, and either way it stops informing anything. `tipo_entidad` is created when the
+> curated list exists as data and a code path applies it — not before. `forma_juridica` (the
+> published prefix — see above) is populated in this unit; `tipo_entidad` is not.
+>
+> *The "no data directory anywhere in this repository" sentence stopped being true with S7
+> (`src/boe_agent/datos/` holds `dominio_politica.csv` since 2026-09-22), and the rest of
+> the paragraph stopped being true when P1 built the column the same day.*
 
 The design intended for whenever `tipo_entidad` is built:
 

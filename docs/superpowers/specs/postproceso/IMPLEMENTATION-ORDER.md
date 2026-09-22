@@ -33,6 +33,19 @@ scenario *el dominio desconocido se cuenta*: a departamento with no CSV row give
 `dominio_politica = 0`, the row exists, and the share prints over `[órganos vigentes]`), so
 P1 must not claim to build it; `V` has whatever treatment D-1 settles on, not a curated
 list assumed by default.
+
+**Built 2026-09-22** ([design](../2026-09-22-unidad-p1-tipo-entidad-design.md),
+`PROGRESS.md` §24; migration `0016`, `dominio/tipo_entidad.py`, the two CSVs in
+`src/boe_agent/datos/`). Status against the done-when:
+- **`Q2866001G` types as `sin_animo_lucro`** — via the curated exception file, not a prefix
+  row (the prefix file has no `Q` row on purpose); pinned by
+  `tests/dominio/test_tipo_entidad.py` and the Gherkin feature
+  `unidad-p1-el-tipo-sin-clasificar-se-cuenta.feature`.
+- **The buyer mapping's rows were filled the same day** by the first real run
+  (`PROGRESS.md` §23): seven departamentos seen, six rows, `5140` Hacienda unmapped on
+  purpose, `con dominio 6/7`.
+- **`V` is D-1, still open.** It maps to `sin_clasificar` by an explicit row whose `nota`
+  says so; no `V` curation was built.
 Spec: [01](01-derivadas.md)
 
 ### P2. Arithmetic derivations
@@ -82,6 +95,12 @@ Spec: [04](04-metricas.md)
 > answer is a `v_cobertura` branch in a later migration, not a bespoke count in the metric
 > view. Note that `v_cobertura` publishes **no percentage**, so a metric view computes its own
 > ratio from the pair and carries the population name with it.*
+
+> *2026-09-22, P1: `migraciones/0016_tipo_entidad.sql` added three `v_cobertura` rows —
+> `beneficiario sin tipo de entidad`, `dinero de beneficiario sin tipo` and its companion
+> `beneficiario sin fila en entidad` — by `CREATE OR REPLACE VIEW`, `0014` untouched. That
+> is the "later migration" route above. P7 may compute a ratio from these pairs and still
+> may not define a fourth.*
 
 ---
 
