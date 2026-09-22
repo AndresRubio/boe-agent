@@ -2188,7 +2188,20 @@ A second `convocantes` and a second `organos` were run by hand and were idempote
 5. **`0009`–`0014` are frozen.** `estado-actual.md`, `AGENTS.md` and the S7 entry of the
    storage order say so; the old wording is kept there as dated quotes.
 
-Nothing was pushed.
+### Second pass, same day, after items 3 and 4 (commit `b675233`)
+
+Run and verified read-only afterwards, this time by the assistant on the owner's word:
+
+| command | printed | verified in the base |
+|---|---|---|
+| `organos` | `7 vigentes, 0 nuevos, 7 actualizados`; **con dominio 6/7**; dominios distintos 6/7 | `migracion` max is `0015_l0_paginas_ventana_iso`; `l0_paginas_ventana_es_fecha_iso` exists; each `organo.dominio_politica` equals the CSV row of its contract's departamento, `5140` reads `0` |
+| `barrido_boe 2025-01-15 2025-01-15` | `completo (18 de 18 anuncios declarados, 18 ya estaban en disco)`; 18 omitted, 0 fetched | one `observaciones_boe` row: `('2025-01-15', 'completo', 18)`; `l0_documentos` still 19, `contrato` still 7 |
+| `cobertura` | new row `contratos/completitud del sumario/2025-01-15: 18/18`; `ventanas cuya última observación es fallo: 0/1`; `comprador sin dominio mapeado: 1/7`; every other row unchanged | — |
+
+So **`0015` is applied and frozen too**, by the `organos` run. "dominios distintos 6/7" is five real
+domains plus the `0` bucket (item 2 above), which is the number the command was told to print.
+`barrido_boe` cost zero announcement requests: the day was on disk and only the summary was
+re-read to observe it.
 
 ---
 

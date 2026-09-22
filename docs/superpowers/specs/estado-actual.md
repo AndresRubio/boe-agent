@@ -80,8 +80,8 @@ as `numerador/denominador [poblacion]`, applies no migration and always exits 0
 (`recogida_boe 2025-01-15` → `proyeccion_boe` → `convocantes` → `organos` → `cobertura`, all
 against 5433, `PROGRESS.md` §23) applied the six together; their checksums are now what
 `migracion` says they are, and a correction to any of them is a `0015`-or-later. The first
-such is `0015_l0_paginas_ventana_iso.sql`, written the same day and **not yet applied**: the
-next command that applies migrations freezes it.
+such was `0015_l0_paginas_ventana_iso.sql`, written the same day and applied hours later by a
+second `organos` run: `0001`–`0015` are frozen on 5433.
 
 > *The paragraph below was true until that run and is kept as it stood:*
 >
@@ -100,7 +100,7 @@ same sentence as the others. `PROGRESS.md` §22.)*
 
 **The dev database on 5433 holds one BOE day**: 2025-01-15, 18 announcements declared and
 stored, 7 formalisations projected to `contrato` (0 quarantined), 7 `organo` rows, and
-`observaciones_boe` empty because only `barrido_boe` writes it and it has not been run.
+`observaciones_boe` with one row (`completo`, 18) from a `barrido_boe` of the same day.
 `convocante` holds 421 rows from the January 2025 grants. `PROGRESS.md` §23 has the printed
 figures.
 
