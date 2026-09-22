@@ -98,17 +98,22 @@ stops appearing keeps its row with both counters at zero and its grafías, so a 
 `UMBRAL_MERMA_ORGANOS` and `DimensionVacia` on an empty aggregate, neither with a flag to
 skip it. Each clause has a mutation on record in the design's §5 and each was observed red.
 
-**The mapping ships with one row of twelve possible, by decision, and `1/12` is not a bug.**
-`src/boe_agent/datos/dominio_politica.csv` holds `4335 → 9` alone, because that is the only
-row [04](04-taxonomias.md) writes out in prose; the remaining departamentos are the owner's
-or P1's to fill (`../postproceso/IMPLEMENTATION-ORDER.md` §P1). Populations, all measured
+**The mapping holds seven rows since 2026-09-22, and one seen ministry is unmapped on
+purpose.** `src/boe_agent/datos/dominio_politica.csv` shipped with `4335 → 9` alone (the only
+row [04](04-taxonomias.md) writes out in prose). After the first real run showed seven
+ministries on 2025-01-15, the owner delegated the filling and six rows were added — Cultura
+→ 11, Defensa → 2, Interior → 3, Transición Ecológica → 16, Transportes → 16, Educación → 10
+— each with its reasoning in the `nota` column; **Hacienda (5140) has no row**, because no
+`finalidad` is "general administration" and forcing 18 would attribute money on a bucket.
+The remaining departamentos are still the owner's or P1's to fill
+(`../postproceso/IMPLEMENTATION-ORDER.md` §P1). Populations, all measured
 **2026-09-22** against the 47 announcement fixtures with zero live requests and zero
 writes: 47 announcements → **30** `contrato` rows carrying **€8,791,668.15**; **43 of 47**
 announcements publish a buyer and **30 of 30** contract rows do; **26** distinct buyer NIFs
 over the 47 and **18** over the 30; **15** distinct departamentos over the 47 and **12**
 over the 30 — hence `1/12`. **These are the fixture corpus's figures, not a run's.**
-Built 2026-09-22 (`PROGRESS.md` §21); `migraciones/0013_organos.sql` is **not applied to
-any persistent database**, and the dev database holds no BOE data at all.
+Built 2026-09-22 (`PROGRESS.md` §21) and run the same day (§23): `0013` is applied and
+frozen on 5433, which holds one BOE day.
 Spec: [04](04-taxonomias.md) · [01](01-model.md) · [design](../2026-09-22-unidad-s7-organo-design.md)
 
 ### S8. Serving views

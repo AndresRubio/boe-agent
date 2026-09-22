@@ -70,7 +70,7 @@ Unit S7 closed it, and three of the four choices differ from what
 `departamento_nombre` is documentation, so that a human reviewing a mapping diff can see
 what they are approving; matching on it would breach decision 2's ban on name matching.
 
-**It ships with exactly one row**, `4335,Ministerio de Sanidad,9` — the only mapping this
+**It shipped with exactly one row**, `4335,Ministerio de Sanidad,9` — the only mapping this
 document writes out in prose (*"a contract let by Ministerio de Sanidad is health spending
 whatever it purchased"*). **The other departamentos were not written from a model's memory
 and the file is not padded to look complete.** On the fixture corpus that is a mapped share
@@ -78,6 +78,12 @@ of `1/12 [órganos vigentes]`, printed by the command — the honest state of a 
 has filled, and visible rather than silent. Filling it is the owner's, or P1's
 (`postproceso/IMPLEMENTATION-ORDER.md` §P1). **`1/12` is not a bug and must not be read as
 one.**
+
+> *On 2026-09-22, after the first real run showed seven ministries on one BOE day, the owner
+> delegated the filling and six rows were added, each with its reasoning in `nota`. Hacienda
+> was left without a row on purpose: no `finalidad` is general administration. The
+> Transición Ecológica → 16 row is the weakest (the ministry is also energy, 13); it is
+> written down so it can be argued with, not so it can be trusted.*
 
 `<departamento codigo="9207">Otros Poderes Adjudicadores</departamento>` gets its own
 sentence: it is a **catch-all, not a ministry**, the same shape as `regiones`'s `XXX` and

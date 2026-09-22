@@ -76,7 +76,16 @@ and the **twelfth** entry point, `comandos.cobertura`, which prints every `v_cob
 as `numerador/denominador [poblacion]`, applies no migration and always exits 0
 (`PROGRESS.md` §22).
 
-**`0009` through `0014` have never been applied to a persistent database** — which is the
+**`0009` through `0014` are applied and frozen since 2026-09-22.** The first real run
+(`recogida_boe 2025-01-15` → `proyeccion_boe` → `convocantes` → `organos` → `cobertura`, all
+against 5433, `PROGRESS.md` §23) applied the six together; their checksums are now what
+`migracion` says they are, and a correction to any of them is a `0015`-or-later. The first
+such is `0015_l0_paginas_ventana_iso.sql`, written the same day and **not yet applied**: the
+next command that applies migrations freezes it.
+
+> *The paragraph below was true until that run and is kept as it stood:*
+>
+> **`0009` through `0014` have never been applied to a persistent database** — which is the
 reason `0010` could still be edited in place on 2026-09-17 when `ofertas_recibidas` came
 out of it (storage decision 16), the reason `0013` itself could be edited on 2026-09-22
 after its own first commit (`organo_grafia.organo_raw` made nullable, `5353d4c`), and the
@@ -89,10 +98,16 @@ with `DROP VIEW` + `CREATE VIEW` in it, since `CREATE OR REPLACE VIEW` can only 
 columns. That is the most expensive kind of freeze in the stream, so it is named in the
 same sentence as the others. `PROGRESS.md` §22.)*
 
-**And the dev database on 5433 holds no BOE data at all** — no `l0_documentos`, no
-`contrato`, because `0009`–`0013` are unapplied there. So the first `organos` run is not a
-single command: it needs **`recogida_boe` → `proyeccion_boe` → `organos`, in that order**,
-and nothing before the first of those will have put a BOE announcement on disk.
+**The dev database on 5433 holds one BOE day**: 2025-01-15, 18 announcements declared and
+stored, 7 formalisations projected to `contrato` (0 quarantined), 7 `organo` rows, and
+`observaciones_boe` empty because only `barrido_boe` writes it and it has not been run.
+`convocante` holds 421 rows from the January 2025 grants. `PROGRESS.md` §23 has the printed
+figures.
+
+> *Until 2026-09-22 this said: "the dev database on 5433 holds no BOE data at all — no
+> `l0_documentos`, no `contrato`, because `0009`–`0013` are unapplied there", and gave the
+> order `recogida_boe` → `proyeccion_boe` → `organos` as the first run's shape. That order
+> was followed.*
 
 > *This paragraph, and the one above it, said `0007` and `0008` had never been
 > applied either, and carried that from 2026-09-13 until 2026-09-22. **It stopped
@@ -176,9 +191,10 @@ refuses with a non-zero exit if it is not — see `migraciones.exigir_tablas`:
   worse error. `exigir_tablas` resolves a view through `to_regclass`, so a view name is a
   legal entry in that tuple; S8 is what made it one.
 
-> *Until `0014` is applied by some other command, `cobertura` refuses with
-> `EsquemaIncompleto` and a non-zero exit. That is the intended state today: the exemption
-> means the reporter never applies the migration that would let it read.*
+> *`0014` is applied on 5433 since 2026-09-22 and `cobertura` reads there. Before that it
+> refused with `EsquemaIncompleto` and a non-zero exit, by design: the exemption means the
+> reporter never applies the migration that would let it read. `0015` does not affect it —
+> `cobertura` requires tables and views, not a migration level.*
 
 > *That said "with `concesion`" until 2026-09-14. It became three tables when the
 > reconciliation learnt to separate what BDNS did not publish from what **we**

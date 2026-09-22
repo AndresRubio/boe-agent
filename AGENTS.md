@@ -9,9 +9,9 @@ cross-summed**: **subvenciones** from BDNS/SNPSAP (`infosubvenciones.es`,
 unauthenticated JSON REST) and **contratos** from BOE section 5A (XML per
 announcement). Current state: phase 1, ingestion units 2-5 and the BOE units
 7-9 are built; unit 6 (the 2025 backfill) is in progress and **no year has
-been backfilled**; migrations `0009`-`0011` have never been applied to a
-persistent database (the dev database on 5433 stops at `0008`). What exists
-and what the backfill costs:
+been backfilled**; the dev database on 5433 holds `0001`-`0014` (frozen on
+2026-09-22 by the first real run: one BOE day, 2025-01-15) and `0015` is
+pending there. What exists and what the backfill costs:
 [`estado-actual.md`](docs/superpowers/specs/estado-actual.md).
 
 ## Commands

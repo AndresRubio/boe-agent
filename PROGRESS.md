@@ -2150,7 +2150,49 @@ failure mode this repository's phase-1 post-mortem identified:
 
 ---
 
-## 22. Unit S8 — "The serving views". Built 2026-09-22, **not yet run**
+## 23. First real run — 2026-09-22, one BOE day on the dev database
+
+The five commands of §22, in that order, against `postgresql://boe:boe@localhost:5433/boe`,
+typed by the owner in their own terminal. **`recogida_boe 2025-01-15` applied `0009`–`0014`
+together and froze them.** The dev database now holds `migracion` rows `0001`–`0014`.
+
+| command | printed |
+|---|---|
+| `recogida_boe 2025-01-15` | `18 de 18 anuncios declarados almacenados` (19 `l0_documentos` rows with the summary) |
+| `proyeccion_boe 2025-01-15` | `18 anuncios leídos de L0 -> 7 formalizaciones, 11 sin adjudicación`; `7 contratos proyectados (0 sin cambios)`; 0 quarantined; all 7 carry NIF, órgano and departamento |
+| `convocantes` | `41170 concesiones vigentes; convocantes: 421 vigentes, 421 nuevos`; INVENTE 66/421; varias grafías 0/421; recuentos conservados `0/0 = sin denominador` on the first pass, `41170/41170` on the second |
+| `organos` | `7 contratos vigentes; órganos: 7 vigentes, 7 nuevos`; con NIF válido 7/7; con dominio 0/7; dominios distintos 1/7 |
+| `cobertura` | 47 rows; every concesiones figure equals the design table in §22 (descartes de L0 2,428,540 / 2,470,568); `contratos/adjudicatario sin clave 1/7`, `dinero sin clave 76,047.78 / 2,491,588.51`, `comprador sin dominio mapeado 7/7`, `cuarentena 0/7`, `ventanas cuya última observación es fallo 0/0` |
+
+A second `convocantes` and a second `organos` were run by hand and were idempotent
+(0 new, all updated, same figures); a second `cobertura` printed the same 47 rows.
+
+### What the run taught, and what was done about it the same day
+
+1. **`0/0` for the BOE observation ledger is correct, not a bug.** Only `barrido_boe` writes
+   `observaciones_boe`; `recogida_boe` stores the day without observing it. Running
+   `barrido_boe 2025-01-15 2025-01-15` would give the figure its denominator. Not run.
+2. **`dominios distintos: 1/7` counts the unmapped bucket `0` as a domain.** Honest but reads
+   oddly; left as is, and visible here.
+3. **The CSV was filled for six of the seven ministries seen** — `4110 → 11`, `6110 → 2`,
+   `7320 → 3`, `9575 → 16`, `9586 → 16`, `9590 → 10` — by the owner's delegation
+   ("pick what suits best and say why"); `5140` Hacienda deliberately has no row. Reasoning
+   in the `nota` column and in `storage/04-taxonomias.md`. `tests/dominio/test_dominio_politica.py`
+   pins the whole map row by row. After a rerun of `organos` the figure will read `6/7`.
+4. **`0015_l0_paginas_ventana_iso.sql` written, not applied.** Measured on 5433 after the
+   run: 271 `l0_paginas` rows, 0 with a window that is not `AAAA-MM-DD`; the only writer
+   passes `dia.isoformat()`. The CHECK `0014` (h) called a deliberate gap is now a
+   migration, with `tests/db/test_paginas_redactadas_esquema.py` naming the constraint;
+   mutating the CHECK to `true` turns four of its five cases red. The next command that
+   applies migrations on 5433 freezes it.
+5. **`0009`–`0014` are frozen.** `estado-actual.md`, `AGENTS.md` and the S7 entry of the
+   storage order say so; the old wording is kept there as dated quotes.
+
+Nothing was pushed.
+
+---
+
+## 22. Unit S8 — "The serving views". Built 2026-09-22, run 2026-09-22 (§23)
 
 Nothing is served without the figures that say how much of it is missing. Three views in one
 migration (`migraciones/0014_vistas.sql`): `v_concesion_rollup`, the grants surface anyone may
@@ -2374,7 +2416,7 @@ dev database to check it against the moment someone wants to.
 
 ---
 
-## 21. Unit S7 — "The BOE buyer dimension and `dominio_politica`". Built 2026-09-22, **not yet run**
+## 21. Unit S7 — "The BOE buyer dimension and `dominio_politica`". Built 2026-09-22, run 2026-09-22 (§23)
 
 Every contract says who paid for it. The buyer's five columns on `contrato` and the two
 dimension tables (`migraciones/0013_organos.sql`), the buyer half of the announcement
@@ -2618,7 +2660,7 @@ always meant to describe, never above 100%.
 
 ---
 
-## 20. Unit S5 — "The payer dimension". Built 2026-09-22, **not yet run**
+## 20. Unit S5 — "The payer dimension". Built 2026-09-22, run 2026-09-22 (§23)
 
 BDNS's payer stops being three loose strings on `concesion`. `convocante` and
 `convocante_grafia` (`migraciones/0012_convocantes.sql`), one definition of the key
