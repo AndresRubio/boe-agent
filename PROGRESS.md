@@ -17,7 +17,7 @@ persistent row. See §17 and §18.)* *(2026-09-17, later: the owner reaffirmed d
 16 — winners and final amounts only — and `ofertas_recibidas` came out of `0010`,
 `Contrato` and `db/contratos.py`. §18.)* *(2026-09-22: **unit P1 built** — `tipo_entidad`
 on `entidad` from two published CSVs, the curated `Q` list of twenty NIFs, migration `0016`
-**written and unapplied on 5433** until the owner runs `entidades`; `V` still D-1. §24.)*
+**applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)*
 Test suite: **2,400 passed, 11 deselected, 1 xfailed** offline (2026-09-22, after P1, §24),
 and **11** tests carry `-m red`, of which unit 7's byte-identity test is the only one
 ever run (it passed, 2026-09-17). *(This line read 1,815 from 2026-09-17 to 2026-09-22.)*
@@ -2260,7 +2260,13 @@ plan: `docs/superpowers/plans/2026-09-22-unidad-p1-tipo-entidad.md`. **No new en
 - **The 414 schools** — `sin_clasificar` until something citable says their NIF digits
   encode "school".
 - **Run `python -m boe_agent.comandos.entidades` on 5433** — it applies and freezes `0016`
-  and classifies the 27,374 rows. Not run.
+  and classifies the 27,374 rows. **Run 2026-09-23** (after the push of `e82c1f8`): `0016`
+  applied and frozen; `27374 actualizadas`, `sin tipo de entidad: 1199/27339 = 4.386%
+  [entidades con NIF]`, `dinero sin tipo de entidad: 27602658.65/733546980.84 = 3.763%`.
+  Distribution: empresa 21,410 · sin_animo_lucro 2,358 · administracion 2,276 ·
+  sin_clasificar 1,234 (`V` 685, `Q` 476, `N` 32, `W` 5, `Y` 1, 35 without NIF) · otros 96.
+  `v_cobertura` serves the three new rows; `beneficiario sin fila en entidad` reads
+  `0/38227`. Cruz Roja reads `sin_animo_lucro`.
 - Test suite after P1, offline, 2026-09-22: **2,400 passed, 11 deselected, 1 xfailed** in
   7:04, with the five uncommitted repairs above present in the tree (without them, four
   tests broken by `0015` and by the seven-row CSV stay red — they are not P1's).

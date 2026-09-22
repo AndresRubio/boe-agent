@@ -90,6 +90,12 @@ command there that applies migrations — the intended one is the owner's
 `tipo_entidad` on the 27,374 `entidad` rows (the column's `DEFAULT 'sin_clasificar'` is what
 lets them gain it first). Until then its CHECK and its view body are still editable in place.
 
+> *Applied 2026-09-23 by exactly that command: `0001`–`0016` are now frozen on 5433. The
+> run updated 27,374 entidades and printed `sin tipo de entidad: 1199/27339 = 4.386%` and
+> `dinero sin tipo de entidad: 27,602,658.65 / 733,546,980.84 = 3.763%`. The 1,234
+> `sin_clasificar` rows are `V` 685 · `Q` 476 · `N` 32 · `W` 5 · `Y` 1 (plus 35 without a
+> NIF). Cruz Roja reads `sin_animo_lucro`. PROGRESS.md §24.*
+
 > *The paragraph below was true until that run and is kept as it stood:*
 >
 > **`0009` through `0014` have never been applied to a persistent database** — which is the
