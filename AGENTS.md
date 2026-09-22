@@ -29,6 +29,7 @@ uv run python -m boe_agent.comandos.proyeccion --reprocesar-cuarentena          
 uv run python -m boe_agent.comandos.entidades                                    # recompute the entity dimension
 uv run python -m boe_agent.comandos.convocantes                                  # recompute the payer dimension
 uv run python -m boe_agent.comandos.organos                                      # recompute the BOE buyer dimension
+uv run python -m boe_agent.comandos.cobertura                                     # print v_cobertura, read-only
 uv run python -m boe_agent.comandos.conciliacion 2025                            # totals vs `grandesbeneficiarios`
 uv run python -m boe_agent.comandos.recogida_boe 2025-03-12                      # BOE: one day's 5A announcements into L0
 uv run python -m boe_agent.comandos.recogida_boe --re-observar 2025-03-12        # …re-asking BOE for the ones already stored
@@ -38,9 +39,9 @@ uv run python -m boe_agent.comandos.proyeccion_boe 2025-03-12                   
 uv run python -m boe_agent.comandos.proyeccion_boe 2025-01-01 2025-01-31         # …a range, under the three quarantine guards
 ```
 
-Every command applies pending migrations first, **except `--completitud` and
-`conciliacion`** — read-only means *the database*; `conciliacion` still costs
-BDNS ~15 requests. No linter or formatter.
+Every command applies pending migrations first, **except `--completitud`,
+`conciliacion` and `cobertura`** — read-only means *the database*;
+`conciliacion` still costs BDNS ~15 requests. No linter or formatter.
 
 ## Architecture
 
@@ -65,12 +66,13 @@ in is the first thing that says what it may import:
   of the import graph, each the only definition of its concept.
 - **Nothing imports `comandos/`.**
 
-**Eleven entry points**, checkable: `grep -rn 'if __name__ == "__main__"' src/` must
+**Twelve entry points**, checkable: `grep -rn 'if __name__ == "__main__"' src/` must
 return exactly `comandos.taxonomias` (1), `comandos.ingesta_de_un_dia` (2),
 `comandos.barrido` (3), `comandos.proyeccion` (4), `comandos.entidades` (5),
 `comandos.conciliacion` (6), `comandos.recogida_boe` (7),
 `comandos.proyeccion_boe` (8), `comandos.barrido_boe` (9),
-`comandos.convocantes` (10), `comandos.organos` (11). Full reasoning and the migration contract:
+`comandos.convocantes` (10), `comandos.organos` (11),
+`comandos.cobertura` (12). Full reasoning and the migration contract:
 [`arquitectura.md`](docs/superpowers/specs/arquitectura.md).
 
 ## The thing that shapes everything

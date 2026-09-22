@@ -1,0 +1,94 @@
+"""Punto de entrada de sólo lectura que imprime `v_cobertura`.
+
+Capa `comandos/`: abre la conexión y la cierra. **No aplica ninguna
+migración** -- el tercer modo de sólo lectura del proyecto, junto a
+`barrido --completitud` y `comandos/conciliacion.py`. Aplicar migraciones
+congela sus checksums, comentarios incluidos, para siempre; ese gesto se
+reserva al propietario, no a quien sólo quiere leer una cifra.
+
+Invariantes:
+- Toda fila sale como `numerador/denominador [poblacion]`, nunca como un
+  porcentaje suelto: `db.entidades.Cuota` es la única definición de esa
+  regla.
+- Sale siempre con 0: una cobertura mala es una cifra publicada.
+
+Spec: `docs/superpowers/specs/2026-09-22-unidad-s8-vistas-design.md`.
+"""
+
+from boe_agent.db.conexion import conectar
+from boe_agent.db.entidades import Cuota
+from boe_agent.db.migraciones import EsquemaIncompleto, exigir_tablas
+
+#: Las tablas base que `v_cobertura` puede necesitar leer -- el grano es la
+#: tabla, no la vista, porque `exigir_tablas` documenta que un esquema a
+#: medio migrar falla más tarde y con otro error si sólo se comprobara la
+#: vista.
+TABLAS_EXIGIDAS = (
+    "v_cobertura",
+    "concesion",
+    "cuarentena",
+    "l0_paginas",
+    "contrato",
+    "contrato_cuarentena",
+    "organo",
+    "observaciones_boe",
+)
+
+
+def _informar(filas) -> None:
+    """Imprime cada fila de `v_cobertura` como `libro/figura[/ventana]:
+    numerador/denominador = porcentaje [poblacion]`, nunca un porcentaje sin
+    su par. No devuelve nada, no toca la base y no sale a la red.
+
+    Por qué: reutiliza `Cuota.porcentaje`, que ya decide que una cuota sobre
+    una población vacía no es un 0 % -- una segunda cuenta aquí sería una
+    segunda definición libre de divergir de la primera."""
+    for libro, figura, ventana, numerador, denominador, poblacion in filas:
+        cuota = Cuota(numerador, denominador, poblacion)
+        etiqueta = f"{libro}/{figura}" if ventana is None else f"{libro}/{figura}/{ventana}"
+        porcentaje = (
+            "sin denominador" if cuota.porcentaje is None else f"{cuota.porcentaje:.3f}%"
+        )
+        print(
+            f"{etiqueta}: {cuota.numerador}/{cuota.denominador} = "
+            f"{porcentaje}  [{cuota.poblacion}]"
+        )
+
+
+def _main() -> None:
+    """Lee `v_cobertura` de la base configurada en `BOE_AGENT_DSN` e
+    imprime cada fila. **No aplica ninguna migración y no escribe nada**:
+    lo que necesita del esquema lo comprueba con `exigir_tablas`, y si falta
+    algo lo dice y sale distinto de cero. Cierra siempre la conexión.
+    No sale a la red.
+
+    Transacción: la abre `conectar`, y se deshace con `rollback()` -- este
+    comando no confirma nada porque no cambia nada.
+
+    Por qué: aplicar migraciones congela sus checksums para siempre, y ese
+    gesto se reserva al propietario, no a quien sólo quiere leer una cifra;
+    una cobertura mala sigue siendo una cifra publicada, así que `_main`
+    sale siempre con 0 salvo cuando el esquema está a medias."""
+    import sys
+
+    conn = conectar()
+    try:
+        try:
+            exigir_tablas(conn, TABLAS_EXIGIDAS)
+        except EsquemaIncompleto as exc:
+            print(f"no se puede leer la cobertura: {exc}", file=sys.stderr)
+            raise SystemExit(2) from exc
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT * FROM v_cobertura ORDER BY libro, figura, ventana NULLS FIRST"
+            )
+            filas = cur.fetchall()
+        conn.rollback()
+    finally:
+        conn.close()
+
+    _informar(filas)
+
+
+if __name__ == "__main__":
+    _main()
