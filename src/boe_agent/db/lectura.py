@@ -6,7 +6,8 @@ migración y no escribe nada.** Existe porque `comandos/cobertura.py` y
 `comandos/retrasos.py` llevaban la misma secuencia copiada -- exigir,
 consultar, leer, deshacer --, y dos copias de un modo de sólo lectura se
 comportan igual hasta el día en que una deja la transacción abierta y la
-otra no.
+otra no. `comandos/buscar.py` (P3) es el tercero, y el primero que le pasa
+parámetros: el texto que busca el usuario.
 
 Invariantes:
 - El esquema se comprueba ANTES de consultar: un esquema a medias sale como
@@ -28,11 +29,18 @@ import psycopg
 from boe_agent.db.migraciones import exigir_tablas
 
 
-def leer(conn: psycopg.Connection, *, tablas: Sequence[str], consulta: str) -> list[tuple]:
+def leer(
+    conn: psycopg.Connection,
+    *,
+    tablas: Sequence[str],
+    consulta: str,
+    parametros: Sequence | None = None,
+) -> list[tuple]:
     """Comprueba con `exigir_tablas` que `tablas` existen, ejecuta
-    `consulta` y devuelve todas sus filas. Lanza `EsquemaIncompleto` (sin
-    envolverla) si falta alguna tabla, antes de ejecutar nada. No cierra
-    `conn`. No sale a la red.
+    `consulta` con `parametros` (si los hay, como parámetros de `execute`,
+    nunca interpolados en el texto) y devuelve todas sus filas. Lanza
+    `EsquemaIncompleto` (sin envolverla) si falta alguna tabla, antes de
+    ejecutar nada. No cierra `conn`. No sale a la red.
 
     Transacción: la abre la primera sentencia y se deshace con `rollback()`
     al salir, también cuando lanza -- esta función no cambia nada, así que
@@ -45,7 +53,7 @@ def leer(conn: psycopg.Connection, *, tablas: Sequence[str], consulta: str) -> l
     try:
         exigir_tablas(conn, tablas)
         with conn.cursor() as cur:
-            cur.execute(consulta)
+            cur.execute(consulta, parametros)
             return cur.fetchall()
     finally:
         conn.rollback()
