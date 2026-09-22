@@ -18,7 +18,10 @@ FUENTE = RAIZ / "src"
 #: El `== "__main__"` literal evita casar una docstring que cite la orden.
 PATRON_ESTRICTO = re.compile(r'^if __name__ == "__main__":$', re.MULTILINE)
 
-NUMEROS = {"five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+NUMEROS = {
+    "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+    "eleven": 11,
+}
 
 
 def _puntos_de_entrada() -> list[Path]:
