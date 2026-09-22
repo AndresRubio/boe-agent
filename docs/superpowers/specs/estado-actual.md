@@ -17,9 +17,18 @@ taxonomy dimension tables. Then units 2, 3, 4 and 5 of the ingestion order:
 | 4 | BDNS parse to L1 | `parseo/concesiones.py`, `db/concesiones_versionadas.py`, `proyeccion.py`; `concesion`/`cuarentena` |
 | 5 | the entity dimension | `dominio/nif.py`, `db/entidades.py`, migration `0008`; `entidad`/`entidad_nombre` |
 | 7 | a BOE day's announcements into L0 | `fuentes/boe.py`, `db/documentos_integros.py`, `comandos/recogida_boe.py`, migration `0009`; `l0_documentos` |
-| 8 | BOE parse to L1 | `parseo/anuncios.py`, `db/contratos.py`, `comandos/proyeccion_boe.py`, migration `0010`; `anuncio`/`lote` |
+| 8 | BOE parse to L1 | `parseo/anuncios.py`, `db/contratos.py`, `comandos/proyeccion_boe.py`, migration `0010`; `contrato`/`contrato_cuarentena` |
 | 9 | the BOE range sweep | `comandos/barrido_boe.py`, migration `0011`; `observaciones_boe` |
 | S5 | the payer dimension | `dominio/convocante.py`, `db/convocantes.py`, `comandos/convocantes.py`, migration `0012`; `convocante`/`convocante_grafia` |
+| S7 | the BOE buyer dimension and `dominio_politica` | the buyer's five columns on `contrato`, `dominio/dominio_politica.py` + `datos/dominio_politica.csv`, `db/organos.py`, `comandos/organos.py`, migration `0013`; `organo`/`organo_grafia` |
+
+> *The unit-8 row read "`anuncio`/`lote`" from 2026-09-17 to 2026-09-22. **Neither table
+> has ever existed**: unit 8 built `contrato` and `contrato_cuarentena`, decision 16 having
+> collapsed the pair into one row per award. The error was not cosmetic — the buyer columns
+> went missing with the bid fields that decision named, and this table went on crediting a
+> unit with tables that would have carried them. S7's design found it on 2026-09-22 while
+> looking for the L1 its dimension was meant to derive from, and `0013` put the buyer back.
+> `storage/01-model.md` and `storage/00-decisions.md` carry the full amendment.*
 
 Grant records now reach disk, as organisations only apart from the bounded
 exception in `AGENTS.md` under Conventions. A swept day's coverage is either
@@ -56,12 +65,24 @@ tested, and **no range has been swept against a persistent database**, which is
 the narrower claim that is still true.* Unit S5 (2026-09-22) added
 `migraciones/0012_convocantes.sql`, `dominio/convocante.py`, `db/convocantes.py`
 and the tenth entry point, `comandos.convocantes` — the BDNS payer dimension,
-derived from current `concesion` by upsert, no network (`PROGRESS.md` §20).
+derived from current `concesion` by upsert, no network (`PROGRESS.md` §20). Unit S7
+(2026-09-22) added `migraciones/0013_organos.sql`, the buyer's five columns on `contrato`,
+`dominio/dominio_politica.py` with `datos/dominio_politica.csv`, `db/organos.py` and the
+eleventh entry point, `comandos.organos` — the BOE buyer dimension, derived from current
+`contrato` by upsert, no network (`PROGRESS.md` §21).
 
-**`0009`, `0010`, `0011` and `0012` have never been applied to a persistent
-database** — which is the reason `0010` could still be edited in place on
-2026-09-17 when `ofertas_recibidas` came out of it (storage decision 16), and the
-reason `0012` is still editable today. After the first real run, never again.
+**`0009` through `0013` have never been applied to a persistent database** — which is the
+reason `0010` could still be edited in place on 2026-09-17 when `ofertas_recibidas` came
+out of it (storage decision 16), the reason `0013` itself could be edited on 2026-09-22
+after its own first commit (`organo_grafia.organo_raw` made nullable, `5353d4c`), and the
+reason all five are still editable today. After the first real run, never again.
+*(`0014`, S8's serving views, is committed and equally unapplied; its own unit's record
+covers it, not this paragraph.)*
+
+**And the dev database on 5433 holds no BOE data at all** — no `l0_documentos`, no
+`contrato`, because `0009`–`0013` are unapplied there. So the first `organos` run is not a
+single command: it needs **`recogida_boe` → `proyeccion_boe` → `organos`, in that order**,
+and nothing before the first of those will have put a BOE announcement on disk.
 
 > *This paragraph, and the one above it, said `0007` and `0008` had never been
 > applied either, and carried that from 2026-09-13 until 2026-09-22. **It stopped
@@ -73,10 +94,19 @@ reason `0012` is still editable today. After the first real run, never again.
 > the opposite for eight days. The caveat was right about the wrong migrations —
 > which is worse than being stale, because it reads as current.*
 
-Everything units 7 and 8
-know about BOE they learned from **four cached days** (2025-01-01, 2025-03-12,
-2025-06-11, 2025-08-15); neither `recogida_boe` nor `proyeccion_boe` has been run
-end to end against a live database.
+Everything units 7, 8 and S7
+know about BOE they learned from **three declared fixture days** — 2025-03-12 (46
+announcements), 2025-08-15 (1) and 2025-03-09 (`sin_edicion`, a Sunday with no edition) —
+plus one template-B regression file held outside the day corpus; neither `recogida_boe` nor
+`proyeccion_boe` has been run end to end against a live database.
+
+> *This said "**four cached days** (2025-01-01, 2025-03-12, 2025-06-11, 2025-08-15)" until
+> 2026-09-22. Read against `tests/fixtures/boe/manifiesto.json` — which declares exactly
+> `2025-03-12`, `2025-03-09` and `2025-08-15`, with summaries on disk for the two published
+> ones — **two of the four named days are not in the repository**, and the third is a day
+> with no edition, which is not a cached day of announcements in the sense the sentence
+> implies. Every BOE figure this project publishes rests on that corpus, so its size being
+> overstated by a third is not a detail.*
 
 *This paragraph said "no contract has been parsed … nothing is parsed to L1" and
 named the `0009` caveat alone, for the whole of 2026-09-17. AGENTS.md sends every

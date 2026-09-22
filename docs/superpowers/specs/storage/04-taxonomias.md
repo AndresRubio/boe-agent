@@ -30,6 +30,60 @@ CPV says what was **bought**; `finalidad` says what the money is **for**. A cros
 
 Instead `dominio_politica` is derived from the **contracting body**: a contract let by Ministerio de Sanidad is health spending whatever it purchased. A small, stable, auditable mapping of ~22 state buyers against 21 policy areas, **published as data**.
 
+### How it is keyed, and where the unknown lives — built 2026-09-22 (unit S7)
+
+The paragraph above says *"derived from the contracting body"* and leaves the key open.
+Unit S7 closed it, and three of the four choices differ from what
+[01-model.md](01-model.md) drew:
+
+- **The mapping is keyed on `<departamento codigo>`, not on `nif_organo`.** Measured over
+  the 47 announcement fixtures: **15 distinct departamentos against 26 distinct órgano
+  NIFs**, and **0 NIFs appear under two departamento codes**, so the composition
+  NIF → departamento → domain is well defined and the coarser key is the one this section's
+  own *"~22 state buyers"* promise is written at. An órgano-keyed list has no natural bound
+  — the NIFs are sub-units (*Jefatura de la Sección Económico-Administrativa 26 - Base
+  Aérea de Zaragoza*) that keep arriving — and it would repeat the same ministry's decision
+  3 times for Interior and 4 for Defensa, with three and four chances to disagree with
+  itself. The bounded-error argument below is stated for ministries; keying on NIFs would
+  quietly withdraw it.
+- **`dominio_politica` lives on `organo`, never on the contract row**, although
+  `01-model.md` drew it on `anuncio`. Denormalising a mapping-dependent value onto an
+  append-only versioned row would make `fila_hash` a function of the mapping: editing one
+  CSV line would re-version every contract of that ministry, and
+  [01-derivadas.md](../postproceso/01-derivadas.md)'s promise that *a mapping change is a
+  re-run, not a re-ingest* would become false in the most expensive place it could.
+- **The codomain is `finalidad`'s integer id, not free text.** The whole point of this
+  column is a common axis with `concesion.finalidad`, which is an `int`. One side reading
+  `9` and the other `'SANIDAD'` would need a translation step on every cross-ledger query,
+  and the 21 labels would get a second home.
+- **Unmapped is `0`, an explicit value, and it is counted.** `finalidades`'s ids are 1–21
+  (contiguous, no `0`), so the sentinel cannot collide. The column is `NOT NULL` with
+  `CHECK (dominio_politica >= 0)` — deliberately not `BETWEEN 0 AND 21`, because closing a
+  set inside a frozen migration is a mistake this project has already made once; what
+  replaces it is the command publishing the distinct-value count. Reusing `21 INFORMACIÓN
+  NO DISPONIBLE` or `19 SIN INFORMACION ESPECIFICA` would conflate *"BDNS published no
+  code"* with *"our mapping has no row"* — different facts with different owners.
+
+**The file is `src/boe_agent/datos/dominio_politica.csv`** — `departamento_codigo`,
+`departamento_nombre`, `finalidad`, `nota` — loaded by
+`src/boe_agent/dominio/dominio_politica.py` with stdlib `csv`, keyed on the code alone.
+`departamento_nombre` is documentation, so that a human reviewing a mapping diff can see
+what they are approving; matching on it would breach decision 2's ban on name matching.
+
+**It ships with exactly one row**, `4335,Ministerio de Sanidad,9` — the only mapping this
+document writes out in prose (*"a contract let by Ministerio de Sanidad is health spending
+whatever it purchased"*). **The other departamentos were not written from a model's memory
+and the file is not padded to look complete.** On the fixture corpus that is a mapped share
+of `1/12 [órganos vigentes]`, printed by the command — the honest state of a mapping nobody
+has filled, and visible rather than silent. Filling it is the owner's, or P1's
+(`postproceso/IMPLEMENTATION-ORDER.md` §P1). **`1/12` is not a bug and must not be read as
+one.**
+
+`<departamento codigo="9207">Otros Poderes Adjudicadores</departamento>` gets its own
+sentence: it is a **catch-all, not a ministry**, the same shape as `regiones`'s `XXX` and
+`XXXX` roots below. A mapping row giving `9207` a policy area would attribute money to a
+domain on the strength of a bucket. It must never have one.
+
 **Stated limitation:** cross-cutting buyers break it. Hacienda procures IT for the whole administration; Defensa builds housing. Those land in the buyer's domain, not the beneficiary's. For a 99.5% state-level corpus with ~22 buyers the error is bounded and inspectable — unlike a CPV crosswalk, where it would be spread across thousands of codes and invisible.
 
 ## Loading a batch: the shrinkage rule

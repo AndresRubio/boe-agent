@@ -2,7 +2,7 @@
 
 | # | Decision |
 |---|---|
-| 11 | **Contract grain is anuncio -> lote -> adjudicación.** Unawarded lots retained with a nullable award. |
+| 11 | **Contract grain is anuncio -> lote -> adjudicación.** Unawarded lots retained with a nullable award. **Amended 2026-09-22:** the grain survived, the two tables did not — see below. |
 | 12 | **CPV stored as published; a derived `dominio_politica` from the buyer provides the common axis.** No CPV -> finalidad crosswalk. |
 | 13 | **`finalidad` denormalised onto the grant row**, nullable, with an invariant asserting 100% coverage. |
 | 14 | **Source-derived columns keep Spanish names**; system/lineage columns are English. |
@@ -22,6 +22,16 @@ Unawarded lots are retained because **9 of 22 deserted is an audit signal**, and
 Never expose a raw `count(*)`: always "13 awards across 22 lots in 1 announcement".
 
 BDNS needs no equivalent — a `concesión` is already one award.
+
+> **Amended 2026-09-22 (unit S7).** `anuncio` and `lote` are **not tables and never were**.
+> Decision 16's reaffirmation collapsed the pair into a single `contrato` row per award
+> (`migraciones/0010_l1_contratos.sql`), keeping `documento_id` and `lote` as columns — so
+> the *grain* above still holds and the wording of this row does not. Two consequences were
+> not recorded at the time: `contrato.adjudicatario_raw` is `NOT NULL`, so *"unawarded lots
+> retained with a nullable award"* has no row shape to live in as written; and **the buyer
+> fell out with the bid fields** — no `nif_organo` on any table until `0013`'s `ALTER
+> TABLE`.
+> `01-model.md` carries the full amendment.
 
 ## 16 - winners only
 

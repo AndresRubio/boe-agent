@@ -2150,6 +2150,245 @@ failure mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 21. Unit S7 — "The BOE buyer dimension and `dominio_politica`". Built 2026-09-22, **not yet run**
+
+Every contract says who paid for it. The buyer's five columns on `contrato` and the two
+dimension tables (`migraciones/0013_organos.sql`), the buyer half of the announcement
+parser (`src/boe_agent/parseo/anuncios.py`, `PARSER_VERSION` → `anuncios_l1/3`), the
+mapping published as data (`src/boe_agent/datos/dominio_politica.csv`,
+`src/boe_agent/dominio/dominio_politica.py`), the projection
+(`src/boe_agent/db/organos.py`), the eleventh entry point
+(`src/boe_agent/comandos/organos.py`), and three Gherkin acceptance features
+(`tests/bdd/features/unidades/unidad-s7-*.feature`, bound in `tests/bdd/test_organos.py`).
+Design: [`2026-09-22-unidad-s7-organo-design.md`](docs/superpowers/specs/2026-09-22-unidad-s7-organo-design.md).
+
+| commit | what it settled |
+|---|---|
+| `d19c8d7` | design + plan. No code. The measurement that reorders the unit is in it. |
+| `47e9066` | Task 4 — `datos/dominio_politica.csv` and its loader: the mapping as data, keyed on the departamento code, **one row**, because one row is what the spec writes out. |
+| `4b8cb11` | Task 2 — the parser learns the `1. Poder adjudicador` block and `<departamento>`; `PARSER_VERSION` moves to `anuncios_l1/3`. |
+| `95c8093` | Task 1 — `0013`: five columns on `contrato`, `organo` and `organo_grafia` born, and S5's open finding F6 closed **without touching `0012`**. |
+| `26fb323` | Task 3 — `db/contratos.py` persists the five columns; an absent buyer is `NULL`, never discarded, and enters `fila_hash`. |
+| `6c3b213` | Task 5 — `db/organos.py`: the projection, its seven quotas, and `OrganoIncoherente`. |
+| `5353d4c` | `organo_grafia.organo_raw` made nullable — a schema gap Task 5 found, fixed before `0013` reached any database. |
+| `99fd55b` | Task 6 — `comandos/organos.py`, and `AGENTS.md`, `arquitectura.md` and `test_puntos_de_entrada.py`'s `NUMEROS` go from ten to eleven in the same commit. |
+| `a8bc916` | Task 7 — the acceptance gates in Gherkin, each scenario mutated red and restored byte-identical. |
+
+### The line this section exists to carry
+
+**The first real recompute has not happened, and this time there is a second reason.**
+`migraciones/0013_organos.sql` is applied to no persistent database; `organo` and
+`organo_grafia` exist on no database that keeps data; every test in the unit ran against
+throwaway testcontainers. The unit therefore closes **on a demonstration, not on a run** —
+and no command of it was ever pointed at the development database on 5433, deliberately:
+running one would have applied `0009`–`0013` and frozen five checksums, whole-file and
+comments included, on the one database that keeps data. **The owner launches the run**, by
+the same precedent as unit 6's January (§16) and unit S5 (§20).
+
+The second reason is new and it is bigger: **the dev database holds no BOE data at all**.
+`0009`–`0013` are unapplied there, so there is no `l0_documentos` and no `contrato` — there
+is nothing for a buyer dimension to be derived from. The first `organos` run is therefore
+not one command but the third of three, **in this order**:
+
+```
+BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe uv run python -m boe_agent.comandos.recogida_boe   # a day's BOE into L0
+BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe uv run python -m boe_agent.comandos.proyeccion_boe # L0 into contrato
+BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe uv run python -m boe_agent.comandos.organos        # contrato into organo
+```
+
+`organos` takes no window, no `argparse` and no options — the projection is of the whole
+current table. It applies pending migrations first and commits that separately, so **a
+failed projection leaves the schema applied and the dimension untouched**, never the
+reverse. The DSN has to be carried explicitly: the default still points at 5432 and nothing
+listens there (§16's operational trap, still unfixed).
+
+**And `proyeccion_boe` must re-project every BOE day that was ever projected, not only new
+ones.** `PARSER_VERSION` moved from `anuncios_l1/2` to `anuncios_l1/3`, so every
+`fila_hash` changes and every row re-versions; more to the point, `contrato.nif_organo` is
+`NULL` on any row written before `26fb323`, and a dimension derived from those rows would
+report a coverage of zero over a population that has a buyer in the source. Today that
+costs nothing — zero rows exist anywhere — which is precisely the cheapest moment to write
+the requirement down.
+
+### The finding that reordered the unit
+
+**`contrato` carried no buyer field of any kind.** Not `nif_organo`, not `organo_raw`, not
+`nuts`, not the departamento. S5's one-sentence recipe — *"a `GROUP BY` over current
+`concesion`"* — had no counterpart here, because the L1 this dimension derives from did not
+contain the thing it derives. So S7 is two units of work wearing one name, and it starts at
+the parser.
+
+Why nobody knew: `anuncio` and `lote`, the two tables `01-model.md` drew with `nif_organo`
+on them, **do not exist and never did**. Decision 16's reaffirmation (*winners and final
+amounts only*) collapsed them into `contrato`, and the buyer fell out with the bid fields
+that decision was actually about. Nothing recorded the loss, because nothing tested for it —
+and `estado-actual.md`, the page `AGENTS.md` sends every reader to first, went on crediting
+unit 8 with building `anuncio`/`lote` for five days. Both amended in this commit.
+
+### The figures, and the population they belong to
+
+**These are the 47 announcement XMLs of `tests/fixtures/boe/anuncios/`, measured 2026-09-22
+with zero live requests and zero writes — not the output of a recompute.** Two populations,
+kept apart throughout, because mixing them would misstate both. One thing worth saying about
+their provenance: `tests/fixtures/sustitucion_boe.py` fabricates on the **sell** side only —
+the signature line, the awardees and the summary titles — and leaves the `1. Poder
+adjudicador` block and `<departamento>` untouched, so **every buyer figure below is real BOE
+data**, which is not true of any awardee figure in unit 8's section.
+
+| | population A — 47 announcements | population B — the 30 `contrato` rows they produce |
+|---|---:|---:|
+| publishes a `1. Poder adjudicador` block / `nif_organo` | **43 of 47 (91.49%)** | **30 of 30 (100%)** |
+| distinct `nif_organo` | **26** | **18** |
+| distinct `<departamento codigo>` | **15** | **12** |
+| `nif_organo` failing `dominio.nif.CIF` | **0 of 26** | **0 of 18** |
+| `nif_organo` carrying a mask (`*`) | **0 of 26** | **0 of 18** |
+| NIFs under more than one `nombre` | **3 (11.54%)** | **1 (5.56%)** |
+| NIFs under more than one `nuts` | **1 (3.85%)** | **1 (5.56%)** |
+| NIFs under more than one departamento code | **0** | **0** |
+| `importe_adjudicacion` | — | **€8,791,668.15** |
+| quarantines | — | **0** |
+
+The 26 NIFs split **13 `S` / 13 `Q`** and nothing else. The mapped share of the CSV as
+shipped is **`1/12 [órganos vigentes]`** on population B — one departamento of twelve, and
+that is the designed state of a mapping nobody has filled, not a defect.
+
+**The load-bearing measurement is the 3 and the 1.** `Q2826000H` publishes as both
+*Dirección del Servicio de Gestión Económica de la AEAT* (`ES300`) and *Delegación Especial
+… en Cataluña* (`ES511`); `Q2801660H` as *ADIF - Presidencia* and *ADIF -Consejo de
+Administración*; `Q2820002J` as *Dirección General del CIEMAT* and *Secretaría General del
+CIEMAT*. These are not spelling drift — **the source's own grain is finer than its own
+key** — so `nombre` and `nuts` cannot be scalar columns on `organo` without arbitrating
+between correct published values, and they moved to `organo_grafia`. The name normalisation
+ladder S5 ran folds **0 of 29** distinct names, and here, unlike there, a normaliser would
+not even be insurance: the key is the published NIF, matched for equality.
+
+### Six things the plan and the design said, that executing them contradicted
+
+1. **The unit's headline finding is itself one of these.** The design and plan were written
+   against `01-model.md`'s `anuncio`/`lote`; `estado-actual.md` credited unit 8 with
+   building them. Both were wrong about the same tables, in the same direction, and the
+   buyer's absence from L1 is the consequence. Amended above.
+2. **Plan Task 2's first mutation cannot fail on this corpus.** It says to anchor the lot
+   block's search on root `1` and that this *"must fail on at least one fixture"*. The root
+   **is `1` in all 43** announcements that carry the block, so the mutation is green
+   everywhere and the criterion it was meant to protect was untested. A **renumbered-block
+   test** was written instead, which fails on a synthetic announcement whose block is not
+   first. Two more corrections in the same task: the plan's sketch cites
+   `BOE-B-2025-8957`, which is a **`Licitación`** and therefore never yields a `contrato`
+   row at all, so `BOE-B-2025-8960` was used; and *"a missing buyer is `None`"* cannot be
+   tested from the four announcements that lack the block, because **none of the four is a
+   formalización** — it is tested by removing the label from a real one.
+3. **Plan Task 1's file list omitted `db/contratos.py`**, whose CHECK classification set is
+   pinned by a schema test, so the task could not be completed as listed. And because
+   `ALTER TABLE … ADD COLUMN` appends **physically**, `0013` moved the buyer columns to the
+   end of `contrato`'s column order; the closed-set test now compares **names as a set and
+   ordinal position separately**, which is the stronger pair of assertions and would not
+   have been written without the surprise. Mutation 5.5 (`coalesce(nuts_raw, '')`) **cannot
+   bite**: `organo_grafia_nuts_raw_no_vacio` forbids the empty string, so the colliding pair
+   is unreachable by any valid insert — the identical finding S5 recorded at §20 item 2, on
+   the sibling table, for the same reason. The sentinel's value is that it survives a future
+   weakening of that CHECK, not that it is testable through it.
+4. **Plan Task 5's mutation 10 is wrong about which test catches it.** It says replacing
+   `ON CONFLICT DO UPDATE` with `DO NOTHING` must turn the two-passes test red. It does not:
+   **idempotence stays green**, because a second pass over unchanged data writes the same
+   values either way. What catches it is the **UPDATE-branch test with changed values** — a
+   second pass whose counters have moved. A mutation aimed at the wrong test is a mutation
+   that passes, and passing was the plan's evidence.
+5. **`0013` was edited after its own first commit, and that was allowed exactly once.**
+   `95c8093` gave `organo_grafia.organo_raw` a `NOT NULL`; Task 5 then found that
+   `contrato.organo_raw` is **nullable** — the parser publishes the NIF and the name
+   independently, so a buyer with a NIF and no name is publishable — and a NOT NULL on the
+   child would have raised a constraint violation instead of storing it. `5353d4c` made the
+   column nullable, gave its `no_vacio` CHECK the `IS NULL OR` form, and put the `\x1E`
+   sentinel into `clave_grafia`'s generated expression. **Measured 0 times in 47
+   announcements**; the schema has to say the same thing in both tables regardless. Editing
+   a committed migration is licensed **only** because `0013` is applied to no persistent
+   database — the same licence `0010` used on 2026-09-17, and the one that expires
+   permanently on the first run. It is recorded here because an edit justified by a fact
+   about the world is an edit that has to be auditable when the fact changes.
+6. **Two texts the plan dictated were used as dictated, and one document was not in its
+   file list.** Task 8's list omits `04-taxonomias.md`, `postproceso/01-derivadas.md` and
+   `storage/00-decisions.md`, all three of which its own Step 6 greps turn up. Amended here.
+
+### The open item this section will not close by itself
+
+**The "retained at zero" quota is self-contradictory as specified, and it was implemented
+literally.** Plan line 652 defines it as *"buyers with `contratos_vigentes = 0` / buyers,
+population `órganos vigentes`"*. Those two sets are **disjoint**: `db/organos.py` builds
+the numerator from `ausentes` — the buyers this pass did not see — and the denominator from
+`len(organos)`, the buyers it did, whose population string is *"órganos vigentes de esta
+pasada (nif_organo distintos)"*. A retained buyer is by construction not in the
+denominator, so the ratio is not a share of anything and can exceed 1.
+
+It was built as written, and the population is named as written, because changing a
+published sentence is not a thing a task-executing session should do quietly. **The
+recommendation, for the owner or the follow-up:** keep the numerator (*órganos retenidos a
+cero en esta pasada*) and change the denominator to **órganos conocidos** — the union of
+seen and retained, which is the only population the numerator is a share of — or drop the
+quota entirely, since `organos_retenidos_a_cero` is already printed as a bare count above
+the quota block. **This is an open item, not a fix**: no code was changed for it here,
+because the design is what is wrong and amending the sentence without amending the design
+would leave the same contradiction one file away.
+
+### What the sweep of the other documents turned up
+
+- **`estado-actual.md` credited unit 8 with `anuncio`/`lote`.** The single most consequential
+  stale line in the repository this week: it is the page `AGENTS.md` sends every reader to
+  first, and it said the buyer's tables existed. Corrected, with the correction's own
+  reasoning, in its Built table.
+- **`estado-actual.md` also overstated the BOE corpus by a third.** It said units 7 and 8
+  learned from *"four cached days (2025-01-01, 2025-03-12, 2025-06-11, 2025-08-15)"*.
+  `tests/fixtures/boe/manifiesto.json` declares **three** — `2025-03-12` (46 announcements),
+  `2025-08-15` (1) and `2025-03-09` (`sin_edicion`, a Sunday with no edition) — and **two of
+  the four named days are not in the repository at all**. Every BOE figure this project
+  publishes rests on that corpus. Corrected.
+- **`storage/IMPLEMENTATION-ORDER.md` §S7 had no Done when**, exactly as §S5 had none before
+  unit S5. Written from design §5, every clause naming something that can fail, and with the
+  mapping's near-emptiness stated as a decision with its populations and its date so that a
+  later reader does not read `1/12` as a bug.
+- **`postproceso/IMPLEMENTATION-ORDER.md` §P1 claimed a mechanism S7 had already built.**
+  Its *"an unmapped buyer yields an explicit unknown, not a null that disappears"* now points
+  at S7's C6 and its Gherkin scenario, rather than promising to build it; what P1 inherits is
+  **filling the rows**, plus `tipo_entidad`, the curated `Q` list and D-1 for `V`. S7 also
+  created `src/boe_agent/datos/`, so `03-entidades.md`'s *"there is no data directory
+  anywhere in this repository"* has stopped being true and `tipo_entidad`'s list has a home.
+- **`postproceso/01-derivadas.md` put `dominio_politica` on `anuncio`** and keyed it on
+  `nif_organo`. Both corrected, with the reason the contract row is the one place it must
+  not live: denormalising it there would make `fila_hash` a function of the CSV, and that
+  page's own promise that *a mapping change is a re-run, not a re-ingest* would become false.
+- **`storage/00-decisions.md` decision 11 names two tables that do not exist.** The *grain*
+  it decides survived; the wording did not, and `contrato.adjudicatario_raw` is `NOT NULL`,
+  so *"unawarded lots retained with a nullable award"* has no row shape to live in as
+  written. Amended in place, without rewriting the decision.
+- **`l0_paginas.ventana` carries no ISO-date CHECK, unlike its four sibling ledgers** —
+  measured by S8's designer and verified here against the migrations (`conteos_dia`,
+  `cuarentena`, `l0_documentos`, `contrato_cuarentena` and `observaciones_boe` all have one;
+  `l0_paginas` does not). **No document in S7's scope claims otherwise**, so nothing was
+  amended for it; it is cross-referenced so the next sweep does not re-derive it.
+
+### What this unit therefore does not know
+
+- **Nothing about the projection's behaviour on any real population**, and unlike S5 it has
+  no read-only January to fall back on: there is no BOE data on any persistent database at
+  all. `DimensionVacia`, `DimensionMenguada` and `OrganoIncoherente` have been reached only
+  by synthetic fixtures.
+- **Whether `0 of 26 NIFs under two departamento codes` survives a third day.** The whole
+  choice to key the mapping on the departamento rests on that function holding, and it is
+  measured over two days of BOE. It is exactly the kind of quantity that is 0 until the
+  month it is 1, which is why the projection refuses (`OrganoIncoherente`) instead of
+  arbitrating — the refusal is the tripwire for the day the design is wrong.
+- **Whether `0 of 26 buyer NIFs carrying a mask` holds.** 4 of 30 *awardee* NIFs arrive
+  masked, which is why `nif_adjudicatario` cannot be a key; the buyer side shows none, which
+  is why `nif_organo` can be a primary key. No CHECK was frozen on the strength of it — what
+  exists instead is a published count of buyer NIFs failing `dominio.nif.CIF`, so the first
+  run that sees a malformed one reports it.
+- **Whether `0013` survives contact with a real table unedited.** It has already been edited
+  once (`5353d4c`), which it could only be because it is applied nowhere. The first run ends
+  that, permanently, for `0013` and for every other unapplied migration — `0009`–`0012`,
+  and `0014` if S8's views are committed by then — that the same command applies with it.
+
+---
+
 ## 20. Unit S5 — "The payer dimension". Built 2026-09-22, **not yet run**
 
 BDNS's payer stops being three loose strings on `concesion`. `convocante` and

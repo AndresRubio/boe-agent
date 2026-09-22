@@ -13,8 +13,25 @@ every time. A curated list for `V` would be stale before this unit shipped it. W
 with `tipo_entidad` for `V` is an **open owner decision, `PLAN.md` D-1** — build `Q`'s
 curation here, but do not build a `V` curation as if the same premise held for it without
 that decision first.
-**Done when:** `Q2866001G` types as `sin_animo_lucro`; an unmapped buyer yields an explicit
-unknown, not a null that disappears; `V` has whatever treatment D-1 settles on, not a curated
+**The buyer mapping's mechanism is no longer P1's — amended 2026-09-22.** Unit S7 built it
+(`../storage/IMPLEMENTATION-ORDER.md` §S7, `PROGRESS.md` §21): the published CSV
+`src/boe_agent/datos/dominio_politica.csv`, keyed on `<departamento codigo>` and **not** on
+`nif_organo`, its codomain `finalidad`'s integer id, the explicit unknown `0`, and the
+mapped-share quota that makes the unknown visible. What stays here is `tipo_entidad`, the
+curated `Q` list, D-1 for `V` — **and filling the buyer mapping's rows**, which S7 shipped
+with one of twelve observed departamentos mapped, by decision (design DS7-5). The owner may
+fill them first; if he does not, they are P1's. S7 also created
+`src/boe_agent/datos/`, so `03-entidades.md` §Mapping's *"there is no data directory
+anywhere in this repository"* has stopped being true and `tipo_entidad`'s curated list has
+a home waiting.
+
+**Done when:** `Q2866001G` types as `sin_animo_lucro`; **the buyer mapping's rows are
+filled or their absence is a recorded decision** — the clause that used to read *"an
+unmapped buyer yields an explicit unknown, not a null that disappears"* is **already
+satisfied and tested elsewhere**, by S7's C6 (`tests/db/test_organos.py` and the Gherkin
+scenario *el dominio desconocido se cuenta*: a departamento with no CSV row gives
+`dominio_politica = 0`, the row exists, and the share prints over `[órganos vigentes]`), so
+P1 must not claim to build it; `V` has whatever treatment D-1 settles on, not a curated
 list assumed by default.
 Spec: [01](01-derivadas.md)
 

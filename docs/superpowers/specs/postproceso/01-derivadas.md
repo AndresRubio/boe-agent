@@ -6,7 +6,7 @@ Everything here is produced from L1. Each carries the method that produced it, s
 |---|---|---|---|
 | `forma_juridica` | `entidad` | NIF prefix, as published, **but only the seventeen letters Orden EHA/451/2008 arts. 2-5 assign to legal persons and entities without personality (`A B C D E F G H J N P Q R S U V W`) — `NULL` otherwise; amended 2026-09-13, see below** | **objective** |
 | `tipo_entidad` | `entidad` | prefix mapping; **`Q`/`V` corrected 2026-09-13** — curated list holds for `Q` (25 distinct NIFs -> 95% of `Q`'s money, measured) but is refuted for `V` (420 distinct NIFs in 12 days, only 16 repeat) — see [storage/00-decisions.md](../storage/00-decisions.md) decision 18 and `PLAN.md` D-1, open | mapping, auditable |
-| `dominio_politica` | `anuncio` | `nif_organo` -> buyer mapping | mapping, auditable |
+| `dominio_politica` | `organo` | `<departamento codigo>` -> `finalidad` id, via a published CSV; `0` = unmapped. **Amended 2026-09-22** — this row said "on `anuncio`, from `nif_organo` -> buyer mapping"; `anuncio` never existed, and keying on the NIF was rejected by measurement (see below) | mapping, auditable |
 | `retraso_publicacion` | `concesion` | `fecha_alta - fecha_concesion` | **arithmetic** |
 | `ruta_concesion` | `convocatoria` | classifier over `descripcion` | **uncertain — see [03](03-clasificacion.md)** |
 | `es_ute` | `entidad` | `left(nif, 1) = 'U'` — **not** `forma_juridica = 'U'`; the two diverge on natural-person NIFs, **amended 2026-09-13, see below** | **objective** |
@@ -53,6 +53,18 @@ Unavailable to anyone querying BDNS live, because the API exposes the two dates 
 ## `tipo_entidad` and `dominio_politica`
 
 Both are mappings **published as data alongside the code**, not logic buried in a function. Both emit an explicit unknown class (`sin_clasificar`, and an unmapped buyer) that is counted and surfaced rather than silently dropped.
+
+**`dominio_politica` was built 2026-09-22 by unit S7** and the row above records three
+departures from this page's original drawing. It lives on `organo`, keyed on the buyer's
+NIF, and **not on the contract row**: denormalising it there would make `contrato.fila_hash`
+a function of the CSV, so editing one mapping line would re-version every contract of that
+ministry — and *"a mapping change is a re-run, not a re-ingest"*, below, would stop being
+true in the most expensive place available. Its left-hand side is `<departamento codigo>`
+because 15 departamentos cover the same 47 announcements as 26 órgano NIFs, with 0 NIFs
+under two codes; its right-hand side is `finalidad`'s integer id so the common axis needs
+no translation step; and its unknown is the integer `0`, outside `finalidades`'s 1–21,
+`NOT NULL`, counted by a published quota. **The file ships with one row of twelve observed
+departamentos**, deliberately — `../storage/04-taxonomias.md` and §P1.
 
 ## Recomputation
 

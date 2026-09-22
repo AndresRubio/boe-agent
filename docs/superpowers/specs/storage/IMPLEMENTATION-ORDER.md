@@ -61,14 +61,55 @@ applied to any persistent database**, so the figures above are the design's read
 January measurement, not a run's.
 Spec: [01](01-model.md) · [design](../2026-09-22-unidad-s5-convocante-design.md)
 
-### S6. `anuncio` + `lote`
-Contract tables. `lote` keyed on the extracted lot number. Nullable award columns for unawarded lots.
+### S6. `contrato` (drawn here as `anuncio` + `lote` until 2026-09-22)
+Contract table. `lote` keyed on the extracted lot number, never on position.
 **Done when:** `BOE-B-2026-24087` stores 22 lots with 13 awards; `BOE-B-2026-29418` (template B) parses.
 Pairs with ingestion unit 8. Spec: [01](01-model.md)
 
+> *This item was headed "`anuncio` + `lote`" and neither table was ever built. Unit 8
+> shipped `contrato` and `contrato_cuarentena` — decision 16's reaffirmation collapsed the
+> pair into one row per award — and the **buyer columns fell out with the bid fields**,
+> which is what left S7 with no L1 to derive from. Renamed 2026-09-22; the amendment with
+> its reasoning is in [01](01-model.md).*
+
 ### S7. `organo` payer dimension + `dominio_politica`
-Buyer NIF key; the buyer -> policy-domain mapping published as data.
-Spec: [04](04-taxonomias.md)
+Buyer NIF key; the buyer -> policy-domain mapping published as data. **Two halves wearing
+one name**, because `contrato` carried no buyer field of any kind: `0013` and the parser
+put the buyer into L1 first, and only then is there something to `GROUP BY`.
+**Done when:** after a recompute, **0** current `contrato` rows with a non-null
+`nif_organo` lack a row in `organo`, and the command prints **two** coverage quotas and not
+one — buyers covered over *contratos vigentes con órgano*, and rows-with-a-buyer over *all*
+current `contrato` rows — each with a denominator from its own `SELECT`, never the
+numerator's sum, because `nif_organo` is nullable and merging them would publish 100% on a
+table where a tenth of the rows had no buyer; **the key is the published NIF**, so two rows
+whose buyer names differ under one NIF produce **one** `organo` row with `grafias = 2` and
+two rows with different NIFs produce two however similar their names; **`nombre` and `nuts`
+are absent from `organo`** in `information_schema.columns` and both of `Q2826000H`'s names
+and both of its NUTS (`ES300`, `ES511`) are retained in `organo_grafia`; **two current rows
+sharing a `nif_organo` with two different non-null `departamento_codigo` raise
+`OrganoIncoherente` and write nothing** — asserted against the database, not only against
+the exception; **an unmapped departamento yields `dominio_politica = 0`**, a row that
+exists, and a mapped share printed as `n/m [órganos vigentes]` and never over `contratos
+vigentes`, which is a different claim; **the CSV keys on the code**, so renaming a row's
+`departamento_nombre` to nonsense still maps and a `finalidad` the `finalidades` array does
+not hold turns the codomain test red; and the recompute is **upsert only** — a buyer that
+stops appearing keeps its row with both counters at zero and its grafías, so a `DELETE` or
+`TRUNCATE` anywhere in the path turns a gate red, `DimensionMenguada` below
+`UMBRAL_MERMA_ORGANOS` and `DimensionVacia` on an empty aggregate, neither with a flag to
+skip it. Each clause has a mutation on record in the design's §5 and each was observed red.
+
+**The mapping ships with one row of twelve possible, by decision, and `1/12` is not a bug.**
+`src/boe_agent/datos/dominio_politica.csv` holds `4335 → 9` alone, because that is the only
+row [04](04-taxonomias.md) writes out in prose; the remaining departamentos are the owner's
+or P1's to fill (`../postproceso/IMPLEMENTATION-ORDER.md` §P1). Populations, all measured
+**2026-09-22** against the 47 announcement fixtures with zero live requests and zero
+writes: 47 announcements → **30** `contrato` rows carrying **€8,791,668.15**; **43 of 47**
+announcements publish a buyer and **30 of 30** contract rows do; **26** distinct buyer NIFs
+over the 47 and **18** over the 30; **15** distinct departamentos over the 47 and **12**
+over the 30 — hence `1/12`. **These are the fixture corpus's figures, not a run's.**
+Built 2026-09-22 (`PROGRESS.md` §21); `migraciones/0013_organos.sql` is **not applied to
+any persistent database**, and the dev database holds no BOE data at all.
+Spec: [04](04-taxonomias.md) · [01](01-model.md) · [design](../2026-09-22-unidad-s7-organo-design.md)
 
 ### S8. Serving views
 `v_concesion_rollup` (exposes only `ayuda_equivalente`), `v_adjudicacion`, `v_cobertura`.
