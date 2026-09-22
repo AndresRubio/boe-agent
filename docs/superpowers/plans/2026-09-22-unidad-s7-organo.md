@@ -269,6 +269,16 @@ For each: break it, confirm red, restore.
    a `_no_vacio` CHECK makes the colliding pair unreachable** — that is exactly what
    happened to S5's equivalent mutation (PROGRESS §20, item 2). If so, record it inline
    here rather than weakening the schema to make a mutation work.
+
+   **Ran 2026-09-22, executing Task 1: it does not bite, for exactly the reason above.**
+   `TestOrganoGrafiaClaveGenerada::test_dos_grafias_de_un_nif_que_solo_difieren_en_nuts_raw_null_vs_valor`
+   still passes 2/2 after the mutation, because the only way `coalesce(nuts_raw, '')` could
+   collide with a real `nuts_raw` value is a row where `nuts_raw = ''`, and
+   `organo_grafia_nuts_raw_no_vacio` makes that row unreachable — confirmed by inserting
+   `nuts_raw=''` directly and watching it die on that CHECK, not on `organo_grafia_grano`.
+   The mutation is inert on this schema, same as S5's; not strengthened, because the guard
+   that neutralises it (`_no_vacio`) is itself asserted by a separate, already-mutated test
+   in this task (`TestOrganoGrafiaColumnasNoVacias::test_nuts_raw_vacio_se_rechaza`).
 6. Try editing `0012_convocantes.sql` and running `tests/db/test_migraciones.py -m db` →
    `MigracionAlterada`. Restore immediately. This is C11's second half and it is why F6
    could not be fixed at source.

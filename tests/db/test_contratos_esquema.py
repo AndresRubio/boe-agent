@@ -30,17 +30,29 @@ def _fila(conn, **cambios):
         "fila_hash": HASH_OK,
         "source_url": "https://www.boe.es/x",
         "parser_version": "anuncios_l1/2",
+        # Las cinco columnas del comprador (`0013`): nadie las escribe
+        # todavía desde Python -- esta tarea es sólo el esquema--, así que
+        # el valor por defecto es `NULL`, igual que lo verían los 4 de 47
+        # announcements sin bloque `Poder adjudicador`.
+        "nif_organo": None,
+        "organo_raw": None,
+        "nuts_organo": None,
+        "departamento_codigo": None,
+        "departamento_raw": None,
     }
     fila.update(cambios)
     with conn.cursor() as cur:
         cur.execute(
             "INSERT INTO contrato (documento_id, lote, adjudicatario_raw,"
             " nif_adjudicatario, importe_adjudicacion,"
-            " fila_hash, source_url, parser_version) VALUES"
+            " fila_hash, source_url, parser_version,"
+            " nif_organo, organo_raw, nuts_organo, departamento_codigo,"
+            " departamento_raw) VALUES"
             " (%(documento_id)s, %(lote)s, %(adjudicatario_raw)s,"
             " %(nif_adjudicatario)s, %(importe_adjudicacion)s,"
             " %(fila_hash)s, %(source_url)s,"
-            " %(parser_version)s)",
+            " %(parser_version)s, %(nif_organo)s, %(organo_raw)s,"
+            " %(nuts_organo)s, %(departamento_codigo)s, %(departamento_raw)s)",
             fila,
         )
 
@@ -85,11 +97,15 @@ class TestLaTablaNoTieneColumnaParaLaPuja:
             return [f[0] for f in cur.fetchall()]
 
     def test_el_conjunto_de_columnas_esta_cerrado(self, conn):
-        # `CAMPOS_DE_L1` importado y no copiado: la lista blanca vive en un
-        # solo sitio de verdad. Copiada aquí, las dos podrían separarse --
-        # ruidosamente, pero separarse-- y el comentario que dice "un solo
-        # sitio" sería falso.
-        assert self._columnas(conn, "contrato") == [
+        # El ORDEN físico de la tabla no puede ser el de `CAMPOS_DE_L1`:
+        # `0013` añade el comprador con `ALTER TABLE ... ADD COLUMN`, y
+        # Postgres siempre añade al final, aunque `Contrato._fields` -- el
+        # lado Python, otra tarea -- las intercale antes de `fila_hash`. Lo
+        # que sigue siendo una sola fuente de verdad es el CONJUNTO de
+        # nombres: `CAMPOS_DE_L1` importado y no copiado, comparado sin
+        # orden; el orden físico se fija aparte, explícito, porque es un
+        # hecho de esta migración y no del parser.
+        assert set(self._columnas(conn, "contrato")) == {
             "version_id",
             *CAMPOS_DE_L1,
             "valid_from",
@@ -97,6 +113,25 @@ class TestLaTablaNoTieneColumnaParaLaPuja:
             "ingested_at",
             "source_url",
             "parser_version",
+        }
+        assert self._columnas(conn, "contrato") == [
+            "version_id",
+            "documento_id",
+            "lote",
+            "adjudicatario_raw",
+            "nif_adjudicatario",
+            "importe_adjudicacion",
+            "fila_hash",
+            "valid_from",
+            "valid_to",
+            "ingested_at",
+            "source_url",
+            "parser_version",
+            "nif_organo",
+            "organo_raw",
+            "nuts_organo",
+            "departamento_codigo",
+            "departamento_raw",
         ]
 
     def test_la_cuarentena_tampoco_tiene_columna_para_la_puja(self, conn):
@@ -216,6 +251,38 @@ def _cuarentena(conn, **cambios):
             " %(fetched_at)s, %(invariante)s, %(detalle)s, %(parser_version)s)",
             fila,
         )
+
+
+class TestLasColumnasDelComprador:
+    """Las cinco columnas nullables que `0013` añade a `contrato`
+    (diseño §3.1): ninguna la escribe todavía ningún módulo Python --
+    esta tarea es sólo el esquema--, así que los INSERT son crudos.
+
+    Cada `_no_vacio` sigue la misma regla I1 de `0007`: `NULL` significa
+    "la fuente no publicó esto" y es legítimo; `''` no significa nada.
+    """
+
+    @pytest.mark.parametrize(
+        "columna, restriccion",
+        [
+            ("nif_organo", "contrato_nif_organo_no_vacio"),
+            ("organo_raw", "contrato_organo_raw_no_vacio"),
+            ("nuts_organo", "contrato_nuts_organo_no_vacio"),
+            ("departamento_codigo", "contrato_departamento_codigo_no_vacio"),
+            ("departamento_raw", "contrato_departamento_raw_no_vacio"),
+        ],
+    )
+    def test_la_columna_vacia_se_rechaza_por_nombre(self, conn, columna, restriccion):
+        with pytest.raises(psycopg.errors.CheckViolation) as exc:
+            _fila(conn, **{columna: ""})
+        assert exc.value.diag.constraint_name == restriccion
+
+    @pytest.mark.parametrize(
+        "columna",
+        ["nif_organo", "organo_raw", "nuts_organo", "departamento_codigo", "departamento_raw"],
+    )
+    def test_la_columna_ausente_de_verdad_sigue_entrando(self, conn, columna):
+        _fila(conn, **{columna: None})
 
 
 class TestUnaVersionNoTerminaAntesDeEmpezar:

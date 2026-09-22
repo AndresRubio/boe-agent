@@ -75,6 +75,16 @@ _CHECKS_DE_LA_FUENTE = frozenset({
     # nuestro. `NULL` no es una anomalía --el BOE publica anuncios sin NIF--
     # y por eso la CHECK sólo prohíbe la cadena vacía.
     "contrato_nif_adjudicatario_no_vacio",
+    # Las cinco columnas del comprador (`0013`): salen del mismo anuncio
+    # que `adjudicatario_raw`, así que una vacía es la misma anomalía del
+    # BOE y no un fallo nuestro. `NULL` es legítimo -- el bloque «1. Poder
+    # adjudicador» es opcional en la plantilla (diseño S7 §1.2) -- y por
+    # eso las CHECK sólo prohíben la cadena vacía.
+    "contrato_nif_organo_no_vacio",
+    "contrato_organo_raw_no_vacio",
+    "contrato_nuts_organo_no_vacio",
+    "contrato_departamento_codigo_no_vacio",
+    "contrato_departamento_raw_no_vacio",
 })
 
 #: Las que sólo puede violar **este código**. Suben crudas, fuera de

@@ -304,6 +304,27 @@ def conn_con_convocante(conn):
 
 
 @pytest.mark.db
+class TestConvocanteGrafiaSinControl:
+    """`convocante_grafia_sin_control`: el hallazgo F6 que `0012` dejó
+    abierto y `0013` cierra sin tocar `0012` (diseño §4.5). `0012` le dio a
+    `convocante` una CHECK de control de caracteres sobre sus niveles
+    NORMALIZADOS y no le dio la equivalente a las columnas CRUDAS de esta
+    tabla -- un `\\x1f` en un nivel crudo se absorbería en la codificación
+    de `clave_grafia` y dos triples distintos podrían producir una clave."""
+
+    def test_un_caracter_de_control_en_nivel1_raw_se_rechaza(
+        self, conn_con_convocante
+    ):
+        conn, id_ = conn_con_convocante
+        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
+            _insertar_grafia(conn, convocante_id=id_, nivel1_raw="ESTADO\x1fX")
+        assert (
+            excinfo.value.diag.constraint_name == "convocante_grafia_sin_control"
+        )
+        conn.rollback()
+
+
+@pytest.mark.db
 class TestConvocanteGrafiaFk:
     """`convocante_grafia_convocante_id_fkey`: una grafía sin convocante
     se rechaza."""
