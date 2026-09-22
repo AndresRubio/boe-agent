@@ -23,6 +23,15 @@ concesion
 
 One `concesión` is one award. No lot concept.
 
+> **`finalidad` in the sketch above is not a column of `concesion`, and has never been one.**
+> Measured 2026-09-22 against the development database's `information_schema`: 30 columns,
+> none of them `finalidad`. `migraciones/0007_l1_concesiones.sql`'s header says
+> `id_convocatoria` *"portará `finalidad` cuando se ingieran convocatorias"* — so the arrow
+> is a plan, drawn as if it were a column. Found by unit S8 (`PROGRESS.md` §22) while
+> deciding what `v_concesion_rollup` may expose; **the serving consequence is recorded under
+> §"Serving views"** and the grants block is left as drawn, with this note, because removing
+> the line would erase the plan along with the error.
+
 > **The `-> entidad` arrows are references, not declared foreign keys** (unit 5, integration
 > task, 2026-09-13 — completing the O2 spec amendment, which had only reached
 > [03-entidades.md](03-entidades.md) and [ingestion/00-decisions.md](../ingestion/00-decisions.md)).
@@ -42,7 +51,9 @@ One `concesión` is one award. No lot concept.
 >
 > What replaces it is a test, not a hope: after projecting, every non-null `nif_beneficiario`
 > of a current `concesion` row has a row in `entidad`. Auditable, and without inverting the
-> dependency. The same applies to `lote.nif_adjudicatario` below.
+> dependency. The same applies to `contrato.nif_adjudicatario` below. *(That read
+> `lote.nif_adjudicatario` until 2026-09-22; there is no `lote` table and there never was —
+> see the amendment under Contracts. The property is unchanged, only the table's name.)*
 
 ## Contracts — BOE
 
@@ -214,8 +225,57 @@ BDNS publishes no payer NIF, so there is no shared key. Every headline metric is
 
 ## Serving views
 
-- `v_concesion_rollup` — exposes `ayuda_equivalente`, **not** `importe`
-- `v_adjudicacion` — lots where `nif_adjudicatario IS NOT NULL`
-- `v_cobertura` — quarantine rate, unattributed share, discard counts, soft-flag rates
+Built by unit S8 (`migraciones/0014_vistas.sql`, 2026-09-22; `PROGRESS.md` §22,
+[design](../2026-09-22-unidad-s8-vistas-design.md)). **`0014` is applied to no persistent
+database**, so what follows describes a shipped and tested migration, not a reading.
+
+- `v_concesion_rollup` — every domain column of `concesion` except `importe`, plus
+  `convocante_id`. Exposes `ayuda_equivalente`, **not** `importe`.
+- `v_adjudicacion` — one row per current `contrato` row, **dropping none**, with a boolean
+  `adjudicatario_sin_clave` (NIF null **or** masked) and the buyer's `dominio_politica` in
+  three states (NULL = no buyer, `0` = buyer whose departamento has no mapping row, else the
+  `finalidad` id).
+- `v_cobertura` — tall: `libro, figura, ventana, numerador, denominador, poblacion`. Pairs
+  and a population name, **never a rate**.
+
+> **This block said three other things until 2026-09-22, and executing S8 contradicted all
+> three.**
+>
+> 1. It said `v_adjudicacion` was *"lots where `nif_adjudicatario IS NOT NULL`"*. It was
+>    written against the `lote` table drawn above, which **has never existed** — there is
+>    `contrato`, where a row **is** an award (`adjudicatario_raw` is `NOT NULL` and an
+>    unawarded lot never becomes a row), so a null or masked NIF says only that the source
+>    published no usable key. Measured on the 47 announcement fixtures: **0 of 30** rows
+>    have a null NIF and **4 of 30** carry a mask (`****6603*`, 13.33 %) — so the filter
+>    would today drop nothing the corpus can show, which is exactly why it cannot be
+>    justified by the corpus, and why it would be a silent discard of awards the day one
+>    arrives. `0014` ships **no awardee filter**; the awards the old sentence meant to
+>    exclude are published flagged instead. Design decision DS8-2, owner-reversible
+>    (O-S8-3).
+> 2. It said `v_cobertura` published *"quarantine rate, unattributed share, discard counts,
+>    soft-flag rates"* — four **rates**. What is built publishes `numerador`,
+>    `denominador` and `poblacion` and **no percentage at all**: the rule is
+>    `db.entidades.Cuota`'s, that a share without its population is a number nobody can
+>    audit, and a figure over an empty population is a row with denominator `0`, never a
+>    `0 %`. And the **soft-flag companion does not exist for contracts**: `ayuda_supera_importe`
+>    is a `concesion` column comparing `importe` against `ayuda_equivalente`, and `contrato`
+>    has one money column. An absent row there is the design, not a gap — inventing it as a
+>    zero would be the most convincing way to invent a companion (design C8).
+> 3. **`finalidad` in the `concesion` sketch above does not exist as a column.** Confirmed
+>    against the dev database's `information_schema` (30 columns, none of them `finalidad`);
+>    `0007`'s header says `id_convocatoria` will carry it *when convocatorias are ingested*.
+>    Fixing the grants sketch is not S8's, but S8 is the unit that found the **serving**
+>    consequence and records it here, dated 2026-09-22: **"money by `finalidad`"
+>    (`../postproceso/04-metricas.md`) is not computable from what is stored**, and neither
+>    is `06-validation.md`'s 100 % `finalidad` coverage invariant *as a stored figure* — it
+>    is an ingestion-time check over the source's own response, not something a view can
+>    re-derive.
 
 Every published figure is accompanied by its coverage numbers ([ingestion 06](../ingestion/06-validation.md)).
+
+> **Open item, dated 2026-09-22.** `l0_paginas.ventana` carries **no ISO-date CHECK**, while
+> `conteos_dia`, `cuarentena`, `l0_documentos`, `contrato_cuarentena` and `observaciones_boe`
+> all do — so `'2025-01-01/2025-01-31'` is a legal value there today and **no view may write
+> `ventana::date`**. `v_cobertura` therefore serves `ventana` as `text`, and design criterion
+> C10 keeps it that way. Either a `0015` adds the CHECK and the grain becomes a date, or the
+> column stays free and every consumer keeps parsing text. Not decided here.

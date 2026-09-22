@@ -2150,6 +2150,228 @@ failure mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 22. Unit S8 — "The serving views". Built 2026-09-22, **not yet run**
+
+Nothing is served without the figures that say how much of it is missing. Three views in one
+migration (`migraciones/0014_vistas.sql`): `v_concesion_rollup`, the grants surface anyone may
+aggregate, **without `importe`**; `v_adjudicacion`, the contracts surface, dropping no award
+and folding no unknown; and `v_cobertura`, a tall table of companions where every figure is
+`numerador / denominador [poblacion]` and **never a rate**. Plus the twelfth entry point
+(`src/boe_agent/comandos/cobertura.py`), read-only, and three Gherkin acceptance features
+(`tests/bdd/features/unidades/unidad-s8-*.feature`, bound in `tests/bdd/test_vistas.py`).
+Design: [`2026-09-22-unidad-s8-vistas-design.md`](docs/superpowers/specs/2026-09-22-unidad-s8-vistas-design.md).
+
+| commit | what it settled |
+|---|---|
+| `64a3f44` | design + plan. No code. The three refusals — no `importe`, no awardee filter, no percentage — are argued there before any of them is written. |
+| `74141ed` | Task 1 — `0014`: the three views, plain, with closed column sets, and `tests/db/test_vistas_esquema.py` beside them. |
+| `67f6ab6` | Task 2 — the behaviour tests (`tests/db/test_vistas.py`). **No view changed**: every criterion the task tested was already met by `0014`, which is what a schema-first task is supposed to leave behind. |
+| `1587f6a` | Task 3 — the acceptance gates in Gherkin, each scenario mutated red and restored byte-identical. |
+| `520341f` | Task 4 — `comandos/cobertura.py`, and `AGENTS.md`, `arquitectura.md` and `test_puntos_de_entrada.py`'s `NUMEROS` go from eleven to twelve in the same commit. |
+
+### The line this section exists to carry
+
+**`0014` is applied to no persistent database, so this unit closes on a demonstration, not
+on a run.** Every test in it ran against a throwaway testcontainer. No command of S8 was
+pointed at the development database on 5433, deliberately and for the same reason S5 (§20)
+and S7 (§21) were not: the first command that applies migrations there will apply
+`0009`–`0014` **together** and freeze six checksums, whole file and comments included, on
+the one database that keeps data. For `0014` that freeze is the most expensive in the
+stream, because what freezes is the **body of three views**: `CREATE OR REPLACE VIEW` in
+PostgreSQL can only append columns at the end, so removing or reordering one afterwards is a
+`0015` carrying `DROP VIEW` + `CREATE VIEW`.
+
+And the reporter cannot do it for you. `comandos.cobertura` is the **third read-only mode**,
+beside `barrido --completitud` and `conciliacion`: it verifies with `exigir_tablas` and
+applies nothing, so until some other command has applied `0014` it refuses with
+`EsquemaIncompleto` and a non-zero exit. That is not a bug to work around; it is the
+exemption working. The owner's sequence, unchanged from §21 with one command added at the
+end, and **the first of these to run is the one that freezes `0009`–`0014`**:
+
+```
+BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe uv run python -m boe_agent.comandos.recogida_boe   # a day's BOE into L0   <- this one freezes 0009-0014
+BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe uv run python -m boe_agent.comandos.proyeccion_boe # L0 into contrato
+BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe uv run python -m boe_agent.comandos.convocantes    # concesion into convocante
+BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe uv run python -m boe_agent.comandos.organos        # contrato into organo
+BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe uv run python -m boe_agent.comandos.cobertura      # read v_cobertura, applies nothing
+```
+
+The DSN has to be carried explicitly: the default still points at 5432 and nothing listens
+there (§16's operational trap, still unfixed). Run out of order, `cobertura` prints rows with
+zero denominators for every contracts figure and `1/12`-shaped emptiness for the mapping —
+true readings of an empty store, which is exactly why the view publishes a denominator
+instead of a percentage. **The first read of `v_cobertura` against data is the owner's.**
+
+### The figures, and the population they belong to
+
+**Every number below is the design's measurement of 2026-09-22 — population A read-only, or
+the 47 announcement fixtures parsed with zero requests and zero writes. None of it is the
+output of a run, and `v_cobertura` has never returned any of it**, because the view exists on
+no database that holds these rows.
+
+| libro | figura | measured | population |
+|---|---|---:|---|
+| concesiones | cuarentena | **0 / 41,170** | A — dev DB, January 2025, current `concesion` |
+| concesiones | no atribuidos | **2,943 / 41,170** (7.148 %) | A |
+| concesiones | dinero no atribuido | **182,354.99 / 733,729,335.83 €** (0.0249 %) | A |
+| concesiones | bandera blanda | **0 / 41,170** | A |
+| concesiones | descartes de L0 (total) | **2,428,540 / 2,470,568** (98.299 %) | A — 34 ventanas |
+| concesiones | descartes de L0 (por ventana) | 34 rows; January's 31 sum to **2,427,385 / 2,468,555** (98.332 %) | A |
+| contratos | cuarentena | **0 / 30** | B — 47 fixture XMLs, parsed not stored |
+| contratos | adjudicatario sin clave | **4 / 30** (13.33 %, all masked; 0 null) | B |
+| contratos | dinero sin clave | — | no row exists anywhere |
+| contratos | comprador sin dominio mapeado | **11 / 12** departamentos unmapped (`1/12` mapped) | B, via S7 §21 |
+| contratos | completitud del sumario (por ventana) | — | no row exists anywhere |
+
+**The two discard figures are two populations and the table holds both** — 34 ventanas
+against January's 31 — which differ by 0.033 points and are different claims. That is why
+`ventana` is in `v_cobertura`'s grain and not a filter: a consumer that mixes the grains
+double-counts.
+
+**Two companions do not exist and are not published as zeros.** Contracts have no soft flag:
+`ayuda_supera_importe` compares `importe` against `ayuda_equivalente` on `concesion`, and
+`contrato` has one money column. BOE has no discard count: `registros_descartados` lives on
+`l0_paginas`, a BDNS ledger, and BOE's L0 completeness is `almacenados/declarados` in
+`observaciones_boe` instead. A test asserts their **absence**, because a zero is the most
+convincing way to invent a companion.
+
+### The two owner decisions, and how they were answered
+
+- **O-S8-2 — whether S8 ships a command at all — was taken as recommended: it does.** The
+  views are DDL and the migration runner already applies them, so nothing in S8 *needed* an
+  entry point; against that stood one measured fact, that **there is no `psql` on this
+  machine**, which makes a view unreadable without writing Python, and the house format
+  `numerador/denominador [poblacion]` lives in Python (`db.entidades.Cuota`) and nowhere
+  else. Task 4 built `comandos/cobertura.py` in `conciliacion`'s read-only shape: verifies
+  instead of applying, prints one line per row, and **always exits 0** — a 7.148 %
+  unattributed share is a published figure, not a failure, and an automation reading a
+  non-zero exit would learn the opposite. **Owner-reversible and cheap**: deleting the
+  command, its test, and the three `NUMEROS`/`AGENTS.md`/`arquitectura.md` counts restores
+  eleven entry points and touches no view.
+- **O-S8-1 — `v_adjudicacion` ships with no date — stands as recommended (a) now, (c)
+  next.** `contrato` carries no `fecha_publicacion` and S7 added none, so **every contracts
+  figure is a stock and never a series**. Option (b), deriving the day from
+  `l0_documentos.ventana`, was refused twice over: it makes a serving view reach into the raw
+  layer, and it assumes one document has exactly one ventana, which no population in this
+  repository can confirm. **Owner-reversible, and the cost is now named:** adding a date to
+  `v_adjudicacion` after `0014` is applied is a `0015` with `DROP VIEW v_adjudicacion` +
+  `CREATE VIEW`, not a `CREATE OR REPLACE` — unless the column is appended last and the
+  closed-set test amended with it.
+- **O-S8-3 — who fixes `01-model.md`'s serving-views section — stands as recommended: the
+  document was amended, not the view.** See the next block. **Owner-reversible with the same
+  price:** if the owner would rather keep the model's original intent and give
+  `v_adjudicacion` its `nif_adjudicatario IS NOT NULL` filter, that reverses design decision
+  DS8-2 and, after the first apply, costs a `0015` — and it must be said **before** that
+  apply, because afterwards the amendment and the migration disagree at a cost.
+
+### What the plan and the design said, that executing them contradicted
+
+1. **`01-model.md` §"Serving views" was still wrong when this task started, and S7's closing
+   task knowingly left it.** It said `v_adjudicacion` is *"lots where `nif_adjudicatario IS
+   NOT NULL`"* — a sentence written over the `lote` table §21 established has never existed.
+   `0014` contradicts it outright. Amended here in the file's own "this said X; measured Y"
+   style, with the fixture figures that decide it: **0 of 30 rows have a null NIF, 4 of 30
+   carry a mask.** The filter would therefore drop nothing this corpus can show — which is
+   precisely why the corpus cannot justify it, and why it would be a silent discard the day
+   a null arrives. The same block's *"quarantine rate, unattributed share, discard counts,
+   soft-flag rates"* named four rates; what is built publishes pairs and no rate at all, and
+   one of the four has no contracts half.
+2. **Task 2 needed three assertions the plan's sketch did not name.** The plan described the
+   behaviour tests at a level that would have passed on a weaker view. Written in addition:
+   a **join fan-out check on `nivel1` alone** (the sketch mutated the `LEFT JOIN` to `INNER`
+   but never the join *key*, and a `nivel1`-only join raises the count above its own
+   denominator — a loss and a multiplication are different failures and the plan tested one);
+   an assertion on the **numerator of `adjudicatario sin clave`**, not merely on the row's
+   presence, since a branch that counts nulls only would have been green against the sketch;
+   and an assertion that the **`('contratos','cuarentena')` row is present at all**, which
+   nothing else covered. Task 2 changed no view — every one of these was already true of
+   `74141ed` — and that is the result a schema-first task wants, not the absence of work.
+3. **Task 3's "masked NIF" scenario was written against a NULL NIF instead.** The plan
+   assigned the scenario the mutation *"add `AND nif_adjudicatario IS NOT NULL`"*, which
+   **excludes only nulls**: a masked NIF is not null, so the scenario as written would have
+   stayed green under its own assigned mutation, and a Gherkin gate that cannot fail is
+   decoration. The NULL case is the one that mutation bites; the masked case keeps its
+   coverage in `tests/db/test_vistas.py`, where a mutation aimed at the `LIKE '%*%'` half
+   does reach it.
+4. **Task 4 shipped with one assertion strengthened over the plan's.** The plan checked that
+   the reporter *printed something* for a row; it now asserts the exact
+   `numerador/denominador [poblacion]` rendering, because the whole justification for the
+   command's existence is that this format lives in Python and nowhere else — testing that
+   output appears, rather than that it is in the house format, tests the wrong thing.
+5. **Task 1's mutation 6 was not run, and this is the one gap in the mutation evidence.**
+   It asked for an edit to `migraciones/0013_organos.sql` to observe `MigracionAlterada`;
+   the executing agent was blocked from editing a shared resource mid-session and skipped it.
+   **So `0014`'s additivity is unexercised for `0013` specifically.** The mechanism itself is
+   not untested — `tests/db/test_migraciones.py` covers checksum enforcement directly, and
+   it is the same code path for every file in the stream — but the specific mutation named
+   in the plan has no observation behind it, and a criterion whose mutation was not run is
+   recorded as such rather than counted as passed.
+
+### The open item this section does not close
+
+**`l0_paginas.ventana` carries no ISO-date CHECK, unlike its four sibling ledgers.**
+Measured by S8's designer and cross-referenced by S7 (§21, last bullet of the document
+sweep): `conteos_dia`, `cuarentena`, `l0_documentos`, `contrato_cuarentena` and
+`observaciones_boe` all constrain their window column to a single ISO date; `l0_paginas` does
+not, so `'2025-01-01/2025-01-31'` is a legal value there today. The consequence S8 had to
+take: **`v_cobertura` serves `ventana` as `text`**, and no view may write `ventana::date`,
+since a legal range value would become a runtime error inside a serving view (criterion C10,
+with its own test). Two ways out, neither taken here: a `0015` adding the CHECK, which makes
+the grain a date and lets a consumer compare windows arithmetically but must first prove no
+existing row violates it; or leave the column free and accept that every consumer of the
+per-ventana rows parses text. It is recorded rather than decided because the choice belongs
+with the first real population, and there are 271 `l0_paginas` rows over 34 ventanas on the
+dev database to check it against the moment someone wants to.
+
+### What the sweep of the other documents turned up
+
+- **`storage/IMPLEMENTATION-ORDER.md` §S8's Done when could not fail.** It read *"every
+  published figure can state its own quarantine rate, unattributed share, discard count and
+  soft-flag rate"* — a sentence naming no population, so no test could be pointed at it.
+  Replaced with design §7's clauses, each naming something that can go red, and with the two
+  **absent** companions stated as design so a later reader does not read a missing row as a
+  bug. The dependency line **S8 requires S7** was added: `0014` reads `contrato.nif_organo`,
+  `organo` and `organo.dominio_politica`, and a view is validated at `CREATE`, so `0014`
+  cannot even be applied before `0013`.
+- **`postproceso/IMPLEMENTATION-ORDER.md` §P7 owned both the metrics and their companions.**
+  S8 delivered the companions and the two populations, so P7's Done when now points at
+  `v_cobertura` by name. The reason is not tidiness: **a second definition of "unattributed
+  share"**, differing from the view's by a predicate, is the defect S8 exists to prevent.
+- **`ingestion/IMPLEMENTATION-ORDER.md` §10 now says which half is done.** The per-day
+  discard counts and the quarantine and unattributed shares are queryable as of `0014`; the
+  **`grandesbeneficiarios` delta is not and will not be** — it needs ~15 live requests and no
+  view can re-derive it, so it stays in `comandos/conciliacion.py` where it already lives.
+  S8 restated no figure that already has an owner in Python.
+- **`estado-actual.md` carried the frozen caveat as `0009`–`0013` with `0014` in a
+  parenthesis.** Corrected to `0009`–`0014` in the sentence itself, with the reason `0014`
+  is the costliest member of that set. The Built table gained S8's row, the entry points went
+  to twelve, and the read-only modes went from two to three — `cobertura` joins
+  `--completitud` and `conciliacion`, and `exigir_tablas`'s list gained the eight names it
+  checks, `v_cobertura` among them, which works because that helper resolves a view through
+  `to_regclass`.
+
+### What this unit therefore does not know
+
+- **Whether any of its figures is right on real data.** Not one row has ever passed through
+  `v_cobertura`. Population A has **0** quarantined rows and **0** soft flags, so the
+  quarantine rate and the soft-flag rate have never been observed non-zero anywhere in this
+  repository — C9's `1 / 10` is synthetic, and the soft flag's whole justification
+  (`02-importes.md`: guarantees, 16.7×) rests on a divergence January does not show. The view
+  publishes them so that the day they move is visible; it cannot show that they work.
+- **The rollup's join cost.** `convocante_grafia` exists in no persistent database, so the
+  24.8 ms measured for the rollup's projection over 41,170 rows is a projection cost with no
+  dimension under it.
+- **Whether `0014` survives contact with the built `0013` outside a container.** It was
+  written against S7's design and tested against S7's built migration in testcontainers; a
+  column renamed between them would fail at `CREATE`, loudly, on the owner's first run —
+  which is the good failure mode, and still one nobody has seen.
+- **Whether the eleven `v_cobertura` branches are the right eleven.** The set was chosen from
+  what the stores can answer today (design §4.1) and what they cannot (§4.2 — `finalidad` on
+  a grant, `dominio_politica` for a grant, the reconciliation delta). A figure nobody has
+  wanted yet is indistinguishable here from a figure nobody can compute.
+
+---
+
 ## 21. Unit S7 — "The BOE buyer dimension and `dominio_politica`". Built 2026-09-22, **not yet run**
 
 Every contract says who paid for it. The buyer's five columns on `contrato` and the two

@@ -21,6 +21,7 @@ taxonomy dimension tables. Then units 2, 3, 4 and 5 of the ingestion order:
 | 9 | the BOE range sweep | `comandos/barrido_boe.py`, migration `0011`; `observaciones_boe` |
 | S5 | the payer dimension | `dominio/convocante.py`, `db/convocantes.py`, `comandos/convocantes.py`, migration `0012`; `convocante`/`convocante_grafia` |
 | S7 | the BOE buyer dimension and `dominio_politica` | the buyer's five columns on `contrato`, `dominio/dominio_politica.py` + `datos/dominio_politica.csv`, `db/organos.py`, `comandos/organos.py`, migration `0013`; `organo`/`organo_grafia` |
+| S8 | the three serving views | migration `0014`; `v_concesion_rollup` (no `importe`), `v_adjudicacion` (drops no award), `v_cobertura` (pairs and a population, never a rate), plus `comandos/cobertura.py`, the read-only reporter |
 
 > *The unit-8 row read "`anuncio`/`lote`" from 2026-09-17 to 2026-09-22. **Neither table
 > has ever existed**: unit 8 built `contrato` and `contrato_cuarentena`, decision 16 having
@@ -69,15 +70,24 @@ derived from current `concesion` by upsert, no network (`PROGRESS.md` §20). Uni
 (2026-09-22) added `migraciones/0013_organos.sql`, the buyer's five columns on `contrato`,
 `dominio/dominio_politica.py` with `datos/dominio_politica.csv`, `db/organos.py` and the
 eleventh entry point, `comandos.organos` — the BOE buyer dimension, derived from current
-`contrato` by upsert, no network (`PROGRESS.md` §21).
+`contrato` by upsert, no network (`PROGRESS.md` §21). Unit S8 (2026-09-22) added
+`migraciones/0014_vistas.sql` — `v_concesion_rollup`, `v_adjudicacion` and `v_cobertura` —
+and the **twelfth** entry point, `comandos.cobertura`, which prints every `v_cobertura` row
+as `numerador/denominador [poblacion]`, applies no migration and always exits 0
+(`PROGRESS.md` §22).
 
-**`0009` through `0013` have never been applied to a persistent database** — which is the
+**`0009` through `0014` have never been applied to a persistent database** — which is the
 reason `0010` could still be edited in place on 2026-09-17 when `ofertas_recibidas` came
 out of it (storage decision 16), the reason `0013` itself could be edited on 2026-09-22
 after its own first commit (`organo_grafia.organo_raw` made nullable, `5353d4c`), and the
-reason all five are still editable today. After the first real run, never again.
-*(`0014`, S8's serving views, is committed and equally unapplied; its own unit's record
-covers it, not this paragraph.)*
+reason all six are still editable today. After the first real run, never again.
+*(This caveat named `0009`–`0013` and set `0014` aside in a parenthesis, for the hours
+between S8's Task 1 and its documents task on 2026-09-22. `0014` is not a special case: it
+is applied by the same runner, on the same first command, and it freezes with the rest —
+and because it holds the **bodies of three views**, a correction to one of them is a `0015`
+with `DROP VIEW` + `CREATE VIEW` in it, since `CREATE OR REPLACE VIEW` can only append
+columns. That is the most expensive kind of freeze in the stream, so it is named in the
+same sentence as the others. `PROGRESS.md` §22.)*
 
 **And the dev database on 5433 holds no BOE data at all** — no `l0_documentos`, no
 `contrato`, because `0009`–`0013` are unapplied there. So the first `organos` run is not a
@@ -136,11 +146,15 @@ rewrite them.
 
 ## Read-only modes and migrations
 
-Every command applies pending migrations before doing its work **except the two
-read-only modes**, `--completitud` and `conciliacion`, which apply none.
+Every command applies pending migrations before doing its work **except the three
+read-only modes**, `--completitud`, `conciliacion` and `cobertura`, which apply none.
 
 > *`AGENTS.md` said `--completitud` was "the only read-only mode" until unit 6's
-> task 5 added the second one.*
+> task 5 added the second one. It read "the two read-only modes" until 2026-09-22,
+> when unit S8 added `comandos.cobertura` — the third, and the one with the
+> sharpest reason to be one: a reporter whose whole purpose is to answer "how much
+> is missing?" must not freeze six migrations' checksums on the way to printing a
+> number.*
 
 Read-only is about the **database**. `conciliacion` still paginates the
 aggregate, so it costs the public service ~15 requests, paced — unlike
@@ -156,6 +170,15 @@ refuses with a non-zero exit if it is not — see `migraciones.exigir_tablas`:
 - `--completitud` requires `conteos_dia` and `l0_paginas`.
 - `conciliacion` requires `concesion`, `cuarentena` and `l0_paginas`
   (`TABLAS_EXIGIDAS`).
+- `cobertura` requires `v_cobertura` itself plus the seven base tables it reads —
+  `concesion`, `cuarentena`, `l0_paginas`, `contrato`, `contrato_cuarentena`, `organo`,
+  `observaciones_boe` — because a half-migrated schema otherwise fails later and with a
+  worse error. `exigir_tablas` resolves a view through `to_regclass`, so a view name is a
+  legal entry in that tuple; S8 is what made it one.
+
+> *Until `0014` is applied by some other command, `cobertura` refuses with
+> `EsquemaIncompleto` and a non-zero exit. That is the intended state today: the exemption
+> means the reporter never applies the migration that would let it read.*
 
 > *That said "with `concesion`" until 2026-09-14. It became three tables when the
 > reconciliation learnt to separate what BDNS did not publish from what **we**

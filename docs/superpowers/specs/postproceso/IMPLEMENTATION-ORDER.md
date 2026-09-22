@@ -64,8 +64,24 @@ Spec: [03](03-clasificacion.md)
 
 ### P7. Metric views
 Concentration, timing, composition, contracts, data-quality. Every metric view exposes its own coverage numbers.
-**Done when:** no metric can be rendered without its quarantine / unattributed / unclassified companions.
+**Done when:** no metric can be rendered without joining `v_cobertura` for its `libro` —
+every metric's quarantine, unattributed and unclassified companions come from **that view and
+no other query**.
 Spec: [04](04-metricas.md)
+
+> *This said "no metric can be rendered without its quarantine / unattributed / unclassified
+> companions" until 2026-09-22, when storage §S8 built the companions
+> (`migraciones/0014_vistas.sql`, `PROGRESS.md` §22). P7 no longer owns both halves: S8
+> publishes the two row-grain populations a metric is computed over (`v_concesion_rollup`,
+> `v_adjudicacion`) and the companions as `numerador/denominador/poblacion` rows
+> (`v_cobertura`). **P7 keeps every metric and the enforcement** — concentration, top-1/top-3,
+> HHI, funder dependency, repeat pairs, `retraso_publicacion`, month-end concentration,
+> procedure mix — and it may **not define a coverage figure of its own**. A second definition
+> of "unattributed share", differing from `v_cobertura`'s by a predicate, is precisely the
+> defect S8 exists to prevent; if a metric needs a companion that does not exist yet, the
+> answer is a `v_cobertura` branch in a later migration, not a bespoke count in the metric
+> view. Note that `v_cobertura` publishes **no percentage**, so a metric view computes its own
+> ratio from the pair and carries the population name with it.*
 
 ---
 

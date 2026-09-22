@@ -112,9 +112,42 @@ any persistent database**, and the dev database holds no BOE data at all.
 Spec: [04](04-taxonomias.md) · [01](01-model.md) · [design](../2026-09-22-unidad-s7-organo-design.md)
 
 ### S8. Serving views
-`v_concesion_rollup` (exposes only `ayuda_equivalente`), `v_adjudicacion`, `v_cobertura`.
-**Done when:** every published figure can state its own quarantine rate, unattributed share, discard count and soft-flag rate.
-Pairs with ingestion unit 10. Spec: [01](01-model.md)
+`v_concesion_rollup` (exposes only `ayuda_equivalente`), `v_adjudicacion`, `v_cobertura`, all
+three in `migraciones/0014_vistas.sql`. **Requires S7**: `v_adjudicacion` reads
+`contrato.nif_organo` and `organo`, and `v_cobertura` reads `organo.dominio_politica`, none
+of which exists before `0013`. A view is validated at `CREATE`, so `0014` cannot even be
+applied before it.
+**Done when:**
+- `v_concesion_rollup`'s column set, read from `information_schema.columns`, is exactly every
+  domain column of `concesion` except `importe`, plus `convocante_id` — a closed set, so
+  `importe AS importe_bruto` fails it too.
+- The rollup neither loses nor multiplies rows: `count(*)` over it equals `count(*) FROM
+  concesion WHERE valid_to IS NULL`, with a payer under two grafías and a NULL `nivel3` in
+  the population.
+- `v_adjudicacion` drops **no** award: a current `contrato` row with a null NIF and one with
+  a masked NIF both appear, both flagged `adjudicatario_sin_clave`.
+- `dominio_politica` keeps three distinct states on it — NULL (no buyer), `0` (buyer with no
+  mapping row), the `finalidad` id — and the NULL and the `0` are never folded together.
+- `v_cobertura` publishes no `porcentaje` column, and a figure over an empty population is a
+  row with denominator `0`, not a `0 %`.
+- Every denominator equals an independent query run by the test, not a literal; the
+  per-ventana discard rows sum to the whole-population row, numerator and denominator both.
+- **Every `v_*` view except `v_cobertura` maps to a `libro` that has rows in `v_cobertura`.**
+  A fourth serving view over a ledger with no companions turns this red — this is the
+  governing property, enforced at the only place S8 can enforce it.
+- No view casts `l0_paginas.ventana` to `date` (that column carries no ISO CHECK, so a range
+  value is legal); the views are plain, not materialised, and reflect the current transaction.
+
+**Two companions do not exist, and an absent row is not a bug.** Contracts have **no
+soft-flag** row: `ayuda_supera_importe` compares `importe` against `ayuda_equivalente` on
+`concesion`, and `contrato` has one money column. BOE has **no discard count**:
+`registros_descartados` is `l0_paginas`, a BDNS ledger; BOE's L0 completeness is the
+summary's `almacenados/declarados` in `observaciones_boe` instead. Inventing either as a zero
+is forbidden and tested for.
+
+Built 2026-09-22 (`PROGRESS.md` §22). **`0014` is applied to no persistent database**; every
+test ran on throwaway containers, and the first real read is the owner's.
+Pairs with ingestion unit 10. Spec: [01](01-model.md) · [design](../2026-09-22-unidad-s8-vistas-design.md)
 
 ---
 
