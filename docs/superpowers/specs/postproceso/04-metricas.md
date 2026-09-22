@@ -14,6 +14,10 @@ What is computable from the agreed schema, and what was deliberately given up.
   figures withdrawn 2026-09-12 as unreproducible (see `ingestion/08-measurements.md`);
   measure per award month and mark truncation. **A statutory compliance metric must not
   be published on figures that cannot be reproduced.**
+  *Note 2026-09-23: the per-award-month distribution and its truncation mark now exist —
+  `v_retraso_publicacion`, migration `0017` (P2, `PROGRESS.md` §25). Slicing it per body
+  against the LGS deadline is still P7's, and no spec in this repository cites the
+  statutory number of days.*
 - **Month-end and year-end concentration**. 2025-12-01 carries 2,147,632 awards (verified
   2026-09-12) — **and it is the second largest day of 2025, not the largest**: 2025-11-03
   is **2,199,126** (measured 2026-09-13, proved by bounding over the twelve month totals;

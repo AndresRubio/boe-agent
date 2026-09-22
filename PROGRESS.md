@@ -17,8 +17,8 @@ persistent row. See §17 and §18.)* *(2026-09-17, later: the owner reaffirmed d
 16 — winners and final amounts only — and `ofertas_recibidas` came out of `0010`,
 `Contrato` and `db/contratos.py`. §18.)* *(2026-09-22: **unit P1 built** — `tipo_entidad`
 on `entidad` from two published CSVs, the curated `Q` list of twenty NIFs, migration `0016`
-**applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)*
-Test suite: **2,400 passed, 11 deselected, 1 xfailed** offline (2026-09-22, after P1, §24),
+**applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)* *(2026-09-23: **unit P2 built** — `concesion.retraso_publicacion` generated, `v_retraso_publicacion` per award month with its truncation horizon in the row, the read-only `retrasos` reporter (thirteenth entry point); migration `0017` **written, unapplied on 5433**. §25.)*
+Test suite: **2,426 passed, 11 deselected, 1 xfailed** offline (2026-09-23, after P2, §25; 2,400 after P1),
 and **11** tests carry `-m red`, of which unit 7's byte-identity test is the only one
 ever run (it passed, 2026-09-17). *(This line read 1,815 from 2026-09-17 to 2026-09-22.)*
 
@@ -2149,6 +2149,102 @@ failure mode this repository's phase-1 post-mortem identified:
    decision (`PLAN.md` D4) and now also because `entidad` is no longer keyed by
    `nif` alone. A test replaces it after projection exists. The spec drawings in
    `storage/01-model.md` now say so.
+
+---
+
+## 25. Unit P2 — "`retraso_publicacion`". Built 2026-09-23
+
+The second post-processing unit. Design:
+[`docs/superpowers/specs/2026-09-23-unidad-p2-retraso-design.md`](docs/superpowers/specs/2026-09-23-unidad-p2-retraso-design.md);
+plan: `docs/superpowers/plans/2026-09-23-unidad-p2-retraso.md`. **One new entry point** (the
+thirteenth, read-only), no network, nothing run on 5433: **`0017` is written and unapplied
+there.** Of the order's three derivations only `retraso_publicacion` was built: `es_ute` and
+`nombre_preferido` are unit 5's (`0008`) and are untouched.
+
+### What was built
+
+| commit | subject |
+|---|---|
+| `ce5de6d` | `0017` da a cada concesión su `retraso_publicacion` generado, y `v_retraso_publicacion` sirve cada mes con su horizonte de truncación y la marca del p90 en la fila |
+| `a62fcb5` | `comandos.retrasos` es el decimotercer punto de entrada: imprime cada mes de concesión con sus retrasos, su horizonte y sus ventanas barridas en la misma línea, marca el p90 censurado y no aplica ninguna migración |
+
+- `migraciones/0017_retraso_publicacion.sql` — `concesion.retraso_publicacion integer NOT
+  NULL GENERATED ALWAYS AS (fecha_alta - fecha_concesion) STORED`, no sign CHECK, index
+  `concesion_por_retraso` on current rows; view `v_retraso_publicacion` (one row per award
+  month: `min`, `percentile_disc` p50/p90, `max`, `ventanas_barridas`, `dias_del_mes`,
+  `horizonte_dias`, `p90_censurado`); `v_cobertura` re-created as `0016`'s body plus
+  `retraso negativo` [`concesiones vigentes`] and `ventanas del mes barridas` [`dias del mes
+  de concesion`].
+- `src/boe_agent/db/concesiones_versionadas.py` — `COLUMNAS_VERSION` and
+  `INDICES_QUE_NO_RESTRINGEN` gain the column and the index.
+- `src/boe_agent/comandos/retrasos.py` — read-only reporter, the shape of `cobertura`;
+  `AGENTS.md` and `arquitectura.md` say thirteen entry points.
+- Tests: `tests/db/test_vistas.py`, `tests/db/test_vistas_esquema.py`,
+  `tests/db/test_concesiones_versionadas.py`, `tests/db/test_concesiones_versionadas_esquema.py`,
+  `tests/comandos/test_retrasos.py` (new), `tests/apoyo/test_puntos_de_entrada.py`; Gherkin
+  (Task 3) in `tests/bdd/`.
+
+### Measured facts (read-only on 5433, January 2025, `valid_to IS NULL`, 2026-09-23)
+
+- **41,170** current `concesion` rows; 34 BDNS windows in `l0_paginas`, fetched between
+  2026-09-12 and 2026-09-14.
+- Lag in days: min 0 · p50 54 · p90 151 · max **616** (award 2025-01-03, registered
+  2026-09-11); **0 of 41,170** negative.
+- Buckets over 41,170: same day 256 · 1–30 days 15,910 · 31–90 days 12,994 · > 90 days
+  12,010.
+- Horizon **591** days = 2026-09-14 − 2025-01-31; **31/31** windows swept; p90 not censored.
+- 2025-01-01 reads a max of 562, reproducing `ingestion/08-measurements.md` (2026-09-13).
+- **One month observed 19–20 months late, not a population fact.** The withdrawn
+  "min 21 / max 221" was not reproduced and nothing replaces it.
+
+### Decisions
+
+| # | decision | reversible? |
+|---|---|---|
+| DP2-1 | generated stored `integer NOT NULL`, days, no sign CHECK | no — freezes with `0017` |
+| DP2-2 | the view's grain is the award month; quantiles are `percentile_disc` | no |
+| DP2-3 | two `v_cobertura` rows, one of them month-grained | no |
+| DP2-4 | a thirteenth entry point rather than a flag on `cobertura` | yes |
+| DP2-5 | the mark is on p90; a p50 mark is one more column | yes |
+
+### Mutations run, per task
+
+- **Task 1** — seven, all bit (P2-C1..C5): the expression reversed to `fecha_concesion −
+  fecha_alta`; a plain `integer` column (`GeneratedAlways` test red); `percentile_cont`
+  (seeded `{1, 10}`); `max` instead of `min` over windows; the horizon column deleted;
+  `coalesce(..., false)` on the mark; one `v_cobertura` branch removed.
+- **Task 2** — six, all bit (P2-C6, C7): the horizon deleted from the printed line (3 red);
+  a percentage printed (4 red); the `CENSURADO` suffix dropped (1 red); `_main` made to call
+  `aplicar` (6 red — the exit-2 test fails because the view gets created); `NUMEROS`
+  reverted (guard red); `AGENTS.md` reverted to "Twelve" (guard red). The entry-point guard
+  (C7) was **observed failing** with `comandos/retrasos.py` written and before the count
+  went to thirteen (1 failed, 2 passed).
+- **Task 3** — four, all bit: the sign flipped in `0017`'s expression (3 scenarios red, the
+  two others because every lag changes); `max` for `min` over windows (scenarios 2 and 3
+  red); `CENSURADO` dropped (scenario 3 red); a `%` printed (scenario 3 red). Seeds: March
+  2025 with two windows fetched 60 and 20 days after their day and lags `{5, 30}` (p90 30
+  reaches the horizon 20, not 60); February 2025 with one window and lags `{1, 10}`,
+  mark `False` and not `None`.
+
+### What the execution found
+
+1. **Three tests in `tests/db/test_concesiones_versionadas.py` check the module against the
+   catalog**, so adding a column and an index to `concesion` turned them red:
+   `COLUMNAS_VERSION` and `INDICES_QUE_NO_RESTRINGEN` in `db/concesiones_versionadas.py`
+   gained entries, and the integer-range mirror now skips generated columns as it already
+   skipped identity ones.
+2. **The reporter's no-window wording differs from design §3.4.** `horizonte sin ventanas
+   barridas` replaces the `horizonte N días` part and the `[0/N ventanas barridas]` bracket
+   stays; the design carries a dated note.
+
+- Test suite after P2, offline, 2026-09-23: **2,426 passed, 11 deselected, 1 xfailed** in 6:02.
+
+### What is left
+
+- **Apply `0017` on 5433** — the next writing command there (`entidades` or any
+  projection) applies and freezes it; `retrasos` applies nothing and exits 2 until then.
+- **P7's** LGS benchmark and per-body slicing; no spec cites the statutory number of days.
+- **D-1** (`V`) unchanged, the owner's.
 
 ---
 

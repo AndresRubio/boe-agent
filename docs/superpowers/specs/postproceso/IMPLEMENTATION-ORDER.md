@@ -54,6 +54,18 @@ Spec: [01](01-derivadas.md)
 and the distribution is reported per award month with its truncation clearly marked.
 **Not** "reproduces min 21 / max 221" — those figures were withdrawn 2026-09-12 as
 unreproducible, and a sampled 2025 day reaches 416 days.
+
+**Built 2026-09-23** ([design](../2026-09-23-unidad-p2-retraso-design.md), `PROGRESS.md`
+§25; migration `0017`, `comandos/retrasos.py`). Status against the done-when:
+- **`retraso_publicacion` equals `fechaAlta` − `fechaConcesion` per record** — by
+  construction: a generated stored column on `concesion`, tested per current row, and an
+  `INSERT` naming it is refused (`GeneratedAlways`).
+- **The distribution is reported per award month with its truncation marked in the row** —
+  `v_retraso_publicacion` carries `horizonte_dias` and `p90_censurado` beside the
+  `percentile_disc` quantiles, and the reporter prints the horizon on the same line.
+- **The withdrawn figures were not reproduced**, and none is replaced: January 2025's
+  min 0 · p50 54 · p90 151 · max 616 (41,170 rows, horizon 591) is one month observed late,
+  not a population fact. `es_ute` and `nombre_preferido` were already unit 5's.
 Spec: [01](01-derivadas.md)
 
 ### P3. Full-text search

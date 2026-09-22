@@ -153,6 +153,12 @@ followed by ` · p90 CENSURADO` when the mark is set, and `; horizonte sin venta
 when `horizonte_dias` is `NULL`. No percentage. Exit 0 always, 2 when the schema is
 incomplete. Never applies a migration.
 
+> *Note 2026-09-23, after Task 2 (`a62fcb5`): the reporter as built does not append
+> `; horizonte sin ventanas barridas` after the line. When `horizonte_dias` is `NULL`, the
+> words `horizonte sin ventanas barridas` **replace** the `horizonte N días` part, and the
+> `[0/N ventanas barridas]` bracket stays: `…max 12 días; horizonte sin ventanas barridas
+> [0/31 ventanas barridas]`. The paragraph above is kept as it was designed.*
+
 ---
 
 ## 4. The guards, and what each refuses

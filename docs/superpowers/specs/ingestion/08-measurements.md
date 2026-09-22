@@ -346,6 +346,12 @@ bucket share.
 
 August shows 43,931 where preceding months average ~800,000 — **95% not yet published**. The median lag shrinking toward the present is the truncation signature.
 
+> *Note 2026-09-23: from now on the reproducible source is the view `v_retraso_publicacion`
+> (migration `0017`, P2), one row per award month with its truncation horizon in the row.
+> January 2025's row, read-only on 5433 over 41,170 current rows: min 0 · p50 54 · p90 151 ·
+> max 616, horizon 591 days, 31/31 windows swept. Its 2025-01-01 day still reads the max of
+> **562** recorded above on 2026-09-13, which it reproduces.*
+
 ## BOE 5A
 
 ~48.7 announcements per publication day -> **~12,200/year**. Mix: 63% formalización, 34% licitación, 2% corrección.

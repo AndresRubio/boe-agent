@@ -7,7 +7,7 @@ Everything here is produced from L1. Each carries the method that produced it, s
 | `forma_juridica` | `entidad` | NIF prefix, as published, **but only the seventeen letters Orden EHA/451/2008 arts. 2-5 assign to legal persons and entities without personality (`A B C D E F G H J N P Q R S U V W`) — `NULL` otherwise; amended 2026-09-13, see below** | **objective** |
 | `tipo_entidad` | `entidad` | prefix mapping plus a curated `Q` list, two published CSVs (`datos/tipo_entidad_prefijos.csv`, `datos/tipo_entidad_excepciones.csv`); the unknown is `sin_clasificar` (the analogue of `dominio_politica`'s `0`), `NOT NULL`, counted. **Built 2026-09-22 by P1** (`0016`, see below). **`Q`/`V` corrected 2026-09-13** — curated list holds for `Q` but is refuted for `V` (420 distinct NIFs in 12 days, only 16 repeat) — see [storage/00-decisions.md](../storage/00-decisions.md) decision 18 and `PLAN.md` D-1, open; `V` maps to `sin_clasificar` by an explicit row. *The `Q` cell read "25 distinct NIFs -> 95% of `Q`'s money, measured" until 2026-09-22, when January 2025 gave 25 NIFs -> 59.05% of `Q`'s €14,083,898.34 (496 NIFs); the 12-day figure was dominated by one €85M grant* | mapping, auditable |
 | `dominio_politica` | `organo` | `<departamento codigo>` -> `finalidad` id, via a published CSV; `0` = unmapped. **Amended 2026-09-22** — this row said "on `anuncio`, from `nif_organo` -> buyer mapping"; `anuncio` never existed, and keying on the NIF was rejected by measurement (see below) | mapping, auditable |
-| `retraso_publicacion` | `concesion` | `fecha_alta - fecha_concesion` | **arithmetic** |
+| `retraso_publicacion` | `concesion` | `fecha_alta - fecha_concesion`. **Built 2026-09-23 by P2** as a generated stored column on `concesion` (`0017`, see below) | **arithmetic** |
 | `ruta_concesion` | `convocatoria` | classifier over `descripcion` | **uncertain — see [03](03-clasificacion.md)** |
 | `es_ute` | `entidad` | `left(nif, 1) = 'U'` — **not** `forma_juridica = 'U'`; the two diverge on natural-person NIFs, **amended 2026-09-13, see below** | **objective** |
 | `nombre_preferido` | `entidad` | most frequent observed variant | display only |
@@ -49,6 +49,24 @@ pins the divergence to exactly that population, so it cannot grow in silence.
 The LGS sets legal deadlines for publishing grant awards, so sliced per granting body this is a **compliance metric with a statutory benchmark**. Population figures withdrawn 2026-09-12 as unreproducible — see `ingestion/08-measurements.md`. Because this is a statutory compliance metric, it must be published only on a distribution measured per award month with truncation marked.
 
 Unavailable to anyone querying BDNS live, because the API exposes the two dates but no aggregation.
+
+**Built 2026-09-23 by P2** ([design](../2026-09-23-unidad-p2-retraso-design.md), `PROGRESS.md`
+§25). `concesion.retraso_publicacion` is an `integer NOT NULL` column **generated and stored**
+as `fecha_alta - fecha_concesion` by migration `0017`: no code path can write it, it enters
+neither `content_hash` nor `fila_hash`, and there is no CHECK on its sign. The view
+`v_retraso_publicacion` serves one row per award month over current rows — `min`,
+`percentile_disc` p50 and p90, `max`, `ventanas_barridas`/`dias_del_mes`, and the truncation
+horizon in the row, `horizonte_dias = min over swept windows w of the month of (max
+fetched_at(w)::date − w)`, with `p90_censurado = retraso_p90 >= horizonte_dias` (both `NULL`
+when no window of the month is swept). `v_cobertura` gains `retraso negativo` [`concesiones
+vigentes`] and the month-grained `ventanas del mes barridas` [`dias del mes de concesion`];
+`python -m boe_agent.comandos.retrasos` prints the view read-only. January 2025, read-only
+on 5433 on 2026-09-23, over **41,170** current rows: min 0 · p50 54 · p90 151 · max 616 days;
+**0 of 41,170** negative; same day 256 · 1–30 days 15,910 · 31–90 days 12,994 · > 90 days
+12,010; horizon **591** days (2026-09-14 − 2025-01-31), **31/31** windows swept, p90 not
+censored. That is one month observed 19–20 months late, not a population fact. `es_ute` and
+`nombre_preferido` were unit 5's (`0008`) and are untouched. The LGS benchmark and the
+per-body slicing remain P7's.
 
 ## `tipo_entidad` and `dominio_politica`
 

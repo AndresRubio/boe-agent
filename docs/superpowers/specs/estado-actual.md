@@ -23,6 +23,7 @@ taxonomy dimension tables. Then units 2, 3, 4 and 5 of the ingestion order:
 | S7 | the BOE buyer dimension and `dominio_politica` | the buyer's five columns on `contrato`, `dominio/dominio_politica.py` + `datos/dominio_politica.csv`, `db/organos.py`, `comandos/organos.py`, migration `0013`; `organo`/`organo_grafia` |
 | S8 | the three serving views | migration `0014`; `v_concesion_rollup` (no `importe`), `v_adjudicacion` (drops no award), `v_cobertura` (pairs and a population, never a rate), plus `comandos/cobertura.py`, the read-only reporter |
 | P1 | `tipo_entidad` and the curated Q list | `dominio/tipo_entidad.py` + `datos/tipo_entidad_prefijos.csv` + `datos/tipo_entidad_excepciones.csv`, migration `0016`; `entidad.tipo_entidad`, three more `v_cobertura` rows |
+| P2 | `retraso_publicacion` | generated column on `concesion`, `v_retraso_publicacion`, two `v_cobertura` rows, `comandos/retrasos.py` (read-only), migration `0017` |
 
 > *The unit-8 row read "`anuncio`/`lote`" from 2026-09-17 to 2026-09-22. **Neither table
 > has ever existed**: unit 8 built `contrato` and `contrato_cuarentena`, decision 16 having
@@ -95,6 +96,11 @@ lets them gain it first). Until then its CHECK and its view body are still edita
 > `dinero sin tipo de entidad: 27,602,658.65 / 733,546,980.84 = 3.763%`. The 1,234
 > `sin_clasificar` rows are `V` 685 · `Q` 476 · `N` 32 · `W` 5 · `Y` 1 (plus 35 without a
 > NIF). Cruz Roja reads `sin_animo_lucro`. PROGRESS.md §24.*
+
+**`0017_retraso_publicacion.sql` (P2) was written 2026-09-23 and is unapplied on 5433** until
+a writing command runs there (the intended one is `entidades` or any projection;
+`retrasos` itself applies nothing and exits 2 until then). Until then its column and both
+view bodies are still editable in place. PROGRESS.md §25.
 
 > *The paragraph below was true until that run and is kept as it stood:*
 >
@@ -174,8 +180,12 @@ rewrite them.
 
 ## Read-only modes and migrations
 
-Every command applies pending migrations before doing its work **except the three
-read-only modes**, `--completitud`, `conciliacion` and `cobertura`, which apply none.
+Every command applies pending migrations before doing its work **except the four
+read-only modes**, `--completitud`, `conciliacion`, `cobertura` and `retrasos`, which apply
+none.
+
+> *This paragraph read "the three read-only modes, `--completitud`, `conciliacion` and
+> `cobertura`" until 2026-09-23, when unit P2 added `comandos.retrasos`, the fourth.*
 
 > *`AGENTS.md` said `--completitud` was "the only read-only mode" until unit 6's
 > task 5 added the second one. It read "the two read-only modes" until 2026-09-22,
