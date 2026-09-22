@@ -2298,14 +2298,16 @@ convincing way to invent a companion.
    `numerador/denominador [poblacion]` rendering, because the whole justification for the
    command's existence is that this format lives in Python and nowhere else — testing that
    output appears, rather than that it is in the house format, tests the wrong thing.
-5. **Task 1's mutation 6 was not run, and this is the one gap in the mutation evidence.**
+5. **Task 1's mutation 6 was not run by the executing agent, and was closed afterwards.**
    It asked for an edit to `migraciones/0013_organos.sql` to observe `MigracionAlterada`;
-   the executing agent was blocked from editing a shared resource mid-session and skipped it.
-   **So `0014`'s additivity is unexercised for `0013` specifically.** The mechanism itself is
-   not untested — `tests/db/test_migraciones.py` covers checksum enforcement directly, and
-   it is the same code path for every file in the stream — but the specific mutation named
-   in the plan has no observation behind it, and a criterion whose mutation was not run is
-   recorded as such rather than counted as passed.
+   the agent was blocked from editing a shared resource mid-session and skipped it. The gap
+   is now covered by `tests/db/test_migraciones.py::test_editar_la_0013_real_ya_aplicada_lanza`,
+   which applies a copy of the real `migraciones/` directory, appends a comment to `0013`,
+   and observes `MigracionAlterada` naming `0013_organos` with the version table unchanged.
+   Its own mutation (disabling the checksum comparison in `db/migraciones.py`) was run and
+   turned it red. In the same pass the closed-set column test for `contrato` went back to
+   deriving the physical order from `CAMPOS_DE_L1` plus the five `0013` columns instead of a
+   hand-copied list; swapping two `ADD COLUMN` lines in `0013` turns it red.
 
 ### The open item this section does not close
 

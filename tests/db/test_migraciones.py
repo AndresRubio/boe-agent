@@ -3,6 +3,7 @@
 Ver docs/superpowers/specs/storage/IMPLEMENTATION-ORDER.md.
 """
 
+import shutil
 from pathlib import Path
 
 import psycopg
@@ -101,6 +102,28 @@ class TestAplicar:
             "SELECT to_regclass('cosa_nueva') IS NOT NULL"
         ).fetchone()
         assert existe is False
+
+    def test_editar_la_0013_real_ya_aplicada_lanza(self, conexion_bd, tmp_path):
+        # Lo mismo que el test anterior, pero sobre una copia del
+        # `migraciones/` real y tocando la `0013`: el candado de checksum
+        # también abraza a las migraciones que aún no han corrido en
+        # ninguna base persistente, y es la primera aplicación la que las
+        # congela. Copia y no el directorio real: el repo no se toca.
+        directorio = tmp_path / "migraciones"
+        shutil.copytree(DIRECTORIO_POR_DEFECTO, directorio)
+        aplicadas = aplicar(conexion_bd, directorio)
+        assert "0013_organos" in aplicadas
+
+        fichero_0013 = directorio / "0013_organos.sql"
+        fichero_0013.write_text(
+            fichero_0013.read_text(encoding="utf-8") + "\n-- manipulado\n",
+            encoding="utf-8",
+        )
+
+        with pytest.raises(MigracionAlterada, match="0013_organos"):
+            aplicar(conexion_bd, directorio)
+        assert conexion_bd.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
+        assert _versiones_en(conexion_bd) == aplicadas
 
     def test_migracion_rota_no_deja_ni_esquema_ni_fila(
         self, conexion_bd, directorio_con_0001

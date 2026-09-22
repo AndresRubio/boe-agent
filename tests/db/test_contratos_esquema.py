@@ -9,6 +9,15 @@ from boe_agent.db import contratos
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from tests.parseo.test_anuncios import CAMPOS_DE_L1
 
+#: Las cinco columnas que `0013` añade a `contrato`, en el orden del ALTER.
+COLUMNAS_DEL_COMPRADOR = (
+    "nif_organo",
+    "organo_raw",
+    "nuts_organo",
+    "departamento_codigo",
+    "departamento_raw",
+)
+
 pytestmark = pytest.mark.db
 
 HASH_OK = "b" * 64
@@ -99,39 +108,20 @@ class TestLaTablaNoTieneColumnaParaLaPuja:
     def test_el_conjunto_de_columnas_esta_cerrado(self, conn):
         # El ORDEN físico de la tabla no puede ser el de `CAMPOS_DE_L1`:
         # `0013` añade el comprador con `ALTER TABLE ... ADD COLUMN`, y
-        # Postgres siempre añade al final, aunque `Contrato._fields` -- el
-        # lado Python, otra tarea -- las intercale antes de `fila_hash`. Lo
-        # que sigue siendo una sola fuente de verdad es el CONJUNTO de
-        # nombres: `CAMPOS_DE_L1` importado y no copiado, comparado sin
-        # orden; el orden físico se fija aparte, explícito, porque es un
-        # hecho de esta migración y no del parser.
-        assert set(self._columnas(conn, "contrato")) == {
-            "version_id",
-            *CAMPOS_DE_L1,
-            "valid_from",
-            "valid_to",
-            "ingested_at",
-            "source_url",
-            "parser_version",
-        }
+        # Postgres siempre añade al final, aunque `Contrato._fields` las
+        # intercale antes de `fila_hash`. Aun así el orden se DERIVA de la
+        # única fuente y no se copia: los campos originales en el orden de
+        # `CAMPOS_DE_L1`, las columnas de auditoría, y al final los cinco
+        # del comprador en el orden en que `0013` los añade. Reordenar
+        # `Contrato` o `0013` mueve este test.
+        auditoria = ["valid_from", "valid_to", "ingested_at", "source_url", "parser_version"]
+        originales = [c for c in CAMPOS_DE_L1 if c not in COLUMNAS_DEL_COMPRADOR]
+        assert set(COLUMNAS_DEL_COMPRADOR) <= set(CAMPOS_DE_L1)
         assert self._columnas(conn, "contrato") == [
             "version_id",
-            "documento_id",
-            "lote",
-            "adjudicatario_raw",
-            "nif_adjudicatario",
-            "importe_adjudicacion",
-            "fila_hash",
-            "valid_from",
-            "valid_to",
-            "ingested_at",
-            "source_url",
-            "parser_version",
-            "nif_organo",
-            "organo_raw",
-            "nuts_organo",
-            "departamento_codigo",
-            "departamento_raw",
+            *originales,
+            *auditoria,
+            *COLUMNAS_DEL_COMPRADOR,
         ]
 
     def test_la_cuarentena_tampoco_tiene_columna_para_la_puja(self, conn):
