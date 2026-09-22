@@ -1,0 +1,15 @@
+prefijo,tipo,nota
+A,empresa,sociedad anónima (Orden EHA/451/2008 art. 2)
+B,empresa,sociedad de responsabilidad limitada (Orden EHA/451/2008 art. 2)
+C,empresa,sociedad colectiva (Orden EHA/451/2008 art. 3); no estaba en el bloque de 03-entidades.md; el art. 3 de la Orden la asigna a una sociedad mercantil
+D,empresa,sociedad comanditaria (Orden EHA/451/2008 art. 3); no estaba en el bloque de 03-entidades.md; el art. 3 de la Orden la asigna a una sociedad mercantil
+E,empresa,comunidad de bienes (Orden EHA/451/2008 art. 3)
+F,empresa,sociedad cooperativa (Orden EHA/451/2008 art. 3)
+J,empresa,sociedad civil (Orden EHA/451/2008 art. 4)
+U,empresa,unión temporal de empresas (Orden EHA/451/2008 art. 4)
+G,sin_animo_lucro,asociación/fundación (Orden EHA/451/2008 art. 4)
+R,sin_animo_lucro,congregación e institución religiosa (Orden EHA/451/2008 art. 5)
+P,administracion,corporación local (Orden EHA/451/2008 art. 4)
+S,administracion,órgano de la Administración del Estado o CCAA (Orden EHA/451/2008 art. 4)
+H,otros,comunidad de propietarios (Orden EHA/451/2008 art. 5)
+V,sin_clasificar,otros tipos no definidos; sin_clasificar por decisión D-1 del propietario, abierta: 420 NIF distintos en 12 días, no curable
