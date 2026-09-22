@@ -213,9 +213,6 @@ INDICES_QUE_NO_RESTRINGEN = frozenset(
         # Sirve al filtro por ventana del paso de lápidas; su medición con
         # denominador vive en la migración que lo crea.
         "concesion_fecha_concesion_actual_idx",
-        # `0017` (unidad P2): parcial sobre el retraso vigente, para
-        # `v_retraso_publicacion`; no rechaza ninguna fila.
-        "concesion_por_retraso",
     }
 )
 

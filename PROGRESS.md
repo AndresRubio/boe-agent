@@ -2239,6 +2239,31 @@ there.** Of the order's three derivations only `retraso_publicacion` was built: 
 
 - Test suite after P2, offline, 2026-09-23: **2,426 passed, 11 deselected, 1 xfailed** in 6:02.
 
+### Review fixes, 2026-09-23
+
+A code review of `ce5de6d`, `a62fcb5` and `bceb278` found seven things. `0017` was still
+unapplied on 5433, so it was **edited in place** (`git diff --stat migraciones/` shows only
+`0017`); nothing was run on 5433. Design §3.5 carries the dated note. Tests first, then code;
+each fix with its mutation, **all six bit**:
+
+| # | fix | mutation → result |
+|---|---|---|
+| 1 | **Timezone.** `(max(fetched_at) AT TIME ZONE 'UTC')::date`; a window fetched `2026-09-14 23:30+00` reads horizon 14 under both `Europe/Madrid` and `UTC` on the same connection | bare `max(fetched_at)::date` → the timezone test red (Madrid reads 15) |
+| 2 | **Endpoint.** the windows CTE filters `endpoint = 'concesiones/busqueda'`; a text test (`tests/db/test_ventanas_barridas_texto.py`, no DB) ties the literal to `fuentes.bdns.ENDPOINT_CONCESIONES` and `fuente` to `paginas_redactadas.FUENTE_BDNS`; a `grandesbeneficiarios/busqueda` window does not count | filter removed → behaviour test and text test red (2) |
+| 3 | **Future window.** `HAVING` last fetch day `>= ventana::date`: a `2035-01-15` window fetched today is not a sweep (`horizonte_dias NULL`, `0` windows) | `HAVING` removed → red (negative horizon) |
+| 4 | **Split view, no index.** `v_ventanas_barridas (mes, ventanas_barridas, dias_del_mes, horizonte_dias)` over `l0_paginas` only; `v_retraso_publicacion` `LEFT JOIN`s it; `v_cobertura`'s `ventanas del mes barridas` reads it, so a swept month with zero grants appears (`2/31`) and coverage computes no percentile. `concesion_por_retraso` dropped from `0017`, from `INDICES_QUE_NO_RESTRINGEN` and from the pinned index list; `v_ventanas_barridas` pinned in `test_vistas_esquema.py` (column order, plain view, not insertable) and in C13's view set; both `TABLAS_EXIGIDAS` gain it, each with a test | branch pointed back at `v_retraso_publicacion` → the zero-grant month test red |
+| 5 | **Nested `::date` guard.** `test_la_vista_no_convierte_la_ventana_en_fecha` keeps its assertion and now also asserts `l0_paginas_ventana_es_fecha_iso` exists in `pg_constraint`: the cast in `v_ventanas_barridas` relies on it. It is a shape CHECK, not a calendar one (`2025-02-30` would pass it); the only writer passes `dia.isoformat()` | `0017` dropping the constraint → red |
+| 6 | **Shared reader.** `src/boe_agent/db/lectura.py`: `leer(conn, *, tablas, consulta)` — `exigir_tablas`, execute, fetch, `rollback()` in a `finally`, connection left open, `EsquemaIncompleto` passed through; both `_main`s are open / `leer` / exit 2 / close. `tests/db/test_lectura.py` (new, 3 tests) | no `rollback` → 1 red; query before `exigir_tablas` → 2 red |
+| 7 | this subsection and design §3.5 | — |
+
+The price of fix 4, said out loud: a month with grants and **no** swept window no longer has a
+`ventanas del mes barridas` row in `v_cobertura` (its `0`/`NULL` stays in
+`v_retraso_publicacion`). On the real path it cannot happen: a grant enters L1 only from its
+own day's window. Seeding helpers in `tests/db/test_vistas.py`, `tests/comandos/test_retrasos.py`
+and `tests/bdd/test_retrasos.py` now write `ENDPOINT_CONCESIONES` instead of `'concesiones'`.
+
+- The review's run set: **325 passed** (314 before). Full offline suite: **2,442 passed, 11 deselected, 1 xfailed** in 6:03 (2,426 before; +16).
+
 ### What is left
 
 - **Apply `0017` on 5433** — the next writing command there (`entidades` or any

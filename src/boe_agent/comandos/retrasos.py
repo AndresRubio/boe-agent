@@ -22,11 +22,19 @@ Spec: `docs/superpowers/specs/2026-09-23-unidad-p2-retraso-design.md` §3.4.
 """
 
 from boe_agent.db.conexion import conectar
-from boe_agent.db.migraciones import EsquemaIncompleto, exigir_tablas
+from boe_agent.db.lectura import leer
+from boe_agent.db.migraciones import EsquemaIncompleto
 
-#: La vista y las dos tablas base que lee -- el grano es la tabla, por el
-#: mismo motivo que `comandos/cobertura.py` da.
-TABLAS_EXIGIDAS = ("v_retraso_publicacion", "concesion", "l0_paginas")
+#: La vista, la vista de ventanas que ella lee y las dos tablas base -- el
+#: grano es la tabla, por el mismo motivo que `comandos/cobertura.py` da.
+TABLAS_EXIGIDAS = (
+    "v_retraso_publicacion",
+    "v_ventanas_barridas",  # revisión de P2: `v_retraso_publicacion` la une
+    "concesion",
+    "l0_paginas",
+)
+
+CONSULTA = "SELECT * FROM v_retraso_publicacion ORDER BY mes"
 
 
 def _informar(filas) -> None:
@@ -69,12 +77,12 @@ def _informar(filas) -> None:
 def _main() -> None:
     """Lee `v_retraso_publicacion` de la base configurada en `BOE_AGENT_DSN`
     e imprime cada mes. **No aplica ninguna migración y no escribe nada**:
-    lo que necesita del esquema lo comprueba con `exigir_tablas`, y si falta
+    lo que necesita del esquema lo comprueba `db.lectura.leer`, y si falta
     algo lo nombra y sale con 2. Cierra siempre la conexión. No sale a la
     red.
 
-    Transacción: la abre `conectar`, y se deshace con `rollback()` -- este
-    comando no confirma nada porque no cambia nada.
+    Transacción: la deshace `leer` con `rollback()` -- este comando no
+    confirma nada porque no cambia nada.
 
     Por qué: aplicar migraciones congela sus checksums para siempre, y ese
     gesto se reserva al propietario, no a quien sólo quiere leer una cifra."""
@@ -82,15 +90,10 @@ def _main() -> None:
 
     conn = conectar()
     try:
-        try:
-            exigir_tablas(conn, TABLAS_EXIGIDAS)
-        except EsquemaIncompleto as exc:
-            print(f"no se pueden leer los retrasos: {exc}", file=sys.stderr)
-            raise SystemExit(2) from exc
-        with conn.cursor() as cur:
-            cur.execute("SELECT * FROM v_retraso_publicacion ORDER BY mes")
-            filas = cur.fetchall()
-        conn.rollback()
+        filas = leer(conn, tablas=TABLAS_EXIGIDAS, consulta=CONSULTA)
+    except EsquemaIncompleto as exc:
+        print(f"no se pueden leer los retrasos: {exc}", file=sys.stderr)
+        raise SystemExit(2) from exc
     finally:
         conn.close()
 

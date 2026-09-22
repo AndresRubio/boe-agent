@@ -28,6 +28,7 @@ import pytest
 from boe_agent.db.convocantes import proyectar_convocantes
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import proyectar_organos
+from boe_agent.fuentes.bdns import ENDPOINT_CONCESIONES
 
 pytestmark = pytest.mark.db
 
@@ -715,16 +716,23 @@ class TestElTipoSinClasificarSeCuenta:
             assert 0 <= numerador <= denominador
 
 
-def _sembrar_ventana_barrida(conn, ventana: str, fetched_at: str) -> None:
+def _sembrar_ventana_barrida(
+    conn, ventana: str, fetched_at: str, *, endpoint: str = ENDPOINT_CONCESIONES
+) -> None:
     """Una página de L0 de BDNS con `fetched_at` nombrado: el horizonte de
     `v_retraso_publicacion` se mide contra la última recogida de cada
-    ventana, así que aquí la fecha de recogida es el dato, no un `now()`."""
+    ventana, así que aquí la fecha de recogida es el dato, no un `now()`.
+
+    `endpoint` es el que escribe el barrido de verdad
+    (`fuentes.bdns.ENDPOINT_CONCESIONES`): `v_ventanas_barridas` sólo cuenta
+    ese, y una siembra con otro valor no sería un barrido."""
     conn.execute(
         "INSERT INTO l0_paginas (fuente, endpoint, ventana, page_size,"
         " total_elements, pagina, fetched_at, contenido, content_hash, registros,"
         " registros_descartados, source_url, parser_version) VALUES"
-        " ('bdns', 'concesiones', %s, 100, 1, 0, %s, '{}', %s, 1, 0, %s, %s)",
-        (ventana, fetched_at, f"{abs(hash((ventana, fetched_at))):064x}",
+        " ('bdns', %s, %s, 100, 1, 0, %s, '{}', %s, 1, 0, %s, %s)",
+        (endpoint, ventana, fetched_at,
+         f"{abs(hash((endpoint, ventana, fetched_at))):064x}",
          SOURCE_URL, PARSER_VERSION),
     )
 
@@ -874,6 +882,79 @@ class TestElRetrasoSeSirvePorMesDeConcesion:
         ]
 
 
+    def test_el_horizonte_no_depende_de_la_zona_de_la_sesion(self, conn):
+        # Revisión de P2, 2026-09-23. La última recogida de la ventana del 31
+        # de agosto es el 14 de septiembre a las 23:30 UTC, que en Madrid
+        # (UTC+2 en septiembre) ya es día 15. El horizonte es una propiedad
+        # de los datos: 14 días bajo las dos zonas. Un `::date` desnudo
+        # sobre el `timestamptz` diría 15 en Madrid.
+        _sembrar_ventana_barrida(conn, "2026-08-31", "2026-09-14 23:30:00+00")
+        _sembrar_concesiones(conn, _concesiones_con_retrasos([("2026-08-10", [3])]))
+        horizontes = {}
+        try:
+            for zona in ("Europe/Madrid", "UTC"):
+                conn.execute(f"SET TimeZone = '{zona}'")
+                horizontes[zona] = _mes(conn, "2026-08")["horizonte_dias"]
+        finally:
+            conn.execute("RESET TimeZone")
+        assert horizontes == {"Europe/Madrid": 14, "UTC": 14}
+
+    def test_una_ventana_de_otro_endpoint_no_es_un_barrido(self, conn):
+        # Revisión de P2. `l0_paginas` guarda cualquier endpoint de BDNS; una
+        # página de `grandesbeneficiarios/busqueda` con una `ventana` de
+        # marzo no dice nada de las concesiones de marzo. Recogida a los 5
+        # días, antes que la de verdad (20): si contara, el horizonte
+        # bajaría a 5 y las ventanas subirían a 2.
+        _sembrar_ventana_barrida(
+            conn, "2025-03-26", "2025-03-31T12:00:00Z",
+            endpoint="grandesbeneficiarios/busqueda",
+        )
+        _sembrar_ventana_barrida(conn, "2025-03-31", "2025-04-20T12:00:00Z")
+        _sembrar_concesiones(conn, _concesiones_con_retrasos([("2025-03-10", [5])]))
+        fila = _mes(conn, "2025-03")
+        assert (fila["ventanas_barridas"], fila["horizonte_dias"]) == (1, 20)
+        assert _todo(
+            conn,
+            "SELECT mes, ventanas_barridas FROM v_ventanas_barridas",
+        ) == [("2025-03", 1)]
+
+    def test_una_ventana_de_un_dia_que_no_ha_llegado_no_es_un_barrido(self, conn):
+        # Revisión de P2. Una ventana de 2035 recogida hoy (`fetched_at` por
+        # defecto, `now()`) tiene su última recogida ANTES que su día: no es
+        # un barrido de nada, y contarla daría un horizonte negativo.
+        conn.execute(
+            "INSERT INTO l0_paginas (fuente, endpoint, ventana, page_size,"
+            " total_elements, pagina, contenido, content_hash, registros,"
+            " registros_descartados, source_url, parser_version) VALUES"
+            " ('bdns', %s, '2035-01-15', 100, 1, 0, '{}', %s, 1, 0, %s, %s)",
+            (ENDPOINT_CONCESIONES, f"{2035:064x}", SOURCE_URL, PARSER_VERSION),
+        )
+        _sembrar_concesiones(conn, _concesiones_con_retrasos([("2035-01-10", [3])]))
+        fila = _mes(conn, "2035-01")
+        assert fila["horizonte_dias"] is None
+        assert fila["ventanas_barridas"] == 0
+        assert fila["p90_censurado"] is None
+
+    def test_un_mes_barrido_sin_concesiones_sale_en_cobertura(self, conn):
+        # Revisión de P2. La fila de `v_cobertura` lee `v_ventanas_barridas`,
+        # no `v_retraso_publicacion`: un mes barrido que no trajo ninguna
+        # concesión sale con su par, y no desaparece por no formar grupo en
+        # `concesion`. Mayo tiene 31 días; ninguna concesión sembrada.
+        _sembrar_ventana_barrida(conn, "2025-05-01", "2025-06-01T12:00:00Z")
+        _sembrar_ventana_barrida(conn, "2025-05-02", "2025-06-01T12:00:00Z")
+        filas = _todo(
+            conn,
+            "SELECT ventana, numerador, denominador, poblacion FROM v_cobertura"
+            " WHERE libro = 'concesiones' AND figura = 'ventanas del mes barridas'",
+        )
+        assert filas == [
+            ("2025-05", Decimal("2"), Decimal("31"), "dias del mes de concesion")
+        ]
+        assert _todo(
+            conn, "SELECT mes FROM v_retraso_publicacion WHERE mes = '2025-05'"
+        ) == []
+
+
 class TestLosDosGranos:
     def test_las_ventanas_suman_la_fila_sin_ventana(self, conn):
         # C7: la fila `ventana IS NULL` y la suma de las filas por ventana
@@ -905,6 +986,21 @@ class TestLosDosGranos:
         # que no lo sea.
         definicion = _fila(conn, "SELECT pg_get_viewdef('v_cobertura'::regclass)")[0]
         assert "::date" not in definicion
+        # Desde `0017`, `v_cobertura` lee `v_ventanas_barridas`, que SÍ
+        # convierte `ventana::date` -- una conversión anidada que
+        # `pg_get_viewdef` de arriba no ve. Es segura porque `l0_paginas`
+        # lleva `l0_paginas_ventana_es_fecha_iso` (`0015`): ninguna fila
+        # con forma de rango puede estar ahí. La CHECK es de FORMA
+        # (`AAAA-MM-DD`), no de calendario -- un `2025-02-30` la pasaría y
+        # haría caer el `::date`; el único escritor pasa `dia.isoformat()`.
+        # Se nombra aquí para que la garantía de la que cuelga la conversión
+        # anidada esté vigilada: si alguien la retira, esto se pone rojo.
+        assert _todo(
+            conn,
+            "SELECT conname FROM pg_constraint"
+            " WHERE conrelid = 'l0_paginas'::regclass"
+            "   AND conname = 'l0_paginas_ventana_es_fecha_iso'",
+        ) == [("l0_paginas_ventana_es_fecha_iso",)]
 
     def test_la_completitud_del_sumario_toma_la_ultima_observacion(self, conn):
         # La última observación es la INCOMPLETA, y sus dos cifras son
@@ -1084,6 +1180,10 @@ class TestLasCompaneras:
             # `0017`: su libro en `v_cobertura` es `ventanas del mes
             # barridas`, y su negativo, `retraso negativo`.
             "v_retraso_publicacion",
+            # Revisión de P2: el agregado de ventanas partido en su propia
+            # vista; su libro es el mismo `ventanas del mes barridas`, que
+            # ahora la lee a ella.
+            "v_ventanas_barridas",
         }, (
             "una vista de servicio que no esté en este conjunto no está "
             "prohibida: le falta su libro en `v_cobertura`. C13 ata las dos "

@@ -119,6 +119,11 @@ class TestSoloLee:
         # tiene que fallar por nombre en `exigir_tablas`, no más tarde.
         assert "entidad" in cobertura.TABLAS_EXIGIDAS
 
+    def test_exige_la_vista_de_ventanas_que_lee_0017(self):
+        # Revisión de P2: la fila `ventanas del mes barridas` lee
+        # `v_ventanas_barridas`; mismo motivo que `entidad` arriba.
+        assert "v_ventanas_barridas" in cobertura.TABLAS_EXIGIDAS
+
     def test_con_el_esquema_a_medias_dice_que_falta_y_sale_distinto_de_cero(
         self, conexion_bd, monkeypatch
     ):

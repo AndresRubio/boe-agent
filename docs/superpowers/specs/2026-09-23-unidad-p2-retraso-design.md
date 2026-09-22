@@ -159,6 +159,36 @@ incomplete. Never applies a migration.
 > `[0/N ventanas barridas]` bracket stays: `…max 12 días; horizonte sin ventanas barridas
 > [0/31 ventanas barridas]`. The paragraph above is kept as it was designed.*
 
+### 3.5 Review changes — note 2026-09-23, after the P2 code review (`0017` still unapplied)
+
+*§3.1–§3.4 above are kept as they were designed. `0017` was edited in place, which is legal
+only because it has not been applied on 5433. What changed, and why:*
+
+- **Timezone.** The last fetch day of a window is `(max(fetched_at) AT TIME ZONE 'UTC')::date`,
+  not a bare `::date`: the bare cast reads the session `TimeZone`, so a window fetched at
+  23:30 UTC gave a horizon one day longer under `Europe/Madrid`. The horizon is a property of
+  the data, not of the session.
+- **Endpoint.** Windows count only for `fuente = 'bdns' AND endpoint = 'concesiones/busqueda'`
+  (the literal mirrors `fuentes.bdns.ENDPOINT_CONCESIONES`; a text test ties the two copies).
+  A `grandesbeneficiarios/busqueda` page with a `ventana` in the month is not a sweep of it.
+- **Future window.** A window whose last fetch is before its own day is not a sweep and is
+  excluded (`HAVING … >= ventana::date`), so `horizonte_dias` is never negative.
+- **The window aggregate is its own view.** `v_ventanas_barridas (mes, ventanas_barridas,
+  dias_del_mes, horizonte_dias)` reads only `l0_paginas`, one row per month with at least one
+  swept window. `v_retraso_publicacion` `LEFT JOIN`s it (a month with grants and no window
+  still reads `0` / `NULL`). `v_cobertura`'s `ventanas del mes barridas` row reads
+  `v_ventanas_barridas`, so asking for coverage computes no percentile, and **a swept month
+  with zero grants now appears with its pair**. The price: a month with grants and no swept
+  window no longer has a coverage row (its `0`/`NULL` stays in `v_retraso_publicacion`); on
+  the real path grants only enter L1 from their own day's window. `ventana::date` in the new
+  view relies on `l0_paginas_ventana_es_fecha_iso` (`0015`), now watched by name.
+- **No index.** `concesion_por_retraso` is dropped from §3.1: the view aggregates every current
+  row by month and nothing filters on a lag range, so it served no query. It is gone from
+  `INDICES_QUE_NO_RESTRINGEN` and from the pinned index list.
+- **One shared reader.** `comandos/cobertura.py` and `comandos/retrasos.py` share
+  `db.lectura.leer(conn, *, tablas, consulta)`: `exigir_tablas`, execute, fetch, `rollback()`
+  always, the connection left open. Both `TABLAS_EXIGIDAS` gain `v_ventanas_barridas`.
+
 ---
 
 ## 4. The guards, and what each refuses

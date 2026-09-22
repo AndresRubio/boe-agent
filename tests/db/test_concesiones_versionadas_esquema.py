@@ -1073,8 +1073,6 @@ class TestCompletitudRestricciones:
             # ventana lo vigila `TestElIndiceQueSirveAlPasoDeLapidas`, y en
             # qué migración vive, `TestDondeViveElIndiceDeFechaConcesion`.
             "concesion_fecha_concesion_actual_idx",
-            # `0017` (unidad P2): el índice parcial sobre el retraso vigente.
-            "concesion_por_retraso",
             "concesion_hash_es_sha256_hex",
             "concesion_fila_hash_es_sha256_hex",
             "concesion_vigencia_coherente",

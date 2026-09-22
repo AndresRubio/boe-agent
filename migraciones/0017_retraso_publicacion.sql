@@ -1,10 +1,10 @@
 -- 0017_retraso_publicacion.sql -- `concesion.retraso_publicacion` (unidad
--- P2), la vista `v_retraso_publicacion` por mes de concesión con su
--- horizonte de truncación en la fila, y las dos filas de `v_cobertura` que
--- la acompañan.
+-- P2), la vista `v_ventanas_barridas` por mes de ventana, la vista
+-- `v_retraso_publicacion` por mes de concesión con su horizonte de
+-- truncación en la fila, y las dos filas de `v_cobertura` que la acompañan.
 --
 -- Diseño: `docs/superpowers/specs/2026-09-23-unidad-p2-retraso-design.md`
--- (§2, §3.1-§3.3, decisiones DP2-1..DP2-3).
+-- (§2, §3.1-§3.3, decisiones DP2-1..DP2-3, y la nota de revisión de §3).
 --
 -- ## (a) Por qué es una columna generada, y por qué es segura aquí
 --
@@ -42,10 +42,30 @@
 -- se recogió su ventana. Para una concesión del día `d` cuya ventana se
 -- recogió por última vez el día `o`, se ve todo retraso <= `o - d` y nada
 -- por encima. Por mes de concesión, la cota garantizada es la MENOR sobre
--- las ventanas del mes presentes en `l0_paginas` (fuente `bdns`):
+-- las ventanas del mes presentes en `l0_paginas` (fuente `bdns`, endpoint
+-- `concesiones/busqueda`):
 --
 --   horizonte_dias(mes) = min sobre ventanas w del mes de
---                         (max(fetched_at)::date de w  -  w::date)
+--                         ((max(fetched_at) de w AT TIME ZONE 'UTC')::date
+--                          -  w::date)
+--
+-- **El día de la recogida se lee en UTC, no en la zona de la sesión.** Un
+-- `::date` desnudo sobre un `timestamptz` usa el `TimeZone` de quien
+-- pregunta: una recogida a las 23:30 UTC es del día siguiente en Madrid, y
+-- el mismo mes serviría dos horizontes según quién mirase. El horizonte es
+-- una propiedad de los datos, no de la sesión.
+--
+-- **Sólo cuenta el endpoint del barrido.** `l0_paginas` guarda cualquier
+-- endpoint de BDNS (`fuentes/bdns.py` define también
+-- `grandesbeneficiarios/busqueda`); una página de otro endpoint con una
+-- `ventana` del mes no dice nada de las concesiones del mes. El literal
+-- espeja `fuentes.bdns.ENDPOINT_CONCESIONES`, y
+-- `tests/db/test_ventanas_barridas_texto.py` ata las dos copias.
+--
+-- **Una ventana cuya última recogida es anterior a su día no es un
+-- barrido.** Pedir hoy la ventana de un día que no ha llegado devuelve lo
+-- que haya, pero no observa ese día: contarla daría un horizonte negativo,
+-- una cota que no acota nada. Se excluye (`HAVING ... >= ventana::date`).
 --
 -- `NULL` si el mes no tiene ninguna ventana barrida: no se sabe, que no
 -- es lo mismo que `false`. `p90_censurado = retraso_p90 >=
@@ -72,14 +92,63 @@
 -- LITERAL, seguido de dos `UNION ALL`; `CREATE OR REPLACE VIEW` exige la
 -- misma lista de columnas en el mismo orden, y es la misma. Ningún
 -- porcentaje: `retraso negativo` es un par cuenta/cuenta, y `ventanas del
--- mes barridas` lleva el mes (`AAAA-MM`) en `ventana`, al grano de la
--- vista a la que acompaña, como `descartes de L0` lleva su día.
+-- mes barridas` lleva el mes (`AAAA-MM`) en `ventana`, al grano del mes,
+-- como `descartes de L0` lleva su día.
+--
+-- ## (g) Por qué las ventanas son su propia vista (revisión, 2026-09-23)
+--
+-- El agregado de ventanas vive en `v_ventanas_barridas`, construida sólo
+-- sobre `l0_paginas`: una fila por mes con al menos una ventana barrida.
+-- `v_retraso_publicacion` la une con `LEFT JOIN`, así que un mes con
+-- concesiones y sin ventanas sigue saliendo con `0` y horizonte `NULL`. La
+-- fila `ventanas del mes barridas` de `v_cobertura` lee
+-- `v_ventanas_barridas` y no `v_retraso_publicacion`, por dos motivos:
+-- pedir una cobertura no calcula ningún percentil sobre `concesion`, y
+-- **un mes barrido sin ninguna concesión sale ahora con su par** (antes
+-- desaparecía: sin filas en `concesion` no formaba grupo). El precio,
+-- dicho: un mes con concesiones y ninguna ventana barrida ya no tiene fila
+-- en `v_cobertura` -- su `0` y su `NULL` siguen en `v_retraso_publicacion`.
+-- Por la ruta real no ocurre: una concesión sólo entra en L1 desde una
+-- página de la ventana de su propio día (`db/concesiones_versionadas.py`
+-- rechaza el lote cuya `fecha_concesion` no es la de la ventana).
+--
+-- `ventana::date` es seguro aquí porque `l0_paginas_ventana_es_fecha_iso`
+-- (`0015`) no admite un rango; `tests/db/test_vistas.py` vigila que siga
+-- ahí. Es una CHECK de forma, no de calendario.
+--
+-- ## (h) Por qué no hay índice (revisión, 2026-09-23)
+--
+-- El borrador creaba `concesion_por_retraso`, parcial sobre las vigentes.
+-- Nada lo usa: la vista agrega TODAS las filas vigentes por mes y ordena
+-- dentro de cada grupo, y ningún camino filtra por un rango de retraso.
+-- Un índice que no sirve a ninguna consulta es escritura de más en cada
+-- versión de la tabla más grande del esquema.
 
 ALTER TABLE concesion
   ADD COLUMN retraso_publicacion integer NOT NULL
     GENERATED ALWAYS AS (fecha_alta - fecha_concesion) STORED;
 
-CREATE INDEX concesion_por_retraso ON concesion (retraso_publicacion) WHERE valid_to IS NULL;
+CREATE VIEW v_ventanas_barridas (mes, ventanas_barridas, dias_del_mes,
+                                 horizonte_dias) AS
+WITH ventanas AS (                      -- una fila por ventana: su última recogida, en UTC
+  SELECT ventana::date AS dia,
+         (max(fetched_at) AT TIME ZONE 'UTC')::date AS ultima_recogida
+    FROM l0_paginas
+   WHERE fuente = 'bdns' AND endpoint = 'concesiones/busqueda'
+   GROUP BY ventana
+  HAVING (max(fetched_at) AT TIME ZONE 'UTC')::date >= ventana::date   -- ver (d)
+),
+barridos AS (
+  SELECT to_char(dia, 'YYYY-MM') AS mes,
+         count(*) AS ventanas_barridas,
+         min(ultima_recogida - dia) AS horizonte_dias
+    FROM ventanas
+   GROUP BY 1
+)
+SELECT mes, ventanas_barridas,
+       (to_date(mes, 'YYYY-MM') + interval '1 month')::date - to_date(mes, 'YYYY-MM'),
+       horizonte_dias
+  FROM barridos;
 
 CREATE VIEW v_retraso_publicacion (mes, concesiones, retraso_min, retraso_p50,
                                    retraso_p90, retraso_max, ventanas_barridas,
@@ -94,28 +163,14 @@ WITH meses AS (
     FROM concesion
    WHERE valid_to IS NULL
    GROUP BY 1
-),
-ventanas AS (                           -- una fila por ventana: su última recogida
-  SELECT ventana::date AS dia, max(fetched_at)::date AS ultima_recogida
-    FROM l0_paginas
-   WHERE fuente = 'bdns'
-   GROUP BY ventana
-),
-barridos AS (
-  SELECT to_char(dia, 'YYYY-MM') AS mes,
-         count(*) AS ventanas_barridas,
-         min(ultima_recogida - dia) AS horizonte_dias
-    FROM ventanas
-   GROUP BY 1
 )
 SELECT m.mes, m.concesiones, m.retraso_min, m.retraso_p50, m.retraso_p90, m.retraso_max,
-       coalesce(b.ventanas_barridas, 0),
-       ((date_trunc('month', to_date(m.mes, 'YYYY-MM')) + interval '1 month')::date
-        - date_trunc('month', to_date(m.mes, 'YYYY-MM'))::date),
-       b.horizonte_dias,
-       m.retraso_p90 >= b.horizonte_dias
+       coalesce(v.ventanas_barridas, 0),
+       (to_date(m.mes, 'YYYY-MM') + interval '1 month')::date - to_date(m.mes, 'YYYY-MM'),
+       v.horizonte_dias,
+       m.retraso_p90 >= v.horizonte_dias
   FROM meses m
-  LEFT JOIN barridos b ON b.mes = m.mes;
+  LEFT JOIN v_ventanas_barridas v ON v.mes = m.mes;
 
 CREATE OR REPLACE VIEW v_cobertura (libro, figura, ventana, numerador, denominador, poblacion) AS
 -- ---------------------------------------------------------------- concesiones
@@ -238,8 +293,8 @@ SELECT 'concesiones', 'retraso negativo', NULL,
        'concesiones vigentes'
   FROM concesion WHERE valid_to IS NULL
 UNION ALL
-SELECT 'concesiones', 'ventanas del mes barridas', mes,   -- el grano de v_retraso_publicacion
+SELECT 'concesiones', 'ventanas del mes barridas', mes,   -- al grano del mes: ver (g)
        ventanas_barridas::numeric,
        dias_del_mes::numeric,
        'dias del mes de concesion'
-  FROM v_retraso_publicacion;
+  FROM v_ventanas_barridas;

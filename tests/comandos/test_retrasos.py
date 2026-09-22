@@ -24,6 +24,7 @@ import pytest
 from boe_agent.comandos import retrasos
 from boe_agent.db import migraciones
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from boe_agent.fuentes.bdns import ENDPOINT_CONCESIONES
 from tests.apoyo.escaner_red import nombres_de_red_importados
 
 pytestmark = pytest.mark.db
@@ -87,9 +88,9 @@ def _sembrar_ventana_barrida(conn, ventana: str, recogida: str) -> None:
         "INSERT INTO l0_paginas (fuente, endpoint, ventana, page_size,"
         " total_elements, pagina, fetched_at, contenido, content_hash, registros,"
         " registros_descartados, source_url, parser_version) VALUES"
-        " ('bdns', 'concesiones', %s, 100, 1, 0, %s, '{}', %s, 1, 0, %s, %s)",
-        (ventana, f"{recogida}T12:00:00Z", f"{abs(hash((ventana, recogida))):064x}",
-         SOURCE_URL, PARSER_VERSION),
+        " ('bdns', %s, %s, 100, 1, 0, %s, '{}', %s, 1, 0, %s, %s)",
+        (ENDPOINT_CONCESIONES, ventana, f"{recogida}T12:00:00Z",
+         f"{abs(hash((ventana, recogida))):064x}", SOURCE_URL, PARSER_VERSION),
     )
 
 
@@ -204,6 +205,12 @@ class TestSoloLee:
         with conexion_bd.cursor() as cur:
             cur.execute("SELECT to_regclass('v_retraso_publicacion') IS NULL")
             assert cur.fetchone()[0] is True
+
+    def test_exige_la_vista_de_ventanas_que_lee_la_suya(self):
+        # Revisión de P2: `v_retraso_publicacion` lee `v_ventanas_barridas`;
+        # un esquema sin ella tiene que fallar por nombre en `exigir_tablas`,
+        # no más tarde en el `SELECT`.
+        assert "v_ventanas_barridas" in retrasos.TABLAS_EXIGIDAS
 
     def test_no_aplica_migraciones_y_sale_con_cero(self, conn, monkeypatch):
         def _rota(*args, **kwargs):
