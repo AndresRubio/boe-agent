@@ -128,6 +128,6 @@ def _entonces_sin_conexion(contexto):
 @then("the output lists the 3 candidates and prints no dossier")
 def _entonces_candidatas(contexto):
     lineas = contexto["salida"].splitlines()
-    assert lineas[0].startswith('"zorzalera": 3 entidades coinciden')
+    assert lineas[0].startswith('"zorzalera": 3 claves coinciden')
     assert len([l for l in lineas if l.startswith("   nif:")]) == 3
     assert not any(l.startswith("## ") for l in lineas)

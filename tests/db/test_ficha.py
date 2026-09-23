@@ -1,7 +1,9 @@
 """Tests de `boe_agent.db.ficha`: la ficha de una entidad, leída en una sola
 instantánea. Criterios F1-C3 (los datos), C4, C5, C6, C7 (los datos) y C13
 del diseño (`docs/superpowers/specs/2026-09-23-unidad-f1-ficha-design.md`
-§2.3, §5).
+§2.3, §5). Criterios P3b-C8 (la mitad de la ficha), C9, C10, C11 y C12 (los
+datos) del diseño de P3b (`docs/superpowers/specs/2026-09-24-unidad-p3b-adjudicatarios-design.md`
+§2.3, §5) en `TestPorNombreEnLosDosLibros`.
 
 ## La población
 
@@ -152,6 +154,7 @@ class TestResolver:
         assert isinstance(r, ficha.Candidatas)
         assert r.total == 3 and len(r.filas) == 3
         assert {fila[0] for fila in r.filas} == {"nif:A08435356", "nif:B12345674", "nif:Q2866001G"}
+        assert all(len(fila) == 6 for fila in r.filas)
 
     def test_mas_de_veinte_se_cortan_y_la_cuenta_es_la_verdadera(self, conn):
         nifs = [f"B{n:07d}{'ABCDEFGHIJ'[n % 10]}" for n in range(1_000_000, 1_000_025)]
@@ -378,3 +381,79 @@ class TestLasCompanerasYElPeriodo:
             (fila for fila in con_ventana if fila[1] in ficha.FIGURAS_DE_PERIODO), key=repr
         )
         assert any(fila[1] not in ficha.FIGURAS_DE_PERIODO for fila in con_ventana)
+
+
+class TestPorNombreEnLosDosLibros:
+    def test_solo_contratos_se_encuentra_por_su_nombre(self, sembrada):
+        # P3b-C9. `SOLO BOE, S.A.U` sólo está en `contrato`. Mutación: el
+        # resolver sin `buscar_adjudicatarios` -> `Ninguna`.
+        assert ficha.resolver(sembrada, Texto("solo boe")) == ficha.Unica(f"nif:{NIF_SOLO_BOE}")
+
+    def test_el_mismo_nif_en_los_dos_libros_es_una_clave(self, sembrada):
+        # P3b-C10. `EMPRESA DE PRUEBA` casa con la entidad de `NIF_AMBOS` y con
+        # sus dos contratos (uno con el NIF en minúsculas). Mutación: no
+        # fundir por `clave` -> `Candidatas` con la misma clave dos veces.
+        assert ficha.resolver(sembrada, Texto("empresa de prueba")) == ficha.Unica(
+            f"nif:{NIF_AMBOS}"
+        )
+
+    def test_una_entidad_y_otro_adjudicatario_son_dos_candidatas(self, conn):
+        # P3b-C11. A sólo en concesiones, B sólo en contratos, los dos
+        # `ALCORNOQUE`. Mutaciones: elegir la primera -> `Unica`; ordenar por
+        # la suma de las cuentas -> B primero (3 adjudicaciones > 1 vez).
+        _sembrar_concesiones(conn, [
+            _concesion(0, nif_beneficiario=NIF_OTRA, id_persona=4001,
+                       beneficiario_raw=f"{NIF_OTRA} FUNDACION ALCORNOQUE"),
+        ])
+        _sembrar_contratos(conn, [
+            _contrato(10 + i, nif_adjudicatario=NIF_SOLO_BOE,
+                      adjudicatario_raw="ALCORNOQUE OBRAS, S.A.")
+            for i in range(3)
+        ])
+        entidades.proyectar_entidades(conn)
+        conn.commit()
+        r = ficha.resolver(conn, Texto("alcornoque"))
+        assert isinstance(r, ficha.Candidatas) and r.total == 2
+        assert r.filas == (
+            (f"nif:{NIF_OTRA}", f"{NIF_OTRA} FUNDACION ALCORNOQUE", 1, 1, None, None),
+            (f"nif:{NIF_SOLO_BOE}", "ALCORNOQUE OBRAS, S.A.", None, None, 1, 3),
+        )
+
+    def test_la_clave_en_los_dos_libros_lleva_las_dos_cuentas_por_separado(self, conn):
+        # P3b-C10/C11: la fila fundida no suma: guarda cada libro en su sitio.
+        _sembrar_concesiones(conn, [
+            _concesion(0, nif_beneficiario=NIF_AMBOS, id_persona=4101,
+                       beneficiario_raw=f"{NIF_AMBOS} ALCORNOQUE SA"),
+            _concesion(1, nif_beneficiario=NIF_OTRA, id_persona=4102,
+                       beneficiario_raw=f"{NIF_OTRA} ALCORNOQUE DOS"),
+        ])
+        _sembrar_contratos(conn, [
+            _contrato(20, nif_adjudicatario=NIF_AMBOS, adjudicatario_raw="ALCORNOQUE, S.A."),
+            _contrato(21, nif_adjudicatario=NIF_AMBOS, adjudicatario_raw="ALCORNOQUE, S.A."),
+        ])
+        entidades.proyectar_entidades(conn)
+        conn.commit()
+        r = ficha.resolver(conn, Texto("alcornoque"))
+        fundida = next(f for f in r.filas if f[0] == f"nif:{NIF_AMBOS}")
+        assert fundida[2:] == (1, 1, 1, 2)
+
+    def test_lo_enmascarado_no_es_candidata_pero_se_cuenta(self, conn):
+        # P3b-C12 (los datos). Mutación: contar como candidatas las filas sin
+        # ficha -> `Candidatas`; no contarlas -> `sin_ficha == 0`.
+        _sembrar_contratos(conn, [
+            _contrato(30, nif_adjudicatario="****0891*", adjudicatario_raw="Alcornoque Garcia"),
+            _contrato(31, nif_adjudicatario=None, adjudicatario_raw="Alcornoque Perez"),
+        ])
+        conn.commit()
+        assert ficha.resolver(conn, Texto("alcornoque")) == ficha.Ninguna(sin_ficha=2)
+
+        _sembrar_contratos(conn, [
+            _contrato(32, nif_adjudicatario=NIF_SOLO_BOE, adjudicatario_raw="ALCORNOQUE, S.A."),
+        ])
+        conn.commit()
+        assert ficha.resolver(conn, Texto("alcornoque")) == ficha.Unica(
+            f"nif:{NIF_SOLO_BOE}", sin_ficha=2
+        )
+
+    def test_un_nif_sigue_sin_consultar(self):
+        assert ficha.resolver(None, Nif(NIF_SOLO_BOE)) == ficha.Unica(f"nif:{NIF_SOLO_BOE}")

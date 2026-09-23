@@ -26,8 +26,14 @@ Invariantes:
   lanza ninguna consulta a `contrato` por ella.
 - Las compañeras y el periodo son filas de `v_cobertura` tal cual; esta
   ficha no define ninguna cifra de cobertura propia.
+- Un texto se busca en los dos libros (`buscar_entidades` y
+  `buscar_adjudicatarios`, P3b) y las coincidencias se funden por `clave`;
+  una coincidencia sin NIF completo nunca es candidata, pero se cuenta en
+  `sin_ficha`. Las cuentas de los dos libros van en columnas separadas y
+  nunca se suman, tampoco para ordenar.
 
 Spec: `docs/superpowers/specs/2026-09-23-unidad-f1-ficha-design.md` §2.3.
+Spec: `docs/superpowers/specs/2026-09-24-unidad-p3b-adjudicatarios-design.md` §2.3.
 """
 
 from __future__ import annotations
@@ -40,7 +46,7 @@ from decimal import Decimal
 import psycopg
 
 from boe_agent.db.entidades import FUENTE
-from boe_agent.db.lectura import CONSULTA_FUNCIONES_AUSENTES, leer, leer_varias
+from boe_agent.db.lectura import CONSULTA_FUNCIONES_AUSENTES, leer, leer_varias, nombrar_ausentes
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.dominio.entrada_ficha import Nif, Texto
 
@@ -51,7 +57,7 @@ TABLAS_EXIGIDAS = ("entidad", "entidad_nombre", "concesion", "contrato", "v_cobe
 #: `exigir_tablas` sólo mira relaciones: una base migrada hasta `0017`
 #: tiene todas las tablas y no la función, y sin esto el primer `SELECT`
 #: fallaría con `UndefinedFunction` en vez de decir qué falta.
-FUNCIONES_EXIGIDAS = ("buscar_entidades(text)",)
+FUNCIONES_EXIGIDAS = ("buscar_entidades(text)", "buscar_adjudicatarios(text)")
 
 MAXIMO_CANDIDATAS = 20
 
@@ -61,23 +67,32 @@ FIGURAS_DE_PERIODO = ("ventanas del mes barridas", "completitud del sumario")
 
 @dataclass(frozen=True)
 class Unica:
-    """Lo pedido es una sola entidad: su `clave` (`nif:X` o `idp:N`)."""
+    """Lo pedido es una sola clave (`nif:X` o `idp:N`). `sin_ficha` cuenta
+    los contratos que también casaron sin NIF completo (P3b)."""
 
     clave: str
+    sin_ficha: int = 0
 
 
 @dataclass(frozen=True)
 class Candidatas:
-    """Lo pedido coincide con varias: las primeras `MAXIMO_CANDIDATAS` filas
-    de `buscar_entidades` y `total`, la cuenta verdadera."""
+    """Lo pedido coincide con varias claves: las primeras
+    `MAXIMO_CANDIDATAS` y `total`, la cuenta verdadera. Cada fila es
+    `(clave, nombre, grafias_concesiones, veces_concesiones,
+    grafias_contratos, adjudicaciones)`, con `None` en el par del libro en
+    el que no casó."""
 
     filas: tuple[tuple, ...]
     total: int
+    sin_ficha: int = 0
 
 
 @dataclass(frozen=True)
 class Ninguna:
-    """Lo pedido no coincide con ninguna entidad."""
+    """Lo pedido no coincide con ninguna clave; `sin_ficha` cuenta los
+    contratos que casaron sin NIF completo."""
+
+    sin_ficha: int = 0
 
 
 @dataclass(frozen=True)
@@ -226,14 +241,44 @@ _CONSULTAS_DE_CONTRATOS = {
 }
 
 
+def _fundir(
+    en_concesiones: Sequence[tuple], en_contratos: Sequence[tuple]
+) -> tuple[list[tuple], int]:
+    """Funde por `clave` las filas de `buscar_entidades` (`clave, nombre,
+    grafías, veces`) y las de `buscar_adjudicatarios` (sus ocho columnas) y
+    devuelve `(candidatas ordenadas, sin_ficha)`. No toca la base.
+
+    Por qué el orden es lexicográfico y no una suma: concesiones primero
+    (`veces` descendente), después contratos (`adjudicaciones`
+    descendente), después la clave. Sumar las dos cuentas para ordenar
+    sería sumar los dos libros."""
+    por_clave: dict[str, list] = {}
+    for clave, nombre, grafias, veces in en_concesiones:
+        por_clave[clave] = [clave, nombre, grafias, veces, None, None]
+    sin_ficha = 0
+    for clave, _nif, nombre, grafias, adjudicaciones, con_ficha, _doc, _lote in en_contratos:
+        if not con_ficha:
+            sin_ficha += 1
+            continue
+        fila = por_clave.setdefault(clave, [clave, nombre, None, None, None, None])
+        fila[4], fila[5] = grafias, adjudicaciones
+
+    def orden(f: list) -> tuple:
+        return (f[3] is None, -(f[3] or 0), f[5] is None, -(f[5] or 0), f[0])
+
+    return [tuple(f) for f in sorted(por_clave.values(), key=orden)], sin_ficha
+
+
 def resolver(conn: psycopg.Connection, entrada: Nif | Texto) -> Unica | Candidatas | Ninguna:
     """De lo que se pidió a una clave, a una lista de candidatas o a nada.
     Un `Nif` se resuelve sin consultar (una clave `nif:` que sólo tenga
     contratos no tiene fila en `entidad` y aun así tiene ficha); un `Texto`
-    pasa por `buscar_entidades`. Lanza `EsquemaIncompleto` si falta una
-    tabla o la función. No sale a la red.
+    pasa por `buscar_entidades` y `buscar_adjudicatarios` en una sola
+    instantánea (`leer_varias`) y se funde por clave (`_fundir`). Lanza
+    `EsquemaIncompleto` si falta una tabla o la función. No sale a la red.
 
-    Transacción: la de `leer`, deshecha tras cada lectura.
+    Transacción: la de `leer` para comprobar las funciones y la de
+    `leer_varias` para las dos búsquedas, deshechas las dos.
 
     Por qué nunca elige: con varias coincidencias, quedarse con la primera
     sería publicar la ficha de alguien que el usuario no pidió."""
@@ -246,22 +291,25 @@ def resolver(conn: psycopg.Connection, entrada: Nif | Texto) -> Unica | Candidat
         parametros=(list(FUNCIONES_EXIGIDAS),),
     )
     if ausentes:
-        nombres = ", ".join(fila[0] for fila in ausentes)
-        raise EsquemaIncompleto(f"faltan las funciones de búsqueda: {nombres} (migración 0018)")
-    filas = leer(
+        raise EsquemaIncompleto(f"faltan las funciones de búsqueda: {nombrar_ausentes(ausentes)}")
+    filas = leer_varias(
         conn,
         tablas=TABLAS_EXIGIDAS,
-        consulta=(
-            "SELECT clave, nombre_preferido, grafias_coincidentes, veces_coincidentes"
-            " FROM buscar_entidades(%s) ORDER BY veces_coincidentes DESC, clave"
-        ),
-        parametros=(entrada.valor,),
+        consultas={
+            "concesiones": (
+                "SELECT clave, nombre_preferido, grafias_coincidentes, veces_coincidentes"
+                " FROM buscar_entidades(%s)",
+                (entrada.valor,),
+            ),
+            "contratos": ("SELECT * FROM buscar_adjudicatarios(%s)", (entrada.valor,)),
+        },
     )
-    if not filas:
-        return Ninguna()
-    if len(filas) == 1:
-        return Unica(filas[0][0])
-    return Candidatas(tuple(filas[:MAXIMO_CANDIDATAS]), len(filas))
+    candidatas, sin_ficha = _fundir(filas["concesiones"], filas["contratos"])
+    if not candidatas:
+        return Ninguna(sin_ficha)
+    if len(candidatas) == 1:
+        return Unica(candidatas[0][0], sin_ficha)
+    return Candidatas(tuple(candidatas[:MAXIMO_CANDIDATAS]), len(candidatas), sin_ficha)
 
 
 def leer_ficha(

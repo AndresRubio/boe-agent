@@ -3,6 +3,8 @@
 Criterios F1-C3 (lo impreso), C7, C9, C10 y C11 del diseño
 (`docs/superpowers/specs/2026-09-23-unidad-f1-ficha-design.md` §2.4, §5).
 La población es la de `tests/db/test_ficha.py`, sembrada con su fixture.
+Criterios P3b-C8, C9, C11 y C12 (lo impreso) del diseño de P3b en
+`TestPorNombre` y `TestEsquemaIncompleto`.
 """
 
 import shutil
@@ -15,9 +17,17 @@ from boe_agent.db import entidades
 from boe_agent.db.entidades import Cuota
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 # `conn` y `sembrada` son fixtures: importarlas las registra en este módulo.
-from tests.db.test_ficha import NIF_AMBOS, NIF_SOLO_BOE, _concesion, conn, sembrada  # noqa: F401
+from tests.db.test_ficha import (  # noqa: F401
+    NIF_AMBOS,
+    NIF_SOLO_BOE,
+    _concesion,
+    _contrato,
+    conn,
+    sembrada,
+)
 from tests.db.test_vistas import (
     _sembrar_concesiones,
+    _sembrar_contratos,
     _sembrar_observacion_boe,
     _sembrar_ventana_barrida,
 )
@@ -82,6 +92,27 @@ class TestEsquemaIncompleto:
         assert conexion_bd.execute(
             "SELECT to_regprocedure('buscar_entidades(text)') IS NULL"
         ).fetchone() == (True,)
+
+    def test_sin_0024_un_texto_sale_con_2_y_un_nif_sale_con_0(
+        self, conexion_bd, monkeypatch, capsys, tmp_path
+    ):
+        # P3b-C8, la mitad de la ficha. Mutación: dejar la función fuera de
+        # `FUNCIONES_EXIGIDAS` -> `UndefinedFunction` en vez de salida 2.
+        hasta_0023 = tmp_path / "migraciones"
+        hasta_0023.mkdir()
+        for fichero in Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"):
+            if fichero.name[:4] < "0024":
+                shutil.copy(fichero, hasta_0023 / fichero.name)
+        aplicar(conexion_bd, hasta_0023)
+        _sembrar_contratos(conexion_bd, [_contrato(40, nif_adjudicatario=NIF_SOLO_BOE)])
+        conexion_bd.commit()
+
+        codigo, _, error = _ejecutar(monkeypatch, capsys, conexion_bd, "suministros")
+        assert codigo == 2
+        assert "buscar_adjudicatarios(text) (migración 0024)" in error
+
+        codigo, salida, _ = _ejecutar(monkeypatch, capsys, conexion_bd, NIF_SOLO_BOE)
+        assert codigo == 0 and salida[0] == f"# nif:{NIF_SOLO_BOE}  (sin fila en entidad)"
 
 
 class TestLaFicha:
@@ -168,7 +199,7 @@ class TestCandidatas:
     def test_ninguna_sale_con_1_y_dice_por_que(self, sembrada, monkeypatch, capsys):
         codigo, salida, _ = _ejecutar(monkeypatch, capsys, sembrada, "zorzalera")
         assert codigo == 1
-        assert salida == ['"zorzalera": ninguna entidad coincide', comando.NOTA_SIN_COINCIDENCIAS]
+        assert salida == ['"zorzalera": ninguna entidad ni adjudicatario coincide']
 
     def test_varias_sale_con_1_con_veinte_y_la_cuenta(self, conn, monkeypatch, capsys):
         nifs = [f"B{n:07d}{'ABCDEFGHIJ'[n % 10]}" for n in range(1_000_000, 1_000_025)]
@@ -184,7 +215,7 @@ class TestCandidatas:
         conn.commit()
         codigo, salida, _ = _ejecutar(monkeypatch, capsys, conn, "zorzalera")
         assert codigo == 1
-        assert salida[0] == '"zorzalera": 25 entidades coinciden; la ficha necesita una.'
+        assert salida[0] == '"zorzalera": 25 claves coinciden; la ficha necesita una.'
         assert len([l for l in salida if l.startswith("   nif:")]) == 20
         assert "   … y 5 más" in salida
 
@@ -210,3 +241,66 @@ class TestElTope:
         inicio = salida.index("   por convocatoria (25 filas)")
         fin = salida.index("   … y 5 filas más")
         assert fin - inicio - 2 == comando.MAXIMO_FILAS == 20
+
+
+class TestPorNombre:
+    def test_solo_contratos_por_nombre_imprime_su_ficha(self, sembrada, monkeypatch, capsys):
+        # P3b-C9.
+        codigo, salida, _ = _ejecutar(monkeypatch, capsys, sembrada, "solo boe")
+        assert codigo == 0
+        assert salida[0] == f"# nif:{NIF_SOLO_BOE}  (sin fila en entidad)"
+        assert "## contratos: nif_adjudicatario = " + NIF_SOLO_BOE in "\n".join(salida)
+
+    def test_las_candidatas_dicen_cada_libro_por_separado(self, conn, monkeypatch, capsys):
+        # P3b-C11, lo impreso. Mutación: ordenar por la suma -> el contrato
+        # primero; una línea con "4" (1 + 3) sería la suma.
+        _sembrar_concesiones(conn, [
+            _concesion(0, nif_beneficiario="B12345674", id_persona=4201,
+                       beneficiario_raw="B12345674 FUNDACION ALCORNOQUE"),
+        ])
+        _sembrar_contratos(conn, [
+            _contrato(50 + i, nif_adjudicatario=NIF_SOLO_BOE,
+                      adjudicatario_raw="ALCORNOQUE OBRAS, S.A.")
+            for i in range(3)
+        ])
+        entidades.proyectar_entidades(conn)
+        conn.commit()
+        codigo, salida, _ = _ejecutar(monkeypatch, capsys, conn, "alcornoque")
+        assert codigo == 1
+        assert salida == [
+            '"alcornoque": 2 claves coinciden; la ficha necesita una.',
+            "   nif:B12345674 · B12345674 FUNDACION ALCORNOQUE"
+            " · concesiones 1 grafías, 1 veces",
+            f"   nif:{NIF_SOLO_BOE} · ALCORNOQUE OBRAS, S.A. · contratos 1 grafías, 3 adjudicaciones",
+            "repite con el NIF: python -m boe_agent.comandos.ficha <NIF>",
+        ]
+
+    def test_solo_enmascarado_sale_con_1_y_lo_dice(self, conn, monkeypatch, capsys):
+        # P3b-C12. Mutación: no imprimir la línea -> falta.
+        _sembrar_contratos(conn, [
+            _contrato(60, nif_adjudicatario="****0891*", adjudicatario_raw="Alcornoque Garcia"),
+        ])
+        conn.commit()
+        codigo, salida, _ = _ejecutar(monkeypatch, capsys, conn, "alcornoque")
+        assert codigo == 1
+        assert salida == [
+            '"alcornoque": ninguna entidad ni adjudicatario coincide',
+            comando.linea_sin_ficha("alcornoque", 1),
+        ]
+        assert salida[1] == (
+            "además casan 1 adjudicaciones del BOE con NIF enmascarado o ausente;"
+            ' sin ficha (python -m boe_agent.comandos.buscar "alcornoque")'
+        )
+
+    def test_una_ficha_con_un_enmascarado_de_mas_lo_dice_tras_la_cabecera(
+        self, sembrada, monkeypatch, capsys
+    ):
+        # P3b-C12. Mutación: imprimir la línea tras el AVISO -> no es la segunda.
+        _sembrar_contratos(sembrada, [
+            _contrato(61, nif_adjudicatario="****0891*", adjudicatario_raw="Solo Boe Garcia"),
+        ])
+        sembrada.commit()
+        codigo, salida, _ = _ejecutar(monkeypatch, capsys, sembrada, "solo boe")
+        assert codigo == 0
+        assert salida[0] == f"# nif:{NIF_SOLO_BOE}  (sin fila en entidad)"
+        assert salida[1] == comando.linea_sin_ficha("solo boe", 1)

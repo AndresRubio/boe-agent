@@ -5,13 +5,16 @@ Imprime la ficha de UNA entidad: cabecera y grafías, el bloque de
 concesiones, el bloque de contratos, las filas de `v_cobertura` de los dos
 libros con los periodos barridos, y el aviso. **No aplica ninguna migración,
 no escribe nada y no sale a la red.** Los dos bloques no se suman en
-ninguna línea.
+ninguna línea. Un texto se busca por su nombre en los dos libros (P3b):
+concesiones y contratos del BOE; lo enmascarado o sin NIF nunca tiene
+ficha, sólo se cuenta y se dice en una línea, `linea_sin_ficha`.
 
 Salidas: 0 ficha impresa; 1 ninguna coincidencia, varias, o un NIF sin
 filas en ningún libro; 2 sin argumento, entrada con `*`, o esquema
 incompleto. Las dos primeras de 2 salen sin conectar.
 
 Spec: `docs/superpowers/specs/2026-09-23-unidad-f1-ficha-design.md` §2.4.
+Spec: `docs/superpowers/specs/2026-09-24-unidad-p3b-adjudicatarios-design.md` §2.4.
 """
 
 import sys
@@ -29,16 +32,21 @@ MENSAJE_ENMASCARADO = (
     " y la búsqueda no usa comodines; no se hace ficha"
 )
 
-NOTA_SIN_COINCIDENCIAS = (
-    "sólo se buscan por nombre beneficiarios de concesiones;"
-    " un adjudicatario del BOE se encuentra por NIF"
-)
-
 AVISO = (
     "AVISO: concesiones y contratos son dos libros y aquí no se suman nunca.\n"
     "Las cifras cubren sólo los periodos de arriba: fuera de ellos no hay\n"
     '"cero", hay "no mirado".'
 )
+
+
+def linea_sin_ficha(texto: str, n: int) -> str:
+    """La línea que dice cuántos contratos casaron sin NIF completo: no
+    tienen ficha, y sin esta línea una ficha abierta por nombre se leería
+    como si el nombre sólo hubiera casado con ella."""
+    return (
+        f"además casan {n} adjudicaciones del BOE con NIF enmascarado o ausente;"
+        f' sin ficha (python -m boe_agent.comandos.buscar "{texto}")'
+    )
 
 MAXIMO_FILAS = 20
 
@@ -96,9 +104,11 @@ def _cobertura(f: ficha.Ficha) -> None:
     cobertura.informar(f.companeras)
 
 
-def informar(f: ficha.Ficha) -> None:
+def informar(f: ficha.Ficha, *, aviso_sin_ficha: str | None = None) -> None:
     """Imprime la ficha en el orden fijo del diseño §2.4. No devuelve nada,
     no toca la base y no sale a la red.
+
+    Si llega `aviso_sin_ficha`, va justo después de la cabecera (P3b §2.4).
 
     Por qué no hay línea de total: los dos libros no se suman, y una línea
     que los juntara sería la única forma de que la ficha lo hiciera."""
@@ -107,6 +117,8 @@ def informar(f: ficha.Ficha) -> None:
         print(f"# {cab.clave}  (sin fila en entidad)")
     else:
         print(f"# {cab.clave}  {cab.nombre_preferido}  · tipo {cab.tipo_entidad}")
+    if aviso_sin_ficha is not None:
+        print(aviso_sin_ficha)
     _grafias("grafías de concesiones", f.grafias_concesiones)
     _grafias("grafías del BOE", f.grafias_boe)
 
@@ -143,10 +155,20 @@ def informar(f: ficha.Ficha) -> None:
     print(AVISO)
 
 
+def _candidata(fila: tuple) -> str:
+    clave, nombre, grafias_c, veces_c, grafias_k, adjudicaciones = fila
+    partes = [clave, _valor(nombre)]
+    if veces_c is not None:
+        partes.append(f"concesiones {grafias_c} grafías, {veces_c} veces")
+    if adjudicaciones is not None:
+        partes.append(f"contratos {grafias_k} grafías, {adjudicaciones} adjudicaciones")
+    return "   " + " · ".join(partes)
+
+
 def _candidatas(texto: str, r: ficha.Candidatas) -> None:
-    print(f'"{texto}": {r.total} entidades coinciden; la ficha necesita una.')
-    for clave, nombre, grafias, veces in r.filas:
-        print(f"   {clave} · {nombre} · {grafias} grafías, {veces} veces")
+    print(f'"{texto}": {r.total} claves coinciden; la ficha necesita una.')
+    for fila in r.filas:
+        print(_candidata(fila))
     if r.total > len(r.filas):
         print(f"   … y {r.total - len(r.filas)} más")
     print("repite con el NIF: python -m boe_agent.comandos.ficha <NIF>")
@@ -185,18 +207,28 @@ def _main() -> None:
     finally:
         conn.close()
 
+    buscado = texto.strip()
+    sin_ficha = None
+    if resolucion.sin_ficha:
+        sin_ficha = linea_sin_ficha(buscado, resolucion.sin_ficha)
+
     if isinstance(resolucion, ficha.Ninguna):
-        print(f'"{texto.strip()}": ninguna entidad coincide')
-        print(NOTA_SIN_COINCIDENCIAS)
+        print(f'"{buscado}": ninguna entidad ni adjudicatario coincide')
+        if sin_ficha:
+            print(sin_ficha)
         raise SystemExit(1)
     if isinstance(resolucion, ficha.Candidatas):
-        _candidatas(texto.strip(), resolucion)
+        _candidatas(buscado, resolucion)
+        if sin_ficha:
+            print(sin_ficha)
         raise SystemExit(1)
     if leida.vacia:
         print(f"ningún libro tiene filas para {leida.cabecera.clave}")
+        if sin_ficha:
+            print(sin_ficha)
         _cobertura(leida)
         raise SystemExit(1)
-    informar(leida)
+    informar(leida, aviso_sin_ficha=sin_ficha)
 
 
 if __name__ == "__main__":
