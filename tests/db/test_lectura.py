@@ -152,3 +152,24 @@ class TestLoQueRechaza:
         with pytest.raises(EsquemaIncompleto):
             leer_varias(conn, tablas=("no_existe",), consultas={"uno": ("SELECT 1", None)})
         assert conn.info.transaction_status == TransactionStatus.IDLE
+
+
+class TestNombrarAusentes:
+    def test_cada_funcion_con_su_migracion_en_el_orden_recibido(self):
+        from boe_agent.db.lectura import nombrar_ausentes
+
+        assert nombrar_ausentes([("buscar_adjudicatarios(text)",), ("buscar_entidades(text)",)]) == (
+            "buscar_adjudicatarios(text) (migración 0024),"
+            " buscar_entidades(text) (migración 0018)"
+        )
+
+    def test_las_cinco_funciones_de_busqueda_tienen_migracion(self):
+        from boe_agent.db.lectura import MIGRACION_DE_FUNCION
+
+        assert MIGRACION_DE_FUNCION == {
+            "buscar_entidades(text)": "0018",
+            "buscar_convocantes(text)": "0018",
+            "buscar_organos(text)": "0018",
+            "buscar_convocatorias(text)": "0018",
+            "buscar_adjudicatarios(text)": "0024",
+        }

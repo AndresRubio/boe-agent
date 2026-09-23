@@ -44,6 +44,28 @@ CONSULTA_FUNCIONES_AUSENTES = (
     " WHERE to_regprocedure(f) IS NULL ORDER BY orden"
 )
 
+#: De qué migración sale cada función de búsqueda, para que el mensaje de
+#: un esquema a medias diga qué falta aplicar y no sólo qué falta. Una sola
+#: definición para `comandos/buscar.py` y `db/ficha.py`, como la consulta
+#: de arriba.
+MIGRACION_DE_FUNCION = {
+    "buscar_entidades(text)": "0018",
+    "buscar_convocantes(text)": "0018",
+    "buscar_organos(text)": "0018",
+    "buscar_convocatorias(text)": "0018",
+    "buscar_adjudicatarios(text)": "0024",
+}
+
+
+def nombrar_ausentes(filas: Sequence[tuple]) -> str:
+    """Las filas de `CONSULTA_FUNCIONES_AUSENTES`, en su orden, como
+    `"<función> (migración NNNN)"` separadas por comas. No toca la base.
+
+    Por qué la migración va con cada función: desde `0024` una base puede
+    tener unas funciones de búsqueda y no otras, y "migración 0018" dicho
+    de todas a la vez mandaría a aplicar lo que ya está."""
+    return ", ".join(f"{fila[0]} (migración {MIGRACION_DE_FUNCION[fila[0]]})" for fila in filas)
+
 
 def leer(
     conn: psycopg.Connection,

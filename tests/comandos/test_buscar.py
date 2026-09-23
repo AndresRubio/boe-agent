@@ -5,7 +5,7 @@ Criterio P3-C6 del diseño
 Dos frentes, uno por clase. `TestSoloLee` fija la disciplina de sólo
 lectura -- ninguna migración, nada creado sobre una base sin `0018`, salida
 2 nombrando la función que falta, salida 2 sin argumento, ninguna red.
-`TestElInforme` fija el formato: la línea de resumen con las cuatro
+`TestElInforme` fija el formato: la línea de resumen con las cinco
 cuentas, como mucho 20 filas por corpus, `(ninguna)` para el vacío, cada
 fila con su forma y ni un solo porcentaje.
 
@@ -22,6 +22,9 @@ fila con su forma y ni un solo porcentaje.
 - **Un convocante, un órgano y una convocatoria** con los ayudantes de
   `tests/db/test_vistas.py`, para las formas de fila de los otros tres
   corpus.
+- **Adjudicatarios del BOE**: filas de `contrato` con `_sembrar_contratos`,
+  por INSERT directo; ninguna se proyecta, porque `buscar_adjudicatarios`
+  lee `contrato` tal cual.
 
 Toda siembra se CONFIRMA antes de llamar a `_main`: el comando hace cinco
 lecturas y `leer` deshace la transacción al salir de cada una, así que una
@@ -46,7 +49,7 @@ from tests.db.test_vistas import _sembrar_concesiones, _sembrar_contratos
 
 pytestmark = pytest.mark.db
 
-CORPUS = ("entidades", "convocantes", "órganos", "convocatorias")
+CORPUS = ("entidades", "convocantes", "órganos", "convocatorias", "adjudicatarios")
 #: El tope de filas por corpus del diseño §2.4, escrito aquí y no leído de
 #: `buscar.MAXIMO_FILAS`: si la constante cambiara, el test lo diría.
 MAXIMO_FILAS_ESPERADO = 20
@@ -56,6 +59,7 @@ FUNCION = {
     "convocantes": "buscar_convocantes",
     "órganos": "buscar_organos",
     "convocatorias": "buscar_convocatorias",
+    "adjudicatarios": "buscar_adjudicatarios",
 }
 
 
@@ -161,9 +165,10 @@ class TestElInforme:
         # La fixtura no siembra convocantes ni órganos (no se proyectan).
         assert _cuenta(cruz_roja, "convocantes", "CREU ROJA") == 0
         assert _cuenta(cruz_roja, "órganos", "CREU ROJA") == 0
+        assert _cuenta(cruz_roja, "adjudicatarios", "CREU ROJA") == 0
         assert lineas[0] == (
             f'"CREU ROJA": 1 entidades · 0 convocantes · 0 órganos'
-            f" · {convocatorias} convocatorias"
+            f" · {convocatorias} convocatorias · 0 adjudicatarios"
         )
         # Y la cuenta del resumen es la verdadera aunque se impriman veinte.
         assert len(_seccion(lineas, "convocatorias")) == 1 + MAXIMO_FILAS_ESPERADO
@@ -213,7 +218,7 @@ class TestElInforme:
             assert _seccion(lineas, corpus) == [f"{corpus}: (ninguna)"]
         assert [l for l in lineas if not l.startswith("  ")] == [
             lineas[0], "entidades:", "convocantes: (ninguna)",
-            "órganos: (ninguna)", "convocatorias:",
+            "órganos: (ninguna)", "convocatorias:", "adjudicatarios: (ninguna)",
         ]
 
     def test_las_filas_de_convocantes_organos_y_convocatorias(
@@ -251,7 +256,8 @@ class TestElInforme:
             "convocatorias:", "  77  AYUDAS AL ALCORNOQUE  (2)"
         ]
         assert lineas[0] == (
-            '"alcornoque": 0 entidades · 1 convocantes · 1 órganos · 1 convocatorias'
+            '"alcornoque": 0 entidades · 1 convocantes · 1 órganos'
+            ' · 1 convocatorias · 0 adjudicatarios'
         )
 
     def test_ningun_porcentaje_en_la_salida(self, cruz_roja, monkeypatch, capsys):
@@ -260,6 +266,48 @@ class TestElInforme:
         salida = "\n".join(lineas)
         assert re.search(r"\d+ entidades", salida)
         assert "%" not in salida
+
+    def test_las_tres_formas_de_fila_de_adjudicatarios(self, conn, monkeypatch, capsys):
+        # P3b-C7. Sintético: un NIF completo con dos grafías, un enmascarado
+        # con lote y uno sin NIF; los tres dicen `ALCORNOCAL`.
+        _sembrar_contratos(conn, [
+            {"documento_id": "BOE-B-2025-94000", "fila_hash": f"{94_000:064x}",
+             "adjudicatario_raw": "ALCORNOCAL, S.L.", "nif_adjudicatario": "B84840685"},
+            {"documento_id": "BOE-B-2025-94001", "fila_hash": f"{94_001:064x}",
+             "adjudicatario_raw": "Alcornocal SL", "nif_adjudicatario": "b84840685"},
+            {"documento_id": "BOE-B-2025-94002", "fila_hash": f"{94_002:064x}",
+             "adjudicatario_raw": "Alcornocal Garcia", "nif_adjudicatario": "****0891*",
+             "lote": "2"},
+            {"documento_id": "BOE-B-2025-94003", "fila_hash": f"{94_003:064x}",
+             "adjudicatario_raw": "Alcornocal Perez", "nif_adjudicatario": None},
+        ])
+        conn.commit()
+
+        lineas = _ejecutar(monkeypatch, capsys, "alcornocal")
+
+        assert lineas[0].endswith(" · 3 adjudicatarios")
+        assert _seccion(lineas, "adjudicatarios") == [
+            "adjudicatarios:",
+            "  nif:B84840685  ALCORNOCAL, S.L.  (2/2)",
+            "  —  Alcornocal Garcia  ****0891*  BOE-B-2025-94002 lote 2  sin ficha: NIF enmascarado",
+            "  —  Alcornocal Perez  BOE-B-2025-94003  sin ficha: sin NIF",
+        ]
+
+    def test_veinticinco_enmascarados_imprimen_veinte_y_cuentan_veinticinco(
+        self, conn, monkeypatch, capsys
+    ):
+        # P3b-C7, el tope. Mutación: contar después de cortar -> "20 adjudicatarios".
+        _sembrar_contratos(conn, [
+            {"documento_id": f"BOE-B-2025-{95_000 + i}", "fila_hash": f"{95_000 + i:064x}",
+             "adjudicatario_raw": "Alcornocal Garcia", "nif_adjudicatario": "****0891*"}
+            for i in range(25)
+        ])
+        conn.commit()
+
+        lineas = _ejecutar(monkeypatch, capsys, "alcornocal")
+
+        assert lineas[0].endswith(" · 25 adjudicatarios")
+        assert len(_seccion(lineas, "adjudicatarios")) == 1 + MAXIMO_FILAS_ESPERADO
 
 
 class TestSoloLee:
@@ -307,6 +355,32 @@ class TestSoloLee:
             conexion_bd,
             "SELECT to_regprocedure('buscar_entidades(text)') IS NULL"
             "   AND to_regprocedure('normalizar_busqueda(text)') IS NULL",
+        )[0] is True
+
+    def test_sobre_una_base_sin_0024_sale_con_2_y_nombra_0024(
+        self, conexion_bd, monkeypatch, tmp_path, capsys
+    ):
+        # P3b-C8, la mitad de `buscar`. Mutación: dejar la función fuera de
+        # `FUNCIONES_EXIGIDAS` -> `UndefinedFunction` en vez de salida 2.
+        hasta_0023 = tmp_path / "migraciones"
+        hasta_0023.mkdir()
+        for fichero in Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"):
+            if fichero.name[:4] < "0024":
+                shutil.copy(fichero, hasta_0023 / fichero.name)
+        aplicar(conexion_bd, hasta_0023)
+        conexion_bd.commit()
+        monkeypatch.setattr(buscar, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd))
+        monkeypatch.setattr("sys.argv", ["buscar", "CREU ROJA"])
+
+        with pytest.raises(SystemExit) as info:
+            buscar._main()
+
+        assert info.value.code == 2
+        error = capsys.readouterr().err
+        assert "buscar_adjudicatarios(text) (migración 0024)" in error
+        assert "buscar_entidades" not in error
+        assert _uno(
+            conexion_bd, "SELECT to_regprocedure('buscar_adjudicatarios(text)') IS NULL"
         )[0] is True
 
     def test_no_aplica_migraciones_y_sale_con_cero(self, conn, monkeypatch, capsys):

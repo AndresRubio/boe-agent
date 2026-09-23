@@ -109,6 +109,7 @@ FUNCIONES = (
     ("convocantes", "buscar_convocantes"),
     ("órganos", "buscar_organos"),
     ("convocatorias", "buscar_convocatorias"),
+    ("adjudicatarios", "buscar_adjudicatarios"),
 )
 
 
@@ -334,9 +335,11 @@ def _entonces_resumen(contexto):
     with contexto["conn"].cursor() as cur:
         cur.execute("SELECT count(*) FROM buscar_convocatorias(%s)", (CONSULTA_INFORME,))
         (convocatorias,) = cur.fetchone()
+        cur.execute("SELECT count(*) FROM buscar_adjudicatarios(%s)", (CONSULTA_INFORME,))
+        (adjudicatarios,) = cur.fetchone()
     assert contexto["lineas"][0] == (
         f'"{CONSULTA_INFORME}": 1 entidades · 0 convocantes · 0 órganos'
-        f" · {convocatorias} convocatorias"
+        f" · {convocatorias} convocatorias · {adjudicatarios} adjudicatarios"
     ), contexto["lineas"][:2]
 
 

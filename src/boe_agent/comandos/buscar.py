@@ -1,4 +1,4 @@
-"""Punto de entrada de sólo lectura que busca un texto en los cuatro corpus de P3.
+"""Punto de entrada de sólo lectura que busca un texto en los cinco corpus de P3 y P3b.
 
 Capa `comandos/`: abre la conexión y la cierra. **No aplica ninguna
 migración** -- el quinto modo de sólo lectura del proyecto, junto a
@@ -12,28 +12,30 @@ con espacios, así que las comillas son opcionales.
 
 Invariantes:
 - La primera línea es siempre el resumen
-  `"<texto>": N entidades · N convocantes · N órganos · N convocatorias`,
+  `"<texto>": N entidades · N convocantes · N órganos · N convocatorias · N adjudicatarios`,
   con la cuenta VERDADERA de cada corpus; debajo, como mucho
   `MAXIMO_FILAS` filas por corpus, y un corpus sin filas sale como su
   cabecera con `(ninguna)`.
-- Lo que casa lo deciden las cuatro funciones `buscar_*` de `0018` y su
-  normalizador; aquí no se normaliza, no se ordena y no se filtra nada.
+- Lo que casa lo deciden las cinco funciones `buscar_*` (cuatro de `0018`,
+  una de `0024`) y su normalizador; aquí no se normaliza, no se ordena y no
+  se filtra nada.
 - Ningún porcentaje: se cuentan filas y no se divide nada.
 - Sale con 0, **salvo sin texto que buscar o con el esquema a medias (sale
   con 2)**, nombrando lo que falta: una tabla o una de las funciones.
 
-Spec: `docs/superpowers/specs/2026-09-23-unidad-p3-busqueda-design.md` §2.4.
+Spec: `docs/superpowers/specs/2026-09-23-unidad-p3-busqueda-design.md` §2.4;
+P3b: `docs/superpowers/specs/2026-09-24-unidad-p3b-adjudicatarios-design.md` §2.2.
 """
 
 import sys
 
 from boe_agent.db.conexion import conectar
-from boe_agent.db.lectura import CONSULTA_FUNCIONES_AUSENTES, leer
+from boe_agent.db.lectura import CONSULTA_FUNCIONES_AUSENTES, leer, nombrar_ausentes
 from boe_agent.db.migraciones import EsquemaIncompleto
 
-#: Las tablas que leen las cuatro funciones -- el grano es la tabla, por el
-#: mismo motivo que `comandos/cobertura.py` da. `contrato` no está: sólo lo
-#: indexa `0018`, ninguna `buscar_*` lo lee.
+#: Las tablas que leen las cinco funciones -- el grano es la tabla, por el
+#: mismo motivo que `comandos/cobertura.py` da. `contrato` la lee
+#: `buscar_adjudicatarios` (`0024`).
 TABLAS_EXIGIDAS = (
     "entidad",
     "entidad_nombre",
@@ -42,17 +44,20 @@ TABLAS_EXIGIDAS = (
     "organo",
     "organo_grafia",
     "concesion",
+    "contrato",
 )
 
-#: Las funciones de `0018`, en el orden del informe. `exigir_tablas` sólo
-#: mira relaciones (`to_regclass`), y una base migrada hasta `0017` tiene
-#: todas las tablas y ninguna función: sin esta comprobación el primer
-#: `SELECT` fallaría con `UndefinedFunction` en vez de decir qué falta.
+#: Las funciones de `0018` y `0024`, en el orden del informe. `exigir_tablas`
+#: sólo mira relaciones (`to_regclass`), y una base migrada hasta `0017`
+#: tiene todas las tablas y ninguna función: sin esta comprobación el
+#: primer `SELECT` fallaría con `UndefinedFunction` en vez de decir qué
+#: falta.
 FUNCIONES_EXIGIDAS = (
     "buscar_entidades(text)",
     "buscar_convocantes(text)",
     "buscar_organos(text)",
     "buscar_convocatorias(text)",
+    "buscar_adjudicatarios(text)",
 )
 
 #: `(cabecera, consulta)` por corpus, en el orden del resumen.
@@ -61,6 +66,7 @@ CORPUS = (
     ("convocantes", "SELECT * FROM buscar_convocantes(%s)"),
     ("órganos", "SELECT * FROM buscar_organos(%s)"),
     ("convocatorias", "SELECT * FROM buscar_convocatorias(%s)"),
+    ("adjudicatarios", "SELECT * FROM buscar_adjudicatarios(%s)"),
 )
 
 MAXIMO_FILAS = 20
@@ -89,11 +95,26 @@ def _fila_convocatoria(fila) -> str:
     return f"  {id_convocatoria}  {convocatoria}  ({concesiones})"
 
 
+def _fila_adjudicatario(fila) -> str:
+    """Un NIF completo, como una entidad: clave, nombre y
+    `(grafías/adjudicaciones)`. Una fila sin NIF completo es un contrato:
+    sin clave (`—`), su NIF tal y como se publicó si lo hay, su anuncio y
+    por qué no tiene ficha."""
+    clave, nif, nombre, grafias, adjudicaciones, con_ficha, documento_id, lote = fila
+    if con_ficha:
+        return f"  {clave}  {nombre}  ({grafias}/{adjudicaciones})"
+    anuncio = documento_id if lote is None else f"{documento_id} lote {lote}"
+    if nif is None:
+        return f"  —  {nombre}  {anuncio}  sin ficha: sin NIF"
+    return f"  —  {nombre}  {nif}  {anuncio}  sin ficha: NIF enmascarado"
+
+
 FORMATO = {
     "entidades": _fila_entidad,
     "convocantes": _fila_convocante,
     "órganos": _fila_organo,
     "convocatorias": _fila_convocatoria,
+    "adjudicatarios": _fila_adjudicatario,
 }
 
 
@@ -121,8 +142,9 @@ def _main() -> None:
     configurada en `BOE_AGENT_DSN` e imprime el informe. Sin texto, dice el
     uso por stderr y sale con 2 sin conectar. **No aplica ninguna migración
     y no escribe nada**: las tablas las comprueba `db.lectura.leer` y las
-    funciones de `0018` una consulta a `to_regprocedure`; si falta algo lo
-    nombra y sale con 2. Cierra siempre la conexión. No sale a la red.
+    funciones de `0018` y `0024` una consulta a `to_regprocedure`; si falta
+    algo lo nombra y sale con 2. Cierra siempre la conexión. No sale a la
+    red.
 
     Transacción: la deshace `leer` con `rollback()` tras cada lectura --
     este comando no confirma nada porque no cambia nada.
@@ -148,9 +170,8 @@ def _main() -> None:
             parametros=(list(FUNCIONES_EXIGIDAS),),
         )
         if ausentes:
-            nombres = ", ".join(fila[0] for fila in ausentes)
             raise EsquemaIncompleto(
-                f"faltan las funciones de búsqueda: {nombres} (migración 0018)"
+                f"faltan las funciones de búsqueda: {nombrar_ausentes(ausentes)}"
             )
         resultados = {
             corpus: leer(conn, tablas=TABLAS_EXIGIDAS, consulta=consulta, parametros=(texto,))
