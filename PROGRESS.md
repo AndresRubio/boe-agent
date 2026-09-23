@@ -2253,6 +2253,15 @@ written and unapplied there.** Built in a `/loop` with Opus subagents, one per t
   0 new versions): the sweep writes L0 only, and `proyeccion` is a separate, offline
   command — **not run**, because three of the six days shrank by one record and what a
   shrinking day means is the owner's open decision D6-3 (`04-sync.md`).
+  *Projected the same day on the owner's order (`proyeccion 2025-01-01 2025-01-31`,
+  offline, 3 s): 41,178 read, **10 new, 33 corrected, 2 tombstones** (2025-01-22 €3,745
+  and 2025-01-31 €204,717, both with a NIF — the store's designed answer to a
+  disappearance, D6-3 still open on what it means), 0 quarantined; `concesion` is now
+  **41,178 current of 41,213 rows**. Then `entidades` (27,381 updated, 2 retained, +9
+  rows → 27,383; the first pass warned `EntidadHundida` for 35 entities losing over 20 %
+  of their counts — entities with one grant whose record was corrected, an advisory, not a
+  refusal) and `convocantes` (422, +1). Companions after: `no atribuidos` 2,943/41,178,
+  `beneficiario sin fila en entidad` 0/38,235, `sin convocante` 0/41,178.*
   A cron line for the daily re-sweep is an environment concern:
   `cola encolar bdns <hoy-400d> <hoy>` then `cola procesar bdns` (the 562-day lag measured
   in `04-sync.md` says the window is a decision, not a constant).
