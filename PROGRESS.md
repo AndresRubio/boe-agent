@@ -2242,8 +2242,18 @@ written and unapplied there.** Built in a `/loop` with Opus subagents, one per t
   2025-01-01 2025-01-31` prints `sin_encolar: 31/31 [dias del rango]` and the companion
   `dias en dead_letter` reads `0/0 = sin denominador` for both libros; `cobertura` runs
   again there.
-- **The first real `procesar` is the owner's** — it spends requests. A cron line for the
-  daily re-sweep is an environment concern:
+- ~~The first real `procesar` is the owner's~~ — **run 2026-09-23 on the owner's order**
+  (`cola encolar bdns 2025-01-01 2025-01-31` → `31/31 nuevas`; `cola procesar bdns` →
+  31 × `hecho (intentos 1)`, exit 0, 11:00–11:05 UTC). The ledger's pass: **25
+  `sin_cambios`, 6 `repaginada`** — the source moved since 2026-09-14 on 2025-01-06
+  (99 → 107), 01-20 (24,762 → 24,763), 01-22 (2,499 → 2,498), 01-23 (215,415 → 215,416),
+  01-28 (211,800 → 211,799) and 01-31 (5,863 → 5,862). L0 kept the old pages and added
+  **50** new ones (8,494 surviving records, 451,951 discarded individuals); each re-paged
+  day now holds exactly twice its pages. **L1 is untouched** (`concesion` 41,170 current,
+  0 new versions): the sweep writes L0 only, and `proyeccion` is a separate, offline
+  command — **not run**, because three of the six days shrank by one record and what a
+  shrinking day means is the owner's open decision D6-3 (`04-sync.md`).
+  A cron line for the daily re-sweep is an environment concern:
   `cola encolar bdns <hoy-400d> <hoy>` then `cola procesar bdns` (the 562-day lag measured
   in `04-sync.md` says the window is a decision, not a constant).
 - **`bdns_convocatorias`** as a `fuente` waits for an ingest; the CHECK is closed on purpose.
