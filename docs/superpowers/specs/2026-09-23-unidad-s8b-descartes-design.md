@@ -62,11 +62,13 @@ stopped being small the day the queue re-swept.
 
 ### 1.1 Who re-fetched the 50 pages on 2026-09-23
 
-The work queue's first real run (O1, `cola procesar bdns`), **run on the owner's order**
-(`PROGRESS.md` §29, commit `0a5dfbf`). The ledger agrees to the millisecond:
+The work queue's first real run (O1, `cola procesar bdns`). **What** ran and **when** is in
+the ledger, which agrees to the millisecond (below). **Who** ordered it is not in any table: "on
+the owner's order" comes only from the text of `PROGRESS.md` §29 (commit `0a5dfbf`).
 
 - `cola_de_trabajo`: 31 rows `bdns`, all `hecho`, `intentos` 0, `actualizado_en` from
-  11:00:17 to 11:05:11 UTC.
+  11:00:17 to 11:05:11 UTC. (`intentos` counts failures before the claim; `cola procesar`
+  prints it plus one, which is why §29 quotes `hecho (intentos 1)`: `comandos/cola.py`.)
 - `conteos_dia` on 2026-09-23: **25 `sin_cambios` + 6 `repaginada`**, 11:00:17 to 11:05:11
   UTC. The six `repaginada` rows are exactly the six ventanas above, each `observado_en` a
   few ms before its `cola_de_trabajo.actualizado_en`.
@@ -180,6 +182,8 @@ Why this exact shape:
 | **S8b-C4** | **One definition.** For every seeded ventana (one with a re-fetched page, one re-cut at another page size, one plain), the per-ventana row equals `(descartados, recibidos)` of `paginas_redactadas.cobertura(conn, ventana=…)`. | Remove either `DISTINCT ON`: red. |
 | **S8b-C5** | The dedup does not cross endpoints. Two pages with the same `(ventana, page_size, pagina)` under two `endpoint`s both count. | Remove `p.endpoint` from the outer `DISTINCT ON` (and `endpoint` from `r`'s), **and from the matching leading `ORDER BY` columns**; otherwise Postgres rejects the view ("DISTINCT ON expressions must match initial ORDER BY expressions"), every test goes red, and the mutation proves nothing: red. |
 | **S8b-C6** | **Text.** `0023` holds only `CREATE OR REPLACE VIEW v_cobertura` (no `DELETE`/`UPDATE`/`TRUNCATE`/`DROP`/`ALTER`/`CREATE TABLE`). It is the latest migration defining `v_cobertura`. Its two `FROM (…) AS l0` subqueries are character-identical. Putting `l0_paginas` back in place of each gives **`0022`'s body exactly**. | Change a population string of any other branch: red. Change one of the two subquery copies: red. |
+| **S8b-C7** *(added in the confession pass)* | Two cuts of one ventana with the **same** `fetched_at` (legal: they differ in `page_size`): the later `id` is the current cut, in the view and in `cobertura()` alike. | `id DESC` → `id ASC` inside `r`: red. |
+| **O-S8b-2, pinned as it is today** | A cut that does not reach its `total_elements`: `cobertura()` raises `CoberturaIrreconciliable`, and the view serves the sum of what is stored. A characterization test: it goes red when the owner's decision changes that behaviour, which is its purpose. | — |
 | **C7 (kept)** | With re-fetched pages seeded, the per-ventana rows still sum to the total row. | Mutate one branch only (S8b-C1's mutation): red. |
 
 The existing `test_retiradas_texto.test_0022_es_la_ultima_que_define_v_cobertura` becomes

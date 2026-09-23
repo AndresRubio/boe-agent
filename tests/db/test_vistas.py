@@ -29,7 +29,7 @@ import pytest
 from boe_agent.db.convocantes import proyectar_convocantes
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import proyectar_organos
-from boe_agent.db.paginas_redactadas import cobertura
+from boe_agent.db.paginas_redactadas import CoberturaIrreconciliable, cobertura
 from boe_agent.fuentes.bdns import ENDPOINT_CONCESIONES
 
 pytestmark = pytest.mark.db
@@ -1604,3 +1604,33 @@ class TestCadaPaginaCuentaUnaVez:
     def test_con_la_tabla_vacia_sale_cero_de_cero_y_ninguna_ventana(self, conn):
         # Diseño §3: la subconsulta no cambia la forma de la fila total.
         assert _descartes_de_l0(conn) == {None: (Decimal("0"), Decimal("0"))}
+
+    def test_dos_recortes_a_la_misma_hora_desempata_el_id(self, conn):
+        # El desempate `id DESC` del recorte `r`, el de `_recorte_vigente`.
+        # Dos recortes de 2025-02-07 con el MISMO `fetched_at` (el grano lo
+        # admite: difieren en `page_size`); el de 200 se inserta después, así
+        # que es el vigente para las dos copias de la regla. Con `id ASC`
+        # serviría el de 100 (10 / 100). Cifras sintéticas.
+        for page_size, registros, descartados, total in ((100, 90, 10, 100),
+                                                         (200, 95, 11, 106)):
+            _sembrar_recogida(conn, "2025-02-07", fetched_at="2026-09-23T11:00:00Z",
+                              page_size=page_size, registros=registros,
+                              descartados=descartados, total_elements=total)
+        python = cobertura(conn, ventana="2025-02-07")
+        assert (python["page_size"], python["descartados"], python["recibidos"]) == (
+            200, 11, 106,
+        )
+        assert _descartes_de_l0(conn)["2025-02-07"] == (Decimal("11"), Decimal("106"))
+
+    def test_un_recorte_que_no_cuadra_se_sirve_tal_cual_y_python_se_niega(self, conn):
+        # O-S8b-2, fijado como es HOY, no como debería ser: `cobertura()`
+        # lanza `CoberturaIrreconciliable` si las páginas vigentes no suman
+        # `total_elements`; una vista no puede negarse y suma lo que el
+        # recorte tiene. 2025-02-08 declara 150 y sólo se guardó la página 0
+        # (90 + 10). Si la decisión del dueño cambia esto, este test es el
+        # que tiene que cambiar con ella. Cifras sintéticas.
+        _sembrar_recogida(conn, "2025-02-08", fetched_at="2026-09-23T11:00:00Z",
+                          registros=90, descartados=10, total_elements=150)
+        with pytest.raises(CoberturaIrreconciliable):
+            cobertura(conn, ventana="2025-02-08")
+        assert _descartes_de_l0(conn)["2025-02-08"] == (Decimal("10"), Decimal("100"))

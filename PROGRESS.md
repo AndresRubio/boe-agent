@@ -18,7 +18,7 @@ persistent row. See §17 and §18.)* *(2026-09-17, later: the owner reaffirmed d
 `Contrato` and `db/contratos.py`. §18.)* *(2026-09-22: **unit P1 built** — `tipo_entidad`
 on `entidad` from two published CSVs, the curated `Q` list of twenty NIFs, migration `0016`
 **applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)* *(2026-09-23: **unit P2 built** — `concesion.retraso_publicacion` generated, `v_retraso_publicacion` per award month with its truncation horizon in the row, the read-only `retrasos` reporter (thirteenth entry point); migration `0017` **written, unapplied on 5433** *(applied and frozen there 2026-09-23, with `0018`–`0020`)*. §25.)* *(2026-09-23: **unit P3 built** — `spanish` full-text search over names and descriptions through one `IMMUTABLE` normaliser (six mojibake families), six expression GIN indexes and four `buscar_*` functions; the read-only `buscar` reporter (fourteenth entry point); `CREU ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` resolve to `Q2866001G`; migration `0018` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §26.)* *(2026-09-23: **unit P7 built** — seven `v_metrica_*` views with `libro` first, shares served as pairs, no coverage figure of their own; the read-only `metricas` reporter (fifteenth entry point) prints each libro's `v_cobertura` companions after every metric and the priorities caveat before composition; migration `0019` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §27.)* *(2026-09-23: **unit P4 built as scaffold** — 200 convocatorias drawn deterministically (60/60/60 + all 20 OTROS, seed `p4-2026-09-23`) into `datos/ruta_concesion_etiquetas.csv` with **0 of 200 labels, the owner's**; a loader that refuses to evaluate below 30 labels per stratum; no migration, no entry point. P5 waits on the labels. §28.)* *(2026-09-23: **unit O1 built** — decision 21's work queue: `cola_de_trabajo (fuente, ventana)` with `claim/complete/fail`, exponential backoff, a 3 h lease and `dead_letter` served as a `v_cobertura` companion; `cola` is the sixteenth entry point; migration `0021` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §29.)* *(2026-09-23: **unit S8b built** — `v_cobertura`'s `descartes de L0` summed every fetch of every page of append-only `l0_paginas` (2,880,491 / 2,931,013 on 5433 after the queue re-swept six January days); it now counts the latest fetch of each page of the current cut, the rule of `paginas_redactadas._recorte_vigente` (2,428,117 / 2,469,875); migration `0023` **written, unapplied on 5433**. §30.)*
-Test suite: **2,723 passed, 11 deselected, 1 xfailed** offline (2026-09-23, after S8b, §30; 2,694 after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
+Test suite: **2,725 passed, 11 deselected, 1 xfailed** offline on CPython 3.12.13 (2026-09-23, after S8b, §30; 2,694 after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
 and **11** tests carry `-m red`, of which unit 7's byte-identity test is the only one
 ever run (it passed, 2026-09-17). *(This line read 1,815 from 2026-09-17 to 2026-09-22.)*
 
@@ -2177,8 +2177,8 @@ Measured on 5433, read-only, 2026-09-23:
 - 0 of 34 ventanas fail to reconcile.
 
 **The 51 are 50 + 1.** 50 pages over six January 2025 ventanas were re-fetched by **the queue's
-first real run** (`cola procesar bdns`, on the owner's order, §29). The ledger agrees to the
-millisecond: `conteos_dia` has 25 `sin_cambios` + 6 `repaginada` at 11:00:17–11:05:11 UTC,
+first real run** (`cola procesar bdns`; "on the owner's order" is §29's text, not something any
+table records). The ledger agrees on what and when to the millisecond: `conteos_dia` has 25 `sin_cambios` + 6 `repaginada` at 11:00:17–11:05:11 UTC,
 and `cola_de_trabajo` has 31 `hecho` with the same `actualizado_en` span. A `repaginada` day
 re-stores **all** its pages: on 2025-01-23 and -28, 21 of 22 re-stored pages carry an unchanged
 `content_hash`. The 51st page is the fixture day 2026-09-04, page 0, stored twice on 2026-09-12,
@@ -2235,7 +2235,9 @@ Other readers were checked and are unaffected (design §2.2):
   - C4: every ventana row equals `paginas_redactadas.cobertura()`;
   - C5: the dedup does not cross endpoints;
   - C7 still holds with re-fetched pages;
-  - an empty table reads 0/0 and has no ventana rows.
+  - an empty table reads 0/0 and has no ventana rows;
+  - two cuts at the same `fetched_at` are tie-broken by `id DESC`, as in `cobertura()` *(added in the confession pass; its mutation, `id ASC` in `r`, is red)*;
+  - a cut that does not reach `total_elements` makes `cobertura()` raise while the view serves the stored sum *(O-S8b-2 pinned as it is today)*.
 - **Seven mutations, each red:**
   - the outer `DISTINCT ON` removed from either branch alone;
   - `fetched_at DESC` → `ASC`;
@@ -2244,7 +2246,7 @@ Other readers were checked and are unaffected (design §2.2):
   - another branch's population string touched;
   - one copy of the subquery touched by a space.
   Each restore was checked with `cmp`.
-- **Full offline suite, fresh:** 2,723 passed, 11 deselected, 1 xfailed (9 min 07 s).
+- **Full offline suite, fresh:** 2,725 passed, 11 deselected, 1 xfailed on CPython 3.12.13 (8 min 52 s). *(A first run read 2,723 on 3.13.13: `uv run` had built the venv on 3.13, not the 3.12 the project names; re-run on 3.12 after the confession pass added two tests.)*
 - **Verified against real data without applying**: `0023`'s view body, run as a plain
   `SELECT` in a read-only transaction on 5433, returns the same 60 `(libro, figura, ventana)`
   keys as today's view. Exactly 8 values change, all `descartes de L0`: the total and the 7
