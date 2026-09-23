@@ -1080,23 +1080,35 @@ def _recuentos_conservados(
     del_lote: dict[tuple[str, str, str], int],
     promociones: dict[str, str],
 ) -> _Merma:
-    """La merma, sobre RECUENTOS y no sobre cadenas distintas: superviviente
-    es `min(veces_antes, veces_después)`, lo que queda de lo que había, así
-    que el crecimiento no puede tapar una pérdida. No toca la base.
+    """La merma, sobre RECUENTOS y **por entidad**, no por cadena:
+    superviviente de una entidad es `min(veces_antes, veces_después)` sumando
+    todas sus grafías, lo que queda de lo que había, así que el crecimiento
+    de una entidad no puede tapar la pérdida de otra. No toca la base.
 
-    Por qué también por entidad: una catástrofe concentrada en una sola
-    entidad es pequeña vista desde la tabla -- ver `EntidadHundida` para por
-    qué ésa se publica en vez de rechazar."""
-    anteriores = supervivientes = 0
+    Por qué por entidad y no por grafía: la fuente reescribe nombres
+    (`CP CARRER LOPE DE VEGA, 9-11` -> `CP LOPE DE VEGA 9`, mismo NIF), y
+    medido por cadena cada reescritura de una entidad de una sola concesión
+    era una pérdida del 100 % -- el 2026-09-23, 33 de 35 `EntidadHundida`
+    eran eso, y las 2 reales eran las lápidas del día. Lo que se retiene a
+    cero sigue siendo por cadena (`_grafias_a_cero`): la grafía vieja se
+    apaga, la entidad no.
+
+    Por qué también por entidad y no sólo en total: una catástrofe
+    concentrada en una sola entidad es pequeña vista desde la tabla -- ver
+    `EntidadHundida` para por qué ésa se publica en vez de rechazar."""
     antes_por_entidad: dict[str, int] = {}
-    despues_por_entidad: dict[str, int] = {}
-    for _id, clave, nombre, fuente, veces in con_recuento:
+    for _id, clave, _nombre, _fuente, veces in con_recuento:
         efectiva = _clave_efectiva(promociones, clave)
-        sobrevive = min(veces, del_lote.get((efectiva, nombre, fuente), 0))
-        anteriores += veces
-        supervivientes += sobrevive
         antes_por_entidad[efectiva] = antes_por_entidad.get(efectiva, 0) + veces
-        despues_por_entidad[efectiva] = despues_por_entidad.get(efectiva, 0) + sobrevive
+    del_lote_por_entidad: dict[str, int] = {}
+    for (clave, _nombre, _fuente), veces in del_lote.items():
+        del_lote_por_entidad[clave] = del_lote_por_entidad.get(clave, 0) + veces
+    despues_por_entidad = {
+        clave: min(veces, del_lote_por_entidad.get(clave, 0))
+        for clave, veces in antes_por_entidad.items()
+    }
+    anteriores = sum(antes_por_entidad.values())
+    supervivientes = sum(despues_por_entidad.values())
     return _Merma(anteriores, supervivientes, antes_por_entidad, despues_por_entidad)
 
 

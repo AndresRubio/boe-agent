@@ -76,6 +76,16 @@ correction to ignore, or a contradiction to escalate is an open owner decision
 (`PROGRESS.md` §14b, D6-3). At 365 days, with December
 losing 4,105 in two days, it will happen.
 
+> *It happened on 2026-09-23, on January 2025 re-swept through the queue (`PROGRESS.md`
+> §29): 6 of 31 days moved, 3 of them shrinking by one record, and the projection wrote
+> two tombstones. Asked by `nifCif` (3 requests, owner-ordered), **one record had been
+> re-dated** — `SB89121518`, `fechaConcesion` 2025-01-31 → 2026-09-08, `fechaAlta`
+> 2026-09-18, €204,717 → €140,036.82 — and **one annulled** (`SB130547713`, absent under its
+> NIF). So "a day that shrinks" is at least two things: a correction that moved the record
+> to a day the window will reach (the tombstone is right for the old day and the code comes
+> back `reabierta`), and a withdrawal. The decision that stays open is how to publish them;
+> the store's behaviour needs no change for either.*
+
 ## Pagination
 
 Daily volume is extremely bursty — sampled award-days ranged from **1 to 2,199,126**

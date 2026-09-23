@@ -2262,6 +2262,18 @@ written and unapplied there.** Built in a `/loop` with Opus subagents, one per t
   of their counts — entities with one grant whose record was corrected, an advisory, not a
   refusal) and `convocantes` (422, +1). Companions after: `no atribuidos` 2,943/41,178,
   `beneficiario sin fila en entidad` 0/38,235, `sin convocante` 0/41,178.*
+  *The two things reviewed the same day, on the owner's order: (i) **D6-3 has its first
+  empirical answer** — 3 live requests by `nifCif`: `SB89121518` (AGRIA HISPANIA, tombstoned
+  on 2025-01-31 at €204,717) is **alive with `fechaConcesion` 2026-09-08, `fechaAlta`
+  2026-09-18 and €140,036.82** — a re-dated and re-priced correction, which a day-scoped
+  sweep can only see as a disappearance on the old day and a new arrival on the new one (it
+  will be `reabierta` when 2026-09-08 is swept); `SB130547713` (DISTRIBUDIET, €3,745) is
+  **gone from the source** — an annulment. Both kinds exist; recorded under D6-3 in
+  `04-sync.md`. (ii) **`EntidadHundida` was measuring survival per spelling**: 33 of the 35
+  warnings were single-grant entities whose `beneficiario_raw` had been respelled with the
+  same NIF; `_recuentos_conservados` now measures per entity (`min` over the sum of its
+  grafías), `_grafias_a_cero` stays per spelling, three unit tests pin it and the per-spelling
+  mutation is red. On today's data the warning would have named the two real losses.*
   A cron line for the daily re-sweep is an environment concern:
   `cola encolar bdns <hoy-400d> <hoy>` then `cola procesar bdns` (the 562-day lag measured
   in `04-sync.md` says the window is a decision, not a constant).
@@ -4419,6 +4431,12 @@ notes may stay ignored; **the decisions may not.** New citations go here.
   L0 is append-only, so withdrawn records stay. Is that a withdrawal to represent, a
   correction to ignore, or a contradiction to escalate? December lost 4,105 records in
   two days; over 365 days it will happen.
+  *2026-09-23, first measured instance (§29): of two January records tombstoned by the
+  queue's re-sweep, one was **re-dated** by the source (same `codConcesion`, new
+  `fechaConcesion` 2026-09-08, new amount) and one **annulled** (gone under its NIF). The
+  tombstone is right for the old day in both cases; the re-dated one comes back as
+  `reabierta` when its new day is swept. Still open: whether to publish the two as
+  `v_cobertura` companions (`registros retirados`, `dinero retirado`).*
 - **D6-5 — a four-hour run needs retry granularity.** Three days are 48% of the clock.
   Partly addressed by resumption, which now restarts from a control page rather than
   page 0 — but **resumption cannot absorb `PaginacionIncompleta`**: `_control_coincide`

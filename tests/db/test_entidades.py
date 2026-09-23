@@ -1104,11 +1104,14 @@ class TestLaContabilidadDeLaMerma:
     se retienen a cero son decisión sin ejecución: reciben lo que había con
     recuento, lo que trae el lote y las promociones, y no abren ninguna
     conexión. Se afirman aquí sin Postgres, con la doctrina de C-1 escrita
-    caso a caso: superviviente es `min(antes, después)`, **el crecimiento no
-    es supervivencia**, y una clave promovida se mira por su clave nueva.
+    caso a caso: superviviente es `min(antes, después)` **por entidad,
+    sumando sus grafías** (desde 2026-09-23; por cadena hasta entonces, y una
+    reescritura del nombre contaba como pérdida), **el crecimiento no es
+    supervivencia**, y una clave promovida se mira por su clave nueva.
 
-    **Mutación obligatoria**: sustituir el `min` por el recuento del lote
-    (contar llegadas) -> el primer test en rojo."""
+    **Mutaciones obligatorias**: sustituir el `min` por el recuento del lote
+    (contar llegadas) -> el primer test en rojo; volver al `min` por grafía
+    -> `test_una_regrafia_no_es_una_perdida` en rojo."""
 
     GRAFIA = (1, "nif:A", "A SOCIEDAD", entidades.FUENTE, 5)
 
@@ -1137,6 +1140,48 @@ class TestLaContabilidadDeLaMerma:
         assert merma.supervivientes == 4
         assert merma.antes_por_entidad == {"nif:B": 4}
         assert entidades._grafias_a_cero([previa], del_lote, promociones) == []
+
+    def test_una_regrafia_no_es_una_perdida(self):
+        """Medido en 5433 el 2026-09-23: 33 correcciones de `beneficiario_raw`
+        con el mismo NIF hicieron saltar `EntidadHundida` en 33 entidades de
+        una sola concesión que seguían teniéndola. La merma se mide por
+        entidad: la grafía vieja va a cero, pero la entidad conserva su
+        recuento.
+
+        **Mutación obligatoria**: volver a `min` por grafía -> rojo."""
+        del_lote = {("nif:A", "A SOCIEDAD SL", entidades.FUENTE): 5}
+        merma = entidades._recuentos_conservados([self.GRAFIA], del_lote, {})
+        assert (merma.anteriores, merma.supervivientes) == (5, 5)
+        assert merma.despues_por_entidad == {"nif:A": 5}
+        assert entidades._entidades_hundidas(
+            merma.antes_por_entidad, merma.despues_por_entidad
+        ) == []
+        # La grafía vieja sí se retiene a cero: eso es por cadena, y sigue.
+        assert entidades._grafias_a_cero([self.GRAFIA], del_lote, {}) == [1]
+
+    def test_una_regrafia_parcial_conserva_lo_que_queda_y_no_mas(self):
+        # 5 antes en una grafía; después 2 en la vieja y 1 en una nueva: la
+        # entidad conserva 3, no 2 (por grafía) ni 5 (contar llegadas).
+        del_lote = {
+            ("nif:A", "A SOCIEDAD", entidades.FUENTE): 2,
+            ("nif:A", "A SOCIEDAD SL", entidades.FUENTE): 1,
+        }
+        merma = entidades._recuentos_conservados([self.GRAFIA], del_lote, {})
+        assert (merma.anteriores, merma.supervivientes) == (5, 3)
+        assert merma.despues_por_entidad == {"nif:A": 3}
+
+    def test_el_crecimiento_de_una_entidad_no_tapa_la_perdida_de_otra(self):
+        grafias = [
+            (1, "nif:A", "A SOCIEDAD", entidades.FUENTE, 5),
+            (2, "nif:B", "B SOCIEDAD", entidades.FUENTE, 5),
+        ]
+        del_lote = {
+            ("nif:A", "A SOCIEDAD", entidades.FUENTE): 50,
+            ("nif:B", "B SOCIEDAD", entidades.FUENTE): 1,
+        }
+        merma = entidades._recuentos_conservados(grafias, del_lote, {})
+        assert (merma.anteriores, merma.supervivientes) == (10, 6)
+        assert merma.despues_por_entidad == {"nif:A": 5, "nif:B": 1}
 
     def test_una_entidad_se_hunde_por_debajo_del_umbral_y_no_en_el(self):
         antes = {"nif:A": 10, "nif:B": 10}
