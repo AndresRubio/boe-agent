@@ -50,7 +50,7 @@ contract or a payer dimension comes from here.
 | quarantine | rows in `cuarentena` | **0**, of which open **0** |
 | entities | `count(*) FROM entidad` | **27,374** |
 | L0 pages | `count(*) FROM l0_paginas` | **271** over **34** ventanas |
-| L0 discards, all ventanas | `sum(registros_descartados)` / `sum(registros + registros_descartados)` | **2,428,540 / 2,470,568 = 98.299 %** |
+| L0 discards, all ventanas | `sum(registros_descartados)` / `sum(registros + registros_descartados)` | **2,428,540 / 2,470,568 = 98.299 %** *(2026-09-23: inflated by 422 / 700 — this sums every stored fetch, and page 0 of 2026-09-04 was stored twice; unit S8b, `0023`)* |
 | L0 discards, January only | same, `ventana LIKE '2025-01%'` | **2,427,385 / 2,468,555 = 98.332 %** |
 
 **The two discard figures are two populations and the table holds both.** The 34 ventanas
@@ -327,7 +327,11 @@ Four properties this shape has, each with a criterion behind it:
    query instead of the sum of the numerator"* — and this is that finding in SQL. **C6**, **C9**.
 3. **The per-ventana rows and the whole-population row are the same figure at two grains**,
    and they must agree: measured, the 34 ventanas sum to 2,428,540 / 2,470,568, which is the
-   `ventana IS NULL` row exactly. **C7**. A consumer that mixes the two grains double-counts,
+   `ventana IS NULL` row exactly. **C7**. *(2026-09-23, unit S8b: C7 held while both grains
+   double-counted every re-fetched page of append-only `l0_paginas` — it proves the grains
+   agree, not that either is right. `0023` makes both read the latest fetch of each page of
+   the current cut, and S8b-C4 ties each ventana row to `paginas_redactadas.cobertura()`.)*
+   A consumer that mixes the two grains double-counts,
    which is why `ventana` is in the grain and not a filter.
 4. **`ventana` stays `text`.** §1.1: `l0_paginas.ventana` has no ISO-date CHECK, and
    `ventana::date` would turn a legal range value into a runtime error inside a serving view.
@@ -478,7 +482,7 @@ A criterion whose mutation has not been run is not a criterion.
 | **C4** | **`dominio_politica` keeps three states.** A contract with no buyer reads NULL, a buyer whose departamento has no CSV row reads `0`, a mapped buyer reads its `finalidad` id. | `coalesce(o.dominio_politica, 0)` → the NULL test fails, and the test asserting the `0` row and the NULL row are **different** fails with it. |
 | **C5** | **`v_cobertura` publishes no percentage**, and a figure over an empty population is a row with denominator `0`, not a `0 %`. | Add a `porcentaje` column → the closed-set column test fails. Replace the empty-population branch with a literal `0` numerator and denominator `1` → the empty test fails. |
 | **C6** | **Every denominator comes from the figure's own query.** Each row's denominator equals an independent `count(*)`/`sum(...)` run by the test. | Make "no atribuidos" divide by `(SELECT count(*) FROM entidad)` → red. **The percentage would still look plausible under this mutation**, which is why the test compares against its own query and not against a figure. |
-| **C7** | **The per-ventana rows sum to the whole-population row** for `descartes de L0`, numerator and denominator both. | Add `WHERE ventana >= '2025-01-02'` to the grouped branch → the sum test fails. Measured on population A: 34 ventanas summing to 2,428,540 / 2,470,568. |
+| **C7** | **The per-ventana rows sum to the whole-population row** for `descartes de L0`, numerator and denominator both. *(Blind to a shared double count — see S8b design §2.1.)* | Add `WHERE ventana >= '2025-01-02'` to the grouped branch → the sum test fails. Measured on population A: 34 ventanas summing to 2,428,540 / 2,470,568. |
 | **C8** | **The companions are exactly the ones that exist.** `libro = 'concesiones'` has its quarantine, unattributed (rows and money), soft-flag and discard rows; `libro = 'contratos'` has its quarantine, unattributed (rows and money), mapped-domain and completeness rows **and no soft-flag row**. | Delete any branch → its presence test fails. **Add** a `('contratos','bandera blanda')` row reading `0 / 30` → the absence test fails. A companion that does not exist may not be invented, and a zero is the most convincing way to invent one. |
 | **C9** | **The quarantine denominator counts what was attempted.** With 1 quarantined and 9 stored, the row reads `1 / 10`. | Make the denominator `count(*) FROM concesion` alone → it reads `1 / 9` and the test fails. |
 | **C10** | **No view casts `l0_paginas.ventana` to `date`.** A row whose ventana is `'2025-01-01/2025-01-31'` — legal, since that column carries no ISO CHECK — is served without error. | Write `ventana::date` anywhere in `0014` → the range-ventana test fails with `invalid input syntax for type date`. |

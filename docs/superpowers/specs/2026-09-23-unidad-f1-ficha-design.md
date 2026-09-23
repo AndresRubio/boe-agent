@@ -261,7 +261,9 @@ None. No migration, no stored row; every decision below is an edit away.
   `l0_paginas` holds 321 rows for 270 distinct pages, 51 pages re-fetched on 2026-09-23 are
   counted twice, and the pair reads 2,880,491 / 2,931,013 against 2,469,875 received counting
   the latest copy of each page. The dossier prints the row as `v_cobertura` serves it; the
-  fix is a separate unit and a `0022`.
+  fix is a separate unit and a `0022`. *(2026-09-23: `0022` went to D6-3; the fix is unit
+  S8b, `migraciones/0023_descartes_vigentes.sql`, written and unapplied on 5433. Of the 51,
+  50 were re-fetched on 2026-09-23 and 1 is a fixture page stored twice on 2026-09-12.)*
 
 ## 8. Provenance
 

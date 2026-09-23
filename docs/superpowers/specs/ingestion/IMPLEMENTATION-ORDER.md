@@ -209,7 +209,8 @@ Spec: [06](06-validation.md)
 > *Partly delivered by storage §S8 on 2026-09-22 (`migraciones/0014_vistas.sql`,
 > `PROGRESS.md` §22). **Queryable as of `0014`:** the per-day discard counts (`v_cobertura`,
 > `libro = 'concesiones'`, `figura = 'descartes de L0 (por ventana)'`, whose per-ventana rows
-> sum to the whole-population row), the quarantine and unattributed shares for **both**
+> sum to the whole-population row; *until `0023` (S8b, 2026-09-23) both summed every stored
+> fetch of a page instead of its latest one*), the quarantine and unattributed shares for **both**
 > ledgers, the unattributed **money** for both, the grants soft flag, the buyers with no
 > mapped domain, and the BOE summary's `almacenados/declarados` completeness — each as
 > `numerador/denominador [poblacion]` and never as a rate, readable through the twelfth entry

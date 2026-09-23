@@ -91,6 +91,19 @@ that. A figure without a cut-off date is wrong.
   returns 124,471 records with no error. Pass a `date`, format in one place.
 
 
+- **L0 holds more than one fetch of a page, so a sum over `l0_paginas` is not a population.**
+  Dev DB 5433, 2026-09-23: 321 rows for 270 distinct pages. Fifty of them are from the queue's
+  first real pass (`cola procesar bdns`), which re-stored every page of the six January days
+  whose count had moved (a `repaginada` day is written whole: 21 of 22 re-stored pages of
+  2025-01-23 kept their `content_hash`). One is page 0 of the fixture day 2026-09-04, stored
+  twice on 2026-09-12 with the same hash. `v_cobertura`'s `descartes de L0` summed them all:
+  **2,880,491 / 2,931,013**. Counting the latest fetch of each page of the current cut (the
+  rule of `paginas_redactadas._recorte_vigente`, `0023`) gives **2,428,117 / 2,469,875**, and
+  2,469,875 is also the sum of the latest `total_elements` per ventana. *S8's
+  2,428,540 / 2,470,568 (2026-09-22) is withdrawn: it double-counted that fixture page by
+  422 / 700, and the right figure on that date was 2,428,118 / 2,469,868. Caught while
+  designing F1; fixed by unit S8b.*
+
 ## BOE — measured 2026-09-16 (unit 7)
 
 Until this date the file had **zero** BOE entries while unit 7's design already
