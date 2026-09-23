@@ -2289,7 +2289,10 @@ written and unapplied there.** Built in a `/loop` with Opus subagents, one per t
   tombstone counts with its money, 1/3 and 300/500; a tombstone followed by a current version
   does not, 0/1 and 0/140; contracts by document and lot, 1/3 and 250/2,250; empty tables
   0/0). Three mutations red: inverted filter, first version instead of last, an earlier row
-  touched. On 5433 it would read 2/41,213 and €208,462/€733.6M until 2026-09-08 is swept.*
+  touched. **Applied and frozen on 5433 on 2026-09-23** by `entidades` (22 migrations, checksum
+  verified); it reads `registros retirados` **2/41,180** (distinct codes, not the 41,213 rows)
+  and `dinero retirado` **€208,462/€733,765,153.83** for concesiones, 0/7 and
+  €0/€2,491,588.51 for contratos, until 2026-09-08 is swept.*
   A cron line for the daily re-sweep is an environment concern:
   `cola encolar bdns <hoy-400d> <hoy>` then `cola procesar bdns` (the 562-day lag measured
   in `04-sync.md` says the window is a decision, not a constant).
