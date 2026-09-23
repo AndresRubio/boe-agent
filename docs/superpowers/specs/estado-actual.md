@@ -28,6 +28,7 @@ taxonomy dimension tables. Then units 2, 3, 4 and 5 of the ingestion order:
 | P7 | metric views | migration `0019`: seven `v_metrica_*` views (`libro` first, pairs not rates); `comandos/metricas.py` (read-only, companions after every metric, caveat before composition) |
 | P4 | the labelled evaluation set (scaffold) | `dominio/ruta_concesion.py`, `datos/ruta_concesion_etiquetas.csv` (200 rows, 0 labels), `tests/fixtures/muestrear_ruta_concesion.py`; no migration |
 | O1 | the work queue (decision 21) | migration `0021`: `cola_de_trabajo (fuente, ventana)` + `v_cobertura` `dias en dead_letter`; `db/cola.py` (`encolar/reclamar/completar/fallar/reparto`, backoff, 3 h lease); `comandos/cola.py` (`encolar|procesar|estado|reabrir`, sixteenth entry point) |
+| F1 | the entity dossier | dominio/entrada_ficha.py, db/lectura.leer_varias, db/ficha.py, comandos/ficha.py (read-only, seventeenth entry point); no migration |
 
 P5 (the award-route classifier) waits on P4's labels: the file ships with 0 of 200, and they are the owner's.
 
@@ -202,9 +203,14 @@ rewrite them.
 
 ## Read-only modes and migrations
 
-Every command applies pending migrations before doing its work **except the six
-read-only modes**, `--completitud`, `conciliacion`, `cobertura`, `retrasos`, `buscar` and
-`metricas`, which apply none.
+Every command applies pending migrations before doing its work **except the seven
+read-only modes**, `--completitud`, `conciliacion`, `cobertura`, `retrasos`, `buscar`,
+`metricas` and `ficha`, which apply none.
+
+> *Later on 2026-09-23 this paragraph read, as it stood: "Every command applies pending
+> migrations before doing its work **except the six read-only modes**, `--completitud`,
+> `conciliacion`, `cobertura`, `retrasos`, `buscar` and `metricas`, which apply none." Unit
+> F1 added `comandos.ficha`, the seventh.*
 
 > *Later still on 2026-09-23 this paragraph read, as it stood: "Every command applies pending
 > migrations before doing its work **except the five read-only modes**, `--completitud`,
