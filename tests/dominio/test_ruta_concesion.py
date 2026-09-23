@@ -1,0 +1,173 @@
+"""Tests de `boe_agent.dominio.ruta_concesion`: el cargador de etiquetas de P4.
+
+Puros, sin marcas -- no abren conexión ni tocan la red. Los CSV de prueba
+se escriben en `tmp_path`; el CSV empaquetado se comprueba sólo si existe.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from importlib import resources
+from pathlib import Path
+
+import pytest
+
+from boe_agent.dominio.errores import ErrorIngesta
+from boe_agent.dominio.ruta_concesion import (
+    CLASES,
+    MINIMO_POR_ESTRATO,
+    NIVELES,
+    ConjuntoSinEtiquetar,
+    Etiqueta,
+    Par,
+    balance,
+    cargar_etiquetas,
+    conjunto_evaluable,
+)
+
+CABECERA = "id_convocatoria,nivel1,convocatoria,ruta_concesion,etiquetador,fecha_etiqueta,nota"
+
+
+def _csv(tmp_path: Path, filas: list[str], nombre: str = "e.csv") -> Path:
+    ruta = tmp_path / nombre
+    ruta.write_text("\n".join([CABECERA, *filas]) + "\n", encoding="utf-8")
+    return ruta
+
+
+def _filas(nivel: str, total: int, etiquetadas: int, base: int) -> list[str]:
+    salida = []
+    for i in range(total):
+        if i < etiquetadas:
+            salida.append(f"{base + i},{nivel},Ayudas {base + i},convenio,owner,2026-09-24,")
+        else:
+            salida.append(f"{base + i},{nivel},Ayudas {base + i},,,,")
+    return salida
+
+
+class TestElCodominioSeEscribeUnaVez:
+    def test_las_cuatro_clases(self):
+        assert CLASES == frozenset(
+            {"concurrencia_competitiva", "concesion_directa", "convenio", "sin_determinar"}
+        )
+
+    def test_los_cuatro_niveles(self):
+        assert NIVELES == frozenset({"ESTADO", "AUTONOMICA", "LOCAL", "OTROS"})
+
+    def test_el_minimo_es_30(self):
+        assert MINIMO_POR_ESTRATO == 30
+
+    def test_conjunto_sin_etiquetar_es_error_de_ingesta(self):
+        assert issubclass(ConjuntoSinEtiquetar, ErrorIngesta)
+
+
+class TestElCargador:
+    def test_fila_sin_etiquetar_valida(self, tmp_path):
+        ruta = _csv(tmp_path, ["7,ESTADO,Ayudas a la pesca,,,,"])
+        assert cargar_etiquetas(ruta=ruta) == (
+            Etiqueta(7, "ESTADO", "Ayudas a la pesca", None, None, None, ""),
+        )
+
+    def test_fila_etiquetada_valida(self, tmp_path):
+        ruta = _csv(tmp_path, ['8,LOCAL,"Becas, 2025",convenio,owner,2026-09-24,vista a mano'])
+        assert cargar_etiquetas(ruta=ruta) == (
+            Etiqueta(8, "LOCAL", "Becas, 2025", "convenio", "owner", date(2026, 9, 24), "vista a mano"),
+        )
+
+    @pytest.mark.parametrize(
+        "filas",
+        [
+            pytest.param(["1,ESTADO,A,,,,", "1,LOCAL,B,,,,"], id="id-repetido"),
+            pytest.param(["x1,ESTADO,A,,,,"], id="id-no-entero"),
+            pytest.param(["1,PROVINCIAL,A,,,,"], id="nivel-fuera"),
+            pytest.param(["1,ESTADO,A,subvencion,owner,2026-09-24,"], id="clase-fuera"),
+            pytest.param(["1,ESTADO,A,convenio,,2026-09-24,"], id="etiqueta-sin-etiquetador"),
+            pytest.param(["1,ESTADO,A,convenio,owner,,"], id="etiqueta-sin-fecha"),
+            pytest.param(["1,ESTADO,A,,owner,,"], id="etiquetador-sin-etiqueta"),
+            pytest.param(["1,ESTADO,A,,,2026-09-24,"], id="fecha-sin-etiqueta"),
+            pytest.param(["1,ESTADO,A,convenio,owner,24/09/2026,"], id="fecha-no-iso"),
+            pytest.param(["1,ESTADO,A,convenio,owner,2026-9-24,"], id="fecha-sin-ceros"),
+            pytest.param(["1,ESTADO,,,,,"], id="convocatoria-vacia"),
+        ],
+    )
+    def test_rechaza(self, tmp_path, filas):
+        with pytest.raises(ValueError):
+            cargar_etiquetas(ruta=_csv(tmp_path, filas))
+
+    def test_cacheado_por_ruta(self, tmp_path):
+        ruta = _csv(tmp_path, ["7,ESTADO,A,,,,"])
+        assert cargar_etiquetas(ruta=ruta) is cargar_etiquetas(ruta=ruta)
+        assert isinstance(cargar_etiquetas(ruta=ruta), tuple)
+
+
+class TestBalance:
+    def test_pares_por_estrato_con_poblacion(self, tmp_path):
+        ruta = _csv(tmp_path, _filas("ESTADO", 40, 35, 1000) + _filas("LOCAL", 3, 1, 2000))
+        b = balance(cargar_etiquetas(ruta=ruta))
+        assert list(b) == ["ESTADO", "AUTONOMICA", "LOCAL", "OTROS"]
+        assert b["ESTADO"] == Par(35, 40, "convocatorias muestreadas de ESTADO")
+        assert b["AUTONOMICA"] == Par(
+            0, 0, "convocatorias muestreadas de AUTONOMICA (exento: n < 30 filas)"
+        )
+        assert b["LOCAL"] == Par(1, 3, "convocatorias muestreadas de LOCAL (exento: n < 30 filas)")
+        for par in b.values():
+            assert isinstance(par, Par)
+            assert not isinstance(par.numerador, float)
+            assert not isinstance(par.denominador, float)
+
+    def test_porcentaje_none_sobre_cero(self):
+        assert Par(0, 0, "x").porcentaje is None
+        assert Par(1, 4, "x").porcentaje == 25.0
+
+
+class TestConjuntoEvaluable:
+    def test_cinco_por_estrato_nombra_los_cortos(self, tmp_path):
+        filas = []
+        for n, nivel in enumerate(["ESTADO", "AUTONOMICA", "LOCAL"]):
+            filas += _filas(nivel, 60, 5, 1000 * (n + 1))
+        filas += _filas("OTROS", 20, 5, 9000)
+        with pytest.raises(ConjuntoSinEtiquetar) as exc:
+            conjunto_evaluable(cargar_etiquetas(ruta=_csv(tmp_path, filas)))
+        msg = str(exc.value)
+        for nivel in ("ESTADO", "AUTONOMICA", "LOCAL"):
+            assert nivel in msg
+        assert "OTROS" in msg and "exento" in msg
+
+    def test_treinta_por_estrato_y_otros_entero_devuelve_las_etiquetadas(self, tmp_path):
+        filas = []
+        for n, nivel in enumerate(["ESTADO", "AUTONOMICA", "LOCAL"]):
+            filas += _filas(nivel, 60, 30, 1000 * (n + 1))
+        filas += _filas("OTROS", 20, 20, 9000)
+        etiquetas = cargar_etiquetas(ruta=_csv(tmp_path, filas))
+        evaluable = conjunto_evaluable(etiquetas)
+        assert isinstance(evaluable, tuple)
+        assert len(evaluable) == 110
+        assert evaluable == tuple(e for e in etiquetas if e.ruta_concesion is not None)
+
+    def test_otros_sin_etiquetas_esta_exento(self, tmp_path):
+        filas = []
+        for n, nivel in enumerate(["ESTADO", "AUTONOMICA", "LOCAL"]):
+            filas += _filas(nivel, 60, 30, 1000 * (n + 1))
+        filas += _filas("OTROS", 20, 0, 9000)
+        evaluable = conjunto_evaluable(cargar_etiquetas(ruta=_csv(tmp_path, filas)))
+        assert len(evaluable) == 90
+        assert all(e.nivel1 != "OTROS" for e in evaluable)
+
+
+_EMPAQUETADO = resources.files("boe_agent.datos").joinpath("ruta_concesion_etiquetas.csv")
+
+
+@pytest.mark.skipif(
+    not _EMPAQUETADO.is_file(),
+    reason="el CSV empaquetado ruta_concesion_etiquetas.csv aún no existe (lo produce el conductor)",
+)
+class TestElFicheroEmpaquetado:
+    def test_200_filas_0_etiquetas_y_no_evaluable(self):
+        etiquetas = cargar_etiquetas()
+        assert len(etiquetas) == 200
+        assert all(e.ruta_concesion is None for e in etiquetas)
+        b = balance(etiquetas)
+        assert [(p.numerador, p.denominador) for p in b.values()] == [
+            (0, 60), (0, 60), (0, 60), (0, 20)
+        ]
+        with pytest.raises(ConjuntoSinEtiquetar):
+            conjunto_evaluable(etiquetas)

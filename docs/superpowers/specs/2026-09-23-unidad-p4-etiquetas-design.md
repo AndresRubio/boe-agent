@@ -62,6 +62,15 @@ its recipient in the title. The sample is drawn from calls whose grants reached 
 honorific pattern (`D\.`, `Dña\.`, `DON `, `DOÑA `) for the owner to review before the file
 is committed. Measured on January 2025: **0 of 1,132** titles match it.
 
+> *Corrected at the first real draw, 2026-09-23. The pattern as first written (`D` without
+> a dot) flagged 3 of the 200 sampled titles — all false positives on `I+D` and `R.D.` — and
+> missed `Residencia San Miguel- Don Miguel Revuelta` (mixed case). It now requires the dot on
+> `D.`/`Dña.`, matches `Don`/`Doña` as words in any case, and flags exactly two titles in the
+> shipped file: `188607` (`R.D.`, a Real Decreto) and `1024482` (an institution named after a
+> person), both reviewed and kept — recorded
+> in `tests/fixtures/test_poblaciones.py::HONORIFICOS_REVISADOS` so a new flagged title
+> fails the suite until someone reviews it.*
+
 ---
 
 ## 2. What P4 builds
@@ -118,7 +127,7 @@ library). Anything from the 2025 baseline of 70,210 calls that the store does no
 | **P4-C2** | The draw is deterministic: running the script twice against the same base yields byte-identical output (tested on a seeded testcontainer with > 60 calls per stratum). | Order by `random()` → red. |
 | **P4-C3** | An unlabelled set is not evaluable: `conjunto_evaluable` raises `ConjuntoSinEtiquetar` naming the strata below 30 on the shipped file; with 30 labels per stratum seeded in a tmp file it returns them. | Lower the minimum to 0 → red. Return the unlabelled rows → red. |
 | **P4-C4** | A label without `etiquetador` or `fecha_etiqueta`, or a class outside `CLASES`, is refused at load. | Drop the check → red. |
-| **P4-C5** | `balance` serves pairs with population names, never a rate; the shipped file reads `0/60`, `0/60`, `0/60`, `0/20`. | Return a float → red. |
+| **P4-C5** | `balance` serves pairs with population names, never a rate; the shipped file reads `0/60`, `0/60`, `0/60`, `0/20` (OTROS with the suffix ` (exento: n < 30 filas)`, DP4-4). | Return a float → red. |
 | **P4-C6** | No title in the shipped file matches the honorific pattern (`tests/fixtures/test_poblaciones.py` style guard). | Insert `D. ` in a title → red. |
 | **P4-C7** | `0001`–`0019` untouched; no migration in this unit. | — |
 
@@ -126,6 +135,8 @@ library). Anything from the 2025 baseline of 70,210 calls that the store does no
 - **DP4-1** (reversible) 60/60/60/20 and seed `p4-2026-09-23`; redrawing is a new seed
   and a new file, never an edit of labelled rows.
 - **DP4-2** (reversible) `MINIMO_POR_ESTRATO = 30`.
+- **DP4-4** (reversible) a stratum with fewer than 30 rows in total is exempt from the
+  minimum and says so in its population string; today that is OTROS (20 rows).
 - **DP4-3** the file lives in `datos/` with the other curated data, not in
   `tests/fixtures/` (it is not a capture; it is a curated asset P5's code reads).
 

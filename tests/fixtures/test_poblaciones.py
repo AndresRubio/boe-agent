@@ -863,3 +863,38 @@ def test_las_paginas_declaradas_suman_lo_recibido(nombre):
     # `registros_en_la_fuente` aparte.
     supervivientes = doc.get("registros_en_la_fuente", len(doc["registros"]))
     assert recibidos - descartados == supervivientes
+
+
+# ---------------------------------------------------------------------------
+# P4: el conjunto etiquetado de la ruta de concesión (`datos/`)
+# ---------------------------------------------------------------------------
+
+RUTA_ETIQUETAS = FIXTURES.parents[1] / "src" / "boe_agent" / "datos" / "ruta_concesion_etiquetas.csv"
+
+#: Títulos que el patrón de honorífico marca y que se revisaron el 2026-09-23:
+#: ninguno nombra a un beneficiario persona física. `188607` es `R.D.` (Real
+#: Decreto); `1024482` es una residencia con epónimo, como cualquier
+#: institución que lleva el nombre de una persona.
+HONORIFICOS_REVISADOS = {188607, 1024482}
+
+
+def test_la_muestra_p4_tiene_las_cuotas_del_diseno():
+    from boe_agent.dominio.ruta_concesion import balance, cargar_etiquetas
+
+    etiquetas = cargar_etiquetas(ruta=RUTA_ETIQUETAS)
+    assert len(etiquetas) == 200
+    pares = balance(etiquetas)
+    assert {n: (p.numerador, p.denominador) for n, p in pares.items()} == {
+        "ESTADO": (0, 60), "AUTONOMICA": (0, 60), "LOCAL": (0, 60), "OTROS": (0, 20)
+    }
+
+
+def test_ningun_titulo_de_la_muestra_p4_nombra_a_una_persona_sin_revisar():
+    from boe_agent.dominio.ruta_concesion import cargar_etiquetas
+    from tests.fixtures.muestrear_ruta_concesion import senalar_honorificos
+
+    filas = [(e.id_convocatoria, e.nivel1, e.convocatoria) for e in cargar_etiquetas(ruta=RUTA_ETIQUETAS)]
+    marcados = {f[0] for f in senalar_honorificos(filas)}
+    # Control positivo: el patrón sí marca algo en la muestra real.
+    assert marcados, "el patrón no marca nada: o la muestra cambió o el patrón se rompió"
+    assert marcados == HONORIFICOS_REVISADOS, marcados - HONORIFICOS_REVISADOS
