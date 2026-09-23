@@ -17,8 +17,8 @@ persistent row. See §17 and §18.)* *(2026-09-17, later: the owner reaffirmed d
 16 — winners and final amounts only — and `ofertas_recibidas` came out of `0010`,
 `Contrato` and `db/contratos.py`. §18.)* *(2026-09-22: **unit P1 built** — `tipo_entidad`
 on `entidad` from two published CSVs, the curated `Q` list of twenty NIFs, migration `0016`
-**applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)* *(2026-09-23: **unit P2 built** — `concesion.retraso_publicacion` generated, `v_retraso_publicacion` per award month with its truncation horizon in the row, the read-only `retrasos` reporter (thirteenth entry point); migration `0017` **written, unapplied on 5433** *(applied and frozen there 2026-09-23, with `0018`–`0020`)*. §25.)* *(2026-09-23: **unit P3 built** — `spanish` full-text search over names and descriptions through one `IMMUTABLE` normaliser (six mojibake families), six expression GIN indexes and four `buscar_*` functions; the read-only `buscar` reporter (fourteenth entry point); `CREU ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` resolve to `Q2866001G`; migration `0018` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §26.)* *(2026-09-23: **unit P7 built** — seven `v_metrica_*` views with `libro` first, shares served as pairs, no coverage figure of their own; the read-only `metricas` reporter (fifteenth entry point) prints each libro's `v_cobertura` companions after every metric and the priorities caveat before composition; migration `0019` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §27.)* *(2026-09-23: **unit P4 built as scaffold** — 200 convocatorias drawn deterministically (60/60/60 + all 20 OTROS, seed `p4-2026-09-23`) into `datos/ruta_concesion_etiquetas.csv` with **0 of 200 labels, the owner's**; a loader that refuses to evaluate below 30 labels per stratum; no migration, no entry point. P5 waits on the labels. §28.)*
-Test suite: **2,587 passed, 11 deselected, 1 xfailed** offline (2026-09-23, after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
+**applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)* *(2026-09-23: **unit P2 built** — `concesion.retraso_publicacion` generated, `v_retraso_publicacion` per award month with its truncation horizon in the row, the read-only `retrasos` reporter (thirteenth entry point); migration `0017` **written, unapplied on 5433** *(applied and frozen there 2026-09-23, with `0018`–`0020`)*. §25.)* *(2026-09-23: **unit P3 built** — `spanish` full-text search over names and descriptions through one `IMMUTABLE` normaliser (six mojibake families), six expression GIN indexes and four `buscar_*` functions; the read-only `buscar` reporter (fourteenth entry point); `CREU ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` resolve to `Q2866001G`; migration `0018` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §26.)* *(2026-09-23: **unit P7 built** — seven `v_metrica_*` views with `libro` first, shares served as pairs, no coverage figure of their own; the read-only `metricas` reporter (fifteenth entry point) prints each libro's `v_cobertura` companions after every metric and the priorities caveat before composition; migration `0019` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §27.)* *(2026-09-23: **unit P4 built as scaffold** — 200 convocatorias drawn deterministically (60/60/60 + all 20 OTROS, seed `p4-2026-09-23`) into `datos/ruta_concesion_etiquetas.csv` with **0 of 200 labels, the owner's**; a loader that refuses to evaluate below 30 labels per stratum; no migration, no entry point. P5 waits on the labels. §28.)* *(2026-09-23: **unit O1 built** — decision 21's work queue: `cola_de_trabajo (fuente, ventana)` with `claim/complete/fail`, exponential backoff, a 3 h lease and `dead_letter` served as a `v_cobertura` companion; `cola` is the sixteenth entry point; migration `0021` **written, unapplied on 5433**. §29.)*
+Test suite: **2,694 passed, 11 deselected, 1 xfailed** offline (2026-09-23, after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
 and **11** tests carry `-m red`, of which unit 7's byte-identity test is the only one
 ever run (it passed, 2026-09-17). *(This line read 1,815 from 2026-09-17 to 2026-09-22.)*
 
@@ -2152,6 +2152,104 @@ failure mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 29. Unit O1 — "The work queue". Built 2026-09-23
+
+The first orchestration unit, decision 21 (`ingestion/09-orquestacion.md`). Design:
+[`docs/superpowers/specs/2026-09-23-unidad-o1-cola-design.md`](docs/superpowers/specs/2026-09-23-unidad-o1-cola-design.md);
+plan: `docs/superpowers/plans/2026-09-23-unidad-o1-cola.md`. One table, one module, one
+entry point (the sixteenth); **no network in any test, nothing run on 5433: `0021` is
+written and unapplied there.** Built in a `/loop` with Opus subagents, one per task.
+
+### What was built
+
+| commit | subject |
+|---|---|
+| `0e742bb` | O1 queda diseñada: la cola de trabajo de la decisión 21 como `cola_de_trabajo (fuente, ventana)`, costura `encolar/reclamar/completar/fallar` con backoff, arrendamiento y `dead_letter` servido como compañera, y la spec 09 enmendada porque la reanudación por página ya existe sin columna |
+| `5b1f9a2` | O1 tiene su plan: cuatro tareas en orden |
+| `3c27e12` | O1, tarea 1: `0021` crea `cola_de_trabajo (fuente, ventana)` con sus seis CHECK nombradas y `v_cobertura` gana `dias en dead_letter` por libro |
+| `ebd57c4` | O1, tarea 2: `db/cola.py` da la costura `encolar/reclamar/completar/fallar/reparto` sobre `cola_de_trabajo` |
+| `2d1fdde` | O1, tarea 3: `comandos/cola.py` es el decimosexto punto de entrada: `encolar` pone un rango, `procesar` reclama de uno en uno y pasa cada día por el barrido de su fuente, `estado` sólo lee |
+| `2c06ecb` | Revisión de O1: `cola reabrir` da a una persona la única salida de `dead_letter` sin abrir Python, y `reparto` pierde su `pragma: no cover` |
+
+- `migraciones/0021_cola_de_trabajo.sql` — `cola_de_trabajo (fuente, ventana)` PK,
+  `estado ∈ {pendiente, en_curso, hecho, fallido, dead_letter}`, `intentos`,
+  `ultimo_error`, `disponible_en`, `reclamada_en`, `actualizado_en`; six named CHECKs
+  (`fuente ∈ {bdns, boe}`, the five states, ISO `ventana`, `intentos >= 0`, non-empty
+  error, `en_curso ⇔ reclamada_en`); a partial index on the claimable states; and
+  `v_cobertura` re-created with `0020`'s body verbatim plus `dias en dead_letter` for
+  `concesiones` (`fuente = 'bdns'`) and `contratos` (`fuente = 'boe'`), `0/0` on an empty
+  queue. **The one table in the house that is `UPDATE`d in place**: a row is a lock and a
+  counter, not a record of what the source published (`AGENTS.md`, dated exception).
+- `src/boe_agent/db/cola.py` — the seam: `encolar` (`ON CONFLICT DO NOTHING`; returns
+  `{nuevas, ya_encoladas, reabiertas}`; `reabrir=True` is the only way out of
+  `dead_letter`, and a `hecho` is never reset), `reclamar` (`FOR UPDATE SKIP LOCKED`,
+  `ORDER BY ventana`, `pendiente`/`fallido` past `disponible_en` **or** `en_curso` past
+  `ARRENDAMIENTO`; commits), `completar`, `fallar` (`intentos += 1`; `fallido` with
+  `disponible_en = ahora + ESPERA_BASE · 2^(intentos-1)`, or `dead_letter` at
+  `MAXIMO_INTENTOS`; commits), `reparto` (five states + `sin_encolar`, summing to the
+  calendar). `MAXIMO_INTENTOS = 5`, `ESPERA_BASE = 5 min`, `ARRENDAMIENTO = 3 h`. Every
+  instant comes from one clock: the caller's `ahora` or Postgres `now()`, never Python's.
+- `src/boe_agent/comandos/cola.py` — `cola encolar|procesar|estado|reabrir`. `procesar`
+  claims **one item at a time**, runs it through the existing public sweep
+  (`barrido.barrer` / `barrido_boe.barrer` with `desde = hasta = ventana`), and decides
+  `completar` vs `fallar` from the sweep's own exit motivos (`motivos_de_salida`, made
+  public in both modules with a one-line alias for the old name). Exit 1 if any processed
+  item ended `fallido`/`dead_letter`, 0 otherwise, `nada que procesar` on an empty queue.
+  `estado` is read-only (`exigir_tablas`, exit 2 naming `cola_de_trabajo`) and prints the
+  six groups as pairs over `[dias del rango]` then the `v_cobertura` companion.
+  `cobertura.TABLAS_EXIGIDAS` gains `cola_de_trabajo`.
+- Tests: `tests/db/test_cola_esquema.py`, `test_cola_texto.py`, `test_cola.py` (34, two
+  connections for O1-C1), `tests/comandos/test_cola.py` (28), the `v_cobertura` cases in
+  `test_vistas.py`, and the Gherkin feature
+  `unidad-o1-ningun-dia-se-pierde-en-silencio.feature` (three scenarios).
+
+### What the execution found
+
+1. **Three of decision 21's four properties already held** before the queue: idempotent
+   (probe + L0 `cobertura`), checkpointed (`conteos_dia` / `observaciones_boe`) and
+   resumable inside a mega-day — `reanudacion_almacenada` derives the resume point from
+   `l0_paginas`, so **the spec's `ultima_pagina` column is not built** (DO1-3), and
+   `09-orquestacion.md` carries the dated note. What was missing was the fourth: a retry
+   with a record, a backoff, a dead letter and a mark of *in progress*.
+2. **A committed claim needs a lease.** `reclamar` must commit for a second process to see
+   it, so a process that dies mid-day leaves `en_curso` behind; `ARRENDAMIENTO` (4× the
+   measured mega-day) makes it reclaimable, and the reclaim does not count as an attempt.
+   The table records no owner, so a process whose lease was taken over can still close the
+   row; the docstring says so and the lease length is the guard.
+3. **`encolar` returns three counts, not the design's two**: `reabiertas` beside `nuevas`
+   and `ya_encoladas`, or a caller could not tell that `reabrir` did anything.
+4. **A bug (`_BUGS_QUE_NO_SE_ANOTAN`) is `fallar`ed and re-raised**, so it is retried after
+   its backoff like any failure; any other exception leaves the row `en_curso` until the
+   lease expires. Before `fallar` the runner rolls back what the sweep left uncommitted.
+5. **`ultimo_error` is the sweep's motivo text**, not the transport error: the latter is in
+   `conteos_dia.error` / `observaciones_boe.error`, where the ledger already keeps it.
+6. **The review added `cola reabrir`**: without it the "only a person reopens a dead
+   letter" rule needed a Python prompt. It reopens only `dead_letter` rows of the range and
+   prints `n/total reabiertos [dias del rango]`; the usage test had pinned `reabrir` as an
+   unknown sub-command and had to move to `borrar`.
+7. **`estado` prints the companion through `cobertura`'s formatter**, which appends the
+   percentage after the pair as every companion line in the house does; the queue's own
+   lines are pairs only.
+8. **Subagent trailers**: two of three subagents signed `Claude Opus 5.5` despite the
+   brief; both commits were amended to the house trailer.
+
+- Test suite after O1, offline, 2026-09-23: **2,694 passed, 11 deselected, 1 xfailed** in 8:01.
+
+### What is left
+
+- **Apply `0021` on 5433** — the next writing command (`entidades`, `cola encolar`, any
+  projection) applies and freezes it. `cobertura` exits 2 there until then, because its
+  `TABLAS_EXIGIDAS` now names `cola_de_trabajo`.
+- **The first real `procesar` is the owner's** — it spends requests. A cron line for the
+  daily re-sweep is an environment concern:
+  `cola encolar bdns <hoy-400d> <hoy>` then `cola procesar bdns` (the 562-day lag measured
+  in `04-sync.md` says the window is a decision, not a constant).
+- **`bdns_convocatorias`** as a `fuente` waits for an ingest; the CHECK is closed on purpose.
+- **Materialisation** and the second process sharing a queue: both wait for a measured
+  rate (`04-sync.md` §Request discipline).
+
+---
+
 ## 28. Unit P4 — "The labelled evaluation set (scaffold)". Built 2026-09-23
 
 The fourth post-processing unit, built as scaffold: everything around the labels, not the
@@ -2239,7 +2337,7 @@ strata are balanced — **its 200 labels are 0, and they are the owner's**.
 4. **The ISO date check is exact `YYYY-MM-DD`** — `2026-9-23` and a trailing time are refused.
 5. **The draw ran once, read-only, on 5433**; two runs gave byte-identical files.
 
-- Test suite after P4, offline, 2026-09-23: **2,587 passed, 11 deselected, 1 xfailed** in 7:16.
+- Test suite after P4, offline, 2026-09-23: **2,694 passed, 11 deselected, 1 xfailed** in 7:16.
 
 ### What is left
 

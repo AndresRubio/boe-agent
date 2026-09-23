@@ -27,6 +27,7 @@ taxonomy dimension tables. Then units 2, 3, 4 and 5 of the ingestion order:
 | P3 | full-text search | migration `0018`: `normalizar_busqueda`, six GIN expression indexes, `buscar_entidades`/`buscar_convocantes`/`buscar_organos`/`buscar_convocatorias`; `comandos/buscar.py` (read-only); `db/lectura.py` shared reader |
 | P7 | metric views | migration `0019`: seven `v_metrica_*` views (`libro` first, pairs not rates); `comandos/metricas.py` (read-only, companions after every metric, caveat before composition) |
 | P4 | the labelled evaluation set (scaffold) | `dominio/ruta_concesion.py`, `datos/ruta_concesion_etiquetas.csv` (200 rows, 0 labels), `tests/fixtures/muestrear_ruta_concesion.py`; no migration |
+| O1 | the work queue (decision 21) | migration `0021`: `cola_de_trabajo (fuente, ventana)` + `v_cobertura` `dias en dead_letter`; `db/cola.py` (`encolar/reclamar/completar/fallar/reparto`, backoff, 3 h lease); `comandos/cola.py` (`encolar|procesar|estado|reabrir`, sixteenth entry point) |
 
 P5 (the award-route classifier) waits on P4's labels: the file ships with 0 of 200, and they are the owner's.
 

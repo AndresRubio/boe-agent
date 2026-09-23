@@ -251,3 +251,13 @@ table and why: the row is a lock and a counter, not a record of what the source 
 Measurement report by the exploration subagent, 2026-09-23 (read-only); code lines cited
 inline. `09-orquestacion.md` amended in place with two dated notes (resumption without
 `ultima_pagina`; the partial day *is* on disk in L0).
+
+> *Notes after the build, 2026-09-23. (a) `encolar` returns `{nuevas, ya_encoladas,
+> reabiertas}` — three counts, not two — so a caller can see whether `reabrir` did anything;
+> `reabrir=True` reopens `dead_letter` rows only. (b) The review added a fourth sub-command,
+> `cola reabrir bdns|boe DESDE HASTA`, so that the person who decides to reopen a dead letter
+> does not need a Python prompt; §2.4's "three sub-commands" is therefore four. (c) A
+> `_BUGS_QUE_NO_SE_ANOTAN` exception is `fallar`ed (so it is retried after its backoff) and
+> re-raised; any other exception leaves the row `en_curso` until the lease expires. (d)
+> `ultimo_error` holds the sweep's motivo text; the transport error stays in the ledgers.
+> (e) The feature file lives in `tests/bdd/features/unidades/`, where the house keeps them.*

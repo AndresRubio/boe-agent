@@ -10,7 +10,7 @@ unauthenticated JSON REST) and **contratos** from BOE section 5A (XML per
 announcement). Current state: phase 1, ingestion units 2-5 and the BOE units
 7-9 are built; unit 6 (the 2025 backfill) is in progress and **no year has
 been backfilled**; the dev database on 5433 holds `0001`-`0015`, frozen on
-2026-09-22 by the first real run (one BOE day, 2025-01-15); `0016` (P1, `tipo_entidad`) was applied and frozen there on 2026-09-23; `0017` (P2), `0018` (P3), `0019` (P7) and `0020` (the buyerless-contract companion) were applied and frozen there on 2026-09-23, so **0001–0020 are frozen**; P4's labelled set ships with 0 of 200 labels (the owner's). What exists and what the backfill costs:
+2026-09-22 by the first real run (one BOE day, 2025-01-15); `0016` (P1, `tipo_entidad`) was applied and frozen there on 2026-09-23; `0017` (P2), `0018` (P3), `0019` (P7) and `0020` (the buyerless-contract companion) were applied and frozen there on 2026-09-23, so **0001–0020 are frozen**; `0021` (O1, the work queue) is written and unapplied there; P4's labelled set ships with 0 of 200 labels (the owner's). What exists and what the backfill costs:
 [`estado-actual.md`](docs/superpowers/specs/estado-actual.md).
 
 ## Commands
@@ -109,6 +109,9 @@ rules follow, and most of the code exists to enforce them:
 `valid_to`, `ingested_at`, `source_url`, `parser_version`; current state is
 `WHERE valid_to IS NULL`. A record that disappears gets a tombstone, **nothing
 is ever `DELETE`d**, and an unchanged record must issue *zero* SQL.
+*(Exception, 2026-09-23, unit O1: `cola_de_trabajo` is `UPDATE`d in place — a row there is
+a lock and a counter, not a record of what a source published; it is never `DELETE`d either,
+and `dead_letter` rows stay until a person reopens them.)*
 
 **Migrations are checksummed** over the whole file, comments included.
 Editing an already-applied one raises `MigracionAlterada`; add a new numbered

@@ -218,6 +218,24 @@ Spec: [06](06-validation.md)
 > retained-quarantine euros — because the delta needs ~15 live requests and no view can
 > re-derive it (design §4.2, §4.3). S8 restated no figure that already has an owner in Python.*
 
+### O1. The work queue — **built 2026-09-23**
+Decision 21's Postgres queue, after units 6 and 9 had shown what a range sweep needs and
+before any year is backfilled. `cola_de_trabajo (fuente, ventana)`, `claim/complete/fail`
+with exponential backoff, a 3 h lease on a committed claim, `dead_letter` after five
+attempts served as a `v_cobertura` companion per libro, and `cola` as the sixteenth entry
+point (`encolar | procesar | estado | reabrir`). `procesar` runs each day through the
+existing `barrer` of its source, one at a time, and never talks to `fuentes/` itself.
+**Done when:** two processes claim disjoint items without blocking (`SKIP LOCKED`); a failed
+day is not claimable before its backoff; the fifth failure is `dead_letter` and the row
+stays; a stale lease is reclaimed without counting an attempt; `estado` on a schema without
+`0021` exits 2 and creates nothing. Each has its mutation in the design's §5.
+Spec: [09](09-orquestacion.md) · [design](../2026-09-23-unidad-o1-cola-design.md)
+
+> *What the spec named and O1 did not build: `ultima_pagina` (resumption is derived from
+> `l0_paginas`, see the dated note in [09](09-orquestacion.md)); `bdns_convocatorias` as a
+> `fuente` (no ingest exists); cron (an environment concern); concurrency 2-4 (an intention,
+> not a measured rate — the runner claims one item at a time).*
+
 ---
 
 **Then** step 2 (storage schema) and beyond — not covered by this spec set.
