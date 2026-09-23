@@ -2199,7 +2199,7 @@ are corrected to say so.)*
   / por órgano / por anuncio) by `upper(nif_adjudicatario)`, `NoAplica` for an `idp:` clave,
   every `v_cobertura` companion and period row. No field sums both ledgers; `importe` is
   never read (`tests/guardas/test_importe_no_se_agrega.py` scans the module).
-- `src/boe_agent/comandos/ficha.py` (new) — the seventeenth entry point, the seventh
+- `src/boe_agent/comandos/ficha.py` (new) — the seventeenth entry point, the eighth
   read-only one: `ficha <NIF | texto>` prints the header, the two never-summed blocks,
   every ledger-wide `v_cobertura` row with the swept periods, then the AVISO; a masked
   input exits 2 without connecting, an ambiguous name exits 1 without choosing.
