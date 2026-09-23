@@ -9,9 +9,9 @@ ninguna línea. Un texto se busca por su nombre en los dos libros (P3b):
 concesiones y contratos del BOE; lo enmascarado o sin NIF nunca tiene
 ficha, sólo se cuenta y se dice en una línea, `linea_sin_ficha`.
 
-Salidas: 0 ficha impresa; 1 ninguna coincidencia, varias, o un NIF sin
-filas en ningún libro; 2 sin argumento, entrada con `*`, o esquema
-incompleto. Las dos primeras de 2 salen sin conectar.
+Salidas: 0 ficha impresa; 1 ninguna coincidencia, varias, o una clave (por
+NIF o por nombre) sin filas en ningún libro; 2 sin argumento, entrada con
+`*`, o esquema incompleto. Las dos primeras de 2 salen sin conectar.
 
 Spec: `docs/superpowers/specs/2026-09-23-unidad-f1-ficha-design.md` §2.4.
 Spec: `docs/superpowers/specs/2026-09-24-unidad-p3b-adjudicatarios-design.md` §2.4.

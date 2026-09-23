@@ -304,3 +304,91 @@ class TestPorNombre:
         assert codigo == 0
         assert salida[0] == f"# nif:{NIF_SOLO_BOE}  (sin fila en entidad)"
         assert salida[1] == comando.linea_sin_ficha("solo boe", 1)
+        assert salida.count(comando.linea_sin_ficha("solo boe", 1)) == 1
+
+    def test_una_clave_en_los_dos_libros_no_suma_en_las_candidatas(
+        self, conn, monkeypatch, capsys
+    ):
+        # Diseño §4, "No cross-ledger sum": una clave fundida imprime cada
+        # cuenta en su columna, nunca su suma. Mutación: en `_candidata`,
+        # imprimir `veces_c + adjudicaciones` para la clave fundida -> "3"
+        # aparece donde debería decir "2 adjudicaciones".
+        nif_fundida, nif_segunda = "A00000001", "B00000002"
+        _sembrar_concesiones(conn, [
+            _concesion(70, nif_beneficiario=nif_fundida, id_persona=4701,
+                       beneficiario_raw=f"{nif_fundida} ALCORNOQUE SA"),
+            _concesion(71, nif_beneficiario=nif_segunda, id_persona=4702,
+                       beneficiario_raw=f"{nif_segunda} ALCORNOQUE DOS"),
+        ])
+        _sembrar_contratos(conn, [
+            _contrato(70 + i, nif_adjudicatario=nif_fundida, adjudicatario_raw="ALCORNOQUE, S.A.")
+            for i in range(2)
+        ])
+        entidades.proyectar_entidades(conn)
+        conn.commit()
+        codigo, salida, _ = _ejecutar(monkeypatch, capsys, conn, "alcornoque")
+        assert codigo == 1
+        linea_fundida = (
+            f"   nif:{nif_fundida} · {nif_fundida} ALCORNOQUE SA"
+            " · concesiones 1 grafías, 1 veces · contratos 1 grafías, 2 adjudicaciones"
+        )
+        assert linea_fundida in salida
+        assert not any("3 veces" in l or "3 adjudicaciones" in l for l in salida)
+
+    def test_las_candidatas_tambien_dicen_el_sin_ficha(self, conn, monkeypatch, capsys):
+        # El aviso de `sin_ficha` sale "en toda salida" (P3b §2.4), no sólo
+        # en un dossier. Mutación: quitar el `print(sin_ficha)` de la rama
+        # `Candidatas` de `_main`.
+        _sembrar_concesiones(conn, [
+            _concesion(80, nif_beneficiario="A00000003", id_persona=4801,
+                       beneficiario_raw="A00000003 ALCORNOQUE UNO"),
+            _concesion(81, nif_beneficiario="B00000004", id_persona=4802,
+                       beneficiario_raw="B00000004 ALCORNOQUE DOS"),
+        ])
+        _sembrar_contratos(conn, [
+            _contrato(80, nif_adjudicatario="****0891*", adjudicatario_raw="Alcornoque Enmascarado"),
+        ])
+        entidades.proyectar_entidades(conn)
+        conn.commit()
+        codigo, salida, _ = _ejecutar(monkeypatch, capsys, conn, "alcornoque")
+        assert codigo == 1
+        assert salida[0] == '"alcornoque": 2 claves coinciden; la ficha necesita una.'
+        assert salida[-2] == "repite con el NIF: python -m boe_agent.comandos.ficha <NIF>"
+        assert salida[-1] == comando.linea_sin_ficha("alcornoque", 1)
+
+    def test_el_camino_vacio_por_nombre_tambien_dice_el_sin_ficha(
+        self, sembrada, monkeypatch, capsys
+    ):
+        # `leida.vacia` es alcanzable por nombre: una clave publicada no se
+        # desaprende (`entidad_nombre` conserva la grafía aunque sus
+        # concesiones dejen de ser vigentes) y, sin contratos de ese NIF,
+        # queda vacía en los dos libros. `sembrada` más una fila de lastre
+        # aportan 6 recuentos vigentes antes de retirar uno solo, para que
+        # la baja no dispare `DimensionMenguada` (umbral 80%: 5/6 ≈ 83%).
+        # Mutación: quitar el `print(sin_ficha)` de la rama `leida.vacia`.
+        nif = "A00000009"
+        _sembrar_concesiones(sembrada, [
+            _concesion(50, nif_beneficiario=nif, id_persona=1099,
+                       beneficiario_raw="ZARAGATONA SA"),
+            _concesion(51, nif_beneficiario="B00000008", id_persona=1098,
+                       beneficiario_raw="LASTRE PARA EL UMBRAL"),
+        ])
+        entidades.proyectar_entidades(sembrada)
+        sembrada.commit()
+        sembrada.execute(
+            "UPDATE concesion SET valid_to = now() WHERE nif_beneficiario = %s", (nif,)
+        )
+        sembrada.commit()
+        with pytest.warns(entidades.EntidadHundida):
+            entidades.proyectar_entidades(sembrada)
+        sembrada.commit()
+        _sembrar_contratos(sembrada, [
+            _contrato(70, nif_adjudicatario="****0891*",
+                      adjudicatario_raw="Zaragatona Enmascarada"),
+        ])
+        sembrada.commit()
+
+        codigo, salida, _ = _ejecutar(monkeypatch, capsys, sembrada, "zaragatona")
+        assert codigo == 1
+        assert salida[0] == f"ningún libro tiene filas para nif:{nif}"
+        assert comando.linea_sin_ficha("zaragatona", 1) in salida
