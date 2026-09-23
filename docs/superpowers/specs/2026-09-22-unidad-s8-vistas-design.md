@@ -352,7 +352,7 @@ the table exists in no database yet.
 | concesiones | no atribuidos | current rows with `nif_beneficiario IS NULL` | current rows | `concesion` | **2,943 / 41,170** (A) |
 | concesiones | dinero no atribuido | `sum(ayuda_equivalente)` of those | `sum(ayuda_equivalente)` | `concesion` | **182,354.99 / 733,729,335.83 €** (A) |
 | concesiones | bandera blanda | current rows with `ayuda_supera_importe` | current rows | `concesion` | **0 / 41,170** (A) |
-| concesiones | descartes de L0 (total) | `sum(registros_descartados)` | `sum(registros + registros_descartados)` | `l0_paginas` | **2,428,540 / 2,470,568** (A) |
+| concesiones | descartes de L0 (total) | `sum(registros_descartados)` | `sum(registros + registros_descartados)` | `l0_paginas` | **2,428,540 / 2,470,568** (A) *(withdrawn 2026-09-23: 422 / 700 double-counted; S8b, `0023`)* |
 | concesiones | descartes de L0 (por ventana) | the same, grouped | the same, grouped | `l0_paginas` | 34 ventanas (A) |
 | contratos | cuarentena | open `contrato_cuarentena` | those + current `contrato` | `contrato_cuarentena`, `contrato` | **0 / 30** (B, parsed not stored) |
 | contratos | adjudicatario sin clave | current rows with NIF null **or** masked | current rows | `contrato` | **4 / 30** (B) |
