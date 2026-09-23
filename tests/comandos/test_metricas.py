@@ -44,6 +44,10 @@ ESPERADO = (
 )
 
 
+#: El tope del coordinador, escrito aquí y no leído de `metricas.MAXIMO_FILAS`.
+MAXIMO_FILAS_ESPERADO = 20
+
+
 class ConexionQueNoSeCierra:
     """`_main` cierra la conexión que abre; el test sigue leyendo."""
 
@@ -122,7 +126,7 @@ def sembrada(conn):
 class TestElInforme:
     def test_las_siete_cabeceras_en_orden_con_su_libro(self, sembrada, capsys):
         lineas = _ejecutar(capsys)
-        cabeceras = [l for l in lineas if l.startswith("## ")]
+        cabeceras = [l.rsplit(" (", 1)[0] for l in lineas if l.startswith("## ")]
         assert cabeceras == [f"## {v} [{', '.join(ls)}]" for v, ls in ESPERADO]
 
     def test_tras_cada_metrica_sus_companeras_y_despues_de_las_filas(self, sembrada, capsys):
@@ -174,7 +178,8 @@ class TestElInforme:
 
     def test_el_aviso_entre_la_cabecera_y_las_filas_de_la_composicion(self, sembrada, capsys):
         lineas = _ejecutar(capsys)
-        cabecera = lineas.index("## v_metrica_composicion [concesiones, contratos]")
+        cabecera = next(i for i, l in enumerate(lineas)
+                        if l.startswith("## v_metrica_composicion [concesiones, contratos] ("))
         aviso = metricas.AVISO_PRIORIDADES.splitlines()
         assert 1 <= len(aviso) <= 4
         assert "sanidad" in metricas.AVISO_PRIORIDADES.lower()
@@ -200,7 +205,9 @@ class TestElInforme:
 
     def test_una_base_vacia_imprime_cabeceras_sin_filas_y_companeras(self, conn, capsys):
         bloques = _bloques(_ejecutar(capsys))
-        assert [b[0] for b in bloques] == [f"## {v} [{', '.join(ls)}]" for v, ls in ESPERADO]
+        assert [b[0] for b in bloques] == [
+            f"## {v} [{', '.join(ls)}] (0 filas)" for v, ls in ESPERADO
+        ]
         for bloque, (_vista, libros) in zip(bloques, ESPERADO):
             assert "(sin filas)" in bloque
             for libro in libros:
@@ -208,6 +215,37 @@ class TestElInforme:
                 assert companeras
                 assert all("0/0 = sin denominador" in c for c in companeras
                            if "no atribuidos" in c)
+
+
+class TestElTope:
+    """Como mucho `MAXIMO_FILAS_ESPERADO` filas por vista, con la cuenta
+    verdadera en la cabecera: veinte filas impresas no se leen como veinte."""
+
+    def test_veinticinco_beneficiarios_veinte_filas_y_la_cuenta_verdadera(self, conn, capsys):
+        _sembrar_concesiones(
+            conn,
+            [_g(i, nif_beneficiario=None, id_persona=6000 + i,
+                importe=Decimal(i + 1), ayuda_equivalente=Decimal(i + 1))
+             for i in range(25)],
+        )
+        proyectar_convocantes(conn)
+        conn.commit()
+        (cuantas,) = _uno(conn, "SELECT count(*) FROM v_metrica_dependencia_beneficiario")
+        assert cuantas == 25
+
+        bloques = _bloques(_ejecutar(capsys))
+
+        dependencia = bloques[1]
+        assert dependencia[0] == (
+            "## v_metrica_dependencia_beneficiario [concesiones] (25 filas)"
+        )
+        fin = dependencia.index("compañeras [concesiones]:")
+        filas = dependencia[2:fin]  # tras la cabecera y la línea de columnas
+        assert filas[-1] == "   … y 5 filas más"
+        assert len(filas[:-1]) == MAXIMO_FILAS_ESPERADO
+        # Una vista con una sola fila no lleva la línea del resto.
+        assert bloques[0][0].endswith("(1 filas)")
+        assert not any(l.startswith("   … y ") for l in bloques[0])
 
 
 class TestSoloLee:

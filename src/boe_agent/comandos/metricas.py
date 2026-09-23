@@ -12,9 +12,10 @@ una métrica.
 Uso: `python -m boe_agent.comandos.metricas` (sin argumentos).
 
 Invariantes:
-- Cada vista sale como un bloque `## <vista> [<libro>]`, una línea con los
-  nombres de columna y una línea por fila, e **inmediatamente después**
-  `compañeras [<libro>]:` con las filas de `v_cobertura` de ese libro
+- Cada vista sale como un bloque `## <vista> [<libro>] (N filas)`, con la
+  cuenta VERDADERA, una línea con los nombres de columna y como mucho
+  `MAXIMO_FILAS` filas (el resto, `… y M filas más`), e **inmediatamente
+  después** `compañeras [<libro>]:` con TODAS las filas de `v_cobertura` de ese libro
   (`ventana IS NULL`) en la forma de `comandos/cobertura.py`. Una métrica
   sin sus compañeras no se imprime: las dos salen del mismo bucle.
 - Ninguna cuota sale como porcentaje suelto: `top1 = euros_top1/euros = %`,
@@ -120,6 +121,10 @@ NO_COMPUTABLES = (
     " vive en la convocatoria, que aún no se ingiere)",
 )
 
+#: Filas impresas por vista, como en `comandos/buscar.py`; la cuenta
+#: verdadera va en la cabecera y el resto se nombra en una última línea.
+MAXIMO_FILAS = 20
+
 CONSULTA_COMPANERAS = (
     "SELECT libro, figura, numerador, denominador, poblacion FROM v_cobertura"
     " WHERE ventana IS NULL ORDER BY libro, figura"
@@ -183,15 +188,17 @@ def _informar(filas: dict[str, list[tuple]], companeras: list[tuple]) -> None:
     for vista in VISTAS:
         filas_vista = filas[vista]
         libros = tuple(dict.fromkeys(f[0] for f in filas_vista)) or LIBROS[vista]
-        print(f"## {vista} [{', '.join(libros)}]")
+        print(f"## {vista} [{', '.join(libros)}] ({len(filas_vista)} filas)")
         if vista == "v_metrica_composicion":
             print(AVISO_PRIORIDADES)
         if not filas_vista:
             print("(sin filas)")
         else:
             print(_cabecera_columnas(vista))
-            for fila in filas_vista:
+            for fila in filas_vista[:MAXIMO_FILAS]:
                 print(_fila(vista, fila))
+            if len(filas_vista) > MAXIMO_FILAS:
+                print(f"   … y {len(filas_vista) - MAXIMO_FILAS} filas más")
         for libro in libros:
             _companeras(libro, companeras)
     for linea in NO_COMPUTABLES:
