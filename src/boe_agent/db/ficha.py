@@ -1,0 +1,308 @@
+"""La ficha de una entidad: lo que recibió en concesiones y lo que ganó en
+contratos, en dos bloques que no se suman nunca, más las filas de
+`v_cobertura` de los dos libros, todo leído en la misma instantánea.
+
+Capa `db/`: recibe una conexión abierta, lee y devuelve dataclasses
+congeladas. No abre ni cierra la conexión, no aplica ninguna migración, no
+escribe nada, no sale a la red y no importa nada de `comandos/`.
+
+Invariantes:
+- Ningún campo de `Ficha` guarda una cifra calculada con los dos libros.
+- El dinero de concesiones es `ayuda_equivalente` y el de contratos
+  `importe_adjudicacion`; `importe` no se lee.
+- Una concesión es de una `clave` por la misma regla con la que
+  `db/entidades.py::_resolver` construye la dimensión (diseño §2.3.1):
+  así la cuenta de una ficha es la suma de las `veces` de sus grafías.
+- Un contrato es de un NIF si `upper(nif_adjudicatario)` lo es: el
+  parser del BOE no pasa el NIF a mayúsculas.
+- Una entidad `idp:` no tiene bloque de contratos (`NoAplica`) y no se
+  lanza ninguna consulta a `contrato` por ella.
+- Las compañeras y el periodo son filas de `v_cobertura` tal cual; esta
+  ficha no define ninguna cifra de cobertura propia.
+
+Spec: `docs/superpowers/specs/2026-09-23-unidad-f1-ficha-design.md` §2.3.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+import psycopg
+
+from boe_agent.db.lectura import leer, leer_varias
+from boe_agent.db.migraciones import EsquemaIncompleto
+from boe_agent.dominio.entrada_ficha import Nif, Texto
+
+#: Las relaciones que lee la ficha. `comandos/ficha.py` les suma las de
+#: `comandos/cobertura.py`, porque `v_cobertura` lee muchas más.
+TABLAS_EXIGIDAS = ("entidad", "entidad_nombre", "concesion", "contrato", "v_cobertura")
+
+#: `exigir_tablas` sólo mira relaciones: una base migrada hasta `0017`
+#: tiene todas las tablas y no la función, y sin esto el primer `SELECT`
+#: fallaría con `UndefinedFunction` en vez de decir qué falta.
+FUNCIONES_EXIGIDAS = ("buscar_entidades(text)",)
+
+CONSULTA_FUNCIONES_AUSENTES = (
+    "SELECT f FROM unnest(%s::text[]) WITH ORDINALITY AS u(f, orden)"
+    " WHERE to_regprocedure(f) IS NULL ORDER BY orden"
+)
+
+MAXIMO_CANDIDATAS = 20
+
+#: Las dos figuras de `v_cobertura` que dicen qué días se miraron.
+FIGURAS_DE_PERIODO = ("ventanas del mes barridas", "completitud del sumario")
+
+
+@dataclass(frozen=True)
+class Unica:
+    """Lo pedido es una sola entidad: su `clave` (`nif:X` o `idp:N`)."""
+
+    clave: str
+
+
+@dataclass(frozen=True)
+class Candidatas:
+    """Lo pedido coincide con varias: las primeras `MAXIMO_CANDIDATAS` filas
+    de `buscar_entidades` y `total`, la cuenta verdadera."""
+
+    filas: tuple[tuple, ...]
+    total: int
+
+
+@dataclass(frozen=True)
+class Ninguna:
+    """Lo pedido no coincide con ninguna entidad."""
+
+
+@dataclass(frozen=True)
+class Cabecera:
+    """La fila de `entidad`, o `None` en los dos campos si no la hay (un NIF
+    que sólo está en contratos)."""
+
+    clave: str
+    nombre_preferido: str | None
+    tipo_entidad: str | None
+
+
+@dataclass(frozen=True)
+class BloqueConcesiones:
+    """Lo que la entidad recibió en concesiones vigentes, en `ayuda_equivalente`."""
+
+    n: int
+    ayuda_equivalente: Decimal
+    desde: date | None
+    hasta: date | None
+    por_convocante: tuple[tuple, ...]
+    por_convocatoria: tuple[tuple, ...]
+
+
+@dataclass(frozen=True)
+class BloqueContratos:
+    """Lo que el NIF ganó en contratos vigentes, en `importe_adjudicacion`."""
+
+    nif: str
+    n: int
+    importe_adjudicacion: Decimal
+    anuncios: int
+    por_organo: tuple[tuple, ...]
+    por_anuncio: tuple[tuple, ...]
+
+
+@dataclass(frozen=True)
+class NoAplica:
+    """Una entidad `idp:` no tiene bloque de contratos: no es un resultado vacío."""
+
+    motivo: str = "sin NIF, el BOE sólo se cruza por NIF"
+
+
+@dataclass(frozen=True)
+class Ficha:
+    """La ficha entera. Ningún campo guarda una cifra de los dos libros."""
+
+    cabecera: Cabecera
+    grafias_concesiones: tuple[tuple[str, int], ...]
+    grafias_boe: tuple[tuple[str, int], ...]
+    concesiones: BloqueConcesiones
+    contratos: BloqueContratos | NoAplica
+    companeras: tuple[tuple, ...]
+    periodo: tuple[tuple, ...]
+
+    @property
+    def vacia(self) -> bool:
+        """Ningún libro tiene filas para esta clave."""
+        sin_contratos = isinstance(self.contratos, NoAplica) or self.contratos.n == 0
+        return self.concesiones.n == 0 and sin_contratos
+
+
+#: Las concesiones vigentes de `%(clave)s`, por la regla de
+#: `db/entidades.py::_resolver`: con NIF, la del NIF; sin él, la del menor
+#: NIF visto con su `id_persona` en `concesion` vigente; si no hay, la de la
+#: entidad almacenada con ese `id_persona`; si tampoco, `idp:`. Los dos
+#: `LEFT JOIN` no multiplican filas: `nif_de_idp` agrupa por `id_persona` y
+#: `entidad.id_persona` es único (`entidad_id_persona_unico`). El `min` va
+#: con `COLLATE "C"` porque el de `_resolver` es el `min` de Python, que
+#: compara por punto de código: con la colación de la base, dos NIF que no
+#: fueran sólo mayúsculas y dígitos podrían ordenarse al revés.
+_PROPIAS = """
+WITH nif_de_idp AS (
+    SELECT id_persona, min(nif_beneficiario COLLATE "C") AS nif
+    FROM concesion
+    WHERE valid_to IS NULL AND nif_beneficiario IS NOT NULL
+    GROUP BY id_persona
+),
+propias AS (
+    SELECT c.*
+    FROM concesion c
+    LEFT JOIN nif_de_idp p
+      ON c.nif_beneficiario IS NULL AND p.id_persona = c.id_persona
+    LEFT JOIN entidad e
+      ON c.nif_beneficiario IS NULL AND e.id_persona = c.id_persona AND e.nif IS NOT NULL
+    WHERE c.valid_to IS NULL
+      AND CASE
+            WHEN c.nif_beneficiario IS NOT NULL THEN 'nif:' || c.nif_beneficiario
+            WHEN p.nif IS NOT NULL THEN 'nif:' || p.nif
+            WHEN e.nif IS NOT NULL THEN 'nif:' || e.nif
+            ELSE 'idp:' || c.id_persona
+          END = %(clave)s
+)
+"""
+
+_CONSULTAS_COMUNES = {
+    "cabecera": (
+        "SELECT clave, nombre_preferido, tipo_entidad FROM entidad WHERE clave = %(clave)s"
+    ),
+    "grafias_concesiones": (
+        "SELECT nombre_raw, veces FROM entidad_nombre"
+        " WHERE entidad_clave = %(clave)s AND veces > 0 ORDER BY veces DESC, nombre_raw"
+    ),
+    "concesiones": _PROPIAS + (
+        "SELECT count(*), coalesce(sum(ayuda_equivalente), 0),"
+        " min(fecha_concesion), max(fecha_concesion) FROM propias"
+    ),
+    "por_convocante": _PROPIAS + (
+        "SELECT nivel1, nivel2, nivel3, count(*), sum(ayuda_equivalente) FROM propias"
+        " GROUP BY nivel1, nivel2, nivel3 ORDER BY 5 DESC, 1, 2, 3"
+    ),
+    "por_convocatoria": _PROPIAS + (
+        "SELECT id_convocatoria, convocatoria, count(*), sum(ayuda_equivalente) FROM propias"
+        " GROUP BY id_convocatoria, convocatoria ORDER BY 4 DESC, 1"
+    ),
+    "companeras": (
+        "SELECT libro, figura, ventana, numerador, denominador, poblacion FROM v_cobertura"
+        " WHERE ventana IS NULL ORDER BY libro, figura"
+    ),
+    "periodo": (
+        "SELECT libro, figura, ventana, numerador, denominador, poblacion FROM v_cobertura"
+        " WHERE ventana IS NOT NULL AND figura = ANY(%(figuras)s) ORDER BY libro, ventana"
+    ),
+}
+
+_DEL_NIF = "FROM contrato WHERE valid_to IS NULL AND upper(nif_adjudicatario) = %(nif)s"
+
+_CONSULTAS_DE_CONTRATOS = {
+    "grafias_boe": (
+        f"SELECT adjudicatario_raw, count(*) {_DEL_NIF}"
+        " GROUP BY adjudicatario_raw ORDER BY 2 DESC, 1"
+    ),
+    "contratos": (
+        "SELECT count(*), coalesce(sum(importe_adjudicacion), 0), count(DISTINCT documento_id)"
+        f" {_DEL_NIF}"
+    ),
+    "contratos_por_organo": (
+        f"SELECT nif_organo, organo_raw, count(*), sum(importe_adjudicacion) {_DEL_NIF}"
+        " GROUP BY nif_organo, organo_raw ORDER BY 4 DESC, 1, 2"
+    ),
+    "contratos_por_anuncio": (
+        f"SELECT documento_id, lote, importe_adjudicacion {_DEL_NIF}"
+        " ORDER BY importe_adjudicacion DESC, documento_id, lote"
+    ),
+}
+
+
+def resolver(conn: psycopg.Connection | None, entrada: Nif | Texto) -> Unica | Candidatas | Ninguna:
+    """De lo que se pidió a una clave, a una lista de candidatas o a nada.
+    Un `Nif` se resuelve sin consultar (una clave `nif:` que sólo tenga
+    contratos no tiene fila en `entidad` y aun así tiene ficha); un `Texto`
+    pasa por `buscar_entidades`. Lanza `EsquemaIncompleto` si falta una
+    tabla o la función. No sale a la red.
+
+    Transacción: la de `leer`, deshecha tras cada lectura.
+
+    Por qué nunca elige: con varias coincidencias, quedarse con la primera
+    sería publicar la ficha de alguien que el usuario no pidió."""
+    if isinstance(entrada, Nif):
+        return Unica(f"nif:{entrada.valor}")
+    ausentes = leer(
+        conn,
+        tablas=TABLAS_EXIGIDAS,
+        consulta=CONSULTA_FUNCIONES_AUSENTES,
+        parametros=(list(FUNCIONES_EXIGIDAS),),
+    )
+    if ausentes:
+        nombres = ", ".join(fila[0] for fila in ausentes)
+        raise EsquemaIncompleto(f"faltan las funciones de búsqueda: {nombres} (migración 0018)")
+    filas = leer(
+        conn,
+        tablas=TABLAS_EXIGIDAS,
+        consulta=(
+            "SELECT clave, nombre_preferido, grafias_coincidentes, veces_coincidentes"
+            " FROM buscar_entidades(%s) ORDER BY veces_coincidentes DESC, clave"
+        ),
+        parametros=(entrada.valor,),
+    )
+    if not filas:
+        return Ninguna()
+    if len(filas) == 1:
+        return Unica(filas[0][0])
+    return Candidatas(tuple(filas[:MAXIMO_CANDIDATAS]), len(filas))
+
+
+def leer_ficha(
+    conn: psycopg.Connection, clave: str, *, tablas: Sequence[str] = TABLAS_EXIGIDAS
+) -> Ficha:
+    """Lee la ficha de `clave` (`nif:X` o `idp:N`) en una sola instantánea
+    con `leer_varias`. Lanza `EsquemaIncompleto` si falta alguna de
+    `tablas`. No sale a la red.
+
+    Transacción: la de `leer_varias`, `REPEATABLE READ` y deshecha al salir.
+
+    Por qué una sola instantánea: los totales y las compañeras tienen que
+    describir el mismo estado de la base."""
+    nif = clave.removeprefix("nif:") if clave.startswith("nif:") else None
+    parametros = {"clave": clave, "nif": nif, "figuras": list(FIGURAS_DE_PERIODO)}
+    consultas = dict(_CONSULTAS_COMUNES)
+    if nif is not None:
+        consultas.update(_CONSULTAS_DE_CONTRATOS)
+    filas = leer_varias(
+        conn,
+        tablas=tablas,
+        consultas={
+            nombre: (sql, parametros if "%(" in sql else None)
+            for nombre, sql in consultas.items()
+        },
+    )
+
+    cabecera = filas["cabecera"]
+    n, euros, desde, hasta = filas["concesiones"][0]
+    contratos: BloqueContratos | NoAplica = NoAplica()
+    if nif is not None:
+        m, adjudicado, anuncios = filas["contratos"][0]
+        contratos = BloqueContratos(
+            nif, m, adjudicado, anuncios,
+            tuple(filas["contratos_por_organo"]), tuple(filas["contratos_por_anuncio"]),
+        )
+    return Ficha(
+        cabecera=Cabecera(clave, *cabecera[0][1:]) if cabecera else Cabecera(clave, None, None),
+        grafias_concesiones=tuple(filas["grafias_concesiones"]),
+        grafias_boe=tuple(filas.get("grafias_boe", ())),
+        concesiones=BloqueConcesiones(
+            n, euros, desde, hasta,
+            tuple(filas["por_convocante"]), tuple(filas["por_convocatoria"]),
+        ),
+        contratos=contratos,
+        companeras=tuple(filas["companeras"]),
+        periodo=tuple(filas["periodo"]),
+    )
