@@ -188,6 +188,12 @@ an incomplete schema; no percentage anywhere. Requires at least one argument.
 > becomes `ÑCRUZ ROJA?` and matches nothing; the fix is to replace `¿` only between
 > letters (`regexp_replace` with lookarounds), which the frozen `0018` cannot get once
 > applied.*
+>
+> *Both fixed later the same day, before `0018` was applied anywhere: `translate` lists
+> `áéíóúüñ` alongside the capitals, and `¿` becomes `Ñ` only when a letter precedes and
+> follows it (`([A-Za-zÀ-ÿ])¿(?=[A-Za-zÀ-ÿ])`, an explicit range so it does not depend on
+> `lc_ctype` either). §2.1 step 3 as written above is therefore superseded by the migration's
+> own header.*
 
 ## 7. Provenance
 Fixture and `SELECT`s on 5433, 2026-09-23. Families: `ingestion/08-measurements.md`.

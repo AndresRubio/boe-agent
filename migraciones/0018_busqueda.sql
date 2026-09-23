@@ -27,18 +27,24 @@
 --
 -- 1. Las seis familias: las cinco medidas (`ingestion/08-measurements.md`, diseño
 --    §1.1), **las de dos caracteres primero**: `Ã‘`, `Ã¿`, `Ã?` -> `Ñ`;
---    `Ã‰` -> `É`; y sólo después los sueltos `¿` -> `Ñ` y `Ð` -> `Ñ`. El
---    orden no es estético: `Ã¿` CONTIENE `¿`, y reemplazar primero el corto
---    dejaría `ESPAÃÑOLA`, otra palabra rota.
+--    `Ã‰` -> `É`; después el suelto `Ð` -> `Ñ`; y por último `¿` -> `Ñ`,
+--    **sólo entre dos letras** (`regexp_replace`, con `À-ÿ` explícito para
+--    no depender de `lc_ctype`): `ESPA¿OLA` es mojibake, `¿cruz roja?` es
+--    una pregunta, y convertir ese `¿` inicial daría `ÑCRUZ`, que no casa
+--    con nada. El orden no es estético: `Ã¿` CONTIENE `¿`, y reemplazar
+--    primero el corto dejaría `ESPAÃÑOLA`, otra palabra rota.
 -- 2. `upper()`. La fuente publica casi todo en mayúsculas; quien busca, no.
--- 3. `translate('ÁÉÍÓÚÜ' -> 'AEIOUU')`: `Coruña`/`CORUÑA` y
---    `POLÍTICA`/`POLITICA` se encuentran. **`Ñ` se conserva**: es una letra,
---    no una tilde, y quitarla fundiría `AÑO` con `ANO`.
+-- 3. `translate('ÁÉÍÓÚÜáéíóúüñ' -> 'AEIOUUAEIOUUÑ')`: `Coruña`/`CORUÑA` y
+--    `POLÍTICA`/`POLITICA` se encuentran. Las minúsculas van en la lista
+--    porque `upper()` sólo las sube si `lc_ctype` conoce la letra: en un
+--    servidor con `C`, `española` se quedaría en `ESPAñOLA` y no casaría con
+--    la `Ñ` que escribe el paso 1. **`Ñ` se conserva**: es una letra, no una
+--    tilde, y quitarla fundiría `AÑO` con `ANO`.
 --
--- Es una heurística de BÚSQUEDA, no una corrección: un `¿` literal en una
--- descripción se indexa como `Ñ`. No cuesta nada -- el índice no se sirve,
--- sólo se consulta -- y se dice aquí para que nadie lo lea como un arreglo
--- del dato.
+-- Es una heurística de BÚSQUEDA, no una corrección: un `¿` literal entre
+-- letras en una descripción se indexa como `Ñ`. No cuesta nada -- el índice
+-- no se sirve, sólo se consulta -- y se dice aquí para que nadie lo lea como
+-- un arreglo del dato.
 --
 -- ## (c) Por qué `IMMUTABLE`, y por qué no `unaccent`
 --
@@ -110,17 +116,18 @@ LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 AS $$
   SELECT translate(
            upper(
-             replace(replace(replace(replace(replace(replace(replace(
-               $1,
-               '&XD1', 'Ñ'),
-               'Ã‘', 'Ñ'),
-               'Ã¿', 'Ñ'),
-               'Ã?', 'Ñ'),
-               'Ã‰', 'É'),
-               '¿', 'Ñ'),
-               'Ð', 'Ñ')
+             regexp_replace(
+               replace(replace(replace(replace(replace(replace(
+                 $1,
+                 '&XD1', 'Ñ'),
+                 'Ã‘', 'Ñ'),
+                 'Ã¿', 'Ñ'),
+                 'Ã?', 'Ñ'),
+                 'Ã‰', 'É'),
+                 'Ð', 'Ñ'),
+               '([A-Za-zÀ-ÿ])¿(?=[A-Za-zÀ-ÿ])', '\1Ñ', 'g')
            ),
-           'ÁÉÍÓÚÜ', 'AEIOUU')
+           'ÁÉÍÓÚÜáéíóúüñ', 'AEIOUUAEIOUUÑ')
 $$;
 
 -- Los seis índices del diseño §2.2. Cada expresión es, carácter por

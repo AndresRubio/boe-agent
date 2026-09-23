@@ -27,7 +27,9 @@ MIGRACION = RAIZ / "migraciones" / "0018_busqueda.sql"
 #: Las cinco familias del diseño §1.1, como literales SQL, en el orden en
 #: que tienen que aplicarse: las de dos caracteres antes que `¿` suelto,
 #: porque `Ã¿` contiene `¿` y reemplazar primero el corto dejaría `ÃÑ`.
-FAMILIAS = ("'&XD1'", "'Ã‘'", "'Ã¿'", "'Ã?'", "'Ã‰'", "'¿'", "'Ð'")
+#: El `¿` va el último y sólo entre letras (`regexp_replace`), para que una
+#: pregunta (`¿cruz roja?`) no se convierta en `ÑCRUZ`.
+FAMILIAS = ("'&XD1'", "'Ã‘'", "'Ã¿'", "'Ã?'", "'Ã‰'", "'Ð'", "¿(?=")
 
 #: Las cuatro funciones de consulta del diseño §2.3.
 FUNCIONES_DE_BUSQUEDA = (
@@ -106,7 +108,9 @@ class TestElNormalizador:
         # El último par de literales del cuerpo es el de `translate`, que es
         # lo último que se aplica. Exactamente esas seis vocales: `Ñ` no está
         # entre lo que se traduce, porque quitarla fundiría `año` y `ano`.
-        assert pares == [("ÁÉÍÓÚÜ", "AEIOUU")]
+        # Las minúsculas y `ñ` van también: `upper()` sólo sube lo que
+        # `lc_ctype` conoce, y bajo `C` `española` se quedaría en `ESPAñOLA`.
+        assert pares == [("ÁÉÍÓÚÜáéíóúüñ", "AEIOUUAEIOUUÑ")]
         assert "translate(" in cuerpo.lower()
 
 

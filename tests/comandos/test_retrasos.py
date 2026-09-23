@@ -189,8 +189,10 @@ class TestSoloLee:
     ):
         hasta_0016 = tmp_path / "migraciones"
         hasta_0016.mkdir()
+        # Hasta `0016` inclusive: las posteriores a `0017` dependen de ella
+        # (`0020` redefine `v_cobertura` con `retraso_publicacion`).
         for fichero in Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"):
-            if not fichero.name.startswith("0017"):
+            if fichero.name < "0017":
                 shutil.copy(fichero, hasta_0016 / fichero.name)
         aplicar(conexion_bd, hasta_0016)
         monkeypatch.setattr(

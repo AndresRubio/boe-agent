@@ -37,8 +37,10 @@ CABECERA = (
     "nota",
 )
 #: `D.`/`Dña.` con punto y `Don`/`Doña` como palabra, en cualquier caja. La forma
-#: `D` sin punto se retiró tras la primera pasada real: marcaba `I+D` y `R.D.`.
-HONORIFICO = re.compile(r"\b(D\.|D[ñn]a\.?|Don|Do[ñn]a)\s", re.IGNORECASE)
+#: `D` sin punto se retiró tras la primera pasada real: marcaba `I+D` y `R.D.`;
+#: y `\b` se cambió por "ni letra ni punto delante" porque `R.D.` seguía
+#: casando por su segunda `D.`.
+HONORIFICO = re.compile(r"(?<![\w.])(D\.|D[ñn]a\.?|Don|Do[ñn]a)\s", re.IGNORECASE)
 
 RAIZ = Path(__file__).resolve().parents[2]
 RUTA_POR_DEFECTO = RAIZ / "src" / "boe_agent" / "datos" / "ruta_concesion_etiquetas.csv"

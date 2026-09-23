@@ -163,4 +163,9 @@ def test_senala_honorificos():
     dona = (3, "LOCAL", "Premio a DOÑA Mengana")
     don = (4, "LOCAL", "Residencia San Miguel- Don Miguel Revuelta, año 2025")
     imas_d = (5, "ESTADO", "AYUDAS DE I+D DE CDTI (2025)")
-    assert senalar_honorificos([persona, donacion, dona, don, imas_d]) == [persona, dona, don]
+    real_decreto = (6, "ESTADO", "Ayudas del R.D. 1234/2024 a la vivienda")
+    dna = (7, "LOCAL", "Beca a Dña Zutana por estudios")
+    minuscula = (8, "LOCAL", "premio a don Perengano")
+    assert senalar_honorificos(
+        [persona, donacion, dona, don, imas_d, real_decreto, dna, minuscula]
+    ) == [persona, dona, don, dna, minuscula]

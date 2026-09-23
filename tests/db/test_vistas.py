@@ -557,6 +557,29 @@ class TestCadaCifraTraeSuDenominador:
         )
         assert fila == (Decimal("1"), Decimal("3"))
 
+    def test_un_contrato_sin_comprador_tiene_su_propia_companera(self, conn):
+        # `0020`: el contrato que no publica `nif_organo` no cuenta en
+        # 'comprador sin fila en organo' (que exige NIF) ni en ninguna
+        # `v_metrica_*` por comprador; ésta es su compañera.
+        _sembrar_contratos(
+            conn,
+            [
+                {"documento_id": "BOE-B-2025-7201", "nif_organo": "Q3333333C"},
+                {"documento_id": "BOE-B-2025-7202", "nif_organo": None,
+                 "departamento_codigo": None, "departamento_raw": None},
+                {"documento_id": "BOE-B-2025-7203", "nif_organo": None,
+                 "departamento_codigo": None, "departamento_raw": None},
+            ],
+        )
+        fila = _fila(
+            conn,
+            "SELECT numerador, denominador FROM v_cobertura"
+            " WHERE libro = 'contratos'"
+            "   AND figura = 'contrato sin comprador'"
+            "   AND ventana IS NULL",
+        )
+        assert fila == (Decimal("2"), Decimal("3"))
+
     def test_un_comprador_sin_fila_en_organo_tiene_su_propia_companera(self, conn):
         # El otro NULO SERVIDO: `v_adjudicacion.dominio_politica` NULL con
         # `nif_organo` presente significa "comprador que la dimensión aún

@@ -245,7 +245,8 @@ class TestComposicion:
               "nif_organo": "Q9999999X", "importe_adjudicacion": Decimal("500")}],
         )
         # Su dominio es NULO y no entra; su compañera ya está en
-        # `v_cobertura` ('comprador sin fila en organo').
+        # `v_cobertura` ('comprador sin fila en organo'; el contrato sin
+        # `nif_organo` tiene la suya, 'contrato sin comprador', en `0020`).
         assert self._eje(conn, "dominio_politica") == {
             "0": ("contratos", 1, Decimal("12.06")),
         }

@@ -872,10 +872,11 @@ def test_las_paginas_declaradas_suman_lo_recibido(nombre):
 RUTA_ETIQUETAS = FIXTURES.parents[1] / "src" / "boe_agent" / "datos" / "ruta_concesion_etiquetas.csv"
 
 #: Títulos que el patrón de honorífico marca y que se revisaron el 2026-09-23:
-#: ninguno nombra a un beneficiario persona física. `188607` es `R.D.` (Real
-#: Decreto); `1024482` es una residencia con epónimo, como cualquier
-#: institución que lleva el nombre de una persona.
-HONORIFICOS_REVISADOS = {188607, 1024482}
+#: ninguno nombra a un beneficiario persona física. `1024482` es una
+#: residencia con epónimo, como cualquier institución que lleva el nombre de
+#: una persona. `188607` (`R.D.`, Real Decreto) estuvo aquí hasta que el
+#: patrón dejó de aceptar un punto delante de `D.`.
+HONORIFICOS_REVISADOS = {1024482}
 
 
 def test_la_muestra_p4_tiene_las_cuotas_del_diseno():

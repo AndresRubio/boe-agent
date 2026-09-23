@@ -144,6 +144,24 @@ class TestElNormalizador:
     def test_es_estricto(self, conn):
         assert _uno(conn, "SELECT normalizar_busqueda(NULL)") is None
 
+    def test_una_pregunta_no_pierde_su_primera_palabra(self, conn):
+        # `¿` sólo es mojibake entre dos letras; al principio de una
+        # pregunta es puntuación y se queda como está.
+        assert _uno(conn, "SELECT normalizar_busqueda('¿cruz roja?')") == "¿CRUZ ROJA?"
+        assert _uno(conn, "SELECT normalizar_busqueda('ESPA¿OLA')") == "ESPAÑOLA"
+        assert _uno(conn, "SELECT normalizar_busqueda('¿ESPA¿OLA?')") == "¿ESPAÑOLA?"
+
+    def test_una_pregunta_encuentra_lo_mismo_que_su_texto(self, cruz_roja):
+        assert _buscar_entidades(cruz_roja, "¿española?") == _buscar_entidades(
+            cruz_roja, "ESPAÑOLA"
+        )
+
+    def test_las_minusculas_suben_sin_depender_de_lc_ctype(self, conn):
+        # `translate` lleva las minúsculas acentuadas y la `ñ`; se comprueba
+        # que el resultado no depende de que `upper()` las conozca.
+        assert _uno(conn, "SELECT normalizar_busqueda('española')") == "ESPAÑOLA"
+        assert _uno(conn, "SELECT normalizar_busqueda('áéíóúü')") == "AEIOUU"
+
 
 # --- P3-C1: el criterio de la unidad ----------------------------------------
 

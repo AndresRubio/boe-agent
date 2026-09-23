@@ -67,10 +67,10 @@
 --     sin fila en `organo`): esa compañera ya existe en `v_cobertura`
 --     ('comprador sin fila en organo'). El `0` (sin mapear) sí es un valor.
 --     Un contrato SIN `nif_organo` también sale NULO y queda fuera; su
---     cuota ("contratos con comprador") vive en `db/organos.py`, no en
---     `v_cobertura`.
+--     compañera es 'contrato sin comprador', que `0020` añade a
+--     `v_cobertura` (este fichero no define cifras de cobertura: (b)).
 --   * `v_metrica_concentracion_organo` sólo agrupa contratos con
---     `nif_organo` (misma nota), y saca del recuento de adjudicatarios y
+--     `nif_organo` (misma nota, misma compañera), y saca del recuento de adjudicatarios y
 --     del HHI las filas con `adjudicatario_sin_clave`: su dinero se sirve
 --     aparte en `euros_sin_clave`, y el HHI se calcula sobre el dinero CON
 --     clave. Una máscara no es un adjudicatario; contarla como uno, o

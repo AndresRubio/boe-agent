@@ -70,6 +70,11 @@ is committed. Measured on January 2025: **0 of 1,132** titles match it.
 > person), both reviewed and kept — recorded
 > in `tests/fixtures/test_poblaciones.py::HONORIFICOS_REVISADOS` so a new flagged title
 > fails the suite until someone reviews it.*
+>
+> *Second correction, 2026-09-23, from a regex corpus added after the first: `\b` before
+> `D.` accepted the dot of `R.D.`, so `188607` was flagged by its second `D.`. The pattern now
+> requires neither a word character nor a dot before the honorific; `HONORIFICOS_REVISADOS`
+> is `{1024482}` alone.*
 
 ---
 

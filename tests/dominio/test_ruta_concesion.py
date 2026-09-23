@@ -156,11 +156,12 @@ class TestConjuntoEvaluable:
 _EMPAQUETADO = resources.files("boe_agent.datos").joinpath("ruta_concesion_etiquetas.csv")
 
 
-@pytest.mark.skipif(
-    not _EMPAQUETADO.is_file(),
-    reason="el CSV empaquetado ruta_concesion_etiquetas.csv aún no existe (lo produce el conductor)",
-)
 class TestElFicheroEmpaquetado:
+    # Sin `skipif`: si el CSV empaquetado desaparece, la suite tiene que
+    # ponerse en rojo, no en verde por omisión.
+    def test_el_csv_empaquetado_existe(self):
+        assert _EMPAQUETADO.is_file(), _EMPAQUETADO
+
     def test_200_filas_0_etiquetas_y_no_evaluable(self):
         etiquetas = cargar_etiquetas()
         assert len(etiquetas) == 200

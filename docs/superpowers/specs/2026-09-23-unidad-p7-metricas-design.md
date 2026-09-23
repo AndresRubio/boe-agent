@@ -161,3 +161,8 @@ follows; `hhi` is the one derived number because it has no pair form.
 
 ## 6. Provenance
 `SELECT`s on 5433, 2026-09-23.
+
+> *Addendum 2026-09-23, after the build: the review's finding that a contract with no
+> `nif_organo` had no `v_cobertura` companion is closed by `0020_companera_comprador.sql`,
+> which redefines `v_cobertura` with the row `contratos / contrato sin comprador`. It is not
+> in `0019` because P7-C6 forbids any coverage predicate there.*

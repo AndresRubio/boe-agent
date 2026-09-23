@@ -18,7 +18,7 @@ persistent row. See §17 and §18.)* *(2026-09-17, later: the owner reaffirmed d
 `Contrato` and `db/contratos.py`. §18.)* *(2026-09-22: **unit P1 built** — `tipo_entidad`
 on `entidad` from two published CSVs, the curated `Q` list of twenty NIFs, migration `0016`
 **applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)* *(2026-09-23: **unit P2 built** — `concesion.retraso_publicacion` generated, `v_retraso_publicacion` per award month with its truncation horizon in the row, the read-only `retrasos` reporter (thirteenth entry point); migration `0017` **written, unapplied on 5433**. §25.)* *(2026-09-23: **unit P3 built** — `spanish` full-text search over names and descriptions through one `IMMUTABLE` normaliser (six mojibake families), six expression GIN indexes and four `buscar_*` functions; the read-only `buscar` reporter (fourteenth entry point); `CREU ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` resolve to `Q2866001G`; migration `0018` **written, unapplied on 5433**. §26.)* *(2026-09-23: **unit P7 built** — seven `v_metrica_*` views with `libro` first, shares served as pairs, no coverage figure of their own; the read-only `metricas` reporter (fifteenth entry point) prints each libro's `v_cobertura` companions after every metric and the priorities caveat before composition; migration `0019` **written, unapplied on 5433**. §27.)* *(2026-09-23: **unit P4 built as scaffold** — 200 convocatorias drawn deterministically (60/60/60 + all 20 OTROS, seed `p4-2026-09-23`) into `datos/ruta_concesion_etiquetas.csv` with **0 of 200 labels, the owner's**; a loader that refuses to evaluate below 30 labels per stratum; no migration, no entry point. P5 waits on the labels. §28.)*
-Test suite: **2,582 passed, 11 deselected, 1 xfailed** offline (2026-09-23, after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
+Test suite: **2,587 passed, 11 deselected, 1 xfailed** offline (2026-09-23, after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
 and **11** tests carry `-m red`, of which unit 7's byte-identity test is the only one
 ever run (it passed, 2026-09-17). *(This line read 1,815 from 2026-09-17 to 2026-09-22.)*
 
@@ -2229,6 +2229,9 @@ strata are balanced — **its 200 labels are 0, and they are the owner's**.
    institution named after a person), both reviewed and kept, pinned in
    `HONORIFICOS_REVISADOS` so a newly flagged title fails the suite. The design's "0 of 1,132"
    was measured with the uncorrected pattern; its §1.3 carries the dated correction.
+   *Corrected again the same day: a regex corpus (`test_senala_honorificos`) showed `\b`
+   accepting the dot of `R.D.`, so `188607` was a false positive after all; the pattern now
+   forbids a dot before the honorific and `HONORIFICOS_REVISADOS` is `{1024482}`.*
 2. **DP4-4, the OTROS exemption.** Thirty labels cannot be demanded of a 20-row stratum without
    making the set unevaluable forever; the exemption is printed (` (exento: n < 30 filas)`),
    never silent.
@@ -2236,7 +2239,7 @@ strata are balanced — **its 200 labels are 0, and they are the owner's**.
 4. **The ISO date check is exact `YYYY-MM-DD`** — `2026-9-23` and a trailing time are refused.
 5. **The draw ran once, read-only, on 5433**; two runs gave byte-identical files.
 
-- Test suite after P4, offline, 2026-09-23: **2,582 passed, 11 deselected, 1 xfailed** in 7:16.
+- Test suite after P4, offline, 2026-09-23: **2,587 passed, 11 deselected, 1 xfailed** in 7:16.
 
 ### What is left
 
@@ -2357,7 +2360,10 @@ coverage figure but `v_cobertura`'s — is met structurally, not by convention.
 1. **Contracts with `nif_organo IS NULL` have no `v_cobertura` companion.** `comprador sin
    fila en organo` counts only rows that have a NIF; the only measure of buyerless contracts
    is `db/organos.py`'s "contratos con comprador" quota, which the reporter does not print.
-   A future `v_cobertura` row would close it.
+   *Closed the same day by `0020_companera_comprador.sql`: `v_cobertura` is redefined with
+   one more row, `contratos / contrato sin comprador` (`nif_organo IS NULL` over current
+   contracts). It is a separate file because `0019`'s text guard forbids any coverage
+   predicate inside it (P7-C6); `test_vistas.py` pins 2 of 3 on a seeded case.*
 2. **The convocante views read only grants with a `convocante_id`**; the rest is `sin
    convocante en la dimension`, a companion row.
 3. **Órgano HHI and `top1` have two totals**: HHI is over the money with a usable awardee
@@ -2377,9 +2383,9 @@ coverage figure but `v_cobertura`'s — is met structurally, not by convention.
 
 ### What is left
 
-- **Apply `0017`–`0019` on 5433** — the next writing command applies and freezes the three;
+- **Apply `0017`–`0020` on 5433** — the next writing command applies and freezes the four;
   `metricas` applies nothing and exits 2 until then.
-- **The `nif_organo IS NULL` companion** — a `v_cobertura` row in a later migration.
+- ~~The `nif_organo IS NULL` companion~~ — done, `0020` (see finding 1).
 - **The award route** — gated on P4/P5.
 - **Materialisation** — when the backfill lands and the plain views are measured slow.
 
@@ -2502,11 +2508,14 @@ ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` all return `Q2866001G` — i
 
 ### What the execution found
 
-0. **Two limits from the conductor's own review, not fixed** (design §6, dated note):
-   `upper()` depends on `lc_ctype` (both databases are `en_US.utf8`; on `C` a lowercase
-   query would stop meeting the `Ñ` the mojibake families write), and a query typed as a
-   question (`¿cruz roja?`) turns its `¿` into `Ñ`. Both are one-line changes in a later
-   migration; `0018` is still unapplied, so the owner may prefer them before it freezes.
+0. **Two limits from the conductor's own review** (design §6, dated note): `upper()`
+   depends on `lc_ctype` (both databases are `en_US.utf8`; on `C` a lowercase query would
+   stop meeting the `Ñ` the mojibake families write), and a query typed as a question
+   (`¿cruz roja?`) turns its `¿` into `Ñ`. *Both fixed the same day while `0018` was still
+   unapplied: `translate` now carries `áéíóúüñ` explicitly, and `¿ → Ñ` is a
+   `regexp_replace` that fires only between two letters (`[A-Za-zÀ-ÿ]`, locale-free).
+   `test_busqueda.py` pins `¿cruz roja?` → `¿CRUZ ROJA?`, `española` → `ESPAÑOLA`, and that
+   `¿española?` finds exactly what `ESPAÑOLA` finds.*
 1. **P3-C1 as designed did not catch the `Ã‘` mutation.** With the replacement dropped from
    the one normaliser, index and query are broken *the same way*, so `CRUZ ROJA ESPAÃ‘OLA`
    still met the equally corrupted spelling and returned Cruz Roja — one row, right NIF,
