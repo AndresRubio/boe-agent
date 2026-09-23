@@ -17,7 +17,7 @@ persistent row. See §17 and §18.)* *(2026-09-17, later: the owner reaffirmed d
 16 — winners and final amounts only — and `ofertas_recibidas` came out of `0010`,
 `Contrato` and `db/contratos.py`. §18.)* *(2026-09-22: **unit P1 built** — `tipo_entidad`
 on `entidad` from two published CSVs, the curated `Q` list of twenty NIFs, migration `0016`
-**applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)* *(2026-09-23: **unit P2 built** — `concesion.retraso_publicacion` generated, `v_retraso_publicacion` per award month with its truncation horizon in the row, the read-only `retrasos` reporter (thirteenth entry point); migration `0017` **written, unapplied on 5433**. §25.)* *(2026-09-23: **unit P3 built** — `spanish` full-text search over names and descriptions through one `IMMUTABLE` normaliser (six mojibake families), six expression GIN indexes and four `buscar_*` functions; the read-only `buscar` reporter (fourteenth entry point); `CREU ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` resolve to `Q2866001G`; migration `0018` **written, unapplied on 5433**. §26.)* *(2026-09-23: **unit P7 built** — seven `v_metrica_*` views with `libro` first, shares served as pairs, no coverage figure of their own; the read-only `metricas` reporter (fifteenth entry point) prints each libro's `v_cobertura` companions after every metric and the priorities caveat before composition; migration `0019` **written, unapplied on 5433**. §27.)* *(2026-09-23: **unit P4 built as scaffold** — 200 convocatorias drawn deterministically (60/60/60 + all 20 OTROS, seed `p4-2026-09-23`) into `datos/ruta_concesion_etiquetas.csv` with **0 of 200 labels, the owner's**; a loader that refuses to evaluate below 30 labels per stratum; no migration, no entry point. P5 waits on the labels. §28.)*
+**applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)* *(2026-09-23: **unit P2 built** — `concesion.retraso_publicacion` generated, `v_retraso_publicacion` per award month with its truncation horizon in the row, the read-only `retrasos` reporter (thirteenth entry point); migration `0017` **written, unapplied on 5433** *(applied and frozen there 2026-09-23, with `0018`–`0020`)*. §25.)* *(2026-09-23: **unit P3 built** — `spanish` full-text search over names and descriptions through one `IMMUTABLE` normaliser (six mojibake families), six expression GIN indexes and four `buscar_*` functions; the read-only `buscar` reporter (fourteenth entry point); `CREU ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` resolve to `Q2866001G`; migration `0018` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §26.)* *(2026-09-23: **unit P7 built** — seven `v_metrica_*` views with `libro` first, shares served as pairs, no coverage figure of their own; the read-only `metricas` reporter (fifteenth entry point) prints each libro's `v_cobertura` companions after every metric and the priorities caveat before composition; migration `0019` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §27.)* *(2026-09-23: **unit P4 built as scaffold** — 200 convocatorias drawn deterministically (60/60/60 + all 20 OTROS, seed `p4-2026-09-23`) into `datos/ruta_concesion_etiquetas.csv` with **0 of 200 labels, the owner's**; a loader that refuses to evaluate below 30 labels per stratum; no migration, no entry point. P5 waits on the labels. §28.)*
 Test suite: **2,587 passed, 11 deselected, 1 xfailed** offline (2026-09-23, after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
 and **11** tests carry `-m red`, of which unit 7's byte-identity test is the only one
 ever run (it passed, 2026-09-17). *(This line read 1,815 from 2026-09-17 to 2026-09-22.)*
@@ -2383,8 +2383,13 @@ coverage figure but `v_cobertura`'s — is met structurally, not by convention.
 
 ### What is left
 
-- **Apply `0017`–`0020` on 5433** — the next writing command applies and freezes the four;
-  `metricas` applies nothing and exits 2 until then.
+- ~~Apply `0017`–`0020` on 5433~~ — **done 2026-09-23** by `entidades` (0 new, 27,374
+  updated, all four applied and frozen in one run). First real readings: `retrasos` gives
+  January 2025 min 0 · p50 54 · p90 151 · max 616 days, horizon 591, 31/31 windows swept,
+  `retraso negativo` 0/41,170; `buscar "¿cruz roja española?"` resolves to `Q2866001G` (the
+  leading `¿` no longer eats the first word); `metricas` prints 421 convocantes, 27,374
+  beneficiaries, 28,298 pairs, 7 órganos, and `contrato sin comprador` 0/7 among the
+  contratos companions.
 - ~~The `nif_organo IS NULL` companion~~ — done, `0020` (see finding 1).
 - **The award route** — gated on P4/P5.
 - **Materialisation** — when the backfill lands and the plain views are measured slow.
@@ -2565,7 +2570,7 @@ ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` all return `Q2866001G` — i
 
 ### What is left
 
-- **Apply `0017` and `0018` on 5433** — the next writing command there (`entidades` or any
+- **Apply `0017` and `0018` on 5433** *(done 2026-09-23; see §27)* — the next writing command there (`entidades` or any
   projection) applies and freezes both; `retrasos` and `buscar` apply nothing and exit 2
   until then. `0018` writes no row, so the run changes no stored value, but it freezes the
   normaliser: a seventh family or another accent after that is a new migration.
@@ -2690,7 +2695,7 @@ and `tests/bdd/test_retrasos.py` now write `ENDPOINT_CONCESIONES` instead of `'c
 
 ### What is left
 
-- **Apply `0017` on 5433** — the next writing command there (`entidades` or any
+- **Apply `0017` on 5433** *(done 2026-09-23; see §27)* — the next writing command there (`entidades` or any
   projection) applies and freezes it; `retrasos` applies nothing and exits 2 until then.
 - **P7's** LGS benchmark and per-body slicing; no spec cites the statutory number of days.
 - **D-1** (`V`) unchanged, the owner's.
