@@ -3,8 +3,10 @@
 The first read surface keyed on **one recipient**: `python -m boe_agent.comandos.ficha
 <NIF | texto>` prints what one organisation received as grants and won as contracts, in two
 blocks that are **never summed**, followed by every ledger-wide coverage line of both
-ledgers and the periods actually swept. The seventeenth entry point and the seventh
+ledgers and the periods actually swept. The seventeenth entry point and the eighth
 read-only one: it applies no migration, writes nothing and never goes to the network.
+*(Amended 2026-09-23, final review: this line said "the seventh read-only one".
+`cola estado` (O1) is read-only too and had not been counted; `ficha` is the eighth.)*
 
 **No migration.** The unit is a Python reader over tables and views that exist since
 `0021`; nothing it adds is frozen by applying anything, so every choice below is reversible

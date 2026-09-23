@@ -17,8 +17,10 @@ persistent row. See §17 and §18.)* *(2026-09-17, later: the owner reaffirmed d
 16 — winners and final amounts only — and `ofertas_recibidas` came out of `0010`,
 `Contrato` and `db/contratos.py`. §18.)* *(2026-09-22: **unit P1 built** — `tipo_entidad`
 on `entidad` from two published CSVs, the curated `Q` list of twenty NIFs, migration `0016`
-**applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)* *(2026-09-23: **unit P2 built** — `concesion.retraso_publicacion` generated, `v_retraso_publicacion` per award month with its truncation horizon in the row, the read-only `retrasos` reporter (thirteenth entry point); migration `0017` **written, unapplied on 5433** *(applied and frozen there 2026-09-23, with `0018`–`0020`)*. §25.)* *(2026-09-23: **unit P3 built** — `spanish` full-text search over names and descriptions through one `IMMUTABLE` normaliser (six mojibake families), six expression GIN indexes and four `buscar_*` functions; the read-only `buscar` reporter (fourteenth entry point); `CREU ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` resolve to `Q2866001G`; migration `0018` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §26.)* *(2026-09-23: **unit P7 built** — seven `v_metrica_*` views with `libro` first, shares served as pairs, no coverage figure of their own; the read-only `metricas` reporter (fifteenth entry point) prints each libro's `v_cobertura` companions after every metric and the priorities caveat before composition; migration `0019` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §27.)* *(2026-09-23: **unit P4 built as scaffold** — 200 convocatorias drawn deterministically (60/60/60 + all 20 OTROS, seed `p4-2026-09-23`) into `datos/ruta_concesion_etiquetas.csv` with **0 of 200 labels, the owner's**; a loader that refuses to evaluate below 30 labels per stratum; no migration, no entry point. P5 waits on the labels. §28.)* *(2026-09-23: **unit O1 built** — decision 21's work queue: `cola_de_trabajo (fuente, ventana)` with `claim/complete/fail`, exponential backoff, a 3 h lease and `dead_letter` served as a `v_cobertura` companion; `cola` is the sixteenth entry point; migration `0021` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §29.)* *(2026-09-23: **unit F1 built** — `ficha <NIF | texto>` prints one recipient's grants and contracts in two blocks never summed, then every ledger-wide `v_cobertura` row of both ledgers and the periods actually swept; no migration; the seventeenth entry point and the seventh read-only one. Read-only acceptance against 5433: `ficha "cruz roja"` 6 vigentes · 806564.49, exit 0; `ficha A78053147` 0 grants, 1 contract, 2157000.00, exit 0; `ficha fundacion` 148 candidatas, exit 1; `ficha A63422141` 1,531 vigentes, exit 0; `ficha '****0891*'` exit 2 without connecting — every figure cross-checked by its own read-only `SELECT`, and `SELECT count(*) FROM migracion` unchanged at 22 before and after. §30.)*
-Test suite: **2,764 passed, 11 deselected, 1 xfailed** offline (2026-09-23, after F1, §30; 2,694 after O1, §29, and after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
+**applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)* *(2026-09-23: **unit P2 built** — `concesion.retraso_publicacion` generated, `v_retraso_publicacion` per award month with its truncation horizon in the row, the read-only `retrasos` reporter (thirteenth entry point); migration `0017` **written, unapplied on 5433** *(applied and frozen there 2026-09-23, with `0018`–`0020`)*. §25.)* *(2026-09-23: **unit P3 built** — `spanish` full-text search over names and descriptions through one `IMMUTABLE` normaliser (six mojibake families), six expression GIN indexes and four `buscar_*` functions; the read-only `buscar` reporter (fourteenth entry point); `CREU ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` resolve to `Q2866001G`; migration `0018` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §26.)* *(2026-09-23: **unit P7 built** — seven `v_metrica_*` views with `libro` first, shares served as pairs, no coverage figure of their own; the read-only `metricas` reporter (fifteenth entry point) prints each libro's `v_cobertura` companions after every metric and the priorities caveat before composition; migration `0019` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §27.)* *(2026-09-23: **unit P4 built as scaffold** — 200 convocatorias drawn deterministically (60/60/60 + all 20 OTROS, seed `p4-2026-09-23`) into `datos/ruta_concesion_etiquetas.csv` with **0 of 200 labels, the owner's**; a loader that refuses to evaluate below 30 labels per stratum; no migration, no entry point. P5 waits on the labels. §28.)* *(2026-09-23: **unit O1 built** — decision 21's work queue: `cola_de_trabajo (fuente, ventana)` with `claim/complete/fail`, exponential backoff, a 3 h lease and `dead_letter` served as a `v_cobertura` companion; `cola` is the sixteenth entry point; migration `0021` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §29.)* *(2026-09-23: **unit F1 built** — `ficha <NIF | texto>` prints one recipient's grants and contracts in two blocks never summed, then every ledger-wide `v_cobertura` row of both ledgers and the periods actually swept; no migration; the seventeenth entry point and the eighth read-only one. Read-only acceptance against 5433: `ficha "cruz roja"` 6 vigentes · 806564.49, exit 0; `ficha A78053147` 0 grants, 1 contract, 2157000.00, exit 0; `ficha fundacion` 148 candidatas, exit 1; `ficha A63422141` 1,531 vigentes, exit 0; `ficha '****0891*'` exit 2 without connecting — every figure cross-checked by its own read-only `SELECT`, and `SELECT count(*) FROM migracion` unchanged at 22 before and after. §30.)*
+Test suite: **2,765 passed, 11 deselected, 1 xfailed** offline (2026-09-23, after F1's final
+review, §30; 2,764 after F1 itself, 2,694 after O1, §29, and after P4, §28; 2,549 after P7,
+2,497 after P3, 2,426 after P2, 2,400 after P1),
 and **11** tests carry `-m red`, of which unit 7's byte-identity test is the only one
 ever run (it passed, 2026-09-17). *(This line read 1,815 from 2026-09-17 to 2026-09-22.)*
 
@@ -2158,7 +2160,7 @@ The first read surface keyed on one recipient. Design:
 [`docs/superpowers/specs/2026-09-23-unidad-f1-ficha-design.md`](docs/superpowers/specs/2026-09-23-unidad-f1-ficha-design.md);
 plan: `docs/superpowers/plans/2026-09-23-unidad-f1-ficha.md`. **No migration**: the unit is a
 Python reader over tables and views that exist since `0021`. The seventeenth entry point and
-the seventh read-only one: it applies nothing, writes nothing, never goes to the network.
+the eighth read-only one: it applies nothing, writes nothing, never goes to the network.
 Built as five tasks in order (entrada, `leer_varias`, `db/ficha.py`, the entry point with its
 feature, documentation).
 
@@ -2173,6 +2175,12 @@ feature, documentation).
 | `77fd728` | F1, tarea 3: `db/ficha.py` resuelve un NIF sin consultar y un texto por `buscar_entidades` sin elegir nunca, y lee en una instantánea dos bloques sin campo común: las concesiones por la regla de la dimensión (la cuenta es la suma de sus `veces`), los contratos por `upper(nif_adjudicatario)`, y nada del BOE para una `idp:` |
 | `0cc5ba9` | F1, tarea 3, revisión: la ficha coincide con la dimensión fuera de la deriva `DerivaNifIdPersona` y un test fija dónde se separan (un NIF con dos `id_persona` deja su fila sin NIF en `idp:N`, porque el enlace viejo ya no está guardado), y `CONSULTA_FUNCIONES_AUSENTES` tiene una sola definición, en `db/lectura.py`, que importan `db/ficha.py` y `comandos/buscar.py` |
 | `ea972c9` | F1, tarea 4: `comandos/ficha.py` es el decimoséptimo punto de entrada y el séptimo de sólo lectura: la cabecera, las concesiones, los contratos, toda fila de `v_cobertura` sin ventana con los periodos, y el aviso, sin una línea que sume los dos libros; lo enmascarado sale con 2 sin conectar y un nombre ambiguo con 1 sin elegir |
+
+*(`ea972c9`'s subject stands as written — a commit message does not change — but its
+"séptimo de sólo lectura" undercounted: `cola estado` (O1) is also read-only and had not
+been counted anywhere until this final review. `ficha` is the eighth read-only mode, not
+the seventh; the two prose lines above (the §30 opening and the header's `State:` line)
+are corrected to say so.)*
 
 - `src/boe_agent/dominio/entrada_ficha.py` (new) — `clasificar(texto: str) -> Nif |
   Enmascarado | Texto` (frozen dataclasses), stdlib only, no I/O: a `*` anywhere is
@@ -2204,9 +2212,13 @@ feature, documentation).
   `DerivaNifIdPersona` drift.
 - Tests: `tests/dominio/test_entrada_ficha.py` (new, 18 passed), `tests/db/test_lectura.py`
   (already existed for `leer`; merged in a `conn` fixture and two new classes for
-  `leer_varias`, 11 passed total), `tests/db/test_ficha.py` (new, the brief's 14 plus 2 new
-  plus 1 from the review round, 17 passed), `tests/comandos/test_ficha.py` (new, the
-  brief's 13, one assertion tightened), `tests/bdd/features/unidades/unidad-f1-dos-libros-nunca-una-suma.feature`
+  `leer_varias`, 11 passed total, `match=` tightened on the final review's two rejection
+  tests), `tests/db/test_ficha.py` (new, the brief's 14 plus 2 new plus 1 from the review
+  round; the final review deleted the vacuous period test and added a `fuente='bdns'`
+  filter test, 17 passed total), `tests/comandos/test_ficha.py` (new, the brief's 13, one
+  assertion tightened; the final review added a test for the period lines'
+  non-empty branch, 14 passed total),
+  `tests/bdd/features/unidades/unidad-f1-dos-libros-nunca-una-suma.feature`
   and `tests/bdd/test_ficha.py` (new, three scenarios), `tests/apoyo/test_puntos_de_entrada.py`
   (`"seventeen": 17`).
 
@@ -2238,8 +2250,10 @@ feature, documentation).
    both callers.
 6. **Three of the brief's tests could not fail as written and were strengthened**: the
    period test (vacuous with no seeded window — `f.periodo == ()` and `all()` over it
-   passes regardless; replaced with a test seeding a barrida window and a BOE observation
-   and asserting both figures are present), the "count is the sum of `veces`" test (every
+   passes regardless; a new test seeding a barrida window and a BOE observation was added
+   right after it, asserting both figures are present — the vacuous test itself stayed in
+   the file until the final review's triage deleted it; see below), the "count is the sum
+   of `veces`" test (every
    seeded row already had its own `id_persona`, so the F1-C13 mutation stayed green;
    strengthened by adding a NIF-less row sharing an existing entity's `id_persona`), and
    the 20-row cap test (the brief's assertions depend only on `len(filas)`, not on the
@@ -2251,16 +2265,19 @@ feature, documentation).
    2025-01-15..2025-01-15` — the branch a deferred minor (below) names as never seeded by
    a test. `fundacion` exits 1 with a candidate list before reaching the coverage section,
    and the masked input exits 2 before connecting, so neither prints a periodo line.
-8. **Deferred minors, owner's ruling to leave open** (full list in
-   `.superpowers/sdd/2026-09-23-unidad-f1-ficha/progress.md`): `leer_varias`'s docstring
-   order and its repeated exigir/try/rollback skeleton; the module docstring's new
-   paragraph instead of an edited one; `grafias_concesiones` not filtering
-   `entidad_nombre.fuente='bdns'`; `_PROPIAS` scanning current `concesion` three times per
-   dossier; `resolver`/`leer_ficha`'s docstring order; tests importing private `_sembrar_*`
-   from `test_vistas`; the `clave` prefix checked twice in `leer_ficha`; `ANCHO_TEXTO`
-   truncation untested; header/candidate lines printing raw `None` instead of `_valor`'s
-   `-`; `_main`'s docstring order; `ConexionQueNoSeCierra` copied twice more; `_main`
-   closing the connection untested.
+8. **Deferred by the final review's triage, pending the owner** (full list, before this
+   pass, in `.superpowers/sdd/2026-09-23-unidad-f1-ficha/progress.md`; no ruling to leave
+   them open was ever made — item 5 above is the unit's only owner ruling). Still open
+   after this pass: `leer_varias`'s docstring order and its repeated exigir/try/rollback
+   skeleton; the module docstring's new paragraph instead of an edited one; `_PROPIAS`
+   scanning current `concesion` three times per dossier; `resolver`/`leer_ficha`'s
+   docstring order; tests importing private `_sembrar_*` from `test_vistas`; the `clave`
+   prefix checked twice in `leer_ficha`; `ANCHO_TEXTO` truncation untested; header/candidate
+   lines printing raw `None` instead of `_valor`'s `-`; `_main`'s docstring order;
+   `ConexionQueNoSeCierra` copied twice more; `_main` closing the connection untested.
+   `grafias_concesiones` not filtering `entidad_nombre.fuente='bdns'` and `resolver`'s
+   parameter type unnecessarily widened to `psycopg.Connection | None` were fixed in this
+   review instead of staying on the list.
 9. **The design guessed "capped groupings" for `A63422141`; the acceptance run shows
    otherwise.** Today it has only 1 convocante and 2 convocatorias, neither past the
    20-row cap, so no grouping is actually capped in this run — the cap (F1-C10) is
@@ -2295,6 +2312,44 @@ above on the one prediction the run itself did not bear out).
 - **The two-totals property on real data.** 0 entities are in both ledgers on 5433 today
   (design §1.2); the property is proven on seeded rows until the BOE backfill gives it a
   real one.
+
+### Final review, before merge to `main`, 2026-09-23
+
+The whole-branch review before `f1-ficha` merges. One pass, all findings fixed in one or a
+few commits: `test_rechaza_autocommit` passed `tablas=()`, so `exigir_tablas`'s own
+`ValueError` on an empty list made it pass whether or not `leer_varias` checked
+`autocommit` at all — fixed to seed a real table and match on the guard's own message,
+and the sibling rejection test given the same `match=` treatment, each mutation observed
+red and restored. `tests/comandos/test_ficha.py` never exercised the non-empty branches of
+the two period lines — a swept window and a BOE observation now seed one, asserting both
+exact lines a mutated `_cobertura` cannot fake. `test_el_periodo_son_las_filas_con_ventana_de_sus_dos_figuras`
+(item 6 above) is deleted rather than "replaced" — the seeded test right after it already
+covers the property; the earlier wording overstated what happened. The read-only mode
+count was wrong in three current-state documents (`estado-actual.md`, this file, the
+design) at "seven": `cola estado` (O1) is read-only too and had never been counted
+anywhere; `ficha` is the eighth, not the seventh — `ea972c9`'s commit subject keeps its
+own wording (a commit message does not change) with a note nearby explaining the
+undercount. Item 8 above never was an owner ruling — item 5 is this unit's only one — and
+is reworded to say so, with the now-fixed `fuente` filter and `resolver` type items taken
+off its list. `grafias_concesiones` read `entidad_nombre` with no `fuente` filter, and the
+CHECK on that column admits `'boe'` as well as `'bdns'`: it now filters to `boe_agent.db.entidades.FUENTE`
+(`'bdns'`), proven with a direct-INSERT test seeding one `fuente='boe'` row. `resolver`'s
+`conn` parameter was typed `psycopg.Connection | None` for a test that has always passed
+`None` without any runtime check depending on it; narrowed to `psycopg.Connection`.
+`estado-actual.md`'s Built table lost its F1 row's backticks somewhere between drafting
+and merge; restored to match every other row. `AGENTS.md`'s "Nothing imports `comandos/`"
+stopped being true once `comandos/cola.py`, `comandos/ficha.py` (both import
+`comandos/cobertura`) and `comandos/barrido_boe.py` (imports `comandos/recogida_boe`)
+started sharing pure helpers between commands; reworded to the rule actually enforced —
+nothing **below** `comandos/` imports it — with a dated note; no test asserted the old
+wording, so nothing needed re-pinning.
+
+Covering run: `tests/db/test_lectura.py tests/db/test_ficha.py tests/comandos/test_ficha.py
+tests/bdd/test_ficha.py tests/apoyo tests/guardas` — **110 passed**. Full offline suite,
+fresh, 2026-09-23: **2,765 passed, 11 deselected, 1 xfailed** in 493.22s (0:08:13) — one
+more than the 2,764 at the unit's own close: this pass deleted one test (the vacuous
+period test) and added two (the period-lines test in `tests/comandos/test_ficha.py`, the
+`fuente='bdns'` filter test in `tests/db/test_ficha.py`).
 
 ---
 

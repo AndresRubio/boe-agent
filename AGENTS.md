@@ -71,7 +71,15 @@ in is the first thing that says what it may import:
 - `fuentes/` must not do HTTP handling, retries or status branching.
 - **Nothing under `dominio/` may acquire a dependency** — those are the leaves
   of the import graph, each the only definition of its concept.
-- **Nothing imports `comandos/`.**
+- **Nothing below `comandos/` imports it** — no module in `dominio/`, `red/`,
+  `fuentes/` or `db/` ever does (comment in `src/boe_agent/db/__init__.py`
+  ~line 9). *(Reworded, 2026-09-23, F1's final review: the rule was stated as
+  "nothing imports `comandos/`", which stopped being true once one command
+  started importing another's pure helpers — `comandos/barrido_boe.py`
+  imports `comandos/recogida_boe` (comment ~line 50), and `comandos/cola.py`
+  and `comandos/ficha.py` import `comandos/cobertura`. What never happens is
+  a module BELOW `comandos/` importing it; a command importing a sibling
+  command's pure helper is allowed and named at each import site.)*
 
 **Seventeen entry points**, checkable: `grep -rn 'if __name__ == "__main__"' src/` must
 return exactly `comandos.taxonomias` (1), `comandos.ingesta_de_un_dia` (2),
