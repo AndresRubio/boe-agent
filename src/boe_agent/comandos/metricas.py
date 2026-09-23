@@ -1,0 +1,231 @@
+"""Punto de entrada de sólo lectura que imprime las siete vistas `v_metrica_*`,
+cada una seguida de sus compañeras.
+
+Capa `comandos/`: abre la conexión y la cierra. **No aplica ninguna
+migración** -- el sexto modo de sólo lectura del proyecto, junto a
+`barrido --completitud`, `comandos/conciliacion.py`,
+`comandos/cobertura.py`, `comandos/retrasos.py` y `comandos/buscar.py`.
+Aplicar migraciones congela sus checksums, comentarios incluidos, para
+siempre; ese gesto se reserva al propietario, no a quien sólo quiere leer
+una métrica.
+
+Uso: `python -m boe_agent.comandos.metricas` (sin argumentos).
+
+Invariantes:
+- Cada vista sale como un bloque `## <vista> [<libro>]`, una línea con los
+  nombres de columna y una línea por fila, e **inmediatamente después**
+  `compañeras [<libro>]:` con las filas de `v_cobertura` de ese libro
+  (`ventana IS NULL`) en la forma de `comandos/cobertura.py`. Una métrica
+  sin sus compañeras no se imprime: las dos salen del mismo bucle.
+- Ninguna cuota sale como porcentaje suelto: `top1 = euros_top1/euros = %`,
+  con `db.entidades.Cuota` como única definición del cociente. `hhi` se
+  imprime tal cual, porque no tiene forma de par.
+- `AVISO_PRIORIDADES` va entre la cabecera de `v_metrica_composicion` y sus
+  filas; `NO_COMPUTABLES` cierra el informe: lo que falta se nombra, nunca
+  se imprime como cero.
+- Sale con 0, **salvo con el esquema a medias (sale con 2)**, nombrando lo
+  que falta.
+
+Spec: `docs/superpowers/specs/2026-09-23-unidad-p7-metricas-design.md` §2.1.
+"""
+
+import sys
+
+from boe_agent.db.conexion import conectar
+from boe_agent.db.entidades import Cuota
+from boe_agent.db.lectura import leer
+from boe_agent.db.migraciones import EsquemaIncompleto
+
+#: Las vistas, en el orden del informe.
+VISTAS = (
+    "v_metrica_concentracion_convocante",
+    "v_metrica_dependencia_beneficiario",
+    "v_metrica_pares_repetidos",
+    "v_metrica_composicion",
+    "v_metrica_fin_de_mes",
+    "v_metrica_concentracion_organo",
+    "v_metrica_solapamiento",
+)
+
+#: Las siete vistas, `v_cobertura` y las tablas base que leen -- el grano es
+#: la tabla, por el mismo motivo que `comandos/cobertura.py` da.
+TABLAS_EXIGIDAS = VISTAS + (
+    "v_cobertura",
+    "concesion",
+    "convocante",
+    "convocante_grafia",
+    "entidad",
+    "contrato",
+    "organo",
+)
+
+#: El libro (o libros) de cada vista según el diseño §2, para la cabecera de
+#: una vista sin filas: una vista vacía sigue teniendo compañeras.
+LIBROS = {
+    "v_metrica_concentracion_convocante": ("concesiones",),
+    "v_metrica_dependencia_beneficiario": ("concesiones",),
+    "v_metrica_pares_repetidos": ("concesiones",),
+    "v_metrica_composicion": ("concesiones", "contratos"),
+    "v_metrica_fin_de_mes": ("concesiones",),
+    "v_metrica_concentracion_organo": ("contratos",),
+    "v_metrica_solapamiento": ("contratos",),
+}
+
+#: Las columnas tras `libro` y el orden de las filas, por vista.
+COLUMNAS = {
+    "v_metrica_concentracion_convocante": (
+        ("convocante_id", "concesiones", "beneficiarios", "euros",
+         "euros_top1", "euros_top3", "hhi"), "convocante_id"),
+    "v_metrica_dependencia_beneficiario": (
+        ("clave", "concesiones", "convocantes", "euros",
+         "euros_convocante_principal", "convocante_principal"), "clave"),
+    "v_metrica_pares_repetidos": (
+        ("convocante_id", "clave", "concesiones", "meses_distintos", "euros"),
+        "convocante_id, clave"),
+    "v_metrica_composicion": (("eje", "valor", "filas", "euros"), "libro, eje, valor"),
+    "v_metrica_fin_de_mes": (
+        ("mes", "concesiones", "euros", "euros_ultimo_dia", "euros_ultimos_3_dias"), "mes"),
+    "v_metrica_concentracion_organo": (
+        ("nif_organo", "contratos", "adjudicatarios", "euros", "euros_sin_clave",
+         "euros_top1", "hhi"), "nif_organo"),
+    "v_metrica_solapamiento": (
+        ("nif", "contratos", "euros_contratos", "concesiones", "euros_concesiones"), "nif"),
+}
+
+#: Las columnas que son numerador de una cuota: `columna -> (etiqueta,
+#: denominador)`. Se imprimen como `etiqueta = n/d = %`, nunca sueltas.
+PARES = {
+    "v_metrica_concentracion_convocante": {
+        "euros_top1": ("top1", "euros"), "euros_top3": ("top3", "euros")},
+    "v_metrica_dependencia_beneficiario": {
+        "euros_convocante_principal": ("principal", "euros")},
+    "v_metrica_concentracion_organo": {"euros_top1": ("top1", "euros")},
+}
+
+AVISO_PRIORIDADES = (
+    "AVISO: contar registros no es contar euros, y una subvención no es gasto.\n"
+    "Sanidad y defensa se financian por presupuesto y por contratos, no por\n"
+    "subvenciones: un gráfico de prioridades hecho sólo con subvenciones se\n"
+    "equivoca en una dirección conocida, y tiene que decirlo donde se muestre."
+)
+
+NO_COMPUTABLES = (
+    "no computable: finalidad — `concesion` no tiene esa columna (S8 §4.2);"
+    " llegará cuando se ingieran convocatorias",
+    "no computable: mezcla de procedimientos — `contrato` no guarda el"
+    " procedimiento de adjudicación (S8 §4.2)",
+    "no computable: lotes desiertos — `contrato` sólo guarda lotes adjudicados;"
+    " los desiertos y las bajas de la decisión 16 no se almacenan (S8 §4.2)",
+    "no computable: ruta de concesión — gated on P4/P5 (la forma de concesión"
+    " vive en la convocatoria, que aún no se ingiere)",
+)
+
+CONSULTA_COMPANERAS = (
+    "SELECT libro, figura, numerador, denominador, poblacion FROM v_cobertura"
+    " WHERE ventana IS NULL ORDER BY libro, figura"
+)
+
+
+def _consulta(vista: str) -> str:
+    columnas, orden = COLUMNAS[vista]
+    return f"SELECT libro, {', '.join(columnas)} FROM {vista} ORDER BY {orden}"
+
+
+def _cuota(numerador, denominador) -> str:
+    cuota = Cuota(numerador, denominador, "")
+    porcentaje = "sin denominador" if cuota.porcentaje is None else f"{cuota.porcentaje:.3f}%"
+    return f"{numerador}/{denominador} = {porcentaje}"
+
+
+def _valor(v) -> str:
+    return "-" if v is None else str(v)
+
+
+def _fila(vista: str, fila: tuple) -> str:
+    columnas, _ = COLUMNAS[vista]
+    valores = dict(zip(columnas, fila[1:]))
+    pares = PARES.get(vista, {})
+    partes = []
+    for columna in columnas:
+        if columna in pares:
+            etiqueta, denominador = pares[columna]
+            partes.append(f"{etiqueta} = {_cuota(valores[columna], valores[denominador])}")
+        else:
+            partes.append(_valor(valores[columna]))
+    return "   " + " · ".join(partes)
+
+
+def _cabecera_columnas(vista: str) -> str:
+    columnas, _ = COLUMNAS[vista]
+    pares = PARES.get(vista, {})
+    nombres = [
+        f"{pares[c][0]} = {c}/{pares[c][1]}" if c in pares else c for c in columnas
+    ]
+    return "   " + " · ".join(nombres)
+
+
+def _companeras(libro: str, companeras: list[tuple]) -> None:
+    print(f"compañeras [{libro}]:")
+    for libro_fila, figura, numerador, denominador, poblacion in companeras:
+        if libro_fila != libro:
+            continue
+        print(f"   {figura}: {_cuota(numerador, denominador)}  [{poblacion}]")
+
+
+def _informar(filas: dict[str, list[tuple]], companeras: list[tuple]) -> None:
+    """Imprime, por vista y en el orden de `VISTAS`, su cabecera, sus filas
+    y en seguida el bloque de compañeras de cada libro que sirve; después,
+    las líneas de `NO_COMPUTABLES`. No devuelve nada, no toca la base y no
+    sale a la red.
+
+    Por qué: la métrica y sus compañeras salen del mismo paso del bucle
+    para que no exista un camino que imprima una sin las otras."""
+    for vista in VISTAS:
+        filas_vista = filas[vista]
+        libros = tuple(dict.fromkeys(f[0] for f in filas_vista)) or LIBROS[vista]
+        print(f"## {vista} [{', '.join(libros)}]")
+        if vista == "v_metrica_composicion":
+            print(AVISO_PRIORIDADES)
+        if not filas_vista:
+            print("(sin filas)")
+        else:
+            print(_cabecera_columnas(vista))
+            for fila in filas_vista:
+                print(_fila(vista, fila))
+        for libro in libros:
+            _companeras(libro, companeras)
+    for linea in NO_COMPUTABLES:
+        print(linea)
+
+
+def _main() -> None:
+    """Lee las siete vistas `v_metrica_*` y las filas de `v_cobertura` sin
+    ventana de la base configurada en `BOE_AGENT_DSN` e imprime el informe.
+    **No aplica ninguna migración y no escribe nada**: lo que necesita del
+    esquema lo comprueba `db.lectura.leer`; si falta algo lo nombra por
+    stderr y sale con 2. Cierra siempre la conexión. No sale a la red.
+
+    Transacción: la deshace `leer` con `rollback()` tras cada lectura --
+    este comando no confirma nada porque no cambia nada.
+
+    Por qué: aplicar migraciones congela sus checksums para siempre, y ese
+    gesto se reserva al propietario; una base sin `0019` no tiene métricas
+    que leer, y decirlo es la única salida honesta."""
+    conn = conectar()
+    try:
+        filas = {
+            vista: leer(conn, tablas=TABLAS_EXIGIDAS, consulta=_consulta(vista))
+            for vista in VISTAS
+        }
+        companeras = leer(conn, tablas=TABLAS_EXIGIDAS, consulta=CONSULTA_COMPANERAS)
+    except EsquemaIncompleto as exc:
+        print(f"no se pueden leer las métricas: {exc}", file=sys.stderr)
+        raise SystemExit(2) from exc
+    finally:
+        conn.close()
+
+    _informar(filas, companeras)
+
+
+if __name__ == "__main__":
+    _main()
