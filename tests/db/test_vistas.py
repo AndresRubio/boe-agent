@@ -19,6 +19,7 @@ Cada valor lleva al lado si viene de la fixture/corpus medido o si es
 sintético a propósito -- nunca del plan ni del diseño.
 """
 
+import hashlib
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -28,6 +29,7 @@ import pytest
 from boe_agent.db.convocantes import proyectar_convocantes
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import proyectar_organos
+from boe_agent.db.paginas_redactadas import CoberturaIrreconciliable, cobertura
 from boe_agent.fuentes.bdns import ENDPOINT_CONCESIONES
 
 pytestmark = pytest.mark.db
@@ -1380,3 +1382,255 @@ class TestLoRetiradoSeCuentaYNoDesaparece:
         for libro in ("concesiones", "contratos"):
             assert self._par(conn, libro, "registros retirados") == (Decimal("0"), Decimal("0"))
             assert self._par(conn, libro, "dinero retirado") == (Decimal("0"), Decimal("0"))
+
+
+# ------------------------------- cada página cuenta una vez (0023, S8b)
+
+
+def _sembrar_recogida(
+    conn,
+    ventana: str,
+    *,
+    fetched_at: str,
+    registros: int,
+    descartados: int,
+    total_elements: int,
+    pagina: int = 0,
+    page_size: int = 100,
+    endpoint: str = ENDPOINT_CONCESIONES,
+) -> None:
+    """Una recogida de una página de L0 con `fetched_at` NOMBRADO.
+
+    `_sembrar_l0_paginas` deja `fetched_at` en `now()`, que dentro de una
+    transacción es constante: dos recogidas de la misma página chocarían
+    contra `l0_paginas_grano` (`fuente, endpoint, ventana, page_size,
+    pagina, fetched_at`). Aquí la hora de la recogida es el dato -- qué
+    recogida es la última --, así que se escribe siempre.
+
+    `endpoint` por defecto es el que escribe el barrido de verdad
+    (`fuentes.bdns.ENDPOINT_CONCESIONES`), el que
+    `paginas_redactadas.cobertura()` lee por defecto. `content_hash` es un
+    sha256 sintético de las coordenadas de la fila: lo que se prueba no
+    depende de él, sólo tiene que pasar `l0_paginas_hash_es_sha256_hex`."""
+    huella = hashlib.sha256(
+        repr((endpoint, ventana, page_size, pagina, fetched_at)).encode()
+    ).hexdigest()
+    conn.execute(
+        "INSERT INTO l0_paginas (fuente, endpoint, ventana, page_size,"
+        " total_elements, pagina, fetched_at, contenido, content_hash, registros,"
+        " registros_descartados, source_url, parser_version) VALUES"
+        " ('bdns', %s, %s, %s, %s, %s, %s, '{}', %s, %s, %s, %s, %s)",
+        (endpoint, ventana, page_size, total_elements, pagina, fetched_at,
+         huella, registros, descartados, SOURCE_URL, PARSER_VERSION),
+    )
+
+
+def _descartes_de_l0(conn) -> dict:
+    """Las filas `descartes de L0` de `v_cobertura`, `ventana -> (numerador,
+    denominador)`; la fila de toda la población va bajo `None`."""
+    return {
+        ventana: (numerador, denominador)
+        for ventana, numerador, denominador in _todo(
+            conn,
+            "SELECT ventana, numerador, denominador FROM v_cobertura"
+            " WHERE libro = 'concesiones' AND figura = 'descartes de L0'",
+        )
+    }
+
+
+class TestCadaPaginaCuentaUnaVez:
+    """**S8b-C1..C5 y C7 con una página re-pedida** (`0023`, diseño
+    `2026-09-23-unidad-s8b-descartes-design.md` §4).
+
+    `l0_paginas` es append-only: una página pedida otra vez se guarda otra
+    vez. `descartes de L0` cuenta la última recogida de cada página del
+    recorte vigente de su ventana -- la regla de
+    `paginas_redactadas._recorte_vigente` --, no cada recogida.
+
+    Todas las cifras son sintéticas a propósito, elegidas para que cada
+    mutación del diseño dé un par distinto del esperado. La forma sí es la
+    medida en 5433 el 2026-09-23 (diseño §1): una página guardada dos veces,
+    y un día `repaginada` que reescribe su recorte entero con otro
+    `total_elements`. Un mismo día a dos `page_size`, y una misma página
+    bajo dos `endpoint`, no se han medido nunca: 34 ventanas, 34 recortes y
+    un solo `endpoint` hoy."""
+
+    def test_una_pagina_guardada_dos_veces_cuenta_una(self, conn):
+        # S8b-C1. La página 0 de 2025-02-03 se recogió dos veces (90 + 10 y
+        # luego 95 + 11); 2025-02-04 una sola. Sumando cada recogida, la fila
+        # de la ventana leería 21 / 206 y la total 23 / 248.
+        _sembrar_recogida(conn, "2025-02-03", fetched_at="2026-09-14T10:00:00Z",
+                          page_size=200,
+                          registros=90, descartados=10, total_elements=100)
+        _sembrar_recogida(conn, "2025-02-03", fetched_at="2026-09-23T11:00:00Z",
+                          page_size=200,
+                          registros=95, descartados=11, total_elements=106)
+        _sembrar_recogida(conn, "2025-02-04", fetched_at="2026-09-14T10:00:00Z",
+                          registros=40, descartados=2, total_elements=42)
+        filas = _descartes_de_l0(conn)
+        assert filas["2025-02-03"] == (Decimal("11"), Decimal("106"))
+        assert filas["2025-02-04"] == (Decimal("2"), Decimal("42"))
+        assert filas[None] == (Decimal("13"), Decimal("148"))
+        assert len(filas) == 3
+
+    def test_la_recogida_que_cuenta_es_la_ultima_y_no_la_ultima_insertada(self, conn):
+        # S8b-C2. La recogida más reciente se INSERTA primero (su `id` es el
+        # menor), así que un orden por `id` solo, o por `fetched_at ASC`,
+        # serviría la vieja (90 + 10) y no la última (95 + 11).
+        _sembrar_recogida(conn, "2025-02-03", fetched_at="2026-09-23T11:00:00Z",
+                          page_size=200,
+                          registros=95, descartados=11, total_elements=106)
+        _sembrar_recogida(conn, "2025-02-03", fetched_at="2026-09-14T10:00:00Z",
+                          page_size=200,
+                          registros=90, descartados=10, total_elements=100)
+        filas = _descartes_de_l0(conn)
+        assert filas["2025-02-03"] == (Decimal("11"), Decimal("106"))
+        assert filas[None] == (Decimal("11"), Decimal("106"))
+
+    def test_solo_cuenta_el_recorte_vigente(self, conn):
+        # S8b-C3. 2025-02-05 se pidió a `page_size` 100 (páginas 0 y 1) y
+        # después a 200 (página 0 sola): dos particiones de la misma
+        # población, no dos versiones. Sirve sólo el recorte de 200. Sin el
+        # recorte, la página 1 del de 100 se colaría (17 / 202), y sumando
+        # todo saldría 27 / 402.
+        _sembrar_recogida(conn, "2025-02-05", fetched_at="2026-09-14T10:00:00Z",
+                          pagina=0, page_size=100,
+                          registros=90, descartados=10, total_elements=150)
+        _sembrar_recogida(conn, "2025-02-05", fetched_at="2026-09-14T10:00:05Z",
+                          pagina=1, page_size=100,
+                          registros=45, descartados=5, total_elements=150)
+        _sembrar_recogida(conn, "2025-02-05", fetched_at="2026-09-23T11:00:00Z",
+                          pagina=0, page_size=200,
+                          registros=140, descartados=12, total_elements=152)
+        filas = _descartes_de_l0(conn)
+        assert filas["2025-02-05"] == (Decimal("12"), Decimal("152"))
+        assert filas[None] == (Decimal("12"), Decimal("152"))
+
+    def test_cada_ventana_es_la_cobertura_de_paginas_redactadas(self, conn):
+        # S8b-C4, una definición. Cuatro ventanas, cada una cuadrada contra
+        # su `total_elements` para que `cobertura()` no lance:
+        # - 2025-03-03, `repaginada`: el recorte entero reescrito con otro
+        #   total (150 -> 151), como los seis días de enero el 2026-09-23;
+        # - 2025-03-04, la misma página guardada dos veces con las mismas
+        #   cifras, como la de la fixture 2026-09-04 (19 s de diferencia);
+        # - 2025-03-05, re-cortada de `page_size` 100 a 200;
+        # - 2025-03-06, una sola recogida.
+        for fetched_at, paginas, total in (
+            ("2026-09-14T10:00:00Z", ((95, 5), (48, 2)), 150),
+            ("2026-09-23T11:00:00Z", ((94, 6), (49, 2)), 151),
+        ):
+            for pagina, (registros, descartados) in enumerate(paginas):
+                _sembrar_recogida(conn, "2025-03-03", fetched_at=fetched_at,
+                                  pagina=pagina, registros=registros,
+                                  descartados=descartados, total_elements=total)
+        for fetched_at in ("2026-09-12T09:09:18Z", "2026-09-12T09:09:37Z"):
+            _sembrar_recogida(conn, "2025-03-04", fetched_at=fetched_at,
+                              registros=58, descartados=42, total_elements=100)
+        _sembrar_recogida(conn, "2025-03-05", fetched_at="2026-09-14T10:00:00Z",
+                          pagina=0, page_size=100,
+                          registros=90, descartados=10, total_elements=150)
+        _sembrar_recogida(conn, "2025-03-05", fetched_at="2026-09-14T10:00:05Z",
+                          pagina=1, page_size=100,
+                          registros=40, descartados=10, total_elements=150)
+        _sembrar_recogida(conn, "2025-03-05", fetched_at="2026-09-23T11:00:00Z",
+                          pagina=0, page_size=200,
+                          registros=140, descartados=11, total_elements=151)
+        _sembrar_recogida(conn, "2025-03-06", fetched_at="2026-09-14T10:00:00Z",
+                          registros=30, descartados=3, total_elements=33)
+
+        filas = _descartes_de_l0(conn)
+        ventanas = ("2025-03-03", "2025-03-04", "2025-03-05", "2025-03-06")
+        assert set(filas) == {None, *ventanas}
+        esperadas = {}
+        for ventana in ventanas:
+            python = cobertura(conn, ventana=ventana)
+            esperadas[ventana] = (
+                Decimal(python["descartados"]),
+                Decimal(python["recibidos"]),
+            )
+            assert filas[ventana] == esperadas[ventana], ventana
+        assert filas[None] == (
+            sum(numerador for numerador, _ in esperadas.values()),
+            sum(denominador for _, denominador in esperadas.values()),
+        )
+        # Las cifras que la regla da, escritas a mano: si `cobertura()`
+        # cambiase de regla, este test no debe seguir verde por seguirla.
+        assert esperadas == {
+            "2025-03-03": (Decimal("8"), Decimal("151")),
+            "2025-03-04": (Decimal("42"), Decimal("100")),
+            "2025-03-05": (Decimal("11"), Decimal("151")),
+            "2025-03-06": (Decimal("3"), Decimal("33")),
+        }
+
+    def test_la_deduplicacion_no_cruza_endpoints(self, conn):
+        # S8b-C5. La misma `(ventana, page_size, pagina)` bajo dos
+        # `endpoint`: son dos páginas, y las dos cuentan. `'concesiones'` es
+        # el valor sintético que siembran los tests anteriores; hoy 5433 sólo
+        # tiene `concesiones/busqueda`.
+        _sembrar_recogida(conn, "2025-02-06", fetched_at="2026-09-14T10:00:00Z",
+                          registros=20, descartados=2, total_elements=22)
+        _sembrar_recogida(conn, "2025-02-06", fetched_at="2026-09-14T10:00:00Z",
+                          endpoint="concesiones",
+                          registros=30, descartados=3, total_elements=33)
+        filas = _descartes_de_l0(conn)
+        assert filas["2025-02-06"] == (Decimal("5"), Decimal("55"))
+        assert filas[None] == (Decimal("5"), Decimal("55"))
+
+    def test_las_ventanas_suman_la_fila_sin_ventana_con_paginas_re_pedidas(self, conn):
+        # C7, con recogidas repetidas: los dos granos siguen siendo el mismo
+        # hecho. Una página re-pedida, un re-corte y una ventana sencilla.
+        _sembrar_recogida(conn, "2025-02-03", fetched_at="2026-09-14T10:00:00Z",
+                          page_size=200,
+                          registros=90, descartados=10, total_elements=100)
+        _sembrar_recogida(conn, "2025-02-03", fetched_at="2026-09-23T11:00:00Z",
+                          page_size=200,
+                          registros=95, descartados=11, total_elements=106)
+        _sembrar_recogida(conn, "2025-02-05", fetched_at="2026-09-14T10:00:00Z",
+                          pagina=1, page_size=100,
+                          registros=45, descartados=5, total_elements=150)
+        _sembrar_recogida(conn, "2025-02-05", fetched_at="2026-09-23T11:00:00Z",
+                          pagina=0, page_size=200,
+                          registros=140, descartados=12, total_elements=152)
+        _sembrar_recogida(conn, "2025-02-04", fetched_at="2026-09-14T10:00:00Z",
+                          registros=40, descartados=2, total_elements=42)
+        filas = _descartes_de_l0(conn)
+        total = filas.pop(None)
+        assert total == (
+            sum(numerador for numerador, _ in filas.values()),
+            sum(denominador for _, denominador in filas.values()),
+        )
+        assert total == (Decimal("25"), Decimal("300"))
+
+    def test_con_la_tabla_vacia_sale_cero_de_cero_y_ninguna_ventana(self, conn):
+        # Diseño §3: la subconsulta no cambia la forma de la fila total.
+        assert _descartes_de_l0(conn) == {None: (Decimal("0"), Decimal("0"))}
+
+    def test_dos_recortes_a_la_misma_hora_desempata_el_id(self, conn):
+        # El desempate `id DESC` del recorte `r`, el de `_recorte_vigente`.
+        # Dos recortes de 2025-02-07 con el MISMO `fetched_at` (el grano lo
+        # admite: difieren en `page_size`); el de 200 se inserta después, así
+        # que es el vigente para las dos copias de la regla. Con `id ASC`
+        # serviría el de 100 (10 / 100). Cifras sintéticas.
+        for page_size, registros, descartados, total in ((100, 90, 10, 100),
+                                                         (200, 95, 11, 106)):
+            _sembrar_recogida(conn, "2025-02-07", fetched_at="2026-09-23T11:00:00Z",
+                              page_size=page_size, registros=registros,
+                              descartados=descartados, total_elements=total)
+        python = cobertura(conn, ventana="2025-02-07")
+        assert (python["page_size"], python["descartados"], python["recibidos"]) == (
+            200, 11, 106,
+        )
+        assert _descartes_de_l0(conn)["2025-02-07"] == (Decimal("11"), Decimal("106"))
+
+    def test_un_recorte_que_no_cuadra_se_sirve_tal_cual_y_python_se_niega(self, conn):
+        # O-S8b-2, fijado como es HOY, no como debería ser: `cobertura()`
+        # lanza `CoberturaIrreconciliable` si las páginas vigentes no suman
+        # `total_elements`; una vista no puede negarse y suma lo que el
+        # recorte tiene. 2025-02-08 declara 150 y sólo se guardó la página 0
+        # (90 + 10). Si la decisión del dueño cambia esto, este test es el
+        # que tiene que cambiar con ella. Cifras sintéticas.
+        _sembrar_recogida(conn, "2025-02-08", fetched_at="2026-09-23T11:00:00Z",
+                          registros=90, descartados=10, total_elements=150)
+        with pytest.raises(CoberturaIrreconciliable):
+            cobertura(conn, ventana="2025-02-08")
+        assert _descartes_de_l0(conn)["2025-02-08"] == (Decimal("10"), Decimal("100"))
