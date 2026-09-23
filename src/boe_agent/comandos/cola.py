@@ -75,7 +75,8 @@ _USO = (
     "uso: python -m boe_agent.comandos.cola encolar  bdns|boe AAAA-MM-DD AAAA-MM-DD\n"
     "     python -m boe_agent.comandos.cola procesar bdns|boe [--maximo N]\n"
     "     python -m boe_agent.comandos.cola estado   bdns|boe AAAA-MM-DD AAAA-MM-DD\n"
-    "  (encolar y procesar aplican las migraciones pendientes; estado no, y "
+    "     python -m boe_agent.comandos.cola reabrir  bdns|boe AAAA-MM-DD AAAA-MM-DD\n"
+    "  (encolar, procesar y reabrir aplican las migraciones pendientes; estado no, y "
     "no sale a la red; exporta BOE_AGENT_DSN: el puerto por defecto es 5432 "
     "y la base de desarrollo escucha en 5433)"
 )
@@ -109,6 +110,27 @@ def encolar(conn: psycopg.Connection, *, fuente: str, desde: date, hasta: date) 
         f"{cuenta['nuevas']}/{len(ventanas)} nuevas, "
         f"{cuenta['ya_encoladas']} ya encoladas"
     )
+
+
+def reabrir(conn: psycopg.Connection, *, fuente: str, desde: date, hasta: date) -> None:
+    """Reabre los días de `[desde, hasta]` que estén en `dead_letter` para
+    `fuente` (vuelven a `pendiente` con `intentos = 0`) y lo dice en una
+    línea: `n/total reabiertos [dias del rango]`. Los días que no estaban en
+    la cola se encolan también, como `pendiente`.
+
+    Lanza `ValueError` si el rango va al revés (`dias_del_rango`).
+
+    Transacción: confirma la de `db.cola.encolar`, que no lo hace. No sale a
+    la red.
+
+    Por qué existe como subcomando: `dead_letter` sólo se abandona por una
+    decisión de una persona (DO1-9, `db/cola.py`), y esa persona no tiene
+    por qué abrir un intérprete de Python para tomarla; el rango escrito en
+    la línea de comandos es la decisión."""
+    ventanas = [dia.isoformat() for dia in dias_del_rango(desde, hasta)]
+    cuenta = cola.encolar(conn, fuente=fuente, ventanas=ventanas, reabrir=True)
+    conn.commit()
+    print(f"{cuenta['reabiertas']}/{len(ventanas)} reabiertos [dias del rango]")
 
 
 def _disponible_en(conn: psycopg.Connection, trabajo: cola.Trabajo) -> datetime:
@@ -265,7 +287,7 @@ def _argumentos(argv: list[str]) -> tuple[str, str, dict]:
     if len(argv) < 2 or argv[1] not in _BARRIDOS:
         raise SystemExit(_USO)
     subcomando, fuente, resto = argv[0], argv[1], argv[2:]
-    if subcomando in ("encolar", "estado") and len(resto) == 2:
+    if subcomando in ("encolar", "estado", "reabrir") and len(resto) == 2:
         try:
             desde, hasta = (date.fromisoformat(v) for v in resto)
         except ValueError as exc:
@@ -312,6 +334,9 @@ def _main() -> None:
         aplicar(conn, DIRECTORIO_POR_DEFECTO)
         if subcomando == "encolar":
             encolar(conn, fuente=fuente, **opciones)
+            return
+        if subcomando == "reabrir":
+            reabrir(conn, fuente=fuente, **opciones)
             return
         with Cliente() as cliente:
             limpio = procesar(conn, cliente, fuente=fuente, **opciones)

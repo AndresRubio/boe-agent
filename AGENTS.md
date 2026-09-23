@@ -42,6 +42,7 @@ uv run python -m boe_agent.comandos.proyeccion_boe 2025-01-01 2025-01-31        
 uv run python -m boe_agent.comandos.cola encolar bdns 2025-01-01 2025-01-31     # queue a range of days (O1)
 uv run python -m boe_agent.comandos.cola procesar bdns --maximo 31             # claim and sweep one day at a time, backoff on failure
 uv run python -m boe_agent.comandos.cola estado bdns 2025-01-01 2025-01-31      # the queue's state over a range, read-only
+uv run python -m boe_agent.comandos.cola reabrir bdns 2025-01-03 2025-01-03     # a person reopens a dead_letter day
 ```
 
 Every command applies pending migrations first, **except `--completitud`,

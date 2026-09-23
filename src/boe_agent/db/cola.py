@@ -435,7 +435,7 @@ def reparto(
         contados = dict(cur.fetchall())
 
     resultado = {clave: contados.pop(clave, 0) for clave in (*ESTADOS, SIN_ENCOLAR)}
-    if contados or sum(resultado.values()) != len(lista):  # pragma: no cover - defensivo
+    if contados or sum(resultado.values()) != len(lista):
         raise ValueError(
             f"el reparto no cuadra con el calendario de {len(lista)} días: "
             f"{resultado} y fuera del conjunto {contados}"

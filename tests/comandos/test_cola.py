@@ -144,6 +144,35 @@ class TestEncolar:
         conexion_bd.rollback()
 
 
+class TestReabrir:
+    def test_reabre_solo_los_dead_letter_del_rango_y_lo_dice_en_un_par(
+        self, correr, conexion_bd
+    ):
+        correr(None, "encolar", "bdns", "2026-01-30", "2026-02-01")
+        with conexion_bd.cursor() as cur:
+            cur.execute(
+                "UPDATE cola_de_trabajo SET estado = 'dead_letter', intentos = 5,"
+                " ultimo_error = 'x' WHERE fuente = 'bdns' AND ventana = '2026-01-30'"
+            )
+            cur.execute(
+                "UPDATE cola_de_trabajo SET estado = 'hecho'"
+                " WHERE fuente = 'bdns' AND ventana = '2026-01-31'"
+            )
+        conexion_bd.commit()
+
+        codigo, out, _, clientes = correr(None, "reabrir", "bdns", "2026-01-30", "2026-02-02")
+
+        assert codigo == 0
+        assert "1/4 reabiertos [dias del rango]" in out
+        assert clientes == 0, "reabrir no necesita cliente HTTP"
+        assert _fila(conexion_bd, "bdns", "2026-01-30")["estado"] == "pendiente"
+        assert _fila(conexion_bd, "bdns", "2026-01-30")["intentos"] == 0
+        assert _fila(conexion_bd, "bdns", "2026-01-31")["estado"] == "hecho"
+        assert _fila(conexion_bd, "bdns", "2026-02-01")["estado"] == "pendiente"
+        # El día que no estaba se encola como cualquier otro.
+        assert _fila(conexion_bd, "bdns", "2026-02-02")["estado"] == "pendiente"
+
+
 # ----------------------------------------------------------- procesar (O1-C5)
 
 
@@ -415,7 +444,8 @@ class TestUso:
             ["procesar", "bdns", "--maximo"],
             ["procesar", "bdns", "--max", "3"],
             ["estado", "boe"],
-            ["reabrir", "bdns", "2025-01-01", "2025-01-02"],
+            ["borrar", "bdns", "2025-01-01", "2025-01-02"],
+            ["reabrir", "bdns", "2025-01-01"],
         ],
     )
     def test_un_uso_mal_escrito_no_abre_la_base(self, monkeypatch, argv):
