@@ -1,0 +1,339 @@
+"""Comportamiento de las siete vistas de métrica
+(`migraciones/0019_metricas.sql`, criterios P7-C1..C3 del diseño
+`2026-09-23-unidad-p7-metricas-design.md` §3).
+
+Todo sintético a propósito, sembrado con los ayudantes de
+`tests/db/test_vistas.py` (INSERT directo en `concesion`/`contrato`/`entidad`;
+`proyectar_convocantes`/`proyectar_organos` sólo dejan la fila de dimensión
+que la vista necesita). Los importes son distintos entre sí para que una
+suma equivocada no coincida por accidente, y cada clase lleva al menos una
+lápida que no debe contar en nada.
+"""
+
+from decimal import Decimal
+
+import pytest
+
+from boe_agent.db.convocantes import proyectar_convocantes
+from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from boe_agent.db.organos import proyectar_organos
+from tests.db.test_vistas import (
+    _sembrar_concesiones,
+    _sembrar_contratos,
+    _sembrar_entidad,
+    _todo,
+)
+
+pytestmark = pytest.mark.db
+
+
+@pytest.fixture
+def conn(conexion_bd):
+    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
+    return conexion_bd
+
+
+def _fila_unica(conn, consulta: str, parametros=()):
+    filas = _todo(conn, consulta, parametros)
+    assert len(filas) == 1, filas
+    return filas[0]
+
+
+def _lapida(conn, tabla: str, condicion: str) -> None:
+    with conn.cursor() as cur:
+        cur.execute(f"UPDATE {tabla} SET valid_to = now() WHERE {condicion}")
+
+
+def _g(i: int, **cambios) -> dict:
+    """Una concesión con identidad propia (`id`, hashes) a partir de `i`."""
+    base = {
+        "id": 910_000 + i,
+        "cod_concesion": f"M{910_000 + i}",
+        "content_hash": f"{910_000 + i:064x}",
+        "fila_hash": f"{910_000 + i:064x}",
+    }
+    base.update(cambios)
+    return base
+
+
+class TestConcentracionPorConvocante:
+    """**P7-C1.** Un convocante, tres beneficiarios {60, 30, 10}: uno con
+    NIF y dos sin NIF con `id_persona` distinto. Clavar por NIF solo
+    fundiría los dos `idp:` y daría 2 beneficiarios."""
+
+    @pytest.fixture
+    def sembrada(self, conn):
+        _sembrar_concesiones(
+            conn,
+            [
+                _g(0, nif_beneficiario="A08435356", id_persona=1001,
+                   importe=Decimal("60"), ayuda_equivalente=Decimal("60")),
+                _g(1, nif_beneficiario=None, id_persona=2002,
+                   importe=Decimal("30"), ayuda_equivalente=Decimal("30")),
+                _g(2, nif_beneficiario=None, id_persona=3003,
+                   importe=Decimal("10"), ayuda_equivalente=Decimal("10")),
+                # La lápida: un cuarto beneficiario que no debe existir.
+                _g(3, nif_beneficiario="B96863766", id_persona=4004,
+                   importe=Decimal("9000"), ayuda_equivalente=Decimal("9000")),
+            ],
+        )
+        _lapida(conn, "concesion", "id = 910003")
+        proyectar_convocantes(conn)
+        conn.commit()
+        return conn
+
+    def test_la_fila_es_exacta(self, sembrada):
+        fila = _fila_unica(
+            sembrada,
+            "SELECT libro, concesiones, beneficiarios, euros, euros_top1,"
+            " euros_top3, hhi FROM v_metrica_concentracion_convocante",
+        )
+        assert fila == (
+            "concesiones", 3, 3, Decimal("100"), Decimal("60"), Decimal("100"),
+            Decimal("4600.00"),
+        )
+
+    def test_los_sin_nif_cuentan_por_id_persona(self, sembrada):
+        claves = [
+            c for (c,) in _todo(
+                sembrada,
+                "SELECT clave FROM v_metrica_dependencia_beneficiario ORDER BY clave",
+            )
+        ]
+        assert claves == ["idp:2002", "idp:3003", "nif:A08435356"]
+
+    def test_la_dependencia_del_beneficiario(self, sembrada):
+        convocante = _todo(sembrada, "SELECT id FROM convocante")[0][0]
+        fila = _fila_unica(
+            sembrada,
+            "SELECT libro, concesiones, convocantes, euros,"
+            " euros_convocante_principal, convocante_principal"
+            " FROM v_metrica_dependencia_beneficiario WHERE clave = 'nif:A08435356'",
+        )
+        assert fila == ("concesiones", 1, 1, Decimal("60"), Decimal("60"), convocante)
+
+
+class TestLaDependenciaEligeAlPrincipal:
+    def test_dos_convocantes_el_de_mas_dinero_es_el_principal(self, conn):
+        _sembrar_concesiones(
+            conn,
+            [
+                _g(0, nivel3="DG UNO", importe=Decimal("70"), ayuda_equivalente=Decimal("70")),
+                _g(1, nivel3="DG DOS", importe=Decimal("25"), ayuda_equivalente=Decimal("25")),
+                _g(2, nivel3="DG DOS", importe=Decimal("5"), ayuda_equivalente=Decimal("5")),
+            ],
+        )
+        proyectar_convocantes(conn)
+        uno = _todo(
+            conn, "SELECT DISTINCT convocante_id FROM v_concesion_rollup WHERE nivel3 = 'DG UNO'"
+        )[0][0]
+        fila = _fila_unica(
+            conn,
+            "SELECT concesiones, convocantes, euros, euros_convocante_principal,"
+            " convocante_principal FROM v_metrica_dependencia_beneficiario",
+        )
+        assert fila == (3, 2, Decimal("100"), Decimal("70"), uno)
+
+
+class TestParesRepetidos:
+    """**P7-C2.** `meses_distintos` cuenta meses de concesión, no filas."""
+
+    def test_un_par_en_dos_meses_lee_dos(self, conn):
+        _sembrar_concesiones(
+            conn,
+            [
+                _g(0, fecha_concesion="2025-01-10", fecha_alta="2025-01-11"),
+                _g(1, fecha_concesion="2025-01-20", fecha_alta="2025-01-21"),
+                _g(2, fecha_concesion="2025-02-03", fecha_alta="2025-02-04"),
+            ],
+        )
+        proyectar_convocantes(conn)
+        fila = _fila_unica(
+            conn,
+            "SELECT libro, clave, concesiones, meses_distintos, euros"
+            " FROM v_metrica_pares_repetidos",
+        )
+        assert fila == ("concesiones", "nif:Q2866001G", 3, 2, Decimal("300.00"))
+
+    def test_un_par_en_un_mes_lee_uno(self, conn):
+        _sembrar_concesiones(
+            conn,
+            [
+                _g(0, fecha_concesion="2025-01-10", fecha_alta="2025-01-11"),
+                _g(1, fecha_concesion="2025-01-20", fecha_alta="2025-01-21"),
+                # La lápida en otro mes no abre un segundo mes.
+                _g(2, fecha_concesion="2025-03-03", fecha_alta="2025-03-04"),
+            ],
+        )
+        _lapida(conn, "concesion", "id = 910002")
+        proyectar_convocantes(conn)
+        fila = _fila_unica(
+            conn, "SELECT concesiones, meses_distintos FROM v_metrica_pares_repetidos"
+        )
+        assert fila == (2, 1)
+
+
+class TestComposicion:
+    """**P7-C3.** Dinero en `ayuda_equivalente`; el eje `tipo_entidad` suma
+    sólo las concesiones cuyo NIF tiene fila en `entidad`."""
+
+    @pytest.fixture
+    def sembrada(self, conn):
+        _sembrar_entidad(conn, "B96863766", "EMPRESA CON TIPO", "empresa")
+        _sembrar_concesiones(
+            conn,
+            [
+                # PRÉSTAMO: `importe` 1.000, `ayuda_equivalente` 100.
+                _g(0, nif_beneficiario="B96863766", instrumento=2,
+                   instrumento_raw="PRESTAMO", importe=Decimal("1000"),
+                   ayuda_equivalente=Decimal("100")),
+                # Sin fila en `entidad`: fuera del eje de tipo, dentro de nivel1.
+                _g(1, nif_beneficiario="A08435356", nivel1="LOCAL",
+                   importe=Decimal("7"), ayuda_equivalente=Decimal("7")),
+                # Lápida.
+                _g(2, nif_beneficiario="B96863766", importe=Decimal("50000"),
+                   ayuda_equivalente=Decimal("50000")),
+            ],
+        )
+        _lapida(conn, "concesion", "id = 910002")
+        conn.commit()
+        return conn
+
+    def _eje(self, conn, eje: str) -> dict:
+        return {
+            valor: (libro, filas, euros)
+            for libro, valor, filas, euros in _todo(
+                conn,
+                "SELECT libro, valor, filas, euros FROM v_metrica_composicion"
+                " WHERE eje = %s",
+                (eje,),
+            )
+        }
+
+    def test_el_instrumento_suma_ayuda_equivalente(self, sembrada):
+        assert self._eje(sembrada, "instrumento")["2"] == (
+            "concesiones", 1, Decimal("100"),
+        )
+
+    def test_tipo_entidad_solo_suma_las_unidas(self, sembrada):
+        assert self._eje(sembrada, "tipo_entidad") == {
+            "empresa": ("concesiones", 1, Decimal("100")),
+        }
+
+    def test_nivel1_incluye_la_que_no_tiene_entidad(self, sembrada):
+        assert self._eje(sembrada, "nivel1") == {
+            "ESTADO": ("concesiones", 1, Decimal("100")),
+            "LOCAL": ("concesiones", 1, Decimal("7")),
+        }
+
+    def test_dominio_politica_de_contratos_sin_el_nulo(self, conn):
+        _sembrar_contratos(
+            conn,
+            [
+                {"nif_organo": "Q1111111A", "departamento_codigo": "ZZZZZ",
+                 "importe_adjudicacion": Decimal("12.06")},
+                {"nif_organo": "Q1111111A", "departamento_codigo": "ZZZZZ",
+                 "importe_adjudicacion": Decimal("88888")},
+            ],
+        )
+        _lapida(conn, "contrato", "documento_id = 'BOE-B-2025-9001'")
+        proyectar_organos(conn)
+        # Un comprador que `organo` no conoce: sembrado DESPUÉS de proyectar.
+        _sembrar_contratos(
+            conn,
+            [{"documento_id": "BOE-B-2025-9500", "fila_hash": f"{9_500:064x}",
+              "nif_organo": "Q9999999X", "importe_adjudicacion": Decimal("500")}],
+        )
+        # Su dominio es NULO y no entra; su compañera ya está en
+        # `v_cobertura` ('comprador sin fila en organo').
+        assert self._eje(conn, "dominio_politica") == {
+            "0": ("contratos", 1, Decimal("12.06")),
+        }
+
+
+class TestFinDeMes:
+    def test_ultimo_dia_y_ultimos_tres(self, conn):
+        dias = {1: "1", 29: "20", 30: "300", 31: "4000"}
+        _sembrar_concesiones(
+            conn,
+            [
+                _g(i, fecha_concesion=f"2025-01-{d:02d}", fecha_alta="2025-02-01",
+                   importe=Decimal(e), ayuda_equivalente=Decimal(e))
+                for i, (d, e) in enumerate(dias.items())
+            ]
+            + [
+                # Lápida el día 31.
+                _g(9, fecha_concesion="2025-01-31", fecha_alta="2025-02-01",
+                   importe=Decimal("50000"), ayuda_equivalente=Decimal("50000")),
+            ],
+        )
+        _lapida(conn, "concesion", "id = 910009")
+        fila = _fila_unica(conn, "SELECT * FROM v_metrica_fin_de_mes")
+        assert fila == (
+            "concesiones", "2025-01", 4, Decimal("4321"), Decimal("4000"),
+            Decimal("4320"),
+        )
+
+    def test_el_ultimo_dia_sale_del_mes_y_no_del_dato(self, conn):
+        # Febrero sin concesiones el 28: el último día observado (27) no
+        # es el último día del mes.
+        _sembrar_concesiones(
+            conn,
+            [_g(0, fecha_concesion="2025-02-27", fecha_alta="2025-03-01",
+                importe=Decimal("5"), ayuda_equivalente=Decimal("5"))],
+        )
+        fila = _fila_unica(
+            conn,
+            "SELECT euros_ultimo_dia, euros_ultimos_3_dias FROM v_metrica_fin_de_mes",
+        )
+        assert fila == (Decimal("0"), Decimal("5"))
+
+
+class TestConcentracionPorOrgano:
+    def test_el_enmascarado_no_es_un_adjudicatario(self, conn):
+        _sembrar_contratos(
+            conn,
+            [
+                {"nif_adjudicatario": "A08435356", "importe_adjudicacion": Decimal("300")},
+                {"nif_adjudicatario": "B96863766", "importe_adjudicacion": Decimal("100")},
+                {"nif_adjudicatario": "****6603*", "importe_adjudicacion": Decimal("50")},
+                {"nif_adjudicatario": None, "importe_adjudicacion": Decimal("7")},
+                {"nif_adjudicatario": "B96863766", "importe_adjudicacion": Decimal("99999")},
+            ],
+        )
+        _lapida(conn, "contrato", "documento_id = 'BOE-B-2025-9004'")
+        fila = _fila_unica(conn, "SELECT * FROM v_metrica_concentracion_organo")
+        # hhi sobre lo que tiene clave: 0,75² + 0,25² = 0,625.
+        assert fila == (
+            "contratos", "Q2826000H", 4, 2, Decimal("457"), Decimal("57"),
+            Decimal("300"), Decimal("6250.00"),
+        )
+
+
+class TestSolapamiento:
+    def test_un_nif_en_los_dos_libros_y_otro_en_uno(self, conn):
+        _sembrar_entidad(conn, "A08435356", "EMPRESA EN LOS DOS", "empresa")
+        _sembrar_concesiones(
+            conn,
+            [
+                _g(0, nif_beneficiario="A08435356", importe=Decimal("40"),
+                   ayuda_equivalente=Decimal("40")),
+                _g(1, nif_beneficiario="A08435356", importe=Decimal("2"),
+                   ayuda_equivalente=Decimal("2")),
+                _g(2, nif_beneficiario="A08435356", importe=Decimal("70000"),
+                   ayuda_equivalente=Decimal("70000")),
+            ],
+        )
+        _lapida(conn, "concesion", "id = 910002")
+        _sembrar_contratos(
+            conn,
+            [
+                {"nif_adjudicatario": "A08435356", "importe_adjudicacion": Decimal("1000")},
+                # Sólo en contratos: sin fila en `entidad`.
+                {"nif_adjudicatario": "B96863766", "importe_adjudicacion": Decimal("5")},
+            ],
+        )
+        conn.commit()
+        assert _todo(conn, "SELECT * FROM v_metrica_solapamiento") == [
+            ("contratos", "A08435356", 1, Decimal("1000"), 2, Decimal("42")),
+        ]

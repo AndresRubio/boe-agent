@@ -1184,6 +1184,16 @@ class TestLasCompaneras:
             # vista; su libro es el mismo `ventanas del mes barridas`, que
             # ahora la lee a ella.
             "v_ventanas_barridas",
+            # `0019` (P7): las siete métricas. Su libro es su primera
+            # columna, y `tests/db/test_metricas_esquema.py` exige que cada
+            # libro servido tenga filas en `v_cobertura`.
+            "v_metrica_concentracion_convocante",
+            "v_metrica_dependencia_beneficiario",
+            "v_metrica_pares_repetidos",
+            "v_metrica_composicion",
+            "v_metrica_fin_de_mes",
+            "v_metrica_concentracion_organo",
+            "v_metrica_solapamiento",
         }, (
             "una vista de servicio que no esté en este conjunto no está "
             "prohibida: le falta su libro en `v_cobertura`. C13 ata las dos "
