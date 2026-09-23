@@ -93,12 +93,18 @@ Status against the done-when:
   `normalizar_busqueda` handles it (`765c0f3`).
 Spec: [02](02-busqueda.md)
 
-### P4. Labelled evaluation set
+### P4. Labelled evaluation set — **built 2026-09-23 as scaffold**
 ~200 convocatorias hand-labelled, stratified by `nivel1`.
 **Done when:** the set exists, is version-controlled, and per-stratum counts are balanced enough to measure a difference.
 Spec: [03](03-clasificacion.md)
 
+*Status 2026-09-23:* exists and is version-controlled — **yes**
+(`src/boe_agent/datos/ruta_concesion_etiquetas.csv`, 200 rows); per-stratum counts balanced —
+**60 / 60 / 60** ESTADO / AUTONOMICA / LOCAL, OTROS **20 = all** of that stratum;
+**labels: 0 of 200 — the owner's.** P5 is blocked on them.
+
 ### P5. Award-route classifier v1
+*Blocked 2026-09-23 on P4's labels (0 of 200).*
 Regex, scored against P4. Precision and recall per class **and per stratum**.
 **Done when:** the error rate is measured. If it differs materially across strata, the 34.5%/7.8% finding is not publishable as-is.
 Spec: [03](03-clasificacion.md)

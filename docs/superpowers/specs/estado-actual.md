@@ -26,6 +26,9 @@ taxonomy dimension tables. Then units 2, 3, 4 and 5 of the ingestion order:
 | P2 | `retraso_publicacion` | generated column on `concesion`, `v_retraso_publicacion`, two `v_cobertura` rows, `comandos/retrasos.py` (read-only), migration `0017` |
 | P3 | full-text search | migration `0018`: `normalizar_busqueda`, six GIN expression indexes, `buscar_entidades`/`buscar_convocantes`/`buscar_organos`/`buscar_convocatorias`; `comandos/buscar.py` (read-only); `db/lectura.py` shared reader |
 | P7 | metric views | migration `0019`: seven `v_metrica_*` views (`libro` first, pairs not rates); `comandos/metricas.py` (read-only, companions after every metric, caveat before composition) |
+| P4 | the labelled evaluation set (scaffold) | `dominio/ruta_concesion.py`, `datos/ruta_concesion_etiquetas.csv` (200 rows, 0 labels), `tests/fixtures/muestrear_ruta_concesion.py`; no migration |
+
+P5 (the award-route classifier) waits on P4's labels: the file ships with 0 of 200, and they are the owner's.
 
 > *The unit-8 row read "`anuncio`/`lote`" from 2026-09-17 to 2026-09-22. **Neither table
 > has ever existed**: unit 8 built `contrato` and `contrato_cuarentena`, decision 16 having

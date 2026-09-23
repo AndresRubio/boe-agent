@@ -49,6 +49,45 @@ Hence: **stratified labelling, per-stratum error rates.**
 
 The labelled set is the deliverable. Without it there is no error bar, no way to tell whether a model helps, and no defence of the headline number.
 
+### Built 2026-09-23 (unit P4, scaffold — labels are the owner's)
+
+Design: [`../2026-09-23-unidad-p4-etiquetas-design.md`](../2026-09-23-unidad-p4-etiquetas-design.md).
+
+- **Four strata, not three.** Step 1 above said *"ESTATAL / AUTONOMICA / LOCAL"* (kept as
+  written until 2026-09-23); the store's `nivel1` values are `ESTADO`, `AUTONOMICA`,
+  `LOCAL` and `OTROS`.
+- **The population.** The store holds **1,132** distinct `id_convocatoria` for January 2025
+  (one title each, none NULL): LOCAL **682**, AUTONOMICA **316**, ESTADO **114**, OTROS **20**.
+  A convocatoria has no table; it is the `(id_convocatoria, convocatoria)` pair on current grants.
+- **The draw.** `tests/fixtures/muestrear_ruta_concesion.py`, a read-only capture script
+  (not an entry point), orders each stratum by `md5(id_convocatoria::text || ':' || semilla)`
+  with seed `p4-2026-09-23` and takes **60 ESTADO, 60 AUTONOMICA, 60 LOCAL and all 20 OTROS**
+  — 200 rows. Deterministic: two runs on 5433 gave byte-identical files.
+- **The file.** `src/boe_agent/datos/ruta_concesion_etiquetas.csv`, columns
+  `id_convocatoria,nivel1,convocatoria,ruta_concesion,etiquetador,fecha_etiqueta,nota`,
+  shipped with **200 rows and 0 labels**. The loader is `boe_agent.dominio.ruta_concesion`
+  (`CLASES`, `cargar_etiquetas`, `balance`, `conjunto_evaluable`).
+- **The owner's labelling procedure.**
+  1. Open the CSV (any spreadsheet or editor that keeps UTF-8 and CSV quoting).
+  2. For each row, set `ruta_concesion` to exactly one of `concurrencia_competitiva`,
+     `concesion_directa`, `convenio`, `sin_determinar`; `etiquetador` to a name;
+     `fecha_etiqueta` to the ISO date `YYYY-MM-DD`; `nota` optionally, free text.
+  3. **Never edit** `id_convocatoria`, `nivel1` or `convocatoria`.
+  4. A redraw is **a new seed and a new file**, never an edit of labelled rows.
+  5. The loader refuses a label without `etiquetador` or `fecha_etiqueta` (and those
+     without a label), a class outside the four, and a date that is not exactly
+     `YYYY-MM-DD`; `conjunto_evaluable` refuses to serve an evaluation while any stratum has
+     fewer than **30 labels** (`ConjuntoSinEtiquetar`, naming the strata). OTROS is exempt
+     (DP4-4): it has only 20 rows, and the exemption is printed, not hidden.
+- **The honorific guard.** A nominative call can name a person in its title. The draw flags
+  titles matching `D.`/`Dña.` (with the dot) or `Don`/`Doña` as words in any case; the
+  shipped file flags exactly two, both reviewed and kept — `188607` (`R.D.`, a Real Decreto)
+  and `1024482` (an institution named after a person) — pinned in
+  `tests/fixtures/test_poblaciones.py::HONORIFICOS_REVISADOS`, so a newly flagged title fails
+  the suite until someone reviews it.
+- **What P5 will do.** Run the regex over `conjunto_evaluable(cargar_etiquetas())` and report
+  precision and recall **per class and per stratum**, the classes imported from `CLASES`.
+
 ## Publication rule
 
 Never a bare percentage:
@@ -61,5 +100,7 @@ sin_determinar:              y%
 Same discipline as quarantine rate, unattributed share and `sin_clasificar` — the uncertainty appears beside the number, not in a methodology page.
 
 ## Current status
+
+*2026-09-23:* the labelled set exists (unit P4) with **0 of 200 labels**; nothing on the award route is publishable yet.
 
 The 34.5% / 21.6% / 7.8% figures in [../ingestion/08-measurements.md](../ingestion/08-measurements.md) come from a regex over 3,000 convocatorias with **no labelled set and no measured error**. They are indicative only and must not be published until step 1 above is done.

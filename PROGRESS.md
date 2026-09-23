@@ -17,8 +17,8 @@ persistent row. See §17 and §18.)* *(2026-09-17, later: the owner reaffirmed d
 16 — winners and final amounts only — and `ofertas_recibidas` came out of `0010`,
 `Contrato` and `db/contratos.py`. §18.)* *(2026-09-22: **unit P1 built** — `tipo_entidad`
 on `entidad` from two published CSVs, the curated `Q` list of twenty NIFs, migration `0016`
-**applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)* *(2026-09-23: **unit P2 built** — `concesion.retraso_publicacion` generated, `v_retraso_publicacion` per award month with its truncation horizon in the row, the read-only `retrasos` reporter (thirteenth entry point); migration `0017` **written, unapplied on 5433**. §25.)* *(2026-09-23: **unit P3 built** — `spanish` full-text search over names and descriptions through one `IMMUTABLE` normaliser (six mojibake families), six expression GIN indexes and four `buscar_*` functions; the read-only `buscar` reporter (fourteenth entry point); `CREU ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` resolve to `Q2866001G`; migration `0018` **written, unapplied on 5433**. §26.)* *(2026-09-23: **unit P7 built** — seven `v_metrica_*` views with `libro` first, shares served as pairs, no coverage figure of their own; the read-only `metricas` reporter (fifteenth entry point) prints each libro's `v_cobertura` companions after every metric and the priorities caveat before composition; migration `0019` **written, unapplied on 5433**. §27.)*
-Test suite: **2,549 passed, 11 deselected, 1 xfailed** offline (2026-09-23, after P7, §27; 2,497 after P3, 2,426 after P2, 2,400 after P1),
+**applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)* *(2026-09-23: **unit P2 built** — `concesion.retraso_publicacion` generated, `v_retraso_publicacion` per award month with its truncation horizon in the row, the read-only `retrasos` reporter (thirteenth entry point); migration `0017` **written, unapplied on 5433**. §25.)* *(2026-09-23: **unit P3 built** — `spanish` full-text search over names and descriptions through one `IMMUTABLE` normaliser (six mojibake families), six expression GIN indexes and four `buscar_*` functions; the read-only `buscar` reporter (fourteenth entry point); `CREU ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` resolve to `Q2866001G`; migration `0018` **written, unapplied on 5433**. §26.)* *(2026-09-23: **unit P7 built** — seven `v_metrica_*` views with `libro` first, shares served as pairs, no coverage figure of their own; the read-only `metricas` reporter (fifteenth entry point) prints each libro's `v_cobertura` companions after every metric and the priorities caveat before composition; migration `0019` **written, unapplied on 5433**. §27.)* *(2026-09-23: **unit P4 built as scaffold** — 200 convocatorias drawn deterministically (60/60/60 + all 20 OTROS, seed `p4-2026-09-23`) into `datos/ruta_concesion_etiquetas.csv` with **0 of 200 labels, the owner's**; a loader that refuses to evaluate below 30 labels per stratum; no migration, no entry point. P5 waits on the labels. §28.)*
+Test suite: **2,582 passed, 11 deselected, 1 xfailed** offline (2026-09-23, after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
 and **11** tests carry `-m red`, of which unit 7's byte-identity test is the only one
 ever run (it passed, 2026-09-17). *(This line read 1,815 from 2026-09-17 to 2026-09-22.)*
 
@@ -2149,6 +2149,101 @@ failure mode this repository's phase-1 post-mortem identified:
    decision (`PLAN.md` D4) and now also because `entidad` is no longer keyed by
    `nif` alone. A test replaces it after projection exists. The spec drawings in
    `storage/01-model.md` now say so.
+
+---
+
+## 28. Unit P4 — "The labelled evaluation set (scaffold)". Built 2026-09-23
+
+The fourth post-processing unit, built as scaffold: everything around the labels, not the
+labels. Design:
+[`docs/superpowers/specs/2026-09-23-unidad-p4-etiquetas-design.md`](docs/superpowers/specs/2026-09-23-unidad-p4-etiquetas-design.md);
+plan: `docs/superpowers/plans/2026-09-23-unidad-p4-etiquetas.md`. **No entry point, no
+migration, no network, no new dependency**; the draw ran once, read-only, on 5433. The
+order's done-when is two-thirds met: the set exists and is version-controlled, and its
+strata are balanced — **its 200 labels are 0, and they are the owner's**.
+
+### What was built
+
+| commit | subject |
+|---|---|
+| `9ce0580` | P4 tiene su andamiaje: 200 convocatorias muestreadas de forma determinista (60/60/60 + 20 OTROS) con cero etiquetas, un cargador que no evalúa por debajo de 30 por estrato, y un guardián que revisa los honoríficos antes de que un título entre en git |
+
+- `src/boe_agent/dominio/ruta_concesion.py` — the loader, stdlib only: `CLASES` (the four
+  classes, written once for P5), `NIVELES`, `MINIMO_POR_ESTRATO = 30`, `cargar_etiquetas`
+  (cached; refuses a repeated id, a `nivel1` outside the four, a class outside `CLASES`, a
+  label without `etiquetador`/`fecha_etiqueta` or those without a label, a non-ISO date),
+  `balance` (per-stratum `Par`s with population names, never a rate), `conjunto_evaluable`
+  (only labelled rows; raises `ConjuntoSinEtiquetar` naming the strata below 30).
+- `src/boe_agent/datos/ruta_concesion_etiquetas.csv` — 200 rows (60 ESTADO, 60 AUTONOMICA,
+  60 LOCAL, 20 OTROS), columns
+  `id_convocatoria,nivel1,convocatoria,ruta_concesion,etiquetador,fecha_etiqueta,nota`,
+  **0 labels**.
+- `tests/fixtures/muestrear_ruta_concesion.py` — the read-only draw script (seed
+  `p4-2026-09-23`, md5 order, quotas 60/60/60/20), not an entry point, not collected by
+  `pytest`; prints per-stratum counts and flags honorific titles on stderr.
+- Tests: `tests/dominio/test_ruta_concesion.py` (C3–C5), the draw's determinism on a seeded
+  testcontainer (C2), and in `tests/fixtures/test_poblaciones.py` the quotas (C1) and the
+  honorific guard with `HONORIFICOS_REVISADOS` (C6).
+- Docs (Task 3, 2026-09-23): `postproceso/03-clasificacion.md` (built block with the owner's
+  labelling procedure), `postproceso/IMPLEMENTATION-ORDER.md` §P4, `estado-actual.md`,
+  `AGENTS.md`, this section.
+
+### Measured facts (read-only `SELECT`s on 5433, 2026-09-23, January 2025, 41,170 current grants)
+
+- **1,132 distinct `id_convocatoria`**, one title each, none NULL (titles: median 108
+  characters, min 5, max 255). By `nivel1`: LOCAL **682** (5,644 grants), AUTONOMICA **316**
+  (11,243), ESTADO **114** (24,032), OTROS **20** (251). Four strata, not the spec's three.
+- **Route words in titles** (sizing only, never labelling), of each stratum's titles:
+  `convenio` LOCAL 127/682, AUTONOMICA 37/316, ESTADO 0/114; `nominativ` LOCAL 110/682,
+  AUTONOMICA 14/316, ESTADO 0/114; `concurrencia competitiva` 27/682, 3/316, 2/114;
+  `directa` 41/682, 14/316, 13/114. Most titles say nothing about the route, and LOCAL's
+  say `convenio`/`nominativa` far more often — a regex's recall plausibly differs by stratum.
+- **Sampled**: 60 of 114 ESTADO, 60 of 316 AUTONOMICA, 60 of 682 LOCAL, 20 of 20 OTROS.
+- **Honorific flags**: 2 of 200 sampled titles under the corrected pattern, both reviewed.
+
+### Decisions
+
+| # | decision | reversible? |
+|---|---|---|
+| DP4-1 | quotas 60/60/60/20 and seed `p4-2026-09-23`; a redraw is a new seed and a new file, never an edit of labelled rows | yes |
+| DP4-2 | `MINIMO_POR_ESTRATO = 30` | yes |
+| DP4-3 | the file lives in `datos/` (a curated asset P5 reads), not `tests/fixtures/` | yes |
+| DP4-4 | a stratum with fewer than 30 rows in total (OTROS, 20) is exempt from the minimum, and says so in its population string and in `ConjuntoSinEtiquetar`'s message | yes |
+
+### Mutations run, per task
+
+- **Task 1** — four, all bit, each restored byte-identical: `MINIMO_POR_ESTRATO` set to 0;
+  `conjunto_evaluable` returning the unlabelled rows; the `etiquetador` check dropped;
+  `Par.porcentaje` returning 0.0.
+- **Task 2** — five, all bit, each restored byte-identical: `random()` in the stratum window;
+  `random()` in the final order; a quota off by one; the `valid_to` filter dropped (non-current
+  grants' calls enter); the honorific regex without `\b`.
+
+### What the execution found
+
+1. **The honorific pattern as designed was wrong both ways.** Written with `D` and no dot, it
+   flagged 3 of the 200 sampled titles — all false positives on `I+D` and `R.D.` — and missed
+   `Residencia San Miguel- Don Miguel Revuelta` (mixed case). Corrected after the first real
+   draw: the dot is required on `D.`/`Dña.`, and `Don`/`Doña` match as words in any case. It
+   flags exactly two shipped titles, `188607` (`R.D.`, a Real Decreto) and `1024482` (an
+   institution named after a person), both reviewed and kept, pinned in
+   `HONORIFICOS_REVISADOS` so a newly flagged title fails the suite. The design's "0 of 1,132"
+   was measured with the uncorrected pattern; its §1.3 carries the dated correction.
+2. **DP4-4, the OTROS exemption.** Thirty labels cannot be demanded of a 20-row stratum without
+   making the set unevaluable forever; the exemption is printed (` (exento: n < 30 filas)`),
+   never silent.
+3. **The cached loader returns tuples, not lists**, so a caller cannot mutate the cache.
+4. **The ISO date check is exact `YYYY-MM-DD`** — `2026-9-23` and a trailing time are refused.
+5. **The draw ran once, read-only, on 5433**; two runs gave byte-identical files.
+
+- Test suite after P4, offline, 2026-09-23: **2,582 passed, 11 deselected, 1 xfailed** in 7:16.
+
+### What is left
+
+- **The 200 labels — the owner's**, by the procedure in `postproceso/03-clasificacion.md`'s
+  built block.
+- **Then P5**: the regex over `conjunto_evaluable`, precision and recall per class and per
+  stratum.
 
 ---
 
