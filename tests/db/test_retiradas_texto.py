@@ -12,7 +12,6 @@ from tests.apoyo.migracion_texto import (
     RAIZ,
     cuerpo_de_vista,
     sin_comentarios,
-    ultima_que_define_vista,
 )
 
 MIGRACION = RAIZ / "migraciones" / "0022_retiradas.sql"
@@ -35,8 +34,10 @@ class TestLaMigracionSoloAnade:
                 f"`0022` contiene {palabra}: sólo re-crea `v_cobertura`"
             )
 
-    def test_0022_es_la_ultima_que_define_v_cobertura(self):
-        assert ultima_que_define_vista("v_cobertura") == MIGRACION
+    def test_0022_define_v_cobertura(self):
+        # Fue la última en definirla hasta `0023` (descartes vigentes, S8b);
+        # lo que se ata aquí es que la define, no que sea la última.
+        assert cuerpo_de_vista(_crudo(MIGRACION), "v_cobertura")
 
     def test_el_cuerpo_de_0021_es_el_principio_del_de_0022_caracter_a_caracter(self):
         anterior = cuerpo_de_vista(_crudo(ANTERIOR), "v_cobertura").rstrip()

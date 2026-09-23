@@ -286,6 +286,9 @@ None. No migration, no stored row; every decision below is an edit away.
   the latest copy of each page. The dossier prints the row as `v_cobertura` serves it; the
   fix is a separate unit. The re-fetch was the first real queue pass (`0a5dfbf`: six days
   re-paginated because the source moved), and `0022` is now taken, so the fix is a `0023`.
+  *(2026-09-23: the fix is unit S8b, `migraciones/0023_descartes_vigentes.sql`, written and
+  unapplied on 5433. Of the 51, 50 were re-fetched on 2026-09-23 and 1 is a fixture page
+  stored twice on 2026-09-12.)*
 
 ## 8. Provenance
 
