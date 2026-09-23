@@ -2269,6 +2269,11 @@ ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` all return `Q2866001G` — i
 
 ### What the execution found
 
+0. **Two limits from the conductor's own review, not fixed** (design §6, dated note):
+   `upper()` depends on `lc_ctype` (both databases are `en_US.utf8`; on `C` a lowercase
+   query would stop meeting the `Ñ` the mojibake families write), and a query typed as a
+   question (`¿cruz roja?`) turns its `¿` into `Ñ`. Both are one-line changes in a later
+   migration; `0018` is still unapplied, so the owner may prefer them before it freezes.
 1. **P3-C1 as designed did not catch the `Ã‘` mutation.** With the replacement dropped from
    the one normaliser, index and query are broken *the same way*, so `CRUZ ROJA ESPAÃ‘OLA`
    still met the equally corrupted spelling and returned Cruz Roja — one row, right NIF,

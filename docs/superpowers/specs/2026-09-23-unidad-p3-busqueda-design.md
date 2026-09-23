@@ -177,5 +177,17 @@ an incomplete schema; no percentage anywhere. Requires at least one argument.
   and a missed match, silently. The text pin makes adding one a one-line change.
 - Anything about ranking quality: there is no relevance corpus.
 
+> *Two limits found in the conductor's review of the built code, 2026-09-23, recorded here
+> rather than fixed because both are environment- or input-edge cases the tests cannot
+> pin without a second database: (a) `upper()` of `ñ`/accented letters depends on the
+> database's `lc_ctype` — on `C` a lowercase query `española` stays `ESPAñOLA` while the
+> mojibake replacement writes `Ñ`, and the two sides stop meeting; the dev database and
+> the test image are `en_US.utf8`, where `upper('ñ') = 'Ñ'` (measured). A future `0019`
+> may replace `upper` with an explicit `translate` of the lowercase letters. (b) The `¿ → Ñ`
+> family is applied everywhere, so a query typed as a Spanish question (`¿cruz roja?`)
+> becomes `ÑCRUZ ROJA?` and matches nothing; the fix is to replace `¿` only between
+> letters (`regexp_replace` with lookarounds), which the frozen `0018` cannot get once
+> applied.*
+
 ## 7. Provenance
 Fixture and `SELECT`s on 5433, 2026-09-23. Families: `ingestion/08-measurements.md`.
