@@ -26,7 +26,7 @@ BOE name search.
 
 ### 1.1 Only grants have an entity dimension
 
-`entidad` (27,374 rows; 27,339 with NIF, 35 keyed `idp:<id_persona>`) is derived from current
+`entidad` (27,383 rows after the first queue pass, `1152ffa`; 35 keyed `idp:<id_persona>`) is derived from current
 `concesion` alone (`migraciones/0008`). A BOE awardee exists only as
 `contrato.nif_adjudicatario` / `adjudicatario_raw`. The dossier therefore crosses the two
 ledgers **by the NIF string**, not by a shared key.
@@ -57,8 +57,9 @@ tests seed an entity in both.
 
 ### 1.4 The coverage rows
 
-`v_cobertura` serves 19 ledger-wide rows (`ventana IS NULL`): 11 for `concesiones`, 8 for
-`contratos`. The period rows carry a `ventana`:
+`v_cobertura` serves 23 ledger-wide rows (`ventana IS NULL`) since `0022`: 13 for
+`concesiones`, 10 for `contratos` (19 before `0022`, which landed while this design was
+written). Nothing in this unit pins the count: it prints whatever rows the view serves. The period rows carry a `ventana`:
 
 - `concesiones` / `ventanas del mes barridas`: one row per award month — today `2025-01`
   31/31 and `2026-09` 3/30.
@@ -101,9 +102,11 @@ source, so an unmasked personal NIF finds nothing to profile.
 
 New beside `leer`, which stays as it is:
 `leer_varias(conn, *, tablas, consultas: Mapping[str, tuple[str, Sequence | None]]) ->
-dict[str, list[tuple]]`. Checks `tablas` with `exigir_tablas` first, then runs `SET
-TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY` as the transaction's first statement,
-runs every query, and `rollback()`s on the way out, also when it raises.
+dict[str, list[tuple]]`. Refuses (`ValueError`) a connection in `autocommit` or with a
+transaction already open, since `SET TRANSACTION` only works as a transaction's first
+statement. Runs `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY` first, then
+checks `tablas` with `exigir_tablas` inside the same transaction, runs every query, and
+`rollback()`s on the way out, also when it raises.
 
 Why: a dossier is six or seven queries. With `leer`, each one sees its own snapshot, so a
 projection committed between two of them yields totals and coverage lines that describe
@@ -134,14 +137,25 @@ and `FUNCIONES_EXIGIDAS = ("buscar_entidades(text)",)`, checked with `to_regproc
 | cabecera | `entidad` by `clave` | `clave`, `nombre_preferido`, `tipo_entidad`, or `None` if no row |
 | grafías de concesiones | `entidad_nombre` by `entidad_clave` | `(nombre_raw, veces)` by `veces DESC` |
 | grafías del BOE | current `contrato` by NIF | `(adjudicatario_raw, count)` — empty for `idp:` |
-| concesiones: totales | current `concesion` by `nif_beneficiario` (or `id_persona` for `idp:`) | `n`, `sum(ayuda_equivalente)`, `min/max(fecha_concesion)` |
+| concesiones: totales | current `concesion` attributed to `clave` by the rule of §2.3.1 | `n`, `sum(ayuda_equivalente)`, `min/max(fecha_concesion)` |
 | concesiones: por convocante | same, `GROUP BY nivel1, nivel2, nivel3` | `n`, `sum(ayuda_equivalente)`, by euros `DESC` |
 | concesiones: por convocatoria | same, `GROUP BY id_convocatoria, convocatoria` | the same |
 | contratos: totales | current `contrato` where `upper(nif_adjudicatario) = nif` | `n`, `sum(importe_adjudicacion)`, `count(DISTINCT documento_id)` |
 | contratos: por órgano | same, `GROUP BY nif_organo, organo_raw` | `n`, `sum(importe_adjudicacion)` |
 | contratos: por anuncio | same, rows | `documento_id`, `lote`, `importe_adjudicacion` |
-| compañeras | `v_cobertura WHERE ventana IS NULL` | the 19 rows, `ORDER BY libro, figura` |
+| compañeras | `v_cobertura WHERE ventana IS NULL` | every such row, `ORDER BY libro, figura` |
 | periodo | `v_cobertura WHERE figura IN ('ventanas del mes barridas', 'completitud del sumario')` | the period rows, `ORDER BY libro, ventana` |
+
+#### 2.3.1 Which grants are the entity's
+
+The same rule `db/entidades.py::_resolver` uses to build the dimension, restated in SQL over
+current `concesion`: a row with a NIF belongs to `nif:<NIF>`; a row **without** one belongs
+to `nif:<min NIF seen with its id_persona in current concesion>` if there is one, else to
+`nif:<entidad.nif>` of the stored entity with that `id_persona` if there is one, else to
+`idp:<id_persona>`. Filtering by `nif_beneficiario` alone would drop the second and third
+cases from a dossier while the dimension counts them; on 5433 they are 0 of 2,943 NIF-less
+rows today, and a seeded test holds the rule anyway. The check that ties the two together:
+after `proyectar_entidades`, a dossier's grant count equals the sum of its `entidad_nombre.veces`.
 
 For an `idp:` clave the contracts part is `NoAplica` (not an empty result) and no contract
 query runs. Groupings return every row; the 20-row cap is the printer's, with the true count
@@ -168,7 +182,7 @@ Output order, fixed:
    `no aplica: sin NIF, el BOE sólo se cruza por NIF`.
 4. `## cobertura`, then `periodo barrido [concesiones]` (the award-month rows),
    `periodo observado [contratos]` (`<k> ventanas con sumario, <primera>..<última>`, derived
-   from the `completitud del sumario` rows, or `ninguna`), then **all 19** ledger-wide rows,
+   from the `completitud del sumario` rows, or `ninguna`), then **every** ledger-wide row,
    printed by `cobertura.informar`.
 5. `AVISO`: the two ledgers are never summed here, and the figures cover only the periods
    above — outside them there is no zero, only nothing looked at.
@@ -224,6 +238,7 @@ Exit codes and messages:
 | F1-C9 | the printed coverage section holds every `v_cobertura` row with `ventana IS NULL`, and it comes after both blocks | filter the rows by libro, or print coverage first |
 | F1-C10 | a grouping of 25 rows prints 20, `(25 filas)` and `… y 5 filas más` | print all rows |
 | F1-C11 | no argument and masked input exit 2 without calling `conectar`; a base without `buscar_entidades` exits 2 naming it and creates nothing | classify after connecting; skip the `to_regprocedure` check |
+| F1-C13 | a NIF-less grant whose `id_persona` also appears with NIF X is in `nif:X`'s dossier, and after `proyectar_entidades` every seeded dossier's grant count equals the sum of its `entidad_nombre.veces` | filter grants by `nif_beneficiario = X` only |
 | F1-C12 | the Gherkin feature `unidad-f1-dos-libros-nunca-una-suma.feature` passes: two totals and no sum; a masked NIF gets no dossier; an ambiguous name picks no entity | — (each scenario fails under C3's, C1's and C4's mutations) |
 
 **Read-only acceptance on 5433** (after the build, no migration applied, nothing written):
@@ -261,7 +276,8 @@ None. No migration, no stored row; every decision below is an edit away.
   `l0_paginas` holds 321 rows for 270 distinct pages, 51 pages re-fetched on 2026-09-23 are
   counted twice, and the pair reads 2,880,491 / 2,931,013 against 2,469,875 received counting
   the latest copy of each page. The dossier prints the row as `v_cobertura` serves it; the
-  fix is a separate unit and a `0022`.
+  fix is a separate unit. The re-fetch was the first real queue pass (`0a5dfbf`: six days
+  re-paginated because the source moved), and `0022` is now taken, so the fix is a `0023`.
 
 ## 8. Provenance
 
