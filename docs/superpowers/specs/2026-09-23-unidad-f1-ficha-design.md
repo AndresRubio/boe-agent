@@ -156,6 +156,12 @@ to `nif:<min NIF seen with its id_persona in current concesion>` if there is one
 cases from a dossier while the dimension counts them; on 5433 they are 0 of 2,943 NIF-less
 rows today, and a seeded test holds the rule anyway. The check that ties the two together:
 after `proyectar_entidades`, a dossier's grant count equals the sum of its `entidad_nombre.veces`.
+*(Amended 2026-09-23, Task 3 review: the equality holds outside `DerivaNifIdPersona` drift.
+When one NIF shows up with two `id_persona`, `_resolver` attributes the NIF-less row through
+the entity stored **before** the projection, and the projection then keeps only the smaller
+`id_persona`. After that, nothing stored links the old `id_persona` to the NIF, so no SQL can
+rebuild the link and the dossier puts the row under `idp:N`. A test pins this:
+`test_bajo_deriva_nif_id_persona_la_ficha_y_la_dimension_se_separan`.)*
 
 For an `idp:` clave the contracts part is `NoAplica` (not an empty result) and no contract
 query runs. Groupings return every row; the 20-row cap is the printer's, with the true count

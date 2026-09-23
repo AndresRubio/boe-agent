@@ -12,7 +12,14 @@ Invariantes:
   `importe_adjudicacion`; `importe` no se lee.
 - Una concesión es de una `clave` por la misma regla con la que
   `db/entidades.py::_resolver` construye la dimensión (diseño §2.3.1):
-  así la cuenta de una ficha es la suma de las `veces` de sus grafías.
+  así la cuenta de una ficha es la suma de las `veces` de sus grafías,
+  **fuera de la deriva `DerivaNifIdPersona`**. Si un NIF aparece con dos
+  `id_persona`, `_resolver` atribuye la fila sin NIF por la entidad
+  almacenada ANTES de proyectar y la proyección guarda después sólo el
+  menor; el enlace viejo `id_persona -> NIF` deja de estar guardado en
+  ningún sitio, y ningún SQL sobre el estado posterior puede
+  reconstruirlo: esa fila sale en `idp:N` (fijado en
+  `test_bajo_deriva_nif_id_persona_la_ficha_y_la_dimension_se_separan`).
 - Un contrato es de un NIF si `upper(nif_adjudicatario)` lo es: el
   parser del BOE no pasa el NIF a mayúsculas.
 - Una entidad `idp:` no tiene bloque de contratos (`NoAplica`) y no se
@@ -32,7 +39,7 @@ from decimal import Decimal
 
 import psycopg
 
-from boe_agent.db.lectura import leer, leer_varias
+from boe_agent.db.lectura import CONSULTA_FUNCIONES_AUSENTES, leer, leer_varias
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.dominio.entrada_ficha import Nif, Texto
 
@@ -44,11 +51,6 @@ TABLAS_EXIGIDAS = ("entidad", "entidad_nombre", "concesion", "contrato", "v_cobe
 #: tiene todas las tablas y no la función, y sin esto el primer `SELECT`
 #: fallaría con `UndefinedFunction` en vez de decir qué falta.
 FUNCIONES_EXIGIDAS = ("buscar_entidades(text)",)
-
-CONSULTA_FUNCIONES_AUSENTES = (
-    "SELECT f FROM unnest(%s::text[]) WITH ORDINALITY AS u(f, orden)"
-    " WHERE to_regprocedure(f) IS NULL ORDER BY orden"
-)
 
 MAXIMO_CANDIDATAS = 20
 

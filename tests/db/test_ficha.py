@@ -256,6 +256,56 @@ class TestLasConcesionesSonLasDeLaDimension:
         assert (f.concesiones.n, f.concesiones.ayuda_equivalente) == (1, Decimal("5.00"))
         assert ficha.leer_ficha(conn, "idp:4101").concesiones.n == 0
 
+    def test_bajo_deriva_nif_id_persona_la_ficha_y_la_dimension_se_separan(self, conn):
+        """Límite conocido, fijado aquí para que no cambie en silencio (revisión
+        de la tarea 3, 2026-09-23). Con `DerivaNifIdPersona` -- un NIF visto
+        con dos `id_persona` -- la regla deja de coincidir con `_resolver`:
+        la proyección 2 atribuye la fila sin NIF de `id_persona` 4305 a
+        `nif:X` por la entidad ALMACENADA antes de escribir (que tenía 4305),
+        y luego guarda en `nif:X` el menor, 4303. Después, ninguna fila de
+        `entidad` ni de `concesion` vigente con NIF enlaza 4305 con X, así
+        que el SQL de la ficha la da a `idp:4305`, una clave sin fila en
+        `entidad`. La ficha de `nif:X` cuenta 1 donde sus `veces` suman 2.
+        Ninguna consulta puede cerrarlo: el enlace viejo ya no está guardado."""
+        _sembrar_concesiones(
+            conn,
+            [
+                _concesion(0, nif_beneficiario=NIF_OTRA, id_persona=4305,
+                           beneficiario_raw=f"{NIF_OTRA} OTRA ENTIDAD",
+                           ayuda_equivalente=Decimal("10.00"), importe=Decimal("10.00")),
+                _concesion(1, nif_beneficiario=None, id_persona=4305,
+                           beneficiario_raw="OTRA ENTIDAD",
+                           ayuda_equivalente=Decimal("5.00"), importe=Decimal("5.00")),
+            ],
+        )
+        entidades.proyectar_entidades(conn)
+        conn.commit()
+        conn.execute("UPDATE concesion SET valid_to = now() WHERE id = %s", (910_000,))
+        _sembrar_concesiones(
+            conn,
+            [_concesion(2, nif_beneficiario=NIF_OTRA, id_persona=4303,
+                        beneficiario_raw=f"{NIF_OTRA} OTRA ENTIDAD",
+                        ayuda_equivalente=Decimal("20.00"), importe=Decimal("20.00"))],
+        )
+        with pytest.warns(entidades.DerivaNifIdPersona, match="varios idPersona"):
+            entidades.proyectar_entidades(conn)
+        conn.commit()
+        almacenada = conn.execute(
+            "SELECT id_persona FROM entidad WHERE clave = %s", (f"nif:{NIF_OTRA}",)
+        ).fetchone()
+        veces = conn.execute(
+            "SELECT sum(veces) FROM entidad_nombre WHERE entidad_clave = %s",
+            (f"nif:{NIF_OTRA}",),
+        ).fetchone()[0]
+        conn.rollback()
+        assert almacenada == (4303,) and veces == 2
+
+        de_x = ficha.leer_ficha(conn, f"nif:{NIF_OTRA}")
+        assert (de_x.concesiones.n, de_x.concesiones.ayuda_equivalente) == (1, Decimal("20.00"))
+        de_idp = ficha.leer_ficha(conn, "idp:4305")
+        assert de_idp.cabecera == ficha.Cabecera("idp:4305", None, None)
+        assert (de_idp.concesiones.n, de_idp.concesiones.ayuda_equivalente) == (1, Decimal("5.00"))
+
     def test_la_cuenta_de_cada_ficha_es_la_suma_de_sus_veces(self, sembrada):
         # Una fila sin NIF con el `id_persona` de `NIF_OTRA`: sin ella, todas
         # las filas de `sembrada` son de la clave que filtrar por

@@ -33,6 +33,17 @@ from psycopg.pq import TransactionStatus
 
 from boe_agent.db.migraciones import exigir_tablas
 
+#: Las funciones de una lista que NO existen, en el orden de la lista; se
+#: ejecuta con `leer(..., parametros=(list(firmas),))`. Existe porque
+#: `exigir_tablas` sólo mira relaciones (`to_regclass`): una base con todas
+#: las tablas y sin las funciones de `0018` fallaría con `UndefinedFunction`
+#: a mitad del `SELECT` en vez de decir qué falta. Una sola definición para
+#: `comandos/buscar.py` y `db/ficha.py`.
+CONSULTA_FUNCIONES_AUSENTES = (
+    "SELECT f FROM unnest(%s::text[]) WITH ORDINALITY AS u(f, orden)"
+    " WHERE to_regprocedure(f) IS NULL ORDER BY orden"
+)
+
 
 def leer(
     conn: psycopg.Connection,

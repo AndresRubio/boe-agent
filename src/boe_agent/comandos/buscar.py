@@ -28,7 +28,7 @@ Spec: `docs/superpowers/specs/2026-09-23-unidad-p3-busqueda-design.md` §2.4.
 import sys
 
 from boe_agent.db.conexion import conectar
-from boe_agent.db.lectura import leer
+from boe_agent.db.lectura import CONSULTA_FUNCIONES_AUSENTES, leer
 from boe_agent.db.migraciones import EsquemaIncompleto
 
 #: Las tablas que leen las cuatro funciones -- el grano es la tabla, por el
@@ -53,11 +53,6 @@ FUNCIONES_EXIGIDAS = (
     "buscar_convocantes(text)",
     "buscar_organos(text)",
     "buscar_convocatorias(text)",
-)
-
-CONSULTA_FUNCIONES_AUSENTES = (
-    "SELECT f FROM unnest(%s::text[]) WITH ORDINALITY AS u(f, orden)"
-    " WHERE to_regprocedure(f) IS NULL ORDER BY orden"
 )
 
 #: `(cabecera, consulta)` por corpus, en el orden del resumen.
