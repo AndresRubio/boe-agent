@@ -44,6 +44,11 @@ pytestmark = pytest.mark.db
 
 NIF_CRUZ_ROJA = "Q2866001G"
 
+#: Las migraciones que una base "sin `0018`" tiene que dejar fuera: `0018` y
+#: las que llaman a lo que crea. `0024` (P3b) define `buscar_adjudicatarios`
+#: con `normalizar_busqueda`, así que sin `0018` no se puede aplicar.
+DEPENDEN_DE_0018 = ("0018", "0024")
+
 #: Las seis familias de mojibake: las cinco del diseño §1.1 más `&XD1`, cada una como la palabra
 #: `ESPAÑOLA` corrompida tal y como la publica BDNS en la fixtura.
 ESPANOLA_CORROMPIDA = (
@@ -278,7 +283,7 @@ class TestLoCrudoNoSeToca:
         hasta_0017 = tmp_path / "migraciones"
         hasta_0017.mkdir()
         for fichero in DIRECTORIO_POR_DEFECTO.glob("*.sql"):
-            if not fichero.name.startswith("0018"):
+            if not fichero.name.startswith(DEPENDEN_DE_0018):
                 shutil.copyfile(fichero, hasta_0017 / fichero.name)
         aplicar(conexion_bd, hasta_0017)
         _sembrar(conexion_bd, _concesiones(F_CRUZ_ROJA))
@@ -299,7 +304,9 @@ class TestLoCrudoNoSeToca:
 
         antes = _foto()
         assert antes[1] > 0, "la población no lleva mojibake: el test no probaría nada"
-        assert aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO) == ["0018_busqueda"]
+        assert aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO) == [
+            "0018_busqueda", "0024_buscar_adjudicatarios"
+        ]
         assert _foto() == antes
 
 

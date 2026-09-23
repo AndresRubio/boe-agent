@@ -40,7 +40,7 @@ from boe_agent.db.convocantes import proyectar_convocantes
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import proyectar_organos
 from tests.apoyo.escaner_red import nombres_de_red_importados
-from tests.db.test_busqueda import NIF_CRUZ_ROJA, _sembrar_senuelo
+from tests.db.test_busqueda import DEPENDEN_DE_0018, NIF_CRUZ_ROJA, _sembrar_senuelo
 from tests.db.test_entidades import F_CRUZ_ROJA, _concesiones, _sembrar
 from tests.db.test_vistas import _sembrar_concesiones, _sembrar_contratos
 
@@ -288,7 +288,7 @@ class TestSoloLee:
         hasta_0017 = tmp_path / "migraciones"
         hasta_0017.mkdir()
         for fichero in Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"):
-            if not fichero.name.startswith("0018"):
+            if not fichero.name.startswith(DEPENDEN_DE_0018):
                 shutil.copy(fichero, hasta_0017 / fichero.name)
         aplicar(conexion_bd, hasta_0017)
         conexion_bd.commit()

@@ -65,6 +65,7 @@ from boe_agent.parseo.concesiones import (
     indice_de_instrumentos,
     parsear,
 )
+from tests.db.test_busqueda import DEPENDEN_DE_0018
 
 scenarios("features/unidades/unidad-p3-toda-grafia-encuentra-su-entidad.feature")
 
@@ -188,7 +189,7 @@ def _dado_cruz_roja(conn, tmp_path):
     hasta_0017 = tmp_path / "migraciones"
     hasta_0017.mkdir()
     for fichero in DIRECTORIO_POR_DEFECTO.glob("*.sql"):
-        if not fichero.name.startswith("0018"):
+        if not fichero.name.startswith(DEPENDEN_DE_0018):
             shutil.copyfile(fichero, hasta_0017 / fichero.name)
     aplicar(conn, hasta_0017)
     with conn.cursor() as cur:
@@ -213,7 +214,9 @@ def _dado_proyectada(contexto):
 
 @given("migration 0018 is applied over them")
 def _dado_0018(contexto):
-    assert aplicar(contexto["conn"], DIRECTORIO_POR_DEFECTO) == ["0018_busqueda"]
+    assert aplicar(contexto["conn"], DIRECTORIO_POR_DEFECTO) == [
+        "0018_busqueda", "0024_buscar_adjudicatarios"
+    ]
 
 
 # ---------------------------------------------------------------------------
