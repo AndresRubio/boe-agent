@@ -72,7 +72,9 @@ _FALLOS_DE_UN_DIA = (ErrorIngesta, httpx.TransportError)
 #: día, y sube cruda. No entra `SinSeccion5A` --hermana y no subclase; un día
 #: publicado sin contratación es un desenlace legítimo-- ni
 #: `DocumentoIncoherente`, que es un día malo con su diagnóstico.
-_BUGS_QUE_NO_SE_ANOTAN = (boe.SumarioIlegible,)
+BUGS_QUE_NO_SE_ANOTAN = (boe.SumarioIlegible,)
+#: Alias del nombre anterior; `comandos/cola.py` lee el público (2026-09-23).
+_BUGS_QUE_NO_SE_ANOTAN = BUGS_QUE_NO_SE_ANOTAN
 
 #: Nombre del contador del resumen para cada desenlace del libro. Explícito:
 #: **un desenlace nuevo tiene que romper aquí** en vez de dejar de contarse en

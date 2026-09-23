@@ -18,7 +18,7 @@ Invariantes:
 - Un día es `hecho` si y sólo si los motivos de salida del barrido sobre ese
   día (`motivos_de_salida` de su módulo) salen vacíos -- la misma decisión que
   pone en rojo el código de salida del barrido, no una segunda.
-- Un bug (`_BUGS_QUE_NO_SE_ANOTAN` del barrido) no es un día reintentable:
+- Un bug (`BUGS_QUE_NO_SE_ANOTAN` del barrido) no es un día reintentable:
   se anota con `fallar` y sube crudo. Cualquier otra excepción sube sin
   anotar y deja la fila `en_curso`; la recoge el arrendamiento.
 - Se reclama **un día cada vez** y se abre **un `Cliente` por proceso** (DO1-8).
@@ -52,7 +52,7 @@ from boe_agent.dominio.calendario import describir, dias_del_rango
 from boe_agent.red.cliente import Cliente
 
 #: Qué barrido procesa cada `fuente` de la cola. Módulos y no funciones: se
-#: leen `barrer`, `motivos_de_salida` y `_BUGS_QUE_NO_SE_ANOTAN` en el momento
+#: leen `barrer`, `motivos_de_salida` y `BUGS_QUE_NO_SE_ANOTAN` en el momento
 #: de usarlos, de un mismo sitio, así que no pueden desemparejarse.
 _BARRIDOS = {"bdns": barrido, "boe": barrido_boe}
 
@@ -175,7 +175,7 @@ def _procesar_uno(
     los motivos de salida del barrido sobre ese día salen vacíos, `fallar`
     con ellos unidos por `; ` si no. Devuelve el estado en que queda.
 
-    Relanza lo de `_BUGS_QUE_NO_SE_ANOTAN` después de anotarlo con `fallar`
+    Relanza lo de `BUGS_QUE_NO_SE_ANOTAN` después de anotarlo con `fallar`
     (con `describir` del bug como error) y de imprimir su línea. Cualquier
     otra excepción sube sin tocar la fila, que queda `en_curso` hasta que
     caduque su arrendamiento.
@@ -193,7 +193,7 @@ def _procesar_uno(
     dia = date.fromisoformat(trabajo.ventana)
     try:
         resumen = modulo.barrer(conn, cliente, desde=dia, hasta=dia)
-    except modulo._BUGS_QUE_NO_SE_ANOTAN as bug:
+    except modulo.BUGS_QUE_NO_SE_ANOTAN as bug:
         conn.rollback()
         _informar_trabajo(
             conn, trabajo, cola.fallar(conn, trabajo, error=describir(bug))
@@ -275,7 +275,7 @@ def estado(conn: psycopg.Connection, *, fuente: str, desde: date, hasta: date) -
 
     for linea in _pares(reparto, "dias del rango"):
         print(linea)
-    cobertura._informar(companeras)
+    cobertura.informar(companeras)
 
 
 def _argumentos(argv: list[str]) -> tuple[str, str, dict]:

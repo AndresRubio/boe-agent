@@ -68,10 +68,12 @@ _FALLOS_DE_UN_DIA = (ErrorIngesta, httpx.TransportError)
 #: --el filtro de alcance sin aplicar, o L0 devolviendo bytes que no son los
 #: que se hashearon-- y no una anomalía de la fuente. Se comprueban **antes**
 #: que `_FALLOS_DE_UN_DIA` y suben crudas: repetirlas mil veces no las arregla.
-_BUGS_QUE_NO_SE_ANOTAN = (
+BUGS_QUE_NO_SE_ANOTAN = (
     paginas_redactadas.PersonaFisicaEnL0,
     paginas_redactadas.ContenidoAlterado,
 )
+#: Alias del nombre anterior; `comandos/cola.py` lee el público (2026-09-23).
+_BUGS_QUE_NO_SE_ANOTAN = BUGS_QUE_NO_SE_ANOTAN
 
 #: Nombre del contador del resumen para cada `accion` del libro. Explícito,
 #: como `paginas_redactadas._CONTADOR`: una acción nueva tiene que romper aquí

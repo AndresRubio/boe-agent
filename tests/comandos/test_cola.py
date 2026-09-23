@@ -102,7 +102,7 @@ def correr(conexion_bd, monkeypatch, capsys):
 class TransporteQueNoDebeUsarse(httpx.BaseTransport):
     """Levanta si alguien lo usa: `encolar` y `estado` no salen a la red."""
 
-    def handle_request(self, request):  # pragma: no cover - debe no llamarse
+    def handle_request(self, request):
         raise AssertionError(f"la cola pidió {request.url} sin tener que")
 
 
@@ -289,7 +289,7 @@ class TestProcesarBdns:
         assert fila["intentos"] == db_cola.MAXIMO_INTENTOS
 
     def test_un_bug_del_barrido_se_anota_y_sube(self, correr, conexion_bd, monkeypatch):
-        """`_BUGS_QUE_NO_SE_ANOTAN`: el día queda `fallido` con el texto del
+        """`BUGS_QUE_NO_SE_ANOTAN`: el día queda `fallido` con el texto del
         bug y la excepción sale, cruda, del proceso."""
         correr(None, "encolar", "bdns", "2026-01-30", "2026-01-30")
 

@@ -2269,9 +2269,11 @@ written and unapplied there.** Built in a `/loop` with Opus subagents, one per t
   sweep can only see as a disappearance on the old day and a new arrival on the new one (it
   will be `reabierta` when 2026-09-08 is swept); `SB130547713` (DISTRIBUDIET, €3,745) is
   **gone from the source** — an annulment. Both kinds exist; recorded under D6-3 in
-  `04-sync.md`. (ii) **`EntidadHundida` was measuring survival per spelling**: 33 of the 35
-  warnings were single-grant entities whose `beneficiario_raw` had been respelled with the
-  same NIF; `_recuentos_conservados` now measures per entity (`min` over the sum of its
+  `04-sync.md`. (ii) **`EntidadHundida` was measuring survival per spelling**: of the 35 entities
+  warned, 34 are reconstructible from the stored state — 32 whose `beneficiario_raw` was
+  respelled with the same NIF (31 of them single-grant) and the 2 tombstoned; the 35th
+  cannot be named because the pre-pass counts are not persisted (the earlier "33 of 35"
+  was inferred, not counted); `_recuentos_conservados` now measures per entity (`min` over the sum of its
   grafías), `_grafias_a_cero` stays per spelling, three unit tests pin it and the per-spelling
   mutation is red. On today's data the warning would have named the two real losses.*
   *(iii) **What was withdrawn is now a companion** — `migraciones/0022_retiradas.sql`
@@ -2292,7 +2294,10 @@ written and unapplied there.** Built in a `/loop` with Opus subagents, one per t
   touched. **Applied and frozen on 5433 on 2026-09-23** by `entidades` (22 migrations, checksum
   verified); it reads `registros retirados` **2/41,180** (distinct codes, not the 41,213 rows)
   and `dinero retirado` **€208,462/€733,765,153.83** for concesiones, 0/7 and
-  €0/€2,491,588.51 for contratos, until 2026-09-08 is swept.*
+  €0/€2,491,588.51 for contratos, until 2026-09-08 is swept. Known limit, frozen with the file: the "last version" is
+  `ORDER BY valid_from DESC` with no tie-break, so two versions of one code sharing a
+  `valid_from` to the microsecond would pick arbitrarily; nothing produces that today, and a
+  `version_id DESC` tie-break is a `0023` if it ever does.*
   A cron line for the daily re-sweep is an environment concern:
   `cola encolar bdns <hoy-400d> <hoy>` then `cola procesar bdns` (the 562-day lag measured
   in `04-sync.md` says the window is a decision, not a constant).

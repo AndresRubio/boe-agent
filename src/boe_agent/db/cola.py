@@ -23,6 +23,8 @@ Invariantes:
 - Transacción: `encolar` y `reparto`, del llamante; `reclamar`, `completar`
   y `fallar` confirman la suya (y con ella lo que el llamante tuviera
   pendiente en la conexión), y la deshacen si lanzan.
+  El `except BaseException` de las tres es deliberado: un Ctrl-C a mitad
+  del `UPDATE` también tiene que deshacer, y relanzan siempre.
 
 Spec: `docs/superpowers/specs/2026-09-23-unidad-o1-cola-design.md` (§2.2,
 §2.3) y `docs/superpowers/specs/ingestion/09-orquestacion.md` (decisión 21).

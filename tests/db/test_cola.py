@@ -93,7 +93,7 @@ def test_transicion_invalida_es_un_error_de_ingesta():
 def test_trabajo_es_inmutable():
     trabajo = Trabajo(fuente="bdns", ventana="2025-01-01", intentos=0)
     with pytest.raises(AttributeError):
-        trabajo.intentos = 1  # type: ignore[misc]
+        setattr(trabajo, "intentos", 1)
 
 
 @pytest.mark.parametrize(

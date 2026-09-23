@@ -46,7 +46,7 @@ TABLAS_EXIGIDAS = (
 CONSULTA = "SELECT * FROM v_cobertura ORDER BY libro, figura, ventana NULLS FIRST"
 
 
-def _informar(filas) -> None:
+def informar(filas) -> None:
     """Imprime cada fila de `v_cobertura` como `libro/figura[/ventana]:
     numerador/denominador = porcentaje [poblacion]`, nunca un porcentaje sin
     su par. No devuelve nada, no toca la base y no sale a la red.
@@ -66,6 +66,11 @@ def _informar(filas) -> None:
         )
 
 
+
+
+#: El nombre antiguo, para quien lo importara antes de que `comandos/cola.py`
+#: lo necesitara público (2026-09-23).
+_informar = informar
 def _main() -> None:
     """Lee `v_cobertura` de la base configurada en `BOE_AGENT_DSN` e
     imprime cada fila. **No aplica ninguna migración y no escribe nada**:
@@ -91,7 +96,7 @@ def _main() -> None:
     finally:
         conn.close()
 
-    _informar(filas)
+    informar(filas)
 
 
 if __name__ == "__main__":
