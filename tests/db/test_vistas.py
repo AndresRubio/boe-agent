@@ -1140,6 +1140,88 @@ class TestUnDiaAOscurasSeVeYSeCuenta:
         assert fallos == (Decimal("0"), Decimal("1"))
 
 
+def _encolar(conn, fuente: str, estados: list[str]) -> None:
+    """Una fila de `cola_de_trabajo` por estado, en días consecutivos de
+    enero de 2025. INSERT crudo, sin `db/cola.py`: lo que se mide aquí es la
+    vista. Sintético a propósito -- la cola de 5433 está vacía (DO1-5)."""
+    with conn.cursor() as cur:
+        for dia, estado in enumerate(estados, start=1):
+            cur.execute(
+                "INSERT INTO cola_de_trabajo"
+                " (fuente, ventana, estado, intentos, ultimo_error, reclamada_en)"
+                " VALUES (%s, %s, %s, %s, %s, %s)",
+                (
+                    fuente,
+                    f"2025-01-{dia:02d}",
+                    estado,
+                    5 if estado == "dead_letter" else 0,
+                    "TransportError" if estado == "dead_letter" else None,
+                    "2026-09-23T10:00:00Z" if estado == "en_curso" else None,
+                ),
+            )
+
+
+def _dead_letter(conn, libro: str):
+    return _todo(
+        conn,
+        "SELECT numerador, denominador, poblacion FROM v_cobertura"
+        " WHERE libro = %s AND figura = 'dias en dead_letter'",
+        (libro,),
+    )
+
+
+class TestUnDiaMuertoSeCuentaYNoSeBorra:
+    """`0021` (unidad O1, O1-C3 y DO1-6): los días que agotaron sus intentos
+    son una compañera de su libro en `v_cobertura`, no un informe aparte.
+    Numerador: filas en `dead_letter`; denominador: TODAS las filas de esa
+    fuente, sea cual sea su estado."""
+
+    def test_uno_muerto_y_dos_hechos_es_uno_de_tres(self, conn):
+        _encolar(conn, "bdns", ["dead_letter", "hecho", "hecho"])
+        assert _dead_letter(conn, "concesiones") == [
+            (Decimal("1"), Decimal("3"), "dias encolados de BDNS")
+        ]
+
+    def test_el_denominador_son_todos_los_estados(self, conn):
+        # Dos `fallido` y un `dead_letter`: contar el estado equivocado da
+        # 2/6, no 1/6.
+        _encolar(
+            conn, "bdns",
+            ["pendiente", "en_curso", "hecho", "fallido", "fallido", "dead_letter"],
+        )
+        assert _dead_letter(conn, "concesiones") == [
+            (Decimal("1"), Decimal("6"), "dias encolados de BDNS")
+        ]
+
+    def test_la_cola_vacia_da_cero_de_cero_y_no_una_fila_menos(self, conn):
+        assert _dead_letter(conn, "concesiones") == [
+            (Decimal("0"), Decimal("0"), "dias encolados de BDNS")
+        ]
+        assert _dead_letter(conn, "contratos") == [
+            (Decimal("0"), Decimal("0"), "dias encolados del BOE")
+        ]
+
+    def test_cada_libro_cuenta_solo_su_fuente(self, conn):
+        # Los dos libros nunca se suman: un día muerto de BDNS no es del BOE.
+        _encolar(conn, "bdns", ["dead_letter", "hecho", "hecho"])
+        _encolar(conn, "boe", ["dead_letter", "dead_letter", "fallido", "hecho"])
+        assert _dead_letter(conn, "concesiones") == [
+            (Decimal("1"), Decimal("3"), "dias encolados de BDNS")
+        ]
+        assert _dead_letter(conn, "contratos") == [
+            (Decimal("2"), Decimal("4"), "dias encolados del BOE")
+        ]
+
+    def test_va_sin_ventana(self, conn):
+        _encolar(conn, "boe", ["dead_letter"])
+        filas = _todo(
+            conn,
+            "SELECT libro, ventana FROM v_cobertura"
+            " WHERE figura = 'dias en dead_letter' ORDER BY libro",
+        )
+        assert filas == [("concesiones", None), ("contratos", None)]
+
+
 class TestLasCompaneras:
     def test_concesiones_trae_todas_sus_companeras(self, conn):
         figuras = {
@@ -1166,6 +1248,9 @@ class TestLasCompaneras:
             # mes barridas` va al grano del mes y no sale con `ventana IS
             # NULL` -- la vigila `TestElRetrasoSeSirvePorMesDeConcesion`.
             "retraso negativo",
+            # `0021` (unidad O1, O1-C3): los días de BDNS que agotaron sus
+            # intentos. La vigila `TestUnDiaMuertoSeCuentaYNoSeBorra`.
+            "dias en dead_letter",
         }
 
     def test_contratos_trae_cuarentena(self, conn):
