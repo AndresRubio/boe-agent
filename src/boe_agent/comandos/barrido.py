@@ -397,7 +397,7 @@ def completitud_del_rango(
 MOTIVO_SIN_RESPALDO = "constan traídos en el libro y L0 no los sostiene"
 
 
-def _motivos_de_salida(resumen: dict) -> list[str]:
+def motivos_de_salida(resumen: dict) -> list[str]:
     """Por qué este barrido no puede salir con código 0. Vacía si puede.
 
     No consulta nada: lee el resumen que se le pasa.
@@ -475,6 +475,12 @@ def _motivos_de_salida(resumen: dict) -> list[str]:
             f"{completitud['vacios']} vacíos de {completitud['dias_pedidos']}"
         )
     return motivos
+
+
+#: El nombre de antes de O1, que siguen usando `_main` y los tests: la
+#: función se hizo pública para `comandos/cola.py` (decide `completar` o
+#: `fallar` con ella) y el alias evita mover nada más.
+_motivos_de_salida = motivos_de_salida
 
 
 def barrer(

@@ -40,6 +40,7 @@ TABLAS_EXIGIDAS = (
     "observaciones_boe",
     "entidad",  # desde `0016`: las tres filas de `tipo_entidad`
     "v_ventanas_barridas",  # desde `0017`: `ventanas del mes barridas`
+    "cola_de_trabajo",  # desde `0021`: las dos filas `dias en dead_letter`
 )
 
 CONSULTA = "SELECT * FROM v_cobertura ORDER BY libro, figura, ventana NULLS FIRST"

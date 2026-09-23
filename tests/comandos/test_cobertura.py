@@ -124,6 +124,11 @@ class TestSoloLee:
         # `v_ventanas_barridas`; mismo motivo que `entidad` arriba.
         assert "v_ventanas_barridas" in cobertura.TABLAS_EXIGIDAS
 
+    def test_exige_la_cola_que_lee_0021(self):
+        # O1: las filas `dias en dead_letter` leen `cola_de_trabajo`; mismo
+        # motivo que `entidad` arriba.
+        assert "cola_de_trabajo" in cobertura.TABLAS_EXIGIDAS
+
     def test_con_el_esquema_a_medias_dice_que_falta_y_sale_distinto_de_cero(
         self, conexion_bd, monkeypatch
     ):

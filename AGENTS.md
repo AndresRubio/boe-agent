@@ -39,10 +39,13 @@ uv run python -m boe_agent.comandos.barrido_boe 2025-01-01 2025-01-31           
 uv run python -m boe_agent.comandos.barrido_boe --completitud 2025-01-01 2025-01-31  # which BOE days were never attempted
 uv run python -m boe_agent.comandos.proyeccion_boe 2025-03-12                    # BOE: project one day L0 -> L1
 uv run python -m boe_agent.comandos.proyeccion_boe 2025-01-01 2025-01-31         # …a range, under the three quarantine guards
+uv run python -m boe_agent.comandos.cola encolar bdns 2025-01-01 2025-01-31     # queue a range of days (O1)
+uv run python -m boe_agent.comandos.cola procesar bdns --maximo 31             # claim and sweep one day at a time, backoff on failure
+uv run python -m boe_agent.comandos.cola estado bdns 2025-01-01 2025-01-31      # the queue's state over a range, read-only
 ```
 
 Every command applies pending migrations first, **except `--completitud`,
-`conciliacion`, `cobertura`, `retrasos`, `buscar` and `metricas`** — read-only means *the database*;
+`conciliacion`, `cobertura`, `retrasos`, `buscar`, `metricas` and `cola estado`** — read-only means *the database*;
 `conciliacion` still costs BDNS ~15 requests. No linter or formatter.
 
 ## Architecture
@@ -68,14 +71,15 @@ in is the first thing that says what it may import:
   of the import graph, each the only definition of its concept.
 - **Nothing imports `comandos/`.**
 
-**Fifteen entry points**, checkable: `grep -rn 'if __name__ == "__main__"' src/` must
+**Sixteen entry points**, checkable: `grep -rn 'if __name__ == "__main__"' src/` must
 return exactly `comandos.taxonomias` (1), `comandos.ingesta_de_un_dia` (2),
 `comandos.barrido` (3), `comandos.proyeccion` (4), `comandos.entidades` (5),
 `comandos.conciliacion` (6), `comandos.recogida_boe` (7),
 `comandos.proyeccion_boe` (8), `comandos.barrido_boe` (9),
 `comandos.convocantes` (10), `comandos.organos` (11),
 `comandos.cobertura` (12), `comandos.retrasos` (13),
-`comandos.buscar` (14), `comandos.metricas` (15). Full reasoning and the migration contract:
+`comandos.buscar` (14), `comandos.metricas` (15),
+`comandos.cola` (16). Full reasoning and the migration contract:
 [`arquitectura.md`](docs/superpowers/specs/arquitectura.md).
 
 ## The thing that shapes everything
