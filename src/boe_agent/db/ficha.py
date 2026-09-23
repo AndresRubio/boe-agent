@@ -39,6 +39,7 @@ from decimal import Decimal
 
 import psycopg
 
+from boe_agent.db.entidades import FUENTE
 from boe_agent.db.lectura import CONSULTA_FUNCIONES_AUSENTES, leer, leer_varias
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.dominio.entrada_ficha import Nif, Texto
@@ -178,7 +179,8 @@ _CONSULTAS_COMUNES = {
     ),
     "grafias_concesiones": (
         "SELECT nombre_raw, veces FROM entidad_nombre"
-        " WHERE entidad_clave = %(clave)s AND veces > 0 ORDER BY veces DESC, nombre_raw"
+        " WHERE entidad_clave = %(clave)s AND fuente = %(fuente)s AND veces > 0"
+        " ORDER BY veces DESC, nombre_raw"
     ),
     "concesiones": _PROPIAS + (
         "SELECT count(*), coalesce(sum(ayuda_equivalente), 0),"
@@ -224,7 +226,7 @@ _CONSULTAS_DE_CONTRATOS = {
 }
 
 
-def resolver(conn: psycopg.Connection | None, entrada: Nif | Texto) -> Unica | Candidatas | Ninguna:
+def resolver(conn: psycopg.Connection, entrada: Nif | Texto) -> Unica | Candidatas | Ninguna:
     """De lo que se pidió a una clave, a una lista de candidatas o a nada.
     Un `Nif` se resuelve sin consultar (una clave `nif:` que sólo tenga
     contratos no tiene fila en `entidad` y aun así tiene ficha); un `Texto`
@@ -274,7 +276,9 @@ def leer_ficha(
     Por qué una sola instantánea: los totales y las compañeras tienen que
     describir el mismo estado de la base."""
     nif = clave.removeprefix("nif:") if clave.startswith("nif:") else None
-    parametros = {"clave": clave, "nif": nif, "figuras": list(FIGURAS_DE_PERIODO)}
+    parametros = {
+        "clave": clave, "nif": nif, "figuras": list(FIGURAS_DE_PERIODO), "fuente": FUENTE,
+    }
     consultas = dict(_CONSULTAS_COMUNES)
     if nif is not None:
         consultas.update(_CONSULTAS_DE_CONTRATOS)

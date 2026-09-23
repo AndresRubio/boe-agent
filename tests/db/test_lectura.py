@@ -137,15 +137,15 @@ class TestLoQueRechaza:
     def test_rechaza_autocommit(self, conn):
         conn.autocommit = True
         try:
-            with pytest.raises(ValueError):
-                leer_varias(conn, tablas=(), consultas={"uno": ("SELECT 1", None)})
+            with pytest.raises(ValueError, match="autocommit"):
+                leer_varias(conn, tablas=("concesion",), consultas={"uno": ("SELECT 1", None)})
         finally:
             conn.autocommit = False
 
     def test_rechaza_una_transaccion_abierta(self, conn):
         conn.execute("SELECT 1")
-        with pytest.raises(ValueError):
-            leer_varias(conn, tablas=(), consultas={"uno": ("SELECT 1", None)})
+        with pytest.raises(ValueError, match="sin transacción abierta"):
+            leer_varias(conn, tablas=("concesion",), consultas={"uno": ("SELECT 1", None)})
         conn.rollback()
 
     def test_esquema_incompleto_sin_envolver_y_sin_transaccion(self, conn):

@@ -322,11 +322,26 @@ class TestLasConcesionesSonLasDeLaDimension:
         assert claves
         for clave in claves:
             veces = sembrada.execute(
-                "SELECT coalesce(sum(veces), 0) FROM entidad_nombre WHERE entidad_clave = %s",
-                (clave,),
+                "SELECT coalesce(sum(veces), 0) FROM entidad_nombre"
+                " WHERE entidad_clave = %s AND fuente = %s",
+                (clave, entidades.FUENTE),
             ).fetchone()[0]
             sembrada.rollback()
             assert ficha.leer_ficha(sembrada, clave).concesiones.n == veces, clave
+
+    def test_grafias_concesiones_no_trae_una_grafia_del_boe(self, sembrada):
+        # Nada del camino de escritura actual deja `fuente = 'boe'` en
+        # `entidad_nombre` (revisión final): esta fila se siembra con un
+        # INSERT directo para probar que `grafias_concesiones` la filtra,
+        # no para describir cómo llega en producción.
+        sembrada.execute(
+            "INSERT INTO entidad_nombre (entidad_clave, nombre_raw, fuente, veces)"
+            " VALUES (%s, %s, 'boe', 1)",
+            (f"nif:{NIF_AMBOS}", "GRAFIA INTRUSA DEL BOE"),
+        )
+        sembrada.commit()
+        f = ficha.leer_ficha(sembrada, f"nif:{NIF_AMBOS}")
+        assert "GRAFIA INTRUSA DEL BOE" not in [nombre for nombre, _ in f.grafias_concesiones]
 
 
 class TestLasCompanerasYElPeriodo:
@@ -339,10 +354,6 @@ class TestLasCompanerasYElPeriodo:
         f = ficha.leer_ficha(sembrada, f"nif:{NIF_AMBOS}")
         assert list(f.companeras) == esperadas
         assert {fila[0] for fila in f.companeras} == {"concesiones", "contratos"}
-
-    def test_el_periodo_son_las_filas_con_ventana_de_sus_dos_figuras(self, sembrada):
-        f = ficha.leer_ficha(sembrada, f"nif:{NIF_AMBOS}")
-        assert all(fila[1] in ficha.FIGURAS_DE_PERIODO and fila[2] is not None for fila in f.periodo)
 
     def test_el_periodo_trae_las_dos_figuras_y_ninguna_otra_con_ventana(self, sembrada):
         # Sin ventanas sembradas `periodo` sale vacío y el test anterior

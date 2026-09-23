@@ -12,10 +12,15 @@ import pytest
 
 from boe_agent.comandos import ficha as comando
 from boe_agent.db import entidades
+from boe_agent.db.entidades import Cuota
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 # `conn` y `sembrada` son fixtures: importarlas las registra en este módulo.
 from tests.db.test_ficha import NIF_AMBOS, NIF_SOLO_BOE, _concesion, conn, sembrada  # noqa: F401
-from tests.db.test_vistas import _sembrar_concesiones
+from tests.db.test_vistas import (
+    _sembrar_concesiones,
+    _sembrar_observacion_boe,
+    _sembrar_ventana_barrida,
+)
 
 pytestmark = pytest.mark.db
 
@@ -122,6 +127,41 @@ class TestLaFicha:
         codigo, salida, _ = _ejecutar(monkeypatch, capsys, sembrada, "asociacion sin nif")
         assert codigo == 0
         assert "   no aplica: sin NIF, el BOE sólo se cruza por NIF" in salida
+
+
+class TestElPeriodo:
+    def test_las_dos_lineas_de_periodo_no_vacio_se_imprimen(self, sembrada, monkeypatch, capsys):
+        # Una ventana barrida de concesiones y una observación del BOE, las
+        # dos en enero: las filas no vacías de las dos figuras de periodo
+        # (F1-C7). `barrida` se construye con el mismo formateador que usa
+        # `comandos/cobertura.py` para no fijar el porcentaje a mano.
+        _sembrar_ventana_barrida(sembrada, "2025-01-15", "2025-02-01T12:00:00Z")
+        _sembrar_observacion_boe(
+            sembrada, "2025-01-15", declarados=3, almacenados=3,
+            observado_en="2025-01-15T10:00:00Z",
+        )
+        sembrada.commit()
+        barrida = sembrada.execute(
+            "SELECT libro, figura, ventana, numerador, denominador, poblacion"
+            " FROM v_cobertura WHERE libro = 'concesiones'"
+            "   AND figura = 'ventanas del mes barridas' AND ventana = '2025-01'"
+        ).fetchone()
+        sembrada.rollback()
+        assert barrida is not None
+        libro, figura, ventana, numerador, denominador, poblacion = barrida
+        cuota = Cuota(numerador, denominador, poblacion)
+        porcentaje = "sin denominador" if cuota.porcentaje is None else f"{cuota.porcentaje:.3f}%"
+        linea_barrida = (
+            f"{libro}/{figura}/{ventana}: {cuota.numerador}/{cuota.denominador} = "
+            f"{porcentaje}  [{cuota.poblacion}]"
+        )
+
+        _, salida, _ = _ejecutar(monkeypatch, capsys, sembrada, NIF_AMBOS)
+        assert linea_barrida in salida
+        assert (
+            "periodo observado [contratos]: 1 ventanas con sumario,"
+            " 2025-01-15..2025-01-15" in salida
+        )
 
 
 class TestCandidatas:
