@@ -1248,6 +1248,9 @@ class TestLasCompaneras:
             # mes barridas` va al grano del mes y no sale con `ventana IS
             # NULL` -- la vigila `TestElRetrasoSeSirvePorMesDeConcesion`.
             "retraso negativo",
+            # `0022` (D6-3): lo que la fuente retiró después de publicarlo.
+            "registros retirados",
+            "dinero retirado",
             # `0021` (unidad O1, O1-C3): los días de BDNS que agotaron sus
             # intentos. La vigila `TestUnDiaMuertoSeCuentaYNoSeBorra`.
             "dias en dead_letter",
@@ -1309,3 +1312,71 @@ class TestLasCompaneras:
             "darle en `v_cobertura` las compañeras que sus nulos servidos "
             "necesiten, no quitarla"
         )
+
+
+# --------------------------------------------- lo retirado (0022, D6-3)
+
+
+class TestLoRetiradoSeCuentaYNoDesaparece:
+    """Una lápida sin versión vigente detrás es un registro retirado; su
+    dinero es el de su última versión. Un código que volvió a tener versión
+    vigente no está retirado. Con la tabla vacía, 0/0 y no una ausencia."""
+
+    def _par(self, conn, libro, figura):
+        return _fila(
+            conn,
+            "SELECT numerador, denominador FROM v_cobertura"
+            " WHERE libro = %s AND figura = %s AND ventana IS NULL",
+            (libro, figura),
+        )
+
+    def test_una_lapida_sin_vigente_cuenta_como_retirada_con_su_dinero(self, conn):
+        _sembrar_concesiones(
+            conn,
+            [
+                {"valid_from": "2026-09-14", "valid_to": None},
+                {"valid_from": "2026-09-14", "valid_to": None},
+                {"cod_concesion": "V777", "importe": Decimal("300.00"),
+                 "ayuda_equivalente": Decimal("300.00"),
+                 "valid_from": "2026-09-14", "valid_to": "2026-09-23"},
+            ],
+        )
+        assert self._par(conn, "concesiones", "registros retirados") == (Decimal("1"), Decimal("3"))
+        assert self._par(conn, "concesiones", "dinero retirado") == (Decimal("300.00"), Decimal("500.00"))
+
+    def test_una_lapida_seguida_de_una_version_vigente_no_es_una_retirada(self, conn):
+        # La concesión re-fechada del 2026-09-23 (`SB89121518`): vuelve
+        # `reabierta` y con otro importe; cuenta el dinero de la última.
+        _sembrar_concesiones(
+            conn,
+            [
+                {"cod_concesion": "V777", "importe": Decimal("300.00"),
+                 "ayuda_equivalente": Decimal("300.00"),
+                 "valid_from": "2026-09-14", "valid_to": "2026-09-23"},
+                {"cod_concesion": "V777", "importe": Decimal("140.00"),
+                 "ayuda_equivalente": Decimal("140.00"),
+                 "valid_from": "2026-09-24", "valid_to": None},
+            ],
+        )
+        assert self._par(conn, "concesiones", "registros retirados") == (Decimal("0"), Decimal("1"))
+        assert self._par(conn, "concesiones", "dinero retirado") == (Decimal("0"), Decimal("140.00"))
+
+    def test_contratos_por_documento_y_lote(self, conn):
+        _sembrar_contratos(
+            conn,
+            [
+                {"documento_id": "BOE-B-2025-1", "lote": "1",
+                 "valid_from": "2026-09-14", "valid_to": None},
+                {"documento_id": "BOE-B-2025-1", "lote": "2",
+                 "importe_adjudicacion": Decimal("250.00"),
+                 "valid_from": "2026-09-14", "valid_to": "2026-09-23"},
+                {"documento_id": "BOE-B-2025-2", "valid_from": "2026-09-14", "valid_to": None},
+            ],
+        )
+        assert self._par(conn, "contratos", "registros retirados") == (Decimal("1"), Decimal("3"))
+        assert self._par(conn, "contratos", "dinero retirado") == (Decimal("250.00"), Decimal("2250.00"))
+
+    def test_con_las_tablas_vacias_sale_cero_de_cero_y_no_una_ausencia(self, conn):
+        for libro in ("concesiones", "contratos"):
+            assert self._par(conn, libro, "registros retirados") == (Decimal("0"), Decimal("0"))
+            assert self._par(conn, libro, "dinero retirado") == (Decimal("0"), Decimal("0"))

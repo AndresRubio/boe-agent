@@ -70,8 +70,10 @@ class TestSoloCrea:
 
 
 class TestLasFilasAnterioresDeVCoberturaNoSeTocan:
-    def test_0021_es_la_ultima_que_define_v_cobertura(self):
-        assert ultima_que_define_vista("v_cobertura") == MIGRACION
+    def test_0021_define_v_cobertura(self):
+        # Fue la última en definirla hasta `0022` (lo retirado, D6-3); lo que
+        # se ata aquí es que la define, no que sea la última.
+        assert cuerpo_de_vista(_crudo(MIGRACION), "v_cobertura")
 
     def test_el_cuerpo_de_0020_es_el_principio_del_de_0021_caracter_a_caracter(self):
         anterior, nueva = _vista_cruda(ANTERIOR), _vista_cruda(MIGRACION)

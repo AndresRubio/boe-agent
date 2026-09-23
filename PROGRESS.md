@@ -2233,7 +2233,7 @@ written and unapplied there.** Built in a `/loop` with Opus subagents, one per t
 8. **Subagent trailers**: two of three subagents signed `Claude Opus 5.5` despite the
    brief; both commits were amended to the house trailer.
 
-- Test suite after O1, offline, 2026-09-23: **2,694 passed, 11 deselected, 1 xfailed** in 8:01.
+- Test suite after O1, offline, 2026-09-23: **2,694 passed, 11 deselected, 1 xfailed** in 8:01 (2,706 after `0022`).
 
 ### What is left
 
@@ -2274,6 +2274,22 @@ written and unapplied there.** Built in a `/loop` with Opus subagents, one per t
   same NIF; `_recuentos_conservados` now measures per entity (`min` over the sum of its
   grafías), `_grafias_a_cero` stays per spelling, three unit tests pin it and the per-spelling
   mutation is red. On today's data the warning would have named the two real losses.*
+  *(iii) **What was withdrawn is now a companion** — `migraciones/0022_retiradas.sql`
+  (written, **unapplied on 5433**) re-creates `v_cobertura` with `0021`'s body verbatim plus
+  four rows: `registros retirados` and `dinero retirado` for each libro. "Retirado" is a
+  grain (concesiones: `cod_concesion`; contratos: `(documento_id, coalesce(lote, '-'))`, the
+  grain of `contrato_vigente_unico`) whose last version carries `valid_to` and has no current
+  version behind it — `bool_or(valid_to IS NULL)` per grain, so a re-dated code that came back
+  `reabierta` is not retired; the money is the last version's (`DISTINCT ON … ORDER BY
+  valid_from DESC`), `ayuda_equivalente` for grants and `importe_adjudicacion` for contracts.
+  The view cannot tell a re-dating from an annulment — only the source can — which is why the
+  figure is `retirados`, not `anulados`. Tests: `test_retiradas_texto.py` (no
+  `DELETE/UPDATE/TRUNCATE/DROP/CREATE TABLE/ALTER`; `0021`'s body is a prefix; exactly four
+  rows added; no `importe` on the grants row) and four seeded cases in `test_vistas.py` (a
+  tombstone counts with its money, 1/3 and 300/500; a tombstone followed by a current version
+  does not, 0/1 and 0/140; contracts by document and lot, 1/3 and 250/2,250; empty tables
+  0/0). Three mutations red: inverted filter, first version instead of last, an earlier row
+  touched. On 5433 it would read 2/41,213 and €208,462/€733.6M until 2026-09-08 is swept.*
   A cron line for the daily re-sweep is an environment concern:
   `cola encolar bdns <hoy-400d> <hoy>` then `cola procesar bdns` (the 562-day lag measured
   in `04-sync.md` says the window is a decision, not a constant).
@@ -4435,8 +4451,8 @@ notes may stay ignored; **the decisions may not.** New citations go here.
   queue's re-sweep, one was **re-dated** by the source (same `codConcesion`, new
   `fechaConcesion` 2026-09-08, new amount) and one **annulled** (gone under its NIF). The
   tombstone is right for the old day in both cases; the re-dated one comes back as
-  `reabierta` when its new day is swept. Still open: whether to publish the two as
-  `v_cobertura` companions (`registros retirados`, `dinero retirado`).*
+  `reabierta` when its new day is swept. Published the same day as `v_cobertura`
+  companions by `0022` (`registros retirados`, `dinero retirado`, both libros; §29).*
 - **D6-5 — a four-hour run needs retry granularity.** Three days are 48% of the clock.
   Partly addressed by resumption, which now restarts from a control page rather than
   page 0 — but **resumption cannot absorb `PaginacionIncompleta`**: `_control_coincide`

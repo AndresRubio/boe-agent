@@ -83,8 +83,10 @@ losing 4,105 in two days, it will happen.
 > 2026-09-18, €204,717 → €140,036.82 — and **one annulled** (`SB130547713`, absent under its
 > NIF). So "a day that shrinks" is at least two things: a correction that moved the record
 > to a day the window will reach (the tombstone is right for the old day and the code comes
-> back `reabierta`), and a withdrawal. The decision that stays open is how to publish them;
-> the store's behaviour needs no change for either.*
+> back `reabierta`), and a withdrawal. The store's behaviour needs no change for either;
+> how to publish them was settled the same day by `migraciones/0022_retiradas.sql`: two
+> `v_cobertura` companions per libro, `registros retirados` and `dinero retirado`, over
+> everything ever seen, without claiming to tell the two apart.*
 
 ## Pagination
 
