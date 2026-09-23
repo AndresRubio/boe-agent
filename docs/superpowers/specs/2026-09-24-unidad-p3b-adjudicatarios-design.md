@@ -107,8 +107,8 @@ returns no `importe`; search leads to a dossier, it does not total anything.
 - Summary line: `"<texto>": N entidades · N convocantes · N órganos · N convocatorias · N
   adjudicatarios`. The new corpus goes **last**, so the four existing counts keep their
   position. N is the function's true row count (NIF groupings plus masked or NIF-less
-  contract rows); at most `MAXIMO_FILAS` (20) are printed under the heading, then
-  `… y N más` as the other corpora do.
+  contract rows); at most `MAXIMO_FILAS` (20) are printed under the heading, as for the
+  other corpora — the summary line keeps the true count, and there is no `… y N más` line.
 - Rows:
   ```
   adjudicatarios
@@ -150,10 +150,12 @@ grouping's `nombre`.
 - **Candidates**, each ledger's match on its own (illustrative figures, not measured):
   ```
   "telefonica": 2 claves coinciden; la ficha necesita una.
-     nif:A78053147 · TELEFÓNICA SOLUCIONES… · concesiones 2 grafías, 14 veces · contratos 1 grafía, 1 adjudicación
+     nif:A78053147 · TELEFÓNICA SOLUCIONES… · concesiones 2 grafías, 14 veces · contratos 1 grafías, 1 adjudicaciones
      nif:A82018474 · TELEFONICA DE ESPAÑA SAU · contratos 1 grafía, 3 adjudicaciones
   repite con el NIF: python -m boe_agent.comandos.ficha <NIF>
   ```
+  Counts print in the plural whatever their value, as the rest of the house output does
+  (`1 ventanas con sumario`).
 - **`sin_ficha > 0`** adds one line in every outcome: `además casan N adjudicaciones del BOE
   con NIF enmascarado o ausente; sin ficha (python -m boe_agent.comandos.buscar <texto>)`.
   In a dossier it goes **directly after the header line**, so a name that also matched a
@@ -197,13 +199,14 @@ grouping's `nombre`.
 | P3b-C4 | `EXPLAIN` shows `contrato_busqueda_idx` | change the expression (drop `normalizar_busqueda`) |
 | P3b-C5 | `''` and `'de la'` return 0 rows | match with `ILIKE '%' || $1 || '%'` |
 | P3b-C6 | `nombre` is the most frequent **matching** spelling of the NIF, a tie going to `min COLLATE "C"`; a non-matching spelling seen more often is not chosen | take it over all spellings, or `max` |
-| P3b-C7 | `buscar` prints five true counts, caps the corpus at 20 with `… y N más`, and prints `sin ficha: NIF enmascarado` / `sin ficha: sin NIF` on the right rows | count after the cap |
+| P3b-C7 | `buscar` prints five true counts, caps the corpus at 20 while the summary keeps the true count, and prints `sin ficha: NIF enmascarado` / `sin ficha: sin NIF` on the right rows | count after the cap |
 | P3b-C8 | on a base without `0024`, `buscar` and `ficha <texto>` exit 2 naming `buscar_adjudicatarios`, and `ficha <NIF>` still exits 0 | leave the function out of `FUNCIONES_EXIGIDAS` |
 | P3b-C9 | **a contract-only company is found by name and its dossier prints, exit 0** | `resolver` without `buscar_adjudicatarios` |
 | P3b-C10 | the same `nif:X` matched in both ledgers is `Unica`, not two candidates | no merge by `clave` |
 | P3b-C11 | grant entity A and contract awardee B matching one name give `Candidatas(total=2)`, grants first; no line contains the sum of their counts | pick the first; rank by the sum |
 | P3b-C12 | a masked hit alone gives exit 1 and the `sin ficha` line; a dossier with an extra masked hit prints that line directly after the header | never print the line, or print it after `AVISO` |
 | P3b-C13 | the Gherkin feature `unidad-p3b-el-adjudicatario-se-busca-por-su-nombre.feature` passes: found by name; one key across two ledgers; masked hits listed and never given a dossier | — (fails under C9's, C10's and C12's mutations) |
+| P3b-C14 | over the BOE fixture's 30 contracts (`tests/fixtures/boe/anuncios/`), each is found by its own `adjudicatario_raw`: a full-NIF row under `nif:<upper NIF>`, each masked row as a row of its own carrying its `documento_id` | drop the masked branch of the `UNION ALL` |
 
 **Read-only acceptance on 5433** (after `0024` is applied, which is the owner's call): `buscar
 getinsa` → `1 adjudicatarios`, row `nif:B84840685`; `ficha getinsa` → the dossier of
