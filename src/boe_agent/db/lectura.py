@@ -9,6 +9,10 @@ comportan igual hasta el día en que una deja la transacción abierta y la
 otra no. `comandos/buscar.py` (P3) es el tercero, y el primero que le pasa
 parámetros: el texto que busca el usuario.
 
+`comandos/ficha.py` (F1) es el cuarto, y el primero que necesita que varias
+consultas compartan una sola instantánea: `leer_varias` abre UNA transacción
+`REPEATABLE READ, READ ONLY` para todas ellas, en vez de una por consulta.
+
 Invariantes:
 - El esquema se comprueba ANTES de consultar: un esquema a medias sale como
   `EsquemaIncompleto` nombrando lo que falta, nunca como un `UndefinedTable`
@@ -22,9 +26,10 @@ Spec: `docs/superpowers/specs/2026-09-23-unidad-p2-retraso-design.md` §3
 (nota de revisión).
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 import psycopg
+from psycopg.pq import TransactionStatus
 
 from boe_agent.db.migraciones import exigir_tablas
 
@@ -55,5 +60,50 @@ def leer(
         with conn.cursor() as cur:
             cur.execute(consulta, parametros)
             return cur.fetchall()
+    finally:
+        conn.rollback()
+
+
+def leer_varias(
+    conn: psycopg.Connection,
+    *,
+    tablas: Sequence[str],
+    consultas: Mapping[str, tuple[str, Sequence | Mapping | None]],
+) -> dict[str, list[tuple]]:
+    """Ejecuta `consultas` (nombre -> `(consulta, parametros)`, recorridas
+    una sola vez y en su orden con `.items()`) dentro de UNA transacción
+    `REPEATABLE READ, READ ONLY` y devuelve `{nombre: filas}`. Comprueba
+    `tablas` con `exigir_tablas` dentro de esa misma transacción, antes de
+    la primera consulta. No cierra `conn`. No sale a la red.
+
+    Lanza `ValueError` si `conn` está en `autocommit` o ya tiene una
+    transacción abierta: `SET TRANSACTION` sólo vale como primera sentencia
+    de una transacción, y en `autocommit` no hay transacción que fijar.
+    Lanza `EsquemaIncompleto` (sin envolverla) si falta alguna tabla.
+
+    Transacción: la abre esta función y la deshace con `rollback()` al
+    salir, también cuando lanza -- no cambia nada, así que no confirma nada.
+
+    Por qué: `leer` deshace tras cada consulta, así que N llamadas ven N
+    estados. Una ficha son muchas consultas, y si una proyección confirma
+    entre dos de ellas, los totales y las compañeras describirían datos
+    distintos: una cifra publicada junto a un denominador de otro estado."""
+    if conn.autocommit:
+        raise ValueError("leer_varias necesita autocommit=False: no hay instantánea que fijar")
+    if conn.info.transaction_status != TransactionStatus.IDLE:
+        raise ValueError(
+            "leer_varias necesita una conexión sin transacción abierta:"
+            " SET TRANSACTION sólo vale como primera sentencia"
+        )
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        exigir_tablas(conn, tablas)
+        resultados: dict[str, list[tuple]] = {}
+        with conn.cursor() as cur:
+            for nombre, (consulta, parametros) in consultas.items():
+                cur.execute(consulta, parametros)
+                resultados[nombre] = cur.fetchall()
+        return resultados
     finally:
         conn.rollback()

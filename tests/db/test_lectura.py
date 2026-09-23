@@ -1,18 +1,23 @@
-"""`db.lectura.leer`: el conductor de sólo lectura que comparten
-`comandos/cobertura.py`, `comandos/retrasos.py` (revisión de P2) y
-`comandos/buscar.py` (P3), que es quien le pasa parámetros.
+"""`db.lectura`: el conductor de sólo lectura que comparten
+`comandos/cobertura.py`, `comandos/retrasos.py` (revisión de P2),
+`comandos/buscar.py` (P3, primero en pasarle parámetros) y
+`comandos/ficha.py` (F1, primero en pedir varias consultas en una sola
+instantánea vía `leer_varias`).
 
-Lo que se fija es lo que los tres `_main` necesitan de él y no pueden ver
-desde fuera: que comprueba el esquema ANTES de consultar, que no deja la
+Lo que se fija es lo que los `_main` necesitan de él y no pueden ver desde
+fuera: que comprueba el esquema ANTES de consultar, que no deja la
 transacción abierta, y que no cierra la conexión -- cerrarla es del
-llamante, que la abrió.
+llamante, que la abrió. `leer_varias` añade una instantánea compartida
+entre varias consultas: criterio F1-C8 del diseño
+(`docs/superpowers/specs/2026-09-23-unidad-f1-ficha-design.md` §2.2, §5).
 """
 
 import psycopg
 import pytest
+from psycopg.pq import TransactionStatus
 
-from boe_agent.db.lectura import leer
-from boe_agent.db.migraciones import EsquemaIncompleto
+from boe_agent.db.lectura import leer, leer_varias
+from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, EsquemaIncompleto, aplicar
 
 pytestmark = pytest.mark.db
 
@@ -63,3 +68,87 @@ def test_no_importa_comandos():
     assert "comandos" not in "".join(
         linea for linea in codigo.splitlines() if linea.startswith(("import", "from"))
     )
+
+
+@pytest.fixture
+def conn(conexion_bd):
+    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
+    conexion_bd.commit()
+    return conexion_bd
+
+
+class TestUnaSolaInstantanea:
+    def test_lee_en_repeatable_read_y_solo_lectura(self, conn):
+        filas = leer_varias(
+            conn,
+            tablas=("concesion",),
+            consultas={
+                "aislamiento": ("SHOW transaction_isolation", None),
+                "solo_lectura": ("SHOW transaction_read_only", None),
+            },
+        )
+        assert filas == {"aislamiento": [("repeatable read",)], "solo_lectura": [("on",)]}
+
+    def test_deja_la_conexion_sin_transaccion(self, conn):
+        leer_varias(conn, tablas=("concesion",), consultas={"uno": ("SELECT 1", None)})
+        assert conn.info.transaction_status == TransactionStatus.IDLE
+
+    def test_deshace_tambien_cuando_lanza(self, conn):
+        with pytest.raises(psycopg.errors.UndefinedColumn):
+            leer_varias(
+                conn, tablas=("concesion",), consultas={"mal": ("SELECT no_existe FROM concesion", None)}
+            )
+        assert conn.info.transaction_status == TransactionStatus.IDLE
+
+    def test_una_escritura_confirmada_entre_dos_consultas_no_se_ve(self, conn, conexion_bd):
+        conn.execute("CREATE TABLE prueba_instantanea (x int)")
+        conn.commit()
+        otra = psycopg.connect(
+            conexion_bd.info.dsn, password=conexion_bd.info.password, autocommit=True
+        )
+
+        class ConsultasQueEscribenEnMedio(dict):
+            """Al pedir la segunda consulta, otra conexión ya ha confirmado una fila."""
+
+            def items(self):
+                primera, segunda = list(super().items())
+                yield primera
+                otra.execute("INSERT INTO prueba_instantanea VALUES (1)")
+                yield segunda
+
+        try:
+            resultado = leer_varias(
+                conn,
+                tablas=("prueba_instantanea",),
+                consultas=ConsultasQueEscribenEnMedio(
+                    antes=("SELECT count(*) FROM prueba_instantanea", None),
+                    despues=("SELECT count(*) FROM prueba_instantanea", None),
+                ),
+            )
+            assert resultado == {"antes": [(0,)], "despues": [(0,)]}
+            # Y fuera de la lectura la fila sí está: la escritura ocurrió.
+            assert conn.execute("SELECT count(*) FROM prueba_instantanea").fetchone() == (1,)
+            conn.rollback()
+        finally:
+            otra.close()
+
+
+class TestLoQueRechaza:
+    def test_rechaza_autocommit(self, conn):
+        conn.autocommit = True
+        try:
+            with pytest.raises(ValueError):
+                leer_varias(conn, tablas=(), consultas={"uno": ("SELECT 1", None)})
+        finally:
+            conn.autocommit = False
+
+    def test_rechaza_una_transaccion_abierta(self, conn):
+        conn.execute("SELECT 1")
+        with pytest.raises(ValueError):
+            leer_varias(conn, tablas=(), consultas={"uno": ("SELECT 1", None)})
+        conn.rollback()
+
+    def test_esquema_incompleto_sin_envolver_y_sin_transaccion(self, conn):
+        with pytest.raises(EsquemaIncompleto):
+            leer_varias(conn, tablas=("no_existe",), consultas={"uno": ("SELECT 1", None)})
+        assert conn.info.transaction_status == TransactionStatus.IDLE
