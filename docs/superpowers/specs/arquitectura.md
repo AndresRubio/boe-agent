@@ -31,7 +31,7 @@ migration, not an edit. L0/L1 remain the vocabulary for the *layers*
 symbol that already carried them.
 
 Entry points (`python -m`) sit above the stack, one per unit of the ingestion
-order, **fifteen of them**: `comandos.taxonomias` (1),
+order, **seventeen of them**: `comandos.taxonomias` (1),
 `comandos.ingesta_de_un_dia` (2), `comandos.barrido` (3, plus `--completitud`),
 `comandos.proyeccion` (4), `comandos.entidades` (5), `comandos.conciliacion` (6),
 `comandos.recogida_boe` (7), `comandos.proyeccion_boe` (8),
@@ -40,7 +40,15 @@ order, **fifteen of them**: `comandos.taxonomias` (1),
 `comandos.cobertura` (12, read-only, applies no migration),
 `comandos.retrasos` (13, read-only, applies no migration),
 `comandos.buscar` (14, read-only, applies no migration),
-`comandos.metricas` (15, read-only, applies no migration).
+`comandos.metricas` (15, read-only, applies no migration),
+`comandos.cola` (16, plus `estado`, which is read-only and applies no migration),
+`comandos.ficha` (17, read-only, applies no migration).
+
+> *Until 2026-09-23 this paragraph read "**fifteen of them**" and the list stopped at
+> `comandos.metricas` (15). Unit O1 added `comandos.cola` (16) the same day and never
+> updated this file, so it was already a unit behind when F1 added `comandos.ficha` (17)
+> and found it.*
+
 Three of those lived inside a `db/` module before this layout — which is how
 `db/` came to import `conexion` and `migraciones` at all — and the first attempt
 at collecting them moved two and left `ingesta_de_un_dia` behind while claiming

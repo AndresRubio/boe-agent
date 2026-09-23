@@ -2246,9 +2246,11 @@ feature, documentation).
    slice, so removing `[:MAXIMO_FILAS]` stayed green; tightened to count exactly 20 data
    rows between the header and the "… y N filas más" footer).
 7. **The read-only acceptance on 5433 (below) exercised the period lines with real data
-   for the first time.** Every non-masked run printed `periodo observado [contratos]: 1
-   ventanas con sumario, 2025-01-15..2025-01-15` — the branch a deferred minor (below)
-   names as never seeded by a test.
+   for the first time, on the three exit-0 runs.** `cruz roja`, `A78053147` and
+   `A63422141` each printed `periodo observado [contratos]: 1 ventanas con sumario,
+   2025-01-15..2025-01-15` — the branch a deferred minor (below) names as never seeded by
+   a test. `fundacion` exits 1 with a candidate list before reaching the coverage section,
+   and the masked input exits 2 before connecting, so neither prints a periodo line.
 8. **Deferred minors, owner's ruling to leave open** (full list in
    `.superpowers/sdd/2026-09-23-unidad-f1-ficha/progress.md`): `leer_varias`'s docstring
    order and its repeated exigir/try/rollback skeleton; the module docstring's new
@@ -2259,6 +2261,10 @@ feature, documentation).
    truncation untested; header/candidate lines printing raw `None` instead of `_valor`'s
    `-`; `_main`'s docstring order; `ConexionQueNoSeCierra` copied twice more; `_main`
    closing the connection untested.
+9. **The design guessed "capped groupings" for `A63422141`; the acceptance run shows
+   otherwise.** Today it has only 1 convocante and 2 convocatorias, neither past the
+   20-row cap, so no grouping is actually capped in this run — the cap (F1-C10) is
+   exercised by the seeded unit test, not by live data.
 
 - Test suite, fresh and offline, 2026-09-23: **2,764 passed, 11 deselected, 1 xfailed** in
   485.19s (0:08:05).
@@ -2277,10 +2283,8 @@ after** — `ficha` applied nothing. Each printed figure matched a read-only cro
 | `A63422141` | 1531 vigentes · 162500.94 · 2025-01-09..2025-01-23 | `(1531, 162500.94, 2025-01-09, 2025-01-23)` | 0 |
 | `****0891*` | exit 2, no connection made | — | 2 |
 
-Every figure matched design §1.3's measurement or the design's own prediction. The design
-guessed "capped groupings" for `A63422141`; today it has only 1 convocante and 2
-convocatorias, neither past 20 rows — the cap is exercised by the seeded test (F1-C10),
-not by this run.
+Every figure matched design §1.3's measurement or the design's own prediction (see item 9
+above on the one prediction the run itself did not bear out).
 
 ### What is left
 
