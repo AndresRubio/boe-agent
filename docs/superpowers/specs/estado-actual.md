@@ -25,6 +25,7 @@ taxonomy dimension tables. Then units 2, 3, 4 and 5 of the ingestion order:
 | P1 | `tipo_entidad` and the curated Q list | `dominio/tipo_entidad.py` + `datos/tipo_entidad_prefijos.csv` + `datos/tipo_entidad_excepciones.csv`, migration `0016`; `entidad.tipo_entidad`, three more `v_cobertura` rows |
 | P2 | `retraso_publicacion` | generated column on `concesion`, `v_retraso_publicacion`, two `v_cobertura` rows, `comandos/retrasos.py` (read-only), migration `0017` |
 | P3 | full-text search | migration `0018`: `normalizar_busqueda`, six GIN expression indexes, `buscar_entidades`/`buscar_convocantes`/`buscar_organos`/`buscar_convocatorias`; `comandos/buscar.py` (read-only); `db/lectura.py` shared reader |
+| P7 | metric views | migration `0019`: seven `v_metrica_*` views (`libro` first, pairs not rates); `comandos/metricas.py` (read-only, companions after every metric, caveat before composition) |
 
 > *The unit-8 row read "`anuncio`/`lote`" from 2026-09-17 to 2026-09-22. **Neither table
 > has ever existed**: unit 8 built `contrato` and `contrato_cuarentena`, decision 16 having
@@ -110,6 +111,15 @@ writes no row, so applying it changes no stored value; until then its normaliser
 families and the accent list — and the four function bodies are still editable in place.
 `buscar` applies nothing and exits 2 on a base without the four functions. PROGRESS.md §26.
 
+**`0019_metricas.sql` (P7) was written 2026-09-23 and is unapplied on 5433** too: `0017`,
+`0018` and `0019` are written and unapplied there, and the next writing command applies and
+freezes the three together. `0019` adds seven views and writes no row; until then their
+bodies are still editable in place. `metricas` applies nothing and exits 2 on a base
+without them. PROGRESS.md §27.
+
+> *Until P7 the paragraph above read "`0017` and `0018` are both written and unapplied
+> there, and the next writing command applies and freezes the two together".*
+
 > *The paragraph below was true until that run and is kept as it stood:*
 >
 > **`0009` through `0014` have never been applied to a persistent database** — which is the
@@ -188,9 +198,14 @@ rewrite them.
 
 ## Read-only modes and migrations
 
-Every command applies pending migrations before doing its work **except the five
-read-only modes**, `--completitud`, `conciliacion`, `cobertura`, `retrasos` and `buscar`,
-which apply none.
+Every command applies pending migrations before doing its work **except the six
+read-only modes**, `--completitud`, `conciliacion`, `cobertura`, `retrasos`, `buscar` and
+`metricas`, which apply none.
+
+> *Later still on 2026-09-23 this paragraph read, as it stood: "Every command applies pending
+> migrations before doing its work **except the five read-only modes**, `--completitud`,
+> `conciliacion`, `cobertura`, `retrasos` and `buscar`, which apply none." Unit P7 added
+> `comandos.metricas`, the sixth.*
 
 > *Later on 2026-09-23 this paragraph read, as it stood: "Every command applies pending
 > migrations before doing its work **except the four read-only modes**, `--completitud`,

@@ -17,8 +17,8 @@ persistent row. See §17 and §18.)* *(2026-09-17, later: the owner reaffirmed d
 16 — winners and final amounts only — and `ofertas_recibidas` came out of `0010`,
 `Contrato` and `db/contratos.py`. §18.)* *(2026-09-22: **unit P1 built** — `tipo_entidad`
 on `entidad` from two published CSVs, the curated `Q` list of twenty NIFs, migration `0016`
-**applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)* *(2026-09-23: **unit P2 built** — `concesion.retraso_publicacion` generated, `v_retraso_publicacion` per award month with its truncation horizon in the row, the read-only `retrasos` reporter (thirteenth entry point); migration `0017` **written, unapplied on 5433**. §25.)* *(2026-09-23: **unit P3 built** — `spanish` full-text search over names and descriptions through one `IMMUTABLE` normaliser (six mojibake families), six expression GIN indexes and four `buscar_*` functions; the read-only `buscar` reporter (fourteenth entry point); `CREU ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` resolve to `Q2866001G`; migration `0018` **written, unapplied on 5433**. §26.)*
-Test suite: **2,497 passed, 11 deselected, 1 xfailed** offline (2026-09-23, after P3, §26; 2,426 after P2, 2,400 after P1),
+**applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)* *(2026-09-23: **unit P2 built** — `concesion.retraso_publicacion` generated, `v_retraso_publicacion` per award month with its truncation horizon in the row, the read-only `retrasos` reporter (thirteenth entry point); migration `0017` **written, unapplied on 5433**. §25.)* *(2026-09-23: **unit P3 built** — `spanish` full-text search over names and descriptions through one `IMMUTABLE` normaliser (six mojibake families), six expression GIN indexes and four `buscar_*` functions; the read-only `buscar` reporter (fourteenth entry point); `CREU ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` resolve to `Q2866001G`; migration `0018` **written, unapplied on 5433**. §26.)* *(2026-09-23: **unit P7 built** — seven `v_metrica_*` views with `libro` first, shares served as pairs, no coverage figure of their own; the read-only `metricas` reporter (fifteenth entry point) prints each libro's `v_cobertura` companions after every metric and the priorities caveat before composition; migration `0019` **written, unapplied on 5433**. §27.)*
+Test suite: **2,549 passed, 11 deselected, 1 xfailed** offline (2026-09-23, after P7, §27; 2,497 after P3, 2,426 after P2, 2,400 after P1),
 and **11** tests carry `-m red`, of which unit 7's byte-identity test is the only one
 ever run (it passed, 2026-09-17). *(This line read 1,815 from 2026-09-17 to 2026-09-22.)*
 
@@ -2149,6 +2149,144 @@ failure mode this repository's phase-1 post-mortem identified:
    decision (`PLAN.md` D4) and now also because `entidad` is no longer keyed by
    `nif` alone. A test replaces it after projection exists. The spec drawings in
    `storage/01-model.md` now say so.
+
+---
+
+## 27. Unit P7 — "Metric views". Built 2026-09-23
+
+The seventh post-processing unit. Design:
+[`docs/superpowers/specs/2026-09-23-unidad-p7-metricas-design.md`](docs/superpowers/specs/2026-09-23-unidad-p7-metricas-design.md);
+plan: `docs/superpowers/plans/2026-09-23-unidad-p7-metricas.md`. **One new entry point** (the
+fifteenth, and the sixth read-only mode), no network, no new dependency, nothing run on
+5433: **`0019` is written and unapplied there**, beside `0017` and `0018`. The order's
+done-when — no metric rendered without its libro's `v_cobertura` companions, and no
+coverage figure but `v_cobertura`'s — is met structurally, not by convention.
+
+### What was built
+
+| commit | subject |
+|---|---|
+| `1c0d98a` | P7 queda diseñada y planificada: siete vistas `v_metrica_*` con `libro` en primera columna, pares y no porcentajes, y un informe que no puede imprimir una métrica sin sus compañeras; enero de 2025 mide 126 de 421 convocantes con un solo beneficiario |
+| `5d0a372` | `0019` publica siete vistas `v_metrica_*` con `libro` en primera columna: un convocante con {60, 30, 10} da 3 beneficiarios, top-1 60, top-3 100 y HHI 4.600, y los dos sin NIF cuentan por idPersona |
+| `b915360` | `comandos.metricas` es el decimoquinto punto de entrada y el sexto de sólo lectura: cada vista `v_metrica_*` sale con sus compañeras de `v_cobertura` justo debajo, el convocante sembrado lee `top1 = 60/100 = 60.000%` y el aviso de prioridades precede a la composición |
+| `6a87c49` | `comandos.metricas` imprime como mucho 20 filas por vista con la cuenta verdadera en la cabecera: veinticinco beneficiarios dicen `(25 filas)`, salen veinte y `… y 5 filas más`, y las compañeras siguen enteras |
+
+- `migraciones/0019_metricas.sql` — seven plain views, each `v_metrica_*` with `libro`
+  first: `v_metrica_concentracion_convocante`, `v_metrica_dependencia_beneficiario`,
+  `v_metrica_pares_repetidos`, `v_metrica_composicion`, `v_metrica_fin_de_mes`,
+  `v_metrica_concentracion_organo`, `v_metrica_solapamiento` (grains and columns in design
+  §2 and `postproceso/04-metricas.md`'s built block). Shares as pairs; `hhi` = Σ share² ×
+  10,000 on euros; money `ayuda_equivalente` / `importe_adjudicacion`; recipients keyed
+  `nif:` / `idp:` as `entidad` is. No `v_cobertura` row, no coverage predicate, no row
+  written.
+- `src/boe_agent/comandos/metricas.py` — the read-only reporter: per view
+  `## <vista> [<libro>] (N filas)` with the true count, at most 20 rows and
+  `… y M filas más`, then immediately `compañeras [<libro>]:` with every `v_cobertura` row of
+  that libro; shares printed through `Cuota` as `top1 = euros_top1/euros = %`;
+  `AVISO_PRIORIDADES` between the composition header and its rows; four `NO_COMPUTABLES`
+  lines close the report. Exit 2 naming what is missing on a base without `0019`; never
+  applies a migration. `AGENTS.md` and `arquitectura.md` say fifteen entry points.
+- Tests: `tests/db/test_metricas.py` (C1–C3), `tests/db/test_metricas_esquema.py` (C4),
+  `tests/db/test_metricas_texto.py` (C6), `tests/db/test_vistas.py` (the seven added to the
+  pinned serving-view set), `tests/comandos/test_metricas.py` (C5 and the cap),
+  `tests/apoyo/test_puntos_de_entrada.py`; Gherkin (Task 3) in `tests/bdd/`.
+- Docs (Task 4, 2026-09-23): `postproceso/04-metricas.md`, `postproceso/IMPLEMENTATION-ORDER.md`
+  §P7, `estado-actual.md`, `AGENTS.md`, this section.
+
+### Measured facts (read-only `SELECT`s on 5433, 2026-09-23, January 2025 BDNS + one BOE day)
+
+- **Concentration per convocante**: 421 convocantes with money (0 rollup rows without one);
+  **126 of 421** have a single recipient (top-1 100%, HHI 10,000); **277 of 421** have
+  HHI > 2,500; median HHI **3,926**. The five largest by money:
+
+  | convocante_id | recipients | € | top-1 | top-3 | HHI |
+  |---:|---:|---:|---:|---:|---:|
+  | 122 | 1 | 81,191,992 | 100.0% | 100.0% | 10,000 |
+  | 240 | 235 | 55,864,197 | 3.7% | 10.1% | 103 |
+  | 133 | 8,894 | 47,928,329 | 27.0% | 27.1% | 733 |
+  | 135 | 59 | 40,848,393 | 21.7% | 53.5% | 1,200 |
+  | 234 | 274 | 31,225,204 | 3.5% | 8.4% | 130 |
+
+  One month is not a concentration finding: 122's single recipient is one month's one call.
+- **Funder dependency**: **26,501 of 27,374** recipients (96.8%) received from exactly one
+  convocante — a one-month floor, not a figure.
+- **Repeat pairs**: 28,263 distinct (convocante, recipient) pairs, **3,968** with more than
+  one grant, and **0** across months — by construction, one award month is loaded.
+- **Composition** (`ayuda_equivalente`): `tipo_entidad` empresa €355,613,728 ·
+  administracion €211,344,326 · sin_animo_lucro €130,720,870 · sin_clasificar €27,602,659 ·
+  otros €8,265,398 (joined rows only); `nivel1` ESTADO €294,316,746 · AUTONOMICA
+  €220,368,356 · LOCAL €215,233,494 · OTROS €3,810,739; `instrumento` SUBVENCIÓN
+  €694,230,815 · PRÉSTAMO €20,494,260 (`importe` €107,262,248) · GARANTÍA €18,497,709
+  (`importe` €174,437,708); contracts `dominio_politica` 10 → €2,157,000 · 16 → €124,243.67 ·
+  0 → €84,125 · 2 → €76,047.78 · 11 → €50,160 · 3 → €12.06.
+- **Day of month**, grant money: day 27 €101.3M (397 grants) · day 1 €79.0M (1,585) · day 22
+  €59.8M · day 20 €51.9M · day 29 €45.6M; day 31 holds 992 grants.
+- **Contracts**: 7 current contracts, 7 órganos, €2,491,588.51; cross-ledger overlap **0 of
+  7** awardee NIFs have an `entidad` row.
+
+### Decisions
+
+| # | decision | reversible? |
+|---|---|---|
+| DP7-1 | the `v_metrica_` prefix and the leading `libro` column are the contract the enforcement reads | no — freezes with `0019` |
+| DP7-2 | money is `ayuda_equivalente` / `importe_adjudicacion`, served as pairs; `hhi` on euros, ×10,000 | no |
+| DP7-3 | recipients keyed as `entidad` is (`nif:` / `idp:`) | no |
+| DP7-4 | plain views; materialisation is a later measurement | yes |
+| DP7-5 | a fifteenth entry point rather than flags on `cobertura` | yes |
+| DP7-6 | month-end is "last 1 and last 3 calendar days" | yes |
+
+### Mutations run, per task
+
+- **Task 1** — seven, all bit, each restored byte-identical: recipients keyed by NIF only
+  (the two `idp:` recipients merge, `beneficiarios` red); HHI on counts (3,333.33 ≠ 4,600);
+  `meses_distintos` counting rows instead of months; `importe` instead of
+  `ayuda_equivalente`; `LEFT JOIN` + `coalesce(…, 'sin_clasificar')` on the `tipo_entidad`
+  axis; `libro` dropped from one view (schema test); a `no atribuidos` column (text test).
+- **Task 2** — eight, all bit, each restored byte-identical: the companions block deleted;
+  companions printed before the rows; the caveat moved below the composition rows; `hhi`
+  printed with `%`; a `no computable:` line deleted; `_main` calling `aplicar`; `NUMEROS`
+  reverted (guard red); `AGENTS.md` reverted (guard red). The cap round: the cap set to 21,
+  and the header count taken from the printed rows — both red. The entry-point guard (C7)
+  was **observed failing** before the count went to fifteen.
+- **Task 3** — four, all bit: recipients without NIF collapsed to one `'idp:'` key in `0019`
+  → scenario 1 red; the companions loop removed from `metricas._informar` → scenario 2 red;
+  `AVISO_PRIORIDADES` moved below the composition rows → scenario 2 red; a
+  `count(*) FILTER (WHERE nif_beneficiario IS NULL)` added to `v_metrica_pares_repetidos` →
+  scenario 3 red only. The first attempt at that last mutation targeted `v_metrica_fin_de_mes`,
+  whose subquery has no `nif_beneficiario`, so the migration failed to apply and all three
+  scenarios went red for the wrong reason — a mutation that breaks the migration is not a
+  mutation of the criterion; it was redone.
+
+### What the execution found
+
+1. **Contracts with `nif_organo IS NULL` have no `v_cobertura` companion.** `comprador sin
+   fila en organo` counts only rows that have a NIF; the only measure of buyerless contracts
+   is `db/organos.py`'s "contratos con comprador" quota, which the reporter does not print.
+   A future `v_cobertura` row would close it.
+2. **The convocante views read only grants with a `convocante_id`**; the rest is `sin
+   convocante en la dimension`, a companion row.
+3. **Órgano HHI and `top1` have two totals**: HHI is over the money with a usable awardee
+   key, `top1` over all euros. The reporter says so in the header.
+4. **`convocante_principal` ties go to the lowest id.**
+5. **`v_metrica_solapamiento` keeps a contracts NIF with an `entidad` row and no current
+   grants** (0 grants), rather than dropping it.
+6. **"Every libro served has companions" passes trivially on empty views**, so the schema
+   test seeds first.
+7. **`v_metrica_composicion` serves both libros** and prints two companions blocks.
+8. **The reporter's companion lines drop the `libro/` prefix** `cobertura.py` prints, because
+   the block header already names the libro.
+9. **The row cap**: January 2025 would print ~27,000 dependency and ~28,000 pair lines; the
+   cap is 20 with the true count in the header and `… y N-20 filas más`, as `buscar` does.
+
+- Test suite after P7, offline, 2026-09-23: **2,549 passed, 11 deselected, 1 xfailed** in 7:05.
+
+### What is left
+
+- **Apply `0017`–`0019` on 5433** — the next writing command applies and freezes the three;
+  `metricas` applies nothing and exits 2 until then.
+- **The `nif_organo IS NULL` companion** — a `v_cobertura` row in a later migration.
+- **The award route** — gated on P4/P5.
+- **Materialisation** — when the backfill lands and the plain views are measured slow.
 
 ---
 

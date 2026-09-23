@@ -2,11 +2,46 @@
 
 What is computable from the agreed schema, and what was deliberately given up.
 
+> **Built 2026-09-23 (unit P7).** Migration `0019_metricas.sql` (unapplied on 5433) publishes
+> seven plain views, `comandos/metricas.py` prints them; design
+> [`../2026-09-23-unidad-p7-metricas-design.md`](../2026-09-23-unidad-p7-metricas-design.md),
+> `PROGRESS.md` §27. Every view is named `v_metrica_*` and its **first column is `libro`**
+> (`'concesiones'` or `'contratos'`, the value `v_cobertura.libro` carries):
+>
+> | view | grain | columns after `libro` |
+> |---|---|---|
+> | `v_metrica_concentracion_convocante` | one row per convocante with current grants | `convocante_id, concesiones, beneficiarios, euros, euros_top1, euros_top3, hhi` |
+> | `v_metrica_dependencia_beneficiario` | one row per recipient key | `clave, concesiones, convocantes, euros, euros_convocante_principal, convocante_principal` |
+> | `v_metrica_pares_repetidos` | one row per (convocante, recipient) | `convocante_id, clave, concesiones, meses_distintos, euros` |
+> | `v_metrica_composicion` | tall, one row per (eje, valor) | `eje ∈ {tipo_entidad, nivel1, instrumento, dominio_politica}, valor, filas, euros` |
+> | `v_metrica_fin_de_mes` | one row per award month | `mes, concesiones, euros, euros_ultimo_dia, euros_ultimos_3_dias` |
+> | `v_metrica_concentracion_organo` | one row per órgano with current contracts | `nif_organo, contratos, adjudicatarios, euros, euros_top1, hhi` (awardees without a usable key excluded from the count, their euros in `euros_sin_clave`) |
+> | `v_metrica_solapamiento` | one row per NIF in both ledgers | `nif, contratos, euros_contratos, concesiones, euros_concesiones` |
+>
+> The `libro` contract is enforced at three points: `tests/db/test_metricas_esquema.py`
+> enumerates `information_schema.views` by the prefix and requires `libro` first and a
+> `v_cobertura` row for every libro served; `comandos/metricas.py` prints
+> `compañeras [<libro>]:` with that libro's `v_cobertura` rows immediately after every
+> metric, from the same loop step; and a text test asserts `0019` defines no coverage
+> predicate of its own. **Shares are served as pairs** (`euros_top1`, `euros`), never as
+> percentages — the reporter divides and names the population. Money is
+> `ayuda_equivalente` for grants (never `importe`) and `importe_adjudicacion` for contracts.
+> The recipient key is the `entidad` key, `'nif:' || nif` or `'idp:' || id_persona`, so
+> no-NIF recipients count one per `idPersona`, never as one lump. `hhi` is Σ share² ×
+> 10,000 over **euros**, `numeric`, the one derived number because it has no pair form.
+
 ## Concentration — both ledgers
 
 - **Recipient concentration per body**: top-1 / top-3 share, HHI. Cruz Roja's largest single funder supplied EUR 7.95M of its EUR 33.4M in 2026 YTD
 - **Funder dependency per recipient**: share of an entity's money from one body
 - **Repeat pairs**: same body -> same recipient across periods
+
+*Note 2026-09-23 (P7): built. `v_metrica_concentracion_convocante` (grants, top-1/top-3 as
+pairs, HHI) and `v_metrica_concentracion_organo` (contracts, top-1 and HHI);
+`v_metrica_dependencia_beneficiario` (funder dependency, the principal convocante's euros
+against the recipient's); `v_metrica_pares_repetidos` with `meses_distintos`, the count of
+distinct award months per pair. January 2025: 126 of 421 convocantes have one recipient,
+26,501 of 27,374 recipients one funder, and 0 pairs span months by construction.*
 
 ## Timing — BDNS only
 
@@ -18,6 +53,8 @@ What is computable from the agreed schema, and what was deliberately given up.
   `v_retraso_publicacion`, migration `0017` (P2, `PROGRESS.md` §25). Slicing it per body
   against the LGS deadline is still P7's, and no spec in this repository cites the
   statutory number of days.*
+  *Note 2026-09-23 (P7): `retraso_publicacion` is P2's view, `v_retraso_publicacion`; P7
+  added no timing metric over it.*
 - **Month-end and year-end concentration**. 2025-12-01 carries 2,147,632 awards (verified
   2026-09-12) — **and it is the second largest day of 2025, not the largest**: 2025-11-03
   is **2,199,126** (measured 2026-09-13, proved by bounding over the twelve month totals;
@@ -42,6 +79,10 @@ What is computable from the agreed schema, and what was deliberately given up.
   > falls with offset depth. The weaker form of the same false premise ("roughly half")
   > is what put the 3-4M L1 estimate in `../ingestion/08-measurements.md` too high.
 
+  *Note 2026-09-23 (P7): month-end concentration is built as `v_metrica_fin_de_mes` — per
+  award month, the euros of the last 1 and last 3 calendar days against the month's euros
+  (DP7-6), never a claim about why.*
+
 ## Composition
 
 - Money by `tipo_entidad` — empresa / sin_animo_lucro / administracion / otros
@@ -49,9 +90,18 @@ What is computable from the agreed schema, and what was deliberately given up.
 - Money by `nivel1` — ESTATAL / AUTONOMICA / LOCAL
 - Money by `instrumento`, using `ayuda_equivalente`
 
+*Note 2026-09-23 (P7): built as `v_metrica_composicion` for `tipo_entidad` (only grants whose
+NIF has an `entidad` row — the rest is `beneficiario sin fila en entidad` in `v_cobertura`),
+`nivel1`, `instrumento` (`ayuda_equivalente`) and `dominio_politica` (contracts,
+`importe_adjudicacion`). **Money by `finalidad` is not computable**: `concesion` has no such
+column (S8 §4.2); the reporter prints it as a `no computable:` line, never as zero.*
+
 ## Award route — grants
 
 Direct-award share by level. **Gated on [03](03-clasificacion.md)** — no labelled set, no publication.
+
+*Note 2026-09-23 (P7): still gated on P4/P5; not built, and named by a `no computable:` line
+in `comandos/metricas.py`.*
 
 ## Contracts — BOE
 
@@ -59,9 +109,19 @@ Direct-award share by level. **Gated on [03](03-clasificacion.md)** — no label
 - **Deserted-lot rate per body** — `BOE-B-2026-24087` announced 22 lots and awarded 13. Procurement that failed to attract a bidder
 - **Cross-ledger entity overlap** — 10% of sampled awardees also received grants. Eurostar Mediagroup S.L. holds a state contract and EUR 632k in grants
 
+*Note 2026-09-23 (P7): procedure mix and deserted lots are **not computable** from
+`contrato`, which stores neither the procedure nor unawarded lots (S8 §4.2); both are
+`no computable:` lines. Cross-ledger overlap is built as `v_metrica_solapamiento`, one row
+per NIF in both ledgers with `euros_contratos` and `euros_concesiones` as two columns,
+**never summed**. January 2025 plus one BOE day: **0 of 7** awardee NIFs overlap.*
+
 ## Data quality, published as first-class numbers
 
 Quarantine rate · unattributed share · `sin_clasificar` share · `sin_determinar` share · soft-flag rate (`ayuda_equivalente > importe`) · per-day discard counts · reconciliation delta against `grandesbeneficiarios`.
+
+*Note 2026-09-23 (P7): the companions come from `v_cobertura` and no other query — no
+`v_metrica_*` view defines a coverage figure (text test) — and `comandos/metricas.py` prints
+that libro's `v_cobertura` rows after every metric.*
 
 **The reconciliation delta is a delta on `ayuda_equivalente`, and it is never publishable
 without its coverage.** Measured 2026-09-13 (`../ingestion/06-validation.md`
@@ -87,3 +147,12 @@ These were the strongest findings in the contracts corpus and BDNS cannot supply
 Sampling 2026-09-01..11 by amount: cultura 736 grants / EUR 33.7M · servicios sociales 820 / EUR 12.8M · educación 238 / EUR 9.0M · **sanidad 25 / EUR 672k · defensa 0**.
 
 Health and defence barely appear because they are funded through budgets and contracts, not subsidies. Any "government priorities" figure drawn from grants alone is systematically wrong in a known direction, and must say so where it is displayed.
+
+*Note 2026-09-23 (P7): this caveat is now the constant `AVISO_PRIORIDADES` in
+`comandos/metricas.py`, printed between the header of `v_metrica_composicion` and its rows
+(a test asserts it precedes them):*
+
+> AVISO: contar registros no es contar euros, y una subvención no es gasto.
+> Sanidad y defensa se financian por presupuesto y por contratos, no por
+> subvenciones: un gráfico de prioridades hecho sólo con subvenciones se
+> equivoca en una dirección conocida, y tiene que decirlo donde se muestre.

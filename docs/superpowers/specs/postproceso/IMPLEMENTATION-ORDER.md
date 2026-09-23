@@ -107,12 +107,20 @@ Spec: [03](03-clasificacion.md)
 Evaluated on the same labels. Skipped entirely if the regex suffices.
 Spec: [03](03-clasificacion.md)
 
-### P7. Metric views
+### P7. Metric views — **built 2026-09-23**
 Concentration, timing, composition, contracts, data-quality. Every metric view exposes its own coverage numbers.
 **Done when:** no metric can be rendered without joining `v_cobertura` for its `libro` —
 every metric's quarantine, unattributed and unclassified companions come from **that view and
 no other query**.
 Spec: [04](04-metricas.md)
+
+**Status 2026-09-23 — met, structurally.** Migration `0019` (unapplied on 5433) and
+`comandos/metricas.py`; `PROGRESS.md` §27. The enforcement is not a convention: every metric
+view carries the `v_metrica_` prefix and a leading `libro` column; a schema test enumerates
+the prefix and requires `libro` first and `v_cobertura` companions for every libro served; a
+text test asserts `0019` contains no coverage predicate; and the reporter prints
+`compañeras [libro]:` with `v_cobertura`'s rows after every metric, from the same loop step.
+**P7 defined no coverage figure** (the text test).
 
 > *This said "no metric can be rendered without its quarantine / unattributed / unclassified
 > companions" until 2026-09-22, when storage §S8 built the companions
@@ -133,6 +141,9 @@ Spec: [04](04-metricas.md)
 > `beneficiario sin fila en entidad` — by `CREATE OR REPLACE VIEW`, `0014` untouched. That
 > is the "later migration" route above. P7 may compute a ratio from these pairs and still
 > may not define a fourth.*
+>
+> *2026-09-23, P7 built: it computes ratios from those pairs in the reporter and defines no
+> fourth — `0019` adds no `v_cobertura` row and no coverage predicate.*
 
 ---
 
