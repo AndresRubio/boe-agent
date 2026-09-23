@@ -64,7 +64,7 @@ AS $$
   WITH coincidentes AS (
     SELECT c.documento_id, c.lote, c.adjudicatario_raw, c.nif_adjudicatario,
            (c.nif_adjudicatario IS NOT NULL
-            AND position('*' IN c.nif_adjudicatario) = 0) AS completo
+            AND c.nif_adjudicatario NOT LIKE '%*%') AS completo
     FROM contrato c
     WHERE c.valid_to IS NULL
       AND to_tsvector('spanish', normalizar_busqueda(c.adjudicatario_raw))

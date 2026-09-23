@@ -182,6 +182,57 @@ def cuerpo_de_vista(sql: str, vista: str) -> str:
     return resto if fin == -1 else resto[:fin]
 
 
+_MARCA_DE_FUNCION = r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+{}\b"
+
+
+def ultima_que_define_funcion(funcion: str) -> Path:
+    """La migración de mayor número que declara la función `funcion`.
+
+    Mismo trato que `ultima_que_define_vista`, y por el mismo motivo: se
+    busca por el nombre de la función y no por el del fichero, y su
+    desaparición del esquema es un rojo, no un motivo para saltarse el
+    test. P3b (2026-09-24), junto con `cuerpo_de_funcion`: la primera
+    función que mira la máscara para clasificar una fila en vez de
+    rechazarla (CHECK) o marcarla (vista)."""
+    marca = re.compile(_MARCA_DE_FUNCION.format(re.escape(funcion)), re.IGNORECASE)
+    definidas = [
+        sql
+        for sql in sorted((RAIZ / "migraciones").glob("*.sql"))
+        if marca.search(sin_comentarios(sql.read_text(encoding="utf-8")))
+    ]
+    assert definidas, (
+        f"ninguna migración de migraciones/ declara la función {funcion!r}. Esta "
+        f"atadura existe para comparar su cuerpo contra la constante de "
+        f"Python que dice espejar, así que su desaparición es un fallo y no "
+        f"un motivo para saltarse el test"
+    )
+    return definidas[-1]
+
+
+def cuerpo_de_funcion(sql: str, funcion: str) -> str:
+    """El SQL DENTRO del `$$ ... $$` de la función `funcion`, sin
+    comentarios.
+
+    Se corta en el `$$` que CIERRA el cuerpo y no en el primer `;`, a
+    diferencia de `cuerpo_de_vista`: el cuerpo de una función puede llevar
+    varios `;` propios (cada sentencia de un `WITH`, cada `SELECT`) antes
+    de terminar. Lanza `AssertionError` si la función no está, o si abre
+    su cuerpo con `$$` y no lo cierra nunca: un test que la busca y no la
+    encuentra tiene que ponerse rojo, no pasar."""
+    limpio = sin_comentarios(sql)
+    marca = re.search(_MARCA_DE_FUNCION.format(re.escape(funcion)), limpio, re.IGNORECASE)
+    assert marca is not None, (
+        f"no hay ninguna función {funcion!r} en el SQL (fuera de comentarios): la "
+        f"guarda que este test vigila no existe, o se ha renombrado"
+    )
+    resto = limpio[marca.end() :]
+    apertura = resto.find("$$")
+    assert apertura != -1, f"la función {funcion!r} no abre su cuerpo con `$$`"
+    cierre = resto.find("$$", apertura + 2)
+    assert cierre != -1, f"el `$$` que abre el cuerpo de {funcion!r} no se cierra nunca"
+    return resto[apertura + 2 : cierre]
+
+
 def literales_de_constraint(sql: str, nombre: str) -> list[str]:
     """Las cadenas entre comillas simples del cuerpo de esa restricción,
     en orden de aparición."""
@@ -270,13 +321,30 @@ def constraints_que_mencionan(sql: str, caracter: str) -> set[str]:
     La región de una vista acaba en su `;`: lo que venga detrás vuelve al
     centinela, para que la marca nueva no absorba una guarda en línea.
 
+    **Y una función también, desde `0024` (P3b, 2026-09-24).**
+    `CREATE FUNCTION <nombre>` y `CREATE OR REPLACE FUNCTION <nombre>`
+    cuentan igual que una vista: el cuerpo de una función puede MIRAR la
+    máscara para clasificar una fila (ni rechazarla ni marcarla -- sólo
+    decidir qué forma devolver, como `buscar_adjudicatarios` con
+    `nif_adjudicatario NOT LIKE '%*%'`) sin ser una CHECK ni una vista, y
+    antes de esta marca ese `'%*%'` cae en la región anterior a la primera
+    `CONSTRAINT`/`VIEW` y sale `SIN_NOMBRE` aunque la función tenga
+    nombre. La diferencia con una vista es dónde acaba la región: el
+    cuerpo de una función va entre `$$ ... $$` y por dentro puede llevar
+    sus propios `;` -- cada sentencia de un `WITH`, cada `SELECT` --, así
+    que cortar en el primer `;` cortaría a mitad de cuerpo. La región de
+    una función acaba en el `$$` que CIERRA su cuerpo seguido de `;`; lo
+    que venga detrás vuelve al centinela, igual que con una vista.
+
     Los comentarios se quitan antes, así que la cabecera de la migración
     -- que cita `'%*%'` varias veces y está toda por delante de la primera
     `CONSTRAINT` -- no produce un falso rojo permanente."""
     limpio = sin_comentarios(sql)
     marcas = list(
         re.finditer(
-            r"CONSTRAINT\s+(\w+)|CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+(\w+)",
+            r"CONSTRAINT\s+(\w+)"
+            r"|CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+(\w+)"
+            r"|CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(\w+)",
             limpio,
             re.IGNORECASE,
         )
@@ -303,8 +371,19 @@ def constraints_que_mencionan(sql: str, caracter: str) -> set[str]:
                 region, sobrante = region[: corte + 1], region[corte + 1 :]
                 if _menciona(sobrante):
                     encontradas.add(SIN_NOMBRE)
+        elif coincidencia.group(3) is not None:
+            # Una función termina en el `$$` que CIERRA su cuerpo seguido
+            # de `;`, no en el primer `;` a secas: el cuerpo mismo puede
+            # llevar varios.
+            corte = region.find("$$;")
+            if corte != -1:
+                region, sobrante = region[: corte + 3], region[corte + 3 :]
+                if _menciona(sobrante):
+                    encontradas.add(SIN_NOMBRE)
         if _menciona(region):
-            encontradas.add(coincidencia.group(1) or coincidencia.group(2))
+            encontradas.add(
+                coincidencia.group(1) or coincidencia.group(2) or coincidencia.group(3)
+            )
     return encontradas
 
 

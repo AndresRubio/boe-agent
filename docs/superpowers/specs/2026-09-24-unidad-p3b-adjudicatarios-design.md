@@ -82,8 +82,8 @@ was built on, so the planner can use `contrato_busqueda_idx`.
 
 Two kinds of row:
 
-- **A full NIF** (`nif_adjudicatario IS NOT NULL AND position('*' in nif_adjudicatario) =
-  0`): one row per `upper(nif_adjudicatario)`. `clave = 'nif:' || upper(...)`, `nif` the
+- **A full NIF** (`nif_adjudicatario IS NOT NULL AND nif_adjudicatario NOT LIKE '%*%'`): one
+  row per `upper(nif_adjudicatario)`. `clave = 'nif:' || upper(...)`, `nif` the
   uppercased NIF, `grafias_coincidentes` the distinct matching `adjudicatario_raw`,
   `adjudicaciones` the matching current rows, `con_ficha = true`, `documento_id` and `lote`
   NULL. `nombre` is the grouping's most frequent **matching** spelling, ties to

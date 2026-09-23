@@ -36,8 +36,10 @@ from tests.apoyo.migracion_texto import (
     SIN_NOMBRE,
     constraints_que_mencionan,
     cuerpo_de_constraint,
+    cuerpo_de_funcion,
     cuerpo_de_vista,
     ultima_que_define,
+    ultima_que_define_funcion,
     ultima_que_define_vista,
 )
 
@@ -129,6 +131,16 @@ _CONSTRAINTS_DE_MASCARA = (
 #: impedir.
 _VISTAS_DE_MASCARA = (("0014_vistas.sql", "v_adjudicacion"),)
 
+#: Las funciones del esquema que MIRAN la máscara para clasificar una
+#: fila -- ni la rechazan (una CHECK) ni la marcan (una vista): deciden
+#: qué forma devolver. `buscar_adjudicatarios` (P3b, `0024`, 2026-09-24)
+#: es la primera: un `nif_adjudicatario` que casa `NOT LIKE '%*%'` es un
+#: NIF completo, uno que no casa es una máscara, y las dos clases de fila
+#: salen con una forma distinta (§2.1 del diseño de la unidad). El patrón
+#: sigue siendo el mismo `MASCARA` que rechaza una CHECK y marca una
+#: vista -- es la tercera polaridad de la misma regla, no una nueva.
+_FUNCIONES_DE_MASCARA = (("0024_buscar_adjudicatarios.sql", "buscar_adjudicatarios"),)
+
 
 def _patron_not_like(sql: str, constraint: str) -> str:
     """El patrón literal de la primera `NOT LIKE '...'` del cuerpo de esa
@@ -217,6 +229,28 @@ class TestElPatronDeLaMigracionNoSeMueveSinElCodigo:
             f"la constante del código ya no coinciden"
         )
 
+    @pytest.mark.parametrize("fichero,funcion", _FUNCIONES_DE_MASCARA)
+    def test_la_funcion_mira_con_el_mismo_patron_que_la_constante(self, fichero, funcion):
+        """La tercera polaridad: una función no rechaza (CHECK) ni marca
+        (vista) -- clasifica, para decidir qué forma de fila devolver. El
+        patrón tampoco puede cambiar aquí: estrechar `'%*%'` a `'*%'` en
+        `buscar_adjudicatarios` -- el hueco exacto del Critical original --
+        volvería a dejar pasar como "NIF completo" un NIF con un `*` que no
+        esté al principio."""
+        camino = ultima_que_define_funcion(funcion)
+        cuerpo = cuerpo_de_funcion(camino.read_text(encoding="utf-8"), funcion)
+        coincidencia = re.search(r"(?:NOT\s+)?LIKE\s*'([^']*)'", cuerpo)
+        assert coincidencia is not None, (
+            f"la función {funcion!r} ({fichero}) no lleva ningún `LIKE`: el "
+            f"espejo de la máscara no puede comprobarse contra ella"
+        )
+        patron = coincidencia.group(1)
+        assert patron == f"%{MASCARA}%", (
+            f"{funcion} ({fichero}) dice LIKE '{patron}', pero MASCARA en "
+            f"boe_agent.dominio.mascara es {MASCARA!r}: el patrón de la función "
+            f"y la constante del código ya no coinciden"
+        )
+
     def test_ninguna_check_de_mascara_del_esquema_se_queda_fuera_de_la_lista(self):
         """La red que hace que la lista de arriba no envejezca sola: barre
         **todas** las migraciones buscando `NOT LIKE '%*%'` y comprueba que
@@ -227,9 +261,11 @@ class TestElPatronDeLaMigracionNoSeMueveSinElCodigo:
         red sin que nada se pusiera rojo. Es el defecto de completitud
         que `tests/db/test_concesiones_versionadas_esquema.py` tuvo que arreglar tres veces,
         aplicado al texto de las migraciones en vez de al catálogo."""
-        declaradas = {c for _, c in _CONSTRAINTS_DE_MASCARA} | {
-            v for _, v in _VISTAS_DE_MASCARA
-        }
+        declaradas = (
+            {c for _, c in _CONSTRAINTS_DE_MASCARA}
+            | {v for _, v in _VISTAS_DE_MASCARA}
+            | {f for _, f in _FUNCIONES_DE_MASCARA}
+        )
         encontradas = set()
         for sql in sorted((RAIZ / "migraciones").glob("*.sql")):
             encontradas |= constraints_que_mencionan(
@@ -349,6 +385,51 @@ class TestElBarridoNoTienePuntoCiego:
             "SELECT nif, (nif LIKE '%*%') AS sin_clave FROM t;"
         )
         assert constraints_que_mencionan(sql, MASCARA) == {"v_algo"}
+
+    def test_el_cuerpo_de_una_funcion_sale_con_el_nombre_de_la_funcion(self):
+        """Una función puede MIRAR la máscara para clasificar una fila,
+        igual que una vista puede MARCARLA -- y antes de esta marca
+        (P3b, 2026-09-24) ese `'%*%'` caía en la región anterior a la
+        primera `CONSTRAINT`/`VIEW` y salía `SIN_NOMBRE` aunque la función
+        tuviera nombre. Ahora `CREATE FUNCTION <nombre>` es una marca
+        más."""
+        sql = (
+            "CREATE FUNCTION f(nif text) RETURNS boolean\n"
+            "LANGUAGE sql STABLE\n"
+            "AS $$\n"
+            "  SELECT nif NOT LIKE '%*%'\n"
+            "$$;"
+        )
+        assert constraints_que_mencionan(sql, MASCARA) == {"f"}
+
+    def test_create_or_replace_function_tambien_es_una_marca(self):
+        sql = (
+            "CREATE OR REPLACE FUNCTION f(nif text) RETURNS boolean\n"
+            "LANGUAGE sql STABLE\n"
+            "AS $$\n"
+            "  SELECT nif NOT LIKE '%*%'\n"
+            "$$;"
+        )
+        assert constraints_que_mencionan(sql, MASCARA) == {"f"}
+
+    def test_una_guarda_DETRAS_del_cierre_de_una_funcion_sigue_siendo_sin_nombre(self):
+        """El mismo riesgo que con una vista, con su propia forma de
+        cierre: el cuerpo de una función acaba en el `$$` que lo cierra
+        SEGUIDO de `;`, no en el primer `;` a secas -- el cuerpo mismo
+        puede llevar varios. Una guarda en línea escrita justo después de
+        ese cierre no es de la función, y tiene que seguir saliendo con el
+        centinela."""
+        sql = (
+            "CREATE FUNCTION f(nif text) RETURNS boolean\n"
+            "LANGUAGE sql STABLE\n"
+            "AS $$\n"
+            "  SELECT nif NOT LIKE '%*%'\n"
+            "$$;\n"
+            "CREATE TABLE u (\n"
+            "  nombre text NOT NULL CHECK (nombre NOT LIKE '*%')\n"
+            ");"
+        )
+        assert constraints_que_mencionan(sql, MASCARA) == {"f", SIN_NOMBRE}
 
     def test_una_check_en_linea_sigue_siendo_sin_nombre_habiendo_vistas(self):
         """La marca nueva no puede tapar la vieja: una guarda en línea
