@@ -45,15 +45,19 @@ class TestSoloReCreaLasDos:
         # La lista de palabras clave no cubre una sentencia que no las usa:
         # `COMMENT ON VIEW ...;`, `GRANT SELECT ON ... TO public;` o
         # `SET search_path = public;` no llevan ninguna de las prohibidas y
-        # dejaban este test en verde. `0025` no tiene ningún `;` dentro de
-        # una cadena literal (las dos únicas, `'contratos'`, no llevan
-        # ninguno), así que contar los `;` del SQL sin comentarios es
-        # seguro y ata lo que la lista de palabras no puede: exactamente
-        # dos sentencias, ni una más aunque no lleve una palabra prohibida.
+        # dejaban este test en verde. Contar los `;` tampoco basta: psycopg
+        # ejecuta la cadena entera y no exige un `;` final, así que añadir
+        # una tercera sentencia SIN `;` de cierre deja el recuento de `;`
+        # en 2 y el test en verde. `0025` no tiene ningún `;` dentro de una
+        # cadena literal (las dos únicas, `'contratos'`, no llevan
+        # ninguno), así que partir por `;` y contar los trozos no vacíos es
+        # seguro y ata lo que ni la lista de palabras ni el recuento de
+        # `;` pueden: exactamente dos sentencias, ni una más aunque la
+        # tercera no lleve `;` final ni una palabra prohibida.
         sql = _sql()
         assert len(re.findall(r"\bCREATE\s+OR\s+REPLACE\s+VIEW\b", sql, re.IGNORECASE)) == 2
         assert len(re.findall(r"\bCREATE\b", sql, re.IGNORECASE)) == 2
-        assert sql.count(";") == 2
+        assert len([s for s in sql.split(";") if s.strip()]) == 2
         for palabra in ("TABLE", "FUNCTION", "INSERT", "UPDATE", "DELETE", "DROP",
                         "ALTER", "TRUNCATE"):
             assert not re.search(rf"\b{palabra}\b", sql, re.IGNORECASE), palabra

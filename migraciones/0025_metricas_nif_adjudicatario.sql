@@ -18,7 +18,10 @@
 -- `v_metrica_solapamiento` (líneas 247-259, `SELECT nif_adjudicatario AS
 -- nif`, `GROUP BY nif_adjudicatario`, `JOIN entidad AS e ON e.nif = k.nif`).
 -- En 5433, lectura sólo (2026-09-24): 0 de los 7 `contrato` vigentes trae
--- un NIF en minúsculas, y la fixture del BOE (30 contratos) tampoco trae
+-- un NIF en minúsculas (el 7 es la cifra medida en solo lectura en 5433 el
+-- 2026-09-24 por el controlador, registrada en
+-- `docs/superpowers/specs/2026-09-24-unidad-p3b-adjudicatarios-design.md`
+-- §1.3), y la fixture del BOE (30 contratos) tampoco trae
 -- ninguno. El defecto es latente: hoy ninguna cifra servida está mal, y se
 -- vería en cuanto el BOE publicara un NIF en minúsculas -- un adjudicatario
 -- se contaría dos veces en la concentración por órgano, y desaparecería en

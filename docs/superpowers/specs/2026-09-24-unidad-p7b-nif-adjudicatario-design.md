@@ -27,7 +27,9 @@ together with `0023` and `0024`. Applying it is the owner's call.
   and `v_metrica_solapamiento` at lines 247-259 (`SELECT nif_adjudicatario AS nif`,
   `GROUP BY nif_adjudicatario`, `JOIN entidad AS e ON e.nif = k.nif`). No other view, and no
   module under `src/`, reads it without `upper()`: `db/ficha.py` and `0024` both use it.
-- 5433 today holds 7 current `contrato` rows, 0 of them with a lowercase NIF. The BOE fixture
+- 5433 today holds 7 current `contrato` rows, 0 of them with a lowercase NIF (the 7 is the
+  count measured read-only on 5433 on 2026-09-24 by the controller, recorded in
+  `2026-09-24-unidad-p3b-adjudicatarios-design.md` §1.3). The BOE fixture
   (30 contracts) holds 0 too. **No figure served today is wrong**: the defect is latent, and
   it would show as soon as the source published a NIF in lowercase.
 - What a lowercase NIF would do:
@@ -84,8 +86,9 @@ Existing P7 tests (`tests/db/test_metricas*.py`, `tests/comandos/test_metricas.p
 
 ## 6. What this design cannot prove
 
-- That any real NIF will ever arrive in lowercase. 0 of 37 measured contracts did. The
-  criterion is proven on seeded rows.
+- That any real NIF will ever arrive in lowercase. 0 of 37 measured contracts did (37 = 7 on
+  5433, `2026-09-24-unidad-p3b-adjudicatarios-design.md` §1.3, + 30 in the BOE fixture, §1
+  above). The criterion is proven on seeded rows.
 - That `upper()` is the whole normalisation. A NIF with spaces or a hyphen (no format CHECK
   exists on `nif_adjudicatario`) would still split. That is the same limit P3b and F1
   already have, and it is measurable only after the backfill.
