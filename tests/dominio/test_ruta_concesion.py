@@ -22,6 +22,7 @@ from boe_agent.dominio.ruta_concesion import (
     Par,
     balance,
     cargar_etiquetas,
+    cargar_prueba,
     conjunto_evaluable,
 )
 
@@ -97,6 +98,26 @@ class TestElCargador:
         ruta = _csv(tmp_path, ["7,ESTADO,A,,,,"])
         assert cargar_etiquetas(ruta=ruta) is cargar_etiquetas(ruta=ruta)
         assert isinstance(cargar_etiquetas(ruta=ruta), tuple)
+
+
+class TestCargarPrueba:
+    def test_valida_igual_que_el_de_desarrollo(self, tmp_path):
+        ruta = _csv(tmp_path, ["1,ESTADO,Ayudas 1,convenio,owner,2026-09-24,"])
+        assert cargar_prueba(ruta=ruta)[0].ruta_concesion == "convenio"
+
+    def test_el_error_nombra_el_fichero_de_prueba(self, tmp_path, monkeypatch):
+        from boe_agent.dominio import ruta_concesion as rc
+
+        monkeypatch.setattr(rc, "_leer", lambda ruta, nombre: "id_convocatoria,nivel1,convocatoria,ruta_concesion,etiquetador,fecha_etiqueta,nota\nx,ESTADO,A,,,,\n")
+        rc.cargar_prueba.cache_clear()
+        with pytest.raises(ValueError, match="ruta_concesion_prueba.csv"):
+            rc.cargar_prueba()
+        rc.cargar_prueba.cache_clear()
+
+    def test_el_de_desarrollo_sigue_nombrando_el_suyo(self, tmp_path):
+        ruta = _csv(tmp_path, ["x,ESTADO,A,,,,"])
+        with pytest.raises(ValueError, match="ruta_concesion_etiquetas.csv"):
+            cargar_etiquetas(ruta=ruta)
 
 
 class TestBalance:
@@ -195,3 +216,10 @@ class TestElFicheroEmpaquetado:
             assert clase_de_regla[regla] == e.ruta_concesion, e.id_convocatoria
             assert confianza in {"alta", "media", "baja"}, e.id_convocatoria
             assert motivo.strip(), e.id_convocatoria
+
+    def test_la_prueba_empaquetada_existe_y_aun_no_esta_etiquetada(self):
+        from boe_agent.dominio.ruta_concesion import cargar_prueba
+
+        etiquetas = cargar_prueba()
+        assert len(etiquetas) == 174
+        assert all(e.ruta_concesion is None for e in etiquetas)

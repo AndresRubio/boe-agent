@@ -899,3 +899,43 @@ def test_ningun_titulo_de_la_muestra_p4_nombra_a_una_persona_sin_revisar():
     # Control positivo: el patrón sí marca algo en la muestra real.
     assert marcados, "el patrón no marca nada: o la muestra cambió o el patrón se rompió"
     assert marcados == HONORIFICOS_REVISADOS, marcados - HONORIFICOS_REVISADOS
+
+
+# ---------------------------------------------------------------------------
+# P5: el conjunto de prueba, sorteado y sin etiquetar (`datos/`)
+# ---------------------------------------------------------------------------
+
+RUTA_PRUEBA = FIXTURES.parents[1] / "src" / "boe_agent" / "datos" / "ruta_concesion_prueba.csv"
+
+#: Títulos del conjunto de prueba que el patrón de honorífico marca, revisados el
+#: 2026-09-25 (P5, tarea 1): ninguno -- el sorteo no imprimió ninguna línea
+#: `honorífico:` en ninguna de las dos ejecuciones.
+HONORIFICOS_REVISADOS_PRUEBA: set[int] = set()
+
+
+def test_la_prueba_p5_tiene_las_cuotas_del_diseno():
+    from boe_agent.dominio.ruta_concesion import balance, cargar_prueba
+
+    etiquetas = cargar_prueba(ruta=RUTA_PRUEBA)
+    assert len(etiquetas) == 174
+    assert {n: p.denominador for n, p in balance(etiquetas).items()} == {
+        "ESTADO": 54, "AUTONOMICA": 60, "LOCAL": 60, "OTROS": 0
+    }
+
+
+def test_la_prueba_p5_no_comparte_ninguna_convocatoria_con_desarrollo():
+    from boe_agent.dominio.ruta_concesion import cargar_etiquetas, cargar_prueba
+
+    desarrollo = {e.id_convocatoria for e in cargar_etiquetas(ruta=RUTA_ETIQUETAS)}
+    prueba = {e.id_convocatoria for e in cargar_prueba(ruta=RUTA_PRUEBA)}
+    assert len(desarrollo) == 200 and len(prueba) == 174
+    assert not desarrollo & prueba
+
+
+def test_ningun_titulo_de_la_prueba_p5_nombra_a_una_persona_sin_revisar():
+    from boe_agent.dominio.ruta_concesion import cargar_prueba
+    from tests.fixtures.muestrear_ruta_concesion import senalar_honorificos
+
+    filas = [(e.id_convocatoria, e.nivel1, e.convocatoria) for e in cargar_prueba(ruta=RUTA_PRUEBA)]
+    marcados = {f[0] for f in senalar_honorificos(filas)}
+    assert marcados == HONORIFICOS_REVISADOS_PRUEBA, marcados ^ HONORIFICOS_REVISADOS_PRUEBA

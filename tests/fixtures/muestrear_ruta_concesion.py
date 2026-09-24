@@ -15,6 +15,14 @@ Sólo lee: la transacción se deshace siempre. Imprime la cuenta por estrato
 en stdout y, en stderr, los títulos con tratamiento honorífico (`D.`,
 `DOÑA`...), que pueden nombrar a una persona y hay que mirar antes de
 comitear el fichero.
+
+Con `--prueba` sortea en su lugar el conjunto de prueba de P5: el mismo
+sorteo, con la semilla y las cuotas de P5, excluyendo las 200
+convocatorias ya etiquetadas como desarrollo.
+
+```
+BOE_AGENT_DSN=... uv run python tests/fixtures/muestrear_ruta_concesion.py --prueba [ruta.csv]
+```
 """
 
 from __future__ import annotations
@@ -45,11 +53,18 @@ HONORIFICO = re.compile(r"(?<![\w.])(D\.|D[ñn]a\.?|Don|Do[ñn]a)\s", re.IGNOREC
 RAIZ = Path(__file__).resolve().parents[2]
 RUTA_POR_DEFECTO = RAIZ / "src" / "boe_agent" / "datos" / "ruta_concesion_etiquetas.csv"
 
+SEMILLA_PRUEBA = "p5-prueba-2026-09-24"
+#: P5 (DP5-1): todo ESTADO que queda en enero tras las 200 de desarrollo (54),
+#: 60 AUTONOMICA, 60 LOCAL; OTROS no tiene ninguna libre.
+CUOTAS_PRUEBA = {"ESTADO": 54, "AUTONOMICA": 60, "LOCAL": 60, "OTROS": 0}
+RUTA_PRUEBA = RAIZ / "src" / "boe_agent" / "datos" / "ruta_concesion_prueba.csv"
+
 _CONSULTA = """
 WITH convocatorias AS (
     SELECT DISTINCT id_convocatoria, nivel1, convocatoria
     FROM concesion
     WHERE valid_to IS NULL AND nivel1 = ANY(%(estratos)s)
+      AND NOT (id_convocatoria = ANY(%(excluir)s::bigint[]))
 ), ordenadas AS (
     SELECT id_convocatoria, nivel1, convocatoria,
            md5(id_convocatoria::text || ':' || %(semilla)s) AS huella,
@@ -67,7 +82,8 @@ ORDER BY array_position(%(estratos)s, nivel1), huella, id_convocatoria
 
 
 def muestrear(
-    conn, *, semilla: str = SEMILLA, cuotas: dict[str, int] = CUOTAS
+    conn, *, semilla: str = SEMILLA, cuotas: dict[str, int] = CUOTAS,
+    excluir: tuple[int, ...] = (),
 ) -> list[tuple[int, str, str]]:
     """Sortea, por estrato `nivel1`, `cuotas[nivel1]` convocatorias vigentes
     (`valid_to IS NULL`) ordenadas por `md5(id || ':' || semilla)`.
@@ -76,12 +92,16 @@ def muestrear(
     `cuotas` y, dentro de cada estrato, por la huella. Un estrato con menos
     convocatorias que su cuota devuelve las que tiene (en enero, OTROS
     tiene exactamente 20). La semilla va como parámetro, nunca interpolada.
+
+    `excluir`: ids que no pueden salir (P5: las 200 de desarrollo). Vacío
+    por defecto: el sorteo de P4 no cambia.
     """
     estratos = list(cuotas)
     with conn.cursor() as cur:
         cur.execute(
             _CONSULTA,
-            {"estratos": estratos, "semilla": semilla, "cuotas": json.dumps(cuotas)},
+            {"estratos": estratos, "semilla": semilla, "cuotas": json.dumps(cuotas),
+             "excluir": list(excluir)},
         )
         return [tuple(f) for f in cur.fetchall()]
 
@@ -106,16 +126,21 @@ def escribir_csv(filas, ruta: Path) -> None:
 
 def main(argv: list[str]) -> int:
     from boe_agent.db.conexion import conectar
+    from boe_agent.dominio.ruta_concesion import cargar_etiquetas
 
-    ruta = Path(argv[1]) if len(argv) > 1 else RUTA_POR_DEFECTO
+    argumentos = [a for a in argv[1:] if a != "--prueba"]
+    prueba = "--prueba" in argv[1:]
+    semilla, cuotas = (SEMILLA_PRUEBA, CUOTAS_PRUEBA) if prueba else (SEMILLA, CUOTAS)
+    excluir = tuple(e.id_convocatoria for e in cargar_etiquetas()) if prueba else ()
+    ruta = Path(argumentos[0]) if argumentos else (RUTA_PRUEBA if prueba else RUTA_POR_DEFECTO)
     conn = conectar()
     try:
-        filas = muestrear(conn)
+        filas = muestrear(conn, semilla=semilla, cuotas=cuotas, excluir=excluir)
     finally:
         conn.rollback()
         conn.close()
     escribir_csv(filas, ruta)
-    for estrato in CUOTAS:
+    for estrato in cuotas:
         print(f"{estrato}: {sum(1 for f in filas if f[1] == estrato)}")
     print(f"total: {len(filas)} -> {ruta}")
     for fila in senalar_honorificos(filas):

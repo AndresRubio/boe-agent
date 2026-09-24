@@ -48,6 +48,7 @@ MINIMO_POR_ESTRATO = 30
 
 _PAQUETE_DATOS = "boe_agent.datos"
 _NOMBRE_CSV = "ruta_concesion_etiquetas.csv"
+_NOMBRE_PRUEBA = "ruta_concesion_prueba.csv"
 _FECHA_ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
@@ -90,15 +91,62 @@ class Par(NamedTuple):
         return self.numerador * 100 / self.denominador
 
 
-def _leer(ruta: Path | None) -> str:
+def _leer(ruta: Path | None, nombre: str) -> str:
     if ruta is not None:
         return ruta.read_text(encoding="utf-8")
-    return resources.files(_PAQUETE_DATOS).joinpath(_NOMBRE_CSV).read_text(encoding="utf-8")
+    return resources.files(_PAQUETE_DATOS).joinpath(nombre).read_text(encoding="utf-8")
 
 
 def _opcional(fila: dict, campo: str) -> str | None:
     valor = (fila.get(campo) or "").strip()
     return valor or None
+
+
+def _cargar(nombre: str, ruta: Path | None) -> tuple[Etiqueta, ...]:
+    etiquetas: list[Etiqueta] = []
+    vistos: set[int] = set()
+    for fila in csv.DictReader(_leer(ruta, nombre).splitlines()):
+        crudo = (fila.get("id_convocatoria") or "").strip()
+        try:
+            id_conv = int(crudo)
+        except ValueError as exc:
+            raise ValueError(f"id_convocatoria no entero en {nombre}: {crudo!r}") from exc
+        if id_conv in vistos:
+            raise ValueError(f"id_convocatoria repetido en {nombre}: {id_conv}")
+        vistos.add(id_conv)
+        nivel1 = (fila.get("nivel1") or "").strip()
+        if nivel1 not in NIVELES:
+            raise ValueError(f"nivel1 {nivel1!r} fuera de NIVELES en {nombre} ({id_conv})")
+        convocatoria = (fila.get("convocatoria") or "").strip()
+        if not convocatoria:
+            raise ValueError(f"convocatoria vacía en {nombre} ({id_conv})")
+        clase = _opcional(fila, "ruta_concesion")
+        etiquetador = _opcional(fila, "etiquetador")
+        fecha_txt = _opcional(fila, "fecha_etiqueta")
+        if clase is not None:
+            if clase not in CLASES:
+                raise ValueError(f"ruta_concesion {clase!r} fuera de CLASES ({id_conv})")
+            if etiquetador is None:
+                raise ValueError(f"etiqueta sin etiquetador en {nombre} ({id_conv})")
+            if fecha_txt is None:
+                raise ValueError(f"etiqueta sin fecha_etiqueta en {nombre} ({id_conv})")
+        elif etiquetador is not None or fecha_txt is not None:
+            raise ValueError(
+                f"etiquetador/fecha_etiqueta sin etiqueta en {nombre} ({id_conv})"
+            )
+        fecha = None
+        if fecha_txt is not None:
+            if not _FECHA_ISO.fullmatch(fecha_txt):
+                raise ValueError(f"fecha_etiqueta no ISO {fecha_txt!r} ({id_conv})")
+            try:
+                fecha = date.fromisoformat(fecha_txt)
+            except ValueError as exc:
+                raise ValueError(f"fecha_etiqueta no válida {fecha_txt!r} ({id_conv})") from exc
+        etiquetas.append(
+            Etiqueta(id_conv, nivel1, convocatoria, clase, etiquetador, fecha,
+                     (fila.get("nota") or "").strip())
+        )
+    return tuple(etiquetas)
 
 
 @functools.cache
@@ -117,50 +165,17 @@ def cargar_etiquetas(*, ruta: Path | None = None) -> tuple[Etiqueta, ...]:
 
     Por qué: una etiqueta sin autor ni fecha es una etiqueta que nadie puede
     auditar; el error temprano es lo que hace el fichero fiable como dato."""
-    etiquetas: list[Etiqueta] = []
-    vistos: set[int] = set()
-    for fila in csv.DictReader(_leer(ruta).splitlines()):
-        crudo = (fila.get("id_convocatoria") or "").strip()
-        try:
-            id_conv = int(crudo)
-        except ValueError as exc:
-            raise ValueError(f"id_convocatoria no entero en {_NOMBRE_CSV}: {crudo!r}") from exc
-        if id_conv in vistos:
-            raise ValueError(f"id_convocatoria repetido en {_NOMBRE_CSV}: {id_conv}")
-        vistos.add(id_conv)
-        nivel1 = (fila.get("nivel1") or "").strip()
-        if nivel1 not in NIVELES:
-            raise ValueError(f"nivel1 {nivel1!r} fuera de NIVELES en {_NOMBRE_CSV} ({id_conv})")
-        convocatoria = (fila.get("convocatoria") or "").strip()
-        if not convocatoria:
-            raise ValueError(f"convocatoria vacía en {_NOMBRE_CSV} ({id_conv})")
-        clase = _opcional(fila, "ruta_concesion")
-        etiquetador = _opcional(fila, "etiquetador")
-        fecha_txt = _opcional(fila, "fecha_etiqueta")
-        if clase is not None:
-            if clase not in CLASES:
-                raise ValueError(f"ruta_concesion {clase!r} fuera de CLASES ({id_conv})")
-            if etiquetador is None:
-                raise ValueError(f"etiqueta sin etiquetador en {_NOMBRE_CSV} ({id_conv})")
-            if fecha_txt is None:
-                raise ValueError(f"etiqueta sin fecha_etiqueta en {_NOMBRE_CSV} ({id_conv})")
-        elif etiquetador is not None or fecha_txt is not None:
-            raise ValueError(
-                f"etiquetador/fecha_etiqueta sin etiqueta en {_NOMBRE_CSV} ({id_conv})"
-            )
-        fecha = None
-        if fecha_txt is not None:
-            if not _FECHA_ISO.fullmatch(fecha_txt):
-                raise ValueError(f"fecha_etiqueta no ISO {fecha_txt!r} ({id_conv})")
-            try:
-                fecha = date.fromisoformat(fecha_txt)
-            except ValueError as exc:
-                raise ValueError(f"fecha_etiqueta no válida {fecha_txt!r} ({id_conv})") from exc
-        etiquetas.append(
-            Etiqueta(id_conv, nivel1, convocatoria, clase, etiquetador, fecha,
-                     (fila.get("nota") or "").strip())
-        )
-    return tuple(etiquetas)
+    return _cargar(_NOMBRE_CSV, ruta)
+
+
+@functools.cache
+def cargar_prueba(*, ruta: Path | None = None) -> tuple[Etiqueta, ...]:
+    """Las filas del conjunto de prueba de P5 (`ruta_concesion_prueba.csv`),
+    con la misma validación que `cargar_etiquetas`.
+
+    Por qué: P5 mide la regex una sola vez sobre convocatorias que nadie vio al
+    escribirla (DP5-1, DP5-5); el fichero es otro, la regla de validez es la misma."""
+    return _cargar(_NOMBRE_PRUEBA, ruta)
 
 
 def _exento(filas: int) -> bool:

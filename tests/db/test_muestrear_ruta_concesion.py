@@ -169,3 +169,19 @@ def test_senala_honorificos():
     assert senalar_honorificos(
         [persona, donacion, dona, don, imas_d, real_decreto, dna, minuscula]
     ) == [persona, dona, don, dna, minuscula]
+
+
+def test_excluir_saca_esos_ids_y_la_cuota_se_llena_con_otros(sembrada):
+    primero = muestrear(sembrada)
+    fuera = tuple(f[0] for f in primero if f[1] == "ESTADO")[:10]
+    filas = muestrear(sembrada, excluir=fuera)
+    assert not {f[0] for f in filas} & set(fuera)
+    # ESTADO tiene 70: sin esos 10 quedan 60, justo la cuota.
+    assert sum(1 for f in filas if f[1] == "ESTADO") == 60
+
+
+def test_una_cuota_cero_no_devuelve_filas_de_ese_estrato(sembrada):
+    cuotas = {"ESTADO": 5, "AUTONOMICA": 5, "LOCAL": 5, "OTROS": 0}
+    filas = muestrear(sembrada, cuotas=cuotas)
+    assert sum(1 for f in filas if f[1] == "OTROS") == 0
+    assert len(filas) == 15
