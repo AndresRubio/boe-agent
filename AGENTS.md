@@ -44,10 +44,11 @@ uv run python -m boe_agent.comandos.cola encolar bdns 2025-01-01 2025-01-31     
 uv run python -m boe_agent.comandos.cola procesar bdns --maximo 31             # claim and sweep one day at a time, backoff on failure
 uv run python -m boe_agent.comandos.cola estado bdns 2025-01-01 2025-01-31      # the queue's state over a range, read-only
 uv run python -m boe_agent.comandos.cola reabrir bdns 2025-01-03 2025-01-03     # a person reopens a dead_letter day
+uv run python -m boe_agent.comandos.evaluar_ruta   # P5: the award-route regex scored, held-out first (no database)
 ```
 
 Every command applies pending migrations first, **except `--completitud`,
-`conciliacion`, `cobertura`, `retrasos`, `buscar`, `metricas`, `cola estado` and `ficha`** — read-only means *the database*;
+`conciliacion`, `cobertura`, `retrasos`, `buscar`, `metricas`, `cola estado`, `ficha` and `evaluar_ruta`** — read-only means *the database*;
 `conciliacion` still costs BDNS ~15 requests. No linter or formatter.
 
 ## Architecture
@@ -81,7 +82,7 @@ in is the first thing that says what it may import:
   a module BELOW `comandos/` importing it; a command importing a sibling
   command's pure helper is allowed and named at each import site.)*
 
-**Seventeen entry points**, checkable: `grep -rn 'if __name__ == "__main__"' src/` must
+**Eighteen entry points**, checkable: `grep -rn 'if __name__ == "__main__"' src/` must
 return exactly `comandos.taxonomias` (1), `comandos.ingesta_de_un_dia` (2),
 `comandos.barrido` (3), `comandos.proyeccion` (4), `comandos.entidades` (5),
 `comandos.conciliacion` (6), `comandos.recogida_boe` (7),
@@ -89,7 +90,7 @@ return exactly `comandos.taxonomias` (1), `comandos.ingesta_de_un_dia` (2),
 `comandos.convocantes` (10), `comandos.organos` (11),
 `comandos.cobertura` (12), `comandos.retrasos` (13),
 `comandos.buscar` (14), `comandos.metricas` (15),
-`comandos.cola` (16), `comandos.ficha` (17). Full reasoning and the migration contract:
+`comandos.cola` (16), `comandos.ficha` (17), `comandos.evaluar_ruta` (18). Full reasoning and the migration contract:
 [`arquitectura.md`](docs/superpowers/specs/arquitectura.md).
 
 ## The thing that shapes everything

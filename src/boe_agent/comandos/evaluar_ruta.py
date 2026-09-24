@@ -1,0 +1,81 @@
+"""Punto de entrada de sólo lectura que mide la regex de la ruta de concesión (P5).
+
+Capa `comandos/`: **no abre ninguna conexión**, no aplica ninguna migración y
+no sale a la red. Lee los dos ficheros empaquetados de etiquetas e imprime dos
+bloques: primero el de prueba (la medida única de `regex-v1`, DP5-5) y después
+el de desarrollo (visto al escribir la regex; optimista).
+
+Invariantes:
+- Toda cifra sale como par `n/d = x.x%`; un denominador cero sale `0/0 = sin
+  filas`. Nunca un porcentaje suelto.
+- Sale con 0 al imprimir, con 2 si un fichero no pasa la validación o un estrato
+  no exento no llega a 30 etiquetas.
+
+Spec: `docs/superpowers/specs/2026-09-24-unidad-p5-clasificador-design.md`.
+"""
+
+from __future__ import annotations
+
+import sys
+
+from boe_agent.dominio.clasificador_ruta import (
+    ORDEN_CLASES, METODO, VERSION, evaluar,
+)
+from boe_agent.dominio.ruta_concesion import ConjuntoSinEtiquetar, Par, cargar_etiquetas, cargar_prueba
+
+
+def formatear_par(p: Par) -> str:
+    """`n/d = x.x%`, o `0/0 = sin filas`: el par siempre delante."""
+    if not p.denominador:
+        return f"{p.numerador}/{p.denominador} = sin filas"
+    return f"{p.numerador}/{p.denominador} = {p.porcentaje:.1f}%"
+
+
+def informar(titulo: str, evaluaciones) -> None:
+    """Imprime un bloque: su título y, por estrato, la matriz, precisión y
+    exhaustividad por clase, y la cuota directa etiquetada frente a la predicha.
+    Un estrato sin filas imprime sólo `<estrato>: 0 convocatorias (sin filas)`."""
+    total = next(e.filas for e in evaluaciones if e.estrato == "TODOS")
+    print(f"{titulo}: {total} convocatorias")
+    for e in evaluaciones:
+        if not e.filas:
+            print(f"  {e.estrato}: 0 convocatorias (sin filas)")
+            continue
+        print(f"  {e.estrato}: {e.filas} convocatorias")
+        print("    matriz (fila = etiquetada, columna = predicha): " + " · ".join(ORDEN_CLASES))
+        for a in ORDEN_CLASES:
+            print(f"      {a}: " + " · ".join(str(e.matriz[(a, b)]) for b in ORDEN_CLASES))
+        for clase in ORDEN_CLASES:
+            print(
+                f"    {clase}: precisión {formatear_par(e.precision[clase])}"
+                f" · exhaustividad {formatear_par(e.exhaustividad[clase])}"
+            )
+        print(
+            f"    directa etiquetada {formatear_par(e.directa_etiquetada)}"
+            f" · predicha {formatear_par(e.directa_predicha)}"
+        )
+
+
+def _medir(nombre: str, cargar):
+    try:
+        return evaluar(cargar())
+    except (ValueError, ConjuntoSinEtiquetar) as exc:
+        print(f"no se puede evaluar el conjunto de {nombre}: {exc}", file=sys.stderr)
+        raise SystemExit(2) from exc
+
+
+def _main() -> None:
+    """Imprime la medida de prueba y después la de desarrollo. Sin conexión,
+    sin migraciones, sin red.
+
+    Por qué: la medida de prueba es la única que vale para `regex-v1` (DP5-5);
+    la de desarrollo sale después y dice que es optimista."""
+    prueba = _medir("prueba", cargar_prueba)
+    desarrollo = _medir("desarrollo", cargar_etiquetas)
+    print(f"clasificador: {METODO} {VERSION}")
+    informar(f"prueba (medida única de {VERSION})", prueba)
+    informar("desarrollo (vista al escribir la regex; optimista)", desarrollo)
+
+
+if __name__ == "__main__":
+    _main()
