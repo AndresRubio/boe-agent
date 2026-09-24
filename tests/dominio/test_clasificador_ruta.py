@@ -4,10 +4,20 @@ Puros: sin red, sin base."""
 
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 
-from boe_agent.dominio.clasificador_ruta import METODO, VERSION, Clasificacion, clasificar, normalizar
-from boe_agent.dominio.ruta_concesion import CLASES, cargar_etiquetas, cargar_prueba
+from boe_agent.dominio.clasificador_ruta import (
+    ESTRATOS_EVALUADOS,
+    METODO,
+    VERSION,
+    Clasificacion,
+    clasificar,
+    evaluar,
+    normalizar,
+)
+from boe_agent.dominio.ruta_concesion import CLASES, ConjuntoSinEtiquetar, Etiqueta, Par, cargar_etiquetas, cargar_prueba
 
 CASOS = [
     # R1: convenio
@@ -158,3 +168,85 @@ CASOS_CON_REGLA = [
 @pytest.mark.parametrize("titulo,clase,regla", CASOS_CON_REGLA, ids=[c[0][:40] for c in CASOS_CON_REGLA])
 def test_clase_y_regla(titulo, clase, regla):
     assert clasificar(titulo) == Clasificacion(clase, regla)
+
+
+D, C, V, S = "concesion_directa", "concurrencia_competitiva", "convenio", "sin_determinar"
+
+
+def _conjunto():
+    """(nivel1, etiquetada, predicha, veces). Hecho a mano:
+    ESTADO 30: 8 D→D, 2 D→C, 18 C→C, 2 C→D.
+    AUTONOMICA 30: 5 V→V, 20 S→S, 5 S→D.
+    LOCAL 30: 30 C→C.  OTROS: ninguna."""
+    plan = [
+        ("ESTADO", D, D, 8), ("ESTADO", D, C, 2), ("ESTADO", C, C, 18), ("ESTADO", C, D, 2),
+        ("AUTONOMICA", V, V, 5), ("AUTONOMICA", S, S, 20), ("AUTONOMICA", S, D, 5),
+        ("LOCAL", C, C, 30),
+    ]
+    etiquetas, predicha = [], {}
+    for nivel1, etiquetada, pred, veces in plan:
+        for _ in range(veces):
+            n = len(etiquetas) + 1
+            titulo = f"T{n}"
+            etiquetas.append(Etiqueta(n, nivel1, titulo, etiquetada, "x", date(2026, 9, 25), ""))
+            predicha[titulo] = pred
+    return tuple(etiquetas), (lambda t: Clasificacion(predicha[t], "fija"))
+
+
+def _por_estrato():
+    etiquetas, falsa = _conjunto()
+    return {e.estrato: e for e in evaluar(etiquetas, falsa)}
+
+
+def test_orden_de_estratos():
+    etiquetas, falsa = _conjunto()
+    assert tuple(e.estrato for e in evaluar(etiquetas, falsa)) == ESTRATOS_EVALUADOS
+
+
+def test_estado_a_mano():
+    e = _por_estrato()["ESTADO"]
+    assert e.filas == 30
+    assert e.matriz[(D, D)] == 8 and e.matriz[(D, C)] == 2 and e.matriz[(C, C)] == 18 and e.matriz[(C, D)] == 2
+    assert sum(e.matriz.values()) == 30 and len(e.matriz) == 16
+    assert e.precision[D] == Par(8, 10, "predichas concesion_directa en ESTADO")
+    assert e.exhaustividad[D] == Par(8, 10, "etiquetadas concesion_directa en ESTADO")
+    assert e.precision[V] == Par(0, 0, "predichas convenio en ESTADO")
+    assert e.directa_etiquetada == Par(10, 30, "convocatorias de ESTADO")
+    assert e.directa_predicha == Par(10, 30, "convocatorias de ESTADO")
+
+
+def test_autonomica_distingue_precision_de_exhaustividad():
+    e = _por_estrato()["AUTONOMICA"]
+    assert e.precision[S] == Par(20, 20, "predichas sin_determinar en AUTONOMICA")
+    assert e.exhaustividad[S] == Par(20, 25, "etiquetadas sin_determinar en AUTONOMICA")
+    assert e.precision[D] == Par(0, 5, "predichas concesion_directa en AUTONOMICA")
+    assert e.exhaustividad[D] == Par(0, 0, "etiquetadas concesion_directa en AUTONOMICA")
+    assert e.directa_etiquetada == Par(0, 30, "convocatorias de AUTONOMICA")
+    assert e.directa_predicha == Par(5, 30, "convocatorias de AUTONOMICA")
+
+
+def test_otros_sin_filas_da_pares_sobre_cero():
+    e = _por_estrato()["OTROS"]
+    assert e.filas == 0 and sum(e.matriz.values()) == 0
+    assert e.directa_etiquetada == Par(0, 0, "convocatorias de OTROS")
+    assert all(p.denominador == 0 for p in e.precision.values())
+
+
+def test_todos_suma_los_estratos():
+    e = _por_estrato()["TODOS"]
+    assert e.filas == 90
+    assert e.matriz[(C, C)] == 48 and e.matriz[(S, D)] == 5
+    assert e.precision[D] == Par(8, 15, "predichas concesion_directa en TODOS")
+    assert e.exhaustividad[C] == Par(48, 50, "etiquetadas concurrencia_competitiva en TODOS")
+
+
+def test_bajo_el_minimo_lanza():
+    # Un estrato con menos de 30 *filas* está exento (DP4-4), así que recortar
+    # filas no dispara nada: ESTADO conserva sus 30 filas y pierde 5 etiquetas.
+    etiquetas, falsa = _conjunto()
+    sin_cinco = tuple(
+        e._replace(ruta_concesion=None, etiquetador=None, fecha_etiqueta=None) if i < 5 else e
+        for i, e in enumerate(etiquetas)
+    )
+    with pytest.raises(ConjuntoSinEtiquetar, match="ESTADO 25/30"):
+        evaluar(sin_cinco, falsa)

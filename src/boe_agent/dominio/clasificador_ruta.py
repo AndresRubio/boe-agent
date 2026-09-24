@@ -17,8 +17,9 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
+from typing import NamedTuple
 
-from boe_agent.dominio.ruta_concesion import CLASES
+from boe_agent.dominio.ruta_concesion import CLASES, Par, conjunto_evaluable
 
 METODO = "regex"
 VERSION = "regex-v1"
@@ -158,3 +159,60 @@ def clasificar(titulo: str) -> Clasificacion:
         if patron.search(texto):
             return Clasificacion(clase, regla)
     return Clasificacion("sin_determinar", "ninguna")
+
+
+ESTRATOS_EVALUADOS = ("ESTADO", "AUTONOMICA", "LOCAL", "OTROS", "TODOS")
+ORDEN_CLASES = tuple(sorted(CLASES))
+
+
+class Evaluacion(NamedTuple):
+    """La medida de un estrato (o de todos): la matriz etiquetada × predicha y,
+    por clase, precisión y exhaustividad como pares; y la cuota directa
+    etiquetada frente a la predicha.
+
+    Por qué: pares, nunca tasas sueltas (la regla del reportero de P7); una
+    precisión sobre cero predicciones es `0/0`, no 0 %."""
+
+    estrato: str
+    filas: int
+    matriz: dict[tuple[str, str], int]
+    precision: dict[str, Par]
+    exhaustividad: dict[str, Par]
+    directa_etiquetada: Par
+    directa_predicha: Par
+
+
+def _medir_estrato(estrato: str, pares: list[tuple[str, str]]) -> Evaluacion:
+    matriz = {(a, b): 0 for a in ORDEN_CLASES for b in ORDEN_CLASES}
+    for etiquetada, predicha in pares:
+        matriz[(etiquetada, predicha)] += 1
+    precision, exhaustividad = {}, {}
+    for clase in ORDEN_CLASES:
+        aciertos = matriz[(clase, clase)]
+        predichas = sum(matriz[(a, clase)] for a in ORDEN_CLASES)
+        etiquetadas = sum(matriz[(clase, b)] for b in ORDEN_CLASES)
+        precision[clase] = Par(aciertos, predichas, f"predichas {clase} en {estrato}")
+        exhaustividad[clase] = Par(aciertos, etiquetadas, f"etiquetadas {clase} en {estrato}")
+    filas = len(pares)
+    poblacion = f"convocatorias de {estrato}"
+    return Evaluacion(
+        estrato, filas, matriz, precision, exhaustividad,
+        Par(sum(1 for a, _ in pares if a == "concesion_directa"), filas, poblacion),
+        Par(sum(1 for _, b in pares if b == "concesion_directa"), filas, poblacion),
+    )
+
+
+def evaluar(etiquetas, clasificar=clasificar) -> tuple[Evaluacion, ...]:
+    """Mide `clasificar` contra las filas etiquetadas de `etiquetas`, por
+    estrato en el orden de `ESTRATOS_EVALUADOS` y para todos juntos.
+
+    Lanza `ConjuntoSinEtiquetar` (vía `conjunto_evaluable`) si un estrato no
+    exento tiene menos de 30 etiquetas: ninguna precisión sobre cinco filas."""
+    evaluables = conjunto_evaluable(etiquetas)
+    pares = [(e.nivel1, e.ruta_concesion, clasificar(e.convocatoria).clase) for e in evaluables]
+    salida = [
+        _medir_estrato(estrato, [(a, b) for n, a, b in pares if n == estrato])
+        for estrato in ESTRATOS_EVALUADOS[:-1]
+    ]
+    salida.append(_medir_estrato("TODOS", [(a, b) for _, a, b in pares]))
+    return tuple(salida)
