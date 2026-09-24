@@ -57,6 +57,7 @@ def informar(titulo: str, evaluaciones) -> None:
 
 
 def _medir(nombre: str, cargar):
+    """Evalúa `cargar()` o sale con 2 si el fichero no vale o le falta el mínimo."""
     try:
         return evaluar(cargar())
     except (ValueError, ConjuntoSinEtiquetar) as exc:

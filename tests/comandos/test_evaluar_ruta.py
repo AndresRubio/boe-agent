@@ -4,6 +4,7 @@ Los cargadores se sustituyen: el test no puntúa el conjunto de prueba (DP5-5)."
 
 from __future__ import annotations
 
+import ast
 from datetime import date
 from pathlib import Path
 
@@ -93,6 +94,35 @@ def test_bajo_el_minimo_sale_con_2(monkeypatch, capsys):
     assert "prueba" in capsys.readouterr().err
 
 
+#: El paquete real de `evaluar_ruta.py`: la base para resolver sus imports
+#: relativos, igual que hace `importlib._bootstrap._resolve_name`.
+_PAQUETE = "boe_agent.comandos"
+
+
+def _modulos_importados(fuente: str):
+    """Cada módulo que `fuente` importa, resuelto a su nombre absoluto: los
+    imports relativos se resuelven contra `_PAQUETE` por su `level`, como
+    hace el intérprete, no por una subcadena del texto."""
+    arbol = ast.parse(fuente)
+    for nodo in ast.walk(arbol):
+        if isinstance(nodo, ast.Import):
+            for alias in nodo.names:
+                yield alias.name
+        elif isinstance(nodo, ast.ImportFrom):
+            if not nodo.level:
+                if nodo.module:
+                    yield nodo.module
+                continue
+            bits = _PAQUETE.rsplit(".", nodo.level - 1)
+            assert len(bits) >= nodo.level, "import relativo más allá del paquete raíz"
+            base = bits[0]
+            yield f"{base}.{nodo.module}" if nodo.module else base
+
+
 def test_no_importa_nada_de_db():
+    """Ningún import de `evaluar_ruta.py`, directo o relativo, resuelve a
+    `boe_agent.db` o a nada debajo: una subcadena en el texto no bastaría
+    contra `from ..db import conexion` (sin `boe_agent.db` literal)."""
     fuente = Path(evaluar_ruta.__file__).read_text(encoding="utf-8")
-    assert "boe_agent.db" not in fuente
+    for modulo in _modulos_importados(fuente):
+        assert modulo != "boe_agent.db" and not modulo.startswith("boe_agent.db."), modulo
