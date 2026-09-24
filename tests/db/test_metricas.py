@@ -310,6 +310,26 @@ class TestConcentracionPorOrgano:
             Decimal("300"), Decimal("6250.00"),
         )
 
+    def test_un_nif_en_minusculas_es_el_mismo_adjudicatario(self, conn):
+        # P7b-C1. El parser del BOE no pasa el NIF a mayúsculas (DF1-4):
+        # `b96863766` es `B96863766`. Mutación: quitar `upper()` en `0025`
+        # -> tres adjudicatarios y otro hhi.
+        _sembrar_contratos(
+            conn,
+            [
+                {"nif_adjudicatario": "A08435356", "importe_adjudicacion": Decimal("300")},
+                {"nif_adjudicatario": "B96863766", "importe_adjudicacion": Decimal("100")},
+                {"nif_adjudicatario": "b96863766", "importe_adjudicacion": Decimal("50")},
+            ],
+        )
+        conn.commit()
+        fila = _fila_unica(conn, "SELECT * FROM v_metrica_concentracion_organo")
+        # hhi sobre {300, 150} de 450: (2/3)² + (1/3)² = 5/9 -> 5555.56.
+        assert fila == (
+            "contratos", "Q2826000H", 3, 2, Decimal("450"), Decimal("0"),
+            Decimal("300"), Decimal("5555.56"),
+        )
+
 
 class TestSolapamiento:
     def test_un_nif_en_los_dos_libros_y_otro_en_uno(self, conn):
@@ -337,4 +357,25 @@ class TestSolapamiento:
         conn.commit()
         assert _todo(conn, "SELECT * FROM v_metrica_solapamiento") == [
             ("contratos", "A08435356", 1, Decimal("1000"), 2, Decimal("42")),
+        ]
+
+    def test_un_nif_en_minusculas_en_el_boe_se_encuentra_con_su_entidad(self, conn):
+        # P7b-C2. Mutación: quitar `upper()` del SELECT o del GROUP BY de
+        # `0025` -> la fila minúscula no se une a `entidad` o sale aparte.
+        _sembrar_entidad(conn, "A08435356", "EMPRESA EN LOS DOS", "empresa")
+        _sembrar_concesiones(
+            conn,
+            [_g(0, nif_beneficiario="A08435356", importe=Decimal("40"),
+                ayuda_equivalente=Decimal("40"))],
+        )
+        _sembrar_contratos(
+            conn,
+            [
+                {"nif_adjudicatario": "A08435356", "importe_adjudicacion": Decimal("1000")},
+                {"nif_adjudicatario": "a08435356", "importe_adjudicacion": Decimal("7")},
+            ],
+        )
+        conn.commit()
+        assert _todo(conn, "SELECT * FROM v_metrica_solapamiento") == [
+            ("contratos", "A08435356", 2, Decimal("1007"), 1, Decimal("40")),
         ]
