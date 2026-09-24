@@ -31,10 +31,13 @@ taxonomy dimension tables. Then units 2, 3, 4 and 5 of the ingestion order:
 | F1 | the entity dossier | `dominio/entrada_ficha.py`, `db/lectura.leer_varias`, `db/ficha.py`, `comandos/ficha.py` (read-only, seventeenth entry point); no migration |
 | P3b | the awardee search | migration `0024`: `buscar_adjudicatarios`; a fifth corpus in `comandos/buscar.py`; `ficha <texto>` across both ledgers (`db/ficha.resolver`) |
 | P7b | one awardee identity in the metric views | migration `0025`: `v_metrica_concentracion_organo` and `v_metrica_solapamiento` read `upper(nif_adjudicatario)` |
+| P5 | the award-route classifier, scored once | `dominio/clasificador_ruta.py` (`regex-v1`, `evaluar`), `datos/ruta_concesion_prueba.csv` (174 held-out), `comandos/evaluar_ruta.py` (read-only, eighteenth entry point, no database); no migration |
 
 P5 (the award-route classifier) waits on P4's labels: the file ships with 0 of 200, and they are the owner's.
 
 > *2026-09-24: the 200 are labelled, by Claude at the owner's delegation, following a written guide, with a blind second reading agreeing 199/200. P5 is unblocked, on the condition in `PROGRESS.md` §34.*
+
+> *2026-09-25: P5 is built and scored once (`PROGRESS.md` §35): held-out 159/174, direct-award recall 29/43 and uneven (ESTADO 3/9, LOCAL 24/31). Nothing on the award route is publishable; adequacy and P6 are the owner's call.*
 
 > *The unit-8 row read "`anuncio`/`lote`" from 2026-09-17 to 2026-09-22. **Neither table
 > has ever existed**: unit 8 built `contrato` and `contrato_cuarentena`, decision 16 having

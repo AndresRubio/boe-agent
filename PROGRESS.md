@@ -20,8 +20,8 @@ on `entidad` from two published CSVs, the curated `Q` list of twenty NIFs, migra
 **applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)* *(2026-09-23: **unit P2 built** — `concesion.retraso_publicacion` generated, `v_retraso_publicacion` per award month with its truncation horizon in the row, the read-only `retrasos` reporter (thirteenth entry point); migration `0017` **written, unapplied on 5433** *(applied and frozen there 2026-09-23, with `0018`–`0020`)*. §25.)* *(2026-09-23: **unit P3 built** — `spanish` full-text search over names and descriptions through one `IMMUTABLE` normaliser (six mojibake families), six expression GIN indexes and four `buscar_*` functions; the read-only `buscar` reporter (fourteenth entry point); `CREU ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` resolve to `Q2866001G`; migration `0018` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §26.)* *(2026-09-23: **unit P7 built** — seven `v_metrica_*` views with `libro` first, shares served as pairs, no coverage figure of their own; the read-only `metricas` reporter (fifteenth entry point) prints each libro's `v_cobertura` companions after every metric and the priorities caveat before composition; migration `0019` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §27.)* *(2026-09-23: **unit P4 built as scaffold** — 200 convocatorias drawn deterministically (60/60/60 + all 20 OTROS, seed `p4-2026-09-23`) into `datos/ruta_concesion_etiquetas.csv` with **0 of 200 labels, the owner's**; a loader that refuses to evaluate below 30 labels per stratum; no migration, no entry point. P5 waits on the labels. §28.)* *(2026-09-23: **unit O1 built** — decision 21's work queue: `cola_de_trabajo (fuente, ventana)` with `claim/complete/fail`, exponential backoff, a 3 h lease and `dead_letter` served as a `v_cobertura` companion; `cola` is the sixteenth entry point; migration `0021` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §29.)* *(2026-09-23: **unit S8b built** — `v_cobertura`'s `descartes de L0` summed every fetch of every page of append-only `l0_paginas` (2,880,491 / 2,931,013 on 5433 after the queue re-swept six January days); it now counts the latest fetch of each page of the current cut, the rule of `paginas_redactadas._recorte_vigente` (2,428,117 / 2,469,875); migration `0023` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0024` and `0025`)*. §30.)* *(2026-09-23: **unit F1 built** — `ficha <NIF | texto>` prints one recipient's grants and contracts in two blocks never summed, then every ledger-wide `v_cobertura` row of both ledgers and the periods actually swept; no migration; the seventeenth entry point and the eighth read-only one. Read-only acceptance against 5433: `ficha "cruz roja"` 6 vigentes · 806564.49, exit 0; `ficha A78053147` 0 grants, 1 contract, 2157000.00, exit 0; `ficha fundacion` 148 candidatas, exit 1; `ficha A63422141` 1,531 vigentes, exit 0; `ficha '****0891*'` exit 2 without connecting — every figure cross-checked by its own read-only `SELECT`, and `SELECT count(*) FROM migracion` unchanged at 22 before and after. §31.)* *(2026-09-24: **unit P3b built** — BOE awardees searchable by name: `buscar_adjudicatarios` in migration `0024` (**written, unapplied on 5433**, with `0023`; *applied and frozen there 2026-09-24*), a fifth corpus in `buscar`, and `ficha <texto>` across both ledgers merged by `clave`; masked hits one row per contract, never aggregated, never a dossier. §32.)* *(2026-09-24: **unit P7b built** — the two metric views that read a BOE awardee's NIF
 (`v_metrica_concentracion_organo`, `v_metrica_solapamiento`) now read
 `upper(nif_adjudicatario)`, the identity F1 and P3b already use; latent, 0 lowercase NIFs
-today; migration `0025` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0023` and `0024`)*. §33.)* *(2026-09-24: **P4's 200 labels done, by Claude at the owner's delegation**, not a person: a written guide (R1–R8), a blind second reading agreeing on 199/200 (κ 0.993), `etiquetador = claude-opus-5-5`; P5 is unblocked but must not be derived from the guide, or must score on a fresh draw. §34.)*
-Test suite: **2,843 passed, 11 deselected, 1 xfailed** offline on CPython 3.12.13 (2026-09-24, with P4's labels, §34 — two tests added; 2,841 with P7b, §33 — eight tests added; 2,833 after P3b, §32, with its final-review fix wave — four tests added; 2,829 before it; 2,784 after F1, §31, and S8b, §30, merged — the two touched disjoint test files, and the `def test_` count adds up: 1,966 + 43 + 19 = 2,028; 2,765 on F1's branch alone, 2,725 on S8b's alone; 2,694 after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
+today; migration `0025` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0023` and `0024`)*. §33.)* *(2026-09-24: **P4's 200 labels done, by Claude at the owner's delegation**, not a person: a written guide (R1–R8), a blind second reading agreeing on 199/200 (κ 0.993), `etiquetador = claude-opus-5-5`; P5 is unblocked but must not be derived from the guide, or must score on a fresh draw. §34.)* *(2026-09-25: **unit P5 built** — `regex-v1` scored once on a January held-out set (54/60/60) labelled before the regex existed: 159/174, `concesion_directa` precision 29/29 but recall 29/43, and uneven — ESTADO 3/9, LOCAL 24/31, so the predicted direct share is biased down, most for ESTADO; `evaluar_ruta` is the eighteenth entry point, no database. Adequacy / P6 is the owner's call. §35.)*
+Test suite: **2,942 passed, 11 deselected, 1 xfailed** offline on CPython 3.12.13 (2026-09-25, with P5, §35 — ninety-nine tests added across its six tasks; 2,843 with P4's labels, §34 — two tests added; 2,841 with P7b, §33 — eight tests added; 2,833 after P3b, §32, with its final-review fix wave — four tests added; 2,829 before it; 2,784 after F1, §31, and S8b, §30, merged — the two touched disjoint test files, and the `def test_` count adds up: 1,966 + 43 + 19 = 2,028; 2,765 on F1's branch alone, 2,725 on S8b's alone; 2,694 after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
 and **11** tests carry `-m red`, of which unit 7's byte-identity test is the only one
 ever run (it passed, 2026-09-17). *(This line read 1,815 from 2026-09-17 to 2026-09-22.)*
 
@@ -2152,6 +2152,113 @@ failure mode this repository's phase-1 post-mortem identified:
    decision (`PLAN.md` D4) and now also because `entidad` is no longer keyed by
    `nif` alone. A test replaces it after projection exists. The spec drawings in
    `storage/01-model.md` now say so.
+
+---
+
+## 35. Unit P5 — "The award-route classifier, scored once". Built 2026-09-25
+
+**What.** A regex reads a BDNS call's title and returns one of the four award-route classes.
+It was scored **once** against a January 2025 held-out set that was labelled before the regex
+existed. Design:
+[`2026-09-24-unidad-p5-clasificador-design.md`](docs/superpowers/specs/2026-09-24-unidad-p5-clasificador-design.md).
+Plan: [`2026-09-25-unidad-p5-clasificador.md`](docs/superpowers/plans/2026-09-25-unidad-p5-clasificador.md).
+
+**Built:**
+- `datos/ruta_concesion_prueba.csv`: 174 held-out convocatorias, 54 ESTADO · 60 AUTONOMICA ·
+  60 LOCAL · 0 OTROS. Seed `p5-prueba-2026-09-24`, excluding the 200 development ids. The
+  draw ran twice on 5433 and gave byte-identical files; `migracion` stayed at 25 before and
+  after (spec C9).
+- `ruta_concesion.cargar_prueba()`.
+- `dominio/clasificador_ruta.py`:
+  - `clasificar`: `regex-v1`, ordered patterns, first match wins;
+  - `evaluar`: the confusion matrix, precision and recall as pairs, and the direct-award
+    share labelled against predicted, per stratum and for all strata.
+- `comandos/evaluar_ruta.py`: the **eighteenth** entry point and the ninth read-only one. It
+  opens no connection. It prints the held-out block first, then the development block,
+  headed "optimista".
+- A test pins `regex-v1`'s held-out matrix. It goes red when a pattern changes (checked).
+
+**The order is on the record (spec C2).** The held-out labels were committed in `33fba6e`
+(00:28). The first commit that adds `clasificador_ruta.py` is `f805db0` (00:42). No later
+commit touches the label file.
+
+**The held-out labels.** Claude labelled them with the P4 guide. A blind second reading (Opus,
+given only the guide and the titles) agreed on **174/174** classes and rules (κ 1.000) and on
+155/174 confidences. It is committed as
+[`2026-09-25-p5-prueba-segunda-lectura.csv`](docs/superpowers/specs/2026-09-25-p5-prueba-segunda-lectura.csv).
+As in §34, this shows how mechanical the guide is, not that the labels are right.
+
+**Who wrote the regex.** An Opus subagent that never opened the held-out file, its second
+reading, or the controller's scratchpad. It worked from the guide and the 200 development
+rows only. The reviewers were bound by the same rule. The controller, who had seen the
+held-out titles, relayed review findings verbatim and suggested no pattern of its own.
+
+### The score (the one run, 2026-09-25)
+
+Held-out, `regex-v1`, class agreement **159/174**:
+
+| nivel1 | agreement | `concesion_directa` precision | recall | direct labelled | direct predicted |
+|---|---|---|---|---|---|
+| ESTADO (54) | 48/54 | 3/3 | **3/9** | 9/54 = 16.7 % | 3/54 = 5.6 % |
+| AUTONOMICA (60) | 58/60 | 2/2 | 2/3 | 3/60 = 5.0 % | 2/60 = 3.3 % |
+| LOCAL (60) | 53/60 | 24/24 | **24/31** | 31/60 = 51.7 % | 24/60 = 40.0 % |
+| all (174) | 159/174 | 29/29 | 29/43 | 43/174 = 24.7 % | 29/174 = 16.7 % |
+
+- **Precision is perfect; recall is not.** Every call the regex marks `concesion_directa` is
+  labelled so (29/29), and `convenio` is 22/22 both ways. The errors are misses: 13 of the 14
+  missed direct awards fall to `sin_determinar`, and one to `concurrencia_competitiva`.
+- **The error differs across strata**, which is the roadmap's own test ("*If it differs
+  materially across strata, the 34.5%/7.8% finding is not publishable as-is*"). The regex
+  finds a third of ESTADO's direct awards (3/9) and three quarters of LOCAL's (24/31). The
+  predicted direct share is therefore biased down everywhere, and most for ESTADO (5.6 %
+  predicted against 16.7 % labelled). With n = 9 labelled ESTADO direct awards, the
+  interval is wide. What "materially" means is not defined anywhere, and this unit does not
+  define it: **the owner's call** (DP5-6).
+- **Where the 15 errors come from** (analysis after the run; `regex-v1` does not change):
+  - 10 are **R6**, one named recipient, the rule the implementer flagged as weak: a title
+    that names its recipient without a word such as asociación or club.
+  - 3 are labels that **stretched the guide's vocabulary**: two "línea de ayudas directas"
+    (ESTADO) and one "subvenciones nominales" (LOCAL). The guide's R2 list names neither
+    form; the regex follows the guide literally.
+  - 2 are **abbreviations**: "adjud. directa" (ESTADO) and "rég. de conc. comp."
+    (AUTONOMICA).
+
+  So part of ESTADO's shortfall comes from the labelling reaching past the guide's words,
+  and the rest from R6.
+- **Development set** (seen while writing the regex, so optimistic): **192/200**. ESTADO
+  60/60, AUTONOMICA 57/60, LOCAL 55/60, OTROS 20/20. Direct recall 33/40, precision 33/33.
+
+### What this does and does not say
+
+- It measures agreement with **one model's reading of a written guide**. No person has
+  checked either label set (the owner deferred the spot-check, §34).
+- It covers one month, January 2025. The real test is on other months once the system is
+  ready (DP5-9). A new regex version cannot claim this score.
+- It says nothing about the 34.5 % / 7.8 % figures, which came from a different regex over
+  2026 calls. Nothing on the award route is publishable.
+
+### Process notes
+
+- **Task 3** needed one fix round:
+  - R6 missed councils and other common single recipients;
+  - "banda" caught "banda ancha" (broadband);
+  - eight minors, all addressed or justified.
+
+  Because the score is taken before the final review, the regex-affecting minors were fixed
+  in that round instead of waiting (a ledgered deviation). The implementer also dropped
+  "para" from R6, reversing a case a reviewer had accepted ("Subvención para el club"). The
+  controller's ruling is that it stands: "para" introduces a purpose, not a recipient.
+- **Task 5** needed one fix round: the "no database import" test became an `ast` check that
+  also catches relative imports.
+- **For the owner:**
+  1. Is `regex-v1` adequate, or is P6 (a local-model classifier) needed? The data says the
+     regex is precise but misses direct awards unevenly, above all ESTADO's.
+  2. If a `regex-v2` is wanted: R6 and abbreviations are where the misses are. Its test
+     must be on other months.
+  3. Should the guide's R2 list grow to "ayudas directas" and "nominales"? That changes the
+     labels, not the regex.
+
+**Tests.** Full suite **2,942 passed**, 11 deselected, 1 xfailed.
 
 ---
 

@@ -250,3 +250,28 @@ def test_bajo_el_minimo_lanza():
     )
     with pytest.raises(ConjuntoSinEtiquetar, match="ESTADO 25/30"):
         evaluar(sin_cinco, falsa)
+
+
+#: La matriz de prueba de regex-v1, de la única medición (P5, tarea 6,
+#: 2026-09-25). Sólo celdas no nulas, clave `(etiquetada, predicha)`. Una
+#: versión nueva no hereda esta medida (DP5-5): su prueba es la de otros meses
+#: (DP5-9).
+MATRIZ_PRUEBA = {
+    "regex-v1": {
+        "ESTADO": {(D, D): 3, (D, S): 6, (C, C): 25, (S, S): 20},
+        "AUTONOMICA": {(D, D): 2, (D, S): 1, (C, C): 26, (C, S): 1, (V, V): 9, (S, S): 21},
+        "LOCAL": {(D, D): 24, (D, C): 1, (D, S): 6, (C, C): 10, (V, V): 13, (S, S): 6},
+        "OTROS": {},
+        "TODOS": {(D, D): 29, (D, C): 1, (D, S): 13, (C, C): 61, (C, S): 1, (V, V): 22, (S, S): 47},
+    },
+}
+
+
+def test_la_matriz_de_prueba_de_la_version_vigente_esta_fijada():
+    fijada = MATRIZ_PRUEBA.get(VERSION)
+    if fijada is None:
+        # Una versión nueva no reclama la medida de prueba de regex-v1.
+        assert VERSION != "regex-v1"
+        return
+    medida = {e.estrato: {k: v for k, v in e.matriz.items() if v} for e in evaluar(cargar_prueba())}
+    assert medida == fijada

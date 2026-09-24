@@ -110,13 +110,15 @@ Spec: [03](03-clasificacion.md)
 
 *2026-09-24:* **200 of 200 labelled by Claude**, delegated by the owner, following a written guide ([`../2026-09-24-p4-guia-de-etiquetado.md`](../2026-09-24-p4-guia-de-etiquetado.md)). A blind second reading agreed 199/200. `PROGRESS.md` §34.
 
-### P5. Award-route classifier v1
+### P5. Award-route classifier v1 — **built 2026-09-25**
 *Blocked 2026-09-23 on P4's labels (0 of 200).* *Unblocked 2026-09-24 (§34): the regex must not be derived from the labelling guide, or it must be scored on a fresh draw labelled by that guide.*
 
 *Decided by the owner 2026-09-24: **P5 waits for more data.** The 200 P4 labels become the development set. The test set is a fresh draw from months other than January 2025, labelled with the P4 guide **before any regex is written**, and the regex is scored on it once. So P5 waits on the 2025 BDNS backfill, which is the owner's to launch. Two facts behind the decision: the regex behind the indicative 34.5 % / 7.8 % is not in the repository (only its results, over 2026 convocatorias), so there is nothing to score; and January 2025 has only 54 unlabelled ESTADO convocatorias and no OTROS left (read-only on 5433: 1,135 convocatorias with current grants, 684 LOCAL · 317 AUTONOMICA · 114 ESTADO · 20 OTROS).*
 Regex, scored against P4. Precision and recall per class **and per stratum**.
 **Done when:** the error rate is measured. If it differs materially across strata, the 34.5%/7.8% finding is not publishable as-is.
 Spec: [03](03-clasificacion.md)
+
+*Built 2026-09-25 (`PROGRESS.md` §35; supersedes the note above that P5 "waits for more data": the owner chose to continue with a January held-out set, DP5-1). **Done when — met:** the error rate is measured. Held-out, `regex-v1`: 159/174; `concesion_directa` precision 29/29, recall 29/43, and the recall **differs across strata** (ESTADO 3/9, AUTONOMICA 2/3, LOCAL 24/31). By this section's own sentence, the 34.5 %/7.8 % finding is not publishable as-is. Whether the difference is material, and whether P6 is needed, is the owner's call. The real test on other months comes later (DP5-9).*
 
 ### P6. Ollama classifier — only if P5 is inadequate
 Evaluated on the same labels. Skipped entirely if the regex suffices.
