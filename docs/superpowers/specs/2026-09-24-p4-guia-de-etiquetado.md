@@ -84,4 +84,4 @@ ambiguity keeps `sin_determinar` or the lower confidence.
 3. A random spot-check of about 30 rows (10 per main stratum), to measure agreement between
    a person and this guide.
 
-> *Decided by the owner 2026-09-24: **the four classes stay** (no fifth class; R4 rows remain `concurrencia_competitiva`, flagged), and **convenios stay separate** (R1+D rows remain `convenio`). The headline's direct-award share therefore counts only what is not a convenio; convenios are reported beside it, never folded in.* *Item 3 stays open.*
+> *Decided by the owner 2026-09-24: **the four classes stay** (no fifth class; R4 rows remain `concurrencia_competitiva`, flagged), and **convenios stay separate** (R1+D rows remain `convenio`). The headline's direct-award share therefore counts only what is not a convenio; convenios are reported beside it, never folded in.* *Item 3 stays open.* *Later the same day the owner accepted the labels as they stand ("rows are ok by now") **without** the spot-check; it is deferred, not done, so the labels remain unchecked by a person.*
