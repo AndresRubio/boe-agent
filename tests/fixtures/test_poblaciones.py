@@ -918,8 +918,8 @@ def test_la_prueba_p5_tiene_las_cuotas_del_diseno():
 
     etiquetas = cargar_prueba(ruta=RUTA_PRUEBA)
     assert len(etiquetas) == 174
-    assert {n: p.denominador for n, p in balance(etiquetas).items()} == {
-        "ESTADO": 54, "AUTONOMICA": 60, "LOCAL": 60, "OTROS": 0
+    assert {n: (p.numerador, p.denominador) for n, p in balance(etiquetas).items()} == {
+        "ESTADO": (54, 54), "AUTONOMICA": (60, 60), "LOCAL": (60, 60), "OTROS": (0, 0)
     }
 
 

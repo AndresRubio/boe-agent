@@ -195,11 +195,13 @@ class TestElFicheroEmpaquetado:
         ]
         assert len(conjunto_evaluable(etiquetas)) == 200
 
-    def test_el_etiquetador_dice_que_es_un_modelo(self):
+    @pytest.mark.parametrize("cargar", [cargar_etiquetas, cargar_prueba], ids=["desarrollo", "prueba"])
+    def test_el_etiquetador_dice_que_es_un_modelo(self, cargar):
         # Que nadie confunda estas etiquetas con las de una persona (guía §0).
-        assert {e.etiquetador for e in cargar_etiquetas()} == {"claude-opus-5-5"}
+        assert {e.etiquetador for e in cargar()} == {"claude-opus-5-5"}
 
-    def test_cada_etiqueta_es_la_de_la_regla_que_cita_su_nota(self):
+    @pytest.mark.parametrize("cargar", [cargar_etiquetas, cargar_prueba], ids=["desarrollo", "prueba"])
+    def test_cada_etiqueta_es_la_de_la_regla_que_cita_su_nota(self, cargar):
         # Guía §1: la `nota` empieza por `R<n> · <confianza> · `, y la regla
         # decide la clase. Una etiqueta cambiada a mano sin cambiar su regla
         # (o al revés) pone esto en rojo.
@@ -211,15 +213,17 @@ class TestElFicheroEmpaquetado:
             "R8": "sin_determinar",
         }
         assert set(clase_de_regla.values()) == CLASES
-        for e in cargar_etiquetas():
+        for e in cargar():
             regla, confianza, motivo = e.nota.split(" · ", 2)
             assert clase_de_regla[regla] == e.ruta_concesion, e.id_convocatoria
             assert confianza in {"alta", "media", "baja"}, e.id_convocatoria
             assert motivo.strip(), e.id_convocatoria
 
-    def test_la_prueba_empaquetada_existe_y_aun_no_esta_etiquetada(self):
-        from boe_agent.dominio.ruta_concesion import cargar_prueba
-
+    def test_la_prueba_empaquetada_esta_etiquetada_y_es_evaluable(self):
         etiquetas = cargar_prueba()
         assert len(etiquetas) == 174
-        assert all(e.ruta_concesion is None for e in etiquetas)
+        assert all(e.ruta_concesion is not None for e in etiquetas)
+        assert [(p.numerador, p.denominador) for p in balance(etiquetas).values()] == [
+            (54, 54), (60, 60), (60, 60), (0, 0)
+        ]
+        assert len(conjunto_evaluable(etiquetas)) == 174
