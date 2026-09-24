@@ -89,3 +89,72 @@ def test_toda_clase_devuelta_esta_en_clases(cargar):
     # Guarda del diseño §4. Sólo afirma pertenencia: no imprime ni cuenta nada
     # del conjunto de prueba (DP5-4, DP5-5).
     assert all(clasificar(e.convocatoria).clase in CLASES for e in cargar())
+
+
+# Ronda de revisión 1: títulos inventados que fijan los arreglos y las piezas
+# añadidas por el implementador. Ninguno viene del conjunto de prueba.
+
+CASOS_CON_REGLA = [
+    # El nombre de la regla es el código de la guía (se compara con `nota`).
+    ("Convenio de colaboración con la Peña Ciclista, subvención nominativa", "convenio", "R1+D"),
+    ("Convenio de colaboración con la Peña Ciclista", "convenio", "R1"),
+    ("Pagos directos a la agricultura, campaña 2026", "concurrencia_competitiva", "R4-PAC"),
+    ("Subvención directa al Orfeón del Pueblo", "concesion_directa", "R2"),
+    ("Premios de fotografía 2026", "concurrencia_competitiva", "R3"),
+    ("Ayudas en régimen de concurrencia no competitiva para el comercio", "concurrencia_competitiva", "R4"),
+    ("Asignaciones a los grupos políticos, primer trimestre", "concesion_directa", "R5"),
+    ("Subvención a la Asociación de Mayores El Roble", "concesion_directa", "R6"),
+    ("Se convocan ayudas para el alquiler de vivienda", "concurrencia_competitiva", "R7"),
+    # R2: piezas propias.
+    ("Subvención excluida de concurrencia a la Fundación del Mar", "concesion_directa", "R2"),
+    ("Ayuda sin concurrencia a la Hermandad de Pescadores", "concesion_directa", "R2"),
+    ("Subvencions directes a entitats esportives", "concesion_directa", "R2"),
+    # R2, MINOR 6: la concesión directa dicha con otras palabras.
+    ("Subvenciones concedidas de forma directa a entidades del tercer sector", "concesion_directa", "R2"),
+    ("Ayudas otorgadas directamente a los municipios afectados por el temporal", "concesion_directa", "R2"),
+    # R3 y R4 en gallego.
+    ("Axudas en réxime de concorrencia competitiva para o comercio", "concurrencia_competitiva", "R3"),
+    ("Axudas en réxime de concorrencia non competitiva", "concurrencia_competitiva", "R4"),
+    # R4-PAC, MINOR 5: el nombre oficial del pago a jóvenes y el singular.
+    ("Ayuda complementaria a la renta para jóvenes agricultores 2026", "concurrencia_competitiva", "R4-PAC"),
+    ("Pago directo a los agricultores, campaña 2026", "concurrencia_competitiva", "R4-PAC"),
+    # R6, IMPORTANT 1: los destinatarios únicos más comunes.
+    ("Subvención al Ayuntamiento de Villanueva para la piscina", "concesion_directa", "R6"),
+    ("Subvenció a l'Ajuntament de Vic", "concesion_directa", "R6"),
+    ("Axuda ao Concello de Lalín", "concesion_directa", "R6"),
+    ("Subvención a la Comunidad de Regantes del Canal", "concesion_directa", "R6"),
+    ("Subvención a la Sociedad Cultural La Amistad", "concesion_directa", "R6"),
+    ("Subvención a la Cooperativa Agraria San Isidro", "concesion_directa", "R6"),
+    ("Subvención al Colegio Oficial de Médicos", "concesion_directa", "R6"),
+    ("Subvención a la Mancomunidad del Valle", "concesion_directa", "R6"),
+    ("Subvención a la Diputación Provincial para el archivo", "concesion_directa", "R6"),
+    ("Subvención a la Comarca del Bajo Río", "concesion_directa", "R6"),
+    ("Ayuda a la Entidad Local Menor de Fuentes", "concesion_directa", "R6"),
+    ("SUBVENCIÓN COFRADÍA DEL SANTO ENTIERRO", "concesion_directa", "R6"),
+    ("Subvención a la Banda de Música La Lira", "concesion_directa", "R6"),
+    # R6: los plurales siguen fuera.
+    ("Subvenciones a ayuntamientos de la comarca", "sin_determinar", "ninguna"),
+    ("Subvención a cooperativas agrarias", "sin_determinar", "ninguna"),
+    # R6, IMPORTANT 2: la banda ancha no es una banda de música.
+    ("Subvención para banda ancha en zonas rurales", "sin_determinar", "ninguna"),
+    ("Ayuda a la banda ancha ultrarrápida", "sin_determinar", "ninguna"),
+    # R6: "para" introduce la finalidad, no el destinatario.
+    ("Subvención para la sociedad de la información", "sin_determinar", "ninguna"),
+    # R7: piezas propias.
+    ("Bases para la concesión de ayudas al pequeño comercio", "concurrencia_competitiva", "R7"),
+    ("BBRR ayudas al pequeño comercio 2026", "concurrencia_competitiva", "R7"),
+    ("Resolució per la qual es convoquen ajuts a la creació", "concurrencia_competitiva", "R7"),
+    ("Convócanse axudas para a mellora de vivendas", "concurrencia_competitiva", "R7"),
+    # R7, MINOR 3: participio y "convocante" no son una convocatoria (R8).
+    ("Resolución por la que se conceden las ayudas convocadas por Orden de 3 de marzo", "sin_determinar", "ninguna"),
+    ("Resolución de la entidad convocante sobre la justificación de ayudas", "sin_determinar", "ninguna"),
+    # R3, MINOR 4: el concurso de acreedores no es un concurso.
+    ("Ayudas a trabajadores de empresas en concurso de acreedores", "sin_determinar", "ninguna"),
+    # MINOR 7: sin tolerancias de errata sacadas de un solo título.
+    ("Ayuda excecional a la vivienda", "sin_determinar", "ninguna"),
+]
+
+
+@pytest.mark.parametrize("titulo,clase,regla", CASOS_CON_REGLA, ids=[c[0][:40] for c in CASOS_CON_REGLA])
+def test_clase_y_regla(titulo, clase, regla):
+    assert clasificar(titulo) == Clasificacion(clase, regla)

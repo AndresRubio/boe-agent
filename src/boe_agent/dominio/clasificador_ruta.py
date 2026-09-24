@@ -26,6 +26,12 @@ VERSION = "regex-v1"
 
 @dataclass(frozen=True)
 class Clasificacion:
+    """La clase de un título y la regla que la decidió.
+
+    `clase` está en `CLASES`; `regla` es el código de la guía de P4 (`R1`,
+    `R1+D`, `R2`...`R7`, `R4-PAC` para la trampa de la PAC) o `"ninguna"`,
+    para poder compararla con el prefijo de `nota` de las etiquetas."""
+
     clase: str
     regla: str
 
@@ -52,8 +58,10 @@ _CONVENIO = r"\bconveni(?:o|os|s)?\b"
 _DIRECTA = (
     r"\bconcess?io(?:n|nes)? direct(?:a|as|e|es)\b"  # concesión / concessió directa
     r"|\bsubv(?:\.|encion|enciones|encio|encions) direct(?:a|as|e|es)\b"
+    r"|\bde (?:forma|manera) directa\b"
+    r"|\b(?:concedid|otorgad|adjudicad)\w* directamente\b"
     r"|\bnominativ\w*"  # nominativa, -o, -as, -es, -ament, -amente
-    r"|\bexcep?cional(?:es)?\b"  # también la errata "excecional"
+    r"|\bexcepcional(?:es)?\b"
     r"|\b(?:excluid|exceptuad|exent)\w* de (?:la )?conc[ou]rrencia\b"
     r"|\bsin conc[ou]rrencia\b"
 )
@@ -63,13 +71,20 @@ _DIRECTA = (
 #: "asociaciones" terminan donde pide `\b`).
 _CABEZA_SINGULAR = r"(?:subvencion|subvencio|subv\.|ayuda|axuda|aportacion|aportacio)"
 _ENTIDAD_SINGULAR = (
+    # Organizaciones privadas y del tercer sector.
     r"(?:asociacion|associacio|fundacion|fundacio|club|cofradia|confraria"
     r"|hermandad|germandat|federacion|federacio|parroquia|ampa|agrupacion|agrupacio"
-    r"|orfeon|coral|banda|pena|consorcio|consorci|patronato|universidad|universitat"
-    r"|cruz roja|caritas)"
+    r"|sociedad|societat|cooperativa|colegio|entidad|entitat|comunidad|comunitat"
+    r"|orfeon|coral|banda(?! ancha)|pena|cruz roja|caritas"
+    # Organismos públicos que reciben una subvención.
+    r"|ayuntamiento|ajuntament|concello|diputacion|diputacio|mancomunidad|mancomunitat"
+    r"|comarca|consorcio|consorci|patronato|universidad|universitat)"
 )
-#: Preposición y artículo opcionales ("a la", "al", "ao" gallego, "a l'" catalán).
-_DESTINATARIO = r"(?:(?:a|al|ao|para|a favor de) )?(?:la |el |l['’`] ?)?"
+#: Preposición y artículo opcionales ("a la", "al", "ao" gallego, "a l'"
+#: catalán). Por qué: muchos títulos ponen el destinatario sin preposición
+#: ("SUBVENCIÓN COFRADÍA …"). No incluye "para": introduce la finalidad
+#: ("para la sociedad de la información"), no el destinatario.
+_DESTINATARIO = r"(?:(?:a|al|ao|a favor de) )?(?:la |el |l['’`] ?)?"
 
 #: (regla, patrón sobre el título normalizado, clase), en orden de precedencia
 #: de la guía de P4 §1: convenio antes que directa, las trampas antes que la
@@ -83,9 +98,9 @@ _REGLAS: tuple[tuple[str, re.Pattern[str], str], ...] = (
     (
         "R4-PAC",
         re.compile(
-            r"\bpagos directos\b"
+            r"\bpagos? directos?\b"
             r"|\bayudas directas a la (?:agricultura|ganaderia)\b"
-            r"|\bpago complementario\b.*\bjovenes\b"
+            r"|\b(?:pago|ayuda) complementari[oa]\b.*\bjovenes agricultor"
         ),
         "concurrencia_competitiva",
     ),
@@ -96,13 +111,13 @@ _REGLAS: tuple[tuple[str, re.Pattern[str], str], ...] = (
         "R3",
         re.compile(
             r"\bconc[ou]rrencia competitiva\b"
-            r"|\bconcurs(?:o|os)?\b"
+            r"|\bconcurs(?:o|os)?\b(?! de (?:acreedores|creditors))"
             r"|\bpremi(?:o|os|s)?\b"
         ),
         "concurrencia_competitiva",
     ),
     # R4: abierta pero no competitiva; va a la clase más cercana, marcada.
-    ("R4", re.compile(r"\bconc[ou]rrencia no competitiva\b"), "concurrencia_competitiva"),
+    ("R4", re.compile(r"\bconc[ou]rrencia non? competitiva\b"), "concurrencia_competitiva"),
     # R5: asignaciones a grupos políticos o a partidos, fijadas sin convocatoria.
     (
         "R5",
@@ -122,9 +137,11 @@ _REGLAS: tuple[tuple[str, re.Pattern[str], str], ...] = (
     (
         "R7",
         re.compile(
-            r"\bconvo[cq]\w*"  # convoca(n), convocatoria, convoquen
+            # convoca(n), convocar, convocatoria(s); gallego convócase(n);
+            # catalán convoquen, convocatòries. No "convocadas" ni "convocante".
+            r"\bconvoca(?:n|r|se|nse|toria|torias|tories)?\b|\bconvoquen\b"
             r"|\bbases (?:regulador|que rigen|especific|generales)\w*"
-            r"|^bases\b|\bbbrr\b"
+            r"|^bases\b|\bbbrr\b"  # BBRR: la abreviatura de "bases reguladoras"
         ),
         "concurrencia_competitiva",
     ),
@@ -134,6 +151,8 @@ assert all(clase in CLASES for _, _, clase in _REGLAS)
 
 
 def clasificar(titulo: str) -> Clasificacion:
+    """La primera regla de `_REGLAS` que casa con el título normalizado
+    decide; si ninguna casa, `sin_determinar` con regla `"ninguna"` (R8)."""
     texto = normalizar(titulo)
     for regla, patron, clase in _REGLAS:
         if patron.search(texto):
