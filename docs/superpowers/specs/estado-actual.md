@@ -106,6 +106,17 @@ lets them gain it first). Until then its CHECK and its view body are still edita
 > `sin_clasificar` rows are `V` 685 · `Q` 476 · `N` 32 · `W` 5 · `Y` 1 (plus 35 without a
 > NIF). Cruz Roja reads `sin_animo_lucro`. PROGRESS.md §24.*
 
+**`0001`–`0025` are applied and frozen on 5433 as of 2026-09-24**, per `migracion.aplicada_en`
+(UTC): `0017`–`0020` on 2026-09-23 at 07:38, `0021` at 10:58, and `0022` at 16:05; `0023`–`0025` on
+2026-09-24 at 09:57, at the owner's request, by calling `migraciones.aplicar` directly, so no
+command ran and no request went to BDNS or BOE. Any schema change is now `0026` or later.
+Checked read-only afterwards: `buscar getinsa` → `nif:B84840685`, `ficha telefonica` →
+`nif:A78053147` (1 contract, 2157000.00), and the two views `0025` re-created serve 7 and 0
+rows, as before.
+
+> *The five paragraphs below were written while each migration was still unapplied and are
+> kept as they stood.*
+
 **`0017_retraso_publicacion.sql` (P2) was written 2026-09-23 and is unapplied on 5433** until
 a writing command runs there (the intended one is `entidades` or any projection;
 `retrasos` itself applies nothing and exits 2 until then). Until then its column and both
