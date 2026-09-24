@@ -104,6 +104,10 @@ prefix and that column are what the enforcement reads.
 | `v_metrica_concentracion_organo` | one row per órgano with current contracts | `nif_organo, contratos, adjudicatarios, euros, euros_top1, hhi` (the masked/NULL awardee keys count as their own recipient each — `adjudicatario_sin_clave` rows are **excluded** from the recipient count and their euros reported in `euros_sin_clave`) |
 | `v_metrica_solapamiento` | one row per NIF present in both ledgers | `nif, contratos, euros_contratos, concesiones, euros_concesiones` — two columns, **never summed** |
 
+> *2026-09-24, unit P7b: these two views read `nif_adjudicatario` as stored; migration
+> `0025` re-creates both with `upper(nif_adjudicatario)`, the awardee identity F1 and P3b
+> already use. See [the P7b design](2026-09-24-unidad-p7b-nif-adjudicatario-design.md).*
+
 **Shares are served as pairs** (`euros_top1`, `euros`), not as percentages, so the
 reporter computes the ratio and carries the population name — the same rule `v_cobertura`
 follows; `hhi` is the one derived number because it has no pair form.

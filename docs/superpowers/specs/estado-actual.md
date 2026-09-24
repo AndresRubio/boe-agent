@@ -30,6 +30,7 @@ taxonomy dimension tables. Then units 2, 3, 4 and 5 of the ingestion order:
 | O1 | the work queue (decision 21) | migration `0021`: `cola_de_trabajo (fuente, ventana)` + `v_cobertura` `dias en dead_letter`; `db/cola.py` (`encolar/reclamar/completar/fallar/reparto`, backoff, 3 h lease); `comandos/cola.py` (`encolar|procesar|estado|reabrir`, sixteenth entry point) |
 | F1 | the entity dossier | `dominio/entrada_ficha.py`, `db/lectura.leer_varias`, `db/ficha.py`, `comandos/ficha.py` (read-only, seventeenth entry point); no migration |
 | P3b | the awardee search | migration `0024`: `buscar_adjudicatarios`; a fifth corpus in `comandos/buscar.py`; `ficha <texto>` across both ledgers (`db/ficha.resolver`) |
+| P7b | one awardee identity in the metric views | migration `0025`: `v_metrica_concentracion_organo` and `v_metrica_solapamiento` read `upper(nif_adjudicatario)` |
 
 P5 (the award-route classifier) waits on P4's labels: the file ships with 0 of 200, and they are the owner's.
 
@@ -127,6 +128,13 @@ without them. PROGRESS.md §27.
 like `0023`: the next writing command applies and freezes both. It adds one function and
 writes no row. Until then `buscar` and `ficha <texto>` exit 2 there naming `0024`; `ficha
 <NIF>` is unaffected. PROGRESS.md §32.
+
+**`0025_metricas_nif_adjudicatario.sql` (P7b) was written 2026-09-24 and is unapplied on
+5433**, like `0023` and `0024`: the next writing command freezes `0023`–`0025` together. It
+re-creates `v_metrica_concentracion_organo` and `v_metrica_solapamiento` with
+`upper(nif_adjudicatario)` and writes no row, so applying it adds no row and changes no
+figure served today (0 lowercase NIFs, measured read-only). Until then both view bodies are
+still editable in place. PROGRESS.md §33.
 
 > *Until P7 the paragraph above read "`0017` and `0018` are both written and unapplied
 > there, and the next writing command applies and freezes the two together".*

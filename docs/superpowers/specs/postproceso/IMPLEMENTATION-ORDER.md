@@ -155,6 +155,10 @@ text test asserts `0019` contains no coverage predicate; and the reporter prints
 >
 > *2026-09-23, P7 built: it computes ratios from those pairs in the reporter and defines no
 > fourth — `0019` adds no `v_cobertura` row and no coverage predicate.*
+>
+> *2026-09-24, unit P7b ([design](../2026-09-24-unidad-p7b-nif-adjudicatario-design.md)): the
+> awardee identity in the two BOE metric views is `upper(nif_adjudicatario)`, as in F1 and
+> P3b; `0025`.*
 
 ---
 
