@@ -93,6 +93,11 @@ Status against the done-when:
   `normalizar_busqueda` handles it (`765c0f3`).
 Spec: [02](02-busqueda.md)
 
+> *2026-09-24, unit P3b ([design](../2026-09-24-unidad-p3b-adjudicatarios-design.md),
+> `PROGRESS.md` §32): the index `contrato_busqueda_idx`, left without a function by `0018`,
+> is served by `buscar_adjudicatarios` in `0024` — a fifth corpus. Masked or NIF-less
+> awardees come back one row per contract and never get a dossier.*
+
 ### P4. Labelled evaluation set — **built 2026-09-23 as scaffold**
 ~200 convocatorias hand-labelled, stratified by `nivel1`.
 **Done when:** the set exists, is version-controlled, and per-stratum counts are balanced enough to measure a difference.

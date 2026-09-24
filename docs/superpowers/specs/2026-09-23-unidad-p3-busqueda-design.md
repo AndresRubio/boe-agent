@@ -120,6 +120,9 @@ All `STABLE`, all built on `plainto_tsquery('spanish', normalizar_busqueda($1))`
 empty or stop-word-only query yields an empty `tsquery`, which matches nothing and returns
 zero rows, never an error):
 
+> *Amended 2026-09-24: there are five functions. P3b added `buscar_adjudicatarios` in
+> `0024` over `contrato_busqueda_idx` ([design](2026-09-24-unidad-p3b-adjudicatarios-design.md)).*
+
 | function | returns, one row per … |
 |---|---|
 | `buscar_entidades(texto)` | `entidad`: `clave, nif, nombre_preferido, grafias_coincidentes, veces_coincidentes` — matched through `entidad_nombre` **or** `nombre_preferido`, ordered by `veces_coincidentes DESC, clave` |

@@ -207,11 +207,18 @@ Exit codes and messages:
 | `Nif` with no row in either ledger | `ningún libro tiene filas para nif:<v>` + section 4 (periods and coverage) | 1 | yes |
 | dossier printed | as above | 0 | yes |
 
+> *Amended 2026-09-24 by P3b: `Ninguna` now prints `"<texto>": ninguna entidad ni
+> adjudicatario coincide`, and the note about finding an awardee by NIF is gone;
+> `Candidatas` prints `<total> claves coinciden` with each ledger's counts on its own; any
+> outcome reached by name prints `además casan N adjudicaciones del BOE con NIF enmascarado
+> o ausente; …` when such hits exist.*
+
 ## 3. What F1 does not build
 
 - **A name search over BOE awardees.** `ficha telefonica` answers 0 matches, with the note
   that says why; `ficha A78053147` works. Searching `adjudicatario_raw` waits for the BOE
   backfill, when there are enough names to test it against.
+  *(Superseded 2026-09-24 by P3b: `ficha telefonica` now searches BOE awardees too.)*
 - **Payer and buyer dossiers** (`convocante`, `organo`): a later unit.
 - **A per-entity quarantine count.** `cuarentena` stores no NIF, only a pointer to the raw
   page; counting an entity's quarantined records would need a new `v_cobertura` branch that
@@ -273,6 +280,7 @@ None. No migration, no stored row; every decision below is an edit away.
 - **DF1-6** A NIF with rows in neither ledger exits 1 and still prints the periods, so "not
   found" is scoped to what was swept.
 - **DF1-7** No BOE name search; the 0-match message names the limit.
+  *(Superseded 2026-09-24 by P3b.)*
 
 ## 7. What this design cannot prove
 

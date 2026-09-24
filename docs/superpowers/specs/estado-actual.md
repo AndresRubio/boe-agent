@@ -29,6 +29,7 @@ taxonomy dimension tables. Then units 2, 3, 4 and 5 of the ingestion order:
 | P4 | the labelled evaluation set (scaffold) | `dominio/ruta_concesion.py`, `datos/ruta_concesion_etiquetas.csv` (200 rows, 0 labels), `tests/fixtures/muestrear_ruta_concesion.py`; no migration |
 | O1 | the work queue (decision 21) | migration `0021`: `cola_de_trabajo (fuente, ventana)` + `v_cobertura` `dias en dead_letter`; `db/cola.py` (`encolar/reclamar/completar/fallar/reparto`, backoff, 3 h lease); `comandos/cola.py` (`encolar|procesar|estado|reabrir`, sixteenth entry point) |
 | F1 | the entity dossier | `dominio/entrada_ficha.py`, `db/lectura.leer_varias`, `db/ficha.py`, `comandos/ficha.py` (read-only, seventeenth entry point); no migration |
+| P3b | the awardee search | migration `0024`: `buscar_adjudicatarios`; a fifth corpus in `comandos/buscar.py`; `ficha <texto>` across both ledgers (`db/ficha.resolver`) |
 
 P5 (the award-route classifier) waits on P4's labels: the file ships with 0 of 200, and they are the owner's.
 
@@ -121,6 +122,11 @@ families and the accent list — and the four function bodies are still editable
 freezes the three together. `0019` adds seven views and writes no row; until then their
 bodies are still editable in place. `metricas` applies nothing and exits 2 on a base
 without them. PROGRESS.md §27.
+
+**`0024_buscar_adjudicatarios.sql` (P3b) was written 2026-09-24 and is unapplied on 5433**,
+like `0023`: the next writing command applies and freezes both. It adds one function and
+writes no row. Until then `buscar` and `ficha <texto>` exit 2 there naming `0024`; `ficha
+<NIF>` is unaffected. PROGRESS.md §32.
 
 > *Until P7 the paragraph above read "`0017` and `0018` are both written and unapplied
 > there, and the next writing command applies and freezes the two together".*

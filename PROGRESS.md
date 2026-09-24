@@ -17,8 +17,8 @@ persistent row. See §17 and §18.)* *(2026-09-17, later: the owner reaffirmed d
 16 — winners and final amounts only — and `ofertas_recibidas` came out of `0010`,
 `Contrato` and `db/contratos.py`. §18.)* *(2026-09-22: **unit P1 built** — `tipo_entidad`
 on `entidad` from two published CSVs, the curated `Q` list of twenty NIFs, migration `0016`
-**applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)* *(2026-09-23: **unit P2 built** — `concesion.retraso_publicacion` generated, `v_retraso_publicacion` per award month with its truncation horizon in the row, the read-only `retrasos` reporter (thirteenth entry point); migration `0017` **written, unapplied on 5433** *(applied and frozen there 2026-09-23, with `0018`–`0020`)*. §25.)* *(2026-09-23: **unit P3 built** — `spanish` full-text search over names and descriptions through one `IMMUTABLE` normaliser (six mojibake families), six expression GIN indexes and four `buscar_*` functions; the read-only `buscar` reporter (fourteenth entry point); `CREU ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` resolve to `Q2866001G`; migration `0018` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §26.)* *(2026-09-23: **unit P7 built** — seven `v_metrica_*` views with `libro` first, shares served as pairs, no coverage figure of their own; the read-only `metricas` reporter (fifteenth entry point) prints each libro's `v_cobertura` companions after every metric and the priorities caveat before composition; migration `0019` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §27.)* *(2026-09-23: **unit P4 built as scaffold** — 200 convocatorias drawn deterministically (60/60/60 + all 20 OTROS, seed `p4-2026-09-23`) into `datos/ruta_concesion_etiquetas.csv` with **0 of 200 labels, the owner's**; a loader that refuses to evaluate below 30 labels per stratum; no migration, no entry point. P5 waits on the labels. §28.)* *(2026-09-23: **unit O1 built** — decision 21's work queue: `cola_de_trabajo (fuente, ventana)` with `claim/complete/fail`, exponential backoff, a 3 h lease and `dead_letter` served as a `v_cobertura` companion; `cola` is the sixteenth entry point; migration `0021` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §29.)* *(2026-09-23: **unit S8b built** — `v_cobertura`'s `descartes de L0` summed every fetch of every page of append-only `l0_paginas` (2,880,491 / 2,931,013 on 5433 after the queue re-swept six January days); it now counts the latest fetch of each page of the current cut, the rule of `paginas_redactadas._recorte_vigente` (2,428,117 / 2,469,875); migration `0023` **written, unapplied on 5433**. §30.)* *(2026-09-23: **unit F1 built** — `ficha <NIF | texto>` prints one recipient's grants and contracts in two blocks never summed, then every ledger-wide `v_cobertura` row of both ledgers and the periods actually swept; no migration; the seventeenth entry point and the eighth read-only one. Read-only acceptance against 5433: `ficha "cruz roja"` 6 vigentes · 806564.49, exit 0; `ficha A78053147` 0 grants, 1 contract, 2157000.00, exit 0; `ficha fundacion` 148 candidatas, exit 1; `ficha A63422141` 1,531 vigentes, exit 0; `ficha '****0891*'` exit 2 without connecting — every figure cross-checked by its own read-only `SELECT`, and `SELECT count(*) FROM migracion` unchanged at 22 before and after. §31.)*
-Test suite: **2,784 passed, 11 deselected, 1 xfailed** offline on CPython 3.12.13 (2026-09-23, with F1, §31, and S8b, §30, merged — the two touched disjoint test files, and the `def test_` count adds up: 1,966 + 43 + 19 = 2,028; 2,765 on F1's branch alone, 2,725 on S8b's alone; 2,694 after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
+**applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)* *(2026-09-23: **unit P2 built** — `concesion.retraso_publicacion` generated, `v_retraso_publicacion` per award month with its truncation horizon in the row, the read-only `retrasos` reporter (thirteenth entry point); migration `0017` **written, unapplied on 5433** *(applied and frozen there 2026-09-23, with `0018`–`0020`)*. §25.)* *(2026-09-23: **unit P3 built** — `spanish` full-text search over names and descriptions through one `IMMUTABLE` normaliser (six mojibake families), six expression GIN indexes and four `buscar_*` functions; the read-only `buscar` reporter (fourteenth entry point); `CREU ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` resolve to `Q2866001G`; migration `0018` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §26.)* *(2026-09-23: **unit P7 built** — seven `v_metrica_*` views with `libro` first, shares served as pairs, no coverage figure of their own; the read-only `metricas` reporter (fifteenth entry point) prints each libro's `v_cobertura` companions after every metric and the priorities caveat before composition; migration `0019` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §27.)* *(2026-09-23: **unit P4 built as scaffold** — 200 convocatorias drawn deterministically (60/60/60 + all 20 OTROS, seed `p4-2026-09-23`) into `datos/ruta_concesion_etiquetas.csv` with **0 of 200 labels, the owner's**; a loader that refuses to evaluate below 30 labels per stratum; no migration, no entry point. P5 waits on the labels. §28.)* *(2026-09-23: **unit O1 built** — decision 21's work queue: `cola_de_trabajo (fuente, ventana)` with `claim/complete/fail`, exponential backoff, a 3 h lease and `dead_letter` served as a `v_cobertura` companion; `cola` is the sixteenth entry point; migration `0021` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §29.)* *(2026-09-23: **unit S8b built** — `v_cobertura`'s `descartes de L0` summed every fetch of every page of append-only `l0_paginas` (2,880,491 / 2,931,013 on 5433 after the queue re-swept six January days); it now counts the latest fetch of each page of the current cut, the rule of `paginas_redactadas._recorte_vigente` (2,428,117 / 2,469,875); migration `0023` **written, unapplied on 5433**. §30.)* *(2026-09-23: **unit F1 built** — `ficha <NIF | texto>` prints one recipient's grants and contracts in two blocks never summed, then every ledger-wide `v_cobertura` row of both ledgers and the periods actually swept; no migration; the seventeenth entry point and the eighth read-only one. Read-only acceptance against 5433: `ficha "cruz roja"` 6 vigentes · 806564.49, exit 0; `ficha A78053147` 0 grants, 1 contract, 2157000.00, exit 0; `ficha fundacion` 148 candidatas, exit 1; `ficha A63422141` 1,531 vigentes, exit 0; `ficha '****0891*'` exit 2 without connecting — every figure cross-checked by its own read-only `SELECT`, and `SELECT count(*) FROM migracion` unchanged at 22 before and after. §31.)* *(2026-09-24: **unit P3b built** — BOE awardees searchable by name: `buscar_adjudicatarios` in migration `0024` (**written, unapplied on 5433**, with `0023`), a fifth corpus in `buscar`, and `ficha <texto>` across both ledgers merged by `clave`; masked hits one row per contract, never aggregated, never a dossier. §32.)*
+Test suite: **2,829 passed, 11 deselected, 1 xfailed** offline on CPython 3.12 (2026-09-24, with P3b, §32; 2,784 after F1, §31, and S8b, §30, merged — the two touched disjoint test files, and the `def test_` count adds up: 1,966 + 43 + 19 = 2,028; 2,765 on F1's branch alone, 2,725 on S8b's alone; 2,694 after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
 and **11** tests carry `-m red`, of which unit 7's byte-identity test is the only one
 ever run (it passed, 2026-09-17). *(This line read 1,815 from 2026-09-17 to 2026-09-22.)*
 
@@ -2149,6 +2149,65 @@ failure mode this repository's phase-1 post-mortem identified:
    decision (`PLAN.md` D4) and now also because `entidad` is no longer keyed by
    `nif` alone. A test replaces it after projection exists. The spec drawings in
    `storage/01-model.md` now say so.
+
+---
+
+## 32. Unit P3b — "The awardee is found by name". Built 2026-09-24
+
+A fifth search corpus. Design:
+[`docs/superpowers/specs/2026-09-24-unidad-p3b-adjudicatarios-design.md`](docs/superpowers/specs/2026-09-24-unidad-p3b-adjudicatarios-design.md);
+plan: `docs/superpowers/plans/2026-09-24-unidad-p3b-adjudicatarios.md`. Migration `0024`
+adds `buscar_adjudicatarios(text)` over the index `0018` built and no function used; `buscar`
+prints it as its last corpus; `ficha <texto>` searches both ledgers in one snapshot and merges
+hits by `clave`, so a company that only wins contracts is found by name. **`0024` is written
+and unapplied on 5433** (with `0023`): until the owner runs a writing command there, `buscar`
+and `ficha <texto>` exit 2 naming `0024`, and `ficha <NIF>` works as before. No new entry
+point: seventeen, eight read-only.
+
+### What was built
+
+| commit | subject |
+|---|---|
+| `5525efa` | P3b, diseño: el adjudicatario del BOE se busca por su nombre (`buscar_adjudicatarios` en `0024`, quinto corpus de `buscar`, `ficha <texto>` en los dos libros; lo enmascarado, una fila por contrato y sin ficha) |
+| `9701702` | P3b tiene su plan: cinco tareas en orden (`0024` con sus pruebas y las tres bases "sin `0018`" que también dejan fuera `0024`, el quinto corpus de `buscar`, la ficha por nombre en los dos libros, la feature, documentación), y el diseño corregido al leer el código: `buscar` no imprime `… y N más`, las cuentas van siempre en plural, y C14 cubre la fixtura real del BOE |
+| `17e6d7a` | P3b, tarea 1: `0024` crea `buscar_adjudicatarios` sobre el índice que `0018` dejó sin función: un NIF completo es una fila por `upper(nif)` con su grafía que casa más frecuente, lo enmascarado es una fila por contrato y nunca se agrupa, sólo vigentes, sin dinero; las tres bases "sin `0018`" dejan fuera también `0024` |
+| `a9c094b` | P3b, tarea 1, arreglo: `0024` detecta la máscara con `NOT LIKE '%*%'` (el patrón único del proyecto) en vez de `position`, y el barrido de `test_mascara.py` trata `CREATE FUNCTION` como una marca más, igual que ya trata una vista, para que `buscar_adjudicatarios` deje de leerse como una guarda sin nombre |
+| `a4ff40f` | P3b, tarea 2: `buscar` tiene un quinto corpus, los adjudicatarios del BOE, el último de la línea de resumen con su cuenta verdadera; un NIF completo sale como una entidad y lo enmascarado o sin NIF como su anuncio con "sin ficha"; una base sin `0024` sale con 2 diciendo qué migración falta, que ahora se nombra por función |
+| `f732d52` | P3b, tarea 3: `ficha <texto>` busca en los dos libros en una instantánea y funde por clave: quien sólo gana contratos tiene ficha por su nombre, el mismo NIF en los dos libros es una candidata con cada cuenta en su sitio y el orden no las suma; lo enmascarado nunca es candidata, se cuenta y se dice en una línea tras la cabecera |
+| `19cbd2e` | P3b, tarea 3, arreglo 1: la revisión abre cuatro huecos y los cuatro se cierran con pruebas -- una clave fundida en las candidatas nunca imprime la suma de sus dos cuentas, el aviso de "sin ficha" también sale con `Candidatas` y con una clave vacía por nombre (una grafía que no se desaprende aunque sus concesiones dejen de ser vigentes), y la línea tras la cabecera se cuenta una sola vez; la cabecera del módulo deja de decir "un NIF sin filas" cuando también llega por nombre |
+| `a5de546` | P3b, tarea 4: la feature `el adjudicatario se busca por su nombre`: quien sólo gana contratos tiene ficha por su nombre, el mismo NIF en los dos libros es una clave, y un enmascarado se cuenta y no tiene ficha |
+
+### Decisions taken with the owner (2026-09-24)
+
+- This unit before payer/buyer dossiers, a dashboard or a chat surface.
+- Masked or NIF-less hits are shown, never given a dossier — and listed **one contract per
+  row, never aggregated**: grouping by name and mask would build a count per presumed natural
+  person (DF1-5, "never re-identify"). The owner chose this after the design first proposed
+  grouping.
+- Approach A, a SQL function in `0024`, accepting that `buscar` exits 2 on 5433 until `0024`
+  is applied.
+
+### Decided during execution (controller rulings, 2026-09-24)
+
+- `0024` detects the mask with `nif_adjudicatario NOT LIKE '%*%'`, the project's single SQL
+  mask pattern (as in the `0007` CHECKs and `v_adjudicacion`), not `position('*' …)`: the
+  first form broke `tests/dominio/test_mascara.py`'s sweep, which requires every mention of
+  `*` in a migration to sit inside a declared, named mark. `tests/apoyo/migracion_texto.py::constraints_que_mencionan`
+  now treats `CREATE FUNCTION <nombre>` as a mark, as it already did views, and
+  `tests/dominio/test_mascara.py` declares `_FUNCIONES_DE_MASCARA`. Commit `a9c094b`.
+- Task 3's review found that the design's §4 guard (the printed output checked for the
+  absence of a grants + contracts sum on a key in both ledgers) had no command-level test.
+  Fix round `19cbd2e` added it, plus the `sin ficha` line tests on the candidates path and on
+  the empty-key path.
+
+### What it cannot prove yet
+
+0 NIFs are in both ledgers on 5433 (7 contracts, 1 masked): the merge (C10, C11) is proven on
+seeded rows until the BOE backfill. C14 runs over the 30-contract fixture.
+
+### Test suite
+
+2829 passed, 11 deselected, 1 xfailed, 273 warnings in 512.77s (0:08:32), offline on CPython 3.12.
 
 ---
 

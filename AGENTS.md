@@ -10,7 +10,7 @@ unauthenticated JSON REST) and **contratos** from BOE section 5A (XML per
 announcement). Current state: phase 1, ingestion units 2-5 and the BOE units
 7-9 are built; unit 6 (the 2025 backfill) is in progress and **no year has
 been backfilled**; the dev database on 5433 holds `0001`-`0015`, frozen on
-2026-09-22 by the first real run (one BOE day, 2025-01-15); `0016` (P1, `tipo_entidad`) was applied and frozen there on 2026-09-23; `0017` (P2), `0018` (P3), `0019` (P7) and `0020` (the buyerless-contract companion) were applied and frozen there on 2026-09-23, and `0021` (O1, the work queue) the same day, and `0022` (the withdrawn-record companions, D6-3), so **0001–0022 are frozen**; `0023` (S8b, `descartes de L0` counts each page once) is written and **unapplied** there; P4's labelled set ships with 0 of 200 labels (the owner's). What exists and what the backfill costs:
+2026-09-22 by the first real run (one BOE day, 2025-01-15); `0016` (P1, `tipo_entidad`) was applied and frozen there on 2026-09-23; `0017` (P2), `0018` (P3), `0019` (P7) and `0020` (the buyerless-contract companion) were applied and frozen there on 2026-09-23, and `0021` (O1, the work queue) the same day, and `0022` (the withdrawn-record companions, D6-3), so **0001–0022 are frozen**; `0023` (S8b, `descartes de L0` counts each page once) and `0024` (P3b, `buscar_adjudicatarios`) are written and **unapplied** there; P4's labelled set ships with 0 of 200 labels (the owner's). What exists and what the backfill costs:
 [`estado-actual.md`](docs/superpowers/specs/estado-actual.md).
 
 ## Commands
@@ -30,7 +30,7 @@ uv run python -m boe_agent.comandos.convocantes                                 
 uv run python -m boe_agent.comandos.organos                                      # recompute the BOE buyer dimension
 uv run python -m boe_agent.comandos.cobertura                                     # print v_cobertura, read-only
 uv run python -m boe_agent.comandos.retrasos  # print v_retraso_publicacion per award month, read-only
-uv run python -m boe_agent.comandos.buscar "cruz roja"  # FTS over names and descriptions, read-only
+uv run python -m boe_agent.comandos.buscar "cruz roja"  # FTS over names, descriptions and BOE awardees, read-only
 uv run python -m boe_agent.comandos.metricas  # print the v_metrica_* views, each followed by its companions, read-only
 uv run python -m boe_agent.comandos.ficha "cruz roja"  # one recipient: grants and contracts, never summed, read-only
 uv run python -m boe_agent.comandos.conciliacion 2025                            # totals vs `grandesbeneficiarios`
