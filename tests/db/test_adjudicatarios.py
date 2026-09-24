@@ -191,6 +191,11 @@ class TestElNombre:
         # Sólo cuentan las filas que casan: una grafía, una adjudicación.
         assert (fila["grafias_coincidentes"], fila["adjudicaciones"]) == (1, 1)
 
+    # La colación por defecto del contenedor de test ya ordena byte a byte,
+    # así que esto NO prueba `COLLATE "C"` en tiempo de ejecución (eso lo
+    # ata `tests/db/test_adjudicatarios_texto.py` al texto de la migración)
+    # -- prueba que el empate se resuelve con un orden determinista y no
+    # con un `max` sin desempate.
     def test_el_empate_va_al_menor_por_punto_de_codigo(self, conn):
         _sembrar_contratos(conn, [
             _contrato(0, adjudicatario_raw="ZORZALERA SL", nif_adjudicatario="B84840685"),

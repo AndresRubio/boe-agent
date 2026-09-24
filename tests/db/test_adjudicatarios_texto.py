@@ -61,6 +61,20 @@ class TestLaFuncion:
         assert "STABLE" in plana and "LANGUAGE SQL" in plana
 
 
+class TestElDesempatePorPuntoDeCodigo:
+    # El contenedor de test usa la colación por defecto del sistema, que ya
+    # ordena byte a byte: ningún test en tiempo de ejecución puede ver la
+    # diferencia entre llevar `COLLATE "C"` y no llevarlo, así que se ata
+    # al TEXTO de la migración en vez de al comportamiento.
+    def test_el_array_agg_desempata_la_grafia_preferida_con_collate_c(self):
+        cuerpo = re.sub(r"\s+", " ", _cuerpo())
+        assert 'adjudicatario_raw COLLATE "C"' in cuerpo
+
+    def test_el_order_by_final_desempata_el_nombre_con_collate_c(self):
+        cuerpo = re.sub(r"\s+", " ", _cuerpo())
+        assert 'r.nombre COLLATE "C"' in cuerpo
+
+
 class TestSoloUnaFuncion:
     def test_una_sola_sentencia_create_y_ninguna_escritura(self):
         sql = _sql().upper()

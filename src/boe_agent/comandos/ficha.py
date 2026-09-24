@@ -48,6 +48,7 @@ def linea_sin_ficha(texto: str, n: int) -> str:
         f' sin ficha (python -m boe_agent.comandos.buscar "{texto}")'
     )
 
+
 MAXIMO_FILAS = 20
 
 #: Un título de convocatoria llega a cientos de caracteres; en una fila se

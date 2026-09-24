@@ -173,3 +173,18 @@ class TestNombrarAusentes:
             "buscar_convocatorias(text)": "0018",
             "buscar_adjudicatarios(text)": "0024",
         }
+
+    def test_toda_funcion_exigida_por_buscar_o_ficha_tiene_migracion(self):
+        # `MIGRACION_DE_FUNCION[fila[0]]` en `nombrar_ausentes` lanzaría
+        # `KeyError` para cualquier función exigida que faltara en el
+        # diccionario: una lista de `FUNCIONES_EXIGIDAS` que crece sin
+        # tocar `MIGRACION_DE_FUNCION` rompería el mensaje de esquema
+        # incompleto en vez de nombrarlo.
+        import boe_agent.comandos.buscar
+        import boe_agent.db.ficha
+        from boe_agent.db.lectura import MIGRACION_DE_FUNCION
+
+        exigidas = set(boe_agent.comandos.buscar.FUNCIONES_EXIGIDAS) | set(
+            boe_agent.db.ficha.FUNCIONES_EXIGIDAS
+        )
+        assert exigidas <= set(MIGRACION_DE_FUNCION)

@@ -276,10 +276,11 @@ class TestLaConsultaVaciaNoDevuelveNada:
 
 class TestLoCrudoNoSeToca:
     def test_aplicar_0018_no_cambia_ninguna_grafia(self, conexion_bd, tmp_path):
-        """Base migrada hasta `0017` (copia de `migraciones/` sin `0018`),
-        sembrada y proyectada; se toma el conjunto de `nombre_raw` y la
-        cuenta de grafías con mojibake; se aplica el directorio real (sólo
-        falta `0018`) y las dos cosas tienen que ser idénticas."""
+        """Base migrada hasta `0017` (copia de `migraciones/` sin
+        `DEPENDEN_DE_0018`), sembrada y proyectada; se toma el conjunto de
+        `nombre_raw` y la cuenta de grafías con mojibake; se aplica el
+        directorio real (sólo faltan `0018` y `0024`) y las dos cosas
+        tienen que ser idénticas."""
         hasta_0017 = tmp_path / "migraciones"
         hasta_0017.mkdir()
         for fichero in DIRECTORIO_POR_DEFECTO.glob("*.sql"):

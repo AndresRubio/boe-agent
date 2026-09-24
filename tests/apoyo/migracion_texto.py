@@ -372,12 +372,18 @@ def constraints_que_mencionan(sql: str, caracter: str) -> set[str]:
                 if _menciona(sobrante):
                     encontradas.add(SIN_NOMBRE)
         elif coincidencia.group(3) is not None:
-            # Una función termina en el `$$` que CIERRA su cuerpo seguido
-            # de `;`, no en el primer `;` a secas: el cuerpo mismo puede
-            # llevar varios.
-            corte = region.find("$$;")
+            # Una función termina en el primer `;` que va DESPUÉS del `$$`
+            # que CIERRA su cuerpo, no en el primer `;` a secas: el cuerpo
+            # mismo puede llevar varios. Y no en el literal `$$;` a secas
+            # tampoco: `... $$ LANGUAGE sql STABLE;` cierra el cuerpo con
+            # `$$` pero el `;` que termina la sentencia va unas palabras
+            # más allá, y buscar `$$;` no lo encuentra nunca -- la región
+            # se queda sin fin y absorbe lo que venga detrás.
+            apertura = region.find("$$")
+            cierre = region.find("$$", apertura + 2) if apertura != -1 else -1
+            corte = region.find(";", cierre + 2) if cierre != -1 else -1
             if corte != -1:
-                region, sobrante = region[: corte + 3], region[corte + 3 :]
+                region, sobrante = region[: corte + 1], region[corte + 1 :]
                 if _menciona(sobrante):
                     encontradas.add(SIN_NOMBRE)
         if _menciona(region):

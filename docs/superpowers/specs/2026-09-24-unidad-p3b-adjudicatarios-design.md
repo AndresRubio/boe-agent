@@ -219,8 +219,10 @@ adjudicaciones…`, exit 1. **Before** it is applied: `buscar` and `ficha <texto
 
 ### Irreversible once `0024` is applied
 
-- **DP3b-1** The function's name, argument and returned columns. A later change is a `0025`
-  with `DROP FUNCTION` + `CREATE FUNCTION`.
+- **DP3b-1** The function's name, argument and returned columns. A later change to any of
+  these needs a `0025` with `DROP FUNCTION` + `CREATE FUNCTION`; a body-only change (the
+  query itself) does not touch the signature and can be `CREATE OR REPLACE FUNCTION` in a
+  new migration instead.
 - **DP3b-2** Masked and NIF-less hits are one row per contract, never aggregated.
 
 ### Reversible

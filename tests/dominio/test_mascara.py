@@ -431,6 +431,26 @@ class TestElBarridoNoTienePuntoCiego:
         )
         assert constraints_que_mencionan(sql, MASCARA) == {"f", SIN_NOMBRE}
 
+    def test_el_cierre_de_una_funcion_no_pegado_al_punto_y_coma_tiene_fin(self):
+        """El barrido buscaba el literal `$$;` a secas para cerrar la
+        región de una función. Una función escrita con la cláusula del
+        lenguaje DESPUÉS del `$$` que cierra el cuerpo -- `$$ LANGUAGE sql
+        STABLE;`, sintaxis válida y habitual -- no tiene ese literal en
+        ningún sitio: el `;` que termina la sentencia va unas palabras
+        después del `$$`, no pegado a él. Sin fin, la región de la función
+        se comía todo lo que viniera detrás, incluida una guarda en línea
+        que no es suya."""
+        sql = (
+            "CREATE FUNCTION f(nif text) RETURNS boolean\n"
+            "AS $$\n"
+            "  SELECT nif NOT LIKE '%*%'\n"
+            "$$ LANGUAGE sql STABLE;\n"
+            "CREATE TABLE u (\n"
+            "  nombre text NOT NULL CHECK (nombre NOT LIKE '*%')\n"
+            ");"
+        )
+        assert constraints_que_mencionan(sql, MASCARA) == {"f", SIN_NOMBRE}
+
     def test_una_check_en_linea_sigue_siendo_sin_nombre_habiendo_vistas(self):
         """La marca nueva no puede tapar la vieja: una guarda en línea
         DENTRO de un fichero que también crea vistas sigue saliendo con el
