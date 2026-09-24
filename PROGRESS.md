@@ -20,8 +20,8 @@ on `entidad` from two published CSVs, the curated `Q` list of twenty NIFs, migra
 **applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)* *(2026-09-23: **unit P2 built** — `concesion.retraso_publicacion` generated, `v_retraso_publicacion` per award month with its truncation horizon in the row, the read-only `retrasos` reporter (thirteenth entry point); migration `0017` **written, unapplied on 5433** *(applied and frozen there 2026-09-23, with `0018`–`0020`)*. §25.)* *(2026-09-23: **unit P3 built** — `spanish` full-text search over names and descriptions through one `IMMUTABLE` normaliser (six mojibake families), six expression GIN indexes and four `buscar_*` functions; the read-only `buscar` reporter (fourteenth entry point); `CREU ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` resolve to `Q2866001G`; migration `0018` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §26.)* *(2026-09-23: **unit P7 built** — seven `v_metrica_*` views with `libro` first, shares served as pairs, no coverage figure of their own; the read-only `metricas` reporter (fifteenth entry point) prints each libro's `v_cobertura` companions after every metric and the priorities caveat before composition; migration `0019` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §27.)* *(2026-09-23: **unit P4 built as scaffold** — 200 convocatorias drawn deterministically (60/60/60 + all 20 OTROS, seed `p4-2026-09-23`) into `datos/ruta_concesion_etiquetas.csv` with **0 of 200 labels, the owner's**; a loader that refuses to evaluate below 30 labels per stratum; no migration, no entry point. P5 waits on the labels. §28.)* *(2026-09-23: **unit O1 built** — decision 21's work queue: `cola_de_trabajo (fuente, ventana)` with `claim/complete/fail`, exponential backoff, a 3 h lease and `dead_letter` served as a `v_cobertura` companion; `cola` is the sixteenth entry point; migration `0021` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §29.)* *(2026-09-23: **unit S8b built** — `v_cobertura`'s `descartes de L0` summed every fetch of every page of append-only `l0_paginas` (2,880,491 / 2,931,013 on 5433 after the queue re-swept six January days); it now counts the latest fetch of each page of the current cut, the rule of `paginas_redactadas._recorte_vigente` (2,428,117 / 2,469,875); migration `0023` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0024` and `0025`)*. §30.)* *(2026-09-23: **unit F1 built** — `ficha <NIF | texto>` prints one recipient's grants and contracts in two blocks never summed, then every ledger-wide `v_cobertura` row of both ledgers and the periods actually swept; no migration; the seventeenth entry point and the eighth read-only one. Read-only acceptance against 5433: `ficha "cruz roja"` 6 vigentes · 806564.49, exit 0; `ficha A78053147` 0 grants, 1 contract, 2157000.00, exit 0; `ficha fundacion` 148 candidatas, exit 1; `ficha A63422141` 1,531 vigentes, exit 0; `ficha '****0891*'` exit 2 without connecting — every figure cross-checked by its own read-only `SELECT`, and `SELECT count(*) FROM migracion` unchanged at 22 before and after. §31.)* *(2026-09-24: **unit P3b built** — BOE awardees searchable by name: `buscar_adjudicatarios` in migration `0024` (**written, unapplied on 5433**, with `0023`; *applied and frozen there 2026-09-24*), a fifth corpus in `buscar`, and `ficha <texto>` across both ledgers merged by `clave`; masked hits one row per contract, never aggregated, never a dossier. §32.)* *(2026-09-24: **unit P7b built** — the two metric views that read a BOE awardee's NIF
 (`v_metrica_concentracion_organo`, `v_metrica_solapamiento`) now read
 `upper(nif_adjudicatario)`, the identity F1 and P3b already use; latent, 0 lowercase NIFs
-today; migration `0025` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0023` and `0024`)*. §33.)*
-Test suite: **2,841 passed, 11 deselected, 1 xfailed** offline on CPython 3.12.13 (2026-09-24, with P7b, §33 — eight tests added; 2,833 after P3b, §32, with its final-review fix wave — four tests added; 2,829 before it; 2,784 after F1, §31, and S8b, §30, merged — the two touched disjoint test files, and the `def test_` count adds up: 1,966 + 43 + 19 = 2,028; 2,765 on F1's branch alone, 2,725 on S8b's alone; 2,694 after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
+today; migration `0025` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0023` and `0024`)*. §33.)* *(2026-09-24: **P4's 200 labels done, by Claude at the owner's delegation**, not a person: a written guide (R1–R8), a blind second reading agreeing on 199/200 (κ 0.993), `etiquetador = claude-opus-5-5`; P5 is unblocked but must not be derived from the guide, or must score on a fresh draw. §34.)*
+Test suite: **2,843 passed, 11 deselected, 1 xfailed** offline on CPython 3.12.13 (2026-09-24, with P4's labels, §34 — two tests added; 2,841 with P7b, §33 — eight tests added; 2,833 after P3b, §32, with its final-review fix wave — four tests added; 2,829 before it; 2,784 after F1, §31, and S8b, §30, merged — the two touched disjoint test files, and the `def test_` count adds up: 1,966 + 43 + 19 = 2,028; 2,765 on F1's branch alone, 2,725 on S8b's alone; 2,694 after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
 and **11** tests carry `-m red`, of which unit 7's byte-identity test is the only one
 ever run (it passed, 2026-09-17). *(This line read 1,815 from 2026-09-17 to 2026-09-22.)*
 
@@ -2152,6 +2152,78 @@ failure mode this repository's phase-1 post-mortem identified:
    decision (`PLAN.md` D4) and now also because `entidad` is no longer keyed by
    `nif` alone. A test replaces it after projection exists. The spec drawings in
    `storage/01-model.md` now say so.
+
+---
+
+## 34. Unit P4, the labels — "200 award routes, labelled by Claude". Done 2026-09-24
+
+**Delegated by the owner.** They were asked to label the set and replied: *"it is going to be
+your duty. Do it the best you can if you have doubts say it"*. So these labels are **not a
+person's**. `etiquetador = claude-opus-5-5` on every row, and a test pins it.
+
+**How.**
+1. The guide was written before any label:
+   [`2026-09-24-p4-guia-de-etiquetado.md`](docs/superpowers/specs/2026-09-24-p4-guia-de-etiquetado.md).
+   Eight rules in precedence order (R1–R8, plus R1+D) map to the four classes. Every row's
+   `nota` reads `R<n> · <confianza> · <motivo>`.
+2. Labels came from the title alone. No classifier, regex or pattern list was read, and
+   `ingestion/08-measurements.md` was not opened.
+3. A second Opus instance labelled the same 200 titles **blind**, with the guide and the
+   titles only.
+
+**Agreement between the two readings.** 199 / 200 on class and 199 / 200 on rule; Cohen's
+κ on class = **0.993**. The one disagreement is `1032293` ("SIERO-RESOLUCION … ESTABLECIENDO
+LAS BASES PARA", truncated): R8 against R6, both `baja`. It stays `sin_determinar` under
+guide §4, and its `nota` records the other reading. The second reading is committed as
+[`2026-09-24-p4-segunda-lectura.csv`](docs/superpowers/specs/2026-09-24-p4-segunda-lectura.csv), so the figure can be recomputed.
+
+**What κ does and does not say.** Both readings are the same model applying the same guide,
+and the guide was written **after reading these 200 titles** (its §3 names this sample's
+traps). So κ shows the guide is unambiguous on this sample. It does not show the labels are
+right.
+
+**Consequence for P5.** A regex written from this guide would score near-perfectly on this
+set by construction. P5's classifier must therefore not be derived from the guide, or it
+must be scored on a **fresh draw** (a new seed, guide §0 and 03 step 4) labelled by the same
+guide.
+
+**The labels, per stratum** (a sample of convocatorias with current grants in January 2025,
+one row each; Wilson 95 % intervals):
+
+| nivel1 | concesion_directa | concurrencia_competitiva | convenio | sin_determinar |
+|---|---|---|---|---|
+| ESTADO (60) | 6 (10.0 % [4.7, 20.1]) | 37 | 0 | 17 (28.3 %) |
+| AUTONOMICA (60) | 5 (8.3 % [3.6, 18.1]) | 27 | 5 | 23 (38.3 %) |
+| LOCAL (60) | 29 (48.3 % [36.2, 60.7]) | 10 | 17 | 4 |
+| OTROS (20) | 0 | 18 | 1 | 1 |
+
+Confidence: `alta` 78, `media` 113, `baja` 9. R1+D (a convenio that also says it is direct)
+8 rows; R4 (open but explicitly non-competitive, or EU CAP payments) 5 rows.
+
+**Read this with care.** In this sample, a title that shows a direct award is **far more
+common in LOCAL than in ESTADO**, the opposite direction to the indicative 34.5 % / 7.8 %
+in `ingestion/08-measurements.md`. This does **not** refute that figure:
+- the populations differ (one January 2025 row per convocatoria here, against that
+  measurement's 3,000 convocatorias, whose draw was not re-read);
+- n = 60 per stratum;
+- ESTADO has 28 % `sin_determinar`, many of them financial instruments (ICO lines,
+  guarantees) whose route the title cannot show.
+
+It is exactly what P5 must measure, per stratum. **Neither figure is publishable.**
+
+**Open for the owner** (guide §5):
+1. whether R1+D rows stay `convenio`;
+2. whether R4 needs a fifth class;
+3. a human spot-check of about 30 rows.
+
+**Tests.**
+- `test_200_filas_0_etiquetas_y_no_evaluable` became
+  `test_200_filas_todas_etiquetadas_y_evaluable`.
+- Two tests added: `etiquetador` is the model, and each label is the class of the rule its
+  `nota` cites. The second is red when one label is changed by hand (checked).
+- `test_la_muestra_p4_tiene_las_cuotas_del_diseno` now expects 60/60/60/20 labelled.
+- The drawn columns (`id_convocatoria`, `nivel1`, `convocatoria`) are byte-identical on all
+  200 lines (checked).
 
 ---
 

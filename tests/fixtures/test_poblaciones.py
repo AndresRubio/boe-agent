@@ -886,7 +886,7 @@ def test_la_muestra_p4_tiene_las_cuotas_del_diseno():
     assert len(etiquetas) == 200
     pares = balance(etiquetas)
     assert {n: (p.numerador, p.denominador) for n, p in pares.items()} == {
-        "ESTADO": (0, 60), "AUTONOMICA": (0, 60), "LOCAL": (0, 60), "OTROS": (0, 20)
+        "ESTADO": (60, 60), "AUTONOMICA": (60, 60), "LOCAL": (60, 60), "OTROS": (20, 20)
     }
 
 

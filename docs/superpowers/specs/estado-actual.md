@@ -34,6 +34,8 @@ taxonomy dimension tables. Then units 2, 3, 4 and 5 of the ingestion order:
 
 P5 (the award-route classifier) waits on P4's labels: the file ships with 0 of 200, and they are the owner's.
 
+> *2026-09-24: the 200 are labelled, by Claude at the owner's delegation, following a written guide, with a blind second reading agreeing 199/200. P5 is unblocked, on the condition in `PROGRESS.md` §34.*
+
 > *The unit-8 row read "`anuncio`/`lote`" from 2026-09-17 to 2026-09-22. **Neither table
 > has ever existed**: unit 8 built `contrato` and `contrato_cuarentena`, decision 16 having
 > collapsed the pair into one row per award. The error was not cosmetic — the buyer columns

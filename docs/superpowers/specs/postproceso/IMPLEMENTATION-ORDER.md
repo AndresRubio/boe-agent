@@ -108,8 +108,10 @@ Spec: [03](03-clasificacion.md)
 **60 / 60 / 60** ESTADO / AUTONOMICA / LOCAL, OTROS **20 = all** of that stratum;
 **labels: 0 of 200 — the owner's.** P5 is blocked on them.
 
+*2026-09-24:* **200 of 200 labelled by Claude**, delegated by the owner, following a written guide ([`../2026-09-24-p4-guia-de-etiquetado.md`](../2026-09-24-p4-guia-de-etiquetado.md)). A blind second reading agreed 199/200. `PROGRESS.md` §34.
+
 ### P5. Award-route classifier v1
-*Blocked 2026-09-23 on P4's labels (0 of 200).*
+*Blocked 2026-09-23 on P4's labels (0 of 200).* *Unblocked 2026-09-24 (§34): the regex must not be derived from the labelling guide, or it must be scored on a fresh draw labelled by that guide.*
 Regex, scored against P4. Precision and recall per class **and per stratum**.
 **Done when:** the error rate is measured. If it differs materially across strata, the 34.5%/7.8% finding is not publishable as-is.
 Spec: [03](03-clasificacion.md)

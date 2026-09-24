@@ -162,13 +162,36 @@ class TestElFicheroEmpaquetado:
     def test_el_csv_empaquetado_existe(self):
         assert _EMPAQUETADO.is_file(), _EMPAQUETADO
 
-    def test_200_filas_0_etiquetas_y_no_evaluable(self):
+    def test_200_filas_todas_etiquetadas_y_evaluable(self):
+        """Etiquetado el 2026-09-24 por Claude, por encargo del dueño, con la guía
+        `docs/superpowers/specs/2026-09-24-p4-guia-de-etiquetado.md`."""
         etiquetas = cargar_etiquetas()
         assert len(etiquetas) == 200
-        assert all(e.ruta_concesion is None for e in etiquetas)
+        assert all(e.ruta_concesion is not None for e in etiquetas)
         b = balance(etiquetas)
         assert [(p.numerador, p.denominador) for p in b.values()] == [
-            (0, 60), (0, 60), (0, 60), (0, 20)
+            (60, 60), (60, 60), (60, 60), (20, 20)
         ]
-        with pytest.raises(ConjuntoSinEtiquetar):
-            conjunto_evaluable(etiquetas)
+        assert len(conjunto_evaluable(etiquetas)) == 200
+
+    def test_el_etiquetador_dice_que_es_un_modelo(self):
+        # Que nadie confunda estas etiquetas con las de una persona (guía §0).
+        assert {e.etiquetador for e in cargar_etiquetas()} == {"claude-opus-5-5"}
+
+    def test_cada_etiqueta_es_la_de_la_regla_que_cita_su_nota(self):
+        # Guía §1: la `nota` empieza por `R<n> · <confianza> · `, y la regla
+        # decide la clase. Una etiqueta cambiada a mano sin cambiar su regla
+        # (o al revés) pone esto en rojo.
+        clase_de_regla = {
+            "R1": "convenio", "R1+D": "convenio",
+            "R2": "concesion_directa", "R5": "concesion_directa", "R6": "concesion_directa",
+            "R3": "concurrencia_competitiva", "R4": "concurrencia_competitiva",
+            "R7": "concurrencia_competitiva",
+            "R8": "sin_determinar",
+        }
+        assert set(clase_de_regla.values()) == CLASES
+        for e in cargar_etiquetas():
+            regla, confianza, motivo = e.nota.split(" · ", 2)
+            assert clase_de_regla[regla] == e.ruta_concesion, e.id_convocatoria
+            assert confianza in {"alta", "media", "baja"}, e.id_convocatoria
+            assert motivo.strip(), e.id_convocatoria
