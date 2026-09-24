@@ -2216,6 +2216,8 @@ It is exactly what P5 must measure, per stratum. **Neither figure is publishable
 2. whether R4 needs a fifth class;
 3. a human spot-check of about 30 rows.
 
+> *Decided by the owner 2026-09-24: **the four classes stay** (no fifth class; R4 rows remain `concurrencia_competitiva`, flagged), and **convenios stay separate** (R1+D rows remain `convenio`). The headline's direct-award share therefore counts only what is not a convenio; convenios are reported beside it, never folded in.* *(Had all 23 convenios counted as direct, LOCAL would read 46/60; the R1+D rows alone would move LOCAL 29→33 and AUTONOMICA 5→8. R4 affects only AUTONOMICA, 5 rows.) The spot-check (3) stays open.*
+
 **Tests.**
 - `test_200_filas_0_etiquetas_y_no_evaluable` became
   `test_200_filas_todas_etiquetadas_y_evaluable`.
