@@ -42,9 +42,18 @@ class TestSoloReCreaLasDos:
             assert ultima_que_define_vista(vista) == MIGRACION, vista
 
     def test_dos_create_or_replace_view_y_nada_mas(self):
+        # La lista de palabras clave no cubre una sentencia que no las usa:
+        # `COMMENT ON VIEW ...;`, `GRANT SELECT ON ... TO public;` o
+        # `SET search_path = public;` no llevan ninguna de las prohibidas y
+        # dejaban este test en verde. `0025` no tiene ningún `;` dentro de
+        # una cadena literal (las dos únicas, `'contratos'`, no llevan
+        # ninguno), así que contar los `;` del SQL sin comentarios es
+        # seguro y ata lo que la lista de palabras no puede: exactamente
+        # dos sentencias, ni una más aunque no lleve una palabra prohibida.
         sql = _sql()
         assert len(re.findall(r"\bCREATE\s+OR\s+REPLACE\s+VIEW\b", sql, re.IGNORECASE)) == 2
         assert len(re.findall(r"\bCREATE\b", sql, re.IGNORECASE)) == 2
+        assert sql.count(";") == 2
         for palabra in ("TABLE", "FUNCTION", "INSERT", "UPDATE", "DELETE", "DROP",
                         "ALTER", "TRUNCATE"):
             assert not re.search(rf"\b{palabra}\b", sql, re.IGNORECASE), palabra
@@ -77,7 +86,7 @@ class TestLasGuardasDeP7:
         for nombre, patron in PROHIBIDOS.items():
             assert re.search(patron, sql, flags=re.IGNORECASE) is None, nombre
 
-    def test_libro_primero_en_toda_rama(self):
+    def test_libro_es_la_primera_columna(self):
         for vista in VISTAS:
             cuerpo = cuerpo_de_vista(MIGRACION.read_text(encoding="utf-8"), vista)
             assert re.match(
