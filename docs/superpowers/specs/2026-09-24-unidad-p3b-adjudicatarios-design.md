@@ -206,7 +206,7 @@ grouping's `nombre`.
 | P3b-C11 | grant entity A and contract awardee B matching one name give `Candidatas(total=2)`, grants first; no line contains the sum of their counts | pick the first; rank by the sum |
 | P3b-C12 | a masked hit alone gives exit 1 and the `sin ficha` line; a dossier with an extra masked hit prints that line directly after the header | never print the line, or print it after `AVISO` |
 | P3b-C13 | the Gherkin feature `unidad-p3b-el-adjudicatario-se-busca-por-su-nombre.feature` passes: found by name; one key across two ledgers; masked hits listed and never given a dossier | — (fails under C9's, C10's and C12's mutations) |
-| P3b-C14 | over the BOE fixture's 30 contracts (`tests/fixtures/boe/anuncios/`), each is found by its own `adjudicatario_raw`: a full-NIF row under `nif:<upper NIF>`, each masked row as a row of its own carrying its `documento_id` | drop the masked branch of the `UNION ALL` |
+| P3b-C14 | over the BOE fixture's 30 contracts (`tests/fixtures/boe/anuncios/`), each is found by its own `adjudicatario_raw`: a full-NIF row under `nif:<upper NIF>`, each masked row as a row of its own carrying its `documento_id` | drop the masked branch of the `UNION ALL`, or group the masked rows (the fixture holds `****6603*` three times under one name) |
 
 **Read-only acceptance on 5433** (after `0024` is applied, which is the owner's call): `buscar
 getinsa` → `1 adjudicatarios`, row `nif:B84840685`; `ficha getinsa` → the dossier of
@@ -251,3 +251,22 @@ adjudicaciones…`, exit 1. **Before** it is applied: `buscar` and `ficha <texto
 
 Every figure in §1 is a read-only `SELECT` on 5433 on 2026-09-24, or `0010`'s measured
 header; code references are to `main` at `a98f708`.
+
+## 9. Edits made during execution (2026-09-24, before merge)
+
+This document was changed while the unit was being built, after the design session
+approved it. None of these edits changes a decision the owner took; each is listed so the
+approved text can be told apart from what execution learned.
+
+- §2.2 and P3b-C7: `buscar` never prints `… y N más`; the claim that it did was removed
+  (read in `comandos/buscar.py`, 2026-09-24).
+- §2.4: counts print in the plural whatever their value, as the rest of the house output does.
+- §2.1: the mask test is `nif_adjudicatario NOT LIKE '%*%'`, not `position('*' …) = 0` —
+  controller ruling after the first form broke `tests/dominio/test_mascara.py`'s sweep
+  (commit `a9c094b`).
+- P3b-C14: its mutation first read "drop `upper()`, or group masked rows", then "drop the
+  masked branch". Measured on the fixture (2026-09-24): it holds no lowercase NIF, so
+  `upper()` cannot be caught there, and it holds `****6603*` three times under one name, so
+  grouping masked rows is caught (verified by the controller, both C2 and C14 red).
+- DP3b-1: a body-only change after `0024` is applied is a `CREATE OR REPLACE FUNCTION`; only
+  a signature change needs `DROP` + `CREATE` (final review).

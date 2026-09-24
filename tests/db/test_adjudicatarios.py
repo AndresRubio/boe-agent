@@ -196,7 +196,7 @@ class TestElNombre:
     # ata `tests/db/test_adjudicatarios_texto.py` al texto de la migración)
     # -- prueba que el empate se resuelve con un orden determinista y no
     # con un `max` sin desempate.
-    def test_el_empate_va_al_menor_por_punto_de_codigo(self, conn):
+    def test_el_empate_entre_grafias_igual_de_frecuentes_se_resuelve_siempre_igual(self, conn):
         _sembrar_contratos(conn, [
             _contrato(0, adjudicatario_raw="ZORZALERA SL", nif_adjudicatario="B84840685"),
             _contrato(1, adjudicatario_raw="ZORZALERA SL", nif_adjudicatario="B84840685"),
