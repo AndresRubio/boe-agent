@@ -57,10 +57,17 @@ def informar(titulo: str, evaluaciones) -> None:
 
 
 def _medir(nombre: str, cargar):
-    """Evalúa `cargar()` o sale con 2 si el fichero no vale o le falta el mínimo."""
+    """Evalúa `cargar()` o sale con 2 si el fichero falta, no vale o le falta
+    el mínimo. La carga y la evaluación van en `try` separados: un `ValueError`
+    de `evaluar`/`clasificar` no debe reportarse como un fichero inservible."""
     try:
-        return evaluar(cargar())
-    except (ValueError, ConjuntoSinEtiquetar) as exc:
+        etiquetas = cargar()
+    except (ValueError, FileNotFoundError) as exc:
+        print(f"no se puede evaluar el conjunto de {nombre}: {exc}", file=sys.stderr)
+        raise SystemExit(2) from exc
+    try:
+        return evaluar(etiquetas)
+    except ConjuntoSinEtiquetar as exc:
         print(f"no se puede evaluar el conjunto de {nombre}: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
 

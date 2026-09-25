@@ -69,10 +69,44 @@ def test_formatear_par():
 
 
 def test_un_fichero_inservible_sale_con_2(monkeypatch, capsys):
-    def roto():
-        raise ValueError("id_convocatoria no entero en ruta_concesion_prueba.csv: 'x'")
+    # MINOR 6: antes este test se probaba a sí mismo (`roto()` inventaba el
+    # mensaje que luego afirmaba). Aquí se fuerza el cargador real a leer un
+    # CSV mal formado (vía `ruta_concesion._leer`) y se comprueba el mensaje
+    # que produce de verdad el cargador de P5.
+    from boe_agent.dominio import ruta_concesion
 
-    monkeypatch.setattr(evaluar_ruta, "cargar_prueba", roto)
+    real_leer = ruta_concesion._leer
+    malo = (
+        "id_convocatoria,nivel1,convocatoria,ruta_concesion,etiquetador,fecha_etiqueta,nota\n"
+        "1,ESTADO,A,mala_clase,x,2026-09-25,\n"
+    )
+
+    def falso_leer(ruta, nombre):
+        if nombre == ruta_concesion._NOMBRE_PRUEBA:
+            return malo
+        return real_leer(ruta, nombre)
+
+    monkeypatch.setattr(ruta_concesion, "_leer", falso_leer)
+    ruta_concesion.cargar_prueba.cache_clear()
+    try:
+        with pytest.raises(SystemExit) as salida:
+            evaluar_ruta._main()
+        assert salida.value.code == 2
+        assert "ruta_concesion_prueba.csv" in capsys.readouterr().err
+    finally:
+        ruta_concesion.cargar_prueba.cache_clear()
+
+
+def test_fichero_de_prueba_ausente_sale_con_2(monkeypatch, capsys):
+    # IMPORTANT/MINOR 6: un fichero empaquetado ausente lanzaba
+    # `FileNotFoundError` sin capturar (traceback, exit 1). Debe salir con 2
+    # nombrando el fichero, igual que un CSV inválido.
+    def ausente():
+        raise FileNotFoundError(
+            "[Errno 2] No such file or directory: 'ruta_concesion_prueba.csv'"
+        )
+
+    monkeypatch.setattr(evaluar_ruta, "cargar_prueba", ausente)
     with pytest.raises(SystemExit) as salida:
         evaluar_ruta._main()
     assert salida.value.code == 2
