@@ -207,7 +207,7 @@ def _entonces_idp(contexto):
 @then("every metric block is followed by a companions line before the next metric block")
 def _entonces_companeras(contexto):
     bloques = _bloques(contexto["lineas"])
-    assert len(bloques) == 8, [b[0] for b in bloques]
+    assert len(bloques) == 9, [b[0] for b in bloques]
     for bloque in bloques:
         assert any(l.startswith("compañeras [") for l in bloque[1:]), bloque[0]
 

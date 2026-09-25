@@ -1,4 +1,4 @@
-"""Punto de entrada de sólo lectura que imprime las ocho vistas `v_metrica_*`,
+"""Punto de entrada de sólo lectura que imprime las vistas `v_metrica_*`,
 cada una seguida de sus compañeras.
 
 Capa `comandos/`: abre la conexión y la cierra. **No aplica ninguna
@@ -24,6 +24,11 @@ Invariantes:
 - `AVISO_PRIORIDADES` va entre la cabecera de `v_metrica_composicion` y sus
   filas; `NO_COMPUTABLES` cierra el informe: lo que falta se nombra, nunca
   se imprime como cero.
+- `v_metrica_ruta` (P5b) sale como horquilla: por nivel1, las cuatro rutas
+  lado a lado en pares `n/N` y `e/E`, R5 y R6 debajo de la directa, **ningún
+  porcentaje**, y debajo el error medido de `regex-v1` en el conjunto de
+  prueba, calculado al ejecutarse con `evaluar(cargar_prueba())` ANTES de
+  conectar: si no se puede calcular, sale con 2 sin imprimir nada.
 - Sale con 0, **salvo con el esquema a medias (sale con 2)**, nombrando lo
   que falta.
 
@@ -36,6 +41,8 @@ from boe_agent.db.conexion import conectar
 from boe_agent.db.entidades import Cuota
 from boe_agent.db.lectura import leer
 from boe_agent.db.migraciones import EsquemaIncompleto
+from boe_agent.dominio.clasificador_ruta import ORDEN_CLASES, VERSION, evaluar
+from boe_agent.dominio.ruta_concesion import ConjuntoSinEtiquetar, cargar_prueba
 
 #: Las vistas, en el orden del informe.
 VISTAS = (
@@ -47,6 +54,7 @@ VISTAS = (
     "v_metrica_concentracion_organo",
     "v_metrica_solapamiento",
     "v_metrica_procedimiento",  # S6b (`0026`): la mezcla de procedimientos.
+    "v_metrica_ruta",  # P5b (`0027`): la horquilla de la ruta de concesión.
 )
 
 #: Las vistas, `v_cobertura` y las tablas base que leen -- el grano es
@@ -59,6 +67,8 @@ TABLAS_EXIGIDAS = VISTAS + (
     "entidad",
     "contrato",
     "organo",
+    "v_ruta_convocatoria",
+    "ruta_convocatoria",
 )
 
 #: El libro (o libros) de cada vista según el diseño §2, para la cabecera de
@@ -72,6 +82,7 @@ LIBROS = {
     "v_metrica_concentracion_organo": ("contratos",),
     "v_metrica_solapamiento": ("contratos",),
     "v_metrica_procedimiento": ("contratos",),
+    "v_metrica_ruta": ("concesiones",),
 }
 
 #: Las columnas tras `libro` y el orden de las filas, por vista.
@@ -96,6 +107,14 @@ COLUMNAS = {
     "v_metrica_procedimiento": (
         ("procedimiento_codigo", "procedimientos_raw", "anuncios", "lotes", "euros",
          "euros_sin_clave"), "procedimiento_codigo"),
+    "v_metrica_ruta": (
+        ("version", "nivel1", "convocatorias", "euros",
+         "convocatorias_concesion_directa", "euros_concesion_directa",
+         "convocatorias_r5", "euros_r5", "convocatorias_r6", "euros_r6",
+         "convocatorias_concurrencia_competitiva", "euros_concurrencia_competitiva",
+         "convocatorias_convenio", "euros_convenio",
+         "convocatorias_sin_determinar", "euros_sin_determinar"),
+        "array_position(ARRAY['ESTADO', 'AUTONOMICA', 'LOCAL', 'OTROS'], nivel1), nivel1"),
 }
 
 #: Las columnas que son numerador de una cuota: `columna -> (etiqueta,
@@ -116,13 +135,12 @@ AVISO_PRIORIDADES = (
 )
 
 #: S6b (2026-09-25) quitó "mezcla de procedimientos": es `v_metrica_procedimiento`.
+#: P5b (2026-09-25) quitó "ruta de concesión": es `v_metrica_ruta`, con su error.
 NO_COMPUTABLES = (
     "no computable: finalidad — `concesion` no tiene esa columna (S8 §4.2);"
     " llegará cuando se ingieran convocatorias",
     "no computable: lotes desiertos — `contrato` sólo guarda lotes adjudicados;"
     " los desiertos y las bajas de la decisión 16 no se almacenan (S8 §4.2)",
-    "no computable: ruta de concesión — gated on P4/P5 (la forma de concesión"
-    " vive en la convocatoria, que aún no se ingiere)",
 )
 
 #: Filas impresas por vista, como en `comandos/buscar.py`; la cuenta
@@ -181,11 +199,119 @@ def _companeras(libro: str, companeras: list[tuple]) -> None:
         print(f"   {figura}: {_cuota(numerador, denominador)}  [{poblacion}]")
 
 
-def _informar(filas: dict[str, list[tuple]], companeras: list[tuple]) -> None:
+#: El nombre de cada clase en la horquilla. `concesion_directa` incluye R6
+#: (un destinatario nombrado), que el título deja inferir pero no dice: por
+#: eso la columna es "directa (título)" y nunca "dicha en el título", y R5 y
+#: R6 salen como subfilas con sus pares (DP5b-9; decisión del controlador,
+#: delegada por el dueño, 2026-09-25).
+_ETIQUETAS_RUTA = {
+    "concesion_directa": "directa (título)",
+    "concurrencia_competitiva": "concurrencia_competitiva",
+    "convenio": "convenio",
+    "sin_determinar": "sin_determinar",
+}
+
+#: Las dos subfilas de `directa (título)`, en este orden: (sufijo de columna
+#: de `v_metrica_ruta`, nombre en el informe). Las dos están DENTRO de la
+#: directa; no se suman a ella.
+_SUBFILAS_DIRECTA = (
+    ("r5", "de ellas R5, asignaciones fijadas por destinatario"),
+    ("r6", "de ellas R6, un destinatario nombrado (inferido, no dicho)"),
+)
+
+
+def _par(numerador, denominador) -> str:
+    """`n/d`, sin porcentaje: la horquilla no lleva ninguno."""
+    return f"{numerador}/{denominador}"
+
+
+def _lineas_error(evaluaciones) -> list[str]:
+    """El error medido de `VERSION` en el conjunto de prueba, por estrato:
+    las cuatro clases con precisión y exhaustividad en pares, con n; un
+    estrato sin filas de prueba lo dice. La última línea dice si la cifra de
+    directas es un suelo -- sólo si su precisión es `n/n` con `n > 0` -- con
+    su exhaustividad y la de ESTADO.
+
+    Por qué se calcula aquí y no se copia: el dueño pidió el error al lado
+    de la horquilla cada vez, sacado del fichero empaquetado al ejecutarse;
+    una cifra copiada seguiría ahí el día que dejara de ser verdad."""
+    por_estrato = {e.estrato: e for e in evaluaciones}
+    todos = por_estrato["TODOS"]
+    lineas = [
+        f"   error medido de {VERSION} en el conjunto de prueba ({todos.filas} convocatorias"
+        " de enero de 2025 etiquetadas por Claude; no es la población de arriba):"
+    ]
+    for e in evaluaciones:
+        if not e.filas:
+            lineas.append(f"      {e.estrato}: 0 convocatorias en prueba, sin error medido")
+            continue
+        partes = [
+            f"{clase} precisión {_par(e.precision[clase].numerador, e.precision[clase].denominador)}"
+            f" · exhaustividad {_par(e.exhaustividad[clase].numerador, e.exhaustividad[clase].denominador)}"
+            for clase in ORDEN_CLASES
+        ]
+        lineas.append(f"      {e.estrato} ({e.filas}): " + "; ".join(partes))
+    p = todos.precision["concesion_directa"]
+    r = todos.exhaustividad["concesion_directa"]
+    estado = por_estrato["ESTADO"].exhaustividad["concesion_directa"]
+    if p.denominador and p.numerador == p.denominador:
+        lineas.append(
+            f"   concesion_directa es un suelo: precisión {_par(p.numerador, p.denominador)}"
+            f" (lo que marca como directa lo es) y exhaustividad {_par(r.numerador, r.denominador)}"
+            f" (se le escapan las demás); en ESTADO, exhaustividad"
+            f" {_par(estado.numerador, estado.denominador)}"
+        )
+    else:
+        lineas.append(
+            f"   concesion_directa NO es un suelo: precisión {_par(p.numerador, p.denominador)}"
+            f" y exhaustividad {_par(r.numerador, r.denominador)}; en ESTADO, exhaustividad"
+            f" {_par(estado.numerador, estado.denominador)}"
+        )
+    return lineas
+
+
+def _lineas_ruta(filas: list[tuple], evaluaciones) -> list[str]:
+    """La horquilla de `v_metrica_ruta` y, debajo, su error medido. Si la
+    vista sirve otra versión que `VERSION`, una sola línea que lo dice: el
+    error medido sería de otro clasificador, y la horquilla no sale sin él.
+    Todas las líneas empiezan por tres espacios, como las filas de las demás
+    vistas. No toca la base."""
+    columnas, _ = COLUMNAS["v_metrica_ruta"]
+    versiones = sorted({fila[1] for fila in filas})
+    if versiones != [VERSION]:
+        return [
+            f"   la vista sirve {', '.join(versiones)} y el clasificador del código es {VERSION}:"
+            " su error medido no es el de la vista, y la horquilla no se imprime sin él"
+        ]
+    lineas = [
+        f"   ruta de concesión según el título ({VERSION}), por nivel1: convocatorias n/N"
+        " · euros e/E, lado a lado; nunca una cuota única"
+    ]
+    for fila in filas:
+        v = dict(zip(columnas, fila[1:]))
+        n, e = v["convocatorias"], v["euros"]
+        lineas.append(f"   {v['nivel1']}: {n} convocatorias · {e} €")
+        for clase in ORDEN_CLASES:
+            lineas.append(
+                f"      {_ETIQUETAS_RUTA[clase]}: {_par(v[f'convocatorias_{clase}'], n)}"
+                f" convocatorias · {_par(v[f'euros_{clase}'], e)} €"
+            )
+            if clase == "concesion_directa":
+                for regla, nombre in _SUBFILAS_DIRECTA:
+                    lineas.append(
+                        f"         {nombre}: {_par(v[f'convocatorias_{regla}'], n)}"
+                        f" convocatorias · {_par(v[f'euros_{regla}'], e)} €"
+                    )
+    lineas.extend(_lineas_error(evaluaciones))
+    return lineas
+
+
+def _informar(filas: dict[str, list[tuple]], companeras: list[tuple], evaluaciones) -> None:
     """Imprime, por vista y en el orden de `VISTAS`, su cabecera, sus filas
     y en seguida el bloque de compañeras de cada libro que sirve; después,
     las líneas de `NO_COMPUTABLES`. No devuelve nada, no toca la base y no
-    sale a la red.
+    sale a la red. La ruta sale con su error medido debajo, del mismo paso
+    del bucle.
 
     Por qué: la métrica y sus compañeras salen del mismo paso del bucle
     para que no exista un camino que imprima una sin las otras."""
@@ -197,6 +323,9 @@ def _informar(filas: dict[str, list[tuple]], companeras: list[tuple]) -> None:
             print(AVISO_PRIORIDADES)
         if not filas_vista:
             print("(sin filas)")
+        elif vista == "v_metrica_ruta":
+            for linea in _lineas_ruta(filas_vista, evaluaciones):
+                print(linea)
         else:
             print(_cabecera_columnas(vista))
             for fila in filas_vista[:MAXIMO_FILAS]:
@@ -210,7 +339,7 @@ def _informar(filas: dict[str, list[tuple]], companeras: list[tuple]) -> None:
 
 
 def _main() -> None:
-    """Lee las ocho vistas `v_metrica_*` y las filas de `v_cobertura` sin
+    """Lee las vistas `v_metrica_*` y las filas de `v_cobertura` sin
     ventana de la base configurada en `BOE_AGENT_DSN` e imprime el informe.
     **No aplica ninguna migración y no escribe nada**: lo que necesita del
     esquema lo comprueba `db.lectura.leer`; si falta algo lo nombra por
@@ -221,7 +350,14 @@ def _main() -> None:
 
     Por qué: aplicar migraciones congela sus checksums para siempre, y ese
     gesto se reserva al propietario; una base sin `0019` no tiene métricas
-    que leer, y decirlo es la única salida honesta."""
+    que leer, y decirlo es la única salida honesta. El error de `regex-v1`
+    se mide antes de conectar: sin él no hay horquilla, y sin horquilla no
+    se abre la base."""
+    try:
+        evaluaciones = evaluar(cargar_prueba())
+    except (ValueError, FileNotFoundError, ConjuntoSinEtiquetar) as exc:
+        print(f"no se puede medir el error de {VERSION}: {exc}", file=sys.stderr)
+        raise SystemExit(2) from exc
     conn = conectar()
     try:
         filas = {
@@ -235,7 +371,7 @@ def _main() -> None:
     finally:
         conn.close()
 
-    _informar(filas, companeras)
+    _informar(filas, companeras, evaluaciones)
 
 
 if __name__ == "__main__":
