@@ -2326,6 +2326,31 @@ every measurable claim before writing it here.
   (read-only SQL). That would be the first check of the labels by anything other than the
   model.
 
+**A first check of the labels that is not a model (2026-09-25, read-only SQL on 5433).**
+Distinct beneficiaries per labelled convocatoria (374 of 374 found), counted over current
+January grants as `nif_beneficiario`, else `id_persona`:
+
+| label, rule | 1 beneficiary | 2–5 | 6+ |
+|---|---|---|---|
+| `concesion_directa` R6 (one named recipient) | **24** | 0 | 0 |
+| `convenio` R1+D | **9** | 0 | 0 |
+| `convenio` R1 | 31 | 3 | 2 |
+| `concesion_directa` R2 | 30 | 1 | 6 |
+| `concesion_directa` R5 (political groups) | 8 | 11 | 3 |
+| `concurrencia_competitiva` R7 | 32 | 32 | 66 |
+| `concurrencia_competitiva` R3 | 7 | 2 | 7 |
+| `concurrencia_competitiva` R4 | 4 | 1 | 3 |
+| `sin_determinar` R8 | 28 | 28 | 36 |
+
+- **R6.** Every call labelled R6 has exactly one beneficiary. That supports the rule behind
+  10 of the regex's 15 held-out misses: the misses sit on labels the data agrees with.
+- **R2.** It has a few calls with 6+ beneficiaries, all direct-aid lines (such as the DANA
+  emergency aid).
+- **R7.** Most of its calls have many beneficiaries.
+- **The limit.** One beneficiary is consistent with a direct award, not proof of one: 32
+  R7 calls also have a single January beneficiary. And a convocatoria's January grants may
+  be only part of all its grants.
+
 **Tests.** Full suite **2,948 passed**, 11 deselected, 1 xfailed (2,942 at the scoring run; the final-review fix wave added six).
 
 ---
