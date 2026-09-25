@@ -85,6 +85,14 @@ _CHECKS_DE_LA_FUENTE = frozenset({
     "contrato_nuts_organo_no_vacio",
     "contrato_departamento_codigo_no_vacio",
     "contrato_departamento_raw_no_vacio",
+    # Las cuatro de `0026` (S6b): el procedimiento y el tipo de contrato
+    # salen del `<analisis>` del anuncio, así que uno vacío es una anomalía
+    # del BOE y no un fallo nuestro. `NULL` es legítimo -- la fuente escribe
+    # `codigo=""` cuando no da procedimiento, y el parser lo vuelve `None`.
+    "contrato_procedimiento_codigo_no_vacio",
+    "contrato_procedimiento_raw_no_vacio",
+    "contrato_tipo_contrato_codigo_no_vacio",
+    "contrato_tipo_contrato_raw_no_vacio",
 })
 
 #: Las que sólo puede violar **este código**. Suben crudas, fuera de
@@ -151,8 +159,11 @@ def guardar_contrato(conn, contrato: Contrato, *, source_url: str) -> str:
                 " nif_adjudicatario, importe_adjudicacion,"
                 " nif_organo, organo_raw, nuts_organo,"
                 " departamento_codigo, departamento_raw,"
+                " procedimiento_codigo, procedimiento_raw,"
+                " tipo_contrato_codigo, tipo_contrato_raw,"
                 " fila_hash, source_url, parser_version)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
+                " %s, %s, %s, %s, %s, %s, %s)",
                 (
                     contrato.documento_id, contrato.lote,
                     contrato.adjudicatario_raw, contrato.nif_adjudicatario,
@@ -160,6 +171,8 @@ def guardar_contrato(conn, contrato: Contrato, *, source_url: str) -> str:
                     contrato.nif_organo, contrato.organo_raw,
                     contrato.nuts_organo, contrato.departamento_codigo,
                     contrato.departamento_raw,
+                    contrato.procedimiento_codigo, contrato.procedimiento_raw,
+                    contrato.tipo_contrato_codigo, contrato.tipo_contrato_raw,
                     contrato.fila_hash, source_url, _parser_version(),
                 ),
             )

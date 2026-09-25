@@ -15,6 +15,10 @@ Invariantes:
 - No se guarda nada de la puja (valores de oferta, recuento de ofertas):
   decisión 16, `docs/superpowers/specs/storage/00-decisions.md`. `L0`
   conserva los bytes exactos, así que nada de esto se pierde de verdad.
+- El procedimiento de adjudicación y el tipo de contrato salen del bloque
+  `<analisis>` de los metadatos (S6b), código y texto tal y como se
+  publican, sin mapear. Un `codigo=""` es `None`. No son datos de la puja:
+  describen cómo contrató el comprador (decisión 16, nota del 2026-09-25).
 
 Spec: `docs/superpowers/specs/storage/00-decisions.md`.
 """
@@ -31,8 +35,9 @@ from boe_agent.dominio.errores import ErrorIngesta
 
 #: Versiona lo que produce este módulo a partir de bytes idénticos: sube
 #: cuando cambia el cálculo de `fila_hash`, para que una fila reprocesada
-#: con el mismo contenido no se lea como "modificada" sin motivo.
-PARSER_VERSION = "anuncios_l1/3"
+#: con el mismo contenido no se lea como "modificada" sin motivo. `/4` (S6b,
+#: 2026-09-25): el procedimiento y el tipo de contrato entran en la tupla.
+PARSER_VERSION = "anuncios_l1/4"
 
 #: La modalidad que adjudica. `Licitación` convoca y `Otros` es otra cosa.
 MODALIDAD_ADJUDICA = "Formalización contrato"
@@ -51,6 +56,14 @@ CAMPO_IMPORTE = "seleccionada"
 ETIQUETA_PODER_ADJUDICADOR = "Poder adjudicador"
 CAMPO_NOMBRE = "Nombre"
 CAMPO_NUTS = "NUTS"
+
+#: Los dos elementos de `<analisis>` que se guardan (S6b), como rutas del
+#: árbol XML. Se leen del árbol y no con una expresión regular: están en los
+#: metadatos, fuera del texto libre, y `parsear` ya construye el árbol para
+#: validar el documento. La ruta empieza en `analisis/` a propósito: un
+#: `<tipo>` o un `<procedimiento>` en otro sitio no es éste.
+ELEMENTO_PROCEDIMIENTO = "analisis/procedimiento"
+ELEMENTO_TIPO = "analisis/tipo"
 
 
 class NoEsUnaFormalizacion(ErrorIngesta):
@@ -78,7 +91,8 @@ class Contrato(NamedTuple):
     Por qué: sin las ofertas de mayor/menor coste ni el recuento de ofertas
     (ver docstring del módulo). El campo es `importe_adjudicacion`, no
     `importe`, para que nadie lo sume con el `importe` de `concesion` (una
-    subvención, otro concepto).
+    subvención, otro concepto). El procedimiento y el tipo de contrato (S6b)
+    son del anuncio y se repiten en cada lote.
     """
 
     documento_id: str
@@ -91,6 +105,10 @@ class Contrato(NamedTuple):
     nuts_organo: str | None
     departamento_codigo: str | None
     departamento_raw: str | None
+    procedimiento_codigo: str | None
+    procedimiento_raw: str | None
+    tipo_contrato_codigo: str | None
+    tipo_contrato_raw: str | None
     fila_hash: str
 
 
@@ -150,6 +168,25 @@ def _poder_adjudicador(
     return nif, nombre, nuts, m.group(1).strip() or None, m.group(2) or None
 
 
+def _codigo_y_texto(raiz: ET.Element, ruta: str) -> tuple[str | None, str | None]:
+    """`(codigo, texto)` del elemento de `<analisis>` en `ruta`, o
+    `(None, None)` si el anuncio no lo trae.
+
+    Cada mitad que la fuente dejó vacía vale `None`, nunca `""`: la fuente
+    escribe `<procedimiento codigo=""/>` cuando no da procedimiento (3 de 29
+    formalizaciones de la fixtura), y `0026` rechaza la cadena vacía. El
+    código se recorta de espacios; el texto no, porque `*_raw` es lo que se
+    publicó.
+
+    Por qué no se mapea el código a una lista cerrada: un día y tres códigos
+    no enseñan el vocabulario (decisión 4 del dueño, diseño S6b §6)."""
+    elemento = raiz.find(ruta)
+    if elemento is None:
+        return None, None
+    codigo = (elemento.get("codigo") or "").strip() or None
+    return codigo, elemento.text or None
+
+
 def _lote_de(clave: str) -> str | None:
     """El lote de una clave, o `None` si la clave no declara ninguno.
 
@@ -188,7 +225,7 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
     un estado de error y no un dato.
     """
     try:
-        ET.fromstring(texto)
+        raiz = ET.fromstring(texto)
     except ET.ParseError as exc:
         return ContratoEnCuarentena(documento_id, "xml_ilegible", str(exc), None)
 
@@ -249,6 +286,10 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
             importes[_lote_de(par.group(1))] = cantidad
 
     comprador = _poder_adjudicador(texto)
+    analisis = (
+        *_codigo_y_texto(raiz, ELEMENTO_PROCEDIMIENTO),
+        *_codigo_y_texto(raiz, ELEMENTO_TIPO),
+    )
 
     contratos = []
     for lote, nombre, nif in sorted(nombres.values(), key=lambda v: (v[0] or "", v[1])):
@@ -260,6 +301,6 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
                 f"el lote {lote!r} no trae un valor {CAMPO_IMPORTE!r}",
                 {"adjudicatarios": len(nombres), "importes": len(importes)},
             )
-        campos = (documento_id, lote, nombre, nif, importe, *comprador)
+        campos = (documento_id, lote, nombre, nif, importe, *comprador, *analisis)
         contratos.append(Contrato(*campos, _fila_hash(campos)))
     return contratos

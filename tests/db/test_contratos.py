@@ -35,6 +35,10 @@ def _contrato(**cambios) -> Contrato:
         "nuts_organo": "ES300",
         "departamento_codigo": "E05108",
         "departamento_raw": "MINISTERIO DE HACIENDA",
+        "procedimiento_codigo": "1",
+        "procedimiento_raw": "Abierto",
+        "tipo_contrato_codigo": "1",
+        "tipo_contrato_raw": "Suministros",
         "fila_hash": "c" * 64,
     }
     base.update(cambios)
@@ -317,7 +321,7 @@ class TestCuarentena:
         fetched_at = _anclar(conn)
         _cuarentenar(conn, fetched_at)
 
-        monkeypatch.setattr(anuncios, "PARSER_VERSION", "anuncios_l1/4")
+        monkeypatch.setattr(anuncios, "PARSER_VERSION", "anuncios_l1/5")
         assert _cuarentenar(conn, fetched_at) == contratos.CUARENTENA_NUEVA
 
         assert len(contratos.cuarentena_pendiente(conn, VENTANA_CUARENTENA)) == 2
@@ -518,6 +522,27 @@ class TestElCompradorLlegaAL1:
             assert cur.fetchone() == ("Q2801660H", "ADIF - Presidencia")
 
 
+class TestElProcedimientoLlegaAL1:
+    """`0026` le da cuatro columnas al procedimiento y al tipo de contrato
+    (S6b): que viajen tal cual y que su ausencia se guarde como `NULL`."""
+
+    def _cuatro(self, conn):
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT procedimiento_codigo, procedimiento_raw,"
+                " tipo_contrato_codigo, tipo_contrato_raw FROM contrato"
+            )
+            return cur.fetchone()
+
+    def test_las_cuatro_columnas_guardan_lo_que_el_parser_saco(self, conn):
+        _guardar(conn)
+        assert self._cuatro(conn) == ("1", "Abierto", "1", "Suministros")
+
+    def test_un_anuncio_sin_procedimiento_se_guarda_con_nulos(self, conn):
+        _guardar(conn, procedimiento_codigo=None, procedimiento_raw=None)
+        assert self._cuatro(conn) == (None, None, "1", "Suministros")
+
+
 class TestLaFixturaEnteraEntra:
     def test_los_30_contratos_de_la_fixtura_se_guardan(self, conn):
         """El corpus real contra el esquema real. Si alguna CHECK estuviera
@@ -541,3 +566,11 @@ class TestLaFixturaEnteraEntra:
                 ) == "nuevo"
                 guardados += 1
         assert guardados == 30
+        # S6b: el `codigo=""` de tres anuncios llega como NULL, nunca `''`
+        # (la CHECK lo habría rechazado arriba).
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT procedimiento_codigo, count(*) FROM contrato"
+                " GROUP BY 1 ORDER BY 1"
+            )
+            assert cur.fetchall() == [("1", 24), ("3", 3), (None, 3)]
