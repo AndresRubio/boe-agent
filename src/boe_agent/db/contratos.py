@@ -13,6 +13,7 @@ observar algo que no se volvió a mirar.
 from __future__ import annotations
 
 import json
+from datetime import datetime
 
 import psycopg
 
@@ -50,6 +51,23 @@ DESENLACES_DE_CUARENTENA = (
     CUARENTENA_NUEVA, CUARENTENA_REPLAY, CUARENTENA_REABIERTA,
 )
 
+#: Los cuatro desenlaces de `guardar_contrato`, en un solo sitio por el mismo
+#: motivo que `DESENLACES_DE_CUARENTENA`.
+#:
+#: `CONTRATO_REPARSEADO` (S6b, 2026-09-25) es el hermano de
+#: `concesiones_versionadas.ESTADO_REPARSEADA`: la fila cambia porque cambió
+#: el parser, no porque el BOE publicara otra cosa. Sin él, subir
+#: `PARSER_VERSION` escribía una versión nueva de cada contrato vigente
+#: llamada `modificado`, y la historia no distinguía una corrección de la
+#: fuente de un arreglo nuestro.
+CONTRATO_NUEVO = "nuevo"
+CONTRATO_SIN_CAMBIOS = "sin_cambios"
+CONTRATO_MODIFICADO = "modificado"
+CONTRATO_REPARSEADO = "reparseado"
+DESENLACES_DE_CONTRATO = (
+    CONTRATO_NUEVO, CONTRATO_SIN_CAMBIOS, CONTRATO_MODIFICADO, CONTRATO_REPARSEADO,
+)
+
 #: Lo que se le añade al `detalle` al reabrir una fila. Va en el texto que el
 #: operador lee --no en una columna-- porque `0010` no tiene ninguna donde
 #: quepa la fecha de resolución que se está borrando, y porque el parte de la
@@ -85,6 +103,14 @@ _CHECKS_DE_LA_FUENTE = frozenset({
     "contrato_nuts_organo_no_vacio",
     "contrato_departamento_codigo_no_vacio",
     "contrato_departamento_raw_no_vacio",
+    # Las cuatro de `0026` (S6b): el procedimiento y el tipo de contrato
+    # salen del `<analisis>` del anuncio, así que uno vacío es una anomalía
+    # del BOE y no un fallo nuestro. `NULL` es legítimo -- la fuente escribe
+    # `codigo=""` cuando no da procedimiento, y el parser lo vuelve `None`.
+    "contrato_procedimiento_codigo_no_vacio",
+    "contrato_procedimiento_raw_no_vacio",
+    "contrato_tipo_contrato_codigo_no_vacio",
+    "contrato_tipo_contrato_raw_no_vacio",
 })
 
 #: Las que sólo puede violar **este código**. Suben crudas, fuera de
@@ -113,28 +139,76 @@ class ContratoIncoherente(ErrorIngesta):
     """La fila incumple una restricción que la fuente puede violar."""
 
 
-def _vigente(cur, documento_id: str, lote: str | None) -> str | None:
+def _vigente(cur, documento_id: str, lote: str | None) -> tuple[str, datetime] | None:
+    """`(fila_hash, valid_from)` de la versión viva de `(documento_id, lote)`,
+    o `None` si no hay."""
     cur.execute(
-        f"SELECT fila_hash FROM {TABLA}"
+        f"SELECT fila_hash, valid_from FROM {TABLA}"
         " WHERE documento_id = %s AND coalesce(lote, '-') = coalesce(%s, '-')"
         "   AND valid_to IS NULL",
         (documento_id, lote),
     )
-    fila = cur.fetchone()
-    return None if fila is None else fila[0]
+    return cur.fetchone()
 
 
-def guardar_contrato(conn, contrato: Contrato, *, source_url: str) -> str:
-    """Guarda un contrato y confirma. Devuelve `nuevo`/`sin_cambios`/`modificado`."""
+def guardar_contrato(
+    conn, contrato: Contrato, *, source_url: str, fetched_at: datetime
+) -> str:
+    """Guarda un contrato y confirma. Devuelve uno de `DESENLACES_DE_CONTRATO`.
+
+    `fetched_at` es el de la observación de `l0_documentos` cuyos bytes
+    produjeron `contrato`. Frente a la versión viva de `(documento_id, lote)`:
+
+    - no hay versión viva -> `nuevo`;
+    - mismo `fila_hash` -> `sin_cambios`, y cero escrituras;
+    - otro `fila_hash`, y esos bytes ya estaban en L0 cuando se escribió la
+      viva (`fetched_at <= valid_from`) -> `reparseado`: la fuente no cambió,
+      cambió el parser. Normalmente con otro `PARSER_VERSION`; si la versión
+      es la misma, el parser cambió sin subirla -- un defecto nuestro, que
+      sigue sin ser una corrección del BOE;
+    - otro `fila_hash` y bytes observados después -> `modificado`: el BOE
+      publicó otra cosa. Si además cambió el parser, manda la corrección, la
+      afirmación más fuerte, igual que en `concesiones_versionadas`.
+
+    `reparseado` y `modificado` escriben lo mismo: cierran la viva y añaden
+    la nueva. Sólo cambia cómo se cuentan.
+
+    Por qué la fecha y no un hash de los bytes: `contrato` no tiene
+    `content_hash` (`0010`), y añadirlo sería una columna fuera del conjunto
+    cerrado que la decisión 16 vigila y que S6b amplió en cuatro nombres, no
+    cinco. La fecha basta porque `proyeccion_boe` proyecta siempre la ÚLTIMA
+    observación de cada anuncio (`documentos_integros.anuncios_de`) y L0 sólo
+    añade una observación cuando los bytes cambian
+    (`documentos_integros.guardar_documento`): si la de hoy ya existía al
+    escribirse la viva, la viva salió de estos mismos bytes. Las dos marcas
+    las pone el reloj de la base (`now()`).
+
+    Límites. La fecha juzga los bytes del anuncio, no los de esta fila: toda
+    observación nueva de L0 que no cambió el `fila_hash` de esta fila (la
+    corrección de un lote hermano, o bytes que el parser ignora, como
+    `<documento fecha_actualizacion>`) deja viejo el `valid_from` de esta
+    fila, y una subida posterior del parser la etiqueta `modificado`. Eso
+    sólo infla `modificado`. Nunca esconde una corrección, siempre que la
+    recogida y la proyección del mismo día no corran a la vez: las dos
+    marcas son el `now()` del comienzo de su transacción, y
+    `documentos_integros.anuncios_de` lee los bytes al empezar la pasada.
+
+    `fetched_at` tiene que llevar zona horaria: sin ella, o si es `None`,
+    se lanza `ValueError` antes de escribir nada."""
+    if fetched_at is None or fetched_at.utcoffset() is None:
+        raise ValueError(
+            f"{contrato.documento_id} lote {contrato.lote}: fetched_at sin zona"
+            f" horaria ({fetched_at!r}); tiene que ser el timestamptz de L0"
+        )
     with conn.cursor() as cur:
         anterior = _vigente(cur, contrato.documento_id, contrato.lote)
 
-    if anterior == contrato.fila_hash:
+    if anterior is not None and anterior[0] == contrato.fila_hash:
         # Cero escrituras. El rollback cierra la transacción de sólo lectura:
         # sin él, un llamante que no cierre la conexión la deja
         # idle-in-transaction durante todo un día de cuarenta y seis anuncios.
         conn.rollback()
-        return "sin_cambios"
+        return CONTRATO_SIN_CAMBIOS
 
     try:
         with conn.cursor() as cur:
@@ -151,8 +225,11 @@ def guardar_contrato(conn, contrato: Contrato, *, source_url: str) -> str:
                 " nif_adjudicatario, importe_adjudicacion,"
                 " nif_organo, organo_raw, nuts_organo,"
                 " departamento_codigo, departamento_raw,"
+                " procedimiento_codigo, procedimiento_raw,"
+                " tipo_contrato_codigo, tipo_contrato_raw,"
                 " fila_hash, source_url, parser_version)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
+                " %s, %s, %s, %s, %s, %s, %s)",
                 (
                     contrato.documento_id, contrato.lote,
                     contrato.adjudicatario_raw, contrato.nif_adjudicatario,
@@ -160,6 +237,8 @@ def guardar_contrato(conn, contrato: Contrato, *, source_url: str) -> str:
                     contrato.nif_organo, contrato.organo_raw,
                     contrato.nuts_organo, contrato.departamento_codigo,
                     contrato.departamento_raw,
+                    contrato.procedimiento_codigo, contrato.procedimiento_raw,
+                    contrato.tipo_contrato_codigo, contrato.tipo_contrato_raw,
                     contrato.fila_hash, source_url, _parser_version(),
                 ),
             )
@@ -179,7 +258,9 @@ def guardar_contrato(conn, contrato: Contrato, *, source_url: str) -> str:
         conn.rollback()
         raise
 
-    return "nuevo" if anterior is None else "modificado"
+    if anterior is None:
+        return CONTRATO_NUEVO
+    return CONTRATO_REPARSEADO if fetched_at <= anterior[1] else CONTRATO_MODIFICADO
 
 
 def _parser_version() -> str:
@@ -361,10 +442,24 @@ def vigentes(conn, documento_id: str) -> list[tuple]:
 
 
 def cuarentena_pendiente(conn, ventana: str) -> list[tuple]:
+    """Los anuncios con cuarentena pendiente en `ventana`, UNO por
+    `documento_id`: `(documento_id, invariante, detalle)` de su fila más
+    reciente, ordenados por identificador. Sólo lee.
+
+    Por qué uno y no una fila por fila: `contrato_cuarentena_grano` lleva
+    `parser_version`, así que un anuncio que dos versiones del parser no
+    entienden tiene dos filas pendientes, y las dos se conservan -- son la
+    historia, y nada aquí las cierra. Pero el parte nombra anuncios rotos, y
+    nombrar el mismo dos veces es contar dos donde hay uno (S6b, §7;
+    decisión del controlador del 2026-09-25: se arregla en lo que se informa,
+    no en los datos). La más reciente (`id DESC`) es la de la versión que
+    corrió la última, y su `detalle` es el de hoy."""
     with conn.cursor() as cur:
         cur.execute(
-            f"SELECT documento_id, invariante, detalle FROM {TABLA_CUARENTENA}"
-            " WHERE ventana = %s AND resuelta_en IS NULL ORDER BY documento_id",
+            "SELECT DISTINCT ON (documento_id) documento_id, invariante, detalle"
+            f" FROM {TABLA_CUARENTENA}"
+            " WHERE ventana = %s AND resuelta_en IS NULL"
+            " ORDER BY documento_id, id DESC",
             (ventana,),
         )
         return cur.fetchall()

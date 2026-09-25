@@ -7,7 +7,7 @@
 | 13 | **`finalidad` denormalised onto the grant row**, nullable, with an invariant asserting 100% coverage. |
 | 14 | **Source-derived columns keep Spanish names**; system/lineage columns are English. |
 | 15 | **`ayuda_equivalente` is the authoritative aggregate column.** `importe` is detail-only, excluded from the rollup view, enforced by a CI test. **Corroborated from outside 2026-09-13**: BDNS's own `grandesbeneficiarios` aggregate matches a sum of `ayudaEquivalente` in 19 of 19 (entity, year) cells and a sum of `importe` in 17 of 19 — see [02-importes.md](02-importes.md) §Corroborated. |
-| 16 | **Winners and final amounts only.** Losing-bid values and offer counts are not stored. **Reaffirmed by the owner 2026-09-17** in their own terms — *"I do not want to track bids, I only want final winner or consolidated assignations; the intention is to know how money is assigned and who, not to track how bids evolve"* — after unit 8 had shipped `ofertas_recibidas` in `contrato`. See below. |
+| 16 | **Winners and final amounts only.** Losing-bid values and offer counts are not stored. **Reaffirmed by the owner 2026-09-17** in their own terms — *"I do not want to track bids, I only want final winner or consolidated assignations; the intention is to know how money is assigned and who, not to track how bids evolve"* — after unit 8 had shipped `ofertas_recibidas` in `contrato`. See below. *2026-09-25 (unit S6b): the two closed sets widened by exactly four names — the award procedure and the contract type, which describe the buyer, not the bids; see below.* |
 | 17 | **BOE stays in v1**, on a narrower rationale than before. |
 | 18 | **`forma_juridica` (objective) and `tipo_entidad` (derived)** are separate columns. **Corrected 2026-09-13** — this row previously said "`Q` and `V` resolve via a curated exception list"; that premise does not survive measurement for `V` (420 distinct NIFs in 12 days, only 16 repeat, 71.1% of `V`'s money in single-film companies that mint a new NIF each time) and `tipo_entidad` is **out of scope for unit 5** entirely (no curated-list data directory exists, no code path to fill it). `Q` resolves better via a curated list (25 NIFs -> 95% of `Q`'s money, measured) but that is a design note for P1, not something built here. See [03-entidades.md](03-entidades.md) §Mapping and `PLAN.md` D-1 (open, owner's decision). *2026-09-22: built by P1 — migration `0016` adds `entidad.tipo_entidad` (five literals, `sin_clasificar` the unknown), filled from two CSVs in `src/boe_agent/datos/` by `proyectar_entidades`; the curated `Q` list is twenty NIFs and on January 2025 its top-25 equivalent resolves 59.05% of `Q`'s money, not 95%; `V` is `sin_clasificar` by an explicit row, D-1 still open.* |
 
@@ -78,6 +78,25 @@ decision 16 names. A blacklist only forbids the names someone thought of.
 the single-bidder rate (33.1% measured), its 10x spread across ministries, PYME
 participation. `l0_documentos` keeps the exact bytes, so restoring them is an
 `ALTER TABLE ... ADD COLUMN` in a new migration and a re-parse — not a re-fetch.
+
+## Decision 16, widened 2026-09-25 (unit S6b) — the procedure and the contract type are not bid data
+
+The two closed sets that enforce this decision each gained **exactly four names**:
+`procedimiento_codigo`, `procedimiento_raw`, `tipo_contrato_codigo` and `tipo_contrato_raw`.
+They are `Contrato._fields` in `tests/parseo/test_anuncios.py::TestL1NoLlevaNadaDeLaPuja`
+and `contrato`'s columns in `tests/db/test_contratos_esquema.py::TestLaTablaNoTieneColumnaParaLaPuja`,
+the latter added by `migraciones/0026_procedimiento.sql`. Any other new name still turns
+both red.
+
+**Why these four are not bid data.** Decision 16 drops what describes the **bidders**: the
+highest and lowest offers, the offer count and the SME offer count. The award procedure and
+the contract type describe how the **buyer** contracted. The announcement's `<analisis>`
+block publishes them once; they are the same for every bidder and are fixed before the
+first offer. Decision 17 already names `procedimiento` as the competition signal BOE keeps.
+
+Both are stored raw — code and label as published, with no mapping and no CHECK on the
+code — because one BOE day showed two procedure codes and the empty one (the owner's
+decision 4, S6b §6). Design: [`../2026-09-25-unidad-s6b-procedimiento-propuesta.md`](../2026-09-25-unidad-s6b-procedimiento-propuesta.md).
 
 ## 17 - BOE stays, on a narrower rationale
 

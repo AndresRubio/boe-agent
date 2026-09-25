@@ -69,7 +69,7 @@ COLUMNAS_ROLLUP = {
     "url_br",
 }
 
-#: Diseño §3.2.
+#: Diseño §3.2, más las cuatro del procedimiento (`0026`, S6b).
 COLUMNAS_ADJUDICACION = {
     "documento_id",
     "lote",
@@ -83,6 +83,10 @@ COLUMNAS_ADJUDICACION = {
     "departamento_codigo",
     "departamento_raw",
     "dominio_politica",
+    "procedimiento_codigo",
+    "procedimiento_raw",
+    "tipo_contrato_codigo",
+    "tipo_contrato_raw",
 }
 
 #: Diseño P2 §3.2 (`0017`), en el orden de la vista.

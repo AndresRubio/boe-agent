@@ -18,6 +18,7 @@ C6 y C14 del diseño
 """
 
 import glob
+from datetime import datetime, timezone
 from decimal import Decimal
 
 import pytest
@@ -236,7 +237,10 @@ class TestLaFixturaDelBoe:
                 continue
             assert not isinstance(salida, ContratoEnCuarentena), identificador
             for contrato in salida:
-                contratos.guardar_contrato(conn, contrato, source_url="https://www.boe.es/x")
+                contratos.guardar_contrato(
+                    conn, contrato, source_url="https://www.boe.es/x",
+                    fetched_at=datetime(2025, 3, 12, tzinfo=timezone.utc),
+                )
                 guardados += 1
         conn.commit()
         assert guardados == 30

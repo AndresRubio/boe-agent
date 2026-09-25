@@ -18,6 +18,7 @@ import glob
 import itertools
 import json
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -1724,3 +1725,183 @@ class TestElUsoDeLaLineaDeOrdenes:
         with pytest.raises(SystemExit):
             proyeccion_boe._main()
         assert "AAAA-MM-DD [AAAA-MM-DD]" in capsys.readouterr().err
+
+
+def _parser_de_antes(monkeypatch) -> None:
+    """El parser `anuncios_l1/3`: los mismos contratos sin los cuatro campos
+    de `<analisis>` y con el `fila_hash` de entonces, sobre los diez primeros
+    campos. Es exactamente lo que 5433 guarda hoy."""
+    parsear_actual = anuncios.parsear
+
+    def parsear_v3(texto: str, documento_id: str):
+        salida = parsear_actual(texto, documento_id)
+        if not isinstance(salida, list):
+            return salida
+        return [
+            c._replace(
+                procedimiento_codigo=None, procedimiento_raw=None,
+                tipo_contrato_codigo=None, tipo_contrato_raw=None,
+                fila_hash=anuncios._fila_hash(tuple(c)[:10]),
+            )
+            for c in salida
+        ]
+
+    monkeypatch.setattr(proyeccion_boe.anuncios, "parsear", parsear_v3)
+    monkeypatch.setattr(anuncios, "PARSER_VERSION", "anuncios_l1/3")
+
+
+@pytest.mark.db
+class TestUnCambioDelParserSaleReparseado:
+    """S6b. Re-proyectar tras subir `PARSER_VERSION` re-escribe cada contrato
+    vigente, y el parte lo tiene que llamar por su nombre: `reparseado`, no
+    un contrato que el BOE corrigió."""
+
+    def test_la_pasada_con_el_parser_nuevo_es_reparseado_y_la_siguiente_sin_cambios(
+        self, conn, monkeypatch
+    ):
+        _cargar_l0(conn)
+        _parser_de_antes(monkeypatch)
+        primera = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+        monkeypatch.undo()
+
+        segunda = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+        tercera = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        assert primera.contratos == segunda.contratos == 30
+        assert (segunda.reparseados, segunda.sin_cambios) == (30, 0)
+        assert (tercera.reparseados, tercera.sin_cambios) == (0, 30)
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT parser_version, count(*) FROM contrato"
+                " WHERE valid_to IS NULL GROUP BY 1"
+            )
+            assert cur.fetchall() == [(anuncios.PARSER_VERSION, 30)]
+            cur.execute("SELECT count(*) FROM contrato WHERE valid_to IS NOT NULL")
+            assert cur.fetchone()[0] == 30
+
+    def test_un_anuncio_que_la_fuente_corrigio_no_se_cuenta_como_reparseado(
+        self, conn, monkeypatch
+    ):
+        _cargar_l0(conn)
+        _parser_de_antes(monkeypatch)
+        proyeccion_boe.proyectar_ventana(conn, VENTANA)
+        monkeypatch.undo()
+        # El BOE publica otra versión de un anuncio: nueva observación en L0.
+        ruta = "tests/fixtures/boe/anuncios/BOE-B-2025-8960.xml"
+        texto = open(ruta, encoding="utf-8").read()
+        assert "Medios Personales" in texto
+        assert docs.guardar_documento(
+            conn, fuente=docs.FUENTE_BOE, endpoint=docs.ENDPOINT_ANUNCIO,
+            ventana=VENTANA, documento_id="BOE-B-2025-8960",
+            contenido=texto.replace("Medios Personales", "Medios Humanos"),
+            source_url="https://www.boe.es/diario_boe/xml.php?id=BOE-B-2025-8960",
+        ) == "modificado"
+
+        segunda = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        # 29 reparseados y uno que no es ni reparseado ni sin cambios.
+        assert (segunda.contratos, segunda.reparseados, segunda.sin_cambios) == (30, 29, 0)
+
+
+class TestLosReparseadosSeInforman:
+    """Sin base: las dos líneas del parte y el resumen del rango."""
+
+    def _resultado(self) -> proyeccion_boe.Resultado:
+        return proyeccion_boe.Resultado(
+            VENTANA, 46, 29, 17, 30, 0, 0, reparseados=30,
+        )
+
+    def test_la_linea_del_dia_los_nombra_dentro_del_parentesis(self, capsys):
+        # Son un subconjunto de `contratos`, como `sin cambios`: van dentro
+        # del mismo paréntesis y no como un número suelto.
+        proyeccion_boe._informar(self._resultado())
+        assert "30 contratos (0 sin cambios, 30 reparseados)" in capsys.readouterr().out
+
+    def test_la_linea_de_una_ventana_suelta_los_nombra(self, monkeypatch, capsys):
+        monkeypatch.setattr(
+            proyeccion_boe, "proyectar_ventana", lambda conn, ventana: self._resultado()
+        )
+        proyeccion_boe._main_una_ventana(None, VENTANA)
+        assert (
+            f"{VENTANA}: 30 contratos proyectados (0 sin cambios, 30 reparseados)"
+            in capsys.readouterr().out
+        )
+
+    def test_el_resumen_del_rango_los_suma(self, monkeypatch):
+        _plan_de_ventanas(
+            monkeypatch,
+            {
+                "2025-01-01": proyeccion_boe.Resultado(
+                    "2025-01-01", 5, 5, 0, 5, 0, 0, reparseados=5),
+                "2025-01-02": proyeccion_boe.Resultado(
+                    "2025-01-02", 3, 3, 0, 3, 0, 0, reparseados=3),
+            },
+        )
+        resumen = proyeccion_boe.proyectar(
+            _ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 2)
+        )
+        assert resumen["reparseados"] == 8
+
+
+@pytest.mark.db
+class TestUnCambioDelParserSobreUnAnuncioQueSigueRoto:
+    """§7 de la propuesta S6b, y la decisión del controlador del 2026-09-25:
+    se arregla en lo que se INFORMA, no en los datos.
+
+    `contrato_cuarentena_grano` lleva `parser_version` a propósito (`0010`:
+    que la versión nueva también lo rechace es un hecho distinto), y
+    `marcar_cuarentena_resuelta` sólo cierra cuando una pasada ESCRIBE el
+    anuncio. Así que un anuncio que `/3` dejó en cuarentena y `/4` tampoco
+    entiende queda con DOS filas pendientes, y las dos se conservan. Lo que
+    no puede pasar es que el parte lo nombre dos veces ni que `v_cobertura`
+    cuente dos anuncios intentados donde hay uno."""
+
+    def _dos_pasadas(self, conn, monkeypatch):
+        def romper(identificador, texto):
+            if identificador == "BOE-B-2025-8960":
+                return texto.replace("Adjudicatarios", "Agraciados")
+            return texto
+
+        _cargar_l0(conn, transformar=romper)
+        monkeypatch.setattr(anuncios, "PARSER_VERSION", "anuncios_l1/3")
+        primera = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+        monkeypatch.undo()
+        segunda = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+        return primera, segunda
+
+    def test_las_dos_filas_se_conservan_pendientes(self, conn, monkeypatch):
+        # Los datos no se tocan: ninguna fila se cierra, la historia queda.
+        primera, segunda = self._dos_pasadas(conn, monkeypatch)
+        assert (primera.cuarentenados, segunda.cuarentenados) == (1, 1)
+        assert (primera.reabiertas, segunda.reabiertas) == (0, 0)
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT documento_id, parser_version, resuelta_en FROM contrato_cuarentena"
+                " ORDER BY parser_version"
+            )
+            assert cur.fetchall() == [
+                ("BOE-B-2025-8960", "anuncios_l1/3", None),
+                ("BOE-B-2025-8960", anuncios.PARSER_VERSION, None),
+            ]
+
+    def test_v_cobertura_cuenta_el_anuncio_una_vez(self, conn, monkeypatch):
+        # 28 anuncios con contrato vigente + 1 anuncio en cuarentena = 29, las
+        # 29 formalizaciones del día. Antes del arreglo: 2/30.
+        self._dos_pasadas(conn, monkeypatch)
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT numerador, denominador FROM v_cobertura"
+                " WHERE libro = 'contratos' AND figura = 'cuarentena'"
+                "   AND ventana IS NULL"
+            )
+            assert cur.fetchall() == [(Decimal("1"), Decimal("29"))]
+
+    def test_el_parte_nombra_el_anuncio_una_vez(self, conn, monkeypatch):
+        # El de la versión que corrió la última: su detalle es el de hoy.
+        self._dos_pasadas(conn, monkeypatch)
+        assert [fila[0] for fila in contratos.cuarentena_pendiente(conn, VENTANA)] == [
+            "BOE-B-2025-8960",
+        ]
+        assert [fila[1] for fila in proyeccion_boe.cuarentena_del_rango(conn, [VENTANA])] == [
+            "BOE-B-2025-8960",
+        ]

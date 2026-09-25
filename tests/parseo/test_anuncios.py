@@ -7,6 +7,7 @@ los nombres de persona, fabricados por la D7-7. Ningún test sale a la red.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from decimal import Decimal
 from pathlib import Path
 
@@ -103,6 +104,10 @@ class TestElImporteEsElDeLaOfertaSeleccionada:
 #: sólo prohíbe los nombres que alguien previó. `ofertas_pymes` no lleva
 #: *mayor*, ni *menor*, ni se llama *importe*, y la versión anterior de este
 #: test lo habría dejado entrar.
+#:
+#: *2026-09-25, S6b:* crece en exactamente cuatro nombres, el procedimiento y el
+#: tipo de contrato (código y texto). Describen cómo contrató el comprador, no
+#: a los licitadores: nota fechada en `00-decisions.md`, decisión 16.
 CAMPOS_DE_L1 = (
     "documento_id",
     "lote",
@@ -114,6 +119,10 @@ CAMPOS_DE_L1 = (
     "nuts_organo",
     "departamento_codigo",
     "departamento_raw",
+    "procedimiento_codigo",
+    "procedimiento_raw",
+    "tipo_contrato_codigo",
+    "tipo_contrato_raw",
     "fila_hash",
 )
 
@@ -142,8 +151,9 @@ class TestL1NoLlevaNadaDeLaPuja:
         # Como `test_concesiones.py` fija `concesiones_l1/1`. El `/2` se puso
         # al salir `ofertas_recibidas`, porque los mismos bytes pasaron a dar
         # otro `fila_hash`; sin fijarlo, el siguiente cambio de lo que este
-        # módulo produce podría olvidarse sin que nada lo dijera.
-        assert anuncios.PARSER_VERSION == "anuncios_l1/3"
+        # módulo produce podría olvidarse sin que nada lo dijera. El /4 (S6b)
+        # llegó con el procedimiento y el tipo de contrato en la tupla hasheada.
+        assert anuncios.PARSER_VERSION == "anuncios_l1/4"
 
     def test_el_importe_guardado_es_el_de_la_adjudicacion_y_no_el_menor(self):
         # 9001: seleccionada 627.792,00, mayor 32,45, menor 20,00. Si el parser
@@ -322,3 +332,114 @@ class TestLaVersionDelParserSeMueveCuandoLoQueProduceCambia:
         # `fila_hash`, y sin mover la versión un reproceso sería
         # indistinguible de una reobservación.
         assert anuncios.PARSER_VERSION != "anuncios_l1/2"
+
+    def test_la_version_no_es_la_de_s7(self):
+        # S6b: cuatro campos más en la tupla hasheada. Sin mover la versión, la
+        # re-proyección de cada contrato vigente sería indistinguible de una
+        # corrección del BOE.
+        assert anuncios.PARSER_VERSION != "anuncios_l1/3"
+
+
+class TestElProcedimientoYElTipoSalenDelAnalisis:
+    """S6b. El procedimiento de adjudicación y el tipo de contrato están en el
+    bloque `<analisis>` de los metadatos, con código y texto. Cada cifra sale
+    del fichero que el test nombra."""
+
+    def test_el_negociado_sin_publicidad_sale_con_su_codigo_y_su_texto(self):
+        # BOE-B-2025-8995: `<procedimiento codigo="3">Negociado sin publicidad`,
+        # `<tipo codigo="2">Servicios`.
+        salida = parsear(_anuncio("BOE-B-2025-8995"), "BOE-B-2025-8995")
+        assert [
+            (c.procedimiento_codigo, c.procedimiento_raw,
+             c.tipo_contrato_codigo, c.tipo_contrato_raw)
+            for c in salida
+        ] == [("3", "Negociado sin publicidad", "2", "Servicios")]
+
+    def test_un_codigo_vacio_es_none_y_nunca_la_cadena_vacia(self):
+        # BOE-B-2025-8987 publica `<procedimiento codigo=""/>`: ni código ni
+        # texto. `0026` rechaza `''`.
+        (contrato,) = parsear(_anuncio("BOE-B-2025-8987"), "BOE-B-2025-8987")
+        assert contrato.procedimiento_codigo is None
+        assert contrato.procedimiento_raw is None
+        # El tipo del mismo anuncio sí está.
+        assert (contrato.tipo_contrato_codigo, contrato.tipo_contrato_raw) == (
+            "2", "Servicios",
+        )
+
+    def test_cada_lote_lleva_el_procedimiento_de_su_anuncio(self):
+        # El procedimiento es del anuncio y la fila es del lote: los dos lotes
+        # de BOE-B-2025-8986 lo repiten.
+        salida = parsear(_anuncio("BOE-B-2025-8986"), "BOE-B-2025-8986")
+        assert {(c.lote, c.procedimiento_codigo, c.procedimiento_raw) for c in salida} == {
+            ("1", "1", "Abierto"),
+            ("2", "1", "Abierto"),
+        }
+
+    def test_la_fixtura_entera(self):
+        # Medido el 2026-09-25 sobre las 30 filas que dan las 29 formalizaciones.
+        procedimientos, tipos = Counter(), Counter()
+        for identificador, texto in _todas():
+            try:
+                salida = parsear(texto, identificador)
+            except NoEsUnaFormalizacion:
+                continue
+            for c in salida:
+                procedimientos[c.procedimiento_codigo] += 1
+                tipos[(c.tipo_contrato_codigo, c.tipo_contrato_raw)] += 1
+        assert procedimientos == {"1": 24, "3": 3, None: 3}
+        assert tipos == {
+            ("2", "Servicios"): 23, ("1", "Suministros"): 6, ("3", "Obras"): 1,
+        }
+
+    def test_se_lee_del_bloque_analisis_y_de_ningun_otro_sitio(self):
+        # Sin `<analisis>` los cuatro son `None` y el anuncio NO se cuarentena:
+        # un procedimiento ausente es un dato legítimo, como un comprador
+        # ausente (`0013` (b)).
+        texto = (
+            _anuncio("BOE-B-2025-8995")
+            .replace("<analisis>", "<otro>")
+            .replace("</analisis>", "</otro>")
+        )
+        salida = parsear(texto, "BOE-B-2025-8995")
+        assert isinstance(salida, list), salida
+        assert [
+            (c.procedimiento_codigo, c.procedimiento_raw,
+             c.tipo_contrato_codigo, c.tipo_contrato_raw)
+            for c in salida
+        ] == [(None, None, None, None)]
+
+
+class TestElProcedimientoEntraEnFilaHash:
+    """Los mismos bytes con otro procedimiento son otro contrato: `fila_hash`
+    cubre los cuatro campos (S6b). Sin eso, una corrección del procedimiento
+    por la fuente pasaría por `sin_cambios` y se quedaría fuera de L1."""
+
+    PROCEDIMIENTO = '<procedimiento codigo="1">Abierto</procedimiento>'
+    TIPO = '<tipo codigo="2">Servicios</tipo>'
+
+    def _par(self, viejo: str, nuevo: str) -> tuple[Contrato, Contrato]:
+        texto = _anuncio("BOE-B-2025-8960")
+        assert texto.count(viejo) == 1, viejo
+        (antes,) = parsear(texto, "BOE-B-2025-8960")
+        (despues,) = parsear(texto.replace(viejo, nuevo), "BOE-B-2025-8960")
+        return antes, despues
+
+    def test_cambiar_solo_el_procedimiento_mueve_el_hash(self):
+        antes, despues = self._par(
+            self.PROCEDIMIENTO,
+            '<procedimiento codigo="3">Negociado sin publicidad</procedimiento>',
+        )
+        assert (despues.procedimiento_codigo, despues.procedimiento_raw) == (
+            "3", "Negociado sin publicidad",
+        )
+        # Nada más se ha movido...
+        vaciar = dict(procedimiento_codigo=None, procedimiento_raw=None, fila_hash="")
+        assert antes._replace(**vaciar) == despues._replace(**vaciar)
+        # ...y el hash sí.
+        assert antes.fila_hash != despues.fila_hash
+
+    def test_cambiar_solo_el_tipo_mueve_el_hash(self):
+        antes, despues = self._par(self.TIPO, '<tipo codigo="1">Suministros</tipo>')
+        vaciar = dict(tipo_contrato_codigo=None, tipo_contrato_raw=None, fila_hash="")
+        assert antes._replace(**vaciar) == despues._replace(**vaciar)
+        assert antes.fila_hash != despues.fila_hash

@@ -32,6 +32,7 @@ taxonomy dimension tables. Then units 2, 3, 4 and 5 of the ingestion order:
 | P3b | the awardee search | migration `0024`: `buscar_adjudicatarios`; a fifth corpus in `comandos/buscar.py`; `ficha <texto>` across both ledgers (`db/ficha.resolver`) |
 | P7b | one awardee identity in the metric views | migration `0025`: `v_metrica_concentracion_organo` and `v_metrica_solapamiento` read `upper(nif_adjudicatario)` |
 | P5 | the award-route classifier, scored once | `dominio/clasificador_ruta.py` (`regex-v1`, `evaluar`), `datos/ruta_concesion_prueba.csv` (174 held-out), `comandos/evaluar_ruta.py` (read-only, eighteenth entry point, no database); no migration |
+| S6b | the award procedure and contract type | migration `0026`: four raw columns on `contrato`, `v_adjudicacion` carries them, `v_metrica_procedimiento`, the `v_cobertura` row `lote sin procedimiento`; `parseo/anuncios.py` at `anuncios_l1/4`; `proyeccion_boe` reports `reparseados` |
 
 P5 (the award-route classifier) waits on P4's labels: the file ships with 0 of 200, and they are the owner's.
 
@@ -153,6 +154,14 @@ re-creates `v_metrica_concentracion_organo` and `v_metrica_solapamiento` with
 `upper(nif_adjudicatario)` and writes no row, so applying it adds no row and changes no
 figure served today (0 lowercase NIFs, measured read-only). Until then both view bodies are
 still editable in place. PROGRESS.md §33.
+
+**`0026_procedimiento.sql` (S6b) was written 2026-09-25 and is unapplied on 5433.** The first
+writing command there applies and freezes it (the intended one is `proyeccion_boe
+2025-01-15`, which is expected to re-version the 7 current contracts as `reparseados`).
+Until then `metricas` exits 2 there, naming `v_metrica_procedimiento`. Rows written before
+`anuncios_l1/4` keep the four new columns `NULL` until their day is re-projected, so that
+run must follow the apply: until it does, `lote sin procedimiento` would read 7/7 there and
+the metric's `NULL` row would hold all €2,491,588.51. `PROGRESS.md` §36.
 
 > *Until P7 the paragraph above read "`0017` and `0018` are both written and unapplied
 > there, and the next writing command applies and freezes the two together".*

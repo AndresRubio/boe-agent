@@ -176,3 +176,20 @@ formalizaciones**, from two publication days (2025-03-12, 2025-08-15). No networ
   both the column and the CHECK came out on 2026-09-17 and the figure went with them.
   A measurement that cost a corpus pass should not have to be re-derived if the owner
   ever reopens that decision — which is what this file is for.
+
+## BOE award procedure and contract type — measured 2026-09-25 (unit S6b)
+
+Read from each announcement's `<analisis>` block: `<procedimiento codigo>` and `<tipo codigo>`.
+A missing procedure is published as `<procedimiento codigo=""/>` and stored as `NULL`.
+
+- **The test fixture: 30 rows from 29 formalizaciones.**
+  - Procedure: `1` 24/30, `3` 3/30, empty 3/30.
+  - Contract type: `2` 23/30, `1` 6/30, `3` 1/30.
+- **5433, the 18 announcements of 2025-01-15.** This is the design's read-only measurement
+  (§1 of [the design](2026-09-25-unidad-s6b-procedimiento-propuesta.md)), taken before
+  `0026` existed; nothing was re-measured on 5433 for it.
+  - Procedure: `1 Abierto` 15/18, `3 Negociado sin publicidad` 1/18, empty 2/18.
+  - Contract type: `2 Servicios` 11/18, `1 Suministros` 6/18, `3 Obras` 1/18.
+- **The one *negociado sin publicidad* contract on 5433** is BOE-B-2025-949 lot 2,
+  €2,157,000.00: 86.6 % of that day's €2,491,588.51 over the 7 current `contrato` rows (the
+  design's measurement). One day is an anecdote, not a rate.

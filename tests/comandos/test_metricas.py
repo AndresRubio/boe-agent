@@ -2,9 +2,9 @@
 
 Criterio P7-C5 del diseño
 (`docs/superpowers/specs/2026-09-23-unidad-p7-metricas-design.md` §2.1, §3).
-`TestElInforme` fija la forma: siete cabeceras en orden, un bloque de
+`TestElInforme` fija la forma: ocho cabeceras en orden, un bloque de
 compañeras tras CADA métrica, las cuotas como pares, el aviso entre la
-cabecera de la composición y sus filas, y las cuatro ausencias nombradas.
+cabecera de la composición y sus filas, y las tres ausencias nombradas.
 `TestSoloLee` fija la disciplina de sólo lectura.
 
 La población es la de `tests/db/test_metricas.py` (un convocante con
@@ -41,6 +41,7 @@ ESPERADO = (
     ("v_metrica_fin_de_mes", ("concesiones",)),
     ("v_metrica_concentracion_organo", ("contratos",)),
     ("v_metrica_solapamiento", ("contratos",)),
+    ("v_metrica_procedimiento", ("contratos",)),
 )
 
 
@@ -124,7 +125,7 @@ def sembrada(conn):
 
 
 class TestElInforme:
-    def test_las_siete_cabeceras_en_orden_con_su_libro(self, sembrada, capsys):
+    def test_las_cabeceras_en_orden_con_su_libro(self, sembrada, capsys):
         lineas = _ejecutar(capsys)
         cabeceras = [l.rsplit(" (", 1)[0] for l in lineas if l.startswith("## ")]
         assert cabeceras == [f"## {v} [{', '.join(ls)}]" for v, ls in ESPERADO]
@@ -191,17 +192,18 @@ class TestElInforme:
         )
         assert primera_fila > cabecera + len(aviso)
 
-    def test_las_cuatro_ausencias_nombradas(self, sembrada, capsys):
+    def test_las_tres_ausencias_nombradas(self, sembrada, capsys):
+        # S6b quitó "mezcla de procedimientos": ahora es una vista.
         lineas = _ejecutar(capsys)
         ausencias = [l for l in lineas if l.startswith("no computable: ")]
         assert [a.split(" — ")[0] for a in ausencias] == [
             "no computable: finalidad",
-            "no computable: mezcla de procedimientos",
             "no computable: lotes desiertos",
             "no computable: ruta de concesión",
         ]
         assert all(len(a.split(" — ")[1]) > 10 for a in ausencias)
-        assert "P4/P5" in ausencias[3]
+        assert "P4/P5" in ausencias[2]
+        assert not any("procedimiento" in l for l in ausencias)
 
     def test_una_base_vacia_imprime_cabeceras_sin_filas_y_companeras(self, conn, capsys):
         bloques = _bloques(_ejecutar(capsys))
@@ -215,6 +217,33 @@ class TestElInforme:
                 assert companeras
                 assert all("0/0 = sin denominador" in c for c in companeras
                            if "no atribuidos" in c)
+
+    def test_la_mezcla_de_procedimientos_sale_con_sus_filas_y_su_companera(
+        self, conn, capsys
+    ):
+        # S6b. Una fila por código y la nula como `-`; y entre las compañeras
+        # de `contratos`, la de la fila nula, como par.
+        _sembrar_contratos(
+            conn,
+            [
+                {"procedimiento_codigo": "3", "procedimiento_raw": "Negociado sin publicidad",
+                 "tipo_contrato_codigo": None, "tipo_contrato_raw": None},
+                {"procedimiento_codigo": None, "procedimiento_raw": None,
+                 "tipo_contrato_codigo": None, "tipo_contrato_raw": None},
+            ],
+        )
+        conn.commit()
+        bloque = next(
+            b for b in _bloques(_ejecutar(capsys))
+            if b[0].startswith("## v_metrica_procedimiento ")
+        )
+        assert bloque[0] == "## v_metrica_procedimiento [contratos] (2 filas)"
+        assert "   3 · Negociado sin publicidad · 1 · 1 · 1000.00 · 0" in bloque
+        assert "   - · - · 1 · 1 · 1000.00 · 0" in bloque
+        assert (
+            "   lote sin procedimiento: 1/2 = 50.000%  "
+            "[lotes vigentes (filas vigentes de contrato)]"
+        ) in _companeras(bloque, "contratos")
 
 
 class TestElTope:

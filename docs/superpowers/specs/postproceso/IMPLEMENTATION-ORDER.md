@@ -167,6 +167,8 @@ text test asserts `0019` contains no coverage predicate; and the reporter prints
 > *2026-09-24, unit P7b ([design](../2026-09-24-unidad-p7b-nif-adjudicatario-design.md)): the
 > awardee identity in the two BOE metric views is `upper(nif_adjudicatario)`, as in F1 and
 > P3b; `0025`.*
+>
+> *2026-09-25, unit S6b ([design](../2026-09-25-unidad-s6b-procedimiento-propuesta.md)): an eighth metric view, `v_metrica_procedimiento`, replaces the `no computable: mezcla de procedimientos` line; `0026`.*
 
 ---
 
