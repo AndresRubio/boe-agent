@@ -1,4 +1,4 @@
-"""Punto de entrada de sólo lectura que imprime las siete vistas `v_metrica_*`,
+"""Punto de entrada de sólo lectura que imprime las ocho vistas `v_metrica_*`,
 cada una seguida de sus compañeras.
 
 Capa `comandos/`: abre la conexión y la cierra. **No aplica ninguna
@@ -46,9 +46,10 @@ VISTAS = (
     "v_metrica_fin_de_mes",
     "v_metrica_concentracion_organo",
     "v_metrica_solapamiento",
+    "v_metrica_procedimiento",  # S6b (`0026`): la mezcla de procedimientos.
 )
 
-#: Las siete vistas, `v_cobertura` y las tablas base que leen -- el grano es
+#: Las vistas, `v_cobertura` y las tablas base que leen -- el grano es
 #: la tabla, por el mismo motivo que `comandos/cobertura.py` da.
 TABLAS_EXIGIDAS = VISTAS + (
     "v_cobertura",
@@ -70,6 +71,7 @@ LIBROS = {
     "v_metrica_fin_de_mes": ("concesiones",),
     "v_metrica_concentracion_organo": ("contratos",),
     "v_metrica_solapamiento": ("contratos",),
+    "v_metrica_procedimiento": ("contratos",),
 }
 
 #: Las columnas tras `libro` y el orden de las filas, por vista.
@@ -91,6 +93,9 @@ COLUMNAS = {
          "euros_top1", "hhi"), "nif_organo"),
     "v_metrica_solapamiento": (
         ("nif", "contratos", "euros_contratos", "concesiones", "euros_concesiones"), "nif"),
+    "v_metrica_procedimiento": (
+        ("procedimiento_codigo", "procedimientos_raw", "anuncios", "lotes", "euros",
+         "euros_sin_clave"), "procedimiento_codigo"),
 }
 
 #: Las columnas que son numerador de una cuota: `columna -> (etiqueta,
@@ -110,11 +115,10 @@ AVISO_PRIORIDADES = (
     "equivoca en una dirección conocida, y tiene que decirlo donde se muestre."
 )
 
+#: S6b (2026-09-25) quitó "mezcla de procedimientos": es `v_metrica_procedimiento`.
 NO_COMPUTABLES = (
     "no computable: finalidad — `concesion` no tiene esa columna (S8 §4.2);"
     " llegará cuando se ingieran convocatorias",
-    "no computable: mezcla de procedimientos — `contrato` no guarda el"
-    " procedimiento de adjudicación (S8 §4.2)",
     "no computable: lotes desiertos — `contrato` sólo guarda lotes adjudicados;"
     " los desiertos y las bajas de la decisión 16 no se almacenan (S8 §4.2)",
     "no computable: ruta de concesión — gated on P4/P5 (la forma de concesión"
@@ -206,7 +210,7 @@ def _informar(filas: dict[str, list[tuple]], companeras: list[tuple]) -> None:
 
 
 def _main() -> None:
-    """Lee las siete vistas `v_metrica_*` y las filas de `v_cobertura` sin
+    """Lee las ocho vistas `v_metrica_*` y las filas de `v_cobertura` sin
     ventana de la base configurada en `BOE_AGENT_DSN` e imprime el informe.
     **No aplica ninguna migración y no escribe nada**: lo que necesita del
     esquema lo comprueba `db.lectura.leer`; si falta algo lo nombra por

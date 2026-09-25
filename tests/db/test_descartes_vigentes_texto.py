@@ -8,7 +8,7 @@ nuevo"), y se ata lo que sí se promete:
 
 - **`0023` sólo re-crea `v_cobertura`**: una sentencia, ni `DELETE`, ni
   `UPDATE`, ni `TRUNCATE`, ni `DROP`, ni `ALTER`, ni `CREATE TABLE`;
-- **es la última migración que define `v_cobertura`**;
+- **define `v_cobertura`** (fue la última hasta `0026`);
 - **las dos subconsultas `FROM (...) AS l0` son idénticas carácter por
   carácter**: son dos copias de una regla, y dos copias divergen el día que
   alguien toca una sola;
@@ -31,7 +31,6 @@ from tests.apoyo.migracion_texto import (
     RAIZ,
     cuerpo_de_vista,
     sin_comentarios,
-    ultima_que_define_vista,
 )
 
 MIGRACION = RAIZ / "migraciones" / "0023_descartes_vigentes.sql"
@@ -108,8 +107,10 @@ class TestSoloReCreaLaVista:
         assert len(sentencias) == 1, sentencias
         assert sentencias[0].startswith(_MARCA)
 
-    def test_0023_es_la_ultima_que_define_v_cobertura(self):
-        assert ultima_que_define_vista("v_cobertura") == MIGRACION
+    def test_0023_define_v_cobertura(self):
+        # Fue la última en definirla hasta `0026` (S6b, 2026-09-25); lo que se
+        # ata aquí es que la define, no que sea la última -- como `0022`.
+        assert cuerpo_de_vista(_crudo(MIGRACION), "v_cobertura")
 
 
 class TestSoloCambianLosDosFromDeDescartes:

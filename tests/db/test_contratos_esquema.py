@@ -18,6 +18,14 @@ COLUMNAS_DEL_COMPRADOR = (
     "departamento_raw",
 )
 
+#: Las cuatro columnas que `0026` añade a `contrato` (S6b), en el orden del ALTER.
+COLUMNAS_DEL_PROCEDIMIENTO = (
+    "procedimiento_codigo",
+    "procedimiento_raw",
+    "tipo_contrato_codigo",
+    "tipo_contrato_raw",
+)
+
 pytestmark = pytest.mark.db
 
 HASH_OK = "b" * 64
@@ -48,6 +56,10 @@ def _fila(conn, **cambios):
         "nuts_organo": None,
         "departamento_codigo": None,
         "departamento_raw": None,
+        "procedimiento_codigo": None,
+        "procedimiento_raw": None,
+        "tipo_contrato_codigo": None,
+        "tipo_contrato_raw": None,
     }
     fila.update(cambios)
     with conn.cursor() as cur:
@@ -56,12 +68,15 @@ def _fila(conn, **cambios):
             " nif_adjudicatario, importe_adjudicacion,"
             " fila_hash, source_url, parser_version,"
             " nif_organo, organo_raw, nuts_organo, departamento_codigo,"
-            " departamento_raw) VALUES"
+            " departamento_raw, procedimiento_codigo, procedimiento_raw,"
+            " tipo_contrato_codigo, tipo_contrato_raw) VALUES"
             " (%(documento_id)s, %(lote)s, %(adjudicatario_raw)s,"
             " %(nif_adjudicatario)s, %(importe_adjudicacion)s,"
             " %(fila_hash)s, %(source_url)s,"
             " %(parser_version)s, %(nif_organo)s, %(organo_raw)s,"
-            " %(nuts_organo)s, %(departamento_codigo)s, %(departamento_raw)s)",
+            " %(nuts_organo)s, %(departamento_codigo)s, %(departamento_raw)s,"
+            " %(procedimiento_codigo)s, %(procedimiento_raw)s,"
+            " %(tipo_contrato_codigo)s, %(tipo_contrato_raw)s)",
             fila,
         )
 
@@ -107,21 +122,23 @@ class TestLaTablaNoTieneColumnaParaLaPuja:
 
     def test_el_conjunto_de_columnas_esta_cerrado(self, conn):
         # El ORDEN físico de la tabla no puede ser el de `CAMPOS_DE_L1`:
-        # `0013` añade el comprador con `ALTER TABLE ... ADD COLUMN`, y
+        # `0013` y `0026` añaden columnas con `ALTER TABLE ... ADD COLUMN`, y
         # Postgres siempre añade al final, aunque `Contrato._fields` las
         # intercale antes de `fila_hash`. Aun así el orden se DERIVA de la
         # única fuente y no se copia: los campos originales en el orden de
-        # `CAMPOS_DE_L1`, las columnas de auditoría, y al final los cinco
-        # del comprador en el orden en que `0013` los añade. Reordenar
-        # `Contrato` o `0013` mueve este test.
+        # `CAMPOS_DE_L1`, las columnas de auditoría, los cinco del comprador
+        # en el orden de `0013` y los cuatro del procedimiento en el de `0026`.
+        # *2026-09-25, S6b:* la tabla crece en exactamente esos cuatro.
         auditoria = ["valid_from", "valid_to", "ingested_at", "source_url", "parser_version"]
-        originales = [c for c in CAMPOS_DE_L1 if c not in COLUMNAS_DEL_COMPRADOR]
-        assert set(COLUMNAS_DEL_COMPRADOR) <= set(CAMPOS_DE_L1)
+        anadidas = COLUMNAS_DEL_COMPRADOR + COLUMNAS_DEL_PROCEDIMIENTO
+        originales = [c for c in CAMPOS_DE_L1 if c not in anadidas]
+        assert set(anadidas) <= set(CAMPOS_DE_L1)
         assert self._columnas(conn, "contrato") == [
             "version_id",
             *originales,
             *auditoria,
             *COLUMNAS_DEL_COMPRADOR,
+            *COLUMNAS_DEL_PROCEDIMIENTO,
         ]
 
     def test_la_cuarentena_tampoco_tiene_columna_para_la_puja(self, conn):
@@ -273,6 +290,32 @@ class TestLasColumnasDelComprador:
     )
     def test_la_columna_ausente_de_verdad_sigue_entrando(self, conn, columna):
         _fila(conn, **{columna: None})
+
+
+class TestLasColumnasDelProcedimiento:
+    """Las cuatro columnas nullables que `0026` añade (S6b). La regla I1 de
+    `0007` en la forma de `0013`: `NULL` es "la fuente no lo publicó",
+    `''` no significa nada. Y ninguna CHECK sobre qué códigos existen
+    (decisión 4 del dueño): el vocabulario no se conoce todavía."""
+
+    @pytest.mark.parametrize("columna", COLUMNAS_DEL_PROCEDIMIENTO)
+    def test_la_columna_vacia_se_rechaza_por_nombre(self, conn, columna):
+        with pytest.raises(psycopg.errors.CheckViolation) as exc:
+            _fila(conn, **{columna: ""})
+        assert exc.value.diag.constraint_name == f"contrato_{columna}_no_vacio"
+
+    @pytest.mark.parametrize("columna", COLUMNAS_DEL_PROCEDIMIENTO)
+    def test_la_columna_ausente_de_verdad_sigue_entrando(self, conn, columna):
+        _fila(conn, **{columna: None})
+
+    def test_un_codigo_que_nadie_ha_visto_entra(self, conn):
+        # Un día, dos códigos y el vacío: cerrar el conjunto en un fichero que se
+        # congela sería la apuesta que `0013` (c) ya rechazó.
+        _fila(
+            conn,
+            procedimiento_codigo="99", procedimiento_raw="Un procedimiento nuevo",
+            tipo_contrato_codigo="99", tipo_contrato_raw="Un tipo nuevo",
+        )
 
 
 class TestUnaVersionNoTerminaAntesDeEmpezar:

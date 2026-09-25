@@ -202,7 +202,9 @@ class Resultado(NamedTuple):
 
     `resueltas` no es un destino más: cuántas filas de `contrato_cuarentena`
     **pendientes al empezar esta pasada** han quedado cerradas porque esta misma
-    pasada escribió sus contratos.
+    pasada escribió sus contratos. Cuenta filas y no anuncios, al revés que
+    `cuarentena_pendiente`: un anuncio con dos filas pendientes (dos versiones
+    del parser que no lo entendieron) sale como dos resueltas.
 
     `reabiertas` es su inverso y **es un subconjunto de `cuarentenados`**, no un
     destino aparte: de los anuncios que hoy van a cuarentena, cuántos ya se
@@ -211,7 +213,13 @@ class Resultado(NamedTuple):
     Por qué se publican los dos: `resueltas` es lo que prueba que reprocesar
     funciona, y sin él el parte seguiría nombrando lo ya arreglado. "Se ha roto
     algo nuevo" y "se ha vuelto a romper lo que dábamos por arreglado" son dos
-    frases distintas, y sólo una dice que una corrección no aguantó."""
+    frases distintas, y sólo una dice que una corrección no aguantó.
+
+    `reparseados` es, como `sin_cambios`, un subconjunto de `contratos`: los
+    que se re-escribieron porque cambió el parser y no la fuente -- los bytes
+    de L0 que los produjeron ya estaban cuando se escribió su versión viva
+    (`db/contratos.py::guardar_contrato`). Sin él, subir `PARSER_VERSION` se
+    leería en el parte como treinta correcciones del BOE (S6b)."""
 
     ventana: str
     documentos: int
@@ -222,6 +230,7 @@ class Resultado(NamedTuple):
     cuarentenados: int
     resueltas: int = 0
     reabiertas: int = 0
+    reparseados: int = 0
 
 
 def _contar_reabierta(desenlace: str) -> int:
@@ -275,7 +284,7 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
     }
 
     formalizaciones = sin_adjudicacion = escritos = sin_cambios = cuarentenados = 0
-    resueltas = reabiertas = 0
+    resueltas = reabiertas = reparseados = 0
     for documento_id, contenido, source_url, fetched_at in filas:
         try:
             salida = anuncios.parsear(contenido, documento_id)
@@ -299,11 +308,13 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
 
         for contrato in salida:
             estado = db_contratos.guardar_contrato(
-                conn, contrato, source_url=source_url
+                conn, contrato, source_url=source_url, fetched_at=fetched_at
             )
             escritos += 1
-            if estado == "sin_cambios":
+            if estado == db_contratos.CONTRATO_SIN_CAMBIOS:
                 sin_cambios += 1
+            elif estado == db_contratos.CONTRATO_REPARSEADO:
+                reparseados += 1
 
         # Sólo si esta pasada lo ha escrito de verdad, y sólo si había algo que
         # cerrar. Nunca porque el `documento_id` esté vigente: ese proxy es el
@@ -316,7 +327,7 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
 
     return Resultado(
         ventana, len(filas), formalizaciones, sin_adjudicacion,
-        escritos, sin_cambios, cuarentenados, resueltas, reabiertas,
+        escritos, sin_cambios, cuarentenados, resueltas, reabiertas, reparseados,
     )
 
 
@@ -469,6 +480,7 @@ _RESUMEN_CERO: dict = {
     "cuarentenados": 0,
     "resueltas": 0,
     "reabiertas": 0,
+    "reparseados": 0,
     "fallos": 0,
     "ventanas_con_fallo": [],
 }
@@ -544,6 +556,7 @@ def proyectar(
         resumen["cuarentenados"] += resultado.cuarentenados
         resumen["resueltas"] += resultado.resueltas
         resumen["reabiertas"] += resultado.reabiertas
+        resumen["reparseados"] += resultado.reparseados
         if al_completar is not None:
             al_completar(resultado)
 
@@ -615,12 +628,14 @@ def _informar(resultado: Resultado) -> None:
 
     Por qué `reabiertas` va **dentro del paréntesis de `cuarentenados`** y no
     como un quinto número suelto: es un subconjunto suyo, y ponerlos al mismo
-    nivel invitaría a sumarlos."""
+    nivel invitaría a sumarlos. `reparseados` va dentro del paréntesis de
+    `contratos` por la misma razón: es un subconjunto suyo."""
     print(
         f"{resultado.ventana}: {resultado.documentos} anuncios leídos de L0 -> "
         f"{resultado.formalizaciones} formalizaciones, "
         f"{resultado.sin_adjudicacion} sin adjudicación, "
-        f"{resultado.contratos} contratos ({resultado.sin_cambios} sin cambios), "
+        f"{resultado.contratos} contratos ({resultado.sin_cambios} sin cambios, "
+        f"{resultado.reparseados} reparseados), "
         f"{resultado.cuarentenados} en cuarentena "
         f"({resultado.reabiertas} de ellas ya se habían dado por resueltas), "
         f"{resultado.resueltas} cuarentenas resueltas"
@@ -649,7 +664,7 @@ def _main_una_ventana(conn, ventana: str) -> None:
     )
     print(
         f"{r.ventana}: {r.contratos} contratos proyectados "
-        f"({r.sin_cambios} sin cambios)"
+        f"({r.sin_cambios} sin cambios, {r.reparseados} reparseados)"
     )
     if r.cuarentenados:
         # Nombrados, no contados: un número suelto no dice cuál mirar.

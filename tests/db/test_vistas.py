@@ -604,6 +604,36 @@ class TestCadaCifraTraeSuDenominador:
         )
         assert fila == (Decimal("1"), Decimal("2"))
 
+    def test_un_lote_sin_procedimiento_tiene_su_propia_companera(self, conn):
+        # `0026` (S6b): la compañera de la fila NULA de
+        # `v_metrica_procedimiento`. Por lotes, que es el grano de la fila.
+        _sembrar_contratos(
+            conn,
+            [
+                {"documento_id": f"BOE-B-2025-{n}", "procedimiento_codigo": codigo,
+                 "procedimiento_raw": texto}
+                for n, codigo, texto in (
+                    (7301, "1", "Abierto"), (7302, None, None),
+                    (7303, None, None), (7304, None, None),
+                )
+            ],
+        )
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE contrato SET valid_to = now()"
+                " WHERE documento_id = 'BOE-B-2025-7304'"
+            )
+        fila = _fila(
+            conn,
+            "SELECT numerador, denominador, poblacion FROM v_cobertura"
+            " WHERE libro = 'contratos'"
+            "   AND figura = 'lote sin procedimiento'"
+            "   AND ventana IS NULL",
+        )
+        assert fila == (
+            Decimal("2"), Decimal("3"), "lotes vigentes (filas vigentes de contrato)",
+        )
+
     def test_una_poblacion_vacia_da_denominador_cero_y_no_una_fila_menos(self, conn):
         # Nada sembrado: `concesion`, `cuarentena`, `l0_paginas` vacías.
         fila = _fila(
@@ -1307,6 +1337,9 @@ class TestLasCompaneras:
             "v_metrica_fin_de_mes",
             "v_metrica_concentracion_organo",
             "v_metrica_solapamiento",
+            # `0026` (S6b): la mezcla de procedimientos. Su libro es
+            # `contratos`, y su NULO tiene compañera: 'lote sin procedimiento'.
+            "v_metrica_procedimiento",
         }, (
             "una vista de servicio que no esté en este conjunto no está "
             "prohibida: le falta su libro en `v_cobertura`. C13 ata las dos "

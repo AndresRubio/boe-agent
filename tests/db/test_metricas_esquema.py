@@ -1,15 +1,15 @@
-"""Tests de esquema de las siete vistas de métrica
-(`migraciones/0019_metricas.sql`, criterio P7-C4 del diseño
-`2026-09-23-unidad-p7-metricas-design.md` §2.1 punto 1).
+"""Tests de esquema de las ocho vistas de métrica
+(`migraciones/0019_metricas.sql` y `0026_procedimiento.sql`, criterio
+P7-C4 del diseño `2026-09-23-unidad-p7-metricas-design.md` §2.1 punto 1).
 
 La enumeración sale de `information_schema.views` con el prefijo
-`v_metrica_`, NO de una lista escrita aquí: una octava vista que se olvide
+`v_metrica_`, NO de una lista escrita aquí: una novena vista que se olvide
 de `libro` tiene que poner esto rojo sin que nadie la añada a ninguna
 lista. La lista `COLUMNAS` fija además el conjunto cerrado y su orden, y
 la comparación de nombres la hace saltar si aparece una vista que no está.
 
 Para que "cada `libro` servido tiene compañeras" no pase en vacío, la
-fixture siembra una fila en cada libro de modo que las siete vistas
+fixture siembra una fila en cada libro de modo que las ocho vistas
 devuelvan al menos una fila -- y un test lo comprueba.
 """
 
@@ -56,6 +56,10 @@ COLUMNAS = {
         "libro", "nif", "contratos", "euros_contratos", "concesiones",
         "euros_concesiones",
     ],
+    "v_metrica_procedimiento": [
+        "libro", "procedimiento_codigo", "procedimientos_raw", "anuncios", "lotes",
+        "euros", "euros_sin_clave",
+    ],
 }
 
 #: Formas de nombrar un porcentaje que ninguna columna puede llevar.
@@ -70,7 +74,7 @@ def conn(conexion_bd):
 
 @pytest.fixture
 def sembrada(conn):
-    """Un NIF en los dos libros: basta para que las siete vistas sirvan."""
+    """Un NIF en los dos libros: basta para que las ocho vistas sirvan."""
     _sembrar_entidad(conn, "A08435356", "EMPRESA EN LOS DOS LIBROS", "empresa")
     _sembrar_concesiones(conn, [{"nif_beneficiario": "A08435356"}])
     _sembrar_contratos(conn, [{"nif_adjudicatario": "A08435356"}])
@@ -105,7 +109,7 @@ def _columnas(conn, vista: str) -> list[tuple[str, str]]:
 
 
 class TestLaEnumeracion:
-    def test_son_exactamente_las_siete(self, conn):
+    def test_son_exactamente_las_del_diseno(self, conn):
         assert _vistas(conn) == sorted(COLUMNAS)
 
     def test_cada_una_tiene_libro_primero_y_de_texto(self, conn):
@@ -130,7 +134,7 @@ class TestLaEnumeracion:
 
 
 class TestCadaLibroTieneCompaneras:
-    def test_las_siete_sirven_filas_en_la_siembra(self, sembrada):
+    def test_todas_sirven_filas_en_la_siembra(self, sembrada):
         for vista in _vistas(sembrada):
             assert _todo(sembrada, f"SELECT count(*) FROM {vista}")[0][0] > 0, vista
 
