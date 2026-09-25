@@ -20,8 +20,8 @@ on `entidad` from two published CSVs, the curated `Q` list of twenty NIFs, migra
 **applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)* *(2026-09-23: **unit P2 built** — `concesion.retraso_publicacion` generated, `v_retraso_publicacion` per award month with its truncation horizon in the row, the read-only `retrasos` reporter (thirteenth entry point); migration `0017` **written, unapplied on 5433** *(applied and frozen there 2026-09-23, with `0018`–`0020`)*. §25.)* *(2026-09-23: **unit P3 built** — `spanish` full-text search over names and descriptions through one `IMMUTABLE` normaliser (six mojibake families), six expression GIN indexes and four `buscar_*` functions; the read-only `buscar` reporter (fourteenth entry point); `CREU ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` resolve to `Q2866001G`; migration `0018` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §26.)* *(2026-09-23: **unit P7 built** — seven `v_metrica_*` views with `libro` first, shares served as pairs, no coverage figure of their own; the read-only `metricas` reporter (fifteenth entry point) prints each libro's `v_cobertura` companions after every metric and the priorities caveat before composition; migration `0019` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §27.)* *(2026-09-23: **unit P4 built as scaffold** — 200 convocatorias drawn deterministically (60/60/60 + all 20 OTROS, seed `p4-2026-09-23`) into `datos/ruta_concesion_etiquetas.csv` with **0 of 200 labels, the owner's**; a loader that refuses to evaluate below 30 labels per stratum; no migration, no entry point. P5 waits on the labels. §28.)* *(2026-09-23: **unit O1 built** — decision 21's work queue: `cola_de_trabajo (fuente, ventana)` with `claim/complete/fail`, exponential backoff, a 3 h lease and `dead_letter` served as a `v_cobertura` companion; `cola` is the sixteenth entry point; migration `0021` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §29.)* *(2026-09-23: **unit S8b built** — `v_cobertura`'s `descartes de L0` summed every fetch of every page of append-only `l0_paginas` (2,880,491 / 2,931,013 on 5433 after the queue re-swept six January days); it now counts the latest fetch of each page of the current cut, the rule of `paginas_redactadas._recorte_vigente` (2,428,117 / 2,469,875); migration `0023` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0024` and `0025`)*. §30.)* *(2026-09-23: **unit F1 built** — `ficha <NIF | texto>` prints one recipient's grants and contracts in two blocks never summed, then every ledger-wide `v_cobertura` row of both ledgers and the periods actually swept; no migration; the seventeenth entry point and the eighth read-only one. Read-only acceptance against 5433: `ficha "cruz roja"` 6 vigentes · 806564.49, exit 0; `ficha A78053147` 0 grants, 1 contract, 2157000.00, exit 0; `ficha fundacion` 148 candidatas, exit 1; `ficha A63422141` 1,531 vigentes, exit 0; `ficha '****0891*'` exit 2 without connecting — every figure cross-checked by its own read-only `SELECT`, and `SELECT count(*) FROM migracion` unchanged at 22 before and after. §31.)* *(2026-09-24: **unit P3b built** — BOE awardees searchable by name: `buscar_adjudicatarios` in migration `0024` (**written, unapplied on 5433**, with `0023`; *applied and frozen there 2026-09-24*), a fifth corpus in `buscar`, and `ficha <texto>` across both ledgers merged by `clave`; masked hits one row per contract, never aggregated, never a dossier. §32.)* *(2026-09-24: **unit P7b built** — the two metric views that read a BOE awardee's NIF
 (`v_metrica_concentracion_organo`, `v_metrica_solapamiento`) now read
 `upper(nif_adjudicatario)`, the identity F1 and P3b already use; latent, 0 lowercase NIFs
-today; migration `0025` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0023` and `0024`)*. §33.)* *(2026-09-24: **P4's 200 labels done, by Claude at the owner's delegation**, not a person: a written guide (R1–R8), a blind second reading agreeing on 199/200 (κ 0.993), `etiquetador = claude-opus-5-5`; P5 is unblocked but must not be derived from the guide, or must score on a fresh draw. §34.)* *(2026-09-25: **unit P5 built** — `regex-v1` scored once on a January held-out set (54/60/60) labelled before the regex existed: 159/174, `concesion_directa` precision 29/29 but recall 29/43, and uneven — ESTADO 3/9, LOCAL 24/31, so the predicted direct share is biased down everywhere and relatively more so for ESTADO (a third of its labelled share predicted, against three quarters of LOCAL's); `evaluar_ruta` is the eighteenth entry point, no database. Adequacy / P6 is the owner's call. §35.)* *(2026-09-25: **unit S6b built** — the award procedure and contract type on `contrato` (four raw columns from `<analisis>`, `anuncios_l1/4`), a `reparseado` outcome in `proyeccion_boe`, and `v_metrica_procedimiento` in place of P7's `no computable:` line; migration `0026` **written, unapplied on 5433**. §36.)*
-Test suite: **2,999 passed, 11 deselected, 1 xfailed** offline on CPython 3.12.13 (2026-09-25: 2,999 with S6b's final-review fix wave — one test with two cases added; 2,997 with S6b, §36 — forty-nine tests added; 2,948 with P5's final-review fix wave — six tests added; 2,942 with P5, §35 — ninety-nine tests added across its six tasks; 2,843 with P4's labels, §34 — two tests added; 2,841 with P7b, §33 — eight tests added; 2,833 after P3b, §32, with its final-review fix wave — four tests added; 2,829 before it; 2,784 after F1, §31, and S8b, §30, merged — the two touched disjoint test files, and the `def test_` count adds up: 1,966 + 43 + 19 = 2,028; 2,765 on F1's branch alone, 2,725 on S8b's alone; 2,694 after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
+today; migration `0025` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0023` and `0024`)*. §33.)* *(2026-09-24: **P4's 200 labels done, by Claude at the owner's delegation**, not a person: a written guide (R1–R8), a blind second reading agreeing on 199/200 (κ 0.993), `etiquetador = claude-opus-5-5`; P5 is unblocked but must not be derived from the guide, or must score on a fresh draw. §34.)* *(2026-09-25: **unit P5 built** — `regex-v1` scored once on a January held-out set (54/60/60) labelled before the regex existed: 159/174, `concesion_directa` precision 29/29 but recall 29/43, and uneven — ESTADO 3/9, LOCAL 24/31, so the predicted direct share is biased down everywhere and relatively more so for ESTADO (a third of its labelled share predicted, against three quarters of LOCAL's); `evaluar_ruta` is the eighteenth entry point, no database. Adequacy / P6 is the owner's call. §35.)* *(2026-09-25: **unit S6b built** — the award procedure and contract type on `contrato` (four raw columns from `<analisis>`, `anuncios_l1/4`), a `reparseado` outcome in `proyeccion_boe`, and `v_metrica_procedimiento` in place of P7's `no computable:` line; migration `0026` **written, unapplied on 5433**. §36.)* *(2026-09-25: **unit P5b built** — `regex-v1`'s route stored per version in `ruta_convocatoria` and served by `metricas` as a per-`nivel1` bracket of the four routes, R5 and R6 as sub-rows, with the held-out error computed at runtime beneath it; `rutas` is the nineteenth entry point; migration `0027` **written, unapplied on 5433**. §37.)*
+Test suite: **3,053 passed, 11 deselected, 1 xfailed** offline on CPython 3.12.13 (2026-09-25: 3,053 with P5b, §37 — fifty-four tests added; 2,999 with S6b's final-review fix wave — one test with two cases added; 2,997 with S6b, §36 — forty-nine tests added; 2,948 with P5's final-review fix wave — six tests added; 2,942 with P5, §35 — ninety-nine tests added across its six tasks; 2,843 with P4's labels, §34 — two tests added; 2,841 with P7b, §33 — eight tests added; 2,833 after P3b, §32, with its final-review fix wave — four tests added; 2,829 before it; 2,784 after F1, §31, and S8b, §30, merged — the two touched disjoint test files, and the `def test_` count adds up: 1,966 + 43 + 19 = 2,028; 2,765 on F1's branch alone, 2,725 on S8b's alone; 2,694 after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
 and **11** tests carry `-m red`, of which unit 7's byte-identity test is the only one
 ever run (it passed, 2026-09-17). *(This line read 1,815 from 2026-09-17 to 2026-09-22.)*
 
@@ -2152,6 +2152,138 @@ failure mode this repository's phase-1 post-mortem identified:
    decision (`PLAN.md` D4) and now also because `entidad` is no longer keyed by
    `nif` alone. A test replaces it after projection exists. The spec drawings in
    `storage/01-model.md` now say so.
+
+---
+
+## 37. Unit P5b — "The award route, stored and served as a bracket". Built 2026-09-25
+
+**What.** `regex-v1`'s route for every convocatoria with current grants is stored per version, and
+`metricas` prints it as the bracket the owner chose (§35, decisions 1 and 2): per `nivel1`, the
+four routes side by side in convocatorias and euros, R5 and R6 as sub-rows of "directa (título)", the held-out error underneath,
+computed at runtime. Never a single direct-award share.
+Design: [`2026-09-25-unidad-p5b-ruta-design.md`](docs/superpowers/specs/2026-09-25-unidad-p5b-ruta-design.md).
+Plan: [`2026-09-25-unidad-p5b-ruta.md`](docs/superpowers/plans/2026-09-25-unidad-p5b-ruta.md).
+**Zero live requests; zero writes to 5433.**
+
+**Built:**
+- Migration `0027` (**written, unapplied on 5433**):
+  - `ruta_convocatoria`, keyed by `(id_convocatoria, version)`, with a CHECK on `clase`
+    bound to `CLASES` by a text test;
+  - `v_ruta_convocatoria`, whose served version is the literal `regex-v1`, bound to
+    `VERSION`;
+  - `v_metrica_ruta`, wide, with `libro` first, no percentage, and R5 and R6 pairs inside
+    the direct pair;
+  - two `v_cobertura` rows, `convocatoria sin ruta clasificada` and its money. The previous
+    body is copied character for character, and the text test finds the previous definer
+    without naming it.
+- `db/rutas.clasificar_rutas`: a second pass writes nothing (`xmin` is unchanged); a changed
+  title rewrites its row only; a row whose convocatoria lost its current grants is kept.
+  - A changed title rewrites the row only when its classification `(clase, regla, metodo)`
+    changes. So `clasificado_en` says when the classification last changed.
+  - With several current titles, the newest one wins (`valid_from`, then `version_id`).
+- `comandos.rutas`, the nineteenth entry point. It writes and applies migrations, makes no
+  request, and prints no share.
+- `metricas`: the bracket, the error block, the version-mismatch line. The ruta
+  `no computable` line is gone. **On a base without `0027`, `metricas` exits 2.**
+
+**What the bracket counts.** Only convocatorias with a classified route.
+- `v_metrica_ruta` reads the rows that have a class. So each `nivel1`'s N and E are its
+  classified convocatorias and their euros, not all of that level's. A `nivel1` with none
+  classified does not appear.
+- The unclassified are counted by the two companions printed right after the bracket:
+  `convocatoria sin ruta clasificada` and `dinero de convocatoria sin ruta`. A convocatoria is
+  unclassified when it has no `regex-v1` row: before `rutas` runs, or when its grants arrived
+  after the last run.
+- `sin_determinar` is not a gap. It is one of the four classes, and it sits inside the bracket.
+- The header says so: `… por nivel1, sobre las convocatorias con ruta clasificada (las que no
+  la tienen, en las compañeras): convocatorias n/N · euros e/E, lado a lado; nunca una cuota
+  única`.
+
+**The error beneath it.**
+- It is computed on every run from the packaged held-out file, `evaluar(cargar_prueba())`,
+  before `metricas` connects. No figure is typed in. A broken file exits 2 before connecting.
+- **The labels behind it are a model's reading, not checked by a person.** Claude labelled
+  them (§34, §35), and the owner declined the human check on 2026-09-25 (§35, decision 5).
+  The printed line says so. It reads the labeller from the file's rows:
+
+  ```
+  error medido de regex-v1 en el conjunto de prueba (174 convocatorias de enero de 2025 etiquetadas por claude-opus-5-5, un modelo, sin revisar por una persona; no es la población de arriba):
+  ```
+
+  "enero de 2025" is written in the code: the file has no grant date, only the day it was
+  labelled.
+- Then one line per stratum with its n: ESTADO (54), AUTONOMICA (60), LOCAL (60), TODOS (174).
+  OTROS prints "0 convocatorias en prueba, sin error medido".
+- The last line calls the direct count a floor, only while its precision is n/n. When a
+  stratum has no held-out rows, it names the strata that were measured. Today:
+
+  ```
+  directa (título) es un suelo para ESTADO, AUTONOMICA y LOCAL: precisión 29/29 (en prueba, todo lo que marcó como directa lo era) y exhaustividad 29/43 (en prueba se le escaparon las demás); en ESTADO, exhaustividad 3/9
+  ```
+
+- If the view serves a version other than the code's `VERSION`, one line says so, and neither
+  the bracket nor the error is printed.
+
+**Expected on 5433 once the owner runs `rutas`** (the design's §1 preview, read-only on
+2026-09-25; the SQL path has not been run there): ESTADO 114 convocatorias, directa 9 (R5 1),
+convenio 0, competitiva 62, sin_determinar 43 (€170.3M of €294.1M); AUTONOMICA 317, 16 (1), 37,
+138, 126; LOCAL 684, 280 (123), 138, 124, 142; OTROS 20, 0, 1, 18, 1. OTROS has no measured
+error (0 held-out rows).
+- Every convocatoria with current grants gets a row, so the two companions should then read
+  0/1,135 convocatorias and €0 of the ledger's euros. This is expected, not measured.
+- A convocatoria whose grants span two `nivel1` would count once in each. There are 0/1,135
+  such convocatorias today (design §1). Re-measure after the backfill.
+
+**For the owner.** On 5433, migrations are applied only by the owner. Every writing command
+applies every pending migration first, and applying one freezes it. In order:
+1. Apply `0026`, then re-project: `python -m boe_agent.comandos.proyeccion_boe 2025-01-15`
+   (S6b, §36). This one command does both. The re-projection must follow the apply, or
+   `lote sin procedimiento` reads 7/7. Run from a checkout that has P5b, it also applies
+   `0027`, which only creates the empty table and its views.
+2. Run `python -m boe_agent.comandos.rutas`. It applies `0027` if it is still pending, then
+   fills `ruta_convocatoria`.
+
+Until both are applied, `metricas` exits 2 on 5433. After `0027` is applied and before
+`rutas` runs, the route block prints `(sin filas)` and `convocatoria sin ruta clasificada`
+counts every convocatoria.
+
+*(Decided 2026-09-25 by the controller, at the owner's delegation: the column is "directa
+(título)", with R5 and R6, one named recipient, inferred rather than stated, as sub-rows.)*
+
+**Process notes.**
+- `0026` was the previous definer of `v_cobertura`, not `0023` as the plan was written. S6b's
+  text test that said "`0026` is the last definer" now says every later definer only extends
+  its body.
+- Task 4 needed one fix round. The bracket's header did not say it counts only classified
+  convocatorias, and the error line did not say the labels were unchecked by a person. Both
+  are fixed and pinned by tests. The floor line now says it was measured on the held-out set
+  and names its strata.
+
+### What was built
+
+| commit | what |
+|---|---|
+| `a2714f1` | design and plan |
+| `bc0ef95` | the controller's R6 decision: "directa (título)" with R5 and R6 sub-rows |
+| `c19734b` | Task 1: `ruta_convocatoria` (`0027`) and `db/rutas.clasificar_rutas` |
+| `1899ba4` | Task 2: `v_ruta_convocatoria`, `v_metrica_ruta` and the two `v_cobertura` companions |
+| `a890728` | Task 3: `comandos.rutas`, the nineteenth entry point |
+| `af261a6` | Task 4: `metricas` prints the bracket and the held-out error |
+| `47cdf0f` | Task 4, fix round: the bracket's population, who labelled, the floor line |
+
+### Test suite
+
+**3,053 passed, 11 deselected, 1 xfailed** (2,999 before this unit), fresh and offline on
+CPython 3.12.13, 2026-09-25, in two foreground runs with `-rs` and no skips:
+- `tests/db`: 1,449 passed in 8:07;
+- the rest: 1,604 passed, 11 deselected, 1 xfailed in 3:25.
+
+That is 54 tests more than the 2,999 baseline: Task 1 added 16, Task 2 19, Task 3 4, Task 4 10
+and its fix round 5. `grep -rn 'if __name__ == "__main__"' src/` reads 19.
+
+The suite ran before Task 5 edited the documents. Only one test reads a document
+(`tests/apoyo/test_puntos_de_entrada.py`, which reads `AGENTS.md`), and it passed again after
+the edits.
 
 ---
 

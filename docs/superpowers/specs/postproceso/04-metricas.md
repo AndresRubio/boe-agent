@@ -17,6 +17,7 @@ What is computable from the agreed schema, and what was deliberately given up.
 > | `v_metrica_fin_de_mes` | one row per award month | `mes, concesiones, euros, euros_ultimo_dia, euros_ultimos_3_dias` |
 > | `v_metrica_concentracion_organo` | one row per órgano with current contracts | `nif_organo, contratos, adjudicatarios, euros, euros_top1, hhi` (awardees without a usable key excluded from the count, their euros in `euros_sin_clave`) |
 > | `v_metrica_solapamiento` | one row per NIF in both ledgers | `nif, contratos, euros_contratos, concesiones, euros_concesiones` |
+| `v_metrica_ruta` | one row per (version, nivel1) with classified convocatorias | `version, nivel1, convocatorias, euros`, then `convocatorias_<clase>, euros_<clase>` for the four classes, with `convocatorias_r5/euros_r5` and `convocatorias_r6/euros_r6` inside `concesion_directa` |
 >
 > The `libro` contract is enforced at three points: `tests/db/test_metricas_esquema.py`
 > enumerates `information_schema.views` by the prefix and requires `libro` first and a
@@ -102,6 +103,8 @@ Direct-award share by level. **Gated on [03](03-clasificacion.md)** — no label
 
 *Note 2026-09-23 (P7): still gated on P4/P5; not built, and named by a `no computable:` line
 in `comandos/metricas.py`.*
+
+*Note 2026-09-25 (P5b): built — `v_metrica_ruta` (`0027`), printed by `metricas` as a bracket per `nivel1` with `regex-v1`'s held-out error beneath, computed at runtime; the unclassified are `v_cobertura`'s `convocatoria sin ruta clasificada` and its money. The `no computable:` line is gone. Never a single direct-award share (the owner, `PROGRESS.md` §35).*
 
 ## Contracts — BOE
 

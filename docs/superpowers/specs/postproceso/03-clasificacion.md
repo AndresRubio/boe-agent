@@ -107,4 +107,6 @@ Same discipline as quarantine rate, unattributed share and `sin_clasificar` — 
 
 *2026-09-25 (unit P5): `regex-v1` scored once on a January held-out set of 174 labelled before the regex existed: agreement 159/174; `concesion_directa` precision 29/29 but recall 29/43, and uneven across strata (ESTADO 3/9, AUTONOMICA 2/3, LOCAL 24/31). Steps 1 and 2 of the procedure above are done for January; step 3 (Ollama) waits on the owner's judgement of adequacy; step 4 (persisting the route) is not built. `PROGRESS.md` §35.*
 
+*2026-09-25 (unit P5b): step 4 is built. `ruta_convocatoria` holds `clase`, `regla`, `metodo`, `version` and `clasificado_en` per `(id_convocatoria, version)` — the roadmap's `ruta_concesion`, `metodo_clasificacion` and `version_clasificador` under those names. `metricas` prints the four routes per stratum with `regex-v1`'s held-out error beneath, never one share. The publication rule above holds: no bare percentage. `PROGRESS.md` §37.*
+
 The 34.5% / 21.6% / 7.8% figures in [../ingestion/08-measurements.md](../ingestion/08-measurements.md) come from a regex over 3,000 convocatorias with **no labelled set and no measured error**. They are indicative only and must not be published until step 1 above is done.
