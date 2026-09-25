@@ -45,9 +45,20 @@ def _contrato(**cambios) -> Contrato:
     return Contrato(**base)
 
 
-def _guardar(conn, **cambios) -> str:
+def _ahora(conn):
+    """El reloj de la base, que es el que pone `l0_documentos.fetched_at` y
+    `contrato.valid_from`. El de Python no vale: el contenedor puede ir
+    desfasado del anfitrión."""
+    return conn.execute("SELECT clock_timestamp()").fetchone()[0]
+
+
+def _guardar(conn, *, fetched_at=None, **cambios) -> str:
+    """`fetched_at` por defecto es "ahora": unos bytes observados después de
+    toda versión ya escrita, que es lo que un contrato cambiado significa en
+    las pruebas que no hablan de reparseo."""
     return contratos.guardar_contrato(
-        conn, _contrato(**cambios), source_url="https://www.boe.es/x"
+        conn, _contrato(**cambios), source_url="https://www.boe.es/x",
+        fetched_at=_ahora(conn) if fetched_at is None else fetched_at,
     )
 
 
@@ -225,6 +236,72 @@ class TestReejecutar:
         with conn.cursor() as cur:
             cur.execute("SELECT count(*) FROM contrato WHERE valid_to IS NULL")
             assert cur.fetchone()[0] == 1
+
+
+#: Unos bytes observados mucho antes de cualquier `valid_from` de estas pruebas.
+OBSERVADO_ANTES = datetime(2025, 1, 15, tzinfo=timezone.utc)
+
+#: Lo que el parser `/3` producía: sin los cuatro campos de `<analisis>`.
+SIN_ANALISIS = dict(
+    procedimiento_codigo=None, procedimiento_raw=None,
+    tipo_contrato_codigo=None, tipo_contrato_raw=None,
+)
+
+
+class TestUnCambioDelParserNoEsUnaCorreccion:
+    """S6b, §7 del diseño. `concesiones_versionadas` distingue `corregida` de
+    `reparseada`; `contrato` no lo hacía, y un cambio de `PARSER_VERSION`
+    re-escribía cada contrato vigente como `modificado`, que en la historia
+    se lee "el BOE corrigió esto". `contrato` no tiene `content_hash`: los
+    bytes se juzgan por la observación de L0 que se está proyectando."""
+
+    def test_los_mismos_bytes_con_otro_parser_son_reparseado(self, conn, monkeypatch):
+        monkeypatch.setattr(anuncios, "PARSER_VERSION", "anuncios_l1/3")
+        assert _guardar(conn, fetched_at=OBSERVADO_ANTES, **SIN_ANALISIS) == "nuevo"
+        monkeypatch.undo()
+
+        desenlace = _guardar(conn, fetched_at=OBSERVADO_ANTES, fila_hash="d" * 64)
+
+        assert desenlace == contratos.CONTRATO_REPARSEADO
+        # Append-only igual que `modificado`: la vieja se cierra y se conserva.
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT parser_version, valid_to IS NULL FROM contrato"
+                " ORDER BY version_id"
+            )
+            assert cur.fetchall() == [
+                ("anuncios_l1/3", False), (anuncios.PARSER_VERSION, True),
+            ]
+
+    def test_bytes_observados_despues_son_modificado_aunque_cambie_el_parser(
+        self, conn, monkeypatch
+    ):
+        # Cuando se mueven las dos cosas manda la corrección, la afirmación
+        # más fuerte: la misma regla que `concesiones_versionadas`.
+        monkeypatch.setattr(anuncios, "PARSER_VERSION", "anuncios_l1/3")
+        _guardar(conn, fetched_at=OBSERVADO_ANTES, **SIN_ANALISIS)
+        monkeypatch.undo()
+
+        assert _guardar(conn, fila_hash="d" * 64) == contratos.CONTRATO_MODIFICADO
+
+    def test_bytes_observados_en_el_instante_de_la_vigente_son_los_mismos(
+        self, conn, monkeypatch
+    ):
+        # La frontera: `fetched_at == valid_from` dice que esos bytes ya
+        # estaban cuando se escribió la vigente.
+        monkeypatch.setattr(anuncios, "PARSER_VERSION", "anuncios_l1/3")
+        _guardar(conn, fetched_at=OBSERVADO_ANTES, **SIN_ANALISIS)
+        monkeypatch.undo()
+        (valid_from,) = conn.execute("SELECT valid_from FROM contrato").fetchone()
+
+        assert _guardar(conn, fetched_at=valid_from, fila_hash="d" * 64) == (
+            contratos.CONTRATO_REPARSEADO
+        )
+
+    def test_los_cuatro_desenlaces_son_cuatro_textos(self):
+        assert contratos.DESENLACES_DE_CONTRATO == (
+            "nuevo", "sin_cambios", "modificado", "reparseado",
+        )
 
 
 class TestLoQueLaFuentePuedeRomper:
@@ -562,7 +639,8 @@ class TestLaFixturaEnteraEntra:
             assert not isinstance(salida, ContratoEnCuarentena), identificador
             for contrato in salida:
                 assert contratos.guardar_contrato(
-                    conn, contrato, source_url="https://www.boe.es/x"
+                    conn, contrato, source_url="https://www.boe.es/x",
+                    fetched_at=datetime(2025, 3, 12, tzinfo=timezone.utc),
                 ) == "nuevo"
                 guardados += 1
         assert guardados == 30

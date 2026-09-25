@@ -13,6 +13,7 @@ observar algo que no se volvió a mirar.
 from __future__ import annotations
 
 import json
+from datetime import datetime
 
 import psycopg
 
@@ -48,6 +49,23 @@ CUARENTENA_REPLAY = "replay"
 CUARENTENA_REABIERTA = "reabierta"
 DESENLACES_DE_CUARENTENA = (
     CUARENTENA_NUEVA, CUARENTENA_REPLAY, CUARENTENA_REABIERTA,
+)
+
+#: Los cuatro desenlaces de `guardar_contrato`, en un solo sitio por el mismo
+#: motivo que `DESENLACES_DE_CUARENTENA`.
+#:
+#: `CONTRATO_REPARSEADO` (S6b, 2026-09-25) es el hermano de
+#: `concesiones_versionadas.ESTADO_REPARSEADA`: la fila cambia porque cambió
+#: el parser, no porque el BOE publicara otra cosa. Sin él, subir
+#: `PARSER_VERSION` escribía una versión nueva de cada contrato vigente
+#: llamada `modificado`, y la historia no distinguía una corrección de la
+#: fuente de un arreglo nuestro.
+CONTRATO_NUEVO = "nuevo"
+CONTRATO_SIN_CAMBIOS = "sin_cambios"
+CONTRATO_MODIFICADO = "modificado"
+CONTRATO_REPARSEADO = "reparseado"
+DESENLACES_DE_CONTRATO = (
+    CONTRATO_NUEVO, CONTRATO_SIN_CAMBIOS, CONTRATO_MODIFICADO, CONTRATO_REPARSEADO,
 )
 
 #: Lo que se le añade al `detalle` al reabrir una fila. Va en el texto que el
@@ -121,28 +139,59 @@ class ContratoIncoherente(ErrorIngesta):
     """La fila incumple una restricción que la fuente puede violar."""
 
 
-def _vigente(cur, documento_id: str, lote: str | None) -> str | None:
+def _vigente(cur, documento_id: str, lote: str | None) -> tuple[str, datetime] | None:
+    """`(fila_hash, valid_from)` de la versión viva de `(documento_id, lote)`,
+    o `None` si no hay."""
     cur.execute(
-        f"SELECT fila_hash FROM {TABLA}"
+        f"SELECT fila_hash, valid_from FROM {TABLA}"
         " WHERE documento_id = %s AND coalesce(lote, '-') = coalesce(%s, '-')"
         "   AND valid_to IS NULL",
         (documento_id, lote),
     )
-    fila = cur.fetchone()
-    return None if fila is None else fila[0]
+    return cur.fetchone()
 
 
-def guardar_contrato(conn, contrato: Contrato, *, source_url: str) -> str:
-    """Guarda un contrato y confirma. Devuelve `nuevo`/`sin_cambios`/`modificado`."""
+def guardar_contrato(
+    conn, contrato: Contrato, *, source_url: str, fetched_at: datetime
+) -> str:
+    """Guarda un contrato y confirma. Devuelve uno de `DESENLACES_DE_CONTRATO`.
+
+    `fetched_at` es el de la observación de `l0_documentos` cuyos bytes
+    produjeron `contrato`. Frente a la versión viva de `(documento_id, lote)`:
+
+    - no hay versión viva -> `nuevo`;
+    - mismo `fila_hash` -> `sin_cambios`, y cero escrituras;
+    - otro `fila_hash`, y esos bytes ya estaban en L0 cuando se escribió la
+      viva (`fetched_at <= valid_from`) -> `reparseado`: la fuente no cambió,
+      cambió el parser. Normalmente con otro `PARSER_VERSION`; si la versión
+      es la misma, el parser cambió sin subirla -- un defecto nuestro, que
+      sigue sin ser una corrección del BOE;
+    - otro `fila_hash` y bytes observados después -> `modificado`: el BOE
+      publicó otra cosa. Si además cambió el parser, manda la corrección, la
+      afirmación más fuerte, igual que en `concesiones_versionadas`.
+
+    `reparseado` y `modificado` escriben lo mismo: cierran la viva y añaden
+    la nueva. Sólo cambia cómo se cuentan.
+
+    Por qué la fecha y no un hash de los bytes: `contrato` no tiene
+    `content_hash` (`0010`), y añadirlo sería una columna fuera del conjunto
+    cerrado que la decisión 16 vigila y que S6b amplió en cuatro nombres, no
+    cinco. La fecha basta porque `proyeccion_boe` proyecta siempre la ÚLTIMA
+    observación de cada anuncio (`documentos_integros.anuncios_de`) y L0 sólo
+    añade una observación cuando los bytes cambian
+    (`documentos_integros.guardar_documento`): si la de hoy ya existía al
+    escribirse la viva, la viva salió de estos mismos bytes. Las dos marcas
+    las pone el reloj de la base (`now()`). Supone que no se recoge y se
+    proyecta el mismo día a la vez."""
     with conn.cursor() as cur:
         anterior = _vigente(cur, contrato.documento_id, contrato.lote)
 
-    if anterior == contrato.fila_hash:
+    if anterior is not None and anterior[0] == contrato.fila_hash:
         # Cero escrituras. El rollback cierra la transacción de sólo lectura:
         # sin él, un llamante que no cierre la conexión la deja
         # idle-in-transaction durante todo un día de cuarenta y seis anuncios.
         conn.rollback()
-        return "sin_cambios"
+        return CONTRATO_SIN_CAMBIOS
 
     try:
         with conn.cursor() as cur:
@@ -192,7 +241,9 @@ def guardar_contrato(conn, contrato: Contrato, *, source_url: str) -> str:
         conn.rollback()
         raise
 
-    return "nuevo" if anterior is None else "modificado"
+    if anterior is None:
+        return CONTRATO_NUEVO
+    return CONTRATO_REPARSEADO if fetched_at <= anterior[1] else CONTRATO_MODIFICADO
 
 
 def _parser_version() -> str:
