@@ -31,7 +31,7 @@ migration, not an edit. L0/L1 remain the vocabulary for the *layers*
 symbol that already carried them.
 
 Entry points (`python -m`) sit above the stack, one per unit of the ingestion
-order, **seventeen of them**: `comandos.taxonomias` (1),
+order, **eighteen of them**: `comandos.taxonomias` (1),
 `comandos.ingesta_de_un_dia` (2), `comandos.barrido` (3, plus `--completitud`),
 `comandos.proyeccion` (4), `comandos.entidades` (5), `comandos.conciliacion` (6),
 `comandos.recogida_boe` (7), `comandos.proyeccion_boe` (8),
@@ -42,12 +42,17 @@ order, **seventeen of them**: `comandos.taxonomias` (1),
 `comandos.buscar` (14, read-only, applies no migration),
 `comandos.metricas` (15, read-only, applies no migration),
 `comandos.cola` (16, plus `estado`, which is read-only and applies no migration),
-`comandos.ficha` (17, read-only, applies no migration).
+`comandos.ficha` (17, read-only, applies no migration),
+`comandos.evaluar_ruta` (18, read-only, applies no migration, opens no connection).
 
 > *Until 2026-09-23 this paragraph read "**fifteen of them**" and the list stopped at
 > `comandos.metricas` (15). Unit O1 added `comandos.cola` (16) the same day and never
 > updated this file, so it was already a unit behind when F1 added `comandos.ficha` (17)
 > and found it.*
+
+> *2026-09-25, P5: this paragraph read "**seventeen of them**" and the list stopped at
+> `comandos.ficha` (17). Unit P5 added `comandos.evaluar_ruta` (18) on 2026-09-25 and this
+> file went unupdated again, caught by the unit's own final review.*
 
 Three of those lived inside a `db/` module before this layout — which is how
 `db/` came to import `conexion` and `migraciones` at all — and the first attempt
