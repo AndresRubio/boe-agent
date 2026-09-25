@@ -13,7 +13,8 @@ Uso: `python -m boe_agent.comandos.metricas` (sin argumentos).
 
 Invariantes:
 - Cada vista sale como un bloque `## <vista> [<libro>] (N filas)`, con la
-  cuenta VERDADERA, una línea con los nombres de columna y como mucho
+  cuenta VERDADERA, una línea con los nombres de columna (salvo
+  `v_metrica_ruta`, que lleva su propia cabecera) y como mucho
   `MAXIMO_FILAS` filas (el resto, `… y M filas más`), e **inmediatamente
   después** `compañeras [<libro>]:` con TODAS las filas de `v_cobertura` de ese libro
   (`ventana IS NULL`) en la forma de `comandos/cobertura.py`. Una métrica
@@ -28,7 +29,8 @@ Invariantes:
   lado a lado en pares `n/N` y `e/E`, R5 y R6 debajo de la directa, **ningún
   porcentaje**, y debajo el error medido de `regex-v1` en el conjunto de
   prueba, calculado al ejecutarse con `evaluar(cargar_prueba())` ANTES de
-  conectar: si no se puede calcular, sale con 2 sin imprimir nada.
+  conectar: si no se puede calcular, sale con 2 sin imprimir nada. Quién
+  etiquetó sale de las mismas filas.
 - Sale con 0, **salvo con el esquema a medias (sale con 2)**, nombrando lo
   que falta.
 
@@ -41,7 +43,7 @@ from boe_agent.db.conexion import conectar
 from boe_agent.db.entidades import Cuota
 from boe_agent.db.lectura import leer
 from boe_agent.db.migraciones import EsquemaIncompleto
-from boe_agent.dominio.clasificador_ruta import ORDEN_CLASES, VERSION, evaluar
+from boe_agent.dominio.clasificador_ruta import ORDEN_CLASES, VERSION, Evaluacion, evaluar
 from boe_agent.dominio.ruta_concesion import ConjuntoSinEtiquetar, cargar_prueba
 
 #: Las vistas, en el orden del informe.
@@ -225,57 +227,104 @@ def _par(numerador, denominador) -> str:
     return f"{numerador}/{denominador}"
 
 
-def _lineas_error(evaluaciones) -> list[str]:
+def _etiquetadores(etiquetas) -> tuple[str, ...]:
+    """Los valores distintos de `etiquetador` de las filas etiquetadas de
+    `etiquetas`, ordenados.
+
+    Por qué: quién etiquetó el conjunto de prueba sale del fichero, no de
+    una constante; si un día lo revisa o lo etiqueta una persona, el informe
+    lo dice sin tocar este módulo."""
+    return tuple(sorted({e.etiquetador for e in etiquetas if e.etiquetador is not None}))
+
+
+def _quien_etiqueto(etiquetadores: tuple[str, ...]) -> str:
+    """`etiquetadas por <valores>`, y `, un modelo, sin revisar por una
+    persona` sólo si todos los valores empiezan por `claude-`.
+
+    Por qué: el dueño declinó la revisión humana de las etiquetas el
+    2026-09-25 (PROGRESS §35); todo lo que se apoya en ellas lo dice."""
+    texto = f"etiquetadas por {', '.join(etiquetadores)}"
+    if etiquetadores and all(e.startswith("claude-") for e in etiquetadores):
+        texto += ", un modelo, sin revisar por una persona"
+    return texto
+
+
+def _enumerar(nombres: list[str]) -> str:
+    """`A`, `A y B`, `A, B y C`."""
+    if len(nombres) < 2:
+        return "".join(nombres)
+    return f"{', '.join(nombres[:-1])} y {nombres[-1]}"
+
+
+def _lineas_error(evaluaciones: tuple[Evaluacion, ...], etiquetadores: tuple[str, ...]) -> list[str]:
     """El error medido de `VERSION` en el conjunto de prueba, por estrato:
-    las cuatro clases con precisión y exhaustividad en pares, con n; un
-    estrato sin filas de prueba lo dice. La última línea dice si la cifra de
-    directas es un suelo -- sólo si su precisión es `n/n` con `n > 0` -- con
-    su exhaustividad y la de ESTADO.
+    las cuatro clases, con el nombre de la horquilla, con precisión y
+    exhaustividad en pares y con n; un estrato sin filas de prueba lo dice.
+    La cabecera nombra a quien etiquetó (`_quien_etiqueto`). La última línea
+    dice si la cifra de directas es un suelo -- sólo si su precisión es `n/n`
+    con `n > 0` en TODOS --, con su exhaustividad y la de ESTADO; si algún
+    estrato no tiene filas de prueba, nombra los estratos en que se midió.
 
     Por qué se calcula aquí y no se copia: el dueño pidió el error al lado
     de la horquilla cada vez, sacado del fichero empaquetado al ejecutarse;
-    una cifra copiada seguiría ahí el día que dejara de ser verdad."""
+    una cifra copiada seguiría ahí el día que dejara de ser verdad. El mes
+    ("enero de 2025") va escrito: el fichero de prueba no trae la fecha de
+    las concesiones, sólo la de la etiqueta."""
     por_estrato = {e.estrato: e for e in evaluaciones}
     todos = por_estrato["TODOS"]
     lineas = [
         f"   error medido de {VERSION} en el conjunto de prueba ({todos.filas} convocatorias"
-        " de enero de 2025 etiquetadas por Claude; no es la población de arriba):"
+        f" de enero de 2025 {_quien_etiqueto(etiquetadores)}; no es la población de arriba):"
     ]
     for e in evaluaciones:
         if not e.filas:
             lineas.append(f"      {e.estrato}: 0 convocatorias en prueba, sin error medido")
             continue
         partes = [
-            f"{clase} precisión {_par(e.precision[clase].numerador, e.precision[clase].denominador)}"
+            f"{_ETIQUETAS_RUTA[clase]} precisión"
+            f" {_par(e.precision[clase].numerador, e.precision[clase].denominador)}"
             f" · exhaustividad {_par(e.exhaustividad[clase].numerador, e.exhaustividad[clase].denominador)}"
             for clase in ORDEN_CLASES
         ]
         lineas.append(f"      {e.estrato} ({e.filas}): " + "; ".join(partes))
+    estratos = [e for e in evaluaciones if e.estrato != "TODOS"]
+    ambito = ""
+    if any(not e.filas for e in estratos):
+        ambito = " para " + _enumerar([e.estrato for e in estratos if e.filas])
+    directa = _ETIQUETAS_RUTA["concesion_directa"]
     p = todos.precision["concesion_directa"]
     r = todos.exhaustividad["concesion_directa"]
     estado = por_estrato["ESTADO"].exhaustividad["concesion_directa"]
     if p.denominador and p.numerador == p.denominador:
         lineas.append(
-            f"   concesion_directa es un suelo: precisión {_par(p.numerador, p.denominador)}"
-            f" (lo que marca como directa lo es) y exhaustividad {_par(r.numerador, r.denominador)}"
-            f" (se le escapan las demás); en ESTADO, exhaustividad"
-            f" {_par(estado.numerador, estado.denominador)}"
+            f"   {directa} es un suelo{ambito}: precisión {_par(p.numerador, p.denominador)}"
+            f" (en prueba, todo lo que marcó como directa lo era) y exhaustividad"
+            f" {_par(r.numerador, r.denominador)} (en prueba se le escaparon las demás);"
+            f" en ESTADO, exhaustividad {_par(estado.numerador, estado.denominador)}"
         )
     else:
         lineas.append(
-            f"   concesion_directa NO es un suelo: precisión {_par(p.numerador, p.denominador)}"
+            f"   {directa} NO es un suelo{ambito}: precisión {_par(p.numerador, p.denominador)}"
             f" y exhaustividad {_par(r.numerador, r.denominador)}; en ESTADO, exhaustividad"
             f" {_par(estado.numerador, estado.denominador)}"
         )
     return lineas
 
 
-def _lineas_ruta(filas: list[tuple], evaluaciones) -> list[str]:
+def _lineas_ruta(
+    filas: list[tuple], evaluaciones: tuple[Evaluacion, ...], etiquetadores: tuple[str, ...]
+) -> list[str]:
     """La horquilla de `v_metrica_ruta` y, debajo, su error medido. Si la
     vista sirve otra versión que `VERSION`, una sola línea que lo dice: el
     error medido sería de otro clasificador, y la horquilla no sale sin él.
     Todas las líneas empiezan por tres espacios, como las filas de las demás
-    vistas. No toca la base."""
+    vistas. No toca la base.
+
+    Por qué la cabecera nombra la población: `v_metrica_ruta` sólo cuenta
+    convocatorias con ruta clasificada, así que N y E no son todas las de
+    su nivel1 (un nivel1 sin ninguna clasificada ni aparece); las que faltan
+    las cuentan las compañeras `convocatoria sin ruta clasificada` y
+    `dinero de convocatoria sin ruta`."""
     columnas, _ = COLUMNAS["v_metrica_ruta"]
     versiones = sorted({fila[1] for fila in filas})
     if versiones != [VERSION]:
@@ -284,7 +333,8 @@ def _lineas_ruta(filas: list[tuple], evaluaciones) -> list[str]:
             " su error medido no es el de la vista, y la horquilla no se imprime sin él"
         ]
     lineas = [
-        f"   ruta de concesión según el título ({VERSION}), por nivel1: convocatorias n/N"
+        f"   ruta de concesión según el título ({VERSION}), por nivel1, sobre las convocatorias"
+        " con ruta clasificada (las que no la tienen, en las compañeras): convocatorias n/N"
         " · euros e/E, lado a lado; nunca una cuota única"
     ]
     for fila in filas:
@@ -302,11 +352,16 @@ def _lineas_ruta(filas: list[tuple], evaluaciones) -> list[str]:
                         f"         {nombre}: {_par(v[f'convocatorias_{regla}'], n)}"
                         f" convocatorias · {_par(v[f'euros_{regla}'], e)} €"
                     )
-    lineas.extend(_lineas_error(evaluaciones))
+    lineas.extend(_lineas_error(evaluaciones, etiquetadores))
     return lineas
 
 
-def _informar(filas: dict[str, list[tuple]], companeras: list[tuple], evaluaciones) -> None:
+def _informar(
+    filas: dict[str, list[tuple]],
+    companeras: list[tuple],
+    evaluaciones: tuple[Evaluacion, ...],
+    etiquetadores: tuple[str, ...],
+) -> None:
     """Imprime, por vista y en el orden de `VISTAS`, su cabecera, sus filas
     y en seguida el bloque de compañeras de cada libro que sirve; después,
     las líneas de `NO_COMPUTABLES`. No devuelve nada, no toca la base y no
@@ -324,7 +379,7 @@ def _informar(filas: dict[str, list[tuple]], companeras: list[tuple], evaluacion
         if not filas_vista:
             print("(sin filas)")
         elif vista == "v_metrica_ruta":
-            for linea in _lineas_ruta(filas_vista, evaluaciones):
+            for linea in _lineas_ruta(filas_vista, evaluaciones, etiquetadores):
                 print(linea)
         else:
             print(_cabecera_columnas(vista))
@@ -354,10 +409,12 @@ def _main() -> None:
     se mide antes de conectar: sin él no hay horquilla, y sin horquilla no
     se abre la base."""
     try:
-        evaluaciones = evaluar(cargar_prueba())
+        prueba = cargar_prueba()
+        evaluaciones = evaluar(prueba)
     except (ValueError, FileNotFoundError, ConjuntoSinEtiquetar) as exc:
         print(f"no se puede medir el error de {VERSION}: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
+    etiquetadores = _etiquetadores(prueba)
     conn = conectar()
     try:
         filas = {
@@ -371,7 +428,7 @@ def _main() -> None:
     finally:
         conn.close()
 
-    _informar(filas, companeras, evaluaciones)
+    _informar(filas, companeras, evaluaciones, etiquetadores)
 
 
 if __name__ == "__main__":

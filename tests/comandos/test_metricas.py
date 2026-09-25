@@ -216,8 +216,16 @@ class TestElInforme:
         assert bloque[0] == "## v_metrica_ruta [concesiones] (1 filas)"
         assert f"   ESTADO: 1 convocatorias · {euros} €" in bloque
         assert f"      concurrencia_competitiva: 1/1 convocatorias · {euros}/{euros} €" in bloque
+        assert bloque[1].startswith(
+            "   ruta de concesión según el título (regex-v1), por nivel1, sobre las convocatorias"
+            " con ruta clasificada (las que no la tienen, en las compañeras): "
+        )
         error = next(i for i, l in enumerate(bloque) if l.startswith("   error medido de regex-v1"))
         assert error < bloque.index("compañeras [concesiones]:")
+        # Quién etiquetó, leído por `_main` de las filas de prueba empaquetadas.
+        assert "etiquetadas por claude-opus-5-5, un modelo, sin revisar por una persona;" in (
+            bloque[error]
+        )
         assert (
             "   convocatoria sin ruta clasificada: 0/1 = 0.000%"
             "  [convocatorias con concesiones vigentes]"

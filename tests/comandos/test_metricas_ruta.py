@@ -8,6 +8,11 @@ del diseño `2026-09-25-unidad-p5b-ruta-design.md`), sin base de datos.
 - Una versión servida distinta de `VERSION` no imprime ni horquilla ni error.
 - Sin error medible, `_main` sale con 2 antes de conectar: la horquilla
   nunca sale sin su error.
+- Ronda 1 de la revisión: la cabecera nombra su población (sólo las
+  convocatorias con ruta clasificada); quién etiquetó sale de las filas de
+  prueba, y si todos son `claude-*` se dice que es un modelo sin revisar por
+  una persona; la línea del suelo dice que se midió en prueba, usa el
+  nombre de la horquilla y nombra los estratos medidos cuando falta alguno.
 """
 
 from decimal import Decimal
@@ -35,38 +40,104 @@ ESTADO = _fila(
 )
 
 
+CABECERA = (
+    f"   ruta de concesión según el título ({VERSION}), por nivel1, sobre las convocatorias"
+    " con ruta clasificada (las que no la tienen, en las compañeras): convocatorias n/N"
+    " · euros e/E, lado a lado; nunca una cuota única"
+)
+
+
 @pytest.fixture(scope="module")
 def evaluaciones():
     return evaluar(cargar_prueba())
 
 
+@pytest.fixture(scope="module")
+def etiquetadores():
+    return metricas._etiquetadores(cargar_prueba())
+
+
 class TestElError:
-    def test_por_estrato_con_n(self, evaluaciones):
-        lineas = metricas._lineas_error(evaluaciones)
+    def test_por_estrato_con_n_y_el_nombre_de_la_horquilla(self, evaluaciones, etiquetadores):
+        lineas = metricas._lineas_error(evaluaciones, etiquetadores)
         estado = next(l for l in lineas if l.startswith("      ESTADO (54): "))
-        assert "concesion_directa precisión 3/3 · exhaustividad 3/9" in estado
+        assert "directa (título) precisión 3/3 · exhaustividad 3/9" in estado
         todos = next(l for l in lineas if l.startswith("      TODOS (174): "))
-        assert "concesion_directa precisión 29/29 · exhaustividad 29/43" in todos
+        assert "directa (título) precisión 29/29 · exhaustividad 29/43" in todos
         assert "      OTROS: 0 convocatorias en prueba, sin error medido" in lineas
+        assert not any("concesion_directa" in l for l in lineas)
 
-    def test_la_directa_es_un_suelo_y_se_dice_estado(self, evaluaciones):
-        ultima = metricas._lineas_error(evaluaciones)[-1]
-        assert ultima.startswith("   concesion_directa es un suelo: precisión 29/29")
-        assert "exhaustividad 29/43" in ultima
-        assert ultima.endswith("en ESTADO, exhaustividad 3/9")
+    def test_la_directa_es_un_suelo_medido_en_prueba_y_se_dice_estado(
+        self, evaluaciones, etiquetadores
+    ):
+        ultima = metricas._lineas_error(evaluaciones, etiquetadores)[-1]
+        assert ultima == (
+            "   directa (título) es un suelo para ESTADO, AUTONOMICA y LOCAL: precisión 29/29"
+            " (en prueba, todo lo que marcó como directa lo era) y exhaustividad 29/43"
+            " (en prueba se le escaparon las demás); en ESTADO, exhaustividad 3/9"
+        )
 
-    def test_se_calcula_y_no_se_copia(self):
+    def test_los_estratos_del_suelo_salen_de_las_evaluaciones(self, evaluaciones, etiquetadores):
+        sin_local = tuple(e._replace(filas=0) if e.estrato == "LOCAL" else e for e in evaluaciones)
+        ultima = metricas._lineas_error(sin_local, etiquetadores)[-1]
+        assert ultima.startswith("   directa (título) es un suelo para ESTADO y AUTONOMICA: ")
+        todos_medidos = tuple(e for e in evaluaciones if e.estrato != "OTROS")
+        ultima = metricas._lineas_error(todos_medidos, etiquetadores)[-1]
+        assert ultima.startswith("   directa (título) es un suelo: precisión 29/29")
+
+    def test_se_calcula_y_no_se_copia(self, etiquetadores):
         nunca_directa = evaluar(
             cargar_prueba(), clasificar=lambda titulo: Clasificacion("sin_determinar", "ninguna")
         )
-        ultima = metricas._lineas_error(nunca_directa)[-1]
-        assert ultima.startswith("   concesion_directa NO es un suelo: precisión 0/0")
+        ultima = metricas._lineas_error(nunca_directa, etiquetadores)[-1]
+        assert ultima.startswith(
+            "   directa (título) NO es un suelo para ESTADO, AUTONOMICA y LOCAL: precisión 0/0"
+        )
         assert "exhaustividad 0/43" in ultima
 
 
+class TestQuienEtiqueto:
+    """Quién etiquetó sale de las filas de prueba, no de una constante; si
+    todos son `claude-*`, se dice que es un modelo y que ninguna persona las
+    revisó (el dueño declinó la revisión, PROGRESS §35).
+
+    El mes, "enero de 2025", queda escrito: el fichero de prueba no trae la
+    fecha de las concesiones (sólo `fecha_etiqueta`, el día en que se
+    etiquetó), así que no hay test que lo pueda derivar del fichero."""
+
+    def test_el_fichero_empaquetado_lo_etiqueto_un_modelo(self, evaluaciones, etiquetadores):
+        assert etiquetadores == ("claude-opus-5-5",)
+        assert metricas._lineas_error(evaluaciones, etiquetadores)[0] == (
+            f"   error medido de {VERSION} en el conjunto de prueba (174 convocatorias de enero"
+            " de 2025 etiquetadas por claude-opus-5-5, un modelo, sin revisar por una persona;"
+            " no es la población de arriba):"
+        )
+
+    def test_sale_de_las_filas_y_no_de_una_constante(self):
+        filas = cargar_prueba()
+        otras = tuple(
+            e._replace(etiquetador="ana.perez" if i % 2 else "claude-otro")
+            for i, e in enumerate(filas)
+        )
+        assert metricas._etiquetadores(otras) == ("ana.perez", "claude-otro")
+
+    def test_una_persona_entre_los_etiquetadores_quita_la_frase_del_modelo(self, evaluaciones):
+        cabecera = metricas._lineas_error(evaluaciones, ("ana.perez", "claude-opus-5-5"))[0]
+        assert "(174 convocatorias de enero de 2025 etiquetadas por ana.perez, claude-opus-5-5;" in (
+            cabecera
+        )
+        assert "un modelo" not in cabecera
+        assert "sin revisar" not in cabecera
+
+    def test_sin_claude_solo_los_valores(self, evaluaciones):
+        cabecera = metricas._lineas_error(evaluaciones, ("ana.perez",))[0]
+        assert cabecera.endswith("etiquetadas por ana.perez; no es la población de arriba):")
+
+
 class TestLaHorquilla:
-    def test_cuatro_rutas_r5_y_r6_aparte_y_ningun_porcentaje(self, evaluaciones):
-        lineas = metricas._lineas_ruta([ESTADO], evaluaciones)
+    def test_cuatro_rutas_r5_y_r6_aparte_y_ningun_porcentaje(self, evaluaciones, etiquetadores):
+        lineas = metricas._lineas_ruta([ESTADO], evaluaciones, etiquetadores)
+        assert lineas[0] == CABECERA
         assert all(l.startswith("   ") for l in lineas)
         assert not any("%" in l for l in lineas)
         i = lineas.index("   ESTADO: 3 convocatorias · 1180.00 €")
@@ -82,8 +153,9 @@ class TestLaHorquilla:
         assert error > i + 6
         assert not any("dicha en el título" in l for l in lineas)
 
-    def test_otra_version_ni_horquilla_ni_error(self, evaluaciones):
-        assert metricas._lineas_ruta([_fila("ESTADO", version="regex-v0")], evaluaciones) == [
+    def test_otra_version_ni_horquilla_ni_error(self, evaluaciones, etiquetadores):
+        filas = [_fila("ESTADO", version="regex-v0")]
+        assert metricas._lineas_ruta(filas, evaluaciones, etiquetadores) == [
             f"   la vista sirve regex-v0 y el clasificador del código es {VERSION}:"
             " su error medido no es el de la vista, y la horquilla no se imprime sin él"
         ]

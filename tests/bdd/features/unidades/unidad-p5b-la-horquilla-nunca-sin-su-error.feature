@@ -9,7 +9,8 @@ Feature: la ruta de concesión se sirve como horquilla, nunca sin su error
   regex-v1 no se equivoca cuando dice directa, pero se le escapan muchas,
   sobre todo en ESTADO: su cifra de directas es un suelo, y su error medido
   en el conjunto de prueba sale debajo de la horquilla cada vez, calculado
-  al ejecutarse.
+  al ejecutarse. Las etiquetas de prueba las puso un modelo y el dueño
+  declinó que las revisara una persona (PROGRESS §35): el informe lo dice.
 
   Una convocatoria con concesiones vigentes que aún no tiene ruta no
   desaparece: la cuenta `v_cobertura`, y sale entre las compañeras.
@@ -20,5 +21,6 @@ Feature: la ruta de concesión se sirve como horquilla, nunca sin su error
     When the metricas report is printed
     Then the route block prints ESTADO with directa (título) 1/2, of them R5 1/2 and R6 0/2
     And the route block prints the held-out error with ESTADO recall 3/9 and calls the direct count a floor
+    And the held-out error says its labels are a model's reading, not checked by a person
     And the route block carries no percentage
     And the grants companions after the route block count 1 of 3 convocatorias without a route

@@ -127,6 +127,8 @@ def _cuando_informe(contexto, monkeypatch, capsys):
 @then("the route block prints ESTADO with directa (título) 1/2, of them R5 1/2 and R6 0/2")
 def _entonces_estado(contexto):
     bloque = _bloque_ruta(contexto["lineas"])
+    assert bloque[0].startswith("   ruta de concesión según el título (regex-v1), por nivel1,"
+                                " sobre las convocatorias con ruta clasificada ")
     i = bloque.index("   ESTADO: 2 convocatorias · 100 €")
     assert bloque[i + 1] == "      directa (título): 1/2 convocatorias · 30/100 €"
     assert bloque[i + 2] == "         de ellas R5, asignaciones fijadas por destinatario: 1/2 convocatorias · 30/100 €"
@@ -142,8 +144,15 @@ def _entonces_estado(contexto):
 def _entonces_error(contexto):
     bloque = _bloque_ruta(contexto["lineas"])
     estado = next(l for l in bloque if l.startswith("      ESTADO (54): "))
-    assert "concesion_directa precisión 3/3 · exhaustividad 3/9" in estado
-    assert any(l.startswith("   concesion_directa es un suelo: ") for l in bloque)
+    assert "directa (título) precisión 3/3 · exhaustividad 3/9" in estado
+    assert any(l.startswith("   directa (título) es un suelo para ") for l in bloque)
+
+
+@then("the held-out error says its labels are a model's reading, not checked by a person")
+def _entonces_etiquetas(contexto):
+    bloque = _bloque_ruta(contexto["lineas"])
+    cabecera = next(l for l in bloque if l.startswith("   error medido de "))
+    assert "etiquetadas por claude-opus-5-5, un modelo, sin revisar por una persona;" in cabecera
 
 
 @then("the route block carries no percentage")
