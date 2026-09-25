@@ -45,6 +45,7 @@ uv run python -m boe_agent.comandos.cola procesar bdns --maximo 31             #
 uv run python -m boe_agent.comandos.cola estado bdns 2025-01-01 2025-01-31      # the queue's state over a range, read-only
 uv run python -m boe_agent.comandos.cola reabrir bdns 2025-01-03 2025-01-03     # a person reopens a dead_letter day
 uv run python -m boe_agent.comandos.evaluar_ruta   # P5: the award-route regex scored, held-out first (no database)
+uv run python -m boe_agent.comandos.rutas          # P5b: classify every convocatoria's title into ruta_convocatoria (writes; no request)
 ```
 
 Every command applies pending migrations first, **except `--completitud`,
@@ -82,7 +83,7 @@ in is the first thing that says what it may import:
   a module BELOW `comandos/` importing it; a command importing a sibling
   command's pure helper is allowed and named at each import site.)*
 
-**Eighteen entry points**, checkable: `grep -rn 'if __name__ == "__main__"' src/` must
+**Nineteen entry points**, checkable: `grep -rn 'if __name__ == "__main__"' src/` must
 return exactly `comandos.taxonomias` (1), `comandos.ingesta_de_un_dia` (2),
 `comandos.barrido` (3), `comandos.proyeccion` (4), `comandos.entidades` (5),
 `comandos.conciliacion` (6), `comandos.recogida_boe` (7),
@@ -90,7 +91,7 @@ return exactly `comandos.taxonomias` (1), `comandos.ingesta_de_un_dia` (2),
 `comandos.convocantes` (10), `comandos.organos` (11),
 `comandos.cobertura` (12), `comandos.retrasos` (13),
 `comandos.buscar` (14), `comandos.metricas` (15),
-`comandos.cola` (16), `comandos.ficha` (17), `comandos.evaluar_ruta` (18). Full reasoning and the migration contract:
+`comandos.cola` (16), `comandos.ficha` (17), `comandos.evaluar_ruta` (18), `comandos.rutas` (19). Full reasoning and the migration contract:
 [`arquitectura.md`](docs/superpowers/specs/arquitectura.md).
 
 ## The thing that shapes everything
