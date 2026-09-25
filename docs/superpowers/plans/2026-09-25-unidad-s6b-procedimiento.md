@@ -5,7 +5,7 @@
 **Goal:** Store the award procedure and the contract type of every BOE award on `contrato`, tell a parser change apart from a source correction when re-projecting, and serve the procedure mix as `v_metrica_procedimiento` instead of P7's `no computable:` line.
 
 **Architecture:**
-- One migration, `0026_procedimiento.sql`. Task 1 writes its first half: four nullable text columns on `contrato`, each `NULL` or not empty. Task 4 appends the second half: `v_adjudicacion` re-created with the four columns at the end, one more `v_cobertura` row, and the new metric view.
+- One migration, `0026_procedimiento.sql`. Task 1 writes its first half: four nullable text columns on `contrato`, each `NULL` or not empty. Task 3 appends the second half: `v_adjudicacion` re-created with the four columns at the end, one more `v_cobertura` row, and the new metric view. Task 4 changes that `v_cobertura`'s pending-quarantine counts to count announcements, not rows (§7, the controller's ruling).
 - The parser reads `<analisis>/<procedimiento>` and `<analisis>/<tipo>` from the XML tree it already builds. The four fields enter `Contrato` and `fila_hash`, and `PARSER_VERSION` becomes `anuncios_l1/4`.
 - `guardar_contrato` learns a fourth outcome, `reparseado`. The rule: the hash changed, but the L0 bytes being parsed were already stored when the current version was written. `proyeccion_boe` counts and prints `reparseados`.
 - `comandos/metricas.py` prints the eighth view and drops the `mezcla de procedimientos` absence.
@@ -25,7 +25,7 @@
   - Never `git stash`: the stash stack is shared with other sessions. If you must set work aside, make a temporary WIP commit.
 - **No network.** No live BDNS or BOE request, ever: no `barrido*`, `recogida_boe`, `ingesta_de_un_dia`, `conciliacion` or `-m red`.
 - **5433 is read-only.** Never write to the dev database on port 5433. Never apply a migration there, and never run a writing command against it: every `proyeccion*`, `entidades`, `organos` and `convocantes` applies pending migrations first and would freeze `0026`. The only contact allowed is Task 6 Step 1: a `read_only` psycopg connection running the SELECTs listed there. Migrations are applied only by the test suite, into its own throwaway testcontainers databases.
-- **Frozen migrations.** Never edit `migraciones/0001`–`0025`: they are applied and checksummed on 5433. `0026` is new in this branch, unapplied everywhere, and Task 4 extends it. `0027` is reserved for unit P5b, so do not create it.
+- **Frozen migrations.** Never edit `migraciones/0001`–`0025`: they are applied and checksummed on 5433. `0026` is new in this branch, unapplied everywhere, and Tasks 3 and 4 extend it. `0027` is reserved for unit P5b, so do not create it.
 - **Language.** Code, identifiers, comments and test docstrings are in Spanish. Docstrings carry a `Por qué:` paragraph where the reason isn't obvious, as the neighbouring code does. Docs (`PROGRESS.md`, specs) are in English.
 - **Tests first.** Write the failing test and run it to see it fail for the stated reason; then implement.
   - `db` tests need Docker. Run them with `-rs`: a skipped `db` test is not a pass.
@@ -1164,99 +1164,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ---
 
-### Task 3: The double-pending quarantine, verified (§7)
-
-§7 of the design says: *"Quarantine rows may double (to verify with a test)."*
-- `contrato_cuarentena_grano` includes `parser_version`.
-- `marcar_cuarentena_resuelta` closes a row only when a later pass **writes** the announcement.
-
-So an announcement that `/3` quarantined and `/4` still cannot parse keeps both rows pending. This task writes the test that establishes it and **changes no production code**. Whether to fix it is the owner's call (Task 6 records it). The test states today's behaviour, and a fix would flip it on purpose.
-
-**Files:**
-- Modify: `tests/comandos/test_proyeccion_boe.py` (add `from decimal import Decimal` to the imports; one class at the end)
-
-**Interfaces:**
-- Consumes: Task 2's `proyectar_ventana` (unchanged signature), `contratos.cuarentena_pendiente`.
-
-- [ ] **Step 1: Write the test** (append to `tests/comandos/test_proyeccion_boe.py`)
-
-```python
-@pytest.mark.db
-class TestUnCambioDelParserSobreUnAnuncioQueSigueRoto:
-    """§7 de la propuesta S6b, verificado y **no arreglado**: arreglarlo es
-    decisión del dueño (`PROGRESS.md` §36).
-
-    `contrato_cuarentena_grano` lleva `parser_version` a propósito (`0010`:
-    que la versión nueva también lo rechace es un hecho distinto), y
-    `marcar_cuarentena_resuelta` sólo cierra cuando una pasada ESCRIBE el
-    anuncio. Así que un anuncio que `/3` dejó en cuarentena y `/4` tampoco
-    entiende queda con DOS filas pendientes. La corrida lo cuenta una vez --
-    las guardas no se inflan --, pero el parte lo nombra dos veces y
-    `v_cobertura` cuenta dos anuncios intentados donde hay uno."""
-
-    def test_deja_dos_filas_pendientes_del_mismo_anuncio(self, conn, monkeypatch):
-        def romper(identificador, texto):
-            if identificador == "BOE-B-2025-8960":
-                return texto.replace("Adjudicatarios", "Agraciados")
-            return texto
-
-        _cargar_l0(conn, transformar=romper)
-        monkeypatch.setattr(anuncios, "PARSER_VERSION", "anuncios_l1/3")
-        primera = proyeccion_boe.proyectar_ventana(conn, VENTANA)
-        monkeypatch.undo()
-        segunda = proyeccion_boe.proyectar_ventana(conn, VENTANA)
-
-        # La corrida cuenta anuncios: uno por pasada, ninguno reabierto.
-        assert (primera.cuarentenados, segunda.cuarentenados) == (1, 1)
-        assert (primera.reabiertas, segunda.reabiertas) == (0, 0)
-        # La tabla guarda una fila pendiente por versión del parser...
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT documento_id, parser_version FROM contrato_cuarentena"
-                " WHERE resuelta_en IS NULL ORDER BY parser_version"
-            )
-            assert cur.fetchall() == [
-                ("BOE-B-2025-8960", "anuncios_l1/3"),
-                ("BOE-B-2025-8960", anuncios.PARSER_VERSION),
-            ]
-            # ...y `v_cobertura` las cuenta como dos anuncios: 28 anuncios con
-            # contrato vigente + 2 filas pendientes = 30 "intentados", donde
-            # hay 29 formalizaciones.
-            cur.execute(
-                "SELECT numerador, denominador FROM v_cobertura"
-                " WHERE libro = 'contratos' AND figura = 'cuarentena'"
-                "   AND ventana IS NULL"
-            )
-            assert cur.fetchall() == [(Decimal("2"), Decimal("30"))]
-        # El parte que lee el operador nombra el mismo anuncio dos veces.
-        assert [fila[0] for fila in contratos.cuarentena_pendiente(conn, VENTANA)] == [
-            "BOE-B-2025-8960", "BOE-B-2025-8960",
-        ]
-```
-
-- [ ] **Step 2: Run it**
-
-Run: `uv run pytest -q -rs tests/comandos/test_proyeccion_boe.py -k SigueRoto`
-Expected: PASS, since it pins today's behaviour. If it fails, **stop and report the actual values** instead of adjusting the assertions: a different figure is a finding about §7.
-
-- [ ] **Step 3: Mutation check**
-
-| # | file | old → new | test that must fail |
-|---|---|---|---|
-| 3a | `src/boe_agent/db/contratos.py` | `    version = _parser_version()` → `    version = "anuncios_l1/3"` | `test_deja_dos_filas_pendientes_del_mismo_anuncio` (the second pass becomes a replay: one pending row) |
-
-- [ ] **Step 4: Commit**
-
-```bash
-git add tests/comandos/test_proyeccion_boe.py
-git -c user.name=AndresRubio -c user.email=2109109+AndresRubio@users.noreply.github.com commit -m "S6b, tarea 3: verificada la duda del §7 -- un anuncio que anuncios_l1/3 dejó en cuarentena y anuncios_l1/4 tampoco entiende queda con dos filas pendientes; la corrida lo cuenta una vez, pero el parte lo nombra dos veces y v_cobertura cuenta 2 de 30 anuncios intentados donde hay 29. Sin arreglo: es decisión del dueño
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
-```
-
----
-
-### Task 4: `v_adjudicacion`, the `v_cobertura` row and `v_metrica_procedimiento` in `0026`
+### Task 3: `v_adjudicacion`, the `v_cobertura` row and `v_metrica_procedimiento` in `0026`
 
 The metric reads `v_adjudicacion`, as P7's contract views do: that view is BOE's serving surface and the only definition of the mask predicate (`adjudicatario_sin_clave`, which `tests/dominio/test_mascara.py` guards). Reading `contrato` directly would need a second copy of the `LIKE '%*%'`. So `v_adjudicacion` is re-created in `0026` with `0014`'s body plus the four columns at the end. `CREATE OR REPLACE VIEW` can only add columns there, and `v_cobertura` and the metric views depend on it. Both re-created bodies are **generated** from their frozen files by a script, never retyped.
 
@@ -1621,7 +1529,7 @@ Expected: FAIL. The text bindings fail (0026 has two statements), the metric tes
 Save as `$TMPDIR/s6b_vistas.py` and run it once from the worktree root: `uv run python "$TMPDIR/s6b_vistas.py"`.
 
 ```python
-"""Añade a `migraciones/0026_procedimiento.sql` las tres vistas de la tarea 4.
+"""Añade a `migraciones/0026_procedimiento.sql` las tres vistas de la tarea 3.
 
 Los cuerpos de `v_adjudicacion` (`0014`) y `v_cobertura` (`0023`) se COPIAN
 de sus ficheros, no se reescriben a mano: las ataduras de texto exigen que
@@ -1770,7 +1678,260 @@ Multi-line mutations (4c, 4d, 4f) need `$'…\n…'` quoting in the recipe's arg
 
 ```bash
 git add migraciones/0026_procedimiento.sql tests/db/test_procedimiento_texto.py tests/db/test_metricas.py tests/db/test_vistas.py tests/db/test_vistas_esquema.py tests/db/test_metricas_esquema.py tests/db/test_descartes_vigentes_texto.py tests/bdd/features/unidades/unidad-p7-ninguna-metrica-sin-sus-companeras.feature tests/bdd/test_metricas.py
-git -c user.name=AndresRubio -c user.email=2109109+AndresRubio@users.noreply.github.com commit -m "S6b, tarea 4: 0026 re-crea v_adjudicacion con las cuatro columnas al final (su cuerpo de 0014, generado y atado por texto), añade a v_cobertura la fila 'lote sin procedimiento' detrás del cuerpo de 0023, y crea v_metrica_procedimiento: libro primero, una fila por código y la nula también, anuncios y lotes y nunca contratos, euros y euros_sin_clave, sin cuota ni cifra de cobertura propia. Sobre la fixtura: 1 Abierto 23 anuncios/24 lotes, 3 Negociado sin publicidad 3/3, sin código 3/3
+git -c user.name=AndresRubio -c user.email=2109109+AndresRubio@users.noreply.github.com commit -m "S6b, tarea 3: 0026 re-crea v_adjudicacion con las cuatro columnas al final (su cuerpo de 0014, generado y atado por texto), añade a v_cobertura la fila 'lote sin procedimiento' detrás del cuerpo de 0023, y crea v_metrica_procedimiento: libro primero, una fila por código y la nula también, anuncios y lotes y nunca contratos, euros y euros_sin_clave, sin cuota ni cifra de cobertura propia. Sobre la fixtura: 1 Abierto 23 anuncios/24 lotes, 3 Negociado sin publicidad 3/3, sin código 3/3
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+---
+
+### Task 4: The double-pending quarantine: verified, then fixed in the reporting (§7)
+
+§7 of the design says: *"Quarantine rows may double (to verify with a test)."*
+- `contrato_cuarentena_grano` includes `parser_version`.
+- `marcar_cuarentena_resuelta` closes a row only when a later pass **writes** the announcement.
+
+So an announcement that `/3` quarantined and `/4` still cannot parse keeps two pending rows. The run counts it once, but two readers count rows:
+- `db/contratos.cuarentena_pendiente` feeds the report of `proyeccion_boe` (`_main_una_ventana` and `cuarentena_del_rango`), so the report names the announcement twice.
+- `v_cobertura`'s `contratos · cuarentena` reads 2/30, where 29 announcements were attempted.
+
+**The controller's ruling (2026-09-25, delegated by the owner): fix it in the reporting, not in the data.**
+- Both readers count each distinct `(ventana, documento_id)` once, whatever the number of parser versions.
+- Pending rows stay exactly as they are: no row is closed, and the history is kept.
+- Nothing in `poner_en_cuarentena`, `marcar_cuarentena_resuelta` or the grain changes.
+
+This task runs **after Task 3** because it edits the `v_cobertura` statement that Task 3 generated into `0026`.
+
+**Files:**
+- Modify: `migraciones/0026_procedimiento.sql` (the two pending counts in the `contratos · cuarentena` row; one comment paragraph in section (g))
+- Modify: `src/boe_agent/db/contratos.py` (`cuarentena_pendiente`)
+- Modify: `tests/comandos/test_proyeccion_boe.py` (add `from decimal import Decimal` to the imports; one class at the end)
+- Modify: `tests/db/test_contratos.py` (`test_otra_version_del_parser_sobre_el_mismo_anuncio_deja_su_propia_anotacion`)
+- Modify: `tests/db/test_procedimiento_texto.py` (the `v_cobertura` bindings learn the one changed expression)
+
+**Interfaces:**
+- Consumes: Task 2's `proyectar_ventana`; Task 3's `0026` and `tests/db/test_procedimiento_texto.py`.
+- Produces: `cuarentena_pendiente(conn, ventana) -> list[tuple[str, str, str]]`, which now returns **one** `(documento_id, invariante, detalle)` per `documento_id`, taken from its most recent row (`id DESC`) and ordered by `documento_id`.
+
+- [ ] **Step 1: Write the failing tests**
+
+(a) Append to `tests/comandos/test_proyeccion_boe.py`:
+
+```python
+@pytest.mark.db
+class TestUnCambioDelParserSobreUnAnuncioQueSigueRoto:
+    """§7 de la propuesta S6b, y la decisión del controlador del 2026-09-25:
+    se arregla en lo que se INFORMA, no en los datos.
+
+    `contrato_cuarentena_grano` lleva `parser_version` a propósito (`0010`:
+    que la versión nueva también lo rechace es un hecho distinto), y
+    `marcar_cuarentena_resuelta` sólo cierra cuando una pasada ESCRIBE el
+    anuncio. Así que un anuncio que `/3` dejó en cuarentena y `/4` tampoco
+    entiende queda con DOS filas pendientes, y las dos se conservan. Lo que
+    no puede pasar es que el parte lo nombre dos veces ni que `v_cobertura`
+    cuente dos anuncios intentados donde hay uno."""
+
+    def _dos_pasadas(self, conn, monkeypatch):
+        def romper(identificador, texto):
+            if identificador == "BOE-B-2025-8960":
+                return texto.replace("Adjudicatarios", "Agraciados")
+            return texto
+
+        _cargar_l0(conn, transformar=romper)
+        monkeypatch.setattr(anuncios, "PARSER_VERSION", "anuncios_l1/3")
+        primera = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+        monkeypatch.undo()
+        segunda = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+        return primera, segunda
+
+    def test_las_dos_filas_se_conservan_pendientes(self, conn, monkeypatch):
+        # Los datos no se tocan: ninguna fila se cierra, la historia queda.
+        primera, segunda = self._dos_pasadas(conn, monkeypatch)
+        assert (primera.cuarentenados, segunda.cuarentenados) == (1, 1)
+        assert (primera.reabiertas, segunda.reabiertas) == (0, 0)
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT documento_id, parser_version, resuelta_en FROM contrato_cuarentena"
+                " ORDER BY parser_version"
+            )
+            assert cur.fetchall() == [
+                ("BOE-B-2025-8960", "anuncios_l1/3", None),
+                ("BOE-B-2025-8960", anuncios.PARSER_VERSION, None),
+            ]
+
+    def test_v_cobertura_cuenta_el_anuncio_una_vez(self, conn, monkeypatch):
+        # 28 anuncios con contrato vigente + 1 anuncio en cuarentena = 29, las
+        # 29 formalizaciones del día. Antes del arreglo: 2/30.
+        self._dos_pasadas(conn, monkeypatch)
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT numerador, denominador FROM v_cobertura"
+                " WHERE libro = 'contratos' AND figura = 'cuarentena'"
+                "   AND ventana IS NULL"
+            )
+            assert cur.fetchall() == [(Decimal("1"), Decimal("29"))]
+
+    def test_el_parte_nombra_el_anuncio_una_vez(self, conn, monkeypatch):
+        # El de la versión que corrió la última: su detalle es el de hoy.
+        self._dos_pasadas(conn, monkeypatch)
+        assert [fila[0] for fila in contratos.cuarentena_pendiente(conn, VENTANA)] == [
+            "BOE-B-2025-8960",
+        ]
+        assert [fila[1] for fila in proyeccion_boe.cuarentena_del_rango(conn, [VENTANA])] == [
+            "BOE-B-2025-8960",
+        ]
+```
+
+(b) In `tests/db/test_contratos.py`, replace the end of `test_otra_version_del_parser_sobre_el_mismo_anuncio_deja_su_propia_anotacion`:
+
+```python
+        assert len(contratos.cuarentena_pendiente(conn, VENTANA_CUARENTENA)) == 2
+```
+
+with
+
+```python
+        # La anotación es suya: dos filas pendientes, las dos conservadas...
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT count(*) FROM contrato_cuarentena WHERE resuelta_en IS NULL"
+            )
+            assert cur.fetchone()[0] == 2
+        # ...pero el parte nombra anuncios, y éste es uno (S6b, §7, decisión
+        # del controlador del 2026-09-25).
+        assert len(contratos.cuarentena_pendiente(conn, VENTANA_CUARENTENA)) == 1
+```
+
+(c) In `tests/db/test_procedimiento_texto.py`, after `COLUMNAS_NUEVAS`, add
+
+```python
+#: La única expresión del cuerpo de `0023` que `0026` cambia: las dos
+#: cuentas de cuarentena pendiente de `contratos`, que pasan de filas a
+#: anuncios (S6b, §7; decisión del controlador del 2026-09-25).
+PENDIENTES_0023 = "count(*) FROM contrato_cuarentena WHERE resuelta_en IS NULL"
+PENDIENTES_0026 = (
+    "count(DISTINCT (ventana, documento_id)) FROM contrato_cuarentena"
+    " WHERE resuelta_en IS NULL"
+)
+```
+
+In `TestVCoberturaSoloAnadeUnaFila`, replace `_nueva` with
+
+```python
+    def _nueva(self) -> str:
+        """El cuerpo de `0026` con las dos cuentas de cuarentena devueltas a
+        su forma de `0023`: lo demás tiene que ser `0023` carácter a carácter."""
+        return cuerpo_de_vista(_crudo(MIGRACION), "v_cobertura").replace(
+            PENDIENTES_0026, PENDIENTES_0023
+        )
+```
+
+and add to the class
+
+```python
+    def test_la_cuarentena_de_contratos_cuenta_anuncios_y_no_filas(self):
+        cuerpo = cuerpo_de_vista(_crudo(MIGRACION), "v_cobertura")
+        assert cuerpo.count(PENDIENTES_0026) == 2, "numerador y denominador"
+        assert PENDIENTES_0023 not in cuerpo
+```
+
+- [ ] **Step 2: Run them and see them fail**
+
+Run: `uv run pytest -q -rs tests/comandos/test_proyeccion_boe.py -k SigueRoto`, then `uv run pytest -q -rs tests/db/test_contratos.py tests/db/test_procedimiento_texto.py` (a `-k` would filter the other files too).
+
+Expected:
+- `test_las_dos_filas_se_conservan_pendientes` PASSES: it pins the data, which must not change.
+- `test_v_cobertura_cuenta_el_anuncio_una_vez` FAILS reading `[(Decimal('2'), Decimal('30'))]`.
+- `test_el_parte_nombra_el_anuncio_una_vez` FAILS with the announcement named twice.
+- `test_otra_version_…` FAILS with 2 ≠ 1.
+- `test_la_cuarentena_de_contratos_cuenta_anuncios_y_no_filas` FAILS.
+
+If any figure differs from these, stop and report it instead of adjusting the assertions: a different figure is a finding about §7.
+
+- [ ] **Step 3: Fix `v_cobertura` in `0026`**
+
+Run once from the worktree root:
+
+```bash
+uv run python - <<'EOF'
+from pathlib import Path
+
+p = Path("migraciones/0026_procedimiento.sql")
+t = p.read_text(encoding="utf-8")
+viejo = "count(*) FROM contrato_cuarentena WHERE resuelta_en IS NULL"
+nuevo = "count(DISTINCT (ventana, documento_id)) FROM contrato_cuarentena WHERE resuelta_en IS NULL"
+assert t.count(viejo) == 2, t.count(viejo)
+t = t.replace(viejo, nuevo)
+ancla = "-- nombre de su grano, que es el lote (diseño §7).\n"
+assert t.count(ancla) == 1
+t = t.replace(ancla, ancla + (
+    "--\n"
+    "-- Y cambia UNA expresión del cuerpo de `0023`, dos veces: la fila\n"
+    "-- `contratos · cuarentena` cuenta anuncios pendientes, cada `(ventana,\n"
+    "-- documento_id)` una vez, y no filas. `contrato_cuarentena_grano` lleva\n"
+    "-- `parser_version`, así que un anuncio que dos versiones del parser no\n"
+    "-- entienden tiene dos filas pendientes; las dos se conservan (son la\n"
+    "-- historia), pero su población se llama \"anuncios del BOE intentados\" y\n"
+    "-- contarlas como dos anuncios la inflaba: 2/30 donde se intentaron 29\n"
+    "-- (§7 del diseño; decisión del controlador del 2026-09-25: se arregla en\n"
+    "-- lo que se informa, no en los datos).\n"
+), 1)
+p.write_text(t, encoding="utf-8")
+print("0026: cuarentena de contratos por anuncio")
+EOF
+```
+
+`count(DISTINCT (ventana, documento_id))` counts distinct row values. The planner checked it on a throwaway `postgres:16-alpine` on 2026-09-25: three pending rows over `(a, x)`, `(a, x)` and `(b, x)` count 2.
+
+- [ ] **Step 4: Fix the report** (`src/boe_agent/db/contratos.py`)
+
+Replace `cuarentena_pendiente` with:
+
+```python
+def cuarentena_pendiente(conn, ventana: str) -> list[tuple]:
+    """Los anuncios con cuarentena pendiente en `ventana`, UNO por
+    `documento_id`: `(documento_id, invariante, detalle)` de su fila más
+    reciente, ordenados por identificador. Sólo lee.
+
+    Por qué uno y no una fila por fila: `contrato_cuarentena_grano` lleva
+    `parser_version`, así que un anuncio que dos versiones del parser no
+    entienden tiene dos filas pendientes, y las dos se conservan -- son la
+    historia, y nada aquí las cierra. Pero el parte nombra anuncios rotos, y
+    nombrar el mismo dos veces es contar dos donde hay uno (S6b, §7;
+    decisión del controlador del 2026-09-25: se arregla en lo que se informa,
+    no en los datos). La más reciente (`id DESC`) es la de la versión que
+    corrió la última, y su `detalle` es el de hoy."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT DISTINCT ON (documento_id) documento_id, invariante, detalle"
+            f" FROM {TABLA_CUARENTENA}"
+            " WHERE ventana = %s AND resuelta_en IS NULL"
+            " ORDER BY documento_id, id DESC",
+            (ventana,),
+        )
+        return cur.fetchall()
+```
+
+Its three callers need no change: `proyectar_ventana` builds a set from it, and `_main_una_ventana` and `cuarentena_del_rango` print what it returns. The planner verified `DISTINCT ON (documento_id) … ORDER BY documento_id, id DESC` on the same throwaway container.
+
+- [ ] **Step 5: Run the task's tests and the neighbours**
+
+Run: `uv run pytest -q -rs tests/comandos/test_proyeccion_boe.py tests/db/test_contratos.py tests/db/test_procedimiento_texto.py tests/db/test_vistas.py tests/bdd/test_bdd_unidad_8.py tests/bdd/test_vistas.py tests/comandos/test_cobertura.py tests/comandos/test_ficha.py`
+Expected: all PASS, including the reopening tests (`TestElAnuncioQueSeArreglaYVuelveARomperse`, `test_lo_que_se_dio_por_arreglado_y_se_vuelve_a_romper_regresa_al_parte`): each has one row per announcement.
+
+- [ ] **Step 6: Mutation checks**
+
+| # | file | old → new | test that must fail |
+|---|---|---|---|
+| 4a | `migraciones/0026_procedimiento.sql` | `       (SELECT count(DISTINCT (ventana, documento_id)) FROM contrato_cuarentena WHERE resuelta_en IS NULL)::numeric,` → `       (SELECT count(*) FROM contrato_cuarentena WHERE resuelta_en IS NULL)::numeric,` (the numerator only) | `test_v_cobertura_cuenta_el_anuncio_una_vez` (reads 2/29), `test_la_cuarentena_de_contratos_cuenta_anuncios_y_no_filas` |
+| 4b | `src/boe_agent/db/contratos.py` | `"SELECT DISTINCT ON (documento_id) documento_id, invariante, detalle"` → `"SELECT documento_id, invariante, detalle"` | `test_el_parte_nombra_el_anuncio_una_vez`, `test_otra_version_del_parser_sobre_el_mismo_anuncio_deja_su_propia_anotacion` |
+| 4c | same | `" ORDER BY documento_id, id DESC",` → `" ORDER BY documento_id, id",` | none is expected to fail: this picks the older row's detail. Record whether it stays green. That tells the reviewer the choice of row is unpinned (acceptable, because both rows name the same announcement and invariant). |
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add migraciones/0026_procedimiento.sql src/boe_agent/db/contratos.py tests/comandos/test_proyeccion_boe.py tests/db/test_contratos.py tests/db/test_procedimiento_texto.py
+git -c user.name=AndresRubio -c user.email=2109109+AndresRubio@users.noreply.github.com commit -m "S6b, tarea 4: la duda del §7, verificada y arreglada en lo que se informa -- un anuncio que anuncios_l1/3 dejó en cuarentena y anuncios_l1/4 tampoco entiende conserva sus dos filas pendientes, pero v_cobertura (0026) cuenta cada (ventana, documento_id) una vez, 1/29 donde decía 2/30, y cuarentena_pendiente, que alimenta el parte de proyeccion_boe, lo nombra una vez (decisión del controlador del 2026-09-25)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
@@ -1785,7 +1946,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - Modify: `tests/bdd/test_metricas.py` (the block count)
 
 **Interfaces:**
-- Consumes: Task 4's `v_metrica_procedimiento` and the `v_cobertura` row.
+- Consumes: Task 3's `v_metrica_procedimiento` and the `v_cobertura` row.
 - Produces: `metricas.VISTAS` with eight names, the last being `"v_metrica_procedimiento"`, and `NO_COMPUTABLES` with three lines.
 
 - [ ] **Step 1: Write the failing tests** (`tests/comandos/test_metricas.py`)
@@ -1942,16 +2103,11 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
      - One `v_cobertura` row, `lote sin procedimiento`.
      - `metricas` prints the view and drops `no computable: mezcla de procedimientos`.
      - On the fixture (30 rows): `1 Abierto` 23 anuncios / 24 lotes / 8,416,946.95 €, `3 Negociado sin publicidad` 3 / 3 / 155,048.60 €, no code 3 / 3 / 219,672.60 €.
-  4. **§7's quarantine question, answered and not fixed.** Take an announcement that `/3` quarantined and `/4` still cannot parse:
-     - It keeps two pending rows.
-     - The run counts it once, so the guards are not inflated.
-     - `cuarentena_pendiente` names it twice.
-     - `v_cobertura`'s `contratos · cuarentena` reads 2/30 where 29 were attempted.
-
-     Pinned by `TestUnCambioDelParserSobreUnAnuncioQueSigueRoto`. 5433 has 0 pending rows today (Step 1), so nothing doubles there now. **Owner's decision:**
-     - (a) leave it;
-     - (b) close older-version pending rows when a newer parser quarantines the same announcement;
-     - (c) count `count(DISTINCT documento_id)` in `v_cobertura` and deduplicate the report.
+  4. **§7's quarantine question: verified, then fixed in the reporting.**
+     - An announcement that `/3` quarantined and `/4` still cannot parse keeps two pending rows. Both are kept: nothing is closed.
+     - The controller's ruling (2026-09-25, delegated by the owner) moved the fix into what is reported. `v_cobertura`'s `contratos · cuarentena` counts each distinct `(ventana, documento_id)` once and reads 1/29 where it read 2/30. `cuarentena_pendiente`, which feeds `proyeccion_boe`'s report, names the announcement once.
+     - Pinned by `TestUnCambioDelParserSobreUnAnuncioQueSigueRoto`.
+     - 5433 has 0 pending rows today (Step 1).
   5. **5433, the owner's call.**
      - `0026` is **written and unapplied on 5433**. The first writing command there applies and freezes it; the natural one is `proyeccion_boe 2025-01-15`.
      - That run is expected to re-version the 7 current rows as `reparseados`, with 0 corrected. This is expected, not measured: nothing ran there.
@@ -1989,7 +2145,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ```bash
 git add PROGRESS.md AGENTS.md docs/superpowers/specs/estado-actual.md docs/superpowers/specs/storage/IMPLEMENTATION-ORDER.md docs/superpowers/specs/storage/01-model.md docs/superpowers/specs/postproceso/04-metricas.md docs/superpowers/specs/postproceso/IMPLEMENTATION-ORDER.md docs/superpowers/specs/hechos-medidos.md docs/superpowers/specs/2026-09-25-unidad-s6b-procedimiento-propuesta.md
-git -c user.name=AndresRubio -c user.email=2109109+AndresRubio@users.noreply.github.com commit -m "S6b, tarea 6: documentación. PROGRESS §36 (0026 escrita y sin aplicar en 5433; la duda del §7 verificada y sin arreglar, decisión del dueño), estado-actual, AGENTS, los dos IMPLEMENTATION-ORDER, 01-model, 04-metricas y hechos-medidos
+git -c user.name=AndresRubio -c user.email=2109109+AndresRubio@users.noreply.github.com commit -m "S6b, tarea 6: documentación. PROGRESS §36 (0026 escrita y sin aplicar en 5433; la duda del §7 verificada y arreglada en lo que se informa), estado-actual, AGENTS, los dos IMPLEMENTATION-ORDER, 01-model, 04-metricas y hechos-medidos
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
@@ -2002,17 +2158,17 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - §2 columns, CHECKs and the `codigo=""` → `NULL` rule: Task 1.
 - Parser, `Contrato`, `fila_hash` and `/4`: Task 1.
 - Re-projection: Task 2 counts it. Running it on 5433 is the owner's (Task 6).
-- The metric view and the `v_cobertura` row: Task 4. `metricas.py`: Task 5.
+- The metric view and the `v_cobertura` row: Task 3. `metricas.py`: Task 5.
 - §4 guards:
   - closed sets plus the dated note: Task 1;
   - empty code → `NULL`: Task 1;
   - `fila_hash` mutation: Task 1, 1c;
-  - no coverage figure of its own: Task 4 text bindings.
+  - no coverage figure of its own: Task 3 text bindings.
 - §7:
   - `reparseado`: Task 2;
-  - the quarantine test: Task 3;
-  - `lotes` / `anuncios` and grouping by code: Task 4 behaviour and text bindings.
-- Approval point 4 (raw, no mapping, no CHECK on the code): Task 1, 1f. Approval point 2 (the contract type): Tasks 1 and 4.
+  - the quarantine test, and its reporting fix per the controller's ruling: Task 4;
+  - `lotes` / `anuncios` and grouping by code: Task 3 behaviour and text bindings.
+- Approval point 4 (raw, no mapping, no CHECK on the code): Task 1, 1f. Approval point 2 (the contract type): Tasks 1 and 3.
 - §3 (not built): deserted lots stay `no computable:` (Task 5 test), and no ranking or verdict (the 04-metricas note).
 
 **Where the design was silent or ambiguous against the code, and what this plan does.**
