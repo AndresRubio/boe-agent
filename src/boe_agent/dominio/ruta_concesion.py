@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import csv
 import functools
+import io
 import re
 from datetime import date
 from importlib import resources
@@ -105,7 +106,7 @@ def _opcional(fila: dict, campo: str) -> str | None:
 def _cargar(nombre: str, ruta: Path | None) -> tuple[Etiqueta, ...]:
     etiquetas: list[Etiqueta] = []
     vistos: set[int] = set()
-    for fila in csv.DictReader(_leer(ruta, nombre).splitlines()):
+    for fila in csv.DictReader(io.StringIO(_leer(ruta, nombre), newline="")):
         crudo = (fila.get("id_convocatoria") or "").strip()
         try:
             id_conv = int(crudo)
@@ -125,7 +126,7 @@ def _cargar(nombre: str, ruta: Path | None) -> tuple[Etiqueta, ...]:
         fecha_txt = _opcional(fila, "fecha_etiqueta")
         if clase is not None:
             if clase not in CLASES:
-                raise ValueError(f"ruta_concesion {clase!r} fuera de CLASES ({id_conv})")
+                raise ValueError(f"ruta_concesion {clase!r} fuera de CLASES en {nombre} ({id_conv})")
             if etiquetador is None:
                 raise ValueError(f"etiqueta sin etiquetador en {nombre} ({id_conv})")
             if fecha_txt is None:
@@ -137,11 +138,13 @@ def _cargar(nombre: str, ruta: Path | None) -> tuple[Etiqueta, ...]:
         fecha = None
         if fecha_txt is not None:
             if not _FECHA_ISO.fullmatch(fecha_txt):
-                raise ValueError(f"fecha_etiqueta no ISO {fecha_txt!r} ({id_conv})")
+                raise ValueError(f"fecha_etiqueta no ISO {fecha_txt!r} en {nombre} ({id_conv})")
             try:
                 fecha = date.fromisoformat(fecha_txt)
             except ValueError as exc:
-                raise ValueError(f"fecha_etiqueta no válida {fecha_txt!r} ({id_conv})") from exc
+                raise ValueError(
+                    f"fecha_etiqueta no válida {fecha_txt!r} en {nombre} ({id_conv})"
+                ) from exc
         etiquetas.append(
             Etiqueta(id_conv, nivel1, convocatoria, clase, etiquetador, fecha,
                      (fila.get("nota") or "").strip())

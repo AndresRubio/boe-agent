@@ -74,6 +74,19 @@ class TestElCargador:
             Etiqueta(8, "LOCAL", "Becas, 2025", "convenio", "owner", date(2026, 9, 24), "vista a mano"),
         )
 
+    def test_titulo_con_salto_de_linea_dentro_de_comillas_se_conserva(self, tmp_path):
+        # IMPORTANT 1: `splitlines()` sobre el texto entero parte un campo
+        # entrecomillado que lleva un salto de línea, glueando el título con
+        # la fila siguiente. El título debe llegar íntegro, con su "\n".
+        ruta = tmp_path / "salto.csv"
+        ruta.write_text(
+            CABECERA + "\n" + '9,ESTADO,"Ayudas a\nentidades",,,,\n',
+            encoding="utf-8",
+        )
+        assert cargar_etiquetas(ruta=ruta) == (
+            Etiqueta(9, "ESTADO", "Ayudas a\nentidades", None, None, None, ""),
+        )
+
     @pytest.mark.parametrize(
         "filas",
         [
