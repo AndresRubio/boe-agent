@@ -106,6 +106,19 @@ def muestrear(
         return [tuple(f) for f in cur.fetchall()]
 
 
+def _ruta_ya_etiquetada(ruta: Path) -> bool:
+    """True si `ruta` existe y alguna de sus filas ya lleva `ruta_concesion`.
+
+    Por qué (MINOR 7 de la revisión final de P5): `--prueba` sin ruta explícita
+    escribe el sorteo sin etiquetar sobre el conjunto de prueba fijado de P5;
+    el fichero de desarrollo de P4 corre el mismo riesgo con su ruta por
+    defecto. Un fichero ausente no está etiquetado -- es el primer sorteo."""
+    if not ruta.exists():
+        return False
+    with ruta.open(encoding="utf-8", newline="") as f:
+        return any((fila.get("ruta_concesion") or "").strip() for fila in csv.DictReader(f))
+
+
 def senalar_honorificos(filas) -> list[tuple]:
     """Las filas cuyo título lleva un tratamiento (`D.`, `Dña`, `DON`,
     `DOÑA`) como palabra suelta: posible persona física."""
@@ -133,6 +146,12 @@ def main(argv: list[str]) -> int:
     semilla, cuotas = (SEMILLA_PRUEBA, CUOTAS_PRUEBA) if prueba else (SEMILLA, CUOTAS)
     excluir = tuple(e.id_convocatoria for e in cargar_etiquetas()) if prueba else ()
     ruta = Path(argumentos[0]) if argumentos else (RUTA_PRUEBA if prueba else RUTA_POR_DEFECTO)
+    if _ruta_ya_etiquetada(ruta):
+        print(
+            f"{ruta} ya tiene etiquetas: no se sobrescribe con un sorteo sin etiquetar",
+            file=sys.stderr,
+        )
+        return 1
     conn = conectar()
     try:
         filas = muestrear(conn, semilla=semilla, cuotas=cuotas, excluir=excluir)
