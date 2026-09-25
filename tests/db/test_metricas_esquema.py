@@ -56,6 +56,10 @@ COLUMNAS = {
         "libro", "nif", "contratos", "euros_contratos", "concesiones",
         "euros_concesiones",
     ],
+    "v_metrica_procedimiento": [
+        "libro", "procedimiento_codigo", "procedimientos_raw", "anuncios", "lotes",
+        "euros", "euros_sin_clave",
+    ],
 }
 
 #: Formas de nombrar un porcentaje que ninguna columna puede llevar.
@@ -105,7 +109,7 @@ def _columnas(conn, vista: str) -> list[tuple[str, str]]:
 
 
 class TestLaEnumeracion:
-    def test_son_exactamente_las_siete(self, conn):
+    def test_son_exactamente_las_del_diseno(self, conn):
         assert _vistas(conn) == sorted(COLUMNAS)
 
     def test_cada_una_tiene_libro_primero_y_de_texto(self, conn):
@@ -130,7 +134,7 @@ class TestLaEnumeracion:
 
 
 class TestCadaLibroTieneCompaneras:
-    def test_las_siete_sirven_filas_en_la_siembra(self, sembrada):
+    def test_todas_sirven_filas_en_la_siembra(self, sembrada):
         for vista in _vistas(sembrada):
             assert _todo(sembrada, f"SELECT count(*) FROM {vista}")[0][0] > 0, vista
 

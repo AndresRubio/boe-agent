@@ -10,13 +10,18 @@ suma equivocada no coincida por accidente, y cada clase lleva al menos una
 lápida que no debe contar en nada.
 """
 
+import glob
+from datetime import datetime, timezone
 from decimal import Decimal
 
 import pytest
 
+from boe_agent.db import contratos
 from boe_agent.db.convocantes import proyectar_convocantes
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import proyectar_organos
+from boe_agent.parseo import anuncios
+from boe_agent.parseo.anuncios import ContratoEnCuarentena
 from tests.db.test_vistas import (
     _sembrar_concesiones,
     _sembrar_contratos,
@@ -378,4 +383,76 @@ class TestSolapamiento:
         conn.commit()
         assert _todo(conn, "SELECT * FROM v_metrica_solapamiento") == [
             ("contratos", "A08435356", 2, Decimal("1007"), 1, Decimal("40")),
+        ]
+
+
+def _p(documento_id: str, lote, importe: str, codigo, texto, nif="A08435356") -> dict:
+    """Una fila de `contrato` con su procedimiento. Las cuatro claves van en
+    todas: `_sembrar_contratos` toma las columnas de la primera fila."""
+    return {
+        "documento_id": documento_id, "lote": lote,
+        "importe_adjudicacion": Decimal(importe), "nif_adjudicatario": nif,
+        "procedimiento_codigo": codigo, "procedimiento_raw": texto,
+        "tipo_contrato_codigo": None, "tipo_contrato_raw": None,
+    }
+
+
+class TestMezclaDeProcedimientos:
+    """S6b. Una fila por `procedimiento_codigo` y la NULA también; `anuncios`
+    y `lotes`, nunca "contratos"; los textos publicados bajo un código, todos."""
+
+    def test_cada_codigo_una_fila_y_la_nula_tambien(self, conn):
+        _sembrar_contratos(
+            conn,
+            [
+                _p("BOE-B-2025-9100", None, "1000.00", "1", "Abierto"),
+                # Un anuncio con dos lotes: un anuncio, dos lotes.
+                _p("BOE-B-2025-9101", "1", "700.00", "3", "Negociado sin publicidad"),
+                _p("BOE-B-2025-9101", "2", "300.00", "3", "Negociado sin publicidad",
+                   nif="****6603*"),
+                _p("BOE-B-2025-9102", None, "50.00", None, None),
+                # El mismo código con otra grafía, y un NIF que no llegó.
+                _p("BOE-B-2025-9103", None, "20.00", "1", "ABIERTO", nif=None),
+                # La lápida: no cuenta en nada.
+                _p("BOE-B-2025-9104", None, "9000.00", "3", "Negociado sin publicidad"),
+            ],
+        )
+        _lapida(conn, "contrato", "documento_id = 'BOE-B-2025-9104'")
+        filas = _todo(
+            conn, "SELECT * FROM v_metrica_procedimiento ORDER BY procedimiento_codigo"
+        )
+        assert [f[:2] + f[3:] for f in filas] == [
+            ("contratos", "1", 2, 2, Decimal("1020.00"), Decimal("20.00")),
+            ("contratos", "3", 1, 2, Decimal("1000.00"), Decimal("300.00")),
+            ("contratos", None, 1, 1, Decimal("50.00"), Decimal("0")),
+        ]
+        # Los textos de un código, todos y sin elegir; el orden depende de la
+        # intercalación, así que se comparan como conjunto.
+        assert sorted(filas[0][2].split(" | ")) == sorted(["Abierto", "ABIERTO"])
+        assert filas[1][2] == "Negociado sin publicidad"
+        assert filas[2][2] is None
+
+    def test_la_fixtura_entera_desde_el_parser(self, conn):
+        # Del XML a la vista: las 30 filas de las 29 formalizaciones. El
+        # dinero sin clave es el de los cuatro NIF enmascarados, todos en
+        # anuncios `Abierto`.
+        for ruta in sorted(glob.glob("tests/fixtures/boe/anuncios/*.xml")):
+            identificador = ruta.split("/")[-1][:-4]
+            texto = open(ruta, encoding="utf-8").read()
+            try:
+                salida = anuncios.parsear(texto, identificador)
+            except anuncios.NoEsUnaFormalizacion:
+                continue
+            assert not isinstance(salida, ContratoEnCuarentena), identificador
+            for contrato in salida:
+                contratos.guardar_contrato(
+                    conn, contrato, source_url="https://www.boe.es/x",
+                    fetched_at=datetime(2025, 3, 12, tzinfo=timezone.utc),
+                )
+        assert _todo(
+            conn, "SELECT * FROM v_metrica_procedimiento ORDER BY procedimiento_codigo"
+        ) == [
+            ("contratos", "1", "Abierto", 23, 24, Decimal("8416946.95"), Decimal("1883397.14")),
+            ("contratos", "3", "Negociado sin publicidad", 3, 3, Decimal("155048.60"), Decimal("0")),
+            ("contratos", None, None, 3, 3, Decimal("219672.60"), Decimal("0")),
         ]
