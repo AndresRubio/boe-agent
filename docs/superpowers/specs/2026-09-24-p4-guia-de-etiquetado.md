@@ -2,7 +2,8 @@
 
 > 2026-09-24. The owner delegated the labelling of `src/boe_agent/datos/ruta_concesion_etiquetas.csv`
 > to Claude ("it is going to be your duty. Do it the best you can if you have doubts say it").
-> This guide was written **before** any row was labelled, and every label cites the rule that
+> This guide was written **before** any row was labelled *(corrected 2026-09-25: after reading
+> the 200 titles, and before labelling any of them; `PROGRESS.md` §34 says so)*, and every label cites the rule that
 > produced it. Classes and their meanings: [`postproceso/03-clasificacion.md`](postproceso/03-clasificacion.md).
 
 ## 0. What these labels are, and what they are not

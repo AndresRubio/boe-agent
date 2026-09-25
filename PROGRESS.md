@@ -2264,7 +2264,69 @@ Held-out, `regex-v1`, class agreement **159/174**:
   3. Should the guide's R2 list grow to "ayudas directas" and "nominales"? That changes the
      labels, not the regex.
 
-**Tests.** Full suite **2,942 passed**, 11 deselected, 1 xfailed.
+### Independent evaluation of the decisions (2026-09-25)
+
+The owner asked for the decisions to be evaluated by subagents. An Opus evaluator, working
+read-only and adversarially, reviewed P4, P5 and the S6b proposal. The controller re-ran
+every measurable claim before writing it here.
+
+- **Leakage, measured.** The pre-review regex (`f805db0`) scores 158/174 on the held-out set;
+  `regex-v1` scores 159/174. Exactly one held-out row changed: `537630`, a grant to a named
+  ayuntamiento. The change came from the task reviewer's suggestion to add "ayuntamiento".
+  That reviewer never saw the held-out set, and the suggestion left the development score
+  unchanged (192 → 192). **The bound is +1 row** (LOCAL recall 23/31 → 24/31; ESTADO
+  untouched). The controller's ruling on dropping "para" from R6 changed **zero** rows in
+  either set (checked by re-adding "para" to a copy of the regex). Still, it was a
+  substantive regex call by the one party who had seen the held-out titles.
+- **Isolation was by instruction only.** The held-out file was committed into the regex
+  author's worktree before that author started. "Never opened" is the subagent's own report.
+  **Next time:** commit only the file's sha256 until the regex is tagged, and record the
+  before/after-review score, as above, as a standard leakage bound.
+- **The held-out set is not independent of the development set.** 26 of the 174 held-out
+  titles have a development title with similarity ≥ 0.85 (`difflib`); 20 of them are ESTADO,
+  out of 54 (ICO guarantee lines, red.es, reafianzamiento). That inflates ESTADO's 48/54 and
+  shrinks the effective n. **Next time:** report per programme cluster, and deduplicate the
+  test on other months against the development titles.
+- **The confidence rule was not applied, and now is.** The plan's settling rule takes the
+  lower confidence on ambiguity. In 11 of the 19 rows where the two readings gave different
+  confidences, the committed one was the higher. Those 11 now carry the lower one; no class
+  or rule changed, so the pinned matrix is unchanged. The disagreements carry signal: 9 of
+  the 15 errors are among those 19 rows.
+- **"The error differs across strata" is fragile.** Fisher's exact test (two-sided):
+
+  | case | p |
+  |---|---|
+  | ESTADO 3/9 vs LOCAL 24/31, as scored | 0.038 |
+  | one more ESTADO hit (4/9) | 0.097 |
+  | both DANA "ayudas directas" rows moved to R8 (3/7 vs 24/30) | 0.069 |
+  | rows either reader rated `baja` dropped (3/7 vs 24/27) | 0.020 |
+
+  So the direction is consistent (the regex under-reads ESTADO's direct awards), but the
+  size is undetermined. Recall per rule looks alike across strata: LOCAL's higher recall
+  comes largely from its R5 political-group allocations (12/12 found), and R6 fails
+  everywhere.
+- **The taxonomy moves the comparison more than the classifier does.**
+  - Convenios are 0 in ESTADO and a quarter of LOCAL's labelled rows.
+  - R5 allocations, which are never competed for, are a large share of LOCAL's direct
+    awards.
+  - ESTADO's `sin_determinar` rows leave its direct share bracketed widely.
+
+  A single "direct-award share" headline hides all of this. **Proposed:** print "direct
+  stated in the title", "convenio", "sin_determinar" and "competitive" side by side, with R5
+  as its own sub-row. The owner's call.
+- **"Stretched labels" cuts both ways.** The regex also goes beyond the guide's R2 list
+  ("de forma directa", "sin concurrencia"). The guide excludes CAP "ayudas directas" by name,
+  which suggests other "ayudas directas" were meant as R2. This is a gap in the guide.
+  **Proposed:** a dated ruling in the guide, applied mechanically to both files by phrase
+  search, with `regex-v1` reported under both label versions. Never let a new regex claim
+  the amended held-out set. The owner's call.
+- **R6's "event or project" clause** (4 of the 10 R6 misses are `baja`) goes past what a
+  title says. **Proposed:** split R6 into an entity word versus an event or project, and
+  check R6 against the number of distinct beneficiaries per convocatoria in `concesion`
+  (read-only SQL). That would be the first check of the labels by anything other than the
+  model.
+
+**Tests.** Full suite **2,948 passed**, 11 deselected, 1 xfailed (2,942 at the scoring run; the final-review fix wave added six).
 
 ---
 
