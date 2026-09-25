@@ -41,6 +41,15 @@ COLUMNAS_NUEVAS = (
     "tipo_contrato_raw",
 )
 
+#: La única expresión del cuerpo de `0023` que `0026` cambia: las dos
+#: cuentas de cuarentena pendiente de `contratos`, que pasan de filas a
+#: anuncios (S6b, §7; decisión del controlador del 2026-09-25).
+PENDIENTES_0023 = "count(*) FROM contrato_cuarentena WHERE resuelta_en IS NULL"
+PENDIENTES_0026 = (
+    "count(DISTINCT (ventana, documento_id)) FROM contrato_cuarentena"
+    " WHERE resuelta_en IS NULL"
+)
+
 #: El principio de cada sentencia de `0026`, en orden, con los blancos
 #: normalizados.
 SENTENCIAS = (
@@ -100,7 +109,16 @@ class TestVCoberturaSoloAnadeUnaFila:
         return cuerpo_de_vista(_crudo(COBERTURA_ANTERIOR), "v_cobertura").rstrip()
 
     def _nueva(self) -> str:
-        return cuerpo_de_vista(_crudo(MIGRACION), "v_cobertura")
+        """El cuerpo de `0026` con las dos cuentas de cuarentena devueltas a
+        su forma de `0023`: lo demás tiene que ser `0023` carácter a carácter."""
+        return cuerpo_de_vista(_crudo(MIGRACION), "v_cobertura").replace(
+            PENDIENTES_0026, PENDIENTES_0023
+        )
+
+    def test_la_cuarentena_de_contratos_cuenta_anuncios_y_no_filas(self):
+        cuerpo = cuerpo_de_vista(_crudo(MIGRACION), "v_cobertura")
+        assert cuerpo.count(PENDIENTES_0026) == 2, "numerador y denominador"
+        assert PENDIENTES_0023 not in cuerpo
 
     def test_0026_es_la_ultima_que_la_define(self):
         assert ultima_que_define_vista("v_cobertura") == MIGRACION

@@ -425,10 +425,24 @@ def vigentes(conn, documento_id: str) -> list[tuple]:
 
 
 def cuarentena_pendiente(conn, ventana: str) -> list[tuple]:
+    """Los anuncios con cuarentena pendiente en `ventana`, UNO por
+    `documento_id`: `(documento_id, invariante, detalle)` de su fila más
+    reciente, ordenados por identificador. Sólo lee.
+
+    Por qué uno y no una fila por fila: `contrato_cuarentena_grano` lleva
+    `parser_version`, así que un anuncio que dos versiones del parser no
+    entienden tiene dos filas pendientes, y las dos se conservan -- son la
+    historia, y nada aquí las cierra. Pero el parte nombra anuncios rotos, y
+    nombrar el mismo dos veces es contar dos donde hay uno (S6b, §7;
+    decisión del controlador del 2026-09-25: se arregla en lo que se informa,
+    no en los datos). La más reciente (`id DESC`) es la de la versión que
+    corrió la última, y su `detalle` es el de hoy."""
     with conn.cursor() as cur:
         cur.execute(
-            f"SELECT documento_id, invariante, detalle FROM {TABLA_CUARENTENA}"
-            " WHERE ventana = %s AND resuelta_en IS NULL ORDER BY documento_id",
+            "SELECT DISTINCT ON (documento_id) documento_id, invariante, detalle"
+            f" FROM {TABLA_CUARENTENA}"
+            " WHERE ventana = %s AND resuelta_en IS NULL"
+            " ORDER BY documento_id, id DESC",
             (ventana,),
         )
         return cur.fetchall()

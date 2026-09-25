@@ -401,7 +401,15 @@ class TestCuarentena:
         monkeypatch.setattr(anuncios, "PARSER_VERSION", "anuncios_l1/5")
         assert _cuarentenar(conn, fetched_at) == contratos.CUARENTENA_NUEVA
 
-        assert len(contratos.cuarentena_pendiente(conn, VENTANA_CUARENTENA)) == 2
+        # La anotación es suya: dos filas pendientes, las dos conservadas...
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT count(*) FROM contrato_cuarentena WHERE resuelta_en IS NULL"
+            )
+            assert cur.fetchone()[0] == 2
+        # ...pero el parte nombra anuncios, y éste es uno (S6b, §7, decisión
+        # del controlador del 2026-09-25).
+        assert len(contratos.cuarentena_pendiente(conn, VENTANA_CUARENTENA)) == 1
 
 
 class TestElAnuncioQueSeArreglaYVuelveARomperse:

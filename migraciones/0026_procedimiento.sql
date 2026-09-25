@@ -110,6 +110,16 @@ WHERE k.valid_to IS NULL;
 -- `0021` y `0022`: 'lote sin procedimiento', por lotes vigentes. Su población
 -- es la de 'contrato sin comprador' ("contratos vigentes"), dicha con el
 -- nombre de su grano, que es el lote (diseño §7).
+--
+-- Y cambia UNA expresión del cuerpo de `0023`, dos veces: la fila
+-- `contratos · cuarentena` cuenta anuncios pendientes, cada `(ventana,
+-- documento_id)` una vez, y no filas. `contrato_cuarentena_grano` lleva
+-- `parser_version`, así que un anuncio que dos versiones del parser no
+-- entienden tiene dos filas pendientes; las dos se conservan (son la
+-- historia), pero su población se llama "anuncios del BOE intentados" y
+-- contarlas como dos anuncios la inflaba: 2/30 donde se intentaron 29
+-- (§7 del diseño; decisión del controlador del 2026-09-25: se arregla en
+-- lo que se informa, no en los datos).
 
 CREATE OR REPLACE VIEW v_cobertura (libro, figura, ventana, numerador, denominador, poblacion) AS
 -- ---------------------------------------------------------------- concesiones
@@ -167,9 +177,9 @@ SELECT 'concesiones', 'descartes de L0', ventana,        -- el mismo grano del l
 -- ------------------------------------------------------------------ contratos
 UNION ALL
 SELECT 'contratos', 'cuarentena', NULL,
-       (SELECT count(*) FROM contrato_cuarentena WHERE resuelta_en IS NULL)::numeric,
+       (SELECT count(DISTINCT (ventana, documento_id)) FROM contrato_cuarentena WHERE resuelta_en IS NULL)::numeric,
        ((SELECT count(DISTINCT documento_id) FROM contrato WHERE valid_to IS NULL)
-        + (SELECT count(*) FROM contrato_cuarentena WHERE resuelta_en IS NULL))::numeric,
+        + (SELECT count(DISTINCT (ventana, documento_id)) FROM contrato_cuarentena WHERE resuelta_en IS NULL))::numeric,
        'anuncios del BOE intentados (anuncios con contrato vigente + cuarentena abierta)'
 UNION ALL
 SELECT 'contratos', 'adjudicatario sin clave', NULL,

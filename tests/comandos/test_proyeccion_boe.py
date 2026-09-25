@@ -18,6 +18,7 @@ import glob
 import itertools
 import json
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -1840,3 +1841,67 @@ class TestLosReparseadosSeInforman:
             _ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 2)
         )
         assert resumen["reparseados"] == 8
+
+
+@pytest.mark.db
+class TestUnCambioDelParserSobreUnAnuncioQueSigueRoto:
+    """§7 de la propuesta S6b, y la decisión del controlador del 2026-09-25:
+    se arregla en lo que se INFORMA, no en los datos.
+
+    `contrato_cuarentena_grano` lleva `parser_version` a propósito (`0010`:
+    que la versión nueva también lo rechace es un hecho distinto), y
+    `marcar_cuarentena_resuelta` sólo cierra cuando una pasada ESCRIBE el
+    anuncio. Así que un anuncio que `/3` dejó en cuarentena y `/4` tampoco
+    entiende queda con DOS filas pendientes, y las dos se conservan. Lo que
+    no puede pasar es que el parte lo nombre dos veces ni que `v_cobertura`
+    cuente dos anuncios intentados donde hay uno."""
+
+    def _dos_pasadas(self, conn, monkeypatch):
+        def romper(identificador, texto):
+            if identificador == "BOE-B-2025-8960":
+                return texto.replace("Adjudicatarios", "Agraciados")
+            return texto
+
+        _cargar_l0(conn, transformar=romper)
+        monkeypatch.setattr(anuncios, "PARSER_VERSION", "anuncios_l1/3")
+        primera = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+        monkeypatch.undo()
+        segunda = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+        return primera, segunda
+
+    def test_las_dos_filas_se_conservan_pendientes(self, conn, monkeypatch):
+        # Los datos no se tocan: ninguna fila se cierra, la historia queda.
+        primera, segunda = self._dos_pasadas(conn, monkeypatch)
+        assert (primera.cuarentenados, segunda.cuarentenados) == (1, 1)
+        assert (primera.reabiertas, segunda.reabiertas) == (0, 0)
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT documento_id, parser_version, resuelta_en FROM contrato_cuarentena"
+                " ORDER BY parser_version"
+            )
+            assert cur.fetchall() == [
+                ("BOE-B-2025-8960", "anuncios_l1/3", None),
+                ("BOE-B-2025-8960", anuncios.PARSER_VERSION, None),
+            ]
+
+    def test_v_cobertura_cuenta_el_anuncio_una_vez(self, conn, monkeypatch):
+        # 28 anuncios con contrato vigente + 1 anuncio en cuarentena = 29, las
+        # 29 formalizaciones del día. Antes del arreglo: 2/30.
+        self._dos_pasadas(conn, monkeypatch)
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT numerador, denominador FROM v_cobertura"
+                " WHERE libro = 'contratos' AND figura = 'cuarentena'"
+                "   AND ventana IS NULL"
+            )
+            assert cur.fetchall() == [(Decimal("1"), Decimal("29"))]
+
+    def test_el_parte_nombra_el_anuncio_una_vez(self, conn, monkeypatch):
+        # El de la versión que corrió la última: su detalle es el de hoy.
+        self._dos_pasadas(conn, monkeypatch)
+        assert [fila[0] for fila in contratos.cuarentena_pendiente(conn, VENTANA)] == [
+            "BOE-B-2025-8960",
+        ]
+        assert [fila[1] for fila in proyeccion_boe.cuarentena_del_rango(conn, [VENTANA])] == [
+            "BOE-B-2025-8960",
+        ]
