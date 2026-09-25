@@ -3,7 +3,7 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Store `regex-v1`'s route for every convocatoria with current grants, and print it in
-`metricas` as a per-`nivel1` bracket of the four routes (R5 apart), with the measured held-out
+`metricas` as a per-`nivel1` bracket of the four routes (R5 and R6 as sub-rows of the direct column), with the measured held-out
 error printed under it every time. Never a single direct-award share.
 
 **Architecture:**
@@ -1456,7 +1456,7 @@ EOF
 
 **Files:**
 - Modify: `src/boe_agent/comandos/metricas.py`: the module docstring, the imports, `VISTAS`,
-  `TABLAS_EXIGIDAS`, `LIBROS`, `COLUMNAS`, `NO_COMPUTABLES`, the new `_ETIQUETAS_RUTA`,
+  `TABLAS_EXIGIDAS`, `LIBROS`, `COLUMNAS`, `NO_COMPUTABLES`, the new `_ETIQUETAS_RUTA`, `_SUBFILAS_DIRECTA`,
   `_par`, `_lineas_error` and `_lineas_ruta`, and `_informar` and `_main`.
 - Create: `tests/comandos/test_metricas_ruta.py` (no database).
 - Modify: `tests/comandos/test_metricas.py`: `ESPERADO`, `sembrada`, the absences test, and
@@ -1487,8 +1487,8 @@ EOF
 """El bloque de la ruta de `comandos/metricas.py` (unidad P5b, criterio P5b-C7
 del diseño `2026-09-25-unidad-p5b-ruta-design.md`), sin base de datos.
 
-- La horquilla: las cuatro clases lado a lado por nivel1, R5 debajo de la
-  directa, pares `n/N` y `e/E`, **ningún `%`**.
+- La horquilla: las cuatro clases lado a lado por nivel1, R5 y R6 debajo de
+  la directa, pares `n/N` y `e/E`, **ningún `%`**.
 - El error medido sale de `evaluar(cargar_prueba())` al ejecutarse: con otro
   clasificador las cifras cambian, así que no están escritas a mano.
 - Una versión servida distinta de `VERSION` no imprime ni horquilla ni error.
@@ -1551,20 +1551,22 @@ class TestElError:
 
 
 class TestLaHorquilla:
-    def test_cuatro_rutas_r5_aparte_y_ningun_porcentaje(self, evaluaciones):
+    def test_cuatro_rutas_r5_y_r6_aparte_y_ningun_porcentaje(self, evaluaciones):
         lineas = metricas._lineas_ruta([ESTADO], evaluaciones)
         assert all(l.startswith("   ") for l in lineas)
         assert not any("%" in l for l in lineas)
         i = lineas.index("   ESTADO: 3 convocatorias · 1180.00 €")
-        assert lineas[i + 1:i + 6] == [
-            "      concesion_directa (según el título): 2/3 convocatorias · 180.00/1180.00 €",
-            "         de ellas R5 (grupos políticos): 1/3 convocatorias · 30.00/1180.00 €",
+        assert lineas[i + 1:i + 7] == [
+            "      directa (título): 2/3 convocatorias · 180.00/1180.00 €",
+            "         de ellas R5, asignaciones fijadas por destinatario: 1/3 convocatorias · 30.00/1180.00 €",
+            "         de ellas R6, un destinatario nombrado (inferido, no dicho): 0/3 convocatorias · 0/1180.00 €",
             "      concurrencia_competitiva: 0/3 convocatorias · 0/1180.00 €",
             "      convenio: 0/3 convocatorias · 0/1180.00 €",
             "      sin_determinar: 1/3 convocatorias · 1000.00/1180.00 €",
         ]
         error = next(j for j, l in enumerate(lineas) if l.startswith(f"   error medido de {VERSION}"))
-        assert error > i + 5
+        assert error > i + 6
+        assert not any("dicha en el título" in l for l in lineas)
 
     def test_otra_version_ni_horquilla_ni_error(self, evaluaciones):
         assert metricas._lineas_ruta([_fila("ESTADO", version="regex-v0")], evaluaciones) == [
@@ -1662,7 +1664,9 @@ Feature: la ruta de concesión se sirve como horquilla, nunca sin su error
   El dueño decidió (PROGRESS §35) que la ruta de concesión no se publica
   como una cuota única de concesión directa. Se publica por nivel1 como una
   horquilla de las cuatro rutas, lado a lado, en convocatorias y en euros,
-  con las asignaciones a grupos políticos (R5) aparte.
+  en una columna "directa (título)" con dos subfilas: R5, asignaciones
+  fijadas por destinatario, y R6, un destinatario nombrado, que el título
+  deja inferir pero no dice.
 
   regex-v1 no se equivoca cuando dice directa, pero se le escapan muchas,
   sobre todo en ESTADO: su cifra de directas es un suelo, y su error medido
@@ -1673,10 +1677,10 @@ Feature: la ruta de concesión se sirve como horquilla, nunca sin su error
   desaparece: la cuenta `v_cobertura`, y sale entre las compañeras.
 
   @db
-  Scenario: The bracket prints four routes per nivel1 with R5 apart, the measured error and no share
+  Scenario: The bracket prints four routes per nivel1 with R5 and R6 apart, the measured error and no share
     Given two ESTADO convocatorias with current grants, one to political groups and one open call, classified, and a LOCAL convocatoria added after the classification
     When the metricas report is printed
-    Then the route block prints ESTADO with concesion_directa 1/2 and of them R5 1/2
+    Then the route block prints ESTADO with directa (título) 1/2, of them R5 1/2 and R6 0/2
     And the route block prints the held-out error with ESTADO recall 3/9 and calls the direct count a floor
     And the route block carries no percentage
     And the grants companions after the route block count 1 of 3 convocatorias without a route
@@ -1811,14 +1815,15 @@ def _cuando_informe(contexto, monkeypatch, capsys):
     contexto["lineas"] = capsys.readouterr().out.splitlines()
 
 
-@then("the route block prints ESTADO with concesion_directa 1/2 and of them R5 1/2")
+@then("the route block prints ESTADO with directa (título) 1/2, of them R5 1/2 and R6 0/2")
 def _entonces_estado(contexto):
     bloque = _bloque_ruta(contexto["lineas"])
     i = bloque.index("   ESTADO: 2 convocatorias · 100 €")
-    assert bloque[i + 1] == (
-        "      concesion_directa (según el título): 1/2 convocatorias · 30/100 €"
+    assert bloque[i + 1] == "      directa (título): 1/2 convocatorias · 30/100 €"
+    assert bloque[i + 2] == "         de ellas R5, asignaciones fijadas por destinatario: 1/2 convocatorias · 30/100 €"
+    assert bloque[i + 3] == (
+        "         de ellas R6, un destinatario nombrado (inferido, no dicho): 0/2 convocatorias · 0/100 €"
     )
-    assert bloque[i + 2] == "         de ellas R5 (grupos políticos): 1/2 convocatorias · 30/100 €"
 
 
 @then(
@@ -1859,7 +1864,7 @@ Expected: FAIL. `_lineas_error` and `_lineas_ruta` do not exist, the report has 
 
 ```
 - `v_metrica_ruta` (P5b) sale como horquilla: por nivel1, las cuatro rutas
-  lado a lado en pares `n/N` y `e/E`, R5 debajo de la directa, **ningún
+  lado a lado en pares `n/N` y `e/E`, R5 y R6 debajo de la directa, **ningún
   porcentaje**, y debajo el error medido de `regex-v1` en el conjunto de
   prueba, calculado al ejecutarse con `evaluar(cargar_prueba())` ANTES de
   conectar: si no se puede calcular, sale con 2 sin imprimir nada.
@@ -1896,14 +1901,23 @@ from boe_agent.dominio.ruta_concesion import ConjuntoSinEtiquetar, cargar_prueba
 ```python
 #: El nombre de cada clase en la horquilla. `concesion_directa` incluye R6
 #: (un destinatario nombrado), que el título deja inferir pero no dice: por
-#: eso "según el título" y no "dicha en el título" (DP5b-9). R6 se sirve en
-#: la vista y no se imprime; R5 sí, como subfila (decisión 2 del dueño, §35).
+#: eso la columna es "directa (título)" y nunca "dicha en el título", y R5 y
+#: R6 salen como subfilas con sus pares (DP5b-9; decisión del controlador,
+#: delegada por el dueño, 2026-09-25).
 _ETIQUETAS_RUTA = {
-    "concesion_directa": "concesion_directa (según el título)",
+    "concesion_directa": "directa (título)",
     "concurrencia_competitiva": "concurrencia_competitiva",
     "convenio": "convenio",
     "sin_determinar": "sin_determinar",
 }
+
+#: Las dos subfilas de `directa (título)`, en este orden: (sufijo de columna
+#: de `v_metrica_ruta`, nombre en el informe). Las dos están DENTRO de la
+#: directa; no se suman a ella.
+_SUBFILAS_DIRECTA = (
+    ("r5", "de ellas R5, asignaciones fijadas por destinatario"),
+    ("r6", "de ellas R6, un destinatario nombrado (inferido, no dicho)"),
+)
 
 
 def _par(numerador, denominador) -> str:
@@ -1983,10 +1997,11 @@ def _lineas_ruta(filas: list[tuple], evaluaciones) -> list[str]:
                 f" convocatorias · {_par(v[f'euros_{clase}'], e)} €"
             )
             if clase == "concesion_directa":
-                lineas.append(
-                    f"         de ellas R5 (grupos políticos): {_par(v['convocatorias_r5'], n)}"
-                    f" convocatorias · {_par(v['euros_r5'], e)} €"
-                )
+                for regla, nombre in _SUBFILAS_DIRECTA:
+                    lineas.append(
+                        f"         {nombre}: {_par(v[f'convocatorias_{regla}'], n)}"
+                        f" convocatorias · {_par(v[f'euros_{regla}'], e)} €"
+                    )
     lineas.extend(_lineas_error(evaluaciones))
     return lineas
 ```
@@ -2038,10 +2053,11 @@ Expected: all PASS.
 |---|---|
 | `test_la_directa_es_un_suelo_y_se_dice_estado` | `r = todos.exhaustividad["concesion_directa"]` → `r = todos.precision["concesion_directa"]` |
 | `test_se_calcula_y_no_se_copia` | `if p.denominador and p.numerador == p.denominador:` → `if True:` |
-| `test_cuatro_rutas_r5_aparte_y_ningun_porcentaje` | `            if clase == "concesion_directa":` → `            if clase == "nunca":` |
+| `test_cuatro_rutas_r5_y_r6_aparte_y_ningun_porcentaje` (R5) | `            if clase == "concesion_directa":` → `            if clase == "nunca":` |
 | `test_otra_version_ni_horquilla_ni_error` | `    if versiones != [VERSION]:` → `    if False:` |
 | `test_un_fichero_de_prueba_roto_sale_con_2_antes_de_conectar` | `    except (ValueError, FileNotFoundError, ConjuntoSinEtiquetar) as exc:` → `    except (FileNotFoundError, ConjuntoSinEtiquetar) as exc:` |
 | `test_la_horquilla_con_su_error_y_despues_sus_companeras` | `        elif vista == "v_metrica_ruta":` → `        elif vista == "nunca":` |
+| `test_cuatro_rutas_r5_y_r6_aparte_y_ningun_porcentaje` (R6) | `    ("r6", "de ellas R6` → `    ("r5", "de ellas R6` |
 
 - [ ] **Step 10: Commit**
 
@@ -2050,7 +2066,7 @@ git add src/boe_agent/comandos/metricas.py tests/comandos/test_metricas_ruta.py 
         tests/comandos/test_metricas.py tests/bdd/test_metricas.py tests/bdd/test_ruta.py \
         tests/bdd/features/unidades/unidad-p5b-la-horquilla-nunca-sin-su-error.feature
 git -c user.name=AndresRubio -c user.email=2109109+AndresRubio@users.noreply.github.com commit -m "$(cat <<'EOF'
-P5b, tarea 4: metricas imprime v_metrica_ruta como horquilla (por nivel1, las cuatro rutas lado a lado en pares de convocatorias y euros, R5 debajo de la directa, ningún porcentaje) y debajo el error medido de regex-v1 en prueba, calculado al ejecutarse con evaluar(cargar_prueba()) antes de conectar: por estrato con n, la directa llamada suelo sólo mientras su precisión es n/n, y ESTADO 3/9. Una versión servida distinta no imprime horquilla; la línea no computable de la ruta desaparece; una base sin 0027 sale con 2
+P5b, tarea 4: metricas imprime v_metrica_ruta como horquilla (por nivel1, las cuatro rutas lado a lado en pares de convocatorias y euros, R5 y R6 como subfilas de «directa (título)», ningún porcentaje) y debajo el error medido de regex-v1 en prueba, calculado al ejecutarse con evaluar(cargar_prueba()) antes de conectar: por estrato con n, la directa llamada suelo sólo mientras su precisión es n/n, y ESTADO 3/9. Una versión servida distinta no imprime horquilla; la línea no computable de la ruta desaparece; una base sin 0027 sale con 2
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 EOF
@@ -2105,7 +2121,7 @@ documents.
 
 **What.** `regex-v1`'s route for every convocatoria with current grants is stored per version, and
 `metricas` prints it as the bracket the owner chose (§35, decisions 1 and 2): per `nivel1`, the
-four routes side by side in convocatorias and euros, R5 apart, the held-out error underneath,
+four routes side by side in convocatorias and euros, R5 and R6 as sub-rows of "directa (título)", the held-out error underneath,
 computed at runtime. Never a single direct-award share.
 Design: [`2026-09-25-unidad-p5b-ruta-design.md`](docs/superpowers/specs/2026-09-25-unidad-p5b-ruta-design.md).
 Plan: [`2026-09-25-unidad-p5b-ruta.md`](docs/superpowers/plans/2026-09-25-unidad-p5b-ruta.md).
@@ -2137,8 +2153,8 @@ error (0 held-out rows).
 **For the owner:**
 1. Run `python -m boe_agent.comandos.rutas` on 5433? It applies and freezes `0026` and
    `0027` there. Until then `metricas` exits 2 on 5433.
-2. R6 (one named recipient, 26 of January's convocatorias) sits inside the direct column. The
-   view serves its pair; printing it as a sub-row like R5 is a change to `metricas.py` only.
+2. *(Decided 2026-09-25 by the controller, at the owner's delegation: the column is "directa
+   (título)", with R5 and R6, one named recipient, inferred rather than stated, as sub-rows.)*
 
 **Tests.** Full suite **<N> passed**, <D> deselected, <X> xfailed (<baseline> before this unit).
 ```
@@ -2149,7 +2165,7 @@ error (0 held-out rows).
 
   In the `**State:**` paragraph, append after the last parenthetical:
   `*(<date>: **unit P5b built** — `regex-v1`'s route stored per version in `ruta_convocatoria`
-  and served by `metricas` as a per-`nivel1` bracket of the four routes, R5 apart, with the
+  and served by `metricas` as a per-`nivel1` bracket of the four routes, R5 and R6 as sub-rows, with the
   held-out error computed at runtime beneath it; `rutas` is the <nineteenth> entry point;
   migration `0027` **written, unapplied on 5433**. §37.)*`
 
@@ -2199,7 +2215,7 @@ git add PROGRESS.md AGENTS.md docs/superpowers/specs/estado-actual.md \
         docs/superpowers/specs/arquitectura.md \
         docs/superpowers/specs/2026-09-25-unidad-p5b-ruta-design.md
 git -c user.name=AndresRubio -c user.email=2109109+AndresRubio@users.noreply.github.com commit -m "$(cat <<'EOF'
-P5b, documentos: PROGRESS §37 (qué se construyó, lo que 5433 mostrará cuando el dueño corra rutas, y las dos preguntas abiertas: correr rutas en 5433, que congela 0026 y 0027, y si R6 se imprime como subfila), estado-actual, IMPLEMENTATION-ORDER, 03 y 04 de postproceso, arquitectura (diecinueve puntos de entrada) y AGENTS; 0027 escrita, sin aplicar en 5433
+P5b, documentos: PROGRESS §37 (qué se construyó, lo que 5433 mostrará cuando el dueño corra rutas, y la pregunta abierta: correr rutas en 5433, que congela 0026 y 0027; R6 sale como subfila por decisión del controlador), estado-actual, IMPLEMENTATION-ORDER, 03 y 04 de postproceso, arquitectura (diecinueve puntos de entrada) y AGENTS; 0027 escrita, sin aplicar en 5433
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 EOF

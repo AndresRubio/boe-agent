@@ -136,14 +136,15 @@ held-out rows**, so its bracket has no measured error.
     `convocatorias_<clase>, euros_<clase>` for the four classes in `ORDEN_CLASES` order. The
     R5 pair `convocatorias_r5, euros_r5` and the R6 pair `convocatorias_r6, euros_r6` (both
     subsets of `concesion_directa`) come right after the direct pair.
-  - The R6 pair is served but **not printed** (DP5b-9). It is in the view now so that the
-    owner's answer to §5.2 is a Python change, not a migration.
+  - Both pairs are printed as sub-rows of the direct column (DP5b-9).
   - Like `0019`, it holds no coverage predicate and no percentage.
   - The literals `'R5'` and `'R6'` are bound by a text test to rule names in `clasificador_ruta`.
 - **DP5b-8 — the report (reversible).**
   - `v_metrica_ruta` is appended to `metricas.VISTAS`, with a body of its own inside the
     same loop step, so its companions still follow it.
   - **No percentage anywhere in the block.** Each cell is `n/N convocatorias · e/E €`.
+  - The direct column is labelled `directa (título)`, with two sub-rows, each with its pair
+    of convocatorias and euros (DP5b-9).
   - Under the rows comes the held-out error block: per stratum, the four classes as
     precision `a/b` and recall `c/d`, with n.
   - Then the floor sentence, printed only while direct precision is `n/n` with `n > 0` (and
@@ -156,10 +157,16 @@ held-out rows**, so its bracket has no measured error.
   - `TABLAS_EXIGIDAS` gains `v_ruta_convocatoria` and `ruta_convocatoria`. So **`metricas`
     exits 2 on any base without `0027`, including 5433 until the owner applies it**, as P7
     chose for bases without `0019`.
-- **DP5b-9 — the "direct" column's name (reversible).** It is the class `concesion_directa`,
-  so it includes **R6** (one named recipient; 26 of January's convocatorias). R6 is inferred
-  from the title, not stated in it. The report therefore says "según el título", not "dicha
-  en el título". Printing R6 as a sub-row like R5 is an open question for the owner (§5).
+- **DP5b-9 — the direct column and its sub-rows (reversible).** It is the class
+  `concesion_directa`, so it includes **R6** (one named recipient; 26 of January's
+  convocatorias). R6 is inferred from the title, not stated in it, so the column is never
+  labelled "stated in the title".
+  - *Ruled 2026-09-25 by the controller, to whom the owner left the call.* The headline
+    column is `directa (título)`, with two sub-rows, each with its convocatorias and euros
+    pairs:
+    - `de ellas R5, asignaciones fijadas por destinatario`;
+    - `de ellas R6, un destinatario nombrado (inferido, no dicho)`.
+  - Both sub-rows are inside the direct column, never added to it.
 
 ## 4. Acceptance criteria
 
@@ -182,7 +189,8 @@ held-out rows**, so its bracket has no measured error.
   companions includes the new ones: the schema, C13, `TestLasCompaneras`, BDD and the report
   tests.
 - **P5b-C7.** `metricas` prints the bracket for each `nivel1` with the error block computed
-  from `evaluar(cargar_prueba())`, with no `%` in the block. A version mismatch prints the
+  from `evaluar(cargar_prueba())`, with no `%` in the block. The direct column reads
+  `directa (título)`, with the R5 and R6 sub-rows. A version mismatch prints the
   refusal line. `no computable: ruta de concesión` is gone.
 - **P5b-C8.** `rutas` is the nineteenth entry point: `AGENTS.md` says so, and it imports
   nothing from `red`.
@@ -191,6 +199,4 @@ held-out rows**, so its bracket has no measured error.
 
 1. **Run `rutas` on 5433.** It applies `0026` and `0027` there and freezes them. Until then,
    `metricas` exits 2 on 5433.
-2. **R6 in the direct column.** Keep it inside and unprinted (as built), or print it as its
-   own sub-row like R5? The view already serves the R6 pair, so either answer is a change to
-   `metricas.py` only.
+*(R6 was question 2 until the controller's ruling of 2026-09-25, now DP5b-9.)*
