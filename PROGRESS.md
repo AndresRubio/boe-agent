@@ -2280,6 +2280,13 @@ Held-out, `regex-v1`, class agreement **159/174**:
 5. **The 30-row human check:** Claude prepares a sheet of 30 rows across the four classes and
    the three main strata, with the labels hidden. The owner fills it in when they choose, and
    the agreement is measured afterwards.
+   The draw is committed as
+   [`2026-09-25-p4-hoja-revision-humana.csv`](docs/superpowers/specs/2026-09-25-p4-hoja-revision-humana.csv):
+   seed `p4-revision-humana-2026-09-25`; 10 per stratum from both label files pooled (15
+   development, 15 held-out); one row of each class present in a stratum is forced first, so
+   the sheet over-represents the rare classes and its agreement is not a population rate.
+   The owner's answers are kept in a private page's store, not in the repository, until
+   they are compared.
 6. `main` is pushed (`a5f0995`).
 
 Decisions 1 and 2 approve P5b. It takes the next free migration after S6b's (`0027`).
