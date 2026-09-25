@@ -1,6 +1,6 @@
 """Comportamiento de las ocho vistas de métrica
-(`migraciones/0019_metricas.sql`, criterios P7-C1..C3 del diseño
-`2026-09-23-unidad-p7-metricas-design.md` §3).
+(`migraciones/0019_metricas.sql` y `0026_procedimiento.sql`, criterios
+P7-C1..C3 del diseño `2026-09-23-unidad-p7-metricas-design.md` §3).
 
 Todo sintético a propósito, sembrado con los ayudantes de
 `tests/db/test_vistas.py` (INSERT directo en `concesion`/`contrato`/`entidad`;

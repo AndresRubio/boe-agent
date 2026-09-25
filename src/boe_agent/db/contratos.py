@@ -181,8 +181,25 @@ def guardar_contrato(
     añade una observación cuando los bytes cambian
     (`documentos_integros.guardar_documento`): si la de hoy ya existía al
     escribirse la viva, la viva salió de estos mismos bytes. Las dos marcas
-    las pone el reloj de la base (`now()`). Supone que no se recoge y se
-    proyecta el mismo día a la vez."""
+    las pone el reloj de la base (`now()`).
+
+    Límites. La fecha juzga los bytes del anuncio, no los de esta fila: toda
+    observación nueva de L0 que no cambió el `fila_hash` de esta fila (la
+    corrección de un lote hermano, o bytes que el parser ignora, como
+    `<documento fecha_actualizacion>`) deja viejo el `valid_from` de esta
+    fila, y una subida posterior del parser la etiqueta `modificado`. Eso
+    sólo infla `modificado`. Nunca esconde una corrección, siempre que la
+    recogida y la proyección del mismo día no corran a la vez: las dos
+    marcas son el `now()` del comienzo de su transacción, y
+    `documentos_integros.anuncios_de` lee los bytes al empezar la pasada.
+
+    `fetched_at` tiene que llevar zona horaria: sin ella, o si es `None`,
+    se lanza `ValueError` antes de escribir nada."""
+    if fetched_at is None or fetched_at.utcoffset() is None:
+        raise ValueError(
+            f"{contrato.documento_id} lote {contrato.lote}: fetched_at sin zona"
+            f" horaria ({fetched_at!r}); tiene que ser el timestamptz de L0"
+        )
     with conn.cursor() as cur:
         anterior = _vigente(cur, contrato.documento_id, contrato.lote)
 

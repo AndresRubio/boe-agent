@@ -21,7 +21,7 @@ on `entidad` from two published CSVs, the curated `Q` list of twenty NIFs, migra
 (`v_metrica_concentracion_organo`, `v_metrica_solapamiento`) now read
 `upper(nif_adjudicatario)`, the identity F1 and P3b already use; latent, 0 lowercase NIFs
 today; migration `0025` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0023` and `0024`)*. §33.)* *(2026-09-24: **P4's 200 labels done, by Claude at the owner's delegation**, not a person: a written guide (R1–R8), a blind second reading agreeing on 199/200 (κ 0.993), `etiquetador = claude-opus-5-5`; P5 is unblocked but must not be derived from the guide, or must score on a fresh draw. §34.)* *(2026-09-25: **unit P5 built** — `regex-v1` scored once on a January held-out set (54/60/60) labelled before the regex existed: 159/174, `concesion_directa` precision 29/29 but recall 29/43, and uneven — ESTADO 3/9, LOCAL 24/31, so the predicted direct share is biased down everywhere and relatively more so for ESTADO (a third of its labelled share predicted, against three quarters of LOCAL's); `evaluar_ruta` is the eighteenth entry point, no database. Adequacy / P6 is the owner's call. §35.)* *(2026-09-25: **unit S6b built** — the award procedure and contract type on `contrato` (four raw columns from `<analisis>`, `anuncios_l1/4`), a `reparseado` outcome in `proyeccion_boe`, and `v_metrica_procedimiento` in place of P7's `no computable:` line; migration `0026` **written, unapplied on 5433**. §36.)*
-Test suite: **2,997 passed, 11 deselected, 1 xfailed** offline on CPython 3.12.13 (2026-09-25: 2,997 with S6b, §36 — forty-nine tests added; 2,948 with P5's final-review fix wave — six tests added; 2,942 with P5, §35 — ninety-nine tests added across its six tasks; 2,843 with P4's labels, §34 — two tests added; 2,841 with P7b, §33 — eight tests added; 2,833 after P3b, §32, with its final-review fix wave — four tests added; 2,829 before it; 2,784 after F1, §31, and S8b, §30, merged — the two touched disjoint test files, and the `def test_` count adds up: 1,966 + 43 + 19 = 2,028; 2,765 on F1's branch alone, 2,725 on S8b's alone; 2,694 after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
+Test suite: **2,999 passed, 11 deselected, 1 xfailed** offline on CPython 3.12.13 (2026-09-25: 2,999 with S6b's final-review fix wave — one test with two cases added; 2,997 with S6b, §36 — forty-nine tests added; 2,948 with P5's final-review fix wave — six tests added; 2,942 with P5, §35 — ninety-nine tests added across its six tasks; 2,843 with P4's labels, §34 — two tests added; 2,841 with P7b, §33 — eight tests added; 2,833 after P3b, §32, with its final-review fix wave — four tests added; 2,829 before it; 2,784 after F1, §31, and S8b, §30, merged — the two touched disjoint test files, and the `def test_` count adds up: 1,966 + 43 + 19 = 2,028; 2,765 on F1's branch alone, 2,725 on S8b's alone; 2,694 after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
 and **11** tests carry `-m red`, of which unit 7's byte-identity test is the only one
 ever run (it passed, 2026-09-17). *(This line read 1,815 from 2026-09-17 to 2026-09-22.)*
 
@@ -2179,11 +2179,16 @@ requests; zero writes to 5433.**
 - A source correction still wins when both change.
 - `proyeccion_boe` reports `reparseados` in the day line, the one-window line and the range
   summary.
-- **A limit, found in review.** The rule judges bytes per announcement, not per lot. Say the
-  source corrects one lot of an announcement. The lot beside it does not change, so its row
-  keeps its old `valid_from`. A later parser change then finds an observation newer than
-  that row, and counts the row as `modificado`. The error only ever inflates `modificado`.
-  It never hides a correction.
+- **A limit, found in review.** The rule judges the announcement's bytes, not the row's. Any
+  new L0 observation that did not change a row's `fila_hash` leaves that row's `valid_from`
+  old: a sibling lot's correction, or bytes the parser ignores, such as `<documento
+  fecha_actualizacion>`. A later parser bump then labels the row `modificado`. This only
+  inflates `modificado`.
+- It never hides a correction, provided collection and projection of the same day never run
+  at once. Both timestamps are the database's transaction-start `now()`, and `anuncios_de`
+  reads the bytes when the pass starts.
+- `guardar_contrato` rejects a `fetched_at` that is `None` or has no time zone with
+  `ValueError`, before any write (final review).
 
 **The metric.**
 - `v_metrica_procedimiento` reads `v_adjudicacion`. `0026` re-creates that view with the four
@@ -2221,6 +2226,11 @@ requests; zero writes to 5433.**
   observation. So the `/4` pass should label 7/7 `reparseados` and 0/7 `modificados`.
 - Until then, `metricas` exits 2 on 5433, naming `v_metrica_procedimiento`. P7 did the same
   before `0019` was applied.
+- **The re-projection must follow the apply.** Rows written before `anuncios_l1/4` keep the
+  four new columns `NULL` until `proyeccion_boe` re-projects their day. Until then, on 5433,
+  `lote sin procedimiento` would read 7/7 and the metric's `NULL` row would hold all
+  €2,491,588.51. A `NULL` means "the source gave no code" only on rows written by `/4` or
+  later.
 - The read-only check, 2026-09-25 (a `read_only` connection, rolled back):
 
   ```

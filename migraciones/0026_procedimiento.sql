@@ -7,9 +7,10 @@
 --
 -- ## (a) De dónde salen, medido
 --
--- Todo anuncio del BOE guardado trae un bloque `<analisis>` en sus metadatos
--- con `<tipo codigo>` y `<procedimiento codigo>`; un procedimiento que la
--- fuente no da se escribe `<procedimiento codigo=""/>`. Dos poblaciones, y
+-- Todo anuncio del BOE guardado trae un bloque `<analisis>`, hermano de
+-- `<metadatos>` bajo `<documento>` y no parte de él, con `<tipo codigo>`
+-- y `<procedimiento codigo>`; un procedimiento que la fuente no da se
+-- escribe `<procedimiento codigo=""/>`. Dos poblaciones, y
 -- ninguna cifra de una se presenta como de la otra:
 --
 --   5433, sólo lectura, 2026-09-25: los 18 anuncios del 2025-01-15.
@@ -19,7 +20,7 @@
 --     formalizaciones producen 30 filas de `contrato`. Procedimiento por
 --     fila: `1` 24, `3` 3, vacío 3. Tipo por fila: `2` 23, `1` 6, `3` 1.
 --
--- Un día y 3 códigos son una anécdota, no un vocabulario.
+-- Un día, dos códigos y el vacío son una anécdota, no un vocabulario.
 --
 -- ## (b) Por qué no son datos de la puja (decisión 16)
 --
@@ -36,12 +37,14 @@
 -- ## (c) `NULL` o no vacío, y ninguna CHECK sobre el código
 --
 -- Cada columna lleva la regla I1 de `0007` en la forma de `0013`: `NULL`
--- quiere decir "la fuente no lo publicó" y es legítimo; `''` no quiere decir
--- nada. El parser convierte `codigo=""` en `NULL`. **No hay CHECK sobre qué
--- códigos existen**: con 18 anuncios de un día a la vista, cerrar el
--- conjunto en un fichero que se congela al aplicarse sería la apuesta que
--- `0013` (c) ya rechazó. Se guardan el código y el texto tal cual, sin
--- mapear (decisión 4 del dueño).
+-- es legítimo; `''` no quiere decir nada. En una fila escrita por
+-- `anuncios_l1/4` o posterior, `NULL` quiere decir "la fuente no dio
+-- código"; en una escrita antes, sólo que aquel parser no leía
+-- `<analisis>` (ver (e)). El parser convierte `codigo=""` en `NULL`.
+-- **No hay CHECK sobre qué códigos existen**: con 18 anuncios de un día
+-- a la vista, cerrar el conjunto en un fichero que se congela al aplicarse
+-- sería la apuesta que `0013` (c) ya rechazó. Se guardan el código y el
+-- texto tal cual, sin mapear (decisión 4 del dueño).
 --
 -- ## (d) El grano: el procedimiento es del anuncio, la fila es del lote
 --
@@ -56,6 +59,13 @@
 -- vigente (7 en 5433 hoy). `proyeccion_boe` los cuenta como `reparseados`,
 -- no como corregidos: los bytes de L0 no han cambiado. Aplicar este fichero
 -- en 5433 es decisión del dueño.
+--
+-- Las filas escritas antes de `anuncios_l1/4` se quedan con las cuatro
+-- columnas a `NULL` hasta que `proyeccion_boe` re-proyecte su día, y esa
+-- pasada tiene que seguir a la aplicación. Hasta entonces esos `NULL` no
+-- dicen nada de la fuente: en 5433, 'lote sin procedimiento' (g) leería
+-- 7/7 y la fila NULA de `v_metrica_procedimiento` (h) se llevaría los
+-- 2.491.588,51 € enteros.
 
 ALTER TABLE contrato
   ADD COLUMN procedimiento_codigo text,   -- `<analisis>/<procedimiento codigo>`
@@ -324,7 +334,8 @@ SELECT 'contratos', 'dinero retirado', NULL,
           FROM contrato ORDER BY documento_id, coalesce(lote, '-'), valid_from DESC) AS u
 -- ------------------------------------ el procedimiento (0026, S6b)
 -- La compañera del NULO que `v_metrica_procedimiento` sirve como fila:
--- lotes cuyo anuncio no publicó código de procedimiento.
+-- lotes sin código de procedimiento. En filas de `anuncios_l1/4` o
+-- posterior, su anuncio no lo publicó; en las anteriores, ver (e).
 UNION ALL
 SELECT 'contratos', 'lote sin procedimiento', NULL,
        count(*) FILTER (WHERE procedimiento_codigo IS NULL)::numeric,
@@ -335,12 +346,15 @@ SELECT 'contratos', 'lote sin procedimiento', NULL,
 -- ## (h) `v_metrica_procedimiento`, en la disciplina de `0019`
 --
 -- `libro` primero; una fila por `procedimiento_codigo`, y la fila NULA
--- también (la fuente no dio código: su compañera es la fila (g)); los
+-- también (en filas de `anuncios_l1/4` o posterior, la fuente no dio
+-- código; en las anteriores, ver (e); su compañera es la fila (g)); los
 -- textos publicados bajo cada código, todos, sin elegir uno; `anuncios` y
 -- `lotes` como recuentos, nunca "contratos"; `euros` y `euros_sin_clave`
 -- (el dinero de lotes cuyo adjudicatario no tiene clave, que el predicado de
 -- `v_adjudicacion` define). Ninguna cuota ni porcentaje: la mezcla se lee
--- como pares contra la suma de la columna, y las filas la particionan. Ninguna
+-- como pares contra la suma de la columna, y las filas la particionan. Para
+-- `anuncios` eso sólo vale mientras todos los lotes de un anuncio lleven el
+-- mismo código: lo garantiza el parser, no lo impone la base. Ninguna
 -- cifra de cobertura propia (`tests/db/test_procedimiento_texto.py`).
 -- Agrupa por el código y no por el texto: el texto es verbatim y puede
 -- variar para un mismo código.

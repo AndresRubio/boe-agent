@@ -7,7 +7,9 @@
   al final y nada más movido -- es la definición única del predicado de la
   máscara;
 - **`v_cobertura` re-creada**: el cuerpo de `0023` carácter por carácter
-  (sin comentarios) y UNA fila detrás, como `0021` y `0022`;
+  (sin comentarios) salvo las dos cuentas de cuarentena pendiente de
+  `contratos`, que pasan de filas a anuncios (S6b, tarea 4), y UNA fila
+  detrás, como `0021` y `0022`;
 - **`v_metrica_procedimiento`**, con las guardas de P7: `libro` primero y
   ningún predicado de cobertura (`tests/db/test_metricas_texto.py`), y los
   nombres del §7 del diseño: agrupa por el código, nunca cuenta "contratos".

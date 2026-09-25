@@ -16,9 +16,10 @@ Invariantes:
   decisión 16, `docs/superpowers/specs/storage/00-decisions.md`. `L0`
   conserva los bytes exactos, así que nada de esto se pierde de verdad.
 - El procedimiento de adjudicación y el tipo de contrato salen del bloque
-  `<analisis>` de los metadatos (S6b), código y texto tal y como se
-  publican, sin mapear. Un `codigo=""` es `None`. No son datos de la puja:
-  describen cómo contrató el comprador (decisión 16, nota del 2026-09-25).
+  `<analisis>` (S6b), hermano de `<metadatos>` bajo `<documento>`, código y
+  texto tal y como se publican, sin mapear. Un `codigo=""` es `None`. No
+  son datos de la puja: describen cómo contrató el comprador (decisión 16,
+  nota del 2026-09-25).
 
 Spec: `docs/superpowers/specs/storage/00-decisions.md`.
 """
@@ -58,10 +59,11 @@ CAMPO_NOMBRE = "Nombre"
 CAMPO_NUTS = "NUTS"
 
 #: Los dos elementos de `<analisis>` que se guardan (S6b), como rutas del
-#: árbol XML. Se leen del árbol y no con una expresión regular: están en los
-#: metadatos, fuera del texto libre, y `parsear` ya construye el árbol para
-#: validar el documento. La ruta empieza en `analisis/` a propósito: un
-#: `<tipo>` o un `<procedimiento>` en otro sitio no es éste.
+#: árbol XML. Se leen del árbol y no con una expresión regular: están en
+#: `<analisis>`, hermano de `<metadatos>` y fuera del texto libre, y
+#: `parsear` ya construye el árbol para validar el documento. La ruta
+#: empieza en `analisis/` a propósito: un `<tipo>` o un `<procedimiento>`
+#: en otro sitio no es éste.
 ELEMENTO_PROCEDIMIENTO = "analisis/procedimiento"
 ELEMENTO_TIPO = "analisis/tipo"
 
@@ -178,8 +180,9 @@ def _codigo_y_texto(raiz: ET.Element, ruta: str) -> tuple[str | None, str | None
     código se recorta de espacios; el texto no, porque `*_raw` es lo que se
     publicó.
 
-    Por qué no se mapea el código a una lista cerrada: un día y tres códigos
-    no enseñan el vocabulario (decisión 4 del dueño, diseño S6b §6)."""
+    Por qué no se mapea el código a una lista cerrada: un día, dos códigos
+    y el vacío no enseñan el vocabulario (decisión 4 del dueño, diseño S6b
+    §6)."""
     elemento = raiz.find(ruta)
     if elemento is None:
         return None, None

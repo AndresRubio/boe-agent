@@ -95,8 +95,8 @@ block publishes them once; they are the same for every bidder and are fixed befo
 first offer. Decision 17 already names `procedimiento` as the competition signal BOE keeps.
 
 Both are stored raw — code and label as published, with no mapping and no CHECK on the
-code — because one BOE day showed three procedure codes (the owner's decision 4, S6b
-§6). Design: [`../2026-09-25-unidad-s6b-procedimiento-propuesta.md`](../2026-09-25-unidad-s6b-procedimiento-propuesta.md).
+code — because one BOE day showed two procedure codes and the empty one (the owner's
+decision 4, S6b §6). Design: [`../2026-09-25-unidad-s6b-procedimiento-propuesta.md`](../2026-09-25-unidad-s6b-procedimiento-propuesta.md).
 
 ## 17 - BOE stays, on a narrower rationale
 

@@ -298,6 +298,25 @@ class TestUnCambioDelParserNoEsUnaCorreccion:
             contratos.CONTRATO_REPARSEADO
         )
 
+    @pytest.mark.parametrize(
+        "fetched_at", [datetime(2025, 1, 15), None], ids=["sin_zona", "none"]
+    )
+    def test_un_fetched_at_sin_zona_se_rechaza_antes_de_escribir(self, conn, fetched_at):
+        # Comparar un `datetime` sin zona (o `None`) con `valid_from` lanza
+        # `TypeError`, y lo lanzaba DESPUÉS del `commit`: la versión nueva
+        # quedaba escrita y el llamante recibía un error en vez del desenlace.
+        _guardar(conn)
+
+        with pytest.raises(ValueError, match="fetched_at"):
+            contratos.guardar_contrato(
+                conn, _contrato(fila_hash="d" * 64),
+                source_url="https://www.boe.es/x", fetched_at=fetched_at,
+            )
+
+        with conn.cursor() as cur:
+            cur.execute("SELECT fila_hash, valid_to IS NULL FROM contrato")
+            assert cur.fetchall() == [("c" * 64, True)]
+
     def test_los_cuatro_desenlaces_son_cuatro_textos(self):
         assert contratos.DESENLACES_DE_CONTRATO == (
             "nuevo", "sin_cambios", "modificado", "reparseado",
@@ -393,8 +412,8 @@ class TestCuarentena:
     def test_otra_version_del_parser_sobre_el_mismo_anuncio_deja_su_propia_anotacion(
         self, conn, monkeypatch
     ):
-        """Que la versión 3 también lo rechace es un hecho distinto de que lo
-        rechazara la 2, y es justo lo que este libro conserva."""
+        """Que otra versión del parser también lo rechace es un hecho distinto
+        de que lo rechazara la anterior, y es justo lo que este libro conserva."""
         fetched_at = _anclar(conn)
         _cuarentenar(conn, fetched_at)
 

@@ -157,8 +157,11 @@ still editable in place. PROGRESS.md §33.
 
 **`0026_procedimiento.sql` (S6b) was written 2026-09-25 and is unapplied on 5433.** The first
 writing command there applies and freezes it (the intended one is `proyeccion_boe
-2025-01-15`, which then re-versions the 7 current contracts as `reparseados`). Until then
-`metricas` exits 2 there, naming `v_metrica_procedimiento`. `PROGRESS.md` §36.
+2025-01-15`, which is expected to re-version the 7 current contracts as `reparseados`).
+Until then `metricas` exits 2 there, naming `v_metrica_procedimiento`. Rows written before
+`anuncios_l1/4` keep the four new columns `NULL` until their day is re-projected, so that
+run must follow the apply: until it does, `lote sin procedimiento` would read 7/7 there and
+the metric's `NULL` row would hold all €2,491,588.51. `PROGRESS.md` §36.
 
 > *Until P7 the paragraph above read "`0017` and `0018` are both written and unapplied
 > there, and the next writing command applies and freezes the two together".*

@@ -1,9 +1,9 @@
 """Tests de esquema de las ocho vistas de métrica
-(`migraciones/0019_metricas.sql`, criterio P7-C4 del diseño
-`2026-09-23-unidad-p7-metricas-design.md` §2.1 punto 1).
+(`migraciones/0019_metricas.sql` y `0026_procedimiento.sql`, criterio
+P7-C4 del diseño `2026-09-23-unidad-p7-metricas-design.md` §2.1 punto 1).
 
 La enumeración sale de `information_schema.views` con el prefijo
-`v_metrica_`, NO de una lista escrita aquí: una octava vista que se olvide
+`v_metrica_`, NO de una lista escrita aquí: una novena vista que se olvide
 de `libro` tiene que poner esto rojo sin que nadie la añada a ninguna
 lista. La lista `COLUMNAS` fija además el conjunto cerrado y su orden, y
 la comparación de nombres la hace saltar si aparece una vista que no está.

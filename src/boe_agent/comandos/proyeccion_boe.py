@@ -202,7 +202,9 @@ class Resultado(NamedTuple):
 
     `resueltas` no es un destino más: cuántas filas de `contrato_cuarentena`
     **pendientes al empezar esta pasada** han quedado cerradas porque esta misma
-    pasada escribió sus contratos.
+    pasada escribió sus contratos. Cuenta filas y no anuncios, al revés que
+    `cuarentena_pendiente`: un anuncio con dos filas pendientes (dos versiones
+    del parser que no lo entendieron) sale como dos resueltas.
 
     `reabiertas` es su inverso y **es un subconjunto de `cuarentenados`**, no un
     destino aparte: de los anuncios que hoy van a cuarentena, cuántos ya se

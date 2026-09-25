@@ -309,7 +309,7 @@ class TestLasColumnasDelProcedimiento:
         _fila(conn, **{columna: None})
 
     def test_un_codigo_que_nadie_ha_visto_entra(self, conn):
-        # Un día, tres códigos: cerrar el conjunto en un fichero que se
+        # Un día, dos códigos y el vacío: cerrar el conjunto en un fichero que se
         # congela sería la apuesta que `0013` (c) ya rechazó.
         _fila(
             conn,
