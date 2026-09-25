@@ -3517,6 +3517,18 @@ coverage figure but `v_cobertura`'s — is met structurally, not by convention.
 9. **The row cap**: January 2025 would print ~27,000 dependency and ~28,000 pair lines; the
    cap is 20 with the true count in the header and `… y N-20 filas más`, as `buscar` does.
 
+- **2026-09-25, crash fixed**: `metricas` crashed with `TypeError` on 5433 —
+  `v_metrica_concentracion_organo.euros_top1` is `max(euros) FILTER (WHERE NOT sin_clave)`,
+  `NULL` when a body's only awardees are all masked (measured: `S2830149G`, one contract,
+  `euros_sin_clave = euros = 76047.78`, `adjudicatarios = 0`, pre-existing since the contract
+  was first projected). `metricas._cuota` passed that `None` numerator straight into
+  `Cuota.porcentaje`, which does `float(numerador)` without expecting `None`. Fixed in
+  `_cuota`, not `Cuota`: a `None` numerator now prints `-/<denominador> = sin clave` instead
+  of raising, for any `PARES` entry that can hit it, not special-cased to this view. No other
+  `PARES` entry's numerator can go `NULL` while its denominator doesn't (checked each view in
+  `0019_metricas.sql`: `euros_top3` and `euros_convocante_principal` are `MAX`/`SUM` without a
+  `FILTER` that can exclude every row of a non-empty group).
+
 - Test suite after P7, offline, 2026-09-23: **2,549 passed, 11 deselected, 1 xfailed** in 7:05.
 
 ### What is left

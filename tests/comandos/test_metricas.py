@@ -272,6 +272,30 @@ class TestElInforme:
         ) in _companeras(bloque, "contratos")
 
 
+class TestCuotaSinNumerador:
+    """P7 (medido 2026-09-25, base de desarrollo): `v_metrica_concentracion_organo`
+    da `euros_top1` NULL cuando el único adjudicatario de un órgano llega
+    enmascarado -- `max(euros) FILTER (WHERE NOT sin_clave)` sin ninguna
+    fila que pase el filtro (S2830149G: un contrato, `euros_sin_clave =
+    euros = 76047.78`, `adjudicatarios = 0`). `Cuota.porcentaje` hace
+    `float(numerador)` sin comprobar `None` antes: con un numerador `None`
+    y denominador no vacío lanzaba `TypeError`, no "sin denominador". No
+    toca la base: `_cuota` y `_fila` son funciones puras, sin fixture `conn`."""
+
+    def test_cuota_con_numerador_none_no_lanza(self):
+        assert metricas._cuota(None, Decimal("76047.78")) == "-/76047.78 = sin clave"
+
+    def test_la_fila_del_organo_enmascarado_no_lanza(self):
+        fila = (
+            "contratos", "S2830149G", 1, 0, Decimal("76047.78"),
+            Decimal("76047.78"), None, None,
+        )
+        assert metricas._fila("v_metrica_concentracion_organo", fila) == (
+            "   S2830149G · 1 · 0 · 76047.78 · 76047.78 ·"
+            " top1 = -/76047.78 = sin clave · -"
+        )
+
+
 class TestElTope:
     """Como mucho `MAXIMO_FILAS_ESPERADO` filas por vista, con la cuenta
     verdadera en la cabecera: veinte filas impresas no se leen como veinte."""

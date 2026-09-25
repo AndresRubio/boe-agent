@@ -315,6 +315,23 @@ class TestConcentracionPorOrgano:
             Decimal("300"), Decimal("6250.00"),
         )
 
+    def test_el_organo_solo_con_enmascarados_no_tiene_top1(self, conn):
+        # P7 (medido 2026-09-25, base de desarrollo: S2830149G). Con el
+        # único adjudicatario enmascarado, `adjudicatarios` sale en 0 y
+        # `euros_top1` en NULL -- `max(euros) FILTER (WHERE NOT sin_clave)`
+        # sin ninguna fila que pase el filtro. `comandos/metricas.py` tiene
+        # que imprimir ese NULL sin lanzar (tests/comandos/test_metricas.py,
+        # TestCuotaSinNumerador).
+        _sembrar_contratos(
+            conn,
+            [{"nif_adjudicatario": "****0891*", "importe_adjudicacion": Decimal("76047.78")}],
+        )
+        fila = _fila_unica(conn, "SELECT * FROM v_metrica_concentracion_organo")
+        assert fila == (
+            "contratos", "Q2826000H", 1, 0, Decimal("76047.78"), Decimal("76047.78"),
+            None, None,
+        )
+
     def test_un_nif_en_minusculas_es_el_mismo_adjudicatario(self, conn):
         # P7b-C1. El parser del BOE no pasa el NIF a mayúsculas (DF1-4):
         # `b96863766` es `B96863766`. Mutación: quitar `upper()` en `0025`

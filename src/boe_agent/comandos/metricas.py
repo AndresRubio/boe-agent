@@ -172,6 +172,23 @@ def _consulta(vista: str) -> str:
 
 
 def _cuota(numerador, denominador) -> str:
+    """`n/d = %`, o `-/d = sin clave` cuando no hay numerador que ofrecer.
+
+    Por qué: `Cuota.porcentaje` hace `float(numerador)` sin comprobar `None`
+    -- una cuota nunca fabrica sola un numerador, así que no lo esperaba.
+    Aquí sí puede llegar `None`: `v_metrica_concentracion_organo.euros_top1`
+    es `max(euros) FILTER (WHERE NOT sin_clave)`, y cuando el único
+    adjudicatario de un órgano llega con el NIF enmascarado ningún euro pasa
+    el filtro (medido en la base de desarrollo, 2026-09-25: S2830149G, un
+    contrato, `euros_sin_clave = euros = 76047.78`). Ese `None` no es "0 €",
+    es "no hay ningún adjudicatario con clave de quien tomar un top1" -- el
+    mismo hueco que `Cuota.porcentaje` ya distingue de un 0 % cuando falta el
+    denominador, aquí del lado del numerador. El camino es general a
+    cualquier entrada de `PARES`, no sólo a esta vista: cualquier numerador
+    que llegue `None` (de un `MAX`/`SUM` sobre un `FILTER` sin filas) sale
+    igual, sin tocar `Cuota`."""
+    if numerador is None:
+        return f"-/{denominador} = sin clave"
     cuota = Cuota(numerador, denominador, "")
     porcentaje = "sin denominador" if cuota.porcentaje is None else f"{cuota.porcentaje:.3f}%"
     return f"{numerador}/{denominador} = {porcentaje}"
