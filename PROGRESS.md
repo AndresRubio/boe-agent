@@ -2287,6 +2287,10 @@ Held-out, `regex-v1`, class agreement **159/174**:
    the sheet over-represents the rare classes and its agreement is not a population rate.
    The owner's answers are kept in a private page's store, not in the repository, until
    they are compared.
+   *Later the same day the owner declined to fill it in ("clasify as you preffer I do not
+   have strong opinion about that"). Claude does not fill it in: a third reading by a model
+   would not be a human check. **The labels stay checked by no person**, and anything
+   derived from them says so. The draw stays committed, so the check can be done later.*
 6. `main` is pushed (`a5f0995`).
 
 Decisions 1 and 2 approve P5b. It takes the next free migration after S6b's (`0027`).
