@@ -267,6 +267,12 @@ MATRIZ_PRUEBA = {
 }
 
 
+def test_solo_regex_v1_reclama_la_matriz_de_prueba():
+    # DP5-5/DP5-9: ninguna otra versión puede reclamar la medida de prueba de
+    # regex-v1; una versión nueva mide sobre otro conjunto (otros meses).
+    assert set(MATRIZ_PRUEBA) == {"regex-v1"}
+
+
 def test_la_matriz_de_prueba_de_la_version_vigente_esta_fijada():
     fijada = MATRIZ_PRUEBA.get(VERSION)
     if fijada is None:
