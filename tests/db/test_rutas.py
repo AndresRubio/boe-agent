@@ -3,9 +3,11 @@
 
 Una fila por convocatoria con concesiones vigentes y versión, igual a
 `clasificar(título)`; una segunda pasada no escribe (ni `xmin` ni
-`clasificado_en` se mueven); un título cambiado reescribe sólo su fila; la
-fila de una convocatoria que se quedó sin concesiones vigentes se queda; dos
-versiones de una convocatoria conviven; la tabla rechaza una quinta clase.
+`clasificado_en` se mueven); un título cambiado que cambia de clasificación
+reescribe sólo su fila; con varios títulos vigentes gana el `valid_from` más
+reciente y, en empate, el `version_id` mayor; la fila de una convocatoria que
+se quedó sin concesiones vigentes se queda; dos versiones de una convocatoria
+conviven; la tabla rechaza una quinta clase.
 
 Sembrado con `_sembrar_concesiones` de `tests/db/test_vistas.py`: cada
 llamada tiene que llevar las mismas claves en todas sus filas (las columnas
@@ -149,6 +151,23 @@ class TestVariosTitulosVigentes:
         sembrada.commit()
         resultado = clasificar_rutas(sembrada)
         assert (5, VERSION, "concesion_directa", "R5", METODO) in _filas(sembrada)
+        assert resultado.con_varios_titulos == Cuota(1, 4, POBLACION)
+
+    def test_con_el_mismo_valid_from_gana_el_version_id_mayor(self, sembrada):
+        # Dos llamadas, en este orden: `version_id` es identity, así que el
+        # de GRUPOS es mayor. ICO va primero a propósito: sin el desempate
+        # por `version_id DESC`, el orden de dos filas empatadas lo decide el
+        # plan, y en la práctica sale el de inserción -- el de ICO.
+        _sembrar_concesiones(sembrada, [_g(30, 6, ICO, valid_from="2025-01-30 00:00:00+00")])
+        _sembrar_concesiones(sembrada, [_g(31, 6, GRUPOS, valid_from="2025-01-30 00:00:00+00")])
+        sembrada.commit()
+        version_id = dict(_todo(
+            sembrada,
+            "SELECT convocatoria, version_id FROM concesion WHERE id_convocatoria = 6",
+        ))
+        assert version_id[ICO] < version_id[GRUPOS]
+        resultado = clasificar_rutas(sembrada)
+        assert (6, VERSION, "concesion_directa", "R5", METODO) in _filas(sembrada)
         assert resultado.con_varios_titulos == Cuota(1, 4, POBLACION)
 
 

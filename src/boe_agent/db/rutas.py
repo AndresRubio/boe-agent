@@ -46,8 +46,9 @@ CONSULTA_EXISTENTES = (
     "SELECT id_convocatoria, clase, regla, metodo FROM ruta_convocatoria WHERE version = %s"
 )
 
-#: Sólo recibe filas nuevas o cambiadas: el `DO UPDATE` es el título que
-#: cambió en la fuente, no una reescritura de todo.
+#: Sólo recibe filas nuevas o cambiadas: el `DO UPDATE` es una fila cuya
+#: clasificación `(clase, regla, metodo)` cambió, no una reescritura de todo;
+#: un título que cambia y se clasifica igual no llega aquí.
 ESCRITURA = (
     "INSERT INTO ruta_convocatoria (id_convocatoria, version, clase, regla, metodo)"
     " VALUES (%s, %s, %s, %s, %s)"
@@ -82,6 +83,11 @@ def clasificar_rutas(
     """Clasifica el título de cada convocatoria con concesiones vigentes y
     escribe en `ruta_convocatoria` las filas de `version` nuevas o cambiadas.
     Transacción: del llamante, que confirma. No sale a la red.
+
+    Una fila existente se reescribe cuando cambia la clasificación de su
+    título vigente, `(clase, regla, metodo)`, y no cuando cambia el título:
+    un título nuevo que se clasifica igual no la toca. Por eso
+    `clasificado_en` dice cuándo cambió la clasificación por última vez.
 
     `clasificar`, `version` y `metodo` se inyectan sólo en los tests (dos
     versiones que conviven); el punto de entrada usa los de `regex-v1`.

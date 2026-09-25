@@ -1,16 +1,17 @@
-"""Tests de esquema de las ocho vistas de métrica
-(`migraciones/0019_metricas.sql` y `0026_procedimiento.sql`, criterio
+"""Tests de esquema de las nueve vistas de métrica
+(`migraciones/0019_metricas.sql`, `0026_procedimiento.sql` y
+`0027_ruta_convocatoria.sql`, criterio
 P7-C4 del diseño `2026-09-23-unidad-p7-metricas-design.md` §2.1 punto 1).
 
 La enumeración sale de `information_schema.views` con el prefijo
-`v_metrica_`, NO de una lista escrita aquí: una novena vista que se olvide
+`v_metrica_`, NO de una lista escrita aquí: una décima vista que se olvide
 de `libro` tiene que poner esto rojo sin que nadie la añada a ninguna
 lista. La lista `COLUMNAS` fija además el conjunto cerrado y su orden, y
 la comparación de nombres la hace saltar si aparece una vista que no está.
 
 Para que "cada `libro` servido tiene compañeras" no pase en vacío, la
-fixture siembra una fila en cada libro de modo que las ocho vistas
-devuelvan al menos una fila -- y un test lo comprueba.
+fixture siembra una fila en cada libro y clasifica su ruta, de modo que las
+nueve vistas devuelvan al menos una fila -- y un test lo comprueba.
 """
 
 from decimal import Decimal
@@ -21,6 +22,7 @@ import pytest
 from boe_agent.db.convocantes import proyectar_convocantes
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import proyectar_organos
+from boe_agent.db.rutas import clasificar_rutas
 from tests.db.test_vistas import (
     _sembrar_concesiones,
     _sembrar_contratos,
@@ -60,6 +62,14 @@ COLUMNAS = {
         "libro", "procedimiento_codigo", "procedimientos_raw", "anuncios", "lotes",
         "euros", "euros_sin_clave",
     ],
+    "v_metrica_ruta": [
+        "libro", "version", "nivel1", "convocatorias", "euros",
+        "convocatorias_concesion_directa", "euros_concesion_directa",
+        "convocatorias_r5", "euros_r5", "convocatorias_r6", "euros_r6",
+        "convocatorias_concurrencia_competitiva", "euros_concurrencia_competitiva",
+        "convocatorias_convenio", "euros_convenio",
+        "convocatorias_sin_determinar", "euros_sin_determinar",
+    ],
 }
 
 #: Formas de nombrar un porcentaje que ninguna columna puede llevar.
@@ -74,12 +84,15 @@ def conn(conexion_bd):
 
 @pytest.fixture
 def sembrada(conn):
-    """Un NIF en los dos libros: basta para que las ocho vistas sirvan."""
+    """Un NIF en los dos libros: basta para que las nueve vistas sirvan.
+    `clasificar_rutas` da ruta al título por defecto de la siembra
+    (`CONVOCATORIA`, R7), para que `v_metrica_ruta` sirva una fila."""
     _sembrar_entidad(conn, "A08435356", "EMPRESA EN LOS DOS LIBROS", "empresa")
     _sembrar_concesiones(conn, [{"nif_beneficiario": "A08435356"}])
     _sembrar_contratos(conn, [{"nif_adjudicatario": "A08435356"}])
     proyectar_convocantes(conn)
     proyectar_organos(conn)
+    clasificar_rutas(conn)
     conn.commit()
     return conn
 

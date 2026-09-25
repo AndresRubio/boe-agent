@@ -122,8 +122,22 @@ class TestVCoberturaSoloAnadeUnaFila:
         assert cuerpo.count(PENDIENTES_0026) == 2, "numerador y denominador"
         assert PENDIENTES_0023 not in cuerpo
 
-    def test_0026_es_la_ultima_que_la_define(self):
-        assert ultima_que_define_vista("v_cobertura") == MIGRACION
+    def test_0026_la_define_y_las_posteriores_solo_la_extienden(self):
+        # Fue la última en definirla hasta `0027` (P5b, 2026-09-25). Como
+        # con `0022` y `0023`, lo que se ata ya no es que sea la última sino
+        # que la define; y además, que toda migración posterior que la
+        # re-crea empieza por su cuerpo, es decir, sólo la extiende.
+        cuerpo = cuerpo_de_vista(_crudo(MIGRACION), "v_cobertura").rstrip()
+        assert cuerpo
+        marca = re.compile(r"CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+v_cobertura\b", re.IGNORECASE)
+        posteriores = [
+            p for p in sorted((RAIZ / "migraciones").glob("*.sql"))
+            if p.name > MIGRACION.name and marca.search(sin_comentarios(_crudo(p)))
+        ]
+        for posterior in posteriores:
+            assert cuerpo_de_vista(_crudo(posterior), "v_cobertura").startswith(cuerpo), (
+                f"`{posterior.name}` re-crea `v_cobertura` sin empezar por el cuerpo de `0026`"
+            )
 
     def test_el_cuerpo_de_0023_es_el_principio_del_de_0026(self):
         assert self._nueva().startswith(self._anterior()), (

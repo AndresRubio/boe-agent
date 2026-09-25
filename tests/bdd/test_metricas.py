@@ -250,12 +250,12 @@ def _entonces_sin_cobertura(contexto):
             assert predicado not in definicion, (vista, predicado)
 
 
-@then("there are eight such views")
-def _entonces_ocho(contexto):
+@then("there are nine such views")
+def _entonces_nueve(contexto):
     (cuenta,) = _todo(
         contexto["conn"],
         "SELECT count(*) FROM pg_views WHERE schemaname = current_schema()"
         " AND viewname LIKE %s",
         (PATRON_METRICA,),
     )[0]
-    assert cuenta == 8 == len(contexto["definiciones"])
+    assert cuenta == 9 == len(contexto["definiciones"])
