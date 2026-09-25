@@ -120,6 +120,8 @@ Spec: [03](03-clasificacion.md)
 
 *Built 2026-09-25 (`PROGRESS.md` §35; supersedes the note above that P5 "waits for more data": the owner chose to continue with a January held-out set, DP5-1). **Done when — met:** the error rate is measured. Held-out, `regex-v1`: 159/174; `concesion_directa` precision 29/29, recall 29/43, and the recall **differs across strata** (ESTADO 3/9, AUTONOMICA 2/3, LOCAL 24/31). The 34.5 %/7.8 % figures stay unpublishable regardless: they come from an unscored regex (`03-clasificacion.md` step 1), so there is nothing here that certifies them. Whether the stratum difference measured here is "material", and whether P6 is needed, is the owner's call. The real test on other months comes later (DP5-9).*
 
+*Decided by the owner 2026-09-25 (`PROGRESS.md` §35): **`regex-v1` is adequate to build on.** Its direct count is served as a floor, with the measured error beside it, in a bracket of the four routes and never as a single share. That is unit P5b ([proposal](../2026-09-25-unidad-p5b-ruta-en-horquilla-propuesta.md)), which completes step 4 of [03](03-clasificacion.md). P6 waits until there is more than one month of data.*
+
 ### P6. Ollama classifier — only if P5 is inadequate
 Evaluated on the same labels. Skipped entirely if the regex suffices.
 Spec: [03](03-clasificacion.md)

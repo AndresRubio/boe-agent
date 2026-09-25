@@ -39,6 +39,8 @@ P5 (the award-route classifier) waits on P4's labels: the file ships with 0 of 2
 
 > *2026-09-25: P5 is built and scored once (`PROGRESS.md` §35): held-out 159/174, direct-award recall 29/43 and uneven (ESTADO 3/9, LOCAL 24/31). Nothing on the award route is publishable; adequacy and P6 are the owner's call.*
 
+> *2026-09-25, the owner's decisions (`PROGRESS.md` §35): `regex-v1` is adequate to build on; P6 waits for more months. The award route will be served as a bracket of four routes, never one share (P5b, migration `0027`). S6b (the award procedure on `contrato`, migration `0026`) is built now, before the BOE backfill. The labelling guide's R2 list stays as it is for January, and a 30-row sheet with hidden labels is prepared for the owner's check.*
+
 > *The unit-8 row read "`anuncio`/`lote`" from 2026-09-17 to 2026-09-22. **Neither table
 > has ever existed**: unit 8 built `contrato` and `contrato_cuarentena`, decision 16 having
 > collapsed the pair into one row per award. The error was not cosmetic — the buyer columns

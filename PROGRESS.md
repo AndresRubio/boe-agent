@@ -2264,6 +2264,26 @@ Held-out, `regex-v1`, class agreement **159/174**:
   3. Should the guide's R2 list grow to "ayudas directas" and "nominales"? That changes the
      labels, not the regex.
 
+### The owner's decisions (2026-09-25, after the evaluation below)
+
+1. **`regex-v1` is adequate to build on.** P6 waits until there is more than one month of
+   data. The regex's direct count is served as a **floor**, with the measured error printed
+   beside it (P5b).
+2. **The headline is the bracket:** direct stated in the title (R5 as its own sub-row),
+   convenio, competitive and `sin_determinar`, side by side. There is never a single
+   "direct-award share" (P5b).
+3. **The guide's R2 list does not change now.** The January labels stay as they are, so the
+   one scoring run stays honest. "ayudas directas" and "nominales" are recorded in the guide
+   as candidates for the next labelled set, which will come from another month.
+4. **S6b is built now, as one unit:** the parser, migration `0026`, the `reparseado` outcome
+   and the metric, before the BOE backfill. Applying `0026` on 5433 stays the owner's call.
+5. **The 30-row human check:** Claude prepares a sheet of 30 rows across the four classes and
+   the three main strata, with the labels hidden. The owner fills it in when they choose, and
+   the agreement is measured afterwards.
+6. `main` is pushed (`a5f0995`).
+
+Decisions 1 and 2 approve P5b. It takes the next free migration after S6b's (`0027`).
+
 ### Independent evaluation of the decisions (2026-09-25)
 
 The owner asked for the decisions to be evaluated by subagents. An Opus evaluator, working

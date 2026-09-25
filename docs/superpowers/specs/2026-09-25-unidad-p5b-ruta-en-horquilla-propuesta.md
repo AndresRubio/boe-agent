@@ -1,4 +1,6 @@
-# Unit P5b — "The award route, stored and served as a bracket". PROPOSAL, 2026-09-25, not approved
+# Unit P5b — "The award route, stored and served as a bracket". PROPOSAL, 2026-09-25, approved by the owner the same day
+
+> **Approved 2026-09-25** (`PROGRESS.md` §35): the owner judged `regex-v1` adequate to build on (§5.1) and chose the bracket as the headline (§5.2). §5.4 is settled: the guide's R2 list stays as it is for January. §5.3 (storage) is settled in the design. The migration number is `0027`, after S6b's `0026`.
 
 > **Status: proposal only.** Drafted while the owner was away (2026-09-25), under the standing
 > instruction to keep working "with the implementation and more specs definitions". It has
