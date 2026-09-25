@@ -1,4 +1,17 @@
-# Unit S6b — "The award procedure on `contrato`". PROPOSAL, 2026-09-25, not approved
+# Unit S6b — "The award procedure on `contrato`". PROPOSAL, 2026-09-25, approved by the owner the same day
+
+> **Approved 2026-09-25** (`PROGRESS.md` §35, decision 4): "Now, whole unit". §6 is settled:
+> 1. **Now**, before the BOE backfill, as **one unit**: the parser, migration `0026`, the
+>    `reparseado` outcome (§7) and the metric view (§6.3).
+> 2. **The contract type goes in with the procedure**, as §2 recommends (one more pair of
+>    columns, read from the same `<analisis>` block).
+> 3. See 1.
+> 4. **Raw values are stored, with no mapping and no CHECK on the code**, until more days show
+>    the vocabulary (§6.4, §7 "Thin evidence").
+>
+> The grain and naming rules of §7 bind the build: the metric's denominators are `lotes` and
+> `anuncios`, never "contratos", and it groups by `procedimiento_codigo`. Applying `0026` on
+> 5433 stays the owner's call.
 
 > **Status: proposal only.** Drafted while the owner was away (2026-09-25), under their
 > standing instruction to keep working "with the implementation and more specs definitions".
