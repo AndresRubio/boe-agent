@@ -2,9 +2,10 @@
 
 Criterio P7-C5 del diseño
 (`docs/superpowers/specs/2026-09-23-unidad-p7-metricas-design.md` §2.1, §3).
-`TestElInforme` fija la forma: ocho cabeceras en orden, un bloque de
+`TestElInforme` fija la forma: nueve cabeceras en orden, un bloque de
 compañeras tras CADA métrica, las cuotas como pares, el aviso entre la
-cabecera de la composición y sus filas, y las tres ausencias nombradas.
+cabecera de la composición y sus filas, y las dos ausencias nombradas;
+y la horquilla de la ruta con su error medido antes de sus compañeras.
 `TestSoloLee` fija la disciplina de sólo lectura.
 
 La población es la de `tests/db/test_metricas.py` (un convocante con
@@ -26,6 +27,7 @@ from boe_agent.db.convocantes import proyectar_convocantes
 from boe_agent.db.entidades import Cuota
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import proyectar_organos
+from boe_agent.db.rutas import clasificar_rutas
 from tests.apoyo.escaner_red import nombres_de_red_importados
 from tests.db.test_metricas import _g
 from tests.db.test_vistas import _sembrar_concesiones, _sembrar_contratos, _sembrar_entidad
@@ -42,6 +44,7 @@ ESPERADO = (
     ("v_metrica_concentracion_organo", ("contratos",)),
     ("v_metrica_solapamiento", ("contratos",)),
     ("v_metrica_procedimiento", ("contratos",)),
+    ("v_metrica_ruta", ("concesiones",)),
 )
 
 
@@ -120,6 +123,7 @@ def sembrada(conn):
     _sembrar_entidad(conn, "A08435356", "EMPRESA DE PRUEBA", "empresa")
     proyectar_convocantes(conn)
     proyectar_organos(conn)
+    clasificar_rutas(conn)
     conn.commit()
     return conn
 
@@ -192,18 +196,40 @@ class TestElInforme:
         )
         assert primera_fila > cabecera + len(aviso)
 
-    def test_las_tres_ausencias_nombradas(self, sembrada, capsys):
-        # S6b quitó "mezcla de procedimientos": ahora es una vista.
+    def test_las_ausencias_nombradas_y_la_ruta_ya_no(self, sembrada, capsys):
+        # S6b quitó "mezcla de procedimientos" (ahora es una vista); P5b quita
+        # "ruta de concesión" (ahora es `v_metrica_ruta`).
         lineas = _ejecutar(capsys)
         ausencias = [l for l in lineas if l.startswith("no computable: ")]
         assert [a.split(" — ")[0] for a in ausencias] == [
             "no computable: finalidad",
             "no computable: lotes desiertos",
-            "no computable: ruta de concesión",
         ]
         assert all(len(a.split(" — ")[1]) > 10 for a in ausencias)
-        assert "P4/P5" in ausencias[2]
+        assert not any("ruta de concesión" in a for a in ausencias)
         assert not any("procedimiento" in l for l in ausencias)
+
+    def test_la_horquilla_con_su_error_y_despues_sus_companeras(self, sembrada, capsys):
+        bloques = _bloques(_ejecutar(capsys))
+        bloque = next(b for b in bloques if b[0].startswith("## v_metrica_ruta "))
+        (euros,) = _uno(sembrada, "SELECT euros FROM v_metrica_ruta")
+        assert bloque[0] == "## v_metrica_ruta [concesiones] (1 filas)"
+        assert f"   ESTADO: 1 convocatorias · {euros} €" in bloque
+        assert f"      concurrencia_competitiva: 1/1 convocatorias · {euros}/{euros} €" in bloque
+        assert bloque[1].startswith(
+            "   ruta de concesión según el título (regex-v1), por nivel1, sobre las convocatorias"
+            " con ruta clasificada (las que no la tienen, en las compañeras): "
+        )
+        error = next(i for i, l in enumerate(bloque) if l.startswith("   error medido de regex-v1"))
+        assert error < bloque.index("compañeras [concesiones]:")
+        # Quién etiquetó, leído por `_main` de las filas de prueba empaquetadas.
+        assert "etiquetadas por claude-opus-5-5, un modelo, sin revisar por una persona;" in (
+            bloque[error]
+        )
+        assert (
+            "   convocatoria sin ruta clasificada: 0/1 = 0.000%"
+            "  [convocatorias con concesiones vigentes]"
+        ) in _companeras(bloque, "concesiones")
 
     def test_una_base_vacia_imprime_cabeceras_sin_filas_y_companeras(self, conn, capsys):
         bloques = _bloques(_ejecutar(capsys))
@@ -296,6 +322,24 @@ class TestSoloLee:
         assert info.value.code == 2
         assert "v_metrica_concentracion_convocante" in capsys.readouterr().err
         assert _uno(conexion_bd, "SELECT to_regclass('v_metrica_composicion') IS NULL")[0]
+
+    def test_sobre_una_base_sin_0027_sale_con_2_y_nombra_la_ruta(
+        self, conexion_bd, monkeypatch, tmp_path, capsys
+    ):
+        sin_0027 = tmp_path / "migraciones"
+        sin_0027.mkdir()
+        for fichero in Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"):
+            if not fichero.name.startswith("0027"):
+                shutil.copy(fichero, sin_0027 / fichero.name)
+        aplicar(conexion_bd, sin_0027)
+        conexion_bd.commit()
+        monkeypatch.setattr(metricas, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd))
+
+        with pytest.raises(SystemExit) as info:
+            metricas._main()
+
+        assert info.value.code == 2
+        assert "v_metrica_ruta" in capsys.readouterr().err
 
     def test_no_aplica_migraciones_y_sale_con_cero(self, conn, monkeypatch, capsys):
         def _rota(*args, **kwargs):

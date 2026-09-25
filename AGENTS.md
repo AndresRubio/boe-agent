@@ -10,7 +10,7 @@ unauthenticated JSON REST) and **contratos** from BOE section 5A (XML per
 announcement). Current state: phase 1, ingestion units 2-5 and the BOE units
 7-9 are built; unit 6 (the 2025 backfill) is in progress and **no year has
 been backfilled**; the dev database on 5433 holds `0001`-`0015`, frozen on
-2026-09-22 by the first real run (one BOE day, 2025-01-15); `0016` (P1, `tipo_entidad`) was applied and frozen there on 2026-09-23; `0017` (P2), `0018` (P3), `0019` (P7) and `0020` (the buyerless-contract companion) were applied and frozen there on 2026-09-23, and `0021` (O1, the work queue) the same day, and `0022` (the withdrawn-record companions, D6-3), and `0023` (S8b, `descartes de L0` counts each page once), `0024` (P3b, `buscar_adjudicatarios`) and `0025` (P7b, awardee NIF in two metric views) were applied and frozen there on 2026-09-24 at the owner's request, so **0001–0025 are frozen**; `0026` (S6b, the award procedure on `contrato` and `v_metrica_procedimiento`) is written and unapplied there, and `0027` is reserved for P5b; P4's labelled set shipped with 0 of 200 labels and was labelled 200/200 on 2026-09-24 by Claude at the owner's delegation (a written guide, a blind second reading agreeing 199/200; not a person's labels, `PROGRESS.md` §34). What exists and what the backfill costs:
+2026-09-22 by the first real run (one BOE day, 2025-01-15); `0016` (P1, `tipo_entidad`) was applied and frozen there on 2026-09-23; `0017` (P2), `0018` (P3), `0019` (P7) and `0020` (the buyerless-contract companion) were applied and frozen there on 2026-09-23, and `0021` (O1, the work queue) the same day, and `0022` (the withdrawn-record companions, D6-3), and `0023` (S8b, `descartes de L0` counts each page once), `0024` (P3b, `buscar_adjudicatarios`) and `0025` (P7b, awardee NIF in two metric views) were applied and frozen there on 2026-09-24 at the owner's request, so **0001–0025 are frozen**; `0026` (S6b, the award procedure on `contrato` and `v_metrica_procedimiento`) is written and unapplied there, and so is `0027` (P5b, `ruta_convocatoria` and the award-route bracket `v_metrica_ruta`); the next migration is `0028`; P4's labelled set shipped with 0 of 200 labels and was labelled 200/200 on 2026-09-24 by Claude at the owner's delegation (a written guide, a blind second reading agreeing 199/200; not a person's labels, `PROGRESS.md` §34). What exists and what the backfill costs:
 [`estado-actual.md`](docs/superpowers/specs/estado-actual.md).
 
 ## Commands
@@ -45,6 +45,7 @@ uv run python -m boe_agent.comandos.cola procesar bdns --maximo 31             #
 uv run python -m boe_agent.comandos.cola estado bdns 2025-01-01 2025-01-31      # the queue's state over a range, read-only
 uv run python -m boe_agent.comandos.cola reabrir bdns 2025-01-03 2025-01-03     # a person reopens a dead_letter day
 uv run python -m boe_agent.comandos.evaluar_ruta   # P5: the award-route regex scored, held-out first (no database)
+uv run python -m boe_agent.comandos.rutas          # P5b: classify every convocatoria's title into ruta_convocatoria (writes; no request)
 ```
 
 Every command applies pending migrations first, **except `--completitud`,
@@ -82,7 +83,7 @@ in is the first thing that says what it may import:
   a module BELOW `comandos/` importing it; a command importing a sibling
   command's pure helper is allowed and named at each import site.)*
 
-**Eighteen entry points**, checkable: `grep -rn 'if __name__ == "__main__"' src/` must
+**Nineteen entry points**, checkable: `grep -rn 'if __name__ == "__main__"' src/` must
 return exactly `comandos.taxonomias` (1), `comandos.ingesta_de_un_dia` (2),
 `comandos.barrido` (3), `comandos.proyeccion` (4), `comandos.entidades` (5),
 `comandos.conciliacion` (6), `comandos.recogida_boe` (7),
@@ -90,7 +91,7 @@ return exactly `comandos.taxonomias` (1), `comandos.ingesta_de_un_dia` (2),
 `comandos.convocantes` (10), `comandos.organos` (11),
 `comandos.cobertura` (12), `comandos.retrasos` (13),
 `comandos.buscar` (14), `comandos.metricas` (15),
-`comandos.cola` (16), `comandos.ficha` (17), `comandos.evaluar_ruta` (18). Full reasoning and the migration contract:
+`comandos.cola` (16), `comandos.ficha` (17), `comandos.evaluar_ruta` (18), `comandos.rutas` (19). Full reasoning and the migration contract:
 [`arquitectura.md`](docs/superpowers/specs/arquitectura.md).
 
 ## The thing that shapes everything

@@ -122,6 +122,8 @@ Spec: [03](03-clasificacion.md)
 
 *Decided by the owner 2026-09-25 (`PROGRESS.md` §35): **`regex-v1` is adequate to build on.** Its direct count is served as a floor, with the measured error beside it, in a bracket of the four routes and never as a single share. That is unit P5b ([proposal](../2026-09-25-unidad-p5b-ruta-en-horquilla-propuesta.md)), which completes step 4 of [03](03-clasificacion.md). P6 waits until there is more than one month of data.*
 
+*Built 2026-09-25 as unit P5b (`PROGRESS.md` §37): step 4 of [03](03-clasificacion.md) is done — `ruta_convocatoria` stores the route per version, and `v_metrica_ruta` serves the bracket; `0027` unapplied on 5433.*
+
 ### P6. Ollama classifier — only if P5 is inadequate
 Evaluated on the same labels. Skipped entirely if the regex suffices.
 Spec: [03](03-clasificacion.md)

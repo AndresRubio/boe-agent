@@ -33,6 +33,7 @@ taxonomy dimension tables. Then units 2, 3, 4 and 5 of the ingestion order:
 | P7b | one awardee identity in the metric views | migration `0025`: `v_metrica_concentracion_organo` and `v_metrica_solapamiento` read `upper(nif_adjudicatario)` |
 | P5 | the award-route classifier, scored once | `dominio/clasificador_ruta.py` (`regex-v1`, `evaluar`), `datos/ruta_concesion_prueba.csv` (174 held-out), `comandos/evaluar_ruta.py` (read-only, eighteenth entry point, no database); no migration |
 | S6b | the award procedure and contract type | migration `0026`: four raw columns on `contrato`, `v_adjudicacion` carries them, `v_metrica_procedimiento`, the `v_cobertura` row `lote sin procedimiento`; `parseo/anuncios.py` at `anuncios_l1/4`; `proyeccion_boe` reports `reparseados` |
+| P5b | the award route, stored and served as a bracket | migration `0027`: `ruta_convocatoria`, `v_ruta_convocatoria`, `v_metrica_ruta`, two `v_cobertura` rows; `db/rutas.py`; `comandos/rutas.py` (nineteenth entry point, writes, no request); the bracket and its held-out error in `comandos/metricas.py` |
 
 P5 (the award-route classifier) waits on P4's labels: the file ships with 0 of 200, and they are the owner's.
 
@@ -41,6 +42,8 @@ P5 (the award-route classifier) waits on P4's labels: the file ships with 0 of 2
 > *2026-09-25: P5 is built and scored once (`PROGRESS.md` §35): held-out 159/174, direct-award recall 29/43 and uneven (ESTADO 3/9, LOCAL 24/31). Nothing on the award route is publishable; adequacy and P6 are the owner's call.*
 
 > *2026-09-25, the owner's decisions (`PROGRESS.md` §35): `regex-v1` is adequate to build on; P6 waits for more months. The award route will be served as a bracket of four routes, never one share (P5b, migration `0027`). S6b (the award procedure on `contrato`, migration `0026`) is built now, before the BOE backfill. The labelling guide's R2 list stays as it is for January, and a 30-row sheet with hidden labels is prepared for the owner's check.*
+
+> *2026-09-25: P5b is built (`PROGRESS.md` §37). `0027` is unapplied on 5433; running `rutas` there is the owner's call, and until `0026` and `0027` are both applied there, `metricas` exits 2 on 5433. The order there: first `proyeccion_boe 2025-01-15`, which applies `0026` and re-projects the day (S6b, §36); then `rutas`, which fills `ruta_convocatoria`. Every writing command applies every pending migration, so from a checkout with P5b the first of the two also applies `0027`.*
 
 > *The unit-8 row read "`anuncio`/`lote`" from 2026-09-17 to 2026-09-22. **Neither table
 > has ever existed**: unit 8 built `contrato` and `contrato_cuarentena`, decision 16 having

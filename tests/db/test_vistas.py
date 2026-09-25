@@ -1286,6 +1286,11 @@ class TestLasCompaneras:
             # `0021` (unidad O1, O1-C3): los días de BDNS que agotaron sus
             # intentos. La vigila `TestUnDiaMuertoSeCuentaYNoSeBorra`.
             "dias en dead_letter",
+            # `0027` (unidad P5b, DP5b-4): las convocatorias con concesiones
+            # vigentes sin ruta de la versión servida, y su dinero; lo que
+            # `v_metrica_ruta` deja fuera.
+            "convocatoria sin ruta clasificada",
+            "dinero de convocatoria sin ruta",
         }
 
     def test_contratos_trae_cuarentena(self, conn):
@@ -1340,6 +1345,11 @@ class TestLasCompaneras:
             # `0026` (S6b): la mezcla de procedimientos. Su libro es
             # `contratos`, y su NULO tiene compañera: 'lote sin procedimiento'.
             "v_metrica_procedimiento",
+            # `0027` (P5b): la ruta por convocatoria y su horquilla. Su libro
+            # es `concesiones`; lo que no tiene ruta lo cuentan
+            # `convocatoria sin ruta clasificada` y su dinero.
+            "v_ruta_convocatoria",
+            "v_metrica_ruta",
         }, (
             "una vista de servicio que no esté en este conjunto no está "
             "prohibida: le falta su libro en `v_cobertura`. C13 ata las dos "

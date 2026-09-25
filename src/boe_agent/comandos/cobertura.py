@@ -41,6 +41,11 @@ TABLAS_EXIGIDAS = (
     "entidad",  # desde `0016`: las tres filas de `tipo_entidad`
     "v_ventanas_barridas",  # desde `0017`: `ventanas del mes barridas`
     "cola_de_trabajo",  # desde `0021`: las dos filas `dias en dead_letter`
+    # `ruta_convocatoria` y `v_ruta_convocatoria` (`0027`) no están, aunque
+    # las dos compañeras de la ruta las leen. Por qué: exigirlas haría salir
+    # `cobertura` con 2 en 5433 hasta que el dueño aplique `0027`; y no hace
+    # falta, porque el cuerpo de `v_cobertura` que las lee lo crea `0027`
+    # junto con ellas, así que esa vista no puede existir sin la tabla.
 )
 
 CONSULTA = "SELECT * FROM v_cobertura ORDER BY libro, figura, ventana NULLS FIRST"

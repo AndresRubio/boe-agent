@@ -37,4 +37,4 @@ Feature: ninguna métrica sin sus compañeras
     Given the migrated base
     When the definition of every v_metrica view is read
     Then none contains a coverage predicate
-    And there are eight such views
+    And there are nine such views
