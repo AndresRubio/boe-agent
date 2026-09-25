@@ -13,6 +13,8 @@
 > `anuncios`, never "contratos", and it groups by `procedimiento_codigo`. Applying `0026` on
 > 5433 stays the owner's call.
 
+> **Built 2026-09-25** (`PROGRESS.md` §36; plan `docs/superpowers/plans/2026-09-25-unidad-s6b-procedimiento.md`).
+
 > **Status: proposal only.** Drafted while the owner was away (2026-09-25), under their
 > standing instruction to keep working "with the implementation and more specs definitions".
 > It has **not** been through a design session. The decisions in §6 are the owner's and are

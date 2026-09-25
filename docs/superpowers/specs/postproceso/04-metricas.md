@@ -115,6 +115,8 @@ in `comandos/metricas.py`.*
 per NIF in both ledgers with `euros_contratos` and `euros_concesiones` as two columns,
 **never summed**. January 2025 plus one BOE day: **0 of 7** awardee NIFs overlap.*
 
+*Note 2026-09-25 (S6b): procedure mix is built as `v_metrica_procedimiento` — one row per `procedimiento_codigo` including the NULL one, `anuncios` and `lotes` (never "contratos"), `euros` and `euros_sin_clave`, no share column; its companion is `v_cobertura`'s `lote sin procedimiento`. The mix shows which procedure was used, never why: lawful grounds for *negociado sin publicidad* exist, and no view renders a verdict. Deserted lots stay `no computable:`.*
+
 ## Data quality, published as first-class numbers
 
 Quarantine rate · unattributed share · `sin_clasificar` share · `sin_determinar` share · soft-flag rate (`ayuda_equivalente > importe`) · per-day discard counts · reconciliation delta against `grandesbeneficiarios`.

@@ -58,7 +58,7 @@ One `concesión` is one award. No lot concept.
 ## Contracts — BOE
 
 ```
-contrato                        -- migraciones/0010_l1_contratos.sql + 0013_organos.sql
+contrato                        -- migraciones/0010_l1_contratos.sql + 0013_organos.sql + 0026_procedimiento.sql
   version_id             bigint GENERATED PK
   documento_id           text       BOE-B-YYYY-NNNNN, the announcement's natural key
   lote                   text       extracted from the label, NOT from position; NULL = no lots
@@ -70,6 +70,10 @@ contrato                        -- migraciones/0010_l1_contratos.sql + 0013_orga
   nuts_organo            text               NULLABLE  (0013) -- of the BUYER
   departamento_codigo    text               NULLABLE  (0013)
   departamento_raw       text               NULLABLE  (0013)
+  procedimiento_codigo   text               NULLABLE  (0026, unit S6b) -- <analisis>/<procedimiento codigo>
+  procedimiento_raw      text               NULLABLE  (0026)
+  tipo_contrato_codigo   text               NULLABLE  (0026) -- <analisis>/<tipo codigo>
+  tipo_contrato_raw      text               NULLABLE  (0026)
   fila_hash              text       sha256 of the normalised row
 ```
 
@@ -102,6 +106,8 @@ this page does not claim.
 > knows it is absent rather than misplaced; whether each is a deliberate scope call or an
 > unrecorded loss like the buyer's has not been re-derived, and S7 did not widen its scope
 > to do so.
+
+> *2026-09-25, unit S6b: `procedimiento` has columns now (code and label), and so does the contract type (`<tipo>`), from `0026`. The others in that list still have none.*
 
 ## System columns (English)
 

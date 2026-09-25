@@ -72,6 +72,8 @@ Pairs with ingestion unit 8. Spec: [01](01-model.md)
 > which is what left S7 with no L1 to derive from. Renamed 2026-09-22; the amendment with
 > its reasoning is in [01](01-model.md).*
 
+> *2026-09-25, unit S6b ([design](../2026-09-25-unidad-s6b-procedimiento-propuesta.md)): `contrato` gains the award procedure and the contract type, code and label as published (`0026`); a parser bump now re-versions as `reparseado`, not as a source correction. `PROGRESS.md` §36.*
+
 ### S7. `organo` payer dimension + `dominio_politica`
 Buyer NIF key; the buyer -> policy-domain mapping published as data. **Two halves wearing
 one name**, because `contrato` carried no buyer field of any kind: `0013` and the parser

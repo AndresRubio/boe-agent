@@ -1,4 +1,4 @@
-"""Tests de esquema de las siete vistas de métrica
+"""Tests de esquema de las ocho vistas de métrica
 (`migraciones/0019_metricas.sql`, criterio P7-C4 del diseño
 `2026-09-23-unidad-p7-metricas-design.md` §2.1 punto 1).
 
@@ -9,7 +9,7 @@ lista. La lista `COLUMNAS` fija además el conjunto cerrado y su orden, y
 la comparación de nombres la hace saltar si aparece una vista que no está.
 
 Para que "cada `libro` servido tiene compañeras" no pase en vacío, la
-fixture siembra una fila en cada libro de modo que las siete vistas
+fixture siembra una fila en cada libro de modo que las ocho vistas
 devuelvan al menos una fila -- y un test lo comprueba.
 """
 
@@ -74,7 +74,7 @@ def conn(conexion_bd):
 
 @pytest.fixture
 def sembrada(conn):
-    """Un NIF en los dos libros: basta para que las siete vistas sirvan."""
+    """Un NIF en los dos libros: basta para que las ocho vistas sirvan."""
     _sembrar_entidad(conn, "A08435356", "EMPRESA EN LOS DOS LIBROS", "empresa")
     _sembrar_concesiones(conn, [{"nif_beneficiario": "A08435356"}])
     _sembrar_contratos(conn, [{"nif_adjudicatario": "A08435356"}])

@@ -1,4 +1,4 @@
-"""Comportamiento de las siete vistas de métrica
+"""Comportamiento de las ocho vistas de métrica
 (`migraciones/0019_metricas.sql`, criterios P7-C1..C3 del diseño
 `2026-09-23-unidad-p7-metricas-design.md` §3).
 

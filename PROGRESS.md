@@ -20,8 +20,8 @@ on `entidad` from two published CSVs, the curated `Q` list of twenty NIFs, migra
 **applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)* *(2026-09-23: **unit P2 built** — `concesion.retraso_publicacion` generated, `v_retraso_publicacion` per award month with its truncation horizon in the row, the read-only `retrasos` reporter (thirteenth entry point); migration `0017` **written, unapplied on 5433** *(applied and frozen there 2026-09-23, with `0018`–`0020`)*. §25.)* *(2026-09-23: **unit P3 built** — `spanish` full-text search over names and descriptions through one `IMMUTABLE` normaliser (six mojibake families), six expression GIN indexes and four `buscar_*` functions; the read-only `buscar` reporter (fourteenth entry point); `CREU ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` resolve to `Q2866001G`; migration `0018` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §26.)* *(2026-09-23: **unit P7 built** — seven `v_metrica_*` views with `libro` first, shares served as pairs, no coverage figure of their own; the read-only `metricas` reporter (fifteenth entry point) prints each libro's `v_cobertura` companions after every metric and the priorities caveat before composition; migration `0019` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §27.)* *(2026-09-23: **unit P4 built as scaffold** — 200 convocatorias drawn deterministically (60/60/60 + all 20 OTROS, seed `p4-2026-09-23`) into `datos/ruta_concesion_etiquetas.csv` with **0 of 200 labels, the owner's**; a loader that refuses to evaluate below 30 labels per stratum; no migration, no entry point. P5 waits on the labels. §28.)* *(2026-09-23: **unit O1 built** — decision 21's work queue: `cola_de_trabajo (fuente, ventana)` with `claim/complete/fail`, exponential backoff, a 3 h lease and `dead_letter` served as a `v_cobertura` companion; `cola` is the sixteenth entry point; migration `0021` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §29.)* *(2026-09-23: **unit S8b built** — `v_cobertura`'s `descartes de L0` summed every fetch of every page of append-only `l0_paginas` (2,880,491 / 2,931,013 on 5433 after the queue re-swept six January days); it now counts the latest fetch of each page of the current cut, the rule of `paginas_redactadas._recorte_vigente` (2,428,117 / 2,469,875); migration `0023` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0024` and `0025`)*. §30.)* *(2026-09-23: **unit F1 built** — `ficha <NIF | texto>` prints one recipient's grants and contracts in two blocks never summed, then every ledger-wide `v_cobertura` row of both ledgers and the periods actually swept; no migration; the seventeenth entry point and the eighth read-only one. Read-only acceptance against 5433: `ficha "cruz roja"` 6 vigentes · 806564.49, exit 0; `ficha A78053147` 0 grants, 1 contract, 2157000.00, exit 0; `ficha fundacion` 148 candidatas, exit 1; `ficha A63422141` 1,531 vigentes, exit 0; `ficha '****0891*'` exit 2 without connecting — every figure cross-checked by its own read-only `SELECT`, and `SELECT count(*) FROM migracion` unchanged at 22 before and after. §31.)* *(2026-09-24: **unit P3b built** — BOE awardees searchable by name: `buscar_adjudicatarios` in migration `0024` (**written, unapplied on 5433**, with `0023`; *applied and frozen there 2026-09-24*), a fifth corpus in `buscar`, and `ficha <texto>` across both ledgers merged by `clave`; masked hits one row per contract, never aggregated, never a dossier. §32.)* *(2026-09-24: **unit P7b built** — the two metric views that read a BOE awardee's NIF
 (`v_metrica_concentracion_organo`, `v_metrica_solapamiento`) now read
 `upper(nif_adjudicatario)`, the identity F1 and P3b already use; latent, 0 lowercase NIFs
-today; migration `0025` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0023` and `0024`)*. §33.)* *(2026-09-24: **P4's 200 labels done, by Claude at the owner's delegation**, not a person: a written guide (R1–R8), a blind second reading agreeing on 199/200 (κ 0.993), `etiquetador = claude-opus-5-5`; P5 is unblocked but must not be derived from the guide, or must score on a fresh draw. §34.)* *(2026-09-25: **unit P5 built** — `regex-v1` scored once on a January held-out set (54/60/60) labelled before the regex existed: 159/174, `concesion_directa` precision 29/29 but recall 29/43, and uneven — ESTADO 3/9, LOCAL 24/31, so the predicted direct share is biased down everywhere and relatively more so for ESTADO (a third of its labelled share predicted, against three quarters of LOCAL's); `evaluar_ruta` is the eighteenth entry point, no database. Adequacy / P6 is the owner's call. §35.)*
-Test suite: **2,948 passed, 11 deselected, 1 xfailed** offline on CPython 3.12.13 (2026-09-25, with P5's final-review fix wave — six tests added; 2,942 with P5, §35 — ninety-nine tests added across its six tasks; 2,843 with P4's labels, §34 — two tests added; 2,841 with P7b, §33 — eight tests added; 2,833 after P3b, §32, with its final-review fix wave — four tests added; 2,829 before it; 2,784 after F1, §31, and S8b, §30, merged — the two touched disjoint test files, and the `def test_` count adds up: 1,966 + 43 + 19 = 2,028; 2,765 on F1's branch alone, 2,725 on S8b's alone; 2,694 after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
+today; migration `0025` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0023` and `0024`)*. §33.)* *(2026-09-24: **P4's 200 labels done, by Claude at the owner's delegation**, not a person: a written guide (R1–R8), a blind second reading agreeing on 199/200 (κ 0.993), `etiquetador = claude-opus-5-5`; P5 is unblocked but must not be derived from the guide, or must score on a fresh draw. §34.)* *(2026-09-25: **unit P5 built** — `regex-v1` scored once on a January held-out set (54/60/60) labelled before the regex existed: 159/174, `concesion_directa` precision 29/29 but recall 29/43, and uneven — ESTADO 3/9, LOCAL 24/31, so the predicted direct share is biased down everywhere and relatively more so for ESTADO (a third of its labelled share predicted, against three quarters of LOCAL's); `evaluar_ruta` is the eighteenth entry point, no database. Adequacy / P6 is the owner's call. §35.)* *(2026-09-25: **unit S6b built** — the award procedure and contract type on `contrato` (four raw columns from `<analisis>`, `anuncios_l1/4`), a `reparseado` outcome in `proyeccion_boe`, and `v_metrica_procedimiento` in place of P7's `no computable:` line; migration `0026` **written, unapplied on 5433**. §36.)*
+Test suite: **2,997 passed, 11 deselected, 1 xfailed** offline on CPython 3.12.13 (2026-09-25: 2,997 with S6b, §36 — forty-nine tests added; 2,948 with P5's final-review fix wave — six tests added; 2,942 with P5, §35 — ninety-nine tests added across its six tasks; 2,843 with P4's labels, §34 — two tests added; 2,841 with P7b, §33 — eight tests added; 2,833 after P3b, §32, with its final-review fix wave — four tests added; 2,829 before it; 2,784 after F1, §31, and S8b, §30, merged — the two touched disjoint test files, and the `def test_` count adds up: 1,966 + 43 + 19 = 2,028; 2,765 on F1's branch alone, 2,725 on S8b's alone; 2,694 after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
 and **11** tests carry `-m red`, of which unit 7's byte-identity test is the only one
 ever run (it passed, 2026-09-17). *(This line read 1,815 from 2026-09-17 to 2026-09-22.)*
 
@@ -2152,6 +2152,114 @@ failure mode this repository's phase-1 post-mortem identified:
    decision (`PLAN.md` D4) and now also because `entidad` is no longer keyed by
    `nif` alone. A test replaces it after projection exists. The spec drawings in
    `storage/01-model.md` now say so.
+
+---
+
+## 36. Unit S6b — "The award procedure on `contrato`". Built 2026-09-25
+
+Approved by the owner on 2026-09-25 (§35, decision 4: "now, whole unit"). Design:
+[`docs/superpowers/specs/2026-09-25-unidad-s6b-procedimiento-propuesta.md`](docs/superpowers/specs/2026-09-25-unidad-s6b-procedimiento-propuesta.md);
+plan: `docs/superpowers/plans/2026-09-25-unidad-s6b-procedimiento.md`. **Zero live
+requests; zero writes to 5433.**
+
+**What it stores.**
+- `contrato` gains four columns: `procedimiento_codigo`, `procedimiento_raw`,
+  `tipo_contrato_codigo` and `tipo_contrato_raw`. They are read from the `<analisis>` block,
+  as published.
+- An empty `codigo=""` becomes `NULL`.
+- Each column is `NULL` or not empty. There is no CHECK on the code.
+- `fila_hash` covers the four columns, and `PARSER_VERSION` is `anuncios_l1/4`.
+- Decision 16's two closed sets grew by exactly these four names, with a dated note in
+  `00-decisions.md`.
+
+**`reparseado`.**
+- When a row's `fila_hash` changes but L0's observation is not newer than the current
+  version (`fetched_at <= valid_from`), the new version counts as `reparseado`, not
+  `modificado`. `contrato` has no `content_hash`, so the observation time stands in for it.
+- A source correction still wins when both change.
+- `proyeccion_boe` reports `reparseados` in the day line, the one-window line and the range
+  summary.
+- **A limit, found in review.** The rule judges bytes per announcement, not per lot. Say the
+  source corrects one lot of an announcement. The lot beside it does not change, so its row
+  keeps its old `valid_from`. A later parser change then finds an observation newer than
+  that row, and counts the row as `modificado`. The error only ever inflates `modificado`.
+  It never hides a correction.
+
+**The metric.**
+- `v_metrica_procedimiento` reads `v_adjudicacion`. `0026` re-creates that view with the four
+  columns at the end.
+- One new `v_cobertura` row: `lote sin procedimiento`.
+- `metricas` prints the new view and drops the line `no computable: mezcla de
+  procedimientos`.
+- On the test fixture (30 rows):
+
+  | procedure (code, label) | anuncios | lotes | euros |
+  |---|---|---|---|
+  | `1 Abierto` | 23 | 24 | 8,416,946.95 |
+  | `3 Negociado sin publicidad` | 3 | 3 | 155,048.60 |
+  | no code | 3 | 3 | 219,672.60 |
+
+**§7's quarantine question: verified, then fixed in the reporting.**
+- Take an announcement that `/3` quarantined and `/4` still cannot parse. It keeps two
+  pending rows. Both are kept: nothing is closed.
+- The controller's ruling (2026-09-25, delegated by the owner) moved the fix into what is
+  reported:
+  - `v_cobertura`'s `contratos · cuarentena` counts each distinct `(ventana, documento_id)`
+    once. It reads 1/29 where it read 2/30.
+  - `cuarentena_pendiente`, which feeds `proyeccion_boe`'s report, names the announcement
+    once.
+- Pinned by `TestUnCambioDelParserSobreUnAnuncioQueSigueRoto`.
+- 5433 has 0 pending rows today (below).
+
+**5433, the owner's call.**
+- `0026` is **written and unapplied on 5433**. The first writing command there applies and
+  freezes it. The natural one is `proyeccion_boe 2025-01-15`.
+- That run is expected to re-version the 7 current rows as `reparseados`, with 0 corrected.
+  The reason is measured; the outcome is not, because nothing ran there. The Task 2 reviewer
+  checked read-only on 5433 (2026-09-25): 0/7 current `contrato` rows have an L0
+  observation newer than their `valid_from`, because each announcement has one
+  observation. So the `/4` pass should label 7/7 `reparseados` and 0/7 `modificados`.
+- Until then, `metricas` exits 2 on 5433, naming `v_metrica_procedimiento`. P7 did the same
+  before `0019` was applied.
+- The read-only check, 2026-09-25 (a `read_only` connection, rolled back):
+
+  ```
+  SELECT count(*) FROM migracion -> [(25,)]
+  SELECT parser_version, count(*) FROM contrato WHERE valid_to IS NULL GROUP BY 1 -> [('anuncios_l1/3', 7)]
+  SELECT count(*) FROM contrato_cuarentena WHERE resuelta_en IS NULL -> [(0,)]
+  ```
+
+  All three are as expected: `0026` is not applied, the 7 current rows are at `/3`, and no
+  quarantine row is pending.
+
+### What was built
+
+| commit | subject |
+|---|---|
+| `eac3a90` | S6b, PROPUESTA (sin aprobar): el procedimiento de adjudicación y el tipo de contrato en `contrato`, proyectados desde L0 sin ninguna petición, y `v_metrica_procedimiento` en lugar del `no computable: mezcla de procedimientos` de P7. Medido en solo lectura: los 18 anuncios del 2025-01-15 traen `<procedimiento codigo>` (15 Abierto, 1 Negociado sin publicidad, 2 vacíos); el negociado sin publicidad es BOE-B-2025-949, 2.157.000 €, el 86,6 % del dinero del día. Cuatro decisiones abiertas del dueño; ni plan ni código |
+| `05c1e76` | S6b, propuesta revisada tras una evaluación independiente: un cambio de parser se registraría como una corrección de la fuente (`contrato` no tiene `content_hash` ni el estado `reparseado` que sí tiene `concesion`), así que se añade un resultado `reparseado` a `proyeccion_boe`; la posible duplicación de cuarentenas pendientes por `parser_version` queda para un test; el grano es el lote y el procedimiento es del anuncio, así que los denominadores se llaman `lotes` y `anuncios`; y la decisión 1 gana la opción "sólo almacenamiento ahora". Cada afirmación comprobada contra el código |
+| `12aa2e7` | S6b aprobada por el dueño (2026-09-25): ahora y como unidad entera (parser, 0026, resultado reparseado y vista de métrica), con el tipo de contrato junto al procedimiento, y valores en bruto sin mapear ni CHECK sobre el código |
+| `313d4e1` | S6b, plan: seis tareas -- las cuatro columnas del XML a contrato (0026, anuncios_l1/4, decisión 16 ampliada en cuatro nombres); el desenlace reparseado por la fecha de la observación de L0 frente al valid_from de la versión viva; la duda del §7 sobre cuarentenas dobles, verificada con un test y sin arreglar; v_adjudicacion re-creada con las cuatro columnas, la fila 'lote sin procedimiento' y v_metrica_procedimiento en la misma 0026, generadas desde 0014 y 0023 y probadas en un contenedor desechable; metricas; documentación |
+| `565d9da` | S6b, plan revisado por la decisión del controlador sobre el §7: las cuarentenas dobles se arreglan en lo que se informa, no en los datos. La tarea de las vistas pasa a ser la 3 y la de la cuarentena la 4, que ahora prueba y arregla: v_cobertura (0026) cuenta cada (ventana, documento_id) pendiente una vez, 1/29 donde decía 2/30, y cuarentena_pendiente, que alimenta el parte de proyeccion_boe, nombra cada anuncio una vez; ninguna fila se cierra |
+| `36ad14b` | S6b, tarea 1: el procedimiento de adjudicación y el tipo de contrato, código y texto tal cual, del bloque <analisis> a cuatro columnas de contrato (0026, NULL o no vacías, sin CHECK sobre el código); entran en fila_hash y el parser pasa a anuncios_l1/4; los dos conjuntos cerrados de la decisión 16 crecen en exactamente esos cuatro nombres, con nota fechada |
+| `0e64873` | S6b, tarea 2: el desenlace reparseado. guardar_contrato recibe el fetched_at de la observación de L0 y, si esos bytes ya estaban cuando se escribió la versión viva, cuenta el cambio de fila_hash como reparseado y no como modificado (contrato no tiene content_hash; si cambian las dos cosas manda la corrección, como en concesiones); proyeccion_boe lo cuenta en Resultado, en el resumen del rango y en las dos líneas del parte |
+| `418de3e` | S6b, tarea 3: 0026 re-crea v_adjudicacion con las cuatro columnas al final (su cuerpo de 0014, generado y atado por texto), añade a v_cobertura la fila 'lote sin procedimiento' detrás del cuerpo de 0023, y crea v_metrica_procedimiento: libro primero, una fila por código y la nula también, anuncios y lotes y nunca contratos, euros y euros_sin_clave, sin cuota ni cifra de cobertura propia. Sobre la fixtura: 1 Abierto 23 anuncios/24 lotes, 3 Negociado sin publicidad 3/3, sin código 3/3 |
+| `3eb1208` | S6b, tarea 4: la duda del §7, verificada y arreglada en lo que se informa -- un anuncio que anuncios_l1/3 dejó en cuarentena y anuncios_l1/4 tampoco entiende conserva sus dos filas pendientes, pero v_cobertura (0026) cuenta cada (ventana, documento_id) una vez, 1/29 donde decía 2/30, y cuarentena_pendiente, que alimenta el parte de proyeccion_boe, lo nombra una vez (decisión del controlador del 2026-09-25) |
+| `6a13ab0` | S6b, tarea 5: metricas imprime v_metrica_procedimiento con sus compañeras de contratos, entre ellas 'lote sin procedimiento', y la línea 'no computable: mezcla de procedimientos' desaparece; quedan tres ausencias |
+
+### Test suite
+
+**2,997 passed, 11 deselected, 1 xfailed**, fresh and offline on CPython 3.12.13, 2026-09-25,
+in two foreground runs with `-rs` and no skips:
+- `tests/db`: 1,412 passed in 6:30;
+- the rest: 1,585 passed, 11 deselected, 1 xfailed in 2:55.
+
+That is 49 tests more than the 2,948 baseline: Task 1 added 19, Task 2 9, Task 3 16, Task 4
+4 and Task 5 1. `grep -rn 'if __name__ == "__main__"' src/` still reads 18.
+
+The suite ran before Task 6 edited the documents. Only one test reads a document
+(`tests/apoyo/test_puntos_de_entrada.py`, which reads `AGENTS.md`), and it passed again after
+the edits.
 
 ---
 
