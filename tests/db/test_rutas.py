@@ -4,10 +4,11 @@
 Una fila por convocatoria con concesiones vigentes y versión, igual a
 `clasificar(título)`; una segunda pasada no escribe (ni `xmin` ni
 `clasificado_en` se mueven); un título cambiado que cambia de clasificación
-reescribe sólo su fila; con varios títulos vigentes gana el `valid_from` más
-reciente y, en empate, el `version_id` mayor; la fila de una convocatoria que
-se quedó sin concesiones vigentes se queda; dos versiones de una convocatoria
-conviven; la tabla rechaza una quinta clase.
+reescribe sólo su fila, y uno que se clasifica igual no la toca; con varios
+títulos vigentes gana el `valid_from` más reciente y, en empate, el
+`version_id` mayor; la fila de una convocatoria que se quedó sin concesiones
+vigentes se queda; dos versiones de una convocatoria conviven; la tabla
+rechaza una quinta clase.
 
 Sembrado con `_sembrar_concesiones` de `tests/db/test_vistas.py`: cada
 llamada tiene que llevar las mismas claves en todas sus filas (las columnas
@@ -140,6 +141,31 @@ class TestUnTituloCambiado:
         assert despues[1] == antes[1] and despues[2] == antes[2]
         assert despues[3] != antes[3]
         assert (3, VERSION, "sin_determinar", "ninguna", METODO) in _filas(sembrada)
+
+    def test_un_titulo_que_se_clasifica_igual_no_la_toca(self, sembrada):
+        # Cabecera de `0027`, §(b): la fila se reescribe cuando cambia la
+        # clasificación, no cuando cambia el título.
+        otro = "RESOLUCION DE CONCESION DIRECTA DE UNA SUBVENCION AL CONSORCIO Z"
+        assert otro != DIRECTA and clasificar(otro) == clasificar(DIRECTA)
+        clasificar_rutas(sembrada)
+        sembrada.commit()
+        antes = _marcas(sembrada)
+        with sembrada.cursor() as cur:
+            cur.execute(
+                "UPDATE concesion SET valid_to = '2025-02-01 00:00:00+00'"
+                " WHERE id_convocatoria = 1 AND valid_to IS NULL"
+            )
+        _sembrar_concesiones(sembrada, [_g(11, 1, otro, valid_from="2025-02-01 00:00:00+00")])
+        sembrada.commit()
+        assert _todo(
+            sembrada,
+            "SELECT DISTINCT convocatoria FROM concesion"
+            " WHERE id_convocatoria = 1 AND valid_to IS NULL",
+        ) == [(otro,)]
+        resultado = clasificar_rutas(sembrada)
+        sembrada.commit()
+        assert _marcas(sembrada) == antes
+        assert (resultado.nuevas, resultado.cambiadas, resultado.sin_cambios) == (0, 0, 3)
 
 
 class TestVariosTitulosVigentes:

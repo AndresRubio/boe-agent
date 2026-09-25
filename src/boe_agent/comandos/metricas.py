@@ -30,7 +30,9 @@ Invariantes:
   porcentaje**, y debajo el error medido de `regex-v1` en el conjunto de
   prueba, calculado al ejecutarse con `evaluar(cargar_prueba())` ANTES de
   conectar: si no se puede calcular, sale con 2 sin imprimir nada. Quién
-  etiquetó sale de las mismas filas.
+  etiquetó sale de las mismas filas. Con una `VERSION` que no es la del
+  conjunto de prueba (`VERSION_DE_LA_PRUEBA`), una sola línea que lo dice y
+  ni error ni horquilla.
 - Sale con 0, **salvo con el esquema a medias (sale con 2)**, nombrando lo
   que falta.
 
@@ -45,6 +47,15 @@ from boe_agent.db.lectura import leer
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.dominio.clasificador_ruta import ORDEN_CLASES, VERSION, Evaluacion, evaluar
 from boe_agent.dominio.ruta_concesion import ConjuntoSinEtiquetar, cargar_prueba
+
+#: La versión que midió el conjunto de prueba empaquetado. Con otra
+#: `VERSION` en el código, el error medido no se imprime, y la horquilla
+#: tampoco.
+#:
+#: Por qué: `regex-v1` se midió una sola vez sobre ese conjunto (DP5-5), y
+#: ninguna versión nueva puede reclamar su cifra de enero; su prueba es la
+#: de otros meses (DP5-9, PROGRESS §35).
+VERSION_DE_LA_PRUEBA = "regex-v1"
 
 #: Las vistas, en el orden del informe.
 VISTAS = (
@@ -239,13 +250,19 @@ def _etiquetadores(etiquetas) -> tuple[str, ...]:
 
 def _quien_etiqueto(etiquetadores: tuple[str, ...]) -> str:
     """`etiquetadas por <valores>`, y `, un modelo, sin revisar por una
-    persona` sólo si todos los valores empiezan por `claude-`.
+    persona` si todos los valores empiezan por `claude-`, `, en parte un
+    modelo, sin revisar por una persona` si sólo alguno, y nada más si
+    ninguno.
 
     Por qué: el dueño declinó la revisión humana de las etiquetas el
-    2026-09-25 (PROGRESS §35); todo lo que se apoya en ellas lo dice."""
+    2026-09-25 (PROGRESS §35); todo lo que se apoya en ellas lo dice, y una
+    persona entre los etiquetadores no quita que el resto sea de un modelo."""
     texto = f"etiquetadas por {', '.join(etiquetadores)}"
-    if etiquetadores and all(e.startswith("claude-") for e in etiquetadores):
+    de_modelo = [e.startswith("claude-") for e in etiquetadores]
+    if de_modelo and all(de_modelo):
         texto += ", un modelo, sin revisar por una persona"
+    elif any(de_modelo):
+        texto += ", en parte un modelo, sin revisar por una persona"
     return texto
 
 
@@ -317,6 +334,8 @@ def _lineas_ruta(
     """La horquilla de `v_metrica_ruta` y, debajo, su error medido. Si la
     vista sirve otra versión que `VERSION`, una sola línea que lo dice: el
     error medido sería de otro clasificador, y la horquilla no sale sin él.
+    Lo mismo si `VERSION` no es `VERSION_DE_LA_PRUEBA`: el error del
+    conjunto de prueba es de `regex-v1` y no se hereda (DP5-5, DP5-9).
     Todas las líneas empiezan por tres espacios, como las filas de las demás
     vistas. No toca la base.
 
@@ -331,6 +350,12 @@ def _lineas_ruta(
         return [
             f"   la vista sirve {', '.join(versiones)} y el clasificador del código es {VERSION}:"
             " su error medido no es el de la vista, y la horquilla no se imprime sin él"
+        ]
+    if VERSION != VERSION_DE_LA_PRUEBA:
+        return [
+            f"   el clasificador del código es {VERSION} y el conjunto de prueba empaquetado"
+            f" mide {VERSION_DE_LA_PRUEBA}: una versión nueva no hereda ese error (su prueba"
+            " es la de otros meses), y la horquilla no se imprime sin él"
         ]
     lineas = [
         f"   ruta de concesión según el título ({VERSION}), por nivel1, sobre las convocatorias"

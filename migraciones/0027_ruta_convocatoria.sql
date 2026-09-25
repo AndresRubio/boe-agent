@@ -11,9 +11,10 @@
 --
 -- `ruta_convocatoria` guarda lo que `regex-v1` (o una versión posterior) lee
 -- en el título de cada convocatoria con concesiones vigentes: la clase, la
--- regla de la guía de P4 que la decidió, el método y la versión. La clave es
--- `(id_convocatoria, version)` para que dos versiones convivan (DP5b-1): la
--- medida de `regex-v1` no se hereda, y una versión nueva no pisa la anterior.
+-- regla de la guía de P4 que la decidió (o `ninguna` si ninguna casa), el
+-- método y la versión. La clave es `(id_convocatoria, version)` para que dos
+-- versiones convivan (DP5b-1): la medida de `regex-v1` no se hereda, y una
+-- versión nueva no pisa la anterior.
 -- La CHECK de `clase` lleva los cuatro literales de
 -- `boe_agent.dominio.ruta_concesion.CLASES`; el SQL no puede importar
 -- Python, y `tests/db/test_ruta_convocatoria_texto.py` ata las dos listas.

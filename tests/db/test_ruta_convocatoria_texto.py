@@ -145,4 +145,6 @@ class TestLasDosCompaneras:
             ("concesiones", "dinero de convocatoria sin ruta"),
         ]
         assert anadido.count("UNION ALL") == 2
-        assert "importe)" not in anadido and "sum(importe " not in anadido
+        # «Ninguna suma de `importe`» (cabecera de `0027`, §(e)): la palabra no
+        # aparece en lo añadido, en ninguna forma.
+        assert not re.search(r"\bimporte\b", anadido)

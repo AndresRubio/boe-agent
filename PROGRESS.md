@@ -21,7 +21,7 @@ on `entidad` from two published CSVs, the curated `Q` list of twenty NIFs, migra
 (`v_metrica_concentracion_organo`, `v_metrica_solapamiento`) now read
 `upper(nif_adjudicatario)`, the identity F1 and P3b already use; latent, 0 lowercase NIFs
 today; migration `0025` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0023` and `0024`)*. §33.)* *(2026-09-24: **P4's 200 labels done, by Claude at the owner's delegation**, not a person: a written guide (R1–R8), a blind second reading agreeing on 199/200 (κ 0.993), `etiquetador = claude-opus-5-5`; P5 is unblocked but must not be derived from the guide, or must score on a fresh draw. §34.)* *(2026-09-25: **unit P5 built** — `regex-v1` scored once on a January held-out set (54/60/60) labelled before the regex existed: 159/174, `concesion_directa` precision 29/29 but recall 29/43, and uneven — ESTADO 3/9, LOCAL 24/31, so the predicted direct share is biased down everywhere and relatively more so for ESTADO (a third of its labelled share predicted, against three quarters of LOCAL's); `evaluar_ruta` is the eighteenth entry point, no database. Adequacy / P6 is the owner's call. §35.)* *(2026-09-25: **unit S6b built** — the award procedure and contract type on `contrato` (four raw columns from `<analisis>`, `anuncios_l1/4`), a `reparseado` outcome in `proyeccion_boe`, and `v_metrica_procedimiento` in place of P7's `no computable:` line; migration `0026` **written, unapplied on 5433**. §36.)* *(2026-09-25: **unit P5b built** — `regex-v1`'s route stored per version in `ruta_convocatoria` and served by `metricas` as a per-`nivel1` bracket of the four routes, R5 and R6 as sub-rows, with the held-out error computed at runtime beneath it; `rutas` is the nineteenth entry point; migration `0027` **written, unapplied on 5433**. §37.)*
-Test suite: **3,053 passed, 11 deselected, 1 xfailed** offline on CPython 3.12.13 (2026-09-25: 3,053 with P5b, §37 — fifty-four tests added; 2,999 with S6b's final-review fix wave — one test with two cases added; 2,997 with S6b, §36 — forty-nine tests added; 2,948 with P5's final-review fix wave — six tests added; 2,942 with P5, §35 — ninety-nine tests added across its six tasks; 2,843 with P4's labels, §34 — two tests added; 2,841 with P7b, §33 — eight tests added; 2,833 after P3b, §32, with its final-review fix wave — four tests added; 2,829 before it; 2,784 after F1, §31, and S8b, §30, merged — the two touched disjoint test files, and the `def test_` count adds up: 1,966 + 43 + 19 = 2,028; 2,765 on F1's branch alone, 2,725 on S8b's alone; 2,694 after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
+Test suite: **3,055 passed, 11 deselected, 1 xfailed** offline on CPython 3.12.13 (2026-09-25: 3,055 with P5b's final-review fix wave — two tests added; 3,053 with P5b, §37 — fifty-four tests added; 2,999 with S6b's final-review fix wave — one test with two cases added; 2,997 with S6b, §36 — forty-nine tests added; 2,948 with P5's final-review fix wave — six tests added; 2,942 with P5, §35 — ninety-nine tests added across its six tasks; 2,843 with P4's labels, §34 — two tests added; 2,841 with P7b, §33 — eight tests added; 2,833 after P3b, §32, with its final-review fix wave — four tests added; 2,829 before it; 2,784 after F1, §31, and S8b, §30, merged — the two touched disjoint test files, and the `def test_` count adds up: 1,966 + 43 + 19 = 2,028; 2,765 on F1's branch alone, 2,725 on S8b's alone; 2,694 after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
 and **11** tests carry `-m red`, of which unit 7's byte-identity test is the only one
 ever run (it passed, 2026-09-17). *(This line read 1,815 from 2026-09-17 to 2026-09-22.)*
 
@@ -2204,7 +2204,8 @@ Plan: [`2026-09-25-unidad-p5b-ruta.md`](docs/superpowers/plans/2026-09-25-unidad
   before `metricas` connects. No figure is typed in. A broken file exits 2 before connecting.
 - **The labels behind it are a model's reading, not checked by a person.** Claude labelled
   them (§34, §35), and the owner declined the human check on 2026-09-25 (§35, decision 5).
-  The printed line says so. It reads the labeller from the file's rows:
+  The printed line says so. It reads the labeller from the file's rows; if only some are
+  `claude-*`, it says "en parte un modelo, sin revisar por una persona":
 
   ```
   error medido de regex-v1 en el conjunto de prueba (174 convocatorias de enero de 2025 etiquetadas por claude-opus-5-5, un modelo, sin revisar por una persona; no es la población de arriba):
@@ -2223,6 +2224,9 @@ Plan: [`2026-09-25-unidad-p5b-ruta.md`](docs/superpowers/plans/2026-09-25-unidad
 
 - If the view serves a version other than the code's `VERSION`, one line says so, and neither
   the bracket nor the error is printed.
+- If the code's `VERSION` is not `regex-v1`, the version the held-out set measured, one line
+  says so and neither is printed: a new version cannot claim `regex-v1`'s score (DP5-5,
+  DP5-9). The check is `metricas.VERSION_DE_LA_PRUEBA`.
 
 **Expected on 5433 once the owner runs `rutas`** (the design's §1 preview, read-only on
 2026-09-25; the SQL path has not been run there): ESTADO 114 convocatorias, directa 9 (R5 1),
@@ -2239,7 +2243,8 @@ applies every pending migration first, and applying one freezes it. In order:
 1. Apply `0026`, then re-project: `python -m boe_agent.comandos.proyeccion_boe 2025-01-15`
    (S6b, §36). This one command does both. The re-projection must follow the apply, or
    `lote sin procedimiento` reads 7/7. Run from a checkout that has P5b, it also applies
-   `0027`, which only creates the empty table and its views.
+   `0027`, which only creates the empty table and its views and re-creates `v_cobertura`
+   with two more rows.
 2. Run `python -m boe_agent.comandos.rutas`. It applies `0027` if it is still pending, then
    fills `ruta_convocatoria`.
 
@@ -2284,6 +2289,11 @@ and its fix round 5. `grep -rn 'if __name__ == "__main__"' src/` reads 19.
 The suite ran before Task 5 edited the documents. Only one test reads a document
 (`tests/apoyo/test_puntos_de_entrada.py`, which reads `AGENTS.md`), and it passed again after
 the edits.
+
+After the final-review fix wave: **3,055 passed, 11 deselected, 1 xfailed**, two foreground
+runs with `-rs` and no skips: `tests/db` 1,450 passed in 7:24; the rest 1,605 passed, 11
+deselected, 1 xfailed in 3:09. Two tests added: a new `VERSION` prints no error and no
+bracket, and a changed title that classifies the same leaves its row alone.
 
 ---
 

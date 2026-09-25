@@ -21,12 +21,13 @@ Spec: `docs/superpowers/specs/2026-09-25-unidad-p5b-ruta-design.md`
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import NamedTuple
 
 import psycopg
 
 from boe_agent.db.entidades import Cuota
-from boe_agent.dominio.clasificador_ruta import METODO, VERSION, clasificar
+from boe_agent.dominio.clasificador_ruta import METODO, VERSION, Clasificacion, clasificar
 
 #: La población de `con_varios_titulos`; la misma frase que la compañera
 #: `convocatoria sin ruta clasificada` de `v_cobertura` (`0027`).
@@ -76,7 +77,7 @@ class ResultadoRutas(NamedTuple):
 def clasificar_rutas(
     conn: psycopg.Connection,
     *,
-    clasificar=clasificar,
+    clasificar: Callable[[str], Clasificacion] = clasificar,
     version: str = VERSION,
     metodo: str = METODO,
 ) -> ResultadoRutas:

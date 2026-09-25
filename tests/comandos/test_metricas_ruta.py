@@ -6,6 +6,8 @@ del diseño `2026-09-25-unidad-p5b-ruta-design.md`), sin base de datos.
 - El error medido sale de `evaluar(cargar_prueba())` al ejecutarse: con otro
   clasificador las cifras cambian, así que no están escritas a mano.
 - Una versión servida distinta de `VERSION` no imprime ni horquilla ni error.
+- Revisión final: una `VERSION` distinta de la del conjunto de prueba
+  (`regex-v1`) tampoco: no hereda su error (DP5-5, DP5-9).
 - Sin error medible, `_main` sale con 2 antes de conectar: la horquilla
   nunca sale sin su error.
 - Ronda 1 de la revisión: la cabecera nombra su población (sólo las
@@ -99,7 +101,8 @@ class TestElError:
 class TestQuienEtiqueto:
     """Quién etiquetó sale de las filas de prueba, no de una constante; si
     todos son `claude-*`, se dice que es un modelo y que ninguna persona las
-    revisó (el dueño declinó la revisión, PROGRESS §35).
+    revisó (el dueño declinó la revisión, PROGRESS §35); si sólo alguno,
+    que en parte es un modelo.
 
     El mes, "enero de 2025", queda escrito: el fichero de prueba no trae la
     fecha de las concesiones (sólo `fecha_etiqueta`, el día en que se
@@ -121,13 +124,14 @@ class TestQuienEtiqueto:
         )
         assert metricas._etiquetadores(otras) == ("ana.perez", "claude-otro")
 
-    def test_una_persona_entre_los_etiquetadores_quita_la_frase_del_modelo(self, evaluaciones):
+    def test_una_persona_entre_los_etiquetadores_deja_en_parte_un_modelo(self, evaluaciones):
+        # Revisión final: una mezcla no borra la advertencia; parte de las
+        # etiquetas siguen siendo de un modelo que ninguna persona revisó.
         cabecera = metricas._lineas_error(evaluaciones, ("ana.perez", "claude-opus-5-5"))[0]
-        assert "(174 convocatorias de enero de 2025 etiquetadas por ana.perez, claude-opus-5-5;" in (
-            cabecera
-        )
-        assert "un modelo" not in cabecera
-        assert "sin revisar" not in cabecera
+        assert (
+            "(174 convocatorias de enero de 2025 etiquetadas por ana.perez, claude-opus-5-5,"
+            " en parte un modelo, sin revisar por una persona; no es la población de arriba):"
+        ) in cabecera
 
     def test_sin_claude_solo_los_valores(self, evaluaciones):
         cabecera = metricas._lineas_error(evaluaciones, ("ana.perez",))[0]
@@ -158,6 +162,20 @@ class TestLaHorquilla:
         assert metricas._lineas_ruta(filas, evaluaciones, etiquetadores) == [
             f"   la vista sirve regex-v0 y el clasificador del código es {VERSION}:"
             " su error medido no es el de la vista, y la horquilla no se imprime sin él"
+        ]
+
+    def test_una_version_nueva_no_hereda_el_error_de_regex_v1(
+        self, monkeypatch, evaluaciones, etiquetadores
+    ):
+        # DP5-5/DP5-9: el conjunto de prueba empaquetado es la medida de
+        # regex-v1; una versión nueva, aunque la vista la sirva, no la reclama,
+        # y sin error no hay horquilla.
+        monkeypatch.setattr(metricas, "VERSION", "regex-v2")
+        filas = [_fila("ESTADO", version="regex-v2")]
+        assert metricas._lineas_ruta(filas, evaluaciones, etiquetadores) == [
+            "   el clasificador del código es regex-v2 y el conjunto de prueba empaquetado"
+            " mide regex-v1: una versión nueva no hereda ese error (su prueba es la de"
+            " otros meses), y la horquilla no se imprime sin él"
         ]
 
     def test_la_ruta_ya_no_es_no_computable(self):
