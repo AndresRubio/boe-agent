@@ -122,3 +122,39 @@ the contract type go onto `contrato`, and one metric view serves the mix.
 4. **Labels:** store the source's own labels as they come (`procedimiento_raw`), or also map
    them to a closed list. Recommended: store raw, and map nothing until a second day shows
    the vocabulary.
+
+## 7. Revision after an independent evaluation (2026-09-25)
+
+A separate Opus evaluator reviewed this proposal adversarially. The controller then checked
+each of its claims against the code before writing it down here.
+
+- **A parser bump looks like a source correction.**
+  - `contrato` has no `content_hash`: `0010` declares none, and only `fila_hash` exists.
+  - Grants tell a corrected version apart from a re-parsed one
+    (`concesiones_versionadas.ESTADO_CORREGIDA` and `ESTADO_REPARSEADA`). Contracts don't:
+    `proyeccion_boe` counts only `escritos` and `sin_cambios`.
+  - So `anuncios_l1/4` would close and re-insert every current contract, and the history
+    would not show whether the BOE corrected anything or only the parser changed. Only
+    `parser_version` records it, and no view reads that column.
+  - **Added to the recommendation:** a `reparseado` outcome in `proyeccion_boe`'s `Resultado`
+    and its report, when the stored bytes are unchanged but the parser version differs,
+    with a test. This is the lasting fix. Each later field listed in S8 §4.2 (CPV, lot NUTS,
+    `es_pyme`, `fecha_envio_anuncio`) will bump the parser again.
+- **Why "before the backfill" is cheaper, stated precisely.** Re-projection is local and
+  takes seconds either way. What an early build saves is about 12,200 versions of 2025
+  contracts that would exist only because the parser changed. Even so, the `reparseado`
+  outcome is what makes later bumps honest.
+- **Quarantine rows may double (to verify with a test).** The quarantine grain includes
+  `parser_version`. `marcar_cuarentena_resuelta` closes by `(ventana, documento_id)` only
+  when a later pass parses the document. If `/4` also fails on an announcement that `/3`
+  quarantined, both pending rows may stay open. The proposal adds a test for this.
+- **Grain and names.**
+  - The procedure belongs to an announcement, but `contrato` has one row per lot and
+    awardee. The €2,157,000 is lot 2 of BOE-B-2025-949.
+  - So the metric's denominators must be named `lotes` and `anuncios`, never "contratos",
+    and it groups by `procedimiento_codigo`, not by the raw label.
+- **Thin evidence.** "Every announcement has `<analisis>`" rests on 18 announcements from one
+  day, with 3 procedure codes. That backs the recommendation to store the raw values, with
+  no CHECK on the code, until more days are seen.
+- **Decision 1 in §6** gains an option: **storage only now, with the `reparseado` outcome;
+  the metric later.**
