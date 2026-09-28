@@ -20,8 +20,8 @@ on `entidad` from two published CSVs, the curated `Q` list of twenty NIFs, migra
 **applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)* *(2026-09-23: **unit P2 built** — `concesion.retraso_publicacion` generated, `v_retraso_publicacion` per award month with its truncation horizon in the row, the read-only `retrasos` reporter (thirteenth entry point); migration `0017` **written, unapplied on 5433** *(applied and frozen there 2026-09-23, with `0018`–`0020`)*. §25.)* *(2026-09-23: **unit P3 built** — `spanish` full-text search over names and descriptions through one `IMMUTABLE` normaliser (six mojibake families), six expression GIN indexes and four `buscar_*` functions; the read-only `buscar` reporter (fourteenth entry point); `CREU ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` resolve to `Q2866001G`; migration `0018` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §26.)* *(2026-09-23: **unit P7 built** — seven `v_metrica_*` views with `libro` first, shares served as pairs, no coverage figure of their own; the read-only `metricas` reporter (fifteenth entry point) prints each libro's `v_cobertura` companions after every metric and the priorities caveat before composition; migration `0019` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §27.)* *(2026-09-23: **unit P4 built as scaffold** — 200 convocatorias drawn deterministically (60/60/60 + all 20 OTROS, seed `p4-2026-09-23`) into `datos/ruta_concesion_etiquetas.csv` with **0 of 200 labels, the owner's**; a loader that refuses to evaluate below 30 labels per stratum; no migration, no entry point. P5 waits on the labels. §28.)* *(2026-09-23: **unit O1 built** — decision 21's work queue: `cola_de_trabajo (fuente, ventana)` with `claim/complete/fail`, exponential backoff, a 3 h lease and `dead_letter` served as a `v_cobertura` companion; `cola` is the sixteenth entry point; migration `0021` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §29.)* *(2026-09-23: **unit S8b built** — `v_cobertura`'s `descartes de L0` summed every fetch of every page of append-only `l0_paginas` (2,880,491 / 2,931,013 on 5433 after the queue re-swept six January days); it now counts the latest fetch of each page of the current cut, the rule of `paginas_redactadas._recorte_vigente` (2,428,117 / 2,469,875); migration `0023` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0024` and `0025`)*. §30.)* *(2026-09-23: **unit F1 built** — `ficha <NIF | texto>` prints one recipient's grants and contracts in two blocks never summed, then every ledger-wide `v_cobertura` row of both ledgers and the periods actually swept; no migration; the seventeenth entry point and the eighth read-only one. Read-only acceptance against 5433: `ficha "cruz roja"` 6 vigentes · 806564.49, exit 0; `ficha A78053147` 0 grants, 1 contract, 2157000.00, exit 0; `ficha fundacion` 148 candidatas, exit 1; `ficha A63422141` 1,531 vigentes, exit 0; `ficha '****0891*'` exit 2 without connecting — every figure cross-checked by its own read-only `SELECT`, and `SELECT count(*) FROM migracion` unchanged at 22 before and after. §31.)* *(2026-09-24: **unit P3b built** — BOE awardees searchable by name: `buscar_adjudicatarios` in migration `0024` (**written, unapplied on 5433**, with `0023`; *applied and frozen there 2026-09-24*), a fifth corpus in `buscar`, and `ficha <texto>` across both ledgers merged by `clave`; masked hits one row per contract, never aggregated, never a dossier. §32.)* *(2026-09-24: **unit P7b built** — the two metric views that read a BOE awardee's NIF
 (`v_metrica_concentracion_organo`, `v_metrica_solapamiento`) now read
 `upper(nif_adjudicatario)`, the identity F1 and P3b already use; latent, 0 lowercase NIFs
-today; migration `0025` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0023` and `0024`)*. §33.)* *(2026-09-24: **P4's 200 labels done, by Claude at the owner's delegation**, not a person: a written guide (R1–R8), a blind second reading agreeing on 199/200 (κ 0.993), `etiquetador = claude-opus-5-5`; P5 is unblocked but must not be derived from the guide, or must score on a fresh draw. §34.)* *(2026-09-25: **unit P5 built** — `regex-v1` scored once on a January held-out set (54/60/60) labelled before the regex existed: 159/174, `concesion_directa` precision 29/29 but recall 29/43, and uneven — ESTADO 3/9, LOCAL 24/31, so the predicted direct share is biased down everywhere and relatively more so for ESTADO (a third of its labelled share predicted, against three quarters of LOCAL's); `evaluar_ruta` is the eighteenth entry point, no database. Adequacy / P6 is the owner's call. §35.)* *(2026-09-25: **unit S6b built** — the award procedure and contract type on `contrato` (four raw columns from `<analisis>`, `anuncios_l1/4`), a `reparseado` outcome in `proyeccion_boe`, and `v_metrica_procedimiento` in place of P7's `no computable:` line; migration `0026` **written, unapplied on 5433**. §36.)* *(2026-09-25: **unit P5b built** — `regex-v1`'s route stored per version in `ruta_convocatoria` and served by `metricas` as a per-`nivel1` bracket of the four routes, R5 and R6 as sub-rows, with the held-out error computed at runtime beneath it; `rutas` is the nineteenth entry point; migration `0027` **written, unapplied on 5433**. §37.)*
-Test suite: **3,055 passed, 11 deselected, 1 xfailed** offline on CPython 3.12.13 (2026-09-25: 3,055 with P5b's final-review fix wave — two tests added; 3,053 with P5b, §37 — fifty-four tests added; 2,999 with S6b's final-review fix wave — one test with two cases added; 2,997 with S6b, §36 — forty-nine tests added; 2,948 with P5's final-review fix wave — six tests added; 2,942 with P5, §35 — ninety-nine tests added across its six tasks; 2,843 with P4's labels, §34 — two tests added; 2,841 with P7b, §33 — eight tests added; 2,833 after P3b, §32, with its final-review fix wave — four tests added; 2,829 before it; 2,784 after F1, §31, and S8b, §30, merged — the two touched disjoint test files, and the `def test_` count adds up: 1,966 + 43 + 19 = 2,028; 2,765 on F1's branch alone, 2,725 on S8b's alone; 2,694 after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
+today; migration `0025` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0023` and `0024`)*. §33.)* *(2026-09-24: **P4's 200 labels done, by Claude at the owner's delegation**, not a person: a written guide (R1–R8), a blind second reading agreeing on 199/200 (κ 0.993), `etiquetador = claude-opus-5-5`; P5 is unblocked but must not be derived from the guide, or must score on a fresh draw. §34.)* *(2026-09-25: **unit P5 built** — `regex-v1` scored once on a January held-out set (54/60/60) labelled before the regex existed: 159/174, `concesion_directa` precision 29/29 but recall 29/43, and uneven — ESTADO 3/9, LOCAL 24/31, so the predicted direct share is biased down everywhere and relatively more so for ESTADO (a third of its labelled share predicted, against three quarters of LOCAL's); `evaluar_ruta` is the eighteenth entry point, no database. Adequacy / P6 is the owner's call. §35.)* *(2026-09-25: **unit S6b built** — the award procedure and contract type on `contrato` (four raw columns from `<analisis>`, `anuncios_l1/4`), a `reparseado` outcome in `proyeccion_boe`, and `v_metrica_procedimiento` in place of P7's `no computable:` line; migration `0026` **written, unapplied on 5433**. §36.)* *(2026-09-25: **unit P5b built** — `regex-v1`'s route stored per version in `ruta_convocatoria` and served by `metricas` as a per-`nivel1` bracket of the four routes, R5 and R6 as sub-rows, with the held-out error computed at runtime beneath it; `rutas` is the nineteenth entry point; migration `0027` **written, unapplied on 5433**. §37.)* *(2026-09-28: **February 2025 loaded** through the queue — 28/28 days, 50,058 grants, 0 quarantined, €4.11B, two calls (DANA, the Valencian universities) 64% of it; the curated `Q` list grows from 20 to 32 NIFs, every untyped `Q` with ≥ €1M, so money without a type falls from 17.589% to 1.190% once `entidades` runs; the owner keeps R2 as it is for the February labelled set. §38.)*
+Test suite: **3,058 passed, 11 deselected, 1 xfailed** offline on CPython 3.12.13 (2026-09-28: 3,058, unchanged by §38 — the curated list only changes a pinned dictionary — and run for §38 on CPython **3.13.13**, the version `uv` picked for a fresh worktree venv, since `requires-python` is only `>=3.12`; 3,058 with `d867ee0`, the `metricas` fix for a top-1 with no numerator — three tests added; 2026-09-25: 3,055 with P5b's final-review fix wave — two tests added; 3,053 with P5b, §37 — fifty-four tests added; 2,999 with S6b's final-review fix wave — one test with two cases added; 2,997 with S6b, §36 — forty-nine tests added; 2,948 with P5's final-review fix wave — six tests added; 2,942 with P5, §35 — ninety-nine tests added across its six tasks; 2,843 with P4's labels, §34 — two tests added; 2,841 with P7b, §33 — eight tests added; 2,833 after P3b, §32, with its final-review fix wave — four tests added; 2,829 before it; 2,784 after F1, §31, and S8b, §30, merged — the two touched disjoint test files, and the `def test_` count adds up: 1,966 + 43 + 19 = 2,028; 2,765 on F1's branch alone, 2,725 on S8b's alone; 2,694 after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
 and **11** tests carry `-m red`, of which unit 7's byte-identity test is the only one
 ever run (it passed, 2026-09-17). *(This line read 1,815 from 2026-09-17 to 2026-09-22.)*
 
@@ -2152,6 +2152,105 @@ failure mode this repository's phase-1 post-mortem identified:
    decision (`PLAN.md` D4) and now also because `entidad` is no longer keyed by
    `nif` alone. A test replaces it after projection exists. The spec drawings in
    `storage/01-model.md` now say so.
+
+---
+
+## 38. February 2025 in production. Loaded 2026-09-28
+
+The second month the persistent database keeps, and the first through the work queue from an
+empty month (January went in through `barrido` in §16 and was re-swept by the queue in §29).
+The owner authorised February only, and then asked to work with January and February before
+loading more.
+
+| Stage | Who | Wall clock | Result |
+|---|---|---|---|
+| `cola encolar bdns 2025-02-01 2025-02-28` | owner | — | 28/28 nuevas |
+| `cola procesar bdns` | owner | **13 min 44 s** (19:42:40 → 19:56:24 UTC) | 28/28 `hecho`, **1 attempt each**, 176 pages, 0 `fallido`, 0 `dead_letter` |
+| `proyeccion 2025-02-01 2025-02-28` | Claude, at the owner's "run them" | ~11 s | 50,058 read, **50,058 nuevas, 0 cuarentenados**, 0 fallos |
+| `entidades` | Claude | seconds | 31,286 new, 27,381 updated, 2 retained; 41,178/41,178 counts conserved |
+| `convocantes` | Claude | seconds | 341 new, 763 current; 91,236/91,236 grants with a payer |
+| `rutas` | Claude | seconds | `regex-v1`: 2,028 new, 1,135 unchanged, 3,163 in all |
+| `cobertura`, `metricas` | Claude | seconds | both exit 0 |
+
+**The owner's first run of the four follow-up commands left no trace on 5433**: no February
+row, no running process, nothing listening on 5432, nothing in the shell history. The cause
+was not established. They were re-run from this session, and a read-only `count(*)` by
+`fecha_concesion` is what showed both states. After any writing command, check the table it
+writes, not the prompt that came back.
+
+### What the source contains in February
+
+**1,584,722 records received**; **stored equals declared on every one of the 28 days** (the
+latest fetch of each page, summed per day, against `conteos_dia.total_elements`). Of them,
+**50,058 are organisations: 3.159%**, against January's 1.668%. The largest day is
+**2025-02-18, 462,476 records**, 99.3% natural persons, done in under five minutes. Still no
+mega-day: 2025-11-03 is 2,199,126.
+
+**Money:** €4,494,734,591.88 `importe`, **€4,111,535,424.01 `ayuda_equivalente`**, 5.6×
+January's €733.6M on 1.2× the grants. Two calls explain 64% of it:
+
+| call | `nivel1` | grants | `ayuda_equivalente` | `regex-v1` |
+|---|---|---|---|---|
+| 1014604, DANA damage to town councils (RDL 6/2024, art. 5) | ESTADO | 78 | €1,745,310,104.41 | `concesion_directa`, R2 |
+| 1023791, transfer to the Valencian public universities, 2025 | AUTONOMICA | 5 | €886,577,105.20 | `sin_determinar`, `ninguna` |
+
+So in the route bracket the money side of ESTADO's `directa (título)` (€1.85B of €2.52B) is
+mostly one call, and AUTONOMICA's `sin_determinar` (€1.18B of €1.67B) is mostly the other. The
+count side (19/178 and 307/901 calls) is the half that is not one call. Both halves are printed
+side by side, as P5b decided; this is why.
+
+**NIF extractable on 49,619 of 50,058 (99.123%)**, against January's 92.852%. The 439
+unattributed rows carry **€89,843,851.53**, and €89,106,475.58 of that is **one grant: Spain's
+2025 contribution to CERN** (call 1086253, `NO SE DISPONE`). Ledger-wide the unattributed share
+is 3,382/91,236 = 3.707% of rows and 1.858% of money; in January it was 7.148% of rows and
+0.025% of money. The two halves still disagree, now in the other direction, and one row
+decides the money one.
+
+**Zero quarantined again**, of 50,058. The guards are still unreached by any real population
+(§16's warning stands).
+
+### The curated `Q` list did not cover February, and now does
+
+`entidades` printed `dinero sin tipo de entidad: 836367997.09/4755065909.32 = 17.589%`,
+against January's 3.763%. €798,328,482.19 of it was 746 `Q` NIFs. `Q` has no prefix row;
+it is typed only through `datos/tipo_entidad_excepciones.csv` (DP1-4), which held the twenty
+NIFs observed in January.
+
+**The rule this time: every untyped `Q` NIF with at least €1M of current `ayuda_equivalente`**.
+There are twelve, 97.7% of the `Q` gap. The thirteenth has €0.78M. Typed on the same grounds as
+January's rows:
+
+- `administracion` (6): the Universitat de València, Alicante, Jaume I and Miguel Hernández
+  (public universities), the ICS's Hospital Germans Trias (public health body), and the
+  Consorcio de la Zona Franca (public consortium).
+- `otros` (6, DP1-6, corporaciones de derecho público): five councils of lawyers' or
+  procurators' colleges, and the Ribera del Duero regulatory council.
+
+Alicante was already in January (€25,950 then) and below that month's cut. The CSV goes from
+20 rows to 32; `test_tipo_entidad.py` pins it row by row. No code changed.
+
+**The owner's `entidades` run is what applies it**. Measured read-only beforehand: money
+without a type falls from 17.589% to **56,573,502.63 / 4,755,065,909.32 = 1.190%**, per month
+3.760% January and 0.721% February. Entities without a type fall from 2,070 to 2,058 of
+58,584. What stays untyped: 734 `Q` NIFs below €1M (€18,533,987.73), `V` €37,819,990.09
+(D-1, the owner's, not touched), and crumbs. The rule will need running again after each
+month is loaded; it is a CSV line per NIF.
+
+### Decided by the owner, 2026-09-28
+
+- **Work with January and February before loading more.** The other ten months wait.
+- **The guide's R2 list stays as it is for the February labelled set** (the question §35,
+  decision 3, deferred to "the next labelled set"). February is labelled by the same guide
+  as January, so the two measure the same thing.
+
+### Left for later
+
+- The February held-out test of `regex-v1` (DP5-9): a fresh draw from February, labelled
+  before the regex's answers are seen, scored once. It is what answers P6.
+- `l0_paginas` holds three development windows from 2026-09-03/05, which `cobertura` prints
+  as `ventanas del mes barridas/2026-09: 3/30`. Deleting them is the owner's call.
+- `conciliacion` against `grandesbeneficiarios` for two months: ~15 live requests, the
+  owner's.
 
 ---
 

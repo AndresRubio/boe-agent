@@ -45,6 +45,8 @@ P5 (the award-route classifier) waits on P4's labels: the file ships with 0 of 2
 
 > *2026-09-25: P5b is built (`PROGRESS.md` §37). `0027` is unapplied on 5433; running `rutas` there is the owner's call, and until `0026` and `0027` are both applied there, `metricas` exits 2 on 5433. The order there: first `proyeccion_boe 2025-01-15`, which applies `0026` and re-projects the day (S6b, §36); then `rutas`, which fills `ruta_convocatoria`. Every writing command applies every pending migration, so from a checkout with P5b the first of the two also applies `0027`.*
 
+> *2026-09-28: **February 2025 is loaded on 5433** (`PROGRESS.md` §38): 28/28 days through the queue, 50,058 grants, 0 quarantined, 91,236 current grants in all. The curated `Q` list grows from 20 to 32 NIFs (every untyped `Q` with at least €1M), which takes money without a type from 17.589% to 1.190% once `entidades` runs there. The owner will work with January and February before loading more.*
+
 > *The unit-8 row read "`anuncio`/`lote`" from 2026-09-17 to 2026-09-22. **Neither table
 > has ever existed**: unit 8 built `contrato` and `contrato_cuarentena`, decision 16 having
 > collapsed the pair into one row per award. The error was not cosmetic — the buyer columns
