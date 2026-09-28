@@ -48,7 +48,7 @@ P5 (the award-route classifier) waits on P4's labels: the file ships with 0 of 2
 
 > *2026-09-28: **February 2025 is loaded on 5433** (`PROGRESS.md` §38): 28/28 days through the queue, 50,058 grants, 0 quarantined, 91,236 current grants in all. The curated `Q` list grows from 20 to 32 NIFs (every untyped `Q` with at least €1M), which takes money without a type from 17.589% to 1.190% once `entidades` runs there. The owner will work with January and February before loading more.*
 
-> *2026-09-28: P5c is built (`PROGRESS.md` §39). `regex-v1`, unchanged, scored once on February: 174/197, direct-award precision 53/53, recall 53/76; the weak stratum is LOCAL (25/41), where in January it was ESTADO (3/9). The months are printed separately, never summed. Nothing on the award route is publishable; P6 is the owner's call.*
+> *2026-09-28: P5c is built (`PROGRESS.md` §39). `regex-v1`, unchanged, scored once on February: 174/197, direct-award precision 53/53, recall 53/76; the lowest stratum recall is LOCAL (25/41), where in January it was ESTADO (3/9); at these n that difference cannot be told from chance. The months are printed separately, never summed. Nothing on the award route is publishable; P6 is the owner's call.*
 
 > *The unit-8 row read "`anuncio`/`lote`" from 2026-09-17 to 2026-09-22. **Neither table
 > has ever existed**: unit 8 built `contrato` and `contrato_cuarentena`, decision 16 having

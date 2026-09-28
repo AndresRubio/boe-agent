@@ -27,16 +27,13 @@ Invariantes:
   se imprime como cero.
 - `v_metrica_ruta` (P5b) sale como horquilla: por nivel1, las cuatro rutas
   lado a lado en pares `n/N` y `e/E`, R5 y R6 debajo de la directa, **ningún
-  porcentaje**, y debajo el error medido de `regex-v1` en el conjunto de
-  prueba, calculado al ejecutarse con `evaluar(cargar_prueba())` ANTES de
-  conectar: si no se puede calcular, sale con 2 sin imprimir nada. Quién
-  etiquetó sale de las mismas filas. Debajo de la horquilla sale el error
-  medido de `regex-v1` en cada conjunto de prueba, enero y febrero, uno
-  debajo del otro y nunca sumados (`cargar_prueba` y
-  `cargar_prueba_febrero`, P5c): los dos conjuntos salen de poblaciones y
-  cuotas distintas, y cada bloque decide su propia línea del
-  suelo. Si cualquiera de los dos ficheros falla, sale con 2 antes de
-  conectar, nombrándolo. Con una `VERSION` que no es la del
+  porcentaje**, y debajo el error medido de `regex-v1` en cada conjunto de
+  prueba, enero y febrero, uno debajo del otro y nunca sumados
+  (`cargar_prueba` y `cargar_prueba_febrero`, P5c): los dos conjuntos salen
+  de poblaciones y cuotas distintas. Cada bloque nombra su mes y a quién
+  etiquetó (de sus propias filas) y decide su propia línea del suelo. Los dos
+  se calculan al ejecutarse ANTES de conectar: si cualquiera de los dos
+  ficheros falla, sale con 2 sin imprimir nada, nombrándolo. Con una `VERSION` que no es la del
   conjunto de prueba (`VERSION_DE_LA_PRUEBA`), una sola línea que lo dice y
   ni error ni horquilla.
 - Sale con 0, **salvo con el esquema a medias (sale con 2)**, nombrando lo

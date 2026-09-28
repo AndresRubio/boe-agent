@@ -111,7 +111,7 @@ own `concesion_directa` precision is `n/n` with `n > 0` over TODOS;
 otherwise its line says the figure is not a floor in that month, with the precision pair. The
 `VERSION_DE_LA_PRUEBA` guard covers both blocks.
 
-*Corrected 2026-09-28 (Task 4 review): this said "`n/n` with `n > 0` in every stratum it measured". TODOS at `n/n` is the same condition in substance: a stratum whose precision is `0/0` predicted no directs, so it has no false positive and the floor holds there. The code keeps P5b's rule on TODOS.*
+*Corrected 2026-09-28 (Task 4 review): this said "`n/n` with `n > 0` in every stratum it measured". The code keeps P5b's rule, `n/n` with `n > 0` over TODOS. The two are **not equivalent in general**: they differ when a stratum has rows and precision `0/0`, which fails the original rule and passes TODOS (and `0/0` is precision unmeasured, not perfect). Neither month has such a stratum, so the output is the same today (final review, 2026-09-28).*
 
 ## 3. What P5c does not build
 
@@ -139,4 +139,4 @@ otherwise its line says the figure is not a floor in that month, with the precis
 - **More than two months.** February's titles are a second sample, not the year.
 - **Independence from January.** 61 AUTONOMICA and 46 LOCAL calls in the population also had
   January grants; recurring programmes make the months related populations.
-- **A tight ESTADO figure.** 60 of 64 calls; one error moves a precision by several points.
+- **A tight ESTADO figure.** 60 of 64 calls; one error moves a recall or precision by several points.

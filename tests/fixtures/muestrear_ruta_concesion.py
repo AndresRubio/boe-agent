@@ -118,8 +118,8 @@ def muestrear(
 
     `ventana`: `(desde, hasta)` ISO sobre `fecha_concesion`, extremos incluidos
     (P5c: febrero de 2025). `None` por defecto: la consulta recibe `desde` y
-    `hasta` nulos y el filtro no actúa, así que P4 y P5 sortean lo mismo que
-    antes. Por qué: P5c necesita otra población sin cambiar el sorteo de las
+    `hasta` nulos y el filtro no actúa, así que P4 y P5, sobre los mismos
+    datos, sortean lo mismo que antes. Por qué: P5c necesita otra población sin cambiar el sorteo de las
     dos anteriores; las fechas van como parámetros, nunca interpoladas.
     """
     estratos = list(cuotas)

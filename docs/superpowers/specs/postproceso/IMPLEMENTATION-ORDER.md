@@ -124,7 +124,7 @@ Spec: [03](03-clasificacion.md)
 
 *Built 2026-09-25 as unit P5b (`PROGRESS.md` §37): step 4 of [03](03-clasificacion.md) is done — `ruta_convocatoria` stores the route per version, and `v_metrica_ruta` serves the bracket; `0027` unapplied on 5433.*
 
-*2026-09-28 (unit P5c, `PROGRESS.md` §39): the test on another month (DP5-9) is done. `regex-v1`, unchanged, scored once on a fresh February 2025 draw of 197 labelled blind: 174/197; `concesion_directa` precision 53/53, recall 53/76, and the recall differs across strata again, but the other way (ESTADO 10/13, AUTONOMICA 15/19, LOCAL 25/41; January's weak stratum was ESTADO). The direct count stays a floor in both months. Whether P6 is needed is still the owner's call.*
+*2026-09-28 (unit P5c, `PROGRESS.md` §39): the test on another month (DP5-9) is done. `regex-v1`, unchanged, scored once on a fresh February 2025 draw of 197 labelled blind: 174/197; `concesion_directa` precision 53/53, recall 53/76, by stratum ESTADO 10/13, AUTONOMICA 15/19, LOCAL 25/41. The lowest stratum is LOCAL, where in January it was ESTADO, but at these n neither February's stratum differences nor either stratum's change between the months can be told from chance. The direct count stays a floor in both months. Whether P6 is needed is still the owner's call.*
 
 ### P6. Ollama classifier — only if P5 is inadequate
 Evaluated on the same labels. Skipped entirely if the regex suffices.
