@@ -2165,7 +2165,7 @@ loading more.
 | Stage | Who | Wall clock | Result |
 |---|---|---|---|
 | `cola encolar bdns 2025-02-01 2025-02-28` | owner | — | 28/28 nuevas |
-| `cola procesar bdns` | owner | **13 min 44 s** (19:42:40 → 19:56:24 UTC) | 28/28 `hecho`, **1 attempt each**, 176 pages, 0 `fallido`, 0 `dead_letter` |
+| `cola procesar bdns` | owner | **~13 min 44 s** (first day's `conteos_dia` observation 19:42:40 → last day's completion 19:56:24 UTC) | 28/28 `hecho`, **1 attempt each** (the command printed `intentos 1` per day), 176 pages, 0 `fallido`, 0 `dead_letter` |
 | `proyeccion 2025-02-01 2025-02-28` | Claude, at the owner's "run them" | ~11 s | 50,058 read, **50,058 nuevas, 0 cuarentenados**, 0 fallos |
 | `entidades` | Claude | seconds | 31,286 new, 27,381 updated, 2 retained; 41,178/41,178 counts conserved |
 | `convocantes` | Claude | seconds | 341 new, 763 current; 91,236/91,236 grants with a payer |
