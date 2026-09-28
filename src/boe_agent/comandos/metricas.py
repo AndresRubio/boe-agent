@@ -27,10 +27,13 @@ Invariantes:
   se imprime como cero.
 - `v_metrica_ruta` (P5b) sale como horquilla: por nivel1, las cuatro rutas
   lado a lado en pares `n/N` y `e/E`, R5 y R6 debajo de la directa, **ningún
-  porcentaje**, y debajo el error medido de `regex-v1` en el conjunto de
-  prueba, calculado al ejecutarse con `evaluar(cargar_prueba())` ANTES de
-  conectar: si no se puede calcular, sale con 2 sin imprimir nada. Quién
-  etiquetó sale de las mismas filas. Con una `VERSION` que no es la del
+  porcentaje**, y debajo el error medido de `regex-v1` en cada conjunto de
+  prueba, enero y febrero, uno debajo del otro y nunca sumados
+  (`cargar_prueba` y `cargar_prueba_febrero`, P5c): los dos conjuntos salen
+  de poblaciones y cuotas distintas. Cada bloque nombra su mes y a quién
+  etiquetó (de sus propias filas) y decide su propia línea del suelo. Los dos
+  se calculan al ejecutarse ANTES de conectar: si cualquiera de los dos
+  ficheros falla, sale con 2 sin imprimir nada, nombrándolo. Con una `VERSION` que no es la del
   conjunto de prueba (`VERSION_DE_LA_PRUEBA`), una sola línea que lo dice y
   ni error ni horquilla.
 - Sale con 0, **salvo con el esquema a medias (sale con 2)**, nombrando lo
@@ -40,13 +43,18 @@ Spec: `docs/superpowers/specs/2026-09-23-unidad-p7-metricas-design.md` §2.1.
 """
 
 import sys
+from typing import NamedTuple
 
 from boe_agent.db.conexion import conectar
 from boe_agent.db.entidades import Cuota
 from boe_agent.db.lectura import leer
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.dominio.clasificador_ruta import ORDEN_CLASES, VERSION, Evaluacion, evaluar
-from boe_agent.dominio.ruta_concesion import ConjuntoSinEtiquetar, cargar_prueba
+from boe_agent.dominio.ruta_concesion import (
+    ConjuntoSinEtiquetar,
+    cargar_prueba,
+    cargar_prueba_febrero,
+)
 
 #: La versión que midió el conjunto de prueba empaquetado. Con otra
 #: `VERSION` en el código, el error medido no se imprime, y la horquilla
@@ -290,8 +298,22 @@ def _enumerar(nombres: list[str]) -> str:
     return f"{', '.join(nombres[:-1])} y {nombres[-1]}"
 
 
-def _lineas_error(evaluaciones: tuple[Evaluacion, ...], etiquetadores: tuple[str, ...]) -> list[str]:
-    """El error medido de `VERSION` en el conjunto de prueba, por estrato:
+class Medida(NamedTuple):
+    """El error medido de `VERSION` en un conjunto de prueba: el mes que
+    cubre, su evaluación por estrato y quién etiquetó sus filas.
+
+    Por qué: el fichero de prueba no trae la fecha de las concesiones (sólo
+    la de la etiqueta), así que el mes viaja con la medida en vez de
+    escribirse dentro de `_lineas_error`; con dos meses, un mes escrito a
+    mano en la cabecera sería falso para uno de los dos."""
+
+    mes: str
+    evaluaciones: tuple[Evaluacion, ...]
+    etiquetadores: tuple[str, ...]
+
+
+def _lineas_error(medida: Medida) -> list[str]:
+    """El error medido de `VERSION` en el conjunto de prueba de `medida.mes`, por estrato:
     las cuatro clases, con el nombre de la horquilla, con precisión y
     exhaustividad en pares y con n; un estrato sin filas de prueba lo dice.
     La cabecera nombra a quien etiquetó (`_quien_etiqueto`). La última línea
@@ -301,14 +323,15 @@ def _lineas_error(evaluaciones: tuple[Evaluacion, ...], etiquetadores: tuple[str
 
     Por qué se calcula aquí y no se copia: el dueño pidió el error al lado
     de la horquilla cada vez, sacado del fichero empaquetado al ejecutarse;
-    una cifra copiada seguiría ahí el día que dejara de ser verdad. El mes
-    ("enero de 2025") va escrito: el fichero de prueba no trae la fecha de
-    las concesiones, sólo la de la etiqueta."""
+    una cifra copiada seguiría ahí el día que dejara de ser verdad. Cada
+    mes es un bloque con su propia línea del suelo: nunca se suman dos meses
+    (DP5c-6)."""
+    evaluaciones, etiquetadores = medida.evaluaciones, medida.etiquetadores
     por_estrato = {e.estrato: e for e in evaluaciones}
     todos = por_estrato["TODOS"]
     lineas = [
         f"   error medido de {VERSION} en el conjunto de prueba ({todos.filas} convocatorias"
-        f" de enero de 2025 {_quien_etiqueto(etiquetadores)}; no es la población de arriba):"
+        f" de {medida.mes} {_quien_etiqueto(etiquetadores)}; no es la población de arriba):"
     ]
     for e in evaluaciones:
         if not e.filas:
@@ -345,10 +368,9 @@ def _lineas_error(evaluaciones: tuple[Evaluacion, ...], etiquetadores: tuple[str
     return lineas
 
 
-def _lineas_ruta(
-    filas: list[tuple], evaluaciones: tuple[Evaluacion, ...], etiquetadores: tuple[str, ...]
-) -> list[str]:
-    """La horquilla de `v_metrica_ruta` y, debajo, su error medido. Si la
+def _lineas_ruta(filas: list[tuple], medidas: tuple[Medida, ...]) -> list[str]:
+    """La horquilla de `v_metrica_ruta` y, debajo, su error medido en cada
+    mes de `medidas`, en ese orden y sin sumarlos. Si la
     vista sirve otra versión que `VERSION`, una sola línea que lo dice: el
     error medido sería de otro clasificador, y la horquilla no sale sin él.
     Lo mismo si `VERSION` no es `VERSION_DE_LA_PRUEBA`: el error del
@@ -394,21 +416,21 @@ def _lineas_ruta(
                         f"         {nombre}: {_par(v[f'convocatorias_{regla}'], n)}"
                         f" convocatorias · {_par(v[f'euros_{regla}'], e)} €"
                     )
-    lineas.extend(_lineas_error(evaluaciones, etiquetadores))
+    for medida in medidas:
+        lineas.extend(_lineas_error(medida))
     return lineas
 
 
 def _informar(
     filas: dict[str, list[tuple]],
     companeras: list[tuple],
-    evaluaciones: tuple[Evaluacion, ...],
-    etiquetadores: tuple[str, ...],
+    medidas: tuple[Medida, ...],
 ) -> None:
     """Imprime, por vista y en el orden de `VISTAS`, su cabecera, sus filas
     y en seguida el bloque de compañeras de cada libro que sirve; después,
     las líneas de `NO_COMPUTABLES`. No devuelve nada, no toca la base y no
-    sale a la red. La ruta sale con su error medido debajo, del mismo paso
-    del bucle.
+    sale a la red. La ruta sale con su error medido de cada mes debajo, del mismo
+    paso del bucle.
 
     Por qué: la métrica y sus compañeras salen del mismo paso del bucle
     para que no exista un camino que imprima una sin las otras."""
@@ -421,7 +443,7 @@ def _informar(
         if not filas_vista:
             print("(sin filas)")
         elif vista == "v_metrica_ruta":
-            for linea in _lineas_ruta(filas_vista, evaluaciones, etiquetadores):
+            for linea in _lineas_ruta(filas_vista, medidas):
                 print(linea)
         else:
             print(_cabecera_columnas(vista))
@@ -433,6 +455,19 @@ def _informar(
             _companeras(libro, companeras)
     for linea in NO_COMPUTABLES:
         print(linea)
+
+
+def _medir(mes: str, fichero: str, cargar) -> Medida:
+    """Carga un conjunto de prueba y mide `VERSION` en él. Si no se puede,
+    dice qué fichero por stderr y sale con 2.
+
+    Por qué: con dos ficheros, un mensaje sin nombre no diría cuál falló."""
+    try:
+        prueba = cargar()
+        return Medida(mes, evaluar(prueba), _etiquetadores(prueba))
+    except (ValueError, FileNotFoundError, ConjuntoSinEtiquetar) as exc:
+        print(f"no se puede medir el error de {VERSION} en {fichero}: {exc}", file=sys.stderr)
+        raise SystemExit(2) from exc
 
 
 def _main() -> None:
@@ -448,15 +483,12 @@ def _main() -> None:
     Por qué: aplicar migraciones congela sus checksums para siempre, y ese
     gesto se reserva al propietario; una base sin `0019` no tiene métricas
     que leer, y decirlo es la única salida honesta. El error de `regex-v1`
-    se mide antes de conectar: sin él no hay horquilla, y sin horquilla no
-    se abre la base."""
-    try:
-        prueba = cargar_prueba()
-        evaluaciones = evaluar(prueba)
-    except (ValueError, FileNotFoundError, ConjuntoSinEtiquetar) as exc:
-        print(f"no se puede medir el error de {VERSION}: {exc}", file=sys.stderr)
-        raise SystemExit(2) from exc
-    etiquetadores = _etiquetadores(prueba)
+    se mide antes de conectar, en los dos meses: sin él no hay horquilla, y
+    sin horquilla no se abre la base."""
+    medidas = (
+        _medir("enero de 2025", "ruta_concesion_prueba.csv", cargar_prueba),
+        _medir("febrero de 2025", "ruta_concesion_prueba_febrero.csv", cargar_prueba_febrero),
+    )
     conn = conectar()
     try:
         filas = {
@@ -470,7 +502,7 @@ def _main() -> None:
     finally:
         conn.close()
 
-    _informar(filas, companeras, evaluaciones, etiquetadores)
+    _informar(filas, companeras, medidas)
 
 
 if __name__ == "__main__":

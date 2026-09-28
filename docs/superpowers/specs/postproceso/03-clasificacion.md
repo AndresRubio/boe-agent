@@ -109,4 +109,6 @@ Same discipline as quarantine rate, unattributed share and `sin_clasificar` — 
 
 *2026-09-25 (unit P5b): step 4 is built. `ruta_convocatoria` holds `clase`, `regla`, `metodo`, `version` and `clasificado_en` per `(id_convocatoria, version)` — the roadmap's `ruta_concesion`, `metodo_clasificacion` and `version_clasificador` under those names. `metricas` prints the four routes per stratum with `regex-v1`'s held-out error beneath, never one share. The publication rule above holds: no bare percentage. `PROGRESS.md` §37.*
 
+*2026-09-28 (unit P5c): step 2 is done for a second month. `regex-v1`, unchanged, scored once on a fresh February draw of 197 labelled blind with the same guide: 174/197; `concesion_directa` precision 53/53, recall 53/76 (ESTADO 10/13, AUTONOMICA 15/19, LOCAL 25/41). Every error is a missed direct award: 16 R6 named recipients, 5 R2 abbreviations ("Subv Nom"), 1 R5 allocation to a political group, and one regex bug ("sense conveni" read as `convenio`). Step 3 still waits on the owner. `PROGRESS.md` §39.*
+
 The 34.5% / 21.6% / 7.8% figures in [../ingestion/08-measurements.md](../ingestion/08-measurements.md) come from a regex over 3,000 convocatorias with **no labelled set and no measured error**. They are indicative only and must not be published until step 1 above is done.

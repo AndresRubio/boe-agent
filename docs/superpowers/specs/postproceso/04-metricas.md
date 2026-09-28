@@ -107,6 +107,8 @@ in `comandos/metricas.py`.*
 
 *Note 2026-09-25 (P5b): built — `v_metrica_ruta` (`0027`), printed by `metricas` as a bracket per `nivel1` with `regex-v1`'s held-out error beneath, computed at runtime; the unclassified are `v_cobertura`'s `convocatoria sin ruta clasificada` and its money. The `no computable:` line is gone. Never a single direct-award share (the owner, `PROGRESS.md` §35).*
 
+*Note 2026-09-28 (P5c): beneath the bracket, `metricas` prints `regex-v1`'s held-out error once per month, January then February, each with its own floor line; the two months are never summed (`PROGRESS.md` §39).*
+
 ## Contracts — BOE
 
 - **Procedure mix**. Sample: 52% Abierto, 23% Abierto simplificado, 3% Negociado con publicidad. *Negociado sin publicidad* is a named risk indicator in CNMC guidance and the EU anti-corruption literature

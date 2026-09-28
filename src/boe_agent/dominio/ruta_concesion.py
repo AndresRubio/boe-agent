@@ -50,6 +50,7 @@ MINIMO_POR_ESTRATO = 30
 _PAQUETE_DATOS = "boe_agent.datos"
 _NOMBRE_CSV = "ruta_concesion_etiquetas.csv"
 _NOMBRE_PRUEBA = "ruta_concesion_prueba.csv"
+_NOMBRE_PRUEBA_FEBRERO = "ruta_concesion_prueba_febrero.csv"
 _FECHA_ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
@@ -179,6 +180,20 @@ def cargar_prueba(*, ruta: Path | None = None) -> tuple[Etiqueta, ...]:
     Por qué: P5 mide la regex una sola vez sobre convocatorias que nadie vio al
     escribirla (DP5-1, DP5-5); el fichero es otro, la regla de validez es la misma."""
     return _cargar(_NOMBRE_PRUEBA, ruta)
+
+
+@functools.cache
+def cargar_prueba_febrero(*, ruta: Path | None = None) -> tuple[Etiqueta, ...]:
+    """Las filas del conjunto de prueba de febrero de 2025 de P5c
+    (`ruta_concesion_prueba_febrero.csv`), con la misma validación que
+    `cargar_etiquetas` y `cargar_prueba`.
+
+    Por qué: la población de febrero son las convocatorias con una concesión
+    vigente fechada en febrero, sin las de los dos ficheros de enero (DP5c-1);
+    la primera medida de `regex-v1` (enero) se hizo con la regex a la vista de
+    quien la escribía, y otro mes es la única forma de ver si aguanta. El
+    fichero es otro, la regla de validez es la misma."""
+    return _cargar(_NOMBRE_PRUEBA_FEBRERO, ruta)
 
 
 def _exento(filas: int) -> bool:
