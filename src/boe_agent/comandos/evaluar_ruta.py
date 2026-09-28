@@ -1,9 +1,10 @@
 """Punto de entrada de sólo lectura que mide la regex de la ruta de concesión (P5).
 
 Capa `comandos/`: **no abre ninguna conexión**, no aplica ninguna migración y
-no sale a la red. Lee los dos ficheros empaquetados de etiquetas e imprime dos
-bloques: primero el de prueba (la medida única de `regex-v1`, DP5-5) y después
-el de desarrollo (visto al escribir la regex; optimista).
+no sale a la red. Lee los tres ficheros empaquetados de etiquetas e imprime tres
+bloques: primero el de prueba de enero (la primera medida de `regex-v1`, DP5-5),
+después el de prueba de febrero (la segunda, P5c) y al final el de desarrollo
+(visto al escribir la regex; optimista). Los meses no se suman (DP5c-6).
 
 Invariantes:
 - Toda cifra sale como par `n/d = x.x%`; un denominador cero sale `0/0 = sin
@@ -21,7 +22,9 @@ import sys
 from boe_agent.dominio.clasificador_ruta import (
     ORDEN_CLASES, METODO, VERSION, evaluar,
 )
-from boe_agent.dominio.ruta_concesion import ConjuntoSinEtiquetar, Par, cargar_etiquetas, cargar_prueba
+from boe_agent.dominio.ruta_concesion import (
+    ConjuntoSinEtiquetar, Par, cargar_etiquetas, cargar_prueba, cargar_prueba_febrero,
+)
 
 
 def formatear_par(p: Par) -> str:
@@ -73,15 +76,20 @@ def _medir(nombre: str, cargar):
 
 
 def _main() -> None:
-    """Imprime la medida de prueba y después la de desarrollo. Sin conexión,
-    sin migraciones, sin red.
+    """Imprime la medida de prueba de enero, la de febrero y después la de
+    desarrollo. Sin conexión, sin migraciones, sin red.
 
-    Por qué: la medida de prueba es la única que vale para `regex-v1` (DP5-5);
-    la de desarrollo sale después y dice que es optimista."""
-    prueba = _medir("prueba", cargar_prueba)
+    Por qué: enero fue la primera medida de `regex-v1` (DP5-5) y febrero, con un
+    sorteo nuevo etiquetado a ciegas, la segunda (P5c); cada mes sale con su
+    propio bloque y no se suman (DP5c-6). La de desarrollo sale al final y dice
+    que es optimista. Los tres ficheros se cargan y evalúan antes de imprimir
+    nada: uno inservible no deja una salida a medias."""
+    enero = _medir("prueba de enero", cargar_prueba)
+    febrero = _medir("prueba de febrero", cargar_prueba_febrero)
     desarrollo = _medir("desarrollo", cargar_etiquetas)
     print(f"clasificador: {METODO} {VERSION}")
-    informar(f"prueba (medida única de {VERSION})", prueba)
+    informar("prueba de enero (primera medida de regex-v1)", enero)
+    informar("prueba de febrero (segunda medida de regex-v1)", febrero)
     informar("desarrollo (vista al escribir la regex; optimista)", desarrollo)
 
 

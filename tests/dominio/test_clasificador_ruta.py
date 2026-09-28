@@ -17,7 +17,7 @@ from boe_agent.dominio.clasificador_ruta import (
     evaluar,
     normalizar,
 )
-from boe_agent.dominio.ruta_concesion import CLASES, ConjuntoSinEtiquetar, Etiqueta, Par, cargar_etiquetas, cargar_prueba
+from boe_agent.dominio.ruta_concesion import CLASES, ConjuntoSinEtiquetar, Etiqueta, Par, cargar_etiquetas, cargar_prueba, cargar_prueba_febrero
 
 CASOS = [
     # R1: convenio
@@ -280,4 +280,37 @@ def test_la_matriz_de_prueba_de_la_version_vigente_esta_fijada():
         assert VERSION != "regex-v1"
         return
     medida = {e.estrato: {k: v for k, v in e.matriz.items() if v} for e in evaluar(cargar_prueba())}
+    assert medida == fijada
+
+
+#: La matriz de febrero de regex-v1, de la única corrida sobre el sorteo de
+#: febrero de 2025 (P5c, tarea 3, 2026-09-28): la segunda medida, con etiquetas
+#: puestas a ciegas y comiteadas antes de medir (DP5c-5). Sólo celdas no nulas,
+#: clave `(etiquetada, predicha)`, copiadas de esa salida y no ajustadas. Los
+#: meses no se suman (DP5c-6): esta matriz no se mezcla con `MATRIZ_PRUEBA`.
+MATRIZ_PRUEBA_FEBRERO = {
+    "regex-v1": {
+        "ESTADO": {(D, D): 10, (D, C): 1, (D, S): 2, (C, C): 38, (S, S): 9},
+        "AUTONOMICA": {(D, D): 15, (D, S): 4, (C, C): 16, (V, V): 7, (S, S): 18},
+        "LOCAL": {(D, D): 25, (D, C): 1, (D, V): 1, (D, S): 14, (C, C): 2, (V, V): 14, (S, S): 3},
+        "OTROS": {(D, D): 3, (C, C): 12, (V, V): 2},
+        "TODOS": {(D, D): 53, (D, C): 2, (D, V): 1, (D, S): 20, (C, C): 68, (V, V): 23, (S, S): 30},
+    },
+}
+
+
+def test_solo_regex_v1_reclama_la_matriz_de_febrero():
+    # Una versión nueva mide sobre otro conjunto (otros meses), no hereda ésta.
+    assert set(MATRIZ_PRUEBA_FEBRERO) == {"regex-v1"}
+
+
+def test_la_matriz_de_febrero_de_la_version_vigente_esta_fijada():
+    fijada = MATRIZ_PRUEBA_FEBRERO.get(VERSION)
+    if fijada is None:
+        assert VERSION != "regex-v1"
+        return
+    medida = {
+        e.estrato: {k: v for k, v in e.matriz.items() if v}
+        for e in evaluar(cargar_prueba_febrero())
+    }
     assert medida == fijada
