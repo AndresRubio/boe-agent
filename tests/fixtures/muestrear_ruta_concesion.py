@@ -23,6 +23,16 @@ convocatorias ya etiquetadas como desarrollo.
 ```
 BOE_AGENT_DSN=... uv run python tests/fixtures/muestrear_ruta_concesion.py --prueba [ruta.csv]
 ```
+
+Con `--febrero` sortea el conjunto de prueba de P5c: la semilla y las cuotas
+de febrero, sólo convocatorias con una concesión vigente fechada entre el
+2025-02-01 y el 2025-02-28 (`fecha_concesion`), y excluyendo los ids de los
+dos ficheros de enero (desarrollo y prueba de P5). Es excluyente con
+`--prueba`: sale con error si se pasan las dos.
+
+```
+BOE_AGENT_DSN=... uv run python tests/fixtures/muestrear_ruta_concesion.py --febrero [ruta.csv]
+```
 """
 
 from __future__ import annotations
@@ -59,12 +69,22 @@ SEMILLA_PRUEBA = "p5-prueba-2026-09-24"
 CUOTAS_PRUEBA = {"ESTADO": 54, "AUTONOMICA": 60, "LOCAL": 60, "OTROS": 0}
 RUTA_PRUEBA = RAIZ / "src" / "boe_agent" / "datos" / "ruta_concesion_prueba.csv"
 
+SEMILLA_FEBRERO = "p5c-febrero-2026-09-28"
+#: P5c (DP5c-2): 60 por estrato de ESTADO, AUTONOMICA y LOCAL, y los 17 OTROS
+#: que hay en febrero fuera de los dos ficheros de enero.
+CUOTAS_FEBRERO = {"ESTADO": 60, "AUTONOMICA": 60, "LOCAL": 60, "OTROS": 17}
+#: Ventana de `fecha_concesion` (DP5c-1), ambos extremos incluidos.
+VENTANA_FEBRERO = ("2025-02-01", "2025-02-28")
+RUTA_FEBRERO = RAIZ / "src" / "boe_agent" / "datos" / "ruta_concesion_prueba_febrero.csv"
+
 _CONSULTA = """
 WITH convocatorias AS (
     SELECT DISTINCT id_convocatoria, nivel1, convocatoria
     FROM concesion
     WHERE valid_to IS NULL AND nivel1 = ANY(%(estratos)s)
       AND NOT (id_convocatoria = ANY(%(excluir)s::bigint[]))
+      AND (%(desde)s::date IS NULL
+           OR fecha_concesion BETWEEN %(desde)s::date AND %(hasta)s::date)
 ), ordenadas AS (
     SELECT id_convocatoria, nivel1, convocatoria,
            md5(id_convocatoria::text || ':' || %(semilla)s) AS huella,
@@ -83,7 +103,7 @@ ORDER BY array_position(%(estratos)s, nivel1), huella, id_convocatoria
 
 def muestrear(
     conn, *, semilla: str = SEMILLA, cuotas: dict[str, int] = CUOTAS,
-    excluir: tuple[int, ...] = (),
+    excluir: tuple[int, ...] = (), ventana: tuple[str, str] | None = None,
 ) -> list[tuple[int, str, str]]:
     """Sortea, por estrato `nivel1`, `cuotas[nivel1]` convocatorias vigentes
     (`valid_to IS NULL`) ordenadas por `md5(id || ':' || semilla)`.
@@ -95,13 +115,21 @@ def muestrear(
 
     `excluir`: ids que no pueden salir (P5: las 200 de desarrollo). Vacío
     por defecto: el sorteo de P4 no cambia.
+
+    `ventana`: `(desde, hasta)` ISO sobre `fecha_concesion`, extremos incluidos
+    (P5c: febrero de 2025). `None` por defecto: la consulta recibe `desde` y
+    `hasta` nulos y el filtro no actúa, así que P4 y P5 sortean lo mismo que
+    antes. Por qué: P5c necesita otra población sin cambiar el sorteo de las
+    dos anteriores; las fechas van como parámetros, nunca interpoladas.
     """
     estratos = list(cuotas)
     with conn.cursor() as cur:
         cur.execute(
             _CONSULTA,
             {"estratos": estratos, "semilla": semilla, "cuotas": json.dumps(cuotas),
-             "excluir": list(excluir)},
+             "excluir": list(excluir),
+             "desde": ventana[0] if ventana else None,
+             "hasta": ventana[1] if ventana else None},
         )
         return [tuple(f) for f in cur.fetchall()]
 
@@ -139,13 +167,31 @@ def escribir_csv(filas, ruta: Path) -> None:
 
 def main(argv: list[str]) -> int:
     from boe_agent.db.conexion import conectar
-    from boe_agent.dominio.ruta_concesion import cargar_etiquetas
+    from boe_agent.dominio.ruta_concesion import cargar_etiquetas, cargar_prueba
 
-    argumentos = [a for a in argv[1:] if a != "--prueba"]
+    argumentos = [a for a in argv[1:] if a not in ("--prueba", "--febrero")]
     prueba = "--prueba" in argv[1:]
-    semilla, cuotas = (SEMILLA_PRUEBA, CUOTAS_PRUEBA) if prueba else (SEMILLA, CUOTAS)
-    excluir = tuple(e.id_convocatoria for e in cargar_etiquetas()) if prueba else ()
-    ruta = Path(argumentos[0]) if argumentos else (RUTA_PRUEBA if prueba else RUTA_POR_DEFECTO)
+    febrero = "--febrero" in argv[1:]
+    if prueba and febrero:
+        print("--febrero y --prueba son excluyentes: cada uno es un sorteo distinto",
+              file=sys.stderr)
+        return 2
+    ventana = None
+    if febrero:
+        semilla, cuotas, ventana = SEMILLA_FEBRERO, CUOTAS_FEBRERO, VENTANA_FEBRERO
+        # Ni un id de enero puede volver a salir: ni los de desarrollo ni los de prueba.
+        excluir = tuple(sorted(
+            {e.id_convocatoria for e in cargar_etiquetas()}
+            | {e.id_convocatoria for e in cargar_prueba()}
+        ))
+        destino = RUTA_FEBRERO
+    elif prueba:
+        semilla, cuotas = SEMILLA_PRUEBA, CUOTAS_PRUEBA
+        excluir = tuple(e.id_convocatoria for e in cargar_etiquetas())
+        destino = RUTA_PRUEBA
+    else:
+        semilla, cuotas, excluir, destino = SEMILLA, CUOTAS, (), RUTA_POR_DEFECTO
+    ruta = Path(argumentos[0]) if argumentos else destino
     if _ruta_ya_etiquetada(ruta):
         print(
             f"{ruta} ya tiene etiquetas: no se sobrescribe con un sorteo sin etiquetar",
@@ -154,7 +200,9 @@ def main(argv: list[str]) -> int:
         return 1
     conn = conectar()
     try:
-        filas = muestrear(conn, semilla=semilla, cuotas=cuotas, excluir=excluir)
+        filas = muestrear(
+            conn, semilla=semilla, cuotas=cuotas, excluir=excluir, ventana=ventana
+        )
     finally:
         conn.rollback()
         conn.close()

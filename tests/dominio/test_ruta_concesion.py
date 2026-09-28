@@ -23,6 +23,7 @@ from boe_agent.dominio.ruta_concesion import (
     balance,
     cargar_etiquetas,
     cargar_prueba,
+    cargar_prueba_febrero,
     conjunto_evaluable,
 )
 
@@ -131,6 +132,40 @@ class TestCargarPrueba:
         ruta = _csv(tmp_path, ["x,ESTADO,A,,,,"])
         with pytest.raises(ValueError, match="ruta_concesion_etiquetas.csv"):
             cargar_etiquetas(ruta=ruta)
+
+
+class TestCargarPruebaFebrero:
+    def test_carga_dos_filas_sin_etiquetar(self, tmp_path):
+        ruta = _csv(tmp_path, ["1,ESTADO,Ayudas 1,,,,", "2,LOCAL,Ayudas 2,,,,"])
+        etiquetas = cargar_prueba_febrero(ruta=ruta)
+        assert [e.id_convocatoria for e in etiquetas] == [1, 2]
+        assert all(e.ruta_concesion is None for e in etiquetas)
+        assert isinstance(etiquetas, tuple)
+
+    def test_valida_igual_que_los_otros_cargadores(self, tmp_path):
+        ruta = _csv(tmp_path, ["1,ESTADO,Ayudas 1,convenio,claude-opus-5-5,2026-09-28,"])
+        assert cargar_prueba_febrero(ruta=ruta)[0].ruta_concesion == "convenio"
+
+    def test_rechaza_un_nivel1_fuera_de_niveles(self, tmp_path):
+        ruta = _csv(tmp_path, ["1,MUNICIPAL,Ayudas 1,,,,"])
+        with pytest.raises(ValueError, match="nivel1"):
+            cargar_prueba_febrero(ruta=ruta)
+
+    def test_el_error_nombra_el_fichero_de_febrero(self, monkeypatch):
+        from boe_agent.dominio import ruta_concesion as rc
+
+        monkeypatch.setattr(rc, "_leer", lambda ruta, nombre: CABECERA + "\nx,ESTADO,A,,,,\n")
+        rc.cargar_prueba_febrero.cache_clear()
+        try:
+            with pytest.raises(ValueError, match="ruta_concesion_prueba_febrero.csv"):
+                rc.cargar_prueba_febrero()
+        finally:
+            rc.cargar_prueba_febrero.cache_clear()
+
+    def test_el_nombre_del_fichero_empaquetado(self):
+        from boe_agent.dominio import ruta_concesion as rc
+
+        assert rc._NOMBRE_PRUEBA_FEBRERO == "ruta_concesion_prueba_febrero.csv"
 
 
 class TestBalance:
