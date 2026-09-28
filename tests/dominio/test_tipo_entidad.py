@@ -45,14 +45,18 @@ PREFIJOS_PUBLICADOS = {
 
 #: El CSV de excepciones entero, fila a fila.
 EXCEPCIONES_PUBLICADAS = {
+    "Q0332001G": "administracion",  # febrero de 2025, umbral de 1 M€
     "Q0700451H": "otros",
     "Q0818001J": "administracion",
+    "Q0876006H": "administracion",  # febrero de 2025, umbral de 1 M€
+    "Q0921001D": "otros",  # febrero de 2025, umbral de 1 M€
     "Q0968272E": "administracion",
     "Q1500336A": "administracion",
     "Q2802152E": "administracion",
     "Q2818002D": "administracion",
     "Q2818058F": "administracion",
     "Q2861004F": "otros",
+    "Q2863007G": "otros",  # febrero de 2025, umbral de 1 M€
     "Q2866001G": "sin_animo_lucro",
     "Q2871007G": "otros",
     "Q2878009F": "sin_animo_lucro",
@@ -60,11 +64,19 @@ EXCEPCIONES_PUBLICADAS = {
     "Q3667002D": "administracion",
     "Q3918001C": "administracion",
     "Q4421002I": "otros",
+    "Q4618001D": "administracion",  # febrero de 2025, umbral de 1 M€
     "Q4618002B": "administracion",
     "Q4718001C": "administracion",
+    "Q5350015C": "administracion",  # febrero de 2025, umbral de 1 M€
     "Q5850011G": "administracion",
+    "Q5855012J": "otros",  # febrero de 2025, umbral de 1 M€
+    "Q5855029D": "administracion",  # febrero de 2025, umbral de 1 M€
+    "Q5856176B": "otros",  # febrero de 2025, umbral de 1 M€
+    "Q6250003H": "administracion",  # febrero de 2025, umbral de 1 M€
+    "Q7855055E": "otros",  # febrero de 2025, umbral de 1 M€
     "Q8255003I": "sin_animo_lucro",
     "Q8650002B": "administracion",
+    "Q9655801J": "otros",  # febrero de 2025, umbral de 1 M€
 }
 
 
