@@ -1,5 +1,7 @@
 # Unit P5c — "`regex-v1` scored on February" Design, 2026-09-28
 
+> **Status: built 2026-09-28** (`PROGRESS.md` §39).
+
 P5 scored `regex-v1` once, on a January 2025 held-out set, and said the real test would be
 on other months (DP5-9). February 2025 is now loaded (`PROGRESS.md` §38). P5c draws a fresh
 February set, labels it blind with the same guide, and scores `regex-v1` on it once. The
@@ -105,9 +107,11 @@ Beneath the bracket, the held-out error is printed **once per month**, January t
 each block naming its month and labeller, as today's January block does. The months are never
 pooled into one figure: the two sets were drawn from different populations with different
 quotas. Each block carries its own floor line ("`directa (título)` es un suelo …") only if its
-own `concesion_directa` precision is `n/n` with `n > 0` in every stratum it measured;
+own `concesion_directa` precision is `n/n` with `n > 0` over TODOS;
 otherwise its line says the figure is not a floor in that month, with the precision pair. The
 `VERSION_DE_LA_PRUEBA` guard covers both blocks.
+
+*Corrected 2026-09-28 (Task 4 review): this said "`n/n` with `n > 0` in every stratum it measured". TODOS at `n/n` is the same condition in substance: a stratum whose precision is `0/0` predicted no directs, so it has no false positive and the floor holds there. The code keeps P5b's rule on TODOS.*
 
 ## 3. What P5c does not build
 
