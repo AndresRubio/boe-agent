@@ -81,11 +81,14 @@ NOTA_DE_REAPERTURA = (
 )
 
 #: Las que puede violar **la fuente**: todas salen de lo que el anuncio
-#: publica. Un importe de cero, un lote que no es un número o un nombre vacío
+#: publica. Un importe negativo, un lote que no es un número o un nombre vacío
 #: son anomalías del BOE, y la regla del proyecto ante una anomalía de la
-#: fuente es anotarla y seguir, no abortar el día.
+#: fuente es anotarla y seguir, no abortar el día. Un importe de 0,00 ya no
+#: lo es: el BOE lo publica para acuerdos marco, concesiones y servicios sin
+#: coste, y `0028` (S9b) lo admite; la guarda que queda es
+#: `contrato_importe_no_negativo`.
 _CHECKS_DE_LA_FUENTE = frozenset({
-    "contrato_importe_positivo",
+    "contrato_importe_no_negativo",
     "contrato_lote_es_numerico",
     "contrato_adjudicatario_no_vacio",
     # Mismo origen y misma forma que `contrato_adjudicatario_no_vacio`: el

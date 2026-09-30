@@ -352,8 +352,10 @@ class TestSoloLee:
     ):
         sin_0027 = tmp_path / "migraciones"
         sin_0027.mkdir()
+        # Hasta `0026` inclusive: `0028` (S9b) re-crea `v_cobertura` con las
+        # filas de la ruta, así que depende de `v_ruta_convocatoria`.
         for fichero in Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"):
-            if not fichero.name.startswith("0027"):
+            if fichero.name[:4] < "0027":
                 shutil.copy(fichero, sin_0027 / fichero.name)
         aplicar(conexion_bd, sin_0027)
         conexion_bd.commit()
