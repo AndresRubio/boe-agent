@@ -6,7 +6,9 @@ suya recibe un `Cliente`, y ni siquiera de forma transitiva importa `httpx`.
 Invariantes:
 - Tres destinos y ninguno se confunde: una formalización da contratos, una
   licitación no da nada y **no es un defecto**, y lo que adjudica y no se
-  entiende va a cuarentena con sus coordenadas L0.
+  entiende va a cuarentena con sus coordenadas L0. Eso incluye el anuncio
+  con un lote que la base rechaza (`ContratoIncoherente`): sus otros lotes se
+  escriben, el anuncio se anota una vez y la ventana sigue.
 - La población de todas las guardas son las **formalizaciones**, no los
   anuncios: meter licitaciones en el denominador diluiría la tasa con la mitad
   del día que nunca puede fallar.
@@ -65,6 +67,12 @@ POBLACION_CUARENTENA_RANGO_BOE = (
     "formalizaciones que L0 sostuvo para las {ventanas} ventana(s) del rango "
     "que se llegaron a proyectar"
 )
+
+
+#: El invariante de la cuarentena de un anuncio cuyo lote rechaza la base. Es
+#: el quinto valor del conjunto cerrado de `contrato_cuarentena_invariante_conocido`
+#: (`0028`); los otros tres los pone el parser.
+INVARIANTE_CONTRATO_INCOHERENTE = "contrato_incoherente"
 
 
 class VentanaSinDocumentos(ErrorIngesta):
@@ -192,9 +200,12 @@ _NO_SE_ANOTA = _BUGS_QUE_NO_SE_ANOTAN + _PARADAS_DE_CORRIDA_QUE_NO_SE_ANOTAN
 #: Lo que sí se anota como fallo de una ventana y deja seguir el rango, y es una
 #: **lista blanca**: un `ErrorIngesta` que todavía no existe aborta por defecto en
 #: vez de contarse como "día procesado". `VentanaSinDocumentos` es un agujero de
-#: cobertura --un mes con domingos sin edición los trae por diseño--, y
-#: `ContratoIncoherente` una CHECK que puede violar **la fuente**: se anota y sigue.
-_FALLOS_DE_VENTANA = (VentanaSinDocumentos, db_contratos.ContratoIncoherente)
+#: cobertura --un mes con domingos sin edición los trae por diseño-- y es lo
+#: único que queda aquí. `ContratoIncoherente` (una CHECK que puede violar **la
+#: fuente**) ya no escapa de una ventana: `proyectar_ventana` la atrapa por
+#: anuncio y lo pone en cuarentena (S9b), de modo que un lote rechazado no
+#: cuesta la ventana entera ni la deja como un fallo sin cuarentena que nombrar.
+_FALLOS_DE_VENTANA = (VentanaSinDocumentos,)
 
 
 class Resultado(NamedTuple):
@@ -267,7 +278,15 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
     resuelto y hoy vuelve a romperse reabre su fila y suma en `reabiertas`.
 
     Por qué importa: es lo que permite volver a correr un rango entero sin
-    pensarlo, porque proyectar cuesta cero peticiones."""
+    pensarlo, porque proyectar cuesta cero peticiones.
+
+    **Un lote que la base rechaza (`ContratoIncoherente`) no termina la
+    ventana**: se escriben los demás lotes del anuncio, el anuncio va **una**
+    vez a cuarentena con `invariante = 'contrato_incoherente'` y el `detalle`
+    nombra cada lote y su restricción, cuenta en `cuarentenados` y no se da por
+    resuelto en esta pasada. Por qué no lanzar: lanzar dejaba sin proyectar el
+    resto de la ventana y, en el rango, la anotaba como fallo sin ninguna fila
+    de cuarentena que dijera cuál era el anuncio."""
     filas = docs.anuncios_de(conn, ventana)
     if not filas:
         raise VentanaSinDocumentos(
@@ -306,15 +325,45 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
             reabiertas += _contar_reabierta(desenlace)
             continue
 
+        rechazados: list[db_contratos.ContratoIncoherente] = []
         for contrato in salida:
-            estado = db_contratos.guardar_contrato(
-                conn, contrato, source_url=source_url, fetched_at=fetched_at
-            )
+            try:
+                estado = db_contratos.guardar_contrato(
+                    conn, contrato, source_url=source_url, fetched_at=fetched_at
+                )
+            except db_contratos.ContratoIncoherente as exc:
+                # `guardar_contrato` ya deshizo ese lote: la conexión sirve y
+                # los demás lotes se escriben igual, cada uno en su commit.
+                rechazados.append(exc)
+                continue
             escritos += 1
             if estado == db_contratos.CONTRATO_SIN_CAMBIOS:
                 sin_cambios += 1
             elif estado == db_contratos.CONTRATO_REPARSEADO:
                 reparseados += 1
+
+        if rechazados:
+            # Una sola fila por anuncio, aunque sean varios los lotes: el grano
+            # de la cuarentena del BOE es el documento entero. `parcial` es
+            # `None`: no hay nada que rescatar que L1 no tenga ya escrito.
+            desenlace = db_contratos.poner_en_cuarentena(
+                conn,
+                anuncios.ContratoEnCuarentena(
+                    documento_id, INVARIANTE_CONTRATO_INCOHERENTE,
+                    "; ".join(
+                        f"lote {exc.lote}: {exc.restriccion}" for exc in rechazados
+                    ),
+                    None,
+                ),
+                fuente=docs.FUENTE_BOE, endpoint=docs.ENDPOINT_ANUNCIO,
+                ventana=ventana, fetched_at=fetched_at,
+            )
+            cuarentenados += 1
+            reabiertas += _contar_reabierta(desenlace)
+            # Sin el paso de abajo a propósito: escribir los lotes buenos no es
+            # haber arreglado el anuncio, y la fila pendiente que tuviera sigue
+            # diciendo algo cierto.
+            continue
 
         # Sólo si esta pasada lo ha escrito de verdad, y sólo si había algo que
         # cerrar. Nunca porque el `documento_id` esté vigente: ese proxy es el
