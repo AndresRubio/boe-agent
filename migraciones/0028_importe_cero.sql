@@ -61,8 +61,9 @@
 -- compañera de `contratos`.
 --
 -- Ninguna otra vista se re-crea: `v_adjudicacion` sigue siendo de `0026`
--- y las dos métricas de `0025`, de `0025`. Esta migración no se aplica en
--- 5433: aplicarla es decisión del dueño.
+-- y las dos métricas de `0025`, de `0025`. La unidad S9b no la aplica en
+-- 5433: la aplica la primera orden que escribe allí después de fusionarla
+-- (`proyeccion_boe`, DS9b-6), por encargo del dueño.
 
 ALTER TABLE contrato
   DROP CONSTRAINT contrato_importe_positivo,

@@ -70,7 +70,7 @@ POBLACION_CUARENTENA_RANGO_BOE = (
 
 
 #: El invariante de la cuarentena de un anuncio cuyo lote rechaza la base. Es
-#: el quinto valor del conjunto cerrado de `contrato_cuarentena_invariante_conocido`
+#: el cuarto valor del conjunto cerrado de `contrato_cuarentena_invariante_conocido`
 #: (`0028`); los otros tres los pone el parser.
 INVARIANTE_CONTRATO_INCOHERENTE = "contrato_incoherente"
 
@@ -351,7 +351,7 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
                 anuncios.ContratoEnCuarentena(
                     documento_id, INVARIANTE_CONTRATO_INCOHERENTE,
                     "; ".join(
-                        f"lote {exc.lote}: {exc.restriccion}" for exc in rechazados
+                        f"lote {exc.lote or 'sin número'}: {exc.restriccion}" for exc in rechazados
                     ),
                     None,
                 ),

@@ -82,9 +82,11 @@ still exit the range with 1, as designed.
 Nothing divides by an amount and nothing filters `> 0`. **Euro sums do not change; every
 count includes the 0,00 lots.** Named here so no one mistakes it:
 
-- `v_metrica_concentracion_organo`: `adjudicatarios` counts a winner at 0 €; `euros_top1`
-  becomes `0.00` (printed `0.000%`) where the only keyed winners are at 0, instead of
-  `sin clave`. Both are true statements about real winners.
+- `v_metrica_concentracion_organo`: `adjudicatarios` counts a winner at 0 €; where the
+  only keyed winners are at 0 and some winner without a key has money, `euros_top1` becomes
+  `0.00` (printed `0.000%`) instead of `sin clave`; where every winner is keyed and at 0,
+  `euros` is 0, so `top1` prints `0.00/0.00 = sin denominador` and `hhi` prints `-`. All
+  are true statements about real winners (final review, 2026-09-30).
 - `v_metrica_solapamiento`: a NIF with grants and only 0 € contracts is an overlap with
   `euros_contratos 0.00` — a real public contract, printed as a pair.
 - `v_metrica_composicion` and `v_metrica_procedimiento`: lot counts rise, euros do not.
