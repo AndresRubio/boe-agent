@@ -17,6 +17,7 @@ from __future__ import annotations
 import glob
 import itertools
 import json
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -1905,3 +1906,247 @@ class TestUnCambioDelParserSobreUnAnuncioQueSigueRoto:
         assert [fila[1] for fila in proyeccion_boe.cuarentena_del_rango(conn, [VENTANA])] == [
             "BOE-B-2025-8960",
         ]
+
+
+# ---------------------------------------------------------------------------
+# S9b: el importe 0,00 se guarda, y un lote que la base rechaza no tira la ventana
+# ---------------------------------------------------------------------------
+
+
+def _guardar_anuncio(conn, identificador: str, texto: str, ventana: str = VENTANA) -> None:
+    docs.guardar_documento(
+        conn, fuente=docs.FUENTE_BOE, endpoint=docs.ENDPOINT_ANUNCIO,
+        ventana=ventana, documento_id=identificador, contenido=texto,
+        source_url=f"https://www.boe.es/diario_boe/xml.php?id={identificador}",
+    )
+
+
+def _fixtura(identificador: str) -> str:
+    return open(
+        f"tests/fixtures/boe/anuncios/{identificador}.xml", encoding="utf-8"
+    ).read()
+
+
+def _con_tercer_lote(texto: str) -> str:
+    """BOE-B-2025-8986 trae dos lotes; esto le añade un tercero copiando cada
+    bloque `N.2) Lote 2` de las secciones 10 a 13 como `N.3) Lote 3`.
+
+    Por qué: es la única fixtura con más de un lote, y para afirmar que el lote
+    1 **y el 3** sobreviven al rechazo del 2 hace falta un tercero. El bloque es
+    el `<dt>` y el `<dd>` que le sigue, y acaba donde el `<dd>` cierra a su misma
+    sangría."""
+    lineas = texto.split("\n")
+    salida: list[str] = []
+    i = 0
+    while i < len(lineas):
+        linea = lineas[i]
+        salida.append(linea)
+        i += 1
+        if not re.match(r"^\s*<dt>\d+\.2\) Lote 2: </dt>$", linea):
+            continue
+        sangria = len(linea) - len(linea.lstrip())
+        bloque = []
+        while True:
+            actual = lineas[i]
+            bloque.append(actual)
+            i += 1
+            cierra = len(actual) - len(actual.lstrip()) == sangria
+            if cierra and actual.lstrip().startswith(("</dd>", "<dd>")) and actual.rstrip().endswith("</dd>"):
+                break
+        salida.extend(bloque)
+        copia = [linea, *bloque]
+        copia = [re.sub(r"(\d+)\.2\) Lote 2", r"\1.3) Lote 3", c) for c in copia]
+        copia = [re.sub(r"(\d+)\.2\.(\d+\))", r"\1.3.\2", c) for c in copia]
+        salida.extend(copia)
+    return "\n".join(salida)
+
+
+def _rechazar_el_lote(monkeypatch, documento_id: str, lote: str) -> list[tuple]:
+    """Hace que la base **de verdad** rechace ese lote: le pone un importe
+    negativo y delega en `guardar_contrato`, que viola
+    `contrato_importe_no_negativo`, deshace y lanza `ContratoIncoherente`. Los
+    demás lotes pasan intactos. Devuelve la lista donde se anota cada rechazo."""
+    real = contratos.guardar_contrato
+    rechazados: list[tuple] = []
+
+    def guardar(conn, contrato, **kwargs):
+        if (contrato.documento_id, contrato.lote) == (documento_id, lote):
+            rechazados.append((contrato.documento_id, contrato.lote))
+            contrato = contrato._replace(importe_adjudicacion=Decimal("-1"))
+        return real(conn, contrato, **kwargs)
+
+    monkeypatch.setattr(contratos, "guardar_contrato", guardar)
+    return rechazados
+
+
+ANUNCIO_DE_TRES_LOTES = "BOE-B-2025-8986"
+
+
+def _tres_anuncios_con_uno_de_tres_lotes(conn) -> None:
+    """Un anuncio de un lote, el de tres lotes, y otro de un lote: en ese orden
+    de identificador, que es el que lee `anuncios_de`."""
+    _guardar_anuncio(conn, "BOE-B-2025-8983", _fixtura("BOE-B-2025-8983"))
+    _guardar_anuncio(
+        conn, ANUNCIO_DE_TRES_LOTES, _con_tercer_lote(_fixtura(ANUNCIO_DE_TRES_LOTES))
+    )
+    _guardar_anuncio(conn, "BOE-B-2025-8987", _fixtura("BOE-B-2025-8987"))
+
+
+class TestLaFixturaDeTresLotes:
+    def test_la_fixtura_sintetica_trae_los_lotes_1_2_y_3(self):
+        salida = anuncios.parsear(
+            _con_tercer_lote(_fixtura(ANUNCIO_DE_TRES_LOTES)), ANUNCIO_DE_TRES_LOTES
+        )
+        assert [c.lote for c in salida] == ["1", "2", "3"]
+
+
+@pytest.mark.db
+class TestUnImporteCeroSeProyectaComoEs:
+    def test_un_lote_a_cero_coma_cero_cero_es_un_contrato_a_cero(self, conn):
+        texto = _fixtura("BOE-B-2025-8960")
+        assert "<dd>4.526,60 euros.</dd>" in texto
+        # Sólo la oferta seleccionada (13.1): la de menor coste queda como está.
+        _guardar_anuncio(
+            conn, "BOE-B-2025-8960",
+            texto.replace("<dd>4.526,60 euros.</dd>", "<dd>0,00 euros.</dd>", 1),
+        )
+        r = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+        assert (r.contratos, r.cuarentenados) == (1, 0)
+        assert [f[4] for f in contratos.vigentes(conn, "BOE-B-2025-8960")] == [
+            Decimal("0.00")
+        ]
+        assert contratos.cuarentena_pendiente(conn, VENTANA) == []
+
+
+@pytest.mark.db
+class TestUnLoteRechazadoPorLaBaseNoTiraLaVentana:
+    def test_los_otros_lotes_se_escriben_y_el_anuncio_va_a_cuarentena_una_vez(
+        self, conn, monkeypatch
+    ):
+        _tres_anuncios_con_uno_de_tres_lotes(conn)
+        rechazados = _rechazar_el_lote(monkeypatch, ANUNCIO_DE_TRES_LOTES, "2")
+
+        r = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        assert rechazados == [(ANUNCIO_DE_TRES_LOTES, "2")]
+        assert (r.formalizaciones, r.cuarentenados, r.resueltas) == (3, 1, 0)
+        # 1 (primero) + lotes 1 y 3 (segundo) + 1 (tercero): el lote 2 no cuenta.
+        assert r.contratos == 4
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT documento_id, lote FROM contrato WHERE valid_to IS NULL"
+                " ORDER BY documento_id, lote"
+            )
+            assert cur.fetchall() == [
+                ("BOE-B-2025-8983", "001"),
+                (ANUNCIO_DE_TRES_LOTES, "1"),
+                (ANUNCIO_DE_TRES_LOTES, "3"),
+                ("BOE-B-2025-8987", None),
+            ]
+            cur.execute(
+                "SELECT documento_id, invariante, detalle, parcial, resuelta_en"
+                " FROM contrato_cuarentena"
+            )
+            (fila,) = cur.fetchall()
+        assert fila[0] == ANUNCIO_DE_TRES_LOTES
+        assert fila[1] == "contrato_incoherente"
+        assert "lote 2: contrato_importe_no_negativo" in fila[2]
+        assert "lote 1" not in fila[2] and "lote 3" not in fila[2]
+        assert fila[3] is None and fila[4] is None
+
+    def test_dos_lotes_rechazados_van_en_un_solo_detalle(self, conn, monkeypatch):
+        _tres_anuncios_con_uno_de_tres_lotes(conn)
+        real = contratos.guardar_contrato
+
+        def guardar(conn, contrato, **kwargs):
+            if contrato.documento_id == ANUNCIO_DE_TRES_LOTES and contrato.lote in ("1", "3"):
+                contrato = contrato._replace(importe_adjudicacion=Decimal("-1"))
+            return real(conn, contrato, **kwargs)
+
+        monkeypatch.setattr(contratos, "guardar_contrato", guardar)
+        r = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        assert (r.cuarentenados, r.contratos) == (1, 3)
+        with conn.cursor() as cur:
+            cur.execute("SELECT detalle FROM contrato_cuarentena")
+            (detalle,) = [f[0] for f in cur.fetchall()]
+        assert detalle == (
+            "lote 1: contrato_importe_no_negativo; lote 3: contrato_importe_no_negativo"
+        )
+
+    def test_en_el_rango_no_es_un_fallo_de_ventana(self, conn, monkeypatch):
+        _tres_anuncios_con_uno_de_tres_lotes(conn)
+        _rechazar_el_lote(monkeypatch, ANUNCIO_DE_TRES_LOTES, "2")
+        dia = date.fromisoformat(VENTANA)
+
+        resumen = proyeccion_boe.proyectar(conn, dia, dia)
+
+        assert resumen["fallos"] == 0
+        assert resumen["ventanas_con_fallo"] == []
+        assert (resumen["ventanas"], resumen["cuarentenados"]) == (1, 1)
+
+    def test_correrla_dos_veces_deja_una_sola_fila_pendiente(self, conn, monkeypatch):
+        _tres_anuncios_con_uno_de_tres_lotes(conn)
+        _rechazar_el_lote(monkeypatch, ANUNCIO_DE_TRES_LOTES, "2")
+
+        primera = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+        segunda = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        assert (primera.cuarentenados, segunda.cuarentenados) == (1, 1)
+        assert (primera.reabiertas, segunda.reabiertas) == (0, 0)
+        assert (primera.resueltas, segunda.resueltas) == (0, 0)
+        # Lo que ya estaba escrito sale sin cambios, y el lote 2 sigue fuera.
+        assert (segunda.contratos, segunda.sin_cambios) == (4, 4)
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT count(*) FROM contrato_cuarentena WHERE resuelta_en IS NULL"
+            )
+            assert cur.fetchone()[0] == 1
+        assert [f[0] for f in contratos.cuarentena_pendiente(conn, VENTANA)] == [
+            ANUNCIO_DE_TRES_LOTES
+        ]
+
+    def test_un_anuncio_con_un_lote_rechazado_no_se_da_por_resuelto(
+        self, conn, monkeypatch
+    ):
+        # Primera pasada: el parser no lo entiende y queda pendiente
+        # (`sin_adjudicatarios`). Segunda: el BOE lo corrige, el parser lo
+        # entiende, y la base rechaza un lote. Escribir los lotes 1 y 3 no es
+        # haberlo arreglado: la fila vieja sigue pendiente y no cuenta como
+        # resuelta.
+        _guardar_anuncio(conn, "BOE-B-2025-8983", _fixtura("BOE-B-2025-8983"))
+        buena = _con_tercer_lote(_fixtura(ANUNCIO_DE_TRES_LOTES))
+        _guardar_anuncio(
+            conn, ANUNCIO_DE_TRES_LOTES, buena.replace("Adjudicatarios", "Agraciados")
+        )
+        primera = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+        assert primera.cuarentenados == 1
+        _guardar_anuncio(conn, ANUNCIO_DE_TRES_LOTES, buena)
+        _rechazar_el_lote(monkeypatch, ANUNCIO_DE_TRES_LOTES, "2")
+
+        segunda = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        assert (segunda.cuarentenados, segunda.resueltas) == (1, 0)
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT invariante FROM contrato_cuarentena WHERE resuelta_en IS NULL"
+                " ORDER BY id"
+            )
+            assert [f[0] for f in cur.fetchall()] == [
+                "sin_adjudicatarios", "contrato_incoherente",
+            ]
+
+
+class TestContratoIncoherenteYaNoEsUnFalloDeVentana:
+    def test_no_esta_en_la_lista_blanca_de_fallos_de_ventana(self):
+        assert not any(
+            issubclass(contratos.ContratoIncoherente, tipo)
+            for tipo in proyeccion_boe._FALLOS_DE_VENTANA
+        )
+
+    def test_la_excepcion_lleva_lote_y_restriccion_y_su_mensaje_no_cambia(self):
+        exc = contratos.ContratoIncoherente("BOE-B-2025-1", "2", "contrato_x")
+        assert (exc.documento_id, exc.lote, exc.restriccion) == (
+            "BOE-B-2025-1", "2", "contrato_x",
+        )
+        assert str(exc) == "BOE-B-2025-1 lote 2: contrato_x"

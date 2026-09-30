@@ -81,11 +81,14 @@ NOTA_DE_REAPERTURA = (
 )
 
 #: Las que puede violar **la fuente**: todas salen de lo que el anuncio
-#: publica. Un importe de cero, un lote que no es un número o un nombre vacío
+#: publica. Un importe negativo, un lote que no es un número o un nombre vacío
 #: son anomalías del BOE, y la regla del proyecto ante una anomalía de la
-#: fuente es anotarla y seguir, no abortar el día.
+#: fuente es anotarla y seguir, no abortar el día. Un importe de 0,00 ya no
+#: lo es: el BOE lo publica para acuerdos marco, concesiones y servicios sin
+#: coste, y `0028` (S9b) lo admite; la guarda que queda es
+#: `contrato_importe_no_negativo`.
 _CHECKS_DE_LA_FUENTE = frozenset({
-    "contrato_importe_positivo",
+    "contrato_importe_no_negativo",
     "contrato_lote_es_numerico",
     "contrato_adjudicatario_no_vacio",
     # Mismo origen y misma forma que `contrato_adjudicatario_no_vacio`: el
@@ -136,7 +139,20 @@ _CHECKS_DE_ESTE_CODIGO = frozenset({
 
 
 class ContratoIncoherente(ErrorIngesta):
-    """La fila incumple una restricción que la fuente puede violar."""
+    """La fila incumple una restricción que la fuente puede violar.
+
+    Lleva `documento_id`, `lote` y `restriccion` como atributos, no sólo en el
+    texto. Por qué: el conductor (`comandos/proyeccion_boe.py`) pone en
+    cuarentena el anuncio entero con un `detalle` que nombra cada lote rechazado
+    y su restricción, y sacarlos del mensaje o de `__cause__.diag` ataría ese
+    `detalle` al formato de un `str` o a la forma de una excepción de psycopg.
+    El mensaje no cambia: `{documento_id} lote {lote}: {restriccion}`."""
+
+    def __init__(self, documento_id: str, lote: str | None, restriccion: str):
+        super().__init__(f"{documento_id} lote {lote}: {restriccion}")
+        self.documento_id = documento_id
+        self.lote = lote
+        self.restriccion = restriccion
 
 
 def _vigente(cur, documento_id: str, lote: str | None) -> tuple[str, datetime] | None:
@@ -247,8 +263,7 @@ def guardar_contrato(
         conn.rollback()
         if exc.diag.constraint_name in _CHECKS_DE_LA_FUENTE:
             raise ContratoIncoherente(
-                f"{contrato.documento_id} lote {contrato.lote}: "
-                f"{exc.diag.constraint_name}"
+                contrato.documento_id, contrato.lote, exc.diag.constraint_name
             ) from exc
         raise
     except Exception:

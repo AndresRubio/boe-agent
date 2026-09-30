@@ -171,8 +171,9 @@ class TestCadaCheckSalta:
         "cambios, restriccion",
         [
             ({"fila_hash": "corto"}, "contrato_fila_hash_es_sha256_hex"),
-            ({"importe_adjudicacion": "0"}, "contrato_importe_positivo"),
-            ({"importe_adjudicacion": "-1"}, "contrato_importe_positivo"),
+            # El cero ya no está aquí: `0028` (S9b) lo admite, porque es lo
+            # que el BOE publica; lo prueba `test_importe_cero_esquema.py`.
+            ({"importe_adjudicacion": "-1"}, "contrato_importe_no_negativo"),
             ({"documento_id": "BDNS-1"}, "contrato_documento_es_un_anuncio"),
             ({"lote": "uno"}, "contrato_lote_es_numerico"),
             ({"adjudicatario_raw": ""}, "contrato_adjudicatario_no_vacio"),
@@ -203,7 +204,7 @@ class TestElImporteEsUnNumeroYNoSoloPositivo:
     def test_ni_nan_ni_infinito_entran(self, conn, valor):
         with pytest.raises(psycopg.errors.CheckViolation) as exc:
             _fila(conn, importe_adjudicacion=valor)
-        assert exc.value.diag.constraint_name == "contrato_importe_positivo"
+        assert exc.value.diag.constraint_name == "contrato_importe_no_negativo"
 
     def test_y_por_eso_el_agregado_sigue_siendo_un_numero(self, conn):
         _fila(conn)

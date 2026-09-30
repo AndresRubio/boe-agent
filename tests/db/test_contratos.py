@@ -324,17 +324,28 @@ class TestUnCambioDelParserNoEsUnaCorreccion:
 
 
 class TestLoQueLaFuentePuedeRomper:
-    def test_un_importe_de_cero_es_ContratoIncoherente(self, conn):
+    def test_un_importe_negativo_es_ContratoIncoherente(self, conn):
+        # El parser no produce negativos (ninguno en 1.648 contratos de enero
+        # y febrero de 2025); `Contrato` no valida, así que se construye aquí
+        # para ejercer la guarda que queda, `contrato_importe_no_negativo`.
         with pytest.raises(contratos.ContratoIncoherente):
-            _guardar(conn, importe_adjudicacion=Decimal("0"))
+            _guardar(conn, importe_adjudicacion=Decimal("-1"))
 
     def test_y_la_conexion_sigue_usable_despues(self, conn):
         # Sin el rollback, todo lo que viniera detrás moriría con
         # `InFailedSqlTransaction`: un fallo en el anuncio 3 de 46 produciría
         # 43 errores en cascada que no son suyos.
         with pytest.raises(contratos.ContratoIncoherente):
-            _guardar(conn, importe_adjudicacion=Decimal("0"))
+            _guardar(conn, importe_adjudicacion=Decimal("-1"))
         assert _guardar(conn) == "nuevo"
+
+    def test_un_importe_de_cero_se_guarda(self, conn):
+        # `0028` (S9b): el BOE publica adjudicaciones a 0,00 euros (acuerdos
+        # marco, concesiones, servicios sin coste) y se guardan tal cual.
+        assert _guardar(conn, importe_adjudicacion=Decimal("0.00")) == "nuevo"
+        with conn.cursor() as cur:
+            cur.execute("SELECT importe_adjudicacion FROM contrato")
+            assert cur.fetchall() == [(Decimal("0.00"),)]
 
     def test_un_hash_roto_NO_es_ContratoIncoherente(self, conn):
         # Es nuestro. Sube crudo para que no se lo trague el
