@@ -775,3 +775,25 @@ los 30 de la captura y los 38 de estos dos
 (`tests/db/test_contratos.py::TestLaFixturaEnteraEntra`,
 `tests/db/test_adjudicatarios.py`, `tests/db/test_metricas.py`). Lo que
 afirman de ellos se calcula de las filas guardadas.
+
+## Un anuncio de S9d (2026-10-01): `BOE-B-2025-385`
+
+Un acuerdo marco **sin lotes y con dos adjudicatarios del mismo contrato**: el
+bloque de adjudicatarios lleva dos entradas `12.1)` y `12.2)`, las dos con la
+cabecera `Contrato esDONES/2024/0001:`, y el de valores el mismo
+2.017.174,00 euros en `13.1` y `13.2` (diseño
+`2026-10-01-unidad-s9d-contrato-compartido-design.md` §1). Es el único de las
+1.238 formalizaciones de enero y febrero de 2025 donde dos entradas sin lote
+nombran el mismo contrato.
+
+Sale de `l0_documentos`, como los dos de S9c (el controlador lo copió de L0;
+ninguna petición), y pasó por el mismo `Sustituidor` antes de comitearse: 2
+nombres de adjudicatario y 1 línea de firma. Se sembró con los 40
+adjudicatarios y los 34 firmantes ya comiteados y se saltó cada índice del
+generador que habría repetido uno de ellos (el `RuntimeError` de
+`_fabricar` lo dijo con el primer firmante). El `diff` contra el fichero de L0
+son esas tres líneas; claves, NIF, importes y estructura son el byte de la
+fuente.
+
+Con él, el directorio da 70 contratos: los 68 de arriba y los 2 de 385, los
+dos en el lote `1` desde `anuncios_l1/6`.

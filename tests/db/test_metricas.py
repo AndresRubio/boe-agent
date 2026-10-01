@@ -10,7 +10,7 @@ suma equivocada no coincida por accidente, y cada clase lleva al menos una
 lápida que no debe contar en nada.
 
 La excepción es la fixtura del BOE entera (`tests/fixtures/boe/anuncios/`,
-68 contratos desde `0029`), parseada y guardada como en
+70 contratos desde S9d), parseada y guardada como en
 `tests/db/test_contratos.py::TestLaFixturaEnteraEntra`: lo que se afirma de
 ella se calcula de las filas guardadas en `contrato` (`_lotes_guardados`,
 sin pasar por las vistas), o se dice de dónde sale.
@@ -461,13 +461,13 @@ class TestMezclaDeProcedimientos:
         assert filas[2][2] is None
 
     def test_la_fixtura_entera_desde_el_parser(self, conn):
-        # Del XML a la vista: los 68 contratos de la fixtura entera, y cada
+        # Del XML a la vista: los 70 contratos de la fixtura entera, y cada
         # cifra calculada de las filas guardadas, lote a lote. 2696 no
         # publica procedimiento: sus cinco lotes van a la fila nula, una vez
         # cada uno, y no sus 35 adjudicatarios.
-        # 68 = los 30 de la captura de la unidad 7 + los 35 de 2696 + los 3
-        # de 1075 (`TestLaFixturaEnteraEntra`).
-        assert _guardar_la_fixtura_entera(conn) == 68
+        # 70 = los 30 de la captura de la unidad 7 + los 35 de 2696 + los 3
+        # de 1075 + los 2 de 385 (`TestLaFixturaEnteraEntra`).
+        assert _guardar_la_fixtura_entera(conn) == 70
         esperadas = {}
         for (documento_id, _lote), lote in _lotes_guardados(conn).items():
             fila = esperadas.setdefault(
@@ -490,9 +490,9 @@ class TestMezclaDeProcedimientos:
                 esperada["euros"], esperada["sin_clave"],
             ), codigo
             assert set(textos.split(" | ") if textos else ()) == esperada["textos"], codigo
-        # Los lotes son menos que los contratos: los de 2696 y 1075 lote 1
-        # comparten techo.
-        assert sum(f[4] for f in servidas) < 68
+        # Los lotes son menos que los contratos: los de 2696, 1075 lote 1 y
+        # 385 comparten techo.
+        assert sum(f[4] for f in servidas) < 70
 
 
 def _guardar_la_fixtura_entera(conn) -> int:

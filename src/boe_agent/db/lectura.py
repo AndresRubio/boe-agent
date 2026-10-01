@@ -31,7 +31,7 @@ from collections.abc import Mapping, Sequence
 import psycopg
 from psycopg.pq import TransactionStatus
 
-from boe_agent.db.migraciones import exigir_tablas
+from boe_agent.db.migraciones import EsquemaIncompleto, exigir_tablas
 
 #: Las funciones de una lista que NO existen, en el orden de la lista; se
 #: ejecuta con `leer(..., parametros=(list(firmas),))`. Existe porque
@@ -54,7 +54,14 @@ MIGRACION_DE_FUNCION = {
     "buscar_organos(text)": "0018",
     "buscar_convocatorias(text)": "0018",
     "buscar_adjudicatarios(text)": "0024",
+    "clave_adjudicatario(text,text)": "0029",
 }
+
+
+#: La función que marca `0029` (no crea tablas: añade columnas a vistas que
+#: una base `0028` ya tiene). Una sola definición para `db/ficha.py` y
+#: `comandos/metricas.py`.
+FUNCION_DE_0029 = "clave_adjudicatario(text,text)"
 
 
 def nombrar_ausentes(filas: Sequence[tuple]) -> str:
@@ -65,6 +72,32 @@ def nombrar_ausentes(filas: Sequence[tuple]) -> str:
     tener unas funciones de búsqueda y no otras, y "migración 0018" dicho
     de todas a la vez mandaría a aplicar lo que ya está."""
     return ", ".join(f"{fila[0]} (migración {MIGRACION_DE_FUNCION[fila[0]]})" for fila in filas)
+
+
+def exigir_funciones(
+    conn: psycopg.Connection, *, tablas: Sequence[str], firmas: Sequence[str]
+) -> None:
+    """Lanza `EsquemaIncompleto` nombrando, con su migración, las `firmas`
+    que la base no tiene (`"<función> (migración NNNN)"`, en el orden
+    recibido). Comprueba antes las `tablas` con `leer`, así que una tabla
+    ausente se nombra a ella y no a la función. No escribe nada.
+
+    Transacción: la de `leer`, deshecha al salir.
+
+    Por qué la función de `0029` marca la migración: `0029` no crea tablas,
+    añade columnas a vistas que ya existen en una base `0028`, y
+    `exigir_tablas` sólo mira relaciones; el primer `SELECT` de una columna
+    nueva fallaría con `UndefinedColumn` en vez de decir qué falta aplicar.
+    `clave_adjudicatario(text,text)` es lo único que `0029` crea y que
+    `to_regprocedure` ve."""
+    ausentes = leer(
+        conn,
+        tablas=tablas,
+        consulta=CONSULTA_FUNCIONES_AUSENTES,
+        parametros=(list(firmas),),
+    )
+    if ausentes:
+        raise EsquemaIncompleto(f"faltan funciones en la base: {nombrar_ausentes(ausentes)}")
 
 
 def leer(

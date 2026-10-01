@@ -163,7 +163,7 @@ class TestNombrarAusentes:
             " buscar_entidades(text) (migración 0018)"
         )
 
-    def test_las_cinco_funciones_de_busqueda_tienen_migracion(self):
+    def test_cada_funcion_exigida_tiene_su_migracion(self):
         from boe_agent.db.lectura import MIGRACION_DE_FUNCION
 
         assert MIGRACION_DE_FUNCION == {
@@ -172,6 +172,7 @@ class TestNombrarAusentes:
             "buscar_organos(text)": "0018",
             "buscar_convocatorias(text)": "0018",
             "buscar_adjudicatarios(text)": "0024",
+            "clave_adjudicatario(text,text)": "0029",
         }
 
     def test_toda_funcion_exigida_por_buscar_o_ficha_tiene_migracion(self):

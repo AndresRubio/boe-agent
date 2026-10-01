@@ -47,7 +47,7 @@ from typing import NamedTuple
 
 from boe_agent.db.conexion import conectar
 from boe_agent.db.entidades import Cuota
-from boe_agent.db.lectura import leer
+from boe_agent.db.lectura import FUNCION_DE_0029, exigir_funciones, leer
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.dominio.clasificador_ruta import ORDEN_CLASES, VERSION, Evaluacion, evaluar
 from boe_agent.dominio.ruta_concesion import (
@@ -489,7 +489,9 @@ def _main() -> None:
 
     Por qué: aplicar migraciones congela sus checksums para siempre, y ese
     gesto se reserva al propietario; una base sin `0019` no tiene métricas
-    que leer, y decirlo es la única salida honesta. El error de `regex-v1`
+    que leer, y una sin `0029` (`clave_adjudicatario(text,text)`) tiene las
+    vistas pero no `euros_compartidos`: decirlo, nombrando la migración que
+    falta, es la única salida honesta. El error de `regex-v1`
     se mide antes de conectar, en los dos meses: sin él no hay horquilla, y
     sin horquilla no se abre la base."""
     medidas = (
@@ -498,6 +500,9 @@ def _main() -> None:
     )
     conn = conectar()
     try:
+        # `0029` añade `euros_compartidos` a vistas que `0028` ya tiene: sin
+        # esto, el primer `SELECT` que la lee fallaría con `UndefinedColumn`.
+        exigir_funciones(conn, tablas=TABLAS_EXIGIDAS, firmas=(FUNCION_DE_0029,))
         filas = {
             vista: leer(conn, tablas=TABLAS_EXIGIDAS, consulta=_consulta(vista))
             for vista in VISTAS

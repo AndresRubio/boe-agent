@@ -11,9 +11,10 @@ C6 y C14 del diseño
   test nombra lo que siembra. Las palabras (`ZORZALERA`, `ALCORNOQUE`) no
   existen en ningún otro sitio, para que una cuenta no pueda cuadrar por
   casualidad.
-- **La fixtura del BOE**: los 68 contratos de `tests/fixtures/boe/anuncios/`
-  (los 30 de la captura de la unidad 7 y los 38 de los dos anuncios de S9c,
-  2696 y 1075, con varios adjudicatarios por lote), parseados y guardados
+- **La fixtura del BOE**: los 70 contratos de `tests/fixtures/boe/anuncios/`
+  (los 30 de la captura de la unidad 7, los 38 de los dos anuncios de S9c,
+  2696 y 1075, con varios adjudicatarios por lote, y los 2 de 385, el
+  contrato sin lotes con dos adjudicatarios de S9d), parseados y guardados
   como en `tests/db/test_contratos.py` (`TestLaFixturaEnteraEntra`). Lo que
   se afirma de ella se calcula de las filas guardadas, nunca se copia.
 """
@@ -244,9 +245,9 @@ class TestLaFixturaDelBoe:
                 )
                 guardados += 1
         conn.commit()
-        # 30 de la captura de la unidad 7 + 35 de 2696 + 3 de 1075; con el
-        # grano de `0029` ninguno pisa a otro.
-        assert guardados == 68
+        # 30 de la captura de la unidad 7 + 35 de 2696 + 3 de 1075 + 2 de 385
+        # (S9d); con el grano de `0029` ninguno pisa a otro.
+        assert guardados == 70
         return conn
 
     def test_cada_contrato_se_encuentra_por_su_nombre(self, fixtura):

@@ -50,8 +50,7 @@ from decimal import Decimal
 import psycopg
 
 from boe_agent.db.entidades import FUENTE
-from boe_agent.db.lectura import CONSULTA_FUNCIONES_AUSENTES, leer, leer_varias, nombrar_ausentes
-from boe_agent.db.migraciones import EsquemaIncompleto
+from boe_agent.db.lectura import FUNCION_DE_0029, exigir_funciones, leer_varias
 from boe_agent.dominio.entrada_ficha import Nif, Texto
 
 #: Las relaciones que lee la ficha. `comandos/ficha.py` les suma las de
@@ -61,7 +60,15 @@ TABLAS_EXIGIDAS = ("entidad", "entidad_nombre", "concesion", "v_adjudicacion", "
 #: `exigir_tablas` sólo mira relaciones: una base migrada hasta `0017`
 #: tiene todas las tablas y no la función, y sin esto el primer `SELECT`
 #: fallaría con `UndefinedFunction` en vez de decir qué falta.
-FUNCIONES_EXIGIDAS = ("buscar_entidades(text)", "buscar_adjudicatarios(text)")
+FUNCIONES_DE_BUSQUEDA = ("buscar_entidades(text)", "buscar_adjudicatarios(text)")
+
+#: Las funciones que exige una búsqueda por texto: las dos de búsqueda y la
+#: de `0029`. La de `0029` va aquí porque, tras resolver un texto, se lee la
+#: ficha, y la ficha lee `importe_propio` de `v_adjudicacion`, una columna
+#: que una base en `0028` no tiene. Una búsqueda por NIF no pasa por aquí:
+#: `resolver` devuelve el NIF sin consultar la base, y es `leer_ficha` quien
+#: exige entonces la función de `0029`.
+FUNCIONES_EXIGIDAS = (*FUNCIONES_DE_BUSQUEDA, FUNCION_DE_0029)
 
 MAXIMO_CANDIDATAS = 20
 
@@ -295,7 +302,8 @@ def resolver(conn: psycopg.Connection, entrada: Nif | Texto) -> Unica | Candidat
     contratos no tiene fila en `entidad` y aun así tiene ficha); un `Texto`
     pasa por `buscar_entidades` y `buscar_adjudicatarios` en una sola
     instantánea (`leer_varias`) y se funde por clave (`_fundir`). Lanza
-    `EsquemaIncompleto` si falta una tabla o la función. No sale a la red.
+    `EsquemaIncompleto` si falta una tabla o una función (las de búsqueda y
+    la de `0029`). No sale a la red.
 
     Transacción: la de `leer` para comprobar las funciones y la de
     `leer_varias` para las dos búsquedas, deshechas las dos.
@@ -304,14 +312,7 @@ def resolver(conn: psycopg.Connection, entrada: Nif | Texto) -> Unica | Candidat
     sería publicar la ficha de alguien que el usuario no pidió."""
     if isinstance(entrada, Nif):
         return Unica(f"nif:{entrada.valor}")
-    ausentes = leer(
-        conn,
-        tablas=TABLAS_EXIGIDAS,
-        consulta=CONSULTA_FUNCIONES_AUSENTES,
-        parametros=(list(FUNCIONES_EXIGIDAS),),
-    )
-    if ausentes:
-        raise EsquemaIncompleto(f"faltan las funciones de búsqueda: {nombrar_ausentes(ausentes)}")
+    exigir_funciones(conn, tablas=TABLAS_EXIGIDAS, firmas=FUNCIONES_EXIGIDAS)
     filas = leer_varias(
         conn,
         tablas=TABLAS_EXIGIDAS,
@@ -337,12 +338,19 @@ def leer_ficha(
 ) -> Ficha:
     """Lee la ficha de `clave` (`nif:X` o `idp:N`) en una sola instantánea
     con `leer_varias`. Lanza `EsquemaIncompleto` si falta alguna de
-    `tablas`. No sale a la red.
+    `tablas` o la función de `0029`. No sale a la red.
 
-    Transacción: la de `leer_varias`, `REPEATABLE READ` y deshecha al salir.
+    Transacción: la de `leer` para comprobar `0029` y la de `leer_varias`,
+    `REPEATABLE READ`, deshechas las dos.
 
     Por qué una sola instantánea: los totales y las compañeras tienen que
-    describir el mismo estado de la base."""
+    describir el mismo estado de la base.
+
+    Por qué comprueba aquí `0029` y no sólo `resolver`: un `Nif` no pasa por
+    la búsqueda, y la ficha por NIF lee `importe_propio` y las compañeras de
+    `v_adjudicacion`; una base `0028` tiene la vista pero no esas columnas,
+    y el primer `SELECT` fallaría con `UndefinedColumn`."""
+    exigir_funciones(conn, tablas=tablas, firmas=(FUNCION_DE_0029,))
     nif = clave.removeprefix("nif:") if clave.startswith("nif:") else None
     parametros = {
         "clave": clave, "nif": nif, "figuras": list(FIGURAS_DE_PERIODO), "fuente": FUENTE,
