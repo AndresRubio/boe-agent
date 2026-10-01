@@ -1,6 +1,6 @@
 # Unit S9b — "Awards published at 0,00 euros" Design, 2026-09-30
 
-> **Status: design.** Asked for by the owner, 2026-09-30: store the BOE's 0,00 as published
+> **Status: built and merged (`7934242`, 2026-09-30); `0028` applied on 5433 (`PROGRESS.md` §40).** Asked for by the owner, 2026-09-30: store the BOE's 0,00 as published
 > ("Store 0.00 as published"), and fix the build so one rejected contract no longer drops
 > the rest of its day.
 

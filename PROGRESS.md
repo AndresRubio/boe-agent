@@ -20,8 +20,8 @@ on `entidad` from two published CSVs, the curated `Q` list of twenty NIFs, migra
 **applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)* *(2026-09-23: **unit P2 built** — `concesion.retraso_publicacion` generated, `v_retraso_publicacion` per award month with its truncation horizon in the row, the read-only `retrasos` reporter (thirteenth entry point); migration `0017` **written, unapplied on 5433** *(applied and frozen there 2026-09-23, with `0018`–`0020`)*. §25.)* *(2026-09-23: **unit P3 built** — `spanish` full-text search over names and descriptions through one `IMMUTABLE` normaliser (six mojibake families), six expression GIN indexes and four `buscar_*` functions; the read-only `buscar` reporter (fourteenth entry point); `CREU ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` resolve to `Q2866001G`; migration `0018` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §26.)* *(2026-09-23: **unit P7 built** — seven `v_metrica_*` views with `libro` first, shares served as pairs, no coverage figure of their own; the read-only `metricas` reporter (fifteenth entry point) prints each libro's `v_cobertura` companions after every metric and the priorities caveat before composition; migration `0019` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §27.)* *(2026-09-23: **unit P4 built as scaffold** — 200 convocatorias drawn deterministically (60/60/60 + all 20 OTROS, seed `p4-2026-09-23`) into `datos/ruta_concesion_etiquetas.csv` with **0 of 200 labels, the owner's**; a loader that refuses to evaluate below 30 labels per stratum; no migration, no entry point. P5 waits on the labels. §28.)* *(2026-09-23: **unit O1 built** — decision 21's work queue: `cola_de_trabajo (fuente, ventana)` with `claim/complete/fail`, exponential backoff, a 3 h lease and `dead_letter` served as a `v_cobertura` companion; `cola` is the sixteenth entry point; migration `0021` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §29.)* *(2026-09-23: **unit S8b built** — `v_cobertura`'s `descartes de L0` summed every fetch of every page of append-only `l0_paginas` (2,880,491 / 2,931,013 on 5433 after the queue re-swept six January days); it now counts the latest fetch of each page of the current cut, the rule of `paginas_redactadas._recorte_vigente` (2,428,117 / 2,469,875); migration `0023` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0024` and `0025`)*. §30.)* *(2026-09-23: **unit F1 built** — `ficha <NIF | texto>` prints one recipient's grants and contracts in two blocks never summed, then every ledger-wide `v_cobertura` row of both ledgers and the periods actually swept; no migration; the seventeenth entry point and the eighth read-only one. Read-only acceptance against 5433: `ficha "cruz roja"` 6 vigentes · 806564.49, exit 0; `ficha A78053147` 0 grants, 1 contract, 2157000.00, exit 0; `ficha fundacion` 148 candidatas, exit 1; `ficha A63422141` 1,531 vigentes, exit 0; `ficha '****0891*'` exit 2 without connecting — every figure cross-checked by its own read-only `SELECT`, and `SELECT count(*) FROM migracion` unchanged at 22 before and after. §31.)* *(2026-09-24: **unit P3b built** — BOE awardees searchable by name: `buscar_adjudicatarios` in migration `0024` (**written, unapplied on 5433**, with `0023`; *applied and frozen there 2026-09-24*), a fifth corpus in `buscar`, and `ficha <texto>` across both ledgers merged by `clave`; masked hits one row per contract, never aggregated, never a dossier. §32.)* *(2026-09-24: **unit P7b built** — the two metric views that read a BOE awardee's NIF
 (`v_metrica_concentracion_organo`, `v_metrica_solapamiento`) now read
 `upper(nif_adjudicatario)`, the identity F1 and P3b already use; latent, 0 lowercase NIFs
-today; migration `0025` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0023` and `0024`)*. §33.)* *(2026-09-24: **P4's 200 labels done, by Claude at the owner's delegation**, not a person: a written guide (R1–R8), a blind second reading agreeing on 199/200 (κ 0.993), `etiquetador = claude-opus-5-5`; P5 is unblocked but must not be derived from the guide, or must score on a fresh draw. §34.)* *(2026-09-25: **unit P5 built** — `regex-v1` scored once on a January held-out set (54/60/60) labelled before the regex existed: 159/174, `concesion_directa` precision 29/29 but recall 29/43, and uneven — ESTADO 3/9, LOCAL 24/31, so the predicted direct share is biased down everywhere and relatively more so for ESTADO (a third of its labelled share predicted, against three quarters of LOCAL's); `evaluar_ruta` is the eighteenth entry point, no database. Adequacy / P6 is the owner's call. §35.)* *(2026-09-25: **unit S6b built** — the award procedure and contract type on `contrato` (four raw columns from `<analisis>`, `anuncios_l1/4`), a `reparseado` outcome in `proyeccion_boe`, and `v_metrica_procedimiento` in place of P7's `no computable:` line; migration `0026` **written, unapplied on 5433**. §36.)* *(2026-09-25: **unit P5b built** — `regex-v1`'s route stored per version in `ruta_convocatoria` and served by `metricas` as a per-`nivel1` bracket of the four routes, R5 and R6 as sub-rows, with the held-out error computed at runtime beneath it; `rutas` is the nineteenth entry point; migration `0027` **written, unapplied on 5433**. §37.)* *(2026-09-28: **February 2025 loaded** through the queue — 28/28 days, 50,058 grants, 0 quarantined, €4.11B, two calls (DANA, the Valencian universities) 64% of it; the curated `Q` list grows from 20 to 32 NIFs, every untyped `Q` with ≥ €1M, so money without a type falls from 17.589% to 1.190% once `entidades` runs; the owner keeps R2 as it is for the February labelled set. §38.)* *(2026-09-28: **unit P5c built** — `regex-v1`, unchanged, scored once on a fresh February draw (60/60/60 + all 17 OTROS) labelled blind by two fresh Opus instances agreeing 197/197: 174/197, `concesion_directa` precision 53/53, recall 53/76; the lowest stratum recall is ESTADO in January (3/9) and LOCAL in February (25/41), a difference these n cannot tell from chance. `evaluar_ruta` and `metricas` print each month separately, never summed. P6 is the owner's call. §39.)*
-Test suite: **3,086 passed, 11 deselected, 1 xfailed** offline on CPython 3.12.13 (2026-09-28: 3,086 with P5c, §39 — twenty-eight tests added, run as `tests/db` 1,451 then the rest 1,635, on CPython 3.13.13 in the worktree venv; 3,058, unchanged by §38 — the curated list only changes a pinned dictionary — and run for §38 on CPython **3.13.13**, the version `uv` picked for a fresh worktree venv, since `requires-python` is only `>=3.12`; 3,058 with `d867ee0`, the `metricas` fix for a top-1 with no numerator — three tests added; 2026-09-25: 3,055 with P5b's final-review fix wave — two tests added; 3,053 with P5b, §37 — fifty-four tests added; 2,999 with S6b's final-review fix wave — one test with two cases added; 2,997 with S6b, §36 — forty-nine tests added; 2,948 with P5's final-review fix wave — six tests added; 2,942 with P5, §35 — ninety-nine tests added across its six tasks; 2,843 with P4's labels, §34 — two tests added; 2,841 with P7b, §33 — eight tests added; 2,833 after P3b, §32, with its final-review fix wave — four tests added; 2,829 before it; 2,784 after F1, §31, and S8b, §30, merged — the two touched disjoint test files, and the `def test_` count adds up: 1,966 + 43 + 19 = 2,028; 2,765 on F1's branch alone, 2,725 on S8b's alone; 2,694 after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
+today; migration `0025` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0023` and `0024`)*. §33.)* *(2026-09-24: **P4's 200 labels done, by Claude at the owner's delegation**, not a person: a written guide (R1–R8), a blind second reading agreeing on 199/200 (κ 0.993), `etiquetador = claude-opus-5-5`; P5 is unblocked but must not be derived from the guide, or must score on a fresh draw. §34.)* *(2026-09-25: **unit P5 built** — `regex-v1` scored once on a January held-out set (54/60/60) labelled before the regex existed: 159/174, `concesion_directa` precision 29/29 but recall 29/43, and uneven — ESTADO 3/9, LOCAL 24/31, so the predicted direct share is biased down everywhere and relatively more so for ESTADO (a third of its labelled share predicted, against three quarters of LOCAL's); `evaluar_ruta` is the eighteenth entry point, no database. Adequacy / P6 is the owner's call. §35.)* *(2026-09-25: **unit S6b built** — the award procedure and contract type on `contrato` (four raw columns from `<analisis>`, `anuncios_l1/4`), a `reparseado` outcome in `proyeccion_boe`, and `v_metrica_procedimiento` in place of P7's `no computable:` line; migration `0026` **written, unapplied on 5433**. §36.)* *(2026-09-25: **unit P5b built** — `regex-v1`'s route stored per version in `ruta_convocatoria` and served by `metricas` as a per-`nivel1` bracket of the four routes, R5 and R6 as sub-rows, with the held-out error computed at runtime beneath it; `rutas` is the nineteenth entry point; migration `0027` **written, unapplied on 5433**. §37.)* *(2026-09-28: **February 2025 loaded** through the queue — 28/28 days, 50,058 grants, 0 quarantined, €4.11B, two calls (DANA, the Valencian universities) 64% of it; the curated `Q` list grows from 20 to 32 NIFs, every untyped `Q` with ≥ €1M, so money without a type falls from 17.589% to 1.190% once `entidades` runs; the owner keeps R2 as it is for the February labelled set. §38.)* *(2026-09-28: **unit P5c built** — `regex-v1`, unchanged, scored once on a fresh February draw (60/60/60 + all 17 OTROS) labelled blind by two fresh Opus instances agreeing 197/197: 174/197, `concesion_directa` precision 53/53, recall 53/76; the lowest stratum recall is ESTADO in January (3/9) and LOCAL in February (25/41), a difference these n cannot tell from chance. `evaluar_ruta` and `metricas` print each month separately, never summed. P6 is the owner's call. §39.)* *(2026-09-30/10-01: **BOE January–February 2025 loaded on 5433** — 1,815 documents, 1,648 contracts — and two units built from what it exposed: **S9b** stores awards published at 0,00 euros as published and keeps a rejected lot from dropping its day (`0028`, applied); **S9c** keeps every winner of a shared lot (`0029`, `clave_adjudicatario`, applied) and counts a shared lot's money once — €2,031,773,482.06 in all, €703,215,000.00 of it shared. The 213 false versions the old index left were deleted on 5433. §40.)*
+Test suite: **3,214 passed, 11 deselected, 1 xfailed** offline on CPython 3.12.13 (2026-10-01: 3,214 with S9c, §40 — ninety-six tests added, run as `tests/db` 1,536 then the rest 1,678, on CPython 3.13.13 in the worktree venv; 2026-09-30: 3,118 with S9b, §40 — thirty-two tests added; 2026-09-28: 3,086 with P5c, §39 — twenty-eight tests added, run as `tests/db` 1,451 then the rest 1,635, on CPython 3.13.13 in the worktree venv; 3,058, unchanged by §38 — the curated list only changes a pinned dictionary — and run for §38 on CPython **3.13.13**, the version `uv` picked for a fresh worktree venv, since `requires-python` is only `>=3.12`; 3,058 with `d867ee0`, the `metricas` fix for a top-1 with no numerator — three tests added; 2026-09-25: 3,055 with P5b's final-review fix wave — two tests added; 3,053 with P5b, §37 — fifty-four tests added; 2,999 with S6b's final-review fix wave — one test with two cases added; 2,997 with S6b, §36 — forty-nine tests added; 2,948 with P5's final-review fix wave — six tests added; 2,942 with P5, §35 — ninety-nine tests added across its six tasks; 2,843 with P4's labels, §34 — two tests added; 2,841 with P7b, §33 — eight tests added; 2,833 after P3b, §32, with its final-review fix wave — four tests added; 2,829 before it; 2,784 after F1, §31, and S8b, §30, merged — the two touched disjoint test files, and the `def test_` count adds up: 1,966 + 43 + 19 = 2,028; 2,765 on F1's branch alone, 2,725 on S8b's alone; 2,694 after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
 and **11** tests carry `-m red`, of which unit 7's byte-identity test is the only one
 ever run (it passed, 2026-09-17). *(This line read 1,815 from 2026-09-17 to 2026-09-22.)*
 
@@ -2154,6 +2154,125 @@ failure mode this repository's phase-1 post-mortem identified:
    `storage/01-model.md` now say so.
 
 ---
+
+## 40. BOE January–February 2025 in production, and units S9b and S9c. Loaded 2026-09-30, built 2026-09-30/10-01
+
+The owner asked Claude to load the BOE for the two BDNS months already on 5433 ("do it by
+yourself saying what you are doing", 2026-09-30). Live requests stay the owner's: the
+classifier blocked Claude's `cola encolar boe`, so the owner ran `cola encolar boe
+2025-01-01 2025-02-28` and `cola procesar boe` with `BOE_AGENT_DSN` set to 5433; Claude did
+everything after L0. Two defects surfaced on real data and became two units, S9b and S9c.
+Designs [`2026-09-30-unidad-s9b-importe-cero-design.md`](docs/superpowers/specs/2026-09-30-unidad-s9b-importe-cero-design.md)
+and [`2026-10-01-unidad-s9c-varios-adjudicatarios-design.md`](docs/superpowers/specs/2026-10-01-unidad-s9c-varios-adjudicatarios-design.md),
+plans under `docs/superpowers/plans/` with the same dates.
+
+### The load
+
+59/59 days `hecho` through the queue, **1,815 documents** in `l0_documentos`. 1,764
+announcements over 48 publishing days; the other 11 days are 8 Sundays (`sin_edicion`) and
+1, 6 and 7 January (an edition with no section 5A, `sin_5a`). 1,238 formalizations, 526
+announcements that award nothing, **1,648 contracts** once each winner is kept (S9c).
+
+### S9b — awards published at 0,00 euros
+
+The first `proyeccion_boe 2025-01-01 2025-02-28` exited 1 with 36 windows projected and 23
+failed: the 11 above, and **12 weekdays where a lot at 0,00 broke
+`contrato_importe_positivo`**. `ContratoIncoherente` escaped `proyectar_ventana`, so the rest
+of each of those days was never written: 351 of 492 contracts lost.
+
+The 0,00 is what the BOE prints ("Valor de la oferta seleccionada: 0,00 euros"): 42 lots in
+19 announcements (22 in `BOE-B-2025-105`), 25 of them framework agreements, the rest
+concessions paid by users and zero-cost services. `0010`'s "un contrato adjudicado en cero
+no es un dato" was measured on one day. **The owner decided: store 0,00 as published**
+(DS9b-1), and fix the build so one rejected lot no longer drops its day.
+
+- **`0028_importe_cero.sql`**: `contrato_importe_no_negativo` (≥ 0, not NaN, finite) replaces
+  `contrato_importe_positivo`; `contrato_cuarentena` admits a fourth invariant,
+  `contrato_incoherente`; `v_cobertura` gains `lote adjudicado en 0,00 euros`.
+- **`proyeccion_boe`**: a lot the database rejects quarantines its announcement once
+  (`contrato_incoherente`, `detalle` naming each lot and constraint), the announcement's other
+  lots are written, and the window goes on. `ContratoIncoherente` left `_FALLOS_DE_VENTANA`.
+- Merged as `7934242`; suite 3,118 passed. `0028` was applied on 5433 by the re-projection
+  that followed, which wrote 48 windows and 0 quarantines.
+
+### S9c — several winners in one lot
+
+After S9b the re-projection held **1,542 current contracts where the parser produced 1,648**.
+`contrato_vigente_unico` was on `(documento_id, coalesce(lote,'-'))`: one current row per lot.
+Framework agreements award one lot to several winners (20 lots in `BOE-B-2025-105`, `-1075`,
+`-2696` and `-6071`, 126 parsed rows), so every run wrote each winner over the last one —
+106 winners missing and **213 false closed versions** left by the two runs of 2026-09-30
+(the other 7 closed versions are S6b's legitimate re-parse of 2026-09-25). The parser also
+gave every winner of a lot the lot's last printed value.
+
+The owner's decisions (2026-09-30/10-01): the grain is announcement, lot and winner, the
+winner key being the NIF, else the published name (DS9c-1); a masked NIF is not a NIF, so the
+key falls back to the name (DS9c-4); **a shared lot's money counts once**, at its largest
+printed amount (DS9c-2); a shared lot whose winners all lack a key counts as `sin clave`
+(DS9c-5, not the controller's recommendation); delete the 213 false versions (DS9c-3).
+
+- **Parser** (`anuncios_l1/5`): each winner gets its own contract's value, matched on the
+  segments between the block root and the field (`L.C`); a lot with only a lot-level value
+  gives it to each winner; per-contract values with one missing → `sin_importe`. Over all of
+  L0 on 5433 the only amount that changes is `BOE-B-2025-1075` lot 1 (€26,174,725.00 and
+  €26,255,000.00, now each to its own winner).
+- **`0029_varios_adjudicatarios.sql`**: `clave_adjudicatario(nif, nombre)` (`IMMUTABLE`), the
+  only definition of the key; `contrato_vigente_unico` widened to it; `v_adjudicacion` gains
+  `adjudicatarios_del_lote`, `importe_lote`, `representa_al_lote`, `lote_sin_clave`,
+  `importe_propio`; the money views and `v_cobertura` use the partition **own + shared + sin
+  clave = total**, each lot once; `euros_compartidos` appended to
+  `v_metrica_concentracion_organo` and `v_metrica_solapamiento`; `registros retirados` at the
+  key grain, `dinero retirado` at the lot grain (withdrawing one winner of a live lot retires
+  no money); two new `v_cobertura` rows, `lote con varios adjudicatarios` and `dinero en lotes
+  compartidos`.
+- **`db/contratos.py` and `proyeccion_boe`**: an announcement whose parsed keys repeat goes to
+  quarantine (`sin_adjudicatarios`) and nothing is written; `cerrar_ausentes` closes, lot by
+  lot, winners a re-read announcement no longer lists — never in a lot with a rejected row,
+  and with no `UPDATE` when there is nothing to close; `Resultado` and the range summary
+  report `retirados` and, among them, `sustituidos`.
+- **Readers**: `organos` sums each lot once; `ficha` prints own money (`importe_propio`) and a
+  separate, never-summed `compartidos` block; `metricas` prints `euros_compartidos`.
+- Built by four Opus/Sonnet implementers, each reviewed (all approved, no Critical or
+  Important); final Opus whole-branch review "ready with fixes", two wording fixes in `0029`
+  applied before merge. Merged as `14bea0f`.
+
+### On 5433, 2026-10-01
+
+1. **The 213 false versions deleted** in one transaction by a one-off script (not a
+   migration; migrations never delete): restricted to the 20 multi-winner lots, a closed row
+   whose successor in the same lot started when it ended and has another key, and whose own
+   key is in the latest parse; it aborts unless exactly 213 rows in exactly those 4
+   announcements and 20 lots. Dry run, adversarial review, then `--borrar`: 213 deleted. The
+   7 legitimate closed versions remain.
+2. **`proyeccion_boe 2025-01-01 2025-02-28`** applied `0029`: 48 windows, **1,648 contracts
+   (106 new, 1,542 unchanged), 0 re-parsed, 0 retirados, 0 quarantined**, the 11 expected
+   failures — exactly as predicted read-only beforehand.
+3. **`organos`**: 185 buyers, 184 with a valid NIF, 1,648/1,648 contracts with a buyer.
+4. **`cobertura`** (contracts): 1,542 lots, 20 with several winners; 33/1,542 lots at 0,00;
+   246/1,542 without a procedure; 165/1,648 contracts without a winner key; 0 quarantined of
+   1,238 announcements; 0 retired.
+5. **Money, once per lot: €2,031,773,482.06** — own with key €1,022,674,649.07, shared
+   €703,215,000.00 (34.611%), sin clave €305,883,832.99 (15.055%); the three add up to the
+   total. `v_metrica_procedimiento`'s five rows add up to the same lots and euros.
+6. No open quarantine.
+
+### Known limits (named, not fixed)
+
+- `BOE-B-2025-385` is a lot-less framework agreement that numbers its contracts; the parser
+  reads each as its own lot, so its €2,017,174 is counted twice.
+- `v_cobertura`'s `cuarentena` denominator counts twice an announcement that is partly
+  written and partly quarantined (S9b), and the day and range guards treat it as fully
+  quarantined.
+- An organ whose keyed winners hold only shared lots prints `top1 = 0/…` and `hhi -`;
+  `euros_compartidos` beside it says why.
+- `ficha` and `metricas` on a database still at `0028` fail on a missing column rather than
+  `EsquemaIncompleto` (the preflight checks relations, not columns).
+- Deferred review minors (tests of the template-B root and of a lot-level winner with only
+  per-contract values, a statement recorder blind to `WITH … UPDATE`, `dinero retirado`'s
+  tie-break, test-helper imports) are listed in the final review's triage as fine to leave.
+  One should come before the full-2025 backfill: a test for a winner listed at lot level whose
+  values are only per contract, which `/5` quarantines as `sin_importe` where `/4` took the
+  last value (0 cases in January–February).
 
 ## 39. Unit P5c — "`regex-v1` scored on February". Built 2026-09-28
 

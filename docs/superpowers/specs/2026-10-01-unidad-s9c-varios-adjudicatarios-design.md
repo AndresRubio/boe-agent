@@ -1,6 +1,6 @@
 # Unit S9c — "Several winners in one lot" Design, 2026-10-01
 
-> **Status: design, revised after an adversarial review (2026-10-01).** Asked for by the owner,
+> **Status: built and merged (`14bea0f`, 2026-10-01); `0029` applied on 5433 and the 213 false versions deleted there (`PROGRESS.md` §40).** Design revised after an adversarial review (2026-10-01). Asked for by the owner,
 > 2026-09-30/10-01, after the January–February BOE re-projection exposed the bug. Five
 > decisions are the owner's (§6).
 

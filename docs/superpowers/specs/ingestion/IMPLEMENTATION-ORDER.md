@@ -201,6 +201,8 @@ Spec: [03](03-api-boe.md) · [06](06-validation.md) · [unit 8 design](../2026-0
 ~12,200 announcements, N+1.
 **Done when:** quarantine rate below threshold and every quarantined record explained.
 
+> *2026-10-01: January and February 2025 are loaded on 5433 (`PROGRESS.md` §40): 59/59 days through the queue, 1,764 announcements, 1,648 contracts, **0 quarantined**. Two defects found on the way were fixed first: S9b (0,00 awards, `0028`) and S9c (several winners in one lot, `0029`). March onwards is the owner's to launch.*
+
 ### 10. Reconciliation and coverage reporting
 `grandesbeneficiarios` comparison, per-day discard counts, quarantine and unattributed shares surfaced as queryable numbers.
 **Done when:** every published figure can state its own coverage.
