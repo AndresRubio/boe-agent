@@ -10,7 +10,6 @@ suma equivocada no coincida por accidente, y cada clase lleva al menos una
 lápida que no debe contar en nada.
 """
 
-import glob
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -22,6 +21,7 @@ from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import proyectar_organos
 from boe_agent.parseo import anuncios
 from boe_agent.parseo.anuncios import ContratoEnCuarentena
+from tests.db.test_contratos import rutas_de_la_captura
 from tests.db.test_vistas import (
     _sembrar_concesiones,
     _sembrar_contratos,
@@ -453,7 +453,7 @@ class TestMezclaDeProcedimientos:
         # Del XML a la vista: las 30 filas de las 29 formalizaciones. El
         # dinero sin clave es el de los cuatro NIF enmascarados, todos en
         # anuncios `Abierto`.
-        for ruta in sorted(glob.glob("tests/fixtures/boe/anuncios/*.xml")):
+        for ruta in rutas_de_la_captura():
             identificador = ruta.split("/")[-1][:-4]
             texto = open(ruta, encoding="utf-8").read()
             try:

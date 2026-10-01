@@ -33,15 +33,17 @@ def _todas() -> list[tuple[str, str]]:
 
 
 class TestLaReglaEsLaEtiqueta:
-    """`Adjudicatarios` está en 29 de 29 formalizaciones; su raíz numérica es
-    `12` en 26 y `5` en 3. Y `5` es *Códigos CPV* en otros catorce anuncios del
-    mismo día: un número, dos significados (diseño §1)."""
+    """`Adjudicatarios` está en 29 de 29 formalizaciones del día capturado; su
+    raíz numérica es `12` en 26 y `5` en 3. Y `5` es *Códigos CPV* en otros
+    catorce anuncios del mismo día: un número, dos significados (diseño §1).
+    S9c añade dos formalizaciones más, las dos de raíz `12`."""
 
-    def test_las_29_formalizaciones_rinden_al_menos_un_adjudicatario(self):
+    def test_las_31_formalizaciones_rinden_al_menos_un_adjudicatario(self):
+        # 29 del día capturado + las dos de S9c (2696 y 1075).
         formalizaciones = [
             (i, t) for i, t in _todas() if "Formalización contrato" in t
         ]
-        assert len(formalizaciones) == 29, "la fixtura cambió de población"
+        assert len(formalizaciones) == 31, "la fixtura cambió de población"
         for identificador, texto in formalizaciones:
             salida = parsear(texto, identificador)
             assert isinstance(salida, list), f"{identificador}: {salida}"
@@ -57,7 +59,8 @@ class TestLaReglaEsLaEtiqueta:
                 continue
             por_raiz[m.group(1)] = por_raiz.get(m.group(1), 0) + 1
             assert isinstance(parsear(texto, identificador), list)
-        assert por_raiz == {"12": 26, "5": 3}
+        # 26 + las dos de S9c, que son de plantilla A.
+        assert por_raiz == {"12": 28, "5": 3}
 
 
 class TestLaProfundidadDecideSiHayLotes:
@@ -152,8 +155,9 @@ class TestL1NoLlevaNadaDeLaPuja:
         # al salir `ofertas_recibidas`, porque los mismos bytes pasaron a dar
         # otro `fila_hash`; sin fijarlo, el siguiente cambio de lo que este
         # módulo produce podría olvidarse sin que nada lo dijera. El /4 (S6b)
-        # llegó con el procedimiento y el tipo de contrato en la tupla hasheada.
-        assert anuncios.PARSER_VERSION == "anuncios_l1/4"
+        # llegó con el procedimiento y el tipo de contrato en la tupla hasheada;
+        # el /5 (S9c), con el importe de cada contrato en vez del del lote.
+        assert anuncios.PARSER_VERSION == "anuncios_l1/5"
 
     def test_el_importe_guardado_es_el_de_la_adjudicacion_y_no_el_menor(self):
         # 9001: seleccionada 627.792,00, mayor 32,45, menor 20,00. Si el parser
@@ -339,6 +343,13 @@ class TestLaVersionDelParserSeMueveCuandoLoQueProduceCambia:
         # corrección del BOE.
         assert anuncios.PARSER_VERSION != "anuncios_l1/3"
 
+    def test_la_version_no_es_la_de_s6b(self):
+        # S9c: los mismos bytes dan otro importe en los lotes con varios
+        # contratos (1075, lote 1). La versión entra en el grano de la
+        # cuarentena, así que sin moverla un anuncio que ahora se rechaza
+        # se leería como la misma anotación de antes.
+        assert anuncios.PARSER_VERSION != "anuncios_l1/4"
+
 
 class TestElProcedimientoYElTipoSalenDelAnalisis:
     """S6b. El procedimiento de adjudicación y el tipo de contrato están en el
@@ -376,7 +387,9 @@ class TestElProcedimientoYElTipoSalenDelAnalisis:
         }
 
     def test_la_fixtura_entera(self):
-        # Medido el 2026-09-25 sobre las 30 filas que dan las 29 formalizaciones.
+        # Medido el 2026-09-25 sobre las 30 filas que dan las 29 formalizaciones;
+        # S9c suma 38: 2696 (35, `codigo=""`, Suministros) y 1075 (3, Abierto,
+        # Servicios), medido el 2026-10-01.
         procedimientos, tipos = Counter(), Counter()
         for identificador, texto in _todas():
             try:
@@ -386,9 +399,9 @@ class TestElProcedimientoYElTipoSalenDelAnalisis:
             for c in salida:
                 procedimientos[c.procedimiento_codigo] += 1
                 tipos[(c.tipo_contrato_codigo, c.tipo_contrato_raw)] += 1
-        assert procedimientos == {"1": 24, "3": 3, None: 3}
+        assert procedimientos == {"1": 27, "3": 3, None: 38}
         assert tipos == {
-            ("2", "Servicios"): 23, ("1", "Suministros"): 6, ("3", "Obras"): 1,
+            ("2", "Servicios"): 26, ("1", "Suministros"): 41, ("3", "Obras"): 1,
         }
 
     def test_se_lee_del_bloque_analisis_y_de_ningun_otro_sitio(self):
@@ -443,3 +456,237 @@ class TestElProcedimientoEntraEnFilaHash:
         vaciar = dict(tipo_contrato_codigo=None, tipo_contrato_raw=None, fila_hash="")
         assert antes._replace(**vaciar) == despues._replace(**vaciar)
         assert antes.fila_hash != despues.fila_hash
+
+
+#: Lo que el parser `anuncios_l1/4` daba de cada fixtura, **antes de S9c**:
+#: `(documento_id, lote, adjudicatario_raw, nif_adjudicatario) -> importe`,
+#: en el orden en que los devolvía. Calculado el 2026-10-01 con el código de
+#: antes del cambio, sobre las fixturas ya comiteadas.
+#:
+#: Por qué se fija la clave entera: en S9c la clave de un contrato vigente es
+#: el anuncio, el lote y el adjudicatario (diseño §2.1). Si el parser cambiara
+#: cómo extrae el lote, el nombre o el NIF, cada fila cambiaría de clave y la
+#: re-proyección la leería como un adjudicatario nuevo más otro retirado.
+#: El importe sólo cambia donde S9c dice que cambie: el lote 1 de 1075.
+ANTES_DE_S9C = {
+    ('BOE-B-2025-1075', '1', 'Logística Fabricados Cuatro, S.A', 'B20912408'): Decimal('26255000.00'),
+    ('BOE-B-2025-1075', '1', 'Mantenimientos Fabricados Cuatro, S.A', 'A80473424'): Decimal('26255000.00'),
+    ('BOE-B-2025-1075', '2', 'Instalaciones Fabricados Cuatro, S.A', None): Decimal('12222000.00'),
+    ('BOE-B-2025-2696', '1', 'Construcciones Fabricados Cuatro, S.A', 'A47329180'): Decimal('91200000.00'),
+    ('BOE-B-2025-2696', '1', 'Consultoría Fabricados Cuatro, S.A', 'A79842654'): Decimal('91200000.00'),
+    ('BOE-B-2025-2696', '1', 'Instalaciones Fabricados Tres, S.A', 'B46066361'): Decimal('91200000.00'),
+    ('BOE-B-2025-2696', '1', 'Mantenimientos Fabricados Tres, S.A', 'A28012342'): Decimal('91200000.00'),
+    ('BOE-B-2025-2696', '1', 'Servicios Fabricados Cuatro, S.A', 'A60622743'): Decimal('91200000.00'),
+    ('BOE-B-2025-2696', '1', 'Suministros Fabricados Cuatro, S.A', 'A79380465'): Decimal('91200000.00'),
+    ('BOE-B-2025-2696', '1', 'Tecnologías Fabricados Cuatro, S.A', 'B50629187'): Decimal('91200000.00'),
+    ('BOE-B-2025-2696', '2', 'Construcciones Fabricados Cuatro, S.A', 'A47329180'): Decimal('37920000.00'),
+    ('BOE-B-2025-2696', '2', 'Consultoría Fabricados Cuatro, S.A', 'A79842654'): Decimal('37920000.00'),
+    ('BOE-B-2025-2696', '2', 'Instalaciones Fabricados Tres, S.A', 'B46066361'): Decimal('37920000.00'),
+    ('BOE-B-2025-2696', '2', 'Servicios Fabricados Cuatro, S.A', 'A60622743'): Decimal('37920000.00'),
+    ('BOE-B-2025-2696', '2', 'Suministros Fabricados Cuatro, S.A', 'A79380465'): Decimal('37920000.00'),
+    ('BOE-B-2025-2696', '2', 'Tecnologías Fabricados Cuatro, S.A', 'B50629187'): Decimal('37920000.00'),
+    ('BOE-B-2025-2696', '3', 'Construcciones Fabricados Cuatro, S.A', 'A47329180'): Decimal('49440000.00'),
+    ('BOE-B-2025-2696', '3', 'Consultoría Fabricados Cuatro, S.A', 'A79842654'): Decimal('49440000.00'),
+    ('BOE-B-2025-2696', '3', 'Ingeniería Fabricados Cuatro, S.A', 'B85432805'): Decimal('49440000.00'),
+    ('BOE-B-2025-2696', '3', 'Instalaciones Fabricados Tres, S.A', 'B46066361'): Decimal('49440000.00'),
+    ('BOE-B-2025-2696', '3', 'Mantenimientos Fabricados Tres, S.A', 'A28012342'): Decimal('49440000.00'),
+    ('BOE-B-2025-2696', '3', 'Servicios Fabricados Cuatro, S.A', 'A60622743'): Decimal('49440000.00'),
+    ('BOE-B-2025-2696', '3', 'Suministros Fabricados Cuatro, S.A', 'A79380465'): Decimal('49440000.00'),
+    ('BOE-B-2025-2696', '3', 'Tecnologías Fabricados Cuatro, S.A', 'B50629187'): Decimal('49440000.00'),
+    ('BOE-B-2025-2696', '4', 'Construcciones Fabricados Cuatro, S.A', 'A47329180'): Decimal('28800000.00'),
+    ('BOE-B-2025-2696', '4', 'Consultoría Fabricados Cuatro, S.A', 'A79842654'): Decimal('28800000.00'),
+    ('BOE-B-2025-2696', '4', 'Ingeniería Fabricados Cuatro, S.A', 'B85432805'): Decimal('28800000.00'),
+    ('BOE-B-2025-2696', '4', 'Mantenimientos Fabricados Tres, S.A', 'A28012342'): Decimal('28800000.00'),
+    ('BOE-B-2025-2696', '4', 'Montajes Fabricados Cuatro, S.A', 'B61768511'): Decimal('28800000.00'),
+    ('BOE-B-2025-2696', '4', 'Servicios Fabricados Cuatro, S.A', 'A60622743'): Decimal('28800000.00'),
+    ('BOE-B-2025-2696', '4', 'Suministros Fabricados Cuatro, S.A', 'A79380465'): Decimal('28800000.00'),
+    ('BOE-B-2025-2696', '4', 'Tecnologías Fabricados Cuatro, S.A', 'B50629187'): Decimal('28800000.00'),
+    ('BOE-B-2025-2696', '5', 'Construcciones Fabricados Cuatro, S.A', 'A47329180'): Decimal('9600000.00'),
+    ('BOE-B-2025-2696', '5', 'Consultoría Fabricados Cuatro, S.A', 'A79842654'): Decimal('9600000.00'),
+    ('BOE-B-2025-2696', '5', 'Ingeniería Fabricados Cuatro, S.A', 'B85432805'): Decimal('9600000.00'),
+    ('BOE-B-2025-2696', '5', 'Instalaciones Fabricados Tres, S.A', 'B46066361'): Decimal('9600000.00'),
+    ('BOE-B-2025-2696', '5', 'Montajes Fabricados Cuatro, S.A', 'B61768511'): Decimal('9600000.00'),
+    ('BOE-B-2025-2696', '5', 'Suministros Fabricados Cuatro, S.A', 'A79380465'): Decimal('9600000.00'),
+    ('BOE-B-2025-8960', None, 'Suministros Fabricados Uno, S.A', 'B29955853'): Decimal('4526.60'),
+    ('BOE-B-2025-8961', None, 'Servicios Fabricados Uno, S.A', 'U10775377'): Decimal('937827.44'),
+    ('BOE-B-2025-8962', None, 'Construcciones Fabricados Uno, S.A', 'B81480352'): Decimal('537040.00'),
+    ('BOE-B-2025-8963', None, 'Tecnologías Fabricados Uno, S.A', 'A11749538'): Decimal('30000.00'),
+    ('BOE-B-2025-8964', None, 'Consultoría Fabricados Uno, S.A', 'A08435356'): Decimal('97914.21'),
+    ('BOE-B-2025-8965', None, 'Ingeniería Fabricados Uno, S.A', 'A08635500'): Decimal('54950.00'),
+    ('BOE-B-2025-8968', None, 'Montajes Fabricados Uno, S.A', 'B64510373'): Decimal('1070281.88'),
+    ('BOE-B-2025-8969', None, 'Logística Fabricados Uno, S.A', 'B60768512'): Decimal('15520.00'),
+    ('BOE-B-2025-8970', None, 'Mantenimientos Fabricados Uno, S.A', 'B44907095'): Decimal('8515.70'),
+    ('BOE-B-2025-8971', None, 'Instalaciones Fabricados Uno, S.A', 'B65794737'): Decimal('8500.00'),
+    ('BOE-B-2025-8972', None, 'Suministros Fabricados Dos, S.A', 'B80067408'): Decimal('96000.00'),
+    ('BOE-B-2025-8974', None, 'Servicios Fabricados Dos, S.A', 'B08095390'): Decimal('62779.37'),
+    ('BOE-B-2025-8975', None, 'Construcciones Fabricados Dos, S.A', 'V48083521'): Decimal('83637.45'),
+    ('BOE-B-2025-8976', None, 'Tecnologías Fabricados Dos, S.A', 'B41117078'): Decimal('16955.00'),
+    ('BOE-B-2025-8978', None, 'Consultoría Fabricados Dos, S.A', 'B79121612'): Decimal('23340.00'),
+    ('BOE-B-2025-8981', None, 'Ingeniería Fabricados Dos, S.A', 'U75839142'): Decimal('269793.95'),
+    ('BOE-B-2025-8982', None, 'Montajes Fabricados Dos, S.A', 'B33302696'): Decimal('1008425.00'),
+    ('BOE-B-2025-8983', '001', 'Logística Fabricados Dos, S.A', 'B80481591'): Decimal('673015.00'),
+    ('BOE-B-2025-8986', '1', 'Mantenimientos Fabricados Dos, S.A', '****6603*'): Decimal('222401.01'),
+    ('BOE-B-2025-8986', '2', 'Mantenimientos Fabricados Dos, S.A', '****6603*'): Decimal('201343.23'),
+    ('BOE-B-2025-8987', None, 'Instalaciones Fabricados Dos, S.A', 'B87140331'): Decimal('73052.60'),
+    ('BOE-B-2025-8988', None, 'Suministros Fabricados Tres, S.A', 'B70598255'): Decimal('116620.00'),
+    ('BOE-B-2025-8989', None, 'Mantenimientos Fabricados Dos, S.A', '****6603*'): Decimal('171510.00'),
+    ('BOE-B-2025-8990', None, 'Servicios Fabricados Tres, S.A', 'A28472819'): Decimal('70000.00'),
+    ('BOE-B-2025-8992', None, 'Construcciones Fabricados Tres, S.A', 'A28002335'): Decimal('364251.21'),
+    ('BOE-B-2025-8993', None, 'Tecnologías Fabricados Tres, S.A', 'A48252613'): Decimal('322000.00'),
+    ('BOE-B-2025-8994', None, 'Consultoría Fabricados Tres, S.A', '****1945*'): Decimal('1288142.90'),
+    ('BOE-B-2025-8995', None, 'Ingeniería Fabricados Tres, S.A', 'A29626009'): Decimal('116188.60'),
+    ('BOE-B-2025-8999', None, 'Montajes Fabricados Tres, S.A', 'B02920395'): Decimal('219345.00'),
+    ('BOE-B-2025-9001', None, 'Logística Fabricados Tres, S.A', 'B91251082'): Decimal('627792.00'),
+}
+
+
+class TestCadaAdjudicatarioLlevaElImporteDeSuContrato:
+    """S9c, diseño §2.2 (DS9c-6). En un acuerdo marco un lote tiene varios
+    contratos numerados («Contrato 01/2025»…), uno por adjudicatario, y el BOE
+    publica un «Valor de la oferta seleccionada» por contrato. El grupo del
+    adjudicatario (`12.L.C.f`) y el del valor (`13.L.C.f`) se casan por los
+    segmentos entre la raíz y el campo (`L.C`): la raíz no se compara (12 contra
+    13, y cambia entre plantillas), ni el orden, ni el texto «Contrato NN»."""
+
+    def test_2696_da_35_contratos_y_el_lote_1_siete_a_su_techo(self):
+        # 2696: 5 lotes, 35 contratos; el BOE imprime el mismo techo en cada
+        # contrato del lote 1 (91.200.000,00 euros, siete veces).
+        salida = parsear(_anuncio("BOE-B-2025-2696"), "BOE-B-2025-2696")
+        assert isinstance(salida, list), salida
+        assert len(salida) == 35
+        lote_1 = [c.importe_adjudicacion for c in salida if c.lote == "1"]
+        assert lote_1 == [Decimal("91200000.00")] * 7
+        assert Counter(c.lote for c in salida) == {"1": 7, "2": 6, "3": 8, "4": 8, "5": 6}
+
+    def test_1075_cada_contrato_del_lote_1_lleva_el_suyo(self):
+        # 1075, lote 1: `12.1.1` (B20912408) casa con `13.1.1` (26.174.725,00) y
+        # `12.1.2` (A80473424) con `13.1.2` (26.255.000,00). El parser de antes
+        # daba a los dos el último. Se comprueba por NIF y no por nombre: los
+        # nombres de la fixtura están fabricados (D7-7).
+        salida = parsear(_anuncio("BOE-B-2025-1075"), "BOE-B-2025-1075")
+        assert isinstance(salida, list), salida
+        assert {(c.lote, c.nif_adjudicatario): c.importe_adjudicacion for c in salida} == {
+            ("1", "B20912408"): Decimal("26174725.00"),
+            ("1", "A80473424"): Decimal("26255000.00"),
+            ("2", None): Decimal("12222000.00"),
+        }
+
+    def test_el_orden_del_texto_no_decide(self):
+        # Los dos contratos del bloque de valores, en orden inverso y con su
+        # número intacto: cada adjudicatario sigue llevando el suyo.
+        texto = _anuncio("BOE-B-2025-1075")
+        bloques = list(re.finditer(
+            r"<dt>13\.1\.\d\) Contrato[^<]*</dt>\s*<dd>\s*<dl>.*?</dl>\s*</dd>",
+            texto, re.DOTALL,
+        ))
+        assert len(bloques) == 2
+        primero, segundo = bloques
+        invertido = (
+            texto[: primero.start()] + segundo.group(0)
+            + texto[primero.end() : segundo.start()] + primero.group(0)
+            + texto[segundo.end() :]
+        )
+        assert invertido != texto
+        salida = parsear(invertido, "BOE-B-2025-1075")
+        assert {c.nif_adjudicatario: c.importe_adjudicacion for c in salida if c.lote == "1"} == {
+            "B20912408": Decimal("26174725.00"),
+            "A80473424": Decimal("26255000.00"),
+        }
+
+    def test_un_contrato_sin_valor_entre_contratos_con_valor_se_cuarentena(self):
+        # Hay valores por contrato en el lote 1 y el del segundo contrato no
+        # trae «seleccionada»: no se le da el del otro contrato ni el del lote.
+        texto = _anuncio("BOE-B-2025-1075")
+        viejo = "13.1.2.1) Valor de la oferta seleccionada"
+        assert texto.count(viejo) == 1
+        salida = parsear(texto.replace(viejo, "13.1.2.1) Valor de la oferta"), "BOE-B-2025-1075")
+        assert isinstance(salida, ContratoEnCuarentena), salida
+        assert salida.invariante == "sin_importe"
+        assert salida.parcial["importes_sin_adjudicatario"] == 0
+
+    def test_con_valores_por_contrato_el_del_lote_no_tapa_el_que_falta(self):
+        # El caso de arriba con, además, un valor a nivel de lote (`13.1.9)`,
+        # índice de campo): el lote trae valores por contrato, así que el
+        # contrato que no trae el suyo no hereda el del lote.
+        texto = _anuncio("BOE-B-2025-1075")
+        viejo = "13.1.2.1) Valor de la oferta seleccionada"
+        texto = texto.replace(viejo, "13.1.2.1) Valor de la oferta")
+        ancla = "<dt>13.1.1) Contrato"
+        assert texto.count(ancla) == 1
+        texto = texto.replace(
+            ancla,
+            "<dt>13.1.9) Valor de la oferta seleccionada: </dt><dd>1,00 euros.</dd>" + ancla,
+        )
+        salida = parsear(texto, "BOE-B-2025-1075")
+        assert isinstance(salida, ContratoEnCuarentena), salida
+        assert salida.invariante == "sin_importe"
+
+    def test_un_valor_cuyo_contrato_no_tiene_adjudicatario_va_al_parcial(self):
+        # El valor del segundo contrato renumerado a un tercero que no existe:
+        # el contrato 2 se queda sin valor (cuarentena) y el valor del 3 no
+        # casa con nadie. Por orden, el 3 le habría tocado al 2.
+        texto = _anuncio("BOE-B-2025-1075")
+        renumerado = re.sub(r"<dt>13\.1\.2\.", "<dt>13.1.3.", texto)
+        assert renumerado.count("<dt>13.1.3.") == 3
+        salida = parsear(renumerado, "BOE-B-2025-1075")
+        assert isinstance(salida, ContratoEnCuarentena), salida
+        assert salida.invariante == "sin_importe"
+        # Un recuento, nunca el valor: `parcial` no lleva cifras de la puja
+        # (decisión 16, `test_contratos_esquema.py`).
+        assert salida.parcial["importes_sin_adjudicatario"] == 1
+        assert all(isinstance(v, int) for v in salida.parcial.values())
+
+    def test_un_lote_con_solo_valor_de_lote_lo_da_a_cada_adjudicatario(self):
+        # El lote 1 de 1075 con un único valor a nivel de lote (`13.1.1)` es
+        # índice de campo, como en el lote 2): los dos contratos lo llevan,
+        # que es lo que el parser hacía antes de S9c.
+        texto = _anuncio("BOE-B-2025-1075")
+        lote_1 = re.search(
+            r"(<dt>13\.1\) Lote 1: </dt>\s*<dd>\s*<dl>).*?(</dl>\s*</dd>\s*<dt>13\.2\))",
+            texto, re.DOTALL,
+        )
+        assert lote_1 is not None
+        de_lote = (
+            texto[: lote_1.end(1)]
+            + "<dt>13.1.1) Valor de la oferta seleccionada: </dt><dd>30.000.000,00 euros.</dd>"
+            + texto[lote_1.start(2) :]
+        )
+        salida = parsear(de_lote, "BOE-B-2025-1075")
+        assert isinstance(salida, list), salida
+        assert {(c.lote, c.nif_adjudicatario): c.importe_adjudicacion for c in salida} == {
+            ("1", "B20912408"): Decimal("30000000.00"),
+            ("1", "A80473424"): Decimal("30000000.00"),
+            ("2", None): Decimal("12222000.00"),
+        }
+
+    def test_la_clave_de_cada_contrato_no_cambia(self):
+        # Para cada fixtura, las mismas claves y en el mismo orden que antes.
+        ahora = []
+        for identificador, texto in _todas():
+            try:
+                salida = parsear(texto, identificador)
+            except NoEsUnaFormalizacion:
+                continue
+            assert isinstance(salida, list), (identificador, salida)
+            ahora += [
+                (c.documento_id, c.lote, c.adjudicatario_raw, c.nif_adjudicatario)
+                for c in salida
+            ]
+        assert ahora == list(ANTES_DE_S9C)
+
+    def test_el_importe_solo_cambia_en_el_lote_1_de_1075(self):
+        ahora = {}
+        for identificador, texto in _todas():
+            try:
+                salida = parsear(texto, identificador)
+            except NoEsUnaFormalizacion:
+                continue
+            for c in salida:
+                clave = (c.documento_id, c.lote, c.adjudicatario_raw, c.nif_adjudicatario)
+                ahora[clave] = c.importe_adjudicacion
+        cambiados = {k: (ANTES_DE_S9C[k], v) for k, v in ahora.items() if ANTES_DE_S9C[k] != v}
+        assert {(k[0], k[1], k[3]): par for k, par in cambiados.items()} == {
+            ("BOE-B-2025-1075", "1", "B20912408"): (
+                Decimal("26255000.00"), Decimal("26174725.00"),
+            ),
+        }

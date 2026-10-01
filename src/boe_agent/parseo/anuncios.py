@@ -12,6 +12,10 @@ Invariantes:
 - La profundidad de la clave decide si hay lotes: `12.1)` (dos segmentos) es
   índice de campo, sin lote; `12.1.1)` (tres) trae el lote en el segmento
   del medio.
+- El importe es el del contrato de cada adjudicatario (S9c): el grupo del
+  adjudicatario y el del valor se casan por los segmentos entre la raíz y el
+  campo (`L.C` en `12.L.C.f` y `13.L.C.f`), nunca por el orden ni por el
+  texto «Contrato NN». Un lote con sólo valor de lote se lo da a cada uno.
 - No se guarda nada de la puja (valores de oferta, recuento de ofertas):
   decisión 16, `docs/superpowers/specs/storage/00-decisions.md`. `L0`
   conserva los bytes exactos, así que nada de esto se pierde de verdad.
@@ -38,7 +42,11 @@ from boe_agent.dominio.errores import ErrorIngesta
 #: cuando cambia el cálculo de `fila_hash`, para que una fila reprocesada
 #: con el mismo contenido no se lea como "modificada" sin motivo. `/4` (S6b,
 #: 2026-09-25): el procedimiento y el tipo de contrato entran en la tupla.
-PARSER_VERSION = "anuncios_l1/4"
+#: `/5` (S9c, 2026-10-01): el importe es el del contrato de cada
+#: adjudicatario, no el último del lote; los mismos bytes dan otro importe
+#: en un lote con contratos de valor distinto, y un anuncio con un contrato
+#: sin valor pasa a cuarentena.
+PARSER_VERSION = "anuncios_l1/5"
 
 #: La modalidad que adjudica. `Licitación` convoca y `Otros` es otra cosa.
 MODALIDAD_ADJUDICA = "Formalización contrato"
@@ -199,6 +207,52 @@ def _lote_de(clave: str) -> str | None:
     return partes[1] if len(partes) >= 3 else None
 
 
+def _grupo(clave: str) -> str:
+    """La clave sin su último segmento, que es el índice de campo:
+    `12.1.2.1` -> `"12.1.2"`, `12.1` -> `"12"`."""
+    return ".".join(clave.split(".")[:-1]) or clave
+
+
+def _segmentos(grupo: str) -> str:
+    """Lo que hay entre la raíz y el campo: `12.1.2` -> `"1.2"`,
+    `12.1` -> `"1"`, `12` -> `""`.
+
+    Por qué sin la raíz: es lo que dice de qué lote y de qué contrato es un
+    campo, y es lo único que el bloque de adjudicatarios y el de valores
+    comparten. La raíz es otra en cada bloque (12 y 13) y cambia entre
+    plantillas (`5` en la plantilla B), así que compararla no casaría nunca.
+    """
+    return ".".join(grupo.split(".")[1:])
+
+
+def _importe_del_contrato(
+    segmentos: str, lote: str | None, importes: dict[str, Decimal]
+) -> tuple[Decimal | None, str | None]:
+    """`(importe, segmentos del valor usado)` de un adjudicatario, o
+    `(None, None)` si su contrato no trae valor.
+
+    Primero el valor de su propio grupo (`L.C` con `L.C`, `L` con `L`, `""`
+    con `""`). Si no lo hay y el adjudicatario está dentro de un contrato
+    (`L.C`), el valor del lote (`L`), **sólo** si el lote no trae ningún valor
+    por contrato.
+
+    Por qué no se cae al del lote cuando hay valores por contrato: si el BOE
+    publica un valor por contrato y el de éste falta, darle el de otro
+    contrato o el del lote es inventarle un importe. Por qué sí cuando no los
+    hay: un lote con un valor para todos sus contratos es lo que el parser
+    hacía antes de S9c y lo que la fuente dice.
+    """
+    if segmentos in importes:
+        return importes[segmentos], segmentos
+    if lote is None or "." not in segmentos:
+        return None, None
+    if any(s.startswith(f"{lote}.") for s in importes):
+        return None, None
+    if lote in importes:
+        return importes[lote], lote
+    return None, None
+
+
 def _importe(valor: str) -> Decimal | None:
     m = _IMPORTE.search(valor)
     if m is None:
@@ -251,11 +305,12 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
     _, bloque_adj = adjudicatarios
 
     # Nombre y NIF viven en el mismo grupo de clave, así que se indexan por
-    # su prefijo y no por su posición.
+    # su prefijo y no por su posición. El prefijo es también lo que casa al
+    # adjudicatario con el valor de su contrato (`_segmentos`).
     nombres: dict[str, tuple[str | None, str, str | None]] = {}
     for par in _PAR.finditer(bloque_adj):
         clave, etiqueta, valor = par.group(1), par.group(2).strip(), par.group(3).strip()
-        grupo = ".".join(clave.split(".")[:-1]) or clave
+        grupo = _grupo(clave)
         lote = _lote_de(clave)
         anterior = nombres.get(grupo, (lote, "", None))
         if etiqueta == "Nombre":
@@ -280,13 +335,15 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
             f"adjudica y no trae un bloque {ETIQUETA_VALORES!r}",
             {"adjudicatarios": len(nombres)},
         )
-    importes: dict[str | None, Decimal] = {}
+    # Por grupo y no por lote (S9c): un lote de acuerdo marco trae un valor
+    # por contrato, y por lote sólo quedaría el último.
+    importes: dict[str, Decimal] = {}
     for par in _PAR.finditer(valores[1]):
         if CAMPO_IMPORTE not in par.group(2).lower():
             continue
         cantidad = _importe(par.group(3))
         if cantidad is not None:
-            importes[_lote_de(par.group(1))] = cantidad
+            importes[_segmentos(_grupo(par.group(1)))] = cantidad
 
     comprador = _poder_adjudicador(texto)
     analisis = (
@@ -294,15 +351,30 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
         *_codigo_y_texto(raiz, ELEMENTO_TIPO),
     )
 
+    asignados = {
+        grupo: _importe_del_contrato(_segmentos(grupo), lote, importes)
+        for grupo, (lote, _, _) in nombres.items()
+    }
+    # Los valores que no casan con ningún adjudicatario: se cuentan para el
+    # `parcial` de la cuarentena (diseño S9c §2.2).
+    sin_adjudicatario = len(set(importes) - {usado for _, usado in asignados.values()})
+
     contratos = []
-    for lote, nombre, nif in sorted(nombres.values(), key=lambda v: (v[0] or "", v[1])):
-        importe = importes.get(lote)
+    ordenados = sorted(nombres.items(), key=lambda gv: (gv[1][0] or "", gv[1][1]))
+    for grupo, (lote, nombre, nif) in ordenados:
+        importe, _ = asignados[grupo]
         if importe is None:
             return ContratoEnCuarentena(
                 documento_id,
                 "sin_importe",
-                f"el lote {lote!r} no trae un valor {CAMPO_IMPORTE!r}",
-                {"adjudicatarios": len(nombres), "importes": len(importes)},
+                f"el lote {lote!r} no trae un valor {CAMPO_IMPORTE!r} para el "
+                f"contrato {grupo!r}",
+                # Recuentos, nunca cifras: decisión 16.
+                {
+                    "adjudicatarios": len(nombres),
+                    "importes": len(importes),
+                    "importes_sin_adjudicatario": sin_adjudicatario,
+                },
             )
         campos = (documento_id, lote, nombre, nif, importe, *comprador, *analisis)
         contratos.append(Contrato(*campos, _fila_hash(campos)))
