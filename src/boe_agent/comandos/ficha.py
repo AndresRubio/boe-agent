@@ -2,8 +2,10 @@
 `python -m boe_agent.comandos.ficha <NIF | texto>`.
 
 Imprime la ficha de UNA entidad: cabecera y grafías, el bloque de
-concesiones, el bloque de contratos, las filas de `v_cobertura` de los dos
-libros con los periodos barridos, y el aviso. **No aplica ninguna migración,
+concesiones, el bloque de contratos (su dinero es el propio; los lotes que
+comparte con otros adjudicatarios van aparte, en `compartidos`, con el
+importe del lote entero y sin sumarlo, S9c), las filas de `v_cobertura` de
+los dos libros con los periodos barridos, y el aviso. **No aplica ninguna migración,
 no escribe nada y no sale a la red.** Los dos bloques no se suman en
 ninguna línea. Un texto se busca por su nombre en los dos libros (P3b):
 concesiones y contratos del BOE; lo enmascarado o sin NIF nunca tiene
@@ -146,11 +148,16 @@ def informar(f: ficha.Ficha, *, aviso_sin_ficha: str | None = None) -> None:
         print("   (sin filas)")
     else:
         print(f"## contratos: nif_adjudicatario = {k.nif} · {k.n} vigentes"
-              f" · {k.importe_adjudicacion} importe_adjudicacion · {k.anuncios} anuncios")
+              f" · {k.importe_propio} importe_propio · {k.anuncios} anuncios")
         _agrupacion("por órgano",
-                    ("nif_organo", "organo", "contratos", "importe_adjudicacion"), k.por_organo)
+                    ("nif_organo", "organo", "contratos", "importe_propio"), k.por_organo)
         _agrupacion("por anuncio",
-                    ("documento_id", "lote", "importe_adjudicacion"), k.por_anuncio)
+                    ("documento_id", "lote", "importe_propio"), k.por_anuncio)
+        if k.compartidos:
+            _agrupacion("compartidos",
+                        ("documento_id", "lote", "adjudicatarios", "importe_lote"),
+                        k.compartidos)
+            print("   importe_lote es el del lote entero, no suyo; no se suma a importe_propio")
 
     _cobertura(f)
     print(AVISO)

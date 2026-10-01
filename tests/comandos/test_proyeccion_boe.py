@@ -35,7 +35,7 @@ VENTANA = "2025-03-12"
 #: Las tres ventanas con las que se arman los rangos de esta tanda. La del
 #: medio es la fixtura; las otras dos son la misma fixtura con los
 #: identificadores desplazados, porque `contrato_vigente_unico` es por
-#: `(documento_id, lote)` y no por ventana: el mismo anuncio en dos días daría
+#: `(documento_id, lote, adjudicatario)` y no por ventana: el mismo anuncio en dos días daría
 #: `sin_cambios` en el segundo y el rango contaría cero contratos nuevos sin
 #: que nada estuviera mal.
 VENTANA_ANTERIOR = "2025-03-10"
@@ -2150,3 +2150,359 @@ class TestContratoIncoherenteYaNoEsUnFalloDeVentana:
             "BOE-B-2025-1", "2", "contrato_x",
         )
         assert str(exc) == "BOE-B-2025-1 lote 2: contrato_x"
+
+
+# ---------------------------------------------------------------------------
+# S9c: un contrato vigente por anuncio, lote y adjudicatario
+# ---------------------------------------------------------------------------
+
+#: Un acuerdo marco real (tarea 1 de S9c): 5 lotes, 35 adjudicatarios, el lote 1
+#: con 7. Sus nombres son fabricados (D7-7), así que se casa por NIF.
+ACUERDO_MARCO = "BOE-B-2025-2696"
+ADJUDICATARIOS_DEL_ACUERDO = 35
+
+
+class _CursorQueAnota:
+    """Un cursor que apunta cada sentencia antes de ejecutarla."""
+
+    def __init__(self, cur, sentencias: list[str]):
+        self._cur = cur
+        self._sentencias = sentencias
+
+    def execute(self, consulta, parametros=None, **kwargs):
+        self._sentencias.append(str(consulta))
+        return self._cur.execute(consulta, parametros, **kwargs)
+
+    def executemany(self, consulta, parametros, **kwargs):
+        self._sentencias.append(str(consulta))
+        return self._cur.executemany(consulta, parametros, **kwargs)
+
+    def __getattr__(self, nombre):
+        return getattr(self._cur, nombre)
+
+    def __enter__(self):
+        self._cur.__enter__()
+        return self
+
+    def __exit__(self, *excepcion):
+        return self._cur.__exit__(*excepcion)
+
+
+class _ConexionQueAnota:
+    """La conexión de siempre, con cada sentencia apuntada en `sentencias`.
+
+    Por qué no basta con mirar la tabla: un `UPDATE` que no casa ninguna fila
+    no deja rastro en `contrato`, y "una reejecución limpia no escribe" es
+    también no mandarlo."""
+
+    def __init__(self, conn):
+        self._conn = conn
+        self.sentencias: list[str] = []
+
+    def cursor(self, *args, **kwargs):
+        return _CursorQueAnota(self._conn.cursor(*args, **kwargs), self.sentencias)
+
+    def execute(self, consulta, parametros=None, **kwargs):
+        self.sentencias.append(str(consulta))
+        return self._conn.execute(consulta, parametros, **kwargs)
+
+    def __getattr__(self, nombre):
+        return getattr(self._conn, nombre)
+
+    def escrituras(self) -> list[str]:
+        return [
+            s for s in self.sentencias
+            if s.lstrip().upper().startswith(("INSERT", "UPDATE", "DELETE"))
+        ]
+
+
+def _rehecho(contrato: anuncios.Contrato, **cambios) -> anuncios.Contrato:
+    """El contrato con `cambios` y su `fila_hash` recalculado como lo haría el
+    parser, para que el cambio sea un cambio y no sólo otro valor en una fila
+    con el hash viejo."""
+    campos = tuple(contrato._replace(**cambios))[:-1]
+    return anuncios.Contrato(*campos, anuncios._fila_hash(campos))
+
+
+def _releer(monkeypatch, cambiar) -> None:
+    """La siguiente pasada lee `ACUERDO_MARCO` con `cambiar(contratos)`
+    aplicado a lo que el parser real devuelve: es la corrección que el BOE
+    publicaría, sin tener que reescribir el XML a mano."""
+    real = anuncios.parsear
+
+    def parsear(texto, documento_id):
+        salida = real(texto, documento_id)
+        if documento_id != ACUERDO_MARCO or isinstance(salida, anuncios.ContratoEnCuarentena):
+            return salida
+        return cambiar(salida)
+
+    monkeypatch.setattr(anuncios, "parsear", parsear)
+
+
+def _vigentes_del_acuerdo(conn) -> list[tuple[str, str]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT lote, nif_adjudicatario FROM contrato"
+            " WHERE documento_id = %s AND valid_to IS NULL ORDER BY lote, nif_adjudicatario",
+            (ACUERDO_MARCO,),
+        )
+        return cur.fetchall()
+
+
+def _cerrados_del_acuerdo(conn) -> list[tuple[str, str]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT lote, nif_adjudicatario FROM contrato"
+            " WHERE documento_id = %s AND valid_to IS NOT NULL ORDER BY lote, nif_adjudicatario",
+            (ACUERDO_MARCO,),
+        )
+        return cur.fetchall()
+
+
+def _proyectado_el_acuerdo(conn) -> proyeccion_boe.Resultado:
+    _guardar_anuncio(conn, ACUERDO_MARCO, _fixtura(ACUERDO_MARCO))
+    return proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+
+@pytest.mark.db
+class TestUnAcuerdoMarcoEntraEntero:
+    def test_los_35_adjudicatarios_quedan_vigentes(self, conn):
+        r = _proyectado_el_acuerdo(conn)
+
+        assert (r.formalizaciones, r.contratos, r.sin_cambios, r.cuarentenados) == (
+            1, ADJUDICATARIOS_DEL_ACUERDO, 0, 0,
+        )
+        assert (r.retirados, r.sustituidos) == (0, 0)
+        vigentes = _vigentes_del_acuerdo(conn)
+        assert len(vigentes) == ADJUDICATARIOS_DEL_ACUERDO
+        assert sum(1 for lote, _ in vigentes if lote == "1") == 7
+        assert _cerrados_del_acuerdo(conn) == []
+
+    def test_reproyectarlo_no_escribe_nada(self, conn):
+        _proyectado_el_acuerdo(conn)
+        anotada = _ConexionQueAnota(conn)
+
+        r = proyeccion_boe.proyectar_ventana(anotada, VENTANA)
+
+        assert (r.contratos, r.sin_cambios) == (
+            ADJUDICATARIOS_DEL_ACUERDO, ADJUDICATARIOS_DEL_ACUERDO,
+        )
+        assert (r.retirados, r.sustituidos) == (0, 0)
+        # Ni un INSERT ni un UPDATE: tampoco el de cerrar ausentes, que sólo se
+        # manda cuando hay algo que cerrar.
+        assert anotada.escrituras() == []
+        assert len(_vigentes_del_acuerdo(conn)) == ADJUDICATARIOS_DEL_ACUERDO
+        assert _cerrados_del_acuerdo(conn) == []
+
+
+@pytest.mark.db
+class TestUnaClaveRepetidaEnUnAnuncio:
+    """§2.1, la guarda de duplicados: dos filas con la misma clave en un lote
+    se cambiarían de sitio en cada corrida, que es el defecto que S9c arregla.
+    Antes de escribir nada, el anuncio entero va a cuarentena."""
+
+    def _repetido(self, contratos_del_anuncio):
+        primero = contratos_del_anuncio[0]
+        # El mismo NIF en minúsculas: la clave es `upper(nif)`, así que es el
+        # mismo adjudicatario aunque el texto difiera.
+        return [
+            *contratos_del_anuncio,
+            _rehecho(primero, nif_adjudicatario=primero.nif_adjudicatario.lower()),
+        ]
+
+    def test_va_a_cuarentena_sin_adjudicatarios_nombrando_la_clave(self, conn, monkeypatch):
+        _releer(monkeypatch, self._repetido)
+
+        r = _proyectado_el_acuerdo(conn)
+
+        assert (r.formalizaciones, r.cuarentenados, r.contratos) == (1, 1, 0)
+        ((documento_id, invariante, detalle),) = contratos.cuarentena_pendiente(conn, VENTANA)
+        assert (documento_id, invariante) == (ACUERDO_MARCO, "sin_adjudicatarios")
+        assert "A47329180" in detalle
+        assert "lote 1" in detalle
+
+    def test_no_escribe_ningun_contrato(self, conn, monkeypatch):
+        _releer(monkeypatch, self._repetido)
+        _proyectado_el_acuerdo(conn)
+        with conn.cursor() as cur:
+            cur.execute("SELECT count(*) FROM contrato")
+            assert cur.fetchone()[0] == 0
+
+    def test_y_no_cierra_lo_que_ya_estaba(self, conn, monkeypatch):
+        _proyectado_el_acuerdo(conn)
+        _releer(monkeypatch, self._repetido)
+
+        r = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        assert (r.cuarentenados, r.contratos, r.retirados) == (1, 0, 0)
+        assert len(_vigentes_del_acuerdo(conn)) == ADJUDICATARIOS_DEL_ACUERDO
+
+    def test_la_misma_clave_en_dos_lotes_no_es_una_repeticion(self, conn):
+        # A47329180 gana los cinco lotes de 2696, y el anuncio entra entero.
+        r = _proyectado_el_acuerdo(conn)
+        assert r.cuarentenados == 0
+        assert [lote for lote, nif in _vigentes_del_acuerdo(conn) if nif == "A47329180"] == [
+            "1", "2", "3", "4", "5",
+        ]
+
+
+@pytest.mark.db
+class TestLoQueElAnuncioYaNoTraeSeCierra:
+    """§2.1, cerrar los ausentes, lote a lote. Primera pasada: el anuncio de
+    verdad, 35 vigentes. Segunda: el BOE lo corrige."""
+
+    def test_un_adjudicatario_que_desaparece_de_su_lote_se_cierra(self, conn, monkeypatch):
+        _proyectado_el_acuerdo(conn)
+        _releer(
+            monkeypatch,
+            lambda cs: [c for c in cs if (c.lote, c.nif_adjudicatario) != ("1", "B50629187")],
+        )
+
+        r = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        assert (r.retirados, r.sustituidos) == (1, 0)
+        assert (r.contratos, r.sin_cambios) == (34, 34)
+        assert _cerrados_del_acuerdo(conn) == [("1", "B50629187")]
+        assert len(_vigentes_del_acuerdo(conn)) == 34
+        # Cerrado, no borrado: las 35 versiones siguen en la tabla.
+        with conn.cursor() as cur:
+            cur.execute("SELECT count(*) FROM contrato")
+            assert cur.fetchone()[0] == ADJUDICATARIOS_DEL_ACUERDO
+
+    def test_un_adjudicatario_sustituido_por_otro_en_su_lote_es_sustituido(
+        self, conn, monkeypatch
+    ):
+        _proyectado_el_acuerdo(conn)
+
+        def sustituir(cs):
+            # B85432805 gana los lotes 3, 4 y 5 pero no el 1: la corrección le
+            # da el puesto de B50629187 en el lote 1.
+            return [
+                _rehecho(c, nif_adjudicatario="B85432805")
+                if (c.lote, c.nif_adjudicatario) == ("1", "B50629187") else c
+                for c in cs
+            ]
+
+        _releer(monkeypatch, sustituir)
+
+        r = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        # Un cambio de clave es una fila nueva más una cerrada, no `modificado`.
+        assert (r.contratos, r.sin_cambios) == (35, 34)
+        assert (r.retirados, r.sustituidos) == (1, 1)
+        assert _cerrados_del_acuerdo(conn) == [("1", "B50629187")]
+        assert ("1", "B85432805") in _vigentes_del_acuerdo(conn)
+
+    def test_un_lote_que_desaparece_cierra_todos_sus_adjudicatarios(self, conn, monkeypatch):
+        _proyectado_el_acuerdo(conn)
+        _releer(monkeypatch, lambda cs: [c for c in cs if c.lote != "5"])
+
+        r = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        assert (r.retirados, r.sustituidos) == (6, 0)
+        assert [lote for lote, _ in _cerrados_del_acuerdo(conn)] == ["5"] * 6
+        assert {lote for lote, _ in _vigentes_del_acuerdo(conn)} == {"1", "2", "3", "4"}
+
+    def test_un_lote_con_una_fila_rechazada_no_se_toca_y_los_otros_si(
+        self, conn, monkeypatch
+    ):
+        # La segunda pasada quita un adjudicatario del lote 1 y otro del lote 2,
+        # y la base rechaza una fila del lote 2 (S9b): la corrección le pone un
+        # importe negativo, con su `fila_hash` rehecho para que sea un cambio
+        # y llegue a la base. El ausente del lote 1 se cierra; el del lote 2
+        # sigue vigente: una fila que no se entendió no es una fila ausente, y
+        # su lote no se toca.
+        _proyectado_el_acuerdo(conn)
+
+        def corregir(cs):
+            return [
+                _rehecho(c, importe_adjudicacion=Decimal("-1"))
+                if (c.lote, c.nif_adjudicatario) == ("2", "A47329180") else c
+                for c in cs
+                if (c.lote, c.nif_adjudicatario) not in {("1", "B50629187"), ("2", "B50629187")}
+            ]
+
+        _releer(monkeypatch, corregir)
+
+        r = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        assert r.cuarentenados == 1
+        assert (r.retirados, r.sustituidos) == (1, 0)
+        assert _cerrados_del_acuerdo(conn) == [("1", "B50629187")]
+        assert ("2", "B50629187") in _vigentes_del_acuerdo(conn)
+        # La fila rechazada sigue con su versión de antes, vigente.
+        assert ("2", "A47329180") in _vigentes_del_acuerdo(conn)
+        assert len(_vigentes_del_acuerdo(conn)) == 34
+        ((_, invariante, detalle),) = contratos.cuarentena_pendiente(conn, VENTANA)
+        assert (invariante, detalle) == (
+            "contrato_incoherente", "lote 2: contrato_importe_no_negativo",
+        )
+
+    def test_si_el_parser_no_lo_entiende_no_cierra_nada(self, conn):
+        _proyectado_el_acuerdo(conn)
+        # El BOE publica otra versión que el parser no entiende: la última
+        # observación de L0 va a cuarentena y lo vigente se queda como estaba.
+        _guardar_anuncio(
+            conn, ACUERDO_MARCO,
+            _fixtura(ACUERDO_MARCO).replace("Adjudicatarios", "Agraciados"),
+        )
+
+        r = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        assert (r.cuarentenados, r.contratos, r.retirados) == (1, 0, 0)
+        assert len(_vigentes_del_acuerdo(conn)) == ADJUDICATARIOS_DEL_ACUERDO
+        assert _cerrados_del_acuerdo(conn) == []
+
+    def test_volver_a_correr_la_correccion_no_escribe_nada(self, conn, monkeypatch):
+        _proyectado_el_acuerdo(conn)
+        _releer(monkeypatch, lambda cs: [c for c in cs if c.lote != "5"])
+        proyeccion_boe.proyectar_ventana(conn, VENTANA)
+        anotada = _ConexionQueAnota(conn)
+
+        r = proyeccion_boe.proyectar_ventana(anotada, VENTANA)
+
+        assert (r.retirados, r.sustituidos) == (0, 0)
+        assert anotada.escrituras() == []
+
+
+class TestLosRetiradosSeInforman:
+    """Sin base: `Resultado`, las dos líneas del parte y el resumen del rango."""
+
+    def _resultado(self) -> proyeccion_boe.Resultado:
+        return proyeccion_boe.Resultado(
+            VENTANA, 46, 29, 17, 30, 29, 0, retirados=3, sustituidos=1,
+        )
+
+    def test_resultado_los_lleva_y_por_defecto_son_cero(self):
+        r = proyeccion_boe.Resultado(VENTANA, 46, 29, 17, 30, 30, 0)
+        assert (r.retirados, r.sustituidos) == (0, 0)
+
+    def test_la_linea_del_dia_los_nombra(self, capsys):
+        proyeccion_boe._informar(self._resultado())
+        assert "3 retirados (1 sustituidos por otro adjudicatario)" in capsys.readouterr().out
+
+    def test_la_linea_de_una_ventana_suelta_los_nombra(self, monkeypatch, capsys):
+        monkeypatch.setattr(
+            proyeccion_boe, "proyectar_ventana", lambda conn, ventana: self._resultado()
+        )
+        proyeccion_boe._main_una_ventana(None, VENTANA)
+        assert "3 retirados (1 sustituidos por otro adjudicatario)" in capsys.readouterr().out
+
+    def test_el_resumen_del_rango_los_suma(self, monkeypatch):
+        _plan_de_ventanas(
+            monkeypatch,
+            {
+                "2025-01-01": proyeccion_boe.Resultado(
+                    "2025-01-01", 5, 5, 0, 5, 5, 0, retirados=2, sustituidos=1),
+                "2025-01-02": proyeccion_boe.Resultado(
+                    "2025-01-02", 3, 3, 0, 3, 3, 0, retirados=4, sustituidos=0),
+            },
+        )
+        resumen = proyeccion_boe.proyectar(
+            _ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 2)
+        )
+        assert (resumen["retirados"], resumen["sustituidos"]) == (6, 1)
+
+    def test_el_resumen_cero_los_trae_a_cero(self):
+        assert proyeccion_boe._RESUMEN_CERO["retirados"] == 0
+        assert proyeccion_boe._RESUMEN_CERO["sustituidos"] == 0

@@ -10,7 +10,7 @@ Feature: dos libros, nunca una suma
     Given an entity with grants of 1234.56 and contracts of 7000.00
     When its dossier is printed
     Then the grants block reads "1234.56 ayuda_equivalente"
-    And the contracts block reads "7000.00 importe_adjudicacion"
+    And the contracts block reads "7000.00 importe_propio"
     And "8234.56" appears nowhere in the output
 
   @db

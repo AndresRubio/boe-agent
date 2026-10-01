@@ -2,12 +2,18 @@
 (`migraciones/0019_metricas.sql` y `0026_procedimiento.sql`, criterios
 P7-C1..C3 del diseño `2026-09-23-unidad-p7-metricas-design.md` §3).
 
-Todo sintético a propósito, sembrado con los ayudantes de
+Casi todo sintético a propósito, sembrado con los ayudantes de
 `tests/db/test_vistas.py` (INSERT directo en `concesion`/`contrato`/`entidad`;
 `proyectar_convocantes`/`proyectar_organos` sólo dejan la fila de dimensión
 que la vista necesita). Los importes son distintos entre sí para que una
 suma equivocada no coincida por accidente, y cada clase lleva al menos una
 lápida que no debe contar en nada.
+
+La excepción es la fixtura del BOE entera (`tests/fixtures/boe/anuncios/`,
+68 contratos desde `0029`), parseada y guardada como en
+`tests/db/test_contratos.py::TestLaFixturaEnteraEntra`: lo que se afirma de
+ella se calcula de las filas guardadas en `contrato` (`_lotes_guardados`,
+sin pasar por las vistas), o se dice de dónde sale.
 """
 
 import glob
@@ -20,9 +26,13 @@ from boe_agent.db import contratos
 from boe_agent.db.convocantes import proyectar_convocantes
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import proyectar_organos
+from boe_agent.dominio.mascara import contiene_mascara
 from boe_agent.parseo import anuncios
 from boe_agent.parseo.anuncios import ContratoEnCuarentena
 from tests.db.test_vistas import (
+    ORGANO_DOS,
+    ORGANO_UNO,
+    _sembrar_cada_caso,
     _sembrar_concesiones,
     _sembrar_contratos,
     _sembrar_entidad,
@@ -310,9 +320,10 @@ class TestConcentracionPorOrgano:
         _lapida(conn, "contrato", "documento_id = 'BOE-B-2025-9004'")
         fila = _fila_unica(conn, "SELECT * FROM v_metrica_concentracion_organo")
         # hhi sobre lo que tiene clave: 0,75² + 0,25² = 0,625.
+        # `euros_compartidos` (`0029`): cada contrato es su propio lote.
         assert fila == (
             "contratos", "Q2826000H", 4, 2, Decimal("457"), Decimal("57"),
-            Decimal("300"), Decimal("6250.00"),
+            Decimal("300"), Decimal("6250.00"), Decimal("0"),
         )
 
     def test_el_organo_solo_con_enmascarados_no_tiene_top1(self, conn):
@@ -329,7 +340,7 @@ class TestConcentracionPorOrgano:
         fila = _fila_unica(conn, "SELECT * FROM v_metrica_concentracion_organo")
         assert fila == (
             "contratos", "Q2826000H", 1, 0, Decimal("76047.78"), Decimal("76047.78"),
-            None, None,
+            None, None, Decimal("0"),
         )
 
     def test_un_nif_en_minusculas_es_el_mismo_adjudicatario(self, conn):
@@ -349,7 +360,7 @@ class TestConcentracionPorOrgano:
         # hhi sobre {300, 150} de 450: (2/3)² + (1/3)² = 5/9 -> 5555.56.
         assert fila == (
             "contratos", "Q2826000H", 3, 2, Decimal("450"), Decimal("0"),
-            Decimal("300"), Decimal("5555.56"),
+            Decimal("300"), Decimal("5555.56"), Decimal("0"),
         )
 
 
@@ -378,7 +389,7 @@ class TestSolapamiento:
         )
         conn.commit()
         assert _todo(conn, "SELECT * FROM v_metrica_solapamiento") == [
-            ("contratos", "A08435356", 1, Decimal("1000"), 2, Decimal("42")),
+            ("contratos", "A08435356", 1, Decimal("1000"), 2, Decimal("42"), Decimal("0")),
         ]
 
     def test_un_nif_en_minusculas_en_el_boe_se_encuentra_con_su_entidad(self, conn):
@@ -399,7 +410,7 @@ class TestSolapamiento:
         )
         conn.commit()
         assert _todo(conn, "SELECT * FROM v_metrica_solapamiento") == [
-            ("contratos", "A08435356", 2, Decimal("1007"), 1, Decimal("40")),
+            ("contratos", "A08435356", 2, Decimal("1007"), 1, Decimal("40"), Decimal("0")),
         ]
 
 
@@ -450,26 +461,255 @@ class TestMezclaDeProcedimientos:
         assert filas[2][2] is None
 
     def test_la_fixtura_entera_desde_el_parser(self, conn):
-        # Del XML a la vista: las 30 filas de las 29 formalizaciones. El
-        # dinero sin clave es el de los cuatro NIF enmascarados, todos en
-        # anuncios `Abierto`.
-        for ruta in sorted(glob.glob("tests/fixtures/boe/anuncios/*.xml")):
-            identificador = ruta.split("/")[-1][:-4]
-            texto = open(ruta, encoding="utf-8").read()
-            try:
-                salida = anuncios.parsear(texto, identificador)
-            except anuncios.NoEsUnaFormalizacion:
-                continue
-            assert not isinstance(salida, ContratoEnCuarentena), identificador
-            for contrato in salida:
-                contratos.guardar_contrato(
-                    conn, contrato, source_url="https://www.boe.es/x",
-                    fetched_at=datetime(2025, 3, 12, tzinfo=timezone.utc),
-                )
+        # Del XML a la vista: los 68 contratos de la fixtura entera, y cada
+        # cifra calculada de las filas guardadas, lote a lote. 2696 no
+        # publica procedimiento: sus cinco lotes van a la fila nula, una vez
+        # cada uno, y no sus 35 adjudicatarios.
+        # 68 = los 30 de la captura de la unidad 7 + los 35 de 2696 + los 3
+        # de 1075 (`TestLaFixturaEnteraEntra`).
+        assert _guardar_la_fixtura_entera(conn) == 68
+        esperadas = {}
+        for (documento_id, _lote), lote in _lotes_guardados(conn).items():
+            fila = esperadas.setdefault(
+                lote["procedimiento"],
+                {"anuncios": set(), "textos": set(), "lotes": 0,
+                 "euros": Decimal("0"), "sin_clave": Decimal("0")},
+            )
+            fila["anuncios"].add(documento_id)
+            fila["textos"] |= lote["textos"]
+            fila["lotes"] += 1
+            fila["euros"] += max(lote["importes"])
+            if all(lote["sin_clave"]):
+                fila["sin_clave"] += max(lote["importes"])
+        servidas = _todo(conn, "SELECT * FROM v_metrica_procedimiento")
+        assert len(servidas) == len(esperadas)
+        for libro, codigo, textos, n_anuncios, lotes, euros, sin_clave in servidas:
+            esperada = esperadas[codigo]
+            assert (libro, n_anuncios, lotes, euros, sin_clave) == (
+                "contratos", len(esperada["anuncios"]), esperada["lotes"],
+                esperada["euros"], esperada["sin_clave"],
+            ), codigo
+            assert set(textos.split(" | ") if textos else ()) == esperada["textos"], codigo
+        # Los lotes son menos que los contratos: los de 2696 y 1075 lote 1
+        # comparten techo.
+        assert sum(f[4] for f in servidas) < 68
+
+
+def _guardar_la_fixtura_entera(conn) -> int:
+    """Parsea y guarda todos los anuncios de `tests/fixtures/boe/anuncios/`,
+    como `TestLaFixturaEnteraEntra`; devuelve cuántos contratos guardó.
+
+    Por qué el directorio y no la captura de la unidad 7: con el grano de
+    `0029` cada adjudicatario de un lote es su propio contrato vigente, así
+    que 2696 y 1075 ya no se pisan, y son los únicos anuncios reales con un
+    lote compartido."""
+    guardados = 0
+    for ruta in sorted(glob.glob("tests/fixtures/boe/anuncios/*.xml")):
+        identificador = ruta.split("/")[-1][:-4]
+        texto = open(ruta, encoding="utf-8").read()
+        try:
+            salida = anuncios.parsear(texto, identificador)
+        except anuncios.NoEsUnaFormalizacion:
+            continue
+        assert not isinstance(salida, ContratoEnCuarentena), identificador
+        for contrato in salida:
+            contratos.guardar_contrato(
+                conn, contrato, source_url="https://www.boe.es/x",
+                fetched_at=datetime(2025, 3, 12, tzinfo=timezone.utc),
+            )
+            guardados += 1
+    conn.commit()
+    return guardados
+
+
+def _lotes_guardados(conn) -> dict:
+    """El oráculo: cada lote vigente, leído de `contrato` y no de una vista.
+
+    Por qué: una cifra de la fixtura no se copia de una corrida; se recalcula
+    aquí con Python, y la máscara con `dominio.mascara.contiene_mascara`, la
+    misma regla que `LIKE '%*%'` sin ser su copia en SQL."""
+    lotes = {}
+    for documento_id, lote, nif, importe, codigo, texto, organo in _todo(
+        conn,
+        "SELECT documento_id, coalesce(lote, '-'), nif_adjudicatario,"
+        "       importe_adjudicacion, procedimiento_codigo, procedimiento_raw, nif_organo"
+        "  FROM contrato WHERE valid_to IS NULL",
+    ):
+        actual = lotes.setdefault(
+            (documento_id, lote),
+            {"importes": [], "sin_clave": [], "procedimiento": codigo, "textos": set(),
+             "organo": organo},
+        )
+        actual["importes"].append(importe)
+        actual["sin_clave"].append(nif is None or contiene_mascara(nif))
+        if texto is not None:
+            actual["textos"].add(texto)
+    return lotes
+
+
+def _particion(lotes) -> dict:
+    """Las cuatro partes del dinero (diseño §2.2), por órgano, de los lotes
+    del oráculo: `propio` (lotes de un adjudicatario con clave), `sin_clave`
+    (lotes sin ninguna clave), `compartido` (el resto de los lotes de varios)
+    y `total`, cada lote por su mayor importe vigente.
+
+    Por qué en Python: es la partición escrita otra vez, desde las filas de
+    `contrato`, para que la de las vistas tenga contra qué compararse."""
+    partes = {}
+    for lote in lotes.values():
+        organo = partes.setdefault(
+            lote["organo"],
+            {"propio": Decimal("0"), "sin_clave": Decimal("0"),
+             "compartido": Decimal("0"), "total": Decimal("0")},
+        )
+        importe = max(lote["importes"])
+        organo["total"] += importe
+        if all(lote["sin_clave"]):
+            organo["sin_clave"] += importe
+        elif len(lote["importes"]) > 1:
+            organo["compartido"] += importe
+        else:
+            organo["propio"] += importe
+    return partes
+
+
+class TestElDineroDeUnLoteCompartidoCuentaUnaVez:
+    """S9c (diseño §2.2): el dinero de un lote con varios adjudicatarios
+    cuenta una vez, y se parte en propio + sin clave + compartido = total.
+    Sobre los diez lotes de `tests/db/test_vistas.py::_sembrar_cada_caso`
+    (su docstring da el reparto) y sobre la fixtura entera."""
+
+    def test_la_concentracion_por_organo(self, conn):
+        # Órgano uno: 13 filas vigentes (la versión cerrada de GAMMA no);
+        # dos adjudicatarios con clave, A y B (las máscaras no). `euros_top1`
+        # es el dinero propio de A (8101, 1.000; 8105 lote 1, 0); B no tiene
+        # lote propio en este órgano, y su propio es 0. El HHI es sobre el
+        # dinero propio: (1000/1000)² = 1. Órgano dos: un adjudicatario con
+        # clave, B, propio 300 (8106) y compartido 800 (8107, representado
+        # por su máscara: no es `sin clave`).
+        _sembrar_cada_caso(conn)
         assert _todo(
-            conn, "SELECT * FROM v_metrica_procedimiento ORDER BY procedimiento_codigo"
+            conn, "SELECT * FROM v_metrica_concentracion_organo ORDER BY nif_organo"
         ) == [
-            ("contratos", "1", "Abierto", 23, 24, Decimal("8416946.95"), Decimal("1883397.14")),
-            ("contratos", "3", "Negociado sin publicidad", 3, 3, Decimal("155048.60"), Decimal("0")),
-            ("contratos", None, None, 3, 3, Decimal("219672.60"), Decimal("0")),
+            ("contratos", ORGANO_UNO, 13, 2, Decimal("1890.00"), Decimal("140.00"),
+             Decimal("1000.00"), Decimal("10000.00"), Decimal("750.00")),
+            ("contratos", ORGANO_DOS, 3, 1, Decimal("1100.00"), Decimal("0"),
+             Decimal("300.00"), Decimal("10000.00"), Decimal("800.00")),
+        ]
+
+    def test_propio_mas_sin_clave_mas_compartido_es_el_total(self, conn):
+        _sembrar_cada_caso(conn)
+        propio = dict(_todo(
+            conn,
+            "SELECT nif_organo, sum(importe_propio) FILTER (WHERE NOT adjudicatario_sin_clave)"
+            "  FROM v_adjudicacion GROUP BY nif_organo",
+        ))
+        assert propio == {ORGANO_UNO: Decimal("1000.00"), ORGANO_DOS: Decimal("300.00")}
+        filas = _todo(
+            conn,
+            "SELECT nif_organo, euros, euros_sin_clave, euros_compartidos"
+            "  FROM v_metrica_concentracion_organo",
+        )
+        for organo, total, sin_clave, compartidos in filas:
+            assert propio[organo] + sin_clave + compartidos == total, organo
+        # En todo: 1.300 + 140 + 1.550 = 2.990.
+        assert (
+            sum(propio.values()), sum(f[2] for f in filas), sum(f[3] for f in filas),
+            sum(f[1] for f in filas),
+        ) == (Decimal("1300.00"), Decimal("140.00"), Decimal("1550.00"), Decimal("2990.00"))
+
+    def test_la_mezcla_de_procedimientos_cuenta_lotes(self, conn):
+        # Código 1: 8101 y 8106 (sin lotes, uno cada uno), 8102 (dos), 8105
+        # (dos): seis lotes de cuatro anuncios; 1.000 + 70 + 30 + 0 + 0 +
+        # 300. Código 3: 8103 (dos) y 8107: 500 + 250 + 800. Nulo: 8104, un
+        # lote de dos adjudicatarios sin clave.
+        _sembrar_cada_caso(conn)
+        filas = _todo(
+            conn, "SELECT * FROM v_metrica_procedimiento ORDER BY procedimiento_codigo"
+        )
+        assert [f[:2] + f[3:] for f in filas] == [
+            ("contratos", "1", 4, 6, Decimal("1400.00"), Decimal("100.00")),
+            ("contratos", "3", 2, 3, Decimal("1550.00"), Decimal("0")),
+            ("contratos", None, 1, 1, Decimal("40.00"), Decimal("40.00")),
+        ]
+
+    def test_el_solapamiento_lleva_cada_lote_compartido_una_vez(self, conn):
+        # A: cinco filas; propio 1.000 + 0; compartidos 500 + 250 + 0, cada
+        # lote por su importe de lote. B: cinco filas; propio 300;
+        # compartidos 500 + 250 (no sus 200) + 0 + 800.
+        _sembrar_entidad(conn, "A08435356", "EMPRESA ALFA", "empresa")
+        _sembrar_entidad(conn, "B96863766", "EMPRESA BETA", "empresa")
+        _sembrar_cada_caso(conn)
+        conn.commit()
+        assert _todo(conn, "SELECT * FROM v_metrica_solapamiento ORDER BY nif") == [
+            ("contratos", "A08435356", 5, Decimal("1000.00"), 0, Decimal("0"),
+             Decimal("750.00")),
+            ("contratos", "B96863766", 5, Decimal("300.00"), 0, Decimal("0"),
+             Decimal("1550.00")),
+        ]
+
+    def test_la_composicion_por_dominio_suma_cada_lote_una_vez(self, conn):
+        # El órgano dos lleva un departamento sin mapear (`0`).
+        _sembrar_cada_caso(conn)
+        proyectar_organos(conn)
+        (dominio_uno,) = _todo(
+            conn, "SELECT dominio_politica FROM organo WHERE nif_organo = %s", (ORGANO_UNO,)
+        )[0]
+        assert dominio_uno not in (None, 0)
+        assert {
+            valor: (filas, euros)
+            for valor, filas, euros in _todo(
+                conn,
+                "SELECT valor, filas, euros FROM v_metrica_composicion"
+                " WHERE libro = 'contratos' AND eje = 'dominio_politica'",
+            )
+        } == {
+            str(dominio_uno): (13, Decimal("1890.00")),
+            "0": (3, Decimal("1100.00")),
+        }
+
+    def test_en_la_fixtura_entera(self, conn):
+        _guardar_la_fixtura_entera(conn)
+        partes = _particion(_lotes_guardados(conn))
+        servidas = {
+            organo: (total, sin_clave, compartidos)
+            for organo, total, sin_clave, compartidos in _todo(
+                conn,
+                "SELECT nif_organo, euros, euros_sin_clave, euros_compartidos"
+                "  FROM v_metrica_concentracion_organo",
+            )
+        }
+        assert set(servidas) == {o for o in partes if o is not None}
+        for organo, (total, sin_clave, compartidos) in servidas.items():
+            parte = partes[organo]
+            assert (total, sin_clave, compartidos) == (
+                parte["total"], parte["sin_clave"], parte["compartido"],
+            ), organo
+            assert parte["propio"] + sin_clave + compartidos == total, organo
+        # En todo, contra `v_cobertura`.
+        todo = {k: sum(p[k] for p in partes.values()) for k in
+                ("propio", "sin_clave", "compartido", "total")}
+        assert todo["propio"] + todo["sin_clave"] + todo["compartido"] == todo["total"]
+        for figura, numerador in (("dinero sin clave", todo["sin_clave"]),
+                                  ("dinero en lotes compartidos", todo["compartido"])):
+            assert _todo(
+                conn,
+                "SELECT numerador, denominador FROM v_cobertura"
+                " WHERE libro = 'contratos' AND figura = %s",
+                (figura,),
+            ) == [(numerador, todo["total"])], figura
+        # Y lo que el BOE imprime en 2696: cinco techos de lote, uno por lote
+        # (91.200.000 + 37.920.000 + 49.440.000 + 28.800.000 + 9.600.000), no
+        # uno por adjudicatario; y 1075 lote 1, el mayor de sus dos importes
+        # (26.174.725 y 26.255.000, diseño §1).
+        assert _todo(
+            conn,
+            "SELECT documento_id, sum(importe_lote) FILTER (WHERE representa_al_lote)"
+            "  FROM v_adjudicacion"
+            " WHERE (documento_id = 'BOE-B-2025-1075' AND lote = '1')"
+            "    OR documento_id = 'BOE-B-2025-2696'"
+            " GROUP BY documento_id ORDER BY documento_id",
+        ) == [
+            ("BOE-B-2025-1075", Decimal("26255000.00")),
+            ("BOE-B-2025-2696", Decimal("216960000.00")),
         ]

@@ -93,8 +93,21 @@ class TestLasCincoSentencias:
 
 
 class TestVAdjudicacionSoloGanaLasCuatroColumnas:
-    def test_0026_es_la_ultima_que_la_define(self):
-        assert ultima_que_define_vista("v_adjudicacion") == MIGRACION
+    def test_0026_la_define_y_las_posteriores_solo_la_extienden(self):
+        # Fue la última en definirla hasta `0029` (S9c, 2026-10-01), que la
+        # extiende: su cuerpo de aquí, entero, pasa a ser una subconsulta y
+        # fuera van cinco columnas al final
+        # (`tests/db/test_varios_adjudicatarios_texto.py`). Lo que se ata ya
+        # no es que sea la última sino que la define, y que la única
+        # posterior que la re-crea es `0029`.
+        assert cuerpo_de_vista(_crudo(MIGRACION), "v_adjudicacion")
+        marca = re.compile(r"CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+v_adjudicacion\b", re.IGNORECASE)
+        posteriores = [
+            p.name for p in sorted((RAIZ / "migraciones").glob("*.sql"))
+            if p.name > MIGRACION.name and marca.search(sin_comentarios(_crudo(p)))
+        ]
+        assert posteriores == ["0029_varios_adjudicatarios.sql"]
+        assert ultima_que_define_vista("v_adjudicacion").name == posteriores[-1]
 
     def test_es_el_cuerpo_de_0014_con_las_cuatro_al_final(self):
         nuevo = _normalizado(cuerpo_de_vista(_crudo(MIGRACION), "v_adjudicacion"))
@@ -126,14 +139,19 @@ class TestVCoberturaSoloAnadeUnaFila:
         # Fue la última en definirla hasta `0027` (P5b, 2026-09-25). Como
         # con `0022` y `0023`, lo que se ata ya no es que sea la última sino
         # que la define; y además, que toda migración posterior que la
-        # re-crea empieza por su cuerpo, es decir, sólo la extiende.
+        # re-crea empieza por su cuerpo, es decir, sólo la extiende -- hasta
+        # `0029` (S9c, 2026-10-01), que cambia cinco filas de contratos para
+        # contar el dinero y los lotes una vez por lote. Desde ella, la
+        # atadura es `tests/db/test_varios_adjudicatarios_texto.py`: fila a
+        # fila, las de antes sin tocar salvo esas cinco.
         cuerpo = cuerpo_de_vista(_crudo(MIGRACION), "v_cobertura").rstrip()
         assert cuerpo
         marca = re.compile(r"CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+v_cobertura\b", re.IGNORECASE)
         posteriores = [
             p for p in sorted((RAIZ / "migraciones").glob("*.sql"))
-            if p.name > MIGRACION.name and marca.search(sin_comentarios(_crudo(p)))
+            if MIGRACION.name < p.name < "0029" and marca.search(sin_comentarios(_crudo(p)))
         ]
+        assert [p.name[:4] for p in posteriores] == ["0027", "0028"]
         for posterior in posteriores:
             assert cuerpo_de_vista(_crudo(posterior), "v_cobertura").startswith(cuerpo), (
                 f"`{posterior.name}` re-crea `v_cobertura` sin empezar por el cuerpo de `0026`"

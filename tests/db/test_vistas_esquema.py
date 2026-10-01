@@ -69,7 +69,8 @@ COLUMNAS_ROLLUP = {
     "url_br",
 }
 
-#: Diseño §3.2, más las cuatro del procedimiento (`0026`, S6b).
+#: Diseño §3.2, más las cuatro del procedimiento (`0026`, S6b) y las cinco
+#: del lote (`0029`, S9c: el dinero de un lote compartido cuenta una vez).
 COLUMNAS_ADJUDICACION = {
     "documento_id",
     "lote",
@@ -87,6 +88,11 @@ COLUMNAS_ADJUDICACION = {
     "procedimiento_raw",
     "tipo_contrato_codigo",
     "tipo_contrato_raw",
+    "adjudicatarios_del_lote",
+    "importe_lote",
+    "representa_al_lote",
+    "lote_sin_clave",
+    "importe_propio",
 }
 
 #: Diseño P2 §3.2 (`0017`), en el orden de la vista.

@@ -750,3 +750,28 @@ tratamiento, ni adjudicatario sin fabricar, ni NIF entero con forma de DNI o
 NIE, y que los distintos siguen siendo distintos. Sus tres guardas están
 comprobadas por mutación: plantar un nombre real de adjudicatario, un `don
 <nombre>` en un sumario y un DNI en un campo fiscal pone roja a cada una.
+
+## Dos anuncios de S9c (2026-10-01): `BOE-B-2025-2696` y `BOE-B-2025-1075`
+
+Acuerdos marco con **varios adjudicatarios por lote**, cada uno con su contrato
+numerado y su «Valor de la oferta seleccionada» (diseño
+`2026-10-01-unidad-s9c-varios-adjudicatarios-design.md` §3). 2696: 5 lotes, 35
+contratos, el mismo techo en cada contrato de un lote. 1075: el lote 1 con dos
+contratos de valor distinto (26.174.725,00 y 26.255.000,00 euros).
+
+No salen de una captura nueva sino de `l0_documentos` (el controlador los copió
+de L0; ninguna petición). **No entraron byte a byte**: antes de comitearlos se
+les pasó el mismo `Sustituidor` de `sustitucion_boe.py` (D7-7): 38 nombres de
+adjudicatario (12 originales distintos) y 2 líneas de firma. Se sembró con
+los nombres ya comiteados, para que ningún fabricado nuevo coincidiera con
+uno de otra fixtura (fundir identidades, el defecto 2 de arriba). Todo lo
+demás —claves, NIF, importes, metadatos— es el byte de la fuente. Los tests
+casan por NIF, nunca por nombre.
+
+No son del día capturado, pero las pruebas de base de datos leen el
+directorio entero desde que `0029` (S9c) da un contrato vigente a cada
+adjudicatario de un lote y cuenta su dinero una vez por lote: 68 contratos,
+los 30 de la captura y los 38 de estos dos
+(`tests/db/test_contratos.py::TestLaFixturaEnteraEntra`,
+`tests/db/test_adjudicatarios.py`, `tests/db/test_metricas.py`). Lo que
+afirman de ellos se calcula de las filas guardadas.

@@ -112,7 +112,7 @@ class TestDosTotalesNuncaUnaSuma:
     def test_cada_libro_trae_su_total(self, sembrada):
         f = ficha.leer_ficha(sembrada, f"nif:{NIF_AMBOS}")
         assert (f.concesiones.n, f.concesiones.ayuda_equivalente) == (2, Decimal("1234.56"))
-        assert (f.contratos.n, f.contratos.importe_adjudicacion) == (2, Decimal("7000.00"))
+        assert (f.contratos.n, f.contratos.importe_propio) == (2, Decimal("7000.00"))
 
     def test_ningun_campo_guarda_la_suma(self, sembrada):
         f = ficha.leer_ficha(sembrada, f"nif:{NIF_AMBOS}")
@@ -198,12 +198,76 @@ class TestContratos:
         f = ficha.leer_ficha(sembrada, f"nif:{NIF_SOLO_BOE}")
         assert f.cabecera == ficha.Cabecera(f"nif:{NIF_SOLO_BOE}", None, None)
         assert f.concesiones.n == 0
-        assert (f.contratos.n, f.contratos.importe_adjudicacion) == (1, Decimal("2157000.00"))
+        assert (f.contratos.n, f.contratos.importe_propio) == (1, Decimal("2157000.00"))
         assert f.grafias_boe == (("SOLO BOE, S.A.U", 1),)
         assert not f.vacia
 
     def test_ningun_libro(self, sembrada):
         assert ficha.leer_ficha(sembrada, "nif:Q2866001G").vacia
+
+
+class TestUnLoteCompartido:
+    """S9c (DS9c-2, diseño §2.2). La ficha de un NIF con un lote suyo y un
+    lote compartido: `n` cuenta las dos adjudicaciones, el dinero es sólo el
+    del lote que ganó solo (`importe_propio`), y el del compartido va en
+    `compartidos` con el `importe_lote` del lote entero, que no se suma al
+    suyo.
+
+    Cifras distintivas: 500.00 propio y 9000.00 compartido; 9500.00 es lo
+    que saldría si la ficha sumara `importe_adjudicacion` por fila."""
+
+    NIF_SOCIO = NIF_OTRA
+
+    @pytest.fixture
+    def con_un_lote_compartido(self, conn):
+        _sembrar_contratos(
+            conn,
+            [
+                _contrato(0, nif_adjudicatario=NIF_AMBOS, adjudicatario_raw="EMPRESA DE PRUEBA, S.A.",
+                          importe_adjudicacion=Decimal("500.00"), lote="1",
+                          nif_organo="Q2826000H", organo_raw="ORGANO UNO"),
+                _contrato(1, nif_adjudicatario=NIF_AMBOS, adjudicatario_raw="EMPRESA DE PRUEBA, S.A.",
+                          importe_adjudicacion=Decimal("9000.00"), lote="1",
+                          nif_organo="Q2801660H", organo_raw="ORGANO DOS"),
+                _contrato(1, nif_adjudicatario=self.NIF_SOCIO, adjudicatario_raw="SOCIO, S.L.",
+                          importe_adjudicacion=Decimal("9000.00"), lote="1",
+                          nif_organo="Q2801660H", organo_raw="ORGANO DOS",
+                          fila_hash=f"{91_099:064x}"),
+            ],
+        )
+        conn.commit()
+        return conn
+
+    def test_n_cuenta_cada_adjudicacion_y_el_dinero_es_el_propio(self, con_un_lote_compartido):
+        f = ficha.leer_ficha(con_un_lote_compartido, f"nif:{NIF_AMBOS}")
+        assert (f.contratos.n, f.contratos.anuncios) == (2, 2)
+        assert f.contratos.importe_propio == Decimal("500.00")
+
+    def test_el_lote_compartido_va_aparte_con_el_importe_del_lote(self, con_un_lote_compartido):
+        f = ficha.leer_ficha(con_un_lote_compartido, f"nif:{NIF_AMBOS}")
+        assert f.contratos.compartidos == (("BOE-B-2025-91001", "1", 2, Decimal("9000.00")),)
+
+    def test_el_socio_ve_el_mismo_lote_y_no_tiene_dinero_propio(self, con_un_lote_compartido):
+        f = ficha.leer_ficha(con_un_lote_compartido, f"nif:{self.NIF_SOCIO}")
+        assert (f.contratos.n, f.contratos.importe_propio) == (1, Decimal("0"))
+        assert f.contratos.compartidos == (("BOE-B-2025-91001", "1", 2, Decimal("9000.00")),)
+
+    def test_el_dinero_propio_ordena_primero_y_el_nulo_el_ultimo(self, con_un_lote_compartido):
+        # `ORDER BY ... DESC` pone los `NULL` primero por defecto: sin
+        # `NULLS LAST` el lote compartido encabezaría las dos listas.
+        f = ficha.leer_ficha(con_un_lote_compartido, f"nif:{NIF_AMBOS}")
+        assert [(fila[0], fila[2]) for fila in f.contratos.por_anuncio] == [
+            ("BOE-B-2025-91000", Decimal("500.00")),
+            ("BOE-B-2025-91001", None),
+        ]
+        assert [(fila[0], fila[3]) for fila in f.contratos.por_organo] == [
+            ("Q2826000H", Decimal("500.00")),
+            ("Q2801660H", None),
+        ]
+
+    def test_sin_lotes_compartidos_el_bloque_esta_vacio(self, sembrada):
+        f = ficha.leer_ficha(sembrada, f"nif:{NIF_AMBOS}")
+        assert f.contratos.compartidos == ()
 
 
 class TestLasConcesionesSonLasDeLaDimension:

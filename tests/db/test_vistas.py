@@ -606,7 +606,9 @@ class TestCadaCifraTraeSuDenominador:
 
     def test_un_lote_sin_procedimiento_tiene_su_propia_companera(self, conn):
         # `0026` (S6b): la compañera de la fila NULA de
-        # `v_metrica_procedimiento`. Por lotes, que es el grano de la fila.
+        # `v_metrica_procedimiento`. Por lotes, que es el grano de la fila;
+        # desde `0029` (S9c) cuenta lotes y no filas, y su población se
+        # llama "lotes vigentes" (aquí cada anuncio es un lote de una fila).
         _sembrar_contratos(
             conn,
             [
@@ -630,9 +632,7 @@ class TestCadaCifraTraeSuDenominador:
             "   AND figura = 'lote sin procedimiento'"
             "   AND ventana IS NULL",
         )
-        assert fila == (
-            Decimal("2"), Decimal("3"), "lotes vigentes (filas vigentes de contrato)",
-        )
+        assert fila == (Decimal("2"), Decimal("3"), "lotes vigentes")
 
     def test_una_poblacion_vacia_da_denominador_cero_y_no_una_fila_menos(self, conn):
         # Nada sembrado: `concesion`, `cuarentena`, `l0_paginas` vacías.
@@ -1677,3 +1677,291 @@ class TestCadaPaginaCuentaUnaVez:
         with pytest.raises(CoberturaIrreconciliable):
             cobertura(conn, ventana="2025-02-08")
         assert _descartes_de_l0(conn)["2025-02-08"] == (Decimal("10"), Decimal("100"))
+
+
+# ------------------------- varios adjudicatarios en un lote (0029, S9c)
+
+#: Dos órganos sintéticos: el de la base de `_sembrar_contratos` y otro.
+ORGANO_UNO = "Q2826000H"
+ORGANO_DOS = "S2801213F"
+
+#: Cada caso del diseño §2.2, sintético a propósito: `(documento, lote, NIF,
+#: nombre, importe, órgano, procedimiento)`. El reparto del dinero, lote a
+#: lote, va en el docstring de `_sembrar_cada_caso`.
+CADA_CASO = (
+    # un adjudicatario con clave, en un anuncio sin lotes
+    ("BOE-B-2025-8101", None, "A08435356", "ALFA, S.A.", "1000.00", ORGANO_UNO, "1"),
+    # uno sin clave: NIF nulo; y otro, enmascarado
+    ("BOE-B-2025-8102", "1", None, "PERSONA SIN NIF", "70.00", ORGANO_UNO, "1"),
+    ("BOE-B-2025-8102", "2", "****6603*", "PERSONA ENMASCARADA", "30.00", ORGANO_UNO, "1"),
+    # compartido entre dos con clave y una máscara, el mismo techo para los
+    # tres (como 2696)
+    ("BOE-B-2025-8103", "1", "B96863766", "BETA, S.L.", "500.00", ORGANO_UNO, "3"),
+    ("BOE-B-2025-8103", "1", "A08435356", "ALFA, S.A.", "500.00", ORGANO_UNO, "3"),
+    ("BOE-B-2025-8103", "1", "****1234*", "PERSONA TRES", "500.00", ORGANO_UNO, "3"),
+    # compartido con dos importes distintos (como 1075 lote 1)
+    ("BOE-B-2025-8103", "2", "B96863766", "BETA, S.L.", "200.00", ORGANO_UNO, "3"),
+    ("BOE-B-2025-8103", "2", "A08435356", "ALFA, S.A.", "250.00", ORGANO_UNO, "3"),
+    # compartido sin ninguna clave (DS9c-5), sin procedimiento
+    ("BOE-B-2025-8104", "1", None, "PERSONA UNO", "40.00", ORGANO_UNO, None),
+    ("BOE-B-2025-8104", "1", "****0001*", "PERSONA DOS", "40.00", ORGANO_UNO, None),
+    # a 0,00: uno solo, y uno compartido
+    ("BOE-B-2025-8105", "1", "A08435356", "ALFA, S.A.", "0.00", ORGANO_UNO, "1"),
+    ("BOE-B-2025-8105", "2", "B96863766", "BETA, S.L.", "0.00", ORGANO_UNO, "1"),
+    ("BOE-B-2025-8105", "2", "A08435356", "ALFA, S.A.", "0.00", ORGANO_UNO, "1"),
+    # el otro órgano: uno con clave sin lotes, y uno compartido con una
+    # máscara cuyo nombre va antes que el NIF en `COLLATE "C"`: el
+    # representante del lote es la fila SIN clave, y el lote no es `sin
+    # clave` (tiene un adjudicatario con NIF)
+    ("BOE-B-2025-8106", None, "B96863766", "BETA, S.L.", "300.00", ORGANO_DOS, "1"),
+    ("BOE-B-2025-8107", "1", "B96863766", "BETA, S.L.", "800.00", ORGANO_DOS, "3"),
+    ("BOE-B-2025-8107", "1", "****9999*", "ACEITES CUATRO", "800.00", ORGANO_DOS, "3"),
+)
+
+#: Un adjudicatario retirado de un lote que sigue vivo (8103 lote 1): su
+#: versión está cerrada y ninguna vigente la sustituye.
+RETIRADO_DE_UN_LOTE_VIVO = (
+    "BOE-B-2025-8103", "1", "B84840685", "GAMMA, S.L.", "9999.00", ORGANO_UNO, "3",
+)
+
+
+def _adjudicacion(i: int, caso: tuple, **cambios) -> dict:
+    """Una fila de `contrato` con todas las columnas que `_sembrar_contratos`
+    toma de la primera.
+
+    Por qué todas: `_sembrar_contratos` saca la lista de columnas de la
+    primera fila, así que el procedimiento y `valid_from`/`valid_to` van en
+    todas o en ninguna (una versión cerrada detrás de una vigente perdería
+    su `valid_to` en silencio)."""
+    documento_id, lote, nif, nombre, importe, organo, procedimiento = caso
+    fila = {
+        "documento_id": documento_id, "lote": lote,
+        "nif_adjudicatario": nif, "adjudicatario_raw": nombre,
+        "importe_adjudicacion": Decimal(importe), "nif_organo": organo,
+        "departamento_codigo": "4335" if organo == ORGANO_UNO else "ZZZZZ",
+        "procedimiento_codigo": procedimiento,
+        "procedimiento_raw": {"1": "Abierto", "3": "Negociado sin publicidad"}.get(
+            procedimiento
+        ),
+        "fila_hash": f"{81_000 + i:064x}",
+        "valid_from": "2026-09-14",
+        "valid_to": None,
+    }
+    fila.update(cambios)
+    return fila
+
+
+def _sembrar_cada_caso(conn) -> None:
+    """Los 16 contratos vigentes de `CADA_CASO`, y la versión cerrada de
+    `RETIRADO_DE_UN_LOTE_VIVO`. Diez lotes; su dinero, una vez por lote:
+
+    ========  =====  =========================  ==========  ========
+    anuncio   lote   adjudicatarios             importe     parte
+    ========  =====  =========================  ==========  ========
+    8101      -      A                          1.000       propio
+    8102      1      NIF nulo                   70          sin clave
+    8102      2      máscara                    30          sin clave
+    8103      1      B, A, máscara              500         compartido
+    8103      2      B (200), A (250)           250         compartido
+    8104      1      NIF nulo, máscara          40          sin clave
+    8105      1      A                          0           propio
+    8105      2      B, A                       0           compartido
+    8106      -      B                          300         propio
+    8107      1      B, máscara                 800         compartido
+    ========  =====  =========================  ==========  ========
+
+    Órgano uno (8101-8105): propio 1.000, sin clave 140, compartido 750,
+    total 1.890. Órgano dos (8106-8107): propio 300, compartido 800, total
+    1.100. Todo: propio 1.300 + sin clave 140 + compartido 1.550 = 2.990.
+
+    Por qué sintético y no la fixtura: la fixtura real no trae un lote
+    compartido sin ninguna clave, ni uno a 0,00, ni uno cuyo representante
+    sea una máscara; aquí cada caso del diseño §2.2 está una vez, con
+    importes distintos para que una suma equivocada no cuadre por azar."""
+    _sembrar_contratos(
+        conn,
+        [_adjudicacion(i, caso) for i, caso in enumerate(CADA_CASO)]
+        + [_adjudicacion(len(CADA_CASO), RETIRADO_DE_UN_LOTE_VIVO,
+                         valid_from="2026-09-14", valid_to="2026-09-23")],
+    )
+
+
+def _par_de_cobertura(conn, figura: str, libro: str = "contratos"):
+    """`(numerador, denominador, poblacion)` de una fila sin ventana.
+
+    Por qué la población va en el par: una cifra de `v_cobertura` sólo se
+    lee con su población al lado."""
+    return _fila(
+        conn,
+        "SELECT numerador, denominador, poblacion FROM v_cobertura"
+        " WHERE libro = %s AND figura = %s AND ventana IS NULL",
+        (libro, figura),
+    )
+
+
+class TestVAdjudicacionNombraElLote:
+    """Las cinco columnas que `0029` añade a `v_adjudicacion` (diseño §2.2)."""
+
+    def test_las_cinco_columnas_en_cada_fila(self, conn):
+        _sembrar_cada_caso(conn)
+        filas = _todo(
+            conn,
+            "SELECT documento_id, coalesce(lote, '-'), adjudicatario_raw,"
+            "       adjudicatarios_del_lote, importe_lote, representa_al_lote,"
+            "       lote_sin_clave, importe_propio"
+            "  FROM v_adjudicacion"
+            " ORDER BY documento_id, coalesce(lote, '-'), adjudicatario_raw COLLATE \"C\"",
+        )
+        d = Decimal
+        assert filas == [
+            ("BOE-B-2025-8101", "-", "ALFA, S.A.", 1, d("1000.00"), True, False, d("1000.00")),
+            ("BOE-B-2025-8102", "1", "PERSONA SIN NIF", 1, d("70.00"), True, True, d("70.00")),
+            ("BOE-B-2025-8102", "2", "PERSONA ENMASCARADA", 1, d("30.00"), True, True, d("30.00")),
+            # El representante es la clave más baja: `A08435356` < `B96863766`
+            # < el nombre de la máscara. La versión cerrada de GAMMA (9.999)
+            # no entra ni en la cuenta ni en el importe del lote.
+            ("BOE-B-2025-8103", "1", "ALFA, S.A.", 3, d("500.00"), True, False, None),
+            ("BOE-B-2025-8103", "1", "BETA, S.L.", 3, d("500.00"), False, False, None),
+            ("BOE-B-2025-8103", "1", "PERSONA TRES", 3, d("500.00"), False, False, None),
+            # El importe del lote es el mayor de sus filas vigentes, en las dos.
+            ("BOE-B-2025-8103", "2", "ALFA, S.A.", 2, d("250.00"), True, False, None),
+            ("BOE-B-2025-8103", "2", "BETA, S.L.", 2, d("250.00"), False, False, None),
+            # Sin ninguna clave: la clave es el nombre, y "PERSONA DOS" <
+            # "PERSONA UNO".
+            ("BOE-B-2025-8104", "1", "PERSONA DOS", 2, d("40.00"), True, True, None),
+            ("BOE-B-2025-8104", "1", "PERSONA UNO", 2, d("40.00"), False, True, None),
+            ("BOE-B-2025-8105", "1", "ALFA, S.A.", 1, d("0.00"), True, False, d("0.00")),
+            ("BOE-B-2025-8105", "2", "ALFA, S.A.", 2, d("0.00"), True, False, None),
+            ("BOE-B-2025-8105", "2", "BETA, S.L.", 2, d("0.00"), False, False, None),
+            ("BOE-B-2025-8106", "-", "BETA, S.L.", 1, d("300.00"), True, False, d("300.00")),
+            # La máscara representa al lote (su clave es su nombre, y
+            # "ACEITES CUATRO" < "B96863766"), y el lote no es `sin clave`.
+            ("BOE-B-2025-8107", "1", "ACEITES CUATRO", 2, d("800.00"), True, False, None),
+            ("BOE-B-2025-8107", "1", "BETA, S.L.", 2, d("800.00"), False, False, None),
+        ]
+
+    def test_un_lector_que_filtra_por_adjudicatario_ve_el_lote_entero(self, conn):
+        # Las ventanas se calculan antes del `WHERE` de quien lee la vista:
+        # filtrar por un NIF no le quita al lote sus otros adjudicatarios.
+        _sembrar_cada_caso(conn)
+        assert _todo(
+            conn,
+            "SELECT adjudicatarios_del_lote, importe_lote, representa_al_lote"
+            "  FROM v_adjudicacion"
+            " WHERE nif_adjudicatario = 'B96863766' AND documento_id = 'BOE-B-2025-8103'"
+            " ORDER BY lote",
+        ) == [(3, Decimal("500.00"), False), (2, Decimal("250.00"), False)]
+
+    def test_un_representante_por_lote(self, conn):
+        _sembrar_cada_caso(conn)
+        assert _todo(
+            conn,
+            "SELECT count(*) FILTER (WHERE representa_al_lote),"
+            "       count(DISTINCT (documento_id, coalesce(lote, '-')))"
+            "  FROM v_adjudicacion",
+        ) == [(10, 10)]
+
+
+class TestElDineroDeUnLoteCuentaUnaVez:
+    """Las filas de `v_cobertura` que `0029` cambia o añade, sobre los diez
+    lotes de `_sembrar_cada_caso`."""
+
+    def test_dinero_sin_clave_una_vez_por_lote(self, conn):
+        # Sin clave: 8102 (70 + 30) y 8104 (40, una vez y no dos) = 140; no
+        # 8107, cuyo representante es una máscara pero que tiene un NIF.
+        # Total: 2.990 (docstring de `_sembrar_cada_caso`), no la suma por
+        # fila (5.030).
+        _sembrar_cada_caso(conn)
+        assert _par_de_cobertura(conn, "dinero sin clave") == (
+            Decimal("140.00"), Decimal("2990.00"),
+            "euros adjudicados vigentes, una vez por lote",
+        )
+
+    def test_dinero_en_lotes_compartidos(self, conn):
+        # 8103 lote 1 (500) + lote 2 (250) + 8105 lote 2 (0) + 8107 (800);
+        # 8104 no, que no tiene ninguna clave y es `sin clave` (DS9c-5).
+        _sembrar_cada_caso(conn)
+        assert _par_de_cobertura(conn, "dinero en lotes compartidos") == (
+            Decimal("1550.00"), Decimal("2990.00"),
+            "euros adjudicados vigentes, una vez por lote (un lote compartido"
+            " sin ninguna clave cuenta en dinero sin clave)",
+        )
+
+    def test_lote_con_varios_adjudicatarios(self, conn):
+        # 8103 (dos lotes), 8104, 8105 lote 2 y 8107: cinco de diez.
+        _sembrar_cada_caso(conn)
+        assert _par_de_cobertura(conn, "lote con varios adjudicatarios") == (
+            Decimal("5"), Decimal("10"), "lotes vigentes",
+        )
+
+    def test_lote_sin_procedimiento_cuenta_lotes(self, conn):
+        # 8104: un lote de dos adjudicatarios es un lote.
+        _sembrar_cada_caso(conn)
+        assert _par_de_cobertura(conn, "lote sin procedimiento") == (
+            Decimal("1"), Decimal("10"), "lotes vigentes",
+        )
+
+    def test_lote_a_cero_cuenta_lotes(self, conn):
+        # 8105 lote 1 y lote 2: dos lotes, no tres filas.
+        _sembrar_cada_caso(conn)
+        assert _par_de_cobertura(conn, "lote adjudicado en 0,00 euros") == (
+            Decimal("2"), Decimal("10"), "lotes vigentes",
+        )
+
+    def test_las_filas_de_contratos_vigentes_siguen_contando_filas(self, conn):
+        # Cada adjudicatario de un lote es su propio contrato: 16 filas
+        # vigentes, seis sin clave (8102 dos, la máscara de 8103, 8104 dos,
+        # la de 8107).
+        _sembrar_cada_caso(conn)
+        assert _par_de_cobertura(conn, "adjudicatario sin clave") == (
+            Decimal("6"), Decimal("16"), "contratos vigentes",
+        )
+        assert _par_de_cobertura(conn, "contrato sin comprador")[:2] == (
+            Decimal("0"), Decimal("16"),
+        )
+
+
+class TestLoRetiradoDeUnLote:
+    """`registros retirados` al grano de la clave; `dinero retirado` al del
+    lote (DS9c-9)."""
+
+    def test_retirar_un_adjudicatario_de_un_lote_vivo_no_retira_dinero(self, conn):
+        # GAMMA salió de 8103 lote 1 y los otros tres siguen: una clave
+        # retirada de 17 vistas, y ningún euro retirado.
+        _sembrar_cada_caso(conn)
+        assert _par_de_cobertura(conn, "registros retirados") == (
+            Decimal("1"), Decimal("17"),
+            "adjudicaciones del BOE vistas alguna vez (documento, lote y adjudicatario)",
+        )
+        assert _par_de_cobertura(conn, "dinero retirado")[:2] == (
+            Decimal("0"), Decimal("2990.00"),
+        )
+
+    def test_un_lote_sin_ninguna_clave_vigente_cuenta_una_vez_por_su_mayor_ultima_version(
+        self, conn
+    ):
+        # 8201 lote 1: A tuvo 500 y luego 100; B, 300; las dos claves están
+        # cerradas. El lote retirado vale 300: la mayor de las ÚLTIMAS
+        # versiones de sus claves -- ni 500 (una versión vieja), ni 400 (la
+        # suma). 8202, vigente, vale 1.000. Retiradas: las dos claves de
+        # 8201, de tres vistas.
+        retirado = ("BOE-B-2025-8201", "1")
+        _sembrar_contratos(
+            conn,
+            [
+                _adjudicacion(0, (*retirado, "A08435356", "ALFA, S.A.", "500.00", ORGANO_UNO, "1"),
+                              valid_from="2026-09-10", valid_to="2026-09-12"),
+                _adjudicacion(1, (*retirado, "A08435356", "ALFA, S.A.", "100.00", ORGANO_UNO, "1"),
+                              valid_from="2026-09-12", valid_to="2026-09-20"),
+                _adjudicacion(2, (*retirado, "B96863766", "BETA, S.L.", "300.00", ORGANO_UNO, "1"),
+                              valid_from="2026-09-12", valid_to="2026-09-20"),
+                _adjudicacion(3, ("BOE-B-2025-8202", None, "A08435356", "ALFA, S.A.",
+                                  "1000.00", ORGANO_UNO, "1")),
+            ],
+        )
+        assert _par_de_cobertura(conn, "registros retirados")[:2] == (Decimal("2"), Decimal("3"))
+        assert _par_de_cobertura(conn, "dinero retirado") == (
+            Decimal("300.00"), Decimal("1300.00"),
+            "euros adjudicados vigentes una vez por lote, mas los de la ultima version"
+            " de cada lote retirado",
+        )

@@ -464,8 +464,14 @@ class TestLaCuarentenaTambienExigeQueSusTextosDiganAlgo:
         )
 
 
-class TestUnSoloContratoVigentePorLote:
-    def test_dos_filas_vivas_del_mismo_lote_se_rechazan(self, conn):
+class TestUnSoloContratoVigentePorLoteYAdjudicatario:
+    """`contrato_vigente_unico`. `0010` lo declaró por `(documento_id, lote)`;
+    `0029` (S9c) le añade la clave del adjudicatario, porque un lote puede
+    tener varios. Aquí las filas llevan siempre el mismo adjudicatario, así
+    que lo que se prueba es lo que no cambió; lo nuevo lo prueba
+    `test_varios_adjudicatarios_esquema.py`."""
+
+    def test_dos_filas_vivas_del_mismo_lote_y_adjudicatario_se_rechazan(self, conn):
         _fila(conn)
         with pytest.raises(psycopg.errors.UniqueViolation):
             _fila(conn)

@@ -82,7 +82,8 @@ class TestLaFixturaEsLoQueDiceSer:
     def test_hay_anuncios_y_sumarios(self):
         # Sin esto, todos los demás tests de este fichero pasan sobre cero
         # ficheros: es el control positivo de la clase entera.
-        assert len(ANUNCIOS) == 48   # 47 del día + 1 de regresión
+        # 47 de la captura + 2 de S9c (2696 y 1075, 2026-10-01) + 1 de regresión
+        assert len(ANUNCIOS) == 50
         assert len(SUMARIOS) == 2
 
     @pytest.mark.parametrize("ruta", ANUNCIOS, ids=lambda p: p.stem)
@@ -124,7 +125,8 @@ class TestNingunaPersonaFisicaLlegoAGit:
             len(_nombres_de_adjudicatario(r.read_text(encoding="utf-8")))
             for r in ANUNCIOS
         )
-        assert total == 31   # 30 del día + 1 del de regresión
+        # 30 del día + 38 de S9c (35 de 2696, 3 de 1075) + 1 del de regresión
+        assert total == 69
 
     def test_ningun_nif_entero_tiene_forma_de_persona_fisica(self):
         personas = []
@@ -204,6 +206,8 @@ class TestLaSustitucionNoFundeIdentidades:
                 ruta.read_text(encoding="utf-8"),
             ):
                 firmas[m.group(1).strip()] += 1
-        assert sum(firmas.values()) == 48
-        # 31 firmantes distintos, medido. La captura fundida daba 10.
-        assert len(firmas) == 32
+        assert sum(firmas.values()) == 50
+        # 31 firmantes distintos, medido. La captura fundida daba 10. El 32.º
+        # es el de regresión y el 33.º y 34.º los de S9c, fabricados aparte de
+        # los ya comiteados para no fundir a nadie con ellos.
+        assert len(firmas) == 34
