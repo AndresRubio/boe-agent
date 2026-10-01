@@ -1883,7 +1883,8 @@ class TestElDineroDeUnLoteCuentaUnaVez:
         _sembrar_cada_caso(conn)
         assert _par_de_cobertura(conn, "dinero en lotes compartidos") == (
             Decimal("1550.00"), Decimal("2990.00"),
-            "euros adjudicados vigentes, una vez por lote",
+            "euros adjudicados vigentes, una vez por lote; un lote compartido"
+            " sin ninguna clave cuenta en dinero sin clave",
         )
 
     def test_lote_con_varios_adjudicatarios(self, conn):

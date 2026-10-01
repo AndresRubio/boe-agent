@@ -18,7 +18,7 @@
 -- de S6b, legítimo). En cada anuncio el número de campos `Nombre` del bloque
 -- de adjudicatarios es el de adjudicatarios parseados: el parser no pierde
 -- ninguno, así que 106 es exacto. 87 adjudicatarios llevan el NIF
--- enmascarado (`****1234*`) y ningún lote repite máscara. La clave de (c)
+-- enmascarado (`****1234*`) y ningún lote repite máscara. La clave de (d)
 -- es única sobre los 1.648 contratos parseados.
 --
 -- ## (b) El comentario de `0010` sobre el grano queda superado
@@ -165,7 +165,8 @@ CREATE UNIQUE INDEX contrato_vigente_unico
 --     cuenta también el anuncio sin lotes (es un lote).
 --
 -- Los lectores en Python (`organos`, `ficha`, `metricas`) los cambia la
--- tarea 4 de S9c; esta migración sólo cambia vistas.
+-- tarea 4 de S9c; esta migración no toca código: crea la función de la clave,
+-- cambia el índice y las vistas.
 --
 -- ## (i) `v_cobertura`
 --
@@ -604,5 +605,5 @@ SELECT 'contratos', 'dinero en lotes compartidos', NULL,
                                             AND adjudicatarios_del_lote > 1
                                             AND NOT lote_sin_clave), 0),
        coalesce(sum(importe_lote) FILTER (WHERE representa_al_lote), 0),
-       'euros adjudicados vigentes, una vez por lote'
+       'euros adjudicados vigentes, una vez por lote; un lote compartido sin ninguna clave cuenta en dinero sin clave'
   FROM v_adjudicacion;
