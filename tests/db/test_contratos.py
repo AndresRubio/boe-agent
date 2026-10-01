@@ -801,14 +801,14 @@ class TestElProcedimientoLlegaAL1:
 
 
 class TestLaFixturaEnteraEntra:
-    def test_los_68_contratos_de_la_fixtura_se_guardan(self, conn):
+    def test_los_70_contratos_de_la_fixtura_se_guardan(self, conn):
         """El corpus real contra el esquema real. Si alguna CHECK estuviera
         mal calibrada, lo dice aquí y no en producción.
 
         El directorio entero, no sólo la captura de la unidad 7: con el grano
         de S9c (`0029`) cada adjudicatario de un lote es su propio contrato,
-        así que los 35 de `BOE-B-2025-2696` y los 3 de `BOE-B-2025-1075`
-        entran todos `nuevo`. Con el grano de `0010` se pisaban: el segundo
+        así que los 35 de `BOE-B-2025-2696`, los 3 de `BOE-B-2025-1075` y
+        los 2 de `BOE-B-2025-385` (S9d, un lote) entran todos `nuevo`. Con el grano de `0010` se pisaban: el segundo
         adjudicatario de un lote salía `modificado` y cerraba al primero."""
         import glob
 
@@ -829,16 +829,17 @@ class TestLaFixturaEnteraEntra:
                     fetched_at=datetime(2025, 3, 12, tzinfo=timezone.utc),
                 ) == "nuevo"
                 guardados += 1
-        # 30 de la captura + 35 de 2696 + 3 de 1075, y todos vigentes.
-        assert guardados == 68
+        # 30 de la captura + 35 de 2696 + 3 de 1075 + 2 de 385, y todos
+        # vigentes.
+        assert guardados == 70
         with conn.cursor() as cur:
             cur.execute("SELECT count(*) FROM contrato WHERE valid_to IS NULL")
-            assert cur.fetchone()[0] == 68
+            assert cur.fetchone()[0] == 70
             # S6b: el `codigo=""` de tres anuncios de la captura llega como
             # NULL, nunca `''` (la CHECK lo habría rechazado arriba); 2696 no
-            # trae procedimiento en sus 35 y 1075 es abierto en sus 3.
+            # trae procedimiento en sus 35, y 1075 y 385 son abiertos (3 + 2).
             cur.execute(
                 "SELECT procedimiento_codigo, count(*) FROM contrato"
                 " GROUP BY 1 ORDER BY 1"
             )
-            assert cur.fetchall() == [("1", 27), ("3", 3), (None, 38)]
+            assert cur.fetchall() == [("1", 29), ("3", 3), (None, 38)]

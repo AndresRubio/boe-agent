@@ -2347,6 +2347,113 @@ class TestUnaClaveRepetidaEnUnAnuncio:
 
 
 @pytest.mark.db
+class TestLaGuardaUsaLaClaveDeLaBase:
+    """S9d §2.3: la guarda de claves repetidas con las dos claves que no son
+    un NIF entero, a través de `proyectar_ventana`. La clave es la de
+    `clave_adjudicatario` (`0029`): el nombre cuando el NIF falta o lleva la
+    máscara. Comparar el NIF dejaría pasar dos filas enmascaradas del mismo
+    adjudicatario y pararía a dos adjudicatarios distintos sin NIF."""
+
+    @staticmethod
+    def _sin_nif_dos_veces(cs):
+        # El primer adjudicatario del lote 1, sin NIF y repetido: su clave es
+        # su nombre, la misma en las dos filas.
+        primero = _rehecho(cs[0], nif_adjudicatario=None)
+        return [primero, *cs[1:], primero]
+
+    @staticmethod
+    def _enmascarado_dos_veces(cs):
+        # El mismo nombre con dos NIF enmascarados distintos: la máscara no es
+        # clave, así que las dos filas son el mismo adjudicatario.
+        primero = cs[0]
+        return [
+            _rehecho(primero, nif_adjudicatario="****6603*"),
+            *cs[1:],
+            _rehecho(primero, nif_adjudicatario="****1945*"),
+        ]
+
+    @pytest.mark.parametrize("cambiar", ["_sin_nif_dos_veces", "_enmascarado_dos_veces"])
+    def test_va_a_cuarentena_nombrando_el_nombre_y_no_escribe_nada(
+        self, conn, monkeypatch, cambiar
+    ):
+        nombre = anuncios.parsear(_fixtura(ACUERDO_MARCO), ACUERDO_MARCO)[0].adjudicatario_raw
+        _releer(monkeypatch, getattr(self, cambiar))
+
+        r = _proyectado_el_acuerdo(conn)
+
+        assert (r.formalizaciones, r.cuarentenados, r.contratos) == (1, 1, 0)
+        ((documento_id, invariante, detalle),) = contratos.cuarentena_pendiente(conn, VENTANA)
+        assert (documento_id, invariante) == (ACUERDO_MARCO, "sin_adjudicatarios")
+        assert f"lote 1: clave de adjudicatario repetida {nombre!r}" in detalle
+        with conn.cursor() as cur:
+            cur.execute("SELECT count(*) FROM contrato")
+            assert cur.fetchone()[0] == 0
+
+    def test_dos_adjudicatarios_sin_nif_y_de_nombre_distinto_no_son_una_repeticion(
+        self, conn, monkeypatch
+    ):
+        # Los dos primeros del lote 1 sin NIF: dos claves, dos nombres. El
+        # anuncio entra entero.
+        def sin_nif(cs):
+            return [_rehecho(c, nif_adjudicatario=None) for c in cs[:2]] + list(cs[2:])
+
+        _releer(monkeypatch, sin_nif)
+
+        r = _proyectado_el_acuerdo(conn)
+
+        assert (r.cuarentenados, r.contratos) == (0, ADJUDICATARIOS_DEL_ACUERDO)
+        assert len(_vigentes_del_acuerdo(conn)) == ADJUDICATARIOS_DEL_ACUERDO
+
+
+#: El contrato sin lotes con dos adjudicatarios de S9d (diseño §1): el mismo
+#: `esDONES/2024/0001` en las dos entradas, 2.017.174,00 euros en cada una.
+CONTRATO_COMPARTIDO = "BOE-B-2025-385"
+IMPORTE_DEL_CONTRATO_COMPARTIDO = Decimal("2017174.00")
+
+
+@pytest.mark.db
+class TestUnContratoSinLotesConDosAdjudicatariosCuentaUnaVez:
+    """S9d §3: proyectado, 385 es un lote con dos adjudicatarios y su dinero
+    cuenta una vez, por `importe_lote` y `representa_al_lote` (`0029`). Con
+    `anuncios_l1/5` eran dos lotes y el total llevaba el importe dos veces."""
+
+    def _proyectado(self, conn) -> proyeccion_boe.Resultado:
+        _guardar_anuncio(conn, CONTRATO_COMPARTIDO, _fixtura(CONTRATO_COMPARTIDO))
+        return proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+    def test_un_lote_con_dos_adjudicatarios_y_un_representante(self, conn):
+        r = self._proyectado(conn)
+
+        assert (r.formalizaciones, r.contratos, r.cuarentenados) == (1, 2, 0)
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT nif_adjudicatario, lote, adjudicatarios_del_lote, importe_lote,"
+                "       representa_al_lote"
+                "  FROM v_adjudicacion WHERE documento_id = %s ORDER BY nif_adjudicatario",
+                (CONTRATO_COMPARTIDO,),
+            )
+            filas = cur.fetchall()
+        assert [f[:4] for f in filas] == [
+            ("A81608077", "1", 2, IMPORTE_DEL_CONTRATO_COMPARTIDO),
+            ("B78891421", "1", 2, IMPORTE_DEL_CONTRATO_COMPARTIDO),
+        ]
+        assert sum(1 for f in filas if f[4]) == 1
+
+    def test_el_total_de_v_cobertura_lo_cuenta_una_vez(self, conn):
+        # Es el único anuncio de la base: el total es su importe, una vez, y
+        # todo él es dinero de un lote compartido.
+        self._proyectado(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT numerador, denominador FROM v_cobertura"
+                " WHERE libro = 'contratos' AND figura = 'dinero en lotes compartidos'"
+            )
+            assert cur.fetchall() == [
+                (IMPORTE_DEL_CONTRATO_COMPARTIDO, IMPORTE_DEL_CONTRATO_COMPARTIDO),
+            ]
+
+
+@pytest.mark.db
 class TestLoQueElAnuncioYaNoTraeSeCierra:
     """§2.1, cerrar los ausentes, lote a lote. Primera pasada: el anuncio de
     verdad, 35 vigentes. Segunda: el BOE lo corrige."""

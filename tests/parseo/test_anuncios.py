@@ -36,14 +36,15 @@ class TestLaReglaEsLaEtiqueta:
     """`Adjudicatarios` está en 29 de 29 formalizaciones del día capturado; su
     raíz numérica es `12` en 26 y `5` en 3. Y `5` es *Códigos CPV* en otros
     catorce anuncios del mismo día: un número, dos significados (diseño §1).
-    S9c añade dos formalizaciones más, las dos de raíz `12`."""
+    S9c añade dos formalizaciones más, las dos de raíz `12`, y S9d una, 385,
+    también de raíz `12`."""
 
-    def test_las_31_formalizaciones_rinden_al_menos_un_adjudicatario(self):
-        # 29 del día capturado + las dos de S9c (2696 y 1075).
+    def test_las_32_formalizaciones_rinden_al_menos_un_adjudicatario(self):
+        # 29 del día capturado + las dos de S9c (2696 y 1075) + la de S9d (385).
         formalizaciones = [
             (i, t) for i, t in _todas() if "Formalización contrato" in t
         ]
-        assert len(formalizaciones) == 31, "la fixtura cambió de población"
+        assert len(formalizaciones) == 32, "la fixtura cambió de población"
         for identificador, texto in formalizaciones:
             salida = parsear(texto, identificador)
             assert isinstance(salida, list), f"{identificador}: {salida}"
@@ -59,8 +60,8 @@ class TestLaReglaEsLaEtiqueta:
                 continue
             por_raiz[m.group(1)] = por_raiz.get(m.group(1), 0) + 1
             assert isinstance(parsear(texto, identificador), list)
-        # 26 + las dos de S9c, que son de plantilla A.
-        assert por_raiz == {"12": 28, "5": 3}
+        # 26 + las dos de S9c + la de S9d (385), que son de plantilla A.
+        assert por_raiz == {"12": 29, "5": 3}
 
 
 class TestLaProfundidadDecideSiHayLotes:
@@ -156,8 +157,10 @@ class TestL1NoLlevaNadaDeLaPuja:
         # otro `fila_hash`; sin fijarlo, el siguiente cambio de lo que este
         # módulo produce podría olvidarse sin que nada lo dijera. El /4 (S6b)
         # llegó con el procedimiento y el tipo de contrato en la tupla hasheada;
-        # el /5 (S9c), con el importe de cada contrato en vez del del lote.
-        assert anuncios.PARSER_VERSION == "anuncios_l1/5"
+        # el /5 (S9c), con el importe de cada contrato en vez del del lote; el
+        # /6 (S9d), con los adjudicatarios de un mismo contrato sin lotes en
+        # un solo lote.
+        assert anuncios.PARSER_VERSION == "anuncios_l1/6"
 
     def test_el_importe_guardado_es_el_de_la_adjudicacion_y_no_el_menor(self):
         # 9001: seleccionada 627.792,00, mayor 32,45, menor 20,00. Si el parser
@@ -350,6 +353,11 @@ class TestLaVersionDelParserSeMueveCuandoLoQueProduceCambia:
         # se leería como la misma anotación de antes.
         assert anuncios.PARSER_VERSION != "anuncios_l1/4"
 
+    def test_la_version_no_es_la_de_s9c(self):
+        # S9d: los mismos bytes dan otro lote al segundo adjudicatario de
+        # BOE-B-2025-385, así que la re-proyección lo escribe con otra clave.
+        assert anuncios.PARSER_VERSION != "anuncios_l1/5"
+
 
 class TestElProcedimientoYElTipoSalenDelAnalisis:
     """S6b. El procedimiento de adjudicación y el tipo de contrato están en el
@@ -389,7 +397,8 @@ class TestElProcedimientoYElTipoSalenDelAnalisis:
     def test_la_fixtura_entera(self):
         # Medido el 2026-09-25 sobre las 30 filas que dan las 29 formalizaciones;
         # S9c suma 38: 2696 (35, `codigo=""`, Suministros) y 1075 (3, Abierto,
-        # Servicios), medido el 2026-10-01.
+        # Servicios), medido el 2026-10-01. S9d suma 385: 2 filas, `codigo="1"`
+        # Abierto y `codigo="2"` Servicios en su `<analisis>`.
         procedimientos, tipos = Counter(), Counter()
         for identificador, texto in _todas():
             try:
@@ -399,9 +408,9 @@ class TestElProcedimientoYElTipoSalenDelAnalisis:
             for c in salida:
                 procedimientos[c.procedimiento_codigo] += 1
                 tipos[(c.tipo_contrato_codigo, c.tipo_contrato_raw)] += 1
-        assert procedimientos == {"1": 27, "3": 3, None: 38}
+        assert procedimientos == {"1": 29, "3": 3, None: 38}
         assert tipos == {
-            ("2", "Servicios"): 26, ("1", "Suministros"): 41, ("3", "Obras"): 1,
+            ("2", "Servicios"): 28, ("1", "Suministros"): 41, ("3", "Obras"): 1,
         }
 
     def test_se_lee_del_bloque_analisis_y_de_ningun_otro_sitio(self):
@@ -468,6 +477,11 @@ class TestElProcedimientoEntraEnFilaHash:
 #: cómo extrae el lote, el nombre o el NIF, cada fila cambiaría de clave y la
 #: re-proyección la leería como un adjudicatario nuevo más otro retirado.
 #: El importe sólo cambia donde S9c dice que cambie: el lote 1 de 1075.
+#:
+#: *2026-10-01, S9d:* entran las dos claves de `BOE-B-2025-385`, que llegó
+#: después; las dos en el lote `"1"`, que es lo que S9d dice (diseño §2.1): un
+#: contrato sin lotes con dos adjudicatarios. `anuncios_l1/5` daba `"2"` al
+#: segundo. Ninguna otra clave se mueve.
 ANTES_DE_S9C = {
     ('BOE-B-2025-1075', '1', 'Logística Fabricados Cuatro, S.A', 'B20912408'): Decimal('26255000.00'),
     ('BOE-B-2025-1075', '1', 'Mantenimientos Fabricados Cuatro, S.A', 'A80473424'): Decimal('26255000.00'),
@@ -507,6 +521,8 @@ ANTES_DE_S9C = {
     ('BOE-B-2025-2696', '5', 'Instalaciones Fabricados Tres, S.A', 'B46066361'): Decimal('9600000.00'),
     ('BOE-B-2025-2696', '5', 'Montajes Fabricados Cuatro, S.A', 'B61768511'): Decimal('9600000.00'),
     ('BOE-B-2025-2696', '5', 'Suministros Fabricados Cuatro, S.A', 'A79380465'): Decimal('9600000.00'),
+    ('BOE-B-2025-385', '1', 'Servicios Fabricados Cinco, S.A', 'A81608077'): Decimal('2017174.00'),
+    ('BOE-B-2025-385', '1', 'Suministros Fabricados Cinco, S.A', 'B78891421'): Decimal('2017174.00'),
     ('BOE-B-2025-8960', None, 'Suministros Fabricados Uno, S.A', 'B29955853'): Decimal('4526.60'),
     ('BOE-B-2025-8961', None, 'Servicios Fabricados Uno, S.A', 'U10775377'): Decimal('937827.44'),
     ('BOE-B-2025-8962', None, 'Construcciones Fabricados Uno, S.A', 'B81480352'): Decimal('537040.00'),
@@ -690,3 +706,147 @@ class TestCadaAdjudicatarioLlevaElImporteDeSuContrato:
                 Decimal("26255000.00"), Decimal("26174725.00"),
             ),
         }
+
+
+#: El acuerdo marco de S9d: un contrato (`esDONES/2024/0001`) sin lotes y con
+#: dos adjudicatarios, cada uno en su entrada `12.N` con la cabecera
+#: `Contrato esDONES/2024/0001:`, y el mismo valor impreso en `13.1` y `13.2`.
+CONTRATO_COMPARTIDO = "BOE-B-2025-385"
+
+
+def _con_otro_contrato_en_la_segunda_entrada(texto: str) -> str:
+    """385 con la segunda entrada nombrando otro contrato (`esDONES/2024/0002`)
+    en el bloque de adjudicatarios **y** en el de valores; los importes, sin
+    tocar (los dos 2.017.174,00).
+
+    Por qué los importes se quedan iguales: así el único dato que separa las
+    dos entradas es el identificador del contrato, y una regla que agrupara
+    por importe las fundiría."""
+    viejo = "Contrato esDONES/2024/0001: "
+    for raiz in ("12", "13"):
+        cabecera = f"<dt>{raiz}.2) {viejo}</dt>"
+        assert texto.count(cabecera) == 1, cabecera
+        texto = texto.replace(cabecera, f"<dt>{raiz}.2) Contrato esDONES/2024/0002: </dt>")
+    return texto
+
+
+class TestLosAdjudicatariosDeUnMismoContratoSinLotesCompartenLote:
+    """S9d, diseño §2.1. Cuando las cabeceras de segundo nivel del bloque de
+    adjudicatarios son `Contrato <id>` (no `Lote`), las entradas que nombran el
+    mismo `<id>` son un contrato: todas llevan como `lote` el `N` de la
+    primera. El importe se sigue casando por entrada (`N.f` con `N.f`).
+
+    Medido sobre las 1.238 formalizaciones de enero y febrero de 2025: 4
+    anuncios sin lotes con cabeceras `Contrato`, y 385 es el único donde dos
+    entradas nombran el mismo; se contaba dos veces (diseño §1). Los
+    adjudicatarios se comprueban por NIF: los nombres están fabricados (D7-7).
+    """
+
+    def test_385_da_dos_contratos_en_el_lote_1_cada_uno_con_su_importe(self):
+        salida = parsear(_anuncio(CONTRATO_COMPARTIDO), CONTRATO_COMPARTIDO)
+        assert isinstance(salida, list), salida
+        assert sorted((c.nif_adjudicatario, c.lote, c.importe_adjudicacion) for c in salida) == [
+            ("A81608077", "1", Decimal("2017174.00")),
+            ("B78891421", "1", Decimal("2017174.00")),
+        ]
+
+    def test_con_contratos_distintos_cada_uno_conserva_su_lote(self):
+        # El mismo anuncio con la segunda entrada nombrando otro contrato: son
+        # dos adjudicaciones, como en -11, -417 y -589, y quedan en los lotes
+        # `1` y `2`, como antes de S9d.
+        salida = parsear(
+            _con_otro_contrato_en_la_segunda_entrada(_anuncio(CONTRATO_COMPARTIDO)),
+            CONTRATO_COMPARTIDO,
+        )
+        assert isinstance(salida, list), salida
+        assert sorted((c.nif_adjudicatario, c.lote, c.importe_adjudicacion) for c in salida) == [
+            ("A81608077", "2", Decimal("2017174.00")),
+            ("B78891421", "1", Decimal("2017174.00")),
+        ]
+
+    def test_el_lote_es_el_de_la_primera_entrada_y_no_el_orden_del_texto(self):
+        # Las dos entradas del bloque de adjudicatarios en orden inverso, con su
+        # número intacto: el lote sigue siendo el `1` de la entrada `12.1`.
+        texto = _anuncio(CONTRATO_COMPARTIDO)
+        entradas = list(re.finditer(
+            r"<dt>12\.\d\) Contrato[^<]*</dt>\s*<dd>\s*<dl>.*?</dl>\s*</dd>",
+            texto, re.DOTALL,
+        ))
+        assert len(entradas) == 2
+        primera, segunda = entradas
+        invertido = (
+            texto[: primera.start()] + segunda.group(0)
+            + texto[primera.end() : segunda.start()] + primera.group(0)
+            + texto[segunda.end() :]
+        )
+        assert invertido != texto
+        salida = parsear(invertido, CONTRATO_COMPARTIDO)
+        assert isinstance(salida, list), salida
+        assert {c.lote for c in salida} == {"1"}
+
+    def test_con_cabeceras_de_lote_manda_la_clave_y_no_el_texto(self):
+        # 1075 con su segundo lote rotulado `Lote 1` en el bloque de
+        # adjudicatarios: con cabeceras `Lote` el lote es el segmento del
+        # medio de la clave, nunca el texto de la cabecera, y nada se agrupa.
+        texto = _anuncio("BOE-B-2025-1075")
+        cabecera = "<dt>12.2) Lote 2: </dt>"
+        assert texto.count(cabecera) == 1
+        salida = parsear(texto.replace(cabecera, "<dt>12.2) Lote 1: </dt>"), "BOE-B-2025-1075")
+        assert isinstance(salida, list), salida
+        assert {(c.lote, c.nif_adjudicatario): c.importe_adjudicacion for c in salida} == {
+            ("1", "B20912408"): Decimal("26174725.00"),
+            ("1", "A80473424"): Decimal("26255000.00"),
+            ("2", None): Decimal("12222000.00"),
+        }
+
+
+def _plantilla_b(texto: str) -> str:
+    """El anuncio con el bloque de adjudicatarios en la raíz `5` y el de
+    valores en la `6`, como la plantilla B; el resto, igual.
+
+    Se renumera cada `<dt>12.` y `<dt>13.`, y se comprueba antes que sólo los
+    hay en esos dos bloques."""
+    for raiz, nueva, etiqueta in (
+        ("12", "5", "Adjudicatarios"), ("13", "6", "Valor de las ofertas"),
+    ):
+        assert re.search(rf"<dt>{raiz}\. {etiqueta}", texto), etiqueta
+        assert len(re.findall(rf"<dt>{raiz}\. ", texto)) == 1, raiz
+        texto = texto.replace(f"<dt>{raiz}.", f"<dt>{nueva}.")
+    return texto
+
+
+class TestLoQueS9cDejoSinProbar:
+    """Las pruebas que la revisión final de S9c dejó fuera y el dueño pidió
+    (diseño S9d §2.3)."""
+
+    def test_un_adjudicatario_a_nivel_de_lote_entre_valores_por_contrato_se_cuarentena(self):
+        # 1075, lote 1: el adjudicatario pasa a colgar del lote (`12.1.f`) y el
+        # bloque de valores sigue trayendo sólo valores por contrato
+        # (`13.1.1.f`, `13.1.2.f`). No hay valor del lote ni de un contrato
+        # suyo: darle uno de los dos sería inventarlo.
+        texto = _anuncio("BOE-B-2025-1075")
+        lote_1 = re.search(
+            r"(<dt>12\.1\) Lote 1: </dt>\s*<dd>\s*<dl>).*?(</dl>\s*</dd>\s*<dt>12\.2\))",
+            texto, re.DOTALL,
+        )
+        assert lote_1 is not None
+        de_lote = (
+            texto[: lote_1.end(1)]
+            + "<dt>12.1.1) Nombre: </dt><dd>Logística Fabricados Cuatro, S.A.</dd>"
+            + "<dt>12.1.2) Número de identificación fiscal: </dt><dd>B20912408.</dd>"
+            + texto[lote_1.start(2) :]
+        )
+        assert "<dt>13.1.1.1) Valor de la oferta seleccionada" in de_lote
+        salida = parsear(de_lote, "BOE-B-2025-1075")
+        assert isinstance(salida, ContratoEnCuarentena), salida
+        assert salida.invariante == "sin_importe"
+
+    @pytest.mark.parametrize("identificador", ["BOE-B-2025-1075", CONTRATO_COMPARTIDO])
+    def test_la_plantilla_b_da_los_mismos_contratos(self, identificador):
+        # Raíces `5` y `6` en vez de `12` y `13`: `_segmentos` quita la raíz,
+        # así que los grupos casan igual. 1075 lleva valores por contrato
+        # dentro de un lote (`L.C`); 385, cabeceras `Contrato` sin lotes.
+        original = parsear(_anuncio(identificador), identificador)
+        assert isinstance(original, list), original
+        salida = parsear(_plantilla_b(_anuncio(identificador)), identificador)
+        assert salida == original
