@@ -62,11 +62,12 @@ TABLAS_EXIGIDAS = ("entidad", "entidad_nombre", "concesion", "v_adjudicacion", "
 #: fallaría con `UndefinedFunction` en vez de decir qué falta.
 FUNCIONES_DE_BUSQUEDA = ("buscar_entidades(text)", "buscar_adjudicatarios(text)")
 
-#: Lo que exige una búsqueda por texto: las dos funciones de búsqueda y la
-#: de `0029` (la ficha por NIF lee `importe_propio` de `v_adjudicacion`, que
-#: una base `0028` no tiene): tras resolver se lee la ficha. La ruta del NIF
-#: no busca nada: `leer_ficha` exige la de `0029` (`resolver` de un `Nif` no
-#: toca la base).
+#: Las funciones que exige una búsqueda por texto: las dos de búsqueda y la
+#: de `0029`. La de `0029` va aquí porque, tras resolver un texto, se lee la
+#: ficha, y la ficha lee `importe_propio` de `v_adjudicacion`, una columna
+#: que una base en `0028` no tiene. Una búsqueda por NIF no pasa por aquí:
+#: `resolver` devuelve el NIF sin consultar la base, y es `leer_ficha` quien
+#: exige entonces la función de `0029`.
 FUNCIONES_EXIGIDAS = (*FUNCIONES_DE_BUSQUEDA, FUNCION_DE_0029)
 
 MAXIMO_CANDIDATAS = 20

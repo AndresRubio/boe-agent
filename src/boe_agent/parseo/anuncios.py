@@ -19,7 +19,8 @@ Invariantes:
 - Sin lotes, las entradas de un mismo contrato comparten lote (S9d): si las
   cabeceras de segundo nivel del bloque de adjudicatarios son `Contrato
   <id>` (no `Lote`), las que nombran el mismo `<id>` llevan como lote el `N`
-  de la primera. Sólo cambia el lote; el importe se sigue casando por entrada.
+  más bajo de las que lo nombran; un `<id>` vacío no agrupa. Sólo cambia el
+  lote; el importe se sigue casando por entrada, con su propio segmento.
 - No se guarda nada de la puja (valores de oferta, recuento de ofertas):
   decisión 16, `docs/superpowers/specs/storage/00-decisions.md`. `L0`
   conserva los bytes exactos, así que nada de esto se pierde de verdad.
@@ -50,8 +51,9 @@ from boe_agent.dominio.errores import ErrorIngesta
 #: adjudicatario, no el último del lote; los mismos bytes dan otro importe
 #: en un lote con contratos de valor distinto, y un anuncio con un contrato
 #: sin valor pasa a cuarentena. `/6` (S9d, 2026-10-01): sin lotes, los
-#: adjudicatarios de un mismo contrato comparten el lote de la primera
-#: entrada; los mismos bytes de `BOE-B-2025-385` dan otro lote al segundo.
+#: adjudicatarios de un mismo contrato comparten como lote el `N` más bajo de
+#: sus entradas (un id vacío no agrupa); los mismos bytes de
+#: `BOE-B-2025-385` dan otro lote al segundo.
 PARSER_VERSION = "anuncios_l1/6"
 
 #: La modalidad que adjudica. `Licitación` convoca y `Otros` es otra cosa.
@@ -230,8 +232,8 @@ def _lote_de_cada_contrato(raiz: str, bloque: str) -> dict[str, str]:
     imprimir la misma cifra, y el identificador es lo que el BOE usa para
     decir «este contrato» (`BOE-B-2025-385`: dos adjudicatarios de
     `esDONES/2024/0001`, que con un lote por entrada se contaban dos veces).
-    Por qué el primero: ya es el lote de la fila del primer adjudicatario, así
-    que sólo se mueven los demás, y el número no depende del orden del texto.
+    Por qué el más bajo: ya es el lote de la fila del primer adjudicatario,
+    así que sólo se mueven los demás, y no depende del orden del texto.
     Por qué sólo con cabeceras `Contrato`: con `Lote` hay lotes de verdad y
     el segmento de la clave es el lote; medido, ningún anuncio mezcla las dos
     (diseño S9d §1). Por qué un `<id>` vacío no agrupa: no dice qué contrato
@@ -272,15 +274,20 @@ def _segmentos(grupo: str) -> str:
 
 
 def _importe_del_contrato(
-    segmentos: str, lote: str | None, importes: dict[str, Decimal]
+    segmentos: str, importes: dict[str, Decimal]
 ) -> tuple[Decimal | None, str | None]:
     """`(importe, segmentos del valor usado)` de un adjudicatario, o
     `(None, None)` si su contrato no trae valor.
 
     Primero el valor de su propio grupo (`L.C` con `L.C`, `L` con `L`, `""`
     con `""`). Si no lo hay y el adjudicatario está dentro de un contrato
-    (`L.C`), el valor del lote (`L`), **sólo** si el lote no trae ningún valor
-    por contrato.
+    (`L.C`), el valor de su lote (`L`, el primer segmento de los suyos),
+    **sólo** si ese lote no trae ningún valor por contrato.
+
+    Por qué el lote sale de los segmentos y no del `lote` del contrato: S9d
+    agrupa en un lote las entradas de un mismo contrato sin lotes, y con
+    claves más hondas (`12.N.1.f`) el lote agrupado llevaría a cada
+    adjudicatario al valor de la primera entrada en vez de al suyo.
 
     Por qué no se cae al del lote cuando hay valores por contrato: si el BOE
     publica un valor por contrato y el de éste falta, darle el de otro
@@ -290,8 +297,9 @@ def _importe_del_contrato(
     """
     if segmentos in importes:
         return importes[segmentos], segmentos
-    if lote is None or "." not in segmentos:
+    if "." not in segmentos:
         return None, None
+    lote = segmentos.split(".")[0]
     if any(s.startswith(f"{lote}.") for s in importes):
         return None, None
     if lote in importes:
@@ -401,8 +409,8 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
     )
 
     asignados = {
-        grupo: _importe_del_contrato(_segmentos(grupo), lote, importes)
-        for grupo, (lote, _, _) in nombres.items()
+        grupo: _importe_del_contrato(_segmentos(grupo), importes)
+        for grupo in nombres
     }
     # Los valores que no casan con ningún adjudicatario: se cuentan para el
     # `parcial` de la cuarentena (diseño S9c §2.2).

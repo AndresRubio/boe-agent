@@ -115,7 +115,6 @@ class TestEsquemaIncompleto:
         codigo, salida, _ = _ejecutar(monkeypatch, capsys, conexion_bd, NIF_SOLO_BOE)
         assert codigo == 0 and salida[0] == f"# nif:{NIF_SOLO_BOE}  (sin fila en entidad)"
 
-
     @pytest.mark.parametrize("entrada", [NIF_SOLO_BOE, "suministros"])
     def test_sin_0029_un_nif_y_un_texto_salen_con_2_nombrando_la_funcion(
         self, conexion_bd, monkeypatch, capsys, tmp_path, entrada

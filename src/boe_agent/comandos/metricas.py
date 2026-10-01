@@ -489,7 +489,9 @@ def _main() -> None:
 
     Por qué: aplicar migraciones congela sus checksums para siempre, y ese
     gesto se reserva al propietario; una base sin `0019` no tiene métricas
-    que leer, y decirlo es la única salida honesta. El error de `regex-v1`
+    que leer, y una sin `0029` (`clave_adjudicatario(text,text)`) tiene las
+    vistas pero no `euros_compartidos`: decirlo, nombrando la migración que
+    falta, es la única salida honesta. El error de `regex-v1`
     se mide antes de conectar, en los dos meses: sin él no hay horquilla, y
     sin horquilla no se abre la base."""
     medidas = (

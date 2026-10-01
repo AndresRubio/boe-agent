@@ -748,8 +748,10 @@ def _con_otro_contrato_en_la_segunda_entrada(texto: str) -> str:
 class TestLosAdjudicatariosDeUnMismoContratoSinLotesCompartenLote:
     """S9d, diseño §2.1. Cuando las cabeceras de segundo nivel del bloque de
     adjudicatarios son `Contrato <id>` (no `Lote`), las entradas que nombran el
-    mismo `<id>` son un contrato: todas llevan como `lote` el `N` de la
-    primera. El importe se sigue casando por entrada (`N.f` con `N.f`).
+    mismo `<id>` son un contrato: todas llevan como `lote` el `N` más bajo de
+    las que lo nombran. Un `<id>` vacío no agrupa: esa entrada conserva su
+    `N`. El importe se sigue casando por entrada, con sus propios segmentos
+    (`N.f` con `N.f`), nunca con el lote agrupado.
 
     Medido sobre las 1.238 formalizaciones de enero y febrero de 2025: 4
     anuncios sin lotes con cabeceras `Contrato`, y 385 es el único donde dos
@@ -794,9 +796,52 @@ class TestLosAdjudicatariosDeUnMismoContratoSinLotesCompartenLote:
             ("B78891421", "1", Decimal("2017174.00")),
         ]
 
-    def test_el_lote_es_el_de_la_primera_entrada_y_no_el_orden_del_texto(self):
+    def test_con_claves_mas_hondas_cada_uno_conserva_su_valor(self):
+        # 385 con los campos de cada entrada un nivel más abajo (`12.N.1.f`) y
+        # los valores donde estaban (`13.N.f`), el de la primera a 1,00 euros.
+        # Las dos entradas comparten lote, pero el valor de cada una es el de
+        # su propio segmento (`N`), no el del lote agrupado: con el lote
+        # agrupado, la segunda se llevaría el 1,00 de la primera.
+        texto = _anuncio(CONTRATO_COMPARTIDO)
+        hondo, cambios = re.subn(r"<dt>12\.(\d)\.(\d+)\)", r"<dt>12.\1.1.\2)", texto)
+        assert cambios == 13   # 7 campos de la primera entrada + 6 de la segunda
+        valor = "<dt>13.1.1) Valor de la oferta seleccionada: </dt>\n              <dd>2.017.174,00 euros.</dd>"
+        assert hondo.count(valor) == 1
+        hondo = hondo.replace(valor, valor.replace("2.017.174,00", "1,00"))
+        salida = parsear(hondo, CONTRATO_COMPARTIDO)
+        assert isinstance(salida, list), salida
+        assert sorted((c.nif_adjudicatario, c.lote, c.importe_adjudicacion) for c in salida) == [
+            ("A81608077", "1", Decimal("2017174.00")),
+            ("B78891421", "1", Decimal("1.00")),
+        ]
+
+    def test_con_cabeceras_mezcladas_no_se_agrupa_nada(self):
+        # 385 con una tercera entrada, copia de la segunda, bajo `12.3) Lote 3`
+        # y con su valor en `13.3`: dos cabeceras `Contrato` con el mismo id y
+        # una `Lote`. Ningún anuncio medido las mezcla (diseño §1), y sin saber
+        # qué es `N` no se agrupa: cada entrada conserva su lote.
+        texto = _anuncio(CONTRATO_COMPARTIDO)
+        for raiz, sangria in (("12", "          "), ("13", "          ")):
+            segunda = re.search(
+                rf"<dt>{raiz}\.2\) Contrato[^<]*</dt>\s*<dd>\s*<dl>.*?</dl>\s*</dd>",
+                texto, re.DOTALL,
+            )
+            assert segunda is not None, raiz
+            tercera = re.sub(rf"<dt>{raiz}\.2", f"<dt>{raiz}.3", segunda.group(0))
+            tercera = re.sub(r"Contrato esDONES/2024/0001: ", "Lote 3: ", tercera, count=1)
+            texto = texto[: segunda.end()] + "\n" + sangria + tercera + texto[segunda.end() :]
+        # Otro NIF para la segunda, para que la copia sea otro adjudicatario.
+        texto = texto.replace("<dd>A81608077.</dd>", "<dd>B00000000.</dd>", 1)
+        salida = parsear(texto, CONTRATO_COMPARTIDO)
+        assert isinstance(salida, list), salida
+        assert sorted((c.lote, c.nif_adjudicatario) for c in salida) == [
+            ("1", "B78891421"), ("2", "B00000000"), ("3", "A81608077"),
+        ]
+
+    def test_el_lote_es_el_n_mas_bajo_y_no_el_orden_del_texto(self):
         # Las dos entradas del bloque de adjudicatarios en orden inverso, con su
-        # número intacto: el lote sigue siendo el `1` de la entrada `12.1`.
+        # número intacto: el lote sigue siendo el `1` de la entrada `12.1`,
+        # aunque ahora vaya segunda en el texto.
         texto = _anuncio(CONTRATO_COMPARTIDO)
         entradas = list(re.finditer(
             r"<dt>12\.\d\) Contrato[^<]*</dt>\s*<dd>\s*<dl>.*?</dl>\s*</dd>",
