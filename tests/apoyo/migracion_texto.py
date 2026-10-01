@@ -168,10 +168,9 @@ def cuerpo_de_vista(sql: str, vista: str) -> str:
     """El SQL de la vista `vista`: desde su nombre hasta el `;` que la
     cierra, sin comentarios.
 
-    Se corta en el primer `;` que no esté dentro de una cadena literal (S9c:
-    la población de una fila de `v_cobertura` lleva uno); se sabe contando las
-    comillas simples que van por delante, como en `sin_comentarios`. Lanza
-    `AssertionError` si la vista no está: un test que busca una guarda y no la encuentra tiene que ponerse rojo, no pasar."""
+    Se corta en el primer `;` porque ninguna vista de `migraciones/` lleva
+    uno dentro. Lanza `AssertionError` si la vista no está: un test que
+    busca una guarda y no la encuentra tiene que ponerse rojo, no pasar."""
     limpio = sin_comentarios(sql)
     marca = re.search(_MARCA_DE_VISTA.format(re.escape(vista)), limpio, re.IGNORECASE)
     assert marca is not None, (
@@ -179,10 +178,8 @@ def cuerpo_de_vista(sql: str, vista: str) -> str:
         f"guarda que este test vigila no existe, o se ha renombrado"
     )
     resto = limpio[marca.end() :]
-    for pos, caracter in enumerate(resto):
-        if caracter == ";" and resto.count("'", 0, pos) % 2 == 0:
-            return resto[:pos]
-    return resto
+    fin = resto.find(";")
+    return resto if fin == -1 else resto[:fin]
 
 
 _MARCA_DE_FUNCION = r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+{}\b"

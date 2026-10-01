@@ -202,7 +202,7 @@ SELECT 'contratos', 'dinero en lotes compartidos', NULL,
                                             AND adjudicatarios_del_lote > 1
                                             AND NOT lote_sin_clave), 0),
        coalesce(sum(importe_lote) FILTER (WHERE representa_al_lote), 0),
-       'euros adjudicados vigentes, una vez por lote; un lote compartido sin ninguna clave cuenta en dinero sin clave'
+       'euros adjudicados vigentes, una vez por lote (un lote compartido sin ninguna clave cuenta en dinero sin clave)'
   FROM v_adjudicacion
 """,
 ]
