@@ -33,7 +33,8 @@ entries naming `CPP 01/2024 AB (DCCPI/OCPI)` and S9c counts that lot once.
 
 When the winners block's second-level headers are `Contrato <id>` (not `Lote`), entries that
 name the **same** `<id>` (stripped of spaces and the final `:`) are one contract: each gets as
-`lote` the `N` of the **first** entry with that id. Nothing else changes:
+`lote` the **lowest** `N` among the entries with that id. An empty id never groups (task review,
+2026-10-01: 0 empty ids is a measurement of two months, not an invariant). Nothing else changes:
 
 - amounts are still matched per entry on the `N.f`/`L.C.f` segments (S9c), so each winner
   keeps its own value; the lot's money counts once through `importe_lote` (DS9c-2);
@@ -41,8 +42,8 @@ name the **same** `<id>` (stripped of spaces and the final `:`) are one contract
 - announcements with `Lote` headers or no header are untouched.
 
 Why the id and not the amounts: two separate contracts can print equal amounts; the id is
-what the BOE uses to say "this contract". Why the first `N`: it is already the `lote` of the
-first winner's stored row, so only the later winners move, and it does not depend on order.
+what the BOE uses to say "this contract". Why the lowest `N`: it is already the `lote` of the
+first winner's stored row, so only the later winners move, and it does not depend on text order.
 
 `PARSER_VERSION` goes to `/6`. On 5433 the expected effect is exactly one key change:
 385's second winner moves from lot `2` to lot `1` (`nuevo`), and lot `2` disappears
@@ -96,7 +97,7 @@ first winner's stored row, so only the later winners move, and it does not depen
 | # | decision | whose |
 |---|---|---|
 | DS9d-1 | fix 385 now | **owner**, 2026-10-01 |
-| DS9d-2 | group lot-less entries by contract id; lot = first `N` | controller, on §1's measurement |
+| DS9d-2 | group lot-less entries by contract id; lot = lowest `N`; an empty id never groups | controller, on §1's measurement |
 | DS9d-3 | delete 385's old lot-2 row after re-projecting | **owner**, 2026-10-01 |
 | DS9d-4 | keep the deletion scripts as records in `docs/superpowers/registros/` | **owner**, 2026-10-01 |
 | DS9d-5 | merge locally, do not push | **owner**, 2026-10-01 |
