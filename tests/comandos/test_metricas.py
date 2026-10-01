@@ -288,12 +288,91 @@ class TestCuotaSinNumerador:
     def test_la_fila_del_organo_enmascarado_no_lanza(self):
         fila = (
             "contratos", "S2830149G", 1, 0, Decimal("76047.78"),
-            Decimal("76047.78"), None, None,
+            Decimal("76047.78"), None, None, Decimal("0"),
         )
         assert metricas._fila("v_metrica_concentracion_organo", fila) == (
             "   S2830149G · 1 · 0 · 76047.78 · 76047.78 ·"
-            " top1 = -/76047.78 = sin clave · -"
+            " top1 = -/76047.78 = sin clave · - · 0"
         )
+
+
+class TestLosLotesCompartidos:
+    """S9c (DS9c-2, diseño §2.2). `euros_compartidos`, columna que `0029`
+    añade al final de `v_metrica_concentracion_organo` y de
+    `v_metrica_solapamiento`, sale impresa en las dos.
+
+    Cifras distintivas: un lote de 9000.00 con dos adjudicatarios con clave
+    y otro de 500.00 de uno solo; 9500.00 es el total del órgano."""
+
+    @staticmethod
+    def _bloque(lineas, vista):
+        return next(b for b in _bloques(lineas) if b[0].startswith(f"## {vista} "))
+
+    def test_las_dos_vistas_imprimen_euros_compartidos(self, conn, capsys):
+        _sembrar_contratos(
+            conn,
+            [
+                {"documento_id": "BOE-B-2025-80001", "lote": "1",
+                 "nif_adjudicatario": "A08435356", "adjudicatario_raw": "EMPRESA A",
+                 "importe_adjudicacion": Decimal("9000.00"), "fila_hash": f"{80_001:064x}"},
+                {"documento_id": "BOE-B-2025-80001", "lote": "1",
+                 "nif_adjudicatario": "B12345674", "adjudicatario_raw": "EMPRESA B",
+                 "importe_adjudicacion": Decimal("9000.00"), "fila_hash": f"{80_002:064x}"},
+                {"documento_id": "BOE-B-2025-80002", "lote": None,
+                 "nif_adjudicatario": "A08435356", "adjudicatario_raw": "EMPRESA A",
+                 "importe_adjudicacion": Decimal("500.00"), "fila_hash": f"{80_003:064x}"},
+            ],
+        )
+        _sembrar_entidad(conn, "A08435356", "EMPRESA A", "empresa")
+        _sembrar_entidad(conn, "B12345674", "EMPRESA B", "empresa")
+        conn.commit()
+
+        lineas = _ejecutar(capsys)
+
+        organo = self._bloque(lineas, "v_metrica_concentracion_organo")
+        assert organo[1].endswith(" · hhi · euros_compartidos")
+        assert (
+            "   Q2826000H · 3 · 2 · 9500.00 · 0 · top1 = 500.00/9500.00 = 5.263%"
+            " · 10000.00 · 9000.00"
+        ) in organo
+        solapamiento = self._bloque(lineas, "v_metrica_solapamiento")
+        assert solapamiento[1].endswith(" · euros_concesiones · euros_compartidos")
+        assert "   A08435356 · 2 · 500.00 · 0 · 0 · 9000.00" in solapamiento
+        assert "   B12345674 · 1 · 0 · 0 · 0 · 9000.00" in solapamiento
+
+    def test_un_organo_cuyos_adjudicatarios_con_clave_solo_tienen_lotes_compartidos(
+        self, conn, capsys
+    ):
+        # Deuda de la revisión de la tarea 3. Un adjudicatario con clave cuyos
+        # lotes son todos compartidos tiene dinero propio 0: el órgano da
+        # `euros_top1 = 0` y `hhi = NULL` (no hay dinero propio que repartir).
+        # `metricas` lo imprime como el par `0/7000.00` y `-`, sin lanzar, y
+        # `euros_compartidos` dice a quién pertenece el dinero: 7000.00 de
+        # 7000.00, el de un lote que ningún adjudicatario reparte. Es cierto
+        # y no se parece a "ningún adjudicatario con clave" (`-/n = sin
+        # clave`): hay dos, y no tienen dinero propio.
+        _sembrar_contratos(
+            conn,
+            [
+                {"documento_id": "BOE-B-2025-80010", "lote": "1",
+                 "nif_adjudicatario": "A08435356", "adjudicatario_raw": "EMPRESA A",
+                 "importe_adjudicacion": Decimal("7000.00"), "fila_hash": f"{80_010:064x}"},
+                {"documento_id": "BOE-B-2025-80010", "lote": "1",
+                 "nif_adjudicatario": "B12345674", "adjudicatario_raw": "EMPRESA B",
+                 "importe_adjudicacion": Decimal("7000.00"), "fila_hash": f"{80_011:064x}"},
+            ],
+        )
+        conn.commit()
+        assert _uno(
+            conn, "SELECT euros_top1, hhi FROM v_metrica_concentracion_organo"
+        ) == (Decimal("0"), None)
+
+        organo = self._bloque(_ejecutar(capsys), "v_metrica_concentracion_organo")
+
+        assert organo[0] == "## v_metrica_concentracion_organo [contratos] (1 filas)"
+        assert (
+            "   Q2826000H · 2 · 2 · 7000.00 · 0 · top1 = 0/7000.00 = 0.000% · - · 7000.00"
+        ) in organo
 
 
 class TestElTope:

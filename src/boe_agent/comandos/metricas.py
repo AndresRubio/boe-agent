@@ -107,6 +107,12 @@ LIBROS = {
 }
 
 #: Las columnas tras `libro` y el orden de las filas, por vista.
+#:
+#: `euros_compartidos` (S9c, `0029`) es el dinero de los lotes con varios
+#: adjudicatarios, cada lote una vez: en el órgano, la parte de `euros` que
+#: ningún adjudicatario reparte (`euros_top1` y `hhi` son sólo del dinero
+#: propio); en el solapamiento, el de los lotes que el NIF comparte, que
+#: `euros_contratos` no incluye.
 COLUMNAS = {
     "v_metrica_concentracion_convocante": (
         ("convocante_id", "concesiones", "beneficiarios", "euros",
@@ -122,9 +128,10 @@ COLUMNAS = {
         ("mes", "concesiones", "euros", "euros_ultimo_dia", "euros_ultimos_3_dias"), "mes"),
     "v_metrica_concentracion_organo": (
         ("nif_organo", "contratos", "adjudicatarios", "euros", "euros_sin_clave",
-         "euros_top1", "hhi"), "nif_organo"),
+         "euros_top1", "hhi", "euros_compartidos"), "nif_organo"),
     "v_metrica_solapamiento": (
-        ("nif", "contratos", "euros_contratos", "concesiones", "euros_concesiones"), "nif"),
+        ("nif", "contratos", "euros_contratos", "concesiones", "euros_concesiones",
+         "euros_compartidos"), "nif"),
     "v_metrica_procedimiento": (
         ("procedimiento_codigo", "procedimientos_raw", "anuncios", "lotes", "euros",
          "euros_sin_clave"), "procedimiento_codigo"),

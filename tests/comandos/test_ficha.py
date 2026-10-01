@@ -8,6 +8,7 @@ Criterios P3b-C8, C9, C11 y C12 (lo impreso) del diseño de P3b en
 """
 
 import shutil
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -94,16 +95,16 @@ class TestEsquemaIncompleto:
         ).fetchone() == (True,)
 
     def test_sin_0024_un_texto_sale_con_2_y_un_nif_sale_con_0(
-        self, conexion_bd, monkeypatch, capsys, tmp_path
+        self, conexion_bd, monkeypatch, capsys
     ):
         # P3b-C8, la mitad de la ficha. Mutación: dejar la función fuera de
         # `FUNCIONES_EXIGIDAS` -> `UndefinedFunction` en vez de salida 2.
-        hasta_0023 = tmp_path / "migraciones"
-        hasta_0023.mkdir()
-        for fichero in Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"):
-            if fichero.name[:4] < "0024":
-                shutil.copy(fichero, hasta_0023 / fichero.name)
-        aplicar(conexion_bd, hasta_0023)
+        #
+        # S9c: la ficha por NIF lee `importe_propio` de `v_adjudicacion`
+        # (`0029`), así que ya no hay una base hasta `0023` que la sirva; la
+        # base sin la función es la completa a la que se le quita.
+        aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
+        conexion_bd.execute("DROP FUNCTION buscar_adjudicatarios(text)")
         _sembrar_contratos(conexion_bd, [_contrato(40, nif_adjudicatario=NIF_SOLO_BOE)])
         conexion_bd.commit()
 
@@ -121,8 +122,47 @@ class TestLaFicha:
         texto = "\n".join(salida)
         assert codigo == 0
         assert "1234.56 ayuda_equivalente" in texto
-        assert "7000.00 importe_adjudicacion" in texto
+        assert "7000.00 importe_propio" in texto
         assert "8234.56" not in texto
+
+    def test_un_lote_compartido_sale_en_su_bloque_y_no_en_el_dinero_propio(
+        self, conn, monkeypatch, capsys
+    ):
+        # S9c. 500.00 propio y 9000.00 de un lote con dos adjudicatarios:
+        # la ficha imprime 2 vigentes, 500.00 de dinero propio y el lote en
+        # `compartidos` con su importe entero; 9500.00 no aparece en ninguna
+        # línea.
+        _sembrar_contratos(conn, [
+            _contrato(50, nif_adjudicatario=NIF_AMBOS, importe_adjudicacion=Decimal("500.00"),
+                      lote="1"),
+            _contrato(51, nif_adjudicatario=NIF_AMBOS, importe_adjudicacion=Decimal("9000.00"),
+                      lote="1", adjudicatario_raw="EMPRESA DE PRUEBA, S.A."),
+            _contrato(51, nif_adjudicatario="B12345674", importe_adjudicacion=Decimal("9000.00"),
+                      lote="1", adjudicatario_raw="SOCIO, S.L.", fila_hash=f"{91_199:064x}"),
+        ])
+        conn.commit()
+
+        codigo, salida, _ = _ejecutar(monkeypatch, capsys, conn, NIF_AMBOS)
+
+        texto = "\n".join(salida)
+        assert codigo == 0
+        assert f"## contratos: nif_adjudicatario = {NIF_AMBOS} · 2 vigentes" \
+               " · 500.00 importe_propio · 2 anuncios" in texto
+        assert "importe_adjudicacion" not in texto
+        inicio = salida.index("   compartidos (1 filas)")
+        assert salida[inicio + 1] == "   documento_id · lote · adjudicatarios · importe_lote"
+        assert salida[inicio + 2] == "   BOE-B-2025-91051 · 1 · 2 · 9000.00"
+        # (`v_cobertura` sí lleva el 9500.00 del total de la base, y está
+        # después del bloque de contratos.)
+        assert "9500.00" not in "\n".join(salida[:salida.index("## cobertura")])
+        # Va dentro del bloque de contratos, antes de la cobertura.
+        assert salida.index("## contratos: nif_adjudicatario = " + NIF_AMBOS
+                            + " · 2 vigentes · 500.00 importe_propio · 2 anuncios") < inicio \
+            < salida.index("## cobertura")
+
+    def test_sin_lote_compartido_no_hay_bloque(self, sembrada, monkeypatch, capsys):
+        _, salida, _ = _ejecutar(monkeypatch, capsys, sembrada, NIF_AMBOS)
+        assert not any(l.startswith("   compartidos (") for l in salida)
 
     def test_el_orden_de_las_secciones(self, sembrada, monkeypatch, capsys):
         _, salida, _ = _ejecutar(monkeypatch, capsys, sembrada, NIF_AMBOS)

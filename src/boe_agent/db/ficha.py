@@ -9,7 +9,11 @@ escribe nada, no sale a la red y no importa nada de `comandos/`.
 Invariantes:
 - Ningún campo de `Ficha` guarda una cifra calculada con los dos libros.
 - El dinero de concesiones es `ayuda_equivalente` y el de contratos
-  `importe_adjudicacion`; `importe` no se lee.
+  `importe_propio` de `v_adjudicacion` (S9c): el importe de la fila si el
+  lote tiene un solo adjudicatario, `NULL` si lo comparte; `importe` no se
+  lee. El dinero de un lote compartido va aparte, en `compartidos`, con el
+  `importe_lote` del lote entero (nunca sumado: es el mismo importe en
+  cada adjudicatario).
 - Una concesión es de una `clave` por la misma regla con la que
   `db/entidades.py::_resolver` construye la dimensión (diseño §2.3.1):
   así la cuenta de una ficha es la suma de las `veces` de sus grafías,
@@ -52,7 +56,7 @@ from boe_agent.dominio.entrada_ficha import Nif, Texto
 
 #: Las relaciones que lee la ficha. `comandos/ficha.py` les suma las de
 #: `comandos/cobertura.py`, porque `v_cobertura` lee muchas más.
-TABLAS_EXIGIDAS = ("entidad", "entidad_nombre", "concesion", "contrato", "v_cobertura")
+TABLAS_EXIGIDAS = ("entidad", "entidad_nombre", "concesion", "v_adjudicacion", "v_cobertura")
 
 #: `exigir_tablas` sólo mira relaciones: una base migrada hasta `0017`
 #: tiene todas las tablas y no la función, y sin esto el primer `SELECT`
@@ -119,14 +123,23 @@ class BloqueConcesiones:
 
 @dataclass(frozen=True)
 class BloqueContratos:
-    """Lo que el NIF ganó en contratos vigentes, en `importe_adjudicacion`."""
+    """Lo que el NIF ganó en contratos vigentes. `n` cuenta cada
+    adjudicación (una por lote y adjudicatario); `importe_propio` suma sólo
+    los lotes que ganó él solo; `compartidos` lista los lotes que comparte,
+    cada uno `(documento_id, lote, adjudicatarios_del_lote, importe_lote)`.
+
+    Por qué `importe_propio` y no `importe_adjudicacion` (S9c): un lote con
+    varios adjudicatarios publica un solo importe, y atribuírselo entero a
+    cada uno lo contaría varias veces. El de un lote compartido no es de
+    ninguno, y por eso va en `compartidos` y no en la suma."""
 
     nif: str
     n: int
-    importe_adjudicacion: Decimal
+    importe_propio: Decimal
     anuncios: int
     por_organo: tuple[tuple, ...]
     por_anuncio: tuple[tuple, ...]
+    compartidos: tuple[tuple, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -219,7 +232,9 @@ _CONSULTAS_COMUNES = {
     ),
 }
 
-_DEL_NIF = "FROM contrato WHERE valid_to IS NULL AND upper(nif_adjudicatario) = %(nif)s"
+#: `v_adjudicacion` ya es sólo lo vigente. `importe_propio` es `NULL` en un
+#: lote compartido: `sum` lo ignora y el orden lo deja al final.
+_DEL_NIF = "FROM v_adjudicacion WHERE upper(nif_adjudicatario) = %(nif)s"
 
 _CONSULTAS_DE_CONTRATOS = {
     "grafias_boe": (
@@ -227,16 +242,21 @@ _CONSULTAS_DE_CONTRATOS = {
         " GROUP BY adjudicatario_raw ORDER BY 2 DESC, 1"
     ),
     "contratos": (
-        "SELECT count(*), coalesce(sum(importe_adjudicacion), 0), count(DISTINCT documento_id)"
+        "SELECT count(*), coalesce(sum(importe_propio), 0), count(DISTINCT documento_id)"
         f" {_DEL_NIF}"
     ),
     "contratos_por_organo": (
-        f"SELECT nif_organo, organo_raw, count(*), sum(importe_adjudicacion) {_DEL_NIF}"
-        " GROUP BY nif_organo, organo_raw ORDER BY 4 DESC, 1, 2"
+        f"SELECT nif_organo, organo_raw, count(*), sum(importe_propio) {_DEL_NIF}"
+        " GROUP BY nif_organo, organo_raw ORDER BY 4 DESC NULLS LAST, 1, 2"
     ),
     "contratos_por_anuncio": (
-        f"SELECT documento_id, lote, importe_adjudicacion {_DEL_NIF}"
-        " ORDER BY importe_adjudicacion DESC, documento_id, lote"
+        f"SELECT documento_id, lote, importe_propio {_DEL_NIF}"
+        " ORDER BY importe_propio DESC NULLS LAST, documento_id, lote"
+    ),
+    "contratos_compartidos": (
+        f"SELECT documento_id, lote, adjudicatarios_del_lote, importe_lote {_DEL_NIF}"
+        " AND adjudicatarios_del_lote > 1"
+        " ORDER BY importe_lote DESC, documento_id, lote"
     ),
 }
 
@@ -347,6 +367,7 @@ def leer_ficha(
         contratos = BloqueContratos(
             nif, m, adjudicado, anuncios,
             tuple(filas["contratos_por_organo"]), tuple(filas["contratos_por_anuncio"]),
+            tuple(filas["contratos_compartidos"]),
         )
     return Ficha(
         cabecera=Cabecera(clave, *cabecera[0][1:]) if cabecera else Cabecera(clave, None, None),

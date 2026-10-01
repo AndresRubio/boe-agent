@@ -40,6 +40,7 @@ from boe_agent.db.organos import (
     OrganoIncoherente,
     proyectar_organos,
 )
+from tests.db.test_vistas import _sembrar_contratos as _sembrar_contratos_a_medida
 
 pytestmark = pytest.mark.db
 
@@ -707,3 +708,42 @@ class TestElRetenidoSeMideSobreOrganosConocidos:
         assert (retenidos.numerador, retenidos.denominador) == (1, 4)
         assert "conocidos" in retenidos.poblacion
         assert retenidos.porcentaje == 25.0
+
+
+class TestUnLoteCompartidoCuentaSuDineroUnaVez:
+    """S9c (DS9c-2, diseño §2.2). `organo.importe_adjudicacion_vigente` es
+    el dinero del órgano **una vez por lote**: un lote con tres
+    adjudicatarios publica un solo importe, repetido en las tres filas, y
+    sumar las filas lo contaría tres veces. `contratos_vigentes` sigue
+    contando adjudicaciones (una por adjudicatario): cada ganador de un
+    acuerdo marco tiene su contrato.
+
+    Las cifras son distintivas a propósito: 4 filas, 3250.00 si se suma por
+    fila y 1250.00 si se cuenta una vez por lote."""
+
+    def test_tres_ganadores_de_un_lote_suman_su_importe_una_vez(self, conn):
+        comprador = {
+            "nif_organo": "Q2801660H", "organo_raw": "ADIF - Presidencia",
+            "departamento_codigo": DEPARTAMENTO_SIN_MAPEAR, "departamento_raw": "Adif",
+        }
+        _sembrar_contratos_a_medida(
+            conn,
+            [
+                {**comprador, "documento_id": "BOE-B-2025-70001", "lote": "1",
+                 "nif_adjudicatario": nif, "adjudicatario_raw": f"GANADOR {nif}",
+                 "importe_adjudicacion": Decimal("1000.00"),
+                 "fila_hash": f"{70_000 + i:064x}"}
+                for i, nif in enumerate(("A08435356", "B12345674", "A78053147"))
+            ]
+            + [
+                {**comprador, "documento_id": "BOE-B-2025-70002", "lote": None,
+                 "nif_adjudicatario": "A08435356", "adjudicatario_raw": "GANADOR A",
+                 "importe_adjudicacion": Decimal("250.00"),
+                 "fila_hash": f"{70_010:064x}"}
+            ],
+        )
+
+        proyectar_organos(conn)
+
+        assert _uno(conn, "SELECT importe_adjudicacion_vigente FROM organo") == Decimal("1250.00")
+        assert _uno(conn, "SELECT contratos_vigentes FROM organo") == 4

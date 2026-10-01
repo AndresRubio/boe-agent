@@ -238,25 +238,32 @@ def _contratos_vigentes(conn: psycopg.Connection) -> tuple[int, int]:
 
 def _agregado_de_l1(conn: psycopg.Connection) -> list[tuple]:
     """Una fila por cuádruple CRUDO de comprador de `contrato` vigente, con
-    su NIF, su recuento y su suma de `importe_adjudicacion`. Es la entrada
-    entera de la proyección. Transacción: del llamante.
-    No sale a la red.
+    su NIF, su recuento de adjudicaciones (una por adjudicatario) y su
+    dinero **una vez por lote**. Es la entrada entera de la proyección.
+    Transacción: del llamante. No sale a la red.
 
     Por qué una sola sentencia: la conexión está en `READ COMMITTED` y
     cada sentencia toma su propia instantánea, así que repartir las cifras
     entre varias lecturas publicaría un reparto del que no hubo ningún
-    instante en que todo fuera cierto a la vez."""
+    instante en que todo fuera cierto a la vez.
+
+    Por qué `sum(importe_lote) FILTER (WHERE representa_al_lote)` y no la
+    suma de `importe_adjudicacion` (S9c, DS9c-2): un lote con varios
+    adjudicatarios repite su importe en cada fila, y sumar las filas lo
+    contaría tantas veces como ganadores. `representa_al_lote` es cierta en
+    una sola fila por lote y el cuádruple de comprador es del anuncio, o
+    sea constante dentro del lote, así que cada lote cae entero en un
+    cuádruple."""
     with conn.cursor() as cur:
         cur.execute(
-            sql.SQL(
-                "SELECT nif_organo, organo_raw, nuts_organo, "
-                "       departamento_codigo, departamento_raw, "
-                "       count(*) AS veces, "
-                "       sum(importe_adjudicacion) AS importe "
-                "FROM {t} WHERE valid_to IS NULL AND nif_organo IS NOT NULL "
-                "GROUP BY nif_organo, organo_raw, nuts_organo, "
-                "         departamento_codigo, departamento_raw"
-            ).format(t=sql.Identifier(_TABLA_CONTRATO))
+            "SELECT nif_organo, organo_raw, nuts_organo, "
+            "       departamento_codigo, departamento_raw, "
+            "       count(*) AS veces, "
+            "       coalesce(sum(importe_lote) FILTER (WHERE representa_al_lote), 0) "
+            "         AS importe "
+            "FROM v_adjudicacion WHERE nif_organo IS NOT NULL "
+            "GROUP BY nif_organo, organo_raw, nuts_organo, "
+            "         departamento_codigo, departamento_raw"
         )
         return cur.fetchall()
 
