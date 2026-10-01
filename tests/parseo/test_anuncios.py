@@ -477,11 +477,6 @@ class TestElProcedimientoEntraEnFilaHash:
 #: cómo extrae el lote, el nombre o el NIF, cada fila cambiaría de clave y la
 #: re-proyección la leería como un adjudicatario nuevo más otro retirado.
 #: El importe sólo cambia donde S9c dice que cambie: el lote 1 de 1075.
-#:
-#: *2026-10-01, S9d:* entran las dos claves de `BOE-B-2025-385`, que llegó
-#: después; las dos en el lote `"1"`, que es lo que S9d dice (diseño §2.1): un
-#: contrato sin lotes con dos adjudicatarios. `anuncios_l1/5` daba `"2"` al
-#: segundo. Ninguna otra clave se mueve.
 ANTES_DE_S9C = {
     ('BOE-B-2025-1075', '1', 'Logística Fabricados Cuatro, S.A', 'B20912408'): Decimal('26255000.00'),
     ('BOE-B-2025-1075', '1', 'Mantenimientos Fabricados Cuatro, S.A', 'A80473424'): Decimal('26255000.00'),
@@ -521,8 +516,6 @@ ANTES_DE_S9C = {
     ('BOE-B-2025-2696', '5', 'Instalaciones Fabricados Tres, S.A', 'B46066361'): Decimal('9600000.00'),
     ('BOE-B-2025-2696', '5', 'Montajes Fabricados Cuatro, S.A', 'B61768511'): Decimal('9600000.00'),
     ('BOE-B-2025-2696', '5', 'Suministros Fabricados Cuatro, S.A', 'A79380465'): Decimal('9600000.00'),
-    ('BOE-B-2025-385', '1', 'Servicios Fabricados Cinco, S.A', 'A81608077'): Decimal('2017174.00'),
-    ('BOE-B-2025-385', '1', 'Suministros Fabricados Cinco, S.A', 'B78891421'): Decimal('2017174.00'),
     ('BOE-B-2025-8960', None, 'Suministros Fabricados Uno, S.A', 'B29955853'): Decimal('4526.60'),
     ('BOE-B-2025-8961', None, 'Servicios Fabricados Uno, S.A', 'U10775377'): Decimal('937827.44'),
     ('BOE-B-2025-8962', None, 'Construcciones Fabricados Uno, S.A', 'B81480352'): Decimal('537040.00'),
@@ -554,6 +547,27 @@ ANTES_DE_S9C = {
     ('BOE-B-2025-8999', None, 'Montajes Fabricados Tres, S.A', 'B02920395'): Decimal('219345.00'),
     ('BOE-B-2025-9001', None, 'Logística Fabricados Tres, S.A', 'B91251082'): Decimal('627792.00'),
 }
+
+#: Lo que `anuncios_l1/6` da de `BOE-B-2025-385`, la fixtura que llegó con S9d
+#: (2026-10-01), en el orden en que lo devuelve. Aparte de `ANTES_DE_S9C`
+#: porque no es lo que `/4` daba: `/4` y `/5` ponían al segundo adjudicatario
+#: en el lote `"2"`. Las dos en el lote `"1"` es lo que S9d dice (diseño
+#: §2.1): un contrato sin lotes con dos adjudicatarios.
+DESDE_S9D = {
+    ('BOE-B-2025-385', '1', 'Servicios Fabricados Cinco, S.A', 'A81608077'): Decimal('2017174.00'),
+    ('BOE-B-2025-385', '1', 'Suministros Fabricados Cinco, S.A', 'B78891421'): Decimal('2017174.00'),
+}
+
+#: Las claves fijadas de todas las fixturas: las de antes de S9c y las de S9d.
+CLAVES_FIJADAS = {**ANTES_DE_S9C, **DESDE_S9D}
+
+
+def _en_el_orden_de_los_ficheros(claves: dict, documentos: list[str]) -> list[tuple]:
+    """Las claves de `claves`, con los anuncios en el orden de `documentos` y,
+    dentro de cada anuncio, en el suyo. Un anuncio que no esté en `documentos`
+    va al final, para que la comparación lo cante."""
+    orden = {d: i for i, d in enumerate(documentos)}
+    return sorted(claves, key=lambda k: orden.get(k[0], len(orden)))
 
 
 class TestCadaAdjudicatarioLlevaElImporteDeSuContrato:
@@ -688,7 +702,8 @@ class TestCadaAdjudicatarioLlevaElImporteDeSuContrato:
                 (c.documento_id, c.lote, c.adjudicatario_raw, c.nif_adjudicatario)
                 for c in salida
             ]
-        assert ahora == list(ANTES_DE_S9C)
+        documentos = list(dict.fromkeys(k[0] for k in ahora))
+        assert ahora == _en_el_orden_de_los_ficheros(CLAVES_FIJADAS, documentos)
 
     def test_el_importe_solo_cambia_en_el_lote_1_de_1075(self):
         ahora = {}
@@ -700,7 +715,7 @@ class TestCadaAdjudicatarioLlevaElImporteDeSuContrato:
             for c in salida:
                 clave = (c.documento_id, c.lote, c.adjudicatario_raw, c.nif_adjudicatario)
                 ahora[clave] = c.importe_adjudicacion
-        cambiados = {k: (ANTES_DE_S9C[k], v) for k, v in ahora.items() if ANTES_DE_S9C[k] != v}
+        cambiados = {k: (CLAVES_FIJADAS[k], v) for k, v in ahora.items() if CLAVES_FIJADAS[k] != v}
         assert {(k[0], k[1], k[3]): par for k, par in cambiados.items()} == {
             ("BOE-B-2025-1075", "1", "B20912408"): (
                 Decimal("26255000.00"), Decimal("26174725.00"),
@@ -758,6 +773,21 @@ class TestLosAdjudicatariosDeUnMismoContratoSinLotesCompartenLote:
             _con_otro_contrato_en_la_segunda_entrada(_anuncio(CONTRATO_COMPARTIDO)),
             CONTRATO_COMPARTIDO,
         )
+        assert isinstance(salida, list), salida
+        assert sorted((c.nif_adjudicatario, c.lote, c.importe_adjudicacion) for c in salida) == [
+            ("A81608077", "2", Decimal("2017174.00")),
+            ("B78891421", "1", Decimal("2017174.00")),
+        ]
+
+    def test_un_contrato_sin_identificador_no_agrupa(self):
+        # 385 con las dos cabeceras en blanco (`Contrato :`) en los dos
+        # bloques: sin identificador no se sabe si es el mismo contrato, así
+        # que cada entrada conserva su lote, como antes de S9d.
+        texto = _anuncio(CONTRATO_COMPARTIDO)
+        viejo = "Contrato esDONES/2024/0001: "
+        # Dos cabeceras en cada bloque, 10 a 13; la que decide es la del 12.
+        assert texto.count(viejo) == 8
+        salida = parsear(texto.replace(viejo, "Contrato : "), CONTRATO_COMPARTIDO)
         assert isinstance(salida, list), salida
         assert sorted((c.nif_adjudicatario, c.lote, c.importe_adjudicacion) for c in salida) == [
             ("A81608077", "2", Decimal("2017174.00")),
@@ -840,6 +870,9 @@ class TestLoQueS9cDejoSinProbar:
         salida = parsear(de_lote, "BOE-B-2025-1075")
         assert isinstance(salida, ContratoEnCuarentena), salida
         assert salida.invariante == "sin_importe"
+        # El grupo del adjudicatario es el del lote (`12.1`), no uno de sus
+        # contratos: por eso no casa con ningún valor.
+        assert "contrato '12.1'" in salida.detalle
 
     @pytest.mark.parametrize("identificador", ["BOE-B-2025-1075", CONTRATO_COMPARTIDO])
     def test_la_plantilla_b_da_los_mismos_contratos(self, identificador):

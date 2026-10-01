@@ -221,7 +221,8 @@ def _lote_de(clave: str) -> str | None:
 def _lote_de_cada_contrato(raiz: str, bloque: str) -> dict[str, str]:
     """`{N: lote}` de un bloque de adjudicatarios sin lotes: cada entrada
     `raiz.N) Contrato <id>` lleva el `N` más bajo de las que nombran el mismo
-    `<id>` (sin los espacios de los extremos ni el `:` final). Vacío si
+    `<id>` (sin los espacios de los extremos ni el `:` final). Un `<id>`
+    vacío no es igual a ningún otro: esa entrada conserva su `N`. Vacío si
     alguna cabecera de segundo nivel es `Lote` o si no hay ninguna: entonces
     el lote es el de la clave (`_lote_de`).
 
@@ -233,7 +234,10 @@ def _lote_de_cada_contrato(raiz: str, bloque: str) -> dict[str, str]:
     que sólo se mueven los demás, y el número no depende del orden del texto.
     Por qué sólo con cabeceras `Contrato`: con `Lote` hay lotes de verdad y
     el segmento de la clave es el lote; medido, ningún anuncio mezcla las dos
-    (diseño S9d §1).
+    (diseño S9d §1). Por qué un `<id>` vacío no agrupa: no dice qué contrato
+    es, y fundir dos entradas sin él en un lote contaría su dinero una vez
+    sin que el BOE lo diga. Enero y febrero de 2025 no traen ninguno, pero
+    eso es una medida y no una garantía.
     """
     cabeceras = [
         (m.group(2), m.group(3), m.group(4).strip().removesuffix(":").strip())
@@ -244,8 +248,9 @@ def _lote_de_cada_contrato(raiz: str, bloque: str) -> dict[str, str]:
         return {}
     primero: dict[str, str] = {}
     for n, _, identificador in sorted(cabeceras, key=lambda c: int(c[0])):
-        primero.setdefault(identificador, n)
-    return {n: primero[identificador] for n, _, identificador in cabeceras}
+        if identificador:
+            primero.setdefault(identificador, n)
+    return {n: primero.get(identificador, n) for n, _, identificador in cabeceras}
 
 
 def _grupo(clave: str) -> str:
