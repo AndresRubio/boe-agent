@@ -116,6 +116,32 @@ class TestEsquemaIncompleto:
         assert codigo == 0 and salida[0] == f"# nif:{NIF_SOLO_BOE}  (sin fila en entidad)"
 
 
+    @pytest.mark.parametrize("entrada", [NIF_SOLO_BOE, "suministros"])
+    def test_sin_0029_un_nif_y_un_texto_salen_con_2_nombrando_la_funcion(
+        self, conexion_bd, monkeypatch, capsys, tmp_path, entrada
+    ):
+        # S9d, tarea 2. Una base en `0028` tiene todas las relaciones y las
+        # funciones de búsqueda, pero no las columnas de `0029`
+        # (`importe_propio`...): sin la comprobación, el primer `SELECT`
+        # fallaría con `UndefinedColumn`. Mutación: dejar la función fuera de
+        # la ruta del NIF (o del texto) -> `UndefinedColumn` en vez de salida 2.
+        hasta_0028 = tmp_path / "migraciones"
+        hasta_0028.mkdir()
+        for fichero in Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"):
+            if fichero.name[:4] < "0029":
+                shutil.copy(fichero, hasta_0028 / fichero.name)
+        aplicar(conexion_bd, hasta_0028)
+        conexion_bd.commit()
+
+        codigo, salida, error = _ejecutar(monkeypatch, capsys, conexion_bd, entrada)
+
+        assert codigo == 2 and salida == []
+        assert "clave_adjudicatario(text,text) (migración 0029)" in error
+        assert conexion_bd.execute(
+            "SELECT to_regprocedure('clave_adjudicatario(text,text)') IS NULL"
+        ).fetchone() == (True,)
+
+
 class TestLaFicha:
     def test_dos_totales_y_ninguna_suma_impresa(self, sembrada, monkeypatch, capsys):
         codigo, salida, _ = _ejecutar(monkeypatch, capsys, sembrada, NIF_AMBOS)

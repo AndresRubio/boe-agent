@@ -47,7 +47,7 @@ from typing import NamedTuple
 
 from boe_agent.db.conexion import conectar
 from boe_agent.db.entidades import Cuota
-from boe_agent.db.lectura import leer
+from boe_agent.db.lectura import FUNCION_DE_0029, exigir_funciones, leer
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.dominio.clasificador_ruta import ORDEN_CLASES, VERSION, Evaluacion, evaluar
 from boe_agent.dominio.ruta_concesion import (
@@ -498,6 +498,9 @@ def _main() -> None:
     )
     conn = conectar()
     try:
+        # `0029` añade `euros_compartidos` a vistas que `0028` ya tiene: sin
+        # esto, el primer `SELECT` que la lee fallaría con `UndefinedColumn`.
+        exigir_funciones(conn, tablas=TABLAS_EXIGIDAS, firmas=(FUNCION_DE_0029,))
         filas = {
             vista: leer(conn, tablas=TABLAS_EXIGIDAS, consulta=_consulta(vista))
             for vista in VISTAS

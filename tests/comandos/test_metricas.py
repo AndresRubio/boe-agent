@@ -449,6 +449,29 @@ class TestSoloLee:
         assert info.value.code == 2
         assert "v_metrica_ruta" in capsys.readouterr().err
 
+    def test_sobre_una_base_sin_0029_sale_con_2_y_nombra_la_funcion(
+        self, conexion_bd, monkeypatch, tmp_path, capsys
+    ):
+        # S9d, tarea 2. `0028` tiene todas las vistas, pero `euros_compartidos`
+        # de dos de ellas sale de `0029`: sin la comprobación, el primer
+        # `SELECT` fallaría con `UndefinedColumn`.
+        hasta_0028 = tmp_path / "migraciones"
+        hasta_0028.mkdir()
+        for fichero in Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"):
+            if fichero.name[:4] < "0029":
+                shutil.copy(fichero, hasta_0028 / fichero.name)
+        aplicar(conexion_bd, hasta_0028)
+        conexion_bd.commit()
+        monkeypatch.setattr(metricas, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd))
+
+        with pytest.raises(SystemExit) as info:
+            metricas._main()
+
+        assert info.value.code == 2
+        error = capsys.readouterr().err
+        assert "clave_adjudicatario(text,text) (migración 0029)" in error
+        assert "UndefinedColumn" not in error
+
     def test_no_aplica_migraciones_y_sale_con_cero(self, conn, monkeypatch, capsys):
         def _rota(*args, **kwargs):
             raise AssertionError("metricas._main no debe aplicar migraciones")
