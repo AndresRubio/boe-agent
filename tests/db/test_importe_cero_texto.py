@@ -4,8 +4,8 @@ diseño `docs/superpowers/specs/2026-09-30-unidad-s9b-importe-cero-design.md`,
 
 - **`0028` son tres sentencias y nada más**: dos `ALTER TABLE` y el
   `CREATE OR REPLACE VIEW v_cobertura`. Ninguna otra vista se re-crea
-  (`v_adjudicacion` sigue siendo de `0026` y las dos métricas de `0025`,
-  de `0025`), y nada se escribe ni se borra;
+  (`v_adjudicacion` siguió siendo de `0026` y las dos métricas de `0025`,
+  de `0025`, hasta `0029`), y nada se escribe ni se borra;
 - **`contrato_importe_positivo` se retira y `contrato_importe_no_negativo`
   la sustituye**, con `>= 0` y las dos cláusulas de `NaN` e `Infinity` que
   `0010` explica. El nombre cambia porque una guarda llamada "positivo"
@@ -15,7 +15,11 @@ diseño `docs/superpowers/specs/2026-09-30-unidad-s9b-importe-cero-design.md`,
 - **el cuerpo de `v_cobertura` en `0028` empieza por el de la migración
   anterior que la definía, fuera de comentarios carácter a carácter, y lo
   añadido es la fila `lote adjudicado en 0,00 euros` y nada más**; la
-  migración anterior se busca, no se nombra.
+  migración anterior se busca, no se nombra. Lo que se ata es el texto de
+  `0028`: la compañera nació con la población de 'lote sin procedimiento',
+  "lotes vigentes (filas vigentes de contrato)", y `0029` (S9c) cambió las
+  dos a contar lotes, "lotes vigentes"
+  (`tests/db/test_varios_adjudicatarios_texto.py`).
 
 Se lee el `.sql` sin comentarios (`tests/apoyo/migracion_texto.py`). Sin
 base de datos: no lleva `db`.

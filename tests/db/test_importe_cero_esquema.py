@@ -9,7 +9,10 @@ todas las migraciones (unidad S9b, diseño
 - **`contrato_incoherente` es un invariante de cuarentena admitido, y el
   conjunto sigue cerrado**;
 - **`v_cobertura` nombra los lotes a 0,00**: numerador, los vigentes a cero;
-  denominador, los vigentes.
+  denominador, los vigentes. Desde `0029` (S9c) cuenta lotes y no filas
+  (un lote de varios adjudicatarios es un lote), y su población se llama
+  "lotes vigentes"; aquí cada anuncio es un lote de una fila, así que las
+  cuentas no cambian.
 
 Los INSERT son crudos, como en `test_contratos_esquema.py`, cuyos
 ayudantes se reutilizan: lo que se prueba es el esquema, no
@@ -110,10 +113,10 @@ class TestLaCompaneraDelCero:
                 "UPDATE contrato SET valid_to = now() WHERE documento_id = 'BOE-B-2025-7404'"
             )
         assert self._par(conn) == [
-            (Decimal("1"), Decimal("3"), "lotes vigentes (filas vigentes de contrato)"),
+            (Decimal("1"), Decimal("3"), "lotes vigentes"),
         ]
 
     def test_sin_contratos_la_fila_esta_y_da_cero_sobre_cero(self, conn):
         assert self._par(conn) == [
-            (Decimal("0"), Decimal("0"), "lotes vigentes (filas vigentes de contrato)"),
+            (Decimal("0"), Decimal("0"), "lotes vigentes"),
         ]

@@ -7,8 +7,8 @@ adjudicatario se lee como `upper(nif_adjudicatario)`, la identidad que ya
 usan la ficha (DF1-4) y `buscar_adjudicatarios` (`0024`). Se ata lo que se
 promete:
 
-- **`0025` es la última que define cada una de las dos vistas**, y sólo
-  lleva dos `CREATE OR REPLACE VIEW`;
+- **`0025` define cada una de las dos vistas, y las posteriores sólo la
+  re-crean en `0029`**, y sólo lleva dos `CREATE OR REPLACE VIEW`;
 - **deshacer el `upper()` da el cuerpo de `0019` carácter por carácter**:
   ninguna otra columna, filtro ni espacio se ha movido;
 - **las guardas de P7 valen también aquí**: ningún predicado de cobertura y
@@ -37,9 +37,24 @@ def _sql() -> str:
 
 
 class TestSoloReCreaLasDos:
-    def test_es_la_ultima_que_define_cada_una(self):
+    def test_define_cada_una_y_las_posteriores_solo_hasta_0029(self):
+        # Fue la última en definirlas hasta `0029` (S9c, 2026-10-01), que las
+        # re-crea para que el dinero de un lote compartido cuente una vez; su
+        # cuerpo es el de aquí con los cambios que ata
+        # `tests/db/test_varios_adjudicatarios_texto.py`. Lo que se ata aquí
+        # ya no es que sea la última sino que las define, y que ninguna otra
+        # migración posterior las toca sin pasar por esa atadura.
+        sql = MIGRACION.read_text(encoding="utf-8")
         for vista in VISTAS:
-            assert ultima_que_define_vista(vista) == MIGRACION, vista
+            assert cuerpo_de_vista(sql, vista), vista
+            marca = re.compile(rf"CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+{vista}\b", re.IGNORECASE)
+            posteriores = [
+                p.name for p in sorted((RAIZ / "migraciones").glob("*.sql"))
+                if p.name > MIGRACION.name
+                and marca.search(sin_comentarios(p.read_text(encoding="utf-8")))
+            ]
+            assert posteriores == ["0029_varios_adjudicatarios.sql"], vista
+            assert ultima_que_define_vista(vista).name == "0029_varios_adjudicatarios.sql"
 
     def test_dos_create_or_replace_view_y_nada_mas(self):
         # La lista de palabras clave no cubre una sentencia que no las usa:

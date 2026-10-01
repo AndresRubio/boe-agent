@@ -50,13 +50,15 @@ COLUMNAS = {
         "libro", "mes", "concesiones", "euros", "euros_ultimo_dia",
         "euros_ultimos_3_dias",
     ],
+    # `euros_compartidos` (`0029`, S9c), al final: el dinero de los lotes
+    # con varios adjudicatarios, una vez por lote.
     "v_metrica_concentracion_organo": [
         "libro", "nif_organo", "contratos", "adjudicatarios", "euros",
-        "euros_sin_clave", "euros_top1", "hhi",
+        "euros_sin_clave", "euros_top1", "hhi", "euros_compartidos",
     ],
     "v_metrica_solapamiento": [
         "libro", "nif", "contratos", "euros_contratos", "concesiones",
-        "euros_concesiones",
+        "euros_concesiones", "euros_compartidos",
     ],
     "v_metrica_procedimiento": [
         "libro", "procedimiento_codigo", "procedimientos_raw", "anuncios", "lotes",

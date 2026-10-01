@@ -768,10 +768,10 @@ uno de otra fixtura (fundir identidades, el defecto 2 de arriba). Todo lo
 demás —claves, NIF, importes, metadatos— es el byte de la fuente. Los tests
 casan por NIF, nunca por nombre.
 
-No son del día capturado: las pruebas de base de datos que cuentan sobre
-la población de la captura (`tests/db/test_adjudicatarios.py`,
-`tests/db/test_metricas.py`) leen el manifiesto
-(`tests/db/test_contratos.py::rutas_de_la_captura`), no el directorio.
-`tests/db/test_contratos.py::TestLaFixturaEnteraEntra` sí lee el directorio
-entero desde que `0029` (S9c) da un contrato vigente a cada adjudicatario
-de un lote: 68 contratos, los 30 de la captura y los 38 de estos dos.
+No son del día capturado, pero las pruebas de base de datos leen el
+directorio entero desde que `0029` (S9c) da un contrato vigente a cada
+adjudicatario de un lote y cuenta su dinero una vez por lote: 68 contratos,
+los 30 de la captura y los 38 de estos dos
+(`tests/db/test_contratos.py::TestLaFixturaEnteraEntra`,
+`tests/db/test_adjudicatarios.py`, `tests/db/test_metricas.py`). Lo que
+afirman de ellos se calcula de las filas guardadas.

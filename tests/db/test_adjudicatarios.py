@@ -11,13 +11,14 @@ C6 y C14 del diseño
   test nombra lo que siembra. Las palabras (`ZORZALERA`, `ALCORNOQUE`) no
   existen en ningún otro sitio, para que una cuenta no pueda cuadrar por
   casualidad.
-- **La fixtura del BOE**: los 30 contratos de los días capturados en
-  `tests/fixtures/boe/anuncios/` (`rutas_de_la_captura`, sin los dos de S9c),
-  parseados y guardados como en `tests/db/test_contratos.py`
-  (`TestLaFixturaEnteraEntra`). Lo que se afirma de ella se calcula de las
-  filas guardadas, nunca se copia.
+- **La fixtura del BOE**: los 68 contratos de `tests/fixtures/boe/anuncios/`
+  (los 30 de la captura de la unidad 7 y los 38 de los dos anuncios de S9c,
+  2696 y 1075, con varios adjudicatarios por lote), parseados y guardados
+  como en `tests/db/test_contratos.py` (`TestLaFixturaEnteraEntra`). Lo que
+  se afirma de ella se calcula de las filas guardadas, nunca se copia.
 """
 
+import glob
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -28,7 +29,6 @@ from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.parseo import anuncios
 from boe_agent.parseo.anuncios import ContratoEnCuarentena
 from tests.db.test_busqueda import _escaneos_de_indice
-from tests.db.test_contratos import rutas_de_la_captura
 from tests.db.test_vistas import _sembrar_contratos
 
 pytestmark = pytest.mark.db
@@ -229,7 +229,7 @@ class TestLaFixturaDelBoe:
     @pytest.fixture
     def fixtura(self, conn):
         guardados = 0
-        for ruta in rutas_de_la_captura():
+        for ruta in sorted(glob.glob("tests/fixtures/boe/anuncios/*.xml")):
             identificador = ruta.split("/")[-1][:-4]
             texto = open(ruta, encoding="utf-8").read()
             try:
@@ -244,7 +244,9 @@ class TestLaFixturaDelBoe:
                 )
                 guardados += 1
         conn.commit()
-        assert guardados == 30
+        # 30 de la captura de la unidad 7 + 35 de 2696 + 3 de 1075; con el
+        # grano de `0029` ninguno pisa a otro.
+        assert guardados == 68
         return conn
 
     def test_cada_contrato_se_encuentra_por_su_nombre(self, fixtura):

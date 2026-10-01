@@ -268,7 +268,7 @@ class TestElInforme:
         assert "   - · - · 1 · 1 · 1000.00 · 0" in bloque
         assert (
             "   lote sin procedimiento: 1/2 = 50.000%  "
-            "[lotes vigentes (filas vigentes de contrato)]"
+            "[lotes vigentes]"
         ) in _companeras(bloque, "contratos")
 
 
@@ -345,7 +345,10 @@ class TestSoloLee:
 
         assert info.value.code == 2
         assert "v_metrica_concentracion_convocante" in capsys.readouterr().err
-        assert _uno(conexion_bd, "SELECT to_regclass('v_metrica_composicion') IS NULL")[0]
+        # Y no la creó: una vista que sólo crea `0019`. Hasta S9c el testigo
+        # era `v_metrica_composicion`, pero `0029` la re-crea con `CREATE OR
+        # REPLACE` y en esta base sin `0019` ya existe.
+        assert _uno(conexion_bd, "SELECT to_regclass('v_metrica_fin_de_mes') IS NULL")[0]
 
     def test_sobre_una_base_sin_0027_sale_con_2_y_nombra_la_ruta(
         self, conexion_bd, monkeypatch, tmp_path, capsys

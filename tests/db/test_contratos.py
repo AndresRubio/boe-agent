@@ -800,38 +800,6 @@ class TestElProcedimientoLlegaAL1:
         assert self._cuatro(conn) == (None, None, "1", "Suministros")
 
 
-def rutas_de_la_captura() -> list[str]:
-    """Los anuncios de los días que capturó la unidad 7 (los 30 contratos de
-    sus 29 formalizaciones), leídos del manifiesto y no de un `glob`.
-
-    Por qué: S9c añadió a `tests/fixtures/boe/anuncios/` dos anuncios de otro
-    día (2696 y 1075) con varios adjudicatarios por lote, y las pruebas que
-    cuentan sobre la captura (`test_adjudicatarios.py`, `test_metricas.py`)
-    hablan de los 30 contratos del día capturado: sus cuentas y sus cifras
-    son de esa población. El manifiesto es el único sitio donde consta qué
-    anuncio es de qué captura
-    (`tests/bdd/test_bdd_unidad_8.py::_declarados_del_dia`). Aquí no la usa
-    nadie desde la tarea 2 de S9c: `TestLaFixturaEnteraEntra` lee el
-    directorio entero. Se queda aquí porque las otras dos la importan de aquí.
-    """
-    import json
-    from pathlib import Path
-
-    manifiesto = json.loads(
-        Path("tests/fixtures/boe/manifiesto.json").read_text(encoding="utf-8")
-    )
-    capturados = {
-        identificador
-        for dia in manifiesto.values()
-        if isinstance(dia, dict)
-        for identificador in dia.get("guardados", [])
-    }
-    return [
-        f"tests/fixtures/boe/anuncios/{identificador}.xml"
-        for identificador in sorted(capturados)
-    ]
-
-
 class TestLaFixturaEnteraEntra:
     def test_los_68_contratos_de_la_fixtura_se_guardan(self, conn):
         """El corpus real contra el esquema real. Si alguna CHECK estuviera
