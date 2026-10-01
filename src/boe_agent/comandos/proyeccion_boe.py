@@ -16,6 +16,10 @@ Invariantes:
   ha recogido" son afirmaciones distintas.
 - Cada ventana confirma por su cuenta, y reproyectar es idempotente: lo que ya
   está sale `sin_cambios` sin emitir una escritura.
+- Un contrato vigente por anuncio, lote y adjudicatario (S9c): un anuncio
+  con una clave de adjudicatario repetida en un lote va entero a cuarentena
+  sin escribir nada, y lo que una lectura nueva ya no trae se cierra lote a
+  lote.
 
 Spec: `docs/superpowers/specs/2026-09-17-unidad-9-boe-barrido-design.md`.
 """
@@ -73,6 +77,12 @@ POBLACION_CUARENTENA_RANGO_BOE = (
 #: el cuarto valor del conjunto cerrado de `contrato_cuarentena_invariante_conocido`
 #: (`0028`); los otros tres los pone el parser.
 INVARIANTE_CONTRATO_INCOHERENTE = "contrato_incoherente"
+
+#: El invariante de un anuncio con una clave de adjudicatario repetida en un
+#: lote (S9c, diseño §2.1). No es un valor nuevo del conjunto cerrado: es el
+#: que el parser ya pone cuando no sabe decir quiénes son los adjudicatarios,
+#: y dos filas con la misma clave en un lote es eso mismo.
+INVARIANTE_CLAVE_REPETIDA = "sin_adjudicatarios"
 
 
 class VentanaSinDocumentos(ErrorIngesta):
@@ -230,7 +240,16 @@ class Resultado(NamedTuple):
     que se re-escribieron porque cambió el parser y no la fuente -- los bytes
     de L0 que los produjeron ya estaban cuando se escribió su versión viva
     (`db/contratos.py::guardar_contrato`). Sin él, subir `PARSER_VERSION` se
-    leería en el parte como treinta correcciones del BOE (S6b)."""
+    leería en el parte como treinta correcciones del BOE (S6b).
+
+    `retirados` no es un subconjunto de `contratos`: son filas vigentes que
+    esta pasada **cerró** porque la lectura del anuncio ya no las trae
+    (`db/contratos.py::cerrar_ausentes`, S9c). `sustituidos` es un
+    subconjunto de `retirados`: los de un lote en el que la misma pasada
+    escribió una clave nueva -- un adjudicatario que cambió por otro, o el
+    mismo con otra clave. Por qué se separan: "el BOE quitó un adjudicatario"
+    y "el BOE puso otro en su lugar" son dos correcciones distintas, y sólo
+    la primera deja un lote con menos adjudicatarios."""
 
     ventana: str
     documentos: int
@@ -242,6 +261,24 @@ class Resultado(NamedTuple):
     resueltas: int = 0
     reabiertas: int = 0
     reparseados: int = 0
+    retirados: int = 0
+    sustituidos: int = 0
+
+
+def _claves_repetidas(claves: list[tuple[str | None, str]]) -> list[tuple[str | None, str]]:
+    """Los `(lote, clave)` que aparecen más de una vez, en el orden de su
+    primera aparición. Puro.
+
+    Por qué: dos filas con la misma clave en un lote se cerrarían la una a la
+    otra en cada corrida (`guardar_contrato` encuentra la otra como su versión
+    viva), que es justo el baile que S9c arregla."""
+    vistas: set[tuple[str | None, str]] = set()
+    repetidas: list[tuple[str | None, str]] = []
+    for par in claves:
+        if par in vistas and par not in repetidas:
+            repetidas.append(par)
+        vistas.add(par)
+    return repetidas
 
 
 def _contar_reabierta(desenlace: str) -> int:
@@ -286,7 +323,20 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
     nombra cada lote y su restricción, cuenta en `cuarentenados` y no se da por
     resuelto en esta pasada. Por qué no lanzar: lanzar dejaba sin proyectar el
     resto de la ventana y, en el rango, la anotaba como fallo sin ninguna fila
-    de cuarentena que dijera cuál era el anuncio."""
+    de cuarentena que dijera cuál era el anuncio.
+
+    **El grano es anuncio, lote y adjudicatario** (S9c, diseño §2.1), y de ahí
+    dos pasos más por anuncio:
+
+    - **antes de escribir**, las claves leídas tienen que ser únicas por lote;
+      si no, el anuncio entero va a cuarentena (`sin_adjudicatarios`, con la
+      clave repetida en el `detalle`) y no se escribe ni se cierra nada. Por
+      qué: dos filas con una clave se pisarían en cada corrida;
+    - **después de escribir**, `cerrar_ausentes` cierra lo vigente que la
+      lectura ya no trae, lote a lote, sin tocar un lote con una fila
+      rechazada. Cuenta en `retirados`, y en `sustituidos` si su lote recibió
+      en esta pasada una clave nueva. El camino de la cuarentena del parser
+      no cierra nada: un anuncio que no se entiende no dice qué falta."""
     filas = docs.anuncios_de(conn, ventana)
     if not filas:
         raise VentanaSinDocumentos(
@@ -303,7 +353,7 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
     }
 
     formalizaciones = sin_adjudicacion = escritos = sin_cambios = cuarentenados = 0
-    resueltas = reabiertas = reparseados = 0
+    resueltas = reabiertas = reparseados = retirados = sustituidos = 0
     for documento_id, contenido, source_url, fetched_at in filas:
         try:
             salida = anuncios.parsear(contenido, documento_id)
@@ -325,7 +375,31 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
             reabiertas += _contar_reabierta(desenlace)
             continue
 
+        claves = db_contratos.claves(conn, salida)
+        repetidas = _claves_repetidas(claves)
+        if repetidas:
+            # Nada escrito y nada cerrado: con dos filas de una clave no se
+            # sabe cuál es la buena, y escribir una de las dos sería elegir.
+            desenlace = db_contratos.poner_en_cuarentena(
+                conn,
+                anuncios.ContratoEnCuarentena(
+                    documento_id, INVARIANTE_CLAVE_REPETIDA,
+                    "; ".join(
+                        f"lote {lote or 'sin número'}: clave de adjudicatario "
+                        f"repetida {clave!r}"
+                        for lote, clave in repetidas
+                    ),
+                    None,
+                ),
+                fuente=docs.FUENTE_BOE, endpoint=docs.ENDPOINT_ANUNCIO,
+                ventana=ventana, fetched_at=fetched_at,
+            )
+            cuarentenados += 1
+            reabiertas += _contar_reabierta(desenlace)
+            continue
+
         rechazados: list[db_contratos.ContratoIncoherente] = []
+        lotes_con_clave_nueva: set[str | None] = set()
         for contrato in salida:
             try:
                 estado = db_contratos.guardar_contrato(
@@ -341,6 +415,17 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
                 sin_cambios += 1
             elif estado == db_contratos.CONTRATO_REPARSEADO:
                 reparseados += 1
+            elif estado == db_contratos.CONTRATO_NUEVO:
+                lotes_con_clave_nueva.add(contrato.lote)
+
+        # También con lotes rechazados: el rechazo deja intacto su lote, no
+        # los demás del anuncio.
+        cerrados = db_contratos.cerrar_ausentes(
+            conn, documento_id, claves,
+            lotes_rechazados=[exc.lote for exc in rechazados],
+        )
+        retirados += len(cerrados)
+        sustituidos += sum(1 for lote, _ in cerrados if lote in lotes_con_clave_nueva)
 
         if rechazados:
             # Una sola fila por anuncio, aunque sean varios los lotes: el grano
@@ -377,6 +462,7 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
     return Resultado(
         ventana, len(filas), formalizaciones, sin_adjudicacion,
         escritos, sin_cambios, cuarentenados, resueltas, reabiertas, reparseados,
+        retirados, sustituidos,
     )
 
 
@@ -530,6 +616,8 @@ _RESUMEN_CERO: dict = {
     "resueltas": 0,
     "reabiertas": 0,
     "reparseados": 0,
+    "retirados": 0,
+    "sustituidos": 0,
     "fallos": 0,
     "ventanas_con_fallo": [],
 }
@@ -606,6 +694,8 @@ def proyectar(
         resumen["resueltas"] += resultado.resueltas
         resumen["reabiertas"] += resultado.reabiertas
         resumen["reparseados"] += resultado.reparseados
+        resumen["retirados"] += resultado.retirados
+        resumen["sustituidos"] += resultado.sustituidos
         if al_completar is not None:
             al_completar(resultado)
 
@@ -678,16 +768,28 @@ def _informar(resultado: Resultado) -> None:
     Por qué `reabiertas` va **dentro del paréntesis de `cuarentenados`** y no
     como un quinto número suelto: es un subconjunto suyo, y ponerlos al mismo
     nivel invitaría a sumarlos. `reparseados` va dentro del paréntesis de
-    `contratos` por la misma razón: es un subconjunto suyo."""
+    `contratos` por la misma razón: es un subconjunto suyo, y `sustituidos`
+    dentro del de `retirados`."""
     print(
         f"{resultado.ventana}: {resultado.documentos} anuncios leídos de L0 -> "
         f"{resultado.formalizaciones} formalizaciones, "
         f"{resultado.sin_adjudicacion} sin adjudicación, "
         f"{resultado.contratos} contratos ({resultado.sin_cambios} sin cambios, "
         f"{resultado.reparseados} reparseados), "
+        f"{_retirados(resultado)}, "
         f"{resultado.cuarentenados} en cuarentena "
         f"({resultado.reabiertas} de ellas ya se habían dado por resueltas), "
         f"{resultado.resueltas} cuarentenas resueltas"
+    )
+
+
+def _retirados(resultado: Resultado) -> str:
+    """El trozo del parte que dice cuántos contratos vigentes se cerraron y,
+    entre paréntesis, cuántos de ellos por otro adjudicatario. Una sola
+    redacción para las dos líneas que lo imprimen, para que no diverjan."""
+    return (
+        f"{resultado.retirados} retirados "
+        f"({resultado.sustituidos} sustituidos por otro adjudicatario)"
     )
 
 
@@ -713,7 +815,8 @@ def _main_una_ventana(conn, ventana: str) -> None:
     )
     print(
         f"{r.ventana}: {r.contratos} contratos proyectados "
-        f"({r.sin_cambios} sin cambios, {r.reparseados} reparseados)"
+        f"({r.sin_cambios} sin cambios, {r.reparseados} reparseados), "
+        f"{_retirados(r)}"
     )
     if r.cuarentenados:
         # Nombrados, no contados: un número suelto no dice cuál mirar.

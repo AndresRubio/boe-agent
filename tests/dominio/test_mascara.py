@@ -139,7 +139,15 @@ _VISTAS_DE_MASCARA = (("0014_vistas.sql", "v_adjudicacion"),)
 #: salen con una forma distinta (§2.1 del diseño de la unidad). El patrón
 #: sigue siendo el mismo `MASCARA` que rechaza una CHECK y marca una
 #: vista -- es la tercera polaridad de la misma regla, no una nueva.
-_FUNCIONES_DE_MASCARA = (("0024_buscar_adjudicatarios.sql", "buscar_adjudicatarios"),)
+#:
+#: `clave_adjudicatario` (S9c, `0029`, 2026-10-01) es la segunda: un NIF que
+#: casa `LIKE '%*%'` no es un NIF (DS9c-4) y la clave cae al nombre. Es la
+#: clave del grano de `contrato`, así que estrechar su patrón dejaría que una
+#: máscara identificara a dos personas como una.
+_FUNCIONES_DE_MASCARA = (
+    ("0024_buscar_adjudicatarios.sql", "buscar_adjudicatarios"),
+    ("0029_varios_adjudicatarios.sql", "clave_adjudicatario"),
+)
 
 
 def _patron_not_like(sql: str, constraint: str) -> str:

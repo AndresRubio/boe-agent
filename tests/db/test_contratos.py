@@ -238,6 +238,145 @@ class TestReejecutar:
             assert cur.fetchone()[0] == 1
 
 
+def _foto(conn) -> list[tuple]:
+    """Cada versión de `contrato` con lo que una escritura movería: su
+    `xmin` (la transacción que la escribió por última vez), `valid_to` e
+    `ingested_at`. Dos fotos iguales son cero escrituras sobre la tabla."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT version_id, xmin::text, valid_to, ingested_at FROM contrato"
+            " ORDER BY version_id"
+        )
+        return cur.fetchall()
+
+
+#: Dos adjudicatarios del mismo lote, como los publica un acuerdo marco.
+UNO_DEL_LOTE = dict(
+    lote="1", nif_adjudicatario="A47329180",
+    adjudicatario_raw="Suministros Fabricados Uno, S.A.", fila_hash="c" * 64,
+)
+OTRO_DEL_LOTE = dict(
+    lote="1", nif_adjudicatario="B46066361",
+    adjudicatario_raw="Servicios Fabricados Dos, S.L.", fila_hash="d" * 64,
+)
+
+
+class TestVariosAdjudicatariosEnUnLote:
+    """S9c, §2.1: el grano es `(documento_id, lote, clave del adjudicatario)`.
+    Con el de `0010` el segundo adjudicatario de un lote cerraba al primero, y
+    cada corrida volvía a cambiarlos de sitio."""
+
+    def test_dos_adjudicatarios_de_un_lote_son_dos_nuevos(self, conn):
+        assert [_guardar(conn, **UNO_DEL_LOTE), _guardar(conn, **OTRO_DEL_LOTE)] == [
+            contratos.CONTRATO_NUEVO, contratos.CONTRATO_NUEVO,
+        ]
+        with conn.cursor() as cur:
+            cur.execute("SELECT count(*) FROM contrato WHERE valid_to IS NULL")
+            assert cur.fetchone()[0] == 2
+
+    def test_volver_a_guardarlos_es_sin_cambios_y_no_escribe_nada(self, conn):
+        _guardar(conn, **UNO_DEL_LOTE)
+        _guardar(conn, **OTRO_DEL_LOTE)
+        antes = _foto(conn)
+
+        assert [_guardar(conn, **UNO_DEL_LOTE), _guardar(conn, **OTRO_DEL_LOTE)] == [
+            contratos.CONTRATO_SIN_CAMBIOS, contratos.CONTRATO_SIN_CAMBIOS,
+        ]
+        assert _foto(conn) == antes
+
+    def test_el_cambio_de_uno_no_cierra_al_otro(self, conn):
+        _guardar(conn, **UNO_DEL_LOTE)
+        _guardar(conn, **OTRO_DEL_LOTE)
+
+        assert _guardar(
+            conn, **{**UNO_DEL_LOTE, "importe_adjudicacion": Decimal("5000.00"),
+                     "fila_hash": "e" * 64},
+        ) == contratos.CONTRATO_MODIFICADO
+
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT nif_adjudicatario, importe_adjudicacion FROM contrato"
+                " WHERE valid_to IS NULL ORDER BY nif_adjudicatario"
+            )
+            assert cur.fetchall() == [
+                ("A47329180", Decimal("5000.00")), ("B46066361", Decimal("4526.60")),
+            ]
+
+    def test_el_mismo_nif_con_otra_caja_es_el_mismo_adjudicatario(self, conn):
+        # La clave es `upper(nif)`: la fuente varía la caja (`0025` §(b)).
+        _guardar(conn, **UNO_DEL_LOTE)
+        assert _guardar(
+            conn, **{**UNO_DEL_LOTE, "nif_adjudicatario": "a47329180", "fila_hash": "e" * 64},
+        ) == contratos.CONTRATO_MODIFICADO
+        with conn.cursor() as cur:
+            cur.execute("SELECT count(*) FROM contrato WHERE valid_to IS NULL")
+            assert cur.fetchone()[0] == 1
+
+    def test_vigentes_los_ordena_por_lote_y_por_clave(self, conn):
+        _guardar(conn, **OTRO_DEL_LOTE)
+        _guardar(conn, **UNO_DEL_LOTE)
+        assert [f[3] for f in contratos.vigentes(conn, "BOE-B-2025-8960")] == [
+            "A47329180", "B46066361",
+        ]
+
+
+class TestLaClaveLaCalculaLaBase:
+    def test_claves_devuelve_lote_y_clave_de_cada_contrato_en_su_orden(self, conn):
+        # La clave se define una vez, en `0029`; Python la pide, no la copia.
+        assert contratos.claves(
+            conn,
+            [
+                _contrato(lote="1", nif_adjudicatario="a08435356"),
+                _contrato(nif_adjudicatario="****1234*", adjudicatario_raw="Ana Pérez"),
+                _contrato(nif_adjudicatario=None, adjudicatario_raw="Luis Gómez"),
+            ],
+        ) == [("1", "A08435356"), (None, "Ana Pérez"), (None, "Luis Gómez")]
+
+
+class TestCerrarAusentes:
+    """S9c, §2.1: lo que el anuncio ya no trae se cierra, lote a lote. Aquí
+    la función sola; el conductor la prueba con anuncios de verdad en
+    `tests/comandos/test_proyeccion_boe.py`."""
+
+    def test_sin_nada_que_cerrar_no_escribe_nada(self, conn):
+        _guardar(conn, **UNO_DEL_LOTE)
+        _guardar(conn, **OTRO_DEL_LOTE)
+        antes = _foto(conn)
+
+        assert contratos.cerrar_ausentes(
+            conn, "BOE-B-2025-8960", [("1", "A47329180"), ("1", "B46066361")],
+        ) == []
+        assert _foto(conn) == antes
+
+    def test_cierra_la_clave_ausente_y_la_devuelve(self, conn):
+        _guardar(conn, **UNO_DEL_LOTE)
+        _guardar(conn, **OTRO_DEL_LOTE)
+
+        assert contratos.cerrar_ausentes(
+            conn, "BOE-B-2025-8960", [("1", "A47329180")],
+        ) == [("1", "B46066361")]
+        with conn.cursor() as cur:
+            # Cerrada, no borrada.
+            cur.execute(
+                "SELECT nif_adjudicatario, valid_to IS NULL FROM contrato"
+                " ORDER BY nif_adjudicatario"
+            )
+            assert cur.fetchall() == [("A47329180", True), ("B46066361", False)]
+
+    def test_un_lote_rechazado_no_se_toca(self, conn):
+        _guardar(conn, **UNO_DEL_LOTE)
+        _guardar(conn, **{**OTRO_DEL_LOTE, "lote": "2"})
+
+        assert contratos.cerrar_ausentes(
+            conn, "BOE-B-2025-8960", [], lotes_rechazados=["2"],
+        ) == [("1", "A47329180")]
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT lote FROM contrato WHERE valid_to IS NULL ORDER BY lote"
+            )
+            assert cur.fetchall() == [("2",)]
+
+
 #: Unos bytes observados mucho antes de cualquier `valid_from` de estas pruebas.
 OBSERVADO_ANTES = datetime(2025, 1, 15, tzinfo=timezone.utc)
 
@@ -667,10 +806,13 @@ def rutas_de_la_captura() -> list[str]:
 
     Por qué: S9c añadió a `tests/fixtures/boe/anuncios/` dos anuncios de otro
     día (2696 y 1075) con varios adjudicatarios por lote, y las pruebas que
-    guardan "la fixtura entera" hablan de los 30 contratos del día capturado:
-    sus cuentas y sus cifras son de esa población. El manifiesto es el único
-    sitio donde consta qué anuncio es de qué captura
-    (`tests/bdd/test_bdd_unidad_8.py::_declarados_del_dia`).
+    cuentan sobre la captura (`test_adjudicatarios.py`, `test_metricas.py`)
+    hablan de los 30 contratos del día capturado: sus cuentas y sus cifras
+    son de esa población. El manifiesto es el único sitio donde consta qué
+    anuncio es de qué captura
+    (`tests/bdd/test_bdd_unidad_8.py::_declarados_del_dia`). Aquí no la usa
+    nadie desde la tarea 2 de S9c: `TestLaFixturaEnteraEntra` lee el
+    directorio entero. Se queda aquí porque las otras dos la importan de aquí.
     """
     import json
     from pathlib import Path
@@ -691,13 +833,21 @@ def rutas_de_la_captura() -> list[str]:
 
 
 class TestLaFixturaEnteraEntra:
-    def test_los_30_contratos_de_la_fixtura_se_guardan(self, conn):
+    def test_los_68_contratos_de_la_fixtura_se_guardan(self, conn):
         """El corpus real contra el esquema real. Si alguna CHECK estuviera
-        mal calibrada, lo dice aquí y no en producción."""
+        mal calibrada, lo dice aquí y no en producción.
+
+        El directorio entero, no sólo la captura de la unidad 7: con el grano
+        de S9c (`0029`) cada adjudicatario de un lote es su propio contrato,
+        así que los 35 de `BOE-B-2025-2696` y los 3 de `BOE-B-2025-1075`
+        entran todos `nuevo`. Con el grano de `0010` se pisaban: el segundo
+        adjudicatario de un lote salía `modificado` y cerraba al primero."""
+        import glob
+
         from boe_agent.parseo import anuncios
 
         guardados = 0
-        for ruta in rutas_de_la_captura():
+        for ruta in sorted(glob.glob("tests/fixtures/boe/anuncios/*.xml")):
             identificador = ruta.split("/")[-1][:-4]
             texto = open(ruta, encoding="utf-8").read()
             try:
@@ -711,12 +861,16 @@ class TestLaFixturaEnteraEntra:
                     fetched_at=datetime(2025, 3, 12, tzinfo=timezone.utc),
                 ) == "nuevo"
                 guardados += 1
-        assert guardados == 30
-        # S6b: el `codigo=""` de tres anuncios llega como NULL, nunca `''`
-        # (la CHECK lo habría rechazado arriba).
+        # 30 de la captura + 35 de 2696 + 3 de 1075, y todos vigentes.
+        assert guardados == 68
         with conn.cursor() as cur:
+            cur.execute("SELECT count(*) FROM contrato WHERE valid_to IS NULL")
+            assert cur.fetchone()[0] == 68
+            # S6b: el `codigo=""` de tres anuncios de la captura llega como
+            # NULL, nunca `''` (la CHECK lo habría rechazado arriba); 2696 no
+            # trae procedimiento en sus 35 y 1075 es abierto en sus 3.
             cur.execute(
                 "SELECT procedimiento_codigo, count(*) FROM contrato"
                 " GROUP BY 1 ORDER BY 1"
             )
-            assert cur.fetchall() == [("1", 24), ("3", 3), (None, 3)]
+            assert cur.fetchall() == [("1", 27), ("3", 3), (None, 38)]

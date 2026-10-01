@@ -2,7 +2,10 @@
 
 Hermano de `concesiones_versionadas` y con su misma disciplina --nada se
 borra, una versión se cierra poniéndole `valid_to` y se añade la nueva-- pero
-sobre otro grano: `(documento_id, lote)` en vez del `id` de BDNS.
+sobre otro grano: `(documento_id, lote, clave del adjudicatario)` en vez del
+`id` de BDNS. La clave la define `0029` (`clave_adjudicatario`) y aquí sólo
+se la llama (S9c): un lote de un acuerdo marco tiene varios adjudicatarios, y
+con el grano de `0010`, `(documento_id, lote)`, cada uno cerraba al anterior.
 
 **El camino sin cambios no emite ninguna escritura.** Si el `fila_hash` de lo
 que se iba a escribir coincide con el de la versión viva, no se toca nada: ni
@@ -13,6 +16,7 @@ observar algo que no se volvió a mirar.
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable, Sequence
 from datetime import datetime
 
 import psycopg
@@ -22,6 +26,23 @@ from boe_agent.parseo.anuncios import Contrato, ContratoEnCuarentena
 
 TABLA = "contrato"
 TABLA_CUARENTENA = "contrato_cuarentena"
+
+#: La clave del adjudicatario de una fila de `contrato`, **llamada** y no
+#: definida: la función es de `0029` y es la misma que lleva
+#: `contrato_vigente_unico`. Escribir aquí el `CASE` sería una segunda
+#: definición de quién es el mismo adjudicatario, capaz de discrepar de la del
+#: índice en silencio -- y entonces `_vigente` buscaría una fila y el índice
+#: chocaría con otra.
+CLAVE_DE_LA_FILA = "clave_adjudicatario(nif_adjudicatario, adjudicatario_raw)"
+
+#: Las filas vigentes de un anuncio con la misma clave que un `Contrato`: el
+#: grano entero de `contrato_vigente_unico`, en el orden de sus parámetros
+#: `(documento_id, lote, nif, nombre)`.
+_MISMO_GRANO = (
+    "documento_id = %s AND coalesce(lote, '-') = coalesce(%s, '-')"
+    f" AND {CLAVE_DE_LA_FILA} = clave_adjudicatario(%s::text, %s::text)"
+    " AND valid_to IS NULL"
+)
 
 #: El grano de `contrato_cuarentena`, **nombrado una sola vez**: es la UNIQUE
 #: que declara `0010` y la que `poner_en_cuarentena` cita en su `ON CONFLICT`.
@@ -155,14 +176,24 @@ class ContratoIncoherente(ErrorIngesta):
         self.restriccion = restriccion
 
 
-def _vigente(cur, documento_id: str, lote: str | None) -> tuple[str, datetime] | None:
-    """`(fila_hash, valid_from)` de la versión viva de `(documento_id, lote)`,
-    o `None` si no hay."""
+def _grano(contrato: Contrato) -> tuple:
+    """Los parámetros de `_MISMO_GRANO` para `contrato`."""
+    return (
+        contrato.documento_id, contrato.lote,
+        contrato.nif_adjudicatario, contrato.adjudicatario_raw,
+    )
+
+
+def _vigente(cur, contrato: Contrato) -> tuple[str, datetime] | None:
+    """`(fila_hash, valid_from)` de la versión viva del grano de `contrato`
+    --anuncio, lote y clave del adjudicatario--, o `None` si no hay.
+
+    Por qué el grano entero y no `(documento_id, lote)`: un lote puede tener
+    varios adjudicatarios, y buscar sólo por lote encontraba la fila de otro
+    adjudicatario y la cerraba (S9c, diseño §1)."""
     cur.execute(
-        f"SELECT fila_hash, valid_from FROM {TABLA}"
-        " WHERE documento_id = %s AND coalesce(lote, '-') = coalesce(%s, '-')"
-        "   AND valid_to IS NULL",
-        (documento_id, lote),
+        f"SELECT fila_hash, valid_from FROM {TABLA} WHERE {_MISMO_GRANO}",
+        _grano(contrato),
     )
     return cur.fetchone()
 
@@ -173,7 +204,8 @@ def guardar_contrato(
     """Guarda un contrato y confirma. Devuelve uno de `DESENLACES_DE_CONTRATO`.
 
     `fetched_at` es el de la observación de `l0_documentos` cuyos bytes
-    produjeron `contrato`. Frente a la versión viva de `(documento_id, lote)`:
+    produjeron `contrato`. Frente a la versión viva de su grano
+    `(documento_id, lote, clave del adjudicatario)`:
 
     - no hay versión viva -> `nuevo`;
     - mismo `fila_hash` -> `sin_cambios`, y cero escrituras;
@@ -188,6 +220,11 @@ def guardar_contrato(
 
     `reparseado` y `modificado` escriben lo mismo: cierran la viva y añaden
     la nueva. Sólo cambia cómo se cuentan.
+
+    Un adjudicatario que cambia de clave (sólo nombre -> NIF, una errata
+    corregida en un nombre sin NIF, un NIF que pierde la máscara) es otro
+    grano: sale `nuevo`, y la fila de la clave vieja la cierra
+    `cerrar_ausentes`, no esta función.
 
     Por qué la fecha y no un hash de los bytes: `contrato` no tiene
     `content_hash` (`0010`), y añadirlo sería una columna fuera del conjunto
@@ -217,7 +254,7 @@ def guardar_contrato(
             f" horaria ({fetched_at!r}); tiene que ser el timestamptz de L0"
         )
     with conn.cursor() as cur:
-        anterior = _vigente(cur, contrato.documento_id, contrato.lote)
+        anterior = _vigente(cur, contrato)
 
     if anterior is not None and anterior[0] == contrato.fila_hash:
         # Cero escrituras. El rollback cierra la transacción de sólo lectura:
@@ -230,11 +267,8 @@ def guardar_contrato(
         with conn.cursor() as cur:
             if anterior is not None:
                 cur.execute(
-                    f"UPDATE {TABLA} SET valid_to = now()"
-                    " WHERE documento_id = %s"
-                    "   AND coalesce(lote, '-') = coalesce(%s, '-')"
-                    "   AND valid_to IS NULL",
-                    (contrato.documento_id, contrato.lote),
+                    f"UPDATE {TABLA} SET valid_to = now() WHERE {_MISMO_GRANO}",
+                    _grano(contrato),
                 )
             cur.execute(
                 f"INSERT INTO {TABLA} (documento_id, lote, adjudicatario_raw,"
@@ -444,16 +478,124 @@ def marcar_cuarentena_resuelta(conn, *, ventana: str, documento_id: str) -> int:
 
 
 def vigentes(conn, documento_id: str) -> list[tuple]:
-    """Las versiones vivas de un anuncio, ordenadas por lote."""
+    """Las versiones vivas de un anuncio, ordenadas por lote y, dentro del
+    lote, por la clave del adjudicatario (`COLLATE "C"`).
+
+    Por qué la clave también: con varios adjudicatarios por lote, ordenar sólo
+    por lote deja el orden de los de un mismo lote al azar del plan."""
     with conn.cursor() as cur:
         cur.execute(
             f"SELECT documento_id, lote, adjudicatario_raw, nif_adjudicatario,"
             f" importe_adjudicacion FROM {TABLA}"
             " WHERE documento_id = %s AND valid_to IS NULL"
-            " ORDER BY coalesce(lote, '-')",
+            f" ORDER BY coalesce(lote, '-'), {CLAVE_DE_LA_FILA} COLLATE \"C\"",
             (documento_id,),
         )
         return cur.fetchall()
+
+
+def claves(conn, contratos: Sequence[Contrato]) -> list[tuple[str | None, str]]:
+    """`(lote, clave del adjudicatario)` de cada contrato, en su orden. Sólo
+    lee, y cierra la transacción de lectura.
+
+    Por qué se le pregunta a la base: la clave la define `0029`
+    (`clave_adjudicatario`) y es la del índice. Calcularla aquí sería una
+    segunda definición; el conductor la necesita **antes** de escribir, para
+    la guarda de claves repetidas, y después, para `cerrar_ausentes`.
+
+    `lote` va tal cual, `None` incluido: en Python `None == None`, así que
+    comparar pares no necesita el `coalesce` que el SQL sí necesita."""
+    if not contratos:
+        return []
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT t.lote, clave_adjudicatario(t.nif, t.nombre)"
+            " FROM unnest(%s::text[], %s::text[], %s::text[])"
+            "      WITH ORDINALITY AS t(lote, nif, nombre, orden)"
+            " ORDER BY t.orden",
+            (
+                [c.lote for c in contratos],
+                [c.nif_adjudicatario for c in contratos],
+                [c.adjudicatario_raw for c in contratos],
+            ),
+        )
+        filas = [tuple(f) for f in cur.fetchall()]
+    conn.rollback()
+    return filas
+
+
+def cerrar_ausentes(
+    conn,
+    documento_id: str,
+    claves_leidas: Iterable[tuple[str | None, str]],
+    *,
+    lotes_rechazados: Iterable[str | None] = (),
+) -> list[tuple[str | None, str]]:
+    """Cierra las filas vigentes de `documento_id` que la última lectura del
+    anuncio ya no trae, **lote a lote**, y confirma. Devuelve los
+    `(lote, clave)` cerrados, en orden de lote y clave.
+
+    `claves_leidas` son las de `claves()` sobre lo que el parser devolvió.
+    Frente a ellas, una fila vigente se cierra si su `(lote, clave)` no está,
+    salvo que su lote esté en `lotes_rechazados`:
+
+    - en un lote que sigue en el anuncio, las claves que faltan se cierran;
+    - un lote que ya no aparece cierra todas sus filas;
+    - **un lote con una fila rechazada (S9b) no se toca**: una fila que la
+      base no admitió no es una fila ausente, y su lote no se puede juzgar.
+
+    Cerrar es el `SET valid_to = now()` de siempre; nada se borra.
+
+    **Lee antes de escribir**, y sin nada que cerrar no manda el `UPDATE`:
+    una reproyección limpia no emite una sola escritura (la disciplina de
+    `guardar_contrato`, y el rollback cierra la lectura por su mismo motivo).
+
+    Por qué hace falta: antes de S9c nada cerraba un contrato sin
+    sustituirlo, así que un adjudicatario que una corrección del BOE quitaba
+    se quedaba vigente para siempre y `registros retirados` sólo podía valer
+    0. Con el grano nuevo es además el único camino por el que se cierra la
+    fila de una clave que cambió."""
+    leidas = set(claves_leidas)
+    intocables = set(lotes_rechazados)
+    with conn.cursor() as cur:
+        cur.execute(
+            f"SELECT lote, {CLAVE_DE_LA_FILA} FROM {TABLA}"
+            " WHERE documento_id = %s AND valid_to IS NULL"
+            f" ORDER BY coalesce(lote, '-'), {CLAVE_DE_LA_FILA} COLLATE \"C\"",
+            (documento_id,),
+        )
+        vigentes_ahora = [tuple(f) for f in cur.fetchall()]
+
+    ausentes = [
+        (lote, clave) for lote, clave in vigentes_ahora
+        if lote not in intocables and (lote, clave) not in leidas
+    ]
+    if not ausentes:
+        # Cero escrituras: mismo motivo que el camino `sin_cambios`.
+        conn.rollback()
+        return []
+
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"UPDATE {TABLA} SET valid_to = now()"
+                " WHERE documento_id = %s AND valid_to IS NULL"
+                f"   AND (coalesce(lote, '-'), {CLAVE_DE_LA_FILA}) IN ("
+                "     SELECT coalesce(t.lote, '-'), t.clave"
+                "       FROM unnest(%s::text[], %s::text[]) AS t(lote, clave))",
+                (
+                    documento_id,
+                    [lote for lote, _ in ausentes],
+                    [clave for _, clave in ausentes],
+                ),
+            )
+        conn.commit()
+    except Exception:
+        # Mismo motivo que en `guardar_contrato`: una transacción abortada
+        # tiraría en cascada todo lo que viniera detrás.
+        conn.rollback()
+        raise
+    return ausentes
 
 
 def cuarentena_pendiente(conn, ventana: str) -> list[tuple]:
