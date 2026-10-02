@@ -34,6 +34,7 @@ sections below, and the owner decided DW-11 to DW-14.)*
 | DW-12 | This design and its plan stop at the local packaged run; AWS is the last step, designed and run in a different session | owner, 2026-10-02 |
 | DW-13 | The AWS account is on the **new credit-based free plan** (largest free type: `m7i-flex.large`, 8 GiB) | owner, 2026-10-02 |
 | DW-14 | `chunk` (73 rows, created by no migration) stays out of the demo copy | owner, 2026-10-02 |
+| DW-15 | **No HTMX** (amends DW-9): the chat is a plain `GET` form whose answer is a full page, plus a few lines of inline JavaScript that show *pensando…*; nothing is vendored or downloaded | owner, 2026-10-02 |
 
 Everything else in this document is reversible by an edit. Nothing here writes a migration.
 
@@ -112,11 +113,11 @@ tables, functions and extensions are unchanged.)*
 
 ```
 src/boe_agent/
-  web/              the app: FastAPI routes, Jinja2 templates, static HTMX — nothing imports it
+  web/              the app: FastAPI routes, Jinja2 templates — nothing imports it
     app.py          routes and the page assembly
     enlaces.py      NIF tokens → links (§4.2)
     plantillas/     *.html (Spanish)
-    estatico/       htmx.min.js (vendored, one file), one stylesheet
+    estatico/       one stylesheet
   pregunta/         text-to-SQL, no FastAPI in it
     esquema.py      the allowlist, the schema text the model reads, the GRANT block
     traductor.py    Traductor (protocol) + Ollama implementation over httpx
@@ -177,11 +178,15 @@ deployment would hold, so the local run rehearses it.
      `pg_cancel_backend(integer)` from PUBLIC.
    - **Two roles**, both `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`, `CONNECT` on
      the database, `USAGE` on `public`:
-     - `boe_demo_paginas` — the pages. `SELECT` on the **page allowlist** (every relation the
-       page readers read: `esquema.RELACIONES_PAGINAS`); `statement_timeout = '30s'`.
+     - `boe_demo_paginas` — the pages. `SELECT` on the **page allowlist**,
+       `esquema.RELACIONES_PAGINAS`: the union of the `TABLAS_EXIGIDAS` of the five commands
+       the pages reuse (the pages run fixed code, never the model's SQL);
+       `statement_timeout = '30s'`.
      - `boe_demo_chat` — the chat and the evaluator. `SELECT` on the **chat allowlist**
-       (§5.2) and `SELECT (documento_id, ventana) ON l0_documentos` (a column grant: the
-       contract's date, never its text); `statement_timeout = '10s'`,
+       (§5.2), on `contrato` — the five `buscar_*` are `SECURITY INVOKER` SQL functions and
+       `buscar_adjudicatarios` reads it; it stays out of the schema text the model reads —
+       and `SELECT (documento_id, ventana) ON l0_documentos` (a column grant: the contract's
+       date, never its text); `statement_timeout = '10s'`,
        `temp_file_limit = '256MB'` (`SUSET`: a session cannot raise it), `work_mem = '16MB'`.
      - Both: `EXECUTE` on the functions the allowlisted views and the pages call — the five
        `buscar_*`, `normalizar_busqueda`, `clave_adjudicatario(text,text)` — a list a test
@@ -201,7 +206,7 @@ deployment would hold, so the local run rehearses it.
 - *Refused, as the chat role*: `INSERT`, `UPDATE`, `DELETE`, a data-modifying CTE
   (`WITH d AS (DELETE … RETURNING *) SELECT …`), `SELECT … FOR UPDATE`, `CREATE TABLE`,
   `CREATE TEMP TABLE`; `SELECT` on `l0_paginas`, `l0_documentos.contenido`, `conteos_dia`,
-  `observaciones_boe`, `cola_de_trabajo`, `migracion`, `contrato`; `pg_read_file`;
+  `observaciones_boe`, `cola_de_trabajo`, `migracion`; `pg_read_file`;
   `set_config('statement_timeout','0',false)`; `pg_terminate_backend` on a page
   connection; `SELECT pg_sleep(11)` is cancelled.
 - The copy holds 91,236 current `concesion` and 1,648 current `contrato` (re-measured on the
@@ -214,7 +219,7 @@ deployment would hold, so the local run rehearses it.
 
 ## 4. Phase 2 — the pages, local
 
-Server-rendered HTML, Spanish, one stylesheet, no JavaScript framework. Every page has its
+Server-rendered HTML, Spanish, one stylesheet, no JavaScript framework and no HTMX (DW-15). Every page has its
 own URL, and every figure keeps the CLI's form: **`numerador/denominador [poblacion]`, never a
 bare rate**, and every metric is followed by its companions.
 
@@ -280,8 +285,9 @@ never a link and never gets a dossier; a missing table gives a 503 page naming i
 Each question runs under **one budget of 120 s** (`flujo.py`): each model call gets
 `timeout = budget − elapsed`, and nothing starts once it is spent.
 
-1. `GET /preguntar?q=<question>`. HTMX swaps the answer in; the page shows *pensando…* while
-   it waits. `GET` makes an answer re-runnable and linkable during the demo.
+1. `GET /preguntar?q=<question>` from a plain form; the answer is a full page. An inline
+   `onsubmit` shows *pensando…* while the browser waits (DW-15). `GET` makes an answer
+   re-runnable and linkable during the demo.
 2. **The prompt**: the schema text (§5.2), the rules (§5.3), the few-shot examples from
    `datos/ejemplos_prompt.csv`, the question. The model must answer JSON
    `{"sql": "..." | null, "explicacion": "..."}` — Ollama's structured output (`format` with a
@@ -294,7 +300,10 @@ Each question runs under **one budget of 120 s** (`flujo.py`): each model call g
    comments: exactly one statement (a trailing `;` is stripped, any other `;` refuses, even
    inside a literal), starting with `SELECT`, `WITH` or `(`. It is a courtesy that gives a
    clear message; **the role is the guard** (§3) — a data-modifying CTE passes the pre-check
-   and the role refuses it. psycopg's extended protocol also rejects multi-statement text.
+   and the role refuses it. Behind it, every statement built from the model's text runs as a
+   **prepared statement**, which Postgres refuses to fill with two commands: the named cursor
+   of step 5 is one, and `EXPLAIN` (step 7) runs with `prepare=True`. A plain psycopg cursor
+   without parameters would run both commands (measured, psycopg 3.3.5, 2026-10-02).
 5. **Execution** on a fresh connection as `boe_demo_chat`, autocommit off, in a `READ ONLY`
    transaction, through a **server-side (named) cursor**, `fetchmany(201)`: at most 201 rows
    ever leave Postgres; up to 200 are shown, and *más de 200 filas* when the 201st exists.
@@ -327,7 +336,10 @@ Each question runs under **one budget of 120 s** (`flujo.py`): each model call g
 `entidad`, `entidad_nombre`, `convocante`, `convocante_grafia`, `organo`, `organo_grafia`,
 `ruta_convocatoria` and the eight taxonomies; and the column pair
 `l0_documentos(documento_id, ventana)`. **`contrato` is not in it** — `v_adjudicacion`
-carries every column a question needs and the lot rule (§1). Not in it either: `cuarentena`
+carries every column a question needs and the lot rule (§1); the role can still read
+`contrato`, because `buscar_adjudicatarios` runs with the caller's rights, so a model that
+names it anyway gets the naive sum: the rule of §5.3 and an evaluation question guard that,
+not the grant. Not in it either: `cuarentena`
 and `contrato_cuarentena` (0 rows), L0 text, `conteos_dia`, `observaciones_boe`,
 `cola_de_trabajo`, `migracion`, and `chunk` (not copied).
 
