@@ -493,6 +493,11 @@ class TestMezclaDeProcedimientos:
         # Los lotes son menos que los contratos: los de 2696, 1075 lote 1 y
         # 385 comparten techo.
         assert sum(f[4] for f in servidas) < 70
+        # Y la cifra exacta, derivada de las filas guardadas: cada lote guardado
+        # cae en una sola fila de la vista, ni uno perdido ni uno repetido. La
+        # desigualdad de arriba sólo diría "menos de 70"; ésta falla con uno de
+        # más o de menos.
+        assert sum(f[4] for f in servidas) == len(_lotes_guardados(conn))
 
 
 def _guardar_la_fixtura_entera(conn) -> int:

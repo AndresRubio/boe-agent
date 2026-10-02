@@ -350,7 +350,11 @@ class TestSoloLee:
             buscar._main()
 
         assert info.value.code == 2
-        assert "buscar_entidades" in capsys.readouterr().err
+        error = capsys.readouterr().err
+        # S9f: el mismo texto que `ficha` y `metricas` (`exigir_funciones`),
+        # tras el prefijo propio de `buscar`.
+        assert error.startswith("no se puede buscar: faltan funciones en la base: ")
+        assert "buscar_entidades" in error
         assert _uno(
             conexion_bd,
             "SELECT to_regprocedure('buscar_entidades(text)') IS NULL"
@@ -377,6 +381,7 @@ class TestSoloLee:
 
         assert info.value.code == 2
         error = capsys.readouterr().err
+        assert error.startswith("no se puede buscar: faltan funciones en la base: ")
         assert "buscar_adjudicatarios(text) (migración 0024)" in error
         assert "buscar_entidades" not in error
         assert _uno(

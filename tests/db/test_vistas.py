@@ -2098,12 +2098,13 @@ class TestLaCuarentenaDeContratosCuentaCadaAnuncioUnaVez:
         #   abiertos).
         #   compañera: 0 / 0 (`cobertura` lo imprime `sin denominador`).
         _sembrar_los_seis_anuncios(conn)
-        with conn.cursor() as cur:
-            cur.execute(
-                "UPDATE contrato_cuarentena SET resuelta_en = now()"
-                " WHERE resuelta_en IS NULL"
-            )
-        conn.commit()
+        # Por su función y no por un `UPDATE` a mano: el cierre que hace el
+        # pipeline es `marcar_cuarentena_resuelta`, y es el que la prueba debe
+        # ejercer.
+        for anuncio in (ANUNCIO_A, ANUNCIO_B, ANUNCIO_D):
+            assert db_contratos.marcar_cuarentena_resuelta(
+                conn, ventana=VENTANA_S9E, documento_id=anuncio
+            ) == 1
         assert _par_de_cobertura(conn, "cuarentena")[:2] == (Decimal("0"), Decimal("4"))
         assert _par_de_cobertura(conn, "cuarentena con contrato vigente")[:2] == (
             Decimal("0"), Decimal("0"),

@@ -30,7 +30,7 @@ P3b: `docs/superpowers/specs/2026-09-24-unidad-p3b-adjudicatarios-design.md` §2
 import sys
 
 from boe_agent.db.conexion import conectar
-from boe_agent.db.lectura import CONSULTA_FUNCIONES_AUSENTES, leer, nombrar_ausentes
+from boe_agent.db.lectura import exigir_funciones, leer
 from boe_agent.db.migraciones import EsquemaIncompleto
 
 #: Las tablas que leen las cinco funciones -- el grano es la tabla, por el
@@ -142,7 +142,8 @@ def _main() -> None:
     configurada en `BOE_AGENT_DSN` e imprime el informe. Sin texto, dice el
     uso por stderr y sale con 2 sin conectar. **No aplica ninguna migración
     y no escribe nada**: las tablas las comprueba `db.lectura.leer` y las
-    funciones de `0018` y `0024` una consulta a `to_regprocedure`; si falta
+    funciones de `0018` y `0024` `db.lectura.exigir_funciones` (una consulta
+    a `to_regprocedure`, la misma que usan `ficha` y `metricas`); si falta
     algo lo nombra y sale con 2. Cierra siempre la conexión. No sale a la
     red.
 
@@ -163,16 +164,7 @@ def _main() -> None:
 
     conn = conectar()
     try:
-        ausentes = leer(
-            conn,
-            tablas=TABLAS_EXIGIDAS,
-            consulta=CONSULTA_FUNCIONES_AUSENTES,
-            parametros=(list(FUNCIONES_EXIGIDAS),),
-        )
-        if ausentes:
-            raise EsquemaIncompleto(
-                f"faltan las funciones de búsqueda: {nombrar_ausentes(ausentes)}"
-            )
+        exigir_funciones(conn, tablas=TABLAS_EXIGIDAS, firmas=list(FUNCIONES_EXIGIDAS))
         resultados = {
             corpus: leer(conn, tablas=TABLAS_EXIGIDAS, consulta=consulta, parametros=(texto,))
             for corpus, consulta in CORPUS

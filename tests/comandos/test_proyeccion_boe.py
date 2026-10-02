@@ -2192,6 +2192,15 @@ class _CursorQueAnota:
         return self._cur.__exit__(*excepcion)
 
 
+_COMENTARIO_DE_LINEA = re.compile(r"--[^\n]*")
+_COMENTARIO_DE_BLOQUE = re.compile(r"/\*.*?\*/", re.S)
+_VERBO_DE_ESCRITURA = re.compile(r"\b(INSERT|UPDATE|DELETE)\b", re.I)
+
+
+def _sin_comentarios(sentencia: str) -> str:
+    return _COMENTARIO_DE_LINEA.sub(" ", _COMENTARIO_DE_BLOQUE.sub(" ", sentencia))
+
+
 class _ConexionQueAnota:
     """La conexión de siempre, con cada sentencia apuntada en `sentencias`.
 
@@ -2214,10 +2223,16 @@ class _ConexionQueAnota:
         return getattr(self._conn, nombre)
 
     def escrituras(self) -> list[str]:
-        return [
-            s for s in self.sentencias
-            if s.lstrip().upper().startswith(("INSERT", "UPDATE", "DELETE"))
-        ]
+        """Las sentencias apuntadas que escriben: las que contienen
+        `INSERT`, `UPDATE` o `DELETE` como palabra completa, en cualquier
+        posición y sin contar lo que hay dentro de un comentario.
+
+        Por qué no `startswith`: `-- nota\nUPDATE ...` y `WITH x AS (UPDATE
+        ... RETURNING 1) SELECT ...` son escrituras de verdad que llegan a
+        Postgres, y mirar la primera palabra las dejaba pasar como lecturas;
+        "una reejecución limpia no escribe" se cumplía en falso. Mismo
+        escáner que `tests/db/test_entidades.py::_borra`."""
+        return [s for s in self.sentencias if _VERBO_DE_ESCRITURA.search(_sin_comentarios(s))]
 
 
 def _rehecho(contrato: anuncios.Contrato, **cambios) -> anuncios.Contrato:
@@ -2269,6 +2284,50 @@ def _proyectado_el_acuerdo(conn) -> proyeccion_boe.Resultado:
 
 
 @pytest.mark.db
+class TestElDetectorDeEscrituras:
+    """`_ConexionQueAnota.escrituras()` (S9f): sin base, sobre sentencias
+    escritas a mano.
+
+    Por qué: varias pruebas afirman "no se ha escrito nada" con
+    `escrituras() == []`; si el detector no ve una escritura escondida en un
+    `WITH` o detrás de un comentario, todas ellas pasan en falso."""
+
+    @staticmethod
+    def _escrituras(*sentencias: str) -> list[str]:
+        conexion = _ConexionQueAnota(None)
+        conexion.sentencias.extend(sentencias)
+        return conexion.escrituras()
+
+    @pytest.mark.parametrize(
+        "sentencia",
+        [
+            pytest.param("UPDATE contrato SET valid_to = now()", id="la-primera-palabra"),
+            pytest.param("insert into contrato (a) values (1)", id="minusculas"),
+            pytest.param("DELETE FROM contrato", id="delete"),
+            pytest.param(
+                "WITH x AS (UPDATE contrato SET valid_to = now() RETURNING 1) SELECT * FROM x",
+                id="dentro-de-un-with",
+            ),
+            pytest.param("-- nota\nUPDATE contrato SET valid_to = now()", id="tras-un-comentario"),
+            pytest.param("/* nota */ DELETE FROM contrato", id="tras-un-comentario-de-bloque"),
+        ],
+    )
+    def test_una_escritura_se_ve_donde_este(self, sentencia):
+        assert self._escrituras(sentencia) == [sentencia]
+
+    @pytest.mark.parametrize(
+        "sentencia",
+        [
+            pytest.param("SELECT 1 -- UPDATE", id="verbo-en-un-comentario"),
+            pytest.param("SELECT 1 /* DELETE FROM contrato */", id="verbo-en-un-bloque"),
+            pytest.param("SELECT actualizado_en FROM t", id="verbo-dentro-de-una-palabra"),
+            pytest.param("SELECT * FROM contrato", id="una-lectura"),
+        ],
+    )
+    def test_una_lectura_no_se_cuenta(self, sentencia):
+        assert self._escrituras(sentencia) == []
+
+
 class TestUnAcuerdoMarcoEntraEntero:
     def test_los_35_adjudicatarios_quedan_vigentes(self, conn):
         r = _proyectado_el_acuerdo(conn)
