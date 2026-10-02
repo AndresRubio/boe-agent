@@ -261,9 +261,10 @@ class TestLasSentencias:
     def test_0029_es_la_ultima_que_define_cada_una(self):
         # `v_cobertura` fue la última hasta `0030` (S9e, 2026-10-02), que la
         # re-crea con una fila cambiada y otra añadida. Lo que se ata de ella
-        # ya no es que `0029` sea la última sino que la define y que la única
-        # posterior es `0030`; el resto, fila a fila, lo ata
-        # `tests/db/test_cuarentena_parcial_texto.py`.
+        # ya no es que `0029` sea la última sino que la define y que las únicas
+        # posteriores son `0030` y `0031` (S9f, 2026-10-02); el resto, fila a
+        # fila, lo atan `tests/db/test_cuarentena_parcial_texto.py` y
+        # `tests/db/test_desempate_dinero_retirado_texto.py`.
         for vista in VISTAS:
             if vista == "v_cobertura":
                 marca = re.compile(
@@ -274,7 +275,12 @@ class TestLasSentencias:
                     if p.name > MIGRACION.name and marca.search(sin_comentarios(_crudo(p)))
                 ]
                 assert cuerpo_de_vista(_crudo(MIGRACION), vista), vista
-                assert posteriores == ["0030_cuarentena_parcial.sql"], vista
+                # lista a propósito: cada migración que redefine la vista la
+                # añade aquí y trae su propia prueba fila a fila (diseño S9f, 7b)
+                assert posteriores == [
+                    "0030_cuarentena_parcial.sql",
+                    "0031_desempate_dinero_retirado.sql",
+                ], vista
                 assert ultima_que_define_vista(vista).name == posteriores[-1], vista
             else:
                 assert ultima_que_define_vista(vista) == MIGRACION, vista

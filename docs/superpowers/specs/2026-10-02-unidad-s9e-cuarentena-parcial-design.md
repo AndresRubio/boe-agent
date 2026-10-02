@@ -1,6 +1,6 @@
 # Unit S9e — "A partly written announcement" Design, 2026-10-02
 
-> **Status: built and merged locally (`039d128`, 2026-10-02, not pushed); `0030` applied on 5433 (`PROGRESS.md` §42).** Asked for by the owner, 2026-10-02 ("go ahead with 1 and 2"), after the
+> **Status: built and merged (`039d128`, 2026-10-02; pushed by the owner the same day); `0030` applied on 5433 (`PROGRESS.md` §42).** Asked for by the owner, 2026-10-02 ("go ahead with 1 and 2"), after the
 > controller listed the known limit of `PROGRESS.md` §40: *`v_cobertura`'s `cuarentena`
 > denominator counts twice an announcement that is partly written and partly quarantined
 > (S9b), and the day and range guards treat it as fully quarantined.*

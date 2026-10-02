@@ -121,9 +121,23 @@ class TestLaSentencia:
         assert nueva and vieja
         assert _normalizado(nueva.group(1)) == _normalizado(vieja.group(1))
 
-    def test_0029_es_la_anterior_y_0030_la_ultima_que_define_v_cobertura(self):
+    def test_0029_es_la_anterior_y_0030_define_v_cobertura(self):
+        # `0030` fue la última que define `v_cobertura` hasta `0031` (S9f,
+        # 2026-10-02), que la re-crea con dos filas cambiadas. Lo que se ata
+        # aquí es que `0029` es su anterior, que `0030` la define y que la
+        # única posterior es `0031`; el resto, fila a fila, lo ata
+        # `tests/db/test_desempate_dinero_retirado_texto.py`.
         assert _anterior_que_define("v_cobertura").name == "0029_varios_adjudicatarios.sql"
-        assert ultima_que_define_vista("v_cobertura") == MIGRACION
+        marca = re.compile(r"CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+v_cobertura\b", re.IGNORECASE)
+        posteriores = [
+            p.name for p in sorted((RAIZ / "migraciones").glob("*.sql"))
+            if p.name > MIGRACION.name and marca.search(sin_comentarios(_crudo(p)))
+        ]
+        assert cuerpo_de_vista(_crudo(MIGRACION), "v_cobertura")
+        # lista a propósito: cada migración que redefine la vista la añade aquí
+        # y trae su propia prueba fila a fila (diseño S9f, 7b)
+        assert posteriores == ["0031_desempate_dinero_retirado.sql"]
+        assert ultima_que_define_vista("v_cobertura").name == posteriores[-1]
 
 
 class TestVCobertura:
