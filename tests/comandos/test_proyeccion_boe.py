@@ -2283,7 +2283,6 @@ def _proyectado_el_acuerdo(conn) -> proyeccion_boe.Resultado:
     return proyeccion_boe.proyectar_ventana(conn, VENTANA)
 
 
-@pytest.mark.db
 class TestElDetectorDeEscrituras:
     """`_ConexionQueAnota.escrituras()` (S9f): sin base, sobre sentencias
     escritas a mano.
@@ -2328,6 +2327,7 @@ class TestElDetectorDeEscrituras:
         assert self._escrituras(sentencia) == []
 
 
+@pytest.mark.db
 class TestUnAcuerdoMarcoEntraEntero:
     def test_los_35_adjudicatarios_quedan_vigentes(self, conn):
         r = _proyectado_el_acuerdo(conn)
