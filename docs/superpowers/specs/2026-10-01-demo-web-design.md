@@ -213,7 +213,14 @@ deployment would hold, so the local run rehearses it.
   `CREATE TEMP TABLE`; `SELECT` on `l0_paginas`, `l0_documentos.contenido`, `conteos_dia`,
   `observaciones_boe`, `cola_de_trabajo`, `migracion`; `pg_read_file`;
   `set_config('statement_timeout','0',false)`; `pg_terminate_backend` on a page
-  connection; `SELECT pg_sleep(11)` is cancelled.
+  connection, and `pg_terminate_backend` / `pg_cancel_backend` on another chat connection
+  (a role may signal its own role's backends by default); `SELECT pg_sleep(11)` is
+  cancelled; a fetch over `temp_file_limit` is an error the app reports, never a
+  connection left in a failed transaction.
+- *Nothing else*: PUBLIC executes no function of `public` and has neither `CONNECT` nor
+  `TEMPORARY` on the database; no relation outside its role's allowlist carries a table or a
+  column grant. `roles_demo.sh` also revokes `CONNECT, TEMPORARY` on the cluster's
+  `postgres` and `template1` (the copy's cluster only; the tests' cluster is shared).
 - The copy holds 91,236 current `concesion` and 1,648 current `contrato` (re-measured on the
   dump day, not copied from here).
 - The **mutation rule** of §10 applies to the refusals that depend on a line of the file
@@ -307,7 +314,10 @@ Each question runs under **one budget of 120 s** (`flujo.py`): each model call g
    clear message; **the role is the guard** (§3) — a data-modifying CTE passes the pre-check
    and the role refuses it. Behind it, every statement built from the model's text runs as a
    **prepared statement**, which Postgres refuses to fill with two commands: the named cursor
-   of step 5 is one, and `EXPLAIN` (step 7) runs with `prepare=True`. A plain psycopg cursor
+   of step 5 is one, and `EXPLAIN` (step 7) runs with `prepare=True`. **Every future path that
+   runs the model's text must keep this**: the role's timeout and read-only default are
+   defaults a plain-cursor `SET` or `BEGIN READ WRITE` could lift (measured, 2026-10-03), and
+   only the missing grants would then stand. A plain psycopg cursor
    without parameters would run both commands (measured, psycopg 3.3.5, 2026-10-02).
 5. **Execution** on a fresh connection as `boe_demo_chat`, autocommit off, in a `READ ONLY`
    transaction, through a **server-side (named) cursor**, `fetchmany(201)`: at most 201 rows
