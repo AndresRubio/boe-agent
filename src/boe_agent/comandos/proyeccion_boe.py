@@ -255,12 +255,12 @@ class Resultado(NamedTuple):
     el que sale `sin_cambios`, así que una segunda pasada sobre la misma ventana
     mantiene el anuncio como parcial. Por qué: lo que importa es que el anuncio
     tenga contrato vigente, no que esta pasada lo haya tocado. Se cuenta por
-    anuncio desde esos lotes, nunca
-    porque la lista de rechazados no esté vacía: un anuncio con todos sus lotes
-    rechazados está en cuarentena y no es parcial, y una cuarentena del parser o
-    de clave repetida nunca lo es. Por qué se publica: la guarda de día no los
-    cuenta como día entero y sin esta cifra el parte no distinguiría un día
-    perdido de un día con un lote suelto perdido.
+    anuncio desde esos lotes, nunca porque la lista de rechazados no esté
+    vacía: un anuncio con todos sus lotes rechazados está en cuarentena y no es
+    parcial, y una cuarentena del parser o de clave repetida nunca lo es. Por
+    qué se publica: la guarda de día no los cuenta como día entero y sin esta
+    cifra el parte no distinguiría un día perdido de un día con un lote suelto
+    perdido.
 
     Por qué se publican los tres: `resueltas` es lo que prueba que reprocesar
     funciona, y sin él el parte seguiría nombrando lo ya arreglado. "Se ha roto
@@ -355,8 +355,9 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
     nombra cada lote y su restricción, cuenta en `cuarentenados` y no se da por
     resuelto en esta pasada. Si además tiene algún lote escrito o ya vigente
     sin cambios en esta pasada, cuenta también en `parciales` (S9e). Por qué no
-    lanzar: lanzar dejaba sin proyectar el resto de la ventana y, en el rango, la anotaba como fallo sin ninguna fila
-    de cuarentena que dijera cuál era el anuncio.
+    lanzar: lanzar dejaba sin proyectar el resto de la ventana y, en el rango,
+    la anotaba como fallo sin ninguna fila de cuarentena que dijera cuál era el
+    anuncio.
 
     **El grano es anuncio, lote y adjudicatario** (S9c, diseño §2.1), y de ahí
     dos pasos más por anuncio:
