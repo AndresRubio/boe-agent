@@ -55,8 +55,9 @@ A new companion row, `contratos / cuarentena con contrato vigente`:
 
 - numerator: announcements with an open quarantine row **and** a current contract;
 - denominator: announcements with an open quarantine row (the `cuarentena` numerator);
-- population: *"anuncios en cuarentena abierta (con algún contrato vigente: lotes escritos
-  en esta u otra pasada, o versiones anteriores que siguen vigentes)"*.
+- population: *"anuncios en cuarentena abierta (con algun contrato vigente: lotes escritos
+  en esta u otra pasada, o versiones anteriores que siguen vigentes)"* — unaccented, like
+  every other population of `v_cobertura`.
 
 It is not "partly written": the view cannot tell a lot written in the quarantining pass from
 an older version still current (review finding 1). It is the only lasting signal of either,
@@ -75,8 +76,9 @@ published on one day: 0 ids in two windows on 5433.
 ### 2.2 The run (`proyeccion_boe`)
 
 `Resultado` gains `parciales`: the announcements quarantined in this pass **through the
-rejected-lot path** after `guardar_contrato` wrote **at least one** of their lots in this
-same pass. It is counted per announcement from the lots written, never just because
+rejected-lot path** when **at least one** of their lots came back from `guardar_contrato`
+in this same pass, written or already current and unchanged (`sin cambios`), so a second
+pass over the same window keeps it partial (final review I-1). It is counted per announcement from the lots written, never just because
 `rechazados` is non-empty: an announcement whose every lot was rejected is quarantined and
 not partial; a parser or repeated-key quarantine is never partial. It is a **subset of
 `cuarentenados`**, like `reabiertas`, and is printed inside the same parenthesis:
@@ -109,12 +111,12 @@ named quarantine lines and `v_cobertura` are.
 
 ## 3. Tests
 
-- **View** (DB container), on a fixture state:
-  - one fully quarantined announcement;
-  - one partly written announcement (one lot current, one quarantine row);
-  - one clean announcement;
-  - then `cuarentena = 2 / 3` (today's view gives `2 / 4`) and
-    `cuarentena con lotes escritos = 1 / 2`.
+- **View** (DB container), on six announcements: A fully quarantined, B partly written, C
+  clean, D a current contract from an earlier pass plus an open parser quarantine, E a
+  resolved quarantine without a contract, F a current contract plus a resolved quarantine.
+  - `cuarentena = 3 / 5` (open A, B, D; attempted A, B, C, D, F); `0029`'s formula gives
+    `3 / 7`, counting B and D twice.
+  - `cuarentena con contrato vigente = 2 / 3` (B and D).
   - A resolved quarantine row counts in neither row.
   - Resolved rows: one on an announcement **without** a current contract (so dropping
     `resuelta_en IS NULL` from the union's quarantine branch goes red) and one on an
@@ -137,7 +139,7 @@ named quarantine lines and `v_cobertura` are.
     `parciales` is) and its message names `P`;
   - the per-window line and the one-window stderr line carry `P`.
 - **Mutations**, each must go red:
-  - the denominator back to the sum (`2 / 4`);
+  - the denominator back to the sum (`3 / 7`);
   - `resuelta_en IS NULL` dropped from the union's quarantine branch;
   - `parciales += 1` whenever `rechazados` is non-empty (all-rejected case);
   - `parciales` counted on parser quarantines;

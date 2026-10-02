@@ -19,9 +19,9 @@
   - The added row is `('contratos', 'cuarentena con contrato vigente', NULL, …)`, placed right after it.
     - Its numerator is the open-quarantine announcements that also have a current contract.
     - Its denominator is the open-quarantine announcements.
-    - Its population is literally `'anuncios en cuarentena abierta (con algún contrato vigente: lotes escritos en esta u otra pasada, o versiones anteriores que siguen vigentes)'`.
+    - Its population is literally `'anuncios en cuarentena abierta (con algun contrato vigente: lotes escritos en esta u otra pasada, o versiones anteriores que siguen vigentes)'`.
 - **`parciales`:**
-  - **Meaning:** an announcement quarantined through the rejected-lot path (`if rechazados:`) after at least one of its lots was written by `guardar_contrato` in the same pass. It is a subset of `cuarentenados`.
+  - **Meaning:** an announcement quarantined through the rejected-lot path (`if rechazados:`) after at least one of its lots came back from `guardar_contrato` in the same pass, written or already current and unchanged (`sin cambios`). It is a subset of `cuarentenados`.
   - **Day guard:** it fires on `cuarentenados - parciales == formalizaciones`.
   - **Range guard:** it keeps comparing the full `cuarentenados`.
   - **Printed text:** the parenthesis in `_informar` becomes `({reabiertas} de ellas ya se habían dado por resueltas, {parciales} con lotes escritos)`.
