@@ -113,14 +113,15 @@ tables, functions and extensions are unchanged.)*
 
 ```
 src/boe_agent/
-  web/              the app: FastAPI routes, Jinja2 templates — nothing imports it
+  web/              the app: FastAPI routes, Jinja2 templates — only comandos/web.py imports it
     app.py          routes and the page assembly
     enlaces.py      NIF tokens → links (§4.2)
     plantillas/     *.html (Spanish)
-    estatico/       one stylesheet
+    plantillas/demo.css  the one stylesheet, inlined by base.html (no static route)
   pregunta/         text-to-SQL, no FastAPI in it
     esquema.py      the allowlist, the schema text the model reads, the GRANT block
     traductor.py    Traductor (protocol) + Ollama implementation over httpx
+    instrucciones.py  the rules, the few-shot loader, the prompt, its huella (hash)
     guarda.py       the cheap pre-check of the SQL text
     libros.py       which ledgers an answer read (§5.1 step 7)
     ejecucion.py    runs the SQL as the chat role, capped at 201 rows on the server
@@ -128,13 +129,14 @@ src/boe_agent/
     evaluacion.py   result-set comparison for §6
   datos/preguntas_demo.csv    the evaluation questions with reference SQL (package data)
   datos/ejemplos_prompt.csv   the few-shot examples, disjoint from the above (package data)
-  comandos/web.py              20th entry point: `python -m boe_agent.comandos.web` (uvicorn)
+  comandos/web.py              20th entry point: `python -m boe_agent.comandos.web [--host H]`
   comandos/evaluar_preguntas.py  21st: scores a model on the demo questions
-despliegue/                 roles, restore script, Dockerfile, docker-compose.demo.yml
+despliegue/                 roles_demo.{sql,sh}, initdb/ (restore, roles), Dockerfile, docker-compose.demo.yml
 ```
 
 - `web/` sits at the same height as `comandos/`: it may import `db/`, `dominio/`, `pregunta/`
-  and the pure line-builders and readers of `comandos/` (§4.3); nothing imports `web/`.
+  and the pure line-builders and readers of `comandos/` (§4.3); only its entry point,
+  `comandos/web.py`, imports `web/`.
   `pregunta/` sits beside `db/` and imports only `db/` and `dominio/`. **AGENTS.md's
   layering paragraph is amended** to say so: `web/` is the first importer of `comandos/`.
 - **HTTP outside `red/`**: `pregunta/traductor.py` talks to a local Ollama with plain
@@ -165,8 +167,9 @@ deployment would hold, so the local run rehearses it.
 1. `pg_dump -Fc --exclude-table=chunk` of 5433 — read-only on 5433 (DW-14). `vector` is
    still dumped as `CREATE EXTENSION`, so the copy uses the same `pgvector/pgvector:pg16`
    image and the restore cannot fail on it. The dump is not committed (`.gitignore`).
-2. Restored into `boe-demo-db` (port **5434**, bound to `127.0.0.1`, its own volume) by
-   `despliegue/restaurar_demo.sh`.
+2. Restored into the demo's own `db` container (port **5434**, bound to `127.0.0.1`, its own
+   volume) by `despliegue/initdb/10-restaurar.sh`, on the first start of an empty volume;
+   `initdb/20-roles.sh` then runs step 3.
 3. `despliegue/roles_demo.sh` runs `psql -v` over `despliegue/roles_demo.sql` (the
    passwords come from the environment, which a plain `.sql` cannot read). It is
    idempotent (`CREATE ROLE` inside `DO` blocks, `GRANT`/`REVOKE` repeatable), and it is
@@ -225,7 +228,7 @@ bare rate**, and every metric is followed by its companions.
 
 | URL | Shows | Reads |
 |---|---|---|
-| `/` | what is loaded: periods swept per ledger, row counts, links to everything | `v_ventanas_barridas`, `v_cobertura` |
+| `/` | what is loaded: `v_cobertura`'s period rows (the figures `ficha` prints as its period), links to everything | `comandos.cobertura`'s reader and line-builder |
 | `/buscar?q=` | the five corpora, each hit linking to its page | `comandos.buscar`'s reader and line-builder |
 | `/ficha/{nif}` and `/ficha?q=` | one recipient: grants and contracts in two blocks, never summed, coverage at the end; candidates when the text is ambiguous | `db/ficha.resolver`, `db/ficha.leer_ficha`, `comandos.ficha`'s line-builder |
 | `/metricas` | every `v_metrica_*` block, its caveat, its companions; the award-route bracket with its measured error | `comandos.metricas`' reader and line-builder |
@@ -375,7 +378,9 @@ class Traductor(Protocol):
 **fails to start if Ollama's `prompt_eval_count` is ≥ `num_ctx`** — Ollama truncates an
 over-long prompt silently, from the start, which is the schema. A Bedrock or Anthropic
 implementation is a second class and a value of an environment variable; nothing else
-changes. **Neither is built now** (DW-7).
+changes. **Neither is built now** (DW-7). *Known limit of the context check:* if the model is
+already loaded with the same prompt, Ollama's prefix cache may count only the part that
+changed; the first start after loading the model is the one that measures.
 
 **Done when:** with a fake `Traductor`, tests cover a correct answer, `sql: null`, a refused
 statement, a Postgres error followed by a good retry, invalid JSON followed by a good retry,
@@ -407,10 +412,11 @@ reference needs more than the model is allowed.
 compares the **result sets**, with the evaluator's own uncapped read of both SQLs:
 - a candidate is right when, for some assignment of the reference's columns to distinct
   candidate columns, the rows match as multisets; extra candidate columns are allowed;
-- numbers compare after quantising `numeric` to 2 decimals, unless the question's
-  `tolerancia` field says otherwise; dates compare as dates; text exactly;
-- order is compared only where the question's `orden` field is *sí*; a top-N question with
-  ties at the cut lists the acceptable tie rows in `empates`;
+- numbers compare after quantising to the question's `decimales` (default 2); dates compare
+  as dates (a midnight timestamp is its date); text exactly;
+- order is compared only where the question's `orden` field is *sí*. No top-N question may
+  have a tie at its cut: that is checked on the copy when the questions are drafted, so the
+  comparator needs no tie rule;
 - `sql: null` is right only for an unanswerable question.
 
 It prints `aciertos_primer_intento/total` and `aciertos_con_reintento/total` per slice, the
