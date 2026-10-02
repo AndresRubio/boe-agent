@@ -2231,7 +2231,10 @@ class _ConexionQueAnota:
         ... RETURNING 1) SELECT ...` son escrituras de verdad que llegan a
         Postgres, y mirar la primera palabra las dejaba pasar como lecturas;
         "una reejecución limpia no escribe" se cumplía en falso. Mismo
-        escáner que `tests/db/test_entidades.py::_borra`."""
+        escáner que `tests/db/test_entidades.py::_borra`. Yerra hacia contar de
+        más: un `SELECT ... FOR UPDATE` cuenta como escritura y un `--` dentro de
+        un literal corta la línea; ningún camino de estas pruebas manda ninguno
+        de los dos, y un falso positivo haría fallar la prueba, no pasarla."""
         return [s for s in self.sentencias if _VERBO_DE_ESCRITURA.search(_sin_comentarios(s))]
 
 

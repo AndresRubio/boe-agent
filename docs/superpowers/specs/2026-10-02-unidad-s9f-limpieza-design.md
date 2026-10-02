@@ -37,6 +37,11 @@ No DELETE, no other row, no other view.
 
 **Why `version_id`:** it is each table's identity, so among versions with the same
 `valid_from` it is the one inserted last, which is what "the last version" means.
+`db/rutas.py` already orders versions by `valid_from DESC, version_id DESC`, so the repo
+keeps one rule. The writers stamp `now()`, so a tie only happens inside one transaction,
+where the zero-length version is the one closed and the later insert is the successor; the
+tests also build the other insertion order (the long version first), which the writers
+cannot produce, to show the pick follows insertion and not the amount (final review M4).
 
 ## 3. Tests
 

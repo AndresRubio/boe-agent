@@ -37,8 +37,8 @@ from boe_agent.db.migraciones import EsquemaIncompleto, exigir_tablas
 #: ejecuta con `leer(..., parametros=(list(firmas),))`. Existe porque
 #: `exigir_tablas` sólo mira relaciones (`to_regclass`): una base con todas
 #: las tablas y sin las funciones de `0018` fallaría con `UndefinedFunction`
-#: a mitad del `SELECT` en vez de decir qué falta. Una sola definición para
-#: `comandos/buscar.py` y `db/ficha.py`.
+#: a mitad del `SELECT` en vez de decir qué falta. Una sola definición, la
+#: que usa `exigir_funciones` (y con ella `buscar`, `ficha` y `metricas`).
 CONSULTA_FUNCIONES_AUSENTES = (
     "SELECT f FROM unnest(%s::text[]) WITH ORDINALITY AS u(f, orden)"
     " WHERE to_regprocedure(f) IS NULL ORDER BY orden"
@@ -46,8 +46,7 @@ CONSULTA_FUNCIONES_AUSENTES = (
 
 #: De qué migración sale cada función de búsqueda, para que el mensaje de
 #: un esquema a medias diga qué falta aplicar y no sólo qué falta. Una sola
-#: definición para `comandos/buscar.py` y `db/ficha.py`, como la consulta
-#: de arriba.
+#: definición, como la consulta de arriba.
 MIGRACION_DE_FUNCION = {
     "buscar_entidades(text)": "0018",
     "buscar_convocantes(text)": "0018",

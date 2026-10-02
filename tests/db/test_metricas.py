@@ -493,10 +493,10 @@ class TestMezclaDeProcedimientos:
         # Los lotes son menos que los contratos: los de 2696, 1075 lote 1 y
         # 385 comparten techo.
         assert sum(f[4] for f in servidas) < 70
-        # Y la cifra exacta, derivada de las filas guardadas: cada lote guardado
-        # cae en una sola fila de la vista, ni uno perdido ni uno repetido. La
-        # desigualdad de arriba sólo diría "menos de 70"; ésta falla con uno de
-        # más o de menos.
+        # Y la cifra exacta, derivada de las filas guardadas. El bucle de arriba
+        # ya casa los lotes de cada fila, así que esto no detecta nada nuevo: es
+        # la suma escrita como lo que es, para que la desigualdad no parezca la
+        # única comprobación.
         assert sum(f[4] for f in servidas) == len(_lotes_guardados(conn))
 
 
