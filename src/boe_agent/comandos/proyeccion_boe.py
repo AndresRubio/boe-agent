@@ -130,7 +130,7 @@ class ParadaDelRango(ErrorIngesta):
         super().__init__(mensaje)
         self.formalizaciones = formalizaciones
         self.cuarentenados = cuarentenados
-        #: Cuántos de `cuarentenados` tenían lotes escritos en esa misma pasada
+        #: Cuántos de `cuarentenados` tenían algún lote escrito o ya vigente en esa pasada
         #: (S9e): un subconjunto suyo, guardado para que quien capture la parada
         #: no tenga que volver a leerlo del texto.
         self.parciales = parciales
@@ -250,8 +250,12 @@ class Resultado(NamedTuple):
 
     `parciales` es otro subconjunto de `cuarentenados` (S9e): de los anuncios
     que hoy van a cuarentena **por el camino del lote que la base rechaza**,
-    cuántos tenían escrito en esta misma pasada **al menos uno** de sus lotes.
-    Se cuenta por anuncio desde los lotes que `guardar_contrato` escribió, nunca
+    cuántos tenían **algún lote escrito o ya vigente sin cambios** en esta
+    pasada: cuenta cada lote que `guardar_contrato` devuelve sin lanzar, también
+    el que sale `sin_cambios`, así que una segunda pasada sobre la misma ventana
+    mantiene el anuncio como parcial. Por qué: lo que importa es que el anuncio
+    tenga contrato vigente, no que esta pasada lo haya tocado. Se cuenta por
+    anuncio desde esos lotes, nunca
     porque la lista de rechazados no esté vacía: un anuncio con todos sus lotes
     rechazados está en cuarentena y no es parcial, y una cuarentena del parser o
     de clave repetida nunca lo es. Por qué se publica: la guarda de día no los
@@ -349,9 +353,9 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
     ventana**: se escriben los demás lotes del anuncio, el anuncio va **una**
     vez a cuarentena con `invariante = 'contrato_incoherente'` y el `detalle`
     nombra cada lote y su restricción, cuenta en `cuarentenados` y no se da por
-    resuelto en esta pasada. Si esta pasada escribió además al menos un lote de
-    ese anuncio, cuenta también en `parciales` (S9e). Por qué no lanzar: lanzar dejaba sin proyectar el
-    resto de la ventana y, en el rango, la anotaba como fallo sin ninguna fila
+    resuelto en esta pasada. Si además tiene algún lote escrito o ya vigente
+    sin cambios en esta pasada, cuenta también en `parciales` (S9e). Por qué no
+    lanzar: lanzar dejaba sin proyectar el resto de la ventana y, en el rango, la anotaba como fallo sin ninguna fila
     de cuarentena que dijera cuál era el anuncio.
 
     **El grano es anuncio, lote y adjudicatario** (S9c, diseño §2.1), y de ahí

@@ -2709,6 +2709,30 @@ class TestLosAnunciosParcialesSeCuentan:
 
         assert (r.cuarentenados, r.parciales, r.contratos) == (1, 0, 0)
 
+    def test_una_segunda_pasada_mantiene_el_anuncio_como_parcial(self, conn, monkeypatch):
+        """Los lotes que salen `sin_cambios` cuentan como escritos: el anuncio
+        sigue teniendo contrato vigente, y contarlo como cuarentena entera haría
+        que volver a correr un día con contratos vigentes parase la corrida.
+
+        Cifras de la segunda pasada, de la fixtura: tres anuncios (1 lote, 3
+        lotes, 1 lote). El lote 2 del segundo se rechaza en las dos pasadas, así
+        que nunca se escribe. Segunda pasada: los lotes 1 y 3 del segundo salen
+        `sin_cambios` (2) y los otros dos anuncios también (2), luego
+        `sin_cambios == 4`. El anuncio rechazado va a cuarentena una vez
+        (`cuarentenados == 1`) con dos lotes sin cambios (`parciales == 1`), y
+        su fila pendiente ya existía abierta, así que no es una reapertura
+        (`reabiertas == 0`)."""
+        _tres_anuncios_con_uno_de_tres_lotes(conn)
+        _rechazar_el_lote(monkeypatch, ANUNCIO_DE_TRES_LOTES, "2")
+
+        primera = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+        segunda = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        assert (primera.cuarentenados, primera.parciales) == (1, 1)
+        assert (
+            segunda.cuarentenados, segunda.parciales, segunda.reabiertas, segunda.sin_cambios,
+        ) == (1, 1, 0, 4)
+
     def test_un_dia_limpio_no_tiene_parciales(self, conn):
         _tres_anuncios_con_uno_de_tres_lotes(conn)
         r = proyeccion_boe.proyectar_ventana(conn, VENTANA)
@@ -2747,9 +2771,10 @@ class TestLaGuardaDeDiaNoCuentaLosParciales:
         rechazado en un día de un anuncio pararía el año entero."""
         _dia(formalizaciones=1, cuarentenados=1, parciales=1)
 
-    def test_un_parcial_no_tapa_al_resto_del_dia_si_el_resto_si_se_fue_entero(self):
-        """`cuarentenados - parciales == formalizaciones` sólo con parciales 0:
-        con una parcial de tres anuncios, la resta (2) queda bajo 3."""
+    def test_una_parcial_basta_para_que_el_dia_no_sea_entero(self):
+        """Cualquier `parciales > 0` significa que el día no es entero: la
+        resta `cuarentenados - parciales` (2) queda bajo las 3 formalizaciones
+        y la guarda no salta."""
         _dia(formalizaciones=3, cuarentenados=3, parciales=1)
 
 
