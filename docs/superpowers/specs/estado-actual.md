@@ -54,7 +54,7 @@ P5 (the award-route classifier) waits on P4's labels: the file ships with 0 of 2
 
 > *2026-10-01, later: S9d (`PROGRESS.md` §41). A lot-less announcement whose winners name the same contract now files them in one lot (`anuncios_l1/6`): only `BOE-B-2025-385`, whose €2,017,174.00 counted twice. Re-projected on 5433 and the one row its old reading left deleted: €2,029,756,308.06 once per lot, 1,541 lots, 21 shared. `ficha` and `metricas` exit 2 naming `0029` on a base without it. Merged locally; pushed by the owner 2026-10-02.*
 
-> *2026-10-02: S9e (`PROGRESS.md` §42). `0030` makes the contracts quarantine share in `v_cobertura` count each announcement once and adds `cuarentena con contrato vigente`; `proyeccion_boe` reports `parciales`, the day guard ignores them and the range guard keeps counting them. Applied on 5433, where no contract quarantine row exists: `0/1238`, companion `0/0`. Merged locally, not pushed.*
+> *2026-10-02: S9e (`PROGRESS.md` §42). `0030` makes the contracts quarantine share in `v_cobertura` count each announcement once and adds `cuarentena con contrato vigente`; `proyeccion_boe` reports `parciales`, the day guard ignores them and the range guard keeps counting them. Applied on 5433, where no contract quarantine row exists: `0/1238`, companion `0/0`. Merged locally; pushed by the owner 2026-10-02.*
 
 > *The unit-8 row read "`anuncio`/`lote`" from 2026-09-17 to 2026-09-22. **Neither table
 > has ever existed**: unit 8 built `contrato` and `contrato_cuarentena`, decision 16 having
