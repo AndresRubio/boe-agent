@@ -100,6 +100,10 @@ class ParadaDelRango(ErrorIngesta):
     en el texto, lo que hace falta para reanudar: `proyectadas`, `con_fallo` y
     `sin_intentar`, las tres listas exactas.
 
+    Llevan también `parciales` (S9e): cuántas de las cuarentenas que midieron
+    tenían lotes escritos. La de día **no** las cuenta como día entero y la de
+    rango **sí** las cuenta como pérdida; las dos dejan constancia de la cifra.
+
     Por qué una clase base y no dos excepciones sueltas: `_main` tiene que
     tratarlas igual en todo menos en la frase -- las dos rotulan el parte, las
     dos salen con código distinto de cero y las dos tienen que distinguir los
@@ -118,6 +122,7 @@ class ParadaDelRango(ErrorIngesta):
         *,
         formalizaciones: int,
         cuarentenados: int,
+        parciales: int = 0,
         proyectadas: tuple[str, ...],
         sin_intentar: tuple[str, ...],
         con_fallo: tuple[str, ...],
@@ -125,6 +130,10 @@ class ParadaDelRango(ErrorIngesta):
         super().__init__(mensaje)
         self.formalizaciones = formalizaciones
         self.cuarentenados = cuarentenados
+        #: Cuántos de `cuarentenados` tenían lotes escritos en esa misma pasada
+        #: (S9e): un subconjunto suyo, guardado para que quien capture la parada
+        #: no tenga que volver a leerlo del texto.
+        self.parciales = parciales
         self.proyectadas = proyectadas
         self.sin_intentar = sin_intentar
         self.con_fallo = con_fallo
@@ -146,6 +155,14 @@ class ParadaDelRango(ErrorIngesta):
 class DiaEnteroEnCuarentena(ParadaDelRango):
     """Un día se fue **entero** a cuarentena: todas sus formalizaciones, sin
     que ninguna llegara a `contrato`. **La corrida se para.**
+
+    **Sólo cuentan las cuarentenas enteras** (S9e): un anuncio con algún lote
+    escrito y otro rechazado (`Resultado.parciales`) está en cuarentena, pero
+    una parte de él sí llegó a `contrato`, así que no es "ninguna llegó". La
+    guarda salta cuando `cuarentenados - parciales == formalizaciones`. Por qué
+    no contarlas: un lote suelto rechazado en un día de un solo anuncio pararía
+    una corrida de año entero, y esa pérdida ya la mide la cuota de rango, que
+    sí cuenta todas las cuarentenas.
 
     **No lleva suelo de denominador ninguno.** `sin_adjudicacion` no entra: un
     día que sólo publicó licitaciones tiene cero formalizaciones y aquí no se
@@ -231,7 +248,17 @@ class Resultado(NamedTuple):
     destino aparte: de los anuncios que hoy van a cuarentena, cuántos ya se
     habían dado por resueltos alguna vez.
 
-    Por qué se publican los dos: `resueltas` es lo que prueba que reprocesar
+    `parciales` es otro subconjunto de `cuarentenados` (S9e): de los anuncios
+    que hoy van a cuarentena **por el camino del lote que la base rechaza**,
+    cuántos tenían escrito en esta misma pasada **al menos uno** de sus lotes.
+    Se cuenta por anuncio desde los lotes que `guardar_contrato` escribió, nunca
+    porque la lista de rechazados no esté vacía: un anuncio con todos sus lotes
+    rechazados está en cuarentena y no es parcial, y una cuarentena del parser o
+    de clave repetida nunca lo es. Por qué se publica: la guarda de día no los
+    cuenta como día entero y sin esta cifra el parte no distinguiría un día
+    perdido de un día con un lote suelto perdido.
+
+    Por qué se publican los tres: `resueltas` es lo que prueba que reprocesar
     funciona, y sin él el parte seguiría nombrando lo ya arreglado. "Se ha roto
     algo nuevo" y "se ha vuelto a romper lo que dábamos por arreglado" son dos
     frases distintas, y sólo una dice que una corrección no aguantó.
@@ -260,6 +287,7 @@ class Resultado(NamedTuple):
     cuarentenados: int
     resueltas: int = 0
     reabiertas: int = 0
+    parciales: int = 0
     reparseados: int = 0
     retirados: int = 0
     sustituidos: int = 0
@@ -321,7 +349,8 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
     ventana**: se escriben los demás lotes del anuncio, el anuncio va **una**
     vez a cuarentena con `invariante = 'contrato_incoherente'` y el `detalle`
     nombra cada lote y su restricción, cuenta en `cuarentenados` y no se da por
-    resuelto en esta pasada. Por qué no lanzar: lanzar dejaba sin proyectar el
+    resuelto en esta pasada. Si esta pasada escribió además al menos un lote de
+    ese anuncio, cuenta también en `parciales` (S9e). Por qué no lanzar: lanzar dejaba sin proyectar el
     resto de la ventana y, en el rango, la anotaba como fallo sin ninguna fila
     de cuarentena que dijera cuál era el anuncio.
 
@@ -353,7 +382,7 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
     }
 
     formalizaciones = sin_adjudicacion = escritos = sin_cambios = cuarentenados = 0
-    resueltas = reabiertas = reparseados = retirados = sustituidos = 0
+    resueltas = reabiertas = parciales = reparseados = retirados = sustituidos = 0
     for documento_id, contenido, source_url, fetched_at in filas:
         try:
             salida = anuncios.parsear(contenido, documento_id)
@@ -400,6 +429,10 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
 
         rechazados: list[db_contratos.ContratoIncoherente] = []
         lotes_con_clave_nueva: set[str | None] = set()
+        # Los lotes de **este** anuncio que `guardar_contrato` escribió (o dio por
+        # ya escritos): `escritos` es de la ventana entera y no sirve para saber
+        # si el anuncio es parcial.
+        lotes_escritos_del_anuncio = 0
         for contrato in salida:
             try:
                 estado = db_contratos.guardar_contrato(
@@ -411,6 +444,7 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
                 rechazados.append(exc)
                 continue
             escritos += 1
+            lotes_escritos_del_anuncio += 1
             if estado == db_contratos.CONTRATO_SIN_CAMBIOS:
                 sin_cambios += 1
             elif estado == db_contratos.CONTRATO_REPARSEADO:
@@ -445,6 +479,10 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
             )
             cuarentenados += 1
             reabiertas += _contar_reabierta(desenlace)
+            # Parcial sólo si algún lote llegó a escribirse: con todos
+            # rechazados el anuncio es una cuarentena entera.
+            if lotes_escritos_del_anuncio:
+                parciales += 1
             # Sin el paso de abajo a propósito: escribir los lotes buenos no es
             # haber arreglado el anuncio, y la fila pendiente que tuviera sigue
             # diciendo algo cierto.
@@ -461,8 +499,8 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
 
     return Resultado(
         ventana, len(filas), formalizaciones, sin_adjudicacion,
-        escritos, sin_cambios, cuarentenados, resueltas, reabiertas, reparseados,
-        retirados, sustituidos,
+        escritos, sin_cambios, cuarentenados, resueltas, reabiertas, parciales,
+        reparseados, retirados, sustituidos,
     )
 
 
@@ -471,12 +509,20 @@ def _verificar_el_dia_no_se_fue_entero_a_cuarentena(
     ventana: str,
     formalizaciones: int,
     cuarentenados: int,
+    parciales: int = 0,
     proyectadas: tuple[str, ...] = (),
     sin_intentar: tuple[str, ...] = (),
     con_fallo: tuple[str, ...] = (),
 ) -> None:
     """Para la corrida si **todas** las formalizaciones de `ventana` acabaron en
-    cuarentena. Lanza `DiaEnteroEnCuarentena`. No toca la base.
+    cuarentena **entera**, sin que ningún lote de ninguna llegara a `contrato`.
+    Lanza `DiaEnteroEnCuarentena`. No toca la base.
+
+    `parciales` son los `cuarentenados` que tenían lotes escritos (S9e) y no
+    cuentan: salta cuando `cuarentenados - parciales == formalizaciones`. Por
+    defecto 0, así que toda llamada anterior a S9e sigue valiendo. Por qué no
+    cuentan: un día con algún lote escrito no es un día "sin contratos", y sin
+    esto un solo lote rechazado en un día de un anuncio pararía el año entero.
 
     `formalizaciones == 0` no se juzga: ese cero es el del día que sólo publicó
     licitaciones, no el del día roto.
@@ -486,7 +532,7 @@ def _verificar_el_dia_no_se_fue_entero_a_cuarentena(
     los bordes a los que no llega población, y eso se prueba sin Postgres."""
     if formalizaciones == 0:
         return
-    if cuarentenados < formalizaciones:
+    if cuarentenados - parciales < formalizaciones:
         return
     raise DiaEnteroEnCuarentena(
         f"la corrida se para en {ventana!r}: {cuarentenados} de las "
@@ -503,6 +549,7 @@ def _verificar_el_dia_no_se_fue_entero_a_cuarentena(
         f"cuesta cero peticiones",
         formalizaciones=formalizaciones,
         cuarentenados=cuarentenados,
+        parciales=parciales,
         proyectadas=proyectadas,
         sin_intentar=sin_intentar,
         con_fallo=con_fallo,
@@ -513,6 +560,7 @@ def _verificar_cuota_de_cuarentena_del_rango(
     *,
     formalizaciones: int,
     cuarentenados: int,
+    parciales: int = 0,
     proyectadas: tuple[str, ...],
     sin_intentar: tuple[str, ...] = (),
     con_fallo: tuple[str, ...] = (),
@@ -530,6 +578,13 @@ def _verificar_cuota_de_cuarentena_del_rango(
     `MINIMO_DE_FORMALIZACIONES_PARA_JUZGAR_EL_RANGO` (el denominador da para
     decir algo que la guarda de día no diga ya).
 
+    **Cuenta todas las cuarentenas, también las parciales** (S9e): `parciales`
+    no se resta del numerador, sólo se nombra en el mensaje (*"P de ellas con
+    lotes escritos"*, cuando P > 0) y se guarda en la excepción. Por qué: un
+    lote que no se guarda es una pérdida aunque el resto del anuncio sí esté, y
+    el rango es donde se ve un rechazo sistemático, que ningún día suelto
+    enseña.
+
     Por qué es pura, con todo por parámetro: el umbral, los suelos y sus bordes
     se prueban así a escalas que ninguna base de tests va a sostener."""
     if len(proyectadas) < MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO:
@@ -546,7 +601,8 @@ def _verificar_cuota_de_cuarentena_del_rango(
     raise CuotaDeCuarentenaDeRangoExcedida(
         f"{cabeza}: el rango lleva {cuarentenados} de las {formalizaciones} "
         f"{POBLACION_CUARENTENA_RANGO_BOE.format(ventanas=len(proyectadas))} "
-        f"en cuarentena ({cuarentenados / formalizaciones:.3%}), por encima de "
+        f"en cuarentena ({cuarentenados / formalizaciones:.3%})"
+        f"{_de_ellas_con_lotes_escritos(parciales)}, por encima de "
         f"la cuota de cuarentena de rango "
         f"({UMBRAL_CUARENTENA_RANGO_BOE:.1%}, que es intención declarada y no "
         f"una cifra derivada: el corpus del BOE son 29 formalizaciones con 0 "
@@ -559,10 +615,22 @@ def _verificar_cuota_de_cuarentena_del_rango(
         f"cuanto la causa esté arreglada",
         formalizaciones=formalizaciones,
         cuarentenados=cuarentenados,
+        parciales=parciales,
         proyectadas=proyectadas,
         sin_intentar=sin_intentar,
         con_fallo=con_fallo,
     )
+
+
+def _de_ellas_con_lotes_escritos(parciales: int) -> str:
+    """`", P de ellas con lotes escritos"` cuando hay alguna, y nada cuando no.
+    Una sola redacción para el mensaje de la cuota y la línea del final del
+    rango, para que no diverjan.
+
+    Por qué calla con 0: un rango sin anuncios parciales no tiene nada que
+    aclarar, y "0 de ellas con lotes escritos" sólo añadiría ruido a la frase
+    que ya existía."""
+    return f", {parciales} de ellas con lotes escritos" if parciales else ""
 
 
 def _frase_de_reanudacion(
@@ -615,6 +683,7 @@ _RESUMEN_CERO: dict = {
     "cuarentenados": 0,
     "resueltas": 0,
     "reabiertas": 0,
+    "parciales": 0,
     "reparseados": 0,
     "retirados": 0,
     "sustituidos": 0,
@@ -693,6 +762,7 @@ def proyectar(
         resumen["cuarentenados"] += resultado.cuarentenados
         resumen["resueltas"] += resultado.resueltas
         resumen["reabiertas"] += resultado.reabiertas
+        resumen["parciales"] += resultado.parciales
         resumen["reparseados"] += resultado.reparseados
         resumen["retirados"] += resultado.retirados
         resumen["sustituidos"] += resultado.sustituidos
@@ -709,6 +779,7 @@ def proyectar(
                 ventana=ventana,
                 formalizaciones=resultado.formalizaciones,
                 cuarentenados=resultado.cuarentenados,
+                parciales=resultado.parciales,
                 proyectadas=tuple(proyectadas),
                 sin_intentar=sin_intentar,
                 con_fallo=tuple(resumen["ventanas_con_fallo"]),
@@ -716,6 +787,7 @@ def proyectar(
             _verificar_cuota_de_cuarentena_del_rango(
                 formalizaciones=resumen["formalizaciones"],
                 cuarentenados=resumen["cuarentenados"],
+                parciales=resumen["parciales"],
                 proyectadas=tuple(proyectadas),
                 sin_intentar=sin_intentar,
                 con_fallo=tuple(resumen["ventanas_con_fallo"]),
@@ -767,7 +839,8 @@ def _informar(resultado: Resultado) -> None:
 
     Por qué `reabiertas` va **dentro del paréntesis de `cuarentenados`** y no
     como un quinto número suelto: es un subconjunto suyo, y ponerlos al mismo
-    nivel invitaría a sumarlos. `reparseados` va dentro del paréntesis de
+    nivel invitaría a sumarlos; `parciales` (S9e) va en el mismo paréntesis por
+    lo mismo. `reparseados` va dentro del paréntesis de
     `contratos` por la misma razón: es un subconjunto suyo, y `sustituidos`
     dentro del de `retirados`."""
     print(
@@ -778,7 +851,8 @@ def _informar(resultado: Resultado) -> None:
         f"{resultado.reparseados} reparseados), "
         f"{_retirados(resultado)}, "
         f"{resultado.cuarentenados} en cuarentena "
-        f"({resultado.reabiertas} de ellas ya se habían dado por resueltas), "
+        f"({resultado.reabiertas} de ellas ya se habían dado por resueltas, "
+        f"{resultado.parciales} con lotes escritos), "
         f"{resultado.resueltas} cuarentenas resueltas"
     )
 
@@ -822,7 +896,8 @@ def _main_una_ventana(conn, ventana: str) -> None:
         # Nombrados, no contados: un número suelto no dice cuál mirar.
         print(
             f"{r.ventana}: {r.cuarentenados} de {r.formalizaciones} "
-            f"formalizaciones en cuarentena", file=sys.stderr,
+            f"formalizaciones en cuarentena ({r.parciales} con lotes escritos)",
+            file=sys.stderr,
         )
         for documento_id, invariante, detalle in pendientes:
             print(f"  {documento_id}: {invariante} -- {detalle}", file=sys.stderr)
@@ -877,7 +952,8 @@ def _main_un_rango(conn, desde: date, hasta: date) -> None:
             f"el rango terminó con {resumen['cuarentenados']} de las "
             f"{resumen['formalizaciones']} "
             f"{POBLACION_CUARENTENA_RANGO_BOE.format(ventanas=resumen['ventanas'])} "
-            f"en cuarentena: por debajo de la cuota, así que la corrida no se "
+            f"en cuarentena{_de_ellas_con_lotes_escritos(resumen['parciales'])}: "
+            f"por debajo de la cuota, así que la corrida no se "
             f"paró, pero no es un rango limpio y cada fila está nombrada arriba"
         )
 
