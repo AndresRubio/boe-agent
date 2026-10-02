@@ -26,11 +26,13 @@ from decimal import Decimal
 import psycopg
 import pytest
 
+from boe_agent.db import contratos as db_contratos
 from boe_agent.db.convocantes import proyectar_convocantes
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import proyectar_organos
 from boe_agent.db.paginas_redactadas import CoberturaIrreconciliable, cobertura
 from boe_agent.fuentes.bdns import ENDPOINT_CONCESIONES
+from boe_agent.parseo.anuncios import Contrato, ContratoEnCuarentena
 
 pytestmark = pytest.mark.db
 
@@ -1964,4 +1966,156 @@ class TestLoRetiradoDeUnLote:
             Decimal("300.00"), Decimal("1300.00"),
             "euros adjudicados vigentes una vez por lote, mas los de la ultima version"
             " de cada lote retirado",
+        )
+
+
+# ------------------------- la cuota de cuarentena cuenta anuncios (0030, S9e)
+
+VENTANA_S9E = "2025-01-15"
+
+#: Los seis anuncios de `_sembrar_los_seis_anuncios`, con el nombre de la letra
+#: con la que el diseño los cuenta. Sintéticos a propósito.
+ANUNCIO_A = "BOE-B-2025-7101"   # cuarentena abierta, ningún contrato
+ANUNCIO_B = "BOE-B-2025-7102"   # un contrato vigente y cuarentena abierta
+ANUNCIO_C = "BOE-B-2025-7103"   # limpio: sólo contratos (dos lotes)
+ANUNCIO_D = "BOE-B-2025-7104"   # contrato de una pasada anterior y cuarentena de parser
+ANUNCIO_E = "BOE-B-2025-7105"   # cuarentena resuelta, ningún contrato
+ANUNCIO_F = "BOE-B-2025-7106"   # contrato vigente y cuarentena resuelta
+
+
+def _anclar_anuncio(conn, documento_id: str):
+    """Deja el documento en L0 (la FK de `contrato_cuarentena` lo exige) y
+    devuelve su `fetched_at`."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO l0_documentos (fuente, endpoint, ventana, documento_id,"
+            " contenido, content_hash, source_url, parser_version)"
+            " VALUES ('boe', 'anuncio', %s, %s, '<xml/>', %s, %s, %s)"
+            " RETURNING fetched_at",
+            (VENTANA_S9E, documento_id, hashlib.sha256(documento_id.encode()).hexdigest(), SOURCE_URL,
+             PARSER_VERSION),
+        )
+        (fetched_at,) = cur.fetchone()
+    conn.commit()
+    return fetched_at
+
+
+def _guardar_lote(conn, documento_id: str, lote: str | None, fetched_at) -> None:
+    desenlace = db_contratos.guardar_contrato(
+        conn,
+        Contrato(
+            documento_id=documento_id, lote=lote,
+            adjudicatario_raw="Suministros de Prueba, S.A.", nif_adjudicatario="A08435356",
+            importe_adjudicacion=Decimal("1000.00"), nif_organo="Q2826000H",
+            organo_raw="ORGANO DE PRUEBA", nuts_organo="ES300",
+            departamento_codigo="E05108", departamento_raw="MINISTERIO DE PRUEBA",
+            procedimiento_codigo="1", procedimiento_raw="Abierto",
+            tipo_contrato_codigo="1", tipo_contrato_raw="Suministros",
+            fila_hash=hashlib.sha256(f"{documento_id}/{lote}".encode()).hexdigest(),
+        ),
+        source_url=SOURCE_URL, fetched_at=fetched_at,
+    )
+    assert desenlace == db_contratos.CONTRATO_NUEVO
+
+
+def _cuarentenar_anuncio(conn, documento_id: str, invariante: str, fetched_at) -> None:
+    db_contratos.poner_en_cuarentena(
+        conn,
+        ContratoEnCuarentena(documento_id, invariante, "sintetico", None),
+        fuente="boe", endpoint="anuncio", ventana=VENTANA_S9E, fetched_at=fetched_at,
+    )
+
+
+def _sembrar_los_seis_anuncios(conn) -> None:
+    """Seis anuncios, por los caminos reales de `db/contratos.py`:
+
+    - A: cuarentena abierta, ningún contrato (todos sus lotes rechazados).
+    - B: un contrato vigente y una cuarentena `contrato_incoherente` abierta
+      (escrito en parte, S9b).
+    - C: limpio, dos lotes vigentes y nada en cuarentena.
+    - D: un contrato vigente de una pasada anterior y una cuarentena de
+      parser abierta de una posterior (versión vieja que sigue vigente).
+    - E: sólo una cuarentena, resuelta.
+    - F: un contrato vigente y una cuarentena resuelta.
+    """
+    cargado = {
+        d: _anclar_anuncio(conn, d)
+        for d in (ANUNCIO_A, ANUNCIO_B, ANUNCIO_C, ANUNCIO_D, ANUNCIO_E, ANUNCIO_F)
+    }
+    _cuarentenar_anuncio(conn, ANUNCIO_A, "sin_importe", cargado[ANUNCIO_A])
+    _guardar_lote(conn, ANUNCIO_B, "1", cargado[ANUNCIO_B])
+    _cuarentenar_anuncio(conn, ANUNCIO_B, "contrato_incoherente", cargado[ANUNCIO_B])
+    _guardar_lote(conn, ANUNCIO_C, "1", cargado[ANUNCIO_C])
+    _guardar_lote(conn, ANUNCIO_C, "2", cargado[ANUNCIO_C])
+    _guardar_lote(conn, ANUNCIO_D, None, cargado[ANUNCIO_D])
+    _cuarentenar_anuncio(conn, ANUNCIO_D, "sin_adjudicatarios", cargado[ANUNCIO_D])
+    _cuarentenar_anuncio(conn, ANUNCIO_E, "xml_ilegible", cargado[ANUNCIO_E])
+    assert db_contratos.marcar_cuarentena_resuelta(
+        conn, ventana=VENTANA_S9E, documento_id=ANUNCIO_E
+    ) == 1
+    _guardar_lote(conn, ANUNCIO_F, None, cargado[ANUNCIO_F])
+    _cuarentenar_anuncio(conn, ANUNCIO_F, "sin_importe", cargado[ANUNCIO_F])
+    assert db_contratos.marcar_cuarentena_resuelta(
+        conn, ventana=VENTANA_S9E, documento_id=ANUNCIO_F
+    ) == 1
+
+
+class TestLaCuarentenaDeContratosCuentaCadaAnuncioUnaVez:
+    """`0030` (S9e): `cuarentena` es una cuota sobre anuncios, cada uno una
+    vez, y su compañera nombra los que siguen con contrato vigente."""
+
+    def test_la_cuarentena_cuenta_cada_anuncio_una_vez(self, conn):
+        # Derivado de la fixture, no de una corrida:
+        #   con contrato vigente: B, C, D, F        (4)
+        #   en cuarentena abierta: A, B, D          (3)   <- numerador
+        #   intentados (unión): A, B, C, D, F       (5)   <- denominador
+        # E no cuenta (cuarentena resuelta y sin contrato); F cuenta sólo por
+        # su contrato (su cuarentena está resuelta). La fórmula de `0029`
+        # sumaba 4 + 3 = 7 y contaba B y D dos veces.
+        _sembrar_los_seis_anuncios(conn)
+        assert _par_de_cobertura(conn, "cuarentena") == (
+            Decimal("3"), Decimal("5"),
+            "anuncios del BOE intentados (con contrato vigente o cuarentena abierta,"
+            " cada uno una vez)",
+        )
+
+    def test_la_companera_nombra_los_que_siguen_con_contrato_vigente(self, conn):
+        # De los tres abiertos (A, B, D), tienen algún contrato vigente B y D
+        # (B por su lote escrito, D por la versión de una pasada anterior);
+        # A no. F tiene contrato pero su cuarentena está resuelta: no cuenta.
+        _sembrar_los_seis_anuncios(conn)
+        assert _par_de_cobertura(conn, "cuarentena con contrato vigente") == (
+            Decimal("2"), Decimal("3"),
+            "anuncios en cuarentena abierta (con algun contrato vigente: lotes escritos"
+            " en esta u otra pasada, o versiones anteriores que siguen vigentes)",
+        )
+
+    def test_sin_cuarentena_abierta_la_companera_es_cero_entre_cero(self, conn):
+        # Los seis anuncios, con las cuarentenas abiertas (A, B, D) resueltas
+        # a mano: no queda ninguna abierta.
+        #   cuarentena: numerador 0; intentados = los que tienen contrato
+        #   vigente = B, C, D, F = 4 (A y E no tienen contrato y ya no están
+        #   abiertos).
+        #   compañera: 0 / 0 (`cobertura` lo imprime `sin denominador`).
+        _sembrar_los_seis_anuncios(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE contrato_cuarentena SET resuelta_en = now()"
+                " WHERE resuelta_en IS NULL"
+            )
+        conn.commit()
+        assert _par_de_cobertura(conn, "cuarentena")[:2] == (Decimal("0"), Decimal("4"))
+        assert _par_de_cobertura(conn, "cuarentena con contrato vigente")[:2] == (
+            Decimal("0"), Decimal("0"),
+        )
+
+    def test_una_cuarentena_resuelta_sin_contrato_no_entra_en_ningun_termino(self, conn):
+        # Sólo E: una cuarentena resuelta y ningún contrato. Ni intentado ni
+        # abierto: 0 / 0.
+        e = _anclar_anuncio(conn, ANUNCIO_E)
+        _cuarentenar_anuncio(conn, ANUNCIO_E, "xml_ilegible", e)
+        db_contratos.marcar_cuarentena_resuelta(conn, ventana=VENTANA_S9E, documento_id=ANUNCIO_E)
+        assert _par_de_cobertura(conn, "cuarentena")[:2] == (Decimal("0"), Decimal("0"))
+        assert _par_de_cobertura(conn, "cuarentena con contrato vigente")[:2] == (
+            Decimal("0"), Decimal("0"),
         )

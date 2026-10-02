@@ -204,8 +204,16 @@ class TestLaFraseQueLeeElOperador:
         # 4/30 y 4/26 son afirmaciones distintas: la población tiene que ser
         # la de ESTA fila, no la de otra con el mismo numerador/denominador.
         assert lineas_cuarentena[0].endswith(
-            "[anuncios del BOE intentados (anuncios con contrato vigente + cuarentena abierta)]"
+            "[anuncios del BOE intentados (con contrato vigente o cuarentena abierta,"
+            " cada uno una vez)]"
         ), lineas_cuarentena[0]
+        # `0030` (S9e): su compañera, con nada en cuarentena, también es 0/0.
+        companera = [
+            linea for linea in salida.splitlines()
+            if linea.startswith("contratos/cuarentena con contrato vigente:")
+        ]
+        assert len(companera) == 1, salida
+        assert "0/0 = sin denominador" in companera[0]
 
     def test_las_lineas_por_ventana_van_rotuladas_con_su_ventana(self, conn, capsys):
         _sembrar_l0_pagina(conn, "2025-01-15", registros=9, registros_descartados=1)
