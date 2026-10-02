@@ -1,6 +1,6 @@
 # Unit S9d — "One contract, several winners, no lots" Design, 2026-10-01
 
-> **Status: built and merged locally (`3718478`, 2026-10-01, not pushed); re-projected on 5433 and 385's old row deleted there (`PROGRESS.md` §41).** Asked for by the owner, 2026-10-01: after S9c's review the controller
+> **Status: built and merged (`3718478`, 2026-10-01; pushed by the owner 2026-10-02); re-projected on 5433 and 385's old row deleted there (`PROGRESS.md` §41).** Asked for by the owner, 2026-10-01: after S9c's review the controller
 > listed its own shortcuts and the owner asked to fix them ("fix sins if possible"), choosing
 > **"Fix it now"** for `BOE-B-2025-385`, **"Commit it as a record"** for the 5433 cleanup
 > script, **"Delete it after re-projecting"** for 385's old row, and **"Merge locally only"**.
