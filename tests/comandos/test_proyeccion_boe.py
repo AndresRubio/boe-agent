@@ -745,7 +745,7 @@ class _ConexionDePapel:
         pass
 
 
-def _resultado(ventana: str, formalizaciones: int, cuarentenados: int):
+def _resultado(ventana: str, formalizaciones: int, cuarentenados: int, parciales: int = 0):
     """Una ventana del plan, con los contadores que las guardas miran y el
     resto coherente: cada formalización que no se cuarentena rinde un contrato,
     que es lo que el día de la fixtura hace (29 formalizaciones -> 30
@@ -759,6 +759,7 @@ def _resultado(ventana: str, formalizaciones: int, cuarentenados: int):
         contratos=formalizaciones - cuarentenados,
         sin_cambios=0,
         cuarentenados=cuarentenados,
+        parciales=parciales,
     )
 
 
@@ -1614,7 +1615,10 @@ class TestInformarEsLaTerceraGuarda:
             salida for salida in capsys.readouterr().out.splitlines()
             if salida.startswith(VENTANA)
         ][-1]
-        assert "3 en cuarentena (3 de ellas ya se habían dado por resueltas)" in linea
+        assert (
+            "3 en cuarentena (3 de ellas ya se habían dado por resueltas, "
+            "0 con lotes escritos)"
+        ) in linea
 
     def test_una_rotura_nueva_no_se_cuenta_como_una_reapertura(self, conn):
         """El control negativo del contador: `reabiertas` es un subconjunto de
@@ -2613,3 +2617,313 @@ class TestLosRetiradosSeInforman:
     def test_el_resumen_cero_los_trae_a_cero(self):
         assert proyeccion_boe._RESUMEN_CERO["retirados"] == 0
         assert proyeccion_boe._RESUMEN_CERO["sustituidos"] == 0
+
+
+# ---------------------------------------------------------------------------
+# S9e: un anuncio con lotes escritos y en cuarentena (`parciales`)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.db
+class TestLosAnunciosParcialesSeCuentan:
+    """`parciales` es un subconjunto de `cuarentenados`: los anuncios que van a
+    cuarentena por el camino del lote rechazado **después de escribir al menos
+    uno de sus lotes**. Los tres controles negativos importan tanto como el
+    positivo: un contador que sumara siempre que hay rechazados, o en los otros
+    dos caminos, pasaría el caso feliz."""
+
+    def test_un_lote_rechazado_y_otro_bueno_es_un_anuncio_parcial(self, conn, monkeypatch):
+        _tres_anuncios_con_uno_de_tres_lotes(conn)
+        _rechazar_el_lote(monkeypatch, ANUNCIO_DE_TRES_LOTES, "2")
+
+        r = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        assert (r.cuarentenados, r.parciales) == (1, 1)
+        assert r.contratos == 4
+
+    def test_dos_lotes_rechazados_y_uno_bueno_siguen_siendo_un_solo_anuncio_parcial(
+        self, conn, monkeypatch
+    ):
+        _tres_anuncios_con_uno_de_tres_lotes(conn)
+        real = contratos.guardar_contrato
+
+        def guardar(conn, contrato, **kwargs):
+            if contrato.documento_id == ANUNCIO_DE_TRES_LOTES and contrato.lote in ("1", "3"):
+                contrato = contrato._replace(importe_adjudicacion=Decimal("-1"))
+            return real(conn, contrato, **kwargs)
+
+        monkeypatch.setattr(contratos, "guardar_contrato", guardar)
+        r = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        assert (r.cuarentenados, r.parciales) == (1, 1)
+
+    def test_con_todos_los_lotes_rechazados_es_una_cuarentena_entera(self, conn, monkeypatch):
+        """El control que mata `parciales += 1` siempre que `rechazados` no
+        esté vacío. `contratos` sólo cuenta los dos anuncios de un lote: no
+        queda ningún lote del anuncio rechazado."""
+        _tres_anuncios_con_uno_de_tres_lotes(conn)
+        real = contratos.guardar_contrato
+
+        def guardar(conn, contrato, **kwargs):
+            if contrato.documento_id == ANUNCIO_DE_TRES_LOTES:
+                contrato = contrato._replace(importe_adjudicacion=Decimal("-1"))
+            return real(conn, contrato, **kwargs)
+
+        monkeypatch.setattr(contratos, "guardar_contrato", guardar)
+        r = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        assert (r.cuarentenados, r.parciales, r.contratos) == (1, 0, 2)
+
+    def test_una_cuarentena_del_parser_no_es_parcial(self, conn):
+        _guardar_anuncio(conn, "BOE-B-2025-8983", _fixtura("BOE-B-2025-8983"))
+        _guardar_anuncio(
+            conn, ANUNCIO_DE_TRES_LOTES,
+            _con_tercer_lote(_fixtura(ANUNCIO_DE_TRES_LOTES)).replace(
+                "Adjudicatarios", "Agraciados"
+            ),
+        )
+
+        r = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        assert (r.cuarentenados, r.parciales) == (1, 0)
+        assert r.contratos == 1
+
+    def test_una_cuarentena_de_clave_repetida_no_es_parcial(self, conn, monkeypatch):
+        real = anuncios.parsear
+
+        def parsear(texto, documento_id):
+            salida = real(texto, documento_id)
+            if documento_id != ACUERDO_MARCO or isinstance(
+                salida, anuncios.ContratoEnCuarentena
+            ):
+                return salida
+            primero = salida[0]
+            return [
+                *salida,
+                _rehecho(primero, nif_adjudicatario=primero.nif_adjudicatario.lower()),
+            ]
+
+        monkeypatch.setattr(anuncios, "parsear", parsear)
+
+        r = _proyectado_el_acuerdo(conn)
+
+        assert (r.cuarentenados, r.parciales, r.contratos) == (1, 0, 0)
+
+    def test_una_segunda_pasada_mantiene_el_anuncio_como_parcial(self, conn, monkeypatch):
+        """Los lotes que salen `sin_cambios` cuentan como escritos: el anuncio
+        sigue teniendo contrato vigente, y contarlo como cuarentena entera haría
+        que volver a correr un día con contratos vigentes parase la corrida.
+
+        Cifras de la segunda pasada, de la fixtura: tres anuncios (1 lote, 3
+        lotes, 1 lote). El lote 2 del segundo se rechaza en las dos pasadas, así
+        que nunca se escribe. Segunda pasada: los lotes 1 y 3 del segundo salen
+        `sin_cambios` (2) y los otros dos anuncios también (2), luego
+        `sin_cambios == 4`. El anuncio rechazado va a cuarentena una vez
+        (`cuarentenados == 1`) con dos lotes sin cambios (`parciales == 1`), y
+        su fila pendiente ya existía abierta, así que no es una reapertura
+        (`reabiertas == 0`)."""
+        _tres_anuncios_con_uno_de_tres_lotes(conn)
+        _rechazar_el_lote(monkeypatch, ANUNCIO_DE_TRES_LOTES, "2")
+
+        primera = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+        segunda = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        assert (primera.cuarentenados, primera.parciales) == (1, 1)
+        assert (
+            segunda.cuarentenados, segunda.parciales, segunda.reabiertas, segunda.sin_cambios,
+        ) == (1, 1, 0, 4)
+
+    def test_un_dia_limpio_no_tiene_parciales(self, conn):
+        _tres_anuncios_con_uno_de_tres_lotes(conn)
+        r = proyeccion_boe.proyectar_ventana(conn, VENTANA)
+        assert (r.cuarentenados, r.parciales) == (0, 0)
+
+    def test_el_resumen_del_rango_los_suma_con_una_base_de_verdad(self, conn, monkeypatch):
+        _tres_anuncios_con_uno_de_tres_lotes(conn)
+        _rechazar_el_lote(monkeypatch, ANUNCIO_DE_TRES_LOTES, "2")
+        dia = date.fromisoformat(VENTANA)
+
+        resumen = proyeccion_boe.proyectar(conn, dia, dia)
+
+        assert (resumen["cuarentenados"], resumen["parciales"]) == (1, 1)
+
+
+class TestLaGuardaDeDiaNoCuentaLosParciales:
+    def test_un_dia_con_todo_en_cuarentena_pero_con_lotes_escritos_no_para(self):
+        _dia(formalizaciones=2, cuarentenados=2, parciales=1)
+
+    def test_con_cero_parciales_para_como_siempre(self):
+        with pytest.raises(proyeccion_boe.DiaEnteroEnCuarentena) as excinfo:
+            _dia(formalizaciones=2, cuarentenados=2, parciales=0)
+        assert excinfo.value.parciales == 0
+
+    def test_el_valor_por_defecto_deja_validas_las_llamadas_anteriores(self):
+        with pytest.raises(proyeccion_boe.DiaEnteroEnCuarentena):
+            _dia(formalizaciones=2, cuarentenados=2)
+        _dia(formalizaciones=2, cuarentenados=1)
+
+    def test_un_dia_sin_formalizaciones_se_comporta_como_antes(self):
+        _dia(formalizaciones=0, cuarentenados=0)
+        _dia(formalizaciones=0, cuarentenados=0, parciales=0)
+
+    def test_un_dia_de_un_solo_anuncio_parcial_no_para_la_corrida(self):
+        """La razón de ser del cambio: sin suelo de denominador, un lote suelto
+        rechazado en un día de un anuncio pararía el año entero."""
+        _dia(formalizaciones=1, cuarentenados=1, parciales=1)
+
+    def test_una_parcial_basta_para_que_el_dia_no_sea_entero(self):
+        """Cualquier `parciales > 0` significa que el día no es entero: la
+        resta `cuarentenados - parciales` (2) queda bajo las 3 formalizaciones
+        y la guarda no salta."""
+        _dia(formalizaciones=3, cuarentenados=3, parciales=1)
+
+
+class TestLaGuardaDeRangoCuentaLosParciales:
+    def test_sube_igual_con_o_sin_parciales(self):
+        for parciales in (0, 3, 11):
+            with pytest.raises(proyeccion_boe.CuotaDeCuarentenaDeRangoExcedida):
+                _rango(formalizaciones=40, cuarentenados=11, parciales=parciales)
+
+    def test_no_sube_en_el_umbral_aunque_haya_parciales(self):
+        _rango(formalizaciones=40, cuarentenados=10, parciales=10)
+
+    def test_el_valor_por_defecto_deja_validas_las_llamadas_anteriores(self):
+        with pytest.raises(proyeccion_boe.CuotaDeCuarentenaDeRangoExcedida) as excinfo:
+            _rango(formalizaciones=40, cuarentenados=11)
+        assert excinfo.value.parciales == 0
+        assert "con lotes escritos" not in str(excinfo.value)
+
+    def test_el_mensaje_nombra_cuantas_tenian_lotes_escritos(self):
+        with pytest.raises(proyeccion_boe.CuotaDeCuarentenaDeRangoExcedida) as excinfo:
+            _rango(formalizaciones=40, cuarentenados=11, parciales=4)
+
+        assert (
+            "11 de las 40 formalizaciones que L0 sostuvo para las 2 ventana(s) "
+            "del rango que se llegaron a proyectar en cuarentena (27.500%), "
+            "4 de ellas con lotes escritos, por encima de la cuota"
+        ) in str(excinfo.value)
+
+    def test_la_excepcion_guarda_el_valor(self):
+        with pytest.raises(proyeccion_boe.CuotaDeCuarentenaDeRangoExcedida) as excinfo:
+            _rango(formalizaciones=40, cuarentenados=11, parciales=4)
+        assert excinfo.value.parciales == 4
+
+    def test_la_de_dia_tambien_lo_guarda(self):
+        with pytest.raises(proyeccion_boe.DiaEnteroEnCuarentena) as excinfo:
+            _dia(formalizaciones=2, cuarentenados=2, parciales=0)
+        assert excinfo.value.parciales == 0
+
+
+class TestLosParcialesViajanPorElRango:
+    """Sin base: el plan de ventanas y la fábrica `_resultado`."""
+
+    def test_el_resumen_cero_los_trae_a_cero(self):
+        assert proyeccion_boe._RESUMEN_CERO["parciales"] == 0
+
+    def test_resultado_los_lleva_despues_de_reabiertas_y_por_defecto_son_cero(self):
+        assert proyeccion_boe.Resultado._fields.index("parciales") == (
+            proyeccion_boe.Resultado._fields.index("reabiertas") + 1
+        )
+        assert proyeccion_boe.Resultado(VENTANA, 46, 29, 17, 30, 30, 0).parciales == 0
+
+    def test_el_resumen_los_suma(self, monkeypatch):
+        _plan_de_ventanas(
+            monkeypatch,
+            {
+                "2025-01-01": _resultado("2025-01-01", 100, 1, parciales=1),
+                "2025-01-02": _resultado("2025-01-02", 100, 2, parciales=2),
+            },
+        )
+        resumen = proyeccion_boe.proyectar(
+            _ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 2)
+        )
+        assert (resumen["cuarentenados"], resumen["parciales"]) == (3, 3)
+
+    def test_un_dia_de_un_anuncio_parcial_no_para_proyectar(self, monkeypatch):
+        _plan_de_ventanas(
+            monkeypatch, {"2025-01-01": _resultado("2025-01-01", 1, 1, parciales=1)}
+        )
+        resumen = proyeccion_boe.proyectar(
+            _ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 1)
+        )
+        assert (resumen["ventanas"], resumen["parciales"]) == (1, 1)
+
+    def test_el_mismo_dia_con_la_cuarentena_entera_si_para_proyectar(self, monkeypatch):
+        _plan_de_ventanas(
+            monkeypatch, {"2025-01-01": _resultado("2025-01-01", 1, 1, parciales=0)}
+        )
+        with pytest.raises(proyeccion_boe.DiaEnteroEnCuarentena):
+            proyeccion_boe.proyectar(_ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 1))
+
+    def test_la_cuota_de_rango_ve_los_parciales_acumulados(self, monkeypatch):
+        """La de día calla (todo parcial) y la de rango habla: es el reparto
+        de DS9e-2, de punta a punta por `proyectar`."""
+        _plan_de_ventanas(
+            monkeypatch,
+            {
+                "2025-01-01": _resultado("2025-01-01", 20, 20, parciales=20),
+                "2025-01-02": _resultado("2025-01-02", 20, 20, parciales=20),
+            },
+        )
+        with pytest.raises(proyeccion_boe.CuotaDeCuarentenaDeRangoExcedida) as excinfo:
+            proyeccion_boe.proyectar(_ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 2))
+
+        assert excinfo.value.parciales == 40
+        assert "40 de ellas con lotes escritos" in str(excinfo.value)
+        assert excinfo.value.resumen["parciales"] == 40
+
+
+class TestLosParcialesSeInforman:
+    def _resultado(self, parciales: int = 2) -> proyeccion_boe.Resultado:
+        return proyeccion_boe.Resultado(
+            VENTANA, 46, 29, 17, 30, 29, 3, reabiertas=1, parciales=parciales,
+        )
+
+    def test_la_linea_de_la_ventana_los_nombra_dentro_del_parentesis_de_cuarentena(
+        self, capsys
+    ):
+        proyeccion_boe._informar(self._resultado())
+        assert (
+            "3 en cuarentena (1 de ellas ya se habían dado por resueltas, "
+            "2 con lotes escritos)"
+        ) in capsys.readouterr().out
+
+    def test_la_linea_de_una_ventana_suelta_los_nombra_y_sale_con_uno(
+        self, monkeypatch, capsys
+    ):
+        monkeypatch.setattr(
+            proyeccion_boe, "proyectar_ventana", lambda conn, ventana: self._resultado()
+        )
+        monkeypatch.setattr(
+            proyeccion_boe.db_contratos, "cuarentena_pendiente",
+            lambda conn, ventana: [("BOE-B-2025-1", "contrato_incoherente", "lote 2: x")],
+        )
+        with pytest.raises(SystemExit) as excinfo:
+            proyeccion_boe._main_una_ventana(None, VENTANA)
+
+        assert excinfo.value.code == 1
+        assert (
+            f"{VENTANA}: 3 de 29 formalizaciones en cuarentena (2 con lotes escritos)"
+        ) in capsys.readouterr().err
+
+    def test_la_linea_del_final_del_rango_los_nombra_cuando_hay(self, monkeypatch, capsys):
+        dias = _dias(date(2025, 1, 1), date(2025, 1, 5))
+        plan = {dia: _resultado(dia, FORMALIZACIONES_DEL_DIA, 2, parciales=1) for dia in dias}
+
+        salida = _main_con_plan(monkeypatch, plan, dias[0], dias[-1])
+
+        assert (
+            "10 de las 145 formalizaciones que L0 sostuvo para las 5 ventana(s) "
+            "del rango que se llegaron a proyectar en cuarentena, "
+            "5 de ellas con lotes escritos: por debajo de la cuota"
+        ) in str(salida)
+        assert "'parciales': 5" in capsys.readouterr().out
+
+    def test_la_linea_del_final_del_rango_calla_sin_parciales(self, monkeypatch):
+        dias = _dias(date(2025, 1, 1), date(2025, 1, 5))
+        plan = {dia: _resultado(dia, FORMALIZACIONES_DEL_DIA, 2) for dia in dias}
+
+        salida = _main_con_plan(monkeypatch, plan, dias[0], dias[-1])
+
+        assert "con lotes escritos" not in str(salida)
+        assert "en cuarentena: por debajo de la cuota" in str(salida)

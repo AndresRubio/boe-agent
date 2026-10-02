@@ -259,8 +259,25 @@ class TestLasSentencias:
         assert not re.search(r"\bDROP\s+VIEW\b", _sql(), flags=re.IGNORECASE)
 
     def test_0029_es_la_ultima_que_define_cada_una(self):
+        # `v_cobertura` fue la última hasta `0030` (S9e, 2026-10-02), que la
+        # re-crea con una fila cambiada y otra añadida. Lo que se ata de ella
+        # ya no es que `0029` sea la última sino que la define y que la única
+        # posterior es `0030`; el resto, fila a fila, lo ata
+        # `tests/db/test_cuarentena_parcial_texto.py`.
         for vista in VISTAS:
-            assert ultima_que_define_vista(vista) == MIGRACION, vista
+            if vista == "v_cobertura":
+                marca = re.compile(
+                    rf"CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+{vista}\b", re.IGNORECASE
+                )
+                posteriores = [
+                    p.name for p in sorted((RAIZ / "migraciones").glob("*.sql"))
+                    if p.name > MIGRACION.name and marca.search(sin_comentarios(_crudo(p)))
+                ]
+                assert cuerpo_de_vista(_crudo(MIGRACION), vista), vista
+                assert posteriores == ["0030_cuarentena_parcial.sql"], vista
+                assert ultima_que_define_vista(vista).name == posteriores[-1], vista
+            else:
+                assert ultima_que_define_vista(vista) == MIGRACION, vista
 
     def test_ni_escribe_ni_borra_datos(self):
         for palabra in ("INSERT", "UPDATE", "DELETE", "TRUNCATE"):
