@@ -1,16 +1,22 @@
-# The demo — a web dashboard, search and a text-to-SQL chat, local first, AWS last. Design, 2026-10-01
+# The demo — a web dashboard, search and a text-to-SQL chat, local. Design, 2026-10-01, revised 2026-10-02
 
 A read-only web app over the data already loaded: search, one recipient's dossier, the
 metrics with their coverage, coverage itself, and a chat where a visitor asks in natural
 language, **a model writes the SQL**, the app runs it and shows the SQL, the rows and the
-ledger coverage. It runs on the owner's Mac first; only when it works there is it packaged
-and moved to one AWS instance, which is the **last** phase.
+ledger coverage. **This design covers the owner's Mac only**, up to a packaged
+`docker compose` run there. Moving it to AWS is a separate, later design, written in its
+own session (DW-12); §8 keeps what is already known for it.
 
 **Zero live requests were spent on this document**, and none are needed to build it: the
 demo serves a copy of what 5433 holds today. Everything measured below is read-only SQL on
-5433 or code read by line, on 2026-10-01.
+5433, code read by line, or a command on the Mac, on 2026-10-01 and 2026-10-02.
 
-Chosen with the owner in a brainstorming session, 2026-09-28 to 2026-10-01:
+*(2026-10-02 revision: an adversarial Opus review of the 2026-10-01 text found 2 critical
+and 11 important problems — contract money summed 5.2× too high, no contract date in the
+allowlist, a function revoke that did nothing, a row cap that capped nothing, ledger
+detection wrong both ways, a prompt Ollama would silently truncate, personal NIFs turned
+into dossiers. Its review is not committed; every fix it led to is folded into the
+sections below, and the owner decided DW-11 to DW-14.)*
 
 | # | Decision | By |
 |---|---|---|
@@ -21,12 +27,15 @@ Chosen with the owner in a brainstorming session, 2026-09-28 to 2026-10-01:
 | DW-5 | Spanish interface; the chat answers in the language it is asked in | owner |
 | DW-6 | The chat is **text-to-SQL**: the model translates the question into a query | owner |
 | DW-7 | The model is **local, Ollama**, "by now": the model sits behind one interface so Bedrock or the Anthropic API can replace it by configuration | owner |
-| DW-8 | AWS account type unknown: design for both free-tier kinds, instance size is one setting | owner |
+| DW-8 | AWS account type unknown: design for both free-tier kinds, instance size is one setting — *superseded by DW-13* | owner |
 | DW-9 | One instance, three containers, **no inbound port**, reached through SSM port forwarding; FastAPI + Jinja2 + HTMX | owner (approach 1 of 3) |
 | DW-10 | Order: local works first; packaging next; AWS last | owner |
+| DW-11 | A NIF with the form of a natural person (DNI, NIE, `K`/`L`/`M`) is shown as text, never a link, and `/ficha` builds no dossier for it | owner, 2026-10-02 |
+| DW-12 | This design and its plan stop at the local packaged run; AWS is the last step, designed and run in a different session | owner, 2026-10-02 |
+| DW-13 | The AWS account is on the **new credit-based free plan** (largest free type: `m7i-flex.large`, 8 GiB) | owner, 2026-10-02 |
+| DW-14 | `chunk` (73 rows, created by no migration) stays out of the demo copy | owner, 2026-10-02 |
 
-The rest of this document is the design those decisions leave open; every choice in it is
-reversible by an edit. Nothing here writes a migration.
+Everything else in this document is reversible by an edit. Nothing here writes a migration.
 
 ## 1. What exists, measured (read-only, 5433, 2026-10-01; re-measured 2026-10-02)
 
@@ -47,27 +56,57 @@ tables, functions and extensions are unchanged.)*
   `v_ruta_convocatoria`, `v_ventanas_barridas`.
 - **26 base tables**, of which the domain ones are `concesion`, `cuarentena`, `contrato`,
   `contrato_cuarentena`, `entidad`, `entidad_nombre`, `convocante`, `convocante_grafia`,
-  `organo`, `organo_grafia`, `ruta_convocatoria` and the eight taxonomies; the rest are
-  L0, ledgers and machinery (`l0_paginas`, `l0_documentos`, `conteos_dia`,
-  `observaciones_boe`, `cola_de_trabajo`, `migracion`) plus `chunk`.
-- **Five search functions**: `buscar_entidades(text)`, `buscar_convocantes(text)`,
-  `buscar_organos(text)`, `buscar_convocatorias(text)`, `buscar_adjudicatarios(text)`.
+  `organo`, `organo_grafia`, `ruta_convocatoria` and the eight taxonomies (`actividades`,
+  `beneficiarios`, `finalidades`, `instrumentos`, `objetivos`, `regiones`, `reglamentos`,
+  `sectores`); the rest are L0, ledgers and machinery (`l0_paginas`, `l0_documentos`,
+  `conteos_dia`, `observaciones_boe`, `cola_de_trabajo`, `migracion`) plus `chunk`.
+  `cuarentena` and `contrato_cuarentena` hold 0 rows.
+- **Functions.** Five search functions, `buscar_entidades(text)`, `buscar_convocantes(text)`,
+  `buscar_organos(text)`, `buscar_convocatorias(text)`, `buscar_adjudicatarios(text)`, plus
+  `normalizar_busqueda(text)` and `clave_adjudicatario(text,text)` (`0029`), which
+  `v_adjudicacion` and `v_cobertura` call — and through them every metric view that reads
+  contracts. 125 functions in `public` in all, counting `vector`'s. **Every one has
+  `proacl = NULL`: PUBLIC can EXECUTE all of them**, and `pg_database.datacl` is NULL, so
+  PUBLIC has `CONNECT` and `TEMP`.
 - **Extensions: `plpgsql` and `vector`.** `chunk` holds 73 rows and **no migration
   creates it** (`grep -rn chunk migraciones/` is empty): it and `vector` are leftovers of the
   abandoned project whose image `docker-compose.yml` inherited (its own comment says so).
-- **The readers.** `db/lectura.leer` and `db/lectura.leer_varias` (one `REPEATABLE READ,
-  READ ONLY` snapshot, rollback always) and `db/ficha.resolver` / `db/ficha.leer_ficha`
-  return data. **`comandos/metricas._informar` and `comandos/cobertura.informar` print**:
-  the metric report — its headers, the composition caveat, the award-route bracket with its
-  measured error, the companions after every metric — exists only as `print` calls.
-- **The default DSN is `localhost:5432`** (`db/conexion.py`) while the compose database is on
-  `5433`; the mismatch is documented in `docker-compose.yml` and stays.
+- **Contract money is a trap for a naive query.** Over current contracts,
+  `sum(contrato.importe_adjudicacion)` is **€10,466,428,207.06**; counted once per lot
+  (`sum(importe_lote) FILTER (WHERE representa_al_lote)` on `v_adjudicacion`) it is
+  **€2,029,756,308.06**, 5.2× less; each awardee's own share (`sum(importe_propio)`, what
+  `db/ficha.py` uses) is €1,324,524,134.06. The rule is S9c's (`0029`) and lives in
+  `v_adjudicacion`; `contrato` alone cannot apply it.
+- **A contract has no date column.** `contrato` carries only `valid_from`, `valid_to` and
+  `ingested_at` (ingestion times, 2026-09). The BOE publication day is
+  `l0_documentos.ventana`, one per `documento_id` (all 1,238 current documents, 2025-01-02
+  to 2025-02-28). `v_adjudicacion` has every `contrato` column a question needs except those
+  seven bookkeeping ones, and adds `importe_lote`, `representa_al_lote`, `importe_propio`,
+  `dominio_politica`, `adjudicatarios_del_lote`.
+- **Personal NIFs exist unmasked.** 7 distinct current `nif_adjudicatario` are DNI-shaped;
+  current `concesion` has 1 DNI-shaped and 1 NIE-shaped `nif_beneficiario`. F1's design
+  assumed a sole trader's NIF is always masked at source; on today's data it is not (DW-11).
 - **`v_ventanas_barridas` has three months**: `2025-01` 31/31, `2025-02` 28/28, and
   `2026-09` 3/30 — three BDNS windows (2026-09-03 to 05) fetched on 2026-09-12 by the
   first units' live runs. `v_cobertura` carries the same `2026-09` rows (`ventanas del mes
   barridas`, `descartes de L0`), so `/` and `/cobertura` show them as the commands do.
-- **The owner's Mac**: Apple M1 Pro, 16 GB; Ollama installed, one model pulled
-  (`gemma4:latest`, 9.6 GB on disk). Docker 29.7.2.
+- **`v_cobertura` is the slow read**: 4.8 s cold, then 1.7–2.0 s, on the M1 Pro; filtered by
+  `libro` it is 0.05 s.
+- **The readers.** `db/lectura.leer` and `db/lectura.leer_varias` (one `REPEATABLE READ,
+  READ ONLY` snapshot, rollback always; `leer_varias` raises `ValueError` on a connection
+  with a transaction open) and `db/ficha.resolver` / `db/ficha.leer_ficha` return data.
+  **The reports print**: `comandos/metricas._informar` (lines 431–464, pure in
+  `(filas, companeras, medidas)`), `comandos/cobertura.informar` (54–71, pure in `filas`),
+  `comandos/ficha.informar`, `comandos/buscar._informar`, `comandos/retrasos._informar` —
+  the headers, caveats, the award-route bracket with its measured error, and the companions
+  exist only as `print` calls. `metricas`' read path (`exigir_funciones`, the per-view
+  queries, `CONSULTA_COMPANERAS`, `_medir`) sits in `_main` (480–517).
+- **Masked input.** `comandos/ficha._main` refuses an `Enmascarado` input before connecting
+  (`dominio/entrada_ficha.clasificar`, `MENSAJE_ENMASCARADO`).
+- **The default DSN is `localhost:5432`** (`db/conexion.py`) while the compose database is on
+  `5433`; the mismatch is documented in `docker-compose.yml` and stays.
+- **The owner's Mac**: Apple M1 Pro, 16 GB. Ollama 0.35.0 with two models:
+  `gemma4:latest` (9.6 GB) and `nimble:9b-q4_K_M` (5.6 GB). Docker 29.7.2, its VM 7.75 GiB.
 
 ## 2. Architecture
 
@@ -75,58 +114,103 @@ tables, functions and extensions are unchanged.)*
 src/boe_agent/
   web/              the app: FastAPI routes, Jinja2 templates, static HTMX — nothing imports it
     app.py          routes and the page assembly
+    enlaces.py      NIF tokens → links (§4.2)
     plantillas/     *.html (Spanish)
     estatico/       htmx.min.js (vendored, one file), one stylesheet
   pregunta/         text-to-SQL, no FastAPI in it
-    esquema.py      the allowlist and the schema text the model reads
+    esquema.py      the allowlist, the schema text the model reads, the GRANT block
     traductor.py    Traductor (protocol) + Ollama implementation over httpx
     guarda.py       the cheap pre-check of the SQL text
-    ejecucion.py    runs the SQL as the demo role; ledger detection via EXPLAIN
-  comandos/web.py           20th entry point: `python -m boe_agent.comandos.web` (uvicorn)
+    libros.py       which ledgers an answer read (§5.1 step 7)
+    ejecucion.py    runs the SQL as the chat role, capped at 201 rows on the server
+    flujo.py        one question end to end, under one time budget
+    evaluacion.py   result-set comparison for §6
+  datos/preguntas_demo.csv    the evaluation questions with reference SQL (package data)
+  datos/ejemplos_prompt.csv   the few-shot examples, disjoint from the above (package data)
+  comandos/web.py              20th entry point: `python -m boe_agent.comandos.web` (uvicorn)
   comandos/evaluar_preguntas.py  21st: scores a model on the demo questions
-datos/preguntas_demo.csv    the evaluation questions with reference SQL
-datos/ejemplos_prompt.csv   the few-shot examples, disjoint from the above
-despliegue/                 rol_demo.sql, Dockerfile, docker-compose.demo.yml, AWS scripts
+despliegue/                 roles, restore script, Dockerfile, docker-compose.demo.yml
 ```
 
-- `web/` sits at the same height as `comandos/`: it may import `db/`, `pregunta/` and the
-  pure line-builders of `comandos/metricas` and `comandos/cobertura` (§4.3); nothing imports
-  `web/`. `pregunta/` sits beside `db/` and imports only `db/` and `dominio/`.
+- `web/` sits at the same height as `comandos/`: it may import `db/`, `dominio/`, `pregunta/`
+  and the pure line-builders and readers of `comandos/` (§4.3); nothing imports `web/`.
+  `pregunta/` sits beside `db/` and imports only `db/` and `dominio/`. **AGENTS.md's
+  layering paragraph is amended** to say so: `web/` is the first importer of `comandos/`.
+- **HTTP outside `red/`**: `pregunta/traductor.py` talks to a local Ollama with plain
+  `httpx`. `red.Cliente` exists for public administration APIs (pacing, WAF, retries) and is
+  not the right client for localhost; AGENTS.md names this exception.
+- **Sync, not async**: AGENTS.md says no async; every FastAPI endpoint is a plain `def`
+  (FastAPI runs them in its thread pool).
 - **Dependencies** go in a new extra, `[project.optional-dependencies] web = ["fastapi",
-  "uvicorn", "jinja2"]`, installed with `uv sync --extra web`. The pipeline's runtime stays
-  `httpx` + `psycopg`; the Ollama client uses `httpx`, which is already there. The chat uses
-  `GET` (§5.1), so `python-multipart` is not needed.
-- `AGENTS.md`'s entry-point list grows to 21; `comandos.web` and `comandos.evaluar_preguntas`
-  are read-only towards the database and apply no migration. *(Nineteen today, at
+  "uvicorn", "jinja2"]`, and `dev` gains `"boe-agent[web]"`, so the documented
+  `uv sync --extra dev` still installs everything `uv run pytest` imports. The pipeline's
+  runtime stays `httpx` + `psycopg`. The chat uses `GET` (§5.1), so `python-multipart` is
+  not needed.
+- `AGENTS.md`'s entry-point list grows to **twenty-one**, and its read-only list adds
+  `web` and `evaluar_preguntas`; neither applies a migration. `tests/apoyo/
+  test_puntos_de_entrada.py` changes with it: `NUMEROS` stops at `"nineteen"` and its
+  `\*\*(\w+) entry points\*\*` pattern cannot match "Twenty-one". *(Nineteen today, at
   `d69827e`, 2026-10-02; re-counted at merge.)*
 - Configuration is environment variables, as `BOE_AGENT_DSN` already is:
-  `BOE_DEMO_DSN` (the app's connection, as the demo role), `BOE_DEMO_MODELO_URL`
+  `BOE_DEMO_DSN_PAGINAS` and `BOE_DEMO_DSN_CHAT` (one per role, §3), `BOE_DEMO_MODELO_URL`
   (default `http://localhost:11434`), `BOE_DEMO_MODELO` (the Ollama model name). No config
   file.
 
 ## 3. Phase 1 — a demo copy of the database, local
 
-The app never reads 5433. It reads **a copy** in a second container, which is exactly what
-the AWS instance will hold, so the local run rehearses the deployment.
+The app never reads 5433. It reads **a copy** in a second container, which is what a later
+deployment would hold, so the local run rehearses it.
 
-1. `pg_dump -Fc --exclude-table=chunk` of 5433 — read-only on 5433. `chunk` is not the
-   project's data; `vector` is still dumped as `CREATE EXTENSION`, so the copy uses the same
-   `pgvector/pgvector:pg16` image and the restore cannot fail on it.
-2. Restored into `boe-demo-db` (port **5434**, its own volume) by
+1. `pg_dump -Fc --exclude-table=chunk` of 5433 — read-only on 5433 (DW-14). `vector` is
+   still dumped as `CREATE EXTENSION`, so the copy uses the same `pgvector/pgvector:pg16`
+   image and the restore cannot fail on it. The dump is not committed (`.gitignore`).
+2. Restored into `boe-demo-db` (port **5434**, bound to `127.0.0.1`, its own volume) by
    `despliegue/restaurar_demo.sh`.
-3. `despliegue/rol_demo.sql` (idempotent, **not** under `migraciones/`: it is cluster
-   configuration of a disposable copy, not schema) creates the role `boe_demo`:
-   `LOGIN`, `NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE`; `REVOKE ALL` on schema `public`
-   and on every table, view and function; `GRANT USAGE` on the schema; `GRANT SELECT` on
-   **the allowlist only** (§5.2); `GRANT EXECUTE` on the five `buscar_*` functions and on
-   `normalizar_busqueda`; `ALTER ROLE boe_demo SET default_transaction_read_only = on`,
-   `statement_timeout = '10s'`, `work_mem = '16MB'`, `idle_in_transaction_session_timeout
-   = '30s'`. The app connects as `boe_demo` for everything, pages included.
+3. `despliegue/roles_demo.sh` runs `psql -v` over `despliegue/roles_demo.sql` (the
+   passwords come from the environment, which a plain `.sql` cannot read). It is
+   idempotent (`CREATE ROLE` inside `DO` blocks, `GRANT`/`REVOKE` repeatable), and it is
+   **not** under `migraciones/`: it is cluster configuration of a disposable copy, not
+   schema. It does:
+   - **Close PUBLIC first**: `REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC`;
+     `REVOKE CONNECT, TEMP ON DATABASE boe FROM PUBLIC`; `REVOKE EXECUTE` on
+     `set_config(text,text,boolean)` and `pg_terminate_backend(integer,bigint)` and
+     `pg_cancel_backend(integer)` from PUBLIC.
+   - **Two roles**, both `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`, `CONNECT` on
+     the database, `USAGE` on `public`:
+     - `boe_demo_paginas` — the pages. `SELECT` on the **page allowlist** (every relation the
+       page readers read: `esquema.RELACIONES_PAGINAS`); `statement_timeout = '30s'`.
+     - `boe_demo_chat` — the chat and the evaluator. `SELECT` on the **chat allowlist**
+       (§5.2) and `SELECT (documento_id, ventana) ON l0_documentos` (a column grant: the
+       contract's date, never its text); `statement_timeout = '10s'`,
+       `temp_file_limit = '256MB'` (`SUSET`: a session cannot raise it), `work_mem = '16MB'`.
+     - Both: `EXECUTE` on the functions the allowlisted views and the pages call — the five
+       `buscar_*`, `normalizar_busqueda`, `clave_adjudicatario(text,text)` — a list a test
+       derives from `pg_depend`, so a function a later view calls cannot be missed;
+       `default_transaction_read_only = on`; `idle_in_transaction_session_timeout = '30s'`.
+   - The `GRANT SELECT` lines are generated by `pregunta/esquema.py` (one source) and a test
+     asserts the committed file equals what it generates.
+4. The app holds **no shared connection**: one connection per page request, autocommit off,
+   closed after; one fresh connection per chat question (§5.1). The role settings are
+   defaults a session could change only through `set_config`, which neither role can call.
 
-**Done when:** the copy holds 91,236 current `concesion` and 1,648 current `contrato`
-(re-measured on the dump day, not copied from here); as `boe_demo`, an `INSERT`, an
-`UPDATE`, a `CREATE TABLE`, a `SELECT` on `l0_paginas` and on `migracion`, and
-`pg_read_file('/etc/passwd')` are each refused; `SELECT pg_sleep(11)` is cancelled.
+**Done when** (each a test on a testcontainers base with the roles applied, §10):
+- *Allowed*: every relation of each allowlist is readable by its role, including
+  `v_adjudicacion.clave` (which calls `clave_adjudicatario`) and every row of `v_cobertura`;
+  each `buscar_*` is executable by both roles; `l0_documentos(documento_id, ventana)` is
+  readable by the chat role.
+- *Refused, as the chat role*: `INSERT`, `UPDATE`, `DELETE`, a data-modifying CTE
+  (`WITH d AS (DELETE … RETURNING *) SELECT …`), `SELECT … FOR UPDATE`, `CREATE TABLE`,
+  `CREATE TEMP TABLE`; `SELECT` on `l0_paginas`, `l0_documentos.contenido`, `conteos_dia`,
+  `observaciones_boe`, `cola_de_trabajo`, `migracion`, `contrato`; `pg_read_file`;
+  `set_config('statement_timeout','0',false)`; `pg_terminate_backend` on a page
+  connection; `SELECT pg_sleep(11)` is cancelled.
+- The copy holds 91,236 current `concesion` and 1,648 current `contrato` (re-measured on the
+  dump day, not copied from here).
+- The **mutation rule** of §10 applies to the refusals that depend on a line of the file
+  (each GRANT, each REVOKE from PUBLIC, the timeouts, `temp_file_limit`, read-only);
+  refusals that PostgreSQL's defaults already give (`pg_read_file`, `CREATE TABLE` on PG16,
+  no grant at all) are pinned without a mutation, and the *allowed* list is what proves the
+  file grants anything.
 
 ## 4. Phase 2 — the pages, local
 
@@ -137,219 +221,300 @@ bare rate**, and every metric is followed by its companions.
 | URL | Shows | Reads |
 |---|---|---|
 | `/` | what is loaded: periods swept per ledger, row counts, links to everything | `v_ventanas_barridas`, `v_cobertura` |
-| `/buscar?q=` | the five corpora, each hit linking to its page | the five `buscar_*` |
-| `/ficha/{nif}` and `/ficha?q=` | one recipient: grants and contracts in two blocks, never summed, coverage at the end; candidates when the text is ambiguous | `db/ficha.resolver`, `db/ficha.leer_ficha` |
-| `/metricas` | every `v_metrica_*` block, its caveat, its companions; the award-route bracket with its measured error | the same line-builders as `comandos.metricas` |
-| `/cobertura` | every `v_cobertura` row | the same line-builder as `comandos.cobertura` |
-| `/retrasos` | publication delay per award month | `v_retraso_publicacion` |
+| `/buscar?q=` | the five corpora, each hit linking to its page | `comandos.buscar`'s reader and line-builder |
+| `/ficha/{nif}` and `/ficha?q=` | one recipient: grants and contracts in two blocks, never summed, coverage at the end; candidates when the text is ambiguous | `db/ficha.resolver`, `db/ficha.leer_ficha`, `comandos.ficha`'s line-builder |
+| `/metricas` | every `v_metrica_*` block, its caveat, its companions; the award-route bracket with its measured error | `comandos.metricas`' reader and line-builder |
+| `/cobertura` | every `v_cobertura` row | `comandos.cobertura`'s line-builder |
+| `/retrasos` | publication delay per award month | `comandos.retrasos`' line-builder |
 | `/preguntar?q=` | the chat (§5) | `pregunta/` |
 
 ### 4.1 One rule carried over
 
 A page never shows a figure that the matching command would not print, and never omits a
-caveat or companion the command prints. For `/metricas` and `/cobertura` this is enforced by
-construction (§4.3); for `/ficha` and `/buscar` by tests that compare the page's figures
-with the command's output on the same base.
+caveat or companion the command prints. **This holds by construction for every page** (§4.3):
+each page renders the same lines its command prints.
 
-### 4.2 NIF links
+### 4.2 NIF links and personal NIFs
 
-Any value in a column named `nif`, `nif_adjudicatario` or `clave_adjudicatario` that
-`dominio/nif.py` accepts is rendered as a link to `/ficha/{nif}`, on every page and in the
-chat results. A masked or invalid value is rendered as text. Nothing is unmasked.
+`web/enlaces.py` scans rendered text and result cells for NIF-shaped tokens. A token is a
+link to `/ficha/{nif}` when `dominio/entrada_ficha.clasificar` gives `Nif` **and**
+`dominio/nif.tiene_forma_de_persona_fisica` is false. Anything else — a masked value, an
+invalid one, **a natural person's NIF** (DW-11) — is rendered as the text it is. Nothing is
+unmasked. `clave` values carry a `nif:` prefix (`v_metrica_dependencia_beneficiario`); the
+token after the prefix is what is tested. `nif_organo` values link too: the dossier of a
+buying body is a legitimate page (its contracts block shows what it awarded).
 
-### 4.3 Line-builders out of `print`
+`/ficha` runs its input through `clasificar` first, as `comandos.ficha` does: an
+`Enmascarado` input gets `MENSAJE_ENMASCARADO` and no query. Whenever the NIF it would show —
+typed, or resolved from text by `resolver` — has the form of a natural person, the page says
+*la demo no muestra fichas de personas físicas* and reads nothing more.
 
-`comandos/metricas._informar` becomes `lineas_informe(filas, companeras, medidas) ->
-list[str]` plus a three-line `_informar` that prints them; `comandos/cobertura.informar`
-likewise gets `lineas(filas) -> list[str]`. **The commands' output stays byte-identical**,
-and their existing tests pass unchanged — that is the test of the extraction. `/metricas`
-and `/cobertura` render those lines (headings as headings, table rows as monospace rows).
-Prettier tables are a later change, after the content is known to be the same.
+### 4.3 Readers and line-builders out of `_main` and `print`
+
+Each command keeps its output byte-identical; its existing tests pass unchanged — that is
+the test of the extraction. The new functions return `list[str]`; the old printing
+functions become loops over them.
+
+| Command | Line-builder | Reader extracted beside it |
+|---|---|---|
+| `comandos.metricas` | `lineas_informe(filas, companeras, medidas)` | `leer_metricas(conn) -> (filas, companeras)` and `medir() -> medidas` raising instead of printing to stderr and `SystemExit(2)` |
+| `comandos.cobertura` | `lineas(filas)` | — (callers already read) |
+| `comandos.ficha` | `lineas_ficha(f, *, aviso_sin_ficha)` | — (`db/ficha` already reads) |
+| `comandos.buscar` | `lineas_busqueda(texto, resultados)` | `leer_busqueda(conn, texto)` |
+| `comandos.retrasos` | `lineas_retrasos(filas)` | `leer_retrasos(conn)` |
+
+`cobertura.informar` keeps its name (called from `comandos/cola.py` and `comandos/ficha.py`).
+Pages render the lines in one monospace block each, HTML-escaped, with §4.2's links applied;
+prettier tables are a later change, after the content is known to be the same.
 
 **Done when:** each page renders against a testcontainers base built by the suite's existing
-helpers, and on the demo copy; `/metricas` and `/cobertura` contain the commands' lines in
-order; the `/ficha` figures match `comandos.ficha` for the same NIF; a missing table gives a
-503 page naming it (`EsquemaIncompleto`), never a stack trace.
+helpers, and on the demo copy; each page contains its command's lines, in order (a test per
+page, against the command's own line-builder on the same base); a natural person's NIF is
+never a link and never gets a dossier; a missing table gives a 503 page naming it
+(`db.migraciones.EsquemaIncompleto`), never a stack trace.
 
 ## 5. Phase 3 — the chat (text-to-SQL), local
 
 ### 5.1 The flow
 
+Each question runs under **one budget of 120 s** (`flujo.py`): each model call gets
+`timeout = budget − elapsed`, and nothing starts once it is spent.
+
 1. `GET /preguntar?q=<question>`. HTMX swaps the answer in; the page shows *pensando…* while
    it waits. `GET` makes an answer re-runnable and linkable during the demo.
 2. **The prompt**: the schema text (§5.2), the rules (§5.3), the few-shot examples from
    `datos/ejemplos_prompt.csv`, the question. The model must answer JSON
-   `{"sql": "...", "explicacion": "..."}` — Ollama's structured output (`format` with a JSON
-   schema), `temperature: 0`.
+   `{"sql": "..." | null, "explicacion": "..."}` — Ollama's structured output (`format` with a
+   JSON schema), `temperature: 0`. **`sql: null` means the data cannot answer**; the page then
+   shows the explanation only.
 3. **`explicacion` describes the query, not the result.** It is written before any row
-   exists, so the model never states a figure. The page labels it *lo que hace la consulta,
-   según el modelo*. **Every number on screen comes from the database.**
-4. **The pre-check** (`guarda.py`): exactly one statement (a trailing `;` is stripped, any
-   other `;` refuses), starting with `SELECT` or `WITH`. It is a courtesy that gives a clear
-   message; **the role is the guard** (§3), and the design does not depend on parsing SQL.
-5. **Execution** as `boe_demo`, in a `READ ONLY` transaction, rolled back always,
-   `fetchmany(201)`: up to 200 rows shown, and *más de 200 filas* when the 201st exists.
-6. **One retry**: if Postgres rejects the SQL (syntax, unknown column, permission), the error
-   text goes back to the model once, with the failed SQL. A second failure is shown as such,
-   SQL and error included. At most two model calls per question.
-7. **Which ledgers it read**: `EXPLAIN (FORMAT JSON)` of the final SQL, run before it, lists
-   the base relations; `concesion`/`cuarentena`/`entidad*`/`convocante*`/`ruta_convocatoria`
-   map to `concesiones`, `contrato*`/`organo*` to `contratos`. The answer ends with **that
-   ledger's coverage rows** from `v_cobertura` (the same rows `metricas` prints as
-   companions). If both ledgers are read, a banner says the two ledgers are never added
-   together, whatever the query did.
-8. **The answer shows**: the question, the explanation, **the SQL**, the rows (NIF links per
-   §4.2), the coverage block, the latency, the model name.
+   exists. The page labels it *lo que hace la consulta, según el modelo*. **Every number on
+   screen that is labelled as a result comes from the database.**
+4. **The pre-check** (`guarda.py`), case-insensitive, after stripping leading whitespace and
+   comments: exactly one statement (a trailing `;` is stripped, any other `;` refuses, even
+   inside a literal), starting with `SELECT`, `WITH` or `(`. It is a courtesy that gives a
+   clear message; **the role is the guard** (§3) — a data-modifying CTE passes the pre-check
+   and the role refuses it. psycopg's extended protocol also rejects multi-statement text.
+5. **Execution** on a fresh connection as `boe_demo_chat`, autocommit off, in a `READ ONLY`
+   transaction, through a **server-side (named) cursor**, `fetchmany(201)`: at most 201 rows
+   ever leave Postgres; up to 200 are shown, and *más de 200 filas* when the 201st exists.
+   **The transaction is rolled back before any model call** (so `idle_in_transaction` never
+   fires during a retry) and the connection closed at the end.
+6. **At most two model calls per question**, and the retry is shared: one retry after
+   invalid JSON, *or* after Postgres rejects the SQL (syntax, unknown column, permission),
+   *or* after the 10 s statement timeout (*la consulta tardó más de 10 s; escribe una más
+   barata*), with the failed SQL and the error. A second failure is shown as such, SQL and
+   error included.
+7. **Which ledgers it read** (`libros.py`), in three layers:
+   1. the result has a column `libro`: its values are the ledgers;
+   2. otherwise the relations named in the SQL text, by a small tokenizer, mapped with
+      `comandos.metricas.LIBROS` plus a hand-written entry for every other allowlisted
+      relation (`v_ventanas_barridas` → concesiones, `v_cobertura` → by `libro` filter or
+      both, `v_adjudicacion`/`organo*`/`l0_documentos` → contratos, `concesion`/`entidad*`/
+      `convocante*`/`ruta_convocatoria`/`v_concesion_rollup` → concesiones, `buscar_*`
+      by function);
+   3. otherwise the base relations of `EXPLAIN (FORMAT JSON)`.
+
+   The answer ends with **that ledger's coverage rows** from `v_cobertura` (the same rows
+   `metricas` prints as companions), read filtered by `libro`. If both ledgers were read, a
+   banner says *esta consulta leyó tablas de los dos libros; los dos libros nunca se suman*.
+8. **The answer shows**: the question, the explanation, **the SQL**, the rows (links per
+   §4.2), the coverage block, the latency, the model name, and which attempt produced it.
 
 ### 5.2 What the model sees
 
-`esquema.py` holds the allowlist — the 15 views, the domain base tables of §1 and the eight
-taxonomies — and builds the schema text **from the catalogue** (`information_schema.columns`
-on the copy, at startup), so a column added later appears without an edit. Each relation
-carries one hand-written line in Spanish saying what one row is. The same list feeds
-`rol_demo.sql`'s grants, and a test asserts the two are equal.
+`esquema.py` holds the **chat allowlist**: the 15 views; the base tables `concesion`,
+`entidad`, `entidad_nombre`, `convocante`, `convocante_grafia`, `organo`, `organo_grafia`,
+`ruta_convocatoria` and the eight taxonomies; and the column pair
+`l0_documentos(documento_id, ventana)`. **`contrato` is not in it** — `v_adjudicacion`
+carries every column a question needs and the lot rule (§1). Not in it either: `cuarentena`
+and `contrato_cuarentena` (0 rows), L0 text, `conteos_dia`, `observaciones_boe`,
+`cola_de_trabajo`, `migracion`, and `chunk` (not copied).
 
-Not in the allowlist: L0 (`l0_paginas`, `l0_documentos`), `conteos_dia`,
-`observaciones_boe`, `cola_de_trabajo`, `migracion`, and `chunk` (not copied).
+It builds the schema text **from the catalogue** (`information_schema.columns` on the copy,
+at startup), so a column added later appears without an edit. Each relation carries one
+hand-written line in Spanish saying what one row is; `l0_documentos` says *el día de
+publicación en el BOE de un anuncio de contratos: únelo por `documento_id`*.
 
 ### 5.3 The rules in the prompt
 
-Taken from `AGENTS.md`, each one line: current rows are `valid_to IS NULL`; grant money is
-`ayuda_equivalente`, never `importe`; grants and contracts are never added together; the
-metric views already apply their own rules, prefer them; dates are `fecha_*` columns; limit
-lists to what was asked.
+Taken from `AGENTS.md` and the views, each one line:
+- current rows are `valid_to IS NULL` (the views already apply it);
+- grant money is `ayuda_equivalente`, never `importe`;
+- **an awardee's contract money is `importe_propio`; the money of a set of lots is
+  `importe_lote` where `representa_al_lote`; never sum `importe_adjudicacion`**;
+- **a contract's date is `l0_documentos.ventana::date`** (stored as text, `YYYY-MM-DD`),
+  joined by `documento_id`; a grant's dates are its `fecha_*` columns;
+- grants and contracts are never added together;
+- the metric views already apply their own rules, prefer them;
+- limit lists to what was asked; answer `sql: null` when the data cannot answer.
 
-### 5.4 The interface
+### 5.4 The interface and the model runtime
 
 ```python
 class Traductor(Protocol):
     nombre: str
-    def traducir(self, mensajes: list[Mensaje]) -> Traduccion: ...
+    def traducir(self, mensajes: list[Mensaje], *, timeout: float) -> Traduccion: ...
 ```
 
-`TraductorOllama` posts to `{BOE_DEMO_MODELO_URL}/api/chat` with `httpx`, timeout 180 s.
-A Bedrock or Anthropic implementation is a second class and a value of an environment
-variable; nothing else changes. **Neither is built now** (DW-7).
+`TraductorOllama` posts to `{BOE_DEMO_MODELO_URL}/api/chat` with `httpx`, with
+`options.num_ctx = 8192`, `keep_alive = -1` (the model stays loaded while the demo runs) and
+`temperature = 0`. At startup the app makes **one warm-up call** with the fixed prefix and
+**fails to start if Ollama's `prompt_eval_count` is ≥ `num_ctx`** — Ollama truncates an
+over-long prompt silently, from the start, which is the schema. A Bedrock or Anthropic
+implementation is a second class and a value of an environment variable; nothing else
+changes. **Neither is built now** (DW-7).
 
-**Done when:** with a fake `Traductor`, tests cover a correct answer, a refused statement, a
-Postgres error followed by a good retry, two failures, a timeout, more than 200 rows, both
-ledgers read, and an unreachable model (*el modelo no responde en <url>*); with Ollama on the
-Mac, the owner asks five questions on screen and gets answers.
+**Done when:** with a fake `Traductor`, tests cover a correct answer, `sql: null`, a refused
+statement, a Postgres error followed by a good retry, invalid JSON followed by a good retry,
+two failures, a statement timeout, the budget running out, a model timeout, more than 200
+rows (asserting at most 201 rows left the server), each row of §5.1 step 7's layers, both
+ledgers read, and an unreachable model (*el modelo no responde en <url>*); with Ollama on
+the Mac, the owner asks five questions on screen and gets answers.
 
 ## 6. Phase 4 — choosing the model, measured on the Mac
 
-`datos/preguntas_demo.csv` holds about **25 questions** a demo would ask, in Spanish and a few
-in English: lookups (*¿cuánto recibió Cruz Roja en enero?*), rankings, a cross-ledger
-question that must not be summed, a question about coverage, one the data cannot answer.
-Each has **reference SQL** whose result is the right answer.
+`datos/preguntas_demo.csv` holds about **30 questions** a demo would ask, in Spanish and a few
+in English: lookups (*¿cuánto recibió Cruz Roja en enero?*), rankings, a contract-money
+question (the lot rule), a contract-date question, a cross-ledger question that must not be
+summed, a question about coverage, and two the data cannot answer. Each has **reference SQL**
+whose result is the right answer (or `—` for unanswerable), run **as `boe_demo_chat`** so no
+reference needs more than the model is allowed.
 
-`comandos.evaluar_preguntas <modelo>` sends each question through the real flow (§5.1), runs
-the reference SQL, and compares the two **result sets** — rows as multisets, numbers to the
-cent, column names ignored, order compared only where the question asks for an order. It
-prints `aciertos/total`, the misses with both SQLs, and median and maximum latency.
+**Protocol** (P5's discipline):
+- The questions are split once into a **development slice (~20)** and a **held-out slice
+  (~10)**. Prompt work — rules, schema lines, few-shot — may look at the development slice
+  only.
+- Before the first held-out run the prompt is **frozen**: the evaluator prints a hash of the
+  rules, the schema lines and `ejemplos_prompt.csv`, and the held-out score is reported with
+  it. Each model is scored on the held-out slice once per frozen prompt.
+- **Few-shot examples and evaluation questions are disjoint** on the text *and* on the SQL
+  with literals replaced by placeholders; a test asserts both.
 
-- **Few-shot examples and evaluation questions are disjoint**, and a test asserts it — the same
-  rule P5 followed: what is scored must not have been shown to the scorer.
+`comandos.evaluar_preguntas <modelo>` sends each question through the real flow (§5.1) and
+compares the **result sets**, with the evaluator's own uncapped read of both SQLs:
+- a candidate is right when, for some assignment of the reference's columns to distinct
+  candidate columns, the rows match as multisets; extra candidate columns are allowed;
+- numbers compare after quantising `numeric` to 2 decimals, unless the question's
+  `tolerancia` field says otherwise; dates compare as dates; text exactly;
+- order is compared only where the question's `orden` field is *sí*; a top-N question with
+  ties at the cut lists the acceptable tie rows in `empates`;
+- `sql: null` is right only for an unanswerable question.
+
+It prints `aciertos_primer_intento/total` and `aciertos_con_reintento/total` per slice, the
+misses with both SQLs, and median and maximum latency. **The owner adjudicates misses that
+are only a matter of format.**
+
 - Candidates, measured, not chosen here: `qwen2.5-coder:7b`, `qwen2.5-coder:3b`, and the
-  already-pulled `gemma4:latest`. **The cloud instance needs RAM ≥ the model's resident size +
-  ~2 GB** (Postgres and the app), so a 9.6 GB model rules out an 8 GB instance whatever it
-  scores.
+  already-pulled `gemma4:latest` and `nimble:9b-q4_K_M`. For each, `ollama ps` at
+  `num_ctx = 8192` gives the **resident size** and the `PROCESSOR` column (gemma4 at 9.6 GB is
+  near macOS's GPU working-set limit on 16 GB; a CPU/GPU split must be seen, not assumed).
+- These are **Mac measurements for the local demo**. A cloud instance runs on CPU (DW-13: at
+  most 8 GiB free); measuring CPU latency is the first step of the AWS design (§8), and the
+  model it picks may differ.
 - **The questions and their reference answers are Claude's draft; the owner reviews them**
   before any model is scored, as the owner reviewed P4's guide.
 
-**Done when:** each candidate has a printed score and latencies on the Mac, recorded in
-`PROGRESS.md`; the owner has picked one.
+**Done when:** each candidate has a printed score per slice, resident size, processor split
+and latencies on the Mac, recorded in `PROGRESS.md`; the owner has picked one for the local
+demo.
 
 ## 7. Phase 5 — packaging, local
 
 - `despliegue/Dockerfile`: `python:3.12-slim`, `uv sync --frozen --extra web --no-dev`,
-  runs `python -m boe_agent.comandos.web` on `0.0.0.0:8000`.
-- `despliegue/docker-compose.demo.yml`: `db` (`pgvector/pgvector:pg16`; first start restores
-  the dump and runs `rol_demo.sql` from `/docker-entrypoint-initdb.d`), `web`, `ollama`
-  (`ollama/ollama`, a volume for models, the chosen model pulled on first start).
-- **On the Mac the `ollama` service is skipped** and `web` points at the host's Ollama
-  (`http://host.docker.internal:11434`): Docker on macOS has no access to the GPU, so a
-  containerised model there would measure something the demo will never use. On AWS, the
-  container is the only Ollama.
-- The dump is not committed (`.gitignore`); it travels separately (§8).
+  runs `python -m boe_agent.comandos.web` on `0.0.0.0:8000` inside the container.
+- `despliegue/docker-compose.demo.yml`, two services:
+  - `db`: `pgvector/pgvector:pg16`, a `mem_limit`, port `127.0.0.1:5434:5432`. On an empty
+    volume its `/docker-entrypoint-initdb.d` runs, in name order, `10-restaurar.sh`
+    (`pg_restore` of the mounted dump — the entrypoint does not run a `.dump` by itself) and
+    `20-roles.sh` (§3).
+  - `web`: the image above, port `127.0.0.1:8000:8000`, given **only** the two demo DSNs and
+    the model settings — never `POSTGRES_PASSWORD`. It points at the host's Ollama
+    (`http://host.docker.internal:11434`): Docker on macOS has no access to the GPU, so a
+    containerised model there would measure something the local demo never uses.
+- No `ollama` service in this design: that belongs to the AWS design (DW-12).
 
 **Done when:** `docker compose -f despliegue/docker-compose.demo.yml up` on the Mac, from an
-empty volume, serves every page and the chat at `http://localhost:8000`.
+empty volume and the dump file, serves every page and the chat at `http://localhost:8000`.
 
-## 8. Phase 6 — AWS, last
+## 8. AWS — not in this design (DW-12)
 
-Written as an outline here; **the step-by-step runbook is written when this phase starts**,
-against AWS's documentation of that day (free-tier terms changed in 2025 and may change
-again), and every step is the owner's to run — they create resources and spend money.
+A different session designs and runs it, against AWS's documentation of that day, and every
+step that creates resources or spends money is the owner's. Known now, so that session starts
+from it:
 
-1. **Account safety**: MFA on root, an admin user through IAM Identity Center, a **budget
-   with an alert** at a few euros, free-tier usage alerts on.
-2. **Which free tier**: *Billing → Free Tier* says whether the account is on the credit-based
-   free plan or the legacy 12-month tier; the EC2 console's *free tier eligible* filter gives
-   today's instance list. The instance size is then the smallest with RAM ≥ the chosen
-   model + ~2 GB (§6); if none is eligible, it is an hourly cost paid only while running.
-3. **Region**: `eu-south-2` (Spain) or `eu-west-1`, whichever offers the chosen type.
-4. **Network**: a security group with **no inbound rules**. No Elastic IP, no domain, no
-   certificate.
-5. **Instance role**: `AmazonSSMManagedInstanceCore`, plus read access to one private S3
-   bucket holding the dump.
-6. **Instance**: Ubuntu 24.04 or Amazon Linux 2023, gp3 disk of 30 GB, user data that installs
-   Docker and the compose plugin.
-7. **Data and code**: the dump uploaded to the private bucket; the repository cloned at a
-   tag; `docker compose up -d`; the model pulled once onto the volume.
-8. **Access from the Mac**: AWS CLI + the Session Manager plugin, then
-   `aws ssm start-session --target <instance-id> --document-name
-   AWS-StartPortForwardingSession --parameters portNumber=8000,localPortNumber=8000`, and
-   `http://localhost:8000` in the browser that is screen-shared.
-9. **Between demos**: stop the instance (only the disk is billed); start it before the next.
-10. **Teardown**: terminate the instance, delete the volume, the bucket and the role.
-
-**Done when:** the owner, from the Mac, opens the demo through the tunnel, asks the five
-questions of §5, and stops the instance afterwards.
+- **Free plan (DW-13)**: free types include `t3/t4g.micro` (1 GiB), `t3/t4g.small` (2 GiB),
+  `c7i-flex.large` (4 GiB) and `m7i-flex.large` (8 GiB, 2 vCPU) — to be re-checked in the
+  console. Under "RAM ≥ resident model + ~2 GB", only `m7i-flex.large` holds a coding model:
+  a 3B fits, a 7B is borderline, `gemma4` and `nimble:9b` do not. No GPU type is free, and a
+  new account has a zero vCPU quota for G instances.
+- **CPU latency is unmeasured and probably the deciding number**: estimated ~10–20 prompt
+  tokens/s for 7B on two vCPUs, so a cold 5–7k-token prompt could take minutes, above the
+  120 s budget. Its first step is to measure each candidate CPU-only (Docker's Ollama on the
+  Mac, or `num_gpu: 0`), cold and warm. If a warm 7B exceeds ~60 s, the cheaper path is
+  DW-7's switch to Bedrock or the Anthropic API, not a GPU instance.
+- **Networking**: the default VPC with an auto-assigned public IPv4 (billed hourly) and a
+  security group with no inbound rules gives SSM, S3 and the pulls their outbound route; VPC
+  interface endpoints cost more. T3/T4g default to *unlimited* credits; set *standard*.
+- **Code and data**: a `git bundle` (or the built image as a tarball) and the dump in one
+  private S3 bucket — a clone would need credentials on the instance. `ollama/ollama` does
+  not pull a model on start; one command does, once, onto its volume.
+- **Access**: `aws ssm start-session … AWS-StartPortForwardingSession` to port 8000; stop the
+  instance between demos; teardown deletes the instance, volume, bucket and role.
 
 ## 9. Error handling, in one place
 
 | Situation | What the visitor sees |
 |---|---|
 | a table or view missing on the copy | a 503 page naming it (`EsquemaIncompleto`) |
-| the model unreachable or too slow (180 s) | *el modelo no responde en <url>*, no SQL run |
-| the model's output is not the JSON asked for | one retry; then the raw output, labelled |
+| a masked `/ficha` input | `MENSAJE_ENMASCARADO`, no query |
+| a natural person's NIF on `/ficha` | *la demo no muestra fichas de personas físicas* |
+| the model unreachable, or the budget spent | *el modelo no responde en <url>*, no SQL run |
+| the model's output is not the JSON asked for | the shared retry; then the raw output, labelled |
+| `sql: null` | the explanation: the data cannot answer |
 | the pre-check refuses the SQL | the SQL, and which rule refused it |
-| Postgres refuses it (permission, syntax) | one retry with the error; then SQL + error |
-| the query exceeds 10 s | *la consulta tardó más de 10 s*, the SQL |
+| Postgres refuses it (permission, syntax) | the shared retry; then SQL + error |
+| the query exceeds 10 s | the shared retry; then *la consulta tardó más de 10 s*, the SQL |
 | more than 200 rows | 200 rows and *más de 200 filas* |
 
 Every chat outcome is logged as one line to stdout: question, SQL, outcome, rows, latency,
-model. Nothing is written to the database.
+model, attempt. Nothing is written to the database.
 
 ## 10. Testing
 
 The suite's conventions hold (`tests/` mirrors `src/`; `db` tests on testcontainers).
 
 - `tests/web/`: every route through FastAPI's `TestClient` (it uses `httpx`) on a
-  testcontainers base; the figure-equality tests of §4.1; the 503 path.
-- `tests/pregunta/`: the pre-check; the flow with a fake `Traductor` (§5.4's list); the
-  ledger mapping from an `EXPLAIN` plan; allowlist equals grants; few-shot ∩ evaluation = ∅.
-- `tests/db/test_rol_demo.py`: `rol_demo.sql` applied to a testcontainers base, then §3's
-  refusals, one test each, each with its mutation (drop the line that makes it pass, watch
-  it go green-to-red).
-- The two extracted line-builders: the existing `metricas`/`cobertura` tests, unchanged.
+  testcontainers base with the roles applied; each page's lines against its command's
+  line-builder (§4.3); the NIF-link rule including personal NIFs and the `nif:` prefix; the
+  masked and personal `/ficha` refusals; the 503 path.
+- `tests/pregunta/`: the pre-check; the flow with a fake `Traductor` (§5.4's list); the ledger
+  layers (one test per row of §5.1 step 7, including a target-list `buscar_*` call and
+  `v_cobertura` filtered by `libro`); the server-side cap (a 10⁵-row fixture, at most 201
+  rows transferred); the evaluator's comparison rules; few-shot ∩ evaluation = ∅ on text and
+  on normalised SQL; the generated GRANT block equals the committed file.
+- `tests/db/test_roles_demo.py`: the roles applied to a testcontainers base, then §3's
+  *allowed* and *refused* lists, one test each; each refusal that depends on a line of the
+  file carries its mutation (drop the line, watch it go green-to-red); the EXECUTE list
+  equals what `pg_depend` says the allowlisted views call.
+- The extracted readers and line-builders: the existing command tests, unchanged.
 - A `modelo` marker, deselected by default like `red`, for the one test that talks to a real
   local Ollama.
 
 ## 11. What this does not do
 
-- No writes, no ingestion, no scheduler in the cloud: the demo is a snapshot of 5433 on the
-  dump day. Refreshing it is a new dump.
-- No login, no rate limit, no HTTPS: there is no inbound port (DW-4, DW-9). **If the demo
-  ever becomes a public URL, all three come back as a new design.**
+- No writes, no ingestion, no scheduler: the demo is a snapshot of 5433 on the dump day.
+  Refreshing it is a new dump.
+- No login, no rate limit, no HTTPS: it listens on `127.0.0.1` only (DW-4).
+  **If the demo ever becomes a public URL, all three come back as a new design.**
+- No AWS (DW-12), no `ollama` container, no Bedrock or Anthropic client (DW-7).
 - No chat memory across questions; each question stands alone.
 - No charts in this version; pairs and tables first.
-- No Bedrock or Anthropic client yet (DW-7).
+- No dossiers of natural persons (DW-11).
 
 ## 12. Open for the owner
 
-1. Review the ~25 demo questions and their reference answers (§6) before scoring.
-2. Pick the model from the measured scores (§6).
-3. Agree that `chunk` (73 rows, created by no migration) stays out of the demo copy (§3).
-4. When phase 6 starts: the account's free-tier kind and the region (§8).
+1. Review the ~30 demo questions, their reference answers and the slice split (§6) before
+   any scoring.
+2. Adjudicate format-only misses and pick the model from the measured scores (§6).
+3. Later, in its own session: the AWS design (§8).
