@@ -1,6 +1,6 @@
 # Unit S9f — Tidy-up of the deferred review minors, Design, 2026-10-02
 
-> **Status: design.** Asked for by the owner, 2026-10-02 ("go ahead with 5, 6 and 7"), after
+> **Status: built and merged locally (`67f28d4`, 2026-10-02, not pushed); `0031` applied on 5433 (`PROGRESS.md` §43).** Asked for by the owner, 2026-10-02 ("go ahead with 5, 6 and 7"), after
 > the controller listed what was left once S9e was pushed: the S9e docs that still say "not
 > pushed" (5), four minors deferred by S9c's and S9b's reviews (6), and two shortcuts S9e's
 > final review left in tests (7). None of them moves a figure on 5433.

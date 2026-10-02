@@ -56,6 +56,8 @@ P5 (the award-route classifier) waits on P4's labels: the file ships with 0 of 2
 
 > *2026-10-02: S9e (`PROGRESS.md` §42). `0030` makes the contracts quarantine share in `v_cobertura` count each announcement once and adds `cuarentena con contrato vigente`; `proyeccion_boe` reports `parciales`, the day guard ignores them and the range guard keeps counting them. Applied on 5433, where no contract quarantine row exists: `0/1238`, companion `0/0`. Merged locally; pushed by the owner 2026-10-02.*
 
+> *2026-10-02, later: S9f (`PROGRESS.md` §43). `0031` makes both `dinero retirado` rows of `v_cobertura` break a `valid_from` tie by `version_id`; `buscar` reports a missing migration like `ficha` and `metricas`; deferred test minors closed. Applied on 5433; no figure moved. Merged locally, not pushed.*
+
 > *The unit-8 row read "`anuncio`/`lote`" from 2026-09-17 to 2026-09-22. **Neither table
 > has ever existed**: unit 8 built `contrato` and `contrato_cuarentena`, decision 16 having
 > collapsed the pair into one row per award. The error was not cosmetic — the buyer columns
