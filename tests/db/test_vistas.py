@@ -2119,3 +2119,87 @@ class TestLaCuarentenaDeContratosCuentaCadaAnuncioUnaVez:
         assert _par_de_cobertura(conn, "cuarentena con contrato vigente")[:2] == (
             Decimal("0"), Decimal("0"),
         )
+
+
+# ----------------- dinero retirado desempata la última versión (0031, S9f)
+
+#: `(importe de la primera versión, importe de la segunda, cuál es de longitud cero)`.
+#: La segunda se inserta después y tiene el `version_id` mayor; su importe es
+#: unas veces el mayor y otras el menor, para que la cifra esperada siga el
+#: orden de inserción y no el importe.
+DESEMPATES = [
+    pytest.param(Decimal("500.00"), Decimal("100.00"), "segunda", id="la-segunda-es-la-menor"),
+    pytest.param(Decimal("100.00"), Decimal("500.00"), "segunda", id="la-segunda-es-la-mayor"),
+    pytest.param(Decimal("500.00"), Decimal("100.00"), "primera", id="la-primera-es-de-longitud-cero"),
+    pytest.param(Decimal("100.00"), Decimal("500.00"), "primera", id="la-primera-de-longitud-cero-es-la-menor"),
+]
+
+#: Instante común a las dos versiones de la clave; `0031` decide entre ellas
+#: sólo por `version_id`, porque `valid_from` empata.
+EMPATE_VALID_FROM = "2026-09-14"
+
+
+def _dos_versiones_con_el_mismo_valid_from(primera, segunda, de_longitud_cero):
+    """`(valid_from, valid_to)` de cada una de las dos versiones cerradas.
+
+    Una es de longitud cero (`valid_to = valid_from`), que la CHECK
+    `valid_to >= valid_from` admite; la otra dura dos días."""
+    cero = (EMPATE_VALID_FROM, EMPATE_VALID_FROM)
+    larga = (EMPATE_VALID_FROM, "2026-09-16")
+    return (cero, larga) if de_longitud_cero == "primera" else (larga, cero)
+
+
+class TestDineroRetiradoDesempataLaUltimaVersionPorVersionId:
+    """`0031` (S9f): dos versiones cerradas de una clave que comparten
+    `valid_from` -- una de ellas de longitud cero -- y sin versión vigente.
+    La "última" es la de mayor `version_id`, la insertada después.
+
+    Por qué `INSERT` directo con `valid_from`/`valid_to` explícitos y no una
+    función del repositorio: ninguna escribe una versión de longitud cero
+    (`db/concesiones_versionadas.py` y `db/contratos.py` cierran una versión
+    cuando llega la siguiente, con `valid_to = now()`), así que ese estado
+    sólo se construye a mano; las tablas son las reales y todas sus CHECK
+    corren."""
+
+    @pytest.mark.parametrize("primera, segunda, de_longitud_cero", DESEMPATES)
+    def test_concesiones_gana_la_version_insertada_despues(
+        self, conn, primera, segunda, de_longitud_cero
+    ):
+        (desde1, hasta1), (desde2, hasta2) = _dos_versiones_con_el_mismo_valid_from(
+            primera, segunda, de_longitud_cero
+        )
+        _sembrar_concesiones(
+            conn,
+            [
+                {"cod_concesion": "V31", "importe": primera, "ayuda_equivalente": primera,
+                 "valid_from": desde1, "valid_to": hasta1},
+                {"cod_concesion": "V31", "importe": segunda, "ayuda_equivalente": segunda,
+                 "valid_from": desde2, "valid_to": hasta2},
+            ],
+        )
+        ids = _todo(conn, "SELECT version_id FROM concesion ORDER BY version_id")
+        assert ids[0][0] < ids[1][0]
+        assert _par_de_cobertura(conn, "dinero retirado", "concesiones")[:2] == (
+            segunda, segunda,
+        )
+
+    @pytest.mark.parametrize("primera, segunda, de_longitud_cero", DESEMPATES)
+    def test_contratos_gana_la_version_insertada_despues(
+        self, conn, primera, segunda, de_longitud_cero
+    ):
+        (desde1, hasta1), (desde2, hasta2) = _dos_versiones_con_el_mismo_valid_from(
+            primera, segunda, de_longitud_cero
+        )
+        caso = ("BOE-B-2025-8301", "1", "A08435356", "ALFA, S.A.", "0", ORGANO_UNO, "1")
+        _sembrar_contratos(
+            conn,
+            [
+                _adjudicacion(0, caso, importe_adjudicacion=primera,
+                              valid_from=desde1, valid_to=hasta1),
+                _adjudicacion(1, caso, importe_adjudicacion=segunda,
+                              valid_from=desde2, valid_to=hasta2),
+            ],
+        )
+        ids = _todo(conn, "SELECT version_id FROM contrato ORDER BY version_id")
+        assert ids[0][0] < ids[1][0]
+        assert _par_de_cobertura(conn, "dinero retirado")[:2] == (segunda, segunda)
