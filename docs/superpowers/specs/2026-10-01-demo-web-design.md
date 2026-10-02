@@ -28,10 +28,15 @@ Chosen with the owner in a brainstorming session, 2026-09-28 to 2026-10-01:
 The rest of this document is the design those decisions leave open; every choice in it is
 reversible by an edit. Nothing here writes a migration.
 
-## 1. What exists, measured (read-only, 5433, 2026-10-01)
+## 1. What exists, measured (read-only, 5433, 2026-10-01; re-measured 2026-10-02)
+
+*(2026-10-02: re-measured after S9d–S9f landed on `main`. Only three figures moved:
+`migracion` 29 → 31 rows (`0030`, `0031`), `v_cobertura` 145 → 146 rows (S9e's
+`cuarentena con contrato vigente`), and the 15 views are the same 15. Sizes, row counts,
+tables, functions and extensions are unchanged.)*
 
 - **Size: 190 MB.** 91,236 current `concesion` rows, 1,648 current `contrato` rows,
-  29 rows in `migracion` (`0001`–`0029`), 145 rows in `v_cobertura`. Largest tables:
+  31 rows in `migracion` (`0001`–`0031`), 146 rows in `v_cobertura`. Largest tables:
   `concesion` 92 MB, `entidad_nombre` 35 MB, `entidad` 33 MB, `l0_documentos` 8.1 MB,
   `l0_paginas` 8.0 MB, `contrato` 1.3 MB.
 - **15 views**: `v_adjudicacion`, `v_cobertura`, `v_concesion_rollup`,
@@ -57,6 +62,10 @@ reversible by an edit. Nothing here writes a migration.
   measured error, the companions after every metric — exists only as `print` calls.
 - **The default DSN is `localhost:5432`** (`db/conexion.py`) while the compose database is on
   `5433`; the mismatch is documented in `docker-compose.yml` and stays.
+- **`v_ventanas_barridas` has three months**: `2025-01` 31/31, `2025-02` 28/28, and
+  `2026-09` 3/30 — three BDNS windows (2026-09-03 to 05) fetched on 2026-09-12 by the
+  first units' live runs. `v_cobertura` carries the same `2026-09` rows (`ventanas del mes
+  barridas`, `descartes de L0`), so `/` and `/cobertura` show them as the commands do.
 - **The owner's Mac**: Apple M1 Pro, 16 GB; Ollama installed, one model pulled
   (`gemma4:latest`, 9.6 GB on disk). Docker 29.7.2.
 
@@ -88,9 +97,8 @@ despliegue/                 rol_demo.sql, Dockerfile, docker-compose.demo.yml, A
   `httpx` + `psycopg`; the Ollama client uses `httpx`, which is already there. The chat uses
   `GET` (§5.1), so `python-multipart` is not needed.
 - `AGENTS.md`'s entry-point list grows to 21; `comandos.web` and `comandos.evaluar_preguntas`
-  are read-only towards the database and apply no migration. *(The numbers are as of
-  `5aa102c`; another unit open in a worktree on 2026-10-01 may land first, so they are
-  re-counted at merge.)*
+  are read-only towards the database and apply no migration. *(Nineteen today, at
+  `d69827e`, 2026-10-02; re-counted at merge.)*
 - Configuration is environment variables, as `BOE_AGENT_DSN` already is:
   `BOE_DEMO_DSN` (the app's connection, as the demo role), `BOE_DEMO_MODELO_URL`
   (default `http://localhost:11434`), `BOE_DEMO_MODELO` (the Ollama model name). No config
