@@ -235,7 +235,7 @@ SELECT 'concesiones', 'registros retirados', NULL,
   FROM (SELECT cod_concesion, bool_or(valid_to IS NULL) AS vigente
           FROM concesion GROUP BY cod_concesion) AS r
 UNION ALL
-SELECT 'concesiones', 'dinero retirado', NULL,
+SELECT 'concesiones', 'dinero retirado', NULL,        -- `0031` (S9f): desempate
        coalesce(sum(ayuda_equivalente) FILTER (WHERE NOT vigente), 0),
        coalesce(sum(ayuda_equivalente), 0),
        'euros de ayuda_equivalente de la ultima version de cada registro visto'
@@ -252,7 +252,7 @@ SELECT 'contratos', 'registros retirados', NULL,       -- `0029` (S9c): al grano
          GROUP BY documento_id, coalesce(lote, '-'),
                   clave_adjudicatario(nif_adjudicatario, adjudicatario_raw)) AS r
 UNION ALL
-SELECT 'contratos', 'dinero retirado', NULL,           -- `0029` (S9c): al grano del lote
+SELECT 'contratos', 'dinero retirado', NULL,           -- `0029` (S9c): al grano del lote; `0031` (S9f): desempate
        coalesce(sum(euros) FILTER (WHERE NOT vigente), 0),
        coalesce(sum(euros) FILTER (WHERE NOT vigente), 0)
        + (SELECT coalesce(sum(importe_lote) FILTER (WHERE representa_al_lote), 0)
