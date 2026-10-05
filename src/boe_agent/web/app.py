@@ -39,7 +39,10 @@ MENSAJE_PERSONA = "la demo no muestra fichas de personas físicas"
 def _es_de_persona(clave: str) -> bool:
     """`True` si `clave` (`nif:X`) es la de una persona física. Una clave
     `idp:N` no lleva NIF y no lo es."""
-    return clave.startswith("nif:") and enlaces.es_nif_de_persona(clave[4:])
+    # Una clave con `*` sería un NIF enmascarado: no llega a ficha aunque hoy
+    # ninguna se resuelva así (la 0029 les deja la clave en NULL).
+    return clave.startswith("nif:") and (
+        "*" in clave or enlaces.es_nif_de_persona(clave[4:]))
 
 
 @dataclass(frozen=True)
@@ -81,6 +84,12 @@ def crear_app(config: Configuracion) -> FastAPI:
         # `statement_timeout` de 30 s de las páginas).
         return pagina(
             request, "la base de la demo no responde", [type(exc).__name__], estado=503)
+
+    @app.exception_handler(psycopg.DataError)
+    def entrada_no_valida(request: Request, exc: psycopg.DataError):
+        # Lo que Postgres no acepta como texto (un NUL en `q`): culpa de la
+        # entrada, no de la base. Sólo la clase, por lo mismo que arriba.
+        return pagina(request, "la entrada no es válida", [type(exc).__name__], estado=400)
 
     @app.get("/", response_class=HTMLResponse)
     def inicio(request: Request):

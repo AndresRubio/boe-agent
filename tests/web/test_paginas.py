@@ -95,3 +95,19 @@ def test_un_nif_vacio_es_el_formulario(demo):
 def test_lo_enmascarado_no_se_busca(demo):
     html = demo["cliente"].get("/ficha", params={"q": "****1234*"}).text
     assert lineas_de(html) == [ficha.MENSAJE_ENMASCARADO]
+
+
+@pytest.mark.parametrize("ruta, params", (
+    ("/buscar", {"q": "cruz\x00roja"}),
+    ("/ficha", {"q": "cruz\x00roja"}),
+))
+def test_un_nul_en_la_entrada_es_un_400_y_no_un_500(demo, ruta, params):
+    r = demo["cliente"].get(ruta, params=params)
+    assert r.status_code == 400
+    assert "la entrada no es válida" in r.text
+
+
+def test_una_clave_enmascarada_cuenta_como_persona():
+    from boe_agent.web.app import _es_de_persona
+    assert _es_de_persona("nif:****5678*")
+    assert not _es_de_persona("nif:Q2866001G")
