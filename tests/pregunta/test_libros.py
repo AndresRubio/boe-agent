@@ -58,3 +58,48 @@ def test_toda_relacion_permitida_tiene_libro():
 def test_las_vistas_de_metricas_coinciden_con_las_del_comando():
     for vista, libros in metricas.LIBROS.items():
         assert LIBRO_DE[vista] == frozenset(libros), vista
+
+
+def test_los_nombres_ignoran_literales():
+    # ILIKE literal should not count concesion
+    assert por_nombres(
+        "SELECT * FROM v_adjudicacion WHERE objeto ILIKE '%concesion%'"
+    ) == {CONTRATOS}
+
+
+def test_los_nombres_ignoran_comentarios():
+    # Line comment should not count concesion
+    assert por_nombres("SELECT 1 -- concesion") is None
+
+
+def test_cobertura_con_operadores_desiguales():
+    # <> means both ledgers
+    assert por_nombres(
+        "SELECT count(*) FROM v_cobertura "
+        "WHERE libro <> 'contratos'"
+    ) == AMBOS
+    # != means both ledgers
+    assert por_nombres(
+        "SELECT count(*) FROM v_cobertura "
+        "WHERE libro != 'contratos'"
+    ) == AMBOS
+
+
+def test_cobertura_con_not():
+    # NOT in any form means both ledgers
+    assert por_nombres(
+        "SELECT * FROM v_cobertura WHERE NOT (libro = 'contratos')"
+    ) == AMBOS
+
+
+def test_cobertura_con_igualdad_sigue_siendo_uno():
+    # = still filters to one ledger
+    assert por_nombres(
+        "SELECT * FROM v_cobertura WHERE libro = 'contratos'"
+    ) == {CONTRATOS}
+
+
+def test_un_guion_doble_dentro_de_un_literal_no_es_comentario():
+    sql = "SELECT * FROM v_adjudicacion WHERE objeto = '--' AND 1 = 1 -- concesion"
+    assert por_nombres(sql) == {CONTRATOS}
+    assert por_nombres("SELECT '/*', * FROM concesion -- */ v_adjudicacion") == {CONCESIONES}

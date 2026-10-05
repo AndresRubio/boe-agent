@@ -9,7 +9,8 @@ from boe_agent.pregunta.guarda import Rechazo, comprobar
     ("SELECT 1", "SELECT 1"),
     ("select 1;", "select 1"),
     ("  -- comentario\nSELECT 1 ;  ", "SELECT 1"),
-    ("/* uno */ /* dos */ WITH x AS (SELECT 1) SELECT * FROM x", "WITH x AS (SELECT 1) SELECT * FROM x"),
+    ("/* uno */ /* dos */ WITH x AS (SELECT 1) SELECT * FROM x",
+     "WITH x AS (SELECT 1) SELECT * FROM x"),
     ("(SELECT 1) UNION (SELECT 2)", "(SELECT 1) UNION (SELECT 2)"),
 ))
 def test_lo_que_pasa(entrada, salida):

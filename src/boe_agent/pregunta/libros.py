@@ -52,6 +52,11 @@ LIBRO_DE: dict[str, frozenset[str]] = {
 }
 
 _IDENTIFICADOR = re.compile(r"[a-z_][a-z0-9_]*")
+# Un solo recorrido, para que un `--` dentro de un literal no se lea como
+# comentario ni una comilla dentro de un comentario como literal.
+_LITERAL_O_COMENTARIO = re.compile(r"'(?:''|[^'])*'|--[^\n]*|/\*.*?\*/", re.S)
+_FILTRO_LIBRO = re.compile(r"\blibro\s*=\s*'(concesiones|contratos)'")
+_NEGACION = re.compile(r"<>|!=|\bnot\b")
 
 
 def por_columna(columnas, filas) -> frozenset[str] | None:
@@ -65,18 +70,21 @@ def por_columna(columnas, filas) -> frozenset[str] | None:
 
 
 def por_nombres(sql: str) -> frozenset[str] | None:
-    """Los libros de las relaciones y funciones que el texto nombra.
-    `v_cobertura` cuenta como el libro de su filtro si el texto cita uno
-    solo de los dos entre comillas, y como los dos si no."""
+    """Los libros de las relaciones y funciones que el texto nombra, sin
+    contar literales ni comentarios. Una CTE o un alias que se llame como una
+    tabla cuenta: el error va hacia más libros, nunca hacia menos.
+    `v_cobertura` cuenta como un libro sólo si el texto la filtra con
+    `libro = '…'` por uno solo y no tiene `<>`, `!=` ni `not`; si no, como
+    los dos."""
     texto = sql.lower()
-    nombres = set(_IDENTIFICADOR.findall(texto))
+    nombres = set(_IDENTIFICADOR.findall(_LITERAL_O_COMENTARIO.sub(" ", texto)))
     libros: set[str] = set()
     for nombre in nombres & LIBRO_DE.keys():
         libros |= LIBRO_DE[nombre]
     if "v_cobertura" in nombres:
-        citados = {libro for libro in (CONCESIONES, CONTRATOS)
-                   if f"'{libro}'" in texto}
-        libros |= citados if len(citados) == 1 else (_C | _K)
+        citados = set(_FILTRO_LIBRO.findall(texto))
+        uno = len(citados) == 1 and not _NEGACION.search(texto)
+        libros |= citados if uno else (_C | _K)
     return frozenset(libros) or None
 
 
