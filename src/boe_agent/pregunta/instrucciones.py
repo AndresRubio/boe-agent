@@ -40,8 +40,9 @@ REGLAS = (
     "Usa sólo las columnas que el esquema da a cada relación. concesion no tiene"
     " convocante_id (v_concesion_rollup sí); las v_metrica_* no traen nombres: un"
     " convocante_id se nombra uniéndolo a convocante.id, una clave a entidad.clave.",
-    "Al agrupar o clasificar por una clave (NIF, id), quita la clave nula con WHERE … IS NOT"
-    " NULL y ordena con DESC NULLS LAST.",
+    "En una lista de los N mayores por una clave (NIF, id), quita la clave nula con WHERE …"
+    " IS NOT NULL y ordena siempre con DESC NULLS LAST: una suma sin filas con importe es"
+    " nula y, sin NULLS LAST, encabeza la lista.",
     "Cuántos de un total tienen un defecto se lee de v_cobertura (numerador, denominador),"
     " con libro, figura y ventana IS NULL para el total; no lo recalcules. Figuras de"
     " contratos: adjudicatario sin clave; completitud del sumario; comprador sin dominio"

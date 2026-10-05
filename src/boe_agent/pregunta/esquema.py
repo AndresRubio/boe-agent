@@ -116,8 +116,8 @@ DESCRIPCIONES = {
         "política) de un libro: filas y euros"
     ),
     "v_metrica_concentracion_convocante": (
-        "un convocante de concesiones, sólo por convocante_id (el nombre está en "
-        "convocante): beneficiarios, euros, euros del mayor y de los tres mayores, HHI"
+        "un convocante (convocante_id; nombre en convocante): beneficiarios, euros "
+        "(su total), euros_top1 y euros_top3 (de su mayor y sus 3 mayores beneficiarios), HHI"
     ),
     "v_metrica_concentracion_organo": (
         "un órgano comprador de contratos: adjudicatarios, euros, euros sin clave y "
@@ -158,12 +158,12 @@ DESCRIPCIONES = {
         "y horizonte de observación en días"
     ),
     "concesion": (
-        "una versión de una concesión de BDNS (vigente si valid_to es nulo); el "
-        "dinero autoritativo es ayuda_equivalente, no importe"
+        "una versión de una concesión de BDNS (vigente si valid_to es nulo); el dinero es "
+        "ayuda_equivalente, no importe; sin convocante_id (está en v_concesion_rollup)"
     ),
     "entidad": (
         "una entidad beneficiaria de BDNS (clave 'nif:…' o 'idp:…'), con su NIF o "
-        "id_persona y su tipo"
+        "id_persona y su tipo; nombre_preferido va en mayúsculas: búscalo con buscar_entidades"
     ),
     "entidad_nombre": (
         "una grafía del nombre de una entidad tal como la fuente la publicó "
