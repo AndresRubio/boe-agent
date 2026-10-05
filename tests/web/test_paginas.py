@@ -1,0 +1,97 @@
+"""Métricas, búsqueda y ficha pintan las líneas de su comando; lo enmascarado
+y las personas físicas no llegan a ficha (diseño §4.2, §4.3, DW-11)."""
+
+import pytest
+
+from boe_agent.comandos import buscar, ficha, metricas
+from boe_agent.db import ficha as db_ficha
+from boe_agent.dominio.entrada_ficha import Texto, clasificar
+from boe_agent.web.app import MENSAJE_PERSONA
+from tests.web.conftest import DNI, lineas_de, partido
+
+pytestmark = pytest.mark.db
+
+
+def test_metricas(demo):
+    filas, companeras = metricas.leer_metricas(demo["admin"])
+    esperadas = metricas.lineas_informe(filas, companeras, metricas.medidas())
+    respuesta = demo["cliente"].get("/metricas")
+    assert respuesta.status_code == 200
+    assert lineas_de(respuesta.text) == partido(esperadas)
+
+
+def test_buscar(demo):
+    esperadas = buscar.lineas_busqueda("prueba", buscar.leer_busqueda(demo["admin"], "prueba"))
+    assert lineas_de(demo["cliente"].get("/buscar", params={"q": "prueba"}).text) == esperadas
+
+
+def test_buscar_sin_texto_es_el_formulario(demo):
+    respuesta = demo["cliente"].get("/buscar")
+    assert respuesta.status_code == 200
+    assert 'class="informe"' not in respuesta.text
+
+
+def test_una_persona_fisica_sale_en_texto_y_sin_enlace(demo):
+    html = demo["cliente"].get("/buscar", params={"q": "persona"}).text
+    assert DNI in html
+    assert f'href="/ficha/{DNI}"' not in html
+
+
+def test_un_cif_sale_enlazado(demo):
+    html = demo["cliente"].get("/buscar", params={"q": "prueba"}).text
+    assert 'href="/ficha/A08435356"' in html
+
+
+def test_ficha_por_nif(demo):
+    entrada = clasificar("A08435356")
+    resolucion = db_ficha.resolver(demo["admin"], entrada)
+    leida = db_ficha.leer_ficha(demo["admin"], resolucion.clave, tablas=ficha.TABLAS_EXIGIDAS)
+    esperadas, _ = ficha.lineas_salida("A08435356", resolucion, leida)
+    assert lineas_de(demo["cliente"].get("/ficha/A08435356").text) == partido(esperadas)
+
+
+def test_ficha_por_texto_con_candidatas_o_ninguna(demo):
+    resolucion = db_ficha.resolver(demo["admin"], clasificar("nadie de nada"))
+    esperadas, _ = ficha.lineas_salida("nadie de nada", resolucion, None)
+    html = demo["cliente"].get("/ficha", params={"q": "nadie de nada"}).text
+    assert lineas_de(html) == esperadas
+
+
+@pytest.mark.parametrize("ruta, params", (
+    (f"/ficha/{DNI}", None),
+    ("/ficha", {"q": DNI}),
+    ("/ficha", {"q": "persona fisica de prueba"}),  # resuelve por texto a nif:12345678Z
+))
+def test_ninguna_ficha_de_persona_fisica(demo, ruta, params):
+    assert lineas_de(demo["cliente"].get(ruta, params=params).text) == [MENSAJE_PERSONA]
+
+
+@pytest.mark.parametrize("ruta, params", (
+    ("/ficha/lanzarote", None),
+    ("/ficha", {"q": "lanzarote"}),
+))
+def test_una_palabra_con_forma_de_persona_pero_sin_digitos_se_busca_como_texto(
+        demo, ruta, params):
+    """`clasificar("LANZAROTE")` es un `Nif` (A1): sin dígito no es una persona,
+    y tampoco un NIF; se busca como un nombre."""
+    resolucion = db_ficha.resolver(demo["admin"], Texto("lanzarote"))
+    esperadas, _ = ficha.lineas_salida("lanzarote", resolucion, None)
+    lineas = lineas_de(demo["cliente"].get(ruta, params=params).text)
+    assert MENSAJE_PERSONA not in lineas
+    assert lineas == esperadas
+
+
+def test_ficha_con_candidatas(demo):
+    resolucion = db_ficha.resolver(demo["admin"], clasificar("cruz"))
+    assert isinstance(resolucion, db_ficha.Candidatas)
+    esperadas, _ = ficha.lineas_salida("cruz", resolucion, None)
+    assert lineas_de(demo["cliente"].get("/ficha", params={"q": "cruz"}).text) == esperadas
+
+
+def test_un_nif_vacio_es_el_formulario(demo):
+    assert demo["cliente"].get("/ficha/%20").status_code == 200
+
+
+def test_lo_enmascarado_no_se_busca(demo):
+    html = demo["cliente"].get("/ficha", params={"q": "****1234*"}).text
+    assert lineas_de(html) == [ficha.MENSAJE_ENMASCARADO]
