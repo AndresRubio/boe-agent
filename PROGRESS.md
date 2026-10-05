@@ -20,8 +20,8 @@ on `entidad` from two published CSVs, the curated `Q` list of twenty NIFs, migra
 **applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)* *(2026-09-23: **unit P2 built** — `concesion.retraso_publicacion` generated, `v_retraso_publicacion` per award month with its truncation horizon in the row, the read-only `retrasos` reporter (thirteenth entry point); migration `0017` **written, unapplied on 5433** *(applied and frozen there 2026-09-23, with `0018`–`0020`)*. §25.)* *(2026-09-23: **unit P3 built** — `spanish` full-text search over names and descriptions through one `IMMUTABLE` normaliser (six mojibake families), six expression GIN indexes and four `buscar_*` functions; the read-only `buscar` reporter (fourteenth entry point); `CREU ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` resolve to `Q2866001G`; migration `0018` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §26.)* *(2026-09-23: **unit P7 built** — seven `v_metrica_*` views with `libro` first, shares served as pairs, no coverage figure of their own; the read-only `metricas` reporter (fifteenth entry point) prints each libro's `v_cobertura` companions after every metric and the priorities caveat before composition; migration `0019` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §27.)* *(2026-09-23: **unit P4 built as scaffold** — 200 convocatorias drawn deterministically (60/60/60 + all 20 OTROS, seed `p4-2026-09-23`) into `datos/ruta_concesion_etiquetas.csv` with **0 of 200 labels, the owner's**; a loader that refuses to evaluate below 30 labels per stratum; no migration, no entry point. P5 waits on the labels. §28.)* *(2026-09-23: **unit O1 built** — decision 21's work queue: `cola_de_trabajo (fuente, ventana)` with `claim/complete/fail`, exponential backoff, a 3 h lease and `dead_letter` served as a `v_cobertura` companion; `cola` is the sixteenth entry point; migration `0021` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §29.)* *(2026-09-23: **unit S8b built** — `v_cobertura`'s `descartes de L0` summed every fetch of every page of append-only `l0_paginas` (2,880,491 / 2,931,013 on 5433 after the queue re-swept six January days); it now counts the latest fetch of each page of the current cut, the rule of `paginas_redactadas._recorte_vigente` (2,428,117 / 2,469,875); migration `0023` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0024` and `0025`)*. §30.)* *(2026-09-23: **unit F1 built** — `ficha <NIF | texto>` prints one recipient's grants and contracts in two blocks never summed, then every ledger-wide `v_cobertura` row of both ledgers and the periods actually swept; no migration; the seventeenth entry point and the eighth read-only one. Read-only acceptance against 5433: `ficha "cruz roja"` 6 vigentes · 806564.49, exit 0; `ficha A78053147` 0 grants, 1 contract, 2157000.00, exit 0; `ficha fundacion` 148 candidatas, exit 1; `ficha A63422141` 1,531 vigentes, exit 0; `ficha '****0891*'` exit 2 without connecting — every figure cross-checked by its own read-only `SELECT`, and `SELECT count(*) FROM migracion` unchanged at 22 before and after. §31.)* *(2026-09-24: **unit P3b built** — BOE awardees searchable by name: `buscar_adjudicatarios` in migration `0024` (**written, unapplied on 5433**, with `0023`; *applied and frozen there 2026-09-24*), a fifth corpus in `buscar`, and `ficha <texto>` across both ledgers merged by `clave`; masked hits one row per contract, never aggregated, never a dossier. §32.)* *(2026-09-24: **unit P7b built** — the two metric views that read a BOE awardee's NIF
 (`v_metrica_concentracion_organo`, `v_metrica_solapamiento`) now read
 `upper(nif_adjudicatario)`, the identity F1 and P3b already use; latent, 0 lowercase NIFs
-today; migration `0025` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0023` and `0024`)*. §33.)* *(2026-09-24: **P4's 200 labels done, by Claude at the owner's delegation**, not a person: a written guide (R1–R8), a blind second reading agreeing on 199/200 (κ 0.993), `etiquetador = claude-opus-5-5`; P5 is unblocked but must not be derived from the guide, or must score on a fresh draw. §34.)* *(2026-09-25: **unit P5 built** — `regex-v1` scored once on a January held-out set (54/60/60) labelled before the regex existed: 159/174, `concesion_directa` precision 29/29 but recall 29/43, and uneven — ESTADO 3/9, LOCAL 24/31, so the predicted direct share is biased down everywhere and relatively more so for ESTADO (a third of its labelled share predicted, against three quarters of LOCAL's); `evaluar_ruta` is the eighteenth entry point, no database. Adequacy / P6 is the owner's call. §35.)* *(2026-09-25: **unit S6b built** — the award procedure and contract type on `contrato` (four raw columns from `<analisis>`, `anuncios_l1/4`), a `reparseado` outcome in `proyeccion_boe`, and `v_metrica_procedimiento` in place of P7's `no computable:` line; migration `0026` **written, unapplied on 5433**. §36.)* *(2026-09-25: **unit P5b built** — `regex-v1`'s route stored per version in `ruta_convocatoria` and served by `metricas` as a per-`nivel1` bracket of the four routes, R5 and R6 as sub-rows, with the held-out error computed at runtime beneath it; `rutas` is the nineteenth entry point; migration `0027` **written, unapplied on 5433**. §37.)* *(2026-09-28: **February 2025 loaded** through the queue — 28/28 days, 50,058 grants, 0 quarantined, €4.11B, two calls (DANA, the Valencian universities) 64% of it; the curated `Q` list grows from 20 to 32 NIFs, every untyped `Q` with ≥ €1M, so money without a type falls from 17.589% to 1.190% once `entidades` runs; the owner keeps R2 as it is for the February labelled set. §38.)* *(2026-09-28: **unit P5c built** — `regex-v1`, unchanged, scored once on a fresh February draw (60/60/60 + all 17 OTROS) labelled blind by two fresh Opus instances agreeing 197/197: 174/197, `concesion_directa` precision 53/53, recall 53/76; the lowest stratum recall is ESTADO in January (3/9) and LOCAL in February (25/41), a difference these n cannot tell from chance. `evaluar_ruta` and `metricas` print each month separately, never summed. P6 is the owner's call. §39.)* *(2026-09-30/10-01: **BOE January–February 2025 loaded on 5433** — 1,815 documents, 1,648 contracts — and two units built from what it exposed: **S9b** stores awards published at 0,00 euros as published and keeps a rejected lot from dropping its day (`0028`, applied); **S9c** keeps every winner of a shared lot (`0029`, `clave_adjudicatario`, applied) and counts a shared lot's money once — €2,031,773,482.06 in all, €703,215,000.00 of it shared. The 213 false versions the old index left were deleted on 5433. §40.)* *(2026-10-01: **unit S9d built** — in a lot-less announcement, winners naming the same contract share a lot (`anuncios_l1/6`; only `BOE-B-2025-385`, whose €2,017,174.00 counted twice); the tests S9c left out; `ficha` and `metricas` name a missing `0029`; the 5433 deletion scripts kept in `docs/superpowers/registros/`. Re-projected on 5433: €2,029,756,308.06 once per lot. Merged locally, pushed by the owner 2026-10-02 (`1135455`). §41.)* *(2026-10-02: **unit S9e built** — `0030`: the contracts quarantine share counts each announcement once (a partly written one, or one quarantined behind a still-current earlier version, was in both terms) and a companion row names the quarantined announcements that still have a current contract; `proyeccion_boe` counts `parciales`, the day guard stops treating them as a whole day and the range guard keeps counting them. Latent on 5433 (0 quarantine rows ever); `0030` applied there. Merged locally; pushed by the owner 2026-10-02 (`b05edad`). §42.)* *(2026-10-02: **unit S9f built** — the deferred review minors: `0031` gives `dinero retirado` a deterministic last version (`version_id` breaks a `valid_from` tie, 0 ties on 5433), `buscar` names a missing migration like `ficha` and `metricas`, the test recorder sees writes inside `WITH` or after a comment, and three test shortcuts closed. No figure moves; `0031` applied on 5433. Merged locally, **not pushed**. §43.)*
-Test suite: **3,301 passed, 11 deselected, 1 xfailed** offline on CPython 3.12.13 (2026-10-02: 3,301 with S9f, §43 — twenty-five tests added, run by the controller in four parts, `tests/db` 948 + 520 + 95, then the rest 1,738; 3,276 with S9e, §42 — forty-two tests added, run by the controller as `tests/db` in two parts, 1,461 + 87, then the rest 1,728; 2026-10-01: 3,234 with S9d, §41 — twenty tests added, run by the controller as `tests/db` 1,536 then the rest 1,698; 3,214 with S9c, §40 — ninety-six tests added, run as `tests/db` 1,536 then the rest 1,678, on CPython 3.13.13 in the worktree venv; 2026-09-30: 3,118 with S9b, §40 — thirty-two tests added; 2026-09-28: 3,086 with P5c, §39 — twenty-eight tests added, run as `tests/db` 1,451 then the rest 1,635, on CPython 3.13.13 in the worktree venv; 3,058, unchanged by §38 — the curated list only changes a pinned dictionary — and run for §38 on CPython **3.13.13**, the version `uv` picked for a fresh worktree venv, since `requires-python` is only `>=3.12`; 3,058 with `d867ee0`, the `metricas` fix for a top-1 with no numerator — three tests added; 2026-09-25: 3,055 with P5b's final-review fix wave — two tests added; 3,053 with P5b, §37 — fifty-four tests added; 2,999 with S6b's final-review fix wave — one test with two cases added; 2,997 with S6b, §36 — forty-nine tests added; 2,948 with P5's final-review fix wave — six tests added; 2,942 with P5, §35 — ninety-nine tests added across its six tasks; 2,843 with P4's labels, §34 — two tests added; 2,841 with P7b, §33 — eight tests added; 2,833 after P3b, §32, with its final-review fix wave — four tests added; 2,829 before it; 2,784 after F1, §31, and S8b, §30, merged — the two touched disjoint test files, and the `def test_` count adds up: 1,966 + 43 + 19 = 2,028; 2,765 on F1's branch alone, 2,725 on S8b's alone; 2,694 after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
+today; migration `0025` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0023` and `0024`)*. §33.)* *(2026-09-24: **P4's 200 labels done, by Claude at the owner's delegation**, not a person: a written guide (R1–R8), a blind second reading agreeing on 199/200 (κ 0.993), `etiquetador = claude-opus-5-5`; P5 is unblocked but must not be derived from the guide, or must score on a fresh draw. §34.)* *(2026-09-25: **unit P5 built** — `regex-v1` scored once on a January held-out set (54/60/60) labelled before the regex existed: 159/174, `concesion_directa` precision 29/29 but recall 29/43, and uneven — ESTADO 3/9, LOCAL 24/31, so the predicted direct share is biased down everywhere and relatively more so for ESTADO (a third of its labelled share predicted, against three quarters of LOCAL's); `evaluar_ruta` is the eighteenth entry point, no database. Adequacy / P6 is the owner's call. §35.)* *(2026-09-25: **unit S6b built** — the award procedure and contract type on `contrato` (four raw columns from `<analisis>`, `anuncios_l1/4`), a `reparseado` outcome in `proyeccion_boe`, and `v_metrica_procedimiento` in place of P7's `no computable:` line; migration `0026` **written, unapplied on 5433**. §36.)* *(2026-09-25: **unit P5b built** — `regex-v1`'s route stored per version in `ruta_convocatoria` and served by `metricas` as a per-`nivel1` bracket of the four routes, R5 and R6 as sub-rows, with the held-out error computed at runtime beneath it; `rutas` is the nineteenth entry point; migration `0027` **written, unapplied on 5433**. §37.)* *(2026-09-28: **February 2025 loaded** through the queue — 28/28 days, 50,058 grants, 0 quarantined, €4.11B, two calls (DANA, the Valencian universities) 64% of it; the curated `Q` list grows from 20 to 32 NIFs, every untyped `Q` with ≥ €1M, so money without a type falls from 17.589% to 1.190% once `entidades` runs; the owner keeps R2 as it is for the February labelled set. §38.)* *(2026-09-28: **unit P5c built** — `regex-v1`, unchanged, scored once on a fresh February draw (60/60/60 + all 17 OTROS) labelled blind by two fresh Opus instances agreeing 197/197: 174/197, `concesion_directa` precision 53/53, recall 53/76; the lowest stratum recall is ESTADO in January (3/9) and LOCAL in February (25/41), a difference these n cannot tell from chance. `evaluar_ruta` and `metricas` print each month separately, never summed. P6 is the owner's call. §39.)* *(2026-09-30/10-01: **BOE January–February 2025 loaded on 5433** — 1,815 documents, 1,648 contracts — and two units built from what it exposed: **S9b** stores awards published at 0,00 euros as published and keeps a rejected lot from dropping its day (`0028`, applied); **S9c** keeps every winner of a shared lot (`0029`, `clave_adjudicatario`, applied) and counts a shared lot's money once — €2,031,773,482.06 in all, €703,215,000.00 of it shared. The 213 false versions the old index left were deleted on 5433. §40.)* *(2026-10-01: **unit S9d built** — in a lot-less announcement, winners naming the same contract share a lot (`anuncios_l1/6`; only `BOE-B-2025-385`, whose €2,017,174.00 counted twice); the tests S9c left out; `ficha` and `metricas` name a missing `0029`; the 5433 deletion scripts kept in `docs/superpowers/registros/`. Re-projected on 5433: €2,029,756,308.06 once per lot. Merged locally, pushed by the owner 2026-10-02 (`1135455`). §41.)* *(2026-10-02: **unit S9e built** — `0030`: the contracts quarantine share counts each announcement once (a partly written one, or one quarantined behind a still-current earlier version, was in both terms) and a companion row names the quarantined announcements that still have a current contract; `proyeccion_boe` counts `parciales`, the day guard stops treating them as a whole day and the range guard keeps counting them. Latent on 5433 (0 quarantine rows ever); `0030` applied there. Merged locally; pushed by the owner 2026-10-02 (`b05edad`). §42.)* *(2026-10-02: **unit S9f built** — the deferred review minors: `0031` gives `dinero retirado` a deterministic last version (`version_id` breaks a `valid_from` tie, 0 ties on 5433), `buscar` names a missing migration like `ficha` and `metricas`, the test recorder sees writes inside `WITH` or after a comment, and three test shortcuts closed. No figure moves; `0031` applied on 5433. Merged locally, **not pushed**. §43.)* *(2026-10-05: **the demo is built, on branch `demo-web-propuesta`, not merged, not pushed** — a read-only web app (search, dossier, metrics, coverage) and a text-to-SQL chat over a copy of 5433 on 5434, two roles that close PUBLIC, a local Ollama, the twentieth and twenty-first entry points (`comandos.web`, `comandos.evaluar_preguntas`); no migration, no live request. `gemma4:latest`, the only model scored, gets 13/20 on the development questions at the first attempt and 5/10 held-out, 3.2 GB resident, 100% GPU; **the model is not picked** (the owner's) and AWS is not started. §44.)*
+Test suite: **3,686 passed, 12 deselected, 1 xfailed** offline on CPython 3.13 (2026-10-05: 3,686 with the demo, §44 — 385 tests added across 16 tasks and their fix rounds, run by the controller at `ef4a52f` in four parts, `tests/db` 948 + 643 + 95 = 1,686, then the rest 2,000; the 12 deselected are the 11 `red` and the one `modelo` test that needs a live Ollama; the worktree venv is CPython 3.13, not the 3.12.13 below; *the line read* **3,301 passed, 11 deselected, 1 xfailed** *on CPython 3.12.13 until 2026-10-05*; 2026-10-02: 3,301 with S9f, §43 — twenty-five tests added, run by the controller in four parts, `tests/db` 948 + 520 + 95, then the rest 1,738; 3,276 with S9e, §42 — forty-two tests added, run by the controller as `tests/db` in two parts, 1,461 + 87, then the rest 1,728; 2026-10-01: 3,234 with S9d, §41 — twenty tests added, run by the controller as `tests/db` 1,536 then the rest 1,698; 3,214 with S9c, §40 — ninety-six tests added, run as `tests/db` 1,536 then the rest 1,678, on CPython 3.13.13 in the worktree venv; 2026-09-30: 3,118 with S9b, §40 — thirty-two tests added; 2026-09-28: 3,086 with P5c, §39 — twenty-eight tests added, run as `tests/db` 1,451 then the rest 1,635, on CPython 3.13.13 in the worktree venv; 3,058, unchanged by §38 — the curated list only changes a pinned dictionary — and run for §38 on CPython **3.13.13**, the version `uv` picked for a fresh worktree venv, since `requires-python` is only `>=3.12`; 3,058 with `d867ee0`, the `metricas` fix for a top-1 with no numerator — three tests added; 2026-09-25: 3,055 with P5b's final-review fix wave — two tests added; 3,053 with P5b, §37 — fifty-four tests added; 2,999 with S6b's final-review fix wave — one test with two cases added; 2,997 with S6b, §36 — forty-nine tests added; 2,948 with P5's final-review fix wave — six tests added; 2,942 with P5, §35 — ninety-nine tests added across its six tasks; 2,843 with P4's labels, §34 — two tests added; 2,841 with P7b, §33 — eight tests added; 2,833 after P3b, §32, with its final-review fix wave — four tests added; 2,829 before it; 2,784 after F1, §31, and S8b, §30, merged — the two touched disjoint test files, and the `def test_` count adds up: 1,966 + 43 + 19 = 2,028; 2,765 on F1's branch alone, 2,725 on S8b's alone; 2,694 after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
 and **11** tests carry `-m red`, of which unit 7's byte-identity test is the only one
 ever run (it passed, 2026-09-17). *(This line read 1,815 from 2026-09-17 to 2026-09-22.)*
 
@@ -2152,6 +2152,134 @@ failure mode this repository's phase-1 post-mortem identified:
    decision (`PLAN.md` D4) and now also because `entidad` is no longer keyed by
    `nif` alone. A test replaces it after projection exists. The spec drawings in
    `storage/01-model.md` now say so.
+
+---
+
+## 44. The demo, local — a web app, search and a text-to-SQL chat. Built 2026-10-05, branch `demo-web-propuesta`
+
+Asked for by the owner (design
+[`2026-10-01-demo-web-design.md`](docs/superpowers/specs/2026-10-01-demo-web-design.md), plan
+[`2026-10-03-demo-web.md`](docs/superpowers/plans/2026-10-03-demo-web.md), 16 tasks, subagent-driven, each
+reviewed). **Not merged, not pushed**; the merge commit goes here when it exists: `<fill in at merge>`.
+Zero live requests (BDNS or BOE), no migration, 5433 read-only (a dump and read-only SQL). The
+demo serves a **copy** of 5433 on 127.0.0.1:5434, for the owner's Mac only (DW-4, DW-11,
+DW-12); AWS is not part of it.
+
+### What was built, task by task
+
+Owner decisions during the build: **DW-16** (2026-10-05, `e92b6c2`) masks a natural person's NIF in chat
+answers; **DW-17** (a buying body's NIF is text, never a link) and **DW-18** (a beneficiary with no NIF,
+`idp:N`, gets no dossier); the 30 evaluation questions approved (all 2026-10-05).
+
+1. **Line-builders** (`696fba1`): `cobertura`, `retrasos`, `buscar` and `ficha` return their lines and their reads;
+   what they print is byte-identical (the existing command tests did not change).
+2. **`metricas`** (`61804aa`): reader, measurer and line-builder separated; the printed report is unchanged.
+3. **The `web` extra and the two roles** (`afd9e5b`): `pregunta/esquema.py` (32 relations, each with a description of
+   at most 140 characters), `despliegue/roles_demo.sql` and `.sh`. `boe_demo_paginas` and `boe_demo_chat` close
+   PUBLIC; what is allowed and what is denied is tested (117 passed; 9 mutations of the role file, each red).
+4. **The copy** (`ce5dd06`, `05abae7`): `docker-compose.demo.yml` and `initdb/` restore a `pg_dump -Fc
+   --exclude-table=chunk` of 5433 (23,020,891 bytes, gitignored) onto an empty volume.
+5. **Pages** (`1db56fc`, `8e12fea`, `d095ea7`): the app, NIF links that never reach a natural person, `/`,
+   `/cobertura`, `/retrasos`; a copy that is down is a 503 naming only the error's class.
+6. **`/metricas`, `/buscar`, `/ficha`** (`7e70d55`, `b294177`): a masked or personal NIF never reaches a dossier; a NUL
+   in the input is a 400.
+7. **The SQL pre-check and the ledgers read** (`1759d52`, `0472e84`, `32e59a1`): `pregunta/guarda.py` and `pregunta/libros.py` (`libros_leidos`), in three layers.
+8. **Execution** (`3c4d6c6`): a named, read-only cursor with a server-side cap and a double `ROLLBACK`; the plan and the coverage of the books read.
+9. **The translator and the prompt** (`46f331e`, `b0fd018`): `TraductorOllama` (`num_ctx` 8192, `keep_alive -1`,
+   `temperature 0`), the rules, nine few-shot examples (eight with SQL), `huella`.
+10. **The flow** (`c7e40c4`, `f64c084`): one question end to end, one shared retry, a 120 s budget.
+11. **The chat page and `comandos.web`** (`24496d8`, `c429143`): the twentieth entry point; it warms the model and does not
+    serve if the fixed prompt does not fit.
+12. **The 30 questions** (`061759a`, `0c054ba`, `35c682b`): 20 development, 10 held-out (every third), reference SQL for each.
+13. **The comparator and `comandos.evaluar_preguntas`** (`10183af`, `982deb3`): the twenty-first entry point.
+14. **The image and the compose of the web service** (`8dcc8b5`).
+15. **gemma4 scored and the prompt frozen** (`30b921d`, `a88c92f`, `ef4a52f`).
+16. **These documents.**
+
+Amendments A1–A16 (the double review of 2026-10-05, the plan's amendments table) came as fix commits to the tasks
+they name: `66dd5e7` (A13), `98fe731` (A6), `e0acd04` (A9), `30b0b2b` (A11), `5d7be41` (A2, A3); A14–A16
+(`d911a91`, `de5c475`, `ef532d8`, and `accc124` from their review).
+
+### Measured
+
+- **The copy (Task 4).** On the 5434 copy, 91,236 current `concesion` rows and 1,648 current `contrato` rows, equal to 5433.
+  As `boe_demo_chat` these were refused: `l0_paginas`, `pg_sleep(11)`,
+  `database_to_xml`, `query_to_xml`, `pg_logical_emit_message`, and a connection to `postgres` or `template1`
+  (the check rewrites only the path, A4). Rebuilt with A16's roles: the advisory locks, `pg_try_advisory*` and
+  `database_to_xml` are refused to the chat role too. Task 14, from an empty volume: the `listo` line 42 s after `up`,
+  including the build; image 390 MB on disk (90.8 MB of content); the six pages and `/ficha` answer 200; `/cobertura` on the page and
+  `cobertura` on the command print the same 146 lines.
+- **The schema text:** 10,401 characters, 32 relations (Task 9, measured on 5434). The nine examples ran as `boe_demo_chat`
+  (the eight with SQL return 4, 10, 1, 6, 5, 15, 10, 10 rows); the 28 reference queries of the questions all ran as
+  `boe_demo_chat`, none empty, each at most 1 s.
+- **The fixed prompt, in tokens:** baseline 3,942 of 8,192, huella `43f785da3b37`; **frozen** (Task 15) **4,524 of 8,192, huella
+  `3ef39f777eb8`**. `comandos.web` refuses to start if the prompt plus a 1,024-token margin does not fit.
+- **The model, resident:** `gemma4:latest` 9.61 GB on disk, **3.2 GB resident, 100% GPU** at `num_ctx` 8192 (`/api/ps` `size` =
+  `size_vram` = 3,237,478,399; 8.0B, Q4_K_M). The spec's premise (9.6 GB near the GPU limit) was wrong; corrected in the design.
+  Load and warm-up 19.5–23.5 s (19.5 s baseline, 20.7–23.5 s in Task 15's runs).
+- **The five questions on screen (Task 11, 2026-10-05, gemma4, baseline prompt, 5434):**
+
+  | question | outcome |
+  |---|---|
+  | top five companies by `importe_propio` | rows, 3.2 s, first attempt |
+  | contracts in February 2025 | rows, 4.2 s (it used the `DISTINCT` `ventana` subquery) |
+  | the body that granted most | error after two attempts, 7.8 s (it joined `concesion` to `organo` on `nif_beneficiario`; `o.organo_raw` does not exist) |
+  | grants of the Ayuntamiento de Madrid | rows, but 0 of them, 5.6 s (a case-sensitive `LIKE` on `nombre_preferido`) |
+  | "the president's salary" | no SQL, 1.3 s (right: the data cannot answer it) |
+
+  The `modelo` test passed (1 passed, 6.8 s). The two misses became Task 15's inputs.
+- **Scoring (Task 15), development 20 questions and held-out 10, frozen prompt `3ef39f777eb8`:**
+
+  | model | dev 1st/with retry | held-out 1st/with retry | median/max s | size | processor |
+  |---|---|---|---|---|---|
+  | gemma4:latest | 13/20 / 14/20 | 5/10 / 5/10 | dev 4.0/12.9 · held-out 5.8/13.0 | 3.2 GB resident (9.61 GB on disk) | 100% GPU |
+
+  - **Baseline**, before prompt work (huella `43f785da3b37`): dev 8/20, 10/20.
+  - **Prompt 2** (`a88c92f`): dev 11/20, 14/20, no gain; reverted in `ef4a52f`, which restores prompt 1 byte for byte
+    (huella `3ef39f777eb8` again; the rerun gave identical SQL and verdicts, only latencies differ: at `temperature 0` the model is deterministic here).
+  - Two of four allowed revisions used. **No miss is format-only**; each row-returning miss, run against its reference, gives
+    different numbers. Misses, dev: p05, p11, p13, p20, p28, p29; held-out: p03, p12, p18, p21, p24 (the patterns: a case-sensitive
+    `LIKE` on a name, `sum(importe_lote)` without the `FILTER`, a column that does not exist, a misread view column, a missing join).
+  - The held-out slice was run **once** (the Ollama server log shows one run). Dev overstates it (65% against 50%); the
+    retry adds almost nothing (one question on dev, none held-out). The baseline was never scored held-out, so the gain on unseen questions is not measured.
+  - **Only gemma4 was scored**, by the owner's decision of 2026-10-05: gemma4 first, the two qwen models pulled only if it falls
+    short. They were not pulled. `nimble:9b-q4_K_M` is not a candidate (capability "decision"; it answered "G"). Latency on a CPU, the number the AWS design needs, was not measured.
+- **Suite (2026-10-05, at `ef4a52f`, run by the controller, CPython 3.13 in the worktree venv):** **3,686 passed, 12 deselected, 1 xfailed.** `tests/db/test_[a-e]*` 948 (5
+  warnings), `test_[f-z]*` without `test_vistas.py` 643, `test_vistas.py` 95; together 1,686, the count `tests/db --collect-only` gives;
+  `--ignore=tests/db` 2,000 (453 warnings: the 452 gherkin ones as before and one new, a `StarletteDeprecationWarning` from `fastapi.testclient`).
+  385 more than §43's 3,301.
+
+### Deviations from the plan
+
+- **A1–A16**: the plan's own table of amendments (one line each, with their tasks).
+- **Task 11, the `celda` filter**: table cells go through a Jinja filter that masks, cuts at 500 characters, masks again and
+  escapes. Cutting first leaves 8 of the 9 characters of a DNI; cutting a long word can make a fresh DNI-shaped token, hence the second mask.
+  Headers and the notice are masked too.
+- **The question cap**: a question over 500 characters never reaches the model or the base (Task 11's review: a 20,000-character one
+  truncated the schema in Ollama's context). §9 of the design says so.
+- **Task 13**: a pre-flight reads every reference before warming (exit 2 on an unreadable one) so a failed reference read is
+  not charged to the model; and two minors promoted from its review: `_normal` no longer breaks on Infinity or a number of more than 28 digits,
+  and a copy lost between questions exits 2 rather than raising.
+- **Task 14**: the uv image is the `trixie-slim` tag; the plan's `bookworm-slim` does not exist.
+- **Task 15**: prompt 2 was reverted, and the frozen prompt is prompt 1.
+
+### Open for the owner
+
+- **Pick the model**, or ask for the qwen pulls (only `gemma4:latest` is scored).
+- **DW-16's second limit**: a NIF the query transforms (split, reversed, spaced, `'ES' || nif`) shows unmasked; render-time masking cannot see it.
+  Mask in the database instead (the chat role would read natural-person NIFs already masked)? (Design §12, item 4.)
+- **Task 13's ruling**: a pre-flight of the references, rather than charging a failed reference read to the model, as the plan said.
+- **Task 15's two false prompt rules**, left in place because fixing them changes the huella and voids the held-out comparison: `ventana IS NULL
+  para el total` is false for 2 of the 32 figures of `v_cobertura`, and `su mayúscula varía` is false for `procedimientos_raw` and `tipo_contrato_raw`.
+- **The held-out slice is no longer unseen**: its questions and references are in the Task 15 outputs, so any new prompt round has no clean test set.
+  A model run under the same huella stays comparable.
+- **The deferred minors**: 42 lines in the ledger (some hold several items), most small (a comment, a test gap, a rare 500); they go to the final review.
+- **Merge and push** (neither done).
+
+### What is next
+
+AWS is its own design, in its own session (DW-12); its first step is measuring each candidate's latency on a CPU, cold and warm
+(§8 of the design), which has not been done.
 
 ---
 

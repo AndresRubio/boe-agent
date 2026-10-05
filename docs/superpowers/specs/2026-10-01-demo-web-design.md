@@ -1,5 +1,37 @@
 # The demo — a web dashboard, search and a text-to-SQL chat, local. Design, 2026-10-01, revised 2026-10-02
 
+*(2026-10-05: built on branch `demo-web-propuesta`, Tasks 1–16; not merged, not pushed.
+`PROGRESS.md` §44 records what was built and measured. The plan's refinements of 2026-10-03
+(`instrucciones.py` and the stylesheet inlined from `plantillas/`, `initdb/`, `/` reading the
+period rows, `decimales` and no `empates`, `--host` and only `comandos/web.py` importing
+`web/`, the context check's known limit) were already in the text below; the deviations the
+build made from it are the notes that follow.)*
+
+*(2026-10-05, Task 15: the premise in §1/§6 that gemma4 at 9.6 GB sits near the GPU limit is
+wrong. `gemma4:latest` is 9.61 GB on disk (`/api/tags`) but **3.2 GB resident, 100% GPU**, at
+`num_ctx = 8192` (`ollama ps`; `/api/ps` `size` = `size_vram` = 3,237,478,399). The model is
+8.0B, Q4_K_M. §8's sizing line, which says gemma4 does not fit on a free instance, is left as
+written for the AWS session (DW-12); the resident size measured on the Mac is 3.2 GB.)*
+
+*(2026-10-05, Task 14, §7: the base image is `ghcr.io/astral-sh/uv:0.11-python3.12-trixie-slim`,
+not a `bookworm-slim` tag: uv 0.11 ships on trixie only, and the `bookworm-slim` tag the plan
+named does not exist. The image pull was the owner's approval.)*
+
+*(2026-10-05, Task 13, §6: `comandos.evaluar_preguntas` does three things the text above does
+not say. It **warms the model** before the first question and prints the load-and-warm-up time
+and the prompt's size against `num_ctx`; it **reads every reference of the slice first** and
+exits 2, before warming and before spending a run, if one cannot be read (`referencia
+ilegible`), so an unreadable reference is never charged to the model; and it **unloads the
+model at the end** (A10: `keep_alive: 0`, then it checks that `/api/ps` is empty). The
+reference pre-flight is a controller ruling on a plan-mandated behaviour (a failing reference
+read counting as a model miss); it is open for the owner in `PROGRESS.md` §44.)*
+
+*(2026-10-05, Task 15, §6: the model is **not picked**. `gemma4:latest` is the only candidate
+scored, by the owner's decision of 2026-10-05: gemma4 first, the two qwen models pulled only if
+it falls short. They were not pulled; `nimble:9b-q4_K_M` is not a candidate (its capability is
+"decision" and it answered "G" to a one-line prompt). §12 item 2 stays open; the scores are in
+`PROGRESS.md` §44.)*
+
 A read-only web app over the data already loaded: search, one recipient's dossier, the
 metrics with their coverage, coverage itself, and a chat where a visitor asks in natural
 language, **a model writes the SQL**, the app runs it and shows the SQL, the rows and the
@@ -463,6 +495,7 @@ are only a matter of format.**
   already-pulled `gemma4:latest` and `nimble:9b-q4_K_M`. For each, `ollama ps` at
   `num_ctx = 8192` gives the **resident size** and the `PROCESSOR` column (gemma4 at 9.6 GB is
   near macOS's GPU working-set limit on 16 GB; a CPU/GPU split must be seen, not assumed).
+  *(2026-10-05: measured, `gemma4:latest` is 3.2 GB resident and 100% GPU; see the note at the top.)*
 - These are **Mac measurements for the local demo**. A cloud instance runs on CPU (DW-13: at
   most 8 GiB free); measuring CPU latency is the first step of the AWS design (§8), and the
   model it picks may differ.
@@ -502,7 +535,9 @@ from it:
 - **Free plan (DW-13)**: free types include `t3/t4g.micro` (1 GiB), `t3/t4g.small` (2 GiB),
   `c7i-flex.large` (4 GiB) and `m7i-flex.large` (8 GiB, 2 vCPU) — to be re-checked in the
   console. Under "RAM ≥ resident model + ~2 GB", only `m7i-flex.large` holds a coding model:
-  a 3B fits, a 7B is borderline, `gemma4` and `nimble:9b` do not. No GPU type is free, and a
+  a 3B fits, a 7B is borderline, `gemma4` and `nimble:9b` do not. *(2026-10-05: the resident
+  size of `gemma4:latest` measured on the Mac is 3.2 GB at `num_ctx` 8192, Task 15; the sizing
+  is the AWS session's to redo.)* No GPU type is free, and a
   new account has a zero vCPU quota for G instances.
 - **CPU latency is unmeasured and probably the deciding number**: estimated ~10–20 prompt
   tokens/s for 7B on two vCPUs, so a cold 5–7k-token prompt could take minutes, above the
@@ -577,7 +612,9 @@ The suite's conventions hold (`tests/` mirrors `src/`; `db` tests on testcontain
 
 1. ~~Review the ~30 demo questions, their reference answers and the slice split (§6) before
    any scoring.~~ Approved, 2026-10-05.
-2. Adjudicate format-only misses and pick the model from the measured scores (§6).
+2. Adjudicate format-only misses and pick the model from the measured scores (§6). *(2026-10-05: open. No
+   miss of the one model scored is format-only; only `gemma4:latest` has been scored, the pick is
+   the owner's.)*
 3. Later, in its own session: the AWS design (§8).
 4. Whether render-time masking (DW-16) is enough, given its second limit in §4.2, or the
    chat role should read natural-person NIFs already masked in the database.
