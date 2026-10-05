@@ -1,0 +1,32 @@
+# La demo, en local (diseño 2026-10-01-demo-web §3, §7). La base es una COPIA
+# de 5433 hecha con pg_dump; nada aquí lee ni escribe 5433. Sólo escucha en
+# 127.0.0.1. La web se añade en la tarea 14 del plan.
+name: boe-demo
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: boe
+      POSTGRES_USER: boe
+      POSTGRES_PASSWORD: ${BOE_DEMO_CLAVE_ADMIN:-boe_demo_admin}
+      BOE_DEMO_CLAVE_PAGINAS: ${BOE_DEMO_CLAVE_PAGINAS:-boe_demo_paginas}
+      BOE_DEMO_CLAVE_CHAT: ${BOE_DEMO_CLAVE_CHAT:-boe_demo_chat}
+    ports:
+      - "127.0.0.1:5434:5432"
+    mem_limit: 2g
+    volumes:
+      - boe_demo_pgdata:/var/lib/postgresql/data
+      - ./datos:/datos:ro
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+      - ./roles_demo.sql:/despliegue/roles_demo.sql:ro
+      - ./roles_demo.sh:/despliegue/roles_demo.sh:ro
+    healthcheck:
+      # -h 127.0.0.1: durante el initdb el servidor sólo escucha en el socket,
+      # así que la base no sale "sana" hasta que la restauración ha terminado.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U boe -d boe"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+volumes:
+  boe_demo_pgdata:
