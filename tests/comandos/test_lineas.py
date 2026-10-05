@@ -9,7 +9,7 @@ filas son tuplas escritas a mano con la forma de cada vista.
 from datetime import date
 from decimal import Decimal
 
-from boe_agent.comandos import buscar, cobertura, ficha, retrasos
+from boe_agent.comandos import buscar, cobertura, ficha, metricas, retrasos
 from boe_agent.db import ficha as db_ficha
 
 FILAS_COBERTURA = [
@@ -115,3 +115,26 @@ def test_salida_de_ninguna_sale_con_uno_y_dice_los_sin_ficha():
         '"zz": ninguna entidad ni adjudicatario coincide',
         ficha.linea_sin_ficha("zz", 2),
     ]
+
+
+def test_metricas_sin_filas(capsys):
+    """Con todas las vistas vacías el informe sigue teniendo cabeceras,
+    aviso, compañeras y las ausencias: basta para comparar línea a línea."""
+    filas = {vista: [] for vista in metricas.VISTAS}
+    companeras = [("concesiones", "x", Decimal(1), Decimal(2), "p"),
+                  ("contratos", "y", Decimal(0), Decimal(0), "q")]
+    assert _partido(metricas.lineas_informe(filas, companeras, ())) == _impreso(
+        capsys, metricas._informar, filas, companeras, ()
+    )
+
+
+def test_medida_imposible_dice_el_fichero():
+    def falla():
+        raise FileNotFoundError("no está")
+
+    try:
+        metricas.medir("enero de 2025", "x.csv", falla)
+    except metricas.MedidaImposible as exc:
+        assert str(exc) == f"no se puede medir el error de {metricas.VERSION} en x.csv: no está"
+    else:
+        raise AssertionError("medir no lanzó")
