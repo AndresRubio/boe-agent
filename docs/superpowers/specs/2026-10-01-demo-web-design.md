@@ -16,7 +16,7 @@ and 11 important problems — contract money summed 5.2× too high, no contract 
 allowlist, a function revoke that did nothing, a row cap that capped nothing, ledger
 detection wrong both ways, a prompt Ollama would silently truncate, personal NIFs turned
 into dossiers. Its review is not committed; every fix it led to is folded into the
-sections below, and the owner decided DW-11 to DW-14.)*
+sections below, and the owner decided DW-11 to DW-16.)*
 
 | # | Decision | By |
 |---|---|---|
@@ -35,6 +35,7 @@ sections below, and the owner decided DW-11 to DW-14.)*
 | DW-13 | The AWS account is on the **new credit-based free plan** (largest free type: `m7i-flex.large`, 8 GiB) | owner, 2026-10-02 |
 | DW-14 | `chunk` (73 rows, created by no migration) stays out of the demo copy | owner, 2026-10-02 |
 | DW-15 | **No HTMX** (amends DW-9): the chat is a plain `GET` form whose answer is a full page, plus a few lines of inline JavaScript that show *pensando…*; nothing is vendored or downloaded | owner, 2026-10-02 |
+| DW-16 | In **chat answers** (rows and explanation), a natural person's NIF is **masked** the way BDNS masks it (`****` + its 5th–8th characters + `*`), so the model cannot list or total money by person on screen; the pages keep DW-11 (text, no link) | owner, 2026-10-05 |
 
 Everything else in this document is reversible by an edit. Nothing here writes a migration.
 
@@ -261,6 +262,11 @@ unmasked. `clave` values carry a `nif:` prefix (`v_metrica_dependencia_beneficia
 token after the prefix is what is tested. `nif_organo` values link too: the dossier of a
 buying body is a legitimate page (its contracts block shows what it awarded).
 
+In chat answers (§5.1 step 8) the rule is stricter (DW-16): a natural person's NIF is
+masked before rendering — `12345678Z` shows as `****5678*`, `nif:X1234567L` as
+`nif:****4567*` — and a masked value is never a link. The rows the evaluator compares (§6)
+are the database's, unmasked; only the page masks.
+
 `/ficha` runs its input through `clasificar` first, as `comandos.ficha` does: an
 `Enmascarado` input gets `MENSAJE_ENMASCARADO` and no query. Whenever the NIF it would show —
 typed, or resolved from text by `resolver` — has the form of a natural person, the page says
@@ -343,7 +349,7 @@ Each question runs under **one budget of 120 s** (`flujo.py`): each model call g
    `metricas` prints as companions), read filtered by `libro`. If both ledgers were read, a
    banner says *esta consulta leyó tablas de los dos libros; los dos libros nunca se suman*.
 8. **The answer shows**: the question, the explanation, **the SQL**, the rows (links per
-   §4.2), the coverage block, the latency, the model name, and which attempt produced it.
+   §4.2; natural persons' NIFs masked in the rows and the explanation, DW-16), the coverage block, the latency, the model name, and which attempt produced it.
 
 ### 5.2 What the model sees
 
