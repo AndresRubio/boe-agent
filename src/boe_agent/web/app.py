@@ -33,13 +33,22 @@ PLANTILLAS = Jinja2Templates(directory=str(Path(__file__).parent / "plantillas")
 
 
 # Los filtros reciben el conjunto de órganos como argumento posicional de Jinja
-# (`{{ linea | enlazar(sin_enlace) }}`); las funciones lo piden por nombre.
-def _filtro_enlazar(texto, sin_enlace=frozenset()):
-    return enlaces.enlazar(texto, sin_enlace=sin_enlace)
+# (`{{ linea | enlazar(sin_enlace) }}`); las funciones lo piden por nombre. Sin
+# valor por defecto y exigiendo un `frozenset`: una plantilla que olvide pasarlo
+# (o pase una variable que no está en el contexto, un `Undefined` que itera como
+# vacío) enlazaría todos los órganos en silencio; así falla en las pruebas.
+def _conjunto(sin_enlace) -> frozenset[str]:
+    if not isinstance(sin_enlace, frozenset):
+        raise TypeError(f"sin_enlace ha de ser un frozenset, no {type(sin_enlace).__name__}")
+    return sin_enlace
 
 
-def _filtro_chat(texto, sin_enlace=frozenset()):
-    return enlaces.para_el_chat(texto, sin_enlace=sin_enlace)
+def _filtro_enlazar(texto, sin_enlace):
+    return enlaces.enlazar(texto, sin_enlace=_conjunto(sin_enlace))
+
+
+def _filtro_chat(texto, sin_enlace):
+    return enlaces.para_el_chat(texto, sin_enlace=_conjunto(sin_enlace))
 
 
 PLANTILLAS.env.filters["enlazar"] = _filtro_enlazar
@@ -88,7 +97,8 @@ def crear_app(config: Configuracion) -> FastAPI:
 
     def sin_enlace() -> frozenset[str]:
         """Los NIF de `organo` (DW-17), leídos con el rol de las páginas la
-        primera vez que una página los pide y guardados mientras viva la app.
+        primera vez que una página los pide y guardados mientras viva la app
+        (si no salen vacíos).
 
         Por qué perezoso: crear la app no conecta, y los 503 han de poder
         pintarse con la copia caída. Si la lectura falla no se guarda nada, y
@@ -97,8 +107,13 @@ def crear_app(config: Configuracion) -> FastAPI:
             with conexion() as conn:
                 filas = leer(
                     conn, tablas=("organo",), consulta="SELECT nif_organo FROM organo")
-            organos_de_compra["nifs"] = frozenset(
-                fila[0].upper() for fila in filas if fila[0])
+            nifs = frozenset(fila[0].upper() for fila in filas if fila[0])
+            # Un `organo` vacío (la copia aún sin proyectar) no se guarda: si
+            # se guardara, todos los órganos saldrían enlazados mientras viva
+            # la app. Se vuelve a leer en la página siguiente.
+            if not nifs:
+                return nifs
+            organos_de_compra["nifs"] = nifs
         return organos_de_compra["nifs"]
 
     def pagina(request, titulo, lineas, *, formulario=None, valor="", estado=200,

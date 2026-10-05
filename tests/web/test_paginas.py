@@ -178,3 +178,34 @@ def test_una_entidad_idp_no_tiene_ficha(demo, ruta, params):
 def test_una_clave_idp_cuenta_como_sin_ficha():
     from boe_agent.web.app import _es_de_persona
     assert _es_de_persona("idp:7777001")
+
+
+def test_un_organo_vacio_no_se_guarda(demo):
+    """Si `organo` está vacío al pintar la primera página, la siguiente lo vuelve
+    a leer: no se queda enlazando órganos mientras viva la app (DW-17)."""
+    from boe_agent.db.organos import proyectar_organos
+
+    admin = demo["admin"]
+    admin.execute("DELETE FROM organo_grafia")
+    admin.execute("DELETE FROM organo")
+    admin.commit()
+    cliente = demo["cliente"]
+    # Con `organo` vacío la página se pinta (sin bloque de órganos) y lee un
+    # conjunto vacío; si lo guardara, el órgano saldría enlazado después.
+    assert "Q2826000H" not in cliente.get("/buscar", params={"q": "prueba"}).text
+    proyectar_organos(admin)
+    admin.commit()
+    html = cliente.get("/buscar", params={"q": "prueba"}).text
+    assert "Q2826000H" in html
+    assert 'href="/ficha/Q2826000H"' not in html
+
+
+@pytest.mark.parametrize("plantilla", (
+    "{{ 'Q2826000H' | enlazar }}",
+    "{{ 'Q2826000H' | enlazar(no_esta) }}",
+    "{{ 'Q2826000H' | chat(no_esta) }}",
+))
+def test_un_filtro_sin_el_conjunto_de_organos_falla(plantilla):
+    from boe_agent.web.app import PLANTILLAS
+    with pytest.raises(TypeError):
+        PLANTILLAS.env.from_string(plantilla).render()
