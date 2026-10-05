@@ -16,7 +16,7 @@ and 11 important problems — contract money summed 5.2× too high, no contract 
 allowlist, a function revoke that did nothing, a row cap that capped nothing, ledger
 detection wrong both ways, a prompt Ollama would silently truncate, personal NIFs turned
 into dossiers. Its review is not committed; every fix it led to is folded into the
-sections below, and the owner decided DW-11 to DW-16.)*
+sections below, and the owner decided DW-11 to DW-18.)*
 
 | # | Decision | By |
 |---|---|---|
@@ -36,6 +36,9 @@ sections below, and the owner decided DW-11 to DW-16.)*
 | DW-14 | `chunk` (73 rows, created by no migration) stays out of the demo copy | owner, 2026-10-02 |
 | DW-15 | **No HTMX** (amends DW-9): the chat is a plain `GET` form whose answer is a full page, plus a few lines of inline JavaScript that show *pensando…*; nothing is vendored or downloaded | owner, 2026-10-02 |
 | DW-16 | In **chat answers** (rows and explanation), a natural person's NIF is **masked** the way BDNS masks it (`****` + its 5th–8th characters + `*`), so the model cannot list or total money by a person's NIF on screen (names are not masked, §4.2); the pages keep DW-11 (text, no link) | owner, 2026-10-05 |
+| DW-17 | A **buying body's NIF** (`organo.nif_organo`) is shown as text, never a link, on the pages and in the chat: its dossier would show what it *won*, and 179 of 185 have nothing there | owner, 2026-10-05 |
+| DW-18 | A **grant beneficiary with no NIF** (an `idp:N` key: BDNS withheld the NIF, which it does for natural persons; 85 on 5433, all `sin_clasificar`) gets **no dossier**, like a natural person's NIF (DW-11) | owner, 2026-10-05 |
+| — | The 30 evaluation questions (`datos/preguntas_demo.csv`, 2026-10-05) are approved | owner, 2026-10-05 |
 
 Everything else in this document is reversible by an edit. Nothing here writes a migration.
 
@@ -261,9 +264,11 @@ invalid one, **a natural person's NIF** (DW-11) — is rendered as the text it i
 unmasked. `clave` values carry a `nif:` prefix (`v_metrica_dependencia_beneficiario`); the
 token after the prefix is what is tested. A token counts as a natural person's NIF only if
 it also contains a digit: the K/L/M forms accept a body of letters, so `MOVILIDAD` would
-otherwise count (amendment A1, 2026-10-05). `nif_organo` values link too, but the dossier
-shows what `ficha` shows for that NIF — the grants it received and the contracts it *won* —
-not what a buying body awarded; most buying bodies get the "sin ficha" line (A12).
+otherwise count (amendment A1, 2026-10-05). A buying body's NIF (`organo.nif_organo`) is
+never a link (DW-17): its dossier would show what it *won*, not what it awarded, and most
+buying bodies have nothing there (A12). The app reads the set once from `organo` and passes
+it to `enlazar`. A key `idp:N` — a grant beneficiary whose NIF BDNS withheld — gets no
+dossier (DW-18): `/ficha` answers it with the natural-person message.
 
 In chat answers (§5.1 step 8) the rule is stricter (DW-16): a natural person's NIF is
 masked before rendering — `12345678Z` shows as `****5678*`, `nif:X1234567L` as
