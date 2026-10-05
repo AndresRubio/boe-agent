@@ -23,6 +23,9 @@ docker compose -f despliegue/docker-compose.demo.yml ps     # esperar a "healthy
 docker compose -f despliegue/docker-compose.demo.yml stop
 ```
 
+Antes del primer `up`, el volcado tiene que estar en `despliegue/datos/`: sin él la
+restauración falla. `down` sin `-v` quita el contenedor y guarda los datos.
+
 `healthy` llega cuando la restauración y los roles han terminado. Si no llega,
 `docker compose -f despliegue/docker-compose.demo.yml logs db` dice por qué.
 
