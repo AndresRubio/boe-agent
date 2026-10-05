@@ -125,6 +125,17 @@ class TestLoNegadoAlChat:
         with pytest.raises(errors.InsufficientPrivilege):
             _como(base["chat"], "SELECT pg_logical_emit_message(false, 'x', 'y')")
 
+    @pytest.mark.parametrize("consulta", (
+        "SELECT pg_advisory_lock(1)",
+        "SELECT pg_try_advisory_lock(1)",
+        "SELECT pg_advisory_xact_lock(1)",
+    ))
+    def test_no_toma_candados_de_aviso(self, base, consulta):
+        # Un candado de sesión sobrevive al ROLLBACK y lo comparten las conexiones del
+        # mismo rol: PUBLIC los ejecuta por defecto (revisión de la tarea 8, A16).
+        with pytest.raises(errors.InsufficientPrivilege):
+            _como(base["chat"], consulta)
+
     def test_no_cambia_sus_ajustes(self, base):
         with pytest.raises(errors.InsufficientPrivilege):
             _como(base["chat"], "SELECT set_config('statement_timeout', '0', false)")
@@ -222,10 +233,13 @@ class TestNadaMasQueLasListas:
         )
         assert sobrantes == []
 
-    def test_public_no_ejecuta_las_funciones_de_xml_ni_de_wal(self, base):
+    def test_public_no_ejecuta_las_funciones_de_xml_wal_ni_candados(self, base):
         # Todas las sobrecargas, no sólo las que prueban los tests de arriba: sin el bucle
         # del REVOKE sobre pg_proc, una sobrecarga olvidada se vería aquí.
-        patrones = [r"%\_to\_xml", r"%\_to\_xmlschema", r"%\_to\_xml\_and\_xmlschema"]
+        patrones = [
+            r"%\_to\_xml", r"%\_to\_xmlschema", r"%\_to\_xml\_and\_xmlschema",
+            r"pg\_advisory%", r"pg\_try\_advisory%",
+        ]
         sobrantes = _privilegios(
             base["admin"],
             "SELECT oid::regprocedure::text FROM pg_proc"
