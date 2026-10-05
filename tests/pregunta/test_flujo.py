@@ -1,0 +1,202 @@
+"""Una pregunta de principio a fin, con un traductor falso (diseño §5.1, §5.4, §9)."""
+
+import json
+
+import psycopg
+import pytest
+
+from boe_agent.db.conexion import conectar
+from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from boe_agent.pregunta import esquema, flujo
+from boe_agent.pregunta.traductor import ModeloNoResponde, SalidaNoValida, Traduccion
+from tests.apoyo.base_demo import aplicar_roles, dsn_de_rol
+
+pytestmark = pytest.mark.db
+
+
+class Falso:
+    """Devuelve, llamada a llamada, lo que se le dio; una excepción se lanza."""
+
+    nombre = "falso"
+
+    def __init__(self, *salidas):
+        self.salidas = list(salidas)
+        self.llamadas = []
+
+    def traducir(self, mensajes, *, timeout):
+        self.llamadas.append((mensajes, timeout))
+        salida = self.salidas.pop(0)
+        if isinstance(salida, Exception):
+            raise salida
+        return salida
+
+
+def _t(sql, explicacion="hace algo"):
+    return Traduccion(sql, explicacion, json.dumps({"sql": sql}), 1000)
+
+
+@pytest.fixture
+def preguntar(conexion_bd, dsn_contenedor):
+    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
+    aplicar_roles(conexion_bd)
+    dsn = dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_CHAT)
+
+    def _preguntar(traductor, **extra):
+        # `conectar_chat` se puede cambiar por una que falle, como la base caída.
+        conectar_chat = extra.pop("conectar_chat", None) or (lambda: conectar(dsn))
+        return flujo.preguntar("¿pregunta?", traductor=traductor,
+                               conectar_chat=conectar_chat,
+                               esquema_texto="ESQUEMA", ejemplos=(), **extra)
+    _preguntar.dsn = dsn
+    return _preguntar
+
+
+def _reloj(*horas):
+    """Un reloj que da cada hora una vez; si `flujo` lo lee de más, falla con StopIteration."""
+    it = iter(horas)
+    return lambda: next(it)
+
+
+def test_una_respuesta_con_filas(preguntar):
+    r = preguntar(Falso(_t("SELECT 'contratos' AS libro, 1 AS n")))
+    assert (r.resultado, r.intento, r.filas, r.libros) == ("filas", 1, (("contratos", 1),),
+                                                         {"contratos"})
+    assert r.cobertura and {f[0] for f in r.cobertura} == {"contratos"}
+
+
+def test_sin_sql(preguntar):
+    r = preguntar(Falso(_t(None, "no se puede")))
+    assert (r.resultado, r.explicacion, r.sql) == ("sin_sql", "no se puede", None)
+
+
+def test_rechazada_sin_reintento(preguntar):
+    falso = Falso(_t("DELETE FROM concesion"))
+    r = preguntar(falso)
+    assert (r.resultado, r.error) == ("rechazada", "no empieza por SELECT, WITH ni (")
+    assert len(falso.llamadas) == 1
+
+
+def test_un_error_de_postgres_y_un_buen_reintento(preguntar):
+    falso = Falso(_t("SELECT nada FROM concesion"), _t("SELECT count(*) AS n FROM concesion"))
+    r = preguntar(falso)
+    assert (r.resultado, r.intento) == ("filas", 2)
+    segundo = falso.llamadas[1][0]
+    assert "nada" in segundo[-1].contenido            # el error vuelve al modelo
+    assert r.libros == {"concesiones"}
+
+
+def test_salida_no_valida_y_un_buen_reintento(preguntar):
+    r = preguntar(Falso(SalidaNoValida("basura", 10), _t("SELECT 1 AS n")))
+    assert (r.resultado, r.intento) == ("filas", 2)
+
+
+def test_dos_fallos(preguntar):
+    r = preguntar(Falso(_t("SELECT nada"), _t("SELECT tampoco")))
+    assert (r.resultado, r.intento, r.sql) == ("error", 2, "SELECT tampoco")
+    assert "tampoco" in r.error
+
+
+def test_dos_salidas_no_validas(preguntar):
+    r = preguntar(Falso(SalidaNoValida("a", 1), SalidaNoValida("b", 1)))
+    assert (r.resultado, r.error) == ("salida_no_valida", "b")
+
+
+def test_el_tiempo_de_postgres_se_reintenta(preguntar):
+    r = preguntar(Falso(_t("SELECT pg_sleep(11)"), _t("SELECT 1 AS n")))
+    assert (r.resultado, r.intento) == ("filas", 2)
+
+
+def test_el_modelo_no_responde(preguntar):
+    r = preguntar(Falso(ModeloNoResponde("http://x:1", "ConnectError")))
+    assert (r.resultado, r.error) == ("modelo", "el modelo no responde en http://x:1")
+
+
+def test_el_presupuesto_se_reparte_y_se_acaba(preguntar):
+    # Tres lecturas del reloj hasta el segundo intento: inicio, antes de cada llamada; la
+    # última es el final. A 125 s ya no queda nada (ni siquiera `MINIMO_REINTENTO`).
+    falso = Falso(_t("SELECT nada"), _t("SELECT 1"))
+    r = preguntar(falso, presupuesto=120.0, reloj=_reloj(0.0, 0.0, 125.0, 125.0))
+    assert falso.llamadas[0][1] == 120.0
+    assert len(falso.llamadas) == 1                    # no queda tiempo para el reintento
+    assert (r.resultado, r.sql) == ("error", "SELECT nada")   # el primer intento, tal cual
+    assert r.aviso == flujo.MENSAJE_SIN_TIEMPO.format(segundos=120.0)
+
+
+def test_el_presupuesto_gastado_antes_del_primer_intento(preguntar):
+    falso = Falso(_t("SELECT 1"))
+    r = preguntar(falso, presupuesto=120.0, reloj=_reloj(0.0, 121.0, 121.0))
+    assert (falso.llamadas, r.resultado, r.sql) == ([], "modelo", None)
+    assert r.error == flujo.MENSAJE_SIN_TIEMPO.format(segundos=120.0)
+
+
+def test_quedan_15_s_no_hay_segundo_intento(preguntar):
+    # A8: con menos de MINIMO_REINTENTO (20 s) un segundo intento no tiene con qué.
+    falso = Falso(_t("SELECT nada"), _t("SELECT 1 AS n"))
+    r = preguntar(falso, presupuesto=120.0, reloj=_reloj(0.0, 0.0, 105.0, 105.0))
+    assert len(falso.llamadas) == 1
+    assert (r.resultado, r.intento, r.sql) == ("error", 1, "SELECT nada")
+    assert "nada" in r.error
+    assert r.aviso == flujo.MENSAJE_SIN_TIEMPO.format(segundos=120.0)
+
+
+def test_quedan_justo_20_s_si_hay_segundo_intento(preguntar):
+    falso = Falso(_t("SELECT nada"), _t("SELECT 1 AS n"))
+    r = preguntar(falso, presupuesto=120.0, reloj=_reloj(0.0, 0.0, 100.0, 100.0))
+    assert [timeout for _, timeout in falso.llamadas] == [120.0, 20.0]
+    assert (r.resultado, r.intento, r.aviso) == ("filas", 2, None)
+
+
+def test_el_modelo_no_responde_en_el_segundo_intento(preguntar):
+    # A8: el primer intento se enseña tal cual, con el aviso, no un error "modelo" sin SQL.
+    falso = Falso(_t("SELECT nada"), ModeloNoResponde("http://x:1", "ReadTimeout"))
+    r = preguntar(falso)
+    assert len(falso.llamadas) == 2
+    assert (r.resultado, r.intento, r.sql) == ("error", 1, "SELECT nada")
+    assert "nada" in r.error
+    assert r.aviso == flujo.MENSAJE_SIN_TIEMPO.format(segundos=120.0)
+
+
+def test_la_base_caida_al_conectar_no_se_reintenta(preguntar):
+    def caida():
+        raise psycopg.OperationalError("connection refused")
+
+    falso = Falso(_t("SELECT 1 AS n"), _t("SELECT 2 AS n"))
+    r = preguntar(falso, conectar_chat=caida)
+    assert (r.resultado, r.error) == ("error", "la base de la demo no responde")
+    assert r.sql == "SELECT 1 AS n"
+    assert len(falso.llamadas) == 1
+
+
+def test_la_conexion_perdida_al_ejecutar_no_se_reintenta(preguntar):
+    def cerrada():
+        conn = conectar(preguntar.dsn)
+        conn.close()                  # execute y los dos rollback fallan con OperationalError
+        return conn
+
+    falso = Falso(_t("SELECT 1 AS n"), _t("SELECT 2 AS n"))
+    r = preguntar(falso, conectar_chat=cerrada)
+    assert (r.resultado, r.error) == ("error", "la base de la demo no responde")
+    assert len(falso.llamadas) == 1
+
+
+def test_el_reintento_tras_el_tiempo_pide_una_consulta_mas_barata(preguntar):
+    falso = Falso(_t("SELECT pg_sleep(11)"), _t("SELECT 1 AS n"))
+    preguntar(falso)
+    assert "escribe una más barata" in falso.llamadas[1][0][-1].contenido
+
+
+def test_mas_de_doscientas(preguntar):
+    r = preguntar(Falso(_t("SELECT g FROM generate_series(1, 500) AS g")))
+    assert (len(r.filas), r.hay_mas) == (200, True)
+
+
+def test_los_dos_libros(preguntar):
+    r = preguntar(Falso(_t("SELECT (SELECT count(*) FROM concesion) AS c,"
+                           " (SELECT count(*) FROM v_adjudicacion) AS k")))
+    assert r.libros == {"concesiones", "contratos"}
+
+
+def test_la_linea_de_registro(preguntar):
+    r = preguntar(Falso(_t("SELECT 1 AS n")))
+    linea = json.loads(flujo.linea_de_registro(r))
+    assert set(linea) == {"pregunta", "sql", "resultado", "filas", "segundos", "modelo", "intento"}
