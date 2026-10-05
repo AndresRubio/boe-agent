@@ -37,16 +37,22 @@ TABLAS_EXIGIDAS = (
 CONSULTA = "SELECT * FROM v_retraso_publicacion ORDER BY mes"
 
 
-def _informar(filas) -> None:
-    """Imprime una línea por mes de concesión con sus retrasos, su
-    horizonte y sus ventanas barridas. No devuelve nada, no toca la base y
-    no sale a la red.
+def leer_retrasos(conn) -> list[tuple]:
+    """Las filas de `v_retraso_publicacion` por mes. Lanza `EsquemaIncompleto`
+    (sin envolverla) si falta una tabla. No cierra `conn`."""
+    return leer(conn, tablas=TABLAS_EXIGIDAS, consulta=CONSULTA)
+
+
+def lineas_retrasos(filas) -> list[str]:
+    """Una línea por mes de concesión con sus retrasos, su horizonte y sus
+    ventanas barridas. Pura: no toca la base y no sale a la red.
 
     Por qué: el horizonte va en la línea y no en una nota aparte porque un
     cuantil de retraso sin la ventana de observación que lo trunca se lee
     como un hecho completo cuando no lo es. Un mes con cero concesiones no
     puede llegar aquí: la vista agrupa filas vigentes de `concesion`, y un
     mes sin ninguna no forma grupo."""
+    salida = []
     for (
         mes,
         concesiones,
@@ -71,6 +77,13 @@ def _informar(filas) -> None:
         )
         if p90_censurado:
             linea += " · p90 CENSURADO"
+        salida.append(linea)
+    return salida
+
+
+def _informar(filas) -> None:
+    """Imprime `lineas_retrasos(filas)`. No toca la base."""
+    for linea in lineas_retrasos(filas):
         print(linea)
 
 
@@ -90,7 +103,7 @@ def _main() -> None:
 
     conn = conectar()
     try:
-        filas = leer(conn, tablas=TABLAS_EXIGIDAS, consulta=CONSULTA)
+        filas = leer_retrasos(conn)
     except EsquemaIncompleto as exc:
         print(f"no se pueden leer los retrasos: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
