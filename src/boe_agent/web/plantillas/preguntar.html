@@ -6,7 +6,9 @@
   <input name="q" value="{{ valor }}" size="90" autofocus> <button>preguntar</button>
 </form>
 <p id="pensando">pensando…</p>
-{% if r %}
+{% if r and r.resultado == "pregunta_larga" %}
+<p class="aviso">{{ r.error }}</p>
+{% elif r %}
 <p><strong>{{ r.pregunta }}</strong></p>
 {% if r.aviso %}<p class="aviso">{{ r.aviso | chat_texto }}</p>{% endif %}
 {% if r.explicacion %}

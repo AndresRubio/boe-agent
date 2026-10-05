@@ -168,3 +168,43 @@ def test_el_aviso_de_los_libros_no_sabidos_sale_con_las_filas(demo, monkeypatch)
     assert "no se sabe qué libros leyó" in html
     assert DNI not in html and "****5678*" in html
     assert "compañeras" not in html
+
+
+# --- La pregunta tiene un largo máximo (fuera del contexto del modelo se trunca el esquema) ---
+
+
+class Contador(Falso):
+    llamadas = 0
+
+    def traducir(self, mensajes, *, timeout):
+        self.llamadas += 1
+        return super().traducir(mensajes, timeout=timeout)
+
+
+def test_una_pregunta_de_501_caracteres_no_llega_al_modelo(demo):
+    traductor = Contador("SELECT 1")
+    q = "a" * 501
+    html = _preguntar(demo, traductor, q=q)
+    assert "la pregunta es demasiado larga: como mucho 500 caracteres" in html
+    assert traductor.llamadas == 0
+    assert f'value="{q}"' in html                       # el texto sigue en la caja
+    assert "<table>" not in html and '<pre class="informe' not in html
+
+
+def test_una_pregunta_de_500_caracteres_llega_al_modelo(demo):
+    traductor = Contador("SELECT 1")
+    html = _preguntar(demo, traductor, q="a" * 500)
+    assert traductor.llamadas == 1
+    assert "demasiado larga" not in html and "<table>" in html
+
+
+# --- DW-17: el NIF de un órgano de contratación es texto, nunca un enlace --------------------
+
+
+def test_un_organo_de_contratacion_no_se_enlaza_y_una_empresa_si(demo):
+    traductor = Falso("SELECT nif_organo, 'A08435356' AS empresa FROM organo",
+                      explicacion="el órgano Q2826000H y la empresa A08435356")
+    html = _preguntar(demo, traductor)
+    assert "Q2826000H" in html
+    assert 'href="/ficha/Q2826000H"' not in html
+    assert 'href="/ficha/A08435356"' in html

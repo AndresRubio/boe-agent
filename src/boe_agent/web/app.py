@@ -91,6 +91,13 @@ PLANTILLAS.env.filters["chat"] = _filtro_chat
 PLANTILLAS.env.filters["chat_texto"] = _filtro_chat_texto
 PLANTILLAS.env.filters["celda"] = _filtro_celda
 
+#: Lo más largo que puede ser una pregunta. Por qué: el prompt fijo deja `MARGEN`
+#: fichas de holgura en `NUM_CTX`; una pregunta de miles de caracteres lo
+#: desbordaría y Ollama truncaría por el principio, que es el esquema.
+LARGO_MAXIMO_PREGUNTA = 500
+MENSAJE_PREGUNTA_LARGA = (
+    f"la pregunta es demasiado larga: como mucho {LARGO_MAXIMO_PREGUNTA} caracteres")
+
 AVISO_DOS_LIBROS = "esta consulta leyó tablas de los dos libros; los dos libros nunca se suman"
 
 #: Qué dice la página de cada salida que no es una tabla (§9).
@@ -292,7 +299,10 @@ def crear_app(config: Configuracion) -> FastAPI:
         texto = q.strip()
         r = None
         sin = frozenset()
-        if texto:
+        if len(texto) > LARGO_MAXIMO_PREGUNTA:
+            # Ni modelo ni base: no hay nada que preguntar con eso.
+            r = flujo.Respuesta("", "pregunta_larga", error=MENSAJE_PREGUNTA_LARGA)
+        elif texto:
             # Antes de gastar el tiempo del modelo: si la copia no responde, el
             # 503 sale ya y no tras minutos de espera.
             sin = sin_enlace()
