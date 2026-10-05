@@ -40,6 +40,7 @@ def test_una_respuesta_buena():
     assert cuerpo["stream"] is False
     assert cuerpo["format"] == FORMATO
     assert cuerpo["keep_alive"] == -1
+    assert cuerpo["think"] is False
     assert cuerpo["options"] == {"temperature": 0, "num_ctx": 8192}
     assert cuerpo["messages"] == [{"role": "system", "content": "s"},
                                   {"role": "user", "content": "¿cuántas?"}]

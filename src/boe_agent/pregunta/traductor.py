@@ -86,6 +86,8 @@ class TraductorOllama:
             "stream": False,
             "format": FORMATO,
             "keep_alive": -1,
+            # Piensan por defecto (2026-10-05, nimble:9b: más de 120 s sin esto, 4,7 s con ello).
+            "think": False,
             "options": {"temperature": 0, "num_ctx": self.num_ctx},
         }
         try:
