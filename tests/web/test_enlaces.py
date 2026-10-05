@@ -88,3 +88,35 @@ def test_en_el_chat_una_persona_sale_enmascarada_y_sin_enlace():
     html = str(para_el_chat("12345678Z y A08435356"))
     assert "12345678Z" not in html and "****5678*" in html
     assert '<a href="/ficha/A08435356">A08435356</a>' in html
+
+
+@pytest.mark.parametrize("entrada, salida", (
+    ("12345678-Z", "****5678*"),
+    ("12.345.678-Z", "****5678*"),
+    ("12.345.678Z", "****5678*"),
+    ("12345678 Z", "****5678*"),
+    ("X-1234567-L", "****4567*"),
+    ("X1234567-L", "****4567*"),
+    ("x-1234567 l", "****4567*"),
+    ("nif:12.345.678-Z de", "nif:****5678* de"),
+    ("a 12.345.678-Z y A08435356", "a ****5678* y A08435356"),
+))
+def test_enmascarar_personas_con_separadores(entrada, salida):
+    assert enmascarar_personas(entrada) == salida
+
+
+@pytest.mark.parametrize("texto", (
+    "Q28.660.01G",            # forma de sociedad con puntos
+    "A08.435.356",
+    "12.345.678",             # un número sin letra
+    "importe 12.345.678 euros",
+    "12345678 Zaragoza",      # la letra es el comienzo de una palabra
+    "2025-12345678Z4",        # pegado a otro alfanumérico
+))
+def test_enmascarar_personas_deja_lo_que_no_es_una_persona(texto):
+    assert enmascarar_personas(texto) == texto
+
+
+def test_el_dni_con_separadores_no_se_enlaza_en_el_chat():
+    html = str(para_el_chat("12.345.678-Z"))
+    assert "12.345.678" not in html and "****5678*" in html and "href" not in html

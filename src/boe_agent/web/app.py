@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+import psycopg
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
@@ -62,6 +63,14 @@ def crear_app(config: Configuracion) -> FastAPI:
     @app.exception_handler(EsquemaIncompleto)
     def esquema_incompleto(request: Request, exc: EsquemaIncompleto):
         return pagina(request, "a la copia le falta esquema", [str(exc)], estado=503)
+
+    @app.exception_handler(psycopg.OperationalError)
+    def base_sin_respuesta(request: Request, exc: psycopg.OperationalError):
+        # Sólo el nombre de la clase: el mensaje puede llevar el DSN o datos.
+        # Cubre la copia parada o inalcanzable y `QueryCanceled` (el
+        # `statement_timeout` de 30 s de las páginas).
+        return pagina(
+            request, "la base de la demo no responde", [type(exc).__name__], estado=503)
 
     @app.get("/", response_class=HTMLResponse)
     def inicio(request: Request):

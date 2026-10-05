@@ -23,6 +23,16 @@ from boe_agent.dominio.nif import tiene_forma_de_persona_fisica
 #: pegados a otro alfanumérico ni a un `*` (una máscara no se trocea).
 _TOKEN = re.compile(r"(?<![0-9A-Za-z*])(?:nif:)?([0-9A-Za-z]{9})(?![0-9A-Za-z*])")
 
+#: Un DNI o un NIE escrito con separadores (`12.345.678-Z`, `12345678 Z`,
+#: `X-1234567-L`): puntos entre los dígitos, y guion o espacio ante la letra
+#: (y tras la `X`, `Y` o `Z` del NIE). Sólo sirve para enmascarar: nunca se
+#: enlaza lo que no es un NIF tal cual (DW-16).
+_CON_SEPARADORES = re.compile(
+    r"(?<![0-9A-Za-z*])"
+    r"(?:[0-9](?:\.?[0-9]){7}[- ]?[A-Za-z]|[XYZxyz][- ]?[0-9](?:\.?[0-9]){6}[- ]?[A-Za-z])"
+    r"(?![0-9A-Za-z*])"
+)
+
 
 def es_nif_de_persona(valor: str) -> bool:
     """`True` si `valor` es un NIF con forma de persona física y lleva algún
@@ -75,10 +85,17 @@ def enlazar(texto) -> Markup:
     return Markup("").join(partes)
 
 
+def _enmascarado(valor: str) -> str:
+    """La máscara de BDNS de un NIF ya en mayúsculas y sin separadores."""
+    return MASCARA * 4 + valor[4:8] + MASCARA
+
+
 def enmascarar_personas(texto) -> str:
     """`texto` con cada NIF de persona física (`es_nif_de_persona`) enmascarado
     como lo enmascara BDNS: `MASCARA` cuatro veces, sus caracteres 5.º a 8.º y
-    otra `MASCARA` (`12345678Z` → `****5678*`). `None` es la cadena vacía. Pura.
+    otra `MASCARA` (`12345678Z` → `****5678*`). También el escrito con puntos,
+    guiones o espacios (`12.345.678-Z`): se tapa el texto entero que casó.
+    `None` es la cadena vacía. Pura.
 
     Por qué (DW-16, el dueño, 2026-10-05): en el chat el modelo puede listar o
     sumar por NIF; una persona física no sale en pantalla con su NIF entero.
@@ -86,14 +103,17 @@ def enmascarar_personas(texto) -> str:
     verdad. Nunca se desenmascara nada."""
     texto = "" if texto is None else str(texto)
 
+    def tapar_con_separadores(m: re.Match) -> str:
+        valor = re.sub(r"[-. ]", "", m.group(0)).upper()
+        return _enmascarado(valor) if es_nif_de_persona(valor) else m.group(0)
+
     def tapar(m: re.Match) -> str:
         valor = m.group(1)
         if not es_nif_de_persona(valor):
             return m.group(0)
-        return m.group(0)[: m.start(1) - m.start(0)] + (
-            MASCARA * 4 + valor.upper()[4:8] + MASCARA)
+        return m.group(0)[: m.start(1) - m.start(0)] + _enmascarado(valor.upper())
 
-    return _TOKEN.sub(tapar, texto)
+    return _TOKEN.sub(tapar, _CON_SEPARADORES.sub(tapar_con_separadores, texto))
 
 
 def para_el_chat(texto) -> Markup:

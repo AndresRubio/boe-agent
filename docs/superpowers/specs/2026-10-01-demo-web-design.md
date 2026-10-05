@@ -513,6 +513,7 @@ from it:
 | Situation | What the visitor sees |
 |---|---|
 | a table or view missing on the copy | a 503 page naming it (`EsquemaIncompleto`) |
+| the copy is down, refuses the connection or a page query hits its timeout | a 503 page "la base de la demo no responde", naming only the error's class |
 | a masked `/ficha` input | `MENSAJE_ENMASCARADO`, no query |
 | a natural person's NIF on `/ficha` | *la demo no muestra fichas de personas físicas* |
 | the model unreachable | *el modelo no responde en <url>*, no SQL run |
