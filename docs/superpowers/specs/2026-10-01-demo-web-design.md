@@ -7,15 +7,15 @@ period rows, `decimales` and no `empates`, `--host` and only `comandos/web.py` i
 `web/`, the context check's known limit) were already in the text below; the deviations the
 build made from it are the notes that follow.)*
 
-*(2026-10-05, Task 15: the premise in §1/§6 that gemma4 at 9.6 GB sits near the GPU limit is
+*(2026-10-05, Task 15: the premise in §6 that gemma4 at 9.6 GB sits near the GPU limit is
 wrong. `gemma4:latest` is 9.61 GB on disk (`/api/tags`) but **3.2 GB resident, 100% GPU**, at
 `num_ctx = 8192` (`ollama ps`; `/api/ps` `size` = `size_vram` = 3,237,478,399). The model is
 8.0B, Q4_K_M. §8's sizing line, which says gemma4 does not fit on a free instance, is left as
 written for the AWS session (DW-12); the resident size measured on the Mac is 3.2 GB.)*
 
-*(2026-10-05, Task 14, §7: the base image is `ghcr.io/astral-sh/uv:0.11-python3.12-trixie-slim`,
-not a `bookworm-slim` tag: uv 0.11 ships on trixie only, and the `bookworm-slim` tag the plan
-named does not exist. The image pull was the owner's approval.)*
+*(2026-10-05, Task 14, §7: the base image is `ghcr.io/astral-sh/uv:0.11-python3.12-trixie-slim`.
+The plan's tag, `bookworm-slim`, was only in the plan, never in this text, and does not exist:
+uv 0.11 ships on trixie only. The image pull was the owner's approval.)*
 
 *(2026-10-05, Task 13, §6: `comandos.evaluar_preguntas` does three things the text above does
 not say. It **warms the model** before the first question and prints the load-and-warm-up time
@@ -214,7 +214,18 @@ deployment would hold, so the local run rehearses it.
    - **Close PUBLIC first**: `REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC`;
      `REVOKE CONNECT, TEMP ON DATABASE boe FROM PUBLIC`; `REVOKE EXECUTE` on
      `set_config(text,text,boolean)` and `pg_terminate_backend(integer,bigint)` and
-     `pg_cancel_backend(integer)` from PUBLIC.
+     `pg_cancel_backend(integer)` from PUBLIC. Then, by a `DO` loop over `pg_proc` (every
+     overload, in `pg_catalog`), `REVOKE EXECUTE … FROM PUBLIC` on three more families
+     (plan amendments A2, A3, A16):
+     - the `*_to_xml`, `*_to_xmlschema` and `*_to_xml_and_xmlschema` functions
+       (`proname LIKE '%\_to\_xml'`, `'%\_to\_xmlschema'`, `'%\_to\_xml\_and\_xmlschema'`),
+       which dump tables or the whole database to XML in memory: one read-only
+       `SELECT database_to_xml(...)` exhausted memory and took the copy down (A2);
+     - `pg_logical_emit_message`, which writes to the WAL: about 1 GB from a `SELECT`, so the
+       read-only chat role could fill the disk (A3);
+     - `pg_advisory%` and `pg_try_advisory%`, the advisory locks: a session lock survives
+       `ROLLBACK` and blocks whoever asks for the same number (harmless with one connection
+       per question, closed after; revoked all the same) (A16).
    - **Two roles**, both `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`, `CONNECT` on
      the database, `USAGE` on `public`:
      - `boe_demo_paginas` — the pages. `SELECT` on the **page allowlist**,
@@ -252,7 +263,18 @@ deployment would hold, so the local run rehearses it.
   connection, and `pg_terminate_backend` / `pg_cancel_backend` on another chat connection
   (a role may signal its own role's backends by default); `SELECT pg_sleep(11)` is
   cancelled; a fetch over `temp_file_limit` is an error the app reports, never a
-  connection left in a failed transaction.
+  connection left in a failed transaction; `database_to_xml(true, true, '')` and the
+  rest of the `*_to_xml` family (`query_to_xml`, `table_to_xml`, `schema_to_xml`,
+  `database_to_xmlschema`) (A2); `pg_logical_emit_message` (A3); `pg_advisory_lock`,
+  `pg_try_advisory_lock` and `pg_advisory_xact_lock` (A16): each *permission denied*.
+
+**Known limit (final review, 2026-10-05).** Memory exhaustion through ordinary aggregates is
+a class that grants cannot close. Measured on 5434: `SELECT length(string_agg(repeat('x',
+1000),'')) FROM generate_series(1,300000)` builds 300 MB of backend memory in 0.67 s, which is
+past `work_mem` and `temp_file_limit` (neither bounds it). About five such aggregates in one
+`SELECT` would pass the copy's `mem_limit: 2g` within the 10 s timeout, and the OOM killer
+would restart the copy. The likelihood is low: the owner types the questions, at
+temperature 0. AWS needs a decision on it (§8, DW-12; §12).
 - *Nothing else*: PUBLIC executes no function of `public` and has neither `CONNECT` nor
   `TEMPORARY` on the database; no relation outside its role's allowlist carries a table or a
   column grant. `roles_demo.sh` also revokes `CONNECT, TEMPORARY` on the cluster's
@@ -397,7 +419,9 @@ Each question runs under **one budget of 120 s** (`flujo.py`): each model call g
    `metricas` prints as companions), read filtered by `libro`. If both ledgers were read, a
    banner says *esta consulta leyó tablas de los dos libros; los dos libros nunca se suman*.
 8. **The answer shows**: the question, the explanation, **the SQL**, the rows (links per
-   §4.2; natural persons' NIFs masked in the rows and the explanation, DW-16), the coverage block, the latency, the model name, and which attempt produced it.
+   §4.2; natural persons' NIFs masked in the rows and the explanation, DW-16), the coverage block, the latency, the model name, and which attempt produced it. A cell
+   is cut at 500 characters on screen, with `…`, and masked before and after the cut (cutting
+   first could split a NIF so that the mask misses it; Task 11, amendment A14).
 
 ### 5.2 What the model sees
 
@@ -558,7 +582,8 @@ from it:
 | Situation | What the visitor sees |
 |---|---|
 | a table or view missing on the copy | a 503 page naming it (`EsquemaIncompleto`) |
-| the copy is down, refuses the connection or a page query hits its timeout | a 503 page "la base de la demo no responde", naming only the error's class |
+| the copy is down, refuses the connection or a page query hits its timeout | a 503 page "la base de la demo no responde", naming only the error's class. True for the pages, and for the chat when the copy is down before the question is asked |
+| the copy is lost while a question is being answered | the chat page answers **200**, not 503, with "la base de la demo no responde" as the error of the answer; the attempt is not retried |
 | a masked `/ficha` input | `MENSAJE_ENMASCARADO`, no query |
 | a natural person's NIF on `/ficha` | *la demo no muestra fichas de personas físicas* |
 | the model unreachable | *el modelo no responde en <url>*, no SQL run |
@@ -571,8 +596,10 @@ from it:
 | more than 200 rows | 200 rows and *más de 200 filas* |
 | a question over 500 characters | *la pregunta es demasiado larga: como mucho 500 caracteres*; no model call and no query, since a longer question could push the schema out of the model's context (§5.4) |
 
-Every chat outcome is logged as one line to stdout: question, SQL, outcome, rows, latency,
-model, attempt. Nothing is written to the database.
+Every outcome of `flujo.preguntar` is logged as one line to stdout: question, SQL, outcome,
+rows (their number), latency, model, attempt. Two paths are not logged, because the flow never
+runs: the over-long question and a demo started without a model. Nothing is written to the
+database.
 
 ## 10. Testing
 
@@ -618,3 +645,7 @@ The suite's conventions hold (`tests/` mirrors `src/`; `db` tests on testcontain
 3. Later, in its own session: the AWS design (§8).
 4. Whether render-time masking (DW-16) is enough, given its second limit in §4.2, or the
    chat role should read natural-person NIFs already masked in the database.
+5. Memory exhaustion through ordinary aggregates (final review, 2026-10-05; the known limit in
+   §3): grants cannot close it, and about five `string_agg(repeat(...))` in one `SELECT` would
+   pass the copy's `mem_limit: 2g` inside the 10 s timeout. Low likelihood locally (the owner
+   types the questions, at temperature 0); AWS needs a decision (§8, DW-12).

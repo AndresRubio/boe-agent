@@ -157,7 +157,7 @@ table means a new migration, not an edit to a frozen checksum.
 - **`ayuda_equivalente` is authoritative for money, not `importe`** — for
   GARANTÍA instruments `importe` overstates by up to 16.7×.
 - Runtime dependencies are `httpx` and `psycopg[binary]`, plus the `web` extra
-  (`fastapi`, `uvicorn`, `jinja2`) used only by the demo; ask before adding
+  (`fastapi`, `uvicorn`, `jinja2`, `markupsafe`) used only by the demo; ask before adding
   one. YAGNI is enforced in review: no ORM, no CLI framework, no async (FastAPI
   endpoints are plain `def`), no caching layer, no config system.
 - `tests/` is a package mirroring `src/boe_agent/`, plus `tests/apoyo/`

@@ -32,6 +32,10 @@ import time
 import httpx
 import psycopg
 
+# Un comando importa aquí a otro, como `cola` importa a `barrido`: `AGENTS.md`
+# prohíbe que alguien de DEBAJO importe `comandos/`, no esto. Reutiliza
+# `web.NUM_CTX` y `web.calentar`, para que la puntuación corra con el contexto
+# y el calentamiento de la demo.
 from boe_agent.comandos import web
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import EsquemaIncompleto

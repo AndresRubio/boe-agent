@@ -2162,8 +2162,7 @@ Asked for by the owner (design
 [`2026-10-03-demo-web.md`](docs/superpowers/plans/2026-10-03-demo-web.md), 16 tasks, subagent-driven, each
 reviewed). **Not merged, not pushed**; the merge commit goes here when it exists: `<fill in at merge>`.
 Zero live requests (BDNS or BOE), no migration, 5433 read-only (a dump and read-only SQL). The
-demo serves a **copy** of 5433 on 127.0.0.1:5434, for the owner's Mac only (DW-4, DW-11,
-DW-12); AWS is not part of it.
+demo serves a **copy** of 5433 on 127.0.0.1:5434, for the owner's Mac only (DW-4: the owner alone; DW-12: the work stops at local); AWS is not part of it.
 
 ### What was built, task by task
 
@@ -2175,7 +2174,7 @@ answers; **DW-17** (a buying body's NIF is text, never a link) and **DW-18** (a 
    what they print is byte-identical (the existing command tests did not change).
 2. **`metricas`** (`61804aa`): reader, measurer and line-builder separated; the printed report is unchanged.
 3. **The `web` extra and the two roles** (`afd9e5b`): `pregunta/esquema.py` (32 relations, each with a description of
-   at most 140 characters), `despliegue/roles_demo.sql` and `.sh`. `boe_demo_paginas` and `boe_demo_chat` close
+   at most 160 characters by the test; the longest, `v_adjudicacion`, has 159), `despliegue/roles_demo.sql` and `.sh`. `boe_demo_paginas` and `boe_demo_chat` close
    PUBLIC; what is allowed and what is denied is tested (117 passed; 9 mutations of the role file, each red).
 4. **The copy** (`ce5dd06`, `05abae7`): `docker-compose.demo.yml` and `initdb/` restore a `pg_dump -Fc
    --exclude-table=chunk` of 5433 (23,020,891 bytes, gitignored) onto an empty volume.
@@ -2238,7 +2237,7 @@ they name: `66dd5e7` (A13), `98fe731` (A6), `e0acd04` (A9), `30b0b2b` (A11), `5d
   - **Prompt 2** (`a88c92f`): dev 11/20, 14/20, no gain; reverted in `ef4a52f`, which restores prompt 1 byte for byte
     (huella `3ef39f777eb8` again; the rerun gave identical SQL and verdicts, only latencies differ: at `temperature 0` the model is deterministic here).
   - Two of four allowed revisions used. **No miss is format-only**; each row-returning miss, run against its reference, gives
-    different numbers. Misses, dev: p05, p11, p13, p20, p28, p29; held-out: p03, p12, p18, p21, p24 (the patterns: a case-sensitive
+    different numbers. Misses, dev, after retry: p05, p11, p13, p20, p28, p29; held-out: p03, p12, p18, p21, p24 (the patterns: a case-sensitive
     `LIKE` on a name, `sum(importe_lote)` without the `FILTER`, a column that does not exist, a misread view column, a missing join).
   - The held-out slice was run **once** (the Ollama server log shows one run). Dev overstates it (65% against 50%); the
     retry adds almost nothing (one question on dev, none held-out). The baseline was never scored held-out, so the gain on unseen questions is not measured.
@@ -2273,7 +2272,7 @@ they name: `66dd5e7` (A13), `98fe731` (A6), `e0acd04` (A9), `30b0b2b` (A11), `5d
   para el total` is false for 2 of the 32 figures of `v_cobertura`, and `su mayúscula varía` is false for `procedimientos_raw` and `tipo_contrato_raw`.
 - **The held-out slice is no longer unseen**: its questions and references are in the Task 15 outputs, so any new prompt round has no clean test set.
   A model run under the same huella stays comparable.
-- **The deferred minors**: 42 lines in the ledger (some hold several items), most small (a comment, a test gap, a rare 500); they go to the final review.
+- **The deferred minors**: 42 lines in the ledger (some hold several items; two Task 3 lines were resolved by Task 9), most small (a comment, a test gap, a rare 500); they go to the final review.
 - **Merge and push** (neither done).
 
 ### What is next
