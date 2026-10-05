@@ -276,7 +276,12 @@ masked before rendering — `12345678Z` shows as `****5678*`, `nif:X1234567L` as
 are the database's, unmasked; only the page masks. Everything the chat page prints from
 the model or from Postgres is masked the same way: the SQL, an error message (Postgres
 repeats the offending value) and the model's raw output (A5). The limit: masking covers
-NIFs, not names, so a sole trader's name in `adjudicatario_raw` is shown as published.
+NIFs, not names, so a sole trader's name in `adjudicatario_raw` is shown as published. A
+second limit (Task 11's review, 2026-10-05): masking matches NIF-shaped tokens as they are
+rendered, so a query that transforms a person's NIF — `reverse(nif)`, `left`/`right` across
+two cells, digits spaced out, `'ES' || nif` — shows it unmasked. Closing that needs the
+database to give the chat role only masked natural-person NIFs; it is open for the owner
+(§12).
 
 `/ficha` runs its input through `clasificar` first, as `comandos.ficha` does: an
 `Enmascarado` input gets `MENSAJE_ENMASCARADO` and no query. Whenever the NIF it would show —
@@ -529,6 +534,7 @@ from it:
 | Postgres refuses it (permission, syntax) | the shared retry; then SQL + error |
 | the query exceeds 10 s | the shared retry; then *la consulta tardó más de 10 s*, the SQL |
 | more than 200 rows | 200 rows and *más de 200 filas* |
+| a question over 500 characters | *la pregunta es demasiado larga: como mucho 500 caracteres*; no model call and no query, since a longer question could push the schema out of the model's context (§5.4) |
 
 Every chat outcome is logged as one line to stdout: question, SQL, outcome, rows, latency,
 model, attempt. Nothing is written to the database.
@@ -569,7 +575,9 @@ The suite's conventions hold (`tests/` mirrors `src/`; `db` tests on testcontain
 
 ## 12. Open for the owner
 
-1. Review the ~30 demo questions, their reference answers and the slice split (§6) before
-   any scoring.
+1. ~~Review the ~30 demo questions, their reference answers and the slice split (§6) before
+   any scoring.~~ Approved, 2026-10-05.
 2. Adjudicate format-only misses and pick the model from the measured scores (§6).
 3. Later, in its own session: the AWS design (§8).
+4. Whether render-time masking (DW-16) is enough, given its second limit in §4.2, or the
+   chat role should read natural-person NIFs already masked in the database.
