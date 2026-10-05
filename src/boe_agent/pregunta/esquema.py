@@ -8,6 +8,10 @@ exige que sea igual: la lista que ve el modelo y la que concede el rol no
 pueden divergir.
 """
 
+from collections import defaultdict
+
+from boe_agent.db.migraciones import EsquemaIncompleto
+
 ROL_PAGINAS = "boe_demo_paginas"
 ROL_CHAT = "boe_demo_chat"
 
@@ -96,7 +100,7 @@ MARCA_FIN = "-- fin del bloque generado"
 #: Qué es una fila de cada relación que ve el modelo, en una línea.
 DESCRIPCIONES = {
     "v_adjudicacion": (
-        "un contrato vigente (anuncio, lote, adjudicatario): suma importe_propio, o "
+        "un contrato (anuncio, lote, adjudicatario): suma importe_propio por adjudicatario, "
         "importe_lote donde representa_al_lote; nunca importe_adjudicacion"
     ),
     "v_cobertura": (
@@ -218,10 +222,17 @@ DESCRIPCIONES = {
         "descripcion); la vigente tiene valid_to nulo"
     ),
     "l0_documentos": (
-        "el día de publicación en el BOE de un anuncio de contratos (ventana, texto "
-        "YYYY-MM-DD): únelo por documento_id"
+        "día de publicación BOE (ventana YYYY-MM-DD): una fila por descarga, "
+        "únela por documento_id vía (SELECT DISTINCT documento_id, ventana FROM l0_documentos)"
     ),
 }
+
+
+CONSULTA_COLUMNAS = (
+    "SELECT table_name, column_name, data_type FROM information_schema.columns"
+    " WHERE table_schema = 'public' AND table_name = ANY(%s)"
+    " ORDER BY table_name, ordinal_position"
+)
 
 
 def bloque_de_permisos() -> str:
@@ -240,3 +251,28 @@ def bloque_de_permisos() -> str:
     lineas.extend(f"GRANT EXECUTE ON FUNCTION public.{f} TO {ROL_PAGINAS}, {ROL_CHAT};"
                   for f in FUNCIONES)
     return "".join(f"{linea}\n" for linea in lineas)
+
+
+def texto_del_esquema(conn) -> str:
+    """Cada relación que ve el modelo, en el orden de `RELACIONES_CHAT` y con
+    `l0_documentos` al final: `nombre — descripción` y debajo sus columnas
+    con su tipo, tal y como las ve la conexión (con el rol del chat, sólo
+    las concedidas). Lanza `EsquemaIncompleto` si falta alguna. Deshace.
+
+    Por qué del catálogo: una columna nueva aparece sin tocar este módulo."""
+    relaciones = (*RELACIONES_CHAT, "l0_documentos")
+    try:
+        filas = conn.execute(CONSULTA_COLUMNAS, (list(relaciones),)).fetchall()
+    finally:
+        conn.rollback()
+    columnas = defaultdict(list)
+    for tabla, columna, tipo in filas:
+        if tabla == "l0_documentos" and columna not in COLUMNAS_L0_DOCUMENTOS:
+            continue
+        columnas[tabla].append(f"{columna} {tipo}")
+    faltan = [r for r in relaciones if r not in columnas]
+    if faltan:
+        raise EsquemaIncompleto(f"el chat no ve: {', '.join(faltan)}")
+    return "\n".join(
+        f"{r} — {DESCRIPCIONES[r]}\n  {', '.join(columnas[r])}" for r in relaciones
+    )
