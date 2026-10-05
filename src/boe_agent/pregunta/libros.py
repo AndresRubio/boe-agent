@@ -7,7 +7,8 @@ lee tablas de los dos libros aunque se filtre por uno, y una función en la
 lista del SELECT no aparece en él (medido en 5433, 2026-10-02).
 
 `LIBRO_DE` se escribe aquí y no se importa de `comandos.metricas` porque
-`pregunta/` no importa `comandos/`; un test exige que coincidan.
+`pregunta/` no importa `comandos/`; un test exige que coincidan, con una sola
+excepción: `v_metrica_solapamiento` cuenta aquí como los dos libros.
 """
 
 import re
@@ -26,7 +27,9 @@ LIBRO_DE: dict[str, frozenset[str]] = {
     "v_metrica_composicion": _C | _K,
     "v_metrica_fin_de_mes": _C,
     "v_metrica_concentracion_organo": _K,
-    "v_metrica_solapamiento": _K,
+    # Cruza los dos libros, aunque su columna `libro` diga `contratos` en todas
+    # las filas (97 en 5433): `libros_leidos` la trata aparte, sin mirar la columna.
+    "v_metrica_solapamiento": _C | _K,
     "v_metrica_procedimiento": _K,
     "v_metrica_ruta": _C,
     # Las demás vistas.
@@ -75,6 +78,13 @@ def por_columna(columnas, filas) -> frozenset[str] | None:
     return valores if valores <= (_C | _K) else None
 
 
+def _nombres(texto: str) -> set[str]:
+    """Los identificadores de un texto ya en minúsculas, sin literales ni
+    comentarios."""
+    limpio = _TROZOS.sub(lambda m: m[0] if m["filtro"] else " ", texto)
+    return set(_IDENTIFICADOR.findall(limpio))
+
+
 def por_nombres(sql: str) -> frozenset[str] | None:
     """Los libros de las relaciones y funciones que el texto nombra, sin
     contar literales ni comentarios. Una CTE o un alias que se llame como una
@@ -84,8 +94,7 @@ def por_nombres(sql: str) -> frozenset[str] | None:
     `<>`, `!=`, `not` ni `or`; si no, como los dos."""
     texto = sql.lower()
     citados = {m["libro"] for m in _TROZOS.finditer(texto) if m["filtro"]}
-    limpio = _TROZOS.sub(lambda m: m[0] if m["filtro"] else " ", texto)
-    nombres = set(_IDENTIFICADOR.findall(limpio))
+    nombres = _nombres(texto)
     libros: set[str] = set()
     for nombre in nombres & LIBRO_DE.keys():
         libros |= LIBRO_DE[nombre]
@@ -118,7 +127,14 @@ def por_plan(plan) -> frozenset[str]:
 def libros_leidos(columnas, filas, sql: str,
                   plan: Callable[[], object]) -> frozenset[str]:
     """Las tres capas, en orden; `plan()` sólo se llama si las dos primeras
-    no dicen nada."""
+    no dicen nada. Si el texto nombra `v_metrica_solapamiento`, los dos libros
+    sin más.
+
+    Por qué: esa vista lee los dos libros pero su columna `libro` dice
+    `contratos` en todas las filas; fiarse de la columna daría dinero de
+    concesiones sin su cobertura ni el aviso de los dos libros."""
+    if "v_metrica_solapamiento" in _nombres(sql.lower()):
+        return _C | _K
     return por_columna(columnas, filas) or por_nombres(sql) or por_plan(
         plan()
     )

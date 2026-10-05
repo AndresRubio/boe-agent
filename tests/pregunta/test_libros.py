@@ -56,8 +56,30 @@ def test_toda_relacion_permitida_tiene_libro():
 
 
 def test_las_vistas_de_metricas_coinciden_con_las_del_comando():
+    # La única excepción: `v_metrica_solapamiento` lee los dos libros (cruza
+    # concesiones y contratos) aunque su columna `libro` diga `contratos` y el
+    # comando la liste como ('contratos',); aquí cuenta como los dos.
     for vista, libros in metricas.LIBROS.items():
-        assert LIBRO_DE[vista] == frozenset(libros), vista
+        esperado = AMBOS if vista == "v_metrica_solapamiento" else frozenset(libros)
+        assert LIBRO_DE[vista] == esperado, vista
+
+
+def test_el_solapamiento_son_los_dos_libros_diga_lo_que_diga_su_columna():
+    # En la vista real la columna `libro` dice `contratos` en las 97 filas.
+    sql = "SELECT * FROM v_metrica_solapamiento"
+    assert libros_leidos(("libro", "nif"), [("contratos", "A1")], sql, _sin_plan) == AMBOS
+    assert libros_leidos(("n",), [(1,)], sql, _sin_plan) == AMBOS
+    assert libros_leidos(("libro", "n"), [("contratos", 1)],
+                         "WITH s AS (SELECT * FROM V_METRICA_SOLAPAMIENTO) SELECT * FROM s",
+                         _sin_plan) == AMBOS
+
+
+def test_nombrar_el_solapamiento_en_un_literal_o_comentario_no_cuenta():
+    sql = (
+        "SELECT libro FROM v_adjudicacion -- v_metrica_solapamiento\n"
+        "WHERE x = 'v_metrica_solapamiento'"
+    )
+    assert libros_leidos(("libro",), [("contratos",)], sql, _sin_plan) == {CONTRATOS}
 
 
 def test_los_nombres_ignoran_literales():
