@@ -52,11 +52,17 @@ LIBRO_DE: dict[str, frozenset[str]] = {
 }
 
 _IDENTIFICADOR = re.compile(r"[a-z_][a-z0-9_]*")
-# Un solo recorrido, para que un `--` dentro de un literal no se lea como
-# comentario ni una comilla dentro de un comentario como literal.
-_LITERAL_O_COMENTARIO = re.compile(r"'(?:''|[^'])*'|--[^\n]*|/\*.*?\*/", re.S)
-_FILTRO_LIBRO = re.compile(r"\blibro\s*=\s*'(concesiones|contratos)'")
-_NEGACION = re.compile(r"<>|!=|\bnot\b")
+# Un solo recorrido de izquierda a derecha, para que un `--` dentro de un
+# literal no se lea como comentario, ni una comilla dentro de un comentario
+# como literal, ni un `libro = '…'` comentado o dentro de un literal como
+# filtro: el filtro sólo cuenta donde el recorrido lo encuentra fuera de ambos.
+_TROZOS = re.compile(
+    r"(?P<filtro>\blibro\s*=\s*'(?P<libro>concesiones|contratos)'(?!'))"
+    r"|'(?:''|[^'])*'|--[^\n]*|/\*.*?\*/",
+    re.S,
+)
+# Lo que hace que un `libro = '…'` deje de filtrar a un solo libro.
+_NEGACION = re.compile(r"<>|!=|\bnot\b|\bor\b")
 
 
 def por_columna(columnas, filas) -> frozenset[str] | None:
@@ -74,15 +80,16 @@ def por_nombres(sql: str) -> frozenset[str] | None:
     contar literales ni comentarios. Una CTE o un alias que se llame como una
     tabla cuenta: el error va hacia más libros, nunca hacia menos.
     `v_cobertura` cuenta como un libro sólo si el texto la filtra con
-    `libro = '…'` por uno solo y no tiene `<>`, `!=` ni `not`; si no, como
-    los dos."""
+    `libro = '…'` por uno solo, fuera de literales y comentarios, y no tiene
+    `<>`, `!=`, `not` ni `or`; si no, como los dos."""
     texto = sql.lower()
-    nombres = set(_IDENTIFICADOR.findall(_LITERAL_O_COMENTARIO.sub(" ", texto)))
+    citados = {m["libro"] for m in _TROZOS.finditer(texto) if m["filtro"]}
+    limpio = _TROZOS.sub(lambda m: m[0] if m["filtro"] else " ", texto)
+    nombres = set(_IDENTIFICADOR.findall(limpio))
     libros: set[str] = set()
     for nombre in nombres & LIBRO_DE.keys():
         libros |= LIBRO_DE[nombre]
     if "v_cobertura" in nombres:
-        citados = set(_FILTRO_LIBRO.findall(texto))
         uno = len(citados) == 1 and not _NEGACION.search(texto)
         libros |= citados if uno else (_C | _K)
     return frozenset(libros) or None

@@ -61,24 +61,23 @@ def test_las_vistas_de_metricas_coinciden_con_las_del_comando():
 
 
 def test_los_nombres_ignoran_literales():
-    # ILIKE literal should not count concesion
+    # `concesion` en un literal no es la tabla
     assert por_nombres(
         "SELECT * FROM v_adjudicacion WHERE objeto ILIKE '%concesion%'"
     ) == {CONTRATOS}
 
 
 def test_los_nombres_ignoran_comentarios():
-    # Line comment should not count concesion
+    # ni en un comentario
     assert por_nombres("SELECT 1 -- concesion") is None
 
 
 def test_cobertura_con_operadores_desiguales():
-    # <> means both ledgers
+    # `<>` y `!=` filtran por exclusión: los dos libros
     assert por_nombres(
         "SELECT count(*) FROM v_cobertura "
         "WHERE libro <> 'contratos'"
     ) == AMBOS
-    # != means both ledgers
     assert por_nombres(
         "SELECT count(*) FROM v_cobertura "
         "WHERE libro != 'contratos'"
@@ -86,14 +85,14 @@ def test_cobertura_con_operadores_desiguales():
 
 
 def test_cobertura_con_not():
-    # NOT in any form means both ledgers
+    # `NOT` en cualquier forma: los dos libros
     assert por_nombres(
         "SELECT * FROM v_cobertura WHERE NOT (libro = 'contratos')"
     ) == AMBOS
 
 
 def test_cobertura_con_igualdad_sigue_siendo_uno():
-    # = still filters to one ledger
+    # `=` sigue filtrando a uno
     assert por_nombres(
         "SELECT * FROM v_cobertura WHERE libro = 'contratos'"
     ) == {CONTRATOS}
@@ -103,3 +102,16 @@ def test_un_guion_doble_dentro_de_un_literal_no_es_comentario():
     sql = "SELECT * FROM v_adjudicacion WHERE objeto = '--' AND 1 = 1 -- concesion"
     assert por_nombres(sql) == {CONTRATOS}
     assert por_nombres("SELECT '/*', * FROM concesion -- */ v_adjudicacion") == {CONCESIONES}
+
+
+def test_cobertura_con_el_filtro_comentado_o_citado_lee_los_dos():
+    assert por_nombres("SELECT * FROM v_cobertura -- WHERE libro = 'contratos'") == AMBOS
+    assert por_nombres(
+        "SELECT * FROM v_cobertura WHERE nota = 'libro = ''contratos'''"
+    ) == AMBOS
+
+
+def test_cobertura_con_or_lee_los_dos():
+    assert por_nombres(
+        "SELECT * FROM v_cobertura WHERE libro = 'contratos' OR figura = 'x'"
+    ) == AMBOS
