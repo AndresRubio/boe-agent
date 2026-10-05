@@ -1,6 +1,6 @@
 # La demo, en local (diseño 2026-10-01-demo-web §3, §7). La base es una COPIA
 # de 5433 hecha con pg_dump; nada aquí lee ni escribe 5433. Sólo escucha en
-# 127.0.0.1. La web se añade en la tarea 14 del plan.
+# 127.0.0.1. `web` es la imagen de despliegue/Dockerfile (tarea 14 del plan).
 name: boe-demo
 services:
   db:
@@ -27,6 +27,25 @@ services:
       interval: 5s
       timeout: 5s
       retries: 60
+
+  web:
+    build:
+      context: ..
+      dockerfile: despliegue/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # Sólo los DSN de los dos roles: la web nunca ve POSTGRES_PASSWORD.
+      BOE_DEMO_DSN_PAGINAS: postgresql://boe_demo_paginas:${BOE_DEMO_CLAVE_PAGINAS:-boe_demo_paginas}@db:5432/boe
+      BOE_DEMO_DSN_CHAT: postgresql://boe_demo_chat:${BOE_DEMO_CLAVE_CHAT:-boe_demo_chat}@db:5432/boe
+      # Docker en macOS no ve la GPU: el modelo es el Ollama del Mac.
+      BOE_DEMO_MODELO_URL: http://host.docker.internal:11434
+      # `:-` y no `:?`: con `:?` todo `docker compose` (también `down`, `logs`, `up -d db`)
+      # fallaría sin la variable. Sin ella, `comandos.web` sale con 2 y la nombra.
+      BOE_DEMO_MODELO: ${BOE_DEMO_MODELO:-}
+    ports:
+      - "127.0.0.1:8000:8000"
 
 volumes:
   boe_demo_pgdata:

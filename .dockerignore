@@ -1,0 +1,7 @@
+.git
+.venv
+.claude
+.superpowers
+despliegue/datos
+tests
+docs
