@@ -14,6 +14,15 @@ dev = [
     "pytest>=8",
     "pytest-bdd>=8.1.0",
     "testcontainers[postgres]>=4",
+    "boe-agent[web]",
+]
+# La demo (diseño 2026-10-01-demo-web §2): sólo la usan `web/` y
+# `comandos/web.py`; el resto del proyecto sigue con httpx y psycopg.
+web = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "jinja2>=3.1",
+    "markupsafe>=2.1",  # web/enlaces.py la importa directamente; jinja2 ya la trae
 ]
 
 [build-system]
@@ -25,10 +34,15 @@ packages = ["src/boe_agent"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["red: hits the live API", "db: needs postgres"]
+markers = [
+    "red: hits the live API",
+    "db: needs postgres",
+    "modelo: talks to a real local Ollama",
+]
 # Un `pytest` pelado -- el botón "run all" de un IDE, un CI por defecto, un
 # contribuidor nuevo -- no debe disparar contra una API pública de la
 # administración que además está tras un WAF que bloquea de verdad. Los
 # tests `red` se piden explícitamente: `-m red` en la línea de órdenes gana
-# sobre este addopts.
-addopts = "-m 'not red'"
+# sobre este addopts. Los tests `modelo` se deseleccionan por lo mismo que los
+# `red`: necesitan un servicio que un `pytest` pelado no tiene.
+addopts = "-m 'not red and not modelo'"
