@@ -126,3 +126,71 @@ def test_un_fallo_con_aviso_lo_imprime(entorno, monkeypatch, capsys):
     evaluar_preguntas._main(["falso"])
     salida = capsys.readouterr().out
     assert "   aviso: no quedó tiempo para reintentar" in salida
+
+
+class Contador(Falso):
+    def __init__(self):
+        self.llamadas = 0
+
+    def traducir(self, mensajes, *, timeout):
+        self.llamadas += 1
+        return super().traducir(mensajes, timeout=timeout)
+
+
+def test_una_referencia_ilegible_sale_con_dos_sin_tocar_el_modelo(entorno, monkeypatch,
+                                                                  tmp_path, capsys):
+    ruta = tmp_path / "rota.csv"
+    ruta.write_text(CSV.replace("SELECT count(*) FROM v_adjudicacion",
+                                "SELECT nada FROM concesion"), encoding="utf-8")
+    contador = Contador()
+    descargas = []
+    monkeypatch.setattr(evaluar_preguntas, "RUTA_PREGUNTAS", ruta)
+    monkeypatch.setattr(evaluar_preguntas, "_traductor", lambda url, modelo: contador)
+    monkeypatch.setattr(evaluar_preguntas, "_descargar",
+                        lambda url, modelo: descargas.append(modelo) or ())
+    with pytest.raises(SystemExit) as exc:
+        evaluar_preguntas._main(["falso"])
+    captura = capsys.readouterr()
+    assert exc.value.code == 2
+    assert "referencia ilegible: p03:" in captura.err and "nada" in captura.err
+    assert contador.llamadas == 0 and descargas == [] and "p01" not in captura.out
+
+
+def test_la_lectura_dice_que_lado_fallo_y_lo_imprime_tras_la_cabecera(entorno, monkeypatch,
+                                                                    capsys):
+    # La lectura del modelo falla (la de la referencia ya pasó la comprobación).
+    reales = evaluar_preguntas.ejecucion.leer_todo
+
+    def leer(conn, sql):
+        if sql == "SELECT 42 AS n":
+            raise evaluar_preguntas.ejecucion.ErrorDeConsulta("postgres", "no existe")
+        return reales(conn, sql)
+
+    monkeypatch.setattr(evaluar_preguntas.ejecucion, "leer_todo", leer)
+    evaluar_preguntas._main(["falso"])
+    salida = capsys.readouterr().out
+    assert salida.index("p03: fallo") < salida.index(
+        "no se pudo leer la consulta del modelo: no existe") < salida.index("   pregunta:")
+
+
+def test_una_copia_perdida_a_media_corrida_sale_con_dos_y_descarga(entorno, monkeypatch, capsys):
+    import psycopg
+
+    reales = evaluar_preguntas.conectar
+    llamadas = []
+    descargas = []
+
+    def conectar(dsn):
+        llamadas.append(dsn)
+        if len(llamadas) >= 4:  # esquema, comprobación, el flujo de p01, la lectura de p01
+            raise psycopg.OperationalError("conexión perdida")
+        return reales(dsn)
+
+    monkeypatch.setattr(evaluar_preguntas, "conectar", conectar)
+    monkeypatch.setattr(evaluar_preguntas, "_descargar",
+                        lambda url, modelo: descargas.append(modelo) or ())
+    with pytest.raises(SystemExit) as exc:
+        evaluar_preguntas._main(["falso"])
+    assert exc.value.code == 2
+    assert "la copia de la demo dejó de responder: conexión perdida" in capsys.readouterr().err
+    assert descargas == ["falso"]

@@ -15,9 +15,13 @@ Invariantes:
 - Al acabar, también si algo falla, se descarga el modelo (`_descargar`):
   `TraductorOllama` pide `keep_alive: -1`, y el siguiente candidato no
   partiría en frío si éste siguiera cargado.
+- Antes de calentar el modelo se lee entera la referencia de cada pregunta
+  del tramo; si alguna no se lee, sale con 2 sin tocar el modelo: un
+  conjunto de preguntas roto no debe gastar la corrida del tramo reservado.
 - La primera línea es la huella del prompt: el tramo reservado se puntúa
   una vez por huella (§6). Sale con 0; con 2 si falta configuración o el
-  modelo no responde; con 1 si no se pudo descargar.
+  modelo no responde, una referencia no se lee o la copia deja de responder;
+  con 1 si no se pudo descargar.
 """
 
 import os
@@ -98,6 +102,7 @@ def _main(argv: list[str] | None = None) -> None:
         print(f"no se puede leer la copia de la demo: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
     ejemplos = instrucciones.cargar_ejemplos()
+    _comprobar_las_referencias(tramo, dsn)
     url = os.environ.get("BOE_DEMO_MODELO_URL", URL_POR_DEFECTO)
     traductor = _traductor(url, modelo)
     print(f"huella del prompt: {instrucciones.huella(esquema_texto, ejemplos)}")
@@ -115,7 +120,11 @@ def _main(argv: list[str] | None = None) -> None:
         else:
             print(f"carga y calentamiento: {time.monotonic() - inicio:.1f} s"
                   f" · el prompt fijo ocupa {fichas} de {web.NUM_CTX} fichas")
-            _puntuar_el_tramo(tramo, dsn, traductor, esquema_texto, ejemplos)
+            try:
+                _puntuar_el_tramo(tramo, dsn, traductor, esquema_texto, ejemplos)
+            except psycopg.OperationalError as exc:
+                print(f"la copia de la demo dejó de responder: {exc}", file=sys.stderr)
+                codigo = 2
     finally:
         restantes = _descargar(url, modelo)
         if restantes:
@@ -128,6 +137,35 @@ def _main(argv: list[str] | None = None) -> None:
         raise SystemExit(codigo)
 
 
+def _comprobar_las_referencias(tramo: str, dsn: str) -> None:
+    """Lee enteras las referencias del tramo como el rol del chat; sale con 2,
+    nombrando cada una, si alguna no se lee. Se llama antes de calentar.
+
+    Por qué: el tramo reservado se puntúa una vez por huella (§6); una
+    referencia rota se descubriría a media corrida y se cobraría al modelo."""
+    try:
+        conn = conectar(dsn)
+    except psycopg.OperationalError as exc:
+        print(f"la copia de la demo dejó de responder: {exc}", file=sys.stderr)
+        raise SystemExit(2) from exc
+    ilegibles = []
+    try:
+        for p in evaluacion.cargar_preguntas(ruta=RUTA_PREGUNTAS):
+            if p.tramo == tramo and p.sql_referencia is not None:
+                try:
+                    ejecucion.leer_todo(conn, p.sql_referencia)
+                except ejecucion.ErrorDeConsulta as exc:
+                    ilegibles.append(f"referencia ilegible: {p.id}: {exc.mensaje}")
+    except psycopg.OperationalError as exc:
+        print(f"la copia de la demo dejó de responder: {exc}", file=sys.stderr)
+        raise SystemExit(2) from exc
+    finally:
+        conn.close()
+    if ilegibles:
+        print("\n".join(ilegibles), file=sys.stderr)
+        raise SystemExit(2)
+
+
 def _puntuar_el_tramo(tramo: str, dsn: str, traductor, esquema_texto: str, ejemplos) -> None:
     puntuaciones = []
     for p in evaluacion.cargar_preguntas(ruta=RUTA_PREGUNTAS):
@@ -137,16 +175,26 @@ def _puntuar_el_tramo(tramo: str, dsn: str, traductor, esquema_texto: str, ejemp
                             conectar_chat=lambda: conectar(dsn),
                             esquema_texto=esquema_texto, ejemplos=ejemplos)
         lectura = conectar(dsn)
+        leidas: list[str] = []
+        ilegible = None
+
+        def leer(sql: str) -> list[tuple]:
+            leidas.append(sql)  # `puntuar` lee primero la referencia y luego la candidata
+            return ejecucion.leer_todo(lectura, sql)
+
         try:
-            pt = evaluacion.puntuar(p, r, lambda sql: ejecucion.leer_todo(lectura, sql))
+            pt = evaluacion.puntuar(p, r, leer)
         except ejecucion.ErrorDeConsulta as exc:
             pt = evaluacion.Puntuacion(p, r, False, False)
-            print(f"   {p.id}: no se pudo leer entera: {exc.mensaje}")
+            lado = "la referencia" if len(leidas) == 1 else "la consulta del modelo"
+            ilegible = f"no se pudo leer {lado}: {exc.mensaje}"
         finally:
             lectura.close()
         puntuaciones.append(pt)
         marca = "acierto" if pt.acierto else "fallo"
         print(f"{p.id}: {marca} (intento {r.intento}, {r.segundos} s)")
+        if ilegible:
+            print(f"   {ilegible}")
         if not pt.acierto:
             print(f"   pregunta: {p.pregunta}")
             print(f"   referencia: {p.sql_referencia or '— (sin respuesta)'}")

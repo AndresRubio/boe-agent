@@ -39,6 +39,31 @@ def test_fechas():
     assert coincide([(date(2025, 1, 1),)], [(datetime(2025, 1, 1),)], orden=False, decimales=2)
 
 
+def test_valores_cambiados_entre_filas_no_coinciden():
+    # Con las mismas columnas pero los valores en otras filas, el multiconjunto distingue.
+    assert not coincide([("A", 1), ("B", 2)], [("A", 2), ("B", 1)], orden=False, decimales=2)
+
+
+def test_dos_columnas_candidatas_compatibles_y_una_sola_asignacion_vale():
+    # Las columnas 0 y 1 de la candidata tienen los mismos valores que la 0 de la
+    # referencia, pero sólo emparejadas con la 2 de la referencia dan las filas.
+    referencia = [(1, "x"), (2, "y"), (1, "z")]
+    candidata = [(1, 2, "x"), (2, 1, "y"), (1, 1, "z")]
+    assert coincide(referencia, candidata, orden=False, decimales=2)
+
+
+def test_dos_columnas_candidatas_compatibles_y_ninguna_asignacion_vale():
+    referencia = [(1, "x"), (2, "y"), (1, "z")]
+    candidata = [(1, 2, "x"), (2, 1, "z"), (1, 1, "y")]
+    assert not coincide(referencia, candidata, orden=False, decimales=2)
+
+
+def test_infinito_y_mas_de_veintiocho_cifras_no_revientan():
+    assert coincide([(Decimal("Infinity"),)], [(Decimal("Infinity"),)], orden=False, decimales=2)
+    assert coincide([(Decimal("1e30"),)], [(Decimal("1e30"),)], orden=False, decimales=2)
+    assert coincide([(float("inf"),)], [(float("inf"),)], orden=False, decimales=2)
+
+
 def _p(sql, orden=False):
     return Pregunta("p01", "desarrollo", "¿?", sql, orden, 2, "")
 

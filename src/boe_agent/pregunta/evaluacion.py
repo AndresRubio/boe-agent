@@ -13,7 +13,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from importlib import resources
 from pathlib import Path
 
@@ -74,7 +74,11 @@ def _normal(valor, decimales: int):
     if valor is None or isinstance(valor, bool):
         return valor
     if isinstance(valor, (int, float, Decimal)):
-        return Decimal(str(valor)).quantize(Decimal(1).scaleb(-decimales))
+        try:
+            return Decimal(str(valor)).quantize(Decimal(1).scaleb(-decimales))
+        except InvalidOperation:
+            # Infinito, NaN o más de 28 cifras: no se cuantiza, se compara tal cual.
+            return valor
     if isinstance(valor, datetime) and valor.time() == datetime.min.time():
         return valor.date()
     if isinstance(valor, (date, str)):
