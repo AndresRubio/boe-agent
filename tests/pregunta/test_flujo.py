@@ -64,6 +64,13 @@ def test_una_respuesta_con_filas(preguntar):
     assert r.cobertura and {f[0] for f in r.cobertura} == {"contratos"}
 
 
+def test_una_columna_libro_que_no_es_texto_no_escapa(preguntar):
+    # Un array de Postgres llega como lista, que no es hashable: la respuesta
+    # sale igual, y los libros se leen del texto o del plan.
+    r = preguntar(Falso(_t("SELECT ARRAY['contratos'] AS libro")))
+    assert r.resultado == "filas"
+
+
 def test_sin_sql(preguntar):
     r = preguntar(Falso(_t(None, "no se puede")))
     assert (r.resultado, r.explicacion, r.sql) == ("sin_sql", "no se puede", None)

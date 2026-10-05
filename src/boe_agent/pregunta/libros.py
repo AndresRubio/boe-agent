@@ -70,10 +70,13 @@ _NEGACION = re.compile(r"<>|!=|\bnot\b|\bor\b")
 
 def por_columna(columnas, filas) -> frozenset[str] | None:
     """Los valores de la columna `libro`, si la hay, hay filas y todos son
-    libros."""
+    libros. Si algún valor no es texto (una lista de un array de Postgres, un
+    dict de un jsonb), no es un libro y no se puede ni agrupar: `None`."""
     if "libro" not in columnas or not filas:
         return None
     i = list(columnas).index("libro")
+    if not all(isinstance(fila[i], str) for fila in filas):
+        return None
     valores = frozenset(fila[i] for fila in filas)
     return valores if valores <= (_C | _K) else None
 

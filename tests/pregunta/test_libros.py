@@ -19,6 +19,14 @@ def test_la_columna_libro_manda():
     assert por_columna(("n",), [(1,)]) is None
 
 
+def test_un_valor_que_no_es_texto_no_es_un_libro_y_no_revienta():
+    # Un array de Postgres llega como lista y un jsonb como dict: no son
+    # hashables, y por_columna no puede lanzar por lo que devuelva el modelo.
+    assert por_columna(("libro",), [(["contratos"],)]) is None
+    assert por_columna(("libro",), [({"a": 1},)]) is None
+    assert por_columna(("libro",), [("contratos",), (None,)]) is None
+
+
 def test_los_nombres():
     assert por_nombres("SELECT * FROM v_adjudicacion") == {CONTRATOS}
     assert por_nombres("select sum(ayuda_equivalente) from concesion") == {CONCESIONES}
