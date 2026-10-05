@@ -1,0 +1,109 @@
+"""Qué libros leyó la consulta de una respuesta (diseño de la demo §5.1, 7).
+
+Capa `pregunta/`, pura. Tres capas, en orden: una columna `libro` en el
+resultado; si no, las relaciones nombradas en el texto; si no, las tablas
+base del plan. El plan solo se equivoca en los dos sentidos: `v_cobertura`
+lee tablas de los dos libros aunque se filtre por uno, y una función en la
+lista del SELECT no aparece en él (medido en 5433, 2026-10-02).
+
+`LIBRO_DE` se escribe aquí y no se importa de `comandos.metricas` porque
+`pregunta/` no importa `comandos/`; un test exige que coincidan.
+"""
+
+import re
+from collections.abc import Callable
+
+CONCESIONES = "concesiones"
+CONTRATOS = "contratos"
+_C = frozenset({CONCESIONES})
+_K = frozenset({CONTRATOS})
+
+LIBRO_DE: dict[str, frozenset[str]] = {
+    # Las vistas de métricas, como `comandos.metricas.LIBROS`.
+    "v_metrica_concentracion_convocante": _C,
+    "v_metrica_dependencia_beneficiario": _C,
+    "v_metrica_pares_repetidos": _C,
+    "v_metrica_composicion": _C | _K,
+    "v_metrica_fin_de_mes": _C,
+    "v_metrica_concentracion_organo": _K,
+    "v_metrica_solapamiento": _K,
+    "v_metrica_procedimiento": _K,
+    "v_metrica_ruta": _C,
+    # Las demás vistas.
+    "v_adjudicacion": _K,
+    "v_concesion_rollup": _C,
+    "v_retraso_publicacion": _C,
+    "v_ruta_convocatoria": _C,
+    "v_ventanas_barridas": _C,
+    # Las tablas base, también las que sólo ve el plan.
+    "concesion": _C, "cuarentena": _C, "entidad": _C, "entidad_nombre": _C,
+    "convocante": _C, "convocante_grafia": _C, "ruta_convocatoria": _C,
+    "l0_paginas": _C, "conteos_dia": _C,
+    "actividades": _C, "beneficiarios": _C, "finalidades": _C,
+    "instrumentos": _C,
+    "objetivos": _C, "regiones": _C, "reglamentos": _C, "sectores": _C,
+    "contrato": _K, "contrato_cuarentena": _K, "organo": _K,
+    "organo_grafia": _K,
+    "l0_documentos": _K, "observaciones_boe": _K,
+    # Las búsquedas.
+    "buscar_entidades": _C, "buscar_convocantes": _C,
+    "buscar_convocatorias": _C,
+    "buscar_organos": _K, "buscar_adjudicatarios": _K,
+}
+
+_IDENTIFICADOR = re.compile(r"[a-z_][a-z0-9_]*")
+
+
+def por_columna(columnas, filas) -> frozenset[str] | None:
+    """Los valores de la columna `libro`, si la hay, hay filas y todos son
+    libros."""
+    if "libro" not in columnas or not filas:
+        return None
+    i = list(columnas).index("libro")
+    valores = frozenset(fila[i] for fila in filas)
+    return valores if valores <= (_C | _K) else None
+
+
+def por_nombres(sql: str) -> frozenset[str] | None:
+    """Los libros de las relaciones y funciones que el texto nombra.
+    `v_cobertura` cuenta como el libro de su filtro si el texto cita uno
+    solo de los dos entre comillas, y como los dos si no."""
+    texto = sql.lower()
+    nombres = set(_IDENTIFICADOR.findall(texto))
+    libros: set[str] = set()
+    for nombre in nombres & LIBRO_DE.keys():
+        libros |= LIBRO_DE[nombre]
+    if "v_cobertura" in nombres:
+        citados = {libro for libro in (CONCESIONES, CONTRATOS)
+                   if f"'{libro}'" in texto}
+        libros |= citados if len(citados) == 1 else (_C | _K)
+    return frozenset(libros) or None
+
+
+def por_plan(plan) -> frozenset[str]:
+    """Los libros de cada `Relation Name` y `Function Name` de un plan
+    `EXPLAIN (FORMAT JSON)`, recorrido entero."""
+    libros: set[str] = set()
+
+    def recorrer(nodo):
+        if isinstance(nodo, dict):
+            for clave in ("Relation Name", "Function Name"):
+                if nodo.get(clave) in LIBRO_DE:
+                    libros.update(LIBRO_DE[nodo[clave]])
+            for valor in nodo.values():
+                recorrer(valor)
+        elif isinstance(nodo, list):
+            for valor in nodo:
+                recorrer(valor)
+
+    recorrer(plan)
+    return frozenset(libros)
+
+
+def libros_leidos(columnas, filas, sql: str,
+                  plan: Callable[[], object]) -> frozenset[str]:
+    """Las tres capas, en orden; `plan()` sólo se llama si las dos primeras
+    no dicen nada."""
+    return por_columna(columnas, filas) or por_nombres(sql) or por_plan(
+        plan()
+    )
