@@ -107,6 +107,24 @@ class TestLoNegadoAlChat:
         with pytest.raises(errors.InsufficientPrivilege):
             _como(base["chat"], "SELECT pg_read_file('/etc/passwd')")
 
+    @pytest.mark.parametrize("consulta", (
+        # Vuelca la base entera a XML en memoria: lo que tumbó la copia (2026-10-05).
+        "SELECT database_to_xml(true, true, '')",
+        # Las demás de la familia `*_to_xml*`, por consulta, por tabla y por esquema.
+        "SELECT query_to_xml('SELECT 1', true, true, '')",
+        "SELECT table_to_xml('contrato'::regclass, true, true, '')",
+        "SELECT schema_to_xml('public', true, true, '')",
+        "SELECT database_to_xmlschema(true, true, '')",
+    ))
+    def test_no_vuelca_a_xml(self, base, consulta):
+        with pytest.raises(errors.InsufficientPrivilege):
+            _como(base["chat"], consulta)
+
+    def test_no_escribe_en_el_wal(self, base):
+        # Un SELECT que emite mensajes lógicos escribe WAL (cerca de 1 GB medido).
+        with pytest.raises(errors.InsufficientPrivilege):
+            _como(base["chat"], "SELECT pg_logical_emit_message(false, 'x', 'y')")
+
     def test_no_cambia_sus_ajustes(self, base):
         with pytest.raises(errors.InsufficientPrivilege):
             _como(base["chat"], "SELECT set_config('statement_timeout', '0', false)")
@@ -201,6 +219,20 @@ class TestNadaMasQueLasListas:
             " WHERE pronamespace = 'public'::regnamespace"
             " AND has_function_privilege('public', oid, 'EXECUTE')",
             None,
+        )
+        assert sobrantes == []
+
+    def test_public_no_ejecuta_las_funciones_de_xml_ni_de_wal(self, base):
+        # Todas las sobrecargas, no sólo las que prueban los tests de arriba: sin el bucle
+        # del REVOKE sobre pg_proc, una sobrecarga olvidada se vería aquí.
+        patrones = [r"%\_to\_xml", r"%\_to\_xmlschema", r"%\_to\_xml\_and\_xmlschema"]
+        sobrantes = _privilegios(
+            base["admin"],
+            "SELECT oid::regprocedure::text FROM pg_proc"
+            " WHERE pronamespace = 'pg_catalog'::regnamespace"
+            " AND (proname LIKE ANY(%s) OR proname = 'pg_logical_emit_message')"
+            " AND has_function_privilege('public', oid, 'EXECUTE')",
+            (patrones,),
         )
         assert sobrantes == []
 

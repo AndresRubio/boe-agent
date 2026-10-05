@@ -29,6 +29,26 @@ $$;
 REVOKE EXECUTE ON FUNCTION pg_catalog.set_config(text, text, boolean) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION pg_catalog.pg_terminate_backend(integer, bigint) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION pg_catalog.pg_cancel_backend(integer) FROM PUBLIC;
+-- Dos familias más que PUBLIC ejecuta y un rol de sólo lectura no debe: las que
+-- vuelcan tablas o la base entera a XML en memoria (un SELECT database_to_xml(...)
+-- agotó la memoria y tumbó la copia) y la que escribe en el WAL
+-- (pg_logical_emit_message: cerca de 1 GB desde un SELECT). Por nombre y con todas
+-- sus sobrecargas, que las hay (con o sin esquema, con cursor, por consulta).
+DO $$
+DECLARE
+    f record;
+BEGIN
+    FOR f IN
+        SELECT oid::regprocedure AS firma FROM pg_proc
+        WHERE pronamespace = 'pg_catalog'::regnamespace
+          AND (proname LIKE '%\_to\_xml' OR proname LIKE '%\_to\_xmlschema'
+               OR proname LIKE '%\_to\_xml\_and\_xmlschema'
+               OR proname = 'pg_logical_emit_message')
+    LOOP
+        EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', f.firma);
+    END LOOP;
+END
+$$;
 
 GRANT USAGE ON SCHEMA public TO boe_demo_paginas, boe_demo_chat;
 
