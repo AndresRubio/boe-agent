@@ -135,6 +135,12 @@ def preguntar(pregunta: str, *, traductor, conectar_chat: Callable[[], psycopg.C
             ultima = replace(base, resultado="error", explicacion=t.explicacion, sql=sql,
                              error=MENSAJE_BASE_CAIDA, intento=intento)
             break
+        except psycopg.Error as exc:
+            # Lo que queda fuera de `ejecucion` (la cobertura con la vista quitada o
+            # sin permiso mientras la app corre): sólo la clase, como en las páginas.
+            ultima = replace(base, resultado="error", explicacion=t.explicacion, sql=sql,
+                             error=type(exc).__name__, intento=intento)
+            break
         finally:
             if conn is not None:
                 conn.close()

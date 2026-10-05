@@ -200,3 +200,16 @@ def test_la_linea_de_registro(preguntar):
     r = preguntar(Falso(_t("SELECT 1 AS n")))
     linea = json.loads(flujo.linea_de_registro(r))
     assert set(linea) == {"pregunta", "sql", "resultado", "filas", "segundos", "modelo", "intento"}
+
+
+def test_un_error_de_postgres_fuera_de_la_ejecucion_no_escapa(preguntar, monkeypatch):
+    """`preguntar` nunca lanza: un fallo en la cobertura (la vista quitada o sin
+    permiso mientras la app corre) acaba en `error` con sólo la clase."""
+    def sin_vista(conn, libros_):
+        raise psycopg.errors.UndefinedTable("relation \"v_cobertura\" does not exist")
+
+    monkeypatch.setattr(flujo.ejecucion, "cobertura_de", sin_vista)
+    falso = Falso(_t("SELECT 1 AS n FROM v_adjudicacion LIMIT 1"))
+    r = preguntar(falso)
+    assert (r.resultado, r.error) == ("error", "UndefinedTable")
+    assert len(falso.llamadas) == 1
