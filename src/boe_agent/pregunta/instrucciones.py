@@ -55,10 +55,14 @@ def cargar_ejemplos(*, ruta: Path | None = None) -> tuple[Ejemplo, ...]:
     lector = csv.DictReader(io.StringIO(texto))
     if lector.fieldnames != ["pregunta", "sql", "explicacion"]:
         raise ValueError(f"{_NOMBRE_EJEMPLOS}: columnas {lector.fieldnames}")
-    return tuple(
-        Ejemplo(f["pregunta"].strip(), f["sql"].strip() or None, f["explicacion"].strip())
-        for f in lector
-    )
+    ejemplos = []
+    for f in lector:
+        if None in f or None in f.values():
+            raise ValueError(f"{_NOMBRE_EJEMPLOS}, línea {lector.line_num}: "
+                             "faltan o sobran campos")
+        ejemplos.append(Ejemplo(f["pregunta"].strip(), f["sql"].strip() or None,
+                                f["explicacion"].strip()))
+    return tuple(ejemplos)
 
 
 def _sistema(esquema_texto: str) -> str:

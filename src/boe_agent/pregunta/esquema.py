@@ -100,8 +100,8 @@ MARCA_FIN = "-- fin del bloque generado"
 #: Qué es una fila de cada relación que ve el modelo, en una línea.
 DESCRIPCIONES = {
     "v_adjudicacion": (
-        "un contrato (anuncio, lote, adjudicatario): suma importe_propio por adjudicatario, "
-        "importe_lote donde representa_al_lote; nunca importe_adjudicacion"
+        "contrato vigente (anuncio, lote, adjudicatario): importe_propio por adjudicatario; "
+        "por lotes, importe_lote donde representa_al_lote; nunca importe_adjudicacion"
     ),
     "v_cobertura": (
         "una cifra de cobertura (libro, figura, ventana): numerador sobre denominador "

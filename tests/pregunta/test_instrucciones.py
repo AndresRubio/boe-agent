@@ -2,7 +2,9 @@
 
 import json
 
-from boe_agent.pregunta import instrucciones
+import pytest
+
+from boe_agent.pregunta import esquema, instrucciones
 from boe_agent.pregunta.guarda import comprobar
 
 
@@ -48,3 +50,18 @@ def test_el_reintento_lleva_la_salida_y_el_error():
     m = instrucciones.reintento('{"sql": "x"}', "syntax error")
     assert [x.rol for x in m] == ["assistant", "user"]
     assert m[0].contenido == '{"sql": "x"}' and "syntax error" in m[1].contenido
+
+
+def test_la_fecha_de_un_contrato_se_une_sin_duplicar_descargas():
+    union = "(SELECT DISTINCT documento_id, ventana FROM l0_documentos)"
+    assert union in " ".join(instrucciones.REGLAS)
+    assert union in esquema.DESCRIPCIONES["l0_documentos"]
+    ejemplo = next(e for e in instrucciones.cargar_ejemplos() if "semana" in e.pregunta)
+    assert union in ejemplo.sql
+
+
+def test_un_ejemplo_con_campos_de_menos_no_carga(tmp_path):
+    ruta = tmp_path / "ejemplos.csv"
+    ruta.write_text('pregunta,sql,explicacion\n"¿una?","SELECT 1"\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="faltan o sobran"):
+        instrucciones.cargar_ejemplos(ruta=ruta)

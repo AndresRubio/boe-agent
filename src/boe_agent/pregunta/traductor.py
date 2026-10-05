@@ -96,8 +96,17 @@ class TraductorOllama:
         if respuesta.status_code != 200:
             raise ModeloNoResponde(self.url, f"HTTP {respuesta.status_code}: "
                                    f"{respuesta.text[:300]}")
-        datos = respuesta.json()
-        crudo = datos.get("message", {}).get("content", "")
+        # Un 200 que no trae `message.content` no es una salida del modelo que
+        # valga reintentar: es el servidor (o un proxy) el que no responde bien.
+        try:
+            datos = respuesta.json()
+        except ValueError as exc:
+            raise ModeloNoResponde(self.url, f"respuesta no JSON: {respuesta.text[:300]}") from exc
+        mensaje = datos.get("message") if isinstance(datos, dict) else None
+        crudo = mensaje.get("content") if isinstance(mensaje, dict) else None
+        if not isinstance(crudo, str):
+            raise ModeloNoResponde(self.url, f"respuesta sin message.content: "
+                                   f"{respuesta.text[:300]}")
         tokens = datos.get("prompt_eval_count")
         try:
             objeto = json.loads(crudo)

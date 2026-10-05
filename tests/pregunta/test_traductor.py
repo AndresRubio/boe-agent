@@ -84,3 +84,15 @@ def test_un_modelo_que_no_esta_descargado():
     with pytest.raises(ModeloNoResponde) as exc:
         t.traducir(MENSAJES, timeout=30)
     assert "model not found" in exc.value.detalle
+
+
+@pytest.mark.parametrize("respuesta", (
+    httpx.Response(200, text="<html>proxy</html>"),
+    httpx.Response(200, json=[1, 2]),
+    httpx.Response(200, json={"message": None}),
+    httpx.Response(200, json={"message": {"content": None}}),
+))
+def test_un_200_sin_contenido_es_que_el_modelo_no_responde(respuesta):
+    t, _ = _traductor(lambda _p: respuesta)
+    with pytest.raises(ModeloNoResponde):
+        t.traducir(MENSAJES, timeout=30)
