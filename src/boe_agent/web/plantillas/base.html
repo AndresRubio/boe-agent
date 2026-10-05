@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ titulo }} · boe-agent</title>
+<style>{% include "demo.css" %}</style>
+</head>
+<body>
+<nav>
+  <a href="/">inicio</a>
+  <a href="/metricas">métricas</a>
+  <a href="/cobertura">cobertura</a>
+  <a href="/retrasos">retrasos</a>
+  <form action="/buscar" method="get"><input name="q" placeholder="buscar" aria-label="buscar"></form>
+  <form action="/ficha" method="get"><input name="q" placeholder="ficha: NIF o nombre" aria-label="ficha"></form>
+  <a href="/preguntar">preguntar</a>
+</nav>
+<main>
+{% block contenido %}{% endblock %}
+</main>
+</body>
+</html>
