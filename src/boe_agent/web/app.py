@@ -50,10 +50,16 @@ MENSAJE_PERSONA = "la demo no muestra fichas de personas físicas"
 
 
 def _es_de_persona(clave: str) -> bool:
-    """`True` si `clave` (`nif:X`) es la de una persona física. Una clave
-    `idp:N` no lleva NIF y no lo es."""
+    """`True` si `clave` no tiene ficha en la demo: la de una persona física
+    (`nif:X`) o una `idp:N`.
+
+    Por qué `idp:N` (DW-18, el dueño, 2026-10-05): es un beneficiario al que
+    BDNS ocultó el NIF, lo que hace con las personas físicas; tratarlo como una
+    persona evita un expediente de alguien a quien no se puede identificar."""
     # Una clave con `*` sería un NIF enmascarado: no llega a ficha aunque hoy
     # ninguna se resuelva así (la 0029 les deja la clave en NULL).
+    if clave.startswith("idp:"):
+        return True
     return clave.startswith("nif:") and (
         "*" in clave or enlaces.es_nif_de_persona(clave[4:]))
 

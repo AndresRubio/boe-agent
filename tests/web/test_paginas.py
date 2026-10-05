@@ -140,3 +140,41 @@ def test_los_organos_se_leen_una_vez_y_con_la_primera_pagina_que_pinta_lineas(
     cliente.get("/buscar", params={"q": "prueba"})
     cliente.get("/buscar", params={"q": "cruz"})
     assert [t for t in lecturas if t == ("organo",)] == [("organo",)]
+
+
+def _sembrar_beneficiario_sin_nif(conn, id_persona: int, nombre: str) -> str:
+    """Una entidad `idp:N`: un beneficiario cuyo NIF BDNS no publicó (DW-18)."""
+    conn.execute(
+        "INSERT INTO entidad (id_persona, nombre_preferido, nombre_preferido_fuente,"
+        "                     tipo_entidad)"
+        " VALUES (%s, %s, 'bdns', 'sin_clasificar')",
+        (id_persona, nombre),
+    )
+    clave = f"idp:{id_persona}"
+    conn.execute(
+        "INSERT INTO entidad_nombre (entidad_clave, nombre_raw, fuente, veces)"
+        " VALUES (%s, %s, 'bdns', 1)",
+        (clave, nombre),
+    )
+    conn.commit()
+    return clave
+
+
+@pytest.mark.parametrize("ruta, params", (
+    ("/ficha", {"q": "zzzquiroga"}),
+    ("/ficha/zzzquiroga", None),
+))
+def test_una_entidad_idp_no_tiene_ficha(demo, ruta, params):
+    """DW-18: un texto que resuelve a una sola entidad `idp:N` da el mensaje de
+    las personas físicas y ninguna línea de expediente."""
+    clave = _sembrar_beneficiario_sin_nif(demo["admin"], 7_777_001, "ZZZQUIROGA SIN NIF")
+    resolucion = db_ficha.resolver(demo["admin"], clasificar("zzzquiroga"))
+    assert isinstance(resolucion, db_ficha.Unica) and resolucion.clave == clave
+    respuesta = demo["cliente"].get(ruta, params=params)
+    assert respuesta.status_code == 200
+    assert lineas_de(respuesta.text) == [MENSAJE_PERSONA]
+
+
+def test_una_clave_idp_cuenta_como_sin_ficha():
+    from boe_agent.web.app import _es_de_persona
+    assert _es_de_persona("idp:7777001")
