@@ -97,7 +97,7 @@ def test_en_el_chat_una_persona_sale_enmascarada_y_sin_enlace():
     ("12345678 Z", "****5678*"),
     ("X-1234567-L", "****4567*"),
     ("X1234567-L", "****4567*"),
-    ("x-1234567 l", "****4567*"),
+    ("X-1234567 L", "****4567*"),
     ("nif:12.345.678-Z de", "nif:****5678* de"),
     ("a 12.345.678-Z y A08435356", "a ****5678* y A08435356"),
 ))
@@ -112,6 +112,12 @@ def test_enmascarar_personas_con_separadores(entrada, salida):
     "importe 12.345.678 euros",
     "12345678 Zaragoza",      # la letra es el comienzo de una palabra
     "2025-12345678Z4",        # pegado a otro alfanumérico
+    "importe 12.345.678 y 11.000.000",   # una cifra y una conjunción
+    "12345678 a 2025",
+    "3 de 12345678 o más",
+    "12.345.678 M",           # con puntos, el espacio no se admite
+    "x1234567 y",
+    "12345678 U",             # la U no cierra ningún DNI
 ))
 def test_enmascarar_personas_deja_lo_que_no_es_una_persona(texto):
     assert enmascarar_personas(texto) == texto

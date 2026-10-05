@@ -24,13 +24,18 @@ from boe_agent.dominio.nif import tiene_forma_de_persona_fisica
 _TOKEN = re.compile(r"(?<![0-9A-Za-z*])(?:nif:)?([0-9A-Za-z]{9})(?![0-9A-Za-z*])")
 
 #: Un DNI o un NIE escrito con separadores (`12.345.678-Z`, `12345678 Z`,
-#: `X-1234567-L`): puntos entre los dígitos, y guion o espacio ante la letra
-#: (y tras la `X`, `Y` o `Z` del NIE). Sólo sirve para enmascarar: nunca se
-#: enlaza lo que no es un NIF tal cual (DW-16).
+#: `X-1234567-L`): puntos entre los dígitos y guion ante la letra (y tras la
+#: `X`, `Y` o `Z` del NIE). El espacio ante la letra sólo vale con los dígitos
+#: sin puntos y una mayúscula que puede cerrar un DNI: si no, una cifra seguida
+#: de «y», «o» o «a» (`12.345.678 y 11.000.000`) saldría tapada. Sólo sirve
+#: para enmascarar: nunca se enlaza lo que no es un NIF tal cual (DW-16).
+_LETRA_DE_CONTROL = "TRWAGMYFPDXBNJZSQVHLCKE"
 _CON_SEPARADORES = re.compile(
-    r"(?<![0-9A-Za-z*])"
-    r"(?:[0-9](?:\.?[0-9]){7}[- ]?[A-Za-z]|[XYZxyz][- ]?[0-9](?:\.?[0-9]){6}[- ]?[A-Za-z])"
-    r"(?![0-9A-Za-z*])"
+    r"(?<![0-9A-Za-z*])(?:"
+    r"[0-9](?:\.?[0-9]){7}-?[A-Za-z]"
+    r"|[XYZxyz]-?[0-9](?:\.?[0-9]){6}-?[A-Za-z]"
+    rf"|(?:[XYZ][- ]?[0-9]{{7}}|[0-9]{{8}}) [{_LETRA_DE_CONTROL}]"
+    r")(?![0-9A-Za-z*])"
 )
 
 
