@@ -35,7 +35,7 @@ sections below, and the owner decided DW-11 to DW-16.)*
 | DW-13 | The AWS account is on the **new credit-based free plan** (largest free type: `m7i-flex.large`, 8 GiB) | owner, 2026-10-02 |
 | DW-14 | `chunk` (73 rows, created by no migration) stays out of the demo copy | owner, 2026-10-02 |
 | DW-15 | **No HTMX** (amends DW-9): the chat is a plain `GET` form whose answer is a full page, plus a few lines of inline JavaScript that show *pensando…*; nothing is vendored or downloaded | owner, 2026-10-02 |
-| DW-16 | In **chat answers** (rows and explanation), a natural person's NIF is **masked** the way BDNS masks it (`****` + its 5th–8th characters + `*`), so the model cannot list or total money by person on screen; the pages keep DW-11 (text, no link) | owner, 2026-10-05 |
+| DW-16 | In **chat answers** (rows and explanation), a natural person's NIF is **masked** the way BDNS masks it (`****` + its 5th–8th characters + `*`), so the model cannot list or total money by a person's NIF on screen (names are not masked, §4.2); the pages keep DW-11 (text, no link) | owner, 2026-10-05 |
 
 Everything else in this document is reversible by an edit. Nothing here writes a migration.
 
@@ -259,13 +259,19 @@ link to `/ficha/{nif}` when `dominio/entrada_ficha.clasificar` gives `Nif` **and
 `dominio/nif.tiene_forma_de_persona_fisica` is false. Anything else — a masked value, an
 invalid one, **a natural person's NIF** (DW-11) — is rendered as the text it is. Nothing is
 unmasked. `clave` values carry a `nif:` prefix (`v_metrica_dependencia_beneficiario`); the
-token after the prefix is what is tested. `nif_organo` values link too: the dossier of a
-buying body is a legitimate page (its contracts block shows what it awarded).
+token after the prefix is what is tested. A token counts as a natural person's NIF only if
+it also contains a digit: the K/L/M forms accept a body of letters, so `MOVILIDAD` would
+otherwise count (amendment A1, 2026-10-05). `nif_organo` values link too, but the dossier
+shows what `ficha` shows for that NIF — the grants it received and the contracts it *won* —
+not what a buying body awarded; most buying bodies get the "sin ficha" line (A12).
 
 In chat answers (§5.1 step 8) the rule is stricter (DW-16): a natural person's NIF is
 masked before rendering — `12345678Z` shows as `****5678*`, `nif:X1234567L` as
 `nif:****4567*` — and a masked value is never a link. The rows the evaluator compares (§6)
-are the database's, unmasked; only the page masks.
+are the database's, unmasked; only the page masks. Everything the chat page prints from
+the model or from Postgres is masked the same way: the SQL, an error message (Postgres
+repeats the offending value) and the model's raw output (A5). The limit: masking covers
+NIFs, not names, so a sole trader's name in `adjudicatario_raw` is shown as published.
 
 `/ficha` runs its input through `clasificar` first, as `comandos.ficha` does: an
 `Enmascarado` input gets `MENSAJE_ENMASCARADO` and no query. Whenever the NIF it would show —
