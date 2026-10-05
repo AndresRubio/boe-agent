@@ -116,8 +116,8 @@ DESCRIPCIONES = {
         "política) de un libro: filas y euros"
     ),
     "v_metrica_concentracion_convocante": (
-        "un convocante de concesiones: beneficiarios, euros, euros del mayor y de los "
-        "tres mayores, e índice HHI"
+        "un convocante de concesiones, sólo por convocante_id (el nombre está en "
+        "convocante): beneficiarios, euros, euros del mayor y de los tres mayores, HHI"
     ),
     "v_metrica_concentracion_organo": (
         "un órgano comprador de contratos: adjudicatarios, euros, euros sin clave y "
@@ -134,8 +134,8 @@ DESCRIPCIONES = {
         "un par (convocante, beneficiario): concesiones, meses distintos y euros"
     ),
     "v_metrica_procedimiento": (
-        "un procedimiento de contratación: anuncios, lotes y euros (una vez por "
-        "lote), con los euros sin clave"
+        "un procedimiento de contratación (procedimientos_raw, en plural: 'Abierto', "
+        "'Restringido'…): anuncios, lotes y euros una vez por lote, y euros sin clave"
     ),
     "v_metrica_ruta": (
         "una (versión del clasificador, nivel1): convocatorias y euros por clase de "

@@ -25,8 +25,35 @@ REGLAS = (
     " porque la escribes antes de que existan las filas.",
     "Las filas vigentes son las de valid_to IS NULL; las vistas ya lo aplican.",
     "El dinero de una concesión es ayuda_equivalente, nunca importe.",
-    "El dinero de contratos de un adjudicatario es importe_propio; el de un conjunto de lotes"
-    " es importe_lote donde representa_al_lote; nunca sumes importe_adjudicacion.",
+    "El dinero de contratos de un adjudicatario es sum(importe_propio); el de un conjunto de"
+    " lotes (por órgano, procedimiento, tipo o fecha) es sum(importe_lote) FILTER (WHERE"
+    " representa_al_lote), porque importe_lote se repite en cada adjudicatario del lote;"
+    " nunca sumes importe_adjudicacion.",
+    "Un nombre nunca se compara con = ni con LIKE: las fuentes lo escriben en mayúsculas,"
+    " minúsculas o abreviado. Convocante: v_concesion_rollup r JOIN buscar_convocantes('texto')"
+    " b ON b.id = r.convocante_id. Beneficiario: JOIN buscar_entidades('texto') e ON e.nif ="
+    " nif_beneficiario. Convocatoria: buscar_convocatorias('texto'), que da id_convocatoria."
+    " Órgano: buscar_organos('texto'), que da nif_organo. Adjudicatario: adjudicatario_raw"
+    " ILIKE '%texto%'.",
+    "Los demás valores de texto (procedimientos_raw, tipo_contrato_raw, descripcion…) se"
+    " comparan con ILIKE, porque su mayúscula varía.",
+    "Usa sólo las columnas que el esquema da a cada relación. concesion no tiene"
+    " convocante_id (v_concesion_rollup sí); las v_metrica_* no traen nombres: un"
+    " convocante_id se nombra uniéndolo a convocante.id, una clave a entidad.clave.",
+    "Al agrupar o clasificar por una clave (NIF, id), quita la clave nula con WHERE … IS NOT"
+    " NULL y ordena con DESC NULLS LAST.",
+    "Cuántos de un total tienen un defecto se lee de v_cobertura (numerador, denominador),"
+    " con libro, figura y ventana IS NULL para el total; no lo recalcules. Figuras de"
+    " contratos: adjudicatario sin clave; completitud del sumario; comprador sin dominio"
+    " mapeado; comprador sin fila en organo; contrato sin comprador; cuarentena; cuarentena"
+    " con contrato vigente; dias en dead_letter; dinero en lotes compartidos; dinero retirado;"
+    " dinero sin clave; lote adjudicado en 0,00 euros; lote con varios adjudicatarios; lote"
+    " sin procedimiento; registros retirados; ventanas cuya última observación es fallo."
+    " De concesiones: bandera blanda; beneficiario sin fila en entidad; beneficiario sin tipo"
+    " de entidad; convocatoria sin ruta clasificada; cuarentena; descartes de L0; dias en"
+    " dead_letter; dinero de beneficiario sin tipo; dinero de convocatoria sin ruta; dinero no"
+    " atribuido; dinero retirado; no atribuidos; registros retirados; retraso negativo; sin"
+    " convocante en la dimension; ventanas del mes barridas.",
     "La fecha de un contrato es l0_documentos.ventana::date, unida por documento_id a través de"
     " (SELECT DISTINCT documento_id, ventana FROM l0_documentos); las fechas de una concesión"
     " son sus columnas fecha_*.",
