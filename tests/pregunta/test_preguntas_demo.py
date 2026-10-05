@@ -42,3 +42,14 @@ def test_ninguna_es_un_ejemplo():
 def test_normalizar_sql():
     assert evaluacion.normalizar_sql("SELECT  x FROM t WHERE n = 'Cruz Roja' AND m > 10.5") == \
         evaluacion.normalizar_sql("select x from t where n = 'Cáritas' and m > 3")
+
+
+def test_normalizar_sql_ignora_el_nombre_de_los_alias():
+    # Renombrar un alias no hace otra plantilla.
+    assert evaluacion.normalizar_sql("SELECT count(*) AS total FROM t") == \
+        evaluacion.normalizar_sql("select count(*) as n_filas from t")
+    assert evaluacion.normalizar_sql('SELECT sum(x) AS "Suma total" FROM t') == \
+        evaluacion.normalizar_sql("select sum(x) as suma from t")
+    # Lo que no es alias sigue contando: otra columna es otra plantilla.
+    assert evaluacion.normalizar_sql("select a as x from t") != \
+        evaluacion.normalizar_sql("select b as x from t")

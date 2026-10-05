@@ -48,10 +48,16 @@ def cargar_preguntas(*, ruta: Path | None = None) -> tuple[Pregunta, ...]:
 
 _LITERAL = re.compile(r"'(?:[^']|'')*'")
 _NUMERO = re.compile(r"\b\d+(?:\.\d+)?\b")
+_ALIAS = re.compile(r'\bas\s+(?:"[^"]*"|\w+)')
 
 
 def normalizar_sql(sql: str) -> str:
-    """`sql` en minúsculas, con cada literal de texto y cada número cambiado
-    por `?` y los espacios juntados: la plantilla, sin las constantes."""
+    """`sql` en minúsculas, con cada literal de texto, cada número y el nombre
+    que sigue a cada `as` cambiados por `?` y los espacios juntados: la
+    plantilla, sin las constantes ni los alias.
+
+    Por qué los alias: renombrar uno no hace otra consulta, y sin esto bastaba
+    para que una pregunta evaluada pasara por distinta de un ejemplo."""
     texto = _NUMERO.sub("?", _LITERAL.sub("?", sql.lower()))
+    texto = _ALIAS.sub("as ?", texto)
     return " ".join(texto.split())
