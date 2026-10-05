@@ -1,16 +1,23 @@
 """Puntuar un modelo en las preguntas de la demo (diseño de la demo §6).
 
-Capa `pregunta/`. Esta tarea: las preguntas y la normalización de SQL con la
-que se comprueba que ninguna pregunta repite la plantilla de un ejemplo del
-prompt (lo que se puntúa no se le enseñó al puntuado: la regla de P5).
+Capa `pregunta/`. Las preguntas, la normalización de SQL con la que se
+comprueba que ninguna pregunta repite la plantilla de un ejemplo del prompt
+(lo que se puntúa no se le enseñó al puntuado: la regla de P5) y la
+comparación del resultado de una respuesta con el de la referencia (§6).
 """
 
 import csv
 import io
 import re
+from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal
 from importlib import resources
 from pathlib import Path
+
+from boe_agent.pregunta.flujo import Respuesta
 
 _PAQUETE_DATOS = "boe_agent.datos"
 _NOMBRE = "preguntas_demo.csv"
@@ -61,3 +68,73 @@ def normalizar_sql(sql: str) -> str:
     texto = _NUMERO.sub("?", _LITERAL.sub("?", sql.lower()))
     texto = _ALIAS.sub("as ?", texto)
     return " ".join(texto.split())
+
+
+def _normal(valor, decimales: int):
+    if valor is None or isinstance(valor, bool):
+        return valor
+    if isinstance(valor, (int, float, Decimal)):
+        return Decimal(str(valor)).quantize(Decimal(1).scaleb(-decimales))
+    if isinstance(valor, datetime) and valor.time() == datetime.min.time():
+        return valor.date()
+    if isinstance(valor, (date, str)):
+        return valor
+    return str(valor)
+
+
+def _asignaciones(compatibles: list[list[int]], usadas=()):
+    if not compatibles:
+        yield ()
+        return
+    for j in compatibles[0]:
+        if j not in usadas:
+            for resto in _asignaciones(compatibles[1:], (*usadas, j)):
+                yield (j, *resto)
+
+
+def coincide(referencia, candidata, *, orden: bool, decimales: int) -> bool:
+    """`True` si para alguna asignación de las columnas de la referencia a
+    columnas distintas de la candidata las filas coinciden: como multiconjunto,
+    o en orden si `orden`. Los números se comparan cuantizados a `decimales`;
+    una columna de más en la candidata no cuenta en contra. Pura."""
+    if len(referencia) != len(candidata):
+        return False
+    if not referencia:
+        return True
+    r = [tuple(_normal(v, decimales) for v in fila) for fila in referencia]
+    c = [tuple(_normal(v, decimales) for v in fila) for fila in candidata]
+    ancho_r, ancho_c = len(r[0]), len(c[0])
+    if ancho_c < ancho_r:
+        return False
+    columnas_r = [Counter(f[i] for f in r) for i in range(ancho_r)]
+    columnas_c = [Counter(f[j] for f in c) for j in range(ancho_c)]
+    compatibles = [[j for j in range(ancho_c) if columnas_c[j] == columnas_r[i]]
+                   for i in range(ancho_r)]
+    for asignacion in _asignaciones(compatibles):
+        proyectadas = [tuple(f[j] for j in asignacion) for f in c]
+        if (proyectadas == r) if orden else (Counter(proyectadas) == Counter(r)):
+            return True
+    return False
+
+
+@dataclass(frozen=True)
+class Puntuacion:
+    pregunta: Pregunta
+    respuesta: Respuesta
+    acierto: bool
+    primer_intento: bool
+
+
+def puntuar(pregunta: Pregunta, respuesta: Respuesta,
+            leer: Callable[[str], list[tuple]]) -> Puntuacion:
+    """Una pregunta sin referencia acierta sólo con `sin_sql`; una con
+    referencia, sólo con filas que `coincide` con las suyas, leídas las dos
+    enteras por `leer`."""
+    if pregunta.sql_referencia is None:
+        acierto = respuesta.resultado == "sin_sql"
+    elif respuesta.resultado != "filas":
+        acierto = False
+    else:
+        acierto = coincide(leer(pregunta.sql_referencia), leer(respuesta.sql),
+                           orden=pregunta.orden, decimales=pregunta.decimales)
+    return Puntuacion(pregunta, respuesta, acierto, acierto and respuesta.intento == 1)

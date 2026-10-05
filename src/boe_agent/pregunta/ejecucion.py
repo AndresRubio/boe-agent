@@ -84,6 +84,21 @@ def ejecutar(conn: psycopg.Connection, sql: str) -> Resultado:
         _deshacer(conn)
 
 
+def leer_todo(conn: psycopg.Connection, sql: str) -> list[tuple]:
+    """Todas las filas de `sql`, por un cursor con nombre y en sólo lectura,
+    para el evaluador (§6: las dos consultas se comparan enteras). Lanza
+    `ErrorDeConsulta`. Deshace siempre."""
+    try:
+        conn.execute("SET TRANSACTION READ ONLY")
+        with conn.cursor(name="lectura_del_evaluador") as cur:
+            cur.execute(sql)
+            return cur.fetchall()
+    except psycopg.Error as exc:
+        raise _como_error(exc) from exc
+    finally:
+        _deshacer(conn)
+
+
 def plan(conn: psycopg.Connection, sql: str):
     """El plan `EXPLAIN (FORMAT JSON)` de `sql`, ya decodificado. Lanza
     `ErrorDeConsulta`. Deshace siempre.
