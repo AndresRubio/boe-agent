@@ -1,0 +1,170 @@
+"""La página del chat (diseño §5.1, 8 y §9), con un traductor falso."""
+
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from boe_agent.pregunta import flujo
+from boe_agent.pregunta.traductor import SalidaNoValida, Traduccion
+from boe_agent.web import app as web_app
+from boe_agent.web.app import AVISO_DOS_LIBROS, Configuracion, crear_app
+from tests.web.conftest import DNI
+
+pytestmark = pytest.mark.db
+
+
+class Falso:
+    nombre = "falso"
+
+    def __init__(self, sql, explicacion="cuenta algo"):
+        self.sql = sql
+        self.explicacion = explicacion
+
+    def traducir(self, mensajes, *, timeout):
+        if isinstance(self.sql, Exception):
+            raise self.sql
+        return Traduccion(self.sql, self.explicacion, json.dumps({"sql": self.sql}), 10)
+
+
+def _cliente(demo, sql, **resto):
+    traductor = sql if hasattr(sql, "traducir") else Falso(sql)
+    config = Configuracion(dsn_paginas=demo["dsn_paginas"], dsn_chat=demo["dsn_chat"],
+                           traductor=traductor, esquema_texto="E", ejemplos=(), **resto)
+    return TestClient(crear_app(config))
+
+
+def _preguntar(demo, sql, q="¿qué?", **resto):
+    return _cliente(demo, sql, **resto).get("/preguntar", params={"q": q}).text
+
+
+def test_sin_pregunta_es_el_formulario(demo):
+    html = _cliente(demo, "SELECT 1").get("/preguntar").text
+    assert 'name="q"' in html and "pensando…" in html and "<table" not in html
+
+
+def test_una_respuesta(demo, capsys):
+    html = _cliente(demo, "SELECT nif_adjudicatario, importe_propio FROM v_adjudicacion").get(
+        "/preguntar", params={"q": "¿quién?"}).text
+    assert "lo que hace la consulta, según el modelo" in html
+    assert "SELECT nif_adjudicatario, importe_propio FROM v_adjudicacion" in html
+    assert 'href="/ficha/A08435356"' in html            # un CIF se enlaza
+    assert "12345678Z" not in html and "****5678*" in html   # una persona, enmascarada (DW-16)
+    assert "compañeras [contratos]:" in html
+    assert AVISO_DOS_LIBROS not in html
+    registro = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert registro["resultado"] == "filas"
+
+
+def test_los_dos_libros_llevan_el_aviso(demo):
+    sql = ("SELECT (SELECT count(*) FROM concesion) AS c,"
+           " (SELECT count(*) FROM v_adjudicacion) AS k")
+    html = _cliente(demo, sql).get("/preguntar", params={"q": "¿y?"}).text
+    assert AVISO_DOS_LIBROS in html
+    assert "compañeras [concesiones]:" in html and "compañeras [contratos]:" in html
+
+
+def test_mas_de_doscientas(demo):
+    html = _cliente(demo, "SELECT g FROM generate_series(1, 300) AS g").get(
+        "/preguntar", params={"q": "¿muchas?"}).text
+    assert "más de 200 filas" in html
+
+
+def test_una_consulta_rechazada_se_ensena_con_su_regla(demo):
+    html = _cliente(demo, "DELETE FROM concesion").get("/preguntar", params={"q": "borra"}).text
+    assert "DELETE FROM concesion" in html and "no empieza por SELECT, WITH ni (" in html
+
+
+def test_el_sql_del_modelo_se_escapa(demo):
+    html = _cliente(demo, "SELECT '<script>' AS x").get("/preguntar", params={"q": "x"}).text
+    assert "<script>" not in html and "&lt;script&gt;" in html
+
+
+def test_sin_modelo_lo_dice(demo):
+    html = demo["cliente"].get("/preguntar", params={"q": "¿hola?"}).text
+    assert "la demo arrancó sin modelo" in html
+
+
+# --- A5: lo que el modelo o Postgres escriben se enmascara -----------------------------
+
+
+def test_el_error_de_postgres_con_un_dato_sale_enmascarado(demo):
+    # `invalid input syntax for type integer: "12345678Z"` repite el dato (A5).
+    html = _preguntar(demo, f"SELECT '{DNI}'::int", presupuesto=15.0)
+    assert "Postgres la rechazó" in html
+    assert DNI not in html and "****5678*" in html
+
+
+def test_el_sql_se_enmascara_pero_no_se_enlaza(demo):
+    html = _preguntar(demo, f"SELECT '{DNI}' AS a, 'A08435356' AS b")
+    assert DNI not in html
+    pre = html.split('<pre class="informe-sql">')[1].split("</pre>")[0]
+    assert "****5678*" in pre and "A08435356" in pre and "<a " not in pre
+
+
+def test_la_explicacion_se_enmascara_y_enlaza_un_cif(demo):
+    traductor = Falso("SELECT 1", explicacion=f"lista {DNI} y A08435356")
+    html = _preguntar(demo, traductor)
+    assert DNI not in html and "****5678*" in html
+    assert 'href="/ficha/A08435356"' in html
+
+
+def test_la_salida_cruda_del_modelo_se_escapa_y_se_enmascara(demo):
+    html = _preguntar(demo, SalidaNoValida(f"<b>{DNI}</b>", 5))
+    assert "la salida del modelo no es el JSON pedido" in html
+    assert "<b>" not in html and "&lt;b&gt;" in html
+    assert DNI not in html and "****5678*" in html
+
+
+def test_las_columnas_se_enmascaran(demo):
+    html = _preguntar(demo, f'SELECT 1 AS "{DNI}"')
+    assert DNI not in html and "****5678*" in html
+
+
+# --- A14: una celda larga se corta a 500 caracteres, sin partir una máscara -------------
+
+
+def test_una_celda_se_corta_a_500_con_puntos_suspensivos(demo):
+    html = _preguntar(demo, "SELECT repeat('a', 600) AS x")
+    assert "a" * 500 + "…" in html and "a" * 501 not in html
+
+
+def test_una_celda_corta_no_se_toca(demo):
+    html = _preguntar(demo, "SELECT repeat('a', 500) AS x")
+    assert "a" * 500 in html and "…" not in html.split("<table")[1]
+
+
+def _tabla(html):
+    return html.split("<table>")[1].split("</table>")[0]
+
+
+def test_el_corte_no_deja_un_dni_a_medias(demo):
+    # El corte parte la máscara (`****5678*`): sólo queda lo ya enmascarado, nunca el DNI.
+    tabla = _tabla(_preguntar(demo, f"SELECT repeat('x', 494) || ' {DNI}' AS x"))
+    assert "5678" not in tabla and "1234" not in tabla and "****5…" in tabla
+
+
+def test_el_corte_no_crea_un_dni_donde_no_lo_habia(demo):
+    # `12345678Z999` es una sola palabra de 12; cortada a 500 quedaría `12345678Z`.
+    tabla = _tabla(_preguntar(demo, f"SELECT repeat('y', 490) || ' {DNI}999' AS x"))
+    assert DNI not in tabla and "****5678*" in tabla
+
+
+# --- A8: el aviso sale en cada rama -------------------------------------------------------
+
+
+def test_un_primer_intento_sin_tiempo_para_reintentar_muestra_el_aviso(demo):
+    # Un error de Postgres con 15 s de presupuesto: quedan menos de 20 s y no hay segundo.
+    html = _preguntar(demo, "SELECT 1/0", presupuesto=15.0)
+    assert flujo.MENSAJE_SIN_TIEMPO.format(segundos=15) in html
+    assert "Postgres la rechazó" in html
+
+
+def test_el_aviso_de_los_libros_no_sabidos_sale_con_las_filas(demo, monkeypatch):
+    aviso = f"no se sabe qué libros leyó: valor {DNI}"
+    monkeypatch.setattr(web_app.flujo, "preguntar", lambda *a, **k: flujo.Respuesta(
+        "q", "filas", sql="SELECT 1", columnas=("x",), filas=((1,),), aviso=aviso))
+    html = _cliente(demo, "SELECT 1").get("/preguntar", params={"q": "q"}).text
+    assert "no se sabe qué libros leyó" in html
+    assert DNI not in html and "****5678*" in html
+    assert "compañeras" not in html

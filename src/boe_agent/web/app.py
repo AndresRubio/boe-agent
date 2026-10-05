@@ -20,6 +20,7 @@ import psycopg
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
+from markupsafe import escape
 
 from boe_agent.comandos import buscar, cobertura, ficha, metricas, retrasos
 from boe_agent.db import ficha as db_ficha
@@ -27,6 +28,7 @@ from boe_agent.db.conexion import conectar
 from boe_agent.db.lectura import leer
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.dominio.entrada_ficha import Enmascarado, Nif, Texto, clasificar
+from boe_agent.pregunta import flujo
 from boe_agent.web import enlaces
 
 PLANTILLAS = Jinja2Templates(directory=str(Path(__file__).parent / "plantillas"))
@@ -51,8 +53,54 @@ def _filtro_chat(texto, sin_enlace):
     return enlaces.para_el_chat(texto, sin_enlace=_conjunto(sin_enlace))
 
 
+#: Lo más que una celda del chat enseña en pantalla. Por qué (enmienda A14): una
+#: fila puede traer un valor de 1 MB y caben 201 filas bajo los límites del rol.
+MAXIMO_DE_CELDA = 500
+
+
+def _filtro_chat_texto(texto) -> str:
+    """Lo que el modelo o Postgres escribieron (el SQL, un error, la salida
+    cruda, un aviso), con las personas físicas enmascaradas y nada enlazado.
+
+    Por qué (A5): el SQL y los mensajes de Postgres repiten datos
+    (`invalid input syntax for type integer: "12345678Z"`), y un NIF en una
+    ficha enlazada no tiene sentido dentro de un `<pre>`. Jinja lo escapa."""
+    return enlaces.enmascarar_personas(texto)
+
+
+def _filtro_celda(valor, sin_enlace):
+    """Una celda del chat: `para_el_chat`, cortada a `MAXIMO_DE_CELDA`
+    caracteres con `…`.
+
+    Por qué se corta después de enmascarar y se vuelve a enmascarar: cortar
+    antes podría partir un DNI y dejar ocho de sus nueve caracteres a la vista;
+    cortar después sólo parte una máscara (`****5`, nada que ocultar). Y un
+    corte puede dejar al final una palabra de nueve caracteres que antes era
+    la cabeza de una más larga (`12345678Z999` → `12345678Z`), por eso la
+    segunda pasada. Una celda cortada no se enlaza: lo que queda es el
+    principio de un texto largo, no un NIF."""
+    conjunto = _conjunto(sin_enlace)
+    texto = enlaces.enmascarar_personas(valor)
+    if len(texto) <= MAXIMO_DE_CELDA:
+        return enlaces.enlazar(texto, sin_enlace=conjunto)
+    return escape(enlaces.enmascarar_personas(texto[:MAXIMO_DE_CELDA]) + "…")
+
+
 PLANTILLAS.env.filters["enlazar"] = _filtro_enlazar
 PLANTILLAS.env.filters["chat"] = _filtro_chat
+PLANTILLAS.env.filters["chat_texto"] = _filtro_chat_texto
+PLANTILLAS.env.filters["celda"] = _filtro_celda
+
+AVISO_DOS_LIBROS = "esta consulta leyó tablas de los dos libros; los dos libros nunca se suman"
+
+#: Qué dice la página de cada salida que no es una tabla (§9).
+TITULO_DEL_RESULTADO = {
+    "rechazada": "la comprobación previa la rechazó",
+    "error": "Postgres la rechazó",
+    "tiempo": "la consulta no acabó",
+    "modelo": "no hubo respuesta del modelo",
+    "salida_no_valida": "la salida del modelo no es el JSON pedido (sin interpretar)",
+}
 
 #: DW-11 (el dueño, 2026-10-02): una demo en pantalla no hace fichas de personas.
 MENSAJE_PERSONA = "la demo no muestra fichas de personas físicas"
@@ -79,6 +127,10 @@ class Configuracion:
 
     dsn_paginas: str
     dsn_chat: str
+    traductor: object | None = None
+    esquema_texto: str = ""
+    ejemplos: tuple = ()
+    presupuesto: float = flujo.PRESUPUESTO
 
 
 def crear_app(config: Configuracion) -> FastAPI:
@@ -234,5 +286,35 @@ def crear_app(config: Configuracion) -> FastAPI:
             return pagina(request, "ficha", [], formulario="ficha")
         return pagina(
             request, "ficha", lineas_de_ficha(texto), formulario="ficha", valor=texto)
+
+    @app.get("/preguntar", response_class=HTMLResponse)
+    def pagina_preguntar(request: Request, q: str = ""):
+        texto = q.strip()
+        r = None
+        sin = frozenset()
+        if texto:
+            # Antes de gastar el tiempo del modelo: si la copia no responde, el
+            # 503 sale ya y no tras minutos de espera.
+            sin = sin_enlace()
+            if config.traductor is None:
+                r = flujo.Respuesta(texto, "modelo", error="la demo arrancó sin modelo")
+            else:
+                r = flujo.preguntar(
+                    texto, traductor=config.traductor,
+                    conectar_chat=lambda: conectar(config.dsn_chat),
+                    esquema_texto=config.esquema_texto, ejemplos=config.ejemplos,
+                    presupuesto=config.presupuesto)
+                print(flujo.linea_de_registro(r), flush=True)
+        lineas = []
+        if r is not None:
+            for libro in sorted(r.libros):
+                lineas.extend(metricas.lineas_companeras(libro, r.cobertura))
+        return PLANTILLAS.TemplateResponse(request, "preguntar.html", {
+            "titulo": "preguntar", "valor": texto, "r": r, "lineas": lineas,
+            "dos_libros": r is not None and len(r.libros) == 2,
+            "aviso_dos_libros": AVISO_DOS_LIBROS,
+            "titulo_del_resultado": TITULO_DEL_RESULTADO,
+            "sin_enlace": sin,
+        })
 
     return app

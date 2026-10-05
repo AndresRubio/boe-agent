@@ -22,7 +22,7 @@ NUMEROS = {
     "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
     "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
     "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18,
-    "nineteen": 19,
+    "nineteen": 19, "twenty": 20, "twenty-one": 21,
 }
 
 
@@ -46,7 +46,7 @@ def test_todos_viven_en_comandos_y_ninguno_en_db():
 
 def test_agents_md_afirma_la_cifra_real():
     texto = (RAIZ / "AGENTS.md").read_text(encoding="utf-8")
-    m = re.search(r"\*\*(\w+) entry points\*\*", texto)
+    m = re.search(r"\*\*([\w-]+) entry points\*\*", texto)
     assert m is not None, "AGENTS.md ya no afirma cuántos puntos de entrada hay"
     assert NUMEROS[m.group(1).lower()] == len(_puntos_de_entrada()), (
         f"AGENTS.md dice {m.group(1)} y hay {[p.stem for p in _puntos_de_entrada()]}"
