@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from boe_agent.db.organos import proyectar_organos
 from boe_agent.pregunta import esquema
 from boe_agent.web.app import Configuracion, crear_app
 from tests.apoyo.base_demo import aplicar_roles, dsn_de_rol
@@ -35,6 +36,9 @@ def demo(conexion_bd, dsn_contenedor):
     _sembrar_ventana_barrida(conn, "2025-01-15", "2025-01-20 06:00:00+00")
     # Una segunda entidad que casa con "cruz": `/ficha?q=cruz` da candidatas.
     _sembrar_entidad(conn, "G28197564", "CRUZ BLANCA DE PRUEBA", "sin_clasificar")
+    # La proyección de órganos: el órgano del contrato sembrado (`Q2826000H`) es el
+    # que la app lee para no enlazarlo (DW-17).
+    proyectar_organos(conn)
     conn.commit()
     aplicar_roles(conn)
     base = conn.info.dbname

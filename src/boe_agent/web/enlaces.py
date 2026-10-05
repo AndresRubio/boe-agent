@@ -70,17 +70,23 @@ def es_enlazable(valor: str) -> bool:
     return isinstance(entrada, Nif) and not tiene_forma_de_persona_fisica(entrada.valor)
 
 
-def enlazar(texto) -> Markup:
+def enlazar(texto, *, sin_enlace: frozenset[str] = frozenset()) -> Markup:
     """`texto` escapado, con cada NIF enlazable envuelto en un enlace a
-    `/ficha/<NIF>`. `None` es la cadena vacía. Pura.
+    `/ficha/<NIF>`, salvo los de `sin_enlace` (en mayúsculas), que quedan como
+    texto. `None` es la cadena vacía. Pura.
 
     Por qué en la web y no en los constructores de líneas: las líneas son
-    las del comando, byte a byte (§4.3); el enlace es sólo cómo se pintan."""
+    las del comando, byte a byte (§4.3); el enlace es sólo cómo se pintan.
+
+    Por qué `sin_enlace` (DW-17, el dueño, 2026-10-05): el NIF de un órgano
+    de contratación es texto, nunca un enlace; su ficha enseñaría lo que
+    *ganó*, y 179 de 185 órganos no tienen nada ahí. Quién son lo sabe la app
+    (lee `organo`), no esta función."""
     texto = "" if texto is None else str(texto)
     partes = []
     desde = 0
     for m in _TOKEN.finditer(texto):
-        if not es_enlazable(m.group(1)):
+        if not es_enlazable(m.group(1)) or m.group(1).upper() in sin_enlace:
             continue
         partes.append(escape(texto[desde:m.start()]))
         partes.append(
@@ -121,7 +127,8 @@ def enmascarar_personas(texto) -> str:
     return _TOKEN.sub(tapar, _CON_SEPARADORES.sub(tapar_con_separadores, texto))
 
 
-def para_el_chat(texto) -> Markup:
+def para_el_chat(texto, *, sin_enlace: frozenset[str] = frozenset()) -> Markup:
     """Lo que pinta una celda o la explicación del chat: primero se
-    enmascaran las personas físicas (DW-16) y después se enlazan los NIF."""
-    return enlazar(enmascarar_personas(texto))
+    enmascaran las personas físicas (DW-16) y después se enlazan los NIF, menos
+    los de `sin_enlace` (DW-17)."""
+    return enlazar(enmascarar_personas(texto), sin_enlace=sin_enlace)

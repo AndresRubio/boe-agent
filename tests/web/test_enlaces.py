@@ -126,3 +126,34 @@ def test_enmascarar_personas_deja_lo_que_no_es_una_persona(texto):
 def test_el_dni_con_separadores_no_se_enlaza_en_el_chat():
     html = str(para_el_chat("12.345.678-Z"))
     assert "12.345.678" not in html and "****5678*" in html and "href" not in html
+
+
+def test_un_nif_de_sin_enlace_sale_como_texto_y_los_demas_se_enlazan():
+    """DW-17: el NIF de un órgano de contratación no lleva a una ficha."""
+    html = str(enlazar("Q2826000H compra a A08435356", sin_enlace=frozenset({"Q2826000H"})))
+    assert "Q2826000H compra a" in html and 'href="/ficha/Q2826000H"' not in html
+    assert '<a href="/ficha/A08435356">A08435356</a>' in html
+
+
+def test_sin_enlace_vale_con_el_prefijo_nif_y_en_minusculas():
+    sin = frozenset({"Q2826000H"})
+    assert str(enlazar("nif:Q2826000H", sin_enlace=sin)) == "nif:Q2826000H"
+    assert str(enlazar("q2826000h", sin_enlace=sin)) == "q2826000h"
+
+
+def test_sin_enlace_sigue_escapando_el_texto():
+    assert str(enlazar("<i>Q2826000H</i>", sin_enlace=frozenset({"Q2826000H"}))) == (
+        "&lt;i&gt;Q2826000H&lt;/i&gt;"
+    )
+
+
+def test_por_defecto_sin_enlace_esta_vacio():
+    assert 'href="/ficha/Q2826000H"' in str(enlazar("Q2826000H"))
+
+
+def test_en_el_chat_un_nif_de_sin_enlace_es_texto_y_la_mascara_sigue_en_pie():
+    html = str(para_el_chat(
+        "Q2826000H, 12345678Z y A08435356", sin_enlace=frozenset({"Q2826000H"})))
+    assert 'href="/ficha/Q2826000H"' not in html and "Q2826000H" in html
+    assert "12345678Z" not in html and "****5678*" in html
+    assert '<a href="/ficha/A08435356">A08435356</a>' in html

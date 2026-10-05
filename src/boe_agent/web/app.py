@@ -24,13 +24,26 @@ from fastapi.templating import Jinja2Templates
 from boe_agent.comandos import buscar, cobertura, ficha, metricas, retrasos
 from boe_agent.db import ficha as db_ficha
 from boe_agent.db.conexion import conectar
+from boe_agent.db.lectura import leer
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.dominio.entrada_ficha import Enmascarado, Nif, Texto, clasificar
 from boe_agent.web import enlaces
 
 PLANTILLAS = Jinja2Templates(directory=str(Path(__file__).parent / "plantillas"))
-PLANTILLAS.env.filters["enlazar"] = enlaces.enlazar
-PLANTILLAS.env.filters["chat"] = enlaces.para_el_chat
+
+
+# Los filtros reciben el conjunto de órganos como argumento posicional de Jinja
+# (`{{ linea | enlazar(sin_enlace) }}`); las funciones lo piden por nombre.
+def _filtro_enlazar(texto, sin_enlace=frozenset()):
+    return enlaces.enlazar(texto, sin_enlace=sin_enlace)
+
+
+def _filtro_chat(texto, sin_enlace=frozenset()):
+    return enlaces.para_el_chat(texto, sin_enlace=sin_enlace)
+
+
+PLANTILLAS.env.filters["enlazar"] = _filtro_enlazar
+PLANTILLAS.env.filters["chat"] = _filtro_chat
 
 #: DW-11 (el dueño, 2026-10-02): una demo en pantalla no hace fichas de personas.
 MENSAJE_PERSONA = "la demo no muestra fichas de personas físicas"
@@ -65,17 +78,41 @@ def crear_app(config: Configuracion) -> FastAPI:
         finally:
             conn.close()
 
-    def pagina(request, titulo, lineas, *, formulario=None, valor="", estado=200):
+    organos_de_compra: dict[str, frozenset[str]] = {}
+
+    def sin_enlace() -> frozenset[str]:
+        """Los NIF de `organo` (DW-17), leídos con el rol de las páginas la
+        primera vez que una página los pide y guardados mientras viva la app.
+
+        Por qué perezoso: crear la app no conecta, y los 503 han de poder
+        pintarse con la copia caída. Si la lectura falla no se guarda nada, y
+        el error sigue su camino por los manejadores de abajo."""
+        if "nifs" not in organos_de_compra:
+            with conexion() as conn:
+                filas = leer(
+                    conn, tablas=("organo",), consulta="SELECT nif_organo FROM organo")
+            organos_de_compra["nifs"] = frozenset(
+                fila[0].upper() for fila in filas if fila[0])
+        return organos_de_compra["nifs"]
+
+    def pagina(request, titulo, lineas, *, formulario=None, valor="", estado=200,
+               con_enlaces=True):
+        # Las páginas de error no leen la base para decidir qué se enlaza: la
+        # copia puede ser justo lo que falla.
+        sin = sin_enlace() if lineas and con_enlaces else frozenset()
         return PLANTILLAS.TemplateResponse(
             request,
             "lineas.html",
-            {"titulo": titulo, "lineas": lineas, "formulario": formulario, "valor": valor},
+            {"titulo": titulo, "lineas": lineas, "formulario": formulario, "valor": valor,
+             "sin_enlace": sin},
             status_code=estado,
         )
 
     @app.exception_handler(EsquemaIncompleto)
     def esquema_incompleto(request: Request, exc: EsquemaIncompleto):
-        return pagina(request, "a la copia le falta esquema", [str(exc)], estado=503)
+        return pagina(
+            request, "a la copia le falta esquema", [str(exc)], estado=503,
+            con_enlaces=False)
 
     @app.exception_handler(psycopg.OperationalError)
     def base_sin_respuesta(request: Request, exc: psycopg.OperationalError):
@@ -83,13 +120,16 @@ def crear_app(config: Configuracion) -> FastAPI:
         # Cubre la copia parada o inalcanzable y `QueryCanceled` (el
         # `statement_timeout` de 30 s de las páginas).
         return pagina(
-            request, "la base de la demo no responde", [type(exc).__name__], estado=503)
+            request, "la base de la demo no responde", [type(exc).__name__], estado=503,
+            con_enlaces=False)
 
     @app.exception_handler(psycopg.DataError)
     def entrada_no_valida(request: Request, exc: psycopg.DataError):
         # Lo que Postgres no acepta como texto (un NUL en `q`): culpa de la
         # entrada, no de la base. Sólo la clase, por lo mismo que arriba.
-        return pagina(request, "la entrada no es válida", [type(exc).__name__], estado=400)
+        return pagina(
+            request, "la entrada no es válida", [type(exc).__name__], estado=400,
+            con_enlaces=False)
 
     @app.get("/", response_class=HTMLResponse)
     def inicio(request: Request):
@@ -115,7 +155,7 @@ def crear_app(config: Configuracion) -> FastAPI:
         try:
             medidas = metricas.medidas()
         except metricas.MedidaImposible as exc:
-            return pagina(request, "métricas", [str(exc)], estado=503)
+            return pagina(request, "métricas", [str(exc)], estado=503, con_enlaces=False)
         with conexion() as conn:
             filas, companeras = metricas.leer_metricas(conn)
         return pagina(request, "métricas", metricas.lineas_informe(filas, companeras, medidas))

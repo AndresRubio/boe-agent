@@ -111,3 +111,32 @@ def test_una_clave_enmascarada_cuenta_como_persona():
     from boe_agent.web.app import _es_de_persona
     assert _es_de_persona("nif:****5678*")
     assert not _es_de_persona("nif:Q2866001G")
+
+
+def test_el_nif_de_un_organo_de_contratacion_es_texto_y_el_de_una_empresa_un_enlace(demo):
+    """DW-17: `Q2826000H` es el órgano del contrato sembrado (sale en el bloque de
+    órganos de `/buscar`) y `A08435356` su adjudicataria, en la misma página."""
+    html = demo["cliente"].get("/buscar", params={"q": "prueba"}).text
+    assert "Q2826000H" in html
+    assert 'href="/ficha/Q2826000H"' not in html
+    assert 'href="/ficha/A08435356"' in html
+
+
+def test_los_organos_se_leen_una_vez_y_con_la_primera_pagina_que_pinta_lineas(
+        demo, monkeypatch):
+    from boe_agent.web import app as modulo_app
+
+    lecturas = []
+    leer_real = modulo_app.leer
+
+    def contada(conn, **kwargs):
+        lecturas.append(kwargs["tablas"])
+        return leer_real(conn, **kwargs)
+
+    monkeypatch.setattr(modulo_app, "leer", contada)
+    cliente = demo["cliente"]
+    cliente.get("/buscar")  # el formulario sin líneas no los necesita
+    assert [t for t in lecturas if t == ("organo",)] == []
+    cliente.get("/buscar", params={"q": "prueba"})
+    cliente.get("/buscar", params={"q": "cruz"})
+    assert [t for t in lecturas if t == ("organo",)] == [("organo",)]
