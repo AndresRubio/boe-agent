@@ -7,12 +7,14 @@ import pytest
 
 from boe_agent.comandos import evaluar_preguntas, web
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
-from boe_agent.pregunta import esquema
+from boe_agent.pregunta import esquema, instrucciones
 from boe_agent.pregunta.flujo import Respuesta
-from boe_agent.pregunta.traductor import ModeloNoResponde, Traduccion
+from boe_agent.pregunta.traductor import Mensaje, ModeloNoResponde, Traduccion
 from tests.apoyo.base_demo import aplicar_roles, dsn_de_rol
 
 pytestmark = pytest.mark.db
+
+_OMITIR_DE_VERDAD = evaluar_preguntas._omitir  # el fixture la sustituye por 0
 
 CSV = """id,tramo,pregunta,sql_referencia,orden,decimales,notas
 "p01","desarrollo","¿cuántas concesiones?","SELECT count(*) FROM concesion","no","2",""
@@ -45,7 +47,8 @@ def entorno(conexion_bd, dsn_contenedor, tmp_path, monkeypatch):
     ruta = tmp_path / "preguntas.csv"
     ruta.write_text(CSV, encoding="utf-8")
     monkeypatch.setattr(evaluar_preguntas, "RUTA_PREGUNTAS", ruta)
-    monkeypatch.setattr(evaluar_preguntas, "_traductor", lambda url, modelo: Falso())
+    monkeypatch.setattr(evaluar_preguntas, "_traductor", lambda url, modelo, omitir=0: Falso())
+    monkeypatch.setattr(evaluar_preguntas, "_omitir", lambda url, modelo, esquema_texto, ej: 0)
     monkeypatch.setattr(evaluar_preguntas, "_descargar", lambda url, modelo: ())
     monkeypatch.setenv("BOE_DEMO_DSN_CHAT",
                        dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_CHAT))
@@ -68,6 +71,68 @@ def test_el_traductor_real_usa_el_contexto_de_la_demo():
     assert evaluar_preguntas._traductor("http://x", "m").num_ctx == web.NUM_CTX
 
 
+def test_el_traductor_real_recibe_lo_que_omitir():
+    assert evaluar_preguntas._traductor("http://x", "m", 7).omitir == 7
+    assert evaluar_preguntas._traductor("http://x", "m").omitir == 0
+
+
+def test_un_modelo_con_el_prompt_horneado_lo_dice_y_recibe_el_prefijo(entorno, monkeypatch,
+                                                                       capsys):
+    recibidos = []
+    monkeypatch.setattr(evaluar_preguntas, "_omitir", lambda url, modelo, e, ej: 13)
+    monkeypatch.setattr(evaluar_preguntas, "_traductor",
+                        lambda url, modelo, omitir=0: recibidos.append(omitir) or Falso())
+    evaluar_preguntas._main(["falso"])
+    assert recibidos == [13]
+    assert re.search(r"^modelo: falso · tramo: desarrollo · prompt en el modelo$",
+                     capsys.readouterr().out, re.M)
+
+
+def test_sin_horneado_la_linea_del_modelo_no_dice_nada_mas(entorno, capsys):
+    evaluar_preguntas._main(["falso"])
+    assert re.search(r"^modelo: falso · tramo: desarrollo$", capsys.readouterr().out, re.M)
+
+
+def test_omitir_lee_api_show_y_compara(monkeypatch):
+    ejemplos = instrucciones.cargar_ejemplos()
+    prefijo = instrucciones.mensajes("E", ejemplos, "")[:-1]
+    monkeypatch.setattr(evaluar_preguntas, "prompt_del_modelo",
+                        lambda url, modelo: (prefijo[0].contenido, tuple(prefijo[1:])))
+    assert evaluar_preguntas._omitir("http://x", "m", "E", ejemplos) == len(prefijo)
+    monkeypatch.setattr(evaluar_preguntas, "prompt_del_modelo", lambda url, modelo: ("S", ()))
+    assert evaluar_preguntas._omitir("http://x", "m", "E", ejemplos) == 0
+
+
+def test_otro_prompt_horneado_sale_con_dos_sin_cargar_ni_descargar_el_modelo(entorno,
+                                                                             monkeypatch, capsys):
+    ejemplos = instrucciones.cargar_ejemplos()
+    prefijo = instrucciones.mensajes("E", ejemplos, "")[:-1]
+    monkeypatch.setattr(evaluar_preguntas, "_omitir", _OMITIR_DE_VERDAD)  # sólo `/api/show` es falso
+    monkeypatch.setattr(evaluar_preguntas, "prompt_del_modelo",
+                        lambda url, modelo: ("otro sistema", tuple(prefijo[1:])))
+    monkeypatch.setattr(evaluar_preguntas, "_traductor",
+                        lambda *a, **k: pytest.fail("no debía construirse"))
+    monkeypatch.setattr(evaluar_preguntas, "_descargar",
+                        lambda *a, **k: pytest.fail("no se cargó nada"))
+    with pytest.raises(SystemExit) as exc:
+        evaluar_preguntas._main(["falso"])
+    captura = capsys.readouterr()
+    assert exc.value.code == 2 and "otro prompt" in captura.err
+    assert "p01" not in captura.out and "huella del prompt" not in captura.out
+    assert re.search(r"huella [0-9a-f]{12}", captura.err)
+
+
+def test_si_api_show_no_responde_sale_con_dos(entorno, monkeypatch, capsys):
+    def caido(url, modelo):
+        raise ModeloNoResponde(url, "HTTP 404: model not found")
+
+    monkeypatch.setattr(evaluar_preguntas, "_omitir", _OMITIR_DE_VERDAD)
+    monkeypatch.setattr(evaluar_preguntas, "prompt_del_modelo", caido)
+    with pytest.raises(SystemExit) as exc:
+        evaluar_preguntas._main(["falso"])
+    assert exc.value.code == 2 and "model not found" in capsys.readouterr().err
+
+
 def test_sin_dsn_sale_con_dos(entorno, monkeypatch):
     monkeypatch.delenv("BOE_DEMO_DSN_CHAT")
     with pytest.raises(SystemExit) as exc:
@@ -85,7 +150,7 @@ def test_si_el_modelo_no_responde_al_calentar_sale_con_dos_y_descarga(entorno, m
         def traducir(self, mensajes, *, timeout):
             raise ModeloNoResponde("http://x", "caído")
 
-    monkeypatch.setattr(evaluar_preguntas, "_traductor", lambda url, modelo: Caido())
+    monkeypatch.setattr(evaluar_preguntas, "_traductor", lambda url, modelo, omitir=0: Caido())
     monkeypatch.setattr(evaluar_preguntas, "_descargar",
                         lambda url, modelo: descargados.append(modelo) or ())
     with pytest.raises(SystemExit) as exc:
@@ -145,7 +210,7 @@ def test_una_referencia_ilegible_sale_con_dos_sin_tocar_el_modelo(entorno, monke
     contador = Contador()
     descargas = []
     monkeypatch.setattr(evaluar_preguntas, "RUTA_PREGUNTAS", ruta)
-    monkeypatch.setattr(evaluar_preguntas, "_traductor", lambda url, modelo: contador)
+    monkeypatch.setattr(evaluar_preguntas, "_traductor", lambda url, modelo, omitir=0: contador)
     monkeypatch.setattr(evaluar_preguntas, "_descargar",
                         lambda url, modelo: descargas.append(modelo) or ())
     with pytest.raises(SystemExit) as exc:

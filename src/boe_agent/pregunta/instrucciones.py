@@ -11,6 +11,7 @@ import csv
 import hashlib
 import io
 import json
+import re
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
@@ -128,3 +129,64 @@ def huella(esquema_texto: str, ejemplos) -> str:
         h.update(json.dumps([e.pregunta, e.sql, e.explicacion],
                             ensure_ascii=False).encode())
     return h.hexdigest()[:12]
+
+
+class PromptDistinto(ValueError):
+    """El modelo trae horneado un prompt que no es el que la app enviaría."""
+
+
+def prefijo_horneado(system: str, mensajes_del_modelo, esquema_texto: str, ejemplos) -> int:
+    """Cuántos mensajes del principio de `mensajes(...)` trae ya el modelo.
+
+    - Sin `mensajes_del_modelo`: 0. El `system` por defecto del modelo base
+      da igual, porque el mensaje de sistema que envía la app lo sustituye.
+    - `system` y mensajes iguales al sistema y los pares de ejemplos que la
+      app enviaría: `1 + 2 × ejemplos`.
+    - Cualquier otra cosa: `PromptDistinto`, con la huella esperada. La del
+      modelo no se calcula: no se puede reconstruir de lo que `/api/show` da.
+    """
+    traidos = list(mensajes_del_modelo)
+    if not traidos:
+        return 0
+    esperado = mensajes(esquema_texto, ejemplos, "")[:-1]
+    if [Mensaje("system", system), *traidos] != esperado:
+        raise PromptDistinto(
+            f"el modelo trae otro prompt que el de la app (huella {huella(esquema_texto, ejemplos)}):"
+            " hay que hornearlo de nuevo con `python -m boe_agent.comandos.modelfile`")
+    return len(esperado)
+
+
+def _literal(texto: str) -> str:
+    """Un literal de varias líneas de un Modelfile; tres comillas seguidas lo cerrarían."""
+    if '"""' in texto:
+        raise ValueError("el texto contiene tres comillas seguidas: no cabe en un literal"
+                         " de Modelfile")
+    return f'"""{texto}"""'
+
+
+def modelfile(base: str, esquema_texto: str, ejemplos, *, num_ctx: int, num_predict: int) -> str:
+    """El Modelfile que hornea el prompt congelado en un modelo derivado de
+    `base`: el sistema como `SYSTEM`, cada ejemplo como un `MESSAGE`, y las
+    opciones como `PARAMETER`. Lanza `ValueError` si un texto trae tres comillas
+    dobles seguidas.
+
+    No guarda ninguna caché KV: el prefill se paga una vez por carga (§5.4)."""
+    prefijo = mensajes(esquema_texto, ejemplos, "")[:-1]
+    lineas = [
+        f"# Prompt congelado de la demo, huella {huella(esquema_texto, ejemplos)}; generado por"
+        " boe_agent.comandos.modelfile.",
+        "# Un Modelfile no guarda ninguna caché KV: fija el prompt y las opciones, nada más.",
+        f"FROM {base}",
+        f"PARAMETER num_ctx {num_ctx}",
+        "PARAMETER temperature 0",
+        f"PARAMETER num_predict {num_predict}",
+        f"SYSTEM {_literal(prefijo[0].contenido)}",
+    ]
+    lineas += [f"MESSAGE {m.rol} {_literal(m.contenido)}" for m in prefijo[1:]]
+    return "\n".join(lineas) + "\n"
+
+
+def nombre_horneado(base: str, huella: str) -> str:
+    """`boe-demo-<base en minúsculas, sin :latest ni signos>:<huella>`."""
+    limpio = re.sub(r"[^a-z0-9]", "", base.lower().removesuffix(":latest"))
+    return f"boe-demo-{limpio}:{huella}"

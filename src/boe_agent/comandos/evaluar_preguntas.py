@@ -15,6 +15,9 @@ Invariantes:
 - Al acabar, también si algo falla, se descarga el modelo (`_descargar`):
   `TraductorOllama` pide `keep_alive: -1`, y el siguiente candidato no
   partiría en frío si éste siguiera cargado.
+- Antes de nada con el modelo se lee lo que trae horneado (`/api/show`, DW-19):
+  el mismo prompt que la app, y sólo envía la pregunta; otro, sale con 2.
+  Un `ModeloNoResponde` aquí sale con 2 sin descargar nada: no se cargó.
 - Antes de calentar el modelo se lee entera la referencia de cada pregunta
   del tramo; si alguna no se lee, sale con 2 sin tocar el modelo: un
   conjunto de preguntas roto no debe gastar la corrida del tramo reservado.
@@ -40,15 +43,22 @@ from boe_agent.comandos import web
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.pregunta import ejecucion, esquema, evaluacion, flujo, instrucciones
-from boe_agent.pregunta.traductor import ModeloNoResponde, TraductorOllama
+from boe_agent.pregunta.traductor import ModeloNoResponde, TraductorOllama, prompt_del_modelo
 
 URL_POR_DEFECTO = "http://localhost:11434"
 RUTA_PREGUNTAS = None  # `None`: las empaquetadas; los tests ponen otra
 USO = "uso: python -m boe_agent.comandos.evaluar_preguntas <modelo> [desarrollo|reservado]"
 
 
-def _traductor(url: str, modelo: str):
-    return TraductorOllama(url, modelo, num_ctx=web.NUM_CTX)
+def _traductor(url: str, modelo: str, omitir: int = 0):
+    return TraductorOllama(url, modelo, num_ctx=web.NUM_CTX, omitir=omitir)
+
+
+def _omitir(url: str, modelo: str, esquema_texto: str, ejemplos) -> int:
+    """Cuántos mensajes del principio del prompt trae ya `modelo` horneados
+    (DW-19); lanza `ModeloNoResponde` o `instrucciones.PromptDistinto`."""
+    sistema, horneados = prompt_del_modelo(url, modelo)
+    return instrucciones.prefijo_horneado(sistema, horneados, esquema_texto, ejemplos)
 
 
 def _descargar(url: str, modelo: str, *, cliente: httpx.Client | None = None,
@@ -108,9 +118,17 @@ def _main(argv: list[str] | None = None) -> None:
     ejemplos = instrucciones.cargar_ejemplos()
     _comprobar_las_referencias(tramo, dsn)
     url = os.environ.get("BOE_DEMO_MODELO_URL", URL_POR_DEFECTO)
-    traductor = _traductor(url, modelo)
+    try:
+        omitir = _omitir(url, modelo, esquema_texto, ejemplos)
+    except instrucciones.PromptDistinto as exc:
+        print(f"{modelo}: {exc}", file=sys.stderr)
+        raise SystemExit(2) from exc
+    except ModeloNoResponde as exc:
+        print(f"{exc} ({exc.detalle})", file=sys.stderr)
+        raise SystemExit(2) from exc
+    traductor = _traductor(url, modelo, omitir)
     print(f"huella del prompt: {instrucciones.huella(esquema_texto, ejemplos)}")
-    print(f"modelo: {modelo} · tramo: {tramo}")
+    print(f"modelo: {modelo} · tramo: {tramo}" + (" · prompt en el modelo" if omitir else ""))
 
     codigo = 0
     try:

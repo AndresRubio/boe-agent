@@ -10,6 +10,13 @@ otra clase con el mismo `traducir`; no se construye ahora.
 Por qué `num_ctx` explícito: con el contexto por defecto de Ollama (~4k) el
 prompt de la demo (~5-7k fichas) se truncaría en silencio por el principio,
 que es el esquema. `keep_alive = -1` deja el modelo cargado entre preguntas.
+
+`num_predict` (A17): sin tope, qwen2.5-coder:3b generó 28.212 fichas para una
+pregunta; la respuesta legítima más larga medida es de 175.
+
+`omitir` (DW-19): si el prompt congelado está horneado en el modelo con un
+Modelfile, el flujo sigue construyendo la lista entera y sólo se quita de lo
+que va por el cable el prefijo que el modelo ya trae.
 """
 
 import json
@@ -17,6 +24,8 @@ from dataclasses import dataclass
 from typing import Protocol
 
 import httpx
+
+NUM_PREDICT = 512
 
 FORMATO = {
     "type": "object",
@@ -73,22 +82,24 @@ class TraductorOllama:
     """`POST {url}/api/chat` sin streaming, con salida estructurada (`FORMATO`)."""
 
     def __init__(self, url: str, modelo: str, *, num_ctx: int = 8192,
-                 cliente: httpx.Client | None = None):
+                 cliente: httpx.Client | None = None, omitir: int = 0):
         self.url = url.rstrip("/")
         self.nombre = modelo
         self.num_ctx = num_ctx
+        self.omitir = omitir
         self._cliente = cliente if cliente is not None else httpx.Client()
 
     def traducir(self, mensajes: list[Mensaje], *, timeout: float) -> Traduccion:
         cuerpo = {
             "model": self.nombre,
-            "messages": [{"role": m.rol, "content": m.contenido} for m in mensajes],
+            "messages": [{"role": m.rol, "content": m.contenido} for m in mensajes[self.omitir:]],
             "stream": False,
             "format": FORMATO,
             "keep_alive": -1,
             # Piensan por defecto (2026-10-05, nimble:9b: más de 120 s sin esto, 4,7 s con ello).
             "think": False,
-            "options": {"temperature": 0, "num_ctx": self.num_ctx},
+            "options": {"temperature": 0, "num_ctx": self.num_ctx,
+                        "num_predict": NUM_PREDICT},
         }
         try:
             respuesta = self._cliente.post(f"{self.url}/api/chat", json=cuerpo,
@@ -121,3 +132,40 @@ class TraductorOllama:
         sql = objeto["sql"]
         return Traduccion(sql if sql and sql.strip() else None, objeto["explicacion"],
                           crudo, tokens)
+
+
+def prompt_del_modelo(url: str, modelo: str, *, cliente: httpx.Client | None = None,
+                      timeout: float = 30.0) -> tuple[str, tuple[Mensaje, ...]]:
+    """El `system` y los `messages` que trae `modelo` (`POST {url}/api/show`),
+    como `(system, mensajes)`; `("", ())` si no trae nada. Lanza
+    `ModeloNoResponde` ante un error HTTP, un código distinto de 200 o un
+    cuerpo mal formado.
+
+    Forma, comprobada en Ollama 0.35.1: `system` es una cadena (falta en
+    algunos modelos) y `messages` una lista de `{"role", "content"}` (falta si
+    no hay nada horneado)."""
+    base = url.rstrip("/")
+    propio = cliente is None
+    cliente = httpx.Client() if propio else cliente
+    try:
+        try:
+            respuesta = cliente.post(f"{base}/api/show", json={"model": modelo},
+                                     timeout=timeout)
+        except httpx.HTTPError as exc:
+            raise ModeloNoResponde(base, f"{type(exc).__name__}: {exc}") from exc
+    finally:
+        if propio:
+            cliente.close()
+    if respuesta.status_code != 200:
+        raise ModeloNoResponde(base, f"HTTP {respuesta.status_code}: {respuesta.text[:300]}")
+    try:
+        datos = respuesta.json()
+    except ValueError as exc:
+        raise ModeloNoResponde(base, f"respuesta no JSON: {respuesta.text[:300]}") from exc
+    sistema = datos.get("system") or "" if isinstance(datos, dict) else None
+    crudos = datos.get("messages") or [] if isinstance(datos, dict) else None
+    if (not isinstance(sistema, str) or not isinstance(crudos, list)
+            or not all(isinstance(m, dict) and isinstance(m.get("role"), str)
+                       and isinstance(m.get("content"), str) for m in crudos)):
+        raise ModeloNoResponde(base, f"/api/show mal formado: {respuesta.text[:300]}")
+    return sistema, tuple(Mensaje(m["role"], m["content"]) for m in crudos)

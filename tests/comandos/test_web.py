@@ -5,7 +5,10 @@ import pytest
 
 from boe_agent.comandos import web
 from boe_agent.db.migraciones import EsquemaIncompleto
-from boe_agent.pregunta.traductor import ModeloNoResponde, SalidaNoValida, Traduccion
+from boe_agent.pregunta import instrucciones
+from boe_agent.pregunta.traductor import (
+    Mensaje, ModeloNoResponde, SalidaNoValida, Traduccion,
+)
 
 
 class Falso:
@@ -72,15 +75,16 @@ def entorno(monkeypatch):
     conexion = _Conexion()
     monkeypatch.setattr(web, "conectar", lambda dsn: conexion)
     monkeypatch.setattr(web.esquema, "texto_del_esquema", lambda conn: "E")
+    monkeypatch.setattr(web, "prompt_del_modelo", lambda url, modelo: ("", ()))  # nada horneado
     return conexion
 
 
 def _con_modelo(monkeypatch, salida):
     creados = []
 
-    def fabrica(url, modelo, *, num_ctx):
+    def fabrica(url, modelo, *, num_ctx, omitir=0):
         falso = Falso(salida)
-        falso.nombre, falso.url, falso.num_ctx = modelo, url, num_ctx
+        falso.nombre, falso.url, falso.num_ctx, falso.omitir = modelo, url, num_ctx, omitir
         creados.append(falso)
         return falso
 
@@ -99,7 +103,59 @@ def test_main_calienta_y_sirve_en_el_puerto_8000(entorno, monkeypatch, capsys):
     assert creados[0].url == "http://localhost:11434" and creados[0].num_ctx == 8192
     salida = capsys.readouterr().out
     assert "falso:1b listo" in salida and "6000 de 8192" in salida and "huella" in salida
+    assert "prompt en el modelo" not in salida and creados[0].omitir == 0
     assert entorno.cerrada
+
+
+def _horneado(monkeypatch, *, cambiar=None):
+    """Hace que `/api/show` devuelva el prompt de la app para el esquema "E" (o, con `cambiar`,
+    el sistema cambiado); devuelve cuántos ejemplos hay."""
+    ejemplos = instrucciones.cargar_ejemplos()
+    prefijo = instrucciones.mensajes("E", ejemplos, "")[:-1]
+    sistema = prefijo[0].contenido + (cambiar or "")
+    monkeypatch.setattr(web, "prompt_del_modelo",
+                        lambda url, modelo: (sistema, tuple(prefijo[1:])))
+    return len(ejemplos)
+
+
+def test_main_con_el_prompt_horneado_omite_el_prefijo_y_lo_dice(entorno, monkeypatch, capsys):
+    k = _horneado(monkeypatch)
+    creados = _con_modelo(monkeypatch, Traduccion("SELECT 1", "x", "{}", 400))
+    import uvicorn
+
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: None)
+    web._main([])
+    assert creados[0].omitir == 1 + 2 * k
+    salida = capsys.readouterr().out
+    assert "prompt en el modelo" in salida
+    assert f"huella {instrucciones.huella('E', instrucciones.cargar_ejemplos())}" in salida
+
+
+def test_main_con_otro_prompt_horneado_sale_con_dos_nombrando_la_huella(entorno, monkeypatch,
+                                                                        capsys):
+    _horneado(monkeypatch, cambiar=" y algo más")
+    _con_modelo(monkeypatch, Traduccion("SELECT 1", "x", "{}", 400))
+    import uvicorn
+
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: pytest.fail("no debía servir"))
+    with pytest.raises(SystemExit) as exc:
+        web._main([])
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert instrucciones.huella("E", instrucciones.cargar_ejemplos()) in err
+    assert "falso:1b" in err and "otro prompt" in err
+
+
+def test_main_sale_con_dos_si_api_show_no_responde(entorno, monkeypatch, capsys):
+    def caido(url, modelo):
+        raise ModeloNoResponde(url, "HTTP 404: model not found")
+
+    monkeypatch.setattr(web, "prompt_del_modelo", caido)
+    creados = _con_modelo(monkeypatch, Traduccion("SELECT 1", "x", "{}", 400))
+    with pytest.raises(SystemExit) as exc:
+        web._main([])
+    assert exc.value.code == 2 and not creados
+    assert "model not found" in capsys.readouterr().err
 
 
 def test_main_no_sirve_si_el_prompt_no_cabe(entorno, monkeypatch, capsys):

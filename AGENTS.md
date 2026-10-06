@@ -48,10 +48,11 @@ uv run python -m boe_agent.comandos.evaluar_ruta   # P5: the award-route regex s
 uv run python -m boe_agent.comandos.rutas          # P5b: classify every convocatoria's title into ruta_convocatoria (writes; no request)
 BOE_DEMO_DSN_PAGINAS=… BOE_DEMO_DSN_CHAT=… BOE_DEMO_MODELO=… uv run python -m boe_agent.comandos.web  # the demo on 127.0.0.1:8000, read-only (despliegue/LEEME.md)
 BOE_DEMO_DSN_CHAT=… uv run python -m boe_agent.comandos.evaluar_preguntas gemma4:latest desarrollo  # score a model on the demo questions, read-only
+BOE_DEMO_DSN_CHAT=… uv run python -m boe_agent.comandos.modelfile gemma4:latest > Modelfile && ollama create boe-demo-gemma4:<huella> -f Modelfile  # bake the prompt into a model (DW-19)
 ```
 
 Every command applies pending migrations first, **except `--completitud`,
-`conciliacion`, `cobertura`, `retrasos`, `buscar`, `metricas`, `cola estado`, `ficha`, `evaluar_ruta`, `web` and `evaluar_preguntas`** — read-only means *the database*;
+`conciliacion`, `cobertura`, `retrasos`, `buscar`, `metricas`, `cola estado`, `ficha`, `evaluar_ruta`, `web`, `evaluar_preguntas` and `modelfile`** — read-only means *the database*;
 `conciliacion` still costs BDNS ~15 requests. No linter or formatter.
 
 ## Architecture
@@ -91,7 +92,7 @@ in is the first thing that says what it may import:
   a module BELOW `comandos/` importing it; a command importing a sibling
   command's pure helper is allowed and named at each import site.)*
 
-**Twenty-one entry points**, checkable: `grep -rn 'if __name__ == "__main__"' src/` must
+**Twenty-two entry points**, checkable: `grep -rn 'if __name__ == "__main__"' src/` must
 return exactly `comandos.taxonomias` (1), `comandos.ingesta_de_un_dia` (2),
 `comandos.barrido` (3), `comandos.proyeccion` (4), `comandos.entidades` (5),
 `comandos.conciliacion` (6), `comandos.recogida_boe` (7),
@@ -99,7 +100,7 @@ return exactly `comandos.taxonomias` (1), `comandos.ingesta_de_un_dia` (2),
 `comandos.convocantes` (10), `comandos.organos` (11),
 `comandos.cobertura` (12), `comandos.retrasos` (13),
 `comandos.buscar` (14), `comandos.metricas` (15),
-`comandos.cola` (16), `comandos.ficha` (17), `comandos.evaluar_ruta` (18), `comandos.rutas` (19), `comandos.web` (20), `comandos.evaluar_preguntas` (21). Full reasoning and the migration contract:
+`comandos.cola` (16), `comandos.ficha` (17), `comandos.evaluar_ruta` (18), `comandos.rutas` (19), `comandos.web` (20), `comandos.evaluar_preguntas` (21), `comandos.modelfile` (22). Full reasoning and the migration contract:
 [`arquitectura.md`](docs/superpowers/specs/arquitectura.md).
 
 ## The thing that shapes everything

@@ -12,8 +12,12 @@ Invariantes:
   y calienta el modelo con el prompt fijo. Si el prompt no cabe en
   `NUM_CTX` con `MARGEN` de holgura, sale con 2 sin servir nada: Ollama lo
   truncaría en silencio por el principio, que es el esquema.
+- Antes de calentar lee lo que el modelo trae horneado (`/api/show`, DW-19):
+  si trae el mismo prompt que la app enviaría, el traductor envía sólo la
+  pregunta (`omitir`); si trae otro, sale con 2 sin servir: un modelo
+  desfasado se vuelve a hornear, no se sirve.
 - Sale con 2, nombrándolo, si falta una variable, la copia no responde o no
-  tiene el esquema, o el modelo no responde.
+  tiene el esquema, el modelo no responde o trae otro prompt.
 
 Límite conocido: si el modelo ya estaba cargado con este mismo prompt, la
 caché de prefijos de Ollama puede contar sólo lo que cambió, y el control
@@ -35,7 +39,9 @@ import psycopg
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.pregunta import esquema, instrucciones
-from boe_agent.pregunta.traductor import ModeloNoResponde, SalidaNoValida, TraductorOllama
+from boe_agent.pregunta.traductor import (
+    ModeloNoResponde, SalidaNoValida, TraductorOllama, prompt_del_modelo,
+)
 
 NUM_CTX = 8192
 MARGEN = 1024
@@ -63,6 +69,13 @@ def calentar(traductor, esquema_texto: str, ejemplos, *, num_ctx: int = NUM_CTX,
         raise ValueError(f"el prompt fijo ocupa {fichas} fichas y el contexto es de {num_ctx}:"
                          f" no cabe con {MARGEN} de margen")
     return fichas
+
+
+def omitir_del_modelo(url: str, modelo: str, esquema_texto: str, ejemplos) -> int:
+    """Cuántos mensajes del principio del prompt trae ya `modelo`; lanza
+    `ModeloNoResponde` o `instrucciones.PromptDistinto`."""
+    sistema, horneados = prompt_del_modelo(url, modelo)
+    return instrucciones.prefijo_horneado(sistema, horneados, esquema_texto, ejemplos)
 
 
 def _salir(mensaje: str) -> None:
@@ -94,14 +107,22 @@ def _main(argv: list[str] | None = None) -> None:
     finally:
         conn.close()
     ejemplos = instrucciones.cargar_ejemplos()
-    traductor = TraductorOllama(url, os.environ["BOE_DEMO_MODELO"], num_ctx=NUM_CTX)
+    modelo = os.environ["BOE_DEMO_MODELO"]
+    try:
+        omitir = omitir_del_modelo(url, modelo, esquema_texto, ejemplos)
+    except instrucciones.PromptDistinto as exc:
+        _salir(f"{modelo}: {exc}")
+    except ModeloNoResponde as exc:
+        _salir(f"{exc} ({exc.detalle})")
+    traductor = TraductorOllama(url, modelo, num_ctx=NUM_CTX, omitir=omitir)
     try:
         fichas = calentar(traductor, esquema_texto, ejemplos)
     except (ModeloNoResponde, ValueError) as exc:
         detalle = f" ({exc.detalle})" if isinstance(exc, ModeloNoResponde) else ""
         _salir(f"{exc}{detalle}")
     print(f"modelo {traductor.nombre} listo: el prompt fijo ocupa {fichas} de {NUM_CTX} fichas;"
-          f" huella {instrucciones.huella(esquema_texto, ejemplos)}", flush=True)
+          f" huella {instrucciones.huella(esquema_texto, ejemplos)}"
+          + (" · prompt en el modelo" if omitir else ""), flush=True)
 
     import uvicorn
 
