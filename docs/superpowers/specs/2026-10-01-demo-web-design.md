@@ -12,6 +12,10 @@ wrong. `gemma4:latest` is 9.61 GB on disk (`/api/tags`) but **3.2 GB resident, 1
 `num_ctx = 8192` (`ollama ps`; `/api/ps` `size` = `size_vram` = 3,237,478,399). The model is
 8.0B, Q4_K_M. §8's sizing line, which says gemma4 does not fit on a free instance, is left as
 written for the AWS session (DW-12); the resident size measured on the Mac is 3.2 GB.)*
+*(2026-10-06: **the 3.2 GB is wrong as a footprint.** `/api/ps` reports 3.24 GB, all of it VRAM, when gemma4 runs on the GPU (the M1 Pro's
+integrated 14-core one, through Metal), and **9.58 GB when it runs on the CPU**. Its real footprint is about 9.6 GB: the GPU figure
+leaves out what stays in CPU memory. "100% GPU" is right as the processor; "3.2 GB resident" is not. §8's sizing line, "gemma4 does not
+fit", therefore stands. Measured in `2026-10-06-demo-latencia.md`.)*
 
 *(2026-10-05, Task 14, §7: the base image is `ghcr.io/astral-sh/uv:0.11-python3.12-trixie-slim`.
 The plan's tag, `bookworm-slim`, was only in the plan, never in this text, and does not exist:
@@ -30,7 +34,7 @@ read counting as a model miss); it is open for the owner in `PROGRESS.md` §44.)
 scored, by the owner's decision of 2026-10-05: gemma4 first, the two qwen models pulled only if
 it falls short. They were not pulled; `nimble:9b-q4_K_M` is not a candidate (its capability is
 "decision" and it answered "G" to a one-line prompt). §12 item 2 stays open; the scores are in
-`PROGRESS.md` §44.)*
+`PROGRESS.md` §44. *2026-10-06: both qwen models were pulled and scored at the owner's request; see §6.*)*
 
 A read-only web app over the data already loaded: search, one recipient's dossier, the
 metrics with their coverage, coverage itself, and a chat where a visitor asks in natural
@@ -551,12 +555,27 @@ are only a matter of format.**
   already-pulled `gemma4:latest` and `nimble:9b-q4_K_M`. For each, `ollama ps` at
   `num_ctx = 8192` gives the **resident size** and the `PROCESSOR` column (gemma4 at 9.6 GB is
   near macOS's GPU working-set limit on 16 GB; a CPU/GPU split must be seen, not assumed).
-  *(2026-10-05: measured, `gemma4:latest` is 3.2 GB resident and 100% GPU; see the note at the top.)*
+  *(2026-10-05: measured, `gemma4:latest` is 3.2 GB resident and 100% GPU; see the note at the top.
+  2026-10-06: the 3.2 GB is VRAM only; the footprint is about 9.6 GB, and 9.58 GB on the CPU.)*
 - These are **Mac measurements for the local demo**. A cloud instance runs on CPU (DW-13: at
   most 8 GiB free); measuring CPU latency is the first step of the AWS design (§8), and the
   model it picks may differ.
 - **The questions and their reference answers are Claude's draft; the owner reviews them**
   before any model is scored, as the owner reviewed P4's guide.
+
+**Three models measured (2026-10-06).** The owner asked for the qwen comparison. On the frozen prompt `3ef39f777eb8` (tuned on
+gemma4; 4,558 tokens for qwen, 4,524 for gemma4), on the M1 Pro:
+
+| model | dev 1st/retry | held-out 1st/retry | median/max s | load and warm-up s |
+|---|---|---|---|---|
+| gemma4 | 13/20 / 14/20 | 5/10 / 5/10 | 4.0/12.9 · 5.8/13.0 | 20.7–23.5 |
+| qwen2.5-coder:7b | 9/20 / 11/20 | 3/10 / 4/10 | 4.9/13.4 · 5.0/24.2 | 26.6–28.2 |
+| qwen2.5-coder:3b | 6/20 / 6/20 | 4/10 / 4/10 | 2.8/120.0 · 3.2/6.4 | 12.6–12.8 |
+
+(Median/max are dev · held-out. The 3b's 120.0 s is one runaway, p11, which ran to the 120 s budget before A17's cap.) The numbers
+favour gemma4 locally; the pick stays the owner's (§12). Latency on the CPU, the prefill cache, slot restore, the effect of dropping
+`explicacion` and the memory per model are in [`2026-10-06-demo-latencia.md`](2026-10-06-demo-latencia.md); §5.4 holds the decisions
+(DW-19, A17) and is not repeated.
 
 **Done when:** each candidate has a printed score per slice, resident size, processor split
 and latencies on the Mac, recorded in `PROGRESS.md`; the owner has picked one for the local
@@ -593,13 +612,16 @@ from it:
   console. Under "RAM ≥ resident model + ~2 GB", only `m7i-flex.large` holds a coding model:
   a 3B fits, a 7B is borderline, `gemma4` and `nimble:9b` do not. *(2026-10-05: the resident
   size of `gemma4:latest` measured on the Mac is 3.2 GB at `num_ctx` 8192, Task 15; the sizing
-  is the AWS session's to redo.)* No GPU type is free, and a
+  is the AWS session's to redo. 2026-10-06: the 3.2 GB is VRAM only; the real footprint is about 9.6 GB, so the line above stands.)* No GPU type is free, and a
   new account has a zero vCPU quota for G instances.
 - **CPU latency is unmeasured and probably the deciding number**: estimated ~10–20 prompt
   tokens/s for 7B on two vCPUs, so a cold 5–7k-token prompt could take minutes, above the
   120 s budget. Its first step is to measure each candidate CPU-only (Docker's Ollama on the
   Mac, or `num_gpu: 0`), cold and warm. If a warm 7B exceeds ~60 s, the cheaper path is
-  DW-7's switch to Bedrock or the Anthropic API, not a GPU instance.
+  DW-7's switch to Bedrock or the Anthropic API, not a GPU instance. *(2026-10-06: measured on the M1 Pro, CPU-only, at 2 threads:
+  cold first answer 213.2 s for the 7b, 143.1 s for gemma4 and 103.0 s for the 3b, against the 120 s budget; warm 11.5–15.1 s, 9.5–9.7 s and
+  5.3–6.6 s. The warm 7B is nowhere near 60 s; the cold prefill is the problem, and slot restore (qwen only) or the warm-up before the first
+  visitor answers it. The cloud figures are estimates; see `2026-10-06-demo-latencia.md`.)*
 - **Networking**: the default VPC with an auto-assigned public IPv4 (billed hourly) and a
   security group with no inbound rules gives SSM, S3 and the pulls their outbound route; VPC
   interface endpoints cost more. T3/T4g default to *unlimited* credits; set *standard*.
@@ -673,11 +695,21 @@ The suite's conventions hold (`tests/` mirrors `src/`; `db` tests on testcontain
    any scoring.~~ Approved, 2026-10-05.
 2. Adjudicate format-only misses and pick the model from the measured scores (§6). *(2026-10-05: open. No
    miss of the one model scored is format-only; only `gemma4:latest` has been scored, the pick is
-   the owner's.)*
-3. Later, in its own session: the AWS design (§8).
+   the owner's. 2026-10-06: all three are scored (§6); the numbers favour gemma4 locally; the pick is still the owner's.)*
+3. Later, in its own session: the AWS design (§8). *(2026-10-06, two choices for it: the **explanation**, below; and the **runtime**,
+   below.)*
 4. Whether render-time masking (DW-16) is enough, given its second limit in §4.2, or the
    chat role should read natural-person NIFs already masked in the database.
 5. Memory exhaustion through ordinary aggregates (final review, 2026-10-05; the known limit in
    §3): grants cannot close it, and about five `string_agg(repeat(...))` in one `SELECT` would
    pass the copy's `mem_limit: 2g` inside the 10 s timeout. Low likelihood locally (the owner
    types the questions, at temperature 0); AWS needs a decision (§8, DW-12).
+6. **The explanation (2026-10-06).** Keep `explicacion` in the model's output, or drop it. Dropping it measured −26% to −45% of warm
+   latency (gemma4 on the GPU, 3.02 s to 2.24 s) and no loss on the development slice (gemma4 12/20 and 15/20 against 13/20 and 14/20; qwen 3b
+   8/20 and 8/20 against 6/20 and 6/20). It changes the prompt and the huella, voids the held-out comparison, and a `sql: null` answer would
+   need a fixed sentence in place of the model's. Not adopted; the owner's (`2026-10-06-demo-latencia.md`, E5 and E12).
+7. **The runtime for AWS (2026-10-06).** Ollama keeps a prefill only while the model stays loaded and offers no slot persistence;
+   llama.cpp's `llama-server` does, for qwen (19 ms restore, first answer about 1 s instead of 29 s on a CPU) and not for Ollama's gemma4
+   file. The choice, for the AWS session (DW-12, DW-7): a self-hosted `llama-server` with slot restore for a qwen model, behind a second
+   `Traductor`; or Bedrock behind the same second `Traductor`; or Ollama with a warm-up before the first visitor, whose cold first answer
+   on 2 vCPU is at or over the 120 s budget for every model measured. Whether to wait for Ollama's open PR 17953 is part of it.
