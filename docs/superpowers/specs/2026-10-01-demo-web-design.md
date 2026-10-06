@@ -495,8 +495,9 @@ and `comandos.evaluar_preguntas` read the model's `system` and `messages` (`/api
 - no baked `messages`: the app sends the whole prompt, as before;
 - `system` and `messages` equal to the prompt the app would send (same huella): the app sends
   only the question and what follows it (the retry);
-- baked, but different: the app refuses to start (exit 2) and names both huellas — a stale
-  model must be re-baked, never served.
+- baked, but different: the app refuses to start (exit 2) and names the huella it expected (a
+  baked model's own huella cannot be recomputed from `/api/show`) — a stale model must be
+  re-baked, never served.
 Measured (Task 15 follow-up, 2026-10-06): through the baked model, all 20 development questions
 give byte-identical outputs for gemma4 and qwen2.5-coder:3b. What *does* keep a prefill across
 restarts is llama.cpp's slot save/restore (`--slot-save-path`), which Ollama does not expose:
