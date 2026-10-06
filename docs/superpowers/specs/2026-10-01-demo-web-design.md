@@ -70,6 +70,7 @@ sections below, and the owner decided DW-11 to DW-18.)*
 | DW-16 | In **chat answers** (rows and explanation), a natural person's NIF is **masked** the way BDNS masks it (`****` + its 5th–8th characters + `*`), so the model cannot list or total money by a person's NIF on screen (names are not masked, §4.2); the pages keep DW-11 (text, no link) | owner, 2026-10-05 |
 | DW-17 | A **buying body's NIF** (`organo.nif_organo`) is shown as text, never a link, on the pages and in the chat: its dossier would show what it *won*, and 179 of 185 have nothing there | owner, 2026-10-05 |
 | DW-18 | A **grant beneficiary with no NIF** (an `idp:N` key: BDNS withheld the NIF, which it does for natural persons; 85 on 5433, all `sin_clasificar`) gets **no dossier**, like a natural person's NIF (DW-11) | owner, 2026-10-05 |
+| DW-19 | The frozen prompt can be **baked into an Ollama model** with a Modelfile (`SYSTEM`, the few-shot as `MESSAGE` lines, `PARAMETER num_ctx/temperature/num_predict`); the app then sends only the question. A Modelfile stores no KV cache: the prefill is still paid once per model load (§5.4) | owner, 2026-10-06 |
 | — | The 30 evaluation questions (`datos/preguntas_demo.csv`, 2026-10-05) are approved | owner, 2026-10-05 |
 
 Everything else in this document is reversible by an edit. Nothing here writes a migration.
@@ -470,9 +471,39 @@ class Traductor(Protocol):
 question and the answer) exceeds `num_ctx`** — Ollama truncates an
 over-long prompt silently, from the start, which is the schema. A Bedrock or Anthropic
 implementation is a second class and a value of an environment variable; nothing else
-changes. **Neither is built now** (DW-7). *Known limit of the context check:* if the model is
-already loaded with the same prompt, Ollama's prefix cache may count only the part that
-changed; the first start after loading the model is the one that measures.
+changes. **Neither is built now** (DW-7). *(2026-10-06: the "known limit" this paragraph
+stated — that Ollama's prefix cache may make `prompt_eval_count` count only what changed — does
+not hold on Ollama 0.35.1: the count stays whole and only `prompt_eval_duration` drops, so the
+context check measures on every start.)*
+
+**Output cap (A17, 2026-10-06).** Every request also sends `options.num_predict = 512`. Without
+it, qwen2.5-coder:3b once generated 28,212 tokens for one question (10 min 45 s), stopped only
+by the client's 120 s budget. The longest legitimate answer measured is 175 tokens (gemma4, with
+the explanation), so 512 clips none.
+
+**The prefill and the baked model (DW-19, 2026-10-06).** Measured on the M1 Pro: the fixed
+prefix (about 4,500 tokens) costs 15 s on the GPU and 45 s on the CPU the first time after a
+model load, then about 0.2 s, because Ollama reuses the KV cache of the shared prefix while the
+model stays loaded; the warm-up at startup pays it, and `keep_alive = -1` keeps it. Once warm,
+an answer's latency is its generation (about 31 tokens/s on the GPU, 20 on the CPU, for gemma4).
+A Modelfile does **not** keep the prefill across a reload: it bakes the prompt and the options
+into a model (`boe-demo-<base>:<huella>`), which buys three things: the client sends only the
+question (so a request cannot carry a different prompt), the options cannot drift into a
+reload, and the prompt is versioned by name. `python -m boe_agent.comandos.modelfile <base>`
+prints the Modelfile from the live schema; `ollama create` builds it. At startup, `comandos.web`
+and `comandos.evaluar_preguntas` read the model's `system` and `messages` (`/api/show`):
+- no baked `messages`: the app sends the whole prompt, as before;
+- `system` and `messages` equal to the prompt the app would send (same huella): the app sends
+  only the question and what follows it (the retry);
+- baked, but different: the app refuses to start (exit 2) and names both huellas — a stale
+  model must be re-baked, never served.
+Measured (Task 15 follow-up, 2026-10-06): through the baked model, all 20 development questions
+give byte-identical outputs for gemma4 and qwen2.5-coder:3b. What *does* keep a prefill across
+restarts is llama.cpp's slot save/restore (`--slot-save-path`), which Ollama does not expose:
+measured with the `llama-server` bundled in Ollama.app, qwen2.5-coder:3b on the CPU, a 168 MB
+slot file restores in 19 ms and the first answer after a restart takes about 1 s instead of
+29 s; Ollama's gemma4 file loads only as multimodal, for which llama-server disables cache reuse,
+so it does not work there. Adopting llama-server is for the AWS design (§8, DW-12).
 
 **Done when:** with a fake `Traductor`, tests cover a correct answer, `sql: null`, a refused
 statement, a Postgres error followed by a good retry, invalid JSON followed by a good retry,
