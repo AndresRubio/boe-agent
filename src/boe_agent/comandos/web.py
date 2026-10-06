@@ -19,10 +19,9 @@ Invariantes:
 - Sale con 2, nombrándolo, si falta una variable, la copia no responde o no
   tiene el esquema, el modelo no responde o trae otro prompt.
 
-Límite conocido: si el modelo ya estaba cargado con este mismo prompt, la
-caché de prefijos de Ollama puede contar sólo lo que cambió, y el control
-del contexto pasaría con un número menor que el real; la primera arrancada
-tras cargar el modelo es la que mide.
+La caché de prefijos de Ollama no engaña al control del contexto: en 0.35.1
+`prompt_eval_count` cuenta el prompt entero aunque lo reutilice; sólo baja
+`prompt_eval_duration` (medido el 2026-10-06, diseño §5.4).
 
 El traductor es siempre `TraductorOllama`: DW-7 deja Bedrock y la API de
 Anthropic para una clase y una variable futuras, que hoy no existen.
