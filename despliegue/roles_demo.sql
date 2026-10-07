@@ -147,7 +147,9 @@ $$;
 -- un NIF escrito dentro de un nombre al adivinarlo entero (10.000 candidatos con los
 -- cuatro dígitos que deja ver la máscara): un oráculo. El texto tapado no tiene los dígitos
 -- ocultos, así que lo que casa con él no depende de ellos; el crudo va delante para que el
--- índice GIN siga filtrando. Sólo se tapa el documento, nunca la pregunta. La copia es la
+-- índice GIN siga filtrando. Si la máscara no cambia el texto, el tapado es el crudo y ya
+-- casó: la comparación se salta el segundo to_tsvector, que costaba 1,6 s en
+-- buscar_convocatorias('ayudas') sobre la copia (0,2 s con el atajo; medido el 2026-10-07). Sólo se tapa el documento, nunca la pregunta. La copia es la
 -- de las migraciones, carácter por carácter salvo la conjunción y los nombres
 -- calificados: si una migración nueva cambia una búsqueda, test_enmascarar_en_la_base
 -- compara cada envoltorio con su función de public sobre datos sin personas y avisa.
@@ -168,9 +170,10 @@ AS $$
         WHERE c.valid_to IS NULL
           AND to_tsvector('spanish', public.normalizar_busqueda(c.adjudicatario_raw))
               @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
-          AND to_tsvector('spanish', public.normalizar_busqueda(
-                  demo_chat.enmascarar(c.adjudicatario_raw)))
-              @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
+          AND (demo_chat.enmascarar(c.adjudicatario_raw) = c.adjudicatario_raw
+               OR to_tsvector('spanish', public.normalizar_busqueda(
+                      demo_chat.enmascarar(c.adjudicatario_raw)))
+                  @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto)))
     ),
     por_grafia AS (
         SELECT upper(nif_adjudicatario) AS nif_mayusculas, adjudicatario_raw, count(*) AS veces
@@ -222,9 +225,13 @@ AS $$
         WHERE to_tsvector('spanish', public.normalizar_busqueda(
                 g.nivel1_raw || ' ' || coalesce(g.nivel2_raw, '') || ' ' || coalesce(g.nivel3_raw, '')))
               @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
-          AND to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(
-                g.nivel1_raw || ' ' || coalesce(g.nivel2_raw, '') || ' ' || coalesce(g.nivel3_raw, ''))))
-              @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
+          AND (demo_chat.enmascarar(g.nivel1_raw || ' ' || coalesce(g.nivel2_raw, '') || ' '
+                                    || coalesce(g.nivel3_raw, ''))
+                 = g.nivel1_raw || ' ' || coalesce(g.nivel2_raw, '') || ' ' || coalesce(g.nivel3_raw, '')
+               OR to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(
+                      g.nivel1_raw || ' ' || coalesce(g.nivel2_raw, '') || ' '
+                      || coalesce(g.nivel3_raw, ''))))
+                  @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto)))
         GROUP BY c.id, c.nivel1, c.nivel2, c.nivel3
     ) AS t
     ORDER BY t.grafias_coincidentes DESC, t.id, t.nivel1, t.nivel2, t.nivel3
@@ -242,9 +249,11 @@ AS $$
           AND to_tsvector('spanish', public.normalizar_busqueda(
                 c.convocatoria || ' ' || coalesce(c.descripcion_cooficial, '')))
               @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
-          AND to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(
-                c.convocatoria || ' ' || coalesce(c.descripcion_cooficial, ''))))
-              @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
+          AND (demo_chat.enmascarar(c.convocatoria || ' ' || coalesce(c.descripcion_cooficial, ''))
+                 = c.convocatoria || ' ' || coalesce(c.descripcion_cooficial, '')
+               OR to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(
+                      c.convocatoria || ' ' || coalesce(c.descripcion_cooficial, ''))))
+                  @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto)))
         GROUP BY c.id_convocatoria, c.convocatoria
     ) AS t
     ORDER BY t.concesiones DESC, t.id_convocatoria, t.convocatoria
@@ -260,8 +269,9 @@ AS $$
         FROM public.entidad_nombre n
         WHERE to_tsvector('spanish', public.normalizar_busqueda(n.nombre_raw))
               @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
-          AND to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(n.nombre_raw)))
-              @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
+          AND (demo_chat.enmascarar(n.nombre_raw) = n.nombre_raw
+               OR to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(n.nombre_raw)))
+                  @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto)))
         GROUP BY n.entidad_clave
     ),
     por_nombre AS (
@@ -269,9 +279,10 @@ AS $$
         FROM public.entidad p
         WHERE to_tsvector('spanish', public.normalizar_busqueda(p.nombre_preferido))
               @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
-          AND to_tsvector('spanish', public.normalizar_busqueda(
-                  demo_chat.enmascarar(p.nombre_preferido)))
-              @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
+          AND (demo_chat.enmascarar(p.nombre_preferido) = p.nombre_preferido
+               OR to_tsvector('spanish', public.normalizar_busqueda(
+                      demo_chat.enmascarar(p.nombre_preferido)))
+                  @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto)))
     )
     SELECT t.* FROM (
         SELECT demo_chat.enmascarar(e.clave) AS clave, demo_chat.enmascarar(e.nif) AS nif,
@@ -297,8 +308,9 @@ AS $$
         FROM public.organo_grafia g
         WHERE to_tsvector('spanish', public.normalizar_busqueda(g.organo_raw))
               @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
-          AND to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(g.organo_raw)))
-              @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
+          AND (demo_chat.enmascarar(g.organo_raw) = g.organo_raw
+               OR to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(g.organo_raw)))
+                  @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto)))
         GROUP BY g.nif_organo
     ) AS t
     ORDER BY t.grafias_coincidentes DESC, t.nif_organo
