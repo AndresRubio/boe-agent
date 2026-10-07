@@ -141,21 +141,69 @@ $$;
 -- columna de texto tapada. Escritos a mano: son siete y su forma no cambia; un test
 -- compara pg_get_function_arguments y pg_get_function_result con los de public.
 --
--- El ORDER BY repite el de la función de public, pero sobre lo tapado (las columnas de t,
--- nunca las de b) y con todas las columnas detrás para desempatar: el orden de la de
--- public sale de la clave cruda, y dejarlo diría en qué orden van los dígitos que la
--- máscara oculta.
+-- Los cinco buscar_* no llaman a la función de public: copian su cuerpo (0018 y 0024,
+-- congeladas) y cada fila cruda sólo casa, y sólo cuenta, si su texto casa también
+-- TAPADO. Llamar a public.buscar_* buscaba sobre el crudo y la fila que volvía confirmaba
+-- un NIF escrito dentro de un nombre al adivinarlo entero (10.000 candidatos con los
+-- cuatro dígitos que deja ver la máscara): un oráculo. El texto tapado no tiene los dígitos
+-- ocultos, así que lo que casa con él no depende de ellos; el crudo va delante para que el
+-- índice GIN siga filtrando. Sólo se tapa el documento, nunca la pregunta. La copia es la
+-- de las migraciones, carácter por carácter salvo la conjunción y los nombres
+-- calificados: si una migración nueva cambia una búsqueda, test_enmascarar_en_la_base
+-- compara cada envoltorio con su función de public sobre datos sin personas y avisa.
+--
+-- El ORDER BY repite el de la función de public, pero sobre lo tapado (las columnas de t)
+-- y con todas las columnas detrás para desempatar: el orden de la de public sale de la
+-- clave cruda, y dejarlo diría en qué orden van los dígitos que la máscara oculta.
 CREATE FUNCTION demo_chat.buscar_adjudicatarios(texto text)
     RETURNS TABLE(clave text, nif text, nombre text, grafias_coincidentes bigint,
                   adjudicaciones bigint, con_ficha boolean, documento_id text, lote text)
     LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
 AS $$
+    WITH coincidentes AS (
+        SELECT c.documento_id, c.lote, c.adjudicatario_raw, c.nif_adjudicatario,
+               (c.nif_adjudicatario IS NOT NULL
+                AND c.nif_adjudicatario NOT LIKE '%*%') AS completo
+        FROM public.contrato c
+        WHERE c.valid_to IS NULL
+          AND to_tsvector('spanish', public.normalizar_busqueda(c.adjudicatario_raw))
+              @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
+          AND to_tsvector('spanish', public.normalizar_busqueda(
+                  demo_chat.enmascarar(c.adjudicatario_raw)))
+              @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
+    ),
+    por_grafia AS (
+        SELECT upper(nif_adjudicatario) AS nif_mayusculas, adjudicatario_raw, count(*) AS veces
+        FROM coincidentes
+        WHERE completo
+        GROUP BY 1, 2
+    ),
+    por_nif AS (
+        SELECT nif_mayusculas,
+               count(*) AS grafias,
+               sum(veces)::bigint AS filas,
+               (array_agg(adjudicatario_raw
+                          ORDER BY veces DESC, adjudicatario_raw COLLATE "C"))[1] AS preferida
+        FROM por_grafia
+        GROUP BY nif_mayusculas
+    ),
+    b (clave, nif, nombre, grafias_coincidentes, adjudicaciones, con_ficha,
+       documento_id, lote) AS (
+        SELECT 'nif:' || nif_mayusculas, nif_mayusculas, preferida, grafias, filas,
+               true, NULL::text, NULL::text
+        FROM por_nif
+        UNION ALL
+        SELECT NULL::text, nif_adjudicatario, adjudicatario_raw, 1::bigint, 1::bigint,
+               false, documento_id, lote
+        FROM coincidentes
+        WHERE NOT completo
+    )
     SELECT t.* FROM (
         SELECT demo_chat.enmascarar(b.clave) AS clave, demo_chat.enmascarar(b.nif) AS nif,
                demo_chat.enmascarar(b.nombre) AS nombre, b.grafias_coincidentes,
                b.adjudicaciones, b.con_ficha, demo_chat.enmascarar(b.documento_id) AS documento_id,
                demo_chat.enmascarar(b.lote) AS lote
-        FROM public.buscar_adjudicatarios(texto) AS b
+        FROM b
     ) AS t
     ORDER BY t.adjudicaciones DESC, t.con_ficha DESC, t.clave, t.nombre COLLATE "C", t.nif,
              t.documento_id, t.lote, t.grafias_coincidentes
@@ -166,10 +214,18 @@ CREATE FUNCTION demo_chat.buscar_convocantes(texto text)
     LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
 AS $$
     SELECT t.* FROM (
-        SELECT b.id, demo_chat.enmascarar(b.nivel1) AS nivel1,
-               demo_chat.enmascarar(b.nivel2) AS nivel2,
-               demo_chat.enmascarar(b.nivel3) AS nivel3, b.grafias_coincidentes
-        FROM public.buscar_convocantes(texto) AS b
+        SELECT c.id, demo_chat.enmascarar(c.nivel1) AS nivel1,
+               demo_chat.enmascarar(c.nivel2) AS nivel2,
+               demo_chat.enmascarar(c.nivel3) AS nivel3, count(*) AS grafias_coincidentes
+        FROM public.convocante c
+        JOIN public.convocante_grafia g ON g.convocante_id = c.id
+        WHERE to_tsvector('spanish', public.normalizar_busqueda(
+                g.nivel1_raw || ' ' || coalesce(g.nivel2_raw, '') || ' ' || coalesce(g.nivel3_raw, '')))
+              @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
+          AND to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(
+                g.nivel1_raw || ' ' || coalesce(g.nivel2_raw, '') || ' ' || coalesce(g.nivel3_raw, ''))))
+              @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
+        GROUP BY c.id, c.nivel1, c.nivel2, c.nivel3
     ) AS t
     ORDER BY t.grafias_coincidentes DESC, t.id, t.nivel1, t.nivel2, t.nivel3
 $$;
@@ -179,9 +235,17 @@ CREATE FUNCTION demo_chat.buscar_convocatorias(texto text)
     LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
 AS $$
     SELECT t.* FROM (
-        SELECT b.id_convocatoria, demo_chat.enmascarar(b.convocatoria) AS convocatoria,
-               b.concesiones
-        FROM public.buscar_convocatorias(texto) AS b
+        SELECT c.id_convocatoria, demo_chat.enmascarar(c.convocatoria) AS convocatoria,
+               count(*) AS concesiones
+        FROM public.concesion c
+        WHERE c.valid_to IS NULL
+          AND to_tsvector('spanish', public.normalizar_busqueda(
+                c.convocatoria || ' ' || coalesce(c.descripcion_cooficial, '')))
+              @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
+          AND to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(
+                c.convocatoria || ' ' || coalesce(c.descripcion_cooficial, ''))))
+              @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
+        GROUP BY c.id_convocatoria, c.convocatoria
     ) AS t
     ORDER BY t.concesiones DESC, t.id_convocatoria, t.convocatoria
 $$;
@@ -191,11 +255,34 @@ CREATE FUNCTION demo_chat.buscar_entidades(texto text)
                   veces_coincidentes bigint)
     LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
 AS $$
+    WITH por_grafia AS (
+        SELECT n.entidad_clave, count(*) AS grafias, sum(n.veces) AS veces
+        FROM public.entidad_nombre n
+        WHERE to_tsvector('spanish', public.normalizar_busqueda(n.nombre_raw))
+              @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
+          AND to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(n.nombre_raw)))
+              @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
+        GROUP BY n.entidad_clave
+    ),
+    por_nombre AS (
+        SELECT p.clave
+        FROM public.entidad p
+        WHERE to_tsvector('spanish', public.normalizar_busqueda(p.nombre_preferido))
+              @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
+          AND to_tsvector('spanish', public.normalizar_busqueda(
+                  demo_chat.enmascarar(p.nombre_preferido)))
+              @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
+    )
     SELECT t.* FROM (
-        SELECT demo_chat.enmascarar(b.clave) AS clave, demo_chat.enmascarar(b.nif) AS nif,
-               demo_chat.enmascarar(b.nombre_preferido) AS nombre_preferido,
-               b.grafias_coincidentes, b.veces_coincidentes
-        FROM public.buscar_entidades(texto) AS b
+        SELECT demo_chat.enmascarar(e.clave) AS clave, demo_chat.enmascarar(e.nif) AS nif,
+               demo_chat.enmascarar(e.nombre_preferido) AS nombre_preferido,
+               coalesce(g.grafias, 0) AS grafias_coincidentes,
+               coalesce(g.veces, 0) AS veces_coincidentes
+        FROM public.entidad e
+        LEFT JOIN por_grafia g ON g.entidad_clave = e.clave
+        WHERE e.clave IN (SELECT entidad_clave FROM por_grafia
+                          UNION ALL
+                          SELECT clave FROM por_nombre)
     ) AS t
     ORDER BY t.veces_coincidentes DESC, t.clave, t.nif, t.nombre_preferido,
              t.grafias_coincidentes
@@ -206,8 +293,13 @@ CREATE FUNCTION demo_chat.buscar_organos(texto text)
     LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
 AS $$
     SELECT t.* FROM (
-        SELECT demo_chat.enmascarar(b.nif_organo) AS nif_organo, b.grafias_coincidentes
-        FROM public.buscar_organos(texto) AS b
+        SELECT demo_chat.enmascarar(g.nif_organo) AS nif_organo, count(*) AS grafias_coincidentes
+        FROM public.organo_grafia g
+        WHERE to_tsvector('spanish', public.normalizar_busqueda(g.organo_raw))
+              @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
+          AND to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(g.organo_raw)))
+              @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
+        GROUP BY g.nif_organo
     ) AS t
     ORDER BY t.grafias_coincidentes DESC, t.nif_organo
 $$;

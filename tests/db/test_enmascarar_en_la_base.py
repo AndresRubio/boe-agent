@@ -506,14 +506,10 @@ class TestElAtacante:
         filas = _como(base["chat"], consulta)
         _sin_crudos(filas)
 
-    @pytest.mark.xfail(strict=True, reason=(
-        "abierto, para el dueño: los envoltorios buscan sobre el texto crudo y sólo tapan lo "
-        "que devuelven, así que un NIF escrito dentro de un nombre se confirma adivinándolo "
-        "entero; con los cuatro dígitos que deja ver la máscara son 10.000 candidatos, mil "
-        "por consulta en 2,5 s sobre 30.000 grafías (medido, tarea 18)"))
     def test_una_busqueda_no_sirve_de_oraculo(self, base):
         # De la máscara ****5678* el atacante sabe los dígitos 5.º a 8.º; la letra sale del
-        # número. Diez candidatos aquí; diez consultas de mil en la copia.
+        # número. Diez candidatos aquí; diez consultas de mil en la copia. Con la búsqueda
+        # sobre el crudo, el bueno devolvía la fila (tarea 18, antes de la revisión).
         filas = _como(base["chat"],
                       "SELECT c FROM generate_series(1230, 1239) AS g,"
                       " LATERAL (SELECT lpad(g::text, 4, '0') || '5678' AS d) AS s,"
@@ -627,3 +623,96 @@ class TestElAtacante:
         finally:
             conn.rollback()
             conn.close()
+
+
+# --- 5. Las búsquedas casan también sobre lo tapado ------------------------------------
+
+#: Cada forma que tapa la máscara, escrita dentro de un nombre, con una conjetura mala que
+#: deja ver lo mismo (los cuatro dígitos visibles, la letra): el bueno se escribe tal cual.
+FORMAS = (
+    ("12345678Z", "98765678Z"),
+    ("12.345.678-Z", "98.765.678-Z"),
+    ("X-1234567-L", "X-9874567-L"),
+    ("12345678 Z", "98765678 Z"),
+    ("K1234567L", "K9874567L"),
+)
+#: Las cinco búsquedas y, para cada una, una palabra del nombre sembrado que casa sin dígitos.
+BUSQUEDAS = ("buscar_entidades", "buscar_adjudicatarios", "buscar_convocatorias",
+             "buscar_convocantes", "buscar_organos")
+
+
+@pytest.fixture
+def con_formas(base):
+    """Cada forma de `FORMAS` dentro de un texto que busca cada una de las cinco funciones:
+    una grafía y un nombre preferido de entidad, un adjudicatario, el título de una
+    convocatoria, una grafía de convocante y una de órgano."""
+    conn = base["admin"]
+    for i, (forma, _) in enumerate(FORMAS):
+        cif = f"B9686376{i}"
+        _sembrar_entidad(conn, cif, f"MARCA {forma}", "sin_clasificar")
+        conn.execute("INSERT INTO entidad_nombre (entidad_clave, nombre_raw, fuente, veces)"
+                     " VALUES (%s, %s, 'bdns', 2)", ("nif:" + cif, f"OTRA MARCA {forma}"))
+    _sembrar_concesiones(conn, [
+        _g(10 + i, convocatoria=f"MARCA {forma}", id_convocatoria=100 + i)
+        for i, (forma, _) in enumerate(FORMAS)
+    ])
+    _sembrar_contratos(conn, [
+        {"documento_id": f"BOE-B-2025-95{i:02d}", "fila_hash": f"{9_500 + i:064x}",
+         "adjudicatario_raw": f"MARCA {forma}", "nif_adjudicatario": f"A0843535{i}"}
+        for i, (forma, _) in enumerate(FORMAS)
+    ])
+    conn.execute("INSERT INTO organo (nif_organo, departamento_codigo, dominio_politica,"
+                 " contratos_vigentes, importe_adjudicacion_vigente, grafias)"
+                 " VALUES ('Q2826000H', NULL, 0, 0, 0, %s)", (len(FORMAS),))
+    for forma, _ in FORMAS:
+        conn.execute("INSERT INTO organo_grafia (nif_organo, organo_raw, veces)"
+                     " VALUES ('Q2826000H', %s, 1)", (f"MARCA {forma}",))
+        conn.execute("INSERT INTO convocante_grafia (convocante_id, nivel1_raw, nivel2_raw,"
+                     " veces) SELECT min(id), 'ESTADO', %s, 1 FROM convocante",
+                     (f"MARCA {forma}",))
+    conn.commit()
+    return base
+
+
+def _filas(dsn_o_conn, funcion: str, texto: str) -> list[tuple]:
+    consulta = f"SELECT * FROM {funcion}(%s)"
+    if isinstance(dsn_o_conn, str):
+        return _como(dsn_o_conn, consulta, (texto,))
+    return dsn_o_conn.execute(consulta, (texto,)).fetchall()
+
+
+def _tapadas(filas: list[tuple]) -> list[tuple]:
+    return [tuple(enmascarar_personas(c) if isinstance(c, str) else c for c in f)
+            for f in filas]
+
+
+class TestLasBusquedasCasanSobreLoTapado:
+    @pytest.mark.parametrize("funcion", BUSQUEDAS)
+    @pytest.mark.parametrize(("forma", "mala"), FORMAS)
+    def test_la_conjetura_buena_y_la_mala_dan_lo_mismo(self, con_formas, funcion, forma, mala):
+        # Sobre el crudo, la buena casa y la mala no: sin el texto tapado, el envoltorio
+        # sería un oráculo para esta forma en esta búsqueda.
+        admin = con_formas["admin"]
+        assert _filas(admin, f"public.{funcion}", f"marca {forma}")
+        assert not _filas(admin, f"public.{funcion}", f"marca {mala}")
+        buena = _filas(con_formas["chat"], funcion, f"marca {forma}")
+        assert buena == _filas(con_formas["chat"], funcion, f"marca {mala}")
+        assert buena == []
+
+    @pytest.mark.parametrize(("funcion", "texto"), (
+        ("buscar_entidades", "marca"), ("buscar_entidades", "persona de prueba"),
+        ("buscar_entidades", "cruz roja"),
+        ("buscar_adjudicatarios", "marca"), ("buscar_adjudicatarios", "autonomo"),
+        ("buscar_adjudicatarios", "suministros"),
+        ("buscar_convocatorias", "marca"), ("buscar_convocatorias", "convocatoria"),
+        ("buscar_convocantes", "marca"), ("buscar_convocantes", "ministerio"),
+        ("buscar_organos", "marca"),
+    ))
+    def test_sin_digitos_en_la_busqueda_es_la_de_public_tapada(self, con_formas, funcion,
+                                                                texto):
+        # Las cinco copian el cuerpo de su función de public (0018, 0024): si una migración
+        # nueva la cambia, esto lo ve. Lo de public, tapado en Python, es lo del chat.
+        publica = _tapadas(_filas(con_formas["admin"], f"public.{funcion}", texto))
+        assert publica
+        chat = _filas(con_formas["chat"], funcion, texto)
+        assert sorted(chat, key=repr) == sorted(publica, key=repr)
