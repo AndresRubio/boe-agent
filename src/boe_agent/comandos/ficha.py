@@ -69,98 +69,115 @@ def _valor(v) -> str:
     return texto if len(texto) <= ANCHO_TEXTO else texto[: ANCHO_TEXTO - 1] + "…"
 
 
-def _agrupacion(titulo: str, columnas: tuple[str, ...], filas: tuple[tuple, ...]) -> None:
-    print(f"   {titulo} ({len(filas)} filas)")
-    print("   " + " · ".join(columnas))
-    for fila in filas[:MAXIMO_FILAS]:
-        print("   " + " · ".join(_valor(v) for v in fila))
+def _lineas_agrupacion(
+    titulo: str, columnas: tuple[str, ...], filas: tuple[tuple, ...]
+) -> list[str]:
+    salida = [f"   {titulo} ({len(filas)} filas)", "   " + " · ".join(columnas)]
+    salida.extend("   " + " · ".join(_valor(v) for v in fila) for fila in filas[:MAXIMO_FILAS])
     if len(filas) > MAXIMO_FILAS:
-        print(f"   … y {len(filas) - MAXIMO_FILAS} filas más")
+        salida.append(f"   … y {len(filas) - MAXIMO_FILAS} filas más")
+    return salida
 
 
-def _grafias(etiqueta: str, grafias: tuple[tuple[str, int], ...]) -> None:
-    if grafias:
-        partes = " · ".join(f"{nombre} ×{veces}" for nombre, veces in grafias)
-        print(f"{etiqueta} ({len(grafias)}): {partes}")
+def _lineas_grafias(etiqueta: str, grafias: tuple[tuple[str, int], ...]) -> list[str]:
+    if not grafias:
+        return []
+    partes = " · ".join(f"{nombre} ×{veces}" for nombre, veces in grafias)
+    return [f"{etiqueta} ({len(grafias)}): {partes}"]
 
 
-def _cobertura(f: ficha.Ficha) -> None:
+def lineas_cobertura(f: ficha.Ficha) -> list[str]:
     """Los periodos y todas las compañeras, con el formateador de
-    `comandos/cobertura.py`: una sola forma de imprimir una fila de
-    `v_cobertura` en toda la casa."""
-    print("## cobertura")
-    print("periodo barrido [concesiones]:")
+    `comandos/cobertura.py`: una sola forma de escribir una fila de
+    `v_cobertura` en toda la casa. Pura.
+
+    Por qué devuelve líneas: la página `/ficha` de la demo pinta exactamente
+    lo que el comando imprime."""
+    salida = ["## cobertura", "periodo barrido [concesiones]:"]
     barridos = [fila for fila in f.periodo if fila[0] == "concesiones"]
-    if barridos:
-        cobertura.informar(barridos)
-    else:
-        print("   ninguno")
+    salida.extend(cobertura.lineas(barridos) if barridos else ["   ninguno"])
     observadas = [fila for fila in f.periodo if fila[0] == "contratos"]
     if observadas:
-        print(
+        salida.append(
             f"periodo observado [contratos]: {len(observadas)} ventanas con sumario,"
             f" {observadas[0][2]}..{observadas[-1][2]}"
         )
     else:
-        print("periodo observado [contratos]: ninguna ventana con sumario")
-    print("compañeras:")
-    cobertura.informar(f.companeras)
+        salida.append("periodo observado [contratos]: ninguna ventana con sumario")
+    salida.append("compañeras:")
+    salida.extend(cobertura.lineas(f.companeras))
+    return salida
 
 
-def informar(f: ficha.Ficha, *, aviso_sin_ficha: str | None = None) -> None:
-    """Imprime la ficha en el orden fijo del diseño §2.4. No devuelve nada,
-    no toca la base y no sale a la red.
+def _cobertura(f: ficha.Ficha) -> None:
+    for linea in lineas_cobertura(f):
+        print(linea)
+
+
+def lineas_ficha(f: ficha.Ficha, *, aviso_sin_ficha: str | None = None) -> list[str]:
+    """La ficha en el orden fijo del diseño §2.4. No toca la base y no sale
+    a la red. Pura.
 
     Si llega `aviso_sin_ficha`, va justo después de la cabecera (P3b §2.4).
 
     Por qué no hay línea de total: los dos libros no se suman, y una línea
     que los juntara sería la única forma de que la ficha lo hiciera."""
+    salida = []
     cab = f.cabecera
     if cab.nombre_preferido is None:
-        print(f"# {cab.clave}  (sin fila en entidad)")
+        salida.append(f"# {cab.clave}  (sin fila en entidad)")
     else:
-        print(f"# {cab.clave}  {cab.nombre_preferido}  · tipo {cab.tipo_entidad}")
+        salida.append(f"# {cab.clave}  {cab.nombre_preferido}  · tipo {cab.tipo_entidad}")
     if aviso_sin_ficha is not None:
-        print(aviso_sin_ficha)
-    _grafias("grafías de concesiones", f.grafias_concesiones)
-    _grafias("grafías del BOE", f.grafias_boe)
+        salida.append(aviso_sin_ficha)
+    salida.extend(_lineas_grafias("grafías de concesiones", f.grafias_concesiones))
+    salida.extend(_lineas_grafias("grafías del BOE", f.grafias_boe))
 
     c = f.concesiones
     if c.n == 0:
-        print("## concesiones: 0 vigentes")
-        print("   (sin filas)")
+        salida.extend(["## concesiones: 0 vigentes", "   (sin filas)"])
     else:
-        print(f"## concesiones: {c.n} vigentes · {c.ayuda_equivalente} ayuda_equivalente"
-              f" · {c.desde}..{c.hasta}")
-        _agrupacion("por convocante",
-                    ("nivel1", "nivel2", "nivel3", "concesiones", "ayuda_equivalente"),
-                    c.por_convocante)
-        _agrupacion("por convocatoria",
-                    ("id_convocatoria", "convocatoria", "concesiones", "ayuda_equivalente"),
-                    c.por_convocatoria)
+        salida.append(f"## concesiones: {c.n} vigentes · {c.ayuda_equivalente} ayuda_equivalente"
+                      f" · {c.desde}..{c.hasta}")
+        salida.extend(_lineas_agrupacion(
+            "por convocante",
+            ("nivel1", "nivel2", "nivel3", "concesiones", "ayuda_equivalente"),
+            c.por_convocante))
+        salida.extend(_lineas_agrupacion(
+            "por convocatoria",
+            ("id_convocatoria", "convocatoria", "concesiones", "ayuda_equivalente"),
+            c.por_convocatoria))
 
     k = f.contratos
     if isinstance(k, ficha.NoAplica):
-        print("## contratos")
-        print(f"   no aplica: {k.motivo}")
+        salida.extend(["## contratos", f"   no aplica: {k.motivo}"])
     elif k.n == 0:
-        print(f"## contratos: nif_adjudicatario = {k.nif} · 0 vigentes")
-        print("   (sin filas)")
+        salida.extend([f"## contratos: nif_adjudicatario = {k.nif} · 0 vigentes",
+                       "   (sin filas)"])
     else:
-        print(f"## contratos: nif_adjudicatario = {k.nif} · {k.n} vigentes"
-              f" · {k.importe_propio} importe_propio · {k.anuncios} anuncios")
-        _agrupacion("por órgano",
-                    ("nif_organo", "organo", "contratos", "importe_propio"), k.por_organo)
-        _agrupacion("por anuncio",
-                    ("documento_id", "lote", "importe_propio"), k.por_anuncio)
+        salida.append(f"## contratos: nif_adjudicatario = {k.nif} · {k.n} vigentes"
+                      f" · {k.importe_propio} importe_propio · {k.anuncios} anuncios")
+        salida.extend(_lineas_agrupacion(
+            "por órgano", ("nif_organo", "organo", "contratos", "importe_propio"),
+            k.por_organo))
+        salida.extend(_lineas_agrupacion(
+            "por anuncio", ("documento_id", "lote", "importe_propio"), k.por_anuncio))
         if k.compartidos:
-            _agrupacion("compartidos",
-                        ("documento_id", "lote", "adjudicatarios", "importe_lote"),
-                        k.compartidos)
-            print("   importe_lote es el del lote entero, no suyo; no se suma a importe_propio")
+            salida.extend(_lineas_agrupacion(
+                "compartidos", ("documento_id", "lote", "adjudicatarios", "importe_lote"),
+                k.compartidos))
+            salida.append(
+                "   importe_lote es el del lote entero, no suyo; no se suma a importe_propio")
 
-    _cobertura(f)
-    print(AVISO)
+    salida.extend(lineas_cobertura(f))
+    salida.append(AVISO)
+    return salida
+
+
+def informar(f: ficha.Ficha, *, aviso_sin_ficha: str | None = None) -> None:
+    """Imprime `lineas_ficha(f, aviso_sin_ficha=...)`. No toca la base."""
+    for linea in lineas_ficha(f, aviso_sin_ficha=aviso_sin_ficha):
+        print(linea)
 
 
 def _candidata(fila: tuple) -> str:
@@ -173,13 +190,40 @@ def _candidata(fila: tuple) -> str:
     return "   " + " · ".join(partes)
 
 
-def _candidatas(texto: str, r: ficha.Candidatas) -> None:
-    print(f'"{texto}": {r.total} claves coinciden; la ficha necesita una.')
-    for fila in r.filas:
-        print(_candidata(fila))
+def lineas_candidatas(texto: str, r: ficha.Candidatas) -> list[str]:
+    """Las claves que casan, con su cuenta total, y cómo repetir con una sola.
+    Pura."""
+    salida = [f'"{texto}": {r.total} claves coinciden; la ficha necesita una.']
+    salida.extend(_candidata(fila) for fila in r.filas)
     if r.total > len(r.filas):
-        print(f"   … y {r.total - len(r.filas)} más")
-    print("repite con el NIF: python -m boe_agent.comandos.ficha <NIF>")
+        salida.append(f"   … y {r.total - len(r.filas)} más")
+    salida.append("repite con el NIF: python -m boe_agent.comandos.ficha <NIF>")
+    return salida
+
+
+def _candidatas(texto: str, r: ficha.Candidatas) -> None:
+    for linea in lineas_candidatas(texto, r):
+        print(linea)
+
+
+def lineas_salida(buscado: str, resolucion, leida) -> tuple[list[str], int]:
+    """Lo que `_main` imprime por stdout tras leer, y su código de salida: 0
+    con una ficha con filas, 1 con ninguna coincidencia, con candidatas o
+    con una ficha vacía. `leida` es `None` salvo con `Unica`. Pura.
+
+    Por qué: la página `/ficha` de la demo pinta exactamente esto; con la
+    rama de cada caso escrita una sola vez, la página no puede olvidar la
+    línea de los contratos sin ficha ni la cobertura de una ficha vacía."""
+    sin_ficha = linea_sin_ficha(buscado, resolucion.sin_ficha) if resolucion.sin_ficha else None
+    extra = [sin_ficha] if sin_ficha else []
+    if isinstance(resolucion, ficha.Ninguna):
+        return [f'"{buscado}": ninguna entidad ni adjudicatario coincide', *extra], 1
+    if isinstance(resolucion, ficha.Candidatas):
+        return [*lineas_candidatas(buscado, resolucion), *extra], 1
+    if leida.vacia:
+        return [f"ningún libro tiene filas para {leida.cabecera.clave}", *extra,
+                *lineas_cobertura(leida)], 1
+    return lineas_ficha(leida, aviso_sin_ficha=sin_ficha), 0
 
 
 def _main() -> None:
@@ -215,28 +259,11 @@ def _main() -> None:
     finally:
         conn.close()
 
-    buscado = texto.strip()
-    sin_ficha = None
-    if resolucion.sin_ficha:
-        sin_ficha = linea_sin_ficha(buscado, resolucion.sin_ficha)
-
-    if isinstance(resolucion, ficha.Ninguna):
-        print(f'"{buscado}": ninguna entidad ni adjudicatario coincide')
-        if sin_ficha:
-            print(sin_ficha)
-        raise SystemExit(1)
-    if isinstance(resolucion, ficha.Candidatas):
-        _candidatas(buscado, resolucion)
-        if sin_ficha:
-            print(sin_ficha)
-        raise SystemExit(1)
-    if leida.vacia:
-        print(f"ningún libro tiene filas para {leida.cabecera.clave}")
-        if sin_ficha:
-            print(sin_ficha)
-        _cobertura(leida)
-        raise SystemExit(1)
-    informar(leida, aviso_sin_ficha=sin_ficha)
+    lineas, codigo = lineas_salida(texto.strip(), resolucion, leida)
+    for linea in lineas:
+        print(linea)
+    if codigo:
+        raise SystemExit(codigo)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,47 @@
+huella del prompt: 1ea44e49a69e
+modelo: gemma4:latest · tramo: desarrollo
+carga y calentamiento: 19.0 s · el prompt fijo ocupa 4279 de 8192 fichas
+p01: acierto (intento 1, 4.37 s)
+p02: acierto (intento 1, 0.46 s)
+p04: acierto (intento 1, 2.38 s)
+p05: fallo (intento 1, 2.5 s)
+   pregunta: Which five companies, by tax ID, won the most contract money on their own?
+   referencia: SELECT nif_adjudicatario, sum(importe_propio) AS importe_propio FROM v_adjudicacion WHERE nif_adjudicatario IS NOT NULL GROUP BY nif_adjudicatario ORDER BY importe_propio DESC NULLS LAST LIMIT 5
+   modelo [filas]: SELECT nif_adjudicatario, sum(importe_propio) AS total_importe_propio FROM v_adjudicacion WHERE importe_propio IS NOT NULL GROUP BY nif_adjudicatario ORDER BY total_importe_propio DESC LIMIT 5
+p07: acierto (intento 1, 2.01 s)
+p08: acierto (intento 2, 5.32 s)
+p10: fallo (intento 1, 4.89 s)
+   pregunta: ¿Cuánto dinero público ha recibido en total la empresa con NIF A28006104, entre subvenciones y contratos?
+   referencia: SELECT euros_concesiones, euros_contratos FROM v_metrica_solapamiento WHERE nif = 'A28006104'
+   modelo [filas]: WITH contratos AS (SELECT sum(importe_propio) AS total_contratos FROM v_adjudicacion WHERE nif_adjudicatario = 'A28006104') SELECT (SELECT total_contratos FROM contratos) + (SELECT euros_concesiones FROM v_metrica_solapamiento WHERE nif = 'A28006104' AND libro = 'concesiones') AS total_dinero
+p11: acierto (intento 2, 6.35 s)
+p13: fallo (intento 2, 4.09 s)
+   pregunta: ¿Qué cinco convocantes pagaron a más beneficiarios distintos?
+   referencia: SELECT m.beneficiarios FROM v_metrica_concentracion_convocante m WHERE m.libro = 'concesiones' ORDER BY 1 DESC LIMIT 5
+   modelo [error]: SELECT convocante_id, COUNT(DISTINCT nif_beneficiario) AS beneficiarios FROM v_concesion_rollup WHERE valid_to IS NULL GROUP BY convocante_id ORDER BY beneficiarios DESC LIMIT 5 · column "valid_to" does not exist
+LINE 1: ...o) AS beneficiarios FROM v_concesion_rollup WHERE valid_to I...
+                                                             ^
+p14: acierto (intento 2, 4.53 s)
+p16: acierto (intento 1, 2.43 s)
+p17: acierto (intento 1, 3.02 s)
+p19: acierto (intento 1, 2.24 s)
+p20: fallo (intento 2, 6.75 s)
+   pregunta: ¿Cuántas concesiones vigentes ha pagado la Diputación Provincial de Barcelona y cuánta ayuda equivalente suman?
+   referencia: SELECT count(*) AS concesiones, sum(r.ayuda_equivalente) AS ayuda_equivalente FROM v_concesion_rollup r JOIN buscar_convocantes('diputación provincial de barcelona') b ON b.id = r.convocante_id
+   modelo [error]: WITH convocantes AS (SELECT id FROM buscar_convocantes('Diputación Provincial de Barcelona')) SELECT SUM(c.ayuda_equivalente) AS ayuda_equivalente_total, COUNT(c.id) AS concesiones_total FROM concesion_rollup c JOIN convocantes cv ON cv.convocante_id = c.convocante_id WHERE c.valid_to IS NULL · relation "concesion_rollup" does not exist
+LINE 1: ...ente_total, COUNT(c.id) AS concesiones_total FROM concesion_...
+                                                             ^
+p22: acierto (intento 1, 4.36 s)
+p23: acierto (intento 1, 1.59 s)
+p25: acierto (intento 1, 2.02 s)
+p26: acierto (intento 1, 2.25 s)
+p28: acierto (intento 1, 4.51 s)
+p29: fallo (intento 2, 5.81 s)
+   pregunta: ¿Qué proporción de toda la ayuda equivalente de concesiones concedió el convocante que más concedió? Responde como fracción entre 0 y 1.
+   referencia: SELECT max(euros) / sum(euros) AS proporcion FROM v_metrica_concentracion_convocante WHERE libro = 'concesiones'
+   modelo [error]: WITH total_ayuda AS (SELECT sum(ayuda_equivalente) AS total_sum FROM concesion_rollup WHERE valid_to IS NULL) SELECT (SELECT euros_top1 FROM v_metrica_concentracion_convocante WHERE libro = 'concesiones') / (SELECT total_sum FROM total_ayuda) · relation "concesion_rollup" does not exist
+LINE 1: ... (SELECT sum(ayuda_equivalente) AS total_sum FROM concesion_...
+                                                             ^
+primer intento 12/20 · con reintento 15/20
+latencia mediana 3.6 s · máxima 6.8 s
+modelo descargado; /api/ps vacío

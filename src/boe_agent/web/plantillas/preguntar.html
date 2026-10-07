@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block contenido %}
+<h1>preguntar</h1>
+<form action="/preguntar" method="get"
+      onsubmit="document.getElementById('pensando').style.display='block'">
+  <input name="q" value="{{ valor }}" size="90" autofocus> <button>preguntar</button>
+</form>
+<p id="pensando">pensando…</p>
+{% if r and r.resultado == "pregunta_larga" %}
+<p class="aviso">{{ r.error }}</p>
+{% elif r %}
+<p><strong>{{ r.pregunta }}</strong></p>
+{% if r.aviso %}<p class="aviso">{{ r.aviso | chat_texto }}</p>{% endif %}
+{% if r.explicacion %}
+<p><span class="etiqueta">lo que hace la consulta, según el modelo:</span> {{ r.explicacion | chat(sin_enlace) }}</p>
+{% endif %}
+{% if r.sql %}<pre class="informe-sql">{{ r.sql | chat_texto }}</pre>{% endif %}
+{% if r.resultado == "filas" %}
+  {% if dos_libros %}<p class="aviso">{{ aviso_dos_libros }}</p>{% endif %}
+  <table>
+    <tr>{% for c in r.columnas %}<th>{{ c | chat_texto }}</th>{% endfor %}</tr>
+    {% for fila in r.filas %}<tr>{% for v in fila %}<td>{{ v | celda(sin_enlace) }}</td>{% endfor %}</tr>
+    {% endfor %}
+  </table>
+  {% if r.hay_mas %}<p>más de 200 filas</p>{% endif %}
+  {% if lineas %}
+<pre class="informe">{% for linea in lineas %}{{ linea | enlazar(sin_enlace) }}
+{% endfor %}</pre>
+  {% endif %}
+{% elif r.resultado == "sin_sql" %}
+  <p>los datos no pueden contestar esta pregunta</p>
+{% else %}
+  <p class="aviso">{{ titulo_del_resultado[r.resultado] }}: </p>
+  <pre class="informe-sql">{{ r.error | chat_texto }}</pre>
+{% endif %}
+<p class="etiqueta">{{ r.modelo }} · intento {{ r.intento }} · {{ r.segundos }} s</p>
+{% endif %}
+{% endblock %}

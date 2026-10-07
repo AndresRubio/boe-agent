@@ -1,0 +1,15 @@
+ps: []
+{"paso": "1 base, num_ctx 8192 (cold)", "modelo": "gemma4:latest", "opts": {"temperature": 0, "num_ctx": 8192}, "pared_s": 21.43, "carga_s": 5.14, "prefill_tokens": 4524, "prefill_s": 15.11, "sql": "SELECT count(*) FROM concesion WHERE valid_to IS NULL"}
+ps: [('gemma4:latest', 8192)]
+{"paso": "2 base, same options (warm)", "modelo": "gemma4:latest", "opts": {"temperature": 0, "num_ctx": 8192}, "pared_s": 1.18, "carga_s": 0.01, "prefill_tokens": 4524, "prefill_s": 0.04, "sql": "SELECT count(*) FROM concesion WHERE valid_to IS NULL"}
+{"paso": "3 base, NO num_ctx: a client that forgot the option -> Ollama default context", "modelo": "gemma4:latest", "opts": {"temperature": 0}, "pared_s": 20.44, "carga_s": 4.24, "prefill_tokens": 4524, "prefill_s": 15.03, "sql": "SELECT count(*) FROM concesion WHERE valid_to IS NULL"}
+ps: [('gemma4:latest', 16384)]
+{"paso": "4 base, back to 8192: reload again?", "modelo": "gemma4:latest", "opts": {"temperature": 0, "num_ctx": 8192}, "pared_s": 20.19, "carga_s": 3.96, "prefill_tokens": 4524, "prefill_s": 15.09, "sql": "SELECT count(*) FROM concesion WHERE valid_to IS NULL"}
+ps: [('gemma4:latest', 8192)]
+{"paso": "5 baked, no options (same runner as base?)", "modelo": "boe-demo-gemma4:3ef39f777eb8", "opts": {}, "pared_s": 1.18, "carga_s": 0.0, "prefill_tokens": 4524, "prefill_s": 0.04, "sql": "SELECT count(*) FROM concesion WHERE valid_to IS NULL"}
+ps: [('gemma4:latest', 8192)]
+{"paso": "6 baked, sampling option only", "modelo": "boe-demo-gemma4:3ef39f777eb8", "opts": {"temperature": 0}, "pared_s": 1.16, "carga_s": 0.0, "prefill_tokens": 4524, "prefill_s": 0.03, "sql": "SELECT count(*) FROM concesion WHERE valid_to IS NULL"}
+{"paso": "7 baked, client sends num_ctx 4096 anyway: reload?", "modelo": "boe-demo-gemma4:3ef39f777eb8", "opts": {"num_ctx": 4096}, "pared_s": 18.17, "carga_s": 3.68, "prefill_tokens": 3997, "prefill_s": 13.07, "sql": "SELECT COUNT(DISTINCT id) FROM concesion WHERE valid_to IS N"}
+ps: [('boe-demo-gemma4:3ef39f777eb8', 4096)]
+{"paso": "8 baked, no options again", "modelo": "boe-demo-gemma4:3ef39f777eb8", "opts": {}, "pared_s": 20.18, "carga_s": 3.95, "prefill_tokens": 4524, "prefill_s": 15.05, "sql": "SELECT count(*) FROM concesion WHERE valid_to IS NULL"}
+ps: [('boe-demo-gemma4:3ef39f777eb8', 8192)]

@@ -1,0 +1,12 @@
+body { font-family: system-ui, sans-serif; margin: 0; color: #1d1d1f; background: #fafafa; }
+nav { display: flex; gap: 1rem; align-items: center; padding: .6rem 1rem; background: #fff;
+      border-bottom: 1px solid #ddd; flex-wrap: wrap; }
+nav form { margin: 0; }
+main { padding: 1rem; max-width: 110rem; }
+pre.informe, pre.informe-sql { background: #fff; border: 1px solid #ddd; padding: .8rem;
+              overflow-x: auto; font-size: .85rem; line-height: 1.35; }
+.aviso { border-left: 4px solid #b26b00; padding: .4rem .8rem; background: #fff8ec; }
+.etiqueta { color: #666; font-size: .85rem; }
+table { border-collapse: collapse; background: #fff; font-size: .85rem; }
+td, th { border: 1px solid #ddd; padding: .2rem .5rem; text-align: left; vertical-align: top; }
+#pensando { display: none; color: #666; }

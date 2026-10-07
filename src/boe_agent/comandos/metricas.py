@@ -236,12 +236,18 @@ def _cabecera_columnas(vista: str) -> str:
     return "   " + " · ".join(nombres)
 
 
-def _companeras(libro: str, companeras: list[tuple]) -> None:
-    print(f"compañeras [{libro}]:")
+def lineas_companeras(libro: str, companeras: list[tuple]) -> list[str]:
+    """El bloque `compañeras [<libro>]:` con las filas de ese libro, en la
+    forma de `comandos/cobertura.py`.
+
+    Por qué es público: la página de chat de la demo imprime con él la
+    cobertura de un libro, con el mismo texto que el informe."""
+    lineas = [f"compañeras [{libro}]:"]
     for libro_fila, figura, numerador, denominador, poblacion in companeras:
         if libro_fila != libro:
             continue
-        print(f"   {figura}: {_cuota(numerador, denominador)}  [{poblacion}]")
+        lineas.append(f"   {figura}: {_cuota(numerador, denominador)}  [{poblacion}]")
+    return lineas
 
 
 #: El nombre de cada clase en la horquilla. `concesion_directa` incluye R6
@@ -428,53 +434,110 @@ def _lineas_ruta(filas: list[tuple], medidas: tuple[Medida, ...]) -> list[str]:
     return lineas
 
 
+def lineas_informe(
+    filas: dict[str, list[tuple]],
+    companeras: list[tuple],
+    medidas: tuple[Medida, ...],
+) -> list[str]:
+    """Las líneas del informe, por vista y en el orden de `VISTAS`: su
+    cabecera, sus filas y en seguida el bloque de compañeras de cada libro
+    que sirve; después, las líneas de `NO_COMPUTABLES`. No toca la base y no
+    sale a la red. La ruta sale con su error medido de cada mes debajo, del
+    mismo paso del bucle. `AVISO_PRIORIDADES` es un solo elemento (de varias
+    líneas), como lo imprime un solo `print`.
+
+    Por qué: la métrica y sus compañeras salen del mismo paso del bucle
+    para que no exista un camino que dé una sin las otras; y lo que el
+    comando imprime y lo que pinta la web son estas mismas líneas."""
+    lineas: list[str] = []
+    for vista in VISTAS:
+        filas_vista = filas[vista]
+        libros = tuple(dict.fromkeys(f[0] for f in filas_vista)) or LIBROS[vista]
+        lineas.append(f"## {vista} [{', '.join(libros)}] ({len(filas_vista)} filas)")
+        if vista == "v_metrica_composicion":
+            lineas.append(AVISO_PRIORIDADES)
+        if not filas_vista:
+            lineas.append("(sin filas)")
+        elif vista == "v_metrica_ruta":
+            lineas.extend(_lineas_ruta(filas_vista, medidas))
+        else:
+            lineas.append(_cabecera_columnas(vista))
+            for fila in filas_vista[:MAXIMO_FILAS]:
+                lineas.append(_fila(vista, fila))
+            if len(filas_vista) > MAXIMO_FILAS:
+                lineas.append(f"   … y {len(filas_vista) - MAXIMO_FILAS} filas más")
+        for libro in libros:
+            lineas.extend(lineas_companeras(libro, companeras))
+    lineas.extend(NO_COMPUTABLES)
+    return lineas
+
+
 def _informar(
     filas: dict[str, list[tuple]],
     companeras: list[tuple],
     medidas: tuple[Medida, ...],
 ) -> None:
-    """Imprime, por vista y en el orden de `VISTAS`, su cabecera, sus filas
-    y en seguida el bloque de compañeras de cada libro que sirve; después,
-    las líneas de `NO_COMPUTABLES`. No devuelve nada, no toca la base y no
-    sale a la red. La ruta sale con su error medido de cada mes debajo, del mismo
-    paso del bucle.
-
-    Por qué: la métrica y sus compañeras salen del mismo paso del bucle
-    para que no exista un camino que imprima una sin las otras."""
-    for vista in VISTAS:
-        filas_vista = filas[vista]
-        libros = tuple(dict.fromkeys(f[0] for f in filas_vista)) or LIBROS[vista]
-        print(f"## {vista} [{', '.join(libros)}] ({len(filas_vista)} filas)")
-        if vista == "v_metrica_composicion":
-            print(AVISO_PRIORIDADES)
-        if not filas_vista:
-            print("(sin filas)")
-        elif vista == "v_metrica_ruta":
-            for linea in _lineas_ruta(filas_vista, medidas):
-                print(linea)
-        else:
-            print(_cabecera_columnas(vista))
-            for fila in filas_vista[:MAXIMO_FILAS]:
-                print(_fila(vista, fila))
-            if len(filas_vista) > MAXIMO_FILAS:
-                print(f"   … y {len(filas_vista) - MAXIMO_FILAS} filas más")
-        for libro in libros:
-            _companeras(libro, companeras)
-    for linea in NO_COMPUTABLES:
+    """Imprime `lineas_informe`, una por línea. No devuelve nada."""
+    for linea in lineas_informe(filas, companeras, medidas):
         print(linea)
 
 
-def _medir(mes: str, fichero: str, cargar) -> Medida:
-    """Carga un conjunto de prueba y mide `VERSION` en él. Si no se puede,
-    dice qué fichero por stderr y sale con 2.
+class MedidaImposible(Exception):
+    """Un conjunto de prueba que no se pudo cargar o medir.
 
-    Por qué: con dos ficheros, un mensaje sin nombre no diría cuál falló."""
+    Por qué una excepción y no `SystemExit`: la página `/metricas` de la demo
+    tiene que poder decirlo en una página; el comando lo sigue imprimiendo
+    por stderr y saliendo con 2 (`_medir`)."""
+
+    def __init__(self, fichero: str, causa: Exception):
+        super().__init__(f"no se puede medir el error de {VERSION} en {fichero}: {causa}")
+        self.fichero = fichero
+        self.causa = causa
+
+
+def medir(mes: str, fichero: str, cargar) -> Medida:
+    """Carga un conjunto de prueba y mide `VERSION` en él. Lanza
+    `MedidaImposible` nombrando el fichero si no se puede."""
     try:
         prueba = cargar()
         return Medida(mes, evaluar(prueba), _etiquetadores(prueba))
     except (ValueError, FileNotFoundError, ConjuntoSinEtiquetar) as exc:
-        print(f"no se puede medir el error de {VERSION} en {fichero}: {exc}", file=sys.stderr)
+        raise MedidaImposible(fichero, exc) from exc
+
+
+def medidas() -> tuple[Medida, Medida]:
+    """Las dos medidas que el informe imprime, enero y febrero, en ese orden."""
+    return (
+        medir("enero de 2025", "ruta_concesion_prueba.csv", cargar_prueba),
+        medir("febrero de 2025", "ruta_concesion_prueba_febrero.csv", cargar_prueba_febrero),
+    )
+
+
+def _medir(mes: str, fichero: str, cargar) -> Medida:
+    """`medir`, y si no se puede, el mensaje por stderr y salida con 2.
+
+    Por qué: con dos ficheros, un mensaje sin nombre no diría cuál falló."""
+    try:
+        return medir(mes, fichero, cargar)
+    except MedidaImposible as exc:
+        print(str(exc), file=sys.stderr)
         raise SystemExit(2) from exc
+
+
+def leer_metricas(conn) -> tuple[dict[str, list[tuple]], list[tuple]]:
+    """Las filas de cada vista de `VISTAS` y las compañeras sin ventana.
+    Comprueba antes la función de `0029`. Lanza `EsquemaIncompleto` (sin
+    envolverla). No cierra `conn`; cada lectura la deshace `leer`.
+
+    Por qué: `0029` añade `euros_compartidos` a vistas que `0028` ya tiene:
+    sin la comprobación, el primer `SELECT` que la lee fallaría con
+    `UndefinedColumn`."""
+    exigir_funciones(conn, tablas=TABLAS_EXIGIDAS, firmas=(FUNCION_DE_0029,))
+    filas = {
+        vista: leer(conn, tablas=TABLAS_EXIGIDAS, consulta=_consulta(vista)) for vista in VISTAS
+    }
+    companeras = leer(conn, tablas=TABLAS_EXIGIDAS, consulta=CONSULTA_COMPANERAS)
+    return filas, companeras
 
 
 def _main() -> None:
@@ -500,14 +563,7 @@ def _main() -> None:
     )
     conn = conectar()
     try:
-        # `0029` añade `euros_compartidos` a vistas que `0028` ya tiene: sin
-        # esto, el primer `SELECT` que la lee fallaría con `UndefinedColumn`.
-        exigir_funciones(conn, tablas=TABLAS_EXIGIDAS, firmas=(FUNCION_DE_0029,))
-        filas = {
-            vista: leer(conn, tablas=TABLAS_EXIGIDAS, consulta=_consulta(vista))
-            for vista in VISTAS
-        }
-        companeras = leer(conn, tablas=TABLAS_EXIGIDAS, consulta=CONSULTA_COMPANERAS)
+        filas, companeras = leer_metricas(conn)
     except EsquemaIncompleto as exc:
         print(f"no se pueden leer las métricas: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block contenido %}
+<h1>{{ titulo }}</h1>
+{% if formulario %}
+<form action="/{{ formulario }}" method="get"><input name="q" value="{{ valor }}" autofocus> <button>ver</button></form>
+{% endif %}
+{% if lineas %}
+<pre class="informe">{% for linea in lineas %}{{ linea | enlazar(sin_enlace) }}
+{% endfor %}</pre>
+{% endif %}
+{% endblock %}

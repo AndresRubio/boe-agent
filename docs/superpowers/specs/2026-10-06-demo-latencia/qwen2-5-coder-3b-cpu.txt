@@ -1,0 +1,5 @@
+modelo=qwen2.5-coder:3b modo=cpu huella=3ef39f777eb8
+{"i": 0, "pared_s": 31.25, "carga_s": 3.08, "prefill_tokens": 4558, "prefill_s": 26.93, "prefill_tok_s": 169.2, "gen_tokens": 39, "gen_s": 1.18, "gen_tok_s": 33.0}
+{"i": 1, "pared_s": 2.37, "carga_s": 0.0, "prefill_tokens": 4561, "prefill_s": 0.22, "prefill_tok_s": 20767.1, "gen_tokens": 72, "gen_s": 2.12, "gen_tok_s": 34.0}
+{"i": 2, "pared_s": 3.2, "carga_s": 0.0, "prefill_tokens": 4567, "prefill_s": 0.28, "prefill_tok_s": 16161.4, "gen_tokens": 89, "gen_s": 2.9, "gen_tok_s": 30.7}
+ps: [('qwen2.5-coder:3b', 2.67, 0.0)]

@@ -1,0 +1,156 @@
+"""Una pregunta de principio a fin (diseño de la demo §5.1): el prompt, como
+mucho dos llamadas al modelo, la comprobación previa, la ejecución, los
+libros leídos y su cobertura, todo dentro de un presupuesto de tiempo.
+
+Capa `pregunta/`. Cada intento abre su propia conexión como el rol del chat
+y la cierra antes de volver al modelo: ninguna transacción queda abierta
+mientras el modelo piensa (§5.1, 5).
+
+Invariantes:
+- Como mucho dos llamadas al modelo, y el reintento es uno para todo: tras
+  una salida que no es el JSON pedido, tras un error de Postgres o tras el
+  `statement_timeout`. Una consulta que la comprobación previa rechaza no se
+  reintenta: se enseña con la regla que la paró.
+- Cada llamada recibe como `timeout` lo que queda del presupuesto, y
+  ninguna empieza si no queda nada; el segundo intento, además, sólo empieza
+  si quedan `MINIMO_REINTENTO` segundos.
+- Si el segundo intento no llega a empezar o el modelo no responde, se enseña
+  el primero tal cual, con `MENSAJE_SIN_TIEMPO` como aviso.
+- Nunca se cancela una consulta en marcha desde aquí: toda cancelación se lee
+  como `"tiempo"` (el `statement_timeout` del rol es el único reloj de Postgres).
+- Una conexión perdida no se reintenta: llega como `psycopg.OperationalError`
+  crudo (los dos `ROLLBACK` de `ejecucion` fallan) y acaba en `MENSAJE_BASE_CAIDA`.
+- Ninguna cifra sale del modelo: `explicacion` se enseña como lo que hace la
+  consulta, y las filas son las de la base.
+"""
+
+import json
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+
+import psycopg
+
+from boe_agent.pregunta import ejecucion, guarda, instrucciones, libros
+from boe_agent.pregunta.traductor import ModeloNoResponde, SalidaNoValida
+
+PRESUPUESTO = 120.0
+#: Lo mínimo que tiene que quedar para empezar el segundo intento: un modelo local
+#: tarda más que eso en contestar, y una llamada con menos sólo agota el plazo.
+MINIMO_REINTENTO = 20.0
+MENSAJE_SIN_TIEMPO = (
+    "no quedó tiempo para reintentar: el presupuesto de {segundos:.0f} s se acabó"
+)
+MENSAJE_BASE_CAIDA = "la base de la demo no responde"
+
+
+@dataclass(frozen=True)
+class Respuesta:
+    pregunta: str
+    resultado: str
+    explicacion: str | None = None
+    sql: str | None = None
+    columnas: tuple[str, ...] = ()
+    filas: tuple[tuple, ...] = ()
+    hay_mas: bool = False
+    libros: frozenset[str] = frozenset()
+    cobertura: tuple[tuple, ...] = ()
+    error: str | None = None
+    aviso: str | None = None
+    intento: int = 1
+    segundos: float = 0.0
+    modelo: str = ""
+
+
+def preguntar(pregunta: str, *, traductor, conectar_chat: Callable[[], psycopg.Connection],
+              esquema_texto: str, ejemplos, presupuesto: float = PRESUPUESTO,
+              reloj: Callable[[], float] = time.monotonic) -> Respuesta:
+    """La respuesta a `pregunta`. Nunca lanza por algo que el modelo o
+    Postgres hagan: cada salida es un `resultado` de `Respuesta`.
+
+    Lee el reloj una vez al empezar, una antes de cada llamada al modelo y una
+    al acabar."""
+    inicio = reloj()
+    mensajes = instrucciones.mensajes(esquema_texto, ejemplos, pregunta)
+    base = Respuesta(pregunta, "modelo", modelo=traductor.nombre)
+    ultima = base
+    aviso_sin_tiempo = MENSAJE_SIN_TIEMPO.format(segundos=presupuesto)
+    for intento in (1, 2):
+        restante = presupuesto - (reloj() - inicio)
+        if intento == 1 and restante <= 0:
+            # Ni el primer intento tuvo tiempo: no hay SQL que enseñar.
+            ultima = replace(base, resultado="modelo", error=aviso_sin_tiempo)
+            break
+        if intento == 2 and restante < MINIMO_REINTENTO:
+            # Lo que se enseña es el primer intento, tal cual, con el aviso de por qué no
+            # hubo segundo.
+            ultima = replace(ultima, aviso=aviso_sin_tiempo)
+            break
+        try:
+            t = traductor.traducir(mensajes, timeout=restante)
+        except ModeloNoResponde as exc:
+            if intento == 2:
+                # Con un primer intento que enseñar, el fallo del modelo no lo tapa.
+                ultima = replace(ultima, aviso=aviso_sin_tiempo)
+            else:
+                ultima = replace(base, resultado="modelo", error=str(exc), intento=intento)
+            break
+        except SalidaNoValida as exc:
+            ultima = replace(base, resultado="salida_no_valida", error=exc.crudo, intento=intento)
+            mensajes = mensajes + instrucciones.reintento(exc.crudo, "no es el JSON pedido")
+            continue
+        if t.sql is None:
+            ultima = replace(base, resultado="sin_sql", explicacion=t.explicacion, intento=intento)
+            break
+        try:
+            sql = guarda.comprobar(t.sql)
+        except guarda.Rechazo as exc:
+            ultima = replace(base, resultado="rechazada", explicacion=t.explicacion,
+                             sql=t.sql, error=exc.regla, intento=intento)
+            break
+        conn = None
+        try:
+            conn = conectar_chat()
+            r = ejecucion.ejecutar(conn, sql)
+            aviso = None
+            try:
+                leidos = libros.libros_leidos(r.columnas, r.filas, sql,
+                                              lambda: ejecucion.plan(conn, sql))
+            except ejecucion.ErrorDeConsulta as exc:
+                leidos, aviso = frozenset(), f"no se sabe qué libros leyó: {exc.mensaje}"
+            cobertura = ejecucion.cobertura_de(conn, leidos) if leidos else ()
+            ultima = replace(base, resultado="filas", explicacion=t.explicacion, sql=sql,
+                             columnas=r.columnas, filas=r.filas, hay_mas=r.hay_mas,
+                             libros=leidos, cobertura=cobertura, aviso=aviso, intento=intento)
+            break
+        except ejecucion.ErrorDeConsulta as exc:
+            es_tiempo = exc.tipo == "tiempo"
+            ultima = replace(base, resultado="tiempo" if es_tiempo else "error",
+                             explicacion=t.explicacion, sql=sql, error=exc.mensaje,
+                             intento=intento)
+            pista = f"{exc.mensaje}; escribe una más barata" if es_tiempo else exc.mensaje
+            mensajes = mensajes + instrucciones.reintento(t.crudo, pista)
+        except psycopg.OperationalError:
+            # La base no está: otra llamada al modelo no la arreglaría.
+            ultima = replace(base, resultado="error", explicacion=t.explicacion, sql=sql,
+                             error=MENSAJE_BASE_CAIDA, intento=intento)
+            break
+        except psycopg.Error as exc:
+            # Lo que queda fuera de `ejecucion` (la cobertura con la vista quitada o
+            # sin permiso mientras la app corre): sólo la clase, como en las páginas.
+            ultima = replace(base, resultado="error", explicacion=t.explicacion, sql=sql,
+                             error=type(exc).__name__, intento=intento)
+            break
+        finally:
+            if conn is not None:
+                conn.close()
+    return replace(ultima, segundos=round(reloj() - inicio, 2))
+
+
+def linea_de_registro(r: Respuesta) -> str:
+    """Una línea JSON con lo que pasó, para stdout (§9). Sin filas: su número."""
+    return json.dumps({
+        "pregunta": r.pregunta, "sql": r.sql, "resultado": r.resultado,
+        "filas": len(r.filas), "segundos": r.segundos, "modelo": r.modelo,
+        "intento": r.intento,
+    }, ensure_ascii=False)

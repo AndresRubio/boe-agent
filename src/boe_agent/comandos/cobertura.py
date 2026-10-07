@@ -51,31 +51,50 @@ TABLAS_EXIGIDAS = (
 CONSULTA = "SELECT * FROM v_cobertura ORDER BY libro, figura, ventana NULLS FIRST"
 
 
-def informar(filas) -> None:
-    """Imprime cada fila de `v_cobertura` como `libro/figura[/ventana]:
+def leer_cobertura(conn) -> list[tuple]:
+    """Las filas de `v_cobertura` en el orden del informe. Lanza
+    `EsquemaIncompleto` (sin envolverla) si falta una tabla. No cierra
+    `conn`; la transacción la deshace `leer`.
+
+    Por qué existe: la página `/cobertura` de la demo lee lo mismo que este
+    comando, y dos copias de la consulta divergirían."""
+    return leer(conn, tablas=TABLAS_EXIGIDAS, consulta=CONSULTA)
+
+
+def lineas(filas) -> list[str]:
+    """Cada fila de `v_cobertura` como `libro/figura[/ventana]:
     numerador/denominador = porcentaje [poblacion]`, nunca un porcentaje sin
-    su par. No devuelve nada, no toca la base y no sale a la red.
+    su par. No toca la base y no sale a la red.
 
     Por qué: reutiliza `Cuota.porcentaje`, que ya decide que una cuota sobre
     una población vacía no es un 0 % -- una segunda cuenta aquí sería una
-    segunda definición libre de divergir de la primera."""
+    segunda definición libre de divergir de la primera. Devuelve líneas y no
+    imprime para que la demo pinte exactamente lo que el comando imprime."""
+    salida = []
     for libro, figura, ventana, numerador, denominador, poblacion in filas:
         cuota = Cuota(numerador, denominador, poblacion)
         etiqueta = f"{libro}/{figura}" if ventana is None else f"{libro}/{figura}/{ventana}"
         porcentaje = (
             "sin denominador" if cuota.porcentaje is None else f"{cuota.porcentaje:.3f}%"
         )
-        print(
+        salida.append(
             f"{etiqueta}: {cuota.numerador}/{cuota.denominador} = "
             f"{porcentaje}  [{cuota.poblacion}]"
         )
+    return salida
 
 
+def informar(filas) -> None:
+    """Imprime `lineas(filas)`, una por línea. No toca la base."""
+    for linea in lineas(filas):
+        print(linea)
 
 
 #: El nombre antiguo, para quien lo importara antes de que `comandos/cola.py`
 #: lo necesitara público (2026-09-23).
 _informar = informar
+
+
 def _main() -> None:
     """Lee `v_cobertura` de la base configurada en `BOE_AGENT_DSN` e
     imprime cada fila. **No aplica ninguna migración y no escribe nada**:
@@ -94,7 +113,7 @@ def _main() -> None:
 
     conn = conectar()
     try:
-        filas = leer(conn, tablas=TABLAS_EXIGIDAS, consulta=CONSULTA)
+        filas = leer_cobertura(conn)
     except EsquemaIncompleto as exc:
         print(f"no se puede leer la cobertura: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc

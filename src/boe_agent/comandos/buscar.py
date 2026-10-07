@@ -118,23 +118,39 @@ FORMATO = {
 }
 
 
-def _informar(texto: str, resultados: dict[str, list[tuple]]) -> None:
-    """Imprime la línea de resumen y, por corpus, su cabecera y como mucho
-    `MAXIMO_FILAS` filas. No devuelve nada, no toca la base y no sale a la
-    red.
+def leer_busqueda(conn, texto: str) -> dict[str, list[tuple]]:
+    """Comprueba las tablas y las funciones de `0018` y `0024` y lee los
+    cinco corpus para `texto`, en el orden de `CORPUS`. Lanza
+    `EsquemaIncompleto` (sin envolverla) si falta algo. No cierra `conn`."""
+    exigir_funciones(conn, tablas=TABLAS_EXIGIDAS, firmas=list(FUNCIONES_EXIGIDAS))
+    return {
+        corpus: leer(conn, tablas=TABLAS_EXIGIDAS, consulta=consulta, parametros=(texto,))
+        for corpus, consulta in CORPUS
+    }
+
+
+def lineas_busqueda(texto: str, resultados: dict[str, list[tuple]]) -> list[str]:
+    """La línea de resumen y, por corpus, su cabecera y como mucho
+    `MAXIMO_FILAS` filas. Pura: no toca la base y no sale a la red.
 
     Por qué: el resumen lleva la cuenta entera aunque las filas se corten,
     para que veinte filas impresas no se lean como veinte coincidencias."""
     cuentas = " · ".join(f"{len(resultados[c])} {c}" for c, _ in CORPUS)
-    print(f'"{texto}": {cuentas}')
+    salida = [f'"{texto}": {cuentas}']
     for corpus, _consulta in CORPUS:
         filas = resultados[corpus]
         if not filas:
-            print(f"{corpus}: (ninguna)")
+            salida.append(f"{corpus}: (ninguna)")
             continue
-        print(f"{corpus}:")
-        for fila in filas[:MAXIMO_FILAS]:
-            print(FORMATO[corpus](fila))
+        salida.append(f"{corpus}:")
+        salida.extend(FORMATO[corpus](fila) for fila in filas[:MAXIMO_FILAS])
+    return salida
+
+
+def _informar(texto: str, resultados: dict[str, list[tuple]]) -> None:
+    """Imprime `lineas_busqueda(texto, resultados)`. No toca la base."""
+    for linea in lineas_busqueda(texto, resultados):
+        print(linea)
 
 
 def _main() -> None:
@@ -164,11 +180,7 @@ def _main() -> None:
 
     conn = conectar()
     try:
-        exigir_funciones(conn, tablas=TABLAS_EXIGIDAS, firmas=list(FUNCIONES_EXIGIDAS))
-        resultados = {
-            corpus: leer(conn, tablas=TABLAS_EXIGIDAS, consulta=consulta, parametros=(texto,))
-            for corpus, consulta in CORPUS
-        }
+        resultados = leer_busqueda(conn, texto)
     except EsquemaIncompleto as exc:
         print(f"no se puede buscar: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc

@@ -1,0 +1,330 @@
+"""La demo: las páginas de sólo lectura y, desde la tarea 11, el chat
+(diseño 2026-10-01-demo-web §4, §5).
+
+Capa `web/`, a la altura de `comandos/`: importa `db/`, `dominio/`,
+`pregunta/` y los lectores y constructores de líneas de `comandos/`; nada
+la importa. Cada página abre su conexión como `boe_demo_paginas` y la
+cierra al acabar: ninguna conexión se comparte entre peticiones (§3, 4).
+Los endpoints son `def` y no `async def` (AGENTS.md: sin async); FastAPI
+los corre en su pool de hilos.
+
+Invariante: una página pinta las líneas que imprime su comando, ni una más
+ni una menos (§4.1).
+"""
+
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+
+import psycopg
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse
+from fastapi.templating import Jinja2Templates
+from markupsafe import escape
+
+from boe_agent.comandos import buscar, cobertura, ficha, metricas, retrasos
+from boe_agent.db import ficha as db_ficha
+from boe_agent.db.conexion import conectar
+from boe_agent.db.lectura import leer
+from boe_agent.db.migraciones import EsquemaIncompleto
+from boe_agent.dominio.entrada_ficha import Enmascarado, Nif, Texto, clasificar
+from boe_agent.pregunta import flujo
+from boe_agent.web import enlaces
+
+PLANTILLAS = Jinja2Templates(directory=str(Path(__file__).parent / "plantillas"))
+
+
+# Los filtros reciben el conjunto de órganos como argumento posicional de Jinja
+# (`{{ linea | enlazar(sin_enlace) }}`); las funciones lo piden por nombre. Sin
+# valor por defecto y exigiendo un `frozenset`: una plantilla que olvide pasarlo
+# (o pase una variable que no está en el contexto, un `Undefined` que itera como
+# vacío) enlazaría todos los órganos en silencio; así falla en las pruebas.
+def _conjunto(sin_enlace) -> frozenset[str]:
+    if not isinstance(sin_enlace, frozenset):
+        raise TypeError(f"sin_enlace ha de ser un frozenset, no {type(sin_enlace).__name__}")
+    return sin_enlace
+
+
+def _filtro_enlazar(texto, sin_enlace):
+    return enlaces.enlazar(texto, sin_enlace=_conjunto(sin_enlace))
+
+
+def _filtro_chat(texto, sin_enlace):
+    return enlaces.para_el_chat(texto, sin_enlace=_conjunto(sin_enlace))
+
+
+#: Lo más que una celda del chat enseña en pantalla. Por qué (enmienda A14): una
+#: fila puede traer un valor de 1 MB y caben 201 filas bajo los límites del rol.
+MAXIMO_DE_CELDA = 500
+
+
+def _filtro_chat_texto(texto) -> str:
+    """Lo que el modelo o Postgres escribieron (el SQL, un error, la salida
+    cruda, un aviso), con las personas físicas enmascaradas y nada enlazado.
+
+    Por qué (A5): el SQL y los mensajes de Postgres repiten datos
+    (`invalid input syntax for type integer: "12345678Z"`), y un NIF en una
+    ficha enlazada no tiene sentido dentro de un `<pre>`. Jinja lo escapa."""
+    return enlaces.enmascarar_personas(texto)
+
+
+def _filtro_celda(valor, sin_enlace):
+    """Una celda del chat: `para_el_chat`, cortada a `MAXIMO_DE_CELDA`
+    caracteres con `…`.
+
+    Por qué se corta después de enmascarar y se vuelve a enmascarar: cortar
+    antes podría partir un DNI y dejar ocho de sus nueve caracteres a la vista;
+    cortar después sólo parte una máscara (`****5`, nada que ocultar). Y un
+    corte puede dejar al final una palabra de nueve caracteres que antes era
+    la cabeza de una más larga (`12345678Z999` → `12345678Z`), por eso la
+    segunda pasada. Una celda cortada no se enlaza: lo que queda es el
+    principio de un texto largo, no un NIF."""
+    conjunto = _conjunto(sin_enlace)
+    texto = enlaces.enmascarar_personas(valor)
+    if len(texto) <= MAXIMO_DE_CELDA:
+        return enlaces.enlazar(texto, sin_enlace=conjunto)
+    return escape(enlaces.enmascarar_personas(texto[:MAXIMO_DE_CELDA]) + "…")
+
+
+PLANTILLAS.env.filters["enlazar"] = _filtro_enlazar
+PLANTILLAS.env.filters["chat"] = _filtro_chat
+PLANTILLAS.env.filters["chat_texto"] = _filtro_chat_texto
+PLANTILLAS.env.filters["celda"] = _filtro_celda
+
+#: Lo más largo que puede ser una pregunta. Por qué: el prompt fijo deja `MARGEN`
+#: fichas de holgura en `NUM_CTX`; una pregunta de miles de caracteres lo
+#: desbordaría y Ollama truncaría por el principio, que es el esquema.
+LARGO_MAXIMO_PREGUNTA = 500
+MENSAJE_PREGUNTA_LARGA = (
+    f"la pregunta es demasiado larga: como mucho {LARGO_MAXIMO_PREGUNTA} caracteres")
+
+AVISO_DOS_LIBROS = "esta consulta leyó tablas de los dos libros; los dos libros nunca se suman"
+
+#: Qué dice la página de cada salida que no es una tabla (§9).
+TITULO_DEL_RESULTADO = {
+    "rechazada": "la comprobación previa la rechazó",
+    "error": "Postgres la rechazó",
+    "tiempo": "la consulta no acabó",
+    "modelo": "no hubo respuesta del modelo",
+    "salida_no_valida": "la salida del modelo no es el JSON pedido (sin interpretar)",
+}
+
+#: DW-11 (el dueño, 2026-10-02): una demo en pantalla no hace fichas de personas.
+MENSAJE_PERSONA = "la demo no muestra fichas de personas físicas"
+
+
+def _es_de_persona(clave: str) -> bool:
+    """`True` si `clave` no tiene ficha en la demo: la de una persona física
+    (`nif:X`) o una `idp:N`.
+
+    Por qué `idp:N` (DW-18, el dueño, 2026-10-05): es un beneficiario al que
+    BDNS ocultó el NIF, lo que hace con las personas físicas; tratarlo como una
+    persona evita un expediente de alguien a quien no se puede identificar."""
+    # Una clave con `*` sería un NIF enmascarado: no llega a ficha aunque hoy
+    # ninguna se resuelva así (la 0029 les deja la clave en NULL).
+    if clave.startswith("idp:"):
+        return True
+    return clave.startswith("nif:") and (
+        "*" in clave or enlaces.es_nif_de_persona(clave[4:]))
+
+
+@dataclass(frozen=True)
+class Configuracion:
+    """Lo que la app necesita, leído del entorno por `comandos/web.py`."""
+
+    dsn_paginas: str
+    dsn_chat: str
+    traductor: object | None = None
+    esquema_texto: str = ""
+    ejemplos: tuple = ()
+    presupuesto: float = flujo.PRESUPUESTO
+
+
+def crear_app(config: Configuracion) -> FastAPI:
+    """La app con sus rutas. No conecta hasta la primera petición."""
+    app = FastAPI(title="boe-agent · demo", docs_url=None, redoc_url=None, openapi_url=None)
+
+    @contextmanager
+    def conexion():
+        conn = conectar(config.dsn_paginas)
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+    organos_de_compra: dict[str, frozenset[str]] = {}
+
+    def sin_enlace() -> frozenset[str]:
+        """Los NIF de `organo` (DW-17), leídos con el rol de las páginas la
+        primera vez que una página los pide y guardados mientras viva la app
+        (si no salen vacíos).
+
+        Por qué perezoso: crear la app no conecta, y los 503 han de poder
+        pintarse con la copia caída. Si la lectura falla no se guarda nada, y
+        el error sigue su camino por los manejadores de abajo."""
+        if "nifs" not in organos_de_compra:
+            with conexion() as conn:
+                filas = leer(
+                    conn, tablas=("organo",), consulta="SELECT nif_organo FROM organo")
+            nifs = frozenset(fila[0].upper() for fila in filas if fila[0])
+            # Un `organo` vacío (la copia aún sin proyectar) no se guarda: si
+            # se guardara, todos los órganos saldrían enlazados mientras viva
+            # la app. Se vuelve a leer en la página siguiente.
+            if not nifs:
+                return nifs
+            organos_de_compra["nifs"] = nifs
+        return organos_de_compra["nifs"]
+
+    def pagina(request, titulo, lineas, *, formulario=None, valor="", estado=200,
+               con_enlaces=True):
+        # Las páginas de error no leen la base para decidir qué se enlaza: la
+        # copia puede ser justo lo que falla.
+        sin = sin_enlace() if lineas and con_enlaces else frozenset()
+        return PLANTILLAS.TemplateResponse(
+            request,
+            "lineas.html",
+            {"titulo": titulo, "lineas": lineas, "formulario": formulario, "valor": valor,
+             "sin_enlace": sin},
+            status_code=estado,
+        )
+
+    @app.exception_handler(EsquemaIncompleto)
+    def esquema_incompleto(request: Request, exc: EsquemaIncompleto):
+        return pagina(
+            request, "a la copia le falta esquema", [str(exc)], estado=503,
+            con_enlaces=False)
+
+    @app.exception_handler(psycopg.OperationalError)
+    def base_sin_respuesta(request: Request, exc: psycopg.OperationalError):
+        # Sólo el nombre de la clase: el mensaje puede llevar el DSN o datos.
+        # Cubre la copia parada o inalcanzable y `QueryCanceled` (el
+        # `statement_timeout` de 30 s de las páginas).
+        return pagina(
+            request, "la base de la demo no responde", [type(exc).__name__], estado=503,
+            con_enlaces=False)
+
+    @app.exception_handler(psycopg.DataError)
+    def entrada_no_valida(request: Request, exc: psycopg.DataError):
+        # Lo que Postgres no acepta como texto (un NUL en `q`): culpa de la
+        # entrada, no de la base. Sólo la clase, por lo mismo que arriba.
+        return pagina(
+            request, "la entrada no es válida", [type(exc).__name__], estado=400,
+            con_enlaces=False)
+
+    @app.get("/", response_class=HTMLResponse)
+    def inicio(request: Request):
+        with conexion() as conn:
+            filas = cobertura.leer_cobertura(conn)
+        periodo = [fila for fila in filas if fila[1] in db_ficha.FIGURAS_DE_PERIODO]
+        return pagina(request, "qué hay cargado", cobertura.lineas(periodo))
+
+    @app.get("/cobertura", response_class=HTMLResponse)
+    def pagina_cobertura(request: Request):
+        with conexion() as conn:
+            filas = cobertura.leer_cobertura(conn)
+        return pagina(request, "cobertura", cobertura.lineas(filas))
+
+    @app.get("/retrasos", response_class=HTMLResponse)
+    def pagina_retrasos(request: Request):
+        with conexion() as conn:
+            filas = retrasos.leer_retrasos(conn)
+        return pagina(request, "retrasos de publicación", retrasos.lineas_retrasos(filas))
+
+    @app.get("/metricas", response_class=HTMLResponse)
+    def pagina_metricas(request: Request):
+        try:
+            medidas = metricas.medidas()
+        except metricas.MedidaImposible as exc:
+            return pagina(request, "métricas", [str(exc)], estado=503, con_enlaces=False)
+        with conexion() as conn:
+            filas, companeras = metricas.leer_metricas(conn)
+        return pagina(request, "métricas", metricas.lineas_informe(filas, companeras, medidas))
+
+    @app.get("/buscar", response_class=HTMLResponse)
+    def pagina_buscar(request: Request, q: str = ""):
+        texto = q.strip()
+        if not texto:
+            return pagina(request, "buscar", [], formulario="buscar")
+        with conexion() as conn:
+            resultados = buscar.leer_busqueda(conn, texto)
+        return pagina(
+            request, "buscar", buscar.lineas_busqueda(texto, resultados),
+            formulario="buscar", valor=texto)
+
+    def lineas_de_ficha(texto: str) -> list[str]:
+        """Lo que `comandos.ficha` imprimiría para `texto`, salvo las dos
+        negativas de la demo: lo enmascarado (como el comando, antes de
+        conectar) y un NIF de persona física, tecleado o resuelto (DW-11).
+
+        Por qué `Texto` para `LANZAROTE`: `clasificar` lo da por `Nif` (las
+        formas K, L y M aceptan cuerpos sin dígitos); sin dígito no es una
+        persona ni un NIF, y se busca como un nombre (A1)."""
+        entrada = clasificar(texto)
+        if isinstance(entrada, Enmascarado):
+            return [ficha.MENSAJE_ENMASCARADO]
+        if isinstance(entrada, Nif):
+            if enlaces.es_nif_de_persona(entrada.valor):
+                return [MENSAJE_PERSONA]
+            if not enlaces.es_enlazable(entrada.valor):
+                entrada = Texto(texto)
+        with conexion() as conn:
+            resolucion = db_ficha.resolver(conn, entrada)
+            leida = None
+            if isinstance(resolucion, db_ficha.Unica):
+                if _es_de_persona(resolucion.clave):
+                    return [MENSAJE_PERSONA]
+                leida = db_ficha.leer_ficha(
+                    conn, resolucion.clave, tablas=ficha.TABLAS_EXIGIDAS)
+        lineas, _codigo = ficha.lineas_salida(texto, resolucion, leida)
+        return lineas
+
+    @app.get("/ficha/{nif}", response_class=HTMLResponse)
+    def ficha_por_nif(request: Request, nif: str):
+        texto = nif.strip()
+        if not texto:  # `clasificar` lanza con una entrada vacía
+            return pagina(request, "ficha", [], formulario="ficha")
+        return pagina(
+            request, "ficha", lineas_de_ficha(texto), formulario="ficha", valor=texto)
+
+    @app.get("/ficha", response_class=HTMLResponse)
+    def ficha_por_texto(request: Request, q: str = ""):
+        texto = q.strip()
+        if not texto:
+            return pagina(request, "ficha", [], formulario="ficha")
+        return pagina(
+            request, "ficha", lineas_de_ficha(texto), formulario="ficha", valor=texto)
+
+    @app.get("/preguntar", response_class=HTMLResponse)
+    def pagina_preguntar(request: Request, q: str = ""):
+        texto = q.strip()
+        r = None
+        sin = frozenset()
+        if len(texto) > LARGO_MAXIMO_PREGUNTA:
+            # Ni modelo ni base: no hay nada que preguntar con eso.
+            r = flujo.Respuesta("", "pregunta_larga", error=MENSAJE_PREGUNTA_LARGA)
+        elif texto:
+            # Antes de gastar el tiempo del modelo: si la copia no responde, el
+            # 503 sale ya y no tras minutos de espera.
+            sin = sin_enlace()
+            if config.traductor is None:
+                r = flujo.Respuesta(texto, "modelo", error="la demo arrancó sin modelo")
+            else:
+                r = flujo.preguntar(
+                    texto, traductor=config.traductor,
+                    conectar_chat=lambda: conectar(config.dsn_chat),
+                    esquema_texto=config.esquema_texto, ejemplos=config.ejemplos,
+                    presupuesto=config.presupuesto)
+                print(flujo.linea_de_registro(r), flush=True)
+        lineas = []
+        if r is not None:
+            for libro in sorted(r.libros):
+                lineas.extend(metricas.lineas_companeras(libro, r.cobertura))
+        return PLANTILLAS.TemplateResponse(request, "preguntar.html", {
+            "titulo": "preguntar", "valor": texto, "r": r, "lineas": lineas,
+            "dos_libros": r is not None and len(r.libros) == 2,
+            "aviso_dos_libros": AVISO_DOS_LIBROS,
+            "titulo_del_resultado": TITULO_DEL_RESULTADO,
+            "sin_enlace": sin,
+        })
+
+    return app
