@@ -52,7 +52,7 @@ and 11 important problems — contract money summed 5.2× too high, no contract 
 allowlist, a function revoke that did nothing, a row cap that capped nothing, ledger
 detection wrong both ways, a prompt Ollama would silently truncate, personal NIFs turned
 into dossiers. Its review is not committed; every fix it led to is folded into the
-sections below, and the owner decided DW-11 to DW-18.)*
+sections below, and the owner decided DW-11 to DW-21.)*
 
 | # | Decision | By |
 |---|---|---|
@@ -75,6 +75,8 @@ sections below, and the owner decided DW-11 to DW-18.)*
 | DW-17 | A **buying body's NIF** (`organo.nif_organo`) is shown as text, never a link, on the pages and in the chat: its dossier would show what it *won*, and 179 of 185 have nothing there | owner, 2026-10-05 |
 | DW-18 | A **grant beneficiary with no NIF** (an `idp:N` key: BDNS withheld the NIF, which it does for natural persons; 85 on 5433, all `sin_clasificar`) gets **no dossier**, like a natural person's NIF (DW-11) | owner, 2026-10-05 |
 | DW-19 | The frozen prompt can be **baked into an Ollama model** with a Modelfile (`SYSTEM`, the few-shot as `MESSAGE` lines, `PARAMETER num_ctx/temperature/num_predict`); the app then sends only the question. A Modelfile stores no KV cache: the prefill is still paid once per model load (§5.4) | owner, 2026-10-06 |
+| DW-20 | The demo's model is **gemma4** (`gemma4:latest`, served baked as `boe-demo-gemma4:3ef39f777eb8`): it scored best on both slices (dev 13/20, 14/20 with retry; held-out 5/10) against qwen2.5-coder 7b and 3b. The comparison and its raw outputs are kept in `2026-10-06-demo-latencia.md` and the folder beside it | owner, 2026-10-07 |
+| DW-21 | The model keeps writing `explicacion`. Dropping it cut warm latency 26–45% with no measured accuracy cost on dev, but: with about half the answers wrong, the explanation is how a viewer tells a wrong query from a right one; it is the whole answer when `sql` is null; on the Mac GPU it costs about 1 s on a 2–4 s answer; and changing the prompt now would retire the frozen huella, the baked model and the held-out comparison. Revisit in the AWS session, where CPU generation makes it cost more (a capped one-sentence explanation is the middle option) | delegated by the owner to Claude, 2026-10-07 |
 | — | The 30 evaluation questions (`datos/preguntas_demo.csv`, 2026-10-05) are approved | owner, 2026-10-05 |
 
 Everything else in this document is reversible by an edit. Nothing here writes a migration.

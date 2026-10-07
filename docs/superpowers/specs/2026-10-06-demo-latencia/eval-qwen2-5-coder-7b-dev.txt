@@ -1,0 +1,57 @@
+huella del prompt: 3ef39f777eb8
+modelo: qwen2.5-coder:7b · tramo: desarrollo
+carga y calentamiento: 28.2 s · el prompt fijo ocupa 4558 de 8192 fichas
+p01: acierto (intento 1, 5.45 s)
+p02: acierto (intento 1, 1.98 s)
+p04: acierto (intento 1, 3.8 s)
+p05: fallo (intento 1, 4.29 s)
+   pregunta: Which five companies, by tax ID, won the most contract money on their own?
+   referencia: SELECT nif_adjudicatario, sum(importe_propio) AS importe_propio FROM v_adjudicacion WHERE nif_adjudicatario IS NOT NULL GROUP BY nif_adjudicatario ORDER BY importe_propio DESC NULLS LAST LIMIT 5
+   modelo [filas]: SELECT nif_adjudicatario, sum(importe_propio) AS importe_propio FROM v_adjudicacion WHERE adjudicatario_sin_clave = false GROUP BY nif_adjudicatario ORDER BY importe_propio DESC LIMIT 5
+p07: fallo (intento 2, 8.27 s)
+   pregunta: ¿Cuántos contratos vigentes tienen un adjudicatario sin clave y cuántos contratos vigentes hay en total?
+   referencia: SELECT numerador, denominador FROM v_cobertura WHERE libro = 'contratos' AND figura = 'adjudicatario sin clave' AND ventana IS NULL
+   modelo [filas]: SELECT sum(adjudicatario_sin_clave::int) AS adjudicatarios_sin_clave, count(*) AS contratos_vigentes FROM v_adjudicacion WHERE nif_adjudicatario IS NOT NULL
+p08: fallo (intento 2, 7.98 s)
+   pregunta: ¿Cuál es la mediana del retraso de publicación de las concesiones de febrero de 2025, en días?
+   referencia: SELECT retraso_p50 FROM v_retraso_publicacion WHERE mes = '2025-02'
+   modelo [sin_sql]: —
+p10: fallo (intento 2, 13.43 s)
+   pregunta: ¿Cuánto dinero público ha recibido en total la empresa con NIF A28006104, entre subvenciones y contratos?
+   referencia: SELECT euros_concesiones, euros_contratos FROM v_metrica_solapamiento WHERE nif = 'A28006104'
+   modelo [error]: SELECT sum(ayuda_equivalente) AS dinero_subvenciones, sum(importe_lote) FILTER (WHERE representa_al_lote) AS dinero_contratos FROM concesion WHERE nif_beneficiario = 'A28006104' UNION ALL SELECT sum(importe_lote) FILTER (WHERE representa_al_lote) AS dinero_subvenciones, sum(importe_lote) FILTER (WHERE representa_al_lote) AS dinero_contratos FROM v_adjudicacion WHERE nif_adjudicatario = 'A28006104' · column "importe_lote" does not exist
+LINE 1: ...um(ayuda_equivalente) AS dinero_subvenciones, sum(importe_lo...
+                                                             ^
+p11: acierto (intento 2, 12.35 s)
+p13: fallo (intento 2, 12.04 s)
+   pregunta: ¿Qué cinco convocantes pagaron a más beneficiarios distintos?
+   referencia: SELECT m.beneficiarios FROM v_metrica_concentracion_convocante m WHERE m.libro = 'concesiones' ORDER BY 1 DESC LIMIT 5
+   modelo [error]: SELECT c.nivel1, c.nivel2, c.nivel3, count(DISTINCT e.clave) AS beneficiarios FROM convocante c JOIN v_concesion_rollup r ON c.id = r.convocante_id JOIN entidad e ON e.nif = r.nif_beneficiario WHERE r.valid_to IS NULL GROUP BY c.nivel1, c.nivel2, c.nivel3 ORDER BY beneficiarios DESC LIMIT 5 · column r.valid_to does not exist
+LINE 1: ...OIN entidad e ON e.nif = r.nif_beneficiario WHERE r.valid_to...
+                                                             ^
+p14: acierto (intento 1, 4.4 s)
+p16: fallo (intento 1, 3.83 s)
+   pregunta: ¿Cómo se llama el instrumento de ayuda con más concesiones vigentes?
+   referencia: SELECT count(*) AS concesiones FROM concesion c JOIN instrumentos i ON i.id = c.instrumento AND i.valid_to IS NULL WHERE c.valid_to IS NULL GROUP BY i.descripcion ORDER BY concesiones DESC LIMIT 1
+   modelo [filas]: SELECT instrumento_raw FROM concesion WHERE valid_to IS NULL GROUP BY instrumento_raw ORDER BY count(*) DESC LIMIT 1
+p17: fallo (intento 1, 3.48 s)
+   pregunta: ¿Cuánto dinero se concedió en el último día de cada mes?
+   referencia: SELECT euros_ultimo_dia FROM v_metrica_fin_de_mes WHERE libro = 'concesiones' ORDER BY mes
+   modelo [filas]: SELECT mes, euros_ultimo_dia FROM v_metrica_fin_de_mes ORDER BY mes DESC LIMIT 10
+p19: acierto (intento 1, 4.14 s)
+p20: fallo (intento 2, 9.3 s)
+   pregunta: ¿Cuántas concesiones vigentes ha pagado la Diputación Provincial de Barcelona y cuánta ayuda equivalente suman?
+   referencia: SELECT count(*) AS concesiones, sum(r.ayuda_equivalente) AS ayuda_equivalente FROM v_concesion_rollup r JOIN buscar_convocantes('diputación provincial de barcelona') b ON b.id = r.convocante_id
+   modelo [filas]: SELECT count(*) AS concesiones, sum(ayuda_equivalente) AS ayuda_equivalente FROM concesion WHERE valid_to IS NULL AND nif_beneficiario = 'X0000000X'
+p22: fallo (intento 1, 5.43 s)
+   pregunta: Entre los convocantes que han pagado a más de 100 beneficiarios, ¿qué tres tienen el índice de concentración HHI más alto?
+   referencia: SELECT m.hhi FROM v_metrica_concentracion_convocante m WHERE m.libro = 'concesiones' AND m.beneficiarios > 100 ORDER BY 1 DESC LIMIT 3
+   modelo [filas]: SELECT convocante_id, hhi FROM v_metrica_concentracion_convocante WHERE concesiones > 100 ORDER BY hhi DESC LIMIT 3
+p23: acierto (intento 1, 3.65 s)
+p25: acierto (intento 1, 3.77 s)
+p26: acierto (intento 1, 3.89 s)
+p28: acierto (intento 1, 5.46 s)
+p29: acierto (intento 2, 10.82 s)
+primer intento 9/20 · con reintento 11/20
+latencia mediana 4.9 s · máxima 13.4 s
+modelo descargado; /api/ps vacío

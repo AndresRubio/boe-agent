@@ -1,0 +1,54 @@
+huella del prompt: 8a3a7b58d219
+modelo: gemma4:latest · tramo: desarrollo
+carga y calentamiento: 21.7 s · el prompt fijo ocupa 4630 de 8192 fichas
+p01: acierto (intento 1, 4.73 s)
+p02: acierto (intento 1, 1.19 s)
+p04: acierto (intento 1, 3.27 s)
+p05: fallo (intento 1, 3.46 s)
+   pregunta: Which five companies, by tax ID, won the most contract money on their own?
+   referencia: SELECT nif_adjudicatario, sum(importe_propio) AS importe_propio FROM v_adjudicacion WHERE nif_adjudicatario IS NOT NULL GROUP BY nif_adjudicatario ORDER BY importe_propio DESC NULLS LAST LIMIT 5
+   modelo [filas]: SELECT nif_adjudicatario, sum(importe_propio) AS total_ganado FROM v_adjudicacion WHERE nif_adjudicatario IS NOT NULL GROUP BY nif_adjudicatario ORDER BY total_ganado DESC LIMIT 5
+p07: acierto (intento 1, 3.12 s)
+p08: acierto (intento 2, 6.93 s)
+p10: fallo (intento 2, 12.95 s)
+   pregunta: ¿Cuánto dinero público ha recibido en total la empresa con NIF A28006104, entre subvenciones y contratos?
+   referencia: SELECT euros_concesiones, euros_contratos FROM v_metrica_solapamiento WHERE nif = 'A28006104'
+   modelo [error]: WITH concesiones_total AS (SELECT COALESCE(SUM(ayuda_equivalente), 0) AS total_concesiones FROM concesion WHERE valid_to IS NULL AND nif_beneficiario = 'A28006104'), contratos_total AS (SELECT COALESCE(SUM(importe_propio), 0) AS total_contratos FROM v_adjudicacion WHERE nif_adjudicatario = 'A28006104') SELECT total_concesiones, total_contratos, (total_concesiones + total_contratos) AS total_general · column "total_concesiones" does not exist
+LINE 1: ...ion WHERE nif_adjudicatario = 'A28006104') SELECT total_conc...
+                                                             ^
+p11: fallo (intento 2, 10.24 s)
+   pregunta: ¿Cuánto dinero se adjudicó en lotes de contratos publicados en febrero de 2025?
+   referencia: SELECT sum(a.importe_lote) FILTER (WHERE a.representa_al_lote) AS euros FROM v_adjudicacion a JOIN (SELECT DISTINCT documento_id, ventana FROM l0_documentos) d USING (documento_id) WHERE d.ventana::date >= DATE '2025-02-01' AND d.ventana::date < DATE '2025-03-01'
+   modelo [error]: SELECT sum(v_adjudicacion.importe_lote) FILTER (WHERE v_adjudicacion.representa_al_lote) AS euros_adjudicados FROM v_adjudicacion JOIN (SELECT DISTINCT documento_id, ventana FROM l0_documentos) ON v_adjudicacion.documento_id = documento_id WHERE ventana >= '2025-02-01' AND ventana < '2025-03-01' GROUP BY 1 · column reference "documento_id" is ambiguous
+LINE 1: ...M l0_documentos) ON v_adjudicacion.documento_id = documento_...
+                                                             ^
+p13: fallo (intento 2, 13.06 s)
+   pregunta: ¿Qué cinco convocantes pagaron a más beneficiarios distintos?
+   referencia: SELECT m.beneficiarios FROM v_metrica_concentracion_convocante m WHERE m.libro = 'concesiones' ORDER BY 1 DESC LIMIT 5
+   modelo [error]: WITH convocantes_ordenados AS (SELECT convocante_id, COUNT(DISTINCT nif_beneficiario) AS beneficiarios FROM v_concesion_rollup WHERE valid_to IS NULL GROUP BY convocante_id ORDER BY beneficiarios DESC LIMIT 5) SELECT b.nivel1, b.nivel2, b.nivel3, c.beneficiarios FROM convocantes_ordenados c JOIN convocante c ON c.convocante_id = c.id JOIN buscar_convocantes(c.nivel1 || ' ' || c.nivel2 || ' ' || c.nivel3) b ON b.id = c.id ORDER BY c.beneficiarios DESC · column "valid_to" does not exist
+LINE 1: ...o) AS beneficiarios FROM v_concesion_rollup WHERE valid_to I...
+                                                             ^
+p14: acierto (intento 1, 3.83 s)
+p16: acierto (intento 1, 3.8 s)
+p17: acierto (intento 1, 3.53 s)
+p19: acierto (intento 1, 3.06 s)
+p20: fallo (intento 2, 8.83 s)
+   pregunta: ¿Cuántas concesiones vigentes ha pagado la Diputación Provincial de Barcelona y cuánta ayuda equivalente suman?
+   referencia: SELECT count(*) AS concesiones, sum(r.ayuda_equivalente) AS ayuda_equivalente FROM v_concesion_rollup r JOIN buscar_convocantes('diputación provincial de barcelona') b ON b.id = r.convocante_id
+   modelo [error]: WITH convocantes_filtrados AS (SELECT id FROM buscar_convocantes('Diputación Provincial de Barcelona')) SELECT SUM(c.ayuda_equivalente) AS ayuda_equivalente, COUNT(c.id) AS concesiones FROM v_concesion_rollup c JOIN convocantes_filtrados cf ON c.convocante_id = cf.id WHERE c.valid_to IS NULL · column c.valid_to does not exist
+LINE 1: ...tes_filtrados cf ON c.convocante_id = cf.id WHERE c.valid_to...
+                                                             ^
+p22: acierto (intento 2, 11.54 s)
+p23: acierto (intento 1, 2.59 s)
+p25: acierto (intento 1, 3.52 s)
+p26: acierto (intento 2, 6.6 s)
+p28: acierto (intento 1, 5.83 s)
+p29: fallo (intento 2, 9.73 s)
+   pregunta: ¿Qué proporción de toda la ayuda equivalente de concesiones concedió el convocante que más concedió? Responde como fracción entre 0 y 1.
+   referencia: SELECT max(euros) / sum(euros) AS proporcion FROM v_metrica_concentracion_convocante WHERE libro = 'concesiones'
+   modelo [error]: WITH total_ayuda AS (SELECT sum(ayuda_equivalente) AS total_sum FROM concesion_rollup WHERE valid_to IS NULL), convocante_max AS (SELECT convocante_id, sum(ayuda_equivalente) AS ayuda_total FROM concesion_rollup WHERE valid_to IS NULL GROUP BY convocante_id ORDER BY ayuda_total DESC LIMIT 1) SELECT (SELECT ayuda_total FROM convocante_max) / (SELECT total_sum FROM total_ayuda) AS proporcion FROM total_ayuda, convocante_max · relation "concesion_rollup" does not exist
+LINE 1: ... (SELECT sum(ayuda_equivalente) AS total_sum FROM concesion_...
+                                                             ^
+primer intento 11/20 · con reintento 14/20
+latencia mediana 4.3 s · máxima 13.1 s
+modelo descargado; /api/ps vacío

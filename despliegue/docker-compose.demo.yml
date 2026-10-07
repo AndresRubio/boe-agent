@@ -41,9 +41,9 @@ services:
       BOE_DEMO_DSN_CHAT: postgresql://boe_demo_chat:${BOE_DEMO_CLAVE_CHAT:-boe_demo_chat}@db:5432/boe
       # Docker en macOS no ve la GPU: el modelo es el Ollama del Mac.
       BOE_DEMO_MODELO_URL: http://host.docker.internal:11434
-      # `:-` y no `:?`: con `:?` todo `docker compose` (también `down`, `logs`, `up -d db`)
-      # fallaría sin la variable. Sin ella, `comandos.web` sale con 2 y la nombra.
-      BOE_DEMO_MODELO: ${BOE_DEMO_MODELO:-}
+      # El modelo elegido (DW-20): gemma4 con el prompt horneado (DW-19). Si no existe en el
+      # Ollama del Mac, `comandos.web` sale con 2 y lo nombra; LEEME dice cómo crearlo.
+      BOE_DEMO_MODELO: ${BOE_DEMO_MODELO:-boe-demo-gemma4:3ef39f777eb8}
     ports:
       - "127.0.0.1:8000:8000"
 

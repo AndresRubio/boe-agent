@@ -1,0 +1,63 @@
+huella del prompt: 43f785da3b37
+modelo: gemma4:latest · tramo: desarrollo
+carga y calentamiento: 19.5 s · el prompt fijo ocupa 3942 de 8192 fichas
+p01: acierto (intento 1, 5.46 s)
+p02: acierto (intento 1, 1.37 s)
+p04: fallo (intento 1, 2.82 s)
+   pregunta: ¿Qué cinco órganos de contratación, por NIF de órgano, adjudicaron más dinero, contando cada lote una sola vez?
+   referencia: SELECT nif_organo, sum(importe_lote) FILTER (WHERE representa_al_lote) AS euros FROM v_adjudicacion GROUP BY nif_organo ORDER BY euros DESC NULLS LAST LIMIT 5
+   modelo [filas]: SELECT nif_organo, sum(importe_lote) AS total_adjudicado FROM v_adjudicacion GROUP BY nif_organo ORDER BY total_adjudicado DESC LIMIT 5
+p05: fallo (intento 1, 3.33 s)
+   pregunta: Which five companies, by tax ID, won the most contract money on their own?
+   referencia: SELECT nif_adjudicatario, sum(importe_propio) AS importe_propio FROM v_adjudicacion WHERE nif_adjudicatario IS NOT NULL GROUP BY nif_adjudicatario ORDER BY importe_propio DESC NULLS LAST LIMIT 5
+   modelo [filas]: SELECT nif_adjudicatario, sum(importe_propio) AS importe_propio FROM v_adjudicacion WHERE importe_propio IS NOT NULL GROUP BY nif_adjudicatario ORDER BY importe_propio DESC LIMIT 5
+p07: fallo (intento 1, 2.67 s)
+   pregunta: ¿Cuántos contratos vigentes tienen un adjudicatario sin clave y cuántos contratos vigentes hay en total?
+   referencia: SELECT numerador, denominador FROM v_cobertura WHERE libro = 'contratos' AND figura = 'adjudicatario sin clave' AND ventana IS NULL
+   modelo [filas]: SELECT count(*) AS contratos_sin_clave, count(documento_id) AS total_contratos FROM v_adjudicacion WHERE adjudicatario_sin_clave = TRUE
+p08: acierto (intento 2, 6.32 s)
+p10: acierto (intento 1, 6.95 s)
+p11: fallo (intento 1, 4.33 s)
+   pregunta: ¿Cuánto dinero se adjudicó en lotes de contratos publicados en febrero de 2025?
+   referencia: SELECT sum(a.importe_lote) FILTER (WHERE a.representa_al_lote) AS euros FROM v_adjudicacion a JOIN (SELECT DISTINCT documento_id, ventana FROM l0_documentos) d USING (documento_id) WHERE d.ventana::date >= DATE '2025-02-01' AND d.ventana::date < DATE '2025-03-01'
+   modelo [filas]: WITH documentos_febrero AS (SELECT DISTINCT documento_id FROM l0_documentos WHERE ventana >= '2025-02-01' AND ventana < '2025-03-01') SELECT sum(v.importe_lote) FROM v_adjudicacion v JOIN documentos_febrero d ON v.documento_id = d.documento_id
+p13: fallo (intento 2, 5.63 s)
+   pregunta: ¿Qué cinco convocantes pagaron a más beneficiarios distintos?
+   referencia: SELECT m.beneficiarios FROM v_metrica_concentracion_convocante m WHERE m.libro = 'concesiones' ORDER BY 1 DESC LIMIT 5
+   modelo [error]: SELECT convocante_id, COUNT(DISTINCT nif_beneficiario) AS beneficiarios_distintos FROM concesion WHERE valid_to IS NULL GROUP BY convocante_id ORDER BY beneficiarios_distintos DESC LIMIT 5 · column "convocante_id" does not exist
+LINE 1: DECLARE "consulta_de_la_demo" CURSOR FOR SELECT convocante_i...
+                                                        ^
+p14: fallo (intento 2, 7.38 s)
+   pregunta: ¿Cuántos lotes se adjudicaron por procedimiento negociado sin publicidad y cuánto dinero suman?
+   referencia: SELECT lotes, euros FROM v_metrica_procedimiento WHERE procedimientos_raw = 'Negociado sin publicidad'
+   modelo [error]: SELECT procedimiento_raw, sum(lotes) AS lotes_adjudicados, sum(euros_sin_clave) AS total_dinero FROM v_metrica_procedimiento WHERE procedimientos_raw = 'negociado sin publicidad' GROUP BY procedimiento_raw ORDER BY total_dinero DESC LIMIT 1 · column "procedimiento_raw" does not exist
+LINE 1: DECLARE "consulta_de_la_demo" CURSOR FOR SELECT procedimient...
+                                                        ^
+HINT:  Perhaps you meant to reference the column "v_metrica_procedimiento.procedimientos_raw".
+p16: acierto (intento 1, 3.7 s)
+p17: acierto (intento 1, 3.49 s)
+p19: acierto (intento 1, 3.29 s)
+p20: fallo (intento 1, 5.11 s)
+   pregunta: ¿Cuántas concesiones vigentes ha pagado la Diputación Provincial de Barcelona y cuánta ayuda equivalente suman?
+   referencia: SELECT count(*) AS concesiones, sum(r.ayuda_equivalente) AS ayuda_equivalente FROM v_concesion_rollup r JOIN buscar_convocantes('diputación provincial de barcelona') b ON b.id = r.convocante_id
+   modelo [filas]: SELECT count(t1.id) AS concesiones, sum(t1.ayuda_equivalente) AS ayuda_equivalente FROM concesion AS t1 INNER JOIN convocante AS t2 ON t1.id_convocatoria = t2.id WHERE t2.nivel2 = 'Diputación Provincial de Barcelona' AND t1.valid_to IS NULL
+p22: fallo (intento 2, 7.44 s)
+   pregunta: Entre los convocantes que han pagado a más de 100 beneficiarios, ¿qué tres tienen el índice de concentración HHI más alto?
+   referencia: SELECT m.hhi FROM v_metrica_concentracion_convocante m WHERE m.libro = 'concesiones' AND m.beneficiarios > 100 ORDER BY 1 DESC LIMIT 3
+   modelo [error]: WITH convocantes_filtrados AS (SELECT * FROM v_metrica_concentracion_convocante WHERE beneficiarios >= 100) SELECT nivel1, nivel2, nivel3, euros, hhi FROM convocantes_filtrados ORDER BY hhi DESC LIMIT 3 · column "nivel1" does not exist
+LINE 1: ...ion_convocante WHERE beneficiarios >= 100) SELECT nivel1, ni...
+                                                             ^
+p23: fallo (intento 1, 2.48 s)
+   pregunta: ¿Cuánto dinero propio han ganado las empresas adjudicatarias cuyo nombre contiene «acciona»?
+   referencia: SELECT sum(importe_propio) AS importe_propio FROM v_adjudicacion WHERE adjudicatario_raw ILIKE '%acciona%'
+   modelo [filas]: SELECT sum(importe_propio) FROM v_adjudicacion WHERE adjudicatario_raw LIKE '%acciona%'
+p25: acierto (intento 1, 3.51 s)
+p26: acierto (intento 1, 3.6 s)
+p28: fallo (intento 1, 5.36 s)
+   pregunta: ¿Cuántas concesiones vigentes ha recibido la Universidad de Granada y cuál es la mayor ayuda equivalente de una sola de ellas?
+   referencia: SELECT count(*) AS concesiones, max(c.ayuda_equivalente) AS mayor_ayuda_equivalente FROM concesion c JOIN buscar_entidades('universidad de granada') e ON e.nif = c.nif_beneficiario WHERE c.valid_to IS NULL
+   modelo [filas]: SELECT COUNT(t1.id) AS concesiones_vigentes, MAX(t1.ayuda_equivalente) AS mayor_ayuda_equivalente FROM concesion AS t1 INNER JOIN entidad AS t2 ON t1.nif_beneficiario = t2.nif WHERE t2.nombre_preferido LIKE '%Universidad de Granada%' AND t1.valid_to IS NULL
+p29: acierto (intento 2, 10.29 s)
+primer intento 8/20 · con reintento 10/20
+latencia mediana 4.0 s · máxima 10.3 s
+modelo descargado; /api/ps vacío

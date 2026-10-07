@@ -1,0 +1,5 @@
+modelo=qwen2.5-coder:7b modo=gpu huella=3ef39f777eb8
+{"i": 0, "pared_s": 27.28, "carga_s": 3.98, "prefill_tokens": 4558, "prefill_s": 21.77, "prefill_tok_s": 209.3, "gen_tokens": 34, "gen_s": 1.46, "gen_tok_s": 23.2}
+{"i": 1, "pared_s": 2.92, "carga_s": 0.01, "prefill_tokens": 4561, "prefill_s": 0.23, "prefill_tok_s": 20220.3, "gen_tokens": 60, "gen_s": 2.64, "gen_tok_s": 22.7}
+{"i": 2, "pared_s": 4.16, "carga_s": 0.0, "prefill_tokens": 4567, "prefill_s": 0.19, "prefill_tok_s": 24065.0, "gen_tokens": 90, "gen_s": 3.94, "gen_tok_s": 22.9}
+ps: [('qwen2.5-coder:7b', 4.98, 4.98)]

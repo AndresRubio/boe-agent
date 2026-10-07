@@ -58,14 +58,23 @@ es el Ollama del Mac, al que llega por `host.docker.internal:11434`: Docker en m
 GPU. Ese Ollama tiene que aceptar conexiones desde Docker y tener el modelo bajado.
 
 ```bash
-BOE_DEMO_MODELO=gemma4:latest docker compose -f despliegue/docker-compose.demo.yml up -d --build
+docker compose -f despliegue/docker-compose.demo.yml up -d --build
 docker compose -f despliegue/docker-compose.demo.yml logs web | tail -5   # esperar "modelo … listo"
 ```
 
-`BOE_DEMO_MODELO` elige el modelo. Sin ella `web` sale con 2 y la nombra; el resto de
-`docker compose` (`down`, `logs`, `up -d db`) funciona igual. Con el volumen vacío, el primer
+El modelo es `boe-demo-gemma4:3ef39f777eb8` (DW-20): gemma4 con el prompt de la demo horneado
+(DW-19), así que la web envía sólo la pregunta. `BOE_DEMO_MODELO` lo cambia. Si el modelo no
+existe en el Ollama del Mac, `web` sale con 2 y lo nombra. Se crea así, con la copia arriba:
+
+```bash
+BOE_DEMO_DSN_CHAT=postgresql://boe_demo_chat:boe_demo_chat@localhost:5434/boe uv run python -m boe_agent.comandos.modelfile gemma4:latest > "$TMPDIR/Modelfile"
+ollama create boe-demo-gemma4:3ef39f777eb8 -f "$TMPDIR/Modelfile"
+```
+
+La etiqueta es la huella del prompt: si el esquema o las reglas cambian, la huella cambia, `web`
+no arranca con el modelo viejo (sale con 2) y hay que hornear otro. Con el volumen vacío, el primer
 `up` restaura el volcado y aplica los roles antes de que `web` arranque.
 
 Para parar: `docker compose -f despliegue/docker-compose.demo.yml down` (sin `-v`) quita los
 contenedores y guarda la copia; `stop web` sólo para la web. Para descargar el modelo del
-Ollama: `curl -s http://localhost:11434/api/generate -d '{"model":"gemma4:latest","keep_alive":0}'`.
+Ollama: `curl -s http://localhost:11434/api/generate -d '{"model":"boe-demo-gemma4:3ef39f777eb8","keep_alive":0}'`.

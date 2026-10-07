@@ -1,0 +1,36 @@
+huella del prompt: 3ef39f777eb8
+modelo: qwen2.5-coder:7b · tramo: reservado
+carga y calentamiento: 26.6 s · el prompt fijo ocupa 4558 de 8192 fichas
+p03: fallo (intento 2, 11.07 s)
+   pregunta: ¿Qué cinco convocantes han concedido más ayuda equivalente, con sus tres niveles?
+   referencia: SELECT ayuda_equivalente_vigente FROM convocante ORDER BY 1 DESC LIMIT 5
+   modelo [error]: SELECT c.nivel1, c.nivel2, c.nivel3, sum(cc.ayuda_equivalente) AS ayuda_equivalente FROM convocante c JOIN concesion cc ON c.id = cc.convocante_id WHERE cc.valid_to IS NULL GROUP BY c.nivel1, c.nivel2, c.nivel3 ORDER BY ayuda_equivalente DESC LIMIT 5 · column cc.convocante_id does not exist
+LINE 1: ...nte FROM convocante c JOIN concesion cc ON c.id = cc.convoca...
+                                                             ^
+p06: acierto (intento 1, 6.56 s)
+p09: acierto (intento 1, 1.59 s)
+p12: fallo (intento 1, 4.38 s)
+   pregunta: How many current grants, and how much equivalent aid, did Fundación ONCE receive?
+   referencia: SELECT count(*) AS concesiones, sum(c.ayuda_equivalente) AS ayuda_equivalente FROM concesion c JOIN buscar_entidades('fundación once') e ON e.nif = c.nif_beneficiario WHERE c.valid_to IS NULL
+   modelo [filas]: SELECT count(*) AS concesiones, sum(ayuda_equivalente) AS ayuda_equivalente FROM concesion WHERE valid_to IS NULL AND beneficiario_raw = 'FUNDACIÓN ONCE'
+p15: acierto (intento 1, 5.64 s)
+p18: fallo (intento 1, 4.44 s)
+   pregunta: ¿Cuántas convocatorias del Estado están clasificadas como concesión directa según regex-v1 y cuántos euros suman?
+   referencia: SELECT convocatorias_concesion_directa, euros_concesion_directa FROM v_metrica_ruta WHERE version = 'regex-v1' AND nivel1 = 'ESTADO'
+   modelo [filas]: SELECT count(*) AS convocatorias, sum(euros) AS euros FROM v_ruta_convocatoria WHERE nivel1 ~ 'CONCESION DIRECTA' AND clase = 'regex-v1'
+p21: fallo (intento 1, 2.78 s)
+   pregunta: ¿Cuánto dinero suman los lotes de contratos que tienen más de un adjudicatario?
+   referencia: SELECT sum(importe_lote) AS euros FROM v_adjudicacion WHERE representa_al_lote AND adjudicatarios_del_lote > 1
+   modelo [filas]: SELECT sum(importe_lote) FROM v_adjudicacion WHERE adjudicatarios_del_lote > 1
+p24: fallo (intento 2, 24.21 s)
+   pregunta: ¿Cuántos anuncios con contratos adjudicados vigentes se publicaron en la primera quincena de febrero de 2025 (hasta el día 15) y cuántos en la segunda?
+   referencia: SELECT count(DISTINCT a.documento_id) FILTER (WHERE d.ventana::date < DATE '2025-02-16') AS primera_quincena, count(DISTINCT a.documento_id) FILTER (WHERE d.ventana::date >= DATE '2025-02-16') AS segunda_quincena FROM v_adjudicacion a JOIN (SELECT DISTINCT documento_id, ventana FROM l0_documentos) d USING (documento_id) WHERE d.ventana::date >= DATE '2025-02-01' AND d.ventana::date < DATE '2025-03-01'
+   modelo [filas]: SELECT date_trunc('week', d.ventana::date)::date AS semana, count(DISTINCT a.documento_id) AS anuncios FROM v_adjudicacion a JOIN (SELECT DISTINCT documento_id, ventana FROM l0_documentos) d ON a.documento_id = d.documento_id WHERE d.ventana::date >= DATE '2025-02-01' AND d.ventana::date < DATE '2025-02-15' GROUP BY 1 UNION ALL SELECT date_trunc('week', d.ventana::date)::date AS semana, count(DISTINCT a.documento_id) AS anuncios FROM v_adjudicacion a JOIN (SELECT DISTINCT documento_id, ventana FROM l0_documentos) d ON a.documento_id = d.documento_id WHERE d.ventana::date >= DATE '2025-02-15' AND d.ventana::date < DATE '2025-03-01' GROUP BY 1
+p27: fallo (intento 1, 4.2 s)
+   pregunta: In the grants coverage figures, how many records are «registros retirados», out of how many records ever seen?
+   referencia: SELECT numerador, denominador FROM v_cobertura WHERE libro = 'concesiones' AND figura = 'registros retirados' AND ventana IS NULL
+   modelo [filas]: SELECT numerador, denominador FROM v_cobertura WHERE libro = 'subvenciones' AND figura = 'registros_retirados' AND ventana IS NULL
+p30: acierto (intento 2, 12.37 s)
+primer intento 3/10 · con reintento 4/10
+latencia mediana 5.0 s · máxima 24.2 s
+modelo descargado; /api/ps vacío

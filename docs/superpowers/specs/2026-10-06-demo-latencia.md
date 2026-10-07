@@ -6,8 +6,11 @@
 for gemma4 and 4,558 for qwen, `num_ctx` 8192, `temperature` 0, `think` false, `keep_alive` -1, structured output.
 **Measured on the M1 Pro; the cloud numbers are estimates unless marked [M]** (measured by a third party, cited) **or [E]**
 (an estimate, with its arithmetic in the source). Part of the Mac measurements was taken by the controller with
-`medir.py`, part by Fable (the research agent) in its own scratch directory; the raw files are in
-`.superpowers/sdd/2026-10-03-demo-web/latencia/` (not committed). Design decisions that follow from this are DW-19 and A17
+`medir.py`, part by Fable (the research agent) in its own scratch directory. *(2026-10-07: the raw
+outputs are kept, at the owner's request, in the folder `2026-10-06-demo-latencia/` beside this file: every
+`evaluar_preguntas` run (`eval-*.txt`: gemma4 dev 1–4 and held-out, qwen 7b and 3b dev and held-out, the
+baked gemma4 dev run), the controller's `medir.py` and its GPU/CPU runs, and Fable's experiment outputs
+(`e2-*`, `e3-reload`, `e4510-*`, `e6-*`, `e9-*-t2/t4/t8`, `e12-*`). The model chosen from them is DW-20.)* Design decisions that follow from this are DW-19 and A17
 (`2026-10-01-demo-web-design.md` §5.4); this file is the evidence, the design does not repeat it.
 
 Short names in the URLs below: O = `https://github.com/ollama/ollama/blob/v0.35.1/`,
