@@ -419,7 +419,10 @@ types in the chat relations are `text` and `character`. The design:
       - every `to_tsvector` in each wrapper's body wraps `demo_chat.enmascarar`;
       - for searches without digits, each wrapper returns its public function's result,
         masked, which catches drift from a later migration on the tested paths.
-    - *Measured on 5434:* see PROGRESS §44.
+    - *Search behaviour changes slightly:* a search for the visible digits of a mask
+      (`5678`) now finds the row, and a token that exists only raw (the `X` of
+      `X-1234567-L`) no longer does. Neither depends on the hidden digits.
+    - *Measured on 5434:* see PROGRESS §44, *2026-10-07*.
   - The wrappers re-sort by masked values, so the public functions' order by raw keys does
     not come through.
   - **Residual, accepted:**
@@ -429,8 +432,9 @@ types in the chat relations are `text` and `character`. The design:
         `v_metrica_concentracion_convocante.puesto` (0019);
       - in `buscar_adjudicatarios`, the `preferida` name (ties broken on the raw name);
       - the searches' grouping by raw key: `buscar_adjudicatarios` by NIF,
-        `buscar_organos` by `nif_organo`, `buscar_convocantes` by the raw levels. Two persons
-        with the same mask give two rows.
+        `buscar_organos` by `nif_organo`, `buscar_convocantes` by the raw levels,
+        `buscar_convocatorias` by the raw title, `buscar_entidades` by the raw key. Two
+        persons with the same mask give two rows.
     - Each reveals how two NIFs compare or whether they differ, never a digit, and no
       sequence of them rebuilds a NIF.
     - The wrappers run as the script's runner, a superuser. Their bodies name everything with
