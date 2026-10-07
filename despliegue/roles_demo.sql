@@ -136,23 +136,44 @@ AS $$
         '****\1\2\3\4\5\6\7\8\9*', 'g') END
 $$;
 
+-- Los seis índices de 0018 otra vez, sobre el texto tapado: las búsquedas del chat casan
+-- sólo con él (abajo). Viven en public, junto a su tabla, y dependen de demo_chat.enmascarar,
+-- así que el DROP SCHEMA de arriba se los lleva y aquí se rehacen. Cada expresión es,
+-- carácter por carácter, la de su envoltorio: si divergen, el índice no sirve y la búsqueda
+-- recorre la tabla.
+CREATE INDEX entidad_nombre_busqueda_tapada_idx ON public.entidad_nombre
+    USING gin (to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(nombre_raw))));
+CREATE INDEX entidad_busqueda_tapada_idx ON public.entidad
+    USING gin (to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(nombre_preferido))));
+CREATE INDEX convocante_grafia_busqueda_tapada_idx ON public.convocante_grafia
+    USING gin (to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(
+        nivel1_raw || ' ' || coalesce(nivel2_raw, '') || ' ' || coalesce(nivel3_raw, '')))));
+CREATE INDEX organo_grafia_busqueda_tapada_idx ON public.organo_grafia
+    USING gin (to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(organo_raw))));
+CREATE INDEX concesion_busqueda_tapada_idx ON public.concesion
+    USING gin (to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(
+        convocatoria || ' ' || coalesce(descripcion_cooficial, '')))))
+    WHERE valid_to IS NULL;
+CREATE INDEX contrato_busqueda_tapada_idx ON public.contrato
+    USING gin (to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(adjudicatario_raw))))
+    WHERE valid_to IS NULL;
+
 -- Los siete envoltorios de pregunta/esquema.py:FUNCIONES: la firma y las columnas de la
 -- función de public, SECURITY DEFINER (leen public como el dueño de este fichero), y cada
 -- columna de texto tapada. Escritos a mano: son siete y su forma no cambia; un test
 -- compara pg_get_function_arguments y pg_get_function_result con los de public.
 --
 -- Los cinco buscar_* no llaman a la función de public: copian su cuerpo (0018 y 0024,
--- congeladas) y cada fila cruda sólo casa, y sólo cuenta, si su texto casa también
--- TAPADO. Llamar a public.buscar_* buscaba sobre el crudo y la fila que volvía confirmaba
--- un NIF escrito dentro de un nombre al adivinarlo entero (10.000 candidatos con los
--- cuatro dígitos que deja ver la máscara): un oráculo. El texto tapado no tiene los dígitos
--- ocultos, así que lo que casa con él no depende de ellos; el crudo va delante para que el
--- índice GIN siga filtrando. Si la máscara no cambia el texto, el tapado es el crudo y ya
--- casó: la comparación se salta el segundo to_tsvector, que costaba 1,6 s en
--- buscar_convocatorias('ayudas') sobre la copia (0,2 s con el atajo; medido el 2026-10-07). Sólo se tapa el documento, nunca la pregunta. La copia es la
--- de las migraciones, carácter por carácter salvo la conjunción y los nombres
--- calificados: si una migración nueva cambia una búsqueda, test_enmascarar_en_la_base
--- compara cada envoltorio con su función de public sobre datos sin personas y avisa.
+-- congeladas) y casan sólo con el texto TAPADO, por los índices de arriba. Llamar a
+-- public.buscar_* buscaba sobre el crudo, y la fila que volvía confirmaba un NIF escrito
+-- dentro de un nombre al adivinarlo entero (10.000 candidatos con los cuatro dígitos que
+-- deja ver la máscara). Casar con el crudo y comprobar después sobre lo tapado cerraba eso,
+-- pero sólo la conjetura buena hacía el trabajo de la comprobación, y clock_timestamp() la
+-- distinguía en una sola consulta (revisión de la tarea 18). El texto tapado no tiene los
+-- dígitos ocultos ni la letra: ni lo que vuelve ni lo que cuesta dependen de ellos. Sólo se
+-- tapa el documento, nunca la pregunta. Respecto de las migraciones cambian el texto que
+-- casa, los nombres calificados, `texto` por `$1` y el orden (abajo); un test compara cada
+-- envoltorio con su función de public, tapada, en búsquedas sin dígitos.
 --
 -- El ORDER BY repite el de la función de public, pero sobre lo tapado (las columnas de t)
 -- y con todas las columnas detrás para desempatar: el orden de la de public sale de la
@@ -168,12 +189,8 @@ AS $$
                 AND c.nif_adjudicatario NOT LIKE '%*%') AS completo
         FROM public.contrato c
         WHERE c.valid_to IS NULL
-          AND to_tsvector('spanish', public.normalizar_busqueda(c.adjudicatario_raw))
+          AND to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(c.adjudicatario_raw)))
               @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
-          AND (demo_chat.enmascarar(c.adjudicatario_raw) = c.adjudicatario_raw
-               OR to_tsvector('spanish', public.normalizar_busqueda(
-                      demo_chat.enmascarar(c.adjudicatario_raw)))
-                  @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto)))
     ),
     por_grafia AS (
         SELECT upper(nif_adjudicatario) AS nif_mayusculas, adjudicatario_raw, count(*) AS veces
@@ -222,16 +239,9 @@ AS $$
                demo_chat.enmascarar(c.nivel3) AS nivel3, count(*) AS grafias_coincidentes
         FROM public.convocante c
         JOIN public.convocante_grafia g ON g.convocante_id = c.id
-        WHERE to_tsvector('spanish', public.normalizar_busqueda(
-                g.nivel1_raw || ' ' || coalesce(g.nivel2_raw, '') || ' ' || coalesce(g.nivel3_raw, '')))
+        WHERE to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(
+                g.nivel1_raw || ' ' || coalesce(g.nivel2_raw, '') || ' ' || coalesce(g.nivel3_raw, ''))))
               @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
-          AND (demo_chat.enmascarar(g.nivel1_raw || ' ' || coalesce(g.nivel2_raw, '') || ' '
-                                    || coalesce(g.nivel3_raw, ''))
-                 = g.nivel1_raw || ' ' || coalesce(g.nivel2_raw, '') || ' ' || coalesce(g.nivel3_raw, '')
-               OR to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(
-                      g.nivel1_raw || ' ' || coalesce(g.nivel2_raw, '') || ' '
-                      || coalesce(g.nivel3_raw, ''))))
-                  @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto)))
         GROUP BY c.id, c.nivel1, c.nivel2, c.nivel3
     ) AS t
     ORDER BY t.grafias_coincidentes DESC, t.id, t.nivel1, t.nivel2, t.nivel3
@@ -246,14 +256,9 @@ AS $$
                count(*) AS concesiones
         FROM public.concesion c
         WHERE c.valid_to IS NULL
-          AND to_tsvector('spanish', public.normalizar_busqueda(
-                c.convocatoria || ' ' || coalesce(c.descripcion_cooficial, '')))
+          AND to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(
+                c.convocatoria || ' ' || coalesce(c.descripcion_cooficial, ''))))
               @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
-          AND (demo_chat.enmascarar(c.convocatoria || ' ' || coalesce(c.descripcion_cooficial, ''))
-                 = c.convocatoria || ' ' || coalesce(c.descripcion_cooficial, '')
-               OR to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(
-                      c.convocatoria || ' ' || coalesce(c.descripcion_cooficial, ''))))
-                  @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto)))
         GROUP BY c.id_convocatoria, c.convocatoria
     ) AS t
     ORDER BY t.concesiones DESC, t.id_convocatoria, t.convocatoria
@@ -267,22 +272,15 @@ AS $$
     WITH por_grafia AS (
         SELECT n.entidad_clave, count(*) AS grafias, sum(n.veces) AS veces
         FROM public.entidad_nombre n
-        WHERE to_tsvector('spanish', public.normalizar_busqueda(n.nombre_raw))
+        WHERE to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(n.nombre_raw)))
               @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
-          AND (demo_chat.enmascarar(n.nombre_raw) = n.nombre_raw
-               OR to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(n.nombre_raw)))
-                  @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto)))
         GROUP BY n.entidad_clave
     ),
     por_nombre AS (
         SELECT p.clave
         FROM public.entidad p
-        WHERE to_tsvector('spanish', public.normalizar_busqueda(p.nombre_preferido))
+        WHERE to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(p.nombre_preferido)))
               @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
-          AND (demo_chat.enmascarar(p.nombre_preferido) = p.nombre_preferido
-               OR to_tsvector('spanish', public.normalizar_busqueda(
-                      demo_chat.enmascarar(p.nombre_preferido)))
-                  @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto)))
     )
     SELECT t.* FROM (
         SELECT demo_chat.enmascarar(e.clave) AS clave, demo_chat.enmascarar(e.nif) AS nif,
@@ -306,11 +304,8 @@ AS $$
     SELECT t.* FROM (
         SELECT demo_chat.enmascarar(g.nif_organo) AS nif_organo, count(*) AS grafias_coincidentes
         FROM public.organo_grafia g
-        WHERE to_tsvector('spanish', public.normalizar_busqueda(g.organo_raw))
+        WHERE to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(g.organo_raw)))
               @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto))
-          AND (demo_chat.enmascarar(g.organo_raw) = g.organo_raw
-               OR to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(g.organo_raw)))
-                  @@ plainto_tsquery('spanish', public.normalizar_busqueda(texto)))
         GROUP BY g.nif_organo
     ) AS t
     ORDER BY t.grafias_coincidentes DESC, t.nif_organo

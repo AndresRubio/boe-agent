@@ -660,6 +660,12 @@ def con_formas(base):
         {"documento_id": f"BOE-B-2025-95{i:02d}", "fila_hash": f"{9_500 + i:064x}",
          "adjudicatario_raw": f"MARCA {forma}", "nif_adjudicatario": f"A0843535{i}"}
         for i, (forma, _) in enumerate(FORMAS)
+    ] + [
+        # Sin NIF completo: la otra rama de buscar_adjudicatarios, una fila por adjudicación.
+        {"documento_id": "BOE-B-2025-9590", "fila_hash": f"{9_590:064x}",
+         "adjudicatario_raw": "ANONIMA DE PRUEBA", "nif_adjudicatario": None},
+        {"documento_id": "BOE-B-2025-9591", "fila_hash": f"{9_591:064x}",
+         "adjudicatario_raw": "ANONIMA DE PRUEBA", "nif_adjudicatario": "****5678*"},
     ])
     conn.execute("INSERT INTO organo (nif_organo, departamento_codigo, dominio_politica,"
                  " contratos_vigentes, importe_adjudicacion_vigente, grafias)"
@@ -699,11 +705,25 @@ class TestLasBusquedasCasanSobreLoTapado:
         assert buena == _filas(con_formas["chat"], funcion, f"marca {mala}")
         assert buena == []
 
+    @pytest.mark.parametrize("funcion", BUSQUEDAS)
+    def test_no_casa_nunca_con_el_crudo(self, base, funcion):
+        # Casar primero con el crudo y comprobar después sobre lo tapado no deja oráculo en
+        # las filas, pero sí en el tiempo: sólo la conjetura buena hace la comprobación, y
+        # clock_timestamp() la ve (revisión de la tarea 18). Cada to_tsvector del cuerpo va
+        # sobre demo_chat.enmascarar(...): ni lo que vuelve ni lo que cuesta dependen del crudo.
+        cuerpo = base["admin"].execute(
+            "SELECT prosrc FROM pg_proc WHERE oid = %s::regprocedure",
+            (f"demo_chat.{funcion}(text)",)).fetchone()[0]
+        cuerpo = re.sub(r"\s+", " ", cuerpo)
+        llamadas = re.findall(r"to_tsvector\(([^,]*), ([^(]*)\(([^(]*)\(", cuerpo)
+        assert llamadas
+        assert set(llamadas) == {("'spanish'", "public.normalizar_busqueda", "demo_chat.enmascarar")}
+
     @pytest.mark.parametrize(("funcion", "texto"), (
         ("buscar_entidades", "marca"), ("buscar_entidades", "persona de prueba"),
         ("buscar_entidades", "cruz roja"),
         ("buscar_adjudicatarios", "marca"), ("buscar_adjudicatarios", "autonomo"),
-        ("buscar_adjudicatarios", "suministros"),
+        ("buscar_adjudicatarios", "suministros"), ("buscar_adjudicatarios", "anonima"),
         ("buscar_convocatorias", "marca"), ("buscar_convocatorias", "convocatoria"),
         ("buscar_convocantes", "marca"), ("buscar_convocantes", "ministerio"),
         ("buscar_organos", "marca"),
