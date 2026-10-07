@@ -27,7 +27,32 @@ def test_lo_que_el_chat_no_ve():
     assert fuera.isdisjoint(esquema.RELACIONES_CHAT)
 
 
+def _concesiones_y_lista(bloque: str) -> tuple[list[str], list[str]]:
+    """Las líneas `GRANT` del bloque y las de la lista del chat, sin el `SET` que la abre
+    ni el `';` que la cierra."""
+    lineas = bloque.splitlines()
+    inicio = lineas.index(f"SET {esquema.AJUSTE_RELACIONES_CHAT} = '")
+    assert lineas[-1] == "';"
+    return lineas[:inicio], lineas[inicio + 1:-1]
+
+
 def test_el_bloque_no_concede_nada_fuera_de_las_listas():
-    lineas = esquema.bloque_de_permisos().splitlines()
-    assert all(l.startswith("GRANT ") and l.endswith(";") for l in lineas)
-    assert not any(" ALL " in l or "INSERT" in l or "UPDATE" in l for l in lineas)
+    concesiones, _ = _concesiones_y_lista(esquema.bloque_de_permisos())
+    permitidas = {
+        *(f"GRANT SELECT ON public.{r} TO {esquema.ROL_PAGINAS};"
+          for r in esquema.RELACIONES_PAGINAS),
+        *(f"GRANT EXECUTE ON FUNCTION public.{f} TO {esquema.ROL_PAGINAS};"
+          for f in esquema.FUNCIONES),
+        # El chat no lee nada de public (DW-22): sólo ejecuta lo que sus vistas llaman.
+        *(f"GRANT EXECUTE ON FUNCTION public.{f} TO {esquema.ROL_CHAT};"
+          for f in esquema.FUNCIONES_DE_LAS_VISTAS_DEL_CHAT),
+    }
+    assert set(concesiones) == permitidas and len(concesiones) == len(permitidas)
+
+
+def test_la_lista_del_chat_es_la_que_ve_el_modelo():
+    # Una línea por relación, en orden, y l0_documentos con sus dos columnas: lo que el DO
+    # de roles_demo.sql convierte en vistas de demo_chat.
+    _, lista = _concesiones_y_lista(esquema.bloque_de_permisos())
+    assert lista == [*sorted(esquema.RELACIONES_CHAT),
+                     "l0_documentos " + " ".join(esquema.COLUMNAS_L0_DOCUMENTOS)]

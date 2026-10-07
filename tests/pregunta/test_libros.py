@@ -59,7 +59,9 @@ def test_el_orden_de_las_capas():
 
 
 def test_toda_relacion_permitida_tiene_libro():
-    for relacion in (*esquema.RELACIONES_CHAT, *esquema.SOLO_EL_ROL_CHAT, "l0_documentos"):
+    # `contrato` también: el plan de una vista de demo_chat nombra las tablas de public que
+    # hay debajo, y v_adjudicacion lee `contrato` (DW-22).
+    for relacion in (*esquema.RELACIONES_CHAT, "l0_documentos", "contrato"):
         assert relacion in LIBRO_DE or relacion == "v_cobertura", relacion
 
 

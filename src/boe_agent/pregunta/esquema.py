@@ -6,6 +6,11 @@ y sólo su catálogo. `roles_demo.sql` lleva entre
 `MARCA_INICIO` y `MARCA_FIN` lo que genera `bloque_de_permisos`, y un test
 exige que sea igual: la lista que ve el modelo y la que concede el rol no
 pueden divergir.
+
+Desde DW-22 (tarea 18) el chat no lee `public`: lee `ESQUEMA_CHAT`, una vista
+por relación de `RELACIONES_CHAT` que tapa los NIF de personas físicas y un
+envoltorio por función de `FUNCIONES`. Las vistas las crea un `DO` de
+`roles_demo.sql` con la lista que el bloque generado le pasa.
 """
 
 from collections import defaultdict
@@ -61,9 +66,10 @@ TABLAS_DEL_CHAT = (
 
 RELACIONES_CHAT = VISTAS + TABLAS_DEL_CHAT
 
-#: Lo que el rol del chat lee sin que el modelo lo vea: las cinco `buscar_*`
-#: son `SECURITY INVOKER`, y `buscar_adjudicatarios` lee `contrato`.
-SOLO_EL_ROL_CHAT = ("contrato",)
+#: El esquema que lee el rol del chat (DW-22): sus vistas y envoltorios tapan
+#: los NIF de personas físicas. `contrato` no tiene vista: `buscar_adjudicatarios`,
+#: que la lee, corre ahora como su dueño (`SECURITY DEFINER`).
+ESQUEMA_CHAT = "demo_chat"
 
 #: El día de publicación de un anuncio de contratos, nunca su texto.
 COLUMNAS_L0_DOCUMENTOS = ("documento_id", "ventana")
@@ -93,6 +99,16 @@ FUNCIONES = (
     "clave_adjudicatario(text,text)",
     "normalizar_busqueda(text)",
 )
+
+#: Las funciones de `public` que llaman las vistas de `RELACIONES_CHAT`: PostgreSQL
+#: comprueba EXECUTE de una función de una vista como quien la consulta, no como su
+#: dueño, así que el chat las ejecuta aunque no lea nada de `public`. Sin USAGE en
+#: `public` no puede nombrarlas. Un test las saca de `pg_depend`.
+FUNCIONES_DE_LAS_VISTAS_DEL_CHAT = ("clave_adjudicatario(text,text)",)
+
+#: El ajuste de sesión con el que el bloque generado pasa al `DO` de
+#: `roles_demo.sql` la lista de vistas que crear en `ESQUEMA_CHAT`.
+AJUSTE_RELACIONES_CHAT = "boe_demo.relaciones_del_chat"
 
 MARCA_INICIO = "-- inicio del bloque que genera pregunta/esquema.py: no se edita a mano"
 MARCA_FIN = "-- fin del bloque generado"
@@ -230,39 +246,48 @@ DESCRIPCIONES = {
 
 CONSULTA_COLUMNAS = (
     "SELECT table_name, column_name, data_type FROM information_schema.columns"
-    " WHERE table_schema = 'public' AND table_name = ANY(%s)"
+    " WHERE table_schema = %s AND table_name = ANY(%s)"
     " ORDER BY table_name, ordinal_position"
 )
 
 
 def bloque_de_permisos() -> str:
-    """Las líneas `GRANT` de los dos roles, en orden fijo, terminadas en
-    `\\n`. Pura.
+    """Las líneas `GRANT` de las páginas, las de las funciones que llaman las
+    vistas del chat y, en un `SET` de `AJUSTE_RELACIONES_CHAT`, la lista del
+    chat: una relación por línea y `l0_documentos` con sus columnas. En orden
+    fijo, terminadas en `\\n`. Pura.
 
     Por qué se genera: la lista que el modelo ve (`RELACIONES_CHAT`) es la
     que el rol concede; escrita dos veces, un día una tabla aparecería en el
-    esquema del prompt y el rol la negaría, o al revés."""
-    lineas = [f"GRANT SELECT ON public.{r} TO {ROL_CHAT};"
-              for r in sorted({*RELACIONES_CHAT, *SOLO_EL_ROL_CHAT})]
-    columnas = ", ".join(COLUMNAS_L0_DOCUMENTOS)
-    lineas.append(f"GRANT SELECT ({columnas}) ON public.l0_documentos TO {ROL_CHAT};")
-    lineas.extend(f"GRANT SELECT ON public.{r} TO {ROL_PAGINAS};"
-                  for r in sorted(RELACIONES_PAGINAS))
-    lineas.extend(f"GRANT EXECUTE ON FUNCTION public.{f} TO {ROL_PAGINAS}, {ROL_CHAT};"
+    esquema del prompt y el rol la negaría, o al revés. Por qué un `SET`: un
+    `DO` no recibe argumentos, y así lee la lista sin que nadie la copie."""
+    lineas = [f"GRANT SELECT ON public.{r} TO {ROL_PAGINAS};"
+              for r in sorted(RELACIONES_PAGINAS)]
+    lineas.extend(f"GRANT EXECUTE ON FUNCTION public.{f} TO {ROL_PAGINAS};"
                   for f in FUNCIONES)
+    lineas.extend(f"GRANT EXECUTE ON FUNCTION public.{f} TO {ROL_CHAT};"
+                  for f in FUNCIONES_DE_LAS_VISTAS_DEL_CHAT)
+    lineas.append(f"SET {AJUSTE_RELACIONES_CHAT} = '")
+    lineas.extend(sorted(RELACIONES_CHAT))
+    lineas.append(" ".join(("l0_documentos", *COLUMNAS_L0_DOCUMENTOS)))
+    lineas.append("';")
     return "".join(f"{linea}\n" for linea in lineas)
 
 
 def texto_del_esquema(conn) -> str:
     """Cada relación que ve el modelo, en el orden de `RELACIONES_CHAT` y con
     `l0_documentos` al final: `nombre — descripción` y debajo sus columnas
-    con su tipo, tal y como las ve la conexión (con el rol del chat, sólo
-    las concedidas). Lanza `EsquemaIncompleto` si falta alguna. Deshace.
+    con su tipo, tal y como las ve la conexión en `ESQUEMA_CHAT` (con el rol
+    del chat, sólo las concedidas). Lanza `EsquemaIncompleto` si falta alguna.
+    Deshace.
 
-    Por qué del catálogo: una columna nueva aparece sin tocar este módulo."""
+    Por qué del catálogo: una columna nueva aparece sin tocar este módulo. Por
+    qué de `ESQUEMA_CHAT` y no de `public`: es lo que el rol lee, y sus vistas
+    tienen los nombres, el orden y los tipos de lo que tapan, así que el texto,
+    y la huella del prompt, no cambian (DW-22)."""
     relaciones = (*RELACIONES_CHAT, "l0_documentos")
     try:
-        filas = conn.execute(CONSULTA_COLUMNAS, (list(relaciones),)).fetchall()
+        filas = conn.execute(CONSULTA_COLUMNAS, (ESQUEMA_CHAT, list(relaciones))).fetchall()
     finally:
         conn.rollback()
     columnas = defaultdict(list)
