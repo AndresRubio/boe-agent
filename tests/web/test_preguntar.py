@@ -9,7 +9,7 @@ from boe_agent.pregunta import flujo
 from boe_agent.pregunta.traductor import SalidaNoValida, Traduccion
 from boe_agent.web import app as web_app
 from boe_agent.web.app import AVISO_DOS_LIBROS, Configuracion, crear_app
-from tests.web.conftest import DNI
+from tests.web.conftest import DNI, lineas_de
 
 pytestmark = pytest.mark.db
 
@@ -41,16 +41,24 @@ def _preguntar(demo, sql, q="¿qué?", **resto):
 def test_sin_pregunta_es_el_formulario(demo):
     html = _cliente(demo, "SELECT 1").get("/preguntar").text
     assert 'name="q"' in html and "pensando…" in html and "<table" not in html
+    assert lineas_de(html) == []                       # ninguna compañera sin pregunta
+    assert 'class="tarjeta respuesta"' not in html
 
 
 def test_una_respuesta(demo, capsys):
     html = _cliente(demo, "SELECT nif_adjudicatario, importe_propio FROM v_adjudicacion").get(
         "/preguntar", params={"q": "¿quién?"}).text
-    assert "lo que hace la consulta, según el modelo" in html
+    assert '<span class="chip-modelo">El modelo</span><span>cuenta algo</span>' in html
     assert "SELECT nif_adjudicatario, importe_propio FROM v_adjudicacion" in html
     assert 'href="/ficha/A08435356"' in html            # un CIF se enlaza
     assert "12345678Z" not in html and "****5678*" in html   # una persona, enmascarada (DW-16)
-    assert "compañeras [contratos]:" in html
+    # Las compañeras, por `forma`: cada una un `.ln` con su línea exacta, en su tarjeta.
+    lineas = lineas_de(html)
+    assert lineas[0] == "compañeras [contratos]:" and len(lineas) > 1
+    assert all(linea.startswith("   ") and "  [" in linea for linea in lineas[1:])
+    assert "compañeras [concesiones]:" not in lineas
+    assert html.count('class="ln') == len(lineas)
+    assert "Calidad de los datos" in html
     assert AVISO_DOS_LIBROS not in html
     registro = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert registro["resultado"] == "filas"
@@ -61,7 +69,8 @@ def test_los_dos_libros_llevan_el_aviso(demo):
            " (SELECT count(*) FROM v_adjudicacion) AS k")
     html = _cliente(demo, sql).get("/preguntar", params={"q": "¿y?"}).text
     assert AVISO_DOS_LIBROS in html
-    assert "compañeras [concesiones]:" in html and "compañeras [contratos]:" in html
+    grupos = [linea for linea in lineas_de(html) if not linea.startswith("   ")]
+    assert grupos == ["compañeras [concesiones]:", "compañeras [contratos]:"]
 
 
 def test_mas_de_doscientas(demo):
@@ -132,11 +141,11 @@ def test_una_celda_se_corta_a_500_con_puntos_suspensivos(demo):
 
 def test_una_celda_corta_no_se_toca(demo):
     html = _preguntar(demo, "SELECT repeat('a', 500) AS x")
-    assert "a" * 500 in html and "…" not in html.split("<table")[1]
+    assert "a" * 500 in html and "…" not in _tabla(html)
 
 
 def _tabla(html):
-    return html.split("<table>")[1].split("</table>")[0]
+    return html.split("<table")[1].split("</table>")[0]
 
 
 def test_el_corte_no_deja_un_dni_a_medias(demo):
@@ -189,14 +198,15 @@ def test_una_pregunta_de_501_caracteres_no_llega_al_modelo(demo):
     assert "la pregunta es demasiado larga: como mucho 500 caracteres" in html
     assert traductor.llamadas == 0
     assert f'value="{q}"' in html                       # el texto sigue en la caja
-    assert "<table>" not in html and '<pre class="informe' not in html
+    assert "<table" not in html and '<pre class="informe' not in html
+    assert 'class="tarjeta respuesta"' not in html and lineas_de(html) == []
 
 
 def test_una_pregunta_de_500_caracteres_llega_al_modelo(demo):
     traductor = Contador("SELECT 1")
     html = _preguntar(demo, traductor, q="a" * 500)
     assert traductor.llamadas == 1
-    assert "demasiado larga" not in html and "<table>" in html
+    assert "demasiado larga" not in html and "<table" in html
 
 
 # --- DW-17: el NIF de un órgano de contratación es texto, nunca un enlace --------------------

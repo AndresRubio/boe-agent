@@ -102,23 +102,42 @@ def _es_cifra(texto) -> bool:
     return bool(_CIFRA.match(str(texto)))
 
 
+def _cifras_por_columna(celdas) -> frozenset[int]:
+    """Los índices de columna en los que todas las celdas de `celdas`, pares
+    `(índice, texto)`, son cifras. La regla de una sola celda es `_es_cifra`;
+    ésta la extiende a la columna, para alinear su cabecera."""
+    columnas: dict[int, bool] = {}
+    for i, texto in celdas:
+        columnas[i] = columnas.get(i, True) and _es_cifra(texto)
+    return frozenset(i for i, todas in columnas.items() if todas)
+
+
 def _columnas_de_cifras(bloque) -> frozenset[int]:
     """Los índices de las columnas de una `tabla` en las que todas las celdas
     son cifras: su cabecera se alinea a la derecha como ellas. El índice
     cuenta los separadores, como la plantilla."""
-    columnas: dict[int, bool] = {}
-    for fila in bloque.extra.get("filas", ()):
-        i = 0
-        for parte in fila.partes:
-            if parte.papel == "sep":
-                i += 1
-            elif parte.papel == "celda":
-                columnas[i] = columnas.get(i, True) and _es_cifra(parte.texto)
-    return frozenset(i for i, todas in columnas.items() if todas)
+    def celdas():
+        for fila in bloque.extra.get("filas", ()):
+            i = 0
+            for parte in fila.partes:
+                if parte.papel == "sep":
+                    i += 1
+                elif parte.papel == "celda":
+                    yield i, parte.texto
+    return _cifras_por_columna(celdas())
+
+
+def _columnas_de_cifras_del_chat(filas) -> frozenset[int]:
+    """Lo mismo para las filas que devuelve una consulta del chat. Un NULL no
+    decide: se pinta vacío, y una columna de sumas con huecos sigue siendo de
+    cifras."""
+    return _cifras_por_columna(
+        (i, valor) for fila in filas for i, valor in enumerate(fila) if valor is not None)
 
 
 PLANTILLAS.env.tests["cifra"] = _es_cifra
 PLANTILLAS.env.globals["columnas_de_cifras"] = _columnas_de_cifras
+PLANTILLAS.env.globals["columnas_de_cifras_del_chat"] = _columnas_de_cifras_del_chat
 
 #: Cómo se reparten los bloques de cada página en tarjetas (diseño de la
 #: interfaz §3): por libro las de `v_cobertura`, por sección `##` las de
@@ -159,6 +178,16 @@ MENSAJE_PREGUNTA_LARGA = (
 
 AVISO_DOS_LIBROS = "esta consulta leyó tablas de los dos libros; los dos libros nunca se suman"
 
+#: Las preguntas de ejemplo del chat (diseño de la interfaz §3): p16, p14 y
+#: p25 de `datos/preguntas_demo.csv`, del tramo de desarrollo, que el gemma4
+#: horneado contesta bien al primer intento. Ninguna del tramo reservado: un
+#: ejemplo en pantalla no ha de ser una pregunta con la que se evalúa.
+EJEMPLOS_DE_PREGUNTA = (
+    "¿Cómo se llama el instrumento de ayuda con más concesiones vigentes?",
+    "¿Cuántos lotes se adjudicaron por procedimiento negociado sin publicidad y cuánto dinero suman?",
+    "¿Cuántos NIF son a la vez beneficiarios de concesiones y adjudicatarios de contratos?",
+)
+
 #: Qué dice la página de cada salida que no es una tabla (§9).
 TITULO_DEL_RESULTADO = {
     "rechazada": "la comprobación previa la rechazó",
@@ -185,6 +214,24 @@ def _es_de_persona(clave: str) -> bool:
         return True
     return clave.startswith("nif:") and (
         "*" in clave or enlaces.es_nif_de_persona(clave[4:]))
+
+
+def contexto_del_chat(valor, r, lineas, *, sin_enlace) -> dict:
+    """Lo que `preguntar.html` pinta: la pregunta en la caja, la respuesta
+    (`r`, o `None` sin pregunta) y las compañeras de los libros que leyó,
+    como líneas y en bloques (`forma`) repartidos en tramos (`maqueta`).
+
+    Por qué una función, como `contexto_de_pagina`: las pruebas pintan la
+    plantilla con una `Respuesta` hecha a mano, sin base ni modelo."""
+    return {
+        "titulo": "preguntar", "valor": valor, "r": r, "lineas": lineas,
+        "calidad": maqueta.tramos(formar(lineas)),
+        "dos_libros": r is not None and len(r.libros) == 2,
+        "aviso_dos_libros": AVISO_DOS_LIBROS,
+        "titulo_del_resultado": TITULO_DEL_RESULTADO,
+        "ejemplos": EJEMPLOS_DE_PREGUNTA,
+        "sin_enlace": sin_enlace,
+    }
 
 
 @dataclass(frozen=True)
@@ -391,12 +438,7 @@ def crear_app(config: Configuracion) -> FastAPI:
         if r is not None:
             for libro in sorted(r.libros):
                 lineas.extend(metricas.lineas_companeras(libro, r.cobertura))
-        return PLANTILLAS.TemplateResponse(request, "preguntar.html", {
-            "titulo": "preguntar", "valor": texto, "r": r, "lineas": lineas,
-            "dos_libros": r is not None and len(r.libros) == 2,
-            "aviso_dos_libros": AVISO_DOS_LIBROS,
-            "titulo_del_resultado": TITULO_DEL_RESULTADO,
-            "sin_enlace": sin,
-        })
+        return PLANTILLAS.TemplateResponse(
+            request, "preguntar.html", contexto_del_chat(texto, r, lineas, sin_enlace=sin))
 
     return app
