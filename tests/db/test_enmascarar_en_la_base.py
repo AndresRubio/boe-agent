@@ -719,6 +719,57 @@ class TestLasBusquedasCasanSobreLoTapado:
         assert llamadas
         assert set(llamadas) == {("'spanish'", "public.normalizar_busqueda", "demo_chat.enmascarar")}
 
+    @pytest.mark.parametrize("funcion", BUSQUEDAS)
+    def test_no_compara_el_crudo_con_ningun_otro_operador(self, base, funcion):
+        # La prueba de arriba sólo mira to_tsvector: un ILIKE, un ~ o un strpos sobre el
+        # texto crudo devolvería el oráculo sin tocarla. Cada @@ del cuerpo es uno de los
+        # to_tsvector tapados, y no hay ningún otro operador de texto. La única excepción es
+        # `nif_adjudicatario NOT LIKE '%*%'` de buscar_adjudicatarios (0024): dice si el BOE
+        # ya publicó el NIF tapado, una propiedad de la forma y no de los dígitos ocultos, y
+        # sólo se calcula sobre las filas que ya casaron con lo tapado.
+        cuerpo = base["admin"].execute(
+            "SELECT prosrc FROM pg_proc WHERE oid = %s::regprocedure",
+            (f"demo_chat.{funcion}(text)",)).fetchone()[0]
+        cuerpo = re.sub(r"\s+", " ", cuerpo).replace("c.nif_adjudicatario NOT LIKE '%*%'", "")
+        assert cuerpo.count("@@") == cuerpo.count("to_tsvector(")
+        for operador in (r"\bLIKE\b", r"\bILIKE\b", r"~", r"\bSIMILAR\b", r"\bstrpos\(",
+                         r"\bposition\(", r"\bregexp_", r"\bsimilarity\(", r"%>", r"<%"):
+            assert not re.search(operador, cuerpo, re.IGNORECASE), operador
+
+    @pytest.mark.parametrize(("tabla", "indice", "expresion", "condicion"), (
+        ("entidad_nombre", "entidad_nombre_busqueda_tapada_idx", "nombre_raw", ""),
+        ("entidad", "entidad_busqueda_tapada_idx", "nombre_preferido", ""),
+        ("convocante_grafia", "convocante_grafia_busqueda_tapada_idx",
+         "nivel1_raw || ' ' || coalesce(nivel2_raw, '') || ' ' || coalesce(nivel3_raw, '')", ""),
+        ("organo_grafia", "organo_grafia_busqueda_tapada_idx", "organo_raw", ""),
+        ("concesion", "concesion_busqueda_tapada_idx",
+         "convocatoria || ' ' || coalesce(descripcion_cooficial, '')", "valid_to IS NULL AND "),
+        ("contrato", "contrato_busqueda_tapada_idx", "adjudicatario_raw", "valid_to IS NULL AND "),
+    ))
+    def test_cada_indice_tapado_sirve_a_su_busqueda(self, base, tabla, indice, expresion,
+                                                    condicion):
+        # Si la expresión de un índice y la de su envoltorio divergen, la búsqueda recorre la
+        # tabla entera: más lenta, no menos segura. Con el recorrido secuencial apagado, el
+        # plan de la condición del envoltorio usa el índice tapado de su tabla.
+        admin = base["admin"]
+        try:
+            # En tablas de prueba de pocas filas el planificador prefiere recorrer entera
+            # una btree parcial de las vigentes (`contrato_vigente_unico`) y filtrar. Los
+            # demás índices de la tabla se dan por no válidos dentro de esta transacción,
+            # que se deshace: así la pregunta es sólo si la GIN tapada sirve.
+            admin.execute("SET LOCAL enable_seqscan = off")
+            admin.execute(
+                "UPDATE pg_index SET indisvalid = false"
+                " WHERE indrelid = %s::regclass AND indexrelid <> %s::regclass",
+                (f"public.{tabla}", f"public.{indice}"))
+            plan = "\n".join(f[0] for f in admin.execute(
+                f"EXPLAIN SELECT 1 FROM public.{tabla} WHERE {condicion}"
+                f"to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar({expresion})))"
+                " @@ plainto_tsquery('spanish', public.normalizar_busqueda('marca'))"))
+        finally:
+            admin.rollback()
+        assert indice in plan, plan
+
     @pytest.mark.parametrize(("funcion", "texto"), (
         ("buscar_entidades", "marca"), ("buscar_entidades", "persona de prueba"),
         ("buscar_entidades", "cruz roja"),
