@@ -134,6 +134,15 @@ def test_los_descartes_de_l0_van_en_un_tono_neutro_a_cualquier_porcentaje(linea)
 
 
 @pytest.mark.parametrize("linea", (
+    "   dinero en lotes compartidos: 705232174.00/2029756308.06 = 34.745%  [euros adjudicados]",
+    "   lote con varios adjudicatarios: 21/1541 = 1.363%  [lotes vigentes]",
+    "contratos/dinero en lotes compartidos: 1/2 = 50.000%  [euros adjudicados]",
+))
+def test_los_lotes_compartidos_van_en_un_tono_neutro(linea):
+    assert _tono(linea) == "tono-neutro"
+
+
+@pytest.mark.parametrize("linea", (
     "contratos/cuarentena con contrato vigente: 0/0 = sin denominador  [anuncios]",
     "   sin clave: -/26 = sin clave  [concesiones]",
 ))

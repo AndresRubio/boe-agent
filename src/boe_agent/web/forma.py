@@ -84,8 +84,13 @@ class Bloque:
 ETIQUETAS_ALTO_ES_BUENO = ("ventanas del mes barridas", "completitud del sumario")
 
 #: Las etiquetas de medida que no son ni buenas ni malas, y cuya barra no lleva color de alarma.
-#: Por qué: descartar casi todo lo que manda BDNS es la ingesta normal (la API da más que la ventana), no un defecto.
-ETIQUETAS_NEUTRAS = ("descartes de L0",)
+#: Por qué:
+#: - `descartes de L0`: descartar casi todo lo que manda BDNS es la ingesta normal (la API da más
+#:   que la ventana), no un defecto.
+#: - `dinero en lotes compartidos` y `lote con varios adjudicatarios`: dicen cómo están hechos los
+#:   lotes del BOE (un acuerdo marco adjudica un lote a varias empresas), no que falte o falle un
+#:   dato. Un 35 % de dinero en lotes compartidos no es un 35 % de algo mal cargado.
+ETIQUETAS_NEUTRAS = ("descartes de L0", "dinero en lotes compartidos", "lote con varios adjudicatarios")
 
 #: Los libros que encabezan una etiqueta de `v_cobertura` (`libro/figura…`).
 LIBROS = ("concesiones", "contratos")

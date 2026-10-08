@@ -149,7 +149,28 @@ def test_sentido_neutro_los_descartes_de_l0_y_sus_dias(linea):
 
 
 def test_las_etiquetas_neutras():
-    assert ETIQUETAS_NEUTRAS == ("descartes de L0",)
+    assert ETIQUETAS_NEUTRAS == (
+        "descartes de L0", "dinero en lotes compartidos", "lote con varios adjudicatarios")
+
+
+@pytest.mark.parametrize("linea", (
+    "   dinero en lotes compartidos: 705232174.00/2029756308.06 = 34.745%  [euros adjudicados"
+    " vigentes, una vez por lote (un lote compartido sin ninguna clave cuenta en dinero sin clave)]",
+    "   lote con varios adjudicatarios: 21/1541 = 1.363%  [lotes vigentes]",
+    "contratos/dinero en lotes compartidos: 705232174.00/2029756308.06 = 34.745%  [euros]",
+    "contratos/lote con varios adjudicatarios: 21/1541 = 1.363%  [lotes vigentes]",
+))
+def test_sentido_neutro_los_lotes_compartidos(linea):
+    """Cómo están hechos los lotes (acuerdos marco con varias empresas), no un
+    defecto de los datos: la barra no alarma, en las compañeras ni en cobertura."""
+    assert _uno(linea).extra["sentido"] == "neutro"
+
+
+def test_los_vecinos_de_los_lotes_compartidos_siguen_alarmando():
+    # `dinero sin clave` y `lote sin procedimiento` sí son defectos: no casan por subcadena.
+    for linea in ("   dinero sin clave: 305883832.99/2029756308.06 = 15.070%  [euros]",
+                  "   lote sin procedimiento: 246/1541 = 15.964%  [lotes vigentes]"):
+        assert _uno(linea).extra["sentido"] == "bajo_es_bueno"
 
 
 def test_tabla_de_ficha_con_leyenda_cabecera_filas_y_pie():

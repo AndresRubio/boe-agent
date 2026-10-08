@@ -62,19 +62,21 @@
     <div class="llamada info" role="note">{{ b.icono("info") }}<p>los datos no pueden contestar esta pregunta</p></div>
     {%- elif r.resultado != "filas" %}
     <div class="llamada mal" role="alert">{{ b.icono("error") }}<div>
-      <p>{{ titulo_del_resultado[r.resultado] }}</p>
+      <p>{{ titulo_del_resultado[r.resultado] }}: </p>
       {%- if r.error %}<pre class="salida">{{ r.error | chat_texto }}</pre>{% endif %}
     </div></div>
     {%- endif %}
   </div>
   {%- endif %}
   {%- if r.resultado == "filas" %}
+  {#- Una regla por columna: si todos sus valores no nulos son cifras, la cabecera y cada
+      celda van a la derecha; si no, todas a la izquierda. -#}
   {%- set cifras = columnas_de_cifras_del_chat(r.filas) %}
   <div class="tabla-desliza"><table class="tabla resultado">
     <thead><tr>{% for c in r.columnas %}<th{% if loop.index0 in cifras %} class="num"{% endif %}>{{ c | chat_texto }}</th>{% endfor %}</tr></thead>
     <tbody>
     {%- for fila in r.filas %}
-    <tr>{% for v in fila %}<td{% if v is not none and v is cifra %} class="num"{% elif v is string and v | length > 48 %} class="largo"{% endif %}>{{ v | celda(sin_enlace) }}</td>{% endfor %}</tr>
+    <tr>{% for v in fila %}<td{% if loop.index0 in cifras %} class="num"{% elif v is string and v | length > 48 %} class="largo"{% endif %}>{{ v | celda(sin_enlace) }}</td>{% endfor %}</tr>
     {%- endfor %}
     </tbody>
   </table></div>

@@ -309,8 +309,12 @@ pre.informe-sql::selection { background: rgba(147, 197, 253, .4); color: #fff; }
 .r-llamadas + .tabla-desliza { border-top: 1px solid var(--linea); }
 .respuesta > .tabla-desliza { border: 0; }
 .respuesta .tabla td { border-bottom-color: var(--linea); }
-/* La última columna se queda el ancho que sobra: las demás, a su medida, juntas a la izquierda. */
-.resultado tr > :last-child { width: 100%; }
+/* Cada columna, a su medida y juntas a la izquierda, sea cual sea su sitio; el ancho que sobra lo
+   ocupa una celda de relleno que sólo pone el CSS (sin texto ni marcado), con el fondo de la cabecera. */
+.resultado tr::after { content: ""; display: table-cell; width: 100%; border-bottom: 1px solid var(--linea); }
+.resultado thead tr::after { background: var(--fondo); }
+.resultado tbody tr:last-child::after { border-bottom: 0; }
+.resultado tbody tr:hover::after { background: #fbfcfe; }
 .r-vacia { margin: 0; padding: 14px var(--borde-tarjeta); color: var(--tenue); font-size: 13px; border-top: 1px solid var(--linea-suave); }
 .r-pie { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 11px var(--borde-tarjeta); background: var(--fondo);
          border-top: 1px solid var(--linea); color: var(--suave); font-size: 12.5px; font-variant-numeric: tabular-nums; }
@@ -324,7 +328,6 @@ pre.informe-sql::selection { background: rgba(147, 197, 253, .4); color: #fff; }
            padding: 12px 16px; font-size: 13px; line-height: 1.5; }
 .llamada > .icono { margin-top: 2px; }
 .llamada p { margin: 0; overflow-wrap: anywhere; }
-.llamada p::first-letter { text-transform: uppercase; }
 .llamada > div { min-width: 0; flex: 1; }
 .llamada.mal { border-color: var(--mal-borde); background: var(--mal-suave); color: #7f1d1d; }
 .llamada.mal > .icono { color: var(--mal); }

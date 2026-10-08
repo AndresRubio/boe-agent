@@ -119,17 +119,35 @@ def test_sin_modelo_el_pie_no_deja_un_separador_suelto():
     assert _texto(_entre(html, '<footer class="r-pie">', "</footer>")) == "intento 1 · 0.0 s"
 
 
-def test_las_cifras_van_a_la_derecha_y_un_null_no_decide_la_columna():
-    r = _filas(columnas=("n", "nombre", "euros", "fecha"),
-               filas=((1, "uno", Decimal("2.50"), "2025-01-02"),
-                      (None, "12", Decimal("-3"), "2025-01-03")))
+def _alineacion(tabla: str) -> list[list[bool]]:
+    """Por cada fila (la cabecera primero), si cada celda va a la derecha."""
+    return [[clase == ' class="num"' for clase in re.findall(r"<t[hd]( class=\"[a-z]+\")?>", fila)]
+            for fila in re.findall(r"<tr>(.*?)</tr>", tabla)]
+
+
+def test_una_columna_de_cifras_va_entera_a_la_derecha_con_su_cabecera():
+    # La de cifras, en medio (p14: procedimiento · lotes · euros) y al principio y al final.
+    r = _filas(columnas=("n", "nombre", "euros", "fecha", "total"),
+               filas=((1, "uno", Decimal("2.50"), "2025-01-02", 7),
+                      (None, "12", Decimal("-3"), "2025-01-03", 8)))
     tabla = _entre(_pintar(r), "<table", "</table>")
-    assert re.findall(r"<th( class=\"num\")?>", tabla) == [' class="num"', "", ' class="num"', ""]
+    columnas = [True, False, True, False, True]
+    assert _alineacion(tabla) == [columnas, columnas, columnas]
     filas = re.findall(r"<tr>(.*?)</tr>", tabla.split("<tbody>")[1])
-    assert filas[0] == ('<td class="num">1</td><td>uno</td><td class="num">2.50</td>'
-                        '<td>2025-01-02</td>')
-    # El NULL sale vacío y sin clase; una cifra suelta en una columna de texto, a la derecha.
-    assert filas[1].startswith('<td></td><td class="num">12</td><td class="num">-3</td>')
+    # El NULL sale vacío y alineado con su columna; un `12` en una columna de texto, no.
+    assert filas[1].startswith('<td class="num"></td><td>12</td><td class="num">-3</td>')
+
+
+def test_la_de_p14_con_la_columna_de_cifras_en_medio():
+    r = _filas(columnas=("procedimientos_raw", "lotes_adjudicados", "total_dinero"),
+               filas=(("Negociado sin publicidad", 161, Decimal("273642389.37")),))
+    tabla = _entre(_pintar(r), "<table", "</table>")
+    assert _alineacion(tabla) == [[False, True, True], [False, True, True]]
+
+
+def test_una_columna_de_cifras_con_un_texto_va_entera_a_la_izquierda():
+    r = _filas(columnas=("a",), filas=((1,), ("dos",), (None,)))
+    assert _alineacion(_entre(_pintar(r), "<table", "</table>")) == [[False]] * 4
 
 
 def test_una_celda_larga_se_parte_y_una_corta_no():
@@ -177,7 +195,7 @@ def test_cada_salida_sin_tabla_es_una_llamada_con_su_titulo_y_su_error(resultado
                         modelo="falso", intento=2, segundos=1.5)
     html = _pintar(r, lineas=[])
     llamada = _entre(html, '<div class="llamada mal" role="alert">', "</div></div>")
-    assert f"<p>{TITULO_DEL_RESULTADO[resultado]}</p>" in llamada
+    assert f"<p>{TITULO_DEL_RESULTADO[resultado]}: </p>" in llamada   # el texto de hoy, tal cual
     assert '<pre class="salida">falló &lt;b&gt;&amp;</pre>' in llamada
     assert "<table" not in html
     assert _texto(_entre(html, '<footer class="r-pie">', "</footer>")) == "falso · intento 2 · 1.5 s"
