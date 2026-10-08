@@ -71,13 +71,18 @@
     dibuja con el porcentaje que ya trae la línea y no lleva texto: no es una
     cifra (§1). Su color, del diseño §2: si lo bajo es lo bueno, verde por
     debajo del 1 %, ámbar por debajo del 10 % y rojo desde el 10 %; si lo alto
-    es lo bueno, lo mismo con la distancia al 100 %. Sin porcentaje (`sin
-    denominador`, `sin clave`), una barra vacía y neutra. -#}
+    es lo bueno, lo mismo con la distancia al 100 %. Una medida neutra (los
+    descartes de L0, que no son un defecto) va en gris pizarra, nunca en
+    verde, ámbar ni rojo. Sin porcentaje (`sin denominador`, `sin clave`),
+    una barra vacía y neutra. -#}
 {%- macro medida(x) -%}
 {%- set pct = x.extra.get("pct") -%}
 {%- if pct is none -%}
 {%- set tono = "tono-nulo" -%}
 {%- set ancho = 0 -%}
+{%- elif x.extra.get("sentido") == "neutro" -%}
+{%- set tono = "tono-neutro" -%}
+{%- set ancho = [[pct, 100] | min, 0] | max -%}
 {%- else -%}
 {%- set malo = (100 - pct) if x.extra.get("sentido") == "alto_es_bueno" else pct -%}
 {%- set tono = "tono-bien" if malo < 1 else ("tono-regular" if malo < 10 else "tono-mal") -%}

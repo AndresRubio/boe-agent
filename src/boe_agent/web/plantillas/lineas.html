@@ -3,8 +3,8 @@
 {#- La descripción fija de cada página: texto del diseño, sin ninguna cifra (§1). -#}
 {% set descripciones = {
   "cobertura": "Qué parte de cada fuente está cargada y cuánto de lo cargado tiene un problema conocido.",
-  "retrasos": "Los días entre la fecha de cada concesión y su alta en la BDNS, por mes de concesión, siempre con el horizonte que trunca la medida.",
-  "metricas": "Cada métrica sobre lo cargado, seguida de la calidad de las tablas que lee: lo que falta se nombra, nunca sale como cero.",
+  "retrasos": "Los días entre la fecha de cada concesión y su publicación en la BDNS, por mes de concesión, siempre con el límite de observación que acota la medida.",
+  "metricas": "Indicadores sobre los datos cargados, cada uno seguido de la calidad de los datos en que se basa: lo que falta se nombra, nunca se cuenta como cero.",
   "buscar": "Entidades, convocantes, órganos, convocatorias y adjudicatarios que casan con el texto, por nombre o por NIF.",
   "ficha": "Lo que una entidad recibió en ayudas y ganó en contratos, cada libro por su lado y nunca sumados.",
 } %}
@@ -13,11 +13,11 @@
   "ficha": "Con un NIF, la ficha sale directa; con un nombre, salen las claves que casan para que elijas una.",
 } %}
 {% set accesos = [
-  ("/preguntar", "preguntar", "Preguntar", "Escribe una pregunta en español: un modelo local la traduce a SQL y se ejecuta en sólo lectura.", true),
+  ("/preguntar", "preguntar", "Preguntar", "Escribe una pregunta en español: un modelo local la convierte en una consulta, que ves junto a la respuesta.", true),
   ("/buscar", "buscar", "Buscar", "Entidades, convocantes, órganos, convocatorias y adjudicatarios, por nombre o NIF.", false),
   ("/metricas", "metricas", "Métricas", "Concentración, dependencia y composición del gasto, cada una con la calidad de sus datos.", false),
   ("/cobertura", "cobertura", "Cobertura", "Qué parte de cada fuente está cargada y qué problemas conocidos tiene.", false),
-  ("/retrasos", "retrasos", "Retrasos", "Cuánto tarda en publicarse una concesión, mes a mes, con su horizonte.", false),
+  ("/retrasos", "retrasos", "Retrasos", "Cuánto tarda en publicarse una concesión, mes a mes, con el límite de lo observado.", false),
 ] %}
 {% block contenido %}
 {%- if estado >= 400 %}
@@ -34,7 +34,7 @@
 {%- if clave == "inicio" %}
 <section class="portada">
   <h1>Ayudas y contratos públicos, tal como los publica su fuente</h1>
-  <p class="sub">Una copia de sólo lectura de las concesiones de la BDNS y los contratos del BOE. Cada página pinta exactamente lo que imprime su comando, con sus avisos, y los dos libros se leen por separado: nunca se suman.</p>
+  <p class="sub">Una copia de sólo lectura de las ayudas públicas concedidas que publica la BDNS y de los contratos adjudicados que publica el BOE. Ayudas y contratos se muestran siempre por separado y nunca se suman, y cada cifra va acompañada de los avisos sobre la calidad de los datos de los que sale.</p>
 </section>
 <nav class="accesos" aria-label="Accesos">
   {%- for ruta, icono, nombre, texto, principal in accesos %}
@@ -43,7 +43,7 @@
 </nav>
 <div class="titulo-de-bloque">
   <h2>{{ titulo }}</h2>
-  <p>El periodo barrido de cada fuente. Fuera de él no hay cero: hay no mirado.</p>
+  <p>Los días y meses de cada fuente que ya están cargados. Fuera de ellos no hay ceros: hay datos sin mirar.</p>
 </div>
 {%- else %}
 <h1>{{ titulo }}</h1>

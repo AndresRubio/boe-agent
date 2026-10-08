@@ -125,6 +125,15 @@ def test_el_color_de_la_barra_cuando_lo_alto_es_lo_bueno(pct, tono):
 
 
 @pytest.mark.parametrize("linea", (
+    "concesiones/descartes de L0: 3962781/4054597 = 97.736%  [registros recibidos de BDNS]",
+    "concesiones/descartes de L0/2025-01-08: 539315/542458 = 99.421%  [registros en la ventana]",
+    "   descartes de L0: 1/2 = 0.500%  [registros recibidos de BDNS]",
+))
+def test_los_descartes_de_l0_van_en_un_tono_neutro_a_cualquier_porcentaje(linea):
+    assert _tono(linea) == "tono-neutro"
+
+
+@pytest.mark.parametrize("linea", (
     "contratos/cuarentena con contrato vigente: 0/0 = sin denominador  [anuncios]",
     "   sin clave: -/26 = sin clave  [concesiones]",
 ))

@@ -83,6 +83,10 @@ class Bloque:
 #: bueno es que sea baja. El color de la barra se invierte con esto (diseño §2).
 ETIQUETAS_ALTO_ES_BUENO = ("ventanas del mes barridas", "completitud del sumario")
 
+#: Las etiquetas de medida que no son ni buenas ni malas, y cuya barra no lleva color de alarma.
+#: Por qué: descartar casi todo lo que manda BDNS es la ingesta normal (la API da más que la ventana), no un defecto.
+ETIQUETAS_NEUTRAS = ("descartes de L0",)
+
 #: Los libros que encabezan una etiqueta de `v_cobertura` (`libro/figura…`).
 LIBROS = ("concesiones", "contratos")
 
@@ -229,8 +233,13 @@ def _medida(texto: str) -> tuple[list[Parte], dict] | None:
         partes += [Parte(m["abre"], "sep"), Parte(m["poblacion"], "poblacion"),
                    Parte(m["cierra"], "sep")]
     pct = float(m["pct"][:-1]) if m["pct"].endswith("%") else None
-    alto = any(e in etiqueta for e in ETIQUETAS_ALTO_ES_BUENO)
-    extra = {"pct": pct, "sentido": "alto_es_bueno" if alto else "bajo_es_bueno",
+    if any(e in etiqueta for e in ETIQUETAS_NEUTRAS):
+        sentido = "neutro"
+    elif any(e in etiqueta for e in ETIQUETAS_ALTO_ES_BUENO):
+        sentido = "alto_es_bueno"
+    else:
+        sentido = "bajo_es_bueno"
+    extra = {"pct": pct, "sentido": sentido,
              "libro": libro}
     return partes, extra
 

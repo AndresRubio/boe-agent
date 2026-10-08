@@ -7,7 +7,7 @@
   --ok: #047857; --ok-suave: #ecfdf5;
   --aviso: #b45309; --aviso-suave: #fffbeb; --aviso-borde: #fde68a; --aviso-tinta: #78350f;
   --mal: #dc2626; --mal-suave: #fef2f2; --mal-borde: #fecaca;
-  --regular: #d97706;
+  --regular: #d97706; --pizarra: #64748b;
   --letra: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --radio: 14px; --ancho: 1180px; --margen: 28px; --borde-tarjeta: 22px;
@@ -172,6 +172,7 @@ h1::first-letter { text-transform: uppercase; }
 .tono-bien .relleno { background: var(--ok); }
 .tono-regular .relleno { background: var(--regular); }
 .tono-mal .relleno { background: var(--mal); }
+.tono-neutro .relleno { background: var(--pizarra); }
 .tono-nulo .pct { color: var(--tenue); font-weight: 500; }
 .tono-nulo .fraccion { color: var(--tenue); }
 
