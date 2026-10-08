@@ -77,7 +77,8 @@ def test_una_consulta_rechazada_se_ensena_con_su_regla(demo):
 
 def test_el_sql_del_modelo_se_escapa(demo):
     html = _cliente(demo, "SELECT '<script>' AS x").get("/preguntar", params={"q": "x"}).text
-    assert "<script>" not in html and "&lt;script&gt;" in html
+    # El marco trae su propio `<script>`; lo que se vigila es el texto del modelo.
+    assert "'<script>'" not in html and "&#39;&lt;script&gt;&#39;" in html
 
 
 def test_sin_modelo_lo_dice(demo):

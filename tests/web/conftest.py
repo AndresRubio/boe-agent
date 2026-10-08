@@ -1,8 +1,7 @@
 """Una base migrada, sembrada y con los roles de la demo, y la app sobre ella."""
 
-import html as html_mod
-import re
 from decimal import Decimal
+from html.parser import HTMLParser
 
 import pytest
 from fastapi.testclient import TestClient
@@ -49,13 +48,58 @@ def demo(conexion_bd, dsn_contenedor):
             "cliente": TestClient(app)}
 
 
+#: Los elementos HTML sin etiqueta de cierre: no abren nivel dentro de una línea.
+_VACIOS = frozenset({
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta",
+    "source", "track", "wbr",
+})
+
+
+class _Lineas(HTMLParser):
+    """El texto de cada elemento `class="ln"`, con todos sus descendientes,
+    en el orden del documento (diseño de la interfaz §1, §4)."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.lineas: list[str] = []
+        self._pila: list[bool] = []  # por cada elemento abierto: ¿abre una línea?
+        self._dentro = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in _VACIOS:
+            return
+        es_linea = "ln" in (dict(attrs).get("class") or "").split()
+        if es_linea:
+            assert self._dentro == 0, "una línea dentro de otra"
+            self.lineas.append("")
+            self._dentro += 1
+        self._pila.append(es_linea)
+
+    def handle_endtag(self, tag):
+        if tag in _VACIOS:
+            return
+        assert self._pila, f"</{tag}> sin abrir"
+        if self._pila.pop():
+            self._dentro -= 1
+
+    def handle_data(self, data):
+        if self._dentro:
+            self.lineas[-1] += data
+
+
 def lineas_de(html: str) -> list[str]:
-    """Las líneas de texto del `<pre class="informe">` de una página, sin
-    etiquetas y desescapadas."""
-    m = re.search(r'<pre class="informe">(.*?)</pre>', html, re.S)
-    assert m is not None, "la página no tiene informe"
-    texto = html_mod.unescape(re.sub(r"<[^>]+>", "", m.group(1))).rstrip("\n")
-    return texto.split("\n") if texto else []
+    """El texto exacto de cada elemento `class="ln"` de una página, en orden:
+    sus descendientes incluidos (los separadores ocultos también) y
+    desescapado. Una página sin líneas da `[]`.
+
+    Por qué un analizador y no una expresión regular: una línea lleva
+    etiquetas anidadas (enlaces, partes, celdas) y la que la cierra es la de
+    su mismo nivel, no la primera que aparezca."""
+    lector = _Lineas()
+    lector.feed(html)
+    lector.close()
+    assert lector._dentro == 0, "una línea sin cerrar"
+    return lector.lineas
 
 
 def partido(lineas: list[str]) -> list[str]:
