@@ -175,7 +175,7 @@ h1::first-letter { text-transform: uppercase; }
 .tono-nulo .pct { color: var(--tenue); font-weight: 500; }
 .tono-nulo .fraccion { color: var(--tenue); }
 
-.tabla-desliza { overflow-x: auto; -webkit-overflow-scrolling: touch; border-top: 1px solid var(--linea);
+.tabla-desliza { position: relative; overflow-x: auto; -webkit-overflow-scrolling: touch; border-top: 1px solid var(--linea);
                  border-bottom: 1px solid var(--linea); }
 .t-cuerpo > .tabla-bloque:last-child .tabla-desliza:last-child { border-bottom: 0; margin-bottom: -16px; }
 .t-cuerpo > .tabla-bloque:first-child > .tabla-desliza:first-child { border-top: 0; margin-top: -14px; }
@@ -345,6 +345,14 @@ pre.salida { margin: 8px 0 0; padding: 10px 12px; background: rgba(255, 255, 255
   .cab { gap: 18px; }
   .buscador { width: 220px; }
   .accesos { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+/* La marca, la navegación y el buscador piden unos 1.050 px en una fila: por debajo, la navegación baja a
+   una segunda fila que se desliza, y la marca y el buscador se quedan arriba. */
+@media (max-width: 1100px) {
+  .cab { flex-wrap: wrap; row-gap: 6px; padding-top: 10px; }
+  .buscador { order: 2; width: auto; flex: 0 1 300px; min-width: 0; }
+  .nav { order: 3; flex: 1 1 100%; overflow-x: auto; scrollbar-width: none; margin: 0 -12px; padding: 0 0 8px; }
+  .nav::-webkit-scrollbar { display: none; }
 }
 @media (max-width: 760px) {
   :root { --margen: 16px; --borde-tarjeta: 16px; }

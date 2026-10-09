@@ -636,7 +636,6 @@ FORMAS = (
     ("12345678 Z", "98765678 Z"),
     ("K1234567L", "K9874567L"),
 )
-#: Las cinco búsquedas y, para cada una, una palabra del nombre sembrado que casa sin dígitos.
 #: Lo que, sobre el texto crudo, devolvería un oráculo sin pasar por `to_tsvector`: los
 #: operadores de patrón, los de prefijo y los recortes de texto.
 _OPERADORES_DE_TEXTO = (
@@ -682,6 +681,7 @@ def test_el_control_de_operadores_deja_pasar_el_cuerpo_de_un_envoltorio(cuerpo):
     assert _operadores_sobre_el_crudo(cuerpo) == []
 
 
+#: Las cinco búsquedas y, para cada una, una palabra del nombre sembrado que casa sin dígitos.
 BUSQUEDAS = ("buscar_entidades", "buscar_adjudicatarios", "buscar_convocatorias",
              "buscar_convocantes", "buscar_organos")
 
