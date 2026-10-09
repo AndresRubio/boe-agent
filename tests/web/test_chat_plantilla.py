@@ -1,0 +1,223 @@
+"""La plantilla del chat, sin base ni modelo (diseño de la interfaz §3): cada
+salida con su llamada y su texto de hoy, las compañeras por `forma` con su
+línea exacta, las cifras a la derecha y las preguntas de ejemplo."""
+
+import re
+from decimal import Decimal
+from html import unescape
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+
+from boe_agent.comandos import metricas
+from boe_agent.pregunta import flujo
+from boe_agent.pregunta.evaluacion import cargar_preguntas
+from boe_agent.web.app import (
+    AVISO_DOS_LIBROS, EJEMPLOS_DE_PREGUNTA, MENSAJE_PREGUNTA_LARGA, PLANTILLAS,
+    TITULO_DEL_RESULTADO, contexto_del_chat,
+)
+from tests.web.conftest import lineas_de, partido
+
+_COBERTURA = (
+    ("concesiones", "bandera blanda", 0, 91236, "concesiones vigentes"),
+    ("concesiones", "beneficiario sin tipo de entidad", 2058, 58584, "entidades con NIF"),
+    ("contratos", "adjudicatario sin clave", 165, 1648, "contratos vigentes"),
+    ("contratos", "cuarentena con contrato vigente", 0, 0, "anuncios en cuarentena abierta"),
+)
+
+
+def _companeras(libros):
+    lineas = []
+    for libro in sorted(libros):
+        lineas.extend(metricas.lineas_companeras(libro, list(_COBERTURA)))
+    return lineas
+
+
+def _pintar(r=None, valor="", lineas=None):
+    if lineas is None:
+        lineas = _companeras(r.libros) if r is not None else []
+    contexto = contexto_del_chat(valor, r, lineas, sin_enlace=frozenset())
+    return PLANTILLAS.env.get_template("preguntar.html").render(**contexto)
+
+
+def _filas(**resto):
+    datos = {"pregunta": "¿cuántas?", "resultado": "filas", "explicacion": "cuenta las filas",
+             "sql": "SELECT count(*) AS n FROM concesion", "columnas": ("n",), "filas": ((7,),),
+             "libros": frozenset({"concesiones"}), "intento": 1, "segundos": 2.31,
+             "modelo": "boe-demo-gemma4:3ef39f777eb8"}
+    datos.update(resto)
+    return flujo.Respuesta(**datos)
+
+
+def _texto(fragmento: str) -> str:
+    """El texto visible de un trozo de HTML, con los espacios juntados."""
+    return " ".join(unescape(re.sub(r"<[^>]+>", " ", fragmento)).split())
+
+
+def _entre(html: str, abre: str, cierra: str) -> str:
+    return html.split(abre, 1)[1].split(cierra, 1)[0]
+
+
+# --- sin pregunta ---------------------------------------------------------------------
+
+
+def test_sin_pregunta_la_caja_los_ejemplos_y_ninguna_respuesta():
+    html = _pintar()
+    assert 'id="pregunta-q" name="q"' in html and 'action="/preguntar"' in html
+    assert re.search(r'<p id="pensando"[^>]* hidden>pensando…</p>', html)
+    assert "<table" not in html and 'class="tarjeta respuesta"' not in html
+    assert lineas_de(html) == []
+
+
+def test_los_ejemplos_son_p16_p14_y_p25_del_tramo_de_desarrollo():
+    preguntas = {p.id: p for p in cargar_preguntas()}
+    assert EJEMPLOS_DE_PREGUNTA == tuple(preguntas[i].pregunta for i in ("p16", "p14", "p25"))
+    assert all(preguntas[i].tramo == "desarrollo" for i in ("p16", "p14", "p25"))
+
+
+def test_cada_ejemplo_es_un_enlace_que_funciona_sin_javascript():
+    html = _pintar()
+    enlaces = re.findall(r'<a class="ejemplo" href="([^"]+)" data-pregunta="([^"]+)">([^<]+)</a>', html)
+    assert len(enlaces) == len(EJEMPLOS_DE_PREGUNTA)
+    for (href, dato, texto), pregunta in zip(enlaces, EJEMPLOS_DE_PREGUNTA):
+        url = urlparse(unescape(href))
+        assert url.path == "/preguntar" and parse_qs(url.query) == {"q": [pregunta]}
+        assert unescape(dato) == unescape(texto) == pregunta
+
+
+def test_el_javascript_es_corto_y_el_boton_de_copiar_nace_oculto():
+    html = _pintar(_filas())
+    guion = html.split('<script>\n(function () {')[1].split("</script>")[0]
+    assert len(guion.strip().splitlines()) <= 40
+    assert '<button class="copiar" type="button" hidden>' in html
+
+
+# --- la tarjeta de la respuesta ----------------------------------------------------------
+
+
+def test_la_respuesta_lleva_pregunta_explicacion_sql_tabla_y_pie():
+    html = _pintar(_filas())
+    tarjeta = _entre(html, '<article class="tarjeta respuesta">', "</article>")
+    assert '<h2 class="r-pregunta">¿cuántas?</h2>' in tarjeta
+    assert '<span class="chip-modelo">El modelo</span><span>cuenta las filas</span>' in tarjeta
+    assert '<details class="r-sql" open>' in tarjeta
+    assert '<pre class="informe-sql">SELECT count(*) AS n FROM concesion</pre>' in tarjeta
+    assert '<div class="tabla-desliza"><table class="tabla resultado">' in tarjeta
+    pie = _texto(_entre(tarjeta, '<footer class="r-pie">', "</footer>"))
+    assert pie == "boe-demo-gemma4:3ef39f777eb8 · intento 1 · 2.31 s"
+    assert "más de 200 filas" not in html
+
+
+def test_mas_de_doscientas_filas_va_en_el_pie():
+    html = _pintar(_filas(hay_mas=True))
+    pie = _texto(_entre(html, '<footer class="r-pie">', "</footer>"))
+    assert pie.endswith("· 2.31 s más de 200 filas")
+
+
+def test_sin_modelo_el_pie_no_deja_un_separador_suelto():
+    html = _pintar(flujo.Respuesta("¿hola?", "modelo", error="la demo arrancó sin modelo"))
+    assert _texto(_entre(html, '<footer class="r-pie">', "</footer>")) == "intento 1 · 0.0 s"
+
+
+def _alineacion(tabla: str) -> list[list[bool]]:
+    """Por cada fila (la cabecera primero), si cada celda va a la derecha."""
+    return [[clase == ' class="num"' for clase in re.findall(r"<t[hd]( class=\"[a-z]+\")?>", fila)]
+            for fila in re.findall(r"<tr>(.*?)</tr>", tabla)]
+
+
+def test_una_columna_de_cifras_va_entera_a_la_derecha_con_su_cabecera():
+    # La de cifras, en medio (p14: procedimiento · lotes · euros) y al principio y al final.
+    r = _filas(columnas=("n", "nombre", "euros", "fecha", "total"),
+               filas=((1, "uno", Decimal("2.50"), "2025-01-02", 7),
+                      (None, "12", Decimal("-3"), "2025-01-03", 8)))
+    tabla = _entre(_pintar(r), "<table", "</table>")
+    columnas = [True, False, True, False, True]
+    assert _alineacion(tabla) == [columnas, columnas, columnas]
+    filas = re.findall(r"<tr>(.*?)</tr>", tabla.split("<tbody>")[1])
+    # El NULL sale vacío y alineado con su columna; un `12` en una columna de texto, no.
+    assert filas[1].startswith('<td class="num"></td><td>12</td><td class="num">-3</td>')
+
+
+def test_la_de_p14_con_la_columna_de_cifras_en_medio():
+    r = _filas(columnas=("procedimientos_raw", "lotes_adjudicados", "total_dinero"),
+               filas=(("Negociado sin publicidad", 161, Decimal("273642389.37")),))
+    tabla = _entre(_pintar(r), "<table", "</table>")
+    assert _alineacion(tabla) == [[False, True, True], [False, True, True]]
+
+
+def test_una_columna_de_cifras_con_un_texto_va_entera_a_la_izquierda():
+    r = _filas(columnas=("a",), filas=((1,), ("dos",), (None,)))
+    assert _alineacion(_entre(_pintar(r), "<table", "</table>")) == [[False]] * 4
+
+
+def test_una_celda_larga_se_parte_y_una_corta_no():
+    r = _filas(columnas=("a", "b"), filas=(("x" * 49, "y" * 48),))
+    tabla = _entre(_pintar(r), "<tbody>", "</tbody>")
+    assert f'<td class="largo">{"x" * 49}</td><td>{"y" * 48}</td>' in tabla
+
+
+def test_sin_filas_la_tabla_dice_que_no_hay():
+    html = _pintar(_filas(filas=()))
+    assert "La consulta no devolvió ninguna fila." in html and "<tbody>\n    </tbody>" in html
+
+
+# --- las compañeras, por `forma` ------------------------------------------------------
+
+
+@pytest.mark.parametrize("libros", [{"concesiones"}, {"contratos"}, {"concesiones", "contratos"}])
+def test_cada_companera_es_un_ln_con_su_linea_exacta(libros):
+    r = _filas(libros=frozenset(libros))
+    html = _pintar(r)
+    assert lineas_de(html) == partido(_companeras(libros))
+    assert html.count('class="ln') == len(lineas_de(html))
+    calidad = _entre(html, '<section class="tarjeta calidad"', "</section>")
+    assert "<h2 id=\"calidad-titulo\">Calidad de los datos</h2>" in calidad
+    assert calidad.count('class="ln') == len(lineas_de(html))   # todas en su tarjeta
+
+
+def test_sin_libros_no_hay_tarjeta_de_calidad():
+    html = _pintar(_filas(libros=frozenset()))
+    assert lineas_de(html) == [] and "Calidad de los datos" not in html
+
+
+def test_los_dos_libros_llevan_su_aviso_dentro_de_la_tarjeta():
+    html = _pintar(_filas(libros=frozenset({"concesiones", "contratos"})))
+    tarjeta = _entre(html, '<article class="tarjeta respuesta">', "</article>")
+    assert '<div class="llamada aviso" role="note">' in tarjeta and AVISO_DOS_LIBROS in tarjeta
+
+
+# --- las demás salidas, cada una su llamada con el texto de hoy -----------------------
+
+
+@pytest.mark.parametrize("resultado", sorted(TITULO_DEL_RESULTADO))
+def test_cada_salida_sin_tabla_es_una_llamada_con_su_titulo_y_su_error(resultado):
+    r = flujo.Respuesta("¿y?", resultado, sql="SELECT <x>", error="falló <b>&",
+                        modelo="falso", intento=2, segundos=1.5)
+    html = _pintar(r, lineas=[])
+    llamada = _entre(html, '<div class="llamada mal" role="alert">', "</div></div>")
+    assert f"<p>{TITULO_DEL_RESULTADO[resultado]}: </p>" in llamada   # el texto de hoy, tal cual
+    assert '<pre class="salida">falló &lt;b&gt;&amp;</pre>' in llamada
+    assert "<table" not in html
+    assert _texto(_entre(html, '<footer class="r-pie">', "</footer>")) == "falso · intento 2 · 1.5 s"
+
+
+def test_sin_sql_es_una_llamada_informativa():
+    html = _pintar(flujo.Respuesta("¿y?", "sin_sql", explicacion="no hay datos de eso",
+                                   modelo="falso"))
+    assert '<div class="llamada info" role="note">' in html
+    assert "<p>los datos no pueden contestar esta pregunta</p>" in html
+    assert "<table" not in html and '<details class="r-sql"' not in html
+
+
+def test_el_aviso_del_flujo_sale_en_cada_rama_y_se_escapa():
+    for r in (_filas(aviso="aviso <i>"), flujo.Respuesta("q", "error", error="e", aviso="aviso <i>")):
+        html = _pintar(r, lineas=[])
+        assert '<div class="llamada aviso" role="note">' in html and "aviso &lt;i&gt;" in html
+
+
+def test_la_pregunta_larga_es_una_llamada_sin_tarjeta():
+    r = flujo.Respuesta("", "pregunta_larga", error=MENSAJE_PREGUNTA_LARGA)
+    html = _pintar(r, valor="a" * 501)
+    assert '<div class="llamada aviso" role="alert">' in html and MENSAJE_PREGUNTA_LARGA in html
+    assert 'class="tarjeta respuesta"' not in html and "<table" not in html
+    assert f'value="{"a" * 501}"' in html

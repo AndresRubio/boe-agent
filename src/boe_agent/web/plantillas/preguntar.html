@@ -1,38 +1,141 @@
 {% extends "base.html" %}
+{% import "bloques.html" as b with context %}
+{#- El chat (diseño de la interfaz §3): la caja, las preguntas de ejemplo, la
+    espera, la tarjeta de la respuesta y la calidad de los datos que leyó.
+
+    Los filtros, como antes: `chat_texto` (enmascara, no enlaza) para el SQL,
+    los errores, los avisos y las columnas; `chat` (enmascara y enlaza) para
+    la explicación; `celda` para cada valor. Las compañeras son las únicas
+    líneas de un comando en la página: cada una, un `.ln` por `bloques.html`.
+    Todo funciona sin JavaScript; el de abajo sólo añade la espera, los
+    ejemplos sin recarga doble y la copia del SQL. -#}
+{% set clave = "preguntar" %}
+{% set activo = "preguntar" %}
 {% block contenido %}
-<h1>preguntar</h1>
-<form action="/preguntar" method="get"
-      onsubmit="document.getElementById('pensando').style.display='block'">
-  <input name="q" value="{{ valor }}" size="90" autofocus> <button>preguntar</button>
+<h1>Preguntar a los datos</h1>
+<p class="sub">Escribe una pregunta en español. Un modelo de lenguaje que corre en este mismo equipo la convierte en una consulta a la base, que se ejecuta en modo de sólo lectura. Verás la consulta, las filas que devuelve y los avisos sobre la calidad de los datos que leyó.</p>
+<form class="formulario-pagina caja-pregunta" id="form-pregunta" action="/preguntar" method="get">
+  {{- b.icono("preguntar") -}}
+  <input id="pregunta-q" name="q" value="{{ valor }}" required autofocus autocomplete="off" aria-label="Tu pregunta" placeholder="Escribe tu pregunta…">
+  <button class="boton" type="submit"><span class="texto-boton">Preguntar</span>{{ b.icono("flecha") }}<span class="girador" aria-hidden="true"></span></button>
 </form>
-<p id="pensando">pensando…</p>
-{% if r and r.resultado == "pregunta_larga" %}
-<p class="aviso">{{ r.error }}</p>
-{% elif r %}
-<p><strong>{{ r.pregunta }}</strong></p>
-{% if r.aviso %}<p class="aviso">{{ r.aviso | chat_texto }}</p>{% endif %}
-{% if r.explicacion %}
-<p><span class="etiqueta">lo que hace la consulta, según el modelo:</span> {{ r.explicacion | chat(sin_enlace) }}</p>
-{% endif %}
-{% if r.sql %}<pre class="informe-sql">{{ r.sql | chat_texto }}</pre>{% endif %}
-{% if r.resultado == "filas" %}
-  {% if dos_libros %}<p class="aviso">{{ aviso_dos_libros }}</p>{% endif %}
-  <table>
-    <tr>{% for c in r.columnas %}<th>{{ c | chat_texto }}</th>{% endfor %}</tr>
-    {% for fila in r.filas %}<tr>{% for v in fila %}<td>{{ v | celda(sin_enlace) }}</td>{% endfor %}</tr>
-    {% endfor %}
-  </table>
-  {% if r.hay_mas %}<p>más de 200 filas</p>{% endif %}
-  {% if lineas %}
-<pre class="informe">{% for linea in lineas %}{{ linea | enlazar(sin_enlace) }}
-{% endfor %}</pre>
-  {% endif %}
-{% elif r.resultado == "sin_sql" %}
-  <p>los datos no pueden contestar esta pregunta</p>
-{% else %}
-  <p class="aviso">{{ titulo_del_resultado[r.resultado] }}: </p>
-  <pre class="informe-sql">{{ r.error | chat_texto }}</pre>
-{% endif %}
-<p class="etiqueta">{{ r.modelo }} · intento {{ r.intento }} · {{ r.segundos }} s</p>
-{% endif %}
+<p id="pensando" class="pensando" role="status" hidden>pensando…</p>
+<nav class="ejemplos" aria-label="Preguntas de ejemplo">
+  <span class="ejemplos-rotulo">Prueba con</span>
+  {%- for pregunta in ejemplos %}
+  <a class="ejemplo" href="/preguntar?q={{ pregunta | urlencode }}" data-pregunta="{{ pregunta }}">{{ pregunta }}</a>
+  {%- endfor %}
+</nav>
+{%- if not r %}
+<ol class="pasos" aria-label="Cómo funciona">
+  <li>{{ b.icono("preguntar") }}<b>Escribes una pregunta</b><span>En español, sobre las ayudas o los contratos cargados.</span></li>
+  <li>{{ b.icono("codigo") }}<b>El modelo escribe la consulta</b><span>Un modelo local la traduce a SQL, que corre en modo de sólo lectura.</span></li>
+  <li>{{ b.icono("calidad") }}<b>Ves la respuesta y sus límites</b><span>La consulta, las filas que devuelve y la calidad de los datos que leyó.</span></li>
+</ol>
+{%- elif r.resultado == "pregunta_larga" %}
+<div class="llamada aviso" role="alert">{{ b.icono("aviso") }}<p>{{ r.error }}</p></div>
+{%- else %}
+<article class="tarjeta respuesta">
+  <header class="r-cab">
+    <h2 class="r-pregunta">{{ r.pregunta }}</h2>
+    {%- if r.explicacion %}
+    <p class="r-explicacion"><span class="chip-modelo">El modelo</span><span>{{ r.explicacion | chat(sin_enlace) }}</span></p>
+    {%- endif %}
+  </header>
+  {%- if r.sql %}
+  <details class="r-sql" open>
+    <summary>{{ b.icono("plegar", "icono plegar") }}{{ b.icono("codigo") }}Consulta SQL</summary>
+    <div class="sql-caja">
+      <button class="copiar" type="button" hidden>{{ b.icono("copiar") }}{{ b.icono("hecho", "icono hecho") }}<span>Copiar</span></button>
+      <pre class="informe-sql">{{ r.sql | chat_texto }}</pre>
+    </div>
+  </details>
+  {%- endif %}
+  {%- if r.aviso or (r.resultado == "filas" and dos_libros) or r.resultado != "filas" %}
+  <div class="r-llamadas">
+    {%- if r.aviso %}
+    <div class="llamada aviso" role="note">{{ b.icono("aviso") }}<p>{{ r.aviso | chat_texto }}</p></div>
+    {%- endif %}
+    {%- if r.resultado == "filas" and dos_libros %}
+    <div class="llamada aviso" role="note">{{ b.icono("aviso") }}<p>{{ aviso_dos_libros }}</p></div>
+    {%- elif r.resultado == "sin_sql" %}
+    <div class="llamada info" role="note">{{ b.icono("info") }}<p>los datos no pueden contestar esta pregunta</p></div>
+    {%- elif r.resultado != "filas" %}
+    <div class="llamada mal" role="alert">{{ b.icono("error") }}<div>
+      <p>{{ titulo_del_resultado[r.resultado] }}: </p>
+      {%- if r.error %}<pre class="salida">{{ r.error | chat_texto }}</pre>{% endif %}
+    </div></div>
+    {%- endif %}
+  </div>
+  {%- endif %}
+  {%- if r.resultado == "filas" %}
+  {#- Una regla por columna: si todos sus valores no nulos son cifras, la cabecera y cada
+      celda van a la derecha; si no, todas a la izquierda. -#}
+  {%- set cifras = columnas_de_cifras_del_chat(r.filas) %}
+  <div class="tabla-desliza"><table class="tabla resultado">
+    <thead><tr>{% for c in r.columnas %}<th{% if loop.index0 in cifras %} class="num"{% endif %}>{{ c | chat_texto }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {%- for fila in r.filas %}
+    <tr>{% for v in fila %}<td{% if loop.index0 in cifras %} class="num"{% elif v is string and v | length > 48 %} class="largo"{% endif %}>{{ v | celda(sin_enlace) }}</td>{% endfor %}</tr>
+    {%- endfor %}
+    </tbody>
+  </table></div>
+  {%- if not r.filas %}
+  <p class="r-vacia">La consulta no devolvió ninguna fila.</p>
+  {%- endif %}
+  {%- endif %}
+  <footer class="r-pie">
+    <span class="punto{% if r.resultado not in ('filas', 'sin_sql') %} mal{% endif %}" aria-hidden="true"></span>
+    {%- if r.modelo %}<span class="r-modelo">{{ r.modelo }}</span><span class="sep" aria-hidden="true">·</span>{% endif -%}
+    <span>intento {{ r.intento }}</span><span class="sep" aria-hidden="true">·</span><span>{{ r.segundos }} s</span>
+    {%- if r.resultado == "filas" and r.hay_mas %}<span class="etq r-mas">más de 200 filas</span>{% endif %}
+  </footer>
+</article>
+{%- if lineas %}
+<section class="tarjeta calidad" aria-labelledby="calidad-titulo">
+  <header class="t-cab">{{ b.icono("calidad") }}<h2 id="calidad-titulo">Calidad de los datos</h2><p class="t-nota">Lo que se sabe que falta o falla en las tablas que leyó la consulta, libro por libro.</p></header>
+  <div class="t-cuerpo">{% for tr in calidad %}{{ b.tramo(tr) }}{% endfor %}</div>
+</section>
+{%- endif %}
+{%- endif %}
+<script>
+(function () {
+  var form = document.getElementById("form-pregunta"), q = document.getElementById("pregunta-q");
+  var boton = form.querySelector('button[type="submit"]'), espera = document.getElementById("pensando");
+  // La espera: el modelo tarda unos segundos; el botón se apaga hasta la página nueva.
+  function esperar(si) {
+    espera.hidden = !si;
+    document.body.classList.toggle("esperando", si);  // la respuesta anterior se atenúa
+    boton.classList.toggle("girando", si);
+    // Después del envío: apagar el botón dentro del propio `submit` no lo cancela, pero así es seguro.
+    setTimeout(function () { boton.disabled = si; }, 0);
+  }
+  form.addEventListener("submit", function () { esperar(true); });
+  // Al volver atrás, el navegador puede devolver la página tal como se dejó.
+  window.addEventListener("pageshow", function (e) { if (e.persisted) esperar(false); });
+  // Un ejemplo es un enlace que funciona solo; con JavaScript, además, llena la caja y espera.
+  document.querySelectorAll(".ejemplo[data-pregunta]").forEach(function (a) {
+    a.addEventListener("click", function (e) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return;
+      q.value = a.getAttribute("data-pregunta");
+      esperar(true);
+    });
+  });
+  // Copiar el SQL tal como se ve (enmascarado), si el navegador lo permite.
+  document.querySelectorAll(".r-sql .copiar").forEach(function (c) {
+    if (!navigator.clipboard) return;
+    c.hidden = false;
+    c.addEventListener("click", function () {
+      var pre = c.parentNode.querySelector("pre"), rotulo = c.querySelector("span");
+      navigator.clipboard.writeText(pre.textContent).then(function () {
+        c.classList.add("hecho"); rotulo.textContent = "Copiada";
+        setTimeout(function () { c.classList.remove("hecho"); rotulo.textContent = "Copiar"; }, 1600);
+      }, function () {  // Sin permiso: queda seleccionada, para copiarla a mano.
+        var rango = document.createRange(); rango.selectNodeContents(pre);
+        getSelection().removeAllRanges(); getSelection().addRange(rango);
+      });
+    });
+  });
+})();
+</script>
 {% endblock %}

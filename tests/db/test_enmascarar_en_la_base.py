@@ -636,6 +636,51 @@ FORMAS = (
     ("12345678 Z", "98765678 Z"),
     ("K1234567L", "K9874567L"),
 )
+#: Lo que, sobre el texto crudo, devolvería un oráculo sin pasar por `to_tsvector`: los
+#: operadores de patrón, los de prefijo y los recortes de texto.
+_OPERADORES_DE_TEXTO = (
+    r"\bLIKE\b", r"\bILIKE\b", r"~", r"\bSIMILAR\b", r"\bstrpos\(", r"\bposition\(",
+    r"\bregexp_", r"\bsimilarity\(", r"%>", r"<%", r"\bstarts_with\(", r"\^@",
+    r"\bleft\(", r"\bright\(", r"\bsubstr", r"\bsplit_part\(")
+
+#: Las columnas con texto o NIF sin tapar de las tablas que leen los envoltorios. Ninguna
+#: puede ir como operando de una comparación (revisión final, M6): sólo dentro de
+#: `demo_chat.enmascarar(...)`, que las cierra con un paréntesis.
+_COLUMNAS_CRUDAS = (r"(?:\w+\.)?(?:nombre_raw|nombre_preferido|organo_raw|adjudicatario_raw|"
+                    r"convocatoria|descripcion_cooficial|nivel[123]_raw|nif_\w+)")
+
+
+def _operadores_sobre_el_crudo(cuerpo: str) -> list[str]:
+    """Los operadores prohibidos que aparecen en el cuerpo de un envoltorio, con el
+    espacio en blanco ya reducido a uno."""
+    hallados = [o for o in _OPERADORES_DE_TEXTO if re.search(o, cuerpo, re.IGNORECASE)]
+    comparacion = r"(?:=|<>|!=|\bIN\b|\bBETWEEN\b|<=|>=|<|>)"
+    for patron in (rf"\b{_COLUMNAS_CRUDAS}\s*{comparacion}", rf"{comparacion}\s*{_COLUMNAS_CRUDAS}\b"):
+        if re.search(patron, cuerpo, re.IGNORECASE):
+            hallados.append("comparación de una columna cruda")
+    return hallados
+
+
+@pytest.mark.parametrize("cuerpo", (
+    "WHERE c.adjudicatario_raw = texto", "WHERE texto = c.nif_adjudicatario",
+    "WHERE g.organo_raw IN ('x')", "WHERE n.nombre_raw <> texto",
+    "WHERE starts_with(c.convocatoria, texto)", "WHERE c.convocatoria ^@ texto",
+    "WHERE left(c.convocatoria, 3) = 'abc'", "WHERE substr(c.nombre_raw, 1, 2) = 'ab'",
+    "WHERE c.convocatoria LIKE 'a%'", "WHERE c.nombre_raw ~ 'a'"))
+def test_el_control_de_operadores_ve_lo_que_prohibe(cuerpo):
+    assert _operadores_sobre_el_crudo(cuerpo)
+
+
+@pytest.mark.parametrize("cuerpo", (
+    "WHERE to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar(c.nombre_raw))) "
+    "@@ plainto_tsquery('spanish', texto)",
+    "JOIN public.convocante_grafia g ON g.convocante_id = c.id",
+    "WHERE e.clave IN (SELECT entidad_clave FROM por_grafia)",
+    "LEFT JOIN public.entidad e ON e.clave = g.entidad_clave"))
+def test_el_control_de_operadores_deja_pasar_el_cuerpo_de_un_envoltorio(cuerpo):
+    assert _operadores_sobre_el_crudo(cuerpo) == []
+
+
 #: Las cinco búsquedas y, para cada una, una palabra del nombre sembrado que casa sin dígitos.
 BUSQUEDAS = ("buscar_entidades", "buscar_adjudicatarios", "buscar_convocatorias",
              "buscar_convocantes", "buscar_organos")
@@ -718,6 +763,55 @@ class TestLasBusquedasCasanSobreLoTapado:
         llamadas = re.findall(r"to_tsvector\(([^,]*), ([^(]*)\(([^(]*)\(", cuerpo)
         assert llamadas
         assert set(llamadas) == {("'spanish'", "public.normalizar_busqueda", "demo_chat.enmascarar")}
+
+    @pytest.mark.parametrize("funcion", BUSQUEDAS)
+    def test_no_compara_el_crudo_con_ningun_otro_operador(self, base, funcion):
+        # La prueba de arriba sólo mira to_tsvector: un ILIKE, un ~ o un strpos sobre el
+        # texto crudo devolvería el oráculo sin tocarla. Cada @@ del cuerpo es uno de los
+        # to_tsvector tapados, y no hay ningún otro operador de texto. La única excepción es
+        # `nif_adjudicatario NOT LIKE '%*%'` de buscar_adjudicatarios (0024): dice si el BOE
+        # ya publicó el NIF tapado, una propiedad de la forma y no de los dígitos ocultos, y
+        # sólo se calcula sobre las filas que ya casaron con lo tapado.
+        cuerpo = base["admin"].execute(
+            "SELECT prosrc FROM pg_proc WHERE oid = %s::regprocedure",
+            (f"demo_chat.{funcion}(text)",)).fetchone()[0]
+        cuerpo = re.sub(r"\s+", " ", cuerpo).replace("c.nif_adjudicatario NOT LIKE '%*%'", "")
+        assert cuerpo.count("@@") == cuerpo.count("to_tsvector(")
+        assert _operadores_sobre_el_crudo(cuerpo) == []
+
+    @pytest.mark.parametrize(("tabla", "indice", "expresion", "condicion"), (
+        ("entidad_nombre", "entidad_nombre_busqueda_tapada_idx", "nombre_raw", ""),
+        ("entidad", "entidad_busqueda_tapada_idx", "nombre_preferido", ""),
+        ("convocante_grafia", "convocante_grafia_busqueda_tapada_idx",
+         "nivel1_raw || ' ' || coalesce(nivel2_raw, '') || ' ' || coalesce(nivel3_raw, '')", ""),
+        ("organo_grafia", "organo_grafia_busqueda_tapada_idx", "organo_raw", ""),
+        ("concesion", "concesion_busqueda_tapada_idx",
+         "convocatoria || ' ' || coalesce(descripcion_cooficial, '')", "valid_to IS NULL AND "),
+        ("contrato", "contrato_busqueda_tapada_idx", "adjudicatario_raw", "valid_to IS NULL AND "),
+    ))
+    def test_cada_indice_tapado_sirve_a_su_busqueda(self, base, tabla, indice, expresion,
+                                                    condicion):
+        # Si la expresión de un índice y la de su envoltorio divergen, la búsqueda recorre la
+        # tabla entera: más lenta, no menos segura. Con el recorrido secuencial apagado, el
+        # plan de la condición del envoltorio usa el índice tapado de su tabla.
+        admin = base["admin"]
+        try:
+            # En tablas de prueba de pocas filas el planificador prefiere recorrer entera
+            # una btree parcial de las vigentes (`contrato_vigente_unico`) y filtrar. Los
+            # demás índices de la tabla se dan por no válidos dentro de esta transacción,
+            # que se deshace: así la pregunta es sólo si la GIN tapada sirve.
+            admin.execute("SET LOCAL enable_seqscan = off")
+            admin.execute(
+                "UPDATE pg_index SET indisvalid = false"
+                " WHERE indrelid = %s::regclass AND indexrelid <> %s::regclass",
+                (f"public.{tabla}", f"public.{indice}"))
+            plan = "\n".join(f[0] for f in admin.execute(
+                f"EXPLAIN SELECT 1 FROM public.{tabla} WHERE {condicion}"
+                f"to_tsvector('spanish', public.normalizar_busqueda(demo_chat.enmascarar({expresion})))"
+                " @@ plainto_tsquery('spanish', public.normalizar_busqueda('marca'))"))
+        finally:
+            admin.rollback()
+        assert indice in plan, plan
 
     @pytest.mark.parametrize(("funcion", "texto"), (
         ("buscar_entidades", "marca"), ("buscar_entidades", "persona de prueba"),

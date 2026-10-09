@@ -64,6 +64,8 @@ P5 (the award-route classifier) waits on P4's labels: the file ships with 0 of 2
 
 > *2026-10-07: **the owner decided; NIFs masked in the database** (`PROGRESS.md` §44). gemma4 is the model (DW-20, baked as `boe-demo-gemma4:3ef39f777eb8`, the compose default); `explicacion` stays (DW-21); the baked qwen models are removed. The chat role now reads only the schema `demo_chat` (DW-22): views that pass every text column through a SQL copy of the page masking, and search wrappers that match only the masked text through their own GIN indexes, so neither a guessed NIF nor its timing is confirmed. The chat role has lost `public`; the pages role still reads raw values; the prompt and its huella `3ef39f777eb8` are unchanged, and gemma4 scores the same (13/20, 14/20). Suite 3,930. Merged into `main` with the owner's approval. The cloud runtime is its own session.*
 
+> *2026-10-09: **the demo's interface, redesigned** (`PROGRESS.md` §45; [`2026-10-07-demo-interfaz-design.md`](2026-10-07-demo-interfaz-design.md)). The owner chose "lines with shape" in a light, institutional style: each page still renders exactly the lines its command prints, one `.ln` element per line, now drawn as headings, cards, tables, bars and lists by a pure `web/forma.py`; figures are not reformatted. The chat answers in a card (explanation, folded SQL with copy, table, data-quality companions) with three example questions. Masking unchanged. Suite 4,100.*
+
 > *The unit-8 row read "`anuncio`/`lote`" from 2026-09-17 to 2026-09-22. **Neither table
 > has ever existed**: unit 8 built `contrato` and `contrato_cuarentena`, decision 16 having
 > collapsed the pair into one row per award. The error was not cosmetic — the buyer columns

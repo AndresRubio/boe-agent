@@ -1,3 +1,4 @@
+{%- import "bloques.html" as b with context -%}
 <!doctype html>
 <html lang="es">
 <head>
@@ -6,18 +7,44 @@
 <title>{{ titulo }} · boe-agent</title>
 <style>{% include "demo.css" %}</style>
 </head>
-<body>
-<nav>
-  <a href="/">inicio</a>
-  <a href="/metricas">métricas</a>
-  <a href="/cobertura">cobertura</a>
-  <a href="/retrasos">retrasos</a>
-  <form action="/buscar" method="get"><input name="q" placeholder="buscar" aria-label="buscar"></form>
-  <form action="/ficha" method="get"><input name="q" placeholder="ficha: NIF o nombre" aria-label="ficha"></form>
-  <a href="/preguntar">preguntar</a>
-</nav>
-<main>
+<body class="pagina-{{ clave | default('otra') }}">
+<a class="saltar" href="#contenido">Saltar al contenido</a>
+<header class="cabecera">
+  <div class="cab">
+    <a class="marca" href="/"><span class="logo" aria-hidden="true">B</span><span>boe-agent<small>Ayudas (BDNS) y contratos (BOE) · ene–feb 2025</small></span></a>
+    <nav class="nav" aria-label="Secciones">
+      {%- for nav_clave, nav_nombre, nav_ruta in [
+          ("inicio", "Inicio", "/"), ("metricas", "Métricas", "/metricas"),
+          ("cobertura", "Cobertura", "/cobertura"), ("retrasos", "Retrasos", "/retrasos"),
+          ("ficha", "Ficha", "/ficha"), ("preguntar", "Preguntar", "/preguntar")] %}
+      <a href="{{ nav_ruta }}"{% if activo is defined and activo == nav_clave %} aria-current="page"{% endif %}>{{ nav_nombre }}</a>
+      {%- endfor %}
+    </nav>
+    <form class="buscador" role="search" action="/buscar" method="get">
+      {{- b.icono("buscar") -}}
+      <input id="buscador-q" name="q" type="search" placeholder="Buscar entidad, NIF o convocatoria…" aria-label="Buscar entidades, NIF o convocatorias" autocomplete="off">
+      <kbd aria-hidden="true" title="Pulsa / para buscar">/</kbd>
+    </form>
+  </div>
+</header>
+<main id="contenido">
 {% block contenido %}{% endblock %}
 </main>
+<footer class="pie-pagina">
+  <div><span><span class="punto" aria-hidden="true"></span>Copia de sólo lectura: ninguna página escribe en la base.</span><span>Cada cifra sale tal como la calcula boe-agent, sin cifras añadidas.</span></div>
+</footer>
+<script>
+// `/` lleva al buscador, salvo si ya se escribe en un campo.
+document.addEventListener("keydown", function (e) {
+  if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+  var t = e.target;
+  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+  var q = document.getElementById("buscador-q");
+  if (q) { e.preventDefault(); q.focus(); q.select(); }
+});
+// En un ancho estrecho la navegación se desliza: la entrada activa, a la vista.
+var activa = document.querySelector('.nav [aria-current="page"]');
+if (activa) activa.parentNode.scrollLeft = activa.offsetLeft - 16;
+</script>
 </body>
 </html>

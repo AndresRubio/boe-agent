@@ -1,0 +1,210 @@
+{#- Un macro por forma de bloque (`web/forma.py`) y por pieza de la maqueta
+    (`web/maqueta.py`). Diseño de la interfaz, 2026-10-07, §1 y §3.
+
+    La regla que no se mueve: cada línea del comando es UN elemento
+    `class="ln"` (un `<tr>` si es fila de tabla, un `<div>` si no) cuyo texto
+    es la línea exacta. Sus hijos son sus partes; un separador (`sep`) va en
+    `<span class="oculto">`, que no se ve pero se copia y se lee. Por eso,
+    dentro de un `.ln`, ni un espacio ni un salto fuera de sus partes: cada
+    etiqueta lleva su `-` de Jinja. Lo que se dibuja de más (barras, iconos,
+    rótulos) no lleva texto o va fuera de los `.ln`.
+
+    Cada parte pasa por `enlazar(sin_enlace)`: los enlaces a fichas y las
+    personas físicas sin enlace, como antes. -#}
+
+{%- macro icono(nombre, clase="icono") -%}
+<svg class="{{ clase }}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+{%- if nombre == "buscar" -%}<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
+{%- elif nombre == "preguntar" -%}<path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/>
+{%- elif nombre == "metricas" -%}<path d="M3 3v18h18"/><path d="M8 17v-5M13 17V8M18 17v-8"/>
+{%- elif nombre == "cobertura" -%}<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>
+{%- elif nombre == "retrasos" -%}<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+{%- elif nombre == "ficha" -%}<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>
+{%- elif nombre == "concesiones" -%}<circle cx="12" cy="12" r="9"/><path d="M15 8.5a4 4 0 1 0 0 7M7.5 11h5M7.5 13h5"/>
+{%- elif nombre == "contratos" -%}<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2M3 13h18"/>
+{%- elif nombre == "aviso" -%}<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>
+{%- elif nombre == "error" -%}<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>
+{%- elif nombre == "calidad" -%}<circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/>
+{%- elif nombre == "flecha" -%}<path d="M5 12h14M13 6l6 6-6 6"/>
+{%- elif nombre == "copiar" -%}<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>
+{%- elif nombre == "hecho" -%}<path d="m5 12.5 4.5 4.5L19 7.5"/>
+{%- elif nombre == "plegar" -%}<path d="m6 9 6 6 6-6"/>
+{%- elif nombre == "codigo" -%}<path d="m8 8-4 4 4 4M16 8l4 4-4 4M14 5l-4 14"/>
+{%- elif nombre == "info" -%}<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>
+{%- endif -%}
+</svg>
+{%- endmacro -%}
+
+{%- macro nombre_de_libro(libro) -%}
+{{ {"concesiones": "Concesiones", "contratos": "Contratos"}.get(libro, libro) }}
+{%- endmacro -%}
+
+{%- macro fuente_de_libro(libro) -%}
+{{ {"concesiones": "BDNS", "contratos": "BOE"}.get(libro, "") }}
+{%- endmacro -%}
+
+{#- Las partes de una línea, cada una en su `<span>`. `ocultar`: papeles que,
+    además de su clase, se ocultan (el `libro/` de una medida bajo su rótulo). -#}
+{%- macro partes(l, ocultar=()) -%}
+{%- for p in l.partes -%}
+{%- if p.papel == "sep" -%}
+<span class="oculto">{{ p.texto | enlazar(sin_enlace) }}</span>
+{%- else -%}
+<span class="{{ p.papel }}
+{%- if p.papel in ocultar %} oculto{% endif %}
+{%- if p.papel == 'titulo' and '_' in p.texto %} codigo{% endif %}
+{%- if p.papel == 'contador' and p.texto.startswith('0 ') %} cero{% endif -%}
+">{{ p.texto | enlazar(sin_enlace) }}</span>
+{%- endif -%}
+{%- endfor -%}
+{%- endmacro -%}
+
+{#- Una línea que no es medida, tabla, lista ni aviso. -#}
+{%- macro linea(l, x) -%}
+{%- if x.tipo in ("titulo", "seccion") -%}
+<div class="ln {{ x.tipo }}" role="heading" aria-level="2">{{ partes(l) }}</div>
+{%- elif x.tipo == "grupo" -%}
+<div class="ln grupo{% if x.extra.get('vacio') %} grupo-vacio{% endif %}" role="heading" aria-level="3">{{ partes(l) }}</div>
+{%- elif x.tipo == "texto" -%}
+<div class="ln texto n{{ l.nivel }}">{{ partes(l) }}</div>
+{%- else -%}
+<div class="ln {{ x.tipo }}">{{ partes(l) }}</div>
+{%- endif -%}
+{%- endmacro -%}
+
+{#- Una medida: su etiqueta, su barra, su fracción y su porcentaje. La barra se
+    dibuja con el porcentaje que ya trae la línea y no lleva texto: no es una
+    cifra (§1). Su color, del diseño §2: si lo bajo es lo bueno, verde por
+    debajo del 1 %, ámbar por debajo del 10 % y rojo desde el 10 %; si lo alto
+    es lo bueno, lo mismo con la distancia al 100 %. Una medida neutra (los
+    descartes de L0, que no son un defecto) va en gris pizarra, nunca en
+    verde, ámbar ni rojo. Sin porcentaje (`sin denominador`, `sin clave`),
+    una barra vacía y neutra. -#}
+{%- macro medida(x) -%}
+{%- set pct = x.extra.get("pct") -%}
+{%- if pct is none -%}
+{%- set tono = "tono-nulo" -%}
+{%- set ancho = 0 -%}
+{%- elif x.extra.get("sentido") == "neutro" -%}
+{%- set tono = "tono-neutro" -%}
+{%- set ancho = [[pct, 100] | min, 0] | max -%}
+{%- else -%}
+{%- set malo = (100 - pct) if x.extra.get("sentido") == "alto_es_bueno" else pct -%}
+{%- set tono = "tono-bien" if malo < 1 else ("tono-regular" if malo < 10 else "tono-mal") -%}
+{%- set ancho = [[pct, 100] | min, 0] | max -%}
+{%- endif -%}
+{%- for l in x.lineas -%}
+<div class="ln medida {{ tono }}">{{ partes(l, ocultar=("libro",)) }}<span class="barra" aria-hidden="true"><span class="relleno" style="width: {% if ancho > 0 %}max(3px, {{ '%.3f' | format(ancho) }}%){% else %}0{% endif %}"></span></span></div>
+{%- endfor -%}
+{%- endmacro -%}
+
+{#- Las medidas seguidas, en una rejilla común: las barras, las fracciones y
+    los porcentajes, alineados en columna. -#}
+{%- macro medidas(tramo) -%}
+{%- if tramo.rotulo -%}
+<div class="rotulo-libro">{{ icono(tramo.rotulo) }}{{ nombre_de_libro(tramo.rotulo) }}<span class="etq">{{ fuente_de_libro(tramo.rotulo) }}</span></div>
+{%- endif -%}
+<div class="medidas">{% for x in tramo.bloques %}{{ medida(x) }}{% endfor %}</div>
+{%- endmacro -%}
+
+{#- Una celda: `num` si toda su columna son cifras (la misma regla para la cabecera
+    y las celdas, como en el chat); `largo` si su texto pasa de 48 caracteres: sólo esa se parte en líneas, las
+    demás van en una (la tabla se desliza en su tarjeta). -#}
+{%- macro abre_celda(c, p, i, cifras) -%}
+<{{ c }}
+{%- if i in cifras %} class="num"
+{%- elif c == "td" and p is defined and p and p.papel == "celda" and p.texto | length > 48 %} class="largo"
+{%- endif %}>
+{%- endmacro -%}
+
+{#- Una fila de tabla: un `<tr class="ln">`. Cada separador ` · ` cierra su
+    celda por dentro (oculto) y abre la siguiente; la sangría va oculta en la
+    primera. Nada queda entre `<tr>` y `<td>`: un navegador lo sacaría de la
+    tabla. -#}
+{%- macro fila_tabla(l, c, cifras) -%}
+{%- set ns = namespace(i=0) -%}
+{%- set celdas = l.partes | rejectattr("papel", "equalto", "sangria") | list -%}
+<tr class="ln">{{ abre_celda(c, celdas[0] if celdas else none, 0, cifras) }}
+{%- for p in l.partes -%}
+{%- if p.papel == "sep" -%}
+{%- set ns.i = ns.i + 1 -%}
+<span class="oculto">{{ p.texto | enlazar(sin_enlace) }}</span></{{ c }}>{{ abre_celda(c, loop.nextitem, ns.i, cifras) }}
+{%- else -%}
+<span class="{{ p.papel }}">{{ p.texto | enlazar(sin_enlace) }}</span>
+{%- endif -%}
+{%- endfor -%}
+</{{ c }}></tr>
+{%- endmacro -%}
+
+{%- macro tabla(x) -%}
+{%- set e = x.extra -%}
+<div class="tabla-bloque">
+{%- if e.get("leyenda") %}<div class="ln leyenda">{{ partes(e.leyenda) }}</div>{% endif -%}
+{%- if e.get("cabecera") or e.get("filas") -%}
+{%- set cifras = columnas_de_cifras(x) -%}
+<div class="tabla-desliza"><table class="tabla">
+{%- if e.get("cabecera") %}<thead>{{ fila_tabla(e.cabecera, "th", cifras) }}</thead>{% endif -%}
+<tbody>{% for f in e.filas %}{{ fila_tabla(f, "td", cifras) }}{% endfor %}</tbody></table></div>
+{%- endif -%}
+{%- if e.get("pie") %}<div class="ln pie-tabla">{{ partes(e.pie) }}</div>{% endif -%}
+{%- if not (e.get("leyenda") or e.get("cabecera") or e.get("filas") or e.get("pie")) -%}
+{%- for l in x.lineas %}<div class="ln sin-filas">{{ partes(l) }}</div>{% endfor -%}
+{%- endif -%}
+</div>
+{%- endmacro -%}
+
+{%- macro lista(x) -%}
+<div class="lista">{% for l in x.lineas %}<div class="ln item">{{ partes(l) }}</div>{% endfor %}</div>
+{%- endmacro -%}
+
+{%- macro aviso(x) -%}
+<div class="aviso" role="note">{{ icono("aviso") }}<div>{% for l in x.lineas %}<div class="ln linea-aviso">{{ partes(l) }}</div>{% endfor %}</div></div>
+{%- endmacro -%}
+
+{#- Un bloque cualquiera, suelto. -#}
+{%- macro bloque(x) -%}
+{%- if x.tipo == "medida" -%}<div class="medidas">{{ medida(x) }}</div>
+{%- elif x.tipo == "tabla" -%}{{ tabla(x) }}
+{%- elif x.tipo == "lista" -%}{{ lista(x) }}
+{%- elif x.tipo == "aviso" -%}{{ aviso(x) }}
+{%- else -%}{% for l in x.lineas %}{{ linea(l, x) }}{% endfor %}
+{%- endif -%}
+{%- endmacro -%}
+
+{#- Un tramo del cuerpo de una tarjeta (`maqueta.Tramo`). -#}
+{%- macro tramo(t) -%}
+{%- if t.tipo == "medidas" -%}{{ medidas(t) }}
+{%- elif t.tipo == "panel" -%}
+<div class="panel">{{ bloque(t.bloques[0]) }}{% for h in t.hijos %}{{ medidas(h) }}{% endfor %}</div>
+{%- else -%}{% for x in t.bloques %}{{ bloque(x) }}{% endfor %}
+{%- endif -%}
+{%- endmacro -%}
+
+{#- Una tarjeta (`maqueta.Tarjeta`): su cabecera, si la tiene, es la línea
+    `##` o `grupo:` que la abre; la de un libro lleva su nombre (texto fijo). -#}
+{%- macro tarjeta(t) -%}
+{%- set vacia = t.cabecera and t.cabecera.tipo == "grupo" and t.cabecera.extra.get("vacio") and not t.tramos -%}
+{%- set entidad = not t.cabecera and t.tramos and t.tramos[0].tipo == "titulo" -%}
+<section class="tarjeta{% if vacia %} vacia{% endif %}{% if entidad %} entidad{% endif %}"{% if t.libro %} id="libro-{{ t.libro }}"{% endif %}>
+{%- if t.cabecera -%}
+<header class="t-cab">{{ bloque(t.cabecera) }}</header>
+{%- elif t.libro -%}
+<header class="t-cab">{{ icono(t.libro) }}<h2>{{ nombre_de_libro(t.libro) }}</h2><span class="etq">{{ fuente_de_libro(t.libro) }}</span></header>
+{%- endif -%}
+{%- if t.tramos -%}
+<div class="t-cuerpo">{% for tr in t.tramos %}{{ tramo(tr) }}{% endfor %}</div>
+{%- endif -%}
+</section>
+{%- endmacro -%}
+
+{#- Las tarjetas de una página. Una primera sin cabecera que sólo trae el
+    resumen de `buscar` sale suelta, sin marco. -#}
+{%- macro tarjetas(lista_de_tarjetas) -%}
+{%- for t in lista_de_tarjetas -%}
+{%- if not t.cabecera and not t.libro and t.tramos and (t.tramos | rejectattr("tipo", "in", ["resumen", "vacio"]) | list | length) == 0 -%}
+{% for tr in t.tramos %}{{ tramo(tr) }}{% endfor %}
+{%- else -%}
+{{ tarjeta(t) }}
+{%- endif -%}
+{%- endfor -%}
+{%- endmacro -%}

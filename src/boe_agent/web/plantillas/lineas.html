@@ -1,11 +1,77 @@
 {% extends "base.html" %}
+{% import "bloques.html" as b with context %}
+{#- La descripción fija de cada página: texto del diseño, sin ninguna cifra (§1). -#}
+{% set descripciones = {
+  "cobertura": "Qué parte de cada fuente está cargada y cuánto de lo cargado tiene un problema conocido.",
+  "retrasos": "Los días entre la fecha de cada concesión y su publicación en la BDNS, por mes de concesión, siempre con el límite de observación que acota la medida.",
+  "metricas": "Indicadores sobre los datos cargados, cada uno seguido de la calidad de los datos en que se basa: lo que falta se nombra, nunca se cuenta como cero.",
+  "buscar": "Entidades, convocantes, órganos, convocatorias y adjudicatarios que casan con el texto, por nombre o por NIF.",
+  "ficha": "Lo que una entidad recibió en ayudas y ganó en contratos, cada libro por su lado y nunca sumados.",
+} %}
+{% set pistas = {
+  "buscar": "Busca en los nombres de entidades, convocantes y órganos, en los títulos de las convocatorias y en los adjudicatarios del BOE.",
+  "ficha": "Con un NIF, la ficha sale directa; con un nombre, salen las claves que casan para que elijas una.",
+} %}
+{% set accesos = [
+  ("/preguntar", "preguntar", "Preguntar", "Escribe una pregunta en español: un modelo local la convierte en una consulta, que ves junto a la respuesta.", true),
+  ("/buscar", "buscar", "Buscar", "Entidades, convocantes, órganos, convocatorias y adjudicatarios, por nombre o NIF.", false),
+  ("/metricas", "metricas", "Métricas", "Concentración, dependencia y composición del gasto, cada una con la calidad de sus datos.", false),
+  ("/cobertura", "cobertura", "Cobertura", "Qué parte de cada fuente está cargada y qué problemas conocidos tiene.", false),
+  ("/retrasos", "retrasos", "Retrasos", "Cuánto tarda en publicarse una concesión, mes a mes, con el límite de lo observado.", false),
+] %}
 {% block contenido %}
+{%- if estado >= 400 %}
+<div class="aviso-error" role="alert">
+  {{- b.icono("error") -}}
+  <div>
+    <span class="estado">{{ estado }}</span>
+    <h1>{{ titulo }}</h1>
+    <div class="lineas-error">{% for x in bloques %}{{ b.bloque(x) }}{% endfor %}</div>
+    <p class="volver"><a href="/">Volver al inicio</a></p>
+  </div>
+</div>
+{%- else %}
+{%- if clave == "inicio" %}
+<section class="portada">
+  <h1>Ayudas y contratos públicos, tal como los publica su fuente</h1>
+  <p class="sub">Una copia de sólo lectura de las ayudas públicas concedidas que publica la BDNS y de los contratos adjudicados que publica el BOE. Ayudas y contratos se muestran siempre por separado y nunca se suman, y cada cifra va acompañada de los avisos sobre la calidad de los datos de los que sale.</p>
+</section>
+<nav class="accesos" aria-label="Accesos">
+  {%- for ruta, icono, nombre, texto, principal in accesos %}
+  <a class="acceso{% if principal %} principal{% endif %}" href="{{ ruta }}"><span class="caja-icono">{{ b.icono(icono) }}</span><b>{{ nombre }}{{ b.icono("flecha") }}</b><span>{{ texto }}</span></a>
+  {%- endfor %}
+</nav>
+<div class="titulo-de-bloque">
+  <h2>{{ titulo }}</h2>
+  <p>Los días y meses de cada fuente que ya están cargados. Fuera de ellos no hay ceros: hay datos sin mirar.</p>
+</div>
+{%- else %}
 <h1>{{ titulo }}</h1>
-{% if formulario %}
-<form action="/{{ formulario }}" method="get"><input name="q" value="{{ valor }}" autofocus> <button>ver</button></form>
-{% endif %}
-{% if lineas %}
-<pre class="informe">{% for linea in lineas %}{{ linea | enlazar(sin_enlace) }}
-{% endfor %}</pre>
-{% endif %}
+{%- if descripciones[clave] %}
+<p class="sub">{{ descripciones[clave] }}</p>
+{%- endif %}
+{%- endif %}
+{%- if formulario %}
+<form class="formulario-pagina" action="/{{ formulario }}" method="get" role="search">
+  {{- b.icono("ficha" if formulario == "ficha" else "buscar") -}}
+  <input name="q" value="{{ valor }}" autofocus aria-label="{{ 'NIF o nombre' if formulario == 'ficha' else 'Texto a buscar' }}" placeholder="{{ 'NIF o nombre de la entidad' if formulario == 'ficha' else 'Nombre, NIF o palabras de una convocatoria' }}">
+  <button class="boton" type="submit">{{ b.icono("ficha" if formulario == "ficha" else "buscar") }}<span class="texto-boton">{{ "Ver ficha" if formulario == "ficha" else "Buscar" }}</span></button>
+</form>
+{%- if not lineas and pistas[formulario] %}
+<p class="pista">{{ pistas[formulario] }}</p>
+{%- endif %}
+{%- endif %}
+{%- if lineas %}
+<div class="resultados">
+{%- if clave in ("inicio", "cobertura") and (tarjetas | selectattr("libro") | list | length) > 1 %}
+<nav class="saltos" aria-label="Libros">
+  {%- for t in tarjetas if t.libro %}
+  <a href="#libro-{{ t.libro }}">{{ b.icono(t.libro) }}{{ b.nombre_de_libro(t.libro) }} · {{ b.fuente_de_libro(t.libro) }}</a>
+  {%- endfor %}
+</nav>
+{%- endif %}
+{{ b.tarjetas(tarjetas) }}
+</div>
+{%- endif %}
+{%- endif %}
 {% endblock %}

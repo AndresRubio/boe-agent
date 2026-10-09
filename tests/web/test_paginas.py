@@ -1,9 +1,11 @@
 """Métricas, búsqueda y ficha pintan las líneas de su comando; lo enmascarado
 y las personas físicas no llegan a ficha (diseño §4.2, §4.3, DW-11)."""
 
+import re
+
 import pytest
 
-from boe_agent.comandos import buscar, ficha, metricas
+from boe_agent.comandos import buscar, cobertura, ficha, metricas, retrasos
 from boe_agent.db import ficha as db_ficha
 from boe_agent.dominio.entrada_ficha import Texto, clasificar
 from boe_agent.web.app import MENSAJE_PERSONA
@@ -28,7 +30,8 @@ def test_buscar(demo):
 def test_buscar_sin_texto_es_el_formulario(demo):
     respuesta = demo["cliente"].get("/buscar")
     assert respuesta.status_code == 200
-    assert 'class="informe"' not in respuesta.text
+    assert lineas_de(respuesta.text) == []
+    assert '<form class="formulario-pagina" action="/buscar"' in respuesta.text
 
 
 def test_una_persona_fisica_sale_en_texto_y_sin_enlace(demo):
@@ -209,3 +212,87 @@ def test_un_filtro_sin_el_conjunto_de_organos_falla(plantilla):
     from boe_agent.web.app import PLANTILLAS
     with pytest.raises(TypeError):
         PLANTILLAS.env.from_string(plantilla).render()
+
+
+# --- La invariante de la interfaz (diseño 2026-10-07 §1, §4) -----------------------------
+
+
+def _lineas_de_inicio(admin):
+    filas = cobertura.leer_cobertura(admin)
+    return cobertura.lineas([f for f in filas if f[1] in db_ficha.FIGURAS_DE_PERIODO])
+
+
+def _lineas_de_ficha(admin, texto):
+    resolucion = db_ficha.resolver(admin, clasificar(texto))
+    leida = None
+    if isinstance(resolucion, db_ficha.Unica):
+        leida = db_ficha.leer_ficha(admin, resolucion.clave, tablas=ficha.TABLAS_EXIGIDAS)
+    return ficha.lineas_salida(texto, resolucion, leida)[0]
+
+
+#: Cada página de §4 y lo que imprime su comando, leído con el rol de administración.
+PAGINAS = {
+    "/": _lineas_de_inicio,
+    "/cobertura": lambda admin: cobertura.lineas(cobertura.leer_cobertura(admin)),
+    "/retrasos": lambda admin: retrasos.lineas_retrasos(retrasos.leer_retrasos(admin)),
+    "/metricas": lambda admin: metricas.lineas_informe(
+        *metricas.leer_metricas(admin), metricas.medidas()),
+    "/buscar?q=prueba": lambda admin: buscar.lineas_busqueda(
+        "prueba", buscar.leer_busqueda(admin, "prueba")),
+    "/buscar?q=cruz": lambda admin: buscar.lineas_busqueda(
+        "cruz", buscar.leer_busqueda(admin, "cruz")),
+    "/buscar": lambda admin: [],
+    "/ficha?q=A08435356": lambda admin: _lineas_de_ficha(admin, "A08435356"),
+    "/ficha?q=Q2866001G": lambda admin: _lineas_de_ficha(admin, "Q2866001G"),
+    "/ficha?q=cruz": lambda admin: _lineas_de_ficha(admin, "cruz"),
+    "/ficha?q=nadie de nada": lambda admin: _lineas_de_ficha(admin, "nadie de nada"),
+    "/ficha": lambda admin: [],
+    f"/ficha/{DNI}": lambda admin: [MENSAJE_PERSONA],
+}
+
+
+@pytest.mark.parametrize("ruta", PAGINAS)
+def test_cada_linea_del_comando_es_un_elemento_con_su_texto_exacto(demo, ruta):
+    """Ni una línea de más, ni una de menos, ni un carácter cambiado: el texto
+    de cada `.ln`, en orden, es la línea del comando (los separadores ocultos
+    incluidos)."""
+    respuesta = demo["cliente"].get(ruta)
+    assert respuesta.status_code == 200
+    esperadas = partido(PAGINAS[ruta](demo["admin"]))
+    assert lineas_de(respuesta.text) == esperadas
+    assert respuesta.text.count('class="ln') == len(esperadas)
+
+
+def test_la_ficha_con_una_clave_tiene_lineas_de_todas_las_formas(demo):
+    """Que la invariante de arriba mire algo: la ficha de una clave pinta
+    título, secciones, medidas y grupos."""
+    html = demo["cliente"].get("/ficha", params={"q": "A08435356"}).text
+    for clase in ("ln titulo", "ln seccion", "ln medida", "ln grupo"):
+        assert f'class="{clase}' in html, clase
+
+
+def test_una_pagina_de_error_es_su_linea_en_un_aviso():
+    from fastapi.testclient import TestClient
+
+    from boe_agent.web.app import Configuracion, crear_app
+
+    muerta = "postgresql://x:y@127.0.0.1:1/boe"
+    cliente = TestClient(crear_app(Configuracion(dsn_paginas=muerta, dsn_chat=muerta)))
+    respuesta = cliente.get("/cobertura")
+    assert respuesta.status_code == 503
+    assert lineas_de(respuesta.text) == ["OperationalError"]
+    assert 'class="aviso-error' in respuesta.text
+    assert ' aria-current="page"' not in respuesta.text   # ninguna entrada activa
+
+
+@pytest.mark.parametrize("ruta, activa", (
+    ("/", "/"), ("/cobertura", "/cobertura"), ("/retrasos", "/retrasos"),
+    ("/metricas", "/metricas"), ("/ficha?q=cruz", "/ficha"), ("/preguntar", "/preguntar"),
+    ("/buscar?q=cruz", None),
+))
+def test_la_navegacion_resalta_la_pagina_y_el_buscador_va_a_buscar(demo, ruta, activa):
+    html = demo["cliente"].get(ruta).text
+    resaltadas = re.findall(r'<a href="([^"]+)" aria-current="page">', html)
+    assert resaltadas == ([activa] if activa else [])
+    assert '<form class="buscador" role="search" action="/buscar" method="get">' in html
+    assert 'id="buscador-q" name="q"' in html

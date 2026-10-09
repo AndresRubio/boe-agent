@@ -12,6 +12,7 @@ Invariante: una página pinta las líneas que imprime su comando, ni una más
 ni una menos (§4.1).
 """
 
+import re
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,7 +30,8 @@ from boe_agent.db.lectura import leer
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.dominio.entrada_ficha import Enmascarado, Nif, Texto, clasificar
 from boe_agent.pregunta import flujo
-from boe_agent.web import enlaces
+from boe_agent.web import enlaces, maqueta
+from boe_agent.web.forma import formar
 
 PLANTILLAS = Jinja2Templates(directory=str(Path(__file__).parent / "plantillas"))
 
@@ -91,6 +93,85 @@ PLANTILLAS.env.filters["chat"] = _filtro_chat
 PLANTILLAS.env.filters["chat_texto"] = _filtro_chat_texto
 PLANTILLAS.env.filters["celda"] = _filtro_celda
 
+#: Una celda que es una cifra tal cual la imprime el comando (`2010449.44`,
+#: `-3`, `100.000%`) o una razón con su cuenta (`top1 = 28223.34/28223.34 =
+#: 100.000%`): se alinea a la derecha. Sólo decide el dibujo.
+_CIFRA = re.compile(r"^-?[0-9][0-9.,]*%?$")
+_RAZON = re.compile(r"^[a-z0-9_]+ = -?[0-9][0-9.,]*/-?[0-9][0-9.,]* = [0-9][0-9.]*%$")
+
+
+def _es_cifra(texto) -> bool:
+    texto = str(texto)
+    return bool(_CIFRA.match(texto) or _RAZON.match(texto))
+
+
+def _cifras_por_columna(celdas) -> frozenset[int]:
+    """Los índices de columna en los que todas las celdas de `celdas`, pares
+    `(índice, texto)`, son cifras. La regla de una sola celda es `_es_cifra`;
+    ésta la extiende a la columna, para alinear su cabecera."""
+    columnas: dict[int, bool] = {}
+    for i, texto in celdas:
+        columnas[i] = columnas.get(i, True) and _es_cifra(texto)
+    return frozenset(i for i, todas in columnas.items() if todas)
+
+
+def _columnas_de_cifras(bloque) -> frozenset[int]:
+    """Los índices de las columnas de una `tabla` en las que todas las celdas
+    son cifras: la columna entera, con su cabecera, se alinea a la derecha. El
+    índice cuenta los separadores, como la plantilla. Un `-` es el hueco que
+    imprime el comando (el NULL del chat): no decide la columna."""
+    def celdas():
+        for fila in bloque.extra.get("filas", ()):
+            i = 0
+            for parte in fila.partes:
+                if parte.papel == "sep":
+                    i += 1
+                elif parte.papel == "celda" and parte.texto != "-":
+                    yield i, parte.texto
+    return _cifras_por_columna(celdas())
+
+
+def _columnas_de_cifras_del_chat(filas) -> frozenset[int]:
+    """Lo mismo para las filas que devuelve una consulta del chat. Un NULL no
+    decide: se pinta vacío, y una columna de sumas con huecos sigue siendo de
+    cifras."""
+    return _cifras_por_columna(
+        (i, valor) for fila in filas for i, valor in enumerate(fila) if valor is not None)
+
+
+PLANTILLAS.env.globals["columnas_de_cifras"] = _columnas_de_cifras
+PLANTILLAS.env.globals["columnas_de_cifras_del_chat"] = _columnas_de_cifras_del_chat
+
+#: Cómo se reparten los bloques de cada página en tarjetas (diseño de la
+#: interfaz §3): por libro las de `v_cobertura`, por sección `##` las de
+#: métricas y la ficha, por grupo las de `buscar`.
+_TARJETAS = {
+    "inicio": maqueta.por_libro,
+    "cobertura": maqueta.por_libro,
+    "metricas": lambda bloques: maqueta.por_cabecera(bloques, frozenset({"seccion"})),
+    "ficha": lambda bloques: maqueta.por_cabecera(bloques, frozenset({"seccion"})),
+    "buscar": lambda bloques: maqueta.por_cabecera(bloques, frozenset({"grupo"})),
+}
+
+
+def contexto_de_pagina(titulo, lineas, *, clave, sin_enlace, activo=None, formulario=None,
+                       valor="", estado=200) -> dict:
+    """Lo que `lineas.html` pinta: las líneas del comando en bloques
+    (`forma`) y en tarjetas (`maqueta`), la clave de la página (su
+    descripción fija) y la entrada activa de la navegación.
+
+    Por qué una función y no dentro de `pagina`: las pruebas pintan la
+    plantilla con líneas sin base y sin petición, y han de ver el mismo
+    contexto que la app. `sin_enlace` no tiene valor por defecto, por lo
+    mismo que los filtros: olvidarlo enlazaría los órganos en silencio."""
+    bloques = formar(lineas)
+    reparto = _TARJETAS.get(clave)
+    tarjetas = reparto(bloques) if reparto else maqueta.por_cabecera(bloques, frozenset())
+    return {"titulo": titulo, "lineas": lineas, "bloques": bloques, "tarjetas": tarjetas,
+            "clave": clave, "activo": activo, "formulario": formulario, "valor": valor,
+            "estado": estado, "sin_enlace": sin_enlace}
+
+
 #: Lo más largo que puede ser una pregunta. Por qué: el prompt fijo deja `MARGEN`
 #: fichas de holgura en `NUM_CTX`; una pregunta de miles de caracteres lo
 #: desbordaría y Ollama truncaría por el principio, que es el esquema.
@@ -99,6 +180,16 @@ MENSAJE_PREGUNTA_LARGA = (
     f"la pregunta es demasiado larga: como mucho {LARGO_MAXIMO_PREGUNTA} caracteres")
 
 AVISO_DOS_LIBROS = "esta consulta leyó tablas de los dos libros; los dos libros nunca se suman"
+
+#: Las preguntas de ejemplo del chat (diseño de la interfaz §3): p16, p14 y
+#: p25 de `datos/preguntas_demo.csv`, del tramo de desarrollo, que el gemma4
+#: horneado contesta bien al primer intento. Ninguna del tramo reservado: un
+#: ejemplo en pantalla no ha de ser una pregunta con la que se evalúa.
+EJEMPLOS_DE_PREGUNTA = (
+    "¿Cómo se llama el instrumento de ayuda con más concesiones vigentes?",
+    "¿Cuántos lotes se adjudicaron por procedimiento negociado sin publicidad y cuánto dinero suman?",
+    "¿Cuántos NIF son a la vez beneficiarios de concesiones y adjudicatarios de contratos?",
+)
 
 #: Qué dice la página de cada salida que no es una tabla (§9).
 TITULO_DEL_RESULTADO = {
@@ -126,6 +217,24 @@ def _es_de_persona(clave: str) -> bool:
         return True
     return clave.startswith("nif:") and (
         "*" in clave or enlaces.es_nif_de_persona(clave[4:]))
+
+
+def contexto_del_chat(valor, r, lineas, *, sin_enlace) -> dict:
+    """Lo que `preguntar.html` pinta: la pregunta en la caja, la respuesta
+    (`r`, o `None` sin pregunta) y las compañeras de los libros que leyó,
+    como líneas y en bloques (`forma`) repartidos en tramos (`maqueta`).
+
+    Por qué una función, como `contexto_de_pagina`: las pruebas pintan la
+    plantilla con una `Respuesta` hecha a mano, sin base ni modelo."""
+    return {
+        "titulo": "preguntar", "valor": valor, "r": r, "lineas": lineas,
+        "calidad": maqueta.tramos(formar(lineas)),
+        "dos_libros": r is not None and len(r.libros) == 2,
+        "aviso_dos_libros": AVISO_DOS_LIBROS,
+        "titulo_del_resultado": TITULO_DEL_RESULTADO,
+        "ejemplos": EJEMPLOS_DE_PREGUNTA,
+        "sin_enlace": sin_enlace,
+    }
 
 
 @dataclass(frozen=True)
@@ -175,23 +284,27 @@ def crear_app(config: Configuracion) -> FastAPI:
             organos_de_compra["nifs"] = nifs
         return organos_de_compra["nifs"]
 
-    def pagina(request, titulo, lineas, *, formulario=None, valor="", estado=200,
-               con_enlaces=True):
+    def pagina(request, titulo, lineas, *, clave, activo=None, formulario=None, valor="",
+               estado=200, con_enlaces=True):
+        """`clave` elige la descripción fija y el reparto en tarjetas;
+        `activo`, la entrada de la navegación resaltada (ninguna en las de
+        error)."""
         # Las páginas de error no leen la base para decidir qué se enlaza: la
         # copia puede ser justo lo que falla.
         sin = sin_enlace() if lineas and con_enlaces else frozenset()
         return PLANTILLAS.TemplateResponse(
             request,
             "lineas.html",
-            {"titulo": titulo, "lineas": lineas, "formulario": formulario, "valor": valor,
-             "sin_enlace": sin},
+            contexto_de_pagina(titulo, lineas, clave=clave, activo=activo,
+                               formulario=formulario, valor=valor, estado=estado,
+                               sin_enlace=sin),
             status_code=estado,
         )
 
     @app.exception_handler(EsquemaIncompleto)
     def esquema_incompleto(request: Request, exc: EsquemaIncompleto):
         return pagina(
-            request, "a la copia le falta esquema", [str(exc)], estado=503,
+            request, "a la copia le falta esquema", [str(exc)], clave="error", estado=503,
             con_enlaces=False)
 
     @app.exception_handler(psycopg.OperationalError)
@@ -200,56 +313,61 @@ def crear_app(config: Configuracion) -> FastAPI:
         # Cubre la copia parada o inalcanzable y `QueryCanceled` (el
         # `statement_timeout` de 30 s de las páginas).
         return pagina(
-            request, "la base de la demo no responde", [type(exc).__name__], estado=503,
-            con_enlaces=False)
+            request, "la base de la demo no responde", [type(exc).__name__], clave="error",
+            estado=503, con_enlaces=False)
 
     @app.exception_handler(psycopg.DataError)
     def entrada_no_valida(request: Request, exc: psycopg.DataError):
         # Lo que Postgres no acepta como texto (un NUL en `q`): culpa de la
         # entrada, no de la base. Sólo la clase, por lo mismo que arriba.
         return pagina(
-            request, "la entrada no es válida", [type(exc).__name__], estado=400,
-            con_enlaces=False)
+            request, "la entrada no es válida", [type(exc).__name__], clave="error",
+            estado=400, con_enlaces=False)
 
     @app.get("/", response_class=HTMLResponse)
     def inicio(request: Request):
         with conexion() as conn:
             filas = cobertura.leer_cobertura(conn)
         periodo = [fila for fila in filas if fila[1] in db_ficha.FIGURAS_DE_PERIODO]
-        return pagina(request, "qué hay cargado", cobertura.lineas(periodo))
+        return pagina(request, "qué hay cargado", cobertura.lineas(periodo),
+                      clave="inicio", activo="inicio")
 
     @app.get("/cobertura", response_class=HTMLResponse)
     def pagina_cobertura(request: Request):
         with conexion() as conn:
             filas = cobertura.leer_cobertura(conn)
-        return pagina(request, "cobertura", cobertura.lineas(filas))
+        return pagina(request, "cobertura", cobertura.lineas(filas),
+                      clave="cobertura", activo="cobertura")
 
     @app.get("/retrasos", response_class=HTMLResponse)
     def pagina_retrasos(request: Request):
         with conexion() as conn:
             filas = retrasos.leer_retrasos(conn)
-        return pagina(request, "retrasos de publicación", retrasos.lineas_retrasos(filas))
+        return pagina(request, "retrasos de publicación", retrasos.lineas_retrasos(filas),
+                      clave="retrasos", activo="retrasos")
 
     @app.get("/metricas", response_class=HTMLResponse)
     def pagina_metricas(request: Request):
         try:
             medidas = metricas.medidas()
         except metricas.MedidaImposible as exc:
-            return pagina(request, "métricas", [str(exc)], estado=503, con_enlaces=False)
+            return pagina(request, "métricas", [str(exc)], clave="error", estado=503,
+                          con_enlaces=False)
         with conexion() as conn:
             filas, companeras = metricas.leer_metricas(conn)
-        return pagina(request, "métricas", metricas.lineas_informe(filas, companeras, medidas))
+        return pagina(request, "métricas", metricas.lineas_informe(filas, companeras, medidas),
+                      clave="metricas", activo="metricas")
 
     @app.get("/buscar", response_class=HTMLResponse)
     def pagina_buscar(request: Request, q: str = ""):
         texto = q.strip()
         if not texto:
-            return pagina(request, "buscar", [], formulario="buscar")
+            return pagina(request, "buscar", [], clave="buscar", formulario="buscar")
         with conexion() as conn:
             resultados = buscar.leer_busqueda(conn, texto)
         return pagina(
             request, "buscar", buscar.lineas_busqueda(texto, resultados),
-            formulario="buscar", valor=texto)
+            clave="buscar", formulario="buscar", valor=texto)
 
     def lineas_de_ficha(texto: str) -> list[str]:
         """Lo que `comandos.ficha` imprimiría para `texto`, salvo las dos
@@ -282,17 +400,21 @@ def crear_app(config: Configuracion) -> FastAPI:
     def ficha_por_nif(request: Request, nif: str):
         texto = nif.strip()
         if not texto:  # `clasificar` lanza con una entrada vacía
-            return pagina(request, "ficha", [], formulario="ficha")
+            return pagina(request, "ficha", [], clave="ficha", activo="ficha",
+                          formulario="ficha")
         return pagina(
-            request, "ficha", lineas_de_ficha(texto), formulario="ficha", valor=texto)
+            request, "ficha", lineas_de_ficha(texto), clave="ficha", activo="ficha",
+            formulario="ficha", valor=texto)
 
     @app.get("/ficha", response_class=HTMLResponse)
     def ficha_por_texto(request: Request, q: str = ""):
         texto = q.strip()
         if not texto:
-            return pagina(request, "ficha", [], formulario="ficha")
+            return pagina(request, "ficha", [], clave="ficha", activo="ficha",
+                          formulario="ficha")
         return pagina(
-            request, "ficha", lineas_de_ficha(texto), formulario="ficha", valor=texto)
+            request, "ficha", lineas_de_ficha(texto), clave="ficha", activo="ficha",
+            formulario="ficha", valor=texto)
 
     @app.get("/preguntar", response_class=HTMLResponse)
     def pagina_preguntar(request: Request, q: str = ""):
@@ -319,12 +441,7 @@ def crear_app(config: Configuracion) -> FastAPI:
         if r is not None:
             for libro in sorted(r.libros):
                 lineas.extend(metricas.lineas_companeras(libro, r.cobertura))
-        return PLANTILLAS.TemplateResponse(request, "preguntar.html", {
-            "titulo": "preguntar", "valor": texto, "r": r, "lineas": lineas,
-            "dos_libros": r is not None and len(r.libros) == 2,
-            "aviso_dos_libros": AVISO_DOS_LIBROS,
-            "titulo_del_resultado": TITULO_DEL_RESULTADO,
-            "sin_enlace": sin,
-        })
+        return PLANTILLAS.TemplateResponse(
+            request, "preguntar.html", contexto_del_chat(texto, r, lineas, sin_enlace=sin))
 
     return app
