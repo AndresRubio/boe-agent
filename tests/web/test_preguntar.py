@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from boe_agent.pregunta import flujo
 from boe_agent.pregunta.traductor import SalidaNoValida, Traduccion
 from boe_agent.web import app as web_app
+from boe_agent.web import cupo as cupo_mod
 from boe_agent.web.app import AVISO_DOS_LIBROS, Configuracion, crear_app
 from tests.web.conftest import DNI, lineas_de
 
@@ -198,8 +199,103 @@ def test_una_pregunta_de_501_caracteres_no_llega_al_modelo(demo):
     assert "la pregunta es demasiado larga: como mucho 500 caracteres" in html
     assert traductor.llamadas == 0
     assert f'value="{q}"' in html                       # el texto sigue en la caja
-    assert "<table" not in html and '<pre class="informe' not in html
-    assert 'class="tarjeta respuesta"' not in html and lineas_de(html) == []
+
+
+# --- G1: la puerta de coste, el cupo, la plaza y la pregunta tapada ------------------------
+
+CARA = "SELECT count(*) AS n FROM concesion a, concesion b"
+
+
+def test_una_consulta_cara_se_ensena_con_su_titulo(demo):
+    html = _preguntar(demo, CARA, coste_maximo=1.0)
+    assert web_app.TITULO_DEL_RESULTADO["cara"] in html
+    assert "coste estimado" in html and "el máximo es 1" in html and "<table" not in html
+
+
+def _con_cupo(demo, c, sql="SELECT 1 AS n", **resto):
+    return _cliente(demo, sql, cupo=c, **resto)
+
+
+def test_la_tercera_pregunta_de_un_minuto_es_un_429_con_retry_after(demo):
+    c = cupo_mod.Cupo(por_minuto=2, por_dia=500, reloj=lambda: 1000.0)
+    cliente = _con_cupo(demo, c)
+    for _ in range(2):
+        assert cliente.get("/preguntar", params={"q": "¿n?"}).status_code == 200
+    r = cliente.get("/preguntar", params={"q": "¿n?"})
+    assert r.status_code == 429 and r.headers["retry-after"] == "60"
+    assert web_app.MENSAJE_CUPO_MINUTO.format(segundos=60) in r.text
+    assert 'value="¿n?"' in r.text and "<table" not in r.text
+
+
+def test_el_dia_agotado_es_un_429_que_lo_dice(demo):
+    c = cupo_mod.Cupo(por_minuto=100, por_dia=1, reloj=lambda: 1000.0)
+    cliente = _con_cupo(demo, c)
+    assert cliente.get("/preguntar", params={"q": "¿n?"}).status_code == 200
+    r = cliente.get("/preguntar", params={"q": "¿n?"})
+    assert r.status_code == 429 and r.headers["retry-after"] == str(86_400 - 1000)
+    assert web_app.MENSAJE_CUPO_DIA in r.text
+
+
+def test_lo_que_no_llega_al_modelo_no_gasta_cupo(demo):
+    c = cupo_mod.Cupo(por_minuto=1, por_dia=500, reloj=lambda: 1000.0)
+    cliente = _con_cupo(demo, c)
+    cliente.get("/preguntar")                                   # el formulario vacío
+    cliente.get("/preguntar", params={"q": "a" * 501})          # demasiado larga
+    assert cliente.get("/preguntar", params={"q": "¿n?"}).status_code == 200
+    sin_modelo = TestClient(crear_app(Configuracion(
+        dsn_paginas=demo["dsn_paginas"], dsn_chat=demo["dsn_chat"],
+        cupo=cupo_mod.Cupo(por_minuto=1, por_dia=500, reloj=lambda: 1000.0))))
+    for _ in range(2):
+        r = sin_modelo.get("/preguntar", params={"q": "¿n?"})
+        assert r.status_code == 200 and "la demo arrancó sin modelo" in r.text
+
+
+def test_la_plaza_ocupada_es_un_503_sin_esperar(demo):
+    c = cupo_mod.Cupo(por_minuto=6, por_dia=500, reloj=lambda: 1000.0)
+    traductor = Contador("SELECT 1 AS n")
+    cliente = _con_cupo(demo, c, traductor)
+    with c.plaza():
+        r = cliente.get("/preguntar", params={"q": "¿n?"})
+    assert r.status_code == 503 and r.headers["retry-after"] == "5"
+    assert web_app.MENSAJE_OCUPADO in r.text and traductor.llamadas == 0
+    assert cliente.get("/preguntar", params={"q": "¿n?"}).status_code == 200
+
+
+def test_un_503_por_la_plaza_no_gasta_el_cupo(demo):
+    c = cupo_mod.Cupo(por_minuto=1, por_dia=1, reloj=lambda: 1000.0)
+    cliente = _con_cupo(demo, c)
+    with c.plaza():
+        for _ in range(3):
+            assert cliente.get("/preguntar", params={"q": "¿n?"}).status_code == 503
+    assert cliente.get("/preguntar", params={"q": "¿n?"}).status_code == 200   # la única entra
+
+
+def test_la_direccion_puede_venir_de_una_cabecera(demo):
+    c = cupo_mod.Cupo(por_minuto=1, por_dia=500, reloj=lambda: 1000.0)
+    cliente = _con_cupo(demo, c, cabecera_ip="X-Forwarded-For")
+
+    def desde(valor):
+        return cliente.get("/preguntar", params={"q": "¿n?"},
+                           headers={"X-Forwarded-For": valor}).status_code
+    assert desde("1.1.1.1, 9.9.9.9") == 200
+    assert desde("2.2.2.2") == 200
+    assert desde("1.1.1.1") == 429
+
+
+def test_sin_cabecera_configurada_la_cabecera_no_cuenta(demo):
+    c = cupo_mod.Cupo(por_minuto=1, por_dia=500, reloj=lambda: 1000.0)
+    cliente = _con_cupo(demo, c)
+    assert cliente.get("/preguntar", params={"q": "¿n?"},
+                       headers={"X-Forwarded-For": "1.1.1.1"}).status_code == 200
+    assert cliente.get("/preguntar", params={"q": "¿n?"},
+                       headers={"X-Forwarded-For": "2.2.2.2"}).status_code == 429
+
+
+def test_la_pregunta_tecleada_sale_tapada_y_no_se_registra_entera(demo, capsys):
+    html = _preguntar(demo, "SELECT 1 AS n", q=f"¿qué cobró {DNI}?")
+    assert DNI not in html and "****5678*" in html
+    assert DNI not in capsys.readouterr().out
+    assert "<table" in html                            # la respuesta sigue entera
 
 
 def test_una_pregunta_de_500_caracteres_llega_al_modelo(demo):

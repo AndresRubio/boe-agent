@@ -54,6 +54,17 @@ def test_el_reintento_lleva_la_salida_y_el_error():
     assert m[0].contenido == '{"sql": "x"}' and "syntax error" in m[1].contenido
 
 
+def test_el_error_del_reintento_se_corta():
+    # G1 §2.2: lo que vuelve al modelo es su propia salida y un error acotado, nunca más.
+    largo = "x" * 1000
+    m = instrucciones.reintento('{"sql": "x"}', largo)
+    assert "x" * instrucciones.LARGO_MAXIMO_ERROR + "…" in m[1].contenido
+    assert "x" * (instrucciones.LARGO_MAXIMO_ERROR + 1) not in m[1].contenido
+    assert instrucciones.LARGO_MAXIMO_ERROR == 400
+    corto = instrucciones.reintento('{"sql": "x"}', "syntax error")
+    assert "…" not in corto[1].contenido
+
+
 def test_la_fecha_de_un_contrato_se_une_sin_duplicar_descargas():
     union = "(SELECT DISTINCT documento_id, ventana FROM l0_documentos)"
     assert union in " ".join(instrucciones.REGLAS)

@@ -30,6 +30,7 @@ Spec: `docs/superpowers/specs/2026-10-01-demo-web-design.md` §2, §5.4.
 """
 
 import argparse
+import math
 import os
 import sys
 
@@ -37,10 +38,11 @@ import psycopg
 
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import EsquemaIncompleto
-from boe_agent.pregunta import esquema, instrucciones
+from boe_agent.pregunta import coste, esquema, instrucciones
 from boe_agent.pregunta.traductor import (
     ModeloNoResponde, SalidaNoValida, TraductorOllama, prompt_del_modelo,
 )
+from boe_agent.web import cupo
 
 NUM_CTX = 8192
 MARGEN = 1024
@@ -77,6 +79,41 @@ def omitir_del_modelo(url: str, modelo: str, esquema_texto: str, ejemplos) -> in
     return instrucciones.prefijo_horneado(sistema, horneados, esquema_texto, ejemplos)
 
 
+def limites_del_entorno(entorno) -> dict:
+    """Los límites del chat (G1): `coste_maximo` (`BOE_DEMO_COSTE_MAXIMO`, 0 apaga
+    la puerta), `por_minuto` y `por_dia` (`BOE_DEMO_PREGUNTAS_POR_MINUTO`,
+    `BOE_DEMO_PREGUNTAS_POR_DIA`, enteros de 1 en adelante) y `cabecera_ip`
+    (`BOE_DEMO_CABECERA_IP`, vacía: la dirección de la conexión). Lanza
+    `ValueError` nombrando la variable mal escrita. Pura."""
+    def entero(variable: str, por_defecto: int) -> int:
+        crudo = entorno.get(variable)
+        if crudo is None or crudo == "":
+            return por_defecto
+        try:
+            valor = int(crudo)
+        except ValueError:
+            valor = 0
+        if valor < 1:
+            raise ValueError(f"{variable} ha de ser un entero de 1 en adelante, no {crudo!r}")
+        return valor
+
+    crudo = entorno.get("BOE_DEMO_COSTE_MAXIMO")
+    try:
+        coste_maximo = coste.COSTE_MAXIMO if crudo in (None, "") else float(crudo)
+    except ValueError:
+        raise ValueError(f"BOE_DEMO_COSTE_MAXIMO ha de ser un número, no {crudo!r}") from None
+    # `nan` e `inf` son números para `float` y apagarían la puerta en silencio.
+    if not math.isfinite(coste_maximo) or coste_maximo < 0:
+        raise ValueError(f"BOE_DEMO_COSTE_MAXIMO ha de ser un número finito de 0 en adelante,"
+                         f" no {crudo!r}")
+    return {
+        "coste_maximo": coste_maximo,
+        "por_minuto": entero("BOE_DEMO_PREGUNTAS_POR_MINUTO", cupo.POR_MINUTO),
+        "por_dia": entero("BOE_DEMO_PREGUNTAS_POR_DIA", cupo.POR_DIA),
+        "cabecera_ip": (entorno.get("BOE_DEMO_CABECERA_IP") or "").strip(),
+    }
+
+
 def _salir(mensaje: str) -> None:
     print(mensaje, file=sys.stderr)
     raise SystemExit(2)
@@ -108,6 +145,10 @@ def _main(argv: list[str] | None = None) -> None:
     ejemplos = instrucciones.cargar_ejemplos()
     modelo = os.environ["BOE_DEMO_MODELO"]
     try:
+        limites = limites_del_entorno(os.environ)
+    except ValueError as exc:
+        _salir(str(exc))
+    try:
         omitir = omitir_del_modelo(url, modelo, esquema_texto, ejemplos)
     except instrucciones.PromptDistinto as exc:
         _salir(f"{modelo}: {exc}")
@@ -125,12 +166,17 @@ def _main(argv: list[str] | None = None) -> None:
 
     import uvicorn
 
-    from boe_agent.web.app import Configuracion, crear_app
+    from boe_agent.web import app as web_app
 
-    app = crear_app(Configuracion(dsn_paginas=dsn_paginas, dsn_chat=dsn_chat,
-                                  traductor=traductor, esquema_texto=esquema_texto,
-                                  ejemplos=ejemplos))
-    uvicorn.run(app, host=argumentos.host, port=PUERTO)
+    app = web_app.crear_app(web_app.Configuracion(
+        dsn_paginas=dsn_paginas, dsn_chat=dsn_chat, traductor=traductor,
+        esquema_texto=esquema_texto, ejemplos=ejemplos,
+        coste_maximo=limites["coste_maximo"],
+        cupo=cupo.Cupo(por_minuto=limites["por_minuto"], por_dia=limites["por_dia"]),
+        cabecera_ip=limites["cabecera_ip"]))
+    # Sin el registro de accesos de uvicorn (G1 §2.6): imprime la URL entera, con la
+    # pregunta tecleada; la app imprime su propia línea, tapada.
+    uvicorn.run(app, host=argumentos.host, port=PUERTO, access_log=False)
 
 
 if __name__ == "__main__":

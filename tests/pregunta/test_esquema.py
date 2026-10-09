@@ -46,6 +46,9 @@ def test_el_bloque_no_concede_nada_fuera_de_las_listas():
         # El chat no lee nada de public (DW-22): sólo ejecuta lo que sus vistas llaman.
         *(f"GRANT EXECUTE ON FUNCTION public.{f} TO {esquema.ROL_CHAT};"
           for f in esquema.FUNCIONES_DE_LAS_VISTAS_DEL_CHAT),
+        # El dueño de los envoltorios ejecuta la lista con sus propios derechos (G1 §2.5).
+        *(f"GRANT EXECUTE ON FUNCTION public.{f} TO {esquema.ROL_DEFINIDOR};"
+          for f in esquema.FUNCIONES),
     }
     assert set(concesiones) == permitidas and len(concesiones) == len(permitidas)
 

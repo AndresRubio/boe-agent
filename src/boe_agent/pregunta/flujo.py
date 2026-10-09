@@ -8,9 +8,14 @@ mientras el modelo piensa (§5.1, 5).
 
 Invariantes:
 - Como mucho dos llamadas al modelo, y el reintento es uno para todo: tras
-  una salida que no es el JSON pedido, tras un error de Postgres o tras el
-  `statement_timeout`. Una consulta que la comprobación previa rechaza no se
-  reintenta: se enseña con la regla que la paró.
+  una salida que no es el JSON pedido, tras un error de Postgres, tras el
+  `statement_timeout` o tras la puerta de coste (G1 §2.1: el `EXPLAIN` corre
+  antes del cursor y una consulta por encima de `coste_maximo` no corre). Una
+  consulta que la comprobación previa rechaza no se reintenta: se enseña con
+  la regla que la paró.
+- Un solo `EXPLAIN` por intento: el plan de la puerta es el que `libros` usa.
+- El modelo sólo ve lo que él mismo escribió y el texto del error de Postgres
+  (acotado en `instrucciones.reintento`); nunca una fila.
 - Cada llamada recibe como `timeout` lo que queda del presupuesto, y
   ninguna empieza si no queda nada; el segundo intento, además, sólo empieza
   si quedan `MINIMO_REINTENTO` segundos.
@@ -31,7 +36,7 @@ from dataclasses import dataclass, replace
 
 import psycopg
 
-from boe_agent.pregunta import ejecucion, guarda, instrucciones, libros
+from boe_agent.pregunta import coste, ejecucion, guarda, instrucciones, libros
 from boe_agent.pregunta.traductor import ModeloNoResponde, SalidaNoValida
 
 PRESUPUESTO = 120.0
@@ -64,6 +69,7 @@ class Respuesta:
 
 def preguntar(pregunta: str, *, traductor, conectar_chat: Callable[[], psycopg.Connection],
               esquema_texto: str, ejemplos, presupuesto: float = PRESUPUESTO,
+              coste_maximo: float = coste.COSTE_MAXIMO,
               reloj: Callable[[], float] = time.monotonic) -> Respuesta:
     """La respuesta a `pregunta`. Nunca lanza por algo que el modelo o
     Postgres hagan: cada salida es un `resultado` de `Respuesta`.
@@ -111,17 +117,29 @@ def preguntar(pregunta: str, *, traductor, conectar_chat: Callable[[], psycopg.C
         conn = None
         try:
             conn = conectar_chat()
-            r = ejecucion.ejecutar(conn, sql)
-            aviso = None
+            # La puerta de coste (G1 §2.1): el plan antes del cursor. Un error de
+            # Postgres sale ya aquí, con el mismo reintento que tenía.
+            plan = ejecucion.plan(conn, sql)
             try:
-                leidos = libros.libros_leidos(r.columnas, r.filas, sql,
-                                              lambda: ejecucion.plan(conn, sql))
-            except ejecucion.ErrorDeConsulta as exc:
-                leidos, aviso = frozenset(), f"no se sabe qué libros leyó: {exc.mensaje}"
+                coste.revisar(plan, coste_maximo)
+            except coste.DemasiadoCara as exc:
+                ultima = replace(base, resultado="cara", explicacion=t.explicacion, sql=sql,
+                                 error=str(exc), intento=intento)
+                mensajes = mensajes + instrucciones.reintento(
+                    t.crudo, f"{exc}; escribe una más barata")
+                continue
+            except coste.PlanIlegible as exc:
+                # No es cosa del modelo: otra llamada no lo arreglaría.
+                ultima = replace(base, resultado="error", explicacion=t.explicacion, sql=sql,
+                                 error=str(exc), intento=intento)
+                break
+            r = ejecucion.ejecutar(conn, sql)
+            # El plan ya está leído: `libros` no vuelve a Postgres por él.
+            leidos = libros.libros_leidos(r.columnas, r.filas, sql, lambda: plan)
             cobertura = ejecucion.cobertura_de(conn, leidos) if leidos else ()
             ultima = replace(base, resultado="filas", explicacion=t.explicacion, sql=sql,
                              columnas=r.columnas, filas=r.filas, hay_mas=r.hay_mas,
-                             libros=leidos, cobertura=cobertura, aviso=aviso, intento=intento)
+                             libros=leidos, cobertura=cobertura, intento=intento)
             break
         except ejecucion.ErrorDeConsulta as exc:
             es_tiempo = exc.tipo == "tiempo"

@@ -788,6 +788,10 @@ The suite's conventions hold (`tests/` mirrors `src/`; `db` tests on testcontain
   Refreshing it is a new dump.
 - No login, no rate limit, no HTTPS: it listens on `127.0.0.1` only (DW-4).
   **If the demo ever becomes a public URL, all three come back as a new design.**
+  *(2026-10-09, unit G1: a quota per address and per day, one question at a time at the
+  model, a cost gate on the plan and an unprivileged owner for `demo_chat` are built —
+  [`2026-10-09-unidad-g1-guardrails-chat-design.md`](2026-10-09-unidad-g1-guardrails-chat-design.md).
+  Login, HTTPS, captcha and `POST` are still not.)*
 - No AWS (DW-12), no `ollama` container, no Bedrock or Anthropic client (DW-7).
 - No chat memory across questions; each question stands alone.
 - No charts in this version; pairs and tables first.

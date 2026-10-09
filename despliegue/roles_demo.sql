@@ -16,8 +16,18 @@ BEGIN
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'boe_demo_chat') THEN
         CREATE ROLE boe_demo_chat LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
     END IF;
+    -- El dueño de lo que hay en demo_chat (G1 §2.5): una vista corre con los derechos de
+    -- su dueño y un SECURITY DEFINER con los del suyo; hasta G1 eran los del superusuario
+    -- que corre este fichero. No entra (NOLOGIN) y de public lee justo lo que sus vistas
+    -- tapan (concedido en el bucle de abajo), contrato (lo lee buscar_adjudicatarios) y
+    -- ejecuta las funciones de la lista (el bloque generado); ni l0_paginas ni nada más.
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'boe_demo_definidor') THEN
+        CREATE ROLE boe_demo_definidor NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+    END IF;
 END
 $$;
+GRANT USAGE ON SCHEMA public TO boe_demo_definidor;
+GRANT SELECT ON public.contrato TO boe_demo_definidor;
 
 -- PUBLIC primero: por defecto puede ejecutar toda función de public y
 -- conectarse y crear temporales en la base (medido en 5433: proacl y datacl NULL).
@@ -78,6 +88,12 @@ ALTER ROLE boe_demo_chat SET statement_timeout = '10s';
 ALTER ROLE boe_demo_chat SET idle_in_transaction_session_timeout = '30s';
 ALTER ROLE boe_demo_chat SET temp_file_limit = '256MB';
 ALTER ROLE boe_demo_chat SET work_mem = '16MB';
+-- G1 §2.4: la app deja pasar una pregunta a la vez, y el evaluador puede correr al lado;
+-- cuatro conexiones bastan y una avalancha no las acumula. Sin candados que esperar y sin
+-- obreros paralelos: una consulta del chat no multiplica su trabajo por los núcleos.
+ALTER ROLE boe_demo_chat CONNECTION LIMIT 4;
+ALTER ROLE boe_demo_chat SET lock_timeout = '2s';
+ALTER ROLE boe_demo_chat SET max_parallel_workers_per_gather = 0;
 -- El SQL del modelo no cambia: `FROM concesion` es demo_chat.concesion.
 ALTER ROLE boe_demo_chat SET search_path = demo_chat;
 
@@ -365,6 +381,13 @@ GRANT EXECUTE ON FUNCTION public.buscar_organos(text) TO boe_demo_paginas;
 GRANT EXECUTE ON FUNCTION public.clave_adjudicatario(text,text) TO boe_demo_paginas;
 GRANT EXECUTE ON FUNCTION public.normalizar_busqueda(text) TO boe_demo_paginas;
 GRANT EXECUTE ON FUNCTION public.clave_adjudicatario(text,text) TO boe_demo_chat;
+GRANT EXECUTE ON FUNCTION public.buscar_adjudicatarios(text) TO boe_demo_definidor;
+GRANT EXECUTE ON FUNCTION public.buscar_convocantes(text) TO boe_demo_definidor;
+GRANT EXECUTE ON FUNCTION public.buscar_convocatorias(text) TO boe_demo_definidor;
+GRANT EXECUTE ON FUNCTION public.buscar_entidades(text) TO boe_demo_definidor;
+GRANT EXECUTE ON FUNCTION public.buscar_organos(text) TO boe_demo_definidor;
+GRANT EXECUTE ON FUNCTION public.clave_adjudicatario(text,text) TO boe_demo_definidor;
+GRANT EXECUTE ON FUNCTION public.normalizar_busqueda(text) TO boe_demo_definidor;
 SET boe_demo.relaciones_del_chat = '
 actividades
 beneficiarios
@@ -461,7 +484,38 @@ BEGIN
         EXECUTE format('CREATE VIEW demo_chat.%I AS SELECT %s FROM public.%I',
                        relacion, columnas, relacion);
         EXECUTE format('GRANT SELECT ON demo_chat.%I TO boe_demo_chat', relacion);
+        -- Lo que la vista lee de public, para su dueño (G1 §2.5): la relación entera, o
+        -- sólo las columnas elegidas. Lo que las páginas no leen (v_concesion_rollup, las
+        -- taxonomías, las dos columnas de l0_documentos) no le llega por ser su miembro.
+        IF cardinality(elegidas) = 0 THEN
+            EXECUTE format('GRANT SELECT ON public.%I TO boe_demo_definidor', relacion);
+        ELSE
+            EXECUTE format('GRANT SELECT (%s) ON public.%I TO boe_demo_definidor',
+                           (SELECT string_agg(quote_ident(c), ', ') FROM unnest(elegidas) AS c),
+                           relacion);
+        END IF;
     END LOOP;
 END
 $$;
 RESET boe_demo.relaciones_del_chat;
+
+-- G1 §2.5: todo lo que demo_chat tiene pasa a boe_demo_definidor, al final, cuando ya está
+-- todo creado (también lo del bloque generado). Un test cuenta que no queda nada del
+-- superusuario. USAGE en demo_chat para que los envoltorios, corriendo como su dueño,
+-- puedan nombrar demo_chat.enmascarar.
+GRANT USAGE ON SCHEMA demo_chat TO boe_demo_definidor;
+DO $$
+DECLARE
+    o record;
+BEGIN
+    FOR o IN
+        SELECT format('ALTER VIEW demo_chat.%I OWNER TO boe_demo_definidor', relname) AS orden
+        FROM pg_class WHERE relnamespace = 'demo_chat'::regnamespace AND relkind = 'v'
+        UNION ALL
+        SELECT format('ALTER FUNCTION %s OWNER TO boe_demo_definidor', oid::regprocedure)
+        FROM pg_proc WHERE pronamespace = 'demo_chat'::regnamespace
+    LOOP
+        EXECUTE o.orden;
+    END LOOP;
+END
+$$;

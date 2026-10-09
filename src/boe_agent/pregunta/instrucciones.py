@@ -114,8 +114,18 @@ def mensajes(esquema_texto: str, ejemplos, pregunta: str) -> list[Mensaje]:
     return salida
 
 
+#: Lo más largo que un error vuelve al modelo (G1 §2.2). Por qué: un error de
+#: Postgres puede repetir la consulta entera con su pista, y el modelo sólo
+#: necesita el principio para corregir; lo que ve el modelo es su propia salida
+#: y este texto, nunca una fila.
+LARGO_MAXIMO_ERROR = 400
+
+
 def reintento(crudo: str, error: str) -> list[Mensaje]:
-    """Los dos mensajes que se añaden para el único reintento."""
+    """Los dos mensajes que se añaden para el único reintento; `error` se corta
+    a `LARGO_MAXIMO_ERROR` caracteres con `…`."""
+    if len(error) > LARGO_MAXIMO_ERROR:
+        error = error[:LARGO_MAXIMO_ERROR] + "…"
     return [
         Mensaje("assistant", crudo),
         Mensaje("user", f"Esa respuesta falló: {error}. Corrígela y responde con el mismo JSON."),
