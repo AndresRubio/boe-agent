@@ -2162,7 +2162,7 @@ años"*. From mockups in the browser pane the owner chose **"lines with shape"**
 drawn as the form it has: heading, table, bar, list) and **direction A**, light and institutional; figures are not
 reformatted, no dark mode. Design [`2026-10-07-demo-interfaz-design.md`](docs/superpowers/specs/2026-10-07-demo-interfaz-design.md),
 plan [`2026-10-07-demo-interfaz.md`](docs/superpowers/plans/2026-10-07-demo-interfaz.md), three tasks, subagent-driven, each
-reviewed. Zero live requests, no migration, 5433 untouched; checked on the 5434 copy. The merge commit goes here: `<fill in at merge>`.
+reviewed. Zero live requests, no migration, 5433 untouched; checked on the 5434 copy. **Merged into `main` as `bbc386a`, 2026-10-09; not pushed.**
 
 ### What was built
 
