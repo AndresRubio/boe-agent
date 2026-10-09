@@ -21,7 +21,8 @@ or companion the command prints; each page renders the same lines its command pr
   screen readers;
 - the page adds no figure. The bar of a ratio line is drawn from the percentage already in that line; it is decoration,
   not a figure. Headings, tile text and help text are fixed copy with no number from the data;
-- figures keep the command's text (`2010449.44`, `100.000%`), with tabular numerals and numbers right-aligned in tables.
+- figures keep the command's text (`2010449.44`, `100.000%`), with tabular numerals. In tables a column is right-aligned, header included,
+  when all its cells are figures or ratios (`top1 = 1/2 = 50.000%`); a `-` is a gap and does not decide the column.
 
 ## 2. `web/forma.py`: the shapes of a line
 
@@ -47,13 +48,25 @@ back; a test checks that for every line.
 - **Order of the rules.** The first rule that matches wins. The fallback `texto` always matches, so no line can be lost.
 - **Indentation.** It is counted in steps of three spaces, as the commands print it, and becomes a nesting level. It is
   never collapsed or re-indented.
-- **What does not get a link.** `forma` does not link anything. The NIF links and the masking of natural persons stay in
-  `enlaces.enlazar`, applied to each part of a line. No part splits a NIF, because the commands separate their fields with
-  ` · `, `: ` or two spaces, never inside a token.
+- **What does not get a link.** `forma` does not link anything. The NIF links stay in `enlaces.enlazar`, applied to each
+  part of a line. No part splits a NIF, because the commands separate their fields with ` · `, `: ` or two spaces, never
+  inside a token.
+- **Natural persons.** `enlazar` masks nothing. On report pages the NIF of a natural person is printed as the command
+  prints it, as plain text with no link (DW-11); that does not change. The masking of natural persons is done only on the
+  chat's output (the filters `chat`, `chat_texto` and `celda`) and, below that, in the database for the chat's role
+  (DW-22).
 - **The bar's colour.** In the shapes where a high share is a problem (cobertura's problem measures and the companions),
   the bar is green below 1%, amber below 10% and red above. In the period lines (`ventanas … barridas`,
   `completitud del sumario`), where 100% is the good value, the colours are inverted. The set of "higher is better" labels
   is a named constant in `forma.py`, with the reason next to it.
+- **Neutral bars.** Some measures are neither good nor bad, so their bar has no alarm colour and is drawn in a neutral
+  grey. They are the named constant `ETIQUETAS_NEUTRAS` in `forma.py`: `descartes de L0` (BDNS gives more than the window
+  asks for, so discarding most of it is the normal intake), and `dinero en lotes compartidos` and `lote con varios
+  adjudicatarios` (they say how the BOE lots are built, not that data is missing or wrong). A share of 35% there is not 35%
+  of something badly loaded. The percentage is still printed.
+- **Grouping the blocks into cards.** The pure module `web/maqueta.py` decides which card each block goes in and which
+  measures are drawn together, with no I/O and no Jinja. It never drops, repeats or reorders a block; a test walks the
+  cards and gets the input list back, with fixed and random lines.
 
 ## 3. The pages
 

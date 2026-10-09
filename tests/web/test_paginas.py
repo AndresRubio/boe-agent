@@ -265,7 +265,7 @@ def test_cada_linea_del_comando_es_un_elemento_con_su_texto_exacto(demo, ruta):
 
 def test_la_ficha_con_una_clave_tiene_lineas_de_todas_las_formas(demo):
     """Que la invariante de arriba mire algo: la ficha de una clave pinta
-    título, secciones, medidas y aviso."""
+    título, secciones, medidas y grupos."""
     html = demo["cliente"].get("/ficha", params={"q": "A08435356"}).text
     for clase in ("ln titulo", "ln seccion", "ln medida", "ln grupo"):
         assert f'class="{clase}' in html, clase

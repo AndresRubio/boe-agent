@@ -146,7 +146,6 @@ h1::first-letter { text-transform: uppercase; }
 .ln.seccion { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: 15px; font-weight: 650;
               letter-spacing: -.01em; }
 .seccion > .titulo:not(.codigo), .grupo > .titulo:not(.codigo) { display: inline-block; }
-.seccion > .titulo:not(.codigo)::first-letter, .grupo > .titulo:not(.codigo)::first-letter { text-transform: uppercase; }
 .seccion > .detalle { font-size: 12.5px; font-weight: 450; color: var(--suave); letter-spacing: 0; }
 
 .ln.grupo { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; font-weight: 650; }
@@ -181,7 +180,7 @@ h1::first-letter { text-transform: uppercase; }
 .t-cuerpo > .tabla-bloque:last-child .tabla-desliza:last-child { border-bottom: 0; margin-bottom: -16px; }
 .t-cuerpo > .tabla-bloque:first-child > .tabla-desliza:first-child { border-top: 0; margin-top: -14px; }
 .tabla { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
-.tabla th { text-align: left; vertical-align: bottom; font-size: 11.5px; letter-spacing: .04em; text-transform: uppercase;
+.tabla th { text-align: left; vertical-align: bottom; font-size: 11.5px; letter-spacing: .04em;
             color: var(--suave); font-weight: 600; padding: 10px 14px; background: var(--fondo);
             border-bottom: 1px solid var(--linea); white-space: nowrap; }
 .tabla td { padding: 9px 14px; vertical-align: top; border-bottom: 1px solid var(--linea-suave); white-space: nowrap; }
@@ -193,7 +192,6 @@ h1::first-letter { text-transform: uppercase; }
 .tabla .num { text-align: right; white-space: nowrap; }
 .ln.leyenda { padding: 0 var(--borde-tarjeta) 10px; font-size: 13px; font-weight: 600; }
 .leyenda > .titulo { display: inline-block; }
-.leyenda > .titulo::first-letter { text-transform: uppercase; }
 .leyenda > .cuenta { color: var(--tenue); font-weight: 500; }
 .ln.pie-tabla { padding: 9px var(--borde-tarjeta) 0; color: var(--suave); font-size: 12.5px; }
 .ln.sin-filas { padding: 0 var(--borde-tarjeta); color: var(--tenue); font-size: 13px; }

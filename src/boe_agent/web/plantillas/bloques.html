@@ -107,13 +107,12 @@
 <div class="medidas">{% for x in tramo.bloques %}{{ medida(x) }}{% endfor %}</div>
 {%- endmacro -%}
 
-{#- Una celda: `num` si su texto es una cifra (td) o si toda su columna lo es
-    (th); `largo` si su texto pasa de 48 caracteres: sólo esa se parte en líneas, las
+{#- Una celda: `num` si toda su columna son cifras (la misma regla para la cabecera
+    y las celdas, como en el chat); `largo` si su texto pasa de 48 caracteres: sólo esa se parte en líneas, las
     demás van en una (la tabla se desliza en su tarjeta). -#}
 {%- macro abre_celda(c, p, i, cifras) -%}
 <{{ c }}
-{%- if c == "th" and i in cifras %} class="num"
-{%- elif c == "td" and p is defined and p and p.papel == "celda" and p.texto is cifra %} class="num"
+{%- if i in cifras %} class="num"
 {%- elif c == "td" and p is defined and p and p.papel == "celda" and p.texto | length > 48 %} class="largo"
 {%- endif %}>
 {%- endmacro -%}

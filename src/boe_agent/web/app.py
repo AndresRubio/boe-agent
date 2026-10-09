@@ -94,12 +94,15 @@ PLANTILLAS.env.filters["chat_texto"] = _filtro_chat_texto
 PLANTILLAS.env.filters["celda"] = _filtro_celda
 
 #: Una celda que es una cifra tal cual la imprime el comando (`2010449.44`,
-#: `-3`, `100.000%`): se alinea a la derecha. Sólo decide el dibujo.
+#: `-3`, `100.000%`) o una razón con su cuenta (`top1 = 28223.34/28223.34 =
+#: 100.000%`): se alinea a la derecha. Sólo decide el dibujo.
 _CIFRA = re.compile(r"^-?[0-9][0-9.,]*%?$")
+_RAZON = re.compile(r"^[a-z0-9_]+ = -?[0-9][0-9.,]*/-?[0-9][0-9.,]* = [0-9][0-9.]*%$")
 
 
 def _es_cifra(texto) -> bool:
-    return bool(_CIFRA.match(str(texto)))
+    texto = str(texto)
+    return bool(_CIFRA.match(texto) or _RAZON.match(texto))
 
 
 def _cifras_por_columna(celdas) -> frozenset[int]:
@@ -114,15 +117,16 @@ def _cifras_por_columna(celdas) -> frozenset[int]:
 
 def _columnas_de_cifras(bloque) -> frozenset[int]:
     """Los índices de las columnas de una `tabla` en las que todas las celdas
-    son cifras: su cabecera se alinea a la derecha como ellas. El índice
-    cuenta los separadores, como la plantilla."""
+    son cifras: la columna entera, con su cabecera, se alinea a la derecha. El
+    índice cuenta los separadores, como la plantilla. Un `-` es el hueco que
+    imprime el comando (el NULL del chat): no decide la columna."""
     def celdas():
         for fila in bloque.extra.get("filas", ()):
             i = 0
             for parte in fila.partes:
                 if parte.papel == "sep":
                     i += 1
-                elif parte.papel == "celda":
+                elif parte.papel == "celda" and parte.texto != "-":
                     yield i, parte.texto
     return _cifras_por_columna(celdas())
 
@@ -135,7 +139,6 @@ def _columnas_de_cifras_del_chat(filas) -> frozenset[int]:
         (i, valor) for fila in filas for i, valor in enumerate(fila) if valor is not None)
 
 
-PLANTILLAS.env.tests["cifra"] = _es_cifra
 PLANTILLAS.env.globals["columnas_de_cifras"] = _columnas_de_cifras
 PLANTILLAS.env.globals["columnas_de_cifras_del_chat"] = _columnas_de_cifras_del_chat
 
