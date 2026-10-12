@@ -26,8 +26,6 @@ BEGIN
     END IF;
 END
 $$;
-GRANT USAGE ON SCHEMA public TO boe_demo_definidor;
-GRANT SELECT ON public.contrato TO boe_demo_definidor;
 
 -- PUBLIC primero: por defecto puede ejecutar toda función de public y
 -- conectarse y crear temporales en la base (medido en 5433: proacl y datacl NULL).
@@ -79,6 +77,15 @@ REVOKE USAGE ON SCHEMA public FROM PUBLIC;
 REVOKE ALL ON SCHEMA public FROM boe_demo_chat;
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM boe_demo_chat;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM boe_demo_chat;
+-- El dueño de demo_chat empieza de cero cada vez (G1 §2.5): lo que una versión anterior
+-- le dio, o una relación que salió de la lista del chat, no le sobrevive. Lo suyo se le
+-- vuelve a dar abajo: contrato aquí, las funciones en el bloque generado y lo que tapan sus
+-- vistas en el bucle.
+REVOKE ALL ON SCHEMA public FROM boe_demo_definidor;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM boe_demo_definidor;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM boe_demo_definidor;
+GRANT USAGE ON SCHEMA public TO boe_demo_definidor;
+GRANT SELECT ON public.contrato TO boe_demo_definidor;
 
 ALTER ROLE boe_demo_paginas SET default_transaction_read_only = on;
 ALTER ROLE boe_demo_paginas SET statement_timeout = '30s';

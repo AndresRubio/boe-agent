@@ -183,6 +183,33 @@ def test_descarga_aunque_la_puntuacion_falle(entorno, monkeypatch):
     assert descargados == ["falso"]
 
 
+def test_la_puerta_de_coste_del_entorno_llega_al_evaluador(entorno, monkeypatch):
+    # G1 §3: el SQL del modelo pasa por la misma puerta que en la app, con el mismo valor.
+    monkeypatch.setenv("BOE_DEMO_COSTE_MAXIMO", "5")
+    recibidos = []
+
+    def apunta(*a, **k):
+        recibidos.append(k.get("coste_maximo"))
+        raise RuntimeError("basta")
+
+    monkeypatch.setattr(evaluar_preguntas.flujo, "preguntar", apunta)
+    with pytest.raises(RuntimeError):
+        evaluar_preguntas._main(["falso"])
+    assert recibidos == [5.0]
+
+
+def test_una_puerta_de_coste_mal_escrita_sale_con_dos_sin_tocar_el_modelo(entorno, monkeypatch,
+                                                                            capsys):
+    monkeypatch.setenv("BOE_DEMO_COSTE_MAXIMO", "nan")
+    tocado = []
+    monkeypatch.setattr(evaluar_preguntas, "_omitir",
+                        lambda url, modelo, e, ej: tocado.append(1) or 0)
+    with pytest.raises(SystemExit) as salida:
+        evaluar_preguntas._main(["falso"])
+    assert salida.value.code == 2 and tocado == []
+    assert "BOE_DEMO_COSTE_MAXIMO" in capsys.readouterr().err
+
+
 def test_un_fallo_con_aviso_lo_imprime(entorno, monkeypatch, capsys):
     monkeypatch.setattr(
         evaluar_preguntas.flujo, "preguntar",

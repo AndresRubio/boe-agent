@@ -270,6 +270,17 @@ def test_un_503_por_la_plaza_no_gasta_el_cupo(demo):
     assert cliente.get("/preguntar", params={"q": "¿n?"}).status_code == 200   # la única entra
 
 
+def test_la_copia_caida_es_un_503_que_no_gasta_el_cupo(demo):
+    # Sólo cuenta lo que llegaría al modelo: con la copia caída, el 503 sale antes del cupo.
+    c = cupo_mod.Cupo(por_minuto=1, por_dia=1, reloj=lambda: 1000.0)
+    caida = TestClient(crear_app(Configuracion(
+        dsn_paginas="postgresql://x:x@127.0.0.1:1/x", dsn_chat="postgresql://x:x@127.0.0.1:1/x",
+        traductor=Falso("SELECT 1 AS n"), esquema_texto="E", ejemplos=(), cupo=c)))
+    for _ in range(2):
+        assert caida.get("/preguntar", params={"q": "¿n?"}).status_code == 503
+    assert _con_cupo(demo, c).get("/preguntar", params={"q": "¿n?"}).status_code == 200
+
+
 def test_la_direccion_puede_venir_de_una_cabecera(demo):
     c = cupo_mod.Cupo(por_minuto=1, por_dia=500, reloj=lambda: 1000.0)
     cliente = _con_cupo(demo, c, cabecera_ip="X-Forwarded-For")

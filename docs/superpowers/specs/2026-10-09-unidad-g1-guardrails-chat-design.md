@@ -48,9 +48,12 @@ generous on purpose and the role's `statement_timeout` of 10 s stays the real cl
    in the box. Once a day the addresses that did not come back are forgotten.
    The address is `request.client.host`, or the first value of the header named in
    `BOE_DEMO_CABECERA_IP` when a proxy in front is trusted (empty by default: a client
-   cannot pick its own address). Only `/preguntar` with a question that would reach the
-   model is counted: an empty form, an over-long question or a demo without a model costs
-   nothing.
+   cannot pick its own address). That proxy must **overwrite** the header with the address
+   it sees, not append to what the client sent: with an appending proxy the client's own
+   first value is read and it can change address at will (the day and the slot still
+   hold); `LEEME.md` says so. Only `/preguntar` with a question that would reach the model
+   is counted: an empty form, an over-long question, a demo without a model or a copy that
+   does not answer (the 503 comes before the quota) costs nothing.
 4. **The chat role's connections** (`roles_demo.sql`): `CONNECTION LIMIT 4`,
    `lock_timeout = '2s'`, `max_parallel_workers_per_gather = 0`. With one slot the chat
    needs one connection; four leave room for the evaluator next to the app.
@@ -62,7 +65,10 @@ generous on purpose and the role's `statement_timeout` of 10 s stays the real cl
    whole or the two columns of `l0_documentos`), `SELECT` on `public.contrato` (read by
    `buscar_adjudicatarios`), `USAGE` on both schemas and `EXECUTE` on the seven functions of
    the list (the generated block). Not `l0_paginas`, not the pages' list: a test checks it
-   is a member of no role and cannot read L0 text.
+   is a member of no role and cannot read L0 text. The file starts it from zero on every
+   run (`REVOKE ALL` on `public`, as for the chat role, before granting again), so a grant
+   from an earlier version or a relation that left the chat's list does not survive a
+   re-run; tests enumerate its `public` grants against the lists and re-run the file.
 6. **The question is masked on the way back and in the log** (`preguntar.html`,
    `web/app.py`, `comandos/web.py`): the box, the card's heading and the JSON line on stdout
    pass through `enmascarar_personas`; uvicorn's access log, which prints the URL with `q`,
@@ -73,8 +79,9 @@ generous on purpose and the role's `statement_timeout` of 10 s stays the real cl
 
 The prompt, the examples, the huella and the scores (§44); the pre-check (the role is still
 the guard); `MAXIMO_FILAS`; the pages. The evaluator goes through `flujo.preguntar`, so the
-model's SQL meets the same gate there (the reference queries, read with `leer_todo`, do
-not): a `"cara"` answer scores as a miss, which is what the demo would show.
+model's SQL meets the same gate there, with the same `BOE_DEMO_COSTE_MAXIMO` (the reference
+queries, read with `leer_todo`, do not): a `"cara"` answer scores as a miss, which is what
+the demo would show.
 
 ## 4. Tests (the seams)
 
@@ -83,10 +90,15 @@ not): a `"cara"` answer scores as a miss, which is what the demo would show.
   reaches `libros` (one `EXPLAIN` per question, counted on a wrapped connection).
 - `instrucciones.reintento`: a long error is cut.
 - `web/cupo.Cupo`: pure, with an injected clock: the sliding minute, the UTC day, the slot.
-- `/preguntar` through `TestClient`: 429 and 503 pages, `Retry-After`, the exempt cases, a
-  typed DNI absent from the page and from the log line.
+- `/preguntar` through `TestClient`: 429 and 503 pages, `Retry-After`, the exempt cases
+  (including a copy that does not answer), a typed DNI absent from the page and from the
+  log line.
+- `comandos.evaluar_preguntas`: the environment's cost cap reaches `flujo.preguntar`; a
+  malformed one exits with 2 before the model is touched.
 - `roles_demo.sql`: the three settings, `rolconnlimit`, every `demo_chat` object owned by
-  `boe_demo_definidor`, which cannot log in and is not a superuser; everything the chat
+  `boe_demo_definidor`, which cannot log in and is not a superuser, holds no `SELECT` on
+  `public` outside the chat's list plus `contrato` (and no column grant outside
+  `l0_documentos`), and loses a stray grant when the file runs again; everything the chat
   could do before it still can (the existing 117 tests).
 
 ## 5. Open for the owner

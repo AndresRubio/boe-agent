@@ -474,14 +474,17 @@ def crear_app(config: Configuracion) -> FastAPI:
         if config.traductor is None:
             return respuesta_del_chat(
                 request, texto, flujo.Respuesta(texto, "modelo", error="la demo arrancó sin modelo"))
-        # La plaza y el cupo (G1 §2.3), antes de tocar la base o el modelo: lo
-        # que no entra no cuesta nada y lo sabe en el acto. La plaza primero: un
-        # 503 por plaza ocupada no gasta el minuto ni el día de quien lo recibe.
+        # La plaza y el cupo (G1 §2.3), antes de tocar el modelo: lo que no
+        # entra no cuesta nada y lo sabe en el acto. La plaza primero: un 503,
+        # por plaza ocupada o por la copia caída, no gasta el minuto ni el día.
         with el_cupo.plaza() as libre:
             if not libre:
                 return respuesta_del_chat(
                     request, texto, flujo.Respuesta("", "ocupado", error=MENSAJE_OCUPADO),
                     estado=503, espera=cupo.ESPERA_DE_LA_PLAZA)
+            # Antes de gastar el cupo y el tiempo del modelo: si la copia no
+            # responde, el 503 sale ya, y sólo cuenta lo que llegaría al modelo.
+            sin = sin_enlace()
             rechazo = el_cupo.contar(direccion(request))
             if rechazo is not None:
                 mensaje = (MENSAJE_CUPO_MINUTO.format(segundos=rechazo.espera)
@@ -489,9 +492,6 @@ def crear_app(config: Configuracion) -> FastAPI:
                 return respuesta_del_chat(
                     request, texto, flujo.Respuesta("", "cupo", error=mensaje),
                     estado=429, espera=rechazo.espera)
-            # Antes de gastar el tiempo del modelo: si la copia no responde, el
-            # 503 sale ya y no tras minutos de espera.
-            sin = sin_enlace()
             r = flujo.preguntar(
                 texto, traductor=config.traductor,
                 conectar_chat=lambda: conectar(config.dsn_chat),

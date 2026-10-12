@@ -308,6 +308,22 @@ class TestElDuenoDeLoTapado:
                 (esquema.ROL_DEFINIDOR, f"public.{funcion}"))
             assert fila == (True,), funcion
 
+    def test_al_volver_a_correr_el_fichero_pierde_lo_que_ya_no_es_de_la_lista(self, base):
+        # Una base ya configurada vuelve a pasar por el fichero (5434): un GRANT de una
+        # versión anterior, o de una relación que salió de la lista, no ha de sobrevivir.
+        admin = base["admin"]
+        admin.execute("GRANT SELECT ON public.l0_paginas TO boe_demo_definidor")
+        admin.execute("GRANT SELECT (contenido) ON public.l0_paginas TO boe_demo_definidor")
+        admin.commit()
+        aplicar_roles(admin)
+        (fila,) = _privilegios(
+            admin, "SELECT has_table_privilege(%s, 'public.l0_paginas', 'SELECT'),"
+            " has_any_column_privilege(%s, 'public.l0_paginas', 'SELECT')",
+            (esquema.ROL_DEFINIDOR, esquema.ROL_DEFINIDOR))
+        assert fila == (False, False)
+        assert admin.execute("SELECT count(*) FROM demo_chat.buscar_adjudicatarios('prueba')"
+                             ).fetchone() is not None
+
 
 class TestNadaMasQueLasListas:
     """Las dos preguntas que cierran el resto: ningún rol ve una relación o
@@ -316,6 +332,7 @@ class TestNadaMasQueLasListas:
     @pytest.mark.parametrize("rol, permitidas", (
         (esquema.ROL_PAGINAS, esquema.RELACIONES_PAGINAS),
         (esquema.ROL_CHAT, ()),
+        (esquema.ROL_DEFINIDOR, (*esquema.RELACIONES_CHAT, "contrato")),     # G1 §2.5
     ))
     def test_relaciones(self, base, rol, permitidas):
         sobrantes = _privilegios(
@@ -330,6 +347,7 @@ class TestNadaMasQueLasListas:
     @pytest.mark.parametrize("rol, permitidas", (
         (esquema.ROL_PAGINAS, ()),
         (esquema.ROL_CHAT, ()),
+        (esquema.ROL_DEFINIDOR, ("l0_documentos",)),
     ))
     def test_ningun_permiso_de_columna_fuera_de_la_lista(self, base, rol, permitidas):
         # `has_table_privilege` no ve un GRANT sólo de columnas (medido con l0_documentos).
