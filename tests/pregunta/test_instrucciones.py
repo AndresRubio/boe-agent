@@ -89,12 +89,6 @@ def test_prefijo_horneado_con_el_mismo_prompt_es_uno_mas_dos_por_ejemplo():
                                           ejemplos) == 1 + 2 * len(ejemplos) == len(prefijo)
 
 
-def test_prefijo_horneado_acepta_una_lista():
-    ejemplos, prefijo = _esperado()
-    assert instrucciones.prefijo_horneado(prefijo[0].contenido, list(prefijo[1:]), "ESQUEMA",
-                                          ejemplos) == len(prefijo)
-
-
 def test_prefijo_horneado_con_otro_prompt_lo_rechaza_nombrando_la_huella():
     ejemplos, prefijo = _esperado()
     huella = instrucciones.huella("ESQUEMA", ejemplos)

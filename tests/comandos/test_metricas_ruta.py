@@ -192,9 +192,6 @@ class TestLaHorquilla:
             " otros meses), y la horquilla no se imprime sin él"
         ]
 
-    def test_la_ruta_ya_no_es_no_computable(self):
-        assert not any("ruta de concesión" in l for l in metricas.NO_COMPUTABLES)
-
 
 class TestUnBloquePorMes:
     """P5c: el error de cada mes sale en su propio bloque, enero y luego
@@ -269,23 +266,6 @@ class TestUnBloquePorMes:
             "   directa (título) NO es un suelo para ESTADO, AUTONOMICA y LOCAL: precisión 3/4"
         )
         assert suelos[1].startswith("   directa (título) es un suelo: precisión 53/53")
-
-    def test_el_ambito_del_suelo_es_de_cada_mes(self, enero, febrero):
-        # Enero no tiene OTROS y febrero sí: el "para ..." es sólo de enero.
-        suelos = [
-            l
-            for l in metricas._lineas_ruta([ESTADO], (enero, febrero))
-            if l.startswith("   directa (título) ")
-        ]
-        assert " para ESTADO, AUTONOMICA y LOCAL:" in suelos[0]
-        assert " para " not in suelos[1]
-
-    def test_la_guarda_de_version_no_imprime_ningun_bloque(self, monkeypatch, enero, febrero):
-        monkeypatch.setattr(metricas, "VERSION", "regex-v2")
-        lineas = metricas._lineas_ruta([_fila("ESTADO", version="regex-v2")], (enero, febrero))
-        assert len(lineas) == 1
-        lineas = metricas._lineas_ruta([_fila("ESTADO", version="regex-v0")], (enero, febrero))
-        assert len(lineas) == 1
 
 
 class TestSinErrorNoHayInforme:

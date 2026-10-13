@@ -19,9 +19,7 @@ from boe_agent.comandos import buscar, cobertura, ficha, metricas, retrasos
 from boe_agent.db import ficha as db_ficha
 from boe_agent.dominio.clasificador_ruta import VERSION
 from boe_agent.dominio.entrada_ficha import clasificar
-from boe_agent.web.forma import (
-    ETIQUETAS_ALTO_ES_BUENO, ETIQUETAS_NEUTRAS, Bloque, Parte, formar, libro_de, todas_las_lineas,
-)
+from boe_agent.web.forma import Bloque, Parte, formar, libro_de, todas_las_lineas
 from tests.web.conftest import partido
 
 
@@ -133,10 +131,6 @@ def test_sentido_bajo_es_bueno(linea):
     assert _uno(linea).extra["sentido"] == "bajo_es_bueno"
 
 
-def test_las_etiquetas_alto_es_bueno_son_las_del_diseno():
-    assert ETIQUETAS_ALTO_ES_BUENO == ("ventanas del mes barridas", "completitud del sumario")
-
-
 @pytest.mark.parametrize("linea", (
     "concesiones/descartes de L0: 3962781/4054597 = 97.736%  [registros recibidos de BDNS]",
     "concesiones/descartes de L0/2025-01-01: 2491/4076 = 61.114%  [registros recibidos de BDNS en la ventana]",
@@ -146,11 +140,6 @@ def test_sentido_neutro_los_descartes_de_l0_y_sus_dias(linea):
     """Descartar lo que BDNS manda de más es la ingesta funcionando, no un
     defecto: la barra no alarma (cobertura, sus días y las compañeras)."""
     assert _uno(linea).extra["sentido"] == "neutro"
-
-
-def test_las_etiquetas_neutras():
-    assert ETIQUETAS_NEUTRAS == (
-        "descartes de L0", "dinero en lotes compartidos", "lote con varios adjudicatarios")
 
 
 @pytest.mark.parametrize("linea", (

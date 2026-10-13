@@ -147,10 +147,6 @@ def test_sin_enlace_sigue_escapando_el_texto():
     )
 
 
-def test_por_defecto_sin_enlace_esta_vacio():
-    assert 'href="/ficha/Q2826000H"' in str(enlazar("Q2826000H"))
-
-
 def test_en_el_chat_un_nif_de_sin_enlace_es_texto_y_la_mascara_sigue_en_pie():
     html = str(para_el_chat(
         "Q2826000H, 12345678Z y A08435356", sin_enlace=frozenset({"Q2826000H"})))

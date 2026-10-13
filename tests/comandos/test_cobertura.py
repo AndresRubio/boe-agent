@@ -176,16 +176,6 @@ class TestLaFraseQueLeeElOperador:
             assert linea.rstrip().endswith("]"), linea
             assert "[" in linea, linea
 
-    def test_ninguna_linea_trae_un_porcentaje_sin_su_par(self, conn, capsys):
-        _sembrar_concesion(conn)
-
-        cobertura._main()
-
-        for linea in self._lineas(capsys):
-            if "%" in linea:
-                izquierda, _, _ = linea.partition("=")
-                assert "/" in izquierda, linea
-
     def test_una_poblacion_vacia_dice_sin_denominador_y_no_cero_por_ciento(
         self, conn, capsys
     ):

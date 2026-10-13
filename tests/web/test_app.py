@@ -1,34 +1,17 @@
-"""Las tres primeras páginas pintan las líneas de su comando (diseño §4.1)."""
+"""Las páginas de la demo (diseño §4.1): un esquema a medias o una copia que no
+responde son un 503 sin traza, y las relaciones que leen son la unión de las
+de sus comandos. Que cada página pinta las líneas de su comando lo fija
+`tests/web/test_paginas.py::test_cada_linea_del_comando_es_un_elemento_con_su_texto_exacto`."""
 
 import pytest
 from fastapi.testclient import TestClient
 
 from boe_agent.comandos import buscar, cobertura, ficha, metricas, retrasos
-from boe_agent.db import ficha as db_ficha
 from boe_agent.pregunta import esquema
 from boe_agent.web.app import Configuracion, crear_app
 from tests.conftest import _con_base_de_datos
-from tests.web.conftest import lineas_de, partido
 
 pytestmark = pytest.mark.db
-
-
-def test_cobertura(demo):
-    esperadas = cobertura.lineas(cobertura.leer_cobertura(demo["admin"]))
-    respuesta = demo["cliente"].get("/cobertura")
-    assert respuesta.status_code == 200
-    assert lineas_de(respuesta.text) == partido(esperadas)
-
-
-def test_retrasos(demo):
-    esperadas = retrasos.lineas_retrasos(retrasos.leer_retrasos(demo["admin"]))
-    assert lineas_de(demo["cliente"].get("/retrasos").text) == partido(esperadas)
-
-
-def test_inicio_son_las_filas_de_periodo_de_la_cobertura(demo):
-    filas = cobertura.leer_cobertura(demo["admin"])
-    periodo = [f for f in filas if f[1] in db_ficha.FIGURAS_DE_PERIODO]
-    assert lineas_de(demo["cliente"].get("/").text) == cobertura.lineas(periodo)
 
 
 def test_un_esquema_a_medias_es_un_503_que_lo_nombra(conexion_bd, dsn_contenedor):
