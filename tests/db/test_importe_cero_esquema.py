@@ -4,8 +4,10 @@ todas las migraciones (unidad S9b, diseño
 
 - **un lote a 0,00 euros entra**: es lo que el BOE publica (42 de 1.648
   contratos de enero y febrero de 2025), no un error del parser;
-- **un negativo, `NaN` o `Infinity` siguen sin entrar**, y la guarda que
-  salta es `contrato_importe_no_negativo`;
+- **un céntimo negativo sigue sin entrar**, y la guarda que salta es
+  `contrato_importe_no_negativo` (el negativo entero, `NaN` e `Infinity`
+  los prueba `test_contratos_esquema.py`; que `contrato_importe_positivo`
+  ya no exista lo dice su barrido de restricciones clasificadas);
 - **`contrato_incoherente` es un invariante de cuarentena admitido, y el
   conjunto sigue cerrado**;
 - **`v_cobertura` nombra los lotes a 0,00**: numerador, los vigentes a cero;
@@ -46,19 +48,12 @@ class TestElImporte:
             cur.execute("SELECT importe_adjudicacion FROM contrato")
             assert cur.fetchall() == [(Decimal("0.00"),)]
 
-    @pytest.mark.parametrize("valor", ["-1", "-0.01", "NaN", "Infinity"])
-    def test_lo_que_no_es_un_importe_no_negativo_no_entra(self, conn, valor):
+    def test_lo_que_no_es_un_importe_no_negativo_no_entra(self, conn):
+        # El céntimo negativo, la frontera de `>= 0`. El negativo entero,
+        # `NaN` e `Infinity` los rechaza `test_contratos_esquema.py`.
         with pytest.raises(psycopg.errors.CheckViolation) as exc:
-            _fila(conn, importe_adjudicacion=valor)
+            _fila(conn, importe_adjudicacion="-0.01")
         assert exc.value.diag.constraint_name == "contrato_importe_no_negativo"
-
-    def test_la_guarda_de_positivo_ya_no_existe(self, conn):
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT conname FROM pg_constraint"
-                " WHERE conname IN ('contrato_importe_positivo', 'contrato_importe_no_negativo')"
-            )
-            assert cur.fetchall() == [("contrato_importe_no_negativo",)]
 
 
 class TestElInvariante:

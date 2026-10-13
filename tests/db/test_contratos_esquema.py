@@ -90,15 +90,6 @@ class TestLaFilaValidaEntra:
     def test_una_fila_con_lote_entra(self, conn):
         _fila(conn, lote="001")
 
-    def test_un_nif_enmascarado_entra(self, conn):
-        # **La divergencia con BDNS.** `0007` prohíbe el `*` en cuatro
-        # columnas porque allí una máscara significa persona física y el
-        # proyecto no las persiste. Aquí el BOE conserva a todos sus
-        # adjudicatarios por decisión del propietario, y **4 de 30** NIF
-        # medidos vienen enmascarados. Una CHECK como la de `0007` habría
-        # rechazado el 13% de las filas válidas.
-        _fila(conn, nif_adjudicatario="****6603*")
-
 
 class TestLaTablaNoTieneColumnaParaLaPuja:
     """El mismo cierre que `TestL1NoLlevaNadaDeLaPuja`, un nivel más abajo.
@@ -195,9 +186,8 @@ class TestElImporteEsUnNumeroYNoSoloPositivo:
     en `0007`, y aquí pesa más porque un contrato tiene una sola columna de
     dinero.
 
-    El test no se queda en que la fila no entra: comprueba **por qué importa**,
-    que es que un `sum()` sobre la tabla siga siendo un número. Sin la guarda,
-    una sola fila lo convierte todo en NaN sin que nada se queje.
+    Por qué importa: sin la guarda, una sola fila NaN convierte en NaN todo
+    `sum()` sobre la tabla sin que nada se queje.
     """
 
     @pytest.mark.parametrize("valor", ["NaN", "Infinity"])
@@ -205,17 +195,6 @@ class TestElImporteEsUnNumeroYNoSoloPositivo:
         with pytest.raises(psycopg.errors.CheckViolation) as exc:
             _fila(conn, importe_adjudicacion=valor)
         assert exc.value.diag.constraint_name == "contrato_importe_no_negativo"
-
-    def test_y_por_eso_el_agregado_sigue_siendo_un_numero(self, conn):
-        _fila(conn)
-        conn.commit()
-        with pytest.raises(psycopg.errors.CheckViolation):
-            _fila(conn, documento_id="BOE-B-2025-9001", importe_adjudicacion="NaN")
-        conn.rollback()
-        with conn.cursor() as cur:
-            cur.execute("SELECT sum(importe_adjudicacion) FROM contrato")
-            suma = cur.fetchone()[0]
-        assert not suma.is_nan(), suma
 
 
 def _anclar(
@@ -267,7 +246,9 @@ class TestLasColumnasDelComprador:
     esta tarea es sólo el esquema--, así que los INSERT son crudos.
 
     Cada `_no_vacio` sigue la misma regla I1 de `0007`: `NULL` significa
-    "la fuente no publicó esto" y es legítimo; `''` no significa nada.
+    "la fuente no publicó esto" y es legítimo -- `_fila` deja las cinco a
+    `NULL`, así que cada INSERT de este fichero lo prueba --; `''` no
+    significa nada.
     """
 
     @pytest.mark.parametrize(
@@ -285,29 +266,19 @@ class TestLasColumnasDelComprador:
             _fila(conn, **{columna: ""})
         assert exc.value.diag.constraint_name == restriccion
 
-    @pytest.mark.parametrize(
-        "columna",
-        ["nif_organo", "organo_raw", "nuts_organo", "departamento_codigo", "departamento_raw"],
-    )
-    def test_la_columna_ausente_de_verdad_sigue_entrando(self, conn, columna):
-        _fila(conn, **{columna: None})
-
 
 class TestLasColumnasDelProcedimiento:
     """Las cuatro columnas nullables que `0026` añade (S6b). La regla I1 de
-    `0007` en la forma de `0013`: `NULL` es "la fuente no lo publicó",
-    `''` no significa nada. Y ninguna CHECK sobre qué códigos existen
-    (decisión 4 del dueño): el vocabulario no se conoce todavía."""
+    `0007` en la forma de `0013`: `NULL` es "la fuente no lo publicó" (y
+    `_fila` las deja a `NULL`, como las del comprador), `''` no significa
+    nada. Y ninguna CHECK sobre qué códigos existen (decisión 4 del dueño):
+    el vocabulario no se conoce todavía."""
 
     @pytest.mark.parametrize("columna", COLUMNAS_DEL_PROCEDIMIENTO)
     def test_la_columna_vacia_se_rechaza_por_nombre(self, conn, columna):
         with pytest.raises(psycopg.errors.CheckViolation) as exc:
             _fila(conn, **{columna: ""})
         assert exc.value.diag.constraint_name == f"contrato_{columna}_no_vacio"
-
-    @pytest.mark.parametrize("columna", COLUMNAS_DEL_PROCEDIMIENTO)
-    def test_la_columna_ausente_de_verdad_sigue_entrando(self, conn, columna):
-        _fila(conn, **{columna: None})
 
     def test_un_codigo_que_nadie_ha_visto_entra(self, conn):
         # Un día, dos códigos y el vacío: cerrar el conjunto en un fichero que se
@@ -323,7 +294,9 @@ class TestUnaVersionNoTerminaAntesDeEmpezar:
     """`contrato_vigencia_coherente`, copiada de `0007`.
 
     `valid_from`/`valid_to` los pone este código con `now()`, así que un
-    intervalo invertido es un bug nuestro, no una anomalía del BOE.
+    intervalo invertido es un bug nuestro, no una anomalía del BOE. El
+    control positivo (una versión cerrada en orden convive con una viva) es
+    `TestUnSoloContratoVigentePorLoteYAdjudicatario::test_pero_una_cerrada_y_una_viva_conviven`.
     """
 
     def test_valid_to_anterior_a_valid_from_se_rechaza(self, conn):
@@ -336,12 +309,6 @@ class TestUnaVersionNoTerminaAntesDeEmpezar:
                 ("a" * 64,),
             )
         assert exc.value.diag.constraint_name == "contrato_vigencia_coherente"
-
-    def test_una_version_abierta_y_una_cerrada_en_orden_conviven(self, conn):
-        _fila(conn)
-        with conn.cursor() as cur:
-            cur.execute("UPDATE contrato SET valid_to = now()")
-        _fila(conn)
 
 
 class TestNingunaColumnaDeTextoGuardaLaCadenaVacia:
@@ -370,6 +337,12 @@ class TestNingunaColumnaDeTextoGuardaLaCadenaVacia:
         _fila(conn, nif_adjudicatario=None)
 
     def test_y_el_nif_enmascarado_sigue_entrando(self, conn):
+        # **La divergencia con BDNS.** `0007` prohíbe el `*` en cuatro
+        # columnas porque allí una máscara significa persona física y el
+        # proyecto no las persiste. Aquí el BOE conserva a todos sus
+        # adjudicatarios por decisión del propietario, y **4 de 30** NIF
+        # medidos vienen enmascarados. Una CHECK como la de `0007` habría
+        # rechazado el 13% de las filas válidas.
         _fila(conn, nif_adjudicatario="****6603*")
 
 

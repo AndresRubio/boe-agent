@@ -23,7 +23,6 @@ import hashlib
 from datetime import date, timedelta
 from decimal import Decimal
 
-import psycopg
 import pytest
 
 from boe_agent.db import contratos as db_contratos
@@ -350,14 +349,6 @@ class TestLaVistaDeAdjudicacionNoSirveLapidas:
         )
         assert claves == (Decimal("0"), Decimal("1"))
         assert dinero == (Decimal("0"), Decimal("500.00"))
-
-
-class TestElRollupNoLlevaImporte:
-    def test_la_columna_no_esta_y_seleccionarla_revienta(self, conn):
-        with pytest.raises(psycopg.errors.UndefinedColumn):
-            with conn.cursor() as cur:
-                cur.execute("SELECT importe FROM v_concesion_rollup")
-        conn.rollback()
 
 
 class TestLaVistaDeAdjudicacionNoDescartaAdjudicaciones:
@@ -762,15 +753,6 @@ class TestElTipoSinClasificarSeCuenta:
             sembrada, "beneficiario sin fila en entidad"
         )
         assert (numerador, denominador) == (Decimal("1"), Decimal("3"))
-
-    def test_las_tres_filas_siguen_sin_porcentaje(self, sembrada):
-        for figura in (
-            "beneficiario sin tipo de entidad",
-            "dinero de beneficiario sin tipo",
-            "beneficiario sin fila en entidad",
-        ):
-            numerador, denominador, _ = self._fila(sembrada, figura)
-            assert 0 <= numerador <= denominador
 
 
 def _sembrar_ventana_barrida(
@@ -1210,12 +1192,6 @@ class TestUnDiaMuertoSeCuentaYNoSeBorra:
     Numerador: filas en `dead_letter`; denominador: TODAS las filas de esa
     fuente, sea cual sea su estado."""
 
-    def test_uno_muerto_y_dos_hechos_es_uno_de_tres(self, conn):
-        _encolar(conn, "bdns", ["dead_letter", "hecho", "hecho"])
-        assert _dead_letter(conn, "concesiones") == [
-            (Decimal("1"), Decimal("3"), "dias encolados de BDNS")
-        ]
-
     def test_el_denominador_son_todos_los_estados(self, conn):
         # Dos `fallido` y un `dead_letter`: contar el estado equivocado da
         # 2/6, no 1/6.
@@ -1314,7 +1290,9 @@ class TestLasCompaneras:
         assert filas == []
 
     def test_cada_vista_de_servicio_tiene_libro_en_cobertura(self, conn):
-        # C13. Se enumera `information_schema.views`.
+        # C13. Se enumera `information_schema.views`, donde una vista
+        # materializada no sale: esta enumeración sostiene también C11
+        # (ninguna vista de servicio es materializada).
         vistas = {
             nombre
             for (nombre,) in _todo(

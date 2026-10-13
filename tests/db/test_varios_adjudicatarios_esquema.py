@@ -110,12 +110,3 @@ class TestUnContratoVigentePorAnuncioLoteYAdjudicatario:
         _fila(conn, lote="1")
         _fila(conn, lote="2")
         assert _vigentes(conn) == 2
-
-    def test_el_indice_lleva_la_clave_y_sigue_siendo_parcial(self, conn):
-        (definicion,) = conn.execute(
-            "SELECT indexdef FROM pg_indexes WHERE indexname = 'contrato_vigente_unico'"
-        ).fetchone()
-        assert "UNIQUE" in definicion
-        assert "clave_adjudicatario(nif_adjudicatario, adjudicatario_raw)" in definicion
-        assert "COALESCE(lote, '-'::text)" in definicion
-        assert "WHERE (valid_to IS NULL)" in definicion

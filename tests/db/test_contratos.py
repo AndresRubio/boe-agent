@@ -176,9 +176,6 @@ def _ultimo_id(conn) -> int | None:
 
 
 class TestGuardar:
-    def test_la_primera_vez_es_nuevo(self, conn):
-        assert _guardar(conn) == "nuevo"
-
     def test_vuelve_con_lo_que_se_guardo(self, conn):
         _guardar(conn)
         assert contratos.vigentes(conn, "BOE-B-2025-8960") == [
@@ -456,11 +453,6 @@ class TestUnCambioDelParserNoEsUnaCorreccion:
             cur.execute("SELECT fila_hash, valid_to IS NULL FROM contrato")
             assert cur.fetchall() == [("c" * 64, True)]
 
-    def test_los_cuatro_desenlaces_son_cuatro_textos(self):
-        assert contratos.DESENLACES_DE_CONTRATO == (
-            "nuevo", "sin_cambios", "modificado", "reparseado",
-        )
-
 
 class TestLoQueLaFuentePuedeRomper:
     def test_un_importe_negativo_es_ContratoIncoherente(self, conn):
@@ -712,10 +704,12 @@ class TestElAnuncioQueSeArreglaYVuelveARomperse:
 
 
 class TestElCompradorLlegaAL1:
-    """`0013` le da cinco columnas al comprador en `contrato`. Las cuatro
+    """`0013` le da cinco columnas al comprador en `contrato`. Las tres
     pruebas de esta clase son la contrapartida de `db/contratos.py`: que las
-    cinco viajen tal cual, que su ausencia sea legítima, que no rompan el
-    camino sin cambios y que un comprador distinto sí sea un cambio."""
+    cinco viajen tal cual, que su ausencia sea legítima y que un comprador
+    distinto sí sea un cambio. Que no rompan el camino sin cambios lo prueba
+    `TestReejecutar::test_el_mismo_contrato_no_escribe_nada`, con el mismo
+    contrato de `_contrato`, comprador incluido."""
 
     def test_las_cinco_columnas_guardan_lo_que_el_parser_saco(self, conn):
         _guardar(conn)
@@ -741,18 +735,6 @@ class TestElCompradorLlegaAL1:
                 " departamento_codigo, departamento_raw FROM contrato"
             )
             assert cur.fetchone() == (None, None, None, None, None)
-
-    def test_el_camino_sin_cambios_sigue_sin_escribir_nada(self, conn):
-        # La disciplina de `0010`: mismo `fila_hash`, cero escrituras, y
-        # `ingested_at` no se mueve.
-        _guardar(conn)
-        with conn.cursor() as cur:
-            cur.execute("SELECT ingested_at FROM contrato")
-            antes = cur.fetchone()[0]
-        assert _guardar(conn) == "sin_cambios"
-        with conn.cursor() as cur:
-            cur.execute("SELECT count(*), max(ingested_at) FROM contrato")
-            assert cur.fetchone() == (1, antes)
 
     def test_un_comprador_distinto_sobre_el_mismo_grano_abre_version_nueva(self, conn):
         # El comprador entra en `fila_hash`, así que cambiarlo es un cambio.

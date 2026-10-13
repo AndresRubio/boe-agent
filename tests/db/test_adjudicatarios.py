@@ -21,7 +21,6 @@ C6 y C14 del diseño
 
 import glob
 from datetime import datetime, timezone
-from decimal import Decimal
 
 import pytest
 
@@ -65,6 +64,8 @@ class TestLaFormaDeLaFila:
                                             nif_adjudicatario="B84840685")])
         conn.commit()
         (fila,) = _buscar(conn, "zorzalera")
+        # La lista cerrada sostiene también que la búsqueda no lleva dinero:
+        # ninguna columna es un importe.
         assert list(fila) == [
             "clave", "nif", "nombre", "grafias_coincidentes", "adjudicaciones",
             "con_ficha", "documento_id", "lote",
@@ -211,17 +212,6 @@ class TestElNombre:
         (fila,) = _buscar(conn, "zorzalera")
         assert fila["nombre"] == "ZORZALERA ALFA SL"
         assert (fila["grafias_coincidentes"], fila["adjudicaciones"]) == (3, 5)
-
-
-class TestSinDinero:
-    def test_ninguna_columna_lleva_el_importe(self, conn):
-        _sembrar_contratos(conn, [
-            _contrato(0, adjudicatario_raw="ZORZALERA, S.L.",
-                      importe_adjudicacion=Decimal("4321.09")),
-        ])
-        conn.commit()
-        (fila,) = _buscar(conn, "zorzalera")
-        assert Decimal("4321.09") not in fila.values()
 
 
 class TestLaFixturaDelBoe:
