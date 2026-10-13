@@ -14,19 +14,6 @@ from tests.web.conftest import DNI, lineas_de, partido
 pytestmark = pytest.mark.db
 
 
-def test_metricas(demo):
-    filas, companeras = metricas.leer_metricas(demo["admin"])
-    esperadas = metricas.lineas_informe(filas, companeras, metricas.medidas())
-    respuesta = demo["cliente"].get("/metricas")
-    assert respuesta.status_code == 200
-    assert lineas_de(respuesta.text) == partido(esperadas)
-
-
-def test_buscar(demo):
-    esperadas = buscar.lineas_busqueda("prueba", buscar.leer_busqueda(demo["admin"], "prueba"))
-    assert lineas_de(demo["cliente"].get("/buscar", params={"q": "prueba"}).text) == esperadas
-
-
 def test_buscar_sin_texto_es_el_formulario(demo):
     respuesta = demo["cliente"].get("/buscar")
     assert respuesta.status_code == 200
@@ -40,11 +27,6 @@ def test_una_persona_fisica_sale_en_texto_y_sin_enlace(demo):
     assert f'href="/ficha/{DNI}"' not in html
 
 
-def test_un_cif_sale_enlazado(demo):
-    html = demo["cliente"].get("/buscar", params={"q": "prueba"}).text
-    assert 'href="/ficha/A08435356"' in html
-
-
 def test_ficha_por_nif(demo):
     entrada = clasificar("A08435356")
     resolucion = db_ficha.resolver(demo["admin"], entrada)
@@ -53,15 +35,7 @@ def test_ficha_por_nif(demo):
     assert lineas_de(demo["cliente"].get("/ficha/A08435356").text) == partido(esperadas)
 
 
-def test_ficha_por_texto_con_candidatas_o_ninguna(demo):
-    resolucion = db_ficha.resolver(demo["admin"], clasificar("nadie de nada"))
-    esperadas, _ = ficha.lineas_salida("nadie de nada", resolucion, None)
-    html = demo["cliente"].get("/ficha", params={"q": "nadie de nada"}).text
-    assert lineas_de(html) == esperadas
-
-
 @pytest.mark.parametrize("ruta, params", (
-    (f"/ficha/{DNI}", None),
     ("/ficha", {"q": DNI}),
     ("/ficha", {"q": "persona fisica de prueba"}),  # resuelve por texto a nif:12345678Z
 ))

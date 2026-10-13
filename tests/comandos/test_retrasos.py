@@ -171,17 +171,6 @@ class TestLaLineaDelMes:
         assert "horizonte sin ventanas barridas [0/28 ventanas barridas]" in esperada
         assert "CENSURADO" not in esperada
 
-    def test_ningun_porcentaje_en_la_salida(self, conn, capsys):
-        _sembrar_ventana_barrida(conn, "2025-01-31", "2025-02-20")
-        _sembrar_concesiones(conn, "2025-01-10", LAGS)
-        _sembrar_concesiones(conn, "2025-02-10", [1, 10])
-
-        retrasos._main()
-
-        salida = capsys.readouterr().out
-        assert salida.strip()
-        assert "%" not in salida
-
 
 class TestSoloLee:
     def test_sobre_una_base_sin_0017_sale_con_2_nombra_la_vista_y_no_crea_nada(

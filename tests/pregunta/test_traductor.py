@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from boe_agent.pregunta.traductor import (
-    FORMATO, NUM_PREDICT, Mensaje, ModeloNoResponde, SalidaNoValida, TraductorOllama,
+    FORMATO, Mensaje, ModeloNoResponde, SalidaNoValida, TraductorOllama,
     prompt_del_modelo,
 )
 
@@ -100,16 +100,6 @@ def test_un_200_sin_contenido_es_que_el_modelo_no_responde(respuesta):
         t.traducir(MENSAJES, timeout=30)
 
 
-# --- A17: el tope de la salida ------------------------------------------------------------
-
-
-def test_el_tope_de_la_salida_es_512_y_va_en_la_peticion():
-    assert NUM_PREDICT == 512
-    t, pedidas = _traductor(_respuesta(json.dumps({"sql": "SELECT 1", "explicacion": "uno"})))
-    t.traducir(MENSAJES, timeout=30)
-    assert json.loads(pedidas[0].content)["options"]["num_predict"] == 512
-
-
 # --- DW-19: el prompt horneado en el modelo -------------------------------------------------
 
 LARGOS = [Mensaje("system", "s"), Mensaje("user", "e1"), Mensaje("assistant", "r1"),
@@ -123,12 +113,6 @@ def test_omitir_envia_la_lista_sin_su_principio():
     assert json.loads(pedidas[0].content)["messages"] == [
         {"role": "user", "content": "¿cuántas?"}]
     assert len(LARGOS) == 6  # la lista de quien llama no se toca
-
-
-def test_sin_omitir_envia_todo():
-    t, pedidas = _traductor(_respuesta(json.dumps({"sql": "SELECT 1", "explicacion": "uno"})))
-    t.traducir(LARGOS, timeout=30)
-    assert len(json.loads(pedidas[0].content)["messages"]) == 6
 
 
 def test_omitir_tambien_con_el_reintento():

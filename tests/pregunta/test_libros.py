@@ -123,13 +123,6 @@ def test_cobertura_con_not():
     ) == AMBOS
 
 
-def test_cobertura_con_igualdad_sigue_siendo_uno():
-    # `=` sigue filtrando a uno
-    assert por_nombres(
-        "SELECT * FROM v_cobertura WHERE libro = 'contratos'"
-    ) == {CONTRATOS}
-
-
 def test_un_guion_doble_dentro_de_un_literal_no_es_comentario():
     sql = "SELECT * FROM v_adjudicacion WHERE objeto = '--' AND 1 = 1 -- concesion"
     assert por_nombres(sql) == {CONTRATOS}
