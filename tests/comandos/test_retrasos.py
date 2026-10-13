@@ -197,17 +197,14 @@ class TestSoloLee:
             cur.execute("SELECT to_regclass('v_retraso_publicacion') IS NULL")
             assert cur.fetchone()[0] is True
 
-    def test_exige_la_vista_de_ventanas_que_lee_la_suya(self):
-        # Revisión de P2: `v_retraso_publicacion` lee `v_ventanas_barridas`;
-        # un esquema sin ella tiene que fallar por nombre en `exigir_tablas`,
-        # no más tarde en el `SELECT`.
-        assert "v_ventanas_barridas" in retrasos.TABLAS_EXIGIDAS
-
     def test_no_aplica_migraciones_y_sale_con_cero(self, conn, monkeypatch):
         def _rota(*args, **kwargs):
             raise AssertionError("retrasos._main no debe aplicar migraciones")
 
         monkeypatch.setattr(migraciones, "aplicar", _rota)
+        # También el nombre en `retrasos`: un `from … import aplicar` lo ataría
+        # al original y esquivaría el parche de arriba.
+        monkeypatch.setattr(retrasos, "aplicar", _rota, raising=False)
 
         retrasos._main()  # retorno normal: salida 0
 

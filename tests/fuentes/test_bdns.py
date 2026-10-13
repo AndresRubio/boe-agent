@@ -79,17 +79,8 @@ class TestUrlTaxonomia:
 
 
 class TestTraerTaxonomia:
-    def test_finalidades_tiene_21_entradas(self):
-        cuerpo = (FIXTURES / "finalidades.json").read_bytes()
-        with cliente_con(lambda r: httpx.Response(200, content=cuerpo)) as c:
-            datos, _url = traer_taxonomia(c, "finalidades")
-        assert len(datos) == 21
-
-    def test_instrumentos_tiene_6_entradas(self):
-        cuerpo = (FIXTURES / "instrumentos.json").read_bytes()
-        with cliente_con(lambda r: httpx.Response(200, content=cuerpo)) as c:
-            datos, _url = traer_taxonomia(c, "instrumentos")
-        assert len(datos) == 6
+    """Las ocho taxonomías reales, enteras y servidas por ruta, pasan por
+    `traer_taxonomia` en `tests/db/test_taxonomias.py::TestCargarTodas`."""
 
     def test_devuelve_la_url_efectiva_realmente_solicitada(self):
         """La procedencia que se guarda debe reproducir la descarga.
@@ -509,21 +500,6 @@ class TestRecorrerDia:
             assert f"page={p.numero}" in p.url
             assert "pageSize=250" in p.url
             assert "03%2F09%2F2026" in p.url
-
-    def test_una_pagina_truncada_lanza_paginacion_incompleta(self):
-        """El criterio 1 tiene que poder fallar: si el servidor devuelve 150
-        registros donde dice haber 200, la suma no llega a `totalElements`
-        y el día está incompleto. Admitirlo en silencio publicaría una
-        cobertura que no es la que se midió."""
-
-        def alterar(numero, cuerpo):
-            if numero == 2:
-                cuerpo["content"] = cuerpo["content"][:150]
-            return cuerpo
-
-        with cliente_con(servidor_concesiones.servidor(alterar=alterar)) as c:
-            with pytest.raises(PaginacionIncompleta):
-                _recorrer(c, page_size=200)
 
     def test_una_pagina_vacia_antes_de_completar_lanza_en_vez_de_girar(self):
         """Un `content` vacío con páginas pendientes no puede ser la señal

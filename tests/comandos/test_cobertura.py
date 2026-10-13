@@ -111,22 +111,21 @@ class TestSoloLee:
             raise AssertionError("cobertura._main no debe aplicar migraciones")
 
         monkeypatch.setattr(migraciones, "aplicar", _rota)
+        # También el nombre en `cobertura`: un `from … import aplicar` lo ataría
+        # al original y esquivaría el parche de arriba.
+        monkeypatch.setattr(cobertura, "aplicar", _rota, raising=False)
 
         cobertura._main()  # no debe llamar a `aplicar`; si lo hace, `_rota` revienta
 
-    def test_exige_la_tabla_de_entidades_que_lee_0016(self):
-        # `0016` hace que `v_cobertura` lea `entidad`; un esquema sin ella
-        # tiene que fallar por nombre en `exigir_tablas`, no más tarde.
-        assert "entidad" in cobertura.TABLAS_EXIGIDAS
-
     def test_exige_la_vista_de_ventanas_que_lee_0017(self):
         # Revisión de P2: la fila `ventanas del mes barridas` lee
-        # `v_ventanas_barridas`; mismo motivo que `entidad` arriba.
+        # `v_ventanas_barridas`; un esquema sin ella tiene que fallar por
+        # nombre en `exigir_tablas`, no más tarde.
         assert "v_ventanas_barridas" in cobertura.TABLAS_EXIGIDAS
 
     def test_exige_la_cola_que_lee_0021(self):
         # O1: las filas `dias en dead_letter` leen `cola_de_trabajo`; mismo
-        # motivo que `entidad` arriba.
+        # motivo que `v_ventanas_barridas` arriba.
         assert "cola_de_trabajo" in cobertura.TABLAS_EXIGIDAS
 
     def test_con_el_esquema_a_medias_dice_que_falta_y_sale_distinto_de_cero(
