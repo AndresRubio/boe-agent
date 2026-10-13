@@ -1,0 +1,53 @@
+"""Tests de `boe_agent.dominio.canonico`: la serialización canónica de una
+página, sobre la que se calcula el hash de contenido de L0 y de L1.
+
+Criterio 6 de la unidad 2. Vivía en `tests/db/test_paginas_redactadas.py`, que
+importaba la función a través de la reexportación de `paginas_redactadas`;
+desde la poda del 2026-10-13 está junto al módulo que la define. Que lo
+guardado son exactamente los bytes hasheados -- espacios de la fuente
+incluidos -- lo comprueba contra Postgres
+`tests/db/test_paginas_redactadas.py::TestGuardarPagina::test_el_texto_guardado_son_exactamente_los_bytes_hasheados`.
+"""
+
+from tests.apoyo import servidor_concesiones
+
+from boe_agent.dominio.canonico import serializar_canonico
+
+UNA_ORGANIZACION = {"id": 1, "beneficiario": "A28000000 ORG UNO", "importe": 10.5}
+OTRA_ORGANIZACION = {"id": 2, "beneficiario": "B28000001 ORG DOS", "importe": 20.0}
+
+
+class TestSerializarCanonico:
+    """Criterio 6: el serializador es determinista. Es de carga ahora que
+    el hash es sobre *nuestra* serialización y no sobre los bytes de la
+    respuesta: si el mismo contenido produjera bytes distintos, cada
+    re-ejecución parecería una corrección y L0 crecería sin límite
+    fabricando eventos de cambio que nunca ocurrieron."""
+
+    def test_el_dia_entero_serializa_igual_con_las_claves_barajadas(self):
+        """Recorre los 600 registros reales con sus 19 claves invertidas
+        una a una: un caso de dos o tres claves podría pasar por
+        casualidad."""
+        registros = servidor_concesiones.registros_del_dia()
+        barajados = [dict(reversed(list(r.items()))) for r in registros]
+        assert [list(r) for r in barajados] != [list(r) for r in registros]
+
+        assert serializar_canonico(barajados) == serializar_canonico(registros)
+
+    def test_el_orden_de_los_registros_si_importa(self):
+        """La posición dentro de la página forma parte de lo que se
+        almacena: el serializador no debe ordenar los registros. Si los
+        ordenara, dos páginas distintas de la misma fuente podrían hashear
+        igual y una corrección que solo cambiase el orden se perdería."""
+        assert serializar_canonico(
+            [UNA_ORGANIZACION, OTRA_ORGANIZACION]
+        ) != serializar_canonico([OTRA_ORGANIZACION, UNA_ORGANIZACION])
+
+    def test_no_escapa_los_caracteres_no_ascii(self):
+        """`ensure_ascii=False`: lo que se guarda y lo que se hashea son
+        los mismos bytes UTF-8. Con el escapado por defecto, "ESPAÑA"
+        ocuparía `ESPA\\u00d1A` y el texto almacenado dejaría de parecerse
+        al que devolvió la fuente."""
+        canonico = serializar_canonico([{"descripcion": "ES - ESPAÑA "}])
+        assert "ESPAÑA" in canonico
+        assert "\\u" not in canonico
