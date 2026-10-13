@@ -98,8 +98,8 @@ suite, and the `Dockerfile` copies only `src`.
 | `iam.RolePolicyAttachment` | `arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore` |
 | `iam.RolePolicy` | `s3:GetObject` on `<bucket>/*` and `s3:ListBucket` on `<bucket>`, nothing else |
 | `ec2.SecurityGroup` | **no `ingress`**; one egress rule, all protocols to `0.0.0.0/0` |
-| `ec2.Instance` | `user_data` carries the bundled commit (`salida/REVISION`), so new code means a new script and, with `user_data_replace_on_change`, a new instance; AMI from `ssm.get_parameter_output("/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id")`; `instance_type` from config; `associate_public_ip_address=True` (outbound only: SSM, S3, image and model pulls); `metadata_options.http_tokens="required"`; root `gp3`, 30 GiB, `encrypted=True`, `delete_on_termination=True`; `user_data` the rendered script; `user_data_replace_on_change=True` |
-| `budgets.Budget` | `COST`, `MONTHLY`, limit from config in USD, `ACTUAL` notifications at 50, 80 and 100 % to the configured address |
+| `ec2.Instance` | `user_data` carries the bundled commit (`salida/REVISION`), so new code means a new script and, with `user_data_replace_on_change`, a new instance; AMI from `ssm.get_parameter_output("/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id").insecure_value` (a public AMI id is no secret) with `ignore_changes=["ami"]` (a new Ubuntu image does not replace the instance; a replacement keeps the first image); `instance_type` from config; `associate_public_ip_address=True` (outbound only: SSM, S3, image and model pulls); `metadata_options`: `http_tokens="required"`, `http_put_response_hop_limit=1` (no container reaches the role's credentials); root `gp3`, 30 GiB, `encrypted=True`, `delete_on_termination=True`; `user_data` the rendered script; `user_data_replace_on_change=True`; `depends_on` the two objects and the role's two permissions |
+| `budgets.Budget` | `COST`, `MONTHLY`, limit from config in USD, `cost_types.include_credit=False` (on the free plan credits pay the bill, so net cost would stay 0 and never alert; owner, 2026-10-13), `ACTUAL` notifications at 50, 80 and 100 % to the configured address |
 
 **Config** (`Pulumi.demo.yaml`, stack `demo`): `aws:region` (default `eu-west-1`; the runbook
 checks `eu-south-2` first), `boe-demo-aws:tipoInstancia` (`m7i-flex.large`),
@@ -114,9 +114,15 @@ Elastic IP is created.
 
 ## 4. The first boot (`arranque.sh.plantilla`, rendered into `user_data`)
 
-cloud-init runs `user_data` once per instance. The script logs to `/var/log/boe-demo.log`,
+cloud-init runs `user_data` once per instance (it keeps it as
+`/var/lib/cloud/instance/user-data.txt`). The script logs to `/var/log/boe-demo.log`,
 uses `set -euo pipefail`, and is written so that running it again finishes the job (each
-step checks whether it is already done).
+step checks whether it is already done). It adds `/snap/bin` to `PATH`; `reintentar` runs
+`apt-get update`/`install`, `snap install`, both `aws s3 cp` and `ollama pull` up to 5 times,
+30 s apart; `apt-get install` waits up to 600 s for the dpkg lock (`DPkg::Lock::Timeout`;
+`update` does not honour it in apt 2.7, the retries cover it), and `snap wait system
+seed.loaded` comes before the snap. A pipe never ends in `grep -q` (an early exit SIGPIPEs the
+writer and, under `pipefail`, makes the `if` false): the two checks use awk with `END`.
 
 1. `apt-get install -y docker.io docker-compose-v2 git`; `snap install aws-cli --classic`;
    `systemctl enable --now docker`.
@@ -133,7 +139,8 @@ step checks whether it is already done).
 6. `$C run --rm --no-deps web uv run --no-sync python -m
    boe_agent.comandos.modelfile <modeloBase> > /opt/boe-demo/Modelfile 2> modelfile.err` (the
    service already carries `BOE_DEMO_DSN_CHAT` with the generated password); the name is the third word of the `ollama create` line. **If it differs from `<modelo>`, stop
-   with a message**: the prompt changed and the configured model is stale.
+   with a message** and `modelfile.err` in the log (also when `modelfile` itself fails): the
+   prompt changed and the configured model is stale.
 7. Copy the Modelfile into the `ollama` container and `ollama create <modelo> -f …`.
 8. `$C up -d web`; wait for `modelo … listo` in its log (up to 15 min); write
    `/opt/boe-demo/LISTO`.
@@ -143,7 +150,9 @@ step checks whether it is already done).
 - `ollama`: `image: ollama/ollama:0.35.1` (the version measured on the Mac), volume
   `ollama_modelos:/root/.ollama`, no published port, `mem_limit: 4g`, healthcheck `ollama
   list`, `restart: unless-stopped`.
-- `db`: `restart: unless-stopped` (its `mem_limit: 2g` stays).
+- `db`: `restart: unless-stopped` (its `mem_limit: 2g` stays); `healthcheck.start_period:
+  15m`, merged over the base file's healthcheck (its `test` stays), so restoring the copy is
+  not cut at the base's 60 × 5 s while `up --wait --wait-timeout 900` waits.
 - `web`: `BOE_DEMO_MODELO_URL: http://ollama:11434`, `depends_on` `ollama` healthy,
   `mem_limit: 1g`, `restart: unless-stopped`; the model name comes from `claves.env`.
 

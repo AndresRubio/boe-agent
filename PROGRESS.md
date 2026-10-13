@@ -2179,6 +2179,18 @@ in Python with local state, **S3 state next**.
 - **Open:** after the measurement, whether qwen 3b on this instance is worth showing (else A or B); then the
   Pulumi state to S3 (DA-4).
 
+**Fix batch after the final review (2026-10-13, owner-approved).** The first boot now puts
+`/snap/bin` on `PATH`, retries the network steps (`reintentar`, 5 × 30 s), waits for the dpkg lock
+and the snap seed, and no longer ends a pipe in `grep -q`. Under `pipefail` that SIGPIPE made the
+LISTO check fail forever (reproduced with a stub). A `modelfile` failure now lands in the log.
+Compose gives `db` a 15 min `start_period`. In `infra.py`: the budget counts what credits pay, the
+AMI is read as `insecure_value` with `ignore_changes=["ami"]`, the IMDS hop limit is 1, and the
+instance waits for the role's two permissions. `__main__.py` stops on a `REVISION` that is not
+`HEAD`. `demo.sh estado` copes with an unregistered SSM agent. The LEEME covers the region, the
+passphrase file, the cold-after-measuring trap, the acceptance check, a stalled first boot and a
+dump-only change. Suite: **34** in `despliegue/aws` (26 + 8), eleven mutations, each red and
+restored green. Still nothing run against AWS.
+
 ---
 
 ## 47. Test pruning — the 2026-10-13 review's high-confidence deletions and fixes. Done 2026-10-13, branch `poda-tests`
