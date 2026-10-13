@@ -1,8 +1,11 @@
 """Comportamiento de `migraciones/0018_busqueda.sql` (unidad P3): el
 normalizador, las cuatro funciones `buscar_*` y los índices que las sirven.
-Criterios P3-C1, C2, C4 y C5 del diseño
-(`docs/superpowers/specs/2026-09-23-unidad-p3-busqueda-design.md` §4); C3 y
-la mitad textual de C4 viven en `tests/db/test_busqueda_texto.py`.
+Criterios P3-C1, C2 y C5 del diseño
+(`docs/superpowers/specs/2026-09-23-unidad-p3-busqueda-design.md` §4). C3, el
+normalizador a los dos lados, se lee en la última definición de cada índice y
+función (`tests/db/test_definiciones_vigentes.py`); C4, lo crudo no se toca, lo
+fija desde 2026-10-13 la huella de `0018` (`tests/db/test_migraciones_congeladas.py`):
+lo único que podía cambiar una grafía al aplicar `0018` era editarla.
 
 ## De dónde sale cada población
 
@@ -23,7 +26,6 @@ la mitad textual de C4 viven en `tests/db/test_busqueda_texto.py`.
 
 import json
 import re
-import shutil
 
 import pytest
 
@@ -269,46 +271,6 @@ class TestLaConsultaVaciaNoDevuelveNada:
             )
             == ""
         )
-
-
-# --- P3-C4: lo crudo no se toca ----------------------------------------------
-
-
-class TestLoCrudoNoSeToca:
-    def test_aplicar_0018_no_cambia_ninguna_grafia(self, conexion_bd, tmp_path):
-        """Base migrada hasta `0017` (copia de `migraciones/` sin
-        `DEPENDEN_DE_0018`), sembrada y proyectada; se toma el conjunto de
-        `nombre_raw` y la cuenta de grafías con mojibake; se aplica el
-        directorio real (sólo faltan `0018` y `0024`) y las dos cosas
-        tienen que ser idénticas."""
-        hasta_0017 = tmp_path / "migraciones"
-        hasta_0017.mkdir()
-        for fichero in DIRECTORIO_POR_DEFECTO.glob("*.sql"):
-            if not fichero.name.startswith(DEPENDEN_DE_0018):
-                shutil.copyfile(fichero, hasta_0017 / fichero.name)
-        aplicar(conexion_bd, hasta_0017)
-        _sembrar(conexion_bd, _concesiones(F_CRUZ_ROJA))
-        entidades.proyectar_entidades(conexion_bd)
-        conexion_bd.commit()
-
-        def _foto():
-            grafias = {
-                f["nombre_raw"]
-                for f in _filas(conexion_bd, "SELECT nombre_raw FROM entidad_nombre")
-            }
-            corrompidas = _uno(
-                conexion_bd,
-                "SELECT count(*) FROM entidad_nombre WHERE nombre_raw ~ '[¿ÃÐ]'",
-            )
-            conexion_bd.rollback()
-            return grafias, corrompidas
-
-        antes = _foto()
-        assert antes[1] > 0, "la población no lleva mojibake: el test no probaría nada"
-        assert aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO) == [
-            "0018_busqueda", "0024_buscar_adjudicatarios"
-        ]
-        assert _foto() == antes
 
 
 # --- P3-C5: la búsqueda usa el índice -----------------------------------------

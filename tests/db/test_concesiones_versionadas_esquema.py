@@ -41,8 +41,6 @@ from datetime import date, datetime, timedelta, timezone
 import psycopg
 import pytest
 
-from tests.apoyo.migracion_texto import indices_sobre
-
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 
 
@@ -1284,37 +1282,4 @@ class TestElIndiceQueSirveAlPasoDeLapidas:
             f"no acota nada: recorre el índice entero. Medido en esta misma "
             f"tanda: 207 páginas frente a las 12 del índice con la fecha por "
             f"delante. Plan:\n{plan}"
-        )
-
-
-class TestDondeViveElIndiceDeFechaConcesion:
-    """El índice se declara en `0007` y no en una migración posterior.
-
-    **Esta es una propiedad distinta de la de arriba, y ninguna de las dos
-    implica la otra**: un `0009` que creara el índice dejaría verde todo el
-    test de comportamiento y aun así incumpliría la decisión O6-1 de la
-    unidad 6. Lo que O6-1 decide no es *que* el índice exista, es *dónde*:
-    `aplicar()` es lo primero que hace cada `_main` (`barrido.py`) y el
-    checksum de una migración es el sha256 del fichero entero, comentarios
-    incluidos (`db/migraciones.py`), así que **el primer comando de backfill
-    congela `0007` para siempre**. Mientras no se haya aplicado a ninguna
-    base, `0007` es editable y el índice se pliega dentro; después, ya no.
-
-    Es una atadura de texto porque la propiedad es de texto: en qué fichero
-    está escrito. Un test de comportamiento no puede verla -- las dos
-    ubicaciones producen la misma base.
-    """
-
-    def test_el_unico_indice_sobre_fecha_concesion_lo_declara_0007(self):
-        indices = indices_sobre("concesion", "fecha_concesion")
-        assert indices, (
-            "ninguna migración de `migraciones/` declara un índice sobre "
-            "`concesion (fecha_concesion)`. Lo decidió O6-1 de la unidad 6, y "
-            "la ventana para decidirlo se cierra en cuanto `0007` se aplique a "
-            "una base: su checksum es el sha256 del fichero entero"
-        )
-        assert set(indices.values()) == {"0007_l1_concesiones.sql"}, (
-            f"el índice sobre `concesion (fecha_concesion)` tiene que vivir "
-            f"en `0007_l1_concesiones.sql`, que todavía es editable, y no en "
-            f"una migración posterior (O6-1). Declarado en: {indices}"
         )

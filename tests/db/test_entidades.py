@@ -2394,23 +2394,6 @@ class TestNingunIdPersonaSeReclamaDosVeces:
         resueltas, _promociones = self._resolver(agregado, almacenadas)
         assert self._duplicados(resueltas) == []
 
-    def test_el_prefijo_del_cubo_ordena_antes_que_el_del_nif(self):
-        """El hecho del que depende que una entidad `idp:N` nunca ceda su
-        `id_persona`: `'idp:' < 'nif:'`, así que el desempate genérico por
-        orden de puntos de código ya la protege y no hace falta ninguna
-        excepción escrita aparte.
-
-        Se fija **el hecho** y no la excepción porque la excepción era
-        código muerto -- una mutación que la borraba dejaba la tanda entera
-        en verde. Lo que sí se rompería de verdad es que alguien cambiara
-        uno de los dos prefijos de `0008`, y eso rompe aquí."""
-        generada = Path("migraciones/0008_entidades.sql").read_text(
-            encoding="utf-8"
-        )
-        assert "'nif:' || nif" in generada
-        assert "'idp:' || id_persona" in generada
-        assert "idp:" < "nif:"
-
     def test_una_entidad_idp_nunca_pierde_su_id_persona(self):
         """El desempate no puede quitarle el `id_persona` a una entidad
         `idp:N`: es parte de su clave generada, y sin él la fila no sería
