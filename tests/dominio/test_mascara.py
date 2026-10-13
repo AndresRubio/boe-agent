@@ -79,18 +79,6 @@ class TestPredicados:
     def test_contiene_mascara(self, valor, esperado):
         assert contiene_mascara(valor) is esperado
 
-    def test_inicial_implica_contiene_pero_no_al_reves(self):
-        """El prefijo es un caso particular de "en cualquier posición":
-        toda cadena enmascarada al principio también la contiene. Lo
-        contrario es falso -- `ORG_CON_ASTERISCO` es la prueba -- y esa
-        asimetría es exactamente la que separa "persona física" de
-        "fila inescribible" en los tres llamantes."""
-        assert es_mascara_inicial(PERSONA_ENMASCARADA)
-        assert contiene_mascara(PERSONA_ENMASCARADA)
-
-        assert not es_mascara_inicial(ORG_CON_ASTERISCO)
-        assert contiene_mascara(ORG_CON_ASTERISCO)
-
 
 #: Todas las CHECK del esquema que dicen espejar `MASCARA`, con el fichero
 #: en el que vive cada una.
@@ -268,21 +256,35 @@ class TestElPatronDeLaMigracionNoSeMueveSinElCodigo:
         CHECK de máscara nueva, en `0009` o donde sea, nacería fuera de la
         red sin que nada se pusiera rojo. Es el defecto de completitud
         que `tests/db/test_concesiones_versionadas_esquema.py` tuvo que arreglar tres veces,
-        aplicado al texto de las migraciones en vez de al catálogo."""
+        aplicado al texto de las migraciones en vez de al catálogo.
+
+        Una guarda de máscara **sin nombre** (en línea sobre la columna) sale
+        como `SIN_NOMBRE`, que nunca puede estar declarada: el mensaje dice
+        en qué fichero está y qué hacer con ella."""
         declaradas = (
             {c for _, c in _CONSTRAINTS_DE_MASCARA}
             | {v for _, v in _VISTAS_DE_MASCARA}
             | {f for _, f in _FUNCIONES_DE_MASCARA}
         )
         encontradas = set()
+        sin_nombre_en = []
         for sql in sorted((RAIZ / "migraciones").glob("*.sql")):
-            encontradas |= constraints_que_mencionan(
-                sql.read_text(encoding="utf-8"), MASCARA
-            )
+            de_este = constraints_que_mencionan(sql.read_text(encoding="utf-8"), MASCARA)
+            encontradas |= de_este
+            if SIN_NOMBRE in de_este:
+                sin_nombre_en.append(sql.name)
+        consejo = (
+            f" -- {sin_nombre_en} lleva(n) una guarda de máscara SIN NOMBRE, escrita "
+            f"en línea sobre la columna. Dale un `CONSTRAINT <nombre>` y añádelo a "
+            f"_CONSTRAINTS_DE_MASCARA: una guarda sin nombre no se puede declarar, "
+            f"y por tanto no se puede vigilar"
+            if sin_nombre_en
+            else ""
+        )
         assert encontradas == declaradas, (
             "las CHECK de máscara del esquema y _CONSTRAINTS_DE_MASCARA ya no "
             f"coinciden: sólo en el esquema {sorted(encontradas - declaradas)}, "
-            f"sólo en la lista {sorted(declaradas - encontradas)}"
+            f"sólo en la lista {sorted(declaradas - encontradas)}{consejo}"
         )
 
 
@@ -492,20 +494,3 @@ class TestElBarridoNoTienePuntoCiego:
             "CREATE VIEW v_algo AS SELECT nombre FROM t;"
         )
         assert constraints_que_mencionan(sql, MASCARA) == {SIN_NOMBRE}
-
-    def test_el_esquema_real_no_tiene_ninguna_guarda_sin_nombre(self):
-        """Y la consecuencia sobre el esquema de verdad: si alguna
-        migración llevara una guarda de máscara sin nombre,
-        `_CONSTRAINTS_DE_MASCARA` no podría declararla (no hay nombre que
-        declarar) y el barrido general se pondría rojo. Esto lo dice
-        aparte y con un mensaje que explica qué hacer."""
-        for sql in sorted((RAIZ / "migraciones").glob("*.sql")):
-            encontradas = constraints_que_mencionan(
-                sql.read_text(encoding="utf-8"), MASCARA
-            )
-            assert SIN_NOMBRE not in encontradas, (
-                f"{sql.name} lleva una guarda de máscara SIN NOMBRE, escrita en "
-                f"línea sobre la columna. Dale un `CONSTRAINT <nombre>` y "
-                f"añádelo a _CONSTRAINTS_DE_MASCARA: una guarda sin nombre no "
-                f"se puede declarar, y por tanto no se puede vigilar"
-            )

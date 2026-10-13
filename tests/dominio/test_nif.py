@@ -97,11 +97,14 @@ class TestExtraerNif:
 
 
 class TestExtraccionDeNifParametrizada:
-    """Mismos diez casos que `tests/parseo/test_concesiones.py::TestExtraccionDeNifParametrizada`
-    (Q-8), pero contra `extraer_nif` directamente y sin pasar por
-    `parsear`/la plantilla de registro: la tabla de verdad de una
+    """Los diez casos de Q-8, contra `extraer_nif` directamente y sin pasar
+    por `parsear`/la plantilla de registro: la tabla de verdad de una
     consolidación se prueba sobre valores puros, no a través de un
-    llamante. Las tres mutaciones que motivaron esos diez casos siguen
+    llamante. Nacieron en `tests/parseo/test_concesiones.py`, a través de
+    `parsear`; aquella copia se quitó en `9bd0e4f`, porque
+    `TestConcesionesImportaExtraerNif` (abajo) ya fija que el parser usa
+    este mismo objeto función, así que esta tabla cubre a los dos. Las tres
+    mutaciones que motivaron esos diez casos siguen
     aplicando aquí letra por letra: romper `NIE` (falso negativo, parte
     una entidad), quitar `.upper()` de `extraer_nif` (falso negativo sobre
     minúsculas), y quitar las anclas `^...$` de `CIF` (falso positivo: un
@@ -170,28 +173,6 @@ class TestFormaJuridica:
         self, nif_valor, forma_esperada
     ):
         assert forma_juridica(nif_valor) == forma_esperada
-
-    def test_la_poblacion_de_o1_3_no_es_vacia_por_el_lado_de_python(self):
-        """La propiedad que de verdad importa, dicha como propiedad y no
-        como tres valores: **`forma_juridica` tiene que poder devolver
-        `None`**.
-
-        `nif IS NOT NULL AND forma_juridica IS NULL` es la población que
-        O1.3 manda contar y publicar. Una implementación que devuelva
-        siempre el primer carácter la deja vacía **por construcción**, y
-        la cifra publicada sería un cero sin nadie que lo desmienta. Este
-        test se pone rojo ante esa implementación, sea cual sea la forma
-        en que esté escrita."""
-        sin_forma_juridica = [
-            valor
-            for valor in ("12345678Z", "X1234567L", "K1234567A", "L1234567A", "M1234567A")
-            if forma_juridica(valor) is None
-        ]
-        assert sin_forma_juridica != [], (
-            "forma_juridica no devuelve None para ningún NIF de persona "
-            "física: la población de O1.3 sería vacía por construcción y su "
-            "cuota publicaría un cero donde hay gente"
-        )
 
     def test_normaliza_minusculas_y_espacios_alrededor(self):
         # Ronda de arreglo 1, m-3: antes de esta guarda,

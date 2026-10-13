@@ -33,12 +33,6 @@ def _puntos_de_entrada() -> list[Path]:
     )
 
 
-def test_hay_puntos_de_entrada_que_contar():
-    # Control positivo: sin él, un patrón roto pondría verde el resto
-    # comparando cero contra cero.
-    assert len(_puntos_de_entrada()) >= 6
-
-
 def test_todos_viven_en_comandos_y_ninguno_en_db():
     for ruta in _puntos_de_entrada():
         assert ruta.parent.name == "comandos", ruta

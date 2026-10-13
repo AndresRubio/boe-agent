@@ -48,10 +48,12 @@ comportamiento llevara dos unidades arreglado al lado.
 Consolida las cuatro en una: la regla **fuerte** (primer o último segmento,
 con `socket`), porque es la única que cierra la instancia #21. Cada uno de
 los cuatro ficheros de arriba importa `nombres_de_red_importados` de aquí en
-vez de escribir su propia copia -- así que sólo hay un sitio donde la regla
-puede volver a desviarse, y `tests/apoyo/test_escaner_red.py` comprueba que las
-cuatro importaciones son de verdad la misma función (identidad de objeto),
-no una copia que hoy calcula lo mismo.
+vez de escribir su propia copia, y también los que llegaron después -- así
+que sólo hay un sitio donde la regla puede volver a desviarse.
+`tests/apoyo/test_escaner_red.py` comprueba que nadie más la define, y que
+cada módulo de `tests/` que la importa (descubiertos leyendo sus imports, no
+listados) tiene de verdad la misma función (identidad de objeto), no una
+copia que hoy calcula lo mismo.
 
 Es la misma excepción que `tests/apoyo/migracion_texto.py` ya es a la regla de "un
 fichero de test no es una librería compartida": esa regla protege el
