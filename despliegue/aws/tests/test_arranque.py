@@ -45,3 +45,42 @@ def test_la_web_arranca_despues_del_modelo_horneado():
 def test_para_si_el_prompt_cambio():
     script = infra.renderizar_arranque(**VALORES)
     assert 'if [ "$NOMBRE" != "$MODELO" ]; then' in script
+
+
+def test_aws_esta_en_el_path_antes_de_usarlo():
+    # cloud-init puede no traer /snap/bin en el PATH, y `aws` viene de un snap.
+    script = infra.renderizar_arranque(**VALORES)
+    assert script.index('export PATH="$PATH:/snap/bin"') < script.index("command -v aws")
+
+
+def test_reintenta_lo_que_sale_a_la_red():
+    script = infra.renderizar_arranque(**VALORES)
+    lineas = [linea.strip() for linea in script.splitlines()]
+    for orden in ("aws s3 cp", "ollama pull", "apt-get update", "apt-get -o", "snap install"):
+        usos = [linea for linea in lineas if orden in linea and not linea.startswith("#")]
+        assert usos and all(linea.startswith("reintentar ") for linea in usos), orden
+    assert sum("aws s3 cp" in linea for linea in lineas) == 2
+
+
+def test_ninguna_tuberia_acaba_en_grep():
+    # `cmd | grep -q` sale al primer acierto: SIGPIPE en cmd y, con pipefail, un `if` falso.
+    script = infra.renderizar_arranque(**VALORES)
+    assert not re.search(r"\|\s*grep\b", script)
+
+
+@pytest.mark.parametrize(("aciertos_en", "rc", "fallos"), [(3, 0, 2), (None, 1, 5)])
+def test_reintentar_repite_y_se_rinde_bajo_set_e(tmp_path, aciertos_en, rc, fallos):
+    script = infra.renderizar_arranque(**VALORES)
+    funcion = re.search(r"^reintentar\(\) \{\n.*?^\}\n", script, re.S | re.M).group(0)
+    contador = tmp_path / "intentos"
+    orden = tmp_path / "orden.sh"
+    # Una orden de fuera (no una función de bash): acierta al intento `aciertos_en`.
+    orden.write_text(f'n=$(( $(cat {contador} 2>/dev/null || echo 0) + 1 )); echo $n >{contador}\n'
+                     f'[ "$n" -ge {aciertos_en or 99} ]\n')
+    prueba = tmp_path / "prueba.sh"
+    prueba.write_text("set -euo pipefail\nsleep() { :; }\n" + funcion
+                      + f"reintentar bash {orden}\necho SIGUE\n")
+    r = subprocess.run(["bash", str(prueba)], capture_output=True, text=True)
+    assert r.returncode == rc
+    assert r.stdout.count("falló (") == fallos
+    assert ("SIGUE" in r.stdout) == (rc == 0)

@@ -16,17 +16,19 @@ esac
 cd "$(dirname "$0")"
 ID=$(pulumi stack output idInstancia)
 REGION=$(pulumi stack output region)
-COMPOSE="docker compose --env-file /opt/boe-demo/claves.env -f despliegue/docker-compose.demo.yml -f despliegue/compose.aws.yml"
+COMPOSE="docker compose --env-file /opt/boe-demo/claves.env"
+COMPOSE+=" -f despliegue/docker-compose.demo.yml -f despliegue/compose.aws.yml"
 
 aws_() { aws --region "$REGION" "$@"; }
 
 # Corre una orden de shell en la instancia por SSM; imprime "Success" o "Failed"
-# en la primera línea y después la salida de la orden.
+# en la primera línea y después la salida de la orden. Sale con 1 si SSM no acepta
+# la orden (p. ej. su agente aún no se ha registrado).
 remoto() {
   local parametros orden
   parametros=$(python3 -c 'import json, sys; print(json.dumps({"commands": [sys.argv[1]]}))' "$1")
   orden=$(aws_ ssm send-command --instance-ids "$ID" --document-name AWS-RunShellScript \
-    --parameters "$parametros" --query Command.CommandId --output text)
+    --parameters "$parametros" --query Command.CommandId --output text) || return 1
   aws_ ssm wait command-executed --command-id "$orden" --instance-id "$ID" 2>/dev/null || true
   aws_ ssm get-command-invocation --command-id "$orden" --instance-id "$ID" \
     --query '[Status, StandardOutputContent]' --output text
@@ -58,7 +60,10 @@ case "$1" in
       --query 'Reservations[0].Instances[0].State.Name' --output text)
     echo "instancia $ID: $ESTADO"
     if [ "$ESTADO" = running ]; then
-      remoto 'test -f /opt/boe-demo/LISTO && echo "primer arranque: terminado" || echo "primer arranque: en curso"'
+      LISTO='test -f /opt/boe-demo/LISTO && echo "primer arranque: terminado"'
+      LISTO+=' || echo "primer arranque: en curso"'
+      # Por qué: hasta que el agente de SSM se registra, send-command da un error de AWS.
+      remoto "$LISTO" 2>/dev/null || echo "primer arranque: en curso (SSM aún no la ve)"
     fi
     ;;
   tunel)

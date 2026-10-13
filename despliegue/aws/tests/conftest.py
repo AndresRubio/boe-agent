@@ -11,6 +11,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 AMI_FALSA = "ami-0prueba"
+AMI_SECRETA = "ami-0marcada-secreta"
 
 
 class Mocks(pulumi.runtime.Mocks):
@@ -32,7 +33,8 @@ class Mocks(pulumi.runtime.Mocks):
         # Un dict y no (dict, None): pulumi 3.268 itera el segundo elemento sin mirar si es None.
         self.invocaciones.append(args)
         if args.token == "aws:ssm/getParameter:getParameter":
-            return {"id": args.args["name"], "name": args.args["name"], "value": AMI_FALSA,
+            # `value` distinto de `insecureValue` para que se vea cuál de los dos lee la pila.
+            return {"id": args.args["name"], "name": args.args["name"], "value": AMI_SECRETA,
                     "insecureValue": AMI_FALSA, "type": "String", "arn": "arn:prueba",
                     "version": 1, "withDecryption": True}
         return {}

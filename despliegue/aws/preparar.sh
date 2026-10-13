@@ -16,7 +16,8 @@ VOLCADO=despliegue/datos/boe_demo.dump
 ULTIMA=$(basename "$(ls migraciones/*.sql | tail -1)" .sql)
 if [ ! -f "$VOLCADO" ]; then
   echo "falta $VOLCADO; hazlo (sólo lee 5433) con:" >&2
-  echo "  mkdir -p despliegue/datos && docker exec boe-agent-db-1 pg_dump -Fc --exclude-table=chunk -U boe -d boe > $VOLCADO" >&2
+  echo "  mkdir -p despliegue/datos && docker exec boe-agent-db-1 pg_dump -Fc" \
+    "--exclude-table=chunk -U boe -d boe > $VOLCADO" >&2
   exit 2
 fi
 if ! docker run --rm -i pgvector/pgvector:pg16 pg_restore --data-only --table=migracion -f - \

@@ -6,6 +6,23 @@
 set -euo pipefail
 exec >>/var/log/boe-demo.log 2>&1
 echo "== $(date -u +%FT%TZ) arranque"
+# Por qué: el PATH de cloud-init puede no traer /snap/bin, y `aws` viene de un snap.
+export PATH="$PATH:/snap/bin"
+
+# Corre la orden hasta 5 veces, 30 s entre intentos: la red, apt, S3 y el registro
+# de Ollama fallan a ratos en un primer arranque. Por qué `if "$@"`: dentro de la
+# condición de un `if`, `set -e` no corta el script en el primer fallo.
+reintentar() {
+  local intento
+  for intento in 1 2 3 4 5; do
+    if "$@"; then
+      return 0
+    fi
+    echo "falló ($intento/5): $*"
+    if [ "$intento" -lt 5 ]; then sleep 30; fi
+  done
+  return 1
+}
 
 BUCKET="@@BUCKET@@"
 REGION="@@REGION@@"
@@ -16,22 +33,28 @@ REPO="$RAIZ/repo"
 CLAVES="$RAIZ/claves.env"
 
 export DEBIAN_FRONTEND=noninteractive
-if ! command -v docker >/dev/null; then
-  apt-get update -q
-  apt-get install -y -q docker.io docker-compose-v2 git
-  systemctl enable --now docker
+# Por qué el plazo del candado: unattended-upgrades lo tiene en el primer arranque.
+# Sólo sirve a `install`: `update` no lo espera (apt 2.7), y para eso está reintentar.
+if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1 \
+    || ! command -v git >/dev/null; then
+  reintentar apt-get update -q
+  reintentar apt-get -o DPkg::Lock::Timeout=600 install -y -q docker.io docker-compose-v2 git
 fi
-command -v aws >/dev/null || snap install aws-cli --classic
+systemctl enable --now docker
+if ! command -v aws >/dev/null; then
+  snap wait system seed.loaded
+  reintentar snap install aws-cli --classic
+fi
 
 mkdir -p "$RAIZ"
 if [ ! -d "$REPO/.git" ]; then
-  aws s3 cp --only-show-errors --region "$REGION" \
+  reintentar aws s3 cp --only-show-errors --region "$REGION" \
     "s3://$BUCKET/codigo/boe-agent.bundle" "$RAIZ/boe-agent.bundle"
   git -c advice.detachedHead=false clone -q "$RAIZ/boe-agent.bundle" "$REPO"
 fi
 mkdir -p "$REPO/despliegue/datos"
 if [ ! -f "$REPO/despliegue/datos/boe_demo.dump" ]; then
-  aws s3 cp --only-show-errors --region "$REGION" \
+  reintentar aws s3 cp --only-show-errors --region "$REGION" \
     "s3://$BUCKET/datos/boe_demo.dump" "$REPO/despliegue/datos/boe_demo.dump"
 fi
 
@@ -53,15 +76,27 @@ C=(docker compose --env-file "$CLAVES"
    -f despliegue/docker-compose.demo.yml -f despliegue/compose.aws.yml)
 "${C[@]}" build web
 "${C[@]}" up -d --wait --wait-timeout 900 db ollama
-"${C[@]}" exec -T ollama ollama pull "$MODELO_BASE"
+reintentar "${C[@]}" exec -T ollama ollama pull "$MODELO_BASE"
 
-if ! "${C[@]}" exec -T ollama ollama list | awk 'NR > 1 {print $1}' | grep -qxF "$MODELO"; then
-  "${C[@]}" run --rm --no-deps -T web \
-    uv run --no-sync python -m boe_agent.comandos.modelfile "$MODELO_BASE" \
-    >"$RAIZ/Modelfile" 2>"$RAIZ/modelfile.err"
+# Por qué awk con END y no `grep -q` tras una tubería: `grep -q` sale en cuanto
+# acierta, quien escribe recibe SIGPIPE (141) y, con pipefail, el `if` es falso. awk
+# lee hasta el final siempre; `grep >/dev/null` también, pero sólo según qué grep.
+horneado() {
+  "${C[@]}" exec -T ollama ollama list \
+    | awk -v m="$MODELO" 'NR > 1 && $1 == m {hay = 1} END {exit !hay}'
+}
+if ! horneado; then
+  if ! "${C[@]}" run --rm --no-deps -T web \
+      uv run --no-sync python -m boe_agent.comandos.modelfile "$MODELO_BASE" \
+      >"$RAIZ/Modelfile" 2>"$RAIZ/modelfile.err"; then
+    echo "comandos.modelfile falló; su salida de errores:"
+    cat "$RAIZ/modelfile.err"
+    exit 1
+  fi
   NOMBRE=$(awk '/^ollama create / {print $3}' "$RAIZ/modelfile.err")
   if [ "$NOMBRE" != "$MODELO" ]; then
     echo "el prompt cambió: modelfile da '$NOMBRE' y la configuración pide '$MODELO'"
+    cat "$RAIZ/modelfile.err"
     exit 1
   fi
   "${C[@]}" cp "$RAIZ/Modelfile" ollama:/tmp/Modelfile
@@ -70,7 +105,7 @@ fi
 
 "${C[@]}" up -d web
 for _ in $(seq 1 90); do
-  if "${C[@]}" logs web 2>/dev/null | grep -q "modelo .* listo"; then
+  if "${C[@]}" logs web 2>/dev/null | awk '/modelo .* listo/ {hay = 1} END {exit !hay}'; then
     touch "$RAIZ/LISTO"
     echo "== $(date -u +%FT%TZ) listo"
     exit 0

@@ -33,9 +33,15 @@ def test_el_grupo_no_tiene_ninguna_entrada(recursos):
 
 def test_la_instancia_exige_imdsv2_y_cifra_su_disco(recursos):
     instancia = recursos[INSTANCIA]
-    assert instancia["metadataOptions"] == {"httpEndpoint": "enabled", "httpTokens": "required"}
+    imds = instancia["metadataOptions"]
+    assert (imds["httpEndpoint"], imds["httpTokens"]) == ("enabled", "required")
     assert instancia["rootBlockDevice"] == {
         "volumeType": "gp3", "volumeSize": 30, "encrypted": True, "deleteOnTermination": True}
+
+
+def test_ningun_contenedor_llega_a_las_credenciales_del_rol(recursos):
+    # Un salto: el token de IMDSv2 no cruza el puente de Docker.
+    assert recursos[INSTANCIA]["metadataOptions"]["httpPutResponseHopLimit"] == 1
 
 
 def test_la_instancia_usa_la_ami_de_canonical_el_tipo_y_el_grupo(recursos):
@@ -91,3 +97,8 @@ def test_el_presupuesto_avisa_al_50_80_y_100(recursos):
     assert [(n["threshold"], n["notificationType"], n["thresholdType"],
              n["subscriberEmailAddresses"]) for n in presupuesto["notifications"]] == [
         (u, "ACTUAL", "PERCENTAGE", ["avisos@example.org"]) for u in (50, 80, 100)]
+
+
+def test_el_presupuesto_cuenta_el_gasto_que_pagan_los_creditos(recursos):
+    # Con los créditos del plan gratuito descontados, el coste neto es 0 y no avisaría nunca.
+    assert recursos[PRESUPUESTO]["costTypes"] == {"includeCredit": False}

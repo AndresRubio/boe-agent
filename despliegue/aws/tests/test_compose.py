@@ -63,3 +63,11 @@ def test_ollama_es_la_version_medida_y_guarda_sus_modelos(servicios):
     ollama = servicios["ollama"]
     assert ollama["image"] == "ollama/ollama:0.35.1"
     assert [v["target"] for v in ollama["volumes"]] == ["/root/.ollama"]
+
+
+def test_la_base_tiene_15_min_para_restaurar_la_copia(servicios):
+    # `up --wait --wait-timeout 900` no puede esperar más de lo que el healthcheck aguante.
+    salud = servicios["db"]["healthcheck"]
+    assert salud["start_period"] == "15m0s"
+    # Se funde con el del fichero base: su `test` sigue ahí.
+    assert salud["test"] == ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U boe -d boe"]

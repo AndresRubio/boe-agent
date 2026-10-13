@@ -6,6 +6,11 @@
 services:
   db:
     restart: unless-stopped
+    # Se funde con el healthcheck del fichero base (su `test` sigue). Por qué: allí
+    # 60 intentos de 5 s dan unos 5 min, y restaurar la copia en la instancia tarda
+    # más; los fallos dentro de start_period no cuentan, y `up --wait` espera 15 min.
+    healthcheck:
+      start_period: 15m
   ollama:
     # La versión medida en el Mac (2026-10-06-demo-latencia.md).
     image: ollama/ollama:0.35.1

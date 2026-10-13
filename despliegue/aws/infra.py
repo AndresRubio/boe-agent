@@ -81,8 +81,9 @@ CONFIANZA_EC2 = json.dumps({
 def crear(a: Ajustes, region: str) -> dict[str, pulumi.Output]:
     """Declara los recursos y devuelve las salidas `idInstancia` y `bucket`.
 
-    Por qué la instancia depende de los dos objetos: su primer arranque los
-    descarga, y sin ellos fallaría al primer paso."""
+    Por qué la instancia depende de los dos objetos y de los dos permisos del rol:
+    su primer arranque descarga los objetos con ese rol, y sin ellos fallaría al
+    primer paso."""
     bucket = aws.s3.Bucket("datos", bucket_prefix="boe-demo-", force_destroy=True)
     aws.s3.BucketPublicAccessBlock(
         "datos", bucket=bucket.id, block_public_acls=True, block_public_policy=True,
@@ -95,8 +96,9 @@ def crear(a: Ajustes, region: str) -> dict[str, pulumi.Output]:
         source=pulumi.FileAsset(a.volcado))
 
     rol = aws.iam.Role("instancia", assume_role_policy=CONFIANZA_EC2)
-    aws.iam.RolePolicyAttachment("ssm", role=rol.name, policy_arn=POLITICA_SSM)
-    aws.iam.RolePolicy("lectura-bucket", role=rol.id, policy=bucket.arn.apply(politica_lectura))
+    anexo = aws.iam.RolePolicyAttachment("ssm", role=rol.name, policy_arn=POLITICA_SSM)
+    lectura = aws.iam.RolePolicy(
+        "lectura-bucket", role=rol.id, policy=bucket.arn.apply(politica_lectura))
     perfil = aws.iam.InstanceProfile("instancia", role=rol.name)
 
     grupo = aws.ec2.SecurityGroup(
@@ -105,7 +107,9 @@ def crear(a: Ajustes, region: str) -> dict[str, pulumi.Output]:
         egress=[aws.ec2.SecurityGroupEgressArgs(
             protocol="-1", from_port=0, to_port=0, cidr_blocks=["0.0.0.0/0"])])
 
-    ami = aws.ssm.get_parameter_output(name=PARAMETRO_AMI).value
+    # Por qué `insecure_value`: el id de una AMI pública no es secreto, y `value` sale
+    # marcado como secreto en el plan y en el estado.
+    ami = aws.ssm.get_parameter_output(name=PARAMETRO_AMI).insecure_value
     user_data = bucket.bucket.apply(lambda nombre: renderizar_arranque(
         bucket=nombre, region=region, modelo=a.modelo, modelo_base=a.modelo_base,
         revision=a.revision))
@@ -116,18 +120,27 @@ def crear(a: Ajustes, region: str) -> dict[str, pulumi.Output]:
         iam_instance_profile=perfil.name,
         vpc_security_group_ids=[grupo.id],
         associate_public_ip_address=True,
+        # Por qué un salto: la respuesta que da el token de IMDSv2 no cruza el puente de
+        # Docker, así que ningún contenedor llega a las credenciales del rol; el
+        # anfitrión (aws, el agente de SSM), sí.
         metadata_options=aws.ec2.InstanceMetadataOptionsArgs(
-            http_endpoint="enabled", http_tokens="required"),
+            http_endpoint="enabled", http_tokens="required", http_put_response_hop_limit=1),
         root_block_device=aws.ec2.InstanceRootBlockDeviceArgs(
             volume_type="gp3", volume_size=30, encrypted=True, delete_on_termination=True),
         user_data=user_data,
         user_data_replace_on_change=True,
         tags={"Name": "boe-demo"},
-        opts=pulumi.ResourceOptions(depends_on=[codigo, volcado]))
+        # Por qué ignorar `ami`: el parámetro apunta a la última imagen de Ubuntu, y un
+        # `pulumi up` sin otro cambio reemplazaría la instancia cuando Canonical publica
+        # una nueva. Un reemplazo por otra causa también conserva la primera imagen.
+        opts=pulumi.ResourceOptions(depends_on=[codigo, volcado, anexo, lectura],
+                                    ignore_changes=["ami"]))
 
+    # Por qué sin créditos: en el plan gratuito el gasto se paga con créditos, y con
+    # ellos dentro el coste neto queda en 0 y el presupuesto no avisaría nunca.
     aws.budgets.Budget(
         "mensual", budget_type="COST", limit_amount=a.limite_mensual_usd, limit_unit="USD",
-        time_unit="MONTHLY",
+        time_unit="MONTHLY", cost_types=aws.budgets.BudgetCostTypesArgs(include_credit=False),
         notifications=[aws.budgets.BudgetNotificationArgs(
             comparison_operator="GREATER_THAN", notification_type="ACTUAL", threshold=umbral,
             threshold_type="PERCENTAGE", subscriber_email_addresses=[a.correo_avisos])
