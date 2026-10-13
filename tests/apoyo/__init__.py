@@ -15,9 +15,10 @@ la lección tiene su gemela en `src/`: `boe_agent.dominio`.
     escaner_red          qué nombre importado cuenta como "esto puede ir a la red"
     importaciones        qué importa un fichero, con los relativos resueltos
     migracion_texto      leer una migración como TEXTO y recortar el trozo que toca
+    p7                   los predicados que sólo `v_cobertura` puede definir
     servidor_concesiones un BDNS de mentira sobre el que barrer de verdad
 
-Sin dependencias fuera de la librería estándar los tres primeros: cualquier
+Sin dependencias fuera de la librería estándar los cuatro primeros: cualquier
 fichero de test tiene que poder importarlos sin arrastrar pytest-bdd, psycopg
 ni las fixtures de ningún otro fichero.
 """

@@ -24,8 +24,9 @@ existen: aplicada sobre una base vacía, un `UPDATE entidad_nombre` metido
 en la migración no tocaría ninguna fila y el escenario 2 seguiría verde.
 Así que el `Given` migra una copia de `migraciones/` sin `0018`, siembra,
 proyecta, confirma, y sólo entonces aplica el directorio real -- la misma
-maniobra que `tests/db/test_busqueda.py::TestLoCrudoNoSeToca`, reescrita
-aquí.
+maniobra que hacía `tests/db/test_busqueda.py::TestLoCrudoNoSeToca`, reescrita
+aquí; aquella clase se borró el 2026-10-13, cuando la huella de `0018` pasó a
+fijarse en `tests/db/test_migraciones_congeladas.py`.
 
 ## Por qué hay un señuelo
 

@@ -24,20 +24,13 @@ from pytest_bdd import given, scenarios, then, when
 from boe_agent.comandos import metricas
 from boe_agent.db.convocantes import proyectar_convocantes
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from tests.apoyo.p7 import PROHIBIDOS
 
 scenarios("features/unidades/unidad-p7-ninguna-metrica-sin-sus-companeras.feature")
 
 SOURCE_URL = "https://fixture/bdd-unidad-p7"
 PARSER_VERSION = "bdd-unidad-p7"
 PATRON_METRICA = r"v\_metrica\_%"
-
-#: Los predicados de cobertura que sólo `v_cobertura` puede definir.
-PREDICADOS_DE_COBERTURA = (
-    "nif_beneficiario IS NULL",
-    "resuelta_en",
-    "registros_descartados",
-    "ayuda_supera_importe",
-)
 
 
 def _todo(conn, consulta: str, parametros=()):
@@ -245,9 +238,17 @@ def _entonces_pares(contexto):
 
 @then("none contains a coverage predicate")
 def _entonces_sin_cobertura(contexto):
-    for vista, definicion in contexto["definiciones"].items():
-        for predicado in PREDICADOS_DE_COBERTURA:
-            assert predicado not in definicion, (vista, predicado)
+    # Los ocho patrones de `tests/apoyo/p7.py`, los mismos que
+    # `tests/db/test_definiciones_vigentes.py` aplica al texto de cada última
+    # definición; aquí sobre lo que PostgreSQL devuelve de verdad.
+    encontrados = [
+        (vista, nombre, encontrado.group(0))
+        for vista, definicion in contexto["definiciones"].items()
+        for nombre, patron in PROHIBIDOS.items()
+        for encontrado in [re.search(patron, definicion, flags=re.IGNORECASE)]
+        if encontrado
+    ]
+    assert encontrados == []
 
 
 @then("there are nine such views")
