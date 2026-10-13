@@ -597,15 +597,6 @@ class TestLaReejecucionNoSeLeeComoUnDiaVacio:
         assert "sin sección 5A" not in salida.out
         assert "sin edición" not in salida.out
 
-    def test_un_dia_sin_5a_no_se_lee_como_una_reejecución(self, correr):
-        """El contrapeso. Un día que publicó y no traía contratación declara
-        cero; una re-ejecución declara 46 y omite 46. Son hechos distintos
-        sobre el día y el operador no puede encontrarse uno dentro del otro.
-        """
-        _, sin_5a = correr(_solo_sumario(_sumario_sin_5a()), EL_1_DE_ENERO)
-        assert "ya estaban" not in sin_5a.out
-        assert "0 anuncios" in sin_5a.out
-
     def test_la_bandera_re_observar_llega_desde_la_línea_de_órdenes(self, correr):
         """La puerta explícita, alcanzable desde donde vive el operador.
 

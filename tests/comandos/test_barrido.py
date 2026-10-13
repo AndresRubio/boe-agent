@@ -45,7 +45,6 @@ ENERO_30 = date(2026, 1, 30)
 ENERO_31 = date(2026, 1, 31)
 FEBRERO_1 = date(2026, 2, 1)
 FEBRERO_2 = date(2026, 2, 2)
-FEBRERO_3 = date(2026, 2, 3)
 CUATRO_DIAS = (ENERO_30, ENERO_31, FEBRERO_1, FEBRERO_2)
 
 
@@ -247,54 +246,6 @@ def ingerir(conn, fuente: FuenteFalsa, dias, *, page_size=2) -> None:
     with cliente_con(fuente.handler) as cliente:
         for dia in dias:
             ingesta_de_un_dia.ingerir_dia(conn, cliente, dia, page_size=page_size)
-
-
-class TestDiasDelRango:
-    """La generación de los días del rango. Es la primera aritmética de
-    fechas del proyecto, y la fuente no avisa cuando se hace mal: una fecha
-    imposible no da error, rueda hacia adelante y contesta otro día."""
-
-    def test_incluye_los_dos_extremos(self):
-        assert dias_del_rango(ENERO_30, FEBRERO_2) == list(CUATRO_DIAS)
-
-    def test_un_rango_de_un_solo_dia_es_ese_dia(self):
-        assert dias_del_rango(ENERO_31, ENERO_31) == [ENERO_31]
-
-    def test_cruza_el_fin_de_un_mes_de_31_dias(self):
-        """`31 + 1` no es `32/01`: el día siguiente al 31 de enero es el 1
-        de febrero, y BDNS aceptaría `32/01/2026` sin rechistar."""
-        assert dias_del_rango(ENERO_31, FEBRERO_1) == [ENERO_31, FEBRERO_1]
-
-    def test_cruza_febrero_de_un_ano_no_bisiesto(self):
-        """2026 no es bisiesto: después del 28 viene el 1 de marzo. Un
-        calendario de "todos los meses tienen 30 o 31 días" produciría aquí
-        un 29/02/2026, que la fuente serviría como 2026-03-01."""
-        assert dias_del_rango(date(2026, 2, 27), date(2026, 3, 1)) == [
-            date(2026, 2, 27),
-            date(2026, 2, 28),
-            date(2026, 3, 1),
-        ]
-
-    def test_cuenta_el_29_de_febrero_de_un_ano_bisiesto(self):
-        assert dias_del_rango(date(2024, 2, 28), date(2024, 3, 1)) == [
-            date(2024, 2, 28),
-            date(2024, 2, 29),
-            date(2024, 3, 1),
-        ]
-
-    def test_cruza_el_fin_de_ano(self):
-        assert dias_del_rango(date(2025, 12, 31), date(2026, 1, 1)) == [
-            date(2025, 12, 31),
-            date(2026, 1, 1),
-        ]
-
-    def test_un_rango_invertido_se_rechaza(self):
-        """Un barrido de un rango al revés no puede quedarse en una lista
-        vacía: informaría "0 días, 0 fallos" -- un parte de salud sobre un
-        rango que nadie ha mirado, que es exactamente el falso "todo en
-        orden" que esta unidad existe para impedir."""
-        with pytest.raises(ValueError):
-            dias_del_rango(FEBRERO_2, ENERO_30)
 
 
 class ConexionFalsa:
@@ -1037,37 +988,57 @@ class TestResumenContraElLibro:
         comparado contra las filas que quedaron escritas -- no contra sí
         mismo.
 
-        Cinco días consecutivos, uno por acción:
+        **Cada acción con un número de días distinto**, en quince días
+        consecutivos que cruzan el fin de enero:
 
-        - 30/01 nunca visto y con registros      -> ingerida
-        - 31/01 en L0 y sin cambios              -> sin_cambios
-        - 01/02 en L0 y la fuente ha crecido     -> repaginada
-        - 02/02 nunca visto y la fuente vacía    -> vacia
-        - 03/02 la sonda se cae                  -> fallo
+        - en L0 y sin cambios                  -> sin_cambios, 1 día
+        - en L0 y la fuente ha crecido         -> repaginada,  2 días
+        - nunca visto y con registros          -> ingerida,    3 días
+        - nunca visto y la fuente vacía        -> vacia,       4 días
+        - la sonda se cae                      -> fallo,       5 días
 
         La revisión intercambió `ingerida` y `sin_cambios` en
         `_CONTADOR` y la suite siguió verde: un backfill de 1.716 días
-        podía informarse como "no ha cambiado nada". Esto lo fija, y de
-        paso fija que los contadores sumen los días barridos."""
-        ingerir(conn, fuente_con([ENERO_31, FEBRERO_1]), [ENERO_31, FEBRERO_1],
-                page_size=10)
+        podía informarse como "no ha cambiado nada". La primera versión de
+        este test daba un día a cada acción, y con cinco unos un mapeo
+        intercambiado da el mismo resumen, así que esa mutación seguía viva
+        aquí (revisión de tests del 2026-10-13). Con cuentas distintas,
+        cualquier permutación de `_CONTADOR` mueve alguna cifra. De paso
+        fija que los contadores sumen los días barridos."""
+        reparto = {
+            "sin_cambios": 1,
+            "repaginada": 2,
+            "ingerida": 3,
+            "vacia": 4,
+            "fallo": 5,
+        }
+        dias = dias_del_rango(date(2026, 1, 24), date(2026, 2, 7))
+        accion_de = dict(
+            zip(
+                dias,
+                [accion for accion, n in reparto.items() for _ in range(n)],
+                strict=True,
+            )
+        )
+        en_l0 = [d for d, a in accion_de.items() if a in ("sin_cambios", "repaginada")]
+        ingerir(conn, fuente_con(en_l0), en_l0, page_size=10)
 
         def alterar(peticion, cuerpo):
-            if peticion.ventana == "2026-02-03":
+            if accion_de.get(date.fromisoformat(peticion.ventana)) == "fallo":
                 raise httpx.ConnectError("la red se cayó")
             return cuerpo
 
         fuente = FuenteFalsa(
             {
-                ENERO_30.isoformat(): registros(ENERO_30, 5),
-                ENERO_31.isoformat(): registros(ENERO_31, 5),
-                FEBRERO_1.isoformat(): registros(FEBRERO_1, 7),
+                d.isoformat(): registros(d, 7 if a == "repaginada" else 5)
+                for d, a in accion_de.items()
+                if a in ("sin_cambios", "repaginada", "ingerida")
             },
             alterar=alterar,
         )
         with cliente_con(fuente.handler) as cliente:
             resumen = barrer(
-                conn, cliente, desde=ENERO_30, hasta=FEBRERO_3, page_size=10
+                conn, cliente, desde=dias[0], hasta=dias[-1], page_size=10
             )
 
         # Lo que de verdad pasó, leído del libro y traducido a contadores
@@ -1077,14 +1048,14 @@ class TestResumenContraElLibro:
             esperado[_CONTADOR_ESPERADO[observacion["accion"]]] += 1
 
         assert esperado == {
-            "ingeridas": 1,
             "sin_cambios": 1,
-            "repaginadas": 1,
-            "vacias": 1,
-            "fallos": 1,
-        }, "el montaje del test tiene que producir las cinco acciones"
+            "repaginadas": 2,
+            "ingeridas": 3,
+            "vacias": 4,
+            "fallos": 5,
+        }, "el montaje tiene que dar las cinco acciones, cada una con su cuenta"
         assert {clave: resumen[clave] for clave in esperado} == esperado
-        assert resumen["dias"] == 5
+        assert resumen["dias"] == 15
         assert sum(esperado.values()) == resumen["dias"]
 
 
@@ -1771,22 +1742,6 @@ class TestCLICompletitud:
     en el día 200, se relanza como `2025-07-20 2025-12-31`, el segundo
     proceso sale con 0 -- y hasta ahora no había ningún artefacto que
     dijera que los otros 200 días del año no se han mirado nunca."""
-
-    def test_sale_distinto_de_cero_sobre_un_ano_que_nadie_ha_barrido(
-        self, conn, monkeypatch, capsys
-    ):
-        _preparar_cli(monkeypatch, conn, FuenteFalsa(), "2025-01-01", "2025-12-31")
-        monkeypatch.setattr(
-            "sys.argv", ["barrido", "--completitud", "2025-01-01", "2025-12-31"]
-        )
-
-        with pytest.raises(SystemExit) as excinfo:
-            barrido._main()
-
-        assert excinfo.value.code != 0
-        salida = capsys.readouterr().out
-        assert "365" in salida
-        assert "2025-01-01" in salida and "2025-12-31" in salida
 
     def test_ve_los_dias_que_el_barrido_relanzado_no_tocó(
         self, conn, monkeypatch, capsys

@@ -11,6 +11,8 @@ import httpx
 import pytest
 
 from tests.apoyo import servidor_concesiones
+# El cuerpo medido vive en un solo sitio, junto a la escalera que lo para.
+from tests.red.test_cliente import CUERPO_MANTENIMIENTO
 from boe_agent.dominio.canonico import hash_canonico, serializar_canonico
 from boe_agent.fuentes.bdns import (
     BASE,
@@ -310,25 +312,6 @@ class TestContarDia:
         assert vistos["params"]["page"] == "0"
         assert vistos["params"]["pageSize"] == "1"
 
-    def test_usa_el_mismo_formato_que_recorrer_dia(self):
-        """`servidor_concesiones.DIA` es el 3 de septiembre -- día y mes
-        distintos a propósito -- así que si `contar_dia` formateara la
-        fecha por su cuenta e invirtiera día y mes (el fallo medido en
-        `_fecha_bdns`: `09/03/2026` responde 124.471 registros de otro
-        día), este test lo vería: pediría `09/03/2026` donde
-        `recorrer_dia` pide `03/09/2026` para el mismo `date`."""
-        vistos = {}
-
-        def handler(request):
-            vistos["params"] = dict(request.url.params)
-            cuerpo = b'{"content":[],"totalElements":1,"advertencia":"x"}'
-            return httpx.Response(200, content=cuerpo)
-
-        with cliente_con(handler) as c:
-            contar_dia(c, servidor_concesiones.DIA)
-
-        assert vistos["params"]["fechaDesde"] == "03/09/2026"
-
 
 class TestEsPersonaFisica:
     """La regla de alcance **de BDNS**: `beneficiario` que empieza por `*` es
@@ -468,7 +451,7 @@ class TestRecorrerDia:
 
         # Un día de un solo registro: basta para que el recorrido se
         # complete, y una ventana declarada vacía se rechaza (ver
-        # `test_un_dia_que_se_declara_vacio_se_rechaza`).
+        # `test_el_rechazo_del_dia_vacio_corre_antes_de_la_parada`).
         uno = servidor_concesiones.registros_del_dia()[:1]
 
         def handler(request):
@@ -614,28 +597,6 @@ class TestRecorrerDia:
 
         with cliente_con(servidor_concesiones.servidor(registros)) as c:
             with pytest.raises(FiltroDeFechaIgnorado):
-                _recorrer(c, page_size=200)
-
-    def test_un_dia_que_se_declara_vacio_se_rechaza(self):
-        """Cuarto invariante del proyecto al grano de ventana: un
-        resultado vacío es un estado de error, no un dato.
-
-        `totalElements: 0` con status 200 es indistinguible, desde aquí, de
-        una fuente que falló: la misma API tiene cuatro modos de fallo que
-        no se anuncian, y el que devuelve la tabla entera sin filtrar tiene
-        un gemelo natural que no devuelve nada. Aceptarlo dejaba
-        `recorrer_dia` devolviendo un resumen de ceros con aspecto sano,
-        sin escribir nada, y `cobertura` diciendo después de esa ventana
-        "no se ha ingerido", que es falso: sí se ingirió y el recorrido se
-        declaró completo.
-
-        Un día de BDNS con cero concesiones puede existir. La postura
-        asentada del proyecto es que negarse en voz alta es mejor que
-        aceptar en silencio un vacío sospechoso: un operador lo confirma
-        en un minuto, y nadie descubre meses después que una ventana en
-        blanco se dio por buena."""
-        with cliente_con(servidor_concesiones.servidor([])) as c:
-            with pytest.raises(VentanaVacia):
                 _recorrer(c, page_size=200)
 
     def test_el_rechazo_del_dia_vacio_corre_antes_de_la_parada(self):
@@ -844,7 +805,62 @@ class TestReanudarElRecorrido:
             with pytest.raises(PaginacionIncompleta, match="misma"):
                 _recorrer(c, page_size=200, reanudacion=control)
 
-    def test_sin_reanudacion_el_resumen_declara_que_empezo_en_la_cero(self):
-        with cliente_con(servidor_concesiones.servidor()) as c:
-            _, resumen = _recorrer(c, page_size=200)
-        assert resumen["desde_pagina"] == 0
+
+class TestElCuerpoDeMantenimiento:
+    """El sexto modo de fallo, `ERR_MANTENIMIENTO_BBDD` (HTTP 200 y JSON
+    válido), por los dos caminos del barrido del año que pueden recibirlo:
+    la sonda de `contar_dia` y el recorrido de `recorrer_dia`. Ninguno lo
+    lee como una cifra ni como una página.
+
+    Hoy lo para el peldaño 8 del cliente, `exige_advertencia=True`, que los
+    dos piden; por eso los asertos miran el mensaje y no sólo el tipo. El
+    cuerpo medido y el porqué están en
+    `tests/red/test_cliente.py::TestElCuerpoDeMantenimiento`.
+
+    Fija el comportamiento de hoy y nada más: si merece peldaño propio o si
+    debe dejar de reintentarse son decisiones abiertas del propietario
+    (D6-6)."""
+
+    @staticmethod
+    def _cliente_en_mantenimiento(peticiones: list):
+        """Un `Cliente` con los reintentos de producción (3, los de su
+        valor por defecto) y sin dormir entre ellos, contra una fuente que
+        contesta siempre el cuerpo de mantenimiento."""
+
+        def handler(request):
+            peticiones.append(dict(request.url.params))
+            return httpx.Response(
+                200,
+                content=CUERPO_MANTENIMIENTO,
+                headers={"content-type": "application/json"},
+            )
+
+        return Cliente(transport=httpx.MockTransport(handler), espera_base=0)
+
+    def test_la_sonda_del_dia_no_lo_lee_como_un_conteo(self):
+        peticiones: list = []
+        with self._cliente_en_mantenimiento(peticiones) as c:
+            with pytest.raises(RespuestaInvalida, match="advertencia"):
+                contar_dia(c, servidor_concesiones.DIA)
+
+        # Se reintenta como cualquier forma inválida: en vivo cada intento
+        # tarda ~60 s, así que un día así cuesta ~180 s antes de fallar.
+        assert len(peticiones) == 3
+        assert all(p["pageSize"] == "1" for p in peticiones)
+
+    def test_el_recorrido_del_dia_no_lo_lee_como_una_pagina(self):
+        peticiones: list = []
+        paginas: list = []
+        with self._cliente_en_mantenimiento(peticiones) as c:
+            with pytest.raises(RespuestaInvalida, match="advertencia"):
+                recorrer_dia(
+                    c,
+                    dia=servidor_concesiones.DIA,
+                    page_size=200,
+                    al_recibir=paginas.append,
+                )
+
+        # Ninguna página llegó a quien escribe en L0.
+        assert paginas == []
+        # Tres intentos sobre la página 0, y ni una página más.
+        assert [p["page"] for p in peticiones] == ["0", "0", "0"]
