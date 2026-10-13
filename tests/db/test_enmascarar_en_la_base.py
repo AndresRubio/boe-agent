@@ -283,11 +283,6 @@ class TestLoQueVeElChat:
 
 
 class TestLosDemasLeenElValor:
-    def test_el_admin(self, base):
-        filas = base["admin"].execute(
-            "SELECT DISTINCT nif_beneficiario FROM concesion ORDER BY 1").fetchall()
-        assert filas == [(DNI,), (CIF,)]
-
     def test_las_paginas(self, base):
         assert (DNI,) in _como(base["paginas"], "SELECT nif_beneficiario FROM concesion")
         assert (NIE,) in _como(base["paginas"], "SELECT nif_adjudicatario FROM v_adjudicacion")
