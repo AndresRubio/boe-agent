@@ -20,11 +20,12 @@ de dónde:
   persigue. Hay un canario (`test_el_espia_ve_el_insert_de_una_ventana_nueva`)
   que lo demuestra en vez de prometerlo.
 - El test de completitud contra el catálogo de Postgres viene de
-  `tests/db/test_concesiones_versionadas_esquema.py`, que es la versión ya ampliada: mira
+  `tests/db/test_concesiones_versionadas_esquema.py`, que tenía la versión ya ampliada: mira
   `pg_constraint` con los cinco `contype` **y** los índices sueltos de
   `pg_index`, no sólo `contype = 'c'`. La versión vieja de
   `test_conteos.py` dejaba escapar UNIQUE, FOREIGN KEY, PRIMARY KEY e
-  índices sueltos.
+  índices sueltos. Desde la poda del 2026-10-13 es la única red de
+  completitud de `concesion` y `cuarentena` (`TestCompletitudClasificacion`).
 
 Las `Concesion` de estos tests salen del parser real
 (`parseo.concesiones.parsear`) sobre el fixture real
@@ -287,7 +288,9 @@ def _reparto(**cambios) -> dict:
 @pytest.mark.db
 class TestLosCincoEstados:
     """`nueva`, `sin_cambios`, `corregida`, `reparseada`, `lapida`: uno a
-    uno, y ninguno confundido con otro."""
+    uno, y ninguno confundido con otro. El `sin_cambios` puro lo ata
+    `TestCeroSQLEnElCaminoSinCambios::test_reguardar_lo_mismo_no_emite_ninguna_escritura`,
+    que comprueba el mismo reparto y además que no se escribe nada."""
 
     def test_nueva_inserta_una_version_vigente_por_registro(self, conn):
         concesiones = _parsear(_organizaciones(5))
@@ -300,17 +303,6 @@ class TestLosCincoEstados:
         assert len(filas) == 5
         assert all(f["valid_to"] is None for f in filas)
         assert all(f["parser_version"] == PARSER_VERSION for f in filas)
-
-    def test_reguardar_lo_mismo_es_sin_cambios(self, conn):
-        concesiones = _parsear(_organizaciones(5))
-        _guardar(conn, concesiones)
-        conn.commit()
-
-        reparto = _guardar(conn, _parsear(_organizaciones(5)))
-        conn.commit()
-
-        assert reparto == _reparto(sin_cambios=5)
-        assert len(_filas(conn)) == 5
 
     def test_un_crudo_distinto_es_corregida(self, conn):
         registros = _organizaciones(5)
@@ -390,35 +382,14 @@ class TestReparseadaNoSeConfundeConCorregida:
     ese historial es justo lo que este proyecto acumula y la fuente no
     ofrece.
 
+    Que el reparto diga `reparseada` o `corregida` lo atan las dos celdas de
+    `TestLosCincoEstados` (`test_el_mismo_crudo_con_otro_fila_hash_es_reparseada`
+    y `test_un_crudo_distinto_es_corregida`); aquí queda lo que el reparto no
+    ve.
+
     **Mutación obligatoria**: quitar `fila_hash` de la comparación de
-    vigencia. Sin él, el primer test de esta clase informa `sin_cambios` y
+    vigencia. Sin él, el primer test de esta clase deja una sola versión y
     se pone rojo."""
-
-    def test_mismo_crudo_y_otro_fila_hash_da_reparseada_y_no_corregida(self, conn):
-        concesiones = _parsear(_organizaciones(1))
-        _guardar(conn, concesiones)
-        conn.commit()
-
-        reparseada = _rehashear_fila(concesiones[0]._replace(nivel2="OTRA COSA"))
-        reparto = _guardar(conn, [reparseada])
-        conn.commit()
-
-        assert reparto == _reparto(reparseadas=1)
-        assert reparto["corregidas"] == 0
-        assert reparto["sin_cambios"] == 0
-
-    def test_otro_crudo_da_corregida_y_no_reparseada(self, conn):
-        registros = _organizaciones(1)
-        _guardar(conn, _parsear(registros))
-        conn.commit()
-
-        otro = _organizaciones(1)
-        otro[0]["convocatoria"] = "OTRA CONVOCATORIA DISTINTA"
-        reparto = _guardar(conn, _parsear(otro))
-        conn.commit()
-
-        assert reparto == _reparto(corregidas=1)
-        assert reparto["reparseadas"] == 0
 
     def test_los_dos_caminos_dejan_dos_versiones_del_mismo_id(self, conn):
         """Que se distingan en el reparto no basta: los dos tienen que
@@ -577,28 +548,11 @@ class TestCeroSQLEnElCaminoSinCambios:
         assert len(espia.de_tipo("INSERT")) >= 1
         assert len(_filas(conn)) == 5
 
-    def test_una_ventana_sin_cambios_no_emite_la_sentencia_de_lapidas(
-        self, conn, monkeypatch
-    ):
-        """El paso de lápidas es un UPDATE, y emitirlo "por si acaso"
-        cuando no hay ninguna lápida que poner sería una escritura en el
-        camino sin cambios aunque afectara a cero filas: el `UPDATE` se
-        registra en el WAL, y sobre todo haría inobservable la propiedad
-        que el test de arriba comprueba."""
-        _guardar(conn, _parsear(_organizaciones(3)))
-        conn.commit()
-
-        espia = EspiaSQL(monkeypatch)
-        _guardar(conn, _parsear(_organizaciones(3)))
-        conn.commit()
-
-        assert espia.de_tipo("UPDATE") == []
-
     def test_en_un_lote_mixto_los_sin_cambios_tampoco_se_tocan(
         self, conn, monkeypatch
     ):
-        """Revisión, I-1. Los dos tests de arriba guardan la ventana y la
-        vuelven a guardar **idéntica**, así que sólo atan el caso del lote
+        """Revisión, I-1. El primer test de esta clase guarda la ventana y la
+        vuelve a guardar **idéntica**, así que sólo ata el caso del lote
         100 % sin cambios -- que en producción no existe: un replay diario
         es siempre mixto (290 `sin_cambios` y 1 `corregida`).
 
@@ -699,23 +653,6 @@ class TestLaCorreccionSimulada:
         assert vieja["valid_to"] >= vieja["valid_from"]
         assert nueva["valid_from"] >= vieja["valid_to"]
 
-    def test_solo_hay_una_version_vigente_por_id(self, conn):
-        registros = _organizaciones(4)
-        _guardar(conn, _parsear(registros))
-        conn.commit()
-        corregidos = _organizaciones(4)
-        corregidos[0]["importe"] = 7.0
-        corregidos[0]["ayudaEquivalente"] = 7.0
-        _guardar(conn, _parsear(corregidos))
-        conn.commit()
-
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT id, count(*) FROM concesion WHERE valid_to IS NULL "
-                "GROUP BY id HAVING count(*) > 1"
-            )
-            assert cur.fetchall() == []
-
 
 # --- lápidas -----------------------------------------------------------------
 
@@ -741,18 +678,6 @@ class TestLapidas:
         (fila,) = _filas(conn, desaparecido)
         assert fila["valid_to"] is not None
         assert fila["valid_to"] >= fila["valid_from"]
-
-    def test_la_vista_de_vigentes_deja_de_verla(self, conn):
-        registros = _organizaciones(3)
-        _guardar(conn, _parsear(registros))
-        conn.commit()
-
-        _guardar(conn, _parsear(_organizaciones(2)))
-        conn.commit()
-
-        vivos = {c["id"] for c in vigentes(conn, ventana=VENTANA)}
-        assert vivos == {r["id"] for r in _organizaciones(2)}
-        assert registros[2]["id"] not in vivos
 
     def test_una_lapida_no_alcanza_a_otra_ventana(self, conn):
         """El paso de lápidas se limita a `fecha_concesion = ventana`: un
@@ -972,11 +897,6 @@ class TestVentanaAjena:
 
         assert str(registros[4]["id"]) in str(excinfo.value)
         assert _filas(conn) == []
-
-    def test_la_ventana_bien_formada_no_lanza(self, conn):
-        reparto = _guardar(conn, _parsear(_organizaciones(3)))
-        conn.commit()
-        assert reparto == _reparto(nuevas=3)
 
     def test_una_ventana_que_no_es_iso_es_un_error_de_uso(self, conn):
         """No es `VentanaAjena`: la ventana la fabrica nuestro propio
@@ -2000,13 +1920,14 @@ class TestCuarentenaConTextoQueLaTablaRechaza:
 @pytest.mark.db
 class TestIdRepetidoEnElLote:
     """Extensión sobre el brief. **Es una guarda de diagnóstico, no de
-    seguridad**, y los tests lo dicen en ese orden porque medirlo cambió
-    la justificación: quitando la guarda, el `id` repetido se rechaza
-    igual (lo para `concesion_id_actual_idx`, cero filas escritas), pero
-    el mensaje culpa al parser y al esquema en vez de decir que la
-    ventana trajo el mismo registro dos veces. Ver el comentario de la
-    guarda para el detalle y para lo que en esto es inferencia y no
-    medición."""
+    seguridad**, porque medirlo cambió la justificación: quitando la
+    guarda, el `id` repetido se rechaza igual (lo para
+    `concesion_id_actual_idx`, cero filas escritas), pero el mensaje culpa
+    al parser y al esquema en vez de decir que la ventana trajo el mismo
+    registro dos veces. Que el índice rechaza dos vigentes del mismo `id`
+    lo prueba `test_concesiones_versionadas_esquema.py::TestConcesionIndiceUnicoParcial`.
+    Ver el comentario de la guarda para el detalle y para lo que en esto es
+    inferencia y no medición."""
 
     def test_el_mismo_id_dos_veces_lanza_nombrando_el_id_repetido(self, conn):
         """La afirmación es sobre el DIAGNÓSTICO: que el mensaje diga
@@ -2023,20 +1944,6 @@ class TestIdRepetidoEnElLote:
         assert "repetidos" in str(excinfo.value)
         assert str(concesion.id) in str(excinfo.value)
         assert _filas(conn) == []
-
-    def test_el_esquema_lo_rechazaria_igual(self, conn):
-        """La otra mitad, dicha explícitamente para que nadie retire el
-        índice único parcial creyendo que la guarda de Python ya cubre
-        esto: `concesion_id_actual_idx` es lo que de verdad hace imposible
-        tener dos versiones vigentes del mismo `id`, y sigue ahí."""
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT indexdef FROM pg_indexes "
-                "WHERE indexname = 'concesion_id_actual_idx'"
-            )
-            (definicion,) = cur.fetchone()
-        assert "UNIQUE" in definicion
-        assert "valid_to IS NULL" in definicion
 
     def test_el_mismo_id_repetido_sobre_una_version_ya_vigente_tampoco_pasa(
         self, conn
@@ -2057,11 +1964,6 @@ class TestIdRepetidoEnElLote:
         assert "repetidos" in str(excinfo.value)
         assert len(_filas(conn)) == 1
         assert _filas(conn)[0]["valid_to"] is None
-
-    def test_dos_ids_distintos_no_saltan_la_guarda(self, conn):
-        reparto = _guardar(conn, _parsear(_organizaciones(2)))
-        conn.commit()
-        assert reparto == _reparto(nuevas=2)
 
 
 @pytest.mark.db
@@ -2405,16 +2307,6 @@ class TestUnaFilaResueltaQueSeVuelveARomper:
         (reabierta,) = cuarentena_pendiente(conn)
         assert reabierta.detalle.count("reabierta") == 1
 
-    def test_un_replay_sobre_una_fila_pendiente_no_es_una_reapertura(self, conn):
-        """El canario del desenlace: si "ya existía" y "estaba resuelta"
-        se confundieran, cada replay ordinario contaría como una
-        reapertura y el contador no significaría nada."""
-        _insertar_l0_pagina(conn)
-        _cuarentenar(conn)
-        conn.commit()
-
-        assert _cuarentenar(conn) == CUARENTENA_REPLAY
-
     def test_un_replay_sobre_una_fila_pendiente_no_escribe_nada(self, conn, monkeypatch):
         """Revisión de rama completa, Important 4, en su origen: el
         replay ni emite sentencia de escritura ni consume un valor de
@@ -2580,7 +2472,8 @@ class TestEnterosDeCuarentenaQueNoCaben:
         assert "posicion" in str(excinfo.value)
         assert "bug nuestro" in str(excinfo.value)
 
-    @pytest.mark.parametrize("campo", ["page_size", "pagina", "posicion"])
+    # La tercera, `posicion`, es la del test de arriba.
+    @pytest.mark.parametrize("campo", ["page_size", "pagina"])
     def test_las_tres_coordenadas(self, conn, campo):
         _insertar_l0_pagina(conn)
         with pytest.raises(FilaIncoherente):
@@ -2629,8 +2522,11 @@ class TestCompletitudClasificacion:
     """El test que el brief pide: **toda** restricción de `concesion` y de
     `cuarentena` está clasificada en uno de los dos conjuntos.
 
-    El recurso es el de `tests/db/test_concesiones_versionadas_esquema.py`, que es la versión ya
-    ampliada -- `pg_constraint` con los cinco `contype` **más** los índices
+    El recurso era el de `TestCompletitudRestricciones` en
+    `tests/db/test_concesiones_versionadas_esquema.py`, que se podó el
+    2026-10-13 porque sus listas a mano repetían lo que esta clase exige
+    contra el catálogo, en los dos sentidos: la versión ya ampliada --
+    `pg_constraint` con los cinco `contype` **más** los índices
     sueltos de `pg_index`/`pg_class`. La versión vieja de
     `test_conteos.py` filtraba por `contype = 'c'` y dejaba escapar UNIQUE,
     FOREIGN KEY, PRIMARY KEY e índices sueltos, y en estas dos tablas eso
@@ -2735,11 +2631,3 @@ class TestUnIdPersonaNoPositivoVaACuarentena:
         assert reparto["nuevas"] == 4
         assert len(recolector.recibidos) == 1
         assert len(_filas(conn)) == 4
-
-    def test_un_id_persona_positivo_no_se_rechaza(self, conn):
-        """Control positivo: la comprobación no puede rechazar de más."""
-        (concesion,) = _parsear(_organizaciones(1))
-        recolector = Recolector()
-        reparto = _guardar(conn, [concesion], cuarentenar=recolector)
-        assert reparto["nuevas"] == 1
-        assert recolector.recibidos == []

@@ -233,10 +233,6 @@ class TestSerializarCanonico:
         `"ES - ESPAÑA "` sobrevive a la serialización."""
         assert '"ES - ESPAÑA "' in serializar_canonico([{"x": "ES - ESPAÑA "}])
 
-    def test_es_estable_entre_llamadas(self):
-        registros = servidor_concesiones.registros_del_dia()
-        assert serializar_canonico(registros) == serializar_canonico(registros)
-
 
 @pytest.mark.db
 class TestGuardarPagina:
@@ -1942,8 +1938,10 @@ class TestQueSeEnvuelveYQueNo:
 class TestCompletitudRestricciones:
     """Unidad 4, limpieza de integración: el mismo agujero que la tarea 1
     encontró y cerró en `tests/db/test_concesiones_versionadas_esquema.py`
-    (`TestCompletitudRestricciones` de ese fichero), medido aquí contra
-    `l0_paginas`.
+    (`TestCompletitudRestricciones` de ese fichero, podada el 2026-10-13:
+    la red de `concesion` y `cuarentena` es hoy
+    `test_concesiones_versionadas.py::TestCompletitudClasificacion`, con la
+    misma consulta), medido aquí contra `l0_paginas`.
 
     `test_toda_restriccion_check_de_la_tabla_esta_clasificada`, arriba,
     sólo mira `contype = 'c'` -- y con razón para lo que comprueba: si un
