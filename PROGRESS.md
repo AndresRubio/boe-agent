@@ -2163,9 +2163,8 @@ why"*, then *"go ahead, apply the high-confidence deletions and fixes in a workt
 `tests/` each, the strongest claims re-checked by hand. **Applied:** its §1 fixes but §1.9, and the §4 rows not marked *(med)*. **Not
 applied, the owner's:** §2 (about 115 checks on frozen migration text → one checksum pin) and §3 (BDD scenarios that re-run a
 unit test). Eight Opus implementers, one worktree and one area each, merged `--no-ff` into `poda-tests`; then a controller pass
-and an adversarial review (Opus). No migration, no behaviour change in `src/`, zero live requests, 5433 untouched. **Not merged
-into `main`, not pushed.** *(§46 is G1's, the chat guardrails, on its own unmerged branch
-`worktree-g1-guardrails-chat`.)*
+and an adversarial review (Opus). No migration, no behaviour change in `src/`, zero live requests, 5433 untouched. Merged into
+`main` as `de45938`, on top of G1 (§46, merged as `0bbd506` twenty minutes before), not pushed; suite 3,950 on the merged tree.
 
 ### What was done
 
