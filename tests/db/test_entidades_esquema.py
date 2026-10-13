@@ -435,7 +435,7 @@ class TestEntidadNombreFuenteValida:
 
     def test_el_conjunto_cerrado_es_exactamente_esos_dos(self, conn):
         """Le pregunta a la base, no a una lista escrita a mano: el mismo
-        recurso que `test_l1_esquema.py::
+        recurso que `tests/db/test_concesiones_versionadas_esquema.py::
         test_invariante_valido_acepta_exactamente_los_valores_del_conjunto_cerrado`."""
         with conn.cursor() as cur:
             cur.execute(
@@ -580,10 +580,11 @@ class TestEntidadNombreGrano:
 @pytest.mark.db
 class TestCompletitudRestriccionesEntidades:
     """La red que hace que estas dos tablas no sean invisibles, con la
-    **misma forma triple** que `test_l1_esquema.py` tuvo que alcanzar tras
-    tres rondas de arreglo -- y que se replica aquí entera a propósito,
-    porque el test existente sólo cubre `concesion` y `cuarentena` **por
-    nombre** (`test_l1_esquema.py:1004,1036`): no hay ningún bucle genérico
+    **misma forma triple** que las restricciones de L1 tuvieron que alcanzar
+    tras tres rondas de arreglo -- y que se replica aquí entera a propósito,
+    porque la red de L1 sólo cubre `concesion` y `cuarentena` **por nombre**
+    (`tests/db/test_concesiones_versionadas.py::TestCompletitudClasificacion`):
+    no hay ningún bucle genérico
     sobre "todas las tablas del esquema", así que una tabla nueva no hereda
     ninguna red.
 

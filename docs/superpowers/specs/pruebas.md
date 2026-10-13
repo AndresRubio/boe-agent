@@ -46,6 +46,13 @@ runner working as designed. The map, once:
 | `tests/test_proyeccion.py` | `tests/comandos/test_proyeccion.py` |
 | `tests/test_bdd_unidad_4.py` | `tests/bdd/test_proyeccion.py` |
 
+One more pointer `0008` cannot correct: its header says
+`TestLasCifrasDelFixtureQueEsteFicheroCongela` pins the fixture's 291 organisations and
+309 masked beneficiaries. Since 2026-10-13 that class (now in
+`tests/db/test_entidades_esquema.py`) keeps only the `idPersona` range; the two counts are
+pinned by `tests/parseo/test_concesiones.py` (`test_las_291_…` and `test_las_309_…`),
+against the real predicate.
+
 ## Environment
 
 There is no linter or formatter configured.
