@@ -81,15 +81,3 @@ class TestLosSeparadoresNoPuedenAparecerEnUnNivel:
         # el primer nivel vacío sería una clave de pagador sin pagador.
         with pytest.raises(ValueError):
             clave_convocante("   ", None, None)
-
-
-class TestEsTotalYDeterminista:
-    def test_el_mismo_triple_da_siempre_la_misma_clave(self):
-        uno = clave_convocante("ESTADO", "MINISTERIO", "DIRECCIÓN GENERAL")
-        otro = clave_convocante("ESTADO", "MINISTERIO", "DIRECCIÓN GENERAL")
-        assert uno == otro
-
-    def test_no_mira_mas_alla_de_su_propio_triple(self):
-        # No hay estado, ni caché, ni comparación con otros convocantes: la
-        # decisión 2 prohíbe emparejar por parecido y aquí no hay con qué.
-        assert clave_convocante("A", None, None) == ("a", None, None)

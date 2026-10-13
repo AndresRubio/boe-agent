@@ -350,9 +350,9 @@ class TestUnKLMMalformadoNoPasaPorOrganizacion:
     @pytest.mark.parametrize("valor", _MALFORMADOS)
     def test_no_tienen_forma_juridica_asi_que_caen_en_la_poblacion_de_o1_3(self, valor):
         assert forma_juridica(valor) is None
-
-    @pytest.mark.parametrize("valor", _MALFORMADOS)
-    def test_y_por_tanto_tampoco_son_una_ute(self, valor):
+        # Y por tanto tampoco son una UTE. Con `es_ute` delegando en
+        # `forma_juridica` es consecuencia de la línea de arriba; lo que sólo
+        # esta línea ve es un `es_ute` que lea la letra cruda y admita K, L o M.
         assert es_ute(valor) is False
 
 
