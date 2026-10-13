@@ -1,0 +1,6 @@
+name: boe-demo-aws
+description: La demo de boe-agent en una VM del plan gratuito de AWS, sin puerto de entrada.
+runtime:
+  name: python
+  options:
+    toolchain: uv

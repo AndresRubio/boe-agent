@@ -1,0 +1,15 @@
+[project]
+name = "boe-demo-aws"
+version = "0.1.0"
+description = "La demo de boe-agent en una VM del plan gratuito de AWS (diseño 2026-10-13-demo-aws)."
+requires-python = ">=3.12"
+dependencies = [
+    "pulumi>=3.268,<4",
+    "pulumi-aws>=7.50,<8",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
