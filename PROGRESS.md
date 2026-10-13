@@ -2163,7 +2163,7 @@ two passes of a search–fetch–verify harness, 22 sources, 25 claims verified 
 items of its list that need **no owner decision** — 1, 2, 3, 12, 13 and the retry-text invariant. Design
 [`2026-10-09-unidad-g1-guardrails-chat-design.md`](docs/superpowers/specs/2026-10-09-unidad-g1-guardrails-chat-design.md).
 Zero live requests, no migration, 5433 untouched, **5434 not re-rolled** (its roles are the old file's until the owner runs
-`despliegue/roles_demo.sh` or `down -v`). The prompt, the huella `3ef39f777eb8` and the scores are unchanged. Merged into main as ``.
+`despliegue/roles_demo.sh` or `down -v`). The prompt, the huella `3ef39f777eb8` and the scores are unchanged. Merged into main as `0bbd506`.
 
 ### What was built
 
