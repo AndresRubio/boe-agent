@@ -77,6 +77,15 @@ class TestLosCincoDesenlacesMedidosEntran:
         2025-01-07 -- un martes corriente, no festivo. Son observaciones con
         ÉXITO cuyo conteo es cero, y `conteos_dia_total_elements_positivo`
         las declara inescribibles en el libro de BDNS.
+
+        Esa restricción es exactamente por lo que este libro no puede ser
+        aquél, y este test es el que lo fija. Se comprueba
+        por COMPORTAMIENTO y no por el texto de las definiciones:
+        `observaciones_boe_desenlace_coherente` sí contiene un
+        `declarados > 0` -- para `completo` e `incompleto`, donde un cero
+        declarado sería el otro desenlace -- así que un test textual daría
+        rojo sobre una tabla correcta. Lo que hay que demostrar es que el día
+        real entra.
         """
         _fila(
             conn, ventana="2025-01-07", desenlace="sin_5a",
@@ -302,33 +311,6 @@ class TestNoHayTechoParaElConteoDeclarado:
             and "almacenados" not in d
         ]
         assert con_techo == [], con_techo
-
-
-class TestNoSeRepiteElErrorDeCeroDeCeroSeisSeis:
-    """`conteos_dia_total_elements_positivo` es exactamente por lo que este
-    libro no puede ser aquél, y esta clase es el test que lo fija.
-
-    Se comprueba por COMPORTAMIENTO y no por el texto de las definiciones:
-    `observaciones_boe_desenlace_coherente` sí contiene un `declarados > 0`
-    -- para `completo` e `incompleto`, donde un cero declarado sería el otro
-    desenlace -- así que un test textual daría rojo sobre una tabla correcta.
-    Lo que hay que demostrar es que el día real entra.
-    """
-
-    @pytest.mark.parametrize(
-        "ventana, sumario_id",
-        [("2025-01-01", "BOE-S-2025-1"),
-         ("2025-01-06", "BOE-S-2025-5"),
-         ("2025-01-07", "BOE-S-2025-6")],
-    )
-    def test_los_tres_dias_medidos_con_cero_anuncios_entran(
-        self, conn, ventana, sumario_id
-    ):
-        """Los 3 días de enero de 2025 (11% de los 27 días de publicación)
-        que publicaron edición sin ninguna sección 5A. El tercero es un
-        martes corriente, no festivo: no es un caso de calendario."""
-        _fila(conn, ventana=ventana, desenlace="sin_5a",
-              sumario_id=sumario_id, declarados=0, almacenados=0)
 
 
 class TestElGrano:

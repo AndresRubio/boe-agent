@@ -239,23 +239,6 @@ class TestRegistrarObservacion:
             (definicion,) = cur.fetchone()
         assert set(re.findall(r"'([^']+)'", definicion)) == set(conteos.ACCIONES)
 
-    def test_las_cinco_acciones_del_conjunto_cerrado_se_aceptan(self, conn):
-        registrar_observacion(
-            conn, ventana="2026-01-01", accion=ACCION_INGERIDA, total_elements=10
-        )
-        registrar_observacion(
-            conn, ventana="2026-01-02", accion=ACCION_REPAGINADA, total_elements=10
-        )
-        registrar_observacion(
-            conn, ventana="2026-01-03", accion=ACCION_SIN_CAMBIOS, total_elements=10
-        )
-        registrar_observacion(
-            conn, ventana="2026-01-04", accion=ACCION_VACIA, error="vacío confirmado"
-        )
-        registrar_observacion(conn, ventana="2026-01-05", accion=ACCION_FALLO, error="x")
-        conn.commit()
-        assert len(_filas(conn)) == 5
-
     def test_dos_observaciones_del_mismo_instante_violan_el_grano(self, conn):
         """`conteos_dia_grano`. No es un CHECK -- es UNIQUE -- así que
         sube cruda por el mismo motivo que en `paginas_redactadas.py`: sería la misma
@@ -352,7 +335,9 @@ class TestRegistrarObservacion:
 @pytest.mark.db
 class TestAccionCoherente:
     """`conteos_dia_accion_coherente`: cada una de las **cinco acciones**,
-    aceptada donde debe y rechazada donde no. Revisión, hallazgo I2: el
+    rechazada donde no debe entrar. Dónde sí entra lo prueban los
+    `test_registra_*` de `TestRegistrarObservacion`, que escriben esas
+    mismas filas y comprueban además qué quedó. Revisión, hallazgo I2: el
     CHECK propuesto en la revisión cubría solo 'fallo'; el coordinador lo
     hizo total sobre las cinco acciones, y esta clase pincha cada una por
     separado para que una futura edición no vuelva a dejar ninguna sin
@@ -447,26 +432,6 @@ class TestAccionCoherente:
         assert self._constraint_de(excinfo) == "conteos_dia_accion_coherente"
         conn.rollback()
 
-    def test_fallo_con_error_de_sonda_se_acepta(self, conn):
-        registrar_observacion(
-            conn, ventana="2026-09-03", accion=ACCION_FALLO, error="timeout"
-        )
-        conn.commit()
-        assert len(_filas(conn)) == 1
-
-    def test_fallo_con_error_accion_y_conteo_de_sonda_se_acepta(self, conn):
-        """El caso sonda-OK/re-paginado-caído: se acepta, y con él el
-        conteo de la sonda sobrevive."""
-        registrar_observacion(
-            conn,
-            ventana="2026-09-03",
-            accion=ACCION_FALLO,
-            total_elements=600,
-            error_accion="timeout al repaginar",
-        )
-        conn.commit()
-        assert len(_filas(conn)) == 1
-
 
 @pytest.mark.db
 class TestVentanaEsIso:
@@ -481,13 +446,6 @@ class TestVentanaEsIso:
         assert excinfo.value.diag.constraint_name == "conteos_dia_ventana_es_iso"
         assert not isinstance(excinfo.value, ErrorIngesta)
         conn.rollback()
-
-    def test_una_ventana_iso_se_acepta(self, conn):
-        registrar_observacion(
-            conn, ventana="2026-09-03", accion=ACCION_INGERIDA, total_elements=1
-        )
-        conn.commit()
-        assert len(_filas(conn)) == 1
 
 
 @pytest.mark.db

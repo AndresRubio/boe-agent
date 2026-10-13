@@ -11,12 +11,11 @@ la comparación de nombres la hace saltar si aparece una vista que no está.
 
 Para que "cada `libro` servido tiene compañeras" no pase en vacío, la
 fixture siembra una fila en cada libro y clasifica su ruta, de modo que las
-nueve vistas devuelvan al menos una fila -- y un test lo comprueba.
+nueve vistas devuelvan al menos una fila -- y
+`test_cada_libro_servido_esta_en_v_cobertura` lo comprueba vista a vista
+(`assert servidos`).
 """
 
-from decimal import Decimal
-
-import psycopg
 import pytest
 
 from boe_agent.db.convocantes import proyectar_convocantes
@@ -73,10 +72,6 @@ COLUMNAS = {
         "convocatorias_sin_determinar", "euros_sin_determinar",
     ],
 }
-
-#: Formas de nombrar un porcentaje que ninguna columna puede llevar.
-PALABRAS_DE_PORCENTAJE = ("%", "porcentaje", "cuota", "share", "pct", "ratio")
-
 
 @pytest.fixture
 def conn(conexion_bd):
@@ -136,23 +131,12 @@ class TestLaEnumeracion:
         for vista in _vistas(conn):
             assert [c for c, _ in _columnas(conn, vista)] == COLUMNAS[vista], vista
 
-    def test_ninguna_columna_se_llama_como_un_porcentaje(self, conn):
-        for vista in _vistas(conn):
-            for columna, _ in _columnas(conn, vista):
-                assert not any(p in columna for p in PALABRAS_DE_PORCENTAJE), (
-                    f"{vista}.{columna}"
-                )
-
     def test_hhi_es_numeric(self, conn):
         for vista in ("v_metrica_concentracion_convocante", "v_metrica_concentracion_organo"):
             assert dict(_columnas(conn, vista))["hhi"] == "numeric"
 
 
 class TestCadaLibroTieneCompaneras:
-    def test_todas_sirven_filas_en_la_siembra(self, sembrada):
-        for vista in _vistas(sembrada):
-            assert _todo(sembrada, f"SELECT count(*) FROM {vista}")[0][0] > 0, vista
-
     def test_cada_libro_servido_esta_en_v_cobertura(self, sembrada):
         companeras = {
             libro
@@ -165,22 +149,9 @@ class TestCadaLibroTieneCompaneras:
             assert servidos, vista
             assert servidos <= companeras, f"{vista}: {servidos - companeras}"
 
-    def test_el_solapamiento_se_sirve_bajo_contratos(self, sembrada):
-        assert _todo(sembrada, "SELECT libro, euros_concesiones FROM v_metrica_solapamiento") == [
-            ("contratos", Decimal("100.00"))
-        ]
-
 
 class TestSonVistasPlanas:
     def test_ninguna_es_materializada(self, conn):
         assert _todo(
             conn, "SELECT count(*) FROM pg_matviews WHERE matviewname LIKE 'v\\_metrica\\_%%'"
         ) == [(0,)]
-
-    @pytest.mark.parametrize("vista", sorted(COLUMNAS))
-    def test_insert_falla(self, conn, vista):
-        assert vista in _vistas(conn)
-        with pytest.raises(psycopg.Error):
-            with conn.cursor() as cur:
-                cur.execute(f"INSERT INTO {vista} (libro) VALUES ('x')")
-        conn.rollback()

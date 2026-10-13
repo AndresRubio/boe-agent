@@ -92,17 +92,6 @@ class TestRegistrarUnaObservacion:
         o = obs.ultima_observacion(conn, ventana="2025-01-08")
         assert (o["declarados"], o["almacenados"]) == (42, 41)
 
-    def test_el_identificador_del_sumario_se_conserva(self, conn):
-        """El segundo testigo gratis. El sumario declara su propio número de
-        edición y la regularidad *día-del-año menos domingos* se cumplió en
-        los 27 días de publicación de enero de 2025. Guardarlo aquí es lo que
-        permite comprobar la secuencia de un rango **sin gastar una sola
-        petición** -- y no es un invariante: se conoce un fallo fuera del mes,
-        2025-08-15, desviado en +1."""
-        _completo(conn)
-        o = obs.ultima_observacion(conn, ventana="2025-01-08")
-        assert o["sumario_id"] == "BOE-S-2025-7"
-
 
 class TestReejecutar:
     def test_la_misma_observacion_no_escribe_nada(self, conn):

@@ -85,9 +85,6 @@ CONTRATO_NUEVO = "nuevo"
 CONTRATO_SIN_CAMBIOS = "sin_cambios"
 CONTRATO_MODIFICADO = "modificado"
 CONTRATO_REPARSEADO = "reparseado"
-DESENLACES_DE_CONTRATO = (
-    CONTRATO_NUEVO, CONTRATO_SIN_CAMBIOS, CONTRATO_MODIFICADO, CONTRATO_REPARSEADO,
-)
 
 #: Lo que se le añade al `detalle` al reabrir una fila. Va en el texto que el
 #: operador lee --no en una columna-- porque `0010` no tiene ninguna donde
@@ -201,7 +198,7 @@ def _vigente(cur, contrato: Contrato) -> tuple[str, datetime] | None:
 def guardar_contrato(
     conn, contrato: Contrato, *, source_url: str, fetched_at: datetime
 ) -> str:
-    """Guarda un contrato y confirma. Devuelve uno de `DESENLACES_DE_CONTRATO`.
+    """Guarda un contrato y confirma. Devuelve uno de los cuatro `CONTRATO_*`.
 
     `fetched_at` es el de la observación de `l0_documentos` cuyos bytes
     produjeron `contrato`. Frente a la versión viva de su grano
