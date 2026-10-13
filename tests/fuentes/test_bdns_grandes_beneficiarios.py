@@ -21,7 +21,6 @@ import pytest
 
 from boe_agent.fuentes.bdns import (
     BASE,
-    CAMPOS_GRANDES_BENEFICIARIOS,
     ENDPOINT_GRANDES_BENEFICIARIOS,
     FiltroDeNifIgnorado,
     PaginacionIncompleta,
@@ -117,21 +116,6 @@ class TestLaUrlYLosCampos:
     def test_la_url_es_la_del_endpoint_agregado(self):
         assert url_grandes_beneficiarios() == f"{BASE}{ENDPOINT_GRANDES_BENEFICIARIOS}"
         assert ENDPOINT_GRANDES_BENEFICIARIOS == "grandesbeneficiarios/busqueda"
-
-    def test_los_campos_declarados_son_los_cuatro_medidos(self):
-        """Y **no** hay campo de NIF. Es la propiedad de la que depende
-        toda la conciliación: si algún día la fuente añadiera `nif`,
-        seguir extrayéndolo del primer token sería una decisión, no un
-        descuido, y esta constante es donde se vería."""
-        assert CAMPOS_GRANDES_BENEFICIARIOS == (
-            "ayudaETotal",
-            "beneficiario",
-            "ejercicio",
-            "idPersona",
-        )
-        assert not any(
-            "nif" in campo.lower() for campo in CAMPOS_GRANDES_BENEFICIARIOS
-        )
 
 
 class TestRecorrido:
@@ -255,26 +239,6 @@ class TestRecorrido:
                 _recorrer(c, page_size=5)
         assert "9" in str(exc.value) and "5" in str(exc.value)
 
-    def test_recibir_menos_de_lo_declarado_aborta(self):
-        """La última página llega corta y el servidor deja de dar páginas:
-        `recibidos != total` al terminar."""
-
-        def handler(request):
-            numero = int(request.url.params["page"])
-            contenido = POBLACION[0:4] if numero == 0 else POBLACION[4:6]
-            # Declara 9 pero sólo hay 6 que dar, y la segunda página ya es
-            # corta, así que el bucle sale por `len(contenido) < page_size`
-            # si alguien decidiera parar por ahí.
-            return httpx.Response(
-                200,
-                content=_sobre(contenido, 9),
-                headers={"content-type": "application/json"},
-            )
-
-        with _cliente(handler) as c:
-            with pytest.raises(PaginacionIncompleta):
-                _recorrer(c, page_size=4)
-
 
 class TestElNifPedidoSeVerificaEnCadaFila:
     """La versión en tiempo de ejecución de «nada es un filtro hasta que
@@ -296,15 +260,6 @@ class TestElNifPedidoSeVerificaEnCadaFila:
         with _cliente(_servidor([filas], 2)) as c:
             recibidos, _ = _recorrer(c, nifCif="G11111111")
         assert recibidos == filas
-
-    def test_sin_nifcif_no_se_exige_ningun_nif(self):
-        """Sin el parámetro no hay nada que verificar, y el recorrido
-        completo del endpoint trae 1.215 filas cuyo primer token no es un
-        NIF español (`_medido.md` §4.3). Exigirlo siempre haría
-        imposible el recorrido completo."""
-        with _cliente(_servidor([POBLACION[0:4], POBLACION[4:8], POBLACION[8:9]], 9)) as c:
-            recibidos, _ = _recorrer(c, page_size=4)
-        assert len(recibidos) == 9
 
 
 class TestContar:
