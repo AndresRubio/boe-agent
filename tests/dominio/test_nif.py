@@ -97,11 +97,14 @@ class TestExtraerNif:
 
 
 class TestExtraccionDeNifParametrizada:
-    """Mismos diez casos que `tests/parseo/test_concesiones.py::TestExtraccionDeNifParametrizada`
-    (Q-8), pero contra `extraer_nif` directamente y sin pasar por
-    `parsear`/la plantilla de registro: la tabla de verdad de una
+    """Los diez casos de Q-8, contra `extraer_nif` directamente y sin pasar
+    por `parsear`/la plantilla de registro: la tabla de verdad de una
     consolidación se prueba sobre valores puros, no a través de un
-    llamante. Las tres mutaciones que motivaron esos diez casos siguen
+    llamante. Nacieron en `tests/parseo/test_concesiones.py`, a través de
+    `parsear`; aquella copia se quitó en `9bd0e4f`, porque
+    `TestConcesionesImportaExtraerNif` (abajo) ya fija que el parser usa
+    este mismo objeto función, así que esta tabla cubre a los dos. Las tres
+    mutaciones que motivaron esos diez casos siguen
     aplicando aquí letra por letra: romper `NIE` (falso negativo, parte
     una entidad), quitar `.upper()` de `extraer_nif` (falso negativo sobre
     minúsculas), y quitar las anclas `^...$` de `CIF` (falso positivo: un
