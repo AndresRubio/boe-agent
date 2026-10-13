@@ -284,9 +284,12 @@ enmascaró no se guarda, y fabricar 20.507 registros para conservar la
 aritmética de página habría dado un fichero de 20 MB para sostener una
 cifra que la cabecera ya declara. Por eso el nombre empieza por
 `organizaciones_` y no por `concesiones_`: quien lo lea no debe confundir
-2.739 con «el día entero». La resta la comprueban
-`tests/fixtures/test_poblaciones.py::TestCuotaDeNoAtribuidos::test_la_declaracion_del_dia_es_internamente_coherente`
-y `tests/fixtures/test_poblaciones.py::test_las_paginas_declaradas_suman_lo_recibido`.
+2.739 con «el día entero». La resta la comprobaban
+`test_poblaciones.py::TestCuotaDeNoAtribuidos::test_la_declaracion_del_dia_es_internamente_coherente`
+y `test_poblaciones.py::test_las_paginas_declaradas_suman_lo_recibido`; desde el 2026-10-13 el
+fichero entero está fijado por su huella (`TestLaCapturaEstaCongelada`, `HUELLAS`), que no deja
+cambiar ni una cifra de la cabecera, y la resta se vuelve a mirar a mano al recapturar (paso 3
+de abajo).
 
 > Corregido 2026-09-13 (revisión de rama, m-2): esta frase citaba
 > `test_la_aritmetica_del_dia_cuadra`, que **no existe** — el
@@ -540,10 +543,14 @@ Quien recapture tiene que:
    registro que fabrique dentro del cubo de no atribuidos: la decisión O2
    es *una entidad por `idPersona`*, y fundir dos borraría una entidad
    real.
-3. **Actualizar las constantes de `test_poblaciones.py`**, que están
-   escritas allí *además* de en la cabecera de cada fichero justamente para
-   que ajustar la cabecera no baste para poner el test verde sobre una
-   población que ya no existe.
+3. **Actualizar `HUELLAS` en `test_poblaciones.py`**, el sha256 de cada
+   fichero, en el mismo commit que la recaptura: ajustar la cabecera no basta
+   para poner el test verde sobre una población que ya no existe, porque
+   cualquier byte cambiado lo pone rojo. Antes de escribir la huella nueva,
+   comprobar a mano lo que hasta el 2026-10-13 comprobaban tests que la huella
+   hizo redundantes: en F3, organizaciones + descartados = recibidos =
+   `total_elements`; en los tres, que las páginas declaradas suman lo
+   recibido. La huella fija un fichero; no dice que el fichero nuevo cuadre.
 
 4. **Contar con que la deriva cosmética pondrá la fixtura roja.** La huella
    es `sha256` de la cadena exacta: un espacio doblado, un espacio final,

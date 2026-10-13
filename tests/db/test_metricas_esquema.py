@@ -122,14 +122,14 @@ class TestLaEnumeracion:
     def test_son_exactamente_las_del_diseno(self, conn):
         assert _vistas(conn) == sorted(COLUMNAS)
 
-    def test_cada_una_tiene_libro_primero_y_de_texto(self, conn):
-        for vista in _vistas(conn):
-            primera = _columnas(conn, vista)[0]
-            assert primera == ("libro", "text"), f"{vista}: {primera}"
-
     def test_columnas_en_el_orden_del_diseno(self, conn):
+        # `libro` va primero porque cada lista de `COLUMNAS` lo pone primero
+        # (P7-C4); su tipo, `text`, no lo ve ninguna comparación de nombres
+        # ni de valores (un `varchar` vuelve a Python como el mismo `str`).
         for vista in _vistas(conn):
-            assert [c for c, _ in _columnas(conn, vista)] == COLUMNAS[vista], vista
+            columnas = _columnas(conn, vista)
+            assert [c for c, _ in columnas] == COLUMNAS[vista], vista
+            assert columnas[0] == ("libro", "text"), f"{vista}: {columnas[0]}"
 
     def test_hhi_es_numeric(self, conn):
         for vista in ("v_metrica_concentracion_convocante", "v_metrica_concentracion_organo"):

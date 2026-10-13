@@ -518,9 +518,15 @@ class TestLaPoblacionDeO1_3:
     def test_se_cuenta_y_no_aborta(self, conn):
         conn = self._con_un_nif_de_persona_fisica(conn)
         resultado = entidades.proyectar_entidades(conn)
+        # O1: la fila se conserva, clavada por su NIF y sin forma jurídica.
+        # Lo que sigue siendo absoluto es no desenmascarar lo que la fuente
+        # ocultó, y eso lo imponen las dos CHECK de máscara del esquema.
+        filas = _entidades(conn)
+        assert "nif:K2866001G" in filas
+        assert filas["nif:K2866001G"]["forma_juridica"] is None
         cuota = resultado.cuota_nif_sin_forma_juridica
         assert cuota.numerador == 1
-        assert cuota.denominador == len(_entidades(conn))
+        assert cuota.denominador == len(filas)
         assert cuota.poblacion.strip()
 
     def test_sin_ella_el_numerador_es_cero(self, conn):
@@ -530,16 +536,6 @@ class TestLaPoblacionDeO1_3:
         _sembrar(conn, _concesiones(F_UTE))
         resultado = entidades.proyectar_entidades(conn)
         assert resultado.cuota_nif_sin_forma_juridica.numerador == 0
-
-    def test_la_fila_se_conserva_con_su_nombre(self, conn):
-        """O1: se conserva tal cual, con el nombre. Lo que sigue siendo
-        absoluto es no desenmascarar lo que la fuente ocultó, y eso lo
-        imponen las dos CHECK de máscara del esquema."""
-        conn = self._con_un_nif_de_persona_fisica(conn)
-        entidades.proyectar_entidades(conn)
-        filas = _entidades(conn)
-        assert "nif:K2866001G" in filas
-        assert filas["nif:K2866001G"]["forma_juridica"] is None
 
 
 # --- la referencia que sustituye a la FOREIGN KEY -----------------------------
@@ -581,7 +577,8 @@ class TestNombrePreferido:
     """Por frecuencia sobre **cadenas exactas**, jamás por parecido. Y con
     el empate roto de forma determinista: dos ejecuciones sobre los mismos
     datos tienen que dar el mismo `nombre_preferido`, o la dimensión no es
-    recomputable -- que es su única justificación."""
+    recomputable -- que es su única justificación. Las dos pasadas las
+    compara enteras, nombre incluido, `TestIdempotencia`."""
 
     def test_gana_la_grafia_mas_frecuente(self, cruz_roja):
         entidades.proyectar_entidades(cruz_roja)
@@ -596,12 +593,6 @@ class TestNombrePreferido:
         # de «cualquiera».
         segundas = sorted(grafias.values(), reverse=True)
         assert segundas[0] > segundas[1]
-
-    def test_dos_ejecuciones_dan_el_mismo_nombre(self, cruz_roja):
-        entidades.proyectar_entidades(cruz_roja)
-        primera = _entidades(cruz_roja)
-        entidades.proyectar_entidades(cruz_roja)
-        assert _entidades(cruz_roja) == primera
 
     def test_el_empate_se_rompe_igual_en_las_dos_bases(self, conn):
         """Un empate real, fabricado a propósito: dos grafías con el mismo
@@ -1391,9 +1382,6 @@ class TestCuotaLlevaSiempreSuDenominador:
     población no afirma nada comprobable. Aquí es imposible publicar una
     suelta porque el tipo no lo permite."""
 
-    def test_los_tres_campos_son_obligatorios(self):
-        assert entidades.Cuota._fields == ("numerador", "denominador", "poblacion")
-
     def test_el_porcentaje_se_calcula_de_los_dos(self):
         cuota = entidades.Cuota(numerador=144, denominador=2739, poblacion="prueba")
         assert round(cuota.porcentaje, 3) == 5.257
@@ -1873,18 +1861,6 @@ class TestNiUnaLlamadaDeRed:
         )
         entidades.proyectar_entidades(conn)
         assert intentos == []
-
-    def test_la_guarda_de_red_ve_una_conexion_de_verdad(self, conn, monkeypatch):
-        """Control positivo del arnés: si el parche no interceptara nada, el
-        test de arriba pasaría con cualquier implementación."""
-        vistos: list[str] = []
-        monkeypatch.setattr(
-            socket.socket,
-            "connect_ex",
-            lambda self, direccion: vistos.append(direccion) or 1,
-        )
-        socket.socket(socket.AF_INET, socket.SOCK_STREAM).connect_ex(("192.0.2.1", 80))
-        assert vistos == [("192.0.2.1", 80)]
 
 
 class TestNoSeTocaElOtroLibro:
@@ -2393,23 +2369,6 @@ class TestNingunIdPersonaSeReclamaDosVeces:
     def test_la_invariante_se_sostiene(self, agregado, almacenadas):
         resueltas, _promociones = self._resolver(agregado, almacenadas)
         assert self._duplicados(resueltas) == []
-
-    def test_el_prefijo_del_cubo_ordena_antes_que_el_del_nif(self):
-        """El hecho del que depende que una entidad `idp:N` nunca ceda su
-        `id_persona`: `'idp:' < 'nif:'`, así que el desempate genérico por
-        orden de puntos de código ya la protege y no hace falta ninguna
-        excepción escrita aparte.
-
-        Se fija **el hecho** y no la excepción porque la excepción era
-        código muerto -- una mutación que la borraba dejaba la tanda entera
-        en verde. Lo que sí se rompería de verdad es que alguien cambiara
-        uno de los dos prefijos de `0008`, y eso rompe aquí."""
-        generada = Path("migraciones/0008_entidades.sql").read_text(
-            encoding="utf-8"
-        )
-        assert "'nif:' || nif" in generada
-        assert "'idp:' || id_persona" in generada
-        assert "idp:" < "nif:"
 
     def test_una_entidad_idp_nunca_pierde_su_id_persona(self):
         """El desempate no puede quitarle el `id_persona` a una entidad

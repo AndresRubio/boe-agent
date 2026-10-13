@@ -135,7 +135,13 @@ and `dead_letter` rows stay until a person reopens them.)*
 
 **Migrations are checksummed** over the whole file, comments included.
 Editing an already-applied one raises `MigracionAlterada`; add a new numbered
-file instead.
+file instead. That error fires only against a database that applied the file,
+so the frozen ones are also pinned offline, by sha256, in
+`tests/db/test_migraciones_congeladas.py`. When a migration is applied to 5433,
+its line goes into `CONGELADAS` in the same change that deletes its text checks:
+text checks on a migration's SQL live only while it is unfrozen. Rules about the
+current schema go on the last definition of each object
+(`tests/db/test_definiciones_vigentes.py`), never on one numbered file.
 
 **L0 is two sibling stores, one per source, `concesiones_versionadas` is L1.**
 `paginas_redactadas` is BDNS's L0 (redacted — the individual filter runs

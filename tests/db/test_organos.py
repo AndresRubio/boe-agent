@@ -462,8 +462,13 @@ class TestLasGuardas:
         assert "órganos" in mensaje
         assert _uno(conn, "SELECT sum(contratos_vigentes) FROM organo") == 50
 
-    def test_no_hay_bandera_para_saltarse_la_guarda(self, conn):
-        assert "forzar" not in inspect.signature(proyectar_organos).parameters
+    def test_no_hay_bandera_para_saltarse_la_guarda(self):
+        # La lista entera de parámetros, no la ausencia de un nombre: una
+        # bandera puede llamarse `forzar`, `saltar_guarda` o `**opciones`.
+        # El precio es que un parámetro inocuo también pone esto en rojo, y
+        # quien lo añada tiene que venir aquí a decir que no salta ninguna
+        # guarda.
+        assert list(inspect.signature(proyectar_organos).parameters) == ["conn"]
 
     def test_dos_pasadas_seguidas_no_mueven_ninguna_fila(self, conn):
         _sembrar_contratos(conn, COMPRADORES_MEDIDOS, veces=3)

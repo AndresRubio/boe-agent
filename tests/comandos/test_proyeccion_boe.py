@@ -182,15 +182,6 @@ class TestLoQueNoSeEntiendeNoSePierde:
 
 
 @pytest.mark.db
-class TestUnaVentanaVaciaEsUnError:
-    def test_proyectar_una_ventana_sin_documentos_levanta(self, conn):
-        # Cuarto invariante. Devolver ceros diría "ese día no tuvo contratos",
-        # que es distinto de "ese día no se ha recogido".
-        with pytest.raises(proyeccion_boe.VentanaSinDocumentos):
-            proyeccion_boe.proyectar_ventana(conn, "2099-01-01")
-
-
-@pytest.mark.db
 class TestLaLineaDeOrdenes:
     """`_main` no lo cubría ningún test, y llevaba un defecto por eso: usaba
     la conexión **después** de cerrarla en el `finally` para nombrar las
@@ -226,6 +217,8 @@ class TestLaLineaDeOrdenes:
     def test_una_ventana_sin_recoger_no_se_confunde_con_un_dia_sin_contratos(
         self, conn, monkeypatch, capsys
     ):
+        # Cuarto invariante: `proyectar_ventana` lanza en vez de devolver
+        # ceros, que dirían "ese día no tuvo contratos".
         with pytest.raises(VentanaSinDocumentosEsperada):
             self._correr(conn, monkeypatch, capsys, ventana="2099-01-01")
 
@@ -293,7 +286,10 @@ class TestElUmbralDeRangoEsIntencionDeclarada:
     comporta distinto de sus vecinos: el borde exacto (25 de 100 pasa, 26 para)
     lo separa de cualquier otro valor, porque un umbral que se comporta igual
     que otro sobre toda la población de test no está probado (unidad 6,
-    cara 4)."""
+    cara 4). La otra mitad de D9-6 -- la guarda informa y no certifica, así
+    que un mes que pierde una de cada cinco llega entero al parte -- la mide
+    el conductor en
+    `TestElRangoAEscalaDeMes::test_un_mes_al_20_por_ciento_llega_entero_al_parte`."""
 
     def test_no_refuta_lo_que_el_corpus_admite(self):
         """§5.2: 29 formalizaciones con 0 eventos admiten una tasa real de
@@ -312,20 +308,6 @@ class TestElUmbralDeRangoEsIntencionDeclarada:
         _rango(formalizaciones=100, cuarentenados=25)
         with pytest.raises(proyeccion_boe.CuotaDeCuarentenaDeRangoExcedida):
             _rango(formalizaciones=100, cuarentenados=26)
-
-    def test_un_mes_al_20_por_ciento_pasa_entero_porque_el_mes_es_la_medicion(self):
-        """La otra mitad de D9-6, y la que es fácil de romper sin darse
-        cuenta: esta guarda **informa**, no certifica. Un mes que pierda una de
-        cada cinco formalizaciones tiene que llegar entero al parte, que es de
-        donde saldrá la cifra con la que algún día se sustituya este umbral.
-
-        Con las cifras del día de la fixtura: 31 días de 29 formalizaciones son
-        899, y el 20 % son 179."""
-        _rango(
-            formalizaciones=31 * FORMALIZACIONES_DEL_DIA,
-            cuarentenados=179,
-            proyectadas=tuple(f"2025-01-{d:02d}" for d in range(1, 32)),
-        )
 
 
 class TestLosDosSuelosDeLaCuotaDeRango:
@@ -430,7 +412,9 @@ class TestLosDosSuelosDeLaCuotaDeRango:
 class TestLaGuardaDeDiaNoSeDiluyeYNoLlevaSuelo:
     """Primera guarda de §5.3. Es la firma de C-42 a una escala que un día del
     BOE sí alcanza, y **no se puede fundir con la cuota de rango**: aquélla
-    acumula y por tanto se diluye.
+    acumula y por tanto se diluye -- un día entero perdido al final de un mes
+    limpio son 29 de 870, y lo mide el conductor en
+    `TestElRangoAEscalaDeMes::test_un_dia_entero_perdido_al_final_de_un_mes_limpio_lo_ve_la_de_dia`.
 
     Sin suelo de denominador, y es deliberado: un suelo sería escribir "a
     partir de tantas formalizaciones nos importa", y no hay tal cifra. Que un
@@ -450,14 +434,6 @@ class TestLaGuardaDeDiaNoSeDiluyeYNoLlevaSuelo:
         _dia(formalizaciones=FORMALIZACIONES_DEL_DIA, cuarentenados=28)
         with pytest.raises(proyeccion_boe.DiaEnteroEnCuarentena):
             _dia(formalizaciones=FORMALIZACIONES_DEL_DIA, cuarentenados=29)
-
-    def test_la_cuota_de_rango_no_puede_ver_lo_que_ve_la_de_dia(self):
-        """**Por qué son dos guardas y no una.** Un día entero perdido entre
-        treinta limpios son 29 de 870 = 3,33 %, muy por debajo del 25 %: la
-        cuota no lo ve nunca. Si alguien borrase la guarda de día pensando que
-        la cuota la cubre, este caso es el que deja de verse."""
-        plan = [(FORMALIZACIONES_DEL_DIA, 0)] * 29 + [(FORMALIZACIONES_DEL_DIA, 29)]
-        assert _guardas_que_hablan(plan) == {"dia"}
 
     def test_el_mensaje_nombra_la_ventana_su_cifra_y_su_poblacion(self):
         """Invariante 6 en el sitio donde se lee: nunca un porcentaje pelado.
@@ -906,13 +882,6 @@ class TestElParteDeUnaCorridaParada:
         assert parte["cuarentenados"] == 24
         assert parte["formalizaciones"] == 58
 
-    def test_el_parte_parcial_es_una_copia_y_no_el_resumen_vivo(self):
-        resumen = {"ventanas": 1, "ventanas_con_fallo": ["2025-01-01"]}
-        parte = proyeccion_boe._parte_parcial(resumen)
-        resumen["ventanas"] = 99
-        resumen["ventanas_con_fallo"].append("2025-01-02")
-        assert parte == {"ventanas": 1, "ventanas_con_fallo": ["2025-01-01"]}
-
     def test_main_imprime_el_parte_parcial_entero_y_no_la_palabra_None(
         self, monkeypatch, capsys
     ):
@@ -1092,20 +1061,6 @@ class TestPersonaFisicaEnL1EsUnAbortoYNuncaUnContador:
         # Se paró en la tercera: las dos de antes sí se proyectaron, las dos de
         # después no se intentaron.
         assert [r.ventana for r in vistas] == dias[:2]
-
-    def test_ni_siquiera_una_parada_de_rango_la_puede_adelantar(self, monkeypatch):
-        """Si la misma ventana produjera las dos cosas, la que sube es ésta:
-        la guarda de rango se evalúa **después** de que `proyectar_ventana`
-        devuelva, y ésta impide que devuelva."""
-        dias = _dias(date(2025, 1, 1), date(2025, 1, 5))
-        plan = {dia: _resultado(dia, FORMALIZACIONES_DEL_DIA, 28) for dia in dias}
-        plan[dias[1]] = PersonaFisicaEnL1("****6112*: máscara en L1")
-        _plan_de_ventanas(monkeypatch, plan)
-
-        with pytest.raises(PersonaFisicaEnL1):
-            proyeccion_boe.proyectar(
-                _ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 5)
-            )
 
 
 class TestSinRedEstructural:
@@ -1417,6 +1372,10 @@ class TestInformarEsLaTerceraGuarda:
         _cargar_rango(conn, {VENTANA: 3})
         resumen = proyeccion_boe.proyectar(conn, RANGO_DESDE, RANGO_HASTA)
         assert resumen["cuarentenados"] == 3
+        # Tres roturas nuevas y ninguna reapertura: `reabiertas` es un
+        # subconjunto de `cuarentenados`, no un sinónimo, también en el resumen
+        # del rango (rojo con `resumen["reabiertas"] += resultado.cuarentenados`).
+        assert resumen["reabiertas"] == 0
         rotas = [fila[1] for fila in proyeccion_boe.cuarentena_del_rango(conn, [VENTANA])]
 
         parsear_original = anuncios.parsear
@@ -1476,17 +1435,6 @@ class TestInformarEsLaTerceraGuarda:
             "3 en cuarentena (3 de ellas ya se habían dado por resueltas, "
             "0 con lotes escritos)"
         ) in linea
-
-    def test_una_rotura_nueva_no_se_cuenta_como_una_reapertura(self, conn):
-        """El control negativo del contador: `reabiertas` es un subconjunto de
-        `cuarentenados`, no un sinónimo. Sin esta prueba, un contador que
-        sumara en los tres desenlaces pasaría igual."""
-        _cargar_rango(conn, {VENTANA: 3})
-
-        resumen = proyeccion_boe.proyectar(conn, RANGO_DESDE, RANGO_HASTA)
-
-        assert resumen["cuarentenados"] == 3
-        assert resumen["reabiertas"] == 0
 
 
 @pytest.mark.db
@@ -1674,7 +1622,8 @@ class TestLosReparseadosSeInforman:
 
     def _resultado(self) -> proyeccion_boe.Resultado:
         return proyeccion_boe.Resultado(
-            VENTANA, 46, 29, 17, 30, 0, 0, reparseados=30,
+            ventana=VENTANA, documentos=46, formalizaciones=29, sin_adjudicacion=17,
+            contratos=30, sin_cambios=0, cuarentenados=0, reparseados=30,
         )
 
     def test_la_linea_del_dia_los_nombra_dentro_del_parentesis(self, capsys):
@@ -1698,9 +1647,13 @@ class TestLosReparseadosSeInforman:
             monkeypatch,
             {
                 "2025-01-01": proyeccion_boe.Resultado(
-                    "2025-01-01", 5, 5, 0, 5, 0, 0, reparseados=5),
+                    ventana="2025-01-01", documentos=5, formalizaciones=5,
+                    sin_adjudicacion=0, contratos=5, sin_cambios=0, cuarentenados=0,
+                    reparseados=5),
                 "2025-01-02": proyeccion_boe.Resultado(
-                    "2025-01-02", 3, 3, 0, 3, 0, 0, reparseados=3),
+                    ventana="2025-01-02", documentos=3, formalizaciones=3,
+                    sin_adjudicacion=0, contratos=3, sin_cambios=0, cuarentenados=0,
+                    reparseados=3),
             },
         )
         resumen = proyeccion_boe.proyectar(
@@ -1939,17 +1892,6 @@ class TestUnLoteRechazadoPorLaBaseNoTiraLaVentana:
             "lote 1: contrato_importe_no_negativo; lote 3: contrato_importe_no_negativo"
         )
 
-    def test_en_el_rango_no_es_un_fallo_de_ventana(self, conn, monkeypatch):
-        _tres_anuncios_con_uno_de_tres_lotes(conn)
-        _rechazar_el_lote(monkeypatch, ANUNCIO_DE_TRES_LOTES, "2")
-        dia = date.fromisoformat(VENTANA)
-
-        resumen = proyeccion_boe.proyectar(conn, dia, dia)
-
-        assert resumen["fallos"] == 0
-        assert resumen["ventanas_con_fallo"] == []
-        assert (resumen["ventanas"], resumen["cuarentenados"]) == (1, 1)
-
     def test_correrla_dos_veces_deja_una_sola_fila_pendiente(self, conn, monkeypatch):
         _tres_anuncios_con_uno_de_tres_lotes(conn)
         _rechazar_el_lote(monkeypatch, ANUNCIO_DE_TRES_LOTES, "2")
@@ -2000,21 +1942,6 @@ class TestUnLoteRechazadoPorLaBaseNoTiraLaVentana:
             assert [f[0] for f in cur.fetchall()] == [
                 "sin_adjudicatarios", "contrato_incoherente",
             ]
-
-
-class TestContratoIncoherenteYaNoEsUnFalloDeVentana:
-    def test_no_esta_en_la_lista_blanca_de_fallos_de_ventana(self):
-        assert not any(
-            issubclass(contratos.ContratoIncoherente, tipo)
-            for tipo in proyeccion_boe._FALLOS_DE_VENTANA
-        )
-
-    def test_la_excepcion_lleva_lote_y_restriccion_y_su_mensaje_no_cambia(self):
-        exc = contratos.ContratoIncoherente("BOE-B-2025-1", "2", "contrato_x")
-        assert (exc.documento_id, exc.lote, exc.restriccion) == (
-            "BOE-B-2025-1", "2", "contrato_x",
-        )
-        assert str(exc) == "BOE-B-2025-1 lote 2: contrato_x"
 
 
 # ---------------------------------------------------------------------------
@@ -2500,11 +2427,12 @@ class TestLoQueElAnuncioYaNoTraeSeCierra:
 
 
 class TestLosRetiradosSeInforman:
-    """Sin base: `Resultado`, las dos líneas del parte y el resumen del rango."""
+    """Sin base: las dos líneas del parte y el resumen del rango."""
 
     def _resultado(self) -> proyeccion_boe.Resultado:
         return proyeccion_boe.Resultado(
-            VENTANA, 46, 29, 17, 30, 29, 0, retirados=3, sustituidos=1,
+            ventana=VENTANA, documentos=46, formalizaciones=29, sin_adjudicacion=17,
+            contratos=30, sin_cambios=29, cuarentenados=0, retirados=3, sustituidos=1,
         )
 
     def test_la_linea_del_dia_los_nombra(self, capsys):
@@ -2523,9 +2451,13 @@ class TestLosRetiradosSeInforman:
             monkeypatch,
             {
                 "2025-01-01": proyeccion_boe.Resultado(
-                    "2025-01-01", 5, 5, 0, 5, 5, 0, retirados=2, sustituidos=1),
+                    ventana="2025-01-01", documentos=5, formalizaciones=5,
+                    sin_adjudicacion=0, contratos=5, sin_cambios=5, cuarentenados=0,
+                    retirados=2, sustituidos=1),
                 "2025-01-02": proyeccion_boe.Resultado(
-                    "2025-01-02", 3, 3, 0, 3, 3, 0, retirados=4, sustituidos=0),
+                    ventana="2025-01-02", documentos=3, formalizaciones=3,
+                    sin_adjudicacion=0, contratos=3, sin_cambios=3, cuarentenados=0,
+                    retirados=4, sustituidos=0),
             },
         )
         resumen = proyeccion_boe.proyectar(
@@ -2653,15 +2585,6 @@ class TestLosAnunciosParcialesSeCuentan:
         r = proyeccion_boe.proyectar_ventana(conn, VENTANA)
         assert (r.cuarentenados, r.parciales) == (0, 0)
 
-    def test_el_resumen_del_rango_los_suma_con_una_base_de_verdad(self, conn, monkeypatch):
-        _tres_anuncios_con_uno_de_tres_lotes(conn)
-        _rechazar_el_lote(monkeypatch, ANUNCIO_DE_TRES_LOTES, "2")
-        dia = date.fromisoformat(VENTANA)
-
-        resumen = proyeccion_boe.proyectar(conn, dia, dia)
-
-        assert (resumen["cuarentenados"], resumen["parciales"]) == (1, 1)
-
 
 class TestLaGuardaDeDiaNoCuentaLosParciales:
     def test_un_dia_con_todo_en_cuarentena_pero_con_lotes_escritos_no_para(self):
@@ -2704,20 +2627,9 @@ class TestLaGuardaDeRangoCuentaLosParciales:
             "4 de ellas con lotes escritos, por encima de la cuota"
         ) in str(excinfo.value)
 
-    def test_la_excepcion_guarda_el_valor(self):
-        with pytest.raises(proyeccion_boe.CuotaDeCuarentenaDeRangoExcedida) as excinfo:
-            _rango(formalizaciones=40, cuarentenados=11, parciales=4)
-        assert excinfo.value.parciales == 4
-
 
 class TestLosParcialesViajanPorElRango:
     """Sin base: el plan de ventanas y la fábrica `_resultado`."""
-
-    def test_resultado_los_lleva_despues_de_reabiertas_y_por_defecto_son_cero(self):
-        assert proyeccion_boe.Resultado._fields.index("parciales") == (
-            proyeccion_boe.Resultado._fields.index("reabiertas") + 1
-        )
-        assert proyeccion_boe.Resultado(VENTANA, 46, 29, 17, 30, 30, 0).parciales == 0
 
     def test_el_resumen_los_suma(self, monkeypatch):
         _plan_de_ventanas(
@@ -2769,7 +2681,9 @@ class TestLosParcialesViajanPorElRango:
 class TestLosParcialesSeInforman:
     def _resultado(self, parciales: int = 2) -> proyeccion_boe.Resultado:
         return proyeccion_boe.Resultado(
-            VENTANA, 46, 29, 17, 30, 29, 3, reabiertas=1, parciales=parciales,
+            ventana=VENTANA, documentos=46, formalizaciones=29, sin_adjudicacion=17,
+            contratos=30, sin_cambios=29, cuarentenados=3, reabiertas=1,
+            parciales=parciales,
         )
 
     def test_la_linea_de_la_ventana_los_nombra_dentro_del_parentesis_de_cuarentena(

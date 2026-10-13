@@ -3,7 +3,9 @@ todas las migraciones (unidad S9b, diseño
 `docs/superpowers/specs/2026-09-30-unidad-s9b-importe-cero-design.md`, §2.1).
 
 - **un lote a 0,00 euros entra**: es lo que el BOE publica (42 de 1.648
-  contratos de enero y febrero de 2025), no un error del parser;
+  contratos de enero y febrero de 2025), no un error del parser (lo prueba
+  por el camino de escritura real `test_contratos.py::…::test_un_importe_de_cero_se_guarda`,
+  y aquí `TestLaCompaneraDelCero` siembra lotes a cero);
 - **un céntimo negativo sigue sin entrar**, y la guarda que salta es
   `contrato_importe_no_negativo` (el negativo entero, `NaN` e `Infinity`
   los prueba `test_contratos_esquema.py`; que `contrato_importe_positivo`
@@ -42,12 +44,6 @@ def conn(conexion_bd):
 
 
 class TestElImporte:
-    def test_un_lote_a_cero_entra(self, conn):
-        _fila(conn, importe_adjudicacion="0.00")
-        with conn.cursor() as cur:
-            cur.execute("SELECT importe_adjudicacion FROM contrato")
-            assert cur.fetchall() == [(Decimal("0.00"),)]
-
     def test_lo_que_no_es_un_importe_no_negativo_no_entra(self, conn):
         # El céntimo negativo, la frontera de `>= 0`. El negativo entero,
         # `NaN` e `Infinity` los rechaza `test_contratos_esquema.py`.

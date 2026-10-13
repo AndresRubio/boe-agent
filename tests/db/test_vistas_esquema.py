@@ -10,18 +10,12 @@ La regla que cada conjunto cerrado sostiene (`v_concesion_rollup` no lleva
 para que el fallo nombre la regla y no sólo una diferencia de conjuntos.
 """
 
-import re
 from decimal import Decimal
 
 import pytest
 
 from boe_agent.db.convocantes import proyectar_convocantes
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
-from tests.apoyo.migracion_texto import (
-    cuerpo_de_columna_generada,
-    cuerpo_de_vista,
-    ultima_que_define_vista,
-)
 
 
 @pytest.fixture
@@ -203,44 +197,6 @@ class TestVCoberturaColumnas:
         assert tipos == {"numerador": "numeric", "denominador": "numeric"}
 
 
-#: Las tres columnas del triple crudo, en el orden en que la clave las
-#: concatena. Sirven para reescribir la expresión GENERADA de
-#: `convocante_grafia.clave_grafia` sobre las columnas de `concesion`, que
-#: es literalmente lo que el join del rollup afirma: que el triple de una
-#: concesión, codificado igual, ES la clave de su grafía.
-_NIVELES = (("nivel1_raw", "c.nivel1"), ("nivel2_raw", "c.nivel2"),
-            ("nivel3_raw", "c.nivel3"))
-
-
-def _expresion_del_join_del_rollup() -> str:
-    """El lado izquierdo del `ON ... = g.clave_grafia` de
-    `v_concesion_rollup`, leído del `.sql`.
-
-    Se lee el texto en vez de escribirlo aquí por el motivo de
-    `tests/apoyo/migracion_texto.py`: una tercera copia de la codificación
-    se comporta igual que las otras dos hasta el día en que diverge."""
-    camino = ultima_que_define_vista("v_concesion_rollup")
-    cuerpo = cuerpo_de_vista(camino.read_text(encoding="utf-8"), "v_concesion_rollup")
-    coincidencia = re.search(r"\bON\s+(.*?)=\s*g\.clave_grafia", cuerpo, re.DOTALL)
-    assert coincidencia is not None, (
-        "el join de `v_concesion_rollup` a `convocante_grafia` ya no es una "
-        "igualdad contra `g.clave_grafia`: esta atadura compara la "
-        "codificación de la vista contra la de la columna generada de "
-        "`0012`, y sin esa igualdad no hay nada que comparar"
-    )
-    return coincidencia.group(1).strip()
-
-
-def _expresion_de_la_clave_generada() -> str:
-    """La expresión de `convocante_grafia.clave_grafia` (`0012`),
-    reescrita sobre las columnas de `concesion`."""
-    sql = (DIRECTORIO_POR_DEFECTO / "0012_convocantes.sql").read_text(encoding="utf-8")
-    expresion = cuerpo_de_columna_generada(sql, "clave_grafia")
-    for crudo, columna in _NIVELES:
-        expresion = re.sub(rf"\b{crudo}\b", columna, expresion)
-    return expresion.strip()
-
-
 def _sembrar_dos_concesiones(conn) -> None:
     """Una fila con los tres niveles y otra con `nivel3` NULO -- los dos
     casos que la codificación tiene que tratar distinto (`E'\\x1E'` marca
@@ -299,19 +255,13 @@ class TestLaClaveDelJoinEsLaDeLaColumnaGenerada:
     significan lo mismo mientras la codificación de la vista sea byte a
     byte la de la columna generada de `0012`: un separador distinto, o un
     `coalesce` olvidado, y el join deja de encontrar pareja **en
-    silencio**, justo sobre las filas con un nivel NULO."""
+    silencio**, justo sobre las filas con un nivel NULO.
 
-    def test_las_dos_expresiones_dan_lo_mismo_sobre_las_dos_formas(self, conn):
-        _sembrar_dos_concesiones(conn)
-        consulta = (
-            f"SELECT bool_and(({_expresion_del_join_del_rollup()})"
-            f" IS NOT DISTINCT FROM ({_expresion_de_la_clave_generada()})),"
-            f" count(*) FROM concesion AS c"
-        )
-        with conn.cursor() as cur:
-            cur.execute(consulta)
-            coinciden, cuantas = cur.fetchone()
-        assert (coinciden, cuantas) == (True, 2)
+    Se comprueba por el join de verdad, contra la `clave_grafia` que la
+    base genera: una divergencia de codificación en cualquiera de los dos
+    lados deja huérfana una de las dos filas sembradas (comprobado cambiando
+    el separador de la vista, quitando su `coalesce` de `nivel3` y cambiando
+    el separador de la columna generada de `0012`)."""
 
     def test_las_dos_formas_encuentran_su_convocante(self, conn):
         _sembrar_dos_concesiones(conn)

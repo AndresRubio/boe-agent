@@ -2,8 +2,9 @@
 P3b): el adjudicatario del BOE se busca por su nombre. Criterios P3b-C1 a
 C6 y C14 del diseño
 (`docs/superpowers/specs/2026-09-24-unidad-p3b-adjudicatarios-design.md`
-§2.1, §5); las ataduras de texto viven en
-`tests/db/test_adjudicatarios_texto.py`.
+§2.1, §5); el `COLLATE "C"` del desempate, que ningún test en tiempo de
+ejecución ve, se ata a la última definición de la función en
+`tests/db/test_definiciones_vigentes.py`.
 
 ## De dónde sale cada población
 
@@ -197,7 +198,7 @@ class TestElNombre:
 
     # La colación por defecto del contenedor de test ya ordena byte a byte,
     # así que esto NO prueba `COLLATE "C"` en tiempo de ejecución (eso lo
-    # ata `tests/db/test_adjudicatarios_texto.py` al texto de la migración)
+    # ata `tests/db/test_definiciones_vigentes.py` al texto de su definición)
     # -- prueba que el empate se resuelve con un orden determinista y no
     # con un `max` sin desempate.
     def test_el_empate_entre_grafias_igual_de_frecuentes_se_resuelve_siempre_igual(self, conn):

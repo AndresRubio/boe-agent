@@ -347,8 +347,13 @@ class TestLasGuardas:
         proyectar_convocantes(conn)
         assert _uno(conn, "SELECT sum(concesiones_vigentes) FROM convocante") == 45
 
-    def test_no_hay_bandera_para_saltarse_la_guarda(self, conn):
-        assert "forzar" not in inspect.signature(proyectar_convocantes).parameters
+    def test_no_hay_bandera_para_saltarse_la_guarda(self):
+        # La lista entera de parámetros, no la ausencia de un nombre: una
+        # bandera puede llamarse `forzar`, `saltar_guarda` o `**opciones`.
+        # El precio es que un parámetro inocuo también pone esto en rojo, y
+        # quien lo añada tiene que venir aquí a decir que no salta ninguna
+        # guarda.
+        assert list(inspect.signature(proyectar_convocantes).parameters) == ["conn"]
 
 
 class TestElCandadoYLaTransaccion:

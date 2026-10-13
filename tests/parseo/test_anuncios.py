@@ -45,23 +45,19 @@ class TestLaReglaEsLaEtiqueta:
             (i, t) for i, t in _todas() if "Formalización contrato" in t
         ]
         assert len(formalizaciones) == 32, "la fixtura cambió de población"
+        # Entre ellas, los 3 anuncios de plantilla B (raíz `5`): un parser
+        # anclado en el número los perdería, que es el 11,4% histórico del §03.
+        # 26 + las dos de S9c + la de S9d (385), que son de plantilla A.
+        por_raiz = Counter(
+            re.search(r"<dt>\s*(\d+)\.\s*Adjudicatarios", t).group(1)
+            for _, t in formalizaciones
+        )
+        assert por_raiz == {"12": 29, "5": 3}, "la fixtura cambió de población"
         for identificador, texto in formalizaciones:
             salida = parsear(texto, identificador)
             assert isinstance(salida, list), f"{identificador}: {salida}"
+            # Cuarto invariante: un resultado vacío es un error, no un dato.
             assert salida, f"{identificador}: lista vacía"
-
-    def test_la_raiz_5_se_lee_igual_que_la_12(self):
-        # Los 3 anuncios de plantilla B. Un parser anclado en el número los
-        # perdería, que es el 11,4% histórico del §03.
-        por_raiz = {"12": 0, "5": 0}
-        for identificador, texto in _todas():
-            m = re.search(r"<dt>\s*(\d+)\.\s*Adjudicatarios", texto)
-            if not m:
-                continue
-            por_raiz[m.group(1)] = por_raiz.get(m.group(1), 0) + 1
-            assert isinstance(parsear(texto, identificador), list)
-        # 26 + las dos de S9c + la de S9d (385), que son de plantilla A.
-        assert por_raiz == {"12": 29, "5": 3}
 
 
 class TestLaProfundidadDecideSiHayLotes:
@@ -170,33 +166,19 @@ class TestUnaLicitacionNoEsUnDefecto:
         with pytest.raises(NoEsUnaFormalizacion):
             parsear(_anuncio(licitacion), licitacion)
 
-    def test_y_no_devuelve_lista_vacia(self):
-        # Cuarto invariante: un resultado vacío es un error, no un dato.
-        for identificador, texto in _todas():
-            try:
-                salida = parsear(texto, identificador)
-            except NoEsUnaFormalizacion:
-                continue
-            if isinstance(salida, list):
-                assert salida, f"{identificador} devolvió []"
-
 
 class TestLoQueNoSeEntiendeSeCuarentena:
     def test_una_formalizacion_sin_bloque_de_adjudicatarios_se_cuarentena(self):
         texto = _anuncio("BOE-B-2025-8960").replace("Adjudicatarios", "Agraciados")
         salida = parsear(texto, "BOE-B-2025-8960")
         assert isinstance(salida, ContratoEnCuarentena)
+        assert salida.invariante == "sin_adjudicatarios"
         assert "Adjudicatarios" in salida.detalle
 
     def test_una_formalizacion_sin_importe_se_cuarentena(self):
         texto = _anuncio("BOE-B-2025-8960").replace("Valor de las ofertas", "Precio")
         salida = parsear(texto, "BOE-B-2025-8960")
         assert isinstance(salida, ContratoEnCuarentena)
-
-    def test_la_cuarentena_dice_que_invariante_se_rompio(self):
-        texto = _anuncio("BOE-B-2025-8960").replace("Adjudicatarios", "Agraciados")
-        salida = parsear(texto, "BOE-B-2025-8960")
-        assert salida.invariante in {"sin_adjudicatarios", "sin_importe", "xml_ilegible"}
 
     def test_un_xml_roto_se_cuarentena_y_no_revienta(self):
         salida = parsear("<documento", "BOE-B-2025-0000")

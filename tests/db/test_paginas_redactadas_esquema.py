@@ -2,9 +2,14 @@
 
 Mismo patrón que `tests/db/test_documentos_integros_esquema.py`: INSERT crudo
 para que sea la COLUMNA la que rechace, y el nombre exacto de la restricción,
-no "algo falló". La fila válida entra para que el test no pase por rechazar
-cualquier cosa, y trae UN registro: `l0_paginas_pagina_no_vacia` salta
-antes que la ventana si no.
+no "algo falló" -- es ese nombre lo que impide que el test pase porque la fila
+se rechace por otra cosa. La fila trae UN registro: `l0_paginas_pagina_no_vacia`
+saltaría antes que la ventana si no.
+
+Que una ventana ISO entra no tiene test propio desde la poda del 2026-10-13:
+lo escriben todos los `guardar_pagina` de `tests/db/test_paginas_redactadas.py`
+(`2026-09-03`) y el INSERT crudo de `tests/comandos/test_cobertura.py`
+(`2025-01-15`).
 """
 
 import psycopg
@@ -39,9 +44,6 @@ def _fila(conn, *, ventana: str) -> None:
 
 
 class TestLaVentanaEsFechaIso:
-    def test_una_fecha_iso_entra(self, conn):
-        _fila(conn, ventana="2025-01-15")
-
     @pytest.mark.parametrize(
         "ventana",
         ["2025-01-01/2025-01-31", "2025-1-15", "15/01/2025", ""],

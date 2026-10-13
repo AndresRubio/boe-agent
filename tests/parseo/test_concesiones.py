@@ -514,28 +514,25 @@ class TestImportesComoDecimal:
 class TestRutaMigracionConcesion:
     """Unidad 4, limpieza de integración: `_ruta_migracion_concesion` se
     redujo a un único candidato (la raíz de este repositorio) -- ver su
-    docstring. Dos propiedades que hay que poder ver fallar para creer
-    que se comprueban de verdad:
+    docstring. La propiedad que hay que poder ver fallar para creer que se
+    comprueba de verdad: devuelve `None` -- nunca lanza, nunca inventa una
+    ruta, nunca mira otro checkout -- cuando no está, simulado sin tocar
+    `migraciones/0007_l1_concesiones.sql` (el runner de migraciones calcula
+    el checksum del fichero entero: editarlo por una prueba lo rompería de
+    verdad). La simulación fuerza la raíz que la función deriva de su
+    propio `__file__`, apuntándola a un directorio temporal vacío --
+    ninguna de las tres tandas de atadura
+    (`TestColumnasDeDominioCoincidenConLaMigracion`,
+    `TestNulabilidadDeConcesionCoincideConLaMigracion`,
+    `TestInvariantesCoincidenConLaMigracion`) se ve afectada, porque cada
+    una llama a la función real dentro de su propio test.
 
-    - Encuentra la migración real cuando está donde tiene que estar (hoy,
-      siempre: está fusionada en esta rama).
-    - Devuelve `None` -- nunca lanza, nunca inventa una ruta -- cuando no
-      está, simulado sin tocar `migraciones/0007_l1_concesiones.sql` (el
-      runner de migraciones calcula el checksum del fichero entero:
-      editarlo por una prueba lo rompería de verdad). La simulación fuerza
-      la raíz que la función deriva de su propio `__file__`, apuntándola a
-      un directorio temporal vacío -- ninguna de las tres tandas de
-      atadura (`TestColumnasDeDominioCoincidenConLaMigracion`,
-      `TestNulabilidadDeConcesionCoincideConLaMigracion`,
-      `TestInvariantesCoincidenConLaMigracion`) se ve afectada, porque cada
-      una llama a la función real dentro de su propio test."""
-
-    def test_encuentra_la_migracion_en_la_raiz_de_este_repo(self):
-        ruta = _ruta_migracion_concesion()
-
-        assert ruta is not None
-        assert ruta.name == "0007_l1_concesiones.sql"
-        assert ruta.is_file()
+    *2026-10-13:* la otra propiedad, «encuentra la migración real», ya no
+    tiene test propio: las tres ataduras se ponen rojas si la función
+    devuelve `None` o apunta a otro fichero (medido con las dos
+    mutaciones). Ésta sí lo necesita: inventar la ruta o buscar en el
+    directorio de trabajo deja las tres en verde, porque en este árbol el
+    fichero siempre está."""
 
     def test_devuelve_none_si_no_esta_en_la_raiz_de_este_repo(self, monkeypatch, tmp_path):
         # `tmp_path` no tiene ni `migraciones/` ni el fichero: apunta el
@@ -621,23 +618,6 @@ class TestNulabilidadDeConcesionCoincideConLaMigracion:
                 f"Concesion.{campo} tiene el tipo {pista!r} "
                 f"(¿opcional? {es_opcional}) -- no coinciden"
             )
-
-    def test_el_parser_de_nulabilidad_detecta_not_null_sobre_sql_de_prueba(self):
-        # Unidad de _columnas_con_nulabilidad en sí, sobre un CREATE TABLE
-        # fabricado en memoria: el mismo experimento que el revisor hizo a
-        # mano contra la migración real (nivel2 -> NOT NULL, importe ->
-        # text), fijado aquí como test permanente en vez de una
-        # verificación manual que no deja rastro.
-        sql_de_prueba = """
-        CREATE TABLE ejemplo (
-          a text NOT NULL,
-          b text,
-          c integer NOT NULL, -- comentario que no cuenta como código
-          d integer -- NOT NULL sólo en el comentario, no en el código
-        );
-        """
-        columnas = _columnas_con_nulabilidad(sql_de_prueba, "ejemplo")
-        assert columnas == {"a": True, "b": False, "c": True, "d": False}
 
 
 class TestInvariantesCoincidenConLaMigracion:
@@ -1433,32 +1413,6 @@ class TestInstrumentoDesconocidoDetalleSaneado:
         assert "RARO QUE NO EXISTE" in resultado.detalle
 
 
-class TestHashes:
-    def test_parsear_el_mismo_registro_dos_veces_da_los_mismos_hashes(self):
-        instrumentos = _instrumentos()
-        registro = _plantilla()
-
-        r1 = parsear(copy.deepcopy(registro), instrumentos=instrumentos)
-        r2 = parsear(copy.deepcopy(registro), instrumentos=instrumentos)
-
-        assert isinstance(r1, Concesion) and isinstance(r2, Concesion)
-        assert r1.content_hash == r2.content_hash
-        assert r1.fila_hash == r2.fila_hash
-
-    def test_dos_registros_que_difieren_en_un_campo_dan_fila_hash_distinto(self):
-        instrumentos = _instrumentos()
-        registro = _plantilla()
-        otro = copy.deepcopy(registro)
-        otro["nivel1"] = registro["nivel1"] + " (variante de test)"
-
-        r1 = parsear(registro, instrumentos=instrumentos)
-        r2 = parsear(otro, instrumentos=instrumentos)
-
-        assert isinstance(r1, Concesion) and isinstance(r2, Concesion)
-        assert r1.fila_hash != r2.fila_hash
-        assert r1.content_hash != r2.content_hash
-
-
 def _registro_base_determinista() -> dict:
     """Una copia de un registro real de organización con todos los campos
     que `TestFilaHashDependeDeCadaCampoNormalizado` va a mutar fijados a un
@@ -1499,7 +1453,14 @@ class TestFilaHashEsIndependienteDeContentHash:
     revisor: `fila_hash = content_hash` deja la tanda completa en `335
     passed`, porque el único test anterior (`nivel1` distinto) mueve los
     dos hashes a la vez y no distingue una función de la otra. Estos dos
-    tests exigen que se muevan por separado, en las dos direcciones."""
+    tests exigen que se muevan por separado, en las dos direcciones.
+
+    *2026-10-13:* aquel test (`TestHashes`, con su gemelo «el mismo registro
+    dos veces da los mismos hashes») se quitó. Lo que fijaba lo fijan éstos
+    y los dos de abajo, medido por mutación: un hash no determinista pone
+    rojo a los de esta clase, un hash constante también, y un campo que
+    deja de entrar en cualquiera de los dos payloads lo ve
+    `TestFilaHashCubreTodosLosValoresNormalizados`."""
 
     def test_mismo_crudo_con_instrumentos_distintos_mueve_solo_fila_hash(self):
         # Simula "se arregló el parser" sin tocar el crudo en absoluto: la
@@ -2139,7 +2100,18 @@ class TestElRecorteDeColumnasNoSeDejaEnganarPorUnComentario:
     consolidación de `migracion_texto` había dejado fuera.
 
     Estos tests no tocan ninguna migración: construyen el SQL aquí, con
-    las dos trampas, y le preguntan a la función."""
+    las dos trampas, y le preguntan a la función.
+
+    *2026-10-13:* son lo único que se pone rojo si
+    `_columnas_con_nulabilidad` deja de pasar el SQL por `sin_comentarios`:
+    sobre `0007` congelada las ataduras dan lo mismo, porque ningún
+    comentario suyo cae en las trampas. El control sin trampa se quitó:
+    cada defecto que veía (conjunto vacío, sólo las `NOT NULL`, perder la
+    última columna) pone rojos también a estos dos, que piden el mismo
+    conjunto entero. Y el test de la nulabilidad sobre SQL fabricado, que
+    vivía en `TestNulabilidadDeConcesionCoincideConLaMigracion`, también:
+    leer mal `NOT NULL` pone roja a la atadura sobre `0007`, y quitar los
+    dos recortes de comentarios pone rojos a estos dos."""
 
     _TABLA = (
         "CREATE TABLE ejemplo (\n"
@@ -2149,13 +2121,6 @@ class TestElRecorteDeColumnasNoSeDejaEnganarPorUnComentario:
         "  CONSTRAINT ejemplo_primera_no_vacia CHECK (primera <> '')\n"
         ");\n"
     )
-
-    def test_las_tres_columnas_sin_trampa(self):
-        assert _columnas_de_tabla(self._TABLA, "ejemplo") == {
-            "primera",
-            "segunda",
-            "tercera",
-        }
 
     def test_un_comentario_que_cita_la_cabecera_no_secuestra_el_recorte(self):
         sql = "-- Ojo: aquí se define CREATE TABLE ejemplo ( ... )\n" + self._TABLA

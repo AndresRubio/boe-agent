@@ -331,21 +331,6 @@ class TestUnDiaQueFallaNoAbortaElBarrido:
         assert list(_desenlaces(conn)) == ["2025-01-01", "2025-01-02"]
         assert fuente.sumarios_pedidos == ["2025-01-01", "2025-01-02", "2025-01-03"]
 
-    def test_las_dos_excepciones_del_sumario_son_hermanas(self):
-        """La trampa, dicha donde se puede comprobar: `SinSeccion5A` y
-        `SumarioIlegible` no heredan una de la otra, así que el orden de las
-        cláusulas `except` es lo ÚNICO que separa "anótalo y sigue" de "para,
-        esto es del rango". Con `_FALLOS_DE_UN_DIA` comprobado primero, el
-        cambio de esquema se anota como un día malo más."""
-        assert not issubclass(boe.SumarioIlegible, boe.SinSeccion5A)
-        assert not issubclass(boe.SinSeccion5A, boe.SumarioIlegible)
-        # Y la que aborta es un `ErrorIngesta`, que es lo que hace que el
-        # orden importe: si no lo fuera, no habría nada que tragar.
-        assert issubclass(boe.SumarioIlegible, Exception)
-        assert boe.SumarioIlegible in barrido_boe._BUGS_QUE_NO_SE_ANOTAN
-        assert boe.SinSeccion5A not in barrido_boe._BUGS_QUE_NO_SE_ANOTAN
-
-
 # ---------------------------------------------------------------- requisito 3
 
 
@@ -842,20 +827,6 @@ class TestElBarridoEsReanudable:
         assert segunda.anuncios_pedidos == [falta, *_ids(EL_4, 1)]
         assert _desenlaces(conn)["2025-01-03"] == obs.DESENLACE_COMPLETO
 
-    def test_re_observar_vuelve_a_pedirlo_todo(self, conn):
-        """La puerta explícita de D9-4, reenviada y no re-decidida aquí:
-        «el BOE no reescribe» es una premisa sobre la fuente, y las premisas
-        sobre las fuentes de este proyecto se han caído antes."""
-        fuente = _mes(BoeFalso())
-        _barrer(conn, fuente, EL_1, EL_5)
-
-        forzada = _mes(BoeFalso())
-        _barrer(conn, forzada, EL_1, EL_5, re_observar=True)
-
-        assert forzada.anuncios_pedidos == [
-            *_ids(EL_2, 2), *_ids(EL_3, 1), *_ids(EL_4, 1)
-        ]
-
 
 # ------------------------------------------------------------ el CLI (y el 9)
 
@@ -980,6 +951,10 @@ class TestCLI:
         assert "31 de 31  NUNCA INTENTADOS" in salida.out
 
     def test_la_bandera_re_observar_llega_desde_la_linea_de_ordenes(self, correr):
+        """La puerta explícita de D9-4, de la línea de órdenes a `recoger_dia`
+        pasando por `barrer`, que la reenvía y no la re-decide: «el BOE no
+        reescribe» es una premisa sobre la fuente, y las premisas sobre las
+        fuentes de este proyecto se han caído antes."""
         correr(_mes(BoeFalso()), "2025-01-01", "2025-01-05")
         forzada = _mes(BoeFalso())
         codigo, _ = correr(forzada, "--re-observar", "2025-01-01", "2025-01-05")

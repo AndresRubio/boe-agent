@@ -1,7 +1,9 @@
-"""Capa L0 para concesiones: serialización canónica, hash de contenido y
-almacén append-only por página.
+"""Capa L0 para concesiones: hash de contenido y almacén append-only por
+página.
 
-Los seis criterios de la unidad 2 viven aquí y en tests/fuentes/test_bdns.py. Cada
+Los seis criterios de la unidad 2 viven aquí y en tests/fuentes/test_bdns.py,
+salvo el sexto (la serialización canónica es determinista), que desde la poda
+del 2026-10-13 vive junto a su módulo, en tests/dominio/test_canonico.py. Cada
 uno tiene que poder fallar; donde el criterio es "una guarda existe", el
 test comprueba que la guarda *rechaza*, no solo que el camino feliz pasa.
 
@@ -9,6 +11,7 @@ Ver docs/superpowers/specs/ingestion/07-layers.md y 05-scope-rules.md.
 """
 
 import hashlib
+import inspect
 import json
 
 import httpx
@@ -30,7 +33,6 @@ from boe_agent.db.paginas_redactadas import (
     RegistroL0,
     cobertura,
     guardar_pagina,
-    hash_canonico,
     leer_ventana,
     serializar_canonico,
 )
@@ -185,55 +187,6 @@ class EspiaSQL:
         return [s for s in self.sentencias if s.lstrip().upper().startswith(verbo)]
 
 
-class TestSerializarCanonico:
-    """Criterio 6: el serializador es determinista. Es de carga ahora que
-    el hash es sobre *nuestra* serialización y no sobre los bytes de la
-    respuesta: si el mismo contenido produjera bytes distintos, cada
-    re-ejecución parecería una corrección y L0 crecería sin límite
-    fabricando eventos de cambio que nunca ocurrieron."""
-
-    def test_el_orden_de_las_claves_no_cambia_los_bytes(self):
-        uno = [{"id": 1, "beneficiario": "A ORG", "importe": 10.5}]
-        otro = [{"importe": 10.5, "beneficiario": "A ORG", "id": 1}]
-
-        assert serializar_canonico(uno) == serializar_canonico(otro)
-        assert hash_canonico(serializar_canonico(uno)) == hash_canonico(
-            serializar_canonico(otro)
-        )
-
-    def test_el_dia_entero_serializa_igual_con_las_claves_barajadas(self):
-        """El caso pequeño puede pasar por casualidad; este recorre los 600
-        registros reales con sus 19 claves invertidas una a una."""
-        registros = servidor_concesiones.registros_del_dia()
-        barajados = [dict(reversed(list(r.items()))) for r in registros]
-        assert [list(r) for r in barajados] != [list(r) for r in registros]
-
-        assert serializar_canonico(barajados) == serializar_canonico(registros)
-
-    def test_el_orden_de_los_registros_si_importa(self):
-        """La posición dentro de la página forma parte de lo que se
-        almacena: el serializador no debe ordenar los registros. Si los
-        ordenara, dos páginas distintas de la misma fuente podrían hashear
-        igual y una corrección que solo cambiase el orden se perdería."""
-        assert serializar_canonico(
-            [UNA_ORGANIZACION, OTRA_ORGANIZACION]
-        ) != serializar_canonico([OTRA_ORGANIZACION, UNA_ORGANIZACION])
-
-    def test_no_escapa_los_caracteres_no_ascii(self):
-        """`ensure_ascii=False`: lo que se guarda y lo que se hashea son
-        los mismos bytes UTF-8. Con el escapado por defecto, "ESPAÑA"
-        ocuparía `ESPA\\u00d1A` y el texto almacenado dejaría de parecerse
-        al que devolvió la fuente."""
-        canonico = serializar_canonico([{"descripcion": "ES - ESPAÑA "}])
-        assert "ESPAÑA" in canonico
-        assert "\\u" not in canonico
-
-    def test_conserva_los_artefactos_del_servidor(self):
-        """"Store what the source said": el espacio final de
-        `"ES - ESPAÑA "` sobrevive a la serialización."""
-        assert '"ES - ESPAÑA "' in serializar_canonico([{"x": "ES - ESPAÑA "}])
-
-
 @pytest.mark.db
 class TestGuardarPagina:
     def test_guarda_una_pagina_con_su_linaje(self, conn):
@@ -367,12 +320,18 @@ class TestGuardarPagina:
         más no choca contra ninguna restricción: pasaría inadvertido y
         triplicaría el almacén en cada re-backfill. Se comprueba a la vez
         que no se emite la sentencia, que no aparece la fila y que el
-        `fetched_at` de la que ya estaba no se ha movido."""
-        _guardar(conn, [UNA_ORGANIZACION], descartados=5)
+        `fetched_at` de la que ya estaba no se ha movido.
+
+        `total_elements=9` y no el que `_guardar` deriva (1 + 5): en un día
+        de varias páginas la ventana declara más registros de los que trae
+        cada página, y con el total derivado una comparación que mirase la
+        cuenta de la propia página en vez del total declarado seguiría en
+        verde aquí (comprobado mutando el código, poda del 2026-10-13)."""
+        _guardar(conn, [UNA_ORGANIZACION], descartados=5, total_elements=9)
         antes = _filas(conn)
 
         espia = EspiaSQL(monkeypatch)
-        estado = _guardar(conn, [UNA_ORGANIZACION], descartados=5)
+        estado = _guardar(conn, [UNA_ORGANIZACION], descartados=5, total_elements=9)
 
         assert estado == "sin_cambios"
         assert espia.de_tipo("INSERT") == []
@@ -568,22 +527,6 @@ class TestGuardarPagina:
         )
         assert len(_filas(conn)) == 4
 
-    def test_reguardar_con_el_mismo_total_sigue_sin_escribir(self, conn, monkeypatch):
-        """La otra cara de haber ampliado la comparación por tercera vez:
-        no puede convertir una re-ejecución idéntica en una escritura. Si
-        lo hiciera, el criterio 5 de la unidad 2 -- re-ejecutar es gratis --
-        se cumpliría por no comparar nada, y un re-backfill del histórico
-        duplicaría L0 entero."""
-        _guardar(conn, [UNA_ORGANIZACION], descartados=5, total_elements=9)
-        antes = _filas(conn)
-
-        espia = EspiaSQL(monkeypatch)
-        estado = _guardar(conn, [UNA_ORGANIZACION], descartados=5, total_elements=9)
-
-        assert estado == "sin_cambios"
-        assert espia.de_tipo("INSERT") == []
-        assert _filas(conn) == antes
-
     def test_todo_estado_que_devuelve_guardar_pagina_tiene_contador(self, conn):
         """`ingerir_dia` traduce cada estado a un contador con
         `CONTADOR[estado]`, así que un estado nuevo sin entrada allí no es
@@ -608,20 +551,6 @@ class TestGuardarPagina:
         }
 
         assert estados == set(paginas_redactadas.CONTADOR)
-
-    def test_reguardar_con_el_mismo_descarte_sigue_sin_escribir(self, conn, monkeypatch):
-        """La otra cara: ampliar la comparación no puede convertir una
-        re-ejecución idéntica en una escritura. Si lo hiciera, el criterio
-        5 se cumpliría por no comparar nada."""
-        _guardar(conn, [UNA_ORGANIZACION], descartados=5)
-        antes = _filas(conn)
-
-        espia = EspiaSQL(monkeypatch)
-        estado = _guardar(conn, [UNA_ORGANIZACION], descartados=5)
-
-        assert estado == "sin_cambios"
-        assert espia.de_tipo("INSERT") == []
-        assert _filas(conn) == antes
 
     def test_paginas_distintas_del_mismo_dia_son_filas_distintas(self, conn):
         _guardar(conn, [UNA_ORGANIZACION], pagina=0, descartados=1)
@@ -1199,37 +1128,6 @@ class TestLeerVentana:
         ]
         assert [r.registro for r in registros] == esperados
 
-    def test_una_pagina_con_dos_observaciones_devuelve_solo_la_ultima(self, conn):
-        """`total_elements` se fija a mano en las dos escrituras -- igual
-        que en los tests de `guardar_pagina` -- para que lo único que
-        pueda haber cambiado sea el contenido, y así la lectura de vuelta
-        no pueda confundir "dos observaciones" con "no cuadra".
-
-        Nota de la revisión (I2 la nombra sobre el test 5, pero es la
-        misma observación aquí): bajo la mutación obligatoria (quitar el
-        `DISTINCT ON` de `_recorte_vigente`) esto también se pone rojo,
-        pero por `CoberturaIrreconciliable` -- las dos observaciones
-        duplicadas suman `totalElements` distintos (6 y 7) antes de que
-        la aserción de abajo llegue a evaluarse -- y no por la aserción
-        que seguiría a esta docstring. Se deja igual el `total_elements`
-        distinto entre las dos escrituras, que es lo que hace falta para
-        que el camino feliz no pueda confundir "contenido cambiado" con
-        "total redeclarado" (ver el comentario equivalente en
-        `TestGuardarPagina`); demostrar que esta aserción concreta
-        también puede fallar por sí sola no es lo que este test necesita
-        proteger."""
-        _guardar(conn, [UNA_ORGANIZACION], descartados=5, total_elements=6)
-        _guardar(
-            conn,
-            [UNA_ORGANIZACION, OTRA_ORGANIZACION],
-            descartados=5,
-            total_elements=7,
-        )
-
-        registros = leer_ventana(conn, ventana=VENTANA)
-
-        assert [r.registro for r in registros] == [UNA_ORGANIZACION, OTRA_ORGANIZACION]
-
     def test_dos_page_size_distintos_devuelve_solo_el_recorte_mas_reciente(
         self, conn
     ):
@@ -1502,84 +1400,6 @@ class TestLeerVentana:
             assert r.fetched_at == esperada["fetched_at"]
             assert r.registro == json.loads(esperada["contenido"])[r.posicion]
             assert isinstance(r, RegistroL0)
-
-
-@pytest.mark.db
-class TestRecorteVigenteTiposDeFila:
-    """Revisión de la tarea 2, ronda 2. `_recorte_vigente` devolvía un
-    único tipo de fila con `contenido: str | None`, y `None` era el valor
-    real cuando se llamaba con `con_contenido=False` (el caso de
-    `cobertura`): un contrato implícito -- "si vas a leer `contenido`,
-    acuérdate de pasar `con_contenido=True`" -- que un tercer llamante
-    futuro (la tarea 5 lo será) podía pisar sin ningún aviso, obteniendo
-    `None` donde espera texto y notándolo, si acaso, muy lejos de aquí.
-
-    Ahora son dos tipos: `_FilaVigenteConContenido` tiene el campo,
-    `_FilaVigenteSinContenido` no lo tiene en absoluto. Pisar el contrato
-    es un `AttributeError` inmediato, en el sitio exacto donde se pisa,
-    no un valor que viaja."""
-
-    def test_sin_con_contenido_leer_el_campo_lanza_attributeerror(self, conn):
-        _guardar(conn, [UNA_ORGANIZACION], descartados=5)
-
-        recorte = paginas_redactadas._recorte_vigente(
-            conn,
-            ventana=VENTANA,
-            fuente=paginas_redactadas.FUENTE_BDNS,
-            endpoint=bdns.ENDPOINT_CONCESIONES,
-        )
-
-        assert isinstance(recorte.filas[0], paginas_redactadas._FilaVigenteSinContenido)
-        with pytest.raises(AttributeError):
-            recorte.filas[0].contenido
-
-    def test_con_con_contenido_el_campo_esta_disponible_y_es_correcto(self, conn):
-        _guardar(conn, [UNA_ORGANIZACION], descartados=5)
-
-        recorte = paginas_redactadas._recorte_vigente(
-            conn,
-            ventana=VENTANA,
-            fuente=paginas_redactadas.FUENTE_BDNS,
-            endpoint=bdns.ENDPOINT_CONCESIONES,
-            con_contenido=True,
-        )
-
-        assert isinstance(recorte.filas[0], paginas_redactadas._FilaVigenteConContenido)
-        assert recorte.filas[0].contenido == serializar_canonico([UNA_ORGANIZACION])
-
-    def test_los_campos_numericos_no_se_confunden_entre_si(self, conn):
-        """Defensa en profundidad, añadida en la ronda 3 junto con el
-        arreglo de raíz de `_recorte_vigente` (una sola lista de columnas,
-        generada desde `_fields`, en vez de dos cadenas de texto escritas
-        a mano). El arreglo de raíz es lo que cierra la clase de bug que
-        la re-revisión encontró -- `registros`/`registros_descartados`
-        desincronizados dentro de una rama --, pero un valor por campo que
-        se distinga de los demás es barato y deja una segunda red si
-        alguna vez se vuelve a escribir una lista de columnas a mano en
-        algún sitio nuevo: cuatro cifras distintas (`pagina=0`,
-        `registros=2`, `registros_descartados=5`, `total_elements=7`) para
-        que intercambiar cualquier par de campos numéricos se note aquí
-        también, y no solo en el test que ata `leer_ventana` con
-        `cobertura`."""
-        _guardar(
-            conn,
-            [UNA_ORGANIZACION, OTRA_ORGANIZACION],
-            descartados=5,
-            total_elements=7,
-        )
-
-        recorte = paginas_redactadas._recorte_vigente(
-            conn,
-            ventana=VENTANA,
-            fuente=paginas_redactadas.FUENTE_BDNS,
-            endpoint=bdns.ENDPOINT_CONCESIONES,
-        )
-
-        (fila,) = recorte.filas
-        assert fila.pagina == 0
-        assert fila.registros == 2
-        assert fila.registros_descartados == 5
-        assert fila.total_elements == 7
 
 
 @pytest.mark.db
@@ -2324,3 +2144,26 @@ class TestReanudarUnDiaInterrumpido:
         assert cobertura(conn, ventana=VENTANA) == cobertura_esperada(
             dia, paginas=4, page_size=200
         )
+
+
+class TestElDesempateDelRecorteVigente:
+    """`_recorte_vigente` desempata la "última observación" por `fetched_at DESC,
+    id DESC` en sus dos pasos: el `page_size` vigente (paso 1) y la última
+    observación de cada página (paso 2). `v_cobertura` lleva la misma regla en
+    sus dos subconsultas de `descartes de L0`, y
+    `tests/db/test_vistas.py::TestCadaPaginaCuentaUnaVez::test_dos_recortes_a_la_misma_hora_desempata_el_id`
+    ve el paso 1 de los dos lados.
+
+    **El paso 2 no lo ve ningún test de comportamiento**: con `id ASC` en el
+    `ORDER BY pagina, ...` de esta función, los 640 tests de L0, barrido,
+    proyección, conteos, vistas y sus escenarios siguieron verdes (medido el
+    2026-10-13). Por eso se queda como atadura de texto. Viene de
+    `tests/db/test_descartes_vigentes_texto.py`, que buscaba las dos cadenas en
+    el módulo entero: `guardar_pagina` y `reanudacion_almacenada` llevan cada
+    una su copia, así que mutar sólo esta función la dejaba en verde. Aquí se
+    lee el código de la función, no el del módulo. Sin base de datos."""
+
+    def test_desempata_por_fetched_at_e_id_en_los_dos_pasos(self):
+        fuente = inspect.getsource(paginas_redactadas._recorte_vigente)
+        assert "ORDER BY fetched_at DESC, id DESC LIMIT 1" in fuente  # paso 1
+        assert "ORDER BY pagina, fetched_at DESC, id DESC" in fuente  # paso 2

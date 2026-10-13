@@ -11,7 +11,7 @@ because their subject is not a module:
 
 | | |
 |---|---|
-| `tests/apoyo/` | what several test files share and must not be duplicated: `escaner_red`, `importaciones`, `migracion_texto`, `servidor_concesiones`, `base_demo` |
+| `tests/apoyo/` | what several test files share and must not be duplicated: `escaner_red`, `importaciones`, `migracion_texto`, `p7` (the predicates only `v_cobertura` may define), `servidor_concesiones`, `base_demo` |
 | `tests/bdd/` | the Gherkin acceptance gates, with `features/` beside them |
 | `tests/guardas/` | checks over the whole tree rather than over a module: `importe` is never aggregated, and the package import rules of `AGENTS.md` (`test_capas.py`) |
 | `tests/fixtures/` | data captured from the real API, and the scripts that capture it |
@@ -25,7 +25,8 @@ Two consequences worth knowing before adding a file:
   resolves because pytest put `tests/` on `sys.path`.
 - **A path derived from `__file__` is now two levels from the root**, not one
   (`Path(__file__).resolve().parents[2]`). `tests/apoyo/migracion_texto.py` derives the
-  repo root this way, and three test modules derive `migraciones/` from it.
+  repo root this way, and `tests/dominio/test_mascara.py` and
+  `tests/db/test_definiciones_vigentes.py` derive `migraciones/` from it.
 
 ### The migrations point at the old names, and cannot be corrected
 
@@ -52,6 +53,48 @@ One more pointer `0008` cannot correct: its header says
 `tests/db/test_entidades_esquema.py`) keeps only the `idPersona` range; the two counts are
 pinned by `tests/parseo/test_concesiones.py` (`test_las_291_…` and `test_las_309_…`),
 against the real predicate.
+
+And one more: `0008` cites `TestEsUteYFormaJuridicaDivergenYSeSabeDonde` for both halves of
+the divergence between `es_ute` and `forma_juridica`. Since 2026-10-13 that class keeps only
+the half where they agree; the half where they diverge, exactly on natural-person NIFs, is
+pinned by `TestFormaJuridicaSoloParaPersonasJuridicas` and
+`TestEntidadClaveDeDosProcedencias::test_ninguna_procedencia_fabrica_un_nif`, all three in
+`tests/db/test_entidades_esquema.py`.
+
+Since 2026-10-13 the frozen migrations also cite text checks that no longer exist:
+`0018`–`0026`, `0028` and `0029` name `tests/db/test_<tema>_texto.py` files (and `0020` a
+class of one) that went when their migrations were pinned (next section). What those checks
+pinned about their own file, the pin covers; the rules about the current schema they carried
+live on the last definition, in `tests/db/test_definiciones_vigentes.py`, or in a behaviour
+test that was mutated red first. `test_ventanas_barridas_texto.py` (cited by `0017`) and
+`test_ruta_convocatoria_texto.py` (cited by `0027`) still exist.
+
+### Frozen migrations are pinned, and rules go on the live definition
+
+- **`tests/db/test_migraciones_congeladas.py`** holds `CONGELADAS`, the sha256 of every
+  migration applied to 5433 (`0001`–`0031`, equal to that database's `migracion` table on
+  2026-10-13), computed with `migraciones._checksum`, the function `aplicar` uses. It checks
+  that each pinned file exists and keeps its hash, and that the pinned files are the start of
+  `migraciones/` in apply order: a new file slotted before a frozen one, or a frozen one
+  renamed, would make 5433 and a fresh database diverge. It runs offline because
+  `MigracionAlterada` fires only against a database that already applied the file, and every
+  `db` test runs on a fresh container that applies an edited file silently.
+- **Text checks on a migration's own SQL live only while it is unfrozen.** "Writes no data",
+  "the body is the previous one plus X", "`0029` is the last that defines…": once the file is
+  applied to 5433 only a forbidden edit could break them. Its line goes into `CONGELADAS` in
+  the same change that deletes its text checks.
+- **A rule about the current schema goes on the last definition of the object**, never on
+  one numbered file: **`tests/db/test_definiciones_vigentes.py`** reads it with
+  `ultima_que_define_vista`, `ultima_que_define_funcion` and their `cuerpo_de_*`, so the
+  migration that redefines the object is checked with no edit to the test. It holds only what
+  no behaviour test sees (the P7 rules, `upper(nif_adjudicatario)`, `COLLATE "C"`, the search
+  normaliser on both sides, among others). Before adding a rule there, mutate the last
+  definition and run the area's behaviour tests: if one goes red, the rule needs no text check.
+- **A binding between SQL literals and living Python stays**: `test_ventanas_barridas_texto.py`,
+  `test_ruta_convocatoria_texto.py`, and the bindings in `dominio/test_mascara.py`,
+  `test_nif.py`, `test_tipo_entidad.py` and `parseo/test_concesiones.py`. They go red when the
+  Python side moves. Most read the last definition; `test_tipo_entidad.py` (`0016`) and
+  `parseo/test_concesiones.py` (`0007`) still name their file.
 
 ## Environment
 
