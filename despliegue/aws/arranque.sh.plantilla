@@ -42,7 +42,12 @@ if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1 \
 fi
 systemctl enable --now docker
 if ! command -v aws >/dev/null; then
-  snap wait system seed.loaded
+  # Por qué el plazo: `snap wait` no tiene uno propio y, si la semilla no carga, el
+  # arranque se quedaría aquí sin decir nada.
+  if ! timeout 600 snap wait system seed.loaded; then
+    echo "snap no cargó su semilla en 10 min"
+    exit 1
+  fi
   reintentar snap install aws-cli --classic
 fi
 
@@ -74,7 +79,10 @@ fi
 cd "$REPO"
 C=(docker compose --env-file "$CLAVES"
    -f despliegue/docker-compose.demo.yml -f despliegue/compose.aws.yml)
-"${C[@]}" build web
+reintentar "${C[@]}" build web
+# Por qué `up --wait` sin reintentar: si db no queda sana en 15 min (la restauración
+# falló), otro intento esperaría otros 15 sobre un volumen a medias. Correr el arranque
+# otra vez (LEEME, «Si el primer arranque se para») lo cubre.
 "${C[@]}" up -d --wait --wait-timeout 900 db ollama
 reintentar "${C[@]}" exec -T ollama ollama pull "$MODELO_BASE"
 

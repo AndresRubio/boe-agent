@@ -13,3 +13,7 @@ dev = ["pytest>=8"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Por qué la s de -rfEs: sin docker o sin sus imágenes, las pruebas que las usan se saltan,
+# y así el resumen dice cuáles y por qué en lugar de esconderlo en una «s». Por qué fE:
+# son las de pytest por defecto (fallos y errores), y un -rs a secas las quitaría.
+addopts = "-rfEs"

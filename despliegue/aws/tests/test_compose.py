@@ -36,7 +36,8 @@ def test_son_los_tres_servicios(servicios):
 def test_ningun_puerto_sale_de_localhost(servicios):
     for nombre, servicio in servicios.items():
         for puerto in servicio.get("ports") or []:
-            assert puerto["host_ip"] == "127.0.0.1", nombre
+            # `.get`: un puerto corto ("8000:8000") no trae host_ip y debe fallar con el nombre.
+            assert puerto.get("host_ip") == "127.0.0.1", nombre
     assert not servicios["ollama"].get("ports")
 
 
@@ -62,7 +63,14 @@ def test_la_web_habla_con_el_ollama_de_la_instancia_y_lo_espera(servicios):
 def test_ollama_es_la_version_medida_y_guarda_sus_modelos(servicios):
     ollama = servicios["ollama"]
     assert ollama["image"] == "ollama/ollama:0.35.1"
-    assert [v["target"] for v in ollama["volumes"]] == ["/root/.ollama"]
+    # El volumen con nombre, no uno anónimo ni una carpeta: sobrevive a `up` y a `rm`.
+    assert [(v["type"], v["source"], v["target"]) for v in ollama["volumes"]] == [
+        ("volume", "ollama_modelos", "/root/.ollama")]
+
+
+def test_ollama_esta_sano_cuando_contesta_ollama_list(servicios):
+    # La web lo espera (`service_healthy`) y `up --wait` también.
+    assert servicios["ollama"]["healthcheck"]["test"] == ["CMD", "ollama", "list"]
 
 
 def test_la_base_tiene_15_min_para_restaurar_la_copia(servicios):

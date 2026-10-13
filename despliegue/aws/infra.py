@@ -57,6 +57,16 @@ def renderizar_arranque(*, bucket: str, region: str, modelo: str, modelo_base: s
     return texto
 
 
+def comprobar_revision(preparada: str, cabeza: str) -> None:
+    """Lanza `RuntimeError` si la revisión de `salida/REVISION` no es el `HEAD`.
+
+    Por qué: un commit posterior a `preparar.sh` subiría un bundle viejo con la
+    revisión vieja. Aquí y no en `__main__.py` para que las pruebas la llamen."""
+    if preparada != cabeza:
+        raise RuntimeError(f"salida/REVISION es {preparada[:12]} y el repositorio está en "
+                           f"{cabeza[:12]}: corre despliegue/aws/preparar.sh otra vez")
+
+
 def politica_lectura(arn_bucket: str) -> str:
     """La política en línea del rol: listar el bucket y leer sus objetos, nada más."""
     return json.dumps({

@@ -1,6 +1,8 @@
 """Los dos scripts del Mac (diseño 2026-10-13-demo-aws §5, §9): sintaxis, el uso
-de `demo.sh` sin tocar Pulumi ni AWS, y las negativas de `preparar.sh`."""
+de `demo.sh` sin tocar Pulumi ni AWS, `demo.sh` contra un `pulumi` y un `aws` de
+mentira, y `preparar.sh` con un `docker` de mentira. Ninguna llamada sale a la red."""
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -22,23 +24,145 @@ def test_demo_sin_orden_valida_dice_el_uso_y_sale_con_2(argumentos):
     assert r.stderr.startswith("uso: demo.sh encender | apagar | estado | tunel")
 
 
+def orden(carpeta: Path, nombre: str, cuerpo: str) -> None:
+    """Una orden de mentira en `carpeta`: apunta su llamada en `$LLAMADAS` y corre `cuerpo`."""
+    fichero = carpeta / nombre
+    fichero.write_text(f'#!/bin/bash\necho "{nombre} $*" >>"$LLAMADAS"\n{cuerpo}')
+    fichero.chmod(0o755)
+
+
+#: Lo que da AWS cuando el agente de SSM aún no se ha registrado, y cuando faltan permisos.
+SIN_REGISTRAR = ("An error occurred (InvalidInstanceId) when calling the SendCommand operation: "
+                 "Instances [[i-0prueba]] not in a valid state for account 123456789012")
+DENEGADO = ("An error occurred (AccessDeniedException) when calling the SendCommand operation: "
+            "User: arn:aws:sts::123456789012:assumed-role/x is not authorized to perform: "
+            "ssm:SendCommand")
+
+
+@pytest.fixture
+def nube(tmp_path):
+    """Un `pulumi` y un `aws` de mentira delante en el PATH; `$SSM` dice qué contesta
+    send-command (`bien`, `sin_registrar` o `denegado`), y `sleep` no espera."""
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    orden(stubs, "pulumi", 'case "$3" in idInstancia) echo i-0prueba ;; region) echo eu-west-1 ;;'
+                           ' esac\n')
+    orden(stubs, "aws", f'''case "$*" in
+  *describe-instances*) echo running ;;
+  *send-command*)
+    case "$SSM" in
+      sin_registrar) echo "{SIN_REGISTRAR}" >&2; exit 254 ;;
+      denegado) echo "{DENEGADO}" >&2; exit 254 ;;
+    esac
+    echo cmd-1 ;;
+  *get-command-invocation*) printf 'Success\\tprimer arranque: terminado\\n' ;;
+esac
+''')
+    orden(stubs, "sleep", "")
+    llamadas = tmp_path / "llamadas"
+
+    def demo(*argumentos, ssm="bien"):
+        entorno = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}",
+                   "LLAMADAS": str(llamadas), "SSM": ssm}
+        return subprocess.run([str(AQUI / "demo.sh"), *argumentos], capture_output=True,
+                              text=True, env=entorno, timeout=60)
+
+    demo.llamadas = llamadas
+    return demo
+
+
+def test_estado_con_el_agente_sin_registrar_dice_en_curso(nube):
+    r = nube("estado", ssm="sin_registrar")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines() == [
+        "instancia i-0prueba: running", "primer arranque: en curso (SSM aún no la ve)"]
+    assert r.stderr == ""
+
+
+def test_estado_con_otro_error_de_aws_lo_dice_y_falla(nube):
+    r = nube("estado", ssm="denegado")
+    assert r.returncode != 0
+    assert DENEGADO in r.stderr
+    assert "en curso" not in r.stdout
+
+
+def test_estado_con_ssm_respondiendo_dice_lo_que_contesta_la_instancia(nube):
+    r = nube("estado")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines()[-1] == "Success\tprimer arranque: terminado"
+
+
+def test_encender_cuando_la_web_contesta_dice_lista(nube):
+    r = nube("encender")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines()[-1] == "lista: demo.sh tunel"
+    assert len([linea for linea in nube.llamadas.read_text().splitlines()
+                if "send-command" in linea]) == 1
+
+
+def test_encender_se_rinde_a_los_40_intentos_con_el_ultimo_error_de_aws(nube):
+    r = nube("encender", ssm="denegado")
+    assert r.returncode == 1
+    assert r.stderr.splitlines() == [
+        "no contestó en 20 min: demo.sh registro", "el último error de AWS:", DENEGADO]
+    assert len([linea for linea in nube.llamadas.read_text().splitlines()
+                if "send-command" in linea]) == 40
+
+
+@pytest.mark.parametrize("puerto", ["0", "abc", "65536", "08080", "-1", "123456"])
+def test_tunel_con_un_puerto_que_no_vale_sale_con_2_sin_llamar_a_nadie(nube, puerto):
+    r = nube("tunel", puerto)
+    assert r.returncode == 2
+    assert f"el puerto local va de 1 a 65535, no '{puerto}'" in r.stderr
+    assert "uso: demo.sh encender" in r.stderr
+    assert not nube.llamadas.exists()
+
+
+@pytest.mark.parametrize(("argumentos", "puerto"), [((), "8080"), (("1",), "1"),
+                                                    (("65535",), "65535")])
+def test_tunel_con_un_puerto_valido_abre_el_tunel(nube, argumentos, puerto):
+    r = nube("tunel", *argumentos)
+    assert r.returncode == 0, r.stderr
+    sesion = [linea for linea in nube.llamadas.read_text().splitlines() if "start-session" in linea]
+    assert len(sesion) == 1
+    assert f'"localPortNumber":["{puerto}"]' in sesion[0]
+
+
 @pytest.fixture
 def repo(tmp_path):
-    """Un repositorio mínimo con `preparar.sh` en su sitio y una migración."""
-    (tmp_path / "despliegue" / "aws").mkdir(parents=True)
-    shutil.copy(AQUI / "preparar.sh", tmp_path / "despliegue" / "aws" / "preparar.sh")
-    (tmp_path / "migraciones").mkdir()
-    (tmp_path / "migraciones" / "0001_base.sql").write_text("SELECT 1;\n")
-    git = ["git", "-C", str(tmp_path), "-c", "user.name=prueba", "-c", "user.email=p@example.org"]
+    """Un repositorio mínimo con `preparar.sh` en su sitio, una migración y, como el de
+    verdad, `despliegue/datos/` y `despliegue/aws/salida/` fuera de git."""
+    raiz = tmp_path / "repo"
+    (raiz / "despliegue" / "aws").mkdir(parents=True)
+    shutil.copy(AQUI / "preparar.sh", raiz / "despliegue" / "aws" / "preparar.sh")
+    (raiz / "migraciones").mkdir()
+    (raiz / "migraciones" / "0001_base.sql").write_text("SELECT 1;\n")
+    (raiz / ".gitignore").write_text("despliegue/datos/\ndespliegue/aws/salida/\n")
+    git = ["git", "-C", str(raiz), "-c", "user.name=prueba", "-c", "user.email=p@example.org",
+           "-c", "commit.gpgsign=false"]
     subprocess.run(git[:3] + ["init", "-q"], check=True)
     subprocess.run(git + ["add", "."], check=True)
     subprocess.run(git + ["commit", "-qm", "base"], check=True)
-    return tmp_path
+    return raiz
 
 
-def preparar(repo):
+def preparar(repo, docker: str | None = None):
+    """Corre `preparar.sh`; con `docker`, delante en el PATH va un `docker` de mentira
+    que lee el volcado y corre ese cuerpo."""
+    entorno = dict(os.environ)
+    if docker is not None:
+        stubs = repo.parent / "stubs"
+        stubs.mkdir()
+        orden(stubs, "docker", "cat >/dev/null\n" + docker)
+        entorno.update(PATH=f"{stubs}:{entorno['PATH']}", LLAMADAS=str(repo.parent / "llamadas"))
     return subprocess.run(["bash", str(repo / "despliegue" / "aws" / "preparar.sh")],
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, env=entorno, timeout=60)
+
+
+def con_volcado(repo):
+    (repo / "despliegue" / "datos").mkdir(parents=True)
+    (repo / "despliegue" / "datos" / "boe_demo.dump").write_bytes(b"PGDMP de prueba")
+    return repo
 
 
 def test_preparar_se_niega_con_cambios_sin_confirmar(repo):
@@ -54,3 +178,33 @@ def test_preparar_sin_volcado_dice_como_hacerlo(repo):
     assert r.returncode == 2
     assert "pg_dump -Fc --exclude-table=chunk" in r.stderr
     assert not (repo / "despliegue" / "aws" / "salida").exists()
+
+
+def test_preparar_si_docker_no_lee_el_volcado_lo_dice_y_no_lo_llama_viejo(repo):
+    r = preparar(con_volcado(repo), docker='echo "Cannot connect to the Docker daemon" >&2\n'
+                                           "exit 1\n")
+    assert r.returncode == 2
+    assert "no pude leer el volcado" in r.stderr
+    assert "Cannot connect to the Docker daemon" in r.stderr
+    assert "el volcado no tiene" not in r.stderr
+    assert not (repo / "despliegue" / "aws" / "salida").exists()
+
+
+def test_preparar_con_un_volcado_viejo_dice_que_es_anterior_al_codigo(repo):
+    r = preparar(con_volcado(repo), docker="printf '0000_anterior\\t2026-01-01\\n'\n")
+    assert r.returncode == 2
+    assert "el volcado no tiene 0001_base: es anterior al código" in r.stderr
+    assert "no pude leer" not in r.stderr
+    assert not (repo / "despliegue" / "aws" / "salida").exists()
+
+
+def test_preparar_con_la_ultima_migracion_deja_bundle_y_revision(repo):
+    r = preparar(con_volcado(repo), docker="printf '0001_base\\t2026-10-01\\n'\n")
+    assert r.returncode == 0, r.stderr
+    salida = repo / "despliegue" / "aws" / "salida"
+    cabeza = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], check=True,
+                            capture_output=True, text=True).stdout.strip()
+    assert (salida / "REVISION").read_text().strip() == cabeza
+    subprocess.run(["git", "-C", str(repo), "bundle", "verify", str(salida / "boe-agent.bundle")],
+                   check=True, capture_output=True)
+    assert r.stdout.strip() == f"listo: bundle de {cabeza}, volcado con 0001_base"

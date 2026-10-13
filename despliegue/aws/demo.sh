@@ -13,6 +13,20 @@ case "$1" in
   encender | apagar | estado | tunel | registro) ;;
   *) echo "$USO" >&2; exit 2 ;;
 esac
+# Por qué aquí y no en `tunel`: como el uso, un puerto mal escrito se dice antes de
+# preguntar nada a Pulumi o a AWS. Sin ceros delante: AWS no tiene por qué leerlos igual.
+PUERTO=${2:-8080}
+if [ "$1" = tunel ]; then
+  case "$PUERTO" in
+    "" | 0* | *[!0-9]*) PUERTO_MAL=1 ;;
+    *) if [ ${#PUERTO} -gt 5 ] || [ "$PUERTO" -gt 65535 ]; then PUERTO_MAL=1; fi ;;
+  esac
+  if [ -n "${PUERTO_MAL:-}" ]; then
+    echo "demo.sh tunel: el puerto local va de 1 a 65535, no '$PUERTO'" >&2
+    echo "$USO" >&2
+    exit 2
+  fi
+fi
 cd "$(dirname "$0")"
 ID=$(pulumi stack output idInstancia)
 REGION=$(pulumi stack output region)
@@ -21,9 +35,11 @@ COMPOSE+=" -f despliegue/docker-compose.demo.yml -f despliegue/compose.aws.yml"
 
 aws_() { aws --region "$REGION" "$@"; }
 
-# Corre una orden de shell en la instancia por SSM; imprime "Success" o "Failed"
-# en la primera línea y después la salida de la orden. Sale con 1 si SSM no acepta
-# la orden (p. ej. su agente aún no se ha registrado).
+# Corre una orden de shell en la instancia por SSM. Con `--output text`, la consulta
+# `[Status, StandardOutputContent]` sale en una línea, `Status<TAB>salida` (Status es
+# Success, Failed…); si la salida de la orden tiene varias líneas, las demás siguen
+# debajo tal cual. Sale con 1 si SSM no acepta la orden (p. ej. su agente aún no se ha
+# registrado), con el error de AWS en su salida de errores.
 remoto() {
   local parametros orden
   parametros=$(python3 -c 'import json, sys; print(json.dumps({"commands": [sys.argv[1]]}))' "$1")
@@ -39,15 +55,29 @@ case "$1" in
     aws_ ec2 start-instances --instance-ids "$ID" >/dev/null
     aws_ ec2 wait instance-running --instance-ids "$ID"
     echo "en marcha; esperando a la web (hasta 20 min; la primera vez, más: descarga y hornea)"
+    # Por qué capturar la salida y no `remoto … | grep -q`: grep sale al primer acierto y,
+    # con pipefail, el SIGPIPE de quien escribe vuelve falso el `if`. Los errores de AWS
+    # van a un fichero para decir el último si se rinde.
+    ERRORES=$(mktemp "${TMPDIR:-/tmp}/demo-encender.XXXXXX")
+    trap 'rm -f "$ERRORES"' EXIT
+    ULTIMO_ERROR=""
+    CONTESTA='test -f /opt/boe-demo/LISTO && curl -fsS -o /dev/null http://127.0.0.1:8000/'
     for _ in $(seq 1 40); do
-      if remoto 'test -f /opt/boe-demo/LISTO && curl -fsS -o /dev/null http://127.0.0.1:8000/' \
-          2>/dev/null | grep -q '^Success'; then
-        echo "lista: demo.sh tunel"
-        exit 0
-      fi
+      SALIDA=$(remoto "$CONTESTA" 2>"$ERRORES") || SALIDA=""
+      if [ -s "$ERRORES" ]; then ULTIMO_ERROR=$(cat "$ERRORES"); fi
+      case "$SALIDA" in
+        Success*)
+          echo "lista: demo.sh tunel"
+          exit 0
+          ;;
+      esac
       sleep 30
     done
     echo "no contestó en 20 min: demo.sh registro" >&2
+    if [ -n "$ULTIMO_ERROR" ]; then
+      echo "el último error de AWS:" >&2
+      echo "$ULTIMO_ERROR" >&2
+    fi
     exit 1
     ;;
   apagar)
@@ -62,12 +92,21 @@ case "$1" in
     if [ "$ESTADO" = running ]; then
       LISTO='test -f /opt/boe-demo/LISTO && echo "primer arranque: terminado"'
       LISTO+=' || echo "primer arranque: en curso"'
-      # Por qué: hasta que el agente de SSM se registra, send-command da un error de AWS.
-      remoto "$LISTO" 2>/dev/null || echo "primer arranque: en curso (SSM aún no la ve)"
+      # Por qué sólo InvalidInstanceId: es el error de send-command mientras el agente de
+      # SSM no se ha registrado; cualquier otro (permisos, región, credenciales) se dice.
+      ERRORES=$(mktemp "${TMPDIR:-/tmp}/demo-estado.XXXXXX")
+      trap 'rm -f "$ERRORES"' EXIT
+      if ! remoto "$LISTO" 2>"$ERRORES"; then
+        if grep -qF '(InvalidInstanceId) when calling the SendCommand operation' "$ERRORES"; then
+          echo "primer arranque: en curso (SSM aún no la ve)"
+        else
+          cat "$ERRORES" >&2
+          exit 1
+        fi
+      fi
     fi
     ;;
   tunel)
-    PUERTO=${2:-8080}
     echo "abre http://localhost:$PUERTO (Ctrl-C cierra el túnel)"
     aws_ ssm start-session --target "$ID" --document-name AWS-StartPortForwardingSession \
       --parameters "{\"portNumber\":[\"8000\"],\"localPortNumber\":[\"$PUERTO\"]}"

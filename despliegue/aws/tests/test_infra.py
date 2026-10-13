@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 import infra
 from conftest import AMI_FALSA, MOCKS
 
@@ -33,8 +35,8 @@ def test_el_grupo_no_tiene_ninguna_entrada(recursos):
 
 def test_la_instancia_exige_imdsv2_y_cifra_su_disco(recursos):
     instancia = recursos[INSTANCIA]
-    imds = instancia["metadataOptions"]
-    assert (imds["httpEndpoint"], imds["httpTokens"]) == ("enabled", "required")
+    assert instancia["metadataOptions"] == {
+        "httpEndpoint": "enabled", "httpTokens": "required", "httpPutResponseHopLimit": 1}
     assert instancia["rootBlockDevice"] == {
         "volumeType": "gp3", "volumeSize": 30, "encrypted": True, "deleteOnTermination": True}
 
@@ -102,3 +104,10 @@ def test_el_presupuesto_avisa_al_50_80_y_100(recursos):
 def test_el_presupuesto_cuenta_el_gasto_que_pagan_los_creditos(recursos):
     # Con los créditos del plan gratuito descontados, el coste neto es 0 y no avisaría nunca.
     assert recursos[PRESUPUESTO]["costTypes"] == {"includeCredit": False}
+
+
+def test_la_revision_preparada_tiene_que_ser_el_head():
+    infra.comprobar_revision("a" * 40, "a" * 40)
+    with pytest.raises(RuntimeError, match=r"salida/REVISION es b{12} y el repositorio está en "
+                                           r"a{12}: corre despliegue/aws/preparar.sh otra vez"):
+        infra.comprobar_revision("b" * 40, "a" * 40)

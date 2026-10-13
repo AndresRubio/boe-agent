@@ -20,8 +20,20 @@ if [ ! -f "$VOLCADO" ]; then
     "--exclude-table=chunk -U boe -d boe > $VOLCADO" >&2
   exit 2
 fi
-if ! docker run --rm -i pgvector/pgvector:pg16 pg_restore --data-only --table=migracion -f - \
-     <"$VOLCADO" | awk -F'\t' -v m="$ULTIMA" '$1 == m {hay = 1} END {exit !hay}'; then
+# Por qué leer las filas aparte y no en una tubería hacia awk: un fallo de docker (no
+# corre, falta la imagen, el volcado no se lee) no debe decirse como un volcado viejo.
+# Por qué `2>` antes de `<`: si el volcado no se puede abrir, ese error va al fichero.
+ERRORES=$(mktemp "${TMPDIR:-/tmp}/preparar.XXXXXX")
+trap 'rm -f "$ERRORES"' EXIT
+rc=0
+FILAS=$(docker run --rm -i pgvector/pgvector:pg16 pg_restore --data-only --table=migracion \
+  -f - 2>"$ERRORES" <"$VOLCADO") || rc=$?
+if [ "$rc" -ne 0 ]; then
+  echo "no pude leer el volcado: docker run … pg_restore salió con $rc:" >&2
+  cat "$ERRORES" >&2
+  exit 2
+fi
+if ! awk -F'\t' -v m="$ULTIMA" '$1 == m {hay = 1} END {exit !hay}' <<<"$FILAS"; then
   echo "el volcado no tiene $ULTIMA: es anterior al código; rehazlo (ver despliegue/LEEME.md)" >&2
   exit 2
 fi

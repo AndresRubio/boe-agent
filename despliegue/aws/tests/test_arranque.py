@@ -14,6 +14,11 @@ VALORES = {"bucket": "boe-demo-x", "region": "eu-west-1", "modelo": infra.MODELO
 def test_no_queda_ninguna_marca_y_bash_lo_acepta(tmp_path):
     script = infra.renderizar_arranque(**VALORES)
     assert "@@" not in script
+    # Cada valor en su variable: dos marcas cruzadas también dejarían el texto sin `@@`.
+    lineas = script.splitlines()
+    for linea in ('BUCKET="boe-demo-x"', 'REGION="eu-west-1"', f'MODELO="{infra.MODELO}"',
+                  f'MODELO_BASE="{infra.MODELO_BASE}"', "# Revisión del código: abc123"):
+        assert linea in lineas, linea
     fichero = tmp_path / "arranque.sh"
     fichero.write_text(script)
     subprocess.run(["bash", "-n", str(fichero)], check=True)

@@ -23,9 +23,7 @@ if not revision.exists():
 preparada = revision.read_text().strip()
 cabeza = subprocess.run(["git", "-C", str(AQUI), "rev-parse", "HEAD"],
                         check=True, capture_output=True, text=True).stdout.strip()
-if preparada != cabeza:
-    raise RuntimeError(f"salida/REVISION es {preparada[:12]} y el repositorio está en "
-                       f"{cabeza[:12]}: corre despliegue/aws/preparar.sh otra vez")
+infra.comprobar_revision(preparada, cabeza)
 
 config = pulumi.Config()
 region = pulumi.Config("aws").require("region")
