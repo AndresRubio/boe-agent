@@ -32,7 +32,16 @@ class TestSerializarCanonico:
         barajados = [dict(reversed(list(r.items()))) for r in registros]
         assert [list(r) for r in barajados] != [list(r) for r in registros]
 
-        assert serializar_canonico(barajados) == serializar_canonico(registros)
+        # Se comparan fuera del `assert`: con dos cadenas de ~500 kB, el diff que
+        # pytest arma al fallar un `==` se queda colgado en difflib, y la
+        # mutación que este test caza (quitar `sort_keys`) colgaba la pasada en
+        # vez de ponerla roja.
+        uno, otro = serializar_canonico(barajados), serializar_canonico(registros)
+        iguales = uno == otro
+        primera = next(
+            (i for i, (x, y) in enumerate(zip(uno, otro)) if x != y), min(len(uno), len(otro))
+        )
+        assert iguales, f"difieren desde el carácter {primera}: {uno[primera:primera + 60]!r}"
 
     def test_el_orden_de_los_registros_si_importa(self):
         """La posición dentro de la página forma parte de lo que se

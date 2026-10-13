@@ -262,7 +262,8 @@ def construir(crudo: Path) -> None:
     veces_fixture = collections.Counter(r["beneficiario"] for r in seleccion)
     no_dominantes = len(registros) - veces_dominante
     # Las tres propiedades que el paso tenía que conservar, comprobadas
-    # aquí y otra vez en test_poblaciones.py sobre el fichero escrito.
+    # aquí. Sobre el fichero escrito, test_poblaciones.py repite la del
+    # empate; las otras dos las fija la huella del fichero (HUELLAS).
     assert len(veces_fixture) == len(veces_fuente), "se han perdido grafías"
     assert veces_fixture.most_common(1)[0][0] == dominante, "cambió la dominante"
     assert veces_fixture[dominante] > veces_fixture.most_common(2)[1][1], "empate"
