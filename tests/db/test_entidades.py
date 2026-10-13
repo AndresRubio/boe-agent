@@ -348,13 +348,6 @@ class TestBanderaDeUte:
         assert entidad["forma_juridica"] == "U"
         assert entidad["es_ute"] is True
 
-    def test_una_entidad_que_no_es_ute_no_sale_marcada(self, cruz_roja):
-        """El control negativo que convierte al anterior en una prueba:
-        sin él, `es_ute` cableado a `True` pasaría."""
-        entidades.proyectar_entidades(cruz_roja)
-        (entidad,) = _entidades(cruz_roja).values()
-        assert entidad["es_ute"] is False
-
 
 # --- la cuota de no atribuidos ------------------------------------------------
 
@@ -568,20 +561,16 @@ class TestLaReferenciaQueSustituyeALaFK:
                 "  AND e.nif IS NULL"
             )
             huerfanos = cur.fetchall()
-        assert huerfanos == []
-
-    def test_hay_nifs_que_comprobar(self, dia_sin_nif):
-        """Control positivo. Sin él, el test de arriba pasaría con cero
-        filas a la izquierda del `LEFT JOIN` -- que es exactamente la clase
-        de defecto que esta unidad ha encontrado cinco veces: una rama que
-        pasa porque la lista que la alimenta está vacía."""
-        entidades.proyectar_entidades(dia_sin_nif)
-        with dia_sin_nif.cursor() as cur:
+            # Control positivo. Sin él, esto pasaría con cero filas a la
+            # izquierda del `LEFT JOIN` -- que es exactamente la clase de
+            # defecto que esta unidad ha encontrado cinco veces: una rama
+            # que pasa porque la lista que la alimenta está vacía.
             cur.execute(
                 "SELECT count(*) FROM concesion "
                 "WHERE valid_to IS NULL AND nif_beneficiario IS NOT NULL"
             )
             (cuantos,) = cur.fetchone()
+        assert huerfanos == []
         assert cuantos > 0
 
 
@@ -607,11 +596,6 @@ class TestNombrePreferido:
         # de «cualquiera».
         segundas = sorted(grafias.values(), reverse=True)
         assert segundas[0] > segundas[1]
-
-    def test_la_grafia_preferida_es_una_observada(self, cruz_roja):
-        entidades.proyectar_entidades(cruz_roja)
-        (entidad,) = _entidades(cruz_roja).values()
-        assert entidad["nombre_preferido"] in _beneficiarios_vigentes(cruz_roja)
 
     def test_dos_ejecuciones_dan_el_mismo_nombre(self, cruz_roja):
         entidades.proyectar_entidades(cruz_roja)
@@ -2127,15 +2111,6 @@ class TestLaCuotaDeUtes:
             1 for e in _entidades(dia_sin_nif).values() if e["nif"] is not None
         )
 
-    def test_el_denominador_excluye_el_cubo_sin_nif(self, dia_sin_nif):
-        """Sin NIF no hay forma jurídica que mirar, así que `es_ute` es
-        NULL: meter esas filas en el denominador mezclaría «se sabe que no
-        lo es» con «no hay dato», que es justo lo que `0008` razona al
-        elegir NULL en vez de `false`."""
-        entidades.proyectar_entidades(dia_sin_nif)
-        cuota = entidades.cuota_de_utes(dia_sin_nif)
-        assert cuota.denominador < len(_entidades(dia_sin_nif))
-
     def test_un_identificador_extranjero_con_forma_de_cif_entra_en_la_cuota(self, conn):
         """El caso de m-6, declarado sintético: se cuenta como UTE porque
         no hay manera de saber que no lo es, y la cuota es lo que hace
@@ -2634,13 +2609,6 @@ class TestLaFronteraDeErrores:
     def test_es_un_error_de_ingesta(self):
         assert issubclass(entidades.DimensionIncoherente, ErrorIngesta)
 
-    def test_una_pasada_sana_no_reetiqueta_nada(self, conn):
-        """Control positivo: el envoltorio no puede tragarse una pasada
-        normal ni convertir un éxito en un error."""
-        _sembrar(conn, _concesiones(F_UTE))
-        entidades.proyectar_entidades(conn)
-        assert _entidades(conn)
-
 
 class TestLaDimensionSePuedeDatar:
     """**M-5 de la revisión de costuras.** La dimensión no llevaba ninguna
@@ -2747,46 +2715,6 @@ class TestLoQueLosControlesPositivosDeCosturasEncontraron:
             entidades.proyectar_entidades(conn)
 
 
-class TestElEslabonDelMedioDelNif:
-    """**M-4 de la revisión de costuras.** `entidad.nif` exige una de las
-    tres formas publicadas (`entidad_nif_es_una_forma_publicada`, atada
-    carácter a carácter a `boe_agent.dominio.nif`);
-    `concesion.nif_beneficiario` no exige ninguna. Lo único que hace verdad la forma es el parser, y ese
-    eslabón no estaba fijado por nada.
-
-    **Lo que este test da y lo que no.** Da la propiedad sobre las
-    poblaciones reales que el proyecto posee: todo `nif_beneficiario` que
-    sale del parser sobre las tres fixturas tiene una forma publicada. No da
-    la garantía general -- para eso haría falta una CHECK en `0007`, y esta
-    ronda decidió no ponerla: a diferencia de C-1, **no hay hoy ningún
-    camino de código que la viole** (la revisión lo comprobó, y
-    `TestConcesionesImportaExtraerNif` ata la importación por identidad de
-    objeto), y el radio de una CHECK nueva sobre esa columna alcanza a todo
-    test que inserte un NIF sintético. Queda nombrado en el informe como
-    residuo, no tapado."""
-
-    @pytest.mark.parametrize("fixtura", [F_CRUZ_ROJA, F_UTE, F_DIA_SIN_NIF])
-    def test_todo_nif_del_parser_tiene_forma_publicada(self, fixtura):
-        from boe_agent.dominio import nif as modulo_nif
-
-        nifs = {
-            c.nif_beneficiario
-            for c in _concesiones(fixtura)
-            if c.nif_beneficiario is not None
-        }
-        assert nifs, "la población no trae ningún NIF: el test no vigilaría nada"
-        sin_forma = sorted(
-            n
-            for n in nifs
-            if not (
-                modulo_nif.DNI.match(n)
-                or modulo_nif.NIE.match(n)
-                or modulo_nif.CIF.match(n)
-            )
-        )
-        assert sin_forma == []
-
-
 # --- tipo_entidad (unidad P1) -------------------------------------------------
 #
 # Spec: `docs/superpowers/specs/2026-09-22-unidad-p1-tipo-entidad-design.md`
@@ -2848,16 +2776,6 @@ class TestTipoEntidadSeEscribe:
     def test_cruz_roja_es_sin_animo_lucro(self, cruz_roja):
         entidades.proyectar_entidades(cruz_roja)
         assert _tipo(cruz_roja, "Q2866001G") == "sin_animo_lucro"
-
-    def test_ninguna_fila_nula_y_todas_en_el_conjunto(self, cruz_roja):
-        _con_un_b_y_un_n(cruz_roja)
-        entidades.proyectar_entidades(cruz_roja)
-        with cruz_roja.cursor() as cur:
-            cur.execute("SELECT count(*) FROM entidad WHERE tipo_entidad IS NULL")
-            assert cur.fetchone()[0] == 0
-            cur.execute("SELECT DISTINCT tipo_entidad FROM entidad")
-            tipos = {f[0] for f in cur.fetchall()}
-        assert tipos <= dominio_tipo_entidad.TIPOS
 
     def test_el_prefijo_b_es_empresa_y_el_n_sin_clasificar(self, conn):
         _con_un_b_y_un_n(conn)

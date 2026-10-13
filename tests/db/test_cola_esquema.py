@@ -96,16 +96,9 @@ class TestLasColumnas:
                 (TABLA,),
             )
             assert cur.fetchall() == COLUMNAS
-
-    def test_no_hay_ultima_pagina(self, conn):
-        # DO1-3: la reanudación se deriva de L0 (`reanudacion_almacenada`);
-        # una columna sería una segunda afirmación sobre el mismo hecho.
-        # Separado del conjunto cerrado para que el fallo nombre la regla.
-        assert "ultima_pagina" not in {c for c, _, _ in COLUMNAS}
-        with pytest.raises(psycopg.errors.UndefinedColumn):
-            with conn.cursor() as cur:
-                cur.execute(f"SELECT ultima_pagina FROM {TABLA}")
-        conn.rollback()
+        # Sin `ultima_pagina` (DO1-3): la reanudación se deriva de L0
+        # (`reanudacion_almacenada`); una columna sería una segunda
+        # afirmación sobre el mismo hecho.
 
     def test_los_defaults_dejan_una_fila_pendiente_y_disponible(self, conn):
         with conn.cursor() as cur:

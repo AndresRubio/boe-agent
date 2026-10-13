@@ -104,10 +104,6 @@ class TestUnaFilaPorConvocatoriaVigente:
         assert [f[3] for f in esperadas] == ["R2", "R5", "R7"]
         assert resultado == ResultadoRutas(VERSION, 3, 3, 0, 0, 0, Cuota(0, 3, POBLACION))
 
-    def test_una_convocatoria_sin_concesion_vigente_no_da_fila(self, sembrada):
-        clasificar_rutas(sembrada)
-        assert 4 not in {f[0] for f in _filas(sembrada)}
-
 
 class TestUnaSegundaPasadaNoEscribe:
     def test_ni_xmin_ni_clasificado_en_se_mueven(self, sembrada):

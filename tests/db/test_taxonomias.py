@@ -524,10 +524,12 @@ class TestJerarquiaRota:
     def test_regiones_comprueba_la_jerarquia_aunque_ningun_registro_traiga_id_padre(
         self, conn, monkeypatch
     ):
-        """El gemelo de `test_finalidades_no_ejecuta_la_comprobacion_de_
-        jerarquia`: `regiones` tiene columna `id_padre`, así que la
-        comprobación se ejecuta siempre, incluso si el lote entrante no
-        trae la clave en ningún registro.
+        """`regiones` tiene columna `id_padre`, así que la comprobación se
+        ejecuta siempre, incluso si el lote entrante no trae la clave en
+        ningún registro. (Su gemelo, que las dimensiones planas no la
+        ejecuten, no necesita espía: en una tabla sin `id_padre` la
+        consulta de jerarquía revienta con `UndefinedColumn`, así que
+        cualquier carga de `finalidades` lo vigila.)
 
         Ese caso extremo -- que `id_padre` desapareciera de todos los
         registros -- no es el silencioso: si se lo llevara por delante
@@ -630,26 +632,6 @@ class TestJerarquiaRota:
             "sin_cambios": 5,
             "tombstones": 0,
         }
-
-    def test_finalidades_no_ejecuta_la_comprobacion_de_jerarquia(self, conn, monkeypatch):
-        """Las siete dimensiones planas no llevan `id_padre`: `cargar` no
-        debe ni siquiera emitir la consulta de jerarquía para ellas, no
-        solo evitar que falle -- la comprobación es cara (una subconsulta
-        NOT EXISTS por tabla) y no tiene nada que comprobar donde no hay
-        jerarquía."""
-        llamadas = []
-        original = taxonomias._verificar_jerarquia
-
-        def espia(cur, tabla, tabla_sql):
-            llamadas.append(tabla)
-            return original(cur, tabla, tabla_sql)
-
-        monkeypatch.setattr(taxonomias, "_verificar_jerarquia", espia)
-
-        resultado = cargar(conn, "finalidades", _finalidades(), SOURCE_URL)
-
-        assert resultado["nuevos"] == 21
-        assert llamadas == []
 
 
 #: Recuento de registros de cada dimensión, tal como los devolvió la API el

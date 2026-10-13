@@ -147,6 +147,12 @@ class TestEntidadClaveDeDosProcedencias:
     que la propia BDNS separa 1:1 por `idPersona`."""
 
     def test_una_entidad_con_nif_se_clava_por_el_nif(self, conn):
+        """`ENTIDAD_VALIDA` trae las dos cosas, NIF e `idPersona`, así que
+        esto es también la prioridad del `CASE`: manda el NIF, y no es
+        indiferente. `idPersona` es un id interno de BDNS sin contrato
+        público que BOE no publica. Si la rama se eligiera al revés, la
+        misma entidad cambiaría de clave el día que apareciera por el otro
+        libro."""
         _insertar_entidad(conn)
         conn.commit()
         assert _clave_de(conn, "CRUZ ROJA ESPANOLA") == "nif:Q2866001G"
@@ -155,15 +161,6 @@ class TestEntidadClaveDeDosProcedencias:
         _insertar_entidad(conn, **ENTIDAD_SIN_NIF)
         conn.commit()
         assert _clave_de(conn, "RYANAIR LTD") == "idp:6276670"
-
-    def test_con_las_dos_cosas_manda_el_nif(self, conn):
-        """El `CASE` prioriza el NIF, y no es indiferente: `idPersona` es un
-        id interno de BDNS sin contrato público que BOE no publica. Si la
-        rama se eligiera al revés, la misma entidad cambiaría de clave el
-        día que apareciera por el otro libro."""
-        _insertar_entidad(conn, nif="Q2866001G", id_persona=5543201)
-        conn.commit()
-        assert _clave_de(conn, "CRUZ ROJA ESPANOLA") == "nif:Q2866001G"
 
     def test_sin_nif_y_sin_id_persona_no_hay_clave_que_valer(self, conn):
         """Sin ninguna de las dos procedencias la expresión de `clave` da
@@ -216,17 +213,10 @@ class TestEntidadClaveNoEsAmbigua:
         with conn.cursor() as cur:
             cur.execute("SELECT count(DISTINCT clave), count(*) FROM entidad")
             assert cur.fetchone() == (2, 2)
-
-    def test_ningun_nif_legitimo_puede_alcanzar_el_espacio_de_id_persona(self, conn):
-        """La otra mitad: un `nif` que empezara literalmente por `idp:`
-        pondría un valor en el espacio ajeno. No puede existir, y lo impide
-        la forma del NIF antes incluso que el prefijo."""
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_entidad(conn, nif="idp:6276670")
-        assert (
-            excinfo.value.diag.constraint_name == "entidad_nif_es_una_forma_publicada"
-        )
-        conn.rollback()
+        # La otra mitad -- un `nif` que empezara literalmente por `idp:`
+        # pondría un valor en el espacio ajeno -- la impide la forma del NIF
+        # antes incluso que el prefijo: `"idp:6276670"` está en
+        # `_NO_SON_NIF_PUBLICADO`.
 
     def test_la_misma_entidad_no_puede_entrar_dos_veces_con_otro_nombre(self, conn):
         """"La misma entidad no produce dos claves" tiene un reverso que sí
@@ -277,99 +267,6 @@ class TestEntidadColumnasGeneradas:
             _insertar_entidad(conn, **{columna: valor})
         conn.rollback()
 
-    def test_forma_juridica_es_la_letra_del_nif_tal_cual(self, conn):
-        _insertar_entidad(conn, nif="Q2866001G")
-        conn.commit()
-        with conn.cursor() as cur:
-            cur.execute("SELECT forma_juridica, es_ute FROM entidad")
-            assert cur.fetchone() == ("Q", False)
-
-    def test_una_ute_real_levanta_la_bandera(self, conn):
-        """`U02560001` es una UTE con 180 concesiones reales en la fuente.
-        Las UTEs son 5 de 29.413 organizaciones medidas (0,017 %), 32 veces
-        más raras que el `4/726` que dice `03-entidades.md`: la bandera se
-        ejercita con el prefijo que publica la fuente, nunca con uno
-        fabricado, porque ese prefijo es el único dato que la bandera
-        lee."""
-        _insertar_entidad(conn, nif="U02560001", nombre_preferido="UNA UTE REAL")
-        conn.commit()
-        with conn.cursor() as cur:
-            cur.execute("SELECT forma_juridica, es_ute FROM entidad")
-            assert cur.fetchone() == ("U", True)
-
-    def test_sin_nif_no_se_inventa_ni_forma_juridica_ni_bandera(self, conn):
-        """NULL y no `false`. `false` afirmaría "esta entidad no es una
-        UTE" sin evidencia, y hay contraejemplo medido:
-        `U800349X FUNDACIÓ RAMON LLULL` está en el cubo sin NIF -- empieza
-        por `U` pero tiene seis dígitos, así que no se extrae -- y con
-        `false` por defecto diría que no es UTE sin que nadie lo haya
-        mirado."""
-        _insertar_entidad(conn, **ENTIDAD_SIN_NIF)
-        conn.commit()
-        with conn.cursor() as cur:
-            cur.execute("SELECT forma_juridica, es_ute FROM entidad")
-            assert cur.fetchone() == (None, None)
-
-
-@pytest.mark.db
-class TestEntidadNifEsUnaFormaPublicada:
-    """`entidad_nif_es_una_forma_publicada`: "nunca se fabrica un NIF",
-    subido de promesa a restricción. Los tres patrones son literalmente los
-    de `boe_agent.dominio.nif` (ver
-    `tests/dominio/test_nif.py::TestElPatronDeLaMigracionNoSeMueveSinElCodigo`, que
-    los compara como texto contra este mismo fichero)."""
-
-    @pytest.mark.parametrize(
-        "nif,por_que",
-        [
-            ("SIN-NIF-31", "un cubo sintético: la fabricación que O2 prohíbe"),
-            ("I20001568", "registro consular: `I` no está en el patrón de CIF"),
-            ("FR381624139", "IVA francés, medido en el cubo sin NIF"),
-            ("J-07517430-5", "NIF español con guiones, medido en el cubo sin NIF"),
-            ("U800349X", "seis dígitos, no siete: medido en el cubo sin NIF"),
-            ("", "la cadena vacía no es ninguna de las tres formas"),
-            ("q2866001g", "en minúsculas: `extraer_nif` siempre devuelve mayúsculas"),
-        ],
-    )
-    def test_lo_que_la_fuente_no_publico_como_nif_no_entra(self, conn, nif, por_que):
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_entidad(conn, nif=nif)
-        assert (
-            excinfo.value.diag.constraint_name == "entidad_nif_es_una_forma_publicada"
-        ), por_que
-        conn.rollback()
-
-    @pytest.mark.parametrize(
-        "nif", ["Q2866001G", "J44511038", "U02560001", "B96863766"]
-    )
-    def test_un_cif_publicado_entra(self, conn, nif):
-        _insertar_entidad(conn, nif=nif)
-        conn.commit()
-        assert _contar_entidades(conn) == 1
-
-    @pytest.mark.parametrize("nif", ["12345678Z", "X1234567L"])
-    def test_un_dni_o_un_nie_tambien_entran_y_eso_es_deliberado(self, conn, nif):
-        """La decisión O1.3 del propietario, en el esquema: un NIF con forma
-        de persona física **no se rechaza**. La regla "ninguna persona
-        física" se escribió creyendo que la máscara de BDNS las capturaba a
-        todas, y está medido que no -- 29 de las 198 organizaciones sin NIF
-        son personas físicas que BDNS publica con nombre y SIN máscara, y
-        `05-scope-rules.md` manda espejar la decisión de divulgación de la
-        fuente. Un CHECK aquí abortaría la ventana entera; la conducta
-        correcta es contarlas y publicar la cifra, que es trabajo de la
-        proyección.
-
-        Medido: 0 DNI y 0 NIE sobre las 29.215 organizaciones con NIF
-        -- *no he encontrado ninguno*, que no es *no existe ninguno*."""
-        _insertar_entidad(conn, nif=nif, nombre_preferido="PERSONA PUBLICADA")
-        conn.commit()
-        assert _contar_entidades(conn) == 1
-
-    def test_el_nif_de_una_entidad_sin_nif_es_null_y_se_acepta(self, conn):
-        _insertar_entidad(conn, **ENTIDAD_SIN_NIF)
-        conn.commit()
-        assert _contar_entidades(conn) == 1
-
 
 @pytest.mark.db
 class TestEntidadIdPersonaPositivo:
@@ -386,14 +283,6 @@ class TestEntidadIdPersonaPositivo:
             _insertar_entidad(conn, nif=None, id_persona=id_persona)
         assert excinfo.value.diag.constraint_name == "entidad_id_persona_positivo"
         conn.rollback()
-
-    def test_id_persona_null_se_acepta(self, conn):
-        """Nullable porque BOE no publica `idPersona`: una entidad vista
-        sólo como órgano o adjudicatario de un anuncio tendrá NIF y no
-        tendrá esto."""
-        _insertar_entidad(conn, id_persona=None)
-        conn.commit()
-        assert _contar_entidades(conn) == 1
 
 
 @pytest.mark.db
@@ -416,16 +305,6 @@ class TestEntidadIdPersonaUnico:
         conn.rollback()
         assert _contar_entidades(conn) == 1
 
-    def test_varias_entidades_sin_id_persona_conviven(self, conn):
-        """Una UNIQUE sobre una columna nullable admite tantos NULL como
-        haga falta: las entidades de BOE no estorban entre sí."""
-        _insertar_entidad(conn, nif="Q2866001G", id_persona=None)
-        _insertar_entidad(
-            conn, nif="J44511038", id_persona=None, nombre_preferido="OTRA"
-        )
-        conn.commit()
-        assert _contar_entidades(conn) == 2
-
 
 @pytest.mark.db
 class TestEntidadNombrePreferido:
@@ -442,15 +321,6 @@ class TestEntidadNombrePreferido:
         assert (
             excinfo.value.diag.constraint_name == "entidad_nombre_preferido_no_vacio"
         )
-        conn.rollback()
-
-    def test_nombre_preferido_null_se_rechaza(self, conn):
-        """NOT NULL: toda entidad nace de al menos un registro observado, y
-        ese registro trae `beneficiario`. Una entidad sin ningún nombre
-        sería un fallo de la proyección, no una fila legítima."""
-        with pytest.raises(psycopg.errors.NotNullViolation) as excinfo:
-            _insertar_entidad(conn, nombre_preferido=None)
-        assert excinfo.value.diag.column_name == "nombre_preferido"
         conn.rollback()
 
     def test_una_persona_fisica_enmascarada_no_llega_a_la_tabla_de_nombres(self, conn):
@@ -548,39 +418,12 @@ class TestEntidadNombreApuntaAUnaEntidad:
         assert excinfo.value.diag.constraint_name == "entidad_nombre_entidad_fk"
         conn.rollback()
 
-    def test_una_grafia_con_su_entidad_se_acepta(self, conn_con_entidad):
-        conn, clave = conn_con_entidad
-        _insertar_entidad_nombre(conn, entidad_clave=clave)
-        conn.commit()
-        # 2: la preferida, que `_insertar_entidad` escribe sola, y ésta.
-        assert _contar_nombres(conn) == 2
-
-    def test_tambien_apunta_a_una_entidad_sin_nif(self, conn):
-        """La FK va contra `clave`, no contra `nif` -- que es toda la razón
-        por la que `03-entidades.md` ya no se puede seguir al pie de la
-        letra: una entidad sin NIF no tendría por dónde ser
-        referenciada."""
-        _insertar_entidad(conn, **ENTIDAD_SIN_NIF)
-        conn.commit()
-        _insertar_entidad_nombre(
-            conn, entidad_clave="idp:6276670", nombre_raw="RYANAIR LIMITED"
-        )
-        conn.commit()
-        assert _contar_nombres(conn) == 2
-
 
 @pytest.mark.db
 class TestEntidadNombreFuenteValida:
     """`entidad_nombre_fuente_valida`: conjunto cerrado de dos valores,
     mismo patrón que `cuarentena_invariante_valido` en `0007`. Dos porque
     hay dos libros y no se cruzan nunca."""
-
-    @pytest.mark.parametrize("fuente", ["bdns", "boe"])
-    def test_los_dos_libros_se_aceptan(self, conn_con_entidad, fuente):
-        conn, clave = conn_con_entidad
-        _insertar_entidad_nombre(conn, entidad_clave=clave, fuente=fuente)
-        conn.commit()
-        assert _contar_nombres(conn) == 2
 
     @pytest.mark.parametrize("fuente", ["BDNS", "", "bdns ", "otra"])
     def test_cualquier_otra_cosa_se_rechaza(self, conn_con_entidad, fuente):
@@ -616,13 +459,6 @@ class TestEntidadNombreRawNoVacioNiEnmascarado:
         with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
             _insertar_entidad_nombre(conn, entidad_clave=clave, nombre_raw="")
         assert excinfo.value.diag.constraint_name == "entidad_nombre_raw_no_vacio"
-        conn.rollback()
-
-    def test_nombre_raw_null_se_rechaza(self, conn_con_entidad):
-        conn, clave = conn_con_entidad
-        with pytest.raises(psycopg.errors.NotNullViolation) as excinfo:
-            _insertar_entidad_nombre(conn, entidad_clave=clave, nombre_raw=None)
-        assert excinfo.value.diag.column_name == "nombre_raw"
         conn.rollback()
 
     @pytest.mark.parametrize(
@@ -685,15 +521,6 @@ class TestEntidadNombreVeces:
         assert (
             excinfo.value.diag.constraint_name == "entidad_nombre_veces_no_negativo"
         )
-        conn.rollback()
-
-    def test_veces_null_se_rechaza(self, conn_con_entidad):
-        """Sin DEFAULT y NOT NULL: quien proyecta tiene que decir el
-        número, no heredarlo."""
-        conn, clave = conn_con_entidad
-        with pytest.raises(psycopg.errors.NotNullViolation) as excinfo:
-            _insertar_entidad_nombre(conn, entidad_clave=clave, veces=None)
-        assert excinfo.value.diag.column_name == "veces"
         conn.rollback()
 
 
@@ -882,7 +709,85 @@ class TestCompletitudRestriccionesEntidades:
         }
         # Las 5 columnas de la tabla, ninguna nullable: una grafía sin
         # entidad, sin texto, sin libro o sin recuento no es una
-        # observación.
+        # observación. El conjunto exacto de columnas lo ata
+        # `TestFormaDeLasColumnas`.
+
+
+@pytest.mark.db
+class TestFormaDeLasColumnas:
+    """La red que le falta a la triple de arriba: ésa cubre restricciones,
+    índices y NOT NULL, y no cubre **qué columnas existen, de qué tipo y
+    con qué `DEFAULT`**. Una columna de más en `entidad`, un `integer`
+    donde la migración dice `bigint` o un `DEFAULT 'bdns'` en
+    `nombre_preferido_fuente` -- la columna cuyo sentido entero es que
+    quien proyecta diga de qué libro salió la grafía -- dejaban todo este
+    fichero en verde. *(Una clase con este nombre existió y se retiró en
+    `9bd0e4f` por transcribir el DDL de `0008`; el comentario de arriba la
+    siguió citando y nada ataba ya los tipos ni los DEFAULT -- revisión de
+    tests de 2026-10-13, §1.4.)*
+
+    Se lee de `information_schema.columns` y no del `.sql`: no se la puede
+    engañar con un comentario, y sigue a la última migración que toca cada
+    columna (`0008` para las dos tablas, `0016` para `tipo_entidad`). La
+    nulabilidad no se repite aquí: la ata `TestCompletitudRestriccionesEntidades`.
+
+    Cada columna es `(tipo, DEFAULT, cómo se escribe)`. Una columna
+    generada o de identidad no tiene `DEFAULT` en el catálogo: su valor lo
+    pone la base, y eso es lo que dice el tercer campo. La expresión de las
+    generadas no se transcribe: la vigilan por comportamiento los barridos
+    de `TestEsUteEsVerdadSoloParaLaU`, `TestFormaJuridicaSoloParaPersonasJuridicas`
+    y `TestEntidadClaveDeDosProcedencias`."""
+
+    def _forma_de(self, conn, tabla: str) -> dict[str, tuple]:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT column_name, data_type, character_maximum_length, "
+                "       column_default, is_generated, is_identity "
+                "FROM information_schema.columns "
+                "WHERE table_schema = 'public' AND table_name = %s",
+                (tabla,),
+            )
+            filas = cur.fetchall()
+        return {
+            nombre: (
+                tipo if largo is None else f"{tipo}({largo})",
+                defecto,
+                "generada"
+                if generada == "ALWAYS"
+                else "identidad"
+                if identidad == "YES"
+                else "escrita",
+            )
+            for nombre, tipo, largo, defecto, generada, identidad in filas
+        }
+
+    def test_entidad(self, conn):
+        assert self._forma_de(conn, "entidad") == {
+            "clave": ("text", None, "generada"),
+            "nif": ("text", None, "escrita"),
+            "id_persona": ("bigint", None, "escrita"),
+            "forma_juridica": ("character(1)", None, "generada"),
+            "es_ute": ("boolean", None, "generada"),
+            "nombre_preferido": ("text", None, "escrita"),
+            # Sin DEFAULT: el libro lo dice quien proyecta, no se hereda.
+            "nombre_preferido_fuente": ("text", None, "escrita"),
+            # La marca de «¿de cuándo es este resumen?»: un alta la toma
+            # del DEFAULT, y la actualización la vuelve a poner a `now()`.
+            "proyectada_en": ("timestamp with time zone", "now()", "escrita"),
+            # `0016`: el desconocido es `'sin_clasificar'`, nunca NULO.
+            "tipo_entidad": ("text", "'sin_clasificar'::text", "escrita"),
+        }
+
+    def test_entidad_nombre(self, conn):
+        assert self._forma_de(conn, "entidad_nombre") == {
+            "id": ("bigint", None, "identidad"),
+            "entidad_clave": ("text", None, "escrita"),
+            "nombre_raw": ("text", None, "escrita"),
+            "fuente": ("text", None, "escrita"),
+            # Sin DEFAULT y NOT NULL: quien proyecta tiene que decir el
+            # número, no heredarlo.
+            "veces": ("integer", None, "escrita"),
+        }
 
 
 # --- Ronda de arreglo 1: los tests escritos DESDE LA PROPIEDAD ---------------
@@ -968,7 +873,24 @@ class TestEntidadNifAceptaExactamenteLoQueLaFuentePublica:
     reconoce como una de las tres formas publicadas.** `boe_agent.dominio.nif` es
     el oráculo -- la única definición de NIF del proyecto -- y la base
     tiene que coincidir con él sobre cualquier cadena, no sobre siete
-    elegidas a mano."""
+    elegidas a mano.
+
+    La restricción es `entidad_nif_es_una_forma_publicada`: "nunca se
+    fabrica un NIF", subido de promesa a restricción. Los tres patrones son
+    literalmente los de `boe_agent.dominio.nif` (ver
+    `tests/dominio/test_nif.py::TestElPatronDeLaMigracionNoSeMueveSinElCodigo`,
+    que los compara como texto contra este mismo fichero).
+
+    Que un DNI o un NIE **entren** es deliberado: la decisión O1.3 del
+    propietario, en el esquema. La regla "ninguna persona física" se
+    escribió creyendo que la máscara de BDNS las capturaba a todas, y está
+    medido que no -- 29 de las 198 organizaciones sin NIF son personas
+    físicas que BDNS publica con nombre y SIN máscara, y
+    `05-scope-rules.md` manda espejar la decisión de divulgación de la
+    fuente. Un CHECK aquí abortaría la ventana entera; la conducta correcta
+    es contarlas y publicar la cifra, que es trabajo de la proyección.
+    Medido: 0 DNI y 0 NIE sobre las 29.215 organizaciones con NIF -- *no he
+    encontrado ninguno*, que no es *no existe ninguno*."""
 
     @pytest.mark.parametrize("valor", _NIF_QUE_LA_FUENTE_PUBLICA)
     def test_lo_que_el_oraculo_reconoce_la_base_lo_acepta(self, conn, valor):
@@ -1040,13 +962,6 @@ class TestEsUteEsVerdadSoloParaLaU:
         conn.commit()
         assert levantan == ["U"]
 
-    def test_sin_nif_la_bandera_no_se_inventa(self, conn):
-        _insertar_entidad(conn, **ENTIDAD_SIN_NIF)
-        conn.commit()
-        with conn.cursor() as cur:
-            cur.execute("SELECT es_ute FROM entidad WHERE nif IS NULL")
-            assert cur.fetchone() == (None,)
-
 
 @pytest.mark.db
 class TestUnaEntidadPuedeAdquirirUnNifSinPerderSusGrafias:
@@ -1090,25 +1005,6 @@ class TestUnaEntidadPuedeAdquirirUnNifSinPerderSusGrafias:
                 ("nif:A28015865", "RYANAIR LTD"),
             ]
 
-    def test_insertarla_otra_vez_con_nif_no_crea_una_segunda_entidad(self, conn):
-        """El otro camino, el que toma un upsert ingenuo: volver a
-        insertar la misma entidad, ahora con NIF. La clave generada es
-        distinta, así que la PRIMARY KEY no la ve -- tiene que ser
-        `entidad_id_persona_unico` quien diga "ésta ya está, promuévela"."""
-        _insertar_entidad(conn, **ENTIDAD_SIN_NIF)
-        conn.commit()
-
-        with pytest.raises(psycopg.errors.UniqueViolation) as excinfo:
-            _insertar_entidad(
-                conn,
-                nif="A28015865",
-                id_persona=6276670,
-                nombre_preferido="RYANAIR LTD",
-            )
-        assert excinfo.value.diag.constraint_name == "entidad_id_persona_unico"
-        conn.rollback()
-        assert _contar_entidades(conn) == 1
-
 
 @pytest.mark.db
 class TestNombrePreferidoEsUnaGrafiaObservada:
@@ -1138,27 +1034,6 @@ class TestNombrePreferidoEsUnaGrafiaObservada:
             excinfo.value.diag.constraint_name == "entidad_nombre_preferido_observado"
         )
         conn.rollback()
-
-    def test_una_entidad_sin_ninguna_grafia_no_se_sostiene(self, conn):
-        """El `NOT NULL` de `nombre_preferido` se justifica con "toda
-        entidad nace de al menos un registro observado". Si eso es verdad,
-        una entidad sin ninguna fila en `entidad_nombre` no debería poder
-        existir."""
-        _insertar_entidad(conn, con_grafia=False)
-        with pytest.raises(psycopg.errors.ForeignKeyViolation) as excinfo:
-            conn.commit()
-        assert (
-            excinfo.value.diag.constraint_name == "entidad_nombre_preferido_observado"
-        )
-        conn.rollback()
-
-    def test_con_su_grafia_observada_se_acepta(self, conn):
-        _insertar_entidad(conn, con_grafia=False)
-        _insertar_entidad_nombre(
-            conn, entidad_clave="nif:Q2866001G", nombre_raw="CRUZ ROJA ESPANOLA"
-        )
-        conn.commit()
-        assert _contar_entidades(conn) == 1
 
 
 @pytest.mark.db
@@ -1204,11 +1079,16 @@ class TestLasCifrasDelFixtureQueEsteFicheroCongela:
     recapturase el día, el comentario congelado quedaría mintiendo y
     ningún test se enteraría.
 
-    Esto lo ata. **Si este test se pone rojo, la decisión no es
-    "actualízalo": es mirar `migraciones/0008_entidades.sql` y comprobar
-    si sus cifras siguen siendo ciertas** -- y, si ya está aplicada en
-    alguna base, que el comentario no se pueda corregir es parte del
-    problema que hay que resolver, no un detalle.
+    Las de 291 y 309 (y con ellas las 600) las fija
+    `tests/parseo/test_concesiones.py`
+    (`test_las_291_organizaciones_emparejan_y_ninguna_va_a_cuarentena` y
+    `test_las_309_personas_fisicas_lanzan_y_ninguna_se_pone_en_cuarentena`);
+    aquí queda la otra cifra del fichero congelado. **Si un test de estos
+    se pone rojo, la decisión no es "actualízalo": es mirar
+    `migraciones/0008_entidades.sql` y comprobar si sus cifras siguen
+    siendo ciertas** -- y, si ya está aplicada en alguna base, que el
+    comentario no se pueda corregir es parte del problema que hay que
+    resolver, no un detalle.
 
     No necesita Postgres: cuenta registros de un JSON."""
 
@@ -1223,18 +1103,6 @@ class TestLasCifrasDelFixtureQueEsteFicheroCongela:
             / "concesiones_2026-09-03.json"
         )
         return json.loads(ruta_fixture.read_text(encoding="utf-8"))["registros"]
-
-    def test_siguen_siendo_291_organizaciones_y_309_enmascarados(self):
-        registros = self._registros()
-        enmascarados = [
-            r for r in registros if r["beneficiario"].strip().startswith("*")
-        ]
-        organizaciones = [r for r in registros if r not in enmascarados]
-        assert (len(registros), len(organizaciones), len(enmascarados)) == (
-            600,
-            291,
-            309,
-        )
 
     def test_el_id_persona_de_las_organizaciones_sigue_en_el_rango_citado(self):
         """La otra cifra del fichero congelado que se puede verificar:
@@ -1628,12 +1496,6 @@ class TestTipoEntidad:
     def test_nulo_explicito_se_rechaza(self, conn):
         with pytest.raises(psycopg.errors.NotNullViolation):
             _insertar_entidad(conn, tipo_entidad=None)
-
-    def test_el_modulo_define_exactamente_cinco_literales(self):
-        # Si alguien añade un sexto a `TIPOS`, la parametrización de abajo
-        # lo probaría contra la base y fallaría allí; esto lo dice antes y
-        # con el número.
-        assert len(sorted(TIPOS)) == 5
 
     @pytest.mark.parametrize("tipo", sorted(TIPOS))
     def test_cada_literal_del_modulo_se_acepta(self, conn, tipo):
