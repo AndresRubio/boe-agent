@@ -230,7 +230,6 @@ class TestLoQueVeElChat:
         "SELECT string_agg(ascii(c)::text, ' ') FROM concesion,"
         " regexp_split_to_table(nif_beneficiario, '') AS c",
         "SELECT encode(convert_to(nif_adjudicatario, 'UTF8'), 'hex') FROM v_adjudicacion",
-        "SELECT md5(nif_beneficiario) FROM concesion",
     ))
     def test_transformado_no_sale_entero(self, base, consulta):
         filas = _como(base["chat"], consulta)

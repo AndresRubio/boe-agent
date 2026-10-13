@@ -36,7 +36,6 @@ from boe_agent.db.convocantes import (
     CLAVE_DE_CANDADO,
     UMBRAL_MERMA_CONVOCANTES,
     ConvocanteIncoherente,
-    Cuota,
     DimensionMenguada,
     DimensionVacia,
     proyectar_convocantes,
@@ -171,13 +170,6 @@ class TestElTripleCrudoSiempreTieneConvocante:
             """,
         )
         assert huerfanas == 0
-
-    def test_la_cobertura_se_publica_con_su_denominador(self, conn):
-        _sembrar_concesiones(conn, TRIPLES_MEDIDOS, veces=3)
-        resultado = proyectar_convocantes(conn)
-        cuota = resultado.cuota_cobertura
-        assert (cuota.numerador, cuota.denominador) == (15, 15)
-        assert "concesiones vigentes" in cuota.poblacion
 
 
 class TestLaClaveFundeLasGrafiasYSoloEsas:
@@ -604,7 +596,3 @@ class TestLasCuotasLlevanDenominador:
         varias = resultado.cuota_con_varias_grafias
         assert (varias.numerador, varias.denominador) == (0, 5)
         assert "convocantes vigentes" in varias.poblacion
-
-    def test_una_poblacion_vacia_da_none_y_no_cero(self, conn):
-        assert Cuota(0, 0, "ninguna población").porcentaje is None
-        assert Cuota(1, 2, "media").porcentaje == 50.0

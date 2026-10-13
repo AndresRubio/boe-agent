@@ -1,9 +1,11 @@
 """Tests de `boe_agent.db.ficha`: la ficha de una entidad, leída en una sola
 instantánea. Criterios F1-C3 (los datos), C4, C5, C6, C7 (los datos) y C13
 del diseño (`docs/superpowers/specs/2026-09-23-unidad-f1-ficha-design.md`
-§2.3, §5). Criterios P3b-C8 (la mitad de la ficha), C9, C10, C11 y C12 (los
-datos) del diseño de P3b (`docs/superpowers/specs/2026-09-24-unidad-p3b-adjudicatarios-design.md`
-§2.3, §5) en `TestPorNombreEnLosDosLibros`.
+§2.3, §5). Criterios P3b-C9, C10, C11 y C12 (los datos) del diseño de P3b
+(`docs/superpowers/specs/2026-09-24-unidad-p3b-adjudicatarios-design.md`
+§2.3, §5) en `TestPorNombreEnLosDosLibros`; la mitad de P3b-C8 que toca a la
+ficha (un NIF se resuelve sin consultar) es
+`TestResolver::test_un_nif_no_consulta_nada`.
 
 ## La población
 
@@ -518,6 +520,3 @@ class TestPorNombreEnLosDosLibros:
         assert ficha.resolver(conn, Texto("alcornoque")) == ficha.Unica(
             f"nif:{NIF_SOLO_BOE}", sin_ficha=2
         )
-
-    def test_un_nif_sigue_sin_consultar(self):
-        assert ficha.resolver(None, Nif(NIF_SOLO_BOE)) == ficha.Unica(f"nif:{NIF_SOLO_BOE}")

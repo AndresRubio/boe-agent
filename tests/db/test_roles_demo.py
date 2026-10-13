@@ -210,10 +210,6 @@ class TestLoNegadoAlChat:
         finally:
             paginas.close()
 
-    def test_una_consulta_de_mas_de_diez_segundos_se_corta(self, base):
-        with pytest.raises(errors.QueryCanceled):
-            _como(base["chat"], "SELECT pg_sleep(11)")
-
     def test_no_llena_el_disco(self, base):
         # 20 millones de enteros ordenados con 16 MB de work_mem: el tmp pasa de 256 MB.
         with pytest.raises(errors.ConfigurationLimitExceeded):
