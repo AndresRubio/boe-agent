@@ -2166,7 +2166,7 @@ followed, then an adversarial review (Opus). Facts:
 - no migration and no change to `src/`;
 - zero live requests;
 - 5433 read once, read-only (its `migracion` table);
-- **not merged into `main`, not pushed.**
+- merged into `main` as `bc1c764` on 2026-10-14, at the owner's *"merge poda-tests-2 into main"*; not pushed.
 
 The agents' briefs set a stricter bar than round 1's:
 - A *dup* went only if **every** mutation that turned it red also turned its named cover red.
