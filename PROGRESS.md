@@ -2167,8 +2167,9 @@ in Python with local state, **S3 state next**.
 - **Built:** `despliegue/aws/` (its own uv project: `infra.py`, `__main__.py`, `arranque.sh.plantilla`,
   `preparar.sh`, `demo.sh`, `LEEME.md`, tests) and `despliegue/compose.aws.yml`. Nothing in `src/` or `tests/`
   changed.
-- **Tests:** 26 in `despliegue/aws` (Pulumi mocks, the rendered first-boot script, the merged compose file, the
-  scripts), outside the root suite (`testpaths = ["tests"]`). Mutations, each run red and restored green: the
+- **Tests:** 59 in `despliegue/aws` (26 at Task 5, 34 after the first fix batch, 59 after the second; Pulumi mocks,
+  the rendered first-boot script, its run in a local Ubuntu image, the merged compose file, the scripts against
+  stubs), outside the root suite (`testpaths = ["tests"]`). Task-time mutations, each run red and restored green: the
   first-boot script's marker check disabled (Task 1); seven in `infra.py` (IMDSv2 optional, unencrypted disk, an
   SSH ingress rule, `s3:*` in the inline policy, `block_public_policy=False`, trust `"AWS": "*"`, budget
   thresholds `(100,)`), each turning exactly its named test red (Task 2); `ollama` published on `11434:11434`
@@ -2190,6 +2191,15 @@ instance waits for the role's two permissions. `__main__.py` stops on a `REVISIO
 passphrase file, the cold-after-measuring trap, the acceptance check, a stalled first boot and a
 dump-only change. Suite: **34** in `despliegue/aws` (26 + 8), eleven mutations, each red and
 restored green. Still nothing run against AWS.
+
+**Second fix batch (2026-10-14, the owner's "fix sins"), on the shortcuts the first batch confessed:** `demo.sh`
+no longer pipes into `grep -q` in `encender` and says AWS's last error when it gives up, `estado` reads only
+`InvalidInstanceId` as "SSM aún no la ve" and fails on any other error, and `tunel` checks its port before
+calling anything; `preparar.sh` tells a dump it could not read from a stale one; the first boot bounds
+`snap wait` and retries `build web`; the REVISION guard is `infra.comprobar_revision`; and the first boot now has
+behaviour tests (six scenarios run in the local `ubuntu:latest` with `--pull never --network none` and stub
+commands), as do `demo.sh` and `preparar.sh` (stub `pulumi`, `aws`, `docker`), each new test shown red under a
+mutation and green once restored, for a suite of **59** in `despliegue/aws`, still with nothing run against AWS.
 
 ---
 

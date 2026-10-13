@@ -83,11 +83,13 @@ del repositorio salvo que se diga otra cosa.
 
    ```bash
    mkdir -p despliegue/datos
-   docker exec boe-agent-db-1 pg_dump -Fc --exclude-table=chunk -U boe -d boe > despliegue/datos/boe_demo.dump
+   docker exec boe-agent-db-1 pg_dump -Fc --exclude-table=chunk -U boe -d boe \
+     > despliegue/datos/boe_demo.dump
    ```
 
 2. **Preparar** el bundle del código confirmado; se niega, diciendo por qué, si hay cambios
-   sin confirmar o el volcado no tiene la última migración:
+   sin confirmar, si no puede leer el volcado (Docker parado, por ejemplo) o si el volcado
+   no tiene la última migración:
 
    ```bash
    despliegue/aws/preparar.sh
@@ -98,9 +100,10 @@ del repositorio salvo que se diga otra cosa.
 
    ```bash
    cd despliegue/aws
-   pulumi preview   # 13 por crear: los once recursos (bucket, su bloqueo, dos objetos,
+   pulumi preview   # por crear: los once recursos (bucket, su bloqueo, dos objetos,
                     # rol, anexo, política, perfil, grupo sin entrada, instancia y
-                    # presupuesto), el stack y el proveedor de aws
+                    # presupuesto) más la fila del propio stack de Pulumi y, según la
+                    # versión, la del proveedor de aws
    pulumi up
    cd -             # de vuelta a la raíz
    ```
@@ -161,6 +164,11 @@ Desde el Mac, `despliegue/aws/demo.sh registro` enseña las mismas líneas.
 `http://localhost:8080` cargan `/` y `/metricas`, y una pregunta en el chat (`/preguntar`)
 vuelve con su respuesta.
 
+**El presupuesto**, tras el primer día con la instancia en marcha: en *Billing → Budgets*, el
+presupuesto `mensual-…` tiene que enseñar un gasto real (*actual*) mayor que 0. Si sigue en 0
+mientras *Billing → Credits* enseña créditos gastados, quitar los créditos del presupuesto no
+hace lo que creemos y no avisaría nunca: díselo a Claude.
+
 ## El día de la demo
 
 ```bash
@@ -178,8 +186,11 @@ despliegue/aws/demo.sh apagar         # al terminar: sólo se paga el disco
 `demo.sh estado` dice `en curso (SSM aún no la ve)`: el agente de SSM aún no se ha registrado.
 
 El arranque se puede correr otra vez y termina lo que falte: cada paso mira antes si ya está
-hecho. cloud-init guarda el script tal cual en `/var/lib/cloud/instance/user-data.txt`. En una
-sesión en la instancia (como en *Medir*), con `sudo -i`:
+hecho. Él mismo sólo reintenta, cinco veces, lo que sale a la red (apt, snap, S3, `build web`,
+`ollama pull`); `up --wait` no se reintenta, y la espera de snap se rinde a los 10 minutos. Si
+se para ahí, o tras los cinco intentos de otro paso, lo que lo cubre es correrlo otra vez.
+cloud-init guarda el script tal cual en `/var/lib/cloud/instance/user-data.txt`. En una sesión
+en la instancia (como en *Medir*), con `sudo -i`:
 
 ```bash
 cloud-init status                    # tiene que decir done o error, no running
@@ -191,10 +202,10 @@ tail -f /var/log/boe-demo.log        # escribe ahí, no en pantalla; Ctrl-C deja
 la sesión (SSM cierra las que no hacen nada); `systemd-run` lo deja corriendo aparte.
 
 **Si lo que falló fue la restauración de la copia** (el registro acaba en `web no dijo
-'listo'` o en un error de `up --wait` sobre db, y `$C logs db` muestra el de
-`pg_restore`): postgres sólo corre `initdb/` sobre
-un volumen vacío, así que después arranca con la copia a medias y sin los roles de la demo.
-Borra sólo el volumen de la base y vuelve a correr el arranque (con `C` como en *Medir*):
+'listo'` o en un error de `up --wait` sobre db, y `$C logs db` muestra el de `pg_restore`):
+postgres sólo corre `initdb/` sobre un volumen vacío, así que después arranca con la copia a
+medias y sin los roles de la demo. Borra sólo el volumen de la base y vuelve a correr el
+arranque (con `C` como en *Medir*):
 
 ```bash
 cd /opt/boe-demo/repo
@@ -210,8 +221,8 @@ horneado, y el arranque lo bajaría otra vez.
 
 Confirma, `preparar.sh` y `pulumi up` (desde `despliegue/aws`). Como el script de arranque
 lleva la revisión, la instancia se **reemplaza**: arranque nuevo, copia nueva, modelo
-descargado otra vez. Ojo: `pulumi up` se niega si `salida/REVISION` no es el `HEAD`, así que
-tras **cualquier** confirmación nueva (también una fusión o un cambio de documentos) incluso
+descargado otra vez. Ojo: `pulumi up` se niega si `salida/REVISION` no es el `HEAD`, así que,
+tras **cualquier** confirmación nueva (también una fusión o un cambio de documentos), incluso
 un cambio sólo de configuración, como `limiteMensualUsd`, pasa por `preparar.sh` y reemplaza
 la instancia.
 
