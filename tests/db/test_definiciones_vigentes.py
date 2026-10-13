@@ -31,6 +31,7 @@ import re
 from pathlib import Path
 
 from tests.apoyo.migracion_texto import (
+    NOMBRE_DE_OBJETO,
     RAIZ,
     cuerpo_de_funcion,
     cuerpo_de_vista,
@@ -60,7 +61,7 @@ def _metricas() -> list[str]:
     for sql in sorted(MIGRACIONES.glob("*.sql")):
         nombres |= set(
             re.findall(
-                r"\bCREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+(v_metrica_\w+)",
+                r'\bCREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+(?:"?public"?\s*\.\s*)?"?(v_metrica_\w+)',
                 sin_comentarios(_texto(sql)),
                 flags=re.IGNORECASE,
             )
@@ -81,7 +82,7 @@ def _funcion_vigente(funcion: str) -> tuple[str, str, str]:
     camino = ultima_que_define_funcion(funcion)
     limpio = sin_comentarios(_texto(camino))
     marca = re.search(
-        rf"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+{re.escape(funcion)}\b",
+        r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+" + NOMBRE_DE_OBJETO.format(re.escape(funcion)),
         limpio,
         re.IGNORECASE,
     )
@@ -98,7 +99,10 @@ def _ultima_sentencia_de_indice(indice: str) -> tuple[str, str]:
     Falla si ninguna migración lo crea, como `ultima_que_define_vista`: su
     desaparición es un rojo, no un motivo para saltarse la regla."""
     marca = re.compile(
-        rf"\bCREATE\s+(?:UNIQUE\s+)?INDEX\s+{re.escape(indice)}\b[^;]*;", re.IGNORECASE
+        r"\bCREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?"
+        + NOMBRE_DE_OBJETO.format(re.escape(indice))
+        + r"[^;]*;",
+        re.IGNORECASE,
     )
     encontradas = [
         (sql.name, m.group(0))
@@ -275,6 +279,107 @@ class TestLasFilasPorContratoVigente:
         assert not infractores, _infractores(infractores, f"v_cobertura ({fichero})")
 
 
+def _subconsultas_l0(cuerpo: str) -> list[str]:
+    """Cada `(SELECT ...) AS l0` que sigue a un `FROM`, del paréntesis de
+    apertura al de cierre. Se cuentan paréntesis: la subconsulta lleva otra
+    dentro (`AS r`) y un corte por expresión regular se quedaría en su primer
+    `)`."""
+    encontradas = []
+    for marca in re.finditer(r"FROM\s*\(", cuerpo):
+        apertura = marca.end() - 1
+        profundidad = 0
+        for pos in range(apertura, len(cuerpo)):
+            if cuerpo[pos] == "(":
+                profundidad += 1
+            elif cuerpo[pos] == ")":
+                profundidad -= 1
+                if profundidad == 0:
+                    break
+        else:
+            raise AssertionError(f"un `FROM (` en la posición {apertura} no se cierra")
+        if re.match(r"\s+AS\s+l0\b", cuerpo[pos + 1 :]):
+            encontradas.append(cuerpo[apertura : pos + 1])
+    return encontradas
+
+
+class TestLosDescartesDeL0LeenElRecorteVigente:
+    """Las dos filas `descartes de L0` de `v_cobertura` (S8b, `0023`) cuentan la
+    última observación de cada página del recorte vigente: son la segunda copia
+    de la regla de `db/paginas_redactadas.py::_recorte_vigente`, cuyo lado Python
+    ata `test_paginas_redactadas.py::TestElDesempateDelRecorteVigente`. Las dos
+    copias desempatan igual, `fetched_at DESC, id DESC`, en los dos pasos.
+
+    **Por qué aquí** (revisión adversaria de la ronda 2 de la poda, 2026-10-14):
+    con `p.fetched_at DESC, p.id DESC` cambiado por `p.id ASC` en las dos
+    subconsultas de `0031`, los 443 tests de vistas, páginas, cobertura, conteos,
+    barrido y BDD siguieron verdes. La atadura vieja leía `0023`, que ya fija la
+    huella; la que importa es la de la definición que corre."""
+
+    DESEMPATE = "fetched_at DESC, id DESC"
+
+    def test_cada_paso_de_cada_subconsulta_desempata_como_python(self):
+        fichero, cuerpo = _vigente("v_cobertura")
+        subconsultas = _subconsultas_l0(cuerpo)
+        assert len(subconsultas) == 2, (
+            f"`v_cobertura` ({fichero}) tiene {len(subconsultas)} subconsultas `AS l0`; "
+            f"las dos filas `descartes de L0` leen una cada una"
+        )
+        infractores = []
+        for i, subconsulta in enumerate(subconsultas, 1):
+            ordenes = re.findall(r"ORDER\s+BY\s+([^)]*)\)", subconsulta, flags=re.IGNORECASE)
+            if len(ordenes) != 2:
+                infractores.append(f"subconsulta {i}: {len(ordenes)} ORDER BY, se esperan los dos pasos")
+            infractores += [
+                f"subconsulta {i}: ORDER BY {' '.join(orden.split())}"
+                for orden in ordenes
+                if not " ".join(orden.replace("p.", "").split()).endswith(self.DESEMPATE)
+            ]
+        assert not infractores, _infractores(
+            infractores, f"v_cobertura ({fichero}) no desempata con `{self.DESEMPATE}`"
+        )
+
+
+def _vistas() -> list[str]:
+    """Toda vista que alguna migración crea, sin comentarios."""
+    nombres = set()
+    for sql in sorted(MIGRACIONES.glob("*.sql")):
+        nombres |= {
+            n.lower()
+            for n in re.findall(
+                r'\bCREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+(?:"?public"?\s*\.\s*)?"?(v_\w+)',
+                sin_comentarios(_texto(sql)),
+                flags=re.IGNORECASE,
+            )
+        }
+    return sorted(nombres)
+
+
+class TestElLoteCompartidoNoSeLeePorUnNulo:
+    """`0029` (S9c): un lote compartido se escribe como tal,
+    `adjudicatarios_del_lote > 1`, y nunca como `importe_propio IS NULL`. Hoy las
+    dos formas dan lo mismo sólo porque la columna del importe es `NOT NULL`, así
+    que ningún test de comportamiento puede distinguirlas: con
+    `sum(CASE WHEN importe_propio IS NULL THEN importe_lote END)` en
+    `v_metrica_solapamiento`, los 172 tests de vistas, métricas y su esquema
+    siguieron verdes (revisión adversaria de la ronda 2 de la poda,
+    2026-10-14). La forma `FILTER (WHERE importe_propio IS NULL)` ya la caza
+    `TestNingunaMetricaDefineCobertura`, de rebote; ésta, en cualquier forma y en
+    cualquier vista."""
+
+    def test_ninguna_vista_pregunta_si_importe_propio_es_nulo(self):
+        infractores = [
+            f"{vista} ({fichero})"
+            for vista in _vistas()
+            for fichero, cuerpo in [_vigente(vista)]
+            if re.search(r"\bimporte_propio\s+IS\s+(?:NOT\s+)?NULL\b", cuerpo, flags=re.IGNORECASE)
+        ]
+        assert not infractores, _infractores(
+            infractores,
+            "vistas que leen un lote compartido por `importe_propio IS NULL`: se escribe "
+            "`adjudicatarios_del_lote > 1`",
+        )
+
+
 class TestLaBusqueda:
     """P3 (`0018`): el normalizador va a los dos lados, en cada índice y en cada
     función `buscar_*`. Los tests de comportamiento ven el normalizador por
@@ -338,15 +443,31 @@ class TestLaBusqueda:
         ]
         assert not infractores, _infractores(infractores, "índices que indexan versiones cerradas")
 
-    def test_cada_funcion_normaliza_la_consulta_y_la_columna(self):
+    def test_cada_llamada_de_cada_funcion_normaliza(self):
+        """Cada `to_tsvector` y cada `*to_tsquery` de cada función, no una por
+        función: `buscar_entidades` tiene dos ramas, y con la consulta de
+        `por_nombre` sin normalizar los 500 tests de búsqueda, ficha, lectura,
+        entidades y web siguieron verdes, y la versión anterior de este test
+        también (revisión adversaria de la ronda 2 de la poda, 2026-10-14)."""
         infractores = []
         for funcion in self.FUNCIONES:
             fichero, _, cuerpo = _funcion_vigente(funcion)
-            if "plainto_tsquery('spanish', normalizar_busqueda($1))" not in cuerpo:
-                infractores.append(f"{funcion} ({fichero}): la consulta")
-            if not re.search(r"to_tsvector\('spanish',\s*normalizar_busqueda\(", cuerpo):
-                infractores.append(f"{funcion} ({fichero}): la columna")
-        assert not infractores, _infractores(infractores, "lados que no pasan por normalizar_busqueda")
+            llamadas = list(
+                re.finditer(
+                    r"\b(to_tsvector|(?:plain|phrase|websearch_)?to_tsquery)\s*\(", cuerpo, flags=re.IGNORECASE
+                )
+            )
+            nombres = {m.group(1).lower() for m in llamadas}
+            if "to_tsvector" not in nombres:
+                infractores.append(f"{funcion} ({fichero}): ningún to_tsvector, la columna")
+            if not nombres - {"to_tsvector"}:
+                infractores.append(f"{funcion} ({fichero}): ningún to_tsquery, la consulta")
+            infractores += [
+                f"{funcion} ({fichero}): {' '.join(cuerpo[m.start() : m.end() + 40].split())}…"
+                for m in llamadas
+                if not re.match(r"\s*'spanish'\s*,\s*normalizar_busqueda\s*\(", cuerpo[m.end() :])
+            ]
+        assert not infractores, _infractores(infractores, "llamadas que no pasan por normalizar_busqueda")
 
     def test_cada_funcion_es_stable_y_sql(self):
         # SQL y `STABLE`: el planificador la despliega en la consulta que la

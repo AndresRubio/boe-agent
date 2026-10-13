@@ -140,7 +140,15 @@ def cuerpo_de_constraint(sql: str, nombre: str) -> str:
     return resto if siguiente == -1 else resto[:siguiente]
 
 
-_MARCA_DE_VISTA = r"CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+{}\b"
+#: El nombre de un objeto tal como puede escribirse en un `CREATE`: sin
+#: esquema o con `public.`, con comillas o sin ellas. Hoy ninguna migración
+#: cualifica ni entrecomilla, pero la revisión adversaria de la ronda 2 de
+#: la poda (2026-10-14) escribió una `0032` con `public.v_metrica_composicion`
+#: y las reglas de `tests/db/test_definiciones_vigentes.py` siguieron
+#: leyendo la definición anterior.
+NOMBRE_DE_OBJETO = r'(?:"?public"?\s*\.\s*)?"?{}"?(?![\w$])'
+
+_MARCA_DE_VISTA = r"CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+" + NOMBRE_DE_OBJETO
 
 
 def ultima_que_define_vista(vista: str) -> Path:
@@ -182,7 +190,7 @@ def cuerpo_de_vista(sql: str, vista: str) -> str:
     return resto if fin == -1 else resto[:fin]
 
 
-_MARCA_DE_FUNCION = r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+{}\b"
+_MARCA_DE_FUNCION = r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+" + NOMBRE_DE_OBJETO
 
 
 def ultima_que_define_funcion(funcion: str) -> Path:

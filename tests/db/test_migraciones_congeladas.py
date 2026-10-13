@@ -27,6 +27,10 @@ discrepar sobre qué es "cambiar". Iguales, fichero a fichero, a la tabla
   fichero numerado, para que la migración que lo redefina pase por ellas;
 - una congelada no se corrige editándola, ni siquiera un comentario: se añade
   una migración numerada nueva.
+- una línea de `CONGELADAS` no cambia nunca una vez escrita: editar a la vez una
+  congelada y su huella pasa este test, y es justo lo que prohíbe. Lo para la
+  revisión, no el test (revisión adversaria de la ronda 2 de la poda,
+  2026-10-14).
 
 Sin base de datos: no lleva `db`.
 """
