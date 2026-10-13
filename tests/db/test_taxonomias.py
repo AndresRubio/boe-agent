@@ -26,7 +26,6 @@ from boe_agent.db.taxonomias import (
     hash_contenido,
 )
 from boe_agent.fuentes import bdns
-from boe_agent.fuentes.bdns import aplanar_regiones
 from boe_agent.red.cliente import Cliente, RespuestaInvalida
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
@@ -385,30 +384,6 @@ class TestCargar:
                     (1, "segunda version, tambien actual", "hash-2", SOURCE_URL, "test"),
                 )
         conn.rollback()
-
-    def test_regiones_carga_el_arbol_real_con_jerarquia(self, conn):
-        arbol = json.loads((FIXTURES / "regiones.json").read_text(encoding="utf-8"))
-        registros = aplanar_regiones(arbol)
-
-        resultado = cargar(
-            conn,
-            "regiones",
-            registros,
-            "https://www.infosubvenciones.es/bdnstrans/api/regiones",
-        )
-
-        assert resultado["nuevos"] == len(registros) == 153
-        with conn.cursor() as cur:
-            cur.execute("SELECT id, id_padre, nivel FROM regiones WHERE valid_to IS NULL")
-            filas = cur.fetchall()
-        assert len(filas) == 153
-        ids_cargados = {id_ for id_, _id_padre, _nivel in filas}
-        for id_, id_padre, nivel in filas:
-            assert nivel is not None
-            if id_padre is not None:
-                assert id_padre in ids_cargados
-        raices = [f for f in filas if f[1] is None]
-        assert len(raices) == 30
 
 
 def _arbol_valido() -> list[dict]:

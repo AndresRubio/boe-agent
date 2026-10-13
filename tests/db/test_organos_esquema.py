@@ -4,9 +4,17 @@ las restricciones que protegen sus invariantes, con el mismo patrón que
 existe", el test comprueba que la guarda **rechaza**, nombrando la
 restricción exacta, no sólo que "algo falló".
 
-Esta tarea es sólo el esquema (`migraciones/0013_organos.sql`): todavía no
-existe ningún módulo Python que envuelva estas dos tablas, así que todos
-los INSERT de este fichero son crudos, con `conn.execute` directamente.
+Se escribió con el esquema (`migraciones/0013_organos.sql`), antes de que
+ningún módulo Python envolviera estas dos tablas, y por eso todos los INSERT
+de este fichero son crudos, con `conn.execute` directamente: lo que se
+prueba es la guarda de la base.
+
+Lo que cada guarda tiene que dejar entrar -- un `departamento_codigo` NULL,
+un `dominio_politica` 0, contadores e importe a cero, una grafía sin nombre
+o sin NUTS, `veces = 0`, una grafía con su órgano -- lo escribe
+`proyectar_organos` en `tests/db/test_organos.py`, y una CHECK que lo
+rechazara pone aquellos tests en rojo (comprobado estrechando cada una);
+aquí queda lo que las guardas rechazan.
 """
 
 import psycopg
@@ -47,13 +55,6 @@ def _insertar(conn, **overrides) -> None:
     )
 
 
-def _contar(conn) -> int:
-    with conn.cursor() as cur:
-        cur.execute("SELECT count(*) FROM organo")
-        (n,) = cur.fetchone()
-    return n
-
-
 @pytest.mark.db
 class TestOrganoNifNoVacio:
     """`organo_nif_no_vacio`: la clave es el NIF que publica la fuente, y
@@ -66,6 +67,10 @@ class TestOrganoNifNoVacio:
         conn.rollback()
 
     def test_nif_null_se_rechaza(self, conn):
+        # El NOT NULL lo pone la PRIMARY KEY. No es redundante: con la clave
+        # cambiada a un UNIQUE, que admite NULL, éste es el único test que se
+        # pone rojo entre todos los que escriben o leen `organo` (medido el
+        # 2026-10-13).
         with pytest.raises(psycopg.errors.NotNullViolation):
             _insertar(conn, nif_organo=None)
         conn.rollback()
@@ -98,11 +103,6 @@ class TestOrganoDepartamentoCodigo:
         )
         conn.rollback()
 
-    def test_departamento_codigo_null_se_acepta(self, conn):
-        _insertar(conn, departamento_codigo=None)
-        conn.commit()
-        assert _contar(conn) == 1
-
 
 @pytest.mark.db
 class TestOrganoDominioPolitica:
@@ -114,11 +114,6 @@ class TestOrganoDominioPolitica:
             _insertar(conn, dominio_politica=-1)
         assert excinfo.value.diag.constraint_name == "organo_dominio_no_negativo"
         conn.rollback()
-
-    def test_dominio_politica_cero_se_acepta(self, conn):
-        _insertar(conn, dominio_politica=0)
-        conn.commit()
-        assert _contar(conn) == 1
 
     def test_dominio_politica_null_se_rechaza(self, conn):
         with pytest.raises(psycopg.errors.NotNullViolation):
@@ -135,13 +130,6 @@ class TestOrganoContadoresNoNegativos:
             excinfo.value.diag.constraint_name == "organo_contratos_no_negativos"
         )
         conn.rollback()
-
-    def test_contratos_vigentes_cero_se_acepta(self, conn):
-        """Un órgano que deja de tener contratos vigentes conserva su fila
-        con el contador a cero, nunca se borra."""
-        _insertar(conn, contratos_vigentes=0)
-        conn.commit()
-        assert _contar(conn) == 1
 
     def test_grafias_cero_se_rechaza(self, conn):
         with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
@@ -180,11 +168,6 @@ class TestOrganoImporteFinito:
             _insertar(conn, importe_adjudicacion_vigente=-0.01)
         assert excinfo.value.diag.constraint_name == "organo_importe_finito"
         conn.rollback()
-
-    def test_cero_se_acepta(self, conn):
-        _insertar(conn, importe_adjudicacion_vigente=0)
-        conn.commit()
-        assert _contar(conn) == 1
 
 
 @pytest.mark.db
@@ -295,11 +278,6 @@ class TestOrganoGrafiaFk:
             _insertar_grafia(conn, nif_organo="Q9999999Z")
         conn.rollback()
 
-    def test_una_grafia_con_su_organo_se_acepta(self, conn_con_organo):
-        _insertar_grafia(conn_con_organo)
-        conn_con_organo.commit()
-        assert _contar_grafias(conn_con_organo) == 1
-
 
 @pytest.mark.db
 class TestOrganoGrafiaColumnasNoVacias:
@@ -311,17 +289,6 @@ class TestOrganoGrafiaColumnasNoVacias:
             == "organo_grafia_organo_raw_no_vacio"
         )
         conn_con_organo.rollback()
-
-    def test_organo_raw_null_se_acepta(self, conn_con_organo):
-        # `organo_raw` es nullable (a diferencia de `0012`'s
-        # `convocante_grafia`): el parser publica `nif_organo` y
-        # `organo_raw` de forma independiente, así que un comprador con NIF
-        # y sin nombre es publicable -- corrige el desacuerdo que dejaba
-        # esta columna `NOT NULL` mientras `contrato.organo_raw` (la fuente
-        # de esta proyección) es nullable desde el mismo `0013`.
-        _insertar_grafia(conn_con_organo, organo_raw=None)
-        conn_con_organo.commit()
-        assert _contar_grafias(conn_con_organo) == 1
 
     def test_nuts_raw_vacio_se_rechaza(self, conn_con_organo):
         with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
@@ -349,11 +316,6 @@ class TestOrganoGrafiaColumnasNoVacias:
         )
         conn_con_organo.rollback()
 
-    def test_nuts_raw_null_se_acepta(self, conn_con_organo):
-        _insertar_grafia(conn_con_organo, nuts_raw=None)
-        conn_con_organo.commit()
-        assert _contar_grafias(conn_con_organo) == 1
-
 
 @pytest.mark.db
 class TestOrganoGrafiaVeces:
@@ -365,11 +327,6 @@ class TestOrganoGrafiaVeces:
             == "organo_grafia_veces_no_negativas"
         )
         conn_con_organo.rollback()
-
-    def test_veces_cero_se_acepta(self, conn_con_organo):
-        _insertar_grafia(conn_con_organo, veces=0)
-        conn_con_organo.commit()
-        assert _contar_grafias(conn_con_organo) == 1
 
 
 @pytest.mark.db
