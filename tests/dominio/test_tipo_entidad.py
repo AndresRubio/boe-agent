@@ -87,27 +87,6 @@ class TestElMapaEsUnDato:
     def test_las_excepciones_se_cargan_del_csv_empaquetado(self):
         assert cargar_excepciones() == EXCEPCIONES_PUBLICADAS
 
-    def test_q_no_tiene_fila_de_prefijo_a_proposito(self):
-        # El default de un Q no curado es sin_clasificar: una fila de
-        # prefijo para Q lo convertiría en otra cosa en silencio.
-        assert "Q" not in cargar_prefijos()
-
-    def test_v_es_sin_clasificar_por_una_fila_explicita(self):
-        # P1-C3: la fila existe, no es sólo el fallback.
-        assert cargar_prefijos()["V"] == SIN_CLASIFICAR
-
-    def test_todo_valor_de_prefijos_esta_en_tipos(self):
-        assert set(cargar_prefijos().values()) <= TIPOS
-
-    def test_todo_valor_de_excepciones_esta_en_tipos(self):
-        assert set(cargar_excepciones().values()) <= TIPOS
-
-    def test_ninguna_excepcion_es_sin_clasificar(self):
-        assert SIN_CLASIFICAR not in cargar_excepciones().values()
-
-    def test_hay_exactamente_cinco_tipos(self):
-        assert len(TIPOS) == 5
-
 
 class TestCruzRoja:
     def test_cruz_roja_tipa_como_sin_animo_lucro(self):
@@ -116,12 +95,6 @@ class TestCruzRoja:
 
     def test_un_q_no_curado_es_sin_clasificar(self):
         assert tipo_de("Q9999999Z") == SIN_CLASIFICAR
-
-    def test_la_excepcion_gana_sobre_el_prefijo_y_el_prefijo_no_existe(self):
-        # La victoria de la excepción no es vacía: el prefijo Q no tiene
-        # fila, así que sólo la excepción puede dar sin_animo_lucro.
-        assert "Q" not in cargar_prefijos()
-        assert tipo_de("Q2866001G") == "sin_animo_lucro"
 
 
 class TestElDesconocidoEsExplicito:

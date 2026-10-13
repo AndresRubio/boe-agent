@@ -66,7 +66,9 @@ class TestLaReglaEsLaEtiqueta:
 
 class TestLaProfundidadDecideSiHayLotes:
     def test_sin_lotes_el_lote_es_none(self):
-        # `12.1) Nombre` -> dos segmentos -> índice de campo, no lote.
+        # `12.1) Nombre` -> dos segmentos -> índice de campo, no lote. Y un
+        # solo contrato: leer el segundo segmento como número de lote
+        # convertiría `13.1/13.2/13.3` --las tres CLASES de valor-- en tres.
         salida = parsear(_anuncio("BOE-B-2025-8960"), "BOE-B-2025-8960")
         assert [c.lote for c in salida] == [None]
 
@@ -75,16 +77,11 @@ class TestLaProfundidadDecideSiHayLotes:
         salida = parsear(_anuncio("BOE-B-2025-8986"), "BOE-B-2025-8986")
         assert sorted(c.lote for c in salida) == ["1", "2"]
 
-    def test_un_anuncio_de_un_lote_no_se_convierte_en_tres(self):
-        # El defecto exacto que la regla evita: leer el segundo segmento como
-        # número de lote convierte `13.1/13.2/13.3` --que son las tres CLASES
-        # de valor-- en tres lotes.
-        salida = parsear(_anuncio("BOE-B-2025-8960"), "BOE-B-2025-8960")
-        assert len(salida) == 1
-
 
 class TestElImporteEsElDeLaOfertaSeleccionada:
     def test_lee_el_formato_espanol(self):
+        # 9001: seleccionada 627.792,00, mayor 32,45, menor 20,00. Si el parser
+        # cogiera "el primer importe del bloque" o "el menor", esto lo dice.
         salida = parsear(_anuncio("BOE-B-2025-9001"), "BOE-B-2025-9001")
         assert salida[0].importe_adjudicacion == Decimal("627792.00")
 
@@ -155,20 +152,13 @@ class TestL1NoLlevaNadaDeLaPuja:
         # Como `test_concesiones.py` fija `concesiones_l1/1`. El `/2` se puso
         # al salir `ofertas_recibidas`, porque los mismos bytes pasaron a dar
         # otro `fila_hash`; sin fijarlo, el siguiente cambio de lo que este
-        # módulo produce podría olvidarse sin que nada lo dijera. El /4 (S6b)
-        # llegó con el procedimiento y el tipo de contrato en la tupla hasheada;
-        # el /5 (S9c), con el importe de cada contrato en vez del del lote; el
-        # /6 (S9d), con los adjudicatarios de un mismo contrato sin lotes en
-        # un solo lote.
+        # módulo produce podría olvidarse sin que nada lo dijera. El /3 (S7)
+        # llegó con los cinco campos del comprador en la tupla hasheada; el /4
+        # (S6b), con el procedimiento y el tipo de contrato; el /5 (S9c), con
+        # el importe de cada contrato en vez del del lote; el /6 (S9d), con los
+        # adjudicatarios de un mismo contrato sin lotes en un solo lote. Fijar
+        # la vigente descarta cada una de las anteriores.
         assert anuncios.PARSER_VERSION == "anuncios_l1/6"
-
-    def test_el_importe_guardado_es_el_de_la_adjudicacion_y_no_el_menor(self):
-        # 9001: seleccionada 627.792,00, mayor 32,45, menor 20,00. Si el parser
-        # cogiera "el primer importe del bloque" o "el menor", este test lo dice.
-        salida = parsear(_anuncio("BOE-B-2025-9001"), "BOE-B-2025-9001")
-        assert salida[0].importe_adjudicacion == Decimal("627792.00")
-        assert salida[0].importe_adjudicacion != Decimal("32.45")
-        assert salida[0].importe_adjudicacion != Decimal("20.00")
 
 
 class TestUnaLicitacionNoEsUnDefecto:
@@ -242,13 +232,15 @@ class TestElCompradorSaleDelAnuncio:
 
     def test_el_nif_del_organo_sale_del_bloque_1_2(self):
         # BOE-B-2025-8960: `1.2) Número de identificación fiscal: S2826007C.`
+        # El punto final no entra: `0009` y `0013` no lo admiten.
         salida = parsear(_anuncio("BOE-B-2025-8960"), "BOE-B-2025-8960")
         assert [c.nif_organo for c in salida] == ["S2826007C"]
         # El NIF del comprador no es el del adjudicatario.
         assert salida[0].nif_organo != salida[0].nif_adjudicatario
 
     def test_el_nombre_y_el_nuts_salen_del_mismo_bloque(self):
-        # BOE-B-2025-8960: `1.1) Nombre` y `1.8) Código NUTS` -> ES300.
+        # BOE-B-2025-8960: `1.1) Nombre` y `1.8) Código NUTS` -> ES300, sin el
+        # punto final que publica la fuente.
         salida = parsear(_anuncio("BOE-B-2025-8960"), "BOE-B-2025-8960")
         assert salida[0].organo_raw == (
             "Dirección Adjunta de Medios Personales y Materiales de la "
@@ -313,13 +305,6 @@ class TestElCompradorSaleDelAnuncio:
         # Y el departamento, que vive fuera del bloque, sigue ahí.
         assert salida[0].departamento_codigo == "9585"
 
-    def test_el_punto_final_no_entra_en_el_nif(self):
-        # La fuente escribe `S2826007C.`; `0009` y `0013` no admiten el punto.
-        salida = parsear(_anuncio("BOE-B-2025-8960"), "BOE-B-2025-8960")
-        assert salida[0].nif_organo == "S2826007C"
-        assert salida[0].nif_organo != "S2826007C."
-        assert salida[0].nuts_organo != "ES300."
-
     def test_el_espacio_final_de_un_nombre_se_conserva(self):
         # BOE-B-2025-8996 publica `… Servicios Sociales .`: el punto se va, el
         # espacio no. `organo_raw` es lo que la fuente publicó
@@ -331,32 +316,6 @@ class TestElCompradorSaleDelAnuncio:
             "Financiera del Instituto de Mayores y Servicios Sociales "
         )
         assert nombre != nombre.strip()
-
-
-class TestLaVersionDelParserSeMueveCuandoLoQueProduceCambia:
-    def test_la_version_no_es_la_anterior(self):
-        # Cinco campos más en la tupla hasheada: los mismos bytes dan otro
-        # `fila_hash`, y sin mover la versión un reproceso sería
-        # indistinguible de una reobservación.
-        assert anuncios.PARSER_VERSION != "anuncios_l1/2"
-
-    def test_la_version_no_es_la_de_s7(self):
-        # S6b: cuatro campos más en la tupla hasheada. Sin mover la versión, la
-        # re-proyección de cada contrato vigente sería indistinguible de una
-        # corrección del BOE.
-        assert anuncios.PARSER_VERSION != "anuncios_l1/3"
-
-    def test_la_version_no_es_la_de_s6b(self):
-        # S9c: los mismos bytes dan otro importe en los lotes con varios
-        # contratos (1075, lote 1). La versión entra en el grano de la
-        # cuarentena, así que sin moverla un anuncio que ahora se rechaza
-        # se leería como la misma anotación de antes.
-        assert anuncios.PARSER_VERSION != "anuncios_l1/4"
-
-    def test_la_version_no_es_la_de_s9c(self):
-        # S9d: los mismos bytes dan otro lote al segundo adjudicatario de
-        # BOE-B-2025-385, así que la re-proyección lo escribe con otra clave.
-        assert anuncios.PARSER_VERSION != "anuncios_l1/5"
 
 
 class TestElProcedimientoYElTipoSalenDelAnalisis:

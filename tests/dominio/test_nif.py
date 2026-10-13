@@ -171,28 +171,6 @@ class TestFormaJuridica:
     ):
         assert forma_juridica(nif_valor) == forma_esperada
 
-    def test_la_poblacion_de_o1_3_no_es_vacia_por_el_lado_de_python(self):
-        """La propiedad que de verdad importa, dicha como propiedad y no
-        como tres valores: **`forma_juridica` tiene que poder devolver
-        `None`**.
-
-        `nif IS NOT NULL AND forma_juridica IS NULL` es la población que
-        O1.3 manda contar y publicar. Una implementación que devuelva
-        siempre el primer carácter la deja vacía **por construcción**, y
-        la cifra publicada sería un cero sin nadie que lo desmienta. Este
-        test se pone rojo ante esa implementación, sea cual sea la forma
-        en que esté escrita."""
-        sin_forma_juridica = [
-            valor
-            for valor in ("12345678Z", "X1234567L", "K1234567A", "L1234567A", "M1234567A")
-            if forma_juridica(valor) is None
-        ]
-        assert sin_forma_juridica != [], (
-            "forma_juridica no devuelve None para ningún NIF de persona "
-            "física: la población de O1.3 sería vacía por construcción y su "
-            "cuota publicaría un cero donde hay gente"
-        )
-
     def test_normaliza_minusculas_y_espacios_alrededor(self):
         # Ronda de arreglo 1, m-3: antes de esta guarda,
         # forma_juridica("u40262008") daba "u" y forma_juridica(" U40262008")

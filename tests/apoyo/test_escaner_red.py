@@ -162,12 +162,6 @@ class TestConstanteCompartida:
     def test_la_constante_es_el_conjunto_esperado(self):
         assert SEGMENTOS_DE_RED == {"http", "httpx", "socket"}
 
-    def test_la_constante_ya_no_nombra_al_cliente_del_proyecto(self):
-        """`"http"` está ahí por `http.client` de la estándar, no por
-        nosotros. Hasta 2026-09-16 valía para las dos cosas porque el
-        módulo se llamaba `boe_agent.red.http`; era gratis y era frágil."""
-        assert "cliente" not in SEGMENTOS_DE_RED
-
 
 class TestLaGuardaNoDependeDeComoSeLlameElModulo:
     """El cambio de 2026-09-16, y el test que impide deshacerlo sin querer.

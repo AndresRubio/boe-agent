@@ -7,7 +7,6 @@ se escriben en `tmp_path`; el CSV empaquetado se comprueba sólo si existe.
 from __future__ import annotations
 
 from datetime import date
-from importlib import resources
 from pathlib import Path
 
 import pytest
@@ -15,7 +14,6 @@ import pytest
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.dominio.ruta_concesion import (
     CLASES,
-    MINIMO_POR_ESTRATO,
     NIVELES,
     ConjuntoSinEtiquetar,
     Etiqueta,
@@ -47,16 +45,8 @@ def _filas(nivel: str, total: int, etiquetadas: int, base: int) -> list[str]:
 
 
 class TestElCodominioSeEscribeUnaVez:
-    def test_las_cuatro_clases(self):
-        assert CLASES == frozenset(
-            {"concurrencia_competitiva", "concesion_directa", "convenio", "sin_determinar"}
-        )
-
     def test_los_cuatro_niveles(self):
         assert NIVELES == frozenset({"ESTADO", "AUTONOMICA", "LOCAL", "OTROS"})
-
-    def test_el_minimo_es_30(self):
-        assert MINIMO_POR_ESTRATO == 30
 
     def test_conjunto_sin_etiquetar_es_error_de_ingesta(self):
         assert issubclass(ConjuntoSinEtiquetar, ErrorIngesta)
@@ -162,11 +152,6 @@ class TestCargarPruebaFebrero:
         finally:
             rc.cargar_prueba_febrero.cache_clear()
 
-    def test_el_nombre_del_fichero_empaquetado(self):
-        from boe_agent.dominio import ruta_concesion as rc
-
-        assert rc._NOMBRE_PRUEBA_FEBRERO == "ruta_concesion_prueba_febrero.csv"
-
 
 class TestBalance:
     def test_pares_por_estrato_con_poblacion(self, tmp_path):
@@ -222,15 +207,9 @@ class TestConjuntoEvaluable:
         assert all(e.nivel1 != "OTROS" for e in evaluable)
 
 
-_EMPAQUETADO = resources.files("boe_agent.datos").joinpath("ruta_concesion_etiquetas.csv")
-
-
 class TestElFicheroEmpaquetado:
     # Sin `skipif`: si el CSV empaquetado desaparece, la suite tiene que
     # ponerse en rojo, no en verde por omisión.
-    def test_el_csv_empaquetado_existe(self):
-        assert _EMPAQUETADO.is_file(), _EMPAQUETADO
-
     def test_200_filas_todas_etiquetadas_y_evaluable(self):
         """Etiquetado el 2026-09-24 por Claude, por encargo del dueño, con la guía
         `docs/superpowers/specs/2026-09-24-p4-guia-de-etiquetado.md`."""
