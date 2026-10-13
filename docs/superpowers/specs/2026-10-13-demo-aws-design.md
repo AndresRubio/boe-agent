@@ -77,7 +77,10 @@ despliegue/aws/                  its own uv project — not in the app's depende
   demo.sh                        on the Mac: encender | apagar | estado | tunel | registro
   LEEME.md                       the owner's runbook, in Spanish
   tests/                         pytest with Pulumi mocks; the rendered script; the compose merge
-  salida/                        gitignored: the bundle
+  .python-version                3.12, as the root project
+  .gitignore                     salida/ and Pulumi.*.yaml (the stack file holds the alert
+                                 address and the secrets salt; the repository is not the place)
+  salida/                        gitignored: the bundle and REVISION
 despliegue/compose.aws.yml       the override that adds ollama and the restart policies
 ```
 
@@ -121,7 +124,8 @@ step checks whether it is already done).
    bundle into `/opt/boe-demo/repo`; copy the dump to `repo/despliegue/datos/`.
 3. If `/opt/boe-demo/claves.env` does not exist, write it (mode `600`, root) with three random
    passwords (`openssl rand -hex 24`) for `BOE_DEMO_CLAVE_ADMIN`, `BOE_DEMO_CLAVE_PAGINAS`,
-   `BOE_DEMO_CLAVE_CHAT`. No secret passes through Pulumi, its state or `user_data`.
+   `BOE_DEMO_CLAVE_CHAT`, and `BOE_DEMO_MODELO=<modelo>` (the base compose file already reads
+   `${BOE_DEMO_MODELO}`, so the override does not set it). No secret passes through Pulumi, its state or `user_data`.
 4. `C="docker compose --env-file /opt/boe-demo/claves.env -f despliegue/docker-compose.demo.yml
    -f despliegue/compose.aws.yml"`; `$C build web`; `$C up -d db ollama`; wait until both are
    healthy.
@@ -140,8 +144,8 @@ step checks whether it is already done).
   `ollama_modelos:/root/.ollama`, no published port, `mem_limit: 4g`, healthcheck `ollama
   list`, `restart: unless-stopped`.
 - `db`: `restart: unless-stopped` (its `mem_limit: 2g` stays).
-- `web`: `BOE_DEMO_MODELO_URL: http://ollama:11434`, `BOE_DEMO_MODELO: ${BOE_DEMO_MODELO}`,
-  `depends_on` `ollama` healthy, `mem_limit: 1g`, `restart: unless-stopped`.
+- `web`: `BOE_DEMO_MODELO_URL: http://ollama:11434`, `depends_on` `ollama` healthy,
+  `mem_limit: 1g`, `restart: unless-stopped`; the model name comes from `claves.env`.
 
 Limits add up to 7 GiB of the 8. A runaway query that blows `db`'s 2 GiB (demo design §12.5)
 restarts `db` alone; the model keeps running. After `apagar`/`encender`, Docker restarts all
@@ -154,9 +158,11 @@ the Docker bridge address, so the per-address quota (6/min) is one presenter's �
 ## 5. On the Mac
 
 - `preparar.sh`: refuses unless the working tree is clean; `git bundle create
-  despliegue/aws/salida/boe-agent.bundle HEAD` and writes the commit to `salida/REVISION`; checks that `despliegue/datos/boe_demo.dump`
-  exists and is newer than the last migration file, else prints the dump command from
-  `despliegue/LEEME.md`.
+  despliegue/aws/salida/boe-agent.bundle HEAD` and writes the commit to `salida/REVISION`;
+  refuses unless `despliegue/datos/boe_demo.dump` exists (else it prints the dump command from
+  `despliegue/LEEME.md`) **and its own `migracion` table holds the repository's last migration**
+  (read with `pg_restore --data-only --table=migracion` inside the local
+  `pgvector/pgvector:pg16` image; file dates would say nothing after a fresh checkout).
 - `demo.sh` reads `idInstancia` and `region` from `pulumi stack output`:
   - `encender`: `start-instances`, `wait instance-running`, then polls `test -f
     /opt/boe-demo/LISTO && curl -fsS -o /dev/null http://127.0.0.1:8000/` through `aws ssm
