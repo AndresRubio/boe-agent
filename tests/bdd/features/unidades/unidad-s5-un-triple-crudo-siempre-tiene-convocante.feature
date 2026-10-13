@@ -10,7 +10,6 @@ Feature: un triple crudo siempre tiene convocante
   @db
   Scenario: toda concesión vigente queda cubierta
     Given the current concesion rows carry 3 distinct raw payer triples
-    And one of them has a null nivel3
     When the convocante dimension is recomputed
     Then every current concesion row has a row in convocante_grafia
     And the command reports coverage with its denominator

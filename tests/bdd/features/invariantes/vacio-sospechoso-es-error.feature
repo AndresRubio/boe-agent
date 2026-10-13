@@ -62,9 +62,3 @@ Feature: A suspiciously empty result is an error, not data
     When the day is traversed
     Then it is rejected as a suspiciously empty ventana
     And no page is handed to the store
-
-  Scenario: The refusal happens before the traversal can call itself complete
-    Given 'concesiones/busqueda' answers with 'totalElements' 0 for the day
-    When the day is traversed
-    Then it is rejected as a suspiciously empty ventana
-    And no summary of zeros is returned

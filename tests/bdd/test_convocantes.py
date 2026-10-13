@@ -141,18 +141,13 @@ def _dado_tres_triples(conn):
     triples = [
         ("ESTADO", "MINISTERIO DE X", "DIRECCION GENERAL DE Y"),
         ("AUTONOMICA", "CONSEJERIA DE Z", "SERVICIO W"),
+        # Con `nivel3` NULL a propósito: sin él, la comparación con `=` en
+        # vez de `IS NOT DISTINCT FROM` pasaría igual y el escenario no
+        # ejercitaría lo que existe para vigilar.
         ("LOCAL", "AYUNTAMIENTO DE MACASTRE", None),
     ]
     _sembrar(conn, triples)
     return {"conn": conn, "triples": triples}
-
-
-@given("one of them has a null nivel3")
-def _dado_uno_con_nivel3_nulo(contexto):
-    """Control positivo: si ningún triple sembrado llevara `nivel3` NULL, la
-    comparación con `=` en vez de `IS NOT DISTINCT FROM` pasaría igual y el
-    escenario no ejercitaría lo que existe para vigilar."""
-    assert any(t[2] is None for t in contexto["triples"])
 
 
 @given(

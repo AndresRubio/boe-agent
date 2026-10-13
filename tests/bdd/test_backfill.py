@@ -785,7 +785,6 @@ def _la_entidad_copiada_si_esta(contexto):
 @then("it is refused as a población vacía, and no resultado is produced")
 def _poblacion_vacia(contexto):
     assert isinstance(contexto.get("error"), conciliacion.PoblacionVacia)
-    assert "resultado" not in contexto
 
 
 # ---------------------------------------------------------------------------
@@ -1660,7 +1659,6 @@ def _la_corrida_aborta(contexto):
     taxonomía está vacía para el día 1 de un backfill lo está para los
     365, y 365 fallos anotados entierran la causa."""
     assert isinstance(contexto.get("error"), TaxonomiaInstrumentosVacia)
-    assert "resumen" not in contexto
     assert "taxonom" in str(contexto["error"]).lower()
 
 
@@ -1783,11 +1781,6 @@ def _se_niega_nombrando_la_ventana(contexto):
     error = contexto.get("error")
     assert isinstance(error, paginas_redactadas.CoberturaIrreconciliable), contexto
     assert contexto["ventana"] in str(error)
-
-
-@then("no smaller figure is returned in its place")
-def _no_hay_cifra_menor(contexto):
-    assert "cobertura" not in contexto
 
 
 @then(

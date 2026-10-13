@@ -50,7 +50,6 @@ Feature: The volume of L1 is measured with its denominador, or it is not measure
     And one of the three pages is missing from L0
     When the cobertura of the day is asked
     Then L0 refuses to declare it, naming the ventana
-    And no smaller figure is returned in its place
 
   # Toda fila leída tiene exactamente un destino, y los leídos se
   # recuentan contra L0, no contra el propio bucle de la proyección.

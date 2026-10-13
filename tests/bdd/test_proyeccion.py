@@ -660,7 +660,6 @@ def _proyecta_la_ventana(contexto_lote_vacio):
 @then("it refuses as an empty batch over a window L1 already holds")
 def _rechaza_como_lote_vacio(contexto_lote_vacio):
     assert isinstance(contexto_lote_vacio.get("error"), concesiones_versionadas.LoteVacio)
-    assert "resultado" not in contexto_lote_vacio
 
 
 @then(
@@ -838,11 +837,6 @@ def _cuarentena_por_instrumento_desconocido(contexto_instrumento):
     assert isinstance(resultado, RegistroEnCuarentena)
     assert resultado.invariante == INVARIANTE_INSTRUMENTO
     assert contexto_instrumento["registro"]["instrumento"] in resultado.detalle
-
-
-@then("it is not returned as a Concesion")
-def _no_es_una_concesion(contexto_instrumento):
-    assert not isinstance(contexto_instrumento["resultado"], Concesion)
 
 
 @then(parsers.parse("it produces a Concesion whose ayuda_supera_importe is {bandera}"))

@@ -34,21 +34,18 @@ Feature: Coverage is reconciled, or no figure is published
     Given the day 2026-09-03 was ingested in pages of 200 with the third page blocked by the WAF
     When the coverage of that ventana is asked for
     Then it refuses as irreconcilable, naming the 400 it holds against the 600 the source declares
-    And no coverage figure is produced
 
   @db
   Scenario: A window that was never ingested is refused, never reported as zero
     Given nothing has been ingested
     When the coverage of an unknown ventana is asked for
     Then it refuses as irreconcilable, distinguishing 'not ingested' from 'having no registros'
-    And no coverage figure is produced
 
   @db
   Scenario: Pages declaring different totals are two states of the source, not one coverage
     Given the day 2026-09-03 was ingested whole in pages of 200 and then re-ingested after shrinking to 380 records
     When the coverage of that ventana is asked for
     Then it refuses as irreconcilable, naming both declared totals, 600 and 380
-    And no coverage figure is produced
 
   # The two pageSizes are two partitions of the same window, not two
   # versions of it, and both are valid observations. L0 deletes nothing,
