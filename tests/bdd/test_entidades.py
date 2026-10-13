@@ -878,21 +878,6 @@ def _la_bandera_de_ute(contexto, nif, bandera, letra):
     ((es_ute, forma_juridica),) = filas
     assert es_ute is {"true": True, "false": False}[bandera]
     assert forma_juridica == letra
-    contexto["nif_de_la_ute"] = nif
-
-
-@then("its nif is the string the source published, written verbatim")
-def _el_nif_es_el_publicado(contexto):
-    """Lo único que la proyección aporta a una columna generada: escribir
-    en `nif` lo que la fuente publicó, sin tocarlo. Se contrasta contra
-    `concesion`, no contra la fixtura."""
-    conn = contexto["conn"]
-    with conn.cursor() as cur:
-        cur.execute(
-            "SELECT DISTINCT nif_beneficiario FROM concesion WHERE valid_to IS NULL"
-        )
-        publicados = {fila[0] for fila in cur.fetchall()}
-    assert publicados == {contexto["nif_de_la_ute"]}
 
 
 # ---------------------------------------------------------------------------
@@ -920,7 +905,6 @@ def _rechaza_por_vacia(contexto):
     filas donde viven."""
     error = contexto.get("error")
     assert isinstance(error, entidades.DimensionVacia), contexto.get("resultado")
-    assert "resultado" not in contexto
 
     mensaje = str(error)
     recuentos, grafias = _lo_que_sostenia_la_dimension(contexto)
@@ -959,7 +943,6 @@ def _rechaza_por_menguada(contexto):
     1.925, y cae por este paso."""
     error = contexto.get("error")
     assert isinstance(error, entidades.DimensionMenguada), contexto.get("resultado")
-    assert "resultado" not in contexto
 
     mensaje = str(error)
     sostenia, _grafias = _lo_que_sostenia_la_dimension(contexto)

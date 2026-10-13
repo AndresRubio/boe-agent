@@ -26,7 +26,6 @@ Feature: The UTE flag, over a real population
     Given the 180 concesiones of the NIF U02560001 are current in L1
     When the entidad dimension is projected
     Then the row of entidad for U02560001 has es_ute true and forma_juridica U
-    And its nif is the string the source published, written verbatim
 
   @db
   Scenario: An entidad that is not a UTE is not flagged

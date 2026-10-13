@@ -13,14 +13,12 @@ Feature: la truncación va en la fila
   @db
   Scenario: The lag is generated from its own row and cannot be written
     Given current concesiones with known award and registration dates
-    When the base is asked
     Then every current row has retraso_publicacion equal to fecha_alta minus fecha_concesion
     And an INSERT naming retraso_publicacion is refused
 
   @db
   Scenario: A month serves its smallest horizon and marks a censored p90
     Given a month with two BDNS windows fetched on different dates and a p90 that reaches the smaller horizon
-    When the base is asked
     Then v_retraso_publicacion serves the smaller horizon for that month
     And that month has p90_censurado true
     And a second month whose horizon is far above its p90 has p90_censurado false and not NULL
