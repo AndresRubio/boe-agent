@@ -1,0 +1,32 @@
+# La demo en AWS (diseño 2026-10-13-demo-aws §4): se aplica encima de
+# docker-compose.demo.yml con `-f docker-compose.demo.yml -f compose.aws.yml`.
+# Añade el Ollama de la instancia, que en el Mac es el de la máquina, y las
+# reglas de reinicio. Ningún puerto sale de 127.0.0.1: la instancia no tiene
+# ninguna entrada y se llega por un túnel de SSM.
+services:
+  db:
+    restart: unless-stopped
+  ollama:
+    # La versión medida en el Mac (2026-10-06-demo-latencia.md).
+    image: ollama/ollama:0.35.1
+    volumes:
+      - ollama_modelos:/root/.ollama
+    mem_limit: 4g
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+  web:
+    environment:
+      BOE_DEMO_MODELO_URL: http://ollama:11434
+    depends_on:
+      ollama:
+        condition: service_healthy
+    # Si web arranca antes de que ollama conteste, sale con 2 y Docker la vuelve a lanzar.
+    mem_limit: 1g
+    restart: unless-stopped
+
+volumes:
+  ollama_modelos:
