@@ -133,8 +133,8 @@ writer and, under `pipefail`, makes the `if` false): the two checks use awk with
    `BOE_DEMO_CLAVE_CHAT`, and `BOE_DEMO_MODELO=<modelo>` (the base compose file already reads
    `${BOE_DEMO_MODELO}`, so the override does not set it). No secret passes through Pulumi, its state or `user_data`.
 4. `C="docker compose --env-file /opt/boe-demo/claves.env -f despliegue/docker-compose.demo.yml
-   -f despliegue/compose.aws.yml"`; `$C build web`; `$C up -d db ollama`; wait until both are
-   healthy.
+   -f despliegue/compose.aws.yml"`; `$C build web` (retried); `$C up -d db ollama`; wait until
+   both are healthy.
 5. `$C exec -T ollama ollama pull <modeloBase>`.
 6. `$C run --rm --no-deps web uv run --no-sync python -m
    boe_agent.comandos.modelfile <modeloBase> > /opt/boe-demo/Modelfile 2> modelfile.err` (the

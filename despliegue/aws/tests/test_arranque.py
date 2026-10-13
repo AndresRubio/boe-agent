@@ -61,7 +61,8 @@ def test_aws_esta_en_el_path_antes_de_usarlo():
 def test_reintenta_lo_que_sale_a_la_red():
     script = infra.renderizar_arranque(**VALORES)
     lineas = [linea.strip() for linea in script.splitlines()]
-    for orden in ("aws s3 cp", "ollama pull", "apt-get update", "apt-get -o", "snap install"):
+    for orden in ("aws s3 cp", "ollama pull", "apt-get update", "apt-get -o", "snap install",
+                  "build web"):
         usos = [linea for linea in lineas if orden in linea and not linea.startswith("#")]
         assert usos and all(linea.startswith("reintentar ") for linea in usos), orden
     assert sum("aws s3 cp" in linea for linea in lineas) == 2
