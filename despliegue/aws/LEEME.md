@@ -49,7 +49,9 @@ del repositorio salvo que se diga otra cosa.
    lleva a S3), cifrado con una frase de paso que vive en un fichero fuera del repositorio,
    para que ni `pulumi` ni `demo.sh` la pidan cada vez. **Guarda esa carpeta y ese
    fichero** (la frase, también en tu gestor de contraseñas): sin ellos Pulumi olvida lo
-   que creó y habría que borrarlo a mano en la consola.
+   que creó y habría que borrarlo a mano en la consola. Guarda también
+   `despliegue/aws/Pulumi.demo.yaml` (no se versiona, y sin él `pulumi config get aws:region`
+   sale vacío al quitarlo todo), o al menos apunta la región.
 
    ```bash
    mkdir -p ~/.config/boe-demo
@@ -189,7 +191,8 @@ tail -f /var/log/boe-demo.log        # escribe ahí, no en pantalla; Ctrl-C deja
 la sesión (SSM cierra las que no hacen nada); `systemd-run` lo deja corriendo aparte.
 
 **Si lo que falló fue la restauración de la copia** (el registro acaba en `web no dijo
-'listo'`, y `$C logs db` muestra el error de `pg_restore`): postgres sólo corre `initdb/` sobre
+'listo'` o en un error de `up --wait` sobre db, y `$C logs db` muestra el de
+`pg_restore`): postgres sólo corre `initdb/` sobre
 un volumen vacío, así que después arranca con la copia a medias y sin los roles de la demo.
 Borra sólo el volumen de la base y vuelve a correr el arranque (con `C` como en *Medir*):
 
@@ -207,7 +210,10 @@ horneado, y el arranque lo bajaría otra vez.
 
 Confirma, `preparar.sh` y `pulumi up` (desde `despliegue/aws`). Como el script de arranque
 lleva la revisión, la instancia se **reemplaza**: arranque nuevo, copia nueva, modelo
-descargado otra vez.
+descargado otra vez. Ojo: `pulumi up` se niega si `salida/REVISION` no es el `HEAD`, así que
+tras **cualquier** confirmación nueva (también una fusión o un cambio de documentos) incluso
+un cambio sólo de configuración, como `limiteMensualUsd`, pasa por `preparar.sh` y reemplaza
+la instancia.
 
 **Sólo una copia nueva** (el volcado rehecho y el mismo código): `pulumi up` sube el objeto
 nuevo, pero el script de la instancia no cambia, así que no la reemplaza y ella sigue con la
