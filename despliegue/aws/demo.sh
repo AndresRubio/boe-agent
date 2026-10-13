@@ -64,7 +64,8 @@ case "$1" in
     CONTESTA='test -f /opt/boe-demo/LISTO && curl -fsS -o /dev/null http://127.0.0.1:8000/'
     for _ in $(seq 1 40); do
       SALIDA=$(remoto "$CONTESTA" 2>"$ERRORES") || SALIDA=""
-      if [ -s "$ERRORES" ]; then ULTIMO_ERROR=$(cat "$ERRORES"); fi
+      # Por qué siempre: un intento sin error lo borra, y al rendirse sólo sale el del último.
+      ULTIMO_ERROR=$(cat "$ERRORES")
       case "$SALIDA" in
         Success*)
           echo "lista: demo.sh tunel"
@@ -94,6 +95,8 @@ case "$1" in
       LISTO+=' || echo "primer arranque: en curso"'
       # Por qué sólo InvalidInstanceId: es el error de send-command mientras el agente de
       # SSM no se ha registrado; cualquier otro (permisos, región, credenciales) se dice.
+      # Ojo: también lo da un agente que no se registrará nunca (sin perfil de instancia o
+      # sin salida a SSM); si dura más de 10 min tras arrancar, no es un arranque lento.
       ERRORES=$(mktemp "${TMPDIR:-/tmp}/demo-estado.XXXXXX")
       trap 'rm -f "$ERRORES"' EXIT
       if ! remoto "$LISTO" 2>"$ERRORES"; then

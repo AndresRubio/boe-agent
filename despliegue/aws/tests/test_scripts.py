@@ -42,7 +42,8 @@ DENEGADO = ("An error occurred (AccessDeniedException) when calling the SendComm
 @pytest.fixture
 def nube(tmp_path):
     """Un `pulumi` y un `aws` de mentira delante en el PATH; `$SSM` dice qué contesta
-    send-command (`bien`, `sin_registrar` o `denegado`), y `sleep` no espera."""
+    send-command (`bien`, `sin_registrar`, `denegado`, o `lento`: sin registrar las dos
+    primeras veces y después la instancia contesta `Failed`), y `sleep` no espera."""
     stubs = tmp_path / "stubs"
     stubs.mkdir()
     orden(stubs, "pulumi", 'case "$3" in idInstancia) echo i-0prueba ;; region) echo eu-west-1 ;;'
@@ -53,9 +54,14 @@ def nube(tmp_path):
     case "$SSM" in
       sin_registrar) echo "{SIN_REGISTRAR}" >&2; exit 254 ;;
       denegado) echo "{DENEGADO}" >&2; exit 254 ;;
+      lento)
+        n=$(( $(cat "$LLAMADAS.n" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$LLAMADAS.n"
+        if [ "$n" -le 2 ]; then echo "{SIN_REGISTRAR}" >&2; exit 254; fi ;;
     esac
     echo cmd-1 ;;
-  *get-command-invocation*) printf 'Success\\tprimer arranque: terminado\\n' ;;
+  *get-command-invocation*)
+    if [ "$SSM" = lento ]; then printf 'Failed\\t\\n'; exit 0; fi
+    printf 'Success\\tprimer arranque: terminado\\n' ;;
 esac
 ''')
     orden(stubs, "sleep", "")
@@ -107,6 +113,14 @@ def test_encender_se_rinde_a_los_40_intentos_con_el_ultimo_error_de_aws(nube):
         "no contestó en 20 min: demo.sh registro", "el último error de AWS:", DENEGADO]
     assert len([linea for linea in nube.llamadas.read_text().splitlines()
                 if "send-command" in linea]) == 40
+
+
+def test_encender_que_se_rinde_no_dice_un_error_de_aws_ya_pasado(nube):
+    # Los primeros intentos, sin registrar; después SSM contesta y la web aún no: al rendirse
+    # no hay error de AWS que decir, y el de los primeros no debe salir.
+    r = nube("encender", ssm="lento")
+    assert r.returncode == 1
+    assert r.stderr.splitlines() == ["no contestó en 20 min: demo.sh registro"]
 
 
 @pytest.mark.parametrize("puerto", ["0", "abc", "65536", "08080", "-1", "123456"])
@@ -208,3 +222,7 @@ def test_preparar_con_la_ultima_migracion_deja_bundle_y_revision(repo):
     subprocess.run(["git", "-C", str(repo), "bundle", "verify", str(salida / "boe-agent.bundle")],
                    check=True, capture_output=True)
     assert r.stdout.strip() == f"listo: bundle de {cabeza}, volcado con 0001_base"
+    # La orden que lee el volcado, entera: sin `--pull never` descargaría una imagen.
+    assert (repo.parent / "llamadas").read_text().splitlines() == [
+        "docker run --rm -i --pull never pgvector/pgvector:pg16 pg_restore --data-only"
+        " --table=migracion -f -"]

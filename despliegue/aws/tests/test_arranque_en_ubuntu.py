@@ -3,10 +3,13 @@ el script pintado, dentro de la imagen local `ubuntu:latest`, con `--pull never`
 `--network none`, y órdenes de mentira delante en el PATH (`apt-get`, `systemctl`,
 `snap`, `aws`, `git`, `openssl`, `docker`, `sleep`) que apuntan cada llamada.
 
-Por qué en un contenedor y no en el Mac: el script es bash 5 sobre Ubuntu, y las
-diferencias que importan (awk, grep, SIGPIPE con pipefail) son las de esa imagen.
+Por qué en un contenedor y no en el Mac: el script es bash 5 sobre Ubuntu, y awk, grep
+y SIGPIPE con pipefail se portan como en Linux, no como en macOS. No es la instancia: la
+imagen local puede ser otra versión de Ubuntu y otra arquitectura que la AMI (24.04,
+amd64); lo que difiera entre ellas no se ve aquí.
 Por qué de mentira: ni red ni Docker dentro; lo que se prueba es el script, no AWS."""
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -49,11 +52,15 @@ STUBS = {
     echo "FROM $MODELO_BASE"
     echo "$TEXTO_MODELFILE" >&2
     echo "ollama create $nombre -f Modelfile" >&2 ;;
+  *" build web" | *" up -d --wait --wait-timeout 900 db ollama" | *" up -d web") ;;
+  *" cp "*"/Modelfile ollama:/tmp/Modelfile") ;;
   *" logs web")
     echo "web-1  | modelo $MODELO listo"
     # Más de 1 MB después del acierto: quien lea sólo hasta él deja a esta orden sin
     # tubería (SIGPIPE), y con pipefail el `if` del script sería falso.
     if [ "$ESCENARIO" = registro_largo ]; then exec seq 1 300000; fi ;;
+  # Por qué fallar con lo desconocido: una orden mal escrita en el script no debe pasar.
+  *) echo "docker de mentira: no conozco '$*'" >&2; exit 97 ;;
 esac
 ''',
 }
@@ -77,8 +84,11 @@ def _docker_listo() -> str | None:
     """Por qué no correr se dice: sin docker o sin la imagen, se salta, y `-rs` lo cuenta."""
     if shutil.which("docker") is None:
         return "sin docker"
-    if subprocess.run(["docker", "info"], capture_output=True).returncode != 0:
-        return "docker no contesta"
+    try:
+        if subprocess.run(["docker", "info"], capture_output=True, timeout=20).returncode:
+            return "docker no contesta"
+    except subprocess.TimeoutExpired:
+        return "docker no contesta en 20 s"
     if subprocess.run(["docker", "image", "inspect", IMAGEN], capture_output=True).returncode:
         return f"falta la imagen {IMAGEN} en local (no se descarga: --pull never)"
     return None
@@ -106,9 +116,16 @@ def arrancar(tmp_path: Path, escenario: str, veces: int = 1) -> dict:
                "MODELO_BASE": infra.MODELO_BASE, "OTRO_MODELO": OTRO_MODELO,
                "TEXTO_MODELFILE": TEXTO_MODELFILE, "TEXTO_FALLO": TEXTO_FALLO}
     variables = [a for clave, valor in entorno.items() for a in ("-e", f"{clave}={valor}")]
-    subprocess.run(["docker", "run", "--rm", "--pull", "never", "--network", "none",
-                    *variables, "-v", f"{tmp_path}:/e", IMAGEN, "bash", "/e/correr.sh"],
-                   check=True, capture_output=True, text=True, timeout=300)
+    nombre = f"boe-demo-prueba-arranque-{os.getpid()}-{tmp_path.name}"
+    try:
+        subprocess.run(["docker", "run", "--rm", "--name", nombre, "--pull", "never",
+                        "--network", "none", *variables, "-v", f"{tmp_path}:/e", IMAGEN,
+                        "bash", "/e/correr.sh"],
+                       check=True, capture_output=True, text=True, timeout=300)
+    except subprocess.TimeoutExpired:
+        # Por qué: el plazo mata sólo la orden `docker run`, no el contenedor.
+        subprocess.run(["docker", "rm", "-f", nombre], capture_output=True, timeout=60)
+        raise
     salida = tmp_path / "salida"
     return {
         "rc": [int((salida / f"rc.{i}").read_text()) for i in range(1, veces + 1)],

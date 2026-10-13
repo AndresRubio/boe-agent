@@ -26,8 +26,8 @@ fi
 ERRORES=$(mktemp "${TMPDIR:-/tmp}/preparar.XXXXXX")
 trap 'rm -f "$ERRORES"' EXIT
 rc=0
-FILAS=$(docker run --rm -i pgvector/pgvector:pg16 pg_restore --data-only --table=migracion \
-  -f - 2>"$ERRORES" <"$VOLCADO") || rc=$?
+FILAS=$(docker run --rm -i --pull never pgvector/pgvector:pg16 \
+  pg_restore --data-only --table=migracion -f - 2>"$ERRORES" <"$VOLCADO") || rc=$?
 if [ "$rc" -ne 0 ]; then
   echo "no pude leer el volcado: docker run … pg_restore salió con $rc:" >&2
   cat "$ERRORES" >&2

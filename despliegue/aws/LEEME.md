@@ -50,8 +50,9 @@ del repositorio salvo que se diga otra cosa.
    para que ni `pulumi` ni `demo.sh` la pidan cada vez. **Guarda esa carpeta y ese
    fichero** (la frase, también en tu gestor de contraseñas): sin ellos Pulumi olvida lo
    que creó y habría que borrarlo a mano en la consola. Guarda también
-   `despliegue/aws/Pulumi.demo.yaml` (no se versiona, y sin él `pulumi config get aws:region`
-   sale vacío al quitarlo todo), o al menos apunta la región.
+   `despliegue/aws/Pulumi.demo.yaml`: no se versiona, lleva la región y la sal de la frase
+   de paso (`encryptionsalt`), y sin él `pulumi config get aws:region` falla al quitarlo todo
+   y `AWS_REGION` queda vacía. Como mínimo, apunta la región.
 
    ```bash
    mkdir -p ~/.config/boe-demo

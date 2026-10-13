@@ -2167,7 +2167,7 @@ in Python with local state, **S3 state next**.
 - **Built:** `despliegue/aws/` (its own uv project: `infra.py`, `__main__.py`, `arranque.sh.plantilla`,
   `preparar.sh`, `demo.sh`, `LEEME.md`, tests) and `despliegue/compose.aws.yml`. Nothing in `src/` or `tests/`
   changed.
-- **Tests:** 59 in `despliegue/aws` (26 at Task 5, 34 after the first fix batch, 59 after the second; Pulumi mocks,
+- **Tests:** 60 in `despliegue/aws` (26 at Task 5, 34 after the first fix batch, 59 after the second, 60 after its review; Pulumi mocks,
   the rendered first-boot script, its run in a local Ubuntu image, the merged compose file, the scripts against
   stubs), outside the root suite (`testpaths = ["tests"]`). Task-time mutations, each run red and restored green: the
   first-boot script's marker check disabled (Task 1); seven in `infra.py` (IMDSv2 optional, unencrypted disk, an
@@ -2200,6 +2200,9 @@ calling anything; `preparar.sh` tells a dump it could not read from a stale one;
 behaviour tests (six scenarios run in the local `ubuntu:latest` with `--pull never --network none` and stub
 commands), as do `demo.sh` and `preparar.sh` (stub `pulumi`, `aws`, `docker`), each new test shown red under a
 mutation and green once restored, for a suite of **59** in `despliegue/aws`, still with nothing run against AWS.
+Its review (Approved with fixes) found that `encender` could name an AWS error from an earlier try when giving up;
+that is fixed, the boot-test `docker` stub now fails on any call it does not know, `preparar.sh` runs its image
+with `--pull never` (the test checks the whole call), and the suite is **60**.
 
 ---
 

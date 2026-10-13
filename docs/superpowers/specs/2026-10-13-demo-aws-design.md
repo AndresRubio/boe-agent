@@ -121,8 +121,9 @@ step checks whether it is already done). It adds `/snap/bin` to `PATH`; `reinten
 `apt-get update`/`install`, `snap install`, both `aws s3 cp` and `ollama pull` up to 5 times,
 30 s apart; `apt-get install` waits up to 600 s for the dpkg lock (`DPkg::Lock::Timeout`;
 `update` does not honour it in apt 2.7, the retries cover it), and `snap wait system
-seed.loaded` comes before the snap. A pipe never ends in `grep -q` (an early exit SIGPIPEs the
-writer and, under `pipefail`, makes the `if` false): the two checks use awk with `END`.
+seed.loaded` (at most 600 s, or the boot stops) comes before the snap. A pipe never ends in
+`grep -q` (an early exit SIGPIPEs the writer and, under `pipefail`, makes the `if` false): the
+two checks use awk with `END`.
 
 1. `apt-get install -y docker.io docker-compose-v2 git`; `snap install aws-cli --classic`;
    `systemctl enable --now docker`.
