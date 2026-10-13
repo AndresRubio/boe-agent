@@ -12,9 +12,16 @@ incumple*.
 Estas tres fixturas traen poblaciones donde esos tests **sí pueden ponerse
 rojos**. Y una fixture que perdiera silenciosamente sus grafías, su UTE o
 sus registros sin NIF dejaría el criterio de aceptación vacío sin que nadie
-se enterase. De modo que cada afirmación se hace **dos veces**: contra los
-registros de verdad y contra la cifra que el propio fichero declara en su
-cabecera. Tocar sólo una de las dos pone el test rojo.
+se enterase. Por eso cada fichero está fijado **byte a byte** por su sha256
+(`TestLaCapturaEstaCongelada`): tocar un registro o una cifra de la
+cabecera pone el test rojo. Lo que queda debajo es lo que la huella no
+puede ver, porque corre código: los predicados de `src/` (`extraer_nif`,
+`es_ute`) y la guarda de persona física sobre esos registros.
+
+*2026-10-13:* hasta esta fecha cada cifra se afirmaba dos veces, contra
+los registros y contra la cabecera, y la URL y la fecha de captura se
+comparaban como texto. Eran funciones puras de los bytes del fichero, así
+que la huella las contiene todas.
 
 La guarda de persona física **no vive aquí**: vive en
 `guarda_persona_fisica.py`, porque la usan también el script de captura
@@ -41,6 +48,7 @@ Mover este fichero vuelve a costar una línea (`FIXTURES = ... /
 Ver `tests/fixtures/README.md` para la procedencia de cada fichero.
 """
 
+import hashlib
 import json
 from collections import Counter
 from pathlib import Path
@@ -58,43 +66,34 @@ FIXTURES = Path(__file__).resolve().parent
 
 from tests.fixtures import guarda_persona_fisica
 
-#: Medidas sobre la captura del 2026-09-13. Son las cifras que hacen
-#: falsificables los criterios de la unidad 5, y están escritas aquí
-#: **además** de en la cabecera de cada fichero: si sólo vivieran en el
-#: fichero, quien lo estropeara podría ajustar la cabecera y el test
-#: seguiría verde sobre una población que ya no existe.
+#: Medidas sobre la captura del 2026-09-13: las cifras que los tests de
+#: abajo recuentan con los predicados de `src/`. Son las que hacen
+#: falsificables los criterios de la unidad 5.
 #:
 #: **Todas son propiedades de un fichero congelado, no de la fuente.**
 #: Ninguna caduca, y ningún test de aquí toca la red. Las cifras que sí son
 #: de una ventana móvil (`grafias_en_la_fuente`, `total_elements`) están en
-#: la cabecera y **no se afirman**: por eso la constante de abajo se llama
-#: `F1_GRAFIAS_EN_LA_FIXTURE` y no `F1_GRAFIAS`, que no decía cuál de las
-#: dos era.
+#: la cabecera y **no se afirman**.
 F1 = "concesiones_nif_Q2866001G.json"
-F1_REGISTROS = 1925
-F1_GRAFIAS_EN_LA_FIXTURE = 133
 F1_NIF = "Q2866001G"
-F1_DOMINANTE_EN_LA_FIXTURE = 395
-F1_SEGUNDA_EN_LA_FIXTURE = 191
-F1_NO_DOMINANTES = 1530
 
 F2 = "concesiones_nif_U02560001.json"
 F2_REGISTROS = 180
 F2_NIF = "U02560001"
 
 F3 = "organizaciones_2025-11-20.json"
-F3_ORGANIZACIONES = 2739
 F3_SIN_NIF = 144
 F3_CUOTA_PCT = 5.257
 F3_ENTIDADES_SIN_NIF = 31
 F3_UTES = 4
-#: Registros fabricados en F3. Cero, y es una afirmación, no una
-#: casualidad: la guarda no señaló a nadie. Vive aquí, entre las demás
-#: constantes de población, porque es exactamente lo que el paso 3 de la
-#: recaptura manda actualizar si algún día hay que fabricar.
-F3_SINTETICOS = 0
-F3_RECIBIDOS = 23246
-F3_DESCARTADOS = 20507
+
+#: sha256 de los bytes de cada fixtura tal y como se comiteó. Ver
+#: `TestLaCapturaEstaCongelada`.
+HUELLAS = {
+    F1: "4132071746c39106b79b919f200797fc01c58fc83c85e9d5a2ffacc337dde928",
+    F2: "25fb201e99f98920ed8fa87c76d7a7af970ccd95b56d4561d2f6bf1261a38ba6",
+    F3: "2ddba64f12abd456c976568770c478e5d147e0792bdfcf432f31e3aad28b515e",
+}
 
 #: Las tres fixturas de esta unidad. **`concesiones_2026-09-03.json` no
 #: está, y el motivo hay que escribirlo**: sus 309 registros fabricados
@@ -120,6 +119,53 @@ def grafias(registros: list[dict]) -> Counter:
 
 def primer_token(registro: dict) -> str:
     return registro["beneficiario"].split()[0].upper()
+
+
+class TestLaCapturaEstaCongelada:
+    """Cada fixtura es byte a byte la que se capturó.
+
+    **Procedencia.** Las tres las escribió `capturar_unidad_5.py`
+    (`capturar` y luego `construir`) el 2026-09-13, desde la API pública de
+    BDNS, y entraron en git en `ecf028c` (unidad 5) sin que ningún commit
+    las haya tocado después:
+
+    - F1, `concesiones_nif_Q2866001G.json`: `concesiones/busqueda?page=0&
+      pageSize=1000&nifCif=Q2866001G`, seis páginas, 5.867 registros en la
+      fuente, 1.925 en el fichero (adelgazada: las 132 grafías no
+      dominantes enteras y uno de cada 11 de la dominante);
+    - F2, `concesiones_nif_U02560001.json`: `nifCif=U02560001`, una
+      página, 180 registros, íntegra;
+    - F3, `organizaciones_2025-11-20.json`: `page=0&pageSize=10000&
+      fechaDesde=20%2F11%2F2025&fechaHasta=20%2F11%2F2025`, tres páginas,
+      23.246 recibidos y 2.739 organizaciones tras el filtro de persona
+      física.
+
+    Las tres son verbatim, con 0 registros fabricados. El porqué de cada
+    una está en `tests/fixtures/README.md`.
+
+    **Qué sustituye** (2026-10-13). Las comprobaciones que sólo podían
+    fallar si cambiaban estos bytes, porque no corrían código de nadie: los
+    recuentos que la cabecera declara contra los registros
+    (`verbatim + sinteticos`, grafías, organizaciones), la regla de
+    adelgazamiento de F1, la aritmética de páginas y del día
+    (`recibidos − descartados`), la URL de la página 0 y la fecha de
+    captura. Cualquier edición que pusiera roja una de ellas cambia la
+    huella, y la huella ve además las que ninguna miraba: un carácter de un
+    registro cualquiera.
+
+    **Quien recapture** (README, «Quien recapture tiene que») actualiza la
+    huella aquí, en el mismo commit que el fichero nuevo. `construir`
+    escribe la cabecera a partir de los registros, así que las cifras
+    cuadran por construcción; lo que hay que mirar a mano es que la
+    población siga siendo la que los tests de abajo necesitan."""
+
+    @pytest.mark.parametrize("nombre", TODAS)
+    def test_la_fixtura_es_la_capturada(self, nombre):
+        huella = hashlib.sha256((FIXTURES / nombre).read_bytes()).hexdigest()
+        assert huella == HUELLAS[nombre], (
+            f"{nombre} ya no es el fichero capturado el 2026-09-13: si es una "
+            f"recaptura, actualiza HUELLAS en el mismo commit"
+        )
 
 
 class TestUnaSolaGuarda:
@@ -427,24 +473,6 @@ class TestNingunaPersonaFisica:
         assert guarda_persona_fisica.revisar(doc["registros"]) == []
 
     @pytest.mark.parametrize("nombre", TODAS)
-    def test_lo_declarado_como_fabricado_cuadra_con_lo_que_hay(self, nombre):
-        """**Coherencia, no una constante.** Antes esto afirmaba
-        `registros_sinteticos == 0`, que contradecía la instrucción de
-        recaptura del propio README: quien sustituyera una persona física
-        por un registro fabricado —como manda— ponía la suite roja, y el
-        único arreglo posible era editar la aserción, que es el gesto que
-        este test existe para impedir. Hoy las tres están a cero porque la
-        guarda no señaló a nadie, no porque el test lo exija."""
-        doc = cargar(nombre)
-        assert doc["registros_sinteticos"] >= 0
-        assert (
-            doc["registros_verbatim"] + doc["registros_sinteticos"]
-            == len(doc["registros"])
-        )
-        if doc["registros_sinteticos"]:
-            assert "fabricad" in doc["_LEEME"].lower()
-
-    @pytest.mark.parametrize("nombre", TODAS)
     def test_cada_fichero_dice_con_que_se_reconstruye(self, nombre):
         """Una fixtura sin procedencia reproducible es un número mágico con
         formato JSON.
@@ -519,29 +547,21 @@ class TestListaCurada:
         nadie."""
         assert guarda_persona_fisica.revisar_listas() == []
 
-    def test_las_dos_casillas_son_disjuntas(self):
-        """Una entidad no puede estar declarada a la vez como real revisada
-        y como fabricada; `revisar` daría prioridad a una en silencio."""
-        assert not (
-            set(guarda_persona_fisica.ENTIDADES_SIN_NIF_REVISADAS)
-            & set(guarda_persona_fisica.ENTIDADES_SIN_NIF_FABRICADAS)
-        )
-
-    def test_hoy_no_hay_ningun_registro_fabricado_y_eso_se_declara(self):
-        """`ENTIDADES_SIN_NIF_FABRICADAS` vacía es una afirmación: en las
-        tres fixturas no hubo que fabricar nada. Y cuadra con lo que
-        declaran las cabeceras."""
-        doc = cargar(F3)
-        assert doc["registros_sinteticos"] == F3_SINTETICOS
-        assert len(guarda_persona_fisica.ENTIDADES_SIN_NIF_FABRICADAS) <= (
-            F3_SINTETICOS
-        )
-
     def test_los_registros_de_entidades_fabricadas_estan_declarados(self):
         """Coherencia entre la casilla de fabricados y la cabecera: todo
         registro cuya entidad esté declarada fabricada cuenta como
-        sintético. Hoy es 0 == 0; el test existe para el día que no lo
-        sea."""
+        sintético. Hoy es 0 == 0, y no es vacuo: pasar una entidad de
+        `ENTIDADES_SIN_NIF_REVISADAS` a `ENTIDADES_SIN_NIF_FABRICADAS` tal
+        cual --declarar fabricada una organización real-- deja verde todo
+        lo demás (la unión de las dos casillas no cambia, la guarda la deja
+        pasar, `revisar_listas` no ve solape) y pone rojo esto.
+
+        *2026-10-13:* se quitaron sus dos vecinos. «Las dos casillas son
+        disjuntas» ya lo comprueba `revisar_listas`, arriba. «Hoy no hay
+        ningún registro fabricado» afirmaba la cabecera de F3, que fija
+        `TestLaCapturaEstaCongelada`, y que la casilla de fabricados
+        estuviera vacía: una entrada nueva o la pone roja este test (si F3
+        trae registros suyos) o `test_cubre_exactamente_…` (si no)."""
         fabricadas = guarda_persona_fisica.ENTIDADES_SIN_NIF_FABRICADAS
         doc = cargar(F3)
         de_entidades_fabricadas = [
@@ -598,37 +618,10 @@ class TestQ2866001G:
     El criterio de aceptación **no es el número 42**: son 42 grafías en la
     ventana 2026-YTD, 100 en 2025 y 133 en el corpus entero, así que 42 es
     propiedad de una ventana móvil y no de la entidad. Lo que se afirma
-    aquí es la forma de la población.
+    aquí es la forma de la población. Que el fichero conserve sus 1.925
+    registros, sus 133 grafías y la regla de adelgazamiento que declara lo
+    fija su huella (`TestLaCapturaEstaCongelada`).
     """
-
-    def test_el_fichero_carga_y_declara_lo_que_trae(self):
-        """El tamaño se afirma contra `verbatim + sinteticos`, no contra
-        `verbatim` a secas: si no, una recaptura que fabricase un registro
-        -- como manda el README -- pondría esto rojo y el único arreglo
-        posible sería editar la aserción, que es el gesto que estos tests
-        existen para impedir."""
-        doc = cargar(F1)
-        assert (
-            len(doc["registros"])
-            == doc["registros_verbatim"] + doc["registros_sinteticos"]
-            == F1_REGISTROS
-        )
-
-    def test_trae_todas_las_grafias_que_dice_traer(self):
-        """La afirmación que hace falsificable el criterio: si la fixture
-        perdiera grafías, `entidad_nombre` retendría menos filas y el
-        criterio quedaría vacío sin que nadie lo notase.
-
-        Se afirma `grafias` —propiedad **del fichero**—, nunca
-        `grafias_en_la_fuente`, que es propiedad de una ventana móvil. Hoy
-        valen las dos 133, que es justo la condición en la que se
-        confunden."""
-        doc = cargar(F1)
-        assert (
-            len(grafias(doc["registros"]))
-            == doc["grafias"]
-            == F1_GRAFIAS_EN_LA_FIXTURE
-        )
 
     def test_una_sola_entidad_bajo_todas_esas_grafias(self):
         doc = cargar(F1)
@@ -648,32 +641,6 @@ class TestQ2866001G:
         (_, primera), (_, segunda) = grafias(doc["registros"]).most_common(2)
         assert primera > segunda
 
-    def test_la_composicion_declarada_es_la_que_tiene(self):
-        """La cabecera declara «las no dominantes enteras, y uno de cada 11
-        de la dominante». Sin este test esa declaración es prosa: una
-        recaptura con otra regla que conservara 1.925 registros y 133
-        grafías pasaría el resto de la clase sin que nada lo dijera."""
-        doc = cargar(F1)
-        adelgazamiento = doc["adelgazamiento"]
-        cuenta = grafias(doc["registros"])
-        (dominante, veces_dominante), (_, veces_segunda) = cuenta.most_common(2)
-        assert veces_dominante == adelgazamiento[
-            "veces_dominante_en_la_fixture"
-        ] == F1_DOMINANTE_EN_LA_FIXTURE
-        assert veces_segunda == adelgazamiento[
-            "veces_segunda_en_la_fixture"
-        ] == F1_SEGUNDA_EN_LA_FIXTURE
-        no_dominantes = len(doc["registros"]) - veces_dominante
-        assert no_dominantes == adelgazamiento[
-            "registros_no_dominantes"
-        ] == F1_NO_DOMINANTES
-        # Uno de cada `paso` de los que la fuente tenía, redondeando hacia
-        # arriba: es la regla escrita, no una coincidencia aritmética.
-        paso = adelgazamiento["paso_dominante"]
-        en_la_fuente = adelgazamiento["veces_dominante_en_la_fuente"]
-        assert veces_dominante == -(-en_la_fuente // paso)
-        assert cuenta.most_common(1)[0][0] == dominante
-
     def test_los_registros_conservan_el_orden_de_la_respuesta(self):
         """«Subsecuencia de la respuesta, en su orden»: la API devuelve
         `fechaConcesion` descendente. Si el orden se rompiera, el
@@ -681,11 +648,6 @@ class TestQ2866001G:
         fechas que la cabecera dice conservar."""
         fechas = [r["fechaConcesion"] for r in cargar(F1)["registros"]]
         assert fechas == sorted(fechas, reverse=True)
-
-    def test_la_procedencia_reproduce_la_peticion(self):
-        doc = cargar(F1)
-        assert f"nifCif={F1_NIF}" in doc["url_pagina_0"]
-        assert doc["capturado"] == "2026-09-13"
 
 
 class TestUTE:
@@ -695,14 +657,6 @@ class TestUTE:
     organizaciones. Las UTE son 5 de 29.413 organizaciones (0,017 %): un
     día no alcanza una.
     """
-
-    def test_el_fichero_carga_y_declara_lo_que_trae(self):
-        doc = cargar(F2)
-        assert (
-            len(doc["registros"])
-            == doc["registros_verbatim"] + doc["registros_sinteticos"]
-            == F2_REGISTROS
-        )
 
     def test_la_poblacion_de_utes_no_esta_vacia(self):
         """La afirmación que el día de la fixture vieja no puede hacer. Un
@@ -725,11 +679,6 @@ class TestUTE:
             == 1
         )
 
-    def test_la_procedencia_reproduce_la_peticion(self):
-        doc = cargar(F2)
-        assert f"nifCif={F2_NIF}" in doc["url_pagina_0"]
-        assert doc["capturado"] == "2026-09-13"
-
 
 class TestCuotaDeNoAtribuidos:
     """F3 — la cuota de no atribuidos, computable y distinta de cero.
@@ -738,16 +687,11 @@ class TestCuotaDeNoAtribuidos:
     Aquí es 144/2.739 = 5,257 %, y **el numerador y el denominador son los
     dos reales**: recortar cualquiera de los dos fabricaría precisamente la
     cifra que es el criterio.
-    """
 
-    def test_el_fichero_carga_y_declara_lo_que_trae(self):
-        doc = cargar(F3)
-        assert (
-            len(doc["registros"])
-            == doc["registros_verbatim"] + doc["registros_sinteticos"]
-            == doc["organizaciones"]
-            == F3_ORGANIZACIONES
-        )
+    Que la cabecera cuadre consigo misma --2.739 + 20.507 = 23.246, y las
+    páginas sumando eso mismo, para que nadie lea 2.739 como «el día
+    entero»-- lo fija la huella del fichero (`TestLaCapturaEstaCongelada`).
+    """
 
     def test_la_cuota_de_no_atribuidos_es_computable_y_no_es_cero(self):
         """La cuota se afirma **dos veces**, como todo lo demás: recontada
@@ -794,47 +738,6 @@ class TestCuotaDeNoAtribuidos:
         ]
         assert len(utes) == doc["utes"] == F3_UTES
         assert utes != []
-
-    def test_la_declaracion_del_dia_es_internamente_coherente(self):
-        """**Esto comprueba la integridad de la declaración, no la
-        población.** Ningún registro participa y ninguno puede participar:
-        los 20.507 descartados no están en el fichero, por diseño y
-        correctamente — no se guarda lo que la fuente ocultó. Lo que se
-        comprueba es que 2.739 + 20.507 = 23.246 y que las páginas suman
-        eso mismo, para que nadie lea 2.739 como «el día entero». No es
-        evidencia sobre el día; es evidencia sobre la cabecera."""
-        doc = cargar(F3)
-        assert doc["recibidos"] == doc["total_elements"] == F3_RECIBIDOS
-        assert doc["descartados_persona_fisica"] == F3_DESCARTADOS
-        assert doc["organizaciones"] + doc["descartados_persona_fisica"] == doc[
-            "recibidos"
-        ]
-
-    def test_la_procedencia_reproduce_la_peticion(self):
-        doc = cargar(F3)
-        assert doc["dia"] == "2025-11-20"
-        assert "fechaDesde=20%2F11%2F2025" in doc["url_pagina_0"]
-        assert "fechaHasta=20%2F11%2F2025" in doc["url_pagina_0"]
-        assert doc["capturado"] == "2026-09-13"
-
-
-@pytest.mark.parametrize("nombre", TODAS)
-def test_las_paginas_declaradas_suman_lo_recibido(nombre):
-    """`paginas_capturadas` tiene la misma forma en los tres —lista de
-    objetos con `numero`, `recibidos` y `descartados`— para que un lector
-    común de procedencias sea posible. `concesiones_2026-09-03.json` guarda
-    otra cosa y no se toca: sostiene las cifras de las unidades 2, 3 y 4."""
-    doc = cargar(nombre)
-    paginas = doc["paginas_capturadas"]
-    assert [p["numero"] for p in paginas] == list(range(len(paginas)))
-    recibidos = sum(p["recibidos"] for p in paginas)
-    descartados = sum(p["descartados"] for p in paginas)
-    assert recibidos == doc["total_elements"]
-    # Lo que sobrevive al filtro de persona física es lo que el fichero
-    # trae -- salvo en F1, que además se adelgazó, y que por eso declara
-    # `registros_en_la_fuente` aparte.
-    supervivientes = doc.get("registros_en_la_fuente", len(doc["registros"]))
-    assert recibidos - descartados == supervivientes
 
 
 # ---------------------------------------------------------------------------
