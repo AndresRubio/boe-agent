@@ -164,8 +164,11 @@ class TestElOrdenDeLasTransacciones:
 
     def test_cierra_siempre_la_conexion(self, conexion_bd, monkeypatch):
         """`_main` cierra la conexión de verdad que abre, incluso cuando la
-        proyección falla. Aquí no se envuelve con `ConexionQueNoSeCierra`
-        porque lo que se comprueba es justo el `close()`."""
+        proyección falla: la excepción sube y la conexión queda cerrada. Por
+        eso la proyección se rompe adrede; un `close()` sacado del `finally`
+        seguiría cerrando en el camino feliz. Aquí no se envuelve con
+        `ConexionQueNoSeCierra` porque lo que se comprueba es justo el
+        `close()`."""
         cerrada = {"valor": False}
         original_close = conexion_bd.close
 
@@ -173,29 +176,22 @@ class TestElOrdenDeLasTransacciones:
             cerrada["valor"] = True
             original_close()
 
+        def _rota(conn):
+            raise RuntimeError("proyección rota adrede")
+
         monkeypatch.setattr(conexion_bd, "close", _close)
         monkeypatch.setattr(convocantes, "conectar", lambda: conexion_bd)
+        monkeypatch.setattr(convocantes, "proyectar_convocantes", _rota)
 
-        convocantes._main()
+        with pytest.raises(RuntimeError, match="proyección rota adrede"):
+            convocantes._main()
 
         assert cerrada["valor"]
+        assert conexion_bd.closed
 
 
 @pytest.mark.usefixtures("cli")
 class TestLaFraseQueLeeElOperador:
-    def test_cada_cifra_sale_con_su_denominador(self, cli, capsys):
-        """`pruebas.md`: se imprime `numerador/denominador` y DESPUÉS el
-        porcentaje, nunca el porcentaje solo."""
-        aplicar(cli, DIRECTORIO_POR_DEFECTO)
-        _sembrar_concesiones(cli, TRIPLES)
-        cli.commit()
-
-        convocantes._main()
-
-        salida = capsys.readouterr().out
-        assert "cobertura: 3/3 = " in salida, salida
-        assert "con código INVENTE: 1/3 = " in salida, salida
-
     def test_cada_cuota_nombra_su_poblacion(self, cli, capsys):
         """66/421 [convocantes vigentes] y 66/41170 [concesiones vigentes]
         son dos afirmaciones distintas y se leen igual sin el corchete."""

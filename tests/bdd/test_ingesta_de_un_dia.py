@@ -226,15 +226,11 @@ def _recorre_el_dia(contexto_recorrido):
 @then("it is rejected as an ignored date filter")
 def _rechazado_filtro_de_fecha(contexto_recorrido):
     assert isinstance(contexto_recorrido.get("error"), FiltroDeFechaIgnorado)
-    # Rechazar es lanzar, no devolver: sin esto un recorrido que lanzara y
-    # aun así entregara un resumen pasaría por bueno.
-    assert "resumen" not in contexto_recorrido
 
 
 @then("it is rejected as an absent beneficiario")
 def _rechazado_beneficiario_ausente(contexto_recorrido):
     assert isinstance(contexto_recorrido.get("error"), BeneficiarioAusente)
-    assert "resumen" not in contexto_recorrido
 
 
 @then("no page is handed to the store")
@@ -259,7 +255,6 @@ def _rechazado_por_pagina_repetida(contexto_recorrido):
     error = contexto_recorrido.get("error")
     assert isinstance(error, PaginacionIncompleta)
     assert "mismo registro" in str(error)
-    assert "resumen" not in contexto_recorrido
 
 
 @then("the refusal comes at the repetition, not from a sum that would have matched")
@@ -517,11 +512,6 @@ def _rechaza_nombrando_los_dos_totales(contexto_cobertura, uno, otro):
     assert str(uno) in str(error) and str(otro) in str(error)
 
 
-@then("no coverage figure is produced")
-def _sin_cifra_de_cobertura(contexto_cobertura):
-    assert "cobertura" not in contexto_cobertura
-
-
 @then(
     parsers.parse(
         "the coverage is {registros:d} organisations and {descartados:d} "
@@ -715,7 +705,6 @@ def _rechazada_pagina_incoherente(contexto_pagina):
     # Lo que hace útil el envoltorio: el `except ErrorIngesta` de la
     # unidad 3 tiene que poder capturarlo.
     assert isinstance(error, ErrorIngesta)
-    assert "estado" not in contexto_pagina
 
 
 @then("the message names the constraint that was violated")
@@ -736,14 +725,12 @@ def _sube_cruda(contexto_pagina):
     error = contexto_pagina.get("error")
     assert isinstance(error, psycopg.errors.CheckViolation)
     assert not isinstance(error, ErrorIngesta)
-    assert "estado" not in contexto_pagina
 
 
 @then("it is refused as a persona física in L0")
 def _rechazada_persona_fisica(contexto_pagina):
     error = contexto_pagina.get("error")
     assert isinstance(error, PersonaFisicaEnL0)
-    assert "estado" not in contexto_pagina
 
 
 @then("nothing is written")

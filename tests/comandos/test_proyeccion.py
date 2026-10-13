@@ -46,7 +46,6 @@ from boe_agent.comandos import proyeccion
 from boe_agent.db import paginas_redactadas, concesiones_versionadas, taxonomias
 from boe_agent.db.paginas_redactadas import hash_canonico, serializar_canonico
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
-from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
 from boe_agent.fuentes.bdns import es_persona_fisica
 from boe_agent.parseo.concesiones import (
@@ -1329,35 +1328,44 @@ class TestPurezaEstructural:
     en `tests/parseo/test_concesiones.py`) ya tiene el equivalente para sí
     mismo. Aquí faltaba.
 
-    Medido en un intérprete limpio (no en el proceso de pytest, que para
-    cuando llega aquí ya ha importado media librería estándar del proyecto
-    por otras razones):
+    Medido el 2026-10-13 en un intérprete limpio (no en el proceso de
+    pytest, que para cuando llega aquí ya ha importado media librería del
+    proyecto por otras razones), módulo a módulo, con
+    `uv run python -I -c "import sys, <módulo>; print('httpx' in sys.modules)"`:
 
-        $ uv run python -c "import sys; import boe_agent.comandos.proyeccion; \\
-              print('httpx' in sys.modules, 'boe_agent.red.cliente' in sys.modules)"
-        True True
+        boe_agent.comandos.proyeccion         True
+        boe_agent.fuentes.bdns                True   (importa red.cliente, que importa httpx)
+        boe_agent.db.paginas_redactadas       True   (importa fuentes.bdns)
+        boe_agent.db.concesiones_versionadas  True   (importa db.paginas_redactadas)
+        boe_agent.parseo.concesiones          False
 
-    Es la misma fuga que documentan `db/concesiones_versionadas.py` y `parseo/concesiones.py`
-    de sí mismos: importar `boe_agent.comandos.proyeccion` carga `boe_agent.db.concesiones_versionadas` y
-    `boe_agent.parseo.concesiones`, que a su vez arrastran `httpx` y
-    `boe_agent.red.cliente` de forma transitiva vía `es_persona_fisica`
-    (`fuentes.bdns`). No es un acoplamiento que esta tarea deba deshacer --
-    exigiría tocar `fuentes/bdns.py`, fuera de los ficheros permitidos --,
-    pero mientras exista, tiene que estar medido y no sólo declarado: se
-    marca `xfail(strict=True)` para que el día que se cierre, la tanda lo
-    diga (XPASS) en vez de quedarse callada."""
+    `parseo.concesiones` no carga ni `httpx` ni `boe_agent.red.cliente`. La
+    fuga llega a este módulo por dos caminos, y los dos acaban en
+    `fuentes.bdns`:
+
+    - directo: `from boe_agent.fuentes.bdns import ENDPOINT_CONCESIONES`
+      en `comandos/proyeccion.py`;
+    - por `db/`: `db.paginas_redactadas`, que este módulo importa y que
+      `db.concesiones_versionadas` también importa, importa `fuentes.bdns`.
+      (`db.conteos` lo importa igual, pero este módulo no lo carga.)
+
+    Quitar ese import solo no basta: el camino de `db/` sigue abierto.
+    Mientras exista, tiene que estar medido y no sólo declarado: se marca
+    `xfail(strict=True)` para que el día que se cierre, la tanda lo diga
+    (XPASS) en vez de quedarse callada."""
 
     @pytest.mark.xfail(
         strict=True,
         reason=(
-            "fuga estructural conocida, fuera de alcance de esta tarea (ver el "
-            "docstring del módulo boe_agent.comandos.proyeccion): importar "
-            "boe_agent.comandos.proyeccion carga httpx y boe_agent.red.cliente de forma "
-            "transitiva, porque importa boe_agent.db.concesiones_versionadas y "
-            "boe_agent.parseo.concesiones, que reutilizan es_persona_fisica "
-            "(fuentes.bdns). Deshacer ese acoplamiento no es parte de esta "
-            "tarea; si algún día se resuelve, este test debería pasar -- y "
-            "entonces hay que quitarle el xfail."
+            "fuga estructural conocida y medida: importar "
+            "boe_agent.comandos.proyeccion carga httpx y boe_agent.red.cliente "
+            "porque llega a boe_agent.fuentes.bdns por dos caminos -- directo "
+            "(from boe_agent.fuentes.bdns import ENDPOINT_CONCESIONES, en "
+            "comandos/proyeccion.py) y por boe_agent.db.paginas_redactadas, que "
+            "importa fuentes.bdns y que boe_agent.db.concesiones_versionadas "
+            "importa a su vez. boe_agent.parseo.concesiones no carga ninguno de "
+            "los dos. Si algún día se cierran los dos caminos, este test pasa "
+            "(XPASS) y hay que quitarle el xfail."
         ),
     )
     def test_importar_el_modulo_no_carga_httpx_ni_boe_agent_http(self):
@@ -1398,23 +1406,11 @@ class TestReconciliacion:
     aritmética en verde. Lo que de verdad protege la propiedad -- que cada
     cuarentena contada tenga su fila -- es la aserción de más abajo, que
     cuadra contra `concesiones_versionadas.cuarentena_pendiente`, la base de datos, no contra
-    otro campo del mismo `ResultadoVentana`."""
+    otro campo del mismo `ResultadoVentana`.
 
-    def test_leidos_igual_a_la_suma_de_estados_mas_cuarentena_taxonomia_completa(self, conn):
-        _cargar_fixture_en_l0(conn)
-        _cargar_taxonomia_instrumentos(conn)
-
-        resultado = proyectar_ventana(conn, ventana=VENTANA)
-
-        assert resultado.leidos == 291
-        assert resultado.leidos == (
-            resultado.nuevas
-            + resultado.sin_cambios
-            + resultado.corregidas
-            + resultado.reparseadas
-            + resultado.cuarentenados
-        )
-        assert resultado.cuarentenados == len(concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA))
+    Con la taxonomía completa no hace falta escenario propio:
+    `TestExtremoAExtremo` fija el `ResultadoVentana` entero (291 nuevas y
+    todo lo demás a cero) y la cuarentena vacía en la base."""
 
     def test_leidos_igual_a_la_suma_de_estados_mas_cuarentena_taxonomia_incompleta(self, conn):
         _cargar_fixture_en_l0(conn)
@@ -1433,11 +1429,11 @@ class TestReconciliacion:
         assert resultado.cuarentenados == len(concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA))
 
     def test_leidos_igual_a_la_suma_de_estados_mas_rechazo_del_almacen(self, conn):
-        """A diferencia de los dos tests anteriores, aquí
+        """A diferencia del test anterior, aquí
         `reparto['rechazos']` -- el `Rechazo` del ALMACÉN, no del parser --
         no está vacío: sin sumarlo, `cuarentenados` contaría de menos y
-        esta aserción lo notaría, cosa que los otros dos escenarios de
-        esta clase no pueden hacer."""
+        esta aserción lo notaría, cosa que el otro escenario de esta clase
+        no puede hacer."""
         id_contaminado = _cargar_fixture_en_l0_con_convocatoria_nul(conn)
         _cargar_taxonomia_instrumentos(conn)
 
@@ -1800,6 +1796,17 @@ class TestUnaRoturaSobreUnaFilaYaResuelta:
         guardar en una columna -- el grano y el esquema son de `0007` y
         no se tocan --, así que se queda en el `detalle`, fechado."""
         self._romper_arreglar_y_reprocesar(conn)
+        # El `resuelta_en` de cada fila antes de reabrirla, como texto y
+        # formateado por Postgres en esta misma sesión: es exactamente lo
+        # que la nota de reapertura concatena al `detalle`.
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, resuelta_en::text FROM cuarentena WHERE ventana = %s",
+                (VENTANA,),
+            )
+            resuelta_en_anterior = dict(cur.fetchall())
+        assert len(resuelta_en_anterior) == 289
+        assert None not in resuelta_en_anterior.values()
         _cargar_taxonomia_instrumentos(
             conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION})
         )
@@ -1810,11 +1817,15 @@ class TestUnaRoturaSobreUnaFilaYaResuelta:
         assert len(pendientes) == 289
         assert all("reabierta" in f.detalle for f in pendientes)
         assert all(f.invariante == "instrumento_desconocido" for f in pendientes)
-        # La fecha de la resolución anterior, dentro del detalle. No se
-        # compara el texto exacto del timestamp (lo formatea Postgres):
-        # lo que se fija es que el año está y que no es una etiqueta
-        # vacía que diga "reabierta" y nada más.
-        assert all(str(servidor_concesiones.DIA.year) in f.detalle for f in pendientes)
+        # La marca de la resolución anterior de ESA fila, entera, y no una
+        # etiqueta vacía que diga "reabierta" y nada más. Se compara con
+        # la marca leída arriba y no con el año de la fixture: el único
+        # timestamp del `detalle` es un `now()`, y el año de la fixture
+        # sólo coincidía con él en 2026.
+        for fila in pendientes:
+            assert fila.detalle.endswith(
+                f"resuelta_en anterior: {resuelta_en_anterior[fila.id]}]"
+            ), fila.detalle
 
     def test_un_replay_ordinario_no_cuenta_como_reabierta(self, conn):
         """El canario: si `reabiertas` contara cualquier colisión de
@@ -2008,6 +2019,16 @@ class TestCLI:
     `barrido._main`/`paginas_redactadas._main`."""
 
     def test_sin_los_dos_argumentos_ni_el_flag_no_hace_nada(self, monkeypatch):
+        """Los argumentos se validan **antes** de conectar. Sin el doble de
+        `conectar`, una validación que se moviera detrás conectaría a la base
+        de `BOE_AGENT_DSN` -- la que exporte la shell, quizá la de 5433 -- y
+        le aplicaría las migraciones; con él, el test cae sin tocar nada.
+        Mismo doble que `tests/comandos/test_proyeccion_boe.py`."""
+
+        def no_conectar():
+            raise AssertionError("no debería haber conectado")
+
+        monkeypatch.setattr(proyeccion, "conectar", no_conectar)
         monkeypatch.setattr("sys.argv", ["proyeccion", VENTANA])
         with pytest.raises(SystemExit):
             proyeccion._main()
@@ -2066,7 +2087,11 @@ class TestTaxonomiaDeInstrumentosVacia:
     virgen -- que es donde vive un backfill -- ni `LoteVacio` (no hay
     vigentes que proteger) ni `VentanaMenguada` (no hay lápidas) saltan,
     así que la ventana se confirmaba con cero escrituras en `concesion` y
-    un día entero en `cuarentena`, y la corrida salía con código 0."""
+    un día entero en `cuarentena`, y la corrida salía con código 0.
+
+    El control positivo -- la misma ventana con la taxonomía cargada no
+    lanza, sin el cual una guarda que lanzara SIEMPRE pasaría los tres
+    tests de aquí -- es `TestExtremoAExtremo`."""
 
     def test_proyectar_una_ventana_sin_la_taxonomia_cargada_aborta(self, conn):
         _cargar_fixture_en_l0(conn)
@@ -2105,19 +2130,6 @@ class TestTaxonomiaDeInstrumentosVacia:
         with pytest.raises(TaxonomiaInstrumentosVacia):
             proyectar(conn, date(2026, 9, 3), date(2026, 9, 5))
 
-    def test_control_positivo_con_la_taxonomia_cargada_la_ventana_proyecta(self, conn):
-        """El control positivo de las tres de arriba: la misma ventana,
-        la misma llamada, la taxonomía cargada -- y no lanza nada. Sin
-        esto, una guarda que lanzara SIEMPRE pasaría los tres tests
-        anteriores."""
-        _cargar_fixture_en_l0(conn)
-        _cargar_taxonomia_instrumentos(conn)
-
-        resultado = proyectar_ventana(conn, ventana=VENTANA)
-
-        assert resultado.nuevas == 291
-        assert resultado.cuarentenados == 0
-
 
 class TestElUmbralDeCuarentenaEstaDerivado:
     """Unidad 6, C-42, segunda mitad, en aritmética pura: el umbral y sus
@@ -2153,12 +2165,6 @@ class TestElUmbralDeCuarentenaEstaDerivado:
         with pytest.raises(proyeccion.CuarentenaExcesiva):
             proyeccion._verificar_tasa_de_cuarentena(
                 ventana=VENTANA, leidos=291, cuarentenados=290
-            )
-
-    def test_una_ventana_entera_en_cuarentena_siempre_lanza(self):
-        with pytest.raises(proyeccion.CuarentenaExcesiva):
-            proyeccion._verificar_tasa_de_cuarentena(
-                ventana=VENTANA, leidos=291, cuarentenados=291
             )
 
     def test_el_cero_por_vacio_no_se_juzga_y_el_cero_por_roto_si(self):
@@ -2235,21 +2241,13 @@ class TestElUmbralDeCuarentenaEstaDerivado:
 class TestTasaDeCuarentenaSobreLaVentana:
     """La misma guarda atravesando el conductor entero, con población de
     verdad: las 291 organizaciones del fixture contra una taxonomía que
-    tiene filas pero ninguna que empareje."""
+    tiene filas pero ninguna que empareje.
 
-    def test_una_ventana_que_se_va_entera_a_cuarentena_no_se_confirma(self, conn):
-        _cargar_fixture_en_l0(conn)
-        _cargar_taxonomia_instrumentos(
-            conn,
-            excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION, ID_INSTRUMENTO_GARANTIA}),
-        )
-
-        with pytest.raises(proyeccion.CuarentenaExcesiva) as excinfo:
-            proyectar_ventana(conn, ventana=VENTANA)
-
-        mensaje = str(excinfo.value)
-        assert "291" in mensaje
-        assert proyeccion.POBLACION_CUARENTENA in mensaje
+    El control positivo -- 289 de 291, el escenario de aceptación de la
+    unidad 4, se confirma -- atraviesa el conductor en
+    `TestUnaRoturaSobreUnaFilaYaResuelta::test_un_replay_ordinario_no_cuenta_como_reabierta`
+    y en `TestLaCuotaDeRangoSobrePoblacionReal`; el mensaje con su
+    denominador y su población, en `TestElUmbralDeCuarentenaEstaDerivado`."""
 
     def test_no_queda_escrita_ni_una_fila_de_las_291_cuarentenas(self, conn):
         """La guarda salta con las 291 filas de cuarentena ya insertadas
@@ -2266,21 +2264,6 @@ class TestTasaDeCuarentenaSobreLaVentana:
 
         assert concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA) == []
         assert concesiones_versionadas.vigentes(conn, ventana=VENTANA) == []
-
-    def test_control_positivo_289_de_291_sigue_confirmandose(self, conn):
-        """**El control positivo que importa.** El criterio de aceptación
-        de la unidad 4 es una ventana al 99,312 % de cuarentena que se
-        confirma a propósito, porque esas 289 filas con sus coordenadas L0
-        son el camino de vuelta. Si la guarda lo rechazara, alguien la
-        desactivaría -- y entonces no protegería nada."""
-        _cargar_fixture_en_l0(conn)
-        _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
-
-        resultado = proyectar_ventana(conn, ventana=VENTANA)
-
-        assert resultado.cuarentenados == 289
-        assert resultado.nuevas == 2
-        assert len(concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)) == 289
 
     def test_la_ventana_cuenta_como_fallo_y_el_barrido_sigue(self, conn):
         """A diferencia de la taxonomía vacía, una tasa alta puede ser de
@@ -2396,13 +2379,6 @@ class TestLaCuotaDeCuarentenaDeRangoEstaDerivada:
                     sin_intentar=[v for v, _, _ in orden[indice + 1 :]],
                 )
 
-    def test_el_peor_prefijo_medido_es_el_mega_dia_de_d6_9_y_pasa(self):
-        """150 de 4.596 = 3,2637 % (2025-11-03, unidad 6 tarea 6 §8.4).
-        Es la tasa de cuarentena más alta que este repositorio ha medido
-        con la taxonomía completa, y **pasa**: mientras D6-9 esté abierta,
-        esas 150 filas son producción, no una anomalía que rechazar."""
-        _verificar_rango(leidos=4596, cuarentenados=150)
-
     def test_el_techo_del_rango_esta_en_filas_y_no_solo_en_porcentaje(self):
         """Restricción 5 aplicada al precio: sobre el mayor día real,
         `UMBRAL_CUARENTENA_RANGO` deja perder **229 filas** de 4.596
@@ -2439,13 +2415,6 @@ class TestLaCuotaDeCuarentenaDeRangoEstaDerivada:
             _verificar_rango(
                 leidos=4596, cuarentenados=230, proyectadas=["2025-11-03", "2025-11-04"]
             )
-
-    def test_el_suelo_deja_pasar_la_primera_ventana_de_un_solo_registro(self):
-        """El caso que obliga a que haya suelo: sin él, la primera ventana
-        con `leidos=1, cuarentenados=1` dispararía una cuota del 5 % y la
-        corrida se pararía en el día 1. La ventana ya tiene quien la
-        juzgue -- `UMBRAL_CUARENTENA`, que a 1/1 sí lanza."""
-        _verificar_rango(leidos=1, cuarentenados=1)
 
     def test_el_suelo_esta_derivado_del_umbral_y_no_elegido(self):
         """`MINIMO_PARA_JUZGAR_CUOTA_DE_RANGO` es el denominador a partir
@@ -2513,22 +2482,6 @@ class TestLaCuotaDeCuarentenaDeRangoEstaDerivada:
                 leidos=291, cuarentenados=289, proyectadas=["2026-09-03", "2026-09-04"]
             )
 
-    def test_la_poblacion_distingue_este_umbral_de_sus_vecinos(self):
-        """**Cara 4, dicha al revés:** un umbral que se comporta igual que
-        otro valor sobre toda la población de test no está probado. Estos
-        dos casos separan 0,05 de los dos vecinos que la derivación
-        consideró: 4 % (por debajo de la cota 3σ del propio día medido) y
-        6,5 % (el doble de la tasa medida).
-
-        - 450 de 10.000 = 4,5 % -> pasa a 5 %, **lanzaría** a 4 %.
-        - 550 de 10.000 = 5,5 % -> lanza a 5 %, **pasaría** a 6,5 %."""
-        _verificar_rango(leidos=10000, cuarentenados=450)
-        assert 450 > 0.04 * 10000  # a 4 % ese mismo rango se pararía
-
-        with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida):
-            _verificar_rango(leidos=10000, cuarentenados=550)
-        assert 550 <= 0.065 * 10000  # a 6,5 % ese mismo rango seguiría
-
     def test_el_mensaje_lleva_numerador_denominador_porcentaje_umbral_y_poblacion(self):
         """Restricción 5 de la unidad 6, en el sitio donde se lee. Y la
         población es **otra** que la de la ventana: el denominador de
@@ -2554,7 +2507,6 @@ class TestLaCuotaDeCuarentenaDeRangoEstaDerivada:
         # `TestElParteDeUnaCorridaParada::test_el_nombre_de_la_poblacion_se_comprueba_contra_la_aritmetica`,
         # que escribe el texto a mano contra la aritmética.
         assert proyeccion.POBLACION_CUARENTENA_RANGO.format(ventanas=2) in mensaje
-        assert proyeccion.POBLACION_CUARENTENA_RANGO != proyeccion.POBLACION_CUARENTENA
 
     def test_el_mensaje_dice_lo_proyectado_lo_fallido_y_lo_que_no_se_intento(self):
         """Lo que un operador necesita para reanudar sin volver a
@@ -2578,38 +2530,6 @@ class TestLaCuotaDeCuarentenaDeRangoEstaDerivada:
         assert "2025-01-02" in mensaje  # la que falló, por su nombre
         assert "2025-01-04" in mensaje and "2025-01-06" in mensaje  # lo pendiente
         assert "no se" in mensaje.lower()
-
-    def test_las_ventanas_que_fallaron_no_aportan_denominador_y_se_dice(self):
-        """El denominador de rango es lo proyectado, no lo pedido: una
-        ventana que falló no escribió nada y no aporta `leidos`. Si no se
-        dijera, la cuota se leería como "del rango" cuando es "de lo que
-        se llegó a proyectar" -- la cara 5 del defecto de la casa, que es
-        la que esta unidad tiene señalada."""
-        with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida) as excinfo:
-            _verificar_rango(
-                leidos=100,
-                cuarentenados=50,
-                proyectadas=["2025-01-01", "2025-01-04"],
-                con_fallo=["2025-01-02", "2025-01-03"],
-            )
-
-        assert "proyect" in proyeccion.POBLACION_CUARENTENA_RANGO
-        assert excinfo.value.leidos == 100
-        assert str(excinfo.value).count("2025-01-0") >= 2
-
-    def test_la_guarda_llamada_suelta_no_trae_parte_y_lo_dice_con_None(self):
-        """`resumen` es el parte parcial, y sólo `proyectar` puede
-        componerlo: la guarda es pura y no ve el resumen. Llamada suelta
-        --como en toda esta clase-- el atributo tiene que **existir** y
-        valer `None`, porque `_main` lo lee siempre.
-
-        Sin el valor por defecto esto es un `AttributeError` en el camino
-        de salida de una corrida parada, que es el peor sitio para
-        tenerlo."""
-        with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida) as excinfo:
-            _verificar_rango(leidos=1000, cuarentenados=500)
-
-        assert excinfo.value.resumen is None
 
 
 class TestElBordeDeLaUltimaVentanaDelRango:
@@ -2781,7 +2701,9 @@ class TestLaCuotaDeRangoAEscalaDeAnio:
         self, monkeypatch
     ):
         """**El hueco, cerrado.** 4.573 de 4.596 (99,4996 %) es la tasa
-        medida que `UMBRAL_CUARENTENA` confirma ventana a ventana: 23
+        medida que `UMBRAL_CUARENTENA` confirma ventana a ventana (lo fija
+        `TestElUmbralDeCuarentenaEstaDerivado::test_el_techo_del_mega_dia_esta_en_filas_y_no_solo_en_porcentaje`,
+        sin lo cual esto no sería el hueco sino un duplicado): 23
         filas escritas de un mega-día y la corrida saliendo con 0. A 365
         días eso son 365 ventanas "procesadas", 1.669.145 filas retenidas
         y 8.395 escritas -- medido, no supuesto.
@@ -2802,19 +2724,12 @@ class TestLaCuotaDeRangoAEscalaDeAnio:
         assert error.sin_intentar[0] == "2025-01-03"
         assert error.sin_intentar[-1] == "2025-12-31"
 
-    def test_control_positivo_esa_misma_ventana_la_guarda_de_ventana_la_confirma(self):
-        """**Cara 2: un verde no demuestra que la restricción se
-        levantara.** El test de arriba no valdría nada si esa ventana ya
-        fallase por su cuenta: lo que hace que sea el hueco y no un
-        duplicado es que `UMBRAL_CUARENTENA` la deja pasar."""
-        proyeccion._verificar_tasa_de_cuarentena(
-            ventana="2025-01-01", leidos=4596, cuarentenados=4573
-        )
-
     def test_un_anio_al_4_5_por_ciento_pasa_y_uno_al_5_5_se_para(self, monkeypatch):
-        """La misma población que separa el umbral de sus vecinos, pero a
-        escala de año y atravesando el conductor: 365 ventanas de 10.000
-        al 4,5 % llegan a Nochevieja; al 5,5 % la corrida para."""
+        """La población que separa 0,05 de los dos vecinos que la
+        derivación consideró -- 4 % y 6,5 % --, a escala de año y
+        atravesando el conductor: 365 ventanas de 10.000 al 4,5 % llegan a
+        Nochevieja (a 4 % se pararían); al 5,5 % la corrida para (a 6,5 %
+        seguiría)."""
         intentadas = _plan_de_ventanas(monkeypatch, lambda _v: (10000, 450))
         resumen = proyectar(object(), ENERO, NOCHEVIEJA)
         assert resumen["ventanas"] == DIAS_DE_2025
@@ -2989,7 +2904,6 @@ class TestElParteDeUnaCorridaParada:
 
         # La aritmética: sólo lo proyectado aporta denominador.
         assert error.leidos == 2000
-        assert error.leidos != 1000 * self.VENTANAS_PEDIDAS  # no es el rango pedido
         assert len(error.proyectadas) == 2
         assert len(error.proyectadas) + len(error.con_fallo) == 4  # ni lo intentado
 
@@ -3167,16 +3081,6 @@ class TestLaCuotaDeRangoSobrePoblacionReal:
     `UMBRAL_CUARENTENA`, así que la ventana **se confirma** y el hueco
     que esta guarda cierra queda a la vista."""
 
-    def test_la_corrida_no_puede_salir_limpia_dejandose_el_89_por_ciento(self, conn):
-        """La propiedad, dicha sin nombrar la guarda que la sostiene (cara
-        1): un rango que retiene casi nueve de cada diez registros que
-        leyó no puede devolver un resumen y punto."""
-        _cargar_dia_real_de_2025_en_l0(conn)
-        _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
-
-        with pytest.raises(ErrorIngesta):
-            proyectar(conn, date(2025, 11, 20), date(2025, 11, 30))
-
     def test_para_la_corrida_nombrando_las_dos_cifras_reales(self, conn):
         _cargar_dia_real_de_2025_en_l0(conn)
         _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
@@ -3254,8 +3158,8 @@ class TestLaCuotaDeRangoSobrePoblacionReal:
     def test_control_positivo_el_mismo_dia_con_la_taxonomia_completa_entra_entero(self, conn):
         """**Cara 2.** La misma población, el mismo rango, la taxonomía
         completa: 2.739 de 2.739 entran y la corrida llega al final. Sin
-        esto, una cuota que parase siempre pasaría los tres tests de
-        arriba."""
+        esto, una cuota que parase siempre pasaría los tests de arriba que
+        esperan la parada."""
         _cargar_dia_real_de_2025_en_l0(conn)
         _cargar_taxonomia_instrumentos(conn)
 

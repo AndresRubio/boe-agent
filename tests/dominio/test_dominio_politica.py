@@ -18,6 +18,9 @@ from boe_agent.dominio.dominio_politica import (
 )
 
 #: El CSV entero, fila a fila: cambiar una es cambiar este test, a propósito.
+#: Hacienda (5140) no tiene fila a propósito: apareció en el BOE del
+#: 2025-01-15, pero ninguna `finalidad` es "administración general", y forzar
+#: 18 (otras actuaciones de carácter económico) atribuiría dinero sobre un cajón.
 MAPA_PUBLICADO = {
     "4335": 9,   # Sanidad -> SANIDAD
     "4110": 11,  # Cultura -> CULTURA
@@ -40,13 +43,6 @@ class TestElMapaEsUnDato:
     def test_se_carga_del_csv_empaquetado(self):
         mapa = cargar_dominios()
         assert mapa == MAPA_PUBLICADO
-
-    def test_hacienda_no_tiene_fila_a_proposito(self):
-        # 5140 apareció en el BOE del 2025-01-15 y no está en el CSV: ninguna
-        # `finalidad` es "administración general", y forzar 18 (otras
-        # actuaciones de carácter económico) atribuiría dinero sobre un cajón.
-        assert "5140" not in MAPA_PUBLICADO
-        assert dominio_de("5140") == DOMINIO_SIN_MAPEAR
 
     def test_la_clave_es_el_codigo_y_no_el_nombre(self):
         # Decisión 2 prohíbe emparejar por nombre. El nombre es documentación.

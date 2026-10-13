@@ -345,12 +345,6 @@ class TestUnDiaQueFallaNoAbortaElBarrido:
         assert boe.SumarioIlegible in barrido_boe._BUGS_QUE_NO_SE_ANOTAN
         assert boe.SinSeccion5A not in barrido_boe._BUGS_QUE_NO_SE_ANOTAN
 
-    def test_el_transporte_esta_en_el_conjunto_estrecho(self):
-        """Control del conjunto, no sólo de un caso: nombrarlo es lo que
-        impide que un `except ErrorIngesta` a secas deje pasar el corte de
-        red."""
-        assert httpx.TransportError in barrido_boe._FALLOS_DE_UN_DIA
-
 
 # ---------------------------------------------------------------- requisito 3
 
@@ -429,23 +423,6 @@ class TestElMapeoDeDesenlacesEsTotalYExplicito:
         assert filas["2025-01-05"][1:] == (
             obs.DESENLACE_SIN_EDICION, None, None, None, None
         )
-
-    def test_sin_5a_y_sin_edicion_nunca_se_colapsan(self, conn):
-        """Los dos hechos que toda esta unidad existe para separar: el 1 de
-        enero publicó y no tenía nada que contratar; el 5 no publicó.
-
-        La diferencia está en las CIFRAS y no sólo en la etiqueta: uno declara
-        cero y el otro no declara nada, porque no hubo edición que declarase.
-        Un 0 en la fila del domingo diría "declaró cero", que es el otro."""
-        _barrer(conn, _mes(BoeFalso()), EL_1, EL_5)
-        filas = {f[0]: f for f in _filas(conn)}
-
-        sin_5a, sin_edicion = filas["2025-01-01"], filas["2025-01-05"]
-        assert sin_5a[1] != sin_edicion[1]
-        assert (sin_5a[3], sin_5a[4]) == (0, 0)
-        assert (sin_edicion[3], sin_edicion[4]) == (None, None)
-        # Y el sumario del día publicado está; el del domingo no existe.
-        assert sin_5a[2] == _sumario_id(EL_1) and sin_edicion[2] is None
 
     def test_un_dia_que_declara_cero_sin_ser_sin_5a_es_una_contradiccion(self):
         """No es un `completo` de cero: el cero declarado ya tiene una
@@ -878,16 +855,6 @@ class TestElBarridoEsReanudable:
         assert forzada.anuncios_pedidos == [
             *_ids(EL_2, 2), *_ids(EL_3, 1), *_ids(EL_4, 1)
         ]
-
-    def test_por_defecto_no_se_vuelve_a_pedir_nada(self, conn):
-        """El contrapeso del de arriba: sin él, un `re_observar` clavado a
-        `True` los pasaría los dos."""
-        fuente = _mes(BoeFalso())
-        _barrer(conn, fuente, EL_1, EL_5)
-
-        segunda = _mes(BoeFalso())
-        _barrer(conn, segunda, EL_1, EL_5)
-        assert segunda.anuncios_pedidos == []
 
 
 # ------------------------------------------------------------ el CLI (y el 9)

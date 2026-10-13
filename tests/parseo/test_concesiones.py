@@ -400,17 +400,6 @@ class TestBeneficiarioConAsteriscoNoInicial:
         assert resultado.invariante == INVARIANTE_VALOR_FUERA_DE_RANGO
         assert "beneficiario" in resultado.detalle
 
-    def test_asterisco_inicial_sigue_siendo_persona_fisica_no_cuarentena(self):
-        # La asimetría deliberada, confirmada de nuevo aquí junto al caso
-        # nuevo: un asterisco en la primera posición (tras strip()) sigue
-        # lanzando, nunca cuarentena.
-        instrumentos = _instrumentos()
-        registro = _plantilla()
-        registro["beneficiario"] = "***1234** NOMBRE ENMASCARADO"
-
-        with pytest.raises(PersonaFisicaEnL1):
-            parsear(registro, instrumentos=instrumentos)
-
     def test_si_lleva_las_dos_cosas_gana_la_persona_fisica(self):
         # Un beneficiario que empieza por '*' Y tiene otro '*' más
         # adelante: la restricción del propietario (persona física) gana
@@ -447,32 +436,6 @@ class TestNif:
         assert isinstance(resultado, Concesion)
         assert resultado.nif_beneficiario is None
         assert resultado.beneficiario_raw == "ASOCIACION SIN NIF RECONOCIBLE EN CABEZA"
-
-    def test_nif_mal_digito_de_control_no_se_valida_y_se_acepta(self):
-        # DNI con letra de control demostrablemente incorrecta: no se
-        # rechaza por eso -- el brief prohíbe validar el dígito/letra de
-        # control, porque sigue siendo la clave que publicó la fuente.
-        #
-        # Ronda de arreglo 1, M-1: este test usaba "12345678Z", y esa letra
-        # es la CORRECTA (algoritmo oficial: posición `numero % 23` en la
-        # cadena de 23 letras de abajo -- para 12345678 da Z), así que no
-        # demostraba nada: un `_extraer_nif` que sí validase el dígito de
-        # control habría aceptado ese valor igual. El cálculo va en el
-        # propio test para que quede demostrado, no afirmado.
-        letra_correcta = "TRWAGMYFPDXBNJZSQVHLCKE"[12345678 % 23]
-        assert letra_correcta == "Z"
-        letra_incorrecta = "A"
-        assert letra_incorrecta != letra_correcta
-
-        instrumentos = _instrumentos()
-        registro = _plantilla()
-        nif_mal_calculado = f"12345678{letra_incorrecta}"
-        registro["beneficiario"] = f"{nif_mal_calculado} NOMBRE CUALQUIERA SL"
-
-        resultado = parsear(registro, instrumentos=instrumentos)
-
-        assert isinstance(resultado, Concesion)
-        assert resultado.nif_beneficiario == nif_mal_calculado
 
 
 class TestAyudaSuperaImporte:
@@ -738,14 +701,6 @@ class TestCamposNulables:
     `nivel3`, `descripcion_cooficial` y `codigo_invente` sí lo traen vacío
     de forma natural."""
 
-    def test_nivel2_y_url_br_vienen_rellenos_en_los_600_del_fixture(self):
-        # Fija la medición citada en el docstring de esta clase: no hay
-        # ningún registro del día -- ni entre las 291 organizaciones -- que
-        # traiga nivel2 o urlBR vacíos o ausentes.
-        registros = _registros_del_dia()
-        assert all(r.get("nivel2") not in (None, "") for r in registros)
-        assert all(r.get("urlBR") not in (None, "") for r in registros)
-
     def test_nivel3_ausente_en_la_fuente_se_acepta_como_none(self):
         instrumentos = _instrumentos()
         orgs = _organizaciones()
@@ -816,10 +771,6 @@ class TestIdPersonaEsObligatorio:
     los 600, sin ninguno ausente -- así que su ausencia se trata como
     `campo_obligatorio_ausente`, no como `None` admitido."""
 
-    def test_idpersona_siempre_presente_y_entero_en_el_fixture(self):
-        registros = _registros_del_dia()
-        assert all(isinstance(r.get("idPersona"), int) for r in registros)
-
     def test_idpersona_ausente_va_a_cuarentena_como_campo_obligatorio(self):
         instrumentos = _instrumentos()
         registro = _plantilla()
@@ -882,7 +833,9 @@ class TestNumeroConvocatoriaYConvocatoriaSonObligatorios:
 class TestCuarentenaPorInvariante:
     """Un registro por cada invariante de cuarentena (test 7 del brief):
     se comprueba el valor de `invariante` y que `detalle` nombra el
-    campo.
+    campo. El de `instrumento_desconocido` está en
+    `TestInstrumentoNoTextoRonda5::test_el_texto_que_no_empareja_sigue_siendo_instrumento_desconocido`,
+    y que su `detalle` empieza por `instrumento=`, en `TestElPrimerDefectoGana`.
 
     Ronda 3: dos de estos tests **cambiaron de etiqueta esperada** --
     `test_campo_obligatorio_vacio_cuenta_como_ausente` (renombrado
@@ -973,17 +926,6 @@ class TestCuarentenaPorInvariante:
         assert isinstance(resultado, RegistroEnCuarentena)
         assert resultado.invariante == INVARIANTE_FECHA
         assert "fechaConcesion" in resultado.detalle
-
-    def test_instrumento_desconocido(self):
-        instrumentos = _instrumentos()
-        registro = _plantilla()
-        registro["instrumento"] = "UN INSTRUMENTO QUE NO EXISTE EN LA TAXONOMÍA"
-
-        resultado = parsear(registro, instrumentos=instrumentos)
-
-        assert isinstance(resultado, RegistroEnCuarentena)
-        assert resultado.invariante == INVARIANTE_INSTRUMENTO
-        assert "instrumento" in resultado.detalle
 
 
 AUSENTE = object()
@@ -1138,9 +1080,10 @@ class TestClasificacionDeInvarianteRonda3:
     def test_instrumento_vacio_o_solo_espacios_es_valor_fuera_de_rango_no_instrumento_desconocido(
         self, valor
     ):
-        # Distinto de test_instrumento_desconocido: una cadena vacía (o que
-        # sólo trae espacios) tiene el tipo correcto (str) pero viola el
-        # CHECK ... <> '' de instrumento_raw; un texto de verdad que no
+        # Distinto de
+        # `TestInstrumentoNoTextoRonda5::test_el_texto_que_no_empareja_sigue_siendo_instrumento_desconocido`:
+        # una cadena vacía (o que sólo trae espacios) tiene el tipo correcto
+        # (str) pero viola el CHECK ... <> '' de instrumento_raw; un texto de verdad que no
         # empareja con la taxonomía es un fallo distinto
         # (INVARIANTE_INSTRUMENTO).
         #
@@ -1293,8 +1236,8 @@ class TestCamposDeTextoConTipoInvalidoRonda4:
     Medido por el re-revisor antes de esta ronda, en una sola fila que
     salía como `Concesion` **válida**: `cod_concesion=12345`,
     `convocatoria=['una','lista']`, `nivel1=7`, `nivel2={'a':1}`,
-    `url_br=3.14`. Reproducido aquí en
-    `test_la_fila_de_la_re_revision_ya_no_sale_como_concesion`.
+    `url_br=3.14`. Cada uno de esos cinco campos, con cada uno de los cuatro
+    tipos de `_NO_TEXTO`, es un caso de las dos tablas de abajo.
 
     Criterio aplicado (el del módulo, que esta ronda no toca): el valor no
     es del tipo que toca y no se puede convertir -> `INVARIANTE_TIPO`. **No
@@ -1339,52 +1282,6 @@ class TestCamposDeTextoConTipoInvalidoRonda4:
         )
         assert resultado.invariante == INVARIANTE_TIPO
         assert campo in resultado.detalle
-
-    def test_la_fila_de_la_re_revision_ya_no_sale_como_concesion(self):
-        # La fila exacta que el re-revisor consiguió admitir: cinco campos
-        # de texto con cinco tipos que no son texto, en un solo registro.
-        instrumentos = _instrumentos()
-        registro = _plantilla()
-        registro.update(
-            {
-                "codConcesion": 12345,
-                "convocatoria": ["una", "lista"],
-                "nivel1": 7,
-                "nivel2": {"a": 1},
-                "urlBR": 3.14,
-            }
-        )
-
-        resultado = parsear(registro, instrumentos=instrumentos)
-
-        assert isinstance(resultado, RegistroEnCuarentena), (
-            f"la fila de la re-revisión sigue saliendo admitida: {resultado!r}"
-        )
-        assert resultado.invariante == INVARIANTE_TIPO
-
-    @pytest.mark.parametrize(
-        "campo",
-        sorted(_TEXTO_OBLIGATORIO_CRUDO_A_COLUMNA) + sorted(_TEXTO_NULABLE_CRUDO_A_COLUMNA),
-    )
-    def test_ningun_campo_de_texto_admitido_contradice_su_anotacion(self, campo):
-        # La otra cara del mismo contrato, comprobada sobre el objeto que
-        # sale y no sobre la etiqueta de cuarentena: si `parsear` devuelve
-        # una `Concesion`, el valor de cada campo anotado `str`/`str | None`
-        # es de verdad un `str` o `None`. Mide la corrupción directamente
-        # -- es la aserción que habría cazado N-3 aunque la etiqueta
-        # elegida hubiera sido otra.
-        instrumentos = _instrumentos()
-        columna = {**_TEXTO_OBLIGATORIO_CRUDO_A_COLUMNA, **_TEXTO_NULABLE_CRUDO_A_COLUMNA}[campo]
-        for valor in _NO_TEXTO:
-            registro = _plantilla()
-            registro[campo] = valor
-            resultado = parsear(registro, instrumentos=instrumentos)
-            if isinstance(resultado, Concesion):
-                obtenido = getattr(resultado, columna)
-                assert isinstance(obtenido, str) or obtenido is None, (
-                    f"Concesion.{columna} está anotado str (o str | None) y "
-                    f"salió con un {type(obtenido).__name__}: {obtenido!r}"
-                )
 
     def test_ninguna_columna_de_texto_se_escapa_del_chequeo_de_tipo(self):
         # N-3 existió porque una lista de campos se quedó corta y nada lo

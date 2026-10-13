@@ -282,9 +282,6 @@ class TestCuotaSinNumerador:
     y denominador no vacío lanzaba `TypeError`, no "sin denominador". No
     toca la base: `_cuota` y `_fila` son funciones puras, sin fixture `conn`."""
 
-    def test_cuota_con_numerador_none_no_lanza(self):
-        assert metricas._cuota(None, Decimal("76047.78")) == "-/76047.78 = sin clave"
-
     def test_la_fila_del_organo_enmascarado_no_lanza(self):
         fila = (
             "contratos", "S2830149G", 1, 0, Decimal("76047.78"),

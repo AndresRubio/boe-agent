@@ -11,9 +11,9 @@ because their subject is not a module:
 
 | | |
 |---|---|
-| `tests/apoyo/` | what several test files share and must not be duplicated: `escaner_red`, `migracion_texto`, `servidor_concesiones` |
+| `tests/apoyo/` | what several test files share and must not be duplicated: `escaner_red`, `importaciones`, `migracion_texto`, `servidor_concesiones`, `base_demo` |
 | `tests/bdd/` | the Gherkin acceptance gates, with `features/` beside them |
-| `tests/guardas/` | checks over the whole tree rather than over a module |
+| `tests/guardas/` | checks over the whole tree rather than over a module: `importe` is never aggregated, and the package import rules of `AGENTS.md` (`test_capas.py`) |
 | `tests/fixtures/` | data captured from the real API, and the scripts that capture it |
 
 Two consequences worth knowing before adding a file:
@@ -45,6 +45,13 @@ runner working as designed. The map, once:
 | `tests/test_nif.py`, `tests/test_mascara.py` | `tests/dominio/` |
 | `tests/test_proyeccion.py` | `tests/comandos/test_proyeccion.py` |
 | `tests/test_bdd_unidad_4.py` | `tests/bdd/test_proyeccion.py` |
+
+One more pointer `0008` cannot correct: its header says
+`TestLasCifrasDelFixtureQueEsteFicheroCongela` pins the fixture's 291 organisations and
+309 masked beneficiaries. Since 2026-10-13 that class (now in
+`tests/db/test_entidades_esquema.py`) keeps only the `idPersona` range; the two counts are
+pinned by `tests/parseo/test_concesiones.py` (`test_las_291_…` and `test_las_309_…`),
+against the real predicate.
 
 ## Environment
 

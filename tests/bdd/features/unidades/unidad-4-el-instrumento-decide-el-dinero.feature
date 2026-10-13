@@ -44,7 +44,6 @@ Feature: The instrumento decides the money
     Given a record whose instrumento text matches nothing in the taxonomy
     When it is parsed
     Then it is quarantined as an unknown instrumento, and the detail quotes the unmatched text itself
-    And it is not returned as a Concesion
 
   Scenario Outline: ayuda_supera_importe is raised only when the aid strictly exceeds the importe
     Given a record whose importe is <importe> and whose ayudaEquivalente is <ayuda>

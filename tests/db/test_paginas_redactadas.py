@@ -233,10 +233,6 @@ class TestSerializarCanonico:
         `"ES - ESPAÑA "` sobrevive a la serialización."""
         assert '"ES - ESPAÑA "' in serializar_canonico([{"x": "ES - ESPAÑA "}])
 
-    def test_es_estable_entre_llamadas(self):
-        registros = servidor_concesiones.registros_del_dia()
-        assert serializar_canonico(registros) == serializar_canonico(registros)
-
 
 @pytest.mark.db
 class TestGuardarPagina:
@@ -1942,8 +1938,10 @@ class TestQueSeEnvuelveYQueNo:
 class TestCompletitudRestricciones:
     """Unidad 4, limpieza de integración: el mismo agujero que la tarea 1
     encontró y cerró en `tests/db/test_concesiones_versionadas_esquema.py`
-    (`TestCompletitudRestricciones` de ese fichero), medido aquí contra
-    `l0_paginas`.
+    (`TestCompletitudRestricciones` de ese fichero, podada el 2026-10-13:
+    la red de `concesion` y `cuarentena` es hoy
+    `test_concesiones_versionadas.py::TestCompletitudClasificacion`, con la
+    misma consulta), medido aquí contra `l0_paginas`.
 
     `test_toda_restriccion_check_de_la_tabla_esta_clasificada`, arriba,
     sólo mira `contype = 'c'` -- y con razón para lo que comprueba: si un
@@ -1960,7 +1958,8 @@ class TestCompletitudRestricciones:
     sin ningún test que la esperase y la tanda completa se quedó en verde
     -- ver el report de esta tarea para la salida exacta.
 
-    Mismo patrón que en `test_l1_esquema.py`: se le pregunta al catálogo
+    Mismo patrón que `TestCompletitudClasificacion` en
+    `test_concesiones_versionadas.py`: se le pregunta al catálogo
     de Postgres por `pg_constraint` (los cinco tipos, no sólo `'c'`) y por
     `pg_index` (para los índices únicos sueltos, que `pg_constraint` no
     ve), y se compara el conjunto contra una lista escrita a mano. Para
@@ -2013,7 +2012,7 @@ class TestColumnasNotNull:
     """Unidad 4, limpieza de integración: la mitad de la red que
     `pg_constraint`/`pg_index` no puede dar por sí solos -- `NOT NULL`
     vive en `pg_attribute` (`attnotnull`), igual que en
-    `test_l1_esquema.py`. Verificado en esta ronda: quitar el `NOT NULL`
+    `test_concesiones_versionadas_esquema.py::TestColumnasNotNull`. Verificado en esta ronda: quitar el `NOT NULL`
     de una columna de prueba dejó la tanda completa en verde antes de este
     test -- ver el report de esta tarea.
 

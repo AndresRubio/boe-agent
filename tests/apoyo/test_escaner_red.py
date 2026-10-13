@@ -1,9 +1,6 @@
 """Tests de `tests.apoyo.escaner_red`: la única definición de "qué nombre
 importado cuenta como red" del proyecto.
 
-Mismo modelo que `tests/dominio/test_mascara.py`, y las mismas tres tandas, ninguna
-de ellas de sobra:
-
 - `TestFormasDetectadas`/`TestFormasPermitidas`: tabla de verdad sobre
   fragmentos de código sueltos -- offline, sin fixture ni base de datos.
   La primera cubre las nueve formas prohibidas de las que da cuenta la
@@ -12,31 +9,21 @@ de ellas de sobra:
   es el control positivo -- formas que se parecen y no lo son -- sin el
   cual "primer o último segmento" podría degradar en silencio a una
   comprobación por subcadena.
-- `TestNingunaOtraDefinicionSobreviveEnElArbol`: la pieza que
-  `TestElPatronDeLaMigracionNoSeMueveSinElCodigo` es en `test_mascara.py`
-  para la máscara, adaptada -- aquí no hay ninguna migración SQL con la
-  que contrastar la constante, así que el "texto contra el que se
-  contrasta" es el árbol de test entero: un barrido por `def
-  nombres_de_red_importados` y por `SEGMENTOS_DE_RED = frozenset` fuera de
-  `tests/apoyo/escaner_red.py` tiene que salir vacío. Es la red que hace
-  imposible que este trabajo de consolidación se deshaga solo: antes de
-  esta tarea esa misma búsqueda encontraba **cuatro** definiciones, no
-  una, y ninguna prueba de comportamiento lo habría visto -- las cuatro
-  calculaban lo mismo salvo por el defecto de la más vieja.
-- `TestLosImportadoresComparten`: los cuatro ficheros que necesitan la
-  regla -- `tests/comandos/test_proyeccion.py`, `tests/bdd/test_proyeccion.py`,
-  `tests/db/test_entidades.py`, `tests/bdd/test_entidades.py` -- tienen que
-  importar, literalmente, la misma función y la misma constante. Se
-  compara identidad de objeto (`is`), no comportamiento: dos funciones
-  que hoy calculan lo mismo pueden divergir mañana sin que ningún test de
-  comportamiento lo vea venir hasta que alguien construya el valor exacto
-  donde difieren -- que es exactamente cómo la regla débil de
-  `tests/comandos/test_proyeccion.py` y la fuerte de los otros tres convivieron sin
-  que la suite lo notara durante dos unidades.
+- `TestDominioSoloImportaEstandar`: `dominio/` sólo importa la estándar, y
+  de la estándar nada de red.
+
+Que nadie más defina la regla, y que cada importador tenga el mismo objeto,
+**no lo comprueba ningún test**, a propósito: las dos clases que lo hacían
+(`TestNingunaOtraDefinicionSobreviveEnElArbol`, `TestLosImportadoresComparten`)
+las quitó `9bd0e4f` (2026-09-22) entre "los que rastreaban el árbol de tests
+buscando copias del escáner de red", por mirar el texto del fuente y no un
+comportamiento; este docstring se quedó describiéndolas hasta la revisión de
+tests del 2026-10-13, que lo corrige sin devolverlas.
 """
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -46,6 +33,9 @@ from tests.apoyo.escaner_red import (
     SEGMENTOS_DE_RED,
     nombres_de_red_importados,
 )
+from tests.apoyo.importaciones import importaciones
+
+RAIZ = Path(__file__).resolve().parents[2]
 
 #: Las diez formas que tienen que detectarse -- las cinco de la primera
 #: versión de la regla (unidad 4, revisión C-2), las tres de la instancia
@@ -133,40 +123,34 @@ class TestFormasPermitidas:
         assert nombres_de_red_importados(fragmento) == []
 
     def test_los_modulos_de_produccion_que_no_deben_hablar_con_la_red_pasan_limpios(self):
-        """El control positivo real: `comandos.proyeccion` y **todo** `db/`
-        pasan limpios. Un almacén no sale a la red -- los bucles de
-        descarga viven en `comandos/` -- así que un import de red bajo
-        `db/` es una regresión de capa, no una excepción."""
+        """El control positivo real: `comandos.proyeccion`,
+        `comandos.proyeccion_boe` y **todo** `db/` pasan limpios. Un almacén
+        no sale a la red -- los bucles de descarga viven en `comandos/` --
+        así que un import de red bajo `db/` es una regresión de capa, no una
+        excepción. Las dos proyecciones leen L0 y escriben L1 sin pedir nada
+        a nadie."""
         import pkgutil
 
         from boe_agent import db
-        from boe_agent.comandos import proyeccion
+        from boe_agent.comandos import proyeccion, proyeccion_boe
 
-        rutas = [Path(proyeccion.__file__)]
+        rutas = [Path(proyeccion.__file__), Path(proyeccion_boe.__file__)]
         rutas += [Path(db.__path__[0]) / f"{m.name}.py" for m in pkgutil.iter_modules(db.__path__)]
         assert len(rutas) > 5
         for ruta in rutas:
             codigo = ruta.read_text(encoding="utf-8")
             assert nombres_de_red_importados(codigo) == [], (
-                f"{ruta.name} importa un nombre de red: `db/` no habla con la red"
+                f"{ruta.name} importa un nombre de red: ni `db/` ni una "
+                f"proyección hablan con la red"
             )
 
 
 class TestConstanteCompartida:
-    """Ninguno de los cuatro importadores necesita `SEGMENTOS_DE_RED` por
-    su cuenta -- todos llaman a `nombres_de_red_importados`, que ya la usa
-    por dentro --, así que no hay una identidad de la constante que
-    comprobar en ellos. Lo que se afirma aquí es sólo la forma de la
-    constante en su único sitio."""
+    """La forma de la constante en su único sitio. Los importadores llaman a
+    `nombres_de_red_importados`, que ya la usa por dentro."""
 
     def test_la_constante_es_el_conjunto_esperado(self):
         assert SEGMENTOS_DE_RED == {"http", "httpx", "socket"}
-
-    def test_la_constante_ya_no_nombra_al_cliente_del_proyecto(self):
-        """`"http"` está ahí por `http.client` de la estándar, no por
-        nosotros. Hasta 2026-09-16 valía para las dos cosas porque el
-        módulo se llamaba `boe_agent.red.http`; era gratis y era frágil."""
-        assert "cliente" not in SEGMENTOS_DE_RED
 
 
 class TestLaGuardaNoDependeDeComoSeLlameElModulo:
@@ -224,42 +208,80 @@ class TestLaGuardaNoDependeDeComoSeLlameElModulo:
         assert nombres_de_red_importados("from foo import red") != []
 
 
-class TestDominioSoloImportaEstandar:
-    """`dominio/` es la hoja del grafo de imports (`arquitectura.md`): nada
-    ahí puede adquirir una dependencia. Se comprueba con `ast`, módulo a
-    módulo, contra `sys.stdlib_module_names`."""
+#: `dominio/`, y el paquete contra el que se resuelven sus relativos.
+RAIZ_DOMINIO = RAIZ / "src" / "boe_agent" / "dominio"
+PAQUETE_DOMINIO = "boe_agent.dominio"
 
-    def test_cada_modulo_de_dominio_importa_solo_la_estandar(self):
-        import ast
-        import sys
 
-        raiz_dominio = (
-            Path(__file__).resolve().parents[2] / "src" / "boe_agent" / "dominio"
+def _lo_que_sobra_en_dominio(codigo: str, paquete: str = PAQUETE_DOMINIO) -> list[str]:
+    """Lo que un módulo de `dominio/` no puede importar: nada fuera de la
+    estándar y de `boe_agent.dominio`, y de la estándar nada de red."""
+    fuera = [
+        f"{i.linea}: {i.nombre}"
+        for i in importaciones(codigo, paquete)
+        if not (
+            i.nombre == "boe_agent.dominio"
+            or i.nombre.startswith("boe_agent.dominio.")
+            or i.nombre.split(".")[0] in sys.stdlib_module_names
         )
+    ]
+    return fuera + [f"red: {n}" for n in nombres_de_red_importados(codigo)]
 
-        def _permitido(nombre: str) -> bool:
-            return (
-                nombre == "__future__"
-                or nombre == "boe_agent.dominio"
-                or nombre.startswith("boe_agent.dominio.")
-                or nombre.split(".")[0] in sys.stdlib_module_names
-            )
 
-        infractores = []
-        for ruta in sorted(raiz_dominio.glob("*.py")):
-            arbol = ast.parse(ruta.read_text(encoding="utf-8"))
-            for nodo in arbol.body:
-                if isinstance(nodo, ast.Import):
-                    nombres = [alias.name for alias in nodo.names]
-                elif isinstance(nodo, ast.ImportFrom):
-                    nombres = (
-                        ["boe_agent.dominio"]
-                        if nodo.level > 0
-                        else [nodo.module or ""]
-                    )
-                else:
-                    continue
-                for nombre in nombres:
-                    if not _permitido(nombre):
-                        infractores.append(f"{ruta.name}: {nombre}")
-        assert infractores == []
+class TestDominioSoloImportaEstandar:
+    """`dominio/` es la hoja del grafo de imports (`AGENTS.md`): nada ahí puede
+    adquirir una dependencia. Se comprueba con `ast`, módulo a módulo, contra
+    `sys.stdlib_module_names`.
+
+    *2026-10-13* (revisión de tests, §1.7): la primera versión miraba sólo el
+    `body` del módulo, así que un import dentro de una función pasaba, y daba
+    por `dominio` todo import relativo, así que `from ..red import cliente`
+    pasaba también. Ahora lee con `tests.apoyo.importaciones` (`ast.walk`, los
+    relativos resueltos contra el paquete). Y la estándar no basta: `socket` y
+    `http.client` son de la estándar, y `dominio/` no habla con la red --
+    `red/` es la única capa que la toca, y todas las demás importan
+    `dominio/` --, así que se le pasa además el escáner de este fichero."""
+
+    def test_cada_modulo_de_dominio_importa_solo_la_estandar_y_nada_de_red(self):
+        rutas = sorted(RAIZ_DOMINIO.rglob("*.py"))
+        assert len(rutas) > 5, rutas
+        infractores = {
+            str(ruta.relative_to(RAIZ)): sobra
+            for ruta in rutas
+            if (sobra := _lo_que_sobra_en_dominio(ruta.read_text(encoding="utf-8")))
+        }
+        assert infractores == {}
+
+    @pytest.mark.parametrize(
+        "codigo",
+        [
+            "import psycopg\n",
+            "def f():\n    import psycopg\n",
+            "class C:\n    from boe_agent.db import conexion\n",
+            "from ..red import cliente\n",
+            "def f():\n    from ..red import cliente\n",
+            "from .. import fuentes\n",
+            "import socket\n",
+            "def f():\n    import http.client\n",
+        ],
+        ids=[
+            "tercero", "tercero-en-funcion", "otra-capa-en-clase", "relativo-a-red",
+            "relativo-a-red-en-funcion", "relativo-al-paquete-padre", "socket",
+            "http-client-en-funcion",
+        ],
+    )
+    def test_la_guarda_ve_cada_forma(self, codigo):
+        assert _lo_que_sobra_en_dominio(codigo) != []
+
+    @pytest.mark.parametrize(
+        "codigo",
+        [
+            "from __future__ import annotations\n",
+            "import re\nfrom datetime import date\n",
+            "from . import nif\n",
+            "from .errores import ErrorIngesta\n",
+            "from boe_agent.dominio.mascara import MASCARA\n",
+        ],
+    )
+    def test_y_deja_pasar_lo_que_es_de_dominio_o_de_la_estandar(self, codigo):
+        assert _lo_que_sobra_en_dominio(codigo) == []

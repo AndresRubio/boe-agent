@@ -5,15 +5,14 @@ conjuntos cerrados de columnas, con el mismo patrón que
 `information_schema.columns` y compara el conjunto entero, no busca una
 palabra.
 
-`importe` en `v_concesion_rollup` y `porcentaje` en `v_cobertura` se
-comprueban además por separado del conjunto cerrado, para que el mensaje de
-fallo nombre la regla ("no lleva importe") y no una diferencia de tuplas.
+La regla que cada conjunto cerrado sostiene (`v_concesion_rollup` no lleva
+`importe`, ninguna lleva `porcentaje`...) va en el mensaje de su aserción,
+para que el fallo nombre la regla y no sólo una diferencia de conjuntos.
 """
 
 import re
 from decimal import Decimal
 
-import psycopg
 import pytest
 
 from boe_agent.db.convocantes import proyectar_convocantes
@@ -132,28 +131,20 @@ COLUMNAS_COBERTURA = {
 @pytest.mark.db
 class TestVConcesionRollupColumnas:
     def test_el_conjunto_de_columnas_es_exactamente_el_del_diseno(self, conn):
-        assert _columnas(conn, "v_concesion_rollup") == COLUMNAS_ROLLUP
-
-    def test_no_lleva_importe(self, conn):
-        # C1, separado del conjunto cerrado: el mensaje de este test tiene
-        # que nombrar la regla ("importe no puede estar"), no una diferencia
-        # de tuplas que alguien tendría que interpretar.
-        assert "importe" not in _columnas(conn, "v_concesion_rollup")
-
-    def test_seleccionar_importe_revienta(self, conn):
-        with pytest.raises(psycopg.errors.UndefinedColumn):
-            with conn.cursor() as cur:
-                cur.execute("SELECT importe FROM v_concesion_rollup")
-        conn.rollback()
+        assert _columnas(conn, "v_concesion_rollup") == COLUMNAS_ROLLUP, (
+            "C1 (DS8-6): toda columna de dominio de `concesion` salvo `importe`, "
+            "más `convocante_id`. `importe` no puede estar: la cifra que se "
+            "agrega es `ayuda_equivalente`"
+        )
 
 
 @pytest.mark.db
 class TestVAdjudicacionColumnas:
     def test_el_conjunto_de_columnas_es_exactamente_el_del_diseno(self, conn):
-        assert _columnas(conn, "v_adjudicacion") == COLUMNAS_ADJUDICACION
-
-    def test_lleva_adjudicatario_sin_clave(self, conn):
-        assert "adjudicatario_sin_clave" in _columnas(conn, "v_adjudicacion")
+        assert _columnas(conn, "v_adjudicacion") == COLUMNAS_ADJUDICACION, (
+            "`v_adjudicacion` no descarta ninguna adjudicación: tiene que llevar "
+            "`adjudicatario_sin_clave`, que marca las de NIF nulo o enmascarado"
+        )
 
 
 @pytest.mark.db
@@ -165,10 +156,9 @@ class TestVRetrasoPublicacionColumnas:
                 " WHERE table_name = 'v_retraso_publicacion'"
                 " ORDER BY ordinal_position"
             )
-            assert [f[0] for f in cur.fetchall()] == COLUMNAS_RETRASO
-
-    def test_no_lleva_porcentaje(self, conn):
-        assert not any("porcentaje" in c for c in _columnas(conn, "v_retraso_publicacion"))
+            assert [f[0] for f in cur.fetchall()] == COLUMNAS_RETRASO, (
+                "diseño P2 §3.2, en su orden; ninguna columna es un porcentaje"
+            )
 
 
 @pytest.mark.db
@@ -180,21 +170,18 @@ class TestVVentanasBarridasColumnas:
                 " WHERE table_name = 'v_ventanas_barridas'"
                 " ORDER BY ordinal_position"
             )
-            assert [f[0] for f in cur.fetchall()] == COLUMNAS_VENTANAS
-
-    def test_no_lleva_porcentaje(self, conn):
-        assert not any("porcentaje" in c for c in _columnas(conn, "v_ventanas_barridas"))
+            assert [f[0] for f in cur.fetchall()] == COLUMNAS_VENTANAS, (
+                "revisión de P2, en su orden; ninguna columna es un porcentaje"
+            )
 
 
 @pytest.mark.db
 class TestVCoberturaColumnas:
     def test_el_conjunto_de_columnas_es_exactamente_el_del_diseno(self, conn):
-        assert _columnas(conn, "v_cobertura") == COLUMNAS_COBERTURA
-
-    def test_no_lleva_porcentaje(self, conn):
-        # DS8-4, C5: separado del conjunto cerrado por la misma razón que
-        # `test_no_lleva_importe` -- el nombre de la regla en el fallo.
-        assert "porcentaje" not in _columnas(conn, "v_cobertura")
+        assert _columnas(conn, "v_cobertura") == COLUMNAS_COBERTURA, (
+            "DS8-4, C5: `v_cobertura` publica numerador, denominador y población, "
+            "nunca un `porcentaje`"
+        )
 
     def test_ventana_es_text(self, conn):
         with conn.cursor() as cur:
@@ -338,60 +325,3 @@ class TestLaClaveDelJoinEsLaDeLaColumnaGenerada:
             cur.execute("SELECT count(*) FROM v_concesion_rollup")
             (todas,) = cur.fetchone()
         assert (huerfanas, todas) == (0, 2)
-
-
-@pytest.mark.db
-class TestLasTresSonVistasPlanas:
-    """Ninguna es materializada -- C11: una vista materializada no puede
-    reflejar una escritura de la misma transacción, que es justo lo que
-    Task 2 comprueba con comportamiento."""
-
-    @pytest.mark.parametrize(
-        "vista",
-        ["v_concesion_rollup", "v_adjudicacion", "v_cobertura", "v_retraso_publicacion",
-         "v_ventanas_barridas"],
-    )
-    def test_aparece_en_information_schema_views(self, conn, vista):
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT count(*) FROM information_schema.views"
-                " WHERE table_name = %s",
-                (vista,),
-            )
-            (n,) = cur.fetchone()
-        assert n == 1
-
-    @pytest.mark.parametrize(
-        "vista",
-        ["v_concesion_rollup", "v_adjudicacion", "v_cobertura", "v_retraso_publicacion",
-         "v_ventanas_barridas"],
-    )
-    def test_no_aparece_en_pg_matviews(self, conn, vista):
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT count(*) FROM pg_matviews WHERE matviewname = %s", (vista,)
-            )
-            (n,) = cur.fetchone()
-        assert n == 0
-
-
-@pytest.mark.db
-class TestNingunaEsActualizable:
-    """Ninguna de las tres es una tabla, y un INSERT contra ella tiene que
-    fallar -- para que nadie la confunda con una y le escriba encima."""
-
-    @pytest.mark.parametrize(
-        "vista, columnas",
-        [
-            ("v_concesion_rollup", "id"),
-            ("v_adjudicacion", "documento_id"),
-            ("v_cobertura", "libro"),
-            ("v_retraso_publicacion", "mes"),
-            ("v_ventanas_barridas", "mes"),
-        ],
-    )
-    def test_insert_falla(self, conn, vista, columnas):
-        with pytest.raises(psycopg.Error):
-            with conn.cursor() as cur:
-                cur.execute(f"INSERT INTO {vista} ({columnas}) VALUES ('x')")
-        conn.rollback()

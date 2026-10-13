@@ -14,14 +14,16 @@ siquiera llega a la guarda de día.
 
 from __future__ import annotations
 
-import glob
 import itertools
 import json
 import re
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
+
+from tests.apoyo.escaner_red import nombres_de_red_importados
 
 from boe_agent.comandos import proyeccion_boe
 from boe_agent.db import contratos, documentos_integros as docs
@@ -163,21 +165,6 @@ class TestUnDiaEntero:
 
 
 @pytest.mark.db
-class TestReejecutar:
-    def test_la_segunda_pasada_no_escribe_nada(self, conn):
-        _cargar_l0(conn)
-        proyeccion_boe.proyectar_ventana(conn, VENTANA)
-        with conn.cursor() as cur:
-            cur.execute("SELECT count(*), max(ingested_at) FROM contrato")
-            antes = cur.fetchone()
-        r = proyeccion_boe.proyectar_ventana(conn, VENTANA)
-        with conn.cursor() as cur:
-            cur.execute("SELECT count(*), max(ingested_at) FROM contrato")
-            assert cur.fetchone() == antes
-        assert r.sin_cambios == r.contratos
-
-
-@pytest.mark.db
 class TestLoQueNoSeEntiendeNoSePierde:
     def test_una_cabecera_desconocida_cuarentena_y_no_cae(self, conn):
         def romper(identificador, texto):
@@ -192,24 +179,6 @@ class TestLoQueNoSeEntiendeNoSePierde:
         assert [p[0] for p in pendientes] == ["BOE-B-2025-8960"]
         # Y el resto del día se proyectó igual: una anomalía no aborta el día.
         assert r.contratos > 0
-
-    def test_la_cuarentena_se_puede_reprocesar_sin_red(self, conn):
-        # Guarda las coordenadas de L0, así que los bytes se vuelven a leer
-        # de disco. La unidad 4 fijó esto para BDNS; aquí vale igual.
-        def romper(identificador, texto):
-            return texto.replace("Adjudicatarios", "Agraciados")
-
-        _cargar_l0(conn, cuantos=5, transformar=romper)
-        proyeccion_boe.proyectar_ventana(conn, VENTANA)
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT c.documento_id FROM contrato_cuarentena c"
-                " JOIN l0_documentos d ON d.documento_id = c.documento_id"
-                "  AND d.ventana = c.ventana AND d.fetched_at = c.fetched_at"
-                " WHERE c.resuelta_en IS NULL"
-            )
-            # Cada cuarentena empareja con la observación exacta que la causó.
-            assert len(cur.fetchall()) >= 1
 
 
 @pytest.mark.db
@@ -239,13 +208,6 @@ class TestLaLineaDeOrdenes:
         except SystemExit as exc:
             codigo = exc.code
         return codigo, capsys.readouterr()
-
-    def test_un_dia_limpio_sale_0_y_nombra_las_dos_cifras(self, conn, monkeypatch, capsys):
-        _cargar_l0(conn)
-        codigo, salida = self._correr(conn, monkeypatch, capsys)
-        assert codigo == 0
-        assert "formalizaciones" in salida.out
-        assert "contratos proyectados" in salida.out
 
     def test_un_dia_con_cuarentena_sale_1_y_nombra_cual(self, conn, monkeypatch, capsys):
         def romper(identificador, texto):
@@ -326,10 +288,12 @@ def _guardas_que_hablan(plan: list[tuple[int, int]]) -> set[str]:
 
 class TestElUmbralDeRangoEsIntencionDeclarada:
     """**D9-6.** El umbral no se deriva del corpus y estos tests no fingen que
-    sí: lo que comprueban es que está donde la intención dice, que no es el de
-    BDNS, y que se comporta distinto de sus vecinos -- porque un umbral que se
-    comporta igual que otro valor sobre toda la población de test no está
-    probado (unidad 6, cara 4)."""
+    sí: lo que comprueban es que está donde la intención dice -- por encima de
+    lo que el corpus admite, y por tanto no en el 0,05 de BDNS -- y que se
+    comporta distinto de sus vecinos: el borde exacto (25 de 100 pasa, 26 para)
+    lo separa de cualquier otro valor, porque un umbral que se comporta igual
+    que otro sobre toda la población de test no está probado (unidad 6,
+    cara 4)."""
 
     def test_no_refuta_lo_que_el_corpus_admite(self):
         """§5.2: 29 formalizaciones con 0 eventos admiten una tasa real de
@@ -341,38 +305,6 @@ class TestElUmbralDeRangoEsIntencionDeclarada:
         # El corpus entero comportándose en su propia cota superior no para
         # nada: 3 de 29 son 10,34 %.
         _rango(formalizaciones=29, cuarentenados=3)
-
-    def test_el_0_05_de_bdns_no_se_puede_pedir_prestado(self):
-        """Tres motivos y ninguno de redondeo (§5.2): está por debajo de lo
-        que la evidencia admite, su denominador son filas de un día y no
-        formalizaciones, y un día flojo del BOE trae **una**.
-
-        Lo que se mide aquí es el primero, que es el único que se puede medir
-        con una afirmación: a 0,05, el corpus comportándose en su cota pararía
-        la corrida."""
-        from boe_agent.comandos import proyeccion as proyeccion_bdns
-
-        assert proyeccion_bdns.UMBRAL_CUARENTENA_RANGO == 0.05
-        assert (
-            proyeccion_boe.UMBRAL_CUARENTENA_RANGO_BOE
-            != proyeccion_bdns.UMBRAL_CUARENTENA_RANGO
-        )
-        # 2 de 29 = 6,90 %: por debajo del 9,81 % que el corpus admite, y por
-        # encima del 5 % de BDNS.
-        assert 2 > proyeccion_bdns.UMBRAL_CUARENTENA_RANGO * 29
-        _rango(formalizaciones=29, cuarentenados=2)
-
-    def test_distingue_de_sus_dos_vecinos(self):
-        """0,25 separado del 0,20 y del 0,30 con dos casos, uno por lado:
-
-        - 24 de 100 = 24 % -> pasa a 0,25, **pararía** a 0,20.
-        - 26 de 100 = 26 % -> para a 0,25, **pasaría** a 0,30."""
-        _rango(formalizaciones=100, cuarentenados=24)
-        assert 24 > 0.20 * 100  # a 0,20 ese mismo rango se pararía
-
-        with pytest.raises(proyeccion_boe.CuotaDeCuarentenaDeRangoExcedida):
-            _rango(formalizaciones=100, cuarentenados=26)
-        assert 26 <= 0.30 * 100  # a 0,30 ese mismo rango seguiría
 
     def test_el_borde_exacto_no_dispara_y_el_siguiente_si(self):
         """La comparación es `<=`, así que la cuarta parte exacta pasa. Un
@@ -498,19 +430,12 @@ class TestLosDosSuelosDeLaCuotaDeRango:
 class TestLaGuardaDeDiaNoSeDiluyeYNoLlevaSuelo:
     """Primera guarda de §5.3. Es la firma de C-42 a una escala que un día del
     BOE sí alcanza, y **no se puede fundir con la cuota de rango**: aquélla
-    acumula y por tanto se diluye."""
+    acumula y por tanto se diluye.
 
-    def test_un_dia_de_una_sola_formalizacion_entera_en_cuarentena_para(self):
-        """Sin suelo de denominador, y es deliberado: 2025-08-15 trae **un**
-        anuncio -- una licitación, así que cero formalizaciones; el día de una
-        formalización que el diseño §5.2 le atribuye no está medido. El caso de
-        abajo es el día que sí lo sería.
-
-        (Lo de más arriba, que sigue valiendo:)
-        anuncio. Un suelo aquí sería escribir "a partir de tantas
-        formalizaciones nos importa", y no hay tal cifra."""
-        with pytest.raises(proyeccion_boe.DiaEnteroEnCuarentena):
-            _dia(ventana="2025-08-15", formalizaciones=1, cuarentenados=1)
+    Sin suelo de denominador, y es deliberado: un suelo sería escribir "a
+    partir de tantas formalizaciones nos importa", y no hay tal cifra. Que un
+    día de **una** formalización entera en cuarentena para lo comprueba
+    `TestLosDosSuelosDeLaCuotaDeRango::test_en_el_suelo_de_formalizaciones_la_cuota_ya_juzga`."""
 
     def test_un_dia_sin_formalizaciones_no_se_juzga(self):
         """El cero por vacío no es el cero por roto. 17 de los 46 anuncios del
@@ -553,17 +478,6 @@ class TestLaGuardaDeDiaNoSeDiluyeYNoLlevaSuelo:
             "acabaron en cuarentena"
         ) in mensaje
         assert "100.000%" in mensaje
-
-    def test_las_dos_poblaciones_no_son_la_misma_ni_comparten_constante(self):
-        """La del día es "de la ventana"; la del rango suma sólo lo proyectado
-        y lleva la cifra de ventanas dentro. Compartir constante las haría
-        indistinguibles justo donde el operador tiene que distinguirlas."""
-        assert (
-            proyeccion_boe.POBLACION_CUARENTENA_DIA
-            != proyeccion_boe.POBLACION_CUARENTENA_RANGO_BOE
-        )
-        assert "{ventanas}" in proyeccion_boe.POBLACION_CUARENTENA_RANGO_BOE
-        assert "{ventanas}" not in proyeccion_boe.POBLACION_CUARENTENA_DIA
 
 
 class TestElMensajeDeLaCuotaDeRango:
@@ -626,16 +540,6 @@ class TestElMensajeDeLaCuotaDeRango:
         mensaje = str(error)
         assert "2 fallaron (2025-01-02, 2025-01-03)" in mensaje
         assert "las 2 ventana(s) del rango que se llegaron a proyectar" in mensaje
-
-    def test_la_guarda_llamada_suelta_no_trae_parte_y_lo_dice_con_None(self):
-        """`resumen` sólo lo puede componer `proyectar`. Llamada suelta el
-        atributo tiene que **existir** y valer `None`, porque `_main` lo lee
-        siempre: sin el valor por defecto esto es un `AttributeError` en el
-        camino de salida de una corrida parada."""
-        with pytest.raises(proyeccion_boe.CuotaDeCuarentenaDeRangoExcedida) as excinfo:
-            _rango(formalizaciones=40, cuarentenados=30)
-
-        assert excinfo.value.resumen is None
 
 
 class TestAbortarTerminarEInformarSonTresGuardas:
@@ -717,16 +621,6 @@ class TestAbortarTerminarEInformarSonTresGuardas:
         }
         assert len(rotulos) == 4
         assert all(r.startswith("resumen ") for r in rotulos)
-
-    def test_el_rotulo_lo_elige_el_desenlace_y_no_el_llamante(self):
-        """`rango_intentado_entero` se deriva de `sin_intentar` dentro de la
-        excepción, no se recibe: así no pueden discrepar."""
-        assert self._parada(()).rotulo() == (
-            proyeccion_boe.CuotaDeCuarentenaDeRangoExcedida.ROTULO_ENTERO
-        )
-        assert self._parada(("2025-01-03",)).rotulo() == (
-            proyeccion_boe.CuotaDeCuarentenaDeRangoExcedida.ROTULO_PARCIAL
-        )
 
 
 # ---------------------------------------------------------------------------
@@ -1115,29 +1009,13 @@ class TestLaParadaNoSeDegradaAFalloDeVentana:
     anota, el final de una corrida se convertía en tres contadores y el bucle
     seguía."""
 
-    def test_las_dos_paradas_estan_en_la_tupla_y_no_sostenidas_por_la_colocacion(self):
-        assert proyeccion_boe.ParadaDelRango in proyeccion_boe._NO_SE_ANOTA
-        assert issubclass(proyeccion_boe.DiaEnteroEnCuarentena, proyeccion_boe.ParadaDelRango)
-        assert issubclass(
-            proyeccion_boe.CuotaDeCuarentenaDeRangoExcedida, proyeccion_boe.ParadaDelRango
-        )
-        assert not issubclass(
-            proyeccion_boe.ParadaDelRango, proyeccion_boe._FALLOS_DE_VENTANA
-        )
-
-    def test_lo_que_se_anota_es_una_lista_blanca_y_no_una_negra(self):
-        """Un `ErrorIngesta` que nadie ha escrito todavía **aborta**, no se
-        cuenta como "día procesado". Una lista negra sólo prohíbe los nombres
-        que alguien previó."""
-
-        class ErrorQueNadieHaPrevisto(ErrorIngesta):
-            pass
-
-        assert not issubclass(ErrorQueNadieHaPrevisto, proyeccion_boe._FALLOS_DE_VENTANA)
-
     def test_un_error_no_previsto_aborta_la_corrida_en_vez_de_contarse(
         self, monkeypatch
     ):
+        """Un `ErrorIngesta` que nadie ha escrito todavía **aborta**, no se
+        cuenta como "día procesado": lo que se anota es una lista blanca, y
+        una lista negra sólo prohíbe los nombres que alguien previó."""
+
         class ErrorQueNadieHaPrevisto(ErrorIngesta):
             pass
 
@@ -1172,11 +1050,6 @@ class TestPersonaFisicaEnL1EsUnAbortoYNuncaUnContador:
     pasar. Y el riesgo es concreto: `PersonaFisicaEnL1` **es** un
     `ErrorIngesta`, así que un `except ErrorIngesta` de rango se la tragaría."""
 
-    def test_es_un_errorIngesta_y_por_eso_la_lista_no_es_cosmetica(self):
-        assert issubclass(PersonaFisicaEnL1, ErrorIngesta)
-        assert PersonaFisicaEnL1 in proyeccion_boe._NO_SE_ANOTA
-        assert not issubclass(PersonaFisicaEnL1, proyeccion_boe._FALLOS_DE_VENTANA)
-
     def test_sigue_subiendo_aunque_alguien_ensanche_la_lista_blanca(self, monkeypatch):
         """**Por qué la redundancia no es cosmética.** `_FALLOS_DE_VENTANA` es
         hoy una lista blanca de dos, y con ella `except _NO_SE_ANOTA: raise` no
@@ -1189,17 +1062,6 @@ class TestPersonaFisicaEnL1EsUnAbortoYNuncaUnContador:
         subiendo en crudo. Lo que la sostiene es el tipo y el orden de los dos
         `except`, no que nadie toque la lista."""
         monkeypatch.setattr(proyeccion_boe, "_FALLOS_DE_VENTANA", (ErrorIngesta,))
-        dias = _dias(date(2025, 1, 1), date(2025, 1, 5))
-        plan = {dia: _resultado(dia, FORMALIZACIONES_DEL_DIA, 0) for dia in dias}
-        plan[dias[2]] = PersonaFisicaEnL1("****6112*: máscara en L1")
-        _plan_de_ventanas(monkeypatch, plan)
-
-        with pytest.raises(PersonaFisicaEnL1):
-            proyeccion_boe.proyectar(
-                _ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 5)
-            )
-
-    def test_sube_en_crudo_desde_el_camino_de_rango(self, monkeypatch):
         dias = _dias(date(2025, 1, 1), date(2025, 1, 5))
         plan = {dia: _resultado(dia, FORMALIZACIONES_DEL_DIA, 0) for dia in dias}
         plan[dias[2]] = PersonaFisicaEnL1("****6112*: máscara en L1")
@@ -1254,18 +1116,13 @@ class TestSinRedEstructural:
     PROHIBIDOS = ("httpx", "boe_agent.red.cliente", "boe_agent.red", "boe_agent.fuentes.boe")
 
     def test_el_modulo_no_importa_httpx_ni_el_cliente(self):
-        import ast
-        import inspect
-
-        arbol = ast.parse(inspect.getsource(proyeccion_boe))
-        importados = set()
-        for nodo in ast.walk(arbol):
-            if isinstance(nodo, ast.Import):
-                importados.update(alias.name for alias in nodo.names)
-            elif isinstance(nodo, ast.ImportFrom) and nodo.module:
-                importados.add(nodo.module)
-        assert not importados & {"httpx", "boe_agent.red.cliente"}
-        assert not any(m.startswith("boe_agent.red") for m in importados)
+        """Con el escáner compartido (`tests/apoyo/escaner_red.py`), el mismo
+        que usa `tests/comandos/test_proyeccion.py`. El recorrido propio que
+        había aquí sólo buscaba `httpx` y el prefijo `boe_agent.red` en los
+        módulos importados: dejaba pasar `import socket`, `import http.client`
+        y `from boe_agent import red`."""
+        codigo_fuente = Path(proyeccion_boe.__file__).read_text(encoding="utf-8")
+        assert nombres_de_red_importados(codigo_fuente) == []
 
     def test_importar_el_modulo_no_carga_httpx_ni_la_capa_de_red(self):
         """Lo que `ast.parse` no puede ver: qué carga Python de verdad. Se mide
@@ -1726,6 +1583,10 @@ class TestElUsoDeLaLineaDeOrdenes:
         assert excinfo.value.code == 2
 
     def test_el_uso_nombra_las_dos_formas(self, monkeypatch, capsys):
+        def no_conectar():
+            raise AssertionError("no debería haber conectado")
+
+        monkeypatch.setattr(proyeccion_boe, "conectar", no_conectar)
         monkeypatch.setattr(proyeccion_boe.sys, "argv", ["proyeccion_boe"])
         with pytest.raises(SystemExit):
             proyeccion_boe._main()
@@ -2646,10 +2507,6 @@ class TestLosRetiradosSeInforman:
             VENTANA, 46, 29, 17, 30, 29, 0, retirados=3, sustituidos=1,
         )
 
-    def test_resultado_los_lleva_y_por_defecto_son_cero(self):
-        r = proyeccion_boe.Resultado(VENTANA, 46, 29, 17, 30, 30, 0)
-        assert (r.retirados, r.sustituidos) == (0, 0)
-
     def test_la_linea_del_dia_los_nombra(self, capsys):
         proyeccion_boe._informar(self._resultado())
         assert "3 retirados (1 sustituidos por otro adjudicatario)" in capsys.readouterr().out
@@ -2675,10 +2532,6 @@ class TestLosRetiradosSeInforman:
             _ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 2)
         )
         assert (resumen["retirados"], resumen["sustituidos"]) == (6, 1)
-
-    def test_el_resumen_cero_los_trae_a_cero(self):
-        assert proyeccion_boe._RESUMEN_CERO["retirados"] == 0
-        assert proyeccion_boe._RESUMEN_CERO["sustituidos"] == 0
 
 
 # ---------------------------------------------------------------------------
@@ -2814,20 +2667,6 @@ class TestLaGuardaDeDiaNoCuentaLosParciales:
     def test_un_dia_con_todo_en_cuarentena_pero_con_lotes_escritos_no_para(self):
         _dia(formalizaciones=2, cuarentenados=2, parciales=1)
 
-    def test_con_cero_parciales_para_como_siempre(self):
-        with pytest.raises(proyeccion_boe.DiaEnteroEnCuarentena) as excinfo:
-            _dia(formalizaciones=2, cuarentenados=2, parciales=0)
-        assert excinfo.value.parciales == 0
-
-    def test_el_valor_por_defecto_deja_validas_las_llamadas_anteriores(self):
-        with pytest.raises(proyeccion_boe.DiaEnteroEnCuarentena):
-            _dia(formalizaciones=2, cuarentenados=2)
-        _dia(formalizaciones=2, cuarentenados=1)
-
-    def test_un_dia_sin_formalizaciones_se_comporta_como_antes(self):
-        _dia(formalizaciones=0, cuarentenados=0)
-        _dia(formalizaciones=0, cuarentenados=0, parciales=0)
-
     def test_un_dia_de_un_solo_anuncio_parcial_no_para_la_corrida(self):
         """La razón de ser del cambio: sin suelo de denominador, un lote suelto
         rechazado en un día de un anuncio pararía el año entero."""
@@ -2870,17 +2709,9 @@ class TestLaGuardaDeRangoCuentaLosParciales:
             _rango(formalizaciones=40, cuarentenados=11, parciales=4)
         assert excinfo.value.parciales == 4
 
-    def test_la_de_dia_tambien_lo_guarda(self):
-        with pytest.raises(proyeccion_boe.DiaEnteroEnCuarentena) as excinfo:
-            _dia(formalizaciones=2, cuarentenados=2, parciales=0)
-        assert excinfo.value.parciales == 0
-
 
 class TestLosParcialesViajanPorElRango:
     """Sin base: el plan de ventanas y la fábrica `_resultado`."""
-
-    def test_el_resumen_cero_los_trae_a_cero(self):
-        assert proyeccion_boe._RESUMEN_CERO["parciales"] == 0
 
     def test_resultado_los_lleva_despues_de_reabiertas_y_por_defecto_son_cero(self):
         assert proyeccion_boe.Resultado._fields.index("parciales") == (

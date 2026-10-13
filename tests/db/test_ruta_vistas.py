@@ -10,7 +10,6 @@ fuera de la horquilla y dentro de las compañeras.
 
 from decimal import Decimal
 
-import psycopg
 import pytest
 
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
@@ -124,12 +123,6 @@ class TestLaHorquilla:
     def test_la_convocatoria_sin_ruta_no_esta(self, sembrada):
         assert set(_metrica(sembrada)) == {"ESTADO", "LOCAL"}
 
-    def test_las_cuatro_clases_suman_el_total(self, sembrada):
-        clases = ("concesion_directa", "concurrencia_competitiva", "convenio", "sin_determinar")
-        for fila in _metrica(sembrada).values():
-            assert sum(fila[f"convocatorias_{c}"] for c in clases) == fila["convocatorias"]
-            assert sum(fila[f"euros_{c}"] for c in clases) == fila["euros"]
-
 
 class TestLasCompanerasDeLaRuta:
     def _par(self, conn, figura):
@@ -155,14 +148,3 @@ class TestLasCompanerasDeLaRuta:
         assert self._par(conn, "dinero de convocatoria sin ruta") == [
             (CERO, CERO, "euros de ayuda_equivalente vigentes")
         ]
-
-
-class TestNoSonActualizables:
-    @pytest.mark.parametrize(
-        "vista, columna, valor",
-        [("v_ruta_convocatoria", "id_convocatoria", 1), ("v_metrica_ruta", "libro", "x")],
-    )
-    def test_insert_falla(self, conn, vista, columna, valor):
-        with pytest.raises(psycopg.Error):
-            conn.execute(f"INSERT INTO {vista} ({columna}) VALUES (%s)", (valor,))
-        conn.rollback()

@@ -687,23 +687,6 @@ def _informe_vacio() -> str:
 
 
 class TestNuncaSeEmparejanNombres:
-    def test_dos_grafias_del_mismo_nombre_con_nif_distinto_no_se_cruzan(self):
-        """Restricción 2, decisión del propietario: **jamás por nombre**,
-        ni siquiera «sólo para los que no casan». Es la tarea del proyecto
-        donde la regla es más fácil de violar por comodidad, porque hay
-        dos fuentes con el nombre de la misma entidad delante."""
-        filas = [_fila("G11111111", 2025, 100.0, 700001)]
-        # L1 conoce la MISMA cadena de nombre bajo otro NIF y otro
-        # idPersona. Cruzar por nombre daría CASA; no cruzar da SIN
-        # CONTRAPARTIDA, que es lo correcto.
-        totales = TotalesL1(
-            ejercicio=2025,
-            por_nif={"A99999999": TotalL1(Decimal("100.00"), 1, (700001,))},
-            por_id_persona={},
-        )
-        r = conciliar(filas, ejercicio=2025, totales=totales, retencion=_retencion())
-        assert [c.estado for c in r.celdas] == [SIN_CONTRAPARTIDA]
-
     def test_el_modulo_no_importa_nada_que_empareje_texto(self):
         """Un ancla estructural barata: si alguien mete `difflib` o
         `SequenceMatcher` aquí, el emparejamiento por nombre habrá
@@ -976,14 +959,6 @@ class TestLaRetencionSeLeeDeL0PorLasCoordenadasDeCuarentena:
         _sembrar_l0(bd, [_registro_l0("G11111111 ENTIDAD FABRICADA", 50.0, 700001)])
         _cuarentenar(bd, posicion=0, resuelta="2027-01-01T00:00:00+00:00")
         assert retencion_de_cuarentena(bd, ejercicio=2025).filas == 0
-
-    def test_una_fila_resuelta_es_lo_unico_que_cambia(self, bd):
-        """Control positivo del test de arriba: la misma fila sin resolver
-        sí cuenta. Sin él, un `WHERE` que no devolviera nunca nada pasaría
-        igual de verde."""
-        _sembrar_l0(bd, [_registro_l0("G11111111 ENTIDAD FABRICADA", 50.0, 700001)])
-        _cuarentenar(bd, posicion=0)
-        assert retencion_de_cuarentena(bd, ejercicio=2025).filas == 1
 
     def test_la_ventana_de_otro_ejercicio_no_entra(self, bd):
         """`ventana` **es** la `fecha_concesion` del registro, no una

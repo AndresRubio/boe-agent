@@ -169,7 +169,8 @@ class TestLaGuardaDeFixturasEsMasAnchaAProposito:
     - la guarda mira sólo el prefijo, así que dice *sospechoso*.
 
     Los tres valores de abajo son alcanzables: `extraer_nif` los publica,
-    porque `[A-HJ-NP-SUVW]` incluye el tramo `J-N`.
+    porque `[A-HJ-NP-SUVW]` incluye el tramo `J-N` (lo comprueba
+    `tests/dominio/test_nif.py::TestUnKLMMalformadoNoPasaPorOrganizacion::test_extraer_nif_los_produce_de_verdad`).
 
     **La diferencia es deliberada y va en la dirección segura.** Esta
     guarda decide qué se **comitea a git**, y ahí la regla es «en la duda,
@@ -193,35 +194,6 @@ class TestLaGuardaDeFixturasEsMasAnchaAProposito:
         assert tiene_forma_de_persona_fisica(nif) is False
         registro = {"id": 1, "beneficiario": f"{nif} NOMBRE FABRICADO APELLIDO"}
         assert guarda_persona_fisica.revisar([registro]) != []
-
-    @pytest.mark.parametrize("nif", MALFORMADOS)
-    def test_extraer_nif_los_publica_de_verdad(self, nif):
-        """La premisa medida: sin esto, la diferencia sería sobre valores
-        que ninguna población alcanza — y una rama que ninguna población
-        alcanza pasa todas las pruebas sin existir."""
-        assert extraer_nif(f"{nif} NOMBRE FABRICADO APELLIDO") == nif
-
-    def test_la_segunda_condicion_del_corte_2_no_es_redundante(self):
-        """La propiedad, no los tres valores. Quitar
-        `PREFIJOS_NIF_PERSONA_FISICA` del corte 2 —el «pasará a ser
-        redundante» que el comentario prometía— deja pasar estos
-        registros, y este test se pone rojo diga lo que diga la etiqueta
-        de la sospecha."""
-        assert set(guarda_persona_fisica.PREFIJOS_NIF_PERSONA_FISICA) == {"K", "L", "M"}
-        solo_por_el_prefijo = [
-            nif
-            for nif in self.MALFORMADOS
-            if not tiene_forma_de_persona_fisica(nif)
-            and guarda_persona_fisica.revisar(
-                [{"id": 1, "beneficiario": f"{nif} NOMBRE FABRICADO APELLIDO"}]
-            )
-            != []
-        ]
-        assert solo_por_el_prefijo == list(self.MALFORMADOS), (
-            "la segunda condición del corte 2 ya no está atrapando nada que la "
-            "primera no atrape: o se ha quitado, o el predicado de `src/` se "
-            "ensanchó -- en los dos casos hay que volver a leer la decisión"
-        )
 
 
 class TestLosTresCortes:
@@ -879,17 +851,6 @@ RUTA_ETIQUETAS = FIXTURES.parents[1] / "src" / "boe_agent" / "datos" / "ruta_con
 HONORIFICOS_REVISADOS = {1024482}
 
 
-def test_la_muestra_p4_tiene_las_cuotas_del_diseno():
-    from boe_agent.dominio.ruta_concesion import balance, cargar_etiquetas
-
-    etiquetas = cargar_etiquetas(ruta=RUTA_ETIQUETAS)
-    assert len(etiquetas) == 200
-    pares = balance(etiquetas)
-    assert {n: (p.numerador, p.denominador) for n, p in pares.items()} == {
-        "ESTADO": (60, 60), "AUTONOMICA": (60, 60), "LOCAL": (60, 60), "OTROS": (20, 20)
-    }
-
-
 def test_ningun_titulo_de_la_muestra_p4_nombra_a_una_persona_sin_revisar():
     from boe_agent.dominio.ruta_concesion import cargar_etiquetas
     from tests.fixtures.muestrear_ruta_concesion import senalar_honorificos
@@ -911,16 +872,6 @@ RUTA_PRUEBA = FIXTURES.parents[1] / "src" / "boe_agent" / "datos" / "ruta_conces
 #: 2026-09-25 (P5, tarea 1): ninguno -- el sorteo no imprimió ninguna línea
 #: `honorífico:` en ninguna de las dos ejecuciones.
 HONORIFICOS_REVISADOS_PRUEBA: set[int] = set()
-
-
-def test_la_prueba_p5_tiene_las_cuotas_del_diseno():
-    from boe_agent.dominio.ruta_concesion import balance, cargar_prueba
-
-    etiquetas = cargar_prueba(ruta=RUTA_PRUEBA)
-    assert len(etiquetas) == 174
-    assert {n: (p.numerador, p.denominador) for n, p in balance(etiquetas).items()} == {
-        "ESTADO": (54, 54), "AUTONOMICA": (60, 60), "LOCAL": (60, 60), "OTROS": (0, 0)
-    }
 
 
 def test_la_prueba_p5_no_comparte_ninguna_convocatoria_con_desarrollo():

@@ -4,6 +4,7 @@ Ver docs/superpowers/specs/ingestion/06-validation.md
 """
 
 from contextlib import contextmanager
+import json
 import time
 
 import httpx
@@ -34,6 +35,16 @@ NO_HAY_BOLETIN = (
     b"    <code>404</code>\n    <text>La informaci\xc3\xb3n solicitada no existe"
     b"</text>\n  </status>\n</response>"
 )
+
+# El sexto modo de fallo, tal cual lo midió el proyecto el 2026-09-13
+# (02-api-bdns.md, «A fifth failure mode»): una consulta cara no da timeout,
+# contesta esto a los ~60 s con HTTP 200, `application/json` y 165 bytes
+# UTF-8. Lo importa también tests/fuentes/test_bdns.py.
+CUERPO_MANTENIMIENTO = (
+    '{"codigo":"ERR_MANTENIMIENTO_BBDD","error":"Aplicación en Mantenimiento. '
+    "Lo sentimos, la aplicación no está disponible en estos momentos. "
+    'Inténtelo más tarde."}'
+).encode("utf-8")
 
 
 @contextmanager
@@ -139,9 +150,21 @@ class TestCodificacion:
             d = c.get_json("https://example.test/api")
         assert d["content"][0]["beneficiario"].endswith("ESPAÑOLA")
 
-    def test_cuerpo_no_json_no_se_traga(self):
-        with cliente_con(lambda r: httpx.Response(200, content=b"no soy json")) as c:
-            with pytest.raises(RespuestaInvalida):
+    def test_un_json_en_latin1_con_200_no_se_lee_como_dato(self):
+        """El tercer modo de fallo, por la puerta de JSON: BDNS manda en
+        latin-1 sus cuerpos de error y de bloqueo, y en UTF-8 los de éxito.
+        Un 200 con JSON bien formado pero en latin-1 no se decodifica a la
+        brava: caer a latin-1 aquí fabricaría texto plausible -- `ESPAÑOLA`
+        saldría igual -- desde bytes que la fuente no mandó como éxito. La
+        puerta de texto lo prueba en `test_cliente_texto.py`."""
+        cuerpo = '{"content":[{"beneficiario":"Q2866001G CRUZ ROJA ESPAÑOLA"}],"advertencia":"x"}'
+        en_latin1 = cuerpo.encode("latin-1")
+        # Lo único que falla es la codificación: leído en latin-1, es el
+        # mismo sobre que el test de arriba acepta.
+        assert json.loads(en_latin1.decode("latin-1")) == json.loads(cuerpo)
+
+        with cliente_con(lambda r: httpx.Response(200, content=en_latin1)) as c:
+            with pytest.raises(RespuestaInvalida, match="UTF-8"):
                 c.get_json("https://example.test/api")
 
 
@@ -217,6 +240,43 @@ class TestCuerpoVacio:
             with pytest.raises(RespuestaInvalida) as excinfo:
                 c.get_json("https://example.test/api/finalidades")
         assert "JSON" in str(excinfo.value)
+
+
+class TestElCuerpoDeMantenimiento:
+    """El sexto modo de fallo: `ERR_MANTENIMIENTO_BBDD`, HTTP 200 y JSON
+    válido. Pasa los peldaños 2 a 7 sin rozar ninguno -- no es HTML, no es
+    un error HTTP, no está vacío, es UTF-8, es un objeto -- y hoy lo para
+    el peldaño 8, `exige_advertencia`.
+
+    El aserto mira el mensaje y no sólo el tipo: sin el peldaño 8, la
+    lectura de `totalElements` lo rechazaría igual, con otro diagnóstico, y
+    lo que este test fija es qué peldaño lo para hoy.
+
+    Fija el comportamiento de hoy y nada más. Si este cuerpo merece peldaño
+    y excepción propios, si debe dejar de reintentarse a ~60 s el intento, o
+    si `exige_advertencia` deja de ser opcional son decisiones abiertas del
+    propietario (D6-6, 02-api-bdns.md); cuando se tomen, esto cambia con
+    ellas."""
+
+    def test_un_conteo_no_lo_lee_como_una_cifra(self):
+        assert len(CUERPO_MANTENIMIENTO) == 165, "el cuerpo medido, al byte"
+        intentos = {"n": 0}
+
+        def handler(request):
+            intentos["n"] += 1
+            return httpx.Response(
+                200,
+                content=CUERPO_MANTENIMIENTO,
+                headers={"content-type": "application/json"},
+            )
+
+        # Los reintentos por defecto, que son los de producción, sin dormir.
+        with Cliente(transport=httpx.MockTransport(handler), espera_base=0) as c:
+            with pytest.raises(RespuestaInvalida, match="advertencia"):
+                c.total_elements("https://example.test/api")
+        # Se reintenta como cualquier forma inválida: en vivo, ~180 s por
+        # día antes de anotarlo como fallo.
+        assert intentos["n"] == 3
 
 
 class TestConstruccion:

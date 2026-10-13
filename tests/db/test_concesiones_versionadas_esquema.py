@@ -2,8 +2,9 @@
 protegen sus invariantes, siguiendo el mismo patrón que `tests/db/test_conteos.py`
 y `tests/db/test_paginas_redactadas.py` -- donde el criterio es "una guarda existe", el test
 comprueba que la guarda *rechaza* nombrando la restricción exacta, no solo que
-"algo falló", y hay un test de completitud que le pregunta a `pg_constraint`
-en vez de mantener una segunda lista a mano que podría envejecer sola.
+"algo falló". La completitud contra el catálogo (`pg_constraint` y
+`pg_index`) vive en `test_concesiones_versionadas.py::TestCompletitudClasificacion`;
+la de `NOT NULL`, aquí, en `TestColumnasNotNull`.
 
 Esta tarea es solo el esquema (`migraciones/0007_l1_concesiones.sql`): no hay
 todavía ningún módulo Python que envuelva estas tablas, así que todos los
@@ -27,7 +28,12 @@ rerevision-tarea-1.md`): el único hallazgo de código (R1) amplía
 `concesion_id_actual_idx`, la pieza central del versionado, quedaba fuera
 de esa red aunque tuviera sus propios tests. El resto de la ronda 2 fueron
 correcciones de comentarios en la migración (N1-N6), sin cambios de
-comportamiento; ver `tarea-1-report.md` para el detalle."""
+comportamiento; ver `tarea-1-report.md` para el detalle.
+
+Poda de tests, 2026-10-13: `TestCompletitudRestricciones` se quitó. Sus dos
+listas escritas a mano repetían, con la misma consulta, lo que
+`TestCompletitudClasificacion` ya exige contra el catálogo en los dos
+sentidos."""
 
 import re
 from datetime import date, datetime, timedelta, timezone
@@ -99,6 +105,10 @@ def _insertar_l0_pagina_si_falta(conn, **coordenadas) -> None:
 #: `instrumento` normalizado y emparejado, sin campos enmascarados. Cada test
 #: parte de esto y solo cambia lo que quiere romper -- así una fila que se
 #: rechaza se rechaza por la restricción bajo prueba, no por accidente.
+#: Lleva `valid_to`, `nivel2` y `nivel3` a NULL y un NIF relleno: los acepta
+#: cualquier test que inserte la fila tal cual, como
+#: `test_dos_hashes_sha256_hex_validos_se_aceptan`, y por eso no tienen test
+#: de aceptación propio.
 CONCESION_VALIDA = {
     "id": 1,
     "cod_concesion": "COD-0001",
@@ -198,11 +208,6 @@ class TestConcesionVigenciaCoherente:
         conn.commit()
         assert _contar_concesiones(conn, 1) == 1
 
-    def test_valid_to_null_se_acepta(self, conn):
-        _insertar_concesion(conn, valid_to=None)
-        conn.commit()
-        assert _contar_concesiones(conn, 1) == 1
-
 
 @pytest.mark.db
 class TestConcesionImportesNoNegativos:
@@ -211,13 +216,17 @@ class TestConcesionImportesNoNegativos:
     la fuente y que el proyecto quiere ver, no un CHECK que lo dejara pasar."""
 
     def test_importe_negativo_se_rechaza(self, conn):
-        # ayuda_equivalente también se pone en -1 (y no en el valor por
-        # defecto, 1000): si no, ayuda_equivalente > importe pasaría a ser
-        # verdad con la bandera por defecto en falso, y la fila violaría
-        # `concesion_bandera_coherente` primero -- este test tiene que
-        # aislar `concesion_importes_no_negativos`, no tropezar con otra.
+        # Sólo `importe` es malo: `ayuda_equivalente` se queda en 1000 y la
+        # bandera va en verdadero (1000 > -1), para que
+        # `concesion_bandera_coherente` -- que PostgreSQL comprueba antes, por
+        # orden alfabético -- pase y la que salte sea ésta. La versión anterior
+        # ponía también `ayuda_equivalente` en -1, y quitar la mitad `importe`
+        # de la CHECK la dejaba en verde: la mitad `ayuda_equivalente` paraba
+        # la fila igual (revisión de tests, 2026-10-13).
         with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_concesion(conn, importe=-1, ayuda_equivalente=-1)
+            _insertar_concesion(
+                conn, importe=-1, ayuda_equivalente=1000, ayuda_supera_importe=True
+            )
         assert excinfo.value.diag.constraint_name == "concesion_importes_no_negativos"
         conn.rollback()
 
@@ -244,18 +253,36 @@ class TestConcesionImportesFinitos:
 
     @pytest.mark.parametrize("valor_malo", ["NaN", "Infinity"])
     def test_importe_nan_o_infinito_se_rechaza(self, conn, valor_malo):
-        # ayuda_equivalente se pone al mismo valor malo para aislar esta
-        # restricción de `concesion_bandera_coherente` (NaN/Infinity en una
-        # sola de las dos columnas también dispararía esa otra CHECK).
+        # Sólo `importe` es malo. `1000 > 'NaN'` y `1000 > 'Infinity'` son
+        # `false` en `numeric`, así que con la bandera en falso
+        # `concesion_bandera_coherente` pasa y la que salta es ésta. La versión
+        # anterior ponía los dos importes al valor malo, y quitar la mitad
+        # `importe` de la CHECK la dejaba en verde (revisión de tests,
+        # 2026-10-13).
         with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_concesion(conn, importe=valor_malo, ayuda_equivalente=valor_malo)
+            _insertar_concesion(
+                conn, importe=valor_malo, ayuda_equivalente=1000, ayuda_supera_importe=False
+            )
         assert excinfo.value.diag.constraint_name == "concesion_importes_no_negativos"
         conn.rollback()
 
-    @pytest.mark.parametrize("valor_malo", ["NaN", "Infinity"])
-    def test_ayuda_equivalente_nan_o_infinito_se_rechaza(self, conn, valor_malo):
+    def test_ayuda_equivalente_infinita_sola_se_rechaza(self, conn):
+        """Solo `ayuda_equivalente` es mala; `importe` es finito. El test que
+        había aquí tenía el cuerpo idéntico al de arriba (los dos importes al
+        valor malo), y quitar la mitad `ayuda_equivalente` de la CHECK dejaba
+        el fichero en verde: la mitad `importe` paraba la fila igual. Los dos
+        tests de `importe` de arriba aíslan ya la otra mitad.
+
+        `'Infinity'::numeric > 1000` es `true`, así que la bandera va en
+        verdadero: en falso, la fila violaría también
+        `concesion_bandera_coherente`, que PostgreSQL comprueba antes (las
+        CHECK se evalúan por orden alfabético de nombre), y la aserción
+        nombraría la restricción equivocada. NaN en esta columna sola es
+        `test_ayuda_equivalente_nan_con_bandera_verdadera_tambien_se_rechaza`."""
         with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_concesion(conn, importe=valor_malo, ayuda_equivalente=valor_malo)
+            _insertar_concesion(
+                conn, importe=1000, ayuda_equivalente="Infinity", ayuda_supera_importe=True
+            )
         assert excinfo.value.diag.constraint_name == "concesion_importes_no_negativos"
         conn.rollback()
 
@@ -388,11 +415,6 @@ class TestConcesionNifBeneficiarioNoVacio:
         conn.commit()
         assert _contar_concesiones(conn, 1) == 1
 
-    def test_nif_relleno_se_acepta(self, conn):
-        _insertar_concesion(conn, nif_beneficiario="J44511038")
-        conn.commit()
-        assert _contar_concesiones(conn, 1) == 1
-
 
 @pytest.mark.db
 class TestConcesionNivel2Nivel3NoVacios:
@@ -414,12 +436,6 @@ class TestConcesionNivel2Nivel3NoVacios:
             _insertar_concesion(conn, **{columna: ""})
         assert excinfo.value.diag.constraint_name == restriccion
         conn.rollback()
-
-    @pytest.mark.parametrize("columna", ["nivel2", "nivel3"])
-    def test_null_se_acepta(self, conn, columna):
-        _insertar_concesion(conn, **{columna: None})
-        conn.commit()
-        assert _contar_concesiones(conn, 1) == 1
 
     @pytest.mark.parametrize("columna", ["nivel2", "nivel3"])
     def test_relleno_se_acepta(self, conn, columna):
@@ -527,16 +543,6 @@ class TestConcesionNifBeneficiarioNoEnmascarado:
             == "concesion_nif_beneficiario_no_enmascarado"
         )
         conn.rollback()
-
-    def test_nif_null_se_acepta(self, conn):
-        _insertar_concesion(conn, nif_beneficiario=None)
-        conn.commit()
-        assert _contar_concesiones(conn, 1) == 1
-
-    def test_nif_normal_se_acepta(self, conn):
-        _insertar_concesion(conn, nif_beneficiario="J44511038")
-        conn.commit()
-        assert _contar_concesiones(conn, 1) == 1
 
 
 @pytest.mark.db
@@ -705,29 +711,6 @@ class TestCuarentenaApuntaAUnaSolaPaginaDeL0:
         _insertar_cuarentena(conn)
         conn.commit()
         assert _contar_cuarentena(conn) == 1
-
-    def test_dos_paginas_l0_que_solo_difieren_en_page_size_no_se_confunden(self, conn):
-        """El escenario medido en la revisión: dos páginas de L0 legítimas
-        que sólo difieren en `page_size` antes empataban con la misma fila
-        de cuarentena. Con `page_size` en el grano y en la FK, apuntar a
-        `page_size=200` no confunde la fila con la de `page_size=10000`."""
-        _insertar_l0_pagina(conn, page_size=200)
-        _insertar_l0_pagina(conn, page_size=10000, content_hash="d" * 64)
-        conn.commit()
-
-        _insertar_cuarentena(conn, page_size=200, con_l0=False)
-        conn.commit()
-
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT l.page_size FROM l0_paginas l "
-                "JOIN cuarentena c ON "
-                "  c.fuente = l.fuente AND c.endpoint = l.endpoint AND "
-                "  c.ventana = l.ventana AND c.page_size = l.page_size AND "
-                "  c.pagina = l.pagina AND c.fetched_at = l.fetched_at"
-            )
-            filas = cur.fetchall()
-        assert filas == [(200,)]
 
 
 @pytest.mark.db
@@ -1001,135 +984,13 @@ class TestCuarentenaGrano:
 
 
 @pytest.mark.db
-class TestCompletitudRestricciones:
-    """El mismo recurso que `test_toda_restriccion_check_de_la_tabla_esta_
-    clasificada` en `test_conteos.py`: preguntarle al catálogo de Postgres
-    por las restricciones que tiene de verdad cada tabla, en vez de
-    comparar dos listas escritas a mano que podrían envejecer juntas.
-
-    Revisión, I3: la versión original filtraba por `contype = 'c'`, así que
-    UNIQUE (`u`), FOREIGN KEY (`f`), PRIMARY KEY (`p`) y EXCLUDE (`x`)
-    quedaban fuera de la red -- verificado en la revisión añadiendo una
-    UNIQUE sin test y viendo la tanda seguir en verde. Se amplía a los
-    cinco tipos: hoy cubre también `cuarentena_grano` (UNIQUE) y
-    `cuarentena_l0_paginas_fk` (FOREIGN KEY), que antes no tenían ninguna
-    red de completitud detrás, y las dos primary key (`concesion_pkey`,
-    `cuarentena_pkey`).
-
-    Re-revisión, R1: `pg_constraint` no es todo el catálogo -- un
-    `CREATE UNIQUE INDEX` suelto (que no es una restricción de tabla, es
-    solo un índice) no aparece ahí, así que seguía sin red incluso con los
-    cinco tipos de arriba. Verificado en la re-revisión: un índice único
-    nuevo sin test seguía pasando en verde. Se añade una segunda consulta,
-    contra `pg_index`/`pg_class`, y se unen los dos conjuntos -- así
-    `concesion_id_actual_idx` (el índice único parcial que sostiene "una
-    sola versión vigente por `id`", la pieza central del versionado de
-    esta tabla) queda por fin bajo la misma red que todo lo demás.
-
-    Ronda 3, R2: `NOT NULL` no vive ni en `pg_constraint` ni en `pg_index`
-    -- vive en `pg_attribute` (`attnotnull`) -- así que hasta ahora estaba
-    ENTERO fuera de la red: 23 de las 30 columnas de `concesion` y 12 de
-    las 15 de `cuarentena` son `NOT NULL`, y ninguna tenía nada que se
-    rompiera si alguien la quitase. Verificado quitando el `NOT NULL` de
-    `ayuda_supera_importe`: los 89 tests seguían en verde mientras se
-    rompía en silencio lo que la línea 203 del fichero declara --"total
-    respecto a NULL"--, porque una fila con `ayuda_equivalente=9999`,
-    `importe=1000` y `ayuda_supera_importe=NULL` pasaría a aceptarse (la
-    CHECK `ayuda_supera_importe = (ayuda_equivalente > importe)` evalúa a
-    NULL, que en un CHECK CUENTA COMO ÉXITO -- no es lo mismo que una
-    CHECK que evalúe a `false`). Se añaden `TestColumnasNotNull`, dos
-    tests nuevos que consultan `pg_attribute` directamente y comparan
-    contra la lista exacta de columnas `NOT NULL` de cada tabla."""
-
-    _TIPOS = ["c", "u", "f", "p", "x"]
-
-    def _restricciones_e_indices_de(self, conn, tabla: str) -> set[str]:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT conname FROM pg_constraint "
-                "WHERE conrelid = to_regclass(%s) AND contype = ANY(%s)",
-                (tabla, self._TIPOS),
-            )
-            restricciones = {fila[0] for fila in cur.fetchall()}
-            cur.execute(
-                "SELECT c.relname FROM pg_index i "
-                "JOIN pg_class c ON c.oid = i.indexrelid "
-                "WHERE i.indrelid = to_regclass(%s)",
-                (tabla,),
-            )
-            indices = {fila[0] for fila in cur.fetchall()}
-        return restricciones | indices
-
-    def test_concesion_tiene_exactamente_las_restricciones_e_indices_esperados(
-        self, conn
-    ):
-        assert self._restricciones_e_indices_de(conn, "concesion") == {
-            "concesion_pkey",
-            # El índice único parcial (R1): no es una restricción de tabla
-            # (`pg_constraint` no lo ve), pero sí un índice sobre la tabla.
-            "concesion_id_actual_idx",
-            # El índice que sirve al paso de lápidas (unidad 6, O6-1). Aquí
-            # es donde se fija su NOMBRE; que sirva de verdad al filtro por
-            # ventana lo vigila `TestElIndiceQueSirveAlPasoDeLapidas`, y en
-            # qué migración vive, `TestDondeViveElIndiceDeFechaConcesion`.
-            "concesion_fecha_concesion_actual_idx",
-            # `0018` (unidad P3): el GIN de expresión de la búsqueda de
-            # texto, parcial sobre las vigentes. No restringe nada.
-            "concesion_busqueda_idx",
-            "concesion_hash_es_sha256_hex",
-            "concesion_fila_hash_es_sha256_hex",
-            "concesion_vigencia_coherente",
-            "concesion_importes_no_negativos",
-            "concesion_bandera_coherente",
-            "concesion_id_persona_positivo",
-            "concesion_cod_concesion_no_vacio",
-            "concesion_beneficiario_no_vacio",
-            "concesion_instrumento_raw_no_vacio",
-            "concesion_numero_convocatoria_no_vacio",
-            "concesion_convocatoria_no_vacio",
-            "concesion_nivel1_no_vacio",
-            "concesion_nivel2_no_vacio",
-            "concesion_nivel3_no_vacio",
-            "concesion_source_url_no_vacio",
-            "concesion_parser_version_no_vacio",
-            "concesion_nif_beneficiario_no_vacio",
-            "concesion_nif_beneficiario_no_enmascarado",
-            "concesion_beneficiario_no_enmascarado",
-        }
-
-    def test_cuarentena_tiene_exactamente_las_restricciones_e_indices_esperados(
-        self, conn
-    ):
-        # cuarentena no tiene ningún índice suelto además de su PK (que ya
-        # sale de pg_index igual que de pg_constraint, así que no añade
-        # nada nuevo al conjunto) -- la unión no cambia nada aquí, pero el
-        # método es el mismo para las dos tablas.
-        assert self._restricciones_e_indices_de(conn, "cuarentena") == {
-            "cuarentena_pkey",
-            "cuarentena_ventana_es_iso",
-            "cuarentena_pagina_no_negativa",
-            "cuarentena_posicion_no_negativa",
-            "cuarentena_page_size_positivo",
-            "cuarentena_invariante_valido",
-            "cuarentena_detalle_no_vacio",
-            "cuarentena_fuente_no_vacio",
-            "cuarentena_endpoint_no_vacio",
-            "cuarentena_parser_version_no_vacio",
-            "cuarentena_detalle_no_enmascarado",
-            "cuarentena_parcial_no_enmascarado",
-            "cuarentena_resuelta_despues",
-            "cuarentena_grano",
-            "cuarentena_l0_paginas_fk",
-        }
-
-
-@pytest.mark.db
 class TestColumnasNotNull:
     """Re-revisión, ronda 3, R2: el cuarto agujero de la red de completitud
     de esta unidad, y el más grande. `NOT NULL` no es una restricción de
     tabla (`pg_constraint`) ni un índice (`pg_index`): vive en
     `pg_attribute`, como el atributo `attnotnull` de la columna. Ninguna de
-    las dos consultas de `TestCompletitudRestricciones` lo ve, así que
+    las dos consultas de la red de completitud (hoy
+    `test_concesiones_versionadas.py::TestCompletitudClasificacion`) lo ve, así que
     quitar el `NOT NULL` de cualquier columna -- 23 de las 30 de
     `concesion`, 12 de las 15 de `cuarentena` -- no rompía ni un solo test
     de los 89 que había antes de esta clase.
@@ -1360,7 +1221,8 @@ class TestElIndiceQueSirveAlPasoDeLapidas:
     queda rojo aunque la cadena esté en el fichero.
 
     El nombre del índice no se afirma aquí a propósito: lo fija
-    `TestCompletitudRestricciones`, que es la red que existe para eso. Los
+    `test_concesiones_versionadas.py::TestCompletitudClasificacion`, contra
+    `INDICES_QUE_NO_RESTRINGEN`, que es la red que existe para eso. Los
     dos juntos dicen "existe, se llama así, y sirve"; ninguno lo dice solo.
 
     **Los tres tests, y por qué hacen falta los tres.** Lo aprendió la

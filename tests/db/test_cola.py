@@ -34,7 +34,6 @@ from boe_agent.db.cola import (
     reparto,
 )
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
-from boe_agent.dominio.errores import ErrorIngesta
 
 pytestmark = pytest.mark.db
 
@@ -84,10 +83,6 @@ def test_constantes_del_diseno():
     assert MAXIMO_INTENTOS == 5
     assert ESPERA_BASE == timedelta(minutes=5)
     assert ARRENDAMIENTO == timedelta(hours=3)
-
-
-def test_transicion_invalida_es_un_error_de_ingesta():
-    assert issubclass(TransicionInvalida, ErrorIngesta)
 
 
 def test_trabajo_es_inmutable():

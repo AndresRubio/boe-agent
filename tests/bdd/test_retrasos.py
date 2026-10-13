@@ -148,12 +148,6 @@ def _dado_mes_censurado(conn):
 # ---------------------------------------------------------------------------
 
 
-@when("the base is asked")
-def _cuando_se_pregunta(contexto):
-    # Nada que proyectar: la columna la calcula la base al insertar.
-    pass
-
-
 @when("the retrasos report is printed")
 def _cuando_se_imprime(contexto, capsys):
     conn = contexto["conn"]

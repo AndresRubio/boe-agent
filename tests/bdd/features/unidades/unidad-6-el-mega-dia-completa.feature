@@ -41,10 +41,13 @@ Feature: The mega-day completes, and a mega-day that did not is never called com
     And the day is cubierto, 1 de 1, and the rango is completo
     And no motivo de salida is raised for that rango
 
+    # Sólo el mayor día: 2025-12-01 (215 páginas, 2147632) recorría el mismo
+    # camino -- páginas llenas y una última a medias, sin rama por fecha ni
+    # por número de páginas en `cobertura` ni en `completitud_del_rango` --;
+    # el escenario @red de abajo sigue nombrando los dos días.
     Examples:
       | dia        | paginas | registros |
       | 2025-11-03 | 220     | 2199126   |
-      | 2025-12-01 | 215     | 2147632   |
 
   # El escenario que falsifica al de arriba. El libro sigue diciendo
   # `ingerida`: la contradicción sólo aparece si a L0 se le pregunta.

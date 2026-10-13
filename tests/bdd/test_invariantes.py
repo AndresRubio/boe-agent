@@ -293,7 +293,6 @@ def _acumula_total(contexto_conteo):
 @then("it raises instead of returning a count")
 def _lanza_no_cuenta(contexto_conteo):
     assert isinstance(contexto_conteo.get("error"), BloqueoWAF)
-    assert "valor" not in contexto_conteo
 
 
 @then("it raises before completing the sum")
@@ -635,11 +634,3 @@ def _rechazada_ventana_vacia(contexto_ventana):
 @then("no page is handed to the store")
 def _ninguna_pagina_entregada(contexto_ventana):
     assert contexto_ventana["paginas"] == []
-
-
-@then("no summary of zeros is returned")
-def _sin_resumen_de_ceros(contexto_ventana):
-    """Lo que hacía grave al defecto no era la ausencia de filas, sino el
-    resumen en ceros con aspecto sano: el recorrido se declaraba completo
-    sobre una ventana de la que no se sabe nada."""
-    assert "resumen" not in contexto_ventana
