@@ -54,6 +54,13 @@ One more pointer `0008` cannot correct: its header says
 pinned by `tests/parseo/test_concesiones.py` (`test_las_291_…` and `test_las_309_…`),
 against the real predicate.
 
+And one more: `0008` cites `TestEsUteYFormaJuridicaDivergenYSeSabeDonde` for both halves of
+the divergence between `es_ute` and `forma_juridica`. Since 2026-10-13 that class keeps only
+the half where they agree; the half where they diverge, exactly on natural-person NIFs, is
+pinned by `TestFormaJuridicaSoloParaPersonasJuridicas` and
+`TestEntidadClaveDeDosProcedencias::test_ninguna_procedencia_fabrica_un_nif`, all three in
+`tests/db/test_entidades_esquema.py`.
+
 Since 2026-10-13 the frozen migrations also cite text checks that no longer exist:
 `0018`–`0026`, `0028` and `0029` name `tests/db/test_<tema>_texto.py` files (and `0020` a
 class of one) that went when their migrations were pinned (next section). What those checks
