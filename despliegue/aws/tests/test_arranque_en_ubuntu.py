@@ -10,6 +10,7 @@ amd64); lo que difiera entre ellas no se ve aquí.
 Por qué de mentira: ni red ni Docker dentro; lo que se prueba es el script, no AWS."""
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -89,8 +90,12 @@ def _docker_listo() -> str | None:
             return "docker no contesta"
     except subprocess.TimeoutExpired:
         return "docker no contesta en 20 s"
-    if subprocess.run(["docker", "image", "inspect", IMAGEN], capture_output=True).returncode:
-        return f"falta la imagen {IMAGEN} en local (no se descarga: --pull never)"
+    try:
+        if subprocess.run(["docker", "image", "inspect", IMAGEN], capture_output=True,
+                          timeout=20).returncode:
+            return f"falta la imagen {IMAGEN} en local (no se descarga: --pull never)"
+    except subprocess.TimeoutExpired:
+        return "docker no contesta en 20 s"
     return None
 
 
@@ -116,7 +121,9 @@ def arrancar(tmp_path: Path, escenario: str, veces: int = 1) -> dict:
                "MODELO_BASE": infra.MODELO_BASE, "OTRO_MODELO": OTRO_MODELO,
                "TEXTO_MODELFILE": TEXTO_MODELFILE, "TEXTO_FALLO": TEXTO_FALLO}
     variables = [a for clave, valor in entorno.items() for a in ("-e", f"{clave}={valor}")]
-    nombre = f"boe-demo-prueba-arranque-{os.getpid()}-{tmp_path.name}"
+    # Por qué limpiar el nombre: pytest deja letras con tilde, y docker no las admite.
+    limpio = re.sub(r"[^A-Za-z0-9_.-]", "_", tmp_path.name)
+    nombre = f"boe-demo-prueba-arranque-{os.getpid()}-{limpio}"
     try:
         subprocess.run(["docker", "run", "--rm", "--name", nombre, "--pull", "never",
                         "--network", "none", *variables, "-v", f"{tmp_path}:/e", IMAGEN,
