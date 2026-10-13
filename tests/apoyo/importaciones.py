@@ -2,9 +2,9 @@
 
 Lo comparten las guardas que leen el grafo de imports por paquete:
 `tests/guardas/test_capas.py` (las reglas de capas de `AGENTS.md`) y
-`tests/apoyo/test_escaner_red.py` (`dominio/` sólo importa la estándar, y quién
-importa el escáner de red). Las dos tienen que resolver `from ..red import
-cliente` contra el paquete del fichero, y dos copias de esa resolución se
+`tests/apoyo/test_escaner_red.py` (`dominio/` sólo importa la estándar). Las
+dos tienen que resolver `from ..red import cliente` contra el paquete del
+fichero, y dos copias de esa resolución se
 comportarían igual hasta el día en que alguien arreglase sólo una
 (`tests/apoyo/__init__.py`).
 

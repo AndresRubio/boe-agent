@@ -710,7 +710,9 @@ class TestVentanasNoVerificadasDesde:
 class TestCompletitudRestricciones:
     """Unidad 4, limpieza de integración: el mismo agujero que la tarea 1
     encontró y cerró en `tests/db/test_concesiones_versionadas_esquema.py`
-    (`TestCompletitudRestricciones` de ese fichero), medido aquí contra
+    (`TestCompletitudRestricciones` de ese fichero, retirado el 2026-10-13
+    porque `test_concesiones_versionadas.py::TestCompletitudClasificacion` ya
+    lee el catálogo entero contra las constantes vivas), medido aquí contra
     `conteos_dia`.
 
     `test_toda_restriccion_check_de_la_tabla_esta_clasificada`, en

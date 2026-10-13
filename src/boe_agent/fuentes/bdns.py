@@ -152,6 +152,11 @@ def contar_dia(cliente: Cliente, dia: date) -> int:
 #: pueden divergir -- misma regla que `ENDPOINT_CONCESIONES`.
 ENDPOINT_GRANDES_BENEFICIARIOS = "grandesbeneficiarios/busqueda"
 
+# Un registro de ese endpoint trae cuatro campos, y no hay un quinto:
+# `ayudaETotal`, `beneficiario`, `ejercicio`, `idPersona`. **No hay campo
+# de NIF**: el NIF es el primer token de `beneficiario`, igual que en
+# `concesiones/busqueda`.
+
 
 class FiltroDeNifIgnorado(ErrorIngesta):
     """Se pidió `nifCif` y llegó una fila que no lo trae como primer

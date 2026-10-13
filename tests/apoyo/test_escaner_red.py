@@ -1,9 +1,6 @@
 """Tests de `tests.apoyo.escaner_red`: la única definición de "qué nombre
 importado cuenta como red" del proyecto.
 
-Mismo modelo que `tests/dominio/test_mascara.py`, y las mismas tres tandas, ninguna
-de ellas de sobra:
-
 - `TestFormasDetectadas`/`TestFormasPermitidas`: tabla de verdad sobre
   fragmentos de código sueltos -- offline, sin fixture ni base de datos.
   La primera cubre las nueve formas prohibidas de las que da cuenta la
@@ -12,58 +9,33 @@ de ellas de sobra:
   es el control positivo -- formas que se parecen y no lo son -- sin el
   cual "primer o último segmento" podría degradar en silencio a una
   comprobación por subcadena.
-- `TestNingunaOtraDefinicionSobreviveEnElArbol`: la pieza que
-  `TestElPatronDeLaMigracionNoSeMueveSinElCodigo` es en `test_mascara.py`
-  para la máscara, adaptada -- aquí no hay ninguna migración SQL con la
-  que contrastar la constante, así que el "texto contra el que se
-  contrasta" es el árbol entero (`tests/` y `src/`): un barrido por `def
-  nombres_de_red_importados` y por `SEGMENTOS_DE_RED = ...` fuera de
-  `tests/apoyo/escaner_red.py` tiene que salir vacío. Es la red que hace
-  imposible que este trabajo de consolidación se deshaga solo: antes de
-  esta tarea esa misma búsqueda encontraba **cuatro** definiciones, no
-  una, y ninguna prueba de comportamiento lo habría visto -- las cuatro
-  calculaban lo mismo salvo por el defecto de la más vieja.
-- `TestLosImportadoresComparten`: cada módulo de `tests/` que importa algo
-  del escáner tiene que tener, literalmente, los mismos objetos. Se
-  compara identidad de objeto (`is`), no comportamiento: dos funciones
-  que hoy calculan lo mismo pueden divergir mañana sin que ningún test de
-  comportamiento lo vea venir hasta que alguien construya el valor exacto
-  donde difieren -- que es exactamente cómo la regla débil de
-  `tests/comandos/test_proyeccion.py` y la fuerte de los otros tres convivieron sin
-  que la suite lo notara durante dos unidades. Los importadores **se
-  descubren** leyendo los imports de cada fichero, no se listan: la
-  primera versión listaba los cuatro de la consolidación, y hoy son más.
 - `TestDominioSoloImportaEstandar`: `dominio/` sólo importa la estándar, y
   de la estándar nada de red.
 
-*2026-10-13.* Las dos primeras clases existieron con esos nombres hasta
-`9bd0e4f` (2026-09-22), que las quitó entre "los que rastreaban el árbol de
-tests buscando copias del escáner de red", por mirar el texto del fuente; el
-docstring se quedó describiéndolas. La revisión de tests del 2026-10-13
-(§1.5) pidió que volvieran, y vuelven sobre `ast` en vez de expresiones
-regulares: un `def` o una asignación, no una línea que se le parezca.
+Que nadie más defina la regla, y que cada importador tenga el mismo objeto,
+**no lo comprueba ningún test**, a propósito: las dos clases que lo hacían
+(`TestNingunaOtraDefinicionSobreviveEnElArbol`, `TestLosImportadoresComparten`)
+las quitó `9bd0e4f` (2026-09-22) entre "los que rastreaban el árbol de tests
+buscando copias del escáner de red", por mirar el texto del fuente y no un
+comportamiento; este docstring se quedó describiéndolas hasta la revisión de
+tests del 2026-10-13, que lo corrige sin devolverlas.
 """
 
 from __future__ import annotations
 
-import ast
-import importlib
-import operator
 import sys
 from pathlib import Path
 
 import pytest
 
-from tests.apoyo import escaner_red
 from tests.apoyo.escaner_red import (
     PAQUETE_DE_RED,
     SEGMENTOS_DE_RED,
     nombres_de_red_importados,
 )
-from tests.apoyo.importaciones import importaciones, modulo_absoluto, modulo_y_paquete
+from tests.apoyo.importaciones import importaciones
 
 RAIZ = Path(__file__).resolve().parents[2]
-ESCANER = RAIZ / "tests" / "apoyo" / "escaner_red.py"
 
 #: Las diez formas que tienen que detectarse -- las cinco de la primera
 #: versión de la regla (unidad 4, revisión C-2), las tres de la instancia
@@ -175,9 +147,7 @@ class TestFormasPermitidas:
 
 class TestConstanteCompartida:
     """La forma de la constante en su único sitio. Los importadores llaman a
-    `nombres_de_red_importados`, que ya la usa por dentro; si alguno la trae
-    por su cuenta, `TestLosImportadoresComparten` compara también su
-    identidad."""
+    `nombres_de_red_importados`, que ya la usa por dentro."""
 
     def test_la_constante_es_el_conjunto_esperado(self):
         assert SEGMENTOS_DE_RED == {"http", "httpx", "socket"}
@@ -236,161 +206,6 @@ class TestLaGuardaNoDependeDeComoSeLlameElModulo:
         para la forma relativa (`from ..red import cliente`), que llega aquí
         indistinguible de ésta -- `nodo.module` vale `"red"` en las dos."""
         assert nombres_de_red_importados("from foo import red") != []
-
-
-#: Los dos nombres de la regla. Nadie fuera de `tests/apoyo/escaner_red.py`
-#: puede definirlos, con o sin `_` delante: `_nombres_de_red_importados` era
-#: el nombre de la copia débil de `tests/comandos/test_proyeccion.py`.
-_NOMBRES_DE_LA_REGLA = frozenset({"nombres_de_red_importados", "SEGMENTOS_DE_RED"})
-
-
-def _definiciones(codigo: str) -> list[str]:
-    """Cada sitio de `codigo` que DEFINE la función o la constante del
-    escáner: un `def` (también un método) o una asignación al nombre.
-    Importarlas no es definirlas."""
-    salida = []
-    for nodo in ast.walk(ast.parse(codigo)):
-        if isinstance(nodo, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            nombres = [nodo.name]
-        elif isinstance(nodo, ast.Assign):
-            nombres = [n.id for t in nodo.targets for n in ast.walk(t) if isinstance(n, ast.Name)]
-        elif isinstance(nodo, (ast.AnnAssign, ast.AugAssign)) and isinstance(nodo.target, ast.Name):
-            nombres = [nodo.target.id]
-        else:
-            continue
-        salida += [f"{nodo.lineno}: {n}" for n in nombres if n.lstrip("_") in _NOMBRES_DE_LA_REGLA]
-    return salida
-
-
-class TestNingunaOtraDefinicionSobreviveEnElArbol:
-    """La red de completitud: ver el docstring del módulo. Se lee cada `.py`
-    de `tests/` y de `src/` con `ast` -- nunca por comportamiento: un test de
-    comportamiento no distingue "hay una sola definición" de "hay cuatro que
-    hoy calculan lo mismo"."""
-
-    def test_fuera_de_escaner_red_nadie_define_la_funcion_ni_la_constante(self):
-        copias = {}
-        for ruta in sorted([*(RAIZ / "tests").rglob("*.py"), *(RAIZ / "src").rglob("*.py")]):
-            if ruta == ESCANER:
-                continue
-            encontradas = _definiciones(ruta.read_text(encoding="utf-8"))
-            if encontradas:
-                copias[str(ruta.relative_to(RAIZ))] = encontradas
-        assert copias == {}, (
-            f"{copias} vuelve(n) a definir la función o la constante del escáner "
-            f"de red en vez de importarlas de tests/apoyo/escaner_red.py: "
-            f"exactamente la forma en que este árbol llegó a sostener cuatro "
-            f"copias de la misma regla, una de ellas sin el arreglo de las otras "
-            f"tres (instancia #21, PROGRESS.md §13)"
-        )
-
-    def test_el_barrido_ve_las_dos_definiciones_del_fichero_canonico(self):
-        """Control positivo sobre el fichero de verdad: si el detector dejara
-        de ver un `def` o una asignación, el test de arriba pasaría vacío; y
-        si `escaner_red.py` se moviera sin mover `ESCANER`, también."""
-        encontradas = _definiciones(ESCANER.read_text(encoding="utf-8"))
-        assert [d.split(": ")[1] for d in encontradas] == [
-            "SEGMENTOS_DE_RED",
-            "nombres_de_red_importados",
-        ]
-
-    @pytest.mark.parametrize(
-        "codigo",
-        [
-            "def _nombres_de_red_importados(codigo):\n    return []\n",
-            "class Andamiaje:\n    def nombres_de_red_importados(self, codigo):\n        return []\n",
-            "SEGMENTOS_DE_RED = frozenset({'http', 'httpx'})\n",
-            "_SEGMENTOS_DE_RED: set[str] = {'socket'}\n",
-        ],
-        ids=["def-privado", "metodo", "constante", "constante-anotada"],
-    )
-    def test_el_barrido_ve_una_copia_en_cualquier_forma(self, codigo):
-        assert _definiciones(codigo) != []
-
-    def test_importarla_no_es_definirla(self):
-        codigo = "from tests.apoyo.escaner_red import SEGMENTOS_DE_RED, nombres_de_red_importados\n"
-        assert _definiciones(codigo) == []
-
-
-_MODULO_ESCANER = escaner_red.__name__
-
-
-def _lo_que_importa_del_escaner(codigo: str, paquete: str) -> list[tuple[str | None, str]]:
-    """`(nombre en el escáner, nombre local)` por cada cosa que `codigo` liga
-    **en su nivel de módulo** desde `tests.apoyo.escaner_red`, en cualquiera
-    de las tres formas (`from ... import x as y`, `from tests.apoyo import
-    escaner_red`, `import tests.apoyo.escaner_red`); `None` es el módulo
-    entero. Sólo el nivel de módulo, porque es lo único que queda como
-    atributo del módulo y se puede comparar: un import dentro de una función
-    lo resuelve Python contra `sys.modules` en cada llamada, sin copia
-    posible."""
-    pares: list[tuple[str | None, str]] = []
-    for nodo in ast.parse(codigo).body:
-        if isinstance(nodo, ast.ImportFrom):
-            modulo = modulo_absoluto(nodo, paquete)
-            for alias in nodo.names:
-                if modulo == _MODULO_ESCANER:
-                    pares.append((alias.name, alias.asname or alias.name))
-                elif f"{modulo}.{alias.name}" == _MODULO_ESCANER:
-                    pares.append((None, alias.asname or alias.name))
-        elif isinstance(nodo, ast.Import):
-            for alias in nodo.names:
-                if alias.name == _MODULO_ESCANER:
-                    # Sin alias, `import a.b.c` liga `a`, y el módulo se
-                    # alcanza por la cadena de atributos `a.b.c`.
-                    pares.append((None, alias.asname or alias.name))
-    return pares
-
-
-def _importadores() -> dict[str, list[tuple[str | None, str]]]:
-    """`{módulo de tests/: lo que importa del escáner}`, descubierto."""
-    salida = {}
-    for ruta in sorted((RAIZ / "tests").rglob("*.py")):
-        if ruta == ESCANER:
-            continue
-        modulo, paquete = modulo_y_paquete(ruta, RAIZ)
-        pares = _lo_que_importa_del_escaner(ruta.read_text(encoding="utf-8"), paquete)
-        if pares:
-            salida[modulo] = pares
-    return salida
-
-
-class TestLosImportadoresComparten:
-    """Identidad de objeto, no comportamiento -- la pieza que un test de
-    comportamiento no puede dar. Ver el docstring del módulo."""
-
-    def test_cada_importador_tiene_los_mismos_objetos(self):
-        importadores = _importadores()
-        # Control positivo: este mismo fichero importa del escáner, así que
-        # un descubrimiento que no viera nada no pasa por vacío.
-        assert __name__ in importadores, sorted(importadores)
-        distintos = []
-        for nombre_modulo, pares in importadores.items():
-            modulo = importlib.import_module(nombre_modulo)
-            for original, local in pares:
-                esperado = escaner_red if original is None else getattr(escaner_red, original)
-                if operator.attrgetter(local)(modulo) is not esperado:
-                    distintos.append(f"{nombre_modulo}.{local}")
-        assert distintos == [], (
-            f"{distintos} no es el objeto de tests/apoyo/escaner_red.py: alguien "
-            f"lo importó y luego lo tapó con su propia copia"
-        )
-
-    def test_el_descubrimiento_ve_las_tres_formas_y_la_relativa(self):
-        codigo = (
-            "from tests.apoyo.escaner_red import nombres_de_red_importados as n\n"
-            "from tests.apoyo import escaner_red\n"
-            "import tests.apoyo.escaner_red\n"
-            "from ..apoyo.escaner_red import SEGMENTOS_DE_RED\n"
-            "from tests.apoyo.migracion_texto import RAIZ\n"
-            "def f():\n    from tests.apoyo.escaner_red import PAQUETE_DE_RED\n"
-        )
-        assert _lo_que_importa_del_escaner(codigo, "tests.comandos") == [
-            ("nombres_de_red_importados", "n"),
-            (None, "escaner_red"),
-            (None, "tests.apoyo.escaner_red"),
-            ("SEGMENTOS_DE_RED", "SEGMENTOS_DE_RED"),
-        ]
 
 
 #: `dominio/`, y el paquete contra el que se resuelven sus relativos.

@@ -14,7 +14,6 @@ siquiera llega a la guarda de día.
 
 from __future__ import annotations
 
-import glob
 import itertools
 import json
 import re
@@ -1584,6 +1583,10 @@ class TestElUsoDeLaLineaDeOrdenes:
         assert excinfo.value.code == 2
 
     def test_el_uso_nombra_las_dos_formas(self, monkeypatch, capsys):
+        def no_conectar():
+            raise AssertionError("no debería haber conectado")
+
+        monkeypatch.setattr(proyeccion_boe, "conectar", no_conectar)
         monkeypatch.setattr(proyeccion_boe.sys, "argv", ["proyeccion_boe"])
         with pytest.raises(SystemExit):
             proyeccion_boe._main()

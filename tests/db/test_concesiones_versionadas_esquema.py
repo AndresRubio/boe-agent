@@ -216,13 +216,17 @@ class TestConcesionImportesNoNegativos:
     la fuente y que el proyecto quiere ver, no un CHECK que lo dejara pasar."""
 
     def test_importe_negativo_se_rechaza(self, conn):
-        # ayuda_equivalente también se pone en -1 (y no en el valor por
-        # defecto, 1000): si no, ayuda_equivalente > importe pasaría a ser
-        # verdad con la bandera por defecto en falso, y la fila violaría
-        # `concesion_bandera_coherente` primero -- este test tiene que
-        # aislar `concesion_importes_no_negativos`, no tropezar con otra.
+        # Sólo `importe` es malo: `ayuda_equivalente` se queda en 1000 y la
+        # bandera va en verdadero (1000 > -1), para que
+        # `concesion_bandera_coherente` -- que PostgreSQL comprueba antes, por
+        # orden alfabético -- pase y la que salte sea ésta. La versión anterior
+        # ponía también `ayuda_equivalente` en -1, y quitar la mitad `importe`
+        # de la CHECK la dejaba en verde: la mitad `ayuda_equivalente` paraba
+        # la fila igual (revisión de tests, 2026-10-13).
         with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_concesion(conn, importe=-1, ayuda_equivalente=-1)
+            _insertar_concesion(
+                conn, importe=-1, ayuda_equivalente=1000, ayuda_supera_importe=True
+            )
         assert excinfo.value.diag.constraint_name == "concesion_importes_no_negativos"
         conn.rollback()
 
@@ -249,11 +253,16 @@ class TestConcesionImportesFinitos:
 
     @pytest.mark.parametrize("valor_malo", ["NaN", "Infinity"])
     def test_importe_nan_o_infinito_se_rechaza(self, conn, valor_malo):
-        # ayuda_equivalente se pone al mismo valor malo para aislar esta
-        # restricción de `concesion_bandera_coherente` (NaN/Infinity en una
-        # sola de las dos columnas también dispararía esa otra CHECK).
+        # Sólo `importe` es malo. `1000 > 'NaN'` y `1000 > 'Infinity'` son
+        # `false` en `numeric`, así que con la bandera en falso
+        # `concesion_bandera_coherente` pasa y la que salta es ésta. La versión
+        # anterior ponía los dos importes al valor malo, y quitar la mitad
+        # `importe` de la CHECK la dejaba en verde (revisión de tests,
+        # 2026-10-13).
         with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_concesion(conn, importe=valor_malo, ayuda_equivalente=valor_malo)
+            _insertar_concesion(
+                conn, importe=valor_malo, ayuda_equivalente=1000, ayuda_supera_importe=False
+            )
         assert excinfo.value.diag.constraint_name == "concesion_importes_no_negativos"
         conn.rollback()
 
@@ -261,7 +270,8 @@ class TestConcesionImportesFinitos:
         """Solo `ayuda_equivalente` es mala; `importe` es finito. El test que
         había aquí tenía el cuerpo idéntico al de arriba (los dos importes al
         valor malo), y quitar la mitad `ayuda_equivalente` de la CHECK dejaba
-        el fichero en verde: la mitad `importe` paraba la fila igual.
+        el fichero en verde: la mitad `importe` paraba la fila igual. Los dos
+        tests de `importe` de arriba aíslan ya la otra mitad.
 
         `'Infinity'::numeric > 1000` es `true`, así que la bandera va en
         verdadero: en falso, la fila violaría también

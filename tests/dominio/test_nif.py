@@ -145,7 +145,8 @@ class TestFormaJuridica:
 
     Se elige la definición del esquema, y `boe_agent.dominio.nif` pasa a ser su
     dueño: `LETRAS_DE_PERSONA_JURIDICA` se escribe **una vez**, y
-    `TestLasDiecisieteLetrasDeLaOrdenSeEscribenUnaSolaVez` comprueba
+    `TestElPatronDeLaMigracionNoSeMueveSinElCodigo::test_las_diecisiete_letras_de_la_orden_se_escriben_una_sola_vez`
+    comprueba
     contra el texto de la migración que la copia de SQL no se ha movido."""
 
     @pytest.mark.parametrize(

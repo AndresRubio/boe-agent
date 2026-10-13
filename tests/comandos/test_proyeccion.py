@@ -2904,7 +2904,6 @@ class TestElParteDeUnaCorridaParada:
 
         # La aritmética: sólo lo proyectado aporta denominador.
         assert error.leidos == 2000
-        assert error.leidos != 1000 * self.VENTANAS_PEDIDAS  # no es el rango pedido
         assert len(error.proyectadas) == 2
         assert len(error.proyectadas) + len(error.con_fallo) == 4  # ni lo intentado
 

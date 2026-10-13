@@ -1,7 +1,8 @@
 """Tests de `boe_agent.dominio.ruta_concesion`: el cargador de etiquetas de P4.
 
 Puros, sin marcas -- no abren conexión ni tocan la red. Los CSV de prueba
-se escriben en `tmp_path`; el CSV empaquetado se comprueba sólo si existe.
+se escriben en `tmp_path`; los empaquetados se leen siempre, sin `skipif`:
+si uno desaparece, la suite falla.
 """
 
 from __future__ import annotations

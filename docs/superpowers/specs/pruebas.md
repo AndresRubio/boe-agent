@@ -11,9 +11,9 @@ because their subject is not a module:
 
 | | |
 |---|---|
-| `tests/apoyo/` | what several test files share and must not be duplicated: `escaner_red`, `migracion_texto`, `servidor_concesiones` |
+| `tests/apoyo/` | what several test files share and must not be duplicated: `escaner_red`, `importaciones`, `migracion_texto`, `servidor_concesiones`, `base_demo` |
 | `tests/bdd/` | the Gherkin acceptance gates, with `features/` beside them |
-| `tests/guardas/` | checks over the whole tree rather than over a module |
+| `tests/guardas/` | checks over the whole tree rather than over a module: `importe` is never aggregated, and the package import rules of `AGENTS.md` (`test_capas.py`) |
 | `tests/fixtures/` | data captured from the real API, and the scripts that capture it |
 
 Two consequences worth knowing before adding a file:
