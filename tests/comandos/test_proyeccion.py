@@ -1343,13 +1343,13 @@ class TestPurezaEstructural:
     fuga llega a este módulo por dos caminos, y los dos acaban en
     `fuentes.bdns`:
 
-    - directo: `comandos/proyeccion.py:32`, `from boe_agent.fuentes.bdns
-      import ENDPOINT_CONCESIONES`;
+    - directo: `from boe_agent.fuentes.bdns import ENDPOINT_CONCESIONES`
+      en `comandos/proyeccion.py`;
     - por `db/`: `db.paginas_redactadas`, que este módulo importa y que
       `db.concesiones_versionadas` también importa, importa `fuentes.bdns`.
       (`db.conteos` lo importa igual, pero este módulo no lo carga.)
 
-    Quitar la línea 32 sola no basta: el camino de `db/` sigue abierto.
+    Quitar ese import solo no basta: el camino de `db/` sigue abierto.
     Mientras exista, tiene que estar medido y no sólo declarado: se marca
     `xfail(strict=True)` para que el día que se cierre, la tanda lo diga
     (XPASS) en vez de quedarse callada."""
@@ -1360,8 +1360,8 @@ class TestPurezaEstructural:
             "fuga estructural conocida y medida: importar "
             "boe_agent.comandos.proyeccion carga httpx y boe_agent.red.cliente "
             "porque llega a boe_agent.fuentes.bdns por dos caminos -- directo "
-            "(comandos/proyeccion.py:32, from boe_agent.fuentes.bdns import "
-            "ENDPOINT_CONCESIONES) y por boe_agent.db.paginas_redactadas, que "
+            "(from boe_agent.fuentes.bdns import ENDPOINT_CONCESIONES, en "
+            "comandos/proyeccion.py) y por boe_agent.db.paginas_redactadas, que "
             "importa fuentes.bdns y que boe_agent.db.concesiones_versionadas "
             "importa a su vez. boe_agent.parseo.concesiones no carga ninguno de "
             "los dos. Si algún día se cierran los dos caminos, este test pasa "

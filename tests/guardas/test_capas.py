@@ -2,7 +2,7 @@
 entero: el paquete en el que vive un fichero es lo primero que dice qué puede
 importar.
 
-Las cinco reglas, con las palabras de `AGENTS.md`:
+Las siete reglas, con las palabras de `AGENTS.md`:
 
 1. `dominio`: *«Nothing under `dominio/` may acquire a dependency»*. Sólo la
    librería estándar, y de `boe_agent` sólo `dominio/`.
@@ -17,6 +17,14 @@ Las cinco reglas, con las palabras de `AGENTS.md`:
    propio paquete). El `httpx` de `pregunta/traductor.py` hacia Ollama es la
    excepción escrita, y no es de `boe_agent`.
 5. `web`: *«only comandos/web.py imports it»*, desde fuera de `web/`.
+6. `fuentes`: *«must not do HTTP handling, retries or status branching»*. La
+   parte que se lee en los imports: ninguna librería de red directa
+   (`SEGMENTOS_DE_RED`: `httpx`, `http`, `socket`); la red le llega por
+   `red/`, que sí puede importar.
+7. `web_importa`: *«`web/` imports `db/`, `dominio/`, `pregunta/` and the
+   readers and line-builders of `comandos/`»*. Dentro de `boe_agent`, nada
+   más (ni `red/`, ni `fuentes/`, ni `parseo/`); qué lectores de `comandos/`
+   usa no lo decide un import.
 
 Cómo se lee: `tests.apoyo.importaciones`, con `ast.walk` (un import dentro de
 una función cuenta: `comandos/web.py` importa `web/` dentro de `_main`) y los
@@ -41,6 +49,7 @@ from typing import NamedTuple
 
 import pytest
 
+from tests.apoyo.escaner_red import SEGMENTOS_DE_RED
 from tests.apoyo.importaciones import importaciones, modulo_absoluto, modulo_y_paquete
 
 SRC = Path(__file__).resolve().parents[2] / "src"
@@ -48,6 +57,7 @@ SRC = Path(__file__).resolve().parents[2] / "src"
 DEBAJO_DE_COMANDOS = frozenset({"dominio", "red", "fuentes", "parseo", "db", "pregunta"})
 RED_NO_CONOCE = frozenset({"fuentes", "parseo", "db", "comandos", "pregunta", "web"})
 PREGUNTA_SOLO_IMPORTA = frozenset({"pregunta", "db", "dominio"})
+WEB_SOLO_IMPORTA = frozenset({"web", "db", "dominio", "pregunta", "comandos"})
 ENTRADA_DE_WEB = "boe_agent.comandos.web"
 
 
@@ -98,12 +108,27 @@ def _web(modulo: str, nombre: str) -> str | None:
     return None
 
 
+def _fuentes(modulo: str, nombre: str) -> str | None:
+    if _capa(modulo) == "fuentes" and _capa(nombre) is None and nombre.split(".")[0] in SEGMENTOS_DE_RED:
+        return f"fuentes/ no hace HTTP: la red le llega por red/, y esto es {nombre}"
+    return None
+
+
+def _web_importa(modulo: str, nombre: str) -> str | None:
+    capa = _capa(nombre)
+    if _capa(modulo) == "web" and capa is not None and capa not in WEB_SOLO_IMPORTA:
+        return f"web/ sólo importa db/, dominio/, pregunta/ y comandos/ de boe_agent, y esto es {capa or 'la raíz'}"
+    return None
+
+
 REGLAS = {
     "dominio": _dominio,
     "red": _red,
     "comandos": _comandos,
     "pregunta": _pregunta,
     "web": _web,
+    "fuentes": _fuentes,
+    "web_importa": _web_importa,
 }
 
 
@@ -119,7 +144,7 @@ class Violacion(NamedTuple):
 
 
 def violaciones(modulo: str, paquete: str, codigo: str) -> list[Violacion]:
-    """Cada import de `codigo` que rompe alguna de las cinco reglas."""
+    """Cada import de `codigo` que rompe alguna de las siete reglas."""
     salida = []
     for imp in importaciones(codigo, paquete):
         for nombre_regla, regla in REGLAS.items():
@@ -146,7 +171,7 @@ class TestElArbolDeVerdad:
         """Control del descubrimiento: si la ruta de `src/` se rompiera, el
         test de arriba compararía una lista vacía contra otra."""
         capas = {_capa(modulo) for modulo, _, _ in _modulos_de_src()}
-        nombradas = DEBAJO_DE_COMANDOS | RED_NO_CONOCE | PREGUNTA_SOLO_IMPORTA | {"comandos", "web"}
+        nombradas = DEBAJO_DE_COMANDOS | RED_NO_CONOCE | PREGUNTA_SOLO_IMPORTA | WEB_SOLO_IMPORTA
         assert nombradas <= capas, nombradas - capas
 
 
@@ -173,6 +198,16 @@ MARCADAS = [
     ("web", "boe_agent.comandos.otro", "def _main():\n    from ..web import app\n"),
     ("web", "boe_agent.db.falso", "from .. import web\n"),
     ("web", "boe_agent", "from . import web\n"),
+    ("fuentes", "boe_agent.fuentes.falso", "import httpx\n"),
+    ("fuentes", "boe_agent.fuentes.falso", "def f():\n    from http import HTTPStatus\n"),
+    ("fuentes", "boe_agent.fuentes.falso", "class C:\n    import socket\n"),
+    ("fuentes", "boe_agent.fuentes.falso", "import http.client as cliente_http\n"),
+    *[
+        ("web_importa", "boe_agent.web.falso", f"from ..{capa} import algo\n")
+        for capa in sorted({"red", "fuentes", "parseo"})
+    ],
+    ("web_importa", "boe_agent.web.falso", "def f():\n    from boe_agent.fuentes import bdns\n"),
+    ("web_importa", "boe_agent.web.falso", "import boe_agent\n"),
 ]
 
 
@@ -200,6 +235,8 @@ PERMITIDAS = [
     ("boe_agent.red.cliente", "import httpx\nfrom boe_agent.dominio.errores import ErrorIngesta\n"),
     ("boe_agent.dominio.entrada_ficha", "from boe_agent.dominio import nif\nfrom . import mascara\n"),
     ("boe_agent.dominio.calendario", "from __future__ import annotations\nimport datetime\n"),
+    ("boe_agent.fuentes.bdns", "from boe_agent.red.cliente import Cliente\nfrom urllib.parse import urlencode\n"),
+    ("boe_agent.web.app", "from boe_agent.pregunta import flujo\nfrom fastapi import FastAPI\n"),
 ]
 
 

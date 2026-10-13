@@ -732,7 +732,8 @@ class TestCompletitudRestricciones:
     tanda completa se quedó en verde -- ver el report de esta tarea para
     la salida exacta.
 
-    Mismo patrón que en `test_l1_esquema.py`: `pg_constraint` con los
+    Mismo patrón que `TestCompletitudClasificacion` en
+    `test_concesiones_versionadas.py`: `pg_constraint` con los
     cinco tipos (no sólo `'c'`) unido con `pg_index` (para un índice único
     suelto, que `pg_constraint` no ve). Para `conteos_dia` la unión no
     añade nada sobre `pg_constraint` -- no hay ningún índice suelto además
@@ -780,7 +781,7 @@ class TestColumnasNotNull:
     """Unidad 4, limpieza de integración: la mitad de la red que
     `pg_constraint`/`pg_index` no puede dar por sí solos -- `NOT NULL`
     vive en `pg_attribute` (`attnotnull`), igual que en
-    `test_l1_esquema.py`. Verificado en esta ronda: quitar el `NOT NULL`
+    `test_concesiones_versionadas_esquema.py::TestColumnasNotNull`. Verificado en esta ronda: quitar el `NOT NULL`
     de una columna de prueba dejó la tanda completa en verde antes de este
     test -- ver el report de esta tarea.
 

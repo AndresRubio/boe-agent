@@ -2,9 +2,10 @@
 
 Capa `comandos/`. **No sale a la red**: ninguna función de aquí recibe un
 `Cliente` ni el fichero importa `httpx`. No es transitivo -- importar el módulo
-arrastra `httpx` y `red.cliente` vía `fuentes.bdns`, que importa este módulo
-(`ENDPOINT_CONCESIONES`) y también `db.paginas_redactadas` (al que llega por
-`db.concesiones_versionadas`): fuga conocida y fuera de alcance, medida por el
+arrastra `httpx` y `red.cliente`, porque llega a `fuentes.bdns` por dos
+caminos: lo importa él (`ENDPOINT_CONCESIONES`) y lo importa
+`db.paginas_redactadas`, que este módulo importa directamente y a través de
+`db.concesiones_versionadas`. Fuga conocida y fuera de alcance, medida por el
 `xfail` de `tests/comandos/test_proyeccion.py::TestPurezaEstructural`.
 
 Invariantes:

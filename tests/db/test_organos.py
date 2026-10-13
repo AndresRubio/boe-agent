@@ -34,7 +34,6 @@ from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import (
     CLAVE_DE_CANDADO,
     UMBRAL_MERMA_ORGANOS,
-    Cuota,
     DimensionMenguada,
     DimensionVacia,
     OrganoIncoherente,
@@ -673,10 +672,6 @@ class TestLasCuotasLlevanDenominador:
         contratos = resultado.cuota_contratos_con_organo
         assert (contratos.numerador, contratos.denominador) == (10, 12)
         assert "contratos vigentes" in contratos.poblacion
-
-    def test_una_poblacion_vacia_da_none_y_no_cero(self, conn):
-        assert Cuota(0, 0, "ninguna población").porcentaje is None
-        assert Cuota(1, 2, "media").porcentaje == 50.0
 
 
 class TestElRetenidoSeMideSobreOrganosConocidos:

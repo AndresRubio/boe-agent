@@ -717,6 +717,63 @@ class TestLapidas:
         assert filas[1]["valid_to"] is None
 
 
+@pytest.mark.db
+class TestLosIdsCuarentenadosNoRecibenLapida:
+    """`ids_cuarentenados` es la otra mitad del paso de lápidas: un `id` que
+    el parser apartó en esta pasada sigue publicado, y su versión vigente no
+    se entierra. Hasta la revisión de tests del 2026-10-13 (§1.10) ningún test
+    pasaba un `ids_cuarentenados` no vacío, y `VentanaMenguada` sólo se probaba
+    desde el conductor (`tests/comandos/test_proyeccion.py`)."""
+
+    def test_un_id_apartado_conserva_su_version_vigente(self, conn):
+        """El hueco que `VentanaMenguada` no cubre: seis vigentes y uno
+        apartado. Sin nombrarlo sobrevivirían cinco de seis, por encima de
+        `UMBRAL_MERMA`, y la lápida falsa caería en silencio."""
+        n = MINIMO_PARA_JUZGAR_MERMA + 1
+        registros = _organizaciones(n)
+        _guardar(conn, _parsear(registros))
+        conn.commit()
+        apartado = registros[-1]["id"]
+        assert n - 1 >= UMBRAL_MERMA * n, "el caso tiene que quedar por encima del umbral"
+
+        reparto = _guardar(conn, _parsear(_organizaciones(n - 1)), ids_cuarentenados={apartado})
+        conn.commit()
+
+        assert reparto == _reparto(sin_cambios=n - 1)
+        (fila,) = _filas(conn, apartado)
+        assert fila["valid_to"] is None
+
+    def test_una_ventana_casi_entera_apartada_no_es_una_ventana_menguada(self, conn):
+        n = MINIMO_PARA_JUZGAR_MERMA + 1
+        registros = _organizaciones(n)
+        _guardar(conn, _parsear(registros))
+        conn.commit()
+
+        reparto = _guardar(
+            conn,
+            _parsear(_organizaciones(1)),
+            ids_cuarentenados={r["id"] for r in registros[1:]},
+        )
+        conn.commit()
+
+        assert reparto == _reparto(sin_cambios=1)
+        assert len(vigentes(conn, ventana=VENTANA)) == n
+
+    def test_sin_nombrarlos_la_misma_ventana_es_menguada_y_no_deja_lapidas(self, conn):
+        """El control del anterior: la misma entrada sin `ids_cuarentenados`
+        salta, así que lo que la deja pasar allí es la lista y no el umbral."""
+        n = MINIMO_PARA_JUZGAR_MERMA + 1
+        registros = _organizaciones(n)
+        _guardar(conn, _parsear(registros))
+        conn.commit()
+
+        with pytest.raises(VentanaMenguada, match=f"lápida a {n - 1} de las {n}"):
+            _guardar(conn, _parsear(_organizaciones(1)))
+        conn.rollback()
+
+        assert len(vigentes(conn, ventana=VENTANA)) == n
+
+
 # --- las tres guardas --------------------------------------------------------
 
 
