@@ -19,6 +19,10 @@ from boe_agent.db.migraciones import EsquemaIncompleto
 
 ROL_PAGINAS = "boe_demo_paginas"
 ROL_CHAT = "boe_demo_chat"
+#: El dueño de las vistas y funciones de `demo_chat` (G1 §2.5): no entra, lee lo que
+#: leen las páginas. Una vista corre con los derechos de su dueño y un `SECURITY
+#: DEFINER` con los del suyo; sin él serían los del superusuario.
+ROL_DEFINIDOR = "boe_demo_definidor"
 
 VISTAS = (
     "v_adjudicacion",
@@ -267,6 +271,11 @@ def bloque_de_permisos() -> str:
                   for f in FUNCIONES)
     lineas.extend(f"GRANT EXECUTE ON FUNCTION public.{f} TO {ROL_CHAT};"
                   for f in FUNCIONES_DE_LAS_VISTAS_DEL_CHAT)
+    # El dueño de los envoltorios de `demo_chat` llama a las funciones de `public`
+    # con sus propios derechos (G1 §2.5): justo éstas, y nada más de `public`
+    # que lo que sus vistas leen (concedido en el bucle de `roles_demo.sql`).
+    lineas.extend(f"GRANT EXECUTE ON FUNCTION public.{f} TO {ROL_DEFINIDOR};"
+                  for f in FUNCIONES)
     lineas.append(f"SET {AJUSTE_RELACIONES_CHAT} = '")
     lineas.extend(sorted(RELACIONES_CHAT))
     lineas.append(" ".join(("l0_documentos", *COLUMNAS_L0_DOCUMENTOS)))

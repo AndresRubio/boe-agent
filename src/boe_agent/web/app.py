@@ -14,7 +14,7 @@ ni una menos (§4.1).
 
 import re
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import psycopg
@@ -29,8 +29,8 @@ from boe_agent.db.conexion import conectar
 from boe_agent.db.lectura import leer
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.dominio.entrada_ficha import Enmascarado, Nif, Texto, clasificar
-from boe_agent.pregunta import flujo
-from boe_agent.web import enlaces, maqueta
+from boe_agent.pregunta import coste, flujo
+from boe_agent.web import cupo, enlaces, maqueta
 from boe_agent.web.forma import formar
 
 PLANTILLAS = Jinja2Templates(directory=str(Path(__file__).parent / "plantillas"))
@@ -198,7 +198,12 @@ TITULO_DEL_RESULTADO = {
     "tiempo": "la consulta no acabó",
     "modelo": "no hubo respuesta del modelo",
     "salida_no_valida": "la salida del modelo no es el JSON pedido (sin interpretar)",
+    "cara": "la consulta no corrió: es demasiado cara",
 }
+
+#: Las salidas que no son una respuesta del modelo ni de la base y van sin tarjeta
+#: (una llamada de aviso con la pregunta en la caja): la pregunta larga y las del cupo.
+SIN_TARJETA = ("pregunta_larga", "cupo", "ocupado")
 
 #: DW-11 (el dueño, 2026-10-02): una demo en pantalla no hace fichas de personas.
 MENSAJE_PERSONA = "la demo no muestra fichas de personas físicas"
@@ -232,14 +237,27 @@ def contexto_del_chat(valor, r, lineas, *, sin_enlace) -> dict:
         "dos_libros": r is not None and len(r.libros) == 2,
         "aviso_dos_libros": AVISO_DOS_LIBROS,
         "titulo_del_resultado": TITULO_DEL_RESULTADO,
+        "sin_tarjeta": SIN_TARJETA,
         "ejemplos": EJEMPLOS_DE_PREGUNTA,
         "sin_enlace": sin_enlace,
     }
 
 
+#: Lo que dice la página cuando una pregunta no entra (G1 §2.3), sin tarjeta.
+MENSAJE_CUPO_MINUTO = ("demasiadas preguntas seguidas desde esta dirección:"
+                       " vuelve a intentarlo en {segundos} s")
+MENSAJE_CUPO_DIA = "la demo ha agotado las preguntas de hoy: vuelve mañana"
+MENSAJE_OCUPADO = "hay otra pregunta en marcha: vuelve a intentarlo en unos segundos"
+
+
 @dataclass(frozen=True)
 class Configuracion:
-    """Lo que la app necesita, leído del entorno por `comandos/web.py`."""
+    """Lo que la app necesita, leído del entorno por `comandos/web.py`.
+
+    `cupo` es un `cupo.Cupo` (G1 §2.3), o `None` para uno con los valores por
+    defecto; `cabecera_ip`, la cabecera de la que leer la dirección del
+    cliente cuando hay un proxy de confianza delante (vacía: la de la
+    conexión, y un cliente no elige la suya)."""
 
     dsn_paginas: str
     dsn_chat: str
@@ -247,6 +265,9 @@ class Configuracion:
     esquema_texto: str = ""
     ejemplos: tuple = ()
     presupuesto: float = flujo.PRESUPUESTO
+    coste_maximo: float = coste.COSTE_MAXIMO
+    cupo: object | None = None
+    cabecera_ip: str = ""
 
 
 def crear_app(config: Configuracion) -> FastAPI:
@@ -416,32 +437,68 @@ def crear_app(config: Configuracion) -> FastAPI:
             request, "ficha", lineas_de_ficha(texto), clave="ficha", activo="ficha",
             formulario="ficha", valor=texto)
 
-    @app.get("/preguntar", response_class=HTMLResponse)
-    def pagina_preguntar(request: Request, q: str = ""):
-        texto = q.strip()
-        r = None
-        sin = frozenset()
-        if len(texto) > LARGO_MAXIMO_PREGUNTA:
-            # Ni modelo ni base: no hay nada que preguntar con eso.
-            r = flujo.Respuesta("", "pregunta_larga", error=MENSAJE_PREGUNTA_LARGA)
-        elif texto:
-            # Antes de gastar el tiempo del modelo: si la copia no responde, el
-            # 503 sale ya y no tras minutos de espera.
-            sin = sin_enlace()
-            if config.traductor is None:
-                r = flujo.Respuesta(texto, "modelo", error="la demo arrancó sin modelo")
-            else:
-                r = flujo.preguntar(
-                    texto, traductor=config.traductor,
-                    conectar_chat=lambda: conectar(config.dsn_chat),
-                    esquema_texto=config.esquema_texto, ejemplos=config.ejemplos,
-                    presupuesto=config.presupuesto)
-                print(flujo.linea_de_registro(r), flush=True)
+    el_cupo = config.cupo if config.cupo is not None else cupo.Cupo()
+
+    def direccion(request: Request) -> str:
+        """De dónde viene la pregunta, para el cupo: la cabecera configurada
+        (su primer valor: tras un proxy, el cliente va primero) o la conexión."""
+        if config.cabecera_ip:
+            valor = request.headers.get(config.cabecera_ip, "")
+            if valor.strip():
+                return valor.split(",")[0].strip()
+        return request.client.host if request.client else ""
+
+    def respuesta_del_chat(request, texto, r, *, sin=frozenset(), estado=200, espera=None):
         lineas = []
         if r is not None:
             for libro in sorted(r.libros):
                 lineas.extend(metricas.lineas_companeras(libro, r.cobertura))
+        cabeceras = {"Retry-After": str(espera)} if espera is not None else None
+        # La pregunta vuelve tapada (G1 §2.6): un DNI tecleado no se repite en pantalla.
+        valor = enlaces.enmascarar_personas(texto)
+        if r is not None:
+            r = replace(r, pregunta=enlaces.enmascarar_personas(r.pregunta))
         return PLANTILLAS.TemplateResponse(
-            request, "preguntar.html", contexto_del_chat(texto, r, lineas, sin_enlace=sin))
+            request, "preguntar.html", contexto_del_chat(valor, r, lineas, sin_enlace=sin),
+            status_code=estado, headers=cabeceras)
+
+    @app.get("/preguntar", response_class=HTMLResponse)
+    def pagina_preguntar(request: Request, q: str = ""):
+        texto = q.strip()
+        if len(texto) > LARGO_MAXIMO_PREGUNTA:
+            # Ni modelo ni base: no hay nada que preguntar con eso.
+            return respuesta_del_chat(
+                request, texto, flujo.Respuesta("", "pregunta_larga", error=MENSAJE_PREGUNTA_LARGA))
+        if not texto:
+            return respuesta_del_chat(request, texto, None)
+        if config.traductor is None:
+            return respuesta_del_chat(
+                request, texto, flujo.Respuesta(texto, "modelo", error="la demo arrancó sin modelo"))
+        # La plaza y el cupo (G1 §2.3), antes de tocar el modelo: lo que no
+        # entra no cuesta nada y lo sabe en el acto. La plaza primero: un 503,
+        # por plaza ocupada o por la copia caída, no gasta el minuto ni el día.
+        with el_cupo.plaza() as libre:
+            if not libre:
+                return respuesta_del_chat(
+                    request, texto, flujo.Respuesta("", "ocupado", error=MENSAJE_OCUPADO),
+                    estado=503, espera=cupo.ESPERA_DE_LA_PLAZA)
+            # Antes de gastar el cupo y el tiempo del modelo: si la copia no
+            # responde, el 503 sale ya, y sólo cuenta lo que llegaría al modelo.
+            sin = sin_enlace()
+            rechazo = el_cupo.contar(direccion(request))
+            if rechazo is not None:
+                mensaje = (MENSAJE_CUPO_MINUTO.format(segundos=rechazo.espera)
+                           if rechazo.motivo == "minuto" else MENSAJE_CUPO_DIA)
+                return respuesta_del_chat(
+                    request, texto, flujo.Respuesta("", "cupo", error=mensaje),
+                    estado=429, espera=rechazo.espera)
+            r = flujo.preguntar(
+                texto, traductor=config.traductor,
+                conectar_chat=lambda: conectar(config.dsn_chat),
+                esquema_texto=config.esquema_texto, ejemplos=config.ejemplos,
+                presupuesto=config.presupuesto, coste_maximo=config.coste_maximo)
+            # El registro tapa lo que el visitante tecleó y lo que el modelo copió de ello.
+            print(enlaces.enmascarar_personas(flujo.linea_de_registro(r)), flush=True)
+        return respuesta_del_chat(request, texto, r, sin=sin)
 
     return app

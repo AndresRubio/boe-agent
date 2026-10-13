@@ -42,7 +42,7 @@ import psycopg
 from boe_agent.comandos import web
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import EsquemaIncompleto
-from boe_agent.pregunta import ejecucion, esquema, evaluacion, flujo, instrucciones
+from boe_agent.pregunta import coste, ejecucion, esquema, evaluacion, flujo, instrucciones
 from boe_agent.pregunta.traductor import ModeloNoResponde, TraductorOllama, prompt_del_modelo
 
 URL_POR_DEFECTO = "http://localhost:11434"
@@ -116,6 +116,12 @@ def _main(argv: list[str] | None = None) -> None:
         print(f"no se puede leer la copia de la demo: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
     ejemplos = instrucciones.cargar_ejemplos()
+    # La misma puerta de coste que la app (G1 §3), con el mismo valor del entorno.
+    try:
+        coste_maximo = web.limites_del_entorno(os.environ)["coste_maximo"]
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        raise SystemExit(2) from exc
     _comprobar_las_referencias(tramo, dsn)
     url = os.environ.get("BOE_DEMO_MODELO_URL", URL_POR_DEFECTO)
     try:
@@ -143,7 +149,8 @@ def _main(argv: list[str] | None = None) -> None:
             print(f"carga y calentamiento: {time.monotonic() - inicio:.1f} s"
                   f" · el prompt fijo ocupa {fichas} de {web.NUM_CTX} fichas")
             try:
-                _puntuar_el_tramo(tramo, dsn, traductor, esquema_texto, ejemplos)
+                _puntuar_el_tramo(tramo, dsn, traductor, esquema_texto, ejemplos,
+                                  coste_maximo=coste_maximo)
             except psycopg.OperationalError as exc:
                 print(f"la copia de la demo dejó de responder: {exc}", file=sys.stderr)
                 codigo = 2
@@ -188,14 +195,16 @@ def _comprobar_las_referencias(tramo: str, dsn: str) -> None:
         raise SystemExit(2)
 
 
-def _puntuar_el_tramo(tramo: str, dsn: str, traductor, esquema_texto: str, ejemplos) -> None:
+def _puntuar_el_tramo(tramo: str, dsn: str, traductor, esquema_texto: str, ejemplos, *,
+                      coste_maximo: float = coste.COSTE_MAXIMO) -> None:
     puntuaciones = []
     for p in evaluacion.cargar_preguntas(ruta=RUTA_PREGUNTAS):
         if p.tramo != tramo:
             continue
         r = flujo.preguntar(p.pregunta, traductor=traductor,
                             conectar_chat=lambda: conectar(dsn),
-                            esquema_texto=esquema_texto, ejemplos=ejemplos)
+                            esquema_texto=esquema_texto, ejemplos=ejemplos,
+                            coste_maximo=coste_maximo)
         lectura = conectar(dsn)
         leidas: list[str] = []
         ilegible = None

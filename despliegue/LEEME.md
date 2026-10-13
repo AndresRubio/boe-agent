@@ -50,6 +50,26 @@ el de 5433.
 Las claves por defecto se cambian con `BOE_DEMO_CLAVE_ADMIN` (el dueño, `boe`),
 `BOE_DEMO_CLAVE_PAGINAS` y `BOE_DEMO_CLAVE_CHAT`, antes del primer arranque.
 
+## Los límites del chat (unidad G1)
+
+Opcionales, leídos por `comandos.web` al arrancar (y `BOE_DEMO_COSTE_MAXIMO` también por
+`comandos.evaluar_preguntas`); con un valor mal escrito sale con 2 y nombra la variable:
+
+- `BOE_DEMO_COSTE_MAXIMO` (`10000000`): el coste estimado del plan por encima del cual una
+  consulta del modelo no corre; `0` apaga la puerta.
+- `BOE_DEMO_PREGUNTAS_POR_MINUTO` (`6`): preguntas por dirección en un minuto deslizante.
+- `BOE_DEMO_PREGUNTAS_POR_DIA` (`500`): preguntas de todos en un día UTC.
+- `BOE_DEMO_CABECERA_IP` (vacía): la cabecera de la que leer la dirección del cliente
+  (`X-Forwarded-For`) **sólo** con un proxy de confianza delante; vacía, cuenta la conexión.
+  Se lee el primer valor, así que el proxy ha de **sobrescribir** la cabecera con la
+  dirección que ve, no añadirse a la que traiga el cliente: si la añade, el cliente pone
+  la suya y cambia de dirección a voluntad (el día y la plaza siguen contando).
+
+Una pregunta a la vez llega al modelo: la segunda recibe un 503 con `Retry-After: 5`. Una
+copia ya creada (volumen con datos) conserva los roles del fichero con el que arrancó: para
+que tenga `boe_demo_definidor` y los límites nuevos, `down -v` y `up`, o `roles_demo.sh`
+dentro del contenedor de `db`.
+
 ## La demo empaquetada (web + copia)
 
 `web` es la imagen de `despliegue/Dockerfile` (sin datos ni modelo dentro) y escucha en

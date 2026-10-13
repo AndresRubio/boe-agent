@@ -203,6 +203,51 @@ def test_los_dos_libros(preguntar):
     assert r.libros == {"concesiones", "contratos"}
 
 
+CARA = "SELECT count(*) AS n FROM concesion a, concesion b"
+
+
+def test_una_consulta_cara_se_reintenta_con_la_pista(preguntar):
+    # La puerta de coste (G1 §2.1): con un máximo diminuto el producto cartesiano no corre.
+    falso = Falso(_t(CARA), _t("SELECT 1 AS n"))
+    r = preguntar(falso, coste_maximo=1.0)
+    assert (r.resultado, r.intento) == ("filas", 2)
+    pista = falso.llamadas[1][0][-1].contenido
+    assert "demasiado cara" in pista and "escribe una más barata" in pista
+
+
+def test_dos_consultas_caras(preguntar):
+    r = preguntar(Falso(_t(CARA), _t(CARA)), coste_maximo=1.0)
+    assert (r.resultado, r.intento, r.sql) == ("cara", 2, CARA)
+    assert "coste estimado" in r.error and "el máximo es 1" in r.error
+
+
+def test_el_maximo_por_defecto_deja_pasar_las_consultas_de_la_demo(preguntar):
+    r = preguntar(Falso(_t("SELECT count(*) AS n FROM concesion")))
+    assert r.resultado == "filas"
+
+
+def test_un_plan_ilegible_es_un_error_sin_reintento(preguntar, monkeypatch):
+    from boe_agent.pregunta import ejecucion
+    monkeypatch.setattr(ejecucion, "plan", lambda conn, sql: [{"Plan": {}}])
+    falso = Falso(_t("SELECT 1 AS n"), _t("SELECT 2 AS n"))
+    r = preguntar(falso)
+    assert (r.resultado, r.intento) == ("error", 1) and "Total Cost" in r.error
+    assert len(falso.llamadas) == 1
+
+
+def test_un_solo_explain_por_pregunta(preguntar, monkeypatch):
+    # El plan de la puerta es el que `libros` usa: no hay un segundo EXPLAIN.
+    from boe_agent.pregunta import ejecucion
+    original, veces = ejecucion.plan, []
+
+    def contado(conn, sql):
+        veces.append(sql)
+        return original(conn, sql)
+    monkeypatch.setattr(ejecucion, "plan", contado)
+    r = preguntar(Falso(_t("SELECT 1 AS n")))   # ni columna `libro` ni nombre: va al plan
+    assert r.resultado == "filas" and len(veces) == 1
+
+
 def test_la_linea_de_registro(preguntar):
     r = preguntar(Falso(_t("SELECT 1 AS n")))
     linea = json.loads(flujo.linea_de_registro(r))

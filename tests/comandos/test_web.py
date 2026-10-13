@@ -99,12 +99,46 @@ def test_main_calienta_y_sirve_en_el_puerto_8000(entorno, monkeypatch, capsys):
 
     monkeypatch.setattr(uvicorn, "run", lambda app, **kw: servidos.append((app, kw)))
     web._main(["--host", "0.0.0.0"])
-    assert servidos and servidos[0][1] == {"host": "0.0.0.0", "port": 8000}
+    # Sin el registro de accesos de uvicorn (G1 §2.6): imprimiría la URL con la pregunta.
+    assert servidos and servidos[0][1] == {"host": "0.0.0.0", "port": 8000, "access_log": False}
     assert creados[0].url == "http://localhost:11434" and creados[0].num_ctx == 8192
     salida = capsys.readouterr().out
     assert "falso:1b listo" in salida and "6000 de 8192" in salida and "huella" in salida
     assert "prompt en el modelo" not in salida and creados[0].omitir == 0
     assert entorno.cerrada
+
+
+def test_main_pasa_los_limites_del_entorno_a_la_app(entorno, monkeypatch):
+    # G1: la puerta de coste, el cupo y la cabecera de la dirección vienen del entorno.
+    _con_modelo(monkeypatch, Traduccion("SELECT 1", "x", "{}", 6000))
+    import uvicorn
+
+    from boe_agent.web import app as web_app
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: None)
+    configuraciones = []
+    monkeypatch.setattr(web_app, "crear_app",
+                        lambda config: configuraciones.append(config) or object())
+    for variable, valor in (("BOE_DEMO_COSTE_MAXIMO", "5"), ("BOE_DEMO_PREGUNTAS_POR_MINUTO", "2"),
+                            ("BOE_DEMO_PREGUNTAS_POR_DIA", "3"), ("BOE_DEMO_CABECERA_IP", "X-Real-IP")):
+        monkeypatch.setenv(variable, valor)
+    web._main([])
+    (config,) = configuraciones
+    assert (config.coste_maximo, config.cabecera_ip) == (5.0, "X-Real-IP")
+    assert (config.cupo.por_minuto, config.cupo.por_dia) == (2, 3)
+
+
+def test_los_limites_por_defecto_y_uno_mal_escrito():
+    limites = web.limites_del_entorno({})
+    assert limites == {"coste_maximo": 10_000_000.0, "por_minuto": 6, "por_dia": 500,
+                       "cabecera_ip": ""}
+    with pytest.raises(ValueError, match="BOE_DEMO_PREGUNTAS_POR_DIA"):
+        web.limites_del_entorno({"BOE_DEMO_PREGUNTAS_POR_DIA": "muchas"})
+    with pytest.raises(ValueError, match="BOE_DEMO_PREGUNTAS_POR_MINUTO"):
+        web.limites_del_entorno({"BOE_DEMO_PREGUNTAS_POR_MINUTO": "0"})   # cero sería ninguna
+    for crudo in ("nan", "inf", "-1", "mucho"):                            # apagarían la puerta
+        with pytest.raises(ValueError, match="BOE_DEMO_COSTE_MAXIMO"):
+            web.limites_del_entorno({"BOE_DEMO_COSTE_MAXIMO": crudo})
+    assert web.limites_del_entorno({"BOE_DEMO_COSTE_MAXIMO": "0"})["coste_maximo"] == 0.0
 
 
 def _horneado(monkeypatch, *, cambiar=None):

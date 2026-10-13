@@ -40,6 +40,7 @@ def base(conexion_bd, dsn_contenedor):
     nombre = conexion_bd.info.dbname
     return {
         "admin": conexion_bd,
+        "contenedor": dsn_contenedor,
         "paginas": dsn_de_rol(dsn_contenedor, nombre, esquema.ROL_PAGINAS),
         "chat": dsn_de_rol(dsn_contenedor, nombre, esquema.ROL_CHAT),
     }
@@ -232,9 +233,96 @@ class TestLosAjustes:
         ("chat", "default_transaction_read_only", "on"),
         ("paginas", "idle_in_transaction_session_timeout", "30s"),
         ("chat", "idle_in_transaction_session_timeout", "30s"),
+        ("chat", "lock_timeout", "2s"),                       # G1 §2.4
+        ("chat", "max_parallel_workers_per_gather", "0"),
     ))
     def test_cada_rol_tiene_el_suyo(self, base, rol, ajuste, valor):
         assert _como(base[rol], f"SHOW {ajuste}") == [(valor,)]
+
+    def test_el_chat_tiene_cuatro_conexiones_y_las_paginas_las_que_haga_falta(self, base):
+        # G1 §2.4: una plaza en la app, el evaluador al lado; las páginas no se limitan.
+        limites = dict(_privilegios(
+            base["admin"], "SELECT rolname, rolconnlimit FROM pg_roles WHERE rolname = ANY(%s)",
+            ([esquema.ROL_CHAT, esquema.ROL_PAGINAS],)))
+        assert limites == {esquema.ROL_CHAT: 4, esquema.ROL_PAGINAS: -1}
+
+
+class TestElDuenoDeLoTapado:
+    """G1 §2.5: una vista corre con los derechos de su dueño y un `SECURITY DEFINER`
+    con los del suyo. Hasta G1 era el superusuario; ahora `boe_demo_definidor`, que no
+    entra y lee lo que leen las páginas."""
+
+    def test_todo_demo_chat_es_del_definidor(self, base):
+        duenos = _privilegios(
+            base["admin"],
+            "SELECT DISTINCT pg_get_userbyid(relowner) FROM pg_class"
+            " WHERE relnamespace = 'demo_chat'::regnamespace"
+            " UNION SELECT DISTINCT pg_get_userbyid(proowner) FROM pg_proc"
+            " WHERE pronamespace = 'demo_chat'::regnamespace", None)
+        assert duenos == [(esquema.ROL_DEFINIDOR,)]
+        cuantos = _privilegios(
+            base["admin"],
+            "SELECT (SELECT count(*) FROM pg_class WHERE relnamespace = 'demo_chat'::regnamespace),"
+            " (SELECT count(*) FROM pg_proc WHERE pronamespace = 'demo_chat'::regnamespace)", None)
+        assert cuantos[0][0] == len(esquema.RELACIONES_CHAT) + 1   # + l0_documentos
+        assert cuantos[0][1] == len(FUNCIONES_DE_DEMO_CHAT)
+
+    def test_el_definidor_no_entra_ni_manda(self, base):
+        (fila,) = _privilegios(
+            base["admin"],
+            "SELECT rolcanlogin, rolsuper, rolcreaterole, rolcreatedb, rolbypassrls FROM pg_roles"
+            " WHERE rolname = %s", (esquema.ROL_DEFINIDOR,))
+        assert fila == (False, False, False, False, False)
+        with pytest.raises(psycopg.OperationalError):
+            conectar(dsn_de_rol(base["contenedor"], base["admin"].info.dbname,
+                                esquema.ROL_DEFINIDOR)).close()
+
+    def test_el_definidor_lee_justo_lo_de_sus_vistas_y_no_escribe(self, base):
+        admin = base["admin"]
+        try:
+            admin.execute("SET ROLE boe_demo_definidor")
+            assert admin.execute("SELECT count(*) FROM public.contrato").fetchone()[0] == 1
+            assert admin.execute(
+                "SELECT count(*) FROM demo_chat.buscar_adjudicatarios('prueba')").fetchone() is not None
+            with pytest.raises(errors.InsufficientPrivilege):
+                admin.execute("DELETE FROM public.contrato")
+            admin.rollback()
+            admin.execute("SET ROLE boe_demo_definidor")
+            # Lo que las páginas leen y sus vistas no: el texto de L0 no es suyo.
+            with pytest.raises(errors.InsufficientPrivilege):
+                admin.execute("SELECT count(*) FROM public.l0_paginas")
+        finally:
+            admin.rollback()
+            admin.execute("RESET ROLE")
+            admin.commit()
+
+    def test_el_definidor_no_es_miembro_de_nadie_y_ejecuta_la_lista(self, base):
+        miembro_de = _privilegios(
+            base["admin"],
+            "SELECT r.rolname FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid"
+            " JOIN pg_roles d ON d.oid = m.member WHERE d.rolname = %s", (esquema.ROL_DEFINIDOR,))
+        assert miembro_de == []
+        for funcion in esquema.FUNCIONES:
+            (fila,) = _privilegios(
+                base["admin"], "SELECT has_function_privilege(%s, %s, 'EXECUTE')",
+                (esquema.ROL_DEFINIDOR, f"public.{funcion}"))
+            assert fila == (True,), funcion
+
+    def test_al_volver_a_correr_el_fichero_pierde_lo_que_ya_no_es_de_la_lista(self, base):
+        # Una base ya configurada vuelve a pasar por el fichero (5434): un GRANT de una
+        # versión anterior, o de una relación que salió de la lista, no ha de sobrevivir.
+        admin = base["admin"]
+        admin.execute("GRANT SELECT ON public.l0_paginas TO boe_demo_definidor")
+        admin.execute("GRANT SELECT (contenido) ON public.l0_paginas TO boe_demo_definidor")
+        admin.commit()
+        aplicar_roles(admin)
+        (fila,) = _privilegios(
+            admin, "SELECT has_table_privilege(%s, 'public.l0_paginas', 'SELECT'),"
+            " has_any_column_privilege(%s, 'public.l0_paginas', 'SELECT')",
+            (esquema.ROL_DEFINIDOR, esquema.ROL_DEFINIDOR))
+        assert fila == (False, False)
+        assert admin.execute("SELECT count(*) FROM demo_chat.buscar_adjudicatarios('prueba')"
+                             ).fetchone() is not None
 
 
 class TestNadaMasQueLasListas:
@@ -244,6 +332,7 @@ class TestNadaMasQueLasListas:
     @pytest.mark.parametrize("rol, permitidas", (
         (esquema.ROL_PAGINAS, esquema.RELACIONES_PAGINAS),
         (esquema.ROL_CHAT, ()),
+        (esquema.ROL_DEFINIDOR, (*esquema.RELACIONES_CHAT, "contrato")),     # G1 §2.5
     ))
     def test_relaciones(self, base, rol, permitidas):
         sobrantes = _privilegios(
@@ -258,6 +347,7 @@ class TestNadaMasQueLasListas:
     @pytest.mark.parametrize("rol, permitidas", (
         (esquema.ROL_PAGINAS, ()),
         (esquema.ROL_CHAT, ()),
+        (esquema.ROL_DEFINIDOR, ("l0_documentos",)),
     ))
     def test_ningun_permiso_de_columna_fuera_de_la_lista(self, base, rol, permitidas):
         # `has_table_privilege` no ve un GRANT sólo de columnas (medido con l0_documentos).

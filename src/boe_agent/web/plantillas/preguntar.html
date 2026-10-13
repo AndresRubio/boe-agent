@@ -32,7 +32,7 @@
   <li>{{ b.icono("codigo") }}<b>El modelo escribe la consulta</b><span>Un modelo local la traduce a SQL, que corre en modo de sólo lectura.</span></li>
   <li>{{ b.icono("calidad") }}<b>Ves la respuesta y sus límites</b><span>La consulta, las filas que devuelve y la calidad de los datos que leyó.</span></li>
 </ol>
-{%- elif r.resultado == "pregunta_larga" %}
+{%- elif r.resultado in sin_tarjeta %}
 <div class="llamada aviso" role="alert">{{ b.icono("aviso") }}<p>{{ r.error }}</p></div>
 {%- else %}
 <article class="tarjeta respuesta">
