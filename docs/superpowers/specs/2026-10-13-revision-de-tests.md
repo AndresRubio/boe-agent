@@ -3,8 +3,15 @@
 > **Applied the same day, on branch `poda-tests` (PROGRESS §47):** the §1 fixes except §1.9, and the §4 rows not marked
 > (med): 267 tests out, 74 in, 4,101 → 3,908 collected. **Two claims below were wrong.** §1.5: `9bd0e4f` removed the two
 > scanner classes on purpose, so only the stale docstring was fixed. §4, `test_convocantes::test_una_poblacion_vacia_da_none_y_no_cero`:
-> not a copy, since `db/convocantes.py` has its own `Cuota`; it is kept, in `tests/db/test_cuotas.py`. **§2 and §3 are not
-> applied; they are the owner's decisions.** The review below is otherwise kept as written.
+> not a copy, since `db/convocantes.py` has its own `Cuota`; it is kept, in `tests/db/test_cuotas.py`. **§3 is not
+> applied; it is the owner's decision.** The review below is otherwise kept as written.
+>
+> **Round 2, branch `poda-tests-2` (PROGRESS §48), at the owner's "do A and verify the med rows":** §2 applied (the 31
+> frozen migrations pinned by sha256 in `tests/db/test_migraciones_congeladas.py`; the rules about the current schema that
+> no behaviour test catches moved to `tests/db/test_definiciones_vigentes.py`), and every (med) row verified by mutation:
+> 248 tests out net, 3,951 → 3,703. **The review was wrong more often in its (med) rows:** 16 tests kept as the only catch
+> of their defect, about 13 assertions folded into the cover that missed them, and 10 of §2's "replaceable" rules had no
+> behaviour cover.
 
 This reviews all of `tests/` at `132b4b3`. That is 4,101 tests collected offline, plus 12 deselected `red`/`modelo` tests, in about 65k lines. They test about 21.6k lines of `src/` and 8.3k lines of SQL.
 

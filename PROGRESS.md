@@ -21,7 +21,7 @@ on `entidad` from two published CSVs, the curated `Q` list of twenty NIFs, migra
 (`v_metrica_concentracion_organo`, `v_metrica_solapamiento`) now read
 `upper(nif_adjudicatario)`, the identity F1 and P3b already use; latent, 0 lowercase NIFs
 today; migration `0025` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0023` and `0024`)*. §33.)* *(2026-09-24: **P4's 200 labels done, by Claude at the owner's delegation**, not a person: a written guide (R1–R8), a blind second reading agreeing on 199/200 (κ 0.993), `etiquetador = claude-opus-5-5`; P5 is unblocked but must not be derived from the guide, or must score on a fresh draw. §34.)* *(2026-09-25: **unit P5 built** — `regex-v1` scored once on a January held-out set (54/60/60) labelled before the regex existed: 159/174, `concesion_directa` precision 29/29 but recall 29/43, and uneven — ESTADO 3/9, LOCAL 24/31, so the predicted direct share is biased down everywhere and relatively more so for ESTADO (a third of its labelled share predicted, against three quarters of LOCAL's); `evaluar_ruta` is the eighteenth entry point, no database. Adequacy / P6 is the owner's call. §35.)* *(2026-09-25: **unit S6b built** — the award procedure and contract type on `contrato` (four raw columns from `<analisis>`, `anuncios_l1/4`), a `reparseado` outcome in `proyeccion_boe`, and `v_metrica_procedimiento` in place of P7's `no computable:` line; migration `0026` **written, unapplied on 5433**. §36.)* *(2026-09-25: **unit P5b built** — `regex-v1`'s route stored per version in `ruta_convocatoria` and served by `metricas` as a per-`nivel1` bracket of the four routes, R5 and R6 as sub-rows, with the held-out error computed at runtime beneath it; `rutas` is the nineteenth entry point; migration `0027` **written, unapplied on 5433**. §37.)* *(2026-09-28: **February 2025 loaded** through the queue — 28/28 days, 50,058 grants, 0 quarantined, €4.11B, two calls (DANA, the Valencian universities) 64% of it; the curated `Q` list grows from 20 to 32 NIFs, every untyped `Q` with ≥ €1M, so money without a type falls from 17.589% to 1.190% once `entidades` runs; the owner keeps R2 as it is for the February labelled set. §38.)* *(2026-09-28: **unit P5c built** — `regex-v1`, unchanged, scored once on a fresh February draw (60/60/60 + all 17 OTROS) labelled blind by two fresh Opus instances agreeing 197/197: 174/197, `concesion_directa` precision 53/53, recall 53/76; the lowest stratum recall is ESTADO in January (3/9) and LOCAL in February (25/41), a difference these n cannot tell from chance. `evaluar_ruta` and `metricas` print each month separately, never summed. P6 is the owner's call. §39.)* *(2026-09-30/10-01: **BOE January–February 2025 loaded on 5433** — 1,815 documents, 1,648 contracts — and two units built from what it exposed: **S9b** stores awards published at 0,00 euros as published and keeps a rejected lot from dropping its day (`0028`, applied); **S9c** keeps every winner of a shared lot (`0029`, `clave_adjudicatario`, applied) and counts a shared lot's money once — €2,031,773,482.06 in all, €703,215,000.00 of it shared. The 213 false versions the old index left were deleted on 5433. §40.)* *(2026-10-01: **unit S9d built** — in a lot-less announcement, winners naming the same contract share a lot (`anuncios_l1/6`; only `BOE-B-2025-385`, whose €2,017,174.00 counted twice); the tests S9c left out; `ficha` and `metricas` name a missing `0029`; the 5433 deletion scripts kept in `docs/superpowers/registros/`. Re-projected on 5433: €2,029,756,308.06 once per lot. Merged locally, pushed by the owner 2026-10-02 (`1135455`). §41.)* *(2026-10-02: **unit S9e built** — `0030`: the contracts quarantine share counts each announcement once (a partly written one, or one quarantined behind a still-current earlier version, was in both terms) and a companion row names the quarantined announcements that still have a current contract; `proyeccion_boe` counts `parciales`, the day guard stops treating them as a whole day and the range guard keeps counting them. Latent on 5433 (0 quarantine rows ever); `0030` applied there. Merged locally; pushed by the owner 2026-10-02 (`b05edad`). §42.)* *(2026-10-02: **unit S9f built** — the deferred review minors: `0031` gives `dinero retirado` a deterministic last version (`version_id` breaks a `valid_from` tie, 0 ties on 5433), `buscar` names a missing migration like `ficha` and `metricas`, the test recorder sees writes inside `WITH` or after a comment, and three test shortcuts closed. No figure moves; `0031` applied on 5433. Merged locally, **not pushed**. §43.)* *(2026-10-05: **the demo is built, on branch `demo-web-propuesta`, not merged, not pushed** — a read-only web app (search, dossier, metrics, coverage) and a text-to-SQL chat over a copy of 5433 on 5434, two roles that close PUBLIC, a local Ollama, the twentieth and twenty-first entry points (`comandos.web`, `comandos.evaluar_preguntas`); no migration, no live request. `gemma4:latest`, the only model scored, gets 13/20 on the development questions at the first attempt and 5/10 held-out, 3.2 GB resident, 100% GPU *(2026-10-06: the 3.2 GB is VRAM only; the real footprint is about 9.6 GB, §44)*; **the model is not picked** (the owner's) and AWS is not started. §44.)* *(2026-10-06: **qwen compared, latency measured, prompt baked** — qwen2.5-coder 7b and 3b scored on the frozen prompt, both below gemma4; the prefill found already cached in memory while the model stays loaded, and persisted across restarts only by llama.cpp's slot restore; gemma4's footprint corrected to about 9.6 GB; `num_predict` 512 and `comandos.modelfile`, the twenty-second entry point (`910f3d6`). Still unmerged and unpushed; the model is still the owner's pick. §44 and `docs/superpowers/specs/2026-10-06-demo-latencia.md`.)*
-Test suite: **3,950 passed, 12 deselected, 1 xfailed** offline on CPython 3.13 (2026-10-13, later: 3,950 with the test pruning, §47, merged on top of G1 — 267 tests out and 74 in on branch `poda-tests`, where the suite read 3,907 at `180dd57` — run by the controller on the merged tree in two parts, `tests/db` 1,787, then the rest 2,163; *the line read* **4,143 passed** *until then*; 2026-10-13: 4,143 with the review fixes of unit G1, §46 — 6 tests added — run by the controller in two parts, `tests/db` 1,925, then the rest 2,218; *the line read* **4,137 passed** *until then*; 2026-10-09, later: 4,137 with unit G1, §46 — 37 tests added — run by the controller in two parts, `tests/db` 1,922, then the rest 2,215; *the line read* **4,100 passed** *until then*; 2026-10-09: 4,100 with the demo's interface, §45 — 170 tests added — run by the controller in four parts, `tests/db` 1,148 + 672 + 95, then the rest 2,185 (part 1 at `5ee02b0`, and its one changed file, `test_enmascarar_en_la_base.py`, again at the head: 200 passed); *the line read* **3,930 passed** *until 2026-10-09*; 2026-10-07: 3,930 with Task 18, DW-22 — the chat role reads natural-person NIFs masked in the database — run by the controller at `7ef83d1` in four parts, `tests/db` 1,123 + 672 + 95, then the rest 2,040; *the line read* **3,725 passed** *until 2026-10-07*; 2026-10-06: 3,725 with Task 17 — `num_predict`, `comandos.modelfile`, the baked-model detection — run by the controller at `b5cf46c` in four parts, `tests/db` 948 + 643 + 95, then the rest 2,039; 2026-10-05: 3,688 with the demo and its final-review fix, §44, run by the controller at `c75246a` in four parts, `tests/db` 948 + 643 + 95, then the rest 2,002; 3,686 at `ef4a52f` before that fix — 385 tests added across 16 tasks and their fix rounds, run by the controller in four parts, `tests/db` 948 + 643 + 95 = 1,686, then the rest 2,000; the 12 deselected are the 11 `red` and the one `modelo` test that needs a live Ollama; the worktree venv is CPython 3.13, not the 3.12.13 below; *the line read* **3,301 passed, 11 deselected, 1 xfailed** *on CPython 3.12.13 until 2026-10-05*; 2026-10-02: 3,301 with S9f, §43 — twenty-five tests added, run by the controller in four parts, `tests/db` 948 + 520 + 95, then the rest 1,738; 3,276 with S9e, §42 — forty-two tests added, run by the controller as `tests/db` in two parts, 1,461 + 87, then the rest 1,728; 2026-10-01: 3,234 with S9d, §41 — twenty tests added, run by the controller as `tests/db` 1,536 then the rest 1,698; 3,214 with S9c, §40 — ninety-six tests added, run as `tests/db` 1,536 then the rest 1,678, on CPython 3.13.13 in the worktree venv; 2026-09-30: 3,118 with S9b, §40 — thirty-two tests added; 2026-09-28: 3,086 with P5c, §39 — twenty-eight tests added, run as `tests/db` 1,451 then the rest 1,635, on CPython 3.13.13 in the worktree venv; 3,058, unchanged by §38 — the curated list only changes a pinned dictionary — and run for §38 on CPython **3.13.13**, the version `uv` picked for a fresh worktree venv, since `requires-python` is only `>=3.12`; 3,058 with `d867ee0`, the `metricas` fix for a top-1 with no numerator — three tests added; 2026-09-25: 3,055 with P5b's final-review fix wave — two tests added; 3,053 with P5b, §37 — fifty-four tests added; 2,999 with S6b's final-review fix wave — one test with two cases added; 2,997 with S6b, §36 — forty-nine tests added; 2,948 with P5's final-review fix wave — six tests added; 2,942 with P5, §35 — ninety-nine tests added across its six tasks; 2,843 with P4's labels, §34 — two tests added; 2,841 with P7b, §33 — eight tests added; 2,833 after P3b, §32, with its final-review fix wave — four tests added; 2,829 before it; 2,784 after F1, §31, and S8b, §30, merged — the two touched disjoint test files, and the `def test_` count adds up: 1,966 + 43 + 19 = 2,028; 2,765 on F1's branch alone, 2,725 on S8b's alone; 2,694 after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
+Test suite: **3,702 passed, 12 deselected, 1 xfailed** offline on CPython 3.13 (2026-10-13, later still: 3,702 with round 2 of the test pruning, §48 — Decision A (the frozen migrations pinned) and the (med) rows verified, 248 tests out net — run by the controller at `ba2d801` in two parts, `tests/db` 1,598, then the rest 2,104; *the line read* **3,950 passed** *until then*; 2026-10-13, later: 3,950 with the test pruning, §47, merged on top of G1 — 267 tests out and 74 in on branch `poda-tests`, where the suite read 3,907 at `180dd57` — run by the controller on the merged tree in two parts, `tests/db` 1,787, then the rest 2,163; *the line read* **4,143 passed** *until then*; 2026-10-13: 4,143 with the review fixes of unit G1, §46 — 6 tests added — run by the controller in two parts, `tests/db` 1,925, then the rest 2,218; *the line read* **4,137 passed** *until then*; 2026-10-09, later: 4,137 with unit G1, §46 — 37 tests added — run by the controller in two parts, `tests/db` 1,922, then the rest 2,215; *the line read* **4,100 passed** *until then*; 2026-10-09: 4,100 with the demo's interface, §45 — 170 tests added — run by the controller in four parts, `tests/db` 1,148 + 672 + 95, then the rest 2,185 (part 1 at `5ee02b0`, and its one changed file, `test_enmascarar_en_la_base.py`, again at the head: 200 passed); *the line read* **3,930 passed** *until 2026-10-09*; 2026-10-07: 3,930 with Task 18, DW-22 — the chat role reads natural-person NIFs masked in the database — run by the controller at `7ef83d1` in four parts, `tests/db` 1,123 + 672 + 95, then the rest 2,040; *the line read* **3,725 passed** *until 2026-10-07*; 2026-10-06: 3,725 with Task 17 — `num_predict`, `comandos.modelfile`, the baked-model detection — run by the controller at `b5cf46c` in four parts, `tests/db` 948 + 643 + 95, then the rest 2,039; 2026-10-05: 3,688 with the demo and its final-review fix, §44, run by the controller at `c75246a` in four parts, `tests/db` 948 + 643 + 95, then the rest 2,002; 3,686 at `ef4a52f` before that fix — 385 tests added across 16 tasks and their fix rounds, run by the controller in four parts, `tests/db` 948 + 643 + 95 = 1,686, then the rest 2,000; the 12 deselected are the 11 `red` and the one `modelo` test that needs a live Ollama; the worktree venv is CPython 3.13, not the 3.12.13 below; *the line read* **3,301 passed, 11 deselected, 1 xfailed** *on CPython 3.12.13 until 2026-10-05*; 2026-10-02: 3,301 with S9f, §43 — twenty-five tests added, run by the controller in four parts, `tests/db` 948 + 520 + 95, then the rest 1,738; 3,276 with S9e, §42 — forty-two tests added, run by the controller as `tests/db` in two parts, 1,461 + 87, then the rest 1,728; 2026-10-01: 3,234 with S9d, §41 — twenty tests added, run by the controller as `tests/db` 1,536 then the rest 1,698; 3,214 with S9c, §40 — ninety-six tests added, run as `tests/db` 1,536 then the rest 1,678, on CPython 3.13.13 in the worktree venv; 2026-09-30: 3,118 with S9b, §40 — thirty-two tests added; 2026-09-28: 3,086 with P5c, §39 — twenty-eight tests added, run as `tests/db` 1,451 then the rest 1,635, on CPython 3.13.13 in the worktree venv; 3,058, unchanged by §38 — the curated list only changes a pinned dictionary — and run for §38 on CPython **3.13.13**, the version `uv` picked for a fresh worktree venv, since `requires-python` is only `>=3.12`; 3,058 with `d867ee0`, the `metricas` fix for a top-1 with no numerator — three tests added; 2026-09-25: 3,055 with P5b's final-review fix wave — two tests added; 3,053 with P5b, §37 — fifty-four tests added; 2,999 with S6b's final-review fix wave — one test with two cases added; 2,997 with S6b, §36 — forty-nine tests added; 2,948 with P5's final-review fix wave — six tests added; 2,942 with P5, §35 — ninety-nine tests added across its six tasks; 2,843 with P4's labels, §34 — two tests added; 2,841 with P7b, §33 — eight tests added; 2,833 after P3b, §32, with its final-review fix wave — four tests added; 2,829 before it; 2,784 after F1, §31, and S8b, §30, merged — the two touched disjoint test files, and the `def test_` count adds up: 1,966 + 43 + 19 = 2,028; 2,765 on F1's branch alone, 2,725 on S8b's alone; 2,694 after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
 and **11** tests carry `-m red`, of which unit 7's byte-identity test is the only one
 ever run (it passed, 2026-09-17). *(This line read 1,815 from 2026-09-17 to 2026-09-22.)*
 
@@ -2155,6 +2155,188 @@ failure mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 48. Test pruning, round 2 — Decision A (the frozen migrations pinned) and the (med) rows verified. Done 2026-10-13, branch `poda-tests-2`
+
+Asked for by the owner on 2026-10-13. First came *"merge it"*: `poda-tests` (§47) is merged into `main` as `de45938`. Then
+*"do A and verify the med rows"*, which means review §2 and the review §4 rows marked *(med)*. **Decision B** (§3, the BDD
+scenarios that re-run a unit test) **was not approved and is untouched.**
+
+Seven Opus agents worked from `6d87bd3`, one worktree each, and were merged `--no-ff` into `poda-tests-2`. A controller pass
+followed, then an adversarial review (Opus). Facts:
+- no migration and no change to `src/`;
+- zero live requests;
+- 5433 read once, read-only (its `migracion` table);
+- **not merged into `main`, not pushed.**
+
+The agents' briefs set a stricter bar than round 1's:
+- A *dup* went only if **every** mutation that turned it red also turned its named cover red.
+- Otherwise the test stayed, or the one assertion the cover missed was folded into the cover. The fold was then shown red
+  under that mutation.
+
+### What was done
+
+**248 tests out net: 3,951 → 3,703 collected** (the 12 deselected and the 1 xfail unchanged).
+
+| Task | Net | Merge |
+|---|---|---|
+| A: the pin and the live definitions | −101 (120 out, 19 in) | `c4a5759` |
+| M1: db views, metrics, BOE ledger, the rest | −34 | `ac809d6` |
+| M2: db concesiones + páginas | −41 (3 more moved to `tests/dominio/test_canonico.py`) | `28341f4` |
+| M3: db entidades + enmascarar | −10 | `a35f3da` |
+| M4: comandos proyección, BDNS and BOE | −15 | `c6a4815` |
+| M5: comandos ingestion, red, fuentes, reports, pregunta, web | −17 | `b98a515` |
+| M6: dominio, parseo, fixtures, apoyo | −30 | `9b878b7` |
+| controller (`2440224`, `ba2d801`) | 0 | — |
+
+### Decision A
+
+**The pin: `tests/db/test_migraciones_congeladas.py`**, offline.
+- `CONGELADAS` holds the sha256 of `0001`–`0031`, computed with `migraciones._checksum`, the function `aplicar` uses.
+- Each hash equals the checksum in 5433's `migracion` table, read on 2026-10-13: 31 rows, with no file unapplied and none
+  missing.
+- Two tests, each listing every offender in one message:
+  - each frozen file exists and keeps its hash;
+  - the frozen files are the start of `migraciones/` in apply order. A file slotted before a frozen one would be applied
+    last on 5433 and in its place on a fresh database.
+- Mutations, each red:
+  - one byte added to a comment in `0012`;
+  - an empty `0015a_x.sql`;
+  - `0030` renamed.
+- **Why it is stronger than what it replaces.** `MigracionAlterada` fires only against a database that already applied the
+  file, while every `db` test runs on a fresh container. Until now, editing a frozen migration left the whole suite green.
+
+**Every test in the §2 files was classified before it went:**
+- **(a) Pins only its file's text.** Deleted; the pin covers it.
+- **(b) States a rule about the current schema.** The rule was mutated in the **last** definition, and the area's behaviour
+  tests were run.
+  - 22 such mutations were caught by a behaviour test (`test_vistas`, `test_metricas`, `test_busqueda`, `test_adjudicatarios`,
+    `test_importe_cero_esquema`, `test_cola_esquema`), so the text check went.
+  - The rest were caught by nothing and **moved to `tests/db/test_definiciones_vigentes.py`** (16 tests, offline). It reads
+    each object's last definition, so a migration that redefines one is checked with no edit. It covers:
+    - P7 over all nine `v_metrica_*`: the 8 `PROHIBIDOS` patterns, no `FILTER (WHERE … IS NULL)`, and each `UNION` branch
+      starting with its `libro`;
+    - `upper(nif_adjudicatario)`;
+    - `COLLATE "C"` in `buscar_adjudicatarios` (both places) and in the lot's representative;
+    - the mask `LIKE` written once in `v_adjudicacion`;
+    - the per-contract rows counting rows, not lots;
+    - six search rules: the normaliser `IMMUTABLE STRICT`, every index normalising, GIN over `spanish`, partial on versioned
+      tables, every function normalising both query and column, and `STABLE SQL`.
+  - Each moved rule is red when its last definition breaks it. Leaving out any of these broke the review's "all replaceable":
+    it was wrong for these 10 rules.
+- **(c) Binds SQL literals to living Python.** Kept: `test_ruta_convocatoria_texto.py`'s 4, re-pointed to the last
+  definition. `test_ventanas_barridas_texto.py` and the `dominio`/`parseo` bindings are untouched.
+- **(d) Tripwires** such as `posteriores == ["0030…", "0031…"]`. Deleted.
+
+**Also done under A:**
+- `PROHIBIDOS` moved to `tests/apoyo/p7.py`.
+- The BDD P7 step checks `pg_get_viewdef` against all 8 patterns. A `no_atribuidas` column now turns it red; the old 4
+  substrings missed it.
+- `test_descartes_vigentes_texto`'s check of the Python tie-break moved to
+  `test_paginas_redactadas.py::TestElDesempateDelRecorteVigente`. Step 2 of `_recorte_vigente` has no behaviour test, so this
+  check of its source is all that guards it.
+- The three extra rows went:
+  - `test_entidades`'s prefix ordering;
+  - `TestDondeViveElIndiceDeFechaConcesion`;
+  - `test_aplicar_0018_no_cambia_ninguna_grafia` (med). Between its two snapshots only the now-pinned `0018` and `0024` run.
+- The policy is written into **`AGENTS.md`** ("Migrations are checksummed") and **`pruebas.md`**, which also says that
+  `0018`–`0029` cite text-check files that no longer exist:
+  - a migration's text checks live only while it is unfrozen;
+  - when it is applied to 5433, its line goes into `CONGELADAS` in the same change that deletes them;
+  - rules about the current schema go on the last definition.
+
+**Measured on the way:**
+- `normalizar_busqueda` being `IMMUTABLE` is not observable today: PostgreSQL inlines the SQL function before checking the
+  index expression.
+- The NaN clause of `contrato_importe_no_negativo` is redundant, because NaN sorts above Infinity.
+- A view column rename cannot be tested under `CREATE OR REPLACE`.
+
+### The (med) rows
+
+Every row was verified, including the rows round 1 skipped as mixed. Where the review was wrong:
+
+- **Kept, as the only test that catches its defect (16):**
+  - `test_organos_esquema::test_nif_null_se_rechaza`: the review said "cannot fail", but with `nif_organo` turned from
+    PRIMARY KEY to UNIQUE it was the only red test in 469.
+  - `test_paginas_redactadas::TestCompletitudRestricciones::test_l0_paginas_tiene_exactamente…`: it alone guards the PRIMARY
+    KEY, the grano's name and stray indexes.
+  - One `cuarentena` acceptor, for the invariants nothing writes.
+  - `TestLasCifrasDelFixture…`'s `idPersona` range: pinned nowhere else, and frozen `0008` cites it.
+  - `test_el_camino_normal_no_criba_nada`.
+  - In `comandos` and `web`, seven:
+    - `test_un_404_de_anuncio_no_es_ausencia_esperada` (a day of 404s reported as *sin edición*);
+    - the chat route's `hay_mas`;
+    - the empty `/buscar` form;
+    - four template tests, whose classes `demo.css` depends on.
+  - In `parseo` and `fixtures`, four:
+    - `TestRutaMigracionConcesion::test_devuelve_none…`;
+    - the two comment-trap tests of the 0007 column helper;
+    - `test_los_registros_de_entidades_fabricadas_estan_declarados`, which the review called vacuous.
+- **Folded, because the cover missed one assertion:**
+  - `libro`'s type `text` in the column-order test;
+  - `total_elements=9` in the re-save test;
+  - the constraint names of the mask rejectors;
+  - the zero-write spies in the `LoteVacio`/`VentanaAjena` tests;
+  - the persona-física row kept in O1-3;
+  - `reabiertas == 0` in the BOE re-processing test (the review's "union of other tests" was wrong there);
+  - the `Candidatas` guard into `PAGINAS`;
+  - the fixture's `reconstruible_con`;
+  - `rutas`' second run;
+  - root `5`'s composition;
+  - the quarantine's invariant name;
+  - `es_ute` for K/L/M;
+  - the February seed against both January seeds.
+- **Rewritten or fixed:**
+  - The conciliación report test now runs `_main`. The old one counted `print(`, so it rejected a harmless refactor and passed
+    a leaking `writelines`.
+  - `test_cobertura`/`test_retrasos`'s `test_no_aplica_migraciones…` patch the module's own `aplicar`. Both were green under a
+    `from … import aplicar` bypass.
+  - The two "no flag to skip the guard" tests (`test_convocantes`, `test_organos`) pin the exact parameter list. A real
+    `saltar_guarda=False` bypass passed the old ones.
+- **Replaced by one pin:** `test_poblaciones`' ten header and metadata checks became one sha256 per fixture (`HUELLAS`). The
+  three are frozen captures of 2026-09-13; one byte changed in a record turned only the pin red.
+- **Merged:** three index-plan tests, one fill instead of three (about 7 s saved, not the 11 s the review estimated).
+- **Moved:** the three tests of `serializar_canonico` went to `tests/dominio/test_canonico.py`, beside the module that
+  defines it.
+
+### Controller pass
+
+- **`2440224`, references the agents flagged outside their files:**
+  - the fixtures README no longer cites the two day-arithmetic tests the pin replaced;
+  - its recapture step 3 now says to update `HUELLAS` and to re-check that arithmetic by hand first;
+  - `capturar_unidad_5.py` says which of its three properties are still tests;
+  - `postproceso/01-derivadas.md` names the tests that pin each half of the `es_ute`/`forma_juridica` divergence;
+  - `test_canonico` compares its two ~500 kB strings outside the `assert`. On failure, pytest's diff hung in difflib, so the
+    mutation it catches hung the run instead of turning it red. It is now red in 0.12 s.
+- **`ba2d801`:**
+  - `indices_sobre` is out of `tests/apoyo/migracion_texto.py`; nothing calls it any more;
+  - `pruebas.md` says which tests pin the two halves of the divergence that frozen `0008` attributes to one class.
+
+**The adversarial review** (Opus, on `ba2d801`) was still running when the owner asked for the merge on 2026-10-14;
+its findings, and the fixes, follow in their own commit after the merge.
+
+### Measured
+
+- **Suite at `ba2d801`: 3,702 passed, 12 deselected, 1 xfailed**, in two parts: `tests/db` 1,598, then the rest 2,104.
+
+### Open for the owner
+
+- **Decision B** (review §3), unchanged.
+- **§1.9:** pure tests under file-level `db` marks. It was measured at 130 in 24 files before this round and not re-measured.
+- **Gaps found and not fixed** (each needs a new test or `src/` work):
+  - `ContratoIncoherente`'s docstring promises "El mensaje no cambia", and nothing reads the message;
+  - nothing asserts that a persona-física entity keeps its name;
+  - `TestCuotaLlevaSiempreSuDenominador`'s docstring says the type forbids a loose figure, and nothing tests that;
+  - step 2 of `_recorte_vigente` has only the source check;
+  - `web/test_paginas::test_un_nif_vacio_es_el_formulario` checks only a 200;
+  - a `CREATE TABLE` cut at the first `)` would drop `0007`'s four lineage columns, and no test sees it.
+- **Line endings:** the repo has no `.gitattributes`. A checkout with `autocrlf=true` turns both pins red, and against 5433
+  `aplicar` would raise `MigracionAlterada`.
+- **Bindings to a numbered file:** `test_tipo_entidad.py` (`0016`) and `parseo/test_concesiones.py` (`0007`) still name
+  their file.
+- **The BDD side:** `bdd/test_busqueda.py`'s second scenario repeats the deleted `0018` manoeuvre. That is Decision B's.
+
+---
+
 ## 47. Test pruning — the 2026-10-13 review's high-confidence deletions and fixes. Done 2026-10-13, branch `poda-tests`
 
 Asked for by the owner on 2026-10-13: first *"Review the quality of the tests… Give me a list of the useless ones to decide and
@@ -2290,11 +2472,11 @@ and every new test against its claim):
 
 ### Open for the owner
 
-- **Decision A** (review §2): replace about 115 checks on frozen migration text with one checksum pin. The repo has no pin today;
+- **Decision A** (review §2) *(done 2026-10-13, later, §48)*: replace about 115 checks on frozen migration text with one checksum pin. The repo had no pin then;
   `MigracionAlterada` fires only against a database that already applied the file (5433), and a fresh test container applies
   an edited one silently.
 - **Decision B** (review §3): about 70 BDD scenarios that re-run a unit test; one side of each pair could go.
-- **Not done:** the §4 *(med)* rows, and the mixed rows above; §1.9 (130 tests, above).
+- **Not done:** the §4 *(med)* rows, and the mixed rows above *(verified and applied in §48)*; §1.9 (130 tests, above).
 - **Needs `src/` work:** closing the `httpx` leak means moving the pure BDNS helpers out of the module that imports `red`;
   `ParadaDelRango.parciales` is still read by kept tests.
 - **Weak checks found on the way, kept:** `test_cobertura`'s "/" denominator check is near-vacuous (the labels already contain
