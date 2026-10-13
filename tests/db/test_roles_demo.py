@@ -211,17 +211,13 @@ class TestLoNegadoAlChat:
         finally:
             paginas.close()
 
-    def test_no_llena_el_disco(self, base):
-        # 20 millones de enteros ordenados con 16 MB de work_mem: el tmp pasa de 256 MB.
-        with pytest.raises(errors.ConfigurationLimitExceeded):
-            _como(base["chat"], "SELECT count(*) FROM (SELECT g FROM generate_series(1, 20000000) g"
-                                " ORDER BY g DESC) AS s")
-
 
 class TestLosAjustes:
     @pytest.mark.parametrize("rol, ajuste, valor", (
         ("paginas", "statement_timeout", "30s"),
         ("chat", "statement_timeout", "10s"),
+        # Que el tope corte de verdad una consulta del chat lo prueba
+        # `pregunta/test_ejecucion.py::test_un_lote_que_pasa_del_disco…`.
         ("chat", "temp_file_limit", "256MB"),
         ("chat", "work_mem", "16MB"),
         ("chat", "search_path", "demo_chat"),

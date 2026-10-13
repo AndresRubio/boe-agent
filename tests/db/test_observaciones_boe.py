@@ -46,8 +46,9 @@ def _completo(conn, ventana="2025-01-08", **cambios):
 
 
 class TestRegistrarUnaObservacion:
-    def test_la_primera_vez_es_nueva(self, conn):
-        assert _completo(conn) == "nueva"
+    # Que la primera vez devuelva `"nueva"` lo afirma
+    # `test_tras_el_rechazo_la_conexion_sigue_sirviendo`: el rechazo no
+    # escribe nada, así que su `_completo` es la primera observación del día.
 
     def test_lo_registrado_vuelve_entero(self, conn):
         _completo(conn)
@@ -77,7 +78,17 @@ class TestRegistrarUnaObservacion:
 
         La diferencia con el test de arriba es toda la tabla: uno es una
         edición que declaró CERO anuncios de contratación, el otro es que no
-        hubo edición. Los dos son observaciones con éxito."""
+        hubo edición. Los dos son observaciones con éxito.
+
+        **La restricción que `0006` no pudo dar.** En el libro de BDNS,
+        `conteos_dia_total_elements_positivo` declara inescribible un día
+        con edición y cero anuncios, y por eso este libro no puede ser aquél.
+        Se fija por comportamiento y no por el texto de
+        `observaciones_boe_desenlace_coherente`, que sí lleva un
+        `declarados > 0` -- para `completo` e `incompleto`, donde un cero
+        declarado sería el otro desenlace --: un test textual daría rojo
+        sobre una tabla correcta. Lo que hay que demostrar es que el día
+        real entra."""
         obs.registrar_observacion(
             conn, ventana="2025-01-07", desenlace=obs.DESENLACE_SIN_5A,
             sumario_id="BOE-S-2025-6", declarados=0, almacenados=0,

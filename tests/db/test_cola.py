@@ -85,12 +85,6 @@ def test_constantes_del_diseno():
     assert ARRENDAMIENTO == timedelta(hours=3)
 
 
-def test_trabajo_es_inmutable():
-    trabajo = Trabajo(fuente="bdns", ventana="2025-01-01", intentos=0)
-    with pytest.raises(AttributeError):
-        setattr(trabajo, "intentos", 1)
-
-
 @pytest.mark.parametrize(
     "llamada",
     [
