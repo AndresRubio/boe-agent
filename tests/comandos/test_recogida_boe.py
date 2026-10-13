@@ -128,6 +128,9 @@ def _todo_bien(ids, *, identificador="BOE-S-2025-61"):
 
 
 def _solo_sumario(cuerpo: str):
+    """Sirve el sumario y nada más: pedir otra cosa revienta el test. Es lo
+    que fija, en `TestUnDiaPublicadoSinSeccion5A`, que un día sin 5A no pide
+    ni un anuncio."""
     def handler(request):
         assert _es_sumario(request), f"no debería pedirse {request.url}"
         return httpx.Response(200, content=cuerpo.encode())
@@ -448,17 +451,6 @@ class TestUnDiaPublicadoSinSeccion5A:
         with _cliente(_solo_sumario(_sumario_sin_5a())) as c:
             recogida_boe.recoger_dia(conn, c, EL_1_DE_ENERO)
         assert _sumarios(conn) == ["BOE-S-2025-1"]
-
-    def test_no_se_pide_ningun_anuncio(self, conn):
-        pedidas = []
-
-        def handler(request):
-            pedidas.append(str(request.url))
-            return httpx.Response(200, content=_sumario_sin_5a().encode())
-
-        with _cliente(handler) as c:
-            recogida_boe.recoger_dia(conn, c, EL_1_DE_ENERO)
-        assert len(pedidas) == 1
 
     def test_no_se_confunde_con_un_domingo(self, conn):
         """Dos hechos distintos sobre un día, dos banderas distintas.

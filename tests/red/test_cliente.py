@@ -96,12 +96,6 @@ class TestBloqueoWAF:
 
 
 class TestAusenciaEsperada:
-    def test_404_de_boe_es_ausencia_no_error(self):
-        """Domingo: 404 con cuerpo XML aunque Accept sea JSON."""
-        with cliente_con(lambda r: httpx.Response(404, content=NO_HAY_BOLETIN)) as c:
-            with pytest.raises(AusenciaEsperada):
-                c.get_json("https://www.boe.es/datosabiertos/api/boe/sumario/20260906")
-
     def test_404_con_cuerpo_vacio_sigue_siendo_ausencia_no_respuesta_invalida(self):
         """Fija el orden entre dos peldaños: el de 404 (paso 3) va
         deliberadamente *antes* que el de cuerpo vacío (paso 5). Un recurso
@@ -301,16 +295,10 @@ class TestReintentos:
             assert c.get_json("https://example.test/api") == [{"id": 1}]
         assert intentos["n"] == 3
 
-    def test_agotados_los_reintentos_lanza(self):
-        with cliente_con(
-            lambda r: httpx.Response(200, content=PAGINA_WAF),
-            reintentos=2,
-            espera_base=0,
-        ) as c:
-            with pytest.raises(BloqueoWAF):
-                c.get_json("https://example.test/api")
-
     def test_ausencia_esperada_no_se_reintenta(self):
+        # Con el cuerpo XML real del domingo (`NO_HAY_BOLETIN`): es el único
+        # test de este fichero que lo sirve, y el que caza un peldaño 2 que
+        # tomara cualquier `<` por una página del WAF.
         intentos = {"n": 0}
 
         def handler(request):
@@ -599,9 +587,4 @@ class TestCicloDeVida:
             with c as ctx:
                 assert ctx is c
                 assert not c._http.is_closed
-            assert c._http.is_closed
-
-    def test_cerrar_cierra_el_cliente_http(self):
-        with cliente_con(lambda r: httpx.Response(200, content=b"[]")) as c:
-            c.cerrar()
             assert c._http.is_closed

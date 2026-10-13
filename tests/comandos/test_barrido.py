@@ -904,14 +904,6 @@ class TestCLI:
         # sin decir cuál fue no sirve para arreglar nada.
         assert "2026-01-31" in capsys.readouterr().out
 
-    def test_sale_con_cero_cuando_no_falla_ningun_dia(self, conn, monkeypatch):
-        fuente = fuente_con(CUATRO_DIAS)
-        _preparar_cli(monkeypatch, conn, fuente, "2026-01-30", "2026-02-02")
-
-        barrido._main()  # no lanza SystemExit: el código de salida es 0
-
-        assert len(observaciones(conn)) == 4
-
     def test_sin_los_dos_argumentos_no_barre_nada(self, monkeypatch):
         monkeypatch.setattr("sys.argv", ["barrido", "2026-01-30"])
         with pytest.raises(SystemExit):
@@ -1150,7 +1142,7 @@ class TestInformePorDiaDelCLI:
         _preparar_cli(monkeypatch, conn, fuente_con(CUATRO_DIAS), "2026-01-30",
                       "2026-02-02")
 
-        barrido._main()
+        barrido._main()  # no lanza SystemExit: un barrido limpio sale con 0
 
         lineas = capsys.readouterr().out.splitlines()
         # Las cuatro primeras líneas, en orden y antes del resumen.

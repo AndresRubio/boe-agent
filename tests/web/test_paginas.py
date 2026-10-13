@@ -58,13 +58,6 @@ def test_una_palabra_con_forma_de_persona_pero_sin_digitos_se_busca_como_texto(
     assert lineas == esperadas
 
 
-def test_ficha_con_candidatas(demo):
-    resolucion = db_ficha.resolver(demo["admin"], clasificar("cruz"))
-    assert isinstance(resolucion, db_ficha.Candidatas)
-    esperadas, _ = ficha.lineas_salida("cruz", resolucion, None)
-    assert lineas_de(demo["cliente"].get("/ficha", params={"q": "cruz"}).text) == esperadas
-
-
 def test_un_nif_vacio_es_el_formulario(demo):
     assert demo["cliente"].get("/ficha/%20").status_code == 200
 
@@ -152,11 +145,6 @@ def test_una_entidad_idp_no_tiene_ficha(demo, ruta, params):
     assert lineas_de(respuesta.text) == [MENSAJE_PERSONA]
 
 
-def test_una_clave_idp_cuenta_como_sin_ficha():
-    from boe_agent.web.app import _es_de_persona
-    assert _es_de_persona("idp:7777001")
-
-
 def test_un_organo_vacio_no_se_guarda(demo):
     """Si `organo` está vacío al pintar la primera página, la siguiente lo vuelve
     a leer: no se queda enlazando órganos mientras viva la app (DW-17)."""
@@ -196,8 +184,14 @@ def _lineas_de_inicio(admin):
     return cobertura.lineas([f for f in filas if f[1] in db_ficha.FIGURAS_DE_PERIODO])
 
 
-def _lineas_de_ficha(admin, texto):
+def _lineas_de_ficha(admin, texto, forma=None):
+    """Las líneas de `comandos.ficha` para `texto`. Con `forma`, exige antes
+    que la resolución sea de esa clase: sin eso, una siembra que dejara de
+    dar candidatas para "cruz" seguiría casando con la página y la fila de
+    `PAGINAS` pasaría a probar otra rama."""
     resolucion = db_ficha.resolver(admin, clasificar(texto))
+    if forma is not None:
+        assert isinstance(resolucion, forma), (texto, resolucion)
     leida = None
     if isinstance(resolucion, db_ficha.Unica):
         leida = db_ficha.leer_ficha(admin, resolucion.clave, tablas=ficha.TABLAS_EXIGIDAS)
@@ -218,7 +212,7 @@ PAGINAS = {
     "/buscar": lambda admin: [],
     "/ficha?q=A08435356": lambda admin: _lineas_de_ficha(admin, "A08435356"),
     "/ficha?q=Q2866001G": lambda admin: _lineas_de_ficha(admin, "Q2866001G"),
-    "/ficha?q=cruz": lambda admin: _lineas_de_ficha(admin, "cruz"),
+    "/ficha?q=cruz": lambda admin: _lineas_de_ficha(admin, "cruz", db_ficha.Candidatas),
     "/ficha?q=nadie de nada": lambda admin: _lineas_de_ficha(admin, "nadie de nada"),
     "/ficha": lambda admin: [],
     f"/ficha/{DNI}": lambda admin: [MENSAJE_PERSONA],

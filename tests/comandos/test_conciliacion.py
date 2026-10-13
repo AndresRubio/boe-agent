@@ -459,24 +459,6 @@ class TestNoSePuedePublicarUnaDiscrepanciaSinSepararLaCuarentenaPropia:
         linea = _la_linea_de(r.informe(), "G11111111")
         assert "200.00" in linea and "120.00" in linea and "80.00" in linea
 
-    def test_el_parte_publica_las_discrepancias_y_no_las_publica_nadie_mas(self):
-        """El detalle de discrepancias vivía en `_main`, que las imprimía
-        con la diferencia a secas. Publicarlas desde `informe()` es lo que
-        hace que no haya un sitio donde se puedan sacar sin la retención al
-        lado."""
-        fuente = (
-            Path(__file__).resolve().parents[2]
-            / "src/boe_agent/comandos/conciliacion.py"
-        ).read_text(encoding="utf-8")
-        cuerpo_de_main = fuente.split("def _main()", 1)[1]
-        assert "for celda" not in cuerpo_de_main, (
-            "si _main vuelve a recorrer las celdas por su cuenta, vuelve a "
-            "poder publicarlas sin la retención al lado"
-        )
-        # `print` sólo el parte entero: ése y el de stderr del esquema.
-        assert cuerpo_de_main.count("print(") == 2, cuerpo_de_main
-        assert "print(resultado.informe())" in cuerpo_de_main
-
     def test_una_entidad_que_L1_no_tiene_porque_la_cuarentenamos_lo_dice(self):
         """El caso que el parte ocultaba peor. Si TODAS las filas de una
         entidad se cuarentenaron, L1 no tiene nada suyo y la celda queda
@@ -720,11 +702,8 @@ class TestLaGuardaSobreLaFixturaNueva:
         # Toda fila trae el NIF de su entidad como primer token: es lo
         # único que demuestra que `nifCif` filtró de verdad al capturar.
         assert {r["beneficiario"].split()[0] for r in doc["registros"]} == declarados
-
-    def test_la_procedencia_reproduce_la_captura(self):
-        doc = _cargar(F_GB)
-        raiz = FIXTURES.parent.parent
-        assert (raiz / doc["reconstruible_con"]).resolve().exists()
+        # Y la procedencia: el guion que la reconstruye existe donde dice.
+        assert (FIXTURES.parent.parent / doc["reconstruible_con"]).resolve().exists()
 
 
 # ---------------------------------------------------------------- con BD
@@ -769,6 +748,26 @@ def bd(conexion_bd):
     aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
     conexion_bd.commit()
     return conexion_bd
+
+
+class ConexionQueNoSeCierra:
+    """La conexión que ve `_main`: la usa como gestor de contexto, que al
+    salir la cerraría, y el test necesita seguir leyendo la base después."""
+
+    def __init__(self, conn):
+        self._conn = conn
+
+    def __getattr__(self, nombre):
+        return getattr(self._conn, nombre)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        return False
+
+    def close(self):
+        pass
 
 
 @pytest.mark.db
@@ -1075,6 +1074,61 @@ class TestElParteDelAnioNoLeEchaABdnsLoQueEsNuestro:
         assert r.retencion.filas == 1
         celda = next(c for c in r.celdas if c.nif == NIF_DISCREPA)
         assert celda.retenido == Decimal("1234.56")
+
+    def test_el_parte_publica_las_discrepancias_y_no_las_publica_nadie_mas(
+        self, bd, monkeypatch, capsys
+    ):
+        """El detalle de discrepancias vivía en `_main`, que las imprimía
+        con la diferencia a secas. Publicarlas desde `informe()` es lo que
+        hace que no haya un sitio donde se puedan sacar sin la retención al
+        lado: lo que el punto de entrada escribe es el parte entero y nada
+        más, ni una línea por celda ni una cifra suelta.
+
+        Corre `_main` de verdad sobre Postgres con un agregado de mentira.
+        `conectar` y `Cliente` se importan dentro de `_main`, así que se
+        parchean en su módulo de origen."""
+        import sys
+
+        import httpx
+
+        from boe_agent.comandos import conciliacion
+        from boe_agent.db import conexion as modulo_conexion
+        from boe_agent.red import cliente as modulo_cliente
+
+        _sembrar(bd, _concesiones(F_CRUZ_ROJA))
+        _sembrar_l0(
+            bd,
+            [_registro_l0(f"{NIF_DISCREPA} ENTIDAD FABRICADA *", 1234.56, 700009)],
+        )
+        _cuarentenar(bd, posicion=0)
+        bd.commit()  # `_main` deshace su transacción al terminar
+        filas = _cargar(F_GB)["registros"]
+        sobre = {"advertencia": "x", "totalElements": len(filas), "content": filas}
+        clase_cliente = modulo_cliente.Cliente
+
+        def cliente(**_opciones):
+            return clase_cliente(
+                transport=httpx.MockTransport(lambda _r: httpx.Response(200, json=sobre)),
+                reintentos=1,
+            )
+
+        monkeypatch.setattr(
+            modulo_conexion, "conectar", lambda *_a, **_k: ConexionQueNoSeCierra(bd)
+        )
+        monkeypatch.setattr(modulo_cliente, "Cliente", cliente)
+        monkeypatch.setattr(sys, "argv", ["conciliacion", "2025"])
+
+        with pytest.raises(SystemExit) as salida:
+            conciliacion._main()
+        impreso = capsys.readouterr()
+
+        with cliente() as c:
+            esperado = conciliacion.conciliar_ejercicio(bd, c, ejercicio=2025)
+        assert esperado.discrepancias, "sin discrepancias no habría nada que vigilar"
+        assert impreso.out == esperado.informe() + "\n"
+        assert "1234.56" in _la_linea_de(impreso.out, NIF_DISCREPA)
+        assert impreso.err == ""
+        assert salida.value.code == 1
 
 
 @pytest.mark.db

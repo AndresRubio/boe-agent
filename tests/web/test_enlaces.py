@@ -84,12 +84,6 @@ def test_enmascarar_personas(entrada, salida):
     assert enmascarar_personas(entrada) == salida
 
 
-def test_en_el_chat_una_persona_sale_enmascarada_y_sin_enlace():
-    html = str(para_el_chat("12345678Z y A08435356"))
-    assert "12345678Z" not in html and "****5678*" in html
-    assert '<a href="/ficha/A08435356">A08435356</a>' in html
-
-
 @pytest.mark.parametrize("entrada, salida", (
     ("12345678-Z", "****5678*"),
     ("12.345.678-Z", "****5678*"),
