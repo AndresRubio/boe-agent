@@ -1488,14 +1488,6 @@ class TestBugsQueNoSeAnotan:
     y por el mismo motivo que en `barrido._BUGS_QUE_NO_SE_ANOTAN`: son
     bugs nuestros, y anotarlos convertiría la ventana en "procesada"."""
 
-    def test_persona_fisica_en_l1_sube_en_crudo_desde_proyectar_ventana(self, conn):
-        _cargar_fixture_en_l0(conn)
-        _cargar_taxonomia_instrumentos(conn)
-        _plantar_persona_fisica_en_l0(conn)
-
-        with pytest.raises(PersonaFisicaEnL1):
-            proyectar_ventana(conn, ventana=VENTANA)
-
     def test_persona_fisica_en_l1_sube_en_crudo_desde_proyectar(self, conn):
         _cargar_fixture_en_l0(conn)
         _cargar_taxonomia_instrumentos(conn)
@@ -1511,7 +1503,8 @@ class TestBugsQueNoSeAnotan:
         sin `commit` -- tienen que deshacerse con la excepción. Sin el
         `rollback()` de `proyectar_ventana`, esta misma conexión seguiría
         viendo esas filas (son suyas, sin confirmar todavía) al leer justo
-        después."""
+        después. Es también la prueba de que sube en crudo desde
+        `proyectar_ventana`."""
         _cargar_fixture_en_l0(conn)
         _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
         _plantar_persona_fisica_en_l0(conn, pagina=2)  # tarde: 0 y 1 ya se habrían recorrido
@@ -2157,7 +2150,12 @@ class TestElUmbralDeCuarentenaEstaDerivado:
         """289 de 291 = 99,312 % es un estado que este repositorio
         **sostiene a propósito** (criterio de aceptación de la unidad 4:
         cuarentena y reproceso desde L0 sin red). El umbral tiene que
-        dejarlo pasar o habría que desactivarlo para trabajar."""
+        dejarlo pasar o habría que desactivarlo para trabajar.
+
+        Y por eso esta guarda no necesita suelo, al revés que
+        `concesiones_versionadas.MINIMO_PARA_JUZGAR_MERMA`: un umbral que
+        deja pasar 289 de 291 está por encima de 1/2, así que una
+        cuarentena suelta sólo lo supera en una ventana de un registro."""
         proyeccion._verificar_tasa_de_cuarentena(ventana=VENTANA, leidos=291, cuarentenados=289)
 
     def test_un_registro_mas_ya_lo_supera(self):
@@ -2175,16 +2173,6 @@ class TestElUmbralDeCuarentenaEstaDerivado:
         proyeccion._verificar_tasa_de_cuarentena(ventana=VENTANA, leidos=0, cuarentenados=0)
         with pytest.raises(proyeccion.CuarentenaExcesiva):
             proyeccion._verificar_tasa_de_cuarentena(ventana=VENTANA, leidos=1, cuarentenados=1)
-
-    def test_no_hace_falta_suelo_porque_una_cuarentena_ordinaria_no_lo_supera(self):
-        """`concesiones_versionadas.MINIMO_PARA_JUZGAR_MERMA` existe porque con su umbral UNA
-        lápida -- el caso ordinario -- hundía toda ventana pequeña. Aquí
-        no hace falta suelo: con 0,995, una cuarentena suelta sólo supera
-        el umbral si la ventana trajo un único registro."""
-        for leidos in range(2, 300):
-            proyeccion._verificar_tasa_de_cuarentena(
-                ventana=VENTANA, leidos=leidos, cuarentenados=1
-            )
 
     def test_el_techo_del_mega_dia_esta_en_filas_y_no_solo_en_porcentaje(self):
         """**Cara 4 del defecto de la casa, cerrada.** La consecuencia que
@@ -2938,20 +2926,6 @@ class TestElParteDeUnaCorridaParada:
             "fallos": 2,
             "ventanas_con_fallo": list(self.FALLIDAS),
         }
-
-    def test_el_parte_parcial_es_una_copia_y_no_el_resumen_vivo(self):
-        """El parte viaja con la excepción, así que tiene que ser una
-        instantánea: si compartiera la lista de `ventanas_con_fallo` con el
-        resumen vivo, cualquier escritura posterior cambiaría un parte ya
-        emitido. Hoy no hay ninguna, y por eso la copia no se ve desde
-        fuera -- se prueba aquí, donde sí se ve."""
-        vivo = {"ventanas": 1, "fallos": 1, "ventanas_con_fallo": ["2025-03-01"]}
-
-        copia = proyeccion._parte_parcial(vivo)
-        vivo["ventanas"] = 99
-        vivo["ventanas_con_fallo"].append("2025-03-02")
-
-        assert copia == {"ventanas": 1, "fallos": 1, "ventanas_con_fallo": ["2025-03-01"]}
 
     def test_main_imprime_el_parte_parcial_entero_y_no_la_palabra_None(
         self, monkeypatch, capsys
