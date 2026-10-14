@@ -1669,7 +1669,9 @@ class TestElEspejoCoincideConElEsquema:
     los nombres cruzados rechazarían los mismos valores con el catálogo igual
     de completo. Lo afirmaban, valor a valor, los rechazos de
     `test_concesiones_versionadas_esquema.py`, podados el 2026-10-13 a favor
-    de esta igualdad, que inserta en crudo los mismos valores."""
+    de esta igualdad, que inserta en crudo los mismos valores. Desde el
+    2026-10-14 también los dos que no insertaba: la máscara con forma de NIF
+    sin espacios y el asterisco dentro de una palabra."""
 
     #: La CHECK que tiene que rechazar el asterisco en cada columna espejada.
     CHECK_DE_MASCARA = {
@@ -1687,6 +1689,13 @@ class TestElEspejoCoincideConElEsquema:
         "7919***** ORGANIZACION",
         "TERMINA EN ASTERISCO *",
         "* EMPIEZA POR ASTERISCO",
+        # Los dos que faltaban (segunda verificación de los borrados de la
+        # ronda 2, 2026-10-14): una máscara con forma de NIF, sin espacios,
+        # que es lo que llega a `nif_beneficiario` (con una CHECK que dejara
+        # pasar el asterisco cuando no hay espacio, la tanda entera seguía
+        # verde), y un asterisco dentro de una palabra.
+        "***7919**",
+        "ORG A*B SL",
         "CON UN NUL EN MEDIO \x00 Y MAS TEXTO",
         "\x00EMPIEZA POR NUL",
     ]

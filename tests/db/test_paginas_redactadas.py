@@ -2143,3 +2143,40 @@ class TestReanudarUnDiaInterrumpido:
         assert cobertura(conn, ventana=VENTANA) == cobertura_esperada(
             dia, paginas=4, page_size=200
         )
+
+
+class TestRecorteVigenteTiposDeFila:
+    """Revisión de la tarea 2, ronda 2. `_recorte_vigente` devolvía un
+    único tipo de fila con `contenido: str | None`, y `None` era el valor
+    real cuando se llamaba con `con_contenido=False` (el caso de
+    `cobertura`): un contrato implícito -- "si vas a leer `contenido`,
+    acuérdate de pasar `con_contenido=True`" -- que un tercer llamante
+    futuro podía pisar sin ningún aviso, obteniendo `None` donde espera
+    texto y notándolo, si acaso, muy lejos de aquí.
+
+    Ahora son dos tipos: `_FilaVigenteConContenido` tiene el campo,
+    `_FilaVigenteSinContenido` no lo tiene en absoluto. Pisar el contrato
+    es un `AttributeError` inmediato, en el sitio exacto donde se pisa,
+    no un valor que viaja.
+
+    Se quitó el 2026-10-13 y volvió el 2026-10-14: con `fila_cls =
+    _FilaVigenteConContenido` también cuando no se pide el contenido, la
+    tanda entera seguía verde, porque ningún llamante de hoy lee el campo
+    sin pedirlo. Este test es el contrato para el siguiente. Sus dos
+    hermanos siguen fuera: lo que veían lo ven
+    `TestLeerVentana::test_las_coordenadas_apuntan_a_la_fila_de_l0_de_cada_registro`
+    y `TestCoberturaReconcilia`."""
+
+    def test_sin_con_contenido_leer_el_campo_lanza_attributeerror(self, conn):
+        _guardar(conn, [UNA_ORGANIZACION], descartados=5)
+
+        recorte = paginas_redactadas._recorte_vigente(
+            conn,
+            ventana=VENTANA,
+            fuente=paginas_redactadas.FUENTE_BDNS,
+            endpoint=bdns.ENDPOINT_CONCESIONES,
+        )
+
+        assert isinstance(recorte.filas[0], paginas_redactadas._FilaVigenteSinContenido)
+        with pytest.raises(AttributeError):
+            recorte.filas[0].contenido
