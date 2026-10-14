@@ -619,6 +619,29 @@ class TestNulabilidadDeConcesionCoincideConLaMigracion:
                 f"(¿opcional? {es_opcional}) -- no coinciden"
             )
 
+    def test_el_parser_de_nulabilidad_detecta_not_null_sobre_sql_de_prueba(self):
+        # Unidad de _columnas_con_nulabilidad en sí, sobre un CREATE TABLE
+        # fabricado en memoria: el mismo experimento que el revisor hizo a
+        # mano contra la migración real (nivel2 -> NOT NULL, importe ->
+        # text), fijado aquí como test permanente en vez de una
+        # verificación manual que no deja rastro.
+        #
+        # Se quitó el 2026-10-13 y volvió el 2026-10-14: con el recorte de
+        # comentarios a medias (sólo las líneas que EMPIEZAN por `--`), un
+        # `NOT NULL` en un comentario al final de la línea marca la columna
+        # `d` como NOT NULL, y sólo este test se pone rojo; sobre `0007`
+        # congelada ningún comentario cae ahí.
+        sql_de_prueba = """
+        CREATE TABLE ejemplo (
+          a text NOT NULL,
+          b text,
+          c integer NOT NULL, -- comentario que no cuenta como código
+          d integer -- NOT NULL sólo en el comentario, no en el código
+        );
+        """
+        columnas = _columnas_con_nulabilidad(sql_de_prueba, "ejemplo")
+        assert columnas == {"a": True, "b": False, "c": True, "d": False}
+
 
 class TestInvariantesCoincidenConLaMigracion:
     """Revisión, Q-2 (Important): `test_invariantes_son_las_cinco_documentadas`
@@ -1413,6 +1436,30 @@ class TestInstrumentoDesconocidoDetalleSaneado:
         assert "RARO QUE NO EXISTE" in resultado.detalle
 
 
+class TestHashes:
+    """Se quitó el 2026-10-13 y volvió el 2026-10-14, con su mitad de
+    `content_hash`: un `content_hash` que conserva la clave `nivel1` pero
+    ignora su valor (`{**registro, "nivel1": None}` antes de serializar)
+    deja la tanda entera en verde salvo esto. Una corrección de la fuente
+    que sólo cambiase `nivel1` saldría `reparseada` en vez de `corregida`.
+    Su gemelo "el mismo registro dos veces da los mismos hashes" sigue
+    fuera: un hash no determinista pone rojos a los de
+    `TestFilaHashEsIndependienteDeContentHash`."""
+
+    def test_dos_registros_que_difieren_en_un_campo_dan_fila_hash_distinto(self):
+        instrumentos = _instrumentos()
+        registro = _plantilla()
+        otro = copy.deepcopy(registro)
+        otro["nivel1"] = registro["nivel1"] + " (variante de test)"
+
+        r1 = parsear(registro, instrumentos=instrumentos)
+        r2 = parsear(otro, instrumentos=instrumentos)
+
+        assert isinstance(r1, Concesion) and isinstance(r2, Concesion)
+        assert r1.fila_hash != r2.fila_hash
+        assert r1.content_hash != r2.content_hash
+
+
 def _registro_base_determinista() -> dict:
     """Una copia de un registro real de organización con todos los campos
     que `TestFilaHashDependeDeCadaCampoNormalizado` va a mutar fijados a un
@@ -1458,9 +1505,11 @@ class TestFilaHashEsIndependienteDeContentHash:
     *2026-10-13:* aquel test (`TestHashes`, con su gemelo «el mismo registro
     dos veces da los mismos hashes») se quitó. Lo que fijaba lo fijan éstos
     y los dos de abajo, medido por mutación: un hash no determinista pone
-    rojo a los de esta clase, un hash constante también, y un campo que
+    rojo a los de esta clase, un hash constante también, y una clave que
     deja de entrar en cualquiera de los dos payloads lo ve
-    `TestFilaHashCubreTodosLosValoresNormalizados`."""
+    `TestFilaHashCubreTodosLosValoresNormalizados`. *2026-10-14:* no un
+    `content_hash` que conserva la clave e ignora su valor; por eso
+    `TestHashes` volvió con un test."""
 
     def test_mismo_crudo_con_instrumentos_distintos_mueve_solo_fila_hash(self):
         # Simula "se arregló el parser" sin tocar el crudo en absoluto: la
@@ -2111,7 +2160,9 @@ class TestElRecorteDeColumnasNoSeDejaEnganarPorUnComentario:
     conjunto entero. Y el test de la nulabilidad sobre SQL fabricado, que
     vivía en `TestNulabilidadDeConcesionCoincideConLaMigracion`, también:
     leer mal `NOT NULL` pone roja a la atadura sobre `0007`, y quitar los
-    dos recortes de comentarios pone rojos a estos dos."""
+    dos recortes de comentarios pone rojos a estos dos. *2026-10-14:*
+    quitarlos sólo a medias (las líneas que empiezan por `--`, no el resto
+    de una línea) deja verdes a estos dos, y aquel test volvió."""
 
     _TABLA = (
         "CREATE TABLE ejemplo (\n"

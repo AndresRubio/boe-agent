@@ -65,8 +65,11 @@ class TestConstantes:
 
 
 class TestMuestrearLaVentana:
-    """Que `muestrear` mande la ventana, o `None` sin ella, lo comprueban los
-    tres modos de `main` en `TestMainFebrero`."""
+    """Que `muestrear` mande la ventana que recibe lo comprueban los tres
+    modos de `main` en `TestMainFebrero`. Que sin ella mande `None` (su valor
+    por defecto) no lo ve ningún test sin base, porque `main` siempre la
+    pasa: lo ven cinco de `tests/db/test_muestrear_ruta_concesion.py`
+    (medido el 2026-10-14)."""
 
     def test_la_consulta_filtra_por_fecha_de_concesion(self):
         conn = _Conexion()
