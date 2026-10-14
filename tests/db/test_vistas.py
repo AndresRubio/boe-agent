@@ -1476,7 +1476,14 @@ class TestCadaPaginaCuentaUnaVez:
     y un día `repaginada` que reescribe su recorte entero con otro
     `total_elements`. Un mismo día a dos `page_size`, y una misma página
     bajo dos `endpoint`, no se han medido nunca: 34 ventanas, 34 recortes y
-    un solo `endpoint` hoy."""
+    un solo `endpoint` hoy.
+
+    Las dos copias de la regla se miran juntas: C1 y C2 leen también
+    `cobertura()`, como C4 y el desempate del paso 1 más abajo. El `id DESC`
+    del paso 2 (la última recogida de cada página) no lo puede ver ningún
+    test, en ninguna de las dos copias: `l0_paginas_grano` no deja guardar
+    dos recogidas de la misma página del mismo recorte a la misma hora, así
+    que el `fetched_at` nunca empata ahí."""
 
     def test_una_pagina_guardada_dos_veces_cuenta_una(self, conn):
         # S8b-C1. La página 0 de 2025-02-03 se recogió dos veces (90 + 10 y
@@ -1495,6 +1502,10 @@ class TestCadaPaginaCuentaUnaVez:
         assert filas["2025-02-04"] == (Decimal("2"), Decimal("42"))
         assert filas[None] == (Decimal("13"), Decimal("148"))
         assert len(filas) == 3
+        # La otra copia de la regla, el paso 2 de `_recorte_vigente`, sobre
+        # la misma recogida doble: la vieja también cuadra (90 + 10 = 100).
+        python = cobertura(conn, ventana="2025-02-03")
+        assert (python["descartados"], python["recibidos"]) == (11, 106)
 
     def test_la_recogida_que_cuenta_es_la_ultima_y_no_la_ultima_insertada(self, conn):
         # S8b-C2. La recogida más reciente se INSERTA primero (su `id` es el
@@ -1509,6 +1520,10 @@ class TestCadaPaginaCuentaUnaVez:
         filas = _descartes_de_l0(conn)
         assert filas["2025-02-03"] == (Decimal("11"), Decimal("106"))
         assert filas[None] == (Decimal("11"), Decimal("106"))
+        # En Python: con el paso 2 de `_recorte_vigente` ordenado por `id` solo,
+        # sólo esta aserción se pone roja (medido el 2026-10-14).
+        python = cobertura(conn, ventana="2025-02-03")
+        assert (python["descartados"], python["recibidos"]) == (11, 106)
 
     def test_solo_cuenta_el_recorte_vigente(self, conn):
         # S8b-C3. 2025-02-05 se pidió a `page_size` 100 (páginas 0 y 1) y

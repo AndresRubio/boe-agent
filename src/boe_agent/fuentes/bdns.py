@@ -13,14 +13,21 @@ Invariantes:
 Spec: docs/superpowers/specs/ingestion/02-api-bdns.md
 """
 
+from __future__ import annotations
+
 from collections.abc import Callable
 from datetime import date
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from boe_agent.dominio.canonico import hash_canonico, serializar_canonico
-from boe_agent.dominio.errores import ErrorIngesta
-from boe_agent.red.cliente import Cliente, RespuestaInvalida
+from boe_agent.dominio.errores import ErrorIngesta, RespuestaInvalida
 from boe_agent.dominio.mascara import es_mascara_inicial
+
+if TYPE_CHECKING:
+    # Sólo para las anotaciones: importar `red.cliente` carga `httpx`, y este
+    # módulo lo importan `db/paginas_redactadas.py` y `comandos/proyeccion.py`,
+    # que no salen a la red.
+    from boe_agent.red.cliente import Cliente
 
 BASE = "https://www.infosubvenciones.es/bdnstrans/api/"
 

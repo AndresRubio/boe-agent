@@ -11,7 +11,6 @@ Ver docs/superpowers/specs/ingestion/07-layers.md y 05-scope-rules.md.
 """
 
 import hashlib
-import inspect
 import json
 
 import httpx
@@ -2144,26 +2143,3 @@ class TestReanudarUnDiaInterrumpido:
         assert cobertura(conn, ventana=VENTANA) == cobertura_esperada(
             dia, paginas=4, page_size=200
         )
-
-
-class TestElDesempateDelRecorteVigente:
-    """`_recorte_vigente` desempata la "última observación" por `fetched_at DESC,
-    id DESC` en sus dos pasos: el `page_size` vigente (paso 1) y la última
-    observación de cada página (paso 2). `v_cobertura` lleva la misma regla en
-    sus dos subconsultas de `descartes de L0`, y
-    `tests/db/test_vistas.py::TestCadaPaginaCuentaUnaVez::test_dos_recortes_a_la_misma_hora_desempata_el_id`
-    ve el paso 1 de los dos lados.
-
-    **El paso 2 no lo ve ningún test de comportamiento**: con `id ASC` en el
-    `ORDER BY pagina, ...` de esta función, los 640 tests de L0, barrido,
-    proyección, conteos, vistas y sus escenarios siguieron verdes (medido el
-    2026-10-13). Por eso se queda como atadura de texto. Viene de
-    `tests/db/test_descartes_vigentes_texto.py`, que buscaba las dos cadenas en
-    el módulo entero: `guardar_pagina` y `reanudacion_almacenada` llevan cada
-    una su copia, así que mutar sólo esta función la dejaba en verde. Aquí se
-    lee el código de la función, no el del módulo. Sin base de datos."""
-
-    def test_desempata_por_fetched_at_e_id_en_los_dos_pasos(self):
-        fuente = inspect.getsource(paginas_redactadas._recorte_vigente)
-        assert "ORDER BY fetched_at DESC, id DESC LIMIT 1" in fuente  # paso 1
-        assert "ORDER BY pagina, fetched_at DESC, id DESC" in fuente  # paso 2

@@ -1,0 +1,10 @@
+# Ficheros fijados byte a byte por su sha256: ninguna conversión de finales de
+# línea, ni al comitear ni al sacarlos. Con `core.autocrlf=true` un checkout los
+# escribiría con CRLF, y su huella dejaría de ser la comiteada:
+# - las migraciones: `tests/db/test_migraciones_congeladas.py` se pondría rojo,
+#   y contra el 5433 `aplicar` lanzaría `MigracionAlterada`;
+# - las tres fixturas de `HUELLAS`, en `tests/fixtures/test_poblaciones.py`.
+migraciones/*.sql -text
+tests/fixtures/concesiones_nif_Q2866001G.json -text
+tests/fixtures/concesiones_nif_U02560001.json -text
+tests/fixtures/organizaciones_2025-11-20.json -text

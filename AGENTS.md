@@ -143,8 +143,9 @@ text checks on a migration's SQL live only while it is unfrozen. The hash is
 `migraciones._checksum`, the function `aplicar` stores, and a line of `CONGELADAS`
 never changes once written: a test that only passes after editing one is a frozen
 migration being edited. A new migration takes a number above the last frozen one.
-Rules about the current schema go on the last definition of each object
-(`tests/db/test_definiciones_vigentes.py`), never on one numbered file. Bindings
+Rules about the current schema are checked against what a migrated database
+holds (its catalog, in `tests/db/test_definiciones_vigentes.py`), never against
+one numbered file. Bindings
 between a migration's literals and living Python constants are not text checks in
 this sense and stay (`docs/superpowers/specs/pruebas.md` lists them).
 
