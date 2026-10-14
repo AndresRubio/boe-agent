@@ -9,7 +9,7 @@ from boe_agent.comandos import evaluar_preguntas, web
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.pregunta import esquema, instrucciones
 from boe_agent.pregunta.flujo import Respuesta
-from boe_agent.pregunta.traductor import Mensaje, ModeloNoResponde, Traduccion
+from boe_agent.pregunta.traductor import ModeloNoResponde, Traduccion
 from tests.apoyo.base_demo import aplicar_roles, dsn_de_rol
 
 pytestmark = pytest.mark.db

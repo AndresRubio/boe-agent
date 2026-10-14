@@ -64,7 +64,7 @@ from boe_agent.dominio.nif import es_ute, extraer_nif, tiene_forma_de_persona_fi
 #: cambiar: ningún import depende ya de él.
 FIXTURES = Path(__file__).resolve().parent
 
-from tests.fixtures import guarda_persona_fisica
+from tests.fixtures import guarda_persona_fisica  # noqa: E402 -- tras FIXTURES, que su comentario explica
 
 #: Medidas sobre la captura del 2026-09-13: las cifras que los tests de
 #: abajo recuentan con los predicados de `src/`. Son las que hacen

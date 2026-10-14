@@ -40,14 +40,15 @@ Spec: `docs/superpowers/specs/storage/02-importes.md`.
 
 from __future__ import annotations
 
-from datetime import date
 from decimal import Decimal
 from typing import NamedTuple
 
 import psycopg
 
 from boe_agent.db import concesiones_versionadas
-from boe_agent.db.concesiones_versionadas import (
+# CeldaRetenida, TotalL1 y nombre_de_la_poblacion_retenida se reexportan: los tests
+# de la conciliación las importan de aquí.
+from boe_agent.db.concesiones_versionadas import (  # noqa: F401
     CeldaRetenida,
     RetencionCuarentena,
     TotalL1,

@@ -42,7 +42,6 @@ from typing import NamedTuple
 
 import httpx
 import psycopg
-from psycopg import sql
 
 from boe_agent.comandos.ingesta_de_un_dia import ingerir_dia
 from boe_agent.db import conteos, paginas_redactadas

@@ -7,7 +7,7 @@ from boe_agent.comandos import web
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.pregunta import instrucciones
 from boe_agent.pregunta.traductor import (
-    Mensaje, ModeloNoResponde, SalidaNoValida, Traduccion,
+    ModeloNoResponde, SalidaNoValida, Traduccion,
 )
 
 

@@ -17,9 +17,8 @@ Invariantes:
 Spec: `docs/superpowers/specs/ingestion/07-layers.md`.
 """
 
-from collections.abc import Callable
 import json
-from datetime import date, datetime
+from datetime import datetime
 from typing import NamedTuple
 
 import psycopg

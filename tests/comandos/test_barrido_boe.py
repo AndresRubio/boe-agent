@@ -27,7 +27,6 @@ import httpx
 import pytest
 
 from boe_agent.comandos import barrido, barrido_boe, recogida_boe
-from boe_agent.db import documentos_integros as docs
 from boe_agent.db import observaciones_boe as obs
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.fuentes import boe

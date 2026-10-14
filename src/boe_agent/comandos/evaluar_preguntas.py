@@ -210,8 +210,8 @@ def _puntuar_el_tramo(tramo: str, dsn: str, traductor, esquema_texto: str, ejemp
         ilegible = None
 
         def leer(sql: str) -> list[tuple]:
-            leidas.append(sql)  # `puntuar` lee primero la referencia y luego la candidata
-            return ejecucion.leer_todo(lectura, sql)
+            leidas.append(sql)  # noqa: B023 -- `puntuar` la llama en esta vuelta; `puntuar` lee primero la referencia y luego la candidata
+            return ejecucion.leer_todo(lectura, sql)  # noqa: B023 -- ídem
 
         try:
             pt = evaluacion.puntuar(p, r, leer)

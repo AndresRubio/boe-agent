@@ -46,7 +46,7 @@ class TestElMapaEsUnDato:
 
     def test_la_clave_es_el_codigo_y_no_el_nombre(self):
         # Decisión 2 prohíbe emparejar por nombre. El nombre es documentación.
-        mapa = cargar_dominios()
+        cargar_dominios()
         assert dominio_de("4335") == 9
         # El nombre publicado en el CSV no es una clave válida.
         assert dominio_de("Ministerio de Sanidad") == DOMINIO_SIN_MAPEAR
