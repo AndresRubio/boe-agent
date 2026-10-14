@@ -1,6 +1,13 @@
-"""Bindings de pytest-bdd para los cuatro invariantes de diseño del
-proyecto: 'forma antes que estado', 'nada filtra hasta probarlo', 'un
-conteo fallido nunca es cero' y 'un vacío sospechoso es un error'.
+"""Bindings de pytest-bdd para tres de los cuatro invariantes de diseño del
+proyecto: 'forma antes que estado', 'un conteo fallido nunca es cero' y 'un
+vacío sospechoso es un error' (este último, en su grano de ventana).
+
+El cuarto, 'nada filtra hasta probarlo', no tiene `.feature` desde la
+decisión B (2026-10-14, una sola copia de cada test): sus escenarios `@red`
+repetían contra BDNS en vivo lo que ya pide
+`tests/fuentes/test_filtros_diferenciales.py`, que comprueba además cada
+extremo de la ventana de fechas por separado. Por lo mismo, el grano de lote
+de 'un vacío sospechoso' vive sólo en `tests/db/test_taxonomias.py::TestCargar`.
 
 Los `.feature` en tests/bdd/features/invariantes/ llevan el registro que fija
 la decisión 3 del diseño: palabras clave en inglés, sustantivos de dominio
@@ -11,18 +18,12 @@ Ver docs/superpowers/specs/2026-09-12-bdd-gherkin-design.md.
 """
 
 import json
-import warnings
 from datetime import date
-from pathlib import Path
 
 import httpx
-import pytest
-from psycopg import sql
-from pytest_bdd import given, parsers, scenarios, then, when
+from pytest_bdd import given, scenarios, then, when
 
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
-from boe_agent.db.taxonomias import LoteMenguado, LoteVacio, cargar
-from boe_agent.fuentes.bdns import VentanaVacia, contar_concesiones, recorrer_dia
+from boe_agent.fuentes.bdns import VentanaVacia, recorrer_dia
 from boe_agent.red.cliente import (
     AusenciaEsperada,
     BloqueoWAF,
@@ -32,7 +33,6 @@ from boe_agent.red.cliente import (
 
 scenarios("features/invariantes/forma-antes-que-estado.feature")
 scenarios("features/invariantes/conteo-fallido-nunca-es-cero.feature")
-scenarios("features/invariantes/nada-filtra-hasta-probarlo.feature")
 scenarios("features/invariantes/vacio-sospechoso-es-error.feature")
 
 URL_PRUEBA = "https://example.test/api"
@@ -127,10 +127,13 @@ def _dado_204_vacio():
 
 @given("a response with status 204 and a whitespace-only body", target_fixture="contexto")
 def _dado_204_solo_espacios():
-    # Espejo de tests/red/test_cliente.py::TestCuerpoVacio.test_cuerpo_de_solo_espacios_tambien_se_rechaza:
-    # el paso 5 compara `contenido.strip()`, no `contenido` a secas, así que
+    # El paso 5 compara `contenido.strip()`, no `contenido` a secas, así que
     # espacios-y-nada-más tiene que caer por el mismo peldaño que un cuerpo
-    # de longitud cero.
+    # de longitud cero. Este escenario es lo único que lo fija: con
+    # `if not contenido:` el cuerpo caería al paso 6, que también lanza
+    # RespuestaInvalida, pero hablando de JSON y sin nombrar el status, y eso
+    # sólo lo mira el `Then` de abajo. El test unitario gemelo, que sólo
+    # miraba el tipo, se fue con la decisión B (2026-10-14).
     return {"status": 204, "cuerpo": b"   \n\t  "}
 
 
@@ -308,281 +311,14 @@ def _sin_total_parcial(contexto_conteo):
 
 
 # ---------------------------------------------------------------------------
-# nada-filtra-hasta-probarlo.feature (@red -- toca la API real de BDNS)
-# ---------------------------------------------------------------------------
-
-# Mismo día que tests/fuentes/test_filtros_diferenciales.py, y por el mismo motivo:
-# ya asentado (sin riesgo de truncamiento por publicación tardía) y probado
-# en vivo con un finalidad real no vacío. "Day-scoped, never year-scoped":
-# ver docs/superpowers/specs/ingestion/08-measurements.md:133 y
-# docs/superpowers/specs/ingestion/04-sync.md:63.
-DIA_BDD = "15/07/2025"
-MES_DESDE_BDD = "01/07/2025"
-MES_HASTA_BDD = "31/07/2025"
-# La cifra documentada (26143) no se duplica aquí como constante: vive en
-# una sola parte, el texto del .feature, y este step la recibe ya
-# parseada como argumento. Ver el comentario junto al escenario en
-# nada-filtra-hasta-probarlo.feature.
-
-
-@given("the live 'concesiones/busqueda' count for 2025-07-15", target_fixture="contexto_red")
-def _dado_endpoint_red():
-    with Cliente(reintentos=3, timeout=60.0) as cliente:
-        yield {"cliente": cliente}
-
-
-@when("counting with a bogus 'finalidad' id")
-def _cuenta_finalidad_bogus(contexto_red):
-    contexto_red["bogus"] = contar_concesiones(
-        contexto_red["cliente"], finalidad=999, fechaDesde=DIA_BDD, fechaHasta=DIA_BDD
-    )
-
-
-@when("counting with a real 'finalidad' id and with no filter at all")
-def _cuenta_finalidad_real_y_base(contexto_red):
-    contexto_red["real"] = contar_concesiones(
-        contexto_red["cliente"], finalidad=12, fechaDesde=DIA_BDD, fechaHasta=DIA_BDD
-    )
-    contexto_red["base"] = contar_concesiones(
-        contexto_red["cliente"], fechaDesde=DIA_BDD, fechaHasta=DIA_BDD
-    )
-
-
-@when("counting the day alone and counting the whole of July 2025, both unfiltered")
-def _cuenta_dia_y_mes(contexto_red):
-    contexto_red["dia"] = contar_concesiones(
-        contexto_red["cliente"], fechaDesde=DIA_BDD, fechaHasta=DIA_BDD
-    )
-    contexto_red["mes"] = contar_concesiones(
-        contexto_red["cliente"], fechaDesde=MES_DESDE_BDD, fechaHasta=MES_HASTA_BDD
-    )
-
-
-@when("counting with an unrecognised parameter and with no filter at all")
-def _cuenta_parametro_desconocido(contexto_red):
-    contexto_red["con_parametro_desconocido"] = contar_concesiones(
-        contexto_red["cliente"], ZZZbogus=1, fechaDesde=DIA_BDD, fechaHasta=DIA_BDD
-    )
-    contexto_red["base"] = contar_concesiones(
-        contexto_red["cliente"], fechaDesde=DIA_BDD, fechaHasta=DIA_BDD
-    )
-
-
-@when("counting the day with no filter at all")
-def _cuenta_dia_sin_filtro(contexto_red):
-    contexto_red["dia"] = contar_concesiones(
-        contexto_red["cliente"], fechaDesde=DIA_BDD, fechaHasta=DIA_BDD
-    )
-
-
-@then("the count is exactly 0")
-def _cuenta_es_cero(contexto_red):
-    assert contexto_red["bogus"] == 0
-
-
-@then("the filtered count is strictly greater than 0 and strictly less than the unfiltered count")
-def _filtrado_entre_cero_y_base(contexto_red):
-    assert 0 < contexto_red["real"] < contexto_red["base"]
-
-
-@then("the day's count is strictly less than the month's count")
-def _dia_menor_que_mes(contexto_red):
-    assert contexto_red["dia"] < contexto_red["mes"]
-
-
-@then("both counts are equal, documenting the trap")
-def _parametro_desconocido_no_filtra(contexto_red):
-    assert contexto_red["con_parametro_desconocido"] == contexto_red["base"]
-
-
-@then(
-    parsers.parse(
-        "the count is a non-negative integer, reported against the documented "
-        "figure of {documentado:d} records, warning only if it drifts more than 5%"
-    )
-)
-def _reporta_contra_lo_documentado(contexto_red, documentado):
-    """No falla por deriva -- BDNS es "de naturaleza dinámica ... sometidos
-    a correcciones" -- solo por una relación rota. La deriva se informa
-    como UserWarning con las tres cifras (documentada, medida, porcentaje)
-    y nunca tira el escenario abajo.
-
-    La relación que sí tiene que sostenerse siempre -- y por tanto puede
-    hacer fallar el escenario -- es que lo medido sea un conteo válido: un
-    entero no negativo. Sin esta aserción el escenario no tiene ninguna
-    forma de fallar por sí mismo (sería vacuo por construcción) si
-    `contar_concesiones` empezara a devolver, por ejemplo, `None` o un
-    conteo negativo sin lanzar."""
-    medido = contexto_red["dia"]
-    assert isinstance(medido, int) and not isinstance(medido, bool)
-    assert medido >= 0
-
-    gap = abs(medido - documentado) / documentado
-    if gap > 0.05:
-        warnings.warn(
-            f"deriva en 2025-07-15: documentado={documentado}, medido={medido}, "
-            f"gap={gap:.1%}",
-            UserWarning,
-            stacklevel=1,
-        )
-
-
-# ---------------------------------------------------------------------------
-# vacio-sospechoso-es-error.feature (@db -- Postgres real vía testcontainers)
-# ---------------------------------------------------------------------------
-
-FIXTURES_BDD = Path(__file__).resolve().parents[1] / "fixtures"
-SOURCE_URL_FINALIDADES = "https://www.infosubvenciones.es/bdnstrans/api/finalidades"
-
-
-def _finalidades_bdd() -> list[dict]:
-    return json.loads((FIXTURES_BDD / "finalidades.json").read_text(encoding="utf-8"))
-
-
-def _filas_bdd(conn, tabla: str) -> list[dict]:
-    with conn.cursor() as cur:
-        cur.execute(
-            sql.SQL("SELECT id, valid_to FROM {} ORDER BY id, valid_from").format(
-                sql.Identifier(tabla)
-            )
-        )
-        return [{"id": fila[0], "valid_to": fila[1]} for fila in cur.fetchall()]
-
-
-@pytest.fixture
-def conn(conexion_bd):
-    """Conexión con las migraciones ya aplicadas -- mismo patrón que
-    tests/db/test_taxonomias.py, redefinido aquí porque tests/conftest.py no
-    se toca (ver el brief de esta tarea)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
-
-
-@given("no 'finalidades' are loaded yet", target_fixture="carga")
-def _dado_tabla_vacia(conn):
-    assert _filas_bdd(conn, "finalidades") == []
-    return {"conn": conn}
-
-
-@given("the 'finalidades' taxonomy is loaded with all 21 records", target_fixture="carga")
-def _dado_taxonomia_cargada(conn):
-    registros = _finalidades_bdd()
-    cargar(conn, "finalidades", registros, SOURCE_URL_FINALIDADES)
-    return {"conn": conn, "registros": registros}
-
-
-def _intentar_cargar_bdd(carga, lote):
-    # Se acota a las dos excepciones de las que tratan estos escenarios. Un
-    # `except Exception` a secas absorbería también un fallo de programación
-    # ajeno a LoteVacio/LoteMenguado y lo dejaría pasar como si fuera el
-    # rechazo esperado; acotado, ese fallo se propaga y el test revienta
-    # visiblemente en vez de esconderse detrás de una aserción que por
-    # casualidad seguía en verde.
-    try:
-        cargar(carga["conn"], "finalidades", lote, SOURCE_URL_FINALIDADES)
-    except (LoteVacio, LoteMenguado) as exc:
-        carga["error"] = exc
-
-
-@when("the batch to load is empty")
-def _cuando_lote_vacio(carga):
-    _intentar_cargar_bdd(carga, [])
-
-
-@when("the batch to load keeps only 3 of the 21 records")
-def _cuando_lote_truncado(carga):
-    _intentar_cargar_bdd(carga, carga["registros"][:3])
-
-
-@when("the batch to load has 21 records whose ids are disjoint from the live ones")
-def _cuando_lote_ids_ajenos(carga):
-    # El agujero de C-1: mismo tamaño de lote, ids completamente distintos.
-    # `len(registros) >= UMBRAL_MERMA * len(actuales)` se cumple igual, así
-    # que solo la cuenta de supervivientes (no de llegadas) lo detecta.
-    otros = [{**r, "id": r["id"] + 1000} for r in carga["registros"]]
-    _intentar_cargar_bdd(carga, otros)
-
-
-@then("loading raises LoteVacio")
-def _entonces_lanza_lote_vacio(carga):
-    assert isinstance(carga.get("error"), LoteVacio)
-
-
-@then("loading raises LoteMenguado")
-def _entonces_lanza_lote_menguado(carga):
-    assert isinstance(carga.get("error"), LoteMenguado)
-
-
-@then(
-    parsers.parse(
-        "loading raises LoteMenguado naming {supervivientes:d} survivors of {actuales:d}"
-    )
-)
-def _entonces_lanza_lote_menguado_con_mensaje(carga, supervivientes, actuales):
-    error = carga.get("error")
-    assert isinstance(error, LoteMenguado)
-    assert f"conserva {supervivientes} de las {actuales}" in str(error)
-
-
-@then("the table stays empty")
-def _entonces_tabla_vacia(carga):
-    assert _filas_bdd(carga["conn"], "finalidades") == []
-
-
-@then("all 21 previously live records still have 'valid_to' NULL")
-def _entonces_sin_tombstones(carga):
-    """Compara conjuntos de ids, no un recuento. `LoteMenguado` mide
-    supervivientes -- estos ids concretos siguen vigentes -- no cuántas
-    filas resulten vigentes por la razón que sea; el step tiene que medir
-    lo mismo que la propiedad que protege, o certifica una cantidad
-    correcta sobre los ids equivocados.
-
-    Este es exactamente el hallazgo Critical de la ronda 2 de revisión: bajo
-    la mutación C-1 (la guarda revertida a la fórmula de llegadas), el lote
-    de ids ajenos tumba los 21 ids originales e inserta 21 ids nuevos, así
-    que "hay 21 filas vigentes" sigue siendo cierto -- son las 21 filas
-    equivocadas. Verificado a mano reproduciendo esa mutación (sin tocar
-    src/boe_agent/db/taxonomias.py): con la aserción vieja de recuento el
-    step pasaba; con esta, falla, sin apoyarse en ningún step hermano."""
-    ids_originales = {r["id"] for r in carga["registros"]}
-    filas = _filas_bdd(carga["conn"], "finalidades")
-    vigentes = {f["id"] for f in filas if f["valid_to"] is None}
-    assert vigentes == ids_originales
-
-
-@then("no version event is recorded: no row is tombstoned and no row is added")
-def _entonces_sin_evento_de_version(carga):
-    """"Ningún evento de versión" quiere decir dos cosas a la vez -- ninguna
-    fila tumbada (ni un UPDATE de valid_to) y ninguna fila nueva insertada
-    -- no solo que el recuento total cuadre. Un recuento de 21 sigue
-    cuadrando si, por ejemplo, alguna fila se tumbase y se reinsertase con
-    el mismo id (dos filas para ese id, pero 21 igual si otra desapareciera
-    del todo); esta aserción lo distingue mirando `valid_to` fila a fila,
-    no solo `len(filas)`."""
-    filas = _filas_bdd(carga["conn"], "finalidades")
-    assert all(f["valid_to"] is None for f in filas), (
-        "ninguna fila debía quedar tumbada: el lote se rechazó antes de escribir"
-    )
-    assert len(filas) == len(carga["registros"]), (
-        "no debía aparecer ninguna fila nueva: el lote se rechazó antes de escribir"
-    )
-
-
-@then("the table still holds exactly 21 rows in total")
-def _entonces_21_filas_en_total(carga):
-    assert len(_filas_bdd(carga["conn"], "finalidades")) == 21
-
-
-# ---------------------------------------------------------------------------
 # vacio-sospechoso-es-error.feature, grano de ventana (sin base de datos)
 # ---------------------------------------------------------------------------
 #
-# El mismo invariante que los escenarios de arriba, un grano más arriba:
-# allí es el cargador negándose a aplicar un lote, aquí es el recorrido
-# negándose a dar por bueno un día que la fuente declara vacío. Este no
-# necesita Postgres -- el recorrido tiene que rechazar *antes* de que
-# nada llegue al almacén --, y por eso `@db` bajó en el .feature de la
-# Feature a los escenarios que sí lo necesitan.
+# El recorrido negándose a dar por bueno un día que la fuente declara vacío.
+# No necesita Postgres -- el recorrido tiene que rechazar *antes* de que
+# nada llegue al almacén --. El grano de lote del mismo invariante (el
+# cargador de taxonomías negándose a aplicar un lote) vive en
+# tests/db/test_taxonomias.py::TestCargar desde la decisión B.
 
 
 @given(

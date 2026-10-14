@@ -1,14 +1,22 @@
 """Bindings de pytest-bdd para las puertas de aceptación de la unidad 7
 («descubrimiento y descarga del BOE»).
 
-Los tres ficheros `.feature` de la unidad cubren los **nueve** criterios
+Los tres ficheros `.feature` de la unidad cubren ocho de los nueve criterios
 del §4 del diseño, más una forma que el plan no pudo enumerar porque se
 midió después de escribirlo:
 
-* el conjunto declarado se almacena entero (criterios 1, 2, 7, 8 y 9, y el
+* el conjunto declarado se almacena entero (criterios 1, 2, 7 y 9, y el
   día cuya 5A cuelga de `texto`);
 * un día incompleto no sale cero (criterio 6, con su contrapeso);
 * el domingo se observa (criterios 3, 4 y 5).
+
+El criterio 8 (la puerta de XML corre la misma escalera, con 200 y con 404)
+era aquí un Scenario Outline hasta la decisión B (2026-10-14); lo fija
+`tests/red/test_cliente_texto.py`. Los tests de
+`tests/comandos/test_recogida_boe.py` que repetían los escenarios del domingo,
+del día incompleto y de la re-ejecución se fueron entonces, y lo único que
+uno de ellos veía y estos no (el denominador de la línea de lo que falta) se
+sumó al paso que nombra lo que falta.
 
 ## La regla que ordena este fichero
 
@@ -70,7 +78,7 @@ from boe_agent.db import documentos_integros as docs
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.fuentes import boe
 from boe_agent.red import cliente as red_cliente
-from boe_agent.red.cliente import AusenciaEsperada, BloqueoWAF, Cliente
+from boe_agent.red.cliente import AusenciaEsperada, Cliente
 
 scenarios("features/unidades/unidad-7-el-conjunto-declarado-se-almacena-entero.feature")
 scenarios("features/unidades/unidad-7-un-dia-incompleto-no-sale-cero.feature")
@@ -507,26 +515,6 @@ def _dado_un_domingo_con_edicion(contexto, marca):
     contexto["declarados"] = declarados_en_crudo(_bytes_del_sumario(DIA_CON_TEXTO))
 
 
-@given(
-    parsers.parse(
-        "the XML door of {identificador} answers {status:d} with a página del WAF"
-    )
-)
-def _dada_la_puerta_con_html(contexto, identificador, status):
-    """El bloqueo del WAF llega como HTML en latin-1, sea cual sea el
-    status. Con 404 el escenario deja de ser decorativo: el peldaño de la
-    forma tiene que ganarle al de la ausencia esperada."""
-    cuerpo = (
-        "<html><head><title>Página Rechazada</title></head>"
-        "<body>Su petición ha sido rechazada</body></html>"
-    ).encode("latin-1")
-    contexto["identificador"] = identificador
-    contexto["cliente"] = Cliente(
-        transport=httpx.MockTransport(lambda _: httpx.Response(status, content=cuerpo)),
-        reintentos=1,
-    )
-
-
 @given("the live BOE and a store armed to refuse any escritura")
 def _dado_el_boe_en_vivo(contexto, monkeypatch):
     """La única puerta que sale a la red en este fichero, y está detrás de
@@ -629,17 +617,6 @@ def _cuando_se_corre_el_mandato(contexto, conexion_bd, monkeypatch, capsys, marc
     else:
         raise AssertionError("`_main` volvió sin levantar SystemExit")
     contexto["salida"] = capsys.readouterr()
-
-
-@when("the anuncio is pedido through the cliente")
-def _cuando_se_pide_el_anuncio(contexto):
-    with contexto["cliente"] as cliente:
-        try:
-            cliente.get_texto(boe.url_anuncio(contexto["identificador"]))
-        except Exception as exc:  # noqa: BLE001 -- el escenario juzga cuál llegó
-            contexto["excepcion"] = exc
-        else:
-            contexto["excepcion"] = None
 
 
 @when(parsers.parse("{identificador} is pedido once, at the ritmo of the proyecto"))
@@ -862,14 +839,6 @@ def _entonces_la_reejecucion_no_parece_un_dia_vacio(
     assert (resultado.sin_edicion, resultado.sin_5a) == (False, False)
 
 
-@then("it is refused as a bloqueo del WAF, and never as an ausencia esperada")
-def _entonces_bloqueo_del_waf(contexto):
-    exc = contexto["excepcion"]
-    assert isinstance(exc, BloqueoWAF), f"llegó {type(exc).__name__}: {exc}"
-    # Y el 404 no ganó: forma antes que estado, también en la puerta de XML.
-    assert not isinstance(exc, AusenciaEsperada)
-
-
 @then(
     "for every anuncio the sha256 of the bytes received, the content_hash stored "
     "and the sha256 of the contenido read back are one and the same"
@@ -932,14 +901,27 @@ def _entonces_el_parte_lleva_denominador(contexto, cifra, denominador):
     )
 
 
-@then(parsers.parse("the parte names {identificador} as the one to ask for again"))
-def _entonces_el_parte_nombra_lo_que_falta(contexto, identificador):
+@then(
+    parsers.parse(
+        "the parte names {identificador} as the {faltan:d} of {declarados:d} to ask "
+        "for again"
+    )
+)
+def _entonces_el_parte_nombra_lo_que_falta(contexto, identificador, faltan, declarados):
+    """La línea de lo que falta lleva también su denominador. El paso de la
+    cifra lee «45 de 46» de la línea de stdout, así que sin esto una línea de
+    stderr que dijera «faltan 1» a secas pasaba; lo cazaba sólo
+    `TestCodigosDeSalida::test_un_dia_incompleto_sale_1_y_nombra_lo_que_falta`,
+    que se fue con la decisión B (2026-10-14) y dejó aquí su aserto."""
     salida = contexto["salida"]
     assert identificador in salida.err, (
         f"el parte no nombra {identificador}; un recuento a secas deja al "
         f"operador sin saber qué volver a pedir:\nerr={salida.err!r}"
     )
     assert "falta" in salida.err
+    assert f"{faltan} de {declarados}" in salida.err, (
+        f"lo que falta no va con su denominador:\nerr={salida.err!r}"
+    )
 
 
 @then("nothing is named as missing, and no parte parcial is printed")

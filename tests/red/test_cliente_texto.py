@@ -43,10 +43,22 @@ class TestLaPuertaDeTextoDevuelveElCuerpo:
 
 
 class TestLaEscaleraSigueSiendoLaMisma:
-    def test_forma_antes_que_estado_un_html_con_200_es_bloqueo(self):
-        with _cliente(lambda _: httpx.Response(200, content=b"<html>Pagina Rechazada")) as cliente:
-            with pytest.raises(BloqueoWAF):
+    @pytest.mark.parametrize("status", [200, 404])
+    def test_forma_antes_que_estado_un_html_es_bloqueo_y_nunca_ausencia(self, status):
+        """El criterio 8 de la unidad 7, que hasta la decisión B (2026-10-14)
+        era un Scenario Outline de `unidad-7-el-conjunto-declarado-...`.
+
+        Con 404 el peldaño del WAF tiene que ganarle al de la ausencia
+        esperada **en esta puerta**: una puerta de texto con su propia copia
+        de la escalera, y el 404 delante, sólo se ve aquí (el escenario del
+        404 con la página del WAF de forma-antes-que-estado.feature entra por
+        `get_json`). Y nunca como ausencia esperada: si `BloqueoWAF` heredara
+        de `AusenciaEsperada`, el `except` del domingo de `recoger_dia` daría
+        por día sin edición un bloqueo."""
+        with _cliente(lambda _: httpx.Response(status, content=b"<html>Pagina Rechazada")) as cliente:
+            with pytest.raises(BloqueoWAF) as excinfo:
                 cliente.get_texto("https://example.test/a")
+        assert not isinstance(excinfo.value, AusenciaEsperada)
 
     def test_un_404_es_ausencia_esperada(self):
         with _cliente(lambda _: httpx.Response(404, content=b"<response/>")) as cliente:
