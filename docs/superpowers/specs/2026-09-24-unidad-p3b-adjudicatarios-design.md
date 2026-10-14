@@ -205,7 +205,7 @@ grouping's `nombre`.
 | P3b-C10 | the same `nif:X` matched in both ledgers is `Unica`, not two candidates | no merge by `clave` |
 | P3b-C11 | grant entity A and contract awardee B matching one name give `Candidatas(total=2)`, grants first; no line contains the sum of their counts | pick the first; rank by the sum |
 | P3b-C12 | a masked hit alone gives exit 1 and the `sin ficha` line; a dossier with an extra masked hit prints that line directly after the header | never print the line, or print it after `AVISO` |
-| P3b-C13 | the Gherkin feature `unidad-p3b-el-adjudicatario-se-busca-por-su-nombre.feature` passes: found by name; one key across two ledgers; masked hits listed and never given a dossier | — (fails under C9's, C10's and C12's mutations) |
+| P3b-C13 | *(2026-10-15: the feature was retired by Decision B, `PROGRESS.md` §51; its checks are in `tests/comandos/test_ficha.py` and `tests/db/test_ficha.py`.)* the Gherkin feature `unidad-p3b-el-adjudicatario-se-busca-por-su-nombre.feature` passes: found by name; one key across two ledgers; masked hits listed and never given a dossier | — (fails under C9's, C10's and C12's mutations) |
 | P3b-C14 | over the BOE fixture's 30 contracts (`tests/fixtures/boe/anuncios/`), each is found by its own `adjudicatario_raw`: a full-NIF row under `nif:<upper NIF>`, each masked row as a row of its own carrying its `documento_id` | drop the masked branch of the `UNION ALL`, or group the masked rows (the fixture holds `****6603*` three times under one name) |
 
 **Read-only acceptance on 5433** (after `0024` is applied, which is the owner's call): `buscar

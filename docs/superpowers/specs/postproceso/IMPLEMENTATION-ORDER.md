@@ -79,7 +79,8 @@ Status against the done-when:
   `('CRUZ VERMELLA')` and `('CRUZ ROJA ESPAÃ‘OLA')` each return exactly one row, `nif =
   'Q2866001G'`, over the Cruz Roja fixture (1,925 records, 133 spellings) projected by
   `entidades`; pinned by `tests/db/test_busqueda.py` and the Gherkin feature
-  `unidad-p3-toda-grafia-encuentra-su-entidad.feature`.
+  `unidad-p3-toda-grafia-encuentra-su-entidad.feature` (retired by Decision B on 2026-10-15, `PROGRESS.md`
+  §51; `tests/db/test_busqueda.py` and `tests/comandos/test_buscar.py` carry it).
 - **The criterion was strengthened in execution.** As designed, it did not catch dropping the
   `Ã‘` replacement: with both the index and the query broken the same way, the corrupted
   query still met the corrupted spelling. It now also requires **the corrupted query to

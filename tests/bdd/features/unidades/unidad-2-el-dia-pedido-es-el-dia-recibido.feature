@@ -1,7 +1,7 @@
 Feature: The day asked for is the day received
   BDNS silently drops the query parameters it does not recognise and
-  answers HTTP 200 with the full unfiltered table. invariantes/
-  nada-filtra-hasta-probarlo.feature proves in CI, on one day, that a
+  answers HTTP 200 with the full unfiltered table. The `red` test
+  tests/fuentes/test_filtros_diferenciales.py proves, on one day, that a
   filter still filters; this feature is the same rule at run time, on
   every page of every download: unit 2's traversal must *catch* a filter
   that stopped filtering rather than believe it.
@@ -66,7 +66,7 @@ Feature: The day asked for is the day received
   # with no error at all. The wrong format that matters does not fail; it
   # answers a different day. The number is written on this line only, and
   # the step reads it from here through a pytest-bdd parser, exactly as
-  # nada-filtra-hasta-probarlo.feature does with its 26143.
+  # the retired nada-filtra-hasta-probarlo.feature did with its 26143.
   #
   # Day-scoped on both sides, never year-scoped: a year-scoped filtered
   # count has been measured failing five attempts at a 300-second timeout.

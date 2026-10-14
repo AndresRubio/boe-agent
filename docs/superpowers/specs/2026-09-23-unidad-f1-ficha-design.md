@@ -254,7 +254,7 @@ Exit codes and messages:
 | F1-C10 | a grouping of 25 rows prints 20, `(25 filas)` and `… y 5 filas más` | print all rows |
 | F1-C11 | no argument and masked input exit 2 without calling `conectar`; a base without `buscar_entidades` exits 2 naming it and creates nothing | classify after connecting; skip the `to_regprocedure` check |
 | F1-C13 | a NIF-less grant whose `id_persona` also appears with NIF X is in `nif:X`'s dossier, and after `proyectar_entidades` every seeded dossier's grant count equals the sum of its `entidad_nombre.veces` | filter grants by `nif_beneficiario = X` only |
-| F1-C12 | the Gherkin feature `unidad-f1-dos-libros-nunca-una-suma.feature` passes: two totals and no sum; a masked NIF gets no dossier; an ambiguous name picks no entity | — (each scenario fails under C3's, C1's and C4's mutations) |
+| F1-C12 | *(2026-10-15: the feature was retired by Decision B, `PROGRESS.md` §51; its three checks are `tests/comandos/test_ficha.py`'s `TestLaFicha`, `TestSinConectar` and `TestCandidatas`.)* the Gherkin feature `unidad-f1-dos-libros-nunca-una-suma.feature` passes: two totals and no sum; a masked NIF gets no dossier; an ambiguous name picks no entity | — (each scenario fails under C3's, C1's and C4's mutations) |
 
 **Read-only acceptance on 5433** (after the build, no migration applied, nothing written):
 `ficha "cruz roja"` → 6 vigentes · 806564.49, exit 0; `ficha A78053147` → 0 grants, 1

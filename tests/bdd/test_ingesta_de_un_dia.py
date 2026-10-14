@@ -82,7 +82,7 @@ def _cliente_con(handler):
 @pytest.fixture
 def conn(conexion_bd):
     """Conexión con las migraciones ya aplicadas -- mismo patrón que
-    tests/db/test_paginas_redactadas.py y tests/bdd/test_invariantes.py, redefinido aquí
+    tests/db/test_paginas_redactadas.py, redefinido aquí
     porque tests/conftest.py no se toca."""
     aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
     return conexion_bd
@@ -282,7 +282,7 @@ def _rechazo_en_la_repeticion(contexto_recorrido):
 DIA_RED = "03/09/2026"
 DIA_RED_INTERCAMBIADO = "09/03/2026"
 #: La cifra documentada (124471) no se duplica aquí: vive en el texto del
-#: .feature y llega al step ya parseada, igual que el 26143 de
+#: .feature y llega al step ya parseada, igual que el 26143 del ya retirado
 #: nada-filtra-hasta-probarlo.feature.
 
 

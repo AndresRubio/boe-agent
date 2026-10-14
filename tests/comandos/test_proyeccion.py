@@ -5,10 +5,11 @@ Este es el módulo que demuestra el criterio de aceptación de la unidad:
 red"*. Por eso hay dos clases de test aquí que no aparecen en `test_l0.py`
 ni en `test_l1.py`:
 
-- `TestSinRedEstructural`, que lee las propias importaciones del módulo
-  con `ast.parse` -- no una promesa del docstring, sino algo que un futuro
-  `import httpx` rompe de verdad. El escáner (`nombres_de_red_importados`)
-  ya no vive aquí: la versión que este fichero escribió en la unidad 4
+- `TestSinRedEstructural`, que hoy sólo fija la firma: ninguna función
+  pública recibe un `Cliente` ni una sesión. Las importaciones del módulo las
+  lee `tests/apoyo/test_escaner_red.py::TestFormasPermitidas`, y lo que de
+  verdad carga Python al importarlo, `TestPurezaEstructural` (decisión B,
+  2026-10-15). El escáner (`nombres_de_red_importados`) ya no vive aquí: la versión que este fichero escribió en la unidad 4
   sólo miraba el último segmento del nombre importado y dejaba pasar
   `import socket`, `from socket import socket as _sock` e `import
   http.client` -- instancia #21 de `PROGRESS.md` §13, cerrada en la
@@ -1203,8 +1204,10 @@ class TestSinRedEstructural:
 
 
 class TestPurezaEstructural:
-    """Revisión, m-8 (Minor): `TestSinRedEstructural` mide la fuente de
-    este módulo con `ast.parse`, pero eso no mide lo que de verdad carga
+    """Revisión, m-8 (Minor): `TestFormasPermitidas` de
+    `tests/apoyo/test_escaner_red.py` mide la fuente de este módulo con
+    `ast.parse` (antes lo hacía `TestSinRedEstructural`, aquí), pero eso no
+    mide lo que de verdad carga
     Python al importarlo -- y `parseo/concesiones.py` (`TestPurezaEstructural`
     en `tests/parseo/test_concesiones.py`) ya tiene el equivalente para sí
     mismo. Aquí faltaba.
@@ -2960,7 +2963,8 @@ class TestLaCuotaDeRangoSobrePoblacionReal:
         """**El control positivo que midió el segundo suelo.** 289 de 291
         a cuarentena es el escenario de aceptación de la unidad 4, y
         `unidad-6-el-volumen-de-l1-se-mide-con-denominador.feature` lo
-        corre como rango de un día. Con la cuota juzgando desde la primera
+        corría como rango de un día (retirado por la decisión B,
+        2026-10-15: este test es ahora quien lo fija). Con la cuota juzgando desde la primera
         ventana, esa corrida se paraba: dos guardas sobre el mismo número,
         y una de ellas contra una decisión del propietario.
 

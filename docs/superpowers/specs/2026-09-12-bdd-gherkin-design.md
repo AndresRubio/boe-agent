@@ -1,5 +1,10 @@
 # BDD with Gherkin to validate the specs
 
+> **2026-10-14, Decision B (`PROGRESS.md` §51).** The owner reversed "Overlap is accepted": *"I do not
+> want repeated tests."* A scenario that replayed a unit test on the same fixture lost to the stronger side,
+> or to the unit test when they were equal. `nada-filtra-hasta-probarlo.feature` is gone: its rule is the `red`
+> test `tests/fuentes/test_filtros_diferenciales.py`. What follows is the design as it was.
+
 Design agreed 2026-09-12. Status: approved; first cut implemented 2026-09-12 —
 the four invariants below exist as `tests/bdd/features/invariantes/*.feature` and
 `tests/bdd/test_invariantes.py`, 23 scenarios, verified by adversarial mutation

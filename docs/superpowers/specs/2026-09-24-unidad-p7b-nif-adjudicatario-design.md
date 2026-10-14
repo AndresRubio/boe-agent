@@ -76,7 +76,9 @@ reprocessing cost, for a rule that every reader already applies.
 | P7b-C5 | P7's text guards (no coverage predicate, `libro` first in every branch) hold for `0025` too | put `v_cobertura` or `nif_beneficiario IS NULL` in a body |
 
 Existing P7 tests (`tests/db/test_metricas*.py`, `tests/comandos/test_metricas.py`,
-`tests/bdd/test_metricas.py`) must pass unchanged.
+`tests/bdd/test_metricas.py`) must pass unchanged. *(2026-10-15: `tests/bdd/test_metricas.py` was retired by
+Decision B, `PROGRESS.md` §51; its checks are in `tests/db/test_metricas.py`, `tests/comandos/test_metricas.py` and
+`tests/db/test_definiciones_vigentes.py`.)*
 
 ## 5. Decisions
 

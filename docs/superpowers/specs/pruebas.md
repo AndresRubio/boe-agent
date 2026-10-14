@@ -11,7 +11,7 @@ because their subject is not a module:
 
 | | |
 |---|---|
-| `tests/apoyo/` | what several test files share and must not be duplicated: `escaner_red`, `importaciones`, `migracion_texto`, `p7` (the predicates only `v_cobertura` may define), `servidor_concesiones`, `base_demo` |
+| `tests/apoyo/` | what several test files share and must not be duplicated: `escaner_red`, `importaciones`, `migracion_texto`, `p7` (the predicates only `v_cobertura` may define; one user since §51), `servidor_concesiones`, `base_demo` |
 | `tests/bdd/` | the Gherkin acceptance gates, with `features/` beside them |
 | `tests/guardas/` | checks over the whole tree rather than over a module: `importe` is never aggregated, and the package import rules of `AGENTS.md` (`test_capas.py`) |
 | `tests/fixtures/` | data captured from the real API, and the scripts that capture it |
@@ -134,11 +134,16 @@ anything else that talks to this database.
 
 `tests/bdd/features/` holds pytest-bdd scenarios in two groups:
 
-- `invariantes/` — the four cross-cutting design invariants; step definitions in
-  `tests/bdd/test_invariantes.py`.
+- `invariantes/` — three of the four cross-cutting design invariants; step definitions in
+  `tests/bdd/test_invariantes.py`. The fourth, "nothing filters until proven", is the `red` test
+  `tests/fuentes/test_filtros_diferenciales.py` (Decision B, §51).
 - `unidades/` — per-unit acceptance gates: today `unidad-2-*.feature` (bound in
   `tests/bdd/test_ingesta_de_un_dia.py`), `unidad-4-*.feature`, `unidad-5-*.feature` and
-  `unidad-6-*.feature`, each bound in the module named for it.
+  `unidad-6-*.feature`, `unidad-7-*`, `unidad-8-*` and `unidad-p1-*`, each bound in the module named for it.
+  **One copy of each test, not two** (Decision B, 2026-10-14, `PROGRESS.md` §51): a scenario stays
+  only where it is stronger than its unit twin, crosses modules, drives a CLI end to end or is one of
+  the invariants; when the two are equal the unit test stays. Don't add a scenario that replays a unit
+  test, or a unit test that replays a scenario.
 
 One step-definition module per group, named for it, so scenarios in the same
 group share their steps.
