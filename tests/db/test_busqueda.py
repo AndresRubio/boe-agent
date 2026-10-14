@@ -1,11 +1,10 @@
 """Comportamiento de `migraciones/0018_busqueda.sql` (unidad P3): el
 normalizador, las cuatro funciones `buscar_*` y los índices que las sirven.
-Criterios P3-C1, C2 y C5 del diseño
+Criterios P3-C1, C2, C4 y C5 del diseño
 (`docs/superpowers/specs/2026-09-23-unidad-p3-busqueda-design.md` §4). C3, el
 normalizador a los dos lados, se lee en la última definición de cada índice y
-función (`tests/db/test_definiciones_vigentes.py`); C4, lo crudo no se toca, lo
-fija desde 2026-10-13 la huella de `0018` (`tests/db/test_migraciones_congeladas.py`):
-lo único que podía cambiar una grafía al aplicar `0018` era editarla.
+función (`tests/db/test_definiciones_vigentes.py`); C4, lo crudo no se toca, es
+`TestLoCrudoNoSeRepara`, que aplica `0018` y `0024` sobre grafías ya guardadas.
 
 ## De dónde sale cada población
 
@@ -26,6 +25,7 @@ lo único que podía cambiar una grafía al aplicar `0018` era editarla.
 
 import json
 import re
+import shutil
 
 import pytest
 
@@ -250,6 +250,59 @@ class TestLasGrafiasCorrompidasCuentan:
         (limpia,) = _buscar_entidades(cruz_roja, "ESPAÑOLA")
         (corrompida,) = _buscar_entidades(cruz_roja, "ESPA¿OLA")
         assert corrompida == limpia
+
+
+# --- P3-C4: lo crudo no se repara nunca ---------------------------------------
+
+
+class TestLoCrudoNoSeRepara:
+    """`entidad_nombre.nombre_raw` es la prueba de lo que la fuente publicó,
+    byte a byte; la forma normalizada vive sólo en los índices y en las
+    consultas. Sólo es falsable si `0018` (y `0024`, que usa su normalizador)
+    corren sobre grafías que ya existen: sobre una base vacía, un `UPDATE
+    entidad_nombre` metido en ellas no tocaría ninguna fila. Así que se migra
+    sin ellas, se siembra y se proyecta, y sólo entonces se aplica el directorio
+    real.
+
+    La misma maniobra fija que `aplicar` llena un hueco: aplica `0018` y `0024`
+    aunque `0031` ya esté aplicada. Con `aplicar` saltándose lo que queda por
+    debajo de la última aplicada, `tests/db/test_migraciones.py` sigue verde.
+
+    Hasta la decisión B (2026-10-14) lo llevaba sólo un escenario BDD de P3,
+    que se borró. Un `UPDATE` de reparación metido en `0018` lo ve también la
+    huella de `tests/db/test_migraciones_congeladas.py`, como edición de un
+    congelado; este test dice qué regla rompe."""
+
+    def test_0018_y_0024_sobre_grafias_ya_guardadas_no_tocan_ninguna(
+        self, conexion_bd, tmp_path
+    ):
+        sin_0018 = tmp_path / "migraciones"
+        sin_0018.mkdir()
+        for fichero in DIRECTORIO_POR_DEFECTO.glob("*.sql"):
+            if not fichero.name.startswith(DEPENDEN_DE_0018):
+                shutil.copyfile(fichero, sin_0018 / fichero.name)
+        aplicar(conexion_bd, sin_0018)
+        _sembrar(conexion_bd, _concesiones(F_CRUZ_ROJA))
+        entidades.proyectar_entidades(conexion_bd)
+        conexion_bd.commit()
+
+        assert aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO) == [
+            "0018_busqueda",
+            "0024_buscar_adjudicatarios",
+        ]
+        grafias = [
+            f["nombre_raw"]
+            for f in _filas(
+                conexion_bd,
+                "SELECT nombre_raw FROM entidad_nombre WHERE entidad_clave = %s",
+                (f"nif:{NIF_CRUZ_ROJA}",),
+            )
+        ]
+        # Con el mojibake dentro, o no habría nada que reparar.
+        assert any("¿" in g for g in grafias)
+        assert sorted(g.encode("utf-8") for g in grafias) == sorted(
+            b.encode("utf-8") for b in _beneficiarios_de_la_fixtura()
+        )
 
 
 # --- una consulta vacía es vacía ---------------------------------------------

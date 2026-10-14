@@ -9,13 +9,12 @@ métrica se comporta igual que la original hasta el día exacto en que divergen.
 vista agrega (DP7-2: el dinero es `ayuda_equivalente` en concesiones e
 `importe_adjudicacion` en contratos), y va en la misma lista.
 
-**Por qué es un módulo.** La regla la afirman dos ficheros por separado, los dos
-sobre lo que PostgreSQL devuelve con `pg_get_viewdef`:
-`tests/db/test_definiciones_vigentes.py` y el escenario de
-`tests/bdd/test_metricas.py` (gemelos; qué hacer con ellos es la decisión B).
-Antes vivía en `tests/db/test_metricas_texto.py`, que cuatro ficheros más
-importaban, y el paso de la tanda BDD llevaba su propia copia con cuatro de los
-ocho patrones.
+**Quién la usa.** Un solo fichero, `tests/db/test_definiciones_vigentes.py`
+(`TestNingunaMetricaDefineCobertura`), sobre lo que PostgreSQL devuelve con
+`pg_get_viewdef`. Hasta la decisión B (2026-10-14) la afirmaba también un
+escenario BDD de P7, gemelo exacto de aquél, y se borró. Antes vivía en
+`tests/db/test_metricas_texto.py`, que cuatro ficheros más importaban, y el paso
+de la tanda BDD llevaba su propia copia con cuatro de los ocho patrones.
 
 Expresiones regulares para `re.search(..., flags=re.IGNORECASE)`, por nombre.
 Sin dependencias fuera de la librería estándar.
