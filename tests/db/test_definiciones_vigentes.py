@@ -205,10 +205,10 @@ class TestNingunaMetricaDefineCobertura:
     las métricas, la guarda de `importe` y la web siguieron verdes (medido el
     2026-10-13).
 
-    El escenario de `tests/bdd/test_metricas.py` afirma también los ocho
-    `PROHIBIDOS` y las nueve vistas sobre `pg_get_viewdef`: son gemelos de
-    `test_son_nueve` y `test_ningun_predicado_de_cobertura`, y qué hacer con
-    los gemelos de la tanda BDD es la decisión B del dueño."""
+    `test_son_nueve` y `test_ningun_predicado_de_cobertura` son la única copia
+    de estas dos reglas: el escenario BDD de P7 que las repetía sobre
+    `pg_get_viewdef` se borró con la decisión B (2026-10-14), después de ver
+    que cada una de sus mutaciones ponía rojo a este lado."""
 
     def _vistas(self, catalogo: Catalogo) -> list[str]:
         return [*catalogo.metricas(), "v_ruta_convocatoria"]
