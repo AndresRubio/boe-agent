@@ -780,7 +780,7 @@ def _concesiones_con_retrasos(mes_y_retrasos, *, desde: int = 0) -> list[dict]:
     """Un `dict` por concesión, con `fecha_alta` puesta a `retraso` días de
     `fecha_concesion`: `[("2025-03-10", [5, 30])]` son dos concesiones del
     10 de marzo registradas a los 5 y a los 30 días."""
-    filas = []
+    filas: list[dict] = []
     for dia, retrasos in mes_y_retrasos:
         concedida = date.fromisoformat(dia)
         for retraso in retrasos:

@@ -651,33 +651,33 @@ class TestMotivosDeSalida:
 
     @staticmethod
     def _resumen(**cambios) -> dict:
-        base = {
+        completitud: dict[str, object] = {
+            "desde": "2025-01-01",
+            "hasta": "2025-01-05",
+            "dias_pedidos": 5,
+            "poblacion": barrido_boe.COBERTURA,
+            "completos": 3,
+            "sin_5a": 1,
+            "sin_edicion": 1,
+            "incompletos": 0,
+            "fallidos": 0,
+            "nunca_intentados": 0,
+            "sin_respaldo_en_l0": 0,
+            "ventanas_incompletas": [],
+            "ventanas_fallidas": [],
+            "ventanas_sin_respaldo_en_l0": [],
+            "tramos_nunca_intentados": [],
+            "completo": True,
+        }
+        base: dict[str, object] = {
             "dias": 5,
             "dias_pedidos": 5,
             "fallos": 0,
             "ventanas_con_fallo": [],
-            "completitud": {
-                "desde": "2025-01-01",
-                "hasta": "2025-01-05",
-                "dias_pedidos": 5,
-                "poblacion": barrido_boe.COBERTURA,
-                "completos": 3,
-                "sin_5a": 1,
-                "sin_edicion": 1,
-                "incompletos": 0,
-                "fallidos": 0,
-                "nunca_intentados": 0,
-                "sin_respaldo_en_l0": 0,
-                "ventanas_incompletas": [],
-                "ventanas_fallidas": [],
-                "ventanas_sin_respaldo_en_l0": [],
-                "tramos_nunca_intentados": [],
-                "completo": True,
-            },
+            "completitud": completitud,
         }
-        completitud = cambios.pop("completitud", {})
+        completitud.update(cambios.pop("completitud", {}))
         base.update(cambios)
-        base["completitud"].update(completitud)
         return base
 
     def test_un_barrido_limpio_no_da_ningun_motivo(self):
@@ -875,7 +875,7 @@ def correr(conexion_bd, monkeypatch, capsys):
             lambda: Cliente(transport=transporte, reintentos=1),
         )
         monkeypatch.setattr(sys, "argv", ["barrido_boe", *argv])
-        codigo = 0
+        codigo: int | str | None = 0
         try:
             barrido_boe._main()
         except SystemExit as salida:

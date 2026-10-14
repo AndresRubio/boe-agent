@@ -85,6 +85,7 @@ def _funcion_vigente(funcion: str) -> tuple[str, str, str]:
         limpio,
         re.IGNORECASE,
     )
+    assert marca is not None, funcion
     apertura = limpio.index("$$", marca.end())
     cierre = limpio.index("$$", apertura + 2)
     fin = limpio.find(";", cierre + 2)

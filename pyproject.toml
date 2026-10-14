@@ -70,6 +70,12 @@ ignore = [
 
 [tool.mypy]
 python_version = "3.12"
-files = ["src"]
+files = ["src", "tests"]
 warn_unused_ignores = true
 warn_redundant_casts = true
+
+# docker no trae tipos ni hay stubs instalados; sólo lo importa
+# tests/conftest.py para distinguir sus excepciones.
+[[tool.mypy.overrides]]
+module = ["docker", "docker.*"]
+ignore_missing_imports = true

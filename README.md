@@ -90,7 +90,7 @@ tests spin up their own with testcontainers, so Docker is needed to run them.
 uv run pytest        # offline suite
 uv run pytest -m red # tests against the live API, run only on explicit request
 uv run ruff check    # lint
-uv run mypy          # type check (src/)
+uv run mypy          # type check (src/ and tests/)
 ```
 
 `BOE_AGENT_DSN` selects the target database.

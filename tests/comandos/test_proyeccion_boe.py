@@ -124,18 +124,24 @@ def _romper_formalizaciones(cuantas: int | None):
     sigue siendo una licitación: no adjudica, no se cuarentena, y romperla no
     movería ningún numerador. Contar sobre la población equivocada es
     exactamente el defecto que estas guardas existen para no cometer."""
-    rotas = []
+    return _RomperFormalizaciones(cuantas)
 
-    def transformar(identificador: str, texto: str) -> str:
-        if cuantas is not None and len(rotas) >= cuantas:
+
+class _RomperFormalizaciones:
+    """El `transformar` de `_romper_formalizaciones`; apunta en `rotas` los
+    identificadores que rompió."""
+
+    def __init__(self, cuantas: int | None) -> None:
+        self.cuantas = cuantas
+        self.rotas: list[str] = []
+
+    def __call__(self, identificador: str, texto: str) -> str:
+        if self.cuantas is not None and len(self.rotas) >= self.cuantas:
             return texto
         if not _es_formalizacion(identificador, texto):
             return texto
-        rotas.append(identificador)
+        self.rotas.append(identificador)
         return texto.replace("Adjudicatarios", "Agraciados")
-
-    transformar.rotas = rotas
-    return transformar
 
 
 @pytest.mark.db
@@ -193,7 +199,7 @@ class TestLaLineaDeOrdenes:
         monkeypatch.setattr(proyeccion_boe, "aplicar", lambda *a, **k: None)
         monkeypatch.setattr(proyeccion_boe.sys, "argv",
                             ["proyeccion_boe", ventana])
-        codigo = 0
+        codigo: int | str | None = 0
         try:
             proyeccion_boe._main()
         except SystemExit as exc:
@@ -1443,7 +1449,7 @@ class TestLaLineaDeOrdenesDeUnRango:
         monkeypatch.setattr(proyeccion_boe, "conectar", lambda: conn)
         monkeypatch.setattr(proyeccion_boe, "aplicar", lambda *a, **k: None)
         monkeypatch.setattr(proyeccion_boe.sys, "argv", ["proyeccion_boe", desde, hasta])
-        codigo = 0
+        codigo: int | str | None = 0
         try:
             proyeccion_boe._main()
         except SystemExit as exc:
@@ -2030,8 +2036,8 @@ def _rehecho(contrato: anuncios.Contrato, **cambios) -> anuncios.Contrato:
     """El contrato con `cambios` y su `fila_hash` recalculado como lo haría el
     parser, para que el cambio sea un cambio y no sólo otro valor en una fila
     con el hash viejo."""
-    campos = tuple(contrato._replace(**cambios))[:-1]
-    return anuncios.Contrato(*campos, anuncios._fila_hash(campos))
+    cambiado = contrato._replace(**cambios)
+    return cambiado._replace(fila_hash=anuncios._fila_hash(tuple(cambiado)[:-1]))
 
 
 def _releer(monkeypatch, cambiar) -> None:

@@ -101,6 +101,7 @@ def _recorrer_nif(cliente: Cliente, nif: str, page_size: int) -> dict:
             params={"page": numero, "pageSize": page_size, "nifCif": nif},
             exige_advertencia=True,
         )
+        assert isinstance(sobre, dict), type(sobre)
         contenido, total_declarado = sobre["content"], sobre["totalElements"]
         if total_declarado == 0:
             raise SystemExit(f"la fuente declara 0 registros para nifCif={nif}")
@@ -317,7 +318,10 @@ def construir(crudo: Path) -> None:
     bruto = json.loads((crudo / "f2.json").read_text(encoding="utf-8"))
     registros = bruto["registros"]
     _guarda(f"F2 {NIF_UTE}", registros)
-    assert all(es_ute(extraer_nif(r["beneficiario"])) for r in registros)
+    assert all(
+        (nif := extraer_nif(r["beneficiario"])) is not None and es_ute(nif)
+        for r in registros
+    )
     _escribir("concesiones_nif_U02560001.json", {
         "_LEEME": (
             "POBLACION VERBATIM, INTEGRA. Existe porque la bandera de UTE no "

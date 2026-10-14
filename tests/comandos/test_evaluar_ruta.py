@@ -15,7 +15,7 @@ from boe_agent.dominio.ruta_concesion import Etiqueta, Par
 
 
 def _etiquetas(titulo_base: str):
-    filas = []
+    filas: list[Etiqueta] = []
     for nivel1 in ("ESTADO", "AUTONOMICA", "LOCAL"):
         for _ in range(30):
             n = len(filas) + 1

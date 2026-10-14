@@ -88,7 +88,7 @@ def correr(conexion_bd, monkeypatch, capsys):
         monkeypatch.setattr(cola, "Cliente", fabrica)
         monkeypatch.setattr(sys, "argv", ["cola", *argv])
         construidos.clear()
-        codigo = 0
+        codigo: int | str | None = 0
         try:
             cola._main()
         except SystemExit as salida:

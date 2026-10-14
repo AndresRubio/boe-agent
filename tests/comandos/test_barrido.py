@@ -1514,29 +1514,29 @@ class TestMotivosDeSalida:
 
     @staticmethod
     def _resumen(**cambios) -> dict:
-        base = {
+        completitud: dict[str, object] = {
+            "desde": "2026-01-30",
+            "hasta": "2026-02-02",
+            "dias_pedidos": 4,
+            "cubiertos": 4,
+            "vacios": 0,
+            "fallidos": 0,
+            "nunca_intentados": 0,
+            "sin_respaldo_en_l0": 0,
+            "ventanas_fallidas": [],
+            "ventanas_sin_respaldo_en_l0": [],
+            "tramos_nunca_intentados": [],
+            "completo": True,
+        }
+        base: dict[str, object] = {
             "dias": 4,
             "dias_pedidos": 4,
             "fallos": 0,
             "ventanas_con_fallo": [],
-            "completitud": {
-                "desde": "2026-01-30",
-                "hasta": "2026-02-02",
-                "dias_pedidos": 4,
-                "cubiertos": 4,
-                "vacios": 0,
-                "fallidos": 0,
-                "nunca_intentados": 0,
-                "sin_respaldo_en_l0": 0,
-                "ventanas_fallidas": [],
-                "ventanas_sin_respaldo_en_l0": [],
-                "tramos_nunca_intentados": [],
-                "completo": True,
-            },
+            "completitud": completitud,
         }
-        completitud = cambios.pop("completitud", {})
+        completitud.update(cambios.pop("completitud", {}))
         base.update(cambios)
-        base["completitud"].update(completitud)
         return base
 
     def test_un_barrido_limpio_no_da_ningun_motivo(self):

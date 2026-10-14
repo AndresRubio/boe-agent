@@ -355,7 +355,9 @@ def _llevar_a_dead_letter(conn, ventana: str) -> datetime:
     ahora = T0
     [trabajo] = reclamar(conn, fuente="bdns", ahora=ahora)
     while fallar(conn, trabajo, error="caída", ahora=ahora) != "dead_letter":
-        ahora = _fila(conn, "bdns", ventana)["disponible_en"]
+        fila = _fila(conn, "bdns", ventana)
+        assert fila is not None, ventana
+        ahora = fila["disponible_en"]
         [trabajo] = reclamar(conn, fuente="bdns", ahora=ahora)
     return ahora
 

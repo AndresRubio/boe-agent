@@ -20,7 +20,7 @@ uv sync --extra dev                                                             
 uv run pytest                                                                    # offline suite; `red` deselected by default
 uv run pytest -m red                                                             # live API -- hits a public government service
 uv run ruff check                                                                # lint: defects only (E4/E7/E9, F, W, B), no style rules
-uv run mypy                                                                      # type check over src/ (tests/ not yet)
+uv run mypy                                                                      # type check over src/ and tests/
 uv run python -m boe_agent.comandos.taxonomias                                   # load the 8 taxonomies
 uv run python -m boe_agent.comandos.ingesta_de_un_dia 2026-09-03                 # ingest one day into L0
 uv run python -m boe_agent.comandos.barrido 2026-09-01 2026-09-12                # sweep a day range
