@@ -434,7 +434,7 @@ def reparto(
             ).format(t=sql.Identifier(TABLA)),
             (SIN_ENCOLAR, lista, fuente),
         )
-        contados = dict(cur.fetchall())
+        contados: dict[str, int] = dict(cur.fetchall())
 
     resultado = {clave: contados.pop(clave, 0) for clave in (*ESTADOS, SIN_ENCOLAR)}
     if contados or sum(resultado.values()) != len(lista):

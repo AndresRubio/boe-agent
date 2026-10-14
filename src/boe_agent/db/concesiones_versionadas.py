@@ -700,7 +700,9 @@ def _verificar_ventana_no_menguada(
         ).format(t=tabla),
         (dia,),
     )
-    (vigentes_ahora,) = cur.fetchone()
+    fila = cur.fetchone()
+    assert fila is not None  # un agregado sin GROUP BY devuelve siempre una fila
+    (vigentes_ahora,) = fila
     if vigentes_ahora < MINIMO_PARA_JUZGAR_MERMA:
         return
     supervivientes = vigentes_ahora - lapidas
@@ -871,7 +873,9 @@ def _verificar_ventana_no_sostenida(
         ).format(t=tabla),
         (dia,),
     )
-    (sostiene,) = cur.fetchone()
+    fila = cur.fetchone()
+    assert fila is not None  # SELECT EXISTS devuelve siempre una fila
+    (sostiene,) = fila
     if sostiene:
         raise LoteVacio(
             f"la proyección de {ventana!r} no ha producido ningún "
@@ -1799,7 +1803,9 @@ def retencion_de_cuarentena(
 
 def _entero(valor: object) -> int | None:
     try:
-        return int(valor)  # type: ignore[arg-type]
+        # `valor` es lo que venga de la fila; si `int` no lo acepta lanza
+        # `TypeError`, que es justo lo que se atrapa abajo.
+        return int(valor)  # type: ignore[call-overload]
     except (TypeError, ValueError):
         return None
 

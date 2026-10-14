@@ -137,8 +137,7 @@ def _linea(texto: str, partes: list[Parte]) -> Linea:
     la prueba de la unión sobre las líneas de todas las páginas, y un
     arreglo silencioso aquí (volver a una sola parte) le escondería el
     fallo."""
-    partes = tuple(p for p in partes if p.texto)
-    return Linea(texto=texto, partes=partes, nivel=_nivel(texto))
+    return Linea(texto=texto, partes=tuple(p for p in partes if p.texto), nivel=_nivel(texto))
 
 
 def _con_sangria(texto: str) -> tuple[list[Parte], str]:
@@ -417,16 +416,18 @@ def formar(lineas: Iterable[str]) -> list[Bloque]:
             continue
         if _es_linea_de_tabla(texto):
             abierta = tabla is not None and tabla.nivel == _nivel(texto) and tabla.pie is None
-            vacia_aun = abierta and tabla.cabecera is None and not tabla.filas
+            vacia_aun = abierta and tabla is not None and tabla.cabecera is None and not tabla.filas
             if (vacia_aun or (not abierta and espera_cabecera)) and _es_cabecera(texto):
                 if not abierta:
                     cerrar()
                     tabla = _Tabla(_nivel(texto))
+                assert tabla is not None  # `abierta` exige una tabla, y si no lo estaba se acaba de abrir
                 tabla.cabecera = _linea(texto, _celdas(texto, "columna"))
                 tabla.lineas.append(tabla.cabecera)
                 espera_cabecera = False
                 continue
             if abierta:
+                assert tabla is not None  # `abierta` exige una tabla
                 fila = _linea(texto, _celdas(texto, "celda"))
                 tabla.filas.append(fila)
                 tabla.lineas.append(fila)

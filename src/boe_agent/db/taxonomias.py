@@ -368,7 +368,7 @@ def cargar(conn: psycopg.Connection, tabla: str, registros: list[dict], source_u
                     tabla_sql
                 )
             )
-            actuales = dict(cur.fetchall())
+            actuales: dict[int, str] = dict(cur.fetchall())
             # Los ids del lote se calculan una sola vez: los necesita la
             # guarda de merma (para contar supervivientes) antes de que el
             # bucle empiece, y luego el UPDATE de tombstoning.

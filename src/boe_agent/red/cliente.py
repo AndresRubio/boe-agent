@@ -179,7 +179,7 @@ class Cliente:
     def total_elements(self, url: str, params: dict | None = None) -> int:
         return self._con_reintentos(lambda: self._total_elements_una_vez(url, params))
 
-    def _con_reintentos(self, intentar: Callable[[], object]) -> object:
+    def _con_reintentos[T](self, intentar: Callable[[], T]) -> T:
         """Ejecuta `intentar` reintentando los fallos transitorios o de
         forma. Un sobre truncado o un bloqueo del WAF reciben el mismo
         trato, se detecten en get_json o en total_elements."""

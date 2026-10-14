@@ -368,7 +368,8 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
         clave, etiqueta, valor = par.group(1), par.group(2).strip(), par.group(3).strip()
         grupo = _grupo(clave)
         lote = _lote_de(clave)
-        lote = lote_del_contrato.get(lote, lote)
+        if lote is not None:
+            lote = lote_del_contrato.get(lote, lote)
         anterior = nombres.get(grupo, (lote, "", None))
         if etiqueta == "Nombre":
             nombres[grupo] = (lote, valor.rstrip("."), anterior[2])

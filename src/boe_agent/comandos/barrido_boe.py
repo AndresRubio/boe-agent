@@ -375,11 +375,11 @@ def completitud_del_rango(
             f"{len(nunca_segun_el_libro)} según dias_nunca_intentados"
         )
 
-    resultado = {
-        "desde": desde.isoformat(),
-        "hasta": hasta.isoformat(),
-        "dias_pedidos": len(dias),
-        "poblacion": COBERTURA,
+    # Las cifras de la partición, aparte y con su tipo: el resultado mezcla
+    # enteros, textos, listas y un booleano, y la comprobación de abajo sólo
+    # suma enteros.
+    dias_pedidos = len(dias)
+    cifras: dict[str, int] = {
         "completos": len(completos),
         "sin_5a": len(sin_5a),
         "sin_edicion": len(sin_edicion),
@@ -387,6 +387,13 @@ def completitud_del_rango(
         "fallidos": len(fallidos),
         "nunca_intentados": len(nunca),
         "sin_respaldo_en_l0": len(sin_respaldo),
+    }
+    resultado = {
+        "desde": desde.isoformat(),
+        "hasta": hasta.isoformat(),
+        "dias_pedidos": dias_pedidos,
+        "poblacion": COBERTURA,
+        **cifras,
         "ventanas_incompletas": incompletos,
         "ventanas_fallidas": fallidos,
         "ventanas_sin_respaldo_en_l0": sin_respaldo,
@@ -398,16 +405,16 @@ def completitud_del_rango(
     # de sumar el denominador, la cifra publicada tendría un agujero
     # silencioso del tamaño de la diferencia.
     repartidos = sum(
-        resultado[clave] for clave in (
+        cifras[clave] for clave in (
             "completos", "sin_5a", "sin_edicion", "incompletos", "fallidos",
             "nunca_intentados", "sin_respaldo_en_l0",
         )
     )
-    if repartidos != resultado["dias_pedidos"]:
+    if repartidos != dias_pedidos:
         raise ValueError(
             f"el reparto de [{desde.isoformat()}, {hasta.isoformat()}] "
-            f"clasifica {repartidos} días de los {resultado['dias_pedidos']} "
-            f"del calendario: faltan {resultado['dias_pedidos'] - repartidos}"
+            f"clasifica {repartidos} días de los {dias_pedidos} "
+            f"del calendario: faltan {dias_pedidos - repartidos}"
         )
     return resultado
 
@@ -572,7 +579,9 @@ def barrer(
         )
     dias = dias_del_rango(desde, hasta)
 
-    resumen = {
+    # Los contadores y la lista de fallos, aparte y con su tipo, mientras el
+    # bucle los mueve; el resumen que mezcla los dos se compone al terminar.
+    contadores: dict[str, int] = {
         "dias": 0,
         "completos": 0,
         "incompletos": 0,
@@ -580,8 +589,8 @@ def barrer(
         "sin_edicion": 0,
         "fallos": 0,
         "omitidos": 0,
-        "ventanas_con_fallo": [],
     }
+    ventanas_con_fallo: list[str] = []
 
     for dia in dias:
         resultado = _observar_dia(conn, cliente, dia, re_observar=re_observar)
@@ -601,17 +610,18 @@ def barrer(
         )
         resultado = resultado._replace(estado=estado)
 
-        resumen["dias"] += 1
-        resumen[_CONTADOR[resultado.desenlace]] += 1
-        resumen["omitidos"] += resultado.omitidos
+        contadores["dias"] += 1
+        contadores[_CONTADOR[resultado.desenlace]] += 1
+        contadores["omitidos"] += resultado.omitidos
         if resultado.desenlace == obs.DESENLACE_FALLO:
-            resumen["ventanas_con_fallo"].append(resultado.ventana)
+            ventanas_con_fallo.append(resultado.ventana)
         if al_completar is not None:
             al_completar(resultado)
 
     # El denominador se cuenta sobre el calendario, no sobre las vueltas del
     # bucle: si el bucle dejara de cubrir su rango, `dias` y `dias_pedidos` se
     # separarían y `_motivos_de_salida` lo convertiría en salida distinta de 0.
+    resumen: dict[str, object] = {**contadores, "ventanas_con_fallo": ventanas_con_fallo}
     resumen["desde"] = desde.isoformat()
     resumen["hasta"] = hasta.isoformat()
     resumen["dias_pedidos"] = len(dias)

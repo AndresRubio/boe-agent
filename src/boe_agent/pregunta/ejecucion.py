@@ -76,6 +76,9 @@ def ejecutar(conn: psycopg.Connection, sql: str) -> Resultado:
         with conn.cursor(name="consulta_de_la_demo") as cur:
             cur.execute(sql)
             filas = cur.fetchmany(MAXIMO_FILAS + 1)
+            # Un cursor con nombre sólo abre consultas que devuelven filas
+            # (`DECLARE` exige un SELECT o un VALUES), así que hay descripción.
+            assert cur.description is not None
             columnas = tuple(columna.name for columna in cur.description)
         return Resultado(columnas, tuple(filas[:MAXIMO_FILAS]), len(filas) > MAXIMO_FILAS)
     except psycopg.Error as exc:
@@ -109,7 +112,9 @@ def plan(conn: psycopg.Connection, sql: str):
         conn.execute("SET TRANSACTION READ ONLY")
         with conn.cursor() as cur:
             cur.execute(f"EXPLAIN (FORMAT JSON) {sql}", prepare=True)
-            (contenido,) = cur.fetchone()
+            fila = cur.fetchone()
+            assert fila is not None  # EXPLAIN devuelve siempre una fila
+            (contenido,) = fila
         return contenido
     except psycopg.Error as exc:
         raise _como_error(exc) from exc

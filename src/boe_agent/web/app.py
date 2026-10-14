@@ -31,6 +31,7 @@ from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.dominio.entrada_ficha import Enmascarado, Nif, Texto, clasificar
 from boe_agent.pregunta import coste, flujo
 from boe_agent.web import cupo, enlaces, maqueta
+from boe_agent.web.cupo import Cupo
 from boe_agent.web.forma import formar
 
 PLANTILLAS = Jinja2Templates(directory=str(Path(__file__).parent / "plantillas"))
@@ -266,7 +267,8 @@ class Configuracion:
     ejemplos: tuple = ()
     presupuesto: float = flujo.PRESUPUESTO
     coste_maximo: float = coste.COSTE_MAXIMO
-    cupo: object | None = None
+    # `Cupo` y no `cupo.Cupo`: dentro de la clase, `cupo` es este campo.
+    cupo: Cupo | None = None
     cabecera_ip: str = ""
 
 

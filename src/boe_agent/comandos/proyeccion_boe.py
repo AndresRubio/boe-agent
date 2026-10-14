@@ -930,13 +930,14 @@ def _main_un_rango(conn, desde: date, hasta: date) -> None:
         proyectadas = _ventanas_proyectadas(desde, hasta, resumen)
     except ParadaDelRango as excedida:
         parada = excedida
-        resumen = excedida.resumen
         proyectadas = list(excedida.proyectadas)
 
     parte_de_cuarentena = cuarentena_del_rango(conn, proyectadas)
 
     if parada is not None:
-        print(f"{parada.rotulo()}: {resumen}")
+        # El parte parcial es el de la excepción (`dict | None`), no `resumen`,
+        # que sólo existe cuando `proyectar` terminó.
+        print(f"{parada.rotulo()}: {parada.resumen}")
         _informar_la_cuarentena(parte_de_cuarentena)
         raise SystemExit(str(parada))
 

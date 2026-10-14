@@ -196,6 +196,8 @@ class Celda(_CeldaBase):
         diferencia = self.diferencia
         if diferencia is None:
             return None
+        # Con contrapartida hay clave, y con clave `__new__` exige `retenido`.
+        assert self.retenido is not None
         return diferencia - self.retenido
 
     def linea(self) -> str:
@@ -215,6 +217,14 @@ class Celda(_CeldaBase):
             f"retenido en nuestra cuarentena {self.retenido}, "
             f"sin explicar {self.diferencia_no_retenida}"
         )
+
+
+def _tamano_de_la_diferencia(celda: Celda) -> Decimal:
+    """`abs(diferencia)` de una celda que discrepa: la clave con la que el
+    parte ordena sus discrepancias."""
+    diferencia = celda.diferencia
+    assert diferencia is not None  # una celda que discrepa tiene contrapartida
+    return abs(diferencia)
 
 
 class ResultadoConciliacion(NamedTuple):
@@ -419,7 +429,7 @@ class ResultadoConciliacion(NamedTuple):
             c for c in self.con_retencion if c.l1 is None
         )
         mayores = sorted(
-            self.discrepancias, key=lambda c: abs(c.diferencia), reverse=True
+            self.discrepancias, key=_tamano_de_la_diferencia, reverse=True
         )[:20]
         return "\n".join(
             [

@@ -320,7 +320,9 @@ def _concesiones_vigentes(conn: psycopg.Connection) -> int:
                 t=sql.Identifier(_TABLA_CONCESION)
             )
         )
-        return cur.fetchone()[0]
+        fila = cur.fetchone()
+        assert fila is not None  # un agregado sin GROUP BY devuelve siempre una fila
+        return fila[0]
 
 
 def _agregado_de_l1(conn: psycopg.Connection) -> list[tuple]:
@@ -900,7 +902,9 @@ def cuota_de_no_atribuidos(conn: psycopg.Connection) -> Cuota:
                 "FROM {t} WHERE valid_to IS NULL"
             ).format(t=sql.Identifier(_TABLA_CONCESION))
         )
-        numerador, denominador = cur.fetchone()
+        fila = cur.fetchone()
+        assert fila is not None  # un agregado sin GROUP BY devuelve siempre una fila
+        numerador, denominador = fila
     return Cuota(numerador, denominador, POBLACION_CONCESIONES)
 
 
@@ -924,7 +928,9 @@ def cuota_de_dinero_no_atribuido(conn: psycopg.Connection) -> Cuota:
                 "FROM {t} WHERE valid_to IS NULL"
             ).format(t=sql.Identifier(_TABLA_CONCESION))
         )
-        numerador, denominador = cur.fetchone()
+        fila = cur.fetchone()
+        assert fila is not None  # un agregado sin GROUP BY devuelve siempre una fila
+        numerador, denominador = fila
     return Cuota(numerador, denominador, POBLACION_DINERO)
 
 
@@ -951,7 +957,9 @@ def cuota_de_nif_sin_forma_juridica(conn: psycopg.Connection) -> Cuota:
                 "       count(*) FROM {t}"
             ).format(t=sql.Identifier(_TABLA_ENTIDAD))
         )
-        numerador, denominador = cur.fetchone()
+        fila = cur.fetchone()
+        assert fila is not None  # un agregado sin GROUP BY devuelve siempre una fila
+        numerador, denominador = fila
     return Cuota(numerador, denominador, POBLACION_ENTIDADES)
 
 
@@ -975,7 +983,9 @@ def cuota_de_utes(conn: psycopg.Connection) -> Cuota:
                 "FROM {t} WHERE nif IS NOT NULL"
             ).format(t=sql.Identifier(_TABLA_ENTIDAD))
         )
-        numerador, denominador = cur.fetchone()
+        fila = cur.fetchone()
+        assert fila is not None  # un agregado sin GROUP BY devuelve siempre una fila
+        numerador, denominador = fila
     return Cuota(numerador, denominador, POBLACION_ENTIDADES_CON_NIF)
 
 
@@ -996,7 +1006,9 @@ def cuota_de_sin_clasificar(conn: psycopg.Connection) -> Cuota:
             ).format(t=sql.Identifier(_TABLA_ENTIDAD)),
             (SIN_CLASIFICAR,),
         )
-        numerador, denominador = cur.fetchone()
+        fila = cur.fetchone()
+        assert fila is not None  # un agregado sin GROUP BY devuelve siempre una fila
+        numerador, denominador = fila
     return Cuota(numerador, denominador, POBLACION_ENTIDADES_CON_NIF)
 
 
@@ -1026,7 +1038,9 @@ def cuota_de_dinero_sin_clasificar(conn: psycopg.Connection) -> Cuota:
             ),
             (SIN_CLASIFICAR,),
         )
-        numerador, denominador = cur.fetchone()
+        fila = cur.fetchone()
+        assert fila is not None  # un agregado sin GROUP BY devuelve siempre una fila
+        numerador, denominador = fila
     return Cuota(numerador, denominador, POBLACION_DINERO_CON_ENTIDAD)
 
 

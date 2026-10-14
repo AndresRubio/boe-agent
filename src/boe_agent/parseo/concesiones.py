@@ -523,6 +523,8 @@ _ESCALERA = (
 def _fecha_o_cuarentena(valor: object, campo: str) -> date | RegistroEnCuarentena:
     """`date.fromisoformat`, o `INVARIANTE_FECHA` si el valor no es una
     fecha ISO (o no es texto). Nunca lanza."""
+    if not isinstance(valor, str):
+        return RegistroEnCuarentena(INVARIANTE_FECHA, campo, None)
     try:
         return date.fromisoformat(valor)
     except (TypeError, ValueError):
