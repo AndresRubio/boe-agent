@@ -7,74 +7,29 @@ Feature: The dimensión is derived with no network, and its CLI with it
   what lets `postproceso/01-derivadas.md` say a mapping change is a re-run,
   not a re-ingest.
 
-  **The scanner here looks at the first and last segment of whatever name
-  an import binds**, so the nine forms below are caught by one rule instead
-  of nine patterns that could individually go stale.
+  Most of the structural half left this file with Decision B (2026-10-14,
+  one copy of each test), because each scenario repeated a test that stays:
+  - the Outline that fed nine source fragments to the import scanner is
+    `tests/apoyo/test_escaner_red.py::TestFormasDetectadas`, which lists
+    all nine and one more;
+  - the scan of `boe_agent/db/entidades.py` is
+    `TestFormasPermitidas::test_los_modulos_de_produccion_que_no_deben_hablar_con_la_red_pasan_limpios`
+    in the same file, which walks every module of `db/`;
+  - "no public function declares anything but its conn" is
+    `tests/db/test_entidades.py::TestSinRedEstructural`, the same rule
+    derived from the module and not from a list.
+  Each was mutated red before its scenario went: `import socket` and
+  `import httpx` pasted into `db/entidades.py`, a `cliente=None` added to
+  `cuota_de_utes` and to `_main`, and the scanner stripped of `socket`,
+  `http`, `httpx` and its network-package rule one at a time.
 
-  That paragraph used to say something else, and the correction is worth
-  keeping rather than quietly deleting. When this feature was written,
-  `tests/db/test_entidades.py` held a sibling scanner that prohibited `http`
-  and `httpx` by **last segment only**, and it let `import socket`,
-  `from socket import socket as _sock` and `import http.client` -- whose
-  last segment is `client` -- straight through: all three were pasted into
-  `boe_agent/db/entidades.py` and that whole file stayed green at
-  `65 passed`. **The sibling was fixed to this same rule in the same
-  round**, so the sentence calling it the weak one outlived the weakness
-  (branch review, m-4). A stale reason is worse than no reason: it invites
-  retiring a scenario for a cause that is no longer true. Today both
-  scanners catch all three, and what the Outline is for is calibrating this
-  one -- not out-scoring that one.
+  Two scenarios stay. The scan of `boe_agent/comandos/entidades.py`, because
+  no other test reads that file: `import socket` pasted into it turned only
+  that scenario red. And the behavioural half, the whole CLI with every
+  socket rigged, which nothing else replaces.
 
-  Second correction, same policy: "both scanners" above stopped being true
-  too, and for a bigger reason than it looks. The unit-5 cleanup task
-  counted the copies of this rule in the tree and found **four**, not the
-  two this paragraph knew about: this file's own, its fixed sibling in
-  `tests/db/test_entidades.py`, a third pasted into `tests/bdd/test_proyeccion.py`
-  during unit 4's own acceptance review, and -- still carrying the
-  original **last-segment-only** hole this paragraph describes -- the very
-  first one, in `tests/comandos/test_proyeccion.py`, which unit 4 found and fixed by
-  pasting a second copy elsewhere instead of correcting it. `PROGRESS.md`
-  §13 instance #21 names exactly that hole, and it was still open in the
-  one file a reader chasing that instance would go look at, two units
-  after three other files had independently closed it. All four are now
-  one definition (`tests/apoyo/escaner_red.py`), imported here and by the other
-  three; there is no sibling left to compare against, fixed or not.
-
-  The alias form is not a hypothetical either: in unit 4 a
-  `from socket import socket as _sock` bound at import time walked past the
-  rig that existed to make it impossible, because patching a module
-  attribute does not replace the class. The Outline feeds source fragments
-  to the scanner, so it calibrates the scanner and not one line of
-  `boe_agent.db.entidades`; the scenario after it runs the same scanner
-  against the real module. Neither half is load-bearing alone, and the
-  dependency is measured in both directions: a scanner that compares whole
-  dotted names leaves the fragment rows red while the module scenario stays
-  green, and a scanner that flags everything does the opposite.
-
-  Scenario Outline: The import scanner detects a network client in any syntactic form
-    Given a source fragment that reads "<fragmento>"
-    When it is scanned for an import of the network client
-    Then a network import is detected
-
-    Examples:
-      | fragmento                                    |
-      | import httpx                                 |
-      | import boe_agent.red.cliente                    |
-      | from boe_agent.red import cliente               |
-      | from boe_agent.red.cliente import Cliente       |
-      | from .http import Cliente                    |
-      | from boe_agent.red.cliente import Cliente as _c |
-      | import socket                                |
-      | from socket import socket as _sock           |
-      | import http.client                           |
-
-  Scenario: The source of boe_agent.db.entidades imports no network client
-    Given the source of boe_agent.db.entidades
-    When it is scanned for an import of the network client
-    Then no network import is detected
-
-  # El `_main` vivía dentro de `boe_agent/db/entidades.py` y lo cubría el
-  # escenario de arriba de pasada. Al mudarse a `boe_agent/comandos/entidades.py`
+  # El `_main` vivía dentro de `boe_agent/db/entidades.py` y lo cubría de
+  # pasada el escaneo de ese fichero. Al mudarse a `boe_agent/comandos/entidades.py`
   # se llevó consigo los imports de `conexion` y `migraciones` -- y habría
   # salido del alcance del escáner sin que ningún escenario se pusiera rojo,
   # que es exactamente la forma de agujero que esta Feature existe para no
@@ -85,14 +40,6 @@ Feature: The dimensión is derived with no network, and its CLI with it
     Given the source of boe_agent.comandos.entidades
     When it is scanned for an import of the network client
     Then no network import is detected
-
-  # No basta con el import: una función podría recibir un cliente que
-  # construyó otro módulo. Se exige la lista completa y exacta de
-  # parámetros, así que un parámetro de más rompe aquí aunque se llame
-  # `sesion` o `descargador`.
-  Scenario: No public function of the dimensión declares anything but its conn
-    Given the public functions of boe_agent.db.entidades
-    Then each of them declares exactly the parameters it is allowed to declare
 
   # La mitad conductual, y sobre el enganche entero: `python -m
   # boe_agent.comandos.entidades`. Es el camino que un operador corre de verdad,

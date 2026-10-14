@@ -48,16 +48,14 @@ tandas podría romper ésta por un cambio pensado sólo para la otra.
 
 **Excepción, deliberada y única**: el escáner de imports de red
 (`nombres_de_red_importados`) sí se importa, de `tests/apoyo/escaner_red.py` y
-no de ningún otro fichero de test. Este módulo, `tests/db/test_entidades.py`,
-`tests/bdd/test_proyeccion.py` y `tests/comandos/test_proyeccion.py` afirmaban la
-misma regla por separado -- cuatro copias, no tres, y una de ellas (la de
-`test_proyeccion.py`) nunca corregida en su sitio durante dos unidades
-(instancia #21 de `PROGRESS.md` §13) mientras las otras tres la
-arreglaban cada una por su cuenta. Eso es justo lo que el argumento de
-arriba no cubre: el andamiaje de fixtures puede reinventarse sin riesgo
-porque nadie afirma la misma fixture dos veces esperando que no diverjan;
-una regla de aceptación sí se afirma dos veces con esa esperanza, y aquí
-ya falló una vez.
+no de ningún otro fichero de test. Llegó a haber cuatro copias de esa regla
+en el árbol, una de ellas nunca corregida en su sitio durante dos unidades
+(instancia #21 de `PROGRESS.md` §13): el andamiaje de fixtures puede
+reinventarse sin riesgo porque nadie afirma la misma fixture dos veces
+esperando que no diverjan; una regla de aceptación sí, y aquí ya falló una
+vez. Desde la Decisión B (2026-10-14) este fichero sólo la pasa por el fuente
+de `comandos/entidades.py`, que ningún otro test lee: su tabla de verdad y
+el barrido de `db/` son de `tests/apoyo/test_escaner_red.py`.
 
 Los `.feature` viven en `tests/bdd/features/unidades/`. Registro fijo:
 palabras clave en inglés, sustantivos del dominio en español y literales;
@@ -65,7 +63,6 @@ comentarios y docstrings en español.
 """
 
 import copy
-import inspect
 import json
 import re
 import socket
@@ -270,75 +267,6 @@ def _mas_frecuente(recuentos: dict[str, int]) -> str:
     return min(recuentos.items(), key=lambda par: (-par[1], par[0]))[0]
 
 
-class _EspiaSQL:
-    """Registra cada sentencia que llega a Postgres, `execute` y
-    `executemany`.
-
-    Las dos, porque el upsert de grafías se emite con `executemany`: un
-    espía que sólo mirase `execute` no vería la escritura más grande de
-    todas, y "ningún DELETE" sería cierto de un espía ciego y no de la
-    proyección."""
-
-    def __init__(self, monkeypatch):
-        self.sentencias: list[str] = []
-        original_execute = psycopg.Cursor.execute
-        original_executemany = psycopg.Cursor.executemany
-
-        def _texto(cur, query) -> str:
-            return query if isinstance(query, str) else query.as_string(cur)
-
-        def espiar(cur, query, params=None, **kwargs):
-            self.sentencias.append(_texto(cur, query))
-            return original_execute(cur, query, params, **kwargs)
-
-        def espiar_muchos(cur, query, params_seq, **kwargs):
-            self.sentencias.append(_texto(cur, query))
-            return original_executemany(cur, query, params_seq, **kwargs)
-
-        monkeypatch.setattr(psycopg.Cursor, "execute", espiar)
-        monkeypatch.setattr(psycopg.Cursor, "executemany", espiar_muchos)
-
-    #: **No se clasifica por la primera palabra** (revisión de dientes,
-    #: m-2): `-- limpieza\nDELETE FROM ...` y un `WITH x AS (DELETE FROM ...
-    #: RETURNING id) SELECT ...` son borrados de verdad que llegan a
-    #: Postgres, y los dos pasaban de largo por un `startswith("DELETE")`.
-    #: "Ningún DELETE" era una propiedad del espía y no de la proyección.
-    #: Se quitan los comentarios primero -- para que un verbo citado dentro
-    #: de uno no dé falso positivo -- y se busca como palabra completa en
-    #: cualquier posición.
-    _COMENTARIO_DE_LINEA = re.compile(r"--[^\n]*")
-    _COMENTARIO_DE_BLOQUE = re.compile(r"/\*.*?\*/", re.S)
-
-    @classmethod
-    def _sin_comentarios(cls, sentencia: str) -> str:
-        return cls._COMENTARIO_DE_LINEA.sub(
-            " ", cls._COMENTARIO_DE_BLOQUE.sub(" ", sentencia)
-        )
-
-    def contienen(self, verbo: str) -> list[str]:
-        """Las sentencias que contienen `verbo` como palabra completa, en
-        cualquier posición."""
-        patron = re.compile(rf"\b{verbo}\b", re.I)
-        return [s for s in self.sentencias if patron.search(self._sin_comentarios(s))]
-
-    def de_tipo(self, verbo: str) -> list[str]:
-        """Las que EMPIEZAN por `verbo`. Se conserva para el canario de los
-        `INSERT`, donde lo que se quiere saber es qué clase de sentencia se
-        emitió y no si la palabra aparece dentro."""
-        return [s for s in self.sentencias if s.lstrip().upper().startswith(verbo)]
-
-
-# El escáner de imports de red ya no se define aquí. Este fichero tenía su
-# propia copia de la regla fuerte (primer o último segmento, con
-# `socket`), letra por letra idéntica a la de tests/db/test_entidades.py --
-# una tercera copia de la misma regla, contando la de
-# tests/bdd/test_proyeccion.py, más la original débil de
-# tests/comandos/test_proyeccion.py que nunca se corrigió en su sitio (instancia
-# #21 de PROGRESS.md §13). La limpieza de la unidad 5 consolidó las
-# cuatro en tests/apoyo/escaner_red.py; nombres_de_red_importados se importa de
-# ahí.
-
-
 def _otra_conexion(dsn_contenedor: str, conn) -> psycopg.Connection:
     """Una segunda conexión a la MISMA base que usa el escenario.
 
@@ -412,17 +340,6 @@ def _dado_dia_sin_nif(conn, cuantas, dia):
     assert _cargar(F_DIA_SIN_NIF)["dia"] == dia
     _sembrar(conn, concesiones)
     return {"conn": conn, "concesiones": concesiones}
-
-
-@given("a base with the migraciones applied and nothing in L1", target_fixture="contexto")
-def _dado_base_recien_migrada(conn):
-    """El primer contrapeso, y no es decoración: una guarda escrita como
-    "si el lote está vacío, lanza" pasaría los dos escenarios de rechazo y
-    dejaría la primera ejecución de todas sin camino de vuelta."""
-    with conn.cursor() as cur:
-        cur.execute("SELECT count(*) FROM concesion")
-        assert cur.fetchone()[0] == 0
-    return {"conn": conn, "concesiones": []}
 
 
 def _proyectar_y_enterrar(conn, cuales) -> dict:
@@ -517,52 +434,14 @@ def _dado_red_rota(contexto, monkeypatch):
     monkeypatch.setattr(red_cliente.Cliente, "__init__", _explota)
 
 
-@given(parsers.parse('a source fragment that reads "{fragmento}"'), target_fixture="contexto_red")
-def _dado_fragmento(fragmento):
-    return {"codigo": fragmento}
-
-
-@given("the source of boe_agent.db.entidades", target_fixture="contexto_red")
-def _dado_fuente_del_modulo():
-    return {"codigo": Path(entidades.__file__).read_text(encoding="utf-8")}
-
-
 @given("the source of boe_agent.comandos.entidades", target_fixture="contexto_red")
 def _dado_fuente_del_enganche():
     """El fichero del `python -m`, que desde que el `_main` salió de
-    `db/entidades.py` es **otro fichero** y no lo cubre el escenario de
-    arriba. Es quien importa `conexion` y `migraciones`, así que es el que
-    más cerca está de poder arrastrar un cliente sin querer."""
+    `db/entidades.py` es **otro fichero**: el barrido de `db/` de
+    `tests/apoyo/test_escaner_red.py` no lo ve, y ningún otro test lo lee. Es
+    quien importa `conexion` y `migraciones`, así que es el que más cerca
+    está de poder arrastrar un cliente sin querer."""
     return {"codigo": Path(comando_entidades.__file__).read_text(encoding="utf-8")}
-
-
-def _funciones_publicas_del_modulo() -> dict[str, object]:
-    """Las funciones públicas de `boe_agent.db.entidades`, **derivadas del
-    módulo** y no de una lista escrita a mano.
-
-    Revisión de dientes, M-2: la lista literal que había aquí ya estaba
-    caduca -- le faltaba `cuota_de_utes`, pública desde la ronda de arreglo
-    de la tarea 5 -- y su gemela de `tests/db/test_entidades.py` sí la tenía,
-    así que las dos copias de la misma verdad ya discrepaban. Es el defecto
-    que esta unidad persiguió un piso más abajo en `boe_agent.dominio.nif` y
-    `boe_agent.dominio.mascara`. Una lista que enumera lo que existe envejece cada
-    vez que alguien añade algo, y nadie se entera hasta que importa: añadir
-    un `cuota_de_prueba(conn, cliente)` dejaba la tanda entera en verde con
-    la restricción 4 incumplida en el fichero.
-
-    Se filtra por `__module__` para no recoger lo que el módulo importa
-    (`conectar`, `aplicar`): lo que se vigila es su superficie, no la de sus
-    dependencias."""
-    return {
-        nombre: funcion
-        for nombre, funcion in inspect.getmembers(entidades, inspect.isfunction)
-        if funcion.__module__ == entidades.__name__ and not nombre.startswith("_")
-    }
-
-
-@given("the public functions of boe_agent.db.entidades", target_fixture="contexto_red")
-def _dadas_las_funciones_publicas():
-    return {"publicas": _funciones_publicas_del_modulo()}
 
 
 # ---------------------------------------------------------------------------
@@ -584,12 +463,6 @@ def _proyecta(contexto):
 
 @when("the entidad dimension is projected again")
 def _proyecta_otra_vez(contexto):
-    _proyectar(contexto)
-
-
-@when("the entidad dimension is projected again with every statement spied on")
-def _proyecta_espiada(contexto, monkeypatch):
-    contexto["espia"] = _EspiaSQL(monkeypatch)
     _proyectar(contexto)
 
 
@@ -622,11 +495,25 @@ def _escanea(contexto_red):
 
 @then(parsers.parse("entidad holds exactly one row, and its nif is {nif}"))
 def _una_sola_entidad(contexto, nif):
-    filas = _filas_de_entidad(contexto["conn"])
+    conn = contexto["conn"]
+    filas = _filas_de_entidad(conn)
     assert len(filas) == 1, filas
-    (clave, nif_leido, *_resto) = filas[0]
+    (clave, nif_leido, id_persona, *_resto) = filas[0]
     assert nif_leido == nif
     assert clave == f"nif:{nif}"
+    # Y la fila guarda el `idPersona` con el que la fuente agrupa esas mismas
+    # grafías, recontado contra `concesion`. Decisión B: era
+    # `tests/db/test_entidades.py::TestUnaSolaEntidadBajoTodasSusGrafias::
+    # test_la_entidad_lleva_el_id_persona_de_la_fuente`, que se fue; un
+    # `id_persona` torcido en el upsert dejaba este escenario en verde.
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT DISTINCT id_persona FROM concesion "
+            "WHERE valid_to IS NULL AND nif_beneficiario = %s",
+            (nif,),
+        )
+        observados = {fila[0] for fila in cur.fetchall()}
+    assert observados == {id_persona}, (observados, id_persona)
     contexto["clave"] = clave
 
 
@@ -787,13 +674,24 @@ def _los_no_atribuidos_no_se_funden(contexto):
     contexto["sin_nif"] = esperados
 
 
-@then("there is more than one of them, and none of them carries a fabricated nif")
+@then(
+    "there is more than one of them, and none of them carries a fabricated nif, "
+    "forma_juridica or es_ute"
+)
 def _ni_uno_solo_ni_fabricado(contexto):
     """Control positivo y restricción a la vez. Fundirlos todos en "una
     entidad sintética por fuente" -- que es lo que pedía la spec antes de
     la decisión O2 -- daría exactamente 1, y rellenar `nif` con un cubo
     (`'SIN-NIF'`) daría un valor con forma de clave publicada que nadie
-    publicó."""
+    publicó.
+
+    Lo mismo vale para las dos columnas que se derivan del NIF: sin NIF no
+    hay prefijo, así que `forma_juridica` y `es_ute` son NULL, no una letra
+    ni un `false` que afirmen algo. Decisión B: lo afirmaba
+    `tests/db/test_entidades.py::TestCuotaDeNoAtribuidos::
+    test_ninguna_entidad_sin_nif_lleva_un_nif_fabricado`, que se fue; un
+    `coalesce(..., false)` en la columna generada `es_ute`, o un `ELSE '-'`
+    en `forma_juridica`, dejaba este paso en verde."""
     assert len(contexto["sin_nif"]) > 1
     conn = contexto["conn"]
     with conn.cursor() as cur:
@@ -803,7 +701,13 @@ def _ni_uno_solo_ni_fabricado(contexto):
             "  WHERE c.valid_to IS NULL AND c.nif_beneficiario = e.nif)"
         )
         (fabricados,) = cur.fetchone()
+        cur.execute(
+            "SELECT clave, forma_juridica, es_ute FROM entidad "
+            "WHERE nif IS NULL AND (forma_juridica IS NOT NULL OR es_ute IS NOT NULL)"
+        )
+        con_derivada = cur.fetchall()
     assert fabricados == 0
+    assert con_derivada == [], con_derivada
 
 
 @then(
@@ -971,12 +875,6 @@ def _nada_escrito(contexto):
     assert _instantanea(contexto["conn"]) == contexto["instantanea"]
 
 
-@then("nothing is refused, and entidad and entidad_nombre are empty")
-def _ni_rechazo_ni_filas(contexto):
-    assert "error" not in contexto, contexto.get("error")
-    assert _instantanea(contexto["conn"]) == ([], [])
-
-
 @then("nothing is refused")
 def _sin_rechazo(contexto):
     assert "error" not in contexto, contexto.get("error")
@@ -1011,53 +909,14 @@ def _el_resto_cuadra_con_la_tabla(contexto):
     assert {n: v for n, v in almacenadas.items() if v > 0} == vigentes
 
 
-@then("no DELETE and no TRUNCATE reached the base, and the upserts did")
-def _ni_delete_ni_truncate(contexto):
-    """El canario está en la segunda mitad: sin exigir que los `INSERT`
-    sí se vieran, "cero DELETE" sería cierto de un espía ciego y no de la
-    proyección."""
-    espia = contexto["espia"]
-    for verbo in ("DELETE", "TRUNCATE", "DROP"):
-        assert espia.contienen(verbo) == [], verbo
-    assert espia.de_tipo("INSERT") != []
-    assert any("ON CONFLICT" in s for s in espia.de_tipo("INSERT"))
-
-
 # ---------------------------------------------------------------------------
 # Then: sin red
 # ---------------------------------------------------------------------------
 
 
-@then("a network import is detected")
-def _se_detecta_import(contexto_red):
-    assert contexto_red["colados"] != []
-
-
 @then("no network import is detected")
 def _no_se_detecta_import(contexto_red):
     assert contexto_red["colados"] == []
-
-
-@then("each of them declares exactly the parameters it is allowed to declare")
-def _ninguna_funcion_recibe_un_cliente(contexto_red):
-    """No basta con el import: una función podría recibir un objeto que
-    construyó otro módulo. Se exige la lista **completa y exacta** de
-    parámetros, así que uno de más rompe aquí aunque se llame `sesion` o
-    `descargador`.
-
-    **Por construcción, no por inventario** (M-2): se recorre lo que el
-    módulo tiene hoy, así que una función pública nueva entra sola en la
-    comprobación en vez de esperar a que alguien se acuerde de apuntarla.
-    `conn` es el único parámetro que una función pública de aquí puede
-    declarar; `_main` es el punto de entrada y no declara ninguno."""
-    publicas = contexto_red["publicas"]
-    # Canario: con el conjunto vacío -- un filtro mal escrito, un módulo
-    # renombrado -- todo lo de abajo pasaría por vacuidad.
-    assert publicas, entidades.__name__
-    for nombre, funcion in sorted(publicas.items()):
-        parametros = list(inspect.signature(funcion).parameters)
-        assert parametros == ["conn"], (nombre, parametros)
-    assert list(inspect.signature(comando_entidades._main).parameters) == []
 
 
 @then("entidad and entidad_nombre hold the dimensión, read back from the tables")
