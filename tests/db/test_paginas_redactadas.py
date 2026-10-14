@@ -27,7 +27,6 @@ from boe_agent.db import paginas_redactadas
 from boe_agent.db.paginas_redactadas import (
     PARSER_VERSION,
     CoberturaIrreconciliable,
-    PaginaIncoherente,
     PersonaFisicaEnL0,
     RegistroL0,
     cobertura,
@@ -917,73 +916,22 @@ class TestCoberturaReconcilia:
     significa nada por sí sola -- la página 3 con pageSize=200 y la página
     3 con pageSize=10000 son recortes distintos de la fuente -- y la tabla
     no guardaba ni `page_size` ni `total_elements`, así que ninguna guarda
-    *podía* cazarlo."""
+    *podía* cazarlo.
 
-    def test_un_dia_que_encoge_no_devuelve_cobertura_sino_que_lanza(self, conn):
-        """Reproducción (a). El día pasa de 600 a 380 registros con el
-        mismo pageSize. Las páginas 0 y 1 reciben observación nueva; la
-        página 2 ya no existe en la fuente, pero su observación vieja sigue
-        en la tabla. Sumar la última observación de cada página da
-        281/299/580 para un día que tiene 210/170/380.
-
-        No se puede declarar la cobertura de esa ventana, así que no se
-        declara. Re-paginar un día que encoge es de la unidad 3."""
-        with cliente_con(servidor_concesiones.servidor()) as cliente:
-            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
-
-        encogido = servidor_concesiones.registros_del_dia()[:380]
-        with cliente_con(servidor_concesiones.servidor(encogido)) as cliente:
-            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
-
-        with pytest.raises(CoberturaIrreconciliable) as excinfo:
-            cobertura(conn, ventana=VENTANA)
-
-        # Lo caza la primera de las dos comprobaciones -- las páginas
-        # vigentes ya no declaran el mismo `totalElements` --, que es el
-        # diagnóstico más preciso de los dos: dice *por qué* no cuadra, no
-        # solo que no cuadra. El mensaje tiene que nombrar los dos estados
-        # que conviven; un operador que lea "no cuadra" a secas no sabe
-        # por dónde empezar.
-        mensaje = str(excinfo.value)
-        assert "380" in mensaje and "600" in mensaje
-
-    def test_reingerir_con_otro_page_size_no_mezcla_los_dos_recortes(self, conn):
-        """Reproducción (b). El mismo día, primero a pageSize=200 (3
-        páginas) y luego a 10000 (1 página). Sin `page_size` en el grano,
-        la página 0 de 10000 se comparaba contra la página 0 de 200 y
-        salía `modificada` -- un evento de corrección que no ocurrió -- y
-        la cobertura sumaba las dos particiones: 477/523/1000 para un día
-        de 291/309/600.
-
-        Son dos recortes distintos de la misma ventana y los dos son
-        observaciones válidas. La cobertura es la del recorte más
-        reciente."""
-        with cliente_con(servidor_concesiones.servidor()) as cliente:
-            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
-
-        with cliente_con(servidor_concesiones.servidor()) as cliente:
-            resumen = ingerir_dia(conn, cliente, servidor_concesiones.DIA)
-
-        assert resumen["nuevas"] == 1
-        assert resumen["modificadas"] == 0
-        assert resumen["recontadas"] == 0
-
-        assert cobertura(conn, ventana=VENTANA) == {
-            "paginas": 1,
-            "page_size": paginas_redactadas.PAGE_SIZE_POR_DEFECTO,
-            "registros": servidor_concesiones.ORGANIZACIONES,
-            "descartados": servidor_concesiones.PERSONAS_FISICAS,
-            "recibidos": servidor_concesiones.TOTAL,
-            "total_elements": servidor_concesiones.TOTAL,
-        }
-        # Las cuatro filas siguen ahí: L0 no borra nada.
-        assert len(_filas(conn)) == 4
+    Desde la Decisión B (2026-10-14) las dos reproducciones, la ventana que
+    no se ingirió nunca, la ventana entera y coherente y el día a medias
+    viven en un solo sitio, los escenarios de
+    `tests/bdd/features/unidades/unidad-2-cobertura-o-ninguna-cifra.feature`,
+    que además exigen las dos cifras en el mensaje. Aquí queda el caso que
+    ninguno de ellos ejercita."""
 
     def test_una_ventana_que_suma_de_mas_tampoco_declara_cobertura(self, conn):
         """La mitad que faltaba de la tercera comprobación. Su docstring
         dice que la suma no puede "llegar (o pasarse)" del total
-        declarado, y el caso de quedarse corta estaba cubierto por el día
-        a medias; el de pasarse, por nada -- una propiedad documentada sin
+        declarado, y el caso de quedarse corta lo cubre el día a medias
+        (el escenario «A window whose pages do not sum…» de
+        unidad-2-cobertura-o-ninguna-cifra.feature); el de pasarse, nada
+        -- una propiedad documentada sin
         ningún test que la sostenga, que es la forma más barata del fallo
         característico de este proyecto. Encontrado mutando `!=` a `<` en
         la comprobación: la suite entera seguía en verde.
@@ -1016,73 +964,6 @@ class TestCoberturaReconcilia:
 
         mensaje = str(excinfo.value)
         assert "600" in mensaje and "500" in mensaje
-
-    def test_una_ventana_sin_observaciones_lanza_en_vez_de_devolver_cero(self, conn):
-        """Un cero con aspecto de dato es el cuarto invariante del
-        proyecto al revés. "No he ingerido esa ventana" y "esa ventana no
-        tiene registros" son cosas distintas y la diferencia importa
-        justo cuando se publica una cobertura."""
-        with pytest.raises(CoberturaIrreconciliable):
-            cobertura(conn, ventana="2026-01-01")
-
-    def test_una_ventana_completa_y_coherente_si_devuelve_su_cobertura(self, conn):
-        """La cara contraria: la guarda no puede rechazar siempre. Una
-        ventana ingerida entera y sin observaciones huérfanas cuadra."""
-        with cliente_con(servidor_concesiones.servidor()) as cliente:
-            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
-
-        assert cobertura(conn, ventana=VENTANA) == {
-            "paginas": 3,
-            "page_size": 200,
-            "registros": servidor_concesiones.ORGANIZACIONES,
-            "descartados": servidor_concesiones.PERSONAS_FISICAS,
-            "recibidos": servidor_concesiones.TOTAL,
-            "total_elements": servidor_concesiones.TOTAL,
-        }
-
-    def test_un_dia_a_medias_no_declara_cobertura(self, conn):
-        """El otro camino de la guarda, y el caso más corriente de los
-        dos: un recorrido que se rompe a mitad -- aquí un bloqueo del WAF
-        en la tercera página -- deja el día incompleto. Las páginas que
-        hay declaran todas el mismo `totalElements`, así que la primera
-        comprobación no salta; lo que no cuadra es la suma, 400 de 600.
-
-        Es el día parcial que la decisión de confirmar por página produce
-        a propósito, así que tiene que poder existir en la tabla -- pero
-        no puede declarar cobertura mientras esté a medias."""
-
-        def alterar(numero, cuerpo):
-            if numero == 2:
-                return httpx.Response(200, content=b"<html>Rechazada</html>")
-            return cuerpo
-
-        with cliente_con(servidor_concesiones.servidor(alterar=alterar)) as cliente:
-            with pytest.raises(BloqueoWAF):
-                ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
-
-        assert len(_filas(conn)) == 2
-
-        with pytest.raises(CoberturaIrreconciliable, match="400"):
-            cobertura(conn, ventana=VENTANA)
-
-    def test_una_pagina_mas_grande_que_su_page_size_es_un_error_de_ingesta(self, conn):
-        """Las restricciones CHECK de 0005 protegen invariantes reales,
-        pero una violación llegaba como `psycopg.errors.CheckViolation`
-        cruda. `AGENTS.md` promete una única base de la que derivan todos
-        los fallos esperados, y "la fuente devolvió más filas de las que se
-        le pidieron" es un fallo esperado de esta API -- descarta en
-        silencio los parámetros que no reconoce --, no un error de
-        programación. El orquestador tiene que poder capturarlo con el
-        mismo `except` que todo lo demás."""
-        registros = [
-            {"id": i, "beneficiario": f"A{i:08d} ORG {i}"} for i in range(5)
-        ]
-
-        with pytest.raises(PaginaIncoherente) as excinfo:
-            _guardar(conn, registros, descartados=0, page_size=3, total_elements=5)
-
-        assert isinstance(excinfo.value, ErrorIngesta)
-        assert _filas(conn) == []
 
 
 @pytest.mark.db
@@ -1627,37 +1508,14 @@ class TestQueSeEnvuelveYQueNo:
     proceso continuaría: una guarda que convierte un bug en un fallo
     esperado se cumple mientras la propiedad que protege -- que los bugs
     salgan a la luz -- se incumple. Es lo que dice el propio docstring de
-    `ErrorIngesta`."""
+    `ErrorIngesta`.
 
-    def test_una_anomalia_de_la_fuente_se_envuelve(self, conn):
-        """Más filas de las que se pidieron: la fuente descarta en
-        silencio los parámetros que no reconoce, así que un `pageSize`
-        que dejara de reconocerse produce exactamente esto. Es un fallo
-        esperado y el orquestador tiene que poder capturarlo."""
-        registros = [{"id": i, "beneficiario": f"A{i:08d} ORG {i}"} for i in range(5)]
-
-        with pytest.raises(PaginaIncoherente):
-            _guardar(conn, registros, descartados=0, page_size=3, total_elements=5)
-
-        assert _filas(conn) == []
-
-    def test_un_hash_roto_no_se_disfraza_de_anomalia_de_la_fuente(
-        self, conn, monkeypatch
-    ):
-        """El caso que motiva la distinción. Si nuestra propia función de
-        hash devolviera algo que no es un sha256, la restricción salta --
-        y eso no es que la fuente haya hecho nada raro, es que este módulo
-        está roto. Tiene que subir crudo, fuera de `ErrorIngesta`, para
-        que el orquestador no lo anote como una página anómala más y siga
-        adelante con el hash estropeado."""
-        monkeypatch.setattr(paginas_redactadas, "hash_canonico", lambda _canonico: "no-es-un-sha256")
-
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _guardar(conn, [UNA_ORGANIZACION], descartados=1)
-
-        assert not isinstance(excinfo.value, ErrorIngesta)
-        conn.rollback()
-        assert _filas(conn) == []
+    Los dos casos que motivan la distinción -- la página que no cabe en su
+    `page_size` se envuelve, el hash roto sube crudo -- viven desde la
+    Decisión B (2026-10-14) sólo en
+    `tests/bdd/features/unidades/unidad-2-un-bug-no-es-una-anomalia-de-la-fuente.feature`,
+    que además exige que el mensaje nombre la restricción y que la conexión
+    vuelva utilizable sin un `rollback` a mano."""
 
     def test_una_pagina_negativa_tampoco_se_envuelve(self, conn):
         """`pagina` la pone `recorrer_dia` con un contador que empieza en

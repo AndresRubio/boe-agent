@@ -1290,6 +1290,14 @@ class TestReconciliacion:
     todo lo demás a cero) y la cuarentena vacía en la base."""
 
     def test_leidos_igual_a_la_suma_de_estados_mas_cuarentena_taxonomia_incompleta(self, conn):
+        """Sin el instrumento dominante, 289 de las 291 van a cuarentena y 2
+        entran: la suma se cumple con población en dos ramas, no con
+        `291 == 291 + 0 + 0 + 0 + 0`, y el reparto se fija aparte porque dos
+        contadores cruzados (`nuevas` por `sin_cambios`) siguen sumando lo
+        mismo. Esa última aserción viene del escenario «The same
+        reconciliation holds when most of the day goes to cuarentena», que
+        se fue con la Decisión B (2026-10-14) junto con el resto del volumen
+        de L1; cruzar los dos contadores la pone en rojo."""
         _cargar_fixture_en_l0(conn)
         _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
 
@@ -1303,6 +1311,7 @@ class TestReconciliacion:
             + resultado.reparseadas
             + resultado.cuarentenados
         )
+        assert (resultado.nuevas, resultado.cuarentenados) == (2, 289)
         assert resultado.cuarentenados == len(concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA))
 
     def test_leidos_igual_a_la_suma_de_estados_mas_rechazo_del_almacen(self, conn):
@@ -1925,8 +1934,14 @@ class TestTaxonomiaDeInstrumentosVacia:
     un día entero en `cuarentena`, y la corrida salía con código 0.
 
     El control positivo -- la misma ventana con la taxonomía cargada no
-    lanza, sin el cual una guarda que lanzara SIEMPRE pasaría los tres
-    tests de aquí -- es `TestExtremoAExtremo`."""
+    lanza, sin el cual una guarda que lanzara SIEMPRE pasaría los dos
+    tests de aquí -- es `TestExtremoAExtremo`.
+
+    Que la guarda **aborta la corrida entera** en vez de anotarse como el
+    fallo de cada ventana vive desde la Decisión B (2026-10-14) sólo en el
+    primer escenario de unidad-6-el-backfill-vacio-no-es-silencioso.feature,
+    que proyecta tres ventanas y además exige que no salga ningún resumen y
+    que `concesion` y `cuarentena` sigan vacías."""
 
     def test_proyectar_una_ventana_sin_la_taxonomia_cargada_aborta(self, conn):
         _cargar_fixture_en_l0(conn)
@@ -1954,16 +1969,6 @@ class TestTaxonomiaDeInstrumentosVacia:
         assert concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA) == []
         assert concesiones_versionadas.vigentes(conn, ventana=VENTANA) == []
         assert _ultimo_valor_de_la_secuencia(conn) == 1
-
-    def test_aborta_la_corrida_entera_y_no_se_anota_como_fallo_de_una_ventana(self, conn):
-        """Un `ErrorIngesta` corriente cuenta como fallo de SU ventana y el
-        barrido sigue. Éste no: si la taxonomía está vacía para el día 1 de
-        un backfill lo está para los 365, y 365 fallos idénticos entierran
-        la causa en un `ventanas_con_fallo` que sólo guarda nombres."""
-        _cargar_fixture_en_l0(conn)
-
-        with pytest.raises(TaxonomiaInstrumentosVacia):
-            proyectar(conn, date(2026, 9, 3), date(2026, 9, 5))
 
 
 class TestElUmbralDeCuarentenaEstaDerivado:
