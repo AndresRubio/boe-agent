@@ -1401,7 +1401,12 @@ class TestInstrumentoNoTextoRonda5:
 
         assert isinstance(resultado, RegistroEnCuarentena)
         assert resultado.invariante == INVARIANTE_INSTRUMENTO
-        assert "UN INSTRUMENTO QUE NO EXISTE" in resultado.detalle
+        # El texto sin pareja ENTERO, no un prefijo: es lo único que le dice a
+        # quien revisa la cuarentena qué le falta a la taxonomía. Decisión B
+        # (2026-10-14): lo exigía el escenario BDD de la unidad 4 que se fue;
+        # con el prefijo de antes, un `detalle` que citara sólo los 28
+        # primeros caracteres dejaba este test en verde.
+        assert registro["instrumento"] in resultado.detalle
 
 
 class TestInstrumentoDesconocidoDetalleSaneado:

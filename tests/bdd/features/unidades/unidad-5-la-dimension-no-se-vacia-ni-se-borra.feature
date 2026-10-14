@@ -32,8 +32,19 @@ Feature: An empty batch never empties the dimensión, and nothing is ever delete
   found the most defects in this unit.** A guard that refuses *every* empty
   projection would also satisfy the first scenario while leaving the very
   first run of all with no way home; a guard that refuses *every* loss
-  protects exactly as much as one that does not exist. Both are here, and
-  both read the tables.
+  protects exactly as much as one that does not exist. The second one is
+  here, and reads the tables. The first one -- a freshly migrated base
+  projects to zero without refusing anything -- left this file with
+  Decision B (2026-10-14, one copy of each test), and so did the scenario
+  that spied on every statement for a DELETE or a TRUNCATE: both repeated
+  a test of `tests/db/test_entidades.py` on the same seeds, and both unit
+  tests stay, `TestDimensionVacia::test_sobre_una_base_recien_migrada_no_lanza`
+  and `TestNadaSeBorraNunca::test_la_proyeccion_no_ejecuta_ningun_delete_ni_truncate`.
+  The spy of the second runs over a pass that walks all four write paths,
+  where the scenario's walked one. Each was mutated red before the scenario
+  went: the guard refusing an empty base, an invented entidad written on
+  one, and a DELETE, a TRUNCATE and a DROP slipped into the zero-retention
+  path.
 
   "Nothing is written" is read at the grain of the damage: the whole
   contents of `entidad` and `entidad_nombre`, `veces` included, compared
@@ -56,14 +67,8 @@ Feature: An empty batch never empties the dimensión, and nothing is ever delete
     And the two figures it names are recuentos and not distinct grafías
     And entidad and entidad_nombre are byte for byte what they were, veces included
 
-  # Los dos contrapesos. Sin ellos, una guarda que rechace todo pasa los
-  # dos escenarios de arriba y deja la proyección inservible.
-  @db
-  Scenario: A freshly migrated base projects to zero without refusing anything
-    Given a base with the migraciones applied and nothing in L1
-    When the entidad dimension is projected
-    Then nothing is refused, and entidad and entidad_nombre are empty
-
+  # El contrapeso. Sin él, una guarda que rechace toda pérdida pasa los dos
+  # escenarios de arriba y deja la proyección inservible.
   @db
   Scenario: A small loss is applied, and the grafía that stopped appearing keeps its fila with veces zero
     Given a projected dimensión, and then one of its concesiones buried in L1
@@ -71,12 +76,3 @@ Feature: An empty batch never empties the dimensión, and nothing is ever delete
     Then nothing is refused
     And the grafía that stopped appearing is still there, with veces zero
     And every other grafía keeps the veces of the concesiones that still carry it
-
-  # "Nada se borra nunca" como propiedad de las sentencias, y no sólo de lo
-  # que queda en la tabla: una proyección que borrase y reinsertase dejaría
-  # el mismo contenido y habría perdido toda grafía que no vuelva a llegar.
-  @db
-  Scenario: The projection issues no DELETE and no TRUNCATE, ever
-    Given a projected dimensión, and then one of its concesiones buried in L1
-    When the entidad dimension is projected again with every statement spied on
-    Then no DELETE and no TRUNCATE reached the base, and the upserts did

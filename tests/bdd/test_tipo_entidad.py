@@ -1,19 +1,18 @@
 """Bindings de pytest-bdd para la unidad P1 ("el tipo sin clasificar se
 cuenta"): `Q2866001G` tipa como `sin_animo_lucro` sólo a través de la lista
-curada (`Q` no tiene fila de prefijo), un prefijo sin mapeo se escribe como
-`sin_clasificar` y nunca `NULL`, y el comando nombra la población de la
-cuota (`entidades con NIF`, no `entidades`).
+curada (`Q` no tiene fila de prefijo), y un prefijo sin mapeo se escribe como
+`sin_clasificar` y nunca `NULL`, contado en `v_cobertura` sobre las entidades
+con NIF.
+
+El tercer escenario, "el comando nombra su población", se fue con la
+Decisión B (2026-10-14): repetía `tests/db/test_entidades.py::TestLaFraseDeSinTipo`,
+que se queda y lo prueba sobre una población donde las dos cifras difieren.
 
 ## La regla que ordena todos los pasos de este fichero
 
-**Ningún `Then` mira un campo de `ResultadoEntidades`**, con la única
-excepción declarada del escenario 3: ahí el objeto de la prueba *es* el
-informe impreso por `_informar`, así que ese `Then` lee la salida de
-`capsys` -- no `ResultadoEntidades` directamente -- y no hay una segunda
-fuente independiente que pedirle a la impresión misma. Los otros dos
-escenarios lanzan su propio `SELECT` contra `entidad`, contra el fichero de
-prefijos o contra `v_cobertura`, nunca contra el resultado de la
-proyección.
+**Ningún `Then` mira un campo de `ResultadoEntidades`**: los dos escenarios
+lanzan su propio `SELECT` contra `entidad`, contra el fichero de prefijos o
+contra `v_cobertura`, nunca contra el resultado de la proyección.
 
 ## Por qué este módulo reimplementa su propio andamiaje
 
@@ -38,7 +37,6 @@ from pathlib import Path
 import pytest
 from pytest_bdd import given, scenarios, then, when
 
-from boe_agent.comandos import entidades as comando_entidades
 from boe_agent.db import entidades
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.dominio import tipo_entidad as dominio_tipo_entidad
@@ -153,15 +151,6 @@ def _cuando_proyectado(contexto):
     contexto["resultado"] = entidades.proyectar_entidades(contexto["conn"])
 
 
-@when("the entidad dimension is projected and the report is printed")
-def _cuando_proyectado_e_informado(contexto, capsys):
-    resultado = entidades.proyectar_entidades(contexto["conn"])
-    contexto["resultado"] = resultado
-    capsys.readouterr()  # descarta lo que hubiera antes de este paso
-    comando_entidades._informar(resultado)
-    contexto["salida"] = capsys.readouterr().out
-
-
 # ---------------------------------------------------------------------------
 # Then
 # ---------------------------------------------------------------------------
@@ -215,13 +204,3 @@ def _entonces_v_cobertura(contexto):
     assert (numerador, denominador) == (1, total_con_nif)
     assert poblacion == "entidades con NIF"
 
-
-@then("the printed line for sin tipo de entidad carries the population of entidades con NIF")
-def _entonces_linea_impresa(contexto):
-    salida = contexto["salida"]
-    cuota = contexto["resultado"].cuota_sin_clasificar
-    prefijo = f"  sin tipo de entidad: {cuota.numerador}/{cuota.denominador} = "
-    lineas = [l for l in salida.splitlines() if l.startswith(prefijo)]
-    assert len(lineas) == 1, salida
-    assert lineas[0].endswith(f"[{entidades.POBLACION_ENTIDADES_CON_NIF}]"), lineas
-    assert f"[{entidades.POBLACION_ENTIDADES}]" not in lineas[0]

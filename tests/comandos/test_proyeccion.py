@@ -40,7 +40,6 @@ import psycopg
 import pytest
 
 from tests.apoyo import servidor_concesiones
-from tests.apoyo.escaner_red import nombres_de_red_importados
 
 from boe_agent.comandos import proyeccion
 from boe_agent.db import paginas_redactadas, concesiones_versionadas, taxonomias
@@ -446,78 +445,6 @@ class TestExtremoAExtremo:
             cur.execute("SELECT SUM(ayuda_equivalente) FROM concesion WHERE valid_to IS NULL")
             (suma,) = cur.fetchone()
         assert suma == _suma_ayuda_equivalente_del_fixture()
-
-
-@pytest.mark.db
-class TestIdempotencia:
-    """Criterio 2: una segunda proyección sobre datos que no han cambiado
-    no escribe nada."""
-
-    def test_segunda_proyeccion_es_sin_cambios(self, conn):
-        _cargar_fixture_en_l0(conn)
-        _cargar_taxonomia_instrumentos(conn)
-        proyectar_ventana(conn, ventana=VENTANA)
-
-        resultado = proyectar_ventana(conn, ventana=VENTANA)
-
-        assert resultado == ResultadoVentana(
-            ventana=VENTANA,
-            leidos=291,
-            nuevas=0,
-            sin_cambios=291,
-            corregidas=0,
-            reparseadas=0,
-            lapidas=0,
-            cuarentenados=0,
-            reabiertas=0,
-        )
-
-
-@pytest.mark.db
-class TestCorreccionDeLaFuente:
-    """Criterio 3: una corrección de un solo registro en L0 produce dos
-    versiones de ese id y una sola de los demás."""
-
-    def test_importe_corregido_en_l0_produce_dos_versiones_del_id_y_una_del_resto(self, conn):
-        _cargar_fixture_en_l0(conn)
-        _cargar_taxonomia_instrumentos(conn)
-        proyectar_ventana(conn, ventana=VENTANA)
-
-        trozo = servidor_concesiones.registros_del_dia()[:PAGE_SIZE]
-        supervivientes = [r for r in trozo if not es_persona_fisica(r)]
-        descartados = len(trozo) - len(supervivientes)
-        id_corregido = supervivientes[0]["id"]
-        corregidos = [
-            {**r, "importe": r["importe"] + 1} if r["id"] == id_corregido else r
-            for r in supervivientes
-        ]
-        paginas_redactadas.guardar_pagina(
-            conn,
-            fuente=paginas_redactadas.FUENTE_BDNS,
-            endpoint=bdns.ENDPOINT_CONCESIONES,
-            ventana=VENTANA,
-            page_size=PAGE_SIZE,
-            pagina=0,
-            total_elements=servidor_concesiones.TOTAL,
-            registros=corregidos,
-            descartados=descartados,
-            source_url=SOURCE_URL_BASE.format(pagina=0),
-        )
-
-        resultado = proyectar_ventana(conn, ventana=VENTANA)
-
-        assert resultado.corregidas == 1
-        assert resultado.sin_cambios == 290
-        assert resultado.nuevas == 0
-        assert resultado.reparseadas == 0
-        assert resultado.lapidas == 0
-        assert resultado.cuarentenados == 0
-
-        with conn.cursor() as cur:
-            cur.execute("SELECT id, COUNT(*) FROM concesion GROUP BY id")
-            conteos = dict(cur.fetchall())
-        assert conteos.pop(id_corregido) == 2
-        assert set(conteos.values()) == {1}
 
 
 @pytest.mark.db
@@ -1220,79 +1147,33 @@ class TestCuarentenaYReproceso:
 
 
 class TestSinRedEstructural:
-    """El criterio de aceptación de la unidad, hecho estructural: se lee
-    el propio código fuente del módulo con `ast.parse` en vez de fiarse
-    del docstring. Un futuro `import httpx` (o `from boe_agent.red.cliente import
-    ...`) tiene que romper esta tanda, no pasar desapercibido.
+    """El criterio de aceptación de la unidad, hecho estructural: ninguna
+    función del módulo puede recibir un cliente HTTP, se llame como se llame
+    el parámetro.
 
-    El escáner (`nombres_de_red_importados`, importado de
-    `tests/apoyo/escaner_red.py`) ya no es el que este fichero escribió en la
-    unidad 4. Aquella primera versión prohibía `http`/`httpx` mirando sólo
-    el **último segmento** del nombre importado -- "más simple y más
-    fuerte" como lo dijo entonces el revisor, y suficiente para las cinco
-    formas que esa ronda comprobó -- pero dejaba pasar tres formas reales:
-    `import socket`, `from socket import socket as _sock` e `import
-    http.client` (su último segmento es `client`, no `http`). Es la
-    instancia #21 de `PROGRESS.md` §13, y quedó abierta EN ESTE FICHERO
-    durante dos unidades enteras aunque el mismo defecto se arregló tres
-    veces en otros tres (`tests/bdd/test_proyeccion.py`,
-    `tests/db/test_entidades.py`, `tests/bdd/test_entidades.py`) -- cada vez
-    pegando una copia nueva de la regla fuerte en vez de corregir ésta.
-    La limpieza de la unidad 5 consolidó las cuatro copias en
-    `tests/apoyo/escaner_red.py`, que es de donde viene la función de aquí en
-    adelante."""
+    La otra mitad, que el módulo no importe ninguno, ya no vive aquí. Hasta
+    la Decisión B (2026-10-14) esta clase pasaba el escáner
+    (`tests/apoyo/escaner_red.py`) por el fuente del módulo y por ocho
+    fragmentos sueltos, y las dos cosas las repetía otro test que se queda:
+    el barrido de `comandos.proyeccion` en
+    `tests/apoyo/test_escaner_red.py::TestFormasPermitidas::test_los_modulos_de_produccion_que_no_deben_hablar_con_la_red_pasan_limpios`
+    (rojo con `import socket`, `import httpx` y `from boe_agent.red import
+    cliente` pegados en el módulo), la tabla de verdad de
+    `TestFormasDetectadas` en ese mismo fichero (las ocho formas y dos más), y
+    `TestPurezaEstructural`, más abajo, que mide lo que de verdad carga un
+    intérprete limpio. La historia del escáner -- la instancia #21 de
+    `PROGRESS.md` §13, que vivió en este fichero dos unidades -- está en el
+    docstring de `tests/apoyo/escaner_red.py`.
 
-    def test_el_modulo_no_importa_httpx_ni_boe_agent_http(self):
-        """Revisión, C-2: la primera versión de este test sólo miraba
-        `alias.name` de `ast.Import` y `nodo.module` de `ast.ImportFrom` --
-        y para `from boe_agent.red import cliente`, `nodo.module` vale
-        `"boe_agent"` (el paquete, no el módulo importado) y los `names`
-        ni se miraban. Medido: esa forma pasaba con la tanda entera en
-        verde, y es exactamente el idioma que este mismo fichero usa para
-        sus propios hermanos (`from boe_agent.db import paginas_redactadas, concesiones_versionadas`)."""
-        codigo_fuente = Path(proyeccion.__file__).read_text(encoding="utf-8")
-        colados = nombres_de_red_importados(codigo_fuente)
-        assert colados == [], (
-            f"boe_agent.comandos.proyeccion importa {colados}: el criterio de "
-            f"aceptación de la unidad ('reprocesar desde L0 sin ninguna "
-            f"llamada de red') es una propiedad estructural, no una "
-            f"promesa -- ninguna función de este módulo puede recibir un "
-            f"Cliente, y no debe poder importarse ninguno, en ninguna "
-            f"forma"
-        )
-
-    @pytest.mark.parametrize(
-        "fragmento",
-        [
-            "import httpx",
-            "import boe_agent.red.cliente",
-            "from boe_agent.red import cliente",
-            "from boe_agent.red.cliente import Cliente",
-            "from .http import Cliente",
-            "import socket",
-            "from socket import socket as _sock",
-            "import http.client",
-        ],
-    )
-    def test_cada_forma_de_import_prohibida_se_detecta_por_separado(self, fragmento):
-        """Ocho formas, comprobadas una a una y no sólo con el módulo
-        real: la primera versión de este test caía justo en la segunda y
-        la quinta de esta lista (`from boe_agent.red import cliente`, medida en
-        producción; `from .http import Cliente`, la forma relativa que el
-        revisor añadió), así que quedan aquí como control permanente, cada
-        una capaz de fallar por su cuenta.
-
-        Las tres últimas son la instancia #21 de `PROGRESS.md` §13: con la
-        regla que este fichero escribía antes de la consolidación (último
-        segmento, sin `socket`), las tres pasaban de largo -- es el
-        control de regresión de ese defecto exacto, en el fichero exacto
-        donde vivió."""
-        assert nombres_de_red_importados(fragmento) != []
+    Las firmas, en cambio, sólo las mira este test: un `sesion=None` añadido a
+    `proyectar_ventana` lo pone rojo a él y a ningún test de `tests/apoyo` ni
+    de `tests/guardas`."""
 
     def test_ninguna_funcion_publica_declara_un_parametro_cliente(self):
-        """Complementa el test de importaciones: ni siquiera con `httpx`
-        fuera del módulo, una función podría recibir un objeto que otro
-        módulo construyó y llamarlo -- por eso también se mira la firma.
+        """Complementa la guarda de importaciones (ver el docstring de la
+        clase): ni siquiera con `httpx` fuera del módulo, una función podría
+        recibir un objeto que otro módulo construyó y llamarlo -- por eso
+        también se mira la firma.
 
         Revisión, m-7 (Minor): la primera versión sólo emparejaba el
         nombre literal `cliente`/la anotación literal `Cliente` --
@@ -1447,33 +1328,6 @@ class TestReconciliacion:
         assert resultado.cuarentenados == len(concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA))
         pendientes = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
         assert any(f.id_origen == id_contaminado for f in pendientes)
-
-
-@pytest.mark.db
-class TestVentanaAjena:
-    """Criterio 6: una ventana que L0 no tiene, y una ventana vacía sobre
-    L1 poblada."""
-
-    def test_ventana_que_l0_no_tiene_da_resultado_a_cero_sin_error(self, conn):
-        resultado = proyectar_ventana(conn, ventana="2099-01-01")
-
-        assert resultado == ResultadoVentana(
-            ventana="2099-01-01",
-            leidos=0,
-            nuevas=0,
-            sin_cambios=0,
-            corregidas=0,
-            reparseadas=0,
-            lapidas=0,
-            cuarentenados=0,
-            reabiertas=0,
-        )
-
-    def test_ventana_vacia_sobre_l1_poblada_deja_pasar_lotevacio(self, conn):
-        _sembrar_vigente(conn, id_=900000001, fecha_concesion=date(2026, 9, 5), ventana="2026-09-05")
-
-        with pytest.raises(concesiones_versionadas.LoteVacio):
-            proyectar_ventana(conn, ventana="2026-09-05")
 
 
 @pytest.mark.db
@@ -1861,7 +1715,12 @@ class TestCeroEscriturasAtravesandoElConductor:
     El espía viene de `tests/db/test_concesiones_versionadas.py` (que a su vez lo copió de
     `tests/db/test_paginas_redactadas.py`), con la diferencia que hace que este test exista:
     envuelve `proyectar_ventana` **entero**, no una llamada al almacén.
-    Igual que allí, hay canario."""
+    Igual que allí, hay canario.
+
+    La mitad sin cuarentena -- la ventana estable de las 291 -- la ata desde
+    la Decisión B (2026-10-14) el escenario "Projecting an unchanged window
+    writes no second version of anything" de `tests/bdd/test_proyeccion.py`,
+    con el mismo espía alrededor del conductor y su canario."""
 
     def test_una_ventana_estable_con_cuarentena_no_emite_ninguna_escritura(
         self, conn, monkeypatch
@@ -1892,19 +1751,6 @@ class TestCeroEscriturasAtravesandoElConductor:
         proyectar_ventana(conn, ventana=VENTANA)
 
         assert len(espia.de_tipo("INSERT")) >= 289
-
-    def test_una_ventana_estable_sin_cuarentena_tampoco(self, conn, monkeypatch):
-        """La mitad que la revisión ya dio por limpia, aquí atada para
-        que siga estándolo."""
-        _cargar_fixture_en_l0(conn)
-        _cargar_taxonomia_instrumentos(conn)
-        proyectar_ventana(conn, ventana=VENTANA)
-
-        espia = EspiaSQL(monkeypatch)
-        resultado = proyectar_ventana(conn, ventana=VENTANA)
-
-        assert resultado.sin_cambios == 291
-        assert espia.escrituras() == []
 
 
 @pytest.mark.db
