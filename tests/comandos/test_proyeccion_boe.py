@@ -144,47 +144,11 @@ class _RomperFormalizaciones:
         return texto.replace("Adjudicatarios", "Agraciados")
 
 
-@pytest.mark.db
-class TestUnDiaEntero:
-    def test_proyecta_los_contratos_de_las_formalizaciones(self, conn):
-        _cargar_l0(conn)
-        r = proyeccion_boe.proyectar_ventana(conn, VENTANA)
-        assert r.contratos > 0
-        assert r.cuarentenados == 0
-        with conn.cursor() as cur:
-            cur.execute("SELECT count(*) FROM contrato WHERE valid_to IS NULL")
-            assert cur.fetchone()[0] == r.contratos
-
-    def test_las_licitaciones_se_cuentan_y_no_se_cuarentenan(self, conn):
-        # No adjudican, y eso es legítimo: no son un defecto ni un contrato.
-        _cargar_l0(conn)
-        r = proyeccion_boe.proyectar_ventana(conn, VENTANA)
-        assert r.sin_adjudicacion > 0
-        assert r.documentos == r.formalizaciones + r.sin_adjudicacion
-
-    def test_todas_las_formalizaciones_rinden_al_menos_un_contrato(self, conn):
-        # El criterio del §8, dicho como número y no como impresión.
-        _cargar_l0(conn)
-        r = proyeccion_boe.proyectar_ventana(conn, VENTANA)
-        assert r.formalizaciones > 0
-        assert r.contratos >= r.formalizaciones
-
-
-@pytest.mark.db
-class TestLoQueNoSeEntiendeNoSePierde:
-    def test_una_cabecera_desconocida_cuarentena_y_no_cae(self, conn):
-        def romper(identificador, texto):
-            if identificador == "BOE-B-2025-8960":
-                return texto.replace("Adjudicatarios", "Agraciados")
-            return texto
-
-        _cargar_l0(conn, transformar=romper)
-        r = proyeccion_boe.proyectar_ventana(conn, VENTANA)
-        assert r.cuarentenados == 1
-        pendientes = contratos.cuarentena_pendiente(conn, VENTANA)
-        assert [p[0] for p in pendientes] == ["BOE-B-2025-8960"]
-        # Y el resto del día se proyectó igual: una anomalía no aborta el día.
-        assert r.contratos > 0
+# El día entero de la fixtura (toda formalización rinde al menos un contrato,
+# las licitaciones se cuentan aparte, lo que la corrida dice haber escrito es
+# lo que L1 tiene) y la cabecera desconocida que va a cuarentena sin tirar el
+# día los fija una sola vez la puerta de la unidad 8:
+# `tests/bdd/features/unidades/unidad-8-el-parseo-no-pierde-adjudicaciones.feature`.
 
 
 @pytest.mark.db

@@ -78,7 +78,13 @@ class TestElImporteEsElDeLaOfertaSeleccionada:
     def test_lee_el_formato_espanol(self):
         # 9001: seleccionada 627.792,00, mayor 32,45, menor 20,00. Si el parser
         # cogiera "el primer importe del bloque" o "el menor", esto lo dice.
-        salida = parsear(_anuncio("BOE-B-2025-9001"), "BOE-B-2025-9001")
+        texto = _anuncio("BOE-B-2025-9001")
+        # Control positivo: la seleccionada supera a la de mayor coste (precio
+        # unitario, `TestL1NoLlevaNadaDeLaPuja`). Un parser que la recortara a
+        # la de mayor coste daría 32,45; sin la anomalía en la fixtura, esto
+        # ya no lo vería.
+        assert "627.792,00 euros" in texto and "32,45 euros" in texto
+        salida = parsear(texto, "BOE-B-2025-9001")
         assert salida[0].importe_adjudicacion == Decimal("627792.00")
 
     def test_cada_lote_lleva_el_suyo(self):
