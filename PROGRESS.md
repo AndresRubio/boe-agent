@@ -2205,8 +2205,8 @@ followed, then an adversarial review (Opus). Facts:
   definitions, for the confession pass;
 - merged into `main` as `bc1c764` on 2026-10-14, at the owner's *"merge poda-tests-2 into main"*, and pushed with `main`
   later that day;
-- the review fixes and the confession pass merged on top of `3ee72b7` (§50 and the resume test) on 2026-10-14, at the
-  owner's *"ok"*; not pushed.
+- the review fixes and the confession pass merged on top of `3ee72b7` (§50 and the resume test) as `8898ee3` on
+  2026-10-14, at the owner's *"ok"*; not pushed.
 
 The agents' briefs set a stricter bar than round 1's:
 - A *dup* went only if **every** mutation that turned it red also turned its named cover red.
