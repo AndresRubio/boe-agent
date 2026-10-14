@@ -2099,6 +2099,80 @@ class TestReanudarUnDiaInterrumpido:
             registros, paginas=3, page_size=200
         )
 
+    def test_una_pagina_guardada_dos_veces_cuenta_por_su_ultima_observacion(
+        self, conn
+    ):
+        """La página 0 está guardada dos veces, y sólo la última declara el
+        total de hoy.
+
+        Así lo deja una historia corriente: una primera pasada guardó la
+        página 0 cuando el día declaraba 700 y se cortó; el día creció a
+        800; la segunda pasada empezó otra vez por la 0 --con una sola
+        página almacenada no hay reanudación--, la volvió a guardar
+        (`redeclarada`: mismo contenido, mismos descartes, otro total),
+        guardó la 1 y se cortó en la 2. L0 es append-only, así que la
+        observación de las 10:00 sigue al lado de la de las 14:00.
+
+        Contando la última observación de cada página, el prefijo es
+        contiguo, declara un solo total (800) y no llega a él: se reanuda
+        desde la 1. Contando la más antigua de la 0, el prefijo declara 700
+        y 800, la condición 3 lo rechaza y un día que ya se podía seguir se
+        vuelve a pedir entero. Con `fetched_at ASC` en el `ORDER BY` de
+        `reanudacion_almacenada`, los 272 tests de este fichero,
+        `test_vistas.py`, `test_conteos.py`, `comandos/test_cobertura.py` y
+        `comandos/test_barrido.py` seguían en verde (medido el 2026-10-14):
+        los demás de esta clase llegan a preguntar por la reanudación sin
+        ninguna página guardada dos veces.
+
+        Las filas se escriben a mano porque la hora de cada observación es
+        el dato. El `id DESC` que desempata detrás de `fetched_at` no se
+        prueba: `fetched_at` está en el grano `l0_paginas_grano`, así que
+        dos observaciones de la misma página nunca empatan."""
+        # (pagina, fetched_at, total_elements, registros, descartados). El
+        # hash sale del número de página: las dos observaciones de la 0 son
+        # el mismo contenido. `contenido` no lo lee la función.
+        for pagina, fetched_at, total, registros, descartados in (
+            (0, "2026-09-03T10:00:00+00:00", 700, 190, 10),
+            (0, "2026-09-03T14:00:00+00:00", 800, 190, 10),
+            (1, "2026-09-03T14:00:05+00:00", 800, 185, 15),
+        ):
+            conn.execute(
+                "INSERT INTO l0_paginas (fuente, endpoint, ventana, page_size,"
+                " pagina, fetched_at, total_elements, contenido, content_hash,"
+                " registros, registros_descartados, source_url, parser_version)"
+                " VALUES (%s, %s, %s, 200, %s, %s, %s, '[]', %s, %s, %s, %s, %s)",
+                (
+                    paginas_redactadas.FUENTE_BDNS,
+                    bdns.ENDPOINT_CONCESIONES,
+                    VENTANA,
+                    pagina,
+                    fetched_at,
+                    total,
+                    hashlib.sha256(f"pagina {pagina}".encode()).hexdigest(),
+                    registros,
+                    descartados,
+                    SOURCE_URL,
+                    PARSER_VERSION,
+                ),
+            )
+        conn.commit()
+
+        reanudacion = paginas_redactadas.reanudacion_almacenada(
+            conn,
+            ventana=VENTANA,
+            fuente=paginas_redactadas.FUENTE_BDNS,
+            endpoint=bdns.ENDPOINT_CONCESIONES,
+            page_size=200,
+        )
+
+        assert reanudacion == bdns.Reanudacion(
+            pagina_control=1,
+            recibidos_antes=200,
+            total_elements=800,
+            content_hash=hashlib.sha256(b"pagina 1").hexdigest(),
+            descartados=15,
+        )
+
     def test_una_pagina_rezagada_en_medio_del_prefijo_no_se_reanuda(self, conn):
         """Una página del prefijo declara un total viejo, y las de su
         alrededor el de hoy.
