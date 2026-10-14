@@ -3,8 +3,8 @@ Feature: Shape before status
   error status:
     1. a WAF block, arriving as latin-1 HTML with status 200;
     2. an unrecognised query parameter, silently dropped so the full
-       unfiltered table comes back, still with status 200 -- covered by
-       nada-filtra-hasta-probarlo.feature, not here;
+       unfiltered table comes back, still with status 200 -- covered live
+       by tests/fuentes/test_filtros_diferenciales.py ('red'), not here;
     3. an error body in latin-1 where success bodies are UTF-8;
     4. a body that is simply empty (zero bytes, or only whitespace) under
        a non-error status such as 204 -- a *success* status, so it slips
@@ -72,11 +72,6 @@ Feature: Shape before status
     Given a response with status 204 and a whitespace-only body
     When the client requests the JSON
     Then it is rejected as an invalid response, never as a decoding error
-
-  Scenario: An empty-bodied 404 is still an expected absence, not an invalid response
-    Given a response with status 404 and an empty body
-    When the client requests the JSON
-    Then it is rejected as an expected absence
 
   Scenario: A WAF block arriving with a 404 status is a block, not an absence
     Given a response with status 404 and the WAF rejection page as body

@@ -1,8 +1,11 @@
 Feature: The conjunto declarado is stored whole, and nothing here derives it from the recorrido under judgement
-  Criteria 1, 2, 7, 8 and 9 of unit 7's design §4, plus two shapes the
+  Criteria 1, 2, 7 and 9 of unit 7's design §4, plus two shapes the
   plan could not list because they were found after it was written: the
   departamento that hangs its items from 'texto', and the re-ejecución
-  that re-asked the BOE for every anuncio it already held.
+  that re-asked the BOE for every anuncio it already held. Criterion 8,
+  the XML door running the same shape-before-status ladder, was an
+  Outline here until Decision B (2026-10-14); it is pinned by
+  tests/red/test_cliente_texto.py, with status 200 and 404.
 
   *(This line said "one shape" until 2026-09-17, and the closed set was
   falsified by the addition rather than by a sentence — the same shape
@@ -36,8 +39,8 @@ Feature: The conjunto declarado is stored whole, and nothing here derives it fro
   that stopped matching would otherwise turn this criterion into an
   assertion that nothing equals nothing.
 
-  Tags go on scenarios and never on the Feature: the WAF scenario touches
-  no table and must not drag a Postgres container behind it.
+  Tags go on scenarios and never on the Feature: '@db' and '@red' are
+  each a property of one scenario, not of the file.
 
   See docs/superpowers/specs/2026-09-16-unidad-7-boe-design.md §4.
 
@@ -98,19 +101,6 @@ Feature: The conjunto declarado is stored whole, and nothing here derives it fro
     Then only the sumario was pedido, and not one of the 46 anuncios
     And the first pasada did ask for all 46, so the cuaderno counts what it claims to count
     And the resultado still says 46 de 46 with 46 omitidos, so a re-ejecución does not read as an empty día
-
-  # Criterio 8. La puerta de XML corre la misma escalera: forma antes que
-  # estado. Con status 404 el peldaño del WAF tiene que ganarle al de la
-  # ausencia esperada, que es donde "antes" deja de ser decorativo.
-  Scenario Outline: An injected html body is refused on the XML door, whatever status it carries
-    Given the XML door of BOE-B-2025-8957 answers <status> with a página del WAF
-    When the anuncio is pedido through the cliente
-    Then it is refused as a bloqueo del WAF, and never as an ausencia esperada
-
-    Examples:
-      | status |
-      | 200    |
-      | 404    |
 
   # Criterio 9. Tres vías, no dos: la D7-1 afirma que el hash es sobre lo
   # que el BOE mandó, y sólo la forma de tres lo ata a los bytes del cable

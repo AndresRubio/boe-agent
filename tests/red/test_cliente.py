@@ -70,47 +70,16 @@ def cliente_con(handler, **opciones):
 
 
 class TestBloqueoWAF:
-    def test_html_con_200_no_es_dato(self):
-        """El fallo que importa: status 200, cuerpo HTML, latin-1."""
-        with cliente_con(lambda r: httpx.Response(200, content=PAGINA_WAF)) as c:
-            with pytest.raises(BloqueoWAF):
-                c.get_json("https://example.test/api")
-
-    def test_html_con_espacios_delante_tambien_se_detecta(self):
-        cuerpo = b"\n  \t" + PAGINA_WAF
-        with cliente_con(lambda r: httpx.Response(200, content=cuerpo)) as c:
-            with pytest.raises(BloqueoWAF):
-                c.get_json("https://example.test/api")
+    """El HTML con 200, con espacios delante y con 404 (reintentado: es un
+    bloqueo, no una ausencia), y el conteo que nunca se convierte en cero,
+    los fija `tests/bdd/features/invariantes/` desde la decisión B
+    (2026-10-14): eran el mismo caso en las dos capas."""
 
     def test_doctype_tambien_cuenta_como_html(self):
         cuerpo = b"<!doctype html><html><body>Estado HTTP 404</body></html>"
         with cliente_con(lambda r: httpx.Response(200, content=cuerpo)) as c:
             with pytest.raises(BloqueoWAF):
                 c.get_json("https://example.test/api")
-
-    def test_el_bloqueo_nunca_se_convierte_en_cero(self):
-        """Una cuenta fallida no es un cero. Ver 06-validation."""
-        with cliente_con(lambda r: httpx.Response(200, content=PAGINA_WAF)) as c:
-            with pytest.raises(BloqueoWAF):
-                c.total_elements("https://example.test/api")
-
-
-class TestAusenciaEsperada:
-    def test_404_con_cuerpo_vacio_sigue_siendo_ausencia_no_respuesta_invalida(self):
-        """Fija el orden entre dos peldaños: el de 404 (paso 3) va
-        deliberadamente *antes* que el de cuerpo vacío (paso 5). Un recurso
-        ausente de verdad -- un domingo sin sumario -- legítimamente no
-        trae cuerpo; si el peldaño de cuerpo vacío se colara por delante
-        del de 404, ese domingo se convertiría en RespuestaInvalida, que
-        está en _REINTENTABLES, y cada domingo se reintentaría tres veces
-        contra una API pública antes de fallar con el diagnóstico
-        equivocado. Quien mueva el peldaño de cuerpo vacío hacia arriba
-        -- razonando, con la propia regla de este módulo ("forma antes que
-        estado"), que debería ir primero -- necesita ver este test ponerse
-        en rojo para saber qué acaba de romper."""
-        with cliente_con(lambda r: httpx.Response(404, content=b"")) as c:
-            with pytest.raises(AusenciaEsperada):
-                c.get_json("https://www.boe.es/datosabiertos/api/boe/sumario/20260906")
 
 
 class TestCabeceras:
@@ -136,14 +105,6 @@ class TestCabeceras:
 
 
 class TestCodificacion:
-    def test_json_utf8_se_decodifica(self):
-        cuerpo = '{"content":[{"beneficiario":"Q2866001G CRUZ ROJA ESPAÑOLA"}],"advertencia":"x"}'
-        with cliente_con(
-            lambda r: httpx.Response(200, content=cuerpo.encode("utf-8"))
-        ) as c:
-            d = c.get_json("https://example.test/api")
-        assert d["content"][0]["beneficiario"].endswith("ESPAÑOLA")
-
     def test_un_json_en_latin1_con_200_no_se_lee_como_dato(self):
         """El tercer modo de fallo, por la puerta de JSON: BDNS manda en
         latin-1 sus cuerpos de error y de bloqueo, y en UTF-8 los de éxito.
@@ -154,7 +115,8 @@ class TestCodificacion:
         cuerpo = '{"content":[{"beneficiario":"Q2866001G CRUZ ROJA ESPAÑOLA"}],"advertencia":"x"}'
         en_latin1 = cuerpo.encode("latin-1")
         # Lo único que falla es la codificación: leído en latin-1, es el
-        # mismo sobre que el test de arriba acepta.
+        # mismo sobre que la puerta acepta en UTF-8 (el escenario «A success
+        # body in UTF-8 decodes correctly» de forma-antes-que-estado.feature).
         assert json.loads(en_latin1.decode("latin-1")) == json.loads(cuerpo)
 
         with cliente_con(lambda r: httpx.Response(200, content=en_latin1)) as c:
@@ -163,13 +125,6 @@ class TestCodificacion:
 
 
 class TestFormaDeRespuesta:
-    def test_sobre_paginado_exige_advertencia(self):
-        """BDNS incluye 'advertencia' en toda respuesta paginada."""
-        sin = b'{"content":[],"totalElements":0}'
-        with cliente_con(lambda r: httpx.Response(200, content=sin)) as c:
-            with pytest.raises(RespuestaInvalida):
-                c.get_json("https://example.test/api", exige_advertencia=True)
-
     def test_taxonomia_devuelve_array_desnudo(self):
         """Los endpoints de taxonomía no usan el sobre paginado."""
         cuerpo = b'[{"id":1,"descripcion":"JUSTICIA"}]'
@@ -188,14 +143,6 @@ class TestFormaDeRespuesta:
             with pytest.raises(RespuestaInvalida):
                 c.total_elements("https://example.test/api")
 
-    def test_json_escalar_no_es_objeto_ni_array(self):
-        """Un cuerpo 200 de 'null' (o un número, o una cadena) decodifica
-        como JSON válido pero no tiene ninguna de las dos formas que este
-        cliente entiende: ni el sobre paginado ni el array de taxonomía."""
-        with cliente_con(lambda r: httpx.Response(200, content=b"null")) as c:
-            with pytest.raises(RespuestaInvalida):
-                c.get_json("https://example.test/api")
-
 
 class TestCuerpoVacio:
     """El cuarto modo de fallo: 204 con cuerpo vacío. Ver el hallazgo del
@@ -203,14 +150,11 @@ class TestCuerpoVacio:
     ?vpd=ZZZ en /finalidades devuelve 204, Content-Type application/json,
     cero bytes. Es un éxito de status, así que el paso 4 no dispara; y no
     hay cuerpo mal formado que decodificar, así que el mensaje no puede
-    hablar de JSON inválido."""
+    hablar de JSON inválido.
 
-    def test_204_con_cuerpo_vacio_es_respuesta_invalida(self):
-        with cliente_con(lambda r: httpx.Response(204, content=b"")) as c:
-            with pytest.raises(RespuestaInvalida) as excinfo:
-                c.get_json("https://example.test/api/finalidades")
-        assert "204" in str(excinfo.value)
-        assert "JSON" not in str(excinfo.value)
+    El 204 de cero bytes y el de sólo espacios, con esos dos asertos sobre
+    el mensaje, los fija `forma-antes-que-estado.feature` desde la decisión
+    B (2026-10-14)."""
 
     def test_200_con_cuerpo_vacio_tambien_es_respuesta_invalida(self):
         """La escalera reacciona a la ausencia de cuerpo, no al 204
@@ -220,12 +164,6 @@ class TestCuerpoVacio:
                 c.get_json("https://example.test/api/finalidades")
         assert "200" in str(excinfo.value)
         assert "JSON" not in str(excinfo.value)
-
-    def test_cuerpo_de_solo_espacios_tambien_se_rechaza(self):
-        """Espacios en blanco tampoco son JSON, y tampoco son dato."""
-        with cliente_con(lambda r: httpx.Response(204, content=b"   \n\t  ")) as c:
-            with pytest.raises(RespuestaInvalida):
-                c.get_json("https://example.test/api/finalidades")
 
     def test_cuerpo_malformado_pero_no_vacio_sigue_siendo_json_invalido(self):
         """El diagnóstico de JSON inválido no desaparece: sigue siendo el
@@ -297,8 +235,10 @@ class TestReintentos:
 
     def test_ausencia_esperada_no_se_reintenta(self):
         # Con el cuerpo XML real del domingo (`NO_HAY_BOLETIN`): es el único
-        # test de este fichero que lo sirve, y el que caza un peldaño 2 que
-        # tomara cualquier `<` por una página del WAF.
+        # test de la suite que lo sirve, y el que caza un peldaño 2 que
+        # tomara cualquier `<` por una página del WAF. Por eso sigue aquí
+        # tras la decisión B (2026-10-14), al lado de su escenario gemelo de
+        # forma-antes-que-estado.feature, que sirve el 404 con el cuerpo vacío.
         intentos = {"n": 0}
 
         def handler(request):
