@@ -1263,7 +1263,13 @@ class TestCompletitudDelRango:
         """El cero-por-VACÍO, y es el test hermano del de arriba: las dos
         situaciones dan `cubiertos == 0`, y solo una de las dos es
         completa. Si el reparto no distinguiera "sin fila" de "fila que
-        dice vacía", los dos tests no podrían pasar a la vez."""
+        dice vacía", los dos tests no podrían pasar a la vez.
+
+        Y completo quiere decir que el CLI sale con 0: ningún motivo de
+        salida para un año de días vacíos. Viene del escenario «A year
+        every day of which the fuente declared vacío…», que se fue con la
+        Decisión B (2026-10-14); una rama de `_motivos_de_salida` que diera
+        motivo por los días vacíos lo pone en rojo."""
         for dia in dias_del_rango(ENERO_1, DICIEMBRE_31):
             conteos.registrar_observacion(
                 conn,
@@ -1280,6 +1286,15 @@ class TestCompletitudDelRango:
         assert resultado["nunca_intentados"] == 0
         assert resultado["cubiertos"] == 0
         assert resultado["completo"] is True
+        assert barrido._motivos_de_salida(
+            {
+                "dias": 365,
+                "dias_pedidos": 365,
+                "fallos": 0,
+                "ventanas_con_fallo": [],
+                "completitud": resultado,
+            }
+        ) == []
 
     def test_las_cinco_ramas_tienen_poblacion_y_suman_el_denominador(self, conn):
         """Criterio C: las cuatro ramas del encargo más la quinta que el
@@ -1733,7 +1748,14 @@ class TestCLICompletitud:
     Es lo que cierra el escenario del mapa de costuras: el backfill muere
     en el día 200, se relanza como `2025-07-20 2025-12-31`, el segundo
     proceso sale con 0 -- y hasta ahora no había ningún artefacto que
-    dijera que los otros 200 días del año no se han mirado nunca."""
+    dijera que los otros 200 días del año no se han mirado nunca.
+
+    Que el modo no le pide nada a la fuente vive desde la Decisión B
+    (2026-10-14) sólo en el escenario «The completitud mode asks the fuente
+    for nothing at all» de
+    unidad-6-el-rango-sabe-que-dias-no-se-intentaron.feature, que hace
+    explotar todo socket y el cliente HTTP en vez de contar las peticiones
+    de una fuente falsa."""
 
     def test_ve_los_dias_que_el_barrido_relanzado_no_tocó(
         self, conn, monkeypatch, capsys
@@ -1772,28 +1794,6 @@ class TestCLICompletitud:
 
         barrido._main()  # no lanza SystemExit: el código de salida es 0
 
-    def test_el_modo_completitud_no_pide_nada_a_la_fuente(
-        self, conn, monkeypatch, capsys
-    ):
-        """Restricción 13: la fuente es un servicio público en vivo.
-        Preguntarle al libro por un año no puede costar 365 peticiones.
-
-        La aserción sobre la salida no es adorno: sin ella, este test lo
-        pasaba el `SystemExit` del mensaje de uso -- cero peticiones
-        porque el modo no existía todavía. Un test verde sobre una rama
-        que no se ejecuta es el defecto de la casa en forma de test."""
-        fuente = FuenteFalsa()
-        _preparar_cli(monkeypatch, conn, fuente, "2025-01-01", "2025-12-31")
-        monkeypatch.setattr(
-            "sys.argv", ["barrido", "--completitud", "2025-01-01", "2025-12-31"]
-        )
-
-        with pytest.raises(SystemExit):
-            barrido._main()
-
-        assert "365" in capsys.readouterr().out
-        assert fuente.peticiones == []
-
 
 def _migraciones_recortadas(tmp_path, numeros) -> Path:
     """Una copia de `migraciones/` con **sólo** los ficheros cuyos cuatro
@@ -1829,12 +1829,6 @@ def _migraciones_recortadas(tmp_path, numeros) -> Path:
 HASTA_0006 = ("0001", "0002", "0003", "0004", "0005", "0006")
 
 
-def _versiones_aplicadas(conn) -> list[str]:
-    with conn.cursor() as cur:
-        cur.execute("SELECT version FROM migracion ORDER BY version")
-        return [fila[0] for fila in cur.fetchall()]
-
-
 def _tablas_de(conn) -> set[str]:
     with conn.cursor() as cur:
         cur.execute(
@@ -1859,33 +1853,6 @@ class TestCompletitudEsDeSoloLectura:
     proyecto y justo lo que las decisiones O6-1 y O6-2 reservan al
     propietario. La seguridad anunciada era cierta y tapaba lo otro."""
 
-    def test_no_aplica_las_migraciones_pendientes(
-        self, conexion_bd, tmp_path, monkeypatch, capsys
-    ):
-        """La base en la forma exacta de la persistente: 0001..0006
-        aplicadas, 0007 y 0008 pendientes. Preguntar por la completitud de
-        2025 tiene que dejarla igual."""
-        aplicar(conexion_bd, _migraciones_recortadas(tmp_path, HASTA_0006))
-        antes = _versiones_aplicadas(conexion_bd)
-        assert len(antes) == len(HASTA_0006), antes
-
-        _preparar_cli(
-            monkeypatch, conexion_bd, FuenteFalsa(), "2025-01-01", "2025-12-31"
-        )
-        monkeypatch.setattr(
-            "sys.argv", ["barrido", "--completitud", "2025-01-01", "2025-12-31"]
-        )
-
-        with pytest.raises(SystemExit):
-            barrido._main()
-
-        conexion_bd.rollback()
-        assert _versiones_aplicadas(conexion_bd) == antes
-        # Control positivo: el modo llegó a contestar. Sin esto, un modo
-        # que abortara antes de leer nada pasaría este test dejando la
-        # tabla `migracion` intacta -- verde por no haber hecho nada.
-        assert "365" in capsys.readouterr().out
-
     def test_contesta_igual_sobre_una_sesion_que_no_admite_escrituras(
         self, conexion_bd, tmp_path, monkeypatch, capsys
     ):
@@ -1893,7 +1860,18 @@ class TestCompletitudEsDeSoloLectura:
         consecuencias: la sesión se pone en `READ ONLY` y es PostgreSQL
         quien se niega. Cualquier escritura -- una migración, un `CREATE
         TABLE`, un `INSERT` -- aborta con error en vez de pasar
-        desapercibida, y el modo tiene que contestar igual de bien."""
+        desapercibida, y el modo tiene que contestar igual de bien.
+
+        Desde la Decisión B (2026-10-14) es el único test de la base a
+        medias: el escenario «The completitud mode answers over a
+        half-migrated base…» y `test_no_aplica_las_migraciones_pendientes`
+        miraban una consecuencia de esto -- que el libro de migraciones no
+        ganara filas -- y una escritura que se deshace antes de terminar los
+        dejaba en verde; aquí no. De aquel escenario vienen las dos últimas
+        aserciones: «365» sale en casi cada línea del parte, así que lo que
+        dice que el modo **contestó** sobre la base a medias es la línea de
+        los nunca intentados y el `completo: False`, y cada una se vio en
+        rojo cambiando sólo esa línea del parte."""
         aplicar(conexion_bd, _migraciones_recortadas(tmp_path, HASTA_0006))
         conexion_bd.rollback()
         conexion_bd.execute("SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY")
@@ -1918,7 +1896,11 @@ class TestCompletitudEsDeSoloLectura:
             )
 
         assert codigo is not None and codigo != 0
-        assert "365" in capsys.readouterr().out
+        impreso = capsys.readouterr().out
+        assert "365" in impreso
+        nunca = [linea for linea in impreso.splitlines() if "NUNCA INTENTADOS" in linea]
+        assert len(nunca) == 1 and "365 de 365" in nunca[0], impreso
+        assert "completo: False" in impreso, impreso
 
     def test_sin_el_libro_lo_dice_y_no_lo_fabrica(
         self, conexion_bd, monkeypatch

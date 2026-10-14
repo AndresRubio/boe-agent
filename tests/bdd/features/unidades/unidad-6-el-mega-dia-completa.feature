@@ -26,7 +26,7 @@ Feature: The mega-day completes, and a mega-day that did not is never called com
   book is written through `conteos.registrar_observacion`. Nothing here
   reads the summary of the thing under judgement: every Then asks
   `paginas_redactadas.cobertura` and `barrido.completitud_del_rango`, which recount from
-  the tables. The falsifying scenario is the third one: a single page taken
+  the tables. The falsifying scenario is the second one: a single page taken
   out of a 220-page day leaves the book still saying `ingerida`, and the
   day must stop being cubierto -- it becomes `sin_respaldo_en_l0`, which is
   the one state that exists because believing the book over L0 is how
@@ -59,28 +59,14 @@ Feature: The mega-day completes, and a mega-day that did not is never called com
     When the completitud of the rango 2025-11-03 .. 2025-11-03 is asked
     Then the day is not cubierto, and it counts as sin respaldo en L0, 1 de 1
     And the rango is not completo, and the motivo de salida names the day
-    And L0 refuses to declare any cobertura for the day rather than declaring a smaller one
+    And L0 refuses to declare any cobertura for the day, naming it, rather than declaring a smaller one
 
-  # La reanudación de la tarea 8, medida por peticiones y no por el
-  # contador del resumen: un mega-día interrumpido cuesta 21 peticiones en
-  # vez de 220 porque empieza en la página de control.
-  @db
-  Scenario: An interrupted mega-day resumes at the control page and not at page 0
-    Given a day of 20 pages whose first 18 pages are already in L0
-    When the day is ingested again
-    Then the pages asked of the fuente start at the control page, not at page 0
-    And every page of the day is in L0 afterwards, and its cobertura cuadra
-
-  # El contrapeso: si la reanudación no encaja, se paga el día entero en
-  # vez de lanzar. Lanzar sería no converger -- el día se quedaría en rojo
-  # para siempre --, y una reanudación que se abandona en silencio y
-  # re-pagina es exactamente lo correcto.
-  @db
-  Scenario: A resumption that does not fit is abandoned and the whole day is paid for
-    Given a day of 20 pages whose stored prefix declares a total the fuente no longer declares
-    When the day is ingested again
-    Then nothing is raised, and every page from 0 is asked of the fuente
-    And every page of the day is in L0 afterwards, and its cobertura cuadra
+  # La reanudación de la tarea 8 -- un mega-día interrumpido cuesta 21
+  # peticiones en vez de 220 porque empieza en la página de control, y una
+  # reanudación que no encaja se abandona y paga el día entero en vez de
+  # lanzar -- vive desde la Decisión B (2026-10-14) sólo en
+  # tests/db/test_paginas_redactadas.py::TestReanudarUnDiaInterrumpido, que
+  # cuenta las peticiones que salen y compara la cobertura entera.
 
   # La única aserción de este fichero que le pregunta a la fuente. Afirma
   # la RELACIÓN que corrige el spec -- el mayor día de 2025 es 2025-11-03,

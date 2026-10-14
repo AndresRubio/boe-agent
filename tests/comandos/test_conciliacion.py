@@ -1185,11 +1185,33 @@ class TestDeExtremoAExtremo:
     def test_con_l1_vacio_la_cobertura_es_cero_y_no_hay_discrepancias(self, bd):
         """El estado del proyecto hoy, sobre datos reales: nada sembrado.
         Cero discrepancias **y** cobertura 0 de 4. La primera cifra sola
-        se leería como «todo cuadra»."""
+        se leería como «todo cuadra».
+
+        Las dos cifras se leen en **su** línea del parte y no en el texto
+        entero, que trae «0 de 4» en media docena de líneas: con la línea de
+        `discrepan` o la de `COBERTURA` publicando otra cosa, un `in` sobre
+        el informe seguía en verde. Y ninguna cuota se normaliza sobre lo
+        que se consiguió cruzar: se recorren **todas**, derivadas del tipo y
+        no de una lista escrita a mano, para que una cuota nueva con otro
+        denominador rompa aquí. Las tres cosas venían del escenario «With
+        L1 empty…» de unidad-6-la-conciliacion-publica-su-cobertura.feature,
+        que se fue con la Decisión B (2026-10-14); cada una se vio en rojo
+        mutando su línea o su denominador."""
         totales = totales_de_l1(bd, ejercicio=2025)
         r = conciliar(_cargar(F_GB)["registros"], ejercicio=2025, totales=totales, retencion=_retencion())
         assert r.discrepancias == ()
         assert r.cuota_cubierta == Cuota(0, 4, nombre_de_la_poblacion(2025))
         assert r.cuota_conciliada.porcentaje == 0.0
         assert len(r.sin_contrapartida) == 4
-        assert "0 de 4" in r.informe()
+        informe = r.informe()
+        assert _la_linea_de(informe, "discrepan").strip().endswith("0 de 4")
+        assert "0 de 4 (0.000 %)" in _la_linea_de(informe, "COBERTURA")
+        enteros = {r.filas, r.dinero_de_la_fuente}
+        cuotas = [n for n in dir(type(r)) if n.startswith("cuota_")]
+        assert cuotas
+        for nombre in cuotas:
+            cuota = getattr(r, nombre)
+            if cuota.denominador == 0:
+                assert cuota.porcentaje is None, nombre
+            else:
+                assert cuota.denominador in enteros, (nombre, cuota)
