@@ -1,12 +1,10 @@
-Feature: The parseo loses no adjudicación, and L1 carries nothing of the bidding
+Feature: The parseo loses no adjudicación
 
-  The four done-criteria of IMPLEMENTATION-ORDER §8, plus the scope rule the
-  unit nearly broke: decision 16 is 'winners and final amounts only', so L1
-  carries the awardee and the award and nothing else of the bidding -- not the
-  other two offer values, and not the offer count either. The unit's own
-  measurement (the three 'Valor de las ofertas' fields are not commensurable)
-  argues only the first half, which is how ofertas_recibidas got shipped for a
-  few hours on 2026-09-17.
+  The done-criteria of IMPLEMENTATION-ORDER §8 that need a whole día in L0,
+  or the raw XML as a second oracle. The scope rule the unit nearly broke --
+  decision 16 is 'winners and final amounts only', so L1 carries the awardee
+  and the award and nothing else of the bidding -- is pinned once, by the
+  closed field set of tests/parseo/test_anuncios.py (TestL1NoLlevaNadaDeLaPuja).
 
   Everything runs against tests/fixtures/boe/, captured live and committed with
   every natural person fabricated (D7-7). Two consequences, stated because they
@@ -31,7 +29,7 @@ Feature: The parseo loses no adjudicación, and L1 carries nothing of the biddin
   Scenario: The count of contratos equals the count of adjudicatarios the anuncio declares
     Given the 46 anuncios of 2025-03-12 are in l0_documentos
     When the ventana 2025-03-12 is proyectada
-    Then the number of contratos in L1 equals the number of Nombre fields the raw XML declares under Adjudicatarios
+    Then the number of contratos in L1, and the number the run reports, equal the number of Nombre fields the raw XML declares under Adjudicatarios
 
   @db
   Scenario: An unseen heading is cuarentenada, never dropped
@@ -44,7 +42,3 @@ Feature: The parseo loses no adjudicación, and L1 carries nothing of the biddin
     Given the regresión anuncio BOE-B-2026-29418
     Then it is a formalización whose Adjudicatarios block hangs from root 5, not 12
     And parsing it yields exactly one contrato of 4946512.18 euros
-
-  Scenario: L1 carries the award and nothing else of the bidding
-    Given the anuncio BOE-B-2025-9001, whose oferta seleccionada exceeds its oferta de mayor coste
-    Then the contrato carries 627792.00 euros and its fields are exactly the closed set of decision 16

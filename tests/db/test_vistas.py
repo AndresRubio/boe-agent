@@ -265,8 +265,16 @@ def _sembrar_observacion_boe(
 
 class TestElRollupNoPierdeNiMultiplicaFilas:
     def test_una_fila_vigente_es_una_fila_de_la_vista(self, conn):
-        _sembrar_concesiones(conn, [{}])
+        # `importe` y `ayuda_equivalente` distintos a propósito: la cifra que
+        # la vista sirve es la segunda (DS8-6), y con las dos iguales servir
+        # la facial bajo ese nombre pasaría en vacío.
+        _sembrar_concesiones(
+            conn, [{"importe": Decimal("1000.00"), "ayuda_equivalente": Decimal("100.00")}]
+        )
         assert _uno(conn, "SELECT count(*) FROM v_concesion_rollup") == 1
+        assert _uno(conn, "SELECT ayuda_equivalente FROM v_concesion_rollup") == Decimal(
+            "100.00"
+        )
 
     def test_una_lapida_no_sale(self, conn):
         _sembrar_concesiones(conn, [{}])
