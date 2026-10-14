@@ -140,7 +140,73 @@ def cuerpo_de_constraint(sql: str, nombre: str) -> str:
     return resto if siguiente == -1 else resto[:siguiente]
 
 
-_MARCA_DE_VISTA = r"CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+{}\b"
+#: El nombre de un objeto tal como puede escribirse en un `CREATE` o un
+#: `DROP`: sin esquema o con `public.`, con comillas o sin ellas. Hoy ninguna
+#: migración cualifica ni entrecomilla, pero la revisión adversaria de la
+#: ronda 2 de la poda (2026-10-14) escribió una `0032` con
+#: `public.v_metrica_composicion` y la búsqueda de la última definición siguió
+#: leyendo la anterior.
+NOMBRE_DE_OBJETO = r'(?:"?public"?\s*\.\s*)?"?{}"?(?![\w$])'
+
+_MARCA_DE_VISTA = r"CREATE\s+(?:OR\s+REPLACE\s+)?(?:MATERIALIZED\s+)?VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?" + NOMBRE_DE_OBJETO
+_BORRADO_DE_VISTA = r"\bDROP\s+(?:MATERIALIZED\s+)?VIEW\s+(?:IF\s+EXISTS\s+)?"
+
+
+def _fin_de_sentencia(sql: str, desde: int = 0) -> int:
+    """La posición del primer `;` desde `desde` que no está dentro de un
+    literal `'...'` ni de un cuerpo `$etiqueta$ ... $etiqueta$`, o `len(sql)`.
+    `sql` va ya sin comentarios. Un `''` escapado abre y cierra a la vez."""
+    pos = desde
+    while pos < len(sql):
+        caracter = sql[pos]
+        if caracter == "'":
+            cierre = sql.find("'", pos + 1)
+            pos = len(sql) if cierre == -1 else cierre + 1
+            continue
+        etiqueta = re.match(r"\$\w*\$", sql[pos:]) if caracter == "$" else None
+        if etiqueta:
+            cierre = sql.find(etiqueta.group(0), pos + len(etiqueta.group(0)))
+            pos = len(sql) if cierre == -1 else cierre + len(etiqueta.group(0))
+            continue
+        if caracter == ";":
+            return pos
+        pos += 1
+    return len(sql)
+
+
+def _ultima_que_define(marca_de_creacion: str, borrado: str, nombre: str, que: str) -> Path:
+    """La migración de mayor número cuya última mención de `nombre` lo CREA.
+
+    Recorre `migraciones/` en orden de aplicación apuntando cada `CREATE` y
+    cada `DROP` del objeto; si lo último que le pasa es un `DROP` (en una
+    migración posterior, o detrás de su último `CREATE` en la misma), el
+    objeto ya no existe y eso es un rojo, como no encontrarlo. Un `DROP ...
+    CASCADE` de otro objeto del que dependa no se ve desde el texto: eso sólo
+    lo sabe el catálogo (`tests/db/test_definiciones_vigentes.py`)."""
+    crea = re.compile(marca_de_creacion.format(re.escape(nombre)), re.IGNORECASE)
+    nombrado = re.compile(NOMBRE_DE_OBJETO.format(re.escape(nombre)), re.IGNORECASE)
+    sucesos: list[tuple[Path, str]] = []
+    for sql in sorted((RAIZ / "migraciones").glob("*.sql")):
+        limpio = sin_comentarios(sql.read_text(encoding="utf-8"))
+        en_fichero = [(m.start(), "CREATE") for m in crea.finditer(limpio)]
+        for m in re.finditer(borrado, limpio, re.IGNORECASE):
+            # La lista de un DROP llega hasta su `;`: `DROP VIEW a, b CASCADE`.
+            lista = limpio[m.end() : _fin_de_sentencia(limpio, m.end())]
+            if any(nombrado.match(item.strip()) for item in lista.split(",")):
+                en_fichero.append((m.start(), "DROP"))
+        sucesos += [(sql, suceso) for _, suceso in sorted(en_fichero)]
+    assert sucesos, (
+        f"ninguna migración de migraciones/ declara {que} {nombre!r}. Esta "
+        f"atadura existe para comparar su cuerpo contra la constante de "
+        f"Python que dice espejar, así que su desaparición es un fallo y no "
+        f"un motivo para saltarse el test"
+    )
+    ultimo_fichero, ultimo_suceso = sucesos[-1]
+    assert ultimo_suceso == "CREATE", (
+        f"{ultimo_fichero.name} borra {que} {nombre!r} y nada la vuelve a crear: "
+        f"lo que esta atadura compara ya no existe en el esquema"
+    )
+    return ultimo_fichero
 
 
 def ultima_que_define_vista(vista: str) -> Path:
@@ -148,41 +214,29 @@ def ultima_que_define_vista(vista: str) -> Path:
 
     Mismo trato que `ultima_que_define`, y por el mismo motivo: se busca
     por el nombre de la vista y no por el del fichero, y su desaparición
-    del esquema es un rojo, no un motivo para saltarse el test."""
-    marca = re.compile(_MARCA_DE_VISTA.format(re.escape(vista)), re.IGNORECASE)
-    definidas = [
-        sql
-        for sql in sorted((RAIZ / "migraciones").glob("*.sql"))
-        if marca.search(sin_comentarios(sql.read_text(encoding="utf-8")))
-    ]
-    assert definidas, (
-        f"ninguna migración de migraciones/ declara la vista {vista!r}. Esta "
-        f"atadura existe para comparar su cuerpo contra la constante de "
-        f"Python que dice espejar, así que su desaparición es un fallo y no "
-        f"un motivo para saltarse el test"
-    )
-    return definidas[-1]
+    del esquema -- ninguna migración la crea, o la última que la menciona
+    la borra -- es un rojo, no un motivo para saltarse el test."""
+    return _ultima_que_define(_MARCA_DE_VISTA, _BORRADO_DE_VISTA, vista, "la vista")
 
 
 def cuerpo_de_vista(sql: str, vista: str) -> str:
     """El SQL de la vista `vista`: desde su nombre hasta el `;` que la
     cierra, sin comentarios.
 
-    Se corta en el primer `;` porque ninguna vista de `migraciones/` lleva
-    uno dentro. Lanza `AssertionError` si la vista no está: un test que
-    busca una guarda y no la encuentra tiene que ponerse rojo, no pasar."""
+    El `;` que cierra es el primero fuera de un literal: un `';'` dentro del
+    cuerpo no lo corta. Lanza `AssertionError` si la vista no está: un test
+    que busca una guarda y no la encuentra tiene que ponerse rojo, no pasar."""
     limpio = sin_comentarios(sql)
     marca = re.search(_MARCA_DE_VISTA.format(re.escape(vista)), limpio, re.IGNORECASE)
     assert marca is not None, (
         f"no hay ninguna vista {vista!r} en el SQL (fuera de comentarios): la "
         f"guarda que este test vigila no existe, o se ha renombrado"
     )
-    resto = limpio[marca.end() :]
-    fin = resto.find(";")
-    return resto if fin == -1 else resto[:fin]
+    return limpio[marca.end() : _fin_de_sentencia(limpio, marca.end())]
 
 
-_MARCA_DE_FUNCION = r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+{}\b"
+_MARCA_DE_FUNCION = r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+" + NOMBRE_DE_OBJETO
+_BORRADO_DE_FUNCION = r"\bDROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?"
 
 
 def ultima_que_define_funcion(funcion: str) -> Path:
@@ -193,20 +247,9 @@ def ultima_que_define_funcion(funcion: str) -> Path:
     desaparición del esquema es un rojo, no un motivo para saltarse el
     test. P3b (2026-09-24), junto con `cuerpo_de_funcion`: la primera
     función que mira la máscara para clasificar una fila en vez de
-    rechazarla (CHECK) o marcarla (vista)."""
-    marca = re.compile(_MARCA_DE_FUNCION.format(re.escape(funcion)), re.IGNORECASE)
-    definidas = [
-        sql
-        for sql in sorted((RAIZ / "migraciones").glob("*.sql"))
-        if marca.search(sin_comentarios(sql.read_text(encoding="utf-8")))
-    ]
-    assert definidas, (
-        f"ninguna migración de migraciones/ declara la función {funcion!r}. Esta "
-        f"atadura existe para comparar su cuerpo contra la constante de "
-        f"Python que dice espejar, así que su desaparición es un fallo y no "
-        f"un motivo para saltarse el test"
-    )
-    return definidas[-1]
+    rechazarla (CHECK) o marcarla (vista). Un `DROP FUNCTION` de UNA
+    sobrecarga cuenta como borrarla: aquí no se distinguen firmas."""
+    return _ultima_que_define(_MARCA_DE_FUNCION, _BORRADO_DE_FUNCION, funcion, "la función")
 
 
 def cuerpo_de_funcion(sql: str, funcion: str) -> str:

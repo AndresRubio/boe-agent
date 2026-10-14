@@ -1382,6 +1382,16 @@ class TestCuotaLlevaSiempreSuDenominador:
     población no afirma nada comprobable. Aquí es imposible publicar una
     suelta porque el tipo no lo permite."""
 
+    def test_sin_denominador_o_sin_poblacion_no_se_construye(self):
+        # La promesa de arriba, como comportamiento: ninguno de los dos tiene
+        # valor por defecto. Con un `= 1` en `denominador` la tanda entera
+        # seguía verde (segunda verificación de los borrados de la ronda 2 de
+        # la poda, 2026-10-14).
+        with pytest.raises(TypeError):
+            entidades.Cuota(numerador=144, poblacion="prueba")
+        with pytest.raises(TypeError):
+            entidades.Cuota(numerador=144, denominador=2739)
+
     def test_el_porcentaje_se_calcula_de_los_dos(self):
         cuota = entidades.Cuota(numerador=144, denominador=2739, poblacion="prueba")
         assert round(cuota.porcentaje, 3) == 5.257

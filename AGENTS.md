@@ -10,7 +10,7 @@ unauthenticated JSON REST) and **contratos** from BOE section 5A (XML per
 announcement). Current state: phase 1, ingestion units 2-5 and the BOE units
 7-9 are built; unit 6 (the 2025 backfill) is in progress and **no year has
 been backfilled**; the dev database on 5433 holds `0001`-`0015`, frozen on
-2026-09-22 by the first real run (one BOE day, 2025-01-15); `0016` (P1, `tipo_entidad`) was applied and frozen there on 2026-09-23; `0017` (P2), `0018` (P3), `0019` (P7) and `0020` (the buyerless-contract companion) were applied and frozen there on 2026-09-23, and `0021` (O1, the work queue) the same day, and `0022` (the withdrawn-record companions, D6-3), and `0023` (S8b, `descartes de L0` counts each page once), `0024` (P3b, `buscar_adjudicatarios`) and `0025` (P7b, awardee NIF in two metric views) were applied and frozen there on 2026-09-24 at the owner's request, so **0001–0025 are frozen**; `0026` (S6b, the award procedure on `contrato` and `v_metrica_procedimiento`) is written and unapplied there, and so is `0027` (P5b, `ruta_convocatoria` and the award-route bracket `v_metrica_ruta`); the next migration is `0028`; P4's labelled set shipped with 0 of 200 labels and was labelled 200/200 on 2026-09-24 by Claude at the owner's delegation (a written guide, a blind second reading agreeing 199/200; not a person's labels, `PROGRESS.md` §34). What exists and what the backfill costs:
+2026-09-22 by the first real run (one BOE day, 2025-01-15); `0016` (P1, `tipo_entidad`) was applied and frozen there on 2026-09-23; `0017` (P2), `0018` (P3), `0019` (P7) and `0020` (the buyerless-contract companion) were applied and frozen there on 2026-09-23, and `0021` (O1, the work queue) the same day, and `0022` (the withdrawn-record companions, D6-3), and `0023` (S8b, `descartes de L0` counts each page once), `0024` (P3b, `buscar_adjudicatarios`) and `0025` (P7b, awardee NIF in two metric views) were applied and frozen there on 2026-09-24 at the owner's request, then `0026` (S6b, the award procedure on `contrato` and `v_metrica_procedimiento`) and `0027` (P5b, `ruta_convocatoria` and the award-route bracket `v_metrica_ruta`) on 2026-09-25, `0028` (S9b, 0,00-euro awards) on 2026-09-30, `0029` (S9c, every winner of a shared lot) on 2026-10-01, and `0030` (S9e) and `0031` (S9f) on 2026-10-02, so **0001–0031 are frozen**, and pinned offline by sha256 in `tests/db/test_migraciones_congeladas.py`; the next migration is `0032`; P4's labelled set shipped with 0 of 200 labels and was labelled 200/200 on 2026-09-24 by Claude at the owner's delegation (a written guide, a blind second reading agreeing 199/200; not a person's labels, `PROGRESS.md` §34). What exists and what the backfill costs:
 [`estado-actual.md`](docs/superpowers/specs/estado-actual.md).
 
 ## Commands
@@ -143,9 +143,15 @@ file instead. That error fires only against a database that applied the file,
 so the frozen ones are also pinned offline, by sha256, in
 `tests/db/test_migraciones_congeladas.py`. When a migration is applied to 5433,
 its line goes into `CONGELADAS` in the same change that deletes its text checks:
-text checks on a migration's SQL live only while it is unfrozen. Rules about the
-current schema go on the last definition of each object
-(`tests/db/test_definiciones_vigentes.py`), never on one numbered file.
+text checks on a migration's SQL live only while it is unfrozen. The hash is
+`migraciones._checksum`, the function `aplicar` stores, and a line of `CONGELADAS`
+never changes once written: a test that only passes after editing one is a frozen
+migration being edited. A new migration takes a number above the last frozen one.
+Rules about the current schema are checked against what a migrated database
+holds (its catalog, in `tests/db/test_definiciones_vigentes.py`), never against
+one numbered file. Bindings
+between a migration's literals and living Python constants are not text checks in
+this sense and stay (`docs/superpowers/specs/pruebas.md` lists them).
 
 **L0 is two sibling stores, one per source, `concesiones_versionadas` is L1.**
 `paginas_redactadas` is BDNS's L0 (redacted — the individual filter runs

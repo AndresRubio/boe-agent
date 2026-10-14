@@ -1339,35 +1339,31 @@ class TestPurezaEstructural:
         boe_agent.db.concesiones_versionadas  True   (importa db.paginas_redactadas)
         boe_agent.parseo.concesiones          False
 
-    `parseo.concesiones` no carga ni `httpx` ni `boe_agent.red.cliente`. La
-    fuga llega a este módulo por dos caminos, y los dos acaban en
-    `fuentes.bdns`:
+    La fuga llegaba a este módulo por dos caminos, y los dos acababan en
+    `fuentes.bdns`, que importaba `red.cliente` para el tipo `Cliente` y la
+    excepción `RespuestaInvalida`:
 
     - directo: `from boe_agent.fuentes.bdns import ENDPOINT_CONCESIONES`
       en `comandos/proyeccion.py`;
     - por `db/`: `db.paginas_redactadas`, que este módulo importa y que
       `db.concesiones_versionadas` también importa, importa `fuentes.bdns`.
-      (`db.conteos` lo importa igual, pero este módulo no lo carga.)
 
-    Quitar ese import solo no basta: el camino de `db/` sigue abierto.
-    Mientras exista, tiene que estar medido y no sólo declarado: se marca
-    `xfail(strict=True)` para que el día que se cierre, la tanda lo diga
-    (XPASS) en vez de quedarse callada."""
+    Hasta el 2026-10-14 esto fue un `xfail(strict=True)` que medía la fuga.
+    Se cerró en su origen: la jerarquía de `ErrorFuente` vive en
+    `dominio/errores.py` (`red/cliente.py` la reexporta) y `fuentes.bdns`
+    importa `Cliente` sólo bajo `TYPE_CHECKING`. Medido de nuevo ese día, con
+    la misma orden (`httpx` cargado, `red.cliente` cargado):
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason=(
-            "fuga estructural conocida y medida: importar "
-            "boe_agent.comandos.proyeccion carga httpx y boe_agent.red.cliente "
-            "porque llega a boe_agent.fuentes.bdns por dos caminos -- directo "
-            "(from boe_agent.fuentes.bdns import ENDPOINT_CONCESIONES, en "
-            "comandos/proyeccion.py) y por boe_agent.db.paginas_redactadas, que "
-            "importa fuentes.bdns y que boe_agent.db.concesiones_versionadas "
-            "importa a su vez. boe_agent.parseo.concesiones no carga ninguno de "
-            "los dos. Si algún día se cierran los dos caminos, este test pasa "
-            "(XPASS) y hay que quitarle el xfail."
-        ),
-    )
+        boe_agent.comandos.proyeccion         False  False
+        boe_agent.fuentes.bdns                False  False
+        boe_agent.db.paginas_redactadas       False  False
+        boe_agent.db.concesiones_versionadas  False  False
+        boe_agent.db.conteos                  False  False
+        boe_agent.red.cliente                 True   True
+
+    Los dos caminos siguen existiendo y ya no cargan la red; si alguno
+    vuelve a hacerlo, este test se pone rojo."""
+
     def test_importar_el_modulo_no_carga_httpx_ni_boe_agent_http(self):
         codigo = (
             "import sys\n"

@@ -19,7 +19,16 @@ import time
 
 import httpx
 
-from boe_agent.dominio.errores import ErrorIngesta
+# Definidas en `dominio/errores.py` para que importarlas no cargue `httpx`;
+# se reexportan aquí, donde se lanzan, y aquí las sigue importando quien ya lo
+# hacía. `ErrorFuente` no se usa en este módulo: el alias redundante es la
+# forma de declarar la reexportación.
+from boe_agent.dominio.errores import (
+    AusenciaEsperada,
+    BloqueoWAF,
+    ErrorFuente as ErrorFuente,
+    RespuestaInvalida,
+)
 
 #: Identifica el proyecto ante una API pública de la administración, sin
 #: datos personales: esta cabecera se envía en cada petición y este
@@ -40,22 +49,6 @@ ACCEPT = "application/json"
 #: las tres poblaciones de peticiones del proyecto. 149 peticiones seguidas
 #: sin pausa no produjeron ningún 429; de ahí 1,0 s.
 PAUSA_POR_DEFECTO = 1.0
-
-
-class ErrorFuente(ErrorIngesta):
-    """Base de todos los errores al obtener datos de una fuente."""
-
-
-class BloqueoWAF(ErrorFuente):
-    """El WAF rechazó la petición: cuerpo HTML, sea cual sea el status."""
-
-
-class AusenciaEsperada(ErrorFuente):
-    """El recurso legítimamente no existe (p. ej. BOE en domingo)."""
-
-
-class RespuestaInvalida(ErrorFuente):
-    """Hubo respuesta, pero el cuerpo no tiene la forma que exigimos."""
 
 
 #: Se reintentan los fallos transitorios o de forma. Nunca la ausencia

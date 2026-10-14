@@ -261,7 +261,10 @@ class TestLaClaveDelJoinEsLaDeLaColumnaGenerada:
     base genera: una divergencia de codificación en cualquiera de los dos
     lados deja huérfana una de las dos filas sembradas (comprobado cambiando
     el separador de la vista, quitando su `coalesce` de `nivel3` y cambiando
-    el separador de la columna generada de `0012`)."""
+    el separador de la columna generada de `0012`). Que el join SEA esa
+    igualdad, y no tres `IS NOT DISTINCT FROM` que dan lo mismo sin el
+    índice, lo ata
+    `test_definiciones_vigentes.py::TestElRollupSeUnePorLaClaveDeLaGrafia`."""
 
     def test_las_dos_formas_encuentran_su_convocante(self, conn):
         _sembrar_dos_concesiones(conn)

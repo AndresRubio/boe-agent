@@ -238,9 +238,9 @@ def _entonces_pares(contexto):
 
 @then("none contains a coverage predicate")
 def _entonces_sin_cobertura(contexto):
-    # Los ocho patrones de `tests/apoyo/p7.py`, los mismos que
-    # `tests/db/test_definiciones_vigentes.py` aplica al texto de cada última
-    # definición; aquí sobre lo que PostgreSQL devuelve de verdad.
+    # Los ocho patrones de `tests/apoyo/p7.py`, sobre lo que PostgreSQL
+    # devuelve de verdad; `tests/db/test_definiciones_vigentes.py` los aplica
+    # igual.
     encontrados = [
         (vista, nombre, encontrado.group(0))
         for vista, definicion in contexto["definiciones"].items()

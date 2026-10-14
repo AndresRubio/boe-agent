@@ -130,7 +130,10 @@ def _todo_bien(ids, *, identificador="BOE-S-2025-61"):
 def _solo_sumario(cuerpo: str):
     """Sirve el sumario y nada más: pedir otra cosa revienta el test. Es lo
     que fija, en `TestUnDiaPublicadoSinSeccion5A`, que un día sin 5A no pide
-    ni un anuncio."""
+    ni un anuncio -- mientras el fallo de esa petición de más suba. Si el
+    código la envolviera en un `try/except`, aquí todo seguiría verde; lo ven
+    las cuentas de `anuncios_pedidos` de `test_barrido_boe.py` (segunda
+    verificación de los borrados de la ronda 2, 2026-10-14)."""
     def handler(request):
         assert _es_sumario(request), f"no debería pedirse {request.url}"
         return httpx.Response(200, content=cuerpo.encode())

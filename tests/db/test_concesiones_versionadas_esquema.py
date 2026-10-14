@@ -108,7 +108,11 @@ def _insertar_l0_pagina_si_falta(conn, **coordenadas) -> None:
 #: `ayuda_equivalente == importe`: los acepta cualquier test que inserte la
 #: fila tal cual, como `test_dos_hashes_sha256_hex_validos_se_aceptan`, y por
 #: eso no tienen test de aceptación propio (comprobado mutando cada CHECK
-#: hasta rechazarlos, poda del 2026-10-13).
+#: hasta rechazarlos, poda del 2026-10-13). Salvo los decimales: los importes
+#: de esta fila son enteros, y una CHECK que rechazara un importe con
+#: céntimos la deja pasar; eso lo ve
+#: `test_concesiones_versionadas.py::TestLosCincoEstados::test_nueva_inserta_una_version_vigente_por_registro`,
+#: que escribe por el camino real (segunda verificación, 2026-10-14).
 CONCESION_VALIDA = {
     "id": 1,
     "cod_concesion": "COD-0001",
@@ -682,8 +686,9 @@ class TestCuarentenaInvarianteValido:
         intacta, así que el test de `pg_get_constraintdef` no lo ve; sólo
         esto. `instrumento_desconocido` lo escribe `CUARENTENA_VALIDA`, y
         `campo_obligatorio_ausente` y `valor_fuera_de_rango` los escriben por
-        el camino real `tests/comandos/test_proyeccion.py`, `test_vistas.py` y
-        `test_conciliacion.py` (comprobado mutando la CHECK)."""
+        el camino real `tests/comandos/test_proyeccion.py` y
+        `test_conciliacion.py` (comprobado mutando la CHECK; el de
+        `test_vistas.py` es un `INSERT` en crudo, no un camino real)."""
         _insertar_cuarentena(conn, invariante=invariante)
         conn.commit()
         assert _contar_cuarentena(conn) == 1

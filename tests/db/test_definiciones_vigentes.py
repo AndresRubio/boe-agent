@@ -1,16 +1,25 @@
-"""Reglas sobre el esquema VIGENTE, leídas en la última definición de cada objeto.
+"""Reglas sobre el esquema VIGENTE, leídas en el catálogo de una base migrada.
 
 **Por qué existe.** Las ataduras de texto de cada migración (los antiguos
 `tests/db/*_texto.py`) leían un fichero numerado: "`0019` no define cobertura",
 "`0025` lleva `upper()`". Con las 31 congeladas
 (`tests/db/test_migraciones_congeladas.py`), cualquier cosa que esas ataduras
 pudieran ver en su fichero ya la ve la huella; lo que todavía vale es la
-REGLA, y la regla es sobre lo que corre hoy. Así que aquí cada una se lee en la
-**última** migración que define el objeto -- `ultima_que_define_vista`,
-`ultima_que_define_funcion` y sus `cuerpo_de_*`
-(`tests/apoyo/migracion_texto.py`), y `_ultima_sentencia_de_indice` para los
-índices --: la migración que redefina una de estas vistas, funciones o índices
-pasa por aquí sin que nadie toque este fichero.
+REGLA, y la regla es sobre lo que corre hoy.
+
+**Por qué el catálogo y no el texto de las migraciones.** La primera versión
+de este fichero reconstruía "la última definición" leyendo `migraciones/` con
+expresiones regulares, y cada forma de SQL que no previó era un hueco: un
+nombre cualificado (`public.v_x`) o entrecomillado, un `CREATE INDEX IF NOT
+EXISTS`, un `DROP` posterior, un `;` dentro de un literal, un `ALTER FUNCTION
+... VOLATILE` que no reescribe el cuerpo. Aquí se aplican TODAS las migraciones
+a una base de test y se lee lo que PostgreSQL guarda: `pg_get_viewdef`,
+`pg_get_functiondef`, los atributos de `pg_proc` y `pg_indexes`. Es lo que
+corre, en su forma canónica -- nombres cualificados por la consulta, `LIKE`
+escrito `~~`, `'spanish'::regconfig` --, así que las expresiones de aquí se
+escriben contra esa forma y no contra la de quien escribió la migración. Las
+vistas y los índices no guardan comentarios; los cuerpos de las funciones sí,
+y se quitan antes de buscar.
 
 **Qué entra aquí.** Las reglas de P7 (§2.1 punto 3 del diseño) y de P7b
 (`upper(nif_adjudicatario)`), y el `COLLATE "C"` de `buscar_adjudicatarios`,
@@ -20,100 +29,163 @@ dice qué mutación fue. Lo que un test de comportamiento ya ve no se repite
 aquí: `test_vistas.py`, `test_metricas.py`, `test_busqueda.py` y
 `test_adjudicatarios.py` lo atan sobre una base de verdad.
 
-Se lee el SQL sin comentarios: las cabeceras de las migraciones nombran a
-propósito lo que descartan. Cada test junta todos los infractores en un solo
-mensaje. Sin base de datos: no lleva `db`.
+Una base por módulo, migrada una vez: las reglas sólo leen el catálogo. Cada
+test junta todos los infractores en un solo mensaje.
 """
 
 from __future__ import annotations
 
 import re
-from pathlib import Path
+import uuid
+from typing import NamedTuple
+from urllib.parse import urlsplit, urlunsplit
 
-from tests.apoyo.migracion_texto import (
-    RAIZ,
-    cuerpo_de_funcion,
-    cuerpo_de_vista,
-    sin_comentarios,
-    ultima_que_define_funcion,
-    ultima_que_define_vista,
-)
+import pytest
+from psycopg import sql
+
+from boe_agent.db.conexion import conectar
+from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from tests.apoyo.migracion_texto import sin_comentarios
 from tests.apoyo.p7 import PROHIBIDOS
 
-MIGRACIONES = RAIZ / "migraciones"
+pytestmark = pytest.mark.db
 
 #: Hoy son nueve: las siete de `0019`, `v_metrica_procedimiento` (`0026`) y
 #: `v_metrica_ruta` (`0027`). Una métrica nueva sube la cuenta a propósito.
 CUANTAS_METRICAS = 9
 
-#: Una cuota de lo que falta, en su forma general.
-FILTER_SOBRE_UN_NULO = r"FILTER\s*\(\s*WHERE[^)]*\bIS\s+NULL\b"
+
+class Funcion(NamedTuple):
+    """Una definición de `pg_proc`. `volatilidad` es `provolatile`: `i`
+    (IMMUTABLE), `s` (STABLE) o `v` (VOLATILE)."""
+
+    definicion: str
+    volatilidad: str
+    estricta: bool
+    lenguaje: str
 
 
-def _texto(camino: Path) -> str:
-    return camino.read_text(encoding="utf-8")
+class Catalogo(NamedTuple):
+    #: nombre -> `pg_get_viewdef(oid, true)`, vistas y vistas materializadas.
+    vistas: dict[str, str]
+    #: nombre -> cada sobrecarga, con `pg_get_functiondef` sin comentarios.
+    funciones: dict[str, list[Funcion]]
+    #: nombre -> `indexdef`.
+    indices: dict[str, str]
 
-
-def _metricas() -> list[str]:
-    """Toda vista `v_metrica_*` que alguna migración crea, sin comentarios."""
-    nombres = set()
-    for sql in sorted(MIGRACIONES.glob("*.sql")):
-        nombres |= set(
-            re.findall(
-                r"\bCREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+(v_metrica_\w+)",
-                sin_comentarios(_texto(sql)),
-                flags=re.IGNORECASE,
-            )
+    def vista(self, nombre: str) -> str:
+        assert nombre in self.vistas, (
+            f"la vista {nombre!r} no existe tras aplicar migraciones/: su "
+            f"desaparición es un rojo, no un motivo para saltarse la regla"
         )
-    return sorted(nombres)
+        return self.vistas[nombre]
+
+    def funcion(self, nombre: str) -> list[Funcion]:
+        assert self.funciones.get(nombre), f"la función {nombre!r} no existe tras aplicar migraciones/"
+        return self.funciones[nombre]
+
+    def indice(self, nombre: str) -> str:
+        assert nombre in self.indices, f"el índice {nombre!r} no existe tras aplicar migraciones/"
+        return self.indices[nombre]
+
+    def metricas(self) -> list[str]:
+        return sorted(v for v in self.vistas if v.startswith("v_metrica_"))
 
 
-def _vigente(vista: str) -> tuple[str, str]:
-    """`(fichero, cuerpo)` de la última definición de `vista`."""
-    camino = ultima_que_define_vista(vista)
-    return camino.name, cuerpo_de_vista(_texto(camino), vista)
+@pytest.fixture(scope="module")
+def catalogo(dsn_contenedor) -> Catalogo:
+    """Una base nueva con `migraciones/` entero aplicado, leída una vez."""
+    nombre_bd = f"test_{uuid.uuid4().hex}"
+    admin = conectar(dsn_contenedor)
+    admin.autocommit = True
+    try:
+        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(nombre_bd)))
+    finally:
+        admin.close()
+    try:
+        conn = conectar(urlunsplit(urlsplit(dsn_contenedor)._replace(path=f"/{nombre_bd}")))
+        try:
+            aplicar(conn, DIRECTORIO_POR_DEFECTO)
+            vistas: dict[str, str] = dict(
+                conn.execute(
+                    "SELECT c.relname, pg_get_viewdef(c.oid, true) FROM pg_class c"
+                    " JOIN pg_namespace n ON n.oid = c.relnamespace"
+                    " WHERE c.relkind IN ('v', 'm') AND n.nspname = current_schema()"
+                ).fetchall()
+            )
+            funciones: dict[str, list[Funcion]] = {}
+            for nombre, definicion, volatilidad, estricta, lenguaje in conn.execute(
+                "SELECT p.proname, pg_get_functiondef(p.oid), p.provolatile, p.proisstrict, l.lanname"
+                " FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace"
+                " JOIN pg_language l ON l.oid = p.prolang"
+                " WHERE n.nspname = current_schema() AND p.prokind = 'f'"
+            ).fetchall():
+                funciones.setdefault(nombre, []).append(
+                    Funcion(sin_comentarios(definicion), volatilidad, estricta, lenguaje)
+                )
+            indices: dict[str, str] = dict(
+                conn.execute(
+                    "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = current_schema()"
+                ).fetchall()
+            )
+        finally:
+            conn.close()
+    finally:
+        admin = conectar(dsn_contenedor)
+        admin.autocommit = True
+        try:
+            admin.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(nombre_bd)))
+        finally:
+            admin.close()
+    return Catalogo(vistas, funciones, indices)
 
 
-def _funcion_vigente(funcion: str) -> tuple[str, str, str]:
-    """`(fichero, cabecera, cuerpo)` de la última definición de `funcion`: la
-    cabecera es la sentencia sin el cuerpo `$$ ... $$`, así que lleva los
-    atributos (`LANGUAGE`, `STABLE`...) se escriban antes o después de él."""
-    camino = ultima_que_define_funcion(funcion)
-    limpio = sin_comentarios(_texto(camino))
-    marca = re.search(
-        rf"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+{re.escape(funcion)}\b",
-        limpio,
-        re.IGNORECASE,
-    )
-    assert marca is not None, funcion
-    apertura = limpio.index("$$", marca.end())
-    cierre = limpio.index("$$", apertura + 2)
-    fin = limpio.find(";", cierre + 2)
-    cabecera = limpio[marca.start() : apertura] + limpio[cierre + 2 : fin]
-    return camino.name, " ".join(cabecera.split()), cuerpo_de_funcion(_texto(camino), funcion)
+def _fuera_de_literales(definicion: str) -> list[tuple[int, int]]:
+    """`(posición, profundidad de paréntesis)` de cada carácter que no está
+    dentro de un literal `'...'`. Los paréntesis de un literal (`'(nulo)'`)
+    no cuentan, y un `''` escapado abre y cierra a la vez."""
+    salida, profundidad, en_literal = [], 0, False
+    for pos, caracter in enumerate(definicion):
+        if caracter == "'":
+            en_literal = not en_literal
+            continue
+        if en_literal:
+            continue
+        if caracter == "(":
+            profundidad += 1
+        elif caracter == ")":
+            profundidad -= 1
+        salida.append((pos, profundidad))
+    return salida
 
 
-def _ultima_sentencia_de_indice(indice: str) -> tuple[str, str]:
-    """`(fichero, sentencia)` del último `CREATE INDEX <indice> ...;`.
-
-    Falla si ninguna migración lo crea, como `ultima_que_define_vista`: su
-    desaparición es un rojo, no un motivo para saltarse la regla."""
-    marca = re.compile(
-        rf"\bCREATE\s+(?:UNIQUE\s+)?INDEX\s+{re.escape(indice)}\b[^;]*;", re.IGNORECASE
-    )
-    encontradas = [
-        (sql.name, m.group(0))
-        for sql in sorted(MIGRACIONES.glob("*.sql"))
-        for m in marca.finditer(sin_comentarios(_texto(sql)))
+def _ramas(definicion: str) -> list[str]:
+    """Las ramas del `UNION ALL` de nivel superior: los de una subconsulta o
+    de un literal no parten."""
+    nivel_cero = {pos for pos, profundidad in _fuera_de_literales(definicion) if profundidad == 0}
+    cortes = [
+        m for m in re.finditer(r"\bUNION\s+ALL\b", definicion, flags=re.IGNORECASE) if m.start() in nivel_cero
     ]
-    assert encontradas, f"ninguna migración de migraciones/ crea el índice {indice!r}"
-    return encontradas[-1]
+    inicios = [0, *(m.end() for m in cortes)]
+    finales = [*(m.start() for m in cortes), len(definicion)]
+    return [definicion[i:f] for i, f in zip(inicios, finales)]
 
 
-def _plano(sql: str) -> str:
-    """Blancos colapsados, y ninguno junto a un paréntesis por dentro."""
-    plano = " ".join(sql.split())
-    return re.sub(r"\s+\)", ")", re.sub(r"\(\s+", "(", plano)).strip()
+def _clausulas_filter(definicion: str) -> list[str]:
+    """El interior de cada `FILTER (WHERE ...)`, hasta su paréntesis de
+    cierre: una condición con paréntesis propios (`(a OR b) AND c IS NULL`)
+    no se corta en el primero."""
+    profundidad_en = dict(_fuera_de_literales(definicion))
+    clausulas = []
+    for marca in re.finditer(r"\bFILTER\s*\(\s*WHERE\b", definicion, flags=re.IGNORECASE):
+        apertura = definicion.index("(", marca.start())
+        dentro = profundidad_en[apertura]
+        cierre = next(
+            (p for p in range(apertura + 1, len(definicion)) if profundidad_en.get(p) == dentro - 1),
+            len(definicion),
+        )
+        clausulas.append(definicion[marca.end() : cierre])
+    return clausulas
 
 
 def _infractores(lista: list[str], que: str) -> str:
@@ -131,104 +203,103 @@ class TestNingunaMetricaDefineCobertura:
     de comportamiento las ve: con una columna `count(*) FILTER (WHERE
     c.nif_beneficiario IS NULL)` añadida a su cuerpo, los 390 tests de la ruta,
     las métricas, la guarda de `importe` y la web siguieron verdes (medido el
-    2026-10-13)."""
+    2026-10-13).
 
-    def test_son_nueve(self):
-        assert len(_metricas()) == CUANTAS_METRICAS, _metricas()
+    El escenario de `tests/bdd/test_metricas.py` afirma también los ocho
+    `PROHIBIDOS` y las nueve vistas sobre `pg_get_viewdef`: son gemelos de
+    `test_son_nueve` y `test_ningun_predicado_de_cobertura`, y qué hacer con
+    los gemelos de la tanda BDD es la decisión B del dueño."""
 
-    def _vistas(self) -> list[str]:
-        return [*_metricas(), "v_ruta_convocatoria"]
+    def _vistas(self, catalogo: Catalogo) -> list[str]:
+        return [*catalogo.metricas(), "v_ruta_convocatoria"]
 
-    def test_ningun_predicado_de_cobertura(self):
+    def test_son_nueve(self, catalogo):
+        assert len(catalogo.metricas()) == CUANTAS_METRICAS, catalogo.metricas()
+
+    def test_ningun_predicado_de_cobertura(self, catalogo):
         infractores = []
-        for vista in self._vistas():
-            fichero, cuerpo = _vigente(vista)
+        for vista in self._vistas(catalogo):
+            definicion = catalogo.vista(vista)
             for nombre, patron in PROHIBIDOS.items():
-                encontrado = re.search(patron, cuerpo, flags=re.IGNORECASE)
+                encontrado = re.search(patron, definicion, flags=re.IGNORECASE)
                 if encontrado:
-                    infractores.append(f"{vista} ({fichero}): {nombre} ({encontrado.group(0)!r})")
+                    infractores.append(f"{vista}: {nombre} ({encontrado.group(0)!r})")
         assert not infractores, _infractores(
             infractores, "cifras que son de `v_cobertura`, dentro de una métrica"
         )
 
-    def test_ningun_filter_sobre_un_nulo(self):
+    def test_ningun_filter_sobre_un_nulo(self, catalogo):
         infractores = [
-            f"{vista} ({fichero})"
-            for vista in self._vistas()
-            for fichero, cuerpo in [_vigente(vista)]
-            if re.search(FILTER_SOBRE_UN_NULO, cuerpo, flags=re.IGNORECASE)
+            f"{vista}: FILTER (WHERE{clausula})"
+            for vista in self._vistas(catalogo)
+            for clausula in _clausulas_filter(catalogo.vista(vista))
+            if re.search(r"\bIS\s+NULL\b", clausula, flags=re.IGNORECASE)
         ]
         assert not infractores, _infractores(
             infractores, "`FILTER (WHERE ... IS NULL)` es una cuota de lo que falta"
         )
 
-    def test_cada_rama_empieza_por_su_libro(self):
-        infractores = []
-        for vista in _metricas():
-            fichero, cuerpo = _vigente(vista)
-            ramas = re.split(r"\bUNION\s+ALL\b", cuerpo, flags=re.IGNORECASE)
+    def test_cada_rama_empieza_por_su_libro(self, catalogo):
+        infractores = [
+            f"{vista}: la rama {i} no empieza por su libro: {' '.join(rama.split())[:80]}…"
+            for vista in catalogo.metricas()
+            for i, rama in enumerate(_ramas(catalogo.vista(vista)), start=1)
             if not re.match(
-                r"\s*(\([^)]*\)\s*)?AS\s+SELECT\s+'(concesiones|contratos)'(::text)?\s+AS\s+libro\s*,",
-                ramas[0],
-                flags=re.IGNORECASE,
-            ):
-                infractores.append(f"{vista} ({fichero}): no selecciona `libro` primero")
-            for i, rama in enumerate(ramas[1:], start=2):
-                if not re.match(
-                    r"\s*SELECT\s+'(concesiones|contratos)'(::text)?\s*(AS\s+libro\s*)?,",
-                    rama,
-                    flags=re.IGNORECASE,
-                ):
-                    infractores.append(f"{vista} ({fichero}): la rama {i} no empieza por su libro")
+                r"\s*SELECT\s+'(concesiones|contratos)'::text\s+AS\s+libro\s*,", rama, flags=re.IGNORECASE
+            )
+        ]
         assert not infractores, _infractores(infractores, "métricas sin `libro` delante")
 
 
 class TestElNifDelAdjudicatarioVaEnMayusculas:
     """P7b (`0025`, y `0029` después): una métrica lee el NIF del adjudicatario
     como `upper(nif_adjudicatario)`, la identidad de la ficha y de
-    `buscar_adjudicatarios`. Uno desnudo separa `b12345678` de `B12345678`."""
+    `buscar_adjudicatarios`. Uno desnudo separa `b12345678` de `B12345678`.
+    `pg_get_viewdef` cualifica la columna (`upper(v_adjudicacion.nif_adjudicatario)`)."""
 
-    def test_ningun_nif_adjudicatario_sin_upper(self):
+    def test_ningun_nif_adjudicatario_sin_upper(self, catalogo):
         infractores = []
-        for vista in _metricas():
-            fichero, cuerpo = _vigente(vista)
-            desnudos = re.findall(r"(?<!upper\()\bnif_adjudicatario\b", cuerpo)
+        for vista in catalogo.metricas():
+            definicion = catalogo.vista(vista)
+            desnudos = [
+                m.group(0)
+                for m in re.finditer(r"(?:\b\w+\.)?\bnif_adjudicatario\b", definicion)
+                if not re.search(r"\bupper\(\s*$", definicion[: m.start()], flags=re.IGNORECASE)
+            ]
             if desnudos:
-                infractores.append(f"{vista} ({fichero}): {len(desnudos)} sin upper()")
+                infractores.append(f"{vista}: {len(desnudos)} sin upper() ({desnudos[0]})")
         assert not infractores, _infractores(infractores, "`nif_adjudicatario` sin `upper()`")
 
 
 class TestElDesempatePorPuntoDeCodigo:
     """El contenedor de test usa la colación por defecto del sistema, que ya
     ordena byte a byte: ningún test en tiempo de ejecución puede ver la
-    diferencia entre llevar `COLLATE "C"` y no llevarlo, así que se ata al
-    TEXTO de la definición vigente en vez de al comportamiento.
+    diferencia entre llevar `COLLATE "C"` y no llevarlo, así que se ata a la
+    DEFINICIÓN vigente en vez de al comportamiento.
 
     El representante de un lote (`v_adjudicacion`, `0029`) va por lo mismo:
     pedir la clave MÁS ALTA lo ve `test_vistas.py`, pero sin el `COLLATE "C"`
     los 880 tests de vistas, métricas, ficha, roles y web siguieron verdes
     (medido el 2026-10-13)."""
 
-    def _buscar_adjudicatarios(self) -> tuple[str, str]:
-        fichero, _, cuerpo = _funcion_vigente("buscar_adjudicatarios")
-        return fichero, " ".join(cuerpo.split())
+    def _buscar_adjudicatarios(self, catalogo: Catalogo) -> list[str]:
+        return [" ".join(f.definicion.split()) for f in catalogo.funcion("buscar_adjudicatarios")]
 
-    def test_la_grafia_preferida_desempata_con_collate_c(self):
-        fichero, cuerpo = self._buscar_adjudicatarios()
-        assert 'adjudicatario_raw COLLATE "C"' in cuerpo, fichero
+    def test_la_grafia_preferida_desempata_con_collate_c(self, catalogo):
+        for definicion in self._buscar_adjudicatarios(catalogo):
+            assert re.search(r'\badjudicatario_raw COLLATE "C"', definicion), definicion[:200]
 
-    def test_el_orden_final_desempata_el_nombre_con_collate_c(self):
-        fichero, cuerpo = self._buscar_adjudicatarios()
-        assert 'r.nombre COLLATE "C"' in cuerpo, fichero
+    def test_el_orden_final_desempata_el_nombre_con_collate_c(self, catalogo):
+        for definicion in self._buscar_adjudicatarios(catalogo):
+            assert re.search(r'\bnombre COLLATE "C"', definicion), definicion[:200]
 
-    def test_el_representante_del_lote_es_la_clave_mas_baja_en_c(self):
-        fichero, cuerpo = _vigente("v_adjudicacion")
+    def test_el_representante_del_lote_es_la_clave_mas_baja_en_c(self, catalogo):
+        definicion = " ".join(catalogo.vista("v_adjudicacion").split())
         assert re.search(
-            r"row_number\(\)\s*OVER\s*\(\s*\w+\s+ORDER\s+BY\s+clave_adjudicatario\([^)]*\)"
-            r"\s+COLLATE\s+\"C\"\s*\)\s*=\s*1\s+AS\s+representa_al_lote\b",
-            _plano(cuerpo),
-            flags=re.IGNORECASE,
-        ), f"`representa_al_lote` ({fichero}) no es la clave más baja en `COLLATE \"C\"`"
+            r"row_number\(\) OVER \(\w+ ORDER BY \(?clave_adjudicatario\([^)]*\) COLLATE \"C\"\)?\)"
+            r" = 1 AS representa_al_lote\b",
+            definicion,
+        ), "`representa_al_lote` no es la clave más baja en `COLLATE \"C\"`"
 
 
 class TestLaMascaraSeEscribeUnaVez:
@@ -239,13 +310,14 @@ class TestLaMascaraSeEscribeUnaVez:
     mismo resultado por otra copia, `test_mascara.py` y los 880 tests de
     vistas, métricas, ficha, roles y web siguieron verdes (medido el
     2026-10-13): dos copias se comportan igual hasta el día exacto en que
-    divergen."""
+    divergen. `pg_get_viewdef` escribe `LIKE` como `~~` (y `NOT LIKE` como
+    `!~~`, `ILIKE` como `~~*`)."""
 
-    def test_un_solo_like_en_v_adjudicacion(self):
-        fichero, cuerpo = _vigente("v_adjudicacion")
-        likes = re.findall(r"\bLIKE\b", cuerpo, flags=re.IGNORECASE)
+    def test_un_solo_like_en_v_adjudicacion(self, catalogo):
+        definicion = catalogo.vista("v_adjudicacion")
+        likes = re.findall(r"!?~~\*?|\b(?:NOT\s+)?I?LIKE\b", definicion, flags=re.IGNORECASE)
         assert len(likes) == 1, (
-            f"`v_adjudicacion` ({fichero}) escribe {len(likes)} `LIKE`: el predicado de "
+            f"`v_adjudicacion` escribe {len(likes)} `LIKE` ({likes}): el predicado de "
             f"la máscara va una vez, en `adjudicatario_sin_clave`"
         )
 
@@ -259,12 +331,11 @@ class TestLasFilasPorContratoVigente:
 
     FIGURAS = ("adjudicatario sin clave", "comprador sin fila en organo", "contrato sin comprador")
 
-    def test_cuentan_filas_y_no_lotes(self):
-        fichero, cuerpo = _vigente("v_cobertura")
+    def test_cuentan_filas_y_no_lotes(self, catalogo):
         filas = {
             m.group(1): rama
-            for rama in re.split(r"\bUNION\s+ALL\b", cuerpo)
-            for m in [re.search(r"SELECT\s+'contratos',\s*'([^']*)'", rama)]
+            for rama in _ramas(catalogo.vista("v_cobertura"))
+            for m in [re.match(r"\s*SELECT\s+'contratos'::text\s+AS\s+libro,\s*'([^']*)'::text", rama)]
             if m
         }
         infractores = []
@@ -273,7 +344,68 @@ class TestLasFilasPorContratoVigente:
                 infractores.append(f"{figura}: no está")
             elif "'contratos vigentes'" not in filas[figura] or "representa_al_lote" in filas[figura]:
                 infractores.append(f"{figura}: ya no cuenta filas vigentes")
-        assert not infractores, _infractores(infractores, f"v_cobertura ({fichero})")
+        assert not infractores, _infractores(infractores, "v_cobertura")
+
+
+class TestElLoteCompartidoNoSeLeePorUnNulo:
+    """`0029` (S9c): un lote compartido se escribe como tal,
+    `adjudicatarios_del_lote > 1`, y nunca como `importe_propio IS NULL`. Hoy las
+    dos formas dan lo mismo sólo porque la columna del importe es `NOT NULL`, así
+    que ningún test de comportamiento puede distinguirlas: con
+    `sum(CASE WHEN importe_propio IS NULL THEN importe_lote END)` en
+    `v_metrica_solapamiento`, los 156 tests de vistas, métricas, su esquema y su
+    escenario siguieron verdes (revisión adversaria de la ronda 2 de la poda,
+    2026-10-14, y repetido el mismo día). La forma `FILTER (WHERE importe_propio
+    IS NULL)` ya la caza `TestNingunaMetricaDefineCobertura`, de rebote; ésta,
+    en cualquier forma y en cualquier vista."""
+
+    def test_ninguna_vista_pregunta_si_importe_propio_es_nulo(self, catalogo):
+        infractores = [
+            vista
+            for vista, definicion in sorted(catalogo.vistas.items())
+            if re.search(r"\bimporte_propio\s+IS\s+(?:NOT\s+)?NULL\b", definicion, flags=re.IGNORECASE)
+        ]
+        assert not infractores, _infractores(
+            infractores,
+            "vistas que leen un lote compartido por `importe_propio IS NULL`: se escribe "
+            "`adjudicatarios_del_lote > 1`",
+        )
+
+
+class TestLaBusquedaDeAdjudicatariosNoMiraElDinero:
+    """P3b (`0024`): `buscar_adjudicatarios` encuentra y ordena por cuántas
+    veces aparece un nombre, nunca por el importe, y no aparta ninguna
+    adjudicación por su cifra. Medido el 2026-10-14 (segunda verificación de
+    los borrados de la ronda 2), con una sola de estas en su cuerpo: un filtro
+    `c.importe_adjudicacion > 0`, que aparta en silencio las adjudicaciones de
+    0,00 euros que `0028` admite, dejó la tanda entera en verde; desempatar la
+    grafía preferida por `max(importe)`, u ordenar primero por el dinero
+    conservando las demás claves, dejaron verdes los 558 tests de búsqueda,
+    ficha, lectura, roles y web. Una columna de euros en el resultado sí la ve
+    `test_adjudicatarios.py`."""
+
+    def test_su_cuerpo_no_nombra_ningun_importe(self, catalogo):
+        for f in catalogo.funcion("buscar_adjudicatarios"):
+            encontrado = re.search(r"\bimporte\w*", f.definicion, flags=re.IGNORECASE)
+            assert encontrado is None, encontrado.group(0)
+
+
+class TestElRollupSeUnePorLaClaveDeLaGrafia:
+    """`v_concesion_rollup` encuentra el convocante de cada concesión con UNA
+    igualdad contra `convocante_grafia.clave_grafia`, que es el índice UNIQUE
+    `convocante_grafia_por_triple`. Escrito como tres `IS NOT DISTINCT FROM`
+    sobre `nivel1/2/3` da las mismas filas, así que ningún test de
+    comportamiento lo distingue (con ese join en `0014`, la tanda entera en
+    verde: segunda verificación de los borrados de la ronda 2, 2026-10-14),
+    pero el índice deja de servir. Que la codificación de la vista sea la de
+    la columna generada lo ve
+    `test_vistas_esquema.py::TestLaClaveDelJoinEsLaDeLaColumnaGenerada`."""
+
+    def test_el_join_es_una_igualdad_contra_clave_grafia(self, catalogo):
+        definicion = catalogo.vista("v_concesion_rollup")
+        assert re.search(
+            r"\bJOIN convocante_grafia (\w+) ON [^\n]*= \1\.clave_grafia\b", definicion
+        ), definicion
 
 
 class TestLaBusqueda:
@@ -287,7 +419,14 @@ class TestLaBusqueda:
     `normalizar_busqueda` `STABLE` en vez de `IMMUTABLE`; el índice de
     `organo_grafia` sin normalizar, o con `'simple'`; el de `concesion` sin su
     `WHERE valid_to IS NULL`; `buscar_convocantes` con la consulta sin
-    normalizar, o `VOLATILE`; `buscar_organos` con la columna sin normalizar."""
+    normalizar, o `VOLATILE`; `buscar_organos` con la columna sin normalizar.
+    `buscar_adjudicatarios` (`0024`) entró el 2026-10-14: `VOLATILE` lo ve
+    `test_adjudicatarios.py` por `EXPLAIN`, pero `IMMUTABLE` dejaba la tanda
+    entera en verde (segunda verificación de los borrados de la ronda 2).
+
+    Los atributos se leen de `pg_proc` (`provolatile`, `proisstrict`, el
+    lenguaje), no del texto: un `ALTER FUNCTION ... VOLATILE` posterior no
+    reescribe el cuerpo y aquí se ve igual."""
 
     INDICES = (
         "entidad_nombre_busqueda_idx",
@@ -299,63 +438,99 @@ class TestLaBusqueda:
     )
     #: Sobre tablas versionadas: sólo indexan lo vigente.
     PARCIALES = ("concesion_busqueda_idx", "contrato_busqueda_idx")
-    FUNCIONES = ("buscar_entidades", "buscar_convocantes", "buscar_organos", "buscar_convocatorias")
+    FUNCIONES = (
+        "buscar_entidades",
+        "buscar_convocantes",
+        "buscar_organos",
+        "buscar_convocatorias",
+        "buscar_adjudicatarios",
+    )
 
-    def test_el_normalizador_es_inmutable_y_estricto(self):
+    #: Lo que `translate` hace después de `upper()`: cada vocal con tilde o
+    #: diéresis, en las dos cajas, a la suya sin marca, y la eñe se queda.
+    #: Las minúsculas importan con un `LC_CTYPE` que no sube las letras con
+    #: marca; el contenedor de test sí las sube, así que ningún test de
+    #: comportamiento ve que falte una (con `ü` quitada, la tanda entera en
+    #: verde: segunda verificación de los borrados de la ronda 2, 2026-10-14).
+    ACENTOS = dict(zip("ÁÉÍÓÚÜáéíóúüñ", "AEIOUUAEIOUUÑ"))
+
+    def test_el_normalizador_quita_cada_tilde_en_las_dos_cajas_y_deja_la_enye(self, catalogo):
+        for f in catalogo.funcion("normalizar_busqueda"):
+            pares = re.findall(r"'([^']*)'\s*,\s*'([^']*)'\s*\)", f.definicion)
+            assert pares, f.definicion
+            desde, hacia = pares[-1]  # los dos últimos argumentos: los de `translate`
+            assert len(desde) == len(hacia), (desde, hacia)
+            traduce = dict(zip(desde, hacia))
+            assert {c: traduce.get(c) for c in self.ACENTOS} == self.ACENTOS, (desde, hacia)
+            assert "Ñ" not in traduce, (desde, hacia)
+
+    def test_el_normalizador_es_inmutable_y_estricto(self, catalogo):
         # Inmutable porque va dentro de seis expresiones de índice. Hoy
         # PostgreSQL lo acepta aunque no lo fuera, porque despliega la función
         # SQL antes de comprobarlo; una versión que no se despliegue no.
-        fichero, cabecera, _ = _funcion_vigente("normalizar_busqueda")
-        faltan = [a for a in ("IMMUTABLE", "STRICT", "LANGUAGE SQL") if a not in cabecera.upper()]
-        assert not faltan, f"normalizar_busqueda ({fichero}) no es {faltan}"
+        for f in catalogo.funcion("normalizar_busqueda"):
+            assert (f.volatilidad, f.estricta, f.lenguaje) == ("i", True, "sql"), f
 
-    def test_cada_indice_normaliza(self):
-        infractores = [
-            f"{indice} ({fichero})"
-            for indice in self.INDICES
-            for fichero, sentencia in [_ultima_sentencia_de_indice(indice)]
-            if "normalizar_busqueda(" not in sentencia
-        ]
+    def test_cada_indice_normaliza(self, catalogo):
+        infractores = [i for i in self.INDICES if "normalizar_busqueda(" not in catalogo.indice(i)]
         assert not infractores, _infractores(
             infractores, "índices de búsqueda sin normalizar_busqueda: ninguna consulta casa con ellos"
         )
 
-    def test_cada_indice_es_gin_sobre_spanish(self):
+    def test_cada_indice_es_gin_sobre_spanish(self, catalogo):
         infractores = [
-            f"{indice} ({fichero})"
-            for indice in self.INDICES
-            for fichero, sentencia in [_ultima_sentencia_de_indice(indice)]
-            if not re.search(r"USING\s+gin", sentencia, re.IGNORECASE)
-            or "to_tsvector('spanish'," not in sentencia
+            i
+            for i in self.INDICES
+            if not re.search(r"\bUSING gin \(to_tsvector\('spanish'::regconfig,", catalogo.indice(i))
         ]
         assert not infractores, _infractores(infractores, "índices de búsqueda que no son gin sobre 'spanish'")
 
-    def test_los_de_tablas_versionadas_son_parciales(self):
+    def test_los_de_tablas_versionadas_son_parciales(self, catalogo):
         infractores = [
-            f"{indice} ({fichero})"
-            for indice in self.PARCIALES
-            for fichero, sentencia in [_ultima_sentencia_de_indice(indice)]
-            if not re.search(r"WHERE\s+valid_to\s+IS\s+NULL", sentencia, re.IGNORECASE)
+            i for i in self.PARCIALES if not re.search(r"\bWHERE \(valid_to IS NULL\)$", catalogo.indice(i))
         ]
         assert not infractores, _infractores(infractores, "índices que indexan versiones cerradas")
 
-    def test_cada_funcion_normaliza_la_consulta_y_la_columna(self):
+    def test_cada_llamada_de_cada_funcion_normaliza(self, catalogo):
+        """Cada `to_tsvector` y cada `*to_tsquery` de cada función, no una por
+        función: `buscar_entidades` tiene dos ramas, y con la consulta de la
+        segunda (`por_nombre`) sin normalizar los 484 tests de búsqueda, ficha,
+        lectura, entidades y web siguieron verdes (revisión adversaria de la
+        ronda 2 de la poda, 2026-10-14, y repetido el mismo día). La
+        configuración se acepta con o sin su `::regconfig`, y el normalizador
+        con o sin `public.`."""
         infractores = []
         for funcion in self.FUNCIONES:
-            fichero, _, cuerpo = _funcion_vigente(funcion)
-            if "plainto_tsquery('spanish', normalizar_busqueda($1))" not in cuerpo:
-                infractores.append(f"{funcion} ({fichero}): la consulta")
-            if not re.search(r"to_tsvector\('spanish',\s*normalizar_busqueda\(", cuerpo):
-                infractores.append(f"{funcion} ({fichero}): la columna")
-        assert not infractores, _infractores(infractores, "lados que no pasan por normalizar_busqueda")
+            for f in catalogo.funcion(funcion):
+                cuerpo = f.definicion
+                llamadas = list(
+                    re.finditer(
+                        r"\b(to_tsvector|(?:plain|phrase|websearch_)?to_tsquery)\s*\(", cuerpo, flags=re.IGNORECASE
+                    )
+                )
+                nombres = {m.group(1).lower() for m in llamadas}
+                if "to_tsvector" not in nombres:
+                    infractores.append(f"{funcion}: ningún to_tsvector, la columna")
+                if not nombres - {"to_tsvector"}:
+                    infractores.append(f"{funcion}: ningún to_tsquery, la consulta")
+                infractores += [
+                    f"{funcion}: {' '.join(cuerpo[m.start() : m.end() + 40].split())}…"
+                    for m in llamadas
+                    if not re.match(
+                        r"\s*'spanish'(?:::\w+)?\s*,\s*(?:public\.)?normalizar_busqueda\s*\(",
+                        cuerpo[m.end() :],
+                        flags=re.IGNORECASE,
+                    )
+                ]
+        assert not infractores, _infractores(infractores, "llamadas que no pasan por normalizar_busqueda")
 
-    def test_cada_funcion_es_stable_y_sql(self):
+    def test_cada_funcion_es_stable_y_sql(self, catalogo):
         # SQL y `STABLE`: el planificador la despliega en la consulta que la
         # llama y sus ramas llegan a sus índices.
-        infractores = []
-        for funcion in self.FUNCIONES:
-            fichero, cabecera, _ = _funcion_vigente(funcion)
-            faltan = [a for a in ("STABLE", "LANGUAGE SQL") if a not in cabecera.upper()]
-            if faltan:
-                infractores.append(f"{funcion} ({fichero}): sin {faltan}")
+        infractores = [
+            f"{funcion}: provolatile={f.volatilidad!r}, lenguaje={f.lenguaje!r}"
+            for funcion in self.FUNCIONES
+            for f in catalogo.funcion(funcion)
+            if (f.volatilidad, f.lenguaje) != ("s", "sql")
+        ]
         assert not infractores, _infractores(infractores, "funciones de búsqueda que no se despliegan")

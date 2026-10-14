@@ -1476,7 +1476,14 @@ class TestCadaPaginaCuentaUnaVez:
     y un día `repaginada` que reescribe su recorte entero con otro
     `total_elements`. Un mismo día a dos `page_size`, y una misma página
     bajo dos `endpoint`, no se han medido nunca: 34 ventanas, 34 recortes y
-    un solo `endpoint` hoy."""
+    un solo `endpoint` hoy.
+
+    Las dos copias de la regla se miran juntas: C1 y C2 leen también
+    `cobertura()`, como C4 y el desempate del paso 1 más abajo. El `id DESC`
+    del paso 2 (la última recogida de cada página) no lo puede ver ningún
+    test, en ninguna de las dos copias: `l0_paginas_grano` no deja guardar
+    dos recogidas de la misma página del mismo recorte a la misma hora, así
+    que el `fetched_at` nunca empata ahí."""
 
     def test_una_pagina_guardada_dos_veces_cuenta_una(self, conn):
         # S8b-C1. La página 0 de 2025-02-03 se recogió dos veces (90 + 10 y
@@ -1495,6 +1502,10 @@ class TestCadaPaginaCuentaUnaVez:
         assert filas["2025-02-04"] == (Decimal("2"), Decimal("42"))
         assert filas[None] == (Decimal("13"), Decimal("148"))
         assert len(filas) == 3
+        # La otra copia de la regla, el paso 2 de `_recorte_vigente`, sobre
+        # la misma recogida doble: la vieja también cuadra (90 + 10 = 100).
+        python = cobertura(conn, ventana="2025-02-03")
+        assert (python["descartados"], python["recibidos"]) == (11, 106)
 
     def test_la_recogida_que_cuenta_es_la_ultima_y_no_la_ultima_insertada(self, conn):
         # S8b-C2. La recogida más reciente se INSERTA primero (su `id` es el
@@ -1509,6 +1520,10 @@ class TestCadaPaginaCuentaUnaVez:
         filas = _descartes_de_l0(conn)
         assert filas["2025-02-03"] == (Decimal("11"), Decimal("106"))
         assert filas[None] == (Decimal("11"), Decimal("106"))
+        # En Python: con el paso 2 de `_recorte_vigente` ordenado por `id` solo,
+        # sólo esta aserción se pone roja (medido el 2026-10-14).
+        python = cobertura(conn, ventana="2025-02-03")
+        assert (python["descartados"], python["recibidos"]) == (11, 106)
 
     def test_solo_cuenta_el_recorte_vigente(self, conn):
         # S8b-C3. 2025-02-05 se pidió a `page_size` 100 (páginas 0 y 1) y
@@ -1643,7 +1658,13 @@ class TestCadaPaginaCuentaUnaVez:
         assert (python["page_size"], python["descartados"], python["recibidos"]) == (
             200, 11, 106,
         )
-        assert _descartes_de_l0(conn)["2025-02-07"] == (Decimal("11"), Decimal("106"))
+        filas = _descartes_de_l0(conn)
+        assert filas["2025-02-07"] == (Decimal("11"), Decimal("106"))
+        # La fila de toda la población lleva su propia copia de la
+        # subconsulta: con `id ASC` sólo en el paso 1 de ésa, sólo esta
+        # aserción se pone roja (segunda verificación de la ronda 2 de la
+        # poda, 2026-10-14).
+        assert filas[None] == (Decimal("11"), Decimal("106"))
 
     def test_un_recorte_que_no_cuadra_se_sirve_tal_cual_y_python_se_niega(self, conn):
         # O-S8b-2, fijado como es HOY, no como debería ser: `cobertura()`
@@ -2182,3 +2203,41 @@ class TestDineroRetiradoDesempataLaUltimaVersionPorVersionId:
         ids = _todo(conn, "SELECT version_id FROM contrato ORDER BY version_id")
         assert ids[0][0] < ids[1][0]
         assert _par_de_cobertura(conn, "dinero retirado")[:2] == (segunda, segunda)
+
+    # `version_id` sólo DESEMPATA: decide `valid_from`. Aquí la versión
+    # insertada después (mayor `version_id`) es la más antigua, así que la
+    # última es la otra. Con `version_id DESC` delante de `valid_from DESC`
+    # en cualquiera de las dos filas, la tanda entera seguía verde (segunda
+    # verificación de los borrados de la ronda 2 de la poda, 2026-10-14).
+    RECIENTE, ANTIGUA = ("2026-09-14", "2026-09-16"), ("2026-09-10", "2026-09-12")
+
+    def test_concesiones_decide_valid_from_antes_que_version_id(self, conn):
+        _sembrar_concesiones(
+            conn,
+            [
+                {"cod_concesion": "V31", "importe": Decimal("500.00"),
+                 "ayuda_equivalente": Decimal("500.00"),
+                 "valid_from": self.RECIENTE[0], "valid_to": self.RECIENTE[1]},
+                {"cod_concesion": "V31", "importe": Decimal("100.00"),
+                 "ayuda_equivalente": Decimal("100.00"),
+                 "valid_from": self.ANTIGUA[0], "valid_to": self.ANTIGUA[1]},
+            ],
+        )
+        assert _par_de_cobertura(conn, "dinero retirado", "concesiones")[:2] == (
+            Decimal("500.00"), Decimal("500.00"),
+        )
+
+    def test_contratos_decide_valid_from_antes_que_version_id(self, conn):
+        caso = ("BOE-B-2025-8301", "1", "A08435356", "ALFA, S.A.", "0", ORGANO_UNO, "1")
+        _sembrar_contratos(
+            conn,
+            [
+                _adjudicacion(0, caso, importe_adjudicacion=Decimal("500.00"),
+                              valid_from=self.RECIENTE[0], valid_to=self.RECIENTE[1]),
+                _adjudicacion(1, caso, importe_adjudicacion=Decimal("100.00"),
+                              valid_from=self.ANTIGUA[0], valid_to=self.ANTIGUA[1]),
+            ],
+        )
+        assert _par_de_cobertura(conn, "dinero retirado")[:2] == (
+            Decimal("500.00"), Decimal("500.00"),
+        )

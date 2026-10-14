@@ -25,6 +25,7 @@ ayudantes se reutilizan: lo que se prueba es el esquema, no
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 
 import psycopg
@@ -74,6 +75,25 @@ class TestElInvariante:
         assert (
             exc.value.diag.constraint_name == "contrato_cuarentena_invariante_conocido"
         )
+
+    def test_el_conjunto_es_exactamente_los_cuatro_que_escribe_el_parser(self, conn):
+        # Rechazar `otra_cosa` no dice que no haya un quinto valor admitido:
+        # con `'invariante_extra'` añadido a la CHECK la tanda entera seguía
+        # verde (segunda verificación de los borrados de la ronda 2 de la
+        # poda, 2026-10-14). Se lee la CHECK vigente en el catálogo; los
+        # cuatro son los que `parseo/anuncios.py` escribe.
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint"
+                " WHERE conname = 'contrato_cuarentena_invariante_conocido'"
+            )
+            (definicion,) = cur.fetchone()
+        assert set(re.findall(r"'([^']*)'", definicion)) == {
+            "xml_ilegible",
+            "sin_adjudicatarios",
+            "sin_importe",
+            "contrato_incoherente",
+        }, definicion
 
 
 class TestLaCompaneraDelCero:

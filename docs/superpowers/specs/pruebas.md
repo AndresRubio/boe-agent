@@ -25,8 +25,7 @@ Two consequences worth knowing before adding a file:
   resolves because pytest put `tests/` on `sys.path`.
 - **A path derived from `__file__` is now two levels from the root**, not one
   (`Path(__file__).resolve().parents[2]`). `tests/apoyo/migracion_texto.py` derives the
-  repo root this way, and `tests/dominio/test_mascara.py` and
-  `tests/db/test_definiciones_vigentes.py` derive `migraciones/` from it.
+  repo root this way, and `tests/dominio/test_mascara.py` derives `migraciones/` from it.
 
 ### The migrations point at the old names, and cannot be corrected
 
@@ -65,7 +64,7 @@ Since 2026-10-13 the frozen migrations also cite text checks that no longer exis
 `0018`–`0026`, `0028` and `0029` name `tests/db/test_<tema>_texto.py` files (and `0020` a
 class of one) that went when their migrations were pinned (next section). What those checks
 pinned about their own file, the pin covers; the rules about the current schema they carried
-live on the last definition, in `tests/db/test_definiciones_vigentes.py`, or in a behaviour
+live on the live definition, in `tests/db/test_definiciones_vigentes.py`, or in a behaviour
 test that was mutated red first. `test_ventanas_barridas_texto.py` (cited by `0017`) and
 `test_ruta_convocatoria_texto.py` (cited by `0027`) still exist.
 
@@ -83,22 +82,34 @@ test that was mutated red first. `test_ventanas_barridas_texto.py` (cited by `00
   "the body is the previous one plus X", "`0029` is the last that defines…": once the file is
   applied to 5433 only a forbidden edit could break them. Its line goes into `CONGELADAS` in
   the same change that deletes its text checks.
-- **A rule about the current schema goes on the last definition of the object**, never on
-  one numbered file: **`tests/db/test_definiciones_vigentes.py`** reads it with
-  `ultima_que_define_vista`, `ultima_que_define_funcion` and their `cuerpo_de_*`, so the
-  migration that redefines the object is checked with no edit to the test. It holds only what
+- **A rule about the current schema goes on the live definition of the object**, never on
+  one numbered file: **`tests/db/test_definiciones_vigentes.py`** applies every migration to a
+  test database and reads its catalog (`pg_get_viewdef`, `pg_get_functiondef`, the
+  attributes in `pg_proc`, `pg_indexes`). The migration that redefines, alters or drops the
+  object is checked with no edit to the test, whatever form its SQL takes. Write the
+  expressions against PostgreSQL's canonical form (qualified columns, `LIKE` as `~~`,
+  `'spanish'::regconfig`), not the migration's. Until 2026-10-14 it parsed `migraciones/`
+  with regular expressions, and each SQL form it hadn't foreseen was a hole. It holds only what
   no behaviour test sees (the P7 rules, `upper(nif_adjudicatario)`, `COLLATE "C"`, the search
   normaliser on both sides, among others). Before adding a rule there, mutate the last
-  definition and run the area's behaviour tests: if one goes red, the rule needs no text check.
+  definition and run the area's behaviour tests: if one goes red, the rule isn't needed. And
+  check the mutation can change behaviour at all: `id DESC` after `fetched_at DESC` on
+  `l0_paginas` can't, because `l0_paginas_grano` makes `fetched_at` unique within a page of a
+  cut.
 - **A binding between SQL literals and living Python stays**: `test_ventanas_barridas_texto.py`,
   `test_ruta_convocatoria_texto.py`, and the bindings in `dominio/test_mascara.py`,
   `test_nif.py`, `test_tipo_entidad.py` and `parseo/test_concesiones.py`. They go red when the
-  Python side moves. Most read the last definition; `test_tipo_entidad.py` (`0016`) and
-  `parseo/test_concesiones.py` (`0007`) still name their file.
+  Python side moves. Most read the last definition (`tests/apoyo/migracion_texto.py`, which
+  goes red when the last migration to mention the object drops it); `test_tipo_entidad.py`
+  (`0016`) and `parseo/test_concesiones.py` (`0007`) still name their file.
+- **`.gitattributes` turns off line-ending conversion** for `migraciones/*.sql` and the three
+  fixtures `HUELLAS` pins: a checkout with `core.autocrlf=true` would otherwise rewrite their
+  bytes, and both pins would go red.
 
 ## Environment
 
-There is no linter or formatter configured.
+`uv run ruff check` (defects only: E4/E7/E9, F, W, B) and `uv run mypy` (over `src/` and `tests/`) must pass;
+see `AGENTS.md`. There is no formatter.
 
 Database tests start a real Postgres via testcontainers (`postgres:16-alpine`,
 overridable with `BOE_AGENT_TEST_IMAGE`); they skip cleanly if Docker is

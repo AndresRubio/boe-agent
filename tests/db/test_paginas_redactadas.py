@@ -11,7 +11,6 @@ Ver docs/superpowers/specs/ingestion/07-layers.md y 05-scope-rules.md.
 """
 
 import hashlib
-import inspect
 import json
 
 import httpx
@@ -2220,24 +2219,38 @@ class TestReanudarUnDiaInterrumpido:
         )
 
 
-class TestElDesempateDelRecorteVigente:
-    """`_recorte_vigente` desempata la "última observación" por `fetched_at DESC,
-    id DESC` en sus dos pasos: el `page_size` vigente (paso 1) y la última
-    observación de cada página (paso 2). `v_cobertura` lleva la misma regla en
-    sus dos subconsultas de `descartes de L0`, y
-    `tests/db/test_vistas.py::TestCadaPaginaCuentaUnaVez::test_dos_recortes_a_la_misma_hora_desempata_el_id`
-    ve el paso 1 de los dos lados.
+class TestRecorteVigenteTiposDeFila:
+    """Revisión de la tarea 2, ronda 2. `_recorte_vigente` devolvía un
+    único tipo de fila con `contenido: str | None`, y `None` era el valor
+    real cuando se llamaba con `con_contenido=False` (el caso de
+    `cobertura`): un contrato implícito -- "si vas a leer `contenido`,
+    acuérdate de pasar `con_contenido=True`" -- que un tercer llamante
+    futuro podía pisar sin ningún aviso, obteniendo `None` donde espera
+    texto y notándolo, si acaso, muy lejos de aquí.
 
-    **El paso 2 no lo ve ningún test de comportamiento**: con `id ASC` en el
-    `ORDER BY pagina, ...` de esta función, los 640 tests de L0, barrido,
-    proyección, conteos, vistas y sus escenarios siguieron verdes (medido el
-    2026-10-13). Por eso se queda como atadura de texto. Viene de
-    `tests/db/test_descartes_vigentes_texto.py`, que buscaba las dos cadenas en
-    el módulo entero: `guardar_pagina` y `reanudacion_almacenada` llevan cada
-    una su copia, así que mutar sólo esta función la dejaba en verde. Aquí se
-    lee el código de la función, no el del módulo. Sin base de datos."""
+    Ahora son dos tipos: `_FilaVigenteConContenido` tiene el campo,
+    `_FilaVigenteSinContenido` no lo tiene en absoluto. Pisar el contrato
+    es un `AttributeError` inmediato, en el sitio exacto donde se pisa,
+    no un valor que viaja.
 
-    def test_desempata_por_fetched_at_e_id_en_los_dos_pasos(self):
-        fuente = inspect.getsource(paginas_redactadas._recorte_vigente)
-        assert "ORDER BY fetched_at DESC, id DESC LIMIT 1" in fuente  # paso 1
-        assert "ORDER BY pagina, fetched_at DESC, id DESC" in fuente  # paso 2
+    Se quitó el 2026-10-13 y volvió el 2026-10-14: con `fila_cls =
+    _FilaVigenteConContenido` también cuando no se pide el contenido, la
+    tanda entera seguía verde, porque ningún llamante de hoy lee el campo
+    sin pedirlo. Este test es el contrato para el siguiente. Sus dos
+    hermanos siguen fuera: lo que veían lo ven
+    `TestLeerVentana::test_las_coordenadas_apuntan_a_la_fila_de_l0_de_cada_registro`
+    y `TestCoberturaReconcilia`."""
+
+    def test_sin_con_contenido_leer_el_campo_lanza_attributeerror(self, conn):
+        _guardar(conn, [UNA_ORGANIZACION], descartados=5)
+
+        recorte = paginas_redactadas._recorte_vigente(
+            conn,
+            ventana=VENTANA,
+            fuente=paginas_redactadas.FUENTE_BDNS,
+            endpoint=bdns.ENDPOINT_CONCESIONES,
+        )
+
+        assert isinstance(recorte.filas[0], paginas_redactadas._FilaVigenteSinContenido)
+        with pytest.raises(AttributeError):
+            _ = recorte.filas[0].contenido

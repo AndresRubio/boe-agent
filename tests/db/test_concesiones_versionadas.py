@@ -995,6 +995,25 @@ class TestFilaIncoherente:
         assert "espejo" in mensaje
         assert "filtro de alcance" not in mensaje
 
+    def test_las_restricciones_espejadas_estan_clasificadas(self):
+        """El subconjunto tiene que serlo de verdad: si un nombre de
+        `RESTRICCIONES_ESPEJADAS_EN_PYTHON` no estuviera en
+        `RESTRICCIONES_DE_ESTE_CODIGO`, el test de completitud contra el
+        catálogo lo daría por no clasificado.
+
+        **Y es el único que vigila el espejo cuando se renombra una CHECK**
+        (revisión adversaria de la ronda 2 de la poda, 2026-10-14; la ronda lo
+        había borrado como duplicado). El test de completitud obliga a poner el
+        nombre nuevo en `RESTRICCIONES_DE_ESTE_CODIGO`, `TestElEspejo` en
+        `CHECK_DE_MASCARA`, y nada obliga a ponerlo en este conjunto: con el
+        nombre viejo aquí, `_traducir` diagnosticaría esa CHECK como fallo de
+        este código y no como espejo que dejó de coincidir. Con
+        `cuarentena_detalle_no_enmascarad` en lugar del nombre real, sólo este
+        test se pone rojo."""
+        assert (
+            concesiones_versionadas.RESTRICCIONES_ESPEJADAS_EN_PYTHON <= concesiones_versionadas.RESTRICCIONES_DE_ESTE_CODIGO
+        )
+
     def test_un_not_null_sube_en_crudo(self, conn):
         """Una `NotNullViolation` no trae `constraint_name` en su
         diagnóstico -- no hay nombre por el que clasificarla -- así que
@@ -1651,7 +1670,9 @@ class TestElEspejoCoincideConElEsquema:
     los nombres cruzados rechazarían los mismos valores con el catálogo igual
     de completo. Lo afirmaban, valor a valor, los rechazos de
     `test_concesiones_versionadas_esquema.py`, podados el 2026-10-13 a favor
-    de esta igualdad, que inserta en crudo los mismos valores."""
+    de esta igualdad, que inserta en crudo los mismos valores. Desde el
+    2026-10-14 también los dos que no insertaba: la máscara con forma de NIF
+    sin espacios y el asterisco dentro de una palabra."""
 
     #: La CHECK que tiene que rechazar el asterisco en cada columna espejada.
     CHECK_DE_MASCARA = {
@@ -1669,6 +1690,13 @@ class TestElEspejoCoincideConElEsquema:
         "7919***** ORGANIZACION",
         "TERMINA EN ASTERISCO *",
         "* EMPIEZA POR ASTERISCO",
+        # Los dos que faltaban (segunda verificación de los borrados de la
+        # ronda 2, 2026-10-14): una máscara con forma de NIF, sin espacios,
+        # que es lo que llega a `nif_beneficiario` (con una CHECK que dejara
+        # pasar el asterisco cuando no hay espacio, la tanda entera seguía
+        # verde), y un asterisco dentro de una palabra.
+        "***7919**",
+        "ORG A*B SL",
         "CON UN NUL EN MEDIO \x00 Y MAS TEXTO",
         "\x00EMPIEZA POR NUL",
     ]
