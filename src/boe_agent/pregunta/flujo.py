@@ -135,7 +135,7 @@ def preguntar(pregunta: str, *, traductor, conectar_chat: Callable[[], psycopg.C
                 break
             r = ejecucion.ejecutar(conn, sql)
             # El plan ya está leído: `libros` no vuelve a Postgres por él.
-            leidos = libros.libros_leidos(r.columnas, r.filas, sql, lambda: plan)
+            leidos = libros.libros_leidos(r.columnas, r.filas, sql, lambda: plan)  # noqa: B023 -- se llama aquí mismo
             cobertura = ejecucion.cobertura_de(conn, leidos) if leidos else ()
             ultima = replace(base, resultado="filas", explicacion=t.explicacion, sql=sql,
                              columnas=r.columnas, filas=r.filas, hay_mas=r.hay_mas,

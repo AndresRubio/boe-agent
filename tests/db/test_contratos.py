@@ -24,25 +24,24 @@ def conn(conexion_bd):
 
 
 def _contrato(**cambios) -> Contrato:
-    base = {
-        "documento_id": "BOE-B-2025-8960",
-        "lote": None,
-        "adjudicatario_raw": "Suministros Fabricados Uno, S.A.",
-        "nif_adjudicatario": "A08435356",
-        "importe_adjudicacion": Decimal("4526.60"),
-        "nif_organo": "Q2826000H",
-        "organo_raw": "Agencia Estatal de Administración Tributaria",
-        "nuts_organo": "ES300",
-        "departamento_codigo": "E05108",
-        "departamento_raw": "MINISTERIO DE HACIENDA",
-        "procedimiento_codigo": "1",
-        "procedimiento_raw": "Abierto",
-        "tipo_contrato_codigo": "1",
-        "tipo_contrato_raw": "Suministros",
-        "fila_hash": "c" * 64,
-    }
-    base.update(cambios)
-    return Contrato(**base)
+    base = Contrato(
+        documento_id="BOE-B-2025-8960",
+        lote=None,
+        adjudicatario_raw="Suministros Fabricados Uno, S.A.",
+        nif_adjudicatario="A08435356",
+        importe_adjudicacion=Decimal("4526.60"),
+        nif_organo="Q2826000H",
+        organo_raw="Agencia Estatal de Administración Tributaria",
+        nuts_organo="ES300",
+        departamento_codigo="E05108",
+        departamento_raw="MINISTERIO DE HACIENDA",
+        procedimiento_codigo="1",
+        procedimiento_raw="Abierto",
+        tipo_contrato_codigo="1",
+        tipo_contrato_raw="Suministros",
+        fila_hash="c" * 64,
+    )
+    return base._replace(**cambios)
 
 
 def _ahora(conn):

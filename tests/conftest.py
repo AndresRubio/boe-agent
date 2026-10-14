@@ -7,6 +7,7 @@ esta máquina, las fixtures hacen pytest.skip en vez de fallar toda la tanda.
 import os
 import uuid
 import warnings
+from collections.abc import Iterator
 from urllib.parse import urlsplit, urlunsplit
 
 import docker.errors
@@ -38,7 +39,7 @@ def _con_base_de_datos(dsn: str, nombre_bd: str) -> str:
 
 
 @pytest.fixture(scope="session")
-def dsn_contenedor() -> str:
+def dsn_contenedor() -> Iterator[str]:
     """DSN de un contenedor Postgres real, vivo durante toda la sesión de tests."""
     contenedor = PostgresContainer(IMAGEN_POSTGRES, driver=None)
     # start() y el resto comparten un único try/finally: si start() falla a

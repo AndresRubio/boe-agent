@@ -40,14 +40,15 @@ Spec: `docs/superpowers/specs/storage/02-importes.md`.
 
 from __future__ import annotations
 
-from datetime import date
 from decimal import Decimal
 from typing import NamedTuple
 
 import psycopg
 
 from boe_agent.db import concesiones_versionadas
-from boe_agent.db.concesiones_versionadas import (
+# CeldaRetenida, TotalL1 y nombre_de_la_poblacion_retenida se reexportan: los tests
+# de la conciliación las importan de aquí.
+from boe_agent.db.concesiones_versionadas import (  # noqa: F401
     CeldaRetenida,
     RetencionCuarentena,
     TotalL1,
@@ -195,6 +196,8 @@ class Celda(_CeldaBase):
         diferencia = self.diferencia
         if diferencia is None:
             return None
+        # Con contrapartida hay clave, y con clave `__new__` exige `retenido`.
+        assert self.retenido is not None
         return diferencia - self.retenido
 
     def linea(self) -> str:
@@ -214,6 +217,14 @@ class Celda(_CeldaBase):
             f"retenido en nuestra cuarentena {self.retenido}, "
             f"sin explicar {self.diferencia_no_retenida}"
         )
+
+
+def _tamano_de_la_diferencia(celda: Celda) -> Decimal:
+    """`abs(diferencia)` de una celda que discrepa: la clave con la que el
+    parte ordena sus discrepancias."""
+    diferencia = celda.diferencia
+    assert diferencia is not None  # una celda que discrepa tiene contrapartida
+    return abs(diferencia)
 
 
 class ResultadoConciliacion(NamedTuple):
@@ -418,7 +429,7 @@ class ResultadoConciliacion(NamedTuple):
             c for c in self.con_retencion if c.l1 is None
         )
         mayores = sorted(
-            self.discrepancias, key=lambda c: abs(c.diferencia), reverse=True
+            self.discrepancias, key=_tamano_de_la_diferencia, reverse=True
         )[:20]
         return "\n".join(
             [

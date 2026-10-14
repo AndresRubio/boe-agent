@@ -146,7 +146,7 @@ def prompt_del_modelo(url: str, modelo: str, *, cliente: httpx.Client | None = N
     no hay nada horneado)."""
     base = url.rstrip("/")
     propio = cliente is None
-    cliente = httpx.Client() if propio else cliente
+    cliente = httpx.Client() if cliente is None else cliente
     try:
         try:
             respuesta = cliente.post(f"{base}/api/show", json={"model": modelo},

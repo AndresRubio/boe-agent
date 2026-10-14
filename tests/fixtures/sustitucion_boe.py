@@ -104,7 +104,7 @@ def _bloque_tras(xml: str, fin_dd_abierto: int) -> int:
     adjudicatarios contiene `<dd>` anidados, y un no-voraz cerraría en el
     primero de dentro, recortando el bloque justo antes de los nombres.
     """
-    profundidad, i = 1, fin_dd_abierto
+    profundidad = 1
     for m in re.finditer(r"</?dd\b[^>]*>", xml[fin_dd_abierto:]):
         profundidad += -1 if m.group(0).startswith("</") else 1
         if profundidad == 0:

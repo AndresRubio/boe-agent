@@ -47,11 +47,11 @@ class ConexionQueNoSeCierra:
         pass
 
 
-def _ejecutar(monkeypatch, capsys, conn, *argumentos) -> tuple[int, list[str], str]:
+def _ejecutar(monkeypatch, capsys, conn, *argumentos) -> tuple[int | str | None, list[str], str]:
     monkeypatch.setattr("sys.argv", ["ficha", *argumentos])
     if conn is not None:
         monkeypatch.setattr(comando, "conectar", lambda: ConexionQueNoSeCierra(conn))
-    codigo = 0
+    codigo: int | str | None = 0
     try:
         comando._main()
     except SystemExit as salida:

@@ -395,7 +395,7 @@ def _filas_metricas() -> dict[str, list[tuple]]:
         n = 23 if vista == "v_metrica_concentracion_convocante" else 2
         filas_vista = []
         for i in range(n):
-            valores = []
+            valores: list[object] = []
             for c in columnas:
                 if c == "version":
                     valores.append(VERSION)
@@ -451,7 +451,7 @@ def _paginas_sinteticas() -> dict[str, list[str]]:
         (("Q2826000H", "ÓRGANO", 3, Decimal("900.00")),),
         (("BOE-B-2025-1", 1, Decimal("900.00")),),
         (("BOE-B-2025-2", 2, 3, Decimal("5000.00")),))
-    resultados = {
+    resultados: dict[str, list[tuple]] = {
         "entidades": [("nif:Q2866001G", "Q2866001G", "CRUZ ROJA", 3, 26)] * 22,
         "convocantes": [],
         "órganos": [("Q2826000H", 1)],

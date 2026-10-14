@@ -209,7 +209,10 @@ def evaluar(etiquetas, clasificar=clasificar) -> tuple[Evaluacion, ...]:
     Lanza `ConjuntoSinEtiquetar` (vía `conjunto_evaluable`) si un estrato no
     exento tiene menos de 30 etiquetas: ninguna precisión sobre cinco filas."""
     evaluables = conjunto_evaluable(etiquetas)
-    pares = [(e.nivel1, e.ruta_concesion, clasificar(e.convocatoria).clase) for e in evaluables]
+    pares: list[tuple[str, str, str]] = []
+    for e in evaluables:
+        assert e.ruta_concesion is not None  # conjunto_evaluable sólo devuelve filas etiquetadas
+        pares.append((e.nivel1, e.ruta_concesion, clasificar(e.convocatoria).clase))
     salida = [
         _medir_estrato(estrato, [(a, b) for n, a, b in pares if n == estrato])
         for estrato in ESTRATOS_EVALUADOS[:-1]

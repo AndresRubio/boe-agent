@@ -147,19 +147,27 @@ def _con_cuaderno(ids, *, cuerpo: str = ANUNCIO, fallan: frozenset[str] = frozen
     sentencia. El cuaderno guarda identificadores y no URLs para que el
     aserto diga qué se volvió a pedir, no cuántas veces se pidió algo.
     """
-    pedidos: list[str] = []
+    return _Cuaderno(ids, cuerpo, fallan)
 
-    def handler(request):
+
+class _Cuaderno:
+    """El manejador de `_con_cuaderno`: se llama como uno de `MockTransport`
+    y apunta en `pedidos` cada anuncio pedido."""
+
+    def __init__(self, ids, cuerpo: str, fallan: frozenset[str]) -> None:
+        self.ids = ids
+        self.cuerpo = cuerpo
+        self.fallan = fallan
+        self.pedidos: list[str] = []
+
+    def __call__(self, request):
         if _es_sumario(request):
-            return httpx.Response(200, content=_sumario_json(ids).encode())
+            return httpx.Response(200, content=_sumario_json(self.ids).encode())
         identificador = str(request.url).rsplit("id=", 1)[-1]
-        pedidos.append(identificador)
-        if identificador in fallan:
+        self.pedidos.append(identificador)
+        if identificador in self.fallan:
             return httpx.Response(404, content=b"<response/>")
-        return httpx.Response(200, content=cuerpo.encode())
-
-    handler.pedidos = pedidos
-    return handler
+        return httpx.Response(200, content=self.cuerpo.encode())
 
 
 def _observaciones(conn, documento_id: str) -> list[str]:

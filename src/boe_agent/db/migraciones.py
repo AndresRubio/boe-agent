@@ -80,7 +80,9 @@ def _checksum(fichero: Path) -> str:
 
 
 def _tabla_migracion_existe(conn: psycopg.Connection) -> bool:
-    (existe,) = conn.execute("SELECT to_regclass('migracion') IS NOT NULL").fetchone()
+    fila = conn.execute("SELECT to_regclass('migracion') IS NOT NULL").fetchone()
+    assert fila is not None  # un SELECT sin FROM devuelve siempre una fila
+    (existe,) = fila
     return existe
 
 

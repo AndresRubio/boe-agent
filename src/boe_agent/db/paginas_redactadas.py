@@ -17,10 +17,9 @@ Invariantes:
 Spec: `docs/superpowers/specs/ingestion/07-layers.md`.
 """
 
-from collections.abc import Callable
 import json
-from datetime import date, datetime
-from typing import NamedTuple
+from datetime import datetime
+from typing import TYPE_CHECKING, NamedTuple
 
 import psycopg
 from psycopg import sql
@@ -370,7 +369,9 @@ def guardar_pagina(
                     PARSER_VERSION,
                 ),
             )
-            (id_fila,) = cur.fetchone()
+            fila = cur.fetchone()
+            assert fila is not None  # un INSERT ... VALUES ... RETURNING devuelve siempre su fila
+            (id_fila,) = fila
             _verificar_ida_y_vuelta(
                 cur, id_fila, canonico, hash_, len(registros), ventana, pagina
             )
@@ -518,7 +519,9 @@ def tiene_observaciones(
             ).format(t=sql.Identifier(TABLA)),
             (fuente, endpoint, ventana),
         )
-        (existe,) = cur.fetchone()
+        fila = cur.fetchone()
+        assert fila is not None  # SELECT EXISTS devuelve siempre una fila
+        (existe,) = fila
     return existe
 
 
@@ -553,14 +556,27 @@ class _FilaVigenteConContenido(NamedTuple):
 #: que devuelve `_recorte_vigente` con `con_contenido=False`. Es un tipo
 #: aparte, sin el campo y no con él a `None`, para que leer `.contenido` aquí
 #: sea un `AttributeError` inmediato y no un valor que viaja.
-_FilaVigenteSinContenido = NamedTuple(
-    "_FilaVigenteSinContenido",
-    [
-        (campo, _FilaVigenteConContenido.__annotations__[campo])
-        for campo in _FilaVigenteConContenido._fields
-        if campo != "contenido"
-    ],
-)
+if TYPE_CHECKING:
+    # Sólo para mypy, que no sabe leer un `NamedTuple(...)` cuyos campos no son
+    # una lista literal: la forma que la rama de ejecución genera. En ejecución
+    # manda la otra rama; si las dos divergen, mypy se equivoca, no el programa.
+    class _FilaVigenteSinContenido(NamedTuple):
+        pagina: int
+        registros: int
+        registros_descartados: int
+        total_elements: int
+        fetched_at: datetime
+        source_url: str
+
+else:
+    _FilaVigenteSinContenido = NamedTuple(
+        "_FilaVigenteSinContenido",
+        [
+            (campo, _FilaVigenteConContenido.__annotations__[campo])
+            for campo in _FilaVigenteConContenido._fields
+            if campo != "contenido"
+        ],
+    )
 
 
 class _RecorteVigente(NamedTuple):
@@ -573,7 +589,7 @@ class _RecorteVigente(NamedTuple):
     #: Una fila por página vigente, en orden de `pagina`. `total_elements` es
     #: el mismo en todas -- ya se comprobó -- y se repite por fila porque sale
     #: de la misma consulta. El tipo de cada fila lo decide `con_contenido`.
-    filas: list[_FilaVigenteSinContenido] | list[_FilaVigenteConContenido]
+    filas: list[_FilaVigenteSinContenido | _FilaVigenteConContenido]
     paginas: int
     registros: int
     descartados: int
@@ -627,7 +643,9 @@ def _recorte_vigente(
         (page_size,) = fila
 
         if con_contenido:
-            fila_cls: type = _FilaVigenteConContenido
+            fila_cls: type[_FilaVigenteConContenido] | type[_FilaVigenteSinContenido] = (
+                _FilaVigenteConContenido
+            )
         else:
             fila_cls = _FilaVigenteSinContenido
         # La única lista de columnas: los campos del tipo elegido, en su orden,
@@ -798,6 +816,7 @@ def leer_ventana(
 
     registros: list[RegistroL0] = []
     for fila in recorte.filas:
+        assert isinstance(fila, _FilaVigenteConContenido)  # lo pedido con `con_contenido=True`
         if not isinstance(fila.contenido, str):
             raise ContenidoAlterado(
                 f"la página {fila.pagina} de {ventana!r} vuelve de la base "

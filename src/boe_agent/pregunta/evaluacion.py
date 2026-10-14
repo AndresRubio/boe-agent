@@ -139,6 +139,7 @@ def puntuar(pregunta: Pregunta, respuesta: Respuesta,
     elif respuesta.resultado != "filas":
         acierto = False
     else:
+        assert respuesta.sql is not None  # una respuesta con filas lleva siempre su SQL (`flujo`)
         acierto = coincide(leer(pregunta.sql_referencia), leer(respuesta.sql),
                            orden=pregunta.orden, decimales=pregunta.decimales)
     return Puntuacion(pregunta, respuesta, acierto, acierto and respuesta.intento == 1)

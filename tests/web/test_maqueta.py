@@ -104,7 +104,9 @@ def test_el_libro_de_una_medida_va_oculto_bajo_su_rotulo():
 
 def _tono(linea: str) -> str:
     html = _pintar([linea], "cobertura")
-    return re.search(r'class="ln medida (tono-[a-z]+)"', html).group(1)
+    tono = re.search(r'class="ln medida (tono-[a-z]+)"', html)
+    assert tono is not None, html
+    return tono.group(1)
 
 
 @pytest.mark.parametrize("pct, tono", (

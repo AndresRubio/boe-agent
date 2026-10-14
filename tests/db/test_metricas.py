@@ -533,7 +533,7 @@ def _lotes_guardados(conn) -> dict:
     Por qué: una cifra de la fixtura no se copia de una corrida; se recalcula
     aquí con Python, y la máscara con `dominio.mascara.contiene_mascara`, la
     misma regla que `LIKE '%*%'` sin ser su copia en SQL."""
-    lotes = {}
+    lotes: dict = {}
     for documento_id, lote, nif, importe, codigo, texto, organo in _todo(
         conn,
         "SELECT documento_id, coalesce(lote, '-'), nif_adjudicatario,"
@@ -560,7 +560,7 @@ def _particion(lotes) -> dict:
 
     Por qué en Python: es la partición escrita otra vez, desde las filas de
     `contrato`, para que la de las vistas tenga contra qué compararse."""
-    partes = {}
+    partes: dict = {}
     for lote in lotes.values():
         organo = partes.setdefault(
             lote["organo"],

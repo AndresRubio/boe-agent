@@ -71,7 +71,7 @@ def _descargar(url: str, modelo: str, *, cliente: httpx.Client | None = None,
     Por qué esperar: `keep_alive: 0` descarga después de contestar, y el
     siguiente candidato debe partir en frío para que su carga se mida."""
     propio = cliente is None
-    cliente = httpx.Client() if propio else cliente
+    cliente = httpx.Client() if cliente is None else cliente
     base = url.rstrip("/")
     try:
         cliente.post(f"{base}/api/generate", json={"model": modelo, "keep_alive": 0},
@@ -210,8 +210,8 @@ def _puntuar_el_tramo(tramo: str, dsn: str, traductor, esquema_texto: str, ejemp
         ilegible = None
 
         def leer(sql: str) -> list[tuple]:
-            leidas.append(sql)  # `puntuar` lee primero la referencia y luego la candidata
-            return ejecucion.leer_todo(lectura, sql)
+            leidas.append(sql)  # noqa: B023 -- `puntuar` la llama en esta vuelta; `puntuar` lee primero la referencia y luego la candidata
+            return ejecucion.leer_todo(lectura, sql)  # noqa: B023 -- ídem
 
         try:
             pt = evaluacion.puntuar(p, r, leer)

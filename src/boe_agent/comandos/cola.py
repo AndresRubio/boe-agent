@@ -145,7 +145,11 @@ def _disponible_en(conn: psycopg.Connection, trabajo: cola.Trabajo) -> datetime:
                 ).format(t=sql.Identifier(cola.TABLA)),
                 (trabajo.fuente, trabajo.ventana),
             )
-            (disponible,) = cur.fetchone()
+            fila = cur.fetchone()
+            # La fila del trabajo existe: se reclamó de la cola, `fallar` la
+            # acaba de escribir y la cola nunca borra.
+            assert fila is not None
+            (disponible,) = fila
     finally:
         conn.rollback()
     return disponible

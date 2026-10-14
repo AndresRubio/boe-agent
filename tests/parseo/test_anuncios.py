@@ -383,8 +383,11 @@ class TestElProcedimientoEntraEnFilaHash:
     def _par(self, viejo: str, nuevo: str) -> tuple[Contrato, Contrato]:
         texto = _anuncio("BOE-B-2025-8960")
         assert texto.count(viejo) == 1, viejo
-        (antes,) = parsear(texto, "BOE-B-2025-8960")
-        (despues,) = parsear(texto.replace(viejo, nuevo), "BOE-B-2025-8960")
+        primero = parsear(texto, "BOE-B-2025-8960")
+        segundo = parsear(texto.replace(viejo, nuevo), "BOE-B-2025-8960")
+        assert isinstance(primero, list) and isinstance(segundo, list)
+        (antes,) = primero
+        (despues,) = segundo
         return antes, despues
 
     def test_cambiar_solo_el_procedimiento_mueve_el_hash(self):
@@ -408,6 +411,10 @@ class TestElProcedimientoEntraEnFilaHash:
         assert antes.fila_hash != despues.fila_hash
 
 
+#: La clave de un adjudicatario fijado: `(documento_id, lote,
+#: adjudicatario_raw, nif_adjudicatario)`; el lote y el NIF pueden faltar.
+Clave = tuple[str, str | None, str, str | None]
+
 #: Lo que el parser `anuncios_l1/4` daba de cada fixtura, **antes de S9c**:
 #: `(documento_id, lote, adjudicatario_raw, nif_adjudicatario) -> importe`,
 #: en el orden en que los devolvía. Calculado el 2026-10-01 con el código de
@@ -418,7 +425,7 @@ class TestElProcedimientoEntraEnFilaHash:
 #: cómo extrae el lote, el nombre o el NIF, cada fila cambiaría de clave y la
 #: re-proyección la leería como un adjudicatario nuevo más otro retirado.
 #: El importe sólo cambia donde S9c dice que cambie: el lote 1 de 1075.
-ANTES_DE_S9C = {
+ANTES_DE_S9C: dict[Clave, Decimal] = {
     ('BOE-B-2025-1075', '1', 'Logística Fabricados Cuatro, S.A', 'B20912408'): Decimal('26255000.00'),
     ('BOE-B-2025-1075', '1', 'Mantenimientos Fabricados Cuatro, S.A', 'A80473424'): Decimal('26255000.00'),
     ('BOE-B-2025-1075', '2', 'Instalaciones Fabricados Cuatro, S.A', None): Decimal('12222000.00'),
@@ -494,7 +501,7 @@ ANTES_DE_S9C = {
 #: porque no es lo que `/4` daba: `/4` y `/5` ponían al segundo adjudicatario
 #: en el lote `"2"`. Las dos en el lote `"1"` es lo que S9d dice (diseño
 #: §2.1): un contrato sin lotes con dos adjudicatarios.
-DESDE_S9D = {
+DESDE_S9D: dict[Clave, Decimal] = {
     ('BOE-B-2025-385', '1', 'Servicios Fabricados Cinco, S.A', 'A81608077'): Decimal('2017174.00'),
     ('BOE-B-2025-385', '1', 'Suministros Fabricados Cinco, S.A', 'B78891421'): Decimal('2017174.00'),
 }

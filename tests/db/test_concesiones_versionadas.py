@@ -41,6 +41,7 @@ from collections.abc import Collection
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import psycopg
 import pytest
@@ -2137,7 +2138,9 @@ def _insertar_l0_pagina(conn, *, pagina: int = 0, page_size: int = 200) -> None:
 
 
 def _cuarentenar(conn, **overrides) -> str:
-    argumentos = {
+    # `dict[str, Any]`: los valores van tal cual a `poner_en_cuarentena`,
+    # mezclados con `overrides`, que a propósito admite cualquier campo.
+    argumentos: dict[str, Any] = {
         "fuente": "bdns",
         "endpoint": "concesiones/busqueda",
         "ventana": VENTANA,

@@ -15,9 +15,9 @@ from boe_agent.dominio.ruta_concesion import Etiqueta, Par
 
 
 def _etiquetas(titulo_base: str):
-    filas = []
+    filas: list[Etiqueta] = []
     for nivel1 in ("ESTADO", "AUTONOMICA", "LOCAL"):
-        for i in range(30):
+        for _ in range(30):
             n = len(filas) + 1
             filas.append(Etiqueta(n, nivel1, f"Premios {titulo_base} {n}", "concurrencia_competitiva",
                                   "x", date(2026, 9, 25), ""))

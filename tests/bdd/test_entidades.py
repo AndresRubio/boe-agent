@@ -233,6 +233,7 @@ def _recuento_por_beneficiario(conn, clave: str | None = None) -> dict[str, int]
 
     Sin `clave`, toda la tabla, que es lo que hace falta donde lo que se
     afirma es "ninguna fila vigente de NINGUNA entidad lleva esta grafía"."""
+    parametros: tuple[object, ...]
     if clave is None:
         donde, parametros = "", ()
     elif clave.startswith("nif:"):

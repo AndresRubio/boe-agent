@@ -2835,7 +2835,9 @@ class TestElParteDeUnaCorridaParada:
     def _parar(self, monkeypatch) -> proyeccion.CuotaDeCuarentenaDeRangoExcedida:
         _plan_de_ventanas(monkeypatch, self._plan)
         with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida) as excinfo:
-            proyectar(object(), self.DESDE, self.HASTA)
+            # `object()` y no una conexión: `_plan_de_ventanas` sustituye
+            # todo lo que tocaría la base, así que nunca se usa.
+            proyectar(object(), self.DESDE, self.HASTA)  # type: ignore[arg-type]
         return excinfo.value
 
     def test_el_mensaje_nombra_la_ventana_en_la_que_se_paro_y_no_otra(self, monkeypatch):
@@ -2864,7 +2866,8 @@ class TestElParteDeUnaCorridaParada:
             mensaje,
         )
         assert publicado is not None, mensaje
-        cuantas, primera, ultima = int(publicado.group(1)), *publicado.group(2, 3)
+        cuantas = int(publicado.group(1))
+        primera, ultima = publicado.group(2, 3)
 
         assert cuantas == len(error.proyectadas) + len(error.con_fallo) == 4
         assert (primera, ultima) == ("2025-03-01", "2025-03-04")

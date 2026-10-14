@@ -7,7 +7,6 @@ dos que no necesitan base de datos no arrastren un contenedor detrás.
 
 from __future__ import annotations
 
-import glob
 import re
 from decimal import Decimal
 from pathlib import Path

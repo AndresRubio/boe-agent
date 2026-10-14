@@ -295,7 +295,7 @@ def reparto_del_rango(
             ).format(t=sql.Identifier(TABLA)),
             (lista, fuente, endpoint),
         )
-        encontrado = dict(cur.fetchall())
+        encontrado: dict[str, str | None] = dict(cur.fetchall())
 
     # Reconstruido desde el calendario, no desde lo que devolvió la consulta:
     # si el `LEFT JOIN` dejara de ser exterior, el día perdido tiene que

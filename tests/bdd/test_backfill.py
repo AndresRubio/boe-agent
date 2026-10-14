@@ -73,6 +73,7 @@ import warnings
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -150,7 +151,9 @@ DERIVA_TOLERADA = 0.05
 PAUSA_RED = 1.0
 
 
-def _cargar(nombre: str) -> dict:
+def _cargar(nombre: str) -> Any:
+    """El JSON de la fixtura `nombre`: un objeto o, como `instrumentos.json`,
+    una lista; cada llamante sabe cuál lee."""
     return json.loads((FIXTURES / nombre).read_text(encoding="utf-8"))
 
 

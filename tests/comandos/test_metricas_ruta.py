@@ -32,7 +32,7 @@ from boe_agent.dominio.ruta_concesion import cargar_prueba, cargar_prueba_febrer
 
 def _fila(nivel1: str, version: str = VERSION, **valores) -> tuple:
     columnas, _ = metricas.COLUMNAS["v_metrica_ruta"]
-    base = dict.fromkeys(columnas, 0)
+    base: dict[str, object] = dict.fromkeys(columnas, 0)
     base.update(version=version, nivel1=nivel1, **valores)
     return ("concesiones", *(base[c] for c in columnas))
 

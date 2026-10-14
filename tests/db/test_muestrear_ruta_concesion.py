@@ -70,7 +70,7 @@ def _fila(indice: int, id_convocatoria: int, convocatoria: str, nivel1: str) -> 
 def _sembrar(conn, convocatorias: list[tuple[int, str, str, bool]]) -> None:
     """`(id_convocatoria, convocatoria, nivel1, lapida)`: cada convocatoria
     con 1 o 2 concesiones (alterna); `lapida` cierra todas sus filas."""
-    filas = []
+    filas: list[dict] = []
     for id_conv, titulo, nivel1, lapida in convocatorias:
         for _ in range(1 + id_conv % 2):
             fila = _fila(len(filas), id_conv, titulo, nivel1)
