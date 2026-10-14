@@ -50,13 +50,17 @@ Feature: Coverage is reconciled, or no figure is published
   # The two pageSizes are two partitions of the same window, not two
   # versions of it, and both are valid observations. L0 deletes nothing,
   # so all four rows stay on disk; what the coverage figure describes is
-  # the most recent slice alone.
+  # the most recent slice alone. And because they are not versions, the
+  # page of 10000 is a new page, not a correction of page 0 of 200: the
+  # coverage cannot tell the two apart -- the row is written either way --
+  # so the last step asks the ingestion itself.
   @db
   Scenario: A window re-ingested at another pageSize reports the current slice, not the mix
     Given the day 2026-09-03 was ingested in pages of 200 and then again in one page of 10000
     When the coverage of that ventana is asked for
     Then the coverage is 291 organisations and 309 personas físicas over 600 declared
     And it is stated over the 1 page of 10000 alone, not over the 4 pages of both slices
+    And the second ingestion stored its page as nueva, not as a correction of the first slice
 
   # The counterweight, and it is load-bearing: a guard that refuses every
   # window would satisfy every scenario above while publishing nothing at

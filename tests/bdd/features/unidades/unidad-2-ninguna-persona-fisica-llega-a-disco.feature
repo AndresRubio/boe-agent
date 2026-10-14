@@ -10,9 +10,9 @@ Feature: No persona física from BDNS reaches disk
   at the edge at all**: every BOE awardee is kept, sole traders included,
   because the state publishes them under a statutory duty. That is the
   other half of one rule -- mirror the source's own disclosure decision --
-  not an exception to this one. Nothing below is relaxed by it: these four
-  scenarios are about BDNS records reaching 'l0_paginas', and all four
-  still refuse exactly what they refused before. The guards named here are
+  not an exception to this one. Nothing below is relaxed by it: these
+  scenarios are about BDNS records reaching 'l0_paginas', and they still
+  refuse exactly what they refused before. The guards named here are
   BDNS-only by construction; BOE reaches none of them.
 
   Three guards hold it up, and they fail in three different directions:
@@ -35,15 +35,18 @@ Feature: No persona física from BDNS reaches disk
       while another is written is the precise shape of the failure this
       project keeps repeating.
 
-  '@db' is on the two scenarios that write to Postgres and on neither of
-  the other two, which refuse before anything reaches the store.
+  Two of the cases live in unit tests since Decision B (2026-10-14), which
+  keeps one copy of each test. The positive side -- three guards that all
+  refuse would be satisfied by a filter that discarded the entire day, so
+  600 records received must be 291 stored and 309 discarded and counted,
+  page by page -- is tests/fuentes/test_bdns.py::TestRecorrerDia::
+  test_el_dia_completo_en_tres_paginas_de_200. The plain refusal at the
+  persistence boundary -- a masked beneficiario in the list, refused and
+  nothing written -- is tests/db/test_paginas_redactadas.py::
+  TestGuardarPagina::test_una_persona_fisica_en_el_lote_lanza_y_no_escribe_nada.
 
-  # The positive side, and it has to be here: three guards that all refuse
-  # would be satisfied by a filter that discarded the entire day.
-  Scenario: Masked beneficiaries are discarded and counted, never silently dropped
-    Given the day 2026-09-03 is served in pages of 200
-    When the day is traversed
-    Then 600 records are received, 291 stored and 309 discarded by scope
+  '@db' is on the scenario that writes to Postgres and not on the other,
+  which refuses before anything reaches the store.
 
   Scenario: A record with no readable 'beneficiario' fails closed rather than passing as an organisation
     Given the day 2026-09-03 is served in pages of 200
@@ -51,13 +54,6 @@ Feature: No persona física from BDNS reaches disk
     When the day is traversed
     Then it is rejected as an absent beneficiario
     And no page is handed to the store
-
-  @db
-  Scenario: A masked beneficiario at the persistence boundary is refused and nothing is written
-    Given a page whose registros include a masked beneficiario
-    When the page is saved
-    Then it is refused as a persona física in L0
-    And nothing is written
 
   # The distinction that makes the guard worth having: it is checked over
   # the bytes about to be written, so a serialisation that diverged from
