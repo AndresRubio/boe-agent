@@ -372,6 +372,42 @@ class TestElLoteCompartidoNoSeLeePorUnNulo:
         )
 
 
+class TestLaBusquedaDeAdjudicatariosNoMiraElDinero:
+    """P3b (`0024`): `buscar_adjudicatarios` encuentra y ordena por cuántas
+    veces aparece un nombre, nunca por el importe, y no aparta ninguna
+    adjudicación por su cifra. Medido el 2026-10-14 (segunda verificación de
+    los borrados de la ronda 2), con una sola de estas en su cuerpo: un filtro
+    `c.importe_adjudicacion > 0`, que aparta en silencio las adjudicaciones de
+    0,00 euros que `0028` admite, dejó la tanda entera en verde; desempatar la
+    grafía preferida por `max(importe)`, u ordenar primero por el dinero
+    conservando las demás claves, dejaron verdes los 558 tests de búsqueda,
+    ficha, lectura, roles y web. Una columna de euros en el resultado sí la ve
+    `test_adjudicatarios.py`."""
+
+    def test_su_cuerpo_no_nombra_ningun_importe(self, catalogo):
+        for f in catalogo.funcion("buscar_adjudicatarios"):
+            encontrado = re.search(r"\bimporte\w*", f.definicion, flags=re.IGNORECASE)
+            assert encontrado is None, encontrado.group(0)
+
+
+class TestElRollupSeUnePorLaClaveDeLaGrafia:
+    """`v_concesion_rollup` encuentra el convocante de cada concesión con UNA
+    igualdad contra `convocante_grafia.clave_grafia`, que es el índice UNIQUE
+    `convocante_grafia_por_triple`. Escrito como tres `IS NOT DISTINCT FROM`
+    sobre `nivel1/2/3` da las mismas filas, así que ningún test de
+    comportamiento lo distingue (con ese join en `0014`, la tanda entera en
+    verde: segunda verificación de los borrados de la ronda 2, 2026-10-14),
+    pero el índice deja de servir. Que la codificación de la vista sea la de
+    la columna generada lo ve
+    `test_vistas_esquema.py::TestLaClaveDelJoinEsLaDeLaColumnaGenerada`."""
+
+    def test_el_join_es_una_igualdad_contra_clave_grafia(self, catalogo):
+        definicion = catalogo.vista("v_concesion_rollup")
+        assert re.search(
+            r"\bJOIN convocante_grafia (\w+) ON [^\n]*= \1\.clave_grafia\b", definicion
+        ), definicion
+
+
 class TestLaBusqueda:
     """P3 (`0018`): el normalizador va a los dos lados, en cada índice y en cada
     función `buscar_*`. Los tests de comportamiento ven el normalizador por
@@ -384,6 +420,9 @@ class TestLaBusqueda:
     `organo_grafia` sin normalizar, o con `'simple'`; el de `concesion` sin su
     `WHERE valid_to IS NULL`; `buscar_convocantes` con la consulta sin
     normalizar, o `VOLATILE`; `buscar_organos` con la columna sin normalizar.
+    `buscar_adjudicatarios` (`0024`) entró el 2026-10-14: `VOLATILE` lo ve
+    `test_adjudicatarios.py` por `EXPLAIN`, pero `IMMUTABLE` dejaba la tanda
+    entera en verde (segunda verificación de los borrados de la ronda 2).
 
     Los atributos se leen de `pg_proc` (`provolatile`, `proisstrict`, el
     lenguaje), no del texto: un `ALTER FUNCTION ... VOLATILE` posterior no
@@ -399,7 +438,31 @@ class TestLaBusqueda:
     )
     #: Sobre tablas versionadas: sólo indexan lo vigente.
     PARCIALES = ("concesion_busqueda_idx", "contrato_busqueda_idx")
-    FUNCIONES = ("buscar_entidades", "buscar_convocantes", "buscar_organos", "buscar_convocatorias")
+    FUNCIONES = (
+        "buscar_entidades",
+        "buscar_convocantes",
+        "buscar_organos",
+        "buscar_convocatorias",
+        "buscar_adjudicatarios",
+    )
+
+    #: Lo que `translate` hace después de `upper()`: cada vocal con tilde o
+    #: diéresis, en las dos cajas, a la suya sin marca, y la eñe se queda.
+    #: Las minúsculas importan con un `LC_CTYPE` que no sube las letras con
+    #: marca; el contenedor de test sí las sube, así que ningún test de
+    #: comportamiento ve que falte una (con `ü` quitada, la tanda entera en
+    #: verde: segunda verificación de los borrados de la ronda 2, 2026-10-14).
+    ACENTOS = dict(zip("ÁÉÍÓÚÜáéíóúüñ", "AEIOUUAEIOUUÑ"))
+
+    def test_el_normalizador_quita_cada_tilde_en_las_dos_cajas_y_deja_la_enye(self, catalogo):
+        for f in catalogo.funcion("normalizar_busqueda"):
+            pares = re.findall(r"'([^']*)'\s*,\s*'([^']*)'\s*\)", f.definicion)
+            assert pares, f.definicion
+            desde, hacia = pares[-1]  # los dos últimos argumentos: los de `translate`
+            assert len(desde) == len(hacia), (desde, hacia)
+            traduce = dict(zip(desde, hacia))
+            assert {c: traduce.get(c) for c in self.ACENTOS} == self.ACENTOS, (desde, hacia)
+            assert "Ñ" not in traduce, (desde, hacia)
 
     def test_el_normalizador_es_inmutable_y_estricto(self, catalogo):
         # Inmutable porque va dentro de seis expresiones de índice. Hoy
