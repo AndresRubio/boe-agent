@@ -12,7 +12,8 @@ el barrido de su fuente); aquí sólo están el cerrojo y el contador.
 
 Invariantes:
 - Una fila no se borra nunca. `dead_letter` sólo se abandona por
-  `encolar(..., reabrir=True)`, explícito; `hecho` no lo resetea nadie.
+  `encolar(..., reabrir=True)`, explícito; `hecho` sólo vuelve a `pendiente`
+  por `encolar(..., rebarrer=True)`, explícito.
 - Sólo quien tiene el reclamo cambia el estado: `completar` y `fallar` sobre
   una fila que no está `en_curso` lanzan `TransicionInvalida`.
 - Un arrendamiento caducado se puede volver a reclamar y **no cuenta como
@@ -97,7 +98,8 @@ class TransicionInvalida(ErrorIngesta):
     Por qué: el estado de una fila sólo lo cambia quien la tiene reclamada.
     Completar un `pendiente` saltaría el día sin haberlo hecho, y fallar un
     `hecho` o un `dead_letter` reabriría por la puerta de atrás lo que sólo
-    `encolar(..., reabrir=True)` puede reabrir."""
+    `encolar(..., rebarrer=True)` o `encolar(..., reabrir=True)` pueden
+    reabrir."""
 
 
 def _exigir_transaccion_explicita(conn: psycopg.Connection, funcion: str) -> None:
@@ -127,6 +129,7 @@ def encolar(
     fuente: str,
     ventanas: Sequence[str],
     reabrir: bool = False,
+    rebarrer: bool = False,
     ahora: datetime | None = None,
 ) -> dict[str, int]:
     """Pone en la cola cada una de `ventanas` que no tenga ya fila, como
@@ -136,11 +139,14 @@ def encolar(
     CONFLICT DO NOTHING`): encolar un `hecho` lo deja `hecho`. Con
     `reabrir=True`, además, las que estén en `dead_letter` vuelven a
     `pendiente` con `intentos = 0`, sin `ultimo_error` y disponibles desde
-    `ahora`; ninguna otra cambia.
+    `ahora`. Con `rebarrer=True`, lo mismo les pasa a las que estén `hecho`.
+    Las dos banderas son independientes, y ninguna toca un `pendiente`, un
+    `en_curso` ni un `fallido`.
 
-    Devuelve `{nuevas, ya_encoladas, reabiertas}` sobre las ventanas
-    distintas de la lista: `nuevas + ya_encoladas` es cuántas hay, y las
-    `reabiertas` están entre las `ya_encoladas`.
+    Devuelve `{nuevas, ya_encoladas, reabiertas, rearmadas}` sobre las
+    ventanas distintas de la lista, con las cuatro claves siempre: `nuevas +
+    ya_encoladas` es cuántas hay, y las `reabiertas` y las `rearmadas` están
+    entre las `ya_encoladas`.
 
     `ValueError` si `conn.autocommit` es True o `ahora` no lleva zona. Una
     `fuente` fuera de `{'bdns', 'boe'}` o una ventana que no es ISO sube cruda
@@ -151,14 +157,20 @@ def encolar(
     Por qué `reabrir` es la única salida de `dead_letter`: un día que agotó
     sus intentos tiene un problema que reintentar solo no arregla, y volver a
     procesarlo es una decisión de una persona, que se escribe en la llamada.
-    Por qué no resetea un `hecho`: lo que un día vale lo dicen los libros
-    (`conteos_dia`, `observaciones_boe`), y el re-barrido de un día hecho es
-    encolarlo en una cola nueva, no desandar ésta."""
+    Por qué `rebarrer` re-arma la misma fila: la clave es `(fuente,
+    ventana)` y `fuente` es un conjunto cerrado de dos, así que un día no
+    tiene otra fila donde volver a encolarse, y sin esto un `hecho` no se
+    vuelve a reclamar nunca mientras la fuente sigue moviéndose detrás de él
+    (altas tardías, retiradas). No reescribe nada de lo que el día valió: eso
+    lo dicen los libros (`conteos_dia`, `observaciones_boe`), a los que el
+    re-barrido añade y nunca quita. Por qué `intentos` vuelve a 0: un
+    re-barrido es un ciclo nuevo y el presupuesto de `MAXIMO_INTENTOS` es
+    suyo entero; lo que costó el anterior también está en los libros."""
     _exigir_transaccion_explicita(conn, "encolar")
     _exigir_zona(ahora)
     distintas = list(dict.fromkeys(ventanas))
     if not distintas:
-        return {"nuevas": 0, "ya_encoladas": 0, "reabiertas": 0}
+        return {"nuevas": 0, "ya_encoladas": 0, "reabiertas": 0, "rearmadas": 0}
 
     parametros = {"fuente": fuente, "ventanas": distintas, "ahora": ahora}
     with conn.cursor() as cur:
@@ -189,10 +201,26 @@ def encolar(
             )
             reabiertas = len(cur.fetchall())
 
+        rearmadas = 0
+        if rebarrer:
+            cur.execute(
+                sql.SQL(
+                    "UPDATE {t} SET estado = 'pendiente', intentos = 0, "
+                    "ultimo_error = NULL, disponible_en = {ahora}, "
+                    "actualizado_en = {ahora} "
+                    "WHERE fuente = %(fuente)s AND ventana = ANY(%(ventanas)s) "
+                    "AND estado = 'hecho' "
+                    "RETURNING ventana"
+                ).format(t=sql.Identifier(TABLA), ahora=_AHORA),
+                parametros,
+            )
+            rearmadas = len(cur.fetchall())
+
     return {
         "nuevas": nuevas,
         "ya_encoladas": len(distintas) - nuevas,
         "reabiertas": reabiertas,
+        "rearmadas": rearmadas,
     }
 
 
