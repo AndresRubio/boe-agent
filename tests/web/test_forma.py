@@ -126,6 +126,12 @@ def test_sentido_alto_es_bueno(etiqueta):
 @pytest.mark.parametrize("linea", (
     "concesiones/cuarentena: 3/41178 = 0.007%  [concesiones]",
     "   dias en dead_letter: 0/59 = 0.000%  [dias]",
+    # `0032` (B3, B4): defectos, aunque compartan «de L0» con `descartes de L0`
+    # (neutra) y «ventanas» con `ventanas del mes barridas` (alto es bueno).
+    "concesiones/cuarentena con concesion vigente: 1/3 = 33.333%  [registros]",
+    "concesiones/ventanas de L0 sin reflejo en L1: 3/59 = 5.085%  [ventanas]",
+    "   ventanas de L0 sin reflejo en L1: 3/59 = 5.085%  [ventanas]",
+    "contratos/formalizaciones de L0 sin contrato ni cuarentena: 2/1238 = 0.162%  [anuncios]",
 ))
 def test_sentido_bajo_es_bueno(linea):
     assert _uno(linea).extra["sentido"] == "bajo_es_bueno"

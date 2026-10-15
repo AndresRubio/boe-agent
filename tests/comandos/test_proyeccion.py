@@ -1371,6 +1371,121 @@ class TestUnaFilaAbiertaPorRegistro:
         assert resumen["sustituidas"] == 2 + 3 + 4
 
 
+def _cobertura_de_concesiones(conn, figura: str) -> tuple:
+    """`(numerador, denominador)` de una fila sin ventana de `v_cobertura`."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT numerador, denominador FROM v_cobertura"
+            " WHERE libro = 'concesiones' AND figura = %s AND ventana IS NULL",
+            (figura,),
+        )
+        return cur.fetchone()
+
+
+def _registros_intentados(conn) -> tuple[int, int]:
+    """El par de `concesiones / cuarentena` contado en Python: los registros
+    con cuarentena abierta, y los de la unión con los que tienen concesión
+    vigente. Un registro es su `id` (aquí todos lo tienen) en su ventana."""
+    abiertos = {
+        (f.ventana, f.id_origen) for f in concesiones_versionadas.cuarentena_pendiente(conn)
+    }
+    with conn.cursor() as cur:
+        cur.execute("SELECT fecha_concesion, id FROM concesion WHERE valid_to IS NULL")
+        vigentes = {(fecha.isoformat(), id_) for fecha, id_ in cur.fetchall()}
+    return len(abiertos), len(abiertos | vigentes)
+
+
+@pytest.mark.db
+class TestLaCoberturaCuentaCadaRegistroUnaVez:
+    """B3 de punta a punta: lo que deja la proyección (una fila abierta por
+    registro) y lo que `v_cobertura` cuenta (`0032`, cada registro una vez,
+    también cuando su versión anterior sigue vigente)."""
+
+    def test_tras_re_paginar_el_registro_roto_cuenta_una_vez_en_cada_termino(self, conn):
+        _cargar_taxonomia_instrumentos(conn)
+        id_roto = _cargar_fixture_en_l0_con_convocatoria_nul(conn)
+        proyectar_ventana(conn, ventana=VENTANA)
+        _cargar_fixture_en_l0_con_convocatoria_nul(conn, page_size=servidor_concesiones.TOTAL)
+        proyectar_ventana(conn, ventana=VENTANA)
+
+        par = _cobertura_de_concesiones(conn, "cuarentena")
+        assert par == _registros_intentados(conn) == (1, 291)
+        # Ni siquiera tiene versión vigente: nunca se escribió.
+        assert id_roto not in {f["id"] for f in concesiones_versionadas.vigentes(conn, ventana=VENTANA)}
+        assert _cobertura_de_concesiones(conn, "cuarentena con concesion vigente") == (0, 1)
+
+    def test_un_registro_con_su_version_anterior_vigente_cuenta_una_vez(self, conn):
+        """El caso de `ids_cuarentenados`: escrito limpio en una pasada, roto en
+        la observación siguiente; la versión anterior sigue vigente y el
+        registro es UNO intentado, en cuarentena y con concesión vigente."""
+        _cargar_fixture_en_l0(conn)
+        _cargar_taxonomia_instrumentos(conn)
+        proyectar_ventana(conn, ventana=VENTANA)
+        id_roto = _cargar_fixture_en_l0_con_convocatoria_nul(conn)
+        proyectar_ventana(conn, ventana=VENTANA)
+
+        assert id_roto in {f["id"] for f in concesiones_versionadas.vigentes(conn, ventana=VENTANA)}
+        assert _cobertura_de_concesiones(conn, "cuarentena") == _registros_intentados(conn) == (1, 291)
+        assert _cobertura_de_concesiones(conn, "cuarentena con concesion vigente") == (1, 1)
+
+
+def _reflejo(conn) -> tuple:
+    return _cobertura_de_concesiones(conn, "ventanas de L0 sin reflejo en L1")
+
+
+def _reflejo_contado(conn) -> tuple[int, int]:
+    """La misma fila contada en Python: por cada ventana con páginas en L0, lo
+    que su recorte vigente sostiene (`paginas_redactadas.cobertura`, la regla
+    que lee la proyección) frente a lo que L1 sostiene de ella (concesión
+    vigente o cuarentena abierta, cada registro una vez)."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT DISTINCT ventana FROM l0_paginas")
+        ventanas = [v for (v,) in cur.fetchall()]
+        cur.execute("SELECT fecha_concesion, id FROM concesion WHERE valid_to IS NULL")
+        en_l1 = {(fecha.isoformat(), id_) for fecha, id_ in cur.fetchall()}
+    en_l1 |= {(f.ventana, f.id_origen) for f in concesiones_versionadas.cuarentena_pendiente(conn)}
+    sin_reflejo = [
+        v
+        for v in ventanas
+        if paginas_redactadas.cobertura(conn, ventana=v)["registros"]
+        != sum(1 for ventana, _ in en_l1 if ventana == v)
+    ]
+    return len(sin_reflejo), len(ventanas)
+
+
+@pytest.mark.db
+class TestElReflejoDeL0EnL1:
+    """B4 de punta a punta (`0032`, `ventanas de L0 sin reflejo en L1`): una
+    ventana recogida y sin proyectar se ve; proyectada, deja de verse; y una
+    observación nueva de L0 que cambia la cuenta la vuelve a ver hasta que se
+    reproyecta. Lo que S9b sólo vio por un código de salida."""
+
+    def test_recogida_proyectada_y_re_observada(self, conn):
+        _cargar_taxonomia_instrumentos(conn)
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=10)
+        assert _reflejo(conn) == _reflejo_contado(conn) == (1, 1)
+
+        proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+        assert _reflejo(conn) == _reflejo_contado(conn) == (0, 1)
+
+        # La fuente publica uno menos: L0 lo sabe y L1 todavía no.
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=9)
+        assert _reflejo(conn) == _reflejo_contado(conn) == (1, 1)
+
+        proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+        assert _reflejo(conn) == _reflejo_contado(conn) == (0, 1)
+
+    def test_lo_que_sigue_en_cuarentena_tambien_es_reflejo(self, conn):
+        """Un registro que no se pudo escribir está en L1 como cuarentena: la
+        ventana proyectada con uno roto no es una ventana sin reflejo."""
+        _cargar_taxonomia_instrumentos(conn)
+        _cargar_fixture_en_l0_con_convocatoria_nul(conn)
+        proyectar_ventana(conn, ventana=VENTANA)
+
+        assert len(concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)) == 1
+        assert _reflejo(conn) == _reflejo_contado(conn) == (0, 1)
+
+
 class TestSinRedEstructural:
     """El criterio de aceptación de la unidad, hecho estructural: ninguna
     función del módulo puede recibir un cliente HTTP, se llame como se llame
