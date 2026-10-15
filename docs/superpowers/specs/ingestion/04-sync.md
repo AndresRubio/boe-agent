@@ -2,6 +2,11 @@
 
 ## Trailing re-sweep, not a forward watermark
 
+> *How it runs (2026-10-15, `PROGRESS.md` §52): `cola rebarrer bdns <hoy-N> <hoy>` re-arms the
+> window's done days and `cola procesar bdns` re-probes each one, re-paging only a day whose
+> count moved. N is the owner's decision; the lags below are why it is long. A periodic full
+> re-sweep for in-place corrections (the known gap below) is not built.*
+
 The API filters on `fechaConcesion` (award date), but records appear far later. Sampling 2,000 January-2026 grants:
 
 ```

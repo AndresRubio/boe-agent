@@ -151,6 +151,12 @@ cola procesar bdns|boe  [--maximo N]          # applies migrations, claims one a
 cola estado   bdns|boe  DESDE  HASTA          # read-only: exigir_tablas, exits 2 if 0021 is missing
 ```
 
+> *2026-10-15, the review fixes (`PROGRESS.md` §52, B1): a fifth sub-command, `cola rebarrer
+> bdns|boe DESDE HASTA` (applies migrations, no request), re-arms a range's `hecho` days as
+> `pendiente` with `intentos = 0` so `procesar` sweeps them again; `encolar(...,
+> rebarrer=True)` underneath. Without it a `hecho` day was never claimed again, and the daily
+> re-sweep this design names could not run. `reabrir` was the fourth, added by O1 itself.*
+
 `procesar` loop: `reclamar(n=1)` → run the day through the **existing public sweep** for one
 window — `barrido.barrer(conn, cliente, desde=v, hasta=v)` or
 `barrido_boe.barrer(conn, cliente, desde=v, hasta=v)` — → if the resumen's `_motivos_de_salida`
@@ -175,7 +181,8 @@ two `v_cobertura` companions verbatim.
 ## 3. Derived and recomputable
 
 The queue holds no fact about the source. Every row can be dropped and re-created from a
-range and the ledgers say what the day's state is; `encolar` never resets a `hecho`. It is
+range and the ledgers say what the day's state is; `encolar` never resets a `hecho` *(since
+2026-10-15 only `encolar(..., rebarrer=True)` does, explicitly)*. It is
 therefore **not versioned** and **not append-only** (the one table in the house that
 `UPDATE`s in place), and `AGENTS.md`'s append-only rule gets a dated exception naming this
 table and why: the row is a lock and a counter, not a record of what the source published.

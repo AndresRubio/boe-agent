@@ -63,6 +63,10 @@ Claim with `SELECT … FOR UPDATE SKIP LOCKED`. Exponential backoff via `disponi
 > `v_cobertura` companion per libro. Design:
 > [`2026-09-23-unidad-o1-cola-design.md`](../2026-09-23-unidad-o1-cola-design.md).*
 
+> *2026-10-15 (`PROGRESS.md` §52): a `hecho` day is never claimed again unless re-armed, so the
+> daily sync is `cola rebarrer <fuente> <hoy-N> <hoy>` then `cola procesar <fuente>`; the
+> earlier recipe with `cola encolar` swept only the days never queued.*
+
 ## The seam
 
 One interface, so the runner is swappable:

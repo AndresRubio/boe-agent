@@ -4942,7 +4942,10 @@ written and unapplied there.** Built in a `/loop` with Opus subagents, one per t
   `version_id DESC` tie-break is a `0023` if it ever does *(a `0024` now: `0023` is S8b, §30)*.*
   A cron line for the daily re-sweep is an environment concern:
   `cola encolar bdns <hoy-400d> <hoy>` then `cola procesar bdns` (the 562-day lag measured
-  in `04-sync.md` says the window is a decision, not a constant).
+  in `04-sync.md` says the window is a decision, not a constant). *(That recipe re-swept only
+  the days never queued before: `encolar` leaves a `hecho` as it is, so after the first night
+  it ran one day, not 400. Found by the 2026-10-15 review; since §52 the recipe is
+  `cola rebarrer bdns <hoy-N> <hoy>` then `cola procesar bdns`.)*
 - **`bdns_convocatorias`** as a `fuente` waits for an ingest; the CHECK is closed on purpose.
 - **Materialisation** and the second process sharing a queue: both wait for a measured
   rate (`04-sync.md` §Request discipline).
