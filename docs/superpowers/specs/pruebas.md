@@ -66,7 +66,9 @@ class of one) that went when their migrations were pinned (next section). What t
 pinned about their own file, the pin covers; the rules about the current schema they carried
 live on the live definition, in `tests/db/test_definiciones_vigentes.py`, or in a behaviour
 test that was mutated red first. `test_ventanas_barridas_texto.py` (cited by `0017`) and
-`test_ruta_convocatoria_texto.py` (cited by `0027`) still exist.
+`test_ruta_convocatoria_texto.py` (cited by `0027`) still exist, and so do
+`test_cobertura_texto.py` (cited by `0032`) and `test_cuarentena_por_registro_y_reflejo_texto.py`,
+`0032`'s own text checks, which go in the change that adds `0032` to `CONGELADAS`.
 
 ### Frozen migrations are pinned, and rules go on the live definition
 
@@ -97,7 +99,10 @@ test that was mutated red first. `test_ventanas_barridas_texto.py` (cited by `00
   `l0_paginas` can't, because `l0_paginas_grano` makes `fetched_at` unique within a page of a
   cut.
 - **A binding between SQL literals and living Python stays**: `test_ventanas_barridas_texto.py`,
-  `test_ruta_convocatoria_texto.py`, and the bindings in `dominio/test_mascara.py`,
+  `test_ruta_convocatoria_texto.py`, `test_cobertura_texto.py` (the formalización pattern,
+  literal and endpoint of `v_cobertura`, bound to `anuncios.PATRON_MODALIDAD` and
+  `MODALIDAD_ADJUDICA`, and the quarantine record key it shares with
+  `concesiones_versionadas`), and the bindings in `dominio/test_mascara.py`,
   `test_nif.py`, `test_tipo_entidad.py` and `parseo/test_concesiones.py`. They go red when the
   Python side moves. Most read the last definition (`tests/apoyo/migracion_texto.py`, which
   goes red when the last migration to mention the object drops it); `test_tipo_entidad.py`

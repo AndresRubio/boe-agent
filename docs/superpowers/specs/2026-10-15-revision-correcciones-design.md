@@ -69,7 +69,8 @@ read: `BeneficiarioAusente` names a type, `FiltroDeFechaIgnorado` a date, and
 **What happens.** A `cuarentena` row's grain includes the L0 observation (`page_size`,
 `fetched_at`) and `parser_version`. When a window is re-paged, or re-projected with a new
 parser, a still-failing record gets a **new** pending row and the old one stays pending
-forever: `proyeccion._cerrar_las_cuarentenas_que_esta_pasada_ha_escrito` skips rows whose
+forever: `proyeccion._cerrar_las_cuarentenas_que_esta_pasada_ha_escrito` (renamed
+`…_ha_vuelto_a_juzgar` by this change) skips rows whose
 observation is not the current one, and `reprocesar_cuarentena` only counts them
 (`sin_observacion_vigente`). Then:
 
@@ -144,7 +145,11 @@ It re-creates `v_cobertura` (the whole body of `0031`, one row changed, three ad
 nothing else: no table, no column, no write. `0001`–`0031` are frozen and untouched. The
 chat prompt and its fingerprint (`3ef39f777eb8`) do not change: the fingerprint covers the
 schema text and the examples, not the view's rows, and the chat's companion card reads every
-ledger-wide row of the libros it touched.
+ledger-wide row of the libros it touched. *(Found in the build: one prompt rule,
+`pregunta/instrucciones.py`, lists the figures of `v_cobertura` by name, and the three new
+ones are not in it. The companion card shows them anyway; a question that needs one by name
+is answered without it. Adding them changes the fingerprint, so the model is re-baked and
+re-scored: the owner's call, `pendientes.md` C8.)*
 
 ## 6. For the owner — read-only measurement on 5433
 

@@ -84,6 +84,10 @@ Separate from the ledger, reviewable. Each record retains:
 
 A parser fix **reprocesses quarantined records from L0 with no network traffic**.
 
+> *2026-10-15 (`PROGRESS.md` §52, B3): a record keeps one open quarantine row. When a window
+> is projected from a newer observation or with another parser, the rows of the earlier one
+> are closed as superseded (a note in `detalle`), not left open beside the new one.*
+
 ## Coverage as a published number
 
 Every view carries `N records quarantined · €X unattributed` beside the headline — not in a methodology page nobody opens. Quarantine above threshold pages a human rather than quietly degrading.
