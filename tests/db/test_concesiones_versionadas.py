@@ -2399,6 +2399,85 @@ class TestMarcarResuelta:
         conn.rollback()
 
 
+@pytest.mark.db
+class TestMarcarSustituida:
+    """B3 (diseño `2026-10-15-revision-correcciones-design.md`, DR-3): una
+    fila que una proyección posterior de su ventana ha vuelto a juzgar desde
+    otra observación de L0, o con otro parser, se cierra -- pero no como
+    admitida. `resuelta_en` se pone igual que en `marcar_resuelta`, y el
+    `detalle` se queda con la nota que lo distingue, como ya hace una fila
+    reabierta."""
+
+    def _una_pendiente(self, conn):
+        _insertar_l0_pagina(conn)
+        _cuarentenar(conn)
+        conn.commit()
+        (fila,) = cuarentena_pendiente(conn)
+        return fila
+
+    def _leer(self, conn, id_cuarentena: int):
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT resuelta_en, detectada_en, detalle FROM cuarentena WHERE id = %s",
+                (id_cuarentena,),
+            )
+            return cur.fetchone()
+
+    def test_cierra_la_fila_y_le_cuelga_la_nota(self, conn):
+        fila = self._una_pendiente(conn)
+
+        concesiones_versionadas.marcar_sustituida(conn, id_cuarentena=fila.id)
+        conn.commit()
+
+        assert cuarentena_pendiente(conn) == []
+        resuelta_en, detectada_en, detalle = self._leer(conn, fila.id)
+        assert resuelta_en is not None and resuelta_en >= detectada_en
+        # El detalle de antes, entero, y la nota detrás: lo que se supo del
+        # registro no se pierde por cerrarlo.
+        assert detalle == fila.detalle + concesiones_versionadas.NOTA_SUSTITUIDA
+
+    def test_la_nota_dice_que_no_se_admitio_y_la_tabla_la_acepta(self):
+        # `cuarentena_detalle_no_enmascarado` rechaza un `*`, y Postgres no
+        # guarda un NUL en `text`: la nota no puede llevar ninguno de los dos,
+        # o cerrar la fila tiraría la ventana entera.
+        nota = concesiones_versionadas.NOTA_SUSTITUIDA
+        assert mascara.MASCARA not in nota
+        assert "\x00" not in nota
+        assert "sustituida" in nota and "no se admiti" in nota
+
+    def test_una_fila_ya_resuelta_no_se_toca(self, conn, monkeypatch):
+        """Ni `resuelta_en` ni el `detalle` se mueven, y no sale ninguna
+        escritura: una fila admitida no pasa a sustituida por una segunda
+        marca, y cerrar dos veces no reescribe cuándo se cerró."""
+        fila = self._una_pendiente(conn)
+        marcar_resuelta(conn, id_cuarentena=fila.id)
+        conn.commit()
+        antes = self._leer(conn, fila.id)
+
+        espia = EspiaSQL(monkeypatch)
+        concesiones_versionadas.marcar_sustituida(conn, id_cuarentena=fila.id)
+        conn.commit()
+
+        assert espia.escrituras() == []
+        assert self._leer(conn, fila.id) == antes
+
+    def test_un_id_que_no_existe_es_un_error_de_uso(self, conn):
+        with pytest.raises(ValueError):
+            concesiones_versionadas.marcar_sustituida(conn, id_cuarentena=424242)
+        conn.rollback()
+
+    def test_sin_transaccion_no_escribe(self, conn):
+        fila = self._una_pendiente(conn)
+        conn.rollback()  # la lectura de arriba dejó una transacción abierta
+        conn.autocommit = True
+        try:
+            with pytest.raises(ValueError):
+                concesiones_versionadas.marcar_sustituida(conn, id_cuarentena=fila.id)
+        finally:
+            conn.autocommit = False
+        assert [f.id for f in cuarentena_pendiente(conn)] == [fila.id]
+
+
 # --- completitud contra el catálogo -----------------------------------------
 
 

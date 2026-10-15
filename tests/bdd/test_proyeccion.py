@@ -385,6 +385,7 @@ def _el_reparto_cuadra(contexto_historial, corregidas, sin_cambios):
         lapidas=0,
         cuarentenados=0,
         reabiertas=0,
+        sustituidas=0,
     )
 
 
@@ -670,6 +671,7 @@ def _resultado_a_cero_sin_error(contexto_lote_vacio):
         lapidas=0,
         cuarentenados=0,
         reabiertas=0,
+        sustituidas=0,
     )
 
 

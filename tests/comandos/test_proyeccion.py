@@ -417,6 +417,30 @@ def _suma_ayuda_equivalente_del_fixture() -> Decimal:
     return total
 
 
+def _fila_de_cuarentena(conn, id_cuarentena: int) -> concesiones_versionadas.FilaCuarentena:
+    """Una fila de `cuarentena` por su `id`, resuelta o no: `cuarentena_pendiente`
+    sólo devuelve las abiertas, y lo que se mira aquí es cómo se cerró una."""
+    columnas = ", ".join(concesiones_versionadas.FilaCuarentena._fields)
+    with conn.cursor() as cur:
+        cur.execute(f"SELECT {columnas} FROM cuarentena WHERE id = %s", (id_cuarentena,))
+        return concesiones_versionadas.FilaCuarentena(*cur.fetchone())
+
+
+def _exigir_sustituida(conn, id_cuarentena: int) -> None:
+    """B3: cerrada, y cerrada como SUSTITUIDA -- con la nota detrás de su
+    `detalle` --, no como admitida."""
+    fila = _fila_de_cuarentena(conn, id_cuarentena)
+    assert fila.resuelta_en is not None, f"la fila {id_cuarentena} sigue abierta"
+    assert fila.detalle.endswith(concesiones_versionadas.NOTA_SUSTITUIDA), fila.detalle
+
+
+def _exigir_admitida(conn, id_cuarentena: int) -> None:
+    """Cerrada como ADMITIDA: `resuelta_en` puesto y ninguna nota de sustituida."""
+    fila = _fila_de_cuarentena(conn, id_cuarentena)
+    assert fila.resuelta_en is not None, f"la fila {id_cuarentena} sigue abierta"
+    assert concesiones_versionadas.NOTA_SUSTITUIDA not in fila.detalle, fila.detalle
+
+
 @pytest.mark.db
 class TestExtremoAExtremo:
     """Criterio 1 del brief: el fixture entero, de L0 a L1, con la
@@ -438,6 +462,7 @@ class TestExtremoAExtremo:
             lapidas=0,
             cuarentenados=0,
             reabiertas=0,
+            sustituidas=0,
         )
         assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA)) == 291
         assert concesiones_versionadas.cuarentena_pendiente(conn) == []
@@ -897,11 +922,13 @@ class TestCuarentenaYReproceso:
         assert resumen["admitidas"] == 0
         assert resumen["sin_observacion_vigente"] == 1
         pendientes_despues = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
-        # La fila vieja sigue sin resolver -- sigue apuntando a una
-        # observación que ya no es la vigente --, y aparece una fila
-        # nueva para el mismo registro roto, ahora en su nueva posición.
-        assert {f.id for f in pendientes_despues} >= {id_fila_vieja}
-        assert any(f.id_origen == id_roto and f.posicion == 1 for f in pendientes_despues)
+        # B3 (2026-10-15): la fila vieja ya no queda abierta para siempre. La
+        # reproyección ha vuelto a juzgar el registro en su nueva posición, así
+        # que la vieja se cierra como SUSTITUIDA -- no como admitida, que es lo
+        # que N-1 prohíbe -- y el registro roto queda con una sola fila
+        # abierta, la de la observación vigente.
+        assert [(f.id_origen, f.posicion) for f in pendientes_despues] == [(id_roto, 1)]
+        _exigir_sustituida(conn, id_fila_vieja)
         vigente = next(f for f in concesiones_versionadas.vigentes(conn, ventana=VENTANA) if f["id"] == id_roto)
         assert vigente is not None  # sigue vigente con su versión anterior, no perdido
 
@@ -972,8 +999,12 @@ class TestCuarentenaYReproceso:
         assert resumen["admitidas"] == 0
         assert resumen["sin_observacion_vigente"] == 1
         pendientes_despues = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
-        assert any(f.id == id_fila_vieja and f.resuelta_en is None for f in pendientes_despues)
-        assert any(f.id_origen == id_roto and f.page_size == page_size_nuevo for f in pendientes_despues)
+        # B3 (2026-10-15): una sola fila abierta, la del `page_size` nuevo; la
+        # vieja, cerrada como sustituida y no como admitida.
+        assert [(f.id_origen, f.page_size) for f in pendientes_despues] == [
+            (id_roto, page_size_nuevo)
+        ]
+        _exigir_sustituida(conn, id_fila_vieja)
 
     def test_el_detalle_distingue_id_ausente_de_id_desbordado(self, conn):
         """Re-revisión: dos vías distintas dejan `id_origen IS NULL`, y
@@ -1145,6 +1176,199 @@ class TestCuarentenaYReproceso:
         assert resumen["sin_id_origen"] == 0
         assert resumen["sin_observacion_vigente"] == 0
         assert concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA) == pendientes_antes
+
+
+@pytest.mark.db
+class TestUnaFilaAbiertaPorRegistro:
+    """B3 (diseño `2026-10-15-revision-correcciones-design.md`, DR-3): el grano
+    de `cuarentena` lleva la observación de L0 y el parser, así que re-paginar
+    una ventana, o reproyectarla con otro parser, le daba a un registro que
+    sigue roto una fila NUEVA y dejaba la vieja abierta para siempre -- y
+    `v_cobertura` y la retención contaban el registro una vez por fila.
+
+    Ahora cada proyección cierra lo que ha sustituido: tras ella, cada registro
+    tiene un solo juicio vivo -- escrito (su fila se cierra admitida),
+    cuarentenado otra vez (una fila con el grano de hoy) o ausente de la fuente."""
+
+    def test_una_ventana_repaginada_deja_una_fila_abierta_por_registro(self, conn):
+        _cargar_taxonomia_instrumentos(conn)
+        id_roto = _cargar_fixture_en_l0_con_convocatoria_nul(conn)
+        proyectar_ventana(conn, ventana=VENTANA)
+        (vieja,) = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
+
+        # El día entero re-paginado a una sola página, con el registro roto
+        # todavía roto: la fila vieja apunta a un `page_size` que ya no es el
+        # del recorte vigente.
+        _cargar_fixture_en_l0_con_convocatoria_nul(conn, page_size=servidor_concesiones.TOTAL)
+        resultado = proyectar_ventana(conn, ventana=VENTANA)
+
+        assert resultado.sustituidas == 1
+        abiertas = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
+        assert [(f.id_origen, f.page_size) for f in abiertas] == [
+            (id_roto, servidor_concesiones.TOTAL)
+        ]
+        _exigir_sustituida(conn, vieja.id)
+        # Y la reproyección siguiente, sobre la misma observación, ya no
+        # sustituye nada: la fila de hoy es su propio juicio.
+        assert proyectar_ventana(conn, ventana=VENTANA).sustituidas == 0
+        assert concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA) == abiertas
+
+    def test_un_parser_nuevo_deja_una_fila_abierta_por_registro(self, conn, monkeypatch):
+        _cargar_taxonomia_instrumentos(conn)
+        id_roto = _cargar_fixture_en_l0_con_convocatoria_nul(conn)
+        proyectar_ventana(conn, ventana=VENTANA)
+        (vieja,) = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
+
+        # La misma observación, otro parser: el registro sigue sin escribirse.
+        nuevo = f"{vieja.parser_version}+b3"
+        monkeypatch.setattr(proyeccion, "PARSER_VERSION", nuevo)
+        resultado = proyectar_ventana(conn, ventana=VENTANA)
+
+        assert resultado.sustituidas == 1
+        (abierta,) = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
+        assert (abierta.id_origen, abierta.parser_version) == (id_roto, nuevo)
+        assert (abierta.page_size, abierta.pagina, abierta.fetched_at, abierta.posicion) == (
+            vieja.page_size, vieja.pagina, vieja.fetched_at, vieja.posicion,
+        )
+        _exigir_sustituida(conn, vieja.id)
+
+    def test_lo_escrito_se_cierra_admitido_aunque_su_fila_sea_de_otro_parser(
+        self, conn, monkeypatch
+    ):
+        """Lo admitido gana: el registro está en `concesion`, y su fila de un
+        parser viejo se cierra como resuelta, no como sustituida. Comprobar el
+        parser antes que `escritas` las daría por sustituidas a las 289."""
+        _cargar_fixture_en_l0(conn)
+        _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
+        proyectar_ventana(conn, ventana=VENTANA)
+        viejas = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
+        assert len(viejas) == 289
+
+        _cargar_taxonomia_instrumentos(conn)
+        monkeypatch.setattr(proyeccion, "PARSER_VERSION", f"{viejas[0].parser_version}+b3")
+        resultado = proyectar_ventana(conn, ventana=VENTANA)
+
+        assert (resultado.nuevas, resultado.cuarentenados, resultado.sustituidas) == (289, 0, 0)
+        assert concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA) == []
+        for fila in viejas:
+            _exigir_admitida(conn, fila.id)
+
+    def test_una_ventana_que_se_queda_sin_registros_cierra_lo_sustituido(self, conn):
+        """El camino de la ventana sin registros también juzga: su observación
+        vigente ya no trae el registro, así que la fila que apuntaba a la
+        anterior está sustituida. Se llega aquí con una ventana sin concesión
+        vigente -- con alguna, `LoteVacio` -- y una fila abierta de una
+        observación anterior; el estado se escribe por los caminos de L0 y del
+        almacén, no con SQL a mano."""
+        (id_registro,) = _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=1)
+        (registro_l0,) = paginas_redactadas.leer_ventana(conn, ventana=VENTANA_PEQUENA)
+        concesiones_versionadas.poner_en_cuarentena(
+            conn,
+            fuente=paginas_redactadas.FUENTE_BDNS,
+            endpoint=bdns.ENDPOINT_CONCESIONES,
+            ventana=VENTANA_PEQUENA,
+            page_size=registro_l0.page_size,
+            pagina=registro_l0.pagina,
+            fetched_at=registro_l0.fetched_at,
+            posicion=registro_l0.posicion,
+            id_origen=id_registro,
+            invariante="valor_fuera_de_rango",
+            detalle="sintetico",
+            parcial=None,
+            parser_version=proyeccion.PARSER_VERSION,
+        )
+        conn.commit()
+        (vieja,) = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA_PEQUENA)
+        # Una observación nueva de la página sin ninguna organización.
+        paginas_redactadas.guardar_pagina(
+            conn,
+            fuente=paginas_redactadas.FUENTE_BDNS,
+            endpoint=bdns.ENDPOINT_CONCESIONES,
+            ventana=VENTANA_PEQUENA,
+            page_size=PAGE_SIZE,
+            pagina=0,
+            total_elements=1,
+            registros=[],
+            descartados=1,
+            source_url=SOURCE_URL_BASE.format(pagina=0),
+        )
+
+        resultado = proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+
+        assert (resultado.leidos, resultado.sustituidas) == (0, 1)
+        assert concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA_PEQUENA) == []
+        _exigir_sustituida(conn, vieja.id)
+
+    def test_la_fila_de_otro_endpoint_no_es_de_esta_proyeccion(self, conn):
+        """Esta proyección sólo juzga lo que lee: `bdns` y
+        `ENDPOINT_CONCESIONES`. Una fila de la misma ventana que apunte a otra
+        página de L0 no la ha sustituido nadie, aunque su página no esté en el
+        recorte que se acaba de leer."""
+        _cargar_fixture_en_l0(conn)
+        _cargar_taxonomia_instrumentos(conn)
+        otro_endpoint = bdns.ENDPOINT_GRANDES_BENEFICIARIOS
+        paginas_redactadas.guardar_pagina(
+            conn,
+            fuente=paginas_redactadas.FUENTE_BDNS,
+            endpoint=otro_endpoint,
+            ventana=VENTANA,
+            page_size=PAGE_SIZE,
+            pagina=0,
+            total_elements=1,
+            registros=[{"id": 1, "beneficiario": "G11111111 ENTIDAD FABRICADA"}],
+            descartados=0,
+            source_url="https://fixture/otro-endpoint",
+        )
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT fetched_at FROM l0_paginas WHERE endpoint = %s", (otro_endpoint,)
+            )
+            (fetched_at,) = cur.fetchone()
+        concesiones_versionadas.poner_en_cuarentena(
+            conn,
+            fuente=paginas_redactadas.FUENTE_BDNS,
+            endpoint=otro_endpoint,
+            ventana=VENTANA,
+            page_size=PAGE_SIZE,
+            pagina=0,
+            fetched_at=fetched_at,
+            posicion=0,
+            id_origen=1,
+            invariante="valor_fuera_de_rango",
+            detalle="sintetico",
+            parcial=None,
+            parser_version="otro/1",
+        )
+        conn.commit()
+        (ajena,) = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
+
+        resultado = proyectar_ventana(conn, ventana=VENTANA)
+
+        assert resultado.sustituidas == 0
+        assert concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA) == [ajena]
+
+    def test_la_linea_de_la_ventana_dice_cuantas_sustituyo(self, capsys):
+        proyeccion._informar(
+            ResultadoVentana(
+                ventana=VENTANA, leidos=11, nuevas=8, sin_cambios=0, corregidas=0,
+                reparseadas=0, lapidas=0, cuarentenados=3, reabiertas=1, sustituidas=7,
+            )
+        )
+        linea = capsys.readouterr().out.strip()
+        assert "3 cuarentenados" in linea and "7 sustituidas" in linea, linea
+
+    def test_el_resumen_del_rango_suma_las_sustituidas(self, conn, monkeypatch):
+        def falso_proyectar_ventana(conn, *, ventana):
+            return ResultadoVentana(
+                ventana=ventana, leidos=10, nuevas=10, sin_cambios=0, corregidas=0,
+                reparseadas=0, lapidas=0, cuarentenados=0, reabiertas=0,
+                sustituidas=int(ventana[-1]),
+            )
+
+        monkeypatch.setattr(proyeccion, "proyectar_ventana", falso_proyectar_ventana)
+        resumen = proyectar(conn, date(2025, 1, 2), date(2025, 1, 4))
+
+        assert resumen["sustituidas"] == 2 + 3 + 4
 
 
 class TestSinRedEstructural:
@@ -2460,6 +2684,7 @@ def _plan_de_ventanas(monkeypatch, plan):
             lapidas=0,
             cuarentenados=cuarentenados,
             reabiertas=0,
+            sustituidas=0,
         )
 
     monkeypatch.setattr(proyeccion, "proyectar_ventana", falso_proyectar_ventana)
@@ -2776,6 +3001,7 @@ class TestElParteDeUnaCorridaParada:
             "lapidas": 0,
             "cuarentenados": 200,
             "reabiertas": 0,
+            "sustituidas": 0,
             "fallos": 2,
             "ventanas_con_fallo": list(self.FALLIDAS),
         }
