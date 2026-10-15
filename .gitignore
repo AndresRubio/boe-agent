@@ -6,6 +6,8 @@ __pycache__/
 .env
 .worktrees/
 .superpowers/
-.claude/
+# Local to each machine (launch.json, settings, worktrees), except the project's skills.
+.claude/*
+!.claude/skills/
 .DS_Store
 despliegue/datos/
