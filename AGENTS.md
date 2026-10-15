@@ -7,50 +7,73 @@ the source of truth (`ingestion/`, `storage/`, `postproceso/`, each with a
 `boe-agent` audits Spanish public spending from two ledgers that are **never
 cross-summed**: **subvenciones** from BDNS/SNPSAP (`infosubvenciones.es`,
 unauthenticated JSON REST) and **contratos** from BOE section 5A (XML per
-announcement). Current state: phase 1, ingestion units 2-5 and the BOE units
-7-9 are built; unit 6 (the 2025 backfill) is in progress and **no year has
-been backfilled**; the dev database on 5433 holds `0001`-`0015`, frozen on
-2026-09-22 by the first real run (one BOE day, 2025-01-15); `0016` (P1, `tipo_entidad`) was applied and frozen there on 2026-09-23; `0017` (P2), `0018` (P3), `0019` (P7) and `0020` (the buyerless-contract companion) were applied and frozen there on 2026-09-23, and `0021` (O1, the work queue) the same day, and `0022` (the withdrawn-record companions, D6-3), and `0023` (S8b, `descartes de L0` counts each page once), `0024` (P3b, `buscar_adjudicatarios`) and `0025` (P7b, awardee NIF in two metric views) were applied and frozen there on 2026-09-24 at the owner's request, then `0026` (S6b, the award procedure on `contrato` and `v_metrica_procedimiento`) and `0027` (P5b, `ruta_convocatoria` and the award-route bracket `v_metrica_ruta`) on 2026-09-25, `0028` (S9b, 0,00-euro awards) on 2026-09-30, `0029` (S9c, every winner of a shared lot) on 2026-10-01, and `0030` (S9e) and `0031` (S9f) on 2026-10-02, so **0001–0031 are frozen**, and pinned offline by sha256 in `tests/db/test_migraciones_congeladas.py`; the next migration is `0032`; P4's labelled set shipped with 0 of 200 labels and was labelled 200/200 on 2026-09-24 by Claude at the owner's delegation (a written guide, a blind second reading agreeing 199/200; not a person's labels, `PROGRESS.md` §34). What exists and what the backfill costs:
-[`estado-actual.md`](docs/superpowers/specs/estado-actual.md).
+announcement).
+
+## Current state (2026-10-15)
+
+- **Built**: every unit of the three `IMPLEMENTATION-ORDER.md` files except P6 (the owner's
+  call) and the loads, plus the local demo (`web/`, `pregunta/`) and its guardrails (G1).
+  What each unit added: [`estado-actual.md`](docs/superpowers/specs/estado-actual.md).
+- **Migrations**: `0001`–`0031` are applied and frozen on the dev database (5433), pinned
+  offline by sha256 in `tests/db/test_migraciones_congeladas.py`. `0032` (the review fixes of
+  2026-10-15) is written and **not applied**; the next new migration is `0033`.
+- **5433 holds** BDNS and BOE for January–February 2025 (91,236 current grants, 1,648
+  contracts). The rest of 2025 is not loaded; loading it is the owner's call and its cost is
+  in `estado-actual.md`.
+- **What waits, and every open owner decision**: [`pendientes.md`](docs/superpowers/specs/pendientes.md),
+  the one register. The 2026-10-15 review's spec gaps (its A items: BDNS convocatorias and
+  `finalidad`, CPV, `es_pyme`, awardees in `entidad`, …) are not built and wait there for the
+  owner's ranking.
+- **Labels**: the award-route labels (200 in January, 197 in February) are Claude's, at the
+  owner's delegation, not a person's (`PROGRESS.md` §34, §39).
+- **Don't read whole**: `PROGRESS.md` (542 KB; §1–§13b are the first units, then the newest
+  section comes first) and `docs/superpowers/plans/` (records). Read the section you need.
 
 ## Commands
+
+Every command carries a tag. **`[live]`** sends requests to BDNS or BOE, a public
+service: only the owner launches it. **`[writes]`** writes the database and first applies
+pending migrations, which freezes them there for good: on 5433 that is the owner's call, and a
+change is verified on a clone (`.claude/skills/verify/SKILL.md`). **`[read-only]`** applies
+nothing and writes nothing to the database.
 
 ```bash
 uv sync --extra dev                                                              # Python 3.12, uv only -- never pip
 uv run pytest                                                                    # offline suite; `red` deselected by default
-uv run pytest -m red                                                             # live API -- hits a public government service
+uv run pytest -m red                                                             # [live] the live-API tests
 uv run ruff check                                                                # lint: defects only (E4/E7/E9, F, W, B), no style rules
 uv run mypy                                                                      # type check over src/ and tests/
-uv run python -m boe_agent.comandos.taxonomias                                   # load the 8 taxonomies
-uv run python -m boe_agent.comandos.ingesta_de_un_dia 2026-09-03                 # ingest one day into L0
-uv run python -m boe_agent.comandos.barrido 2026-09-01 2026-09-12                # sweep a day range
-uv run python -m boe_agent.comandos.barrido --completitud 2025-01-01 2025-12-31  # which days were never attempted
-uv run python -m boe_agent.comandos.proyeccion 2026-09-01 2026-09-12             # project L0 -> L1
-uv run python -m boe_agent.comandos.proyeccion --reprocesar-cuarentena           # reprocess cuarentena from L0
-uv run python -m boe_agent.comandos.entidades                                    # recompute the entity dimension (writes tipo_entidad since P1)
-uv run python -m boe_agent.comandos.convocantes                                  # recompute the payer dimension
-uv run python -m boe_agent.comandos.organos                                      # recompute the BOE buyer dimension
-uv run python -m boe_agent.comandos.cobertura                                     # print v_cobertura, read-only
-uv run python -m boe_agent.comandos.retrasos  # print v_retraso_publicacion per award month, read-only
-uv run python -m boe_agent.comandos.buscar "cruz roja"  # FTS over names, descriptions and BOE awardees, read-only
-uv run python -m boe_agent.comandos.metricas  # print the v_metrica_* views, each followed by its companions, read-only
-uv run python -m boe_agent.comandos.ficha "cruz roja"  # one recipient: grants and contracts, never summed, read-only
-uv run python -m boe_agent.comandos.conciliacion 2025                            # totals vs `grandesbeneficiarios`
-uv run python -m boe_agent.comandos.recogida_boe 2025-03-12                      # BOE: one day's 5A announcements into L0
-uv run python -m boe_agent.comandos.recogida_boe --re-observar 2025-03-12        # …re-asking BOE for the ones already stored
-uv run python -m boe_agent.comandos.barrido_boe 2025-01-01 2025-01-31            # BOE: a range of days, one ledger row each
-uv run python -m boe_agent.comandos.barrido_boe --completitud 2025-01-01 2025-01-31  # which BOE days were never attempted
-uv run python -m boe_agent.comandos.proyeccion_boe 2025-03-12                    # BOE: project one day L0 -> L1
-uv run python -m boe_agent.comandos.proyeccion_boe 2025-01-01 2025-01-31         # …a range, under the three quarantine guards
-uv run python -m boe_agent.comandos.cola encolar bdns 2025-01-01 2025-01-31     # queue a range of days (O1)
-uv run python -m boe_agent.comandos.cola procesar bdns --maximo 31             # claim and sweep one day at a time, backoff on failure
-uv run python -m boe_agent.comandos.cola estado bdns 2025-01-01 2025-01-31      # the queue's state over a range, read-only
-uv run python -m boe_agent.comandos.cola reabrir bdns 2025-01-03 2025-01-03     # a person reopens a dead_letter day
-uv run python -m boe_agent.comandos.evaluar_ruta   # P5: the award-route regex scored, held-out first (no database)
-uv run python -m boe_agent.comandos.rutas          # P5b: classify every convocatoria's title into ruta_convocatoria (writes; no request)
-BOE_DEMO_DSN_PAGINAS=… BOE_DEMO_DSN_CHAT=… BOE_DEMO_MODELO=… uv run python -m boe_agent.comandos.web  # the demo on 127.0.0.1:8000, read-only (despliegue/LEEME.md)
-BOE_DEMO_DSN_CHAT=… uv run python -m boe_agent.comandos.evaluar_preguntas gemma4:latest desarrollo  # score a model on the demo questions, read-only
-BOE_DEMO_DSN_CHAT=… uv run python -m boe_agent.comandos.modelfile gemma4:latest > Modelfile && ollama create boe-demo-gemma4:<huella> -f Modelfile  # bake the prompt into a model (DW-19)
+uv run python -m boe_agent.comandos.taxonomias                                   # [live, writes] load the 8 taxonomies
+uv run python -m boe_agent.comandos.ingesta_de_un_dia 2026-09-03                 # [live, writes] ingest one day into L0
+uv run python -m boe_agent.comandos.barrido 2026-09-01 2026-09-12                # [live, writes] sweep a day range
+uv run python -m boe_agent.comandos.barrido --completitud 2025-01-01 2025-12-31  # [read-only] which days were never attempted
+uv run python -m boe_agent.comandos.proyeccion 2026-09-01 2026-09-12             # [writes] project L0 -> L1
+uv run python -m boe_agent.comandos.proyeccion --reprocesar-cuarentena           # [writes] reprocess cuarentena from L0
+uv run python -m boe_agent.comandos.entidades                                    # [writes] recompute the entity dimension (and tipo_entidad)
+uv run python -m boe_agent.comandos.convocantes                                  # [writes] recompute the payer dimension
+uv run python -m boe_agent.comandos.organos                                      # [writes] recompute the BOE buyer dimension
+uv run python -m boe_agent.comandos.cobertura                                    # [read-only] print v_cobertura
+uv run python -m boe_agent.comandos.retrasos                                     # [read-only] v_retraso_publicacion per award month
+uv run python -m boe_agent.comandos.buscar "cruz roja"                           # [read-only] FTS over names, descriptions and BOE awardees
+uv run python -m boe_agent.comandos.metricas                                     # [read-only] the v_metrica_* views, each with its companions
+uv run python -m boe_agent.comandos.ficha "cruz roja"                            # [read-only] one recipient: grants and contracts, never summed
+uv run python -m boe_agent.comandos.conciliacion 2025                            # [live, read-only] totals vs `grandesbeneficiarios`, ~15 requests
+uv run python -m boe_agent.comandos.recogida_boe 2025-03-12                      # [live, writes] BOE: one day's 5A announcements into L0
+uv run python -m boe_agent.comandos.recogida_boe --re-observar 2025-03-12        # [live, writes] …re-asking BOE for the ones already stored
+uv run python -m boe_agent.comandos.barrido_boe 2025-01-01 2025-01-31            # [live, writes] BOE: a range of days, one ledger row each (also --re-observar)
+uv run python -m boe_agent.comandos.barrido_boe --completitud 2025-01-01 2025-01-31  # [read-only] which BOE days were never attempted
+uv run python -m boe_agent.comandos.proyeccion_boe 2025-03-12                    # [writes] BOE: project one day L0 -> L1
+uv run python -m boe_agent.comandos.proyeccion_boe 2025-01-01 2025-01-31         # [writes] …a range, under the three quarantine guards
+uv run python -m boe_agent.comandos.cola encolar bdns 2025-01-01 2025-01-31      # [writes] queue the days of a range not queued yet (O1)
+uv run python -m boe_agent.comandos.cola rebarrer bdns 2025-01-01 2025-01-31     # [writes] queue them and re-arm the done ones: the daily re-sweep
+uv run python -m boe_agent.comandos.cola procesar bdns --maximo 31               # [live, writes] claim and sweep one day at a time, backoff on failure
+uv run python -m boe_agent.comandos.cola estado bdns 2025-01-01 2025-01-31       # [read-only] the queue's state over a range
+uv run python -m boe_agent.comandos.cola reabrir bdns 2025-01-03 2025-01-03      # [writes] a person reopens a dead_letter day
+uv run python -m boe_agent.comandos.evaluar_ruta                                 # [read-only] P5: the award-route regex scored, held-out first (no database)
+uv run python -m boe_agent.comandos.rutas                                        # [writes] P5b: classify every convocatoria's title into ruta_convocatoria
+BOE_DEMO_DSN_PAGINAS=… BOE_DEMO_DSN_CHAT=… BOE_DEMO_MODELO=… uv run python -m boe_agent.comandos.web  # [read-only] the demo on 127.0.0.1:8000 (despliegue/LEEME.md)
+BOE_DEMO_DSN_CHAT=… uv run python -m boe_agent.comandos.evaluar_preguntas gemma4:latest desarrollo  # [read-only] score a model on the demo questions
+BOE_DEMO_DSN_CHAT=… uv run python -m boe_agent.comandos.modelfile gemma4:latest > "$TMPDIR/Modelfile" && ollama create boe-demo-gemma4:<huella> -f "$TMPDIR/Modelfile"  # [read-only] bake the prompt into a model (DW-19)
 ```
 
 Every command applies pending migrations first, **except `--completitud`,

@@ -1,0 +1,71 @@
+# Pending — next steps and open owner decisions
+
+**The one register of what waits.** Every item has an id, the question in one line, and where
+its detail lives. A change that settles an item, or opens one, updates this page in the same
+commit. Nothing else in the repository is the list: the "Open for the owner" subsections of
+`PROGRESS.md` are records of when each item was raised, and they keep their wording.
+
+Updated 2026-10-15, with branch `revision-correcciones` (PROGRESS §52).
+
+## 1. Actions only the owner takes
+
+| id | Action | Detail |
+|---|---|---|
+| O-1 | **Apply `0032` on 5433.** The first writing command run there applies it and freezes it. First, the read-only measurement of design §6 (blocked for Claude by the session's permission policy on 2026-10-15). | [design](2026-10-15-revision-correcciones-design.md) §5–§6 |
+| O-2 | **Load the rest of 2025**: BDNS March–December (~2,400–2,700 requests, ~4 h plus ~65–73 min of local work, ~14 GB for the whole year) and BOE March onwards. Unit 6's clauses 1 and 3 and unit 9's quarantine rate wait on it. Since §52 the daily re-sweep is `cola rebarrer` then `cola procesar`. | [estado-actual](estado-actual.md); `ingestion/IMPLEMENTATION-ORDER.md` §6, §9 |
+| O-3 | **`conciliacion 2025` over January–February** (~15 live requests). It has run once, with January alone (PROGRESS §16). | PROGRESS §16, §38 |
+| O-4 | **Merge and push `revision-correcciones`.** | PROGRESS §52 |
+| O-5 | **The 30-row human spot-check** of the award-route labels (hidden-label sheet). Not done for either month. | PROGRESS §34, §39; `2026-09-25-p4-hoja-revision-humana.csv` |
+| O-6 | **Branch `aws-demo`** (out of this register's scope): unmerged; its Task 6 (`pulumi up`) is the owner's; its PROGRESS section becomes §49. | branch `aws-demo` |
+
+## 2. The review of 2026-10-15 — spec gaps, for the owner to rank (A)
+
+Found by the whole-project review at `main` `2b84fd5`. Each is in a spec and has no unit.
+
+| id | Gap | Where the spec says it |
+|---|---|---|
+| A1 | BDNS convocatorias are never ingested, so grants have no `finalidad`; money by policy area prints "no computable". | storage decision 13 and S2's done-when; `ingestion/01-sources.md`, `07-layers.md` |
+| A2 | CPV (what was bought) is not stored; it is in L0, so a parser bump and a migration re-version without a fetch. | storage decision 12; `storage/04-taxonomias.md` |
+| A3 | `es_pyme` is not stored, though decision 16 keeps it. | `storage/00-decisions.md` (16); `0010`'s header |
+| A4 | Contract awardees are not in `entidad` (no `forma_juridica`, `tipo_entidad`, `es_ute`); P3b decided against it and the storage spec was not amended. | `storage/03-entidades.md`; P3b design |
+| A5 | Contract metrics lack top-3, funder dependency and repeat buyer→winner pairs; none is listed as "no computable". | `postproceso/04-metricas.md` |
+| A6 | Publication delay per body against the legal (LGS) deadline is not built; `retrasos` prints no companions. | `postproceso/01-derivadas.md`, `04-metricas.md` |
+| A7 | Deserted lots: S6's done-when (`BOE-B-2026-24087`, 22 lots, 13 awards) cannot be met; `adjudicatario_raw` is `NOT NULL`. | storage decision 11, S6 |
+| A8 | No period filters, and the metric views have no period grain: once more months load, every figure mixes them. | `postproceso/02-busqueda.md`, `04-metricas.md` |
+| A9 | The "commitments, not disbursements" label every figure must carry is printed nowhere. | `ingestion/00-decisions.md` |
+| A10 | Excluded natural persons are a record count, with no money beside the organisations' total. | `ingestion/05-scope-rules.md`; decision 9 |
+| A11 | No CI; the differential-filter tests run only under `-m red`; `db` tests skip without Docker. | `ingestion/06-validation.md` |
+| A12 | "Quarantine above threshold pages a human": no notifier, only an exit code. | `ingestion/06-validation.md` |
+
+## 3. The review of 2026-10-15 — the other items, not chosen yet
+
+Done in §52: **B1, B3, B4, B7, F1**, and the documents pass **E1–E6, F2, F3**.
+
+- **Logic.** B2: no periodic full re-sweep for in-place corrections (`ingesta_de_un_dia`, one day at a time). B5: the per-window quarantine threshold `0.995` was set by a development fixture. B6: a day that shrinks gets stuck (last page lost, `VentanaMenguada`, `LoteVacio`, probe 0) and its withdrawn grants stay current. B8: `metricas` and the chat never state their period; the prompt and the header hard-code *enero y febrero de 2025*. B9: `/metricas` prints only contracts companions under the overlap view. B10: the chat dates a contract by its publication day, a grant by its award day. B11: `proyeccion_boe` counts Sundays and days without 5A as failures, so every range exits 1. B12: one conflicting code aborts the whole payer or buyer dimension. B13: `/metricas` shows the first 20 rows by key, not by money. B14: soft flag global, delay p90 over-censored, 0,00 lots coloured as a defect, `parcial` never filled.
+- **Chat.** C1: a grants+contracts total passes the evaluator (p10). C2: the chat role reaches `importe` and `importe_adjudicacion`; the `importe` guard test misses `DISTINCT`, `coalesce`, `CASE`. C3: awardees matched by `ILIKE '%texto%'`. C4: pages show natural-person NIFs (DW-11) while the chat masks them (DW-16/22). C5: `v_metrica_composicion` mixes ledgers in one `euros` column; p29 asks for a bare rate. C6: G1's open list — K threshold, AST validation, abstention scoring, a second revise turn, captcha / Prompt Guard, `POST`. C7: the compose file omits G1's overrides; the mask misses `ES`-prefixed and spaced NIFs.
+- **Code not needed.** D1: about 300 lines called only by tests. D2: duplicated rules (four figure types, four `0.8` thresholds, six copies of the latest-observation order). D3: defensive code for unobserved inputs. D4: `web/forma.py` re-parses CLI text. D5: `metricas` reads ten views in ten transactions.
+- **Documents.** E7: `arquitectura.md` counts (nineteen entry points, four leaves). E9: `PLAN.md` ids (D1, O1.3, I-6, m-14) resolve only in the gitignored `.superpowers/`. E10: `hechos-medidos.md` stops at 2026-09-25. E11: `AGENTS.md`'s "nothing is ever DELETEd" against `registros/`. E12: smaller drift across specs.
+- **Readability.** F4: half of `estado-actual.md` is history. F5: `PROGRESS.md` (542 KB) has no index. F6: counts stated in several docs. F7: an English↔Spanish glossary. F8: a spec index with each file's status. F9: one convention for amended docs. F10: commit subjects over 200 characters. F11: local `launch.json` entry for a deleted worktree.
+
+## 4. Older open decisions
+
+| id | Question | Detail |
+|---|---|---|
+| D-1 | What `tipo_entidad` a `V` NIF gets. Today `sin_clasificar`, by an explicit row; a curated list does not work for `V` (420 distinct NIFs in 12 days, 16 repeating, 71.1% of the money in single-film companies). Its original text is in a local, untracked `PLAN.md`. | `storage/03-entidades.md` §Mapping; `postproceso/IMPLEMENTATION-ORDER.md` P1 |
+| P6 | A local-model award-route classifier, or not. `regex-v1` held-out: 159/174 (January), 174/197 (February); direct-award recall 29/43 and 53/76, precision 29/29 and 53/53. | PROGRESS §35, §39 |
+| P5-v2 | A `regex-v2` (R6, abbreviations, the "sense conveni" bug). It needs a third, unseen month to be scored. | PROGRESS §39 |
+| D6-3 | What a record the source withdraws means: represent, ignore or escalate. Published as `registros retirados` / `dinero retirado` since `0022`. | PROGRESS §14b, §29 |
+| D6-5 | Retry granularity on a four-hour run: resumption cannot absorb `PaginacionIncompleta`. | PROGRESS §14b |
+| D6-6 | `ERR_MANTENIMIENTO_BBDD`: make `exige_advertencia` mandatory for enveloped endpoints? Retry it at 60 s a go? | PROGRESS §14b |
+| D6-7 | The mega-day fixture (1.57 GB): which cut, and how its natural persons are fabricated. | PROGRESS §14b |
+| D6-9 | 150 quarantined rows with corporate NIFs and an asterisk (2025-11-03): narrow the CHECK with a two-part rule, or keep quarantining. | PROGRESS §14b |
+| DS9c-2 | Decided 2026-10-01: a shared lot's money counts once, at its largest printed amount. The 2026-10-15 review asks whether that holds for `BOE-B-2025-1075` lot 1, whose two contracts print €26,174,725 and €26,255,000 (a pre-commercial procurement may be two real contracts). Keep or revisit. | PROGRESS §40; S9c design §DS9c-2 |
+| L0-dev | The three 2026-09 development windows in `l0_paginas`: delete them (a one-off, recorded in `registros/`) or keep them. | PROGRESS §38 |
+| DP-map | The buyer → policy-domain map has 7 rows against 185 buyers loaded: fill it or record the absence. | `postproceso/IMPLEMENTATION-ORDER.md` P1 |
+| DW-T13 | Task 13's ruling (a pre-flight of the reference queries) and Task 15's two false prompt rules, left so the held-out score stays valid; the held-out slice is no longer unseen. | PROGRESS §44 |
+| T-1.9 | About 130 pure tests under file-level `db` marks. | PROGRESS §47, §48 |
+| T-gaps | Test gaps kept: `ContratoIncoherente`'s message, a natural-person entity's name, `test_un_nif_vacio_es_el_formulario`, a `CREATE TABLE` cut at the first `)`, `test_ninguna_fila_trae_porcentaje`'s name, two bindings that name their migration file. | PROGRESS §48, §51 |
+
+## 5. Next
+
+Nothing is queued. The next unit is whichever item above the owner ranks first.
