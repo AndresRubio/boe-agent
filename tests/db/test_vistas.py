@@ -2358,15 +2358,21 @@ class TestCadaRegistroDeBdnsCuentaUnaVez:
             "registros de BDNS intentados (con concesion vigente o cuarentena abierta,"
             " cada uno una vez)",
         )
+        # La compañera cuenta los mismos registros abiertos: 777 una vez.
+        assert _par_de_cobertura(conn, "cuarentena con concesion vigente", "concesiones")[:2] == (
+            _companera_esperada(conn)
+        ) == (Decimal("0"), Decimal("1"))
 
     def test_una_version_vigente_y_su_cuarentena_son_un_solo_registro(self, conn):
         # La versión de una pasada anterior sigue vigente (`ids_cuarentenados`)
-        # y la observación nueva del mismo registro está en cuarentena: un
-        # registro intentado, no dos.
+        # y las dos observaciones siguientes del mismo registro están en
+        # cuarentena (la base de antes de B3 dejaba abiertas las dos): un
+        # registro intentado, no tres, y uno con concesión vigente, no dos.
         _sembrar_concesiones(conn, [{"id": 900_000}])
-        _sembrar_recogida(conn, VENTANA_B3, fetched_at=OBSERVACION_NUEVA, registros=1,
-                          descartados=0, total_elements=1)
-        _cuarentenar_registro(conn, id_origen=900_000, fetched_at=OBSERVACION_NUEVA)
+        for fetched_at in (OBSERVACION_VIEJA, OBSERVACION_NUEVA):
+            _sembrar_recogida(conn, VENTANA_B3, fetched_at=fetched_at, registros=1,
+                              descartados=0, total_elements=1)
+            _cuarentenar_registro(conn, id_origen=900_000, fetched_at=fetched_at)
 
         assert _par_de_cobertura(conn, "cuarentena", "concesiones")[:2] == (
             _cuarentena_esperada(conn)
@@ -2583,7 +2589,7 @@ class TestUnaFormalizacionDeL0SinContratoNiCuarentena:
         - 6004: licitación                                               -> fuera
         - 6005: formalización con su cuarentena resuelta y nada más      -> SIN reflejo
         - 6006: formalización antes, licitación en su última observación -> fuera
-        - 6007: licitación antes, formalización en la última, sin nada   -> SIN reflejo
+        - 6007: licitación antes, formalización en la última, contrato   -> cubierta
         - 6008: formalización con blancos alrededor de la modalidad      -> SIN reflejo
         - 6009: formalización cuyo único contrato está cerrado           -> SIN reflejo
         - BOE-S: un sumario, aunque su texto dijera formalización        -> fuera"""
@@ -2598,7 +2604,11 @@ class TestUnaFormalizacionDeL0SinContratoNiCuarentena:
             _guardar_anuncio(conn, f"BOE-B-2025-{numero}", nueva, OBSERVACION_NUEVA)
         _guardar_anuncio(conn, "BOE-S-2025-15", FORMALIZACION, OBSERVACION_NUEVA,
                          endpoint="sumario")
+        # 6006 y 6007 se cruzan a propósito (sin contrato la que deja de ser
+        # formalización, con contrato la que pasa a serlo): leer la observación
+        # más VIEJA daría otro par, y no el mismo con otros anuncios.
         _sembrar_contratos(conn, [{"documento_id": "BOE-B-2025-6001"},
+                                  {"documento_id": "BOE-B-2025-6007"},
                                   {"documento_id": "BOE-B-2025-6009"}])
         conn.execute("UPDATE contrato SET valid_to = now() WHERE documento_id = 'BOE-B-2025-6009'")
         _cuarentenar_documento(conn, "BOE-B-2025-6002", OBSERVACION_NUEVA, resuelta=False)
@@ -2609,7 +2619,7 @@ class TestUnaFormalizacionDeL0SinContratoNiCuarentena:
         fila = _par_de_cobertura(conn, "formalizaciones de L0 sin contrato ni cuarentena")
         assert fila[:2] == _formalizaciones_esperadas(conn)
         assert fila == (
-            Decimal("5"), Decimal("7"),
+            Decimal("4"), Decimal("7"),
             "anuncios del BOE en L0 cuya ultima observacion es una formalizacion (la"
             " modalidad que lee el parser)",
         )
