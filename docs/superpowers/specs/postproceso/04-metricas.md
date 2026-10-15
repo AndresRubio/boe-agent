@@ -2,7 +2,7 @@
 
 What is computable from the agreed schema, and what was deliberately given up.
 
-> **Built 2026-09-23 (unit P7).** Migration `0019_metricas.sql` (unapplied on 5433) publishes
+> **Built 2026-09-23 (unit P7).** Migration `0019_metricas.sql` (unapplied on 5433; *applied and frozen there on 2026-09-23*) publishes
 > seven plain views (nine since S6b and P5b), `comandos/metricas.py` prints them; design
 > [`../2026-09-23-unidad-p7-metricas-design.md`](../2026-09-23-unidad-p7-metricas-design.md),
 > `PROGRESS.md` §27. Every view is named `v_metrica_*` and its **first column is `libro`**

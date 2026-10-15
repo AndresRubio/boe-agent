@@ -2,6 +2,8 @@
 
 Slots into the ingestion build sequence. Each unit is independently testable.
 
+> **State on 5433, 2026-10-15:** `0001`–`0031` are applied and frozen there (`tests/db/test_migraciones_congeladas.py`), and `0032` is written and not applied. Every "unapplied" or "applied to no persistent database" below is as written on its date and annotated with the date it stopped being true.
+
 ### S1. Taxonomy tables
 `finalidades`, `instrumentos`, `actividades`, `regiones`, `beneficiarios`, `objetivos`, `reglamentos`, `sectores`. Bare-array response shape.
 **Done when:** all 8 loaded; `regiones` tree flattened.
@@ -57,7 +59,7 @@ normaliser: it was run at every rung, on both populations, and the rungs above t
 one were rejected for a demonstrated failure mode (`ALICANTE/ALACANT` split into two real
 place names), not for want of a test.
 Built 2026-09-22 (`PROGRESS.md` §20); `migraciones/0012_convocantes.sql` is **not yet
-applied to any persistent database**, so the figures above are the design's read-only
+applied to any persistent database** *(applied and frozen on 5433 on 2026-09-22, §23)*, so the figures above are the design's read-only
 January measurement, not a run's.
 Spec: [01](01-model.md) · [design](../2026-09-22-unidad-s5-convocante-design.md)
 
@@ -115,7 +117,7 @@ announcements publish a buyer and **30 of 30** contract rows do; **26** distinct
 over the 47 and **18** over the 30; **15** distinct departamentos over the 47 and **12**
 over the 30 — hence `1/12`. **These are the fixture corpus's figures, not a run's.**
 Built 2026-09-22 (`PROGRESS.md` §21) and run the same day (§23): `0013` is applied and
-frozen on 5433, which holds one BOE day.
+frozen on 5433, which holds one BOE day *(January–February 2025 since 2026-09-30, §40)*.
 Spec: [04](04-taxonomias.md) · [01](01-model.md) · [design](../2026-09-22-unidad-s7-organo-design.md)
 
 ### S8. Serving views
@@ -152,7 +154,7 @@ soft-flag** row: `ayuda_supera_importe` compares `importe` against `ayuda_equiva
 summary's `almacenados/declarados` in `observaciones_boe` instead. Inventing either as a zero
 is forbidden and tested for.
 
-Built 2026-09-22 (`PROGRESS.md` §22). **`0014` is applied to no persistent database**; every
+Built 2026-09-22 (`PROGRESS.md` §22). **`0014` is applied to no persistent database** *(applied and frozen on 5433 on 2026-09-22, §23)*; every
 test ran on throwaway containers, and the first real read is the owner's.
 Pairs with ingestion unit 10. Spec: [01](01-model.md) · [design](../2026-09-22-unidad-s8-vistas-design.md)
 

@@ -6,7 +6,7 @@
 
 **Built 2026-09-23 (unit P3)** — [design](../2026-09-23-unidad-p3-busqueda-design.md),
 `PROGRESS.md` §26; `migraciones/0018_busqueda.sql` and `src/boe_agent/comandos/buscar.py`.
-`0018` is **written and unapplied on 5433**. Postgres full-text search, `spanish`
+`0018` is **written and unapplied on 5433** *(applied and frozen there on 2026-09-23)*. Postgres full-text search, `spanish`
 configuration, over this corpus (row counts read-only on the dev database, January 2025,
 design §1.3):
 

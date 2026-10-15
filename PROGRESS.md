@@ -1,10 +1,18 @@
 # PROGRESS
 
+> **Read this first (2026-10-15).** This file is a log of about 540 KB; do not read it whole.
+> §1–§13b are the first units in the order they were written, and they describe phase 1 and
+> units 2–5 *as they stood then*: "Units 1 and 2 of 10", "No spending data is ingested" and
+> "Next step — unit 2" are not current. From §52 down the newest section comes first (§49 is
+> held for the unmerged `aws-demo` branch), and §14b, §14 and §19 close the file. What is true
+> today: `AGENTS.md`'s current-state block and `docs/superpowers/specs/estado-actual.md`; what
+> waits, and every open owner decision: `docs/superpowers/specs/pendientes.md`.
+
 Handoff record for `boe-agent`. Written 2026-09-11 for phase 1; §11 added
 2026-09-12 for unit 2.
 
 **State:** phase 1 squash-merged into `main` as `5bff33d`; work continues **on
-`main`**, **nothing pushed**. *(This line said "on branch `construccion/fase-2`"
+`main`**, **nothing pushed**. *(No longer true: pushes began later, always at the owner's word, and each section says when its merge reached `origin/main`.)* *(This line said "on branch `construccion/fase-2`"
 until 2026-09-17, when that branch was deleted along with 23 others — it had not
 been the working branch since 2026-09-12. See §19.)* *(2026-09-15: units 1–6 built, and
 **January 2025 is loaded into the persistent database** — 8 migrations, 41,170
@@ -41,6 +49,8 @@ must be able to state its own coverage.**
 ---
 
 ## 1. What is built
+
+*(Phase-1 record, 2026-09-11/12, kept as written; not current — see the note at the top of this file.)*
 
 **Units 1 and 2 of 10** in [`docs/superpowers/specs/ingestion/IMPLEMENTATION-ORDER.md`](docs/superpowers/specs/ingestion/IMPLEMENTATION-ORDER.md):
 the eight BDNS taxonomy dimensions plus the machinery underneath them (unit 1,
@@ -96,6 +106,8 @@ search, dashboard, Ollama, observability, chat, cloud, security) are untouched.
 
 ## 3. Running it
 
+*(Phase-1 record, 2026-09-11/12, kept as written; not current — see the note at the top of this file.)*
+
 ```bash
 docker compose up -d                                          # Postgres on host port 5433
 export BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe   # required: the default assumes 5432
@@ -104,7 +116,7 @@ uv run pytest -q                                               # offline suite
 uv run pytest -m red                                           # the one live-API test
 ```
 
-There is **no standalone migration command** — `migraciones.py` has no `__main__`
+*(Phase 1 only: today every command `AGENTS.md` tags `writes` applies pending migrations, and `taxonomias` sends live requests to BDNS.)* There is **no standalone migration command** — `migraciones.py` has no `__main__`
 block. `taxonomias._main` calls `aplicar()` before loading, so the loader is the
 only way to apply migrations. Running it is safe and cheap to repeat: unchanged
 rows issue zero SQL.
@@ -232,6 +244,8 @@ corroborates the spec's independently measured 48.7% for an ordinary day.
 ---
 
 ## 7. Next step — unit 2, "Fetch + L0 for a single BDNS day"
+
+*(Phase-1 record, 2026-09-11/12, kept as written; not current — see the note at the top of this file.)*
 
 Done when: a known day's `totalElements` matches rows fetched; an injected `<html`
 body is rejected; the discard count is recorded.
@@ -683,6 +697,8 @@ one-line condition, and it earns its own task.
 ---
 
 ## 10. Brief for the next session
+
+*(Phase-1 record, 2026-09-11/12, kept as written; not current — see the note at the top of this file.)*
 
 **Task: implement unit 2 — "Fetch + L0 for a single BDNS day".**
 
@@ -2174,7 +2190,7 @@ controller pass and an adversarial review (Opus). Facts:
 - no change to `src/`, `migraciones/` or `despliegue/`;
 - zero live requests; 5433 not touched;
 - `ruff check` and `mypy` clean;
-- not merged into `main`, not pushed.
+- not merged into `main`, not pushed. *(Fast-forwarded and pushed 2026-10-15 at the owner's word: `main` = `origin/main` = `2b84fd5`.)*
 
 ### What was done
 
@@ -2333,7 +2349,7 @@ followed, then an adversarial review (Opus). Facts:
 - merged into `main` as `bc1c764` on 2026-10-14, at the owner's *"merge poda-tests-2 into main"*, and pushed with `main`
   later that day;
 - the review fixes and the confession pass merged on top of `3ee72b7` (§50 and the resume test) as `8898ee3` on
-  2026-10-14, at the owner's *"ok"*; not pushed.
+  2026-10-14, at the owner's *"ok"*; not pushed. *(Pushed 2026-10-14 as `cb0c0e0`.)*
 
 The agents' briefs set a stricter bar than round 1's:
 - A *dup* went only if **every** mutation that turned it red also turned its named cover red.
@@ -2724,7 +2740,7 @@ why"*, then *"go ahead, apply the high-confidence deletions and fixes in a workt
 applied, the owner's:** §2 (about 115 checks on frozen migration text → one checksum pin) and §3 (BDD scenarios that re-run a
 unit test). Eight Opus implementers, one worktree and one area each, merged `--no-ff` into `poda-tests`; then a controller pass
 and an adversarial review (Opus). No migration, no behaviour change in `src/`, zero live requests, 5433 untouched. Merged into
-`main` as `de45938`, on top of G1 (§46, merged as `0bbd506` twenty minutes before), not pushed; suite 3,950 on the merged tree.
+`main` as `de45938`, on top of G1 (§46, merged as `0bbd506` twenty minutes before), not pushed *(pushed 2026-10-13 with `6d87bd3`)*; suite 3,950 on the merged tree.
 
 ### What was done
 
@@ -2941,7 +2957,7 @@ años"*. From mockups in the browser pane the owner chose **"lines with shape"**
 drawn as the form it has: heading, table, bar, list) and **direction A**, light and institutional; figures are not
 reformatted, no dark mode. Design [`2026-10-07-demo-interfaz-design.md`](docs/superpowers/specs/2026-10-07-demo-interfaz-design.md),
 plan [`2026-10-07-demo-interfaz.md`](docs/superpowers/plans/2026-10-07-demo-interfaz.md), three tasks, subagent-driven, each
-reviewed. Zero live requests, no migration, 5433 untouched; checked on the 5434 copy. **Merged into `main` as `bbc386a`, 2026-10-09; not pushed.**
+reviewed. Zero live requests, no migration, 5433 untouched; checked on the 5434 copy. **Merged into `main` as `bbc386a`, 2026-10-09; not pushed.** *(Pushed 2026-10-09 with `132b4b3`.)*
 
 ### What was built
 
@@ -3280,7 +3296,7 @@ measured 3,301. Final review (Opus): merge; four Minor, all applied (comments an
 paragraph). Full suite run by the controller before merge in four non-overlapping parts:
 `tests/db/test_[a-e]*` 948, `test_[f-z]*` without `test_vistas.py` 520, `test_vistas.py`
 95 (together the 1,563 `tests/db` collects), the rest 1,738: **3,301 passed**. Merged locally
-as `67f28d4`; **not pushed**.
+as `67f28d4`; **not pushed**. *(Pushed by the owner 2026-10-02 with `d69827e`.)*
 
 ### On 5433, 2026-10-02
 

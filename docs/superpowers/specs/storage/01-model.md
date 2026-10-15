@@ -233,7 +233,7 @@ BDNS publishes no payer NIF, so there is no shared key. Every headline metric is
 
 Built by unit S8 (`migraciones/0014_vistas.sql`, 2026-09-22; `PROGRESS.md` §22,
 [design](../2026-09-22-unidad-s8-vistas-design.md)). **`0014` is applied to no persistent
-database**, so what follows describes a shipped and tested migration, not a reading.
+database** *(applied and frozen on 5433 on 2026-09-22, §23)*, so what follows describes a shipped and tested migration, not a reading.
 
 - `v_concesion_rollup` — every domain column of `concesion` except `importe`, plus
   `convocante_id`. Exposes `ayuda_equivalente`, **not** `importe`.

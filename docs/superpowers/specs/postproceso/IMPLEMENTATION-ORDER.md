@@ -2,6 +2,8 @@
 
 Runs after the storage units. Each is independently testable.
 
+> **State on 5433, 2026-10-15:** `0001`–`0031` are applied and frozen there (`tests/db/test_migraciones_congeladas.py`), and `0032` is written and not applied. Every "unapplied" or "applied to no persistent database" below is as written on its date and annotated with the date it stopped being true.
+
 ### P1. Mapping tables
 `tipo_entidad` prefix mapping; buyer -> `dominio_politica`. Published as data. **This item
 previously said "curated `Q`/`V` exceptions" as if both prefixes were equally curable —
@@ -28,8 +30,8 @@ a home waiting.
 **Done when:** `Q2866001G` types as `sin_animo_lucro`; **the buyer mapping's rows are
 filled or their absence is a recorded decision** — the clause that used to read *"an
 unmapped buyer yields an explicit unknown, not a null that disappears"* is **already
-satisfied and tested elsewhere**, by S7's C6 (`tests/db/test_organos.py` and the Gherkin
-scenario *el dominio desconocido se cuenta*: a departamento with no CSV row gives
+satisfied and tested elsewhere**, by S7's C6 (`tests/db/test_organos.py`, `TestElDominioDesconocidoSeCuenta`; the Gherkin
+scenario *el dominio desconocido se cuenta* was retired by Decision B on 2026-10-15, §51: a departamento with no CSV row gives
 `dominio_politica = 0`, the row exists, and the share prints over `[órganos vigentes]`), so
 P1 must not claim to build it; `V` has whatever treatment D-1 settles on, not a curated
 list assumed by default.
@@ -73,7 +75,7 @@ Spec: [01](01-derivadas.md)
 **Done when:** searching `CREU ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` all return `Q2866001G`.
 
 **Built 2026-09-23** ([design](../2026-09-23-unidad-p3-busqueda-design.md), `PROGRESS.md`
-§26; migration `0018`, `comandos/buscar.py`). `0018` is written and **unapplied on 5433**.
+§26; migration `0018`, `comandos/buscar.py`). `0018` is written and **unapplied on 5433** *(applied and frozen there on 2026-09-23)*.
 Status against the done-when:
 - **The three queries return `Q2866001G`** — `buscar_entidades('CREU ROJA')`,
   `('CRUZ VERMELLA')` and `('CRUZ ROJA ESPAÃ‘OLA')` each return exactly one row, `nif =
@@ -123,7 +125,7 @@ Spec: [03](03-clasificacion.md)
 
 *Decided by the owner 2026-09-25 (`PROGRESS.md` §35): **`regex-v1` is adequate to build on.** Its direct count is served as a floor, with the measured error beside it, in a bracket of the four routes and never as a single share. That is unit P5b ([proposal](../2026-09-25-unidad-p5b-ruta-en-horquilla-propuesta.md)), which completes step 4 of [03](03-clasificacion.md). P6 waits until there is more than one month of data.*
 
-*Built 2026-09-25 as unit P5b (`PROGRESS.md` §37): step 4 of [03](03-clasificacion.md) is done — `ruta_convocatoria` stores the route per version, and `v_metrica_ruta` serves the bracket; `0027` unapplied on 5433.*
+*Built 2026-09-25 as unit P5b (`PROGRESS.md` §37): step 4 of [03](03-clasificacion.md) is done — `ruta_convocatoria` stores the route per version, and `v_metrica_ruta` serves the bracket; `0027` unapplied on 5433* *(applied and frozen there on 2026-09-25)*.
 
 *2026-09-28 (unit P5c, `PROGRESS.md` §39): the test on another month (DP5-9) is done. `regex-v1`, unchanged, scored once on a fresh February 2025 draw of 197 labelled blind: 174/197; `concesion_directa` precision 53/53, recall 53/76, by stratum ESTADO 10/13, AUTONOMICA 15/19, LOCAL 25/41. The lowest stratum is LOCAL, where in January it was ESTADO, but at these n neither February's stratum differences nor either stratum's change between the months can be told from chance. The direct count stays a floor in both months. Whether P6 is needed is still the owner's call.*
 
@@ -138,7 +140,7 @@ every metric's quarantine, unattributed and unclassified companions come from **
 no other query**.
 Spec: [04](04-metricas.md)
 
-**Status 2026-09-23 — met, structurally.** Migration `0019` (unapplied on 5433) and
+**Status 2026-09-23 — met, structurally.** Migration `0019` (unapplied on 5433; *applied and frozen there on 2026-09-23*) and
 `comandos/metricas.py`; `PROGRESS.md` §27. The enforcement is not a convention: every metric
 view carries the `v_metrica_` prefix and a leading `libro` column; a schema test enumerates
 the prefix and requires `libro` first and `v_cobertura` companions for every libro served; a

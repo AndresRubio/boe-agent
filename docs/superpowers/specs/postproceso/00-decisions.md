@@ -26,7 +26,7 @@ Embedding 116-character truncated titles costs real money and adds close to noth
 > *Built 2026-09-23 (unit P3, `IMPLEMENTATION-ORDER.md` §P3, `PROGRESS.md` §26): **full-text
 > search only.** `migraciones/0018_busqueda.sql` gives `spanish` FTS over names and
 > descriptions through one `IMMUTABLE` normaliser and six expression GIN indexes, with no
-> extension and no vector layer; `0018` is written and unapplied on 5433. **Fuzzy matching is
+> extension and no vector layer; `0018` is written and unapplied on 5433 *(applied and frozen there on 2026-09-23)*. **Fuzzy matching is
 > not part of it.** `pg_trgm` (and `unaccent`, `fuzzystrmatch`) are available on the dev
 > server and not installed; adding trigram similarity needs `CREATE EXTENSION`, which needs
 > privileges this project does not assume, so it would be an **owner decision**, not a
