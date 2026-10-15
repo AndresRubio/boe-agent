@@ -6,7 +6,8 @@ escribió `barrer`; un día cuyo transporte se corta acaba `fallido` con el
 motivo en `ultimo_error`), el mismo camino por el BOE, O1-C9 (`estado` sobre
 una base sin `0021` sale con 2, nombra la tabla y no la crea), O1-C10 (salida
 1 / 0 / `nada que procesar`), que `procesar` respeta `--maximo` y, de la
-revisión del 2026-10-15, B1 (`rebarrer` vuelve a barrer un día `hecho`).
+revisión del 2026-10-15, B1 (`rebarrer` vuelve a barrer un día `hecho`) y
+B7 (`PersonaFisicaEnL0` se anota en `ultimo_error` sin la persona).
 
 **No sale ni un socket**: la BDNS de mentira es la `FuenteFalsa` de
 `tests/comandos/test_barrido.py` (que monta el sobre con
@@ -39,6 +40,7 @@ from tests.comandos.test_barrido import (
     FuenteFalsa,
     fuente_con,
     observaciones,
+    registros,
 )
 from tests.comandos.test_barrido_boe import EL_2, BoeFalso
 
@@ -46,6 +48,7 @@ from boe_agent.comandos import barrido, cola
 from boe_agent.db import cola as db_cola
 from boe_agent.db import paginas_redactadas
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from boe_agent.fuentes import bdns
 from boe_agent.red.cliente import Cliente
 
 pytestmark = pytest.mark.db
@@ -375,6 +378,36 @@ class TestProcesarBdns:
         fila = _fila(conexion_bd, "bdns", "2026-01-30")
         assert fila["estado"] == "fallido"
         assert fila["ultimo_error"] == "ContenidoAlterado: bytes que no se hashearon"
+
+    def test_una_persona_en_l0_se_anota_sin_la_persona(
+        self, correr, conexion_bd, monkeypatch
+    ):
+        """B7 de la revisión del 2026-10-15: `PersonaFisicaEnL0` es un bug
+        que se anota con `fallar`, y lo anotado va a `ultimo_error`, una
+        columna sin guarda de máscara. Con el filtro de alcance
+        desconectado -- la forma verosímil del fallo -- la guarda de verdad
+        salta sobre una persona inventada en la posición 2 de la página 0, y
+        ni su NIF enmascarado ni su nombre llegan a la fila ni a la
+        excepción que sube."""
+        monkeypatch.setattr(
+            bdns, "filtrar_personas_fisicas", lambda registros_: (registros_, 0)
+        )
+        con_persona = registros(ENERO_30, 4)
+        con_persona[2] = {**con_persona[2], "beneficiario": "****1234* NOMBRE INVENTADO"}
+        fuente = FuenteFalsa({ENERO_30.isoformat(): con_persona})
+        correr(None, "encolar", "bdns", "2026-01-30", "2026-01-30")
+
+        with pytest.raises(paginas_redactadas.PersonaFisicaEnL0) as info:
+            correr(fuente, "procesar", "bdns")
+
+        fila = _fila(conexion_bd, "bdns", "2026-01-30")
+        assert fila["estado"] == "fallido"
+        assert fila["ultimo_error"].startswith("PersonaFisicaEnL0: ")
+        assert "página 0" in fila["ultimo_error"]
+        assert "posición 2" in fila["ultimo_error"]
+        for texto in (fila["ultimo_error"], str(info.value)):
+            assert "****1234*" not in texto
+            assert "NOMBRE INVENTADO" not in texto
 
 
 class TestMaximo:

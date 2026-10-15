@@ -175,20 +175,24 @@ class PersonaFisicaEnL0(ErrorIngesta):
 
 def _verificar_sin_personas_fisicas(canonico: str, ventana: str, pagina: int) -> None:
     """Relee el texto que está a punto de escribirse y comprueba que no
-    queda ninguna persona física. Lanza `PersonaFisicaEnL0`; no escribe nada.
+    queda ninguna persona física. Lanza `PersonaFisicaEnL0`, que nombra la
+    ventana, la página y la posición (desde 0, como `cuarentena.posicion`)
+    del primer registro que lo es, y ningún valor suyo; no escribe nada.
 
     Por qué relee en vez de mirar la lista recibida: lo que se escribe es el
     texto, así que si la serialización y la lista llegaran a diferir, lo que
-    importa es el texto."""
-    for registro in json.loads(canonico):
+    importa es el texto. Por qué el mensaje no lleva el registro: acaba en
+    `cola_de_trabajo.ultimo_error` y en las trazas, así que no puede llevar
+    lo que la guarda protege; las coordenadas bastan para encontrarlo."""
+    for posicion, registro in enumerate(json.loads(canonico)):
         # es_persona_fisica lanza BeneficiarioAusente si el campo no está
         # o no es texto; también aquí se falla cerrado.
         if bdns.es_persona_fisica(registro):
             raise PersonaFisicaEnL0(
                 f"la página {pagina} de la ventana {ventana} lleva al menos "
-                f"un beneficiario enmascarado ({registro.get('beneficiario')!r}) "
-                f"a punto de escribirse en L0: el filtro de alcance no se ha "
-                f"aplicado; no se escribe nada"
+                f"un beneficiario enmascarado, el primero en la posición "
+                f"{posicion} (desde 0), a punto de escribirse en L0: el filtro "
+                f"de alcance no se ha aplicado; no se escribe nada"
             )
 
 

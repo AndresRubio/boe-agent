@@ -305,6 +305,31 @@ class TestGuardarPagina:
 
         assert _filas(conn) == []
 
+    def test_el_mensaje_dice_donde_esta_la_persona_y_no_quien_es(self, conn):
+        """B7 de la revisión del 2026-10-15: el mensaje acaba en
+        `cola_de_trabajo.ultimo_error` y en las trazas, así que lleva la
+        ventana, la página y la posición del registro -- con eso se
+        encuentra -- y ningún valor suyo. La persona es inventada, y la
+        página y la posición difieren para que una no pase por la otra."""
+        persona = {
+            "id": 918273,
+            "beneficiario": "****1234* NOMBRE INVENTADO",
+            "importe": 4321.5,
+            "codConcesion": "SB-INVENTADA-77",
+        }
+        with pytest.raises(PersonaFisicaEnL0) as info:
+            _guardar(conn, [UNA_ORGANIZACION, OTRA_ORGANIZACION, persona], pagina=3)
+
+        mensaje = str(info.value)
+        assert VENTANA in mensaje
+        assert "página 3" in mensaje
+        assert "posición 2" in mensaje
+        assert "****1234*" not in mensaje
+        assert "NOMBRE INVENTADO" not in mensaje
+        for valor in persona.values():
+            assert str(valor) not in mensaje, valor
+        assert _filas(conn) == []
+
     def test_un_registro_sin_beneficiario_lanza_y_no_escribe_nada(self, conn):
         """Falla cerrado también aquí: si el campo desapareciera, la guarda
         no puede responder "entonces no hay ninguna persona física"."""
