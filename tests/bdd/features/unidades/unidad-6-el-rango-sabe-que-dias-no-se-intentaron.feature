@@ -41,9 +41,10 @@ Feature: The rango knows which days were never attempted, and an incomplete rang
   true is exactly what made this one survive: the last scenario below rigs
   every socket, and the other half -- the mode applies no migración and
   writes nothing, whatever the base is missing -- lives since Decision B in
-  tests/comandos/test_barrido.py::TestCompletitudEsDeSoloLectura, where the
-  session is READ ONLY and PostgreSQL refuses any write, and where a base
-  without the book or without L0 is told what is missing.
+  tests/comandos/test_barrido.py::TestCompletitudEsDeSoloLectura: one test
+  over a writable half-migrated base whose migration book must not move,
+  one where the session is READ ONLY and PostgreSQL refuses any write, and
+  where a base without the book or without L0 is told what is missing.
 
   @db
   Scenario: A year whose book holds only 165 of its days reports the 200 that were never attempted

@@ -1829,6 +1829,12 @@ def _migraciones_recortadas(tmp_path, numeros) -> Path:
 HASTA_0006 = ("0001", "0002", "0003", "0004", "0005", "0006")
 
 
+def _versiones_aplicadas(conn) -> list[str]:
+    with conn.cursor() as cur:
+        cur.execute("SELECT version FROM migracion ORDER BY version")
+        return [fila[0] for fila in cur.fetchall()]
+
+
 def _tablas_de(conn) -> set[str]:
     with conn.cursor() as cur:
         cur.execute(
@@ -1853,6 +1859,45 @@ class TestCompletitudEsDeSoloLectura:
     proyecto y justo lo que las decisiones O6-1 y O6-2 reservan al
     propietario. La seguridad anunciada era cierta y tapaba lo otro."""
 
+    def test_no_aplica_las_migraciones_pendientes(
+        self, conexion_bd, tmp_path, monkeypatch, capsys
+    ):
+        """La base en la forma exacta de la persistente: 0001..0006
+        aplicadas, 0007 y 0008 pendientes, y **escribible**, como lo es la de
+        verdad. Preguntar por la completitud de 2025 tiene que dejarla igual.
+
+        Se quitó con la Decisión B y volvió el mismo día (revisión adversaria,
+        2026-10-15): con `_main` llamando a `aplicar` en el modo completitud y
+        tragándose `ReadOnlySqlTransaction`, el test de la sesión `READ ONLY`
+        de abajo sigue verde -- allí PostgreSQL se niega y el código se lo
+        calla -- y la tanda entera también, mientras sobre una base escribible
+        el modo migra. Los dos se necesitan: éste ve la migración que de
+        verdad ocurre, aquél la escritura que se deshace antes de terminar."""
+        aplicar(conexion_bd, _migraciones_recortadas(tmp_path, HASTA_0006))
+        antes = _versiones_aplicadas(conexion_bd)
+        assert len(antes) == len(HASTA_0006), antes
+
+        _preparar_cli(
+            monkeypatch, conexion_bd, FuenteFalsa(), "2025-01-01", "2025-12-31"
+        )
+        monkeypatch.setattr(
+            "sys.argv", ["barrido", "--completitud", "2025-01-01", "2025-12-31"]
+        )
+
+        with pytest.raises(SystemExit):
+            barrido._main()
+
+        conexion_bd.rollback()
+        assert _versiones_aplicadas(conexion_bd) == antes
+        # Control positivo: el modo llegó a contestar. Sin esto, un modo
+        # que abortara antes de leer nada pasaría este test dejando la
+        # tabla `migracion` intacta -- verde por no haber hecho nada.
+        salida = capsys.readouterr().out
+        assert any(
+            "NUNCA INTENTADOS" in linea and "365 de 365" in linea
+            for linea in salida.splitlines()
+        ), salida
+
     def test_contesta_igual_sobre_una_sesion_que_no_admite_escrituras(
         self, conexion_bd, tmp_path, monkeypatch, capsys
     ):
@@ -1862,12 +1907,11 @@ class TestCompletitudEsDeSoloLectura:
         TABLE`, un `INSERT` -- aborta con error en vez de pasar
         desapercibida, y el modo tiene que contestar igual de bien.
 
-        Desde la Decisión B (2026-10-14) es el único test de la base a
-        medias: el escenario «The completitud mode answers over a
-        half-migrated base…» y `test_no_aplica_las_migraciones_pendientes`
-        miraban una consecuencia de esto -- que el libro de migraciones no
-        ganara filas -- y una escritura que se deshace antes de terminar los
-        dejaba en verde; aquí no. De aquel escenario vienen las dos últimas
+        Con `test_no_aplica_las_migraciones_pendientes`, de arriba, es lo que
+        queda de la base a medias desde la Decisión B (2026-10-14): una
+        escritura que se deshace antes de terminar deja aquél en verde y éste
+        en rojo; una migración que el código aplica tragándose el
+        `ReadOnlySqlTransaction`, al revés. De aquel escenario vienen las dos últimas
         aserciones: «365» sale en casi cada línea del parte, así que lo que
         dice que el modo **contestó** sobre la base a medias es la línea de
         los nunca intentados y el `completo: False`, y cada una se vio en
