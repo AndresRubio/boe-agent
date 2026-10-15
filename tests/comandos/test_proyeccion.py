@@ -791,6 +791,7 @@ class TestCuarentenaYReproceso:
             "sin_id_origen": 0,
             "sin_observacion_vigente": 0,
             "reabiertas": 0,
+            "sustituidas": 0,
             "fallos": 0,
         }
         assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA)) == 291
@@ -921,6 +922,10 @@ class TestCuarentenaYReproceso:
 
         assert resumen["admitidas"] == 0
         assert resumen["sin_observacion_vigente"] == 1
+        # La que este modo cuenta sin observación vigente la cierra su propia
+        # reproyección como sustituida, y el resumen lo dice (revisión
+        # adversaria del 2026-10-15).
+        assert resumen["sustituidas"] == 1
         pendientes_despues = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
         # B3 (2026-10-15): la fila vieja ya no queda abierta para siempre. La
         # reproyección ha vuelto a juzgar el registro en su nueva posición, así
@@ -998,6 +1003,10 @@ class TestCuarentenaYReproceso:
 
         assert resumen["admitidas"] == 0
         assert resumen["sin_observacion_vigente"] == 1
+        # La que este modo cuenta sin observación vigente la cierra su propia
+        # reproyección como sustituida, y el resumen lo dice (revisión
+        # adversaria del 2026-10-15).
+        assert resumen["sustituidas"] == 1
         pendientes_despues = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
         # B3 (2026-10-15): una sola fila abierta, la del `page_size` nuevo; la
         # vieja, cerrada como sustituida y no como admitida.

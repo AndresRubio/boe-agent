@@ -12,7 +12,9 @@ announcement).
 ## Current state (2026-10-15)
 
 - **Built**: every unit of the three `IMPLEMENTATION-ORDER.md` files except P6 (the owner's
-  call) and the loads, plus the local demo (`web/`, `pregunta/`) and its guardrails (G1).
+  call) and the loads, plus the local demo (`web/`, `pregunta/`) and its guardrails (G1). Some
+  done-when clauses are still unmet — S2's `finalidad` and S6's deserted lots among them —
+  and are listed with the review's A items in `pendientes.md`.
   What each unit added: [`estado-actual.md`](docs/superpowers/specs/estado-actual.md).
 - **Migrations**: `0001`–`0031` are applied and frozen on the dev database (5433), pinned
   offline by sha256 in `tests/db/test_migraciones_congeladas.py`. `0032` (the review fixes of
@@ -31,7 +33,7 @@ announcement).
 
 ## Commands
 
-Every command carries a tag. **`[live]`** sends requests to BDNS or BOE, a public
+Every `boe_agent` command carries a tag. **`[live]`** sends requests to BDNS or BOE, a public
 service: only the owner launches it. **`[writes]`** writes the database and first applies
 pending migrations, which freezes them there for good: on 5433 that is the owner's call, and a
 change is verified on a clone (`.claude/skills/verify/SKILL.md`). **`[read-only]`** applies
@@ -65,7 +67,7 @@ uv run python -m boe_agent.comandos.barrido_boe --completitud 2025-01-01 2025-01
 uv run python -m boe_agent.comandos.proyeccion_boe 2025-03-12                    # [writes] BOE: project one day L0 -> L1
 uv run python -m boe_agent.comandos.proyeccion_boe 2025-01-01 2025-01-31         # [writes] …a range, under the three quarantine guards
 uv run python -m boe_agent.comandos.cola encolar bdns 2025-01-01 2025-01-31      # [writes] queue the days of a range not queued yet (O1)
-uv run python -m boe_agent.comandos.cola rebarrer bdns 2025-01-01 2025-01-31     # [writes] queue them and re-arm the done ones: the daily re-sweep
+uv run python -m boe_agent.comandos.cola rebarrer bdns 2025-01-01 2025-01-31     # [writes] queue them and re-arm the done ones (BDNS daily re-sweep: then procesar, proyeccion)
 uv run python -m boe_agent.comandos.cola procesar bdns --maximo 31               # [live, writes] claim and sweep one day at a time, backoff on failure
 uv run python -m boe_agent.comandos.cola estado bdns 2025-01-01 2025-01-31       # [read-only] the queue's state over a range
 uv run python -m boe_agent.comandos.cola reabrir bdns 2025-01-03 2025-01-03      # [writes] a person reopens a dead_letter day

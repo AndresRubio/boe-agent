@@ -12,7 +12,7 @@ Updated 2026-10-15, with branch `revision-correcciones` (PROGRESS §52).
 | id | Action | Detail |
 |---|---|---|
 | O-1 | **Apply `0032` on 5433.** The first writing command run there applies it and freezes it. First, the read-only measurement of design §6 (blocked for Claude by the session's permission policy on 2026-10-15). | [design](2026-10-15-revision-correcciones-design.md) §5–§6 |
-| O-2 | **Load the rest of 2025**: BDNS March–December (~2,400–2,700 requests, ~4 h plus ~65–73 min of local work, ~14 GB for the whole year) and BOE March onwards. Unit 6's clauses 1 and 3 and unit 9's quarantine rate wait on it. Since §52 the daily re-sweep is `cola rebarrer` then `cola procesar`. | [estado-actual](estado-actual.md); `ingestion/IMPLEMENTATION-ORDER.md` §6, §9 |
+| O-2 | **Load the rest of 2025**: BDNS March–December (~2,400–2,700 requests, ~4 h plus ~65–73 min of local work, ~14 GB for the whole year) and BOE March onwards. Unit 6's clauses 1 and 3 and unit 9's quarantine rate wait on it. Since §52 the BDNS daily re-sweep is `cola rebarrer bdns <hoy-N> <hoy>`, `cola procesar bdns`, then `proyeccion <hoy-N> <hoy>` and the recomputes (`entidades`, `convocantes`, `rutas`); the queue fills L0 only. N is the owner's. | [estado-actual](estado-actual.md); `ingestion/IMPLEMENTATION-ORDER.md` §6, §9 |
 | O-3 | **`conciliacion 2025` over January–February** (~15 live requests). It has run once, with January alone (PROGRESS §16). | PROGRESS §16, §38 |
 | O-4 | **Merge and push `revision-correcciones`.** | PROGRESS §52 |
 | O-5 | **The 30-row human spot-check** of the award-route labels (hidden-label sheet). Not done for either month. | PROGRESS §34, §39; `2026-09-25-p4-hoja-revision-humana.csv` |
@@ -46,6 +46,21 @@ Done in §52: **B1, B3, B4, B7, F1**, and the documents pass **E1–E6, F2, F3**
 - **Code not needed.** D1: about 300 lines called only by tests. D2: duplicated rules (four figure types, four `0.8` thresholds, six copies of the latest-observation order). D3: defensive code for unobserved inputs. D4: `web/forma.py` re-parses CLI text. D5: `metricas` reads ten views in ten transactions.
 - **Documents.** E7: `arquitectura.md` counts (nineteen entry points, four leaves). E9: `PLAN.md` ids (D1, O1.3, I-6, m-14) resolve only in the gitignored `.superpowers/`. E10: `hechos-medidos.md` stops at 2026-09-25. E11: `AGENTS.md`'s "nothing is ever DELETEd" against `registros/`. E12: smaller drift across specs.
 - **Readability.** F4: half of `estado-actual.md` is history. F5: `PROGRESS.md` (542 KB) has no index. F6: counts stated in several docs. F7: an English↔Spanish glossary. F8: a spec index with each file's status. F9: one convention for amended docs. F10: commit subjects over 200 characters. F11: local `launch.json` entry for a deleted worktree.
+
+### Left by §52 (found by its adversarial review, not fixed)
+
+- **R-1** A quarantine row closed as superseded whose exact grain breaks again (a parser rolled
+  back, or the verify skill's old-tree run on the same clone) is reopened and counted as
+  `reabiertas`, and loses its note, though nothing had been fixed.
+- **R-2** `ventanas de L0 sin reflejo en L1` sums a window's cut even when
+  `paginas_redactadas._recorte_vigente` refuses it (the shrinking day of B6); such a window can
+  read as reflected or not by coincidence, and no test covers it.
+- **R-3** `0032` makes every read of `v_cobertura` dedupe current `concesion` three times and
+  scan every latest BOE announcement with a regex, including the chat's companion card under its
+  10 s timeout. Fine at two months; measure `EXPLAIN ANALYZE` on a clone with a full year before
+  loading it (O-2).
+- **R-4** `marcar_sustituida`'s `AND resuelta_en IS NULL` closes a race between two overlapping
+  projections of one window; no test reaches the race.
 
 ## 4. Older open decisions
 

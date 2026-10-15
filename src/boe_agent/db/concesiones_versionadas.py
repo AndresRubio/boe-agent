@@ -1485,7 +1485,8 @@ def marcar_sustituida(conn: psycopg.Connection, *, id_cuarentena: int) -> None:
             return
         cur.execute(
             sql.SQL(
-                "UPDATE {t} SET resuelta_en = now(), detalle = detalle || %s WHERE id = %s"
+                "UPDATE {t} SET resuelta_en = now(), detalle = detalle || %s "
+                "WHERE id = %s AND resuelta_en IS NULL"
             ).format(t=tabla),
             (NOTA_SUSTITUIDA, id_cuarentena),
         )
@@ -1571,10 +1572,11 @@ class CeldaRetenida(NamedTuple):
 
 def nombre_de_la_poblacion_retenida(ejercicio: int) -> str:
     """Desde B3, una fila por registro: la más reciente, y ninguna de un
-    registro que ya está en L1 (`retencion_de_cuarentena`)."""
+    registro que ya está en L1 en su misma celda (`retencion_de_cuarentena`)."""
     return (
         f"filas de cuarentena pendientes con ventana en {ejercicio} (la mas "
-        f"reciente de cada registro, sin los que tienen concesion vigente)"
+        f"reciente de cada registro, sin los que tienen concesion vigente en su "
+        f"misma celda)"
     )
 
 
@@ -1816,13 +1818,20 @@ def retencion_de_cuarentena(
     id_origen)`, o sus coordenadas de L0 cuando el `id` no se pudo leer (dos
     filas sin `id` son dos registros: nada dice que sean el mismo).
 
-    **Sin los registros con concesión vigente.** Un registro cuyo `id_origen`
-    tiene una versión vigente en `concesion` -- la proyección la conserva
-    cuando la observación nueva falla (`ids_cuarentenados`) -- ya está en el
-    total de L1 con los euros de esa versión; sumarle los de la observación
-    cuarentenada lo contaría dos veces y dejaría el "sin explicar" de la
-    conciliación por debajo de cero. Lo que difieran los dos importes sigue
-    "sin explicar", que es lo que es.
+    **Sin los registros cuya versión vigente está en su misma celda.** Un
+    registro cuyo `id_origen` tiene una versión vigente en `concesion` -- la
+    proyección la conserva cuando la observación nueva falla
+    (`ids_cuarentenados`) -- y que cae en la misma celda de la conciliación
+    (mismo ejercicio, y el mismo NIF o, sin NIF, el mismo `idPersona`) ya está
+    en el total de L1 de esa celda con los euros de esa versión; sumarle los
+    de la observación cuarentenada lo contaría dos veces y dejaría el "sin
+    explicar" por debajo de cero. Lo que difieran los dos importes sigue "sin
+    explicar", que es lo que es. **Si la versión vigente es de otra celda** --
+    la fuente corrigió el beneficiario, o la fecha cruzó de año -- sus euros
+    están en el total de otra celda y los del registro en ninguna: el registro
+    se queda, o la celda nueva culparía a BDNS de lo que retiene nuestra
+    cuarentena. Lo decide `_en_la_celda_de_su_vigente`, revisión adversaria
+    del 2026-10-15.
 
     **Qué sale de aquí y qué no.** Salen el NIF, el `idPersona` y el importe.
     **El nombre no**: se lee para extraer el primer token y ahí acaba -- la
@@ -1851,14 +1860,14 @@ def retencion_de_cuarentena(
                    c.invariante,
                    r.registro ->> 'beneficiario',
                    r.registro ->> 'idPersona',
-                   r.registro ->> 'ayudaEquivalente'
+                   r.registro ->> 'ayudaEquivalente',
+                   vig.nif_beneficiario,
+                   vig.id_persona
               FROM (SELECT DISTINCT ON (q.ventana, {_CLAVE_DE_REGISTRO_EN_CUARENTENA}) q.*
                       FROM {CUARENTENA} q
                      WHERE q.resuelta_en IS NULL
                        AND q.ventana >= %s
                        AND q.ventana <  %s
-                       AND NOT EXISTS (SELECT 1 FROM {TABLA} v
-                                        WHERE v.id = q.id_origen AND v.valid_to IS NULL)
                      ORDER BY q.ventana, {_CLAVE_DE_REGISTRO_EN_CUARENTENA},
                               q.fetched_at DESC, q.id DESC) c
               JOIN {TABLA_L0} l
@@ -1871,25 +1880,48 @@ def retencion_de_cuarentena(
              CROSS JOIN LATERAL (
                    SELECT (l.contenido::jsonb -> c.posicion) AS registro
              ) r
+              LEFT JOIN LATERAL (
+                   SELECT v.nif_beneficiario, v.id_persona
+                     FROM {TABLA} v
+                    WHERE v.id = c.id_origen
+                      AND v.valid_to IS NULL
+                      AND v.fecha_concesion >= %s
+                      AND v.fecha_concesion <  %s
+                    LIMIT 1
+             ) vig ON true
              ORDER BY c.id
             """,
-            (desde, hasta),
+            (desde, hasta, date.fromisoformat(desde), date.fromisoformat(hasta)),
         )
         filas = cur.fetchall()
 
-    return RetencionCuarentena(
-        ejercicio=ejercicio,
-        celdas=tuple(
-            CeldaRetenida(
-                ventana=ventana,
-                invariante=invariante,
-                nif=extraer_nif(beneficiario) if isinstance(beneficiario, str) else None,
-                id_persona=_entero(id_persona),
-                ayuda_equivalente=_euros_o_nada(ayuda),
-            )
-            for ventana, invariante, beneficiario, id_persona, ayuda in filas
-        ),
-    )
+    celdas = []
+    for ventana, invariante, beneficiario, id_persona, ayuda, nif_vig, idp_vig in filas:
+        celda = CeldaRetenida(
+            ventana=ventana,
+            invariante=invariante,
+            nif=extraer_nif(beneficiario) if isinstance(beneficiario, str) else None,
+            id_persona=_entero(id_persona),
+            ayuda_equivalente=_euros_o_nada(ayuda),
+        )
+        if not _en_la_celda_de_su_vigente(celda, nif_vig, idp_vig):
+            celdas.append(celda)
+    return RetencionCuarentena(ejercicio=ejercicio, celdas=tuple(celdas))
+
+
+def _en_la_celda_de_su_vigente(
+    celda: CeldaRetenida, nif_vigente: str | None, id_persona_vigente: int | None
+) -> bool:
+    """Si la versión vigente del registro (del mismo ejercicio; `None, None`
+    si no la hay) cae en la misma celda de la conciliación que `celda`: la
+    del NIF si `celda` lo tiene, y si no la del `idPersona`, como
+    `RetencionCuarentena.retenido_de`. Sin clave ninguna no hay celda que
+    compartir. No toca la base."""
+    if celda.nif is not None:
+        return nif_vigente == celda.nif
+    if celda.id_persona is not None:
+        return id_persona_vigente == celda.id_persona
+    return False
 
 
 def _entero(valor: object) -> int | None:

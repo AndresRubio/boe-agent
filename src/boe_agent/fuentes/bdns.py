@@ -746,8 +746,11 @@ def recorrer_dia(
             primero = _primer_id(contenido, numero, url)
             if primero in primeros:
                 raise PaginacionIncompleta(
+                    # Sin el `id`: la página está sin filtrar, su primer
+                    # registro puede ser de una persona física, y el mensaje
+                    # acaba en `conteos_dia.error_accion`.
                     f"la página {numero} de {dia_iso} empieza por el mismo "
-                    f"registro (id {primero}) que la página "
+                    f"registro que la página "
                     f"{primeros[primero]}: se está devolviendo la misma "
                     f"página una y otra vez, y la suma de longitudes "
                     f"llegaría igualmente a {total} con el día a medias"

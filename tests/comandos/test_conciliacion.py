@@ -63,6 +63,7 @@ from boe_agent.comandos.conciliacion import (
 )
 from boe_agent.db.entidades import Cuota
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from boe_agent.dominio.nif import extraer_nif
 from boe_agent.parseo.concesiones import (
     PARSER_VERSION,
     Concesion,
@@ -1039,6 +1040,21 @@ def _cuarentenar_registro(conn, posicion: int, *, id_origen, fetched_at: str = Q
     )
 
 
+def _vigente_de(registro: dict, **cambios) -> Concesion:
+    """Una versión vigente del mismo registro (`id`), en su celda de la
+    conciliación --su NIF, su `idPersona`, su día-- salvo lo que `cambios`
+    mueva. La forma de la fila sale de una concesión real de la fixtura."""
+    base = _concesiones(F_UTE)[0]._replace(
+        id=registro["id"],
+        nif_beneficiario=extraer_nif(registro["beneficiario"]),
+        beneficiario_raw=registro["beneficiario"],
+        id_persona=registro["idPersona"],
+        fecha_concesion=date.fromisoformat(Q_VENTANA),
+        fecha_alta=date.fromisoformat(Q_VENTANA),
+    )
+    return base._replace(**cambios)
+
+
 @pytest.mark.db
 class TestLaRetencionCuentaCadaRegistroUnaVez:
     """B3 (diseño `2026-10-15-revision-correcciones-design.md`, DR-5): la
@@ -1063,20 +1079,67 @@ class TestLaRetencionCuentaCadaRegistroUnaVez:
         assert retencion.dinero == Decimal("150.0")
         assert retencion.por_nif == {"G11111111": Decimal("150.0")}
 
-    def test_un_registro_con_concesion_vigente_no_retiene_nada(self, bd):
-        """Con su control: un registro sin versión vigente sí retiene, en la
-        misma página y con el mismo invariante."""
+    def test_un_registro_con_concesion_vigente_en_su_celda_no_retiene_nada(self, bd):
+        """Su versión vigente está en la misma celda de la conciliación --mismo
+        NIF, mismo ejercicio--, así que sus euros ya están en el total de L1.
+        Con su control: un registro sin versión vigente sí retiene, en la misma
+        página y con el mismo invariante."""
         con_vigente = _registro_l0("G11111111 ENTIDAD FABRICADA", 100.0, 700001)
         sin_vigente = _registro_l0("A22222222 ENTIDAD FABRICADA", 20.0, 700002)
         _sembrar_observacion(bd, [con_vigente, sin_vigente], fetched_at=Q_FETCHED_AT)
         _cuarentenar_registro(bd, 0, id_origen=con_vigente["id"])
         _cuarentenar_registro(bd, 1, id_origen=sin_vigente["id"])
-        _sembrar(bd, [_concesiones(F_UTE)[0]._replace(id=con_vigente["id"])])
+        _sembrar(bd, [_vigente_de(con_vigente)])
 
         retencion = retencion_de_cuarentena(bd, ejercicio=2025)
 
         assert retencion.filas == 1
         assert retencion.por_nif == {"A22222222": Decimal("20.0")}
+
+    def test_una_vigente_con_otro_nif_no_saca_al_registro(self, bd):
+        """La fuente corrigió el beneficiario: los euros de la versión vigente
+        están en la celda del NIF viejo, y los del registro en cuarentena no
+        están en ninguna de L1. Sacarlo los dejaría fuera de las dos."""
+        registro = _registro_l0("G11111111 ENTIDAD FABRICADA", 100.0, 700001)
+        _sembrar_observacion(bd, [registro], fetched_at=Q_FETCHED_AT)
+        _cuarentenar_registro(bd, 0, id_origen=registro["id"])
+        _sembrar(bd, [_vigente_de(registro, nif_beneficiario="B33333333",
+                                  beneficiario_raw="B33333333 ENTIDAD FABRICADA")])
+
+        assert retencion_de_cuarentena(bd, ejercicio=2025).por_nif == {
+            "G11111111": Decimal("100.0")
+        }
+
+    def test_una_vigente_de_otro_ejercicio_no_saca_al_registro(self, bd):
+        """La versión vigente es de otro año: está en el total de L1 de ese
+        ejercicio, no en el de éste."""
+        registro = _registro_l0("G11111111 ENTIDAD FABRICADA", 100.0, 700001)
+        _sembrar_observacion(bd, [registro], fetched_at=Q_FETCHED_AT)
+        _cuarentenar_registro(bd, 0, id_origen=registro["id"])
+        _sembrar(bd, [_vigente_de(registro, fecha_concesion=date(2024, 12, 31),
+                                  fecha_alta=date(2024, 12, 31))])
+
+        assert retencion_de_cuarentena(bd, ejercicio=2025).por_nif == {
+            "G11111111": Decimal("100.0")
+        }
+
+    def test_sin_nif_la_celda_es_el_id_persona(self, bd):
+        """Un registro sin NIF extraíble se imputa por `idPersona`: sale si su
+        versión vigente lleva el mismo, y se queda si lleva otro."""
+        mismo = _registro_l0("ENTIDAD FABRICADA SIN NIF", 30.0, 700003)
+        otro = _registro_l0("OTRA ENTIDAD FABRICADA SIN NIF", 40.0, 700004)
+        _sembrar_observacion(bd, [mismo, otro], fetched_at=Q_FETCHED_AT)
+        _cuarentenar_registro(bd, 0, id_origen=mismo["id"])
+        _cuarentenar_registro(bd, 1, id_origen=otro["id"])
+        _sembrar(bd, [
+            _vigente_de(mismo, cod_concesion="SINTETICO-3"),
+            _vigente_de(otro, cod_concesion="SINTETICO-4", id_persona=799999),
+        ])
+
+        retencion = retencion_de_cuarentena(bd, ejercicio=2025)
+
+        assert retencion.filas == 1
+        assert retencion.por_id_persona == {700004: Decimal("40.0")}
 
     def test_una_version_cerrada_no_saca_al_registro(self, bd):
         """Sólo una concesión VIGENTE: una lápida no pone los euros en L1."""
@@ -1092,7 +1155,7 @@ class TestLaRetencionCuentaCadaRegistroUnaVez:
         poblacion = retencion_de_cuarentena(bd, ejercicio=2025).poblacion
         assert poblacion == nombre_de_la_poblacion_retenida(2025)
         assert "la mas reciente de cada registro" in poblacion
-        assert "sin los que tienen concesion vigente" in poblacion
+        assert "sin los que tienen concesion vigente en su misma celda" in poblacion
 
 
 @pytest.mark.db

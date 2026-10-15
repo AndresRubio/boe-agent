@@ -740,8 +740,12 @@ class TestReanudarElRecorrido:
             return httpx.Response(200, content=json.dumps(cuerpo).encode("utf-8"))
 
         with cliente_con(handler) as c:
-            with pytest.raises(PaginacionIncompleta, match="misma"):
+            with pytest.raises(PaginacionIncompleta, match="misma") as excinfo:
                 _recorrer(c, page_size=200, reanudacion=control)
+        # El mensaje acaba en `conteos_dia.error_accion` y la página está sin
+        # filtrar: su primer registro puede ser de una persona física, y su
+        # `id` señala su concesión (revisión adversaria del 2026-10-15).
+        assert str(registros[0]["id"]) not in str(excinfo.value)
 
 
 class TestElCuerpoDeMantenimiento:

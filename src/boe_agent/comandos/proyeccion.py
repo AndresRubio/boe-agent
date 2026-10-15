@@ -795,7 +795,9 @@ def reprocesar_cuarentena(conn: psycopg.Connection, *, ventana: str | None = Non
     `ventana=None` reprocesa todas las que tengan algo pendiente; una ventana
     concreta limita el reproceso a ella. Devuelve `{'ventanas', 'admitidas',
     'siguen_en_cuarentena', 'sin_id_origen', 'sin_observacion_vigente',
-    'reabiertas', 'fallos'}`.
+    'reabiertas', 'sustituidas', 'fallos'}`. `sustituidas`, como `reabiertas`,
+    no reparte las pendientes: cuenta lo que las reproyecciones cerraron por
+    haberlo vuelto a juzgar (B3), y ahí caen las `sin_observacion_vigente`.
 
     Transacción: la de cada reproyección, más un `commit` por ventana. No sale a
     la red.
@@ -836,6 +838,7 @@ def reprocesar_cuarentena(conn: psycopg.Connection, *, ventana: str | None = Non
         "sin_id_origen": 0,
         "sin_observacion_vigente": 0,
         "reabiertas": 0,
+        "sustituidas": 0,
         "fallos": 0,
     }
 
@@ -850,6 +853,7 @@ def reprocesar_cuarentena(conn: psycopg.Connection, *, ventana: str | None = Non
             continue
 
         resumen["reabiertas"] += resultado.reabiertas
+        resumen["sustituidas"] += resultado.sustituidas
         for fila in pendientes_de_v:
             if paginas_vigentes.get(fila.pagina) != (fila.page_size, fila.fetched_at):
                 resumen["sin_observacion_vigente"] += 1

@@ -153,7 +153,8 @@ cola estado   bdns|boe  DESDE  HASTA          # read-only: exigir_tablas, exits 
 
 > *2026-10-15, the review fixes (`PROGRESS.md` §52, B1): a fifth sub-command, `cola rebarrer
 > bdns|boe DESDE HASTA` (applies migrations, no request), re-arms a range's `hecho` days as
-> `pendiente` with `intentos = 0` so `procesar` sweeps them again; `encolar(...,
+> `pendiente` with `intentos = 0` so `procesar` sweeps them again (into L0; `proyeccion` then
+> carries them into L1); `encolar(...,
 > rebarrer=True)` underneath. Without it a `hecho` day was never claimed again, and the daily
 > re-sweep this design names could not run. `reabrir` was the fourth, added by O1 itself.*
 

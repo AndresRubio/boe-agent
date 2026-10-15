@@ -18,8 +18,8 @@ unchanged. The build sequence and done-when criteria live in each area's
 - **The demo's copy on 5434** is a dump of 5433 taken for the demo (§44); it shows
   January–February. 5434 was re-rolled with G1's roles on 2026-10-13, at the owner's request,
   by the session that built G1 (its record; not checked since).
-- **What `main` carries beyond the table below**: S8b, S9b–S9f, the demo and its interface,
-  G1, the test pruning (§47, §48, §51), ruff and mypy (§50), and the review fixes (§52).
+- **Also on `main`, outside the table below**: the test pruning (§47, §48, §51) and ruff and
+  mypy (§50).
 
 > *`AGENTS.md`'s state sentence, moved here on 2026-10-15 when `AGENTS.md` got a current-state
 > block, as it stood:* "Current state: phase 1, ingestion units 2-5 and the BOE units 7-9 are

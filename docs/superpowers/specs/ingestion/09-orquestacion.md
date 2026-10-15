@@ -64,8 +64,10 @@ Claim with `SELECT … FOR UPDATE SKIP LOCKED`. Exponential backoff via `disponi
 > [`2026-09-23-unidad-o1-cola-design.md`](../2026-09-23-unidad-o1-cola-design.md).*
 
 > *2026-10-15 (`PROGRESS.md` §52): a `hecho` day is never claimed again unless re-armed, so the
-> daily sync is `cola rebarrer <fuente> <hoy-N> <hoy>` then `cola procesar <fuente>`; the
-> earlier recipe with `cola encolar` swept only the days never queued.*
+> BDNS daily sync is `cola rebarrer bdns <hoy-N> <hoy>`, `cola procesar bdns`, then `proyeccion <hoy-N> <hoy>` and the recomputes (`entidades`, `convocantes`, `rutas`): `procesar`
+> fills L0 only, and without the projection nothing it finds reaches a figure. BOE has no
+> daily re-sweep: a published summary does not change. The earlier recipe with `cola encolar`
+> swept only the days never queued.*
 
 ## The seam
 

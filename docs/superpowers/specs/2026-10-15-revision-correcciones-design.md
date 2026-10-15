@@ -62,7 +62,11 @@ No CHECK is added to `ultimo_error`: a CHECK that rejected a `*` would make `fal
 fail on a legitimate BOE message carrying a masked organisation NIF (`****6112*`, PROGRESS
 §6), and the queue would lose the failure instead of the name. The other edge messages were
 read: `BeneficiarioAusente` names a type, `FiltroDeFechaIgnorado` a date, and
-`PersonaFisicaEnL1` no value.
+`PersonaFisicaEnL1` no value. *(Corrected by the adversarial review: `PersonaFisicaEnL1` carries
+the grant's `id` and, at one site, its date, in a traceback only — it is a bug of
+`proyeccion`, which writes no failure to any table. `PaginacionIncompleta`'s repeated-page
+message carried the `id` of the first record of an **unfiltered** page into
+`conteos_dia.error_accion`; the `id` is gone from it, with a test.)*
 
 ## 3. B3 — the BDNS quarantine is counted once per observation
 
@@ -109,7 +113,11 @@ report line gains `N sustituidas`.
 (the newest open row) and leaves out records whose `id_origen` is current in `concesion`:
 their euros are already in L1's total (the earlier version's), and adding the quarantined
 observation's euros on top would count the record twice. The difference between the two
-amounts stays "sin explicar", which is what it is.
+amounts stays "sin explicar", which is what it is. *(Narrowed by the adversarial review of 2026-10-15: a record is
+left out only when its current version is in the **same cell** of the reconciliation — same
+year, and the same NIF or, without one, the same `idPersona`. When the source moved the
+beneficiary or the year, the current version's euros sit in another cell and the record's in
+none, so it stays retained.)*
 
 ## 4. B4 — no figure says whether L1 holds what L0 holds
 
