@@ -5,7 +5,8 @@ Cubre O1-C5 (un día limpio acaba `hecho` y su fila de `conteos_dia` la
 escribió `barrer`; un día cuyo transporte se corta acaba `fallido` con el
 motivo en `ultimo_error`), el mismo camino por el BOE, O1-C9 (`estado` sobre
 una base sin `0021` sale con 2, nombra la tabla y no la crea), O1-C10 (salida
-1 / 0 / `nada que procesar`) y que `procesar` respeta `--maximo`.
+1 / 0 / `nada que procesar`), que `procesar` respeta `--maximo` y, de la
+revisión del 2026-10-15, B1 (`rebarrer` vuelve a barrer un día `hecho`).
 
 **No sale ni un socket**: la BDNS de mentira es la `FuenteFalsa` de
 `tests/comandos/test_barrido.py` (que monta el sobre con
@@ -171,6 +172,77 @@ class TestReabrir:
         assert _fila(conexion_bd, "bdns", "2026-02-01")["estado"] == "pendiente"
         # El día que no estaba se encola como cualquier otro.
         assert _fila(conexion_bd, "bdns", "2026-02-02")["estado"] == "pendiente"
+
+
+class TestRebarrer:
+    """B1 de la revisión del 2026-10-15 (diseño
+    `2026-10-15-revision-correcciones-design.md` §1)."""
+
+    def test_sobre_una_base_virgen_aplica_las_migraciones_y_encola_el_rango(
+        self, correr, conexion_bd
+    ):
+        codigo, out, _, clientes = correr(None, "rebarrer", "bdns", "2026-01-30", "2026-02-01")
+
+        assert codigo == 0
+        assert out.splitlines() == ["3/3 nuevas, 0 rearmadas [dias del rango]"]
+        assert clientes == 0, "rebarrer no necesita cliente HTTP"
+        for ventana in ("2026-01-30", "2026-01-31", "2026-02-01"):
+            assert _fila(conexion_bd, "bdns", ventana)["estado"] == "pendiente"
+
+    def test_rearma_solo_los_hechos_del_rango_y_lo_dice_en_una_linea(
+        self, correr, conexion_bd
+    ):
+        correr(None, "encolar", "bdns", "2026-01-30", "2026-02-01")
+        with conexion_bd.cursor() as cur:
+            cur.execute(
+                "UPDATE cola_de_trabajo SET estado = 'hecho', intentos = 2"
+                " WHERE fuente = 'bdns' AND ventana = '2026-01-30'"
+            )
+            cur.execute(
+                "UPDATE cola_de_trabajo SET estado = 'dead_letter', intentos = 5,"
+                " ultimo_error = 'x' WHERE fuente = 'bdns' AND ventana = '2026-01-31'"
+            )
+        conexion_bd.commit()
+
+        codigo, out, _, clientes = correr(None, "rebarrer", "bdns", "2026-01-30", "2026-02-02")
+
+        assert codigo == 0
+        assert out.splitlines() == ["1/4 nuevas, 1 rearmadas [dias del rango]"]
+        assert clientes == 0, "rebarrer no necesita cliente HTTP"
+        rearmada = _fila(conexion_bd, "bdns", "2026-01-30")
+        assert rearmada["estado"] == "pendiente"
+        assert rearmada["intentos"] == 0
+        # `dead_letter` es de una persona (`reabrir`), no del re-barrido.
+        muerta = _fila(conexion_bd, "bdns", "2026-01-31")
+        assert muerta["estado"] == "dead_letter"
+        assert muerta["intentos"] == 5
+        assert _fila(conexion_bd, "bdns", "2026-02-01")["estado"] == "pendiente"
+        assert _fila(conexion_bd, "bdns", "2026-02-02")["estado"] == "pendiente"
+
+    def test_un_dia_hecho_vuelve_a_barrerse_y_con_encolar_no(self, correr, conexion_bd):
+        """La receta diaria de `PROGRESS.md` §29, de punta a punta. Con
+        `encolar` un día ya `hecho` no se vuelve a pedir nunca -- el fallo B1
+        --; con `rebarrer` el siguiente `procesar` lo sondea otra vez."""
+        fuente = fuente_con((ENERO_30,))
+        correr(None, "encolar", "bdns", "2026-01-30", "2026-01-30")
+        correr(fuente, "procesar", "bdns")
+        assert fuente.sondas == ["2026-01-30"]
+
+        correr(None, "encolar", "bdns", "2026-01-30", "2026-01-30")
+        _, out, _, _ = correr(fuente, "procesar", "bdns")
+        assert out.strip() == "nada que procesar"
+        assert fuente.sondas == ["2026-01-30"]
+
+        correr(None, "rebarrer", "bdns", "2026-01-30", "2026-01-30")
+        codigo, out, _, _ = correr(fuente, "procesar", "bdns")
+
+        assert codigo == 0, out
+        assert out.splitlines()[0] == "bdns 2026-01-30: hecho (intentos 1)"
+        assert fuente.sondas == ["2026-01-30", "2026-01-30"]
+        assert _fila(conexion_bd, "bdns", "2026-01-30")["estado"] == "hecho"
+        # La segunda pasada se anota en el libro, que sólo crece.
+        libro = [o for o in observaciones(conexion_bd) if o["ventana"] == "2026-01-30"]
+        assert len(libro) == 2
 
 
 # ----------------------------------------------------------- procesar (O1-C5)
@@ -446,6 +518,10 @@ class TestUso:
             ["estado", "boe"],
             ["borrar", "bdns", "2025-01-01", "2025-01-02"],
             ["reabrir", "bdns", "2025-01-01"],
+            ["rebarrer", "bdns", "2025-01-01"],
+            ["rebarrer", "bdns", "2025-01-01", "2025-02-30"],
+            ["rebarrer", "bdns_convocatorias", "2025-01-01", "2025-01-02"],
+            ["rebarrer", "bdns", "--maximo", "3"],
         ],
     )
     def test_un_uso_mal_escrito_no_abre_la_base(self, monkeypatch, argv):
@@ -457,3 +533,11 @@ class TestUso:
         with pytest.raises(SystemExit) as info:
             cola._main()
         assert "uso:" in str(info.value.code)
+
+    def test_el_uso_nombra_rebarrer_entre_los_que_aplican_migraciones(self, monkeypatch):
+        monkeypatch.setattr(sys, "argv", ["cola"])
+        with pytest.raises(SystemExit) as info:
+            cola._main()
+        uso = str(info.value.code)
+        assert "python -m boe_agent.comandos.cola rebarrer bdns|boe AAAA-MM-DD AAAA-MM-DD" in uso
+        assert "reabrir y rebarrer aplican las migraciones pendientes" in uso
