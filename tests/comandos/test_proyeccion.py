@@ -1208,6 +1208,14 @@ class TestUnaFilaAbiertaPorRegistro:
             (id_roto, servidor_concesiones.TOTAL)
         ]
         _exigir_sustituida(conn, vieja.id)
+        # `v_cobertura` (`0032`) lo cuenta una vez en cada término. Este par
+        # sólo se movería con las dos mitades rotas a la vez -- la vista que
+        # cuenta filas lo ve `tests/db/test_vistas.py`, con las dos filas
+        # abiertas que dejaba la base de antes de B3 --; aquí se lee el
+        # escenario entero, de la proyección a la cifra.
+        assert _cobertura_de_concesiones(conn, "cuarentena") == _registros_intentados(conn) == (
+            1, 291,
+        )
         # Y la reproyección siguiente, sobre la misma observación, ya no
         # sustituye nada: la fila de hoy es su propio juicio.
         assert proyectar_ventana(conn, ventana=VENTANA).sustituidas == 0
@@ -1397,22 +1405,10 @@ def _registros_intentados(conn) -> tuple[int, int]:
 
 @pytest.mark.db
 class TestLaCoberturaCuentaCadaRegistroUnaVez:
-    """B3 de punta a punta: lo que deja la proyección (una fila abierta por
-    registro) y lo que `v_cobertura` cuenta (`0032`, cada registro una vez,
-    también cuando su versión anterior sigue vigente)."""
-
-    def test_tras_re_paginar_el_registro_roto_cuenta_una_vez_en_cada_termino(self, conn):
-        _cargar_taxonomia_instrumentos(conn)
-        id_roto = _cargar_fixture_en_l0_con_convocatoria_nul(conn)
-        proyectar_ventana(conn, ventana=VENTANA)
-        _cargar_fixture_en_l0_con_convocatoria_nul(conn, page_size=servidor_concesiones.TOTAL)
-        proyectar_ventana(conn, ventana=VENTANA)
-
-        par = _cobertura_de_concesiones(conn, "cuarentena")
-        assert par == _registros_intentados(conn) == (1, 291)
-        # Ni siquiera tiene versión vigente: nunca se escribió.
-        assert id_roto not in {f["id"] for f in concesiones_versionadas.vigentes(conn, ventana=VENTANA)}
-        assert _cobertura_de_concesiones(conn, "cuarentena con concesion vigente") == (0, 1)
+    """B3 de punta a punta, del conductor a la cifra: un registro con su
+    versión anterior vigente y la observación nueva en cuarentena es UN
+    registro intentado (`0032`). El re-paginado de punta a punta está en
+    `TestUnaFilaAbiertaPorRegistro`."""
 
     def test_un_registro_con_su_version_anterior_vigente_cuenta_una_vez(self, conn):
         """El caso de `ids_cuarentenados`: escrito limpio en una pasada, roto en
