@@ -187,7 +187,7 @@ class TestRebarrer:
         codigo, out, _, clientes = correr(None, "rebarrer", "bdns", "2026-01-30", "2026-02-01")
 
         assert codigo == 0
-        assert out.splitlines() == ["3/3 nuevas, 0 rearmadas [dias del rango]"]
+        assert out.splitlines() == ["3/3 nuevas, 0/3 rearmadas [dias del rango]"]
         assert clientes == 0, "rebarrer no necesita cliente HTTP"
         for ventana in ("2026-01-30", "2026-01-31", "2026-02-01"):
             assert _fila(conexion_bd, "bdns", ventana)["estado"] == "pendiente"
@@ -210,7 +210,7 @@ class TestRebarrer:
         codigo, out, _, clientes = correr(None, "rebarrer", "bdns", "2026-01-30", "2026-02-02")
 
         assert codigo == 0
-        assert out.splitlines() == ["1/4 nuevas, 1 rearmadas [dias del rango]"]
+        assert out.splitlines() == ["1/4 nuevas, 1/4 rearmadas [dias del rango]"]
         assert clientes == 0, "rebarrer no necesita cliente HTTP"
         rearmada = _fila(conexion_bd, "bdns", "2026-01-30")
         assert rearmada["estado"] == "pendiente"

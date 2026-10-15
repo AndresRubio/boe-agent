@@ -28,6 +28,10 @@ deliberate run against a public service. The exact state, and what waits on deci
 in [`AGENTS.md`](AGENTS.md) (*Current state*) and
 [`docs/superpowers/specs/pendientes.md`](docs/superpowers/specs/pendientes.md).
 
+*From 2026-09-12 to 2026-10-15 this section was titled "What already works" and read: "Phase 1
+is built: the HTTP client, the migration runner, the BDNS source module, and the eight taxonomy
+dimensions." True for phase 1, and short of the truth from unit 2 onwards.*
+
 ```bash
 uv sync --extra dev
 uv run python -m boe_agent.comandos.taxonomias
@@ -46,11 +50,24 @@ sectores: {'nuevos': 24, ...}
 
 Running it again changes nothing: everything comes back as `sin_cambios`.
 
-*Rewritten 2026-10-15. From 2026-09-17 to then this section said that only January 2025 was
-loaded, that the BOE half ran against a test container only and that migrations `0009` and
-`0010` had never been applied to the persistent database — true on 2026-09-17, false within
-the week. It said "not yet ingested: concesiones or anuncios de contratación" until
-2026-09-17.*
+*From 2026-09-17 to 2026-10-15 this section ended with the paragraph below — true on
+2026-09-17, false within the week (the first BOE day was loaded on 5433 on 2026-09-22,
+`PROGRESS.md` §23). Kept as it read, with its own note:*
+
+> **Built, both sources:** grant awards from BDNS (units 1–6, with January 2025
+> loaded into the persistent database) and contract announcements from BOE (units 7–8,
+> 2026-09-16/17 — a publication day's documents into `l0_documentos`, its awards into
+> `contrato`). **Not yet loaded:** the BOE half runs end to end against a test
+> container only; migrations `0009` and `0010` have never been applied to the
+> persistent database. **Not yet run at range:** the other eleven months of BDNS, and
+> any BOE range beyond a single day. The build order is in
+> [`docs/superpowers/specs/ingestion/IMPLEMENTATION-ORDER.md`](docs/superpowers/specs/ingestion/IMPLEMENTATION-ORDER.md).
+>
+> *This paragraph said "not yet ingested: concesiones or anuncios de contratación"
+> until 2026-09-17 — both halves false, the first since unit 2. Its replacement then
+> read as if BOE rows were in the persistent database, which they are not; the
+> "not yet loaded" sentence was added the same day. A project's front door is the
+> sentence nobody owns and everybody reads.*
 
 ## Why it is built this way
 
@@ -65,6 +82,16 @@ warning** and it returns the full unfiltered table, an impossible date rolls
 forward to a valid one, and an expensive query answers with valid JSON saying the
 database is down. The full list is in [`AGENTS.md`](AGENTS.md). Trusting the
 status code produces numbers that look authoritative and are wrong.
+
+*From 2026-09-12 to 2026-10-15 this paragraph counted three, though `AGENTS.md` had listed six
+since 2026-09-16. It read:*
+
+> That is not an abstract stance. The BDNS API has **three distinct failure
+> modes that all return HTTP 200**: the WAF responds with a latin-1 HTML page,
+> query parameters it does not recognise are **dropped without warning** and it
+> returns the full unfiltered table, and error bodies come back in latin-1
+> where success bodies come in UTF-8. Trusting the status code produces numbers
+> that look authoritative and are wrong.
 
 Hence the rules that govern the code:
 
@@ -119,6 +146,9 @@ despliegue/         the demo's local copy of the database (docker compose)
 tests/              mirrors the packages above; fixtures captured from the real API
 docs/superpowers/   specs (the source of truth), plans and records
 ```
+
+*From 2026-09-16 (unit 7) to 2026-10-15 this tree had no `datos/`, `pregunta/`, `web/` or
+`despliegue/`, and `db/` listed by name the eight modules it had then.*
 
 L0 is two sibling stores, one per source — `paginas_redactadas` for BDNS,
 `documentos_integros` for BOE — and `concesiones_versionadas` is L1. They are

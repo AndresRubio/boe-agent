@@ -193,3 +193,20 @@ A missing procedure is published as `<procedimiento codigo=""/>` and stored as `
 - **The one *negociado sin publicidad* contract on 5433** is BOE-B-2025-949 lot 2,
   €2,157,000.00: 86.6 % of that day's €2,491,588.51 over the 7 current `contrato` rows (the
   design's measurement). One day is an anecdote, not a rate.
+
+## The dev database's loads — measured 2026-09-28 to 2026-10-05 (PROGRESS §38, §40–§44)
+
+What 5433 holds, as `AGENTS.md`'s current-state block states it. Added 2026-10-15 by the
+code review of branch `revision-correcciones`, which found `AGENTS.md` quoting these with
+no measurement behind them here; nothing was re-measured for it.
+
+- **BDNS, January–February 2025: 91,236 current grants.** `convocantes` on 2026-09-28 found
+  91,236/91,236 with a payer (`PROGRESS.md` §38). February alone: 28/28 days, 50,058 grants,
+  0 quarantined.
+- **BOE, January–February 2025: 1,815 documents and 1,648 current contracts in 1,541 lots,
+  21 of them shared**, after S9d's re-projection of 2026-10-01 (`PROGRESS.md` §40, §41).
+  S9e's and S9f's re-projections of 2026-10-02 left the 1,648 unchanged (§42, §43), and the
+  demo's 5434 copy held the same 1,648 contracts and 91,236 grants on 2026-10-05 (§44).
+- **BDNS's foreign natural persons without a mask: 29 of 29,413 surviving organisations
+  (0.099%)**, 29 of 205,485 records received, over 12 days measured live on 2026-09-13
+  ([`05-scope-rules.md`](ingestion/05-scope-rules.md), `08-measurements.md`).

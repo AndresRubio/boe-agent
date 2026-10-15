@@ -275,8 +275,11 @@ def recorrer_grandes_beneficiarios(
             huella = _huella_grande_beneficiario(contenido[0], numero, url)
             if huella in primeros:
                 raise PaginacionIncompleta(
+                    # Sin la huella: la página está sin filtrar y su primera
+                    # fila puede ser de una persona física, a la que su
+                    # `idPersona` señala en BDNS.
                     f"la página {numero} empieza por la misma fila "
-                    f"{huella} que la página {primeros[huella]}: se está "
+                    f"que la página {primeros[huella]}: se está "
                     f"devolviendo la misma página una y otra vez, y la suma "
                     f"de longitudes llegaría igualmente a {total} con el "
                     f"agregado a medias"

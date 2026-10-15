@@ -212,6 +212,11 @@ class TestRecorrido:
             with pytest.raises(PaginacionIncompleta) as exc:
                 _recorrer(c, page_size=3)
         assert "misma" in str(exc.value).lower() or "repet" in str(exc.value).lower()
+        # Sin la huella: la página está sin filtrar y su primera fila puede
+        # ser de una persona física, cuyo `idPersona` la señala en BDNS (la
+        # misma regla que la página repetida de `_recorrer`, revisión de
+        # código del 2026-10-15).
+        assert str(pagina_0[0]["idPersona"]) not in str(exc.value)
 
     def test_una_pagina_vacia_faltando_registros_aborta(self):
         """No puede ser la señal de parada: daría el agregado por

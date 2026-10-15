@@ -14,7 +14,7 @@ Updated 2026-10-15, with branch `revision-correcciones` (PROGRESS §52).
 | O-1 | **Apply `0032` on 5433.** The first writing command run there applies it and freezes it. First, the read-only measurement of design §6 (blocked for Claude by the session's permission policy on 2026-10-15). | [design](2026-10-15-revision-correcciones-design.md) §5–§6 |
 | O-2 | **Load the rest of 2025**: BDNS March–December (~2,400–2,700 requests, ~4 h plus ~65–73 min of local work, ~14 GB for the whole year) and BOE March onwards. Unit 6's clauses 1 and 3 and unit 9's quarantine rate wait on it. Since §52 the BDNS daily re-sweep is `cola rebarrer bdns <hoy-N> <hoy>`, `cola procesar bdns`, then `proyeccion <hoy-N> <hoy>` and the recomputes (`entidades`, `convocantes`, `rutas`); the queue fills L0 only. N is the owner's. | [estado-actual](estado-actual.md); `ingestion/IMPLEMENTATION-ORDER.md` §6, §9 |
 | O-3 | **`conciliacion 2025` over January–February** (~15 live requests). It has run once, with January alone (PROGRESS §16). | PROGRESS §16, §38 |
-| O-4 | **Merge and push `revision-correcciones`.** | PROGRESS §52 |
+| O-4 | **Merge and push `revision-correcciones`.** *(2026-10-15: the owner said yes, with the code review's fixes first.)* | PROGRESS §52 |
 | O-5 | **The 30-row human spot-check** of the award-route labels (hidden-label sheet). Not done for either month. | PROGRESS §34, §39; `2026-09-25-p4-hoja-revision-humana.csv` |
 | O-6 | **Branch `aws-demo`** (out of this register's scope): unmerged; its Task 6 (`pulumi up`) is the owner's; its PROGRESS section becomes §49. | branch `aws-demo` |
 
@@ -61,6 +61,17 @@ Done in §52: **B1, B3, B4, B7, F1**, and the documents pass **E1–E6, F2, F3**
   loading it (O-2).
 - **R-4** `marcar_sustituida`'s `AND resuelta_en IS NULL` closes a race between two overlapping
   projections of one window; no test reaches the race.
+
+### Left by §52's code review (judged, not fixed)
+
+- **R-5** The smells: `marcar_sustituida` repeats `marcar_resuelta`; the quarantine record key
+  (a `coalesce`) is written six times; `_en_la_celda_de_su_vigente` reads another row's fields;
+  `_proyectar_sin_transaccion` returns a 7-tuple; `sustituidas` is threaded by hand through the
+  window result, the report and `reprocesar_cuarentena`; a few docstrings say less than the code.
+- **R-6** A window whose current cut holds no organisation closes every open quarantine row of the
+  window as superseded. L0's CHECK `registros + registros_descartados > 0` makes such a cut a
+  real observation in which every record was a natural person, so the old rows' records are not
+  in it; superseded is the right reading as long as that CHECK holds.
 
 ## 4. Older open decisions
 

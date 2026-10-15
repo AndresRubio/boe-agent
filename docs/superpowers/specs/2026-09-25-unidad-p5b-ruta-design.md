@@ -1,6 +1,8 @@
 # Unit P5b — "The award route, stored and served as a bracket". Design, 2026-09-25
 
-**Built 2026-09-25** (`PROGRESS.md` §37). `0027` unapplied on 5433.
+**Built 2026-09-25** (`PROGRESS.md` §37). `0027` unapplied on 5433. *(Applied and frozen there
+the same day, 2026-09-25, by `migracion.aplicada_en` as `PROGRESS.md` §48 reads it; annotated
+2026-10-15.)*
 
 **Approved proposal:** [`2026-09-25-unidad-p5b-ruta-en-horquilla-propuesta.md`](2026-09-25-unidad-p5b-ruta-en-horquilla-propuesta.md)
 (the owner's decisions 1 and 2, `PROGRESS.md` §35). **Plan:**

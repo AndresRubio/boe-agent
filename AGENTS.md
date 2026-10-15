@@ -11,6 +11,10 @@ announcement).
 
 ## Current state (2026-10-15)
 
+**As of** the last commit that touched this file, which
+`git log -1 --format=%h -- AGENTS.md` names (a commit cannot carry its own hash). It was
+written for PROGRESS §52, on top of `main` `2b84fd5`; commits after it are not reflected here.
+
 - **Built**: every unit of the three `IMPLEMENTATION-ORDER.md` files except P6 (the owner's
   call) and the loads, plus the local demo (`web/`, `pregunta/`) and its guardrails (G1). Some
   done-when clauses are still unmet — S2's `finalidad` and S6's deserted lots among them —
@@ -20,8 +24,9 @@ announcement).
   offline by sha256 in `tests/db/test_migraciones_congeladas.py`. `0032` (the review fixes of
   2026-10-15) is written and **not applied**; the next new migration is `0033`.
 - **5433 holds** BDNS and BOE for January–February 2025 (91,236 current grants, 1,648
-  contracts). The rest of 2025 is not loaded; loading it is the owner's call and its cost is
-  in `estado-actual.md`.
+  contracts; measured in [`hechos-medidos.md`](docs/superpowers/specs/hechos-medidos.md)).
+  The rest of 2025 is not loaded; loading it is the owner's call and its cost is in
+  `estado-actual.md`.
 - **What waits, and every open owner decision**: [`pendientes.md`](docs/superpowers/specs/pendientes.md),
   the one register. The 2026-10-15 review's spec gaps (its A items: BDNS convocatorias and
   `finalidad`, CPV, `es_pyme`, awardees in `entidad`, …) are not built and wait there for the
@@ -36,8 +41,9 @@ announcement).
 Every `boe_agent` command carries a tag. **`[live]`** sends requests to BDNS or BOE, a public
 service: only the owner launches it. **`[writes]`** writes the database and first applies
 pending migrations, which freezes them there for good: on 5433 that is the owner's call, and a
-change is verified on a clone (`.claude/skills/verify/SKILL.md`). **`[read-only]`** applies
-nothing and writes nothing to the database.
+change is verified on a clone (`.claude/skills/verify/SKILL.md`; `.agents/skills/verify/SKILL.md`
+is a symlink to it, for agents that read skills from there). **`[read-only]`** applies nothing
+and writes nothing to the database.
 
 ```bash
 uv sync --extra dev                                                              # Python 3.12, uv only -- never pip
@@ -195,7 +201,8 @@ table means a new migration, not an edit to a frozen checksum.
   measured: BDNS's foreign-natural-person residue is **29 of 29,413
   organisations (0.099%)** on the measured branch; BOE's sole-trader exception
   is bounded by statute and cannot be measured. Never unmask, never
-  re-identify. Figures: [`05-scope-rules.md`](docs/superpowers/specs/ingestion/05-scope-rules.md).
+  re-identify. Figures: [`05-scope-rules.md`](docs/superpowers/specs/ingestion/05-scope-rules.md)
+  and [`hechos-medidos.md`](docs/superpowers/specs/hechos-medidos.md).
 - **`ayuda_equivalente` is authoritative for money, not `importe`** — for
   GARANTÍA instruments `importe` overstates by up to 16.7×.
 - Runtime dependencies are `httpx` and `psycopg[binary]`, plus the `web` extra

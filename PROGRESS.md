@@ -12,7 +12,7 @@ Handoff record for `boe-agent`. Written 2026-09-11 for phase 1; §11 added
 2026-09-12 for unit 2.
 
 **State:** phase 1 squash-merged into `main` as `5bff33d`; work continues **on
-`main`**, **nothing pushed**. *(No longer true: pushes began later, always at the owner's word, and each section says when its merge reached `origin/main`.)* *(This line said "on branch `construccion/fase-2`"
+`main`**, **nothing pushed**. *(2026-10-15: no longer true. Pushes began later, always at the owner's word, and each section says when its merge reached `origin/main`.)* *(This line said "on branch `construccion/fase-2`"
 until 2026-09-17, when that branch was deleted along with 23 others — it had not
 been the working branch since 2026-09-12. See §19.)* *(2026-09-15: units 1–6 built, and
 **January 2025 is loaded into the persistent database** — 8 migrations, 41,170
@@ -116,7 +116,7 @@ uv run pytest -q                                               # offline suite
 uv run pytest -m red                                           # the one live-API test
 ```
 
-*(Phase 1 only: today every command `AGENTS.md` tags `writes` applies pending migrations, and `taxonomias` sends live requests to BDNS.)* There is **no standalone migration command** — `migraciones.py` has no `__main__`
+*(Phase 1 only. On 2026-10-15 every command `AGENTS.md` tags `writes` applies pending migrations, and `taxonomias` sends live requests to BDNS.)* There is **no standalone migration command** — `migraciones.py` has no `__main__`
 block. `taxonomias._main` calls `aplicar()` before loading, so the loader is the
 only way to apply migrations. Running it is safe and cheap to repeat: unchanged
 rows issue zero SQL.
@@ -2195,7 +2195,7 @@ Facts:
   permission policy, so design §6 holds the query for the owner;
 - two Opus implementers, one worktree each (`rc-b1b7`, `rc-b3b4`), merged `--no-ff`; then an adversarial review (Opus)
   of the merged branch, and its fixes by the controller;
-- `ruff check` and `mypy` clean; suite **3,649 passed, 7 deselected** at ``58f9c5a``, run by the controller in three
+- `ruff check` and `mypy` clean; suite **3,649 passed, 7 deselected** at `58f9c5a`, run by the controller in three
   parts: `tests/db` without `test_vistas` 1,517, `test_vistas` 104, the rest 2,028;
 - not merged into `main`, not pushed.
 
@@ -2260,6 +2260,37 @@ formalizacion` and went red in `test_proyeccion_boe.py::TestLasFormalizacionesDe
 The review fixes: four more by the controller (three on the retention rule, one on `reprocesar_cuarentena`'s sum,
 mutated by occurrence), each red, and the paging test seen red before its fix.
 
+### The code review, and its fixes
+
+Asked for by the owner the same day (`/code-review`, two axes against `main`: the repository's
+standards and the specs, one reviewer each). No hard breach of a standard. Fixed at the owner's
+word — *"Fix the spec findings … and standards items 1, 3 and 4, then merge and push"*:
+- `cola rebarrer` printed `m rearmadas` without its denominator; now `m/total rearmadas [dias del
+  rango]`. Both command tests were changed first and seen red.
+- `grandesbeneficiarios`' repeated-page `PaginacionIncompleta` carried the first row's
+  `(idPersona, ejercicio)`, from an unfiltered page; gone, with an assertion seen red first. The
+  message reaches a traceback, not a table, but the rule is the one B7 and the review's `id` fix follow.
+- `AGENTS.md` quoted 91,236 grants, 1,648 contracts and 29 of 29,413 while telling readers to
+  look figures up in `hechos-medidos.md`, which had none of them; it has them now, dated, with
+  the sections that measured them.
+- `AGENTS.md`'s current-state block named no HEAD, which F2 asked for. A commit cannot carry its
+  own hash, so the block names the command that finds it (`git log -1 -- AGENTS.md`) and its
+  base, `2b84fd5`.
+- `.agents/skills/verify/SKILL.md`, the untracked copy in the main checkout whose launch.json
+  line named a `.Codex/` that does not exist, is now a tracked symlink to
+  `.claude/skills/verify/SKILL.md`. The old copy was moved aside before the merge, not deleted.
+- The documents pass had broken its own rule in four places: the README replaced three passages
+  and kept none of the old text (now kept, quoted, with dates); the P5b design's "`0027`
+  unapplied on 5433" had no note; an inserted annotation left one italic note in
+  `estado-actual.md` unbalanced; two notes near the top of this file had no date.
+
+Judged and left, now R-5 and R-6 in `pendientes.md`: the smells, and the empty window that
+closes every open quarantine row of its window.
+
+Suite with these fixes, before their commit: 1,517 + 104 + 2,028 = **3,649 passed, 7
+deselected**, the same count (no test added; two expectations changed, one assertion added);
+`ruff check` and `mypy` clean.
+
 ### Open for the owner
 
 - **O-1** apply `0032` on 5433, after the read-only query of design §6;
@@ -2267,7 +2298,8 @@ mutated by occurrence), each red, and the paging test seen red before its fix.
   fingerprint `3ef39f777eb8`, so the model is re-baked and re-scored;
 - **merge and push** (O-4). The main checkout has an untracked `.claude/skills/verify/SKILL.md` (the old copy): it has
   to be moved aside before the merge, which brings the tracked one. The untracked `.agents/skills/verify/` there is not
-  this branch's — a copy whose launch.json line names a `.Codex/` that does not exist;
+  this branch's — a copy whose launch.json line names a `.Codex/` that does not exist; *(2026-10-15: the owner said
+  merge and push with the code review's fixes, above, which replace that copy with a tracked symlink)*
 - the A items, to rank; everything else in `pendientes.md`.
 
 ---

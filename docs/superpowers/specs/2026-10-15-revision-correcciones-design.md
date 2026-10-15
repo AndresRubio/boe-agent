@@ -36,7 +36,7 @@ afresh. What the previous cycle cost is in `conteos_dia`/`observaciones_boe`, wh
 re-sweep appends to and never rewrites.
 
 **The command.** `cola rebarrer bdns|boe DESDE HASTA`: queues the days of the range not
-queued yet and re-arms the done ones; prints `n/total nuevas, m rearmadas [dias del rango]`.
+queued yet and re-arms the done ones; prints `n/total nuevas, m/total rearmadas [dias del rango]` (until the 2026-10-15 code review, `m rearmadas` without its denominator).
 It applies pending migrations (it writes) and does not go to the network; `cola procesar`
 does, one day at a time, through each source's `barrer` — which re-probes the count and
 re-pages only a day whose count moved (`04-sync.md`). The daily recipe becomes

@@ -139,7 +139,7 @@ def reabrir(conn: psycopg.Connection, *, fuente: str, desde: date, hasta: date) 
 def rebarrer(conn: psycopg.Connection, *, fuente: str, desde: date, hasta: date) -> None:
     """Re-arma los días de `[desde, hasta]` que estén `hecho` para `fuente`
     (vuelven a `pendiente` con `intentos = 0`), encola los que no estaban, y
-    lo dice en una línea: `n/total nuevas, m rearmadas [dias del rango]`. Un
+    lo dice en una línea: `n/total nuevas, m/total rearmadas [dias del rango]`. Un
     `en_curso`, un `fallido` o un `dead_letter` del rango no se toca.
 
     Lanza `ValueError` si el rango va al revés (`dias_del_rango`).
@@ -159,7 +159,7 @@ def rebarrer(conn: psycopg.Connection, *, fuente: str, desde: date, hasta: date)
     conn.commit()
     print(
         f"{cuenta['nuevas']}/{len(ventanas)} nuevas, "
-        f"{cuenta['rearmadas']} rearmadas [dias del rango]"
+        f"{cuenta['rearmadas']}/{len(ventanas)} rearmadas [dias del rango]"
     )
 
 
