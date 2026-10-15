@@ -1438,6 +1438,59 @@ def marcar_resuelta(conn: psycopg.Connection, *, id_cuarentena: int) -> None:
         )
 
 
+#: Lo que `marcar_sustituida` cuelga del `detalle` de la fila que cierra. Sin
+#: `*` ni `NUL`: `cuarentena_detalle_no_enmascarado` rechaza el primero y
+#: Postgres no guarda el segundo en `text`, y cualquiera de los dos tiraría la
+#: ventana entera al cerrar una fila.
+NOTA_SUSTITUIDA = (
+    " [sustituida: una proyección posterior de su ventana ha vuelto a juzgar "
+    "el registro desde otra observación de L0 o con otro parser; no se admitió]"
+)
+
+
+def marcar_sustituida(conn: psycopg.Connection, *, id_cuarentena: int) -> None:
+    """Cierra una fila de cuarentena que una proyección posterior de su ventana
+    ha **sustituido** (`resuelta_en = now()`) y cuelga `NOTA_SUSTITUIDA` de su
+    `detalle`, en una sola sentencia.
+
+    Una fila que **ya** estaba resuelta no se toca y no se emite ninguna
+    escritura. Un `id` que no existe es `ValueError`, igual que en
+    `marcar_resuelta`.
+
+    Transacción: del llamante, la de la proyección que sustituyó la fila.
+    `ValueError` si `conn.autocommit` es True. No sale a la red.
+
+    Por qué no basta `marcar_resuelta`: "resuelta" ha significado siempre "el
+    registro está en `concesion`", y una fila sustituida no lo está -- su
+    registro tiene ya otro juicio vivo (otra fila con el grano de hoy, o una
+    versión escrita desde otra observación), o ha desaparecido de la fuente.
+    La nota lo dice en la fila misma, como ya lo dice una fila reabierta, sin
+    cambiar el esquema de `cuarentena` (B3, DR-3). Y por qué cerrarla: abierta,
+    el registro se contaba una vez por fila en `v_cobertura` y en la retención
+    de la conciliación."""
+    _exigir_transaccion(conn, "marcar_sustituida")
+    tabla = sql.Identifier(CUARENTENA)
+    with conn.cursor() as cur:
+        cur.execute(
+            sql.SQL("SELECT resuelta_en FROM {t} WHERE id = %s").format(t=tabla),
+            (id_cuarentena,),
+        )
+        fila = cur.fetchone()
+        if fila is None:
+            raise ValueError(
+                f"no hay ninguna fila de cuarentena con id={id_cuarentena!r}"
+            )
+        (resuelta_en,) = fila
+        if resuelta_en is not None:
+            return
+        cur.execute(
+            sql.SQL(
+                "UPDATE {t} SET resuelta_en = now(), detalle = detalle || %s WHERE id = %s"
+            ).format(t=tabla),
+            (NOTA_SUSTITUIDA, id_cuarentena),
+        )
+
+
 def vigentes(conn: psycopg.Connection, *, ventana: str) -> list[dict[str, Any]]:
     """Las versiones vigentes (`valid_to IS NULL`) de una ventana, en orden
     de `id`, como diccionarios con todas las columnas de la tabla
@@ -1489,8 +1542,8 @@ class TotalesL1(NamedTuple):
 
 
 class CeldaRetenida(NamedTuple):
-    """Una fila de **nuestra** `cuarentena`, pendiente, resuelta contra el
-    registro crudo de L0 al que apunta.
+    """Una fila de **nuestra** `cuarentena`, pendiente -- la más reciente de su
+    registro, desde B3 --, resuelta contra el registro crudo de L0 al que apunta.
 
     `cuarentena` no guarda ni el NIF ni el dinero: guarda la **referencia**
     a la observación de L0 -- las seis coordenadas del grano más la
@@ -1517,16 +1570,22 @@ class CeldaRetenida(NamedTuple):
 
 
 def nombre_de_la_poblacion_retenida(ejercicio: int) -> str:
-    return f"filas de cuarentena pendientes con ventana en {ejercicio}"
+    """Desde B3, una fila por registro: la más reciente, y ninguna de un
+    registro que ya está en L1 (`retencion_de_cuarentena`)."""
+    return (
+        f"filas de cuarentena pendientes con ventana en {ejercicio} (la mas "
+        f"reciente de cada registro, sin los que tienen concesion vigente)"
+    )
 
 
 class RetencionCuarentena(NamedTuple):
     """Lo que **nosotros** retenemos del ejercicio, con su cobertura
     pegada.
 
-    Mismo diseño que `ResultadoConciliacion`: guarda **una celda por fila de
-    cuarentena pendiente** y no almacena ningún recuento, así que no se
-    puede entregar un numerador sin denominador. Los euros retenidos de un
+    Mismo diseño que `ResultadoConciliacion`: guarda **una celda por registro
+    retenido** -- su fila de cuarentena pendiente más reciente, desde B3 -- y no
+    almacena ningún recuento, así que no se puede entregar un numerador sin
+    denominador. Los euros retenidos de un
     ejercicio son una propiedad derivada de un censo que viaja entero, no
     un `Decimal` suelto.
 
@@ -1714,6 +1773,16 @@ def _acumular(destino: dict, clave, suma: Decimal, cuantas: int, id_persona: int
     )
 
 
+#: Quién es un registro en `cuarentena` (alias `q`): su `id_origen` y, cuando
+#: no se pudo leer, sus coordenadas de L0. Junto con la `ventana`, es la clave
+#: con la que `v_cobertura` (`0032`) cuenta cada registro una vez; un test ata
+#: las dos copias (`tests/db/test_cobertura_texto.py`).
+_CLAVE_DE_REGISTRO_EN_CUARENTENA = (
+    "coalesce('id:' || q.id_origen, 'l0:' || q.page_size || '/' || q.pagina"
+    " || '/' || q.fetched_at || '/' || q.posicion)"
+)
+
+
 def retencion_de_cuarentena(
     conn: psycopg.Connection, *, ejercicio: int
 ) -> RetencionCuarentena:
@@ -1737,6 +1806,23 @@ def retencion_de_cuarentena(
     **Sólo las pendientes** (`resuelta_en IS NULL`). Una fila resuelta se
     reprocesó y ya está en L1: contarla otra vez restaría dos veces el
     mismo euro del mismo hueco.
+
+    **Un registro, una vez** (B3, DR-5). El grano de `cuarentena` lleva la
+    observación de L0 y el parser, así que un registro que siguió roto al
+    re-paginar su ventana, o al cambiar de parser, tiene una fila por cada
+    vez; hasta B3 la proyección dejaba abiertas las viejas. Se toma la fila
+    abierta MÁS RECIENTE de cada registro -- la de la observación más nueva y, a
+    igual observación, la insertada la última --, y el registro es `(ventana,
+    id_origen)`, o sus coordenadas de L0 cuando el `id` no se pudo leer (dos
+    filas sin `id` son dos registros: nada dice que sean el mismo).
+
+    **Sin los registros con concesión vigente.** Un registro cuyo `id_origen`
+    tiene una versión vigente en `concesion` -- la proyección la conserva
+    cuando la observación nueva falla (`ids_cuarentenados`) -- ya está en el
+    total de L1 con los euros de esa versión; sumarle los de la observación
+    cuarentenada lo contaría dos veces y dejaría el "sin explicar" de la
+    conciliación por debajo de cero. Lo que difieran los dos importes sigue
+    "sin explicar", que es lo que es.
 
     **Qué sale de aquí y qué no.** Salen el NIF, el `idPersona` y el importe.
     **El nombre no**: se lee para extraer el primer token y ahí acaba -- la
@@ -1766,7 +1852,15 @@ def retencion_de_cuarentena(
                    r.registro ->> 'beneficiario',
                    r.registro ->> 'idPersona',
                    r.registro ->> 'ayudaEquivalente'
-              FROM {CUARENTENA} c
+              FROM (SELECT DISTINCT ON (q.ventana, {_CLAVE_DE_REGISTRO_EN_CUARENTENA}) q.*
+                      FROM {CUARENTENA} q
+                     WHERE q.resuelta_en IS NULL
+                       AND q.ventana >= %s
+                       AND q.ventana <  %s
+                       AND NOT EXISTS (SELECT 1 FROM {TABLA} v
+                                        WHERE v.id = q.id_origen AND v.valid_to IS NULL)
+                     ORDER BY q.ventana, {_CLAVE_DE_REGISTRO_EN_CUARENTENA},
+                              q.fetched_at DESC, q.id DESC) c
               JOIN {TABLA_L0} l
                 ON  l.fuente     = c.fuente
                 AND l.endpoint   = c.endpoint
@@ -1777,9 +1871,6 @@ def retencion_de_cuarentena(
              CROSS JOIN LATERAL (
                    SELECT (l.contenido::jsonb -> c.posicion) AS registro
              ) r
-             WHERE c.resuelta_en IS NULL
-               AND c.ventana >= %s
-               AND c.ventana <  %s
              ORDER BY c.id
             """,
             (desde, hasta),

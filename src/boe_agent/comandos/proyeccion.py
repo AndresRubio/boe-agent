@@ -13,6 +13,8 @@ Invariantes:
 - Los `id` que el parser apartó se le nombran a `guardar_concesiones`
   (`ids_cuarentenados`), o su paso de lápidas entierra lo vigente por ausente.
 - La cuarentena de un registro se escribe al descubrirlo, en esa misma transacción.
+- Tras proyectar una ventana, cada registro suyo tiene un solo juicio vivo: lo
+  pendiente de otra observación o de otro parser se cierra sustituido (B3).
 - Tres guardas: por ventana (`CuarentenaExcesiva`), por rango
   (`CuotaDeCuarentenaDeRangoExcedida`) y `_NO_SE_ANOTA`, que aborta la corrida.
 
@@ -193,7 +195,14 @@ class ResultadoVentana(NamedTuple):
     Por qué `reabiertas` se publica: distinto de cero dice que algo arreglado se
     ha vuelto a romper -- una taxonomía que retrocede, una corrección de la
     fuente que se deshace --, y sin él la fila nueva se la traga el `ON
-    CONFLICT` de la vieja mientras `cuarentenados` sigue sumando."""
+    CONFLICT` de la vieja mientras `cuarentenados` sigue sumando.
+
+    `sustituidas` (B3) **no es un destino de esta pasada ni entra en la
+    reconciliación**: cuenta filas de cuarentena de pasadas ANTERIORES que ésta
+    ha cerrado porque apuntaban a otra observación de L0 o a otro parser
+    (`concesiones_versionadas.marcar_sustituida`). Por qué se publica: es lo
+    único que dice que la ventana se re-paginó o cambió de parser con registros
+    rotos dentro, y sin cerrarlas cada registro se contaba una vez por fila."""
 
     ventana: str
     leidos: int
@@ -204,6 +213,7 @@ class ResultadoVentana(NamedTuple):
     lapidas: int
     cuarentenados: int
     reabiertas: int
+    sustituidas: int
 
 
 def _verificar_tasa_de_cuarentena(*, ventana: str, leidos: int, cuarentenados: int) -> None:
@@ -396,46 +406,73 @@ def _cuarentenar_inalcanzable(rechazo: concesiones_versionadas.Rechazo) -> None:
 _Coordenada = tuple[int, int, int, datetime]  # (page_size, pagina, posicion, fetched_at)
 
 
-def _cerrar_las_cuarentenas_que_esta_pasada_ha_escrito(
+def _cerrar_las_cuarentenas_que_esta_pasada_ha_vuelto_a_juzgar(
     conn: psycopg.Connection,
     *,
     ventana: str,
     escritas: set[_Coordenada],
     paginas_vigentes: dict[int, tuple[int, datetime]],
-) -> None:
-    """Marca resueltas las filas de cuarentena pendientes de `ventana`
-    cuyo registro **esta pasada** ha dejado escrito en `concesion`, desde
-    la misma observación de L0 que la fila señaló.
+) -> int:
+    """Cierra las filas de cuarentena pendientes de `ventana` que **esta
+    pasada** ha vuelto a juzgar, y devuelve cuántas cerró como sustituidas.
+
+    Cada fila pendiente de esta proyección (`bdns`, `ENDPOINT_CONCESIONES`) cae
+    en uno de tres casos, por este orden:
+
+    1. su coordenada L0 completa está en `escritas`: el registro está en
+       `concesion` desde la observación que la fila señaló, y se cierra
+       **admitida** (`marcar_resuelta`), sea cual sea su `parser_version` --
+       lo admitido gana;
+    2. la observación vigente de su página no es la suya, o su
+       `parser_version` no es `PARSER_VERSION`: esta pasada ha juzgado el
+       registro desde otra observación o con otro parser -- lo ha escrito, lo
+       ha vuelto a cuarentenar con el grano de hoy, o ya no está en la fuente
+       --, y la fila se cierra **sustituida** (`marcar_sustituida`);
+    3. si no, es el propio rechazo de esta pasada, y sigue abierta.
 
     Transacción: del llamante, la misma que la escritura que justifica la marca
-    -- o entran las dos o ninguna. Aquí no se **clasifica** lo que no se cierra:
+    -- o entran las dos o ninguna. Aquí no se **clasifica** para el operador:
     eso es el reparto de `reprocesar_cuarentena`.
 
     Por qué vive dentro de la transacción de la ventana y no sólo en
     `reprocesar_cuarentena`: sin esto, reproyectar un día arreglado lo deja con
     sus registros bien escritos y sus filas de cuarentena `resuelta_en IS NULL`
-    para siempre, y cada reproceso posterior vuelve a reproyectar ese día. El
-    criterio de qué se cierra es la coordenada L0 completa: ver `_Coordenada`."""
+    para siempre, y cada reproceso posterior vuelve a reproyectar ese día. Y
+    por qué cierra también lo sustituido (B3, DR-3): el grano de `cuarentena`
+    lleva la observación y el parser, así que un registro que sigue roto tras
+    re-paginar o cambiar de parser recibe una fila nueva; abierta la vieja, el
+    registro se contaba una vez por fila. El criterio de qué se admite es la
+    coordenada L0 completa: ver `_Coordenada`. Una fila de otra fuente u otro
+    endpoint no la ha juzgado esta pasada, que sólo lee los suyos."""
+    sustituidas = 0
     for fila in concesiones_versionadas.cuarentena_pendiente(conn, ventana=ventana):
-        if paginas_vigentes.get(fila.pagina) != (fila.page_size, fila.fetched_at):
+        if (fila.fuente, fila.endpoint) != (paginas_redactadas.FUENTE_BDNS, ENDPOINT_CONCESIONES):
             continue
         if (fila.page_size, fila.pagina, fila.posicion, fila.fetched_at) in escritas:
             concesiones_versionadas.marcar_resuelta(conn, id_cuarentena=fila.id)
+        elif (
+            paginas_vigentes.get(fila.pagina) != (fila.page_size, fila.fetched_at)
+            or fila.parser_version != PARSER_VERSION
+        ):
+            concesiones_versionadas.marcar_sustituida(conn, id_cuarentena=fila.id)
+            sustituidas += 1
+    return sustituidas
 
 
 def _proyectar_sin_transaccion(
     conn: psycopg.Connection, ventana: str
-) -> tuple[dict, int, int, int, set[_Coordenada], dict[int, tuple[int, datetime]]]:
+) -> tuple[dict, int, int, int, int, set[_Coordenada], dict[int, tuple[int, datetime]]]:
     """El cuerpo de `proyectar_ventana`, sin `commit`/`rollback`: eso es
     responsabilidad de quien llama, para que una ventana a medias nunca
     quede confirmada. Devuelve `(reparto, leidos, cuarentenados,
-    reabiertas, escritas, paginas_vigentes)`.
+    reabiertas, sustituidas, escritas, paginas_vigentes)`.
 
     Transacción: del llamante, que es quien confirma o deshace -- para que una
     ventana a medias nunca quede confirmada. No sale a la red.
 
     `reabiertas` es un subconjunto de `cuarentenados`, no un destino aparte, y
-    no entra en la reconciliación. `escritas` son las coordenadas completas
+    no entra en la reconciliación; `sustituidas` tampoco (filas de pasadas
+    anteriores que ésta cierra, `ResultadoVentana`). `escritas` son las coordenadas completas
     (`_Coordenada`) de los registros que **esta pasada** ha dejado escritos de
     verdad en `concesion`, ni rechazados por el parser ni por el almacén.
     `paginas_vigentes` es `{pagina: (page_size, fetched_at)}` de la observación
@@ -456,7 +493,14 @@ def _proyectar_sin_transaccion(
             cuarentenar=_cuarentenar_inalcanzable,
             ids_cuarentenados=(),
         )
-        return reparto, 0, 0, 0, set(), {}
+        # Una ventana cuya observación vigente no trae ningún registro también
+        # se ha juzgado: lo pendiente de una observación anterior está
+        # sustituido -- su registro ya no está en la fuente --, y abierto
+        # seguiría contándose.
+        sustituidas = _cerrar_las_cuarentenas_que_esta_pasada_ha_vuelto_a_juzgar(
+            conn, ventana=ventana, escritas=set(), paginas_vigentes={}
+        )
+        return reparto, 0, 0, 0, sustituidas, set(), {}
 
     instrumentos = indice_de_instrumentos(taxonomias.instrumentos_vigentes(conn))
 
@@ -566,10 +610,13 @@ def _proyectar_sin_transaccion(
         for id_, coordenada in coordenada_por_id.items()
         if id_ not in ids_rechazados
     }
-    _cerrar_las_cuarentenas_que_esta_pasada_ha_escrito(
+    sustituidas = _cerrar_las_cuarentenas_que_esta_pasada_ha_vuelto_a_juzgar(
         conn, ventana=ventana, escritas=escritas, paginas_vigentes=paginas_vigentes
     )
-    return reparto, len(registros), cuarentenados, reabiertas, escritas, paginas_vigentes
+    return (
+        reparto, len(registros), cuarentenados, reabiertas, sustituidas, escritas,
+        paginas_vigentes,
+    )
 
 
 def _proyectar_ventana_con_detalle(
@@ -582,7 +629,7 @@ def _proyectar_ventana_con_detalle(
     Transacción: commitea por dentro, y deshace si algo sube.
 
     Por qué devuelve esos dos: son lo que `reprocesar_cuarentena` necesita para
-    decidir qué fila cerrar sin mirar la vigencia del `id` ni fiarse de una
+    clasificar cada fila sin mirar la vigencia del `id` ni fiarse de una
     posición cuya observación ya no es la vigente."""
     try:
         (
@@ -590,6 +637,7 @@ def _proyectar_ventana_con_detalle(
             leidos,
             cuarentenados,
             reabiertas,
+            sustituidas,
             escritas,
             paginas_vigentes,
         ) = _proyectar_sin_transaccion(conn, ventana)
@@ -607,6 +655,7 @@ def _proyectar_ventana_con_detalle(
         lapidas=reparto["lapidas"],
         cuarentenados=cuarentenados,
         reabiertas=reabiertas,
+        sustituidas=sustituidas,
     )
     return resultado, escritas, paginas_vigentes
 
@@ -639,6 +688,7 @@ _RESUMEN_CERO: dict = {
     "lapidas": 0,
     "cuarentenados": 0,
     "reabiertas": 0,
+    "sustituidas": 0,
     "fallos": 0,
     "ventanas_con_fallo": [],
 }
@@ -712,6 +762,7 @@ def proyectar(
         resumen["lapidas"] += resultado.lapidas
         resumen["cuarentenados"] += resultado.cuarentenados
         resumen["reabiertas"] += resultado.reabiertas
+        resumen["sustituidas"] += resultado.sustituidas
         if al_completar is not None:
             al_completar(resultado)
 
@@ -749,15 +800,21 @@ def reprocesar_cuarentena(conn: psycopg.Connection, *, ventana: str | None = Non
     Transacción: la de cada reproyección, más un `commit` por ventana. No sale a
     la red.
 
-    **Una fila se marca resuelta si y sólo si ESTA reproyección la ha escrito de
+    **Una fila se cierra admitida si y sólo si ESTA reproyección la ha escrito de
     verdad en `concesion`, desde la MISMA observación que la cuarentena
     señaló**, por su coordenada L0 completa (ver `_Coordenada`). La marca la
     pone la propia reproyección dentro de su transacción; aquí sólo se
     clasifica. Una fila cuya `pagina` ya no tiene la observación que guardó
-    cuenta en `sin_observacion_vigente` sin más comprobación. De las que no se
-    escribieron, `siguen_en_cuarentena` son las que conservan su `id_origen` y
+    cuenta en `sin_observacion_vigente` sin más comprobación, y desde B3 su
+    propia reproyección la ha cerrado **sustituida** (`marcar_sustituida`): el
+    registro tiene ya su juicio sobre la observación vigente, y la fila no
+    queda abierta para siempre. De las que no se escribieron,
+    `siguen_en_cuarentena` son las que conservan su `id_origen` y
     `sin_id_origen` las que no dejaron leer ni su `id` -- que se reconcilian
     igual en cuanto se escriben; lo que falta es el `id` para ir a mirarlas.
+    Una fila de otro parser sobre la observación vigente cae ahí también: la
+    reproyección la ha cerrado sustituida y ha abierto la de hoy, así que el
+    registro sigue en cuarentena aunque la fila contada ya no esté abierta.
     Una ventana cuya reproyección lance un `ErrorIngesta` cuenta en `fallos` y
     sus pendientes se dejan tal cual, sin repartir, porque no se sabe cómo
     están. `_NO_SE_ANOTA` sube en crudo, igual que en `proyectar`.
@@ -821,7 +878,7 @@ def _informar(resultado: ResultadoVentana) -> None:
         f"{resultado.nuevas} nuevas, {resultado.sin_cambios} sin_cambios, "
         f"{resultado.corregidas} corregidas, {resultado.reparseadas} reparseadas, "
         f"{resultado.lapidas} lapidas, {resultado.cuarentenados} cuarentenados, "
-        f"{resultado.reabiertas} reabiertas"
+        f"{resultado.reabiertas} reabiertas, {resultado.sustituidas} sustituidas"
     )
 
 

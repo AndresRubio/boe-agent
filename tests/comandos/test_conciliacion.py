@@ -1008,6 +1008,93 @@ class TestLaRetencionSeLeeDeL0PorLasCoordenadasDeCuarentena:
                 bd.autocommit = False
 
 
+#: Dos observaciones de la misma página de L0, para un registro que se
+#: cuarentenó en las dos (la base de antes de B3 las dejaba abiertas).
+Q_FETCHED_AT_NUEVA = "2026-10-01T10:00:00+00:00"
+
+
+def _sembrar_observacion(conn, registros: list[dict], *, fetched_at: str) -> None:
+    """Como `_sembrar_l0`, con la hora de la observación nombrada."""
+    from boe_agent.dominio.canonico import hash_canonico, serializar_canonico
+
+    contenido = serializar_canonico(registros)
+    conn.execute(
+        "INSERT INTO l0_paginas (fuente, endpoint, ventana, page_size, pagina, "
+        "total_elements, fetched_at, contenido, content_hash, registros, "
+        "registros_descartados, source_url, parser_version) "
+        "VALUES ('bdns', 'concesiones/busqueda', %s, 10000, 0, %s, %s, %s, %s, "
+        "%s, 0, %s, 'concesiones_l0/1')",
+        (Q_VENTANA, len(registros), fetched_at, contenido, hash_canonico(contenido),
+         len(registros), SOURCE_URL),
+    )
+
+
+def _cuarentenar_registro(conn, posicion: int, *, id_origen, fetched_at: str = Q_FETCHED_AT):
+    conn.execute(
+        "INSERT INTO cuarentena (fuente, endpoint, ventana, page_size, pagina, "
+        "fetched_at, posicion, id_origen, invariante, detalle, parser_version) "
+        "VALUES ('bdns', 'concesiones/busqueda', %s, 10000, 0, %s, %s, %s, "
+        "'valor_fuera_de_rango', 'sintetico', 'concesiones/1')",
+        (Q_VENTANA, fetched_at, posicion, id_origen),
+    )
+
+
+@pytest.mark.db
+class TestLaRetencionCuentaCadaRegistroUnaVez:
+    """B3 (diseño `2026-10-15-revision-correcciones-design.md`, DR-5): la
+    retención es por REGISTRO, no por fila. Un registro con varias filas
+    abiertas -- una por observación o por parser, lo que la base de antes de
+    B3 acumulaba -- retiene sus euros una vez, los de su fila más reciente; y
+    un registro cuyo `id` tiene concesión vigente no retiene nada: sus euros ya
+    están en el total de L1 (los de la versión anterior), y sumarle los de la
+    observación cuarentenada lo contaría dos veces."""
+
+    def test_un_registro_con_dos_filas_abiertas_retiene_una_vez_lo_mas_reciente(self, bd):
+        vieja = _registro_l0("G11111111 ENTIDAD FABRICADA", 100.0, 700001)
+        nueva = {**vieja, "ayudaEquivalente": 150.0}
+        _sembrar_observacion(bd, [vieja], fetched_at=Q_FETCHED_AT)
+        _sembrar_observacion(bd, [nueva], fetched_at=Q_FETCHED_AT_NUEVA)
+        _cuarentenar_registro(bd, 0, id_origen=vieja["id"], fetched_at=Q_FETCHED_AT)
+        _cuarentenar_registro(bd, 0, id_origen=vieja["id"], fetched_at=Q_FETCHED_AT_NUEVA)
+
+        retencion = retencion_de_cuarentena(bd, ejercicio=2025)
+
+        assert retencion.filas == 1
+        assert retencion.dinero == Decimal("150.0")
+        assert retencion.por_nif == {"G11111111": Decimal("150.0")}
+
+    def test_un_registro_con_concesion_vigente_no_retiene_nada(self, bd):
+        """Con su control: un registro sin versión vigente sí retiene, en la
+        misma página y con el mismo invariante."""
+        con_vigente = _registro_l0("G11111111 ENTIDAD FABRICADA", 100.0, 700001)
+        sin_vigente = _registro_l0("A22222222 ENTIDAD FABRICADA", 20.0, 700002)
+        _sembrar_observacion(bd, [con_vigente, sin_vigente], fetched_at=Q_FETCHED_AT)
+        _cuarentenar_registro(bd, 0, id_origen=con_vigente["id"])
+        _cuarentenar_registro(bd, 1, id_origen=sin_vigente["id"])
+        _sembrar(bd, [_concesiones(F_UTE)[0]._replace(id=con_vigente["id"])])
+
+        retencion = retencion_de_cuarentena(bd, ejercicio=2025)
+
+        assert retencion.filas == 1
+        assert retencion.por_nif == {"A22222222": Decimal("20.0")}
+
+    def test_una_version_cerrada_no_saca_al_registro(self, bd):
+        """Sólo una concesión VIGENTE: una lápida no pone los euros en L1."""
+        registro = _registro_l0("G11111111 ENTIDAD FABRICADA", 100.0, 700001)
+        _sembrar_observacion(bd, [registro], fetched_at=Q_FETCHED_AT)
+        _cuarentenar_registro(bd, 0, id_origen=registro["id"])
+        _sembrar(bd, [_concesiones(F_UTE)[0]._replace(id=registro["id"])])
+        bd.execute("UPDATE concesion SET valid_to = valid_from WHERE id = %s", (registro["id"],))
+
+        assert retencion_de_cuarentena(bd, ejercicio=2025).filas == 1
+
+    def test_la_poblacion_dice_que_cuenta_registros(self, bd):
+        poblacion = retencion_de_cuarentena(bd, ejercicio=2025).poblacion
+        assert poblacion == nombre_de_la_poblacion_retenida(2025)
+        assert "la mas reciente de cada registro" in poblacion
+        assert "sin los que tienen concesion vigente" in poblacion
+
+
 @pytest.mark.db
 class TestElParteDelAnioNoLeEchaABdnsLoQueEsNuestro:
     """La costura entera, de punta a punta y sobre Postgres: L1 sembrada a

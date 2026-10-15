@@ -46,6 +46,11 @@ TABLAS_EXIGIDAS = (
     # `cobertura` con 2 en 5433 hasta que el dueño aplique `0027`; y no hace
     # falta, porque el cuerpo de `v_cobertura` que las lee lo crea `0027`
     # junto con ellas, así que esa vista no puede existir sin la tabla.
+    # `l0_documentos`, que lee `formalizaciones de L0 sin contrato ni
+    # cuarentena` desde `0032`, tampoco, y por lo mismo: la crea `0009`, antes
+    # que ninguna `v_cobertura`. Exigirla la sumaría además a la unión que
+    # `pregunta/esquema.RELACIONES_PAGINAS` tiene que igualar, y con ella a los
+    # permisos del rol de las páginas, que hoy no lee `l0_documentos`.
 )
 
 CONSULTA = "SELECT * FROM v_cobertura ORDER BY libro, figura, ventana NULLS FIRST"

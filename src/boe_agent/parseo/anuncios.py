@@ -59,6 +59,13 @@ PARSER_VERSION = "anuncios_l1/6"
 #: La modalidad que adjudica. `Licitación` convoca y `Otros` es otra cosa.
 MODALIDAD_ADJUDICA = "Formalización contrato"
 
+#: Dónde se lee la modalidad: el texto del primer `<modalidad …>` hasta el `<`
+#: siguiente, que `parsear` compara con `MODALIDAD_ADJUDICA` tras quitarle los
+#: blancos. Constante y no un literal dentro de `parsear` porque `v_cobertura`
+#: (`0032`, `formalizaciones de L0 sin contrato ni cuarentena`) repite la misma
+#: prueba en SQL, y `tests/db/test_cobertura_texto.py` ata las dos copias.
+PATRON_MODALIDAD = r"<modalidad[^>]*>([^<]*)<"
+
 #: Las etiquetas de bloque en las que se ancla. Nunca un número.
 ETIQUETA_ADJUDICATARIOS = "Adjudicatarios"
 ETIQUETA_VALORES = "Valor de las ofertas"
@@ -340,7 +347,7 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
     except ET.ParseError as exc:
         return ContratoEnCuarentena(documento_id, "xml_ilegible", str(exc), None)
 
-    modalidad = re.search(r"<modalidad[^>]*>([^<]*)<", texto)
+    modalidad = re.search(PATRON_MODALIDAD, texto)
     if modalidad is None or modalidad.group(1).strip() != MODALIDAD_ADJUDICA:
         raise NoEsUnaFormalizacion(
             f"{documento_id}: modalidad "

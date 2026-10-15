@@ -196,6 +196,84 @@ class TestLaLineaDeOrdenes:
 VentanaSinDocumentosEsperada = proyeccion_boe.VentanaSinDocumentos
 
 
+def _formalizaciones_sin_reflejo(conn) -> tuple:
+    """`(numerador, denominador)` de `contratos / formalizaciones de L0 sin
+    contrato ni cuarentena` (`0032`, B4)."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT numerador, denominador FROM v_cobertura WHERE libro = 'contratos'"
+            " AND figura = 'formalizaciones de L0 sin contrato ni cuarentena'"
+            " AND ventana IS NULL"
+        )
+        return cur.fetchone()
+
+
+def _formalizaciones_contadas(conn) -> tuple[int, int]:
+    """La misma fila contada con el parser: la última observación de cada
+    anuncio en L0 que `anuncios.parsear` no rechaza por `NoEsUnaFormalizacion`,
+    y de ellas las que no tienen contrato vigente ni cuarentena abierta."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT DISTINCT ON (documento_id) documento_id, contenido FROM l0_documentos"
+            " WHERE endpoint = 'anuncio' ORDER BY documento_id, fetched_at DESC"
+        )
+        formalizaciones = {d for d, texto in cur.fetchall() if _es_formalizacion(d, texto)}
+        cur.execute(
+            "SELECT documento_id FROM contrato WHERE valid_to IS NULL UNION"
+            " SELECT documento_id FROM contrato_cuarentena WHERE resuelta_en IS NULL"
+        )
+        en_l1 = {d for (d,) in cur.fetchall()}
+    return len(formalizaciones - en_l1), len(formalizaciones)
+
+
+@pytest.mark.db
+class TestLasFormalizacionesDeL0SeVenEnL1:
+    """B4 de punta a punta (`0032`): un día recogido y sin proyectar deja sus
+    formalizaciones sin reflejo; proyectado, ninguna -- también la que el parser
+    no entiende, que está en L1 como cuarentena --; y una licitación no cuenta
+    nunca, ni en el numerador ni en el denominador."""
+
+    def test_recogido_sin_proyectar_y_proyectado(self, conn):
+        _cargar_l0(conn)
+        assert _formalizaciones_sin_reflejo(conn) == _formalizaciones_contadas(conn) == (
+            FORMALIZACIONES_DEL_DIA, FORMALIZACIONES_DEL_DIA,
+        )
+
+        proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        assert _formalizaciones_sin_reflejo(conn) == _formalizaciones_contadas(conn) == (
+            0, FORMALIZACIONES_DEL_DIA,
+        )
+
+    def test_una_formalizacion_en_cuarentena_esta_en_l1(self, conn):
+        romper = _romper_formalizaciones(1)
+        _cargar_l0(conn, transformar=romper)
+        proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        (rota,) = romper.rotas
+        pendientes = {d for d, _, _ in contratos.cuarentena_pendiente(conn, VENTANA)}
+        assert pendientes == {rota}
+        assert _formalizaciones_sin_reflejo(conn) == _formalizaciones_contadas(conn) == (
+            0, FORMALIZACIONES_DEL_DIA,
+        )
+
+    def test_las_licitaciones_no_cuentan(self, conn):
+        # Los 46 anuncios del día, con la modalidad de las 29 formalizaciones
+        # cambiada a licitación: L0 no está vacío y la fila es 0 de 0.
+        licitaciones = 0
+
+        def solo_licitaciones(identificador, texto):
+            nonlocal licitaciones
+            if _es_formalizacion(identificador, texto):
+                return texto.replace("Formalización contrato", "Licitación")
+            licitaciones += 1
+            return texto
+
+        _cargar_l0(conn, transformar=solo_licitaciones)
+        assert licitaciones == ANUNCIOS_DEL_DIA - FORMALIZACIONES_DEL_DIA
+        assert _formalizaciones_sin_reflejo(conn) == _formalizaciones_contadas(conn) == (0, 0)
+
+
 # ---------------------------------------------------------------------------
 # La unidad 9: el rango, y las tres guardas de §5.3
 # ---------------------------------------------------------------------------
