@@ -167,10 +167,16 @@ class TestVCobertura:
         """La misma subconsulta, letra por letra: dos recortes vigentes escritos
         aparte divergen el día en que se arregla uno."""
         def _recorte(fila: str) -> str:
+            """La subconsulta que abre `(SELECT DISTINCT ON (p.fuente`, hasta
+            el paréntesis que la cierra."""
             plana = _normalizado(fila)
-            inicio = plana.index("(SELECT DISTINCT ON (p.fuente, p.endpoint, p.ventana, p.pagina)")
-            fin = plana.index("p.fetched_at DESC, p.id DESC)", inicio) + len("p.fetched_at DESC, p.id DESC)")
-            return plana[inicio:fin]
+            inicio = plana.index("(SELECT DISTINCT ON (p.fuente")
+            profundidad = 0
+            for posicion in range(inicio, len(plana)):
+                profundidad += {"(": 1, ")": -1}.get(plana[posicion], 0)
+                if profundidad == 0:
+                    return plana[inicio : posicion + 1]
+            raise AssertionError(f"la subconsulta del recorte no se cierra: {plana[inicio:][:80]}")
 
         descartes = [f for f in _nuevas() if _figura(f) == ("concesiones", "descartes de L0")]
         (reflejo,) = [
