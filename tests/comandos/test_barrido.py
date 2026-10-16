@@ -49,10 +49,9 @@ CUATRO_DIAS = (ENERO_30, ENERO_31, FEBRERO_1, FEBRERO_2)
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0006)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 def registros(dia: date, cuantos: int, *, version: int = 0) -> list[dict]:

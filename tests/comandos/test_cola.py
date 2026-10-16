@@ -341,10 +341,10 @@ class TestProcesarBdns:
         assert codigo == 0
         assert out.strip() == "nada que procesar"
 
+    @pytest.mark.usefixtures("conexion_migrada")
     def test_el_quinto_fallo_es_dead_letter_y_sale_1(self, correr, conexion_bd):
         """O1-C10 con `dead_letter`: cuatro fallos anotados a mano, en el
         pasado, para que el quinto lo produzca `procesar`."""
-        aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
         antes = datetime(2025, 1, 1, tzinfo=timezone.utc)
         db_cola.encolar(conexion_bd, fuente="bdns", ventanas=["2026-01-30"], ahora=antes)
         conexion_bd.commit()
@@ -523,8 +523,8 @@ class TestEstado:
             "contratos/dias en dead_letter: 0/1 = 0.000%  [dias encolados del BOE]"
         )
 
+    @pytest.mark.usefixtures("conexion_migrada")
     def test_no_aplica_migraciones(self, correr, conexion_bd, monkeypatch):
-        aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
 
         def _rota(*args, **kwargs):
             raise AssertionError("cola estado no debe aplicar migraciones")

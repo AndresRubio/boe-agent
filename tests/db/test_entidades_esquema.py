@@ -47,7 +47,6 @@ import pytest
 
 from boe_agent.dominio import nif as modulo_nif
 from boe_agent.dominio.tipo_entidad import TIPOS
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 
 #: Los 36 primeros caracteres posibles de un identificador, para barrer sin
 #: mantener ninguna lista de letras "buenas" a mano.
@@ -70,10 +69,9 @@ def _es_forma_publicada(valor: str) -> bool:
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0008)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 # --- `entidad` ---------------------------------------------------------------

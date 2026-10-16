@@ -41,14 +41,12 @@ from datetime import date, datetime, timedelta, timezone
 import psycopg
 import pytest
 
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0007)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 # --- `l0_paginas` (para las filas de cuarentena que necesitan una página real

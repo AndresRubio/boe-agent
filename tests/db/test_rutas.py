@@ -19,7 +19,6 @@ import psycopg
 import pytest
 
 from boe_agent.db.entidades import Cuota
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.rutas import ResultadoRutas, clasificar_rutas
 from boe_agent.dominio.clasificador_ruta import METODO, VERSION, Clasificacion, clasificar
 from tests.db.test_vistas import _sembrar_concesiones, _todo
@@ -74,9 +73,8 @@ def _marcas(conn) -> dict[int, tuple]:
 
 
 @pytest.fixture
-def conn(conexion_bd):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+def conn(conexion_migrada):
+    return conexion_migrada
 
 
 @pytest.fixture

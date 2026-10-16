@@ -4,7 +4,6 @@ import pytest
 from psycopg.pq import TransactionStatus
 
 from boe_agent.db.conexion import conectar
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.pregunta import ejecucion, esquema
 from boe_agent.pregunta.ejecucion import ErrorDeConsulta
 from tests.apoyo.base_demo import aplicar_roles, dsn_de_rol
@@ -13,10 +12,9 @@ pytestmark = pytest.mark.db
 
 
 @pytest.fixture
-def chat(conexion_bd, dsn_contenedor):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    aplicar_roles(conexion_bd)
-    conn = conectar(dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_CHAT))
+def chat(conexion_migrada, dsn_contenedor):
+    aplicar_roles(conexion_migrada)
+    conn = conectar(dsn_de_rol(dsn_contenedor, conexion_migrada.info.dbname, esquema.ROL_CHAT))
     yield conn
     conn.close()
 

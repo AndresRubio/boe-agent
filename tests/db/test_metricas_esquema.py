@@ -19,7 +19,6 @@ nueve vistas devuelvan al menos una fila -- y
 import pytest
 
 from boe_agent.db.convocantes import proyectar_convocantes
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import proyectar_organos
 from boe_agent.db.rutas import clasificar_rutas
 from tests.db.test_vistas import (
@@ -74,9 +73,8 @@ COLUMNAS = {
 }
 
 @pytest.fixture
-def conn(conexion_bd):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+def conn(conexion_migrada):
+    return conexion_migrada
 
 
 @pytest.fixture

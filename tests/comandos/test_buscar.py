@@ -106,11 +106,10 @@ def _seccion(lineas: list[str], corpus: str) -> list[str]:
 
 
 @pytest.fixture
-def conn(conexion_bd, monkeypatch):
+def conn(conexion_migrada, monkeypatch):
     """Conexión migrada entera, con `conectar` de `buscar` sustituido."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    monkeypatch.setattr(buscar, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd))
-    return conexion_bd
+    monkeypatch.setattr(buscar, "conectar", lambda: ConexionQueNoSeCierra(conexion_migrada))
+    return conexion_migrada
 
 
 @pytest.fixture

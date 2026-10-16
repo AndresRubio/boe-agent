@@ -6,7 +6,6 @@ import psycopg
 import pytest
 
 from boe_agent.db import contratos
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from tests.parseo.test_anuncios import CAMPOS_DE_L1
 
 #: Las cinco columnas que `0013` añade a `contrato`, en el orden del ALTER.
@@ -32,9 +31,8 @@ HASH_OK = "b" * 64
 
 
 @pytest.fixture
-def conn(conexion_bd):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+def conn(conexion_migrada):
+    return conexion_migrada
 
 
 def _fila(conn, **cambios):

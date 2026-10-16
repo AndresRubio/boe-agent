@@ -3,15 +3,15 @@
 import pytest
 
 from boe_agent.db.conexion import conectar
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, EsquemaIncompleto, aplicar
+from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.pregunta import esquema
 from tests.apoyo.base_demo import aplicar_roles, dsn_de_rol
 
 pytestmark = pytest.mark.db
 
 
+@pytest.mark.usefixtures("conexion_migrada")
 def test_el_texto(conexion_bd, dsn_contenedor):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
     aplicar_roles(conexion_bd)
     conn = conectar(dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_CHAT))
     try:

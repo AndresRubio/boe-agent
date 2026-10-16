@@ -21,7 +21,6 @@ from __future__ import annotations
 import psycopg
 import pytest
 
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 
 pytestmark = pytest.mark.db
 
@@ -55,9 +54,8 @@ ESTADOS = ("pendiente", "en_curso", "hecho", "fallido", "dead_letter")
 
 
 @pytest.fixture
-def conn(conexion_bd):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+def conn(conexion_migrada):
+    return conexion_migrada
 
 
 def _fila(conn, **cambios):

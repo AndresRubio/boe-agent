@@ -27,7 +27,6 @@ import pytest
 
 from boe_agent.db import contratos as db_contratos
 from boe_agent.db.convocantes import proyectar_convocantes
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import proyectar_organos
 from boe_agent.db.paginas_redactadas import CoberturaIrreconciliable, cobertura
 from boe_agent.fuentes.bdns import ENDPOINT_CONCESIONES
@@ -41,10 +40,9 @@ PARSER_VERSION = "test-vistas"
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0014)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 def _uno(conn, consulta: str, parametros=()):

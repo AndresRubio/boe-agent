@@ -24,7 +24,6 @@ import pytest
 
 from boe_agent.db import contratos
 from boe_agent.db.convocantes import proyectar_convocantes
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import proyectar_organos
 from boe_agent.dominio.mascara import contiene_mascara
 from boe_agent.parseo import anuncios
@@ -43,9 +42,8 @@ pytestmark = pytest.mark.db
 
 
 @pytest.fixture
-def conn(conexion_bd):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+def conn(conexion_migrada):
+    return conexion_migrada
 
 
 def _fila_unica(conn, consulta: str, parametros=()):

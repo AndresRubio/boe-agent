@@ -6,7 +6,6 @@ from html.parser import HTMLParser
 import pytest
 from fastapi.testclient import TestClient
 
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import proyectar_organos
 from boe_agent.pregunta import esquema
 from boe_agent.web.app import Configuracion, crear_app
@@ -21,9 +20,8 @@ DNI = "12345678Z"
 
 
 @pytest.fixture
-def demo(conexion_bd, dsn_contenedor):
-    conn = conexion_bd
-    aplicar(conn, DIRECTORIO_POR_DEFECTO)
+def demo(conexion_migrada, dsn_contenedor):
+    conn = conexion_migrada
     _sembrar_entidad(conn, "Q2866001G", "CRUZ ROJA ESPAÑOLA", "sin_clasificar")
     _sembrar_concesiones(conn, [_g(1), _g(2, ayuda_equivalente=Decimal("50.00"))])
     _sembrar_contratos(conn, [

@@ -25,7 +25,6 @@ from decimal import Decimal
 import pytest
 
 from boe_agent.db import entidades, ficha
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.dominio.entrada_ficha import Nif, Texto
 from tests.db.test_vistas import (
     _sembrar_concesiones,
@@ -61,10 +60,8 @@ def _contrato(i: int, **cambios) -> dict:
 
 
 @pytest.fixture
-def conn(conexion_bd):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    conexion_bd.commit()
-    return conexion_bd
+def conn(conexion_migrada):
+    return conexion_migrada
 
 
 @pytest.fixture

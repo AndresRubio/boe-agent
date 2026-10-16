@@ -33,7 +33,6 @@ from boe_agent.db.conteos import (
     ventanas_no_verificadas_desde,
 )
 from boe_agent.db.paginas_redactadas import FUENTE_BDNS
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
 
@@ -41,10 +40,9 @@ ENDPOINT = bdns.ENDPOINT_CONCESIONES
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0006)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 def _filas(conn) -> list[dict]:
