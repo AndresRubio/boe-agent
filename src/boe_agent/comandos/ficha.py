@@ -87,23 +87,14 @@ def _lineas_grafias(etiqueta: str, grafias: tuple[tuple[str, int], ...]) -> list
 
 
 def lineas_cobertura(f: ficha.Ficha) -> list[str]:
-    """Los periodos y todas las compañeras, con el formateador de
-    `comandos/cobertura.py`: una sola forma de escribir una fila de
-    `v_cobertura` en toda la casa. Pura.
+    """Los periodos y todas las compañeras, con los formateadores de
+    `comandos/cobertura.py` (`lineas_periodo`, que comparte con `metricas`,
+    y `lineas`): una sola forma de escribir una fila de `v_cobertura` en
+    toda la casa. Pura.
 
     Por qué devuelve líneas: la página `/ficha` de la demo pinta exactamente
     lo que el comando imprime."""
-    salida = ["## cobertura", "periodo barrido [concesiones]:"]
-    barridos = [fila for fila in f.periodo if fila[0] == "concesiones"]
-    salida.extend(cobertura.lineas(barridos) if barridos else ["   ninguno"])
-    observadas = [fila for fila in f.periodo if fila[0] == "contratos"]
-    if observadas:
-        salida.append(
-            f"periodo observado [contratos]: {len(observadas)} ventanas con sumario,"
-            f" {observadas[0][2]}..{observadas[-1][2]}"
-        )
-    else:
-        salida.append("periodo observado [contratos]: ninguna ventana con sumario")
+    salida = ["## cobertura", *cobertura.lineas_periodo(f.periodo)]
     salida.append("compañeras:")
     salida.extend(cobertura.lineas(f.companeras))
     return salida

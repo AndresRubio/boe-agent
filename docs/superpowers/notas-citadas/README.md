@@ -89,7 +89,7 @@ premise that note does hold, and are left. Item 11 was fixed with E9.)*
    curation premise for `V` is refuted. The open question, with options (a)–(d) and the
    `A.I.E.` suffix, is `_medido.md` D-1. Cited this way at
    `postproceso/IMPLEMENTATION-ORDER.md:15`, `postproceso/02-busqueda.md:117` and
-   `storage/03-entidades.md:231`; `pendientes.md:81` says its text is in `PLAN.md`.
+   `storage/03-entidades.md:231`; `pendientes.md:85` says its text is in `PLAN.md`.
 2. **"open — `PLAN.md` D-7"** (`storage/03-entidades.md:293`). The plan's D-7 decides it: a
    real population, `nifCif=U02560001`. The open wording is `_medido.md` D-7.
 3. **The date slip** that `tests/fixtures/README.md:314` says the plan carries (`2026-11-20`)
@@ -120,9 +120,9 @@ premise that note does hold, and are left. Item 11 was fixed with E9.)*
   implementer's report); `tests/bdd/test_proyeccion.py:35` and `PROGRESS.md:1994` (unit 4's
   `progress.md`, the coordinator's journal).
 - **Notes gone from disk** (checked 2026-10-16):
-  - `2026-09-23-unidad-f1-ficha/progress.md` (`PROGRESS.md:4825`): PROGRESS lists what stayed
+  - `2026-09-23-unidad-f1-ficha/progress.md` (`PROGRESS.md:4895`): PROGRESS lists what stayed
     open; the full pre-review list is lost.
-  - `2026-10-03-demo-web/eval-qwen2-5-coder-*.txt` (`PROGRESS.md:3362`): moved on 2026-10-07,
+  - `2026-10-03-demo-web/eval-qwen2-5-coder-*.txt` (`PROGRESS.md:3432`): moved on 2026-10-07,
     tracked at `../specs/2026-10-06-demo-latencia/`.
   - The S9c and S9d fixture folders the two plans name: the fixtures are committed,
     `tests/fixtures/boe/anuncios/BOE-B-2025-2696.xml`, `-1075.xml` and `-385.xml`.

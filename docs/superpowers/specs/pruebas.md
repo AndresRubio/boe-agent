@@ -66,15 +66,16 @@ class of one) that went when their migrations were pinned (next section). What t
 pinned about their own file, the pin covers; the rules about the current schema they carried
 live on the live definition, in `tests/db/test_definiciones_vigentes.py`, or in a behaviour
 test that was mutated red first. `test_ventanas_barridas_texto.py` (cited by `0017`) and
-`test_ruta_convocatoria_texto.py` (cited by `0027`) still exist, and so do
-`test_cobertura_texto.py` (cited by `0032`) and `test_cuarentena_por_registro_y_reflejo_texto.py`,
-`0032`'s own text checks, which go in the change that adds `0032` to `CONGELADAS`.
+`test_ruta_convocatoria_texto.py` (cited by `0027`) still exist, and so does
+`test_cobertura_texto.py` (cited by `0032`). `0032`'s own text checks,
+`test_cuarentena_por_registro_y_reflejo_texto.py`, went on 2026-10-16 in the change that added
+`0032` to `CONGELADAS` (unit A8).
 
 ### Frozen migrations are pinned, and rules go on the live definition
 
 - **`tests/db/test_migraciones_congeladas.py`** holds `CONGELADAS`, the sha256 of every
-  migration applied to 5433 (`0001`–`0031`, equal to that database's `migracion` table on
-  2026-10-13), computed with `migraciones._checksum`, the function `aplicar` uses. It checks
+  migration applied to 5433 (`0001`–`0032`, equal to that database's `migracion` table on
+  2026-10-16), computed with `migraciones._checksum`, the function `aplicar` uses. It checks
   that each pinned file exists and keeps its hash, and that the pinned files are the start of
   `migraciones/` in apply order: a new file slotted before a frozen one, or a frozen one
   renamed, would make 5433 and a fresh database diverge. It runs offline because

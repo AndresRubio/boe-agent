@@ -251,6 +251,28 @@ MENSAJE_CUPO_DIA = "la demo ha agotado las preguntas de hoy: vuelve mañana"
 MENSAJE_OCUPADO = "hay otra pregunta en marcha: vuelve a intentarlo en unos segundos"
 
 
+#: Lo que dice la página de un periodo mal pedido, debajo del motivo (DA8-6).
+FORMA_DEL_PERIODO = (
+    "el periodo se pide en meses AAAA-MM: /metricas?desde=AAAA-MM (ese mes) o"
+    " /metricas?desde=AAAA-MM&hasta=AAAA-MM (de uno a otro, los dos incluidos)"
+)
+
+
+def periodo_de_la_peticion(desde: str, hasta: str) -> metricas.Periodo | None:
+    """El periodo de `?desde=&hasta=`, con la regla del comando
+    (`metricas.leer_periodo`): ninguno, todo lo cargado; `desde` solo, ese
+    mes; los dos, de uno a otro. Un valor vacío es un valor ausente (un
+    formulario enviado sin rellenar). Lanza `metricas.PeriodoNoValido` con
+    `hasta` sin `desde` o con lo que el comando rechaza. Pura.
+
+    Por qué `hasta` solo se rechaza: no hay un primer mes del que contar, y
+    "hasta febrero" leído como "sólo febrero" o como "desde el principio"
+    sería una cifra de otro periodo que el pedido."""
+    if hasta and not desde:
+        raise metricas.PeriodoNoValido("hasta sin desde: el periodo empieza por desde")
+    return metricas.leer_periodo([valor for valor in (desde, hasta) if valor])
+
+
 @dataclass(frozen=True)
 class Configuracion:
     """Lo que la app necesita, leído del entorno por `comandos/web.py`.
@@ -370,16 +392,22 @@ def crear_app(config: Configuracion) -> FastAPI:
                       clave="retrasos", activo="retrasos")
 
     @app.get("/metricas", response_class=HTMLResponse)
-    def pagina_metricas(request: Request):
+    def pagina_metricas(request: Request, desde: str = "", hasta: str = ""):
+        try:
+            periodo = periodo_de_la_peticion(desde, hasta)
+        except metricas.PeriodoNoValido as exc:
+            return pagina(request, "métricas", [str(exc), FORMA_DEL_PERIODO], clave="error",
+                          estado=400, con_enlaces=False)
         try:
             medidas = metricas.medidas()
         except metricas.MedidaImposible as exc:
             return pagina(request, "métricas", [str(exc)], clave="error", estado=503,
                           con_enlaces=False)
         with conexion() as conn:
-            filas, companeras = metricas.leer_metricas(conn)
-        return pagina(request, "métricas", metricas.lineas_informe(filas, companeras, medidas),
-                      clave="metricas", activo="metricas")
+            leida = metricas.leer_metricas(conn, periodo)
+        lineas = metricas.lineas_informe(leida.filas, leida.companeras, medidas,
+                                         del_periodo=leida.del_periodo, periodo=periodo)
+        return pagina(request, "métricas", lineas, clave="metricas", activo="metricas")
 
     @app.get("/buscar", response_class=HTMLResponse)
     def pagina_buscar(request: Request, q: str = ""):

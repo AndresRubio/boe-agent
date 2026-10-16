@@ -1352,6 +1352,13 @@ class TestLasCompaneras:
             # `convocatoria sin ruta clasificada` y su dinero.
             "v_ruta_convocatoria",
             "v_metrica_ruta",
+            # `0033` (A8): las dos piezas del periodo de las métricas. No
+            # sirven ninguna cifra ni llevan `libro`: `v_periodo` es una fila
+            # con los dos ajustes locales, y `v_anuncio_publicado` el día del
+            # BOE de cada anuncio de L0. Lo que sirven son las métricas que
+            # las leen, con sus compañeras de siempre.
+            "v_periodo",
+            "v_anuncio_publicado",
         }, (
             "una vista de servicio que no esté en este conjunto no está "
             "prohibida: le falta su libro en `v_cobertura`. C13 ata las dos "

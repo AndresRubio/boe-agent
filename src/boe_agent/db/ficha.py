@@ -75,6 +75,14 @@ MAXIMO_CANDIDATAS = 20
 #: Las dos figuras de `v_cobertura` que dicen qué días se miraron.
 FIGURAS_DE_PERIODO = ("ventanas del mes barridas", "completitud del sumario")
 
+#: Sus filas con ventana, por libro y ventana; el parámetro `figuras` es
+#: `list(FIGURAS_DE_PERIODO)`. Una sola definición para la ficha y para el
+#: bloque del periodo de `comandos/metricas.py` (A8).
+CONSULTA_PERIODO = (
+    "SELECT libro, figura, ventana, numerador, denominador, poblacion FROM v_cobertura"
+    " WHERE ventana IS NOT NULL AND figura = ANY(%(figuras)s) ORDER BY libro, ventana"
+)
+
 
 @dataclass(frozen=True)
 class Unica:
@@ -233,10 +241,7 @@ _CONSULTAS_COMUNES = {
         "SELECT libro, figura, ventana, numerador, denominador, poblacion FROM v_cobertura"
         " WHERE ventana IS NULL ORDER BY libro, figura"
     ),
-    "periodo": (
-        "SELECT libro, figura, ventana, numerador, denominador, poblacion FROM v_cobertura"
-        " WHERE ventana IS NOT NULL AND figura = ANY(%(figuras)s) ORDER BY libro, ventana"
-    ),
+    "periodo": CONSULTA_PERIODO,
 }
 
 #: `v_adjudicacion` ya es sólo lo vigente. `importe_propio` es `NULL` en un

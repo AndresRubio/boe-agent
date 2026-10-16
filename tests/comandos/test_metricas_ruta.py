@@ -279,7 +279,7 @@ class TestSinErrorNoHayInforme:
         monkeypatch.setattr(metricas, "cargar_prueba", _roto)
         monkeypatch.setattr(metricas, "conectar", _no_conectes)
         with pytest.raises(SystemExit) as info:
-            metricas._main()
+            metricas._main([])
         assert info.value.code == 2
         captura = capsys.readouterr()
         assert captura.out == ""
@@ -304,7 +304,7 @@ class TestSinErrorNoHayInforme:
         monkeypatch.setattr(metricas, "cargar_prueba_febrero", _roto)
         monkeypatch.setattr(metricas, "conectar", _no_conectes)
         with pytest.raises(SystemExit) as info:
-            metricas._main()
+            metricas._main([])
         assert info.value.code == 2
         captura = capsys.readouterr()
         assert captura.out == ""
