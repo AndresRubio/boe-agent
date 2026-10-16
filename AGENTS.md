@@ -54,6 +54,7 @@ and writes nothing to the database.
 ```bash
 uv sync --extra dev                                                              # Python 3.12, uv only -- never pip
 uv run pytest                                                                    # offline suite; `red` deselected by default
+uv run pytest -n auto                                                            # the same suite, one worker per core (pytest-xdist); never with -m red
 uv run pytest -m red                                                             # [live] the live-API tests
 uv run ruff check                                                                # lint: defects only (E4/E7/E9, F, W, B), no style rules
 uv run mypy                                                                      # type check over src/ and tests/

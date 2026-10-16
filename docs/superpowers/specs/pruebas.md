@@ -139,6 +139,17 @@ closure, and `conexion_migrada` fails rather than migrate an empty database in s
 fixtures under `tests/bdd/` keep calling `aplicar(conexion_bd, …)` themselves (about
 50 scenarios, ~20 s). `tests/apoyo/test_bases_de_prueba.py` pins all of this.
 
+`uv run pytest -n auto` runs the offline suite over one pytest-xdist worker per core. On
+the 10-core Mac it took 75–111 s, against 338–355 s serially (3,721 tests, 2026-10-16,
+with other sessions' containers running too). Each worker is its own pytest session, so it
+starts its own container and migrates its own template (~6–9 s, all workers at once).
+Nothing is shared across workers: the demo roles are cluster-level (`roles_demo.sql`),
+and each worker's roles live in that worker's own cluster. A new test must therefore stay
+inside its own database, `tmp_path` and monkeypatches: no fixed port, no fixed path, no
+state another test reads. Keep the serial run as the reference: a test that passes only
+one way has a hidden dependency. Never add `-n` to `-m red`: ten workers against BDNS or
+BOE is ten times the load on a public service behind a WAF.
+
 `BOE_AGENT_DSN` selects the target database and **defaults silently** to
 `postgresql://boe:boe@localhost:5432/boe` — set it explicitly before running the
 loader, or you may write to the wrong place.

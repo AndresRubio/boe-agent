@@ -17,6 +17,7 @@ dev = [
     "boe-agent[web]",
     "ruff==0.14.0",
     "mypy==1.18.2",
+    "pytest-xdist>=3",
 ]
 # La demo (diseño 2026-10-01-demo-web §2): sólo la usan `web/` y
 # `comandos/web.py`; el resto del proyecto sigue con httpx y psycopg.
