@@ -33,6 +33,7 @@ from boe_agent.db import migraciones
 from boe_agent.db.convocantes import proyectar_convocantes
 from boe_agent.db.entidades import Cuota
 from boe_agent.db.ficha import CONSULTA_PERIODO
+from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import proyectar_organos
 from boe_agent.db.rutas import clasificar_rutas
@@ -231,6 +232,15 @@ class TestElInforme:
         assert all(len(a.split(" — ")[1]) > 10 for a in ausencias)
         assert not any("ruta de concesión" in a for a in ausencias)
         assert not any("procedimiento" in l for l in ausencias)
+
+    def test_la_ultima_linea_es_la_etiqueta_de_los_compromisos(self, sembrada, capsys):
+        # A9: el comando la imprime una vez, al final, tras las ausencias;
+        # `lineas_informe` (lo que pinta la web) no la lleva: la página la
+        # tiene de `base.html`, y con las dos saldría dos veces.
+        lineas = _ejecutar(capsys)
+        assert lineas[-1] == ETIQUETA_COMPROMISOS
+        assert lineas.count(ETIQUETA_COMPROMISOS) == 1
+        assert lineas[-2].startswith("no computable: ")
 
     def test_la_horquilla_con_su_error_y_despues_sus_companeras(self, sembrada, capsys):
         bloques = _bloques(_ejecutar(capsys))

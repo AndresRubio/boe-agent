@@ -39,7 +39,9 @@ Invariantes:
   imprime tal cual, porque no tiene forma de par.
 - `AVISO_PRIORIDADES` va entre la cabecera de `v_metrica_composicion` y sus
   filas; `NO_COMPUTABLES` cierra el informe: lo que falta se nombra, nunca
-  se imprime como cero.
+  se imprime como cero. Tras él, el comando imprime `ETIQUETA_COMPROMISOS`
+  (A9): las cifras son compromisos, no pagos. No es de `lineas_informe`: la
+  página `/metricas` la lleva de `base.html`, y con las dos saldría dos veces.
 - `v_metrica_ruta` (P5b) sale como horquilla: por nivel1, las cuatro rutas
   lado a lado en pares `n/N` y `e/E`, R5 y R6 debajo de la directa, **ningún
   porcentaje**, y debajo el error medido de `regex-v1` en cada conjunto de
@@ -72,6 +74,7 @@ from boe_agent.db.ficha import CONSULTA_PERIODO, FIGURAS_DE_PERIODO
 from boe_agent.db.lectura import FUNCION_DE_0029, exigir_funciones, leer_varias
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.dominio.clasificador_ruta import ORDEN_CLASES, VERSION, Evaluacion, evaluar
+from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
 from boe_agent.dominio.ruta_concesion import (
     ConjuntoSinEtiquetar,
     cargar_prueba,
@@ -665,10 +668,15 @@ def _informar(
     del_periodo: Sequence[tuple],
     periodo: Periodo | None = None,
 ) -> None:
-    """Imprime `lineas_informe`, una por línea. No devuelve nada."""
+    """Imprime `lineas_informe`, una por línea, y después
+    `ETIQUETA_COMPROMISOS` (A9). No devuelve nada.
+
+    Por qué la etiqueta aquí y no en `lineas_informe`: la web pinta esas
+    líneas dentro de `base.html`, que ya la lleva en toda página."""
     for linea in lineas_informe(filas, companeras, medidas, del_periodo=del_periodo,
                                 periodo=periodo):
         print(linea)
+    print(ETIQUETA_COMPROMISOS)
 
 
 class MedidaImposible(Exception):

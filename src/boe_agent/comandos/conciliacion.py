@@ -59,6 +59,7 @@ from boe_agent.db.concesiones_versionadas import (  # noqa: F401
 )
 from boe_agent.db.entidades import Cuota
 from boe_agent.db.paginas_redactadas import TABLA as TABLA_L0
+from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
 from boe_agent.dominio.nif import extraer_nif
@@ -424,7 +425,10 @@ class ResultadoConciliacion(NamedTuple):
         **El detalle de las celdas lo publica este método, no el llamante.**
         Se imprimen las 20 mayores por diferencia absoluta y, **antes**, las
         que nuestra cuarentena explica aunque no discrepen -- las *sin
-        contrapartida* con retención, el caso que el parte oculta peor."""
+        contrapartida* con retención, el caso que el parte oculta peor.
+
+        La última línea es `ETIQUETA_COMPROMISOS` (A9): lo conciliado son
+        concesiones otorgadas, no pagos."""
         retenidas_sin_comparar = tuple(
             c for c in self.con_retencion if c.l1 is None
         )
@@ -475,6 +479,7 @@ class ResultadoConciliacion(NamedTuple):
                 f"de {self.filas}",
                 *[c.linea() for c in retenidas_sin_comparar[:20]],
                 *[c.linea() for c in mayores],
+                ETIQUETA_COMPROMISOS,
             ]
         )
 

@@ -63,6 +63,7 @@ from boe_agent.comandos.conciliacion import (
 )
 from boe_agent.db.entidades import Cuota
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
 from boe_agent.dominio.nif import extraer_nif
 from boe_agent.parseo.concesiones import (
     PARSER_VERSION,
@@ -302,6 +303,14 @@ class TestLaCoberturaVaPegadaAlResultado:
         assert "0 de 5" in informe
         assert "ayuda_equivalente" in informe
         assert "SIN CONTRAPARTIDA" in informe.upper()
+
+    def test_el_informe_acaba_con_la_etiqueta_de_los_compromisos(self):
+        """A9: una conciliación de cifras de dinero, que son compromisos."""
+        filas = [_fila(f"G1111111{i}", 2025, 100.0, 700000 + i) for i in range(5)]
+        informe = conciliar(filas, ejercicio=2025, totales=_totales(), retencion=_retencion()).informe()
+
+        assert informe.splitlines()[-1] == ETIQUETA_COMPROMISOS
+        assert informe.count(ETIQUETA_COMPROMISOS) == 1
 
     def test_no_hay_ningun_recuento_almacenado_del_que_fiarse(self):
         """La propiedad estructural: el resultado guarda **una celda por

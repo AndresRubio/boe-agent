@@ -17,6 +17,7 @@ from boe_agent.comandos import ficha as comando
 from boe_agent.db import entidades
 from boe_agent.db.entidades import Cuota
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
 # `conn` y `sembrada` son fixtures: importarlas las registra en este módulo.
 from tests.db.test_ficha import (  # noqa: F401
     NIF_AMBOS,
@@ -184,6 +185,21 @@ class TestLaFicha:
         assert salida.index("## contratos: nif_adjudicatario = " + NIF_AMBOS
                             + " · 2 vigentes · 500.00 importe_propio · 2 anuncios") < inicio \
             < salida.index("## cobertura")
+
+    def test_la_ultima_linea_es_la_etiqueta_de_los_compromisos(
+        self, sembrada, monkeypatch, capsys
+    ):
+        # A9: tras el aviso, una vez; `lineas_salida` (lo que pinta la web) no
+        # la lleva, porque la página la tiene de `base.html`.
+        codigo, salida, _ = _ejecutar(monkeypatch, capsys, sembrada, NIF_AMBOS)
+        assert codigo == 0
+        assert salida[-1] == ETIQUETA_COMPROMISOS
+        assert salida.count(ETIQUETA_COMPROMISOS) == 1
+
+    def test_una_ficha_vacia_tambien_lleva_la_etiqueta(self, sembrada, monkeypatch, capsys):
+        codigo, salida, _ = _ejecutar(monkeypatch, capsys, sembrada, "Q2866001G")
+        assert codigo == 1
+        assert salida[-1] == ETIQUETA_COMPROMISOS
 
     def test_sin_lote_compartido_no_hay_bloque(self, sembrada, monkeypatch, capsys):
         _, salida, _ = _ejecutar(monkeypatch, capsys, sembrada, NIF_AMBOS)
