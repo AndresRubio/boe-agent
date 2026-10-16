@@ -211,6 +211,13 @@ PAGINAS = {
     "/cobertura": lambda admin: cobertura.lineas(cobertura.leer_cobertura(admin)),
     "/retrasos": lambda admin: retrasos.lineas_retrasos(retrasos.leer_retrasos(admin)),
     "/metricas": lambda admin: _lineas_de_metricas(admin),
+    "/metricas?desde=&hasta=": lambda admin: _lineas_de_metricas(admin),
+    "/metricas?desde=2025-01": lambda admin: _lineas_de_metricas(
+        admin, metricas.leer_periodo(["2025-01"])),
+    "/metricas?desde=2025-02": lambda admin: _lineas_de_metricas(
+        admin, metricas.leer_periodo(["2025-02"])),
+    "/metricas?desde=2024-12&hasta=2025-01": lambda admin: _lineas_de_metricas(
+        admin, metricas.leer_periodo(["2024-12", "2025-01"])),
     "/buscar?q=prueba": lambda admin: buscar.lineas_busqueda(
         "prueba", buscar.leer_busqueda(admin, "prueba")),
     "/buscar?q=cruz": lambda admin: buscar.lineas_busqueda(
@@ -270,3 +277,44 @@ def test_la_navegacion_resalta_la_pagina_y_el_buscador_va_a_buscar(demo, ruta, a
     assert resaltadas == ([activa] if activa else [])
     assert '<form class="buscador" role="search" action="/buscar" method="get">' in html
     assert 'id="buscador-q" name="q"' in html
+
+
+# --- el periodo de las métricas (A8, DA8-6) -------------------------------------
+
+
+def _cliente_sin_base():
+    """Una app cuya copia no responde: lo que sale sin conectar sale igual, y
+    lo que necesitara la base sería un 503."""
+    from fastapi.testclient import TestClient
+
+    from boe_agent.web.app import Configuracion, crear_app
+
+    muerta = "postgresql://x:y@127.0.0.1:1/boe"
+    return TestClient(crear_app(Configuracion(dsn_paginas=muerta, dsn_chat=muerta)))
+
+
+@pytest.mark.parametrize("params, motivo", (
+    ({"desde": "2025-13"}, "'2025-13' no es un mes AAAA-MM (de 01 a 12)"),
+    ({"desde": "2025-1"}, "'2025-1' no es un mes AAAA-MM (de 01 a 12)"),
+    ({"desde": "2025-01", "hasta": "x"}, "'x' no es un mes AAAA-MM (de 01 a 12)"),
+    ({"desde": "2025-03", "hasta": "2025-01"}, "2025-03 es posterior a 2025-01"),
+    ({"hasta": "2025-02"}, "hasta sin desde: el periodo empieza por desde"),
+))
+def test_un_periodo_mal_pedido_es_un_400_que_dice_la_forma_sin_conectar(params, motivo):
+    respuesta = _cliente_sin_base().get("/metricas", params=params)
+    assert respuesta.status_code == 400
+    assert lineas_de(respuesta.text) == [
+        motivo,
+        "el periodo se pide en meses AAAA-MM: /metricas?desde=AAAA-MM (ese mes) o"
+        " /metricas?desde=AAAA-MM&hasta=AAAA-MM (de uno a otro, los dos incluidos)",
+    ]
+    assert 'class="aviso-error' in respuesta.text
+    assert "Traceback" not in respuesta.text
+
+
+def test_la_cabecera_no_dice_un_periodo_escrito_a_mano():
+    """`base.html` no tiene datos de los que sacar un periodo; la página de
+    inicio dice qué hay cargado (DA8-6)."""
+    html = _cliente_sin_base().get("/cobertura").text
+    assert "<small>Ayudas (BDNS) y contratos (BOE)</small>" in html
+    assert "ene–feb" not in html and "2025" not in html

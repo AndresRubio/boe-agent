@@ -289,6 +289,39 @@ def test_grupo():
         ("sep", ":")]
 
 
+def test_el_bloque_del_periodo_y_las_companeras_con_periodo():
+    """A8 (DA8-4, DA8-6): el periodo es una sección con su detalle; las
+    compañeras con periodo siguen siendo un grupo con su libro, y lo que
+    añaden entre paréntesis es una nota; el mes sin barrer es texto de su
+    libro."""
+    lineas = [
+        "## periodo: 2025-01..2025-02 (2 meses pedidos)",
+        metricas.LINEA_DE_FECHAS,
+        "periodo barrido [concesiones]:",
+        "concesiones/ventanas del mes barridas/2025-01: 31/31 = 100.000%"
+        "  [dias del mes de concesion]",
+        "concesiones/ventanas del mes barridas/2025-02: ninguna ventana barrida;"
+        " no hay ceros, hay datos sin mirar",
+        "periodo observado [contratos]: 1 ventanas con sumario, 2025-01-02..2025-01-02",
+        "## v_metrica_fin_de_mes [concesiones] (0 filas)",
+        "(sin filas)",
+        "compañeras [concesiones] (de todo lo cargado, no sólo del periodo):",
+        "   no atribuidos: 1/2 = 50.000%  [p]",
+    ]
+    bloques = _comprobar(lineas)
+    assert [b.tipo for b in bloques] == [
+        "seccion", "texto", "grupo", "medida", "texto", "texto",
+        "seccion", "tabla", "grupo", "medida"]
+    assert _papeles(bloques[0].lineas[0]) == [
+        ("sep", "## "), ("titulo", "periodo"), ("sep", ": "),
+        ("detalle", "2025-01..2025-02 (2 meses pedidos)")]
+    assert libro_de(bloques[4]) == "concesiones"
+    assert _papeles(bloques[8].lineas[0]) == [
+        ("titulo", "compañeras"), ("sep", " ["), ("libro", "concesiones"), ("sep", "]"),
+        ("sep", " "), ("nota", "(de todo lo cargado, no sólo del periodo)"), ("sep", ":")]
+    assert not bloques[8].extra["vacio"]
+
+
 def test_lista_de_cada_corpus_de_buscar():
     lineas = [
         "entidades:",
@@ -476,6 +509,9 @@ def _paginas_sinteticas() -> dict[str, list[str]]:
         "cobertura": cobertura.lineas(_COBERTURA),
         "metricas": metricas.lineas_informe(
             _filas_metricas(), _COMPANERAS, metricas.medidas(), del_periodo=_COBERTURA[1:]),
+        "metricas_con_periodo": metricas.lineas_informe(
+            _filas_metricas(), _COMPANERAS, metricas.medidas(), del_periodo=_COBERTURA[1:],
+            periodo=metricas.leer_periodo(["2025-01", "2025-03"])),
         "companeras": metricas.lineas_companeras("concesiones", _COMPANERAS),
         "retrasos": retrasos.lineas_retrasos([
             ("2025-01", 41178, 0, 54, 103, 391, 31, 31, 270, True),
