@@ -132,6 +132,10 @@ _CHECKS_DE_LA_FUENTE = frozenset({
     "contrato_procedimiento_raw_no_vacio",
     "contrato_tipo_contrato_codigo_no_vacio",
     "contrato_tipo_contrato_raw_no_vacio",
+    # `0034` (A2): el texto de `<materias_cpv>` es lo que el anuncio publicó,
+    # como `procedimiento_raw`, así que uno vacío es una anomalía del BOE. Sus
+    # códigos y `es_pyme`, no: van abajo.
+    "contrato_cpv_raw_no_vacio",
 })
 
 #: Las que sólo puede violar **este código**. Suben crudas, fuera de
@@ -153,6 +157,14 @@ _CHECKS_DE_ESTE_CODIGO = frozenset({
     # `parser_version` lo pone `_parser_version()`.
     "contrato_source_url_no_vacio",
     "contrato_parser_version_no_vacio",
+    # Las dos de `0034` que no son un texto publicado sino algo que el parser
+    # deduce: los códigos, de las líneas de `<materias_cpv>`, y `es_pyme`, de
+    # que la frase esté. El parser no da nunca una tupla vacía (sin códigos
+    # legibles da `None`) ni `False` (la fuente no publica un no, diseño
+    # A2+A3 DA3-1), así que una fila que los traiga es un parser roto, y una
+    # cuarentena del anuncio lo escondería mientras sigue roto en todos.
+    "contrato_cpv_codigos_no_vacio",
+    "contrato_es_pyme_solo_si",
 })
 
 
@@ -226,7 +238,7 @@ def guardar_contrato(
     Por qué la fecha y no un hash de los bytes: `contrato` no tiene
     `content_hash` (`0010`), y añadirlo sería una columna fuera del conjunto
     cerrado que la decisión 16 vigila y que S6b amplió en cuatro nombres, no
-    cinco. La fecha basta porque `proyeccion_boe` proyecta siempre la ÚLTIMA
+    cinco (A2+A3 lo amplió en otros tres, ninguno `content_hash`). La fecha basta porque `proyeccion_boe` proyecta siempre la ÚLTIMA
     observación de cada anuncio (`documentos_integros.anuncios_de`) y L0 sólo
     añade una observación cuando los bytes cambian
     (`documentos_integros.guardar_documento`): si la de hoy ya existía al
@@ -274,9 +286,10 @@ def guardar_contrato(
                 " departamento_codigo, departamento_raw,"
                 " procedimiento_codigo, procedimiento_raw,"
                 " tipo_contrato_codigo, tipo_contrato_raw,"
+                " cpv_codigos, cpv_raw, es_pyme,"
                 " fila_hash, source_url, parser_version)"
                 " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
-                " %s, %s, %s, %s, %s, %s, %s)",
+                " %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     contrato.documento_id, contrato.lote,
                     contrato.adjudicatario_raw, contrato.nif_adjudicatario,
@@ -286,6 +299,10 @@ def guardar_contrato(
                     contrato.departamento_raw,
                     contrato.procedimiento_codigo, contrato.procedimiento_raw,
                     contrato.tipo_contrato_codigo, contrato.tipo_contrato_raw,
+                    # Una lista: psycopg la manda como array; una tupla, como
+                    # registro, y `text[]` no la admite.
+                    None if contrato.cpv_codigos is None else list(contrato.cpv_codigos),
+                    contrato.cpv_raw, contrato.es_pyme,
                     contrato.fila_hash, source_url, _parser_version(),
                 ),
             )

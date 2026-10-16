@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import shutil
+
 import psycopg
 import pytest
 
 from boe_agent.db import contratos
+from boe_agent.db.conexion import conectar
+from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from boe_agent.pregunta import esquema
+from tests.apoyo.base_demo import aplicar_roles, dsn_de_rol
 from tests.parseo.test_anuncios import CAMPOS_DE_L1
 
 #: Las cinco columnas que `0013` añade a `contrato`, en el orden del ALTER.
@@ -23,6 +29,13 @@ COLUMNAS_DEL_PROCEDIMIENTO = (
     "procedimiento_raw",
     "tipo_contrato_codigo",
     "tipo_contrato_raw",
+)
+
+#: Las tres columnas que `0034` añade a `contrato` (A2+A3), en el orden del ALTER.
+COLUMNAS_DE_A2_A3 = (
+    "cpv_codigos",
+    "cpv_raw",
+    "es_pyme",
 )
 
 pytestmark = pytest.mark.db
@@ -58,6 +71,9 @@ def _fila(conn, **cambios):
         "procedimiento_raw": None,
         "tipo_contrato_codigo": None,
         "tipo_contrato_raw": None,
+        "cpv_codigos": None,
+        "cpv_raw": None,
+        "es_pyme": None,
     }
     fila.update(cambios)
     with conn.cursor() as cur:
@@ -67,14 +83,16 @@ def _fila(conn, **cambios):
             " fila_hash, source_url, parser_version,"
             " nif_organo, organo_raw, nuts_organo, departamento_codigo,"
             " departamento_raw, procedimiento_codigo, procedimiento_raw,"
-            " tipo_contrato_codigo, tipo_contrato_raw) VALUES"
+            " tipo_contrato_codigo, tipo_contrato_raw,"
+            " cpv_codigos, cpv_raw, es_pyme) VALUES"
             " (%(documento_id)s, %(lote)s, %(adjudicatario_raw)s,"
             " %(nif_adjudicatario)s, %(importe_adjudicacion)s,"
             " %(fila_hash)s, %(source_url)s,"
             " %(parser_version)s, %(nif_organo)s, %(organo_raw)s,"
             " %(nuts_organo)s, %(departamento_codigo)s, %(departamento_raw)s,"
             " %(procedimiento_codigo)s, %(procedimiento_raw)s,"
-            " %(tipo_contrato_codigo)s, %(tipo_contrato_raw)s)",
+            " %(tipo_contrato_codigo)s, %(tipo_contrato_raw)s,"
+            " %(cpv_codigos)s::text[], %(cpv_raw)s, %(es_pyme)s)",
             fila,
         )
 
@@ -118,8 +136,10 @@ class TestLaTablaNoTieneColumnaParaLaPuja:
         # `CAMPOS_DE_L1`, las columnas de auditoría, los cinco del comprador
         # en el orden de `0013` y los cuatro del procedimiento en el de `0026`.
         # *2026-09-25, S6b:* la tabla crece en exactamente esos cuatro.
+        # *2026-10-16, A2+A3:* y en exactamente tres más, en el orden de `0034`:
+        # el CPV (lo que se compró) y `es_pyme` (el ganador), ninguno de la puja.
         auditoria = ["valid_from", "valid_to", "ingested_at", "source_url", "parser_version"]
-        anadidas = COLUMNAS_DEL_COMPRADOR + COLUMNAS_DEL_PROCEDIMIENTO
+        anadidas = COLUMNAS_DEL_COMPRADOR + COLUMNAS_DEL_PROCEDIMIENTO + COLUMNAS_DE_A2_A3
         originales = [c for c in CAMPOS_DE_L1 if c not in anadidas]
         assert set(anadidas) <= set(CAMPOS_DE_L1)
         assert self._columnas(conn, "contrato") == [
@@ -128,6 +148,7 @@ class TestLaTablaNoTieneColumnaParaLaPuja:
             *auditoria,
             *COLUMNAS_DEL_COMPRADOR,
             *COLUMNAS_DEL_PROCEDIMIENTO,
+            *COLUMNAS_DE_A2_A3,
         ]
 
     def test_la_cuarentena_tampoco_tiene_columna_para_la_puja(self, conn):
@@ -286,6 +307,90 @@ class TestLasColumnasDelProcedimiento:
             procedimiento_codigo="99", procedimiento_raw="Un procedimiento nuevo",
             tipo_contrato_codigo="99", tipo_contrato_raw="Un tipo nuevo",
         )
+
+
+class TestLasColumnasDelCpvYDeLaPyme:
+    """Las tres columnas nullables que `0034` añade (A2+A3). `_fila` las deja a
+    `NULL`, así que cada INSERT de este fichero prueba que `NULL` es legítimo:
+    "el anuncio no lo dice", o una fila escrita antes de `anuncios_l1/7`."""
+
+    @pytest.mark.parametrize(
+        "cambios, restriccion",
+        [
+            # La regla I1 de `0007` en la forma de `0013`.
+            ({"cpv_raw": ""}, "contrato_cpv_raw_no_vacio"),
+            # Una lista vacía de códigos no dice nada: el parser da `None`.
+            ({"cpv_codigos": []}, "contrato_cpv_codigos_no_vacio"),
+            # `true` o `NULL`, nunca `false`: la fuente no publica un no
+            # (decisión del dueño, 2026-10-16; diseño DA3-1).
+            ({"es_pyme": False}, "contrato_es_pyme_solo_si"),
+        ],
+    )
+    def test_la_restriccion_nombrada_es_la_que_salta(self, conn, cambios, restriccion):
+        with pytest.raises(psycopg.errors.CheckViolation) as exc:
+            _fila(conn, **cambios)
+        assert exc.value.diag.constraint_name == restriccion
+
+    def test_una_fila_con_las_tres_entra_tal_cual(self, conn):
+        _fila(
+            conn,
+            cpv_codigos=["45000000", "71000000", "45000000"],
+            cpv_raw="45000000 Obras\n71000000 Arquitectura\n45000000 Obras",
+            es_pyme=True,
+        )
+        with conn.cursor() as cur:
+            cur.execute("SELECT cpv_codigos, cpv_raw, es_pyme FROM contrato")
+            assert cur.fetchall() == [(
+                ["45000000", "71000000", "45000000"],
+                "45000000 Obras\n71000000 Arquitectura\n45000000 Obras",
+                True,
+            )]
+
+    def test_un_codigo_que_nadie_ha_visto_entra(self, conn):
+        # Ninguna CHECK sobre qué códigos existen ni sobre su forma (DA2-2,
+        # como `0026` (c)): dos meses no enseñan el vocabulario.
+        _fila(conn, cpv_codigos=["99999999", "no es un código"], cpv_raw="99999999 Nuevo")
+
+
+class TestElChatNoVeLoQueAnade0034:
+    """DA-4: `0034` sólo toca `contrato`, y el texto del esquema que lee el
+    chat (`pregunta/esquema.texto_del_esquema`, del que sale la huella del
+    prompt `3ef39f777eb8`) es el mismo antes y después. Sin esto, añadir el
+    CPV o `es_pyme` a `v_adjudicacion` "de paso" cambiaría la huella y el
+    modelo horneado dejaría de servir; eso va con el re-horneado de C8, que
+    es del dueño (A2b/A3b).
+
+    Antes es una base con las migraciones anteriores a `0034`; después, la
+    misma base con `0034` aplicada y los roles de la demo vueltos a correr,
+    como se haría al desplegar."""
+
+    def _texto_del_chat(self, conexion_bd, dsn_contenedor) -> str:
+        aplicar_roles(conexion_bd)
+        conn = conectar(
+            dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_CHAT)
+        )
+        try:
+            return esquema.texto_del_esquema(conn)
+        finally:
+            conn.close()
+
+    def test_el_texto_del_esquema_del_chat_no_cambia(self, conexion_bd, dsn_contenedor, tmp_path):
+        antes_de_0034 = tmp_path / "migraciones"
+        antes_de_0034.mkdir()
+        for fichero in sorted(DIRECTORIO_POR_DEFECTO.glob("*.sql")):
+            if fichero.name < "0034":
+                shutil.copy(fichero, antes_de_0034 / fichero.name)
+        aplicar(conexion_bd, antes_de_0034)
+        conexion_bd.commit()
+        antes = self._texto_del_chat(conexion_bd, dsn_contenedor)
+
+        shutil.copy(DIRECTORIO_POR_DEFECTO / "0034_cpv_pyme.sql", antes_de_0034)
+        assert aplicar(conexion_bd, antes_de_0034) == ["0034_cpv_pyme"]
+        conexion_bd.commit()
+        despues = self._texto_del_chat(conexion_bd, dsn_contenedor)
+
+        assert despues == antes
+        assert "cpv" not in despues and "es_pyme" not in despues
 
 
 class TestUnaVersionNoTerminaAntesDeEmpezar:
