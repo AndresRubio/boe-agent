@@ -292,17 +292,24 @@ def test_grupo():
 def test_el_bloque_del_periodo_y_las_companeras_con_periodo():
     """A8 (DA8-4, DA8-6): el periodo es una sección con su detalle; las
     compañeras con periodo siguen siendo un grupo con su libro, y lo que
-    añaden entre paréntesis es una nota; el mes sin barrer es texto de su
-    libro."""
+    añaden entre paréntesis es una nota; el mes sin datos, y el tramo de
+    meses seguidos sin datos con su cuenta, son texto de su libro, en los dos
+    libros."""
     lineas = [
-        "## periodo: 2025-01..2025-02 (2 meses pedidos)",
+        "## periodo: 2024-11..2025-02 (4 meses pedidos)",
         metricas.LINEA_DE_FECHAS,
         "periodo barrido [concesiones]:",
+        "concesiones/ventanas del mes barridas/2024-11..2024-12 (2 meses):"
+        " ninguna ventana barrida; no hay ceros, hay datos sin mirar",
         "concesiones/ventanas del mes barridas/2025-01: 31/31 = 100.000%"
         "  [dias del mes de concesion]",
         "concesiones/ventanas del mes barridas/2025-02: ninguna ventana barrida;"
         " no hay ceros, hay datos sin mirar",
         "periodo observado [contratos]: 1 ventanas con sumario, 2025-01-02..2025-01-02",
+        "contratos/completitud del sumario/2024-11..2024-12 (2 meses):"
+        " ninguna ventana con sumario; no hay ceros, hay datos sin mirar",
+        "contratos/completitud del sumario/2025-02: ninguna ventana con sumario;"
+        " no hay ceros, hay datos sin mirar",
         "## v_metrica_fin_de_mes [concesiones] (0 filas)",
         "(sin filas)",
         "compañeras [concesiones] (de todo lo cargado, no sólo del periodo):",
@@ -310,16 +317,17 @@ def test_el_bloque_del_periodo_y_las_companeras_con_periodo():
     ]
     bloques = _comprobar(lineas)
     assert [b.tipo for b in bloques] == [
-        "seccion", "texto", "grupo", "medida", "texto", "texto",
+        "seccion", "texto", "grupo", "texto", "medida", "texto", "texto", "texto", "texto",
         "seccion", "tabla", "grupo", "medida"]
     assert _papeles(bloques[0].lineas[0]) == [
         ("sep", "## "), ("titulo", "periodo"), ("sep", ": "),
-        ("detalle", "2025-01..2025-02 (2 meses pedidos)")]
-    assert libro_de(bloques[4]) == "concesiones"
-    assert _papeles(bloques[8].lineas[0]) == [
+        ("detalle", "2024-11..2025-02 (4 meses pedidos)")]
+    assert [libro_de(b) for b in bloques[3:9]] == [
+        "concesiones", "concesiones", "concesiones", None, "contratos", "contratos"]
+    assert _papeles(bloques[11].lineas[0]) == [
         ("titulo", "compañeras"), ("sep", " ["), ("libro", "concesiones"), ("sep", "]"),
         ("sep", " "), ("nota", "(de todo lo cargado, no sólo del periodo)"), ("sep", ":")]
-    assert not bloques[8].extra["vacio"]
+    assert not bloques[11].extra["vacio"]
 
 
 def test_lista_de_cada_corpus_de_buscar():

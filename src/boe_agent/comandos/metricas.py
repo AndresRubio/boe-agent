@@ -19,7 +19,9 @@ Invariantes:
   B8): qué meses se pidieron (o `todo lo cargado`), cómo se fecha cada libro,
   y de los datos -- las filas de `v_cobertura` de `FIGURAS_DE_PERIODO` --
   qué meses de BDNS se barrieron y qué días del BOE tienen sumario. Un mes
-  pedido sin ninguna ventana barrida sale diciéndolo, nunca se omite.
+  pedido sin datos en un libro (sin ventana barrida; sin ningún día con
+  sumario) sale diciéndolo en ese libro, nunca se omite; los meses seguidos
+  sin datos, en una sola línea con su cuenta (`cobertura.lineas_periodo`).
 - Con un periodo, las nueve vistas lo leen de `SET LOCAL boe.periodo_desde`
   y `boe.periodo_hasta` (`0033`), puestos en la MISMA transacción que todas
   las lecturas (`lectura.leer_varias`); las compañeras no tienen periodo
@@ -210,7 +212,8 @@ USO = (
 #: cargado con la cabecera de un mes. Sin periodo no hace falta, y una base
 #: aún sin `0033` sigue dando el informe de siempre. No está en
 #: `TABLAS_EXIGIDAS`: el rol de las páginas no la lee (la lee la métrica, con
-#: los derechos de su dueño), y esa lista es la de sus permisos.
+#: los derechos de su dueño), y esa lista es la de sus permisos. Si falta, el
+#: mensaje la nombra con `0033` (`migraciones.MIGRACION_DE_RELACION`).
 VISTA_DEL_PERIODO = "v_periodo"
 
 #: Los dos ajustes que lee `v_periodo` (`0033`): el primer día del primer

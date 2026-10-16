@@ -194,6 +194,9 @@ def dos_meses(conn):
 
 class TestSinPeriodoNadaCambia:
     def test_sin_ajuste_es_lo_mismo_que_un_periodo_que_lo_cubre_todo(self, dos_meses):
+        # Una vista que ignorase el periodo también pasaría aquí; que cada una
+        # lo lee lo prueba, vista a vista, `TestUnPeriodoSinDatos` (visto rojo
+        # quitando el predicado de una vista de cada libro).
         for vista in METRICAS:
             sin = _ordenadas(_leer(dos_meses, f"SELECT * FROM {vista}"))
             assert sin, f"{vista}: sin filas, la comparación no miraría nada"
@@ -334,6 +337,32 @@ class TestLoQueNoSeSumaSeCalculaDentro:
         assert _leer(dos_meses, consulta) == [("ESTADO", 2, Decimal("582.00"))]
         assert _leer(dos_meses, consulta, ENERO) == [("ESTADO", 1, Decimal("70.00"))]
         assert _leer(dos_meses, consulta, FEBRERO) == [("ESTADO", 2, Decimal("512.00"))]
+
+
+class TestUnaConvocatoriaEnDosNivel1:
+    """`v_ruta_convocatoria` tiene una fila por convocatoria y `nivel1`, así
+    que una convocatoria con concesiones de dos `nivel1` repite su `clase`,
+    `regla` y `version`; `v_metrica_ruta` las toma con `DISTINCT` antes de
+    unirlas a cada concesión, o cada una contaría dos veces (0033 (d))."""
+
+    def test_cada_nivel1_suma_sus_euros_una_vez(self, conn):
+        _sembrar_concesiones(conn, [
+            _g(0, fecha_concesion="2025-01-10", importe=Decimal("60"),
+               ayuda_equivalente=Decimal("60"), nivel1="ESTADO"),
+            _g(1, fecha_concesion="2025-02-10", importe=Decimal("10"),
+               ayuda_equivalente=Decimal("10"), nivel1="AUTONOMICA"),
+        ])
+        clasificar_rutas(conn)
+        conn.commit()
+        # La premisa: una convocatoria, clasificada, en dos filas.
+        assert _ordenadas(_leer(
+            conn, "SELECT id_convocatoria, nivel1, clase IS NOT NULL FROM v_ruta_convocatoria"
+        )) == [(1, "AUTONOMICA", True), (1, "ESTADO", True)]
+        consulta = "SELECT nivel1, convocatorias, euros FROM v_metrica_ruta ORDER BY nivel1"
+        cada_una = [("AUTONOMICA", 1, Decimal("10.00")), ("ESTADO", 1, Decimal("60.00"))]
+        assert _leer(conn, consulta) == cada_una
+        assert _leer(conn, consulta, LOS_DOS) == cada_una
+        assert _leer(conn, consulta, ENERO) == [("ESTADO", 1, Decimal("60.00"))]
 
 
 class TestUnLoteCompartidoNoSeParte:

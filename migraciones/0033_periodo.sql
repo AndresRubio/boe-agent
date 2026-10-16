@@ -99,8 +99,12 @@
 --     copia del literal de la versión servida, que `0027` (c) quiere en un
 --     solo sitio y `tests/db/test_ruta_convocatoria_texto.py` ata. Así que
 --     `v_metrica_ruta` toma de `v_ruta_convocatoria` sólo lo que es de la
---     convocatoria (`clase`, `regla`, `version`, uno por convocatoria porque
---     `ruta_convocatoria` tiene una fila por convocatoria y versión) y suma
+--     convocatoria (`clase`, `regla`, `version`: uno por convocatoria, porque
+--     `v_ruta_convocatoria` se une a `ruta_convocatoria` sólo con
+--     `version = 'regex-v1'` y la clave de esa tabla es
+--     `(id_convocatoria, version)`; pero `v_ruta_convocatoria` tiene una fila
+--     por convocatoria y `nivel1`, así que una convocatoria con concesiones de
+--     dos `nivel1` repite el trío, y el `DISTINCT` lo deja en uno) y suma
 --     los euros de sus concesiones del periodo. Sin periodo, la misma suma
 --     por `(id_convocatoria, nivel1)` que `v_ruta_convocatoria`: las mismas
 --     filas.

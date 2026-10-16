@@ -641,6 +641,17 @@ class TestElBloqueDelPeriodo:
             "concesiones/ventanas del mes barridas/2025-03: 10/31 = 32.258%"
             "  [dias del mes de concesion]",
             "periodo observado [contratos]: 1 ventanas con sumario, 2025-03-03..2025-03-03",
+            "contratos/completitud del sumario/2025-02: ninguna ventana con sumario;"
+            " no hay ceros, hay datos sin mirar",
+        ]
+
+    def test_un_mes_sin_sumario_entre_dos_que_lo_tienen_se_nombra(self):
+        # Enero y marzo tienen días con sumario y febrero ninguno: la línea
+        # de resumen, de 2025-01-02 a 2025-03-03, se leería como continua.
+        assert _bloque_del_periodo(_informe(metricas.leer_periodo(["2025-01", "2025-03"])))[-2:] == [
+            "periodo observado [contratos]: 3 ventanas con sumario, 2025-01-02..2025-03-03",
+            "contratos/completitud del sumario/2025-02: ninguna ventana con sumario;"
+            " no hay ceros, hay datos sin mirar",
         ]
 
     def test_un_mes_sin_nada_mirado(self):
@@ -651,6 +662,38 @@ class TestElBloqueDelPeriodo:
             "concesiones/ventanas del mes barridas/2025-02: ninguna ventana barrida;"
             " no hay ceros, hay datos sin mirar",
             "periodo observado [contratos]: ninguna ventana con sumario",
+            "contratos/completitud del sumario/2025-02: ninguna ventana con sumario;"
+            " no hay ceros, hay datos sin mirar",
+        ]
+
+    def test_meses_seguidos_sin_datos_son_una_linea_con_su_cuenta(self):
+        # El periodo más largo que `leer_periodo` admite: 119.976 meses
+        # pedidos. Cada libro dice sus meses con datos y, entre ellos, cada
+        # tramo de meses seguidos sin datos en UNA línea con su cuenta; el
+        # bloque lo acotan los meses cargados, no los pedidos. Un mes solo
+        # (febrero) sigue con su línea de un mes.
+        bloque = _bloque_del_periodo(_informe(metricas.leer_periodo(["0001-01", "9998-12"])))
+        assert bloque == [
+            "## periodo: 0001-01..9998-12 (119976 meses pedidos)",
+            FECHAS,
+            "periodo barrido [concesiones]:",
+            "concesiones/ventanas del mes barridas/0001-01..2024-12 (24288 meses):"
+            " ninguna ventana barrida; no hay ceros, hay datos sin mirar",
+            "concesiones/ventanas del mes barridas/2025-01: 31/31 = 100.000%"
+            "  [dias del mes de concesion]",
+            "concesiones/ventanas del mes barridas/2025-02: ninguna ventana barrida;"
+            " no hay ceros, hay datos sin mirar",
+            "concesiones/ventanas del mes barridas/2025-03: 10/31 = 32.258%"
+            "  [dias del mes de concesion]",
+            "concesiones/ventanas del mes barridas/2025-04..9998-12 (95685 meses):"
+            " ninguna ventana barrida; no hay ceros, hay datos sin mirar",
+            "periodo observado [contratos]: 3 ventanas con sumario, 2025-01-02..2025-03-03",
+            "contratos/completitud del sumario/0001-01..2024-12 (24288 meses):"
+            " ninguna ventana con sumario; no hay ceros, hay datos sin mirar",
+            "contratos/completitud del sumario/2025-02: ninguna ventana con sumario;"
+            " no hay ceros, hay datos sin mirar",
+            "contratos/completitud del sumario/2025-04..9998-12 (95685 meses):"
+            " ninguna ventana con sumario; no hay ceros, hay datos sin mirar",
         ]
 
     def test_con_periodo_las_companeras_dicen_que_son_de_todo(self):
@@ -813,6 +856,8 @@ class TestElPeriodoSobreDosMeses:
             "concesiones/ventanas del mes barridas/2025-02: ninguna ventana barrida;"
             " no hay ceros, hay datos sin mirar",
             "periodo observado [contratos]: ninguna ventana con sumario",
+            "contratos/completitud del sumario/2025-02: ninguna ventana con sumario;"
+            " no hay ceros, hay datos sin mirar",
         ]
         assert _meses_de_fin_de_mes(lineas) == ["2025-02"]
         assert "   2025-02 · 1 · 500" in " ".join(_bloque(lineas, "v_metrica_fin_de_mes"))
@@ -853,4 +898,6 @@ class TestSinLaMigracionDelPeriodo:
         assert info.value.code == 2
         captura = capsys.readouterr()
         assert captura.out == ""
-        assert "v_periodo" in captura.err
+        # Con la migración que la crea, como `0029` con su función: sin ella
+        # el mensaje mandaría a aplicar migraciones sin decir cuál.
+        assert "v_periodo (migración 0033)" in captura.err
