@@ -34,7 +34,6 @@ from boe_agent.db.paginas_redactadas import (
     leer_ventana,
     serializar_canonico,
 )
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
 from boe_agent.fuentes.bdns import BeneficiarioAusente, VentanaVacia
@@ -100,10 +99,9 @@ def cobertura_esperada(registros: list[dict], *, paginas: int, page_size: int) -
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0004)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 _COLUMNAS = (

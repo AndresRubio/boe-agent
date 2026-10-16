@@ -21,14 +21,12 @@ aquí queda lo que las guardas rechazan.
 import psycopg
 import pytest
 
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0012)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 # --- `convocante` -------------------------------------------------------------

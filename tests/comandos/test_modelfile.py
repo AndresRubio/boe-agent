@@ -6,7 +6,6 @@ import re
 import pytest
 
 from boe_agent.comandos import modelfile, web
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.pregunta import esquema, instrucciones
 from boe_agent.pregunta.traductor import NUM_PREDICT
 from tests.apoyo.base_demo import aplicar_roles, dsn_de_rol
@@ -15,11 +14,10 @@ pytestmark = pytest.mark.db
 
 
 @pytest.fixture
-def entorno(conexion_bd, dsn_contenedor, monkeypatch):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    aplicar_roles(conexion_bd)
+def entorno(conexion_migrada, dsn_contenedor, monkeypatch):
+    aplicar_roles(conexion_migrada)
     monkeypatch.setenv("BOE_DEMO_DSN_CHAT",
-                       dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_CHAT))
+                       dsn_de_rol(dsn_contenedor, conexion_migrada.info.dbname, esquema.ROL_CHAT))
 
 
 def test_imprime_el_modelfile_y_la_orden_de_ollama(entorno, capsys):

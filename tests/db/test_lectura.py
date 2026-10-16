@@ -17,7 +17,7 @@ import pytest
 from psycopg.pq import TransactionStatus
 
 from boe_agent.db.lectura import leer, leer_varias
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, EsquemaIncompleto, aplicar
+from boe_agent.db.migraciones import EsquemaIncompleto
 
 pytestmark = pytest.mark.db
 
@@ -71,10 +71,8 @@ def test_no_importa_comandos():
 
 
 @pytest.fixture
-def conn(conexion_bd):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    conexion_bd.commit()
-    return conexion_bd
+def conn(conexion_migrada):
+    return conexion_migrada
 
 
 class TestUnaSolaInstantanea:

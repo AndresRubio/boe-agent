@@ -95,6 +95,7 @@ class TestEsquemaIncompleto:
             "SELECT to_regprocedure('buscar_entidades(text)') IS NULL"
         ).fetchone() == (True,)
 
+    @pytest.mark.usefixtures("conexion_migrada")
     def test_sin_0024_un_texto_sale_con_2_y_un_nif_sale_con_0(
         self, conexion_bd, monkeypatch, capsys
     ):
@@ -104,7 +105,6 @@ class TestEsquemaIncompleto:
         # S9c: la ficha por NIF lee `importe_propio` de `v_adjudicacion`
         # (`0029`), así que ya no hay una base hasta `0023` que la sirva; la
         # base sin la función es la completa a la que se le quita.
-        aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
         conexion_bd.execute("DROP FUNCTION buscar_adjudicatarios(text)")
         _sembrar_contratos(conexion_bd, [_contrato(40, nif_adjudicatario=NIF_SOLO_BOE)])
         conexion_bd.commit()

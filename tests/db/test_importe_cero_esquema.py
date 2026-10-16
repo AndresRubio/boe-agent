@@ -31,7 +31,6 @@ from decimal import Decimal
 import psycopg
 import pytest
 
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from tests.db.test_contratos_esquema import _anclar, _cuarentena, _fila
 from tests.db.test_vistas import _sembrar_contratos
 
@@ -39,9 +38,8 @@ pytestmark = pytest.mark.db
 
 
 @pytest.fixture
-def conn(conexion_bd):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+def conn(conexion_migrada):
+    return conexion_migrada
 
 
 class TestElImporte:

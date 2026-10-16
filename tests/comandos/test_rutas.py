@@ -12,7 +12,6 @@ from pathlib import Path
 import pytest
 
 from boe_agent.comandos import rutas
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.dominio.clasificador_ruta import VERSION
 from tests.apoyo.escaner_red import nombres_de_red_importados
 from tests.db.test_rutas import ABIERTA, DIRECTA, GRUPOS, _g
@@ -41,10 +40,10 @@ def cli(conexion_bd, monkeypatch):
 
 
 @pytest.fixture
-def sembrada(cli):
-    aplicar(cli, DIRECTORIO_POR_DEFECTO)
-    _sembrar_concesiones(cli, [_g(0, 1, DIRECTA), _g(1, 2, GRUPOS), _g(2, 3, ABIERTA)])
-    cli.commit()
+def sembrada(cli, conexion_migrada):
+    # `cli` y `conexion_migrada` son la misma conexión (tests/conftest.py).
+    _sembrar_concesiones(conexion_migrada, [_g(0, 1, DIRECTA), _g(1, 2, GRUPOS), _g(2, 3, ABIERTA)])
+    conexion_migrada.commit()
     return cli
 
 

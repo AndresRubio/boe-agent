@@ -28,7 +28,6 @@ import psycopg
 import pytest
 
 from boe_agent.db import documentos_integros as docs
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 
 pytestmark = pytest.mark.db
 
@@ -36,15 +35,14 @@ HASH_OK = "a" * 64
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0009).
 
-    Base de datos nueva por test (`conexion_bd` es de ámbito función), así que
+    Base de datos nueva por test (`conexion_migrada` es de ámbito función), así que
     una transacción abortada por una violación de CHECK no puede contaminar el
     caso siguiente: cada parametrización arranca con su propia base.
     """
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 def _fila(conn, **cambios):

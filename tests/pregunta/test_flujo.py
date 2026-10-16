@@ -6,7 +6,6 @@ import psycopg
 import pytest
 
 from boe_agent.db.conexion import conectar
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.pregunta import esquema, flujo
 from boe_agent.pregunta.traductor import ModeloNoResponde, SalidaNoValida, Traduccion
 from tests.apoyo.base_demo import aplicar_roles, dsn_de_rol
@@ -36,10 +35,9 @@ def _t(sql, explicacion="hace algo"):
 
 
 @pytest.fixture
-def preguntar(conexion_bd, dsn_contenedor):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    aplicar_roles(conexion_bd)
-    dsn = dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_CHAT)
+def preguntar(conexion_migrada, dsn_contenedor):
+    aplicar_roles(conexion_migrada)
+    dsn = dsn_de_rol(dsn_contenedor, conexion_migrada.info.dbname, esquema.ROL_CHAT)
 
     def _preguntar(traductor, **extra):
         # `conectar_chat` se puede cambiar por una que falle, como la base caída.

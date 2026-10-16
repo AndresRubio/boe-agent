@@ -17,7 +17,6 @@ from decimal import Decimal
 import pytest
 
 from boe_agent.comandos import convocantes
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 
 pytestmark = pytest.mark.db
 
@@ -140,6 +139,7 @@ class TestElOrdenDeLasTransacciones:
 
         assert _tabla_existe(cli, "convocante")
 
+    @pytest.mark.usefixtures("conexion_migrada")
     def test_confirma_la_proyeccion_tras_escribirla(self, cli):
         """Las filas que escribe `proyectar_convocantes` tienen que quedar
         confirmadas, no sólo visibles en la propia sesión: un `rollback`
@@ -148,7 +148,6 @@ class TestElOrdenDeLasTransacciones:
         sobrevive igual en la misma conexión, porque una sesión ve su
         propia escritura sin confirmar; sólo un `rollback` explícito
         distingue "commiteado" de "sólo visible para mí"."""
-        aplicar(cli, DIRECTORIO_POR_DEFECTO)
         _sembrar_concesiones(cli, TRIPLES)
         cli.commit()
 
@@ -192,10 +191,10 @@ class TestElOrdenDeLasTransacciones:
 
 @pytest.mark.usefixtures("cli")
 class TestLaFraseQueLeeElOperador:
+    @pytest.mark.usefixtures("conexion_migrada")
     def test_cada_cuota_nombra_su_poblacion(self, cli, capsys):
         """66/421 [convocantes vigentes] y 66/41170 [concesiones vigentes]
         son dos afirmaciones distintas y se leen igual sin el corchete."""
-        aplicar(cli, DIRECTORIO_POR_DEFECTO)
         _sembrar_concesiones(cli, TRIPLES)
         cli.commit()
 
@@ -205,10 +204,10 @@ class TestLaFraseQueLeeElOperador:
         assert "con código INVENTE: 1/3 = 33.333%  [convocantes vigentes" in salida, salida
         assert "cobertura: 3/3 = 100.000%  [concesiones vigentes" in salida, salida
 
+    @pytest.mark.usefixtures("conexion_migrada")
     def test_publica_cuantos_primeros_niveles_distintos_ha_visto(self, cli, capsys):
         """No hay CHECK sobre `nivel1` (diseño DS5-4): lo que hay es esta
         cifra, para que un quinto valor se vea el día que llegue."""
-        aplicar(cli, DIRECTORIO_POR_DEFECTO)
         _sembrar_concesiones(cli, TRIPLES)
         cli.commit()
 

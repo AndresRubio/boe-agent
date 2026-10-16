@@ -6,7 +6,6 @@ import re
 import pytest
 
 from boe_agent.comandos import evaluar_preguntas, web
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.pregunta import esquema, instrucciones
 from boe_agent.pregunta.flujo import Respuesta
 from boe_agent.pregunta.traductor import ModeloNoResponde, Traduccion
@@ -41,9 +40,8 @@ class Falso:
 
 
 @pytest.fixture
-def entorno(conexion_bd, dsn_contenedor, tmp_path, monkeypatch):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    aplicar_roles(conexion_bd)
+def entorno(conexion_migrada, dsn_contenedor, tmp_path, monkeypatch):
+    aplicar_roles(conexion_migrada)
     ruta = tmp_path / "preguntas.csv"
     ruta.write_text(CSV, encoding="utf-8")
     monkeypatch.setattr(evaluar_preguntas, "RUTA_PREGUNTAS", ruta)
@@ -51,7 +49,7 @@ def entorno(conexion_bd, dsn_contenedor, tmp_path, monkeypatch):
     monkeypatch.setattr(evaluar_preguntas, "_omitir", lambda url, modelo, esquema_texto, ej: 0)
     monkeypatch.setattr(evaluar_preguntas, "_descargar", lambda url, modelo: ())
     monkeypatch.setenv("BOE_DEMO_DSN_CHAT",
-                       dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_CHAT))
+                       dsn_de_rol(dsn_contenedor, conexion_migrada.info.dbname, esquema.ROL_CHAT))
 
 
 def test_la_salida(entorno, capsys):

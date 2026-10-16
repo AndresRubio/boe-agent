@@ -40,7 +40,6 @@ from boe_agent.db.convocantes import (
     DimensionVacia,
     proyectar_convocantes,
 )
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 
 pytestmark = pytest.mark.db
 
@@ -62,10 +61,9 @@ TRIPLES_MEDIDOS = [
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0012)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 def _sembrar_concesiones(conn, triples, veces=1) -> None:

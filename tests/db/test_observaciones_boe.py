@@ -15,7 +15,6 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 
 from boe_agent.db import observaciones_boe as obs
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 
 pytestmark = pytest.mark.db
 
@@ -27,10 +26,9 @@ SIN_5A = ["2025-01-01", "2025-01-06", "2025-01-07"]
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0011)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 def _completo(conn, ventana="2025-01-08", **cambios):

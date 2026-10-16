@@ -14,7 +14,6 @@ from psycopg import sql
 
 from boe_agent.comandos.taxonomias import cargar_todas
 from boe_agent.db import taxonomias
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.taxonomias import (
     PARSER_VERSION,
     UMBRAL_MERMA,
@@ -40,10 +39,9 @@ def _finalidades() -> list[dict]:
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones ya aplicadas (0001 + 0002)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 _COLUMNAS_COMUNES = (

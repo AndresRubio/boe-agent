@@ -18,7 +18,6 @@ from psycopg import errors
 
 from boe_agent.db.conexion import conectar
 from boe_agent.db.convocantes import proyectar_convocantes
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.pregunta import esquema
 from boe_agent.web.enlaces import enmascarar_personas
 from tests.apoyo.base_demo import aplicar_roles, dsn_de_rol
@@ -39,9 +38,8 @@ CIF = "Q2866001G"
 
 
 @pytest.fixture
-def base(conexion_bd, dsn_contenedor):
-    conn = conexion_bd
-    aplicar(conn, DIRECTORIO_POR_DEFECTO)
+def base(conexion_migrada, dsn_contenedor):
+    conn = conexion_migrada
     _sembrar_entidad(conn, DNI, f"PERSONA DE PRUEBA {DNI}", "sin_clasificar")
     _sembrar_entidad(conn, CIF, "CRUZ ROJA ESPAÑOLA", "sin_clasificar")
     # Tres concesiones de la persona (el valor más común de su columna, para que ANALYZE

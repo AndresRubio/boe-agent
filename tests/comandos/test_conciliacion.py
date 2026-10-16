@@ -62,7 +62,6 @@ from boe_agent.comandos.conciliacion import (
     totales_de_l1,
 )
 from boe_agent.db.entidades import Cuota
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
 from boe_agent.dominio.nif import extraer_nif
 from boe_agent.parseo.concesiones import (
@@ -754,10 +753,8 @@ def _sembrar(conn, concesiones: list[Concesion]) -> None:
 
 
 @pytest.fixture
-def bd(conexion_bd):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    conexion_bd.commit()
-    return conexion_bd
+def bd(conexion_migrada):
+    return conexion_migrada
 
 
 class ConexionQueNoSeCierra:
