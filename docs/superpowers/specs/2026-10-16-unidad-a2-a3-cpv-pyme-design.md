@@ -62,7 +62,7 @@ verbatim (the house's `*_raw`); `cpv_codigos text[]` is the eight-digit code of 
 published order, duplicates kept. The codes are what a `GROUP BY` needs; the text is what was
 published. If any non-empty line does not start with eight digits and a space, `cpv_codigos` is
 `NULL` and `cpv_raw` is kept: a partial list never passes as the whole one (0 such lines
-measured). An absent or empty element is `NULL` in both. CHECKs: `cpv_raw` `NULL` or non-empty
+measured). An absent or empty element — blanks only count as empty — is `NULL` in both; the text is the element's whole text, children included (*amended 2026-10-16 by the unit's review*). CHECKs: `cpv_raw` `NULL` or non-empty
 (the I1 rule of `0007` in `0013`'s form); `cpv_codigos` `NULL` or `cardinality > 0`. No CHECK on
 which codes exist or on their shape, as `0026` (c) decided for the procedure: a frozen file is
 the wrong place to close a vocabulary seen for two months.

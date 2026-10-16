@@ -943,16 +943,27 @@ class TestElCpvSaleDeMateriasCpv:
         assert isinstance(salida, list), salida
         assert [(c.cpv_codigos, c.cpv_raw) for c in salida] == [(None, None)]
 
-    @pytest.mark.parametrize("vacio", ["<materias_cpv/>", "<materias_cpv></materias_cpv>"])
+    @pytest.mark.parametrize(
+        "vacio",
+        ["<materias_cpv/>", "<materias_cpv></materias_cpv>", "<materias_cpv>  \n  </materias_cpv>"],
+    )
     def test_un_elemento_vacio_es_none_y_nunca_la_cadena_vacia(self, vacio):
-        # `0034` rechaza `''` y la lista vacía.
+        # `0034` rechaza `''` y la lista vacía. Sólo blancos también es vacío
+        # (DA2-2, revisión de la unidad): no hay nada publicado que guardar.
         salida = parsear(_con_cpv(_anuncio("BOE-B-2025-8960"), vacio), "BOE-B-2025-8960")
         assert isinstance(salida, list), salida
         assert [(c.cpv_codigos, c.cpv_raw) for c in salida] == [(None, None)]
 
     @pytest.mark.parametrize(
         "linea",
-        ["Trabajos de construcción", "4500000 Siete cifras", "45000000", " 45000000 Con blanco"],
+        [
+            "Trabajos de construcción",
+            "4500000 Siete cifras",
+            "45000000",
+            " 45000000 Con blanco",
+            # Cifras arábigo-índicas: `\d` las admite y `[0-9]` no.
+            "\u0664\u0665\u0660\u0660\u0660\u0660\u0660\u0660 Otras cifras",
+        ],
     )
     def test_una_linea_ilegible_deja_los_codigos_a_none_y_el_texto(self, linea):
         cpv = f"{CPV_8960}\n{linea}"
@@ -967,6 +978,18 @@ class TestElCpvSaleDeMateriasCpv:
         (contrato,) = parsear(texto, "BOE-B-2025-8960")
         assert contrato.cpv_codigos == ("90000000", "45000000")
         assert contrato.cpv_raw == cpv
+
+    def test_un_hijo_dentro_del_elemento_no_corta_la_lista(self):
+        # Medido: ningún `<materias_cpv>` trae hijos (1.764 de 1.764). Si uno
+        # los trajera, `.text` se quedaría con lo de antes del primero y una
+        # lista a medias pasaría por la entera; se lee el texto entero.
+        texto = _con_cpv(
+            _anuncio("BOE-B-2025-8960"),
+            "<materias_cpv>90000000 A<b>x</b>\n45000000 B</materias_cpv>",
+        )
+        (contrato,) = parsear(texto, "BOE-B-2025-8960")
+        assert contrato.cpv_codigos == ("90000000", "45000000")
+        assert contrato.cpv_raw == "90000000 Ax\n45000000 B"
 
     def test_se_lee_del_bloque_analisis_y_de_ningun_otro_sitio(self):
         texto = (
@@ -1048,6 +1071,30 @@ class TestEsPymeSaleDeLaFraseDelAdjudicatario:
         assert texto.count(FRASE_PYME_PUBLICADA) == 1
         (contrato,) = parsear(
             texto.replace(FRASE_PYME_PUBLICADA, "<dd>El adjudicatario no es una PYME.</dd>"),
+            "BOE-B-2025-8960",
+        )
+        assert contrato.es_pyme is None
+
+    def test_la_frase_antes_del_nombre_tambien_cuenta(self):
+        # Toda la fixtura la imprime después del `Nombre`, y el orden no se
+        # midió en 5433: la frase marca el grupo, esté donde esté dentro de él.
+        texto = _anuncio("BOE-B-2025-8960")
+        par = re.search(r"<dt>12\.13\) </dt>\s*" + re.escape(FRASE_PYME_PUBLICADA), texto)
+        assert par is not None and texto.count("<dt>12.1) Nombre: </dt>") == 1
+        sin_frase = texto[: par.start()] + texto[par.end() :]
+        antes = sin_frase.replace(
+            "<dt>12.1) Nombre: </dt>", par.group(0) + "<dt>12.1) Nombre: </dt>"
+        )
+        assert antes.index(FRASE_PYME_PUBLICADA) < antes.index("<dt>12.1) Nombre: </dt>")
+        (contrato,) = parsear(antes, "BOE-B-2025-8960")
+        assert contrato.es_pyme is True
+
+    def test_la_frase_en_un_par_con_etiqueta_no_es_la_marca(self):
+        # La marca es un par SIN etiqueta; con una, es el valor de otro campo.
+        texto = _anuncio("BOE-B-2025-8960")
+        assert texto.count("<dt>12.13) </dt>") == 1
+        (contrato,) = parsear(
+            texto.replace("<dt>12.13) </dt>", "<dt>12.13) Observaciones: </dt>"),
             "BOE-B-2025-8960",
         )
         assert contrato.es_pyme is None

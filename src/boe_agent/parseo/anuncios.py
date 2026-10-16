@@ -254,8 +254,11 @@ def _cpv(raiz: ET.Element) -> tuple[tuple[str, ...] | None, str | None]:
     """`(codigos, texto)` del `<materias_cpv>` de `<analisis>`.
 
     El texto es el del elemento tal cual (`*_raw`), `None` si falta o está
-    vacío. Los códigos son las ocho cifras del principio de cada línea no
-    vacía, en el orden publicado y con los repetidos. Si una línea no vacía
+    vacío o sólo trae blancos. Es el texto entero, hijos incluidos
+    (`itertext`), no sólo el de antes del primer hijo: medido, ninguno trae
+    hijos, pero `.text` cortaría ahí la lista. Los códigos son las ocho
+    cifras del principio de cada línea no vacía, en el orden publicado y con
+    los repetidos. Si una línea no vacía
     no empieza por ocho cifras y un espacio, o no hay ninguna línea con algo,
     los códigos son `None` y el texto se queda: nunca una tupla vacía, que
     `0034` rechaza, ni una lista a medias que se lea como la entera.
@@ -263,8 +266,8 @@ def _cpv(raiz: ET.Element) -> tuple[tuple[str, ...] | None, str | None]:
     Por qué no se mira qué códigos existen: dos meses de anuncios no enseñan
     el vocabulario, el mismo motivo que el de `_codigo_y_texto`."""
     elemento = raiz.find(ELEMENTO_CPV)
-    texto = elemento.text if elemento is not None else None
-    if not texto:
+    texto = "".join(elemento.itertext()) if elemento is not None else None
+    if not texto or not texto.strip():
         return None, None
     lineas = [linea for linea in texto.split("\n") if linea.strip()]
     legibles = [_LINEA_CPV.match(linea) for linea in lineas]

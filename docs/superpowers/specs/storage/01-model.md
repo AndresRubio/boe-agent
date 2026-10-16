@@ -58,7 +58,7 @@ One `concesión` is one award. No lot concept.
 ## Contracts — BOE
 
 ```
-contrato                        -- migraciones/0010_l1_contratos.sql + 0013_organos.sql + 0026_procedimiento.sql
+contrato                        -- migraciones/0010_l1_contratos.sql + 0013_organos.sql + 0026_procedimiento.sql + 0034_cpv_pyme.sql
   version_id             bigint GENERATED PK
   documento_id           text       BOE-B-YYYY-NNNNN, the announcement's natural key
   lote                   text       extracted from the label, NOT from position; NULL = no lots
@@ -74,6 +74,9 @@ contrato                        -- migraciones/0010_l1_contratos.sql + 0013_orga
   procedimiento_raw      text               NULLABLE  (0026)
   tipo_contrato_codigo   text               NULLABLE  (0026) -- <analisis>/<tipo codigo>
   tipo_contrato_raw      text               NULLABLE  (0026)
+  cpv_codigos            text[]             NULLABLE  (0034, A2) -- each <analisis>/<materias_cpv> line's 8 digits, in order
+  cpv_raw                text               NULLABLE  (0034) -- that element's text, verbatim
+  es_pyme                boolean            true or NULL, never false (0034, A3) -- NULL = the announcement does not say
   fila_hash              text       sha256 of the normalised row
 ```
 

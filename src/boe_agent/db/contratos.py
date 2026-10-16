@@ -238,8 +238,9 @@ def guardar_contrato(
     Por qué la fecha y no un hash de los bytes: `contrato` no tiene
     `content_hash` (`0010`), y añadirlo sería una columna fuera del conjunto
     cerrado que la decisión 16 vigila y que S6b amplió en cuatro nombres, no
-    cinco (A2+A3 lo amplió en otros tres, ninguno `content_hash`). La fecha basta porque `proyeccion_boe` proyecta siempre la ÚLTIMA
-    observación de cada anuncio (`documentos_integros.anuncios_de`) y L0 sólo
+    cinco (A2+A3 lo amplió en otros tres, ninguno `content_hash`). La fecha
+    basta porque `proyeccion_boe` proyecta siempre la ÚLTIMA observación de
+    cada anuncio (`documentos_integros.anuncios_de`) y L0 sólo
     añade una observación cuando los bytes cambian
     (`documentos_integros.guardar_documento`): si la de hoy ya existía al
     escribirse la viva, la viva salió de estos mismos bytes. Las dos marcas
