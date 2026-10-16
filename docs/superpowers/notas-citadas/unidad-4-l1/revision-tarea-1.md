@@ -481,7 +481,7 @@ divergencia con `01-model.md` que no recibe ni una palabra:
 
 - `docs/superpowers/specs/storage/01-model.md:20` —
   `nivel1 nivel2 nivel3   text   payer, normalised key + raw retained`
-- `docs/superpowers/specs/storage/01-model.md:81` — `nivel3_raw   text`
+- `docs/superpowers/specs/storage/01-model.md:84` — `nivel3_raw   text`
 - `docs/superpowers/specs/ingestion/05-scope-rules.md:27` —
   *"BDNS payer key: normalised `(nivel1, nivel2, nivel3)`, raw string retained"*
 
