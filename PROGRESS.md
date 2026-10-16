@@ -2210,13 +2210,13 @@ Facts:
 - test files changed in docstrings and comments only: their syntax trees, docstrings removed, are identical before
   and after (a scratchpad script); `ruff check` and `mypy` clean; the four changed files pass, 442 tests, with Docker.
   The rest of the suite was not re-run: no code reads a changed document (checked with `git grep`). It stands at 3,649;
-- not merged into `main`, not pushed.
+- not merged into `main`, not pushed. *(2026-10-16: the owner said "merge push and finish this session".)*
 
 Also changed: `pendientes.md` marks E13 done; the copies' README says so under its list.
 
 ### Open for the owner
 
-- **merge and push** `e13-citas-corregidas`.
+- **merge and push** `e13-citas-corregidas`. *(The owner said yes, 2026-10-16.)*
 
 ---
 
