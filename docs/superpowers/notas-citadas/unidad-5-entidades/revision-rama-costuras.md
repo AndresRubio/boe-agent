@@ -6,7 +6,7 @@ exist, and how far to trust them: [`../README.md`](../README.md).
 
 ## C-1 (revisión de costuras)
 
-Cited by: `migraciones/0007_l1_concesiones.sql:210`, `tests/db/test_concesiones_versionadas.py:2700`, `tests/db/test_entidades.py:2023`.
+Cited by: `migraciones/0007_l1_concesiones.sql:210`, `tests/db/test_concesiones_versionadas.py:2700`, `tests/db/test_entidades.py:2027`.
 
 Source lines 37–107:
 
@@ -86,7 +86,7 @@ invariante que la unidad 4 no ofrece.
 
 ## C-2 (revisión de costuras)
 
-Cited by: `tests/db/test_entidades.py:2088`.
+Cited by: `tests/db/test_entidades.py:2092`.
 
 Source lines 111–171:
 
@@ -156,7 +156,7 @@ a ningún reparto.
 
 ## M-1 (revisión de costuras)
 
-Cited by: `tests/db/test_entidades.py:2017`, `tests/db/test_entidades.py:2221`.
+Cited by: `tests/db/test_entidades.py:2021`, `tests/db/test_entidades.py:2225`.
 
 Source lines 177–239:
 
@@ -228,7 +228,7 @@ está en memoria.
 
 ## M-5 (revisión de rama, eje de costuras)
 
-Cited by: `migraciones/0008_entidades.sql:695`, `migraciones/0008_entidades.sql:709`, `tests/db/test_entidades.py:2361`.
+Cited by: `migraciones/0008_entidades.sql:695`, `migraciones/0008_entidades.sql:709`, `tests/db/test_entidades.py:2370`.
 
 Source lines 408–441:
 
@@ -271,7 +271,7 @@ instante de la proyección.
 
 ## M-6 (revisión de costuras)
 
-Cited by: `tests/db/test_entidades.py:2337`.
+Cited by: `tests/db/test_entidades.py:2341`.
 
 Source lines 445–487:
 
@@ -323,7 +323,7 @@ también — ver la sección de lo comprobado y correcto.
 
 ## M-7 (revisión de costuras)
 
-Cited by: `tests/db/test_entidades.py:2017`, `tests/db/test_entidades.py:2292`, `tests/db/test_entidades.py:2431`.
+Cited by: `tests/db/test_entidades.py:2021`, `tests/db/test_entidades.py:2296`, `tests/db/test_entidades.py:2440`.
 
 Source lines 491–508:
 
@@ -350,7 +350,7 @@ entidades que se promueven en distinto orden pueden además interbloquearse.
 
 ## m-4 (revisión de costuras)
 
-Cited by: `tests/db/test_entidades.py:2411`.
+Cited by: `tests/db/test_entidades.py:2420`.
 
 Source lines 560–575:
 
@@ -375,7 +375,7 @@ consecuencia pequeña hoy y crecerá cuando exista el libro de BOE.
 
 ## m-8 (revisión de costuras)
 
-Cited by: `tests/db/test_entidades.py:2390`.
+Cited by: `tests/db/test_entidades.py:2399`.
 
 Source lines 612–621:
 

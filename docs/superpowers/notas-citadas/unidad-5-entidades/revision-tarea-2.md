@@ -22,7 +22,7 @@ Rama `u5/esquema` (`f4d2942`), worktree
 
 ## M1 («la revisión», ronda de arreglo 1)
 
-Cited by: `tests/db/test_entidades_esquema.py:845`.
+Cited by: `tests/db/test_entidades_esquema.py:851`.
 
 Source lines 133–179:
 
@@ -78,7 +78,7 @@ comparación sea sobre la definición normalizada del catálogo y no sobre el `.
 
 ## M2 («la revisión», ronda de arreglo 1)
 
-Cited by: `tests/db/test_entidades_esquema.py:917`.
+Cited by: `tests/db/test_entidades_esquema.py:923`.
 
 Source lines 181–207:
 
@@ -114,7 +114,7 @@ es el obvio: `V` → `false`, con los 475/29.215 como denominador.
 
 ## M3 («Revisión, M3»)
 
-Cited by: `migraciones/0008_entidades.sql:475`, `tests/db/test_entidades_esquema.py:1103`.
+Cited by: `migraciones/0008_entidades.sql:475`, `tests/db/test_entidades_esquema.py:1109`.
 
 Source lines 209–265:
 
@@ -310,7 +310,7 @@ un párrafo —o mejor, una decisión— sobre qué debe hacer la proyección cu
 
 ## M6 («Revisión, M6»)
 
-Cited by: `migraciones/0008_entidades.sql:673`, `migraciones/0008_entidades.sql:678`, `migraciones/0008_entidades.sql:1097`, `tests/db/test_entidades_esquema.py:993`.
+Cited by: `migraciones/0008_entidades.sql:673`, `migraciones/0008_entidades.sql:678`, `migraciones/0008_entidades.sql:1097`, `tests/db/test_entidades_esquema.py:999`.
 
 Source lines 381–413:
 
@@ -352,7 +352,7 @@ no omitiéndolo.
 
 ## m1 («Revisión, m1»)
 
-Cited by: `migraciones/0008_entidades.sql:828`, `migraciones/0008_entidades.sql:990`, `tests/db/test_entidades_esquema.py:1021`.
+Cited by: `migraciones/0008_entidades.sql:828`, `migraciones/0008_entidades.sql:990`, `tests/db/test_entidades_esquema.py:1027`.
 
 Source lines 447–456:
 
@@ -434,7 +434,7 @@ sobre los 31 no se pueden reconstruir. La cifra hermana —fixture, 5.543.201 a
 
 ## m5 («Revisión, m5»)
 
-Cited by: `migraciones/0008_entidades.sql:47`, `tests/db/test_entidades_esquema.py:1054`.
+Cited by: `migraciones/0008_entidades.sql:47`, `tests/db/test_entidades_esquema.py:1060`.
 
 Source lines 497–507:
 
@@ -454,7 +454,7 @@ una de ellas ya se ha movido.
 
 ## «La revisión midió el coste del TDD invertido»
 
-Cited by: `tests/db/test_entidades_esquema.py:775`.
+Cited by: `tests/db/test_entidades_esquema.py:781`.
 
 Source lines 663–673:
 

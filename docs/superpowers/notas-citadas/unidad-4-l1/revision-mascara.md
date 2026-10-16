@@ -6,7 +6,7 @@ exist, and how far to trust them: [`../README.md`](../README.md).
 
 ## Hallazgos (the two Minors)
 
-Cited by: `PROGRESS.md:1873`.
+Cited by: `PROGRESS.md:1876`.
 
 Source lines 74–92:
 

@@ -28,6 +28,12 @@ tienen instancia natural):
   `J-07517430-5`, `U800349X`) son los cuatro verbatim del cubo sin NIF
   medido, no formas inventadas para que el test tenga algo que rechazar.
 
+*(2026-10-16, E13: la cita de arriba no es la regla 6 de `_constraints.md`,
+que pide denominador y población para toda cifra publicada; lo que obliga a
+decir de dónde sale cada población es «El defecto de la casa» de esa misma
+nota, y el aviso del PLAN es su apartado «El riesgo específico de esta unidad». Los
+dos están copiados en `docs/superpowers/notas-citadas/unidad-5-entidades/`.)*
+
 Lo que este fichero NO es: un test de aceptación sobre una población. Aquí
 se insertan filas a mano para preguntarle a la base qué acepta. La cuota
 de no atribuidos y la bandera de UTE **sobre una población** son criterios

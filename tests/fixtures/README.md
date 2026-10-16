@@ -315,7 +315,11 @@ español fuera de España.
 día como «2026-11-20». Es un error de tecleo: `contar_dia(2026-11-20)`
 devuelve **0** —es una fecha futura y `recorrer_dia` lanzaría
 `VentanaVacia`— y **2025-11-20** devuelve los 23.246 que la tabla de
-`_medido.md` recoge. El día bueno es 2025-11-20.
+`_medido.md` recoge. El día bueno es 2025-11-20. *(2026-10-16, E13: el
+`PLAN.md` ya no lo dice. Se corrigió después: su §O2 trae 2025-11-20, y la
+errata queda registrada en «El coordinador se equivocó», punto 1
+([copia](../../docs/superpowers/notas-citadas/unidad-5-entidades/PLAN.md)).
+El brief no se corrigió.)*
 
 ## La comprobación de persona física, y qué encontró
 
@@ -394,7 +398,12 @@ Tres cortes, cualquiera de los cuales **aborta la escritura entera**:
    `tests/fixtures/test_poblaciones.py::TestLaGuardaDeFixturasEsMasAnchaAProposito`:
    la guarda es más ancha porque decide qué se **comitea a git**, donde la
    regla sigue siendo «en la duda, persona» (`_constraints.md` 1), mientras
-   que el predicado de `src/` responde sobre la forma.
+   que el predicado de `src/` responde sobre la forma. *(2026-10-16, E13:
+   la frase no está en `_constraints.md` 1, que sólo da la premisa —un
+   fichero en git es persistencia aparte, y O1 es sobre la base de datos—.
+   «En la duda, persona» es la regla de esta guarda: la escribió el informe
+   de la tarea 3, y el de la integración la fijó como decisión en su I-3
+   ([copia](../../docs/superpowers/notas-citadas/unidad-5-entidades/tarea-integracion-report.md)).)*
 3. **sin NIF español: por defecto, FABRICAR.** Es el único corte que ve la
    población del hallazgo de `_medido.md`, y **ninguna heurística sobre el
    nombre decide aquí**.

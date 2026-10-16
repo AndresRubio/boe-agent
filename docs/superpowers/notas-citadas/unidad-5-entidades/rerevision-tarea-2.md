@@ -6,7 +6,7 @@ exist, and how far to trust them: [`../README.md`](../README.md).
 
 ## Mayor 1 (re-revisión; «revisión ronda 2, Mayor 1» in `0008`)
 
-Cited by: `tests/db/test_entidades_esquema.py:1300`, `migraciones/0008_entidades.sql:550`.
+Cited by: `tests/db/test_entidades_esquema.py:1306`, `migraciones/0008_entidades.sql:550`.
 
 Source lines 397–441:
 
@@ -60,7 +60,7 @@ física es defendible— pero **uno de los tres textos tiene que cambiar**, y el
 
 ## Mayor 2 (re-revisión; «revisión ronda 2, Mayor 2» in `0008`)
 
-Cited by: `tests/db/test_entidades_esquema.py:1201`, `tests/db/test_entidades_esquema.py:1206`, `tests/db/test_entidades_esquema.py:1264`, `migraciones/0008_entidades.sql:1140`.
+Cited by: `tests/db/test_entidades_esquema.py:1207`, `tests/db/test_entidades_esquema.py:1212`, `tests/db/test_entidades_esquema.py:1270`, `migraciones/0008_entidades.sql:1140`.
 
 Source lines 443–476:
 
@@ -135,7 +135,7 @@ multilínea) y no ésta.
 
 ## Menor 4 (re-revisión)
 
-Cited by: `tests/db/test_entidades_esquema.py:1352`.
+Cited by: `tests/db/test_entidades_esquema.py:1358`.
 
 Source lines 573–582:
 

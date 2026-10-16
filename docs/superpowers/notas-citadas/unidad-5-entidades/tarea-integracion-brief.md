@@ -6,7 +6,7 @@ exist, and how far to trust them: [`../README.md`](../README.md).
 
 ## I-1 (integración)
 
-Cited by: `tests/apoyo/migracion_texto.py:290`, `migraciones/0008_entidades.sql:595`, `tests/db/test_entidades_esquema.py:1142`, `tests/dominio/test_nif.py:134`, `tests/dominio/test_nif.py:160`, `tests/dominio/test_nif.py:283`, `tests/dominio/test_nif.py:338`, `tests/dominio/test_nif.py:495`.
+Cited by: `tests/apoyo/migracion_texto.py:290`, `migraciones/0008_entidades.sql:595`, `tests/db/test_entidades_esquema.py:1148`, `tests/dominio/test_nif.py:134`, `tests/dominio/test_nif.py:160`, `tests/dominio/test_nif.py:283`, `tests/dominio/test_nif.py:338`, `tests/dominio/test_nif.py:495`.
 
 Source lines 24–43:
 
@@ -35,7 +35,7 @@ escribió**: nombra un peligro que no existe y calla el que sí. Corrígelo.
 
 ## I-2 (integración; cited as «I-2/I-7»)
 
-Cited by: `migraciones/0008_entidades.sql:760`, `tests/db/test_entidades_esquema.py:829`, `tests/db/test_entidades_esquema.py:885`, `tests/dominio/test_nif.py:360`, `tests/fixtures/README.md:362`.
+Cited by: `migraciones/0008_entidades.sql:760`, `tests/db/test_entidades_esquema.py:835`, `tests/db/test_entidades_esquema.py:891`, `tests/dominio/test_nif.py:360`, `tests/fixtures/README.md:366`.
 
 Source lines 45–62:
 
@@ -62,7 +62,7 @@ medio vivo.
 
 ## I-3 (integración)
 
-Cited by: `tests/dominio/test_nif.py:261`, `tests/dominio/test_nif.py:316`, `tests/fixtures/README.md:380`, `tests/fixtures/guarda_persona_fisica.py:64`, `tests/fixtures/guarda_persona_fisica.py:354`, `tests/fixtures/test_poblaciones.py:201`.
+Cited by: `tests/dominio/test_nif.py:261`, `tests/dominio/test_nif.py:316`, `tests/fixtures/README.md:384`, `tests/fixtures/guarda_persona_fisica.py:64`, `tests/fixtures/guarda_persona_fisica.py:354`, `tests/fixtures/test_poblaciones.py:201`.
 
 Source lines 64–72:
 
@@ -80,7 +80,7 @@ volver**.
 
 ## I-4 (integración)
 
-Cited by: `migraciones/0008_entidades.sql:503`, `tests/db/test_entidades_esquema.py:1128`, `tests/fixtures/README.md:380`, `tests/fixtures/README.md:381`, `tests/fixtures/guarda_persona_fisica.py:64`.
+Cited by: `migraciones/0008_entidades.sql:503`, `tests/db/test_entidades_esquema.py:1134`, `tests/fixtures/README.md:384`, `tests/fixtures/README.md:385`, `tests/fixtures/guarda_persona_fisica.py:64`.
 
 Source lines 74–80:
 
@@ -96,7 +96,7 @@ impecable de cifras, porque no había nada que grepear.
 
 ## I-6 (integración)
 
-Cited by: `migraciones/0008_entidades.sql:595`, `migraciones/0008_entidades.sql:598`, `docs/superpowers/specs/ingestion/IMPLEMENTATION-ORDER.md:56`, `docs/superpowers/specs/storage/IMPLEMENTATION-ORDER.md:33`, `tests/db/test_entidades.py:362`.
+Cited by: `migraciones/0008_entidades.sql:595`, `migraciones/0008_entidades.sql:598`, `docs/superpowers/specs/ingestion/IMPLEMENTATION-ORDER.md:56`, `docs/superpowers/specs/storage/IMPLEMENTATION-ORDER.md:33`, `tests/db/test_entidades.py:366`.
 
 Source lines 90–94:
 
@@ -110,7 +110,7 @@ lo nombras para `PROGRESS.md`; lo que no se nombra, se pierde.
 
 ## I-7 (integración; cited as «I-2/I-7»)
 
-Cited by: `migraciones/0008_entidades.sql:760`, `tests/db/test_entidades_esquema.py:829`, `tests/db/test_entidades_esquema.py:885`, `tests/dominio/test_nif.py:360`, `tests/fixtures/README.md:362`.
+Cited by: `migraciones/0008_entidades.sql:760`, `tests/db/test_entidades_esquema.py:835`, `tests/db/test_entidades_esquema.py:891`, `tests/dominio/test_nif.py:360`, `tests/fixtures/README.md:366`.
 
 Source lines 133–147:
 

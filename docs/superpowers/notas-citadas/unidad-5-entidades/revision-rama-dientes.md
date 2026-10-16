@@ -82,7 +82,7 @@ grafías.
 
 ## M-2 (revisión de dientes)
 
-Cited by: `tests/db/test_entidades.py:1155`.
+Cited by: `tests/db/test_entidades.py:1159`.
 
 Source lines 140–186:
 
@@ -177,7 +177,7 @@ declaradas. Lo que no puede quedarse es que el criterio dependa de la sangría.
 
 ## m-2 (revisión de dientes)
 
-Cited by: `tests/db/test_entidades.py:1251`.
+Cited by: `tests/db/test_entidades.py:1255`.
 
 Source lines 300–329:
 
@@ -248,7 +248,7 @@ no lo dice en la línea de resumen que nadie lee.
 
 ## m-5 (revisión de dientes)
 
-Cited by: `tests/db/test_entidades_esquema.py:1254`.
+Cited by: `tests/db/test_entidades_esquema.py:1260`.
 
 Source lines 379–400:
 

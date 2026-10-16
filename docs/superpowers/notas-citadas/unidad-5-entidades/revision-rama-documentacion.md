@@ -72,7 +72,7 @@ no se reprodujo.
 
 ## M-6 (revisión de rama)
 
-Cited by: `tests/fixtures/README.md:375`.
+Cited by: `tests/fixtures/README.md:379`.
 
 Source lines 208–233:
 
@@ -220,7 +220,7 @@ rama y aun así quedó corta. Faltan `tests/test_parseo_concesiones.py:325`
 
 ## m-4 (revisión de rama)
 
-Cited by: `tests/fixtures/README.md:425`.
+Cited by: `tests/fixtures/README.md:434`.
 
 Source lines 404–412:
 
@@ -238,7 +238,7 @@ escribe bien sesenta líneas después (`:420-424`, «con **tres** campos»).
 
 ## m-5 (revisión de rama)
 
-Cited by: `tests/fixtures/README.md:359`.
+Cited by: `tests/fixtures/README.md:363`.
 
 Source lines 414–420:
 

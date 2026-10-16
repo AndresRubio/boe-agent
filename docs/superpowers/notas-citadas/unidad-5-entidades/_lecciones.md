@@ -6,7 +6,7 @@ exist, and how far to trust them: [`../README.md`](../README.md).
 
 ## «Lección: anclar a un identificador estable no ancla el contenido»
 
-Cited by: `tests/fixtures/README.md:428`.
+Cited by: `tests/fixtures/README.md:437`.
 
 Source lines 199–208:
 

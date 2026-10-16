@@ -6,7 +6,7 @@ exist, and how far to trust them: [`../README.md`](../README.md).
 
 ## M-1 de la revisión
 
-Cited by: `tests/db/test_entidades.py:1136`, `tests/db/test_entidades.py:1627`.
+Cited by: `tests/db/test_entidades.py:1140`, `tests/db/test_entidades.py:1631`.
 
 Source lines 152–174:
 
@@ -38,7 +38,7 @@ cierra bien la otra mitad (un `Cliente` recibido como parámetro), pero no ésta
 
 ## M-2 de la revisión
 
-Cited by: `tests/db/test_entidades.py:1655`.
+Cited by: `tests/db/test_entidades.py:1659`.
 
 Source lines 176–205:
 
@@ -77,7 +77,7 @@ camino de BDNS **sí** recorre las filas de BOE, y las destruye.
 
 ## M-3 de la revisión
 
-Cited by: `tests/db/test_entidades.py:1706`.
+Cited by: `tests/db/test_entidades.py:1710`.
 
 Source lines 207–228:
 
@@ -108,7 +108,7 @@ frontera de errores**; `concesiones_versionadas.py` tiene `cuarentena` para esto
 
 ## M-4 de la revisión
 
-Cited by: `tests/db/test_entidades.py:185`, `tests/db/test_entidades.py:608`.
+Cited by: `tests/db/test_entidades.py:189`, `tests/db/test_entidades.py:612`.
 
 Source lines 230–259:
 
@@ -147,7 +147,7 @@ guarda no es la que dice ser.)*
 
 ## M-5 de la revisión
 
-Cited by: `tests/db/test_entidades.py:1806`.
+Cited by: `tests/db/test_entidades.py:1810`.
 
 Source lines 261–283:
 
@@ -179,7 +179,7 @@ hasta decir lo contrario no rompe nada. Lo mismo vale para `POBLACION_DINERO` y
 
 ## m-2 de la revisión
 
-Cited by: `tests/db/test_entidades.py:1901`.
+Cited by: `tests/db/test_entidades.py:1905`.
 
 Source lines 301–312:
 
@@ -200,7 +200,7 @@ dinero de una fila sin NIF cuando su `idPersona` tiene varios.
 
 ## m-5 de la revisión
 
-Cited by: `tests/db/test_entidades.py:1457`, `tests/db/test_entidades.py:1988`.
+Cited by: `tests/db/test_entidades.py:1461`, `tests/db/test_entidades.py:1992`.
 
 Source lines 332–346:
 
@@ -224,7 +224,7 @@ nada.
 
 ## m-6 de la revisión
 
-Cited by: `tests/db/test_entidades.py:1861`, `tests/db/test_entidades.py:1879`.
+Cited by: `tests/db/test_entidades.py:1865`, `tests/db/test_entidades.py:1883`.
 
 Source lines 348–361:
 

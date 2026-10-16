@@ -904,8 +904,14 @@ CONSULTA_DE_LAPIDAS = (
 #: La población fabricada de este test, y su denominador, que es lo que la
 #: hace significar algo. Medido en la unidad 6 (`_medido.md` §7.3): L1 de 2025
 #: son ~0,86-1,0 M filas repartidas en 365 días con mediana ~841 filas/día,
-#: es decir **el 0,085 % de la tabla por ventana**. Aquí se modela a escala:
-#: 365 días de 140 filas = 51.100 filas, y una ventana es el **0,27 %**.
+#: es decir **el 0,085 % de la tabla por ventana**. *(2026-10-16, E13: §7.3
+#: da los ~0,86-1,0 M -- 863.000 y 1.005.000 por sus dos vías -- pero no la
+#: mediana: 841 filas/día y el 0,085 % se midieron después, sobre 985.755
+#: filas fabricadas, y los recoge `migraciones/0007_l1_concesiones.sql` en
+#: «LA MEDICIÓN QUE ELIGIÓ ESTA FORMA». Copia de §7.3 en
+#: `docs/superpowers/notas-citadas/unidad-6-backfill/_medido.md`.)*
+#: Aquí se modela a escala: 365 días de 140 filas = 51.100 filas, y una
+#: ventana es el **0,27 %**.
 #: La escala es deliberadamente MENOS favorable al índice que la realidad
 #: (una ventana pesa aquí tres veces más sobre el total), así que un plan que
 #: aquí evita el recorrido completo lo evita con más razón a 1 M de filas.

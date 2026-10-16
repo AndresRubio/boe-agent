@@ -14,7 +14,9 @@ repeating**, with 71.1% of `V`'s money sitting in single-film companies that min
 every time. A curated list for `V` would be stale before this unit shipped it. What to do
 with `tipo_entidad` for `V` is an **open owner decision, `PLAN.md` D-1** — build `Q`'s
 curation here, but do not build a `V` curation as if the same premise held for it without
-that decision first.
+that decision first. *(2026-10-16, E13: the open question, with its options (a)–(d), is unit
+5's `_medido.md` D-1; the plan's D-1 only records that the curation premise is refuted. Both
+are copied in [`../../notas-citadas/unidad-5-entidades/`](../../notas-citadas/unidad-5-entidades/).)*
 **The buyer mapping's mechanism is no longer P1's — amended 2026-09-22.** Unit S7 built it
 (`../storage/IMPLEMENTATION-ORDER.md` §S7, `PROGRESS.md` §21): the published CSV
 `src/boe_agent/datos/dominio_politica.csv`, keyed on `<departamento codigo>` and **not** on

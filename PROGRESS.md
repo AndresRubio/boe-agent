@@ -1312,7 +1312,10 @@ finding is marked not fully closed**: `barrido.py`'s docstrings were
 corrected, but `PLAN.md`'s "load-bearing design decision" section — the
 single most likely place a future agent goes looking for what this unit
 guarantees — still asserts the retracted claim verbatim, because no commit in
-this unit has touched that file.
+this unit has touched that file. *(2026-10-16, E13: no longer so. The plan was
+corrected afterwards: its "load-bearing design decision" section now says the claim
+"is false and was retracted during this unit"
+([copy](docs/superpowers/notas-citadas/unidad-3-conteos/PLAN.md)).)*
 
 ### The defect tally: three more instances (eight after unit 2, eleven now)
 
@@ -2168,6 +2171,52 @@ failure mode this repository's phase-1 post-mortem identified:
    decision (`PLAN.md` D4) and now also because `entidad` is no longer keyed by
    `nif` alone. A test replaces it after projection exists. The spec drawings in
    `storage/01-model.md` now say so.
+
+---
+
+## 54. E13 — the citations E9's copies showed to be wrong, annotated where they stand. Done 2026-10-16, branch `e13-citas-corregidas`
+
+Started from the E9 session on 2026-10-16, once the owner had merged and pushed `e9-notas-citadas` (`main`
+`bb352c8`); the branch is cut from there.
+
+E9's README listed ten citations that name the wrong ignored note, or a figure their note does not hold
+([«Citations the copies show to be wrong»](docs/superpowers/notas-citadas/README.md)). Each was re-checked against
+the copy, and against the original under `.superpowers/sdd/` where the copy holds only an excerpt, before anything
+changed; all ten held, item 5 at one of its three sites. The old wording stays: a dated *(2026-10-16, E13: …)* note after it says what is right and
+which copy shows it.
+
+Facts:
+- **annotated, fourteen sites.** Item 1, "`PLAN.md` D-1" for the open `V` question, at `postproceso/IMPLEMENTATION-ORDER.md`
+  §P1, `postproceso/02-busqueda.md` and `storage/03-entidades.md` §Mapping, and at two sites the README had missed,
+  `postproceso/01-derivadas.md`'s `tipo_entidad` row and `storage/00-decisions.md` decision 18: the open question is
+  unit 5's `_medido.md` D-1 (`pendientes.md`'s D-1 row was annotated by E9). Item 2, D-7 "open" in
+  `storage/03-entidades.md` §UTEs: decided, on `concesiones_nif_U02560001.json`. Item 3, the date slip in
+  `tests/fixtures/README.md`: the plan is corrected, task 3's brief is not (checked in the original). Item 5 in the
+  same README: «en la duda, persona» is the fixture guard's own rule, from task 3's report and the integration's I-3.
+  Item 6, the module docstrings of `tests/db/test_entidades.py` and `test_entidades_esquema.py`: «El defecto de la
+  casa», not rule 6. Item 7, `TestLaFronteraDeErrores`: three paths permanent, not four. Item 8,
+  `TestUnIdPersonaNoPositivoVaACuarentena`: the `0007` CHECK was the fix round's; the review proposed
+  `_revisar_escribible` or `_resolver`. Item 9, `test_concesiones_versionadas_esquema.py`: the median of 841 rows a day
+  is `0007`'s index measurement, not §7.3's. Item 10, §12 of this file;
+- **left, with the reason.** Item 4 (only `0008:41`–`43`) and item 8's `0007:210`: frozen migrations, already recorded
+  by the README. Item 5's `tests/fixtures/guarda_persona_fisica.py:79` and `tests/fixtures/test_poblaciones.py:225`:
+  they cite `_constraints.md` 1 after the premise "a file in git is separate persistence, and O1 is about the
+  database", which rule 1 does hold; the phrase there is uncited, not miscited;
+- the annotations moved lines that the copies' `Cited by:` lists and their README name, so those numbers were
+  remapped by a script in the session's scratchpad (not committed): 95 in the copies, 7 in the README, each checked
+  to land on the line it named before. Five that E9 computed before its own edits were set right first:
+  `pendientes.md:80` three times (the D-1 row is line 81) and `PROGRESS.md:3268` and `:4730`, 45 and 46 lines short of
+  the passages they name;
+- test files changed in docstrings and comments only: their syntax trees, docstrings removed, are identical before
+  and after (a scratchpad script); `ruff check` and `mypy` clean; the four changed files pass, 442 tests, with Docker.
+  The rest of the suite was not re-run: no code reads a changed document (checked with `git grep`). It stands at 3,649;
+- not merged into `main`, not pushed.
+
+Also changed: `pendientes.md` marks E13 done; the copies' README says so under its list.
+
+### Open for the owner
+
+- **merge and push** `e13-citas-corregidas`.
 
 ---
 

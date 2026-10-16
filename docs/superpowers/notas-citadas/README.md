@@ -77,25 +77,31 @@ versioned) is not PROGRESS §9's audit defect D1 (truncated batches) nor `pendie
 ## Citations the copies show to be wrong
 
 Found while copying, and checked against the sources. None is fixed here; `pendientes.md`
-E13 holds them.
+E13 holds them. *(2026-10-16, E13 done, PROGRESS §54: each wrong citation in a spec, a
+test's docstring or comment, `tests/fixtures/README.md` or PROGRESS is annotated where it
+stands, with the old wording kept, and two more "`PLAN.md` D-1" sites with it
+(`postproceso/01-derivadas.md`, `storage/00-decisions.md`). Item 4 and `0007`'s half of item 8
+are in frozen migrations and stay. Of item 5's three sites only the fixtures README puts
+the citation beside the phrase; the two Python docstrings attach `_constraints.md` 1 to the
+premise that note does hold, and are left. Item 11 was fixed with E9.)*
 
 1. **"`PLAN.md` D-1" as an open owner decision.** The plan's D-1 only records that the
    curation premise for `V` is refuted. The open question, with options (a)–(d) and the
    `A.I.E.` suffix, is `_medido.md` D-1. Cited this way at
    `postproceso/IMPLEMENTATION-ORDER.md:15`, `postproceso/02-busqueda.md:117` and
-   `storage/03-entidades.md:231`; `pendientes.md:80` says its text is in `PLAN.md`.
-2. **"open — `PLAN.md` D-7"** (`storage/03-entidades.md:290`). The plan's D-7 decides it: a
+   `storage/03-entidades.md:231`; `pendientes.md:81` says its text is in `PLAN.md`.
+2. **"open — `PLAN.md` D-7"** (`storage/03-entidades.md:293`). The plan's D-7 decides it: a
    real population, `nifCif=U02560001`. The open wording is `_medido.md` D-7.
 3. **The date slip** that `tests/fixtures/README.md:314` says the plan carries (`2026-11-20`)
    is corrected in the plan, which records the slip under «El coordinador se equivocó».
 4. **23,922** is placed in «La muestra» by `0008:41`–`43`; it is in Q4.
-5. **«en la duda, persona»** is quoted beside `_constraints.md` 1 (`tests/fixtures/README.md:396`,
+5. **«en la duda, persona»** is quoted beside `_constraints.md` 1 (`tests/fixtures/README.md:400`,
    `guarda_persona_fisica.py:79`, `test_poblaciones.py:225`); neither unit's
    `_constraints.md` has the phrase.
 6. **`_constraints.md` 6 for the duty to say where a test population comes from**
    (`test_entidades.py:12`, `test_entidades_esquema.py:15`): rule 6 is about denominators;
    that duty is in the same note's «El defecto de la casa» and in the plan's opening risk.
-7. **"cuatro de ellos permanentes"** (`test_entidades.py:2337`): the seams review's table
+7. **"cuatro de ellos permanentes"** (`test_entidades.py:2341`): the seams review's table
    marks three of the five paths permanent.
 8. **"Añadida por la revisión de costuras"** (`0007:210`, `test_concesiones_versionadas.py:2700`):
    the review was read-only and proposed the fix in `_revisar_escribible` or `_resolver`;
@@ -111,12 +117,12 @@ E13 holds them.
 
 - **Pointers to a whole note for background**, no passage meant:
   `test_concesiones_versionadas_esquema.py:31` (unit 4's `tarea-1-report.md`, the
-  implementer's report); `tests/bdd/test_proyeccion.py:35` and `PROGRESS.md:1991` (unit 4's
+  implementer's report); `tests/bdd/test_proyeccion.py:35` and `PROGRESS.md:1994` (unit 4's
   `progress.md`, the coordinator's journal).
 - **Notes gone from disk** (checked 2026-10-16):
-  - `2026-09-23-unidad-f1-ficha/progress.md` (`PROGRESS.md:4730`): PROGRESS lists what stayed
+  - `2026-09-23-unidad-f1-ficha/progress.md` (`PROGRESS.md:4825`): PROGRESS lists what stayed
     open; the full pre-review list is lost.
-  - `2026-10-03-demo-web/eval-qwen2-5-coder-*.txt` (`PROGRESS.md:3268`): moved on 2026-10-07,
+  - `2026-10-03-demo-web/eval-qwen2-5-coder-*.txt` (`PROGRESS.md:3362`): moved on 2026-10-07,
     tracked at `../specs/2026-10-06-demo-latencia/`.
   - The S9c and S9d fixture folders the two plans name: the fixtures are committed,
     `tests/fixtures/boe/anuncios/BOE-B-2025-2696.xml`, `-1075.xml` and `-385.xml`.
@@ -124,7 +130,7 @@ E13 holds them.
     S9d's I-1 in full; §42 gives S9e's only by its fix.
 - **Ids PROGRESS or a tracked spec defines itself**: the audit's D1–D4 (§9), unit 2's C-1
   and C-2 (§9d), C-42 to C-57 (§15), unit 6's O6-x and D6-x (§14b), the mask unit's C-1
-  (`tests/dominio/test_mascara.py:46`, described in §13 at `PROGRESS.md:1719`), and "revisión de
+  (`tests/dominio/test_mascara.py:46`, described in §13 at `PROGRESS.md:1722`), and "revisión de
   tests de 2026-10-13" (`../specs/2026-10-13-revision-de-tests.md`).
 - **Findings described in full where they are cited**, with no note named:
   `test_paginas_redactadas.py:1557` (unit 4's integration clean-up) and

@@ -117,6 +117,10 @@ Two corrections to that sketch, 2026-09-13:
 > curated `Q` list included, `V` still mapped to `sin_clasificar` pending `PLAN.md` D-1
 > (`IMPLEMENTATION-ORDER.md` §P1, `PROGRESS.md` §24). Unit P3 (2026-09-23) does not filter
 > by it: search is the entry, `tipo_entidad` a filter applied to what it returns.*
+>
+> *2026-10-16, E13: the D-1 that `V` waits on is unit 5's `_medido.md` D-1, the open
+> question with its four options; the plan's D-1 only records that the curation premise is
+> refuted. Both are copied in [`../../notas-citadas/unidad-5-entidades/`](../../notas-citadas/unidad-5-entidades/).*
 
 "How much did Cruz Roja receive in 2025" is `nifCif` + date range, not a search query.
 

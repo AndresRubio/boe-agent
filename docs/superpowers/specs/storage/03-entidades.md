@@ -228,7 +228,10 @@ forbids, for the reason Cruz Roja demonstrates (133 spellings of one name, five 
 mojibake). Measuring by that suffix to characterise `V` (as done above) is not the same as
 keying by it in production, and the two must not be confused. Whether to open a bounded,
 explicit exception for it is an owner decision, not an implementer's — recorded, open, in
-`PLAN.md` (D-1).
+`PLAN.md` (D-1). *(2026-10-16, E13: not in the plan. The open question, with this exception
+as its option (d), is unit 5's `_medido.md` D-1; the plan's D-1 only records that the curation
+premise is refuted. Both are copied in
+[`../../notas-citadas/unidad-5-entidades/`](../../notas-citadas/unidad-5-entidades/).)*
 
 **The note for P1, with teeth:** whatever code applies this mapping **must not raise
 `KeyError` on an unrecognised prefix.** `N`, `W`, `D` and `C` already exist with valid NIFs
@@ -287,4 +290,9 @@ real, reproducible population exists without anything synthetic: `nifCif=U025600
 returns **180 concessions across the full history** for one UTE (`forma_juridica = 'U'`,
 `es_ute` must read `true`). Whether to capture that query as a second fixture, or accept a
 synthetic declaration instead (which would fabricate exactly the prefix the flag reads), is
-open — `PLAN.md` D-7.
+open — `PLAN.md` D-7. *(2026-10-16, E13: not open. The plan's D-7 decides it: the flag is
+exercised on that real population, `nifCif=U02560001`, captured as
+`tests/fixtures/concesiones_nif_U02560001.json` and read by
+`tests/bdd/features/unidades/unidad-5-la-bandera-de-ute.feature`. The open wording is unit 5's
+`_medido.md` D-7. Both are copied in
+[`../../notas-citadas/unidad-5-entidades/`](../../notas-citadas/unidad-5-entidades/).)*

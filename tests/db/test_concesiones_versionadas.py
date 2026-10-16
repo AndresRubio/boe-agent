@@ -2699,6 +2699,12 @@ class TestUnIdPersonaNoPositivoVaACuarentena:
     """El espejo en Python de `concesion_id_persona_positivo`, que la
     revisión de costuras de la unidad 5 añadió a `0007` (C-1).
 
+    *(2026-10-16, E13: la revisión no la añadió. Su C-1 proponía cerrar la
+    costura en `_revisar_escribible` o en `_resolver`; la CHECK de `0007` es
+    decisión de la ronda de arreglo, que puso la defensa en tres sitios
+    (`tests/db/test_entidades.py::TestUnIdPersonaNoPositivo`). Copia de C-1 en
+    `docs/superpowers/notas-citadas/unidad-5-entidades/revision-rama-costuras.md`.)*
+
     **Esta clase existe porque la mutación la pidió.** Apagar la quinta
     comprobación de `_revisar_escribible` dejaba `tests/db/test_concesiones_versionadas.py` entero
     en verde: la CHECK del esquema sí estaba probada, y el espejo -- que es

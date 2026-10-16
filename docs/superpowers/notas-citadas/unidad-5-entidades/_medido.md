@@ -68,7 +68,7 @@ personas físicas enmascaradas en esos dos días»**, no «no las hay».
 
 ## «Hallazgo fuera de guion»
 
-Cited by: `tests/fixtures/README.md:399`, `tests/fixtures/README.md:456`, `tests/fixtures/guarda_persona_fisica.py:88`, `tests/fixtures/guarda_persona_fisica.py:297`.
+Cited by: `tests/fixtures/README.md:408`, `tests/fixtures/README.md:465`, `tests/fixtures/guarda_persona_fisica.py:88`, `tests/fixtures/guarda_persona_fisica.py:297`.
 
 Source lines 77–124:
 
@@ -338,7 +338,7 @@ público. Sirve como **verificación**, no como clave.
 
 ## «Decisiones que esta unidad no puede tomar sola» — the open questions D-1 to D-7
 
-Cited by, as D-1 open: `docs/superpowers/specs/pendientes.md:80`, `docs/superpowers/specs/postproceso/IMPLEMENTATION-ORDER.md:15`, `docs/superpowers/specs/postproceso/IMPLEMENTATION-ORDER.md:23`, `docs/superpowers/specs/postproceso/IMPLEMENTATION-ORDER.md:36`, `docs/superpowers/specs/postproceso/IMPLEMENTATION-ORDER.md:49`, `docs/superpowers/specs/postproceso/01-derivadas.md:8`, `docs/superpowers/specs/postproceso/01-derivadas.md:107`, `docs/superpowers/specs/postproceso/02-busqueda.md:117`, `docs/superpowers/specs/storage/00-decisions.md:12`, `docs/superpowers/specs/storage/03-entidades.md:149`, `docs/superpowers/specs/storage/03-entidades.md:231`, `docs/superpowers/specs/2026-09-22-unidad-p1-tipo-entidad-design.md:8`, `migraciones/0016_tipo_entidad.sql:66`, `src/boe_agent/datos/tipo_entidad_prefijos.csv:15`; as D-6 `docs/superpowers/specs/ingestion/08-measurements.md:157`; as D-7 open `docs/superpowers/specs/storage/03-entidades.md:290`. These cite `PLAN.md`, but the plan holds the coordinator's answers (D-1, D-2, D-5, D-6, D-7) and the owner's (O1 for D-3, O2 for D-4); the questions, and D-1's four options, are here.
+Cited by, as D-1 open: `docs/superpowers/specs/pendientes.md:81`, `docs/superpowers/specs/postproceso/IMPLEMENTATION-ORDER.md:15`, `docs/superpowers/specs/postproceso/IMPLEMENTATION-ORDER.md:25`, `docs/superpowers/specs/postproceso/IMPLEMENTATION-ORDER.md:38`, `docs/superpowers/specs/postproceso/IMPLEMENTATION-ORDER.md:51`, `docs/superpowers/specs/postproceso/01-derivadas.md:8`, `docs/superpowers/specs/postproceso/01-derivadas.md:107`, `docs/superpowers/specs/postproceso/02-busqueda.md:117`, `docs/superpowers/specs/storage/00-decisions.md:12`, `docs/superpowers/specs/storage/03-entidades.md:149`, `docs/superpowers/specs/storage/03-entidades.md:231`, `docs/superpowers/specs/2026-09-22-unidad-p1-tipo-entidad-design.md:8`, `migraciones/0016_tipo_entidad.sql:66`, `src/boe_agent/datos/tipo_entidad_prefijos.csv:15`; as D-6 `docs/superpowers/specs/ingestion/08-measurements.md:157`; as D-7 open `docs/superpowers/specs/storage/03-entidades.md:293`. These cite `PLAN.md`, but the plan holds the coordinator's answers (D-1, D-2, D-5, D-6, D-7) and the owner's (O1 for D-3, O2 for D-4); the questions, and D-1's four options, are here.
 
 Source lines 669–744:
 

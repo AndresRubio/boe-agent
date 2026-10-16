@@ -14,7 +14,11 @@ de esta unidad **no tienen ni una sola instancia natural** en
 `tests/fixtures/concesiones_2026-09-03.json` (cero registros sin NIF, cero
 NIF con prefijo `U`, sobre 291 organizaciones). Un test que afirmara «la
 cuota de no atribuidos es 0 %» sobre esa población pasaría para siempre y
-no vigilaría nada.
+no vigilaría nada. *(2026-10-16, E13: no es la regla 6 de `_constraints.md`,
+que pide denominador y población para toda cifra publicada; la obligación
+de decirlo está en «El defecto de la casa» de esa misma nota y en «El riesgo
+específico de esta unidad» del PLAN, copiados en
+`docs/superpowers/notas-citadas/unidad-5-entidades/`.)*
 
 | fixtura | lo que ejercita aquí | cifra que la hace falsificable |
 |---|---|---|
@@ -2338,7 +2342,12 @@ class TestLaFronteraDeErrores:
     solo `try/except` en 1.353 líneas y cinco caminos que escapaban de
     `ErrorIngesta`, cuatro de ellos permanentes. Tres se cierran en su
     origen (C-1, C-2 y la criba); el tramo de escritura entero se
-    reetiqueta."""
+    reetiqueta.
+
+    *(2026-10-16, E13: la tabla de M-6 marca permanentes tres, no cuatro
+    -- C-1, C-2 y M-4 --; el de M-6 dura «hasta que se corrija el código» y
+    el de la criba, la pasada. Copia en
+    `docs/superpowers/notas-citadas/unidad-5-entidades/revision-rama-costuras.md`.)*"""
 
     def test_un_fallo_al_escribir_llega_como_error_de_ingesta(
         self, conn, monkeypatch

@@ -6,7 +6,7 @@ exist, and how far to trust them: [`../README.md`](../README.md).
 
 ## The whole file
 
-Cited by: `tests/db/test_conteos.py:9-10`, `tests/db/test_conteos.py:97`, `tests/db/test_conteos.py:198`, `tests/db/test_conteos.py:228`, `tests/db/test_conteos.py:286`, `tests/db/test_conteos.py:340`, `tests/db/test_conteos.py:375`, `tests/db/test_conteos.py:426`, `tests/db/test_conteos.py:438`, `tests/db/test_conteos.py:504`, `tests/db/test_conteos.py:542`, `tests/db/test_conteos.py:640`, `tests/db/test_conteos.py:647`, `tests/db/test_conteos.py:673`, `migraciones/0006_conteos_dia.sql:97`, `PROGRESS.md:1195`, `PROGRESS.md:1280`, `PROGRESS.md:1337`.
+Cited by: `tests/db/test_conteos.py:9-10`, `tests/db/test_conteos.py:97`, `tests/db/test_conteos.py:198`, `tests/db/test_conteos.py:228`, `tests/db/test_conteos.py:286`, `tests/db/test_conteos.py:340`, `tests/db/test_conteos.py:375`, `tests/db/test_conteos.py:426`, `tests/db/test_conteos.py:438`, `tests/db/test_conteos.py:504`, `tests/db/test_conteos.py:542`, `tests/db/test_conteos.py:640`, `tests/db/test_conteos.py:647`, `tests/db/test_conteos.py:673`, `migraciones/0006_conteos_dia.sql:97`, `PROGRESS.md:1195`, `PROGRESS.md:1280`, `PROGRESS.md:1340`.
 
 Source lines 1–824:
 

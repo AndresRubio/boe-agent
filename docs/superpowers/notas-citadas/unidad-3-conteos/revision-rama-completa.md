@@ -6,7 +6,7 @@ exist, and how far to trust them: [`../README.md`](../README.md).
 
 ## The whole file
 
-Cited by: `tests/comandos/test_barrido.py:672`, `tests/comandos/test_barrido.py:714`, `tests/db/test_conteos.py:347`, `PROGRESS.md:1138`, `PROGRESS.md:1156`, `PROGRESS.md:1211`, `PROGRESS.md:1222`, `PROGRESS.md:1295`, `PROGRESS.md:1324`, `PROGRESS.md:1361`.
+Cited by: `tests/comandos/test_barrido.py:672`, `tests/comandos/test_barrido.py:714`, `tests/db/test_conteos.py:347`, `PROGRESS.md:1138`, `PROGRESS.md:1156`, `PROGRESS.md:1211`, `PROGRESS.md:1222`, `PROGRESS.md:1295`, `PROGRESS.md:1327`, `PROGRESS.md:1364`.
 
 Source lines 1–593:
 

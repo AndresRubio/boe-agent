@@ -112,7 +112,7 @@ Mutación revertida (`diff` limpio contra `c15352f`), tanda de vuelta en
 
 ## Ronda 3 — I2 reabierto, causa raíz atacada
 
-Cited by: `tests/db/test_paginas_redactadas.py:1149`, `tests/db/test_paginas_redactadas.py:1153`, `tests/db/test_paginas_redactadas.py:1207`, `PROGRESS.md:2017`.
+Cited by: `tests/db/test_paginas_redactadas.py:1149`, `tests/db/test_paginas_redactadas.py:1153`, `tests/db/test_paginas_redactadas.py:1207`, `PROGRESS.md:2020`.
 
 Source lines 313–485:
 
