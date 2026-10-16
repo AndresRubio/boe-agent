@@ -1359,6 +1359,13 @@ class TestLasCompaneras:
             # las leen, con sus compañeras de siempre.
             "v_periodo",
             "v_anuncio_publicado",
+            # `0035` (A5): el top-3, la dependencia y los pares de contratos.
+            # Su libro es `contratos`; lo que dejan fuera (los adjudicatarios
+            # sin clave, el `euros_top3` nulo de un órgano sin ninguno) ya lo
+            # cuentan `adjudicatario sin clave` y `dinero sin clave` (DA5-2).
+            "v_metrica_concentracion_organo_top3",
+            "v_metrica_dependencia_adjudicatario",
+            "v_metrica_pares_organo_adjudicatario",
         }, (
             "una vista de servicio que no esté en este conjunto no está "
             "prohibida: le falta su libro en `v_cobertura`. C13 ata las dos "

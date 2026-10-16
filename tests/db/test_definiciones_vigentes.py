@@ -50,9 +50,10 @@ from tests.apoyo.p7 import PROHIBIDOS
 
 pytestmark = pytest.mark.db
 
-#: Hoy son nueve: las siete de `0019`, `v_metrica_procedimiento` (`0026`) y
-#: `v_metrica_ruta` (`0027`). Una métrica nueva sube la cuenta a propósito.
-CUANTAS_METRICAS = 9
+#: Hoy son doce: las siete de `0019`, `v_metrica_procedimiento` (`0026`),
+#: `v_metrica_ruta` (`0027`) y las tres de contratos de `0035` (A5). Una métrica
+#: nueva sube la cuenta a propósito.
+CUANTAS_METRICAS = 12
 
 
 class Funcion(NamedTuple):
@@ -205,7 +206,7 @@ class TestNingunaMetricaDefineCobertura:
     las métricas, la guarda de `importe` y la web siguieron verdes (medido el
     2026-10-13).
 
-    `test_son_nueve` y `test_ningun_predicado_de_cobertura` son la única copia
+    `test_son_doce` y `test_ningun_predicado_de_cobertura` son la única copia
     de estas dos reglas: el escenario BDD de P7 que las repetía sobre
     `pg_get_viewdef` se borró con la decisión B (2026-10-14), después de ver
     que cada una de sus mutaciones ponía rojo a este lado."""
@@ -213,7 +214,7 @@ class TestNingunaMetricaDefineCobertura:
     def _vistas(self, catalogo: Catalogo) -> list[str]:
         return [*catalogo.metricas(), "v_ruta_convocatoria"]
 
-    def test_son_nueve(self, catalogo):
+    def test_son_doce(self, catalogo):
         assert len(catalogo.metricas()) == CUANTAS_METRICAS, catalogo.metricas()
 
     def test_ningun_predicado_de_cobertura(self, catalogo):
@@ -280,7 +281,9 @@ class TestElDesempatePorPuntoDeCodigo:
     El representante de un lote (`v_adjudicacion`, `0029`) va por lo mismo:
     pedir la clave MÁS ALTA lo ve `test_vistas.py`, pero sin el `COLLATE "C"`
     los 880 tests de vistas, métricas, ficha, roles y web siguieron verdes
-    (medido el 2026-10-13)."""
+    (medido el 2026-10-13). Los dos desempates de `0035` (A5) van por lo mismo:
+    `tests/db/test_metricas_contratos.py` ve qué fila gana un empate, pero no en
+    qué colación."""
 
     def _buscar_adjudicatarios(self, catalogo: Catalogo) -> list[str]:
         return [" ".join(f.definicion.split()) for f in catalogo.funcion("buscar_adjudicatarios")]
@@ -292,6 +295,22 @@ class TestElDesempatePorPuntoDeCodigo:
     def test_el_orden_final_desempata_el_nombre_con_collate_c(self, catalogo):
         for definicion in self._buscar_adjudicatarios(catalogo):
             assert re.search(r'\bnombre COLLATE "C"', definicion), definicion[:200]
+
+    def test_el_top3_del_organo_desempata_el_nif_con_collate_c(self, catalogo):
+        # A5 (`0035`, DA5-2): el puesto de cada adjudicatario en el top-3.
+        definicion = " ".join(catalogo.vista("v_metrica_concentracion_organo_top3").split())
+        assert re.search(
+            r'ORDER BY (?:\w+\.)?euros DESC, \(?(?:\w+\.)?nif COLLATE "C"\)?\)', definicion
+        ), "el top-3 del órgano no desempata el NIF en `COLLATE \"C\"`"
+
+    def test_el_organo_principal_desempata_con_collate_c(self, catalogo):
+        # A5 (`0035`, DA5-2): el órgano principal de un adjudicatario.
+        definicion = " ".join(catalogo.vista("v_metrica_dependencia_adjudicatario").split())
+        assert re.search(
+            r'array_agg\((?:\w+\.)?nif_organo ORDER BY (?:\w+\.)?euros DESC,'
+            r' \(?(?:\w+\.)?nif_organo COLLATE "C"\)?\)',
+            definicion,
+        ), "el órgano principal no desempata en `COLLATE \"C\"`"
 
     def test_el_representante_del_lote_es_la_clave_mas_baja_en_c(self, catalogo):
         definicion = " ".join(catalogo.vista("v_adjudicacion").split())

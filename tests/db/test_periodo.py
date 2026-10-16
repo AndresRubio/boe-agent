@@ -1,5 +1,6 @@
-"""El periodo de las nueve métricas (`migraciones/0033_periodo.sql`, unidad A8,
-diseño `docs/superpowers/specs/2026-10-16-unidad-a8-periodo-design.md` §3).
+"""El periodo de las métricas (`migraciones/0033_periodo.sql`, unidad A8,
+diseño `docs/superpowers/specs/2026-10-16-unidad-a8-periodo-design.md` §3;
+las tres de `0035`, A5, llevan el mismo predicado).
 
 Quien lee pone `SET LOCAL boe.periodo_desde` y `boe.periodo_hasta` (meses
 enteros, semiabierto) y cada métrica filtra las filas que agrega: concesiones
@@ -49,8 +50,9 @@ from tests.db.test_vistas import (
 
 pytestmark = pytest.mark.db
 
-#: Las nueve métricas. Escritas aquí y no enumeradas: si fuesen diez, la
-#: décima tendría que decidir qué es "en el periodo" (DA8-3), y
+#: Las doce métricas: las nueve de `0033` y las tres de contratos de `0035`
+#: (A5, DA5-4). Escritas aquí y no enumeradas: una métrica más tendría que
+#: decidir qué es "en el periodo" (DA8-3), y
 #: `tests/db/test_metricas_esquema.py` ya pone rojo el número.
 METRICAS = (
     "v_metrica_concentracion_convocante",
@@ -62,6 +64,9 @@ METRICAS = (
     "v_metrica_solapamiento",
     "v_metrica_procedimiento",
     "v_metrica_ruta",
+    "v_metrica_concentracion_organo_top3",
+    "v_metrica_dependencia_adjudicatario",
+    "v_metrica_pares_organo_adjudicatario",
 )
 
 #: `(desde, hasta)`: el primer día del primer mes y el primero del mes
