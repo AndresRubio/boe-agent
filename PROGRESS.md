@@ -3,7 +3,7 @@
 > **Read this first (2026-10-15).** This file is a log of about 540 KB; do not read it whole.
 > §1–§13b are the first units in the order they were written, and they describe phase 1 and
 > units 2–5 *as they stood then*: "Units 1 and 2 of 10", "No spending data is ingested" and
-> "Next step — unit 2" are not current. From §52 down the newest section comes first (§49 is
+> "Next step — unit 2" are not current. From §53 down *(§52 until 2026-10-16)* the newest section comes first (§49 is
 > held for the unmerged `aws-demo` branch), and §14b, §14 and §19 close the file. What is true
 > today: `AGENTS.md`'s current-state block and `docs/superpowers/specs/estado-actual.md`; what
 > waits, and every open owner decision: `docs/superpowers/specs/pendientes.md`.
@@ -2171,6 +2171,51 @@ failure mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 53. E9 — what tracked files cite in `.superpowers/`, copied into the repository. Done 2026-10-16, branch `e9-notas-citadas`
+
+Asked for by the owner on 2026-10-16. They asked why `docs/superpowers/` and `.superpowers/` both exist; the answer
+ended on E9 of [`pendientes.md`](docs/superpowers/specs/pendientes.md), and they said *"do it"*.
+
+E9 named four ids (D1, O1.3, I-6, m-14). The sweep behind it found the whole dependency: specs, migrations (`0006`,
+`0007`, `0008`, `0010`, `0016`), tests, fixtures and this file cite **34 notes** of units 3, 4, 5 and 6 under
+`.superpowers/sdd/`, by path, by bare name (`_medido.md` §4.3, `PLAN.md` §O1) and by review id, about 400 citations in
+all. The frozen migrations cannot change, so the citations stay and what they cite is copied:
+[`docs/superpowers/notas-citadas/`](docs/superpowers/notas-citadas/README.md) mirrors `.superpowers/sdd/`, one file
+per cited note, each excerpt with its source line range and the tracked lines that cite it. Its `README.md` says
+which unit's note a bare name means, how far to trust a copy, what was not copied and why, and which citations the
+copies show to be wrong.
+
+Facts:
+- 34 copies, 11 of them whole notes; 117 excerpts; 572 KB. Every excerpt checked byte for byte against its source
+  line range by a script in the session's scratchpad (not committed): 0 differences;
+- no natural person's data: every copied line was read for it, and the DNI- and NIE-shaped values are made-up test
+  values. Two passages of unit 4's `revision-tarea-4.md` hold NUL bytes and are not copied;
+- notes that are gone are listed, not recreated: unit F1's `progress.md`, the S9c, S9d and S9e review notes, the
+  demo's eval files (tracked since 2026-10-07 under `docs/superpowers/specs/2026-10-06-demo-latencia/`, now noted at
+  their old citation in §44);
+- three agents copied (two Opus for unit 5, whose notes hold the natural-person measurements and the most reused
+  ids; one Sonnet for units 3, 4 and 6). The controller re-ran the byte check, re-read unit 5's natural-person
+  finding, re-checked two attributions (m-14, I-6) and each "citation is wrong" claim before recording it, and copied
+  three passages the agents' reports showed were missing (unit 5's Q4 whole and its open questions D-1 to D-7, unit
+  6's teeth-review H1);
+- **a trap worth knowing**: in this environment the shell's `grep` skips gitignored files, so a search inside
+  `.superpowers/` finds nothing; `/usr/bin/grep` finds it. The first search for E9's ids reported them missing;
+- docs only: no code, migration or test changed, so the suite was not re-run (no test reads `docs/`; checked with
+  `git grep`). It stands at 3,649;
+- not merged into `main`, not pushed.
+
+Also changed: `AGENTS.md` gains a Conventions line (cite tracked files only; where `.superpowers/` citations resolve);
+`pendientes.md` marks E9 done, annotates D-1's source and opens **E13**.
+
+### Open for the owner
+
+- **E13**: ten citations name the wrong note or a figure their note does not hold, the sharpest being "`PLAN.md`
+  D-1" for the open `V` question, which is `_medido.md`'s D-1 (the plan's D-1 only refutes the curation premise).
+  Fixing the specs' wording is a short docs pass; the migration comments stay as frozen;
+- **merge and push** `e9-notas-citadas`.
+
+---
+
 ## 52. The whole-project review, and its first fixes — B1, B3, B4, B7, F1 and the documents pass. Done 2026-10-15, branch `revision-correcciones`
 
 Asked for by the owner on 2026-10-15, in two steps. First a review: *"I need to know if the implementation is finished
@@ -3265,7 +3310,8 @@ measurement table, the lever ranking and the sources, is in
 - **The three models, on the frozen prompt `3ef39f777eb8`.** The prompt was tuned on gemma4 (Task 15); the qwen models got it
   unchanged and it is 4,558 tokens for them, 4,524 for gemma4. `qwen2.5-coder:7b` (4.68 GB) and `:3b` (1.93 GB) were pulled on
   2026-10-06 with the owner's approval. Outputs:
-  `.superpowers/sdd/2026-10-03-demo-web/eval-qwen2-5-coder-{7b,3b}-{dev,reservado}.txt`.
+  `.superpowers/sdd/2026-10-03-demo-web/eval-qwen2-5-coder-{7b,3b}-{dev,reservado}.txt`. *(Moved 2026-10-07, tracked, to
+  `docs/superpowers/specs/2026-10-06-demo-latencia/`; noted 2026-10-16, §53.)*
 
   | model | dev 1st/retry | held-out 1st/retry | median/max s | load and warm-up s |
   |---|---|---|---|---|

@@ -13,7 +13,8 @@ announcement).
 
 **As of** the last commit that touched this file, which
 `git log -1 --format=%h -- AGENTS.md` names (a commit cannot carry its own hash). It was
-written for PROGRESS §52, on top of `main` `2b84fd5`; commits after it are not reflected here.
+written for PROGRESS §52, on top of `main` `2b84fd5`; §53 (on top of `1e08733`) added only the
+line on `.superpowers/` under Conventions. Commits after it are not reflected here.
 
 - **Built**: every unit of the three `IMPLEMENTATION-ORDER.md` files except P6 (the owner's
   call) and the loads, plus the local demo (`web/`, `pregunta/`) and its guardrails (G1). Some
@@ -218,3 +219,8 @@ table means a new migration, not an edit to a frozen checksum.
   [`hechos-medidos.md`](docs/superpowers/specs/hechos-medidos.md).
 - Plans in `docs/superpowers/plans/` are records: a rename does not reach
   them, so a plan's paths are the ones that existed when it was written.
+- **`.superpowers/` is ignored by git**: the plugin's per-unit working notes. What tracked
+  files cite there (`PLAN.md` §O1, `_medido.md` §4.3, review ids such as I-6 or m-14) is
+  copied in [`docs/superpowers/notas-citadas/`](docs/superpowers/notas-citadas/README.md),
+  where `.superpowers/sdd/X` resolves at `notas-citadas/X`. Cite tracked files only; a
+  decision or a measurement that matters goes into a tracked doc.

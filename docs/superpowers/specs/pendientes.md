@@ -5,7 +5,8 @@ its detail lives. A change that settles an item, or opens one, updates this page
 commit. Nothing else in the repository is the list: the "Open for the owner" subsections of
 `PROGRESS.md` are records of when each item was raised, and they keep their wording.
 
-Updated 2026-10-15, with branch `revision-correcciones` (PROGRESS §52).
+Updated 2026-10-16, with branch `e9-notas-citadas` (PROGRESS §53). *(Updated 2026-10-15, with
+branch `revision-correcciones`, §52, until then.)*
 
 ## 1. Actions only the owner takes
 
@@ -39,12 +40,12 @@ Found by the whole-project review at `main` `2b84fd5`. Each is in a spec and has
 
 ## 3. The review of 2026-10-15 — the other items, not chosen yet
 
-Done in §52: **B1, B3, B4, B7, F1**, and the documents pass **E1–E6, F2, F3**.
+Done in §52: **B1, B3, B4, B7, F1**, and the documents pass **E1–E6, F2, F3**. Done in §53: **E9**.
 
 - **Logic.** B2: no periodic full re-sweep for in-place corrections (`ingesta_de_un_dia`, one day at a time). B5: the per-window quarantine threshold `0.995` was set by a development fixture. B6: a day that shrinks gets stuck (last page lost, `VentanaMenguada`, `LoteVacio`, probe 0) and its withdrawn grants stay current. B8: `metricas` and the chat never state their period; the prompt and the header hard-code *enero y febrero de 2025*. B9: `/metricas` prints only contracts companions under the overlap view. B10: the chat dates a contract by its publication day, a grant by its award day. B11: `proyeccion_boe` counts Sundays and days without 5A as failures, so every range exits 1. B12: one conflicting code aborts the whole payer or buyer dimension. B13: `/metricas` shows the first 20 rows by key, not by money. B14: soft flag global, delay p90 over-censored, 0,00 lots coloured as a defect, `parcial` never filled.
 - **Chat.** C1: a grants+contracts total passes the evaluator (p10). C2: the chat role reaches `importe` and `importe_adjudicacion`; the `importe` guard test misses `DISTINCT`, `coalesce`, `CASE`. C3: awardees matched by `ILIKE '%texto%'`. C4: pages show natural-person NIFs (DW-11) while the chat masks them (DW-16/22). C5: `v_metrica_composicion` mixes ledgers in one `euros` column; p29 asks for a bare rate. C6: G1's open list — K threshold, AST validation, abstention scoring, a second revise turn, captcha / Prompt Guard, `POST`. C7: the compose file omits G1's overrides; the mask misses `ES`-prefixed and spaced NIFs. C8 (found in §52): the prompt rule that names `v_cobertura`'s figures lacks the three `0032` adds; adding them changes the fingerprint `3ef39f777eb8`, so the model is re-baked and re-scored.
 - **Code not needed.** D1: about 300 lines called only by tests. D2: duplicated rules (four figure types, four `0.8` thresholds, six copies of the latest-observation order). D3: defensive code for unobserved inputs. D4: `web/forma.py` re-parses CLI text. D5: `metricas` reads ten views in ten transactions.
-- **Documents.** E7: `arquitectura.md` counts (nineteen entry points, four leaves). E9: `PLAN.md` ids (D1, O1.3, I-6, m-14) resolve only in the gitignored `.superpowers/`. E10: `hechos-medidos.md` stops at 2026-09-25. E11: `AGENTS.md`'s "nothing is ever DELETEd" against `registros/`. E12: smaller drift across specs.
+- **Documents.** E7: `arquitectura.md` counts (nineteen entry points, four leaves). E9: `PLAN.md` ids (D1, O1.3, I-6, m-14) resolve only in the gitignored `.superpowers/`. *(Done 2026-10-16, §53: what tracked files cite there is copied in [`../notas-citadas/`](../notas-citadas/README.md). m-14 is a branch-review id, not a `PLAN.md` one.)* E10: `hechos-medidos.md` stops at 2026-09-25. E11: `AGENTS.md`'s "nothing is ever DELETEd" against `registros/`. E12: smaller drift across specs. E13 (found by E9, 2026-10-16): ten citations name the wrong note or a figure their note does not hold — "`PLAN.md` D-1" as an open decision when the open question is `_medido.md`'s, D-7 called open, 23,922 placed in «La muestra», «en la duda, persona» quoted as `_constraints.md` 1, and six more; each is in [`../notas-citadas/README.md`](../notas-citadas/README.md) under «Citations the copies show to be wrong».
 - **Readability.** F4: half of `estado-actual.md` is history. F5: `PROGRESS.md` (542 KB) has no index. F6: counts stated in several docs. F7: an English↔Spanish glossary. F8: a spec index with each file's status. F9: one convention for amended docs. F10: commit subjects over 200 characters. F11: local `launch.json` entry for a deleted worktree.
 
 ### Left by §52 (found by its adversarial review, not fixed)
@@ -77,7 +78,7 @@ Done in §52: **B1, B3, B4, B7, F1**, and the documents pass **E1–E6, F2, F3**
 
 | id | Question | Detail |
 |---|---|---|
-| D-1 | What `tipo_entidad` a `V` NIF gets. Today `sin_clasificar`, by an explicit row; a curated list does not work for `V` (420 distinct NIFs in 12 days, 16 repeating, 71.1% of the money in single-film companies). Its original text is in a local, untracked `PLAN.md`. | `storage/03-entidades.md` §Mapping; `postproceso/IMPLEMENTATION-ORDER.md` P1 |
+| D-1 | What `tipo_entidad` a `V` NIF gets. Today `sin_clasificar`, by an explicit row; a curated list does not work for `V` (420 distinct NIFs in 12 days, 16 repeating, 71.1% of the money in single-film companies). Its original text is in a local, untracked `PLAN.md`. *(2026-10-16: the question and its four options are unit 5's `_medido.md` D-1, the plan's D-1 only refutes the curation premise; both are copied in [`../notas-citadas/unidad-5-entidades/`](../notas-citadas/unidad-5-entidades/), §53.)* | `storage/03-entidades.md` §Mapping; `postproceso/IMPLEMENTATION-ORDER.md` P1 |
 | P6 | A local-model award-route classifier, or not. `regex-v1` held-out: 159/174 (January), 174/197 (February); direct-award recall 29/43 and 53/76, precision 29/29 and 53/53. | PROGRESS §35, §39 |
 | P5-v2 | A `regex-v2` (R6, abbreviations, the "sense conveni" bug). It needs a third, unseen month to be scored. | PROGRESS §39 |
 | D6-3 | What a record the source withdraws means: represent, ignore or escalate. Published as `registros retirados` / `dinero retirado` since `0022`. | PROGRESS §14b, §29 |
