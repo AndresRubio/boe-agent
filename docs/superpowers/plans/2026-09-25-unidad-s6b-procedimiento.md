@@ -5,7 +5,7 @@
 **Goal:** Store the award procedure and the contract type of every BOE award on `contrato`, tell a parser change apart from a source correction when re-projecting, and serve the procedure mix as `v_metrica_procedimiento` instead of P7's `no computable:` line.
 
 **Architecture:**
-- One migration, `0026_procedimiento.sql`. Task 1 writes its first half: four nullable text columns on `contrato`, each `NULL` or not empty. Task 3 appends the second half: `v_adjudicacion` re-created with the four columns at the end, one more `v_cobertura` row, and the new metric view. Task 4 changes that `v_cobertura`'s pending-quarantine counts to count announcements, not rows (§7, the controller's ruling).
+- One migration, `0026_procedimiento.sql`. Task 1 writes its first half: four nullable text columns on `contrato`, each `NULL` or not empty. Task 3 appends the second half: `v_adjudicacion` re-created with the four columns at the end, one more `v_cobertura` row, and the new metric view. Task 4 changes that `v_cobertura`'s pending-quarantine counts to count announcements instead of rows (§7, the controller's ruling).
 - The parser reads `<analisis>/<procedimiento>` and `<analisis>/<tipo>` from the XML tree it already builds. The four fields enter `Contrato` and `fila_hash`, and `PARSER_VERSION` becomes `anuncios_l1/4`.
 - `guardar_contrato` learns a fourth outcome, `reparseado`. The rule: the hash changed, but the L0 bytes being parsed were already stored when the current version was written. `proyeccion_boe` counts and prints `reparseados`.
 - `comandos/metricas.py` prints the eighth view and drops the `mezcla de procedimientos` absence.
@@ -2088,29 +2088,29 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
   Then the following paragraphs, each short and in this order:
 
-  1. **What it stores.**
+  1. What it stores.
      - `contrato` gains `procedimiento_codigo`, `procedimiento_raw`, `tipo_contrato_codigo` and `tipo_contrato_raw`, read from `<analisis>` as published.
      - An empty `codigo=""` becomes `NULL`.
      - Each column is `NULL` or not empty, with no CHECK on the code.
      - `fila_hash` covers them, and `PARSER_VERSION` is `anuncios_l1/4`.
      - Decision 16's two closed sets widened by exactly these four names, with a dated note in `00-decisions.md`.
-  2. **`reparseado`.**
+  2. `reparseado`.
      - The rule is `fetched_at <= valid_from`: `contrato` has no `content_hash`, so L0's observation time stands in for it.
      - A source correction still wins when both change.
      - `proyeccion_boe` reports `reparseados` in the day line, the one-window line and the range summary.
-  3. **The metric.**
+  3. The metric.
      - `v_metrica_procedimiento`, reading `v_adjudicacion`, which `0026` re-creates with the four columns at the end.
      - One `v_cobertura` row, `lote sin procedimiento`.
      - `metricas` prints the view and drops `no computable: mezcla de procedimientos`.
      - On the fixture (30 rows): `1 Abierto` 23 anuncios / 24 lotes / 8,416,946.95 €, `3 Negociado sin publicidad` 3 / 3 / 155,048.60 €, no code 3 / 3 / 219,672.60 €.
-  4. **§7's quarantine question: verified, then fixed in the reporting.**
+  4. §7's quarantine question: verified, then fixed in the reporting.
      - An announcement that `/3` quarantined and `/4` still cannot parse keeps two pending rows. Both are kept: nothing is closed.
      - The controller's ruling (2026-09-25, delegated by the owner) moved the fix into what is reported. `v_cobertura`'s `contratos · cuarentena` counts each distinct `(ventana, documento_id)` once and reads 1/29 where it read 2/30. `cuarentena_pendiente`, which feeds `proyeccion_boe`'s report, names the announcement once.
      - Pinned by `TestUnCambioDelParserSobreUnAnuncioQueSigueRoto`.
      - 5433 has 0 pending rows today (Step 1).
-  5. **5433, the owner's call.**
+  5. 5433, the owner's call.
      - `0026` is **written and unapplied on 5433**. The first writing command there applies and freezes it; the natural one is `proyeccion_boe 2025-01-15`.
-     - That run is expected to re-version the 7 current rows as `reparseados`, with 0 corrected. This is expected, not measured: nothing ran there.
+     - That run is expected to re-version the 7 current rows as `reparseados`, with 0 corrected. This is an expectation: nothing ran there.
      - Until then, `metricas` exits 2 on 5433, naming `v_metrica_procedimiento`, like P7 before `0019` was applied.
      - Quote Step 1's three outputs.
   6. The commits: `git log --format='| \`%h\` | %s |' --reverse main..HEAD` under `### What was built` with a `| commit | subject |` header.
@@ -2173,7 +2173,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 **Where the design was silent or ambiguous against the code, and what this plan does.**
 1. *"Stored bytes unchanged"*: `contrato` has no `content_hash`, so the plan uses L0's observation time against the current version's `valid_from`, and `guardar_contrato` gains a required `fetched_at`. Like the grant side, it calls a hash change on unchanged bytes `reparseado` even when `PARSER_VERSION` did not move, because that is still not a source correction.
-2. The view needs the mask predicate, so `v_adjudicacion` is re-created with the four columns. That widens S8's closed column set as well, not only decision 16's two.
+2. The view needs the mask predicate, so `v_adjudicacion` is re-created with the four columns. That widens S8's closed column set as well as decision 16's two.
 3. *"One row per (procedimiento_codigo, procedimiento)"* (§2) against *"groups by procedimiento_codigo"* (§7): grouped by code, with every label under it aggregated in `procedimientos_raw`.
 4. Existing tests the change touches:
    - `test_descartes_vigentes_texto.py` pins `0023` as the last definer of `v_cobertura`; it is reworded as `0022`'s test was.

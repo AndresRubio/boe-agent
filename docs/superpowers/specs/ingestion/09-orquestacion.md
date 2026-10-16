@@ -6,39 +6,39 @@
 
 The count ledger ([04-sync.md](04-sync.md)) already provides what durable execution sells. Each `(fuente, dia)` unit is:
 
-- **idempotent** — re-running upserts by content hash
-- **checkpointed** — the stored count is the completion marker
-- **independently retryable** — a failed day blocks nothing
-- **order-independent** — ~365 units at concurrency 2-4
+- idempotent: re-running upserts by content hash
+- checkpointed: the stored count is the completion marker
+- independently retryable: a failed day blocks nothing
+- order-independent: ~365 units at concurrency 2-4
 
-That fell out of the data's requirements, not a tool choice.
+The data's requirements produced these properties; no tool was chosen to get them.
 
 ### What actually runs
 
 | Job | Shape |
 |---|---|
 | 2025 backfill | one-off: ~2,000 BDNS page requests + ~12,450 BOE, across ~365 day-units |
-| Daily sync | ~365 count probes over the trailing window — at the 2025-only seed, finds nothing |
+| Daily sync | ~365 count probes over the trailing window; at the 2025-only seed, finds nothing |
 | Post-processing | mapping recompute + metric refresh |
 
 The **day is the transaction boundary**. Crash mid-day and the count is not recorded, so the next run redoes it.
 
-The one exception is mega-days: 2025-12-01 is 215 pages and ~1.5 hours, so a crash at page 200 is expensive. Solved by persisting `ultima_pagina`, not by a framework.
+The one exception is mega-days: 2025-12-01 is 215 pages and ~1.5 hours, so a crash at page 200 is expensive. Persisting `ultima_pagina` solves that without a framework.
 
 > *Note 2026-09-23 (unit O1 design): both sentences above are superseded by what was built
-> before this unit. A crash mid-day leaves the committed pages **in `l0_paginas`** — the day
-> is the ledger's boundary, not L0's — and resumption is derived from those pages by
+> before this unit. A crash mid-day leaves the committed pages **in `l0_paginas`** (the day
+> is the ledger's boundary, not L0's), and resumption is derived from those pages by
 > `db/paginas_redactadas.py::reanudacion_almacenada` with a control page, **without an
 > `ultima_pagina` column**: a separate column would be a second assertion about the same
 > fact. The queue built by O1 (`cola_de_trabajo`, `0021`) therefore has no such column
 > (design DO1-3). The mega-day is 2025-11-03 (220 pages, ~41 min at `pageSize=10000`), not
-> 2025-12-01 — see `04-sync.md` §Pagination.*
+> 2025-12-01; see `04-sync.md` §Pagination.*
 
 ### The standard this project holds itself to
 
-Every other decision here rejected machinery the data does not justify — no Kafka, no vector store, no embeddings, no PDF parser. A Temporal server plus workers for a daily job that mostly does nothing would be the one place the project contradicts its own standard.
+Every other decision here rejected machinery the data does not justify: no Kafka, no vector store, no embeddings, no PDF parser. A Temporal server plus workers for a daily job that mostly does nothing would be the one place the project contradicts its own standard.
 
-**If durable-execution infrastructure is later wanted for its own sake, DBOS is the better fit** — a library on the Postgres already running, so workflow state and data commit together, with no separate server or worker fleet. The seam below makes that a wrapper, not a rewrite.
+**If durable-execution infrastructure is later wanted for its own sake, DBOS is the better fit.** It is a library on the Postgres already running, so workflow state and data commit together, with no separate server or worker fleet. The seam below makes that a wrapper, not a rewrite.
 
 ## The queue
 
@@ -55,10 +55,10 @@ work_item
   PRIMARY KEY (fuente, dia)
 ```
 
-Claim with `SELECT … FOR UPDATE SKIP LOCKED`. Exponential backoff via `disponible_en`. After N attempts, `dead_letter` — surfaced, never silently dropped.
+Claim with `SELECT … FOR UPDATE SKIP LOCKED`. Exponential backoff via `disponible_en`. After N attempts the item goes to `dead_letter`, where it is surfaced and never silently dropped.
 
-> *Built 2026-09-23 as `cola_de_trabajo (fuente, ventana)` — `ventana` ISO text like every
-> ledger, `fuente ∈ {bdns, boe}` (no `bdns_convocatorias` ingest exists), a `reclamada_en`
+> *Built 2026-09-23 as `cola_de_trabajo (fuente, ventana)`, with `ventana` ISO text like
+> every ledger, `fuente ∈ {bdns, boe}` (no `bdns_convocatorias` ingest exists), a `reclamada_en`
 > for the lease that a committed claim needs, and the dead-letter count served as a
 > `v_cobertura` companion per libro. Design:
 > [`2026-09-23-unidad-o1-cola-design.md`](../2026-09-23-unidad-o1-cola-design.md).*

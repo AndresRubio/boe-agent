@@ -7,23 +7,23 @@ one migration: `v_concesion_rollup`, the grants surface anyone may aggregate, **
 `importe`**; `v_adjudicacion`, the contracts surface, dropping no award and folding no
 unknown; and `v_cobertura`, a tall table of companions where every figure carries its
 numerator, its denominator and the name of its population, and **no figure carries a
-percentage**. No metric is computed here — that is P7.
+percentage**. No metric is computed here; that is P7.
 
 **Architecture:** DDL only. `migraciones/0014_vistas.sql` creates three views and nothing
 else; no table, no column, no index, no row. There is no new module in `db/`, because a view
 is not a projection and nothing recomputes it. The one optional piece of Python is a
 **read-only reporter** (`comandos/cobertura.py`, Task 4) that prints `v_cobertura` in the
-house line format — owner decision **O-S8-2**, recommended yes, droppable whole. **`0001`–
-`0013` are never edited.** **`0014` cannot be written before `0013` exists** (design DS8-7):
-`v_adjudicacion` reads `contrato.nif_organo` and `organo`, and a view is validated at
-creation.
+house line format. It is owner decision **O-S8-2**, recommended yes, droppable whole.
+**`0001`–`0013` are never edited.** **`0014` cannot be written before `0013` exists**
+(design DS8-7): `v_adjudicacion` reads `contrato.nif_organo` and `organo`, and a view is
+validated at creation.
 
 **Tech Stack:** Python 3.12, `uv` only (never pip). `psycopg[binary]`. `pytest`,
-`pytest-bdd`, `testcontainers` (`postgres:16-alpine`). **No new dependency** — `AGENTS.md`
+`pytest-bdd`, `testcontainers` (`postgres:16-alpine`). **No new dependency**: `AGENTS.md`
 requires asking before adding one. Task 1 and Task 2 add no Python at all.
 
 Spec: [`2026-09-22-unidad-s8-vistas-design.md`](../specs/2026-09-22-unidad-s8-vistas-design.md).
-Read it first; this plan implements it and does not restate its reasoning. The design's §7 is
+Read it first; this plan implements it and leaves its reasoning there. The design's §7 is
 the done-when table, and every mutation step below points at a row of it. The design's §3
 holds the SQL; take the view bodies from there, not from memory.
 
@@ -31,7 +31,7 @@ holds the SQL; take the view bodies from there, not from memory.
 
 - **S7 must have landed.** Before Step 1 of Task 1: `ls migraciones/0013_organos.sql` and
   `uv run pytest tests/db/test_organos.py -q -m db` green. If `0013` is not committed, **stop
-  and say so** — this unit has nothing to build on and a view written against a guessed
+  and say so**. This unit has nothing to build on, and a view written against a guessed
   column name fails at `CREATE VIEW`, which is the right failure at the wrong time.
 - **Domain names are Spanish, never translated** (`cobertura`, `libro`, `figura`, `ventana`,
   `numerador`, `denominador`, `poblacion`, `adjudicatario_sin_clave`). English only for
@@ -49,15 +49,15 @@ holds the SQL; take the view bodies from there, not from memory.
 - **No network.** This unit issues zero HTTP requests. There is no `red` test in it, and no
   task may re-capture a fixture.
 - **Every test is mutation-tested before it is committed:** break the production behaviour it
-  pins, run it, confirm red, restore. **Mutate the sentence the operator reads**, not only
-  the number in it (`pruebas.md`). **A mutation that does not bite is not a step that
-  passed** — S5 shipped three that did not (`PROGRESS.md` §20); if one here does not bite,
-  strengthen the assertion and record it inline in this file.
-- **Assert that the wrong value is absent, not only that the right one is present.** That is
-  the specific weakness that let three of S5's mutations survive.
-- **A migration, once applied, is frozen — and a view's body freezes with it.** Never edit
+  pins, run it, confirm red, restore. Mutate the sentence the operator reads as well as the
+  number in it (`pruebas.md`). **A mutation that does not bite is not a step that passed.**
+  S5 shipped three that did not (`PROGRESS.md` §20); if one here does not bite, strengthen
+  the assertion and record it inline in this file.
+- **Assert that the wrong value is absent, and that the right one is present.** Checking only
+  the right one let three of S5's mutations survive.
+- **A migration, once applied, is frozen, and a view's body freezes with it.** Never edit
   `0001`–`0013`. Add `0014` only. A correction after first apply is a `0015`.
-- **No percentage anywhere in `0014`.** Not in a column, not in a comment's worked example
+- **No percentage anywhere in `0014`**, whether in a column or in a comment's worked example
   presented as output. The pair is the contract.
 - **Gherkin steps are one line each.** pytest-bdd reads one step per line and treats a
   continuation as a new, unmatched step.
@@ -73,7 +73,7 @@ holds the SQL; take the view bodies from there, not from memory.
 
 | File | Responsibility |
 |---|---|
-| `migraciones/0014_vistas.sql` (create) | The three views. Nothing else. Never edits `0001`–`0013`. |
+| `migraciones/0014_vistas.sql` (create) | The three views and nothing else. Never edits `0001`–`0013`. |
 | `tests/db/test_vistas_esquema.py` (create) | Closed-set column lists; no `importe`; plain not materialised; `ventana` is `text`. `@pytest.mark.db`. |
 | `tests/db/test_vistas.py` (create) | Behaviour: row counts, no fan-out, the three states of `dominio_politica`, the denominators, the two grains, the absent soft-flag row. `@pytest.mark.db`. |
 | `src/boe_agent/comandos/cobertura.py` (create, **Task 4 only**) | Read-only reporter. The **twelfth** entry point. No `argparse`, no options, applies no migration. |
@@ -85,7 +85,7 @@ holds the SQL; take the view bodies from there, not from memory.
 | `tests/bdd/test_vistas.py` (create) | Step definitions for the above, one module for the group. |
 | `docs/superpowers/specs/storage/01-model.md` (modify) | §"Serving views": it names `lote` and a filter this unit refuses. |
 | `docs/superpowers/specs/storage/IMPLEMENTATION-ORDER.md` (modify) | §S8's **Done when** made falsifiable; the P7 line drawn. |
-| `docs/superpowers/specs/postproceso/IMPLEMENTATION-ORDER.md` (modify) | §P7 keeps the metrics, loses the companions S8 shipped. |
+| `docs/superpowers/specs/postproceso/IMPLEMENTATION-ORDER.md` (modify) | §P7 keeps the metrics and loses the companions S8 shipped. |
 | `docs/superpowers/specs/estado-actual.md` (modify) | S8's row; the frozen-migrations caveat to `0009`–`0014`. |
 | `PROGRESS.md` (modify) | §21, in the shape of §20. |
 
@@ -127,8 +127,8 @@ implement, **which population every figure was measured on and on what date**, a
 file deliberately does not do. A migration freezes on first apply and **a view's body freezes
 with it**, so a loose figure or a sloppy predicate here can never be corrected in place.
 
-Take every figure from design §1 and §4 and say for each which population it belongs to —
-population A is the read-only development database (41,170 current `concesion` rows, January
+Take every figure from design §1 and §4 and say for each which population it belongs to.
+Population A is the read-only development database (41,170 current `concesion` rows, January
 2025, migrations `0001`–`0008`, 2026-09-22) and population B is the 47 announcement fixtures
 (30 `contrato` rows, 4 of them with a masked NIF). **Never present an A figure as a B one.**
 
@@ -139,21 +139,21 @@ The header must also carry, because each stops being a decision on first apply:
   removing or reordering one needs `DROP VIEW` + `CREATE VIEW` there. Design DS8-1.
 - **(b) Why `v_concesion_rollup` has no `importe`**, with the 16.7× figure and the rule from
   `02-importes.md`, and why the column rule is *every domain column except `importe`, plus
-  `convocante_id`* rather than a curated list. DS8-6.
-- **(c) Why the payer join is `LEFT` and uses `IS NOT DISTINCT FROM`** — an inner join makes
+  `convocante_id`*, with no curated list. DS8-6.
+- **(c) Why the payer join is `LEFT` and uses `IS NOT DISTINCT FROM`.** An inner join makes
   the money vanish until a dimension is projected, and `=` silently nulls the 12 January
   payers whose `nivel3` is NULL (251 rows). Cite S5's correction; do not re-argue it.
 - **(d) Why `v_adjudicacion` has no `nif_adjudicatario IS NOT NULL` filter.** DS8-2, with
   the measured 0 of 30 nulls and 4 of 30 masked: the filter drops awards and this corpus
   cannot see it do so.
-- **(e) Why `dominio_politica` is not coalesced** — NULL, `0` and `> 0` are three different
+- **(e) Why `dominio_politica` is not coalesced.** NULL, `0` and `> 0` are three different
   answers and S7 built the `0` on purpose. DS8-3.
 - **(f) Why `v_cobertura` publishes no percentage**, quoting the rule `Cuota.porcentaje` in
   `db/entidades.py` already enforces: a quota over an empty population is not 0 %. DS8-4.
 - **(g) Why `v_cobertura` is tall with a nullable `ventana`**, and that the two grains must
   never be summed together. DS8-5.
 - **(h) Why `ventana` is never cast to `date`:** `l0_paginas.ventana` carries **no** ISO-date
-  CHECK — its four sibling ledgers do — so a range value is legal there today.
+  CHECK (its four sibling ledgers do), so a range value is legal there today.
 - **(i) Which figures are deliberately absent**, in one list: no soft-flag row for contracts
   (one amount column), no discard row for BOE (no edge filter, by design), no `finalidad`
   (the column does not exist on `concesion`), no reconciliation (it needs the network), and
@@ -161,7 +161,7 @@ The header must also carry, because each stops being a decision on first apply:
   `db/organos.py`, `db/entidades.py` or `comandos/conciliacion.py`. Design §4.2 and §4.3.
 
 Then the DDL, exactly as design §3 writes it. Three `CREATE VIEW` statements and nothing
-else — **no `CREATE INDEX`, no `ALTER`, no `INSERT`.**
+else: **no `CREATE INDEX`, no `ALTER`, no `INSERT`.**
 
 - [ ] **Step 2: Write the failing schema tests**
 
@@ -171,13 +171,13 @@ else — **no `CREATE INDEX`, no `ALTER`, no `INSERT`.**
 Cover, one test each:
 
 - the column set of `v_concesion_rollup` read from `information_schema.columns` is **exactly**
-  design §3.1's list — a closed set that must go red both when a column is missing and when
+  design §3.1's list, a closed set that must go red both when a column is missing and when
   one appears;
 - `'importe'` is **not** in that set, asserted separately so the failure message names the
-  rule and not a tuple diff;
+  rule instead of showing a tuple diff;
 - the column set of `v_adjudicacion` is exactly §3.2's, including `adjudicatario_sin_clave`;
 - `v_cobertura`'s columns are exactly `libro, figura, ventana, numerador, denominador,
-  poblacion` — **and no `porcentaje`**;
+  poblacion`, **with no `porcentaje`**;
 - `v_cobertura.ventana` has `data_type = 'text'`, and `numerador`/`denominador` are `numeric`;
 - all three appear in `information_schema.views` and **none** in `pg_matviews`;
 - an `INSERT` into any of the three fails (they are not updatable), so nobody mistakes a
@@ -186,20 +186,20 @@ Cover, one test each:
 - [ ] **Step 3: Run and confirm failure**
 
 Run: `uv run pytest tests/db/test_vistas_esquema.py -q -m db`
-Expected before Step 1's file exists: FAIL — `relation "v_concesion_rollup" does not exist`.
+Expected before Step 1's file exists: FAIL with `relation "v_concesion_rollup" does not exist`.
 If the order forces the migration to be written first, the confirmation of failure is done by
 mutation in Step 5 instead, and **say so in the commit**.
 
 - [ ] **Step 4: Confirm the migration is well-formed and additive**
 
-- `uv run pytest tests/db/test_migraciones.py -q -m db` — the runner accepts the new file and
+- `uv run pytest tests/db/test_migraciones.py -q -m db`: the runner accepts the new file and
   still rejects an edit to an applied one.
 - `git diff --stat migraciones/` must show **only** `0014_vistas.sql` added. If it shows
   `0013_organos.sql`, stop: that is the one thing this task must not do.
 - `grep -nE 'CREATE (TABLE|INDEX)|ALTER |INSERT |MATERIALIZED' migraciones/0014_vistas.sql`
   must print nothing.
 - `grep -n '::date' migraciones/0014_vistas.sql` must print nothing (design C10).
-- `uv run pytest tests/guardas/ -q` — the `importe` guard already scans `migraciones/*.sql`,
+- `uv run pytest tests/guardas/ -q`: the `importe` guard already scans `migraciones/*.sql`,
   so it now scans this file too. It must be green **and** you must confirm by hand that it
   does scan it: add `sum(importe)` to a comment in `0014`, watch that guard go red, remove it.
   A guard that silently skips the new file is the defect it exists to prevent.
@@ -220,7 +220,7 @@ For each: break it, confirm red, restore.
 6. Edit `0013_organos.sql` and run `tests/db/test_migraciones.py -m db` → `MigracionAlterada`.
    Restore immediately.
 
-- [ ] **Step 6: Commit** — `migraciones/0014_vistas.sql`,
+- [ ] **Step 6: Commit**: `migraciones/0014_vistas.sql`,
   `tests/db/test_vistas_esquema.py`, by explicit path.
 
 ---
@@ -233,7 +233,7 @@ For each: break it, confirm red, restore.
 **Needs:** Task 1.
 
 **Interfaces:** no production code. This task adds tests only, and the only way it changes
-`0014` is if a test proves the SQL wrong — in which case `0014` is **amended before it is
+`0014` is if a test proves the SQL wrong. In that case `0014` is **amended before it is
 ever applied to a persistent database**, and the commit says so.
 
 - [ ] **Step 1: Write the failing tests**
@@ -241,7 +241,7 @@ ever applied to a persistent database**, and the commit says so.
 `tests/db/test_vistas.py`, `@pytest.mark.db`, mirroring `tests/db/test_convocantes.py`. Every
 population is built by inserting rows directly into `concesion`, `contrato`, `cuarentena`,
 `l0_paginas`, `organo` and `observaciones_boe`, and **each test states in a comment where its
-values come from** — the fixture corpus or the dev-database measurement, never this plan.
+values come from**: the fixture corpus or the dev-database measurement, never this plan.
 
 ```python
 class TestElRollupNoPierdeNiMultiplicaFilas:
@@ -306,11 +306,11 @@ class TestLasCompaneras:
 
 Run: `uv run pytest tests/db/test_vistas.py -q -m db`
 Expected: FAIL. Write the tests before reading `0014` again, so that a test that passes
-immediately is a suspect and not a success — and check each one you expected to fail did.
+immediately counts as a suspect. Check that each one you expected to fail did.
 
 - [ ] **Step 3: Fix what the tests prove wrong, in `0014`, and nowhere else**
 
-If a test is red because the SQL is wrong, amend `0014` — it has been applied to no
+If a test is red because the SQL is wrong, amend `0014`. It has been applied to no
 persistent database, so it is still editable, and this is the last task at which that is
 true. If a test is red because the test is wrong, fix the test and **say which in the
 commit**. Do not add a fourth view, a column or an index to make a test pass.
@@ -330,7 +330,7 @@ For each: break it in `0014`, confirm red, restore.
 4. Add `AND nif_adjudicatario IS NOT NULL` to `v_adjudicacion` → the null-NIF test must fail.
 5. Drop the `LIKE '%*%'` half of `adjudicatario_sin_clave` → the masked test must fail
    **and** `contratos / adjudicatario sin clave` must move. If only one bites, the other
-   assertion is checking presence rather than value; strengthen it.
+   assertion is only checking presence; strengthen it so it checks the value.
 6. `coalesce(o.dominio_politica, 0)` → the NULL test and the not-the-same-row test must both
    fail.
 7. Make the `no atribuidos` denominator `(SELECT count(*) FROM entidad)` → C6's test must
@@ -345,7 +345,7 @@ For each: break it in `0014`, confirm red, restore.
 13. Add a fourth view `v_prueba AS SELECT 1 AS x` → C13's test must fail. Restore; it is not
     committed.
 
-- [ ] **Step 6: Commit** — `tests/db/test_vistas.py`, plus `migraciones/0014_vistas.sql`
+- [ ] **Step 6: Commit**: `tests/db/test_vistas.py`, plus `migraciones/0014_vistas.sql`
   **only if Step 3 amended it**, by explicit path.
 
 ---
@@ -364,9 +364,9 @@ For each: break it in `0014`, confirm red, restore.
 
 - [ ] **Step 1: Write the features**
 
-English keywords, Spanish domain nouns verbatim, per `pruebas.md`. **Tag the scenarios, not
-the features**, with `@db`. **One line per step** — pytest-bdd reads one step per line and
-treats a continuation as a new, unmatched step, which is the error S5's plan shipped.
+English keywords, Spanish domain nouns verbatim, per `pruebas.md`. Put the `@db` tag on the
+scenarios; the features carry none. **One line per step**: pytest-bdd reads one step per line
+and treats a continuation as a new, unmatched step, which is the error S5's plan shipped.
 
 ```gherkin
 Feature: el rollup no sirve importe
@@ -391,11 +391,11 @@ Run: `uv run pytest tests/bdd/ -q -m db`
 
 - [ ] **Step 4: Mutation-test every scenario**
 
-Per `pruebas.md`, no exceptions: a scenario never observed failing is a promise, not a test.
-Reuse Task 1 mutation 1 and Task 2 mutations 4 and 12 — one per feature — and confirm **each
-named scenario** goes red, not merely that the run does.
+Per `pruebas.md`, no exceptions: a scenario never observed failing has not been tested.
+Reuse Task 1 mutation 1 and Task 2 mutations 4 and 12, one per feature, and confirm that
+**each named scenario** goes red individually.
 
-- [ ] **Step 5: Commit** — the three feature files and the step module, by explicit path.
+- [ ] **Step 5: Commit**: the three feature files and the step module, by explicit path.
 
 ---
 
@@ -406,20 +406,20 @@ named scenario** goes red, not merely that the run does.
 - Modify: `tests/apoyo/test_puntos_de_entrada.py`, `AGENTS.md`,
   `docs/superpowers/specs/arquitectura.md`
 
-**Needs:** Task 1. **Independent of Task 3.** **Skippable whole** — if the owner declines,
+**Needs:** Task 1. **Independent of Task 3.** **Skippable whole**: if the owner declines,
 skip to Task 5 and record the decision there.
 
-**The case, and it is measured:** the views need no command to exist, because the migration
+The case for it is measured. The views need no command to exist, because the migration
 runner every command already calls applies them. But **there is no `psql` on this machine**
 (`command not found`, 2026-09-22), so a view nobody can read is a figure nobody can state,
-and the house format for a published figure — `numerador/denominador [poblacion]` — lives in
+and the house format for a published figure, `numerador/denominador [poblacion]`, lives in
 Python and nowhere else.
 
 **Interfaces:**
 - Consumes: `db.conexion.conectar`, `db.migraciones.{EsquemaIncompleto, exigir_tablas}`.
 - Produces: `python -m boe_agent.comandos.cobertura`. A script, not a CLI: no `argparse`, no
   options, no window.
-- **Applies no migration and writes nothing** — the third read-only mode of the project,
+- **Applies no migration and writes nothing.** It is the third read-only mode of the project,
   after `barrido --completitud` and `comandos/conciliacion.py`. Applying a migration freezes
   its checksum forever, comments included; that gesture stays the owner's.
 - **Nothing imports this module.**
@@ -436,7 +436,7 @@ Expected: FAIL, twice, in this order, and **both must be seen**:
    `"twelve"`.
 
 Then add `"twelve": 12` to `NUMEROS`. If S7 has not yet moved the count to eleven, **stop and
-say so** — two units moving the same count in one tree is how it ends up moving in one
+say so**. Two units moving the same count in one tree is how it ends up moving in one
 document and not the others, twice on this repository's record.
 
 - [ ] **Step 2: Write the failing tests**
@@ -461,7 +461,7 @@ class TestLaFraseQueLeeElOperador:
         ...
 ```
 
-**Every assertion must check the wrong value is absent, not only that the right one is
+**Every assertion must check that the wrong value is absent as well as that the right one is
 present.** Three of S5's Task 4 mutations survived that exact weakness.
 
 - [ ] **Step 3: Implement**
@@ -469,7 +469,7 @@ present.** Three of S5's Task 4 mutations survived that exact weakness.
 Mirror `comandos/conciliacion.py`'s read-only `_main`: `conectar`, `exigir_tablas` on the
 tables the views need, `SELECT * FROM v_cobertura ORDER BY libro, figura, ventana NULLS
 FIRST`, print, `conn.rollback()`, close in a `finally`. Reuse `db.entidades.Cuota` and its
-`porcentaje` rather than formatting a ratio by hand — that is where "a quota over an empty
+`porcentaje` rather than formatting a ratio by hand. That is where "a quota over an empty
 population is not 0 %" is already decided, and a second formatter is a second definition.
 `_main`'s docstring carries the literal `No sale a la red.` and a `Por qué:` of ≤ 4 lines
 saying why it never applies migrations. **Exit 0 always.**
@@ -501,7 +501,7 @@ matches `comandos/__init__.py`'s own docstring.
 6. Make `_main` exit non-zero when a quota is below 100 % → the exit-code test must fail.
 7. Print `0 %` for an empty population instead of `sin denominador` → its test must fail.
 
-- [ ] **Step 7: Commit** — `src/boe_agent/comandos/cobertura.py`,
+- [ ] **Step 7: Commit**: `src/boe_agent/comandos/cobertura.py`,
   `tests/comandos/test_cobertura.py`, `tests/apoyo/test_puntos_de_entrada.py`, `AGENTS.md`,
   `docs/superpowers/specs/arquitectura.md`, by explicit path.
 
@@ -516,16 +516,16 @@ matches `comandos/__init__.py`'s own docstring.
 
 **Needs:** Task 3, and Task 4 if it was done.
 
-**Interfaces:** none — this task produces corrections, not code.
+**Interfaces:** none. This task produces corrections, not code.
 
 - [ ] **Step 1: Correct `01-model.md` §"Serving views".** Three errors, amended in the style
-  that file already uses for the `-> entidad` and `convocante` amendments — say what it said
-  before and why it changed, never silently overwrite.
+  that file already uses for the `-> entidad` and `convocante` amendments: say what it said
+  before and why it changed, and never overwrite silently.
   - It says `v_adjudicacion` is *"lots where `nif_adjudicatario IS NOT NULL`"*. There is no
     `lote` table; there is `contrato`, where a row **is** an award and a null or masked NIF
     means only that the key is missing. Give the measurement: 0 of 30 nulls, 4 of 30 masked.
   - It says `v_cobertura` is *"quarantine rate, unattributed share, discard counts, soft-flag
-    rates"* — four rates. What is built publishes pairs and **never a rate**, and the
+    rates"*, four rates. What is built publishes pairs and **never a rate**, and the
     soft-flag companion **does not exist for contracts**. Say why both.
   - Its `concesion` sketch still carries `finalidad`, a column that does not exist. That is
     not S8's to fix in the model's grants block, but S8 is the unit that found the serving
@@ -534,7 +534,7 @@ matches `comandos/__init__.py`'s own docstring.
 
 - [ ] **Step 2: Rewrite `IMPLEMENTATION-ORDER.md` §S8's Done when.** Today it is *"every
   published figure can state its own quarantine rate, unattributed share, discard count and
-  soft-flag rate"* — a sentence no test can fail, because "every published figure" names no
+  soft-flag rate"*, a sentence no test can fail, because "every published figure" names no
   population. Replace it with design §7's clauses, **each naming something that can fail**,
   and say plainly which companions **do not exist and why** (contracts have no soft flag; BOE
   has no discard count), so a later reader does not read an absent row as a bug. Add the
@@ -544,7 +544,7 @@ matches `comandos/__init__.py`'s own docstring.
   the metrics and their companions. S8 delivered the companions and the two populations; P7
   keeps every metric and the enforcement that no metric renders without joining
   `v_cobertura`. Amend its **Done when** so it points at `v_cobertura` rather than implying
-  P7 will define coverage figures of its own — a second definition of "unattributed share" is
+  P7 will define coverage figures of its own: a second definition of "unattributed share" is
   the defect S8 exists to prevent.
 
 - [ ] **Step 4: Correct `estado-actual.md`.** Add S8's row to the Built table. Amend the
@@ -553,8 +553,8 @@ matches `comandos/__init__.py`'s own docstring.
 
 - [ ] **Step 5: Record the unit in `PROGRESS.md` §21**, as §20 records S5: the commit table,
   what it delivers, **the figures with their populations and denominators**, what the plan
-  and design said that executing them contradicted, and — the line the section exists to
-  carry — that `0014` is applied to no persistent database, so the unit closes **on a
+  and design said that executing them contradicted, and, the line the section exists to
+  carry, that `0014` is applied to no persistent database, so the unit closes **on a
   demonstration, not on a run**. **Do not copy this plan's or the design's figures as if they
   were a run's.** State the two owner decisions and how they were answered (O-S8-1: no date
   on `v_adjudicacion`; O-S8-2: reporter or not), and that the first read of `v_cobertura` on
@@ -568,31 +568,29 @@ grep -rn 'eleven entry\|Eleven entry\|eleven of them' AGENTS.md docs/ src/
 grep -rn 'lote\b' docs/superpowers/specs/storage/01-model.md
 grep -rn 'finalidad' docs/superpowers/specs/storage/01-model.md
 ```
-Every hit is either already amended by Steps 1–4, or is a new one to amend here.
+Every hit is either already amended by Steps 1–4 or is a new one to amend here.
 
-- [ ] **Step 7: Commit** — the five documents, by explicit path.
+- [ ] **Step 7: Commit**: the five documents, by explicit path.
 
 ---
 
 ## What this plan does not do
 
-Named so that a later reader does not take the silence for an oversight.
-
-- **It computes no metric.** No concentration, no HHI, no procedure mix, no timing, no
+- It computes no metric. No concentration, no HHI, no procedure mix, no timing, no
   deserted-lot rate. Those are P7, and the line is design §2.
-- **It restates no figure that already has an owner in Python.** The payer and buyer
+- It restates no figure that already has an owner in Python. The payer and buyer
   coverages, the `forma_juridica` and UTE quotas, the reconciliation and its retained
   quarantine euros stay where they are defined. Design §4.3.
-- **It adds no column, no table and no index.** If a view wants a column that does not exist,
-  the answer is that it cannot be computed from what is stored — design §4.2 lists them —
-  never an `ALTER TABLE` smuggled into a serving unit.
-- **It does not materialise anything.** Design §5 measures why: 24.8 ms for the rollup's
+- It adds no column, no table and no index. If a view wants a column that does not exist,
+  the answer is that it cannot be computed from what is stored (design §4.2 lists them), and
+  no `ALTER TABLE` gets smuggled into a serving unit.
+- It does not materialise anything. Design §5 measures why: 24.8 ms for the rollup's
   projection over 41,170 rows, 10.2 ms for the aggregates, 0.3 ms for the per-ventana group.
-- **It does not give `v_adjudicacion` a date.** `contrato` has none and S7 adds none. O-S8-1
+- It does not give `v_adjudicacion` a date. `contrato` has none and S7 adds none. O-S8-1
   recommends adding `fecha_publicacion` in the next unit that touches the parser, not here.
-- **It does not edit `0001`–`0013`**, including `0010`, whose §"Serving views" sibling in
+- It does not edit `0001`–`0013`, including `0010`, whose §"Serving views" sibling in
   `01-model.md` it contradicts. The contradiction is amended in the document, not in the
   frozen file.
-- **It applies `0014` to no persistent database.** Every test uses a throwaway container; the
+- It applies `0014` to no persistent database. Every test uses a throwaway container; the
   first real apply is the owner's, and it freezes `0009`–`0014` together.
-- **It issues zero HTTP requests and has no `red` test.**
+- It issues zero HTTP requests and has no `red` test.

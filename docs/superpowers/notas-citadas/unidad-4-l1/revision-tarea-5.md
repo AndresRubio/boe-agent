@@ -6,7 +6,7 @@ exist, and how far to trust them: [`../README.md`](../README.md).
 
 ## The whole file
 
-Cited by: `tests/comandos/test_proyeccion.py:478`, `tests/comandos/test_proyeccion.py:859`, `tests/comandos/test_proyeccion.py:941`, `tests/comandos/test_proyeccion.py:1019`, `tests/comandos/test_proyeccion.py:1086`, `tests/comandos/test_proyeccion.py:1092`, `tests/comandos/test_proyeccion.py:1117`, `tests/comandos/test_proyeccion.py:1145`, `tests/comandos/test_proyeccion.py:1523`, `tests/comandos/test_proyeccion.py:1551`, `tests/comandos/test_proyeccion.py:1624`, `PROGRESS.md:1749`, `PROGRESS.md:1866-1873`, `PROGRESS.md:2063`.
+Cited by: `tests/comandos/test_proyeccion.py:478`, `tests/comandos/test_proyeccion.py:859`, `tests/comandos/test_proyeccion.py:941`, `tests/comandos/test_proyeccion.py:1019`, `tests/comandos/test_proyeccion.py:1086`, `tests/comandos/test_proyeccion.py:1092`, `tests/comandos/test_proyeccion.py:1117`, `tests/comandos/test_proyeccion.py:1145`, `tests/comandos/test_proyeccion.py:1523`, `tests/comandos/test_proyeccion.py:1551`, `tests/comandos/test_proyeccion.py:1624`, `PROGRESS.md:1749`, `PROGRESS.md:1868-1875`, `PROGRESS.md:2062`.
 
 Source lines 1–1093:
 

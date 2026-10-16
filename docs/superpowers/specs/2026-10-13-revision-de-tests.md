@@ -41,7 +41,7 @@ How to read the lists:
 
 The reviewers flagged about 740 tests in total. That count includes both halves of about 70 BDD/unit pairs, and only one side of each pair should go (§3). The net is **about 650 tests, roughly 16% of the suite, that catch nothing the rest of the suite does not already catch.**
 
-**What is good, and it is a lot.** The core invariants are tested the way `pruebas.md` asks:
+The core invariants are tested the way `pruebas.md` asks:
 - Zero writes are proven with statement spies that carry canaries, with `xmin` snapshots and with the sequence's `last_value`.
 - Boundaries are tested as hand-worked pairs on the measured populations (289/291 passes, 290/291 fails).
 - Expected values come from independent oracles, not from the output (`percentile_disc`, a separate SELECT, the money partition recomputed in Python).
@@ -49,7 +49,7 @@ The reviewers flagged about 740 tests in total. That count includes both halves 
 - The schema is checked against living Python constants (`MASCARA`, the NIF regexes, `TIPOS`, `ACCIONES`).
 - Text-to-SQL security is tested adversarially: a DNI cut in half, leaks through EXPLAIN, `pg_stats`, COPY and error text, and a double ROLLBACK.
 
-**Where the waste comes from.** It is not careless tests. It is review rounds that added a stronger test and kept the weaker one, checks on migrations that have since been frozen, and a BDD layer whose design note says *"Overlap is accepted"*.
+The waste comes from review rounds that added a stronger test and kept the weaker one, from checks on migrations that have since been frozen, and from a BDD layer whose design note says *"Overlap is accepted"*.
 
 ---
 
@@ -426,7 +426,7 @@ This reverses "Overlap is accepted", so it is your call.
 
 ## Cost
 
-The full offline run ended with 4,100 passed, 12 deselected and 1 xfailed. It took 19m48s, inflated because ten reviewers were running Docker tests at the same time. What the timings show:
+The full offline run ended with 4,100 passed, 12 deselected and 1 xfailed. It took 19m48s, inflated because ten reviewers were running Docker tests at the same time.
 
 - **Four tests take 10 s each.** They are `pregunta/test_flujo.py` ×2, `db/test_roles_demo.py::…mas_de_diez_segundos…` and `pregunta/test_ejecucion.py::test_el_tiempo`. §4 and §5 delete or merge three of them, saving 30 s.
 - **The planner tests** (`TestElIndiceQueSirveAlPasoDeLapidas`, 3 × ~3 s) fill 51,100 rows each time.

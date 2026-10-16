@@ -139,7 +139,7 @@ secas»*, y el fragmento «`btrim` quita» suprimido.
 
 ## M-11 (revisión de rama)
 
-Cited by: `migraciones/0008_entidades.sql:72`, `docs/superpowers/specs/storage/03-entidades.md:42`.
+Cited by: `migraciones/0008_entidades.sql:72`, `docs/superpowers/specs/storage/03-entidades.md:43`.
 
 Source lines 335–366:
 
@@ -276,7 +276,7 @@ conviene marcarlo: *«reading of O2 by unit 5 (not O2's own words): BOE has no
 
 ## m-11 (revisión de rama)
 
-Cited by: `docs/superpowers/specs/storage/03-entidades.md:202`.
+Cited by: `docs/superpowers/specs/storage/03-entidades.md:205`.
 
 Source lines 465–471:
 

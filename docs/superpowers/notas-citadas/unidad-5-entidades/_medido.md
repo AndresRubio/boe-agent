@@ -6,7 +6,7 @@ exist, and how far to trust them: [`../README.md`](../README.md).
 
 ## «La muestra»
 
-Cited by: `migraciones/0008_entidades.sql:12`, `migraciones/0008_entidades.sql:43`, `docs/superpowers/specs/hechos-medidos.md:29`, `tests/fixtures/README.md:318`.
+Cited by: `migraciones/0008_entidades.sql:12`, `migraciones/0008_entidades.sql:43`, `docs/superpowers/specs/hechos-medidos.md:31`, `tests/fixtures/README.md:318`.
 
 Source lines 21–73:
 
@@ -338,7 +338,7 @@ público. Sirve como **verificación**, no como clave.
 
 ## «Decisiones que esta unidad no puede tomar sola» — the open questions D-1 to D-7
 
-Cited by, as D-1 open: `docs/superpowers/specs/pendientes.md:86`, `docs/superpowers/specs/postproceso/IMPLEMENTATION-ORDER.md:15`, `docs/superpowers/specs/postproceso/IMPLEMENTATION-ORDER.md:25`, `docs/superpowers/specs/postproceso/IMPLEMENTATION-ORDER.md:38`, `docs/superpowers/specs/postproceso/IMPLEMENTATION-ORDER.md:51`, `docs/superpowers/specs/postproceso/01-derivadas.md:8`, `docs/superpowers/specs/postproceso/01-derivadas.md:107`, `docs/superpowers/specs/postproceso/02-busqueda.md:117`, `docs/superpowers/specs/storage/00-decisions.md:12`, `docs/superpowers/specs/storage/03-entidades.md:149`, `docs/superpowers/specs/storage/03-entidades.md:231`, `docs/superpowers/specs/2026-09-22-unidad-p1-tipo-entidad-design.md:8`, `migraciones/0016_tipo_entidad.sql:66`, `src/boe_agent/datos/tipo_entidad_prefijos.csv:15`; as D-6 `docs/superpowers/specs/ingestion/08-measurements.md:157`; as D-7 open `docs/superpowers/specs/storage/03-entidades.md:293`. These cite `PLAN.md`, but the plan holds the coordinator's answers (D-1, D-2, D-5, D-6, D-7) and the owner's (O1 for D-3, O2 for D-4); the questions, and D-1's four options, are here.
+Cited by, as D-1 open: `docs/superpowers/specs/pendientes.md:86`, `docs/superpowers/specs/postproceso/IMPLEMENTATION-ORDER.md:15`, `docs/superpowers/specs/postproceso/IMPLEMENTATION-ORDER.md:25`, `docs/superpowers/specs/postproceso/IMPLEMENTATION-ORDER.md:33`, `docs/superpowers/specs/postproceso/IMPLEMENTATION-ORDER.md:51`, `docs/superpowers/specs/postproceso/01-derivadas.md:8`, `docs/superpowers/specs/postproceso/01-derivadas.md:107`, `docs/superpowers/specs/postproceso/02-busqueda.md:117`, `docs/superpowers/specs/storage/00-decisions.md:12`, `docs/superpowers/specs/storage/03-entidades.md:152`, `docs/superpowers/specs/storage/03-entidades.md:234`, `docs/superpowers/specs/2026-09-22-unidad-p1-tipo-entidad-design.md:8`, `migraciones/0016_tipo_entidad.sql:66`, `src/boe_agent/datos/tipo_entidad_prefijos.csv:15`; as D-6 `docs/superpowers/specs/ingestion/08-measurements.md:159`; as D-7 open `docs/superpowers/specs/storage/03-entidades.md:296`. These cite `PLAN.md`, but the plan holds the coordinator's answers (D-1, D-2, D-5, D-6, D-7) and the owner's (O1 for D-3, O2 for D-4); the questions, and D-1's four options, are here.
 
 Source lines 669–744:
 

@@ -6,7 +6,7 @@ exist, and how far to trust them: [`../README.md`](../README.md).
 
 ## §4 `grandesbeneficiarios`
 
-Cited by: `docs/superpowers/specs/ingestion/08-measurements.md:165`, `tests/fuentes/test_bdns_grandes_beneficiarios.py:10`.
+Cited by: `docs/superpowers/specs/ingestion/08-measurements.md:167`, `tests/fuentes/test_bdns_grandes_beneficiarios.py:10`.
 
 Source lines 328–337:
 
@@ -86,7 +86,7 @@ bastantes menos que las filas — la unidad 5 ya lo había visto en la página 0
 
 ## §4.3 La fracción con NIF extraíble — el número que más importa
 
-Cited by: `tests/fixtures/capturar_grandes_beneficiarios.py:135`, `tests/fixtures/README.md:631`, `tests/fixtures/README.md:635`, `tests/comandos/test_conciliacion.py:191`.
+Cited by: `tests/fixtures/capturar_grandes_beneficiarios.py:135`, `tests/fixtures/README.md:630`, `tests/fixtures/README.md:634`, `tests/comandos/test_conciliacion.py:191`.
 
 Source lines 384–436:
 

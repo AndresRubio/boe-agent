@@ -4,11 +4,11 @@ S8 drew the line: *"S8 publishes no metric. It publishes the two populations a m
 would be computed over, and the companions every metric will have to carry. P7 publishes
 the metrics and enforces the carrying."* This unit builds the metrics `04-metricas.md`
 lists as computable today, on top of `v_concesion_rollup`, `v_adjudicacion` and the
-dimensions, and makes the carrying **structural**: every metric view names its `libro`, the
+dimensions, and makes the carrying structural: every metric view names its `libro`, the
 reporter cannot print a metric without printing that libro's `v_cobertura` rows after it,
 and no metric view defines a coverage figure of its own.
 
-**Zero live requests were spent on this document.** Every figure is a read-only `SELECT`
+Zero live requests were spent on this document. Every figure is a read-only `SELECT`
 over the dev database on 5433 (January 2025 BDNS, 41,170 current grants, 421 convocantes,
 27,374 entidades; one BOE day, 7 contracts, 7 órganos), taken 2026-09-23. Nothing was
 written.
@@ -29,7 +29,7 @@ no-NIF bucket is one recipient per `idPersona`, never one lump.
 | | value |
 |---|---:|
 | convocantes with money | 421 (0 rollup rows without a convocante) |
-| convocantes with **one** recipient (top-1 = 100%, HHI = 10,000) | **126 of 421** |
+| convocantes with one recipient (top-1 = 100%, HHI = 10,000) | 126 of 421 |
 | convocantes with HHI > 2,500 | 277 of 421 |
 | median HHI | 3,926 |
 
@@ -49,14 +49,14 @@ the analyst's.
 
 ### 1.2 Funder dependency per recipient
 
-27,374 recipients; **26,501 (96.8%) received from exactly one convocante** in the month, so
+27,374 recipients; 26,501 (96.8%) received from exactly one convocante in the month, so
 "share from the largest funder" is 100% for almost everyone on a one-month base. The view
 exists because the backfill will change that; the January value is a floor, not a figure.
 
 ### 1.3 Repeat pairs
 
-28,263 distinct (convocante, recipient) pairs; 3,968 carry more than one grant. **Across
-periods** the count is **0**, by construction: one award month is loaded. The view counts
+28,263 distinct (convocante, recipient) pairs; 3,968 carry more than one grant. Across
+periods the count is 0, by construction: one award month is loaded. The view counts
 distinct award months per pair and the test seeds two months.
 
 ### 1.4 Composition, `ayuda_equivalente` (grants) and `importe_adjudicacion` (contracts)
@@ -68,7 +68,7 @@ distinct award months per pair and the test seeds two months.
 | `instrumento` | 1 SUBVENCIÓN 694,230,815 · 2 PRÉSTAMO 20,494,260 (importe 107,262,248) · 4 GARANTÍA 18,497,709 (importe 174,437,708) · 5 · 7 |
 | `dominio_politica` (contracts) | 10 → 2,157,000 · 16 → 124,243.67 · 0 → 84,125 · 2 → 76,047.78 · 11 → 50,160 · 3 → 12.06 |
 
-**`finalidad` is not computable** — `concesion` has no such column (S8 §4.2), so "money by
+`finalidad` is not computable: `concesion` has no such column (S8 §4.2), so "money by
 `finalidad`" stays absent, named. `ayuda_equivalente` and never `importe`, per S8: for
 PRÉSTAMO and GARANTÍA the two differ by 5–9×.
 
@@ -82,8 +82,8 @@ days of each award month against the month's euros, never as a claim about why.
 ### 1.6 Contracts, and what is not there
 
 7 current contracts, 7 órganos, one each, €2,491,588.51; largest `Q2828001D` €2,157,000
-(dominio 10). Cross-ledger overlap: **0 of 7** awardee NIFs have an `entidad` row. Procedure
-mix, deserted lots and the decision-16 removals are **not computable** from `contrato`
+(dominio 10). Cross-ledger overlap: 0 of 7 awardee NIFs have an `entidad` row. Procedure
+mix, deserted lots and the decision-16 removals are not computable from `contrato`
 (S8 §4.2) and are named absent, not zero. The award-route share is gated on P4/P5.
 
 ---
@@ -91,7 +91,7 @@ mix, deserted lots and the decision-16 removals are **not computable** from `con
 ## 2. What P7 builds — migration `0019`
 
 Every view is plain (S8 §5 measured plain views as adequate), named `v_metrica_*`, and
-carries a `libro` column (`'concesiones'` or `'contratos'`) as its **first** column. That
+carries a `libro` column (`'concesiones'` or `'contratos'`) as its first column. That
 prefix and that column are what the enforcement reads.
 
 | view | grain | columns after `libro` |
@@ -99,18 +99,18 @@ prefix and that column are what the enforcement reads.
 | `v_metrica_concentracion_convocante` | one row per convocante with current grants | `convocante_id, concesiones, beneficiarios, euros, euros_top1, euros_top3, hhi` (`hhi` = Σ share² × 10,000, `numeric`) |
 | `v_metrica_dependencia_beneficiario` | one row per recipient key | `clave, concesiones, convocantes, euros, euros_convocante_principal, convocante_principal` |
 | `v_metrica_pares_repetidos` | one row per (convocante, recipient) | `convocante_id, clave, concesiones, meses_distintos, euros` |
-| `v_metrica_composicion` | tall: one row per (eje, valor) | `eje ∈ {tipo_entidad, nivel1, instrumento, dominio_politica}, valor text, filas, euros`; grants axes over `v_concesion_rollup` (+ `entidad` for `tipo_entidad`, only joined rows — the rest is `beneficiario sin fila en entidad` in `v_cobertura`), contracts axis over `v_adjudicacion` |
+| `v_metrica_composicion` | tall: one row per (eje, valor) | `eje ∈ {tipo_entidad, nivel1, instrumento, dominio_politica}, valor text, filas, euros`; grants axes over `v_concesion_rollup` (+ `entidad` for `tipo_entidad`, only joined rows; the rest is `beneficiario sin fila en entidad` in `v_cobertura`), contracts axis over `v_adjudicacion` |
 | `v_metrica_fin_de_mes` | one row per award month | `mes, concesiones, euros, euros_ultimo_dia, euros_ultimos_3_dias` |
-| `v_metrica_concentracion_organo` | one row per órgano with current contracts | `nif_organo, contratos, adjudicatarios, euros, euros_top1, hhi` (the masked/NULL awardee keys count as their own recipient each — `adjudicatario_sin_clave` rows are **excluded** from the recipient count and their euros reported in `euros_sin_clave`) |
-| `v_metrica_solapamiento` | one row per NIF present in both ledgers | `nif, contratos, euros_contratos, concesiones, euros_concesiones` — two columns, **never summed** |
+| `v_metrica_concentracion_organo` | one row per órgano with current contracts | `nif_organo, contratos, adjudicatarios, euros, euros_top1, hhi` (the masked/NULL awardee keys count as their own recipient each; `adjudicatario_sin_clave` rows are excluded from the recipient count and their euros reported in `euros_sin_clave`) |
+| `v_metrica_solapamiento` | one row per NIF present in both ledgers | `nif, contratos, euros_contratos, concesiones, euros_concesiones`; two columns, never summed |
 
 > *2026-09-24, unit P7b: these two views read `nif_adjudicatario` as stored; migration
 > `0025` re-creates both with `upper(nif_adjudicatario)`, the awardee identity F1 and P3b
 > already use. See [the P7b design](2026-09-24-unidad-p7b-nif-adjudicatario-design.md).*
 
-**Shares are served as pairs** (`euros_top1`, `euros`), not as percentages, so the
-reporter computes the ratio and carries the population name — the same rule `v_cobertura`
-follows; `hhi` is the one derived number because it has no pair form.
+Shares are served as pairs (`euros_top1`, `euros`), not as percentages, so the
+reporter computes the ratio and carries the population name, the same rule `v_cobertura`
+follows. `hhi` is the one derived number because it has no pair form.
 
 ### 2.1 The enforcement
 
@@ -119,13 +119,13 @@ follows; `hhi` is the one derived number because it has no pair form.
    it serves has at least one `v_cobertura` row. A metric view without the column, or with
    a libro that has no companions, fails the suite.
 2. `comandos/metricas.py` (fifteenth entry point, read-only, through `db/lectura.leer`)
-   prints each view and, **immediately after each one**, the block
+   prints each view and, immediately after each one, the block
    `compañeras [<libro>]:` with that libro's `v_cobertura` rows (`ventana IS NULL`) in the
    `numerador/denominador = % [poblacion]` form of `comandos/cobertura.py`. A metric block
    without its companions block is a failing test.
-3. **No metric view defines a coverage figure.** A text test asserts `0019` contains no
+3. No metric view defines a coverage figure. A text test asserts `0019` contains no
    `FILTER (WHERE … IS NULL)` over `nif_beneficiario`, no `resuelta_en`, no
-   `registros_descartados` — the predicates that belong to `v_cobertura`.
+   `registros_descartados`, the predicates that belong to `v_cobertura`.
 4. The composition block is printed under the fixed caveat
    `AVISO_PRIORIDADES` (`04-metricas.md`: record counts are not euros, grants are not
    spending; health and defence are funded through budgets and contracts). The test asserts
@@ -143,7 +143,7 @@ follows; `hhi` is the one derived number because it has no pair form.
 | **P7-C4** | Every `v_metrica_*` view has `libro` first and its libro has companions (schema test). | Drop `libro` from one view → red. |
 | **P7-C5** | The reporter prints `compañeras [concesiones]:` after every grants view and `[contratos]` after every contracts view, and the caveat before composition. | Delete the companions block → red; move the caveat below → red. |
 | **P7-C6** | `0019` defines no coverage predicate (text test). | Add a `no atribuidos` count to a view → red. |
-| **P7-C7** | `AGENTS.md` says **fifteen**; guard observed failing first. | — |
+| **P7-C7** | `AGENTS.md` says fifteen; guard observed failing first. | — |
 | **P7-C8** | `0001`–`0018` byte-identical. | — |
 
 ## 4. Decisions
@@ -155,7 +155,7 @@ follows; `hhi` is the one derived number because it has no pair form.
 - **DP7-3** recipients are keyed as `entidad` is (`nif:` / `idp:`).
 ### Reversible
 - **DP7-4** plain views; materialisation is a later measurement.
-- **DP7-5** the fifteenth entry point rather than flags on `cobertura`.
+- **DP7-5** the fifteenth entry point, with no flags added to `cobertura`.
 - **DP7-6** month-end is "last 1 and last 3 calendar days".
 
 ## 5. What this design cannot prove

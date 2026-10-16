@@ -63,7 +63,7 @@ defendible, pero el motivo escrito tiene que ser el medido.
 
 ## N-3 (Important)
 
-Cited by: `tests/parseo/test_concesiones.py:1202`, `tests/parseo/test_concesiones.py:1225`, `tests/parseo/test_concesiones.py:1231`, `PROGRESS.md:2022-2034`.
+Cited by: `tests/parseo/test_concesiones.py:1202`, `tests/parseo/test_concesiones.py:1225`, `tests/parseo/test_concesiones.py:1231`, `PROGRESS.md:2023-2036`.
 
 Source lines 565–607:
 
@@ -115,7 +115,7 @@ igual que se hizo con el bucle de enteros.
 
 ## N-1 · CERRADO (rondas 4 y 5)
 
-Cited by: `tests/parseo/test_concesiones.py:1594`, `tests/parseo/test_concesiones.py:1670`, `PROGRESS.md:2022-2034`.
+Cited by: `tests/parseo/test_concesiones.py:1594`, `tests/parseo/test_concesiones.py:1670`, `PROGRESS.md:2023-2036`.
 
 Source lines 668–712:
 
@@ -169,7 +169,7 @@ Y la afirmación concreta que se me pidió comprobar — *"es el único que cae 
 
 ## N-3 · CERRADO
 
-Cited by: `tests/parseo/test_concesiones.py:1202`, `tests/parseo/test_concesiones.py:1225`, `tests/parseo/test_concesiones.py:1231`, `PROGRESS.md:2022-2034`.
+Cited by: `tests/parseo/test_concesiones.py:1202`, `tests/parseo/test_concesiones.py:1225`, `tests/parseo/test_concesiones.py:1231`, `PROGRESS.md:2023-2036`.
 
 Source lines 714–758:
 

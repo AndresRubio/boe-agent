@@ -17,10 +17,10 @@
 | 7a | `tests/db/test_vistas.py`, `test_sin_cuarentena_abierta_la_companera_es_cero_entre_cero` | resolves quarantines with a raw `UPDATE` | resolve them through `db/contratos.py::marcar_cuarentena_resuelta` |
 | 7b | `tests/db/test_varios_adjudicatarios_texto.py:261-278` and siblings | each migration's text test pins the exact list of later migrations that redefine its views, so every new definer edits its predecessors' tests | **kept**: it is the repo's tripwire that forces a row-by-row text test per redefinition (`test_procedimiento_texto.py`, `test_metricas_nif_adjudicatario_texto.py` do the same). Add a comment saying so where the list is pinned; `0031` extends the lists |
 
-**Measured on 5433 (read-only, 2026-10-02):** 0 ties of `valid_from` within a key in `contrato`
+Measured on 5433 (read-only, 2026-10-02): 0 ties of `valid_from` within a key in `contrato`
 or `concesion`, 0 zero-length versions. `0031` changes no figure there.
 
-**Not in scope, seen on the way:** two `v_cobertura` rows (`completitud del sumario` and
+Not in scope, seen on the way: two `v_cobertura` rows (`completitud del sumario` and
 `ventanas cuya última observación es fallo`) pick a window's
 latest observation by `observado_en DESC` alone. They read other tables, and their tie
 case was not asked for; named here so it is not lost.
@@ -35,13 +35,14 @@ case was not asked for; named here so it is not lost.
 
 No DELETE, no other row, no other view.
 
-**Why `version_id`:** it is each table's identity, so among versions with the same
+Why `version_id`: it is each table's identity, so among versions with the same
 `valid_from` it is the one inserted last, which is what "the last version" means.
 `db/rutas.py` already orders versions by `valid_from DESC, version_id DESC`, so the repo
 keeps one rule. The writers stamp `now()`, so a tie only happens inside one transaction,
 where the zero-length version is the one closed and the later insert is the successor; the
 tests also build the other insertion order (the long version first), which the writers
-cannot produce, to show the pick follows insertion and not the amount (final review M4).
+cannot produce, to show the pick follows insertion order whatever the amount (final review
+M4).
 
 ## 3. Tests
 
@@ -54,9 +55,9 @@ cannot produce, to show the pick follows insertion and not the amount (final rev
     amounts, and no current version, so the key is retired.
   - `dinero retirado`'s numerator is the amount of the one with the higher `version_id`.
   - Build it twice, inserting the amounts in opposite orders, so that the expected figure
-    follows the insertion order and not the amount.
+    follows the insertion order whatever the amount.
   - **Mutation:** drop the tie-break; a deterministic plan may still pass. If the mutation
-    cannot be made red reliably, the report says so instead of claiming it.
+    cannot be made red reliably, the report says so and claims nothing.
 - **6a, 6b, 6c, 7a:** the existing tests change as described; `buscar`'s tests pin the new
   message. 6c gets a unit test of `escrituras()` on `WITH x AS (UPDATE …) SELECT …` and on
   `-- c\nUPDATE …`.

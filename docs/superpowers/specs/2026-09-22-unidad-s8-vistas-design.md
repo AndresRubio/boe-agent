@@ -3,12 +3,12 @@
 Three views and one rule: **nothing is served without the numbers that say how much of it
 is missing.** `v_concesion_rollup` is the surface anyone may aggregate, and it does not
 contain `importe`. `v_adjudicacion` is the same for contracts. `v_cobertura` is the table of
-companions — quarantine rate, unattributed share, discard count, soft-flag rate — each one a
+companions (quarantine rate, unattributed share, discard count, soft-flag rate), each one a
 numerator, a denominator and the name of its population, and **never a percentage**.
 
 **Zero live requests were spent on this document.** Every figure comes from one of three
 places, named at the figure: the development database on port **5433**, read-only, with
-migrations `0001`–`0008` applied (BDNS January 2025 — it holds **no** BOE table); the 47
+migrations `0001`–`0008` applied (BDNS January 2025; it holds **no** BOE table); the 47
 announcement XMLs in `tests/fixtures/boe/anuncios/` under `boe_agent.parseo.anuncios`; or a
 prior measurement cited with its date and its denominator. **Nothing was written anywhere**,
 no migration was applied, and no testcontainer was needed for the measurements below.
@@ -50,29 +50,28 @@ contract or a payer dimension comes from here.
 | quarantine | rows in `cuarentena` | **0**, of which open **0** |
 | entities | `count(*) FROM entidad` | **27,374** |
 | L0 pages | `count(*) FROM l0_paginas` | **271** over **34** ventanas |
-| L0 discards, all ventanas | `sum(registros_descartados)` / `sum(registros + registros_descartados)` | **2,428,540 / 2,470,568 = 98.299 %** *(2026-09-23: inflated by 422 / 700 — this sums every stored fetch, and page 0 of 2026-09-04 was stored twice; unit S8b, `0023`)* |
+| L0 discards, all ventanas | `sum(registros_descartados)` / `sum(registros + registros_descartados)` | **2,428,540 / 2,470,568 = 98.299 %** *(2026-09-23: inflated by 422 / 700: this sums every stored fetch, and page 0 of 2026-09-04 was stored twice; unit S8b, `0023`)* |
 | L0 discards, January only | same, `ventana LIKE '2025-01%'` | **2,427,385 / 2,468,555 = 98.332 %** |
 
 **The two discard figures are two populations and the table holds both.** The 34 ventanas
 run from `2025-01-01` to `2026-09-05`: January's 31 days plus the three fixture days unit 2
 and unit 6 captured. A discard rate quoted without saying which is a different claim by
-0.033 points — small here, and the mechanism that makes it small is nothing more than the
-extra days being tiny.
+0.033 points, small here only because the extra days are tiny.
 
 **A measured equality that must not become an assumption.** For **31 of 31** January
 ventanas, `sum(l0_paginas.registros)` equals `count(*)` of current `concesion` rows with
 `fecha_concesion = ventana`, and **0** ventanas have no rows. That is not an invariant: it
 holds because the sweep's window parameter is `fechaDesde`/`fechaHasta` over
 `fechaConcesion` and each window is one day. `l0_paginas.ventana` carries **no** CHECK
-restricting it to a single ISO date — `cuarentena`, `l0_documentos`, `observaciones_boe` and
-`contrato_cuarentena` all have one, and `l0_paginas` does not — so `'2025-01-01/2025-01-31'`
+restricting it to a single ISO date (`cuarentena`, `l0_documentos`, `observaciones_boe` and
+`contrato_cuarentena` all have one, and `l0_paginas` does not), so `'2025-01-01/2025-01-31'`
 is a legal value there today. **Therefore no view may write `ventana::date`**, and criterion
 **C10** exists to keep it that way.
 
 ### 1.2 Population B — the announcement fixtures
 
 The 47 XMLs in `tests/fixtures/boe/anuncios/`, parsed with `boe_agent.parseo.anuncios` as it
-stands in the working tree (`PARSER_VERSION = "anuncios_l1/3"` — S7's parser task has landed
+stands in the working tree (`PARSER_VERSION = "anuncios_l1/3"`; S7's parser task has landed
 in the tree while this was written; see §8's note on provenance).
 
 | figure | value |
@@ -86,10 +85,10 @@ in the tree while this was written; see §8's note on provenance).
 | rows with `importe_adjudicacion = 0` | **0** of 30 |
 
 The 13.33 % is the figure `migraciones/0010_l1_contratos.sql`'s own header already records
-(`****6603*`); it is restated here because it decides **DS8-2**, not because it is new.
+(`****6603*`); it is restated here because it decides **DS8-2**.
 
-Everything about the buyer — 26 distinct `nif_organo` over the 30 rows, 18 over the 29
-announcements, 3 NIFs under two names, 1 under two NUTS — is **S7's measurement**, cited
+Everything about the buyer (26 distinct `nif_organo` over the 30 rows, 18 over the 29
+announcements, 3 NIFs under two names, 1 under two NUTS) is **S7's measurement**, cited
 from its design §1 and not re-derived here.
 
 ### 1.3 What neither population contains
@@ -115,8 +114,8 @@ Concretely, and so that neither unit builds the other's half:
 
 | belongs to S8 | belongs to P7 |
 |---|---|
-| `v_concesion_rollup`, `v_adjudicacion` — row-grain, no aggregation | concentration, top-1/top-3, HHI, funder dependency, repeat pairs |
-| `v_cobertura` — the companions, as numerator/denominator/population | `retraso_publicacion`, month-end concentration, procedure mix |
+| `v_concesion_rollup`, `v_adjudicacion`: row-grain, no aggregation | concentration, top-1/top-3, HHI, funder dependency, repeat pairs |
+| `v_cobertura`: the companions, as numerator/denominator/population | `retraso_publicacion`, month-end concentration, procedure mix |
 | the rule that `importe` is absent from the aggregation surface | money by `tipo_entidad`, by `finalidad`, by `nivel1`, by `instrumento` |
 | the populations, with their names | the caveat text that must accompany a priorities chart |
 
@@ -172,20 +171,20 @@ WHERE c.valid_to IS NULL;
 **The rule for the column list is one sentence, so that a closed-set test can hold it:**
 every domain column of `concesion` except `importe`, plus `convocante_id`. No `version_id`,
 no `content_hash`, no `fila_hash`, no `valid_from`/`valid_to`/`ingested_at`, no `source_url`,
-no `parser_version` — the view is per *current row*, and lineage is per *version*. `id` is
+no `parser_version`. The view is per *current row*, and lineage is per *version*. `id` is
 the way back to the detail row, which is where `02-importes.md` says `importe` lives.
 
-Three things that are decisions, not style:
+Three decisions in this view:
 
 - **`LEFT JOIN`, never `INNER`.** `convocante` is derived and recomputable and today exists
   in no persistent database. An inner join would make the money disappear until someone runs
-  a projection — a serving view whose total depends on whether a *dimension* has been built
+  a projection. A serving view whose total depends on whether a *dimension* has been built
   is the failure this repository has recorded twice under other names.
 - **`IS NOT DISTINCT FROM` on the nullable levels**, for the reason S5's design records after
   executing it: with `=`, the 12 January payers with a null `nivel3` (251 rows) match
   nothing and their `convocante_id` is silently NULL. The operator is copied from S5's
   coverage query on purpose; it is the same join.
-- **No fan-out is possible**, and it is the schema that guarantees it, not care:
+- **No fan-out is possible**, because the schema guarantees it:
   `0012`'s `convocante_grafia_por_triple` is a UNIQUE index on `clave_grafia` **alone**, so a
   raw triple belongs to at most one payer. C2 asserts the row count anyway, because a guarantee
   nobody checks is a comment.
@@ -215,8 +214,8 @@ WHERE k.valid_to IS NULL;
 - **There is no `WHERE nif_adjudicatario IS NOT NULL`,** although `01-model.md` §"Serving
   views" says *"lots where `nif_adjudicatario IS NOT NULL`"*. That sentence was written about
   a `lote` table that does not exist, where a null awardee meant a **deserted lot**. In
-  `contrato`, which is what unit 8 built, a row **is** an award — `adjudicatario_raw` is `NOT
-  NULL` and unawarded lots never become rows at all — and a null or masked NIF means only
+  `contrato`, which is what unit 8 built, a row **is** an award (`adjudicatario_raw` is `NOT
+  NULL` and unawarded lots never become rows at all), and a null or masked NIF means only
   that the source did not publish a usable key. Measured: **0 of 30** fixture rows would be
   dropped by that filter today and **4 of 30** carry a mask, so the filter is a silent
   award-dropper that this corpus cannot see. Decision **DS8-2**; the model's line is amended
@@ -226,7 +225,7 @@ WHERE k.valid_to IS NULL;
   '%*%'` in two files is how the two figures drift apart.
 - **`dominio_politica` is not coalesced.** Three states must stay three:
   `NULL` (no buyer, or the `organo` dimension has not been projected), `0` (a buyer whose
-  `departamento_codigo` has no row in `datos/dominio_politica.csv` — S7's explicit unknown),
+  `departamento_codigo` has no row in `datos/dominio_politica.csv`, S7's explicit unknown),
   and `> 0` (mapped). `coalesce(o.dominio_politica, 0)` would fold "we never looked" into
   "we looked and found nothing", which is the exact distinction S7 built a sentinel for.
   Decision **DS8-3**.
@@ -235,8 +234,8 @@ WHERE k.valid_to IS NULL;
 ### 3.3 `v_cobertura`
 
 Tall, not wide: one row per (`libro`, `figura`, `ventana`), with `ventana IS NULL` meaning
-"the whole current population". A wide row of rates makes a new figure a schema change —
-and in a checksum-frozen migration, a schema change is a new file.
+"the whole current population". A wide row of rates makes a new figure a schema change,
+and in a checksum-frozen migration a schema change is a new file.
 
 ```sql
 CREATE VIEW v_cobertura (libro, figura, ventana, numerador, denominador, poblacion) AS
@@ -323,12 +322,12 @@ Four properties this shape has, each with a criterion behind it:
 2. **Every denominator comes from the figure's own query.** The quarantine denominator is
    *attempted* records, not stored ones: with the quarantined missing from the bottom, a day
    that quarantines everything reads 1/1 and looks perfect. S5's review made the same
-   correction to `db/convocantes.py` — *"the coverage measures its denominator with its own
-   query instead of the sum of the numerator"* — and this is that finding in SQL. **C6**, **C9**.
+   correction to `db/convocantes.py`: *"the coverage measures its denominator with its own
+   query instead of the sum of the numerator"*. This is that finding in SQL. **C6**, **C9**.
 3. **The per-ventana rows and the whole-population row are the same figure at two grains**,
    and they must agree: measured, the 34 ventanas sum to 2,428,540 / 2,470,568, which is the
    `ventana IS NULL` row exactly. **C7**. *(2026-09-23, unit S8b: C7 held while both grains
-   double-counted every re-fetched page of append-only `l0_paginas` — it proves the grains
+   double-counted every re-fetched page of append-only `l0_paginas`: it proves the grains
    agree, not that either is right. `0023` makes both read the latest fetch of each page of
    the current cut, and S8b-C4 ties each ventana row to `paginas_redactadas.cobertura()`.)*
    A consumer that mixes the two grains double-counts,
@@ -362,7 +361,7 @@ the table exists in no database yet.
 
 ### 4.2 Cannot be computed from what is stored
 
-Said plainly, because a missing figure invented is worse than a missing figure named.
+A figure invented to fill a gap is worse than a gap that is named.
 
 - **`finalidad` on a grant.** `01-model.md` draws `finalidad int -> finalidad` on
   `concesion`; **the column does not exist** (confirmed against population A's
@@ -370,8 +369,8 @@ Said plainly, because a missing figure invented is worse than a missing figure n
   `id_convocatoria` *"portará `finalidad` cuando se ingieran convocatorias"*. So
   `v_concesion_rollup` cannot expose it, "money by `finalidad`" (`04-metricas.md`) is not
   computable, and neither is the **100 % `finalidad` coverage invariant** of
-  `06-validation.md` as a *stored* figure — it is an ingestion-time check over the source's
-  own response, not something a view can re-derive.
+  `06-validation.md` as a *stored* figure. It is an ingestion-time check over the source's
+  own response, which a view cannot re-derive.
 - **`dominio_politica` for a grant.** S7 keys the mapping on BOE's
   `departamento_codigo`. BDNS publishes no departamento and no buyer NIF. The *"common
   axis"* is therefore a contracts-only axis today; `04-taxonomias.md` describes both halves
@@ -381,8 +380,8 @@ Said plainly, because a missing figure invented is worse than a missing figure n
   try.
 - **Quarantined euros.** Recoverable from `cuarentena.parcial->>'importe'`, and
   `conciliacion.RetencionCuarentena` already does exactly that, with the rule that a
-  discrepancy is never printed without it. S8 does **not** add a second definition in SQL —
-  see §4.3.
+  discrepancy is never printed without it. S8 does **not** add a second definition in SQL
+  (see §4.3).
 - **`sin_clasificar` / `sin_determinar` shares** (`04-metricas.md`): no classification table
   exists; P1 and P3 own them.
 - **Deserted-lot rate.** `contrato` holds awards only; an unawarded lot never becomes a row,
@@ -435,14 +434,14 @@ its outcome vocabulary stay in Python.
 | the four `concesion` aggregates of `v_cobertura` in one pass | seq scan + aggregate | **10.2 ms** |
 | the per-ventana discard group-by over 271 `l0_paginas` rows | seq scan + hash aggregate | **0.3 ms** |
 
-**The rollup's `LEFT JOIN` to `convocante_grafia` could not be measured** — the table does
-not exist on 5433 — so 24.8 ms is the projection alone, and the join adds a hash probe
+**The rollup's `LEFT JOIN` to `convocante_grafia` could not be measured**, because the table does
+not exist on 5433, so 24.8 ms is the projection alone, and the join adds a hash probe
 against at most a few hundred rows.
 
 Materialising would buy at most those milliseconds and cost a staleness window plus a
 `REFRESH` nobody runs: a serving view that can be stale is a figure that can be wrong while
-every test is green. Plain, until a measurement says otherwise — and the measurement to
-beat is in this table, not in an opinion. Criterion **C11** pins it: the views must reflect a
+every test is green. Plain, until a measurement says otherwise; the measurement to
+beat is in this table. Criterion **C11** pins it: the views must reflect a
 write made in the same transaction.
 
 ---
@@ -455,17 +454,17 @@ write made in the same transaction.
 - It **requires `0013`.** `v_adjudicacion` reads `contrato.nif_organo` and `organo`, and
   `v_cobertura` reads `organo.dominio_politica`; none exists before S7's migration. A view is
   validated at creation time, so `0014` applied without `0013` fails at `CREATE VIEW`, loudly
-  and in a transaction — the right failure, but it means **S8 cannot land before S7**.
+  and in a transaction. That is the right failure, and it means **S8 cannot land before S7**.
   Decision **DS8-7**.
-- **Its view bodies freeze with the file.** This is the real price of putting views in a
+- **Its view bodies freeze with the file.** This is the price of putting views in a
   checksum-verified migration stream, and it is paid knowingly: a corrected view is a `0015`
   with `CREATE OR REPLACE VIEW`, and because `OR REPLACE` may only *append* columns in
   PostgreSQL, **removing or reordering a column needs `DROP VIEW` + `CREATE VIEW` in that
   later file**. Decision **DS8-1**.
 - It is picked up by `tests/guardas/test_importe_no_se_agrega.py` for free: that guard already
   scans `migraciones/*.sql`, so `sum(importe)` inside a view is caught by a test that exists.
-  What it does **not** catch is a bare `SELECT c.importe` in the rollup — the guard's own
-  negative cases include `SELECT importe` on purpose — which is why **C1** is a closed-set
+  What it does **not** catch is a bare `SELECT c.importe` in the rollup (the guard's own
+  negative cases include `SELECT importe` on purpose), which is why **C1** is a closed-set
   test over the shipped view's columns and not a grep.
 
 ---
@@ -482,16 +481,16 @@ A criterion whose mutation has not been run is not a criterion.
 | **C4** | **`dominio_politica` keeps three states.** A contract with no buyer reads NULL, a buyer whose departamento has no CSV row reads `0`, a mapped buyer reads its `finalidad` id. | `coalesce(o.dominio_politica, 0)` → the NULL test fails, and the test asserting the `0` row and the NULL row are **different** fails with it. |
 | **C5** | **`v_cobertura` publishes no percentage**, and a figure over an empty population is a row with denominator `0`, not a `0 %`. | Add a `porcentaje` column → the closed-set column test fails. Replace the empty-population branch with a literal `0` numerator and denominator `1` → the empty test fails. |
 | **C6** | **Every denominator comes from the figure's own query.** Each row's denominator equals an independent `count(*)`/`sum(...)` run by the test. | Make "no atribuidos" divide by `(SELECT count(*) FROM entidad)` → red. **The percentage would still look plausible under this mutation**, which is why the test compares against its own query and not against a figure. |
-| **C7** | **The per-ventana rows sum to the whole-population row** for `descartes de L0`, numerator and denominator both. *(Blind to a shared double count — see S8b design §2.1.)* | Add `WHERE ventana >= '2025-01-02'` to the grouped branch → the sum test fails. Measured on population A: 34 ventanas summing to 2,428,540 / 2,470,568. |
+| **C7** | **The per-ventana rows sum to the whole-population row** for `descartes de L0`, numerator and denominator both. *(Blind to a shared double count; see S8b design §2.1.)* | Add `WHERE ventana >= '2025-01-02'` to the grouped branch → the sum test fails. Measured on population A: 34 ventanas summing to 2,428,540 / 2,470,568. |
 | **C8** | **The companions are exactly the ones that exist.** `libro = 'concesiones'` has its quarantine, unattributed (rows and money), soft-flag and discard rows; `libro = 'contratos'` has its quarantine, unattributed (rows and money), mapped-domain and completeness rows **and no soft-flag row**. | Delete any branch → its presence test fails. **Add** a `('contratos','bandera blanda')` row reading `0 / 30` → the absence test fails. A companion that does not exist may not be invented, and a zero is the most convincing way to invent one. |
 | **C9** | **The quarantine denominator counts what was attempted.** With 1 quarantined and 9 stored, the row reads `1 / 10`. | Make the denominator `count(*) FROM concesion` alone → it reads `1 / 9` and the test fails. |
-| **C10** | **No view casts `l0_paginas.ventana` to `date`.** A row whose ventana is `'2025-01-01/2025-01-31'` — legal, since that column carries no ISO CHECK — is served without error. | Write `ventana::date` anywhere in `0014` → the range-ventana test fails with `invalid input syntax for type date`. |
+| **C10** | **No view casts `l0_paginas.ventana` to `date`.** A row whose ventana is `'2025-01-01/2025-01-31'` (legal, since that column carries no ISO CHECK) is served without error. | Write `ventana::date` anywhere in `0014` → the range-ventana test fails with `invalid input syntax for type date`. |
 | **C11** | **The views are plain and reflect the current transaction.** Insert a `concesion` row and read it back through `v_concesion_rollup` before committing. | `CREATE MATERIALIZED VIEW` → the same-transaction test fails. It also fails at `CREATE`, because a matview cannot be created inside the migration's own transaction and then queried as one. |
 | **C12** | **`0014` is additive.** `git diff --stat migraciones/` shows only `0014_vistas.sql`, and the runner accepts it. | Edit `0013_organos.sql` and run `tests/db/test_migraciones.py -m db` → `MigracionAlterada`. Restore. |
 | **C13** | **A serving surface without companions is not shippable.** For every view named `v_*` in `information_schema.views` except `v_cobertura`, the test maps it to a `libro` and asserts `v_cobertura` has that `libro`'s rows. | Add a fourth view over a ledger with no `v_cobertura` rows → red. This is "a figure rendered without its companion must fail", enforced at the only place S8 can enforce it: the shape of what it publishes. |
 
 **Every figure in C7's and C9's cells is January's or the fixture's and will move.** They are
-asserted against the test's own independent query, never against the literal — the literals
+asserted against the test's own independent query, never against the literal; the literals
 live in this document.
 
 ---
@@ -502,18 +501,18 @@ live in this document.
 
 - **DS8-1.** The views live in the migration stream, so their bodies freeze on first apply.
   A correction is `0015`, and a column removal there needs `DROP VIEW` + `CREATE VIEW`
-  because `CREATE OR REPLACE VIEW` may only append columns. The alternative — keeping view
-  DDL outside migrations and re-applying it on every command — was rejected: it makes the
+  because `CREATE OR REPLACE VIEW` may only append columns. The alternative (keeping view
+  DDL outside migrations and re-applying it on every command) was rejected: it makes the
   served shape depend on when a command last ran, which is the staleness §5 refuses.
 - **DS8-2.** `v_adjudicacion` has no awardee filter. `01-model.md`'s
   `nif_adjudicatario IS NOT NULL` was written about the `lote` table that does not exist.
 - **DS8-3.** `dominio_politica` is never coalesced: NULL, `0` and `> 0` are three answers.
-- **DS8-4.** `v_cobertura` publishes numerator, denominator and population — never a rate.
+- **DS8-4.** `v_cobertura` publishes numerator, denominator and population, never a rate.
 - **DS8-5.** `v_cobertura` is tall, with a nullable `ventana` in its grain. A new figure is a
   row in a later migration's `CREATE OR REPLACE`, not a new column on every consumer.
 - **DS8-6.** The rollup's column rule is *every domain column of `concesion` except `importe`,
-  plus `convocante_id`* — a rule a closed-set test can hold, rather than a curated list whose
-  omissions all look deliberate.
+  plus `convocante_id`*, a rule a closed-set test can hold; a curated list's
+  omissions would all look deliberate.
 - **DS8-7.** S8 depends on S7. `0014` is not written until `0013` exists.
 
 ### Reversible
@@ -521,8 +520,8 @@ live in this document.
 - Which figures get a per-ventana branch. Today only `descartes de L0` and
   `completitud del sumario`, because those are the two ledgers that keep a per-day book.
 - The order of the `UNION ALL` branches, and the exact Spanish of `poblacion`. The **text**
-  of `poblacion` is asserted by tests, so changing it is a visible, cheap edit — which is
-  the point of asserting it.
+  of `poblacion` is asserted by tests, so changing it is a visible, cheap edit, and that is
+  why it is asserted.
 - Whether `codigo_invente`, `descripcion_cooficial` and `tiene_proyecto` belong on the
   rollup. DS8-6's rule puts them there; dropping them is a `0015`.
 
@@ -530,23 +529,23 @@ live in this document.
 
 - **O-S8-1. `v_adjudicacion` ships with no date, and no unit currently plans one.**
   `contrato` carries no `fecha_publicacion`; S7 adds five buyer columns and no date. Three
-  options: (a) ship dateless — every contracts figure is then a stock, never a series;
+  options: (a) ship dateless, so every contracts figure is a stock and never a series;
   (b) derive the day by joining `l0_documentos` on `documento_id` and taking its `ventana`,
   which exists and is CHECKed to an ISO date, at the cost of a serving view reaching into L0
   and of an unmeasured assumption that a document has exactly one ventana; (c) add
   `fecha_publicacion` to `contrato` in the next unit that touches `parseo/anuncios.py`.
   **Recommended: (a) now, (c) next.** (b) buys a date by making a serving view depend on the
-  raw layer and by assuming something no population can confirm — there is no BOE row in any
+  raw layer and by assuming something no population can confirm, since there is no BOE row in any
   database to measure it on.
 - **O-S8-2. Whether S8 ships a command at all.** The views are DDL; the migration runner that
   every command already calls applies them, so **nothing in S8 needs an entry point to
   work**. Against that stands one measured fact: **there is no `psql` on this machine**
   (`command not found`, 2026-09-22), so today a view is unreadable without writing Python,
-  and the house format for a published figure — `numerador/denominador [poblacion]` — lives
+  and the house format for a published figure, `numerador/denominador [poblacion]`, lives
   in Python and nowhere else. **Recommended: yes, one read-only reporter**,
   `comandos/cobertura.py`, in the shape of `conciliacion`'s read-only mode: it **verifies**
   the tables with `exigir_tablas` instead of applying migrations, prints one line per
-  `v_cobertura` row, and **always exits 0** — a 7.148 % unattributed share is a published
+  `v_cobertura` row, and **always exits 0**: a 7.148 % unattributed share is a published
   figure, not a failure, and an automation that reads a non-zero exit would learn the
   opposite. It is the plan's last task and can be dropped whole without touching the views.
   Note the consequence either way: **`0014` reaches a database only when the owner next runs
@@ -565,7 +564,7 @@ live in this document.
   contracts figure here is a definition and a fixture; the first run is the owner's, and it
   is the first time `v_adjudicacion` will be looked at with rows under it.
 - **Nothing about `v_cobertura` on a population with quarantine in it.** Population A has
-  **0** quarantined rows — the same zero §16 of `PROGRESS.md` already flags for January — so
+  **0** quarantined rows (the same zero §16 of `PROGRESS.md` already flags for January), so
   C9's `1 / 10` is synthetic, and the quarantine rate has never been observed non-zero
   anywhere in this repository.
 - **The soft-flag rate has never been non-zero either.** 0 of 41,170. The flag's whole
@@ -574,7 +573,7 @@ live in this document.
   visible; it cannot show that the rate works.
 - **The rollup's join cost is unmeasured**, because `convocante_grafia` exists nowhere (§5).
 - **Whether `0014` survives contact with `0013`.** S7 is being built in this working tree
-  while this is written — `migraciones/0013_organos.sql` exists, untracked, and
+  while this is written: `migraciones/0013_organos.sql` exists, untracked, and
   `PARSER_VERSION` already reads `anuncios_l1/3`. This design takes the column names from
   S7's **design**; if the built `0013` names a buyer column differently, `0014` fails at
   `CREATE VIEW`, which is the loud failure, not the silent one.
@@ -601,14 +600,14 @@ live in this document.
 `0014_vistas.sql` had been written but **applied nowhere**, so each of these is an edit to
 that file rather than a `0015`. One amendment per decision the review changed; each says
 what this document claimed and what was then measured against it. The body above is left
-as it was written — these are the corrections, not a rewrite.
+as it was written.
 
-**A1 — 2026-09-22. §3.3's contracts quarantine denominator mixed two grains.**
+**A1 (2026-09-22). §3.3's contracts quarantine denominator mixed two grains.**
 This said the denominator was *"those + current `contrato`"* under the population
 `'anuncios del BOE intentados'`. Measured: `contrato` is one row per **award**
 (`(documento_id, lote)`, index `contrato_vigente_unico` in `0010`) and `contrato_cuarentena`
 one row per **announcement**, so the two halves were added in different units and every
-extra lote inflated the denominator — an announcement with three lotes plus one quarantined
+extra lote inflated the denominator: an announcement with three lotes plus one quarantined
 announcement read `1 / 4` where the population's own words say `1 / 2`. Amended to
 `count(DISTINCT documento_id)` on the contracts half, and the population text to
 *"anuncios con contrato vigente + cuarentena abierta"*. **Why the corpus could not show it:
@@ -616,16 +615,16 @@ announcement read `1 / 4` where the population's own words say `1 / 2`. Amended 
 agree; the test that holds it is synthetic by necessity
 (`test_la_cuarentena_de_contratos_cuenta_anuncios_y_no_lotes`).
 
-**A2 — 2026-09-22. §3.3's `completitud del sumario` dropped every day that went dark, and
+**A2 (2026-09-22). §3.3's `completitud del sumario` dropped every day that went dark, and
 an older success masked a newer failure.**
 This said the figure was *"the latest observation per ventana"*. Measured against `0011`'s
-own CHECK: `declarados` is NULL in the two desenlaces that declare nothing — `'sin_edicion'`
-(**4 of the 31 days of January 2025**) and `'fallo'` — and the `WHERE declarados IS NOT NULL`
+own CHECK: `declarados` is NULL in the two desenlaces that declare nothing, `'sin_edicion'`
+(**4 of the 31 days of January 2025**) and `'fallo'`, and the `WHERE declarados IS NOT NULL`
 sat **inside** the `DISTINCT ON`, so it selected the latest observation *with figures*, not
 the latest observation. A ventana observed `incompleto 3/5` in the morning and `fallo` in
 the evening kept publishing `3 / 5` as the day's state, and the failure appeared in no row
 of the view at all. Amended: the filter moves **outside** the subquery, so a ventana whose
-latest observation carries no `declarados` simply has no completitud row — `v_cobertura`
+latest observation carries no `declarados` simply has no completitud row, because `v_cobertura`
 cannot serve `numerador 0 / denominador NULL` without breaking DS8-4's promise that both
 sides are numbers. A day gone dark is instead counted by a new row,
 `('contratos', 'ventanas cuya última observación es fallo', NULL, n_fallo,
@@ -633,14 +632,14 @@ n_ventanas_observadas, 'ventanas del BOE observadas')`. It does **not** cover
 `'sin_edicion'`: a Sunday with no edition is not a lost day, and counting it here would
 re-merge the two facts `0011` exists to separate.
 
-**A3 — 2026-09-22. §3.1's rollup join hashed on `nivel1` alone.**
+**A3 (2026-09-22). §3.1's rollup join hashed on `nivel1` alone.**
 This said `IS NOT DISTINCT FROM` was *"copied, not re-invented"* from S5's coverage query,
 and §9 recorded the join cost as unmeasured because `convocante_grafia` exists nowhere.
-Measured, in a testcontainer, 2026-09-22 — the measurement §9 said this design could not
-take: with three comparisons the planner can hash only on `nivel1` and drops the other two
+Measured in a testcontainer on 2026-09-22 (the measurement §9 said this design could not
+take): with three comparisons the planner can hash only on `nivel1` and drops the other two
 into a per-row `Join Filter`. On 41,170 synthetic current rows with a single `nivel1` and
-832 grafías — the worst case of that shape, **not** population A, which has four first
-levels — `EXPLAIN (ANALYZE, BUFFERS)` reports
+832 grafías (the worst case of that shape, **not** population A, which has four first
+levels), `EXPLAIN (ANALYZE, BUFFERS)` reports
 `Hash Cond: (c.nivel1 = g.nivel1_raw)` with `Rows Removed by Join Filter: 17,106,135` and
 2,083 ms. Amended to one equality against the `clave_grafia` encoding, which lands on the
 UNIQUE index `convocante_grafia_por_triple` that `0012` says it created for exactly this
@@ -650,11 +649,11 @@ lives in two files, so `tests/db/test_vistas_esquema.py` reads both texts and co
 two expressions on a row with NULL `nivel3` and a row with all three levels, rather than
 trusting that they match.
 
-**A4 — 2026-09-22. Two served NULLs had no companion row.**
-§3.1 and §3.2 both publish a NULL that means something — `convocante_id` NULL is *"the payer
+**A4 (2026-09-22). Two served NULLs had no companion row.**
+§3.1 and §3.2 both publish a NULL that means something: `convocante_id` NULL is *"the payer
 dimension does not know this triple"*, `dominio_politica` NULL with a present `nif_organo` is
 *"the buyer dimension does not know this NIF"* (`organo.dominio_politica` is `NOT NULL` in
-`0013`, so the NULL can only come from the `LEFT JOIN`) — and §4.1's inventory gave neither
+`0013`, so the NULL can only come from the `LEFT JOIN`). §4.1's inventory gave neither
 a row. That is this design's own rule applied to itself: **nothing is served without the
 numbers that say how much of it is missing.** Amended: `v_cobertura` gains
 `('concesiones', 'sin convocante en la dimension', …, 'concesiones vigentes')` and
@@ -663,7 +662,7 @@ view that serves the NULL. Neither duplicates §4.3: `db/organos.py` publishes *
 with a buyer over contratos*, which is whether the announcement carried a NIF; this is
 whether that NIF has a row in the dimension.
 
-**A5 — 2026-09-22. §3.3's `'organos vigentes'` population counted retained-at-zero rows.**
+**A5 (2026-09-22). §3.3's `'organos vigentes'` population counted retained-at-zero rows.**
 This named the population *"organos vigentes"* while the query was `FROM organo` with no
 filter. Measured against S7's own code: `db/organos.py` never deletes, and an órgano that
 stops carrying current contracts **keeps its row** with `contratos_vigentes = 0`; its
@@ -671,11 +670,11 @@ stops carrying current contracts **keeps its row** with `contratos_vigentes = 0`
 *"órganos conocidos (vigentes y retenidos)"* is a different, separately named denominator.
 Under the unfiltered query the denominator grew with every retained órgano and the figure
 measured the dimension's history instead of its state. Amended with
-`WHERE contratos_vigentes > 0`, over both numerator and denominator. The alternative —
-renaming the population to *"órganos conocidos"* — was rejected: the name already written is
+`WHERE contratos_vigentes > 0`, over both numerator and denominator. The alternative
+(renaming the population to *"órganos conocidos"*) was rejected: the name already written is
 the one that tells the truth.
 
-**A6 — 2026-09-22. C2's `WHERE valid_to IS NULL` was pinned for the rollup and not for
+**A6 (2026-09-22). C2's `WHERE valid_to IS NULL` was pinned for the rollup and not for
 `v_adjudicacion`.**
 §7's C2 lists the tombstone mutation for `v_concesion_rollup` only, and C3 says nothing
 about vigencia. Measured: deleting `WHERE k.valid_to IS NULL` from `v_adjudicacion` left
@@ -683,7 +682,7 @@ about vigencia. Measured: deleting `WHERE k.valid_to IS NULL` from `v_adjudicaci
 (`TestLaVistaDeAdjudicacionNoSirveLapidas`), which asserts both that the tombstone is not
 served and that neither contracts figure reading `v_adjudicacion` counts it.
 
-**A7 — 2026-09-22. C13's failure message named the wrong rule.**
+**A7 (2026-09-22). C13's failure message named the wrong rule.**
 C13 asserts the view set equals three literals, which reads as *"a fourth view is
 forbidden"*. It is not: what C13 enforces is that a serving surface arrives with its
 companions. The assertion is unchanged; its message now says a fourth view needs its

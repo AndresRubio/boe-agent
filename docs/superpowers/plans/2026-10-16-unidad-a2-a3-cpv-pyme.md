@@ -50,7 +50,7 @@ API. Run tests with `uv run pytest` from the worktree, foreground, Bash timeout 
    `/6` and re-saved by `/7` is `reparseado`. `tests/db/test_definiciones_vigentes.py` must pass
    unedited; if one of its rules does not fit, stop and report.
 4. Chat guard: a test (or an existing one, named in the commit) showing the chat's schema text
-   is unchanged by `0034` — `v_adjudicacion`'s columns are the same before and after — so the
+   is unchanged by `0034` (`v_adjudicacion`'s columns are the same before and after), so the
    fingerprint `3ef39f777eb8` holds. `despliegue/roles_demo.sql` and `pregunta/` are not edited.
 
 ## Task 3 — documents (controller)

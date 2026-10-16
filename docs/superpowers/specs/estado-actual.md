@@ -1,26 +1,26 @@
 # Current state
 
-What is built, what is not, and the two exceptions to the storage rules. Carved
-out of `AGENTS.md` when that file was cut to under 100 lines; the substance is
-unchanged. The build sequence and done-when criteria live in each area's
-`IMPLEMENTATION-ORDER.md`. What waits, and every open owner decision, is in
+What is built, what is not, and the two exceptions to the storage rules. This page
+was carved out of `AGENTS.md` when that file was cut to under 100 lines, with the
+substance unchanged. Each area's `IMPLEMENTATION-ORDER.md` holds the build sequence
+and the done-when criteria. What waits, and every open owner decision, is in
 [`pendientes.md`](pendientes.md).
 
 ## Now (2026-10-15)
 
-- **The dev database on 5433** holds BDNS January–February 2025 (91,236 current grants,
-  `PROGRESS.md` §38) and BOE January–February 2025 (1,815 documents, 1,648 contracts in 1,541
-  lots, §40–§41), both through the work queue, with 0 quarantined in either ledger. No other
-  month is loaded; the owner works with these two first (§38).
-- **Migrations**: `0001`–`0033` are applied and frozen there and pinned offline in
+- The dev database on 5433 holds BDNS January and February 2025 (91,236 current grants,
+  `PROGRESS.md` §38) and BOE January and February 2025 (1,815 documents, 1,648 contracts in
+  1,541 lots, §40–§41), both loaded through the work queue, with 0 quarantined in either
+  ledger. No other month is loaded; the owner works with these two first (§38).
+- Migrations: `0001`–`0033` are applied and frozen there and pinned offline in
   `tests/db/test_migraciones_congeladas.py` (`0032`, the review fixes of §52, and `0033`, the
-  metrics' period, both applied 2026-10-16, §55). `0034` (A2 + A3, CPV and `es_pyme` on
-  `contrato`, §58) is written and **not applied** on 5433; applying it is the owner's (O-7).
-  The next new migration is `0035`.
-- **The demo's copy on 5434** is a dump of 5433 taken for the demo (§44); it shows
-  January–February. 5434 was re-rolled with G1's roles on 2026-10-13, at the owner's request,
-  by the session that built G1 (its record; not checked since).
-- **Also on `main`, outside the table below**: the test pruning (§47, §48, §51) and ruff and
+  metrics' period, were both applied 2026-10-16, §55). `0034` (A2 + A3, CPV and `es_pyme` on
+  `contrato`, §58) is written and **not applied** on 5433; applying it is the owner's call
+  (O-7). The next new migration is `0035`.
+- The demo's copy on 5434 is a dump of 5433 taken for the demo (§44) and shows January and
+  February. The session that built G1 re-rolled 5434 with G1's roles on 2026-10-13, at the
+  owner's request (by that session's record; not checked since).
+- Also on `main`, outside the table below: the test pruning (§47, §48, §51) and ruff and
   mypy (§50).
 
 > *`AGENTS.md`'s state sentence, moved here on 2026-10-15 when `AGENTS.md` got a current-state
@@ -89,7 +89,7 @@ taxonomy dimension tables. Then units 2, 3, 4 and 5 of the ingestion order:
 
 P5 (the award-route classifier) waits on P4's labels: the file ships with 0 of 200, and they are the owner's.
 
-> *2026-09-24: the 200 are labelled, by Claude at the owner's delegation, following a written guide, with a blind second reading agreeing 199/200. P5 is unblocked, on the condition in `PROGRESS.md` §34.*
+> *2026-09-24: Claude labelled the 200 at the owner's delegation, following a written guide; a blind second reading agreed on 199/200. P5 is unblocked, on the condition in `PROGRESS.md` §34.*
 
 > *2026-09-25: P5 is built and scored once (`PROGRESS.md` §35): held-out 159/174, direct-award recall 29/43 and uneven (ESTADO 3/9, LOCAL 24/31). Nothing on the award route is publishable; adequacy and P6 are the owner's call.*
 
@@ -101,17 +101,17 @@ P5 (the award-route classifier) waits on P4's labels: the file ships with 0 of 2
 
 > *2026-09-28: P5c is built (`PROGRESS.md` §39). `regex-v1`, unchanged, scored once on February: 174/197, direct-award precision 53/53, recall 53/76; the lowest stratum recall is LOCAL (25/41), where in January it was ESTADO (3/9); at these n that difference cannot be told from chance. The months are printed separately, never summed. Nothing on the award route is publishable; P6 is the owner's call.*
 
-> *2026-10-01: **BOE January–February 2025 is loaded on 5433** (`PROGRESS.md` §40): 1,815 documents, 1,648 contracts in 1,542 lots, 0 quarantined. Two units came out of it, both applied there: S9b (`0028`) stores awards published at 0,00 euros as published, and a lot the database rejects quarantines its announcement instead of dropping its day; S9c (`0029`) keeps one current contract per announcement, lot and winner (`clave_adjudicatario`: the NIF, else the name; a masked NIF is not a NIF) and counts a shared lot's money once — €2,031,773,482.06 in all, €703,215,000.00 shared, €305,883,832.99 without a key. `0001`–`0029` are applied and frozen there.*
+> *2026-10-01: **BOE January and February 2025 are loaded on 5433** (`PROGRESS.md` §40): 1,815 documents, 1,648 contracts in 1,542 lots, 0 quarantined. Two units came out of it, both applied there: S9b (`0028`) stores awards published at 0,00 euros as published, and a lot the database rejects quarantines its announcement instead of dropping its day; S9c (`0029`) keeps one current contract per announcement, lot and winner (`clave_adjudicatario`: the NIF, else the name; a masked NIF is not a NIF) and counts a shared lot's money once: €2,031,773,482.06 in all, €703,215,000.00 shared, €305,883,832.99 without a key. `0001`–`0029` are applied and frozen there.*
 
-> *2026-10-01, later: S9d (`PROGRESS.md` §41). A lot-less announcement whose winners name the same contract now files them in one lot (`anuncios_l1/6`): only `BOE-B-2025-385`, whose €2,017,174.00 counted twice. Re-projected on 5433 and the one row its old reading left deleted: €2,029,756,308.06 once per lot, 1,541 lots, 21 shared. `ficha` and `metricas` exit 2 naming `0029` on a base without it. Merged locally; pushed by the owner 2026-10-02.*
+> *2026-10-01, later: S9d (`PROGRESS.md` §41). A lot-less announcement whose winners name the same contract now files them in one lot (`anuncios_l1/6`): only `BOE-B-2025-385`, whose €2,017,174.00 counted twice. The day was re-projected on 5433 and the one row left by its old reading deleted: €2,029,756,308.06 once per lot, 1,541 lots, 21 shared. `ficha` and `metricas` exit 2 naming `0029` on a base without it. Merged locally; pushed by the owner 2026-10-02.*
 
 > *2026-10-02: S9e (`PROGRESS.md` §42). `0030` makes the contracts quarantine share in `v_cobertura` count each announcement once and adds `cuarentena con contrato vigente`; `proyeccion_boe` reports `parciales`, the day guard ignores them and the range guard keeps counting them. Applied on 5433, where no contract quarantine row exists: `0/1238`, companion `0/0`. Merged locally; pushed by the owner 2026-10-02.*
 
 > *2026-10-02, later: S9f (`PROGRESS.md` §43). `0031` makes both `dinero retirado` rows of `v_cobertura` break a `valid_from` tie by `version_id`; `buscar` reports a missing migration like `ficha` and `metricas`; deferred test minors closed. Applied on 5433; no figure moved. Merged locally, not pushed.* *(Pushed by the owner 2026-10-02, `d69827e`.)*
 
-> *2026-10-05: the demo is built on branch `demo-web-propuesta`, not merged, not pushed (merged and pushed 2026-10-07, see below; `PROGRESS.md` §44; design [`2026-10-01-demo-web-design.md`](2026-10-01-demo-web-design.md)). It is for the owner's Mac only, read-only, and serves a **copy** of what 5433 holds (January–February 2025, 91,236 current grants, 1,648 contracts, `chunk` excluded) on 127.0.0.1:5434, restored from a dump by `docker compose`; 5433 is never written. It reaches the copy through **two roles that close PUBLIC**: `boe_demo_paginas` (the pages: search, dossier, metrics, coverage, delays) and `boe_demo_chat` (the model's SQL: an allowlist of 32 relations, a 10 s statement timeout, no `l0_paginas`, no write to the WAL, no way into `postgres` or `template1`). The chat is text-to-SQL against a local Ollama; the SQL is checked, run read-only through a named cursor and shown with its rows and the ledgers it read, and a natural person's NIF is masked in the answer (DW-16). `comandos.web` and `comandos.evaluar_preguntas` are the twentieth and twenty-first entry points. **The model is not picked:** only `gemma4:latest` has been scored (30 questions: 20 development, 10 held-out), 13/20 on development at the first attempt and 5/10 held-out, and the pick is the owner's; the qwen models were not pulled. **AWS is not started** (DW-12): its own design, in its own session, whose first step is measuring CPU latency.*
+> *2026-10-05: the demo is built on branch `demo-web-propuesta`, not merged, not pushed (merged and pushed 2026-10-07, see below; `PROGRESS.md` §44; design [`2026-10-01-demo-web-design.md`](2026-10-01-demo-web-design.md)). It is for the owner's Mac only, read-only, and serves a **copy** of what 5433 holds (January and February 2025, 91,236 current grants, 1,648 contracts, `chunk` excluded) on 127.0.0.1:5434, restored from a dump by `docker compose`; 5433 is never written. It reaches the copy through **two roles that close PUBLIC**: `boe_demo_paginas` (the pages: search, dossier, metrics, coverage, delays) and `boe_demo_chat` (the model's SQL: an allowlist of 32 relations, a 10 s statement timeout, no `l0_paginas`, no write to the WAL, no way into `postgres` or `template1`). The chat is text-to-SQL against a local Ollama; the SQL is checked, run read-only through a named cursor and shown with its rows and the ledgers it read, and a natural person's NIF is masked in the answer (DW-16). `comandos.web` and `comandos.evaluar_preguntas` are the twentieth and twenty-first entry points. **The model is not picked:** only `gemma4:latest` has been scored (30 questions: 20 development, 10 held-out), 13/20 on development at the first attempt and 5/10 held-out, and the pick is the owner's; the qwen models were not pulled. **AWS is not started** (DW-12): its own design, in its own session, whose first step is measuring CPU latency.*
 
-> *2026-10-06: **qwen compared, latency measured, prompt baked** (`PROGRESS.md` §44; [`2026-10-06-demo-latencia.md`](2026-10-06-demo-latencia.md)). Both qwen models were pulled and scored on the frozen prompt, below gemma4 on both slices (development 1st attempt / with retry: gemma4 13/20 / 14/20, qwen2.5-coder:7b 9/20 / 11/20, 3b 6/20 / 6/20; held-out: 5/10 / 5/10, 3/10 / 4/10, 4/10 / 4/10); the pick is still the owner's. **Correction:** gemma4 is not 3.2 GB resident — `/api/ps` reports 3.24 GB, all VRAM, on the GPU (the M1 Pro's integrated one), but 9.58 GB on the CPU; its real footprint is about 9.6 GB. The prefill (about 4,500 tokens: 15 s on the GPU, 45 s on the CPU) is already cached in memory while the model stays loaded, a Modelfile does not persist it, and only llama.cpp's slot restore carries it across restarts (works for qwen, not for Ollama's gemma4 file); warm latency is generation. CPU latency is now measured on the Mac: at 2 threads the cold first answer is 103.0 s (qwen 3b), 143.1 s (gemma4) and 213.2 s (qwen 7b) against the 120 s budget. `comandos.modelfile` is the twenty-second entry point (DW-19, A17: `num_predict` 512). The AWS design is still not started.*
+> *2026-10-06: **qwen compared, latency measured, prompt baked** (`PROGRESS.md` §44; [`2026-10-06-demo-latencia.md`](2026-10-06-demo-latencia.md)). Both qwen models were pulled and scored on the frozen prompt, below gemma4 on both slices (development 1st attempt / with retry: gemma4 13/20 / 14/20, qwen2.5-coder:7b 9/20 / 11/20, 3b 6/20 / 6/20; held-out: 5/10 / 5/10, 3/10 / 4/10, 4/10 / 4/10); the pick is still the owner's. **Correction:** gemma4 is not 3.2 GB resident: `/api/ps` reports 3.24 GB, all VRAM, on the GPU (the M1 Pro's integrated one), but 9.58 GB on the CPU; its real footprint is about 9.6 GB. The prefill (about 4,500 tokens: 15 s on the GPU, 45 s on the CPU) is already cached in memory while the model stays loaded, a Modelfile does not persist it, and only llama.cpp's slot restore carries it across restarts (works for qwen, not for Ollama's gemma4 file); warm latency is generation. CPU latency is now measured on the Mac: at 2 threads the cold first answer is 103.0 s (qwen 3b), 143.1 s (gemma4) and 213.2 s (qwen 7b) against the 120 s budget. `comandos.modelfile` is the twenty-second entry point (DW-19, A17: `num_predict` 512). The AWS design is still not started.*
 
 > *2026-10-07: **the owner decided; NIFs masked in the database** (`PROGRESS.md` §44). gemma4 is the model (DW-20, baked as `boe-demo-gemma4:3ef39f777eb8`, the compose default); `explicacion` stays (DW-21); the baked qwen models are removed. The chat role now reads only the schema `demo_chat` (DW-22): views that pass every text column through a SQL copy of the page masking, and search wrappers that match only the masked text through their own GIN indexes, so neither a guessed NIF nor its timing is confirmed. The chat role has lost `public`; the pages role still reads raw values; the prompt and its huella `3ef39f777eb8` are unchanged, and gemma4 scores the same (13/20, 14/20). Suite 3,930. Merged into `main` with the owner's approval. The cloud runtime is its own session.*
 
@@ -121,18 +121,18 @@ P5 (the award-route classifier) waits on P4's labels: the file ships with 0 of 2
 
 > *The unit-8 row read "`anuncio`/`lote`" from 2026-09-17 to 2026-09-22. **Neither table
 > has ever existed**: unit 8 built `contrato` and `contrato_cuarentena`, decision 16 having
-> collapsed the pair into one row per award. The error was not cosmetic — the buyer columns
-> went missing with the bid fields that decision named, and this table went on crediting a
+> collapsed the pair into one row per award. The error mattered: the buyer columns went
+> missing along with the bid fields that decision named, and this table went on crediting a
 > unit with tables that would have carried them. S7's design found it on 2026-09-22 while
 > looking for the L1 its dimension was meant to derive from, and `0013` put the buyer back.
 > `storage/01-model.md` and `storage/00-decisions.md` carry the full amendment.*
 
 Grant records now reach disk, as organisations only apart from the bounded
 exception in `AGENTS.md` under Conventions. A swept day's coverage is either
-current or explicitly flagged unreconciled. A versioned `concesion` row exists
-per grant with an append-only history — anything the parser or the store could
-not normalise sits in `cuarentena`, reprocessable from L0 alone with no network
-call. Every current `concesion` rolls up into one `entidad` per NIF (or per
+current or explicitly flagged unreconciled. Each grant has a versioned
+`concesion` row with an append-only history, and anything the parser or the store
+could not normalise sits in `cuarentena`, reprocessable from L0 alone with no
+network call. Every current `concesion` rolls up into one `entidad` per NIF (or per
 `idPersona` where the source published no NIF) carrying every observed grafía of
 its name.
 
@@ -153,25 +153,25 @@ with a denominator.
 **Contracts are no longer untouched, and contracts are now parsed.** Unit 7
 (2026-09-16) added `migraciones/0009_l0_documentos.sql`, `fuentes/boe.py`,
 `db/documentos_integros.py` and the seventh entry point,
-`comandos.recogida_boe` — a day's 5A summary and its announcements stored whole
+`comandos.recogida_boe`: a day's 5A summary and its announcements stored whole
 and verbatim in `l0_documentos`. Unit 8 (2026-09-17) added
 `migraciones/0010_l1_contratos.sql`, `parseo/anuncios.py`, `db/contratos.py` and
-the eighth entry point, `comandos.proyeccion_boe` — L0 in, one `contrato` row per
+the eighth entry point, `comandos.proyeccion_boe`: L0 in, one `contrato` row per
 awardee and lot out, no network. Unit 9 (2026-09-17/22) added
 `migraciones/0011_observaciones_boe.sql` and the ninth entry point,
-`comandos.barrido_boe`, so the range sweep now exists — *this paragraph said
+`comandos.barrido_boe`, so the range sweep now exists. *This paragraph said
 "**no range has been swept** (unit 9)" until 2026-09-22; the command is built and
 tested, and **no range has been swept against a persistent database**, which is
 the narrower claim that is still true.* Unit S5 (2026-09-22) added
 `migraciones/0012_convocantes.sql`, `dominio/convocante.py`, `db/convocantes.py`
-and the tenth entry point, `comandos.convocantes` — the BDNS payer dimension,
+and the tenth entry point, `comandos.convocantes`, the BDNS payer dimension,
 derived from current `concesion` by upsert, no network (`PROGRESS.md` §20). Unit S7
 (2026-09-22) added `migraciones/0013_organos.sql`, the buyer's five columns on `contrato`,
 `dominio/dominio_politica.py` with `datos/dominio_politica.csv`, `db/organos.py` and the
-eleventh entry point, `comandos.organos` — the BOE buyer dimension, derived from current
+eleventh entry point, `comandos.organos`, the BOE buyer dimension, derived from current
 `contrato` by upsert, no network (`PROGRESS.md` §21). Unit S8 (2026-09-22) added
-`migraciones/0014_vistas.sql` — `v_concesion_rollup`, `v_adjudicacion` and `v_cobertura` —
-and the **twelfth** entry point, `comandos.cobertura`, which prints every `v_cobertura` row
+`migraciones/0014_vistas.sql` (`v_concesion_rollup`, `v_adjudicacion` and `v_cobertura`)
+and the twelfth entry point, `comandos.cobertura`, which prints every `v_cobertura` row
 as `numerador/denominador [poblacion]`, applies no migration and always exits 0
 (`PROGRESS.md` §22).
 
@@ -183,8 +183,8 @@ such was `0015_l0_paginas_ventana_iso.sql`, written the same day and applied hou
 second `organos` run: `0001`–`0015` are frozen on 5433.
 
 **`0016_tipo_entidad.sql` (P1) was written 2026-09-22 and is unapplied on 5433.** The next
-command there that applies migrations — the intended one is the owner's
-`python -m boe_agent.comandos.entidades` — applies and freezes it, and the same run writes
+command there that applies migrations (the intended one is the owner's
+`python -m boe_agent.comandos.entidades`) applies and freezes it, and the same run writes
 `tipo_entidad` on the 27,374 `entidad` rows (the column's `DEFAULT 'sin_clasificar'` is what
 lets them gain it first). Until then its CHECK and its view body are still editable in place.
 
@@ -255,15 +255,15 @@ out of it (storage decision 16), the reason `0013` itself could be edited on 202
 after its own first commit (`organo_grafia.organo_raw` made nullable, `5353d4c`), and the
 reason all six are still editable today. After the first real run, never again.
 *(This caveat named `0009`–`0013` and set `0014` aside in a parenthesis, for the hours
-between S8's Task 1 and its documents task on 2026-09-22. `0014` is not a special case: it
-is applied by the same runner, on the same first command, and it freezes with the rest —
-and because it holds the **bodies of three views**, a correction to one of them is a `0015`
-with `DROP VIEW` + `CREATE VIEW` in it, since `CREATE OR REPLACE VIEW` can only append
-columns. That is the most expensive kind of freeze in the stream, so it is named in the
-same sentence as the others. `PROGRESS.md` §22.)*
+between S8's Task 1 and its documents task on 2026-09-22. `0014` is not a special case: the
+same runner applies it, on the same first command, and it freezes with the rest. Because it
+holds the **bodies of three views**, a correction to one of them is a `0015` with
+`DROP VIEW` + `CREATE VIEW` in it, since `CREATE OR REPLACE VIEW` can only append columns.
+That is the most expensive kind of freeze in the stream, so it is named in the same sentence
+as the others. `PROGRESS.md` §22.)*
 
 > *The paragraph below stood until 2026-10-15 and is kept as it stood. Since 2026-09-30 5433
-> holds BOE January–February 2025; see Now at the top.*
+> holds BOE January and February 2025; see Now at the top.*
 
 **The dev database on 5433 holds one BOE day**: 2025-01-15, 18 announcements declared and
 stored, 7 formalisations projected to `contrato` (0 quarantined), 7 `organo` rows, and
@@ -283,29 +283,29 @@ figures.
 > `0008`, `0007_l1_concesiones` and `0008_entidades` both stamped 2026-09-14
 > 21:32 UTC, and 41,170 current `concesion` rows. `PROGRESS.md` §16 recorded the
 > load; this page, which `AGENTS.md` sends every reader to first, went on saying
-> the opposite for eight days. The caveat was right about the wrong migrations —
-> which is worse than being stale, because it reads as current.*
+> the opposite for eight days. The caveat was right about the wrong migrations,
+> which is worse than being stale because it reads as current.*
 
 Everything units 7, 8 and S7
-know about BOE they learned from **three declared fixture days** — 2025-03-12 (46
-announcements), 2025-08-15 (1) and 2025-03-09 (`sin_edicion`, a Sunday with no edition) —
+know about BOE they learned from **three declared fixture days**, 2025-03-12 (46
+announcements), 2025-08-15 (1) and 2025-03-09 (`sin_edicion`, a Sunday with no edition),
 plus one template-B regression file held outside the day corpus; neither `recogida_boe` nor
 `proyeccion_boe` has been run end to end against a live database. *(False since 2026-09-22,
-when the first real run took 2025-01-15 through both (§23); January–February followed on
+when the first real run took 2025-01-15 through both (§23); January and February followed on
 2026-09-30 (§40). The fixture corpus is still what the tests know.)*
 
 > *This said "**four cached days** (2025-01-01, 2025-03-12, 2025-06-11, 2025-08-15)" until
-> 2026-09-22. Read against `tests/fixtures/boe/manifiesto.json` — which declares exactly
+> 2026-09-22. Read against `tests/fixtures/boe/manifiesto.json`, which declares exactly
 > `2025-03-12`, `2025-03-09` and `2025-08-15`, with summaries on disk for the two published
-> ones — **two of the four named days are not in the repository**, and the third is a day
-> with no edition, which is not a cached day of announcements in the sense the sentence
-> implies. Every BOE figure this project publishes rests on that corpus, so its size being
-> overstated by a third is not a detail.*
+> ones, **two of the four named days are not in the repository**, and the third is a day
+> with no edition, not a cached day of announcements in the sense the sentence implies.
+> Every BOE figure this project publishes rests on that corpus, so overstating its size by
+> a third is not a detail.*
 
 *This paragraph said "no contract has been parsed … nothing is parsed to L1" and
 named the `0009` caveat alone, for the whole of 2026-09-17. AGENTS.md sends every
 reader here first, so it is the one page where a stale "what exists" costs the
-most — and the justification for editing `0010` rested on a fact this page did
+most, and the justification for editing `0010` rested on a fact this page did
 not carry.*
 
 ## `entidad` is derived, not versioned
@@ -319,14 +319,14 @@ would store it twice, with two copies free to diverge.
 Recomputable does not mean disposable. Nothing is deleted, the recompute is an
 upsert and never `TRUNCATE`/`DELETE`, and a grafía that stops appearing is
 retained with `veces = 0`. The projection **never touches the network and never
-re-extracts a NIF** — it aggregates current `concesion` and reads
-`entidad`/`entidad_nombre` back so it can upsert and retain spellings rather than
-rewrite them.
+re-extracts a NIF**. It aggregates current `concesion` and reads
+`entidad`/`entidad_nombre` back so it can upsert and keep spellings instead of
+rewriting them.
 
 > *This last property read "the projection reads `concesion` alone" in `AGENTS.md`
-> until 2026-09-13; that was false as written — `entidades.py` reads both
-> dimension tables — while what it meant to say, and what is true, is the
-> no-network, no-re-extraction property.*
+> until 2026-09-13. That was false as written, since `entidades.py` reads both
+> dimension tables; what it meant to say, and what is true, is the no-network,
+> no-re-extraction property.*
 
 ## Read-only modes and migrations
 
@@ -340,7 +340,7 @@ read-only modes**, `--completitud`, `conciliacion`, `cobertura`, `retrasos`, `bu
 > twelve from then on.*
 
 > *Corrected 2026-09-23, unit F1's final review: this paragraph said "the seven
-> read-only modes" and left `cola estado` off the list — O1 had added it, uncounted,
+> read-only modes" and left `cola estado` off the list: O1 had added it, uncounted,
 > earlier the same day. `ficha` is the eighth read-only mode, not the seventh.*
 
 > *Later on 2026-09-23 this paragraph read, as it stood: "Every command applies pending
@@ -363,39 +363,39 @@ read-only modes**, `--completitud`, `conciliacion`, `cobertura`, `retrasos`, `bu
 
 > *`AGENTS.md` said `--completitud` was "the only read-only mode" until unit 6's
 > task 5 added the second one. It read "the two read-only modes" until 2026-09-22,
-> when unit S8 added `comandos.cobertura` — the third, and the one with the
+> when unit S8 added `comandos.cobertura`, the third, and the one with the
 > sharpest reason to be one: a reporter whose whole purpose is to answer "how much
 > is missing?" must not freeze six migrations' checksums on the way to printing a
 > number.*
 
 Read-only is about the **database**. `conciliacion` still paginates the
-aggregate, so it costs the public service ~15 requests, paced — unlike
-`--completitud`, which costs it nothing. **A command's "no network" is not a
+aggregate, so it costs the public service ~15 requests, paced, while
+`--completitud` costs it nothing. **A command's "no network" is not a
 claim that it changes nothing.**
 
 Why the exemption: applying a migration freezes its checksum (whole file,
 comments included) forever, so it is the least reversible thing this project
 does. A mode whose whole point is to answer a question must not do it in
 passing. Instead each read-only mode *checks* that what it reads is present and
-refuses with a non-zero exit if it is not — see `migraciones.exigir_tablas`:
+refuses with a non-zero exit if it is not (see `migraciones.exigir_tablas`):
 
 - `--completitud` requires `conteos_dia` and `l0_paginas`.
 - `conciliacion` requires `concesion`, `cuarentena` and `l0_paginas`
   (`TABLAS_EXIGIDAS`).
-- `cobertura` requires `v_cobertura` itself plus the eight base tables it reads —
-  `concesion`, `cuarentena`, `l0_paginas`, `contrato`, `contrato_cuarentena`, `organo`,
-  `observaciones_boe`, `entidad` — because a half-migrated schema otherwise fails later and with a
+- `cobertura` requires `v_cobertura` itself plus the eight base tables it reads
+  (`concesion`, `cuarentena`, `l0_paginas`, `contrato`, `contrato_cuarentena`, `organo`,
+  `observaciones_boe`, `entidad`), because a half-migrated schema otherwise fails later and with a
   worse error. `exigir_tablas` resolves a view through `to_regclass`, so a view name is a
-  legal entry in that tuple; S8 is what made it one.
-- `buscar` requires the seven tables its four functions read — `entidad`, `entidad_nombre`,
-  `convocante`, `convocante_grafia`, `organo`, `organo_grafia`, `concesion` — **and the four
+  legal entry in that tuple; S8 made it one.
+- `buscar` requires the seven tables its four functions read (`entidad`, `entidad_nombre`,
+  `convocante`, `convocante_grafia`, `organo`, `organo_grafia`, `concesion`) **and the four
   functions themselves**, checked with `to_regprocedure`: a base migrated through `0017` has
   every table and no function, so `exigir_tablas` alone would let it through to an
   `UndefinedFunction`. It exits 2 naming what is missing.
 
 > *`0014` is applied on 5433 since 2026-09-22 and `cobertura` reads there. Before that it
 > refused with `EsquemaIncompleto` and a non-zero exit, by design: the exemption means the
-> reporter never applies the migration that would let it read. `0015` does not affect it —
+> reporter never applies the migration that would let it read. `0015` does not affect it:
 > `cobertura` requires tables and views, not a migration level.*
 
 > *The list read "seven base tables", without `entidad`, until 2026-09-22, when P1 added
@@ -408,4 +408,4 @@ refuses with a non-zero exit if it is not — see `migraciones.exigir_tablas`:
 > reconciliation learnt to separate what BDNS did not publish from what **we**
 > withheld, and the euros of the second come from a join against L0. Corrected
 > because the fix's own author flagged it and declined to touch a file that was
-> not theirs — which is how a figure survives a sweep.*
+> not theirs, which is how a figure survives a sweep.*

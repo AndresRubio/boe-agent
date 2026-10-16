@@ -72,32 +72,32 @@ def libro_de(bloque) -> str | None: ...           # "concesiones" / "contratos" 
 
 - Split each input element on `"\n"` first.
 - Apply the rules of design §2 **in that order**. The first match wins; `texto` is the fallback.
-- **`medida` regex,** in the spirit of
+- `medida` regex, in the spirit of
   `^(?P<sangria> *)(?P<etiqueta>.+?): (?P<num>[^ ]+)/(?P<den>[^ ]+) = (?P<pct>[0-9.]+%|sin denominador|sin clave)(?P<resto>  \[.*\])?$`.
   Also accept the `-/den = sin clave` form. `pct` is a float, or `None` for the textual ones.
-- **`sentido`:** `alto_es_bueno` when the label contains `ventanas del mes barridas` or `completitud del sumario`, as a
+- `sentido`: `alto_es_bueno` when the label contains `ventanas del mes barridas` or `completitud del sumario`, as a
   named tuple constant with a comment saying why; `bajo_es_bueno` otherwise.
-- **`libro`:** the text before the first `/` of the label, when it is `concesiones` or `contratos`.
-- **Tables:**
+- `libro`: the text before the first `/` of the label, when it is `concesiones` or `contratos`.
+- Tables:
   - A `   a · b · c` line at nivel ≥ 1 starts or continues a table.
   - The first `·` line after a `seccion`, or after a caption `   por … (N filas)`, is the header.
   - `   … y N filas más` is the table's `pie`, and `   (sin filas)` is an empty table.
   - Split cells on `" · "`; the separators are `Parte(papel="sep")`.
   - Métricas cells like `top1 = 28223.34/28223.34 = 100.000%` stay one cell.
-- **A blank line** is a `vacio` block (drawn as spacing). It closes the open table or group.
+- A blank line is a `vacio` block (drawn as spacing). It closes the open table or group.
 
 **Steps:**
 - [ ] Write `tests/web/test_forma.py`:
-  - **One test per shape,** using the real lines quoted in design §2: titulo, seccion, medida (each `pct` form), a ficha
+  - One test per shape, using the real lines quoted in design §2: titulo, seccion, medida (each `pct` form), a ficha
     table with its caption, header, rows and footnote, a métricas table, a `grupo` with `(ninguna)`, the `lista` rows of
     every buscar corpus including the `—  … sin ficha` rows, `resumen`, a multi-line `aviso`, the retrasos `fila`, and
     blank lines.
-  - **Fallback:** an unknown line becomes `texto`.
-  - **Indentation:** the nesting level.
-  - **`sentido`:** both directions.
-  - **A property test:** over the real lines of all pages, `todas_las_lineas(formar(x)) == partido(x)`, and each `Linea`'s
+  - Fallback: an unknown line becomes `texto`.
+  - Indentation: the nesting level.
+  - `sentido`: both directions.
+  - A property test: over the real lines of all pages, `todas_las_lineas(formar(x)) == partido(x)`, and each `Linea`'s
     parts join to its text. Use the sample files described below.
-- [ ] **Sample lines:** take them from the testcontainer seed in a db-marked test: run the line builders
+- [ ] Sample lines: take them from the testcontainer seed in a db-marked test: run the line builders
   (`cobertura.lineas`, `metricas.lineas_informe`, `buscar.lineas_busqueda`, `ficha.lineas_salida`,
   `retrasos.lineas_retrasos`) on the seed of `tests/web/conftest.py`. The unit tests use short inline literals of each
   shape, written in the style of design §2's examples. Never commit lines copied from the 5433/5434 data.
@@ -123,7 +123,7 @@ def libro_de(bloque) -> str | None: ...           # "concesiones" / "contratos" 
   not regex over nested tags), `tests/web/test_paginas.py`, `tests/web/test_app.py` where they pin markup
 - Test: a new invariant test in `tests/web/test_paginas.py` over every page listed in design §4
 
-**The visual reference** is direction A of the mockup: `/Users/autobot/Desktop/projects/boe-agent/.claude/maquetas/index.html`.
+The visual reference is direction A of the mockup: `/Users/autobot/Desktop/projects/boe-agent/.claude/maquetas/index.html`.
 Read it. Its first two frames are the target, including:
 - the colour tokens (`--tinta #0f172a`, `--suave #475569`, `--tenue #94a3b8`, `--linea #e2e8f0`, `--fondo #f8fafc`,
   `--papel #fff`, `--acento #1e40af`, `--acento-suave #eff6ff`, ok `#047857`, warning `#b45309`, bad `#dc2626`);
@@ -149,12 +149,12 @@ measure grid, wrap the nav).
     Every part's text goes through `enlazar(sin_enlace)`.
   - Tables go inside `<div class="tabla-desliza">`. Numeric cells (the regex `^-?[0-9][0-9.,]*%?$`) get `class="num"`.
 - [ ] Page by page:
-  - **cobertura:** two cards by `libro_de`;
-  - **inicio:** the fixed description, the five tiles, and the period measures;
-  - **métricas:** one card per `seccion`;
-  - **buscar** and **ficha:** their form, then the blocks;
-  - **retrasos:** the `fila` blocks as rows of stat items;
-  - **error pages:** a callout.
+  - cobertura: two cards by `libro_de`;
+  - inicio: the fixed description, the five tiles, and the period measures;
+  - métricas: one card per `seccion`;
+  - buscar and ficha: their form, then the blocks;
+  - retrasos: the `fila` blocks as rows of stat items;
+  - error pages: a callout.
 - [ ] Run `tests/web` (all of it) and `tests/comandos`.
 - [ ] Commit: `Demo, interfaz, tarea 2: el marco nuevo (cabecera, navegación, buscador, pie), la hoja de estilo de la dirección A y las páginas de informe pintadas por bloques; cada línea sigue siendo un elemento con su texto exacto`.
 

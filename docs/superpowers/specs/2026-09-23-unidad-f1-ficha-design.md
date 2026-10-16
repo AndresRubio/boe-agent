@@ -1,6 +1,6 @@
 # Unit F1 — "The entity dossier" Design, 2026-09-23
 
-The first read surface keyed on **one recipient**: `python -m boe_agent.comandos.ficha
+The first read surface keyed on one recipient: `python -m boe_agent.comandos.ficha
 <NIF | texto>` prints what one organisation received as grants and won as contracts, in two
 blocks that are **never summed**, followed by every ledger-wide coverage line of both
 ledgers and the periods actually swept. The seventeenth entry point and the eighth
@@ -8,12 +8,12 @@ read-only one: it applies no migration, writes nothing and never goes to the net
 *(Amended 2026-09-23, final review: this line said "the seventh read-only one".
 `cola estado` (O1) is read-only too and had not been counted; `ficha` is the eighth.)*
 
-**No migration.** The unit is a Python reader over tables and views that exist since
+No migration. The unit is a Python reader over tables and views that exist since
 `0021`; nothing it adds is frozen by applying anything, so every choice below is reversible
 by an edit. A later unit that needs the dossier in SQL (an API, a chat agent) moves it into a
 migration then, once its shape has met a reader.
 
-**Zero live requests were spent on this document.** Everything measured is read-only SQL on
+Zero live requests were spent on this document. Everything measured is read-only SQL on
 5433 (2026-09-23) or code read by line.
 
 Spec lineage: `postproceso/04-metricas.md` and P7's rule that coverage comes from
@@ -31,7 +31,7 @@ BOE name search.
 `entidad` (27,383 rows after the first queue pass, `1152ffa`; 35 keyed `idp:<id_persona>`) is derived from current
 `concesion` alone (`migraciones/0008`). A BOE awardee exists only as
 `contrato.nif_adjudicatario` / `adjudicatario_raw`. The dossier therefore crosses the two
-ledgers **by the NIF string**, not by a shared key.
+ledgers by the NIF string, since they share no key.
 
 The two sides normalise differently: `dominio/nif.py` uppercases (`_normalizado_no_vacio`),
 while `parseo/anuncios.py` stores the buyer-side and awardee NIF as `strip().rstrip(".")`
@@ -41,8 +41,8 @@ so the contracts match is `upper(nif_adjudicatario) = %s` (DF1-4).
 ### 1.2 No entity is in both ledgers yet
 
 Of the 7 current contracts, 6 carry a NIF with no `entidad` row and 1 is masked
-(`****0891*`). **0 entities appear in both ledgers today.** The property this unit exists to
-enforce — two totals, never their sum — is exercised on 5433 only after the BOE backfill; the
+(`****0891*`). 0 entities appear in both ledgers today. The property this unit exists to
+enforce (two totals, never their sum) is exercised on 5433 only after the BOE backfill; the
 tests seed an entity in both.
 
 ### 1.3 The populations a dossier shows
@@ -51,7 +51,7 @@ tests seed an entity in both.
 |---|---|
 | `Q2866001G` (Cruz Roja) | 6 current grants, 5 payers, 6 convocatorias, `ayuda_equivalente` 806564.49, 2025-01-10..2025-01-31, 3 grafías |
 | `A78053147` (Telefónica Soluciones) | 0 grants, no `entidad` row; 1 contract, `BOE-B-2025-949` lote 2, 2157000.00, buyer `Q2828001D` |
-| `A63422141` | 1,531 current grants — the largest recipient with a NIF |
+| `A63422141` | 1,531 current grants, the largest recipient with a NIF |
 | `buscar_entidades('fundacion')` | 148 matches |
 
 `concesion.ayuda_equivalente`, `concesion.fecha_concesion` and
@@ -63,9 +63,9 @@ tests seed an entity in both.
 `concesiones`, 10 for `contratos` (19 before `0022`, which landed while this design was
 written). Nothing in this unit pins the count: it prints whatever rows the view serves. The period rows carry a `ventana`:
 
-- `concesiones` / `ventanas del mes barridas`: one row per award month — today `2025-01`
+- `concesiones` / `ventanas del mes barridas`: one row per award month; today `2025-01`
   31/31 and `2026-09` 3/30.
-- `contratos` / `completitud del sumario`: one row per BOE day with a summary — today
+- `contratos` / `completitud del sumario`: one row per BOE day with a summary; today
   `2025-01-15` 18/18.
 
 ### 1.5 What exists to reuse
@@ -87,8 +87,8 @@ written). Nothing in this unit pins the count: it prints whatever rows the view 
 Stdlib only; no I/O. One function, `clasificar(texto: str) -> Nif | Enmascarado | Texto`
 (frozen dataclasses):
 
-- an input where `contiene_mascara` holds — a `*` in any position — is `Enmascarado`,
-  checked **first**, so `****0891*` never reaches the NIF patterns and a pasted
+- an input where `contiene_mascara` holds (a `*` in any position) is `Enmascarado`,
+  checked first, so `****0891*` never reaches the NIF patterns and a pasted
   `****1234* NOMBRE APELLIDO` never reaches the name search. This also refuses a wildcard
   such as `fundaci*`; that is deliberate, since `buscar_entidades` ignores wildcards anyway
   and the message names both readings (§2.4);
@@ -112,7 +112,7 @@ checks `tablas` with `exigir_tablas` inside the same transaction, runs every que
 
 Why: a dossier is six or seven queries. With `leer`, each one sees its own snapshot, so a
 projection committed between two of them yields totals and coverage lines that describe
-different data — a figure published beside a denominator of another state. One transaction
+different data: a figure published beside a denominator of another state. One transaction
 at `REPEATABLE READ` makes the whole dossier one state.
 
 ### 2.3 `db/ficha.py` — the reader
@@ -138,7 +138,7 @@ and `FUNCIONES_EXIGIDAS = ("buscar_entidades(text)",)`, checked with `to_regproc
 |---|---|---|
 | cabecera | `entidad` by `clave` | `clave`, `nombre_preferido`, `tipo_entidad`, or `None` if no row |
 | grafías de concesiones | `entidad_nombre` by `entidad_clave` | `(nombre_raw, veces)` by `veces DESC` |
-| grafías del BOE | current `contrato` by NIF | `(adjudicatario_raw, count)` — empty for `idp:` |
+| grafías del BOE | current `contrato` by NIF | `(adjudicatario_raw, count)`; empty for `idp:` |
 | concesiones: totales | current `concesion` attributed to `clave` by the rule of §2.3.1 | `n`, `sum(ayuda_equivalente)`, `min/max(fecha_concesion)` |
 | concesiones: por convocante | same, `GROUP BY nivel1, nivel2, nivel3` | `n`, `sum(ayuda_equivalente)`, by euros `DESC` |
 | concesiones: por convocatoria | same, `GROUP BY id_convocatoria, convocatoria` | the same |
@@ -151,7 +151,7 @@ and `FUNCIONES_EXIGIDAS = ("buscar_entidades(text)",)`, checked with `to_regproc
 #### 2.3.1 Which grants are the entity's
 
 The same rule `db/entidades.py::_resolver` uses to build the dimension, restated in SQL over
-current `concesion`: a row with a NIF belongs to `nif:<NIF>`; a row **without** one belongs
+current `concesion`: a row with a NIF belongs to `nif:<NIF>`; a row without one belongs
 to `nif:<min NIF seen with its id_persona in current concesion>` if there is one, else to
 `nif:<entidad.nif>` of the stored entity with that `id_persona` if there is one, else to
 `idp:<id_persona>`. Filtering by `nif_beneficiario` alone would drop the second and third
@@ -160,7 +160,7 @@ rows today, and a seeded test holds the rule anyway. The check that ties the two
 after `proyectar_entidades`, a dossier's grant count equals the sum of its `entidad_nombre.veces`.
 *(Amended 2026-09-23, Task 3 review: the equality holds outside `DerivaNifIdPersona` drift.
 When one NIF shows up with two `id_persona`, `_resolver` attributes the NIF-less row through
-the entity stored **before** the projection, and the projection then keeps only the smaller
+the entity stored before the projection, and the projection then keeps only the smaller
 `id_persona`. After that, nothing stored links the old `id_persona` to the NIF, so no SQL can
 rebuild the link and the dossier puts the row under `idp:N`. A test pins this:
 `test_bajo_deriva_nif_id_persona_la_ficha_y_la_dimension_se_separan`.)*
@@ -180,7 +180,7 @@ something to read, prints, exits.
 
 Output order, fixed:
 
-1. `# <clave>  <nombre_preferido>  · tipo <tipo_entidad>` — or `(sin fila en entidad)`;
+1. `# <clave>  <nombre_preferido>  · tipo <tipo_entidad>`, or `(sin fila en entidad)`;
    then `grafías` for each source that has any.
 2. `## concesiones: <n> vigentes · <euros> ayuda_equivalente · <desde>..<hasta>`, then
    `por convocante` and `por convocatoria`, each `(<total> filas)` with at most 20 printed
@@ -190,10 +190,10 @@ Output order, fixed:
    `no aplica: sin NIF, el BOE sólo se cruza por NIF`.
 4. `## cobertura`, then `periodo barrido [concesiones]` (the award-month rows),
    `periodo observado [contratos]` (`<k> ventanas con sumario, <primera>..<última>`, derived
-   from the `completitud del sumario` rows, or `ninguna`), then **every** ledger-wide row,
+   from the `completitud del sumario` rows, or `ninguna`), then every ledger-wide row,
    printed by `cobertura.informar`.
 5. `AVISO`: the two ledgers are never summed here, and the figures cover only the periods
-   above — outside them there is no zero, only nothing looked at.
+   above; outside them there is no zero, only nothing looked at.
 
 Exit codes and messages:
 
@@ -215,28 +215,28 @@ Exit codes and messages:
 
 ## 3. What F1 does not build
 
-- **A name search over BOE awardees.** `ficha telefonica` answers 0 matches, with the note
+- A name search over BOE awardees. `ficha telefonica` answers 0 matches, with the note
   that says why; `ficha A78053147` works. Searching `adjudicatario_raw` waits for the BOE
   backfill, when there are enough names to test it against.
   *(Superseded 2026-09-24 by P3b: `ficha telefonica` now searches BOE awardees too.)*
-- **Payer and buyer dossiers** (`convocante`, `organo`): a later unit.
-- **A per-entity quarantine count.** `cuarentena` stores no NIF, only a pointer to the raw
+- Payer and buyer dossiers (`convocante`, `organo`): a later unit.
+- A per-entity quarantine count. `cuarentena` stores no NIF, only a pointer to the raw
   page; counting an entity's quarantined records would need a new `v_cobertura` branch that
   takes a NIF and reads raw JSON.
-- **Any coverage figure of its own.** Every coverage line is a `v_cobertura` row; the one
+- Any coverage figure of its own. Every coverage line is a `v_cobertura` row; the one
   derived line (`<k> ventanas con sumario, <primera>..<última>`) counts rows of that view.
-- **A migration.** None.
+- A migration. None.
 
 ## 4. The guards, and what each refuses
 
-- **The two-totals property**: `Ficha` has no cross-ledger field, and the command's output is
+- The two-totals property: `Ficha` has no cross-ledger field, and the command's output is
   checked for the absence of the grants+contracts sum on a seeded entity in both.
-- **No masked dossier**: classification runs before `conectar`; a test patches `conectar` to
+- No masked dossier: classification runs before `conectar`; a test patches `conectar` to
   raise and requires exit 2.
-- **Coverage from one place**: the only `v_cobertura` consumer in the command is
+- Coverage from one place: the only `v_cobertura` consumer in the command is
   `cobertura.informar` plus the period summary; a test fails if a coverage row is dropped.
-- **One snapshot**: `leer_varias` sets the isolation level as its first statement.
-- **Entry points**: `tests/apoyo/test_puntos_de_entrada.py` goes from 16 to 17.
+- One snapshot: `leer_varias` sets the isolation level as its first statement.
+- Entry points: `tests/apoyo/test_puntos_de_entrada.py` goes from 16 to 17.
 
 ## 5. Done when — falsifiable, each with its mutation
 
@@ -257,9 +257,9 @@ Exit codes and messages:
 | F1-C12 | *(2026-10-15: the feature was retired by Decision B, `PROGRESS.md` §51; its three checks are `tests/comandos/test_ficha.py`'s `TestLaFicha`, `TestSinConectar` and `TestCandidatas`.)* the Gherkin feature `unidad-f1-dos-libros-nunca-una-suma.feature` passes: two totals and no sum; a masked NIF gets no dossier; an ambiguous name picks no entity | — (each scenario fails under C3's, C1's and C4's mutations) |
 
 **Read-only acceptance on 5433** (after the build, no migration applied, nothing written):
-`ficha "cruz roja"` → 6 vigentes · 806564.49, exit 0; `ficha A78053147` → 0 grants, 1
-contract, 2157000.00, exit 0; `ficha fundacion` → 148 candidates, exit 1; `ficha A63422141`
-→ 1,531 vigentes with capped groupings, exit 0; `ficha '****0891*'` → exit 2.
+`ficha "cruz roja"` gives 6 vigentes · 806564.49, exit 0; `ficha A78053147` gives 0 grants, 1
+contract, 2157000.00, exit 0; `ficha fundacion` gives 148 candidates, exit 1; `ficha A63422141`
+gives 1,531 vigentes with capped groupings, exit 0; `ficha '****0891*'` gives exit 2.
 
 ## 6. Decisions
 
@@ -284,11 +284,11 @@ None. No migration, no stored row; every decision below is an edit away.
 
 ## 7. What this design cannot prove
 
-- **That the two-totals property holds on real data.** 0 entities are in both ledgers on
+- That the two-totals property holds on real data. 0 entities are in both ledgers on
   5433; the property is proven on seeded rows until the BOE backfill.
-- **That a dossier is complete for its entity.** 2,943 of 41,178 current grants (7.147%)
+- That a dossier is complete for its entity. 2,943 of 41,178 current grants (7.147%)
   have no NIF and can belong to anyone; they are in the coverage lines, not in any dossier.
-- **That the `descartes de L0` coverage line is right.** Measured while designing this unit:
+- That the `descartes de L0` coverage line is right. Measured while designing this unit:
   `l0_paginas` holds 321 rows for 270 distinct pages, 51 pages re-fetched on 2026-09-23 are
   counted twice, and the pair reads 2,880,491 / 2,931,013 against 2,469,875 received counting
   the latest copy of each page. The dossier prints the row as `v_cobertura` serves it; the

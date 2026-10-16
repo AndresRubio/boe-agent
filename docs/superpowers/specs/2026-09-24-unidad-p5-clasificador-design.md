@@ -9,10 +9,10 @@ award-route classes. It is then scored against labels it has never seen, separat
 difference across `nivel1`. If the classifier errs differently by stratum, that finding is an
 artifact ([`postproceso/03-clasificacion.md`](postproceso/03-clasificacion.md)).
 
-**Approved by the owner in a design session, 2026-09-24.** The decisions in §6 marked
+Approved by the owner in a design session, 2026-09-24. The decisions in §6 marked
 *owner* are theirs.
 
-**Zero live requests were spent on this document.** Everything measured was read-only SQL on
+Zero live requests were spent on this document. Everything measured was read-only SQL on
 5433 (2026-09-24), or files read line by line.
 
 ## 1. What exists, measured
@@ -21,26 +21,26 @@ artifact ([`postproceso/03-clasificacion.md`](postproceso/03-clasificacion.md)).
 
 [`ingestion/08-measurements.md`](ingestion/08-measurements.md) §"Award route" reports
 *"Direct/nominative share: ESTADO 34.5 % · AUTONOMICA 21.6 % · LOCAL 7.8 %"* from a "regex
-heuristic" over **3,000 convocatorias of 2026**. The regex itself is not in the repository,
+heuristic" over 3,000 convocatorias of 2026. The regex itself is not in the repository,
 only its results, so it cannot be scored. P5 writes a new one.
 
 ### 1.2 The labels
 
-- **Development set.** `src/boe_agent/datos/ruta_concesion_etiquetas.csv` holds 200 January
+- Development set. `src/boe_agent/datos/ruta_concesion_etiquetas.csv` holds 200 January
   2025 convocatorias (60 ESTADO · 60 AUTONOMICA · 60 LOCAL · 20 OTROS), labelled 200/200 by
   Claude on 2026-09-24 at the owner's delegation. The labels follow
   [`2026-09-24-p4-guia-de-etiquetado.md`](2026-09-24-p4-guia-de-etiquetado.md), and a blind
   second reading agreed 199/200 (`PROGRESS.md` §34).
-- **The owner's P4 decisions** (§34): the four classes stay, and convenios stay a class of
+- The owner's P4 decisions (§34): the four classes stay, and convenios stay a class of
   their own even when the title also says the grant is direct.
-- **No person has checked the labels.** The owner accepted them and deferred the spot-check.
+- No person has checked the labels. The owner accepted them and deferred the spot-check.
 
 ### 1.3 The population left for a held-out set (read-only, 5433, 2026-09-24)
 
 1,135 distinct `id_convocatoria` have current grants (`valid_to IS NULL`):
 684 LOCAL · 317 AUTONOMICA · 114 ESTADO · 20 OTROS. (P4 counted 1,132 on 2026-09-23; the
-queue re-swept January in between.) Once the 200 development ids are excluded, **624 LOCAL ·
-257 AUTONOMICA · 54 ESTADO · 0 OTROS** remain.
+queue re-swept January in between.) Once the 200 development ids are excluded, 624 LOCAL ·
+257 AUTONOMICA · 54 ESTADO · 0 OTROS remain.
 
 ### 1.4 What exists to reuse
 
@@ -52,28 +52,28 @@ queue re-swept January in between.) Once the 200 development ids are excluded, *
 - `tests/fixtures/muestrear_ruta_concesion.py`, the deterministic P4 draw: `md5(id ||
   ':' || semilla)` per stratum, read-only, the honorific guard included.
 - `tests/apoyo/test_puntos_de_entrada.py` checks that `AGENTS.md` states the real number of
-  entry points (**seventeen** today, `NUMEROS` goes up to seventeen).
+  entry points (seventeen today, `NUMEROS` goes up to seventeen).
 
 ## 2. What P5 builds
 
 ### 2.1 The held-out set, `src/boe_agent/datos/ruta_concesion_prueba.csv`
 
-- **The draw.** The P4 draw script gains an exclusion (the ids of the development file) and
-  runs with seed **`p5-prueba-2026-09-24`**. The quotas are **ESTADO 54** (every one left),
-  **AUTONOMICA 60**, **LOCAL 60** and **OTROS 0** (none left). The result has the same seven
+- The draw. The P4 draw script gains an exclusion (the ids of the development file) and
+  runs with seed `p5-prueba-2026-09-24`. The quotas are ESTADO 54 (every one left),
+  AUTONOMICA 60, LOCAL 60 and OTROS 0 (none left). The result has the same seven
   columns as the development file. The draw runs twice on 5433, and the two files must be
   byte-identical, as in P4. Titles the honorific guard flags are reviewed before committing,
   as in P4.
-- **The labelling** uses the same guide and the same protocol:
+- The labelling uses the same guide and the same protocol:
   1. Claude's pass, each `nota` reading `R<n> · <confianza> · <motivo>`, with
      `etiquetador = claude-opus-5-5`;
   2. a blind second pass (a separate model instance given only the guide and the titles);
   3. disagreements settled by guide §4;
   4. the agreement figure and the disagreements recorded in `PROGRESS.md`.
-- **The order is part of the design.** The labelled held-out file is committed **before**
+- The order is part of the design. The labelled held-out file is committed before
   `dominio/clasificador_ruta.py` exists. The branch's `git log` is the evidence, and the final
   review checks it.
-- **Loader.** `ruta_concesion.cargar_prueba()` loads the held-out file with the same
+- Loader. `ruta_concesion.cargar_prueba()` loads the held-out file with the same
   validation. `cargar_etiquetas()` keeps loading the development file, unchanged.
 
 ### 2.2 `src/boe_agent/dominio/clasificador_ruta.py`, the classifier
@@ -83,28 +83,28 @@ queue re-swept January in between.) Once the 200 development ids are excluded, *
 - `Clasificacion(clase: str, regla: str)` is a frozen dataclass. `clase` is always in
   `CLASES`, imported from `ruta_concesion` and never redefined.
 - `clasificar(titulo: str) -> Clasificacion` works in two steps:
-  1. **Normalise.** `casefold`, strip combining accents (NFKD), collapse whitespace. This is
+  1. Normalise. `casefold`, strip combining accents (NFKD), collapse whitespace. This is
      the only normaliser in Python. The SQL one in `0018` serves search and is not shared.
-  2. **Match.** Walk an ordered tuple of `(regla, patrón, clase)`. The first match decides;
+  2. Match. Walk an ordered tuple of `(regla, patrón, clase)`. The first match decides;
      no match gives `("sin_determinar", "ninguna")`.
 - Patterns cover Spanish and the Catalan and Galician forms seen in the development set
   (`conveni`, `nominativament`).
-- **Who writes it** (DP5-4). A subagent that is given the development CSV, the guide, and
-  this design. It is **never given the held-out file**, and its brief forbids opening it. The
+- Who writes it (DP5-4). A subagent that is given the development CSV, the guide, and
+  this design. It is never given the held-out file, and its brief forbids opening it. The
   guide may be used (DP5-7).
-- **Not built:** repairing mojibake. The January titles read so far are clean, and a garbled
+- Not built: repairing mojibake. The January titles read so far are clean, and a garbled
   title falls through to `sin_determinar`, where it is counted, not hidden.
 
 ### 2.3 The score, `evaluar` in `dominio/clasificador_ruta.py`
 
 `evaluar(etiquetas, clasificar) -> Evaluacion` returns the following, for each stratum in
 `ESTADO, AUTONOMICA, LOCAL, OTROS` order and for all strata together:
-- **the confusion matrix**, labelled class × predicted class, as counts;
-- **precision per class** as a `Par`: correct predictions of the class over all predictions of
+- the confusion matrix, labelled class × predicted class, as counts;
+- precision per class as a `Par`: correct predictions of the class over all predictions of
   the class;
-- **recall per class** as a `Par`: correct predictions of the class over all rows labelled with
+- recall per class as a `Par`: correct predictions of the class over all rows labelled with
   the class;
-- **the direct-award share** as two `Par`s side by side: `concesion_directa` as labelled, and
+- the direct-award share as two `Par`s side by side: `concesion_directa` as labelled, and
   as predicted, each over the stratum's rows.
 
 Every figure is a pair `numerador/denominador`. A zero denominator prints as `sin filas` and
@@ -113,8 +113,8 @@ never as `0 %`. `evaluar` takes only labelled rows (`conjunto_evaluable`), so it
 
 ### 2.4 `comandos/evaluar_ruta.py`, the report
 
-`python -m boe_agent.comandos.evaluar_ruta` is the **eighteenth** entry point and the
-**ninth** read-only one. It opens no connection, applies no migration and makes no request.
+`python -m boe_agent.comandos.evaluar_ruta` is the eighteenth entry point and the
+ninth read-only one. It opens no connection, applies no migration and makes no request.
 `AGENTS.md` adds it to the list of commands that apply no migration (`--completitud`, `conciliacion`, `cobertura`, `retrasos`, `buscar`, `metricas`, `cola estado`, `ficha`), and names it in its entry-point list.
 
 It reads the two packaged files and prints two blocks, in this order:
@@ -123,8 +123,8 @@ It reads the two packaged files and prints two blocks, in this order:
 
 Each block prints, per stratum, the matrix, precision and recall per class, and the
 direct-award pair. Exit codes:
-- **0**: printed;
-- **2**: a file fails `cargar_*` validation, or `conjunto_evaluable` raises. The message
+- 0: printed;
+- 2: a file fails `cargar_*` validation, or `conjunto_evaluable` raises. The message
   names the file and the stratum.
 
 ### 2.5 The pinned score
@@ -169,14 +169,14 @@ months (DP5-9).
 
 ## 6. Decisions
 
-- **DP5-1** *(owner)*. Score on a **January held-out set** now, and on other months later,
+- **DP5-1** *(owner)*. Score on a January held-out set now, and on other months later,
   when the whole system is ready. The owner first chose to wait for more data, then chose
   January "to keep going in the implementation".
-- **DP5-2** *(owner)*. Scope: **the classifier and its score**. No storage and no metric.
+- **DP5-2** *(owner)*. Scope: the classifier and its score. No storage and no metric.
 - **DP5-3** *(owner, from P4)*. Four classes; convenios stay separate.
 - **DP5-4**. The regex is written by a subagent that never reads the held-out file. The
   controller labelled that file and has seen its titles; the regex's author has not.
-- **DP5-5**. The regex is scored on the held-out set **once**, and the result is pinned
+- **DP5-5**. The regex is scored on the held-out set once, and the result is pinned
   (§2.5).
 - **DP5-6**. No invented threshold. P5 reports the numbers, whether the error differs across
   strata, and a reading. Adequacy, and whether P6 is needed, is the owner's call.
@@ -188,19 +188,19 @@ months (DP5-9).
 - **DP5-9** *(owner)*. The real test, on months other than January 2025, comes later, when the
   whole system is ready.
 
-**Supersedes** the dated note of 2026-09-24 in `IMPLEMENTATION-ORDER.md` §P5, which says "P5
+Supersedes the dated note of 2026-09-24 in `IMPLEMENTATION-ORDER.md` §P5, which says "P5
 waits for more data". Execution adds a dated note beneath it.
 
 ## 7. What this design cannot prove
 
-- **That the labels are right.** They are one model's reading of a written guide, checked by
+- That the labels are right. They are one model's reading of a written guide, checked by
   a second instance of the same model. No person has checked them (§1.2).
-- **Anything beyond January 2025.** The score describes one month's titles.
-- **A tight score for ESTADO.** With n = 54, one error moves ESTADO precision by several
+- Anything beyond January 2025. The score describes one month's titles.
+- A tight score for ESTADO. With n = 54, one error moves ESTADO precision by several
   points.
-- **OTROS on the held-out set.** It has no rows there; its only score is the optimistic
+- OTROS on the held-out set. It has no rows there; its only score is the optimistic
   development one.
-- **Anything about the 34.5 % / 7.8 % figures.** Those came from a different regex, over a
+- Anything about the 34.5 % / 7.8 % figures. Those came from a different regex, over a
   different year's calls.
 
 ## 8. Provenance

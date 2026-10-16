@@ -21,7 +21,7 @@ from boe_agent.red.cliente import Cliente, RespuestaInvalida
 
 #: Un solo día, no el año. `finalidad=15` sobre 2025 completo falló cinco
 #: intentos seguidos a un timeout de 300s (docs/superpowers/specs/ingestion/
-#: 08-measurements.md:133); el mismo conteo funciona mes a mes, y
+#: 08-measurements.md:135); el mismo conteo funciona mes a mes, y
 #: 04-sync.md:63 fija la regla general: "Day-scoped only". Un conteo que
 #: se cuelga se acaba silenciando, y entonces nadie vigila el invariante.
 #:
