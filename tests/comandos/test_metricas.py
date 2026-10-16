@@ -409,8 +409,11 @@ class TestSoloLee:
     ):
         hasta_0018 = tmp_path / "migraciones"
         hasta_0018.mkdir()
+        # Hasta `0018` inclusive, como dice el nombre: desde `0033` (A8) ya no
+        # basta con quitar `0019`, porque `0033` re-crea las nueve métricas con
+        # `CREATE OR REPLACE` y en una base sin `0019` las crearía todas.
         for fichero in Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"):
-            if not fichero.name.startswith("0019"):
+            if fichero.name[:4] < "0019":
                 shutil.copy(fichero, hasta_0018 / fichero.name)
         aplicar(conexion_bd, hasta_0018)
         conexion_bd.commit()
@@ -421,9 +424,10 @@ class TestSoloLee:
 
         assert info.value.code == 2
         assert "v_metrica_concentracion_convocante" in capsys.readouterr().err
-        # Y no la creó: una vista que sólo crea `0019`. Hasta S9c el testigo
-        # era `v_metrica_composicion`, pero `0029` la re-crea con `CREATE OR
-        # REPLACE` y en esta base sin `0019` ya existe.
+        # Y no la creó: en una base hasta `0018` no existe ninguna métrica.
+        # Hasta S9c la base era "todas menos `0019`" y el testigo,
+        # `v_metrica_composicion`, que `0029` re-crea; desde `0033` (A8), que
+        # re-crea las nueve, la base es la del nombre del test.
         assert _uno(conexion_bd, "SELECT to_regclass('v_metrica_fin_de_mes') IS NULL")[0]
 
     def test_sobre_una_base_sin_0027_sale_con_2_y_nombra_la_ruta(
