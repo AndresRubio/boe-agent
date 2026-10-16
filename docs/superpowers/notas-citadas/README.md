@@ -120,9 +120,9 @@ premise that note does hold, and are left. Item 11 was fixed with E9.)*
   implementer's report); `tests/bdd/test_proyeccion.py:35` and `PROGRESS.md:1994` (unit 4's
   `progress.md`, the coordinator's journal).
 - **Notes gone from disk** (checked 2026-10-16):
-  - `2026-09-23-unidad-f1-ficha/progress.md` (`PROGRESS.md:4993`): PROGRESS lists what stayed
+  - `2026-09-23-unidad-f1-ficha/progress.md` (`PROGRESS.md:5077`): PROGRESS lists what stayed
     open; the full pre-review list is lost.
-  - `2026-10-03-demo-web/eval-qwen2-5-coder-*.txt` (`PROGRESS.md:3530`): moved on 2026-10-07,
+  - `2026-10-03-demo-web/eval-qwen2-5-coder-*.txt` (`PROGRESS.md:3614`): moved on 2026-10-07,
     tracked at `../specs/2026-10-06-demo-latencia/`.
   - The S9c and S9d fixture folders the two plans name: the fixtures are committed,
     `tests/fixtures/boe/anuncios/BOE-B-2025-2696.xml`, `-1075.xml` and `-385.xml`.

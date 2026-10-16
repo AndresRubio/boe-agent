@@ -98,6 +98,17 @@ Both are stored raw — code and label as published, with no mapping and no CHEC
 code — because one BOE day showed two procedure codes and the empty one (the owner's
 decision 4, S6b §6). Design: [`../2026-09-25-unidad-s6b-procedimiento-propuesta.md`](../2026-09-25-unidad-s6b-procedimiento-propuesta.md).
 
+## Decision 16, widened 2026-10-16 (A2 + A3) — what was bought, and whether the winner is an SME
+
+The same two closed sets gained **exactly three names**: `cpv_codigos`, `cpv_raw` and
+`es_pyme`, added to `contrato` by `migraciones/0034_cpv_pyme.sql`. `es_pyme` is the one this
+decision already kept: it describes the **winner**. CPV describes the **object** bought,
+published once per announcement in `<analisis>/<materias_cpv>` and the same for every bidder.
+The bidders' SME count (`Número de ofertas recibidas de PYMEs`) stays out. `es_pyme` is `true`
+or `NULL`, never `false`: the BOE prints «El adjudicatario es una PYME.» when the flag is set and
+nothing otherwise, so `NULL` means *the announcement does not say* (the owner, 2026-10-16).
+Design: [`../2026-10-16-unidad-a2-a3-cpv-pyme-design.md`](../2026-10-16-unidad-a2-a3-cpv-pyme-design.md).
+
 ## 17 - BOE stays, on a narrower rationale
 
 BOE 5A was originally included *because* it supplied competition metrics absent from BDNS. Decision 16 removes those, so the case is restated:

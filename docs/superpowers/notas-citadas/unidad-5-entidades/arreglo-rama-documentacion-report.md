@@ -15,7 +15,7 @@ Source lines 181–194:
 
 Los barridos los encontraron y se arreglaron; los tres son de la misma familia.
 
-1. **`AGENTS.md:24` llevaba «Grant records now reach disk, as organisations
+1. **`AGENTS.md:25` llevaba «Grant records now reach disk, as organisations
    only»** — el mismo absoluto del Crítico, 164 líneas más arriba y en el resumen
    de estado. La revisión señaló `:188`; éste habría sobrevivido al arreglo.
    Acotado a la excepción.

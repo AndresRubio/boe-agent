@@ -2039,6 +2039,7 @@ def _guardar_lote(conn, documento_id: str, lote: str | None, fetched_at) -> None
             departamento_codigo="E05108", departamento_raw="MINISTERIO DE PRUEBA",
             procedimiento_codigo="1", procedimiento_raw="Abierto",
             tipo_contrato_codigo="1", tipo_contrato_raw="Suministros",
+            cpv_codigos=None, cpv_raw=None, es_pyme=None,
             fila_hash=hashlib.sha256(f"{documento_id}/{lote}".encode()).hexdigest(),
         ),
         source_url=SOURCE_URL, fetched_at=fetched_at,

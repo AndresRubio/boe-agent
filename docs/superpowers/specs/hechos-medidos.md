@@ -210,3 +210,23 @@ no measurement behind them here; nothing was re-measured for it.
 - **BDNS's foreign natural persons without a mask: 29 of 29,413 surviving organisations
   (0.099%)**, 29 of 205,485 records received, over 12 days measured live on 2026-09-13
   ([`05-scope-rules.md`](ingestion/05-scope-rules.md), `08-measurements.md`).
+
+## CPV and the winner's SME flag in BOE's L0 — measured 2026-10-16 (A2 + A3, PROGRESS §58)
+
+5433, read-only, `0001`–`0033`, over the **1,238 formalizaciones with a current `contrato`
+row (1,648 rows)**; each has one L0 copy (1,764 announcements stored). Design:
+[`2026-10-16-unidad-a2-a3-cpv-pyme-design.md`](2026-10-16-unidad-a2-a3-cpv-pyme-design.md) §2.
+
+- **`<analisis>/<materias_cpv>`: 1,238 of 1,238** (1,764 of 1,764 announcements), one
+  `NNNNNNNN label` line per code, every line readable. Lines per formalización: 1 → 1,086,
+  2 → 116, 3 → 21, 4 → 9, 5 → 4, 7 → 2. Division-level codes except 11 distinct group-level
+  ones across the 1,764.
+- **The free-text `Códigos CPV` block: 1,122 of 1,238 (90.6%)**, 865 a plain list, 257 a
+  `CPV principal` plus per-lot lines; the 116 without it are template B (awardees under root
+  5). Its divisions match `<materias_cpv>`'s in 1,088 of the 1,122.
+- **«El adjudicatario es una PYME.»: 882 of 1,648 rows**, an unlabelled pair in the awardee's
+  own group; 766 rows without it. No negative sentence exists in L0. 683 announcements carry
+  at least one, 29 mix. By NIF (1,001): 584 always with it, 391 never, 26 both ways.
+- **After `0034` and a re-projection, on a clone of 5433** (2026-10-16): 1,648 rows
+  `reparseados`, exit 0; `cpv_raw` and `cpv_codigos` in 1,648 of 1,648; `es_pyme` true 882,
+  `NULL` 766, false 0; `metricas` and `cobertura` printed the same bytes before and after.

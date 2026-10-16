@@ -58,7 +58,7 @@ One `concesión` is one award. No lot concept.
 ## Contracts — BOE
 
 ```
-contrato                        -- migraciones/0010_l1_contratos.sql + 0013_organos.sql + 0026_procedimiento.sql
+contrato                        -- migraciones/0010_l1_contratos.sql + 0013_organos.sql + 0026_procedimiento.sql + 0034_cpv_pyme.sql
   version_id             bigint GENERATED PK
   documento_id           text       BOE-B-YYYY-NNNNN, the announcement's natural key
   lote                   text       extracted from the label, NOT from position; NULL = no lots
@@ -74,6 +74,9 @@ contrato                        -- migraciones/0010_l1_contratos.sql + 0013_orga
   procedimiento_raw      text               NULLABLE  (0026)
   tipo_contrato_codigo   text               NULLABLE  (0026) -- <analisis>/<tipo codigo>
   tipo_contrato_raw      text               NULLABLE  (0026)
+  cpv_codigos            text[]             NULLABLE  (0034, A2) -- each <analisis>/<materias_cpv> line's 8 digits, in order
+  cpv_raw                text               NULLABLE  (0034) -- that element's text, verbatim
+  es_pyme                boolean            true or NULL, never false (0034, A3) -- NULL = the announcement does not say
   fila_hash              text       sha256 of the normalised row
 ```
 
@@ -108,6 +111,8 @@ this page does not claim.
 > to do so.
 
 > *2026-09-25, unit S6b: `procedimiento` has columns now (code and label), and so does the contract type (`<tipo>`), from `0026`. The others in that list still have none.*
+
+> *2026-10-16, A2 + A3: `cpv` has columns now (`cpv_codigos`, `cpv_raw`, from `<materias_cpv>`) and so does `es_pyme` (`true` or `NULL`), from `0034`, on `contrato` only: `v_adjudicacion` does not serve them yet (the chat's fingerprint; `pendientes.md` A2b, A3b). `modalidad`, `fecha_envio_anuncio`, `descripcion` and `fecha_adjudicacion` still have none.*
 
 ## System columns (English)
 

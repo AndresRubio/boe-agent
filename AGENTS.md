@@ -14,8 +14,9 @@ announcement).
 **As of** the last commit that touched this file, which
 `git log -1 --format=%h -- AGENTS.md` names (a commit cannot carry its own hash). It was
 written for PROGRESS §52, on top of `main` `2b84fd5`; §53 (on top of `1e08733`) added only the
-line on `.superpowers/` under Conventions, and §55 (on top of `4efe6d6`) the migrations line, the
-period and the `metricas` usage. Commits after it are not reflected here.
+line on `.superpowers/` under Conventions, §55 (on top of `4efe6d6`) the migrations line, the
+period and the `metricas` usage, and §58 (on top of `56446b4`) `0034` and A2/A3. Commits
+after it are not reflected here.
 
 - **Built**: every unit of the three `IMPLEMENTATION-ORDER.md` files except P6 (the owner's
   call) and the loads, plus the local demo (`web/`, `pregunta/`) and its guardrails (G1). Some
@@ -24,7 +25,8 @@ period and the `metricas` usage. Commits after it are not reflected here.
   What each unit added: [`estado-actual.md`](docs/superpowers/specs/estado-actual.md).
 - **Migrations**: `0001`–`0033` are applied and frozen on the dev database (5433), pinned
   offline by sha256 in `tests/db/test_migraciones_congeladas.py` (`0032` and `0033` applied
-  2026-10-16, §55). The next new migration is `0034`.
+  2026-10-16, §55). `0034` (A2 + A3: CPV and `es_pyme` on `contrato`, §58) is written, not
+  applied (`pendientes.md` O-7); the next new migration is `0035`.
 - **Periods**: the nine `v_metrica_*` views take a month period through two transaction-local
   settings (`0033`; `metricas [AAAA-MM [AAAA-MM]]`, `/metricas?desde=&hasta=`); grants are dated
   by award day, contracts by BOE publication day. `v_cobertura` and `buscar` have no period
@@ -35,8 +37,8 @@ period and the `metricas` usage. Commits after it are not reflected here.
   `estado-actual.md`.
 - **What waits, and every open owner decision**: [`pendientes.md`](docs/superpowers/specs/pendientes.md),
   the one register. The 2026-10-15 review's spec gaps (its A items: BDNS convocatorias and
-  `finalidad`, CPV, `es_pyme`, awardees in `entidad`, …) are not built and wait there for the
-  owner's ranking.
+  `finalidad`, awardees in `entidad`, …) are not built and wait there for the owner's ranking;
+  A2 and A3 (CPV, `es_pyme`) are stored on `contrato` since §58, not yet served.
 - **Labels**: the award-route labels (200 in January, 197 in February) are Claude's, at the
   owner's delegation, not a person's (`PROGRESS.md` §34, §39).
 - **Don't read whole**: `PROGRESS.md` (542 KB; §1–§13b are the first units, then the newest

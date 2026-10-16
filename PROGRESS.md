@@ -2174,6 +2174,90 @@ failure mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 58. A2 + A3 — what was bought (CPV) and whether the winner is an SME (`es_pyme`), stored on `contrato`. Done 2026-10-16, branch `a2-a3`
+
+Asked of a side session on 2026-10-16, after §57, as the next unit of the January–February finish (O-2 waits).
+The branch is cut from `main` `56446b4`. [Design](docs/superpowers/specs/2026-10-16-unidad-a2-a3-cpv-pyme-design.md),
+[plan](docs/superpowers/plans/2026-10-16-unidad-a2-a3-cpv-pyme.md). One migration, `0034`, written and not applied;
+no live request and no re-fetch, because L0 already holds every byte.
+
+Facts:
+- **Measured first**, read-only on 5433, over the 1,238 formalizaciones with a current `contrato` row (1,648 rows).
+  The figures are in `hechos-medidos.md`:
+  - **CPV**: `<analisis>/<materias_cpv>` is present in 1,238 of 1,238, one `NNNNNNNN label` per line, and every
+    line is readable. Its codes are coarse (division level, a few group level). The detailed codes are only in the
+    free-text `Códigos CPV` block, 1,122 of 1,238 (90.6%); template B has none.
+  - **`es_pyme`** is never a labelled field. It is an unlabelled pair, «El adjudicatario es una PYME.», inside the
+    awardee's own group, printed only when true. 882 of 1,648 rows carry it, and no negative sentence exists in L0.
+- **The owner's decision**, asked through the session that started this one: a missing sentence is `NULL` ("the
+  announcement does not say"), never `false`.
+- **Parser `anuncios_l1/7`** (`6198eb5`):
+  - `Contrato` gains `cpv_codigos` (each line's eight digits, in order, repeats kept), `cpv_raw` (the element's
+    text, verbatim) and `es_pyme` (`True` or `None`), and `fila_hash` covers the three.
+  - A non-empty line without eight digits and a space makes the codes `None` and keeps the text, so a partial list
+    never passes as the whole one.
+  - The sentence is matched in the same pass, and by the same group key, that pairs a `Nombre` with its NIF, so
+    it lands on that awardee's row only.
+  - Over the real L0 (a read-only Python run), the new parser gives the same 1,648 rows with the same amounts:
+    882 `True`, 766 `None`, and CPV on all of them.
+- **`0034_cpv_pyme.sql`** (`b99e258`): three columns on `contrato`, and three CHECKs:
+  - `cpv_raw` is `NULL` or non-empty;
+  - `cpv_codigos` is `NULL` or has `cardinality > 0`;
+  - `es_pyme` passes `CHECK (es_pyme)`, so it is true or `NULL`.
+
+  There is no CHECK on which codes exist (`0026` (c)'s reason), and **no view is touched**.
+  - Every column added to `v_adjudicacion` reaches the chat's schema text (read from the catalog) and changes the
+    fingerprint `3ef39f777eb8`, and `roles_demo.sql` refuses an array in a chat relation.
+  - So serving the three columns waits for C8 (`pendientes.md` A2b, A3b). Because nothing serves them, no
+    `v_cobertura` companion is added yet.
+  - `TestElChatNoVeLoQueAnade0034` reads the chat's schema text before and after `0034` and finds it identical.
+- **`db/contratos.py`** writes the three columns. Its `CHECK` classification:
+  - `contrato_cpv_raw_no_vacio` is a source anomaly (`_CHECKS_DE_LA_FUENTE`), like `procedimiento_raw`.
+  - The other two can only be broken by the parser, so they fail the run loudly (`_CHECKS_DE_ESTE_CODIGO`).
+- **Decision 16's two closed sets** grow by exactly the three names, with a dated note in `storage/00-decisions.md`.
+  `01-model.md` and `04-taxonomias.md` carry dated notes too.
+- **Checked on a clone of 5433** (port 55443, the verify skill's procedure; 5433 itself was not touched). `0034`
+  applied, then `proyeccion_boe 2025-01-01 2025-02-28`:
+  - it exits 0, with 1,648 `reparseados`, 0 failures and the 11 days empty by the source;
+  - `cpv_raw` and `cpv_codigos` are filled in 1,648 of 1,648; `es_pyme` is true in 882, `NULL` in 766 and false
+    in 0;
+  - `metricas` and `cobertura` printed the same bytes before and after, and a second run gave 1,648
+    `sin_cambios`.
+
+  By division, across announcements, the most lots are in 50 (repair and maintenance, 320 lots in 217
+  announcements), then 45 (construction, 126 in 106) and 30 (office and computing equipment, 115 in 30).
+- Each new test was seen red under one mutation and restored byte-identical; the subagent's table has 28 rows.
+  The controller re-ran two of them (every group marked SME; `es_pyme` written as `NULL`): both went red, and both
+  files were restored to the same sha. Changed existing tests: the field and column closed sets, the
+  version pin, and two `Contrato(...)` builders in `test_contratos.py` and `test_vistas.py`. A NamedTuple field
+  before `fila_hash` takes no default, so the builders had to change.
+- **The adversarial review** (Opus, read-only, mutations in a scratch worktree) found no correctness defect. It found:
+  - `01-model.md`'s `contrato` sketch lacked the three columns;
+  - two parser edge cases, neither present in L0: a `<materias_cpv>` with a child element would have kept only the
+    text before the child, a partial list passing as the whole one; and a blank-only element stored its blanks.
+    Both are fixed: the text is now `itertext()`, and blanks only count as empty;
+  - three guards with no test that could fail: the sentence before `Nombre` (every fixture prints it after), the
+    sentence in a labelled pair, and non-ASCII digits against `[0-9]`. Each now has a test, seen red under its
+    mutation and restored byte-identical by the controller, as are the two fixes' tests;
+  - cosmetic items: a 134-character docstring line, and O-7's place in `pendientes.md`. Both are fixed.
+
+  Judged and kept: `contrato_cpv_raw_no_vacio` stays a source CHECK, as `procedimiento_raw` is (`0026`), though only
+  our code can break it now. A change in the sentence's wording would read as `NULL`, so A3b's companion should also
+  count unlabelled awardee pairs that are not the sentence (written into `pendientes.md`). The new parser was re-run
+  over the real L0 after the fixes, read-only, with the same counts;
+- **Suite 3,810 passed, 7 deselected**, fresh, on the final code (`df992d4`), in 5:46; 42 more than §57's 3,768 (3,805 before the review's fixes). `ruff` and `mypy` are clean.
+
+Not done here: serving the three (A2b, A3b, with C8), the detailed free-text CPV (A2b), and any metric by CPV or by
+SME. `0010`'s header still says `cpv` and `es_pyme` have no column; it is frozen.
+
+### Open for the owner
+
+- **O-7**: apply `0034` on 5433, then `proyeccion_boe 2025-01-01 2025-02-28` (`[writes]`, no network), then
+  `0034`'s `CONGELADAS` line;
+- **push** `main` after the merge, if wanted.
+
+---
+
 ## 57. A9, B11, B13 — the cheap fixes: "compromisos, no pagos" everywhere, empty BOE days are not failures, metrics by money. Done 2026-10-16, branch `arreglos-baratos`
 
 The owner said on 2026-10-16 that the app is to be finished on January–February before more months load (O-2
