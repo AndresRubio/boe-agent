@@ -82,7 +82,7 @@ taxonomy dimension tables. Then units 2, 3, 4 and 5 of the ingestion order:
 | G1 | the chat's first guardrails: cost gate, rate limits, role limits, masked echo | `pregunta/`, `web/cupo.py`, `despliegue/roles_demo.sql` (§46) |
 | review | the 2026-10-15 review fixes: the queue re-arms done days (`cola rebarrer`); the BDNS quarantine counts each record once; two rows say whether L1 holds what L0 holds; the person guard no longer stores the person | migration `0032` (written, not applied), `db/cola.py`, `comandos/proyeccion.py`, `db/concesiones_versionadas.py`, `db/paginas_redactadas.py` (§52) |
 | A8 | the metrics take a month period (`metricas [AAAA-MM [AAAA-MM]]`, `/metricas?desde=&hasta=`); every report states its period from data; `metricas` reads in one transaction | migration `0033`, `comandos/metricas.py`, `comandos/cobertura.py`, `web/` (§55) |
-| A9, B11, B13 | the "compromisos, no pagos" label on every money report and page; `proyeccion_boe` no longer counts a day the BOE left empty (`sin_edicion`, `sin_5a`) as a failure; `metricas` lists the largest amounts first | `dominio/compromisos.py`, `comandos/proyeccion_boe.py`, `comandos/metricas.py`, `web/plantillas/base.html` (§56) |
+| A9, B11, B13 | the "compromisos, no pagos" label on every money report and page; `proyeccion_boe` no longer counts a day the BOE left empty (`sin_edicion`, `sin_5a`) as a failure; `metricas` lists the largest amounts first | `dominio/compromisos.py`, `comandos/proyeccion_boe.py`, `comandos/metricas.py`, `web/plantillas/base.html` (§57) |
 
 P5 (the award-route classifier) waits on P4's labels: the file ships with 0 of 200, and they are the owner's.
 
