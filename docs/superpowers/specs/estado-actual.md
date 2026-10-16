@@ -14,7 +14,9 @@ unchanged. The build sequence and done-when criteria live in each area's
   month is loaded; the owner works with these two first (§38).
 - **Migrations**: `0001`–`0033` are applied and frozen there and pinned offline in
   `tests/db/test_migraciones_congeladas.py` (`0032`, the review fixes of §52, and `0033`, the
-  metrics' period, both applied 2026-10-16, §55). The next new migration is `0034`.
+  metrics' period, both applied 2026-10-16, §55). `0034` (A2 + A3, CPV and `es_pyme` on
+  `contrato`, §58) is written and **not applied** on 5433; applying it is the owner's (O-7).
+  The next new migration is `0035`.
 - **The demo's copy on 5434** is a dump of 5433 taken for the demo (§44); it shows
   January–February. 5434 was re-rolled with G1's roles on 2026-10-13, at the owner's request,
   by the session that built G1 (its record; not checked since).
@@ -83,6 +85,7 @@ taxonomy dimension tables. Then units 2, 3, 4 and 5 of the ingestion order:
 | review | the 2026-10-15 review fixes: the queue re-arms done days (`cola rebarrer`); the BDNS quarantine counts each record once; two rows say whether L1 holds what L0 holds; the person guard no longer stores the person | migration `0032` (written, not applied), `db/cola.py`, `comandos/proyeccion.py`, `db/concesiones_versionadas.py`, `db/paginas_redactadas.py` (§52) |
 | A8 | the metrics take a month period (`metricas [AAAA-MM [AAAA-MM]]`, `/metricas?desde=&hasta=`); every report states its period from data; `metricas` reads in one transaction | migration `0033`, `comandos/metricas.py`, `comandos/cobertura.py`, `web/` (§55) |
 | A9, B11, B13 | the "compromisos, no pagos" label on every money report and page; `proyeccion_boe` no longer counts a day the BOE left empty (`sin_edicion`, `sin_5a`) as a failure; `metricas` lists the largest amounts first | `dominio/compromisos.py`, `comandos/proyeccion_boe.py`, `comandos/metricas.py`, `web/plantillas/base.html` (§57) |
+| A2, A3 | what was bought (`<materias_cpv>`: `cpv_codigos`, `cpv_raw`) and whether the winner is an SME (`es_pyme`, `true` or `NULL`) stored on `contrato`; parser `anuncios_l1/7`; not served yet (`v_adjudicacion` is the chat's) | migration `0034` (written, not applied), `parseo/anuncios.py`, `db/contratos.py` (§58) |
 
 P5 (the award-route classifier) waits on P4's labels: the file ships with 0 of 200, and they are the owner's.
 

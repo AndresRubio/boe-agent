@@ -109,6 +109,8 @@ this page does not claim.
 
 > *2026-09-25, unit S6b: `procedimiento` has columns now (code and label), and so does the contract type (`<tipo>`), from `0026`. The others in that list still have none.*
 
+> *2026-10-16, A2 + A3: `cpv` has columns now (`cpv_codigos`, `cpv_raw`, from `<materias_cpv>`) and so does `es_pyme` (`true` or `NULL`), from `0034`, on `contrato` only: `v_adjudicacion` does not serve them yet (the chat's fingerprint; `pendientes.md` A2b, A3b). `modalidad`, `fecha_envio_anuncio`, `descripcion` and `fecha_adjudicacion` still have none.*
+
 ## System columns (English)
 
 Present on every ingested table:

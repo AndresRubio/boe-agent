@@ -24,6 +24,8 @@ The transporte slice is the Canarias/Baleares/Ceuta/Melilla resident air-travel 
 
 Sampled divisions: 50 repair/maintenance (20) · 45 construction (12) · 72 IT services (11) · 71 engineering (10) · 79 business services (8) · 90 environmental (7).
 
+> *2026-10-16, A2 (`0034`): stored on `contrato` as `cpv_raw` (the element's text, verbatim) and `cpv_codigos` (each line's eight digits, in order). Measured on January–February 2025: present in 1,238 of 1,238 formalizaciones, and the codes there are coarse — division level (`45000000`) but for a few group-level ones (`50700000`). The detailed codes are in the free-text block `Códigos CPV`, 1,122 of 1,238, per lot in 257; they are not stored (`pendientes.md` A2b). Figures: [`hechos-medidos.md`](../hechos-medidos.md).*
+
 ## The common axis: `dominio_politica` (derived)
 
 CPV says what was **bought**; `finalidad` says what the money is **for**. A crosswalk cannot be faithful — CPV 45 is construction whether the building is a hospital, a school or a barracks — and would manufacture a cross-ledger chart that looks comparable and is not.
