@@ -2,7 +2,7 @@
 
 Slots into the ingestion build sequence. Each unit is independently testable.
 
-> **State on 5433, 2026-10-15:** `0001`–`0031` are applied and frozen there (`tests/db/test_migraciones_congeladas.py`), and `0032` is written and not applied. Every "unapplied" or "applied to no persistent database" below is as written on its date and annotated with the date it stopped being true.
+> **State on 5433, 2026-10-16:** `0001`–`0033` are applied and frozen there (`tests/db/test_migraciones_congeladas.py`; `0032` and `0033` on 2026-10-16, PROGRESS §55). Every "unapplied" or "applied to no persistent database" below is as written on its date and annotated with the date it stopped being true.
 
 ### S1. Taxonomy tables
 `finalidades`, `instrumentos`, `actividades`, `regiones`, `beneficiarios`, `objetivos`, `reglamentos`, `sectores`. Bare-array response shape.

@@ -12,9 +12,9 @@ unchanged. The build sequence and done-when criteria live in each area's
   `PROGRESS.md` §38) and BOE January–February 2025 (1,815 documents, 1,648 contracts in 1,541
   lots, §40–§41), both through the work queue, with 0 quarantined in either ledger. No other
   month is loaded; the owner works with these two first (§38).
-- **Migrations**: `0001`–`0031` are applied and frozen there and pinned offline in
-  `tests/db/test_migraciones_congeladas.py`. `0032` (the review fixes, §52) is written and
-  not applied. The next new migration is `0033`.
+- **Migrations**: `0001`–`0033` are applied and frozen there and pinned offline in
+  `tests/db/test_migraciones_congeladas.py` (`0032`, the review fixes of §52, and `0033`, the
+  metrics' period, both applied 2026-10-16, §55). The next new migration is `0034`.
 - **The demo's copy on 5434** is a dump of 5433 taken for the demo (§44); it shows
   January–February. 5434 was re-rolled with G1's roles on 2026-10-13, at the owner's request,
   by the session that built G1 (its record; not checked since).
@@ -81,6 +81,7 @@ taxonomy dimension tables. Then units 2, 3, 4 and 5 of the ingestion order:
 | demo | the local web demo: search, dossier, metrics, coverage, delays, and a text-to-SQL chat over a copy on 5434 | `web/`, `pregunta/`, `comandos/web.py`, `evaluar_preguntas.py`, `modelfile.py` (entry points 20–22), `despliegue/` (§44, §45) |
 | G1 | the chat's first guardrails: cost gate, rate limits, role limits, masked echo | `pregunta/`, `web/cupo.py`, `despliegue/roles_demo.sql` (§46) |
 | review | the 2026-10-15 review fixes: the queue re-arms done days (`cola rebarrer`); the BDNS quarantine counts each record once; two rows say whether L1 holds what L0 holds; the person guard no longer stores the person | migration `0032` (written, not applied), `db/cola.py`, `comandos/proyeccion.py`, `db/concesiones_versionadas.py`, `db/paginas_redactadas.py` (§52) |
+| A8 | the metrics take a month period (`metricas [AAAA-MM [AAAA-MM]]`, `/metricas?desde=&hasta=`); every report states its period from data; `metricas` reads in one transaction | migration `0033`, `comandos/metricas.py`, `comandos/cobertura.py`, `web/` (§55) |
 
 P5 (the award-route classifier) waits on P4's labels: the file ships with 0 of 200, and they are the owner's.
 
@@ -193,7 +194,7 @@ lets them gain it first). Until then its CHECK and its view body are still edita
 (UTC): `0017`–`0020` on 2026-09-23 at 07:38, `0021` at 10:58, and `0022` at 16:05; `0023`–`0025` on
 2026-09-24 at 09:57, at the owner's request, by calling `migraciones.aplicar` directly, so no
 command ran and no request went to BDNS or BOE. Any schema change is now `0026` or later. *(Since 2026-10-02 `0031` is the last frozen, and
-`0032` was written on 2026-10-15 and is not applied: a new one is `0033`.)*
+`0032` was written on 2026-10-15 and is not applied: a new one is `0033`.)* *(2026-10-16: `0032` and `0033` applied, §55; a new one is `0034`.)*
 Checked read-only afterwards: `buscar getinsa` → `nif:B84840685`, `ficha telefonica` →
 `nif:A78053147` (1 contract, 2157000.00), and the two views `0025` re-created serve 7 and 0
 rows, as before.

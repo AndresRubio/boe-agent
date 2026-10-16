@@ -32,6 +32,17 @@ What is computable from the agreed schema, and what was deliberately given up.
 > no-NIF recipients count one per `idPersona`, never as one lump. `hhi` is Σ share² ×
 > 10,000 over **euros**, `numeric`, the one derived number because it has no pair form.
 
+> **Period, 2026-10-16 (unit A8, `0033`, PROGRESS §55).** Every view above takes a month
+> period through two transaction-local settings, `boe.periodo_desde` and `boe.periodo_hasta`
+> (half-open, read by `v_periodo`); unset, each returns what it returned before. The filter
+> sits on the rows a view aggregates: grants by `fecha_concesion`, contracts by the BOE day
+> their announcement was published (`v_anuncio_publicado`), each side of
+> `v_metrica_solapamiento` by its own date, and a lot is kept or dropped whole. `metricas
+> [AAAA-MM [AAAA-MM]]` prints the period block first (from `v_cobertura`'s month and day rows,
+> each requested month with nothing swept named) and, under a period, labels the companions
+> as covering everything loaded: `v_cobertura` has no period yet (`pendientes.md` A8b).
+> [Design](../2026-10-16-unidad-a8-periodo-design.md).
+
 ## Concentration — both ledgers
 
 - **Recipient concentration per body**: top-1 / top-3 share, HHI. Cruz Roja's largest single funder supplied EUR 7.95M of its EUR 33.4M in 2026 YTD
