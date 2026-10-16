@@ -130,6 +130,15 @@ LIBROS = {
 
 #: Las columnas tras `libro` y el orden de las filas, por vista.
 #:
+#: El orden es por dinero, de mayor a menor, con la clave como desempate
+#: (B13): `MAXIMO_FILAS` corta ahí, y por clave las filas impresas eran las
+#: de los ids más bajos, no las cifras más grandes; la clave hace que dos
+#: corridas coincidan. La composición va por libro y eje, y dentro de cada
+#: eje por dinero; el solapamiento, por los euros de contratos y después por
+#: los de concesiones, nunca sumados, ni para ordenar. `fin_de_mes` es una
+#: serie y va por mes; la ruta, en su orden fijo de nivel1. `NULLS LAST`: un
+#: dinero nulo no encabeza la lista (`DESC` los pondría primero).
+#:
 #: `euros_compartidos` (S9c, `0029`) es el dinero de los lotes con varios
 #: adjudicatarios, cada lote una vez: en el órgano, la parte de `euros` que
 #: ningún adjudicatario reparte (`euros_top1` y `hhi` son sólo del dinero
@@ -138,25 +147,27 @@ LIBROS = {
 COLUMNAS = {
     "v_metrica_concentracion_convocante": (
         ("convocante_id", "concesiones", "beneficiarios", "euros",
-         "euros_top1", "euros_top3", "hhi"), "convocante_id"),
+         "euros_top1", "euros_top3", "hhi"), "euros DESC NULLS LAST, convocante_id"),
     "v_metrica_dependencia_beneficiario": (
         ("clave", "concesiones", "convocantes", "euros",
-         "euros_convocante_principal", "convocante_principal"), "clave"),
+         "euros_convocante_principal", "convocante_principal"), "euros DESC NULLS LAST, clave"),
     "v_metrica_pares_repetidos": (
         ("convocante_id", "clave", "concesiones", "meses_distintos", "euros"),
-        "convocante_id, clave"),
-    "v_metrica_composicion": (("eje", "valor", "filas", "euros"), "libro, eje, valor"),
+        "euros DESC NULLS LAST, convocante_id, clave"),
+    "v_metrica_composicion": (
+        ("eje", "valor", "filas", "euros"), "libro, eje, euros DESC NULLS LAST, valor"),
     "v_metrica_fin_de_mes": (
         ("mes", "concesiones", "euros", "euros_ultimo_dia", "euros_ultimos_3_dias"), "mes"),
     "v_metrica_concentracion_organo": (
         ("nif_organo", "contratos", "adjudicatarios", "euros", "euros_sin_clave",
-         "euros_top1", "hhi", "euros_compartidos"), "nif_organo"),
+         "euros_top1", "hhi", "euros_compartidos"), "euros DESC NULLS LAST, nif_organo"),
     "v_metrica_solapamiento": (
         ("nif", "contratos", "euros_contratos", "concesiones", "euros_concesiones",
-         "euros_compartidos"), "nif"),
+         "euros_compartidos"),
+        "euros_contratos DESC NULLS LAST, euros_concesiones DESC NULLS LAST, nif"),
     "v_metrica_procedimiento": (
         ("procedimiento_codigo", "procedimientos_raw", "anuncios", "lotes", "euros",
-         "euros_sin_clave"), "procedimiento_codigo"),
+         "euros_sin_clave"), "euros DESC NULLS LAST, procedimiento_codigo"),
     "v_metrica_ruta": (
         ("version", "nivel1", "convocatorias", "euros",
          "convocatorias_concesion_directa", "euros_concesion_directa",
