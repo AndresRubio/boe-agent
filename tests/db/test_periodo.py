@@ -31,7 +31,6 @@ from psycopg import sql
 
 from boe_agent.db.conexion import conectar
 from boe_agent.db.convocantes import proyectar_convocantes
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import proyectar_organos
 from boe_agent.db.rutas import clasificar_rutas
 from boe_agent.pregunta import esquema
@@ -93,9 +92,8 @@ DIAS = {
 
 
 @pytest.fixture
-def conn(conexion_bd):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+def conn(conexion_migrada):
+    return conexion_migrada
 
 
 def _anunciar(conn, documento_id: str, dia: str, *, descargas: int = 1) -> None:
