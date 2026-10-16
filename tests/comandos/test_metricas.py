@@ -8,6 +8,11 @@ cabecera de la composición y sus filas, y las dos ausencias nombradas;
 y la horquilla de la ruta con su error medido antes de sus compañeras.
 `TestSoloLee` fija la disciplina de sólo lectura.
 
+El periodo (A8, diseño `2026-10-16-unidad-a8-periodo-design.md` DA8-1, DA8-4,
+DA8-5): `TestLosArgumentos` y `TestUnUsoMalSaleConDos` sin base;
+`TestElBloqueDelPeriodo` sobre filas escritas a mano; `TestUnaSolaTransaccion`,
+`TestElPeriodoSobreDosMeses` y `TestSinLaMigracionDelPeriodo` sobre la base.
+
 La población es la de `tests/db/test_metricas.py` (un convocante con
 {60, 30, 10}, dos de ellos sin NIF), más un contrato con órgano y una
 entidad para el NIF que aparece en los dos libros, sembrada con los
@@ -16,21 +21,31 @@ ayudantes de `tests/db/test_vistas.py`. Toda siembra se confirma antes de
 """
 
 import shutil
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from psycopg import sql
 
 from boe_agent.comandos import metricas
 from boe_agent.db import migraciones
 from boe_agent.db.convocantes import proyectar_convocantes
 from boe_agent.db.entidades import Cuota
+from boe_agent.db.ficha import CONSULTA_PERIODO
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import proyectar_organos
 from boe_agent.db.rutas import clasificar_rutas
 from tests.apoyo.escaner_red import nombres_de_red_importados
 from tests.db.test_metricas import _g
-from tests.db.test_vistas import _sembrar_concesiones, _sembrar_contratos, _sembrar_entidad
+from tests.db.test_periodo import _anunciar
+from tests.db.test_vistas import (
+    _sembrar_concesiones,
+    _sembrar_contratos,
+    _sembrar_entidad,
+    _sembrar_observacion_boe,
+    _sembrar_ventana_barrida,
+)
 
 pytestmark = pytest.mark.db
 
@@ -71,16 +86,21 @@ def _uno(conn, consulta: str, parametros=()):
         return cur.fetchone()
 
 
-def _ejecutar(capsys) -> list[str]:
-    metricas._main()
+def _ejecutar(capsys, argumentos: list[str] | None = None) -> list[str]:
+    """`_main` con `argumentos` (ninguno: todo lo cargado), nunca con el
+    `sys.argv` de pytest."""
+    metricas._main(argumentos or [])
     return capsys.readouterr().out.splitlines()
 
 
 def _bloques(lineas: list[str]) -> list[list[str]]:
-    """Cada bloque empieza en una línea `## `; el último acaba donde
-    empiezan las líneas `no computable:`."""
+    """Cada bloque de métrica empieza en una línea `## v_metrica_`; el último
+    acaba donde empiezan las líneas `no computable:`. El bloque `## periodo`
+    que va antes (A8) no es de ninguna métrica y no entra."""
     bloques = []
     for linea in lineas:
+        if linea.startswith("## periodo"):
+            continue
         if linea.startswith("## "):
             bloques.append([linea])
         elif linea.startswith("no computable:"):
@@ -132,7 +152,10 @@ class TestElInforme:
     def test_las_cabeceras_en_orden_con_su_libro(self, sembrada, capsys):
         lineas = _ejecutar(capsys)
         cabeceras = [l.rsplit(" (", 1)[0] for l in lineas if l.startswith("## ")]
-        assert cabeceras == [f"## {v} [{', '.join(ls)}]" for v, ls in ESPERADO]
+        # A8: el bloque del periodo va antes de la primera métrica.
+        assert cabeceras == ["## periodo: todo lo cargado, sin filtro de meses"] + [
+            f"## {v} [{', '.join(ls)}]" for v, ls in ESPERADO
+        ]
 
     def test_tras_cada_metrica_sus_companeras_y_despues_de_las_filas(self, sembrada, capsys):
         bloques = _bloques(_ejecutar(capsys))
@@ -420,7 +443,7 @@ class TestSoloLee:
         monkeypatch.setattr(metricas, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd))
 
         with pytest.raises(SystemExit) as info:
-            metricas._main()
+            metricas._main([])
 
         assert info.value.code == 2
         assert "v_metrica_concentracion_convocante" in capsys.readouterr().err
@@ -445,7 +468,7 @@ class TestSoloLee:
         monkeypatch.setattr(metricas, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd))
 
         with pytest.raises(SystemExit) as info:
-            metricas._main()
+            metricas._main([])
 
         assert info.value.code == 2
         assert "v_metrica_ruta" in capsys.readouterr().err
@@ -466,7 +489,7 @@ class TestSoloLee:
         monkeypatch.setattr(metricas, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd))
 
         with pytest.raises(SystemExit) as info:
-            metricas._main()
+            metricas._main([])
 
         assert info.value.code == 2
         error = capsys.readouterr().err
@@ -486,3 +509,348 @@ class TestSoloLee:
         codigo = Path(metricas.__file__).read_text(encoding="utf-8")
         assert nombres_de_red_importados(codigo) == []
         assert "boe_agent.red" not in codigo
+
+
+# --- el periodo (A8) -----------------------------------------------------------
+
+#: La línea de las fechas, escrita aquí y no leída del módulo.
+FECHAS = (
+    "fechas: una concesión cuenta en el mes de su día de concesión, y un contrato en el"
+    " del día en que el BOE publicó su anuncio (dos sucesos distintos)"
+)
+
+#: La cabecera de las compañeras con un periodo, escrita aquí.
+NOTA = "(de todo lo cargado, no sólo del periodo)"
+
+
+class TestLosArgumentos:
+    """`leer_periodo` (DA8-1): meses enteros `AAAA-MM`; ninguno, uno o dos. Sin base."""
+
+    def test_sin_argumentos_es_todo_lo_cargado(self):
+        assert metricas.leer_periodo([]) is None
+
+    def test_un_mes_es_ese_mes_semiabierto(self):
+        periodo = metricas.leer_periodo(["2025-02"])
+        assert periodo is not None
+        assert (periodo.desde, periodo.hasta) == (date(2025, 2, 1), date(2025, 3, 1))
+        assert periodo.meses() == ["2025-02"]
+        assert periodo.ajustes() == {
+            "boe.periodo_desde": "2025-02-01", "boe.periodo_hasta": "2025-03-01"}
+
+    def test_dos_meses_los_dos_incluidos_y_diciembre_cambia_de_año(self):
+        periodo = metricas.leer_periodo(["2024-12", "2025-02"])
+        assert periodo is not None
+        assert (periodo.desde, periodo.hasta) == (date(2024, 12, 1), date(2025, 3, 1))
+        assert periodo.meses() == ["2024-12", "2025-01", "2025-02"]
+        diciembre = metricas.leer_periodo(["2024-12"])
+        assert diciembre is not None and diciembre.hasta == date(2025, 1, 1)
+
+    def test_el_mismo_mes_dos_veces_es_un_mes(self):
+        assert metricas.leer_periodo(["2025-02", "2025-02"]) == metricas.leer_periodo(["2025-02"])
+
+    @pytest.mark.parametrize("argumentos", [
+        ["2025-13"], ["2025-00"], ["2025-1"], ["25-01"], ["2025-01-01"], ["2025/01"],
+        ["\uff12\uff10\uff12\uff15-01"], ["0000-01"], [""], [" 2025-01"], ["2025-01\n"],
+        ["9999-12"], ["2025-01", "2025-13"],
+    ])
+    def test_un_mes_mal_escrito_no_es_un_periodo(self, argumentos):
+        with pytest.raises(metricas.PeriodoNoValido):
+            metricas.leer_periodo(argumentos)
+
+    def test_al_reves_no_es_un_periodo_y_lo_dice(self):
+        with pytest.raises(metricas.PeriodoNoValido, match="2025-03 es posterior a 2025-01"):
+            metricas.leer_periodo(["2025-03", "2025-01"])
+
+    def test_tres_meses_no_son_un_periodo(self):
+        with pytest.raises(metricas.PeriodoNoValido, match="como mucho dos"):
+            metricas.leer_periodo(["2025-01", "2025-02", "2025-03"])
+
+
+class TestUnUsoMalSaleConDos:
+    """Sin base: el periodo se lee antes de medir y de conectar."""
+
+    @pytest.mark.parametrize("argumentos", [
+        ["2025-13"], ["2025-03", "2025-01"], ["2025-01", "2025-02", "2025-03"],
+    ])
+    def test_sale_con_2_y_el_uso_sin_medir_ni_conectar(self, monkeypatch, capsys, argumentos):
+        def _no(*args, **kwargs):
+            raise AssertionError("con un periodo mal escrito no se mide ni se conecta")
+
+        monkeypatch.setattr(metricas, "cargar_prueba", _no)
+        monkeypatch.setattr(metricas, "conectar", _no)
+        with pytest.raises(SystemExit) as info:
+            metricas._main(argumentos)
+        assert info.value.code == 2
+        captura = capsys.readouterr()
+        assert captura.out == ""
+        assert (
+            "uso: python -m boe_agent.comandos.metricas [AAAA-MM [AAAA-MM]]" in captura.err
+        )
+
+
+#: Filas del periodo como las da `CONSULTA_PERIODO` (por libro y ventana):
+#: enero y marzo barridos, febrero no; tres días del BOE con sumario.
+DEL_PERIODO = [
+    ("concesiones", "ventanas del mes barridas", "2025-01", Decimal(31), Decimal(31),
+     "dias del mes de concesion"),
+    ("concesiones", "ventanas del mes barridas", "2025-03", Decimal(10), Decimal(31),
+     "dias del mes de concesion"),
+    ("contratos", "completitud del sumario", "2025-01-02", Decimal(5), Decimal(5), "anuncios"),
+    ("contratos", "completitud del sumario", "2025-01-31", Decimal(4), Decimal(5), "anuncios"),
+    ("contratos", "completitud del sumario", "2025-03-03", Decimal(2), Decimal(2), "anuncios"),
+]
+
+COMPANERAS = [("concesiones", "x", Decimal(1), Decimal(2), "p"),
+              ("contratos", "y", Decimal(0), Decimal(0), "q")]
+
+
+def _informe(periodo) -> list[str]:
+    filas: dict[str, list[tuple]] = {vista: [] for vista in metricas.VISTAS}
+    return metricas.lineas_informe(filas, COMPANERAS, (), del_periodo=DEL_PERIODO,
+                                   periodo=periodo)
+
+
+def _bloque_del_periodo(lineas: list[str]) -> list[str]:
+    primera = next(i for i, l in enumerate(lineas) if l.startswith("## v_metrica_"))
+    return lineas[:primera]
+
+
+class TestElBloqueDelPeriodo:
+    """DA8-4: antes de la primera métrica, siempre, lo pedido, las fechas y lo
+    que dicen los datos. Sin base."""
+
+    def test_sin_periodo_todo_lo_cargado(self):
+        assert _bloque_del_periodo(_informe(None)) == [
+            "## periodo: todo lo cargado, sin filtro de meses",
+            FECHAS,
+            "periodo barrido [concesiones]:",
+            "concesiones/ventanas del mes barridas/2025-01: 31/31 = 100.000%"
+            "  [dias del mes de concesion]",
+            "concesiones/ventanas del mes barridas/2025-03: 10/31 = 32.258%"
+            "  [dias del mes de concesion]",
+            "periodo observado [contratos]: 3 ventanas con sumario, 2025-01-02..2025-03-03",
+        ]
+
+    def test_con_periodo_cada_mes_pedido_y_el_no_barrido_lo_dice(self):
+        assert _bloque_del_periodo(_informe(metricas.leer_periodo(["2025-02", "2025-03"]))) == [
+            "## periodo: 2025-02..2025-03 (2 meses pedidos)",
+            FECHAS,
+            "periodo barrido [concesiones]:",
+            "concesiones/ventanas del mes barridas/2025-02: ninguna ventana barrida;"
+            " no hay ceros, hay datos sin mirar",
+            "concesiones/ventanas del mes barridas/2025-03: 10/31 = 32.258%"
+            "  [dias del mes de concesion]",
+            "periodo observado [contratos]: 1 ventanas con sumario, 2025-03-03..2025-03-03",
+        ]
+
+    def test_un_mes_sin_nada_mirado(self):
+        assert _bloque_del_periodo(_informe(metricas.leer_periodo(["2025-02"]))) == [
+            "## periodo: 2025-02 (1 mes pedido)",
+            FECHAS,
+            "periodo barrido [concesiones]:",
+            "concesiones/ventanas del mes barridas/2025-02: ninguna ventana barrida;"
+            " no hay ceros, hay datos sin mirar",
+            "periodo observado [contratos]: ninguna ventana con sumario",
+        ]
+
+    def test_con_periodo_las_companeras_dicen_que_son_de_todo(self):
+        cabeceras = [l for l in _informe(metricas.leer_periodo(["2025-01"]))
+                     if l.startswith("compañeras")]
+        # Nueve métricas, la composición con dos libros: diez bloques.
+        assert len(cabeceras) == 10
+        assert set(cabeceras) == {f"compañeras [concesiones] {NOTA}:",
+                                  f"compañeras [contratos] {NOTA}:"}
+
+    def test_sin_periodo_las_companeras_como_siempre(self):
+        cabeceras = [l for l in _informe(None) if l.startswith("compañeras")]
+        assert len(cabeceras) == 10
+        assert set(cabeceras) == {"compañeras [concesiones]:", "compañeras [contratos]:"}
+
+
+class _CursorQueAnota:
+    def __init__(self, cursor, conexion):
+        self._cursor = cursor
+        self._conexion = conexion
+
+    def __enter__(self):
+        self._cursor.__enter__()
+        return self
+
+    def __exit__(self, *exc):
+        return self._cursor.__exit__(*exc)
+
+    def execute(self, consulta, parametros=None):
+        self._conexion.anotar(consulta)
+        self._cursor.execute(consulta, parametros)
+        return self
+
+    def __getattr__(self, nombre):
+        return getattr(self._cursor, nombre)
+
+
+class ConexionQueAnota:
+    """Anota cada sentencia en la transacción en curso; `rollback` y `commit`
+    abren la siguiente. Lo que no anota, lo pasa a la conexión de verdad."""
+
+    def __init__(self, conn):
+        self._conn = conn
+        self.transacciones: list[list[str]] = [[]]
+
+    def __getattr__(self, nombre):
+        return getattr(self._conn, nombre)
+
+    def anotar(self, consulta) -> None:
+        if isinstance(consulta, sql.Composable):
+            consulta = consulta.as_string(self._conn)
+        self.transacciones[-1].append(consulta)
+
+    def cursor(self, *args, **kwargs):
+        return _CursorQueAnota(self._conn.cursor(*args, **kwargs), self)
+
+    def execute(self, consulta, *args, **kwargs):
+        self.anotar(consulta)
+        return self._conn.execute(consulta, *args, **kwargs)
+
+    def rollback(self):
+        self._conn.rollback()
+        self.transacciones.append([])
+
+    def commit(self):
+        self._conn.commit()
+        self.transacciones.append([])
+
+    def close(self):
+        pass
+
+
+class TestUnaSolaTransaccion:
+    """DA8-5: las nueve vistas, las compañeras y el periodo, en UNA
+    transacción, con los dos `SET LOCAL` antes de la primera; la función de
+    `0029` se comprueba antes, en la suya."""
+
+    def _transacciones(self, conn, periodo) -> list[list[str]]:
+        anotada = ConexionQueAnota(conn)
+        metricas.leer_metricas(anotada, periodo)
+        return [t for t in anotada.transacciones if t]
+
+    def test_con_periodo_los_ajustes_antes_de_todas_las_lecturas(self, sembrada):
+        comprobacion, datos = self._transacciones(sembrada, metricas.leer_periodo(["2025-02"]))
+        assert not any("v_metrica_" in c for c in comprobacion)
+        assert datos[0] == "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
+        assert datos[1:3] == [
+            "SET LOCAL \"boe\".\"periodo_desde\" = '2025-02-01'",
+            "SET LOCAL \"boe\".\"periodo_hasta\" = '2025-03-01'",
+        ]
+        lecturas = [*(f"FROM {vista} ORDER BY" for vista in metricas.VISTAS),
+                    metricas.CONSULTA_COMPANERAS, CONSULTA_PERIODO]
+        for lectura in lecturas:
+            assert sum(lectura in c for c in datos[3:]) == 1, lectura
+
+    def test_sin_periodo_una_sola_y_sin_ajustes(self, sembrada):
+        comprobacion, datos = self._transacciones(sembrada, None)
+        assert not any("SET LOCAL" in c for c in datos)
+        for vista in metricas.VISTAS:
+            assert sum(f"FROM {vista} ORDER BY" in c for c in datos) == 1, vista
+
+
+@pytest.fixture
+def dos_meses(conn):
+    """Una concesión de 60 el 10 de enero y otra de 500 el 10 de febrero; un
+    contrato cuyo anuncio publicó el BOE el 15 de enero; una ventana de BDNS
+    barrida (2025-01-15) y un sumario del BOE (2025-01-15). Febrero no está
+    barrido en ningún libro."""
+    _sembrar_concesiones(conn, [
+        _g(0, fecha_concesion="2025-01-10", fecha_alta="2025-03-05",
+           importe=Decimal("60"), ayuda_equivalente=Decimal("60")),
+        _g(1, fecha_concesion="2025-02-10", fecha_alta="2025-03-05",
+           importe=Decimal("500"), ayuda_equivalente=Decimal("500")),
+    ])
+    _sembrar_contratos(conn, [{"documento_id": "BOE-B-2025-9101"}])
+    _anunciar(conn, "BOE-B-2025-9101", "2025-01-15")
+    _sembrar_ventana_barrida(conn, "2025-01-15", "2025-01-20 06:00:00+00")
+    _sembrar_observacion_boe(conn, "2025-01-15", declarados=1, almacenados=1,
+                             observado_en="2025-01-15 10:00:00+00")
+    proyectar_convocantes(conn)
+    proyectar_organos(conn)
+    clasificar_rutas(conn)
+    conn.commit()
+    return conn
+
+
+def _bloque(lineas: list[str], vista: str) -> list[str]:
+    return next(b for b in _bloques(lineas) if b[0].startswith(f"## {vista} "))
+
+
+def _meses_de_fin_de_mes(lineas: list[str]) -> list[str]:
+    return [l.split(" · ")[0].strip() for l in _bloque(lineas, "v_metrica_fin_de_mes")
+            if l.startswith("   2025-")]
+
+
+class TestElPeriodoSobreDosMeses:
+    """`_main` de punta a punta: las cifras de un mes no son las de todo, y el
+    bloque del periodo sale de los datos."""
+
+    def test_sin_periodo_los_dos_meses(self, dos_meses, capsys):
+        lineas = _ejecutar(capsys)
+        assert _bloque_del_periodo(lineas) == [
+            "## periodo: todo lo cargado, sin filtro de meses",
+            FECHAS,
+            "periodo barrido [concesiones]:",
+            "concesiones/ventanas del mes barridas/2025-01: 1/31 = 3.226%"
+            "  [dias del mes de concesion]",
+            "periodo observado [contratos]: 1 ventanas con sumario, 2025-01-15..2025-01-15",
+        ]
+        assert _meses_de_fin_de_mes(lineas) == ["2025-01", "2025-02"]
+        assert _bloque(lineas, "v_metrica_concentracion_organo")[0].endswith("(1 filas)")
+        assert "compañeras [contratos]:" in lineas
+
+    def test_febrero_sin_el_contrato_de_enero(self, dos_meses, capsys):
+        lineas = _ejecutar(capsys, ["2025-02"])
+        assert _bloque_del_periodo(lineas) == [
+            "## periodo: 2025-02 (1 mes pedido)",
+            FECHAS,
+            "periodo barrido [concesiones]:",
+            "concesiones/ventanas del mes barridas/2025-02: ninguna ventana barrida;"
+            " no hay ceros, hay datos sin mirar",
+            "periodo observado [contratos]: ninguna ventana con sumario",
+        ]
+        assert _meses_de_fin_de_mes(lineas) == ["2025-02"]
+        assert "   2025-02 · 1 · 500" in " ".join(_bloque(lineas, "v_metrica_fin_de_mes"))
+        assert _bloque(lineas, "v_metrica_concentracion_organo")[0].endswith("(0 filas)")
+        assert f"compañeras [contratos] {NOTA}:" in lineas
+        assert "compañeras [contratos]:" not in lineas
+
+    def test_enero_con_su_contrato(self, dos_meses, capsys):
+        lineas = _ejecutar(capsys, ["2025-01"])
+        assert _meses_de_fin_de_mes(lineas) == ["2025-01"]
+        assert _bloque(lineas, "v_metrica_concentracion_organo")[0].endswith("(1 filas)")
+
+
+class TestSinLaMigracionDelPeriodo:
+    """Una base sin `0033` (5433 hasta que el dueño la aplique): sin periodo,
+    el informe de siempre; con periodo, sale con 2 nombrando `v_periodo`, en
+    vez de dar todo lo cargado bajo la cabecera de un mes."""
+
+    @pytest.fixture
+    def hasta_0032(self, conexion_bd, monkeypatch, tmp_path):
+        directorio = tmp_path / "migraciones"
+        directorio.mkdir()
+        for fichero in Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"):
+            if fichero.name[:4] < "0033":
+                shutil.copy(fichero, directorio / fichero.name)
+        aplicar(conexion_bd, directorio)
+        conexion_bd.commit()
+        monkeypatch.setattr(metricas, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd))
+        return conexion_bd
+
+    def test_sin_periodo_sale_con_cero(self, hasta_0032, capsys):
+        lineas = _ejecutar(capsys)
+        assert lineas[0] == "## periodo: todo lo cargado, sin filtro de meses"
+
+    def test_con_periodo_sale_con_2_y_nombra_v_periodo(self, hasta_0032, capsys):
+        with pytest.raises(SystemExit) as info:
+            metricas._main(["2025-01"])
+        assert info.value.code == 2
+        captura = capsys.readouterr()
+        assert captura.out == ""
+        assert "v_periodo" in captura.err

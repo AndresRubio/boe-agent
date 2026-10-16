@@ -9,9 +9,22 @@ Aplicar migraciones congela sus checksums, comentarios incluidos, para
 siempre; ese gesto se reserva al propietario, no a quien sólo quiere leer
 una métrica.
 
-Uso: `python -m boe_agent.comandos.metricas` (sin argumentos).
+Uso: `python -m boe_agent.comandos.metricas [AAAA-MM [AAAA-MM]]`: sin meses,
+todo lo cargado; con uno, ese mes; con dos, de uno a otro, los dos incluidos
+(A8, DA8-1). Un mes mal escrito, un periodo al revés o más de dos argumentos
+salen con 2 y el uso, antes de medir ni de conectar.
 
 Invariantes:
+- Antes de la primera métrica, siempre, el bloque `## periodo: …` (DA8-4,
+  B8): qué meses se pidieron (o `todo lo cargado`), cómo se fecha cada libro,
+  y de los datos -- las filas de `v_cobertura` de `FIGURAS_DE_PERIODO` --
+  qué meses de BDNS se barrieron y qué días del BOE tienen sumario. Un mes
+  pedido sin ninguna ventana barrida sale diciéndolo, nunca se omite.
+- Con un periodo, las nueve vistas lo leen de `SET LOCAL boe.periodo_desde`
+  y `boe.periodo_hasta` (`0033`), puestos en la MISMA transacción que todas
+  las lecturas (`lectura.leer_varias`); las compañeras no tienen periodo
+  (`v_cobertura`, A8b) y su cabecera lo dice:
+  `compañeras [<libro>] (de todo lo cargado, no sólo del periodo):`.
 - Cada vista sale como un bloque `## <vista> [<libro>] (N filas)`, con la
   cuenta VERDADERA, una línea con los nombres de columna (salvo
   `v_metrica_ruta`, que lleva su propia cabecera) y como mucho
@@ -42,12 +55,19 @@ Invariantes:
 Spec: `docs/superpowers/specs/2026-09-23-unidad-p7-metricas-design.md` §2.1.
 """
 
+import re
 import sys
+from collections.abc import Sequence
+from datetime import date
 from typing import NamedTuple
 
+# `comandos/cobertura.py`: el ayudante puro de un comando hermano (AGENTS.md),
+# `lineas_periodo`, que también escribe el periodo de la ficha.
+from boe_agent.comandos.cobertura import lineas_periodo
 from boe_agent.db.conexion import conectar
 from boe_agent.db.entidades import Cuota
-from boe_agent.db.lectura import FUNCION_DE_0029, exigir_funciones, leer
+from boe_agent.db.ficha import CONSULTA_PERIODO, FIGURAS_DE_PERIODO
+from boe_agent.db.lectura import FUNCION_DE_0029, exigir_funciones, leer_varias
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.dominio.clasificador_ruta import ORDEN_CLASES, VERSION, Evaluacion, evaluar
 from boe_agent.dominio.ruta_concesion import (
@@ -180,6 +200,131 @@ CONSULTA_COMPANERAS = (
     " WHERE ventana IS NULL ORDER BY libro, figura"
 )
 
+USO = (
+    "uso: python -m boe_agent.comandos.metricas [AAAA-MM [AAAA-MM]]"
+    "   (sin meses: todo lo cargado; uno: ese mes; dos: de uno a otro, los dos incluidos)"
+)
+
+#: La vista de `0033` que lee los dos ajustes. Se exige sólo con un periodo:
+#: sin ella las vistas no lo leerían, y el informe saldría de todo lo
+#: cargado con la cabecera de un mes. Sin periodo no hace falta, y una base
+#: aún sin `0033` sigue dando el informe de siempre. No está en
+#: `TABLAS_EXIGIDAS`: el rol de las páginas no la lee (la lee la métrica, con
+#: los derechos de su dueño), y esa lista es la de sus permisos.
+VISTA_DEL_PERIODO = "v_periodo"
+
+#: Los dos ajustes que lee `v_periodo` (`0033`): el primer día del primer
+#: mes y el primer día del mes siguiente al último (semiabierto).
+AJUSTE_DESDE = "boe.periodo_desde"
+AJUSTE_HASTA = "boe.periodo_hasta"
+
+#: Un mes: cuatro cifras ASCII, guion y 01–12. `[0-9]` y no `\d`, que en
+#: Python casa también con cifras de otras escrituras.
+_MES = re.compile(r"[0-9]{4}-(?:0[1-9]|1[0-2])")
+
+#: La línea de las fechas (B10, dicho y no arreglado): los dos libros se
+#: fechan por sucesos distintos.
+LINEA_DE_FECHAS = (
+    "fechas: una concesión cuenta en el mes de su día de concesión, y un contrato en el"
+    " del día en que el BOE publicó su anuncio (dos sucesos distintos)"
+)
+
+#: Lo que la cabecera de las compañeras añade con un periodo: `v_cobertura`
+#: no lo tiene (A8b), y sin decirlo se leerían como del periodo.
+NOTA_COMPANERAS_CON_PERIODO = "(de todo lo cargado, no sólo del periodo)"
+
+
+class PeriodoNoValido(ValueError):
+    """Los argumentos no son un periodo: un mes mal escrito, uno al revés o
+    más de dos. El mensaje dice cuál."""
+
+
+class Periodo(NamedTuple):
+    """Meses enteros: `primero` y `ultimo` son el día 1 del primer y del
+    último mes pedidos, los dos incluidos (DA8-1)."""
+
+    primero: date
+    ultimo: date
+
+    @property
+    def desde(self) -> date:
+        """El primer día del periodo."""
+        return self.primero
+
+    @property
+    def hasta(self) -> date:
+        """El primer día FUERA del periodo: el 1 del mes siguiente al último.
+        Lanza `ValueError` tras diciembre de 9999."""
+        return _mes_siguiente(self.ultimo)
+
+    def meses(self) -> list[str]:
+        """Los meses del periodo, `AAAA-MM`, en orden."""
+        meses, mes = [], self.primero
+        while mes <= self.ultimo:
+            meses.append(f"{mes:%Y-%m}")
+            mes = _mes_siguiente(mes)
+        return meses
+
+    def ajustes(self) -> dict[str, str]:
+        """Los dos ajustes de `v_periodo`, de las fechas y nunca del texto
+        que tecleó nadie."""
+        return {AJUSTE_DESDE: self.desde.isoformat(), AJUSTE_HASTA: self.hasta.isoformat()}
+
+    def rotulo(self) -> str:
+        """`2025-02 (1 mes pedido)` o `2025-01..2025-03 (3 meses pedidos)`:
+        con su cuenta, como toda población publicada."""
+        meses = self.meses()
+        if len(meses) == 1:
+            return f"{meses[0]} (1 mes pedido)"
+        return f"{meses[0]}..{meses[-1]} ({len(meses)} meses pedidos)"
+
+
+def _mes_siguiente(mes: date) -> date:
+    return date(mes.year + 1, 1, 1) if mes.month == 12 else date(mes.year, mes.month + 1, 1)
+
+
+def _leer_mes(texto: str) -> date:
+    if not _MES.fullmatch(texto):
+        raise PeriodoNoValido(f"{texto!r} no es un mes AAAA-MM (de 01 a 12)")
+    try:
+        return date(int(texto[:4]), int(texto[5:]), 1)
+    except ValueError as exc:  # el año 0000
+        raise PeriodoNoValido(f"{texto!r} no es un mes AAAA-MM (de 01 a 12)") from exc
+
+
+def leer_periodo(argumentos: Sequence[str]) -> Periodo | None:
+    """`None` sin argumentos (todo lo cargado); un `Periodo` de un mes con
+    uno; de uno a otro, incluidos, con dos. Lanza `PeriodoNoValido` con un
+    mes mal escrito, con el primero después del segundo o con más de dos.
+    Pura: no toca la base.
+
+    Por qué meses enteros (DA8-1): toda cifra de cobertura con periodo es
+    mensual o diaria, y `fin_de_mes` y `pares_repetidos` cuentan meses; un
+    periodo cortado a mitad de mes las haría parciales sin decirlo."""
+    if len(argumentos) > 2:
+        raise PeriodoNoValido(f"como mucho dos meses, y llegaron {len(argumentos)} argumentos")
+    if not argumentos:
+        return None
+    primero = _leer_mes(argumentos[0])
+    ultimo = _leer_mes(argumentos[-1])
+    if primero > ultimo:
+        raise PeriodoNoValido(f"{argumentos[0]} es posterior a {argumentos[-1]}")
+    try:
+        _mes_siguiente(ultimo)
+    except ValueError as exc:  # diciembre de 9999: no hay mes siguiente
+        raise PeriodoNoValido(f"{argumentos[-1]} no tiene mes siguiente") from exc
+    return Periodo(primero, ultimo)
+
+
+class Lectura(NamedTuple):
+    """Lo que el informe lee, todo de una misma instantánea: las filas de
+    cada vista, las compañeras sin ventana y las filas del periodo de los
+    datos (`CONSULTA_PERIODO`, de todo lo cargado)."""
+
+    filas: dict[str, list[tuple]]
+    companeras: list[tuple]
+    del_periodo: list[tuple]
+
 
 def _consulta(vista: str) -> str:
     columnas, orden = COLUMNAS[vista]
@@ -236,13 +381,17 @@ def _cabecera_columnas(vista: str) -> str:
     return "   " + " · ".join(nombres)
 
 
-def lineas_companeras(libro: str, companeras: list[tuple]) -> list[str]:
+def lineas_companeras(
+    libro: str, companeras: list[tuple], *, con_periodo: bool = False
+) -> list[str]:
     """El bloque `compañeras [<libro>]:` con las filas de ese libro, en la
-    forma de `comandos/cobertura.py`.
+    forma de `comandos/cobertura.py`. Con `con_periodo`, la cabecera dice
+    que son de todo lo cargado (`NOTA_COMPANERAS_CON_PERIODO`).
 
     Por qué es público: la página de chat de la demo imprime con él la
     cobertura de un libro, con el mismo texto que el informe."""
-    lineas = [f"compañeras [{libro}]:"]
+    nota = f" {NOTA_COMPANERAS_CON_PERIODO}" if con_periodo else ""
+    lineas = [f"compañeras [{libro}]{nota}:"]
     for libro_fila, figura, numerador, denominador, poblacion in companeras:
         if libro_fila != libro:
             continue
@@ -434,22 +583,44 @@ def _lineas_ruta(filas: list[tuple], medidas: tuple[Medida, ...]) -> list[str]:
     return lineas
 
 
+def lineas_del_periodo(del_periodo: Sequence[tuple], periodo: Periodo | None) -> list[str]:
+    """El bloque `## periodo: …` (DA8-4): lo pedido, `LINEA_DE_FECHAS` y lo
+    que dicen los datos (`cobertura.lineas_periodo`), de todo lo cargado sin
+    periodo y sólo de sus meses con él. Pura.
+
+    Por qué siempre, también sin periodo (B8): un informe dice de qué meses
+    es a partir de los datos, no de una frase escrita a mano."""
+    if periodo is None:
+        return ["## periodo: todo lo cargado, sin filtro de meses", LINEA_DE_FECHAS,
+                *lineas_periodo(del_periodo)]
+    return [f"## periodo: {periodo.rotulo()}", LINEA_DE_FECHAS,
+            *lineas_periodo(del_periodo, periodo.meses())]
+
+
 def lineas_informe(
     filas: dict[str, list[tuple]],
     companeras: list[tuple],
     medidas: tuple[Medida, ...],
+    *,
+    del_periodo: Sequence[tuple],
+    periodo: Periodo | None = None,
 ) -> list[str]:
-    """Las líneas del informe, por vista y en el orden de `VISTAS`: su
+    """Las líneas del informe: primero el bloque del periodo
+    (`lineas_del_periodo`); después, por vista y en el orden de `VISTAS`, su
     cabecera, sus filas y en seguida el bloque de compañeras de cada libro
-    que sirve; después, las líneas de `NO_COMPUTABLES`. No toca la base y no
+    que sirve; al final, las líneas de `NO_COMPUTABLES`. No toca la base y no
     sale a la red. La ruta sale con su error medido de cada mes debajo, del
     mismo paso del bucle. `AVISO_PRIORIDADES` es un solo elemento (de varias
     líneas), como lo imprime un solo `print`.
 
+    `del_periodo` no tiene valor por defecto: sin él el bloque diría
+    `ninguno` de unos datos que nadie leyó.
+
     Por qué: la métrica y sus compañeras salen del mismo paso del bucle
     para que no exista un camino que dé una sin las otras; y lo que el
     comando imprime y lo que pinta la web son estas mismas líneas."""
-    lineas: list[str] = []
+    lineas: list[str] = lineas_del_periodo(del_periodo, periodo)
+    con_periodo = periodo is not None
     for vista in VISTAS:
         filas_vista = filas[vista]
         libros = tuple(dict.fromkeys(f[0] for f in filas_vista)) or LIBROS[vista]
@@ -467,7 +638,7 @@ def lineas_informe(
             if len(filas_vista) > MAXIMO_FILAS:
                 lineas.append(f"   … y {len(filas_vista) - MAXIMO_FILAS} filas más")
         for libro in libros:
-            lineas.extend(lineas_companeras(libro, companeras))
+            lineas.extend(lineas_companeras(libro, companeras, con_periodo=con_periodo))
     lineas.extend(NO_COMPUTABLES)
     return lineas
 
@@ -476,9 +647,13 @@ def _informar(
     filas: dict[str, list[tuple]],
     companeras: list[tuple],
     medidas: tuple[Medida, ...],
+    *,
+    del_periodo: Sequence[tuple],
+    periodo: Periodo | None = None,
 ) -> None:
     """Imprime `lineas_informe`, una por línea. No devuelve nada."""
-    for linea in lineas_informe(filas, companeras, medidas):
+    for linea in lineas_informe(filas, companeras, medidas, del_periodo=del_periodo,
+                                periodo=periodo):
         print(linea)
 
 
@@ -524,31 +699,54 @@ def _medir(mes: str, fichero: str, cargar) -> Medida:
         raise SystemExit(2) from exc
 
 
-def leer_metricas(conn) -> tuple[dict[str, list[tuple]], list[tuple]]:
-    """Las filas de cada vista de `VISTAS` y las compañeras sin ventana.
-    Comprueba antes la función de `0029`. Lanza `EsquemaIncompleto` (sin
-    envolverla). No cierra `conn`; cada lectura la deshace `leer`.
+#: Los nombres de las dos lecturas que no son una vista de `VISTAS`.
+_COMPANERAS = "compañeras"
+_DEL_PERIODO = "periodo"
 
-    Por qué: `0029` añade `euros_compartidos` a vistas que `0028` ya tiene:
-    sin la comprobación, el primer `SELECT` que la lee fallaría con
+
+def leer_metricas(conn, periodo: Periodo | None = None) -> Lectura:
+    """Las filas de cada vista de `VISTAS`, las compañeras sin ventana y las
+    filas del periodo de los datos, todas en UNA transacción de sólo lectura
+    (`leer_varias`); con `periodo`, sus dos ajustes (`Periodo.ajustes`) se
+    ponen con `SET LOCAL` antes de la primera consulta, y se exige
+    `VISTA_DEL_PERIODO`. Comprueba antes, en su propia transacción, la
+    función de `0029`. Lanza `EsquemaIncompleto` (sin envolverla). No cierra
+    `conn`; las dos transacciones se deshacen.
+
+    Por qué una sola: los ajustes de `SET LOCAL` mueren con su transacción,
+    y una vista leída en otra saldría de todo lo cargado bajo la cabecera de
+    un mes; y una instantánea para todo hace que las métricas, sus
+    compañeras y el periodo describan los mismos datos (pendientes D5).
+    `0029` añade `euros_compartidos` a vistas que `0028` ya tiene: sin la
+    comprobación, el primer `SELECT` que la lee fallaría con
     `UndefinedColumn`."""
     exigir_funciones(conn, tablas=TABLAS_EXIGIDAS, firmas=(FUNCION_DE_0029,))
-    filas = {
-        vista: leer(conn, tablas=TABLAS_EXIGIDAS, consulta=_consulta(vista)) for vista in VISTAS
-    }
-    companeras = leer(conn, tablas=TABLAS_EXIGIDAS, consulta=CONSULTA_COMPANERAS)
-    return filas, companeras
+    consultas: dict = {vista: (_consulta(vista), None) for vista in VISTAS}
+    consultas[_COMPANERAS] = (CONSULTA_COMPANERAS, None)
+    consultas[_DEL_PERIODO] = (CONSULTA_PERIODO, {"figuras": list(FIGURAS_DE_PERIODO)})
+    tablas = TABLAS_EXIGIDAS if periodo is None else (*TABLAS_EXIGIDAS, VISTA_DEL_PERIODO)
+    leidas = leer_varias(
+        conn, tablas=tablas, consultas=consultas,
+        ajustes=None if periodo is None else periodo.ajustes(),
+    )
+    return Lectura(
+        filas={vista: leidas[vista] for vista in VISTAS},
+        companeras=leidas[_COMPANERAS],
+        del_periodo=leidas[_DEL_PERIODO],
+    )
 
 
-def _main() -> None:
-    """Lee las vistas `v_metrica_*` y las filas de `v_cobertura` sin
-    ventana de la base configurada en `BOE_AGENT_DSN` e imprime el informe.
-    **No aplica ninguna migración y no escribe nada**: lo que necesita del
-    esquema lo comprueba `db.lectura.leer`; si falta algo lo nombra por
-    stderr y sale con 2. Cierra siempre la conexión. No sale a la red.
+def _main(argv: list[str] | None = None) -> None:
+    """Lee el periodo de `argv` (por defecto `sys.argv[1:]`; si no es uno,
+    el motivo y `USO` por stderr y sale con 2, antes de medir ni conectar),
+    las vistas `v_metrica_*`, las filas de `v_cobertura` sin ventana y las
+    del periodo de la base configurada en `BOE_AGENT_DSN`, e imprime el
+    informe. **No aplica ninguna migración y no escribe nada**: lo que
+    necesita del esquema lo comprueba `db.lectura`; si falta algo lo nombra
+    por stderr y sale con 2. Cierra siempre la conexión. No sale a la red.
 
-    Transacción: la deshace `leer` con `rollback()` tras cada lectura --
-    este comando no confirma nada porque no cambia nada.
+    Transacción: las de `leer_metricas`, deshechas -- este comando no
+    confirma nada porque no cambia nada.
 
     Por qué: aplicar migraciones congela sus checksums para siempre, y ese
     gesto se reserva al propietario; una base sin `0019` no tiene métricas
@@ -557,20 +755,26 @@ def _main() -> None:
     falta, es la única salida honesta. El error de `regex-v1`
     se mide antes de conectar, en los dos meses: sin él no hay horquilla, y
     sin horquilla no se abre la base."""
+    try:
+        periodo = leer_periodo(sys.argv[1:] if argv is None else argv)
+    except PeriodoNoValido as exc:
+        print(f"{exc}\n{USO}", file=sys.stderr)
+        raise SystemExit(2) from exc
     medidas = (
         _medir("enero de 2025", "ruta_concesion_prueba.csv", cargar_prueba),
         _medir("febrero de 2025", "ruta_concesion_prueba_febrero.csv", cargar_prueba_febrero),
     )
     conn = conectar()
     try:
-        filas, companeras = leer_metricas(conn)
+        leida = leer_metricas(conn, periodo)
     except EsquemaIncompleto as exc:
         print(f"no se pueden leer las métricas: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
     finally:
         conn.close()
 
-    _informar(filas, companeras, medidas)
+    _informar(leida.filas, leida.companeras, medidas, del_periodo=leida.del_periodo,
+              periodo=periodo)
 
 
 if __name__ == "__main__":

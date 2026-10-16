@@ -475,7 +475,7 @@ def _paginas_sinteticas() -> dict[str, list[str]]:
     return {
         "cobertura": cobertura.lineas(_COBERTURA),
         "metricas": metricas.lineas_informe(
-            _filas_metricas(), _COMPANERAS, metricas.medidas()),
+            _filas_metricas(), _COMPANERAS, metricas.medidas(), del_periodo=_COBERTURA[1:]),
         "companeras": metricas.lineas_companeras("concesiones", _COMPANERAS),
         "retrasos": retrasos.lineas_retrasos([
             ("2025-01", 41178, 0, 54, 103, 391, 31, 31, 270, True),
@@ -532,10 +532,11 @@ def test_ninguna_linea_se_pierde_en_las_paginas_de_la_semilla(demo):
         "cobertura": cobertura.lineas(cobertura.leer_cobertura(conn)),
         "retrasos": retrasos.lineas_retrasos(retrasos.leer_retrasos(conn)),
     }
-    filas, companeras = metricas.leer_metricas(conn)
-    paginas["metricas"] = metricas.lineas_informe(filas, companeras, metricas.medidas())
+    leida = metricas.leer_metricas(conn)
+    paginas["metricas"] = metricas.lineas_informe(
+        leida.filas, leida.companeras, metricas.medidas(), del_periodo=leida.del_periodo)
     for libro in ("concesiones", "contratos"):
-        paginas[f"companeras {libro}"] = metricas.lineas_companeras(libro, companeras)
+        paginas[f"companeras {libro}"] = metricas.lineas_companeras(libro, leida.companeras)
     for q in ("prueba", "cruz", "persona", "nadie de nada"):
         paginas[f"buscar {q}"] = buscar.lineas_busqueda(q, buscar.leer_busqueda(conn, q))
     for q in ("A08435356", "Q2866001G", "cruz", "nadie de nada"):

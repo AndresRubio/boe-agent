@@ -184,6 +184,13 @@ def _lineas_de_inicio(admin):
     return cobertura.lineas([f for f in filas if f[1] in db_ficha.FIGURAS_DE_PERIODO])
 
 
+def _lineas_de_metricas(admin, periodo=None):
+    """Las líneas de `comandos.metricas` para `periodo` (`None`: todo lo cargado)."""
+    leida = metricas.leer_metricas(admin, periodo)
+    return metricas.lineas_informe(leida.filas, leida.companeras, metricas.medidas(),
+                                   del_periodo=leida.del_periodo, periodo=periodo)
+
+
 def _lineas_de_ficha(admin, texto, forma=None):
     """Las líneas de `comandos.ficha` para `texto`. Con `forma`, exige antes
     que la resolución sea de esa clase: sin eso, una siembra que dejara de
@@ -203,8 +210,7 @@ PAGINAS = {
     "/": _lineas_de_inicio,
     "/cobertura": lambda admin: cobertura.lineas(cobertura.leer_cobertura(admin)),
     "/retrasos": lambda admin: retrasos.lineas_retrasos(retrasos.leer_retrasos(admin)),
-    "/metricas": lambda admin: metricas.lineas_informe(
-        *metricas.leer_metricas(admin), metricas.medidas()),
+    "/metricas": lambda admin: _lineas_de_metricas(admin),
     "/buscar?q=prueba": lambda admin: buscar.lineas_busqueda(
         "prueba", buscar.leer_busqueda(admin, "prueba")),
     "/buscar?q=cruz": lambda admin: buscar.lineas_busqueda(

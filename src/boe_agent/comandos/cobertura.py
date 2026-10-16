@@ -89,6 +89,51 @@ def lineas(filas) -> list[str]:
     return salida
 
 
+#: La figura de `v_cobertura` de los meses barridos de BDNS, como la escribe
+#: `0017`; la línea de un mes sin ventana barrida lleva la misma etiqueta.
+FIGURA_MESES_BARRIDOS = "ventanas del mes barridas"
+
+
+def lineas_periodo(filas, meses=None) -> list[str]:
+    """El periodo que cubren los datos, de las filas con ventana de
+    `ventanas del mes barridas` (concesiones, por mes) y `completitud del
+    sumario` (contratos, por día del BOE): `periodo barrido [concesiones]:`
+    con las filas de los meses en la forma de `lineas`, y `periodo observado
+    [contratos]: N ventanas con sumario, primera..última`. No toca la base.
+
+    Con `meses` (`AAAA-MM`, en orden), sólo esos: cada mes sale, y el que no
+    tiene ninguna ventana barrida lo dice en su línea en vez de faltar --
+    no hay ceros, hay datos sin mirar --; los días del BOE, sólo los de esos
+    meses. Sin `meses`, todas las filas, y `   ninguno` si no hay.
+
+    Por qué aquí: `comandos/ficha.py` y `comandos/metricas.py` escriben el
+    mismo periodo, y dos copias de estas líneas divergirían."""
+    barridos = [fila for fila in filas if fila[0] == "concesiones"]
+    observadas = [fila for fila in filas if fila[0] == "contratos"]
+    salida = ["periodo barrido [concesiones]:"]
+    if meses is None:
+        salida.extend(lineas(barridos) if barridos else ["   ninguno"])
+    else:
+        por_mes = {fila[2]: fila for fila in barridos}
+        for mes in meses:
+            if mes in por_mes:
+                salida.extend(lineas([por_mes[mes]]))
+            else:
+                salida.append(
+                    f"concesiones/{FIGURA_MESES_BARRIDOS}/{mes}: ninguna ventana barrida;"
+                    " no hay ceros, hay datos sin mirar"
+                )
+        observadas = [fila for fila in observadas if fila[2][:7] in meses]
+    if observadas:
+        salida.append(
+            f"periodo observado [contratos]: {len(observadas)} ventanas con sumario,"
+            f" {observadas[0][2]}..{observadas[-1][2]}"
+        )
+    else:
+        salida.append("periodo observado [contratos]: ninguna ventana con sumario")
+    return salida
+
+
 def informar(filas) -> None:
     """Imprime `lineas(filas)`, una por línea. No toca la base."""
     for linea in lineas(filas):

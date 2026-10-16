@@ -377,9 +377,10 @@ def crear_app(config: Configuracion) -> FastAPI:
             return pagina(request, "métricas", [str(exc)], clave="error", estado=503,
                           con_enlaces=False)
         with conexion() as conn:
-            filas, companeras = metricas.leer_metricas(conn)
-        return pagina(request, "métricas", metricas.lineas_informe(filas, companeras, medidas),
-                      clave="metricas", activo="metricas")
+            leida = metricas.leer_metricas(conn)
+        lineas = metricas.lineas_informe(leida.filas, leida.companeras, medidas,
+                                         del_periodo=leida.del_periodo)
+        return pagina(request, "métricas", lineas, clave="metricas", activo="metricas")
 
     @app.get("/buscar", response_class=HTMLResponse)
     def pagina_buscar(request: Request, q: str = ""):
