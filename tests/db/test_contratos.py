@@ -9,7 +9,6 @@ import pytest
 
 from boe_agent.db import contratos
 from boe_agent.db.conexion import conectar
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.parseo import anuncios
 from boe_agent.parseo.anuncios import Contrato, ContratoEnCuarentena
 from tests.conftest import _con_base_de_datos
@@ -18,9 +17,8 @@ pytestmark = pytest.mark.db
 
 
 @pytest.fixture
-def conn(conexion_bd):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+def conn(conexion_migrada):
+    return conexion_migrada
 
 
 def _contrato(**cambios) -> Contrato:

@@ -35,7 +35,6 @@ from boe_agent.db.cola import (
     reclamar,
     reparto,
 )
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 
 pytestmark = pytest.mark.db
 
@@ -45,10 +44,9 @@ UN_MICRO = timedelta(microseconds=1)
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0021)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 def _fila(conn, fuente: str, ventana: str) -> dict | None:

@@ -122,11 +122,10 @@ def _lineas(capsys) -> list[str]:
 
 
 @pytest.fixture
-def conn(conexion_bd, monkeypatch):
+def conn(conexion_migrada, monkeypatch):
     """Conexión migrada entera, con `conectar` de `retrasos` sustituido."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    monkeypatch.setattr(retrasos, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd))
-    return conexion_bd
+    monkeypatch.setattr(retrasos, "conectar", lambda: ConexionQueNoSeCierra(conexion_migrada))
+    return conexion_migrada
 
 
 LAGS = [0, 54, 151, 616]

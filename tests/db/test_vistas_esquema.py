@@ -15,14 +15,12 @@ from decimal import Decimal
 import pytest
 
 from boe_agent.db.convocantes import proyectar_convocantes
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0014)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 def _columnas(conn, vista: str) -> set[str]:

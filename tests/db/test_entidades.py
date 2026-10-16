@@ -69,7 +69,6 @@ import pytest
 
 from boe_agent.db import entidades
 from boe_agent.comandos import entidades as comando_entidades
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.dominio import tipo_entidad as dominio_tipo_entidad
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.parseo.concesiones import (
@@ -261,10 +260,9 @@ def _beneficiarios_vigentes(conn) -> set[str]:
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0008)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 @pytest.fixture

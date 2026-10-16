@@ -45,7 +45,6 @@ from tests.apoyo import servidor_concesiones
 from boe_agent.comandos import proyeccion
 from boe_agent.db import paginas_redactadas, concesiones_versionadas, taxonomias
 from boe_agent.db.paginas_redactadas import hash_canonico, serializar_canonico
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.fuentes import bdns
 from boe_agent.fuentes.bdns import es_persona_fisica
 from boe_agent.parseo.concesiones import (
@@ -133,10 +132,9 @@ def _ultimo_valor_de_la_secuencia(conn) -> int:
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0007)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 def _cargar_json(nombre: str) -> list[dict]:

@@ -2,6 +2,17 @@
 
 Los tests que las usan llevan @pytest.mark.db. Si Docker no está disponible en
 esta máquina, las fixtures hacen pytest.skip en vez de fallar toda la tanda.
+
+Dos bases por test, según lo que pida su cierre de fixtures:
+- `conexion_bd` sola: una base nueva y **vacía**, para lo que prueba las
+  migraciones mismas (aplicar parte, aplicar sobre datos, el orden).
+- `conexion_migrada` (en cualquier punto del cierre): una copia de una plantilla
+  con `migraciones/` entero aplicado una vez por sesión. `conexion_bd` es
+  entonces esa misma copia, así que un test que pide las dos ve una sola base,
+  como cuando la fixture migraba `conexion_bd` a mano.
+
+Por qué: migrar una base desde cero cuesta ~380 ms y copiar la plantilla ~65 ms
+(mediana de 15, medido el 2026-10-16), y unos 1.700 tests lo hacían.
 """
 
 import os
@@ -22,6 +33,7 @@ with warnings.catch_warnings():
     from testcontainers.postgres import PostgresContainer
 
 from boe_agent.db.conexion import conectar
+from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 
 # La imagen oficial de Postgres, en su variante alpine: es la más ligera de las
 # que sirven Postgres de verdad (411 MB frente a los 640 MB de pgvector/pgvector,
@@ -31,6 +43,13 @@ from boe_agent.db.conexion import conectar
 # alguna Postgres ya cacheada.
 IMAGEN_POSTGRES = os.environ.get("BOE_AGENT_TEST_IMAGE", "postgres:16-alpine")
 
+#: El arranque del contenedor de los tests: sin esperar al disco. Sus bases se
+#: tiran al acabar cada test y el contenedor al acabar la sesión, así que la
+#: durabilidad no protege nada aquí. Nunca se aplica a 5433 ni a 5434.
+ARRANQUE_SIN_DISCO = (
+    "postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off"
+)
+
 
 def _con_base_de_datos(dsn: str, nombre_bd: str) -> str:
     """Devuelve `dsn` apuntando a `nombre_bd` en vez de a su base original."""
@@ -38,10 +57,22 @@ def _con_base_de_datos(dsn: str, nombre_bd: str) -> str:
     return urlunsplit(partes._replace(path=f"/{nombre_bd}"))
 
 
+def _administrar(dsn_contenedor: str, orden: sql.Composed) -> None:
+    """Corre `orden` (CREATE/DROP DATABASE) fuera de toda transacción."""
+    admin = conectar(dsn_contenedor)
+    admin.autocommit = True
+    try:
+        admin.execute(orden)
+    finally:
+        admin.close()
+
+
 @pytest.fixture(scope="session")
 def dsn_contenedor() -> Iterator[str]:
     """DSN de un contenedor Postgres real, vivo durante toda la sesión de tests."""
-    contenedor = PostgresContainer(IMAGEN_POSTGRES, driver=None)
+    contenedor = PostgresContainer(IMAGEN_POSTGRES, driver=None).with_command(
+        ARRANQUE_SIN_DISCO
+    )
     # start() y el resto comparten un único try/finally: si start() falla a
     # medias (p. ej. llegó a crear el contenedor pero el wait-strategy da
     # timeout), stop() se llama igualmente y no se fuga un contenedor huérfano.
@@ -65,30 +96,71 @@ def dsn_contenedor() -> Iterator[str]:
         contenedor.stop()
 
 
-@pytest.fixture
-def conexion_bd(dsn_contenedor):
-    """Conexión a una base de datos nueva y vacía, exclusiva de este test.
+@pytest.fixture(scope="session")
+def plantilla_migrada(dsn_contenedor) -> Iterator[str]:
+    """El nombre de una base con `migraciones/` entero aplicado, una vez por
+    sesión, de la que `conexion_bd` copia cuando el test pide `conexion_migrada`.
 
-    Se crea una base con nombre único por test para que ningún test vea el
-    esquema dejado por otro, y se borra al terminar.
+    Nadie queda conectado a ella: `CREATE DATABASE ... TEMPLATE` se niega a
+    copiar una base con sesiones abiertas.
+    """
+    nombre = f"plantilla_{uuid.uuid4().hex}"
+    _administrar(dsn_contenedor, sql.SQL("CREATE DATABASE {}").format(sql.Identifier(nombre)))
+    try:
+        conn = conectar(_con_base_de_datos(dsn_contenedor, nombre))
+        try:
+            aplicar(conn, DIRECTORIO_POR_DEFECTO)
+        finally:
+            conn.close()
+        yield nombre
+    finally:
+        _administrar(dsn_contenedor, sql.SQL("DROP DATABASE {}").format(sql.Identifier(nombre)))
+
+
+@pytest.fixture
+def conexion_bd(request, dsn_contenedor):
+    """Conexión a una base de datos nueva, exclusiva de este test.
+
+    Vacía, salvo que el cierre de fixtures del test incluya `conexion_migrada`:
+    entonces es una copia de `plantilla_migrada`, y las dos fixtures dan la misma
+    conexión. Se crea con nombre único para que ningún test vea el esquema dejado
+    por otro, y se borra al terminar.
     """
     nombre_bd = f"test_{uuid.uuid4().hex}"
-
-    admin = conectar(dsn_contenedor)
-    admin.autocommit = True
-    try:
-        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(nombre_bd)))
-    finally:
-        admin.close()
+    crear = sql.SQL("CREATE DATABASE {}").format(sql.Identifier(nombre_bd))
+    if "conexion_migrada" in request.fixturenames:
+        plantilla = request.getfixturevalue("plantilla_migrada")
+        crear = sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(
+            sql.Identifier(nombre_bd), sql.Identifier(plantilla)
+        )
+    _administrar(dsn_contenedor, crear)
 
     conn = conectar(_con_base_de_datos(dsn_contenedor, nombre_bd))
     try:
         yield conn
     finally:
         conn.close()
-        admin = conectar(dsn_contenedor)
-        admin.autocommit = True
-        try:
-            admin.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(nombre_bd)))
-        finally:
-            admin.close()
+        _administrar(dsn_contenedor, sql.SQL("DROP DATABASE {}").format(sql.Identifier(nombre_bd)))
+
+
+@pytest.fixture
+def conexion_migrada(conexion_bd):
+    """Conexión a una base con `migraciones/` entero aplicado: la copia de la
+    plantilla que `conexion_bd` hizo al ver este nombre en el cierre del test.
+
+    Falla, en vez de migrar en silencio, si la copia no está al día: una
+    `conexion_migrada` pedida con `request.getfixturevalue` no está en el cierre,
+    `conexion_bd` ya es entonces una base vacía, y migrarla aquí escondería el
+    coste que esta fixture existe para quitar. Es el caso de los pasos de
+    pytest-bdd, que piden sus fixtures así: por eso `tests/bdd/` sigue migrando
+    `conexion_bd` en su propia fixture `conn`. `aplicar` sobre una base al día
+    sólo compara sumas de comprobación y no escribe nada.
+    """
+    pendientes = aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
+    if pendientes:
+        pytest.fail(
+            f"conexion_migrada recibió una base sin {len(pendientes)} migraciones "
+            f"({pendientes[0]}...): pídela como parámetro de la fixture o del test, "
+            f"no con request.getfixturevalue (ni desde un paso de pytest-bdd)"
+        )
+    return conexion_bd

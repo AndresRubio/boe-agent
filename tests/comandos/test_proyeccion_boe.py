@@ -27,7 +27,6 @@ from tests.apoyo.escaner_red import nombres_de_red_importados
 
 from boe_agent.comandos import proyeccion_boe
 from boe_agent.db import contratos, documentos_integros as docs
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.parseo import anuncios
 from boe_agent.parseo.concesiones import PersonaFisicaEnL1
@@ -52,9 +51,8 @@ ANUNCIOS_DEL_DIA = 46
 
 
 @pytest.fixture
-def conn(conexion_bd):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+def conn(conexion_migrada):
+    return conexion_migrada
 
 
 def _identificadores_del_dia() -> list[str]:

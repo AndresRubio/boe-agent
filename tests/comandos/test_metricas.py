@@ -119,11 +119,9 @@ def _companeras(bloque: list[str], libro: str) -> list[str]:
 
 
 @pytest.fixture
-def conn(conexion_bd, monkeypatch):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    conexion_bd.commit()
-    monkeypatch.setattr(metricas, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd))
-    return conexion_bd
+def conn(conexion_migrada, monkeypatch):
+    monkeypatch.setattr(metricas, "conectar", lambda: ConexionQueNoSeCierra(conexion_migrada))
+    return conexion_migrada
 
 
 @pytest.fixture

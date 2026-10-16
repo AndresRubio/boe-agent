@@ -2174,6 +2174,48 @@ failure mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 56. The test template — one migrated database per session, copied to each test that asks for it. Done 2026-10-16, branch `plantilla-tests`
+
+Asked by the owner on 2026-10-16 ("improve [the test setup] to avoid spending so much time"). Cut from `main`
+`4efe6d6`; `main` merged back in at `d686345` (A8, `0033`) before the last run.
+
+Measured first: the offline suite took **15 min 38 s** on `main` (3,649 passed), with 86 s of Python CPU — the rest was
+waiting on Postgres. 2,171 tests use the database, and each of the 67 call sites of
+`aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)` migrated a fresh database every time. A scratchpad benchmark (median of
+15, `postgres:16-alpine`) put a fresh database plus every migration at 382 ms (295 ms with `fsync=off`) and a
+`CREATE DATABASE … TEMPLATE` copy of a migrated one at 65 ms (51 ms).
+
+Facts:
+- **`tests/conftest.py`**: `plantilla_migrada` (session) migrates one database; `conexion_migrada` is a copy of it.
+  `conexion_bd` alone stays a new, **empty** database; when `conexion_migrada` is anywhere in a test's fixture closure,
+  `conexion_bd` is that same copy, so a test that asks for both still sees one database, as when the fixture migrated
+  `conexion_bd` by hand. `conexion_migrada` runs `aplicar` once more and **fails** if anything was pending, rather than
+  migrate an empty database in silence;
+- the test container starts with `fsync`, `synchronous_commit` and `full_page_writes` off (`ARRANQUE_SIN_DISCO`):
+  its databases are thrown away. 5433 and 5434 are untouched;
+- moved to the template: 59 fixtures (one of them A8's `tests/db/test_periodo.py`, after the merge) and 11 tests
+  that migrated in their body (now `@pytest.mark.usefixtures("conexion_migrada")`);
+- **left migrating by hand, on purpose**: the migration tests, the partial-`aplicar` tests, `test_modelo_real`
+  (skips before migrating), `test_definiciones_vigentes`' module-scoped `catalogo`, and **`tests/bdd/`** — pytest-bdd
+  steps request fixtures at run time (`request.getfixturevalue`), outside the closure the copy is chosen from. The
+  first full run caught exactly that: 47 scenarios failed on the guard above, none silently; the seven BDD modules
+  went back to their own `conn`;
+- `tests/apoyo/test_bases_de_prueba.py`, five tests: empty alone, every migration on disk in the copy, one database
+  for both, a test's write never reaches the template, the container's three settings. Each of four mutations
+  (always empty, always a copy, no `with_command`, a template that is never migrated) turned at least one red,
+  restored byte-identical;
+- the suite: **5 min 28 s, 3,654 passed** before merging `main`; **6 min 42 s, 3,721 passed** after it, with another
+  session's suite running on the same machine. `ruff check` and `mypy` clean;
+- `pruebas.md` §Environment says which fixture to ask for and why BDD keeps its own.
+
+### Open for the owner
+
+- **push** `main` (merged, not pushed, as asked).
+- running the suite in parallel (`pytest-xdist`, a new dev dependency) is being measured in its own session; nothing
+  is added without the owner's word.
+
+---
+
 ## 55. O-1 and A8 — `0032` applied, and the metrics take a month period that every report states. Done 2026-10-16, branch `a8-periodo`
 
 Started on 2026-10-16 when the owner, shown the pending list and the suggested order (O-1, then A8 with B8, then

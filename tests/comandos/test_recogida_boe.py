@@ -34,7 +34,6 @@ import pytest
 
 from boe_agent.comandos import recogida_boe
 from boe_agent.db import documentos_integros as docs
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.fuentes.boe import DocumentoInesperado, SumarioIlegible
 from boe_agent.red.cliente import Cliente
 
@@ -49,10 +48,9 @@ EL_1_DE_ENERO = date(2025, 1, 1)
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0009)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 class ConexionQueNoSeCierra:

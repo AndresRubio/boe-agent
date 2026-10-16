@@ -119,7 +119,25 @@ see `AGENTS.md`. There is no formatter.
 
 Database tests start a real Postgres via testcontainers (`postgres:16-alpine`,
 overridable with `BOE_AGENT_TEST_IMAGE`); they skip cleanly if Docker is
-unavailable.
+unavailable. That container starts with `fsync`, `synchronous_commit` and
+`full_page_writes` off: its databases are thrown away, so durability buys nothing.
+
+Each test gets its own database, one of two kinds (`tests/conftest.py`):
+
+| Ask for | You get |
+|---|---|
+| `conexion_bd` only | a new, **empty** database — for tests of the migrations themselves (partial `aplicar`, upgrades over data, ordering) |
+| `conexion_migrada`, anywhere in the test's fixture closure | a copy (`CREATE DATABASE … TEMPLATE`) of a database migrated once per session; `conexion_bd` is then the **same** connection |
+
+A test or fixture that needs the full schema asks for `conexion_migrada` instead of
+calling `aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)`: the copy costs ~65 ms, migrating
+from scratch ~380 ms (median of 15, 2026-10-16). Inside a test body that already takes
+`conexion_bd` or a `cli` fixture, use `@pytest.mark.usefixtures("conexion_migrada")`.
+Ask for it by parameter, never by `request.getfixturevalue`: the copy is chosen from the
+closure, and `conexion_migrada` fails rather than migrate an empty database in silence.
+**pytest-bdd steps are that case**: they request fixtures at run time, so the `conn`
+fixtures under `tests/bdd/` keep calling `aplicar(conexion_bd, …)` themselves (about
+50 scenarios, ~20 s). `tests/apoyo/test_bases_de_prueba.py` pins all of this.
 
 `BOE_AGENT_DSN` selects the target database and **defaults silently** to
 `postgresql://boe:boe@localhost:5432/boe` — set it explicitly before running the

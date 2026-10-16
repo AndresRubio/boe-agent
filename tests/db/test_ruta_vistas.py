@@ -12,7 +12,6 @@ from decimal import Decimal
 
 import pytest
 
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.rutas import clasificar_rutas
 from boe_agent.dominio.clasificador_ruta import VERSION
 from tests.db.test_rutas import ABIERTA, DIRECTA, GRUPOS, ICO, _g
@@ -41,9 +40,8 @@ def _e(euros: str) -> dict:
 
 
 @pytest.fixture
-def conn(conexion_bd):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+def conn(conexion_migrada):
+    return conexion_migrada
 
 
 @pytest.fixture

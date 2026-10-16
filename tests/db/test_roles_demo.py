@@ -17,7 +17,6 @@ import pytest
 from psycopg import errors
 
 from boe_agent.db.conexion import conectar
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.pregunta import esquema
 from tests.apoyo.base_demo import aplicar_roles, dsn_de_rol
 from tests.db.test_vistas import _sembrar_contratos
@@ -32,14 +31,13 @@ FUNCIONES_DE_DEMO_CHAT = (*esquema.FUNCIONES, "enmascarar(text)", "enmascarar_rg
 
 
 @pytest.fixture
-def base(conexion_bd, dsn_contenedor):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    _sembrar_contratos(conexion_bd, [{}])
-    conexion_bd.commit()
-    aplicar_roles(conexion_bd)
-    nombre = conexion_bd.info.dbname
+def base(conexion_migrada, dsn_contenedor):
+    _sembrar_contratos(conexion_migrada, [{}])
+    conexion_migrada.commit()
+    aplicar_roles(conexion_migrada)
+    nombre = conexion_migrada.info.dbname
     return {
-        "admin": conexion_bd,
+        "admin": conexion_migrada,
         "contenedor": dsn_contenedor,
         "paginas": dsn_de_rol(dsn_contenedor, nombre, esquema.ROL_PAGINAS),
         "chat": dsn_de_rol(dsn_contenedor, nombre, esquema.ROL_CHAT),

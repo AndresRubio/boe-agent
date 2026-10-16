@@ -18,7 +18,6 @@ import pytest
 
 from boe_agent.comandos import cobertura
 from boe_agent.db import migraciones
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 
 pytestmark = pytest.mark.db
 
@@ -95,14 +94,13 @@ def _contar(conn, tabla: str) -> int:
 
 
 @pytest.fixture
-def conn(conexion_bd, monkeypatch):
+def conn(conexion_migrada, monkeypatch):
     """Conexión migrada hasta `0014`, con `conectar` de `cobertura`
     sustituido: `_main` no debe volver a aplicar nada sobre ella."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
     monkeypatch.setattr(
-        cobertura, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd)
+        cobertura, "conectar", lambda: ConexionQueNoSeCierra(conexion_migrada)
     )
-    return conexion_bd
+    return conexion_migrada
 
 
 class TestSoloLee:
