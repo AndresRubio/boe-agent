@@ -17,16 +17,17 @@ from __future__ import annotations
 import itertools
 import json
 import re
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from tests.apoyo.escaner_red import nombres_de_red_importados
 
 from boe_agent.comandos import proyeccion_boe
-from boe_agent.db import contratos, documentos_integros as docs
+from boe_agent.db import contratos, documentos_integros as docs, observaciones_boe
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.parseo import anuncios
@@ -2782,3 +2783,186 @@ class TestLosParcialesSeInforman:
 
         assert "con lotes escritos" not in str(salida)
         assert "en cuarentena: por debajo de la cuota" in str(salida)
+
+
+# --- B11: un día vacío por la fuente no es un fallo ---------------------------
+#
+# Diseño `docs/superpowers/specs/2026-10-16-arreglos-baratos-design.md` §B11.
+# Un día sin anuncios en L0 cuya ÚLTIMA observación es `sin_edicion` (no hubo
+# sumario) o `sin_5a` (el sumario no traía 5A) está vacío por la fuente: no es
+# un fallo, no aporta denominador y no cambia el código de salida. Cualquier
+# otra última observación -- ninguna, `fallo`, `incompleto`, `completo` -- sigue
+# siendo `VentanaSinDocumentos`: "no recogido", o L0 contradiciendo su propia
+# observación, que es peor.
+
+
+def _observar(conn, ventana: str, desenlace: str, hora: int = 10) -> None:
+    """Una observación de `ventana` con las cifras que su desenlace exige
+    (`observaciones_boe_desenlace_coherente`), a la hora `hora` de ese día."""
+    por_desenlace: dict[str, dict[str, Any]] = {
+        "sin_edicion": {},
+        "sin_5a": {"sumario_id": "BOE-S-2025-60", "declarados": 0, "almacenados": 0},
+        "completo": {"sumario_id": "BOE-S-2025-60", "declarados": 3, "almacenados": 3},
+        "incompleto": {"sumario_id": "BOE-S-2025-60", "declarados": 3, "almacenados": 1},
+        "fallo": {"error": "ReadTimeout"},
+    }
+    cifras = por_desenlace[desenlace]
+    observaciones_boe.registrar_observacion(
+        conn, ventana=ventana, desenlace=desenlace,
+        observado_en=datetime.fromisoformat(f"{ventana}T{hora:02d}:00:00").replace(
+            tzinfo=timezone.utc),
+        **cifras,
+    )
+
+
+@pytest.mark.db
+class TestUnDiaVacioPorLaFuente:
+    @pytest.mark.parametrize("desenlace", ["sin_edicion", "sin_5a"])
+    def test_la_ultima_observacion_dice_por_que_esta_vacio(self, conn, desenlace):
+        _observar(conn, VENTANA, desenlace)
+
+        with pytest.raises(proyeccion_boe.VentanaVaciaPorLaFuente) as excinfo:
+            proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        assert excinfo.value.ventana == VENTANA
+        assert excinfo.value.desenlace == desenlace
+        # No es un fallo de ingesta: ningún `except ErrorIngesta` lo cuenta.
+        assert not isinstance(excinfo.value, ErrorIngesta)
+
+    @pytest.mark.parametrize("desenlace", [None, "fallo", "incompleto", "completo"])
+    def test_cualquier_otra_ultima_observacion_sigue_siendo_un_fallo(self, conn, desenlace):
+        if desenlace is not None:
+            _observar(conn, VENTANA, desenlace)
+
+        with pytest.raises(proyeccion_boe.VentanaSinDocumentos) as excinfo:
+            proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+        mensaje = str(excinfo.value)
+        assert f"recogida_boe {VENTANA}" in mensaje
+        if desenlace is None:
+            assert "ninguna observación" in mensaje
+        else:
+            assert f"la última observación del BOE es {desenlace!r}" in mensaje
+        # `completo` e `incompleto` dicen que hubo anuncios: L0 contradice su
+        # propia observación, y el mensaje lo nombra.
+        assert ("contradice" in mensaje) == (desenlace in ("completo", "incompleto"))
+
+    def test_manda_la_ultima_observacion_y_no_la_primera(self, conn):
+        # Un domingo mal observado primero (`fallo`) y bien después: vacío.
+        _observar(conn, VENTANA_ANTERIOR, "fallo", hora=8)
+        _observar(conn, VENTANA_ANTERIOR, "sin_edicion", hora=9)
+        # Y al revés: lo último que se sabe es un fallo.
+        _observar(conn, VENTANA, "sin_edicion", hora=8)
+        _observar(conn, VENTANA, "fallo", hora=9)
+
+        with pytest.raises(proyeccion_boe.VentanaVaciaPorLaFuente):
+            proyeccion_boe.proyectar_ventana(conn, VENTANA_ANTERIOR)
+        with pytest.raises(proyeccion_boe.VentanaSinDocumentos):
+            proyeccion_boe.proyectar_ventana(conn, VENTANA)
+
+    def test_en_un_rango_no_es_un_fallo_ni_aporta_denominador(self, conn):
+        _cargar_l0(conn, ventana=VENTANA_ANTERIOR, desplazamiento=100_000)
+        _cargar_l0(conn, ventana=VENTANA, desplazamiento=0)
+        _observar(conn, VENTANA_INTERMEDIA, "sin_edicion")
+
+        resumen = proyeccion_boe.proyectar(conn, RANGO_DESDE, RANGO_HASTA)
+
+        assert resumen["fallos"] == 0
+        assert resumen["ventanas_con_fallo"] == []
+        assert resumen["vacias_por_la_fuente"] == {VENTANA_INTERMEDIA: "sin_edicion"}
+        assert resumen["ventanas"] == 2
+        assert resumen["formalizaciones"] == 2 * FORMALIZACIONES_DEL_DIA
+
+    def _correr(self, conn, monkeypatch, capsys, *argumentos: str):
+        monkeypatch.setattr(proyeccion_boe, "conectar", lambda: conn)
+        monkeypatch.setattr(proyeccion_boe, "aplicar", lambda *a, **k: None)
+        monkeypatch.setattr(proyeccion_boe.sys, "argv", ["proyeccion_boe", *argumentos])
+        codigo: int | str | None = 0
+        try:
+            proyeccion_boe._main()
+        except SystemExit as exc:
+            codigo = exc.code
+        return codigo, capsys.readouterr()
+
+    def test_un_rango_con_un_domingo_sale_cero_y_lo_nombra(self, conn, monkeypatch, capsys):
+        _cargar_l0(conn, ventana=VENTANA_ANTERIOR, desplazamiento=100_000)
+        _cargar_l0(conn, ventana=VENTANA, desplazamiento=0)
+        _observar(conn, VENTANA_INTERMEDIA, "sin_edicion")
+
+        codigo, salida = self._correr(conn, monkeypatch, capsys, VENTANA_ANTERIOR, VENTANA)
+
+        assert codigo == 0
+        assert "ninguna guarda lo paró" in salida.out
+        assert f"'vacias_por_la_fuente': {{'{VENTANA_INTERMEDIA}': 'sin_edicion'}}" in salida.out
+        assert "'fallos': 0" in salida.out
+        assert salida.err == ""
+
+    def test_un_rango_con_un_dia_sin_recoger_sigue_saliendo_distinto_de_cero(
+        self, conn, monkeypatch, capsys
+    ):
+        # 03-10 vacío por la fuente, 03-11 sin recoger, 03-12 proyectado: el
+        # recuento de fallos se cuenta sobre las tres ventanas del rango.
+        _cargar_l0(conn, ventana=VENTANA, desplazamiento=0)
+        _observar(conn, VENTANA_ANTERIOR, "sin_5a")
+
+        codigo, salida = self._correr(conn, monkeypatch, capsys, VENTANA_ANTERIOR, VENTANA)
+
+        assert codigo == (
+            f"1 de 3 ventanas fallaron y NO aportan denominador a ninguna tasa:"
+            f" {VENTANA_INTERMEDIA}"
+        )
+        assert f"'vacias_por_la_fuente': {{'{VENTANA_ANTERIOR}': 'sin_5a'}}" in salida.out
+
+    @pytest.mark.parametrize("desenlace, motivo", [
+        ("sin_edicion", "el BOE no publicó sumario ese día"),
+        ("sin_5a", "el sumario de ese día no trae la sección 5A"),
+    ])
+    def test_una_ventana_suelta_vacia_por_la_fuente_sale_cero_y_dice_por_que(
+        self, conn, monkeypatch, capsys, desenlace, motivo
+    ):
+        _observar(conn, VENTANA, desenlace)
+
+        codigo, salida = self._correr(conn, monkeypatch, capsys, VENTANA)
+
+        assert codigo == 0
+        assert salida.out == (
+            f"{VENTANA}: 0 anuncios en L0 y la última observación del BOE es {desenlace}"
+            f" ({motivo}): vacío por la fuente, no es un fallo; nada que proyectar\n"
+        )
+        assert salida.err == ""
+
+
+class TestLaParadaLlevaLasVaciasPorLaFuente:
+    def test_el_parte_parcial_las_nombra(self, monkeypatch):
+        dias = _dias(date(2025, 1, 5), date(2025, 1, 7))
+        plan = {
+            dias[0]: proyeccion_boe.VentanaVaciaPorLaFuente(dias[0], "sin_edicion"),
+            dias[1]: _resultado(dias[1], FORMALIZACIONES_DEL_DIA, FORMALIZACIONES_DEL_DIA),
+            dias[2]: _resultado(dias[2], FORMALIZACIONES_DEL_DIA, 0),
+        }
+        _plan_de_ventanas(monkeypatch, plan)
+
+        with pytest.raises(proyeccion_boe.DiaEnteroEnCuarentena) as excinfo:
+            proyeccion_boe.proyectar(_ConexionDePapel(), date(2025, 1, 5), date(2025, 1, 7))
+
+        assert excinfo.value.resumen is not None
+        assert excinfo.value.resumen["vacias_por_la_fuente"] == {dias[0]: "sin_edicion"}
+        assert excinfo.value.resumen["fallos"] == 0
+        assert excinfo.value.con_fallo == ()
+
+    def test_dos_corridas_no_comparten_las_vacias(self, monkeypatch):
+        # El resumen sale de `_RESUMEN_CERO`, y `dict()` no copia el dict de
+        # dentro: sin uno nuevo en cada corrida, la segunda heredaría los
+        # domingos de la primera.
+        domingo, lunes = "2025-01-05", "2025-01-06"
+        _plan_de_ventanas(monkeypatch, {
+            domingo: proyeccion_boe.VentanaVaciaPorLaFuente(domingo, "sin_edicion"),
+            lunes: _resultado(lunes, FORMALIZACIONES_DEL_DIA, 0),
+        })
+        primera = proyeccion_boe.proyectar(
+            _ConexionDePapel(), date(2025, 1, 5), date(2025, 1, 5))
+        segunda = proyeccion_boe.proyectar(
+            _ConexionDePapel(), date(2025, 1, 6), date(2025, 1, 6))
+
+        assert primera["vacias_por_la_fuente"] == {domingo: "sin_edicion"}
+        assert segunda["vacias_por_la_fuente"] == {}
