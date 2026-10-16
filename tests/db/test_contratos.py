@@ -37,6 +37,12 @@ def _contrato(**cambios) -> Contrato:
         procedimiento_raw="Abierto",
         tipo_contrato_codigo="1",
         tipo_contrato_raw="Suministros",
+        cpv_codigos=("33600000", "33100000"),
+        cpv_raw=(
+            "33600000 Productos farmacéuticos\n"
+            "33100000 Equipamiento médico"
+        ),
+        es_pyme=True,
         fila_hash="c" * 64,
     )
     return base._replace(**cambios)
