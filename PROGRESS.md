@@ -2202,7 +2202,7 @@ Facts:
   `.superpowers/` finds nothing; `/usr/bin/grep` finds it. The first search for E9's ids reported them missing;
 - docs only: no code, migration or test changed, so the suite was not re-run (no test reads `docs/`; checked with
   `git grep`). It stands at 3,649;
-- not merged into `main`, not pushed.
+- not merged into `main`, not pushed. *(2026-10-16: the owner said "merge e9-notas-citadas into main and push".)*
 
 Also changed: `AGENTS.md` gains a Conventions line (cite tracked files only; where `.superpowers/` citations resolve);
 `pendientes.md` marks E9 done, annotates D-1's source and opens **E13**.
@@ -2212,7 +2212,7 @@ Also changed: `AGENTS.md` gains a Conventions line (cite tracked files only; whe
 - **E13**: ten citations name the wrong note or a figure their note does not hold, the sharpest being "`PLAN.md`
   D-1" for the open `V` question, which is `_medido.md`'s D-1 (the plan's D-1 only refutes the curation premise).
   Fixing the specs' wording is a short docs pass; the migration comments stay as frozen;
-- **merge and push** `e9-notas-citadas`.
+- **merge and push** `e9-notas-citadas`. *(The owner said yes, 2026-10-16.)*
 
 ---
 
