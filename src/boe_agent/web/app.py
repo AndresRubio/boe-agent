@@ -28,6 +28,7 @@ from boe_agent.db import ficha as db_ficha
 from boe_agent.db.conexion import conectar
 from boe_agent.db.lectura import leer
 from boe_agent.db.migraciones import EsquemaIncompleto
+from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
 from boe_agent.dominio.entrada_ficha import Enmascarado, Nif, Texto, clasificar
 from boe_agent.pregunta import coste, flujo
 from boe_agent.web import cupo, enlaces, maqueta
@@ -142,6 +143,10 @@ def _columnas_de_cifras_del_chat(filas) -> frozenset[int]:
 
 PLANTILLAS.env.globals["columnas_de_cifras"] = _columnas_de_cifras
 PLANTILLAS.env.globals["columnas_de_cifras_del_chat"] = _columnas_de_cifras_del_chat
+# A9: `base.html` la pone en toda página, así que una página con cifras no
+# puede omitirla; los constructores de líneas de los comandos no la llevan, y
+# no sale dos veces.
+PLANTILLAS.env.globals["etiqueta_compromisos"] = ETIQUETA_COMPROMISOS
 
 #: Cómo se reparten los bloques de cada página en tarjetas (diseño de la
 #: interfaz §3): por libro las de `v_cobertura`, por sección `##` las de

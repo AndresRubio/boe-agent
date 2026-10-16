@@ -38,7 +38,7 @@ docker exec boe-agent-db-1 pg_dump -U boe -d boe -Fc | docker exec -i verify-clo
 
 The restore reports 6 ignored errors: a pgvector `chunk` table that is not part of the migrations. Harmless.
 Point `BOE_AGENT_DSN` at `127.0.0.1:55433`. Useful ranges: `proyeccion 2025-01-15 2025-01-17`,
-`proyeccion_boe 2025-01-01 2025-01-07` (4 holiday/Sunday windows fail, exit 1, expected).
+`proyeccion_boe 2025-01-01 2025-01-07` (exit 0 since 2026-10-16, B11: its 4 holiday/Sunday windows are `vacias_por_la_fuente`, not failures).
 
 For a refactor, the strongest evidence is old against new: `git worktree add --detach <scratch>/antes <base>`,
 `uv sync --extra dev` there, then run the same command list against the clone with each tree and `diff` the

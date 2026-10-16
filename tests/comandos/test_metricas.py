@@ -33,6 +33,7 @@ from boe_agent.db import migraciones
 from boe_agent.db.convocantes import proyectar_convocantes
 from boe_agent.db.entidades import Cuota
 from boe_agent.db.ficha import CONSULTA_PERIODO
+from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import proyectar_organos
 from boe_agent.db.rutas import clasificar_rutas
@@ -230,6 +231,15 @@ class TestElInforme:
         assert not any("ruta de concesión" in a for a in ausencias)
         assert not any("procedimiento" in l for l in ausencias)
 
+    def test_la_ultima_linea_es_la_etiqueta_de_los_compromisos(self, sembrada, capsys):
+        # A9: el comando la imprime una vez, al final, tras las ausencias;
+        # `lineas_informe` (lo que pinta la web) no la lleva: la página la
+        # tiene de `base.html`, y con las dos saldría dos veces.
+        lineas = _ejecutar(capsys)
+        assert lineas[-1] == ETIQUETA_COMPROMISOS
+        assert lineas.count(ETIQUETA_COMPROMISOS) == 1
+        assert lineas[-2].startswith("no computable: ")
+
     def test_la_horquilla_con_su_error_y_despues_sus_companeras(self, sembrada, capsys):
         bloques = _bloques(_ejecutar(capsys))
         bloque = next(b for b in bloques if b[0].startswith("## v_metrica_ruta "))
@@ -422,6 +432,134 @@ class TestElTope:
         # Una vista con una sola fila no lleva la línea del resto.
         assert bloques[0][0].endswith("(1 filas)")
         assert not any(l.startswith("   … y ") for l in bloques[0])
+
+    def test_las_veinte_impresas_son_las_de_mas_dinero(self, conn, capsys):
+        # B13 (diseño `2026-10-16-arreglos-baratos-design.md`): con el orden
+        # por clave salían los `idp:` más bajos (1..20 €), no los mayores.
+        # Dos beneficiarios empatan en 25 €: la clave decide cuál va primero.
+        _sembrar_concesiones(
+            conn,
+            [_g(i, nif_beneficiario=None, id_persona=6000 + i,
+                importe=Decimal(min(i + 1, 25)), ayuda_equivalente=Decimal(min(i + 1, 25)))
+             for i in range(26)],
+        )
+        proyectar_convocantes(conn)
+        conn.commit()
+
+        dependencia = _bloques(_ejecutar(capsys))[1]
+
+        fin = dependencia.index("compañeras [concesiones]:")
+        filas = dependencia[2:fin - 1]
+        assert dependencia[fin - 1] == "   … y 6 filas más"
+        claves_y_euros = [(f.split(" · ")[0].strip(), f.split(" · ")[3]) for f in filas]
+        assert claves_y_euros == (
+            [("idp:6024", "25"), ("idp:6025", "25")]
+            + [(f"idp:{6000 + i}", f"{i + 1}") for i in range(23, 5, -1)]
+        )
+
+
+#: El orden por dinero de cada vista (B13), escrito aquí y no leído de
+#: `metricas.COLUMNAS`: la columna de dinero de mayor a menor y la clave
+#: actual para desempatar. La composición, por libro y eje, y dentro de cada
+#: eje por dinero; el solapamiento, por los dos libros uno tras otro, nunca
+#: sumados. `fin_de_mes` (una serie) y `ruta` (un orden fijo) no cambian y no
+#: están aquí.
+ORDEN_POR_DINERO = {
+    "v_metrica_concentracion_convocante": lambda f: (-f["euros"], f["convocante_id"]),
+    "v_metrica_dependencia_beneficiario": lambda f: (-f["euros"], f["clave"]),
+    "v_metrica_pares_repetidos": lambda f: (-f["euros"], f["convocante_id"], f["clave"]),
+    "v_metrica_composicion": lambda f: (f["libro"], f["eje"], -f["euros"], f["valor"]),
+    "v_metrica_concentracion_organo": lambda f: (-f["euros"], f["nif_organo"]),
+    "v_metrica_solapamiento": lambda f: (
+        -f["euros_contratos"], -f["euros_concesiones"], f["nif"]),
+    "v_metrica_procedimiento": lambda f: (-f["euros"], f["procedimiento_codigo"]),
+}
+
+#: El orden de antes (por la clave), para comprobar que la siembra lo
+#: distingue del de ahora: si los dos coincidieran, la prueba no vería nada.
+ORDEN_POR_CLAVE = {
+    "v_metrica_concentracion_convocante": lambda f: (f["convocante_id"],),
+    "v_metrica_dependencia_beneficiario": lambda f: (f["clave"],),
+    "v_metrica_pares_repetidos": lambda f: (f["convocante_id"], f["clave"]),
+    "v_metrica_composicion": lambda f: (f["libro"], f["eje"], f["valor"]),
+    "v_metrica_concentracion_organo": lambda f: (f["nif_organo"],),
+    "v_metrica_solapamiento": lambda f: (f["nif"],),
+    "v_metrica_procedimiento": lambda f: (f["procedimiento_codigo"],),
+}
+
+#: Lo que desempata cada vista tras el dinero: dos filas que lo comparten
+#: tienen que existir, o el desempate no se ve.
+EMPATE = {
+    "v_metrica_concentracion_convocante": lambda f: f["euros"],
+    "v_metrica_dependencia_beneficiario": lambda f: f["euros"],
+    "v_metrica_pares_repetidos": lambda f: f["euros"],
+    "v_metrica_composicion": lambda f: (f["libro"], f["eje"], f["euros"]),
+    "v_metrica_concentracion_organo": lambda f: f["euros"],
+    "v_metrica_solapamiento": lambda f: f["euros_contratos"],
+    "v_metrica_procedimiento": lambda f: f["euros"],
+}
+
+
+class TestElOrdenPorDinero:
+    """B13: cada vista sale de mayor a menor dinero, con la clave de antes
+    como desempate, para que el tope de `MAXIMO_FILAS` corte por las cifras
+    grandes y dos corridas coincidan. La población: cinco convocantes y cinco
+    beneficiarios con dinero en orden distinto al de sus claves y con
+    empates; cinco lotes en tres órganos, cuatro adjudicatarios y cuatro
+    procedimientos, también con empates; y un adjudicatario con concesión,
+    para que el solapamiento desempate por el segundo libro."""
+
+    @pytest.fixture
+    def poblada(self, conn):
+        concesiones = [
+            # (nivel1, nivel3, beneficiario, euros)
+            ("LOCAL", "DG A", {"id_persona": 7001}, "100"),
+            ("ESTADO", "DG B", {"id_persona": 7002}, "300"),
+            ("ESTADO", "DG C", {"id_persona": 7003}, "50"),
+            ("ESTADO", "DG C", {"id_persona": 7004}, "50"),
+            ("AUTONOMICA", "DG D", {"id_persona": 7005}, "100"),
+            ("ESTADO", "DG B", {"nif_beneficiario": "B96863766", "id_persona": 7006}, "50"),
+        ]
+        _sembrar_concesiones(conn, [
+            _g(i, nivel1=nivel1, nivel3=nivel3,
+               **{"nif_beneficiario": None, **beneficiario},
+               importe=Decimal(euros), ayuda_equivalente=Decimal(euros))
+            for i, (nivel1, nivel3, beneficiario, euros) in enumerate(concesiones)
+        ])
+        lotes = [
+            # (órgano, adjudicatario, euros, procedimiento)
+            ("Q2826000H", "A08435356", "1000.00", "1"),
+            ("S2830149G", "B12345674", "5000.00", "2"),
+            ("Q2866001G", "B96863766", "1000.00", "3"),
+            ("Q2826000H", "G28197564", "1000.00", "4"),
+            ("Q2866001G", "G28197564", "1000.00", "4"),
+        ]
+        _sembrar_contratos(conn, [
+            {"documento_id": f"BOE-B-2025-{81_000 + i}", "nif_organo": organo,
+             "nif_adjudicatario": nif, "importe_adjudicacion": Decimal(euros),
+             "procedimiento_codigo": codigo, "procedimiento_raw": f"procedimiento {codigo}",
+             "fila_hash": f"{81_000 + i:064x}"}
+            for i, (organo, nif, euros, codigo) in enumerate(lotes)
+        ])
+        for nif in ("A08435356", "B12345674", "B96863766", "G28197564"):
+            _sembrar_entidad(conn, nif, f"EMPRESA {nif}", "empresa")
+        proyectar_convocantes(conn)
+        proyectar_organos(conn)
+        conn.commit()
+        return conn
+
+    @pytest.mark.parametrize("vista", ORDEN_POR_DINERO)
+    def test_de_mayor_a_menor_dinero_y_la_clave_desempata(self, poblada, vista):
+        columnas = ("libro", *metricas.COLUMNAS[vista][0])
+        filas = [dict(zip(columnas, f)) for f in metricas.leer_metricas(poblada).filas[vista]]
+
+        assert len(filas) >= 3, filas
+        # La siembra distingue los dos órdenes y tiene un empate de dinero.
+        assert sorted(filas, key=ORDEN_POR_CLAVE[vista]) != sorted(
+            filas, key=ORDEN_POR_DINERO[vista])
+        empates = [EMPATE[vista](f) for f in filas]
+        assert len(set(empates)) < len(empates), filas
+        assert filas == sorted(filas, key=ORDEN_POR_DINERO[vista])
 
 
 class TestSoloLee:

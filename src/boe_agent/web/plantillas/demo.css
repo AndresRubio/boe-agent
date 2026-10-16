@@ -56,6 +56,7 @@ a { color: var(--acento); }
 kbd { font: 11px var(--mono); border: 1px solid var(--linea); border-radius: 4px; padding: 1px 5px; color: var(--suave);
       background: var(--papel); }
 main { width: 100%; max-width: var(--ancho); margin: 0 auto; padding: 32px var(--margen) 56px; flex: 1; }
+.compromisos { color: var(--suave); font-size: 12.5px; margin: 0 0 18px; max-width: 75ch; }
 .pie-pagina { background: var(--papel); border-top: 1px solid var(--linea); color: var(--suave); font-size: 12.5px; }
 .pie-pagina div { max-width: var(--ancho); margin: 0 auto; padding: 16px var(--margen); display: flex; flex-wrap: wrap;
                   gap: 6px 24px; justify-content: space-between; }

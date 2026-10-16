@@ -7,6 +7,7 @@ import pytest
 
 from boe_agent.comandos import buscar, cobertura, ficha, metricas, retrasos
 from boe_agent.db import ficha as db_ficha
+from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
 from boe_agent.dominio.entrada_ficha import Texto, clasificar
 from boe_agent.web.app import MENSAJE_PERSONA
 from tests.web.conftest import DNI, lineas_de, partido
@@ -242,6 +243,22 @@ def test_cada_linea_del_comando_es_un_elemento_con_su_texto_exacto(demo, ruta):
     esperadas = partido(PAGINAS[ruta](demo["admin"]))
     assert lineas_de(respuesta.text) == esperadas
     assert respuesta.text.count('class="ln') == len(esperadas)
+
+
+@pytest.mark.parametrize("ruta", [*PAGINAS, "/preguntar"])
+def test_cada_pagina_lleva_la_etiqueta_de_los_compromisos_una_vez(demo, ruta):
+    """A9: `base.html` la pone en toda página, fuera de las líneas del
+    comando; y como los constructores de líneas no la llevan, no sale dos
+    veces en las páginas que pintan un comando de dinero."""
+    html = demo["cliente"].get(ruta).text
+    assert html.count(ETIQUETA_COMPROMISOS) == 1
+    assert ETIQUETA_COMPROMISOS not in lineas_de(html)
+
+
+def test_una_pagina_de_error_tambien_lleva_la_etiqueta():
+    respuesta = _cliente_sin_base().get("/metricas")
+    assert respuesta.status_code == 503
+    assert respuesta.text.count(ETIQUETA_COMPROMISOS) == 1
 
 
 def test_la_ficha_con_una_clave_tiene_lineas_de_todas_las_formas(demo):

@@ -39,7 +39,9 @@ Invariantes:
   imprime tal cual, porque no tiene forma de par.
 - `AVISO_PRIORIDADES` va entre la cabecera de `v_metrica_composicion` y sus
   filas; `NO_COMPUTABLES` cierra el informe: lo que falta se nombra, nunca
-  se imprime como cero.
+  se imprime como cero. Tras él, el comando imprime `ETIQUETA_COMPROMISOS`
+  (A9): las cifras son compromisos, no pagos. No es de `lineas_informe`: la
+  página `/metricas` la lleva de `base.html`, y con las dos saldría dos veces.
 - `v_metrica_ruta` (P5b) sale como horquilla: por nivel1, las cuatro rutas
   lado a lado en pares `n/N` y `e/E`, R5 y R6 debajo de la directa, **ningún
   porcentaje**, y debajo el error medido de `regex-v1` en cada conjunto de
@@ -72,6 +74,7 @@ from boe_agent.db.ficha import CONSULTA_PERIODO, FIGURAS_DE_PERIODO
 from boe_agent.db.lectura import FUNCION_DE_0029, exigir_funciones, leer_varias
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.dominio.clasificador_ruta import ORDEN_CLASES, VERSION, Evaluacion, evaluar
+from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
 from boe_agent.dominio.ruta_concesion import (
     ConjuntoSinEtiquetar,
     cargar_prueba,
@@ -130,6 +133,15 @@ LIBROS = {
 
 #: Las columnas tras `libro` y el orden de las filas, por vista.
 #:
+#: El orden es por dinero, de mayor a menor, con la clave como desempate
+#: (B13): `MAXIMO_FILAS` corta ahí, y por clave las filas impresas eran las
+#: de los ids más bajos, no las cifras más grandes; la clave hace que dos
+#: corridas coincidan. La composición va por libro y eje, y dentro de cada
+#: eje por dinero; el solapamiento, por los euros de contratos y después por
+#: los de concesiones, nunca sumados, ni para ordenar. `fin_de_mes` es una
+#: serie y va por mes; la ruta, en su orden fijo de nivel1. `NULLS LAST`: un
+#: dinero nulo no encabeza la lista (`DESC` los pondría primero).
+#:
 #: `euros_compartidos` (S9c, `0029`) es el dinero de los lotes con varios
 #: adjudicatarios, cada lote una vez: en el órgano, la parte de `euros` que
 #: ningún adjudicatario reparte (`euros_top1` y `hhi` son sólo del dinero
@@ -138,25 +150,27 @@ LIBROS = {
 COLUMNAS = {
     "v_metrica_concentracion_convocante": (
         ("convocante_id", "concesiones", "beneficiarios", "euros",
-         "euros_top1", "euros_top3", "hhi"), "convocante_id"),
+         "euros_top1", "euros_top3", "hhi"), "euros DESC NULLS LAST, convocante_id"),
     "v_metrica_dependencia_beneficiario": (
         ("clave", "concesiones", "convocantes", "euros",
-         "euros_convocante_principal", "convocante_principal"), "clave"),
+         "euros_convocante_principal", "convocante_principal"), "euros DESC NULLS LAST, clave"),
     "v_metrica_pares_repetidos": (
         ("convocante_id", "clave", "concesiones", "meses_distintos", "euros"),
-        "convocante_id, clave"),
-    "v_metrica_composicion": (("eje", "valor", "filas", "euros"), "libro, eje, valor"),
+        "euros DESC NULLS LAST, convocante_id, clave"),
+    "v_metrica_composicion": (
+        ("eje", "valor", "filas", "euros"), "libro, eje, euros DESC NULLS LAST, valor"),
     "v_metrica_fin_de_mes": (
         ("mes", "concesiones", "euros", "euros_ultimo_dia", "euros_ultimos_3_dias"), "mes"),
     "v_metrica_concentracion_organo": (
         ("nif_organo", "contratos", "adjudicatarios", "euros", "euros_sin_clave",
-         "euros_top1", "hhi", "euros_compartidos"), "nif_organo"),
+         "euros_top1", "hhi", "euros_compartidos"), "euros DESC NULLS LAST, nif_organo"),
     "v_metrica_solapamiento": (
         ("nif", "contratos", "euros_contratos", "concesiones", "euros_concesiones",
-         "euros_compartidos"), "nif"),
+         "euros_compartidos"),
+        "euros_contratos DESC NULLS LAST, euros_concesiones DESC NULLS LAST, nif"),
     "v_metrica_procedimiento": (
         ("procedimiento_codigo", "procedimientos_raw", "anuncios", "lotes", "euros",
-         "euros_sin_clave"), "procedimiento_codigo"),
+         "euros_sin_clave"), "euros DESC NULLS LAST, procedimiento_codigo"),
     "v_metrica_ruta": (
         ("version", "nivel1", "convocatorias", "euros",
          "convocatorias_concesion_directa", "euros_concesion_directa",
@@ -654,10 +668,15 @@ def _informar(
     del_periodo: Sequence[tuple],
     periodo: Periodo | None = None,
 ) -> None:
-    """Imprime `lineas_informe`, una por línea. No devuelve nada."""
+    """Imprime `lineas_informe`, una por línea, y después
+    `ETIQUETA_COMPROMISOS` (A9). No devuelve nada.
+
+    Por qué la etiqueta aquí y no en `lineas_informe`: la web pinta esas
+    líneas dentro de `base.html`, que ya la lleva en toda página."""
     for linea in lineas_informe(filas, companeras, medidas, del_periodo=del_periodo,
                                 periodo=periodo):
         print(linea)
+    print(ETIQUETA_COMPROMISOS)
 
 
 class MedidaImposible(Exception):
