@@ -113,6 +113,15 @@ ESPERADO_CANDIDATAS = [
 ]
 
 ESPERADO_METRICAS_SIN_FILAS = [
+    # A8: el bloque del periodo, de todo lo cargado, sin filas de periodo.
+    "## periodo: todo lo cargado, sin filtro de meses",
+    (
+        "fechas: una concesión cuenta en el mes de su día de concesión, y un contrato en el"
+        " del día en que el BOE publicó su anuncio (dos sucesos distintos)"
+    ),
+    "periodo barrido [concesiones]:",
+    "   ninguno",
+    "periodo observado [contratos]: ninguna ventana con sumario",
     "## v_metrica_concentracion_convocante [concesiones] (0 filas)",
     "(sin filas)",
     "compañeras [concesiones]:",
@@ -250,9 +259,9 @@ def test_metricas_sin_filas(capsys):
     filas = {vista: [] for vista in metricas.VISTAS}
     companeras = [("concesiones", "x", Decimal(1), Decimal(2), "p"),
                   ("contratos", "y", Decimal(0), Decimal(0), "q")]
-    lineas = metricas.lineas_informe(filas, companeras, ())
+    lineas = metricas.lineas_informe(filas, companeras, (), del_periodo=[])
     assert _partido(lineas) == ESPERADO_METRICAS_SIN_FILAS
-    assert _impreso(capsys, metricas._informar, filas, companeras, ()) == (
+    assert _impreso(capsys, metricas._informar, filas, companeras, (), del_periodo=[]) == (
         ESPERADO_METRICAS_SIN_FILAS
     )
 

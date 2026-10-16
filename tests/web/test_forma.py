@@ -289,6 +289,47 @@ def test_grupo():
         ("sep", ":")]
 
 
+def test_el_bloque_del_periodo_y_las_companeras_con_periodo():
+    """A8 (DA8-4, DA8-6): el periodo es una sección con su detalle; las
+    compañeras con periodo siguen siendo un grupo con su libro, y lo que
+    añaden entre paréntesis es una nota; el mes sin datos, y el tramo de
+    meses seguidos sin datos con su cuenta, son texto de su libro, en los dos
+    libros."""
+    lineas = [
+        "## periodo: 2024-11..2025-02 (4 meses pedidos)",
+        metricas.LINEA_DE_FECHAS,
+        "periodo barrido [concesiones]:",
+        "concesiones/ventanas del mes barridas/2024-11..2024-12 (2 meses):"
+        " ninguna ventana barrida; no hay ceros, hay datos sin mirar",
+        "concesiones/ventanas del mes barridas/2025-01: 31/31 = 100.000%"
+        "  [dias del mes de concesion]",
+        "concesiones/ventanas del mes barridas/2025-02: ninguna ventana barrida;"
+        " no hay ceros, hay datos sin mirar",
+        "periodo observado [contratos]: 1 ventanas con sumario, 2025-01-02..2025-01-02",
+        "contratos/completitud del sumario/2024-11..2024-12 (2 meses):"
+        " ninguna ventana con sumario; no hay ceros, hay datos sin mirar",
+        "contratos/completitud del sumario/2025-02: ninguna ventana con sumario;"
+        " no hay ceros, hay datos sin mirar",
+        "## v_metrica_fin_de_mes [concesiones] (0 filas)",
+        "(sin filas)",
+        "compañeras [concesiones] (de todo lo cargado, no sólo del periodo):",
+        "   no atribuidos: 1/2 = 50.000%  [p]",
+    ]
+    bloques = _comprobar(lineas)
+    assert [b.tipo for b in bloques] == [
+        "seccion", "texto", "grupo", "texto", "medida", "texto", "texto", "texto", "texto",
+        "seccion", "tabla", "grupo", "medida"]
+    assert _papeles(bloques[0].lineas[0]) == [
+        ("sep", "## "), ("titulo", "periodo"), ("sep", ": "),
+        ("detalle", "2024-11..2025-02 (4 meses pedidos)")]
+    assert [libro_de(b) for b in bloques[3:9]] == [
+        "concesiones", "concesiones", "concesiones", None, "contratos", "contratos"]
+    assert _papeles(bloques[11].lineas[0]) == [
+        ("titulo", "compañeras"), ("sep", " ["), ("libro", "concesiones"), ("sep", "]"),
+        ("sep", " "), ("nota", "(de todo lo cargado, no sólo del periodo)"), ("sep", ":")]
+    assert not bloques[11].extra["vacio"]
+
+
 def test_lista_de_cada_corpus_de_buscar():
     lineas = [
         "entidades:",
@@ -475,7 +516,10 @@ def _paginas_sinteticas() -> dict[str, list[str]]:
     return {
         "cobertura": cobertura.lineas(_COBERTURA),
         "metricas": metricas.lineas_informe(
-            _filas_metricas(), _COMPANERAS, metricas.medidas()),
+            _filas_metricas(), _COMPANERAS, metricas.medidas(), del_periodo=_COBERTURA[1:]),
+        "metricas_con_periodo": metricas.lineas_informe(
+            _filas_metricas(), _COMPANERAS, metricas.medidas(), del_periodo=_COBERTURA[1:],
+            periodo=metricas.leer_periodo(["2025-01", "2025-03"])),
         "companeras": metricas.lineas_companeras("concesiones", _COMPANERAS),
         "retrasos": retrasos.lineas_retrasos([
             ("2025-01", 41178, 0, 54, 103, 391, 31, 31, 270, True),
@@ -532,10 +576,11 @@ def test_ninguna_linea_se_pierde_en_las_paginas_de_la_semilla(demo):
         "cobertura": cobertura.lineas(cobertura.leer_cobertura(conn)),
         "retrasos": retrasos.lineas_retrasos(retrasos.leer_retrasos(conn)),
     }
-    filas, companeras = metricas.leer_metricas(conn)
-    paginas["metricas"] = metricas.lineas_informe(filas, companeras, metricas.medidas())
+    leida = metricas.leer_metricas(conn)
+    paginas["metricas"] = metricas.lineas_informe(
+        leida.filas, leida.companeras, metricas.medidas(), del_periodo=leida.del_periodo)
     for libro in ("concesiones", "contratos"):
-        paginas[f"companeras {libro}"] = metricas.lineas_companeras(libro, companeras)
+        paginas[f"companeras {libro}"] = metricas.lineas_companeras(libro, leida.companeras)
     for q in ("prueba", "cruz", "persona", "nadie de nada"):
         paginas[f"buscar {q}"] = buscar.lineas_busqueda(q, buscar.leer_busqueda(conn, q))
     for q in ("A08435356", "Q2866001G", "cruz", "nadie de nada"):

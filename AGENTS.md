@@ -9,21 +9,26 @@ cross-summed**: **subvenciones** from BDNS/SNPSAP (`infosubvenciones.es`,
 unauthenticated JSON REST) and **contratos** from BOE section 5A (XML per
 announcement).
 
-## Current state (2026-10-15)
+## Current state (2026-10-16)
 
 **As of** the last commit that touched this file, which
 `git log -1 --format=%h -- AGENTS.md` names (a commit cannot carry its own hash). It was
 written for PROGRESS §52, on top of `main` `2b84fd5`; §53 (on top of `1e08733`) added only the
-line on `.superpowers/` under Conventions. Commits after it are not reflected here.
+line on `.superpowers/` under Conventions, and §55 (on top of `4efe6d6`) the migrations line, the
+period and the `metricas` usage. Commits after it are not reflected here.
 
 - **Built**: every unit of the three `IMPLEMENTATION-ORDER.md` files except P6 (the owner's
   call) and the loads, plus the local demo (`web/`, `pregunta/`) and its guardrails (G1). Some
   done-when clauses are still unmet — S2's `finalidad` and S6's deserted lots among them —
   and are listed with the review's A items in `pendientes.md`.
   What each unit added: [`estado-actual.md`](docs/superpowers/specs/estado-actual.md).
-- **Migrations**: `0001`–`0031` are applied and frozen on the dev database (5433), pinned
-  offline by sha256 in `tests/db/test_migraciones_congeladas.py`. `0032` (the review fixes of
-  2026-10-15) is written and **not applied**; the next new migration is `0033`.
+- **Migrations**: `0001`–`0033` are applied and frozen on the dev database (5433), pinned
+  offline by sha256 in `tests/db/test_migraciones_congeladas.py` (`0032` and `0033` applied
+  2026-10-16, §55). The next new migration is `0034`.
+- **Periods**: the nine `v_metrica_*` views take a month period through two transaction-local
+  settings (`0033`; `metricas [AAAA-MM [AAAA-MM]]`, `/metricas?desde=&hasta=`); grants are dated
+  by award day, contracts by BOE publication day. `v_cobertura` and `buscar` have no period
+  (`pendientes.md` A8b, A8c), and the chat's prompt still names January–February (B8, C8).
 - **5433 holds** BDNS and BOE for January–February 2025 (91,236 current grants, 1,648
   contracts; measured in [`hechos-medidos.md`](docs/superpowers/specs/hechos-medidos.md)).
   The rest of 2025 is not loaded; loading it is the owner's call and its cost is in
@@ -64,7 +69,7 @@ uv run python -m boe_agent.comandos.organos                                     
 uv run python -m boe_agent.comandos.cobertura                                    # [read-only] print v_cobertura
 uv run python -m boe_agent.comandos.retrasos                                     # [read-only] v_retraso_publicacion per award month
 uv run python -m boe_agent.comandos.buscar "cruz roja"                           # [read-only] FTS over names, descriptions and BOE awardees
-uv run python -m boe_agent.comandos.metricas                                     # [read-only] the v_metrica_* views, each with its companions
+uv run python -m boe_agent.comandos.metricas [AAAA-MM [AAAA-MM]]                 # [read-only] the v_metrica_* views for a month period (none: all loaded), each with its companions
 uv run python -m boe_agent.comandos.ficha "cruz roja"                            # [read-only] one recipient: grants and contracts, never summed
 uv run python -m boe_agent.comandos.conciliacion 2025                            # [live, read-only] totals vs `grandesbeneficiarios`, ~15 requests
 uv run python -m boe_agent.comandos.recogida_boe 2025-03-12                      # [live, writes] BOE: one day's 5A announcements into L0

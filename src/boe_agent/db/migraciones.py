@@ -36,6 +36,21 @@ class EsquemaIncompleto(ErrorIngesta):
     para. Ver `exigir_tablas`."""
 
 
+#: De qué migración sale cada relación que un camino de lectura exige sólo
+#: a veces, para que `exigir_tablas` la nombre con ella, como
+#: `lectura.MIGRACION_DE_FUNCION` con las funciones (`0029`). Hoy
+#: `v_periodo` (`0033`): `metricas` la exige sólo con un periodo, y una base
+#: sin `0033` tiene todo lo demás, así que "aplica las migraciones" a secas
+#: no diría cuál falta.
+MIGRACION_DE_RELACION = {"v_periodo": "0033"}
+
+
+def _nombrar(tabla: str) -> str:
+    """`tabla`, o `tabla (migración NNNN)` si `MIGRACION_DE_RELACION` la tiene."""
+    migracion = MIGRACION_DE_RELACION.get(tabla)
+    return tabla if migracion is None else f"{tabla} (migración {migracion})"
+
+
 def exigir_tablas(conn: psycopg.Connection, tablas: Sequence[str]) -> None:
     """Comprueba que `tablas` existen. **No las crea, ni las repara, ni
     escribe nada.** Lanza `EsquemaIncompleto` si falta alguna.
@@ -67,7 +82,7 @@ def exigir_tablas(conn: psycopg.Connection, tablas: Sequence[str]) -> None:
 
     if faltan:
         raise EsquemaIncompleto(
-            f"falta(n) en la base la(s) tabla(s) {', '.join(sorted(faltan))} "
+            f"falta(n) en la base la(s) tabla(s) {', '.join(_nombrar(t) for t in sorted(faltan))} "
             f"de la(s) {len(pedidas)} que hacen falta para contestar. "
             f"Esto es una consulta de sólo lectura y no las crea: aplica "
             f"las migraciones con un comando que escriba, y vuelve a "

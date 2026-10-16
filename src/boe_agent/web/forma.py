@@ -110,7 +110,13 @@ _SIN_FILAS = re.compile(r"^(?P<sangria> *)(?P<nota>\(sin filas\))$")
 #: Una columna de cabecera: un nombre de columna, o el par `etiqueta =
 #: numerador/denominador` con que `metricas` nombra una cuota.
 _COLUMNA = re.compile(r"^[a-z0-9_]+(?: = [a-z0-9_]+/[a-z0-9_]+)?$")
-_GRUPO = re.compile(r"^(?P<nombre>[^ :][^:]*?)(?P<libro> \[[^\]]+\])?(?P<dos>:)(?P<ninguna> \(ninguna\))?$")
+#: Un grupo: `nombre:`, `nombre [libro]:`, `nombre: (ninguna)`, y con una
+#: aclaración entre paréntesis tras el libro (`compañeras [libro] (de todo lo
+#: cargado, no sólo del periodo):`, A8), que es su nota.
+_GRUPO = re.compile(
+    r"^(?P<nombre>[^ :][^:]*?)(?P<libro> \[[^\]]+\])?(?P<aclaracion> \([^()]*\))?(?P<dos>:)"
+    r"(?P<ninguna> \(ninguna\))?$"
+)
 _LISTA = re.compile(r"^  [^ ]")
 _RESUMEN = re.compile(
     r'^(?P<consulta>".*")(?P<dos>: )(?P<cuentas>[0-9]+ [^ ·]+(?: · [0-9]+ [^ ·]+)*)$'
@@ -252,6 +258,8 @@ def _partes_grupo(m: re.Match) -> list[Parte]:
     partes = [Parte(m["nombre"], "titulo")]
     if m["libro"]:
         partes += [Parte(" [", "sep"), Parte(m["libro"][2:-1], "libro"), Parte("]", "sep")]
+    if m["aclaracion"]:
+        partes += [Parte(" ", "sep"), Parte(m["aclaracion"][1:], "nota")]
     partes.append(Parte(m["dos"], "sep"))
     if m["ninguna"]:
         partes += [Parte(" ", "sep"), Parte(m["ninguna"][1:], "nota")]
@@ -339,7 +347,8 @@ def formar(lineas: Iterable[str]) -> list[Bloque]:
        una línea con ` · ` y sangría → fila de la tabla abierta, o su
        cabecera si sus celdas son nombres de columna y se espera una, o la
        primera fila de una tabla sin cabecera si no empieza por `etiqueta: `;
-    6. `grupo:`, `grupo: (ninguna)`, `grupo [libro]:` sin sangría → `grupo`;
+    6. `grupo:`, `grupo: (ninguna)`, `grupo [libro]:`, `grupo [libro]
+       (aclaración):` sin sangría → `grupo`;
     7. dos espacios de sangría → fila de `lista` (las seguidas, un bloque);
     8. `"q": N a · N b · …` → `resumen`;
     9. `AVISO: …` → `aviso`, con las líneas sin sangría que le siguen y que

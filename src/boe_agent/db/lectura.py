@@ -12,6 +12,8 @@ parámetros: el texto que busca el usuario.
 `comandos/ficha.py` (F1) es el cuarto, y el primero que necesita que varias
 consultas compartan una sola instantánea: `leer_varias` abre UNA transacción
 `REPEATABLE READ, READ ONLY` para todas ellas, en vez de una por consulta.
+`comandos/metricas.py` (A8) la usa también, y le pasa además los dos ajustes
+del periodo (`ajustes`), que sólo valen dentro de esa transacción.
 
 Invariantes:
 - El esquema se comprueba ANTES de consultar: un esquema a medias sale como
@@ -29,6 +31,7 @@ Spec: `docs/superpowers/specs/2026-09-23-unidad-p2-retraso-design.md` §3
 from collections.abc import Mapping, Sequence
 
 import psycopg
+from psycopg import sql
 from psycopg.pq import TransactionStatus
 
 from boe_agent.db.migraciones import EsquemaIncompleto, exigir_tablas
@@ -134,12 +137,24 @@ def leer_varias(
     *,
     tablas: Sequence[str],
     consultas: Mapping[str, tuple[str, Sequence | Mapping | None]],
+    ajustes: Mapping[str, str] | None = None,
 ) -> dict[str, list[tuple]]:
     """Ejecuta `consultas` (nombre -> `(consulta, parametros)`, recorridas
     una sola vez y en su orden con `.items()`) dentro de UNA transacción
     `REPEATABLE READ, READ ONLY` y devuelve `{nombre: filas}`. Comprueba
     `tablas` con `exigir_tablas` dentro de esa misma transacción, antes de
     la primera consulta. No cierra `conn`. No sale a la red.
+
+    `ajustes` (nombre -> valor, p. ej. `{"boe.periodo_desde": "2025-01-01"}`)
+    se ponen con `SET LOCAL` justo tras fijar la transacción y antes de
+    comprobar ni consultar nada, así que valen para todas las consultas y
+    para ninguna después: `SET LOCAL` acaba con la transacción. `SET` no
+    admite parámetros, así que el nombre va como identificador y el valor
+    como literal de `psycopg.sql`, nunca pegados al texto; quien llama
+    construye el valor de un dato ya validado (una `date`), no del texto de
+    un usuario. `SET LOCAL` y no `set_config`: `roles_demo.sql` le quita
+    `set_config` a los roles de la demo, y un ajuste propio (con punto) se
+    pone sin privilegio.
 
     Lanza `ValueError` si `conn` está en `autocommit` o ya tiene una
     transacción abierta: `SET TRANSACTION` sólo vale como primera sentencia
@@ -163,6 +178,12 @@ def leer_varias(
     try:
         with conn.cursor() as cur:
             cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            for nombre, valor in (ajustes or {}).items():
+                cur.execute(
+                    sql.SQL("SET LOCAL {} = {}").format(
+                        sql.Identifier(*nombre.split(".")), sql.Literal(valor)
+                    )
+                )
         exigir_tablas(conn, tablas)
         resultados: dict[str, list[tuple]] = {}
         with conn.cursor() as cur:
