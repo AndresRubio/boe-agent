@@ -13,8 +13,9 @@ máquina.
 **De dónde salen las huellas.** Son `migraciones._checksum` de cada fichero, la
 misma función que usa `aplicar`, para que esto y `MigracionAlterada` no puedan
 discrepar sobre qué es "cambiar". Iguales, fichero a fichero, a la tabla
-`migracion` del 5433: 31 filas, `0001`--`0031`, leídas el 2026-10-13; 32 filas,
-`0001`--`0032`, desde que el dueño aplicó `0032` el 2026-10-16 (O-1).
+`migracion` del 5433: 31 filas, `0001`--`0031`, leídas el 2026-10-13; 33 filas,
+`0001`--`0033`, desde que Claude aplicó `0032` (O-1) y `0033` (A8) el 2026-10-16, a la
+palabra del dueño, con `migraciones.aplicar` (PROGRESS §55).
 
 **La política** (`AGENTS.md`, "Migrations are checksummed"):
 
@@ -72,6 +73,7 @@ CONGELADAS = {
     "0030_cuarentena_parcial.sql": "24fa09734cbb51ea71b19a4cbb59f5adc553b47f728459cf3a9de58f69814e59",
     "0031_desempate_dinero_retirado.sql": "c77022f3b1fee3a5f0c2df431860ef3bec9f74e6d0a748532fdf93f3e00ca740",
     "0032_cuarentena_por_registro_y_reflejo.sql": "b694afbdd47f1556ce8dcb07ea2355df3f56df3f2d7b1639165c32b76a9530db",
+    "0033_periodo.sql": "680b028d2f7d85794b02f0b8cc3a44b4be0e61ee0d264a900d3593849e6db4a3",
 }
 
 
