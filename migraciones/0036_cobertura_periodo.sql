@@ -12,7 +12,10 @@
 --
 -- `CREATE OR REPLACE VIEW v_cobertura` con el cuerpo de `0032` entero, el
 -- predicado del periodo en las ramas que lo siguen, la marca de (b) en su
--- población y la fila de (e), y nada más. Las columnas, sus nombres, tipos y
+-- población y la fila de (e). Tres ramas llevan además un segundo brazo, el
+-- de periodo, junto al cuerpo de `0032` (d), y los comentarios del cuerpo
+-- que remitían a la cabecera de otra migración la nombran (`0014` (k),
+-- `0017` (g), `0026` (e)). Nada más. Las columnas, sus nombres, tipos y
 -- orden no cambian (`CREATE OR REPLACE VIEW` no deja otra cosa), así que el
 -- texto del esquema del chat y la huella de su prompt (`3ef39f777eb8`)
 -- tampoco. Sin ningún ajuste puesto cada fila de `0032` sale igual,
@@ -517,6 +520,11 @@ SELECT 'concesiones', 'ventanas del mes barridas', mes,   -- al grano del mes: v
    AND ((SELECT hasta FROM v_periodo) IS NULL
         OR mes < to_char((SELECT hasta FROM v_periodo), 'YYYY-MM') COLLATE "C")
 -- --------------------------- compañera del comprador ausente (0019, P7)
+-- `comprador sin fila en organo` cuenta sólo contratos CON `nif_organo`;
+-- el contrato que no publica comprador quedaba sin fila aquí y sólo tenía
+-- su cuota en `db/organos.py`. `v_metrica_concentracion_organo` y el eje
+-- `dominio_politica` de `v_metrica_composicion` lo dejan fuera, así que
+-- necesita compañera.
 UNION ALL
 SELECT 'contratos', 'contrato sin comprador', NULL,
        count(*) FILTER (WHERE nif_organo IS NULL)::numeric,
@@ -541,6 +549,9 @@ SELECT 'contratos', 'contrato sin fecha de publicación', NULL,
   LEFT JOIN (SELECT DISTINCT documento_id FROM v_anuncio_publicado) AS f
          ON f.documento_id = a.documento_id
 -- ------------------------------------------ la cola de trabajo (0021, O1)
+-- Un día que agotó `MAXIMO_INTENTOS` queda en `dead_letter` y no se borra;
+-- ésta es la cifra que lo hace visible, por libro. Denominador: todas las
+-- filas de la fuente, sea cual sea su estado.
 UNION ALL
 SELECT 'concesiones', 'dias en dead_letter', NULL,
        count(*) FILTER (WHERE estado = 'dead_letter')::numeric,
@@ -634,6 +645,9 @@ SELECT 'contratos', 'dinero retirado', NULL,           -- `0029` (S9c): al grano
                           valid_from DESC, version_id DESC) AS u
          GROUP BY documento_id, lote) AS l
 -- ------------------------------------ el procedimiento (0026, S6b)
+-- La compañera del NULO que `v_metrica_procedimiento` sirve como fila:
+-- lotes sin código de procedimiento. En filas de `anuncios_l1/4` o
+-- posterior, su anuncio no lo publicó; en las anteriores, ver `0026` (e).
 UNION ALL
 SELECT 'contratos', 'lote sin procedimiento', NULL,    -- `0029` (S9c): por lote
        count(*) FILTER (WHERE representa_al_lote AND procedimiento_codigo IS NULL)::numeric,
@@ -685,6 +699,9 @@ SELECT 'concesiones', 'dinero de convocatoria sin ruta', NULL,
                  ON r.id_convocatoria = g.id_convocatoria
          WHERE NOT (SELECT desde IS NULL AND hasta IS NULL FROM v_periodo)) AS v
 -- ----------------------------------------- el importe a 0,00 (0028, S9b)
+-- Lotes vigentes adjudicados a 0,00 euros, lo que el BOE publica para
+-- acuerdos marco, concesiones y servicios sin coste. Misma población que
+-- 'lote sin procedimiento'.
 UNION ALL
 SELECT 'contratos', 'lote adjudicado en 0,00 euros', NULL,  -- `0029` (S9c): por lote
        count(*) FILTER (WHERE representa_al_lote AND importe_lote = 0)::numeric,
@@ -696,6 +713,10 @@ SELECT 'contratos', 'lote adjudicado en 0,00 euros', NULL,  -- `0029` (S9c): por
                          WHERE fecha >= coalesce((SELECT desde FROM v_periodo), '-infinity'::date)
                            AND fecha < coalesce((SELECT hasta FROM v_periodo), 'infinity'::date))
 -- ------------------------------ varios adjudicatarios en un lote (0029, S9c)
+-- Los lotes vigentes con más de un adjudicatario, y su dinero: el que
+-- `v_metrica_concentracion_organo` sirve como `euros_compartidos` y deja
+-- fuera de `euros_top1` y del HHI. Un lote compartido sin ninguna clave no
+-- cuenta en el dinero compartido sino en 'dinero sin clave' (DS9c-5).
 UNION ALL
 SELECT 'contratos', 'lote con varios adjudicatarios', NULL,
        count(*) FILTER (WHERE representa_al_lote AND adjudicatarios_del_lote > 1)::numeric,

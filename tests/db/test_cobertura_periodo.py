@@ -28,6 +28,7 @@ from collections import Counter
 from decimal import Decimal
 
 import pytest
+from psycopg import sql
 
 from boe_agent.comandos.cobertura import MARCA_DEL_PERIODO
 from boe_agent.db.conexion import conectar
@@ -99,18 +100,18 @@ DIAS = {
 #: denominador)`, a mano desde el docstring de `sembrada`. Son las 31 filas
 #: sin ventana que siguen el periodo (diseño §1.2).
 CIFRAS = {
-    ("concesiones", "cuarentena"): ((3, 8), (1, 4), (2, 4)),
-    ("concesiones", "cuarentena con concesion vigente"): ((2, 3), (1, 1), (1, 2)),
+    ("concesiones", "cuarentena"): ((5, 9), (1, 4), (4, 5)),
+    ("concesiones", "cuarentena con concesion vigente"): ((3, 5), (1, 1), (2, 4)),
     ("concesiones", "no atribuidos"): ((2, 7), (1, 4), (1, 3)),
     ("concesiones", "dinero no atribuido"): ((8, 625), (5, 115), (3, 510)),
     ("concesiones", "bandera blanda"): ((1, 7), (0, 4), (1, 3)),
-    ("concesiones", "descartes de L0"): ((4, 13), (1, 4), (3, 4)),
-    ("concesiones", "ventanas de L0 sin reflejo en L1"): ((3, 5), (1, 2), (1, 2)),
+    ("concesiones", "descartes de L0"): ((5, 16), (1, 4), (4, 7)),
+    ("concesiones", "ventanas de L0 sin reflejo en L1"): ((3, 6), (1, 2), (1, 3)),
     ("concesiones", "sin convocante en la dimension"): ((1, 7), (0, 4), (1, 3)),
     ("concesiones", "dinero de beneficiario sin tipo"): ((510, 610), (10, 110), (500, 500)),
     ("concesiones", "beneficiario sin fila en entidad"): ((1, 5), (0, 3), (1, 2)),
     ("concesiones", "retraso negativo"): ((1, 7), (0, 4), (1, 3)),
-    ("concesiones", "dias en dead_letter"): ((1, 3), (1, 2), (0, 1)),
+    ("concesiones", "dias en dead_letter"): ((1, 4), (1, 2), (0, 2)),
     ("concesiones", "registros retirados"): ((1, 8), (0, 4), (1, 4)),
     ("concesiones", "dinero retirado"): ((120, 745), (0, 115), (120, 630)),
     ("concesiones", "convocatoria sin ruta clasificada"): ((1, 3), (1, 3), (1, 2)),
@@ -120,10 +121,10 @@ CIFRAS = {
     ("contratos", "formalizaciones de L0 sin contrato ni cuarentena"): ((1, 11), (0, 4), (1, 7)),
     ("contratos", "adjudicatario sin clave"): ((6, 17), (3, 8), (3, 9)),
     ("contratos", "dinero sin clave"): ((140, 4990), (100, 1850), (40, 3140)),
-    ("contratos", "ventanas cuya última observación es fallo"): ((2, 5), (1, 2), (0, 1)),
+    ("contratos", "ventanas cuya última observación es fallo"): ((2, 6), (1, 2), (0, 2)),
     ("contratos", "comprador sin fila en organo"): ((0, 17), (0, 8), (0, 9)),
     ("contratos", "contrato sin comprador"): ((0, 17), (0, 8), (0, 9)),
-    ("contratos", "dias en dead_letter"): ((2, 4), (0, 1), (1, 2)),
+    ("contratos", "dias en dead_letter"): ((3, 5), (0, 1), (2, 3)),
     ("contratos", "registros retirados"): ((2, 19), (1, 9), (1, 10)),
     ("contratos", "dinero retirado"): ((55, 5045), (0, 1850), (55, 3195)),
     ("contratos", "lote sin procedimiento"): ((1, 11), (0, 5), (1, 6)),
@@ -144,14 +145,14 @@ SIN_FECHA = {
 #: Las filas con ventana de `sembrada`: `(libro, figura) -> {ventana: (n, d)}`.
 POR_VENTANA = {
     ("concesiones", "descartes de L0"): {
-        "2025-01-10": (1, 3), "2025-01-31": (0, 1), "2025-02-14": (3, 3),
+        "2025-01-10": (1, 3), "2025-01-31": (0, 1), "2025-02-01": (1, 3), "2025-02-14": (3, 3),
         "2025-02-20": (0, 1), "2026-09-03": (0, 5),
     },
     ("concesiones", "ventanas del mes barridas"): {
-        "2025-01": (2, 31), "2025-02": (2, 28), "2026-09": (1, 30),
+        "2025-01": (2, 31), "2025-02": (3, 28), "2026-09": (1, 30),
     },
     ("contratos", "completitud del sumario"): {
-        "2025-01-02": (5, 5), "2025-02-04": (3, 4), "2026-09-06": (1, 1),
+        "2025-01-02": (5, 5), "2025-02-01": (2, 2), "2025-02-04": (3, 4), "2026-09-06": (1, 1),
     },
 }
 
@@ -168,12 +169,27 @@ CONSULTA_TEXTO = ("SELECT libro, figura, ventana, numerador::text, denominador::
                   " poblacion FROM {}")
 
 
-def _cifras(conn, periodo=None) -> dict:
+def _por_clave(filas: list) -> dict:
     """`(libro, figura, ventana) -> (numerador, denominador, poblacion)`."""
-    filas = _leer(conn, CONSULTA, periodo)
     salida = {(l, f, v): (n, d, p) for l, f, v, n, d, p in filas}
     assert len(salida) == len(filas), "dos filas con la misma clave"
     return salida
+
+
+def _cifras(conn, periodo=None) -> dict:
+    return _por_clave(_leer(conn, CONSULTA, periodo))
+
+
+def _cifras_con(conn, ajustes: dict[str, str]) -> dict:
+    """`_cifras` con sólo los ajustes de `ajustes` puestos (`SET LOCAL`), en una
+    transacción deshecha al final."""
+    try:
+        for nombre, valor in ajustes.items():
+            conn.execute(sql.SQL("SET LOCAL {} = {}").format(
+                sql.Identifier(*nombre.split(".")), sql.Literal(valor)))
+        return _por_clave(conn.execute(CONSULTA).fetchall())
+    finally:
+        conn.rollback()
 
 
 def _sin_ventana(cifras: dict) -> dict:
@@ -293,13 +309,20 @@ def sembrada(conexion_migrada):
 
     Cuarentena de BDNS, abierta: q1 en 2025-01-10 con el `id` de g0 y dos filas
     (dos `parser_version`, un registro); q2 en 2025-02-14 sin `id`; q3 en
-    2025-02-20 con el `id` de g5. Los registros intentados son los de las
-    concesiones vigentes más q2: enero 4, febrero 4.
+    2025-02-20 con el `id` de g5; q4 en 2025-02-01 con el `id` de g3 y q5 en
+    2025-02-01 sin `id`. Los registros intentados son los de las concesiones
+    vigentes más q2 y q5: enero 4, febrero 5.
+
+    El 1 de febrero es el borde de los dos periodos de un mes: cada tabla que
+    `v_cobertura` filtra por el texto de `ventana` tiene una fila ese día (q4 y
+    q5, una página de L0, un día de cada cola y una observación del BOE), así
+    que un `<` escrito `<=` la mete en enero y un `>=` escrito `>` la saca de
+    febrero.
 
     L0 de BDNS, una página por ventana, `(registros, descartados)`: 2025-01-10
-    (2, 1), 2025-01-31 (1, 0), 2025-02-14 (0, 3), 2025-02-20 (1, 0), 2026-09-03
-    (5, 0). En L1 cada una tiene 1, 1, 1 (q2), 1 y 0 registros: sin reflejo
-    2025-01-10, 2025-02-14 y 2026-09-03.
+    (2, 1), 2025-01-31 (1, 0), 2025-02-01 (2, 1), 2025-02-14 (0, 3), 2025-02-20
+    (1, 0), 2026-09-03 (5, 0). En L1 cada una tiene 1, 1, 2 (g3 y q5), 1 (q2),
+    1 y 0 registros: sin reflejo 2025-01-10, 2025-02-14 y 2026-09-03.
 
     Contratos: los de `_sembrar_cada_caso` (su docstring da los lotes) y 8108
     (BETA, 2.000, febrero); retirados, el de GAMMA en 8103 lote 1 (el lote
@@ -310,11 +333,11 @@ def sembrada(conexion_migrada):
     una formalización en L0 sin contrato ni cuarentena.
 
     BOE, la última observación de cada día: 2025-01-02 completo 5/5,
-    2025-01-03 fallo, 2025-02-04 incompleto 3/4 (tras un fallo), 2026-09-05
-    fallo, 2026-09-06 completo 1/1. Cola de BDNS: 2025-01-05 en
-    `dead_letter`, 2025-01-06 y 2025-02-07 hechos; del BOE: 2025-01-08 hecho,
-    2025-02-09 en `dead_letter`, 2025-02-10 pendiente, 2026-09-11 en
-    `dead_letter`."""
+    2025-01-03 fallo, 2025-02-01 completo 2/2, 2025-02-04 incompleto 3/4 (tras
+    un fallo), 2026-09-05 fallo, 2026-09-06 completo 1/1. Cola de BDNS:
+    2025-01-05 en `dead_letter`, 2025-01-06, 2025-02-01 y 2025-02-07 hechos;
+    del BOE: 2025-01-08 hecho, 2025-02-01 y 2025-02-09 en `dead_letter`,
+    2025-02-10 pendiente, 2026-09-11 en `dead_letter`."""
     conn = conexion_migrada
     _sembrar_entidad(conn, ALFA, "EMPRESA ALFA", "empresa")
     _sembrar_entidad(conn, BETA, "EMPRESA BETA", "sin_clasificar")
@@ -338,7 +361,7 @@ def sembrada(conexion_migrada):
         _version_cerrada(2, 930_100, "2025-02-03", "120", "2026-09-05", "2026-09-10"),
     ])
     for ventana, registros, descartados in (
-        ("2025-01-10", 2, 1), ("2025-01-31", 1, 0), ("2025-02-14", 0, 3),
+        ("2025-01-10", 2, 1), ("2025-01-31", 1, 0), ("2025-02-01", 2, 1), ("2025-02-14", 0, 3),
         ("2025-02-20", 1, 0), ("2026-09-03", 5, 0),
     ):
         _sembrar_recogida(conn, ventana, fetched_at=RECOGIDA, registros=registros,
@@ -349,6 +372,9 @@ def sembrada(conexion_migrada):
     _cuarentenar_registro(conn, id_origen=None, fetched_at=RECOGIDA, ventana="2025-02-14",
                           posicion=1)
     _cuarentenar_registro(conn, id_origen=930_005, fetched_at=RECOGIDA, ventana="2025-02-20")
+    _cuarentenar_registro(conn, id_origen=930_003, fetched_at=RECOGIDA, ventana="2025-02-01")
+    _cuarentenar_registro(conn, id_origen=None, fetched_at=RECOGIDA, ventana="2025-02-01",
+                          posicion=1)
 
     _sembrar_cada_caso(conn)
     _sembrar_contratos(conn, [
@@ -367,6 +393,8 @@ def sembrada(conexion_migrada):
                              observado_en="2025-01-02 10:00:00+00")
     _sembrar_observacion_boe(conn, "2025-01-03", desenlace="fallo",
                              observado_en="2025-01-03 10:00:00+00")
+    _sembrar_observacion_boe(conn, "2025-02-01", declarados=2, almacenados=2,
+                             observado_en="2025-02-01 10:00:00+00")
     _sembrar_observacion_boe(conn, "2025-02-04", desenlace="fallo",
                              observado_en="2025-02-04 10:00:00+00")
     _sembrar_observacion_boe(conn, "2025-02-04", declarados=4, almacenados=3,
@@ -376,8 +404,9 @@ def sembrada(conexion_migrada):
     _sembrar_observacion_boe(conn, "2026-09-06", declarados=1, almacenados=1,
                              observado_en="2026-09-06 10:00:00+00")
     _encolar(conn, "bdns", {"2025-01-05": "dead_letter", "2025-01-06": "hecho",
-                            "2025-02-07": "hecho"})
-    _encolar(conn, "boe", {"2025-01-08": "hecho", "2025-02-09": "dead_letter",
+                            "2025-02-01": "hecho", "2025-02-07": "hecho"})
+    _encolar(conn, "boe", {"2025-01-08": "hecho", "2025-02-01": "dead_letter",
+                           "2025-02-09": "dead_letter",
                            "2025-02-10": "pendiente", "2026-09-11": "dead_letter"})
     proyectar_organos(conn)
     conn.commit()
@@ -408,8 +437,8 @@ class TestSinPeriodoLasFilasDe0032:
         _crear_la_de_0032(conn)
         antes = Counter(_leer(conn, CONSULTA_TEXTO.format("v_cobertura_0032")))
         despues = Counter(_leer(conn, CONSULTA_TEXTO.format("v_cobertura")))
-        # Las 33 sin ventana de `0032` y las 11 por ventana de `POR_VENTANA`.
-        assert sum(antes.values()) == 33 + 11
+        # Las 33 sin ventana de `0032` y las 13 por ventana de `POR_VENTANA`.
+        assert sum(antes.values()) == 33 + 13
         assert despues - antes == Counter([FILA_NUEVA])
         assert antes - despues == Counter()
 
@@ -449,6 +478,26 @@ class TestUnPeriodoQueLoCubreTodo:
             assert con[clave][2] == sin[clave][2] + MARCA_DEL_PERIODO, clave
         assert {(l, f) for l, f, v in con.keys() - marcadas if v is None} == set(SIN_FECHA)
         assert not any(p.endswith(MARCA_DEL_PERIODO) for _, _, p in sin.values())
+
+
+class TestUnSoloAjuste:
+    """`metricas` y `cobertura` ponen siempre los dos ajustes; desde psql se
+    puede poner uno. Uno solo es un periodo abierto por el otro lado, con la
+    marca: `desde` sin `hasta`, de ese día en adelante; `hasta` sin `desde`,
+    todo lo anterior a ese día. Ninguno toma el valor del otro."""
+
+    def test_solo_desde_es_desde_ese_dia_en_adelante(self, sembrada):
+        assert _cifras_con(sembrada, {"boe.periodo_desde": "2025-02-01"}) == _cifras(
+            sembrada, ("2025-02-01", "9999-01-01"))
+
+    def test_solo_hasta_es_todo_lo_anterior(self, sembrada):
+        # En `sembrada` no hay nada antes de enero de 2025: es enero, con sus
+        # cifras de `CIFRAS` y la marca.
+        cifras = _cifras_con(sembrada, {"boe.periodo_hasta": "2025-02-01"})
+        assert cifras == _cifras(sembrada, ENERO)
+        assert {clave: (n, d) for clave, (n, d, p) in _sin_ventana(cifras).items()
+                if clave in CIFRAS and p.endswith(MARCA_DEL_PERIODO)} == {
+            clave: _par(*cifras_de[1]) for clave, cifras_de in CIFRAS.items()}
 
 
 class TestUnPeriodoSinDatos:
