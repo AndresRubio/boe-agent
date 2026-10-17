@@ -29,12 +29,30 @@ _TOKEN = re.compile(r"(?<![0-9A-Za-z*])(?:nif:)?([0-9A-Za-z]{9})(?![0-9A-Za-z*])
 #: sin puntos y una mayúscula que puede cerrar un DNI: si no, una cifra seguida
 #: de «y», «o» o «a» (`12.345.678 y 11.000.000`) saldría tapada. Sólo sirve
 #: para enmascarar: nunca se enlaza lo que no es un NIF tal cual (DW-16).
+#:
+#: Desde C7 (2026-10-17), dos formas más. El prefijo `ES` pegado (`ES12345678Z`,
+#: `esx1234567l`), en cualquier caja, que queda como se escribió delante de la
+#: máscara (`ES****5678*`), igual que `nif:`. Y los ocho dígitos del DNI en
+#: grupos de 2, 3 y 3 o de 4 y 4 separados por espacios o guiones (`12 345 678`,
+#: `1234 5678`, `12-345-678`), con la letra pegada o tras un guion
+#: (`12 345 678Z`, `12-345-678-Z`).
+#:
+#: El residuo, a propósito: un grupo, un espacio y una letra no se tapan
+#: (`12 345 678 Z`, `1234 5678 Z`, `12.345.678 Z`, ni `12345678 z` en
+#: minúscula). En un título en mayúsculas, una cifra de ocho dígitos seguida de
+#: «Y», «A» o «E» como palabra saldría tapada. Ninguna de esas formas está en los
+#: datos (diseño C1 a C8, §1); quien la teclea ve lo que tecleó.
+#:
+#: Los bordes no cambian, así que un IBAN (`ES` y 22 dígitos) no casa. La gemela
+#: en SQL es `demo_chat.enmascarar` (`despliegue/roles_demo.sql`): las dos casan
+#: lo mismo, y un test las compara.
 _LETRA_DE_CONTROL = "TRWAGMYFPDXBNJZSQVHLCKE"
 _CON_SEPARADORES = re.compile(
-    r"(?<![0-9A-Za-z*])(?:"
+    r"(?<![0-9A-Za-z*])(?P<prefijo>[Ee][Ss])?(?:"
     r"[0-9](?:\.?[0-9]){7}-?[A-Za-z]"
     r"|[XYZxyz]-?[0-9](?:\.?[0-9]){6}-?[A-Za-z]"
     rf"|(?:[XYZ][- ]?[0-9]{{7}}|[0-9]{{8}}) [{_LETRA_DE_CONTROL}]"
+    r"|(?:[0-9]{2}[- ][0-9]{3}[- ][0-9]{3}|[0-9]{4}[- ][0-9]{4})-?[A-Za-z]"
     r")(?![0-9A-Za-z*])"
 )
 
@@ -105,7 +123,8 @@ def enmascarar_personas(texto) -> str:
     """`texto` con cada NIF de persona física (`es_nif_de_persona`) enmascarado
     como lo enmascara BDNS: `MASCARA` cuatro veces, sus caracteres 5.º a 8.º y
     otra `MASCARA` (`12345678Z` → `****5678*`). También el escrito con puntos,
-    guiones o espacios (`12.345.678-Z`): se tapa el texto entero que casó.
+    guiones o espacios (`12.345.678-Z`, `12 345 678-Z`): se tapa el texto entero
+    que casó. Un prefijo `ES` pegado se queda delante (`ES****5678*`).
     `None` es la cadena vacía. Pura.
 
     Por qué (DW-16, el dueño, 2026-10-05): en el chat el modelo puede listar o
@@ -115,8 +134,9 @@ def enmascarar_personas(texto) -> str:
     texto = "" if texto is None else str(texto)
 
     def tapar_con_separadores(m: re.Match) -> str:
-        valor = re.sub(r"[-. ]", "", m.group(0)).upper()
-        return _enmascarado(valor) if es_nif_de_persona(valor) else m.group(0)
+        prefijo = m.group("prefijo") or ""
+        valor = re.sub(r"[-. ]", "", m.group(0)[len(prefijo):]).upper()
+        return prefijo + _enmascarado(valor) if es_nif_de_persona(valor) else m.group(0)
 
     def tapar(m: re.Match) -> str:
         valor = m.group(1)

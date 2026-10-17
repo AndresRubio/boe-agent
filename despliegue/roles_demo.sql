@@ -118,16 +118,23 @@ GRANT USAGE ON SCHEMA demo_chat TO boe_demo_chat;
 -- (Python da ''). Un test la compara con la de Python sobre las cadenas de test_enlaces.py
 -- y miles al azar.
 --
--- Dos pasadas, como en Python. Una es un solo regexp_replace con las tres formas de
+-- Dos pasadas, como en Python. Una es un solo regexp_replace con las formas de
 -- _CON_SEPARADORES (que cubren también el DNI y el NIE sin separadores de _TOKEN): 8 dígitos
--- con puntos y guion; X/Y/Z, 7 dígitos con puntos y guiones; y la del espacio ante una letra
--- de control en mayúscula. En la misma posición sólo una de las tres puede casar, así que el
--- «más largo» de PostgreSQL y el «primero» de Python eligen lo mismo; los grupos que no casan
--- dan '' en el reemplazo. La otra, enmascarar_rgat, tapa los K/L/M del RGAT de _TOKEN, cuyo
--- cuerpo admite letras: la máscara las pone en mayúsculas, y regexp_replace no cambia una
--- letra de caja, así que va aparte y sólo se llama si el texto tiene uno. Corre antes que la
--- de los separadores, al revés que en Python, y da lo mismo: los bordes impiden que un token
--- de una pise uno de la otra, y una máscara (con sus `*`) no deja casar nada a su lado.
+-- con puntos y guion, o X/Y/Z y 7 dígitos con puntos y guiones (las dos de Python en una
+-- rama, que sólo difieren en lo que va antes del segundo dígito); la del espacio ante una
+-- letra de control en mayúscula; y, desde C7, los 8 dígitos en grupos de 2, 3 y 3 o de 4 y
+-- 4 separados por espacios o guiones, con la letra pegada o tras un guion. Delante de
+-- todas, el prefijo ES pegado (C7), en cualquier caja, que vuelve tal cual en \1. En la
+-- misma posición sólo una rama puede casar, así que el «más largo» de PostgreSQL y el
+-- «primero» de Python eligen lo mismo; los grupos que no casan dan '' en el reemplazo, y
+-- son nueve, los que admite regexp_replace. El residuo es el de Python: un grupo, un
+-- espacio y una letra (12 345 678 Z) no se tapan.
+--
+-- La otra pasada, enmascarar_rgat, tapa los K/L/M del RGAT de _TOKEN, cuyo cuerpo admite
+-- letras: la máscara las pone en mayúsculas, y regexp_replace no cambia una letra de caja,
+-- así que va aparte y sólo se llama si el texto tiene uno. Corre antes que la de los
+-- separadores, al revés que en Python, y da lo mismo: los bordes impiden que un token de una
+-- pise uno de la otra, y una máscara (con sus `*`) no deja casar nada a su lado.
 --
 -- LANGUAGE sql de una sola expresión, sin STRICT: el planificador la despliega en la
 -- consulta (una llamada por fila costaría segundos en concesion). Sin un dígito no hay NIF
@@ -151,12 +158,13 @@ AS $$
     SELECT CASE WHEN texto !~ '[0-9]' THEN texto ELSE regexp_replace(
         CASE WHEN texto ~ '(?<![0-9A-Za-z*])[KLMklm](?=[0-9A-Za-z]{0,6}[0-9])[0-9A-Za-z]{7}[A-Za-z](?![0-9A-Za-z*])'
              THEN demo_chat.enmascarar_rgat(texto) ELSE texto END,
-        '(?<![0-9A-Za-z*])(?:'
-            '[0-9]\.?[0-9]\.?[0-9]\.?[0-9]\.?([0-9])\.?([0-9])\.?([0-9])\.?([0-9])-?[A-Za-z]'
-            '|[XYZxyz]-?[0-9]\.?[0-9]\.?[0-9]\.?([0-9])\.?([0-9])\.?([0-9])\.?([0-9])-?[A-Za-z]'
+        '(?<![0-9A-Za-z*])([Ee][Ss])?(?:'
+            '(?:[0-9]\.?|[XYZxyz]-?)[0-9]\.?[0-9]\.?[0-9]\.?([0-9])\.?([0-9])\.?([0-9])\.?([0-9])-?[A-Za-z]'
             '|(?:[XYZ][- ]?[0-9]{3}|[0-9]{4})([0-9]{4}) [TRWAGMYFPDXBNJZSQVHLCKE]'
+            '|[0-9]{2}[- ][0-9]{2}([0-9])[- ]([0-9]{3})-?[A-Za-z]'
+            '|[0-9]{4}[- ]([0-9]{4})-?[A-Za-z]'
         ')(?![0-9A-Za-z*])',
-        '****\1\2\3\4\5\6\7\8\9*', 'g') END
+        '\1****\2\3\4\5\6\7\8\9*', 'g') END
 $$;
 
 -- Los seis índices de 0018 otra vez, sobre el texto tapado: las búsquedas del chat casan
