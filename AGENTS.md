@@ -26,8 +26,9 @@ commits are not reflected here.
 - Migrations: `0001`–`0033` are applied and frozen on the dev database (5433), pinned
   offline by sha256 in `tests/db/test_migraciones_congeladas.py` (`0032` and `0033` applied
   2026-10-16, §55). `0034` (A2 + A3: CPV and `es_pyme` on `contrato`, §58) is written, not
-  applied (`pendientes.md` O-7); the next new migration is `0035`.
-- Periods: the nine `v_metrica_*` views take a month period through two transaction-local
+  applied (`pendientes.md` O-7), and neither is `0035` (A5: three contract metric views,
+  §60); the next new migration is `0036`.
+- Periods: the twelve `v_metrica_*` views take a month period through two transaction-local
   settings (`0033`; `metricas [AAAA-MM [AAAA-MM]]`, `/metricas?desde=&hasta=`); grants are dated
   by award day, contracts by BOE publication day. `v_cobertura` and `buscar` have no period
   (`pendientes.md` A8b, A8c), and the chat's prompt still names January–February (B8, C8).

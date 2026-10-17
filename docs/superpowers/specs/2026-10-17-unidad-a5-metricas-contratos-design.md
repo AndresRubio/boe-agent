@@ -73,7 +73,9 @@ first view can go; recorded in `pendientes.md` with C8.
   39 awardees). `0035`'s header says so, and the reporter's comment.
 - `organo_principal` is the buyer with the most own money, ties broken by `nif_organo`
   (`COLLATE "C"`); `euros_organo_principal` is that money. An awardee with only shared lots has
-  `euros = 0` and prints `principal = 0/0 = sin denominador`.
+  `euros = 0` and prints `principal = 0/0 = sin denominador`. *(Amended 2026-10-17 after the
+  review: its `organo_principal` is NULL, because a tie at zero own money would otherwise name
+  the lowest buyer by NIF as if it were the real principal.)*
 
 ### DA5-3 Repeat pairs count announcements and months
 
@@ -83,7 +85,10 @@ first view can go; recorded in `pendientes.md` with C8.
   (`v_anuncio_publicado`, the date `0033` gave contracts). It is computed in its own aggregate
   over distinct (pair, announcement) and joined back by the pair, so an announcement with two
   days could never inflate `contratos` or `euros` (`0033` (c)'s reason for its `IN` form). An
-  announcement with no L0 row adds no month; 0 such at 5433.
+  announcement with no L0 row adds no month; 0 such at 5433. *(Amended 2026-10-17 after the
+  review: a pair none of whose announcements has an L0 day gets NULL, printed `-`, never 0. A
+  pair with only some of them counts the known months; a companion for announcements without
+  an L0 row belongs with A8b.)*
 
 ### DA5-4 Period
 

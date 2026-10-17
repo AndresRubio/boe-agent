@@ -15,8 +15,9 @@ and the done-when criteria. What waits, and every open owner decision, is in
 - Migrations: `0001`–`0033` are applied and frozen there and pinned offline in
   `tests/db/test_migraciones_congeladas.py` (`0032`, the review fixes of §52, and `0033`, the
   metrics' period, were both applied 2026-10-16, §55). `0034` (A2 + A3, CPV and `es_pyme` on
-  `contrato`, §58) is written and **not applied** on 5433; applying it is the owner's call
-  (O-7). The next new migration is `0035`.
+  `contrato`, §58) and `0035` (A5, three contract metric views, §60) are written and **not
+  applied** on 5433; applying them is the owner's call (O-7), and until then `metricas` exits 2
+  there. The next new migration is `0036`.
 - The demo's copy on 5434 is a dump of 5433 taken for the demo (§44) and shows January and
   February. The session that built G1 re-rolled 5434 with G1's roles on 2026-10-13, at the
   owner's request (by that session's record; not checked since).
@@ -86,6 +87,7 @@ taxonomy dimension tables. Then units 2, 3, 4 and 5 of the ingestion order:
 | A8 | the metrics take a month period (`metricas [AAAA-MM [AAAA-MM]]`, `/metricas?desde=&hasta=`); every report states its period from data; `metricas` reads in one transaction | migration `0033`, `comandos/metricas.py`, `comandos/cobertura.py`, `web/` (§55) |
 | A9, B11, B13 | the "compromisos, no pagos" label on every money report and page; `proyeccion_boe` no longer counts a day the BOE left empty (`sin_edicion`, `sin_5a`) as a failure; `metricas` lists the largest amounts first | `dominio/compromisos.py`, `comandos/proyeccion_boe.py`, `comandos/metricas.py`, `web/plantillas/base.html` (§57) |
 | A2, A3 | what was bought (`<materias_cpv>`: `cpv_codigos`, `cpv_raw`) and whether the winner is an SME (`es_pyme`, `true` or `NULL`) stored on `contrato`; parser `anuncios_l1/7`; not served yet (`v_adjudicacion` is the chat's) | migration `0034` (written, not applied), `parseo/anuncios.py`, `db/contratos.py` (§58) |
+| A5 | the contract metrics the grants side had: top-3 per órgano, each awardee's dependency on its main buyer, repeat órgano→awardee pairs with announcements and publication months; printed by `metricas` and `/metricas`, not seen by the chat | migration `0035` (written, not applied), `comandos/metricas.py`, `pregunta/esquema.py`, `despliegue/roles_demo.sql` (§60) |
 
 P5 (the award-route classifier) waits on P4's labels: the file ships with 0 of 200, and they are the owner's.
 
@@ -198,7 +200,7 @@ lets them gain it first). Until then its CHECK and its view body are still edita
 (UTC): `0017`–`0020` on 2026-09-23 at 07:38, `0021` at 10:58, and `0022` at 16:05; `0023`–`0025` on
 2026-09-24 at 09:57, at the owner's request, by calling `migraciones.aplicar` directly, so no
 command ran and no request went to BDNS or BOE. Any schema change is now `0026` or later. *(Since 2026-10-02 `0031` is the last frozen, and
-`0032` was written on 2026-10-15 and is not applied: a new one is `0033`.)* *(2026-10-16: `0032` and `0033` applied, §55; a new one is `0034`.)*
+`0032` was written on 2026-10-15 and is not applied: a new one is `0033`.)* *(2026-10-16: `0032` and `0033` applied, §55; a new one is `0034`.)* *(2026-10-17: `0034` and `0035` written, not applied; a new one is `0036`.)*
 Checked read-only afterwards: `buscar getinsa` → `nif:B84840685`, `ficha telefonica` →
 `nif:A78053147` (1 contract, 2157000.00), and the two views `0025` re-created serve 7 and 0
 rows, as before.

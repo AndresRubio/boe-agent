@@ -240,3 +240,18 @@ row (1,648 rows)**; each has one L0 copy (1,764 announcements stored). Design:
 - **After `0034` and a re-projection, on a clone of 5433** (2026-10-16): 1,648 rows
   `reparseados`, exit 0; `cpv_raw` and `cpv_codigos` in 1,648 of 1,648; `es_pyme` true 882,
   `NULL` 766, false 0; `metricas` and `cobertura` printed the same bytes before and after.
+
+## Contract concentration, dependency and repeat pairs — measured 2026-10-17 (A5, PROGRESS §60)
+
+5433, read-only, `0001`–`0033`, over `v_adjudicacion` (1,648 current contract rows, 185 buyers).
+Design: [`2026-10-17-unidad-a5-metricas-contratos-design.md`](2026-10-17-unidad-a5-metricas-contratos-design.md) §1.
+
+- **Keyed awardees: 942** distinct upper-cased NIFs over 1,483 of 1,648 rows; the other 165 rows
+  have no usable key. By number of buyers: 1 → 827, 2 → 85, 3 → 19, 4 → 6, 5 → 3, 6 → 1, 8 → 1.
+  52 win only shared lots, so their own money is 0. 7 have a natural person's NIF shape.
+- **Buyers by keyed awardees:** 1 → 59, 2 → 29, 3 → 19, 4 or more → 70; 8 have none.
+- **Pairs (buyer, keyed awardee): 1,107**; 118 span more than one announcement, 31 both months,
+  and 89 have several lots in one announcement. Their own money adds to €1,018,640,301.07.
+- **After `0034` and `0035` on a clone of 5433** (2026-10-17): `metricas` exits 0, the nine
+  older blocks print the same bytes, and the three new blocks have 185, 942 and 1,107 rows;
+  `metricas 2025-02` gives 124, 497 and 541.
