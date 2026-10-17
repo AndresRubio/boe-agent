@@ -1,5 +1,9 @@
 """Métricas, búsqueda y ficha pintan las líneas de su comando; lo enmascarado
-y las personas físicas no llegan a ficha (diseño §4.2, §4.3, DW-11)."""
+y las personas físicas no llegan a ficha (diseño §4.2, §4.3, DW-11).
+
+Desde OD-1 (el dueño, 2026-10-17, diseño del chat C1 a C8 §4) la página pinta
+esas líneas con el NIF de cada persona física enmascarado, con la función del
+chat (`enlaces.enmascarar_personas`); el comando lo sigue imprimiendo entero."""
 
 import re
 
@@ -10,6 +14,7 @@ from boe_agent.db import ficha as db_ficha
 from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
 from boe_agent.dominio.entrada_ficha import Texto, clasificar
 from boe_agent.web.app import MENSAJE_PERSONA
+from boe_agent.web.enlaces import enmascarar_personas
 from tests.web.conftest import DNI, lineas_de, partido
 
 pytestmark = pytest.mark.db
@@ -22,10 +27,15 @@ def test_buscar_sin_texto_es_el_formulario(demo):
     assert '<form class="formulario-pagina" action="/buscar"' in respuesta.text
 
 
-def test_una_persona_fisica_sale_en_texto_y_sin_enlace(demo):
+#: El NIF de la persona sembrada, como lo enmascara BDNS (y el chat, DW-16).
+DNI_TAPADO = "****5678*"
+
+
+def test_una_persona_fisica_sale_enmascarada_y_sin_enlace(demo):
+    # OD-1: la máscara del chat también en las páginas; DW-11 sigue: ni enlace ni ficha.
     html = demo["cliente"].get("/buscar", params={"q": "persona"}).text
-    assert DNI in html
-    assert f'href="/ficha/{DNI}"' not in html
+    assert DNI not in html and DNI_TAPADO in html
+    assert f'href="/ficha/{DNI}"' not in html and 'href="/ficha/*' not in html
 
 
 def test_ficha_por_nif(demo):
@@ -247,12 +257,53 @@ PAGINAS = {
 def test_cada_linea_del_comando_es_un_elemento_con_su_texto_exacto(demo, ruta):
     """Ni una línea de más, ni una de menos, ni un carácter cambiado: el texto
     de cada `.ln`, en orden, es la línea del comando (los separadores ocultos
-    incluidos)."""
+    incluidos), tras la misma máscara que el chat (OD-1).
+
+    Por qué también la sustitución a mano: si la máscara tapara algo más que
+    el NIF de la persona, la página y lo esperado cambiarían juntos y esta
+    prueba no vería la divergencia. La siembra tiene una sola persona física,
+    así que lo esperado es la línea del comando con ese NIF tapado y nada más."""
     respuesta = demo["cliente"].get(ruta)
     assert respuesta.status_code == 200
-    esperadas = partido(PAGINAS[ruta](demo["admin"]))
+    crudas = partido(PAGINAS[ruta](demo["admin"]))
+    esperadas = [enmascarar_personas(linea) for linea in crudas]
+    assert esperadas == [linea.replace(DNI, DNI_TAPADO) for linea in crudas]
     assert lineas_de(respuesta.text) == esperadas
     assert respuesta.text.count('class="ln') == len(esperadas)
+
+
+@pytest.mark.parametrize("ruta", ("/metricas", "/buscar?q=prueba"))
+def test_el_comando_sigue_imprimiendo_el_nif_de_la_persona(demo, ruta):
+    """OD-1 enmascara al pintar, no en el comando; y que estas dos páginas lo
+    traigan es lo que hace que la prueba de arriba mire la máscara."""
+    assert any(DNI in linea for linea in PAGINAS[ruta](demo["admin"]))
+
+
+#: Toda página de la demo, con las entradas por las que un NIF tecleado vuelve
+#: a la pantalla (la caja, el resumen de `buscar`, el motivo de un periodo mal
+#: pedido). `/` y `/retrasos` no tienen ninguna: no listan NIF ni toman texto.
+PAGINAS_SIN_PERSONAS = (
+    "/", "/retrasos", "/metricas", f"/metricas?desde={DNI}", "/cobertura",
+    f"/cobertura?desde={DNI}", "/buscar?q=persona", "/buscar?q=prueba", f"/buscar?q={DNI}",
+    "/buscar?q=12.345.678-Z", f"/ficha?q={DNI}", f"/ficha?q={DNI.lower()}", f"/ficha/{DNI}",
+    "/ficha?q=persona fisica de prueba", f"/preguntar?q=¿qué cobró {DNI}?",
+)
+
+
+@pytest.mark.parametrize("ruta", PAGINAS_SIN_PERSONAS)
+def test_el_nif_de_una_persona_no_llega_al_html_de_ninguna_pagina(demo, ruta):
+    """OD-1: ni en las líneas, ni en la caja, ni en un mensaje de error. Sin
+    sus cuatro primeras cifras, ninguna forma del NIF es legible."""
+    html = demo["cliente"].get(ruta).text
+    assert "12345678" not in html.replace(".", "").replace("-", "").replace(" ", "")
+
+
+@pytest.mark.parametrize("ruta", ("/metricas", "/buscar?q=prueba", "/ficha?q=A08435356"))
+def test_el_nif_de_una_organizacion_sigue_impreso_y_enlazado(demo, ruta):
+    """La máscara sólo toca a las personas: el NIF de una empresa sale entero
+    y enlazado a su ficha, como antes (DW-11)."""
+    html = demo["cliente"].get(ruta).text
+    assert re.search(r'<a href="/ficha/A08435356">(?:nif:)?A08435356</a>', html)
 
 
 @pytest.mark.parametrize("ruta", [*PAGINAS, "/preguntar"])

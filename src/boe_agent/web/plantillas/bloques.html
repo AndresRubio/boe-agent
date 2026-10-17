@@ -9,8 +9,9 @@
     etiqueta lleva su `-` de Jinja. Lo que se dibuja de más (barras, iconos,
     rótulos) no lleva texto o va fuera de los `.ln`.
 
-    Cada parte pasa por `enlazar(sin_enlace)`: los enlaces a fichas y las
-    personas físicas sin enlace, como antes. -#}
+    Cada parte pasa por `enlazar(sin_enlace)`: los enlaces a fichas y, desde
+    OD-1, las personas físicas tapadas y sin enlace, como en el chat (las
+    líneas ya llegan tapadas enteras: `app._tapadas`). -#}
 
 {%- macro icono(nombre, clase="icono") -%}
 <svg class="{{ clase }}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">

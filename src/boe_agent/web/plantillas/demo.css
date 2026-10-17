@@ -314,6 +314,7 @@ pre.informe-sql::selection { background: rgba(147, 197, 253, .4); color: #fff; }
 .resultado thead tr::after { background: var(--fondo); }
 .resultado tbody tr:last-child::after { border-bottom: 0; }
 .resultado tbody tr:hover::after { background: #fbfcfe; }
+.r-periodo { border-top: 1px solid var(--linea); }
 .r-vacia { margin: 0; padding: 14px var(--borde-tarjeta); color: var(--tenue); font-size: 13px; border-top: 1px solid var(--linea-suave); }
 .r-pie { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 11px var(--borde-tarjeta); background: var(--fondo);
          border-top: 1px solid var(--linea); color: var(--suave); font-size: 12.5px; font-variant-numeric: tabular-nums; }

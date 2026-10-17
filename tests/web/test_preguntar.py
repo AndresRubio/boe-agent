@@ -1,16 +1,19 @@
 """La página del chat (diseño §5.1, 8 y §9), con un traductor falso."""
 
 import json
+from itertools import takewhile
 
 import pytest
 from fastapi.testclient import TestClient
 
+from boe_agent.comandos import metricas
+from boe_agent.db.conexion import conectar
 from boe_agent.pregunta import flujo
 from boe_agent.pregunta.traductor import SalidaNoValida, Traduccion
 from boe_agent.web import app as web_app
 from boe_agent.web import cupo as cupo_mod
 from boe_agent.web.app import AVISO_DOS_LIBROS, Configuracion, crear_app
-from tests.web.conftest import DNI, lineas_de
+from tests.web.conftest import DNI, lineas_de, partido
 
 pytestmark = pytest.mark.db
 
@@ -326,3 +329,42 @@ def test_un_organo_de_contratacion_no_se_enlaza_y_una_empresa_si(demo):
     assert "Q2826000H" in html
     assert 'href="/ficha/Q2826000H"' not in html
     assert 'href="/ficha/A08435356"' in html
+
+
+# --- B8: el periodo de los datos, leído una vez al arrancar --------------------------------
+
+
+def _tarjeta(html):
+    return html.split('<article class="tarjeta respuesta">')[1].split("</article>")[0]
+
+
+def _bloque_del_periodo_de_metricas(admin):
+    """Las primeras líneas de `comandos.metricas` sin periodo, hasta la primera vista."""
+    leida = metricas.leer_metricas(admin)
+    informe = metricas.lineas_informe(leida.filas, leida.companeras, metricas.medidas(),
+                                      del_periodo=leida.del_periodo)
+    return list(takewhile(lambda linea: not linea.startswith("## v_metrica_"), informe))
+
+
+def test_el_periodo_leido_al_arrancar_es_el_bloque_de_metricas_y_acaba_la_tarjeta(demo):
+    conn = conectar(demo["dsn_paginas"])
+    try:
+        periodo = web_app.leer_periodo_cargado(conn)
+    finally:
+        conn.close()
+    esperado = _bloque_del_periodo_de_metricas(demo["admin"])
+    assert esperado[0] == "## periodo: todo lo cargado, sin filtro de meses"
+    assert list(periodo) == esperado
+    html = _preguntar(demo, "SELECT count(*) AS n FROM concesion", periodo=periodo)
+    assert lineas_de(_tarjeta(html)) == partido(esperado)
+
+
+def test_el_periodo_no_se_lee_en_cada_pregunta(demo, monkeypatch):
+    """Se lee una vez, al arrancar (`comandos.web`), como el texto del esquema:
+    cada tarjeta pinta el de `Configuracion`, no uno leído con la pregunta."""
+    monkeypatch.setattr(web_app, "leer_periodo_cargado",
+                        lambda conn: pytest.fail("el periodo se leyó con una pregunta"))
+    cliente = _cliente(demo, "SELECT 1 AS n", periodo=("## periodo: el de la configuración",))
+    for _ in range(2):
+        html = cliente.get("/preguntar", params={"q": "¿n?"}).text
+        assert lineas_de(_tarjeta(html)) == ["## periodo: el de la configuración"]

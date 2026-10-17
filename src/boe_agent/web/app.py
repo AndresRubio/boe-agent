@@ -8,8 +8,12 @@ cierra al acabar: ninguna conexión se comparte entre peticiones (§3, 4).
 Los endpoints son `def` y no `async def` (AGENTS.md: sin async); FastAPI
 los corre en su pool de hilos.
 
-Invariante: una página pinta las líneas que imprime su comando, ni una más
-ni una menos (§4.1).
+Invariantes:
+- Una página pinta las líneas que imprime su comando, ni una más ni una menos
+  (§4.1), con el NIF de cada persona física enmascarado (OD-1, el dueño,
+  2026-10-17): la regla del chat, `enlaces.enmascarar_personas`, en toda la
+  pantalla. El comando lo sigue imprimiendo entero.
+- Una persona física no tiene enlace ni ficha (DW-11).
 """
 
 import re
@@ -26,7 +30,7 @@ from markupsafe import escape
 from boe_agent.comandos import buscar, cobertura, ficha, metricas, retrasos
 from boe_agent.db import ficha as db_ficha
 from boe_agent.db.conexion import conectar
-from boe_agent.db.lectura import leer
+from boe_agent.db.lectura import leer, leer_varias
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
 from boe_agent.dominio.entrada_ficha import Enmascarado, Nif, Texto, clasificar
@@ -50,7 +54,10 @@ def _conjunto(sin_enlace) -> frozenset[str]:
 
 
 def _filtro_enlazar(texto, sin_enlace):
-    return enlaces.enlazar(texto, sin_enlace=_conjunto(sin_enlace))
+    """Lo que pinta una parte de una línea: como el chat, primero se tapan las
+    personas físicas y después se enlazan los NIF (OD-1). Es la segunda capa:
+    las líneas ya llegan tapadas enteras (`_tapadas`)."""
+    return enlaces.para_el_chat(texto, sin_enlace=_conjunto(sin_enlace))
 
 
 def _filtro_chat(texto, sin_enlace):
@@ -160,16 +167,31 @@ _TARJETAS = {
 }
 
 
+def _tapadas(lineas) -> list[str]:
+    """`lineas` con cada persona física enmascarada, línea a línea (OD-1).
+
+    Por qué la línea entera y antes de `formar`: `forma` parte una línea en
+    piezas por espacios y signos (`## 12345678 Z` da `12345678` y ` Z`), y
+    ninguna pieza, sola, es un NIF; tapada entera, la forma con espacio o con
+    guiones no se escapa. La máscara no cambia la forma de una línea: sólo
+    cambia caracteres de un NIF por `*`."""
+    return [enlaces.enmascarar_personas(linea) for linea in lineas]
+
+
 def contexto_de_pagina(titulo, lineas, *, clave, sin_enlace, activo=None, formulario=None,
                        valor="", estado=200) -> dict:
-    """Lo que `lineas.html` pinta: las líneas del comando en bloques
-    (`forma`) y en tarjetas (`maqueta`), la clave de la página (su
-    descripción fija) y la entrada activa de la navegación.
+    """Lo que `lineas.html` pinta: las líneas del comando, con las personas
+    físicas tapadas (`_tapadas`), en bloques (`forma`) y en tarjetas
+    (`maqueta`), la clave de la página (su descripción fija) y la entrada
+    activa de la navegación. `valor`, lo tecleado que vuelve a la caja, sale
+    tapado también: un DNI buscado no se repite en pantalla, como en el chat.
 
     Por qué una función y no dentro de `pagina`: las pruebas pintan la
     plantilla con líneas sin base y sin petición, y han de ver el mismo
     contexto que la app. `sin_enlace` no tiene valor por defecto, por lo
     mismo que los filtros: olvidarlo enlazaría los órganos en silencio."""
+    lineas = _tapadas(lineas)
+    valor = enlaces.enmascarar_personas(valor)
     bloques = formar(lineas)
     reparto = _TARJETAS.get(clave)
     tarjetas = reparto(bloques) if reparto else maqueta.por_cabecera(bloques, frozenset())
@@ -230,15 +252,22 @@ def _es_de_persona(clave: str) -> bool:
         "*" in clave or enlaces.es_nif_de_persona(clave[4:]))
 
 
-def contexto_del_chat(valor, r, lineas, *, sin_enlace) -> dict:
+def contexto_del_chat(valor, r, lineas, *, sin_enlace, periodo) -> dict:
     """Lo que `preguntar.html` pinta: la pregunta en la caja, la respuesta
-    (`r`, o `None` sin pregunta) y las compañeras de los libros que leyó,
-    como líneas y en bloques (`forma`) repartidos en tramos (`maqueta`).
+    (`r`, o `None` sin pregunta), el bloque del periodo de los datos con que
+    acaba su tarjeta (`periodo`, líneas de `metricas`, B8) y las compañeras de
+    los libros que leyó, como líneas y en bloques (`forma`) repartidos en
+    tramos (`maqueta`). Unas y otras, con las personas tapadas (`_tapadas`).
 
     Por qué una función, como `contexto_de_pagina`: las pruebas pintan la
-    plantilla con una `Respuesta` hecha a mano, sin base ni modelo."""
+    plantilla con una `Respuesta` hecha a mano, sin base ni modelo. Y por qué
+    `periodo` sin valor por defecto: olvidarlo quitaría el periodo de cada
+    tarjeta en silencio."""
+    lineas = _tapadas(lineas)
+    periodo = _tapadas(periodo)
     return {
         "titulo": "preguntar", "valor": valor, "r": r, "lineas": lineas,
+        "periodo": periodo, "tramos_del_periodo": maqueta.tramos(formar(periodo)),
         "calidad": maqueta.tramos(formar(lineas)),
         "dos_libros": r is not None and len(r.libros) == 2,
         "aviso_dos_libros": AVISO_DOS_LIBROS,
@@ -268,6 +297,25 @@ def forma_del_periodo(ruta: str) -> str:
 FORMA_DEL_PERIODO = forma_del_periodo("/metricas")
 
 
+def leer_periodo_cargado(conn) -> tuple[str, ...]:
+    """El bloque del periodo que imprime `metricas` sin periodo
+    (`metricas.lineas_del_periodo`): `## periodo: …`, la línea de las fechas de
+    los dos libros (B10) y lo que dicen las filas con ventana de
+    `v_cobertura` (`db.ficha.CONSULTA_PERIODO`). Lanza `EsquemaIncompleto` si
+    a la copia le falta una tabla. No cierra `conn`; la transacción se deshace.
+
+    Por qué al arrancar y no con cada pregunta (B8): el chat no dice el
+    periodo en el prompt, y lo cargado no cambia mientras la copia sirve; lo
+    lee `comandos.web` una vez, como el texto del esquema, y va en
+    `Configuracion.periodo`."""
+    filas = leer_varias(
+        conn, tablas=cobertura.TABLAS_EXIGIDAS,
+        consultas={"periodo": (db_ficha.CONSULTA_PERIODO,
+                               {"figuras": list(db_ficha.FIGURAS_DE_PERIODO)})},
+    )["periodo"]
+    return tuple(metricas.lineas_del_periodo(filas, None))
+
+
 def periodo_de_la_peticion(desde: str, hasta: str) -> metricas.Periodo | None:
     """El periodo de `?desde=&hasta=`, con la regla del comando
     (`metricas.leer_periodo`): ninguno, todo lo cargado; `desde` solo, ese
@@ -290,7 +338,8 @@ class Configuracion:
     `cupo` es un `cupo.Cupo` (G1 §2.3), o `None` para uno con los valores por
     defecto; `cabecera_ip`, la cabecera de la que leer la dirección del
     cliente cuando hay un proxy de confianza delante (vacía: la de la
-    conexión, y un cliente no elige la suya)."""
+    conexión, y un cliente no elige la suya); `periodo`, el bloque con que
+    acaba cada tarjeta del chat (`leer_periodo_cargado`, B8), vacío sin él."""
 
     dsn_paginas: str
     dsn_chat: str
@@ -302,6 +351,7 @@ class Configuracion:
     # `Cupo` y no `cupo.Cupo`: dentro de la clase, `cupo` es este campo.
     cupo: Cupo | None = None
     cabecera_ip: str = ""
+    periodo: tuple[str, ...] = ()
 
 
 def crear_app(config: Configuracion) -> FastAPI:
@@ -504,7 +554,8 @@ def crear_app(config: Configuracion) -> FastAPI:
         if r is not None:
             r = replace(r, pregunta=enlaces.enmascarar_personas(r.pregunta))
         return PLANTILLAS.TemplateResponse(
-            request, "preguntar.html", contexto_del_chat(valor, r, lineas, sin_enlace=sin),
+            request, "preguntar.html",
+            contexto_del_chat(valor, r, lineas, sin_enlace=sin, periodo=config.periodo),
             status_code=estado, headers=cabeceras)
 
     @app.get("/preguntar", response_class=HTMLResponse)

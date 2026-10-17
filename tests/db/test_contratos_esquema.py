@@ -363,7 +363,7 @@ VISTAS_DE_0035 = (
 class TestElChatNoVeLoQueAnade0034:
     """DA-4: `0034` sólo toca `contrato`, y el texto del esquema que lee el
     chat (`pregunta/esquema.texto_del_esquema`, del que sale la huella del
-    prompt `3ef39f777eb8`) es el mismo antes y después. Sin esto, añadir el
+    prompt, `instrucciones.HUELLA`) es el mismo antes y después. Sin esto, añadir el
     CPV o `es_pyme` a `v_adjudicacion` "de paso" cambiaría la huella y el
     modelo horneado dejaría de servir; eso va con el re-horneado de C8, que
     es del dueño (A2b/A3b).
