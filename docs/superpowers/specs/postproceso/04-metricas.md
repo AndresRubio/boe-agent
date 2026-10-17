@@ -45,6 +45,13 @@ What is computable from the agreed schema, and what was deliberately given up.
 > each requested month with nothing swept named) and, under a period, labels the companions
 > as covering everything loaded: `v_cobertura` has no period yet (`pendientes.md` A8b).
 > [Design](../2026-10-16-unidad-a8-periodo-design.md).
+>
+> *2026-10-17 (A8b, `0036`, PROGRESS §61): `v_cobertura` now takes the same period, so under one
+> each libro's companions print in two blocks, `compañeras [<libro>] (del periodo):` with the rows
+> whose `poblacion` ends in `, del periodo`, then `compañeras [<libro>] (de todo lo cargado, no
+> tienen fecha):` with the two lookup-table figures and `contrato sin fecha de publicación`.
+> Without a period the report is the same as before plus that one new row.
+> [Design](../2026-10-17-unidad-a8b-cobertura-periodo-design.md).*
 
 ## Concentration — both ledgers
 
