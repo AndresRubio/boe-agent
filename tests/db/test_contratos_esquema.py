@@ -352,6 +352,14 @@ class TestLasColumnasDelCpvYDeLaPyme:
         _fila(conn, cpv_codigos=["99999999", "no es un código"], cpv_raw="99999999 Nuevo")
 
 
+#: Las tres vistas de `0035` (A5), que una base anterior no tiene.
+VISTAS_DE_0035 = (
+    "v_metrica_concentracion_organo_top3",
+    "v_metrica_dependencia_adjudicatario",
+    "v_metrica_pares_organo_adjudicatario",
+)
+
+
 class TestElChatNoVeLoQueAnade0034:
     """DA-4: `0034` sólo toca `contrato`, y el texto del esquema que lee el
     chat (`pregunta/esquema.texto_del_esquema`, del que sale la huella del
@@ -362,10 +370,11 @@ class TestElChatNoVeLoQueAnade0034:
 
     Antes es una base con las migraciones anteriores a `0034`; después, la
     misma base con `0034` aplicada y los roles de la demo vueltos a correr,
-    como se haría al desplegar."""
+    como se haría al desplegar. Ninguna de las dos tiene `0035`, así que los
+    roles van sin los `GRANT` de sus tres vistas (A5, `base_demo.roles_sin`)."""
 
     def _texto_del_chat(self, conexion_bd, dsn_contenedor) -> str:
-        aplicar_roles(conexion_bd)
+        aplicar_roles(conexion_bd, sin=VISTAS_DE_0035)
         conn = conectar(
             dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_CHAT)
         )

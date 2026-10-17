@@ -18,7 +18,7 @@ from psycopg import sql
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.pregunta import esquema
-from tests.apoyo.base_demo import CLAVE, ROLES_SQL, dsn_de_rol
+from tests.apoyo.base_demo import ROLES_SQL, aplicar_roles, dsn_de_rol, roles_sin
 from tests.db.test_periodo import ENERO, FEBRERO, _anunciar
 from tests.db.test_vistas import ORGANO_DOS, ORGANO_UNO, _sembrar_contratos
 
@@ -276,17 +276,12 @@ class TestElChatNoVeLoQueAnade0035:
     cambiaría la huella; eso va con el re-horneado de C8, que es del dueño.
 
     Antes es una base con las migraciones anteriores a `0035` y los roles de la
-    demo sin los `GRANT` de las tres vistas, que en ella no existen; después, la
-    misma base con `0035` y los roles enteros, como se haría al desplegar."""
+    demo sin los `GRANT` de las tres vistas (`base_demo.roles_sin`), que en ella
+    no existen; después, la misma base con `0035` y los roles enteros, como se
+    haría al desplegar."""
 
-    def _texto_del_chat(self, conexion_bd, dsn_contenedor, roles: str) -> str:
-        conexion_bd.execute(roles)
-        for rol in (esquema.ROL_PAGINAS, esquema.ROL_CHAT):
-            conexion_bd.execute(
-                sql.SQL("ALTER ROLE {} PASSWORD {}").format(sql.Identifier(rol),
-                                                            sql.Literal(CLAVE))
-            )
-        conexion_bd.commit()
+    def _texto_del_chat(self, conexion_bd, dsn_contenedor, sin: tuple[str, ...]) -> str:
+        aplicar_roles(conexion_bd, sin=sin)
         conn = conectar(dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_CHAT))
         try:
             return esquema.texto_del_esquema(conn)
@@ -294,11 +289,14 @@ class TestElChatNoVeLoQueAnade0035:
             conn.close()
 
     def test_el_texto_del_esquema_del_chat_no_cambia(self, conexion_bd, dsn_contenedor, tmp_path):
-        roles = ROLES_SQL.read_text(encoding="utf-8")
-        sin_las_nuevas = "".join(
-            linea for linea in roles.splitlines(keepends=True)
-            if not any(f"public.{vista} " in linea for vista in NUEVAS)
-        )
+        # Sin las nuevas, el fichero pierde exactamente tres líneas: un `GRANT` del
+        # rol de las páginas por vista (`roles_sin` exige que cada una esté una vez),
+        # y ninguna otra línea nombra las tres vistas.
+        lineas = ROLES_SQL.read_text(encoding="utf-8").splitlines()
+        assert len(lineas) - len(roles_sin(NUEVAS).splitlines()) == 3
+        assert [l for l in lineas if any(f"public.{v} " in l for v in NUEVAS)] == [
+            f"GRANT SELECT ON public.{v} TO {esquema.ROL_PAGINAS};" for v in sorted(NUEVAS)
+        ]
         antes_de_0035 = tmp_path / "migraciones"
         antes_de_0035.mkdir()
         for fichero in sorted(DIRECTORIO_POR_DEFECTO.glob("*.sql")):
@@ -306,12 +304,12 @@ class TestElChatNoVeLoQueAnade0035:
                 shutil.copy(fichero, antes_de_0035 / fichero.name)
         aplicar(conexion_bd, antes_de_0035)
         conexion_bd.commit()
-        antes = self._texto_del_chat(conexion_bd, dsn_contenedor, sin_las_nuevas)
+        antes = self._texto_del_chat(conexion_bd, dsn_contenedor, NUEVAS)
 
         shutil.copy(DIRECTORIO_POR_DEFECTO / "0035_metricas_contratos.sql", antes_de_0035)
         assert aplicar(conexion_bd, antes_de_0035) == ["0035_metricas_contratos"]
         conexion_bd.commit()
-        despues = self._texto_del_chat(conexion_bd, dsn_contenedor, roles)
+        despues = self._texto_del_chat(conexion_bd, dsn_contenedor, ())
 
         assert despues == antes
         assert not any(vista in despues for vista in NUEVAS)

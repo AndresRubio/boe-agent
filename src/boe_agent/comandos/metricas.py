@@ -22,7 +22,7 @@ Invariantes:
   pedido sin datos en un libro (sin ventana barrida; sin ningún día con
   sumario) sale diciéndolo en ese libro, nunca se omite; los meses seguidos
   sin datos, en una sola línea con su cuenta (`cobertura.lineas_periodo`).
-- Con un periodo, las nueve vistas lo leen de `SET LOCAL boe.periodo_desde`
+- Con un periodo, las doce vistas lo leen de `SET LOCAL boe.periodo_desde`
   y `boe.periodo_hasta` (`0033`), puestos en la MISMA transacción que todas
   las lecturas (`lectura.leer_varias`); las compañeras no tienen periodo
   (`v_cobertura`, A8b) y su cabecera lo dice:
@@ -37,6 +37,11 @@ Invariantes:
 - Ninguna cuota sale como porcentaje suelto: `top1 = euros_top1/euros = %`,
   con `db.entidades.Cuota` como única definición del cociente. `hhi` se
   imprime tal cual, porque no tiene forma de par.
+- Las tres vistas de contratos de `0035` (A5: el top-3 del órgano, la
+  dependencia del adjudicatario y los pares órgano→adjudicatario) van justo
+  detrás de `v_metrica_concentracion_organo`. El chat no las ve (diseño
+  `2026-10-17-unidad-a5-metricas-contratos-design.md` DA5-1); el informe y la
+  página `/metricas`, sí. Una base sin `0035` sale con 2 nombrándolas.
 - `AVISO_PRIORIDADES` va entre la cabecera de `v_metrica_composicion` y sus
   filas; `NO_COMPUTABLES` cierra el informe: lo que falta se nombra, nunca
   se imprime como cero. Tras él, el comando imprime `ETIQUETA_COMPROMISOS`
@@ -98,6 +103,10 @@ VISTAS = (
     "v_metrica_composicion",
     "v_metrica_fin_de_mes",
     "v_metrica_concentracion_organo",
+    # A5 (`0035`): las tres de contratos que el libro de concesiones ya tenía.
+    "v_metrica_concentracion_organo_top3",
+    "v_metrica_dependencia_adjudicatario",
+    "v_metrica_pares_organo_adjudicatario",
     "v_metrica_solapamiento",
     "v_metrica_procedimiento",  # S6b (`0026`): la mezcla de procedimientos.
     "v_metrica_ruta",  # P5b (`0027`): la horquilla de la ruta de concesión.
@@ -126,6 +135,9 @@ LIBROS = {
     "v_metrica_composicion": ("concesiones", "contratos"),
     "v_metrica_fin_de_mes": ("concesiones",),
     "v_metrica_concentracion_organo": ("contratos",),
+    "v_metrica_concentracion_organo_top3": ("contratos",),
+    "v_metrica_dependencia_adjudicatario": ("contratos",),
+    "v_metrica_pares_organo_adjudicatario": ("contratos",),
     "v_metrica_solapamiento": ("contratos",),
     "v_metrica_procedimiento": ("contratos",),
     "v_metrica_ruta": ("concesiones",),
@@ -146,7 +158,10 @@ LIBROS = {
 #: adjudicatarios, cada lote una vez: en el órgano, la parte de `euros` que
 #: ningún adjudicatario reparte (`euros_top1` y `hhi` son sólo del dinero
 #: propio); en el solapamiento, el de los lotes que el NIF comparte, que
-#: `euros_contratos` no incluye.
+#: `euros_contratos` no incluye. En la dependencia y en los pares (A5, `0035`)
+#: es lo mismo que en el solapamiento, por adjudicatario o por par: cada lote
+#: compartido una vez POR ADJUDICATARIO, así que nunca se suma a `euros` ni
+#: entre filas (un lote de 39 adjudicatarios contaría 39 veces).
 COLUMNAS = {
     "v_metrica_concentracion_convocante": (
         ("convocante_id", "concesiones", "beneficiarios", "euros",
@@ -164,6 +179,15 @@ COLUMNAS = {
     "v_metrica_concentracion_organo": (
         ("nif_organo", "contratos", "adjudicatarios", "euros", "euros_sin_clave",
          "euros_top1", "hhi", "euros_compartidos"), "euros DESC NULLS LAST, nif_organo"),
+    "v_metrica_concentracion_organo_top3": (
+        ("nif_organo", "adjudicatarios", "euros", "euros_top3"),
+        "euros DESC NULLS LAST, nif_organo"),
+    "v_metrica_dependencia_adjudicatario": (
+        ("nif", "contratos", "organos", "euros", "euros_organo_principal", "organo_principal",
+         "euros_compartidos"), "euros DESC NULLS LAST, nif"),
+    "v_metrica_pares_organo_adjudicatario": (
+        ("nif_organo", "nif", "contratos", "anuncios", "meses_distintos", "euros",
+         "euros_compartidos"), "euros DESC NULLS LAST, nif_organo, nif"),
     "v_metrica_solapamiento": (
         ("nif", "contratos", "euros_contratos", "concesiones", "euros_concesiones",
          "euros_compartidos"),
@@ -189,6 +213,9 @@ PARES = {
     "v_metrica_dependencia_beneficiario": {
         "euros_convocante_principal": ("principal", "euros")},
     "v_metrica_concentracion_organo": {"euros_top1": ("top1", "euros")},
+    "v_metrica_concentracion_organo_top3": {"euros_top3": ("top3", "euros")},
+    "v_metrica_dependencia_adjudicatario": {
+        "euros_organo_principal": ("principal", "euros")},
 }
 
 AVISO_PRIORIDADES = (

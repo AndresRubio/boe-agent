@@ -335,3 +335,24 @@ def test_la_cabecera_no_dice_un_periodo_escrito_a_mano():
     html = _cliente_sin_base().get("/cobertura").text
     assert "<small>Ayudas (BDNS) y contratos (BOE)</small>" in html
     assert "ene–feb" not in html and "2025" not in html
+
+
+def test_metricas_pinta_los_tres_bloques_de_a5_con_el_rol_de_las_paginas(demo):
+    """A5 (`0035`, DA5-1): el rol de las páginas lee las tres vistas que el chat
+    no ve, y `/metricas` las pinta detrás de `v_metrica_concentracion_organo`.
+    La siembra de `demo`: dos contratos de 1.000,00 del órgano Q2826000H, uno
+    de A08435356 y otro de 12345678Z, sin anuncio en L0; los dos con clave."""
+    respuesta = demo["cliente"].get("/metricas")
+    assert respuesta.status_code == 200
+    lineas = lineas_de(respuesta.text)
+    cabeceras = [l for l in lineas if l.startswith("## v_metrica_")]
+    organo = cabeceras.index("## v_metrica_concentracion_organo [contratos] (1 filas)")
+    assert cabeceras[organo + 1:organo + 4] == [
+        "## v_metrica_concentracion_organo_top3 [contratos] (1 filas)",
+        "## v_metrica_dependencia_adjudicatario [contratos] (2 filas)",
+        "## v_metrica_pares_organo_adjudicatario [contratos] (2 filas)",
+    ]
+    assert "   Q2826000H · 2 · 2000.00 · top3 = 2000.00/2000.00 = 100.000%" in lineas
+    assert ("   A08435356 · 1 · 1 · 1000.00 · principal = 1000.00/1000.00 = 100.000%"
+            " · Q2826000H · 0") in lineas
+    assert "   Q2826000H · A08435356 · 1 · 1 · 0 · 1000.00 · 0" in lineas

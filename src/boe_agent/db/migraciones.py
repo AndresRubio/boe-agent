@@ -36,13 +36,20 @@ class EsquemaIncompleto(ErrorIngesta):
     para. Ver `exigir_tablas`."""
 
 
-#: De qué migración sale cada relación que un camino de lectura exige sólo
-#: a veces, para que `exigir_tablas` la nombre con ella, como
-#: `lectura.MIGRACION_DE_FUNCION` con las funciones (`0029`). Hoy
-#: `v_periodo` (`0033`): `metricas` la exige sólo con un periodo, y una base
-#: sin `0033` tiene todo lo demás, así que "aplica las migraciones" a secas
-#: no diría cuál falta.
-MIGRACION_DE_RELACION = {"v_periodo": "0033"}
+#: De qué migración sale cada relación que un camino de lectura exige y que
+#: una base por lo demás al día puede no tener todavía, para que
+#: `exigir_tablas` la nombre con ella, como `lectura.MIGRACION_DE_FUNCION`
+#: con las funciones (`0029`). `v_periodo` (`0033`): `metricas` la exige sólo
+#: con un periodo. Las tres de A5 (`0035`): `metricas` y `/metricas` las
+#: exigen siempre, y 5433 no las tiene hasta que el dueño aplique `0035`
+#: (O-7). En los dos casos "aplica las migraciones" a secas no diría cuál
+#: falta.
+MIGRACION_DE_RELACION = {
+    "v_periodo": "0033",
+    "v_metrica_concentracion_organo_top3": "0035",
+    "v_metrica_dependencia_adjudicatario": "0035",
+    "v_metrica_pares_organo_adjudicatario": "0035",
+}
 
 
 def _nombrar(tabla: str) -> str:

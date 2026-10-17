@@ -3,6 +3,7 @@ de cada rol (diseño de la demo §3). Los roles son del clúster y no de la
 base: `roles_demo.sql` es idempotente, así que cada test lo aplica a su base
 sin pisar a otro."""
 
+from collections.abc import Sequence
 from pathlib import Path
 from urllib.parse import quote, urlsplit, urlunsplit
 
@@ -14,10 +15,27 @@ ROLES_SQL = Path(__file__).parents[2] / "despliegue" / "roles_demo.sql"
 CLAVE = "clave-de-prueba"
 
 
-def aplicar_roles(conn) -> None:
-    """Corre `roles_demo.sql` en la base de `conn`, pone `CLAVE` a los dos
-    roles y confirma. `conn` es de un superusuario."""
-    conn.execute(ROLES_SQL.read_text(encoding="utf-8"))
+def roles_sin(relaciones: Sequence[str] = ()) -> str:
+    """El texto de `roles_demo.sql` sin el `GRANT` del rol de las páginas de
+    cada una de `relaciones`. Lanza `AssertionError` si alguna no tiene
+    exactamente una línea que quitar.
+
+    Por qué: el bloque generado concede sobre cada relación de las páginas, y
+    un test que corre los roles en una base anterior a la migración que crea
+    una de ellas (`0035`, A5) no puede concederla; quitar justo esas líneas
+    deja el resto del fichero tal cual."""
+    lineas = ROLES_SQL.read_text(encoding="utf-8").splitlines(keepends=True)
+    quitar = {f"GRANT SELECT ON public.{r} TO {esquema.ROL_PAGINAS};\n" for r in relaciones}
+    for linea in quitar:
+        assert lineas.count(linea) == 1, linea
+    return "".join(l for l in lineas if l not in quitar)
+
+
+def aplicar_roles(conn, *, sin: Sequence[str] = ()) -> None:
+    """Corre `roles_demo.sql` en la base de `conn` (sin los `GRANT` de las
+    relaciones de `sin`, `roles_sin`), pone `CLAVE` a los dos roles y
+    confirma. `conn` es de un superusuario."""
+    conn.execute(roles_sin(sin))
     for rol in (esquema.ROL_PAGINAS, esquema.ROL_CHAT):
         conn.execute(
             sql.SQL("ALTER ROLE {} PASSWORD {}").format(sql.Identifier(rol), sql.Literal(CLAVE))
