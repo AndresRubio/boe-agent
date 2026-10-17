@@ -7,17 +7,28 @@ aporta y `db/` no ve. `TestLaFraseQueLeeElOperador` fija el formato: cada
 cifra sale con su numerador, su denominador y el nombre de su población, y
 nunca un porcentaje suelto.
 
+El periodo (A8b, diseño `2026-10-17-unidad-a8b-cobertura-periodo-design.md`
+DA8b-6): `TestLosArgumentos` sin base, `TestElPeriodo` sobre dos meses
+sembrados, `TestSinLaMigracionDeA8b` sobre una base sin `0036`. Cada
+`_main` recibe sus argumentos: sin ellos leería los de pytest.
+
 La base llega migrada hasta `0014` (fixture `conn`) y se siembra con INSERT
 directos, mismo motivo que `tests/db/test_vistas.py` da: pasar por la
 proyección o por la ingesta mediría esas unidades, no este comando.
 """
 
+import shutil
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
 from boe_agent.comandos import cobertura
 from boe_agent.db import migraciones
+from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from tests.comandos.test_metricas import ConexionQueAnota
+from tests.db.test_periodo import _anunciar
+from tests.db.test_vistas import _sembrar_concesiones, _sembrar_contratos, _sembrar_ventana_barrida
 
 pytestmark = pytest.mark.db
 
@@ -113,7 +124,7 @@ class TestSoloLee:
         # al original y esquivaría el parche de arriba.
         monkeypatch.setattr(cobertura, "aplicar", _rota, raising=False)
 
-        cobertura._main()  # no debe llamar a `aplicar`; si lo hace, `_rota` revienta
+        cobertura._main([])  # no debe llamar a `aplicar`; si lo hace, `_rota` revienta
 
     def test_exige_la_vista_de_ventanas_que_lee_0017(self):
         # Revisión de P2: la fila `ventanas del mes barridas` lee
@@ -135,7 +146,7 @@ class TestSoloLee:
         )
 
         with pytest.raises(SystemExit) as info:
-            cobertura._main()
+            cobertura._main([])
 
         assert info.value.code != 0
 
@@ -145,7 +156,7 @@ class TestSoloLee:
         migraciones_antes = _contar(conn, "migracion")
         concesiones_antes = _contar(conn, "concesion")
 
-        cobertura._main()
+        cobertura._main([])
 
         assert _contar(conn, "migracion") == migraciones_antes
         assert _contar(conn, "concesion") == concesiones_antes
@@ -159,7 +170,7 @@ class TestLaFraseQueLeeElOperador:
     def test_cada_cifra_sale_con_su_denominador(self, conn, capsys):
         _sembrar_concesion(conn)
 
-        cobertura._main()
+        cobertura._main([])
 
         for linea in self._lineas(capsys):
             assert "/" in linea.split("=")[0], linea
@@ -167,7 +178,7 @@ class TestLaFraseQueLeeElOperador:
     def test_cada_cifra_nombra_su_poblacion(self, conn, capsys):
         _sembrar_concesion(conn)
 
-        cobertura._main()
+        cobertura._main([])
 
         for linea in self._lineas(capsys):
             assert linea.rstrip().endswith("]"), linea
@@ -178,7 +189,7 @@ class TestLaFraseQueLeeElOperador:
     ):
         # `contrato` y `contrato_cuarentena` quedan vacías a propósito: la
         # fila «contratos/cuarentena» tiene denominador 0.
-        cobertura._main()
+        cobertura._main([])
 
         salida = capsys.readouterr().out
         lineas_cuarentena = [
@@ -205,7 +216,7 @@ class TestLaFraseQueLeeElOperador:
     def test_las_lineas_por_ventana_van_rotuladas_con_su_ventana(self, conn, capsys):
         _sembrar_l0_pagina(conn, "2025-01-15", registros=9, registros_descartados=1)
 
-        cobertura._main()
+        cobertura._main([])
 
         salida = capsys.readouterr().out
         lineas_ventana = [
@@ -222,4 +233,125 @@ class TestLaFraseQueLeeElOperador:
         # publicada, no un fallo de este comando.
         _sembrar_concesion(conn, nif_beneficiario=None)
 
-        cobertura._main()  # no debe lanzar SystemExit
+        cobertura._main([])  # no debe lanzar SystemExit
+
+
+# --- el periodo (A8b) ------------------------------------------------------------
+
+#: La línea de las fechas, escrita aquí y no leída del módulo.
+FECHAS = (
+    "fechas: una concesión cuenta en el mes de su día de concesión, y un contrato en el"
+    " del día en que el BOE publicó su anuncio (dos sucesos distintos)"
+)
+USO = "uso: python -m boe_agent.comandos.cobertura [AAAA-MM [AAAA-MM]]"
+
+
+class TestLosArgumentos:
+    """Los de `metricas` (DA8-1): sin meses, todo lo cargado; uno, ese mes; dos,
+    de uno a otro. Uno mal escrito, al revés o de más sale con 2 y el uso,
+    antes de conectar."""
+
+    @pytest.mark.parametrize("argumentos", [
+        ["2025-13"], ["2025-1"], ["2025-03", "2025-01"], ["2025-01", "2025-02", "2025-03"],
+    ])
+    def test_sale_con_2_y_el_uso_sin_conectar(self, monkeypatch, capsys, argumentos):
+        def _no(*args, **kwargs):
+            raise AssertionError("con un periodo mal escrito no se conecta")
+
+        monkeypatch.setattr(cobertura, "conectar", _no)
+        with pytest.raises(SystemExit) as info:
+            cobertura._main(argumentos)
+        assert info.value.code == 2
+        captura = capsys.readouterr()
+        assert captura.out == ""
+        assert USO in captura.err
+
+
+@pytest.fixture
+def dos_meses(conn):
+    """Una concesión sin NIF el 10 de enero y otra con NIF el 10 de febrero;
+    un contrato cuyo anuncio salió el 15 de enero; las ventanas de BDNS del 15
+    de enero y del 3 de febrero, barridas."""
+    _sembrar_concesiones(conn, [
+        {"fecha_concesion": "2025-01-10", "fecha_alta": "2025-03-05", "nif_beneficiario": None},
+        {"fecha_concesion": "2025-02-10", "fecha_alta": "2025-03-05"},
+    ])
+    _sembrar_contratos(conn, [{"documento_id": "BOE-B-2025-9101"}])
+    _anunciar(conn, "BOE-B-2025-9101", "2025-01-15")
+    _sembrar_ventana_barrida(conn, "2025-01-15", "2025-02-20 06:00:00+00")
+    _sembrar_ventana_barrida(conn, "2025-02-03", "2025-02-20 06:00:00+00")
+    conn.commit()
+    return conn
+
+
+def _salida(capsys, argumentos: list[str]) -> list[str]:
+    cobertura._main(argumentos)
+    return capsys.readouterr().out.splitlines()
+
+
+class TestElPeriodo:
+    def test_sin_periodo_las_lineas_de_siempre(self, dos_meses, capsys):
+        with dos_meses.cursor() as cur:
+            cur.execute("SELECT * FROM v_cobertura ORDER BY libro, figura, ventana NULLS FIRST")
+            filas = cur.fetchall()
+        dos_meses.rollback()
+        lineas = _salida(capsys, [])
+        assert lineas == cobertura.lineas(filas)
+        assert "concesiones/no atribuidos: 1/2 = 50.000%  [concesiones vigentes]" in lineas
+
+    def test_un_mes_con_su_cabecera_y_sus_cifras(self, dos_meses, capsys):
+        lineas = _salida(capsys, ["2025-01"])
+        assert lineas[:2] == ["## periodo: 2025-01 (1 mes pedido)", FECHAS]
+        assert "concesiones/no atribuidos: 1/1 = 100.000%  [concesiones vigentes, del periodo]" in lineas
+        assert "contratos/adjudicatario sin clave: 0/1 = 0.000%  [contratos vigentes, del periodo]" in lineas
+        # De las dos ventanas barridas, sólo la de enero; y el mes, sólo enero.
+        assert [l.split(":")[0] for l in lineas if "descartes de L0/" in l] == [
+            "concesiones/descartes de L0/2025-01-15"]
+        assert [l.split(":")[0] for l in lineas if "ventanas del mes barridas/" in l] == [
+            "concesiones/ventanas del mes barridas/2025-01"]
+
+    def test_dos_meses_con_su_rotulo(self, dos_meses, capsys):
+        lineas = _salida(capsys, ["2025-01", "2025-02"])
+        assert lineas[:2] == ["## periodo: 2025-01..2025-02 (2 meses pedidos)", FECHAS]
+        assert "concesiones/no atribuidos: 1/2 = 50.000%  [concesiones vigentes, del periodo]" in lineas
+
+    def test_los_ajustes_van_en_la_transaccion_de_la_lectura(self, dos_meses):
+        anotada = ConexionQueAnota(dos_meses)
+        cobertura.leer_cobertura(anotada, cobertura.leer_periodo(["2025-02"]))
+        (lectura,) = [t for t in anotada.transacciones if t]
+        assert lectura[:3] == [
+            "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY",
+            "SET LOCAL \"boe\".\"periodo_desde\" = '2025-02-01'",
+            "SET LOCAL \"boe\".\"periodo_hasta\" = '2025-03-01'",
+        ]
+        assert lectura[-1] == cobertura.CONSULTA
+
+
+class TestSinLaMigracionDeA8b:
+    """Una base sin `0036` (O-7): sin periodo, las líneas de siempre; con
+    periodo, sale con 2 nombrando `0036`, porque cada fila sería de todo lo
+    cargado bajo la cabecera de un mes."""
+
+    @pytest.fixture
+    def hasta_0035(self, conexion_bd, monkeypatch, tmp_path):
+        directorio = tmp_path / "migraciones"
+        directorio.mkdir()
+        for fichero in Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"):
+            if fichero.name[:4] < "0036":
+                shutil.copy(fichero, directorio / fichero.name)
+        aplicar(conexion_bd, directorio)
+        conexion_bd.commit()
+        monkeypatch.setattr(cobertura, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd))
+        return conexion_bd
+
+    def test_con_periodo_sale_con_2_y_nombra_0036(self, hasta_0035, capsys):
+        with pytest.raises(SystemExit) as info:
+            cobertura._main(["2025-01"])
+        assert info.value.code == 2
+        captura = capsys.readouterr()
+        assert captura.out == ""
+        assert "migración 0036" in captura.err
+
+    def test_sin_periodo_sale_con_0(self, hasta_0035, capsys):
+        cobertura._main([])
+        assert capsys.readouterr().out.startswith("concesiones/")

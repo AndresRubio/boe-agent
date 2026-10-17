@@ -765,8 +765,9 @@ FECHAS = (
     " del día en que el BOE publicó su anuncio (dos sucesos distintos)"
 )
 
-#: La cabecera de las compañeras con un periodo, escrita aquí.
-NOTA = "(de todo lo cargado, no sólo del periodo)"
+#: Las dos cabeceras de las compañeras con un periodo (A8b, DA8b-6), escritas aquí.
+NOTA_DEL_PERIODO = "(del periodo)"
+NOTA_SIN_FECHA = "(de todo lo cargado, no tienen fecha)"
 
 
 class TestLosArgumentos:
@@ -942,18 +943,77 @@ class TestElBloqueDelPeriodo:
             " ninguna ventana con sumario; no hay ceros, hay datos sin mirar",
         ]
 
-    def test_con_periodo_las_companeras_dicen_que_son_de_todo(self):
-        cabeceras = [l for l in _informe(metricas.leer_periodo(["2025-01"]))
-                     if l.startswith("compañeras")]
-        # Doce métricas, la composición con dos libros: trece bloques.
-        assert len(cabeceras) == 13
-        assert set(cabeceras) == {f"compañeras [concesiones] {NOTA}:",
-                                  f"compañeras [contratos] {NOTA}:"}
-
     def test_sin_periodo_las_companeras_como_siempre(self):
         cabeceras = [l for l in _informe(None) if l.startswith("compañeras")]
+        # Doce métricas, la composición con dos libros: trece bloques.
         assert len(cabeceras) == 13
         assert set(cabeceras) == {"compañeras [concesiones]:", "compañeras [contratos]:"}
+
+
+#: Compañeras como las da `v_cobertura` con un periodo (`0036`): las que lo
+#: siguieron llevan la marca en su población, y las que no tienen fecha, no.
+COMPANERAS_CON_MARCA = [
+    ("concesiones", "no atribuidos", Decimal(1), Decimal(4), "concesiones vigentes, del periodo"),
+    ("concesiones", "tipo", Decimal(1), Decimal(2), "entidades con NIF"),
+    ("concesiones", "z ultima", Decimal(0), Decimal(3), "concesiones vigentes, del periodo"),
+    ("contratos", "sin dominio", Decimal(1), Decimal(2), "organos vigentes"),
+    ("contratos", "sin clave", Decimal(0), Decimal(0), "contratos vigentes, del periodo"),
+]
+
+
+class TestLasCompanerasConPeriodo:
+    """DA8b-6: con un periodo, el bloque de compañeras de cada libro se parte
+    por la marca de su población (`cobertura.MARCA_DEL_PERIODO`): primero las
+    del periodo, después las que no tienen fecha, cada una con su cabecera, y
+    la población tal como la da la vista. La regla se lee de las filas. Sin
+    base."""
+
+    def test_cada_libro_en_dos_bloques_con_su_cabecera(self):
+        filas: dict[str, list[tuple]] = {vista: [] for vista in metricas.VISTAS}
+        lineas = metricas.lineas_informe(filas, COMPANERAS_CON_MARCA, (), del_periodo=DEL_PERIODO,
+                                         periodo=metricas.leer_periodo(["2025-01"]))
+        assert _bloque(lineas, "v_metrica_fin_de_mes")[2:] == [
+            f"compañeras [concesiones] {NOTA_DEL_PERIODO}:",
+            "   no atribuidos: 1/4 = 25.000%  [concesiones vigentes, del periodo]",
+            "   z ultima: 0/3 = 0.000%  [concesiones vigentes, del periodo]",
+            f"compañeras [concesiones] {NOTA_SIN_FECHA}:",
+            "   tipo: 1/2 = 50.000%  [entidades con NIF]",
+        ]
+        assert _bloque(lineas, "v_metrica_procedimiento")[2:] == [
+            f"compañeras [contratos] {NOTA_DEL_PERIODO}:",
+            "   sin clave: 0/0 = sin denominador  [contratos vigentes, del periodo]",
+            f"compañeras [contratos] {NOTA_SIN_FECHA}:",
+            "   sin dominio: 1/2 = 50.000%  [organos vigentes]",
+        ]
+        cabeceras = [l for l in lineas if l.startswith("compañeras")]
+        assert len(cabeceras) == 2 * 13
+
+    def test_con_periodo_un_libro_sin_marca_va_entero_a_sin_fecha(self):
+        # Revisión de A8b: con periodo, una fila sin marca nunca va bajo la
+        # cabecera de siempre, que se leería como del periodo; aunque su libro
+        # no tenga ninguna marcada.
+        sin_marca_en_contratos = [f for f in COMPANERAS_CON_MARCA
+                                  if f[0] == "concesiones" or not f[4].endswith(", del periodo")]
+        filas: dict[str, list[tuple]] = {vista: [] for vista in metricas.VISTAS}
+        lineas = metricas.lineas_informe(filas, sin_marca_en_contratos, (),
+                                         del_periodo=DEL_PERIODO,
+                                         periodo=metricas.leer_periodo(["2025-01"]))
+        assert _bloque(lineas, "v_metrica_procedimiento")[2:] == [
+            f"compañeras [contratos] {NOTA_DEL_PERIODO}:",
+            f"compañeras [contratos] {NOTA_SIN_FECHA}:",
+            "   sin dominio: 1/2 = 50.000%  [organos vigentes]",
+        ]
+        assert "compañeras [contratos]:" not in lineas
+        assert "compañeras [concesiones]:" not in lineas
+
+    def test_sin_ninguna_marca_un_bloque_como_siempre(self):
+        # La tarjeta del chat llama a `lineas_companeras` con lo que lee sin
+        # periodo: ninguna fila lleva la marca, y sale la cabecera de siempre.
+        sin_marca = [f for f in COMPANERAS_CON_MARCA if not f[4].endswith(", del periodo")]
+        assert metricas.lineas_companeras("contratos", sin_marca) == [
+            "compañeras [contratos]:",
+            "   sin dominio: 1/2 = 50.000%  [organos vigentes]",
+        ]
 
 
 class _CursorQueAnota:
@@ -1107,13 +1167,25 @@ class TestElPeriodoSobreDosMeses:
         assert _meses_de_fin_de_mes(lineas) == ["2025-02"]
         assert "   2025-02 · 1 · 500" in " ".join(_bloque(lineas, "v_metrica_fin_de_mes"))
         assert _bloque(lineas, "v_metrica_concentracion_organo")[0].endswith("(0 filas)")
-        assert f"compañeras [contratos] {NOTA}:" in lineas
+        # A8b: las compañeras de febrero también. El contrato de enero no está
+        # en ninguna del periodo, y la que no tiene fecha lo cuenta.
+        companeras = _bloque(lineas, "v_metrica_concentracion_organo")[2:]
+        assert companeras[0] == f"compañeras [contratos] {NOTA_DEL_PERIODO}:"
+        assert ("   adjudicatario sin clave: 0/0 = sin denominador"
+                "  [contratos vigentes, del periodo]") in companeras
+        sin_fecha = companeras[companeras.index(f"compañeras [contratos] {NOTA_SIN_FECHA}:"):]
+        assert ("   contrato sin fecha de publicación: 0/1 = 0.000%"
+                "  [contratos vigentes (sin anuncio en L0: fuera de todo periodo)]") in sin_fecha
+        assert ("   no atribuidos: 0/1 = 0.000%  [concesiones vigentes, del periodo]"
+                in _bloque(lineas, "v_metrica_fin_de_mes"))
         assert "compañeras [contratos]:" not in lineas
 
     def test_enero_con_su_contrato(self, dos_meses, capsys):
         lineas = _ejecutar(capsys, ["2025-01"])
         assert _meses_de_fin_de_mes(lineas) == ["2025-01"]
         assert _bloque(lineas, "v_metrica_concentracion_organo")[0].endswith("(1 filas)")
+        assert ("   adjudicatario sin clave: 0/1 = 0.000%  [contratos vigentes, del periodo]"
+                in _bloque(lineas, "v_metrica_concentracion_organo"))
 
 
 #: Las tres vistas de `0035` (A5), escritas aquí y no leídas del módulo.
@@ -1160,6 +1232,38 @@ class TestSinLaMigracionDeA5:
         for vista in VISTAS_DE_A5:
             assert f"{vista} (migración 0035)" in captura.err, vista
         assert "UndefinedTable" not in captura.err
+
+
+class TestSinLaMigracionDeA8b:
+    """Una base sin `0036` (5433 hasta que el dueño la aplique, O-7): sin
+    periodo, el informe de siempre; con periodo sale con 2 nombrando `0036`,
+    porque sus compañeras serían de todo lo cargado bajo la cabecera de un mes
+    (DA8b-6). El rol de las páginas no lee `v_periodo`, así que se sabe por
+    las filas: ninguna lleva la marca."""
+
+    @pytest.fixture
+    def hasta_0035(self, conexion_bd, monkeypatch, tmp_path):
+        directorio = tmp_path / "migraciones"
+        directorio.mkdir()
+        for fichero in Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"):
+            if fichero.name[:4] < "0036":
+                shutil.copy(fichero, directorio / fichero.name)
+        aplicar(conexion_bd, directorio)
+        conexion_bd.commit()
+        monkeypatch.setattr(metricas, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd))
+        return conexion_bd
+
+    def test_con_periodo_sale_con_2_y_nombra_0036(self, hasta_0035, capsys):
+        with pytest.raises(SystemExit) as info:
+            metricas._main(["2025-01"])
+        assert info.value.code == 2
+        captura = capsys.readouterr()
+        assert captura.out == ""
+        assert "migración 0036" in captura.err
+
+    def test_sin_periodo_el_informe_de_siempre(self, hasta_0035, capsys):
+        lineas = _ejecutar(capsys)
+        assert "compañeras [contratos]:" in lineas
 
 
 def test_cada_relacion_sale_de_su_migracion():

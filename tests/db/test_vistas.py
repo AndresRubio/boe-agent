@@ -20,6 +20,7 @@ sintético a propósito -- nunca del plan ni del diseño.
 """
 
 import hashlib
+import re
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -1031,7 +1032,12 @@ class TestLosDosGranos:
         # la convierte a fecha, que es lo que la haría caer ante un valor
         # que no lo sea.
         definicion = _fila(conn, "SELECT pg_get_viewdef('v_cobertura'::regclass)")[0]
-        assert "::date" not in definicion
+        # Desde `0036` (A8b) la vista convierte a fecha dos literales, los
+        # topes del periodo cuando no hay ajuste ('-infinity' e 'infinity'), y
+        # compara cada `ventana` como texto (`0036` (d)). Lo que se vigila es
+        # que no convierta nada más.
+        convertidos = set(re.findall(r"('[^']*'|[\w.]+\)?)::date\b", definicion))
+        assert convertidos <= {"'-infinity'", "'infinity'"}, convertidos
         # Desde `0017`, `v_cobertura` lee `v_ventanas_barridas`, que SÍ
         # convierte `ventana::date` -- una conversión anidada que
         # `pg_get_viewdef` de arriba no ve. Es segura porque `l0_paginas`

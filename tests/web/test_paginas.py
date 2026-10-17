@@ -192,6 +192,12 @@ def _lineas_de_metricas(admin, periodo=None):
                                    del_periodo=leida.del_periodo, periodo=periodo)
 
 
+def _lineas_de_cobertura(admin, meses):
+    """Las líneas de `comandos.cobertura` para el periodo de `meses` (A8b)."""
+    periodo = metricas.leer_periodo(meses)
+    return cobertura.lineas_cobertura(cobertura.leer_cobertura(admin, periodo), periodo)
+
+
 def _lineas_de_ficha(admin, texto, forma=None):
     """Las líneas de `comandos.ficha` para `texto`. Con `forma`, exige antes
     que la resolución sea de esa clase: sin eso, una siembra que dejara de
@@ -210,6 +216,10 @@ def _lineas_de_ficha(admin, texto, forma=None):
 PAGINAS = {
     "/": _lineas_de_inicio,
     "/cobertura": lambda admin: cobertura.lineas(cobertura.leer_cobertura(admin)),
+    "/cobertura?desde=&hasta=": lambda admin: cobertura.lineas(cobertura.leer_cobertura(admin)),
+    "/cobertura?desde=2025-01": lambda admin: _lineas_de_cobertura(admin, ["2025-01"]),
+    "/cobertura?desde=2024-12&hasta=2025-02": lambda admin: _lineas_de_cobertura(
+        admin, ["2024-12", "2025-02"]),
     "/retrasos": lambda admin: retrasos.lineas_retrasos(retrasos.leer_retrasos(admin)),
     "/metricas": lambda admin: _lineas_de_metricas(admin),
     "/metricas?desde=&hasta=": lambda admin: _lineas_de_metricas(admin),
@@ -327,6 +337,30 @@ def test_un_periodo_mal_pedido_es_un_400_que_dice_la_forma_sin_conectar(params, 
     ]
     assert 'class="aviso-error' in respuesta.text
     assert "Traceback" not in respuesta.text
+
+
+@pytest.mark.parametrize("params, motivo", (
+    ({"desde": "2025-13"}, "'2025-13' no es un mes AAAA-MM (de 01 a 12)"),
+    ({"desde": "2025-03", "hasta": "2025-01"}, "2025-03 es posterior a 2025-01"),
+    ({"hasta": "2025-02"}, "hasta sin desde: el periodo empieza por desde"),
+))
+def test_un_periodo_mal_pedido_en_la_cobertura_es_un_400_sin_conectar(params, motivo):
+    # A8b (DA8b-6): `/cobertura` toma el periodo de `/metricas`, y su página de
+    # error dice la forma con su propia ruta.
+    respuesta = _cliente_sin_base().get("/cobertura", params=params)
+    assert respuesta.status_code == 400
+    assert lineas_de(respuesta.text) == [
+        motivo,
+        "el periodo se pide en meses AAAA-MM: /cobertura?desde=AAAA-MM (ese mes) o"
+        " /cobertura?desde=AAAA-MM&hasta=AAAA-MM (de uno a otro, los dos incluidos)",
+    ]
+    assert 'class="aviso-error' in respuesta.text
+
+
+def test_la_cobertura_de_un_mes_dice_su_periodo_y_lleva_la_marca(demo):
+    lineas = lineas_de(demo["cliente"].get("/cobertura", params={"desde": "2025-01"}).text)
+    assert lineas[0] == "## periodo: 2025-01 (1 mes pedido)"
+    assert any(l.endswith(", del periodo]") for l in lineas)
 
 
 def test_la_cabecera_no_dice_un_periodo_escrito_a_mano():

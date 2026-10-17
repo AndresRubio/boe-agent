@@ -255,3 +255,23 @@ Design: [`2026-10-17-unidad-a5-metricas-contratos-design.md`](2026-10-17-unidad-
 - **After `0034` and `0035` on a clone of 5433** (2026-10-17): `metricas` exits 0, the nine
   older blocks print the same bytes, and the three new blocks have 185, 942 and 1,107 rows;
   `metricas 2025-02` gives 124, 497 and 541.
+
+## The coverage companions per month — measured 2026-10-17 (A8b, PROGRESS §61)
+
+A clone of 5433 with `0034`–`0036` applied, `cobertura 2025-01` and `cobertura 2025-02`; the same
+figures came from `0036`'s body run on 5433 inside a rolled-back transaction. Design:
+[`2026-10-17-unidad-a8b-cobertura-periodo-design.md`](2026-10-17-unidad-a8b-cobertura-periodo-design.md) §1.3.
+
+- Contracts: current rows 825 in January and 823 in February (1,648 together), lots 784 and 757
+  (1,541), announcements attempted 635 and 603 (1,238). `adjudicatario sin clave` 71/825 and
+  94/823 (165/1,648).
+- **`dinero sin clave` differs by month: €232,869,062.66 of €1,059,115,831.20 (22.0%) in January,
+  €73,014,770.33 of €970,640,476.86 (7.5%) in February**, against 15.1% over both. Lots with
+  several winners: 15/784 and 6/757.
+- Grants: current grants 41,178 and 50,058 (91,236). `convocatoria sin ruta clasificada` counts
+  1,135 and 2,240 convocatorias, which add to more than the 3,163 of both months together because
+  212 award in both; it is the one figure whose months do not add.
+- With no period, `v_cobertura` returns 0032's 149 rows unchanged and one more,
+  `contrato sin fecha de publicación`, 0/1,648. A full read takes 1.50–1.57 s on 5433 (1.42–1.64 s
+  before `0036`).
+
