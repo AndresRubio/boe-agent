@@ -55,6 +55,14 @@ TABLAS_EXIGIDAS = (
 
 CONSULTA = "SELECT * FROM v_cobertura ORDER BY libro, figura, ventana NULLS FIRST"
 
+#: Lo que lleva detrás la `poblacion` de cada fila sin ventana que siguió el
+#: periodo (`0036`, A8b, DA8b-2): `v_periodo.marca` con un periodo puesto, y
+#: `''` sin él. Las dos filas de las dimensiones y `contrato sin fecha de
+#: publicación` no la llevan nunca; las filas con ventana tampoco, porque ya
+#: nombran su día o su mes. Una copia del literal de `0036`, atada por
+#: `tests/db/test_cobertura_texto.py`.
+MARCA_DEL_PERIODO = ", del periodo"
+
 
 def leer_cobertura(conn) -> list[tuple]:
     """Las filas de `v_cobertura` en el orden del informe. Lanza

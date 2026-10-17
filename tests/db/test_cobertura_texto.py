@@ -14,6 +14,10 @@ ata: se ponen rojas cuando se mueve el lado de Python.
   retención de la conciliación** (`concesiones_versionadas`): las dos cuentan
   cada registro una vez, y dos copias de "quién es un registro" divergen el día
   en que una cambia.
+- **La marca del periodo y los dos ajustes son los de `v_periodo`** (`0036`,
+  A8b): `cobertura.MARCA_DEL_PERIODO` es lo que `v_periodo.marca` vale con un
+  periodo puesto, y los lectores parten las compañeras por ella; los nombres
+  de los ajustes de Python son los que `v_periodo` lee.
 
 Lee la ÚLTIMA definición de `v_cobertura` (`ultima_que_define_vista`), no
 `0032`: la migración que la redefina pasa por aquí. Sin comentarios
@@ -24,6 +28,8 @@ from __future__ import annotations
 
 import re
 
+from boe_agent.comandos import cobertura
+from boe_agent.comandos.metricas import AJUSTE_DESDE, AJUSTE_HASTA
 from boe_agent.db import concesiones_versionadas
 from boe_agent.db.documentos_integros import ENDPOINT_ANUNCIO
 from boe_agent.parseo import anuncios
@@ -85,3 +91,23 @@ class TestUnRegistroEsLaMismaClaveEnLaVistaYEnLaRetencion:
         claves = re.findall(r"coalesce\s*\(\s*'id:'.*?\bposicion\s*\)", _cuerpo(), flags=re.DOTALL)
         assert claves, "v_cobertura no lleva ninguna clave de registro de cuarentena"
         assert {_plana(c) for c in claves} == {retencion}, claves
+
+
+class TestLaMarcaDelPeriodoEsLaDeVPeriodo:
+    """`v_periodo` (su última definición, `0036`) vale `''` sin periodo y la
+    marca con él; las filas periodizadas de `v_cobertura` la pegan a su
+    `poblacion`, y Python la busca con `cobertura.MARCA_DEL_PERIODO`."""
+
+    def _cuerpo(self) -> str:
+        camino = ultima_que_define_vista("v_periodo")
+        return cuerpo_de_vista(camino.read_text(encoding="utf-8"), "v_periodo")
+
+    def test_la_marca_de_python_es_la_de_la_vista(self):
+        cuerpo = self._cuerpo()
+        assert re.findall(r"\bELSE\s+'([^']*)'\s+END\s+AS\s+marca\b", cuerpo) == [
+            cobertura.MARCA_DEL_PERIODO]
+        assert re.findall(r"\bTHEN\s+'([^']*)'", cuerpo) == [""]
+
+    def test_los_ajustes_de_python_son_los_que_lee_la_vista(self):
+        leidos = re.findall(r"\bcurrent_setting\s*\(\s*'([^']*)'", self._cuerpo())
+        assert set(leidos) == {AJUSTE_DESDE, AJUSTE_HASTA}, leidos
