@@ -17,7 +17,7 @@ ata: se ponen rojas cuando se mueve el lado de Python.
 - **La marca del periodo y los dos ajustes son los de `v_periodo`** (`0036`,
   A8b): `cobertura.MARCA_DEL_PERIODO` es lo que `v_periodo.marca` vale con un
   periodo puesto, y los lectores parten las compañeras por ella; los nombres
-  de los ajustes de Python son los que `v_periodo` lee.
+  de los ajustes de `dominio.periodo` son los que `v_periodo` lee.
 
 Lee la ÚLTIMA definición de `v_cobertura` (`ultima_que_define_vista`), no
 `0032`: la migración que la redefina pasa por aquí. Sin comentarios
@@ -29,9 +29,9 @@ from __future__ import annotations
 import re
 
 from boe_agent.comandos import cobertura
-from boe_agent.comandos.metricas import AJUSTE_DESDE, AJUSTE_HASTA
 from boe_agent.db import concesiones_versionadas
 from boe_agent.db.documentos_integros import ENDPOINT_ANUNCIO
+from boe_agent.dominio.periodo import AJUSTE_DESDE, AJUSTE_HASTA
 from boe_agent.parseo import anuncios
 from tests.apoyo.migracion_texto import cuerpo_de_vista, ultima_que_define_vista
 

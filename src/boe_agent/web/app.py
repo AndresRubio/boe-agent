@@ -256,11 +256,16 @@ MENSAJE_CUPO_DIA = "la demo ha agotado las preguntas de hoy: vuelve mañana"
 MENSAJE_OCUPADO = "hay otra pregunta en marcha: vuelve a intentarlo en unos segundos"
 
 
-#: Lo que dice la página de un periodo mal pedido, debajo del motivo (DA8-6).
-FORMA_DEL_PERIODO = (
-    "el periodo se pide en meses AAAA-MM: /metricas?desde=AAAA-MM (ese mes) o"
-    " /metricas?desde=AAAA-MM&hasta=AAAA-MM (de uno a otro, los dos incluidos)"
-)
+def forma_del_periodo(ruta: str) -> str:
+    """Lo que dice la página `ruta` de un periodo mal pedido, debajo del
+    motivo (DA8-6; `/cobertura` desde A8b, DA8b-6)."""
+    return (
+        f"el periodo se pide en meses AAAA-MM: {ruta}?desde=AAAA-MM (ese mes) o"
+        f" {ruta}?desde=AAAA-MM&hasta=AAAA-MM (de uno a otro, los dos incluidos)"
+    )
+
+
+FORMA_DEL_PERIODO = forma_del_periodo("/metricas")
 
 
 def periodo_de_la_peticion(desde: str, hasta: str) -> metricas.Periodo | None:
@@ -383,10 +388,15 @@ def crear_app(config: Configuracion) -> FastAPI:
                       clave="inicio", activo="inicio")
 
     @app.get("/cobertura", response_class=HTMLResponse)
-    def pagina_cobertura(request: Request):
+    def pagina_cobertura(request: Request, desde: str = "", hasta: str = ""):
+        try:
+            periodo = periodo_de_la_peticion(desde, hasta)
+        except metricas.PeriodoNoValido as exc:
+            return pagina(request, "cobertura", [str(exc), forma_del_periodo("/cobertura")],
+                          clave="error", estado=400, con_enlaces=False)
         with conexion() as conn:
-            filas = cobertura.leer_cobertura(conn)
-        return pagina(request, "cobertura", cobertura.lineas(filas),
+            filas = cobertura.leer_cobertura(conn, periodo)
+        return pagina(request, "cobertura", cobertura.lineas_cobertura(filas, periodo),
                       clave="cobertura", activo="cobertura")
 
     @app.get("/retrasos", response_class=HTMLResponse)
