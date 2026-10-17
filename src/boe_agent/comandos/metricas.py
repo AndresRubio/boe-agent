@@ -76,7 +76,7 @@ from boe_agent.comandos.cobertura import lineas_periodo
 from boe_agent.db.conexion import conectar
 from boe_agent.db.entidades import Cuota
 from boe_agent.db.ficha import CONSULTA_PERIODO, FIGURAS_DE_PERIODO
-from boe_agent.db.lectura import FUNCION_DE_0029, exigir_funciones, leer_varias
+from boe_agent.db.lectura import leer_varias
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.dominio.clasificador_ruta import ORDEN_CLASES, VERSION, Evaluacion, evaluar
 from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
@@ -248,14 +248,11 @@ USO = (
     "   (sin meses: todo lo cargado; uno: ese mes; dos: de uno a otro, los dos incluidos)"
 )
 
-#: La vista de `0033` que lee los dos ajustes. Se exige sólo con un periodo:
-#: sin ella las vistas no lo leerían, y el informe saldría de todo lo
-#: cargado con la cabecera de un mes. Sin periodo no hace falta, y una base
-#: aún sin `0033` sigue dando el informe de siempre. No está en
-#: `TABLAS_EXIGIDAS`: el rol de las páginas no la lee (la lee la métrica, con
-#: los derechos de su dueño), y esa lista es la de sus permisos. Si falta, el
-#: mensaje la nombra con `0033` (`migraciones.MIGRACION_DE_RELACION`).
-VISTA_DEL_PERIODO = "v_periodo"
+#: `v_periodo` (`0033`), la vista que lee los dos ajustes, no se exige aparte:
+#: las tres vistas de `0035`, que están en `TABLAS_EXIGIDAS`, la leen, así que
+#: una base que las tiene la tiene. Tampoco está en `TABLAS_EXIGIDAS`: el rol
+#: de las páginas no la lee (la lee la métrica, con los derechos de su dueño),
+#: y esa lista es la de sus permisos.
 
 #: Los dos ajustes que lee `v_periodo` (`0033`): el primer día del primer
 #: mes y el primer día del mes siguiente al último (semiabierto).
@@ -756,26 +753,25 @@ _DEL_PERIODO = "periodo"
 def leer_metricas(conn, periodo: Periodo | None = None) -> Lectura:
     """Las filas de cada vista de `VISTAS`, las compañeras sin ventana y las
     filas del periodo de los datos, todas en UNA transacción de sólo lectura
-    (`leer_varias`); con `periodo`, sus dos ajustes (`Periodo.ajustes`) se
-    ponen con `SET LOCAL` antes de la primera consulta, y se exige
-    `VISTA_DEL_PERIODO`. Comprueba antes, en su propia transacción, la
-    función de `0029`. Lanza `EsquemaIncompleto` (sin envolverla). No cierra
-    `conn`; las dos transacciones se deshacen.
+    (`leer_varias`), que antes de la primera consulta comprueba
+    `TABLAS_EXIGIDAS`; con `periodo`, sus dos ajustes (`Periodo.ajustes`) se
+    ponen con `SET LOCAL` antes de todo. Lanza `EsquemaIncompleto` (sin
+    envolverla). No cierra `conn`; la transacción se deshace.
 
     Por qué una sola: los ajustes de `SET LOCAL` mueren con su transacción,
     y una vista leída en otra saldría de todo lo cargado bajo la cabecera de
     un mes; y una instantánea para todo hace que las métricas, sus
     compañeras y el periodo describan los mismos datos (pendientes D5).
-    `0029` añade `euros_compartidos` a vistas que `0028` ya tiene: sin la
-    comprobación, el primer `SELECT` que la lee fallaría con
-    `UndefinedColumn`."""
-    exigir_funciones(conn, tablas=TABLAS_EXIGIDAS, firmas=(FUNCION_DE_0029,))
+    Por qué basta con las tablas: las tres vistas de `0035` leen `v_periodo`
+    (`0033`) y las columnas de `0029`, así que una base que las tiene tiene
+    también esas dos migraciones; una que no, sale nombrándolas con la suya
+    (`migraciones.MIGRACION_DE_RELACION`). Hasta A5 se comprobaban aparte la
+    función de `0029` y, con periodo, `v_periodo`: ya no podían faltar solas."""
     consultas: dict = {vista: (_consulta(vista), None) for vista in VISTAS}
     consultas[_COMPANERAS] = (CONSULTA_COMPANERAS, None)
     consultas[_DEL_PERIODO] = (CONSULTA_PERIODO, {"figuras": list(FIGURAS_DE_PERIODO)})
-    tablas = TABLAS_EXIGIDAS if periodo is None else (*TABLAS_EXIGIDAS, VISTA_DEL_PERIODO)
     leidas = leer_varias(
-        conn, tablas=tablas, consultas=consultas,
+        conn, tablas=TABLAS_EXIGIDAS, consultas=consultas,
         ajustes=None if periodo is None else periodo.ajustes(),
     )
     return Lectura(
@@ -799,9 +795,8 @@ def _main(argv: list[str] | None = None) -> None:
 
     Por qué: aplicar migraciones congela sus checksums para siempre, y ese
     gesto se reserva al propietario; una base sin `0019` no tiene métricas
-    que leer, y una sin `0029` (`clave_adjudicatario(text,text)`) tiene las
-    vistas pero no `euros_compartidos`: decirlo, nombrando la migración que
-    falta, es la única salida honesta. El error de `regex-v1`
+    que leer, y una sin `0035` no tiene las tres de contratos de A5: decirlo,
+    nombrando lo que falta, es la única salida honesta. El error de `regex-v1`
     se mide antes de conectar, en los dos meses: sin él no hay horquilla, y
     sin horquilla no se abre la base."""
     try:

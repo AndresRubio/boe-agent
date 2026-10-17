@@ -59,6 +59,8 @@ FILAS = (
     ("BOE-B-2025-9208", None, B, "BETA, S.L.", "400.00", ORGANO_DOS, "2025-02-03"),
     ("BOE-B-2025-9209", None, B, "BETA, S.L.", "50.00", ORGANO_UNO, "2025-02-04"),
     ("BOE-B-2025-9210", None, None, "PERSONA SIN NIF", "76.00", ORGANO_TRES, "2025-01-17"),
+    # Un contrato de A sin comprador: no entra en ninguna de las tres.
+    ("BOE-B-2025-9211", None, A, "ALFA, S.A.", "33.00", None, "2025-01-18"),
     # La lápida: no cuenta en nada.
     ("BOE-B-2025-9299", None, A, "ALFA, S.A.", "99999.00", ORGANO_UNO, "2025-02-05"),
 )
@@ -105,14 +107,15 @@ def sembrada(conn):
 
     Órgano dos (S2801213F): A 500, B 400; 900, top-3 900 (sólo hay dos).
     Órgano tres (S2830149G): un contrato sin NIF de 76: 0 adjudicatarios, top-3
-    nulo.
+    nulo. 9211 (A, 33, sin `nif_organo`) no está en ninguna vista.
 
     Por adjudicatario: A, 3 contratos (9201, 9206, 9207) en 2 órganos, propio
     500 + 500, el principal empata y va el `nif_organo` menor, Q2826000H;
     compartido 1.000. B, 4 contratos (9202, 9206, 9209, 9208), propio 350 + 400,
     principal S2801213F (el dinero manda, no el NIF); compartido 1.000. C, 1,
     200. G, 2 (los dos lotes de 9203), 200. H, 1, sólo el lote compartido:
-    propio 0, compartido 1.000.
+    propio 0, compartido 1.000, y ningún órgano principal (nulo), porque
+    ninguno le da dinero propio.
 
     Enero: todo menos 9208, 9209 y la lápida. Febrero: 9208 y 9209."""
     _sembrar_contratos(conn, [_contrato(i, *fila[:-1]) for i, fila in enumerate(FILAS)])
@@ -163,7 +166,7 @@ class TestLaDependenciaDelAdjudicatario:
              Decimal("1000.00")),
             ("contratos", C, 1, 1, Decimal("200.00"), Decimal("200.00"), ORGANO_UNO,
              Decimal("0")),
-            ("contratos", H, 1, 1, Decimal("0"), Decimal("0"), ORGANO_UNO,
+            ("contratos", H, 1, 1, Decimal("0"), Decimal("0"), None,
              Decimal("1000.00")),
             ("contratos", B, 4, 2, Decimal("750.00"), Decimal("400.00"), ORGANO_DOS,
              Decimal("1000.00")),
@@ -188,15 +191,25 @@ class TestLosParesOrganoAdjudicatario:
             ("contratos", ORGANO_DOS, B, 1, 1, 1, Decimal("400.00"), Decimal("0")),
         ]
 
-    def test_un_par_sin_anuncio_en_l0_sigue_con_cero_meses(self, conn):
+    def test_un_par_sin_ningun_dia_en_l0_sigue_con_los_meses_nulos(self, conn):
         # DA5-3: un anuncio sin fila en L0 no añade ningún mes, y el par no
-        # desaparece por eso.
+        # desaparece por eso; sin ningún mes conocido, `meses_distintos` es nulo
+        # y no 0: lo que falta no se imprime como cero.
         _sembrar_contratos(conn, [_contrato(0, "BOE-B-2025-9301", None, A, "ALFA, S.A.",
                                             "10.00", ORGANO_UNO)])
         conn.commit()
         assert _leer(conn, self.CONSULTA) == [
-            ("contratos", ORGANO_UNO, A, 1, 1, 0, Decimal("10.00"), Decimal("0")),
+            ("contratos", ORGANO_UNO, A, 1, 1, None, Decimal("10.00"), Decimal("0")),
         ]
+
+    def test_un_contrato_sin_comprador_no_entra(self, sembrada):
+        # 9211: A, sin `nif_organo`. Ningún par sin órgano, y A sigue con sus
+        # tres contratos en dos órganos (las cifras exactas, más arriba).
+        assert _leer(sembrada, "SELECT count(*) FROM v_metrica_pares_organo_adjudicatario"
+                               " WHERE nif_organo IS NULL") == [(0,)]
+        assert _leer(sembrada, "SELECT contratos, organos, euros"
+                               "  FROM v_metrica_dependencia_adjudicatario"
+                               f" WHERE nif = '{A}'") == [(3, 2, Decimal("1000.00"))]
 
     def test_un_anuncio_con_dos_dias_cuenta_su_mes_y_no_infla_nada(self, conn):
         # 0 en 5433 (diseño §1), pero la forma del agregado lo admite: el
@@ -243,13 +256,26 @@ class TestElPeriodo:
             (2, 2, 1, Decimal("300.00"), Decimal("1000.00"))]
         assert _leer(sembrada, consulta, FEBRERO) == [(1, 1, 1, Decimal("50.00"), Decimal("0"))]
 
+    @pytest.fixture
+    def con_el_1_de_febrero(self, sembrada):
+        """`sembrada` y un contrato más de A en el órgano dos, de 1.000,00, cuyo
+        anuncio salió el 1 de febrero: el primer día fuera de enero. Un
+        `f.fecha <= q.hasta` lo metería en enero (el par órgano dos-A tiene ya
+        un anuncio de enero, 9207, así que también sus meses)."""
+        _sembrar_contratos(sembrada, [_contrato(50, "BOE-B-2025-9212", None, A, "ALFA, S.A.",
+                                                "1000.00", ORGANO_DOS)])
+        _anunciar(sembrada, "BOE-B-2025-9212", "2025-02-01")
+        sembrada.commit()
+        return sembrada
+
     @pytest.mark.parametrize("vista", NUEVAS)
     @pytest.mark.parametrize("mes", [ENERO, FEBRERO], ids=["enero", "febrero"])
-    def test_un_mes_es_la_vista_de_solo_ese_mes(self, sembrada, vista, mes):
+    def test_un_mes_es_la_vista_de_solo_ese_mes(self, con_el_1_de_febrero, vista, mes):
         # Diseño §4: la vista con un periodo es la vista sin periodo sobre sólo
         # los contratos de ese periodo. Los de fuera se cierran en una
         # transacción que se deshace; un anuncio cae entero en un mes, así que
         # ningún lote se parte.
+        sembrada = con_el_1_de_febrero
         consulta = f"SELECT * FROM {vista}"
         con_periodo = sorted(_leer(sembrada, consulta, mes), key=repr)
         desde, hasta = mes

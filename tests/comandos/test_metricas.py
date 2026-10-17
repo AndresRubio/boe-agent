@@ -87,9 +87,16 @@ class ConexionQueNoSeCierra:
 
 
 def _uno(conn, consulta: str, parametros=()):
-    with conn.cursor() as cur:
-        cur.execute(consulta, parametros)
-        return cur.fetchone()
+    """La primera fila de `consulta`, y la transacción deshecha: `leer_metricas`
+    exige una conexión sin transacción abierta (`leer_varias`), y una lectura
+    del test antes de `_main` no puede dejarle una. Toda siembra se confirma
+    antes."""
+    try:
+        with conn.cursor() as cur:
+            cur.execute(consulta, parametros)
+            return cur.fetchone()
+    finally:
+        conn.rollback()
 
 
 def _ejecutar(capsys, argumentos: list[str] | None = None) -> list[str]:
@@ -418,8 +425,9 @@ class TestLasMetricasDeA5:
     El órgano: 9.500,00 de lotes; A tiene 500,00 de dinero propio y B, 0; top-3
     = 500,00 + 0 = 500,00, el 5,263 %. A: 2 contratos, 1 órgano, principal
     500,00 de 500,00, compartido 9.000,00. B sólo tiene el lote compartido:
-    principal 0 de 0, que es `sin denominador` y no un 0 %. Los pares: sin
-    anuncio en L0, 0 meses."""
+    principal 0 de 0, que es `sin denominador` y no un 0 %, y ningún órgano
+    principal (`-`). Los pares: sin ningún día en L0, sus meses son nulos
+    (`-`), nunca 0."""
 
     @pytest.fixture
     def con_un_lote_compartido(self, conn):
@@ -466,7 +474,7 @@ class TestLasMetricasDeA5:
             " · organo_principal · euros_compartidos",
             "   A08435356 · 2 · 1 · 500.00 · principal = 500.00/500.00 = 100.000%"
             " · Q2826000H · 9000.00",
-            "   B12345674 · 1 · 1 · 0 · principal = 0/0 = sin denominador · Q2826000H · 9000.00",
+            "   B12345674 · 1 · 1 · 0 · principal = 0/0 = sin denominador · - · 9000.00",
         ]
         assert bloque[4] == "compañeras [contratos]:"
 
@@ -476,8 +484,8 @@ class TestLasMetricasDeA5:
             "## v_metrica_pares_organo_adjudicatario [contratos] (2 filas)",
             "   nif_organo · nif · contratos · anuncios · meses_distintos · euros"
             " · euros_compartidos",
-            "   Q2826000H · A08435356 · 2 · 2 · 0 · 500.00 · 9000.00",
-            "   Q2826000H · B12345674 · 1 · 1 · 0 · 0 · 9000.00",
+            "   Q2826000H · A08435356 · 2 · 2 · - · 500.00 · 9000.00",
+            "   Q2826000H · B12345674 · 1 · 1 · - · 0 · 9000.00",
         ]
         assert bloque[4] == "compañeras [contratos]:"
 
@@ -621,6 +629,15 @@ class TestElOrdenPorDinero:
             ("Q2866001G", "B96863766", "1000.00", "3"),
             ("Q2826000H", "G28197564", "1000.00", "4"),
             ("Q2866001G", "G28197564", "1000.00", "4"),
+            # Tres lotes más de 700,00 en un cuarto órgano y en el procedimiento 2
+            # (A5, revisión), que no tocan los empates de arriba: con ocho pares la
+            # ordenación de PostgreSQL deja de ser una inserción estable, y sin el
+            # NIF como último desempate los pares empatados de un mismo órgano salen
+            # desordenados (visto rojo quitándolo). Con cinco pares el orden natural
+            # del agregado ya era (órgano, NIF), y quitar el NIF no se veía.
+            ("Q2801660H", "A28017895", "700.00", "2"),
+            ("Q2801660H", "B28015865", "700.00", "2"),
+            ("Q2801660H", "A80907397", "700.00", "2"),
         ]
         _sembrar_contratos(conn, [
             {"documento_id": f"BOE-B-2025-{81_000 + i}", "nif_organo": organo,
@@ -703,10 +720,10 @@ class TestSoloLee:
         # S9d, tarea 2. `0028` tiene las vistas de antes, pero `euros_compartidos`
         # de dos de ellas sale de `0029`: sin comprobar el esquema, el primer
         # `SELECT` fallaría con `UndefinedColumn`. Desde A5 una base sin `0029`
-        # tampoco tiene las tres vistas de `0035`, y `exigir_funciones` nombra
-        # una tabla ausente antes que una función: el mensaje nombra las vistas
-        # con su migración. Que la función de `0029` se nombre con la suya lo
-        # sigue fijando `tests/comandos/test_ficha.py`.
+        # tampoco tiene las tres vistas de `0035`, que leen sus columnas, y
+        # `metricas` ya no comprueba la función de `0029` aparte: el mensaje
+        # nombra las vistas con su migración. Que la función de `0029` se nombre
+        # con la suya lo sigue fijando `tests/comandos/test_ficha.py`.
         hasta_0028 = tmp_path / "migraciones"
         hasta_0028.mkdir()
         for fichero in Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"):
@@ -997,8 +1014,8 @@ class ConexionQueAnota:
 
 class TestUnaSolaTransaccion:
     """DA8-5: las doce vistas, las compañeras y el periodo, en UNA
-    transacción, con los dos `SET LOCAL` antes de la primera; la función de
-    `0029` se comprueba antes, en la suya."""
+    transacción, con los dos `SET LOCAL` antes de la primera, y ninguna otra:
+    desde A5 no hay una comprobación aparte de la función de `0029`."""
 
     def _transacciones(self, conn, periodo) -> list[list[str]]:
         anotada = ConexionQueAnota(conn)
@@ -1006,8 +1023,7 @@ class TestUnaSolaTransaccion:
         return [t for t in anotada.transacciones if t]
 
     def test_con_periodo_los_ajustes_antes_de_todas_las_lecturas(self, sembrada):
-        comprobacion, datos = self._transacciones(sembrada, metricas.leer_periodo(["2025-02"]))
-        assert not any("v_metrica_" in c for c in comprobacion)
+        (datos,) = self._transacciones(sembrada, metricas.leer_periodo(["2025-02"]))
         assert datos[0] == "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
         assert datos[1:3] == [
             "SET LOCAL \"boe\".\"periodo_desde\" = '2025-02-01'",
@@ -1019,7 +1035,7 @@ class TestUnaSolaTransaccion:
             assert sum(lectura in c for c in datos[3:]) == 1, lectura
 
     def test_sin_periodo_una_sola_y_sin_ajustes(self, sembrada):
-        comprobacion, datos = self._transacciones(sembrada, None)
+        (datos,) = self._transacciones(sembrada, None)
         assert not any("SET LOCAL" in c for c in datos)
         for vista in metricas.VISTAS:
             assert sum(f"FROM {vista} ORDER BY" in c for c in datos) == 1, vista
@@ -1111,13 +1127,15 @@ VISTAS_DE_A5 = (
 class TestSinLaMigracionDeA5:
     """Una base sin `0035` (5433 hasta que el dueño la aplique, O-7): el
     informe no sale, con periodo o sin él, y el mensaje nombra las tres vistas
-    con su migración, como hacían `0026` y `0027` con las suyas.
+    con su migración (`MIGRACION_DE_RELACION`). Es lo que pasó con `0026` y
+    `0027`: sus vistas entraron en `TABLAS_EXIGIDAS`, y `metricas` salía con 2
+    en una base sin ellas hasta que el dueño las aplicó.
 
     Hasta A5 aquí se probaba una base sin `0033`: sin periodo daba el informe
     de siempre, y con periodo salía con 2 nombrando `v_periodo`. Una base sin
     `0033` no tiene `0035` (las vistas de `0035` leen `v_periodo`), así que ya
-    no da informe con ni sin periodo; `v_periodo (migración 0033)` queda en
-    `MIGRACION_DE_RELACION` y lo fija `test_cada_relacion_sale_de_su_migracion`."""
+    no da informe con ni sin periodo, y `metricas` ya no exige `v_periodo`
+    aparte."""
 
     @pytest.fixture
     def hasta_0034(self, conexion_bd, monkeypatch, tmp_path):
@@ -1148,8 +1166,7 @@ def test_cada_relacion_sale_de_su_migracion():
     # Cada relación de `MIGRACION_DE_RELACION` la crea el fichero de su número, y
     # ninguno anterior: si el número estuviera mal, el mensaje mandaría a
     # aplicar una migración que no la trae.
-    assert migraciones.MIGRACION_DE_RELACION == {
-        "v_periodo": "0033", **dict.fromkeys(VISTAS_DE_A5, "0035")}
+    assert migraciones.MIGRACION_DE_RELACION == dict.fromkeys(VISTAS_DE_A5, "0035")
     ficheros = sorted(Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"))
     for relacion, numero in migraciones.MIGRACION_DE_RELACION.items():
         crean = [f.name[:4] for f in ficheros

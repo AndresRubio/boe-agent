@@ -355,4 +355,5 @@ def test_metricas_pinta_los_tres_bloques_de_a5_con_el_rol_de_las_paginas(demo):
     assert "   Q2826000H · 2 · 2000.00 · top3 = 2000.00/2000.00 = 100.000%" in lineas
     assert ("   A08435356 · 1 · 1 · 1000.00 · principal = 1000.00/1000.00 = 100.000%"
             " · Q2826000H · 0") in lineas
-    assert "   Q2826000H · A08435356 · 1 · 1 · 0 · 1000.00 · 0" in lineas
+    # Sin anuncio en L0, los meses del par son nulos: `-`, nunca 0.
+    assert "   Q2826000H · A08435356 · 1 · 1 · - · 1000.00 · 0" in lineas
