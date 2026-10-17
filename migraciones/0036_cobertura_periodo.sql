@@ -60,16 +60,18 @@
 --   * `registros retirados` y `dinero retirado` de concesiones: la
 --     `fecha_concesion` de la ÚLTIMA versión de cada registro, la que el
 --     desempate de `0031` ya elige para el dinero, así que un registro cuyo
---     día corrigió la fuente cae en un solo mes. `registros retirados` pasa
---     al mismo `DISTINCT ON` que `dinero retirado` para tener esa fecha; sin
---     periodo cuenta lo mismo que el `GROUP BY` de `0022`. El filtro va
---     DETRÁS del `DISTINCT ON`: delante, un mes vería como última una versión
---     que no lo es.
+--     día corrigió la fuente cae en un solo mes. Con periodo, `registros
+--     retirados` pasa al mismo `DISTINCT ON` que `dinero retirado` para tener
+--     esa fecha; sin él, se queda en el `GROUP BY` de `0022`, que cuenta lo
+--     mismo y cuesta menos (los dos brazos de (d)). El filtro va DETRÁS del
+--     `DISTINCT ON`: delante, un mes vería como última una versión que no lo
+--     es.
 --   * `convocatoria sin ruta clasificada` y `dinero de convocatoria sin ruta`:
---     las concesiones del periodo de `v_concesion_rollup`, reagrupadas por
---     `(id_convocatoria, nivel1)` después de filtrarlas, con sólo `clase` de
---     `v_ruta_convocatoria` (una por convocatoria, el `DISTINCT`), como
---     `v_metrica_ruta` en `0033` (d). El literal de la versión servida se
+--     con periodo, las concesiones del periodo de `v_concesion_rollup`,
+--     reagrupadas por `(id_convocatoria, nivel1)` después de filtrarlas, con
+--     sólo `clase` de `v_ruta_convocatoria` (una por convocatoria, el
+--     `DISTINCT`), como `v_metrica_ruta` en `0033` (d); sin periodo,
+--     `v_ruta_convocatoria` tal cual, como en `0032` (d). El literal de la versión servida se
 --     queda en `v_ruta_convocatoria` (`0027` (c),
 --     `tests/db/test_ruta_convocatoria_texto.py`), que no lleva periodo: la
 --     lee el chat. Una convocatoria que concede en dos meses cuenta en cada
@@ -129,6 +131,19 @@
 -- cifra; con periodo, la subconsulta no está correlada y se resuelve una vez
 -- (un hash). Un anuncio con dos días entraría en cada periodo que tocase uno
 -- de ellos, como en `0033` (b) (0 en 5433).
+--
+-- Tres ramas cambian de forma con el periodo, no sólo de filtro:
+-- `registros retirados` de concesiones y las dos de la ruta. Esas llevan dos
+-- brazos en un `UNION ALL`, como los dos de contratos: uno con el cuerpo de
+-- `0032` y `WHERE (SELECT desde IS NULL AND hasta IS NULL FROM v_periodo)`, y
+-- otro con la forma del periodo y el `NOT` de esa condición. La condición no
+-- lee ninguna fila, así que PostgreSQL la evalúa una vez y no ejecuta el
+-- brazo que no toca (un One-Time Filter). Medido en 5433 el 2026-10-17, sin
+-- periodo: `registros retirados` con el `DISTINCT ON` 230 ms frente a los 45
+-- del `GROUP BY`, y cada rama de la ruta reagrupada 100 ms frente a 40. Con
+-- los dos brazos, sin periodo la lectura entera tarda 1,50-1,57 s (1,42-1,64
+-- con `0032`) y la tarjeta del chat de los dos libros 1,48-1,55 s
+-- (1,45-1,49): la tarjeta se queda donde la dejó `0032` (diseño §1.4).
 --
 -- ## (e) Una fila nueva: `contrato sin fecha de publicación` (DA8b-5)
 --
@@ -514,13 +529,17 @@ SELECT 'contratos', 'contrato sin comprador', NULL,
                            AND fecha < coalesce((SELECT hasta FROM v_periodo), 'infinity'::date))
 -- --------------------------- el contrato sin fecha de publicación (0036, A8b)
 -- La fila de (e): sin periodo, y siempre sobre todos los contratos vigentes.
+-- Un `LEFT JOIN` a los anuncios distintos y no un `NOT EXISTS`: correlado,
+-- PostgreSQL leería `v_anuncio_publicado` una vez por contrato (medido en
+-- 5433, 2026-10-17: 570-650 ms frente a unos 10).
 UNION ALL
 SELECT 'contratos', 'contrato sin fecha de publicación', NULL,
-       count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM v_anuncio_publicado f
-                                           WHERE f.documento_id = a.documento_id))::numeric,
+       count(*) FILTER (WHERE f.documento_id IS NULL)::numeric,
        count(*)::numeric,
        'contratos vigentes (sin anuncio en L0: fuera de todo periodo)'
   FROM v_adjudicacion a
+  LEFT JOIN (SELECT DISTINCT documento_id FROM v_anuncio_publicado) AS f
+         ON f.documento_id = a.documento_id
 -- ------------------------------------------ la cola de trabajo (0021, O1)
 UNION ALL
 SELECT 'concesiones', 'dias en dead_letter', NULL,
@@ -546,15 +565,22 @@ SELECT 'contratos', 'dias en dead_letter', NULL,
         OR ventana < to_char((SELECT hasta FROM v_periodo), 'YYYY-MM-DD') COLLATE "C")
 -- --------------------------------------------- lo retirado (0022, D6-3)
 UNION ALL
-SELECT 'concesiones', 'registros retirados', NULL,       -- `0036`: el `DISTINCT ON` de `dinero retirado`, ver (c)
+SELECT 'concesiones', 'registros retirados', NULL,       -- dos brazos: ver (c) y (d)
        count(*) FILTER (WHERE NOT vigente)::numeric,
        count(*)::numeric,
        'registros de BDNS vistos alguna vez (cod_concesion distintos)' || (SELECT marca FROM v_periodo)
-  FROM (SELECT DISTINCT ON (cod_concesion) fecha_concesion,
-               bool_or(valid_to IS NULL) OVER (PARTITION BY cod_concesion) AS vigente
-          FROM concesion ORDER BY cod_concesion, valid_from DESC, version_id DESC) AS r
- WHERE fecha_concesion >= coalesce((SELECT desde FROM v_periodo), '-infinity'::date)
-   AND fecha_concesion < coalesce((SELECT hasta FROM v_periodo), 'infinity'::date)
+  FROM (SELECT vigente                                  -- sin periodo: el `GROUP BY` de `0022`
+          FROM (SELECT cod_concesion, bool_or(valid_to IS NULL) AS vigente
+                  FROM concesion GROUP BY cod_concesion) AS g
+         WHERE (SELECT desde IS NULL AND hasta IS NULL FROM v_periodo)
+        UNION ALL
+        SELECT vigente                                  -- con periodo: el `DISTINCT ON` de `dinero retirado`
+          FROM (SELECT DISTINCT ON (cod_concesion) fecha_concesion,
+                       bool_or(valid_to IS NULL) OVER (PARTITION BY cod_concesion) AS vigente
+                  FROM concesion ORDER BY cod_concesion, valid_from DESC, version_id DESC) AS u
+         WHERE NOT (SELECT desde IS NULL AND hasta IS NULL FROM v_periodo)
+           AND fecha_concesion >= coalesce((SELECT desde FROM v_periodo), '-infinity'::date)
+           AND fecha_concesion < coalesce((SELECT hasta FROM v_periodo), 'infinity'::date)) AS r
 UNION ALL
 SELECT 'concesiones', 'dinero retirado', NULL,        -- `0031` (S9f): desempate
        coalesce(sum(ayuda_equivalente) FILTER (WHERE NOT vigente), 0),
@@ -619,32 +645,45 @@ SELECT 'contratos', 'lote sin procedimiento', NULL,    -- `0029` (S9c): por lote
                          WHERE fecha >= coalesce((SELECT desde FROM v_periodo), '-infinity'::date)
                            AND fecha < coalesce((SELECT hasta FROM v_periodo), 'infinity'::date))
 -- ------------------------------------------ la ruta de concesión (0027, P5b)
--- Las concesiones del periodo, reagrupadas por convocatoria y `nivel1` después
--- de filtrarlas, con la `clase` de `v_ruta_convocatoria`: ver (c).
+-- Dos brazos, ver (c) y (d): sin periodo, `v_ruta_convocatoria` como en `0032`;
+-- con él, las concesiones del periodo reagrupadas por convocatoria y `nivel1`
+-- después de filtrarlas, con la `clase` de `v_ruta_convocatoria`.
 UNION ALL
 SELECT 'concesiones', 'convocatoria sin ruta clasificada', NULL,
        count(*) FILTER (WHERE clase IS NULL)::numeric,
        count(*)::numeric,
        'convocatorias con concesiones vigentes' || (SELECT marca FROM v_periodo)
-  FROM (SELECT c.id_convocatoria, c.nivel1, sum(c.ayuda_equivalente) AS euros, r.clase
-          FROM v_concesion_rollup AS c
+  FROM (SELECT clase
+          FROM v_ruta_convocatoria
+         WHERE (SELECT desde IS NULL AND hasta IS NULL FROM v_periodo)
+        UNION ALL
+        SELECT r.clase
+          FROM (SELECT id_convocatoria, nivel1
+                  FROM v_concesion_rollup
+                 WHERE fecha_concesion >= coalesce((SELECT desde FROM v_periodo), '-infinity'::date)
+                   AND fecha_concesion < coalesce((SELECT hasta FROM v_periodo), 'infinity'::date)
+                 GROUP BY id_convocatoria, nivel1) AS g
           LEFT JOIN (SELECT DISTINCT id_convocatoria, clase FROM v_ruta_convocatoria) AS r
-                 ON r.id_convocatoria = c.id_convocatoria
-         WHERE c.fecha_concesion >= coalesce((SELECT desde FROM v_periodo), '-infinity'::date)
-           AND c.fecha_concesion < coalesce((SELECT hasta FROM v_periodo), 'infinity'::date)
-         GROUP BY c.id_convocatoria, c.nivel1, r.clase) AS v
+                 ON r.id_convocatoria = g.id_convocatoria
+         WHERE NOT (SELECT desde IS NULL AND hasta IS NULL FROM v_periodo)) AS v
 UNION ALL
 SELECT 'concesiones', 'dinero de convocatoria sin ruta', NULL,
        coalesce(sum(euros) FILTER (WHERE clase IS NULL), 0),
        coalesce(sum(euros), 0),
        'euros de ayuda_equivalente vigentes' || (SELECT marca FROM v_periodo)
-  FROM (SELECT c.id_convocatoria, c.nivel1, sum(c.ayuda_equivalente) AS euros, r.clase
-          FROM v_concesion_rollup AS c
+  FROM (SELECT clase, euros
+          FROM v_ruta_convocatoria
+         WHERE (SELECT desde IS NULL AND hasta IS NULL FROM v_periodo)
+        UNION ALL
+        SELECT r.clase, g.euros
+          FROM (SELECT id_convocatoria, nivel1, sum(ayuda_equivalente) AS euros
+                  FROM v_concesion_rollup
+                 WHERE fecha_concesion >= coalesce((SELECT desde FROM v_periodo), '-infinity'::date)
+                   AND fecha_concesion < coalesce((SELECT hasta FROM v_periodo), 'infinity'::date)
+                 GROUP BY id_convocatoria, nivel1) AS g
           LEFT JOIN (SELECT DISTINCT id_convocatoria, clase FROM v_ruta_convocatoria) AS r
-                 ON r.id_convocatoria = c.id_convocatoria
-         WHERE c.fecha_concesion >= coalesce((SELECT desde FROM v_periodo), '-infinity'::date)
-           AND c.fecha_concesion < coalesce((SELECT hasta FROM v_periodo), 'infinity'::date)
-         GROUP BY c.id_convocatoria, c.nivel1, r.clase) AS v
+                 ON r.id_convocatoria = g.id_convocatoria
+         WHERE NOT (SELECT desde IS NULL AND hasta IS NULL FROM v_periodo)) AS v
 -- ----------------------------------------- el importe a 0,00 (0028, S9b)
 UNION ALL
 SELECT 'contratos', 'lote adjudicado en 0,00 euros', NULL,  -- `0029` (S9c): por lote
