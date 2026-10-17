@@ -409,7 +409,7 @@ GRANT EXECUTE ON FUNCTION public.normalizar_busqueda(text) TO boe_demo_definidor
 SET boe_demo.relaciones_del_chat = '
 actividades
 beneficiarios
-concesion
+concesion -importe
 convocante
 convocante_grafia
 entidad
@@ -423,7 +423,7 @@ regiones
 reglamentos
 ruta_convocatoria
 sectores
-v_adjudicacion
+v_adjudicacion -importe_adjudicacion
 v_cobertura
 v_concesion_rollup
 v_metrica_composicion
@@ -446,7 +446,9 @@ l0_documentos documento_id ventana
 -- demo_chat.<relación> con las columnas de public.<relación>, en su orden, con su nombre y
 -- su tipo, y cada una de texto (categoría S del catálogo: text, character, varchar)
 -- pasada por demo_chat.enmascarar y devuelta a su tipo; las demás, tal cual. Si la línea
--- nombra columnas (l0_documentos documento_id ventana), sólo ésas. Del catálogo y no a
+-- nombra columnas (l0_documentos documento_id ventana), sólo ésas; si las nombra tras un
+-- guion (concesion -importe, C2), todas menos ésas. Una línea no mezcla las dos formas, y
+-- una columna que nombra y la relación no tiene para el script. Del catálogo y no a
 -- mano: una columna nueva queda cubierta sin tocar este fichero. Una columna de otra
 -- categoría que la de texto, número, fecha, intervalo o booleano (un array, un jsonb, un
 -- tsvector, que llevarían un NIF dentro sin que la máscara lo viera) para el script: se
@@ -463,6 +465,7 @@ DECLARE
     palabras text[];
     relacion text;
     elegidas text[];
+    excluidas text[];
     columnas text;
     cuantas integer;
     raras text;
@@ -473,13 +476,25 @@ BEGIN
     LOOP
         palabras := string_to_array(linea, ' ');
         relacion := palabras[1];
-        elegidas := palabras[2:];
+        elegidas := ARRAY(SELECT p FROM unnest(palabras[2:]) AS p WHERE p NOT LIKE '-%');
+        excluidas := ARRAY(SELECT substr(p, 2) FROM unnest(palabras[2:]) AS p WHERE p LIKE '-%');
+        IF cardinality(elegidas) > 0 AND cardinality(excluidas) > 0 THEN
+            RAISE EXCEPTION 'public.%: una línea elige columnas o las excluye, no las dos cosas',
+                relacion;
+        END IF;
+        IF (SELECT count(*) FROM pg_attribute a
+             WHERE a.attrelid = format('public.%I', relacion)::regclass
+               AND a.attnum > 0 AND NOT a.attisdropped
+               AND a.attname = ANY (excluidas)) < cardinality(excluidas) THEN
+            RAISE EXCEPTION 'public.%: no tiene las columnas que excluye %', relacion, excluidas;
+        END IF;
         SELECT string_agg(format('%I %s', a.attname, format_type(a.atttypid, a.atttypmod)), ', ')
           INTO raras
           FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid
          WHERE a.attrelid = format('public.%I', relacion)::regclass
            AND a.attnum > 0 AND NOT a.attisdropped
            AND (cardinality(elegidas) = 0 OR a.attname = ANY (elegidas))
+           AND NOT a.attname = ANY (excluidas)
            AND t.typcategory NOT IN ('S', 'N', 'D', 'T', 'B');
         IF raras IS NOT NULL THEN
             RAISE EXCEPTION 'public.%: columnas que la máscara no sabe tapar: %', relacion, raras;
@@ -495,7 +510,8 @@ BEGIN
           FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid
          WHERE a.attrelid = format('public.%I', relacion)::regclass
            AND a.attnum > 0 AND NOT a.attisdropped
-           AND (cardinality(elegidas) = 0 OR a.attname = ANY (elegidas));
+           AND (cardinality(elegidas) = 0 OR a.attname = ANY (elegidas))
+           AND NOT a.attname = ANY (excluidas);
         IF cuantas = 0 OR cuantas < cardinality(elegidas) THEN
             RAISE EXCEPTION 'public.%: no tiene las columnas %', relacion, elegidas;
         END IF;
@@ -505,6 +521,8 @@ BEGIN
         -- Lo que la vista lee de public, para su dueño (G1 §2.5): la relación entera, o
         -- sólo las columnas elegidas. Lo que las páginas no leen (v_concesion_rollup, las
         -- taxonomías, las dos columnas de l0_documentos) no le llega por ser su miembro.
+        -- Con columnas excluidas, la relación entera: los buscar_* leen public.concesion
+        -- como el definidor, y lo que no ve el chat lo quita su vista, no este permiso.
         IF cardinality(elegidas) = 0 THEN
             EXECUTE format('GRANT SELECT ON public.%I TO boe_demo_definidor', relacion);
         ELSE

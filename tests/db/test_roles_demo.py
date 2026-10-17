@@ -18,7 +18,7 @@ from psycopg import errors
 
 from boe_agent.db.conexion import conectar
 from boe_agent.pregunta import esquema
-from tests.apoyo.base_demo import aplicar_roles, dsn_de_rol
+from tests.apoyo.base_demo import aplicar_roles, dsn_de_rol, roles_sin
 from tests.db.test_vistas import _sembrar_contratos
 
 pytestmark = pytest.mark.db
@@ -101,8 +101,9 @@ class TestLoNegadoAlChat:
         "CREATE TABLE public.intrusa (x int)",
         # Lo mismo en demo_chat, sobre columnas que la vista pasa tal cual (una columna
         # tapada no se puede escribir por la vista, y el error sería ése, no el permiso).
-        "INSERT INTO concesion (importe) VALUES (0)",
-        "UPDATE concesion SET importe = 0",
+        # (Era `importe`, que desde C2 la vista ya no lleva.)
+        "INSERT INTO concesion (ayuda_equivalente) VALUES (0)",
+        "UPDATE concesion SET ayuda_equivalente = 0",
         "DELETE FROM concesion",
         "WITH d AS (DELETE FROM concesion RETURNING *) SELECT count(*) FROM d",
         "SELECT * FROM concesion FOR UPDATE",
@@ -313,6 +314,48 @@ class TestElDuenoDeLoTapado:
         assert fila == (False, False)
         assert admin.execute("SELECT count(*) FROM demo_chat.buscar_adjudicatarios('prueba')"
                              ).fetchone() is not None
+
+
+class TestLasColumnasFueraDelChat:
+    """C2: `concesion.importe` y `v_adjudicacion.importe_adjudicacion` no están en las
+    vistas del chat; el definidor sigue leyendo las dos relaciones enteras."""
+
+    def test_al_quitar_la_exclusion_la_columna_vuelve(self, base):
+        admin = base["admin"]
+        texto = roles_sin()
+        assert texto.count("\nconcesion -importe\n") == 1
+        admin.execute(texto.replace("\nconcesion -importe\n", "\nconcesion\n"))
+        admin.commit()
+        try:
+            assert _como(base["chat"], "SELECT importe FROM concesion") == []
+        finally:
+            aplicar_roles(admin)
+        with pytest.raises(errors.UndefinedColumn):
+            _como(base["chat"], "SELECT importe FROM concesion")
+
+    def test_el_definidor_lee_las_dos_relaciones_enteras(self, base):
+        for relacion, columna in (("concesion", "importe"),
+                                  ("v_adjudicacion", "importe_adjudicacion")):
+            (fila,) = _privilegios(
+                base["admin"], "SELECT has_table_privilege(%s, %s, 'SELECT'),"
+                " has_column_privilege(%s, %s, %s, 'SELECT')",
+                (esquema.ROL_DEFINIDOR, f"public.{relacion}", esquema.ROL_DEFINIDOR,
+                 f"public.{relacion}", columna))
+            assert fila == (True, True), relacion
+
+    def test_una_exclusion_de_una_columna_que_no_existe_para_el_fichero(self, base):
+        admin = base["admin"]
+        texto = roles_sin().replace("\nconcesion -importe\n", "\nconcesion -no_existe\n")
+        with pytest.raises(errors.RaiseException, match="no_existe"):
+            admin.execute(texto)
+        admin.rollback()
+
+    def test_una_linea_no_mezcla_columnas_elegidas_y_excluidas(self, base):
+        admin = base["admin"]
+        texto = roles_sin().replace("\nconcesion -importe\n", "\nconcesion ayuda_equivalente -importe\n")
+        with pytest.raises(errors.RaiseException, match="no las dos cosas"):
+            admin.execute(texto)
+        admin.rollback()
 
 
 class TestNadaMasQueLasListas:

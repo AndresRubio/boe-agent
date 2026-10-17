@@ -54,8 +54,8 @@ TAXONOMIAS = (
 )
 
 #: Las tablas base que el modelo ve. `contrato` no: `v_adjudicacion` lleva
-#: todas sus columnas útiles y la regla del lote (S9c); sumar
-#: `contrato.importe_adjudicacion` cuenta 5,2 veces el dinero (diseño §1).
+#: sus columnas útiles y la regla del lote (S9c), sin `importe_adjudicacion`,
+#: cuya suma cuenta 5,2 veces el dinero (diseño §1; `COLUMNAS_FUERA_DEL_CHAT`).
 TABLAS_DEL_CHAT = (
     "concesion",
     "entidad",
@@ -77,6 +77,17 @@ ESQUEMA_CHAT = "demo_chat"
 
 #: El día de publicación de un anuncio de contratos, nunca su texto.
 COLUMNAS_L0_DOCUMENTOS = ("documento_id", "ventana")
+
+#: Las columnas de una relación del chat que su vista de `ESQUEMA_CHAT` no lleva
+#: (C2, diseño C1 a C8): el importe facial de una concesión, que sumado
+#: sobreestima el dinero en las garantías, y el importe de una adjudicación, que se
+#: repite en cada adjudicatario del lote (su suma es 5,2 veces la de la regla del
+#: lote). Las páginas y `ficha` siguen leyéndolas en `public`, y el definidor lee
+#: las dos relaciones enteras: los `buscar_*` leen `public.concesion` como él.
+COLUMNAS_FUERA_DEL_CHAT = {
+    "concesion": ("importe",),
+    "v_adjudicacion": ("importe_adjudicacion",),
+}
 
 #: La unión de los `TABLAS_EXIGIDAS` de `cobertura`, `retrasos`, `buscar`,
 #: `metricas` y `ficha` (las páginas corren su código, nunca SQL del modelo).
@@ -125,7 +136,7 @@ MARCA_FIN = "-- fin del bloque generado"
 DESCRIPCIONES = {
     "v_adjudicacion": (
         "contrato vigente (anuncio, lote, adjudicatario): importe_propio por adjudicatario; "
-        "por lotes, importe_lote donde representa_al_lote; nunca importe_adjudicacion"
+        "por lotes, importe_lote donde representa_al_lote"
     ),
     "v_cobertura": (
         "una cifra de cobertura (libro, figura, ventana): numerador sobre denominador "
@@ -183,7 +194,7 @@ DESCRIPCIONES = {
     ),
     "concesion": (
         "una versión de una concesión de BDNS (vigente si valid_to es nulo); el "
-        "dinero autoritativo es ayuda_equivalente, no importe"
+        "dinero es ayuda_equivalente"
     ),
     "entidad": (
         "una entidad beneficiaria de BDNS (clave 'nif:…' o 'idp:…'), con su NIF o "
@@ -203,7 +214,7 @@ DESCRIPCIONES = {
     ),
     "organo": (
         "un órgano comprador del BOE por nif_organo, con su dominio_politica y sus "
-        "contratos vigentes"
+        "contratos vigentes; importe_adjudicacion_vigente ya cuenta cada lote una vez"
     ),
     "organo_grafia": (
         "una grafía cruda (nombre, nuts, departamento) bajo un nif_organo del BOE, "
@@ -262,8 +273,9 @@ CONSULTA_COLUMNAS = (
 def bloque_de_permisos() -> str:
     """Las líneas `GRANT` de las páginas, las de las funciones que llaman las
     vistas del chat y, en un `SET` de `AJUSTE_RELACIONES_CHAT`, la lista del
-    chat: una relación por línea y `l0_documentos` con sus columnas. En orden
-    fijo, terminadas en `\\n`. Pura.
+    chat: una relación por línea, con cada columna de `COLUMNAS_FUERA_DEL_CHAT`
+    tras un `-` (`concesion -importe`), y `l0_documentos` con sus columnas. En
+    orden fijo, terminadas en `\\n`. Pura.
 
     Por qué se genera: la lista que el modelo ve (`RELACIONES_CHAT`) es la
     que el rol concede; escrita dos veces, un día una tabla aparecería en el
@@ -281,7 +293,8 @@ def bloque_de_permisos() -> str:
     lineas.extend(f"GRANT EXECUTE ON FUNCTION public.{f} TO {ROL_DEFINIDOR};"
                   for f in FUNCIONES)
     lineas.append(f"SET {AJUSTE_RELACIONES_CHAT} = '")
-    lineas.extend(sorted(RELACIONES_CHAT))
+    lineas.extend(" ".join((r, *(f"-{c}" for c in COLUMNAS_FUERA_DEL_CHAT.get(r, ()))))
+                  for r in sorted(RELACIONES_CHAT))
     lineas.append(" ".join(("l0_documentos", *COLUMNAS_L0_DOCUMENTOS)))
     lineas.append("';")
     return "".join(f"{linea}\n" for linea in lineas)

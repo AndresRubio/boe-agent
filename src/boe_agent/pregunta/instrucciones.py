@@ -25,11 +25,10 @@ REGLAS = (
     "explicacion dice qué hace la consulta, en el idioma de la pregunta; nunca da cifras,"
     " porque la escribes antes de que existan las filas.",
     "Las filas vigentes son las de valid_to IS NULL; las vistas ya lo aplican.",
-    "El dinero de una concesión es ayuda_equivalente, nunca importe.",
+    "El dinero de una concesión es ayuda_equivalente.",
     "El dinero de contratos de un adjudicatario es sum(importe_propio); el de un conjunto de"
     " lotes (por órgano, procedimiento, tipo o fecha) es sum(importe_lote) FILTER (WHERE"
-    " representa_al_lote), porque importe_lote se repite en cada adjudicatario del lote;"
-    " nunca sumes importe_adjudicacion.",
+    " representa_al_lote), porque importe_lote se repite en cada adjudicatario del lote.",
     "Un nombre nunca se compara con = ni con LIKE: las fuentes lo escriben en mayúsculas,"
     " minúsculas o abreviado. Convocante: v_concesion_rollup r JOIN buscar_convocantes('texto')"
     " b ON b.id = r.convocante_id. Beneficiario: JOIN buscar_entidades('texto') e ON e.nif ="

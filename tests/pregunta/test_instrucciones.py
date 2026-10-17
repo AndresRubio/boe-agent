@@ -36,8 +36,18 @@ def test_los_mensajes():
 def test_las_reglas_del_dinero_y_las_fechas():
     texto = "\n".join(instrucciones.REGLAS)
     for palabra in ("ayuda_equivalente", "importe_propio", "importe_lote", "representa_al_lote",
-                    "importe_adjudicacion", "l0_documentos.ventana", "valid_to IS NULL"):
+                    "l0_documentos.ventana", "valid_to IS NULL"):
         assert palabra in texto, palabra
+
+
+def test_ninguna_regla_nombra_una_columna_que_el_chat_no_ve():
+    # C2: importe e importe_adjudicacion ya no están en las vistas del chat; nombrarlas
+    # en una regla, aunque sea para prohibirlas, invita a escribirlas.
+    texto = "\n".join(instrucciones.REGLAS)
+    for columnas in esquema.COLUMNAS_FUERA_DEL_CHAT.values():
+        for columna in columnas:
+            assert not re.search(rf"(?<!\w){columna}(?!\w)", texto), columna
+    assert "El dinero de una concesión es ayuda_equivalente." in texto
 
 
 def test_la_huella_cambia_con_el_prompt():

@@ -377,8 +377,38 @@ class TestLaFormaEsLaMisma:
 
     @pytest.mark.parametrize("relacion", esquema.RELACIONES_CHAT)
     def test_cada_vista_tiene_las_columnas_de_su_relacion(self, base, relacion):
+        # Menos las que el chat no ve (C2), que existen en su relación.
         publica = self._columnas(base["admin"], "public", relacion)
-        assert publica and self._columnas(base["admin"], "demo_chat", relacion) == publica
+        fuera = esquema.COLUMNAS_FUERA_DEL_CHAT.get(relacion, ())
+        assert set(fuera) <= {c[0] for c in publica}
+        assert publica and self._columnas(base["admin"], "demo_chat", relacion) == [
+            c for c in publica if c[0] not in fuera]
+
+    @pytest.mark.parametrize("consulta", (
+        "SELECT importe FROM concesion",
+        "SELECT sum(c.importe) FROM concesion c",
+        "SELECT importe_adjudicacion FROM v_adjudicacion",
+        "SELECT sum(a.importe_adjudicacion) FROM v_adjudicacion a",
+    ))
+    def test_el_chat_no_nombra_las_columnas_trampa(self, base, consulta):
+        with pytest.raises(errors.UndefinedColumn):
+            _como(base["chat"], consulta)
+
+    def test_el_definidor_sigue_corriendo_cada_envoltorio(self, base):
+        # Los envoltorios leen public.concesion y public.contrato enteros como su dueño:
+        # quitar dos columnas de las vistas del chat no les quita nada.
+        for consulta in (
+            "SELECT count(*) FROM buscar_entidades('persona de prueba')",
+            "SELECT count(*) FROM buscar_adjudicatarios('autonomo de prueba')",
+            "SELECT count(*) FROM buscar_convocatorias('convocatoria')",
+            "SELECT count(*) FROM buscar_convocantes('ministerio')",
+            "SELECT count(*) FROM buscar_organos('prueba')",
+            "SELECT clave_adjudicatario('A08435356', 'x')",
+            "SELECT normalizar_busqueda('Ñandú')",
+        ):
+            assert _como(base["chat"], consulta), consulta
+        assert _como(base["chat"], "SELECT count(*) FROM buscar_convocatorias('convocatoria')"
+                     ) != [(0,)]
 
     def test_l0_documentos_solo_tiene_el_dia(self, base):
         publica = self._columnas(base["admin"], "public", "l0_documentos")
@@ -435,7 +465,23 @@ class TestLaFormaEsLaMisma:
         finally:
             chat.close()
         monkeypatch.setattr(esquema, "ESQUEMA_CHAT", "public")
-        assert esquema.texto_del_esquema(base["admin"]) == desde_demo_chat
+        assert _sin_las_columnas_fuera(esquema.texto_del_esquema(base["admin"])) == desde_demo_chat
+        assert "importe_adjudicacion" in esquema.texto_del_esquema(base["admin"])
+
+
+def _sin_las_columnas_fuera(texto: str) -> str:
+    """`texto`, un texto del esquema, sin las columnas de `COLUMNAS_FUERA_DEL_CHAT` en la
+    línea de columnas de su relación."""
+    lineas = texto.split("\n")
+    for i, linea in enumerate(lineas):
+        relacion = linea.split(" — ")[0]
+        fuera = esquema.COLUMNAS_FUERA_DEL_CHAT.get(relacion)
+        if fuera and not linea.startswith(" "):
+            columnas = lineas[i + 1].strip().split(", ")
+            quedan = [c for c in columnas if c.split(" ")[0] not in fuera]
+            assert len(quedan) == len(columnas) - len(fuera), relacion
+            lineas[i + 1] = "  " + ", ".join(quedan)
+    return "\n".join(lineas)
 
 
 # --- 6. Lo que probaría un atacante con sólo boe_demo_chat ---------------------------

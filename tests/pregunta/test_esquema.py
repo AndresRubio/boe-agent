@@ -1,5 +1,6 @@
 """Las listas de la demo (diseño §3, §5.2) y el bloque de permisos que generan."""
 
+import re
 from pathlib import Path
 
 from boe_agent.pregunta import esquema
@@ -54,8 +55,37 @@ def test_el_bloque_no_concede_nada_fuera_de_las_listas():
 
 
 def test_la_lista_del_chat_es_la_que_ve_el_modelo():
-    # Una línea por relación, en orden, y l0_documentos con sus dos columnas: lo que el DO
-    # de roles_demo.sql convierte en vistas de demo_chat.
+    # Una línea por relación, en orden, con las columnas que no ve tras un `-`, y
+    # l0_documentos con sus dos columnas: lo que el DO de roles_demo.sql convierte en
+    # vistas de demo_chat.
     _, lista = _concesiones_y_lista(esquema.bloque_de_permisos())
-    assert lista == [*sorted(esquema.RELACIONES_CHAT),
-                     "l0_documentos " + " ".join(esquema.COLUMNAS_L0_DOCUMENTOS)]
+    assert lista == [
+        " ".join((r, *(f"-{c}" for c in esquema.COLUMNAS_FUERA_DEL_CHAT.get(r, ()))))
+        for r in sorted(esquema.RELACIONES_CHAT)
+    ] + ["l0_documentos " + " ".join(esquema.COLUMNAS_L0_DOCUMENTOS)]
+
+
+def test_las_dos_columnas_trampa_no_llegan_al_chat():
+    # C2: el importe facial de una concesión y el de una adjudicación repetido por lote.
+    assert esquema.COLUMNAS_FUERA_DEL_CHAT == {
+        "concesion": ("importe",), "v_adjudicacion": ("importe_adjudicacion",)}
+    _, lista = _concesiones_y_lista(esquema.bloque_de_permisos())
+    assert "concesion -importe" in lista and "v_adjudicacion -importe_adjudicacion" in lista
+    assert "concesion" not in lista and "v_adjudicacion" not in lista
+    assert set(esquema.COLUMNAS_FUERA_DEL_CHAT) <= set(esquema.RELACIONES_CHAT)
+
+
+def test_ninguna_descripcion_nombra_una_columna_que_el_chat_no_ve():
+    # La de cada relación no nombra la suya, e importe_adjudicacion no sale en ninguna
+    # (la de organo nombra importe_adjudicacion_vigente, otra columna). «el importe
+    # facial» de v_concesion_rollup es una idea, no una columna.
+    for relacion, columnas in esquema.COLUMNAS_FUERA_DEL_CHAT.items():
+        for columna in columnas:
+            assert not re.search(rf"(?<!\w){columna}(?!\w)", esquema.DESCRIPCIONES[relacion])
+    for nombre, linea in esquema.DESCRIPCIONES.items():
+        assert not re.search(r"(?<!\w)importe_adjudicacion(?!\w)", linea), nombre
+
+
+def test_la_del_organo_dice_que_su_total_cuenta_cada_lote_una_vez():
+    linea = esquema.DESCRIPCIONES["organo"]
+    assert "importe_adjudicacion_vigente" in linea and "cada lote una vez" in linea
