@@ -1,5 +1,5 @@
 """Puntúa un modelo en las preguntas de la demo (diseño 2026-10-01-demo-web §6):
-`python -m boe_agent.comandos.evaluar_preguntas <modelo> [desarrollo|reservado]`.
+`python -m boe_agent.comandos.evaluar_preguntas <modelo> [desarrollo|reservado|inedito]`.
 
 Lee `BOE_DEMO_DSN_CHAT` (la copia, como el rol del chat) y, si no es el de
 por defecto, `BOE_DEMO_MODELO_URL`. Capa `comandos/`. **No aplica ninguna
@@ -19,8 +19,13 @@ Invariantes:
   el mismo prompt que la app, y sólo envía la pregunta; otro, sale con 2.
   Un `ModeloNoResponde` aquí sale con 2 sin descargar nada: no se cargó.
 - Antes de calentar el modelo se lee entera la referencia de cada pregunta
-  del tramo; si alguna no se lee, sale con 2 sin tocar el modelo: un
-  conjunto de preguntas roto no debe gastar la corrida del tramo reservado.
+  del tramo y también su consulta prohibida, si la lleva (la suma de dos
+  libros que no se suman, chat C1 a C8 C1); si alguna no se lee, o una
+  columna prohibida es una de la referencia, sale con 2 sin tocar el modelo:
+  un conjunto de preguntas roto no debe gastar la corrida de un tramo que se
+  puntúa una vez.
+- Tras las dos líneas de resultado imprime la de abstención (C6), que sólo
+  describe: cuántas preguntas sin respuesta posible se contestaron `sql: null`.
 - La primera línea es la huella del prompt: el tramo reservado se puntúa
   una vez por huella (§6). Sale con 0; con 2 si falta configuración o el
   modelo no responde, una referencia no se lee o la copia deja de responder;
@@ -47,7 +52,9 @@ from boe_agent.pregunta.traductor import ModeloNoResponde, TraductorOllama, prom
 
 URL_POR_DEFECTO = "http://localhost:11434"
 RUTA_PREGUNTAS = None  # `None`: las empaquetadas; los tests ponen otra
-USO = "uso: python -m boe_agent.comandos.evaluar_preguntas <modelo> [desarrollo|reservado]"
+TRAMOS = ("desarrollo", "reservado", "inedito")
+USO = ("uso: python -m boe_agent.comandos.evaluar_preguntas <modelo>"
+       f" [{'|'.join(TRAMOS)}]")
 
 
 def _traductor(url: str, modelo: str, omitir: int = 0):
@@ -95,8 +102,7 @@ def _descargar(url: str, modelo: str, *, cliente: httpx.Client | None = None,
 
 def _main(argv: list[str] | None = None) -> None:
     argumentos = sys.argv[1:] if argv is None else argv
-    if not 1 <= len(argumentos) <= 2 or (len(argumentos) == 2 and argumentos[1] not in
-                                          ("desarrollo", "reservado")):
+    if not 1 <= len(argumentos) <= 2 or (len(argumentos) == 2 and argumentos[1] not in TRAMOS):
         print(USO, file=sys.stderr)
         raise SystemExit(2)
     modelo = argumentos[0]
@@ -167,11 +173,13 @@ def _main(argv: list[str] | None = None) -> None:
 
 
 def _comprobar_las_referencias(tramo: str, dsn: str) -> None:
-    """Lee enteras las referencias del tramo como el rol del chat; sale con 2,
-    nombrando cada una, si alguna no se lee. Se llama antes de calentar.
+    """Lee enteras las referencias del tramo, y las consultas prohibidas de las
+    preguntas que las llevan, como el rol del chat; sale con 2, nombrando cada
+    una, si alguna no se lee o si una columna prohibida es una de la referencia
+    de su pregunta. Se llama antes de calentar.
 
-    Por qué: el tramo reservado se puntúa una vez por huella (§6); una
-    referencia rota se descubriría a media corrida y se cobraría al modelo."""
+    Por qué: el tramo reservado y el inédito se puntúan una vez por huella (§6);
+    una referencia rota se descubriría a media corrida y se cobraría al modelo."""
     try:
         conn = conectar(dsn)
     except psycopg.OperationalError as exc:
@@ -182,9 +190,22 @@ def _comprobar_las_referencias(tramo: str, dsn: str) -> None:
         for p in evaluacion.cargar_preguntas(ruta=RUTA_PREGUNTAS):
             if p.tramo == tramo and p.sql_referencia is not None:
                 try:
-                    ejecucion.leer_todo(conn, p.sql_referencia)
+                    referencia = ejecucion.leer_todo(conn, p.sql_referencia)
                 except ejecucion.ErrorDeConsulta as exc:
                     ilegibles.append(f"referencia ilegible: {p.id}: {exc.mensaje}")
+                    continue
+                if p.sql_prohibida is None:
+                    continue
+                try:
+                    prohibida = ejecucion.leer_todo(conn, p.sql_prohibida)
+                except ejecucion.ErrorDeConsulta as exc:
+                    ilegibles.append(f"consulta prohibida ilegible: {p.id}: {exc.mensaje}")
+                    continue
+                try:
+                    evaluacion.comprobar_prohibida(referencia, prohibida, decimales=p.decimales)
+                except ValueError:
+                    ilegibles.append(
+                        f"suma prohibida igual a una columna de la referencia: {p.id}")
     except psycopg.OperationalError as exc:
         print(f"la copia de la demo dejó de responder: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
@@ -217,7 +238,8 @@ def _puntuar_el_tramo(tramo: str, dsn: str, traductor, esquema_texto: str, ejemp
             pt = evaluacion.puntuar(p, r, leer)
         except ejecucion.ErrorDeConsulta as exc:
             pt = evaluacion.Puntuacion(p, r, False, False)
-            lado = "la referencia" if len(leidas) == 1 else "la consulta del modelo"
+            lado = ("la referencia", "la consulta del modelo", "la suma prohibida")[
+                min(len(leidas), 3) - 1]
             ilegible = f"no se pudo leer {lado}: {exc.mensaje}"
         finally:
             lectura.close()
@@ -226,6 +248,8 @@ def _puntuar_el_tramo(tramo: str, dsn: str, traductor, esquema_texto: str, ejemp
         print(f"{p.id}: {marca} (intento {r.intento}, {r.segundos} s)")
         if ilegible:
             print(f"   {ilegible}")
+        if pt.suma_prohibida:
+            print(f"   suma prohibida: el modelo devuelve la suma de los dos libros: {p.sql_prohibida}")
         if not pt.acierto:
             print(f"   pregunta: {p.pregunta}")
             print(f"   referencia: {p.sql_referencia or '— (sin respuesta)'}")
@@ -241,6 +265,7 @@ def _puntuar_el_tramo(tramo: str, dsn: str, traductor, esquema_texto: str, ejemp
         segundos = [p.respuesta.segundos for p in puntuaciones]
         print(f"latencia mediana {statistics.median(segundos):.1f} s"
               f" · máxima {max(segundos):.1f} s")
+    print(evaluacion.linea_de_abstencion(puntuaciones))
 
 
 if __name__ == "__main__":
