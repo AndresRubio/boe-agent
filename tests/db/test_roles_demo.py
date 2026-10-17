@@ -12,6 +12,8 @@ en los dos esquemas; lo que el chat ve tapado está en
 `test_enmascarar_en_la_base.py`.
 """
 
+from datetime import date
+
 import psycopg
 import pytest
 from psycopg import errors
@@ -19,6 +21,7 @@ from psycopg import errors
 from boe_agent.db.conexion import conectar
 from boe_agent.pregunta import esquema
 from tests.apoyo.base_demo import aplicar_roles, dsn_de_rol, roles_sin
+from tests.db.test_periodo import _anunciar
 from tests.db.test_vistas import _sembrar_contratos
 
 pytestmark = pytest.mark.db
@@ -71,7 +74,12 @@ class TestLoPermitido:
                                    " WHERE oid = %s::regclass", (relacion,)) == [("demo_chat",)]
 
     def test_el_chat_lee_el_dia_de_un_anuncio(self, base):
-        _como(base["chat"], "SELECT documento_id, ventana FROM l0_documentos")
+        # B10: en v_anuncio_publicado (0033), no en l0_documentos. Dos descargas del mismo
+        # anuncio son un día.
+        _anunciar(base["admin"], "BOE-B-2025-9000", "2025-02-03", descargas=2)
+        base["admin"].commit()
+        assert _como(base["chat"], "SELECT documento_id, fecha FROM v_anuncio_publicado"
+                     ) == [("BOE-B-2025-9000", date(2025, 2, 3))]
 
     @pytest.mark.parametrize("rol", ("paginas", "chat"))
     def test_el_representante_del_lote_se_calcula(self, base, rol):
@@ -136,6 +144,8 @@ class TestLoNegadoAlChat:
         # Desde DW-22 el chat tampoco lee `contrato` ni las cuarentenas: buscar_adjudicatarios
         # corre como su dueño.
         "contrato", "cuarentena", "contrato_cuarentena",
+        # B10: tampoco l0_documentos.
+        "l0_documentos",
     ))
     def test_no_lee_lo_que_no_esta_en_la_lista(self, base, relacion):
         with pytest.raises(errors.InsufficientPrivilege):
@@ -147,7 +157,8 @@ class TestLoNegadoAlChat:
     def test_no_lee_el_texto_de_un_anuncio(self, base):
         with pytest.raises(errors.InsufficientPrivilege):
             _como(base["chat"], "SELECT contenido FROM public.l0_documentos")
-        with pytest.raises(errors.UndefinedColumn):
+        # B10: demo_chat ya no tiene l0_documentos, ni siquiera con su día.
+        with pytest.raises(errors.UndefinedTable):
             _como(base["chat"], "SELECT contenido FROM l0_documentos")
 
     def test_no_lee_ficheros(self, base):
@@ -255,7 +266,7 @@ class TestElDuenoDeLoTapado:
             base["admin"],
             "SELECT (SELECT count(*) FROM pg_class WHERE relnamespace = 'demo_chat'::regnamespace),"
             " (SELECT count(*) FROM pg_proc WHERE pronamespace = 'demo_chat'::regnamespace)", None)
-        assert cuantos[0][0] == len(esquema.RELACIONES_CHAT) + 1   # + l0_documentos
+        assert cuantos[0][0] == len(esquema.RELACIONES_CHAT)
         assert cuantos[0][1] == len(FUNCIONES_DE_DEMO_CHAT)
 
     def test_el_definidor_no_entra_ni_manda(self, base):
@@ -350,10 +361,12 @@ class TestLasColumnasFueraDelChat:
             admin.execute(texto)
         admin.rollback()
 
-    def test_una_linea_no_mezcla_columnas_elegidas_y_excluidas(self, base):
+    def test_una_palabra_sin_guion_tras_la_relacion_para_el_fichero(self, base):
+        # Desde B10 ninguna línea elige columnas (era l0_documentos documento_id ventana):
+        # tras la relación sólo van columnas excluidas.
         admin = base["admin"]
-        texto = roles_sin().replace("\nconcesion -importe\n", "\nconcesion ayuda_equivalente -importe\n")
-        with pytest.raises(errors.RaiseException, match="no las dos cosas"):
+        texto = roles_sin().replace("\nconcesion -importe\n", "\nconcesion ayuda_equivalente\n")
+        with pytest.raises(errors.RaiseException, match="ayuda_equivalente"):
             admin.execute(texto)
         admin.rollback()
 
@@ -380,7 +393,8 @@ class TestNadaMasQueLasListas:
     @pytest.mark.parametrize("rol, permitidas", (
         (esquema.ROL_PAGINAS, ()),
         (esquema.ROL_CHAT, ()),
-        (esquema.ROL_DEFINIDOR, ("l0_documentos",)),
+        # Desde B10 tampoco el definidor: el día de un anuncio lo lee en v_anuncio_publicado.
+        (esquema.ROL_DEFINIDOR, ()),
     ))
     def test_ningun_permiso_de_columna_fuera_de_la_lista(self, base, rol, permitidas):
         # `has_table_privilege` no ve un GRANT sólo de columnas (medido con l0_documentos).
@@ -469,7 +483,7 @@ class TestNadaMasQueLasListas:
 
     @pytest.mark.parametrize("rol, permitidas", (
         (esquema.ROL_PAGINAS, ()),
-        (esquema.ROL_CHAT, (*esquema.RELACIONES_CHAT, "l0_documentos")),
+        (esquema.ROL_CHAT, esquema.RELACIONES_CHAT),
     ))
     def test_relaciones_de_demo_chat(self, base, rol, permitidas):
         legibles = {f[0] for f in _privilegios(

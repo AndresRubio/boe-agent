@@ -410,16 +410,11 @@ class TestLaFormaEsLaMisma:
         assert _como(base["chat"], "SELECT count(*) FROM buscar_convocatorias('convocatoria')"
                      ) != [(0,)]
 
-    def test_l0_documentos_solo_tiene_el_dia(self, base):
-        publica = self._columnas(base["admin"], "public", "l0_documentos")
-        assert self._columnas(base["admin"], "demo_chat", "l0_documentos") == [
-            c for c in publica if c[0] in esquema.COLUMNAS_L0_DOCUMENTOS]
-        assert len(esquema.COLUMNAS_L0_DOCUMENTOS) == 2
-
     def test_demo_chat_no_tiene_nada_mas(self, base):
+        # B10: ni l0_documentos; el día de un anuncio es v_anuncio_publicado.
         relaciones = {f[0] for f in base["admin"].execute(
             "SELECT relname FROM pg_class WHERE relnamespace = 'demo_chat'::regnamespace")}
-        assert relaciones == {*esquema.RELACIONES_CHAT, "l0_documentos"}
+        assert relaciones == set(esquema.RELACIONES_CHAT)
 
     def test_una_columna_nueva_de_texto_sale_tapada_sin_tocar_el_fichero(self, base):
         admin = base["admin"]

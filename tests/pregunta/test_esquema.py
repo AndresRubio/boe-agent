@@ -16,16 +16,29 @@ def test_el_fichero_de_roles_lleva_el_bloque_que_genera_el_codigo():
 
 
 def test_cada_relacion_que_ve_el_modelo_tiene_su_linea():
-    for relacion in (*esquema.RELACIONES_CHAT, "l0_documentos"):
+    for relacion in esquema.RELACIONES_CHAT:
         linea = esquema.DESCRIPCIONES[relacion]
         assert linea and len(linea) <= 160 and "\n" not in linea, relacion
-    assert set(esquema.DESCRIPCIONES) == {*esquema.RELACIONES_CHAT, "l0_documentos"}
+    assert set(esquema.DESCRIPCIONES) == set(esquema.RELACIONES_CHAT)
 
 
 def test_lo_que_el_chat_no_ve():
+    # B10: l0_documentos sale del chat; el día de un anuncio lo da v_anuncio_publicado.
     fuera = {"contrato", "cuarentena", "contrato_cuarentena", "l0_paginas", "l0_documentos",
              "conteos_dia", "observaciones_boe", "cola_de_trabajo", "migracion", "chunk"}
     assert fuera.isdisjoint(esquema.RELACIONES_CHAT)
+    assert "l0_documentos" not in esquema.DESCRIPCIONES
+    assert "l0_documentos" not in esquema.bloque_de_permisos()
+    assert not hasattr(esquema, "COLUMNAS_L0_DOCUMENTOS")
+    assert "v_anuncio_publicado" in esquema.VISTAS
+
+
+def test_la_composicion_dice_como_se_lee():
+    # C5: cada eje reparte el mismo dinero de su libro; sumar ejes o libros lo multiplica.
+    linea = esquema.DESCRIPCIONES["v_metrica_composicion"]
+    for palabra in ("concesiones", "instrumento", "nivel1", "tipo_entidad", "contratos",
+                    "dominio_politica", "libro", "eje", "no sumes ejes ni libros"):
+        assert palabra in linea, palabra
 
 
 def _concesiones_y_lista(bloque: str) -> tuple[list[str], list[str]]:
@@ -55,14 +68,13 @@ def test_el_bloque_no_concede_nada_fuera_de_las_listas():
 
 
 def test_la_lista_del_chat_es_la_que_ve_el_modelo():
-    # Una línea por relación, en orden, con las columnas que no ve tras un `-`, y
-    # l0_documentos con sus dos columnas: lo que el DO de roles_demo.sql convierte en
-    # vistas de demo_chat.
+    # Una línea por relación, en orden, con las columnas que no ve tras un `-`: lo que el
+    # DO de roles_demo.sql convierte en vistas de demo_chat.
     _, lista = _concesiones_y_lista(esquema.bloque_de_permisos())
     assert lista == [
         " ".join((r, *(f"-{c}" for c in esquema.COLUMNAS_FUERA_DEL_CHAT.get(r, ()))))
         for r in sorted(esquema.RELACIONES_CHAT)
-    ] + ["l0_documentos " + " ".join(esquema.COLUMNAS_L0_DOCUMENTOS)]
+    ]
 
 
 def test_las_dos_columnas_trampa_no_llegan_al_chat():

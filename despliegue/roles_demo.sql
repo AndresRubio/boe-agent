@@ -424,6 +424,7 @@ reglamentos
 ruta_convocatoria
 sectores
 v_adjudicacion -importe_adjudicacion
+v_anuncio_publicado
 v_cobertura
 v_concesion_rollup
 v_metrica_composicion
@@ -438,21 +439,21 @@ v_metrica_solapamiento
 v_retraso_publicacion
 v_ruta_convocatoria
 v_ventanas_barridas
-l0_documentos documento_id ventana
 ';
 -- fin del bloque generado
 
 -- Las vistas del chat, una por línea de la lista que acaba de poner el bloque generado:
 -- demo_chat.<relación> con las columnas de public.<relación>, en su orden, con su nombre y
 -- su tipo, y cada una de texto (categoría S del catálogo: text, character, varchar)
--- pasada por demo_chat.enmascarar y devuelta a su tipo; las demás, tal cual. Si la línea
--- nombra columnas (l0_documentos documento_id ventana), sólo ésas; si las nombra tras un
--- guion (concesion -importe, C2), todas menos ésas. Una línea no mezcla las dos formas, y
--- una columna que nombra y la relación no tiene para el script. Del catálogo y no a
--- mano: una columna nueva queda cubierta sin tocar este fichero. Una columna de otra
--- categoría que la de texto, número, fecha, intervalo o booleano (un array, un jsonb, un
--- tsvector, que llevarían un NIF dentro sin que la máscara lo viera) para el script: se
--- decide a mano, no se cuela.
+-- pasada por demo_chat.enmascarar y devuelta a su tipo; las demás, tal cual. Las columnas
+-- que la línea nombra tras un guion (concesion -importe, C2) no entran; una palabra sin
+-- guion tras la relación, o una columna que la relación no tiene, para el script. (Hasta
+-- B10 una línea podía elegir columnas, l0_documentos documento_id ventana; el día de un
+-- anuncio es ahora v_anuncio_publicado, entera.) Del catálogo y no a mano: una columna
+-- nueva queda cubierta sin tocar este fichero. Una columna de otra categoría que la de
+-- texto, número, fecha, intervalo o booleano (un array, un jsonb, un tsvector, que
+-- llevarían un NIF dentro sin que la máscara lo viera) para el script: se decide a mano,
+-- no se cuela.
 --
 -- Una vista lee las tablas y vistas de public con los permisos de su dueño, así que el chat
 -- no necesita ninguno sobre ellas; las funciones que llama, en cambio, se comprueban como
@@ -464,10 +465,8 @@ DECLARE
     linea text;
     palabras text[];
     relacion text;
-    elegidas text[];
     excluidas text[];
     columnas text;
-    cuantas integer;
     raras text;
 BEGIN
     FOR linea IN
@@ -476,12 +475,11 @@ BEGIN
     LOOP
         palabras := string_to_array(linea, ' ');
         relacion := palabras[1];
-        elegidas := ARRAY(SELECT p FROM unnest(palabras[2:]) AS p WHERE p NOT LIKE '-%');
-        excluidas := ARRAY(SELECT substr(p, 2) FROM unnest(palabras[2:]) AS p WHERE p LIKE '-%');
-        IF cardinality(elegidas) > 0 AND cardinality(excluidas) > 0 THEN
-            RAISE EXCEPTION 'public.%: una línea elige columnas o las excluye, no las dos cosas',
-                relacion;
+        IF EXISTS (SELECT FROM unnest(palabras[2:]) AS p WHERE p NOT LIKE '-_%') THEN
+            RAISE EXCEPTION 'public.%: tras la relación sólo van columnas excluidas (-columna): %',
+                relacion, palabras[2:];
         END IF;
+        excluidas := ARRAY(SELECT substr(p, 2) FROM unnest(palabras[2:]) AS p);
         IF (SELECT count(*) FROM pg_attribute a
              WHERE a.attrelid = format('public.%I', relacion)::regclass
                AND a.attnum > 0 AND NOT a.attisdropped
@@ -493,7 +491,6 @@ BEGIN
           FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid
          WHERE a.attrelid = format('public.%I', relacion)::regclass
            AND a.attnum > 0 AND NOT a.attisdropped
-           AND (cardinality(elegidas) = 0 OR a.attname = ANY (elegidas))
            AND NOT a.attname = ANY (excluidas)
            AND t.typcategory NOT IN ('S', 'N', 'D', 'T', 'B');
         IF raras IS NOT NULL THEN
@@ -504,32 +501,24 @@ BEGIN
                         THEN format('demo_chat.enmascarar(%1$I)::%2$s AS %1$I',
                                     a.attname, format_type(a.atttypid, a.atttypmod))
                         ELSE quote_ident(a.attname) END,
-                   ', ' ORDER BY a.attnum),
-               count(*)
-          INTO columnas, cuantas
+                   ', ' ORDER BY a.attnum)
+          INTO columnas
           FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid
          WHERE a.attrelid = format('public.%I', relacion)::regclass
            AND a.attnum > 0 AND NOT a.attisdropped
-           AND (cardinality(elegidas) = 0 OR a.attname = ANY (elegidas))
            AND NOT a.attname = ANY (excluidas);
-        IF cuantas = 0 OR cuantas < cardinality(elegidas) THEN
-            RAISE EXCEPTION 'public.%: no tiene las columnas %', relacion, elegidas;
+        IF columnas IS NULL THEN
+            RAISE EXCEPTION 'public.%: no le queda ninguna columna', relacion;
         END IF;
         EXECUTE format('CREATE VIEW demo_chat.%I AS SELECT %s FROM public.%I',
                        relacion, columnas, relacion);
         EXECUTE format('GRANT SELECT ON demo_chat.%I TO boe_demo_chat', relacion);
-        -- Lo que la vista lee de public, para su dueño (G1 §2.5): la relación entera, o
-        -- sólo las columnas elegidas. Lo que las páginas no leen (v_concesion_rollup, las
-        -- taxonomías, las dos columnas de l0_documentos) no le llega por ser su miembro.
-        -- Con columnas excluidas, la relación entera: los buscar_* leen public.concesion
-        -- como el definidor, y lo que no ve el chat lo quita su vista, no este permiso.
-        IF cardinality(elegidas) = 0 THEN
-            EXECUTE format('GRANT SELECT ON public.%I TO boe_demo_definidor', relacion);
-        ELSE
-            EXECUTE format('GRANT SELECT (%s) ON public.%I TO boe_demo_definidor',
-                           (SELECT string_agg(quote_ident(c), ', ') FROM unnest(elegidas) AS c),
-                           relacion);
-        END IF;
+        -- Lo que la vista lee de public, para su dueño (G1 §2.5): la relación entera, también
+        -- con columnas excluidas (los buscar_* leen public.concesion como él; lo que no ve el
+        -- chat lo quita su vista, no este permiso). Lo que las páginas no leen
+        -- (v_concesion_rollup, las taxonomías, v_anuncio_publicado) no le llega por ser su
+        -- miembro.
+        EXECUTE format('GRANT SELECT ON public.%I TO boe_demo_definidor', relacion);
     END LOOP;
 END
 $$;

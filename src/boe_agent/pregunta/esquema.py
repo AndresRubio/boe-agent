@@ -26,6 +26,8 @@ ROL_DEFINIDOR = "boe_demo_definidor"
 
 VISTAS = (
     "v_adjudicacion",
+    # B10: el día en que el BOE publicó un anuncio (`0033`), en lugar de `l0_documentos`.
+    "v_anuncio_publicado",
     "v_cobertura",
     "v_concesion_rollup",
     "v_metrica_composicion",
@@ -74,9 +76,6 @@ RELACIONES_CHAT = VISTAS + TABLAS_DEL_CHAT
 #: los NIF de personas físicas. `contrato` no tiene vista: `buscar_adjudicatarios`,
 #: que la lee, corre ahora como su dueño (`SECURITY DEFINER`).
 ESQUEMA_CHAT = "demo_chat"
-
-#: El día de publicación de un anuncio de contratos, nunca su texto.
-COLUMNAS_L0_DOCUMENTOS = ("documento_id", "ventana")
 
 #: Las columnas de una relación del chat que su vista de `ESQUEMA_CHAT` no lleva
 #: (C2, diseño C1 a C8): el importe facial de una concesión, que sumado
@@ -138,6 +137,10 @@ DESCRIPCIONES = {
         "contrato vigente (anuncio, lote, adjudicatario): importe_propio por adjudicatario; "
         "por lotes, importe_lote donde representa_al_lote"
     ),
+    "v_anuncio_publicado": (
+        "un anuncio de contratos del BOE (documento_id) y el día en que se publicó (fecha); "
+        "se une a v_adjudicacion por documento_id"
+    ),
     "v_cobertura": (
         "una cifra de cobertura (libro, figura, ventana): numerador sobre denominador "
         "y la población que mide; nunca un porcentaje"
@@ -147,8 +150,8 @@ DESCRIPCIONES = {
         "ayuda_equivalente, sin el importe facial"
     ),
     "v_metrica_composicion": (
-        "un valor de un eje (tipo de entidad, nivel1, instrumento, dominio de "
-        "política) de un libro: filas y euros"
+        "un valor de un eje de un libro: concesiones por instrumento, nivel1 o tipo_entidad, "
+        "contratos por dominio_politica; filtra libro y eje, no sumes ejes ni libros"
     ),
     "v_metrica_concentracion_convocante": (
         "un convocante de concesiones, sólo por convocante_id (el nombre está en "
@@ -256,10 +259,6 @@ DESCRIPCIONES = {
         "una versión de una entrada del catálogo de sectores de BDNS (id, "
         "descripcion); la vigente tiene valid_to nulo"
     ),
-    "l0_documentos": (
-        "día de publicación BOE (ventana YYYY-MM-DD): una fila por descarga, "
-        "únela por documento_id vía (SELECT DISTINCT documento_id, ventana FROM l0_documentos)"
-    ),
 }
 
 
@@ -274,8 +273,8 @@ def bloque_de_permisos() -> str:
     """Las líneas `GRANT` de las páginas, las de las funciones que llaman las
     vistas del chat y, en un `SET` de `AJUSTE_RELACIONES_CHAT`, la lista del
     chat: una relación por línea, con cada columna de `COLUMNAS_FUERA_DEL_CHAT`
-    tras un `-` (`concesion -importe`), y `l0_documentos` con sus columnas. En
-    orden fijo, terminadas en `\\n`. Pura.
+    tras un `-` (`concesion -importe`). En orden fijo, terminadas en `\\n`.
+    Pura.
 
     Por qué se genera: la lista que el modelo ve (`RELACIONES_CHAT`) es la
     que el rol concede; escrita dos veces, un día una tabla aparecería en el
@@ -295,31 +294,27 @@ def bloque_de_permisos() -> str:
     lineas.append(f"SET {AJUSTE_RELACIONES_CHAT} = '")
     lineas.extend(" ".join((r, *(f"-{c}" for c in COLUMNAS_FUERA_DEL_CHAT.get(r, ()))))
                   for r in sorted(RELACIONES_CHAT))
-    lineas.append(" ".join(("l0_documentos", *COLUMNAS_L0_DOCUMENTOS)))
     lineas.append("';")
     return "".join(f"{linea}\n" for linea in lineas)
 
 
 def texto_del_esquema(conn) -> str:
-    """Cada relación que ve el modelo, en el orden de `RELACIONES_CHAT` y con
-    `l0_documentos` al final: `nombre — descripción` y debajo sus columnas
-    con su tipo, tal y como las ve la conexión en `ESQUEMA_CHAT` (con el rol
-    del chat, sólo las concedidas). Lanza `EsquemaIncompleto` si falta alguna.
-    Deshace.
+    """Cada relación que ve el modelo, en el orden de `RELACIONES_CHAT`:
+    `nombre — descripción` y debajo sus columnas con su tipo, tal y como las
+    ve la conexión en `ESQUEMA_CHAT` (con el rol del chat, sólo las de sus
+    vistas). Lanza `EsquemaIncompleto` si falta alguna. Deshace.
 
     Por qué del catálogo: una columna nueva aparece sin tocar este módulo. Por
     qué de `ESQUEMA_CHAT` y no de `public`: es lo que el rol lee, y sus vistas
     tienen los nombres, el orden y los tipos de lo que tapan, así que el texto,
     y la huella del prompt, no cambian (DW-22)."""
-    relaciones = (*RELACIONES_CHAT, "l0_documentos")
+    relaciones = RELACIONES_CHAT
     try:
         filas = conn.execute(CONSULTA_COLUMNAS, (ESQUEMA_CHAT, list(relaciones))).fetchall()
     finally:
         conn.rollback()
     columnas = defaultdict(list)
     for tabla, columna, tipo in filas:
-        if tabla == "l0_documentos" and columna not in COLUMNAS_L0_DOCUMENTOS:
-            continue
         columnas[tabla].append(f"{columna} {tipo}")
     faltan = [r for r in relaciones if r not in columnas]
     if faltan:
