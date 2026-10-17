@@ -58,6 +58,14 @@ def test_el_orden_de_las_capas():
                          lambda: [{"Plan": {"Relation Name": "contrato"}}]) == {CONTRATOS}
 
 
+def test_el_dia_de_un_anuncio_es_de_contratos():
+    # B10: el chat lee v_anuncio_publicado; l0_documentos sigue aquí porque el plan de esa
+    # vista la nombra debajo.
+    assert LIBRO_DE["v_anuncio_publicado"] == {CONTRATOS}
+    assert LIBRO_DE["l0_documentos"] == {CONTRATOS}
+    assert por_nombres("SELECT fecha FROM v_anuncio_publicado") == {CONTRATOS}
+
+
 def test_toda_relacion_permitida_tiene_libro():
     # `contrato` también: el plan de una vista de demo_chat nombra las tablas de public que
     # hay debajo, y v_adjudicacion lee `contrato` (DW-22).

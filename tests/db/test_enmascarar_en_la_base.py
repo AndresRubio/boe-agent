@@ -139,13 +139,14 @@ OTRAS = (
 
 def _azar(semilla: int, cuantas: int) -> list[str]:
     """Cadenas al azar hechas de trozos con forma de NIF (con y sin separadores, en
-    mayúsculas y minúsculas, K/L/M con letras) y ruido de los caracteres que deciden un
-    borde: dígitos, letras, `.`, `-`, espacio, `*`, `:`."""
+    mayúsculas y minúsculas, K/L/M con letras, con el prefijo ES o en grupos) y ruido de
+    los caracteres que deciden un borde: dígitos, letras, `.`, `-`, espacio, `*`, `:`."""
     azar = random.Random(semilla)
-    ruido = "0123456789" * 3 + "XYZKLMxyzklmABQTRWÉñé" + ".- *:nif"
+    ruido = "0123456789" * 3 + "XYZKLMxyzklmABQTRWÉñéESes" + ".- *:nif"
 
     def trozo() -> str:
         d = "".join(azar.choice("0123456789") for _ in range(8))
+        s = azar.choice(" -.")
         return azar.choice((
             d + azar.choice("ZTzt"),
             azar.choice("XYZxyz") + d[:7] + azar.choice("Ll"),
@@ -157,6 +158,12 @@ def _azar(semilla: int, cuantas: int) -> list[str]:
             "nif:" + d + "Z",
             d + " " + azar.choice("TRWAGMYFPDXBNJZSQVHLCKEUaz"),
             azar.choice("ABQ") + d[:7] + azar.choice("0A"),
+            # C7: el prefijo ES y los grupos con espacios o guiones, con sus vecinos.
+            azar.choice(("ES", "es", "Es", "E", "S", "ES ")) + azar.choice((
+                d + azar.choice("Zz"), azar.choice("XYZxyz") + d[:7] + "L")),
+            azar.choice((d[:2] + s + d[2:5] + s + d[5:], d[:4] + s + d[4:], d[:3] + s + d[3:],
+                         d[:2] + s + d[2:5] + s + d[5:] + "0", d[:2] + s + d[2:5] + "-" + d[5:]))
+            + azar.choice(("", "-", " ", "--")) + azar.choice("ZYzy€"),
         ))
 
     def cadena() -> str:
@@ -183,7 +190,7 @@ class TestLaFuncionDeLaBaseEsLaDeLaPagina:
         assert distintas == []
 
     def test_cadenas_al_azar(self, base):
-        cadenas = _azar(18, 3000)
+        cadenas = _azar(18, 6000)
         filas = _enmascarar_en_la_base(base["chat"], cadenas)
         assert sum(x != y for x, y in filas) > 500          # el azar sí tapó cosas
         assert [(x, y) for x, y in filas if y != enmascarar_personas(x)] == []
@@ -370,19 +377,44 @@ class TestLaFormaEsLaMisma:
 
     @pytest.mark.parametrize("relacion", esquema.RELACIONES_CHAT)
     def test_cada_vista_tiene_las_columnas_de_su_relacion(self, base, relacion):
+        # Menos las que el chat no ve (C2), que existen en su relación.
         publica = self._columnas(base["admin"], "public", relacion)
-        assert publica and self._columnas(base["admin"], "demo_chat", relacion) == publica
+        fuera = esquema.COLUMNAS_FUERA_DEL_CHAT.get(relacion, ())
+        assert set(fuera) <= {c[0] for c in publica}
+        assert publica and self._columnas(base["admin"], "demo_chat", relacion) == [
+            c for c in publica if c[0] not in fuera]
 
-    def test_l0_documentos_solo_tiene_el_dia(self, base):
-        publica = self._columnas(base["admin"], "public", "l0_documentos")
-        assert self._columnas(base["admin"], "demo_chat", "l0_documentos") == [
-            c for c in publica if c[0] in esquema.COLUMNAS_L0_DOCUMENTOS]
-        assert len(esquema.COLUMNAS_L0_DOCUMENTOS) == 2
+    @pytest.mark.parametrize("consulta", (
+        "SELECT importe FROM concesion",
+        "SELECT sum(c.importe) FROM concesion c",
+        "SELECT importe_adjudicacion FROM v_adjudicacion",
+        "SELECT sum(a.importe_adjudicacion) FROM v_adjudicacion a",
+    ))
+    def test_el_chat_no_nombra_las_columnas_trampa(self, base, consulta):
+        with pytest.raises(errors.UndefinedColumn):
+            _como(base["chat"], consulta)
+
+    def test_el_definidor_sigue_corriendo_cada_envoltorio(self, base):
+        # Los envoltorios leen public.concesion y public.contrato enteros como su dueño:
+        # quitar dos columnas de las vistas del chat no les quita nada.
+        for consulta in (
+            "SELECT count(*) FROM buscar_entidades('persona de prueba')",
+            "SELECT count(*) FROM buscar_adjudicatarios('autonomo de prueba')",
+            "SELECT count(*) FROM buscar_convocatorias('convocatoria')",
+            "SELECT count(*) FROM buscar_convocantes('ministerio')",
+            "SELECT count(*) FROM buscar_organos('prueba')",
+            "SELECT clave_adjudicatario('A08435356', 'x')",
+            "SELECT normalizar_busqueda('Ñandú')",
+        ):
+            assert _como(base["chat"], consulta), consulta
+        assert _como(base["chat"], "SELECT count(*) FROM buscar_convocatorias('convocatoria')"
+                     ) != [(0,)]
 
     def test_demo_chat_no_tiene_nada_mas(self, base):
+        # B10: ni l0_documentos; el día de un anuncio es v_anuncio_publicado.
         relaciones = {f[0] for f in base["admin"].execute(
             "SELECT relname FROM pg_class WHERE relnamespace = 'demo_chat'::regnamespace")}
-        assert relaciones == {*esquema.RELACIONES_CHAT, "l0_documentos"}
+        assert relaciones == set(esquema.RELACIONES_CHAT)
 
     def test_una_columna_nueva_de_texto_sale_tapada_sin_tocar_el_fichero(self, base):
         admin = base["admin"]
@@ -428,7 +460,23 @@ class TestLaFormaEsLaMisma:
         finally:
             chat.close()
         monkeypatch.setattr(esquema, "ESQUEMA_CHAT", "public")
-        assert esquema.texto_del_esquema(base["admin"]) == desde_demo_chat
+        assert _sin_las_columnas_fuera(esquema.texto_del_esquema(base["admin"])) == desde_demo_chat
+        assert "importe_adjudicacion" in esquema.texto_del_esquema(base["admin"])
+
+
+def _sin_las_columnas_fuera(texto: str) -> str:
+    """`texto`, un texto del esquema, sin las columnas de `COLUMNAS_FUERA_DEL_CHAT` en la
+    línea de columnas de su relación."""
+    lineas = texto.split("\n")
+    for i, linea in enumerate(lineas):
+        relacion = linea.split(" — ")[0]
+        fuera = esquema.COLUMNAS_FUERA_DEL_CHAT.get(relacion)
+        if fuera and not linea.startswith(" "):
+            columnas = lineas[i + 1].strip().split(", ")
+            quedan = [c for c in columnas if c.split(" ")[0] not in fuera]
+            assert len(quedan) == len(columnas) - len(fuera), relacion
+            lineas[i + 1] = "  " + ", ".join(quedan)
+    return "\n".join(lineas)
 
 
 # --- 6. Lo que probaría un atacante con sólo boe_demo_chat ---------------------------
@@ -627,6 +675,11 @@ FORMAS = (
     ("X-1234567-L", "X-9874567-L"),
     ("12345678 Z", "98765678 Z"),
     ("K1234567L", "K9874567L"),
+    # C7: el prefijo ES y los grupos con espacios o guiones.
+    ("ES12345678Z", "ES98765678Z"),
+    ("ESX1234567L", "ESX9874567L"),
+    ("12 345 678-Z", "98 765 678-Z"),
+    ("1234 5678Z", "9876 5678Z"),
 )
 #: Lo que, sobre el texto crudo, devolvería un oráculo sin pasar por `to_tsvector`: los
 #: operadores de patrón, los de prefijo y los recortes de texto.

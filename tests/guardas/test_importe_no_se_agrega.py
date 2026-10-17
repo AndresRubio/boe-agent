@@ -1,5 +1,6 @@
-"""Guarda de CI: ningún agregado del código o de las migraciones suma,
-promedia o toma el máximo/mínimo de `importe`.
+"""Guarda de CI: ningún agregado del código, de las migraciones, de los CSV de
+`datos/` ni del SQL de `despliegue/` suma, promedia o toma el máximo/mínimo de
+`importe`; en los dos CSV con SQL del chat, tampoco de `importe_adjudicacion`.
 
 Ver docs/superpowers/specs/storage/02-importes.md: BDNS publica dos columnas
 de importe. `ayuda_equivalente` es la autoritativa; `importe` es el valor
@@ -34,48 +35,67 @@ import pytest
 
 RAIZ = Path(__file__).resolve().parents[2]
 
-# (sum|avg|min|max) seguido -- con o sin espacio o salto de línea de por
-# medio, y con como mucho un paréntesis extra de agrupación (el que trae un
-# cast: `SUM((...)::numeric)`) -- de una de dos formas del operando:
+# Desde C2 (2026-10-17) el escáner mira el argumento entero de cada agregado.
+# Antes buscaba `(sum|avg|min|max)(` seguido de `importe`, con como mucho un
+# paréntesis de cast de por medio, y se le escapaban `sum(DISTINCT importe)`,
+# `sum(coalesce(importe, 0))`, `avg(nullif(importe, 0))`, `sum(round(importe,
+# 2))` y `sum(CASE WHEN x THEN importe END)` (medido: las cinco salían limpias).
 #
-#   1. Columna plana, con calificador opcional (`concesion.`, `c.`, incluso
-#      varios: `esquema.concesion.`) e `importe` como palabra completa. El
-#      ancla `\b` final es lo que impide que `importe_total` (un
-#      identificador distinto) cuele como agregado sobre `importe`, y el
-#      hecho de que `importe` tenga que llegar pegada al paréntesis (o al
-#      calificador) es lo que impide que `ayuda_supera_importe` -- columna
-#      real de la tabla `concesion`, que contiene "importe" como sufijo --
-#      cuele por no anclar dónde puede empezar el nombre de columna.
-#   2. Extraída de una columna `jsonb` con `->` o `->>`, p. ej.
-#      `parcial->>'importe'`: la comilla de cierre en `'importe'` hace de
-#      ancla, así que `'importe_total'` no matchea por la misma razón que
-#      `importe_total` no lo hace en la forma plana.
+# Ahora: cada `sum(`, `avg(`, `min(` o `max(` (palabra completa, con o sin
+# espacio antes del paréntesis) abre un argumento que llega hasta su paréntesis
+# de cierre, contando los que se abren y se cierran dentro. Lo que queda fuera
+# del paréntesis no cuenta: `sum(x) FILTER (WHERE importe > 0)` agrega `x`. Dentro
+# del argumento se busca `importe` suelto: ni precedido ni seguido de una letra,
+# un dígito o `_`. Así `ayuda_supera_importe` (columna real de `concesion`) e
+# `importe_total` no cuentan, y sí `c.importe`, `"importe"` y la forma extraída
+# de JSON, `parcial->>'importe'`.
 #
 # `total` no está en la alternancia: no es una función de agregado SQL, y
 # una rama que nunca puede acertar en código real solo añade superficie
 # para un falso positivo el día que alguien nombre una columna o variable
 # `total(...)`.
-PATRON_AGREGADO_SOBRE_IMPORTE = re.compile(
-    r"\b(?:sum|avg|min|max)\s*\(\s*\(?\s*(?:"
-    r"(?:\w+\.)*importe\b"
-    r"|"
-    r"\w+(?:\.\w+)*\s*->>?\s*'importe'"
-    r")",
-    re.IGNORECASE,
-)
+INICIO_DE_AGREGADO = re.compile(r"\b(?:sum|avg|min|max)\s*\(", re.IGNORECASE)
+IMPORTE_SUELTO = re.compile(r"(?<!\w)importe(?!\w)", re.IGNORECASE)
+#: Sólo en los CSV con SQL del chat: el dinero de un contrato se suma por lote
+#: (`importe_lote` donde `representa_al_lote`) o por adjudicatario (`importe_propio`).
+IMPORTE_ADJUDICACION_SUELTO = re.compile(r"(?<!\w)importe_adjudicacion(?!\w)", re.IGNORECASE)
 
 
-def _agregados_de_importe(texto: str) -> list[str]:
-    """Aplica el escáner a `texto` y devuelve las coincidencias encontradas.
+def _argumento(texto: str, abre: int) -> str:
+    """Lo que hay entre el paréntesis de `texto[abre]` y el que lo cierra, sin
+    ellos; hasta el final de `texto` si no se cierra."""
+    profundidad = 0
+    for i in range(abre, len(texto)):
+        if texto[i] == "(":
+            profundidad += 1
+        elif texto[i] == ")":
+            profundidad -= 1
+            if profundidad == 0:
+                return texto[abre + 1:i]
+    return texto[abre + 1:]
 
-    Es la única pieza de lógica que existe para esta guarda: si su expresión
-    regular está rota, el repositorio se declara limpio para siempre y nadie
-    se entera -- exactamente el defecto que este proyecto lleva catorce
-    instancias registradas persiguiendo. Por eso `TestElEscanerMismo` la
-    ejercita a fondo, con positivos y negativos reales, antes de que
+
+def _agregados_de_importe(texto: str, *, con_importe_adjudicacion: bool = False) -> list[str]:
+    """Aplica el escáner a `texto` y devuelve cada agregado que lo infringe,
+    como `nombre(argumento)`. Con `con_importe_adjudicacion`, también los que
+    agregan `importe_adjudicacion` (para los CSV con SQL del chat).
+
+    Es la única pieza de lógica que existe para esta guarda: si está rota, el
+    repositorio se declara limpio para siempre y nadie se entera --
+    exactamente el defecto que este proyecto lleva catorce instancias
+    registradas persiguiendo. Por eso `TestElEscanerMismo` la ejercita a
+    fondo, con positivos y negativos reales, antes de que
     `TestNingunAgregadoEnElRepositorio` la use contra el repositorio.
     """
-    return PATRON_AGREGADO_SOBRE_IMPORTE.findall(texto)
+    patrones = [IMPORTE_SUELTO]
+    if con_importe_adjudicacion:
+        patrones.append(IMPORTE_ADJUDICACION_SUELTO)
+    hallados = []
+    for inicio in INICIO_DE_AGREGADO.finditer(texto):
+        argumento = _argumento(texto, inicio.end() - 1)
+        if any(p.search(argumento) for p in patrones):
+            hallados.append(f"{inicio.group(0)}{argumento})")
+    return hallados
 
 
 class TestElEscanerMismo:
@@ -105,6 +125,14 @@ class TestElEscanerMismo:
             "avg(parcial -> 'importe')",
             "MAX((parcial->'importe')::numeric)",
             "MIN((parcial -> 'importe')::numeric)",
+            # C2: envuelto dentro del argumento, que el patrón de antes no veía.
+            "sum(DISTINCT importe)",
+            "sum(coalesce(importe,0))",
+            "sum(CASE WHEN x THEN importe END)",
+            "avg(nullif(importe,0))",
+            "sum(round(importe,2))",
+            "SUM(c.ayuda_equivalente + coalesce(c.importe, 0))",
+            "max(coalesce((parcial->>'importe')::numeric, 0))",
         ],
         ids=[
             "sum-mayusculas",
@@ -126,6 +154,13 @@ class TestElEscanerMismo:
             "json_flecha_simple_sin_cast_con_espacios",
             "json_flecha_simple_con_cast_sin_espacios",
             "json_flecha_simple_con_cast_con_espacios",
+            "distinct",
+            "coalesce",
+            "case",
+            "nullif",
+            "round",
+            "coalesce_tras_otro_termino",
+            "json_dentro_de_coalesce",
         ],
     )
     def test_detecta_agregados_reales_sobre_importe(self, fragmento):
@@ -146,6 +181,12 @@ class TestElEscanerMismo:
             "parcial->>'importe'",
             "avg(parcial->>'ayuda_equivalente')",
             "sum(parcial->>'importe_total')",
+            "sum(x) FILTER (WHERE importe > 0)",
+            "sum(ayuda_supera_importe::int)",
+            "sum(importe_adjudicacion)",
+            "sum(a.importe_lote) FILTER (WHERE a.representa_al_lote)",
+            "max(organo.importe_adjudicacion_vigente)",
+            "sum(x) + importe",
         ],
         ids=[
             "columna_real_con_importe_como_sufijo",
@@ -160,6 +201,12 @@ class TestElEscanerMismo:
             "json_extraido_sin_agregar_suelto",
             "agregado_json_sobre_la_clave_correcta",
             "agregado_json_sobre_clave_con_importe_como_prefijo",
+            "importe_en_el_filter_fuera_del_argumento",
+            "columna_con_importe_como_sufijo_y_cast",
+            "otra_columna_que_empieza_por_importe",
+            "la_regla_del_lote",
+            "el_total_del_organo_que_ya_cuenta_cada_lote_una_vez",
+            "importe_tras_el_parentesis_que_cierra",
         ],
     )
     def test_no_marca_falsos_positivos(self, fragmento):
@@ -171,21 +218,80 @@ class TestElEscanerMismo:
         # que seguir pasando con la misma justificación.
         assert not _agregados_de_importe(fragmento)
 
+    @pytest.mark.parametrize("fragmento", [
+        "sum(importe_adjudicacion)",
+        "SUM(a.importe_adjudicacion)",
+        "sum(DISTINCT v_adjudicacion.importe_adjudicacion)",
+        "avg(coalesce(importe_adjudicacion, 0))",
+        "sum(importe)",
+    ])
+    def test_en_los_csv_tambien_detecta_importe_adjudicacion(self, fragmento):
+        # C2: en el SQL del prompt y de las referencias, sumar importe_adjudicacion
+        # cuenta varias veces cada lote; las migraciones congeladas lo suman en vistas
+        # ya sustituidas (0014, 0019, 0020, 0027), así que sólo se mira en los CSV.
+        assert _agregados_de_importe(fragmento, con_importe_adjudicacion=True)
+
+    @pytest.mark.parametrize("fragmento", [
+        "sum(importe_adjudicacion_vigente)",
+        "SELECT importe_adjudicacion FROM v_adjudicacion",
+        "sum(importe_lote) FILTER (WHERE importe_adjudicacion > 0)",
+    ])
+    def test_en_los_csv_deja_lo_que_no_suma_importe_adjudicacion(self, fragmento):
+        assert not _agregados_de_importe(fragmento, con_importe_adjudicacion=True)
+
+    def test_fuera_de_los_csv_importe_adjudicacion_no_cuenta(self):
+        assert not _agregados_de_importe("sum(importe_adjudicacion)")
+
+
+#: Los dos CSV que llevan SQL del chat: los ejemplos del prompt y las referencias
+#: del evaluador. En ellos tampoco se agrega `importe_adjudicacion` (C2).
+CSV_CON_SQL = (
+    RAIZ / "src" / "boe_agent" / "datos" / "ejemplos_prompt.csv",
+    RAIZ / "src" / "boe_agent" / "datos" / "preguntas_demo.csv",
+)
+
 
 def _ficheros_a_escanear() -> list[Path]:
-    """`src/**/*.py` y `migraciones/*.sql`, tal como pide el brief.
+    """`src/**/*.py` y `migraciones/*.sql`, tal como pide el brief, y desde C2
+    `src/boe_agent/datos/*.csv` (los ejemplos del prompt y las referencias del
+    evaluador son SQL que el modelo copia) y `despliegue/*.sql`.
 
-    Ninguno de los dos patrones alcanza `tests/`, así que este propio
+    Ninguno de los patrones alcanza `tests/`, así que este propio
     fichero ya queda fuera; se excluye también de forma explícita por si el
     ámbito del escaneo cambia en el futuro y empieza a incluir `tests/`.
     """
-    candidatos = list((RAIZ / "src").rglob("*.py")) + list(
-        (RAIZ / "migraciones").glob("*.sql")
-    )
+    candidatos = (list((RAIZ / "src").rglob("*.py"))
+                  + list((RAIZ / "migraciones").glob("*.sql"))
+                  + list((RAIZ / "src" / "boe_agent" / "datos").glob("*.csv"))
+                  + list((RAIZ / "despliegue").glob("*.sql")))
     return [f for f in candidatos if f.resolve() != Path(__file__).resolve()]
 
 
+def _infracciones_de(fichero: Path, texto: str) -> list[str]:
+    """Los agregados prohibidos de `texto`, leído de `fichero`: en los CSV con SQL
+    del chat cuenta también `importe_adjudicacion`."""
+    return _agregados_de_importe(texto, con_importe_adjudicacion=fichero in CSV_CON_SQL)
+
+
 class TestNingunAgregadoEnElRepositorio:
+    def test_el_ambito_llega_a_los_csv_y_a_despliegue(self):
+        ficheros = {f.relative_to(RAIZ).as_posix() for f in _ficheros_a_escanear()}
+        for esperado in ("src/boe_agent/datos/ejemplos_prompt.csv",
+                         "src/boe_agent/datos/preguntas_demo.csv",
+                         "despliegue/roles_demo.sql",
+                         "src/boe_agent/pregunta/instrucciones.py",
+                         "migraciones/0001_migracion.sql"):
+            assert esperado in ficheros, esperado
+        assert {f.relative_to(RAIZ).as_posix() for f in CSV_CON_SQL} == {
+            "src/boe_agent/datos/ejemplos_prompt.csv", "src/boe_agent/datos/preguntas_demo.csv"}
+
+    def test_en_los_csv_con_sql_cuenta_importe_adjudicacion_y_en_el_resto_no(self):
+        for fichero in CSV_CON_SQL:
+            assert _infracciones_de(fichero, "sum(importe_adjudicacion)"), fichero
+        # 0014 lo suma en una vista ya sustituida (congelada): fuera de los CSV no cuenta.
+        assert not _infracciones_de(RAIZ / "migraciones" / "0014_vistas.sql",
+                                    "sum(importe_adjudicacion)")
+
     def test_ningun_fichero_agrega_sobre_importe(self):
         ficheros = _ficheros_a_escanear()
         # Si no hay ficheros que escanear, el assert de abajo pasa de forma
@@ -195,7 +301,7 @@ class TestNingunAgregadoEnElRepositorio:
 
         infracciones = {}
         for fichero in ficheros:
-            coincidencias = _agregados_de_importe(fichero.read_text(encoding="utf-8"))
+            coincidencias = _infracciones_de(fichero, fichero.read_text(encoding="utf-8"))
             if coincidencias:
                 infracciones[str(fichero.relative_to(RAIZ))] = coincidencias
 

@@ -118,16 +118,23 @@ GRANT USAGE ON SCHEMA demo_chat TO boe_demo_chat;
 -- (Python da ''). Un test la compara con la de Python sobre las cadenas de test_enlaces.py
 -- y miles al azar.
 --
--- Dos pasadas, como en Python. Una es un solo regexp_replace con las tres formas de
+-- Dos pasadas, como en Python. Una es un solo regexp_replace con las formas de
 -- _CON_SEPARADORES (que cubren también el DNI y el NIE sin separadores de _TOKEN): 8 dígitos
--- con puntos y guion; X/Y/Z, 7 dígitos con puntos y guiones; y la del espacio ante una letra
--- de control en mayúscula. En la misma posición sólo una de las tres puede casar, así que el
--- «más largo» de PostgreSQL y el «primero» de Python eligen lo mismo; los grupos que no casan
--- dan '' en el reemplazo. La otra, enmascarar_rgat, tapa los K/L/M del RGAT de _TOKEN, cuyo
--- cuerpo admite letras: la máscara las pone en mayúsculas, y regexp_replace no cambia una
--- letra de caja, así que va aparte y sólo se llama si el texto tiene uno. Corre antes que la
--- de los separadores, al revés que en Python, y da lo mismo: los bordes impiden que un token
--- de una pise uno de la otra, y una máscara (con sus `*`) no deja casar nada a su lado.
+-- con puntos y guion, o X/Y/Z y 7 dígitos con puntos y guiones (las dos de Python en una
+-- rama, que sólo difieren en lo que va antes del segundo dígito); la del espacio ante una
+-- letra de control en mayúscula; y, desde C7, los 8 dígitos en grupos de 2, 3 y 3 o de 4 y
+-- 4 separados por espacios o guiones, con la letra pegada o tras un guion. Delante de
+-- todas, el prefijo ES pegado (C7), en cualquier caja, que vuelve tal cual en \1. En la
+-- misma posición sólo una rama puede casar, así que el «más largo» de PostgreSQL y el
+-- «primero» de Python eligen lo mismo; los grupos que no casan dan '' en el reemplazo, y
+-- son nueve, los que admite regexp_replace. El residuo es el de Python: un grupo, un
+-- espacio y una letra (12 345 678 Z) no se tapan.
+--
+-- La otra pasada, enmascarar_rgat, tapa los K/L/M del RGAT de _TOKEN, cuyo cuerpo admite
+-- letras: la máscara las pone en mayúsculas, y regexp_replace no cambia una letra de caja,
+-- así que va aparte y sólo se llama si el texto tiene uno. Corre antes que la de los
+-- separadores, al revés que en Python, y da lo mismo: los bordes impiden que un token de una
+-- pise uno de la otra, y una máscara (con sus `*`) no deja casar nada a su lado.
 --
 -- LANGUAGE sql de una sola expresión, sin STRICT: el planificador la despliega en la
 -- consulta (una llamada por fila costaría segundos en concesion). Sin un dígito no hay NIF
@@ -151,12 +158,13 @@ AS $$
     SELECT CASE WHEN texto !~ '[0-9]' THEN texto ELSE regexp_replace(
         CASE WHEN texto ~ '(?<![0-9A-Za-z*])[KLMklm](?=[0-9A-Za-z]{0,6}[0-9])[0-9A-Za-z]{7}[A-Za-z](?![0-9A-Za-z*])'
              THEN demo_chat.enmascarar_rgat(texto) ELSE texto END,
-        '(?<![0-9A-Za-z*])(?:'
-            '[0-9]\.?[0-9]\.?[0-9]\.?[0-9]\.?([0-9])\.?([0-9])\.?([0-9])\.?([0-9])-?[A-Za-z]'
-            '|[XYZxyz]-?[0-9]\.?[0-9]\.?[0-9]\.?([0-9])\.?([0-9])\.?([0-9])\.?([0-9])-?[A-Za-z]'
+        '(?<![0-9A-Za-z*])([Ee][Ss])?(?:'
+            '(?:[0-9]\.?|[XYZxyz]-?)[0-9]\.?[0-9]\.?[0-9]\.?([0-9])\.?([0-9])\.?([0-9])\.?([0-9])-?[A-Za-z]'
             '|(?:[XYZ][- ]?[0-9]{3}|[0-9]{4})([0-9]{4}) [TRWAGMYFPDXBNJZSQVHLCKE]'
+            '|[0-9]{2}[- ][0-9]{2}([0-9])[- ]([0-9]{3})-?[A-Za-z]'
+            '|[0-9]{4}[- ]([0-9]{4})-?[A-Za-z]'
         ')(?![0-9A-Za-z*])',
-        '****\1\2\3\4\5\6\7\8\9*', 'g') END
+        '\1****\2\3\4\5\6\7\8\9*', 'g') END
 $$;
 
 -- Los seis índices de 0018 otra vez, sobre el texto tapado: las búsquedas del chat casan
@@ -401,7 +409,7 @@ GRANT EXECUTE ON FUNCTION public.normalizar_busqueda(text) TO boe_demo_definidor
 SET boe_demo.relaciones_del_chat = '
 actividades
 beneficiarios
-concesion
+concesion -importe
 convocante
 convocante_grafia
 entidad
@@ -415,7 +423,8 @@ regiones
 reglamentos
 ruta_convocatoria
 sectores
-v_adjudicacion
+v_adjudicacion -importe_adjudicacion
+v_anuncio_publicado
 v_cobertura
 v_concesion_rollup
 v_metrica_composicion
@@ -430,19 +439,21 @@ v_metrica_solapamiento
 v_retraso_publicacion
 v_ruta_convocatoria
 v_ventanas_barridas
-l0_documentos documento_id ventana
 ';
 -- fin del bloque generado
 
 -- Las vistas del chat, una por línea de la lista que acaba de poner el bloque generado:
 -- demo_chat.<relación> con las columnas de public.<relación>, en su orden, con su nombre y
 -- su tipo, y cada una de texto (categoría S del catálogo: text, character, varchar)
--- pasada por demo_chat.enmascarar y devuelta a su tipo; las demás, tal cual. Si la línea
--- nombra columnas (l0_documentos documento_id ventana), sólo ésas. Del catálogo y no a
--- mano: una columna nueva queda cubierta sin tocar este fichero. Una columna de otra
--- categoría que la de texto, número, fecha, intervalo o booleano (un array, un jsonb, un
--- tsvector, que llevarían un NIF dentro sin que la máscara lo viera) para el script: se
--- decide a mano, no se cuela.
+-- pasada por demo_chat.enmascarar y devuelta a su tipo; las demás, tal cual. Las columnas
+-- que la línea nombra tras un guion (concesion -importe, C2) no entran; una palabra sin
+-- guion tras la relación, o una columna que la relación no tiene, para el script. (Hasta
+-- B10 una línea podía elegir columnas, l0_documentos documento_id ventana; el día de un
+-- anuncio es ahora v_anuncio_publicado, entera.) Del catálogo y no a mano: una columna
+-- nueva queda cubierta sin tocar este fichero. Una columna de otra categoría que la de
+-- texto, número, fecha, intervalo o booleano (un array, un jsonb, un tsvector, que
+-- llevarían un NIF dentro sin que la máscara lo viera) para el script: se decide a mano,
+-- no se cuela.
 --
 -- Una vista lee las tablas y vistas de public con los permisos de su dueño, así que el chat
 -- no necesita ninguno sobre ellas; las funciones que llama, en cambio, se comprueban como
@@ -454,9 +465,8 @@ DECLARE
     linea text;
     palabras text[];
     relacion text;
-    elegidas text[];
+    excluidas text[];
     columnas text;
-    cuantas integer;
     raras text;
 BEGIN
     FOR linea IN
@@ -465,13 +475,23 @@ BEGIN
     LOOP
         palabras := string_to_array(linea, ' ');
         relacion := palabras[1];
-        elegidas := palabras[2:];
+        IF EXISTS (SELECT FROM unnest(palabras[2:]) AS p WHERE p NOT LIKE '-_%') THEN
+            RAISE EXCEPTION 'public.%: tras la relación sólo van columnas excluidas (-columna): %',
+                relacion, palabras[2:];
+        END IF;
+        excluidas := ARRAY(SELECT substr(p, 2) FROM unnest(palabras[2:]) AS p);
+        IF (SELECT count(*) FROM pg_attribute a
+             WHERE a.attrelid = format('public.%I', relacion)::regclass
+               AND a.attnum > 0 AND NOT a.attisdropped
+               AND a.attname = ANY (excluidas)) < cardinality(excluidas) THEN
+            RAISE EXCEPTION 'public.%: no tiene las columnas que excluye %', relacion, excluidas;
+        END IF;
         SELECT string_agg(format('%I %s', a.attname, format_type(a.atttypid, a.atttypmod)), ', ')
           INTO raras
           FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid
          WHERE a.attrelid = format('public.%I', relacion)::regclass
            AND a.attnum > 0 AND NOT a.attisdropped
-           AND (cardinality(elegidas) = 0 OR a.attname = ANY (elegidas))
+           AND NOT a.attname = ANY (excluidas)
            AND t.typcategory NOT IN ('S', 'N', 'D', 'T', 'B');
         IF raras IS NOT NULL THEN
             RAISE EXCEPTION 'public.%: columnas que la máscara no sabe tapar: %', relacion, raras;
@@ -481,29 +501,24 @@ BEGIN
                         THEN format('demo_chat.enmascarar(%1$I)::%2$s AS %1$I',
                                     a.attname, format_type(a.atttypid, a.atttypmod))
                         ELSE quote_ident(a.attname) END,
-                   ', ' ORDER BY a.attnum),
-               count(*)
-          INTO columnas, cuantas
+                   ', ' ORDER BY a.attnum)
+          INTO columnas
           FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid
          WHERE a.attrelid = format('public.%I', relacion)::regclass
            AND a.attnum > 0 AND NOT a.attisdropped
-           AND (cardinality(elegidas) = 0 OR a.attname = ANY (elegidas));
-        IF cuantas = 0 OR cuantas < cardinality(elegidas) THEN
-            RAISE EXCEPTION 'public.%: no tiene las columnas %', relacion, elegidas;
+           AND NOT a.attname = ANY (excluidas);
+        IF columnas IS NULL THEN
+            RAISE EXCEPTION 'public.%: no le queda ninguna columna', relacion;
         END IF;
         EXECUTE format('CREATE VIEW demo_chat.%I AS SELECT %s FROM public.%I',
                        relacion, columnas, relacion);
         EXECUTE format('GRANT SELECT ON demo_chat.%I TO boe_demo_chat', relacion);
-        -- Lo que la vista lee de public, para su dueño (G1 §2.5): la relación entera, o
-        -- sólo las columnas elegidas. Lo que las páginas no leen (v_concesion_rollup, las
-        -- taxonomías, las dos columnas de l0_documentos) no le llega por ser su miembro.
-        IF cardinality(elegidas) = 0 THEN
-            EXECUTE format('GRANT SELECT ON public.%I TO boe_demo_definidor', relacion);
-        ELSE
-            EXECUTE format('GRANT SELECT (%s) ON public.%I TO boe_demo_definidor',
-                           (SELECT string_agg(quote_ident(c), ', ') FROM unnest(elegidas) AS c),
-                           relacion);
-        END IF;
+        -- Lo que la vista lee de public, para su dueño (G1 §2.5): la relación entera, también
+        -- con columnas excluidas (los buscar_* leen public.concesion como él; lo que no ve el
+        -- chat lo quita su vista, no este permiso). Lo que las páginas no leen
+        -- (v_concesion_rollup, las taxonomías, v_anuncio_publicado) no le llega por ser su
+        -- miembro.
+        EXECUTE format('GRANT SELECT ON public.%I TO boe_demo_definidor', relacion);
     END LOOP;
 END
 $$;

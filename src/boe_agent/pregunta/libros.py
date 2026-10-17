@@ -39,6 +39,9 @@ LIBRO_DE: dict[str, frozenset[str]] = {
     "v_metrica_ruta": _C,
     # Las demás vistas.
     "v_adjudicacion": _K,
+    # B10: el chat lee aquí el día de un anuncio; `l0_documentos`, debajo, sigue más
+    # abajo porque el plan de esta vista la nombra.
+    "v_anuncio_publicado": _K,
     "v_concesion_rollup": _C,
     "v_retraso_publicacion": _C,
     "v_ruta_convocatoria": _C,
