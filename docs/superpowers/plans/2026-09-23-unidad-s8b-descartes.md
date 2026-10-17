@@ -31,7 +31,7 @@ order. Every task follows the same rules:
 - `tests/db/test_retiradas_texto.py`: `test_0022_es_la_ultima_que_define_v_cobertura` →
   `test_0022_define_v_cobertura` (the precedent `0022` set in `test_cola_texto.py`).
 - `tests/db/test_vistas.py`, a new class `TestCadaPaginaCuentaUnaVez` (S8b-C1..C5) with
-  seeded `l0_paginas` rows carrying **explicit `fetched_at`** (the grain is unique on
+  seeded `l0_paginas` rows carrying explicit `fetched_at` (the grain is unique on
   `fetched_at`, and `now()` is constant inside a transaction):
   - C1/C2: one page fetched at t1 (e.g. 90 + 10) and at t2 (e.g. 95 + 11), with the other
     ventana untouched → the ventana row and the total row read the t2 figures once.

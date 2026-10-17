@@ -3,10 +3,10 @@
 The first orchestration unit: decision 21's Postgres work queue
 (`ingestion/09-orquestacion.md`), built as one table, one module and one entry point, so
 that a backfill or a daily re-sweep is a set of `(fuente, ventana)` items that are claimed,
-completed or failed with backoff, and dead-lettered after N attempts — **surfaced, never
-silently dropped**. No Temporal, no DBOS, no cron inside the repository.
+completed or failed with backoff, and dead-lettered after N attempts and surfaced, never
+silently dropped. No Temporal, no DBOS, no cron inside the repository.
 
-**Zero live requests were spent on this document.** Everything measured is read-only SQL
+Zero live requests were spent on this document. Everything measured is read-only SQL
 on 5433 (2026-09-23) or code read by line; the fake BDNS server in
 `tests/apoyo/servidor_concesiones.py` and `httpx.MockTransport` are what the tests drive.
 
@@ -21,26 +21,26 @@ checksummed migrations, sixteen entry points after this unit).
 Decision 21 says durable execution "fell out of the data's requirements". Measured on the
 code, three of its four properties already hold without a queue:
 
-- **Idempotent**: `barrido.barrer` probes `pageSize=1`, compares against L0's own
+- Idempotent: `barrido.barrer` probes `pageSize=1`, compares against L0's own
   `cobertura`, and re-pages only on mismatch (`comandos/barrido.py:233-269`). BOE's
   `observaciones_boe.registrar_observacion` emits zero SQL when the day says the same as
   its last observation (`db/observaciones_boe.py:179-210`).
-- **Checkpointed**: `conteos_dia` gets one row per day per pass (`db/conteos.py:131-150`);
+- Checkpointed: `conteos_dia` gets one row per day per pass (`db/conteos.py:131-150`);
   `observaciones_boe` one row per change. A day with no row is "never attempted"
   (`barrido.py:333-336`, `observaciones_boe.py:327-344`).
-- **Resumable inside a mega-day**: `paginas_redactadas.reanudacion_almacenada` derives the
-  resume point from `l0_paginas` — contiguous prefix from page 0, one `page_size`, one
-  `total_elements` — and `bdns.recorrer_dia` verifies it with a control page
-  (`db/paginas_redactadas.py:424-491`, `fuentes/bdns.py:418-464`). **The spec's
-  `ultima_pagina` column is therefore not built**: the module's own docstring calls a
+- Resumable inside a mega-day: `paginas_redactadas.reanudacion_almacenada` derives the
+  resume point from `l0_paginas` (a contiguous prefix from page 0, one `page_size`, one
+  `total_elements`), and `bdns.recorrer_dia` verifies it with a control page
+  (`db/paginas_redactadas.py:424-491`, `fuentes/bdns.py:418-464`). The spec's
+  `ultima_pagina` column is therefore not built: the module's own docstring calls a
   separate column "a second assertion about the same fact" (:453-456), and this design
   agrees (DO1-3).
 
-What does **not** exist is the fourth property, *independently retryable with a record of
+What does not exist is the fourth property, *independently retryable with a record of
 the retries*: a failed day is written to the ledger as `fallo` and the range exits 1
 (`barrido.py:400-477`, `:693-694`); the next attempt is a human re-running the range. There
-is no backoff, no attempt count, no dead letter, and nothing that says a day is **in
-progress** — a process that dies mid-day leaves committed pages in L0 and no row anywhere
+is no backoff, no attempt count, no dead letter, and nothing that says a day is in
+progress: a process that dies mid-day leaves committed pages in L0 and no row anywhere
 (`ingesta_de_un_dia.py:28-122`, `recogida_boe.py:83-174`).
 
 ### 1.2 The populations on 5433 (read-only, 2026-09-23)
@@ -60,7 +60,7 @@ Zero `fallo`, zero `vacia`. The queue starts empty; nothing is migrated into it 
   repository schedules.
 - Concurrency 2-4: `04-sync.md:178-193` says it is an intention, not a measured safe rate.
   `reclamar` takes `n` so two processes *can* share a queue, and `SKIP LOCKED` is what makes
-  that safe; the shipped runner claims **one item at a time** and never opens a second
+  that safe; the shipped runner claims one item at a time and never opens a second
   client.
 
 ## 2. What O1 builds
@@ -115,31 +115,32 @@ The three functions decision 21 names, plus the two the reporter needs:
 | function | does | transaction |
 |---|---|---|
 | `encolar(conn, *, fuente, ventanas) -> dict` | `INSERT … ON CONFLICT DO NOTHING`; returns `{nuevas, ya_encoladas}` | caller's |
-| `reclamar(conn, *, fuente, n=1, ahora=None) -> list[Trabajo]` | `SELECT … FOR UPDATE SKIP LOCKED` over rows that are `pendiente`/`fallido` with `disponible_en <= ahora`, **or `en_curso` with `reclamada_en < ahora - ARRENDAMIENTO`** (§2.3); sets `en_curso`, `reclamada_en = ahora`; **commits** | own commit (the claim must be visible to a second process before the day's work starts) |
+| `reclamar(conn, *, fuente, n=1, ahora=None) -> list[Trabajo]` | `SELECT … FOR UPDATE SKIP LOCKED` over rows that are `pendiente`/`fallido` with `disponible_en <= ahora`, or `en_curso` with `reclamada_en < ahora - ARRENDAMIENTO` (§2.3); sets `en_curso`, `reclamada_en = ahora`; commits | own commit (the claim must be visible to a second process before the day's work starts) |
 | `completar(conn, trabajo) -> None` | `hecho`, clears `reclamada_en` and `ultimo_error`; commits | own commit |
 | `fallar(conn, trabajo, *, error, ahora=None) -> str` | `intentos += 1`; if `intentos >= MAXIMO_INTENTOS` → `dead_letter`, else `fallido` with `disponible_en = ahora + ESPERA_BASE * 2 ** (intentos - 1)`; stores `error`; commits; returns the new estado | own commit |
-| `reparto(conn, *, fuente, ventanas) -> dict[str, int]` | counts per estado over the given windows, **plus `sin_encolar`** for windows with no row, so the five groups sum to `len(ventanas)` | read-only |
+| `reparto(conn, *, fuente, ventanas) -> dict[str, int]` | counts per estado over the given windows, plus `sin_encolar` for windows with no row, so the five groups sum to `len(ventanas)` | read-only |
 
 `Trabajo` is a frozen dataclass `(fuente, ventana, intentos)`. Constants, all reversible:
 `MAXIMO_INTENTOS = 5`, `ESPERA_BASE = timedelta(minutes=5)` (so 5 min · 10 · 20 · 40; the
-fifth failure dead-letters), `ARRENDAMIENTO = timedelta(hours=3)` — four times the measured
+fifth failure dead-letters), `ARRENDAMIENTO = timedelta(hours=3)`, four times the measured
 mega-day (`04-sync.md:109-113`, ~41 min), so a live 2025-11-03 is never stolen mid-run.
 
 Every function refuses `autocommit=True` (as `barrer` and `aplicar` do) and refuses an
 estado transition it does not own: `completar` on a row that is not `en_curso` raises
 `TransicionInvalida`, as does `fallar`. A `dead_letter` row is never touched again except by
-`encolar(..., reabrir=True)`, which resets it to `pendiente` with `intentos = 0` — the only
+`encolar(..., reabrir=True)`, which resets it to `pendiente` with `intentos = 0`; it is the only
 way out, and explicit.
 
 ### 2.3 The lease
 
 The claim commits, so a process that dies mid-day leaves `en_curso` behind. Without a lease
 that row is stuck forever; with a short one a legitimate mega-day gets claimed twice and two
-processes page the same day (harmless to L0 — upsert by content hash — but a waste of
+processes page the same day (harmless to L0, which upserts by content hash, but a waste of
 2×220 requests against a public service). `ARRENDAMIENTO` is three hours: a stale `en_curso`
-is reclaimable after it. The reclaim does **not** bump `intentos` — it is silent about why
-the previous holder vanished, and only an observed failure counts as an attempt (DO1-9). `reparto` reports stale rows as `en_curso`
-until they are reclaimed; nothing expires them in the background.
+is reclaimable after it. The reclaim does not bump `intentos`: it is silent about why
+the previous holder vanished, and only an observed failure counts as an attempt (DO1-9).
+`reparto` reports stale rows as `en_curso` until they are reclaimed; nothing expires them in
+the background.
 
 ### 2.4 `comandos/cola.py` — the sixteenth entry point
 
@@ -158,16 +159,16 @@ cola estado   bdns|boe  DESDE  HASTA          # read-only: exigir_tablas, exits 
 > rebarrer=True)` underneath. Without it a `hecho` day was never claimed again, and the daily
 > re-sweep this design names could not run. `reabrir` was the fourth, added by O1 itself.*
 
-`procesar` loop: `reclamar(n=1)` → run the day through the **existing public sweep** for one
-window — `barrido.barrer(conn, cliente, desde=v, hasta=v)` or
-`barrido_boe.barrer(conn, cliente, desde=v, hasta=v)` — → if the resumen's `_motivos_de_salida`
+`procesar` loop: `reclamar(n=1)`, then run the day through the existing public sweep for one
+window (`barrido.barrer(conn, cliente, desde=v, hasta=v)` or
+`barrido_boe.barrer(conn, cliente, desde=v, hasta=v)`), then, if the resumen's `_motivos_de_salida`
 would be empty, `completar`, else `fallar` with the joined motivos; a `_BUGS_QUE_NO_SE_ANOTAN`
 exception propagates after `fallar` (a bug is not a retryable day; the item goes to
 `fallido` with the bug's text and the process exits 1, as today). Stops when `reclamar`
 returns nothing or after `--maximo` items. Prints one line per item
 (`bdns 2025-01-03: hecho (intentos 1)` / `… fallido, disponible 2026-09-23T12:05Z` /
 `… dead_letter`) and a final line with the pairs from `reparto` over the processed windows.
-Exit code: **1 if any processed item ended `fallido` or `dead_letter`**, 0 otherwise; an empty
+Exit code: 1 if any processed item ended `fallido` or `dead_letter`, 0 otherwise; an empty
 queue is exit 0 with `nada que procesar`.
 
 The sweep functions already apply the per-day request discipline (`Cliente` pause 1.0 s,
@@ -184,7 +185,7 @@ two `v_cobertura` companions verbatim.
 The queue holds no fact about the source. Every row can be dropped and re-created from a
 range and the ledgers say what the day's state is; `encolar` never resets a `hecho` *(since
 2026-10-15 only `encolar(..., rebarrer=True)` does, explicitly)*. It is
-therefore **not versioned** and **not append-only** (the one table in the house that
+therefore not versioned and not append-only (the one table in the house that
 `UPDATE`s in place), and `AGENTS.md`'s append-only rule gets a dated exception naming this
 table and why: the row is a lock and a counter, not a record of what the source published.
 
@@ -207,11 +208,11 @@ table and why: the row is a lock and a counter, not a record of what the source 
 
 | # | Criterion | Mutation that must turn it red |
 |---|---|---|
-| O1-C1 | Two connections claiming from the same queue get **disjoint** items, and the second does not block while the first's claim transaction is open. | Remove `SKIP LOCKED` → the second `reclamar` blocks (test uses `statement_timeout`), red. |
+| O1-C1 | Two connections claiming from the same queue get disjoint items, and the second does not block while the first's claim transaction is open. | Remove `SKIP LOCKED` → the second `reclamar` blocks (test uses `statement_timeout`), red. |
 | O1-C2 | After `fallar`, the item is not claimable until `disponible_en`, and `disponible_en - ahora == ESPERA_BASE * 2**(intentos-1)` exactly. | Drop the `disponible_en <= ahora` predicate → claimable at once, red. |
 | O1-C3 | The `MAXIMO_INTENTOS`-th failure yields `dead_letter`; the row still exists; `v_cobertura` publishes `dias en dead_letter` as `1/N`. | `DELETE` instead of `dead_letter` → row count and the companion both red. |
 | O1-C4 | `encolar` of a window already `hecho` returns `ya_encoladas = 1` and leaves the row `hecho`; `reabrir=True` is the only reset. | `ON CONFLICT DO UPDATE SET estado = 'pendiente'` → red. |
-| O1-C5 | `procesar bdns` over the fake server: a day that sweeps clean ends `hecho` **and** `conteos_dia` has its row (from `barrer`, not from the queue); a day whose probe fails (transport error) ends `fallido` with the motivo text. | Swap the `completar`/`fallar` branches → red. |
+| O1-C5 | `procesar bdns` over the fake server: a day that sweeps clean ends `hecho` and `conteos_dia` has its row (from `barrer`, not from the queue); a day whose probe fails (transport error) ends `fallido` with the motivo text. | Swap the `completar`/`fallar` branches → red. |
 | O1-C6 | An `en_curso` item with `reclamada_en` older than `ARRENDAMIENTO` is reclaimed with `intentos` unchanged; one younger is not. | Drop the `en_curso` branch → the stale row is never returned, red. |
 | O1-C7 | `AGENTS.md` says **Sixteen entry points** and the guard sees `cola`; `NUMEROS` gains `"sixteen"`. | Edit AGENTS.md before adding the file → guard red. |
 | O1-C8 | `0001`–`0020` byte-identical; `0021` is the only new migration and contains no `DELETE`, `UPDATE` or `TRUNCATE`. | Any edit to a frozen file → `MigracionAlterada` on 5433; a `DELETE` in `0021` → text test red. |
@@ -229,14 +230,14 @@ table and why: the row is a lock and a counter, not a record of what the source 
   a column would be a second assertion about the same fact.
 - **DO1-4 Five states**, `pendiente | en_curso | hecho | fallido | dead_letter`, the spec's
   set; `en_curso` carries `reclamada_en`.
-- **DO1-5 The queue starts empty** — nothing is back-filled from `conteos_dia`; a queued day
+- **DO1-5 The queue starts empty**: nothing is back-filled from `conteos_dia`; a queued day
   is a day someone asked for.
 - **DO1-6 The dead-letter count is a `v_cobertura` companion**, one row per libro, not a
   figure of the reporter's own.
 
 ### Reversible
 
-- **DO1-7** `MAXIMO_INTENTOS = 5`, `ESPERA_BASE = 5 min`, `ARRENDAMIENTO = 3 h` — constants
+- **DO1-7** `MAXIMO_INTENTOS = 5`, `ESPERA_BASE = 5 min`, `ARRENDAMIENTO = 3 h`: constants
   in `db/cola.py`, each with the measurement it leans on.
 - **DO1-8** The runner claims one item at a time and opens one `Cliente`; `reclamar(n)`
   exists for a second process, not for threads.
@@ -248,7 +249,7 @@ table and why: the row is a lock and a counter, not a record of what the source 
 
 - That `ARRENDAMIENTO` is long enough for a mega-day under a slower network; it is 4× the
   one measurement there is.
-- That two processes sharing a queue stay under whatever rate BDNS tolerates —
+- That two processes sharing a queue stay under whatever rate BDNS tolerates:
   `04-sync.md` says the safe rate is unmeasured, which is why the shipped runner is one
   process.
 - Anything about a live day: every test drives the fake server; the first real `procesar`
@@ -261,7 +262,7 @@ inline. `09-orquestacion.md` amended in place with two dated notes (resumption w
 `ultima_pagina`; the partial day *is* on disk in L0).
 
 > *Notes after the build, 2026-09-23. (a) `encolar` returns `{nuevas, ya_encoladas,
-> reabiertas}` — three counts, not two — so a caller can see whether `reabrir` did anything;
+> reabiertas}`, three counts, not two, so a caller can see whether `reabrir` did anything;
 > `reabrir=True` reopens `dead_letter` rows only. (b) The review added a fourth sub-command,
 > `cola reabrir bdns|boe DESDE HASTA`, so that the person who decides to reopen a dead letter
 > does not need a Python prompt; §2.4's "three sub-commands" is therefore four. (c) A

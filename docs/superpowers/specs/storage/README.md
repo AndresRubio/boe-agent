@@ -17,7 +17,7 @@ Ingestion is specified separately in [../ingestion/](../ingestion/README.md).
 
 ## Naming rule
 
-**Source-derived columns keep their published Spanish names verbatim.** Only columns with no source counterpart — system and lineage fields — are English.
+**Source-derived columns keep their published Spanish names verbatim.** Only columns with no source counterpart (system and lineage fields) are English.
 
 A column named `valor_oferta_seleccionada` traces back to a published field unambiguously. `selected_offer_value` needs a translation step someone can get wrong.
 

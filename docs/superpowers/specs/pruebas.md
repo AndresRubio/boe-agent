@@ -5,8 +5,8 @@ rationale: [`2026-09-12-bdd-gherkin-design.md`](2026-09-12-bdd-gherkin-design.md
 
 ## Layout
 
-`tests/` is a package and mirrors the package it tests — `tests/<paquete>/test_<modulo>.py`
-for each `src/boe_agent/<paquete>/<modulo>.py` — plus four folders that mirror nothing,
+`tests/` is a package and mirrors the package it tests (`tests/<paquete>/test_<modulo>.py`
+for each `src/boe_agent/<paquete>/<modulo>.py`), plus four folders that mirror nothing,
 because their subject is not a module:
 
 | | |
@@ -16,7 +16,7 @@ because their subject is not a module:
 | `tests/guardas/` | checks over the whole tree rather than over a module: `importe` is never aggregated, and the package import rules of `AGENTS.md` (`test_capas.py`) |
 | `tests/fixtures/` | data captured from the real API, and the scripts that capture it |
 
-Two consequences worth knowing before adding a file:
+Two consequences to know before adding a file:
 
 - **`__init__.py` everywhere** (except `fixtures/`), so a test module is imported by its
   full dotted path. That is what lets `tests/bdd/test_proyeccion.py` and
@@ -33,8 +33,8 @@ Two consequences worth knowing before adding a file:
 `tests/test_mascara.py`, `tests/test_proyeccion.py`, `tests/test_l1_esquema.py`,
 `tests/test_bdd_unidad_4.py` and `tests/test_entidades_esquema.py` in its comments. Those
 files exist, under other names. **The comments cannot be updated**: a migration's checksum
-covers the whole file, comments included, so editing one raises `MigracionAlterada` — the
-runner working as designed. The map, once:
+covers the whole file, comments included, so editing one raises `MigracionAlterada`, which
+is the runner working as designed. Where each file went:
 
 | the migrations say | it is now |
 |---|---|
@@ -126,7 +126,7 @@ Each test gets its own database, one of two kinds (`tests/conftest.py`):
 
 | Ask for | You get |
 |---|---|
-| `conexion_bd` only | a new, **empty** database — for tests of the migrations themselves (partial `aplicar`, upgrades over data, ordering) |
+| `conexion_bd` only | a new, **empty** database, for tests of the migrations themselves (partial `aplicar`, upgrades over data, ordering) |
 | `conexion_migrada`, anywhere in the test's fixture closure | a copy (`CREATE DATABASE … TEMPLATE`) of a database migrated once per session; `conexion_bd` is then the **same** connection |
 
 A test or fixture that needs the full schema asks for `conexion_migrada` instead of
@@ -140,7 +140,7 @@ fixtures under `tests/bdd/` keep calling `aplicar(conexion_bd, …)` themselves 
 50 scenarios, ~20 s). `tests/apoyo/test_bases_de_prueba.py` pins all of this.
 
 `BOE_AGENT_DSN` selects the target database and **defaults silently** to
-`postgresql://boe:boe@localhost:5432/boe` — set it explicitly before running the
+`postgresql://boe:boe@localhost:5432/boe`. Set it explicitly before running the
 loader, or you may write to the wrong place.
 
 ### Bringing up the dev database
@@ -158,10 +158,10 @@ anything else that talks to this database.
 
 `tests/bdd/features/` holds pytest-bdd scenarios in two groups:
 
-- `invariantes/` — three of the four cross-cutting design invariants; step definitions in
+- `invariantes/`: three of the four cross-cutting design invariants; step definitions in
   `tests/bdd/test_invariantes.py`. The fourth, "nothing filters until proven", is the `red` test
   `tests/fuentes/test_filtros_diferenciales.py` (Decision B, §51).
-- `unidades/` — per-unit acceptance gates: today `unidad-2-*.feature` (bound in
+- `unidades/`: per-unit acceptance gates. Today `unidad-2-*.feature` (bound in
   `tests/bdd/test_ingesta_de_un_dia.py`), `unidad-4-*.feature`, `unidad-5-*.feature` and
   `unidad-6-*.feature`, `unidad-7-*`, `unidad-8-*` and `unidad-p1-*`, each bound in the module named for it.
   **One copy of each test, not two** (Decision B, 2026-10-14, `PROGRESS.md` §51): a scenario stays
@@ -177,7 +177,7 @@ verbatim** (`Given the 'finalidades' taxonomy is loaded with all 21 records`).
 Comments and docstrings in the bindings stay Spanish, like the rest of the suite.
 
 Tags become pytest marks automatically, so `@red` and `@db` behave exactly as
-they do elsewhere — **tag scenarios, not features**, or a scenario that needs no
+they do elsewhere. **Tag scenarios, not features**, or a scenario that needs no
 database drags a Postgres container behind it.
 
 Absolute figures from the live API are reported as drift (a `UserWarning` naming
@@ -187,9 +187,9 @@ documented, measured and gap), never asserted.
 
 **Every scenario is mutation-tested before it is committed**: break the
 production behaviour it claims to pin, run it, confirm it goes red, restore. A
-scenario never observed failing is a promise, not a test — the first cut shipped
-one that counted live *rows* where it should have checked *which ids* were live,
-and it survived the exact mutation it existed to catch.
+scenario nobody has seen fail proves nothing yet: the first cut shipped one that
+counted live *rows* where it should have checked *which ids* were live, and it
+survived the exact mutation it existed to catch.
 
 ### Mutate the sentence the operator reads, not only the number it contains
 
@@ -206,5 +206,5 @@ Two rules fall out, both cheap:
    that is also a range endpoint, also a line of the per-window report, or also
    the threshold itself, proves nothing.
 2. **Give every published population a quantity.** `"for the 2 window(s) of the
-   range that were projected"` cannot be quietly turned into `"of the whole range
+   range that were projected"` cannot be silently turned into `"of the whole range
    requested"`; the count contradicts it.

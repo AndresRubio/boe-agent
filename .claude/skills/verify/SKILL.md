@@ -7,7 +7,7 @@ description: How to verify a boe-agent change at its real surfaces (the `python 
 
 Surfaces: the `python -m boe_agent.comandos.*` commands and the demo web app.
 
-**Never run these — they send requests to BDNS or BOE, and only the owner launches them:**
+**Never run these. They send requests to BDNS or BOE, and only the owner launches them:**
 `taxonomias`, `ingesta_de_un_dia`, `barrido`, `barrido_boe`, `recogida_boe`, `conciliacion`
 and `cola procesar`. The `--completitud` mode of `barrido` and `barrido_boe` is the exception:
 it reads the database and sends nothing. `AGENTS.md`'s Commands block tags every command
@@ -36,7 +36,7 @@ docker run -d --rm --name verify-clone -e POSTGRES_USER=boe -e POSTGRES_PASSWORD
 docker exec boe-agent-db-1 pg_dump -U boe -d boe -Fc | docker exec -i verify-clone pg_restore -U boe -d boe --no-owner
 ```
 
-The restore reports 6 ignored errors: a pgvector `chunk` table that is not part of the migrations. Harmless.
+The restore reports 6 ignored errors: a pgvector `chunk` table that is not part of the migrations. They are harmless.
 Point `BOE_AGENT_DSN` at `127.0.0.1:55433`. Useful ranges: `proyeccion 2025-01-15 2025-01-17`,
 `proyeccion_boe 2025-01-01 2025-01-07` (exit 0 since 2026-10-16, B11: its 4 holiday/Sunday windows are `vacias_por_la_fuente`, not failures).
 

@@ -1,8 +1,9 @@
 # Measured facts worth not re-deriving
 
-Every figure here was measured, carries the date it was measured on, and — where
-an earlier figure was withdrawn — says what was wrong with it and how it was
-caught. This file was carved out of `AGENTS.md` unchanged; nothing is summarised.
+Every figure here was measured and carries the date it was measured on. Where an
+earlier figure was withdrawn, the entry says what was wrong with it and how it
+was caught. This file was carved out of `AGENTS.md` unchanged; nothing is
+summarised.
 
 **Never reuse a number from memory.** This repository exists to catch exactly
 that. A figure without a cut-off date is wrong.
@@ -12,68 +13,71 @@ that. A figure without a cut-off date is wrong.
   depth 3. `ES - ESPAÑA` is one root; the other 29 are country-level roots for
   cross-border grants.
 - Taxonomy endpoints return a **bare JSON array**, not the paged envelope.
-- 2025 grants: 19.7M records, of which `finalidad=15` (transport) is 63% —
-  ~100% individuals at a median of €88.50, excluded by the individual rule.
+- 2025 grants: 19.7M records, of which `finalidad=15` (transport) is 63%: ~100%
+  individuals at a median of €88.50, excluded by the individual rule.
 - **Publication lag is long and widely spread, and the "21–221 days, nothing
-  inside 20" figure this file used to give is false** — measured and withdrawn
-  2026-09-12 (`04-sync.md`, `08-measurements.md`, `PROGRESS.md` §9b/S1). 799
-  records dated 2026-09-08 were queryable three days later, and 2026-09-03 shows
-  min 0 / median 1 / max 8 days. For untruncated award months the median is ~112
-  days and 2025-07-15 reaches 416, beyond the old stated maximum. What survives
-  is the conclusion: a forward watermark on award date misses a great deal, so
-  sync uses a trailing re-sweep with a per-day count ledger. Do not reuse the old
-  numbers; this repository exists to catch exactly that kind of reuse.
+  inside 20" figure this file used to give is false.** It was measured and
+  withdrawn 2026-09-12 (`04-sync.md`, `08-measurements.md`, `PROGRESS.md`
+  §9b/S1). 799 records dated 2026-09-08 were queryable three days later, and
+  2026-09-03 shows min 0 / median 1 / max 8 days. For untruncated award months
+  the median is ~112 days and 2025-07-15 reaches 416, beyond the old stated
+  maximum. The conclusion survives: a forward watermark on award date misses a
+  great deal, so sync uses a trailing re-sweep with a per-day count ledger. Do
+  not reuse the old numbers; this repository exists to catch exactly that kind
+  of reuse.
 - **A day's count is not settled once observed, and the series has three points,
   not two.** 2026-09-03 held **527** records on 2026-09-11, **600** on
   2026-09-12 (+13.9% in a day, eight days after the award date) and **668** on
   2026-09-13 (`_medido.md`, unit 5; `migraciones/0008_entidades.sql` records it
   too). Its surviving organisations went from **291 to 354** over the same span,
-  so the committed fixture — a 2026-09-12 cut — no longer describes the day.
-  Every row carries `fechaAlta` ≤ the observation date: late arrivals are
+  so the committed fixture, a 2026-09-12 cut, no longer describes the day. Every
+  row carries `fechaAlta` ≤ the observation date: late arrivals are
   indistinguishable from the originals, and `fechaAlta` has day resolution. Any
   criterion written as an absolute count over that day expires by itself.
-  *(Until 2026-09-13 this file carried two near-identical bullets — "A day's
+  *(Until 2026-09-13 this file carried two near-identical bullets, "A day's
   count is not settled once observed" and "A day's record count is not stable
-  once observed" — both stopping at 600, and neither recording the third point
-  measured on this branch. Merged here; no figure is withdrawn, each remains
-  correct as an instant.)*
-- **`pageSize=10000` is honoured, and the page size is not a free parameter.** The
-  cost of a request is set by the **offset**, not by how much it returns: past
+  once observed", both stopping at 600 and neither recording the third point
+  measured on this branch. They are merged here. No figure is withdrawn; each
+  remains correct as an instant.)*
+- **`pageSize=10000` is honoured, and the page size is not a free parameter.**
+  The **offset** sets the cost of a request, not how much it returns: past
   ~400,000 of offset a request takes 11-14 s whether it carries 200 rows or
-  10,000 (measured 2026-09-13). So the largest day of 2025 is **~41 minutes at
-  `pageSize=10000` and ~35 hours at `pageSize=200`** — two orders of magnitude.
-  Any future reason to lower it has to pay that. *(This bullet read "cuts the
-  worst day from 2,148 pages to 215"; 215 pages is **2025-12-01**, which is the
-  **second** largest day — see the next bullet.)*
+  10,000 (measured 2026-09-13). So the largest day of 2025 takes **~41 minutes
+  at `pageSize=10000` and ~35 hours at `pageSize=200`**, two orders of magnitude
+  apart. Any future reason to lower it has to pay that. *(This bullet read "cuts
+  the worst day from 2,148 pages to 215"; 215 pages is **2025-12-01**, which is
+  the **second** largest day. See the next bullet.)*
 - **The largest day of 2025 is 2025-11-03 (2,199,126 records, 220 pages), not
-  2025-12-01 (2,147,632, 215).** The 2,147,632 is exact and stays; what was wrong
-  was calling it the maximum — including in unit 6's own done-when criterion,
-  which would have been satisfiable without ever testing the hardest day. Proved
-  by bounding: only three months of 2025 can hold a bigger day, and all three were
+  2025-12-01 (2,147,632, 215).** The 2,147,632 is exact and stays. The mistake
+  was calling it the maximum, including in unit 6's own done-when criterion,
+  which could have been satisfied without ever testing the hardest day. A bound
+  proves it: only three months of 2025 can hold a bigger day, and all three were
   swept day by day with each month's days summing exactly to its month total.
-- **A closed year is not a settled year — 2025 still moves, and it shrinks.**
+- **A closed year is not a settled year: 2025 still moves, and it shrinks.**
   Measured 2026-09-13: an award dated 2025-01-01 was registered **562 days
-  later**; 2025-12-02 took 3.25% of its organisations in the preceding six weeks;
-  and the year lost **3,956 records net** (19,692,438 → 19,688,482) over one or
-  two days. Any figure of the form "L1 for 2025 holds N rows" carries a cut-off
-  date or it is wrong. What a withdrawn record means for an append-only store is
-  **not decided** — see `04-sync.md` §"The 2025-only seed is not settled".
+  later**; 2025-12-02 took 3.25% of its organisations in the preceding six
+  weeks; and the year lost **3,956 records net** (19,692,438 → 19,688,482) over
+  one or two days. Any figure of the form "L1 for 2025 holds N rows" carries a
+  cut-off date or it is wrong. What a withdrawn record means for an append-only
+  store is **not decided**; see `04-sync.md` §"The 2025-only seed is not
+  settled".
 - **A wide-range count answers; a wide-range *filtered* count does not.** 2025
   entire, unfiltered: **19,688,482 in 2.52 s** (re-probed at 5.68 s and 6.55 s).
-  2025 entire with `finalidad=15`: fails, 60.2 s per attempt. The old "day-scoped
-  only" rule generalised from the second to every wide range. Fetching **rows**
-  over a wide range is still unmeasured and still out of bounds.
+  2025 entire with `finalidad=15`: fails, 60.2 s per attempt. The old
+  "day-scoped only" rule generalised from the second case to every wide range.
+  Fetching **rows** over a wide range is still unmeasured and still out of
+  bounds.
 - **L1 for 2025: the published figure has been wrong three times, and the third
   time was the sampling.** The specs said 3-4M, from assuming "roughly half" the
   non-transport records are individuals; measured, it is **~90%** even away from
   mega-days. The correction was **~0.9M**, from organisations being **14,394 of
-  328,266 records sampled (4.38%)** — but that sample is **pages, not days**.
+  328,266 records sampled (4.38%)**, but that sample is **pages, not days**.
   Paged end to end against the source (2026-09-14), the two mega-days give
   **4,596 received / 4,446 current rows for 2025-11-03** and **4,291 for
   2025-12-01**: **0.20%**, not 4.38%. Treat 0.9M as an **upper bound with a
-  page-sampling bias inside it**, never as a centre. The intermediate estimate of
-  ~30,000 survivors for a mega-day (1.385%) failed the same way and worse: it
-  sampled pages 0 and 100, and **276 of its 277 organisations were on page 0** —
+  page-sampling bias inside it**, never as a centre. The intermediate estimate
+  of ~30,000 survivors for a mega-day (1.385%) failed the same way and worse. It
+  sampled pages 0 and 100, and **276 of its 277 organisations were on page 0**,
   a bias printed in the table beside it and never carried into the arithmetic.
   **The lesson generalises: on this source, a day is not a page, and a figure
   sampled by page carries page-order bias into every day-scoped claim.**
@@ -81,14 +85,16 @@ that. A figure without a cut-off date is wrong.
   misspelt parameter name → the whole 148,916), while **`ejercicio` there is
   silently ignored** (verified with two values, including one with no rows at
   all). Investigating one disagreeing entity costs one request per side.
-- **The reconciliation against `grandesbeneficiarios` is by `ayuda_equivalente`.**
-  19 of 19 (entity, year) cells match to the cent; `importe` matches only 17 of
-  19, and both misses are small and patternless — the size that reads as source
-  rounding for months. Coverage ceiling, measured: **32,665 of 32,934 entities of
-  2025 (99.18%)**, 99.00% of the money; the other 269 are €387,541,216.28.
+- **The reconciliation against `grandesbeneficiarios` is by
+  `ayuda_equivalente`.** 19 of 19 (entity, year) cells match to the cent.
+  `importe` matches only 17 of 19, and both misses are small and patternless,
+  the size that reads as source rounding for months. Coverage ceiling, measured:
+  **32,665 of 32,934 entities of 2025 (99.18%)**, 99.00% of the money; the other
+  269 are €387,541,216.28.
 - **`fechaDesde`/`fechaHasta` fail silently in the direction that matters.**
-  `2026-09-03` (ISO) returns 400; `09/03/2026` — day and month transposed —
-  returns 124,471 records with no error. Pass a `date`, format in one place.
+  `2026-09-03` (ISO) returns 400; `09/03/2026`, with day and month transposed,
+  returns 124,471 records with no error. Pass a `date`, and format it in one
+  place.
 
 
 - **L0 holds more than one fetch of a page, so a sum over `l0_paginas` is not a population.**
@@ -107,45 +113,46 @@ that. A figure without a cut-off date is wrong.
 ## BOE — measured 2026-09-16 (unit 7)
 
 Until this date the file had **zero** BOE entries while unit 7's design already
-rested on several BOE facts. Every figure below carries its population; the
-`Accept` header under which all of them were obtained is `application/json`,
-which is what `red/cliente.py` sends for everything even though the announcement
-endpoint serves `application/xml` (decision D7-9's sibling: measured as-is rather
-than tidied, because a changed request is a changed experiment).
+rested on several BOE facts. Every figure below carries its population. All of
+them were obtained with the `Accept` header `application/json`, which
+`red/cliente.py` sends for everything even though the announcement endpoint
+serves `application/xml` (decision D7-9's sibling: measured as-is and not
+tidied, because a changed request is a changed experiment).
 
 - **The same announcement fetched twice is byte-identical.** `BOE-B-2025-8957`,
-  two consecutive requests: identical, 9,147 characters both times. The criterion
-  *"a re-run writes nothing"* rested on this and had only ever been proven against
-  a mock, where identical bytes are true by construction. Population: one document,
-  two requests, one day. It is evidence that BOE does not reserialise per request,
-  not proof that it never will.
+  two consecutive requests: identical, 9,147 characters both times. The
+  criterion *"a re-run writes nothing"* rested on this and had only ever been
+  proven against a mock, where identical bytes are true by construction.
+  Population: one document, two requests, one day. It is evidence that BOE does
+  not reserialise per request, not proof that it never will.
 - **A published weekday can carry no `5A` section at all.** 2025-01-01: an
   ordinary edition (`BOE-S-2025-1`) with sections `1`, `2A`, `2B`, `3` and no
-  `5A`. Not a Sunday, not a 404 — a 200 with a valid summary and nothing to
-  contract. See design §1.3.
+  `5A`. It is not a Sunday and not a 404, but a 200 with a valid summary and
+  nothing to contract. See design §1.3.
 - **The identifier's year matches the window on the one day that could falsify
   it.** 2026-01-01: 37 announcements, all `BOE-B-2026-*`, zero cross-year. 1
   January is the only day on which a previous-year identifier could plausibly
   appear. This is what allowed `l0_documentos_anio_concuerda_con_ventana` to be
   frozen into `0009`.
-- **A department hangs its items from `item` *or* from `texto`.** Over four days:
-  2025-03-12 (15 departments, 0 with `texto`, 46 items), 2025-06-11 (14, 0, 58),
-  2025-08-15 (1, **1**, 1 item under `texto`), 2025-01-01 (no 5A). The two days
-  the design was built on contain **zero** instances, so the fixtures could not
-  have found it. A `texto`-shaped department contributed nothing to the old walk
-  and raised only because that day had no other kind. See design §1.4.
-- **`departamento` itself collapses to a bare object on a light day.** 2025-08-15
-  carries one 5A department, emitted as a bare dict rather than a one-element
-  list — and its `texto` and its `item` are bare too, three collapse levels in one
-  department. Normalising all three levels was a bet on §1.1's artefact being a
-  property of the serialiser rather than of `item`; this is the first day that
-  could have settled it, and it settled it in favour.
+- **A department hangs its items from `item` *or* from `texto`.** Over four
+  days: 2025-03-12 (15 departments, 0 with `texto`, 46 items), 2025-06-11 (14,
+  0, 58), 2025-08-15 (1, **1**, 1 item under `texto`), 2025-01-01 (no 5A). The
+  two days the design was built on contain **zero** instances, so the fixtures
+  could not have found it. A `texto`-shaped department contributed nothing to
+  the old walk and raised only because that day had no other kind. See design
+  §1.4.
+- **`departamento` itself collapses to a bare object on a light day.**
+  2025-08-15 carries one 5A department, emitted as a bare dict instead of a
+  one-element list, and its `texto` and its `item` are bare too: three collapse
+  levels in one department. Normalising all three levels was a bet that §1.1's
+  artefact is a property of the serialiser and not of `item`. This is the first
+  day that could have settled it, and it settled it in favour.
 - **`epigrafe` is a dispositions-section level, not an announcements one.**
-  Department key-sets across the four days: sections 1/2A/2B/3 give `epigrafe` 96
-  times and `item` 0; sections 5A/5B/5C give `item` 50 times and `epigrafe` 0.
-  `texto` appears twice on each side. The walk therefore refuses a 5A `epigrafe`
-  rather than descending it. Four days is four days: a sweep of 5A department
-  key-sets over a month would settle it and has not been spent.
+  Department key-sets across the four days: sections 1/2A/2B/3 give `epigrafe`
+  96 times and `item` 0; sections 5A/5B/5C give `item` 50 times and
+  `epigrafe` 0. `texto` appears twice on each side. The walk therefore refuses a 5A
+  `epigrafe` instead of descending it. Four days is four days: a sweep of 5A
+  department key-sets over a month would settle it, and nobody has run one.
 
 ## BOE announcements, parsed — measured 2026-09-17 (unit 8)
 
@@ -154,28 +161,30 @@ formalizaciones**, from two publication days (2025-03-12, 2025-08-15). No networ
 
 - **The `Adjudicatarios` heading is present in 29 of 29 formalizaciones (100%)**,
   while its numeric root is `12` in 26 and `5` in 3. In the same corpus `5` is
-  *Códigos CPV* in fourteen other announcements: one number, two meanings, one day.
+  *Códigos CPV* in fourteen other announcements: one number, two meanings, one
+  day.
 - **Depth, not position, says whether there are lots.** `12.1` (27 keys) is
-  field-index-within-block and means no lots; `12.1.1` (3 keys, 2 announcements) means
-  *lot 1*. A parser reading the second segment as a lot turns a single-lot
+  field-index-within-block and means no lots; `12.1.1` (3 keys, 2 announcements)
+  means *lot 1*. A parser reading the second segment as a lot turns a single-lot
   announcement into three lots.
 - **The three `Valor de las ofertas` fields are not commensurable.** In **4 of 29
-  (13.8%)** the selected offer exceeds the "highest-cost" offer, twice by orders of
-  magnitude: 627.792,00 € against 32,45 € (19,346×) and 96.000,00 € against 125,83 €
-  (763×). Those are unit-price contracts — the bids are rates, the selected figure is
-  the award. Adding or comparing `mayor coste`/`menor coste` across announcements adds
-  euros-per-hour to euros-per-contract. Two further cases sit at 1,12×, which is not a
-  Spanish VAT rate and is **unexplained**.
-- **10 of 30 lots declare only the selected offer**, with no highest/lowest at all.
-- **28 of 29 formalizaciones have exactly one awardee.** The lot-pairing defect that
-  `03-api-boe.md` warns about cannot be demonstrated against this corpus; only
-  `BOE-B-2025-8986` has two awardees.
-- **Offers received: 0 nulls and a minimum of 1, over 30 contracts.** Recorded here
-  *because it is no longer anywhere else*. It was measured to calibrate a
-  `contrato_ofertas_positivas` CHECK; storage decision 16 excludes offer counts, so
-  both the column and the CHECK came out on 2026-09-17 and the figure went with them.
-  A measurement that cost a corpus pass should not have to be re-derived if the owner
-  ever reopens that decision — which is what this file is for.
+  (13.8%)** the selected offer exceeds the "highest-cost" offer, twice by orders
+  of magnitude: 627.792,00 € against 32,45 € (19,346×) and 96.000,00 € against
+  125,83 € (763×). Those are unit-price contracts: the bids are rates, and the
+  selected figure is the award. Adding or comparing `mayor coste`/`menor coste`
+  across announcements adds euros-per-hour to euros-per-contract. Two further
+  cases sit at 1,12×, which is not a Spanish VAT rate and is **unexplained**.
+- **10 of 30 lots declare only the selected offer**, with no highest/lowest at
+  all.
+- **28 of 29 formalizaciones have exactly one awardee.** The lot-pairing defect
+  that `03-api-boe.md` warns about cannot be demonstrated against this corpus;
+  only `BOE-B-2025-8986` has two awardees.
+- **Offers received: 0 nulls and a minimum of 1, over 30 contracts.** Recorded
+  here *because it is no longer anywhere else*. It was measured to calibrate a
+  `contrato_ofertas_positivas` CHECK; storage decision 16 excludes offer counts,
+  so both the column and the CHECK came out on 2026-09-17 and the figure went with
+  them. A measurement that cost a corpus pass should not have to be re-derived if
+  the owner ever reopens that decision, and this file exists for exactly that.
 
 ## BOE award procedure and contract type — measured 2026-09-25 (unit S6b)
 
@@ -200,13 +209,14 @@ What 5433 holds, as `AGENTS.md`'s current-state block states it. Added 2026-10-1
 code review of branch `revision-correcciones`, which found `AGENTS.md` quoting these with
 no measurement behind them here; nothing was re-measured for it.
 
-- **BDNS, January–February 2025: 91,236 current grants.** `convocantes` on 2026-09-28 found
-  91,236/91,236 with a payer (`PROGRESS.md` §38). February alone: 28/28 days, 50,058 grants,
-  0 quarantined.
-- **BOE, January–February 2025: 1,815 documents and 1,648 current contracts in 1,541 lots,
-  21 of them shared**, after S9d's re-projection of 2026-10-01 (`PROGRESS.md` §40, §41).
-  S9e's and S9f's re-projections of 2026-10-02 left the 1,648 unchanged (§42, §43), and the
-  demo's 5434 copy held the same 1,648 contracts and 91,236 grants on 2026-10-05 (§44).
+- **BDNS, January and February 2025: 91,236 current grants.** `convocantes` on 2026-09-28
+  found 91,236/91,236 with a payer (`PROGRESS.md` §38). February alone: 28/28 days, 50,058
+  grants, 0 quarantined.
+- **BOE, January and February 2025: 1,815 documents and 1,648 current contracts in 1,541
+  lots, 21 of them shared**, after S9d's re-projection of 2026-10-01 (`PROGRESS.md` §40,
+  §41). S9e's and S9f's re-projections of 2026-10-02 left the 1,648 unchanged (§42, §43),
+  and the demo's 5434 copy held the same 1,648 contracts and 91,236 grants on 2026-10-05
+  (§44).
 - **BDNS's foreign natural persons without a mask: 29 of 29,413 surviving organisations
   (0.099%)**, 29 of 205,485 records received, over 12 days measured live on 2026-09-13
   ([`05-scope-rules.md`](ingestion/05-scope-rules.md), `08-measurements.md`).

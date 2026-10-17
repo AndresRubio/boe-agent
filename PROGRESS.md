@@ -3,7 +3,7 @@
 > **Read this first (2026-10-15).** This file is a log of about 540 KB; do not read it whole.
 > §1–§13b are the first units in the order they were written, and they describe phase 1 and
 > units 2–5 *as they stood then*: "Units 1 and 2 of 10", "No spending data is ingested" and
-> "Next step — unit 2" are not current. From §57 down *(§52 until 2026-10-16, then §53, §55)* the newest section comes first (§49 is
+> "Next step — unit 2" are not current. From §59 down *(§52 until 2026-10-16, then §53, §55, §57)* the newest section comes first (§49 is
 > held for the unmerged `aws-demo` branch), and §14b, §14 and §19 close the file. What is true
 > today: `AGENTS.md`'s current-state block and `docs/superpowers/specs/estado-actual.md`; what
 > waits, and every open owner decision: `docs/superpowers/specs/pendientes.md`.
@@ -13,36 +13,36 @@ Handoff record for `boe-agent`. Written 2026-09-11 for phase 1; §11 added
 
 **State:** phase 1 squash-merged into `main` as `5bff33d`; work continues **on
 `main`**, **nothing pushed**. *(2026-10-15: no longer true. Pushes began later, always at the owner's word, and each section says when its merge reached `origin/main`.)* *(This line said "on branch `construccion/fase-2`"
-until 2026-09-17, when that branch was deleted along with 23 others — it had not
+until 2026-09-17, when that branch was deleted along with 23 others; it had not
 been the working branch since 2026-09-12. See §19.)* *(2026-09-15: units 1–6 built, and
-**January 2025 is loaded into the persistent database** — 8 migrations, 41,170
+**January 2025 is loaded into the persistent database**: 8 migrations, 41,170
 `concesion` rows, 27,374 entities, 0 quarantined. The other eleven months are the
-owner's to command; see §16.)* *(2026-09-17: **units 7 and 8 built** — the second source, end to end.
-BOE's whole documents land in `l0_documentos` and its contracts in `contrato` — in a
+owner's to command; see §16.)* *(2026-09-17: **units 7 and 8 built**, the second source end to end.
+BOE's whole documents land in `l0_documentos` and its contracts in `contrato`, in a
 test container; **neither `0009` nor `0010` has been applied to the persistent
 database**, so every CHECK in both is still editable, and `contrato` holds no
 persistent row. See §17 and §18.)* *(2026-09-17, later: the owner reaffirmed decision
-16 — winners and final amounts only — and `ofertas_recibidas` came out of `0010`,
-`Contrato` and `db/contratos.py`. §18.)* *(2026-09-22: **unit P1 built** — `tipo_entidad`
+16 (winners and final amounts only), and `ofertas_recibidas` came out of `0010`,
+`Contrato` and `db/contratos.py`. §18.)* *(2026-09-22: **unit P1 built**: `tipo_entidad`
 on `entidad` from two published CSVs, the curated `Q` list of twenty NIFs, migration `0016`
-**applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)* *(2026-09-23: **unit P2 built** — `concesion.retraso_publicacion` generated, `v_retraso_publicacion` per award month with its truncation horizon in the row, the read-only `retrasos` reporter (thirteenth entry point); migration `0017` **written, unapplied on 5433** *(applied and frozen there 2026-09-23, with `0018`–`0020`)*. §25.)* *(2026-09-23: **unit P3 built** — `spanish` full-text search over names and descriptions through one `IMMUTABLE` normaliser (six mojibake families), six expression GIN indexes and four `buscar_*` functions; the read-only `buscar` reporter (fourteenth entry point); `CREU ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` resolve to `Q2866001G`; migration `0018` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §26.)* *(2026-09-23: **unit P7 built** — seven `v_metrica_*` views with `libro` first, shares served as pairs, no coverage figure of their own; the read-only `metricas` reporter (fifteenth entry point) prints each libro's `v_cobertura` companions after every metric and the priorities caveat before composition; migration `0019` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §27.)* *(2026-09-23: **unit P4 built as scaffold** — 200 convocatorias drawn deterministically (60/60/60 + all 20 OTROS, seed `p4-2026-09-23`) into `datos/ruta_concesion_etiquetas.csv` with **0 of 200 labels, the owner's**; a loader that refuses to evaluate below 30 labels per stratum; no migration, no entry point. P5 waits on the labels. §28.)* *(2026-09-23: **unit O1 built** — decision 21's work queue: `cola_de_trabajo (fuente, ventana)` with `claim/complete/fail`, exponential backoff, a 3 h lease and `dead_letter` served as a `v_cobertura` companion; `cola` is the sixteenth entry point; migration `0021` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §29.)* *(2026-09-23: **unit S8b built** — `v_cobertura`'s `descartes de L0` summed every fetch of every page of append-only `l0_paginas` (2,880,491 / 2,931,013 on 5433 after the queue re-swept six January days); it now counts the latest fetch of each page of the current cut, the rule of `paginas_redactadas._recorte_vigente` (2,428,117 / 2,469,875); migration `0023` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0024` and `0025`)*. §30.)* *(2026-09-23: **unit F1 built** — `ficha <NIF | texto>` prints one recipient's grants and contracts in two blocks never summed, then every ledger-wide `v_cobertura` row of both ledgers and the periods actually swept; no migration; the seventeenth entry point and the eighth read-only one. Read-only acceptance against 5433: `ficha "cruz roja"` 6 vigentes · 806564.49, exit 0; `ficha A78053147` 0 grants, 1 contract, 2157000.00, exit 0; `ficha fundacion` 148 candidatas, exit 1; `ficha A63422141` 1,531 vigentes, exit 0; `ficha '****0891*'` exit 2 without connecting — every figure cross-checked by its own read-only `SELECT`, and `SELECT count(*) FROM migracion` unchanged at 22 before and after. §31.)* *(2026-09-24: **unit P3b built** — BOE awardees searchable by name: `buscar_adjudicatarios` in migration `0024` (**written, unapplied on 5433**, with `0023`; *applied and frozen there 2026-09-24*), a fifth corpus in `buscar`, and `ficha <texto>` across both ledgers merged by `clave`; masked hits one row per contract, never aggregated, never a dossier. §32.)* *(2026-09-24: **unit P7b built** — the two metric views that read a BOE awardee's NIF
+**applied and frozen on 5433 on 2026-09-23** by `entidades`; `V` still D-1. §24.)* *(2026-09-23: **unit P2 built**: `concesion.retraso_publicacion` generated, `v_retraso_publicacion` per award month with its truncation horizon in the row, the read-only `retrasos` reporter (thirteenth entry point); migration `0017` **written, unapplied on 5433** *(applied and frozen there 2026-09-23, with `0018`–`0020`)*. §25.)* *(2026-09-23: **unit P3 built**: `spanish` full-text search over names and descriptions through one `IMMUTABLE` normaliser (six mojibake families), six expression GIN indexes and four `buscar_*` functions; the read-only `buscar` reporter (fourteenth entry point); `CREU ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` resolve to `Q2866001G`; migration `0018` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §26.)* *(2026-09-23: **unit P7 built**: seven `v_metrica_*` views with `libro` first, shares served as pairs, no coverage figure of their own; the read-only `metricas` reporter (fifteenth entry point) prints each libro's `v_cobertura` companions after every metric and the priorities caveat before composition; migration `0019` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §27.)* *(2026-09-23: **unit P4 built as scaffold**: 200 convocatorias drawn deterministically (60/60/60 + all 20 OTROS, seed `p4-2026-09-23`) into `datos/ruta_concesion_etiquetas.csv` with **0 of 200 labels, the owner's**; a loader that refuses to evaluate below 30 labels per stratum; no migration, no entry point. P5 waits on the labels. §28.)* *(2026-09-23: **unit O1 built**: decision 21's work queue: `cola_de_trabajo (fuente, ventana)` with `claim/complete/fail`, exponential backoff, a 3 h lease and `dead_letter` served as a `v_cobertura` companion; `cola` is the sixteenth entry point; migration `0021` **written, unapplied on 5433** *(applied and frozen there 2026-09-23)*. §29.)* *(2026-09-23: **unit S8b built**: `v_cobertura`'s `descartes de L0` summed every fetch of every page of append-only `l0_paginas` (2,880,491 / 2,931,013 on 5433 after the queue re-swept six January days); it now counts the latest fetch of each page of the current cut, the rule of `paginas_redactadas._recorte_vigente` (2,428,117 / 2,469,875); migration `0023` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0024` and `0025`)*. §30.)* *(2026-09-23: **unit F1 built**: `ficha <NIF | texto>` prints one recipient's grants and contracts in two blocks never summed, then every ledger-wide `v_cobertura` row of both ledgers and the periods actually swept; no migration; the seventeenth entry point and the eighth read-only one. Read-only acceptance against 5433: `ficha "cruz roja"` 6 vigentes · 806564.49, exit 0; `ficha A78053147` 0 grants, 1 contract, 2157000.00, exit 0; `ficha fundacion` 148 candidatas, exit 1; `ficha A63422141` 1,531 vigentes, exit 0; `ficha '****0891*'` exit 2 without connecting. Every figure was cross-checked by its own read-only `SELECT`, and `SELECT count(*) FROM migracion` was unchanged at 22 before and after. §31.)* *(2026-09-24: **unit P3b built**: BOE awardees searchable by name: `buscar_adjudicatarios` in migration `0024` (**written, unapplied on 5433**, with `0023`; *applied and frozen there 2026-09-24*), a fifth corpus in `buscar`, and `ficha <texto>` across both ledgers merged by `clave`; masked hits one row per contract, never aggregated, never a dossier. §32.)* *(2026-09-24: **unit P7b built**: the two metric views that read a BOE awardee's NIF
 (`v_metrica_concentracion_organo`, `v_metrica_solapamiento`) now read
 `upper(nif_adjudicatario)`, the identity F1 and P3b already use; latent, 0 lowercase NIFs
-today; migration `0025` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0023` and `0024`)*. §33.)* *(2026-09-24: **P4's 200 labels done, by Claude at the owner's delegation**, not a person: a written guide (R1–R8), a blind second reading agreeing on 199/200 (κ 0.993), `etiquetador = claude-opus-5-5`; P5 is unblocked but must not be derived from the guide, or must score on a fresh draw. §34.)* *(2026-09-25: **unit P5 built** — `regex-v1` scored once on a January held-out set (54/60/60) labelled before the regex existed: 159/174, `concesion_directa` precision 29/29 but recall 29/43, and uneven — ESTADO 3/9, LOCAL 24/31, so the predicted direct share is biased down everywhere and relatively more so for ESTADO (a third of its labelled share predicted, against three quarters of LOCAL's); `evaluar_ruta` is the eighteenth entry point, no database. Adequacy / P6 is the owner's call. §35.)* *(2026-09-25: **unit S6b built** — the award procedure and contract type on `contrato` (four raw columns from `<analisis>`, `anuncios_l1/4`), a `reparseado` outcome in `proyeccion_boe`, and `v_metrica_procedimiento` in place of P7's `no computable:` line; migration `0026` **written, unapplied on 5433**. §36.)* *(2026-09-25: **unit P5b built** — `regex-v1`'s route stored per version in `ruta_convocatoria` and served by `metricas` as a per-`nivel1` bracket of the four routes, R5 and R6 as sub-rows, with the held-out error computed at runtime beneath it; `rutas` is the nineteenth entry point; migration `0027` **written, unapplied on 5433**. §37.)* *(2026-09-28: **February 2025 loaded** through the queue — 28/28 days, 50,058 grants, 0 quarantined, €4.11B, two calls (DANA, the Valencian universities) 64% of it; the curated `Q` list grows from 20 to 32 NIFs, every untyped `Q` with ≥ €1M, so money without a type falls from 17.589% to 1.190% once `entidades` runs; the owner keeps R2 as it is for the February labelled set. §38.)* *(2026-09-28: **unit P5c built** — `regex-v1`, unchanged, scored once on a fresh February draw (60/60/60 + all 17 OTROS) labelled blind by two fresh Opus instances agreeing 197/197: 174/197, `concesion_directa` precision 53/53, recall 53/76; the lowest stratum recall is ESTADO in January (3/9) and LOCAL in February (25/41), a difference these n cannot tell from chance. `evaluar_ruta` and `metricas` print each month separately, never summed. P6 is the owner's call. §39.)* *(2026-09-30/10-01: **BOE January–February 2025 loaded on 5433** — 1,815 documents, 1,648 contracts — and two units built from what it exposed: **S9b** stores awards published at 0,00 euros as published and keeps a rejected lot from dropping its day (`0028`, applied); **S9c** keeps every winner of a shared lot (`0029`, `clave_adjudicatario`, applied) and counts a shared lot's money once — €2,031,773,482.06 in all, €703,215,000.00 of it shared. The 213 false versions the old index left were deleted on 5433. §40.)* *(2026-10-01: **unit S9d built** — in a lot-less announcement, winners naming the same contract share a lot (`anuncios_l1/6`; only `BOE-B-2025-385`, whose €2,017,174.00 counted twice); the tests S9c left out; `ficha` and `metricas` name a missing `0029`; the 5433 deletion scripts kept in `docs/superpowers/registros/`. Re-projected on 5433: €2,029,756,308.06 once per lot. Merged locally, pushed by the owner 2026-10-02 (`1135455`). §41.)* *(2026-10-02: **unit S9e built** — `0030`: the contracts quarantine share counts each announcement once (a partly written one, or one quarantined behind a still-current earlier version, was in both terms) and a companion row names the quarantined announcements that still have a current contract; `proyeccion_boe` counts `parciales`, the day guard stops treating them as a whole day and the range guard keeps counting them. Latent on 5433 (0 quarantine rows ever); `0030` applied there. Merged locally; pushed by the owner 2026-10-02 (`b05edad`). §42.)* *(2026-10-02: **unit S9f built** — the deferred review minors: `0031` gives `dinero retirado` a deterministic last version (`version_id` breaks a `valid_from` tie, 0 ties on 5433), `buscar` names a missing migration like `ficha` and `metricas`, the test recorder sees writes inside `WITH` or after a comment, and three test shortcuts closed. No figure moves; `0031` applied on 5433. Merged locally, **not pushed**. §43.)* *(2026-10-05: **the demo is built, on branch `demo-web-propuesta`, not merged, not pushed** — a read-only web app (search, dossier, metrics, coverage) and a text-to-SQL chat over a copy of 5433 on 5434, two roles that close PUBLIC, a local Ollama, the twentieth and twenty-first entry points (`comandos.web`, `comandos.evaluar_preguntas`); no migration, no live request. `gemma4:latest`, the only model scored, gets 13/20 on the development questions at the first attempt and 5/10 held-out, 3.2 GB resident, 100% GPU *(2026-10-06: the 3.2 GB is VRAM only; the real footprint is about 9.6 GB, §44)*; **the model is not picked** (the owner's) and AWS is not started. §44.)* *(2026-10-06: **qwen compared, latency measured, prompt baked** — qwen2.5-coder 7b and 3b scored on the frozen prompt, both below gemma4; the prefill found already cached in memory while the model stays loaded, and persisted across restarts only by llama.cpp's slot restore; gemma4's footprint corrected to about 9.6 GB; `num_predict` 512 and `comandos.modelfile`, the twenty-second entry point (`910f3d6`). Still unmerged and unpushed; the model is still the owner's pick. §44 and `docs/superpowers/specs/2026-10-06-demo-latencia.md`.)*
-Test suite: **3,768 passed, 7 deselected** offline (2026-10-16, §57; 3,716 at §55; before that 3,649, 2026-10-15, later: 3,649 with the review fixes, §52 — 65 tests added — run by the controller at `58f9c5a` on branch `revision-correcciones`, CPython 3.13 in the worktree venv, in three parts, `tests/db` without `test_vistas` 1,517, `test_vistas` 104, then the rest 2,028; *the line read* **3,584 passed, 7 deselected** *until then*; 2026-10-15: 3,584 with Decision B, §51 — 151 tests out net, BDD 155 → 73, the five `@red` scenarios of `nada-filtra` gone — run by the controller on `poda-tests-b` in three parts, `tests/db` without `test_vistas` 1,495, `test_vistas` 94, then the rest 1,995; *the line read* **3,735 passed, 12 deselected** *until then*; 2026-10-14, latest: 3,735 with `poda-tests-2` merged on top of `3ee72b7` — §48's adversarial-review fixes (`f64d305`, 3,705 on the branch) and its confession pass (`41b09b9`–`55d36c8`, 3,733 on the branch at `ff1f283`: the 265 deletions re-verified, 28 tests back or added, the `httpx` xfail fixed and gone) — run by the controller on the merged tree, CPython 3.13.13, in three parts, `tests/db` without `test_vistas` 1,525, `test_vistas` 94, then the rest 2,116, with `ruff check` and `mypy` clean; *the line read* **3,704 passed, 12 deselected, 1 xfailed** *on CPython 3.12.13 until then*; 2026-10-14, later: 3,704 with the resume test over a page stored twice — one test added in `TestReanudarUnDiaInterrumpido`, red under `fetched_at ASC` in `reanudacion_almacenada`'s `ORDER BY`, merged as `497b7f7` — run by the controller at `497b7f7` on the main checkout's venv, CPython 3.12.13, in three parts, `tests/db` 1,508 + 92, then the rest 2,104; *the line read* **3,703 passed** *on CPython 3.13 until then*; 2026-10-14: 3,703 with lint and type checking, §50 — one test added, the guard on the mypy copy of `_FilaVigenteSinContenido` — the 3,702 run by an agent at `31a8587` in parts, `tests/db` 144 + 470 + 984, then the rest 2,104, and the added test run alone; *the line read* **3,702 passed** *until then*; 2026-10-13, later still: 3,702 with round 2 of the test pruning, §48 — Decision A (the frozen migrations pinned) and the (med) rows verified, 248 tests out net — run by the controller at `ba2d801` in two parts, `tests/db` 1,598, then the rest 2,104; *the line read* **3,950 passed** *until then*; 2026-10-13, later: 3,950 with the test pruning, §47, merged on top of G1 — 267 tests out and 74 in on branch `poda-tests`, where the suite read 3,907 at `180dd57` — run by the controller on the merged tree in two parts, `tests/db` 1,787, then the rest 2,163; *the line read* **4,143 passed** *until then*; 2026-10-13: 4,143 with the review fixes of unit G1, §46 — 6 tests added — run by the controller in two parts, `tests/db` 1,925, then the rest 2,218; *the line read* **4,137 passed** *until then*; 2026-10-09, later: 4,137 with unit G1, §46 — 37 tests added — run by the controller in two parts, `tests/db` 1,922, then the rest 2,215; *the line read* **4,100 passed** *until then*; 2026-10-09: 4,100 with the demo's interface, §45 — 170 tests added — run by the controller in four parts, `tests/db` 1,148 + 672 + 95, then the rest 2,185 (part 1 at `5ee02b0`, and its one changed file, `test_enmascarar_en_la_base.py`, again at the head: 200 passed); *the line read* **3,930 passed** *until 2026-10-09*; 2026-10-07: 3,930 with Task 18, DW-22 — the chat role reads natural-person NIFs masked in the database — run by the controller at `7ef83d1` in four parts, `tests/db` 1,123 + 672 + 95, then the rest 2,040; *the line read* **3,725 passed** *until 2026-10-07*; 2026-10-06: 3,725 with Task 17 — `num_predict`, `comandos.modelfile`, the baked-model detection — run by the controller at `b5cf46c` in four parts, `tests/db` 948 + 643 + 95, then the rest 2,039; 2026-10-05: 3,688 with the demo and its final-review fix, §44, run by the controller at `c75246a` in four parts, `tests/db` 948 + 643 + 95, then the rest 2,002; 3,686 at `ef4a52f` before that fix — 385 tests added across 16 tasks and their fix rounds, run by the controller in four parts, `tests/db` 948 + 643 + 95 = 1,686, then the rest 2,000; the 12 deselected are the 11 `red` and the one `modelo` test that needs a live Ollama; the worktree venv is CPython 3.13, not the 3.12.13 below; *the line read* **3,301 passed, 11 deselected, 1 xfailed** *on CPython 3.12.13 until 2026-10-05*; 2026-10-02: 3,301 with S9f, §43 — twenty-five tests added, run by the controller in four parts, `tests/db` 948 + 520 + 95, then the rest 1,738; 3,276 with S9e, §42 — forty-two tests added, run by the controller as `tests/db` in two parts, 1,461 + 87, then the rest 1,728; 2026-10-01: 3,234 with S9d, §41 — twenty tests added, run by the controller as `tests/db` 1,536 then the rest 1,698; 3,214 with S9c, §40 — ninety-six tests added, run as `tests/db` 1,536 then the rest 1,678, on CPython 3.13.13 in the worktree venv; 2026-09-30: 3,118 with S9b, §40 — thirty-two tests added; 2026-09-28: 3,086 with P5c, §39 — twenty-eight tests added, run as `tests/db` 1,451 then the rest 1,635, on CPython 3.13.13 in the worktree venv; 3,058, unchanged by §38 — the curated list only changes a pinned dictionary — and run for §38 on CPython **3.13.13**, the version `uv` picked for a fresh worktree venv, since `requires-python` is only `>=3.12`; 3,058 with `d867ee0`, the `metricas` fix for a top-1 with no numerator — three tests added; 2026-09-25: 3,055 with P5b's final-review fix wave — two tests added; 3,053 with P5b, §37 — fifty-four tests added; 2,999 with S6b's final-review fix wave — one test with two cases added; 2,997 with S6b, §36 — forty-nine tests added; 2,948 with P5's final-review fix wave — six tests added; 2,942 with P5, §35 — ninety-nine tests added across its six tasks; 2,843 with P4's labels, §34 — two tests added; 2,841 with P7b, §33 — eight tests added; 2,833 after P3b, §32, with its final-review fix wave — four tests added; 2,829 before it; 2,784 after F1, §31, and S8b, §30, merged — the two touched disjoint test files, and the `def test_` count adds up: 1,966 + 43 + 19 = 2,028; 2,765 on F1's branch alone, 2,725 on S8b's alone; 2,694 after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
+today; migration `0025` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0023` and `0024`)*. §33.)* *(2026-09-24: **P4's 200 labels done, by Claude at the owner's delegation**, not a person: a written guide (R1–R8), a blind second reading agreeing on 199/200 (κ 0.993), `etiquetador = claude-opus-5-5`; P5 is unblocked but must not be derived from the guide, or must score on a fresh draw. §34.)* *(2026-09-25: **unit P5 built**: `regex-v1` scored once on a January held-out set (54/60/60) labelled before the regex existed: 159/174, `concesion_directa` precision 29/29 but recall 29/43, and uneven: ESTADO 3/9, LOCAL 24/31, so the predicted direct share is biased down everywhere and relatively more so for ESTADO (a third of its labelled share predicted, against three quarters of LOCAL's); `evaluar_ruta` is the eighteenth entry point, no database. Adequacy / P6 is the owner's call. §35.)* *(2026-09-25: **unit S6b built**: the award procedure and contract type on `contrato` (four raw columns from `<analisis>`, `anuncios_l1/4`), a `reparseado` outcome in `proyeccion_boe`, and `v_metrica_procedimiento` in place of P7's `no computable:` line; migration `0026` **written, unapplied on 5433**. §36.)* *(2026-09-25: **unit P5b built**: `regex-v1`'s route stored per version in `ruta_convocatoria` and served by `metricas` as a per-`nivel1` bracket of the four routes, R5 and R6 as sub-rows, with the held-out error computed at runtime beneath it; `rutas` is the nineteenth entry point; migration `0027` **written, unapplied on 5433**. §37.)* *(2026-09-28: **February 2025 loaded** through the queue: 28/28 days, 50,058 grants, 0 quarantined, €4.11B, two calls (DANA, the Valencian universities) 64% of it; the curated `Q` list grows from 20 to 32 NIFs, every untyped `Q` with ≥ €1M, so money without a type falls from 17.589% to 1.190% once `entidades` runs; the owner keeps R2 as it is for the February labelled set. §38.)* *(2026-09-28: **unit P5c built**: `regex-v1`, unchanged, scored once on a fresh February draw (60/60/60 + all 17 OTROS) labelled blind by two fresh Opus instances agreeing 197/197: 174/197, `concesion_directa` precision 53/53, recall 53/76; the lowest stratum recall is ESTADO in January (3/9) and LOCAL in February (25/41), a difference these n cannot tell from chance. `evaluar_ruta` and `metricas` print each month separately, never summed. P6 is the owner's call. §39.)* *(2026-09-30/10-01: **BOE January and February 2025 loaded on 5433** (1,815 documents, 1,648 contracts), and two units built from what it exposed: **S9b** stores awards published at 0,00 euros as published and keeps a rejected lot from dropping its day (`0028`, applied); **S9c** keeps every winner of a shared lot (`0029`, `clave_adjudicatario`, applied) and counts a shared lot's money once: €2,031,773,482.06 in all, €703,215,000.00 of it shared. The 213 false versions the old index left were deleted on 5433. §40.)* *(2026-10-01: **unit S9d built**: in a lot-less announcement, winners naming the same contract share a lot (`anuncios_l1/6`; only `BOE-B-2025-385`, whose €2,017,174.00 counted twice); the tests S9c left out; `ficha` and `metricas` name a missing `0029`; the 5433 deletion scripts kept in `docs/superpowers/registros/`. Re-projected on 5433: €2,029,756,308.06 once per lot. Merged locally, pushed by the owner 2026-10-02 (`1135455`). §41.)* *(2026-10-02: **unit S9e built**: with `0030` the contracts quarantine share counts each announcement once (a partly written one, or one quarantined behind a still-current earlier version, was in both terms) and a companion row names the quarantined announcements that still have a current contract; `proyeccion_boe` counts `parciales`, the day guard stops treating them as a whole day and the range guard keeps counting them. Latent on 5433 (0 quarantine rows ever); `0030` applied there. Merged locally; pushed by the owner 2026-10-02 (`b05edad`). §42.)* *(2026-10-02: **unit S9f built**, the deferred review minors: `0031` gives `dinero retirado` a deterministic last version (`version_id` breaks a `valid_from` tie, 0 ties on 5433), `buscar` names a missing migration like `ficha` and `metricas`, the test recorder sees writes inside `WITH` or after a comment, and three test shortcuts closed. No figure moves; `0031` applied on 5433. Merged locally, **not pushed**. §43.)* *(2026-10-05: **the demo is built, on branch `demo-web-propuesta`, not merged, not pushed**: a read-only web app (search, dossier, metrics, coverage) and a text-to-SQL chat over a copy of 5433 on 5434, two roles that close PUBLIC, a local Ollama, the twentieth and twenty-first entry points (`comandos.web`, `comandos.evaluar_preguntas`); no migration, no live request. `gemma4:latest`, the only model scored, gets 13/20 on the development questions at the first attempt and 5/10 held-out, 3.2 GB resident, 100% GPU *(2026-10-06: the 3.2 GB is VRAM only; the real footprint is about 9.6 GB, §44)*; **the model is not picked** (the owner's) and AWS is not started. §44.)* *(2026-10-06: **qwen compared, latency measured, prompt baked**: qwen2.5-coder 7b and 3b scored on the frozen prompt, both below gemma4; the prefill found already cached in memory while the model stays loaded, and persisted across restarts only by llama.cpp's slot restore; gemma4's footprint corrected to about 9.6 GB; `num_predict` 512 and `comandos.modelfile`, the twenty-second entry point (`910f3d6`). Still unmerged and unpushed; the model is still the owner's pick. §44 and `docs/superpowers/specs/2026-10-06-demo-latencia.md`.)*
+Test suite: **3,768 passed, 7 deselected** offline (2026-10-16, §57; 3,716 at §55; before that 3,649, 2026-10-15, later: 3,649 with the review fixes, §52 (65 tests added), run by the controller at `58f9c5a` on branch `revision-correcciones`, CPython 3.13 in the worktree venv, in three parts, `tests/db` without `test_vistas` 1,517, `test_vistas` 104, then the rest 2,028; *the line read* **3,584 passed, 7 deselected** *until then*; 2026-10-15: 3,584 with Decision B, §51 (151 tests out net, BDD 155 → 73, the five `@red` scenarios of `nada-filtra` gone), run by the controller on `poda-tests-b` in three parts, `tests/db` without `test_vistas` 1,495, `test_vistas` 94, then the rest 1,995; *the line read* **3,735 passed, 12 deselected** *until then*; 2026-10-14, latest: 3,735 with `poda-tests-2` merged on top of `3ee72b7`, which holds §48's adversarial-review fixes (`f64d305`, 3,705 on the branch) and its confession pass (`41b09b9`–`55d36c8`, 3,733 on the branch at `ff1f283`: the 265 deletions re-verified, 28 tests back or added, the `httpx` xfail fixed and gone), run by the controller on the merged tree, CPython 3.13.13, in three parts, `tests/db` without `test_vistas` 1,525, `test_vistas` 94, then the rest 2,116, with `ruff check` and `mypy` clean; *the line read* **3,704 passed, 12 deselected, 1 xfailed** *on CPython 3.12.13 until then*; 2026-10-14, later: 3,704 with the resume test over a page stored twice (one test added in `TestReanudarUnDiaInterrumpido`, red under `fetched_at ASC` in `reanudacion_almacenada`'s `ORDER BY`, merged as `497b7f7`), run by the controller at `497b7f7` on the main checkout's venv, CPython 3.12.13, in three parts, `tests/db` 1,508 + 92, then the rest 2,104; *the line read* **3,703 passed** *on CPython 3.13 until then*; 2026-10-14: 3,703 with lint and type checking, §50, one test added (the guard on the mypy copy of `_FilaVigenteSinContenido`): the 3,702 run by an agent at `31a8587` in parts, `tests/db` 144 + 470 + 984, then the rest 2,104, and the added test run alone; *the line read* **3,702 passed** *until then*; 2026-10-13, later still: 3,702 with round 2 of the test pruning, §48, with Decision A (the frozen migrations pinned) and the (med) rows verified and 248 tests out net, run by the controller at `ba2d801` in two parts, `tests/db` 1,598, then the rest 2,104; *the line read* **3,950 passed** *until then*; 2026-10-13, later: 3,950 with the test pruning, §47, merged on top of G1 (267 tests out and 74 in on branch `poda-tests`, where the suite read 3,907 at `180dd57`), run by the controller on the merged tree in two parts, `tests/db` 1,787, then the rest 2,163; *the line read* **4,143 passed** *until then*; 2026-10-13: 4,143 with the review fixes of unit G1, §46 (6 tests added), run by the controller in two parts, `tests/db` 1,925, then the rest 2,218; *the line read* **4,137 passed** *until then*; 2026-10-09, later: 4,137 with unit G1, §46 (37 tests added), run by the controller in two parts, `tests/db` 1,922, then the rest 2,215; *the line read* **4,100 passed** *until then*; 2026-10-09: 4,100 with the demo's interface, §45 (170 tests added), run by the controller in four parts, `tests/db` 1,148 + 672 + 95, then the rest 2,185 (part 1 at `5ee02b0`, and its one changed file, `test_enmascarar_en_la_base.py`, again at the head: 200 passed); *the line read* **3,930 passed** *until 2026-10-09*; 2026-10-07: 3,930 with Task 18, DW-22 (the chat role reads natural-person NIFs masked in the database), run by the controller at `7ef83d1` in four parts, `tests/db` 1,123 + 672 + 95, then the rest 2,040; *the line read* **3,725 passed** *until 2026-10-07*; 2026-10-06: 3,725 with Task 17 (`num_predict`, `comandos.modelfile`, the baked-model detection), run by the controller at `b5cf46c` in four parts, `tests/db` 948 + 643 + 95, then the rest 2,039; 2026-10-05: 3,688 with the demo and its final-review fix, §44, run by the controller at `c75246a` in four parts, `tests/db` 948 + 643 + 95, then the rest 2,002; 3,686 at `ef4a52f` before that fix: 385 tests added across 16 tasks and their fix rounds, run by the controller in four parts, `tests/db` 948 + 643 + 95 = 1,686, then the rest 2,000; the 12 deselected are the 11 `red` and the one `modelo` test that needs a live Ollama; the worktree venv is CPython 3.13, not the 3.12.13 below; *the line read* **3,301 passed, 11 deselected, 1 xfailed** *on CPython 3.12.13 until 2026-10-05*; 2026-10-02: 3,301 with S9f, §43, twenty-five tests added, run by the controller in four parts, `tests/db` 948 + 520 + 95, then the rest 1,738; 3,276 with S9e, §42, forty-two tests added, run by the controller as `tests/db` in two parts, 1,461 + 87, then the rest 1,728; 2026-10-01: 3,234 with S9d, §41, twenty tests added, run by the controller as `tests/db` 1,536 then the rest 1,698; 3,214 with S9c, §40, ninety-six tests added, run as `tests/db` 1,536 then the rest 1,678, on CPython 3.13.13 in the worktree venv; 2026-09-30: 3,118 with S9b, §40, thirty-two tests added; 2026-09-28: 3,086 with P5c, §39, twenty-eight tests added, run as `tests/db` 1,451 then the rest 1,635, on CPython 3.13.13 in the worktree venv; 3,058, unchanged by §38 (the curated list only changes a pinned dictionary) and run for §38 on CPython **3.13.13**, the version `uv` picked for a fresh worktree venv, since `requires-python` is only `>=3.12`; 3,058 with `d867ee0`, the `metricas` fix for a top-1 with no numerator, three tests added; 2026-09-25: 3,055 with P5b's final-review fix wave, two tests added; 3,053 with P5b, §37, fifty-four tests added; 2,999 with S6b's final-review fix wave, one test with two cases added; 2,997 with S6b, §36, forty-nine tests added; 2,948 with P5's final-review fix wave, six tests added; 2,942 with P5, §35, ninety-nine tests added across its six tasks; 2,843 with P4's labels, §34, two tests added; 2,841 with P7b, §33, eight tests added; 2,833 after P3b, §32, with its final-review fix wave, four tests added; 2,829 before it; 2,784 after F1, §31, and S8b, §30, merged (the two touched disjoint test files, and the `def test_` count adds up: 1,966 + 43 + 19 = 2,028); 2,765 on F1's branch alone, 2,725 on S8b's alone; 2,694 after P4, §28; 2,549 after P7, 2,497 after P3, 2,426 after P2, 2,400 after P1),
 and **11** tests carry `-m red`, of which unit 7's byte-identity test is the only one
 ever run (it passed, 2026-09-17). *(6 since §51 removed the five `@red` scenarios of `nada-filtra`; the 7 deselected are those 6 and the one `modelo` test, which needs a live Ollama. Counted with `--collect-only` on 2026-10-15.)* *(This line read 1,815 from 2026-09-17 to 2026-09-22.)*
 
 > The header's own figures were **187 passed, 7 deselected** until 2026-09-17, which
-> was the phase-1 count from 2026-09-11 — five units out of date. Step 3 of unit 7's
-> plan exists because the line nobody owns is the line nobody updates, and a handoff
-> record whose first numbers are stale spends the reader's trust before its content
-> gets a chance.
+> was the phase-1 count from 2026-09-11, five units out of date. Step 3 of unit 7's
+> plan exists because nobody owned this line, so nobody updated it, and a handoff
+> record whose first numbers are stale loses the reader's trust before they reach
+> its content.
 
 The figures elsewhere in this file are as-written on their date
 and are annotated where later measurement moved them.
 
-The project audits Spanish public spending from two sources — BDNS (grant awards)
+The project audits Spanish public spending from two sources: BDNS (grant awards)
 and BOE (contract announcements). Its governing property: **every published figure
 must be able to state its own coverage.**
 
@@ -50,7 +50,7 @@ must be able to state its own coverage.**
 
 ## 1. What is built
 
-*(Phase-1 record, 2026-09-11/12, kept as written; not current — see the note at the top of this file.)*
+*(Phase-1 record, 2026-09-11/12, kept as written; not current (see the note at the top of this file).)*
 
 **Units 1 and 2 of 10** in [`docs/superpowers/specs/ingestion/IMPLEMENTATION-ORDER.md`](docs/superpowers/specs/ingestion/IMPLEMENTATION-ORDER.md):
 the eight BDNS taxonomy dimensions plus the machinery underneath them (unit 1,
@@ -65,7 +65,7 @@ pytest-bdd scenarios for the four design invariants (§10b).
 | [`src/boe_agent/fuentes/bdns.py`](src/boe_agent/fuentes/bdns.py) | 120 | 15 | The 8 taxonomy endpoints, NUTS tree flattening, `contar_concesiones` |
 | [`src/boe_agent/db/conexion.py`](src/boe_agent/db/conexion.py) | 32 | — | DSN resolution. No pooling, no global connection |
 | [`src/boe_agent/dominio/errores.py`](src/boe_agent/dominio/errores.py) | 23 | 9 | Common `ErrorIngesta` base |
-| [`src/boe_agent/db/paginas_redactadas.py`](src/boe_agent/db/paginas_redactadas.py) | — | 40 | **Unit 2** — append-only L0 page store, canonical serialisation, reconciling `cobertura`. See §11 |
+| [`src/boe_agent/db/paginas_redactadas.py`](src/boe_agent/db/paginas_redactadas.py) | — | 40 | **Unit 2**: append-only L0 page store, canonical serialisation, reconciling `cobertura`. See §11 |
 
 Migrations: `0001_migracion.sql` (8 lines), `0002_taxonomias.sql` (127), `0003_coherencia_temporal.sql` (51).
 
@@ -75,10 +75,10 @@ behind `-m red` and is the single test that touches the network.
 
 ### Unit 1 done-criteria — met
 
-- all 8 taxonomies load — **426 rows** (`finalidades` 21, `instrumentos` 6,
+- all 8 taxonomies load: **426 rows** (`finalidades` 21, `instrumentos` 6,
   `actividades` 22, `regiones` 153, `beneficiarios` 5, `objetivos` 186,
   `reglamentos` 9, `sectores` 24)
-- `regiones` tree flattened — depth distribution 0→30, 1→45, 2→19, 3→59;
+- `regiones` tree flattened, depth distribution 0→30, 1→45, 2→19, 3→59;
   roots are European countries (`ES - ESPAÑA` id=1, BE id=90, BG id=107, CZ id=118)
 - `finalidad=999` differential test passes (returns 0, proving the parameter filters)
 
@@ -86,11 +86,11 @@ behind `-m red` and is the single test that touches the network.
 
 ## 2. What is NOT built
 
-*(Written for phase 1. Unit 2 landed 2026-09-12 — see §11: one BDNS day now
+*(Written for phase 1. Unit 2 landed 2026-09-12 (§11): one BDNS day now
 reaches L0 as organisations only. Everything below still stands for L1 and
 beyond: nothing is parsed, nothing is queryable per entity, no contract exists.)*
 
-**No spending data is ingested.** The taxonomies are the *labels* — "SUBVENCIÓN",
+**No spending data is ingested.** The taxonomies are the *labels*: "SUBVENCIÓN",
 "GARANTÍA", "CASTILLA Y LEÓN". Not one grant award (`concesiones`) or contract
 announcement is stored. You cannot yet ask who received money.
 
@@ -100,13 +100,13 @@ dimension (NIF extraction), BDNS backfill, and all of BOE.
 Against the owner's original 11 steps: step 1 (sources/format) is settled;
 steps 2–3 (storage, ingest) exist for dimensions only; steps 4–11 (post-processing,
 search, dashboard, Ollama, observability, chat, cloud, security) are untouched.
-**No orchestrator exists — Temporal vs DBOS was never chosen.**
+**No orchestrator exists; Temporal vs DBOS was never chosen.**
 
 ---
 
 ## 3. Running it
 
-*(Phase-1 record, 2026-09-11/12, kept as written; not current — see the note at the top of this file.)*
+*(Phase-1 record, 2026-09-11/12, kept as written; not current (see the note at the top of this file).)*
 
 ```bash
 docker compose up -d                                          # Postgres on host port 5433
@@ -116,13 +116,13 @@ uv run pytest -q                                               # offline suite
 uv run pytest -m red                                           # the one live-API test
 ```
 
-*(Phase 1 only. On 2026-10-15 every command `AGENTS.md` tags `writes` applies pending migrations, and `taxonomias` sends live requests to BDNS.)* There is **no standalone migration command** — `migraciones.py` has no `__main__`
+*(Phase 1 only. On 2026-10-15 every command `AGENTS.md` tags `writes` applies pending migrations, and `taxonomias` sends live requests to BDNS.)* There is **no standalone migration command**: `migraciones.py` has no `__main__`
 block. `taxonomias._main` calls `aplicar()` before loading, so the loader is the
 only way to apply migrations. Running it is safe and cheap to repeat: unchanged
 rows issue zero SQL.
 
 `docker-compose.yml` publishes **5433**, but `conexion.py` defaults to **5432**.
-The mismatch is deliberate and documented in both files — export the DSN.
+The mismatch is deliberate and documented in both files. Export the DSN.
 
 **DBeaver / client credentials** (local dev container only): host `localhost`,
 port `5433`, database `boe`, user `boe`, password `boe`, driver PostgreSQL.
@@ -132,43 +132,42 @@ Docker volume `boe-agent_boe_pgdata`.
 
 ## 4. Design invariants — do not regress these
 
-**Six rules.** The first four were earned from observed BDNS behaviour — all three
-failure modes below return **HTTP 200** — and rules 5 and 6 were added later, by
-units 4 and 5, from defects this project produced itself. The count said "four"
-for two units after it stopped being four, which is a small instance of the thing
-this list exists to prevent:
+**Six rules.** The first four came from observed BDNS behaviour (all three failure
+modes below return **HTTP 200**), and units 4 and 5 added rules 5 and 6 later, from
+defects this project produced itself. The count said "four" for two units after it
+stopped being four, a small case of the drift this list exists to prevent:
 
 1. **Validate content shape before status code.** A WAF block arrives as latin-1
    HTML with status 200.
 2. **Nothing is a filter until a differential test proves it.** BDNS silently drops
    unrecognised query parameters and returns the full unfiltered table. A typo'd
-   filter does not fail — it returns everything.
+   filter does not fail; it returns everything.
 3. **A failed count is never summed as zero.**
 4. **A suspiciously empty result is an error, not data.**
 
-Plus: **append-only versioning** — `content_hash` / `valid_from` / `valid_to`,
+Plus **append-only versioning**: `content_hash` / `valid_from` / `valid_to`,
 partial unique index `(id) WHERE valid_to IS NULL`, tombstones never `DELETE`, and
 the unchanged path issues **zero SQL** so `ingested_at` cannot silently move.
 
-5. **A row of L1 is a function of two things — the raw record and the parser —
+5. **A row of L1 is a function of two things, the raw record and the parser,
    and change detection must look at both.** `content_hash` covers the source
    record and catches a correction by the administration; `fila_hash` covers the
    normalised values and catches a parser that now produces something different.
    **Unchanged ⟺ both match.** With only the first, a parser fix produces no
-   write at all — the source has not moved, the hash agrees, and the
+   write at all: the source has not moved, the hash agrees, and the
    badly-parsed row stays on disk while the replay reports "no changes". Added
    after unit 4; see §13. Listed here because §4 is the list that says *do not
    regress these*, and this one was missing from it while being the unit's
    central decision.
 
 6. **A figure is never published without its denominator and the name of its
-   population.** Not a style rule — it has cost this project two wrong decisions.
+   population.** This rule has already cost the project two wrong decisions.
    "62.99% uncoded" was produced by a timed-out slice folded in as zero (the true
    figure is 0.000%), and "84.2%" was 505/600 over a whole day where the only
-   population that reaches L1 makes it 199/291 = 68.4%. Unit 5 made it
-   structural rather than disciplinary: shares are a `Cuota(numerador,
+   population that reaches L1 makes it 199/291 = 68.4%. Unit 5 enforced it in
+   the types: shares are a `Cuota(numerador,
    denominador, poblacion)` whose type cannot express a bare percentage, and
-   whose `porcentaje` is `None` — never `0.0` — when there is no denominator.
+   whose `porcentaje` is `None`, never `0.0`, when there is no denominator.
    Added after unit 5; see §14.
 
 And a Docker trap: declaring volume `boe_pgdata` under project `boe-agent` resolves
@@ -186,15 +185,15 @@ to the existing `boe-agent_boe_pgdata`. Any other name silently yields an empty 
 | 2025-07-15 | 26,143 | 3 |
 | 2026-03-12 | 124,097 | 13 |
 
-**2026-09-03 in detail** — the proposed unit 2 fixture day: 527 records, of which
+**2026-09-03 in detail**, the proposed unit 2 fixture day: 527 records, of which
 **252 (47.8%) are individuals** (`beneficiario` starts `*`) and 275 are
 organisations; 19 keys per record; `advertencia` present; at `pageSize=200` it
 yields `totalPages: 3`. One day exercises pagination, a non-zero discard count and
 the envelope shape check in ~200 KB of fixture. The 52.2% organisation share
 corroborates the spec's independently measured 48.7% for an ordinary day.
 
-> **Superseded by measurement 2026-09-12 — and the way it was superseded is the
-> point.** The same day now holds **600** records (309 individuals / 291
+> **Superseded by measurement 2026-09-12, in a way that matters for unit 3.**
+> The same day now holds **600** records (309 individuals / 291
 > organisations), **+13.9% in 24 hours**, eight days after the award date. Not
 > next-day arrivals: all 600 carry `fechaAlta` ≤ 2026-09-11, so 73 rows landed
 > later on 2026-09-11 itself, after the measurement above. `fechaAlta` has day
@@ -205,30 +204,30 @@ corroborates the spec's independently measured 48.7% for an ordinary day.
 > observed**, and this is a measured instance of how far it can move.
 
 > **A second instance, 2026-09-12: 2025-07-15 moved too.** The differential
-> tests' anchor day — picked in
+> tests' anchor day (picked in
 > `tests/bdd/features/invariantes/nada-filtra-hasta-probarlo.feature` as one
-> "already settled and clear of late-publication truncation" — measured
+> "already settled and clear of late-publication truncation") measured
 > **26,144** today against the 26,143 in the table: one record added to a day
 > **fourteen months old**. The size is negligible (0.004%, far under the 5%
 > drift warning, which correctly stayed silent) and the day remains a sound
-> differential anchor. It matters for its shape, not its magnitude: age is not
-> a proxy for finality, so **unit 3's watermark cannot close a day on the
-> grounds that it is old**. The 26,143 figure stays as written — the drift rule
-> reports against a fixed documented measurement, and chasing the number would
-> dissolve the thing drift is measured from.
+> differential anchor. What matters is that it moved at all: age is not a proxy
+> for finality, so **unit 3's watermark cannot close a day on the grounds that
+> it is old**. The 26,143 figure stays as written: the drift rule reports
+> against a fixed documented measurement, and updating the number would remove
+> the baseline drift is measured from.
 
 ---
 
 ## 6. Binding constraints from the owner
 
 - **No BDNS individual persisted anywhere, at any layer, including raw.** GDPR
-  minimisation. BDNS `beneficiario` beginning `*` means a natural person —
+  minimisation. BDNS `beneficiario` beginning `*` means a natural person,
   verified safe across 2,622 records from six days: zero masked records had an
   organisation-like name. **Scoped to BDNS 2026-09-16**: this read "no
   individuals persisted anywhere" and was in plain contradiction with the fourth
   bullet below from the day that bullet was written. Unit 7 made the
-  contradiction concrete — `l0_documentos` exists and BOE natural persons are on
-  disk — so the sentence is narrowed to the source it was ever true of.
+  contradiction concrete (`l0_documentos` exists and BOE natural persons are on
+  disk), so the sentence is narrowed to the source it was ever true of.
 - **No individual in git, from either source.** The half that is *not* scoped,
   and the one that governs `tests/fixtures/`: a versioned file is persistence and
   this repository may be made public. Decision D7-7 (2026-09-16) extends the same
@@ -238,44 +237,44 @@ corroborates the spec's independently measured 48.7% for an ordinary day.
 - **Domain field names stay in Spanish.** Only lineage columns are English.
 - **Nothing is pushed** without explicit instruction.
 - The BOE rule is the opposite of the BDNS one: **all BOE awardees are kept**.
-  `Supeim, S.L.` — a limited company — carries the masked NIF `****6112*`.
+  `Supeim, S.L.`, a limited company, carries the masked NIF `****6112*`.
   Applying the BDNS mask rule to BOE would delete real contract awards.
 
 ---
 
 ## 7. Next step — unit 2, "Fetch + L0 for a single BDNS day"
 
-*(Phase-1 record, 2026-09-11/12, kept as written; not current — see the note at the top of this file.)*
+*(Phase-1 record, 2026-09-11/12, kept as written; not current (see the note at the top of this file).)*
 
 Done when: a known day's `totalElements` matches rows fetched; an injected `<html`
 body is rejected; the discard count is recorded.
 
 ### Design decisions already taken (this session)
 
-1. **L0 fidelity — filter before L0, store re-serialised.** Parse the page, drop
+1. **L0 fidelity: filter before L0, store re-serialised.** Parse the page, drop
    `beneficiario` starting `*`, store survivors as canonical JSON. No individual
    ever reaches disk. Consequence: the content hash is over *our* serialisation, so
-   the serialiser must be deterministic — and `07-layers.md` must lose the words
+   the serialiser must be deterministic, and `07-layers.md` must lose the words
    "Exact response bytes" and "Unparsed", which it currently claims.
-2. **L0 grain — one row per page fetched**, keyed `(fuente, endpoint, ventana,
+2. **L0 grain: one row per page fetched**, keyed `(fuente, endpoint, ventana,
    pagina, fetched_at)`. One row = one HTTP request, so provenance is 1:1 with it.
    ~2,000 rows for all of 2025 `concesiones`. Per-record correction detection lives
    in L1 where versioning already is.
-3. **Commit unit — per page.** L0 is append-only and content-hash keyed, so a crash
+3. **Commit unit: per page.** L0 is append-only and content-hash keyed, so a crash
    mid-day leaves a partial day that re-running completes. Avoids holding one
    transaction across 215 requests on a mega-day. Day-completeness is unit 3's
    count-ledger question.
-4. **Pagination is in scope** — the done-criterion "totalElements matches rows
+4. **Pagination is in scope**: the done-criterion "totalElements matches rows
    fetched" requires paging a full day. Change detection and re-page stay in unit 3.
 5. **`http.py` needs no change.** Because the filter runs before L0, raw bytes are
    never stored; they stay transient inside the existing validation ladder, and
    `get_json_con_url` already returns the parsed envelope plus the effective URL for
-   provenance. The feared reach into shared code does not exist.
+   provenance. The feared change to shared code is not needed.
 
 ### Still open — decide before implementing
 
 - **Re-run semantics.** Recommended: skip unchanged pages by content hash, issuing
-  zero SQL — matching the invariant `taxonomias.py` already enforces. Alternatives
+  zero SQL, matching the invariant `taxonomias.py` already enforces. Alternatives
   were append-every-fetch (triples storage on a re-backfill) and overwrite
   (destroys correction history, makes L0 mutable). **Not yet decided.**
 - **Where the discard count lives.** Suggested: a `registros_descartados` column on
@@ -290,14 +289,14 @@ body is rejected; the discard count is recorded.
 ## 8. Decisions taken — nothing outstanding
 
 **Squash-merge `construccion/fase-1` into `main` after unit 2 lands.** Decided, not yet
-done. History is grouped by SDD process — 10 of the first 26 commits are review or fix
-rounds — not by functionality, so a squash gives `main` one clean functional commit while
+done. History is grouped by SDD process (10 of the first 26 commits are review or fix
+rounds), not by functionality, so a squash gives `main` one clean functional commit while
 the detail stays on the branch.
 
 **Licence: split, applied 2026-09-12.** `LICENSE` is now MIT and covers everything outside
 `docs/`; the CC BY 4.0 text moved to `docs/LICENSE` and covers everything under it.
 `NOTICE` states the split and governs, where the MIT text's "associated documentation
-files" wording would otherwise overreach. Safe to do unilaterally — `git log --all` shows
+files" wording would otherwise overreach. Safe to do unilaterally: `git log --all` shows
 a single author. Rationale: the code is a tool and MIT removes every obstacle to reusing
 it; the documents are research output with standalone value (measured API behaviour,
 recorded figures, the reasoning behind each decision) and CC BY is the licence built for
@@ -305,8 +304,8 @@ that. `pyproject.toml` gained `license = "MIT"`, and the suite was re-run afterw
 confirm the build still installs.
 
 **Stale `chunk` table: keep it.** 73 rows, `vector(384)` embedding, Spanish `tsvector`,
-left by an abandoned RAG prototype over legal texts — and the reason the container runs
-`pgvector/pgvector:pg16` rather than plain Postgres. It exists **only in the dev
+left by an abandoned RAG prototype over legal texts. It is also why the container runs
+`pgvector/pgvector:pg16` and not plain Postgres. It exists **only in the dev
 container**: no migration creates it and tests build fresh databases without it, so the
 repository is already clean and the confusion it can cause is bounded. Dropping is
 irreversible and buys nothing, and phase 2 plans hybrid search and may want to see what
@@ -322,65 +321,65 @@ framings were wrong and are corrected inline.
 
 ### Code does not meet spec
 
-**D1 — Truncated batches are accepted, and silently tombstone the remainder. FIXED
-2026-09-12** in `f8ae460` (guard) and `b6eeed7` (float note) — see §9c.
+**D1: Truncated batches are accepted, and silently tombstone the remainder. FIXED
+2026-09-12** in `f8ae460` (guard) and `b6eeed7` (float note); see §9c.
 *Was the highest-damage finding.* The invariant "a suspiciously empty result is an error, not data"
-is implemented as `len == 0` only — [`fuentes/bdns.py:63`](src/boe_agent/fuentes/bdns.py)
+is implemented as `len == 0` only, in [`fuentes/bdns.py:63`](src/boe_agent/fuentes/bdns.py)
 and [`db/taxonomias.py:73`](src/boe_agent/db/taxonomias.py). A response carrying 3 of
 21 `finalidades` passes both guards; `cargar` then tombstones the missing 18 and
 reports success. The next run reinserts them as new versions, **fabricating correction
 events in a store whose entire purpose is to record real ones.** Expected cardinalities
-are known — they are asserted in tests — but never enforced at runtime.
+are known (tests assert them) but never enforced at runtime.
 
 **D1's agreed fix (decided 2026-09-12):** reject a batch holding fewer rows than **80%
-of the rows currently live** for that dimension — `len(registros) < 0.8 * len(actuales)`.
+of the rows currently live** for that dimension: `len(registros) < 0.8 * len(actuales)`.
 One constant for all eight tables, no per-table floors, no override. `cargar` already
 holds `actuales`, so the guard is free. Full reasoning and the per-table floors are in
 [the BDD design doc](docs/superpowers/specs/2026-09-12-bdd-gherkin-design.md).
 
-**D2 — The only CI gate is built to fail. FIXED 2026-09-12** — see §9c.
+**D2: The only CI gate is built to fail. FIXED 2026-09-12** (see §9c).
 [`tests/fuentes/test_filtros_diferenciales.py:40`](tests/fuentes/test_filtros_diferenciales.py) runs
 year-scoped filtered counts at `timeout=60.0`. The project's own measurements say that
-cannot work: `04-sync.md:63` and `08-measurements.md:133` both record `finalidad=15`
+cannot work: `04-sync.md:63` and `08-measurements.md:135` both record `finalidad=15`
 over full-year 2025 **failing five attempts at a 300-second timeout**, and `04-sync.md:63`
 concludes "**Day-scoped only.**" This is the one test that can detect a filter which has
-silently stopped filtering — the project's second invariant. A flaky gate gets muted,
+silently stopped filtering, the project's second invariant. A flaky gate gets muted,
 and then nothing detects it. Fix: scope the differential test to a day.
 
-**D3 — `regiones` hierarchy has no runtime check. FIXED 2026-09-12** (spec and code) — see §9c.
+**D3: `regiones` hierarchy has no runtime check. FIXED 2026-09-12** (spec and code; see §9c).
 `storage/04-taxonomias.md` used to claim "the hierarchy is checked in the loader instead".
-It is not — `cargar` writes `id_padre` and never reads it. The check exists only at
+It is not: `cargar` writes `id_padre` and never reads it. The check exists only at
 `tests/db/test_taxonomias.py:256-257`, which is exactly what `0002_taxonomias.sql:113-114`
 says. **So the SQL comment is right and the spec is wrong.** *(The auditor reported the
 check as absent; it exists, but only as a test assertion over fixture data, which does
 not protect production.)* Tombstoning a parent while its children survive orphans a live
 subtree with no error.
 
-**D4 — `vpd=GE` was never differential-tested. RESOLVED 2026-09-12 by measurement.**
+**D4: `vpd=GE` was never differential-tested. RESOLVED 2026-09-12 by measurement.**
 It is **neither** silently-ignored **nor** a filter: `vpd=GE` and `vpd=` return
 byte-identical bytes (so the value selects nothing), `vpd=ZZZ` returns HTTP 204, and
 omitting it returns HTTP 400 on `finalidades` and `beneficiarios` while succeeding on
 `instrumentos`. It is a **required gate whose value does not filter**. Consequence:
-`06-validation.md` was right to demand the real request be recorded, but wrong about why
-— a URL without `vpd` is unreplayable (400), not pointed at a different vertical. Both
+`06-validation.md` was right to demand the real request be recorded, but wrong about why:
+a URL without `vpd` is unreplayable (400), not pointed at a different vertical. Both
 specs amended.
 
 **Lower ranked:** no current-state view (decision 4 unimplemented); no L0 for taxonomies,
 so no replay path, and `regiones` correction detection covers only four fields;
 the `advertencia` assertion is opt-in and defaults off; record shape is unvalidated, so
-a source field rename raises `KeyError` — outside the `ErrorIngesta` hierarchy.
+a source field rename raises `KeyError`, outside the `ErrorIngesta` hierarchy.
 
 ### 9c. Code defects fixed 2026-09-12
 
-**D1 — fixed, reviewed, verified.** `UMBRAL_MERMA = 0.8` and `_verificar_lote_no_menguado`
+**D1: fixed, reviewed, verified.** `UMBRAL_MERMA = 0.8` and `_verificar_lote_no_menguado`
 in `db/taxonomias.py`, called immediately after `actuales` is read and before the write
 loop, so it raises with nothing written. New `LoteMenguado(ErrorIngesta)` beside
 `LoteVacio`. Five tests written first, the important one asserting the **entire row set is
-unchanged** after a rejected batch — the defect was silent data loss, so proving the
+unchanged** after a rejected batch: the defect was silent data loss, so proving the
 non-write matters more than proving the raise. Suite 77 → **82 passed, 1 deselected**.
 
-Task review returned **no finding above Minor**. The one Minor — the threshold is a float
-comparison and `0.8` is not exactly 4/5 in binary — was checked against every multiple of
+Task review returned **no finding above Minor**. The one Minor (the threshold is a float
+comparison and `0.8` is not exactly 4/5 in binary) was checked against every multiple of
 5 up to 200,000 and never misrounds; the integer form `5*a < 4*b` would be exact by
 construction but fixes nothing. Adjudicated closed, with the reasoning recorded in the
 code so nobody repeats the analysis.
@@ -389,7 +388,7 @@ code so nobody repeats the analysis.
 taxonomies reported `sin_cambios` with zero writes, so the zero-SQL-when-unchanged
 invariant held under a real run.
 
-**D2 — fixed and reviewed** (`b98cafb`, `78e1e59`). Every count rescoped to a single day;
+**D2: fixed and reviewed** (`b98cafb`, `78e1e59`). Every count rescoped to a single day;
 the red suite went from a documented 300-second failure to **1.92s**. Fixture day
 2025-07-15, chosen because `08-measurements.md` already treats it as settled, so it is not
 exposed to late-arrival drift. A `vpd` regression test was added alongside.
@@ -397,17 +396,17 @@ exposed to late-arrival drift. A `vpd` regression test was added alongside.
 The task review rated one item Minor; **I re-classified it Important and sent it back.**
 Both window calls held `fechaDesde` fixed and varied only `fechaHasta`, so if `fechaDesde`
 alone stopped filtering, `base` would mean "everything up to 15/07" and `dos_dias`
-"everything up to 16/07" — still strictly greater, assertion still green, parameter
-silently dead. `fechaDesde` is the workhorse of the whole day-sweep design that units 2-6
-rest on, and this file is the only thing watching it. The mirror comparison
+"everything up to 16/07", still strictly greater, so the assertion would stay green
+with the parameter silently dead. `fechaDesde` is the workhorse of the whole day-sweep
+design that units 2-6 rest on, and this file is the only thing watching it. The mirror comparison
 (`DIA_ANTERIOR..DIA`, varying `fechaDesde`) now pins both ends independently. Arithmetic
 checks: 15,151 + 26,143 = 41,294, exactly the two-day window.
 
-**D3 — fixed and verified** (`010fe3e`). `_verificar_jerarquia` runs the orphan query
-against the *resulting* state — not the incoming batch, so it also catches a bug in the
-flattener or in tombstoning — inside `cargar`'s transaction, after the tombstoning UPDATE
-and before commit, raising `JerarquiaRota` and rolling everything back. Gated on
-`"id_padre" in registros[0]`, so the seven flat dimensions never run the query. Live data
+**D3: fixed and verified** (`010fe3e`). `_verificar_jerarquia` runs the orphan query
+against the *resulting* state, not the incoming batch, so it also catches a bug in the
+flattener or in tombstoning. It runs inside `cargar`'s transaction, after the tombstoning
+UPDATE and before commit, raising `JerarquiaRota` and rolling everything back. It runs only
+when `"id_padre" in registros[0]`, so the seven flat dimensions never run the query. Live data
 verified at 0 orphans before and after.
 
 The brief flagged a trap that would have produced a false pass: an orphan fixture must sit
@@ -417,8 +416,8 @@ test asserts that explicitly.
 
 **A fourth HTTP failure mode found and documented: 204 with an empty body.** `?vpd=ZZZ`
 returns `204 No Content`, `application/json`, zero bytes. 204 is a *success* status, so
-`raise_for_status()` never fires and the body is empty rather than malformed — invariant 4
-arriving in a success costume. `http.py` handles it safely today only as a side effect
+`raise_for_status()` never fires and the body is empty, not malformed: invariant 4
+arriving with a success status. `http.py` handles it safely today only as a side effect
 (`json.loads("")` raises, becoming `RespuestaInvalida`) and misreports the cause as
 invalid UTF-8 JSON. **Fixed** (`88f49db`, `b1825de`). A new rung 5 in `_get_json_una_vez` raises
 `RespuestaInvalida` naming the status code, keying on `contenido.strip()` so a
@@ -426,9 +425,9 @@ whitespace-only body is caught too. Retry behaviour deliberately unchanged and n
 documented as a decision: the module already treats a truncated envelope as transient, and
 an empty body is the limiting case of truncation.
 
-Its placement is load-bearing and was unprotected. The rung sits *below* the 404 rung, so
-an empty-bodied 404 stays `AusenciaEsperada`. Had it been moved up — which the project's
-own "shape before status" rule would seem to invite — every BOE Sunday would have become a
+Its placement matters, and nothing protected it. The rung sits *below* the 404 rung, so
+an empty-bodied 404 stays `AusenciaEsperada`. Had it been moved up, as the project's
+own "shape before status" rule would seem to invite, every BOE Sunday would have become a
 retryable `RespuestaInvalida`, retried three times against a government API before failing
 with the wrong diagnosis. The existing 404 test used a *non-empty* body, so nothing pinned
 this. A regression test now does, demonstrated red-green by temporarily moving the rung.
@@ -439,19 +438,19 @@ this. A regression test now does, demonstrated red-green by temporarily moving t
 
 ### Spec is wrong, code is right
 
-**S1 — "zero published within 20 days" is false. FIXED 2026-09-12.** Live data refutes it: **799 records with `fechaConcesion`
-2026-09-08 were queryable on 2026-09-11** — a three-day lag — and 527 records dated
+**S1: "zero published within 20 days" is false. FIXED 2026-09-12.** Live data refutes it: **799 records with `fechaConcesion`
+2026-09-08 were queryable on 2026-09-11** (a three-day lag), and 527 records dated
 2026-09-03 likewise. The wider conclusion (publication lag is material and must be
 measured) survives, but **unit 3 must not reuse this figure.**
 
-**S2 — root composition is misstated. FIXED 2026-09-12.** There are 30 `regiones` roots: **28 countries**
+**S2: root composition is misstated. FIXED 2026-09-12.** There are 30 `regiones` roots: **28 countries**
 (ES…UK) plus two catch-alls, `XXX - Regiones o países no europeos, no contemplados en
 NUTS` and `XXXX - TODO EL MUNDO`. Not "29 country-level roots".
 
-**S3 — retracted "NUTS tree" phrasing survives. FIXED 2026-09-12.** in `08-measurements.md` and in the
+**S3: retracted "NUTS tree" phrasing survives. FIXED 2026-09-12.** in `08-measurements.md` and in the
 frozen comment of `0002_taxonomias.sql`, having been corrected elsewhere.
 
-**S4 — the L0 contradiction. FIXED 2026-09-12** (known): `07-layers.md` calls L0 "Exact response bytes …
+**S4: the L0 contradiction. FIXED 2026-09-12** (known): `07-layers.md` calls L0 "Exact response bytes …
 Organisations only … Unparsed" while `05-scope-rules.md` applies the individual filter
 "before L0". Resolved by decision 1 in §7; `07-layers.md` must be amended to match.
 
@@ -461,92 +460,92 @@ A second audit read all 27 spec files. Findings I verified myself are marked
 **[verified]**; the rest are the auditor's, recorded unverified and needing a check
 before anyone acts on them.
 
-**C1 — The BOE design persists natural persons, against the standing constraint.** **[verified]**
+**C1: The BOE design persists natural persons, against the standing constraint.** **[verified]**
 `storage/00-decisions.md:16` states, in the very example justifying multi-lot handling:
 "Two awardees are **autónomos** with masked NIFs." `05-scope-rules.md` rules for BOE:
 "**All awardees kept.**" An autónomo is a self-employed natural person, so the BOE path
 as specified writes natural persons to disk.
-**RESOLVED 2026-09-12** — by replacing the reasoning, not the rule. The old justification
+**RESOLVED 2026-09-12** by replacing the reasoning; the rule stands. The old justification
 (BOE awardees are economic operators, BDNS individuals are welfare recipients) was
 unusable: applying it meant deciding whether each masked awardee was a sole trader or a
 company, and the mask hides the NIF prefix letter that would say. `Supeim, S.L.` and an
 autónomo look identical. No rule may depend on a distinction that cannot be made.
 
 The principle now in `05-scope-rules.md` needs no such judgement: **mirror the source's
-own disclosure decision.** BDNS masks the beneficiary's name, so the source has decided
-that person is not to be identified — drop the record, never re-identify. BOE publishes
-the awardee's name in full under a statutory transparency duty — keep it; a masked NIF
-means no usable key, not a signal to withhold.
+own disclosure decision.** BDNS masks the beneficiary's name: the source has decided
+that person is not to be identified, so we drop the record and never re-identify. BOE
+publishes the awardee's name in full under a statutory transparency duty, so we keep
+it; a masked NIF means no usable key, not a signal to withhold.
 
-Consequence, stated rather than hidden: some BOE awardees are natural persons, retained
-because the state publishes them by law and their contracts are public spending. A
-bounded exception to "no individuals anywhere", which remains absolute for BDNS. Guard:
-store the name exactly as published — no enrichment, no inference, no cross-source
-linking of a natural person, NIF-only keys.
+Consequence: some BOE awardees are natural persons, retained because the state publishes
+them by law and their contracts are public spending. This is a bounded exception to "no
+individuals anywhere", which remains absolute for BDNS. Guard: store the name exactly as
+published, with no enrichment, no inference, no cross-source linking of a natural person,
+and NIF-only keys.
 
-**C2 — The BDNS "verified safe" proof runs one way only.** **[verified by reasoning]**
+**C2: The BDNS "verified safe" proof runs one way only.** **[verified by reasoning]**
 The evidence shows *masked ⇒ individual* (zero of 2,622 masked records had an
-organisation-like name). The constraint needs the converse — *unmasked ⇒ not an
-individual* — which nothing tests. The sample is six days averaging roughly a tenth of a
+organisation-like name). The constraint needs the converse, *unmasked ⇒ not an
+individual*, which nothing tests. The sample is six days averaging roughly a tenth of a
 median day.
 
-**C3 — Unit 2's own done-when criteria cannot fail.** **[verified]**
+**C3: Unit 2's own done-when criteria cannot fail.** **[verified]**
 "a known day's `totalElements` matches rows fetched" is satisfied whether or not the
 individual filter runs, since it compares the envelope against the *fetch*, not the store.
 "discard count recorded" is satisfied by recording 0. A completely no-op filter passes
-both. **The next session must strengthen these before implementing** — see §10.
+both. **The next session must strengthen these before implementing** (see §10).
 
-**C4 — the Nov+Dec 2025 figure was wrong by 2.1M. FIXED 2026-09-12.** **[verified by measurement]**
+**C4: the Nov+Dec 2025 figure was wrong by 2.1M. FIXED 2026-09-12.** **[verified by measurement]**
 It claims "Nov+Dec 2025 together 7.15M". Measured live 2026-09-12: Nov 3,203,308 +
 Dec 6,077,416 = **9,280,724**. (The auditor's hypothesis that 7.15M is the `finalidad=15`
 subtotal is plausible but unverified.) The neighbouring claim "2025-12-01 alone carries
 2,147,632 awards" measured **exactly correct**. Note both figures count records that
-the no-individuals rule discards — the store would hold roughly 134k for 2025-12-01.
+the no-individuals rule discards: the store would hold roughly 134k for 2025-12-01.
 
 > **That last clause is withdrawn, measured false 2026-09-13 (unit 6).** 134,226 is the
 > day's records *outside* `finalidad=15`, and it became a store estimate by assuming
 > every non-transport record is an organisation. Measured on 20,000 records of that day
-> (pages 0 and 100 at `pageSize=10000`): **277 organisations — 1.385%**, so the store
+> (pages 0 and 100 at `pageSize=10000`): **277 organisations, 1.385%**, so the store
 > would hold on the order of **30,000**, about 4x fewer. Corrected in
 > `postproceso/04-metricas.md` and `ingestion/05-scope-rules.md`, which carried the same
 > inference. Two neighbouring figures in this finding **stand**: 2,147,632 for
-> 2025-12-01, and Nov+Dec 9,280,724 as of 2026-09-12 (re-measured 2026-09-13: 9,276,736
-> — the year moves). What did not stand is that **2025-12-01 is not the largest day of
+> 2025-12-01, and Nov+Dec 9,280,724 as of 2026-09-12 (re-measured 2026-09-13: 9,276,736;
+> the year moves). What did not stand is that **2025-12-01 is not the largest day of
 > 2025**; **2025-11-03 is, with 2,199,126**.
 
-**C5 — the L0 contradiction is wider than §9/S4 records.** Two further specs side with
+**C5: the L0 contradiction is wider than §9/S4 records.** Two further specs side with
 `07-layers`: `02-api-bdns` orders "store raw bytes before decoding", and `07`'s 1–2 GB
 L0 sizing is computed over all 19.7M records, not the filtered subset. A third
 requirement collides outright: `06-validation`'s "a `source_url` that cannot be replayed
-is worse than no column at all" fails *by design* once L0 is filtered — replaying the
+is worse than no column at all" fails *by design* once L0 is filtered: replaying the
 2026-09-03 URL returns 527 records where the store holds 275 (re-measured 2026-09-12:
-600 against 291 — see §5). **Consequence for the
+600 against 291, see §5). **Consequence for the
 design in §7: L0 must be documented as an explicit redaction layer with a stated
 replay-divergence rule, not as a raw layer.**
 
-**Unverified, from the auditor — check before acting:**
+**Unverified, from the auditor; check before acting:**
 - ~~`grandesbeneficiarios` reconciliation may be unsatisfiable: `ejercicio` is silently
   ignored (all-time 148,763) against a 2025-only, organisations-only ledger. It is
   simultaneously an invariant, the unit-6 gate, and a published metric.~~
   **Checked and resolved 2026-09-13 (unit 6): it is satisfiable.** The auditor's
-  premise was right — `ejercicio` really is ignored, re-verified against two values
-  including one with no rows — and the conclusion does not follow from it, because the
+  premise was right (`ejercicio` really is ignored, re-verified against two values
+  including one with no rows), but the conclusion does not follow from it, because the
   filtering does not have to happen at the API. Paginated in full (15 pages, 148,916 of
   148,916), the rows carry `ejercicio` as a **field**, and for 2025 that is **32,934
-  rows with 32,934 distinct `idPersona`** — one row per entity. Of those, **32,665
+  rows with 32,934 distinct `idPersona`**: one row per entity. Of those, **32,665
   (99.18%) yield an extractable NIF**, covering **99.00% of the money**; the 269 that do
   not are **€387,541,216.28**, published rather than rounded away. Against that
-  population, per-entity totals match **19 of 19 (entity, year) cells to the cent** —
+  population, per-entity totals match **19 of 19 (entity, year) cells to the cent**,
   **summing `ayuda_equivalente`, not `importe`**, which matches only 17 of 19.
   The organisations-only half of the worry survives in a different form and is unit 6's
   work: our ledger holds only organisations, so an entity present in the aggregate and
-  absent from L1 must be reported as **no counterpart**, never as a zero — which is the
+  absent from L1 must be reported as **no counterpart**, never as a zero. That is the
   cara-5 distinction, not a coverage gap.
 - BOE awardee statistics may be the discredited parser's output (82.4% + 6.2% = 88.6%
   = exactly 156/176, the template-A share); ministry counts sum to 427, not 176 or 456.
 - `dominio_politica`, decision 12's "common axis", may exist only on BOE (keyed on
   `nif_organo`, which BDNS lacks) while `04-metricas` claims both.
-- Award-route classification may target storage that does not exist — no `convocatoria`
+- Award-route classification may target storage that does not exist: no `convocatoria`
   table, no `descripcion` column (19 live keys confirmed).
 - ~34% of BOE (licitación) may have no parsing spec, with units 8–9 passing while it is
   silently dropped; corrección (~2%) unhandled.
@@ -563,11 +562,11 @@ semantics living inside the HTTP client that `AGENTS.md` says must not know abou
 ### Environment
 
 - **Migration `0003_coherencia_temporal.sql` is not applied to the live database.**
-  `migracion` holds only `0001` and `0002`, both applied 2026-09-11 17:27 UTC — before
+  `migracion` holds only `0001` and `0002`, both applied 2026-09-11 17:27 UTC, before
   `0003` was written. Its 8 `CHECK (valid_to IS NULL OR valid_to >= valid_from)`
   constraints are absent from the running container. Tests pass because they build a
   fresh database from all three files. Fix: `uv run python -m boe_agent.comandos.taxonomias`
-  against the dev DSN — it applies pending migrations first.
+  against the dev DSN; it applies pending migrations first.
 - **No standalone migration entry point.** `migraciones.py` has no `__main__` block, so
   applying a migration requires running the taxonomy loader, which also performs network
   fetches. These are separate concerns, and the coupling is why `0003` sat unapplied.
@@ -582,7 +581,7 @@ The owner approved adopting BDD to validate the specs. Design:
 In short: `pytest-bdd`; untagged scenarios prove code conformance offline, `@red`
 scenarios probe whether the specs' factual claims still hold live; the existing
 pytest tests stay (77 when this was written, 165 now); English keywords with Spanish domain nouns. Absolute figures are
-reported as drift, never asserted — BDNS data legitimately changes.
+reported as drift, never asserted, because BDNS data legitimately changes.
 
 **First cut is the four invariants only**, in a session of its own. Known defects get
 scenarios tagged `@defecto-conocido` bound to `xfail(strict=True)`, so the suite stays
@@ -598,7 +597,7 @@ session owns those fixes. The two must not both edit `fuentes/bdns.py` or
 
 Fourteen edits across ten spec files, made in this session rather than deferred, because
 the verified measurements were already in hand. Findings S1–S4, C4 and D3's *spec* half
-are closed. **No code defect was touched** — D1, D2, D4 and D3's runtime gap all stand.
+are closed. **No code defect was touched**: D1, D2, D4 and D3's runtime gap all stand.
 
 The lag claim turned out worse than first recorded. `08-measurements.md` refuted itself:
 the headline said "zero published within 20 days" while its own truncation table three
@@ -611,10 +610,10 @@ with the file's own bucket labelled "8-30 d".
 It mattered beyond one file. The figures had propagated into `postproceso/01-derivadas.md`
 and `04-metricas.md` as an **LGS statutory compliance metric**, and into
 `postproceso/IMPLEMENTATION-ORDER.md` as the acceptance criterion "reproduces min 21 /
-max 221" — which could never have passed. Publishing a compliance figure on an
-unreproducible population is precisely the failure this project exists to prevent.
+max 221", which could never have passed. Publishing a compliance figure on an
+unreproducible population is the failure this project exists to prevent.
 
-The block is withdrawn in place with the reasoning kept beside it, rather than deleted.
+The block stays in place, marked withdrawn, with the reasoning kept beside it.
 What survives: lag is long and widely spread for untruncated award months (median ~112
 days), so a forward watermark on award date still misses a great deal.
 
@@ -627,31 +626,31 @@ from §10 in place of the three that could not fail.
 
 After the four defect fixes landed, an adversarial whole-set review ran on the strongest
 model, briefed to hunt **interactions** between the fixes rather than re-check each one.
-It earned its keep: four per-task reviews had passed the code, and this one found two
-Criticals. Both were defects *in the guards added this session* — guards that could be
-satisfied while the property they protect was violated, which is this project's signature
-failure mode, reproduced by the very work meant to end it.
+Four per-task reviews had passed the code, and this one found two Criticals. Both were
+defects *in the guards added this session*: guards that could be satisfied while the
+property they protect was violated. That is this project's signature failure mode, and the
+work meant to end it reproduced it.
 
-**C-1 — the shrinkage guard measured arrivals, not survivors.** It compared
+**C-1: the shrinkage guard measured arrivals, not survivors.** It compared
 `len(registros)` against `len(actuales)` without asking whether the incoming ids were the
 *same* ids. A batch of 21 records with ids 101-121, against a table holding 1-21, passed:
 21 inserted as `nuevos`, all 21 previously-live rows tombstoned, committed, returning
-`{nuevos: 21, tombstones: 21}` — verbatim the healthy-looking counter dict over a wiped
+`{nuevos: 21, tombstones: 21}`, exactly the healthy-looking counter dict over a wiped
 dimension that D1 existed to prevent. Fixed in `0f62088`: the guard now measures
 `len(ids_entrantes & set(actuales))`, and the message distinguishes "too few rows" from
 "enough rows, wrong ids", because an operator seeing a rejection beside "21 registros
 frente a 21 vigentes" would otherwise be baffled.
 
-**C-2 — the hierarchy gate switched itself off in the case that breaks the hierarchy.**
+**C-2: the hierarchy check switched itself off in the case that breaks the hierarchy.**
 `if "id_padre" in registros[0]` worked only because `aplanar_regiones` happens to emit
-null keys. A flattener that stopped emitting nulls would leave `registros[0]` — always a
-root — without the key, turning the check off silently while children with dangling
+null keys. A flattener that stopped emitting nulls would leave `registros[0]` (always a
+root) without the key, turning the check off silently while children with dangling
 parents walked through. Fixed in `0f62088`, then improved in `7892b87`.
 
 **The implementer corrected me twice, and was right both times.**
 
 First, my "worst case" was overstated: I claimed total disappearance of `id_padre` would
-silently flatten the hierarchy. It would not — `nivel` is `NOT NULL`, so that shape change
+silently flatten the hierarchy. It would not: `nivel` is `NOT NULL`, so that shape change
 dies on the constraint. The variant that actually bites is narrower and likelier, and that
 is what the test now demonstrates. An exaggerated argument makes a reader distrust the
 accurate ones around it.
@@ -662,14 +661,14 @@ disagree with where `sql.Identifier(tabla)` actually writes, since the write pat
 by `search_path`. The implementer **demonstrated the divergence empirically** in a
 rolled-back transaction: a hierarchical table in a `search_path` schema outside
 `current_schema()` gave `information_schema → False`, `to_regclass → True`, writes
-resolving fine. `7892b87` uses `to_regclass` on the already-quoted identifier, so the gate
+resolving fine. `7892b87` uses `to_regclass` on the already-quoted identifier, so the check
 resolves the identical relation the writes do and cannot diverge by construction. An
 unresolvable table now raises rather than answering "no hierarchy".
 
-**The check was also widened past orphans.** It now verifies `nivel` consistency — roots
-at 0, children at parent + 1 — which subsumes cycles (a cycle cannot have strictly
-increasing `nivel`) and makes `nivel` load-bearing rather than decorative. Verified
-against live data before mandating it: 0 roots wrong, 0 children wrong, distribution
+**The check was also widened past orphans.** It now verifies `nivel` consistency (roots
+at 0, children at parent + 1), which subsumes cycles (a cycle cannot have strictly
+increasing `nivel`) and means `nivel` is now checked where it used to be decorative.
+Verified against live data before mandating it: 0 roots wrong, 0 children wrong, distribution
 0→30, 1→45, 2→19, 3→59. The spec now states exactly what is checked instead of claiming
 "the hierarchy".
 
@@ -679,18 +678,18 @@ against live data before mandating it: 0 roots wrong, 0 children wrong, distribu
 the four dimensions after it. Rated Important by the review. Not fixed: the loader already
 commits per table, so earlier dimensions survive, and failing loudly on a hierarchy
 violation is the correct instinct. Continuing past a failure and reporting at the end
-would be a genuine improvement and is worth doing — it is simply not a correctness bug,
-and it was not worth churning the file for while other fixes were in flight.
+would be an improvement worth doing, but it is not a correctness bug, and it was not
+worth churning the file for while other fixes were in flight.
 
 **Retrying a deterministic 204.** The review argued, better than my original reasoning
-did, that 204 is the server *explicitly asserting* emptiness — unlike a truncated 200, it
-is the one case where "empty is the limiting case of truncation" does not hold — and that
+did, that 204 is the server *explicitly asserting* emptiness (unlike a truncated 200, it
+is the one case where "empty is the limiting case of truncation" does not hold), and that
 retrying against a rate-based WAF can convert a clean diagnosis into `BloqueoWAF`, the
 wrong-diagnosis failure the 404 ordering was pinned to prevent. Accepted as a better
 argument; still not implemented. Making one `RespuestaInvalida` non-retryable needs a
 sibling exception outside `_REINTENTABLES`, which breaks every caller that catches
-`RespuestaInvalida` today, including the `vpd` red test. That is a design change, not a
-one-line condition, and it earns its own task.
+`RespuestaInvalida` today, including the `vpd` red test. That is a design change, too big
+for a one-line condition, and it gets its own task.
 
 **Suite: 77 → 99 passed, 2 deselected.** Red suite 2 passed against the live API.
 
@@ -698,9 +697,9 @@ one-line condition, and it earns its own task.
 
 ## 10. Brief for the next session
 
-*(Phase-1 record, 2026-09-11/12, kept as written; not current — see the note at the top of this file.)*
+*(Phase-1 record, 2026-09-11/12, kept as written; not current (see the note at the top of this file).)*
 
-**Task: implement unit 2 — "Fetch + L0 for a single BDNS day".**
+**Task: implement unit 2, "Fetch + L0 for a single BDNS day".**
 
 Read §7 for the five design decisions already taken, and settle the one open question
 (re-run semantics) before writing code. Follow the repo's TDD and subagent-review
@@ -709,26 +708,26 @@ workflow; commit locally, **push nothing**.
 ### Replace unit 2's done-criteria
 
 *(Written 2026-09-12 before the fixture was captured. **The three absolute figures below
-are the 2026-09-11 measurement and were superseded the next day** — the day grew from 527
-to 600 records; see §5 and §11. The criteria as built read 600 / 291 / 309 and pages of
+are the 2026-09-11 measurement and were superseded the next day**: the day grew from 527
+to 600 records (see §5 and §11). The criteria as built read 600 / 291 / 309 and pages of
 200/200/200. Kept here as written because the structure of each criterion is what
 mattered, and because a set of criteria going stale in 24 hours is itself the finding.)*
 
-The criteria in `IMPLEMENTATION-ORDER.md` cannot fail (finding C3). Use these instead —
-each one is falsifiable, and the fixture day is **2026-09-03**:
+The criteria in `IMPLEMENTATION-ORDER.md` cannot fail (finding C3). Use these instead.
+Each one is falsifiable, and the fixture day is **2026-09-03**:
 
-1. **Pagination is complete** — summed `content` lengths across all pages equal
+1. **Pagination is complete**: summed `content` lengths across all pages equal
    `totalElements` for the day. At `pageSize=200` that is 3 pages of 200/200/127.
-2. **The filter actually filters** — for 2026-09-03 the store holds **275** records and
+2. **The filter actually filters**: for 2026-09-03 the store holds **275** records and
    **no stored record has `beneficiario` beginning `*`**. This is the assertion that
    proves the filter ran; the old criteria did not.
-3. **The discard count is right, not merely present** — 252 for the day, recorded
+3. **The discard count is right, not merely present**: 252 for the day, recorded
    per page and summing correctly. A recorded 0 must fail the test.
-4. **A WAF block is rejected** — an injected `<html` body raises rather than storing.
-5. **Re-running is free** — a second run of the same day issues zero INSERTs
+4. **A WAF block is rejected**: an injected `<html` body raises rather than storing.
+5. **Re-running is free**: a second run of the same day issues zero INSERTs
    (subject to the open re-run decision).
-6. **The serialiser is deterministic** — same input, byte-identical output. The content
-   hash is over *our* serialisation now, so this is load-bearing; it was not before.
+6. **The serialiser is deterministic**: same input, byte-identical output. The content
+   hash is over *our* serialisation now, so this property matters; it did not before.
 
 ### Already done — do not redo
 
@@ -742,7 +741,7 @@ All of these were completed on 2026-09-12 in this branch:
 4. ~~Amend the specs the audit falsified.~~ 14 edits across 10 files in `84c3fc4`, plus the
    `vpd` and 204 corrections in `32e4bce` and `c499486`.
 5. ~~Fix D3 and D4.~~ D3 now checks orphans and `nivel` consistency at runtime; D4 was
-   resolved by measurement — `vpd` is a gate, not a filter.
+   resolved by measurement: `vpd` is a gate, not a filter.
 
 **All four audit code defects are closed.** Suite 77 → 99 passed, 2 deselected; red suite
 2 passed. Two findings were deliberately left open with reasons recorded in §9d: the
@@ -750,12 +749,12 @@ All of these were completed on 2026-09-12 in this branch:
 
 ### Then
 
-Squash-merge `construccion/fase-1` into `main` — already decided, not yet done.
+Squash-merge `construccion/fase-1` into `main`; already decided, not yet done.
 
 ### Raise with the owner, do not decide alone
 
-Nothing. C1 (autónomos), the licence and the `chunk` table were all decided 2026-09-12 —
-see §8 and §9. Do not re-open them; implement what they say.
+Nothing. C1 (autónomos), the licence and the `chunk` table were all decided 2026-09-12
+(see §8 and §9). Do not re-open them; implement what they say.
 
 ---
 
@@ -767,8 +766,8 @@ content-hashed and append-only.
 
 | Module | Responsibility |
 |---|---|
-| [`src/boe_agent/fuentes/bdns.py`](src/boe_agent/fuentes/bdns.py) | `recorrer_dia`, `es_persona_fisica`, `filtrar_personas_fisicas` — paging and the scope rule |
-| [`src/boe_agent/db/paginas_redactadas.py`](src/boe_agent/db/paginas_redactadas.py) | `serializar_canonico`, `guardar_pagina`, `ingerir_dia`, `cobertura` — the append-only page store |
+| [`src/boe_agent/fuentes/bdns.py`](src/boe_agent/fuentes/bdns.py) | `recorrer_dia`, `es_persona_fisica`, `filtrar_personas_fisicas`: paging and the scope rule |
+| [`src/boe_agent/db/paginas_redactadas.py`](src/boe_agent/db/paginas_redactadas.py) | `serializar_canonico`, `guardar_pagina`, `ingerir_dia`, `cobertura`: the append-only page store |
 | `migraciones/0004_l0_paginas.sql`, `0005_l0_page_size.sql` | the `l0_paginas` table, and `page_size` / `total_elements` in its grain |
 
 Run it: `uv run python -m boe_agent.comandos.ingesta_de_un_dia 2026-09-03` (applies pending
@@ -783,12 +782,12 @@ beneficiaries on disk, and a second run reporting `sin_cambios` with no write.
 
 1. **Re-run semantics: skip unchanged pages by content hash.** If the latest
    observation of that page hashes the same, the SELECT is rolled back and
-   nothing is written — `fetched_at` is part of the grain, so a redundant INSERT
+   nothing is written: `fetched_at` is part of the grain, so a redundant INSERT
    would violate no constraint and would silently triple the store on a
    re-backfill.
 2. **The discard count lives on the page row**, `registros_descartados`; no
    second table. Day coverage is **`paginas_redactadas.cobertura(conn, ventana=...)`**, never a
-   bare `sum(registros), sum(registros_descartados)` over the window — that
+   bare `sum(registros), sum(registros_descartados)` over the window. That
    query double-counts a page with several observations and mixes two page
    sizes, and it either returns a wrong number or none at all. `cobertura`
    reconciles against the recorded `total_elements` and raises rather than
@@ -811,8 +810,8 @@ Every one was verified by disabling it and watching its test go red.
   day's `ventana` label with a valid envelope and status 200. Every record
   carries its own `fechaConcesion`; it must equal the day requested.
 - **`BeneficiarioAusente`.** `get("beneficiario", "")` would mean that a renamed
-  field makes *no* record look like an individual — the whole day written to
-  disk with a discard count of 0, which is precisely the "recorded 0" that
+  field makes *no* record look like an individual: the whole day would be written
+  to disk with a discard count of 0, which is exactly the "recorded 0" that
   criterion 3 exists to reject. Fails closed instead.
 - **`PersonaFisicaEnL0`.** Last line at the persistence boundary, checked over
   the serialised text rather than the input list, because the property is "this
@@ -820,7 +819,7 @@ Every one was verified by disabling it and watching its test go red.
   mine sliced the first 50 fixture records without filtering. The test was
   wrong, not the guard.
 - **`ContenidoAlterado`.** The one that surprised me. Switching `contenido` to
-  `jsonb` breaks **nothing** at write time — the INSERT succeeds, `content_hash`
+  `jsonb` breaks **nothing** at write time: the INSERT succeeds, `content_hash`
   is stored, and criterion 5 stays green, because the unchanged-check compares
   against the stored *hash*, never against the stored *text*. The damage would
   surface in unit 4, replaying L0 against a hash that no longer describes it.
@@ -831,11 +830,11 @@ Every one was verified by disabling it and watching its test go red.
 
 - **`recorrer_dia` takes a callback, not a generator.** The completeness checks
   can only run at the end of the traversal, and in a generator they run only if
-  the consumer exhausts it — a `break` would switch them off silently. Same
+  the consumer exhausts it; a `break` would switch them off silently. Same
   reason, same shape as `cargar_todas(al_completar=)`.
 - **A page with zero survivors is stored**, with its discard count. On
   2025-12-01 whole pages will be empty after filtering, and
-  dropping them would lose the very figure that lets coverage be stated. This
+  dropping them would lose the figure that lets coverage be stated. This
   does not contradict "a suspiciously empty result is an error": there the
   emptiness arrives from the source, here we produce it and it comes with its
   explanation.
@@ -844,14 +843,14 @@ Every one was verified by disabling it and watching its test go red.
   > 2026-09-13.** 94% is `finalidad=15`'s share of that day (2,013,406 of 2,147,632),
   > which is not the same population as "records the mask rule drops": the rule drops
   > masked beneficiaries in **every** `finalidad`. Measured over 20,000 records of that
-  > day, **98.615% are masked individuals** — 277 organisations in 20,000. The design
+  > day, **98.615% are masked individuals** (277 organisations in 20,000). The design
   > conclusion is unchanged and in fact stronger: empty pages are more common than the
   > old figure implied, so storing them with their discard count matters more, not less.
 
 ### Known limits, stated rather than discovered later
 
 - ~~**`registros_descartados` is not part of the content hash.**~~ **Was a
-  correctness defect, fixed in fix round 1 (`dd0dc40`)** — see below.
+  correctness defect, fixed in fix round 1 (`dd0dc40`)** (see below).
 - **`PersonaFisicaEnL0` shares its predicate with the filter it checks.** It
   catches a filter that did not run, not a wrong definition of "individual".
   The definition is pinned by its own tests.
@@ -860,8 +859,8 @@ Every one was verified by disabling it and watching its test go red.
   every id in a day would cost ~130 MB on a mega-day; unit 4's per-record
   versioning is where that belongs.
 - **Replaying a row's `source_url` returns more records than the row holds**
-  (600 against 291). Declared consequence of L0 being a redaction layer —
-  finding C5 in §9 anticipated exactly this.
+  (600 against 291). This is a declared consequence of L0 being a redaction
+  layer; finding C5 in §9 anticipated it.
 
 ### Fix round 1 (2026-09-12) — a stale coverage figure
 
@@ -873,22 +872,22 @@ organisations do not move but which gains newly-arrived individuals was recorded
 as unchanged, and the coverage figure on disk stayed stale.
 
 The signature failure again, in a new place: the hash comparison is satisfied
-while the property it protects — *this page's recorded coverage is current* — is
+while the property it protects (*this page's recorded coverage is current*) is
 violated. And the corrupted number is a published one. `05-scope-rules.md` wants
 per-day discard counts exactly so a headline can state its own coverage; a stale
 `registros_descartados` makes that sentence false while every guard reports
 health. Reachable and measured: of the 73 records that appeared on 2026-09-03
 between the two observations, **57 were individuals**.
 
-**The fix.** `content_hash` is untouched — it must stay the sha256 of `contenido`,
+**The fix.** `content_hash` is untouched: it must stay the sha256 of `contenido`,
 which is what `_verificar_ida_y_vuelta` asserts, what
 `l0_paginas_hash_es_sha256_hex` constrains, and what unit 4's replay depends on.
 What widened is the *comparison*: both the hash and the discard count are read,
 and only when both match is nothing written.
 
 **New state `recontada`,** rather than reusing `modificada`. They are different
-facts — "the source corrected this page's content" and "the same survivors with a
-different discard count" — and an operator reading `{'modificadas': 3}` would
+facts ("the source corrected this page's content" and "the same survivors with a
+different discard count"), and an operator reading `{'modificadas': 3}` would
 conclude there had been three corrections to grant data when there were none.
 When both change, `modificada` wins: it is the stronger claim.
 
@@ -899,15 +898,15 @@ double-counts. Measured by disabling the `DISTINCT ON`: **582 organisations and
 leaving the read path silently wrong would have been the seam defect this project
 keeps producing, so `cobertura(conn, ventana=...)` sums the latest observation per
 page and is what any published coverage figure should call. **That first version of
-`cobertura` was itself defective — see fix round 2.**
+`cobertura` was itself defective; see fix round 2.**
 
 ### Fix round 2 (2026-09-12) — `cobertura` was the fifth instance
 
 The adversarial whole-diff review passed spec compliance (it mutation-tested all
 six criteria and confirmed the fixture is GDPR-clean by direct inspection), then
 found a Critical **inside the function added in fix round 1 to prevent exactly
-this class of error**. Worth sitting with: the fix for a wrong published number
-shipped a new way to produce a wrong published number.
+this class of error**: the fix for a wrong published number shipped a new way to
+produce a wrong published number.
 
 `DISTINCT ON (pagina)` took the latest observation of *every page ever seen for
 the window*, with no notion of which pages belong to the current traversal.
@@ -922,26 +921,26 @@ Neither raised. The second also returned page 0 as `modificada` for a correction
 that never happened.
 
 **The root cause was the data model, not the query.** `pagina` identifies nothing
-on its own — page 3 at `pageSize=200` and page 3 at `pageSize=10000` are different
-slices of the source — and the table stored neither `page_size` nor
+on its own (page 3 at `pageSize=200` and page 3 at `pageSize=10000` are different
+slices of the source), and the table stored neither `page_size` nor
 `total_elements`, so no guard *could* have caught it.
 
 `0005_l0_page_size.sql` adds both columns and puts `page_size` in the grain. It is
 `0005` and not an edit to `0004` because **`0004` is applied** to the dev database
-(`migracion` records it at 2026-09-12 06:35:57 — the bookkeeping table is
+(`migracion` records it at 2026-09-12 06:35:57; the bookkeeping table is
 `migracion`, which is why a check for `migraciones_aplicadas` came back empty).
 The backfill is exact rather than estimated: `page_size` is recovered from
 `source_url`, which carries the literal parameter, and `total_elements` is derived
 only for single-page windows, where it equals `registros + registros_descartados`
-by definition. Where neither applies, `SET NOT NULL` aborts the migration — a
-migration that cannot interpret existing data must stop, not fill in a plausible
-number.
+by definition. Where neither applies, `SET NOT NULL` aborts the migration: a
+migration that cannot interpret existing data must stop instead of filling in a
+plausible number.
 
 **`cobertura` now reconciles or refuses.** It takes the most recent `page_size`
 for the window, the latest observation of each of that slice's pages, and compares
 the sum against the recorded `total_elements`. Disagreement raises
 `CoberturaIrreconciliable`; no number is returned. A window whose pages do not
-reconcile is precisely a window whose coverage cannot be stated, and the governing
+reconcile is a window whose coverage cannot be stated, and the governing
 property of this project is that every published figure can state its own
 coverage. Re-paging a shrunken day is unit 3's.
 
@@ -958,31 +957,31 @@ on a small amount.
 
 The whole-branch review, briefed to hunt interactions between this unit and the
 BDD scenarios written in parallel, found the seventh instance of the signature
-defect — and it is the **inverse** of round 2's.
+defect, and it is the **inverse** of round 2's.
 
 `recorrer_dia` accepted `totalElements: 0` as a complete traversal. `recibidos >=
 total` fires on `0 >= 0` and breaks *before* the empty-page guard can run, so
 that guard was unreachable for the only page that exists; the final check was
 then `0 != 0`. `ingerir_dia` returned an all-zeros counter dict, wrote nothing,
-and raised nothing. Invariant 4 — *a suspiciously empty result is an error, not
-data* — violated at window grain.
+and raised nothing. That violates invariant 4 (*a suspiciously empty result is an
+error, not data*) at window grain.
 
-**The interaction is what made it bad, and it indicts reasoning of mine.** §11
+**The interaction made it bad, and it exposes a gap in my own reasoning.** §11
 above carves an exception out of invariant 4 for the row grain: `registros = 0`
 is legitimate on an L0 page, because the emptiness is *ours* (the filter dropped
 everything) and arrives explained by `registros_descartados`. That distinction is
 sound and the review confirmed the row-grain case works. But the other half of
-it — empty because *the source* failed — was the case nothing checked, and the
+it (empty because *the source* failed) was the case nothing checked, and the
 traversal is the only place it could be checked. Having drawn the distinction, I
 implemented one side of it.
 
 It reached the read path too. `cobertura` reports an unknown window as *"no se ha
-ingerido, que no es lo mismo que no tener registros"* — which was false for such
+ingerido, que no es lo mismo que no tener registros"*, which was false for such
 a day: it **was** ingested and the traversal declared success. The write path had
-made the distinction the read path exists to draw impossible to draw.
+made it impossible for the read path to draw the distinction it exists to draw.
 
 `VentanaVacia(ErrorIngesta)` now rejects a declared total of zero, **before** the
-`recibidos >= total` break — placement is load-bearing, and a guard put after it
+`recibidos >= total` break. The placement matters: a guard put after the break
 would never run while its test passed. A BDNS day with genuinely zero awards may
 exist; the settled stance is that refusing loudly beats accepting a suspicious
 emptiness silently, and an operator confirms it in a minute.
@@ -993,9 +992,9 @@ the write path made the truth unreachable.** Neither is safe to check alone.
 
 Two more from the same review: `l0_paginas`' CHECK constraints escaped the
 `ErrorIngesta` hierarchy (a page bigger than its `pageSize` surfaced as a raw
-`psycopg.errors.CheckViolation`), now wrapped as `PaginaIncoherente` — only
-`CheckViolation`, since a unique or NOT NULL violation really would be a bug in
-this code rather than an expected source failure. And the window-grain case now
+`psycopg.errors.CheckViolation`), now wrapped as `PaginaIncoherente`. Only
+`CheckViolation` is wrapped, since a unique or NOT NULL violation really would be
+a bug in this code and not an expected source failure. And the window-grain case now
 has the Gherkin scenario it should have had, in
 `vacio-sospechoso-es-error.feature`; `@db` moved from feature level to the
 scenarios that need it, so a scenario needing no database no longer drags a
@@ -1005,7 +1004,7 @@ and the failure output prints the all-zeros summary itself.
 ### Fix round 4 (2026-09-12) — which failures are *expected*
 
 Round 3 wrapped `l0_paginas`' CHECK violations into `PaginaIncoherente` so the
-orchestrator could catch them. Right boundary, wrong granularity: those
+orchestrator could catch them. The boundary was right and the granularity wrong: those
 constraints are not all the same kind of thing. A page that does not fit its
 `page_size` describes something the **source** did; a `content_hash` that is not
 a sha256 describes that **our own hashing** is broken.
@@ -1014,28 +1013,28 @@ Putting the second kind into `ErrorIngesta` contradicts that class's own
 docstring, which says bugs must not reach the orchestrator's `except`. And the
 orchestrator is unit 3, the next one: built on this, it would have treated a
 broken hash function as an expected source anomaly, skipped the page and carried
-on. Eighth instance of the shape — a guard satisfied while the property it
-protects (bugs surface loudly) is violated — dormant rather than live.
+on. This is the eighth instance of the shape, a guard satisfied while the property
+it protects (bugs surface loudly) is violated; this one was dormant, not live.
 
 `_CHECKS_DE_LA_FUENTE` is wrapped; `_CHECKS_DE_ESTE_CODIGO` propagates raw, and
-so does any constraint nobody has classified — the safe direction.
+so does any constraint nobody has classified, which is the safe direction.
 
-**The classification is enforced against the database, not against goodwill.**
+**A test enforces the classification against the database.**
 `test_toda_restriccion_check_de_la_tabla_esta_clasificada` asks `pg_constraint`
 what CHECKs the table actually has and requires each one to appear in exactly one
 list, so adding a constraint in a future migration without deciding turns the
 suite red. Same device as `taxonomias._tabla_tiene_jerarquia`: ask the table
-rather than keep a second copy of the truth. It paid for itself on its first run,
-catching two constraints from `0005` that I had not classified — and they fall on
-opposite sides.
+rather than keep a second copy of the truth. On its first run it caught
+two constraints from `0005` that I had not classified, and they fall on opposite
+sides.
 
 ### The acceptance gate, in Gherkin (2026-09-12)
 
 The BDD first cut was scoped to the four cross-cutting invariants
 (`tests/bdd/features/invariantes/`), correctly for its moment: it was written while
 this unit was still landing. With the unit finished, three of its guards were
-invariant-shaped and had no scenario watching them — and the fourth of that kind,
-invariant 4 at window grain, is what fix round 3 above found hiding a Critical.
+invariant-shaped and had no scenario watching them, and the fourth of that kind,
+invariant 4 at window grain, is where fix round 3 above found a Critical hiding.
 
 `tests/bdd/features/unidades/unidad-2-*.feature` closes the rest, 17 scenarios bound
 in `tests/bdd/test_ingesta_de_un_dia.py`:
@@ -1054,7 +1053,7 @@ scenarios and does not change code, and `git diff -- src migraciones` is empty.
 Three things are worth not re-deriving:
 
 - **The `@red` scenario re-measured the docstring.** `FiltroDeFechaIgnorado`
-  records that `09/03/2026` — 2026-09-03 with day and month swapped — answers
+  records that `09/03/2026` (2026-09-03 with day and month swapped) answers
   124,471 records without error. Live on 2026-09-12 it answers exactly 124,471
   against the correct format's 600. The scenario asserts only that the two
   counts differ and are non-negative integers; the figure is reported as drift.
@@ -1064,14 +1063,14 @@ Three things are worth not re-deriving:
   Classifying by "is it in `_CHECKS_DE_ESTE_CODIGO`?" rather than "is it absent
   from `_CHECKS_DE_LA_FUENTE`?" leaves every other BDD scenario *and* all of
   `TestQueSeEnvuelveYQueNo` green while wrapping an unclassified constraint as a
-  source anomaly — verified by running that mutation against all of them. The
+  source anomaly; running that mutation against all of them verified it. The
   completeness test against `pg_constraint` is deliberately not duplicated:
   it answers "is anything unclassified?", these answer "what happens while
   something is".
 - **A step that only Postgres could fail was rewritten to say what it pins.**
   "Nothing is written" after a CHECK violation is the database's guarantee, not
   this code's, and alone it could not fail. What this code owes is that the
-  connection comes back usable — unit 3 catches the wrapped failure and carries
+  connection comes back usable: unit 3 catches the wrapped failure and carries
   on, and a connection in an aborted transaction would take the next page down
   with it. The step now says both, and removing `guardar_pagina`'s
   `conn.rollback()` turns all three of that feature's scenarios red.
@@ -1098,17 +1097,17 @@ would report a false "zero changes".
 
 A day's count is not settled once observed (§11); this unit is what notices
 when it moves. A `pageSize=1` probe per day, compared against what L0 actually
-holds — never a count this same ledger wrote on an earlier sweep — with a full
+holds (never a count this same ledger wrote on an earlier sweep), with a full
 re-page only when they disagree. The append-only ledger, `conteos_dia`, exists
 for the one thing L0 cannot answer on its own: that a quiet day was checked at
 all.
 
 | Module | Responsibility |
 |---|---|
-| [`src/boe_agent/db/conteos.py`](src/boe_agent/db/conteos.py) | `registrar_observacion`, `ultima_observacion`, `ventanas_no_verificadas_desde` — the append-only observation ledger, `conteos_dia` |
-| [`src/boe_agent/comandos/barrido.py`](src/boe_agent/comandos/barrido.py) | `barrer`, `dias_del_rango`, `_sondear`, `_resolver_dia` — the day sweep and its CLI |
+| [`src/boe_agent/db/conteos.py`](src/boe_agent/db/conteos.py) | `registrar_observacion`, `ultima_observacion`, `ventanas_no_verificadas_desde`: the append-only observation ledger, `conteos_dia` |
+| [`src/boe_agent/comandos/barrido.py`](src/boe_agent/comandos/barrido.py) | `barrer`, `dias_del_rango`, `_sondear`, `_resolver_dia`: the day sweep and its CLI |
 | `migraciones/0006_conteos_dia.sql` | the `conteos_dia` table |
-| [`src/boe_agent/fuentes/bdns.py`](src/boe_agent/fuentes/bdns.py) | `contar_dia` (unit 3 addition) — one guarded date-formatting path for the probe, the same one `recorrer_dia` already used |
+| [`src/boe_agent/fuentes/bdns.py`](src/boe_agent/fuentes/bdns.py) | `contar_dia` (unit 3 addition): one guarded date-formatting path for the probe, the same one `recorrer_dia` already used |
 | [`src/boe_agent/db/paginas_redactadas.py`](src/boe_agent/db/paginas_redactadas.py) | `guardar_pagina`'s change detection widened to `total_elements` (unit 3 fix); new public `tiene_observaciones` |
 
 Run it: `uv run python -m boe_agent.comandos.barrido 2026-09-01 2026-09-12` (applies
@@ -1120,19 +1119,19 @@ pending migrations first, like the taxonomy and L0 loaders).
 
 Which also applied migration `0006` along the way:
 
-- Sweep of 2026-09-03..05: `2026-09-03 sin_cambios (600)` — matching the
-  600/291/309 unit 2 already had on disk — `2026-09-04 ingerida (700)`,
+- Sweep of 2026-09-03..05: `2026-09-03 sin_cambios (600)` (matching the
+  600/291/309 unit 2 already had on disk), `2026-09-04 ingerida (700)`,
   `2026-09-05 ingerida (13)`.
 - Second sweep: `l0_paginas` **3 → 3, zero writes**, all three days
-  `sin_cambios`, while `conteos_dia` went **3 → 6**. That second figure is the
-  ledger's reason to exist, demonstrated: three days proved verified on a
+  `sin_cambios`, while `conteos_dia` went **3 → 6**. That second figure is why the
+  ledger exists: three days proved verified on a
   sweep where L0 recorded nothing at all.
 - Third sweep, `total_elements` corrupted to 701 for 2026-09-04: **exactly
   one** re-page, `l0_paginas` 3 → 4, only that window touched.
 - Fourth sweep: 4 → 4, healed, no further re-page. **Both done criteria
   proven live**, not only against fixtures.
 - Corrupting the count *downward* (700 → 699) was **rejected by the
-  database** — `l0_paginas_no_excede_la_ventana`. The corruption the
+  database** (`l0_paginas_no_excede_la_ventana`). The corruption the
   done-criterion describes turns out to be possible in only one direction;
   the constraint does real work.
 - The whole-branch review's critical (below) verified both ways live: a
@@ -1145,7 +1144,7 @@ Which also applied migration `0006` along the way:
 `.superpowers/sdd/unidad-3-conteos/PLAN.md` settled, before either task
 started, that the ledger is an observation log and the baseline for "did this
 day change?" is always `paginas_redactadas.cobertura()`, never a count `conteos_dia` wrote on
-an earlier sweep — because a day whose probe succeeded but whose re-page then
+an earlier sweep, because a day whose probe succeeded but whose re-page then
 crashed would otherwise match its own last probe forever and report "no
 change" over a hole. Two different agents mutation-tested the shortcut a
 reviewer would actually reach for. Task 2's own version (M17) was invisible to
@@ -1153,7 +1152,7 @@ the first draft of `test_un_total_corrompido_en_l0_dispara_un_unico_repaginado`,
 because the ledger started empty and had nothing to match against; only once
 the test was rewritten to run a first sweep before corrupting the count did
 the mutation surface, failing by requesting zero pages instead of one. The
-whole-branch review's more careful version of the same shortcut (M1b — skip
+whole-branch review's more careful version of the same shortcut (M1b: skip
 `paginas_redactadas.cobertura()` whenever `conteos.ultima_observacion` agrees and its last
 action was not a failure) was killed outright by that same, now-hardened
 test.
@@ -1161,8 +1160,8 @@ test.
 ### The closed set of `accion`, decided as the unit went
 
 Five values, not the four task 1 first shipped: `ingerida`, `repaginada`,
-`sin_cambios`, `fallo`, and — added mid-build once the spike found that BDNS
-can validly declare a day empty — `vacia`. A day L0 cannot represent at all
+`sin_cambios`, `fallo`, and `vacia`, added mid-build once the spike found that
+BDNS can validly declare a day empty. A day L0 cannot represent at all
 (`l0_paginas_pagina_no_vacia` forbids a zero-record page) needed somewhere to
 be recorded as *checked*, and `conteos_dia` is the only table in the system
 that can hold that fact.
@@ -1170,22 +1169,22 @@ that can hold that fact.
 The failure columns split in two during task 1's correction round, over the
 plan's own original design: a single `error` column, xor'd against
 `total_elements`, would force a choice between "the probe found a number" and
-"something failed" — losing exactly the day whose count moved enough to
+"something failed", losing exactly the day whose count moved enough to
 trigger a re-page and then failed to complete it. `error` now describes why
 the *probe* produced no number; `error_accion` describes why *what the sweep
-did next* — the re-page, or the coverage check after it — failed. A row can
+did next* (the re-page, or the coverage check after it) failed. A row can
 carry a probe's count and a later failure at the same time, which is the case
 the ledger most needs to keep (PLAN.md, "the history of how counts move").
 
 ### Two design notes worth not re-deriving
 
-- **`barrer` commits once per day and owns the transaction outright** — same
+- **`barrer` commits once per day and owns the transaction outright**, the same
   shape as `paginas_redactadas.guardar_pagina`'s one-page-one-commit, so a crash mid-sweep
   leaves a range that resuming completes, and `al_completar` fires only after
   the commit, so what gets reported is already durable.
 - **A re-paged day's ledger count is the traversal's, not the probe's.** The
-  two can legitimately differ — the day can move in the seconds between the
-  two requests — and the divergence is treated as information about how fast
+  two can legitimately differ (the day can move in the seconds between the
+  two requests), and the divergence is treated as information about how fast
   a day moves, not something that has to be reconciled.
 
 ### Guards added, and what each would let through if removed
@@ -1199,12 +1198,12 @@ the ledger most needs to keep (PLAN.md, "the history of how counts move").
 - **`conteos_dia_accion_coherente`**, a `CASE` tying `accion` to the
   `error`/`error_accion` pair. Before it, `(accion='sin_cambios',
   error='algo salió mal')` and `(accion='fallo', error=NULL)` were both
-  accepted — two independent encodings of "this failed" that the schema let
+  accepted: two independent encodings of "this failed" that the schema let
   disagree.
 - **`conteos_dia_ventana_es_iso`.** The sweep is the first code in the
   project to fabricate dates, and it holds both forms of the same date in
   scope at once (`_fecha_bdns` gives `dd/mm/aaaa` for the request,
-  `date.isoformat()` gives the ledger's label) — writing the wrong one under
+  `date.isoformat()` gives the ledger's label), and writing the wrong one under
   `ventana=` would create a phantom window that never matches an
   `l0_paginas` row, and nothing would complain.
 - **`barrer`'s precondition that the connection carry no transaction in
@@ -1216,11 +1215,11 @@ the ledger most needs to keep (PLAN.md, "the history of how counts move").
   checked *before* the day-level `except`. Without it, a broken scope filter
   or a hash the stored bytes no longer match would be annotated as a per-day
   `fallo`, and the sweep would retry the same broken code against the rest of
-  the range — 1,715 more requests against a public API behind a WAF, with a
+  the range: 1,715 more requests against a public API behind a WAF, with a
   filter already known to be broken.
 - **The per-day CLI line and the summary's counter mapping**, both found
-  unproven by the branch review — reducing `_informar` to `return None`, or
-  swapping two `_CONTADOR` entries, left the whole suite green — and then
+  unproven by the branch review (reducing `_informar` to `return None`, or
+  swapping two `_CONTADOR` entries, left the whole suite green) and then
   pinned by tests that read `capsys` line by line and by a hand-written
   `_CONTADOR_ESPERADO` kept deliberately separate from `barrido._CONTADOR`.
 
@@ -1231,7 +1230,7 @@ compared `content_hash` and `registros_descartados` only; a page whose
 survivors do not move returns `sin_cambios` and keeps its **old**
 `total_elements`, while a page that does change carries the new one.
 `paginas_redactadas.cobertura` then refuses because the window's pages disagree on the
-declared total — and re-paging cannot fix it, because the untouched pages
+declared total, and re-paging cannot fix it, because the untouched pages
 stay untouched. Measured: three re-pages in a row, zero rows moved.
 
 This is worse than the limit the Addendum thought it was documenting. The
@@ -1239,49 +1238,48 @@ Addendum said only a *shrinking* day could fail to converge; growth was
 assumed to heal on its own. Growth is also the *measured* behaviour of this
 source (+13.9% in 24 hours; a fourteen-month-old day gaining a record), and at
 the production `page_size=10000` it lands exactly on the days carrying the
-most money — 2025-07-15 (3 pages), 2026-03-12 (13), 2025-12-01 (215).
+most money: 2025-07-15 (3 pages), 2026-03-12 (13), 2025-12-01 (215).
 Single-page days never showed it, which is why unit 2's tests never caught
 it.
 
-Fixed in `paginas_redactadas.guardar_pagina` — not in the sweep, which cannot reach into
-another unit's write guards — the same way unit 2's fix round 1 handled the
+Fixed in `paginas_redactadas.guardar_pagina` (the sweep cannot reach into
+another unit's write guards), the same way unit 2's fix round 1 handled the
 identical shape: **widen the comparison, not the hash**. `content_hash` stays
 the sha256 of `contenido` alone; the change-detection SELECT now also reads
 `total_elements`, and a page where only the declared total moved returns a
 new state, `redeclarada` ("nothing in this page changed, only what the window
 declares about itself"), rather than folding a third meaning into
-`recontada`. Cost, stated rather than discovered later: re-paging a grown day
-now writes an observation of *every* page, not only the ones that changed —
-215 rows on 2025-12-01's worst case — accepted because the alternative was
-not writing less, it was never converging.
+`recontada`. The cost: re-paging a grown day now writes an observation of
+*every* page, not only the ones that changed (215 rows on 2025-12-01's worst
+case), accepted because the alternative was a day that never converges.
 
 Mutation testing (20 mutations, 19 killed, 1 proven equivalent) found the
 same defect one level up, in the test suite itself: the helper `_guardar`
 derived `total_elements` from the very fields the fix now compares, so two of
-unit 2's own guards had gone blind — removing `registros_descartados` or the
+unit 2's own guards had gone blind: removing `registros_descartados` or the
 content hash from the comparison left the whole suite green, because raising
 the discard count also raised the derived total. The guards were sound; the
-harness could no longer see them. Pinned by pinning `total_elements`
+harness could no longer see them. Fixed by pinning `total_elements`
 explicitly in the three tests whose claim is "only one thing moved".
 
 Shrinkage turned out sharper than either the Addendum or task 2 first stated.
-**A day that shrinks without losing a whole page now converges** — every page
-is re-fetched, so every one gets a fresh total — which improved, and did not
-before. **A day that loses an entire page still never reconciles**, and no
-widened comparison can fix it: the lost page is never requested again, so its
+**A day that shrinks without losing a whole page now converges**, which it did
+not before: every page is re-fetched, so every one gets a fresh total. **A day
+that loses an entire page still never reconciles**, and no widened comparison can
+fix it: the lost page is never requested again, so its
 stale observation sits there forever declaring the old total. Pinned by a
 test, not a paragraph, per the plan's own instruction for exactly this case.
 Fixing it would mean teaching L0 to expire an observation in a layer built
-never to delete one — a data-model change, out of scope, and never observed
+never to delete one: a data-model change, out of scope, and never observed
 live.
 
 ### Three reviews
 
 **Review of task 1** (`revision-tarea-1.md`): spec non-conformant, quality not
-approved — 1 critical, 6 important, 7 minor. The critical: `ventanas_no_verificadas_desde`
+approved: 1 critical, 6 important, 7 minor. The critical: `ventanas_no_verificadas_desde`
 aggregated every observation regardless of `accion`, so a day whose last
 *success* was months ago but whose most recent *attempt* was a failure
-counted as verified — excluded from the periodic re-sweep precisely because
+counted as verified, and so was excluded from the periodic re-sweep because
 it had failed. Closed in task 1's correction round by filtering the aggregate
 to the actions that actually verify, plus a second branch for a window whose
 entire history is failures (`NULL < corte` would otherwise discard, not
@@ -1289,13 +1287,13 @@ include, that row). The reviewer also demonstrated, by mutating the file
 rather than reasoning about it, that the implementer's own nine mutations
 were real but all aimed at guards the implementer's own tests already
 watched, while seven mutations the reviewer chose instead survived with the
-original 20 tests green — including moving the criterion-4 guard from a
+original 20 tests green, including moving the criterion-4 guard from a
 database CHECK to a Python `if`.
 
 **Whole-branch review** (`revision-rama-completa.md`): 1 critical, 3
 important, 10 minor, from 28 adversarial mutations, 24 killed. The critical:
 a day L0 already holds, whose source then declares zero, was classified
-`vacia` — a verified fact, not a failure — without ever asking L0 what it
+`vacia` (a verified fact, not a failure) without ever asking L0 what it
 held. `fallos: 0`, the CLI exits 0, the day counts as verified for the
 periodic re-sweep, and `paginas_redactadas.cobertura` keeps publishing the stale figure.
 Also found: the per-day CLI report and the summary's counter mapping were
@@ -1304,14 +1302,14 @@ in-place-correction gap does not mitigate (below).
 
 **Re-review** (`re-revision.md`): closes the branch review's critical and its
 two importants (the CLI report, the counter mapping) with new
-mutation-verified tests, and elevates two minors to fixed —
+mutation-verified tests, and elevates two minors to fixed:
 `PersonaFisicaEnL0`/`ContenidoAlterado` propagating raw instead of being
 annotated, and `barrer` rejecting a connection with an open transaction
 rather than silently discarding the caller's pending work. **The mitigation
 finding is marked not fully closed**: `barrido.py`'s docstrings were
-corrected, but `PLAN.md`'s "load-bearing design decision" section — the
+corrected, but `PLAN.md`'s "load-bearing design decision" section, the
 single most likely place a future agent goes looking for what this unit
-guarantees — still asserts the retracted claim verbatim, because no commit in
+guarantees, still asserts the retracted claim verbatim, because no commit in
 this unit has touched that file. *(2026-10-16, E13: no longer so. The plan was
 corrected afterwards: its "load-bearing design decision" section now says the claim
 "is false and was retracted during this unit"
@@ -1320,19 +1318,19 @@ corrected afterwards: its "load-bearing design decision" section now says the cl
 ### The defect tally: three more instances (eight after unit 2, eleven now)
 
 9. **`ventanas_no_verificadas_desde` counted a failure as a verification**
-   (above) — a read path, again, added to protect a write path whose own
+   (above): a read path, again, added to protect a write path whose own
    tests stayed green.
 10. **A test helper derived `total_elements` from the very fields being
     compared** (the multi-page-growth fix, above), so two of unit 2's own
     guards had gone blind without either guard itself changing. This
     instance sat in the harness, not in the code it was testing.
 11. **A day L0 already holds, whose source then declares zero, was recorded
-    as `vacia`** — a verified fact, so `fallos: 0`, the CLI exits 0, the day
+    as `vacia`**, a verified fact, so `fallos: 0`, the CLI exits 0, the day
     counts as verified for the re-sweep, and `cobertura` keeps publishing the
     stale figure. This one is the coordinator's own: the `vacia` carve-out
     from "a suspiciously empty result is an error" was adjudicated without
-    going looking for the case it excluded — the exact lesson unit 2 had
-    already paid for.
+    going looking for the case it excluded, the lesson unit 2 had already
+    paid for.
 
 Two lessons, in the spirit of unit 2's two:
 
@@ -1351,17 +1349,17 @@ Two lessons, in the spirit of unit 2's two:
 
 ### The plan's author was wrong three times
 
-Each correction came from an agent who said so, not from the plan being
-re-read more carefully — worth a sentence, because it is how this unit was
-actually built. The coordinator's own migration-state check first named the
-wrong bookkeeping table — the same class of mistake unit 2's fix round 2 had
-already caught and documented (§11: "the bookkeeping table is `migracion`,
-which is why a check for `migraciones_aplicadas` came back empty") — before
+Each correction came from an agent who said so, not from a more careful
+re-reading of the plan, and that is how this unit was actually built. The
+coordinator's own migration-state check first named the wrong bookkeeping
+table (the same class of mistake unit 2's fix round 2 had already caught and
+documented, §11: "the bookkeeping table is `migracion`,
+which is why a check for `migraciones_aplicadas` came back empty") before
 task 1's report re-verified applied migrations directly against the real
 table. The Addendum's claim that a growing multi-page day converges was
 wrong, and task 2 found it live in the code, not in a test. And the claim
-that a periodic full re-sweep mitigates the in-place-correction gap — stated
-in `04-sync.md` and repeated in `PLAN.md` — does not survive the
+that a periodic full re-sweep mitigates the in-place-correction gap, stated
+in `04-sync.md` and repeated in `PLAN.md`, does not survive the
 whole-branch review's measurement: a re-sweep runs the identical probe and
 the identical comparison, so it detects exactly nothing a single sweep would
 not.
@@ -1374,7 +1372,7 @@ not.
   instruction for this exact case.
 - **The in-place-correction gap is unmitigated.** A correction that leaves a
   day's count unchanged is invisible to the probe, and a periodic re-sweep
-  does not help — measured at three passes, zero traversals, the stored hash
+  does not help: measured at three passes, zero traversals, the stored hash
   untouched throughout. A real mitigation would have to re-page a day
   regardless of its count and compare hashes; none is built, and `barrer`'s
   guarantee is stated as exactly this: L0 is current in the *number* of
@@ -1391,31 +1389,31 @@ not.
 69 live requests against the real API, 2026-09-12
 (`scratchpad/unidad3-spike.md`):
 
-- **The load-bearing assumption holds, and had never been measured before
-  this unit.** A `pageSize=1` probe returns exactly the same `totalElements`
+- **The assumption the sweep rests on holds, and had never been measured
+  before this unit.** A `pageSize=1` probe returns exactly the same `totalElements`
   as a full traversal, at every page size tried (1, 2, 10, 200, 10000) on two
   different days.
 - **Sequential is plainly enough.** 30 daily probes in 2.74 s (median 31 ms);
   extrapolated, the full 1,716-day history is under three minutes.
   Concurrency, which `04-sync.md` permits at 2-4, was deliberately not
   built.
-- **Counts are exactly additive over date ranges** — a 30-day probe matched
+- **Counts are exactly additive over date ranges**: a 30-day probe matched
   the sum of 30 daily probes to the record, in 0.127 s. **Rejected as an
   optimisation**: a month's total is unchanged when one day gains what
   another loses, so a cheaper check would be satisfied while the property it
-  protects is violated — this project's signature defect, in optimisation
-  form — and the sweep is already fast enough without it.
+  protects is violated (this project's signature defect, in optimisation
+  form), and the sweep is already fast enough without it.
 - **A fifth HTTP failure mode, not documented before this unit.** An
   impossible date does not error: `fechaDesde=fechaHasta=32/13/2025` returns
-  HTTP 200 with 7 records, all dated 2026-02-01 — month 13 and day 32 roll
+  HTTP 200 with 7 records, all dated 2026-02-01: month 13 and day 32 roll
   forward to a real day. This is why `bdns.contar_dia` takes a `date`, never
   a hand-formatted string.
 - **Two discrepancies found and not acted on.** The all-time BDNS count
   measured 29,544,204 against 29,535,397 recorded in `08-measurements.md`.
   And the 400 body on `concesiones/busqueda` is UTF-8, where `http.py`'s
-  module docstring says error bodies are latin-1 — plausibly overbroad (the
-  latin-1 case was observed on the WAF block, a different path) rather than
-  false, so flagged rather than "fixed".
+  module docstring says error bodies are latin-1. The docstring is plausibly
+  overbroad (the latin-1 case was observed on the WAF block, a different
+  path) and not false, so it was flagged and not "fixed".
 
 ### Next: unit 4 — BDNS parse to L1
 
@@ -1423,30 +1421,30 @@ What unit 4 must take as given, stated in `barrer`'s own docstring for
 exactly this reason: L0 is current in the *number* of records per swept
 window, never in their *content*. A correction that does not move a day's
 count is invisible to everything built so far, including the periodic
-re-sweep once one exists — parsing a stale record into L1 will need its own
+re-sweep once one exists. Parsing a stale record into L1 will need its own
 way of noticing, because this unit's does not reach that far.
 
 ## 13. Unit 4 — "BDNS parse to L1". Built 2026-09-13
 
-A row of L1 is a function of two things, not one: the raw record and the
-parser that read it. `content_hash` alone — "hash of the source record as
-fetched" — would let a fix to *our own* parsing code produce zero writes,
-because the source never moved: the misparsed row would sit on disk forever
-while replay reported "sin_cambios" and every guard agreed nothing was wrong.
-This unit's central decision is that "no changes" means **two** hashes agree,
-not one; everything else — the versioned store, the quarantine side-table, the
-conductor that replays L0 into it — exists to make that decision correct and
-to keep it from ever being satisfied for the wrong reason.
+A row of L1 is a function of two things: the raw record and the parser that
+read it. `content_hash` alone ("hash of the source record as fetched") would
+let a fix to *our own* parsing code produce zero writes, because the source
+never moved: the misparsed row would sit on disk forever while replay reported
+"sin_cambios" and every guard agreed nothing was wrong. This unit's central
+decision is that "no changes" means **two** hashes agree. The versioned store,
+the quarantine side-table and the conductor that replays L0 into it all exist
+to make that decision correct and to keep it from ever being satisfied for the
+wrong reason.
 
 | Module | Responsibility |
 |---|---|
 | [`src/boe_agent/dominio/canonico.py`](src/boe_agent/dominio/canonico.py) | `serializar_canonico`/`hash_canonico`, extracted from `db/paginas_redactadas.py` this unit so the parser (which needs the same canonical form for `content_hash`) does not have to import `psycopg` to get it |
-| [`src/boe_agent/dominio/mascara.py`](src/boe_agent/dominio/mascara.py) | `MASCARA`, `es_mascara_inicial`, `contiene_mascara` — the one definition of "what BDNS's masking character is, and what 'initial' means", shared by the scope filter, the parser and the store's mirror |
-| [`src/boe_agent/parseo/concesiones.py`](src/boe_agent/parseo/concesiones.py) | `parsear`, `indice_de_instrumentos` — the pure parser, L0 record in, `Concesion` or `RegistroEnCuarentena` out, never both, never neither |
-| [`src/boe_agent/db/concesiones_versionadas.py`](src/boe_agent/db/concesiones_versionadas.py) | `guardar_concesiones`, `poner_en_cuarentena`, `vigentes`, `cuarentena_pendiente`, `marcar_resuelta` — the versioned store, `concesion` and `cuarentena` |
-| [`src/boe_agent/comandos/proyeccion.py`](src/boe_agent/comandos/proyeccion.py) | `proyectar_ventana`, `proyectar`, `reprocesar_cuarentena` and their CLI — the conductor that reads L0, drives the parser, and demonstrates both of this unit's done-criteria |
+| [`src/boe_agent/dominio/mascara.py`](src/boe_agent/dominio/mascara.py) | `MASCARA`, `es_mascara_inicial`, `contiene_mascara`: the one definition of "what BDNS's masking character is, and what 'initial' means", shared by the scope filter, the parser and the store's mirror |
+| [`src/boe_agent/parseo/concesiones.py`](src/boe_agent/parseo/concesiones.py) | `parsear`, `indice_de_instrumentos`: the pure parser, L0 record in, exactly one of `Concesion` or `RegistroEnCuarentena` out |
+| [`src/boe_agent/db/concesiones_versionadas.py`](src/boe_agent/db/concesiones_versionadas.py) | `guardar_concesiones`, `poner_en_cuarentena`, `vigentes`, `cuarentena_pendiente`, `marcar_resuelta`: the versioned store, `concesion` and `cuarentena` |
+| [`src/boe_agent/comandos/proyeccion.py`](src/boe_agent/comandos/proyeccion.py) | `proyectar_ventana`, `proyectar`, `reprocesar_cuarentena` and their CLI: the conductor that reads L0, drives the parser, and demonstrates both of this unit's done-criteria |
 | `migraciones/0007_l1_concesiones.sql` | `concesion` (versioned, partial-unique-indexed on the current row) and `cuarentena` (coordinates into `l0_paginas`, FK-enforced) |
-| [`src/boe_agent/db/paginas_redactadas.py`](src/boe_agent/db/paginas_redactadas.py) | `leer_ventana`/`RegistroL0`, widened to carry `page_size` — the read door this unit replays through, built for it |
+| [`src/boe_agent/db/paginas_redactadas.py`](src/boe_agent/db/paginas_redactadas.py) | `leer_ventana`/`RegistroL0`, widened to carry `page_size`: the read door this unit replays through, built for it |
 
 Run it: `uv run python -m boe_agent.comandos.proyeccion 2026-09-01 2026-09-12` (applies
 pending migrations first) and `uv run python -m boe_agent.comandos.proyeccion
@@ -1455,97 +1453,97 @@ pending migrations first) and `uv run python -m boe_agent.comandos.proyeccion
 **Suite 296 → 847 passed, 8 deselected, 1 xfailed across tasks 1-5 of this
 unit; task 6 (this one) adds the four acceptance-gate `.feature` files and
 their bindings: 863 passed, 8 deselected, 1 xfailed, 16 scenarios.** A
-branch-wide review of the whole unit before merge — split into three
-independent passes over the source files rather than the diff, because a
-13,253-line/24-file diff does not get a careful reading from one person —
-found two Critical seam defects between modules and three Critical plus
-three Major gaps in what the acceptance scenarios actually watched (its own
-documentary accuracy pass found nothing false in this section, which is
-exactly why it is now stale in the two ways below: it measured this section
-before the following rounds ran). Fixing them, across two rounds developed in
-parallel and merged without conflict, plus this closing round: **895 passed,
-8 deselected, 1 xfailed, 19 scenarios** — see "Guards added" and "Reviews"
-below for what each round actually closed. `migraciones/0007` is still not
-applied to any real database.
+branch-wide review of the whole unit before merge ran as three independent
+passes over the source files instead of the diff, because one person does not
+read a 13,253-line/24-file diff carefully. It found two Critical seam defects
+between modules and three Critical plus three Major gaps in what the
+acceptance scenarios actually watched. Its own documentary accuracy pass found
+nothing false in this section, and that is why the section is now stale in the
+two ways below: the pass measured it before the following rounds ran. After
+two fix rounds developed in parallel and merged without conflict, plus this
+closing round: **895 passed, 8 deselected, 1 xfailed, 19 scenarios**. "Guards
+added" and "Reviews" below say what each round closed. `migraciones/0007` is
+still not applied to any real database.
 
-Unlike units 2 and 3, this unit has no `@red` scenario: parsing and storing are
-pure and Postgres-only, so there is nothing live to hit — the network boundary
-this unit cares about is the *absence* of a client, not a real request.
+Unlike units 2 and 3, this unit has no `@red` scenario: parsing and storing
+are pure and Postgres-only, so there is nothing live to hit. The network
+boundary this unit cares about is the *absence* of a client.
 
 ### Acceptance criteria, verified in Gherkin
 
 `docs/superpowers/specs/ingestion/IMPLEMENTATION-ORDER.md` §4, both clauses,
 demonstrated by `uv run pytest tests/bdd/test_proyeccion.py -q` (**19**
-scenarios, up from 16 at this task's own close — the acceptance-gate round of
+scenarios, up from 16 at this task's own close; the acceptance-gate round of
 the branch-wide review below found and closed three Critical and three Major
 gaps between what these scenarios said and what they watched), each
-mutation-tested once against the property it claims to pin — see "Guards
-added" below for what each mutation showed:
+mutation-tested once against the property it claims to pin ("Guards added"
+below gives what each mutation showed):
 
-- *"version history records a simulated correction"* —
-  `unidad-4-una-correccion-deja-historial.feature`, now **three** scenarios,
-  not two. A corrected `importe` in L0 closes the old version (`valid_to`
-  set) and opens a new one, with the other 290 records of the window
-  untouched; the counterweight scenario pins that re-projecting an unchanged
-  window opens no second version of anything; the third — added by the
-  acceptance-gate round, Major 2 — projects a day, moves one `instrumentos`
-  id to a different key in the taxonomy, and re-projects: the 289 records
-  that used it gain a second version with the *same* `content_hash` and a
-  *different* `fila_hash` (`reparseadas=289, sin_cambios=2`). This is the
-  first time this unit's own load-bearing decision — two hashes, not one —
-  reached its acceptance door through the real parser and the real driver;
-  every earlier proof of `reparseada` lived one layer down, in `test_l1.py`,
-  on a `Concesion` built and hashed by hand. Forcing the "sin cambios"
-  comparison to always match breaks the first scenario (the correction never
-  lands: `sin_cambios=291`); forcing it to never match breaks the second (all
-  291 records gain a spurious second version, `reparseada`); comparing only
-  `content_hash` breaks the third (`assert 0 == 289`) — three mutations,
-  three scenarios, none surviving either of the other two's.
-- *"quarantined records reprocess from L0 with no network calls"* —
+- *"version history records a simulated correction"*:
+  `unidad-4-una-correccion-deja-historial.feature`, now **three** scenarios
+  where there were two. A corrected `importe` in L0 closes the old version
+  (`valid_to` set) and opens a new one, with the other 290 records of the
+  window untouched. The counterweight scenario pins that re-projecting an
+  unchanged window opens no second version of anything. The third, added by
+  the acceptance-gate round (Major 2), projects a day, moves one
+  `instrumentos` id to a different key in the taxonomy, and re-projects: the
+  289 records that used it gain a second version with the *same*
+  `content_hash` and a *different* `fila_hash`
+  (`reparseadas=289, sin_cambios=2`). This is the first time this unit's own
+  load-bearing decision, two hashes, reached its acceptance door through the
+  real parser and the real driver; every earlier proof of `reparseada` lived
+  one layer down, in `test_l1.py`, on a `Concesion` built and hashed by hand.
+  Forcing the "sin cambios" comparison to always match breaks the first
+  scenario (the correction never lands: `sin_cambios=291`). Forcing it to
+  never match breaks the second (all 291 records gain a spurious second
+  version, `reparseada`). Comparing only `content_hash` breaks the third
+  (`assert 0 == 289`). Three mutations, three scenarios, none surviving either
+  of the other two's.
+- *"quarantined records reprocess from L0 with no network calls"*:
   `unidad-4-la-cuarentena-se-reprocesa-sin-red.feature`, demonstrated
   structurally and behaviourally, both hardened by the acceptance-gate round.
   Structurally: a `Scenario Outline` feeds the import-scanner **seven**
-  syntactic forms — the original five (`import httpx`, `import
-  boe_agent.red.http`, `from boe_agent.red import http`, `from boe_agent.red.http import
-  Cliente`, the relative `from .http import Cliente`) plus two the round
-  added (`import socket`, `import http.client`) after finding the scanner
-  matched only `{http, httpx}` by the import's last segment, which both new
-  forms slipped past unmatched — plus one scenario against
-  `boe_agent/proyeccion.py`'s own source. Weakening the scanner back to a
-  full-name match (the exact bug task 5's review found as C-2) makes four of
-  the seven outline rows go red for the right reason (up from two of five,
-  before the round widened the match to first-and-last segment); injecting
-  `import httpx` into the real module makes the module-source scenario
-  detect it. **The outline itself tests only the scanner helper, not
-  `proyeccion.py`** — the round's Critical 3 finding was that its old title
-  promised to watch the driver while what it actually calibrated lives only
-  in the test file; renamed to say exactly that ("the import scanner detects
-  a network client in any syntactic form"), with the one scenario against
-  `boe_agent/proyeccion.py`'s own source left as the only one of the two that
-  touches production code — a real distinction, not a cosmetic one, so the
-  prose does not promise more than either half delivers.
-  Behaviourally: 289 of 291 records are quarantined for a deliberately
-  incomplete `instrumentos` taxonomy, then reprocessed with every socket and
-  both `httpx.Client.__init__` and `boe_agent.red.http.Cliente.__init__` rigged to
-  raise on the first touch — the rig now patches `socket.socket` as a
-  **class**, not only the `socket` module's own attribute, after the round
-  found that a driver-side `from socket import socket as _sock` read the
-  unpatched class and reached the real network undetected (Critical 2 of the
-  acceptance-gate round). The reprocess still admits all 289, and the
-  scenario now reads that fact back from `concesiones_versionadas.vigentes(...)` — **291** current
-  versions in `concesion` — instead of trusting the driver's own
+  syntactic forms, the original five (`import httpx`,
+  `import boe_agent.red.http`, `from boe_agent.red import http`,
+  `from boe_agent.red.http import Cliente`, the relative
+  `from .http import Cliente`) plus two the round added (`import socket`,
+  `import http.client`) after finding the scanner matched only `{http, httpx}`
+  by the import's last segment, which both new forms slipped past unmatched.
+  One more scenario runs against `boe_agent/proyeccion.py`'s own source.
+  Weakening the scanner back to a full-name match (the exact bug task 5's
+  review found as C-2) makes four of the seven outline rows go red for the
+  right reason (up from two of five, before the round widened the match to
+  first-and-last segment). Injecting `import httpx` into the real module makes
+  the module-source scenario detect it. **The outline itself tests only the
+  scanner helper, not `proyeccion.py`.** The round's Critical 3 finding was
+  that its old title promised to watch the driver while what it actually
+  calibrated lives only in the test file. It was renamed to say exactly that
+  ("the import scanner detects a network client in any syntactic form"), and
+  the one scenario against `boe_agent/proyeccion.py`'s own source is the only
+  one of the two that touches production code. The prose now promises no more
+  than either half delivers. Behaviourally: 289 of 291 records are quarantined
+  for a deliberately incomplete `instrumentos` taxonomy, then reprocessed with
+  every socket and both `httpx.Client.__init__` and
+  `boe_agent.red.http.Cliente.__init__` rigged to raise on the first touch.
+  The rig now patches `socket.socket` as a **class**, not only the `socket`
+  module's own attribute, after the round found that a driver-side
+  `from socket import socket as _sock` read the unpatched class and reached
+  the real network undetected (Critical 2 of the acceptance-gate round). The
+  reprocess still admits all 289, and the scenario now reads that fact back
+  from `concesiones_versionadas.vigentes(...)` (**291** current versions in
+  `concesion`) instead of trusting the driver's own
   `admitidas`/`cuarentena_pendiente` counters: with those counters alone,
   suppressing the reprojection entirely and fabricating the return value from
   the pending rows still passed all 16 scenarios that existed at the time,
-  with only 2 of 291 records actually written (Critical 1 of the same
-  round — the scenario was grading the reprocess with the reprocess's own
-  report). Planting a
-  stray `socket.socket()` call at the top of `reprocesar_cuarentena` makes the
-  rig fire immediately, proving it would have caught a real regression.
+  with only 2 of 291 records actually written (Critical 1 of the same round:
+  the scenario was grading the reprocess with the reprocess's own report).
+  Planting a stray `socket.socket()` call at the top of
+  `reprocesar_cuarentena` makes the rig fire immediately, proving it would
+  have caught a real regression.
 
 ### Three corrections to the spec, measured (continuing §9's S1-S4)
 
-**S5 — `finalidad` does not exist in `concesiones/busqueda`. Zero of 600
+**S5: `finalidad` does not exist in `concesiones/busqueda`. Zero of 600
 fixture records carry it, not even as `null`.** `storage/01-model.md` places
 it on `concesion` with a 100%-coverage invariant, and `06-validation.md`
 repeats the demand; neither is satisfiable from this endpoint; the field is
@@ -1553,40 +1551,39 @@ only accepted as a *filter* (`finalidad=999` legitimately returns 0), so BDNS
 knows it server-side without publishing it on the concesión. It lives on the
 **convocatoria** instead (`convocatorias/busqueda` accepts it, and a concesión
 carries `idConvocatoria`). **Decision: the column is not created.** A column
-no code path can ever fill is this project's own signature defect rendered as
-schema — a 100%-coverage guard over an always-`NULL` column is satisfied
+no code path can ever fill is this project's own signature defect written into
+the schema: a 100%-coverage guard over an always-`NULL` column is satisfied
 vacuously or fails forever, and either way stops informing anyone. `concesion`
 stores `id_convocatoria`; `finalidad` arrives with whichever future unit
 ingests convocatorias.
 
-**S6 — `instrumento` is free text, not an id, and a literal `==` fails
-silently on almost the whole day.** BDNS sends
+**S6: `instrumento` is free text, not an id, and a literal `==` fails silently
+on almost the whole day.** BDNS sends
 `"SUBVENCIÓN y ENTREGA DINERARIA SIN CONTRAPRESTACIÓN "` (lowercase `y`,
 trailing space); the `instrumentos` taxonomy holds
 `"SUBVENCIÓN Y ENTREGA DINERARIA SIN CONTRAPRESTACIÓN "` (uppercase `Y`, no
 trailing space). Measured on the 291 organisations of the fixture day: a
-literal `==` matches only the **2** whose instrument is GARANTÍA — which
-happen to coincide letter for letter — and leaves the other **289** unmatched
-without a sound (the fixture's third GARANTÍA of the day is one of the 309
-synthetic personas físicas and never reaches the parser at all, so it does not
-count against the 291). **Decision: normalise (`casefold` + collapse internal
+literal `==` matches only the **2** whose instrument is GARANTÍA (they happen
+to coincide letter for letter) and leaves the other **289** unmatched without
+a sound (the fixture's third GARANTÍA of the day is one of the 309 synthetic
+personas físicas and never reaches the parser at all, so it does not count
+against the 291). **Decision: normalise (`casefold` + collapse internal
 whitespace + `strip`) before comparing, and a normalised non-match is
-quarantine, never a `NULL`** — `instrumento` decides whether
+quarantine, never a `NULL`.** `instrumento` decides whether
 `ayuda_equivalente` is allowed to diverge from `importe`
-(`storage/02-importes.md`), so it is load-bearing for the money, not
-cosmetic. Both the matched id and the raw text are kept (`instrumento`,
-`instrumento_raw`).
+(`storage/02-importes.md`), so the money depends on it. Both the matched id
+and the raw text are kept (`instrumento`, `instrumento_raw`).
 
-**S7 — the NIF is not a field: it is the prefix of `beneficiario`.** The
+**S7: the NIF is not a field; it is the prefix of `beneficiario`.** The
 response carries no `nifCif` (only as a filter); `beneficiario` looks like
 `"J44511038 AGROGANADERIA BELLES Y BELLES SCP"`. The NIF is extracted from the
 first token when it matches one of the three Spanish NIF shapes; when it does
-not, the record is admitted anyway with `nif_beneficiario = NULL` — the
-"unidentified" bucket of `05-scope-rules.md` — **never quarantined**, because
-the row is still real public spending and its `importe` has to keep balancing
-the paying organism's total. `id_persona` (the source's own key, distinct from
-this extraction) is kept alongside so a future unit can check this
-extraction against BDNS's own grouping instead of trusting it blind.
+not, the record is admitted anyway with `nif_beneficiario = NULL` (the
+"unidentified" bucket of `05-scope-rules.md`) and **never quarantined**,
+because the row is still real public spending and its `importe` has to keep
+balancing the paying organism's total. `id_persona` (the source's own key,
+distinct from this extraction) is kept alongside so a future unit can check
+this extraction against BDNS's own grouping instead of trusting it blind.
 
 ### The load-bearing decision: two hashes, not one
 
@@ -1596,210 +1593,213 @@ that **the source** corrected a record. `fila_hash` (sha256 of the canonical
 different. "Sin cambios" means both agree; anything else closes the current
 version and inserts a new one, labelled `corregida` when `content_hash` moved
 (the stronger claim: the source changed something) and `reparseada` when only
-`fila_hash` did (we changed something, the source did not) — never the other
-way around, for the same reason `paginas_redactadas.guardar_pagina` prefers `modificada` over
-`recontada`/`redeclarada`: saying "reparseada" of a record the source also
-corrected would hide the correction behind our own fix.
+`fila_hash` did (we changed something, the source did not). It is never the
+other way around, for the same reason `paginas_redactadas.guardar_pagina`
+prefers `modificada` over `recontada`/`redeclarada`: saying "reparseada" of a
+record the source also corrected would hide the correction behind our own fix.
 
 Task 4's own mutation (documented in its code, not only its test) is dropping
 `fila_hash` from the comparison: the suite it shipped against stayed green,
 because the one test that compared the two hashes moved `nivel1`, which
 changes both at once and cannot tell them apart. This task's own acceptance
-scenario brackets the same decision from the outside — forcing the whole
-comparison to always or never match, rather than dropping one hash from
-it — and breaks in the two directions described above.
+scenario brackets the same decision from the outside, by forcing the whole
+comparison to always or never match instead of dropping one hash from it, and
+breaks in the two directions described above.
 
 ### Guards added, and what each would let through if removed
 
-- **The two-hash "sin cambios" comparison** (`db/concesiones_versionadas.py`) — dropping either
-  hash alone leaves both directions of `unidad-4-una-correccion-deja-historial.feature`
-  green (importe still moves the surviving hash); forcing the comparison as a
-  whole to always or never agree is what this task's mutations used, and each
-  breaks exactly one of the two scenarios, never both.
+- **The two-hash "sin cambios" comparison** (`db/concesiones_versionadas.py`):
+  dropping either hash alone leaves both directions of
+  `unidad-4-una-correccion-deja-historial.feature` green (importe still moves
+  the surviving hash); forcing the comparison as a whole to always or never
+  agree is what this task's mutations used, and each breaks exactly one of the
+  two scenarios, never both.
 - **`source_url` stays out of both hashes, now on a test instead of a
-  comment** (`db/concesiones_versionadas.py`, branch-wide review, Minor 10) — a re-pagination that
-  changes every record's `source_url` (measured: all 291) still projects as
-  `sin_cambios=291`, with no fabricated version. Letting `source_url` into
-  either hash would turn that same re-pagination into 291 corrections that
-  never happened. The price is asserted in the same test, not hidden: the
+  comment** (`db/concesiones_versionadas.py`, branch-wide review, Minor 10): a
+  re-pagination that changes every record's `source_url` (measured: all 291)
+  still projects as `sin_cambios=291`, with no fabricated version. Letting
+  `source_url` into either hash would turn that same re-pagination into 291
+  corrections that never happened. The same test asserts the price: the
   current row's `source_url` keeps pointing at the older pagination until the
   record changes for another reason.
-- **`LoteVacio`** (`db/concesiones_versionadas.py`) — refuses a batch of zero `Concesion` over a
-  window L1 already holds versions for. Without it, the tombstone step would
-  read every `vigente` row of that window as absent and close it, and the next
-  pass would reinsert them all as brand-new versions — a fabricated correction
-  history, which is the one thing this store exists to avoid recording
-  falsely. Its counterweight — a window neither L0 nor L1 has ever held
-  projects to all-zero without error — is just as load-bearing: a guard that
-  refused *every* empty batch would also pass the first scenario while making
-  the projector unusable on its own first day. Both directions mutation-tested
-  this task (`if False:`/`if True:` on the guard's own condition).
-- **`VentanaAjena`** (`db/concesiones_versionadas.py`) — a batch record whose `fecha_concesion`
-  disagrees with the window being saved. Without it, the tombstone step would
-  read the window's real, present records as "absent" (because the guard
-  didn't stop the foreign one from polluting the batch) and bury them.
-- **`VentanaMenguada`** (`db/concesiones_versionadas.py`, branch-wide review) — refuses to
-  tombstone a window once what survives falls below 80% of what was current
-  (`UMBRAL_MERMA`; a floor of 5 current versions keeps the single-tombstone
-  ordinary day — the one this unit is built to support — from tripping it).
-  Its sibling, `taxonomias.LoteMenguado`, already existed two units ago and
-  had never been carried to the table where the money actually lives. It is
-  the net for *any* future door to the "buried, then reinserted as new" damage
-  `LoteVacio` describes — `ids_cuarentenados` below closes the one door the
-  review actually measured open; this is what catches a door nobody has found
-  yet.
-- **`IdRepetido`** (`db/concesiones_versionadas.py`, branch-wide review, Important 3) — the same
-  `id` twice in one window is the **source's** anomaly, not this code's, and
-  is now classified as one: a sibling of `VentanaAjena` (the window is
-  annotated as a single failed day and the sweep continues), pulled out of
-  `FilaIncoherente` (which the driver aborts an entire multi-day run for).
-  Measured before the reclassification: `proyectar(D, D+3)` wrote nothing at
-  all — not even the three days after the one with the duplicate — and left
-  no quarantine row to recover through, for as long as the source kept
-  sending the duplicate.
-- **The mandatory `cuarentenar` callback** (`db/concesiones_versionadas.py`, `guardar_concesiones`)
-  — an argument, not a key of the returned dict. The previous shape let a
-  caller ignore `reparto['rechazos']` silently, so a record could be counted
-  and never registered anywhere; forgetting the callback now is a `TypeError`
-  at the call site, before anything runs. No key of a dict a caller can choose
-  not to read ever bought that.
+- **`LoteVacio`** (`db/concesiones_versionadas.py`): refuses a batch of zero
+  `Concesion` over a window L1 already holds versions for. Without it, the
+  tombstone step would read every `vigente` row of that window as absent and
+  close it, and the next pass would reinsert them all as brand-new versions: a
+  fabricated correction history, which is the one thing this store exists to
+  avoid recording falsely. Its counterweight matters as much: a window neither
+  L0 nor L1 has ever held projects to all-zero without error, because a guard
+  that refused *every* empty batch would also pass the first scenario while
+  making the projector unusable on its own first day. Both directions
+  mutation-tested this task (`if False:`/`if True:` on the guard's own
+  condition).
+- **`VentanaAjena`** (`db/concesiones_versionadas.py`): a batch record whose
+  `fecha_concesion` disagrees with the window being saved. Without it, the
+  tombstone step would read the window's real, present records as "absent"
+  (because the guard didn't stop the foreign one from polluting the batch) and
+  bury them.
+- **`VentanaMenguada`** (`db/concesiones_versionadas.py`, branch-wide review):
+  refuses to tombstone a window once what survives falls below 80% of what was
+  current (`UMBRAL_MERMA`; a floor of 5 current versions keeps the ordinary
+  single-tombstone day, the one this unit is built to support, from tripping
+  it). Its sibling, `taxonomias.LoteMenguado`, already existed two units ago
+  and had never been carried to the table where the money actually lives. It
+  is the net for *any* future door to the "buried, then reinserted as new"
+  damage `LoteVacio` describes. `ids_cuarentenados` below closes the one door
+  the review measured open; this guard catches a door nobody has found yet.
+- **`IdRepetido`** (`db/concesiones_versionadas.py`, branch-wide review,
+  Important 3): the same `id` twice in one window is the **source's** anomaly,
+  not this code's, and is now classified as one, as a sibling of
+  `VentanaAjena` (the window is annotated as a single failed day and the sweep
+  continues), pulled out of `FilaIncoherente` (which the driver aborts an
+  entire multi-day run for). Measured before the reclassification:
+  `proyectar(D, D+3)` wrote nothing at all, not even the three days after the
+  one with the duplicate, and left no quarantine row to recover through, for
+  as long as the source kept sending the duplicate.
+- **The mandatory `cuarentenar` callback** (`db/concesiones_versionadas.py`,
+  `guardar_concesiones`): an argument, not a key of the returned dict. The
+  previous shape let a caller ignore `reparto['rechazos']` silently, so a
+  record could be counted and never registered anywhere; forgetting the
+  callback now is a `TypeError` at the call site, before anything runs, which
+  no dict key a caller can choose not to read could ever guarantee.
 - **`ids_cuarentenados`, the other half of the tombstone step**
-  (`db/concesiones_versionadas.py::guardar_concesiones`, threaded through by `proyeccion.py`;
-  branch-wide review, Critical 1) — the `id`s the source published this
-  window that never reach `guardar_concesiones` as a `Concesion` because
-  **the parser** quarantined them first. Without naming them here, the
-  tombstone step reads them as absent and buries their current version.
-  Measured on the one supported path, before this parameter existed (one
-  word changed in an `instrumentos` description): 289 of 291 current
+  (`db/concesiones_versionadas.py::guardar_concesiones`, threaded through by
+  `proyeccion.py`; branch-wide review, Critical 1): the `id`s the source
+  published this window that never reach `guardar_concesiones` as a
+  `Concesion` because **the parser** quarantined them first. Without naming
+  them here, the tombstone step reads them as absent and buries their current
+  version. Measured on the one supported path, before this parameter existed
+  (one word changed in an `instrumentos` description): 289 of 291 current
   concessions tombstoned, reconciliation still reporting `True`, and the 289
-  returning as `nuevas` once the taxonomy was corrected — a fabricated
-  history through a third door neither `LoteVacio` nor `VentanaAjena`
-  watches. The parameter itself went through an optional phase (`()` by
-  default) for a temporary, since-retracted scope reason, and is mandatory
-  again as of this unit's closing round — see "Known limits" for what
-  optional cost, and `db/concesiones_versionadas.py::guardar_concesiones`'s own docstring for the
-  full account, left in the code on purpose rather than disguised as a
+  returning as `nuevas` once the taxonomy was corrected: a fabricated history
+  through a third door neither `LoteVacio` nor `VentanaAjena` watches. The
+  parameter itself went through an optional phase (`()` by default) for a
+  temporary, since-retracted scope reason, and is mandatory again as of this
+  unit's closing round. "Known limits" says what the optional phase cost, and
+  `db/concesiones_versionadas.py::guardar_concesiones`'s own docstring holds
+  the full account, left in the code on purpose so it does not pass for a
   design choice.
-- **`poner_en_cuarentena`'s three-way return** (`db/concesiones_versionadas.py`, branch-wide
-  review, Critical 2) — `CUARENTENA_INSERTADA` / `CUARENTENA_REPLAY` /
-  `CUARENTENA_REABIERTA`, all three meaning "a row is pending for this grain
-  on return," replacing a `bool` that both callers discarded. Closes a gap
-  the discarded `bool` made invisible: `cuarentena_grano` does not include
-  `resuelta_en`, so a **new** break on an **already-resolved** row collided
-  with it and `ON CONFLICT DO NOTHING` swallowed the row whole — measured as
+- **`poner_en_cuarentena`'s three-way return**
+  (`db/concesiones_versionadas.py`, branch-wide review, Critical 2):
+  `CUARENTENA_INSERTADA` / `CUARENTENA_REPLAY` / `CUARENTENA_REABIERTA`, all
+  three meaning "a row is pending for this grain on return," replacing a
+  `bool` that both callers discarded. It closes a gap the discarded `bool`
+  made invisible: `cuarentena_grano` does not include `resuelta_en`, so a
+  **new** break on an **already-resolved** row collided with it and
+  `ON CONFLICT DO NOTHING` swallowed the row whole. Measured:
   `cuarentenados=289` with `cuarentena_pendiente=0`, the 289 records in
-  neither table and `reprocesar_cuarentena` reporting zero failures over
-  them. The fix reopens the resolved row (`resuelta_en = NULL`, today's
+  neither table and `reprocesar_cuarentena` reporting zero failures over them.
+  The fix reopens the resolved row (`resuelta_en = NULL`, today's
   `invariante`/`detalle`, a dated note of when it had been resolved) instead
-  of losing the fact that it broke again; `ResultadoVentana.reabiertas`
-  counts it, and an unrecognised fourth outcome now raises instead of
-  silently falling through a classifier that only knew three.
+  of losing the fact that it broke again; `ResultadoVentana.reabiertas` counts
+  it, and an unrecognised fourth outcome now raises instead of silently
+  falling through a classifier that only knew three.
 - **Zero SQL on a stable replay, now true through the driver**
-  (`db/concesiones_versionadas.py::poner_en_cuarentena`, branch-wide review, Important 4) — a
-  `SELECT` on the grain short-circuits before any write when the row already
-  exists and is still pending, so a stable day with 289 chronic quarantines
-  burns no `cuarentena_id_seq` value and emits no `INSERT` on repeat. Before
-  this round, 289 inserts and 289 burnt sequence values were measured on
-  every single replay: the "unchanged path emits no SQL" property held
-  inside the store and broke crossing the driver.
-- **`proyectar_ventana` resolves the quarantine rows it writes, inside its
-  own transaction** (`proyeccion.py`, branch-wide review, Minor 7 and 9) —
-  before this round it only ever wrote to `cuarentena`; closing a row needed
-  a separate, later `reprocesar_cuarentena` call. Now the same L0-coordinate
+  (`db/concesiones_versionadas.py::poner_en_cuarentena`, branch-wide review,
+  Important 4): a `SELECT` on the grain short-circuits before any write when
+  the row already exists and is still pending, so a stable day with 289
+  chronic quarantines burns no `cuarentena_id_seq` value and emits no `INSERT`
+  on repeat. Before this round, 289 inserts and 289 burnt sequence values were
+  measured on every single replay: the "unchanged path emits no SQL" property
+  held inside the store and broke crossing the driver.
+- **`proyectar_ventana` resolves the quarantine rows it writes, inside its own
+  transaction** (`proyeccion.py`, branch-wide review, Minor 7 and 9): before
+  this round it only ever wrote to `cuarentena`; closing a row needed a
+  separate, later `reprocesar_cuarentena` call. Now the same L0-coordinate
   criterion `reprocesar_cuarentena` uses to mark a row resolved runs inside
-  `proyectar_ventana` itself, so a record that starts projecting cleanly
-  again stops showing up in `cuarentena_pendiente` the moment its window is
+  `proyectar_ventana` itself, so a record that starts projecting cleanly again
+  stops showing up in `cuarentena_pendiente` the moment its window is
   reprojected, not on the next explicit reprocess.
-- **`_revisar_escribible`'s mirror of the mask CHECKs, by asterisk
-  position** (`db/concesiones_versionadas.py`) — separates `PersonaFisicaEnL1` (initial asterisk:
-  aborts, never quarantined — the owner's constraint) from `Rechazo`
-  (asterisk elsewhere: quarantined, the window continues) *before* touching
-  Postgres, because a bare `CheckViolation` carries the constraint's name and
-  not the value, so the two cases are indistinguishable from the exception
-  alone. Without the position check (task 1's own Critical, opened by the
-  coordinator widening a CHECK from `'*%'` to `'%*%'` without moving the
-  filter that feeds it — defect #15 below): an organisation name such as
+- **`_revisar_escribible`'s mirror of the mask CHECKs, by asterisk position**
+  (`db/concesiones_versionadas.py`): separates `PersonaFisicaEnL1` (initial
+  asterisk: aborts, never quarantined, by the owner's constraint) from
+  `Rechazo` (asterisk elsewhere: quarantined, the window continues) *before*
+  touching Postgres, because a bare `CheckViolation` carries the constraint's
+  name and not the value, so the two cases are indistinguishable from the
+  exception alone. Without the position check (task 1's own Critical, defect
+  #15 below, opened by the coordinator widening a CHECK from `'*%'` to `'%*%'`
+  without moving the filter that feeds it): an organisation name such as
   `"...ASOCIACION ESTRELLA * DEL MAR"` produced a valid `Concesion` that the
   base rejected, was mislabelled `PersonaFisicaEnL1`, and permanently aborted
-  the window — every retry reproducing the identical failure, with no
+  the window, and every retry reproduced the identical failure, with no
   quarantine path out.
-- **The per-row `DataError` fallback beneath that mirror** (`db/concesiones_versionadas.py`) — a
-  net by exception *class*, not by enumerated CHECK, for whatever the mirror's
-  finite list does not cover (a `NUL` byte, a `bigint` overflow, ...). Task 4's
-  own mutation (M16) showed the two layers are independent, not redundant:
-  removing the mirror only degrades the diagnosis (the row still lands in
-  quarantine, just with a less specific `detalle`); removing the net returns
-  the crash.
+- **The per-row `DataError` fallback beneath that mirror**
+  (`db/concesiones_versionadas.py`): a net by exception *class*, not by
+  enumerated CHECK, for whatever the mirror's finite list does not cover (a
+  `NUL` byte, a `bigint` overflow, ...). Task 4's own mutation (M16) showed
+  the two layers are independent, not redundant: removing the mirror only
+  degrades the diagnosis (the row still lands in quarantine, just with a less
+  specific `detalle`); removing the net returns the crash.
 - **Instrument normalisation and mandatory quarantine on no-match**
-  (`parseo/concesiones.py`) — this task's own mutations: reducing
+  (`parseo/concesiones.py`). This task's own mutations: reducing
   `_normalizar_instrumento` to the identity function sends 289 of 291
   organisations to quarantine instead of matching (proven this task, not
-  assumed); bypassing the "no match" branch entirely produces a `Concesion`
-  with `instrumento=None` (also proven this task) — exactly the silent-`NULL`
-  alternative S6 above rejects.
-- **`ayuda_supera_importe`'s strict `>`** (`parseo/concesiones.py`) — with
-  `>=`, every one of the 600/600 fixture records where `importe ==
-  ayudaEquivalente` would raise the flag, and every one of the 291
-  organisations would then violate `concesion_bandera_coherente` on insert —
-  the whole day failing to load with the parser's own test suite green (Q-3
+  assumed), and bypassing the "no match" branch entirely produces a
+  `Concesion` with `instrumento=None` (also proven this task), which is
+  exactly the silent-`NULL` alternative S6 above rejects.
+- **`ayuda_supera_importe`'s strict `>`** (`parseo/concesiones.py`): with
+  `>=`, every one of the 600/600 fixture records where
+  `importe == ayudaEquivalente` would raise the flag, and every one of the 291
+  organisations would then violate `concesion_bandera_coherente` on insert, so
+  the whole day would fail to load with the parser's own test suite green (Q-3
   of task 3's review). This task's Scenario Outline reproduces exactly that:
   the `importe=200, ayudaEquivalente=200` row is the only one of three that
   catches `>=`.
 - **The four-column reprocess coordinate** (`page_size`, `pagina`, `posicion`,
-  `fetched_at`, in `proyeccion.py`) — narrower coordinates (re-revision, N-1)
+  `fetched_at`, in `proyeccion.py`): narrower coordinates (re-revision, N-1)
   falsely mark a quarantine row "resolved" when a reorder inside a page (same
-  `page_size`, new `fetched_at`) or a re-page at another `page_size` — which
-  is exactly what a later `barrido` run does — puts a different, already-good
-  record where a stale quarantine row's `(pagina, posicion)` used to point.
-  Reproduced live against Postgres both ways, with the originally broken
-  record still broken in both.
+  `page_size`, new `fetched_at`) or a re-page at another `page_size` (exactly
+  what a later `barrido` run does) puts a different, already-good record where
+  a stale quarantine row's `(pagina, posicion)` used to point. Reproduced live
+  against Postgres both ways, with the originally broken record still broken
+  in both.
 - **The import scanner, matched by first *and* last segment now, not last
   alone** (`_nombres_de_red_importados`, a copy each in
-  `tests/bdd/test_proyeccion.py` and `tests/comandos/test_proyeccion.py` — **it lives
-  only in the tests**, never in `src/`; see the next bullet for what actually
+  `tests/bdd/test_proyeccion.py` and `tests/comandos/test_proyeccion.py`; **it
+  lives only in the tests**, never in `src/`, and the next bullet says what
   watches `proyeccion.py` itself). The first version compared full dotted
-  names and let `from boe_agent.red import http` through (task 5's review, C-2);
-  matching only the last segment against `{http, httpx}` (task 6's fix for
-  that) still let `import socket` and `import http.client` — last segment
-  `client` — through unmatched, caught only by the @db scenario's own
-  network rig, not by the scanner claiming to watch for exactly this
-  (branch-wide review, Critical 3, folded into the same finding as the next
-  bullet). The Gherkin outline now pins seven syntactic forms independently,
-  including the relative import task 5's review added and the two
-  (`import socket`, `import http.client`) this branch-wide-review round
-  added to close the gap it found.
+  names and let `from boe_agent.red import http` through (task 5's review,
+  C-2); matching only the last segment against `{http, httpx}` (task 6's fix
+  for that) still let `import socket` and `import http.client` (last segment
+  `client`) through unmatched, caught only by the @db scenario's own network
+  rig, not by the scanner claiming to watch for exactly this (branch-wide
+  review, Critical 3, folded into the same finding as the next bullet). The
+  Gherkin outline now pins seven syntactic forms independently, including the
+  relative import task 5's review added and the two (`import socket`,
+  `import http.client`) this branch-wide-review round added to close the gap
+  it found.
 - **The acceptance scenario naming what it actually tests** (branch-wide
-  review, Critical 3) — the outline above calibrates a test helper, and nothing
+  review, Critical 3): the outline above calibrates a test helper, and nothing
   in its 16-scenario-era title said so; it read as a promise to watch the
-  driver. Renamed to describe the helper it tests ("the import scanner
-  detects a network client in any syntactic form"), leaving the *separate*
-  scenario that parses `boe_agent/proyeccion.py`'s own source with `ast.parse`
-  as the one genuinely structural check on production code — unchanged by
-  this finding, because it was never the part that overpromised.
+  driver. Renamed to describe the helper it tests ("the import scanner detects
+  a network client in any syntactic form"), leaving the *separate* scenario
+  that parses `boe_agent/proyeccion.py`'s own source with `ast.parse` as the
+  one structural check on production code. This finding left that scenario
+  unchanged, because it never overpromised.
 - **`_BUGS_QUE_NO_SE_ANOTAN`** (`parseo.concesiones.PersonaFisicaEnL1`,
-  `concesiones_versionadas.FilaIncoherente`), checked before `proyectar`'s per-window
-  `except ErrorIngesta` — without it, a broken scope filter or a
+  `concesiones_versionadas.FilaIncoherente`), checked before `proyectar`'s
+  per-window `except ErrorIngesta`. Without it, a broken scope filter or a
   parser/schema divergence would be annotated as one more failed window, and
   the run would continue re-parsing the rest of the range against the same
-  bug, same shape as `barrido._BUGS_QUE_NO_SE_ANOTAN` in unit 3.
-- **`_RANGOS_ENTEROS` keyed against `pg_attribute`, not a hand-written
-  list** (`db/concesiones_versionadas.py`) — a new integer column added to a future migration
-  without updating a hand list would lose its dedicated diagnosis silently to
-  the `DataError` net; asking the catalogue instead makes the completeness
-  test name the missing column by itself.
-- **The completeness net over all five `pg_constraint` kinds plus
-  `pg_index` and `pg_attribute`** (`db/concesiones_versionadas.py`, `RESTRICCIONES_DE_ESTE_CODIGO`)
-  — this exact defect, in three different shapes, inside this one unit alone;
-  see the tally below.
+  bug, the same shape as `barrido._BUGS_QUE_NO_SE_ANOTAN` in unit 3.
+- **`_RANGOS_ENTEROS` keyed against `pg_attribute`, not a hand-written list**
+  (`db/concesiones_versionadas.py`): a new integer column added to a future
+  migration without updating a hand list would lose its dedicated diagnosis
+  silently to the `DataError` net; asking the catalogue instead makes the
+  completeness test name the missing column by itself.
+- **The completeness net over all five `pg_constraint` kinds plus `pg_index`
+  and `pg_attribute`** (`db/concesiones_versionadas.py`,
+  `RESTRICCIONES_DE_ESTE_CODIGO`): this unit alone had this exact defect in
+  three different shapes (see the tally below).
 - **The CI guard against aggregating `importe`**
-  (`tests/guardas/test_importe_no_se_agrega.py`, built ahead of `concesiones_versionadas.py` on purpose, so
-  the guard existed before the code it watches) — `02-importes.md`'s own
-  named requirement. `importe` sits next to `ayuda_equivalente` looking just
-  as authoritative, and for GARANTÍA instruments summing it overstates public
-  spending by up to 16.7×. Scans `src/**/*.py` and `migraciones/*.sql` for an
-  aggregate applied to `importe`, including the JSON form
-  (`sum((parcial->>'importe')::numeric)`) that `cuarentena.parcial` makes
-  real rather than hypothetical, and carries its own canary in both
+  (`tests/guardas/test_importe_no_se_agrega.py`, built ahead of
+  `concesiones_versionadas.py` on purpose, so the guard existed before the
+  code it watches): `02-importes.md`'s own named requirement. `importe` sits
+  next to `ayuda_equivalente` looking just as authoritative, and for GARANTÍA
+  instruments summing it overstates public spending by up to 16.7×. Scans
+  `src/**/*.py` and `migraciones/*.sql` for an aggregate applied to `importe`,
+  including the JSON form (`sum((parcial->>'importe')::numeric)`) that
+  `cuarentena.parcial` makes a real case, and carries its own canary in both
   directions so a broken pattern cannot declare the repository clean forever.
 
 ### Known limits, declared
@@ -1815,42 +1815,45 @@ it — and breaks in the two directions described above.
   proof of `reparseada` (moving an `instrumentos` id to a new key, not a fake
   parser): `parser_version` still records only *which parser first produced
   these values*, so it cannot tell "we fixed the parser" apart from "a
-  dimension moved underneath it" — both are honestly "we changed it, not the
-  source," but they are not the same event, and nothing in this unit's schema
+  dimension moved underneath it". Both are honestly "we changed it, not the
+  source," but they are different events, and nothing in this unit's schema
   distinguishes them.
-- `concesiones_versionadas.vigentes()` loads the whole window into memory (**4,596** rows on the
-  worst measured day — 2025-11-03, via `paginas_redactadas.cobertura`). Decided: not paginated
-  — only tests call it today, and the production path (`guardar_concesiones`)
-  is already O(window) regardless.
-- **The slow `DataError` path has no cap.** One bad row in a batch of **4,596**
-  reinserts all of them, one savepoint each. Rare, correct, unmeasured.
+- `concesiones_versionadas.vigentes()` loads the whole window into memory
+  (**4,596** rows on the worst measured day, 2025-11-03, via
+  `paginas_redactadas.cobertura`). Decided: not paginated, because only tests
+  call it today and the production path (`guardar_concesiones`) is already
+  O(window) regardless.
+- **The slow `DataError` path has no cap.** One bad row in a batch of
+  **4,596** reinserts all of them, one savepoint each. Rare and correct, but
+  unmeasured.
 
-  *(These three figures said **134,226** and called it "the worst measured day"
-  until 2026-09-14. It was never a measurement of L0 — it was the day's
+  *(These three figures said **134,226** and called it "the worst measured
+  day" until 2026-09-14. It was never a measurement of L0: it was the day's
   non-`finalidad=15` remainder, which assumed everything outside the transport
-  subsidy is an organisation. Unit 6 paged both mega-days end to end: 2025-11-03
-  yields **4,596** received and **4,446** current L1 rows, 2025-12-01 **4,291**.
-  The intermediate correction, ~30,000 at 1.385%, was also wrong — it sampled
-  pages 0 and 100, and **276 of its 277 organisations were on page 0**, a bias
-  printed in the table beside it and never applied. Three published values, two
-  of them wrong, before anyone paged a whole day.)*
+  subsidy is an organisation. Unit 6 paged both mega-days end to end:
+  2025-11-03 yields **4,596** received and **4,446** current L1 rows,
+  2025-12-01 **4,291**. The intermediate correction, ~30,000 at 1.385%, was
+  also wrong: it sampled pages 0 and 100, and **276 of its 277 organisations
+  were on page 0**, a bias printed in the table beside it and never applied.
+  Three published values, two of them wrong, before anyone paged a whole
+  day.)*
 - **No index on `fecha_concesion`**, and the tombstone step scans the whole
   append-only history on every projection, on a table that never stops
   growing. Needs a new migration; `0007` is already frozen.
 - **A `sin_observacion_vigente` quarantine row cannot be closed at all with
   today's columns, and it is now the only kind that can't.** Closing it would
   mean writing `resuelta_en` on a row that was never actually resolved, and
-  `0007` — already frozen — has no column for "closed for a different
-  reason." Before the branch-wide review fixed `proyectar_ventana` to resolve
-  what it writes (see "Guards added"), *every* quarantine row stayed pending
-  until an explicit, separate `reprocesar_cuarentena` call, so this gap did
-  not stand out. With that fixed, `sin_observacion_vigente` rows are the one
-  kind left that never close by any path, reprojecting their window on every
-  subsequent run for as long as they exist. The honest fix is a new
-  migration (`0008`) adding a closed-for-another-reason column; there is no
-  honest fix inside `0007`.
-- The `id_origen IS NULL` bucket has two distinct inhabitants — "no `id` at
-  all" and "the `id` did not fit `bigint`" — distinguishable only by reading
+  `0007`, already frozen, has no column for "closed for a different reason."
+  Before the branch-wide review fixed `proyectar_ventana` to resolve what it
+  writes (see "Guards added"), *every* quarantine row stayed pending until an
+  explicit, separate `reprocesar_cuarentena` call, so this gap did not stand
+  out. With that fixed, `sin_observacion_vigente` rows are the one kind left
+  that never close by any path, reprojecting their window on every subsequent
+  run for as long as they exist. The honest fix is a new migration (`0008`)
+  adding a closed-for-another-reason column; there is no honest fix inside
+  `0007`.
+- The `id_origen IS NULL` bucket has two distinct inhabitants, "no `id` at
+  all" and "the `id` did not fit `bigint`", distinguishable only by reading
   `detalle`.
 - The mandatory `cuarentenar` callback makes forgetting it impossible; it does
   **not** make a caller-supplied `lambda r: None` impossible. Nothing in
@@ -1860,9 +1863,8 @@ it — and breaks in the two directions described above.
   belongs to that test, not to the signature.
 - The mask classification's *definition* now lives in one place
   (`boe_agent.mascara`), imported identically by the scope filter, the parser
-  and the store's mirror — but the store's mirror deliberately keeps its own
-  *check*: its entire value is not trusting the parser, so that duplication
-  stays on purpose.
+  and the store's mirror. The store's mirror still keeps its own *check* on
+  purpose: its entire value is that it does not trust the parser.
 - `migraciones/0007_l1_concesiones.sql` is still not applied to any real
   database.
 
@@ -1873,13 +1875,13 @@ after this task): m-11 (nothing pins that the "observation still current"
 guard checks `page_size` in addition to `fetched_at`) and m-12 (a comment on
 `_Coordenada` attributes N-1's fix to the widened coordinate when the guard is
 what actually carries it) from task 5's re-review, plus m-1 through m-6, m-9
-and m-10 of `revision-tarea-5.md`, and the two Minors of `revision-mascara.md`.
-**The branch-wide review has since happened** (see "Reviews" below), but none
-of these `m-`-numbered items appear by name in either of its two fix rounds'
-reports — its own scope was the three axes described there (cross-module
-seams, acceptance-gate teeth, documentary accuracy), not a sweep of every
-earlier task's deferred minors. Left here as still open until someone
-confirms otherwise, rather than implied closed by omission.
+and m-10 of `revision-tarea-5.md`, and the two Minors of
+`revision-mascara.md`. **The branch-wide review has since happened** (see
+"Reviews" below), but none of these `m-`-numbered items appear by name in
+either of its two fix rounds' reports; its scope was the three axes described
+there (cross-module seams, acceptance-gate teeth, documentary accuracy) and
+did not sweep every earlier task's deferred minors. They stay listed here as
+open until someone confirms otherwise.
 
 ### The defect tally: ten more instances (eleven after unit 3, twenty-one now)
 
@@ -1890,8 +1892,9 @@ confirms otherwise, rather than implied closed by omission.
     FOREIGN KEY, PRIMARY KEY, loose indexes and NOT NULL all escaped it. The
     guard for "no constraint goes untested" was not watching four of the five
     kinds it claimed to cover.
-14. `fila_hash = content_hash` left the suite green — this unit's own
-    load-bearing decision, unwatched by its own test suite until closed.
+14. `fila_hash = content_hash` left the suite green: this unit's own
+    load-bearing decision went unwatched by its own test suite until this was
+    closed.
 15. **The coordinator's own.** Widening the mask CHECK from `LIKE '*%'` to
     `LIKE '%*%'` without moving the predicate that feeds it (`beneficiario.
     strip().startswith("*")`) opened the gap over non-initial asterisks: a
@@ -1900,8 +1903,8 @@ confirms otherwise, rather than implied closed by omission.
     looked at first-level field values, missing a nested list or dict
     carrying the same unserialisable content one level down.
 17. Reprocessing marked a quarantine row resolved if its `id` was merely
-    *current*, not if *this reprocessing pass* had produced it — silently
-    losing a real source correction while reporting success.
+    *current*, not if *this reprocessing pass* had produced it, which silently
+    lost a real source correction while reporting success.
 18. **The reconciliation returned `True` while 289 of the day's 291 live
     records were being tombstoned.** Ids the *parser* quarantined never
     reached the store, so the tombstone step read them as gone from the
@@ -1917,68 +1920,66 @@ confirms otherwise, rather than implied closed by omission.
 20. **The acceptance scenario for "quarantined records reprocess from L0"
     certified the reprocess using the conductor's own bookkeeping.**
     Suppressing the reprojection entirely left all sixteen scenarios green
-    with two live records where there should have been 291. A criterion
-    accredited by the report of the thing it is meant to judge.
+    with two live records where there should have been 291: the criterion was
+    accredited by the report of the thing it was meant to judge.
 21. **The "no network calls" scenario was walked past by an aliased
     import.** Patching a module attribute does not replace the class, so
     `from socket import socket as _sock` taken before the patch sailed
     through the guard that exists to make that impossible.
 
 The two reviews that found #18–#21 were the whole-branch pass, split by
-concern because a single reviewer facing a 656 KB diff produces a review
-that looks thorough and is not. Four of these ten live in seams between
-modules or between a test and the code it claims to watch — places no
-per-task review can reach by construction. That is the argument for the
-final broad review, stated as evidence rather than as process.
+concern because a single reviewer facing a 656 KB diff produces a review that
+looks thorough and is not. Four of these ten live in seams between modules or
+between a test and the code it claims to watch, places no per-task review can
+reach by construction. Those four are the evidence for the final broad review.
 
 ### Lessons
 
-- **A mutation turning a test red does not prove the test watches the
-  property it claims to** — it has to go red for the *right* reason. Choosing
-  your own mutations tends to mean choosing ones your own tests already
-  defend; a reviewer's mutation is the one that finds the gap.
+- **A mutation turning a test red does not prove the test watches the property
+  it claims to.** It has to go red for the *right* reason. Choosing your own
+  mutations tends to mean choosing ones your own tests already defend; a
+  reviewer's mutation is the one that finds the gap.
 - **"I haven't found one" and "none exists" are not the same claim.** A
   docstring or a report that states the stronger one without the evidence to
   back it is a defect in its own right, the same class as a figure with no
   denominator.
 - **Behavioural tests cannot detect a duplication**, because two copies of the
-  same logic behave identically right up until the day they diverge — which is
-  exactly the day a Critical is born. The mask-consolidation test compares
-  object *identity* across the three importers for this reason, not behaviour.
+  same logic behave identically right up until the day they diverge, and that
+  is the day a Critical is born. For this reason the mask-consolidation test
+  compares object *identity* across the three importers instead of behaviour.
 - **Don't predict by enumeration what you can wrap.** Five distinct paths made
   the parser crash instead of producing a quarantine row (`NaN`/infinity, a
   NUL byte, a lone UTF-16 surrogate, a `bigint` overflow, an integer too large
-  for `str()`/`repr()`), and none of them came from re-reading the spec — all
+  for `str()`/`repr()`), and none of them came from re-reading the spec: all
   five came from asking "what can the source send that this conversion can't
   survive?" A sixth appeared only when someone audited the *class* of the
   problem instead of another case of it.
 - **Each truth lives where its source is, and is never copied.** What *is*
   duplicated on purpose is the *check*: the store's mirror of the mask CHECKs
-  is valuable precisely because it does not trust the parser's own
-  classification.
+  is worth having because it does not trust the parser's own classification.
 - **Commit before mutating.** The mutation harness restores with
-  `git checkout --`, and anything not committed does not survive it — costing
-  a full round once, on this unit, to two different agents independently.
-- A new variant of the house defect, not seen before this unit: **not a guard
-  that fails to watch, but an inventory nobody consults** — a complete,
-  correct list (`_RANGOS_ENTEROS`) sitting next to code that never looked at
-  it.
+  `git checkout --`, and anything not committed does not survive it. On this
+  unit that cost a full round once, to two different agents independently.
+- A new variant of the house defect, not seen before this unit: **an inventory
+  nobody consults**, where before it was a guard that fails to watch: a
+  complete, correct list (`_RANGOS_ENTEROS`) sitting next to code that never
+  looked at it.
 
 ### The coordinator was wrong four times
 
-1. **Widening the mask CHECK without moving its predicate** (defect #15
-   above) was decided on "zero of 291 fixture organisation names contain an
-   asterisk" — an inference over free text that 291 different public
+1. **Widening the mask CHECK without moving its predicate** (defect #15 above)
+   was decided on "zero of 291 fixture organisation names contain an
+   asterisk", an inference over free text that 291 different public
    administrations fill in, not a measurement of the property it was meant to
    protect.
-2. **The suite baseline carried over from a previous session as 280 passed /
-   7 deselected**, when the real figure on this branch was 296/8 — unit 2's
+2. **The suite baseline carried over from a previous session as 280 passed / 7
+   deselected**, when the real figure on this branch was 296/8: unit 2's
    Gherkin scenarios had been merged after that number was taken. Task 2's own
    implementer measured 296/8 directly and was right to say so.
 3. **An "84.2%" coverage figure was given with no denominator.** 505/600 is
    84.2% over the whole fixture day, but the only population that ever reaches
-   L1 is organisations, where the same numerator is 199/291 = 68.4% — the only
-   figure comparable to `08-measurements.md`'s corpus-wide 67.8%.
+   L1 is organisations, where the same numerator is 199/291 = 68.4%, and that
+   is the only figure comparable to `08-measurements.md`'s corpus-wide 67.8%.
 4. **"Closed by construction" about the L0 coordinates surviving a re-page or
    a reorder was false**, and was only caught because verification was sent to
    the code instead of trusting the reasoning behind it: `paginas_redactadas.leer_ventana`
@@ -1989,10 +1990,10 @@ final broad review, stated as evidence rather than as process.
 
 ### Reviews
 
-Several parallel or sequential tracks, each independently reviewed, most across
-multiple rounds — the full detail lives in
+The unit ran as several parallel or sequential tracks, each independently
+reviewed, most across multiple rounds. The full detail lives in
 `.superpowers/sdd/unidad-4-l1/progress.md` and its `revision-*.md`/
-`rerevision-*.md` siblings; this is the shape of it.
+`rerevision-*.md` siblings.
 
 **Schema** (`migraciones/0007_l1_concesiones.sql`, task 1): three rounds after
 the first review found 3 Critical (a bare `numeric` accepting `NaN`/`Infinity`
@@ -2001,111 +2002,109 @@ with `NaN >= 0` true in the money columns; `cuarentena`'s coordinates missing
 honest label for a CHECK rejection). A re-review after the fixes found six
 more places where a comment asserted something the file itself disproved, and
 a fourth and largest hole in the completeness net (`NOT NULL` lives in
-`pg_attribute`, escaping both `pg_constraint` and `pg_index` — 23 of 30 and 12
+`pg_attribute`, escaping both `pg_constraint` and `pg_index`; 23 of 30 and 12
 of 15 columns of the two tables were unwatched). Closed and frozen after a
 third round; the coordinator's own script re-extracted all 38 constraint-like
 identifiers named in the file and matched them against the schema by hand
 before agreeing.
 
-**`paginas_redactadas.leer_ventana` and the read-side refactor it shares with `cobertura()`**
-(task 2): the review's Critical was instance #12
-above — coordinates tested on a single page with a single observation. Three
-fix rounds: the first closed that Critical plus the C1 cost finding (106 MB
-read to return six integers, cut to 414 characters); the second, raised by
-the implementer rather than the review, made the "with contents" and
-"without contents" rows two distinct types instead of one silently returning
+**`paginas_redactadas.leer_ventana` and the read-side refactor it shares with
+`cobertura()`** (task 2): the review's Critical was instance #12 above:
+coordinates tested on a single page with a single observation. Three fix
+rounds: the first closed that Critical plus the C1 cost finding (106 MB read
+to return six integers, cut to 414 characters); the second, raised by the
+implementer rather than the review, made the "with contents" and "without
+contents" rows two distinct types instead of one silently returning
 `contenido=None`; the third chased the review's re-opened Important to its
-root cause — two hand-written SQL column lists that could desynchronise —
-until the fetch and the row construction shared one `_fields` tuple and could
-not drift apart. A re-revision confirmed the fix by trying the reviewer's own
+root cause (two hand-written SQL column lists that could desynchronise) until
+the fetch and the row construction shared one `_fields` tuple and could not
+drift apart. A re-revision confirmed the fix by trying the reviewer's own
 alternative mutation and showing it now fails by exception, not by the
-comparison it used
-to defeat.
+comparison it used to defeat.
 
 **The pure parser** (`parseo/concesiones.py`, task 3): the largest single
-review — 2 Critical, 10 Important, 5 Minor on the first pass, across five
-correction rounds culminating in a fresh implementer for the last two (the
-project's own rule for repeated rounds on the same file). Findings included
-the load-bearing two-hash decision itself unwatched (Q-1), a bare
-`decimal.InvalidOperation` reachable end-to-end through a `NaN` in the raw
-JSON, and — the other half of a bug an earlier round believed it had already
-closed — nine columns that accepted any type at all where the migration
-demanded text (the integer side had been closed; the text side had not).
-Closed with
-a 22-field sweep proving each field independently caught by its own mutation,
-and an `xfail(strict=True)` recording (rather than hiding) the one known
-purity leak that this unit later closed for real.
+review: 2 Critical, 10 Important, 5 Minor on the first pass, across five
+correction rounds, the last two by a fresh implementer (the project's own rule
+for repeated rounds on the same file). Findings included the load-bearing
+two-hash decision itself unwatched (Q-1), a bare `decimal.InvalidOperation`
+reachable end-to-end through a `NaN` in the raw JSON, and nine columns that
+accepted any type at all where the migration demanded text, the other half of
+a bug an earlier round believed it had already closed (the integer side had
+been closed; the text side had not). Closed with a 22-field sweep proving each
+field independently caught by its own mutation, and an `xfail(strict=True)`
+recording (rather than hiding) the one known purity leak that this unit later
+closed for real.
 
-**The versioned store** (`db/concesiones_versionadas.py`, task 4, **opus**): three rounds, the
-third self-initiated by the implementer rather than raised by a review. The
-first review's one Critical was instance #15's downstream effect — the
-mask-widening gap — closed with a Python-side mirror deciding by asterisk
-position before touching Postgres. The second round closed four more crash
-paths a fresh audit kept finding (a NUL byte surviving JSON serialisation, a
-`bigint` overflow, a lone UTF-16 surrogate breaking the hash function, an
-integer too large for Python's own `str()`/`repr()` limit) and made the
-`cuarentenar` callback a mandatory argument instead of an optional return key;
-the third tied `_RANGOS_ENTEROS` to `pg_attribute` instead of a hand-written
-list of columns.
+**The versioned store** (`db/concesiones_versionadas.py`, task 4, **opus**):
+three rounds, the third self-initiated by the implementer rather than raised
+by a review. The first review's one Critical was instance #15's downstream
+effect, the mask-widening gap, closed with a Python-side mirror deciding by
+asterisk position before touching Postgres. The second round closed four more
+crash paths a fresh audit kept finding (a NUL byte surviving JSON
+serialisation, a `bigint` overflow, a lone UTF-16 surrogate breaking the hash
+function, an integer too large for Python's own `str()`/`repr()` limit) and
+made the `cuarentenar` callback a mandatory argument instead of an optional
+return key; the third tied `_RANGOS_ENTEROS` to `pg_attribute` instead of a
+hand-written list of columns.
 
 **Integration cleanup and the mask consolidation**: the cleanup review was the
-only clean one in the unit — zero findings — after moving the canonical
-serialiser out of `db/paginas_redactadas.py` and closing the three cross-cutting gaps task 4's
-review had surfaced (a non-initial asterisk, unsanitised quarantine text, a
-lone surrogate) with an explicit decision on *where* each belongs (schema
-facts stay in the store; function-boundary facts stay in the parser). The mask
-consolidation moved the one definition into `boe_agent.mascara` and pinned the
-non-duplication with an object-identity test, not a behavioural one — see
-"Lessons" above.
+only clean one in the unit (zero findings), after moving the canonical
+serialiser out of `db/paginas_redactadas.py` and closing the three
+cross-cutting gaps task 4's review had surfaced (a non-initial asterisk,
+unsanitised quarantine text, a lone surrogate) with an explicit decision on
+*where* each belongs (schema facts stay in the store; function-boundary facts
+stay in the parser). The mask consolidation moved the one definition into
+`boe_agent.mascara` and pinned the non-duplication with an object-identity
+test, not a behavioural one (see "Lessons" above).
 
 **The conductor** (`proyeccion.py`, task 5): two rounds. The first review's
 Critical was instance #17 above; the second closed it and confirmed, on
 re-revision, that the acceptance criterion for network-free reprocessing was
-demonstrated as a *protected property* — six import forms injected and all six
+demonstrated as a *protected property* (six import forms injected and all six
 caught, `Cliente.__init__` and the whole HTTP transport exploding, the socket
-closed outside localhost — not merely as a fact about one run that happened
+closed outside localhost), not merely as a fact about one run that happened
 not to call out.
 
 **Branch-wide review, before merging into `construccion/unidad-4`**: every
 task above passed its own review; this one reads the 24 changed source files
-(not the diff — 13,253 lines was judged too much for one person to read
+(not the diff: 13,253 lines was judged too much for one person to read
 carefully) split across three independent, concurrent passes, because each
 task's review could only ever see its own file.
 
 - *Cross-module seams* (opus): six end-to-end properties, with an explicit
   brief to find whatever one module assumes the next one guarantees and
   nothing actually watches. Found the two Critical seam defects described
-  under "Guards added" above — `ids_cuarentenados` never reaching the store
+  under "Guards added" above: `ids_cuarentenados` never reaching the store
   from the parser's own quarantines (289 of 291 current records of a day
   tombstoned by editing one taxonomy description, reconciliation still `True`)
   and a new break on an already-resolved quarantine row disappearing whole
   through `ON CONFLICT DO NOTHING` plus two callers that discarded the `bool`
-  meant to catch exactly that — plus Important 3-5 (`IdRepetido`,
-  "zero SQL" not holding through the driver, `reparseada` verified in only
-  one of the unit's three layers). Clean otherwise: no private individual
+  meant to catch exactly that. It also found Important 3-5 (`IdRepetido`,
+  "zero SQL" not holding through the driver, `reparseada` verified in only one
+  of the unit's three layers). Clean otherwise: no private individual
   persisted through any of four defences, no `DELETE`, `LoteVacio` and
   `VentanaAjena` both survive crossing the driver.
 - *Acceptance-gate teeth* (opus): all 16 scenarios, one by one, each broken
-  against the property its own title claims — 23 mutations tried for the 10
-  the implementer had declared. Found the three Critical and three Major
-  gaps folded into "Acceptance criteria, verified in Gherkin" above: the
-  reprocess scenario grading itself on the driver's own report instead of the
-  table (16 green with 2 of 291 records actually written); a network escape
-  through an import alias `monkeypatch.setattr` did not reach; five of the
-  sixteen scenarios exercising a scanner that lives only in the test file
-  while their title promised the driver.
+  against the property its own title claims: 23 mutations tried for the 10 the
+  implementer had declared. Found the three Critical and three Major gaps
+  folded into "Acceptance criteria, verified in Gherkin" above: the reprocess
+  scenario grading itself on the driver's own report instead of the table (16
+  green with 2 of 291 records actually written); a network escape through an
+  import alias `monkeypatch.setattr` did not reach; five of the sixteen
+  scenarios exercising a scanner that lives only in the test file while their
+  title promised the driver.
 - *Documentary accuracy* (sonnet): every checkable claim in this section and
-  in `AGENTS.md`, re-measured against the code rather than trusted from this
-  notebook — 68 statements, none found false or unmeasurable. It is exactly
-  because this pass came *before* the two fix rounds above that this section
-  went stale again within the same day: a document can be accurate the moment
-  it is checked and wrong an hour later once the code it describes moves.
+  in `AGENTS.md`, re-measured against the code instead of trusted from this
+  notebook: 68 statements, none found false or unmeasurable. This pass came
+  *before* the two fix rounds above, so this section went stale again within
+  the same day. A document can be accurate the moment it is checked and wrong
+  an hour later once the code it describes moves.
 
 The two fix rounds this review produced were built in parallel, on disjoint
 files (`tests/bdd/features/**`/`test_bdd_unidad_4.py` for acceptance;
 `src/boe_agent/{db/l1,proyeccion}.py`/`test_l1.py`/`test_proyeccion.py` for
-seams), and merged without conflict — composing cleanly cost real care, since
-each round changed behaviour the other round's tests depended on. This
+seams), and merged without conflict. Composing them cleanly took real care,
+since each round changed behaviour the other round's tests depended on. This
 closing round is the third: making `ids_cuarentenados` mandatory now that the
 scope restriction that left it optional no longer applies, and bringing this
 section and `AGENTS.md` back in line with what three rounds of fixes actually
@@ -2116,7 +2115,7 @@ changed.
 `docs/superpowers/specs/ingestion/IMPLEMENTATION-ORDER.md` §5: NIF extraction
 across name variants, an "unattributed" share that can be computed, a UTE
 flag, the raw name kept. What this unit hands it: `nif_beneficiario` per
-version (not per entity — the same NIF can appear on many `concesion` rows
+version (not per entity: the same NIF can appear on many `concesion` rows
 across many versions), `beneficiario_raw` verbatim, and `id_persona` kept
 specifically so unit 5 can check this unit's own NIF extraction against BDNS's
 own grouping rather than trusting either one blind.
@@ -2125,31 +2124,32 @@ own grouping rather than trusting either one blind.
 
 ## 13b. Unit 5 — open items named by the integration task. **Superseded by §14**
 
-This section is a placeholder for open items, written by unit 5's *integration*
-task (2026-09-13) so that what it could not close is named rather than lost. The
-unit's own section is written when the unit closes; the projection module
+This section is a placeholder for open items, written by unit 5's
+*integration* task (2026-09-13) so that nothing it could not close gets lost.
+The unit's own section is written when the unit closes; the projection module
 (`src/boe_agent/db/entidades.py`) does not exist yet.
 
 ### What the integration task closed
 
 Four branches (`u5/especificacion`, `u5/esquema`, `u5/fixturas`, and the NIF
-consolidation on `construccion/unidad-5`) were merged and three **seam defects**
-fixed — each one invisible from inside any single branch, which is the dominant
-failure mode this repository's phase-1 post-mortem identified:
+consolidation on `construccion/unidad-5`) were merged and three seam defects
+fixed. Each was invisible from inside any single branch, the dominant failure
+mode this repository's phase-1 post-mortem identified:
 
-- **`forma_juridica` was written twice and already disagreed.** Python returned
-  `nif[0]` unconditionally; the generated column returns NULL outside the
-  seventeen letters of Orden EHA/451/2008. The population owner decision O1.3
-  requires to be counted is `nif IS NOT NULL AND forma_juridica IS NULL`, so the
-  Python side would have published a zero where there are people. One definition
-  now, in `boe_agent.nif.LETRAS_DE_PERSONA_JURIDICA`, with the migration's copy
-  pinned by a **text** test — a behaviour test cannot detect a duplication.
+- **`forma_juridica` was written twice and already disagreed.** Python
+  returned `nif[0]` unconditionally; the generated column returns NULL outside
+  the seventeen letters of Orden EHA/451/2008. The population owner decision
+  O1.3 requires to be counted is `nif IS NOT NULL AND forma_juridica IS NULL`,
+  so the Python side would have published a zero where there are people. One
+  definition now, in `boe_agent.nif.LETRAS_DE_PERSONA_JURIDICA`, with the
+  migration's copy pinned by a **text** test, because a behaviour test cannot
+  detect a duplication.
 - **Python's `$` is not POSIX's `$`.** `boe_agent.nif` accepted `'Q2866001G\n'`
   and the CHECK did not. Fixed with `\Z` on both sides in one commit.
-- **The `K`/`L`/`M` half of the natural-person predicate had no negative case**,
-  so a bare prefix check passed the whole suite — and that bare prefix check is
-  what the fixtures guard actually uses, so the two branches disagreed in
-  silence about values `extraer_nif` really produces.
+- **The `K`/`L`/`M` half of the natural-person predicate had no negative
+  case**, so a bare prefix check passed the whole suite. That bare prefix
+  check is what the fixtures guard actually uses, so the two branches
+  disagreed in silence about values `extraer_nif` really produces.
 
 ### Open, and named
 
@@ -2159,9 +2159,9 @@ failure mode this repository's phase-1 post-mortem identified:
 2. **There is still no `0009` in any branch, and three candidates now compete for
    it**: the `concesion (fecha_concesion)` index, the `sin_observacion_vigente`
    fix, and any future correction to `0008` once it is applied.
-3. ~~**`AGENTS.md` does not mention `0008`, `entidad` or `entidad_nombre`**~~ —
-   **CLOSED** at the unit's close: `AGENTS.md` now names all three. Items 1, 2, 4, 5
-   and 6 remain open and are unit 6's inheritance.
+3. ~~**`AGENTS.md` does not mention `0008`, `entidad` or `entidad_nombre`**~~.
+   **CLOSED** at the unit's close: `AGENTS.md` now names all three. Items 1,
+   2, 4, 5 and 6 remain open and are unit 6's inheritance.
 4. **`veces` counts current rows and the schema cannot enforce it**; it only
    guarantees that zero fits.
 5. **Not measured: whether an `idPersona` from the no-NIF bucket also appears
@@ -2173,6 +2173,44 @@ failure mode this repository's phase-1 post-mortem identified:
    `storage/01-model.md` now say so.
 
 ---
+
+## 59. The humanizer pass: every tracked Markdown file rewritten in plain prose. Done 2026-10-17, branch `humanizer`
+
+The owner asked on 2026-10-17 to "use humanizer into the whole project" and, asked for the scope, chose every
+Markdown file, this one included. The branch is cut from `main` `c138cab`. Prose only: no code, migration, figure or
+test changed, apart from one line number in a test comment.
+
+- 119 of the 142 tracked Markdown files changed; the other 23 had nothing to fix. Em dashes in prose
+  (outside code and headings) went from 2,579 to 70. The 70 left are empty table cells, verbatim quotations, and the
+  paragraphs a page marks as kept as written. Decorative bold, "not X but Y" contrasts, one-line closers, run-ups
+  and stock words went too. The rules came from the `humanizer` skill and the owner's list in the global
+  `CLAUDE.md`. Twenty subagents did the rewriting (Opus for the living docs and this file, Sonnet for dated specs
+  and plans), each on its own files; this file was cut into six chunks and joined back byte for byte.
+- Headings, fenced blocks, inline code, link targets, quotations, the `Cited by:` lines
+  and the excerpts in `notas-citadas/` (inside fences) stayed byte for byte. A script compared every file with `c138cab`: no
+  figure, code span, link, id, §-reference, SHA or heading was lost or added. `AGENTS.md` keeps
+  `**Twenty-two entry points**`.
+- 23 files are cited by line number elsewhere. In those, the blocks (runs of non-blank lines)
+  kept their count and order, and each citation was moved to the line in the same block whose text matches best:
+  53 citations, almost all in `notas-citadas/`, plus `08-measurements.md:133` → `:135` in this file, the BDD
+  design and a comment in `tests/fuentes/test_filtros_diferenciales.py`. The three lines the frozen migrations cite
+  (`01-model.md:13` and `:20`, `05-scope-rules.md:27`) did not move. `0007`'s `05-scope-rules.md:27` was already off
+  before this pass: the payer-key line it quotes is line 31.
+- `tests/apoyo/test_puntos_de_entrada.py`, the one test that reads a Markdown file, passes (2 tests). The rest
+  of the suite was not re-run, since no code changed.
+- The rewriters found these and left them as written (dated records; the owner decides):
+  - `estado-actual.md`, the read-only paragraph: it argues that read-only is not no-network (`conciliacion` makes
+    ~15 requests), and its bold line states the converse.
+  - `arquitectura.md` says "nineteen" entry points; `AGENTS.md` says twenty-two.
+  - The unit 9 spec: §1.2 says three of four days were chosen for being unusual, §7 says two; §2.1 calls March the
+    only counted month while §1.2's table counts three other days.
+  - The S7 spec: §2 says "Those six" after seven items; §3.3 says 4 for Defensa where §1.6 gives 2 NIFs.
+  - The S8 spec: §1.2 points to §8 for provenance, which is in §10.
+  - This file: §11 announces three things and lists four; §13's "none surviving either of the other two's" has no
+    clear referent; §30 says seven mutations over six bullets (the first counts as two).
+  - The guardrails research note, §1: "así que hoy es un canal de datos de confianza" may mean the opposite.
+  - `tests/fixtures/README.md`: "sesenta líneas más abajo" was about 78 lines before this pass.
+  - Typo "anotates" in the revision-correcciones spec.
 
 ## 58. A2 + A3 — what was bought (CPV) and whether the winner is an SME (`es_pyme`), stored on `contrato`. Done 2026-10-16, branch `a2-a3`
 
@@ -2319,7 +2357,7 @@ Not done here: the web pages were checked by tests, not in a browser (the demo r
 Asked by the owner on 2026-10-16 ("improve [the test setup] to avoid spending so much time"). Cut from `main`
 `4efe6d6`; `main` merged back in at `d686345` (A8, `0033`) before the last run.
 
-Measured first: the offline suite took **15 min 38 s** on `main` (3,649 passed), with 86 s of Python CPU — the rest was
+Measured first: the offline suite took **15 min 38 s** on `main` (3,649 passed), with 86 s of Python CPU; the rest was
 waiting on Postgres. 2,171 tests use the database, and each of the 67 call sites of
 `aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)` migrated a fresh database every time. A scratchpad benchmark (median of
 15, `postgres:16-alpine`) put a fresh database plus every migration at 382 ms (295 ms with `fsync=off`) and a
@@ -2335,8 +2373,8 @@ Facts:
   its databases are thrown away. 5433 and 5434 are untouched;
 - moved to the template: 59 fixtures (one of them A8's `tests/db/test_periodo.py`, after the merge) and 11 tests
   that migrated in their body (now `@pytest.mark.usefixtures("conexion_migrada")`);
-- **left migrating by hand, on purpose**: the migration tests, the partial-`aplicar` tests, `test_modelo_real`
-  (skips before migrating), `test_definiciones_vigentes`' module-scoped `catalogo`, and **`tests/bdd/`** — pytest-bdd
+- **left migrating by hand, on purpose**: the migration tests, the partial-`aplicar` tests, `test_modelo_real` (skips
+  before migrating), `test_definiciones_vigentes`' module-scoped `catalogo`, and **`tests/bdd/`**, because pytest-bdd
   steps request fixtures at run time (`request.getfixturevalue`), outside the closure the copy is chosen from. The
   first full run caught exactly that: 47 scenarios failed on the guard above, none silently; the seven BDD modules
   went back to their own `conn`;
@@ -2527,12 +2565,12 @@ truth pass E1–E6 with F2–F3. Leave the A items for me to rank."*
 
 **The review** ran six read-only reviewers (five Opus, one Sonnet): ingestion against its spec; storage, post-processing
 and the demo against theirs; business logic in the BDNS half; business logic in the BOE half, the serving layer and the
-demo; the documents against each other and the code; readability for an agent. The controller re-checked their
-strongest claims by hand. Suite at `2b84fd5`: 1,495 + 94 + 1,995 = 3,584. Its verdict: every unit is built except P6 and
-the loads; four things the specs treat as foundations have no unit (BDNS convocatorias and with them `finalidad`, CPV,
+demo; the documents against each other and the code; readability for an agent. The controller re-checked their strongest
+claims by hand. Suite at `2b84fd5`: 1,495 + 94 + 1,995 = 3,584. Its verdict: every unit is built except P6 and the
+loads; four things the specs treat as foundations have no unit (BDNS convocatorias and with them `finalidad`, CPV,
 `es_pyme`, awardees in `entidad`); the queue could not run the daily re-sweep; and most documents besides `AGENTS.md`
-were stale enough to mislead. The whole list — A spec gaps, B logic, C chat, D code not needed, E documents, F
-readability — is in [`pendientes.md`](docs/superpowers/specs/pendientes.md), which is now the one register of what waits.
+were stale enough to mislead. The whole list (A spec gaps, B logic, C chat, D code not needed, E documents, F
+readability) is in [`pendientes.md`](docs/superpowers/specs/pendientes.md), which is now the one register of what waits.
 
 Facts:
 - design [`2026-10-15-revision-correcciones-design.md`](docs/superpowers/specs/2026-10-15-revision-correcciones-design.md);
@@ -2558,13 +2596,13 @@ Facts:
   through the queue. B1 and B7 add 14 tests between them. The adversarial review found a sibling: `PaginacionIncompleta`'s repeated-page message carried the
   `id` of the first record of an **unfiltered** page into `conteos_dia.error_accion`; the `id` is gone, with a test.
 - **B3, the BDNS quarantine counts each record once** (`1e3def6`, `0af7593`). A record failing again after a re-page or a
-  parser bump got a new pending row while the old one stayed open forever, so `v_cobertura` counted it once per row in
-  both terms, and the reconciliation's "retained by our quarantine" counted its euros as often. Now the projection closes
-  every pending row of the window it re-judged — another observation or another parser — as **superseded**
-  (`marcar_sustituida`: `resuelta_en` and a note in `detalle`; admitted still wins), reports `N sustituidas` per window and
-  in `reprocesar_cuarentena`, and `0032` counts records, not rows, with a companion `cuarentena con concesion vigente`
-  (the mirror of S9e's for contracts). `retencion_de_cuarentena` counts each record once and leaves out one whose current
-  version is in **the same cell** of the reconciliation — same year, same NIF or, without one, same `idPersona`.
+  parser bump got a new pending row while the old one stayed open forever, so `v_cobertura` counted it once per row in both
+  terms, and the reconciliation's "retained by our quarantine" counted its euros as often. Now the projection closes every
+  pending row of the window it re-judged (another observation or another parser) as **superseded** (`marcar_sustituida`:
+  `resuelta_en` and a note in `detalle`; admitted still wins), reports `N sustituidas` per window and in
+  `reprocesar_cuarentena`, and `0032` counts records, not rows, with a companion `cuarentena con concesion vigente` (the
+  mirror of S9e's for contracts). `retencion_de_cuarentena` counts each record once and leaves out one whose current
+  version is in **the same cell** of the reconciliation: same year, same NIF or, without one, same `idPersona`.
 - **B4, two rows say whether L1 holds what L0 holds** (`0032`). `concesiones / ventanas de L0 sin reflejo en L1` compares
   each window's current-cut count with its records in L1 (a count check, and its population says so);
   `contratos / formalizaciones de L0 sin contrato ni cuarentena` reads the parser's own modalidad test, bound to
@@ -2584,12 +2622,12 @@ Facts:
 
 No blocker; the SQL of `0032` held (every numerator within its denominator, the timestamptz record key consistent within
 each statement) and the projection never closes a live row. Found and fixed:
-1. **The re-sweep recipe never projected** — every place it appeared said `rebarrer` then `procesar`, and `procesar`
+1. **The re-sweep recipe never projected.** Every place it appeared said `rebarrer` then `procesar`, and `procesar`
    writes L0 only. Fixed in the documents; the recipe is BDNS's.
-2. **Retention left a record out by `id` alone** — with the beneficiary corrected or the date in another year its euros
-  were in no cell of L1, and the test that pinned the rule seeded exactly that case. Narrowed to the same cell; three
-  tests, red under "any current version", without the year bounds, and without the `idPersona` branch.
-3. **§52 was cited ten times and did not exist** — this section.
+2. **Retention left a record out by `id` alone.** With the beneficiary corrected or the date in another year its euros
+   were in no cell of L1, and the test that pinned the rule seeded exactly that case. Narrowed to the same cell; three
+   tests, red under "any current version", without the year bounds, and without the `idPersona` branch.
+3. **§52 was cited ten times and did not exist.** This section is §52.
 4. `PaginacionIncompleta`'s `id` (above); `reprocesar_cuarentena` without `sustituidas` (added, red without the sum);
    `marcar_sustituida` could re-stamp a row another projection had just closed (`AND resuelta_en IS NULL`, untested race);
    `AGENTS.md` claimed every done-when met (S2's `finalidad` and S6's deserted lots are not).
@@ -2601,16 +2639,16 @@ reflection row sums a cut the code refuses (B6's shrinking day); `v_cobertura`'s
 ### Mutations
 
 Implementers: 17 for B1 and B7, 50 for B3 and B4, each red and restored byte-identical. The controller re-ran four of
-them (two per implementer); one, the open-quarantine check of the formalización row, stayed green in `test_vistas.py -k
-formalizacion` and went red in `test_proyeccion_boe.py::TestLasFormalizacionesDeL0SeVenEnL1` — covered, in another file.
-The review fixes: four more by the controller (three on the retention rule, one on `reprocesar_cuarentena`'s sum,
-mutated by occurrence), each red, and the paging test seen red before its fix.
+them (two per implementer); one, the open-quarantine check of the formalización row, stayed green in
+`test_vistas.py -k formalizacion` and went red in `test_proyeccion_boe.py::TestLasFormalizacionesDeL0SeVenEnL1`, so it
+is covered, in another file. The review fixes: four more by the controller (three on the retention rule, one on
+`reprocesar_cuarentena`'s sum, mutated by occurrence), each red, and the paging test seen red before its fix.
 
 ### The code review, and its fixes
 
 Asked for by the owner the same day (`/code-review`, two axes against `main`: the repository's
 standards and the specs, one reviewer each). No hard breach of a standard. Fixed at the owner's
-word — *"Fix the spec findings … and standards items 1, 3 and 4, then merge and push"*:
+word (*"Fix the spec findings … and standards items 1, 3 and 4, then merge and push"*):
 - `cola rebarrer` printed `m rearmadas` without its denominator; now `m/total rearmadas [dias del
   rango]`. Both command tests were changed first and seen red.
 - `grandesbeneficiarios`' repeated-page `PaginacionIncompleta` carried the first row's
@@ -2644,8 +2682,8 @@ deselected**, the same count (no test added; two expectations changed, one asser
   fingerprint `3ef39f777eb8`, so the model is re-baked and re-scored;
 - **merge and push** (O-4). The main checkout has an untracked `.claude/skills/verify/SKILL.md` (the old copy): it has
   to be moved aside before the merge, which brings the tracked one. The untracked `.agents/skills/verify/` there is not
-  this branch's — a copy whose launch.json line names a `.Codex/` that does not exist; *(2026-10-15: the owner said
-  merge and push with the code review's fixes, above, which replace that copy with a tracked symlink)*
+  this branch's: it is a copy whose launch.json line names a `.Codex/` that does not exist; *(2026-10-15: the owner
+  said merge and push with the code review's fixes, above, which replace that copy with a tracked symlink)*
 - the A items, to rank; everything else in `pendientes.md`.
 
 ---
@@ -2886,8 +2924,8 @@ adversarial review's fixes (one wrong deletion back, two rules added; below); **
     - the per-contract rows counting rows, not lots;
     - six search rules: the normaliser `IMMUTABLE STRICT`, every index normalising, GIN over `spanish`, partial on versioned
       tables, every function normalising both query and column, and `STABLE SQL`.
-  - Each moved rule is red when its last definition breaks it. Leaving out any of these broke the review's "all replaceable":
-    it was wrong for these 10 rules.
+  - Each moved rule is red when its last definition breaks it. The review called them "all replaceable", which was wrong for
+    these 10 rules: leaving out any of them would have left its rule unchecked.
 - **(c) Binds SQL literals to living Python.** Kept: `test_ruta_convocatoria_texto.py`'s 4, re-pointed to the last
   definition. `test_ventanas_barridas_texto.py` and the `dominio`/`parseo` bindings are untouched.
 - **(d) Tripwires** such as `posteriores == ["0030…", "0031…"]`. Deleted.
@@ -3237,9 +3275,9 @@ and an adversarial review (Opus). No migration, no behaviour change in `src/`, z
 | bdd: vacuous steps only (T7) | 2 | 0 | `ee53865` |
 | controller (`c88c724`, `7e1d902`, `180dd57`) | 1, less the one T3 got wrong | 14 | — |
 
-**The rule for each deletion.** A *dup* went only after the mutation it catches — applied to `src/` or to a migration, then
-restored byte-identical (`git diff --quiet -- src migraciones`, frozen files' sha256 re-checked) — turned both it and its named
-covering test red. A *cannot-fail*, *existence-only*, *implementation-detail* or *dead-subject* test went on reading. Where the
+**The rule for each deletion.** A *dup* went only after the mutation it catches turned both it and its named covering test
+red. Each mutation was applied to `src/` or to a migration, then restored byte-identical
+(`git diff --quiet -- src migraciones`, frozen files' sha256 re-checked). A *cannot-fail*, *existence-only*, *implementation-detail* or *dead-subject* test went on reading. Where the
 cover stayed green, the test stayed: T1 held back `test_un_comprador_distinto_sobre_el_mismo_grano_abre_version_nueva`, the
 controller strengthened its cover (below), and then it went.
 
@@ -3253,8 +3291,8 @@ controller strengthened its cover (below), and then it went.
    `conn = conectar()` moved to the top of `_main`.
 3. **`concesion_importes_no_negativos`, each half alone** (§1.3): the `ayuda_equivalente` NaN/Infinity test had the `importe`
    test's body. It now sets only `ayuda_equivalente='Infinity'` (with `importe=1000` and a coherent flag); red with that half of
-   `0007`'s CHECK dropped, which the old test survived. The controller found the mirror image — both `importe` tests also set a
-   bad `ayuda_equivalente`, so dropping the `importe` half left them green — and isolated them the same way (`importe=-1` and
+   `0007`'s CHECK dropped, which the old test survived. The controller found the mirror image: both `importe` tests also set a
+   bad `ayuda_equivalente`, so dropping the `importe` half left them green. It isolated them the same way (`importe=-1` and
    `importe` NaN/Infinity, each with `ayuda_equivalente=1000` and the flag the bandera CHECK needs). Red with the `importe` half
    dropped; `0007`'s sha256 re-checked.
 4. **`TestFormaDeLasColumnas` exists again** (§1.4): `test_entidades_esquema.py` deferred to it and it existed nowhere. It pins
@@ -3266,21 +3304,21 @@ controller strengthened its cover (below), and then it went.
    source-text tests, and left the docstring stale. T6b rebuilt them on `ast`; the controller took them out again and the
    docstring now gives the history.
 6. **Two BDNS failure modes tested offline** (§1.6): mode 6 (`ERR_MANTENIMIENTO_BBDD`, the measured 165-byte 200 body,
-   `CUERPO_MANTENIMIENTO`) through `total_elements`, `contar_dia` and `recorrer_dia` — red, all three, with rung 8 off; mode 3 on
-   the JSON path (a latin-1 200 that is valid JSON read as latin-1) — red with a latin-1 fallback in `_get_json_una_vez`, which
-   until now survived all of `tests/red` and `tests/fuentes`.
+   `CUERPO_MANTENIMIENTO`) through `total_elements`, `contar_dia` and `recorrer_dia`, all three red with rung 8 off; mode 3 on
+   the JSON path (a latin-1 200 that is valid JSON read as latin-1), red with a latin-1 fallback in `_get_json_una_vez`, a
+   mutation that until now survived all of `tests/red` and `tests/fuentes`.
 7. **The import guards** (§1.7): `TestDominioSoloImportaEstandar` walks the whole tree (`ast.walk`), resolves relative imports
-   and refuses network names — red on four mutations of `dominio/calendario.py` (an indented `from ..red import cliente`, the
-   same at top level, `import socket` in a function, top-level `import http.client`) that the old test passed. New
+   and refuses network names. It is red on four mutations of `dominio/calendario.py` that the old test passed: an indented
+   `from ..red import cliente`, the same at top level, `import socket` in a function, top-level `import http.client`. New
    `tests/guardas/test_capas.py` holds AGENTS.md's layer rules (five, seven after the review below) with a synthetic positive
-   control for each — red on one `src/` mutation per rule; no rule is broken in `src/` today, so there is no allowlist.
+   control for each, and is red on one `src/` mutation per rule; no rule is broken in `src/` today, so there is no allowlist.
    `proyeccion_boe`'s own `inspect`-based walk gave way to the shared `nombres_de_red_importados` (red with `import socket`
    inside `_main`, which the old walk passed), and it joins the "production modules pass clean" list. The shared resolver is
    `tests/apoyo/importaciones.py`.
 8. **Docstrings that claimed kills their tests did not make** (§1.8): the barrido five-counter test now gives each action a
-   different count (1 to 5), so an `ingerida↔sin_cambios` swap in `_CONTADOR` goes red — it stayed green before;
+   different count (1 to 5), so an `ingerida↔sin_cambios` swap in `_CONTADOR`, green before, now goes red;
    `test_cierra_siempre_la_conexion` in `test_convocantes.py` and `test_organos.py` now makes the projection raise and asserts
-   the connection closed — red with `close()` moved out of `finally`, which the old test survived. The other three §1.8 tests
+   the connection closed, red with `close()` moved out of `finally`, which the old test survived. The other three §1.8 tests
    went as §4 rows.
 9. **§1.10, `ids_cuarentenados` and `VentanaMenguada` in the store's own tests** (controller, `180dd57`): no test passed a
    non-empty `ids_cuarentenados`, and three imports for the merma guard sat unused. `TestLosIdsCuarentenadosNoRecibenLapida`:
@@ -3327,13 +3365,13 @@ and every new test against its claim):
 - **The `conteo-fallido` scenario's "never folded into a sum" stays as it was.** It is vacuous, but no production function adds
   several source counts, so there is nothing to tie it to.
 - **`@red` rows untouched** (the 26143 fold, `assert documentado > 0`, unit 7's stub): changing them needs a live run.
-- **Plans and this file's older sections still name deleted tests** (`docs/superpowers/plans/…`, line 3581 here). They are
+- **Plans and this file's older sections still name deleted tests** (`docs/superpowers/plans/…`, line 3619 here). They are
   records, left as written.
 
 ### Measured
 
-- **Suite:** **3,907 passed, 12 deselected, 1 xfailed** offline at `180dd57` — `tests/db` 1,777, the rest 2,130 — (code; the commit after it is this file and the review); at `7e1d902`, before the
-  review's round, 3,892 passed — `tests/db` 1,773, the rest 2,119.
+- **Suite:** **3,907 passed, 12 deselected, 1 xfailed** offline at `180dd57` (`tests/db` 1,777, the rest 2,130), which is code; the commit after it is this file and the review. At `7e1d902`, before the
+  review's round, 3,892 passed (`tests/db` 1,773, the rest 2,119).
 - **The `httpx` leak, measured** (`python -I -c "import <mod>; print('httpx' in sys.modules)"`): `comandos.proyeccion` loads it
   through `fuentes.bdns`, which it imports for `ENDPOINT_CONCESIONES`, and again through `db.paginas_redactadas`, which it
   imports directly and through `db.concesiones_versionadas`; `parseo.concesiones`, which the xfail blamed, loads nothing.
@@ -3354,7 +3392,7 @@ and every new test against its claim):
   `ParadaDelRango.parciales` is still read by kept tests.
 - **Weak checks found on the way, kept:** `test_cobertura`'s "/" denominator check is near-vacuous (the labels already contain
   "/"); the `nif IS NULL` inside `entidad_nif_es_una_forma_publicada` is a no-op; `02-api-bdns.md` overstates how thin the
-  mode-6 defence is (`_total_elements_una_vez` and `_leer_sobre` also reject the body, with another message — the hole is real
+  mode-6 defence is (`_total_elements_una_vez` and `_leer_sobre` also reject the body, with another message; the hole is real
   for a `get_json` caller at the default `exige_advertencia=False`).
 - **Leftovers:** `CUERPO_MANTENIMIENTO`'s home (above); `TestLaUrlYLosCampos` now holds one test; the `dominio` stdlib rule
   lives in both `TestDominioSoloImportaEstandar` and `test_capas.py`.
@@ -3365,8 +3403,8 @@ and every new test against its claim):
 
 Asked for by the owner on 2026-10-09 (*"implement"*) after the research of 2026-10-08
 ([`2026-10-08-guardrails-chat-investigacion.md`](docs/superpowers/specs/2026-10-08-guardrails-chat-investigacion.md),
-two passes of a search–fetch–verify harness, 22 sources, 25 claims verified by three adversarial votes each). Built: the
-items of its list that need **no owner decision** — 1, 2, 3, 12, 13 and the retry-text invariant. Design
+two passes of a harness that searches, fetches and verifies, 22 sources, 25 claims verified by three adversarial votes each).
+Built: the items of its list that need **no owner decision**, which are 1, 2, 3, 12, 13 and the retry-text invariant. Design
 [`2026-10-09-unidad-g1-guardrails-chat-design.md`](docs/superpowers/specs/2026-10-09-unidad-g1-guardrails-chat-design.md).
 Zero live requests, no migration, 5433 untouched, **5434 not re-rolled** (its roles are the old file's until the owner runs
 `despliegue/roles_demo.sh` or `down -v`). The prompt, the huella `3ef39f777eb8` and the scores are unchanged. Merged into main as `0bbd506`.
@@ -3411,13 +3449,13 @@ Zero live requests, no migration, 5433 untouched, **5434 not re-rolled** (its ro
 - Checked live on 2026-10-09 with the baked gemma4 on the 5434 copy (old roles): a question naming a DNI comes back
   with `****5678*` in the heading and in the stdout line, the gate let the query run (23 s cold, 2.4 s warm), and the
   third question within the minute got the 429 page with `Retry-After`.
-- Nothing else moves: no figure, no prompt, no score.
+- No figure, prompt or score moved.
 
 ### Review fixes (2026-10-12)
 
 A two-axis review (standards against `AGENTS.md`, spec against the design and the research) of `99f290d` found four spec
 findings, all fixed, each test-first: **(1)** `roles_demo.sql` now starts `boe_demo_definidor` from zero on every run
-(`REVOKE ALL` on `public`, as for the chat role) so a stale grant does not survive a re-run — tests enumerate its `public`
+(`REVOKE ALL` on `public`, as for the chat role) so a stale grant does not survive a re-run; tests enumerate its `public`
 grants against the lists and re-run the file after a stray `GRANT`; **(2)** `LEEME.md` and the design say the proxy
 behind `BOE_DEMO_CABECERA_IP` must overwrite the header, not append (an appending proxy lets the client pick its address;
 the day and the slot still hold); **(3)** `sin_enlace()` runs before `contar`, so a copy that does not answer gives its
@@ -3454,14 +3492,14 @@ reviewed. Zero live requests, no migration, 5433 untouched; checked on the 5434 
    case changes on command lines, a wider operator check in the DW-22 test, the spec brought up to date; and a header that
    overflowed between 760 and 1,100 px, plus hidden separators that widened the page, both fixed.
 
-Also on the branch, **`4b4b5b2`**: two tests for DW-22's search wrappers — the raw text is compared only through `@@`, and each
-masked GIN index serves its own search.
+Also on the branch, **`4b4b5b2`**: two tests for DW-22's search wrappers. One checks that the raw text is compared only
+through `@@`, the other that each masked GIN index serves its own search.
 
 ### Decisions taken in the build
 
 - **The bar's colour carries a direction.** Problem shares go green → amber → red; "higher is better" labels
-  (`ventanas del mes barridas`, `completitud del sumario`) are inverted; three structural facts — `descartes de L0`,
-  `dinero en lotes compartidos`, `lote con varios adjudicatarios` — are **neutral** (slate), because they describe how the data
+  (`ventanas del mes barridas`, `completitud del sumario`) are inverted. Three structural facts (`descartes de L0`,
+  `dinero en lotes compartidos`, `lote con varios adjudicatarios`) are **neutral** (slate), because they describe how the data
   is, not a defect (`ETIQUETAS_NEUTRAS` in `forma.py`).
 - **The footer** says every figure is the one boe-agent computes, with nothing added. It does not say "without rounding": the
   percentages are printed with three decimals.
@@ -3606,7 +3644,7 @@ they name: `66dd5e7` (A13), `98fe731` (A6), `e0acd04` (A9), `30b0b2b` (A11), `5d
 The owner's request of 2026-10-06 was three things: try qwen and compare; cache the prefill (expecting a Modelfile); check whether
 the Mac has a GPU. A research agent (Fable) was launched on inference latency before the cloud. The full evidence, with every
 measurement table, the lever ranking and the sources, is in
-[`2026-10-06-demo-latencia.md`](docs/superpowers/specs/2026-10-06-demo-latencia.md); this is the record of what was decided and built.
+[`2026-10-06-demo-latencia.md`](docs/superpowers/specs/2026-10-06-demo-latencia.md).
 
 - **The three models, on the frozen prompt `3ef39f777eb8`.** The prompt was tuned on gemma4 (Task 15); the qwen models got it
   unchanged and it is 4,558 tokens for them, 4,524 for gemma4. `qwen2.5-coder:7b` (4.68 GB) and `:3b` (1.93 GB) were pulled on
@@ -3631,7 +3669,7 @@ measurement table, the lever ranking and the sources, is in
   - **(a) The prefill is already cached in memory while the model stays loaded.** gemma4 on the GPU: 15.2 s cold (297 tok/s),
     then about 0.2 s; on the CPU 45.2 s (100 tok/s), then 0.24–0.32 s. Every model shows the same, 0.1–0.6 s warm. Ollama reports
     the whole `prompt_eval_count` and only the duration collapses, so the spec's "known limit" (the count shrinking) does not
-    hold on 0.35.1 (retracted in the design; the docstring of `comandos/web.py` line 22 still states it — a code edit, not made here).
+    hold on 0.35.1 (retracted in the design; the docstring of `comandos/web.py` line 22 still states it; that is a code edit, not made here).
     **A Modelfile does not persist it**: it stores text and defaults, never a KV state.
   - **(b) Only llama.cpp's slot save/restore persists it across restarts**, and Ollama does not expose it. With the bundled
     `llama-server`: qwen2.5-coder:3b on the CPU, cold prefill of 4,558 tokens 28.9 s; the slot saves as 168 MB in 51 ms; after a
@@ -3752,14 +3790,14 @@ Zero live requests; no figure moves.
   and `metricas`: it now prints `no se puede buscar: faltan funciones en la base: …` (exit 2,
   same checks in the same order). The two `lectura.py` comments that named `buscar` and
   `ficha` as users of the shared query now name `exigir_funciones`.
-- **Tests:** `_ConexionQueAnota.escrituras()` (the recorder behind "a clean re-run writes
+- Tests: `_ConexionQueAnota.escrituras()` (the recorder behind "a clean re-run writes
   nothing") strips comments and finds `INSERT`/`UPDATE`/`DELETE` as whole words anywhere, so
   `WITH … UPDATE` and a leading comment count; it errs toward counting a `SELECT … FOR
   UPDATE`, which no tested path sends. `test_metricas`' `< 70` gains the exact lot sum (the
   loop above already pinned each row; the comment says so). S9e's 0/0 test resolves its
   quarantines through `marcar_cuarentena_resuelta`. The "later definers" lists in the text
   tests are kept as the repo's tripwire and say so where pinned (7b).
-- **Docs:** S9e's design, §42 and `estado-actual.md` say pushed.
+- Docs: S9e's design, §42 and `estado-actual.md` say pushed.
 
 **Seen, not done:** `completitud del sumario` and `ventanas cuya última observación es fallo`
 pick a window's latest observation by `observado_en DESC` alone; same kind of tie, not asked
@@ -3802,8 +3840,8 @@ Zero live requests.
 `contrato_cuarentena` has **0 rows, open or resolved**, so no figure moves today; the fix is
 for the full-2025 backfill. The design review found the double count is older than S9b: an
 announcement written in full on one pass and quarantined on a later one (parser bump,
-repeated key) keeps its old contracts current — the parser and repeated-key paths close
-nothing — so it too sat in both terms of the share.
+repeated key) keeps its old contracts current (the parser and repeated-key paths close
+nothing), so it too sat in both terms of the share.
 
 ### What was built
 
@@ -3812,22 +3850,22 @@ nothing — so it too sat in both terms of the share.
   `UNION` of announcements with a current contract or an open quarantine row (population
   *anuncios del BOE intentados (con contrato vigente o cuarentena abierta, cada uno una
   vez)*). A new companion row, `contratos / cuarentena con contrato vigente`: open
-  quarantines that still have a current contract, over open quarantines — partly written
-  ones *and* stale earlier versions, which the view cannot tell apart (it says so in its
-  population). `0 / 0` prints `sin denominador`. Every other row is `0029`'s, pinned row by
-  row by `tests/db/test_cuarentena_parcial_texto.py`. Populations unaccented, like every
-  other.
+  quarantines that still have a current contract, over open quarantines. Those are partly
+  written ones *and* stale earlier versions, which the view cannot tell apart (it says so in
+  its population). `0 / 0` prints `sin denominador`. Every other row is `0029`'s, pinned row
+  by row by `tests/db/test_cuarentena_parcial_texto.py`. The populations are unaccented, like
+  every other one.
 - **`proyeccion_boe`**: `Resultado.parciales`, a subset of `cuarentenados` like
-  `reabiertas` — announcements quarantined through the rejected-lot path with at least one
+  `reabiertas`: announcements quarantined through the rejected-lot path with at least one
   lot that came back from `guardar_contrato` in the same pass, written **or already current
   and unchanged**, so a second pass keeps it partial (final review I-1, pinned by a two-pass
   test). Parser and repeated-key quarantines are never partial; an announcement with every
   lot rejected is not. Printed in every per-window line, the one-window stderr line, the
   range message and the end-of-range line.
-- **The two guards split** (DS9e-2). The **day guard** now fires on `cuarentenados -
+- The two guards split (DS9e-2). The day guard now fires on `cuarentenados -
   parciales == formalizaciones`: only when no announcement of the day has a current lot,
   which is its stated contract; a day of two whole quarantines and one partial does not stop
-  it. The **range guard** keeps counting every quarantine, partial or not, at the same 25 %.
+  it. The range guard keeps counting every quarantine, partial or not, at the same 25 %.
   The first draft kept both guards unchanged; the design review measured its reason wrong
   (before S9b the rejected lots were 19 announcements over 12 days, ~1.5 % of the range, so
   neither guard ever caught them) and the split was adopted before planning.
@@ -3838,7 +3876,7 @@ nothing — so it too sat in both terms of the share.
 
 Design reviewed adversarially before planning (Opus): approve with changes, folded in. Two
 tasks (Sonnet), each reviewed and approved (Sonnet); final whole-branch review (Opus): merge
-after fixes — one Important (I-1 above, fixed and a mutation shown red) and three Minor
+after fixes, with one Important (I-1 above, fixed and a mutation shown red) and three Minor
 (a test name contradicting its body, renamed; the design's figures and accents, fixed);
 the other deferred minors triaged as fine to leave. Full suite run by the controller before
 merge: **3,276 passed** (`tests/db` without `test_vistas.py` 1,461, `test_vistas.py` 87, the
@@ -3875,7 +3913,7 @@ contract: `-11`, `-385`, `-417`, `-589`). None mixes the two; none has an empty 
 the four every entry names a different contract and prints its own value. **385 is the only one
 whose two entries name the same contract** (`esDONES/2024/0001`, a framework agreement): one
 contract, two winners, filed as lots 1 and 2, so its €2,017,174.00 counted twice. The rule rests
-on the contract id, not on equal amounts: two separate contracts can print the same figure.
+on the contract id, because two separate contracts can print the same figure.
 
 ### What was built
 
@@ -3889,10 +3927,10 @@ on the contract id, not on equal amounts: two separate contracts can print the s
   → `sin_importe` (the test also checks why); template B (roots 5 and 6); the duplicate-key
   guard with a name-only pair and a masked-NIF pair, plus the control (two names, no NIF);
   mixed `Lote`/`Contrato` headers group nothing.
-- **Preflight**: `clave_adjudicatario(text,text)` joins `MIGRACION_DE_FUNCION` (`0029`);
+- Preflight: `clave_adjudicatario(text,text)` joins `MIGRACION_DE_FUNCION` (`0029`);
   `ficha` (both paths) and `metricas` exit 2 naming it on a base without `0029`, instead of
   `UndefinedColumn`. `ficha`'s message prefix is now "faltan funciones en la base:".
-- **Records**: [`docs/superpowers/registros/`](docs/superpowers/registros/README.md) keeps both
+- Records: [`docs/superpowers/registros/`](docs/superpowers/registros/README.md) keeps both
   5433 deletion scripts and what they printed. Of S9c's `--borrar` run only the last four lines
   were kept; the README says so.
 - Two tasks (Opus, Sonnet), each reviewed and approved; three review minors and the final
@@ -3903,7 +3941,7 @@ on the contract id, not on equal amounts: two separate contracts can print the s
 
 1. `proyeccion_boe 2025-01-01 2025-02-28`: 1,648 contracts, **1,647 unchanged, 1 new** (385's
    A81608077 in lot 1), **1 retirado** (its old lot-2 row), 0 sustituidos, 0 quarantined, the 11
-   expected window failures — as predicted read-only beforehand.
+   expected window failures, as predicted read-only beforehand.
 2. The old row deleted (`version_id` 133) by the guarded script; 7 closed versions remain, S6b's.
 3. `organos`, `cobertura`, `metricas` clean. **Money once per lot €2,029,756,308.06** (−€2,017,174.00)
    = own €1,018,640,301.07 + shared €705,232,174.00 (34.745%) + sin clave €305,883,832.99;
@@ -3964,7 +4002,7 @@ no es un dato" was measured on one day. **The owner decided: store 0,00 as publi
 After S9b the re-projection held **1,542 current contracts where the parser produced 1,648**.
 `contrato_vigente_unico` was on `(documento_id, coalesce(lote,'-'))`: one current row per lot.
 Framework agreements award one lot to several winners (20 lots in `BOE-B-2025-105`, `-1075`,
-`-2696` and `-6071`, 126 parsed rows), so every run wrote each winner over the last one —
+`-2696` and `-6071`, 126 parsed rows), so every run wrote each winner over the last one:
 106 winners missing and **213 false closed versions** left by the two runs of 2026-09-30
 (the other 7 closed versions are S6b's legitimate re-parse of 2026-09-25). The parser also
 gave every winner of a lot the lot's last printed value.
@@ -3991,8 +4029,8 @@ printed amount (DS9c-2); a shared lot whose winners all lack a key counts as `si
   compartidos`.
 - **`db/contratos.py` and `proyeccion_boe`**: an announcement whose parsed keys repeat goes to
   quarantine (`sin_adjudicatarios`) and nothing is written; `cerrar_ausentes` closes, lot by
-  lot, winners a re-read announcement no longer lists — never in a lot with a rejected row,
-  and with no `UPDATE` when there is nothing to close; `Resultado` and the range summary
+  lot, winners a re-read announcement no longer lists. It never closes in a lot with a
+  rejected row, and sends no `UPDATE` when there is nothing to close; `Resultado` and the range summary
   report `retirados` and, among them, `sustituidos`.
 - **Readers**: `organos` sums each lot once; `ficha` prints own money (`importe_propio`) and a
   separate, never-summed `compartidos` block; `metricas` prints `euros_compartidos`.
@@ -4010,12 +4048,12 @@ printed amount (DS9c-2); a shared lot whose winners all lack a key counts as `si
    7 legitimate closed versions remain.
 2. **`proyeccion_boe 2025-01-01 2025-02-28`** applied `0029`: 48 windows, **1,648 contracts
    (106 new, 1,542 unchanged), 0 re-parsed, 0 retirados, 0 quarantined**, the 11 expected
-   failures — exactly as predicted read-only beforehand.
+   failures, exactly as predicted read-only beforehand.
 3. **`organos`**: 185 buyers, 184 with a valid NIF, 1,648/1,648 contracts with a buyer.
 4. **`cobertura`** (contracts): 1,542 lots, 20 with several winners; 33/1,542 lots at 0,00;
    246/1,542 without a procedure; 165/1,648 contracts without a winner key; 0 quarantined of
    1,238 announcements; 0 retired.
-5. **Money, once per lot: €2,031,773,482.06** — own with key €1,022,674,649.07, shared
+5. **Money, once per lot: €2,031,773,482.06**. Own with key €1,022,674,649.07, shared
    €703,215,000.00 (34.611%), sin clave €305,883,832.99 (15.055%); the three add up to the
    total. `v_metrica_procedimiento`'s five rows add up to the same lots and euros.
 6. No open quarantine.
@@ -4026,7 +4064,7 @@ printed amount (DS9c-2); a shared lot whose winners all lack a key counts as `si
   reads each as its own lot, so its €2,017,174 is counted twice.
 - `v_cobertura`'s `cuarentena` denominator counts twice an announcement that is partly
   written and partly quarantined (S9b), and the day and range guards treat it as fully
-  quarantined. *(2026-10-02: fixed by S9e, §42 — `0030` counts each announcement once; the
+  quarantined. *(2026-10-02: fixed by S9e (§42). `0030` counts each announcement once; the
   day guard no longer counts a partial one; the range guard still does, by decision.)*
 - An organ whose keyed winners hold only shared lots prints `top1 = 0/…` and `hhi -`;
   `euros_compartidos` beside it says why.
@@ -4049,12 +4087,12 @@ Zero live requests; 5433 was only read.
 
 ### What was built
 
-- **The draw.** `tests/fixtures/muestrear_ruta_concesion.py --febrero`: seed
+- The draw is `tests/fixtures/muestrear_ruta_concesion.py --febrero`: seed
   `p5c-febrero-2026-09-28`, quotas ESTADO 60 · AUTONOMICA 60 · LOCAL 60 · OTROS 17 (all of
   them), restricted to calls with a current grant dated 2025-02-01..2025-02-28, excluding the
   374 ids of both January files. The P4 and P5 draws send a null date window, so their query
   is the same in effect (the predicate is there and does not filter).
-- **The file.** `datos/ruta_concesion_prueba_febrero.csv`, 197 rows, the same seven columns as
+- The file is `datos/ruta_concesion_prueba_febrero.csv`, 197 rows, the same seven columns as
   January's; loaded by `ruta_concesion.cargar_prueba_febrero()` with the same validation.
 - **`evaluar_ruta`** prints three blocks: January held-out, **February held-out**, then
   development. All three are loaded and evaluated before anything is printed, so a broken file
@@ -4086,8 +4124,8 @@ it did not label (DP5c-3). Two fresh Opus instances each worked in a scratch dir
 outside the repository holding only a copy of the guide and a three-column CSV
 (`id_convocatoria, nivel1, convocatoria`), blind to each other:
 
-- **Pass A** (the labels of record) reported reading only `guia.md` and `titulos.csv`.
-- **Pass B**, blind, gave the **same class and the same rule on 197/197** (κ 1.000). They
+- Pass A (the labels of record) reported reading only `guia.md` and `titulos.csv`.
+- Pass B, blind, gave the **same class and the same rule on 197/197** (κ 1.000). They
   differed on confidence only, on 15 rows.
 - Both transcripts were checked: neither opened the other's folder. Pass B wrote a helper
   script into the parent scratch folder and deleted it.
@@ -4197,8 +4235,8 @@ different quotas.
 
 ## 38. February 2025 in production. Loaded 2026-09-28
 
-The second month the persistent database keeps, and the first through the work queue from an
-empty month (January went in through `barrido` in §16 and was re-swept by the queue in §29).
+February is the second month the persistent database keeps, and the first to go through the
+work queue from an empty month (January went in through `barrido` in §16 and was re-swept by the queue in §29).
 The owner authorised February only, and then asked to work with January and February before
 loading more.
 
@@ -4237,7 +4275,7 @@ January's €733.6M on 1.2× the grants. Two calls explain 64% of it:
 So in the route bracket the money side of ESTADO's `directa (título)` (€1.85B of €2.52B) is
 mostly one call, and AUTONOMICA's `sin_determinar` (€1.18B of €1.67B) is mostly the other. The
 count side (19/178 and 307/901 calls) is the half that is not one call. Both halves are printed
-side by side, as P5b decided; this is why.
+side by side, as P5b decided, and these two calls are the reason.
 
 **NIF extractable on 49,619 of 50,058 (99.123%)**, against January's 92.852%. The 439
 unattributed rows carry **€89,843,851.53**, and €89,106,475.58 of that is **one grant: Spain's
@@ -4296,15 +4334,15 @@ month is loaded; it is a CSV line per NIF.
 
 ## 37. Unit P5b — "The award route, stored and served as a bracket". Built 2026-09-25
 
-**What.** `regex-v1`'s route for every convocatoria with current grants is stored per version, and
+`regex-v1`'s route for every convocatoria with current grants is stored per version, and
 `metricas` prints it as the bracket the owner chose (§35, decisions 1 and 2): per `nivel1`, the
 four routes side by side in convocatorias and euros, R5 and R6 as sub-rows of "directa (título)", the held-out error underneath,
-computed at runtime. Never a single direct-award share.
+computed at runtime. It never prints a single direct-award share.
 Design: [`2026-09-25-unidad-p5b-ruta-design.md`](docs/superpowers/specs/2026-09-25-unidad-p5b-ruta-design.md).
 Plan: [`2026-09-25-unidad-p5b-ruta.md`](docs/superpowers/plans/2026-09-25-unidad-p5b-ruta.md).
 **Zero live requests; zero writes to 5433.**
 
-**Built:**
+Built:
 - Migration `0027` (**written, unapplied on 5433**):
   - `ruta_convocatoria`, keyed by `(id_convocatoria, version)`, with a CHECK on `clase`
     bound to `CLASES` by a text test;
@@ -4325,7 +4363,7 @@ Plan: [`2026-09-25-unidad-p5b-ruta.md`](docs/superpowers/plans/2026-09-25-unidad
 - `metricas`: the bracket, the error block, the version-mismatch line. The ruta
   `no computable` line is gone. **On a base without `0027`, `metricas` exits 2.**
 
-**What the bracket counts.** Only convocatorias with a classified route.
+The bracket counts only convocatorias with a classified route.
 - `v_metrica_ruta` reads the rows that have a class. So each `nivel1`'s N and E are its
   classified convocatorias and their euros, not all of that level's. A `nivel1` with none
   classified does not appear.
@@ -4338,7 +4376,7 @@ Plan: [`2026-09-25-unidad-p5b-ruta.md`](docs/superpowers/plans/2026-09-25-unidad
   la tienen, en las compañeras): convocatorias n/N · euros e/E, lado a lado; nunca una cuota
   única`.
 
-**The error beneath it.**
+The error beneath it:
 - It is computed on every run from the packaged held-out file, `evaluar(cargar_prueba())`,
   before `metricas` connects. No figure is typed in. A broken file exits 2 before connecting.
 - **The labels behind it are a model's reading, not checked by a person.** Claude labelled
@@ -4377,7 +4415,7 @@ error (0 held-out rows).
 - A convocatoria whose grants span two `nivel1` would count once in each. There are 0/1,135
   such convocatorias today (design §1). Re-measure after the backfill.
 
-**For the owner.** On 5433, migrations are applied only by the owner. Every writing command
+For the owner: on 5433, migrations are applied only by the owner. Every writing command
 applies every pending migration first, and applying one freezes it. In order:
 1. Apply `0026`, then re-project: `python -m boe_agent.comandos.proyeccion_boe 2025-01-15`
    (S6b, §36). This one command does both. The re-projection must follow the apply, or
@@ -4394,7 +4432,7 @@ counts every convocatoria.
 *(Decided 2026-09-25 by the controller, at the owner's delegation: the column is "directa
 (título)", with R5 and R6, one named recipient, inferred rather than stated, as sub-rows.)*
 
-**Process notes.**
+Process notes:
 - `0026` was the previous definer of `v_cobertura`, not `0023` as the plan was written. S6b's
   text test that said "`0026` is the last definer" now says every later definer only extends
   its body.
@@ -4443,7 +4481,7 @@ Approved by the owner on 2026-09-25 (§35, decision 4: "now, whole unit"). Desig
 plan: `docs/superpowers/plans/2026-09-25-unidad-s6b-procedimiento.md`. **Zero live
 requests; zero writes to 5433.**
 
-**What it stores.**
+What it stores:
 - `contrato` gains four columns: `procedimiento_codigo`, `procedimiento_raw`,
   `tipo_contrato_codigo` and `tipo_contrato_raw`. They are read from the `<analisis>` block,
   as published.
@@ -4453,7 +4491,7 @@ requests; zero writes to 5433.**
 - Decision 16's two closed sets grew by exactly these four names, with a dated note in
   `00-decisions.md`.
 
-**`reparseado`.**
+`reparseado`:
 - When a row's `fila_hash` changes but L0's observation is not newer than the current
   version (`fetched_at <= valid_from`), the new version counts as `reparseado`, not
   `modificado`. `contrato` has no `content_hash`, so the observation time stands in for it.
@@ -4471,7 +4509,7 @@ requests; zero writes to 5433.**
 - `guardar_contrato` rejects a `fetched_at` that is `None` or has no time zone with
   `ValueError`, before any write (final review).
 
-**The metric.**
+The metric:
 - `v_metrica_procedimiento` reads `v_adjudicacion`. `0026` re-creates that view with the four
   columns at the end.
 - One new `v_cobertura` row: `lote sin procedimiento`.
@@ -4485,7 +4523,7 @@ requests; zero writes to 5433.**
   | `3 Negociado sin publicidad` | 3 | 3 | 155,048.60 |
   | no code | 3 | 3 | 219,672.60 |
 
-**§7's quarantine question: verified, then fixed in the reporting.**
+§7's quarantine question was verified, then fixed in the reporting:
 - Take an announcement that `/3` quarantined and `/4` still cannot parse. It keeps two
   pending rows. Both are kept: nothing is closed.
 - The controller's ruling (2026-09-25, delegated by the owner) moved the fix into what is
@@ -4497,7 +4535,7 @@ requests; zero writes to 5433.**
 - Pinned by `TestUnCambioDelParserSobreUnAnuncioQueSigueRoto`.
 - 5433 has 0 pending rows today (below).
 
-**5433, the owner's call.**
+5433 is the owner's call:
 - `0026` is **written and unapplied on 5433**. The first writing command there applies and
   freezes it. The natural one is `proyeccion_boe 2025-01-15`.
 - That run is expected to re-version the 7 current rows as `reparseados`, with 0 corrected.
@@ -4556,13 +4594,13 @@ the edits.
 
 ## 35. Unit P5 — "The award-route classifier, scored once". Built 2026-09-25
 
-**What.** A regex reads a BDNS call's title and returns one of the four award-route classes.
+A regex reads a BDNS call's title and returns one of the four award-route classes.
 It was scored **once** against a January 2025 held-out set that was labelled before the regex
 existed. Design:
 [`2026-09-24-unidad-p5-clasificador-design.md`](docs/superpowers/specs/2026-09-24-unidad-p5-clasificador-design.md).
 Plan: [`2026-09-25-unidad-p5-clasificador.md`](docs/superpowers/plans/2026-09-25-unidad-p5-clasificador.md).
 
-**Built:**
+Built:
 - `datos/ruta_concesion_prueba.csv`: 174 held-out convocatorias, 54 ESTADO · 60 AUTONOMICA ·
   60 LOCAL · 0 OTROS. Seed `p5-prueba-2026-09-24`, excluding the 200 development ids. The
   draw ran twice on 5433 and gave byte-identical files; `migracion` stayed at 25 before and
@@ -4572,22 +4610,22 @@ Plan: [`2026-09-25-unidad-p5-clasificador.md`](docs/superpowers/plans/2026-09-25
   - `clasificar`: `regex-v1`, ordered patterns, first match wins;
   - `evaluar`: the confusion matrix, precision and recall as pairs, and the direct-award
     share labelled against predicted, per stratum and for all strata.
-- `comandos/evaluar_ruta.py`: the **eighteenth** entry point and the ninth read-only one. It
+- `comandos/evaluar_ruta.py`: the eighteenth entry point and the ninth read-only one. It
   opens no connection. It prints the held-out block first, then the development block,
   headed "optimista".
 - A test pins `regex-v1`'s held-out matrix. It goes red when a pattern changes (checked).
 
-**The order is on the record (spec C2).** The held-out labels were committed in `33fba6e`
+The order is on the record (spec C2). The held-out labels were committed in `33fba6e`
 (00:28). The first commit that adds `clasificador_ruta.py` is `f805db0` (00:42). No later
 commit touches the label file.
 
-**The held-out labels.** Claude labelled them with the P4 guide. A blind second reading (Opus,
+Claude labelled the held-out set with the P4 guide. A blind second reading (Opus,
 given only the guide and the titles) agreed on **174/174** classes and rules (κ 1.000) and on
 155/174 confidences. It is committed as
 [`2026-09-25-p5-prueba-segunda-lectura.csv`](docs/superpowers/specs/2026-09-25-p5-prueba-segunda-lectura.csv).
 As in §34, this shows how mechanical the guide is, not that the labels are right.
 
-**Who wrote the regex.** An Opus subagent that never opened the held-out file, its second
+The regex was written by an Opus subagent that never opened the held-out file, its second
 reading, or the controller's scratchpad. It worked from the guide and the 200 development
 rows only. The reviewers were bound by the same rule. The controller, who had seen the
 held-out titles, relayed review findings verbatim and suggested no pattern of its own.
@@ -4613,7 +4651,7 @@ Held-out, `regex-v1`, class agreement **159/174**:
   relatively the regex predicts a third of ESTADO's labelled share and three quarters of
   LOCAL's; the ESTADO/LOCAL ratio of direct shares is 0.32 labelled against 0.14 predicted
   (absolute points are close instead: LOCAL −11.7, ESTADO −11.1). Fisher's exact test on
-  recall 3/9 vs 24/31 gives p ≈ 0.04 — borderline at these n. What
+  recall 3/9 vs 24/31 gives p ≈ 0.04, borderline at these n. What
   "materially" means is not defined anywhere, and this unit does not define it: **the
   owner's call** (DP5-6).
 - **Where the 15 errors come from** (analysis after the run; `regex-v1` does not change):
@@ -4644,7 +4682,7 @@ Held-out, `regex-v1`, class agreement **159/174**:
 
 ### Process notes
 
-- **Task 3** needed one fix round:
+- Task 3 needed one fix round:
   - R6 missed councils and other common single recipients;
   - "banda" caught "banda ancha" (broadband);
   - eight minors, all addressed or justified.
@@ -4653,9 +4691,9 @@ Held-out, `regex-v1`, class agreement **159/174**:
   in that round instead of waiting (a ledgered deviation). The implementer also dropped
   "para" from R6, reversing a case a reviewer had accepted ("Subvención para el club"). The
   controller's ruling is that it stands: "para" introduces a purpose, not a recipient.
-- **Task 5** needed one fix round: the "no database import" test became an `ast` check that
+- Task 5 needed one fix round: the "no database import" test became an `ast` check that
   also catches relative imports.
-- **For the owner:**
+- For the owner:
   1. Is `regex-v1` adequate, or is P6 (a local-model classifier) needed? The data says the
      regex is precise but misses direct awards unevenly, above all ESTADO's.
   2. If a `regex-v2` is wanted: R6 and abbreviations are where the misses are. Its test
@@ -4781,17 +4819,17 @@ January grants as `nif_beneficiario`, else `id_persona`:
   R7 calls also have a single January beneficiary. And a convocatoria's January grants may
   be only part of all its grants.
 
-**Tests.** Full suite **2,948 passed**, 11 deselected, 1 xfailed (2,942 at the scoring run; the final-review fix wave added six).
+Tests: full suite **2,948 passed**, 11 deselected, 1 xfailed (2,942 at the scoring run; the final-review fix wave added six).
 
 ---
 
 ## 34. Unit P4, the labels — "200 award routes, labelled by Claude". Done 2026-09-24
 
-**Delegated by the owner.** They were asked to label the set and replied: *"it is going to be
+The owner delegated the labelling. They were asked to label the set and replied: *"it is going to be
 your duty. Do it the best you can if you have doubts say it"*. So these labels are **not a
 person's**. `etiquetador = claude-opus-5-5` on every row, and a test pins it.
 
-**How.**
+How:
 1. The guide was written before any label:
    [`2026-09-24-p4-guia-de-etiquetado.md`](docs/superpowers/specs/2026-09-24-p4-guia-de-etiquetado.md).
    Eight rules in precedence order (R1–R8, plus R1+D) map to the four classes. Every row's
@@ -4801,23 +4839,23 @@ person's**. `etiquetador = claude-opus-5-5` on every row, and a test pins it.
 3. A second Opus instance labelled the same 200 titles **blind**, with the guide and the
    titles only.
 
-**Agreement between the two readings.** 199 / 200 on class and 199 / 200 on rule; Cohen's
+Agreement between the two readings: 199 / 200 on class and 199 / 200 on rule; Cohen's
 κ on class = **0.993**. The one disagreement is `1032293` ("SIERO-RESOLUCION … ESTABLECIENDO
 LAS BASES PARA", truncated): R8 against R6, both `baja`. It stays `sin_determinar` under
 guide §4, and its `nota` records the other reading. The second reading is committed as
 [`2026-09-24-p4-segunda-lectura.csv`](docs/superpowers/specs/2026-09-24-p4-segunda-lectura.csv), so the figure can be recomputed.
 
-**What κ does and does not say.** Both readings are the same model applying the same guide,
+What κ does and does not say: both readings are the same model applying the same guide,
 and the guide was written **after reading these 200 titles** (its §3 names this sample's
 traps). So κ shows the guide is unambiguous on this sample. It does not show the labels are
 right.
 
-**Consequence for P5.** A regex written from this guide would score near-perfectly on this
+For P5, a regex written from this guide would score near-perfectly on this
 set by construction. P5's classifier must therefore not be derived from the guide, or it
 must be scored on a **fresh draw** (a new seed, guide §0 and 03 step 4) labelled by the same
 guide.
 
-**The labels, per stratum** (a sample of convocatorias with current grants in January 2025,
+The labels, per stratum (a sample of convocatorias with current grants in January 2025,
 one row each; Wilson 95 % intervals):
 
 | nivel1 | concesion_directa | concurrencia_competitiva | convenio | sin_determinar |
@@ -4841,14 +4879,14 @@ in `ingestion/08-measurements.md`. This does **not** refute that figure:
 
 It is exactly what P5 must measure, per stratum. **Neither figure is publishable.**
 
-**Open for the owner** (guide §5):
+Open for the owner (guide §5):
 1. whether R1+D rows stay `convenio`;
 2. whether R4 needs a fifth class;
 3. a human spot-check of about 30 rows.
 
 > *Decided by the owner 2026-09-24: **the four classes stay** (no fifth class; R4 rows remain `concurrencia_competitiva`, flagged), and **convenios stay separate** (R1+D rows remain `convenio`). The headline's direct-award share therefore counts only what is not a convenio; convenios are reported beside it, never folded in.* *(Had all 23 convenios counted as direct, LOCAL would read 46/60; the R1+D rows alone would move LOCAL 29→33 and AUTONOMICA 5→8. R4 affects only AUTONOMICA, 5 rows.) The spot-check (3) stays open.* *Later the same day the owner accepted the labels as they stand ("rows are ok by now") **without** the spot-check; it is deferred, not done, so the labels remain unchecked by a person.*
 
-**Tests.**
+Tests:
 - `test_200_filas_0_etiquetas_y_no_evaluable` became
   `test_200_filas_todas_etiquetadas_y_evaluable`.
 - Two tests added: `etiquetador` is the model, and each label is the class of the rule its
@@ -4861,14 +4899,14 @@ It is exactly what P5 must measure, per stratum. **Neither figure is publishable
 
 ## 33. Unit P7b — "One awardee identity in the metric views". Built 2026-09-24
 
-**Found, not requested — the controller found it while measuring the next unit, the owner
-away.** Applying `0025` is the owner's call. Design:
+**Found, not requested: the controller found it while measuring the next unit, with the
+owner away.** Applying `0025` is the owner's call. Design:
 [`docs/superpowers/specs/2026-09-24-unidad-p7b-nif-adjudicatario-design.md`](docs/superpowers/specs/2026-09-24-unidad-p7b-nif-adjudicatario-design.md);
 plan: `docs/superpowers/plans/2026-09-24-unidad-p7b-nif-adjudicatario.md`. Two of P7's seven
 metric views, `v_metrica_concentracion_organo` and `v_metrica_solapamiento`, read a BOE
-awardee's `nif_adjudicatario` as stored, case and all, while every other reader — F1's
-dossier (DF1-4) and P3b's `buscar_adjudicatarios` (`0024`) — takes the awardee's identity to
-be `upper(nif_adjudicatario)`. Migration `0025` re-creates both views with
+awardee's `nif_adjudicatario` as stored, case and all. Every other reader takes the
+awardee's identity to be `upper(nif_adjudicatario)`: F1's dossier (DF1-4) and P3b's
+`buscar_adjudicatarios` (`0024`). Migration `0025` re-creates both views with
 `upper(nif_adjudicatario)` and nothing else; column names and types are unchanged, and no
 schema object depends on either view. **`0025` is written and unapplied on 5433** (with
 `0023` and `0024`): until the owner runs a writing command there, both view bodies stay
@@ -4876,8 +4914,8 @@ editable in place.
 
 **No figure served today changes.** Read-only on 5433, 2026-09-24: `SELECT count(*) FROM
 migracion` → 22; `SELECT count(*) FROM contrato WHERE valid_to IS NULL AND nif_adjudicatario
-<> upper(nif_adjudicatario)` → 0. The defect is latent — it would show as soon as a lowercase
-NIF was published — proven on seeded fixture rows (P7b-C1, P7b-C2), not on today's data.
+<> upper(nif_adjudicatario)` → 0. The defect is latent: it would show as soon as a lowercase
+NIF was published. Seeded fixture rows (P7b-C1, P7b-C2) prove it, since today's data has none.
 
 ### What was built
 
@@ -4921,19 +4959,19 @@ point: seventeen, eight read-only.
 ### Decisions taken with the owner (2026-09-24)
 
 - This unit before payer/buyer dossiers, a dashboard or a chat surface.
-- Masked or NIF-less hits are shown, never given a dossier — and listed **one contract per
-  row, never aggregated**: grouping by name and mask would build a count per presumed natural
-  person (DF1-5, "never re-identify"). The owner chose this after the design first proposed
-  grouping.
+- Masked or NIF-less hits are shown but never given a dossier, and they are listed **one
+  contract per row, never aggregated**: grouping by name and mask would build a count per
+  presumed natural person (DF1-5, "never re-identify"). The owner chose this after the design
+  first proposed grouping.
 - Approach A, a SQL function in `0024`, accepting that `buscar` exits 2 on 5433 until `0024`
   is applied.
 
 ### Decided during execution (controller rulings, 2026-09-24)
 
 - `0024` detects the mask with `nif_adjudicatario NOT LIKE '%*%'`, the project's single SQL
-  mask pattern (as in the `0007` CHECKs and `v_adjudicacion`), not `position('*' …)`: the
-  first form broke `tests/dominio/test_mascara.py`'s sweep, which requires every mention of
-  `*` in a migration to sit inside a declared, named mark. `tests/apoyo/migracion_texto.py::constraints_que_mencionan`
+  mask pattern (as in the `0007` CHECKs and `v_adjudicacion`). The first draft used
+  `position('*' …)`, which broke `tests/dominio/test_mascara.py`'s sweep: it requires
+  every mention of `*` in a migration to sit inside a declared, named mark. `tests/apoyo/migracion_texto.py::constraints_que_mencionan`
   now treats `CREATE FUNCTION <nombre>` as a mark, as it already did views, and
   `tests/dominio/test_mascara.py` declares `_FUNCIONES_DE_MASCARA`. Commit `a9c094b`.
 - Task 3's review found that the design's §4 guard (the printed output checked for the
@@ -4946,15 +4984,15 @@ point: seventeen, eight read-only.
 0 NIFs are in both ledgers on 5433 (7 contracts, 1 masked): the merge (C10, C11) is proven on
 seeded rows until the BOE backfill. C14 runs over the 30-contract fixture.
 
-Spec §5's read-only acceptance on 5433 — `buscar getinsa`, `ficha getinsa`,
-`ficha "soluciones logisticas"` — is also still pending, because `0024` is written and
-unapplied there: until the owner applies it, those three commands exit 2 naming `0024`
+Spec §5's read-only acceptance on 5433 (`buscar getinsa`, `ficha getinsa`,
+`ficha "soluciones logisticas"`) is also still pending, because `0024` is written and
+unapplied there. Until the owner applies it, those three commands exit 2 naming `0024`
 instead of showing the acceptance figures.
 
 ### Test suite
 
 2833 passed, 11 deselected, 1 xfailed, 273 warnings in 515.79s (0:08:35), offline on CPython 3.12.13.
-*(Final-review fix wave, 2026-09-24: four tests added —
+*(Final-review fix wave, 2026-09-24: four tests added,
 `TestNombrarAusentes::test_toda_funcion_exigida_por_buscar_o_ficha_tiene_migracion`,
 `TestElBarridoNoTienePuntoCiego::test_el_cierre_de_una_funcion_no_pegado_al_punto_y_coma_tiene_fin`,
 and `TestElDesempatePorPuntoDeCodigo`'s two tests in `test_adjudicatarios_texto.py`; 2,829
@@ -4967,10 +5005,10 @@ before it.)*
 The first read surface keyed on one recipient. Design:
 [`docs/superpowers/specs/2026-09-23-unidad-f1-ficha-design.md`](docs/superpowers/specs/2026-09-23-unidad-f1-ficha-design.md);
 plan: `docs/superpowers/plans/2026-09-23-unidad-f1-ficha.md`. **No migration**: the unit is a
-Python reader over tables and views that exist since `0021`. The seventeenth entry point and
-the eighth read-only one: it applies nothing, writes nothing, never goes to the network.
-Built as five tasks in order (entrada, `leer_varias`, `db/ficha.py`, the entry point with its
-feature, documentation).
+Python reader over tables and views that exist since `0021`. It is the seventeenth entry point
+and the eighth read-only one: it applies nothing, writes nothing and never goes to the
+network. It was built as five tasks in order (entrada, `leer_varias`, `db/ficha.py`, the
+entry point with its feature, documentation).
 
 ### What was built
 
@@ -4984,22 +5022,23 @@ feature, documentation).
 | `0cc5ba9` | F1, tarea 3, revisión: la ficha coincide con la dimensión fuera de la deriva `DerivaNifIdPersona` y un test fija dónde se separan (un NIF con dos `id_persona` deja su fila sin NIF en `idp:N`, porque el enlace viejo ya no está guardado), y `CONSULTA_FUNCIONES_AUSENTES` tiene una sola definición, en `db/lectura.py`, que importan `db/ficha.py` y `comandos/buscar.py` |
 | `ea972c9` | F1, tarea 4: `comandos/ficha.py` es el decimoséptimo punto de entrada y el séptimo de sólo lectura: la cabecera, las concesiones, los contratos, toda fila de `v_cobertura` sin ventana con los periodos, y el aviso, sin una línea que sume los dos libros; lo enmascarado sale con 2 sin conectar y un nombre ambiguo con 1 sin elegir |
 
-*(`ea972c9`'s subject stands as written — a commit message does not change — but its
+*(`ea972c9`'s subject stays as written, since a commit message does not change, but its
 "séptimo de sólo lectura" undercounted: `cola estado` (O1) is also read-only and had not
-been counted anywhere until this final review. `ficha` is the eighth read-only mode, not
-the seventh; the two prose lines above (the §31 opening and the header's `State:` line)
+been counted anywhere until this final review. `ficha` is the eighth read-only mode; the
+two prose lines above (the §31 opening and the header's `State:` line)
 are corrected to say so.)*
 
-- `src/boe_agent/dominio/entrada_ficha.py` (new) — `clasificar(texto: str) -> Nif |
+- `src/boe_agent/dominio/entrada_ficha.py` (new): `clasificar(texto: str) -> Nif |
   Enmascarado | Texto` (frozen dataclasses), stdlib only, no I/O: a `*` anywhere is
   `Enmascarado`, checked before any NIF pattern; despaced and uppercased input matching
   `dominio/nif.py` (DNI, NIE, CIF, K/L/M) is `Nif`; anything else non-empty is `Texto`.
-- `src/boe_agent/db/lectura.py` — `leer_varias(conn, *, tablas, consultas)`: every query of
-  a `Mapping[str, tuple[sql, parametros]]` inside one `SET TRANSACTION ISOLATION LEVEL
-  REPEATABLE READ, READ ONLY` transaction, `exigir_tablas` checked first, always
-  `rollback()`ed in `finally`, refuses `autocommit` or an already-open transaction. Also
-  gained the one `CONSULTA_FUNCIONES_AUSENTES` (moved here in the task 3 review; see below).
-- `src/boe_agent/db/ficha.py` (new) — `resolver(conn, entrada) -> Unica | Candidatas |
+- `src/boe_agent/db/lectura.py`: `leer_varias(conn, *, tablas, consultas)` runs every query
+  of a `Mapping[str, tuple[sql, parametros]]` inside one `SET TRANSACTION ISOLATION LEVEL
+  REPEATABLE READ, READ ONLY` transaction, `exigir_tablas` checked first. It always
+  `rollback()`s in `finally` and refuses `autocommit` or an already-open transaction. The
+  module also gained the one `CONSULTA_FUNCIONES_AUSENTES` (moved here in the task 3
+  review; see below).
+- `src/boe_agent/db/ficha.py` (new): `resolver(conn, entrada) -> Unica | Candidatas |
   Ninguna` (a `Nif` never queries; a `Texto` goes through `buscar_entidades` and never
   picks one of two or more) and `leer_ficha(conn, clave) -> Ficha`, all through one
   `leer_varias`: cabecera, grafías of both books, concesiones (totales / por convocante /
@@ -5007,15 +5046,15 @@ are corrected to say so.)*
   / por órgano / por anuncio) by `upper(nif_adjudicatario)`, `NoAplica` for an `idp:` clave,
   every `v_cobertura` companion and period row. No field sums both ledgers; `importe` is
   never read (`tests/guardas/test_importe_no_se_agrega.py` scans the module).
-- `src/boe_agent/comandos/ficha.py` (new) — the seventeenth entry point, the eighth
-  read-only one: `ficha <NIF | texto>` prints the header, the two never-summed blocks,
+- `src/boe_agent/comandos/ficha.py` (new): the seventeenth entry point, the eighth
+  read-only one. `ficha <NIF | texto>` prints the header, the two never-summed blocks,
   every ledger-wide `v_cobertura` row with the swept periods, then the AVISO; a masked
   input exits 2 without connecting, an ambiguous name exits 1 without choosing.
-- `src/boe_agent/comandos/buscar.py` — its own copy of `CONSULTA_FUNCIONES_AUSENTES`
+- `src/boe_agent/comandos/buscar.py`: its own copy of `CONSULTA_FUNCIONES_AUSENTES`
   removed in favour of `db/lectura.py`'s single definition (task 3 review, owner's ruling).
-- `AGENTS.md` — "Sixteen" → "Seventeen", `comandos.ficha` (17) in the entry-point list, a
+- `AGENTS.md`: "Sixteen" → "Seventeen", `comandos.ficha` (17) in the entry-point list, a
   `ficha "cruz roja"` command line, and `ficha` added to the read-only exemption sentence.
-- `docs/superpowers/specs/2026-09-23-unidad-f1-ficha-design.md` — §2.3.1 gained a dated
+- `docs/superpowers/specs/2026-09-23-unidad-f1-ficha-design.md`: §2.3.1 gained a dated
   note (task 3 review) narrowing the attribution rule's invariant to hold outside
   `DerivaNifIdPersona` drift.
 - Tests: `tests/dominio/test_entrada_ficha.py` (new, 18 passed), `tests/db/test_lectura.py`
@@ -5033,9 +5072,9 @@ are corrected to say so.)*
 ### What the execution found
 
 1. **`tests/db/test_lectura.py` was not a new file.** It already existed for `leer` (added
-   in commit `9ee5fc0`, unit P3); task 2 merged `leer_varias`'s tests into it — a `conn`
-   fixture and two new classes appended, every `leer` test kept verbatim — rather than
-   overwriting, correcting the brief's stale premise that the file was new.
+   in commit `9ee5fc0`, unit P3). The brief's premise that the file was new was stale, so
+   task 2 merged `leer_varias`'s tests into it: a `conn` fixture and two new classes
+   appended, every `leer` test kept verbatim.
 2. **A second raw connection in a test needs `password=conn.info.password`.**
    `conn.info.dsn` does not carry the password in this environment, so the brief's
    interleaved-write test snippet failed with `fe_sendauth: no password supplied` until
@@ -5044,8 +5083,8 @@ are corrected to say so.)*
    `min()` (code-point order) in `_resolver`, since nothing in `0007` constrains a NIF to
    an alphabet where the database's default collation and code-point order agree. Not
    falsified by a test: the test image is `postgres:16-alpine` (musl), whose collation
-   already sorts by code point, so a mutation dropping `COLLATE "C"` cannot go red there —
-   a deferred minor.
+   already sorts by code point, so a mutation dropping `COLLATE "C"` cannot go red there.
+   Deferred as a minor.
 4. **The task 3 review found `_PROPIAS` diverges from `_resolver` under
    `DerivaNifIdPersona` drift.** When one NIF shows up with two `id_persona`, `_resolver`
    attributes a NIF-less row through the entity stored *before* projection, while the SQL
@@ -5057,9 +5096,9 @@ are corrected to say so.)*
    `comandos/buscar.py`'s); the owner ruled to keep one, in `db/lectura.py`, imported by
    both callers.
 6. **Three of the brief's tests could not fail as written and were strengthened**: the
-   period test (vacuous with no seeded window — `f.periodo == ()` and `all()` over it
+   period test (vacuous with no seeded window, since `f.periodo == ()` and `all()` over it
    passes regardless; a new test seeding a barrida window and a BOE observation was added
-   right after it, asserting both figures are present — the vacuous test itself stayed in
+   right after it, asserting both figures are present, and the vacuous test itself stayed in
    the file until the final review's triage deleted it; see below), the "count is the sum
    of `veces`" test (every
    seeded row already had its own `id_persona`, so the F1-C13 mutation stayed green;
@@ -5070,12 +5109,12 @@ are corrected to say so.)*
 7. **The read-only acceptance on 5433 (below) exercised the period lines with real data
    for the first time, on the three exit-0 runs.** `cruz roja`, `A78053147` and
    `A63422141` each printed `periodo observado [contratos]: 1 ventanas con sumario,
-   2025-01-15..2025-01-15` — the branch a deferred minor (below) names as never seeded by
+   2025-01-15..2025-01-15`, the branch a deferred minor (below) names as never seeded by
    a test. `fundacion` exits 1 with a candidate list before reaching the coverage section,
    and the masked input exits 2 before connecting, so neither prints a periodo line.
 8. **Deferred by the final review's triage, pending the owner** (full list, before this
    pass, in `.superpowers/sdd/2026-09-23-unidad-f1-ficha/progress.md`; no ruling to leave
-   them open was ever made — item 5 above is the unit's only owner ruling). Still open
+   them open was ever made; item 5 above is the unit's only owner ruling). Still open
    after this pass: `leer_varias`'s docstring order and its repeated exigir/try/rollback
    skeleton; the module docstring's new paragraph instead of an edited one; `_PROPIAS`
    scanning current `concesion` three times per dossier; `resolver`/`leer_ficha`'s
@@ -5088,8 +5127,8 @@ are corrected to say so.)*
    review instead of staying on the list.
 9. **The design guessed "capped groupings" for `A63422141`; the acceptance run shows
    otherwise.** Today it has only 1 convocante and 2 convocatorias, neither past the
-   20-row cap, so no grouping is actually capped in this run — the cap (F1-C10) is
-   exercised by the seeded unit test, not by live data.
+   20-row cap, so no grouping is capped in this run. Only the seeded unit test exercises
+   the cap (F1-C10).
 
 - Test suite, fresh and offline, 2026-09-23: **2,764 passed, 11 deselected, 1 xfailed** in
   485.19s (0:08:05).
@@ -5097,7 +5136,7 @@ are corrected to say so.)*
 ### Read-only acceptance, 5433, 2026-09-23
 
 `SELECT count(*) FROM migracion` through a read-only connection: **22 before and 22
-after** — `ficha` applied nothing. Each printed figure matched a read-only cross-check
+after**, so `ficha` applied nothing. Each printed figure matched a read-only cross-check
 `SELECT` run separately:
 
 | input | printed | cross-check | exit |
@@ -5113,11 +5152,11 @@ above on the one prediction the run itself did not bear out).
 
 ### What is left
 
-- **Payer and buyer dossiers** (`convocante`, `organo`): a later unit (design §3, DF1-1).
-- **A BOE name search.** The GIN index `contrato_busqueda_idx` (`0018`) already exists and
+- Payer and buyer dossiers (`convocante`, `organo`): a later unit (design §3, DF1-1).
+- A BOE name search. The GIN index `contrato_busqueda_idx` (`0018`) already exists and
   no `buscar_*` function reads it; `ficha telefonica` still answers 0 matches with the note
   that explains why (design §3, DF1-7).
-- **The two-totals property on real data.** 0 entities are in both ledgers on 5433 today
+- The two-totals property on real data. 0 entities are in both ledgers on 5433 today
   (design §1.2); the property is proven on seeded rows until the BOE backfill gives it a
   real one.
 
@@ -5126,20 +5165,20 @@ above on the one prediction the run itself did not bear out).
 The whole-branch review before `f1-ficha` merges. One pass, all findings fixed in one or a
 few commits: `test_rechaza_autocommit` passed `tablas=()`, so `exigir_tablas`'s own
 `ValueError` on an empty list made it pass whether or not `leer_varias` checked
-`autocommit` at all — fixed to seed a real table and match on the guard's own message,
-and the sibling rejection test given the same `match=` treatment, each mutation observed
+`autocommit` at all. The fix seeds a real table and matches on the guard's own message,
+and the sibling rejection test got the same `match=` treatment, each mutation observed
 red and restored. `tests/comandos/test_ficha.py` never exercised the non-empty branches of
-the two period lines — a swept window and a BOE observation now seed one, asserting both
+the two period lines; a swept window and a BOE observation now seed one, asserting both
 exact lines a mutated `_cobertura` cannot fake. `test_el_periodo_son_las_filas_con_ventana_de_sus_dos_figuras`
-(item 6 above) is deleted rather than "replaced" — the seeded test right after it already
-covers the property; the earlier wording overstated what happened. The read-only mode
+(item 6 above) is deleted, where the earlier wording said "replaced" and overstated what
+happened: the seeded test right after it already covers the property. The read-only mode
 count was wrong in three current-state documents (`estado-actual.md`, this file, the
 design) at "seven": `cola estado` (O1) is read-only too and had never been counted
-anywhere; `ficha` is the eighth, not the seventh — `ea972c9`'s commit subject keeps its
-own wording (a commit message does not change) with a note nearby explaining the
-undercount. Item 8 above never was an owner ruling — item 5 is this unit's only one — and
-is reworded to say so, with the now-fixed `fuente` filter and `resolver` type items taken
-off its list. `grafias_concesiones` read `entidad_nombre` with no `fuente` filter, and the
+anywhere, so `ficha` is the eighth. `ea972c9`'s commit subject keeps its own wording (a
+commit message does not change), with a note nearby explaining the undercount. Item 8
+above never was an owner ruling (item 5 is this unit's only one); it is reworded to say
+so, and the now-fixed `fuente` filter and `resolver` type items are off its list.
+`grafias_concesiones` read `entidad_nombre` with no `fuente` filter, and the
 CHECK on that column admits `'boe'` as well as `'bdns'`: it now filters to `boe_agent.db.entidades.FUENTE`
 (`'bdns'`), proven with a direct-INSERT test seeding one `fuente='boe'` row. `resolver`'s
 `conn` parameter was typed `psycopg.Connection | None` for a test that has always passed
@@ -5148,14 +5187,14 @@ CHECK on that column admits `'boe'` as well as `'bdns'`: it now filters to `boe_
 and merge; restored to match every other row. `AGENTS.md`'s "Nothing imports `comandos/`"
 stopped being true once `comandos/cola.py`, `comandos/ficha.py` (both import
 `comandos/cobertura`) and `comandos/barrido_boe.py` (imports `comandos/recogida_boe`)
-started sharing pure helpers between commands; reworded to the rule actually enforced —
-nothing **below** `comandos/` imports it — with a dated note; no test asserted the old
+started sharing pure helpers between commands. It is reworded, with a dated note, to the
+rule the code enforces: nothing **below** `comandos/` imports it. No test asserted the old
 wording, so nothing needed re-pinning.
 
 Covering run: `tests/db/test_lectura.py tests/db/test_ficha.py tests/comandos/test_ficha.py
-tests/bdd/test_ficha.py tests/apoyo tests/guardas` — **110 passed**. Full offline suite,
-fresh, 2026-09-23: **2,765 passed, 11 deselected, 1 xfailed** in 493.22s (0:08:13) — one
-more than the 2,764 at the unit's own close: this pass deleted one test (the vacuous
+tests/bdd/test_ficha.py tests/apoyo tests/guardas`: **110 passed**. Full offline suite,
+fresh, 2026-09-23: **2,765 passed, 11 deselected, 1 xfailed** in 493.22s (0:08:13), one
+more than the 2,764 at the unit's own close. This pass deleted one test (the vacuous
 period test) and added two (the period-lines test in `tests/comandos/test_ficha.py`, the
 `fuente='bdns'` filter test in `tests/db/test_ficha.py`).
 
@@ -5247,7 +5286,7 @@ Other readers were checked and are unaffected (design §2.2):
   - an empty table reads 0/0 and has no ventana rows;
   - two cuts at the same `fetched_at` are tie-broken by `id DESC`, as in `cobertura()` *(added in the confession pass; its mutation, `id ASC` in `r`, is red)*;
   - a cut that does not reach `total_elements` makes `cobertura()` raise while the view serves the stored sum *(O-S8b-2 pinned as it is today)*.
-- **Seven mutations, each red:**
+- Seven mutations, each red:
   - the outer `DISTINCT ON` removed from either branch alone;
   - `fetched_at DESC` → `ASC`;
   - the `JOIN … AS r` removed;
@@ -5255,8 +5294,8 @@ Other readers were checked and are unaffected (design §2.2):
   - another branch's population string touched;
   - one copy of the subquery touched by a space.
   Each restore was checked with `cmp`.
-- **Full offline suite, fresh:** 2,725 passed, 11 deselected, 1 xfailed on CPython 3.12.13 (8 min 52 s). *(A first run read 2,723 on 3.13.13: `uv run` had built the venv on 3.13, not the 3.12 the project names; re-run on 3.12 after the confession pass added two tests.)*
-- **Verified against real data without applying**: `0023`'s view body, run as a plain
+- Full offline suite, fresh: 2,725 passed, 11 deselected, 1 xfailed on CPython 3.12.13 (8 min 52 s). *(A first run read 2,723 on 3.13.13: `uv run` had built the venv on 3.13, not the 3.12 the project names; re-run on 3.12 after the confession pass added two tests.)*
+- Verified against real data without applying: `0023`'s view body, run as a plain
   `SELECT` in a read-only transaction on 5433, returns the same 60 `(libro, figura, ventana)`
   keys as today's view. Exactly 8 values change, all `descartes de L0`: the total and the 7
   duplicated ventanas.
@@ -5293,7 +5332,7 @@ written and unapplied there.** Built in a `/loop` with Opus subagents, one per t
 | `2d1fdde` | O1, tarea 3: `comandos/cola.py` es el decimosexto punto de entrada: `encolar` pone un rango, `procesar` reclama de uno en uno y pasa cada día por el barrido de su fuente, `estado` sólo lee |
 | `2c06ecb` | Revisión de O1: `cola reabrir` da a una persona la única salida de `dead_letter` sin abrir Python, y `reparto` pierde su `pragma: no cover` |
 
-- `migraciones/0021_cola_de_trabajo.sql` — `cola_de_trabajo (fuente, ventana)` PK,
+- `migraciones/0021_cola_de_trabajo.sql`: `cola_de_trabajo (fuente, ventana)` PK,
   `estado ∈ {pendiente, en_curso, hecho, fallido, dead_letter}`, `intentos`,
   `ultimo_error`, `disponible_en`, `reclamada_en`, `actualizado_en`; six named CHECKs
   (`fuente ∈ {bdns, boe}`, the five states, ISO `ventana`, `intentos >= 0`, non-empty
@@ -5302,7 +5341,7 @@ written and unapplied there.** Built in a `/loop` with Opus subagents, one per t
   `concesiones` (`fuente = 'bdns'`) and `contratos` (`fuente = 'boe'`), `0/0` on an empty
   queue. **The one table in the house that is `UPDATE`d in place**: a row is a lock and a
   counter, not a record of what the source published (`AGENTS.md`, dated exception).
-- `src/boe_agent/db/cola.py` — the seam: `encolar` (`ON CONFLICT DO NOTHING`; returns
+- `src/boe_agent/db/cola.py`, the seam: `encolar` (`ON CONFLICT DO NOTHING`; returns
   `{nuevas, ya_encoladas, reabiertas}`; `reabrir=True` is the only way out of
   `dead_letter`, and a `hecho` is never reset), `reclamar` (`FOR UPDATE SKIP LOCKED`,
   `ORDER BY ventana`, `pendiente`/`fallido` past `disponible_en` **or** `en_curso` past
@@ -5311,7 +5350,7 @@ written and unapplied there.** Built in a `/loop` with Opus subagents, one per t
   `MAXIMO_INTENTOS`; commits), `reparto` (five states + `sin_encolar`, summing to the
   calendar). `MAXIMO_INTENTOS = 5`, `ESPERA_BASE = 5 min`, `ARRENDAMIENTO = 3 h`. Every
   instant comes from one clock: the caller's `ahora` or Postgres `now()`, never Python's.
-- `src/boe_agent/comandos/cola.py` — `cola encolar|procesar|estado|reabrir`. `procesar`
+- `src/boe_agent/comandos/cola.py`: `cola encolar|procesar|estado|reabrir`. `procesar`
   claims **one item at a time**, runs it through the existing public sweep
   (`barrido.barrer` / `barrido_boe.barrer` with `desde = hasta = ventana`), and decides
   `completar` vs `fallar` from the sweep's own exit motivos (`motivos_de_salida`, made
@@ -5329,7 +5368,7 @@ written and unapplied there.** Built in a `/loop` with Opus subagents, one per t
 
 1. **Three of decision 21's four properties already held** before the queue: idempotent
    (probe + L0 `cobertura`), checkpointed (`conteos_dia` / `observaciones_boe`) and
-   resumable inside a mega-day — `reanudacion_almacenada` derives the resume point from
+   resumable inside a mega-day, since `reanudacion_almacenada` derives the resume point from
    `l0_paginas`, so **the spec's `ultima_pagina` column is not built** (DO1-3), and
    `09-orquestacion.md` carries the dated note. What was missing was the fourth: a retry
    with a record, a backoff, a dead letter and a mark of *in progress*.
@@ -5359,55 +5398,55 @@ written and unapplied there.** Built in a `/loop` with Opus subagents, one per t
 
 ### What is left
 
-- ~~Apply `0021` on 5433~~ — **done 2026-09-23** by `entidades` (0 new, 27,374 updated;
+- ~~Apply `0021` on 5433~~: **done 2026-09-23** by `entidades` (0 new, 27,374 updated;
   21 migrations frozen, checksum verified). The queue is empty: `cola estado bdns
   2025-01-01 2025-01-31` prints `sin_encolar: 31/31 [dias del rango]` and the companion
   `dias en dead_letter` reads `0/0 = sin denominador` for both libros; `cobertura` runs
   again there.
-- ~~The first real `procesar` is the owner's~~ — **run 2026-09-23 on the owner's order**
+- ~~The first real `procesar` is the owner's~~: **run 2026-09-23 on the owner's order**
   (`cola encolar bdns 2025-01-01 2025-01-31` → `31/31 nuevas`; `cola procesar bdns` →
   31 × `hecho (intentos 1)`, exit 0, 11:00–11:05 UTC). The ledger's pass: **25
-  `sin_cambios`, 6 `repaginada`** — the source moved since 2026-09-14 on 2025-01-06
+  `sin_cambios`, 6 `repaginada`**. The source moved since 2026-09-14 on 2025-01-06
   (99 → 107), 01-20 (24,762 → 24,763), 01-22 (2,499 → 2,498), 01-23 (215,415 → 215,416),
   01-28 (211,800 → 211,799) and 01-31 (5,863 → 5,862). L0 kept the old pages and added
   **50** new ones (8,494 surviving records, 451,951 discarded individuals); each re-paged
   day now holds exactly twice its pages. **L1 is untouched** (`concesion` 41,170 current,
   0 new versions): the sweep writes L0 only, and `proyeccion` is a separate, offline
-  command — **not run**, because three of the six days shrank by one record and what a
-  shrinking day means is the owner's open decision D6-3 (`04-sync.md`).
+  command. It was **not run**, because three of the six days shrank by one record and what
+  a shrinking day means is the owner's open decision D6-3 (`04-sync.md`).
   *Projected the same day on the owner's order (`proyeccion 2025-01-01 2025-01-31`,
   offline, 3 s): 41,178 read, **10 new, 33 corrected, 2 tombstones** (2025-01-22 €3,745
-  and 2025-01-31 €204,717, both with a NIF — the store's designed answer to a
-  disappearance, D6-3 still open on what it means), 0 quarantined; `concesion` is now
-  **41,178 current of 41,213 rows**. Then `entidades` (27,381 updated, 2 retained, +9
+  and 2025-01-31 €204,717, both with a NIF; a tombstone is the store's designed answer to
+  a disappearance, and D6-3 is still open on what it means), 0 quarantined; `concesion` is
+  now **41,178 current of 41,213 rows**. Then `entidades` (27,381 updated, 2 retained, +9
   rows → 27,383; the first pass warned `EntidadHundida` for 35 entities losing over 20 %
-  of their counts — entities with one grant whose record was corrected, an advisory, not a
-  refusal) and `convocantes` (422, +1). Companions after: `no atribuidos` 2,943/41,178,
+  of their counts, entities with one grant whose record was corrected; the warning is
+  advisory and refuses nothing) and `convocantes` (422, +1). Companions after: `no atribuidos` 2,943/41,178,
   `beneficiario sin fila en entidad` 0/38,235, `sin convocante` 0/41,178.*
   *The two things reviewed the same day, on the owner's order: (i) **D6-3 has its first
-  empirical answer** — 3 live requests by `nifCif`: `SB89121518` (AGRIA HISPANIA, tombstoned
+  empirical answer** from 3 live requests by `nifCif`. `SB89121518` (AGRIA HISPANIA, tombstoned
   on 2025-01-31 at €204,717) is **alive with `fechaConcesion` 2026-09-08, `fechaAlta`
-  2026-09-18 and €140,036.82** — a re-dated and re-priced correction, which a day-scoped
+  2026-09-18 and €140,036.82**: a re-dated and re-priced correction, which a day-scoped
   sweep can only see as a disappearance on the old day and a new arrival on the new one (it
   will be `reabierta` when 2026-09-08 is swept); `SB130547713` (DISTRIBUDIET, €3,745) is
-  **gone from the source** — an annulment. Both kinds exist; recorded under D6-3 in
+  **gone from the source**, an annulment. Both kinds exist; they are recorded under D6-3 in
   `04-sync.md`. (ii) **`EntidadHundida` was measuring survival per spelling**: of the 35 entities
-  warned, 34 are reconstructible from the stored state — 32 whose `beneficiario_raw` was
+  warned, 34 are reconstructible from the stored state, namely 32 whose `beneficiario_raw` was
   respelled with the same NIF (31 of them single-grant) and the 2 tombstoned; the 35th
   cannot be named because the pre-pass counts are not persisted (the earlier "33 of 35"
   was inferred, not counted); `_recuentos_conservados` now measures per entity (`min` over the sum of its
   grafías), `_grafias_a_cero` stays per spelling, three unit tests pin it and the per-spelling
   mutation is red. On today's data the warning would have named the two real losses.*
-  *(iii) **What was withdrawn is now a companion** — `migraciones/0022_retiradas.sql`
+  *(iii) **What was withdrawn is now a companion**: `migraciones/0022_retiradas.sql`
   (written, **unapplied on 5433**) re-creates `v_cobertura` with `0021`'s body verbatim plus
   four rows: `registros retirados` and `dinero retirado` for each libro. "Retirado" is a
   grain (concesiones: `cod_concesion`; contratos: `(documento_id, coalesce(lote, '-'))`, the
   grain of `contrato_vigente_unico`) whose last version carries `valid_to` and has no current
-  version behind it — `bool_or(valid_to IS NULL)` per grain, so a re-dated code that came back
-  `reabierta` is not retired; the money is the last version's (`DISTINCT ON … ORDER BY
+  version behind it, computed as `bool_or(valid_to IS NULL)` per grain, so a re-dated code that
+  came back `reabierta` is not retired. The money is the last version's (`DISTINCT ON … ORDER BY
   valid_from DESC`), `ayuda_equivalente` for grants and `importe_adjudicacion` for contracts.
-  The view cannot tell a re-dating from an annulment — only the source can — which is why the
-  figure is `retirados`, not `anulados`. Tests: `test_retiradas_texto.py` (no
+  Only the source can tell a re-dating from an annulment, so the view's figure is
+  `retirados`, not `anulados`. Tests: `test_retiradas_texto.py` (no
   `DELETE/UPDATE/TRUNCATE/DROP/CREATE TABLE/ALTER`; `0021`'s body is a prefix; exactly four
   rows added; no `importe` on the grants row) and four seeded cases in `test_vistas.py` (a
   tombstone counts with its money, 1/3 and 300/500; a tombstone followed by a current version
@@ -5427,21 +5466,21 @@ written and unapplied there.** Built in a `/loop` with Opus subagents, one per t
   it ran one day, not 400. Found by the 2026-10-15 review; since §52 the recipe is
   `cola rebarrer bdns <hoy-N> <hoy>`, `cola procesar bdns`, then `proyeccion <hoy-N> <hoy>`
   and the recomputes; the queue fills L0 only.)*
-- **`bdns_convocatorias`** as a `fuente` waits for an ingest; the CHECK is closed on purpose.
-- **Materialisation** and the second process sharing a queue: both wait for a measured
+- `bdns_convocatorias` as a `fuente` waits for an ingest; the CHECK is closed on purpose.
+- Materialisation and the second process sharing a queue: both wait for a measured
   rate (`04-sync.md` §Request discipline).
 
 ---
 
 ## 28. Unit P4 — "The labelled evaluation set (scaffold)". Built 2026-09-23
 
-The fourth post-processing unit, built as scaffold: everything around the labels, not the
-labels. Design:
+The fourth post-processing unit, built as scaffold: everything around the labels, without
+the labels themselves. Design:
 [`docs/superpowers/specs/2026-09-23-unidad-p4-etiquetas-design.md`](docs/superpowers/specs/2026-09-23-unidad-p4-etiquetas-design.md);
 plan: `docs/superpowers/plans/2026-09-23-unidad-p4-etiquetas.md`. **No entry point, no
 migration, no network, no new dependency**; the draw ran once, read-only, on 5433. The
 order's done-when is two-thirds met: the set exists and is version-controlled, and its
-strata are balanced — **its 200 labels are 0, and they are the owner's**.
+strata are balanced. The rest is open: **its 200 labels are 0, and they are the owner's**.
 
 ### What was built
 
@@ -5449,17 +5488,17 @@ strata are balanced — **its 200 labels are 0, and they are the owner's**.
 |---|---|
 | `9ce0580` | P4 tiene su andamiaje: 200 convocatorias muestreadas de forma determinista (60/60/60 + 20 OTROS) con cero etiquetas, un cargador que no evalúa por debajo de 30 por estrato, y un guardián que revisa los honoríficos antes de que un título entre en git |
 
-- `src/boe_agent/dominio/ruta_concesion.py` — the loader, stdlib only: `CLASES` (the four
+- `src/boe_agent/dominio/ruta_concesion.py`, the loader, stdlib only: `CLASES` (the four
   classes, written once for P5), `NIVELES`, `MINIMO_POR_ESTRATO = 30`, `cargar_etiquetas`
   (cached; refuses a repeated id, a `nivel1` outside the four, a class outside `CLASES`, a
   label without `etiquetador`/`fecha_etiqueta` or those without a label, a non-ISO date),
   `balance` (per-stratum `Par`s with population names, never a rate), `conjunto_evaluable`
   (only labelled rows; raises `ConjuntoSinEtiquetar` naming the strata below 30).
-- `src/boe_agent/datos/ruta_concesion_etiquetas.csv` — 200 rows (60 ESTADO, 60 AUTONOMICA,
+- `src/boe_agent/datos/ruta_concesion_etiquetas.csv`: 200 rows (60 ESTADO, 60 AUTONOMICA,
   60 LOCAL, 20 OTROS), columns
   `id_convocatoria,nivel1,convocatoria,ruta_concesion,etiquetador,fecha_etiqueta,nota`,
   **0 labels**.
-- `tests/fixtures/muestrear_ruta_concesion.py` — the read-only draw script (seed
+- `tests/fixtures/muestrear_ruta_concesion.py`: the read-only draw script (seed
   `p4-2026-09-23`, md5 order, quotas 60/60/60/20), not an entry point, not collected by
   `pytest`; prints per-stratum counts and flags honorific titles on stderr.
 - Tests: `tests/dominio/test_ruta_concesion.py` (C3–C5), the draw's determinism on a seeded
@@ -5474,13 +5513,13 @@ strata are balanced — **its 200 labels are 0, and they are the owner's**.
 - **1,132 distinct `id_convocatoria`**, one title each, none NULL (titles: median 108
   characters, min 5, max 255). By `nivel1`: LOCAL **682** (5,644 grants), AUTONOMICA **316**
   (11,243), ESTADO **114** (24,032), OTROS **20** (251). Four strata, not the spec's three.
-- **Route words in titles** (sizing only, never labelling), of each stratum's titles:
+- Route words in titles (sizing only, never labelling), of each stratum's titles:
   `convenio` LOCAL 127/682, AUTONOMICA 37/316, ESTADO 0/114; `nominativ` LOCAL 110/682,
   AUTONOMICA 14/316, ESTADO 0/114; `concurrencia competitiva` 27/682, 3/316, 2/114;
   `directa` 41/682, 14/316, 13/114. Most titles say nothing about the route, and LOCAL's
-  say `convenio`/`nominativa` far more often — a regex's recall plausibly differs by stratum.
-- **Sampled**: 60 of 114 ESTADO, 60 of 316 AUTONOMICA, 60 of 682 LOCAL, 20 of 20 OTROS.
-- **Honorific flags**: 2 of 200 sampled titles under the corrected pattern, both reviewed.
+  say `convenio`/`nominativa` far more often, so a regex's recall plausibly differs by stratum.
+- Sampled: 60 of 114 ESTADO, 60 of 316 AUTONOMICA, 60 of 682 LOCAL, 20 of 20 OTROS.
+- Honorific flags: 2 of 200 sampled titles under the corrected pattern, both reviewed.
 
 ### Decisions
 
@@ -5493,17 +5532,17 @@ strata are balanced — **its 200 labels are 0, and they are the owner's**.
 
 ### Mutations run, per task
 
-- **Task 1** — four, all bit, each restored byte-identical: `MINIMO_POR_ESTRATO` set to 0;
+- Task 1: four, all bit, each restored byte-identical: `MINIMO_POR_ESTRATO` set to 0;
   `conjunto_evaluable` returning the unlabelled rows; the `etiquetador` check dropped;
   `Par.porcentaje` returning 0.0.
-- **Task 2** — five, all bit, each restored byte-identical: `random()` in the stratum window;
+- Task 2: five, all bit, each restored byte-identical: `random()` in the stratum window;
   `random()` in the final order; a quota off by one; the `valid_to` filter dropped (non-current
   grants' calls enter); the honorific regex without `\b`.
 
 ### What the execution found
 
 1. **The honorific pattern as designed was wrong both ways.** Written with `D` and no dot, it
-   flagged 3 of the 200 sampled titles — all false positives on `I+D` and `R.D.` — and missed
+   flagged 3 of the 200 sampled titles, all false positives on `I+D` and `R.D.`, and missed
    `Residencia San Miguel- Don Miguel Revuelta` (mixed case). Corrected after the first real
    draw: the dot is required on `D.`/`Dña.`, and `Don`/`Doña` match as words in any case. It
    flags exactly two shipped titles, `188607` (`R.D.`, a Real Decreto) and `1024482` (an
@@ -5517,16 +5556,16 @@ strata are balanced — **its 200 labels are 0, and they are the owner's**.
    making the set unevaluable forever; the exemption is printed (` (exento: n < 30 filas)`),
    never silent.
 3. **The cached loader returns tuples, not lists**, so a caller cannot mutate the cache.
-4. **The ISO date check is exact `YYYY-MM-DD`** — `2026-9-23` and a trailing time are refused.
+4. **The ISO date check is exact `YYYY-MM-DD`**: `2026-9-23` and a trailing time are refused.
 5. **The draw ran once, read-only, on 5433**; two runs gave byte-identical files.
 
 - Test suite after P4, offline, 2026-09-23: **2,694 passed, 11 deselected, 1 xfailed** in 7:16.
 
 ### What is left
 
-- **The 200 labels — the owner's**, by the procedure in `postproceso/03-clasificacion.md`'s
+- **The 200 labels are the owner's**, by the procedure in `postproceso/03-clasificacion.md`'s
   built block.
-- **Then P5**: the regex over `conjunto_evaluable`, precision and recall per class and per
+- Then P5: the regex over `conjunto_evaluable`, precision and recall per class and per
   stratum.
 
 ---
@@ -5538,8 +5577,8 @@ The seventh post-processing unit. Design:
 plan: `docs/superpowers/plans/2026-09-23-unidad-p7-metricas.md`. **One new entry point** (the
 fifteenth, and the sixth read-only mode), no network, no new dependency, nothing run on
 5433: **`0019` is written and unapplied there**, beside `0017` and `0018`. The order's
-done-when — no metric rendered without its libro's `v_cobertura` companions, and no
-coverage figure but `v_cobertura`'s — is met structurally, not by convention.
+done-when is met structurally: no metric rendered without its libro's `v_cobertura`
+companions, and no coverage figure but `v_cobertura`'s.
 
 ### What was built
 
@@ -5550,7 +5589,7 @@ coverage figure but `v_cobertura`'s — is met structurally, not by convention.
 | `b915360` | `comandos.metricas` es el decimoquinto punto de entrada y el sexto de sólo lectura: cada vista `v_metrica_*` sale con sus compañeras de `v_cobertura` justo debajo, el convocante sembrado lee `top1 = 60/100 = 60.000%` y el aviso de prioridades precede a la composición |
 | `6a87c49` | `comandos.metricas` imprime como mucho 20 filas por vista con la cuenta verdadera en la cabecera: veinticinco beneficiarios dicen `(25 filas)`, salen veinte y `… y 5 filas más`, y las compañeras siguen enteras |
 
-- `migraciones/0019_metricas.sql` — seven plain views, each `v_metrica_*` with `libro`
+- `migraciones/0019_metricas.sql`: seven plain views, each `v_metrica_*` with `libro`
   first: `v_metrica_concentracion_convocante`, `v_metrica_dependencia_beneficiario`,
   `v_metrica_pares_repetidos`, `v_metrica_composicion`, `v_metrica_fin_de_mes`,
   `v_metrica_concentracion_organo`, `v_metrica_solapamiento` (grains and columns in design
@@ -5558,7 +5597,7 @@ coverage figure but `v_cobertura`'s — is met structurally, not by convention.
   10,000 on euros; money `ayuda_equivalente` / `importe_adjudicacion`; recipients keyed
   `nif:` / `idp:` as `entidad` is. No `v_cobertura` row, no coverage predicate, no row
   written.
-- `src/boe_agent/comandos/metricas.py` — the read-only reporter: per view
+- `src/boe_agent/comandos/metricas.py`, the read-only reporter. Per view it prints
   `## <vista> [<libro>] (N filas)` with the true count, at most 20 rows and
   `… y M filas más`, then immediately `compañeras [<libro>]:` with every `v_cobertura` row of
   that libro; shares printed through `Cuota` as `top1 = euros_top1/euros = %`;
@@ -5574,7 +5613,7 @@ coverage figure but `v_cobertura`'s — is met structurally, not by convention.
 
 ### Measured facts (read-only `SELECT`s on 5433, 2026-09-23, January 2025 BDNS + one BOE day)
 
-- **Concentration per convocante**: 421 convocantes with money (0 rollup rows without one);
+- Concentration per convocante: 421 convocantes with money (0 rollup rows without one);
   **126 of 421** have a single recipient (top-1 100%, HHI 10,000); **277 of 421** have
   HHI > 2,500; median HHI **3,926**. The five largest by money:
 
@@ -5587,27 +5626,27 @@ coverage figure but `v_cobertura`'s — is met structurally, not by convention.
   | 234 | 274 | 31,225,204 | 3.5% | 8.4% | 130 |
 
   One month is not a concentration finding: 122's single recipient is one month's one call.
-- **Funder dependency**: **26,501 of 27,374** recipients (96.8%) received from exactly one
-  convocante — a one-month floor, not a figure.
-- **Repeat pairs**: 28,263 distinct (convocante, recipient) pairs, **3,968** with more than
-  one grant, and **0** across months — by construction, one award month is loaded.
-- **Composition** (`ayuda_equivalente`): `tipo_entidad` empresa €355,613,728 ·
+- Funder dependency: **26,501 of 27,374** recipients (96.8%) received from exactly one
+  convocante, a one-month floor, not a figure.
+- Repeat pairs: 28,263 distinct (convocante, recipient) pairs, **3,968** with more than
+  one grant, and **0** across months by construction, since one award month is loaded.
+- Composition (`ayuda_equivalente`): `tipo_entidad` empresa €355,613,728 ·
   administracion €211,344,326 · sin_animo_lucro €130,720,870 · sin_clasificar €27,602,659 ·
   otros €8,265,398 (joined rows only); `nivel1` ESTADO €294,316,746 · AUTONOMICA
   €220,368,356 · LOCAL €215,233,494 · OTROS €3,810,739; `instrumento` SUBVENCIÓN
   €694,230,815 · PRÉSTAMO €20,494,260 (`importe` €107,262,248) · GARANTÍA €18,497,709
   (`importe` €174,437,708); contracts `dominio_politica` 10 → €2,157,000 · 16 → €124,243.67 ·
   0 → €84,125 · 2 → €76,047.78 · 11 → €50,160 · 3 → €12.06.
-- **Day of month**, grant money: day 27 €101.3M (397 grants) · day 1 €79.0M (1,585) · day 22
+- Day of month, grant money: day 27 €101.3M (397 grants) · day 1 €79.0M (1,585) · day 22
   €59.8M · day 20 €51.9M · day 29 €45.6M; day 31 holds 992 grants.
-- **Contracts**: 7 current contracts, 7 órganos, €2,491,588.51; cross-ledger overlap **0 of
+- Contracts: 7 current contracts, 7 órganos, €2,491,588.51; cross-ledger overlap **0 of
   7** awardee NIFs have an `entidad` row.
 
 ### Decisions
 
 | # | decision | reversible? |
 |---|---|---|
-| DP7-1 | the `v_metrica_` prefix and the leading `libro` column are the contract the enforcement reads | no — freezes with `0019` |
+| DP7-1 | the `v_metrica_` prefix and the leading `libro` column are the contract the enforcement reads | no, freezes with `0019` |
 | DP7-2 | money is `ayuda_equivalente` / `importe_adjudicacion`, served as pairs; `hhi` on euros, ×10,000 | no |
 | DP7-3 | recipients keyed as `entidad` is (`nif:` / `idp:`) | no |
 | DP7-4 | plain views; materialisation is a later measurement | yes |
@@ -5616,25 +5655,25 @@ coverage figure but `v_cobertura`'s — is met structurally, not by convention.
 
 ### Mutations run, per task
 
-- **Task 1** — seven, all bit, each restored byte-identical: recipients keyed by NIF only
+- Task 1: seven, all bit, each restored byte-identical: recipients keyed by NIF only
   (the two `idp:` recipients merge, `beneficiarios` red); HHI on counts (3,333.33 ≠ 4,600);
   `meses_distintos` counting rows instead of months; `importe` instead of
   `ayuda_equivalente`; `LEFT JOIN` + `coalesce(…, 'sin_clasificar')` on the `tipo_entidad`
   axis; `libro` dropped from one view (schema test); a `no atribuidos` column (text test).
-- **Task 2** — eight, all bit, each restored byte-identical: the companions block deleted;
+- Task 2: eight, all bit, each restored byte-identical: the companions block deleted;
   companions printed before the rows; the caveat moved below the composition rows; `hhi`
   printed with `%`; a `no computable:` line deleted; `_main` calling `aplicar`; `NUMEROS`
   reverted (guard red); `AGENTS.md` reverted (guard red). The cap round: the cap set to 21,
-  and the header count taken from the printed rows — both red. The entry-point guard (C7)
+  and the header count taken from the printed rows, both red. The entry-point guard (C7)
   was **observed failing** before the count went to fifteen.
-- **Task 3** — four, all bit: recipients without NIF collapsed to one `'idp:'` key in `0019`
+- Task 3: four, all bit: recipients without NIF collapsed to one `'idp:'` key in `0019`
   → scenario 1 red; the companions loop removed from `metricas._informar` → scenario 2 red;
   `AVISO_PRIORIDADES` moved below the composition rows → scenario 2 red; a
   `count(*) FILTER (WHERE nif_beneficiario IS NULL)` added to `v_metrica_pares_repetidos` →
   scenario 3 red only. The first attempt at that last mutation targeted `v_metrica_fin_de_mes`,
   whose subquery has no `nif_beneficiario`, so the migration failed to apply and all three
-  scenarios went red for the wrong reason — a mutation that breaks the migration is not a
-  mutation of the criterion; it was redone.
+  scenarios went red for the wrong reason. A mutation that breaks the migration is not a
+  mutation of the criterion, so it was redone.
 
 ### What the execution found
 
@@ -5660,7 +5699,7 @@ coverage figure but `v_cobertura`'s — is met structurally, not by convention.
 9. **The row cap**: January 2025 would print ~27,000 dependency and ~28,000 pair lines; the
    cap is 20 with the true count in the header and `… y N-20 filas más`, as `buscar` does.
 
-- **2026-09-25, crash fixed**: `metricas` crashed with `TypeError` on 5433 —
+- **2026-09-25, crash fixed**: `metricas` crashed with `TypeError` on 5433.
   `v_metrica_concentracion_organo.euros_top1` is `max(euros) FILTER (WHERE NOT sin_clave)`,
   `NULL` when a body's only awardees are all masked (measured: `S2830149G`, one contract,
   `euros_sin_clave = euros = 76047.78`, `adjudicatarios = 0`, pre-existing since the contract
@@ -5676,16 +5715,16 @@ coverage figure but `v_cobertura`'s — is met structurally, not by convention.
 
 ### What is left
 
-- ~~Apply `0017`–`0020` on 5433~~ — **done 2026-09-23** by `entidades` (0 new, 27,374
+- ~~Apply `0017`–`0020` on 5433~~: **done 2026-09-23** by `entidades` (0 new, 27,374
   updated, all four applied and frozen in one run). First real readings: `retrasos` gives
   January 2025 min 0 · p50 54 · p90 151 · max 616 days, horizon 591, 31/31 windows swept,
   `retraso negativo` 0/41,170; `buscar "¿cruz roja española?"` resolves to `Q2866001G` (the
   leading `¿` no longer eats the first word); `metricas` prints 421 convocantes, 27,374
   beneficiaries, 28,298 pairs, 7 órganos, and `contrato sin comprador` 0/7 among the
   contratos companions.
-- ~~The `nif_organo IS NULL` companion~~ — done, `0020` (see finding 1).
-- **The award route** — gated on P4/P5.
-- **Materialisation** — when the backfill lands and the plain views are measured slow.
+- ~~The `nif_organo IS NULL` companion~~: done, `0020` (see finding 1).
+- The award route waits on P4/P5.
+- Materialisation waits until the backfill lands and the plain views are measured slow.
 
 ---
 
@@ -5696,8 +5735,8 @@ The third post-processing unit. Design:
 plan: `docs/superpowers/plans/2026-09-23-unidad-p3-busqueda.md`. **One new entry point** (the
 fourteenth, and the fifth read-only mode), no network, no new dependency, no `CREATE
 EXTENSION`, nothing run on 5433: **`0018` is written and unapplied there**, beside `0017`.
-Decision 19 held: full-text search only, no vector layer. The order's done-when — `CREU
-ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` all return `Q2866001G` — is met.
+Decision 19 held: full-text search only, no vector layer. The order's done-when is met: `CREU
+ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` all return `Q2866001G`.
 
 ### What was built
 
@@ -5708,24 +5747,24 @@ ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` all return `Q2866001G` — i
 | `765c0f3` | La sexta familia de mojibake existe: `ESPA&XD1OLA` está 14 veces en la fixtura que los specs daban por vacía de ella, y el normalizador de `0018` la trata antes de congelarse |
 | `9ee5fc0` | `comandos.buscar` es el decimocuarto punto de entrada y el quinto de sólo lectura: un resumen con la cuenta verdadera de los cuatro corpus, veinte filas por corpus, y salida 2 nombrando `buscar_entidades` sobre una base que tiene las tablas y no `0018` |
 
-- `migraciones/0018_busqueda.sql` — `normalizar_busqueda(text)`, `LANGUAGE sql IMMUTABLE
+- `migraciones/0018_busqueda.sql`: `normalizar_busqueda(text)`, `LANGUAGE sql IMMUTABLE
   STRICT PARALLEL SAFE`: the six mojibake families longest first (`&XD1`, `Ã‘`, `Ã¿`, `Ã?`
   → `Ñ`; `Ã‰` → `É`; then `¿` → `Ñ`, `Ð` → `Ñ`), `upper()`, `translate('ÁÉÍÓÚÜ',
   'AEIOUU')`, `Ñ` kept. Six expression GIN indexes on `to_tsvector('spanish',
-  normalizar_busqueda(…))` — `entidad_nombre_busqueda_idx`, `entidad_busqueda_idx`,
+  normalizar_busqueda(…))`: `entidad_nombre_busqueda_idx`, `entidad_busqueda_idx`,
   `convocante_grafia_busqueda_idx`, `organo_grafia_busqueda_idx`, and the partial (`WHERE
   valid_to IS NULL`) `concesion_busqueda_idx` and `contrato_busqueda_idx`. Four `STABLE`
-  functions — `buscar_entidades`, `buscar_convocantes`, `buscar_organos`,
-  `buscar_convocatorias` — on `plainto_tsquery('spanish', normalizar_busqueda($1))`. No
+  functions (`buscar_entidades`, `buscar_convocantes`, `buscar_organos`,
+  `buscar_convocatorias`) run on `plainto_tsquery('spanish', normalizar_busqueda($1))`. No
   new column, no `UPDATE`, no `DELETE`.
-- `src/boe_agent/db/concesiones_versionadas.py` — `INDICES_QUE_NO_RESTRINGEN` gains
+- `src/boe_agent/db/concesiones_versionadas.py`: `INDICES_QUE_NO_RESTRINGEN` gains
   `concesion_busqueda_idx`.
-- `src/boe_agent/comandos/buscar.py` — the read-only reporter: one summary line
+- `src/boe_agent/comandos/buscar.py`, the read-only reporter: one summary line
   `"<texto>": N entidades · N convocantes · N órganos · N convocatorias` with each corpus's
   true count, up to 20 rows per corpus, no percentage; exit 2 with no argument (usage on
   stderr, no connection), on a missing table, or on a missing `buscar_*` function
   (`to_regprocedure`). `AGENTS.md` and `arquitectura.md` say fourteen entry points.
-- `src/boe_agent/db/lectura.py` — `leer` gains `parametros`, optional, passed to `execute`.
+- `src/boe_agent/db/lectura.py`: `leer` gains `parametros`, optional, passed to `execute`.
 - Tests: `tests/db/test_busqueda.py` (new, C1, C2, C4, C5 and the three other functions),
   `tests/db/test_busqueda_texto.py` (new, C3 and the text half of C4, no DB),
   `tests/comandos/test_buscar.py` (new, C6), `tests/db/test_lectura.py`,
@@ -5737,26 +5776,26 @@ ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` all return `Q2866001G` — i
 
 ### Measured facts (fixture and read-only `SELECT`s on 5433, 2026-09-23)
 
-- **Cruz Roja, `tests/fixtures/concesiones_nif_Q2866001G.json`**: 1,925 verbatim records of
+- Cruz Roja, `tests/fixtures/concesiones_nif_Q2866001G.json`: 1,925 verbatim records of
   the 5,867 in BDNS's history (captured 2026-09-13; every non-dominant spelling kept whole),
   **133** distinct `beneficiario` strings, one NIF, one `idPersona`. Records containing
   `CREU ROJA` 404 (32 spellings) · `CRUZ VERMELLA` 25 (4) · `GURUTZE` 15 (4).
-- **Mojibake of `ESPAÑOLA`, six families, one spelling each**, records of 1,925: `ESPA¿OLA`
+- Mojibake of `ESPAÑOLA`, six families, one spelling each, records of 1,925: `ESPA¿OLA`
   (`U+00BF`) 81 · `ESPAÃ¿OLA` (`U+00C3 U+00BF`) 49 · `ESPAÐOLA` (`U+00D0`) 43 ·
   `ESPAÃ‘OLA … COMITÃ‰` (`U+00C3 U+2018` / `U+2030`) 9 · `ESPAÃ?OLA` 4 ·
   **`ESPA&XD1OLA` (a mutilated `&#XD1;`) 14**. `ESPAÑOLACUENCA`, one word, 32 records.
-- **What `spanish` does unaided**: `CRUZ ROJA ESPAÑOLA` → `'cruz' 'español' 'roj'`; `CREU
+- What `spanish` does unaided: `CRUZ ROJA ESPAÑOLA` → `'cruz' 'español' 'roj'`; `CREU
   ROJA` → `'creu' 'roj'`; `ESPA¿OLA` → `'espa' 'ola'` and `ESPAÃ‘OLA` → `'espaã' 'ola'`,
   two wrong tokens each. Stemming is right (`ESPAÑOLA` → `español`, `VERMELLA` → `vermell`);
   a corrupted `Ñ` splits the word, which is the gap the normaliser closes.
-- **The corpus on 5433, January 2025**: `entidad_nombre.nombre_raw` 28,006 rows (109 carry
+- The corpus on 5433, January 2025: `entidad_nombre.nombre_raw` 28,006 rows (109 carry
   `¿`, `Ã` or `Ð`); `entidad.nombre_preferido` 27,374; current `concesion.convocatoria`
   41,170 rows, 1,120 distinct, median length 145, max 255; current non-null
   `descripcion_cooficial` 6,046 rows, 235 distinct; `convocante_grafia` 421;
   `organo_grafia.organo_raw` 7; current `contrato.adjudicatario_raw` 7.
 - **`lote.descripcion` and `anuncio.organo_raw`, listed by `02-busqueda.md`, never existed**
   (decision 16); BOE contributes `organo_grafia.organo_raw` and `contrato.adjudicatario_raw`.
-- **Extensions**: `unaccent`, `pg_trgm` and `fuzzystrmatch` are available on the dev server
+- Extensions: `unaccent`, `pg_trgm` and `fuzzystrmatch` are available on the dev server
   and not installed; none is needed. `unaccent()` is `STABLE`, which an expression index
   cannot use.
 
@@ -5764,37 +5803,37 @@ ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` all return `Q2866001G` — i
 
 | # | decision | reversible? |
 |---|---|---|
-| DP3-1 | one `IMMUTABLE` SQL normaliser applied to both sides: six families (five as designed, `&XD1` added before the freeze) + the accents `ÁÉÍÓÚÜ`, `Ñ` kept | no — freezes with `0018` |
+| DP3-1 | one `IMMUTABLE` SQL normaliser applied to both sides: six families (five as designed, `&XD1` added before the freeze) + the accents `ÁÉÍÓÚÜ`, `Ñ` kept | no, freezes with `0018` |
 | DP3-2 | expression GIN indexes, partial on the versioned tables; no stored `tsvector` | no |
 | DP3-3 | four `STABLE` search functions with the return shapes and orders of design §2.3 | no |
 | DP3-4 | a fourteenth entry point rather than a subcommand | yes |
-| DP3-5 | no ranking; no `pg_trgm` fuzzy matching — adding it needs `CREATE EXTENSION`, an owner decision | yes |
+| DP3-5 | no ranking; no `pg_trgm` fuzzy matching, since adding it needs `CREATE EXTENSION`, an owner decision | yes |
 
 ### Mutations run, per task
 
-- **Task 1** — eight, all bit (P3-C1..C5, plus the sixth family), each restored
+- Task 1: eight, all bit (P3-C1..C5, plus the sixth family), each restored
   byte-identical:
 
   | # | mutation | criterion red |
   |---|---|---|
-  | 1 | the `Ã‘` replacement dropped from `normalizar_busqueda` | C1 — the corrupted query no longer returns the clean query's row and counts |
-  | 2 | `buscar_entidades` searches `nombre_preferido` only | C1 — `CREU ROJA` and `CRUZ VERMELLA` (the preferred name is Castilian) |
-  | 3 | the column side left unnormalised (index and function) | C2 — `ESPAÑOLA` no longer counts the mojibake grafías |
-  | 4 | the query side left unnormalised | C2 — `ESPA¿OLA` no longer finds the clean spellings |
-  | 5 | one `normalizar_busqueda(` call removed | C3 — the text test over `0018` |
-  | 6 | an `UPDATE entidad_nombre SET nombre_raw = normalizar_busqueda(nombre_raw)` added | C4 — both the text test and the byte-identity of `nombre_raw` |
-  | 7 | `entidad_nombre_busqueda_idx` dropped | C5 — no Bitmap Index Scan on it |
+  | 1 | the `Ã‘` replacement dropped from `normalizar_busqueda` | C1: the corrupted query no longer returns the clean query's row and counts |
+  | 2 | `buscar_entidades` searches `nombre_preferido` only | C1: `CREU ROJA` and `CRUZ VERMELLA` (the preferred name is Castilian) |
+  | 3 | the column side left unnormalised (index and function) | C2: `ESPAÑOLA` no longer counts the mojibake grafías |
+  | 4 | the query side left unnormalised | C2: `ESPA¿OLA` no longer finds the clean spellings |
+  | 5 | one `normalizar_busqueda(` call removed | C3: the text test over `0018` |
+  | 6 | an `UPDATE entidad_nombre SET nombre_raw = normalizar_busqueda(nombre_raw)` added | C4: both the text test and the byte-identity of `nombre_raw` |
+  | 7 | `entidad_nombre_busqueda_idx` dropped | C5: no Bitmap Index Scan on it |
   | 8 | the `&XD1` replacement dropped | the normaliser test for `ESPA&XD1OLA`, C2 per grafía, and the family text pin |
 
-- **Task 2** — six, all bit (P3-C6, C7), plus three extra, all bit, each restored
+- Task 2: six, all bit (P3-C6, C7), plus three extra, all bit, each restored
   byte-identical: the summary line deleted; a percentage printed; the `to_regprocedure`
   check removed (the exit-2 test on a base through `0017` red); `_main` made to call
   `aplicar` (the exit-2 test red, the functions get created); `NUMEROS` reverted (guard
   red); `AGENTS.md` reverted to "Thirteen" (guard red). The three extra:
-  plus three extra: `leer` ignoring `parametros` (9 red), the row cap set to 21 (2 red), a NULL level printed as `None` (1 red). The entry-point guard (C7) was
+  `leer` ignoring `parametros` (9 red), the row cap set to 21 (2 red), a NULL level printed as `None` (1 red). The entry-point guard (C7) was
   **observed failing** with `comandos/buscar.py` written and before the count went to
   fourteen.
-- **Task 3** — four, all bit: the `Ã‘` replacement dropped → scenario 2 red on the count
+- Task 3: four, all bit: the `Ã‘` replacement dropped → scenario 2 red on the count
   (71 ≥ 72, a one-spelling margin; scenario 1 stays green because index and query break the
   same way); `normalizar_busqueda` removed from the query side → scenarios 1 and 2 red; an
   `UPDATE entidad_nombre SET nombre_raw = nombre_raw || ' '` in `0018` → all three red as a
@@ -5816,24 +5855,24 @@ ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` all return `Q2866001G` — i
    `¿española?` finds exactly what `ESPAÑOLA` finds.*
 1. **P3-C1 as designed did not catch the `Ã‘` mutation.** With the replacement dropped from
    the one normaliser, index and query are broken *the same way*, so `CRUZ ROJA ESPAÃ‘OLA`
-   still met the equally corrupted spelling and returned Cruz Roja — one row, right NIF,
+   still met the equally corrupted spelling and returned Cruz Roja: one row, right NIF,
    green. Strengthened: the corrupted query must return **the same row and counts as the
    clean one** (`CRUZ ROJA ESPAÑOLA`, which matches more than one grafía), and a decoy entity,
    `B12345674 FUNDACION CASA ROJA` (shares `ROJA`, not `CREU` or `CRUZ`), is seeded so that
    "exactly one row" can fail; a test asserts the decoy is projected and that `roja` alone
    finds both.
 2. **C2 cannot count by substring**: `ESPAÑOLACUENCA` (32 records) contains the string, is one
-   word, and cannot match a lexeme search by construction — no normaliser splits it. The
+   word, and cannot match a lexeme search by construction, since no normaliser splits it. The
    expected spellings are computed from the fixture with a whole-word regex over the clean
    form and the six families.
 3. **`VERMELLA` stems to `vermell`**, not `vermella`. Harmless: the same stemmer runs on both
    sides.
 4. **`plainto_tsquery` of `''` and of `'de la'` is empty** (PostgreSQL raises a `NOTICE`), `@@`
-   is false for every row and the function returns zero rows — never an error, never the
-   whole table. Pinned by a test that the `tsquery` is really empty, not assumed.
+   is false for every row and the function returns zero rows, never an error and never the
+   whole table. A test checks that the `tsquery` is really empty.
 5. **The fixture holds a sixth family, `ESPA&XD1OLA`, 14 records**, one spelling
-   (`Q2866001G CRUZ ROJA ESPA&XD1OLA`). Four specs — `ingestion/05-scope-rules.md`,
-   `ingestion/08-measurements.md`, `storage/03-entidades.md`, `postproceso/02-busqueda.md` —
+   (`Q2866001G CRUZ ROJA ESPA&XD1OLA`). Four specs (`ingestion/05-scope-rules.md`,
+   `ingestion/08-measurements.md`, `storage/03-entidades.md`, `postproceso/02-busqueda.md`)
    had withdrawn it on 2026-09-13 as "not found" in the 5,867-record re-measurement, which
    most likely searched for the five UTF-8/latin-1 shapes and not for an entity. It was added
    to the normaliser before `0018` froze and the four specs carry a dated correction
@@ -5841,8 +5880,8 @@ ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` all return `Q2866001G` — i
 6. **Only `ÁÉÍÓÚÜ` lose their accent.** Catalan `È` and `Ò` (and any other accented letter)
    are not stripped, so `VALÈNCIA` and `VALENCIA` do not meet. Adding them is a one-line
    change while `0018` is unapplied, and a new migration after.
-7. **`buscar_entidades` is two indexed lookups joined, not one `OR`** — one CTE over
-   `entidad_nombre`, one over `entidad.nombre_preferido`, combined by `IN (… UNION ALL …)` —
+7. **`buscar_entidades` is two indexed lookups joined, not one `OR`**: one CTE over
+   `entidad_nombre` and one over `entidad.nombre_preferido`, combined by `IN (… UNION ALL …)`,
    so each side uses its own GIN index; C5's `EXPLAIN` confirms both.
 8. **`contrato_busqueda_idx` exists with no function reading it.** Design §2.3 has four
    functions and none serves the awardee's name; the index is there for the one that will.
@@ -5863,14 +5902,14 @@ ROJA`, `CRUZ VERMELLA` and `CRUZ ROJA ESPAÃ‘OLA` all return `Q2866001G` — i
 
 ### What is left
 
-- **Apply `0017` and `0018` on 5433** *(done 2026-09-23; see §27)* — the next writing command there (`entidades` or any
+- **Apply `0017` and `0018` on 5433** *(done 2026-09-23; see §27)*: the next writing command there (`entidades` or any
   projection) applies and freezes both; `retrasos` and `buscar` apply nothing and exit 2
   until then. `0018` writes no row, so the run changes no stored value, but it freezes the
   normaliser: a seventh family or another accent after that is a new migration.
-- **Ranking** — none in v1; there is no relevance corpus to judge one against.
-- **Fuzzy matching** — `pg_trgm` needs `CREATE EXTENSION`: an owner decision (decision 19's
+- Ranking: none in v1; there is no relevance corpus to judge one against.
+- Fuzzy matching: `pg_trgm` needs `CREATE EXTENSION`, which is an owner decision (decision 19's
   dated note, DP3-5).
-- **P4**, the labelled evaluation set, is next in `postproceso/IMPLEMENTATION-ORDER.md`.
+- P4, the labelled evaluation set, is next in `postproceso/IMPLEMENTATION-ORDER.md`.
 
 ---
 
@@ -5890,16 +5929,16 @@ there.** Of the order's three derivations only `retraso_publicacion` was built: 
 | `ce5de6d` | `0017` da a cada concesión su `retraso_publicacion` generado, y `v_retraso_publicacion` sirve cada mes con su horizonte de truncación y la marca del p90 en la fila |
 | `a62fcb5` | `comandos.retrasos` es el decimotercer punto de entrada: imprime cada mes de concesión con sus retrasos, su horizonte y sus ventanas barridas en la misma línea, marca el p90 censurado y no aplica ninguna migración |
 
-- `migraciones/0017_retraso_publicacion.sql` — `concesion.retraso_publicacion integer NOT
+- `migraciones/0017_retraso_publicacion.sql`: `concesion.retraso_publicacion integer NOT
   NULL GENERATED ALWAYS AS (fecha_alta - fecha_concesion) STORED`, no sign CHECK, index
   `concesion_por_retraso` on current rows; view `v_retraso_publicacion` (one row per award
   month: `min`, `percentile_disc` p50/p90, `max`, `ventanas_barridas`, `dias_del_mes`,
   `horizonte_dias`, `p90_censurado`); `v_cobertura` re-created as `0016`'s body plus
   `retraso negativo` [`concesiones vigentes`] and `ventanas del mes barridas` [`dias del mes
   de concesion`].
-- `src/boe_agent/db/concesiones_versionadas.py` — `COLUMNAS_VERSION` and
+- `src/boe_agent/db/concesiones_versionadas.py`: `COLUMNAS_VERSION` and
   `INDICES_QUE_NO_RESTRINGEN` gain the column and the index.
-- `src/boe_agent/comandos/retrasos.py` — read-only reporter, the shape of `cobertura`;
+- `src/boe_agent/comandos/retrasos.py`: read-only reporter, the shape of `cobertura`;
   `AGENTS.md` and `arquitectura.md` say thirteen entry points.
 - Tests: `tests/db/test_vistas.py`, `tests/db/test_vistas_esquema.py`,
   `tests/db/test_concesiones_versionadas.py`, `tests/db/test_concesiones_versionadas_esquema.py`,
@@ -5923,7 +5962,7 @@ there.** Of the order's three derivations only `retraso_publicacion` was built: 
 
 | # | decision | reversible? |
 |---|---|---|
-| DP2-1 | generated stored `integer NOT NULL`, days, no sign CHECK | no — freezes with `0017` |
+| DP2-1 | generated stored `integer NOT NULL`, days, no sign CHECK | no, freezes with `0017` |
 | DP2-2 | the view's grain is the award month; quantiles are `percentile_disc` | no |
 | DP2-3 | two `v_cobertura` rows, one of them month-grained | no |
 | DP2-4 | a thirteenth entry point rather than a flag on `cobertura` | yes |
@@ -5931,17 +5970,17 @@ there.** Of the order's three derivations only `retraso_publicacion` was built: 
 
 ### Mutations run, per task
 
-- **Task 1** — seven, all bit (P2-C1..C5): the expression reversed to `fecha_concesion −
+- Task 1: seven, all bit (P2-C1..C5): the expression reversed to `fecha_concesion −
   fecha_alta`; a plain `integer` column (`GeneratedAlways` test red); `percentile_cont`
   (seeded `{1, 10}`); `max` instead of `min` over windows; the horizon column deleted;
   `coalesce(..., false)` on the mark; one `v_cobertura` branch removed.
-- **Task 2** — six, all bit (P2-C6, C7): the horizon deleted from the printed line (3 red);
+- Task 2: six, all bit (P2-C6, C7): the horizon deleted from the printed line (3 red);
   a percentage printed (4 red); the `CENSURADO` suffix dropped (1 red); `_main` made to call
-  `aplicar` (6 red — the exit-2 test fails because the view gets created); `NUMEROS`
+  `aplicar` (6 red: the exit-2 test fails because the view gets created); `NUMEROS`
   reverted (guard red); `AGENTS.md` reverted to "Twelve" (guard red). The entry-point guard
   (C7) was **observed failing** with `comandos/retrasos.py` written and before the count
   went to thirteen (1 failed, 2 passed).
-- **Task 3** — four, all bit: the sign flipped in `0017`'s expression (3 scenarios red, the
+- Task 3: four, all bit: the sign flipped in `0017`'s expression (3 scenarios red, the
   two others because every lag changes); `max` for `min` over windows (scenarios 2 and 3
   red); `CENSURADO` dropped (scenario 3 red); a `%` printed (scenario 3 red). Seeds: March
   2025 with two windows fetched 60 and 20 days after their day and lags `{5, 30}` (p90 30
@@ -5970,15 +6009,15 @@ each fix with its mutation, **all six bit**:
 
 | # | fix | mutation → result |
 |---|---|---|
-| 1 | **Timezone.** `(max(fetched_at) AT TIME ZONE 'UTC')::date`; a window fetched `2026-09-14 23:30+00` reads horizon 14 under both `Europe/Madrid` and `UTC` on the same connection | bare `max(fetched_at)::date` → the timezone test red (Madrid reads 15) |
-| 2 | **Endpoint.** the windows CTE filters `endpoint = 'concesiones/busqueda'`; a text test (`tests/db/test_ventanas_barridas_texto.py`, no DB) ties the literal to `fuentes.bdns.ENDPOINT_CONCESIONES` and `fuente` to `paginas_redactadas.FUENTE_BDNS`; a `grandesbeneficiarios/busqueda` window does not count | filter removed → behaviour test and text test red (2) |
-| 3 | **Future window.** `HAVING` last fetch day `>= ventana::date`: a `2035-01-15` window fetched today is not a sweep (`horizonte_dias NULL`, `0` windows) | `HAVING` removed → red (negative horizon) |
-| 4 | **Split view, no index.** `v_ventanas_barridas (mes, ventanas_barridas, dias_del_mes, horizonte_dias)` over `l0_paginas` only; `v_retraso_publicacion` `LEFT JOIN`s it; `v_cobertura`'s `ventanas del mes barridas` reads it, so a swept month with zero grants appears (`2/31`) and coverage computes no percentile. `concesion_por_retraso` dropped from `0017`, from `INDICES_QUE_NO_RESTRINGEN` and from the pinned index list; `v_ventanas_barridas` pinned in `test_vistas_esquema.py` (column order, plain view, not insertable) and in C13's view set; both `TABLAS_EXIGIDAS` gain it, each with a test | branch pointed back at `v_retraso_publicacion` → the zero-grant month test red |
-| 5 | **Nested `::date` guard.** `test_la_vista_no_convierte_la_ventana_en_fecha` keeps its assertion and now also asserts `l0_paginas_ventana_es_fecha_iso` exists in `pg_constraint`: the cast in `v_ventanas_barridas` relies on it. It is a shape CHECK, not a calendar one (`2025-02-30` would pass it); the only writer passes `dia.isoformat()` | `0017` dropping the constraint → red |
-| 6 | **Shared reader.** `src/boe_agent/db/lectura.py`: `leer(conn, *, tablas, consulta)` — `exigir_tablas`, execute, fetch, `rollback()` in a `finally`, connection left open, `EsquemaIncompleto` passed through; both `_main`s are open / `leer` / exit 2 / close. `tests/db/test_lectura.py` (new, 3 tests) | no `rollback` → 1 red; query before `exigir_tablas` → 2 red |
+| 1 | Timezone. `(max(fetched_at) AT TIME ZONE 'UTC')::date`; a window fetched `2026-09-14 23:30+00` reads horizon 14 under both `Europe/Madrid` and `UTC` on the same connection | bare `max(fetched_at)::date` → the timezone test red (Madrid reads 15) |
+| 2 | Endpoint. The windows CTE filters `endpoint = 'concesiones/busqueda'`; a text test (`tests/db/test_ventanas_barridas_texto.py`, no DB) ties the literal to `fuentes.bdns.ENDPOINT_CONCESIONES` and `fuente` to `paginas_redactadas.FUENTE_BDNS`; a `grandesbeneficiarios/busqueda` window does not count | filter removed → behaviour test and text test red (2) |
+| 3 | Future window. `HAVING` last fetch day `>= ventana::date`: a `2035-01-15` window fetched today is not a sweep (`horizonte_dias NULL`, `0` windows) | `HAVING` removed → red (negative horizon) |
+| 4 | Split view, no index. `v_ventanas_barridas (mes, ventanas_barridas, dias_del_mes, horizonte_dias)` over `l0_paginas` only; `v_retraso_publicacion` `LEFT JOIN`s it; `v_cobertura`'s `ventanas del mes barridas` reads it, so a swept month with zero grants appears (`2/31`) and coverage computes no percentile. `concesion_por_retraso` dropped from `0017`, from `INDICES_QUE_NO_RESTRINGEN` and from the pinned index list; `v_ventanas_barridas` pinned in `test_vistas_esquema.py` (column order, plain view, not insertable) and in C13's view set; both `TABLAS_EXIGIDAS` gain it, each with a test | branch pointed back at `v_retraso_publicacion` → the zero-grant month test red |
+| 5 | Nested `::date` guard. `test_la_vista_no_convierte_la_ventana_en_fecha` keeps its assertion and now also asserts `l0_paginas_ventana_es_fecha_iso` exists in `pg_constraint`: the cast in `v_ventanas_barridas` relies on it. It is a shape CHECK, not a calendar one (`2025-02-30` would pass it); the only writer passes `dia.isoformat()` | `0017` dropping the constraint → red |
+| 6 | Shared reader. `src/boe_agent/db/lectura.py`: `leer(conn, *, tablas, consulta)` does `exigir_tablas`, execute, fetch, `rollback()` in a `finally`, connection left open, `EsquemaIncompleto` passed through; both `_main`s are open / `leer` / exit 2 / close. `tests/db/test_lectura.py` (new, 3 tests) | no `rollback` → 1 red; query before `exigir_tablas` → 2 red |
 | 7 | this subsection and design §3.5 | — |
 
-The price of fix 4, said out loud: a month with grants and **no** swept window no longer has a
+Fix 4 has a price: a month with grants and **no** swept window no longer has a
 `ventanas del mes barridas` row in `v_cobertura` (its `0`/`NULL` stays in
 `v_retraso_publicacion`). On the real path it cannot happen: a grant enters L1 only from its
 own day's window. Seeding helpers in `tests/db/test_vistas.py`, `tests/comandos/test_retrasos.py`
@@ -5988,10 +6027,10 @@ and `tests/bdd/test_retrasos.py` now write `ENDPOINT_CONCESIONES` instead of `'c
 
 ### What is left
 
-- **Apply `0017` on 5433** *(done 2026-09-23; see §27)* — the next writing command there (`entidades` or any
+- **Apply `0017` on 5433** *(done 2026-09-23; see §27)*: the next writing command there (`entidades` or any
   projection) applies and freezes it; `retrasos` applies nothing and exits 2 until then.
-- **P7's** LGS benchmark and per-body slicing; no spec cites the statutory number of days.
-- **D-1** (`V`) unchanged, the owner's.
+- P7's LGS benchmark and per-body slicing; no spec cites the statutory number of days.
+- D-1 (`V`) unchanged, the owner's.
 
 ---
 
@@ -6010,15 +6049,15 @@ plan: `docs/superpowers/plans/2026-09-22-unidad-p1-tipo-entidad.md`. **No new en
 | `755cdd2` | `0016` da a `entidad` su `tipo_entidad` cerrado en cinco literales, y `v_cobertura` sirve el tipo desconocido, su dinero y la compañera del JOIN que ese dinero hace |
 | `ab1a825` | La proyección de entidades escribe `tipo_entidad` en cada pasada y el comando imprime sobre cuántas entidades con NIF y cuántos euros no se sabe el tipo |
 
-- `src/boe_agent/datos/tipo_entidad_prefijos.csv` — fourteen rows: `A B C D E F J U →
+- `src/boe_agent/datos/tipo_entidad_prefijos.csv`: fourteen rows: `A B C D E F J U →
   empresa`, `G R → sin_animo_lucro`, `P S → administracion`, `H → otros`, `V →
   sin_clasificar`; each `nota` cites Orden EHA/451/2008 or D-1. No `Q`, `N` or `W` row.
-- `src/boe_agent/datos/tipo_entidad_excepciones.csv` — twenty `Q` NIFs observed in January
+- `src/boe_agent/datos/tipo_entidad_excepciones.csv`: twenty `Q` NIFs observed in January
   2025, read from 5433 with a read-only `SELECT`: `administracion` 13, `otros` 4,
   `sin_animo_lucro` 3 (Cruz Roja `Q2866001G` among them).
-- `src/boe_agent/dominio/tipo_entidad.py` — `TIPOS`, `SIN_CLASIFICAR`, `cargar_prefijos`,
+- `src/boe_agent/dominio/tipo_entidad.py`: `TIPOS`, `SIN_CLASIFICAR`, `cargar_prefijos`,
   `cargar_excepciones`, total `tipo_de`; stdlib; refuses a lying file at load.
-- `migraciones/0016_tipo_entidad.sql` — `entidad.tipo_entidad text NOT NULL DEFAULT
+- `migraciones/0016_tipo_entidad.sql`: `entidad.tipo_entidad text NOT NULL DEFAULT
   'sin_clasificar'`, CHECK `entidad_tipo_en_el_conjunto_cerrado`, index `entidad_por_tipo`;
   `v_cobertura` re-created as `0014`'s body plus three rows (`beneficiario sin tipo de
   entidad`, `dinero de beneficiario sin tipo`, `beneficiario sin fila en entidad`).
@@ -6041,7 +6080,7 @@ plan: `docs/superpowers/plans/2026-09-22-unidad-p1-tipo-entidad.md`. **No new en
   `Q`'s money, top 100 → **80.59%**, top 200 → 93.57%. The 12-day "25 NIFs → 95%"
   (2026-09-13) was dominated by one €85M grant (60.9% of that sample's `Q` money).
 - **414 public schools** (by name regex, characterisation only): €5,793,592.50, ≈ 41.1% of
-  `Q`'s money, ≈ **0.59% of all money** — left `sin_clasificar`.
+  `Q`'s money, ≈ **0.59% of all money**. They are left `sin_clasificar`.
 - `V`: 685 NIFs, €28,087,707.33 (2.88%); 27 `A.I.E.` (28.3% of `V`), 83 municipal party
   groups (13.4%), 575 unrecognisable (58.3%). Not touched.
 - `C` 2 NIFs, `D` 1: mapped to `empresa` on Orden EHA/451/2008 art. 3. `N` 32, `W` 5: no row.
@@ -6050,34 +6089,34 @@ plan: `docs/superpowers/plans/2026-09-22-unidad-p1-tipo-entidad.md`. **No new en
 
 | # | decision | reversible? |
 |---|---|---|
-| DP1-1 | `entidad.tipo_entidad text NOT NULL DEFAULT 'sin_clasificar'`, CHECK on five literals | no — freezes with `0016` |
+| DP1-1 | `entidad.tipo_entidad text NOT NULL DEFAULT 'sin_clasificar'`, CHECK on five literals | no, freezes with `0016` |
 | DP1-2 | five values, no `persona_fisica` (`forma_juridica IS NULL AND nif IS NOT NULL` says it) | no |
 | DP1-3 | three `v_cobertura` rows by `CREATE OR REPLACE VIEW` in `0016` | no |
-| DP1-4 | twenty curated rows; `TESORERO SCE` (`Q8855008B`, €141k) and the 414 schools left out | yes — a CSV line |
+| DP1-4 | twenty curated rows; `TESORERO SCE` (`Q8855008B`, €141k) and the 414 schools left out | yes, a CSV line |
 | DP1-5 | `V → sin_clasificar` by an explicit row; D-1 the owner's | yes |
 | DP1-6 | corporaciones de derecho público → `otros` | yes |
 | DP1-7 | `C D → empresa`, departing from `03-entidades.md`'s block on the Orden's text | yes |
-| DP1-8 | exceptions are `Q`-only in the file's validation | yes — one check |
+| DP1-8 | exceptions are `Q`-only in the file's validation | yes, one check |
 
 ### Mutations run, per task
 
-- **Task 1** — five, all bit: delete Cruz Roja's row; `tipo_de` indexing the dict
+- Task 1: five, all bit: delete Cruz Roja's row; `tipo_de` indexing the dict
   (`KeyError`); `tipo_de` returning `None`; delete the `V` row (the file-presence test goes
   red while `tipo_de("V…")` still says `sin_clasificar`); drop the "no `Q` prefix row"
   refusal. Restored byte-identical.
-- **Task 2** — (a) `'persona_fisica'` added to the CHECK only → the text pin red; (b) one
+- Task 2: (a) `'persona_fisica'` added to the CHECK only → the text pin red; (b) one
   `v_cobertura` branch removed → closed-set test red; (c) the money join as `LEFT JOIN` → the
   companion test red; plus `entidad` removed from `TABLAS_EXIGIDAS` → red. All bit. Note: the
   schema test that counts literals does not see a CHECK literal added to the file; the text
   pin does, which is why it exists.
-- **Task 3** — four, all bit: `tipo_entidad` dropped from `DO UPDATE`; the printed line
+- Task 3: four, all bit: `tipo_entidad` dropped from `DO UPDATE`; the printed line
   deleted; the population swapped; the money `JOIN` changed.
-- **Task 4** — four: Cruz Roja's row deleted → scenario 1 red; `_upsert_entidades` writing
+- Task 4: four: Cruz Roja's row deleted → scenario 1 red; `_upsert_entidades` writing
   `SIN_CLASIFICAR` for every row → scenario 1 red and scenario 2 **green**, as expected (the
   seeded `N…` NIF reaches `sin_clasificar` by the normal path, so that mutation is invisible
   to it); the view's population string changed in `0016` → scenario 2 red; the printed
   quota swapped for `cuota_utes` → scenario 3 red. One lesson: BSD `sed -i` silently no-op'd
-  the first attempt at mutation 3, caught because the run stayed green — a mutation that
+  the first attempt at mutation 3, caught because the run stayed green. A mutation that
   "did not bite" is first suspected of not having been applied.
 
 ### What the execution found
@@ -6099,10 +6138,10 @@ plan: `docs/superpowers/plans/2026-09-22-unidad-p1-tipo-entidad.md`. **No new en
 
 ### What is left
 
-- **D-1** (`V`), the owner's, open.
-- **The 414 schools** — `sin_clasificar` until something citable says their NIF digits
+- D-1 (`V`), the owner's, open.
+- The 414 schools stay `sin_clasificar` until something citable says their NIF digits
   encode "school".
-- **Run `python -m boe_agent.comandos.entidades` on 5433** — it applies and freezes `0016`
+- **Run `python -m boe_agent.comandos.entidades` on 5433**: it applies and freezes `0016`
   and classifies the 27,374 rows. **Run 2026-09-23** (after the push of `e82c1f8`): `0016`
   applied and frozen; `27374 actualizadas`, `sin tipo de entidad: 1199/27339 = 4.386%
   [entidades con NIF]`, `dinero sin tipo de entidad: 27602658.65/733546980.84 = 3.763%`.
@@ -6112,7 +6151,7 @@ plan: `docs/superpowers/plans/2026-09-22-unidad-p1-tipo-entidad.md`. **No new en
   `0/38227`. Cruz Roja reads `sin_animo_lucro`.
 - Test suite after P1, offline, 2026-09-22: **2,400 passed, 11 deselected, 1 xfailed** in
   7:04, with the five uncommitted repairs above present in the tree (without them, four
-  tests broken by `0015` and by the seven-row CSV stay red — they are not P1's).
+  tests broken by `0015` and by the seven-row CSV stay red; they are not P1's).
 
 ---
 
@@ -6140,10 +6179,10 @@ A second `convocantes` and a second `organos` were run by hand and were idempote
    `barrido_boe 2025-01-15 2025-01-15` would give the figure its denominator. Not run.
 2. **`dominios distintos: 1/7` counts the unmapped bucket `0` as a domain.** Honest but reads
    oddly; left as is, and visible here.
-3. **The CSV was filled for six of the seven ministries seen** — `4110 → 11`, `6110 → 2`,
-   `7320 → 3`, `9575 → 16`, `9586 → 16`, `9590 → 10` — by the owner's delegation
-   ("pick what suits best and say why"); `5140` Hacienda deliberately has no row. Reasoning
-   in the `nota` column and in `storage/04-taxonomias.md`. `tests/dominio/test_dominio_politica.py`
+3. **The CSV was filled for six of the seven ministries seen** (`4110 → 11`, `6110 → 2`,
+   `7320 → 3`, `9575 → 16`, `9586 → 16`, `9590 → 10`) by the owner's delegation
+   ("pick what suits best and say why"); `5140` Hacienda deliberately has no row. The reasoning
+   is in the `nota` column and in `storage/04-taxonomias.md`. `tests/dominio/test_dominio_politica.py`
    pins the whole map row by row. After a rerun of `organos` the figure will read `6/7`.
 4. **`0015_l0_paginas_ventana_iso.sql` written, not applied.** Measured on 5433 after the
    run: 271 `l0_paginas` rows, 0 with a window that is not `AAAA-MM-DD`; the only writer
@@ -6177,24 +6216,24 @@ Nothing is served without the figures that say how much of it is missing. Three 
 migration (`migraciones/0014_vistas.sql`): `v_concesion_rollup`, the grants surface anyone may
 aggregate, **without `importe`**; `v_adjudicacion`, the contracts surface, dropping no award
 and folding no unknown; and `v_cobertura`, a tall table of companions where every figure is
-`numerador / denominador [poblacion]` and **never a rate**. Plus the twelfth entry point
+`numerador / denominador [poblacion]` and **never a rate**. It also adds the twelfth entry point
 (`src/boe_agent/comandos/cobertura.py`), read-only, and three Gherkin acceptance features
 (`tests/bdd/features/unidades/unidad-s8-*.feature`, bound in `tests/bdd/test_vistas.py`).
 Design: [`2026-09-22-unidad-s8-vistas-design.md`](docs/superpowers/specs/2026-09-22-unidad-s8-vistas-design.md).
 
 | commit | what it settled |
 |---|---|
-| `64a3f44` | design + plan. No code. The three refusals — no `importe`, no awardee filter, no percentage — are argued there before any of them is written. |
-| `74141ed` | Task 1 — `0014`: the three views, plain, with closed column sets, and `tests/db/test_vistas_esquema.py` beside them. |
-| `67f6ab6` | Task 2 — the behaviour tests (`tests/db/test_vistas.py`). **No view changed**: every criterion the task tested was already met by `0014`, which is what a schema-first task is supposed to leave behind. |
-| `1587f6a` | Task 3 — the acceptance gates in Gherkin, each scenario mutated red and restored byte-identical. |
-| `520341f` | Task 4 — `comandos/cobertura.py`, and `AGENTS.md`, `arquitectura.md` and `test_puntos_de_entrada.py`'s `NUMEROS` go from eleven to twelve in the same commit. |
+| `64a3f44` | design + plan. No code. The three refusals (no `importe`, no awardee filter, no percentage) are argued there before any of them is written. |
+| `74141ed` | Task 1, `0014`: the three views, plain, with closed column sets, and `tests/db/test_vistas_esquema.py` beside them. |
+| `67f6ab6` | Task 2: the behaviour tests (`tests/db/test_vistas.py`). No view changed: `0014` already met every criterion the task tested, which is what a schema-first task should leave behind. |
+| `1587f6a` | Task 3: the acceptance gates in Gherkin, each scenario mutated red and restored byte-identical. |
+| `520341f` | Task 4: `comandos/cobertura.py`, with `AGENTS.md`, `arquitectura.md` and `test_puntos_de_entrada.py`'s `NUMEROS` go from eleven to twelve in the same commit. |
 
 ### The line this section exists to carry
 
-**`0014` is applied to no persistent database, so this unit closes on a demonstration, not
-on a run.** Every test in it ran against a throwaway testcontainer. No command of S8 was
-pointed at the development database on 5433, deliberately and for the same reason S5 (§20)
+**`0014` is applied to no persistent database, so this unit closes on a demonstration, with
+no run.** Every test in it ran against a throwaway testcontainer. No command of S8 was
+pointed at the development database on 5433, on purpose and for the same reason S5 (§20)
 and S7 (§21) were not: the first command that applies migrations there will apply
 `0009`–`0014` **together** and freeze six checksums, whole file and comments included, on
 the one database that keeps data. For `0014` that freeze is the most expensive in the
@@ -6202,12 +6241,12 @@ stream, because what freezes is the **body of three views**: `CREATE OR REPLACE 
 PostgreSQL can only append columns at the end, so removing or reordering one afterwards is a
 `0015` carrying `DROP VIEW` + `CREATE VIEW`.
 
-And the reporter cannot do it for you. `comandos.cobertura` is the **third read-only mode**,
+The reporter cannot apply it either. `comandos.cobertura` is the **third read-only mode**,
 beside `barrido --completitud` and `conciliacion`: it verifies with `exigir_tablas` and
 applies nothing, so until some other command has applied `0014` it refuses with
-`EsquemaIncompleto` and a non-zero exit. That is not a bug to work around; it is the
-exemption working. The owner's sequence, unchanged from §21 with one command added at the
-end, and **the first of these to run is the one that freezes `0009`–`0014`**:
+`EsquemaIncompleto` and a non-zero exit. That refusal is the read-only exemption doing its
+job. The owner's sequence is §21's with one command added at the end, and **the first of
+these to run is the one that freezes `0009`–`0014`**:
 
 ```
 BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe uv run python -m boe_agent.comandos.recogida_boe   # a day's BOE into L0   <- this one freezes 0009-0014
@@ -6219,33 +6258,33 @@ BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe uv run python -m boe_agent
 
 The DSN has to be carried explicitly: the default still points at 5432 and nothing listens
 there (§16's operational trap, still unfixed). Run out of order, `cobertura` prints rows with
-zero denominators for every contracts figure and `1/12`-shaped emptiness for the mapping —
-true readings of an empty store, which is exactly why the view publishes a denominator
-instead of a percentage. **The first read of `v_cobertura` against data is the owner's.**
+zero denominators for every contracts figure and `1/12`-shaped emptiness for the mapping.
+Those are true readings of an empty store, which is exactly why the view publishes a
+denominator instead of a percentage. **The first read of `v_cobertura` against data is the owner's.**
 
 ### The figures, and the population they belong to
 
-**Every number below is the design's measurement of 2026-09-22 — population A read-only, or
+**Every number below is the design's measurement of 2026-09-22: population A read-only, or
 the 47 announcement fixtures parsed with zero requests and zero writes. None of it is the
 output of a run, and `v_cobertura` has never returned any of it**, because the view exists on
 no database that holds these rows.
 
 | libro | figura | measured | population |
 |---|---|---:|---|
-| concesiones | cuarentena | **0 / 41,170** | A — dev DB, January 2025, current `concesion` |
+| concesiones | cuarentena | **0 / 41,170** | A: dev DB, January 2025, current `concesion` |
 | concesiones | no atribuidos | **2,943 / 41,170** (7.148 %) | A |
 | concesiones | dinero no atribuido | **182,354.99 / 733,729,335.83 €** (0.0249 %) | A |
 | concesiones | bandera blanda | **0 / 41,170** | A |
-| concesiones | descartes de L0 (total) | **2,428,540 / 2,470,568** (98.299 %) *(inflated by 422 / 700: page 0 of 2026-09-04 was stored twice and the view summed every fetch; 2,428,118 / 2,469,868 on that date — §30)* | A — 34 ventanas |
+| concesiones | descartes de L0 (total) | **2,428,540 / 2,470,568** (98.299 %) *(inflated by 422 / 700: page 0 of 2026-09-04 was stored twice and the view summed every fetch; 2,428,118 / 2,469,868 on that date, §30)* | A: 34 ventanas |
 | concesiones | descartes de L0 (por ventana) | 34 rows; January's 31 sum to **2,427,385 / 2,468,555** (98.332 %) | A |
-| contratos | cuarentena | **0 / 30** | B — 47 fixture XMLs, parsed not stored |
+| contratos | cuarentena | **0 / 30** | B: 47 fixture XMLs, parsed not stored |
 | contratos | adjudicatario sin clave | **4 / 30** (13.33 %, all masked; 0 null) | B |
 | contratos | dinero sin clave | — | no row exists anywhere |
 | contratos | comprador sin dominio mapeado | **11 / 12** departamentos unmapped (`1/12` mapped) | B, via S7 §21 |
 | contratos | completitud del sumario (por ventana) | — | no row exists anywhere |
 
-**The two discard figures are two populations and the table holds both** — 34 ventanas
-against January's 31 — which differ by 0.033 points and are different claims. That is why
+**The two discard figures belong to two populations and the table holds both**, 34 ventanas
+against January's 31. They differ by 0.033 points and are different claims. That is why
 `ventana` is in `v_cobertura`'s grain and not a filter: a consumer that mixes the grains
 double-counts.
 
@@ -6258,41 +6297,41 @@ convincing way to invent a companion.
 
 ### The two owner decisions, and how they were answered
 
-- **O-S8-2 — whether S8 ships a command at all — was taken as recommended: it does.** The
+- **O-S8-2, whether S8 ships a command at all, was taken as recommended: it does.** The
   views are DDL and the migration runner already applies them, so nothing in S8 *needed* an
-  entry point; against that stood one measured fact, that **there is no `psql` on this
+  entry point. Against that stood one measured fact: **there is no `psql` on this
   machine**, which makes a view unreadable without writing Python, and the house format
   `numerador/denominador [poblacion]` lives in Python (`db.entidades.Cuota`) and nowhere
   else. Task 4 built `comandos/cobertura.py` in `conciliacion`'s read-only shape: verifies
-  instead of applying, prints one line per row, and **always exits 0** — a 7.148 %
-  unattributed share is a published figure, not a failure, and an automation reading a
+  instead of applying, prints one line per row, and **always exits 0**. A 7.148 %
+  unattributed share is a published figure and no failure, and an automation reading a
   non-zero exit would learn the opposite. **Owner-reversible and cheap**: deleting the
   command, its test, and the three `NUMEROS`/`AGENTS.md`/`arquitectura.md` counts restores
   eleven entry points and touches no view.
-- **O-S8-1 — `v_adjudicacion` ships with no date — stands as recommended (a) now, (c)
+- **O-S8-1, `v_adjudicacion` ships with no date, stands as recommended: (a) now, (c)
   next.** `contrato` carries no `fecha_publicacion` and S7 added none, so **every contracts
   figure is a stock and never a series**. Option (b), deriving the day from
   `l0_documentos.ventana`, was refused twice over: it makes a serving view reach into the raw
   layer, and it assumes one document has exactly one ventana, which no population in this
   repository can confirm. **Owner-reversible, and the cost is now named:** adding a date to
   `v_adjudicacion` after `0014` is applied is a `0015` with `DROP VIEW v_adjudicacion` +
-  `CREATE VIEW`, not a `CREATE OR REPLACE` — unless the column is appended last and the
+  `CREATE VIEW`, not a `CREATE OR REPLACE`, unless the column is appended last and the
   closed-set test amended with it.
-- **O-S8-3 — who fixes `01-model.md`'s serving-views section — stands as recommended: the
-  document was amended, not the view.** See the next block. **Owner-reversible with the same
+- **O-S8-3, who fixes `01-model.md`'s serving-views section, stands as recommended: the
+  document was amended and the view left as built.** See the next block. **Owner-reversible with the same
   price:** if the owner would rather keep the model's original intent and give
   `v_adjudicacion` its `nif_adjudicatario IS NOT NULL` filter, that reverses design decision
-  DS8-2 and, after the first apply, costs a `0015` — and it must be said **before** that
+  DS8-2 and, after the first apply, costs a `0015`. It must be said **before** that
   apply, because afterwards the amendment and the migration disagree at a cost.
 
 ### What the plan and the design said, that executing them contradicted
 
 1. **`01-model.md` §"Serving views" was still wrong when this task started, and S7's closing
    task knowingly left it.** It said `v_adjudicacion` is *"lots where `nif_adjudicatario IS
-   NOT NULL`"* — a sentence written over the `lote` table §21 established has never existed.
+   NOT NULL`"*, a sentence written over the `lote` table that §21 established has never existed.
    `0014` contradicts it outright. Amended here in the file's own "this said X; measured Y"
    style, with the fixture figures that decide it: **0 of 30 rows have a null NIF, 4 of 30
-   carry a mask.** The filter would therefore drop nothing this corpus can show — which is
+   carry a mask.** The filter would therefore drop nothing this corpus can show. That is
    precisely why the corpus cannot justify it, and why it would be a silent discard the day
    a null arrives. The same block's *"quarantine rate, unattributed share, discard counts,
    soft-flag rates"* named four rates; what is built publishes pairs and no rate at all, and
@@ -6301,12 +6340,12 @@ convincing way to invent a companion.
    behaviour tests at a level that would have passed on a weaker view. Written in addition:
    a **join fan-out check on `nivel1` alone** (the sketch mutated the `LEFT JOIN` to `INNER`
    but never the join *key*, and a `nivel1`-only join raises the count above its own
-   denominator — a loss and a multiplication are different failures and the plan tested one);
+   denominator; a loss and a multiplication are different failures and the plan tested one);
    an assertion on the **numerator of `adjudicatario sin clave`**, not merely on the row's
    presence, since a branch that counts nulls only would have been green against the sketch;
    and an assertion that the **`('contratos','cuarentena')` row is present at all**, which
-   nothing else covered. Task 2 changed no view — every one of these was already true of
-   `74141ed` — and that is the result a schema-first task wants, not the absence of work.
+   nothing else covered. Task 2 changed no view, since every one of these was already true of
+   `74141ed`. That is the result a schema-first task wants.
 3. **Task 3's "masked NIF" scenario was written against a NULL NIF instead.** The plan
    assigned the scenario the mutation *"add `AND nif_adjudicatario IS NOT NULL`"*, which
    **excludes only nulls**: a masked NIF is not null, so the scenario as written would have
@@ -6317,8 +6356,8 @@ convincing way to invent a companion.
 4. **Task 4 shipped with one assertion strengthened over the plan's.** The plan checked that
    the reporter *printed something* for a row; it now asserts the exact
    `numerador/denominador [poblacion]` rendering, because the whole justification for the
-   command's existence is that this format lives in Python and nowhere else — testing that
-   output appears, rather than that it is in the house format, tests the wrong thing.
+   command's existence is that this format lives in Python and nowhere else. A test that
+   output appears, without checking it is in the house format, tests the wrong thing.
 5. **Task 1's mutation 6 was not run by the executing agent, and was closed afterwards.**
    It asked for an edit to `migraciones/0013_organos.sql` to observe `MigracionAlterada`;
    the agent was blocked from editing a shared resource mid-session and skipped it. The gap
@@ -6342,7 +6381,7 @@ since a legal range value would become a runtime error inside a serving view (cr
 with its own test). Two ways out, neither taken here: a `0015` adding the CHECK, which makes
 the grain a date and lets a consumer compare windows arithmetically but must first prove no
 existing row violates it; or leave the column free and accept that every consumer of the
-per-ventana rows parses text. It is recorded rather than decided because the choice belongs
+per-ventana rows parses text. It is recorded and left undecided because the choice belongs
 with the first real population, and there are 271 `l0_paginas` rows over 34 ventanas on the
 dev database to check it against the moment someone wants to.
 
@@ -6350,7 +6389,7 @@ dev database to check it against the moment someone wants to.
 
 - **`storage/IMPLEMENTATION-ORDER.md` §S8's Done when could not fail.** It read *"every
   published figure can state its own quarantine rate, unattributed share, discard count and
-  soft-flag rate"* — a sentence naming no population, so no test could be pointed at it.
+  soft-flag rate"*: the sentence names no population, so no test could be pointed at it.
   Replaced with design §7's clauses, each naming something that can go red, and with the two
   **absent** companions stated as design so a later reader does not read a missing row as a
   bug. The dependency line **S8 requires S7** was added: `0014` reads `contrato.nif_organo`,
@@ -6358,19 +6397,19 @@ dev database to check it against the moment someone wants to.
   cannot even be applied before `0013`.
 - **`postproceso/IMPLEMENTATION-ORDER.md` §P7 owned both the metrics and their companions.**
   S8 delivered the companions and the two populations, so P7's Done when now points at
-  `v_cobertura` by name. The reason is not tidiness: **a second definition of "unattributed
+  `v_cobertura` by name, because **a second definition of "unattributed
   share"**, differing from the view's by a predicate, is the defect S8 exists to prevent.
 - **`ingestion/IMPLEMENTATION-ORDER.md` §10 now says which half is done.** The per-day
   discard counts and the quarantine and unattributed shares are queryable as of `0014`; the
-  **`grandesbeneficiarios` delta is not and will not be** — it needs ~15 live requests and no
+  **`grandesbeneficiarios` delta is not and will not be**: it needs ~15 live requests and no
   view can re-derive it, so it stays in `comandos/conciliacion.py` where it already lives.
   S8 restated no figure that already has an owner in Python.
 - **`estado-actual.md` carried the frozen caveat as `0009`–`0013` with `0014` in a
   parenthesis.** Corrected to `0009`–`0014` in the sentence itself, with the reason `0014`
   is the costliest member of that set. The Built table gained S8's row, the entry points went
-  to twelve, and the read-only modes went from two to three — `cobertura` joins
-  `--completitud` and `conciliacion`, and `exigir_tablas`'s list gained the eight names it
-  checks, `v_cobertura` among them, which works because that helper resolves a view through
+  to twelve, and the read-only modes went from two to three as `cobertura` joined
+  `--completitud` and `conciliacion`. `exigir_tablas`'s list gained the eight names it
+  checks, `v_cobertura` among them; that works because the helper resolves a view through
   `to_regclass`.
 
 ### What this unit therefore does not know
@@ -6378,7 +6417,7 @@ dev database to check it against the moment someone wants to.
 - **Whether any of its figures is right on real data.** Not one row has ever passed through
   `v_cobertura`. Population A has **0** quarantined rows and **0** soft flags, so the
   quarantine rate and the soft-flag rate have never been observed non-zero anywhere in this
-  repository — C9's `1 / 10` is synthetic, and the soft flag's whole justification
+  repository. C9's `1 / 10` is synthetic, and the soft flag's whole justification
   (`02-importes.md`: guarantees, 16.7×) rests on a divergence January does not show. The view
   publishes them so that the day they move is visible; it cannot show that they work.
 - **The rollup's join cost.** `convocante_grafia` exists in no persistent database, so the
@@ -6386,10 +6425,10 @@ dev database to check it against the moment someone wants to.
   dimension under it.
 - **Whether `0014` survives contact with the built `0013` outside a container.** It was
   written against S7's design and tested against S7's built migration in testcontainers; a
-  column renamed between them would fail at `CREATE`, loudly, on the owner's first run —
-  which is the good failure mode, and still one nobody has seen.
+  column renamed between them would fail at `CREATE`, loudly, on the owner's first run.
+  That is the good failure mode, and still one nobody has seen.
 - **Whether the eleven `v_cobertura` branches are the right eleven.** The set was chosen from
-  what the stores can answer today (design §4.1) and what they cannot (§4.2 — `finalidad` on
+  what the stores can answer today (design §4.1) and what they cannot (§4.2: `finalidad` on
   a grant, `dominio_politica` for a grant, the reconciliation delta). A figure nobody has
   wanted yet is indistinguishable here from a figure nobody can compute.
 
@@ -6410,30 +6449,30 @@ Design: [`2026-09-22-unidad-s7-organo-design.md`](docs/superpowers/specs/2026-09
 | commit | what it settled |
 |---|---|
 | `d19c8d7` | design + plan. No code. The measurement that reorders the unit is in it. |
-| `47e9066` | Task 4 — `datos/dominio_politica.csv` and its loader: the mapping as data, keyed on the departamento code, **one row**, because one row is what the spec writes out. |
-| `4b8cb11` | Task 2 — the parser learns the `1. Poder adjudicador` block and `<departamento>`; `PARSER_VERSION` moves to `anuncios_l1/3`. |
-| `95c8093` | Task 1 — `0013`: five columns on `contrato`, `organo` and `organo_grafia` born, and S5's open finding F6 closed **without touching `0012`**. |
-| `26fb323` | Task 3 — `db/contratos.py` persists the five columns; an absent buyer is `NULL`, never discarded, and enters `fila_hash`. |
-| `6c3b213` | Task 5 — `db/organos.py`: the projection, its seven quotas, and `OrganoIncoherente`. |
-| `5353d4c` | `organo_grafia.organo_raw` made nullable — a schema gap Task 5 found, fixed before `0013` reached any database. |
-| `99fd55b` | Task 6 — `comandos/organos.py`, and `AGENTS.md`, `arquitectura.md` and `test_puntos_de_entrada.py`'s `NUMEROS` go from ten to eleven in the same commit. |
-| `a8bc916` | Task 7 — the acceptance gates in Gherkin, each scenario mutated red and restored byte-identical. |
+| `47e9066` | Task 4: `datos/dominio_politica.csv` and its loader: the mapping as data, keyed on the departamento code, **one row**, because one row is what the spec writes out. |
+| `4b8cb11` | Task 2: the parser learns the `1. Poder adjudicador` block and `<departamento>`; `PARSER_VERSION` moves to `anuncios_l1/3`. |
+| `95c8093` | Task 1, `0013`: five columns on `contrato`, `organo` and `organo_grafia` born, and S5's open finding F6 closed **without touching `0012`**. |
+| `26fb323` | Task 3: `db/contratos.py` persists the five columns; an absent buyer is `NULL`, never discarded, and enters `fila_hash`. |
+| `6c3b213` | Task 5, `db/organos.py`: the projection, its seven quotas, and `OrganoIncoherente`. |
+| `5353d4c` | `organo_grafia.organo_raw` made nullable: a schema gap Task 5 found, fixed before `0013` reached any database. |
+| `99fd55b` | Task 6: `comandos/organos.py`, with `AGENTS.md`, `arquitectura.md` and `test_puntos_de_entrada.py`'s `NUMEROS` go from ten to eleven in the same commit. |
+| `a8bc916` | Task 7: the acceptance gates in Gherkin, each scenario mutated red and restored byte-identical. |
 
 ### The line this section exists to carry
 
 **The first real recompute has not happened, and this time there is a second reason.**
 `migraciones/0013_organos.sql` is applied to no persistent database; `organo` and
 `organo_grafia` exist on no database that keeps data; every test in the unit ran against
-throwaway testcontainers. The unit therefore closes **on a demonstration, not on a run** —
-and no command of it was ever pointed at the development database on 5433, deliberately:
+throwaway testcontainers. The unit therefore closes **on a demonstration, with no run**.
+No command of it was ever pointed at the development database on 5433, on purpose:
 running one would have applied `0009`–`0013` and frozen five checksums, whole-file and
 comments included, on the one database that keeps data. **The owner launches the run**, by
 the same precedent as unit 6's January (§16) and unit S5 (§20).
 
 The second reason is new and it is bigger: **the dev database holds no BOE data at all**.
-`0009`–`0013` are unapplied there, so there is no `l0_documentos` and no `contrato` — there
-is nothing for a buyer dimension to be derived from. The first `organos` run is therefore
-not one command but the third of three, **in this order**:
+`0009`–`0013` are unapplied there, so there is no `l0_documentos` and no `contrato`, and
+nothing for a buyer dimension to be derived from. The first `organos` run is therefore
+the third of three commands, **in this order**:
 
 ```
 BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe uv run python -m boe_agent.comandos.recogida_boe   # a day's BOE into L0
@@ -6441,7 +6480,7 @@ BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe uv run python -m boe_agent
 BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe uv run python -m boe_agent.comandos.organos        # contrato into organo
 ```
 
-`organos` takes no window, no `argparse` and no options — the projection is of the whole
+`organos` takes no window, no `argparse` and no options: the projection is of the whole
 current table. It applies pending migrations first and commits that separately, so **a
 failed projection leaves the schema applied and the dimension untouched**, never the
 reverse. The DSN has to be carried explicitly: the default still points at 5432 and nothing
@@ -6452,35 +6491,35 @@ ones.** `PARSER_VERSION` moved from `anuncios_l1/2` to `anuncios_l1/3`, so every
 `fila_hash` changes and every row re-versions; more to the point, `contrato.nif_organo` is
 `NULL` on any row written before `26fb323`, and a dimension derived from those rows would
 report a coverage of zero over a population that has a buyer in the source. Today that
-costs nothing — zero rows exist anywhere — which is precisely the cheapest moment to write
+costs nothing, since zero rows exist anywhere, which makes now the cheapest moment to write
 the requirement down.
 
 ### The finding that reordered the unit
 
 **`contrato` carried no buyer field of any kind.** Not `nif_organo`, not `organo_raw`, not
-`nuts`, not the departamento. S5's one-sentence recipe — *"a `GROUP BY` over current
-`concesion`"* — had no counterpart here, because the L1 this dimension derives from did not
+`nuts`, not the departamento. S5's one-sentence recipe, *"a `GROUP BY` over current
+`concesion`"*, had no counterpart here, because the L1 this dimension derives from did not
 contain the thing it derives. So S7 is two units of work wearing one name, and it starts at
 the parser.
 
 Why nobody knew: `anuncio` and `lote`, the two tables `01-model.md` drew with `nif_organo`
 on them, **do not exist and never did**. Decision 16's reaffirmation (*winners and final
 amounts only*) collapsed them into `contrato`, and the buyer fell out with the bid fields
-that decision was actually about. Nothing recorded the loss, because nothing tested for it —
+that decision was actually about. Nothing recorded the loss, because nothing tested for it,
 and `estado-actual.md`, the page `AGENTS.md` sends every reader to first, went on crediting
 unit 8 with building `anuncio`/`lote` for five days. Both amended in this commit.
 
 ### The figures, and the population they belong to
 
 **These are the 47 announcement XMLs of `tests/fixtures/boe/anuncios/`, measured 2026-09-22
-with zero live requests and zero writes — not the output of a recompute.** Two populations,
-kept apart throughout, because mixing them would misstate both. One thing worth saying about
-their provenance: `tests/fixtures/sustitucion_boe.py` fabricates on the **sell** side only —
-the signature line, the awardees and the summary titles — and leaves the `1. Poder
+with zero live requests and zero writes. None of it is the output of a recompute.** Two
+populations, kept apart throughout, because mixing them would misstate both. On their
+provenance: `tests/fixtures/sustitucion_boe.py` fabricates on the **sell** side only (the
+signature line, the awardees and the summary titles) and leaves the `1. Poder
 adjudicador` block and `<departamento>` untouched, so **every buyer figure below is real BOE
 data**, which is not true of any awardee figure in unit 8's section.
 
-| | population A — 47 announcements | population B — the 30 `contrato` rows they produce |
+| | population A: 47 announcements | population B: the 30 `contrato` rows they produce |
 |---|---:|---:|
 | publishes a `1. Poder adjudicador` block / `nif_organo` | **43 of 47 (91.49%)** | **30 of 30 (100%)** |
 | distinct `nif_organo` | **26** | **18** |
@@ -6494,17 +6533,17 @@ data**, which is not true of any awardee figure in unit 8's section.
 | quarantines | — | **0** |
 
 The 26 NIFs split **13 `S` / 13 `Q`** and nothing else. The mapped share of the CSV as
-shipped is **`1/12 [órganos vigentes]`** on population B — one departamento of twelve, and
-that is the designed state of a mapping nobody has filled, not a defect.
+shipped is **`1/12 [órganos vigentes]`** on population B: one departamento of twelve. That
+is the designed state of a mapping nobody has filled, and no defect.
 
 **The load-bearing measurement is the 3 and the 1.** `Q2826000H` publishes as both
 *Dirección del Servicio de Gestión Económica de la AEAT* (`ES300`) and *Delegación Especial
 … en Cataluña* (`ES511`); `Q2801660H` as *ADIF - Presidencia* and *ADIF -Consejo de
 Administración*; `Q2820002J` as *Dirección General del CIEMAT* and *Secretaría General del
-CIEMAT*. These are not spelling drift — **the source's own grain is finer than its own
-key** — so `nombre` and `nuts` cannot be scalar columns on `organo` without arbitrating
+CIEMAT*. This is no spelling drift: **the source's own grain is finer than its own
+key**, so `nombre` and `nuts` cannot be scalar columns on `organo` without arbitrating
 between correct published values, and they moved to `organo_grafia`. The name normalisation
-ladder S5 ran folds **0 of 29** distinct names, and here, unlike there, a normaliser would
+ladder S5 ran folds **0 of 29** distinct names, and here, unlike in S5, a normaliser would
 not even be insurance: the key is the published NIF, matched for equality.
 
 ### Six things the plan and the design said, that executing them contradicted
@@ -6522,7 +6561,7 @@ not even be insurance: the key is the published NIF, matched for equality.
    `BOE-B-2025-8957`, which is a **`Licitación`** and therefore never yields a `contrato`
    row at all, so `BOE-B-2025-8960` was used; and *"a missing buyer is `None`"* cannot be
    tested from the four announcements that lack the block, because **none of the four is a
-   formalización** — it is tested by removing the label from a real one.
+   formalización**; it is tested by removing the label from a real one.
 3. **Plan Task 1's file list omitted `db/contratos.py`**, whose CHECK classification set is
    pinned by a schema test, so the task could not be completed as listed. And because
    `ALTER TABLE … ADD COLUMN` appends **physically**, `0013` moved the buyer columns to the
@@ -6530,25 +6569,25 @@ not even be insurance: the key is the published NIF, matched for equality.
    ordinal position separately**, which is the stronger pair of assertions and would not
    have been written without the surprise. Mutation 5.5 (`coalesce(nuts_raw, '')`) **cannot
    bite**: `organo_grafia_nuts_raw_no_vacio` forbids the empty string, so the colliding pair
-   is unreachable by any valid insert — the identical finding S5 recorded at §20 item 2, on
-   the sibling table, for the same reason. The sentinel's value is that it survives a future
-   weakening of that CHECK, not that it is testable through it.
+   is unreachable by any valid insert. S5 recorded the identical finding at §20 item 2, on
+   the sibling table, for the same reason. The sentinel is worth keeping because it survives
+   a future weakening of that CHECK, though no test can reach it through that CHECK today.
 4. **Plan Task 5's mutation 10 is wrong about which test catches it.** It says replacing
    `ON CONFLICT DO UPDATE` with `DO NOTHING` must turn the two-passes test red. It does not:
    **idempotence stays green**, because a second pass over unchanged data writes the same
-   values either way. What catches it is the **UPDATE-branch test with changed values** — a
+   values either way. What catches it is the **UPDATE-branch test with changed values**, a
    second pass whose counters have moved. A mutation aimed at the wrong test is a mutation
    that passes, and passing was the plan's evidence.
 5. **`0013` was edited after its own first commit, and that was allowed exactly once.**
    `95c8093` gave `organo_grafia.organo_raw` a `NOT NULL`; Task 5 then found that
-   `contrato.organo_raw` is **nullable** — the parser publishes the NIF and the name
-   independently, so a buyer with a NIF and no name is publishable — and a NOT NULL on the
+   `contrato.organo_raw` is **nullable** (the parser publishes the NIF and the name
+   independently, so a buyer with a NIF and no name is publishable), and a NOT NULL on the
    child would have raised a constraint violation instead of storing it. `5353d4c` made the
    column nullable, gave its `no_vacio` CHECK the `IS NULL OR` form, and put the `\x1E`
    sentinel into `clave_grafia`'s generated expression. **Measured 0 times in 47
    announcements**; the schema has to say the same thing in both tables regardless. Editing
    a committed migration is licensed **only** because `0013` is applied to no persistent
-   database — the same licence `0010` used on 2026-09-17, and the one that expires
+   database: the same licence `0010` used on 2026-09-17, and the one that expires
    permanently on the first run. It is recorded here because an edit justified by a fact
    about the world is an edit that has to be auditable when the fact changes.
 6. **Two texts the plan dictated were used as dictated, and one document was not in its
@@ -6560,36 +6599,36 @@ not even be insurance: the key is the published NIF, matched for equality.
 **The "retained at zero" quota is self-contradictory as specified, and it was implemented
 literally.** Plan line 652 defines it as *"buyers with `contratos_vigentes = 0` / buyers,
 population `órganos vigentes`"*. Those two sets are **disjoint**: `db/organos.py` builds
-the numerator from `ausentes` — the buyers this pass did not see — and the denominator from
+the numerator from `ausentes` (the buyers this pass did not see) and the denominator from
 `len(organos)`, the buyers it did, whose population string is *"órganos vigentes de esta
 pasada (nif_organo distintos)"*. A retained buyer is by construction not in the
-denominator, so the ratio is not a share of anything and can exceed 1.
+denominator, so the ratio is a share of nothing and can exceed 1.
 
-It was built as written, and the population is named as written, because changing a
-published sentence is not a thing a task-executing session should do quietly. **The
+It was built as written, and the population is named as written, because a task-executing
+session should not quietly change a published sentence. **The
 recommendation, for the owner or the follow-up:** keep the numerator (*órganos retenidos a
-cero en esta pasada*) and change the denominator to **órganos conocidos** — the union of
-seen and retained, which is the only population the numerator is a share of — or drop the
+cero en esta pasada*) and change the denominator to **órganos conocidos**, the union of
+seen and retained and the only population the numerator is a share of; or drop the
 quota entirely, since `organos_retenidos_a_cero` is already printed as a bare count above
-the quota block. **This is an open item, not a fix**: no code was changed for it here,
+the quota block. **This is an open item and no fix**: no code was changed for it here,
 because the design is what is wrong and amending the sentence without amending the design
 would leave the same contradiction one file away.
 
 **Resolved in review S7-7:** the denominator is now `len(organos) + len(ausentes)` under a
-distinct population string, `POBLACION_ORGANOS_CONOCIDOS` — "órganos conocidos (vigentes y
-retenidos de nif_organo distintos)" — so the quota reads as a share of the union it was
+distinct population string, `POBLACION_ORGANOS_CONOCIDOS` ("órganos conocidos (vigentes y
+retenidos de nif_organo distintos)"), so the quota reads as a share of the union it was
 always meant to describe, never above 100%.
 
 ### What the sweep of the other documents turned up
 
-- **`estado-actual.md` credited unit 8 with `anuncio`/`lote`.** The single most consequential
+- **`estado-actual.md` credited unit 8 with `anuncio`/`lote`.** It was the most consequential
   stale line in the repository this week: it is the page `AGENTS.md` sends every reader to
   first, and it said the buyer's tables existed. Corrected, with the correction's own
   reasoning, in its Built table.
 - **`estado-actual.md` also overstated the BOE corpus by a third.** It said units 7 and 8
   learned from *"four cached days (2025-01-01, 2025-03-12, 2025-06-11, 2025-08-15)"*.
-  `tests/fixtures/boe/manifiesto.json` declares **three** — `2025-03-12` (46 announcements),
-  `2025-08-15` (1) and `2025-03-09` (`sin_edicion`, a Sunday with no edition) — and **two of
+  `tests/fixtures/boe/manifiesto.json` declares **three**: `2025-03-12` (46 announcements),
+  `2025-08-15` (1) and `2025-03-09` (`sin_edicion`, a Sunday with no edition). **Two of
   the four named days are not in the repository at all**. Every BOE figure this project
   publishes rests on that corpus. Corrected.
 - **`storage/IMPLEMENTATION-ORDER.md` §S7 had no Done when**, exactly as §S5 had none before
@@ -6598,7 +6637,7 @@ always meant to describe, never above 100%.
   later reader does not read `1/12` as a bug.
 - **`postproceso/IMPLEMENTATION-ORDER.md` §P1 claimed a mechanism S7 had already built.**
   Its *"an unmapped buyer yields an explicit unknown, not a null that disappears"* now points
-  at S7's C6 and its Gherkin scenario, rather than promising to build it; what P1 inherits is
+  at S7's C6 and its Gherkin scenario instead of promising to build it; what P1 inherits is
   **filling the rows**, plus `tipo_entidad`, the curated `Q` list and D-1 for `V`. S7 also
   created `src/boe_agent/datos/`, so `03-entidades.md`'s *"there is no data directory
   anywhere in this repository"* has stopped being true and `tipo_entidad`'s list has a home.
@@ -6610,7 +6649,7 @@ always meant to describe, never above 100%.
   it decides survived; the wording did not, and `contrato.adjudicatario_raw` is `NOT NULL`,
   so *"unawarded lots retained with a nullable award"* has no row shape to live in as
   written. Amended in place, without rewriting the decision.
-- **`l0_paginas.ventana` carries no ISO-date CHECK, unlike its four sibling ledgers** —
+- **`l0_paginas.ventana` carries no ISO-date CHECK, unlike its four sibling ledgers**,
   measured by S8's designer and verified here against the migrations (`conteos_dia`,
   `cuarentena`, `l0_documentos`, `contrato_cuarentena` and `observaciones_boe` all have one;
   `l0_paginas` does not). **No document in S7's scope claims otherwise**, so nothing was
@@ -6626,16 +6665,16 @@ always meant to describe, never above 100%.
   choice to key the mapping on the departamento rests on that function holding, and it is
   measured over two days of BOE. It is exactly the kind of quantity that is 0 until the
   month it is 1, which is why the projection refuses (`OrganoIncoherente`) instead of
-  arbitrating — the refusal is the tripwire for the day the design is wrong.
+  arbitrating: the refusal is the tripwire for the day the design is wrong.
 - **Whether `0 of 26 buyer NIFs carrying a mask` holds.** 4 of 30 *awardee* NIFs arrive
   masked, which is why `nif_adjudicatario` cannot be a key; the buyer side shows none, which
-  is why `nif_organo` can be a primary key. No CHECK was frozen on the strength of it — what
+  is why `nif_organo` can be a primary key. No CHECK was frozen on the strength of it. What
   exists instead is a published count of buyer NIFs failing `dominio.nif.CIF`, so the first
   run that sees a malformed one reports it.
 - **Whether `0013` survives contact with a real table unedited.** It has already been edited
   once (`5353d4c`), which it could only be because it is applied nowhere. The first run ends
-  that, permanently, for `0013` and for every other unapplied migration — `0009`–`0012`,
-  and `0014` if S8's views are committed by then — that the same command applies with it.
+  that, permanently, for `0013` and for every other unapplied migration that the same
+  command applies with it: `0009`–`0012`, and `0014` if S8's views are committed by then.
 
 ---
 
@@ -6652,21 +6691,21 @@ Design: [`2026-09-22-unidad-s5-convocante-design.md`](docs/superpowers/specs/202
 | commit | what it settled |
 |---|---|
 | `9f04add` | design + plan. No code. The measurement that decides the unit is in it. |
-| `0c29cb5` | Task 1 — `dominio/convocante.py`: the key as a pure function. Whitespace and case, nothing more. |
-| `d73d5bf` | Task 2 — `0012`: two tables, the raw triple retained for all three levels, the key a generated column. |
-| `1639e77` | Task 3 — `db/convocantes.py`: upsert, retain-at-zero, `codigo_invente` refused rather than arbitrated. |
-| `0a6b8ea` | Task 4 — `comandos/convocantes.py`, and both documents that said nine entry points say ten in the same commit. |
-| `151450a` | Task 5 — the acceptance gates in Gherkin. |
+| `0c29cb5` | Task 1, `dominio/convocante.py`: the key as a pure function, covering whitespace and case and nothing more. |
+| `d73d5bf` | Task 2, `0012`: two tables, the raw triple retained for all three levels, the key a generated column. |
+| `1639e77` | Task 3, `db/convocantes.py`: upsert, retain-at-zero, and a refusal (no arbitration) when `codigo_invente` disagrees. |
+| `0a6b8ea` | Task 4: `comandos/convocantes.py`; both documents that said nine entry points say ten in the same commit. |
+| `151450a` | Task 5: the acceptance gates in Gherkin. |
 
 ### The line this section exists to carry
 
 **The first real recompute has not happened.** `migraciones/0012_convocantes.sql` is applied
 to no persistent database, `convocante` and `convocante_grafia` do not exist on the
 development database (confirmed read-only, `to_regclass` → NULL, 2026-09-22), and the unit
-therefore closes **on a demonstration, not on a run** — every test in it ran against
+therefore closes **on a demonstration, with no run**: every test in it ran against
 throwaway testcontainers.
 
-That is deliberate and it is not this unit's call to make. Applying `0012` would apply
+That is deliberate, and the call is not this unit's to make. Applying `0012` would apply
 `0009`, `0010` and `0011` with it and freeze all four checksums, whole-file and comments
 included, on the one database that keeps data. **The owner launches the run**, as with unit
 6's January (§16) and by the same precedent design decision O6-2 records. What §16 could
@@ -6679,7 +6718,7 @@ BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe \
   uv run python -m boe_agent.comandos.convocantes
 ```
 
-No window, no `argparse`, no options — the projection is of the whole current table. It
+No window, no `argparse`, no options: the projection is of the whole current table. It
 applies pending migrations first and commits that separately, so **a failed projection
 leaves the schema applied and the dimension untouched**, never the reverse. The DSN has to
 be carried explicitly: the default still points at 5432 and nothing listens there (§16's
@@ -6687,9 +6726,9 @@ operational trap, still unfixed and still undocumented in any command's docstrin
 
 ### The figures that exist, and the population they belong to
 
-**These are the design's read-only measurement of 2026-09-22 over January 2025 — a `SELECT`
-against a database nothing has written to, not the output of a recompute.** They are what
-the dimension *will* produce if the source has not moved; they are not what it produced.
+**These are the design's read-only measurement of 2026-09-22 over January 2025: a `SELECT`
+against a database nothing has written to, and no output of a recompute.** They are what
+the dimension *will* produce if the source has not moved, and nothing has produced them yet.
 Re-confirmed read-only on 2026-09-22 before this section was written:
 
 | | current `concesion`, January 2025 | fixture `concesiones_2026-09-03.json` |
@@ -6697,22 +6736,22 @@ Re-confirmed read-only on 2026-09-22 before this section was written:
 | rows in scope | **41,170** | **291** organisations of 600 received |
 | distinct raw `(nivel1, nivel2, nivel3)` | **421** | **48** |
 | distinct `nivel1` | **4** (`ESTADO`, `AUTONOMICA`, `LOCAL`, `OTROS`) | **4** |
-| rows with `nivel3 IS NULL` | **251 (0.610%)** — **12 of 421 payers** | **5 (1.718%)** |
+| rows with `nivel3 IS NULL` | **251 (0.610%)**, **12 of 421 payers** | **5 (1.718%)** |
 | rows with `codigo_invente IS NULL` | **26,575 of 41,170 (64.55%)** | **199 of 291 (68.38%)** |
 | payers carrying a `codigo_invente` | **66 of 421 (15.68%)** | — |
 | payers whose rows disagree about `codigo_invente` | **0 of 421** | **0 of 48** |
 
 `ESTADO` is **58.4% of the rows and 3.1% of the payers**; `LOCAL` is **13.7% of the rows and
 65.1% of the payers**. A dimension sized off the row counts would be sized for the wrong
-table. The corpus figure on record for `codigo_invente` — **67.8%**, `05-scope-rules.md`, a
-12-day 2025 corpus — is a **third population**: it lands near the other two and is never
+table. The corpus figure on record for `codigo_invente` (**67.8%**, `05-scope-rules.md`, a
+12-day 2025 corpus) is a **third population**: it lands near the other two and is never
 substituted for either.
 
 **The finding of the unit is a zero, and it is a measured zero.** Every candidate
-normalisation of the raw triple — whitespace, case-fold, accent-stripping, punctuation, and
-one rung deliberately too aggressive to ship — leaves 421 distinct payers at 421. Per
+normalisation of the raw triple (whitespace, case-fold, accent-stripping, punctuation, and
+one rung deliberately too aggressive to ship) leaves 421 distinct payers at 421. Per
 component, a more sensitive instrument: 406 distinct `nivel3` stay 406, 305 distinct
-`nivel2` stay 305. The source is already canonical there — of the 1,251 non-null level
+`nivel2` stay 305. The source is already canonical there: of the 1,251 non-null level
 strings, 0 have edge whitespace, 0 have a lowercase letter, 0 have a control character, 3
 have a double space. So the rule shipped is the cheapest one that covers `0007`'s named
 risk, and every rung above it has a **measured benefit of exactly zero and a demonstrable
@@ -6721,15 +6760,15 @@ are single municipalities whose halves are each a different real place.
 
 ### Four things the plan and the design said, that executing them contradicted
 
-Recorded here in full because three of the four are the comfortable reading, and a reviewer
+They are recorded in full because three of the four are the comfortable reading, and a reviewer
 who believed them would have accepted weaker code.
 
-1. **The `=` coverage check raises a false alarm; it does not pass vacuously.** Design §C1
+1. **The `=` coverage check raises a false alarm instead of passing vacuously.** Design §C1
    and plan Task 3 mutation 2 both said that writing the coverage check with `=` instead of
    `IS NOT DISTINCT FROM` would pass vacuously on the 12 null-`nivel3` payers, and that the
    mutation therefore had to be seen *not* to fail. The opposite is true. In
    `count(*) … WHERE NOT EXISTS (…)`, a null level makes `=` yield NULL, the inner select
-   matches nothing, `NOT EXISTS` becomes **true**, and those rows are counted as orphans —
+   matches nothing, `NOT EXISTS` becomes **true**, and those rows are counted as orphans:
    251 of 41,170 on an **intact** projection. `IS NOT DISTINCT FROM` is still the correct
    operator, for the opposite reason: with `=` the 12 payers are permanently unreachable and
    the gate permanently red. Amended in both documents.
@@ -6737,49 +6776,49 @@ who believed them would have accepted weaker code.
    Plan Task 2 Step 5 mutation 1 replaces `coalesce(nivel3, E'\x1E')` with
    `coalesce(nivel3, '')` and expects the collision test to fail. It cannot:
    `convocante_nivel3_no_vacio` already forbids the empty string, so the colliding pair is
-   unreachable by any valid insert. The sentinel's value is that it survives a future
-   weakening of that CHECK, not that it is testable through it. The distinction it protects
+   unreachable by any valid insert. The sentinel is worth keeping because it survives a
+   future weakening of that CHECK, though no test can reach it through that CHECK today. The distinction it protects
    is tested where no CHECK intervenes, on `clave_convocante` in Task 1.
 3. **The sibling the plan said to mirror does not exist, and three mutations did not bite.**
-   Task 4 named `tests/comandos/test_entidades.py`; there is no such file —
+   Task 4 named `tests/comandos/test_entidades.py`; there is no such file, because
    `comandos/entidades.py` has no test module of its own.
    `tests/comandos/test_ingesta_de_un_dia.py` was used instead. Of Task 4's Step 6
    mutations, **three survived the tests as sketched**: a dropped denominator, a swapped
-   population name, and a commit moved above the projection. The first two because the
-   assertions checked that the right substring was present rather than that the wrong one
-   was absent; the third because the test asserted on the exception rather than on the
+   population name, and a commit moved above the projection. The first two survived because
+   the assertions checked that the right substring was present and never that the wrong one
+   was absent; the third because the test asserted on the exception and never on the
    database. Each needed a stronger assertion, and the premature commit needed a new test,
-   `test_confirma_la_proyeccion_tras_escribirla`. **A mutation that does not bite is not a
-   step that passed.**
+   `test_confirma_la_proyeccion_tras_escribirla`. **A mutation that does not bite is a step
+   that has not passed.**
 4. **Two texts the plan dictated could not be used as dictated.** Its Gherkin steps are
-   multi-line, which pytest-bdd's parser does not accept — it reads one step per line and
-   treats the continuation as a new, unmatched step — so every step was collapsed to one
+   multi-line, which pytest-bdd's parser does not accept (it reads one step per line and
+   treats the continuation as a new, unmatched step), so every step was collapsed to one
    line. And the module docstring it dictates verbatim for `db/convocantes.py` is **19
    lines against the plan's own ≤ 15 rule**. It was kept as dictated: every line over is an
-   invariant, and the contradiction is in the plan, not in the module. Both noted in the
+   invariant, and the contradiction lies in the plan. Both noted in the
    plan so the next reader does not resolve either one at random.
 
 ### What the sweep of the other documents turned up
 
-- **`estado-actual.md` was wrong about which migrations are frozen, not merely stale.** It
+- **`estado-actual.md` was wrong about which migrations are frozen, which is worse than stale.** It
   said `0007` and `0008` had never been applied to a persistent database, and carried that
   from 2026-09-13 to 2026-09-22. It stopped being true on **2026-09-14**, when §16's January
   load applied them: `migracion` on 5433 holds `0001`–`0008`, both stamped 2026-09-14
   21:32 UTC. `AGENTS.md` sends every reader to that page first. A caveat that names the
-  wrong migrations is worse than a missing one, because it reads as current — and the same
+  wrong migrations is worse than a missing one, because it reads as current, and the same
   page's justification for editing `0010` in place rested on it. Its Built table also
   omitted units 7, 8 and 9 and still said no range had been swept. All amended; the true
   caveat is now `0009`–`0012`.
 - **`postproceso/02-busqueda.md` offered a `nivel1` value the column never holds.** Its
   filter sketch reads `nivel1 (ESTATAL|AUTONOMICA|LOCAL)`. The values are `ESTADO`,
-  `AUTONOMICA`, `LOCAL` and `OTROS` — four, and the first is not `ESTATAL`. A filter built
+  `AUTONOMICA`, `LOCAL` and `OTROS`: four, and the first is not `ESTATAL`. A filter built
   from the sketch would have offered a dead value and silently hidden the `OTROS` bucket
   (251 January rows, €3,810,739.40). **No schema guard would have caught it**: `0012`
   deliberately puts no CHECK on `nivel1`, so that a fifth value published one day is
-  reported rather than aborting against a frozen file. What exists instead is the command's
+  reported instead of aborting against a frozen file. What exists instead is the command's
   distinct-`nivel1` line. Amended, dated, in that file's own correction style.
 - **`storage/01-model.md` drew the wrong table**, and `IMPLEMENTATION-ORDER.md` §S5 was the
-  only S-unit with no **Done when**. Both fixed in this commit — the sketch now shows the
+  only S-unit with no **Done when**. Both fixed in this commit: the sketch now shows the
   two tables, the generated key and the raw triple retained for all three levels, with the
   reason the three-column `UNIQUE` it drew would have constrained nothing on exactly the 12
   fragile payers.
@@ -6787,14 +6826,14 @@ who believed them would have accepted weaker code.
 ### What this unit therefore does not know
 
 - **Nothing about the projection's behaviour on a real population.** Every figure above is a
-  `SELECT` over data unit 6 wrote. The guards — `DimensionVacia`, `DimensionMenguada`,
-  `ConvocanteIncoherente` — have been reached only by synthetic fixtures, which is §16's
+  `SELECT` over data unit 6 wrote. The guards (`DimensionVacia`, `DimensionMenguada`,
+  `ConvocanteIncoherente`) have been reached only by synthetic fixtures, which is §16's
   lesson about January's zero quarantines one unit later and one degree worse: January at
   least ran.
 - **`nivel2` is nullable in the schema and null in 0 of 41,170 rows and 0 of 291.** The key
   function handles it; no population has ever shown it. Its tests are synthetic and say so.
-- **0 of 421 payers disagree about `codigo_invente`** is a measurement over one month, not a
-  guarantee. It is exactly the kind of quantity that is 0 until the month it is 1 — which is
+- **0 of 421 payers disagree about `codigo_invente`** is a measurement over one month and no
+  guarantee. It is exactly the kind of quantity that is 0 until the month it is 1, which is
   why the projection refuses instead of arbitrating.
 - **Whether `0012` survives contact with the real table unedited.** It is editable today
   only because it is applied nowhere. The first run ends that, permanently.
@@ -6805,13 +6844,13 @@ who believed them would have accepted weaker code.
 
 The announcements unit 7 stored become contracts. Spec:
 [`2026-09-17-unidad-8-boe-parseo-design.md`](docs/superpowers/specs/2026-09-17-unidad-8-boe-parseo-design.md).
-**One live request** — the regression fixture §8 names. Everything else was
+**One live request**, the regression fixture §8 names. Everything else was
 measured against the corpus unit 7 already committed.
 
 | Module | Responsibility |
 |---|---|
-| [`src/boe_agent/parseo/anuncios.py`](src/boe_agent/parseo/anuncios.py) | `parsear` — XML in, `list[Contrato]` or `ContratoEnCuarentena`, never both, never neither. Pure |
-| [`migraciones/0010_l1_contratos.sql`](migraciones/0010_l1_contratos.sql) | `contrato` and `contrato_cuarentena`. **Eighteen** named constraints (2026-09-18). This cell said seven when `grep -c CONSTRAINT` said **eight**, then became right by accident when `contrato_ofertas_positivas` came out, and is now wrong again for a better reason: the pre-freeze audit added **eleven** guards `0007` already had. `contrato_importe_positivo` was `CHECK (… > 0)` and so **accepted `'NaN'`/`'Infinity'`** (NaN sorts above every finite `numeric`; one row NaNs the table's `sum()`); the quarantine had no grain, so re-projecting duplicated its rows and inflated the rate D9-6 thresholds on; and its promised anchor to `l0_documentos` was a header sentence with no foreign key. **Three times this cell has been stale — count with `grep`, do not quote it** |
+| [`src/boe_agent/parseo/anuncios.py`](src/boe_agent/parseo/anuncios.py) | `parsear`: XML in, `list[Contrato]` or `ContratoEnCuarentena`, never both, never neither. Pure |
+| [`migraciones/0010_l1_contratos.sql`](migraciones/0010_l1_contratos.sql) | `contrato` and `contrato_cuarentena`. **Eighteen** named constraints (2026-09-18). This cell said seven when `grep -c CONSTRAINT` said **eight**, then became right by accident when `contrato_ofertas_positivas` came out, and is now wrong again for a better reason: the pre-freeze audit added **eleven** guards `0007` already had. `contrato_importe_positivo` was `CHECK (… > 0)` and so **accepted `'NaN'`/`'Infinity'`** (NaN sorts above every finite `numeric`; one row NaNs the table's `sum()`); the quarantine had no grain, so re-projecting duplicated its rows and inflated the rate D9-6 thresholds on; and its promised anchor to `l0_documentos` was a header sentence with no foreign key. **Three times this cell has been stale: count with `grep`, do not quote it** |
 | [`src/boe_agent/db/contratos.py`](src/boe_agent/db/contratos.py) | Versioned store; the unchanged path issues zero writes |
 | [`src/boe_agent/comandos/proyeccion_boe.py`](src/boe_agent/comandos/proyeccion_boe.py) | The **eighth** entry point. L0 in, L1 out, no network |
 
@@ -6821,26 +6860,26 @@ Suite: **1,815 passed, 11 deselected, 1 xfailed**.
 
 The `Valor de las ofertas` block carries up to three labelled fields. In **4 of
 29 formalizaciones (13.8%)** the *selected* offer exceeds the *highest-cost*
-offer, twice by orders of magnitude — **627.792,00 € against 32,45 €** (19,346×)
+offer, twice by orders of magnitude: **627.792,00 € against 32,45 €** (19,346×)
 and 96.000,00 € against 125,83 € (763×). Those are unit-price contracts: the
 bids are hourly or per-unit rates and the selected figure is the award.
 
 Adding or comparing `mayor coste`/`menor coste` across announcements adds
-euros-per-hour to euros-per-contract. The number would not be wrong; its
-**population** would be undeclared — the fourth invariant in a new coat.
+euros-per-hour to euros-per-contract. The number would be right and its
+**population** undeclared: the fourth invariant broken again, in a new form.
 
-**So L1 has no column for them — nor for the offer count.** `l0_documentos`
+**So L1 has no column for them, nor for the offer count.** `l0_documentos`
 keeps the exact bytes, so storing only the award loses nothing and makes the
-false aggregate *impossible* rather than merely discouraged.
+false aggregate *impossible* instead of merely discouraged.
 
 *This paragraph said the rule was enforced by "a test that fails if anyone adds
 a field named `importe`, `mayor` or `menor`". That test was deleted the same
-day, by the commit described below, because a blacklist passes `ofertas_pymes`
-— and because the measurement this paragraph reasons from never reached the
+day, by the commit described below, because a blacklist passes `ofertas_pymes`,
+and because the measurement this paragraph reasons from never reached the
 offer count in the first place. The live guards are the two closed sets named
-there: `Contrato._fields` and `contrato`'s columns. Left corrected rather than
-rewritten, because a narrative that still advertises a deleted guard is the
-same defect the commit exists to close, one file away.*
+there: `Contrato._fields` and `contrato`'s columns. The paragraph is left with
+this correction instead of being rewritten, because a narrative that still advertises
+a deleted guard is the same defect the commit exists to close, one file away.*
 
 Two further cases sit at 1,12×, which is not a Spanish VAT rate and is
 **unexplained**.
@@ -6850,20 +6889,20 @@ Two further cases sit at 1,12×, which is not a Spanish VAT rate and is
 - `Adjudicatarios` is present in **29 of 29** (100%) while its root is `12` in
   26 and `5` in 3. In the same corpus **`5` is *Códigos CPV* in fourteen other
   announcements**: one number, two meanings, one day. Anchoring on the number
-  loses a whole template family — historically 11.4%, including the 4,9 M€
+  loses a whole template family: historically 11.4%, including the 4,9 M€
   award that is now this unit's regression fixture.
 - **Depth, not position, says whether there are lots.** `12.1` is
   field-index-within-block; `12.1.1` is *lot 1*. A parser reading the second
   segment as a lot turns one single-lot announcement into three.
-- Lot numbers are **zero-padded unevenly** — `001` and `1` coexist in the same
-  fixture — so `lote` is stored as text, verbatim. `NULL` means the source
+- Lot numbers are **zero-padded unevenly** (`001` and `1` coexist in the same
+  fixture), so `lote` is stored as text, verbatim. `NULL` means the source
   declared no lots (27 of 30); no synthetic lot `0` is invented, because that
   would assert one exists.
 - **The `*` that `0007` forbids is legal here.** BOE masks some NIFs with BDNS's
   own convention: **4 of 30 (13.3%)**, each beside a name the source publishes
   whole. Copying `concesion`'s no-mask CHECK "for consistency" would reject 13%
-  of valid rows. Said in `0010`'s header — `0007` is applied and frozen — and
-  pinned by a test, so writing it down is not the only defence.
+  of valid rows. Said in `0010`'s header (`0007` is applied and frozen) and
+  pinned by a test, so the written note is not the only defence.
 
 ### What a clean run does **not** prove
 
@@ -6881,19 +6920,19 @@ Two further cases sit at 1,12×, which is not a Spanish VAT rate and is
 ### Three defects found by building, not by reviewing
 
 - **`_main` used the connection after closing it**, reading the quarantine list
-  in the `finally`'s shadow. It only fires when there *are* quarantines — the
-  path a green day never walks. Found by writing the first test of `_main`, not
-  by reading the code.
+  in the `finally`'s shadow. It only fires when there *are* quarantines, the
+  path a green day never walks. Writing the first test of `_main` found it;
+  reading the code had not.
 - **A filter of mine returned a silent subset.** `BOE-B-2025-8*` loaded **43 of
   the 46** announcements while the scenario said 47; 9001 and 9002 vanished and
-  nothing went red, because nothing asserted how many should enter. The same
+  nothing went red, because nothing asserted how many should enter. It is the
   defect class this unit exists to catch, committed in the test that certifies
-  it. Now read from the capture manifest, with the count asserted aloud.
+  it. The list is now read from the capture manifest, with the count asserted aloud.
 - **The entry-point list was miscounted a third time.** `proyeccion_boe` made it
-  eight while all three carriers still said seven — inside the very paragraph
+  eight while all three carriers still said seven, inside the very paragraph
   explaining that a hand-written list ages, which also said of itself that the
-  three copies had no test behind them. The missing thing was not another
-  warning: `tests/apoyo/test_puntos_de_entrada.py` now compares each carrier's
+  three copies had no test behind them. What was missing was a test, and
+  `tests/apoyo/test_puntos_de_entrada.py` now compares each carrier's
   claimed figure against what the command returns, and pins that the loose grep
   counts one too many because it matches the line quoting it.
 
@@ -6906,21 +6945,21 @@ is assigned and who, not to track how bids evolve."*
 That is [`storage/00-decisions.md`](docs/superpowers/specs/storage/00-decisions.md)
 **decision 16**, written long before this unit, which drops four fields **by name**:
 `valor_oferta_mayor_coste`, `valor_oferta_menor_coste`, `numero_ofertas_recibidas`,
-`numero_ofertas_pymes`. Unit 8 had shipped `ofertas_recibidas` — a column in `0010`,
+`numero_ofertas_pymes`. Unit 8 had shipped `ofertas_recibidas`: a column in `0010`,
 a field on `Contrato`, and a `contrato_ofertas_positivas` CHECK calibrated from the
 corpus. Removed 2026-09-17, legally in place, because `0010` had not been applied to
 any persistent database.
 
-**Worth recording is how it got in, because the column is the cheap part.**
+**How it got in is worth recording, because the column is the cheap part.**
 
-1. The unit argued the exclusion from **its own measurement** — the three
+1. The unit argued the exclusion from **its own measurement**: the three
    `Valor de las ofertas` fields are incommensurable, 4 of 29 have a selected offer
    above the "highest". True, and it covers `mayor coste` and `menor coste` **and
    stops there**. An offer *count* is a plain comparable integer, so that same
    reasoning positively argued for keeping it.
 2. It then found corroboration in
    [`ingestion/05-scope-rules.md`](docs/superpowers/specs/ingestion/05-scope-rules.md),
-   which listed "single-bidder by ministry (BOE)" among the headline metrics — a
+   which listed "single-bidder by ministry (BOE)" among the headline metrics, a
    sentence decision 16 had invalidated and nobody had amended.
 3. Two sources agreeing felt like confirmation. Both were downstream of the same
    unamended premise, and neither was the decision register.
@@ -6929,42 +6968,42 @@ The reflex the unit skipped is **read the decision before measuring the question
 A measurement can only settle what it measured; it cannot tell you the question was
 already closed, and closed wider.
 
-**The guard was also weaker than it looked.** It was a blacklist over field names —
+**The guard was also weaker than it looked.** It was a blacklist over field names:
 anything containing `mayor` or `menor`, or equal to `importe`. Verified by mutation
 2026-09-17: it **passes** `ofertas_pymes`, the fourth field decision 16 names. It is
 now a closed set in two places, each mutation-verified:
 
 - `tests/parseo/test_anuncios.py::TestL1NoLlevaNadaDeLaPuja` pins `Contrato._fields`
 - `tests/db/test_contratos_esquema.py::TestLaTablaNoTieneColumnaParaLaPuja` pins
-  `contrato`'s columns from `information_schema` — a migration can add one without
+  `contrato`'s columns from `information_schema`; a migration can add one without
   ever touching `Contrato`, and then the parser-side test stays green
 
 `PARSER_VERSION` went to `anuncios_l1/2`: the same bytes now hash to a different
 `fila_hash`, and a `/1` row left in a development database would read as *modificada*
 with nothing on record saying why.
 
-**What it costs was already written down** and is unchanged —
+**What it costs was already written down** and is unchanged, in
 [`postproceso/04-metricas.md`](docs/superpowers/specs/postproceso/04-metricas.md)
 §*Removed by decision 16*: the single-bidder rate (33.1% measured), its 10x spread
 across ministries (Sanidad 64.7% to Interior 6.1%), PYME participation. `l0_documentos`
 holds the exact bytes, so restoring any of it is `ALTER TABLE ... ADD COLUMN` in a new
-migration plus a re-parse — never a re-fetch. That is the property that made removing
-it cheap, and it is the argument for L0 in one line.
+migration plus a re-parse, never a re-fetch. That property made removing it cheap, and
+it is the argument for L0 in one line.
 
 ---
 
 ## 17. Unit 7 — "BOE: a day's contracting announcements into L0". Built 2026-09-16/17
 
-The second source. One published day in, whole documents out, nothing parsed — the
-parser is unit 8. Spec:
+The second source. One published day in, whole documents out, nothing parsed (the
+parser is unit 8). Spec:
 [`2026-09-16-unidad-7-boe-design.md`](docs/superpowers/specs/2026-09-16-unidad-7-boe-design.md);
 plan: [`2026-09-16-unidad-7-boe.md`](docs/superpowers/plans/2026-09-16-unidad-7-boe.md).
 
 | Module | Responsibility |
 |---|---|
-| [`src/boe_agent/red/cliente.py`](src/boe_agent/red/cliente.py) | `_traer_cuerpo` — rungs 0–5 extracted so the text door and the JSON door share **one** ladder, not a copy; `get_texto` / `get_texto_con_url` on top of it |
+| [`src/boe_agent/red/cliente.py`](src/boe_agent/red/cliente.py) | `_traer_cuerpo`: rungs 0–5 extracted so the text door and the JSON door share **one** ladder and no copy; `get_texto` / `get_texto_con_url` on top of it |
 | [`src/boe_agent/fuentes/boe.py`](src/boe_agent/fuentes/boe.py) | The 5A walk (`identificadores_5a`), URLs, the root-tag check (`exigir_documento`), the Sunday predicate (`es_ausencia_de_edicion`). Pure; opens no socket |
-| [`migraciones/0009_l0_documentos.sql`](migraciones/0009_l0_documentos.sql) | `l0_documentos` — a **sibling** of `l0_paginas`, not a reuse. Six CHECKs and a named grain |
+| [`migraciones/0009_l0_documentos.sql`](migraciones/0009_l0_documentos.sql) | `l0_documentos`, a **sibling** of `l0_paginas` and no reuse of it. Six CHECKs and a named grain |
 | [`src/boe_agent/db/documentos_integros.py`](src/boe_agent/db/documentos_integros.py) | Append-only whole-document store; the unchanged path issues **zero** SQL |
 | [`src/boe_agent/comandos/recogida_boe.py`](src/boe_agent/comandos/recogida_boe.py) | The seventh entry point. Summary written **before** the walk, one commit per document, exit codes |
 | [`tests/fixtures/sustitucion_boe.py`](tests/fixtures/sustitucion_boe.py) | The one definition of what gets fabricated before a BOE fixture reaches git (D7-7) |
@@ -6980,7 +7019,7 @@ into the other would have fabricated two audit values. And the storage rules are
 opposite: `l0_paginas` holds **our** re-serialisation of the survivors of a filter,
 so repeating its `source_url` returns *more* than the row contains (600 against 291);
 `l0_documentos` holds the source's exact bytes, because **BOE runs no filter at the
-edge** — all awardees are kept, sole traders included, by the owner's decision
+edge**: all awardees are kept, sole traders included, by the owner's decision
 (`05-scope-rules.md`). That is why §6's first constraint is now scoped to BDNS.
 
 ### Measured, with dates and populations
@@ -6990,11 +7029,11 @@ which had **zero** BOE entries before this unit while the design already leaned 
 BOE facts. Four of the measurements changed the design after the plan was written:
 
 1. **A published weekday can carry no `5A` at all.** 2025-01-01: an ordinary edition
-   (`BOE-S-2025-1`), sections `1`/`2A`/`2B`/`3`, no announcements section. Not a
-   Sunday, not a 404. One exception was covering both "the source published nothing
+   (`BOE-S-2025-1`), sections `1`/`2A`/`2B`/`3`, no announcements section. It was
+   neither a Sunday nor a 404. One exception was covering both "the source published nothing
    to contract" and "our walk is broken", so a legitimate recurring day looked exactly
    like the defect. Split into `SinSeccion5A` and `SumarioIlegible`, and the conductor
-   now writes the summary **before** walking it — as planned it fetched a valid
+   now writes the summary **before** walking it; as planned, it fetched a valid
    summary and threw it away.
 2. **A department hangs its items from `item` *or* from `texto`.** 2025-03-12 (15
    departments) and 2025-06-11 (14) carry **zero** `texto`; 2025-08-15 carries nothing
@@ -7005,8 +7044,8 @@ BOE facts. Four of the measurements changed the design after the plan was writte
    raises, and the announcements are dropped without a trace.
 3. **`epigrafe` is a dispositions-section level.** 96 instances over four days in
    sections 1/2A/2B/3, **zero** in 5A/5B/5C, where `item` appears 50 times. The walk
-   refuses a 5A `epigrafe` rather than descending it.
-4. **BOE masks NIFs with the same convention as BDNS** (`****6603*`) — two of 54
+   refuses a 5A `epigrafe` instead of descending it.
+4. **BOE masks NIFs with the same convention as BDNS** (`****6603*`): two of 54
    distinct NIFs in the captured day, each beside a name the source *does* publish
    whole. No document in this project said BOE did this.
 
@@ -7022,11 +7061,11 @@ existing."* Unit 7's version:
 
 - **No day with a collapsed `seccion` has ever been ingested.** `departamento`,
   `texto` and `item` were all observed bare on 2025-08-15, so the three-level
-  normalisation is measured at three levels — but `seccion` collapsing has been
-  observed on **no** day. It is normalised on the serialiser rule, not on evidence.
+  normalisation is measured at three levels, but `seccion` collapsing has been
+  observed on **no** day. It is normalised on the serialiser rule, with no evidence.
 - **The incomplete-day path was exercised only by an injected 404.** No real
   announcement that a real summary declared has ever failed to arrive. The criterion
-  bites — the mutation that deletes the whole partial report puts it red — but what
+  bites (the mutation that deletes the whole partial report puts it red), but what
   it has bitten is a fault we planted.
 - **Every natural person in the fixture is fabricated**, so byte-identity against
   what BOE really sends rests entirely on the **single** `@red` test, one document,
@@ -7036,7 +7075,7 @@ existing."* Unit 7's version:
   including comments.
 - **The 5A walk has seen four days.** 2025-03-12, 2025-06-11, 2025-08-15, 2025-01-01,
   plus 2026-01-01's identifiers. Two of those four were enough to hide `texto`
-  completely. Four is not obviously enough to enumerate the department level, and a
+  completely. Four may not be enough to enumerate the department level, and a
   sweep of 5A department key-sets over a month would settle it for a few tens of
   requests. It has not been spent.
 
@@ -7054,13 +7093,13 @@ bare fetch. The fifty that were thrown away are the cost of a defect described b
   below the 404 rung must fail a named test. It failed none: ten scenarios in
   `forma-antes-que-estado.feature` and not one combined a 404 status with an HTML
   body. The feature's own header called the ordering load-bearing "most sharply at the
-  empty-body rung" — and that one *was* pinned. There were two, and only one had a
+  empty-body rung", and that one *was* pinned. There were two, and only one had a
   test. Inverted, a WAF block arriving with a 404 becomes an expected absence,
   attempted once, never retried: a day the source never served, filed as a day that
   legitimately holds nothing. That is the Sunday predicate this unit is built on.
 - **A matcher that keyed on a word the format does not guarantee.** The fixture
   substitution looked for "adjudicatario" in a `<dt>` and matched **zero** times over
-  47 announcements — not for want of awardees, there are 26 blocks. The word is on the
+  47 announcements, though there are 26 awardee blocks. The word is on the
   parent heading and the name is in a nested `<dl>`. Field `12.` is *Adjudicatarios*
   in 26 announcements and *Tipo de procedimiento* in 14. `03-api-boe.md` is headed
   *"Field numbers are not a schema"*, and the script fell into exactly that. Only the
@@ -7069,14 +7108,14 @@ bare fetch. The fifty that were thrown away are the cost of a defect described b
   `% 6` put **28 distinct awardees into 6 names and 31 signatories into 10**. The
   fixture said one firm won seven contracts that day. Replacing an identity is the
   goal; **merging several into one fabricates a fact about the source**. The
-  generator is now combinatorial and raises rather than repeat — but the originals
+  generator is now combinatorial and raises instead of repeating, but the originals
   were already overwritten, which is why fifty requests were spent twice.
 
 ### Also found while executing
 
 Task 9 was to amend **eleven** carriers of claims this unit falsified; it amended
-**eighteen**. Four were on no list — `README.md`, and three test docstrings outside
-`tests/fixtures/` — because §2.4 was built by grepping for *sentences*, and a
+**eighteen**. Four were on no list (`README.md`, and three test docstrings outside
+`tests/fixtures/`) because §2.4 was built by grepping for *sentences*, and a
 docstring in `tests/` was outside the sweep. §2.4 also pointed at §4 of this file,
 where the sentence is not; it is in §6, in open contradiction with §6's own fourth
 bullet since that bullet was written.
@@ -7103,16 +7142,16 @@ which returns exactly seven.
   Named because an unowned ledger is how unit 6 got a reconciliation that blamed the
   source for our own omission.
 - **D7-9. `0009`'s window CHECK.** Taken by the owner: it stays as written, checking
-  the *shape* of a date and not a date — it accepts `2025-13-45` and `2025-00-00`.
+  the *shape* of a date and not a date: it accepts `2025-13-45` and `2025-00-00`.
   Defensible because `ventana` comes from `date.isoformat()`, never from the source,
-  which is also why it is classified as our-bug rather than source-violable. Recorded
+  which is also why it is classified as our-bug and not source-violable. Recorded
   with its hole visible because the checksum will freeze it.
 
 ### Amended 2026-09-17: the set difference was taken after the fetching
 
 `recoger_dia` fetched **every** identifier the summary declared and only then took
 the difference that says what was missing, so a day already collected whole cost the
-full N+1 in live requests against a public service on every re-run — at range scale
+full N+1 in live requests against a public service on every re-run. At range scale it was
 the dominant operational cost, ~1,200 documents re-asked for over a month.
 
 **Criterion 7 could not see it.** It counts INSERTs, and the store's unchanged path
@@ -7121,15 +7160,15 @@ statement and no trace. The transport was never asserted. The gate added beside 
 counts **requests**, over the committed 46-announcement fixture.
 
 The skip is **per document, not per day**: a day cut off halfway must resume and
-fetch only the rest, which is the property that makes a month-long run restartable.
-The summary is never skipped — it is where the declared set comes from, one request
-per day rather than N.
+fetch only the rest, and that is what makes a month-long run restartable.
+The summary is never skipped. It is where the declared set comes from, one request
+per day instead of N.
 
 **What the skip costs, and why BOE can pay it.** A document that is never re-observed
 cannot show a source-side correction. That is acceptable here and would not be for
 BDNS: BDNS warns its data is *"sometidos a correcciones"* and publishes no
-modification timestamp, so re-fetching and comparing is the only detector — which is
-what `content_hash` exists for. The BOE is a *boletín oficial*: the published document
+modification timestamp, so re-fetching and comparing is the only detector, and
+`content_hash` exists for that. The BOE is a *boletín oficial*: the published document
 is the legal record of what was published, and corrections are issued as **new
 documents** (*corrección de errores*) with their own identifiers, which a later day's
 sweep collects on its own. The premise is about a source, and this project's premises
@@ -7137,8 +7176,8 @@ about sources have fallen before, so there is an explicit door: `re_observar`, r
 as `--re-observar`. When a document *is* re-observed, `content_hash` works as always.
 
 `Resultado` gained `omitidos`, and the operator's line says it. A re-run that fetches
-nothing and writes nothing is where the fourth invariant — an empty result is an error
-state, not a datum — is closest to breaking: without the figure, "the day was already
+nothing and writes nothing is where the fourth invariant (an empty result is an error
+state, not a datum) is closest to breaking: without the figure, "the day was already
 whole" and "the day declared nothing" would differ only by a network bill nobody sees.
 
 ---
@@ -7159,19 +7198,19 @@ them, and **the persistent database stopped being empty**: 6 migrations → 8, 9
 
 ### What the source actually contains in January
 
-**2,468,555 records received** across 31 days — the pre-flight probe predicted that
+**2,468,555 records received** across 31 days; the pre-flight probe predicted that
 figure to the record, from 31 `contar_dia` calls. Of them, **41,170 are organisations
 and 2,427,385 are natural persons dropped at the boundary**: an organisation share of
 **1.6678%**, measured here for the first time. That single number explains a 500×
 spread in the disk budget, which had to be quoted as *4.6 MB to 2.31 GB* because the
 share had only ever been measured at **0.20%** (mega-days) and **48.5%** (one small
-day). January sits near the bottom, and the database grew by 53 MB rather than by
+day). January sits near the bottom, and the database grew by 53 MB instead of by
 gigabytes.
 
 **Money, January only:** €976,437,322.50 `importe`, €733,729,335.83
 `ayuda_equivalente`. NIF extractable on **38,227 of 41,170 rows (92.852%)**.
 
-**Requests:** 298 — 31 counting probes and 267 pages, exactly the predicted page
+**Requests:** 298: 31 counting probes and 267 pages, exactly the predicted page
 count, at the 1.0 s pacing `http.Cliente` now imposes on all three request
 populations.
 
@@ -7183,12 +7222,12 @@ escribir en la base"*). The missing half is local: parsing 2.47M records, filter
 2.43M natural persons, canonical serialisation and hashing. **A budget that names the
 half it did not measure is honest; a reader who quotes its total is not.** The year's
 standing figure (~4 h, plus ~65–73 min local) is the same shape and should be read the
-same way. The projection and the dimension, by contrast, are 10 seconds together —
-the local cost lives in the sweep, not downstream.
+same way. The projection and the dimension, by contrast, take 10 seconds together, so
+the local cost lives in the sweep and not downstream.
 
 ### What January did **not** prove
 
-**Zero rows were quarantined.** Not one, of 41,170. So the quarantine guard, the
+**Zero rows were quarantined** of 41,170. So the quarantine guard, the
 per-window threshold, `UMBRAL_CUARENTENA_RANGO` and every teeth-giving test written in
 fix rounds C and D were **never reached by this run**. A branch no population reaches
 passes everything without existing (the tally's own C-42 shape). January is evidence
@@ -7202,13 +7241,13 @@ the single-enormous-day path not at all.
 ### What it did prove, that nothing else could
 
 - **The reconciliation no longer charges BDNS for our own retention.** Every
-  discrepancy line reads `retenido en nuestra cuarentena 0, sin explicar X` — the
-  CRITICAL seam of 2026-09-14, closed in `e5deeb0`, doing its job on live data.
+  discrepancy line reads `retenido en nuestra cuarentena 0, sin explicar X`: the
+  CRITICAL seam of 2026-09-14, closed in `e5deeb0`, is doing its job on live data.
 - **Coverage states itself.** `conciliacion 2025` over 32,970 source rows
   (€38,648,405,690.01 declared): **4,598 compared (13.946%)**, money coverage
   **16.744%**, **138 cells matching to the cent (0.419%)**, `idPersona` coherent
   **4,597/4,597 (100.000%)**, and **0 € retained by our quarantine**. Exit 1, because
-  coverage is not complete — which is the correct answer with one month loaded.
+  coverage is not complete, which is the correct answer with one month loaded.
 - **A sampled figure was 10× optimistic, and the money says it barely matters.**
   Unattributed grants: **2,943 of 41,170 = 7.148%** of current BDNS rows, against the
   **0.673%** unit 5 measured on its 12-day sample. But those rows are **€182,354.99 of
@@ -7221,7 +7260,7 @@ the single-enormous-day path not at all.
 
 `conexion._DSN_POR_DEFECTO` is `postgresql://boe:boe@localhost:5432/boe`. The
 persistent database listens on **5433**, and nothing listens on 5432. Every command in
-this section had to carry `BOE_AGENT_DSN` explicitly. It fails closed rather than
+this section had to carry `BOE_AGENT_DSN` explicitly. It fails closed instead of
 writing somewhere wrong, but no docstring in `barrido`, `proyeccion`, `entidades` or
 `conciliacion` says so, and each of them prints its usage line without it.
 
@@ -7230,12 +7269,12 @@ writing somewhere wrong, but no docstring in `barrido`, `proyeccion`, `entidades
 ## 15. Unit 6 — "The 2025 BDNS backfill". Built 2026-09-13/14
 
 **Read the first paragraph before the numbers.** This unit closes on a
-**demonstration at real peak load, not on the year being loaded.** Owner decision
+**demonstration at real peak load, with the year not loaded.** Owner decision
 **O6-2** kept every byte of it out of the persistent database, so `0007` and `0008`
-close this unit applied to **no** database — verified before and after a 457-request,
+close this unit applied to **no** database, verified before and after a 457-request,
 3.196 GB load test: six migrations, and `concesion`/`entidad` do not exist. The year
 is one authorised command, and it is the owner's to run. A unit that closes on a
-demonstration rather than on the thing itself should say so in the same sentence
+demonstration instead of on the thing itself should say so in the same sentence
 where it claims to be done.
 
 > **Superseded in part, 2026-09-15.** The owner authorised **January 2025** as a
@@ -7244,32 +7283,32 @@ where it claims to be done.
 > persistent database at **2026-09-14 21:32:43 UTC** and their checksums are now
 > frozen: **8 migrations**, and `concesion`/`entidad`/`cuarentena` exist. The
 > sentence above is left as written because it was true for the life of the unit;
-> §16 records what replaced it. **The year is still unloaded** — O6-2 stands for the
+> §16 records what replaced it. **The year is still unloaded**: O6-2 stands for the
 > other eleven months.
 
 52 files, **+10,769/−149**, 29 commits. Suite **1358 → 1537 passed**, 10 deselected,
 1 xfailed; `-m red` **8 → 10**. *(Fix rounds A–C took it to **1,561**; round D, which
 gave teeth to the path from the guard to the operator, to **1,574**. `-m red` stays at
-10 — nothing here touches the live source.)*
+10, since nothing here touches the live source.)*
 
 ### What it delivers
 
 - **The two mega-days complete against the live source.** 2025-11-03: 220 pages,
   2,199,126 records, 1.573 GB, 52 min. 2025-12-01: 215 pages, 1.558 GB, 39 min.
-  457 requests at 1 s pacing, **zero non-200 responses** — no WAF, no 429, no
+  457 requests at 1 s pacing, **zero non-200 responses**: no WAF, no 429, no
   maintenance body, no `PaginacionIncompleta`.
 - **Reconciliation against `grandesbeneficiarios`** (`src/boe_agent/comandos/conciliacion.py`),
   by `ayuda_equivalente`, which cannot publish a discrepancy without separating the
   part that is our own quarantine.
-- **Range completeness** — `barrido.completitud_del_rango` and a read-only
-  `--completitud` mode, so "365 days complete" is checkable rather than asserted.
+- **Range completeness**: `barrido.completitud_del_rango` and a read-only
+  `--completitud` mode, so "365 days complete" is checkable instead of asserted.
 - **Mega-day resumption** with no new schema, and **pacing in `http.Cliente`**.
 - **27 Gherkin scenarios** (`tests/bdd/features/unidades/unidad-6-*.feature`).
 
 ### The criterion was wrong, and measuring is what found it
 
 `IMPLEMENTATION-ORDER.md` §6 said *"2025-12-01 completes"* and *"totals reconcile"*.
-**2025-11-03 is the bigger day** (2,199,126 vs 2,147,632 — a figure that is exact,
+**2025-11-03 is the bigger day** (2,199,126 vs 2,147,632, a figure that is exact,
 which is why it survived), so the criterion pointed at the second-largest day and was
 satisfiable **without ever testing peak load**. And "reconcile" named no column:
 `ayuda_equivalente` matches 19/19 entity-year cells, `importe` only 17/19. A fourth
@@ -7285,18 +7324,18 @@ say which days it never attempted, and an incomplete range must not exit 0.**
   existed anywhere in the repository.
 - **C-43.** `barrer`'s summary counted the invocation, not the range. The schema
   distinguished all three states; **no function ever asked.**
-- **C-44.** The read-only mode called `aplicar()` before branching — it would have
+- **C-44.** The read-only mode called `aplicar()` before branching, so it would have
   frozen `0007`/`0008` forever. **Its advertised safety was true and hid the
   irreversible act.** Found by the coordinator about to run it.
 - **C-45.** Two thirds of it were false: only `DerivaNifIdPersona` goes uncounted.
-  And its "0 warnings" instrument **cannot count a downpour** — `catch_warnings`
+  And its "0 warnings" instrument **cannot count a downpour**: `catch_warnings`
   without `simplefilter("always")` collapses 1,000 identical warnings to 1. The zero
   holds; no other figure from it would have.
 - **C-46.** `mutar2.py` had `RAIZ` hardcoded to the main checkout, so a worktree agent
   running it would `git checkout --` **in another agent's tree**.
-- **C-47 — a new shape.** *A measurement with its denominator and population correctly
+- **C-47, a new shape.** *A measurement with its denominator and population correctly
   stated, whose known bias was never applied.* Survival on a mega-day was published as
-  ~1.385% from pages 0 and 100, with **276 of its 277 organisations on page 0** — the
+  ~1.385% from pages 0 and 100, with **276 of its 277 organisations on page 0**, the
   bias printed in the table beside it. Paged end to end: **0.20%**. Generalised into
   `AGENTS.md`: **on this source a day is not a page.**
 - **C-48.** `_motivos_de_salida`'s `sin_respaldo_en_l0` branch could be **deleted
@@ -7306,74 +7345,74 @@ say which days it never attempted, and an incomplete range must not exit 0.**
 #### 48 → 52, from the two adversarial reviews of fix round C (2026-09-14)
 
 Every one of these is in the **same place**: the path from *the guard decides to stop* to
-*the operator reads why*. The arithmetic it guards — threshold, both floors, the three
-early exits — died against its neighbours in both reviews. All four are fixed in round D,
+*the operator reads why*. The arithmetic it guards (threshold, both floors, the three
+early exits) died against its neighbours in both reviews. All four are fixed in round D,
 each with a mutation that now reddens the suite.
 
-- **C-49 — C-48's shape, again, and the review found it by asking the same question.**
+- **C-49: C-48's shape, again, and the review found it by asking the same question.**
   The block carrying the partial report onto the exception could be **deleted entirely
   with the suite at 1,561 passed**; what a stopped year printed its operator was
   `resumen PARCIAL (…): None`. The test that should have seen it asserted
   `VENTANA in salida` on a date that is simultaneously the range's first day, a line
   `_informar` prints per window, and content of the report.
-- **C-50 — a true figure under a label that lies, in the *other* direction.** When the
+- **C-50: a true figure under a label that lies, in the *other* direction.** When the
   quota trips on the **last** window the range was attempted entire, yet the message said
   "the run stops at X", "the range is not complete" and "look at it before resuming from
-  the first window never attempted" — which does not exist — while `_main` labelled the
+  the first window never attempted" (a window that does not exist), while `_main` labelled the
   **complete** report PARCIAL. Two different outcomes needing two different operator
   actions, fused into one text. It is also the most likely ending of a real backfill.
-- **C-51 — C-47 again, one round later.** "0.05 loses 229 rows of 4,596 on the biggest
+- **C-51: C-47 again, one round later.** "0.05 loses 229 rows of 4,596 on the biggest
   real day" is correct arithmetic (`⌊0.05·4,596⌋`) describing **a run this code cannot
   make**: the two-window floor from the same commit means a day run as its own range
-  never reaches the quota, so what it loses there is 4,573. A bias known, documented
-  forty lines below, and not applied.
-- **C-52 — provenance in `/tmp`.** The threshold of a year-scale guard was derived from
+  never reaches the quota, so what it loses there is 4,573. The bias was known and
+  documented forty lines below, and nobody applied it.
+- **C-52: provenance in `/tmp`.** The threshold of a year-scale guard was derived from
   run records in a session working directory that will be deleted, cited from
-  `PROGRESS.md`, which is versioned. The figures were real and the files did exist — the
-  review that called them missing was wrong about that — but nobody who clones this
+  `PROGRESS.md`, which is versioned. The figures were real and the files did exist (the
+  review that called them missing was wrong about that), but nobody who clones this
   repository could check them. Now in `08-measurements.md`, aggregates only.
-- **C-53 — face 5, in the instrument rather than the code.** Four background shells
+- **C-53: face 5, in the instrument and not the code.** Four background shells
   waited for the mega-day runs with `while pgrep -f "fase3_megadia.py barrer <day>";
   do sleep N; done`. `pgrep -f` matches **full command lines, including the polling
   shell's own**, so each loop found itself and waited on its own existence. Two per
   mega-day, ~11 minutes apart: when the first did not fire the agent assumed the watcher
-  had failed and started a second, doubling the leak twice. They ran **7h10m**. What
-  makes it this defect and not a plain bug is the ending: a loop that prints nothing
+  had failed and started a second, doubling the leak twice. They ran **7h10m**. The
+  ending is what makes it this defect and more than a plain bug: a loop that prints nothing
   until it exits leaves a **0-byte output file, indistinguishable from "still working"**,
   so the agent read the run's own log instead and abandoned the watchers without ever
-  noticing they were broken — **a broken sweep returns zero, and zero reads as clean**.
+  noticing they were broken: **a broken sweep returns zero, and zero reads as clean**.
   *The coordinator then compounded it*: asked whether anything was running, he grepped
-  for `pytest|uv run|testcontainer` — precisely the workloads those shells did **not**
-  carry — and reported nothing running. The filter encoded the expected answer. The user
+  for `pytest|uv run|testcontainer`, precisely the workloads those shells did **not**
+  carry, and reported nothing running. The filter encoded the expected answer. The user
   was right and the coordinator was wrong, twice, before the evidence was gathered.
-- **C-54 — C-46's mechanism, in new hands, one unit later.** Round D's first mutation
+- **C-54: C-46's mechanism, in new hands, one unit later.** Round D's first mutation
   harness restored with `git checkout --` and **destroyed its own uncommitted edits**;
   it was rebuilt around an in-memory snapshot and the work redone. C-46 was the same
   verb reaching into another agent's tree; this is the same verb reaching into the
-  agent's own unsaved work. The author volunteered it rather than hiding it, which is
+  agent's own unsaved work. The author volunteered it instead of hiding it, which is
   the only reason it is counted here.
-- **C-55 — a correct count wearing a mechanism nobody tested.** §14b characterised the
+- **C-55: a correct count wearing a mechanism nobody tested.** §14b characterised the
   asterisk rows as *"fixed-width truncation (names of exactly 40 characters whose 40th
   is `*`; 28 of 44 end in one)"*. Re-measured 2026-09-14: the **count reproduces**
-  (25 of 47 end in an asterisk) and the **mechanism does not** — exactly **1 of 47**
+  (25 of 47 end in an asterisk) and the **mechanism does not**: exactly **1 of 47**
   has a 40-character name. The number was measured; the explanation glued to it never
   was, and sitting beside measured figures made it read as one. It then travelled: into
   the coordinator's summary to the owner as plain fact, and from there into a fix brief.
-  **The house defect in a document rather than in code** — a characterisation satisfied
+  **The house defect in a document instead of in code**: a characterisation satisfied
   by its own arithmetic while the property it claims to describe is absent.
-- **C-56 — a findings log read as a to-do list.** §14b's *"Seams found by the branch
+- **C-56: a findings log read as a to-do list.** §14b's *"Seams found by the branch
   review"* records what a review **found**; it does not say what remains open. The
-  coordinator quoted two of its entries to the owner as current work — the missing
-  pacing and the reconciliation blaming BDNS — when both had been closed in `be997de`
-  and `e5deeb0`. Neither the section nor the entries were wrong; **reading a dated
-  finding as a present state** is what was. The code answered in one `grep` each.
-- **C-57 — a refutation measured on the wrong field, then frozen.** Correcting C-55 in
+  coordinator quoted two of its entries to the owner as current work (the missing
+  pacing and the reconciliation blaming BDNS) when both had been closed in `be997de`
+  and `e5deeb0`. The section and the entries were right; the mistake was **reading a
+  dated finding as a present state**. The code answered in one `grep` each.
+- **C-57: a refutation measured on the wrong field, then frozen.** Correcting C-55 in
   `0007`, the coordinator wrote *"0 de los 47 miden 40 caracteres con el asterisco en la
-  posición 39"* — true of the **whole `beneficiario` string**, while the claim being
+  posición 39"*, true of the **whole `beneficiario` string**, while the claim being
   refuted was about **names**. On names the honest figure is **1 of 47**, not 0. The
   conclusion survives (1 is not a population); the sentence does not measure what it is
   used to refute. It was committed in `ebb18ad` and **frozen 20 minutes later** when
-  `barrido` applied `0007`, so it can no longer be edited — only annotated from a later
+  `barrido` applied `0007`, so it can no longer be edited, only annotated from a later
   migration, the precedent at `0008_entidades.sql:326`.
 
 ### Lessons
@@ -7389,7 +7428,7 @@ each with a mutation that now reddens the suite.
    home is `http.py`, the file no single task had a mandate to touch.
 6. **A guard's teeth stop where its arithmetic stops.** Round C's threshold and both
    floors died against their neighbours; everything between *deciding to stop* and
-   *saying why* — the report, the population's name, which window it names, the label —
+   *saying why* (the report, the population's name, which window it names, the label)
    survived every mutation. The eleven mutations its author ran were all aimed at the
    arithmetic. **Mutate the sentence the operator reads, not only the number it
    contains.**
@@ -7399,8 +7438,8 @@ each with a mutation that now reddens the suite.
    were projected"` cannot: the count contradicts the lie.
 8. **A watcher that prints nothing cannot be distinguished from a watcher that is
    stuck**, and `pgrep -f` in a wait loop always matches itself. Wait on a PID file, on
-   `pgrep -f pattern | grep -v $$`, or on a sentinel the long job touches when it ends —
-   and make the watcher say something, so silence means broken rather than patient.
+   `pgrep -f pattern | grep -v $$`, or on a sentinel the long job touches when it ends,
+   and make the watcher say something, so silence means broken and not patient.
    Starting a second watcher because the first did not fire is the moment to inspect the
    first, not to duplicate it. When asked *"is anything running"*, look for live
    processes, not for the workload you expect to find.
@@ -7412,39 +7451,39 @@ each with a mutation that now reddens the suite.
 10. **A clean run is not evidence that the guards work.** January quarantined 0 of
    41,170, so every threshold argued over for two days was never reached. Before
    reading a green run as reassurance, ask which branches the population actually
-   entered — and say so in the same breath as the result.
+   entered, and say so in the same breath as the result.
 
 ### The coordinator was wrong, repeatedly, and that is the mechanism working
 
-**Sixteen of my premises were disproved by agents who measured instead of agreeing** —
+**Sixteen of my premises were disproved by agents who measured instead of agreeing**:
 the survival rate (7× off), `ultima_pagina` being needed (the column would have been
-*worse*), `recorrer_agregado` existing at all, four `_main`s rather than five, `concesiones_versionadas.py`'s
+*worse*), `recorrer_agregado` existing at all, four `_main`s and not five, `concesiones_versionadas.py`'s
 path, the mega-day fixture population. I also created a `D6-1` collision with the
 measurement notes, and wrote a pacing rule into "prohibitions" that every agent
-reasonably read as applying to the code rather than to its own exploration — until one
+reasonably read as applying to the code and not to its own exploration, until one
 made **149 consecutive unpaced requests** to a public service and declared it.
 
 **And four more on 2026-09-15, loading January.** I told the owner the asterisk rows
-were names *"cut off at 40 characters"* — a mechanism I had read in §14b and never
+were names *"cut off at 40 characters"*, a mechanism I had read in §14b and never
 checked (**C-55**). I named the missing pacing and the reconciliation seam as work
 still to do; both had been closed for a day (**C-56**). I refuted the truncation claim
 with a measurement of the wrong field and froze it into an applied migration
 (**C-57**). And I read `conteos_dia`'s 27 rows as *27 of 31 January days* when the
-table already held September 2026 development rows — the sweep was at 15. Only the
-last was caught before it reached the owner. **The pattern across all four is one
-thing: trusting a written record over the artefact it describes.** The probes, the
+table already held September 2026 development rows; the sweep was at 15. Only the
+last was caught before it reached the owner. **All four come from trusting a written
+record over the artefact it describes.** The probes, the
 `grep`s and the `psql` queries that corrected them each cost under a minute.
 
 ### Open, and named
 
-Five decisions are the owner's and are recorded in **§14b** — versioned on purpose,
+Five decisions are the owner's and are recorded in **§14b**, versioned on purpose,
 because the documentation review found **sixteen citations from versioned files into
 `.gitignore`d working notes**. Most consequential: **D6-9**, 150 quarantined rows with
 valid NIFs (partial masking ruled out; two populations; concentrated in one call), and
-**D6-5**, that resumption **cannot absorb `PaginacionIncompleta`** — source drift still
+**D6-5**, that resumption **cannot absorb `PaginacionIncompleta`**: source drift still
 costs a whole day, and the year's budget does not account for it.
 
-Also open, **and not closed by fix round C — this bullet was struck through on
+Also open, **and not closed by fix round C. This bullet was struck through on
 2026-09-14 and is un-struck here, because half of it is still true at the digit**:
 there was **no range-level quarantine quota with a denominator**, so 365 days at 99% each
 pass one at a time. Round C added the quota
@@ -7455,39 +7494,39 @@ L0 → L1"). **What that closed, and what it did not:**
 - **Closed: one invocation over a range cannot lose the year in silence.** Measured
   before: 365 windows at the rate the per-window guard confirms on purpose (4,573 of
   4,596) gave **365 windows "processed", 0 failures, 1,669,145 rows quarantined, 8,395
-  written and exit 0**. The quota stops that run at window **2** — 9,192 read, 46
-  written — names which windows were projected and which were never attempted, and exits
+  written and exit 0**. The quota stops that run at window **2** (9,192 read, 46
+  written), names which windows were projected and which were never attempted, and exits
   non-zero.
 - **Not closed: "365 days at 99% each pass one at a time" is still literally true**, and
   "one at a time" is exactly the mode that escapes. Measured 2026-09-14 by the round-C
   seams review and unchanged by round D: **365 one-day invocations → 0 stops, 0 non-zero
-  exits, 1,669,145 quarantined, 8,395 written.** The original scenario, entire — because
-  a range of one window is not judged (`MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO = 2`:
+  exits, 1,669,145 quarantined, 8,395 written.** That is the original scenario, entire,
+  because a range of one window is not judged (`MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO = 2`:
   with one window both guards judge the *same* number, and the unit-4 acceptance
-  scenario — 289 of 291, confirmed on purpose — is run as a one-day range). The quota
+  scenario, 289 of 291 confirmed on purpose, is run as a one-day range). The quota
   bounds the damage **per invocation, not per range of work**: even by the range route,
   resuming blindly from `sin_intentar[0]` restores the same 1,669,145 / 8,395 in **183
   invocations, 182 of which stop** (re-measured 2026-09-14 by round D; the round-C review
-  published 182, which is the number of stops — the 183rd invocation is the leftover
+  published 182, which is the number of stops; the 183rd invocation is the leftover
   single day, which no range quota judges, and it exits 0). "182× less damage" is a
   per-invocation figure and now says so where it is published.
 - **Not closed: a year just under the threshold trips nothing.** The accumulated rate
   never exceeds the worst window's (it is a weighted mean), so a range in which no window
   passes 4.9% loses 4.9% of everything in silence: over a year shaped like the measured
   days that is **56,940 rows of 1,164,277 read (4.8906%) retained with no stop and no
-  non-zero exit** — the per-window guard silent too (on its largest window, 254 ≤ 5,160).
+  non-zero exit**, with the per-window guard silent too (on its largest window, 254 ≤ 5,160).
   Measured by round D, through the real conductor.
 - **The threshold depends on D6-9 and does not decide it.** Derived from the five windows
   this repository has ever projected (15,949 organisations read, 150 quarantined): the
   lower bound is the worst measured day, **150/4,596 = 3.2637%**, plus its 3σ binomial
-  bound (4.0500%) — a bound that assumes an independence this population does not show,
+  bound (4.0500%), a bound that assumes an independence this population does not show,
   since the 150 are concentrated in one day. If the 150 are normal, 0.05 stands; if they
   are a defect of ours, the threshold goes **below 3.2637%** and the floor moves with it.
 
 ### What the range quota still does not see — 2026-09-14, fix round D
 
-Declared gaps are the cheapest to verify and the easiest to forget, so they are here and
-not only in working notes. Beyond the three bullets above:
+Declared gaps are the cheapest to verify and the easiest to forget, so they are recorded
+here as well as in working notes. Beyond the three bullets above:
 
 - **`reprocesar_cuarentena` has no range quota at all**, and its `_main` exits non-zero
   only if a window *failed*: a reprocess in which everything stays quarantined
@@ -7496,8 +7535,8 @@ not only in working notes. Beyond the three bullets above:
   rows and **0.1703%** of its money (€195,964.71 of €115,056,660.20). A run can stop over
   cheap rows and pass while retaining expensive ones.
 - **A stopped run leaves no durable mark.** The projection does not write to
-  `conteos_dia`, and `barrido --completitud` — the only tool that answers "which days were
-  never attempted" — asks L0 (`conteos_dia`, `l0_paginas`). Over an already-swept year it
+  `conteos_dia`, and `barrido --completitud`, the only tool that answers "which days were
+  never attempted", asks L0 (`conteos_dia`, `l0_paginas`). Over an already-swept year it
   will report the year complete and exit 0 with L1 holding 2 days of 365. **There is no
   `--completitud` for the projection**, and after a stopped run `comandos.entidades` and
   `conciliacion` read the half-written store with nothing telling them so.
@@ -7509,9 +7548,9 @@ not only in working notes. Beyond the three bullets above:
   measures "what fraction of L1 is in quarantine today" as a state.
 - **Between the two floors there is a 33% that neither guard sees**: 3 windows of 6
   records with 2 quarantined each is 6 of 18, under the denominator floor (18 < 20) and
-  nowhere near 99.5% per window. Not reachable with the measured population — the
-  smallest day ever projected holds 291 organisations — so it is declared, with a test,
-  rather than closed.
+  nowhere near 99.5% per window. It is not reachable with the measured population (the
+  smallest day ever projected holds 291 organisations), so it is declared, with a test,
+  and left open.
 - **It does not distinguish the cause**: 6% from an incomplete taxonomy and 6% from
   D6-9-shaped rows read identically; the message names both hypotheses and separates
   neither.
@@ -7526,70 +7565,70 @@ This section exists because the documentation review of 2026-09-14 found **sixte
 citations from versioned files** (`docs/`, `src/`, `tests/`, `migraciones/`) into
 `.superpowers/sdd/...`, **which is in `.gitignore`**. Anyone who clones this repository
 gets specs and migration comments pointing at decision IDs they cannot read. The working
-notes may stay ignored; **the decisions may not.** New citations go here.
+notes may stay ignored; **the decisions must be versioned.** New citations go here.
 
-> **2026-09-16 — the ignored notes were rewritten, and this is the entry that says
+> **2026-09-16: the ignored notes were rewritten, and this is the entry that says
 > so.** The rename sweep that moved `l0.py`/`l1.py`/`http.py` ran over `.superpowers/`
 > as well: **90 of its 146 markdown notes now contain module names that did not exist
 > on the day they were written**, and the same 90 files carry that date's mtime.
 >
 > *(This entry first said **62**, on 2026-09-16, and 62 is a real measurement of a
 > different population: the notes mentioning `paginas_redactadas`, one name of the
-> four. Re-counted over the union — `paginas_redactadas` 62, `concesiones_versionadas`
-> 46, `comandos.` 33, `boe_agent.red` 40 — it is 90. The figure was right and its
+> four. Re-counted over the union (`paginas_redactadas` 62, `concesiones_versionadas`
+> 46, `comandos.` 33, `boe_agent.red` 40), it is 90. The figure was right and its
 > label was wrong, which is the failure this whole section is about, committed inside
 > the entry recording it.)* They are
-> untracked and gitignored, so there is no earlier version to restore — the rewrite is
-> not reversible.
+> untracked and gitignored, so there is no earlier version to restore and the rewrite
+> cannot be reversed.
 >
-> **Nothing depends on them, and that is verified rather than assumed.** `0008`'s own
+> **Nothing depends on them, and that was verified, not assumed.** `0008`'s own
 > header says why: *"Se citan como procedencia, no como dependencia — toda cifra de la
 > que depende una decisión de abajo está copiada aquí con su denominador, para que este
 > fichero se sostenga solo cuando esas notas ya no existan."* That convention, plus this
 > section, is what turned an unrecoverable loss into a bookkeeping note. The sixteen
-> citations still point into `.gitignore` — two of them from `0007` and `0008`, whose
+> citations still point into `.gitignore`, two of them from `0007` and `0008`, whose
 > checksums are frozen, so they will point there forever.
 
 ### Taken by the owner, 2026-09-13 — not reopened without him
 
-- **O6-1 — the `concesion (fecha_concesion)` index folds into `0007`.** Taken while
+- **O6-1: the `concesion (fecha_concesion)` index folds into `0007`.** Taken while
   `0007` was still applied to no database, which is the only window in which it was free.
   Shape chosen by `EXPLAIN (ANALYZE, BUFFERS)` over 985,755 rows: the median window goes
   from 72.5 ms / 54,735 pages to 1.17 ms / 51. The deferral that preceded it rested on a
   `Seq Scan` measured over **2,739** rows and travelled without that denominator.
-- **O6-2 — the unit builds everything; the owner launches the year.** Measured cost of
+- **O6-2: the unit builds everything; the owner launches the year.** Measured cost of
   2025: ~2,400–2,700 requests, ~4 h wall clock, ~14 GB, plus ~65–73 min of local work
   the first budget omitted. Nothing touches the persistent database without him, so
-  `0007` and `0008` close this unit still applied to no database — **verified before and
+  `0007` and `0008` close this unit still applied to no database, **verified before and
   after the load test: six migrations, and `concesion`/`entidad` do not exist.**
 
 ### Resolved by measurement during the unit
 
-- **D6-1 — the done-when named the wrong mega-day.** `2025-11-03` = **2,199,126** beats
+- **D6-1: the done-when named the wrong mega-day.** `2025-11-03` = **2,199,126** beats
   `2025-12-01` = 2,147,632. The second figure is exact, which is why it survived. Fixed.
-- **D6-2 — the reconciliation criterion must name its column.** `ayudaEquivalente`
+- **D6-2: the reconciliation criterion must name its column.** `ayudaEquivalente`
   reconciles 19/19 entity-year cells; `importe` only 17/19. Fixed.
-- **D6-4 — `pageSize` is not a free parameter.** Cost tracks **offset**, not page size:
+- **D6-4: `pageSize` is not a free parameter.** Cost tracks **offset**, not page size:
   11–14 s per request past ~400,000 offset. The mega-day is ~41 min at 10,000 and ~35 h
   at 200.
-- **D6-8 — the published L1 volume was wrong, three times over.** 134,226 (never a
+- **D6-8: the published L1 volume was wrong, three times over.** 134,226 (never a
   measurement), then ~30,000 at 1.385% (sampled from pages 0 and 100, **276 of its 277
   organisations on page 0**, a bias printed beside it and never applied). Paged end to
-  end: **4,596 received and 4,446 current rows for 2025-11-03; 4,291 for 2025-12-01** —
-  **0.20%**, not 1.385%.
+  end: **4,596 received and 4,446 current rows for 2025-11-03; 4,291 for 2025-12-01**,
+  so **0.20%**, not 1.385%.
 
 ### Taken by the coordinator
 
-- **D6-10 — `aplicar()` gets no "allow new migrations" flag.** *(Numbered 10 because
-  this section found a collision: the measurement notes already used D6-1.)* C-44 was not
-  a bad decision but an unmade one — the line was copy-pasted five times until a mode
+- **D6-10: `aplicar()` gets no "allow new migrations" flag.** *(Numbered 10 because
+  this section found a collision: the measurement notes already used D6-1.)* C-44 was
+  a decision nobody made: the line was copy-pasted five times until a mode
   appeared that should not have had it. A flag copy-pastes just as well and **looks**
   deliberate, which is worse. What replaces it is the explicit asymmetry plus
   `exigir_tablas`. Reopens if the project reaches three or four read-only modes.
 
 ### Open — the owner's, and nobody should take them in passing
 
-- **D6-3 — what it means when the source *withdraws* a record it already published.**
+- **D6-3: what it means when the source *withdraws* a record it already published.**
   L0 is append-only, so withdrawn records stay. Is that a withdrawal to represent, a
   correction to ignore, or a contradiction to escalate? December lost 4,105 records in
   two days; over 365 days it will happen.
@@ -7599,18 +7638,18 @@ notes may stay ignored; **the decisions may not.** New citations go here.
   tombstone is right for the old day in both cases; the re-dated one comes back as
   `reabierta` when its new day is swept. Published the same day as `v_cobertura`
   companions by `0022` (`registros retirados`, `dinero retirado`, both libros; §29).*
-- **D6-5 — a four-hour run needs retry granularity.** Three days are 48% of the clock.
-  Partly addressed by resumption, which now restarts from a control page rather than
-  page 0 — but **resumption cannot absorb `PaginacionIncompleta`**: `_control_coincide`
+- **D6-5: a four-hour run needs retry granularity.** Three days are 48% of the clock.
+  Partly addressed by resumption, which now restarts from a control page instead of
+  page 0, but **resumption cannot absorb `PaginacionIncompleta`**: `_control_coincide`
   compares the declared total first and gives up, so source drift still costs a whole day.
-- **D6-6 — the fifth failure mode costs 60 s and is retried three times.** HTTP 200 with
+- **D6-6: the fifth failure mode costs 60 s and is retried three times.** HTTP 200 with
   valid JSON `{"codigo":"ERR_MANTENIMIENTO_BBDD",...}`, stopped only by `exige_advertencia`,
   which is **optional**. Should it stop being optional for enveloped endpoints? Should an
   `ERR_*` body get its own rung and exception? Is it worth retrying at 60 s a go?
-- **D6-7 — the mega-day fixture is 1.57 GB and cannot be committed.** Which cut, and
+- **D6-7: the mega-day fixture is 1.57 GB and cannot be committed.** Which cut, and
   how the natural persons in it are fabricated. The measuring task deliberately declined
   to choose: picking it from inside a measurement would have taken the decision silently.
-- **D6-9 — 150 quarantined rows with valid NIFs and none natural-person-shaped**,
+- **D6-9: 150 quarantined rows with valid NIFs and none natural-person-shaped**,
   rejected by `CHECK (beneficiario_raw NOT LIKE '%*%')`: 3.264% of the biggest day's
   organisations, €195,964.71 of €115,056,660.20. **The first time that branch has ever
   had population.** `0007` and `0008` said this check "does not cost a single false
@@ -7625,7 +7664,7 @@ notes may stay ignored; **the decisions may not.** New citations go here.
     the first token, and **0 of 148,916** names do that here.
   - At least two distinct populations: **fixed-width truncation** (names of exactly 40
     characters whose 40th is `*`; 28 of 44 end in one) and **annotation on local-corporation
-    names** (`P` NIFs, ending in space-asterisk, lengths 23–25 — not truncation).
+    names** (`P` NIFs, ending in space-asterisk, lengths 23–25, so no truncation).
   - The 150 are **concentrated**, not spread: 0 of 2,739 organisations on 2025-11-20
     against 150 of 4,596 on 2025-11-03. Uniformity would put that at p ≈ e⁻⁸⁹.
   - Still unmeasured, and answerable with the same 15 requests: the length distribution
@@ -7635,13 +7674,13 @@ notes may stay ignored; **the decisions may not.** New citations go here.
   survive.** Raw data in the session scratchpad; aggregates here because that is where
   they have to live (C-52).
   - **The denominators moved**: `grandesbeneficiarios` now returns **149,057 rows**
-    (not 148,916) and **47 carry an asterisk** (not 44) — but those 47 are only **16
+    (not 148,916) and **47 carry an asterisk** (not 44), but those 47 are only **16
     distinct organisations**, each repeated across exercises 2022–2026. **47 of 47**
     have a corporate-form NIF (P, B, G, R, W) and **0 of 47** carry the asterisk inside
     the first token. The "44" was a row count read as an organisation count.
   - **"Fixed-width truncation at 40 characters" was never measured, and does not hold.**
     Of the 47, **exactly 1** has a name of 40 characters ending in `*`
-    (`SERENI ORIZZONTI 1 SPA SUCURSAL EN ESPA*` — where the `*` falls precisely where
+    (`SERENI ORIZZONTI 1 SPA SUCURSAL EN ESPA*`, where the `*` falls precisely where
     the `Ñ` of `ESPAÑA` belongs). What **does** reproduce is the count the bullet was
     built on: **25 of 47 end in an asterisk** (28 of 44 before). *The tally is right;
     the mechanism bolted to it was never tested.* See **C-55**.
@@ -7651,7 +7690,7 @@ notes may stay ignored; **the decisions may not.** New citations go here.
     (`ASOC LGBTI* DIVERSAS`, `... MENORES TRANS*`), and the `ESPAÑA` case. **No single
     mechanism explains them**, and none was identified.
   - **The finding that decides the shape of any fix**: the same trailing ` *` appears
-    on **natural persons** — **15 of 134,327** masked individuals carry one. An
+    on **natural persons**: **15 of 134,327** masked individuals carry one. An
     asterisk outside the NIF is **not** an organisation marker. Those 15 are caught
     only because BDNS also masked their NIF, and `AGENTS.md` records that BDNS
     publishes **29 of 205,485** natural persons with **no mask at all**.
@@ -7661,7 +7700,7 @@ notes may stay ignored; **the decisions may not.** New citations go here.
     **134,327** masked-in-token / **154** outside-token-with-corporate-NIF, of which
     **150 sit on one page** (2025-11-03, page 219) and **149 are `P`** NIFs. Both
     probes carried positive controls, including one that proves the dangerous cell
-    *can* be produced — without it a detector stuck at `False` would have returned the
+    *can* be produced; without it a detector stuck at `False` would have returned the
     same empty cell.
   - **Therefore the rule "asterisk outside the NIF ⇒ organisation" is unsafe on its
     own**, and any narrowing must also require the first token to be a valid
@@ -7671,27 +7710,27 @@ notes may stay ignored; **the decisions may not.** New citations go here.
 
 ### Seams found by the branch review, 2026-09-14
 
-- **CRITICAL — the reconciliation and the quarantine do not know each other.**
+- **CRITICAL: the reconciliation and the quarantine do not know each other.**
   `conciliacion.py` never names `cuarentena`; `totales_de_l1` sums only `concesion`, and
   `exigir_tablas` does not even require the quarantine table to exist. D6-9 is the first
   population that forces them to meet: **those 150 rows' entities will report as
   `DISCREPA` in the year's reconciliation, with no line saying the cause is our table
-  rather than BDNS.** None of the three tasks involved could see it — the branch had no
+  instead of BDNS.** None of the three tasks involved could see it: the branch had no
   population when the reconciliation was written. A report that blames the source for our
   own omission is the house defect wearing its best suit.
-- **SERIOUS — the year's request path has no pacing at any layer.** The only `time.sleep`
+- **SERIOUS: the year's request path has no pacing at any layer.** The only `time.sleep`
   on a happy path in all of `src/` is `bdns.py:340`, reached by ~15 requests; `http.py`
   sleeps only in retry backoff. The year is 2,024–2,297 pages **plus 365 `contar_dia`
-  probes**, all at 0 s. Its home is `http.Cliente` — the one file no task could touch,
+  probes**, all at 0 s. Its home is `http.Cliente`, the one file no task could touch,
   so the gap is the sum of several individually correct abstentions.
-- **SERIOUS — the emptying gap, measured.** 4,573 quarantined of 4,596 (**99.4996%**)
+- **SERIOUS: the emptying gap, measured.** 4,573 quarantined of 4,596 (**99.4996%**)
   passes `UMBRAL_CUARENTENA = 0.995`; 23 rows get written and the other three guards are
-  inert on a virgin table. Not the threshold's fault — it is well argued — but there is
+  inert on a virgin table. The threshold is well argued and not at fault, but there is
   **no range-level quarantine quota with a denominator**. *(Round C added one 2026-09-14:
   `UMBRAL_CUARENTENA_RANGO = 0.05`, derived from the five windows ever projected, with
   the D6-9 dependency written into the constant. It bounds the damage **per invocation**;
   365 one-day invocations still escape entire. The per-window figure above is unchanged
-  and still true — a single window may still lose 99.4996%. See §15 for what it closed
+  and still true: a single window may still lose 99.4996%. See §15 for what it closed
   and what it did not.)*
 
 ---
@@ -7725,8 +7764,8 @@ and the unit's first deliverable was **the ability of its own criteria to fail**
 ### Acceptance criteria, verified in Gherkin
 
 1. **`Q2866001G` resolves to exactly one entity across every observed spelling.**
-   No scenario asserts a *count* of spellings — 42 is a property of a moving
-   window (375 records today), the full history holds **133** over 5,867 records
+   No scenario asserts a *count* of spellings: 42 is a property of a moving
+   window (375 records today), and the full history holds **133** over 5,867 records
    and one `idPersona`. The assertion is the **relation**: retained spellings
    equal the distinct `beneficiario_raw` of current `concesion`.
 2. **The unattributed share is computable and non-zero**: 144/2,739 records
@@ -7734,22 +7773,22 @@ and the unit's first deliverable was **the ability of its own criteria to fail**
    `organizaciones_2025-11-20.json`.
 3. **The UTE flag over a real population**: `nifCif=U02560001`, 180 grants.
 
-Suppressing each criterion's subject reddens the gates — one entity per spelling
+Suppressing each criterion's subject reddens the gates (one entity per spelling
 leaves 12 of 24 scenarios red, suppressing the cuota leaves 2, suppressing
-`es_ute` leaves 14 — and a projection that reads, passes its guards and writes
+`es_ute` leaves 14), and a projection that reads, passes its guards and writes
 nothing dies on the first `Then`. **No `Then` reads the projection's own return
 value**; each selects from the database and recounts against `concesion`.
 
 ### The owner's two decisions (2026-09-13) — not reopened without him
 
-**O1 — records with no Spanish NIF are kept, with their name.** Measured: 198 of
+**O1: records with no Spanish NIF are kept, with their name.** Measured: 198 of
 29,413 organisations (0.673%) over twelve days carry no extractable Spanish NIF,
 and **29 of those 29,413 (0.099%; 29 of 205,485 records received, 0.014%) are
 foreign natural persons that BDNS publishes with full name and no `*` mask**, in
 five identifier forms. The owner's reason: this is what lets you trace where the
 money went and who received it.
 
-**This applies `05-scope-rules.md`'s governing principle rather than bending it** —
+**This applies `05-scope-rules.md`'s governing principle without bending it**:
 *"never withhold what the source published"*. BDNS published them. What was wrong
 was the belief that the mask caught every natural person.
 
@@ -7759,7 +7798,7 @@ was the belief that the mask caught every natural person.
   withheld. A masked `beneficiario` never reaches L1, and `PersonaFisicaEnL1`
   remains a raw abort, never a quarantine row.
 - The DNI/NIE guard drops from abort to **a counted, published figure**, and
-  integration widened the population correctly: not "DNI or NIE" but
+  integration widened the population correctly from "DNI or NIE" to
   `nif IS NOT NULL AND forma_juridica IS NULL`, which also catches `K`/`L`/`M`
   (RGAT arts. 19–20) and is computable from the schema without trusting any
   Python predicate.
@@ -7767,17 +7806,17 @@ was the belief that the mask caught every natural person.
   commit a person's name to git. The fixtures still substitute fabricated records,
   and the three-cut guard defaults to *fabricate*.
 
-**O2 — the unidentified bucket is one entity per `idPersona`, not one synthetic
+**O2: the unidentified bucket is one entity per `idPersona`, not one synthetic
 row per source.** Measured: on 2025-11-20 the 144 no-NIF records are **31 distinct
 `idPersona`, 1:1 with 31 distinct first tokens**, and one of the 31 holds 114 of
 the 144. This amends ingestion decision 2: `entidad` is no longer keyed by `nif`
 alone. What does **not** change: a name is never a key. `idPersona` is an
-identifier the source publishes, not a text resemblance.
+identifier the source publishes, and matching on it involves no text resemblance.
 
 ### The load-bearing decision: derived and recomputable, not versioned
 
 `entidad` is the only table in the project that is not versioned. It mirrors no
-source table — it is a `GROUP BY` over `concesion`, whose history already holds its
+source table: it is a `GROUP BY` over `concesion`, whose history already holds its
 history. Versioning it would store that history twice, with the possibility that
 the two copies disagree, which is how this project generates Criticals.
 
@@ -7790,7 +7829,7 @@ Three consequences the code has to carry, because the schema cannot:
 - **`veces` counts current rows**, so it stays consistent with any money total. A
   retained spelling whose only row was superseded reads `veces = 0` and stays.
 
-`nombre_preferido` breaks ties by **code point, not SQL collation** — collation
+`nombre_preferido` breaks ties by **code point, not SQL collation**, because collation
 varies with `lc_collate`, and a dimension that is not reproducible across databases
 loses its only justification for being derived. Verified by running it under `C`
 and ICU `es-ES`: SQL's `ORDER BY` gives two answers, `nombre_preferido` gives one.
@@ -7800,16 +7839,16 @@ and ICU `es-ES`: SQL's `ORDER BY` gives two answers, `nombre_preferido` gives on
 | guard | what it lets through |
 |---|---|
 | `DimensionVacia` | An empty batch would set `veces = 0` on every spelling, zero every ranking, and return a normal-looking report. Unit 4's measured precedent: 289 of 291 live records tombstoned with reconciliation returning `True`. |
-| `DimensionMenguada` (`UMBRAL_MERMA`) | The middle case: 3 of 133 spellings is not "empty" and zeroes the other 130. It counts **records, not distinct strings** — the first version let 1,792 of Cruz Roja's 1,925 rows be buried, a 93.1% collapse of `sum(veces)`, in silence, because one row per spelling survived. No flag and no environment variable skips it. |
-| `EntidadHundida` | A collapse inside one entity is small from the table: −92.7% of `Q2866001G` is −38.4% of the table. Published with its denominator rather than refused, because **2,068 of 2,238 entities (92.4%) on a real day hold exactly one grant**, so a per-entity threshold would abort on any single withdrawal. |
-| `GrafiaInretenible` / `EntidadSinGrafiaRetenible` | A `ProgramLimitExceeded` escaping `ErrorIngesta` with the transaction broken — and since the projection covers the whole table, **one long beneficiary name would block the entire dimension** while its row stayed current. |
+| `DimensionMenguada` (`UMBRAL_MERMA`) | The middle case: 3 of 133 spellings is not "empty" and zeroes the other 130. It counts **records, not distinct strings**: the first version let 1,792 of Cruz Roja's 1,925 rows be buried, a 93.1% collapse of `sum(veces)`, in silence, because one row per spelling survived. No flag and no environment variable skips it. |
+| `EntidadHundida` | A collapse inside one entity is small from the table: −92.7% of `Q2866001G` is −38.4% of the table. Published with its denominator instead of refused, because **2,068 of 2,238 entities (92.4%) on a real day hold exactly one grant**, so a per-entity threshold would abort on any single withdrawal. |
+| `GrafiaInretenible` / `EntidadSinGrafiaRetenible` | A `ProgramLimitExceeded` escaping `ErrorIngesta` with the transaction broken; and since the projection covers the whole table, **one long beneficiary name would block the entire dimension** while its row stayed current. |
 | `entidad_nif_es_una_forma_publicada` | A value the source never published as a NIF: a synthetic bucket key, a French VAT number, a consular number, a hyphenated NIF. All four are measured in the no-NIF bucket. |
 | `entidad_id_persona_unico` | One `idPersona` on two rows: promotion would duplicate an entity instead of promoting it. It is what turns the NIF↔`idPersona` cross-check into a property of the schema. |
 | Both mask CHECKs (`entidad`, `entidad_nombre`) | A masked name in a table **of names**. Deliberately duplicated against `0007`: a mirror is valuable precisely because it does not trust the caller's classification. |
-| `entidad_nombre_preferido_observado` (deferred FK) | A `nombre_preferido` the source never published — which is what all four paths decision 2 forbids would produce — and an entity with no spelling at all. |
+| `entidad_nombre_preferido_observado` (deferred FK) | A `nombre_preferido` the source never published (which is what all four paths decision 2 forbids would produce), and an entity with no spelling at all. |
 | `forma_juridica` restricted to the seventeen letters | A DNI would yield `'1'` and a `K1234567A` would yield `'K'` as a "legal form", and **the population O1.3 requires counting would be empty by construction**: a zero published where there are people. |
 | `TestNadaReescribeLoQueSeEscribe` (`pg_trigger`/`pg_rewrite`) | An eleven-line `BEFORE INSERT` normalising hyphens would insert a fabricated NIF with a key and a legal form **without the CHECK ever seeing it**. "We never fabricate a NIF" would stop being true with no CHECK changed. |
-| `concesion_id_persona_positivo` + its Python mirror | `idPersona: 0` parses, stores, and reports a successful window — then kills every subsequent projection with a raw `CheckViolation`. The bad state lives in L1, so **one record made the dimension permanently unreconstructible**. |
+| `concesion_id_persona_positivo` + its Python mirror | `idPersona: 0` parses, stores, and reports a successful window, then kills every subsequent projection with a raw `CheckViolation`. The bad state lives in L1, so **one record made the dimension permanently unreconstructible**. |
 | The three cuts of `guarda_persona_fisica.py` | A natural person committed to git. Cut 1 uses `contiene_mascara` (any position), cut 2 covers DNI/NIE **and** K/L/M, cut 3 **defaults to fabricate** and looks at nobody's name to decide. |
 
 ### Known limits, declared
@@ -7818,8 +7857,8 @@ and ICU `es-ES`: SQL's `ORDER BY` gives two answers, `nombre_preferido` gives on
   natural person" is verified over 2,622 records. "Unmasked ⇒ organisation" was
   never measured and is **false**: 29 of 29,413. It exceeds unit 5 and is open.
 - **The 1:1 NIF↔`idPersona` was measured over the 29,215 organisations *with* a
-  NIF** — exactly the population where the interesting case cannot occur. The
-  schema does not rest on "it never happens" but on "if it happens, promote".
+  NIF**, exactly the population where the interesting case cannot occur. The
+  schema rests on "if it happens, promote", and never on "it never happens".
 - **The K/L/M gap has two populations whose figures differ by four orders of
   magnitude**: over numeric-bodied K/L/M, `extraer_nif` reaches 39.13%; over
   RGAT-well-formed ones, 0.005%. An earlier report gave the first number under the
@@ -7830,7 +7869,7 @@ and ICU `es-ES`: SQL's `ORDER BY` gives two answers, `nombre_preferido` gives on
   exists that `concesion` accepts and this table cannot retain. Measured distance:
   the longest fixture `beneficiario` is 135 characters.
 - **The projection loads the whole current table.** Declared, not fixed.
-- **The import guard does not prove the absence of network access** — `socket`,
+- **The import guard does not prove the absence of network access**: `socket`,
   `ssl` and `urllib` are already in the graph via psycopg. What is structural is
   that no function receives a `Cliente`; behaviour is covered separately.
 - **The curated list costs what the heuristic did not**: on a new day the lexical
@@ -7844,7 +7883,7 @@ and ICU `es-ES`: SQL's `ORDER BY` gives two answers, `nombre_preferido` gives on
   it; unit 6 takes `concesion` to ~1M. Re-measured on 985,755 rows shaped like real
   2025, the median window goes from 72.5 ms / 54,735 pages to 1.17 ms / 51. A figure
   that was correct and stopped being correct when the population changed, published
-  without its population — the house defect inside a measurement.)*
+  without its population: the house defect inside a measurement.)*
 - **`0007` and `0008` are applied to no database.** That is what allowed both to be
   edited in place.
 
@@ -7852,27 +7891,27 @@ and ICU `es-ES`: SQL's `ORDER BY` gives two answers, `nombre_preferido` gives on
 
 22. **The test forbidding check-digit validation used a NIF whose check letter was
     correct.** Adding the validation it existed to prevent left the whole suite
-    green. Inherited from unit 4 — it watched nothing for two units.
+    green. Inherited from unit 4, it watched nothing for two units.
 23. The fixture guard checked for an **initial** mask where the schema checks any
-    position — unit 4's Critical C-1, one layer up.
+    position: unit 4's Critical C-1, one layer up.
 24. The "unmistakable organisation" cut did the opposite of its name: 12 of 13
     person-shaped names passed, because several of its stems are common surnames.
 25. `tiene_forma_de_persona_fisica` claimed to cover "both forms of natural person"
-    and missed `K`/`L`/`M` — and `M` is the very population behind O1.
-26. A CHECK sweep counted **quotations of a pattern inside comments** as CHECKs —
+    and missed `K`/`L`/`M`, and `M` is the very population behind O1.
+26. A CHECK sweep counted **quotations of a pattern inside comments** as CHECKs,
     and the commit that fixed it left its twin untouched.
 27. The shrink guard counted **spellings** where its docstring promised **records**.
 28. **`forma_juridica` written twice and already divergent**: `"K"` in Python, NULL
     in the database. O1.3's population was empty by construction on the Python side.
-29. A docstring warning about a CHECK **nobody had written** — the wrong hazard
+29. A docstring warning about a CHECK **nobody had written**: the wrong hazard
     recorded. *A seam documented with the wrong collision is worse than one not
     documented at all*, because the reader looks for the named collision, fails to
     find it, and marks the seam closed.
 30. **Python's `$` is not POSIX's `$`**: `'Q2866001G\n'` accepted by the module and
-    rejected by the CHECK — the shape of unit 4's worst Critical.
+    rejected by the CHECK, the shape of unit 4's worst Critical.
 31. A migration asserting its own change left "the result identical" when three of
     six rows diverged.
-32. **A sweep for retired figures cannot see a retired premise** — a claim with no
+32. **A sweep for retired figures cannot see a retired premise**: a claim with no
     digits survived an otherwise impeccable numeric sweep, in the same commit that
     corrected it in two sibling files.
 33. **An empty list makes the branch that serves it dead code**, and dead code
@@ -7886,24 +7925,24 @@ and ICU `es-ES`: SQL's `ORDER BY` gives two answers, `nombre_preferido` gives on
     review and fixed it by *pasting a corrected copy into a second file*, saying so
     in a comment; two more copies were then pasted the same way. So every fix made
     the duplication worse while **leaving the weak original exactly where §13 points
-    when it records #21** — the defect stayed open in the one file the record names.
+    when it records #21**, so the defect stayed open in the one file the record names.
     Now one definition in `tests/apoyo/escaner_red.py`, imported by all four, pinned by
     `is`-identity against every importer.
 36. **`AGENTS.md` kept the absolute this unit had just measured false.** Every
-    sibling document was amended; the file every agent reads first was not. The
-    most expensive documentary shape: the claim with the widest reach is corrected
-    last, because it belongs to nobody.
-37. **`id_persona <= 0` — a seam neither unit owns.** `0008` requires positive,
+    sibling document was amended; the file every agent reads first was not. This
+    is the most expensive documentary shape: the claim with the widest reach is
+    corrected last, because it belongs to nobody.
+37. **`id_persona <= 0`, a seam neither unit owns.** `0008` requires positive,
     `0007` required nothing, and the record that violates it reports a successful
     window before killing every later projection.
 38. **A mutation reported "mutated" having never been applied**, because its anchor
-    no longer matched. Green, and meaningless.
+    no longer matched. The green meant nothing.
 39. **A sweep passed by breaking**: an unquoted variable sent eight paths to `grep`
     as one nonexistent path, ten patterns returned zero, and zero read as clean.
 40. **A restoration can fail to take effect.** Every harness restored the source and
     not the bytecode; a same-size substitution inside one second leaves CPython
     running the stale `.pyc`, and a file hash is blind to it by construction.
-41. **An inventory of what exists, maintained by hand, was already stale** — two
+41. **An inventory of what exists, maintained by hand, was already stale**: two
     copies of the same whitelist disagreed on the day they were written.
 
 ### Lessons
@@ -7911,14 +7950,14 @@ and ICU `es-ES`: SQL's `ORDER BY` gives two answers, `nombre_preferido` gives on
 **The six faces of mutation discipline**, three inherited and three earned here:
 
 1. A **red** does not prove the test watches the property it claims to.
-2. A **green** does not prove the constraint was lifted — hence at least one
+2. A **green** does not prove the constraint was lifted, hence at least one
    **positive control** per task.
-3. A result means nothing if **the mutation never applied** — hash before and
+3. A result means nothing if **the mutation never applied**: hash before and
    after, and refuse to run.
 4. A branch **no population reaches** passes everything without existing.
-5. **A broken sweep returns zero, and zero reads as clean** — run every
+5. **A broken sweep returns zero, and zero reads as clean**: run every
    search-based check first against something you know is there.
-6. **A restoration can fail to take effect** — `PYTHONDONTWRITEBYTECODE=1`, and
+6. **A restoration can fail to take effect**: set `PYTHONDONTWRITEBYTECODE=1`, and
    after restoring, re-run and demand the exact baseline.
 
 And three more:
@@ -7926,11 +7965,11 @@ And three more:
 - **A report that names its own scope is telling you where it did not look**, and
   that is the sentence the reader skips. "Zero survivors in `ingestion/` and
   `storage/`" was true, complete, and left `postproceso/` unswept.
-- **Amending a spec ages everyone who quotes it** — including a migration whose
+- **Amending a spec ages everyone who quotes it**, including a migration whose
   comments freeze on first apply.
 - **Curate when the population is small and stable; do not tune a lexical
-  heuristic.** The argument that killed the heuristic was not the bypasses a
-  reviewer built, it was the measurement: 19 of the 31 real entities resolved on a
+  heuristic.** The measurement killed the heuristic, more than the bypasses a
+  reviewer built: 19 of the 31 real entities resolved on a
   single two-letter signal that its own docstring said should not be there.
 
 ### The coordinator was wrong twice
@@ -7939,7 +7978,7 @@ And three more:
    measured instead of believing it: the date is in the future, returns nothing,
    and would have aborted with an empty window.
 2. **Read a scope as a totality.** The spec task reported "zero surviving premises
-   in `ingestion/` and `storage/`" — its own words naming its own boundary. I read
+   in `ingestion/` and `storage/`", its own words naming its own boundary. I read
    it as "zero", and `postproceso/02-busqueda.md` went unswept, keeping an expiring
    figure, a mojibake spelling the re-measurement did not find, and a populated
    `tipo_entidad` this unit had deliberately not created.
@@ -7948,11 +7987,11 @@ And three more:
 
 Five per-task reviews with their fix rounds and scoped re-reviews, one integration
 task for the seams that only existed between branches, and a **three-axis
-whole-branch review** — cross-module seams, whether the gates have teeth, and
-documentary accuracy — run in parallel in isolated worktrees, because a single
-reviewer facing a 41-commit diff produces a review that looks thorough and is not.
+whole-branch review** (cross-module seams, whether the gates have teeth, and
+documentary accuracy) run in parallel in isolated worktrees, because a single
+reviewer facing a 41-commit diff produces a review that only looks thorough.
 
-The split earned itself: the seams axis found two Criticals that no per-task review
+The split paid for itself: the seams axis found two Criticals that no per-task review
 could reach by construction, the teeth axis found the bytecode defect that
 retroactively questioned every same-size mutation in the unit, and the documentary
 axis found the `AGENTS.md` Critical and three more findings its own corrected sweep
@@ -7967,14 +8006,14 @@ and recorded.
 
 > **Two of those three clauses were wrong, and unit 6 amended the criterion on
 > 2026-09-13 after measuring** (`IMPLEMENTATION-ORDER.md` §6 now carries the full
-> reasoning). **"2025-12-01 completes" named the second largest day of 2025** —
+> reasoning). **"2025-12-01 completes" named the second largest day of 2025**:
 > 2,147,632 against **2025-11-03's 2,199,126**, proved by bounding over the twelve
-> month totals — so the criterion was satisfiable without ever testing the hardest
+> month totals. So the criterion was satisfiable without ever testing the hardest
 > day of the year: the house defect inside the acceptance criterion. **"Per-entity
 > totals reconcile" named no column**, and reconciliation works on
 > `ayuda_equivalente` (19 of 19 entity-year cells, to the cent) but not on `importe`
 > (17 of 19, both misses small and patternless). "L1 volume measured" was correct and
-> stands — though the 3-4M row estimate it was to be checked against is itself
+> stands, though the 3-4M row estimate it was to be checked against is itself
 > refuted, measured at ~0.9M. A fourth clause was added, without which the other
 > three are unfalsifiable: the sweep must be able to say which days were **never
 > attempted**, and an incomplete range must not exit 0. The paragraph above is left
@@ -7982,19 +8021,19 @@ and recorded.
 
 What this unit hands it: a dimension that is recomputable with no network call, a
 `grandesbeneficiarios` endpoint already characterised (148,916 rows, `ejercicio`
-silently ignored, no NIF field — but the NIF is the first token of `beneficiario`,
+silently ignored, no NIF field; but the NIF is the first token of `beneficiario`,
 so `extraer_nif` applies, and `idPersona` gives a second join key), and the warning
 that **none of this unit's twelve sampled days is a mega-day**, deliberately: the
 0.673% no-NIF share and the `V`/`Q` distributions are not known to hold there.
 
 > Two of those characterisations were sharpened by measurement on 2026-09-13.
-> **`nifCif` does filter `grandesbeneficiarios`** — `Q2866001G` → 5, a bogus NIF → 0,
-> a misspelt parameter name → the whole 148,916 — which unit 5 had recorded as
+> **`nifCif` does filter `grandesbeneficiarios`** (`Q2866001G` → 5, a bogus NIF → 0,
+> a misspelt parameter name → the whole 148,916), which unit 5 had recorded as
 > untested, not as broken; and `ejercicio` is confirmed ignored against a **second**
 > value, `ejercicio=1999`, an exercise with no rows at all. The warning about mega-days
 > was right to be given: measured there, **98.44% of 40,000 mega-day records are masked
 > individuals** and the organisation share falls from 3.37% on page 0 to 0.10% on page
-> 100 — so a fixture cut from a mega-day is 96.6%–99.99% natural persons by
+> 100, so a fixture cut from a mega-day is 96.6%–99.99% natural persons by
 > construction, and a page-0 cut over-represents organisations by ~34x.
 
 
@@ -8003,14 +8042,14 @@ that **none of this unit's twelve sampled days is a mega-day**, deliberately: th
 ## 19. The branches, deleted 2026-09-17
 
 **Twenty-four deleted; `main` is the only one left.** Recorded here because the
-deletion is only safe if it is reversible, and a list that lives nowhere is not a
-record.
+deletion is only safe if it is reversible, and reversing it needs a list kept
+somewhere.
 
-**None of them was "merged", and that says nothing.** `git branch --merged main`
+**None of them was "merged", and that proves nothing.** `git branch --merged main`
 returned empty for all twenty-four, and a path-level `git diff main...<branch>`
 called every one of them unique. Both are artefacts of two facts about this
 repository: phase 1 landed as a **squash** (`5bff33d`), so no branch is an
-ancestor of `main`; and `9a6718a` **renamed almost every file** — `errores.py` →
+ancestor of `main`; and `9a6718a` **renamed almost every file**: `errores.py` →
 `dominio/errores.py`, `http.py` → `red/cliente.py`, `db/l0.py` →
 `db/paginas_redactadas.py`, `db/l1.py` → `db/concesiones_versionadas.py`,
 `barrido.py` → `comandos/barrido.py`, `canonico.py`/`mascara.py`/`nif.py` →
@@ -8022,7 +8061,7 @@ carrying unique work.
 under *no* name? Run across all twenty-four, every hit traced to that one rename
 commit, and all nine renamed modules plus `tests/apoyo/servidor_concesiones.py`
 exist today. **No branch held work that never landed.** The one that needed real
-checking was `worktree-agent-adc8eddabe88a47e5` — the pytest-bdd introduction of
+checking was `worktree-agent-adc8eddabe88a47e5`, the pytest-bdd introduction of
 2026-09-12; its four invariant features are in `tests/bdd/features/invariantes/`
 and `pytest-bdd>=8.1.0` is in `pyproject.toml`.
 

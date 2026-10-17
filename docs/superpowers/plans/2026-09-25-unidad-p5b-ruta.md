@@ -4,7 +4,7 @@
 
 **Goal:** Store `regex-v1`'s route for every convocatoria with current grants, and print it in
 `metricas` as a per-`nivel1` bracket of the four routes (R5 and R6 as sub-rows of the direct column), with the measured held-out
-error printed under it every time. Never a single direct-award share.
+error printed under it every time, never as a single direct-award share.
 
 **Architecture:**
 - Migration `0027` adds four things:
@@ -31,24 +31,24 @@ error printed under it every time. Never a single direct-award share.
 
 ## Global Constraints
 
-- **Checked when written (2026-09-25).** Every code block of Tasks 1–4 was assembled in a scratch
+- Checked when written (2026-09-25). Every code block of Tasks 1–4 was assembled in a scratch
   copy of `main` at `d899834` (no `0026`, so `0023` was the previous `v_cobertura` definer):
   - the 45 new tests passed;
   - the 262 tests of the touched existing files passed;
   - four of the mutations below were run and turned red; the R5 one was corrected after it
     stayed green.
   After S6b, re-run everything: this check does not cover `0026`.
-- **When.** This plan is built **after S6b is merged into `main`**. S6b takes migration
+- This plan is built **after S6b is merged into `main`**. S6b takes migration
   `0026`, edits `comandos/metricas.py` and adds at least one `v_cobertura` row.
   - Nothing here may assume what `0026` contains.
   - Every step that edits an existing file names the **symbol** to edit, never a line number.
   - Re-read `comandos/metricas.py` and the latest `v_cobertura` definition before editing
     them.
-- **Workspace.**
+- Workspace:
   - Work in the worktree `/Users/autobot/Desktop/projects/boe-agent/.claude/worktrees/p5b`,
     on branch `p5b-ruta`, and never in the main checkout or another worktree.
   - Run `uv sync --extra dev` once. Run tests with `uv run pytest -q <paths>`.
-- **Commits.**
+- Commits:
   - Author with `git -c user.name=AndresRubio -c user.email=2109109+AndresRubio@users.noreply.github.com commit`.
   - Stage by explicit path (`git add <path> …`), never `git add -A` or `.`.
   - Write messages in Spanish, like the repo's history.
@@ -69,7 +69,7 @@ error printed under it every time. Never a single direct-award share.
     `src/boe_agent/datos/ruta_concesion_prueba.csv` or
     `src/boe_agent/datos/ruta_concesion_etiquetas.csv`.
   - The test that pins `regex-v1`'s held-out matrix must stay green.
-- **Names, exact:**
+- Names, exact:
   - the table `ruta_convocatoria`;
   - the views `v_ruta_convocatoria` and `v_metrica_ruta`;
   - the `v_cobertura` figures `convocatoria sin ruta clasificada` and
@@ -81,18 +81,18 @@ error printed under it every time. Never a single direct-award share.
 - **No share anywhere.** Neither `rutas` nor the route block of `metricas` prints a `%`. The
   route block prints pairs `n/N` and `e/E`. The `v_cobertura` companions keep their
   existing form.
-- **House style.**
+- House style:
   - Identifiers, docstrings, messages and SQL comments are in Spanish.
   - Docstrings carry a `Por qué:` paragraph where the reason is not obvious, as in the
     neighbouring modules.
   - Migration headers explain themselves in lettered sections.
-- **Suite.**
+- Suite:
   - Run the full suite **in the foreground**: `uv run pytest -q`, with the Bash timeout set
     to 600000 ms. If one run exceeds that, split it: `tests/db`, `tests/comandos`, `tests/bdd`,
     then the rest.
   - **Never** poll a background task with `until tail … | grep passed` loops. The harness
     appends `[exited with code N]` as the last line, so such loops never end.
-- **Mutation checks.** Every load-bearing test gets one mutation that must turn it red.
+- Mutation checks. Every load-bearing test gets one mutation that must turn it red.
   - macOS BSD `sed -i` can silently no-op, so **never use `sed -i` for a mutation**. Use the
     helper below, which refuses an ambiguous or absent target and restores byte-identically.
   - Save it once as `mutar.py` in your scratchpad directory (or `/tmp/p5b-mutacion/` if you
@@ -158,7 +158,7 @@ git merge main                          # a merge, never a rebase
 ls migraciones/ | tail -4
 ```
 
-  Expected: `migraciones/0026_*.sql` exists (S6b), and **no** `0027_*` exists.
+  Expected: `migraciones/0026_*.sql` exists (S6b), and no `0027_*` exists.
   - If `0026` is missing, **stop** and report: S6b is not merged yet.
   - If the merge conflicts in a file you did not write, stop and report.
 
@@ -718,7 +718,7 @@ EOF
 - Modify: `tests/bdd/test_metricas.py` and
   `tests/bdd/features/unidades/unidad-p7-ninguna-metrica-sin-sus-companeras.feature`: the
   step "there are seven such views".
-- Maybe modify: whichever test still asserts that another migration is **the last** to define
+- Maybe modify: whichever test still asserts that another migration is the last to define
   `v_cobertura` (Step 1 finds it).
 
 **Interfaces:**

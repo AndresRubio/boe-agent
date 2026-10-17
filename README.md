@@ -1,14 +1,14 @@
 # boe-agent
 
-Audits what Spanish public money is spent on: who receives grants, which
+It audits what Spanish public money is spent on: who receives grants, which
 companies win contracts, and for how much.
 
-Two official sources, open and unauthenticated:
+It reads two official sources, both open and unauthenticated:
 
 | Source | What it provides | Coverage |
 |---|---|---|
-| **BDNS / SNPSAP** (`infosubvenciones.es`) | Grants and aid | State, regional and local entities |
-| **BOE, section 5A** | Public-sector procurement | 99.5% state-level |
+| BDNS / SNPSAP (`infosubvenciones.es`) | Grants and aid | State, regional and local entities |
+| BOE, section 5A | Public-sector procurement | 99.5% state-level |
 
 Their coverage is nearly opposite, so they are stored separately and **never
 summed together**.
@@ -22,15 +22,15 @@ per-recipient dossier and a coverage view in which every figure carries its deno
 A local web demo (search, dossier, metrics and a text-to-SQL chat) reads a copy of the
 database.
 
-**Loaded** in the development database: January and February 2025, both sources (91,236
-current grants, 1,648 contracts). **Not loaded:** the rest of 2025 — loading a year is a
+The development database holds January and February 2025 from both sources (91,236
+current grants, 1,648 contracts). The rest of 2025 is not loaded, because loading a year is a
 deliberate run against a public service. The exact state, and what waits on decisions, is
 in [`AGENTS.md`](AGENTS.md) (*Current state*) and
 [`docs/superpowers/specs/pendientes.md`](docs/superpowers/specs/pendientes.md).
 
 *From 2026-09-12 to 2026-10-15 this section was titled "What already works" and read: "Phase 1
 is built: the HTTP client, the migration runner, the BDNS source module, and the eight taxonomy
-dimensions." True for phase 1, and short of the truth from unit 2 onwards.*
+dimensions." That was true for phase 1 and fell short of the truth from unit 2 onwards.*
 
 ```bash
 uv sync --extra dev
@@ -50,9 +50,9 @@ sectores: {'nuevos': 24, ...}
 
 Running it again changes nothing: everything comes back as `sin_cambios`.
 
-*From 2026-09-17 to 2026-10-15 this section ended with the paragraph below — true on
-2026-09-17, false within the week (the first BOE day was loaded on 5433 on 2026-09-22,
-`PROGRESS.md` §23). Kept as it read, with its own note:*
+*From 2026-09-17 to 2026-10-15 this section ended with the paragraph below, which was true
+on 2026-09-17 and false within the week (the first BOE day was loaded on 5433 on 2026-09-22,
+`PROGRESS.md` §23). It is kept as it read, with its own note:*
 
 > **Built, both sources:** grant awards from BDNS (units 1–6, with January 2025
 > loaded into the persistent database) and contract announcements from BOE (units 7–8,
@@ -71,11 +71,11 @@ Running it again changes nothing: everything comes back as `sin_cambios`.
 
 ## Why it is built this way
 
-The value proposition is that the figures are **auditable**. A system that
+The point of the project is that its figures are **auditable**. A system that
 states how much it leaves out is credible; one that fails silently is
 worthless, and from the outside you cannot tell which one you have.
 
-That is not an abstract stance. The BDNS API has **six known ways of not
+The BDNS API has **six known ways of not
 giving a clean answer, and most arrive as HTTP 200**: the WAF responds with a
 latin-1 HTML page, query parameters it does not recognise are **dropped without
 warning** and it returns the full unfiltered table, an impossible date rolls
@@ -112,7 +112,7 @@ shows the present.
 
 ## Requirements
 
-Python 3.12 and [uv](https://docs.astral.sh/uv/). Postgres for the data — the
+Python 3.12 and [uv](https://docs.astral.sh/uv/). Postgres for the data; the
 tests spin up their own with testcontainers, so Docker is needed to run them.
 
 ```bash
@@ -150,12 +150,12 @@ docs/superpowers/   specs (the source of truth), plans and records
 *From 2026-09-16 (unit 7) to 2026-10-15 this tree had no `datos/`, `pregunta/`, `web/` or
 `despliegue/`, and `db/` listed by name the eight modules it had then.*
 
-L0 is two sibling stores, one per source — `paginas_redactadas` for BDNS,
-`documentos_integros` for BOE — and `concesiones_versionadas` is L1. They are
+L0 is two sibling stores, one per source (`paginas_redactadas` for BDNS,
+`documentos_integros` for BOE), and `concesiones_versionadas` is L1. They are
 siblings rather than one table because the grains differ: a page is a slice of a
-declared universe, a document is a whole thing with its own identifier. The
-storage rules differ with them, and that is the same rule applied to two
-different sources — *mirror the source's own disclosure decision*. BDNS masks
+declared universe, and a document is a whole thing with its own identifier. The
+storage rules differ with them, though both come from one rule applied to two
+different sources: *mirror the source's own disclosure decision*. BDNS masks
 individuals' names, so they are filtered out before `l0_paginas` and what is
 stored is our re-serialisation of the survivors. BOE publishes contract awardees
 in full under a statutory duty, so nothing is filtered and `l0_documentos` holds
@@ -173,12 +173,12 @@ under their respective terms; BDNS includes an `advertencia` in every
 response with those terms, and the client checks that it is present.
 
 Figures derived from this project must be published alongside their
-coverage — how many records were left in quarantine, how much money remains
-unattributed — not buried in a methodology footnote.
+coverage (how many records were left in quarantine, how much money remains
+unattributed), not buried in a methodology footnote.
 
 ## Licence
 
 Code (everything outside `docs/`): [MIT](LICENSE).
 Documents (everything under `docs/`): [CC BY 4.0](docs/LICENSE).
 
-See [NOTICE](NOTICE) — it governs the split.
+[NOTICE](NOTICE) governs the split.

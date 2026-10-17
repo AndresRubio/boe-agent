@@ -1,7 +1,7 @@
 # The layering, and why it is load-bearing
 
 Carved out of `AGENTS.md`; the substance is unchanged. `AGENTS.md` keeps the
-diagram and the one-line rules — this file keeps the reasoning.
+diagram and the one-line rules, and this file keeps the reasoning.
 
 ```
 dominio/         errores · canonico · mascara · nif -- one definition each, stdlib only
@@ -16,17 +16,16 @@ migraciones/     NNNN_*.sql, applied in filename order, checksum-verified
 ```
 
 **Every module is in the package of its layer**; there are no loose files under
-`boe_agent/`. L0 is **two sibling modules, one per source** —
-`paginas_redactadas` for BDNS, `documentos_integros` for BOE — and
+`boe_agent/`. L0 is **two sibling modules, one per source**
+(`paginas_redactadas` for BDNS, `documentos_integros` for BOE), and
 `concesiones_versionadas` is L1; the names say what the layer is rather than
 what number it carries. The two L0 stores are siblings rather than one table
 with a `fuente` column because their grains are irreconcilable: a page is a
-slice of a declared universe and carries `page_size`/`total_elements`, a
+slice of a declared universe and carries `page_size`/`total_elements`, while a
 document is a whole thing with its own identifier and carries neither. The
 tables did not move with them (`l0_paginas`, `l0_documentos`, `concesion`,
-`cuarentena`): a
-migration's checksum covers the whole file, so renaming a table is a new numbered
-migration, not an edit. L0/L1 remain the vocabulary for the *layers*
+`cuarentena`): a migration's checksum covers the whole file, so renaming a
+table is a new numbered migration, not an edit. L0/L1 remain the vocabulary for the *layers*
 ([`ingestion/07-layers.md`](ingestion/07-layers.md)) and for every column and
 symbol that already carried them.
 
@@ -57,11 +56,11 @@ order, **nineteen of them**: `comandos.taxonomias` (1),
 
 > *2026-09-25, P5b: this paragraph read "**eighteen of them**" until unit P5b added `comandos.rutas` (19).*
 
-Three of those lived inside a `db/` module before this layout — which is how
-`db/` came to import `conexion` and `migraciones` at all — and the first attempt
+Three of those lived inside a `db/` module before this layout (which is how
+`db/` came to import `conexion` and `migraciones` at all), and the first attempt
 at collecting them moved two and left `ingesta_de_un_dia` behind while claiming
 all of them were here. `grep -rn 'if __name__ == "__main__"' src/` settles it in
-one line — **with the `== "__main__"`**, which is not decoration: the looser
+one line, **with the `== "__main__"`**, which is not decoration: the looser
 `grep -rn 'if __name__' src/` returns one line more, because
 `comandos/__init__.py` quotes the grep command in its own docstring and the
 check matches its own documentation. A claim that does not survive being checked
@@ -74,17 +73,17 @@ retries, or status branching.
 
 Nothing under `dominio/` may acquire a dependency: those four modules are the
 leaves of the import graph, each the **only** definition of its concept precisely
-so that a copy cannot drift. The project has paid for that twice already — see
+so that a copy cannot drift. The project has paid for that twice already (see
 the docstring of `dominio/mascara.py` for the `CHECK` that widened without its
-Python predicate following it.
+Python predicate following it).
 
 `parseo/` is pure in the same sense: it receives **a record the fetch layer
 already obtained** and returns objects, and opens nothing. The record is a
 `dict` for BDNS (`parseo/concesiones.py`) and the announcement's **XML text**
-for BOE (`parseo/anuncios.py`, 2026-09-17) — the layer's rule is that it opens
-nothing, not that everything arrives as a dictionary. That is what made `dominio/canonico.py` necessary —
-the canonical serialiser used to live in `db/paginas_redactadas.py`, so importing it dragged
-`psycopg` into a pure parser.
+for BOE (`parseo/anuncios.py`, 2026-09-17). The layer's rule is that it opens
+nothing, not that everything arrives as a dictionary. That rule made `dominio/canonico.py`
+necessary: the canonical serialiser used to live in `db/paginas_redactadas.py`, so importing
+it dragged `psycopg` into a pure parser.
 
 One violation, deliberately parked: the `advertencia`/`totalElements` envelope
 vocabulary lives in `red/cliente.py`. Resolve it when a second source arrives, not
@@ -96,12 +95,12 @@ Plain SQL applied in filename order. Each file's DDL and its `migracion`
 bookkeeping row commit together or not at all, and `aplicar` requires
 `conn.autocommit is False`.
 
-Editing an already-applied migration raises `MigracionAlterada` — that is the
+Editing an already-applied migration raises `MigracionAlterada`. That is the
 runner working; add a new numbered file instead.
 
 The checksum covers the **whole file, comments included**, which makes applying a
-migration the least reversible thing this project does. A consequence worth
-stating: a rename that sweeps the codebase stops at `migraciones/`. A stale
+migration the least reversible thing this project does. One consequence: a
+rename that sweeps the codebase stops at `migraciones/`. A stale
 module path inside a SQL comment is cheaper than a frozen checksum that no longer
 matches its file.
 
@@ -118,7 +117,7 @@ There are **two** classes of exception, both deliberate:
 
 - `l0_paginas` and `l0_documentos` carry `content_hash`, `fetched_at`,
   `source_url`, `parser_version` only: an L0 row is never superseded by another,
-  so there is no validity interval to close — a changed page or document appends
+  so there is no validity interval to close: a changed page or document appends
   an observation and "current" is the highest `fetched_at`.
 - **`entidad` and `entidad_nombre` carry no lineage columns at all.** They are
   derived and recomputable, so their history is already held by `concesion`.
@@ -127,22 +126,22 @@ There are **two** classes of exception, both deliberate:
 A record that disappears gets a tombstone; **nothing is ever `DELETE`d**. An
 unchanged record must issue *zero* SQL, so its `ingested_at` cannot move.
 
-`source_url` must reproduce the fetch — record the URL actually requested, query
+`source_url` must reproduce the fetch: record the URL actually requested, query
 parameters included, never one reassembled afterwards.
 
 ## BDNS's L0 is a redaction layer; BOE's is the raw bytes
 
-**This is one rule, not two** — *mirror the source's own disclosure decision*
-([`05-scope-rules.md`](ingestion/05-scope-rules.md)) — and it produces opposite
+**This is one rule, not two**: *mirror the source's own disclosure decision*
+([`05-scope-rules.md`](ingestion/05-scope-rules.md)). It produces opposite
 storage because the sources behave oppositely. Which store a row is in says
 which half applies; there is no `fuente` column to read.
 
-**`l0_paginas` (BDNS) — redacted.** The individual filter runs *before* L0, so
+**`l0_paginas` (BDNS) is redacted.** The individual filter runs *before* L0, so
 what is stored are the surviving organisations re-serialised by us, and the
 content hash is over *our* serialisation. Two consequences:
 
 1. The canonical serialiser must stay deterministic.
-2. `contenido` is `text` rather than `jsonb` — jsonb reorders keys and drops
+2. `contenido` is `text` rather than `jsonb`: jsonb reorders keys and drops
    insignificant whitespace, so the bytes it returns would not be the bytes that
    were hashed.
 
@@ -150,15 +149,15 @@ Replaying a row's `source_url` therefore returns more records than the row holds
 (600 against 291 for 2026-09-03); the divergence is declared, not a corruption.
 See [`07-layers.md`](ingestion/07-layers.md).
 
-**`l0_documentos` (BOE) — verbatim.** **No filter runs at the edge at all.** All
-BOE awardees are kept — the owner's decision, because publication of a contract
-awardee is a statutory transparency duty — so `contenido` is exactly the bytes
+**`l0_documentos` (BOE) is verbatim.** **No filter runs at the edge at all.** All
+BOE awardees are kept (the owner's decision, because publication of a contract
+awardee is a statutory transparency duty), so `contenido` is exactly the bytes
 the source sent, the hash is over *those* bytes, and replaying `source_url`
-returns exactly what is stored. Consequence said out loud: some BOE awardees are
+returns exactly what is stored. The consequence: some BOE awardees are
 natural persons (sole traders contracting with the state), and they are on disk
 with their published names. Nothing changes about git: every committed fixture
 still fabricates every natural person (D7-7). `contenido` is `text` and not
-`xml` here for the same reason it is not `jsonb` there — Postgres's `xml` type
+`xml` here for the same reason it is not `jsonb` there: Postgres's `xml` type
 normalises, and what it returned would not be what was hashed.
 
 **`migraciones/0004_l0_paginas.sql` states the redaction claim unqualified and

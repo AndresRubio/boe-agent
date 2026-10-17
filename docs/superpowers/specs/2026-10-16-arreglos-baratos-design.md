@@ -10,7 +10,7 @@ live request. Every figure below is a read-only `SELECT` on 5433 (`0001`–`0033
 everywhere"*; and §"What it measures": *"Every published figure carries that label."* `grep`
 finds the label in no source file.
 
-**Decision.** One constant, in a module both `comandos/` and `web/` may import under
+Decision. One constant, in a module both `comandos/` and `web/` may import under
 `AGENTS.md`'s layering (look where `AVISO_PRIORIDADES` lives and whether `dominio/` fits
 better), worded in Spanish like the house's other notices, e.g.:
 
@@ -19,9 +19,9 @@ better), worded in Spanish like the house's other notices, e.g.:
 
 Printed:
 
-- by every command that prints money — at least `metricas`, `ficha` and `conciliacion` (find
-  any other with `git grep -l 'euros\|ayuda_equivalente\|importe' src/boe_agent/comandos`);
-  ingestion runs' summaries (`barrido_boe`, `cola`, `proyeccion*`) are operational reports, not
+- by every command that prints money: at least `metricas`, `ficha` and `conciliacion` (find
+  any other with `git grep -l 'euros\|ayuda_equivalente\|importe' src/boe_agent/comandos`).
+  Ingestion runs' summaries (`barrido_boe`, `cola`, `proyeccion*`) are operational reports, not
   published figures, and stay as they are;
 - on every web page, once, in the base template, so a page that shows a figure cannot omit it;
 - **not** in the chat's prompt (it would change the fingerprint `3ef39f777eb8`, C8's bundle).
@@ -36,16 +36,15 @@ and `proyectar` counts it in `fallos`, so `proyeccion_boe 2025-01-01 2025-02-28`
 -23: Sundays) or `sin_5a` (2025-01-01, -06, -07: a summary with zero 5A announcements). 48
 days are `completo`; 0 `incompleto` or `fallo`.
 
-The invariant in the module docstring stands — *"ese día no tuvo contratos" y "ese día no se ha
-recogido" son afirmaciones distintas* — and the fix makes the code tell them apart instead of
-calling both a failure:
+The invariant in the module docstring stands (*"ese día no tuvo contratos" y "ese día no se ha
+recogido" son afirmaciones distintas*), and the fix makes the code tell the two cases apart:
 
-- a day with no announcements in L0 whose **latest** observation is `sin_edicion` or `sin_5a`
-  is **empty by the source**: not a failure, counted in the range summary under its own key
+- a day with no announcements in L0 whose latest observation is `sin_edicion` or `sin_5a`
+  is empty by the source: not a failure, counted in the range summary under its own key
   (e.g. `vacias_por_la_fuente`, with the days listed), contributes no formalisations to any
   rate, and does not change the exit code;
-- a day with no announcements and **any other** latest observation (none, `fallo`,
-  `incompleto`, `completo`) is still `VentanaSinDocumentos`, a failure — "not collected", or
+- a day with no announcements and any other latest observation (none, `fallo`,
+  `incompleto`, `completo`) is still `VentanaSinDocumentos`, a failure: "not collected", or
   L0 disagreeing with its own observation, which is worse;
 - the single-day path (`proyeccion_boe 2025-01-05`) says the same thing and exits 0 for an
   empty-by-the-source day.
@@ -64,7 +63,7 @@ amounts. Order by money, then the key as tie-break, so two runs agree:
 |---|---|
 | concentracion_convocante, dependencia_beneficiario, pares_repetidos, concentracion_organo, procedimiento | `euros DESC`, then the current key |
 | composicion | `libro, eje, euros DESC, valor` (each axis stays together) |
-| solapamiento | `euros_contratos DESC, euros_concesiones DESC, nif` — the two ledgers are never summed, not even to sort |
+| solapamiento | `euros_contratos DESC, euros_concesiones DESC, nif`: the two ledgers are never summed, not even to sort |
 | fin_de_mes | `mes` (a time series) |
 | ruta | unchanged (a fixed nivel1 order) |
 

@@ -5,41 +5,41 @@ the source of truth (`ingestion/`, `storage/`, `postproceso/`, each with a
 `README`, numbered topics and an `IMPLEMENTATION-ORDER.md`).
 
 `boe-agent` audits Spanish public spending from two ledgers that are **never
-cross-summed**: **subvenciones** from BDNS/SNPSAP (`infosubvenciones.es`,
-unauthenticated JSON REST) and **contratos** from BOE section 5A (XML per
+cross-summed**: subvenciones from BDNS/SNPSAP (`infosubvenciones.es`,
+unauthenticated JSON REST) and contratos from BOE section 5A (XML per
 announcement).
 
 ## Current state (2026-10-16)
 
-**As of** the last commit that touched this file, which
+This section describes the state as of the last commit that touched this file, which
 `git log -1 --format=%h -- AGENTS.md` names (a commit cannot carry its own hash). It was
 written for PROGRESS §52, on top of `main` `2b84fd5`; §53 (on top of `1e08733`) added only the
 line on `.superpowers/` under Conventions, §55 (on top of `4efe6d6`) the migrations line, the
-period and the `metricas` usage, and §58 (on top of `56446b4`) `0034` and A2/A3. Commits
-after it are not reflected here.
+period and the `metricas` usage, and §58 (on top of `56446b4`) `0034` and A2/A3. Later
+commits are not reflected here.
 
-- **Built**: every unit of the three `IMPLEMENTATION-ORDER.md` files except P6 (the owner's
+- Built: every unit of the three `IMPLEMENTATION-ORDER.md` files except P6 (the owner's
   call) and the loads, plus the local demo (`web/`, `pregunta/`) and its guardrails (G1). Some
-  done-when clauses are still unmet — S2's `finalidad` and S6's deserted lots among them —
-  and are listed with the review's A items in `pendientes.md`.
+  done-when clauses are still unmet, among them S2's `finalidad` and S6's deserted lots; they
+  are listed with the review's A items in `pendientes.md`.
   What each unit added: [`estado-actual.md`](docs/superpowers/specs/estado-actual.md).
-- **Migrations**: `0001`–`0033` are applied and frozen on the dev database (5433), pinned
+- Migrations: `0001`–`0033` are applied and frozen on the dev database (5433), pinned
   offline by sha256 in `tests/db/test_migraciones_congeladas.py` (`0032` and `0033` applied
   2026-10-16, §55). `0034` (A2 + A3: CPV and `es_pyme` on `contrato`, §58) is written, not
   applied (`pendientes.md` O-7); the next new migration is `0035`.
-- **Periods**: the nine `v_metrica_*` views take a month period through two transaction-local
+- Periods: the nine `v_metrica_*` views take a month period through two transaction-local
   settings (`0033`; `metricas [AAAA-MM [AAAA-MM]]`, `/metricas?desde=&hasta=`); grants are dated
   by award day, contracts by BOE publication day. `v_cobertura` and `buscar` have no period
   (`pendientes.md` A8b, A8c), and the chat's prompt still names January–February (B8, C8).
-- **5433 holds** BDNS and BOE for January–February 2025 (91,236 current grants, 1,648
+- 5433 holds BDNS and BOE for January–February 2025 (91,236 current grants, 1,648
   contracts; measured in [`hechos-medidos.md`](docs/superpowers/specs/hechos-medidos.md)).
   The rest of 2025 is not loaded; loading it is the owner's call and its cost is in
   `estado-actual.md`.
-- **What waits, and every open owner decision**: [`pendientes.md`](docs/superpowers/specs/pendientes.md),
+- What waits, and every open owner decision: [`pendientes.md`](docs/superpowers/specs/pendientes.md),
   the one register. The 2026-10-15 review's spec gaps (its A items: BDNS convocatorias and
   `finalidad`, awardees in `entidad`, …) are not built and wait there for the owner's ranking;
   A2 and A3 (CPV, `es_pyme`) are stored on `contrato` since §58, not yet served.
-- **Labels**: the award-route labels (200 in January, 197 in February) are Claude's, at the
+- Labels: the award-route labels (200 in January, 197 in February) are Claude's, at the
   owner's delegation, not a person's (`PROGRESS.md` §34, §39).
 - **Don't read whole**: `PROGRESS.md` (542 KB; §1–§13b are the first units, then the newest
   section comes first) and `docs/superpowers/plans/` (records). Read the section you need.
@@ -93,7 +93,7 @@ BOE_DEMO_DSN_CHAT=… uv run python -m boe_agent.comandos.modelfile gemma4:lates
 ```
 
 Every command applies pending migrations first, **except `--completitud`,
-`conciliacion`, `cobertura`, `retrasos`, `buscar`, `metricas`, `cola estado`, `ficha`, `evaluar_ruta`, `web`, `evaluar_preguntas` and `modelfile`** — read-only means *the database*;
+`conciliacion`, `cobertura`, `retrasos`, `buscar`, `metricas`, `cola estado`, `ficha`, `evaluar_ruta`, `web`, `evaluar_preguntas` and `modelfile`**. Read-only means *the database*:
 `conciliacion` still costs BDNS ~15 requests. `ruff check` and `mypy` must pass
 (config in `pyproject.toml`); there is no formatter, and a `noqa` or `type: ignore`
 names its code and says why.
@@ -114,26 +114,26 @@ comandos/        the `python -m` entry points, one per unit. Nothing below them 
 migraciones/     NNNN_*.sql, applied in filename order, checksum-verified
 ```
 
-**Every module lives in the package of its layer** — the package a file sits
+**Every module lives in the package of its layer.** The package a file sits
 in is the first thing that says what it may import:
 
 - `red/` must not learn about BDNS or BOE.
 - `fuentes/` must not do HTTP handling, retries or status branching.
-- **Nothing under `dominio/` may acquire a dependency** — those are the leaves
+- **Nothing under `dominio/` may acquire a dependency.** Its modules are the leaves
   of the import graph, each the only definition of its concept.
 - `web/` imports `db/`, `dominio/`, `pregunta/` and the readers and line-builders of
   `comandos/`, and only its entry point imports it.
 - `pregunta/traductor.py` speaks HTTP to a local Ollama with plain `httpx`, outside `red/`:
   `red.Cliente` exists for the public administration APIs, not for localhost.
-- **Nothing below `comandos/` imports it** — no module in `dominio/`, `red/`,
+- **Nothing below `comandos/` imports it.** No module in `dominio/`, `red/`,
   `fuentes/` or `db/` ever does (comment in `src/boe_agent/db/__init__.py`
   ~line 9). *(Reworded, 2026-09-23, F1's final review: the rule was stated as
   "nothing imports `comandos/`", which stopped being true once one command
-  started importing another's pure helpers — `comandos/barrido_boe.py`
+  started importing another's pure helpers: `comandos/barrido_boe.py`
   imports `comandos/recogida_boe` (comment ~line 50), and `comandos/cola.py`
-  and `comandos/ficha.py` import `comandos/cobertura`. What never happens is
-  a module BELOW `comandos/` importing it; a command importing a sibling
-  command's pure helper is allowed and named at each import site.)*
+  and `comandos/ficha.py` import `comandos/cobertura`. A module BELOW
+  `comandos/` never imports it; a command may import a sibling command's pure
+  helper, and each import site names it.)*
 
 **Twenty-two entry points**, checkable: `grep -rn 'if __name__ == "__main__"' src/` must
 return exactly `comandos.taxonomias` (1), `comandos.ingesta_de_un_dia` (2),
@@ -150,16 +150,16 @@ return exactly `comandos.taxonomias` (1), `comandos.ingesta_de_un_dia` (2),
 
 **BDNS has six known ways of not giving a clean answer; most arrive as HTTP 200.**
 
-1. A WAF block arrives as a latin-1 HTML page titled *"Página Rechazada"* — 200.
-2. An unrecognised query parameter is silently dropped and the full unfiltered table comes back — 200.
+1. A WAF block arrives as a latin-1 HTML page titled *"Página Rechazada"*, status 200.
+2. An unrecognised query parameter is silently dropped and the full unfiltered table comes back, status 200.
 3. Error bodies are latin-1 where success bodies are UTF-8.
-4. `204 No Content` with an empty body — a success status, so `raise_for_status()` never fires.
+4. `204 No Content` with an empty body is a success status, so `raise_for_status()` never fires.
 5. **An impossible date does not error**: month 13, day 32 roll forward silently to a valid date.
 6. **An expensive query answers 200 with valid JSON saying the database is down** (`ERR_MANTENIMIENTO_BBDD`), after ~60 s.
 
 Full characterisation: [`02-api-bdns.md`](docs/superpowers/specs/ingestion/02-api-bdns.md)
 and [`06-validation.md`](docs/superpowers/specs/ingestion/06-validation.md). Four
-rules follow, and most of the code exists to enforce them:
+rules follow, and most of the code enforces them:
 
 - **Validate content shape before status code.** A body starting `<html` is a block whatever the status says.
 - **Nothing is a filter until a differential test proves it.** A bogus value must return 0, a valid one strictly fewer than unfiltered.
@@ -172,8 +172,8 @@ rules follow, and most of the code exists to enforce them:
 `valid_to`, `ingested_at`, `source_url`, `parser_version`; current state is
 `WHERE valid_to IS NULL`. A record that disappears gets a tombstone, **nothing
 is ever `DELETE`d**, and an unchanged record must issue *zero* SQL.
-*(Exception, 2026-09-23, unit O1: `cola_de_trabajo` is `UPDATE`d in place — a row there is
-a lock and a counter, not a record of what a source published; it is never `DELETE`d either,
+*(Exception, 2026-09-23, unit O1: `cola_de_trabajo` is `UPDATE`d in place, because a row there
+is a lock and a counter, not a record of what a source published. It is never `DELETE`d either,
 and `dead_letter` rows stay until a person reopens them.)*
 
 **Migrations are checksummed** over the whole file, comments included.
@@ -193,11 +193,11 @@ between a migration's literals and living Python constants are not text checks i
 this sense and stay (`docs/superpowers/specs/pruebas.md` lists them).
 
 **L0 is two sibling stores, one per source, `concesiones_versionadas` is L1.**
-`paginas_redactadas` is BDNS's L0 (redacted — the individual filter runs
-before it); `documentos_integros` is BOE's L0 (verbatim — no filter runs at
-the edge, publication is a statutory duty). The tables kept their old names —
-`l0_paginas`, `l0_documentos`, `concesion`, `cuarentena` — because renaming a
-table means a new migration, not an edit to a frozen checksum.
+`paginas_redactadas` is BDNS's L0 (redacted: the individual filter runs
+before it); `documentos_integros` is BOE's L0 (verbatim: no filter runs at
+the edge, since publication is a statutory duty). The tables kept their old names
+(`l0_paginas`, `l0_documentos`, `concesion`, `cuarentena`) because renaming a
+table takes a new migration; editing a frozen one would break its checksum.
 
 ## Conventions
 
@@ -206,12 +206,12 @@ table means a new migration, not an edit to a frozen checksum.
   request fields that keep the source's own names (`page_size`,
   `total_elements`).
 - **Organisations only, with two bounded exceptions**, and only one is
-  measured: BDNS's foreign-natural-person residue is **29 of 29,413
-  organisations (0.099%)** on the measured branch; BOE's sole-trader exception
+  measured: BDNS's foreign-natural-person residue is 29 of 29,413
+  organisations (0.099%) on the measured branch; BOE's sole-trader exception
   is bounded by statute and cannot be measured. Never unmask, never
   re-identify. Figures: [`05-scope-rules.md`](docs/superpowers/specs/ingestion/05-scope-rules.md)
   and [`hechos-medidos.md`](docs/superpowers/specs/hechos-medidos.md).
-- **`ayuda_equivalente` is authoritative for money, not `importe`** — for
+- **`ayuda_equivalente` is authoritative for money, not `importe`**: for
   GARANTÍA instruments `importe` overstates by up to 16.7×.
 - Runtime dependencies are `httpx` and `psycopg[binary]`, plus the `web` extra
   (`fastapi`, `uvicorn`, `jinja2`, `markupsafe`) used only by the demo; ask before adding
@@ -222,7 +222,7 @@ table means a new migration, not an edit to a frozen checksum.
   `tests/fixtures/`. Tests marked `db` need Docker (testcontainers); the dev
   database is on port **5433** and `BOE_AGENT_DSN` defaults silently:
   [`pruebas.md`](docs/superpowers/specs/pruebas.md).
-- **Never reuse a measured number from memory** — look it up in
+- **Never reuse a measured number from memory.** Look it up in
   [`hechos-medidos.md`](docs/superpowers/specs/hechos-medidos.md).
 - Plans in `docs/superpowers/plans/` are records: a rename does not reach
   them, so a plan's paths are the ones that existed when it was written.

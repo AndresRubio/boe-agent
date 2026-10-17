@@ -12,7 +12,7 @@ Current state is `WHERE valid_to IS NULL`.
 
 ## Why
 
-BDNS states its data is *"de naturaleza dinámica … sometidos a correcciones"* and exposes **no modification timestamp** — only `fecha_concesion` and `fecha_alta`. Content hashing is the only way to detect a correction, and when one is detected the previous version needs somewhere to go.
+BDNS states its data is *"de naturaleza dinámica … sometidos a correcciones"* and exposes **no modification timestamp**, only `fecha_concesion` and `fecha_alta`. Content hashing is the only way to detect a correction, and when one is detected the previous version needs somewhere to go.
 
 > *"This figure was changed after publication"* is unavailable to anyone querying the API live, because BDNS only ever shows the present. Accumulated history becomes an asset the source itself cannot provide.
 
@@ -22,13 +22,13 @@ BDNS states its data is *"de naturaleza dinámica … sometidos a correcciones"*
 |---|---|
 | record added | per-day count probe |
 | record removed | per-day count probe, then ID set difference on re-page |
-| **field edited in place** | **content hash only** — the count is unchanged |
+| **field edited in place** | **content hash only**; the count is unchanged |
 
 The count-ledger probe cannot see an in-place edit. Per-record content hashing catches it on the next full re-page, backed by a periodic re-sweep.
 
 ## Tombstones
 
-A record that disappears from a re-paged day gets `valid_to` set. **Never hard-deleted** — a disappearance is itself an observation worth keeping, and the store is append-only.
+A record that disappears from a re-paged day gets `valid_to` set. **It is never hard-deleted**: a disappearance is itself an observation worth keeping, and the store is append-only.
 
 Distinguishing a genuine withdrawal from a correction that changed the record's ID is not possible from the source. Both appear as a tombstone plus an insert; the spec does not claim to tell them apart.
 
@@ -38,4 +38,4 @@ Versioning is **per record**, not per fetched page. Re-paging a day of 10,000 re
 
 ## Rebuilding
 
-L1 and L2 are rebuildable from L0. A parser fix replays with no network traffic — which is what earns the raw layer its keep, and why quarantined records carry their L0 reference.
+L1 and L2 are rebuildable from L0. A parser fix replays with no network traffic. That is what earns the raw layer its keep, and why quarantined records carry their L0 reference.
