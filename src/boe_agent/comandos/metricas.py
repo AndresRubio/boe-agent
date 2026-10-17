@@ -337,26 +337,30 @@ def _linea_companera(fila: tuple) -> str:
     return f"   {figura}: {_cuota(numerador, denominador)}  [{poblacion}]"
 
 
-def lineas_companeras(libro: str, companeras: list[tuple]) -> list[str]:
+def lineas_companeras(
+    libro: str, companeras: list[tuple], *, con_periodo: bool = False
+) -> list[str]:
     """El bloque `compañeras [<libro>]:` con las filas de ese libro, en la
-    forma de `comandos/cobertura.py`, en su orden. Si alguna lleva
-    `MARCA_DEL_PERIODO` en su población (`v_cobertura` leída con un periodo,
-    `0036`), dos bloques: `compañeras [<libro>] (del periodo):` con las que la
-    llevan y, si queda alguna, `compañeras [<libro>] (de todo lo cargado, no
-    tienen fecha):` con las demás. La población sale tal como la da la vista,
-    marca incluida.
+    forma de `comandos/cobertura.py`, en su orden. Con `con_periodo`
+    (`v_cobertura` leída con un periodo, `0036`), nunca esa cabecera sino dos
+    bloques: `compañeras [<libro>] (del periodo):`, siempre, con las filas
+    cuya población lleva `MARCA_DEL_PERIODO`, y, si queda alguna,
+    `compañeras [<libro>] (de todo lo cargado, no tienen fecha):` con las
+    demás. La población sale tal como la da la vista, marca incluida.
 
-    Por qué la regla se lee de las filas y no de un periodo pasado aparte
-    (DA8b-2, DA8b-6): una fila nueva no puede quedar en el bloque equivocado
-    por una lista que la olvidó, y la tarjeta del chat, que lee sin periodo,
-    sale con la cabecera de siempre.
+    Por qué cada fila va a su bloque por su marca (DA8b-2, DA8b-6): una fila
+    nueva no puede quedar en el bloque equivocado por una lista que la
+    olvidó. Por qué la cabecera la decide `con_periodo` y no las filas: con
+    un periodo, una fila sin marca es de todo lo cargado, y bajo la cabecera
+    de siempre se leería como del periodo (revisión de A8b). La tarjeta del
+    chat, que lee sin periodo, no lo pasa y sale como siempre.
 
     Por qué es público: la página de chat de la demo imprime con él la
     cobertura de un libro, con el mismo texto que el informe."""
     del_libro = [fila for fila in companeras if fila[0] == libro]
-    del_periodo = [fila for fila in del_libro if fila[4].endswith(MARCA_DEL_PERIODO)]
-    if not del_periodo:
+    if not con_periodo:
         return [f"compañeras [{libro}]:", *map(_linea_companera, del_libro)]
+    del_periodo = [fila for fila in del_libro if fila[4].endswith(MARCA_DEL_PERIODO)]
     sin_fecha = [fila for fila in del_libro if not fila[4].endswith(MARCA_DEL_PERIODO)]
     lineas = [f"compañeras [{libro}] {NOTA_DEL_PERIODO}:", *map(_linea_companera, del_periodo)]
     if sin_fecha:
@@ -602,7 +606,7 @@ def lineas_informe(
             if len(filas_vista) > MAXIMO_FILAS:
                 lineas.append(f"   … y {len(filas_vista) - MAXIMO_FILAS} filas más")
         for libro in libros:
-            lineas.extend(lineas_companeras(libro, companeras))
+            lineas.extend(lineas_companeras(libro, companeras, con_periodo=periodo is not None))
     lineas.extend(NO_COMPUTABLES)
     return lineas
 

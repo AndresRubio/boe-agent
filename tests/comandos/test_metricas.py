@@ -988,6 +988,24 @@ class TestLasCompanerasConPeriodo:
         cabeceras = [l for l in lineas if l.startswith("compañeras")]
         assert len(cabeceras) == 2 * 13
 
+    def test_con_periodo_un_libro_sin_marca_va_entero_a_sin_fecha(self):
+        # Revisión de A8b: con periodo, una fila sin marca nunca va bajo la
+        # cabecera de siempre, que se leería como del periodo; aunque su libro
+        # no tenga ninguna marcada.
+        sin_marca_en_contratos = [f for f in COMPANERAS_CON_MARCA
+                                  if f[0] == "concesiones" or not f[4].endswith(", del periodo")]
+        filas: dict[str, list[tuple]] = {vista: [] for vista in metricas.VISTAS}
+        lineas = metricas.lineas_informe(filas, sin_marca_en_contratos, (),
+                                         del_periodo=DEL_PERIODO,
+                                         periodo=metricas.leer_periodo(["2025-01"]))
+        assert _bloque(lineas, "v_metrica_procedimiento")[2:] == [
+            f"compañeras [contratos] {NOTA_DEL_PERIODO}:",
+            f"compañeras [contratos] {NOTA_SIN_FECHA}:",
+            "   sin dominio: 1/2 = 50.000%  [organos vigentes]",
+        ]
+        assert "compañeras [contratos]:" not in lineas
+        assert "compañeras [concesiones]:" not in lineas
+
     def test_sin_ninguna_marca_un_bloque_como_siempre(self):
         # La tarjeta del chat llama a `lineas_companeras` con lo que lee sin
         # periodo: ninguna fila lleva la marca, y sale la cabecera de siempre.

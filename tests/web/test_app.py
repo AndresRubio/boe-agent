@@ -3,13 +3,18 @@ responde son un 503 sin traza, y las relaciones que leen son la unión de las
 de sus comandos. Que cada página pinta las líneas de su comando lo fija
 `tests/web/test_paginas.py::test_cada_linea_del_comando_es_un_elemento_con_su_texto_exacto`."""
 
+import shutil
+
 import pytest
 from fastapi.testclient import TestClient
 
 from boe_agent.comandos import buscar, cobertura, ficha, metricas, retrasos
+from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.pregunta import esquema
 from boe_agent.web.app import Configuracion, crear_app
+from tests.apoyo.base_demo import aplicar_roles, dsn_de_rol
 from tests.conftest import _con_base_de_datos
+from tests.web.conftest import lineas_de
 
 pytestmark = pytest.mark.db
 
@@ -21,6 +26,30 @@ def test_un_esquema_a_medias_es_un_503_que_lo_nombra(conexion_bd, dsn_contenedor
     assert respuesta.status_code == 503
     assert "v_cobertura" in respuesta.text
     assert "Traceback" not in respuesta.text
+
+
+def test_la_cobertura_con_periodo_en_una_base_sin_0036_es_un_503_que_la_nombra(
+    conexion_bd, dsn_contenedor, tmp_path
+):
+    # A8b (DA8b-6): sin `0036`, `v_cobertura` no lee el periodo, y sus cifras
+    # saldrían de todo lo cargado bajo la cabecera de un mes. La página lo dice
+    # como `/metricas`, con el rol de las páginas; sin periodo, la de siempre.
+    anteriores = tmp_path / "migraciones"
+    anteriores.mkdir()
+    for fichero in sorted(DIRECTORIO_POR_DEFECTO.glob("*.sql")):
+        if fichero.name < "0036":
+            shutil.copy(fichero, anteriores / fichero.name)
+    aplicar(conexion_bd, anteriores)
+    conexion_bd.commit()
+    aplicar_roles(conexion_bd)
+    paginas = dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_PAGINAS)
+    cliente = TestClient(crear_app(Configuracion(dsn_paginas=paginas, dsn_chat=paginas)))
+    for ruta in ("/cobertura", "/metricas"):
+        respuesta = cliente.get(ruta, params={"desde": "2025-01"})
+        assert respuesta.status_code == 503, ruta
+        assert "a la copia le falta esquema" in respuesta.text, ruta
+        assert lineas_de(respuesta.text)[-1].endswith(cobertura.SIN_EL_PERIODO), ruta
+    assert cliente.get("/cobertura").status_code == 200
 
 
 def test_la_lista_de_las_paginas_es_la_union_de_sus_comandos():
