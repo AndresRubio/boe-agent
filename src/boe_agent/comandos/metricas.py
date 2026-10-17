@@ -22,7 +22,7 @@ Invariantes:
   pedido sin datos en un libro (sin ventana barrida; sin ningún día con
   sumario) sale diciéndolo en ese libro, nunca se omite; los meses seguidos
   sin datos, en una sola línea con su cuenta (`cobertura.lineas_periodo`).
-- Con un periodo, las nueve vistas lo leen de `SET LOCAL boe.periodo_desde`
+- Con un periodo, las doce vistas lo leen de `SET LOCAL boe.periodo_desde`
   y `boe.periodo_hasta` (`0033`), puestos en la MISMA transacción que todas
   las lecturas (`lectura.leer_varias`); las compañeras no tienen periodo
   (`v_cobertura`, A8b) y su cabecera lo dice:
@@ -37,6 +37,11 @@ Invariantes:
 - Ninguna cuota sale como porcentaje suelto: `top1 = euros_top1/euros = %`,
   con `db.entidades.Cuota` como única definición del cociente. `hhi` se
   imprime tal cual, porque no tiene forma de par.
+- Las tres vistas de contratos de `0035` (A5: el top-3 del órgano, la
+  dependencia del adjudicatario y los pares órgano→adjudicatario) van justo
+  detrás de `v_metrica_concentracion_organo`. El chat no las ve (diseño
+  `2026-10-17-unidad-a5-metricas-contratos-design.md` DA5-1); el informe y la
+  página `/metricas`, sí. Una base sin `0035` sale con 2 nombrándolas.
 - `AVISO_PRIORIDADES` va entre la cabecera de `v_metrica_composicion` y sus
   filas; `NO_COMPUTABLES` cierra el informe: lo que falta se nombra, nunca
   se imprime como cero. Tras él, el comando imprime `ETIQUETA_COMPROMISOS`
@@ -71,7 +76,7 @@ from boe_agent.comandos.cobertura import lineas_periodo
 from boe_agent.db.conexion import conectar
 from boe_agent.db.entidades import Cuota
 from boe_agent.db.ficha import CONSULTA_PERIODO, FIGURAS_DE_PERIODO
-from boe_agent.db.lectura import FUNCION_DE_0029, exigir_funciones, leer_varias
+from boe_agent.db.lectura import leer_varias
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.dominio.clasificador_ruta import ORDEN_CLASES, VERSION, Evaluacion, evaluar
 from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
@@ -98,6 +103,10 @@ VISTAS = (
     "v_metrica_composicion",
     "v_metrica_fin_de_mes",
     "v_metrica_concentracion_organo",
+    # A5 (`0035`): las tres de contratos que el libro de concesiones ya tenía.
+    "v_metrica_concentracion_organo_top3",
+    "v_metrica_dependencia_adjudicatario",
+    "v_metrica_pares_organo_adjudicatario",
     "v_metrica_solapamiento",
     "v_metrica_procedimiento",  # S6b (`0026`): la mezcla de procedimientos.
     "v_metrica_ruta",  # P5b (`0027`): la horquilla de la ruta de concesión.
@@ -126,6 +135,9 @@ LIBROS = {
     "v_metrica_composicion": ("concesiones", "contratos"),
     "v_metrica_fin_de_mes": ("concesiones",),
     "v_metrica_concentracion_organo": ("contratos",),
+    "v_metrica_concentracion_organo_top3": ("contratos",),
+    "v_metrica_dependencia_adjudicatario": ("contratos",),
+    "v_metrica_pares_organo_adjudicatario": ("contratos",),
     "v_metrica_solapamiento": ("contratos",),
     "v_metrica_procedimiento": ("contratos",),
     "v_metrica_ruta": ("concesiones",),
@@ -146,7 +158,10 @@ LIBROS = {
 #: adjudicatarios, cada lote una vez: en el órgano, la parte de `euros` que
 #: ningún adjudicatario reparte (`euros_top1` y `hhi` son sólo del dinero
 #: propio); en el solapamiento, el de los lotes que el NIF comparte, que
-#: `euros_contratos` no incluye.
+#: `euros_contratos` no incluye. En la dependencia y en los pares (A5, `0035`)
+#: es lo mismo que en el solapamiento, por adjudicatario o por par: cada lote
+#: compartido una vez POR ADJUDICATARIO, así que nunca se suma a `euros` ni
+#: entre filas (un lote de 39 adjudicatarios contaría 39 veces).
 COLUMNAS = {
     "v_metrica_concentracion_convocante": (
         ("convocante_id", "concesiones", "beneficiarios", "euros",
@@ -164,6 +179,15 @@ COLUMNAS = {
     "v_metrica_concentracion_organo": (
         ("nif_organo", "contratos", "adjudicatarios", "euros", "euros_sin_clave",
          "euros_top1", "hhi", "euros_compartidos"), "euros DESC NULLS LAST, nif_organo"),
+    "v_metrica_concentracion_organo_top3": (
+        ("nif_organo", "adjudicatarios", "euros", "euros_top3"),
+        "euros DESC NULLS LAST, nif_organo"),
+    "v_metrica_dependencia_adjudicatario": (
+        ("nif", "contratos", "organos", "euros", "euros_organo_principal", "organo_principal",
+         "euros_compartidos"), "euros DESC NULLS LAST, nif"),
+    "v_metrica_pares_organo_adjudicatario": (
+        ("nif_organo", "nif", "contratos", "anuncios", "meses_distintos", "euros",
+         "euros_compartidos"), "euros DESC NULLS LAST, nif_organo, nif"),
     "v_metrica_solapamiento": (
         ("nif", "contratos", "euros_contratos", "concesiones", "euros_concesiones",
          "euros_compartidos"),
@@ -189,6 +213,9 @@ PARES = {
     "v_metrica_dependencia_beneficiario": {
         "euros_convocante_principal": ("principal", "euros")},
     "v_metrica_concentracion_organo": {"euros_top1": ("top1", "euros")},
+    "v_metrica_concentracion_organo_top3": {"euros_top3": ("top3", "euros")},
+    "v_metrica_dependencia_adjudicatario": {
+        "euros_organo_principal": ("principal", "euros")},
 }
 
 AVISO_PRIORIDADES = (
@@ -221,14 +248,11 @@ USO = (
     "   (sin meses: todo lo cargado; uno: ese mes; dos: de uno a otro, los dos incluidos)"
 )
 
-#: La vista de `0033` que lee los dos ajustes. Se exige sólo con un periodo:
-#: sin ella las vistas no lo leerían, y el informe saldría de todo lo
-#: cargado con la cabecera de un mes. Sin periodo no hace falta, y una base
-#: aún sin `0033` sigue dando el informe de siempre. No está en
-#: `TABLAS_EXIGIDAS`: el rol de las páginas no la lee (la lee la métrica, con
-#: los derechos de su dueño), y esa lista es la de sus permisos. Si falta, el
-#: mensaje la nombra con `0033` (`migraciones.MIGRACION_DE_RELACION`).
-VISTA_DEL_PERIODO = "v_periodo"
+#: `v_periodo` (`0033`), la vista que lee los dos ajustes, no se exige aparte:
+#: las tres vistas de `0035`, que están en `TABLAS_EXIGIDAS`, la leen, así que
+#: una base que las tiene la tiene. Tampoco está en `TABLAS_EXIGIDAS`: el rol
+#: de las páginas no la lee (la lee la métrica, con los derechos de su dueño),
+#: y esa lista es la de sus permisos.
 
 #: Los dos ajustes que lee `v_periodo` (`0033`): el primer día del primer
 #: mes y el primer día del mes siguiente al último (semiabierto).
@@ -729,26 +753,25 @@ _DEL_PERIODO = "periodo"
 def leer_metricas(conn, periodo: Periodo | None = None) -> Lectura:
     """Las filas de cada vista de `VISTAS`, las compañeras sin ventana y las
     filas del periodo de los datos, todas en UNA transacción de sólo lectura
-    (`leer_varias`); con `periodo`, sus dos ajustes (`Periodo.ajustes`) se
-    ponen con `SET LOCAL` antes de la primera consulta, y se exige
-    `VISTA_DEL_PERIODO`. Comprueba antes, en su propia transacción, la
-    función de `0029`. Lanza `EsquemaIncompleto` (sin envolverla). No cierra
-    `conn`; las dos transacciones se deshacen.
+    (`leer_varias`), que antes de la primera consulta comprueba
+    `TABLAS_EXIGIDAS`; con `periodo`, sus dos ajustes (`Periodo.ajustes`) se
+    ponen con `SET LOCAL` antes de todo. Lanza `EsquemaIncompleto` (sin
+    envolverla). No cierra `conn`; la transacción se deshace.
 
     Por qué una sola: los ajustes de `SET LOCAL` mueren con su transacción,
     y una vista leída en otra saldría de todo lo cargado bajo la cabecera de
     un mes; y una instantánea para todo hace que las métricas, sus
     compañeras y el periodo describan los mismos datos (pendientes D5).
-    `0029` añade `euros_compartidos` a vistas que `0028` ya tiene: sin la
-    comprobación, el primer `SELECT` que la lee fallaría con
-    `UndefinedColumn`."""
-    exigir_funciones(conn, tablas=TABLAS_EXIGIDAS, firmas=(FUNCION_DE_0029,))
+    Por qué basta con las tablas: las tres vistas de `0035` leen `v_periodo`
+    (`0033`) y las columnas de `0029`, así que una base que las tiene tiene
+    también esas dos migraciones; una que no, sale nombrándolas con la suya
+    (`migraciones.MIGRACION_DE_RELACION`). Hasta A5 se comprobaban aparte la
+    función de `0029` y, con periodo, `v_periodo`: ya no podían faltar solas."""
     consultas: dict = {vista: (_consulta(vista), None) for vista in VISTAS}
     consultas[_COMPANERAS] = (CONSULTA_COMPANERAS, None)
     consultas[_DEL_PERIODO] = (CONSULTA_PERIODO, {"figuras": list(FIGURAS_DE_PERIODO)})
-    tablas = TABLAS_EXIGIDAS if periodo is None else (*TABLAS_EXIGIDAS, VISTA_DEL_PERIODO)
     leidas = leer_varias(
-        conn, tablas=tablas, consultas=consultas,
+        conn, tablas=TABLAS_EXIGIDAS, consultas=consultas,
         ajustes=None if periodo is None else periodo.ajustes(),
     )
     return Lectura(
@@ -772,9 +795,8 @@ def _main(argv: list[str] | None = None) -> None:
 
     Por qué: aplicar migraciones congela sus checksums para siempre, y ese
     gesto se reserva al propietario; una base sin `0019` no tiene métricas
-    que leer, y una sin `0029` (`clave_adjudicatario(text,text)`) tiene las
-    vistas pero no `euros_compartidos`: decirlo, nombrando la migración que
-    falta, es la única salida honesta. El error de `regex-v1`
+    que leer, y una sin `0035` no tiene las tres de contratos de A5: decirlo,
+    nombrando lo que falta, es la única salida honesta. El error de `regex-v1`
     se mide antes de conectar, en los dos meses: sin él no hay horquilla, y
     sin horquilla no se abre la base."""
     try:

@@ -3,7 +3,7 @@
 What is computable from the agreed schema, and what was deliberately given up.
 
 > **Built 2026-09-23 (unit P7).** Migration `0019_metricas.sql` (unapplied on 5433; *applied and frozen there on 2026-09-23*) publishes
-> seven plain views (nine since S6b and P5b), `comandos/metricas.py` prints them; design
+> seven plain views (nine since S6b and P5b, twelve since A5), `comandos/metricas.py` prints them; design
 > [`../2026-09-23-unidad-p7-metricas-design.md`](../2026-09-23-unidad-p7-metricas-design.md),
 > `PROGRESS.md` §27. Every view is named `v_metrica_*` and its **first column is `libro`**
 > (`'concesiones'` or `'contratos'`, the value `v_cobertura.libro` carries):
@@ -19,6 +19,9 @@ What is computable from the agreed schema, and what was deliberately given up.
 > | `v_metrica_solapamiento` | one row per NIF in both ledgers | `nif, contratos, euros_contratos, concesiones, euros_concesiones` |
 > | `v_metrica_procedimiento` (S6b, `0026`) | one row per `procedimiento_codigo`, NULL included | `procedimiento_codigo, procedimientos_raw, anuncios, lotes, euros, euros_sin_clave` |
 > | `v_metrica_ruta` (P5b, `0027`) | one row per (version, nivel1) with classified convocatorias | `version, nivel1, convocatorias, euros`, then `convocatorias_<clase>, euros_<clase>` for the four classes, with `convocatorias_r5/euros_r5` and `convocatorias_r6/euros_r6` inside `concesion_directa` |
+> | `v_metrica_concentracion_organo_top3` (A5, `0035`) | one row per órgano with current contracts | `nif_organo, adjudicatarios, euros, euros_top3` (`euros` is the órgano's total, as in `v_metrica_concentracion_organo`; `euros_top3` the own money of its three largest keyed awardees) |
+> | `v_metrica_dependencia_adjudicatario` (A5, `0035`) | one row per keyed awardee | `nif, contratos, organos, euros, euros_organo_principal, organo_principal, euros_compartidos` |
+> | `v_metrica_pares_organo_adjudicatario` (A5, `0035`) | one row per (órgano, keyed awardee) | `nif_organo, nif, contratos, anuncios, meses_distintos, euros, euros_compartidos` |
 >
 > The `libro` contract is enforced at three points: `tests/db/test_metricas_esquema.py`
 > enumerates `information_schema.views` by the prefix and requires `libro` first and a
@@ -55,6 +58,20 @@ pairs, HHI) and `v_metrica_concentracion_organo` (contracts, top-1 and HHI);
 against the recipient's); `v_metrica_pares_repetidos` with `meses_distintos`, the count of
 distinct award months per pair. January 2025: 126 of 421 convocantes have one recipient,
 26,501 of 27,374 recipients one funder, and 0 pairs span months by construction.*
+
+*Note 2026-10-17 (A5, `0035`, PROGRESS §60): the contracts side has all three now, in three
+new views the chat does not see (its fingerprint would change with a new column on
+`v_metrica_concentracion_organo`, C8). Top-3 per órgano is `v_metrica_concentracion_organo_top3`,
+paired with the same `euros` as `euros_top1`, so top-1 ≤ top-3 ≤ euros on every row. Funder
+dependency is `v_metrica_dependencia_adjudicatario` and repeat pairs are
+`v_metrica_pares_organo_adjudicatario`, which counts `anuncios` besides `contratos` (two lots of
+one tender are one announcement) and dates `meses_distintos` by publication. The key is the
+upper-cased NIF and the money is own money (`importe_propio`), as in
+`v_metrica_concentracion_organo`; a shared lot's amount is `euros_compartidos`, per awardee,
+never added to `euros` and never summed across rows. January and February 2025, on a clone of
+5433: 942 keyed awardees, 115 of them with more than one buyer; 1,107 pairs, 31 of them in both
+months; among the largest buyers by money top-3 runs well above top-1 (Q2801660H 33.4% against
+14.6%, S2801401G 52.6% against 33.8%). [Design](../2026-10-17-unidad-a5-metricas-contratos-design.md).*
 
 ## Timing — BDNS only
 

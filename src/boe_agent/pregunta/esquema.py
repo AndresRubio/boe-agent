@@ -80,14 +80,18 @@ COLUMNAS_L0_DOCUMENTOS = ("documento_id", "ventana")
 
 #: La unión de los `TABLAS_EXIGIDAS` de `cobertura`, `retrasos`, `buscar`,
 #: `metricas` y `ficha` (las páginas corren su código, nunca SQL del modelo).
-#: Un test de `tests/web/` exige que siga siéndolo.
+#: Un test de `tests/web/` exige que siga siéndolo. Las tres métricas de A5
+#: (`0035`) están aquí y no en `VISTAS`: las páginas las leen, el chat no
+#: (diseño A5, DA5-1), y su huella no cambia.
 RELACIONES_PAGINAS = (
     "cola_de_trabajo", "concesion", "contrato", "contrato_cuarentena", "convocante",
     "convocante_grafia", "cuarentena", "entidad", "entidad_nombre", "l0_paginas",
     "observaciones_boe", "organo", "organo_grafia", "ruta_convocatoria", "v_adjudicacion",
     "v_cobertura", "v_metrica_composicion", "v_metrica_concentracion_convocante",
-    "v_metrica_concentracion_organo", "v_metrica_dependencia_beneficiario",
-    "v_metrica_fin_de_mes", "v_metrica_pares_repetidos", "v_metrica_procedimiento",
+    "v_metrica_concentracion_organo", "v_metrica_concentracion_organo_top3",
+    "v_metrica_dependencia_adjudicatario", "v_metrica_dependencia_beneficiario",
+    "v_metrica_fin_de_mes", "v_metrica_pares_organo_adjudicatario",
+    "v_metrica_pares_repetidos", "v_metrica_procedimiento",
     "v_metrica_ruta", "v_metrica_solapamiento", "v_retraso_publicacion",
     "v_ruta_convocatoria", "v_ventanas_barridas",
 )

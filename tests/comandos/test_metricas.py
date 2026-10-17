@@ -2,7 +2,7 @@
 
 Criterio P7-C5 del diseño
 (`docs/superpowers/specs/2026-09-23-unidad-p7-metricas-design.md` §2.1, §3).
-`TestElInforme` fija la forma: nueve cabeceras en orden, un bloque de
+`TestElInforme` fija la forma: doce cabeceras en orden, un bloque de
 compañeras tras CADA métrica, las cuotas como pares, el aviso entre la
 cabecera de la composición y sus filas, y las dos ausencias nombradas;
 y la horquilla de la ruta con su error medido antes de sus compañeras.
@@ -10,8 +10,10 @@ y la horquilla de la ruta con su error medido antes de sus compañeras.
 
 El periodo (A8, diseño `2026-10-16-unidad-a8-periodo-design.md` DA8-1, DA8-4,
 DA8-5): `TestLosArgumentos` y `TestUnUsoMalSaleConDos` sin base;
-`TestElBloqueDelPeriodo` sobre filas escritas a mano; `TestUnaSolaTransaccion`,
-`TestElPeriodoSobreDosMeses` y `TestSinLaMigracionDelPeriodo` sobre la base.
+`TestElBloqueDelPeriodo` sobre filas escritas a mano; `TestUnaSolaTransaccion` y
+`TestElPeriodoSobreDosMeses` sobre la base. Las tres de A5 (`0035`, diseño
+`2026-10-17-unidad-a5-metricas-contratos-design.md`): `TestLasMetricasDeA5` y
+`TestSinLaMigracionDeA5`.
 
 La población es la de `tests/db/test_metricas.py` (un convocante con
 {60, 30, 10}, dos de ellos sin NIF), más un contrato con órgano y una
@@ -58,6 +60,9 @@ ESPERADO = (
     ("v_metrica_composicion", ("concesiones", "contratos")),
     ("v_metrica_fin_de_mes", ("concesiones",)),
     ("v_metrica_concentracion_organo", ("contratos",)),
+    ("v_metrica_concentracion_organo_top3", ("contratos",)),
+    ("v_metrica_dependencia_adjudicatario", ("contratos",)),
+    ("v_metrica_pares_organo_adjudicatario", ("contratos",)),
     ("v_metrica_solapamiento", ("contratos",)),
     ("v_metrica_procedimiento", ("contratos",)),
     ("v_metrica_ruta", ("concesiones",)),
@@ -82,9 +87,16 @@ class ConexionQueNoSeCierra:
 
 
 def _uno(conn, consulta: str, parametros=()):
-    with conn.cursor() as cur:
-        cur.execute(consulta, parametros)
-        return cur.fetchone()
+    """La primera fila de `consulta`, y la transacción deshecha: `leer_metricas`
+    exige una conexión sin transacción abierta (`leer_varias`), y una lectura
+    del test antes de `_main` no puede dejarle una. Toda siembra se confirma
+    antes."""
+    try:
+        with conn.cursor() as cur:
+            cur.execute(consulta, parametros)
+            return cur.fetchone()
+    finally:
+        conn.rollback()
 
 
 def _ejecutar(capsys, argumentos: list[str] | None = None) -> list[str]:
@@ -403,6 +415,81 @@ class TestLosLotesCompartidos:
         ) in organo
 
 
+class TestLasMetricasDeA5:
+    """A5 (`0035`, diseño DA5-5): los tres bloques justo detrás de
+    `v_metrica_concentracion_organo`, cada uno con sus compañeras de contratos,
+    y las cuotas como pares `n/d = %`.
+
+    La siembra: un lote de 9.000,00 compartido por A y B (`BOE-B-2025-80001`)
+    y uno de 500,00 sólo de A (`BOE-B-2025-80002`), ninguno con anuncio en L0.
+    El órgano: 9.500,00 de lotes; A tiene 500,00 de dinero propio y B, 0; top-3
+    = 500,00 + 0 = 500,00, el 5,263 %. A: 2 contratos, 1 órgano, principal
+    500,00 de 500,00, compartido 9.000,00. B sólo tiene el lote compartido:
+    principal 0 de 0, que es `sin denominador` y no un 0 %, y ningún órgano
+    principal (`-`). Los pares: sin ningún día en L0, sus meses son nulos
+    (`-`), nunca 0."""
+
+    @pytest.fixture
+    def con_un_lote_compartido(self, conn):
+        _sembrar_contratos(
+            conn,
+            [
+                {"documento_id": "BOE-B-2025-80001", "lote": "1",
+                 "nif_adjudicatario": "A08435356", "adjudicatario_raw": "EMPRESA A",
+                 "importe_adjudicacion": Decimal("9000.00"), "fila_hash": f"{80_001:064x}"},
+                {"documento_id": "BOE-B-2025-80001", "lote": "1",
+                 "nif_adjudicatario": "B12345674", "adjudicatario_raw": "EMPRESA B",
+                 "importe_adjudicacion": Decimal("9000.00"), "fila_hash": f"{80_002:064x}"},
+                {"documento_id": "BOE-B-2025-80002", "lote": None,
+                 "nif_adjudicatario": "A08435356", "adjudicatario_raw": "EMPRESA A",
+                 "importe_adjudicacion": Decimal("500.00"), "fila_hash": f"{80_003:064x}"},
+            ],
+        )
+        conn.commit()
+        return conn
+
+    def test_los_tres_bloques_detras_del_organo(self, con_un_lote_compartido, capsys):
+        cabeceras = [l.split(" [")[0] for l in _ejecutar(capsys) if l.startswith("## v_")]
+        organo = cabeceras.index("## v_metrica_concentracion_organo")
+        assert cabeceras[organo + 1:organo + 4] == [f"## {v}" for v in VISTAS_DE_A5]
+
+    def test_el_top3_sale_como_par(self, con_un_lote_compartido, capsys):
+        bloque = _bloque(_ejecutar(capsys), "v_metrica_concentracion_organo_top3")
+        assert bloque[:3] == [
+            "## v_metrica_concentracion_organo_top3 [contratos] (1 filas)",
+            "   nif_organo · adjudicatarios · euros · top3 = euros_top3/euros",
+            "   Q2826000H · 2 · 9500.00 · top3 = 500.00/9500.00 = 5.263%",
+        ]
+        assert bloque[3] == "compañeras [contratos]:"
+        assert any(c.startswith("   adjudicatario sin clave: ")
+                   for c in _companeras(bloque, "contratos"))
+
+    def test_la_dependencia_sale_como_par_y_el_solo_compartido_sin_denominador(
+        self, con_un_lote_compartido, capsys
+    ):
+        bloque = _bloque(_ejecutar(capsys), "v_metrica_dependencia_adjudicatario")
+        assert bloque[:4] == [
+            "## v_metrica_dependencia_adjudicatario [contratos] (2 filas)",
+            "   nif · contratos · organos · euros · principal = euros_organo_principal/euros"
+            " · organo_principal · euros_compartidos",
+            "   A08435356 · 2 · 1 · 500.00 · principal = 500.00/500.00 = 100.000%"
+            " · Q2826000H · 9000.00",
+            "   B12345674 · 1 · 1 · 0 · principal = 0/0 = sin denominador · - · 9000.00",
+        ]
+        assert bloque[4] == "compañeras [contratos]:"
+
+    def test_los_pares_salen_con_sus_cuentas(self, con_un_lote_compartido, capsys):
+        bloque = _bloque(_ejecutar(capsys), "v_metrica_pares_organo_adjudicatario")
+        assert bloque[:4] == [
+            "## v_metrica_pares_organo_adjudicatario [contratos] (2 filas)",
+            "   nif_organo · nif · contratos · anuncios · meses_distintos · euros"
+            " · euros_compartidos",
+            "   Q2826000H · A08435356 · 2 · 2 · - · 500.00 · 9000.00",
+            "   Q2826000H · B12345674 · 1 · 1 · - · 0 · 9000.00",
+        ]
+        assert bloque[4] == "compañeras [contratos]:"
+
+
 class TestElTope:
     """Como mucho `MAXIMO_FILAS_ESPERADO` filas por vista, con la cuenta
     verdadera en la cabecera: veinte filas impresas no se leen como veinte."""
@@ -470,6 +557,9 @@ ORDEN_POR_DINERO = {
     "v_metrica_pares_repetidos": lambda f: (-f["euros"], f["convocante_id"], f["clave"]),
     "v_metrica_composicion": lambda f: (f["libro"], f["eje"], -f["euros"], f["valor"]),
     "v_metrica_concentracion_organo": lambda f: (-f["euros"], f["nif_organo"]),
+    "v_metrica_concentracion_organo_top3": lambda f: (-f["euros"], f["nif_organo"]),
+    "v_metrica_dependencia_adjudicatario": lambda f: (-f["euros"], f["nif"]),
+    "v_metrica_pares_organo_adjudicatario": lambda f: (-f["euros"], f["nif_organo"], f["nif"]),
     "v_metrica_solapamiento": lambda f: (
         -f["euros_contratos"], -f["euros_concesiones"], f["nif"]),
     "v_metrica_procedimiento": lambda f: (-f["euros"], f["procedimiento_codigo"]),
@@ -483,6 +573,9 @@ ORDEN_POR_CLAVE = {
     "v_metrica_pares_repetidos": lambda f: (f["convocante_id"], f["clave"]),
     "v_metrica_composicion": lambda f: (f["libro"], f["eje"], f["valor"]),
     "v_metrica_concentracion_organo": lambda f: (f["nif_organo"],),
+    "v_metrica_concentracion_organo_top3": lambda f: (f["nif_organo"],),
+    "v_metrica_dependencia_adjudicatario": lambda f: (f["nif"],),
+    "v_metrica_pares_organo_adjudicatario": lambda f: (f["nif_organo"], f["nif"]),
     "v_metrica_solapamiento": lambda f: (f["nif"],),
     "v_metrica_procedimiento": lambda f: (f["procedimiento_codigo"],),
 }
@@ -495,6 +588,9 @@ EMPATE = {
     "v_metrica_pares_repetidos": lambda f: f["euros"],
     "v_metrica_composicion": lambda f: (f["libro"], f["eje"], f["euros"]),
     "v_metrica_concentracion_organo": lambda f: f["euros"],
+    "v_metrica_concentracion_organo_top3": lambda f: f["euros"],
+    "v_metrica_dependencia_adjudicatario": lambda f: f["euros"],
+    "v_metrica_pares_organo_adjudicatario": lambda f: f["euros"],
     "v_metrica_solapamiento": lambda f: f["euros_contratos"],
     "v_metrica_procedimiento": lambda f: f["euros"],
 }
@@ -533,6 +629,15 @@ class TestElOrdenPorDinero:
             ("Q2866001G", "B96863766", "1000.00", "3"),
             ("Q2826000H", "G28197564", "1000.00", "4"),
             ("Q2866001G", "G28197564", "1000.00", "4"),
+            # Tres lotes más de 700,00 en un cuarto órgano y en el procedimiento 2
+            # (A5, revisión), que no tocan los empates de arriba: con ocho pares la
+            # ordenación de PostgreSQL deja de ser una inserción estable, y sin el
+            # NIF como último desempate los pares empatados de un mismo órgano salen
+            # desordenados (visto rojo quitándolo). Con cinco pares el orden natural
+            # del agregado ya era (órgano, NIF), y quitar el NIF no se veía.
+            ("Q2801660H", "A28017895", "700.00", "2"),
+            ("Q2801660H", "B28015865", "700.00", "2"),
+            ("Q2801660H", "A80907397", "700.00", "2"),
         ]
         _sembrar_contratos(conn, [
             {"documento_id": f"BOE-B-2025-{81_000 + i}", "nif_organo": organo,
@@ -609,12 +714,16 @@ class TestSoloLee:
         assert info.value.code == 2
         assert "v_metrica_ruta" in capsys.readouterr().err
 
-    def test_sobre_una_base_sin_0029_sale_con_2_y_nombra_la_funcion(
+    def test_sobre_una_base_sin_0029_sale_con_2_y_nombra_lo_que_falta(
         self, conexion_bd, monkeypatch, tmp_path, capsys
     ):
-        # S9d, tarea 2. `0028` tiene todas las vistas, pero `euros_compartidos`
-        # de dos de ellas sale de `0029`: sin la comprobación, el primer
-        # `SELECT` fallaría con `UndefinedColumn`.
+        # S9d, tarea 2. `0028` tiene las vistas de antes, pero `euros_compartidos`
+        # de dos de ellas sale de `0029`: sin comprobar el esquema, el primer
+        # `SELECT` fallaría con `UndefinedColumn`. Desde A5 una base sin `0029`
+        # tampoco tiene las tres vistas de `0035`, que leen sus columnas, y
+        # `metricas` ya no comprueba la función de `0029` aparte: el mensaje
+        # nombra las vistas con su migración. Que la función de `0029` se nombre
+        # con la suya lo sigue fijando `tests/comandos/test_ficha.py`.
         hasta_0028 = tmp_path / "migraciones"
         hasta_0028.mkdir()
         for fichero in Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"):
@@ -629,7 +738,8 @@ class TestSoloLee:
 
         assert info.value.code == 2
         error = capsys.readouterr().err
-        assert "clave_adjudicatario(text,text) (migración 0029)" in error
+        for vista in VISTAS_DE_A5:
+            assert f"{vista} (migración 0035)" in error, vista
         assert "UndefinedColumn" not in error
 
     def test_no_aplica_migraciones_y_sale_con_cero(self, conn, monkeypatch, capsys):
@@ -835,14 +945,14 @@ class TestElBloqueDelPeriodo:
     def test_con_periodo_las_companeras_dicen_que_son_de_todo(self):
         cabeceras = [l for l in _informe(metricas.leer_periodo(["2025-01"]))
                      if l.startswith("compañeras")]
-        # Nueve métricas, la composición con dos libros: diez bloques.
-        assert len(cabeceras) == 10
+        # Doce métricas, la composición con dos libros: trece bloques.
+        assert len(cabeceras) == 13
         assert set(cabeceras) == {f"compañeras [concesiones] {NOTA}:",
                                   f"compañeras [contratos] {NOTA}:"}
 
     def test_sin_periodo_las_companeras_como_siempre(self):
         cabeceras = [l for l in _informe(None) if l.startswith("compañeras")]
-        assert len(cabeceras) == 10
+        assert len(cabeceras) == 13
         assert set(cabeceras) == {"compañeras [concesiones]:", "compañeras [contratos]:"}
 
 
@@ -903,9 +1013,9 @@ class ConexionQueAnota:
 
 
 class TestUnaSolaTransaccion:
-    """DA8-5: las nueve vistas, las compañeras y el periodo, en UNA
-    transacción, con los dos `SET LOCAL` antes de la primera; la función de
-    `0029` se comprueba antes, en la suya."""
+    """DA8-5: las doce vistas, las compañeras y el periodo, en UNA
+    transacción, con los dos `SET LOCAL` antes de la primera, y ninguna otra:
+    desde A5 no hay una comprobación aparte de la función de `0029`."""
 
     def _transacciones(self, conn, periodo) -> list[list[str]]:
         anotada = ConexionQueAnota(conn)
@@ -913,8 +1023,7 @@ class TestUnaSolaTransaccion:
         return [t for t in anotada.transacciones if t]
 
     def test_con_periodo_los_ajustes_antes_de_todas_las_lecturas(self, sembrada):
-        comprobacion, datos = self._transacciones(sembrada, metricas.leer_periodo(["2025-02"]))
-        assert not any("v_metrica_" in c for c in comprobacion)
+        (datos,) = self._transacciones(sembrada, metricas.leer_periodo(["2025-02"]))
         assert datos[0] == "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
         assert datos[1:3] == [
             "SET LOCAL \"boe\".\"periodo_desde\" = '2025-02-01'",
@@ -926,7 +1035,7 @@ class TestUnaSolaTransaccion:
             assert sum(lectura in c for c in datos[3:]) == 1, lectura
 
     def test_sin_periodo_una_sola_y_sin_ajustes(self, sembrada):
-        comprobacion, datos = self._transacciones(sembrada, None)
+        (datos,) = self._transacciones(sembrada, None)
         assert not any("SET LOCAL" in c for c in datos)
         for vista in metricas.VISTAS:
             assert sum(f"FROM {vista} ORDER BY" in c for c in datos) == 1, vista
@@ -1007,33 +1116,59 @@ class TestElPeriodoSobreDosMeses:
         assert _bloque(lineas, "v_metrica_concentracion_organo")[0].endswith("(1 filas)")
 
 
-class TestSinLaMigracionDelPeriodo:
-    """Una base sin `0033` (5433 hasta que el dueño la aplique): sin periodo,
-    el informe de siempre; con periodo, sale con 2 nombrando `v_periodo`, en
-    vez de dar todo lo cargado bajo la cabecera de un mes."""
+#: Las tres vistas de `0035` (A5), escritas aquí y no leídas del módulo.
+VISTAS_DE_A5 = (
+    "v_metrica_concentracion_organo_top3",
+    "v_metrica_dependencia_adjudicatario",
+    "v_metrica_pares_organo_adjudicatario",
+)
+
+
+class TestSinLaMigracionDeA5:
+    """Una base sin `0035` (5433 hasta que el dueño la aplique, O-7): el
+    informe no sale, con periodo o sin él, y el mensaje nombra las tres vistas
+    con su migración (`MIGRACION_DE_RELACION`). Es lo que pasó con `0026` y
+    `0027`: sus vistas entraron en `TABLAS_EXIGIDAS`, y `metricas` salía con 2
+    en una base sin ellas hasta que el dueño las aplicó.
+
+    Hasta A5 aquí se probaba una base sin `0033`: sin periodo daba el informe
+    de siempre, y con periodo salía con 2 nombrando `v_periodo`. Una base sin
+    `0033` no tiene `0035` (las vistas de `0035` leen `v_periodo`), así que ya
+    no da informe con ni sin periodo, y `metricas` ya no exige `v_periodo`
+    aparte."""
 
     @pytest.fixture
-    def hasta_0032(self, conexion_bd, monkeypatch, tmp_path):
+    def hasta_0034(self, conexion_bd, monkeypatch, tmp_path):
         directorio = tmp_path / "migraciones"
         directorio.mkdir()
         for fichero in Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"):
-            if fichero.name[:4] < "0033":
+            if fichero.name[:4] < "0035":
                 shutil.copy(fichero, directorio / fichero.name)
         aplicar(conexion_bd, directorio)
         conexion_bd.commit()
         monkeypatch.setattr(metricas, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd))
         return conexion_bd
 
-    def test_sin_periodo_sale_con_cero(self, hasta_0032, capsys):
-        lineas = _ejecutar(capsys)
-        assert lineas[0] == "## periodo: todo lo cargado, sin filtro de meses"
-
-    def test_con_periodo_sale_con_2_y_nombra_v_periodo(self, hasta_0032, capsys):
+    @pytest.mark.parametrize("argumentos", [[], ["2025-01"]], ids=["sin periodo", "con periodo"])
+    def test_sale_con_2_y_nombra_las_tres_con_su_migracion(self, hasta_0034, capsys,
+                                                             argumentos):
         with pytest.raises(SystemExit) as info:
-            metricas._main(["2025-01"])
+            metricas._main(argumentos)
         assert info.value.code == 2
         captura = capsys.readouterr()
         assert captura.out == ""
-        # Con la migración que la crea, como `0029` con su función: sin ella
-        # el mensaje mandaría a aplicar migraciones sin decir cuál.
-        assert "v_periodo (migración 0033)" in captura.err
+        for vista in VISTAS_DE_A5:
+            assert f"{vista} (migración 0035)" in captura.err, vista
+        assert "UndefinedTable" not in captura.err
+
+
+def test_cada_relacion_sale_de_su_migracion():
+    # Cada relación de `MIGRACION_DE_RELACION` la crea el fichero de su número, y
+    # ninguno anterior: si el número estuviera mal, el mensaje mandaría a
+    # aplicar una migración que no la trae.
+    assert migraciones.MIGRACION_DE_RELACION == dict.fromkeys(VISTAS_DE_A5, "0035")
+    ficheros = sorted(Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"))
+    for relacion, numero in migraciones.MIGRACION_DE_RELACION.items():
+        crean = [f.name[:4] for f in ficheros
+                 if f"CREATE VIEW {relacion} AS" in f.read_text(encoding="utf-8")]
+        assert crean == [numero], relacion
