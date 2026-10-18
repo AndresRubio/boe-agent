@@ -1,0 +1,38 @@
+huella del prompt: 27f0f04ff1fd
+modelo: boe-demo-gemma4:27f0f04ff1fd · tramo: reservado · prompt en el modelo
+carga y calentamiento: 23.6 s · el prompt fijo ocupa 4801 de 8192 fichas
+p03: fallo (intento 2, 11.73 s)
+   pregunta: ¿Qué cinco convocantes han concedido más ayuda equivalente, con sus tres niveles?
+   referencia: SELECT ayuda_equivalente_vigente FROM convocante ORDER BY 1 DESC LIMIT 5
+   modelo [error]: WITH convocantes_filtrados AS (SELECT DISTINCT convocante_id FROM v_concesion_rollup WHERE valid_to IS NULL) SELECT c.nivel1, c.nivel2, c.nivel3, c.clave, SUM(c.ayuda_equivalente_vigente) AS ayuda_total FROM convocante c JOIN convocantes_filtrados cf ON c.id = cf.convocante_id GROUP BY c.nivel1, c.nivel2, c.nivel3, c.clave ORDER BY ayuda_total DESC LIMIT 5 · column "valid_to" does not exist
+LINE 1: ...TINCT convocante_id FROM v_concesion_rollup WHERE valid_to I...
+                                                             ^
+p06: fallo (intento 1, 5.47 s)
+   pregunta: ¿Qué día de enero de 2025 se publicaron más anuncios con contratos adjudicados vigentes y cuántos fueron?
+   referencia: SELECT d.fecha AS dia, count(DISTINCT a.documento_id) AS anuncios FROM v_adjudicacion a JOIN v_anuncio_publicado d USING (documento_id) WHERE d.fecha >= DATE '2025-01-01' AND d.fecha < DATE '2025-02-01' GROUP BY 1 ORDER BY 2 DESC LIMIT 1
+   modelo [filas]: SELECT a.fecha, count(a.documento_id) AS cantidad_anuncios FROM v_anuncio_publicado a JOIN v_adjudicacion ad ON a.documento_id = ad.documento_id WHERE a.fecha >= DATE '2025-01-01' AND a.fecha < DATE '2025-02-01' GROUP BY a.fecha ORDER BY cantidad_anuncios DESC LIMIT 1
+p09: acierto (intento 1, 1.17 s)
+p12: fallo (intento 1, 4.83 s)
+   revisión: intento 1: group by quitado
+   pregunta: How many current grants, and how much equivalent aid, did Fundación ONCE receive?
+   referencia: SELECT count(*) AS concesiones, sum(c.ayuda_equivalente) AS ayuda_equivalente FROM concesion c JOIN buscar_entidades('fundación once') e ON e.nif = c.nif_beneficiario WHERE c.valid_to IS NULL
+   modelo [filas]: SELECT count(id) AS concesiones, sum(ayuda_equivalente) AS ayuda_equivalente FROM concesion WHERE valid_to IS NULL AND nif_beneficiario = 'NIF_DE_FUNDACION_ONCE'
+p15: acierto (intento 1, 6.28 s)
+p18: fallo (intento 2, 7.68 s)
+   pregunta: ¿Cuántas convocatorias del Estado están clasificadas como concesión directa según regex-v1 y cuántos euros suman?
+   referencia: SELECT convocatorias_concesion_directa, euros_concesion_directa FROM v_metrica_ruta WHERE version = 'regex-v1' AND nivel1 = 'ESTADO'
+   modelo [error]: SELECT SUM(concesiones) AS convocatorias_directas, SUM(euros) AS euros_directos FROM v_metrica_ruta WHERE libro = 'concesiones' AND nivel1 = 'ESTADO' AND clase = 'concesión directa' AND version = 'regex-v1' · column "concesiones" does not exist
+LINE 1: EXPLAIN (FORMAT JSON) SELECT SUM(concesiones) AS convocatori...
+                                         ^
+p21: acierto (intento 2, 6.92 s)
+   revisión: intento 1: importe_lote sin representa_al_lote
+p24: fallo (intento 1, 7.02 s)
+   pregunta: ¿Cuántos anuncios con contratos adjudicados vigentes se publicaron en la primera quincena de febrero de 2025 (hasta el día 15) y cuántos en la segunda?
+   referencia: SELECT count(DISTINCT a.documento_id) FILTER (WHERE d.fecha < DATE '2025-02-16') AS primera_quincena, count(DISTINCT a.documento_id) FILTER (WHERE d.fecha >= DATE '2025-02-16') AS segunda_quincena FROM v_adjudicacion a JOIN v_anuncio_publicado d USING (documento_id) WHERE d.fecha >= DATE '2025-02-01' AND d.fecha < DATE '2025-03-01'
+   modelo [filas]: WITH anuncios_febrero AS (SELECT documento_id, fecha FROM v_anuncio_publicado WHERE fecha >= DATE '2025-02-01' AND fecha < DATE '2025-03-01') SELECT (SELECT count(DISTINCT documento_id) FROM anuncios_febrero WHERE fecha <= DATE '2025-02-15') AS anuncios_primera_quincena, (SELECT count(DISTINCT documento_id) FROM anuncios_febrero WHERE fecha > DATE '2025-02-15' AND fecha < DATE '2025-03-01') AS anuncios_segunda_quincena
+p27: acierto (intento 1, 4.7 s)
+p30: acierto (intento 1, 5.01 s)
+primer intento 4/10 · con reintento 5/10
+latencia mediana 5.9 s · máxima 11.7 s
+abstención: sin referencia y sin SQL 1/1 · sin referencia y con SQL 0/1 · con referencia y sin SQL 0/9
+modelo descargado; /api/ps vacío

@@ -4,7 +4,7 @@ Built on branch `chat-c12`, cut from `chat-r2` (`ad88c98`). Item C12 of
 [`pendientes.md`](pendientes.md). Two prompt rounds (PROGRESS §62 and §63) showed gemma4 breaking
 rules the prompt already states, and the held-out slices stayed at 4/10. This unit stops adding
 wording and checks the SQL in code instead. The prompt does not change: `instrucciones.HUELLA`
-stays `27f0f04ff1fd`, so the baked `boe-demo-gemma4:27f0f04ff1fd` is reused as it is.
+stays `27f0f04ff1fd`, so the baked `boe-demo-gemma4:27f0f04ff1fd` is reused as it is. *(2026-10-18, built and scored once: PROGRESS §64.)*
 
 ## 1. What round 2 wrote
 

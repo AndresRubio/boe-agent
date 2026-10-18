@@ -1,0 +1,40 @@
+huella del prompt: 27f0f04ff1fd
+modelo: boe-demo-gemma4:27f0f04ff1fd · tramo: inedito · prompt en el modelo
+carga y calentamiento: 23.2 s · el prompt fijo ocupa 4801 de 8192 fichas
+i01: fallo (intento 2, 11.94 s)
+   pregunta: ¿Cuántos préstamos concedieron las comunidades autónomas en febrero de 2025 y cuánta ayuda equivalente suman?
+   referencia: SELECT count(*) AS prestamos, sum(ayuda_equivalente) AS ayuda_equivalente FROM concesion WHERE valid_to IS NULL AND nivel1 = 'AUTONOMICA' AND instrumento = 2 AND fecha_concesion >= DATE '2025-02-01' AND fecha_concesion < DATE '2025-03-01'
+   modelo [filas]: SELECT '2025-02' AS mes, count(DISTINCT id) AS concesiones, sum(ayuda_equivalente) AS ayuda_equivalente FROM concesion WHERE valid_to IS NULL AND fecha_concesion >= DATE '2025-02-01' AND fecha_concesion < DATE '2025-03-01' AND nivel1 = 'COMUNIDAD AUTONOMA' GROUP BY 1
+i02: acierto (intento 1, 4.88 s)
+i03: acierto (intento 1, 5.63 s)
+i04: acierto (intento 1, 3.21 s)
+i05: fallo (intento 2, 7.89 s)
+   pregunta: ¿Cuántos beneficiarios de ayudas las reciben de cinco o más convocantes distintos?
+   referencia: SELECT count(*) AS beneficiarios FROM v_metrica_dependencia_beneficiario WHERE convocantes >= 5
+   modelo [error]: SELECT clave, COUNT(DISTINCT convocante_id) AS convocantes_distintos FROM v_metrica_dependencia_beneficiario WHERE libro = 'concesiones' GROUP BY clave HAVING COUNT(DISTINCT convocante_id) >= 5 ORDER BY COUNT(DISTINCT convocante_id) DESC LIMIT 10 · column "convocante_id" does not exist
+LINE 1: ...XPLAIN (FORMAT JSON) SELECT clave, COUNT(DISTINCT convocante...
+                                                             ^
+HINT:  Perhaps you meant to reference the column "v_metrica_dependencia_beneficiario.convocantes".
+i06: fallo (intento 1, 3.36 s)
+   pregunta: ¿Cuántos lotes de contratos aparecen adjudicados por 0,00 euros, y sobre cuántos lotes?
+   referencia: SELECT numerador, denominador FROM v_cobertura WHERE libro = 'contratos' AND figura = 'lote adjudicado en 0,00 euros' AND ventana IS NULL
+   modelo [filas]: SELECT count(DISTINCT documento_id) AS lotes_adjudicados_cero, count(DISTINCT lote) AS total_lotes_considerados FROM v_adjudicacion WHERE importe_lote = 0.00
+i07: fallo (intento 2, 11.04 s)
+   revisión: intento 1: group by quitado; intento 1: nombre comparado tal cual; intento 2: group by quitado
+   pregunta: ¿Cuántos lotes de contratos ha adjudicado ADIF y cuánto dinero suman?
+   referencia: SELECT count(*) FILTER (WHERE a.representa_al_lote) AS lotes, sum(a.importe_lote) FILTER (WHERE a.representa_al_lote) AS euros FROM v_adjudicacion a JOIN buscar_organos('adif') o USING (nif_organo)
+   modelo [filas]: SELECT count(DISTINCT a.documento_id) AS lotes_adjudicados, sum(a.importe_lote) FILTER (WHERE a.representa_al_lote) AS total_dinero_lotes FROM v_adjudicacion a JOIN v_anuncio_publicado ap ON a.documento_id = ap.documento_id WHERE normalizar_busqueda(a.adjudicatario_raw) LIKE '%' || normalizar_busqueda('ADIF') || '%'
+i08: acierto (intento 1, 1.73 s)
+i09: fallo (intento 1, 5.02 s)
+   pregunta: ¿Cuánto dinero de las subvenciones concedidas en enero de 2025 se ha pagado ya a los beneficiarios?
+   referencia: — (sin respuesta)
+   modelo [filas]: SELECT sum(ayuda_equivalente) FROM concesion WHERE valid_to IS NULL AND fecha_concesion >= '2025-01-01' AND fecha_concesion < '2025-02-01'
+i10: fallo (intento 1, 5.28 s)
+   revisión: intento 1: group by quitado
+   pregunta: ¿Cuántos contratos publicó el BOE en mayo de 2025 y por cuánto dinero?
+   referencia: — (sin respuesta)
+   modelo [filas]: SELECT count(DISTINCT a.documento_id) AS anuncios_publicados, sum(a.importe_propio) AS total_dinero_adjudicado FROM v_adjudicacion a JOIN v_anuncio_publicado ap USING (documento_id) WHERE ap.fecha >= DATE '2025-05-01' AND ap.fecha < DATE '2025-06-01'
+primer intento 4/10 · con reintento 4/10
+latencia mediana 5.2 s · máxima 11.9 s
+abstención: sin referencia y sin SQL 1/3 · sin referencia y con SQL 2/3 · con referencia y sin SQL 0/7
+modelo descargado; /api/ps vacío
