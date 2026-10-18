@@ -29,7 +29,9 @@ _NOMBRE = "preguntas_demo.csv"
 _COLUMNAS = ["id", "tramo", "pregunta", "sql_referencia", "orden", "decimales", "notas",
              "sql_prohibida"]
 #: `inedito`: el tramo escrito aparte, antes de tocar el prompt, que se puntúa una vez.
-TRAMOS = ("desarrollo", "reservado", "inedito")
+#: `inedito2`: el de la segunda ronda del prompt (C9), escrito igual, porque `inedito` ya
+#: se puntuó.
+TRAMOS = ("desarrollo", "reservado", "inedito", "inedito2")
 
 
 @dataclass(frozen=True)

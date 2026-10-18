@@ -397,6 +397,18 @@ def test_el_tramo_inedito_se_puntua_solo(entorno, monkeypatch, tmp_path, capsys)
     assert "primer intento 2/2 · con reintento 2/2" in salida
 
 
+def test_el_tramo_inedito2_se_puntua_solo(entorno, monkeypatch, tmp_path, capsys):
+    # C9: la segunda ronda se puntúa en su propio tramo, sin el `inedito` ya visto.
+    _con_csv(monkeypatch, tmp_path,
+             _fila("i01", "inedito", "¿cuántas concesiones?", "SELECT count(*) FROM concesion"),
+             _fila("i11", "inedito2", "¿cuántos contratos?", "SELECT 42 AS n"))
+    evaluar_preguntas._main(["falso", "inedito2"])
+    salida = capsys.readouterr().out
+    assert "modelo: falso · tramo: inedito2" in salida
+    assert "i11: acierto" in salida and "i01" not in salida
+    assert "primer intento 1/1 · con reintento 1/1" in salida
+
+
 def test_un_tramo_que_no_existe_sale_con_dos_con_el_uso(entorno, monkeypatch, capsys):
     monkeypatch.setattr(evaluar_preguntas, "_omitir",
                         lambda *a: pytest.fail("no debía tocarse el modelo"))
@@ -404,7 +416,7 @@ def test_un_tramo_que_no_existe_sale_con_dos_con_el_uso(entorno, monkeypatch, ca
         evaluar_preguntas._main(["falso", "extra"])
     err = capsys.readouterr().err
     assert exc.value.code == 2
-    assert "desarrollo|reservado|inedito" in err
+    assert "desarrollo|reservado|inedito|inedito2" in err
 
 
 # --- Revisión adversaria (2026-10-18): una referencia sin filas -----------------------------

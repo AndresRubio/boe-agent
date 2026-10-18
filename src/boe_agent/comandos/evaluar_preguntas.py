@@ -1,5 +1,5 @@
 """Puntúa un modelo en las preguntas de la demo (diseño 2026-10-01-demo-web §6):
-`python -m boe_agent.comandos.evaluar_preguntas <modelo> [desarrollo|reservado|inedito]`.
+`python -m boe_agent.comandos.evaluar_preguntas <modelo> [desarrollo|reservado|inedito|inedito2]`.
 
 Lee `BOE_DEMO_DSN_CHAT` (la copia, como el rol del chat) y, si no es el de
 por defecto, `BOE_DEMO_MODELO_URL`. Capa `comandos/`. **No aplica ninguna
@@ -52,7 +52,7 @@ from boe_agent.pregunta.traductor import ModeloNoResponde, TraductorOllama, prom
 
 URL_POR_DEFECTO = "http://localhost:11434"
 RUTA_PREGUNTAS = None  # `None`: las empaquetadas; los tests ponen otra
-TRAMOS = ("desarrollo", "reservado", "inedito")
+TRAMOS = ("desarrollo", "reservado", "inedito", "inedito2")
 USO = ("uso: python -m boe_agent.comandos.evaluar_preguntas <modelo>"
        f" [{'|'.join(TRAMOS)}]")
 
