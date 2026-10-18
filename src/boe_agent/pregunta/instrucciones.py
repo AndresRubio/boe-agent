@@ -64,7 +64,9 @@ REGLAS = (
     "El dinero de una concesión es ayuda_equivalente.",
     "El dinero de contratos de un adjudicatario es sum(importe_propio); el de un conjunto de"
     " lotes (por órgano, procedimiento, tipo o fecha) es sum(importe_lote) FILTER (WHERE"
-    " representa_al_lote), porque importe_lote se repite en cada adjudicatario del lote.",
+    " representa_al_lote), o con WHERE representa_al_lote. Sin ese filtro importe_lote nunca"
+    " se suma: se repite en cada adjudicatario del lote, y un lote compartido contaría una vez"
+    " por cada uno.",
     "Un nombre nunca se compara tal cual con = ni con LIKE: las fuentes lo escriben en"
     " mayúsculas, minúsculas o abreviado. Convocante: v_concesion_rollup r JOIN"
     " buscar_convocantes('texto') b ON b.id = r.convocante_id. Beneficiario: JOIN"
@@ -92,6 +94,9 @@ REGLAS = (
     " el día en que el BOE publicó su anuncio (v_anuncio_publicado.fecha, unida por"
     " documento_id), porque el anuncio no trae el día de la adjudicación: el mismo mes no es"
     " el mismo hecho en los dos libros.",
+    "Un mes en texto se escribe 'AAAA-MM', año y mes en cifras: mes de v_retraso_publicacion,"
+    " v_metrica_fin_de_mes y v_ventanas_barridas, y ventana de v_cobertura en ventanas del mes"
+    " barridas; las demás ventanas son días, 'AAAA-MM-DD'.",
     "Concesiones y contratos son dos libros: nunca sumes una cifra de uno con una del otro.",
     "Las vistas v_metrica_* ya aplican sus reglas: úsalas cuando respondan a la pregunta.",
     "Limita las listas a lo que se pide, con LIMIT.",
@@ -102,7 +107,7 @@ REGLAS = (
 #: (`tests/pregunta/test_texto_del_esquema.py`): una regla, una descripción, una columna de
 #: una vista del chat o un ejemplo que cambie la mueve, y el test pide el valor nuevo.
 #: El nombre del modelo horneado la lleva (`nombre_horneado`).
-HUELLA = "6e4150687978"
+HUELLA = "27f0f04ff1fd"
 
 _PAQUETE_DATOS = "boe_agent.datos"
 _NOMBRE_EJEMPLOS = "ejemplos_prompt.csv"

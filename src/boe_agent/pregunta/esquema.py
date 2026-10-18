@@ -148,8 +148,8 @@ DESCRIPCIONES = {
         "por lotes, importe_lote donde representa_al_lote"
     ),
     "v_anuncio_publicado": (
-        "un anuncio de contratos del BOE (documento_id) y el día en que se publicó (fecha); "
-        "se une a v_adjudicacion por documento_id"
+        "un anuncio descargado del BOE y su día de publicación (fecha), tenga o no contrato "
+        "vigente; al contar contratos o anuncios con contrato, únelo a v_adjudicacion"
     ),
     "v_cobertura": (
         "una cifra de cobertura (libro, figura, ventana): numerador sobre denominador "

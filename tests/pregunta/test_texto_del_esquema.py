@@ -51,3 +51,27 @@ def test_la_huella_es_la_fijada(conexion_bd, dsn_contenedor):
     finally:
         conn.close()
     assert instrucciones.huella(texto, instrucciones.cargar_ejemplos()) == instrucciones.HUELLA
+
+
+@pytest.mark.usefixtures("conexion_migrada")
+def test_la_regla_del_mes_nombra_cada_columna_mes_del_chat(conexion_bd, dsn_contenedor):
+    # C9: la regla del formato 'AAAA-MM' nombra cada relación del chat con una columna mes,
+    # y todas son de texto; ventana de v_cobertura también lo es.
+    aplicar_roles(conexion_bd)
+    conn = conectar(dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_CHAT))
+    try:
+        texto = esquema.texto_del_esquema(conn)
+    finally:
+        conn.close()
+    lineas = texto.split("\n")
+    columnas = {
+        lineas[i].split(" — ")[0]: lineas[i + 1].strip().split(", ")
+        for i in range(0, len(lineas), 2)
+    }
+    (regla,) = [r for r in instrucciones.REGLAS if r.startswith("Un mes en texto")]
+    con_mes = {r for r, cs in columnas.items() if any(c.split(" ")[0] == "mes" for c in cs)}
+    assert con_mes == {"v_retraso_publicacion", "v_metrica_fin_de_mes", "v_ventanas_barridas"}
+    for relacion in con_mes:
+        assert "mes text" in columnas[relacion], relacion
+        assert relacion in regla, relacion
+    assert "ventana text" in columnas["v_cobertura"] and "v_cobertura" in regla

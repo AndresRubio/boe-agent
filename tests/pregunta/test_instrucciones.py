@@ -91,6 +91,43 @@ def test_la_fecha_de_un_contrato_es_la_de_v_anuncio_publicado():
     assert all("l0_documentos" not in (e.sql or "") for e in instrucciones.cargar_ejemplos())
 
 
+#: Un GROUP BY u ORDER BY que nombra una columna por su posición, en cualquier lugar de su lista.
+_POSICIONAL = re.compile(r"\b(?:GROUP|ORDER)\s+BY\s+(?:[^,()]+,\s*)*\d+\b", re.IGNORECASE)
+
+
+def test_ningun_ejemplo_agrupa_ni_ordena_por_posicion():
+    # C9: el ejemplo de las semanas acababa en GROUP BY 1 ORDER BY 1, y el modelo copió esa
+    # cola en consultas donde la primera columna era un agregado (p01, i07, i10).
+    assert _POSICIONAL.search("SELECT a, count(*) FROM t GROUP BY 1 ORDER BY 1")
+    assert _POSICIONAL.search("SELECT a, b FROM t GROUP BY a, 2")
+    assert not _POSICIONAL.search("SELECT a FROM t GROUP BY a ORDER BY a DESC LIMIT 10")
+    for e in instrucciones.cargar_ejemplos():
+        assert not _POSICIONAL.search(e.sql or ""), e.pregunta
+    ejemplo = next(e for e in instrucciones.cargar_ejemplos() if "semana" in e.pregunta)
+    assert (ejemplo.sql or "").endswith(" GROUP BY semana ORDER BY semana")
+
+
+def test_el_importe_de_un_lote_solo_se_suma_con_representa_al_lote():
+    # C9: sin el filtro, un lote con varios adjudicatarios cuenta una vez por cada uno
+    # (en la copia de puntuación, 10.466 M€ contra los 2.030 M€ de la regla del lote; p11).
+    assert ("El dinero de contratos de un adjudicatario es sum(importe_propio); el de un"
+            " conjunto de lotes (por órgano, procedimiento, tipo o fecha) es sum(importe_lote)"
+            " FILTER (WHERE representa_al_lote), o con WHERE representa_al_lote. Sin ese filtro"
+            " importe_lote nunca se suma: se repite en cada adjudicatario del lote, y un lote"
+            " compartido contaría una vez por cada uno.") in instrucciones.REGLAS
+    assert sum("importe_lote" in r for r in instrucciones.REGLAS) == 1
+
+
+def test_un_mes_en_texto_es_anio_y_mes_en_cifras():
+    # C9: el formato no estaba en ninguna parte, y p08 escribió el mes como 'Feb-2025'.
+    # Sin un año de ejemplo: el sistema no nombra un periodo (B8). Un test de base
+    # comprueba que la regla nombra cada columna mes de texto del chat.
+    assert ("Un mes en texto se escribe 'AAAA-MM', año y mes en cifras: mes de"
+            " v_retraso_publicacion, v_metrica_fin_de_mes y v_ventanas_barridas, y ventana de"
+            " v_cobertura en ventanas del mes barridas; las demás ventanas son días,"
+            " 'AAAA-MM-DD'.") in instrucciones.REGLAS
+
+
 def test_el_adjudicatario_se_busca_sin_mayusculas_ni_tildes():
     # C3: ILIKE '%texto%' no encuentra «telefónica» si se escribe sin tilde.
     texto = "\n".join(instrucciones.REGLAS)

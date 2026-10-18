@@ -47,10 +47,10 @@ Clean up afterwards: `docker rm -f verify-clone`, `git worktree remove --force <
 
 ## Web demo
 
-`preview_start {name: "demo-web"}` (5434 + Ollama `boe-demo-gemma4:6e4150687978` since §62; until the owner rebuilds 5434 after O-7, the merged code refuses today's 5434 and the old model `boe-demo-gemma4:3ef39f777eb8`). `.claude/launch.json`
+`preview_start {name: "demo-web"}` (5434 + Ollama `boe-demo-gemma4:27f0f04ff1fd` since C9, 2026-10-18, after §62's `6e4150687978`; until the owner rebuilds 5434 after O-7, the merged code refuses today's 5434 and the old model `boe-demo-gemma4:3ef39f777eb8`). `.claude/launch.json`
 is local and not in git; on a fresh machine create a `demo-web` entry that runs `AGENTS.md`'s
 `comandos.web` line with the two DSNs of `despliegue/LEEME.md` (*Conexiones*) and
-`BOE_DEMO_MODELO=boe-demo-gemma4:6e4150687978`, through `uv run --extra web`, on port 8000.
+`BOE_DEMO_MODELO=boe-demo-gemma4:27f0f04ff1fd`, through `uv run --extra web`, on port 8000.
 The first start sometimes never binds port 8000 and logs nothing: stop it and start it again.
 Pages: `/`, `/metricas` (8 tables), `/cobertura`, `/retrasos`, `/buscar?q=`, `/ficha?q=` (2 tables),
 `/preguntar?q=` (chat, a few seconds per question). Drive the chat through the form at least once.

@@ -101,3 +101,11 @@ def test_ninguna_descripcion_nombra_una_columna_que_el_chat_no_ve():
 def test_la_del_organo_dice_que_su_total_cuenta_cada_lote_una_vez():
     linea = esquema.DESCRIPCIONES["organo"]
     assert "importe_adjudicacion_vigente" in linea and "cada lote una vez" in linea
+
+
+def test_el_anuncio_publicado_dice_que_hay_anuncios_sin_contrato():
+    # C9: p06 y p24 contaron v_anuncio_publicado sola, que tiene todo anuncio descargado
+    # (en la copia de puntuación, 1.764 anuncios, 1.238 con contrato vigente).
+    linea = esquema.DESCRIPCIONES["v_anuncio_publicado"]
+    assert "tenga o no contrato vigente" in linea
+    assert "al contar contratos o anuncios con contrato, únelo a v_adjudicacion" in linea
