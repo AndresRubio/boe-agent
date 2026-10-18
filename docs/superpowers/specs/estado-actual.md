@@ -139,7 +139,7 @@ network call. Every current `concesion` rolls up into one `entidad` per NIF (or 
 `idPersona` where the source published no NIF) carrying every observed grafía of
 its name.
 
-## Unit 6, the 2025 backfill — built; January and February loaded
+## Unit 6, the 2025 backfill: built, with January and February loaded
 
 *Headed "In progress — unit 6" until 2026-10-15. The command side is built; the year is
 loaded for January and February only, and the rest is the owner's to launch (see Now).*
@@ -319,8 +319,8 @@ recomputable rather than versioned**: a `GROUP BY` over current `concesion`
 already held in full by `concesion`, which *is* versioned; versioning them again
 would store it twice, with two copies free to diverge.
 
-Recomputable does not mean disposable. Nothing is deleted, the recompute is an
-upsert and never `TRUNCATE`/`DELETE`, and a grafía that stops appearing is
+Recomputing deletes nothing: the recompute is an upsert and never
+`TRUNCATE`/`DELETE`, and a grafía that stops appearing is
 retained with `veces = 0`. The projection **never touches the network and never
 re-extracts a NIF**. It aggregates current `concesion` and reads
 `entidad`/`entidad_nombre` back so it can upsert and keep spellings instead of

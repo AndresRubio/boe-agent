@@ -1,4 +1,4 @@
-# Pending — next steps and open owner decisions
+# Pending: next steps and open owner decisions
 
 **The one register of what waits.** Every item has an id, the question in one line, and where
 its detail lives. A change that settles an item, or opens one, updates this page in the same
@@ -20,7 +20,7 @@ Updated 2026-10-17, with branch `a8b-cobertura-periodo` (PROGRESS §61). *(Updat
 | O-6 | **Branch `aws-demo`** (out of this register's scope): unmerged; its Task 6 (`pulumi up`) is the owner's; its PROGRESS section becomes §49. | branch `aws-demo` |
 | O-7 | **Apply `0034`, `0035` and `0036` on 5433, then `proyeccion_boe 2025-01-01 2025-02-28`** (`[writes]`, no network). Any writing command applies all three; since §61, `metricas`, `cobertura` and their pages, asked for a period, exit 2 (or 503) on a base without `0036` and name it; since §60, `metricas` and `/metricas` exit 2 on a base without `0035` and name its three views, as they did before `0026` and `0027` were applied. The projection re-versions all 1,648 current rows as `reparseados` (parser `anuncios_l1/7`); until it runs, `0034`'s three columns are `NULL` and say nothing. On a clone: exit 0, `es_pyme` true 882 / `NULL` 766, CPV 1,648/1,648, `metricas` and `cobertura` unchanged. Then the `CONGELADAS` lines of the three. `0036`'s read-only check (its body inside a rolled-back transaction on 5433) was run in §61: 149 rows identical with no period, plus the new one. On a clone with both applied (§60), `metricas` exits 0 and its nine older blocks print the same bytes. The demo copy on 5434 also needs a fresh dump and `roles_demo.sh`: its generated block now grants on the three views, and the script stops at the first missing one. | [design](2026-10-16-unidad-a2-a3-cpv-pyme-design.md) §3 DA-6, §4; [A5 design](2026-10-17-unidad-a5-metricas-contratos-design.md) §3; [A8b design](2026-10-17-unidad-a8b-cobertura-periodo-design.md) §3, §5; PROGRESS §58, §60, §61 |
 
-## 2. The review of 2026-10-15 — spec gaps, for the owner to rank (A)
+## 2. The review of 2026-10-15: spec gaps, for the owner to rank (A)
 
 Found by the whole-project review at `main` `2b84fd5`. Each is in a spec and has no unit.
 
@@ -39,7 +39,7 @@ Found by the whole-project review at `main` `2b84fd5`. Each is in a spec and has
 | A11 | No CI; the differential-filter tests run only under `-m red`; `db` tests skip without Docker. | `ingestion/06-validation.md` |
 | A12 | "Quarantine above threshold pages a human": no notifier, only an exit code. | `ingestion/06-validation.md` |
 
-## 3. The review of 2026-10-15 — the other items, not chosen yet
+## 3. The review of 2026-10-15: the other items, not chosen yet
 
 Done in §52: **B1, B3, B4, B7, F1**, and the documents pass **E1–E6, F2, F3**. Done in §53: **E9**. Done in §54: **E13**. Done in §57: **B11**, **B13** (and A9 above). Done in §55: **D5** (`metricas` reads its nine views, companions and period rows in one transaction; the `0029` function check keeps its own) and half of **B8**.
 
