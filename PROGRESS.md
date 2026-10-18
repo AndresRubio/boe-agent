@@ -2174,7 +2174,7 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
-## 64. C12, a code-side check of the model's SQL before it runs: one rewrite, three send-backs, the prompt unchanged (`27f0f04ff1fd`), scored once. Done 2026-10-18, branch `chat-c12` (cut from `chat-r2` `ad88c98`), not merged
+## 64. C12, a code-side check of the model's SQL before it runs: one rewrite, three send-backs, the prompt unchanged (`27f0f04ff1fd`), scored once. Done 2026-10-18, branch `chat-c12` (cut from `chat-r2` `ad88c98`), merged into `main` 2026-10-19 (`a5c290e`)
 
 Built from `pendientes.md` C12 at the request of the session that ran §63, after two prompt rounds left the
 held-out slices at 4/10. Design:
@@ -2237,7 +2237,7 @@ Decisions:
 
 ---
 
-## 63. C9, the second prompt round: four prompt changes, a second unseen slice `inedito2`, the model re-baked as `27f0f04ff1fd` and scored once. Done 2026-10-18, branch `chat-r2` (cut from `chat-c1-c8` `c2619be`), not merged
+## 63. C9, the second prompt round: four prompt changes, a second unseen slice `inedito2`, the model re-baked as `27f0f04ff1fd` and scored once. Done 2026-10-18, branch `chat-r2` (cut from `chat-c1-c8` `c2619be`), merged into `main` 2026-10-19 (`a5c290e`)
 
 The owner said on 2026-10-18: "Run a second prompt round (C9): fix example 5's GROUP BY 1, the v_anuncio_publicado
 description, the month format and the importe_lote rule, write a new unseen slice first, then re-bake and score once."
@@ -2285,7 +2285,7 @@ Decisions:
 
 ---
 
-## 62. The chat bundle: C1–C8, B8's chat half and B10, the model re-baked as `6e4150687978` and scored once; `0037`. Done 2026-10-17, branch `chat-c1-c8`, not merged
+## 62. The chat bundle: C1–C8, B8's chat half and B10, the model re-baked as `6e4150687978` and scored once; `0037`. Done 2026-10-17, branch `chat-c1-c8`, merged into `main` 2026-10-19 (`a5c290e`)
 
 The owner said on 2026-10-17: "Go ahead with the chat bundle C1–C8 plus B8's chat half: fix them together, then re-bake
 and re-score the model once." The branch is cut from `main` `479467e`. [Design](docs/superpowers/specs/2026-10-17-unidad-chat-c1-c8-design.md)
