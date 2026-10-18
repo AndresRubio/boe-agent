@@ -8,7 +8,11 @@ rows that `pendientes.md` says go with C8 (A2b/A3b, A5's `euros_top3`).
 Every change to the prompt changes its fingerprint (`huella`), and a new fingerprint means a new
 baked model and a new score. This design therefore fixes every item first, in code and tests,
 and then bakes and scores exactly once. Nothing in it writes a migration; nothing in it touches
-5433's data or the demo copy on 5434. Status: draft, not built, not committed.
+5433's data or the demo copy on 5434. Status: draft, not built, not committed. *(2026-10-17, built:
+PROGRESS §62. One migration was added after all, `0037`, at the owner's word, when the scoring copy
+showed `0033`'s period predicate taking three grant metric views past the chat's 10 s timeout; it
+changes no column, so the fingerprint stayed `6e4150687978`. The scores and their reading are in
+§62 and in `2026-10-17-unidad-chat-c1-c8/`.)*
 
 ## 1. Measured for this design
 

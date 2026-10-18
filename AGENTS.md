@@ -27,13 +27,15 @@ commits are not reflected here.
   offline by sha256 in `tests/db/test_migraciones_congeladas.py` (`0032` and `0033` applied
   2026-10-16, §55). `0034` (A2 + A3: CPV and `es_pyme` on `contrato`, §58) is written, not
   applied (`pendientes.md` O-7), and neither are `0035` (A5: three contract metric views,
-  §60) and `0036` (A8b: `v_cobertura` with a period, §61); the next new migration is `0037`.
+  §60), `0036` (A8b: `v_cobertura` with a period, §61) and `0037` (the twelve metric views read
+  the period once, §62); the next new migration is `0038`.
 - Periods: the twelve `v_metrica_*` views take a month period through two transaction-local
   settings (`0033`; `metricas [AAAA-MM [AAAA-MM]]`, `/metricas?desde=&hasta=`); grants are dated
   by award day, contracts by BOE publication day. Since `0036` `v_cobertura` takes the same
   period (`cobertura [AAAA-MM [AAAA-MM]]`, `/cobertura?desde=&hasta=`); its rows that followed it
   end their `poblacion` in `, del periodo`. `buscar` has none (`pendientes.md` A8c), and the
-  chat cannot set a period; its prompt still names January–February (B8, C8).
+  chat cannot set a period. Since §62 its prompt names no period; the answer card prints the
+  loaded months from data, and the baked model is `boe-demo-gemma4:6e4150687978`.
 - 5433 holds BDNS and BOE for January–February 2025 (91,236 current grants, 1,648
   contracts; measured in [`hechos-medidos.md`](docs/superpowers/specs/hechos-medidos.md)).
   The rest of 2025 is not loaded; loading it is the owner's call and its cost is in
