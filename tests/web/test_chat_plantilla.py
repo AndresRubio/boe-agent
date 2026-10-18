@@ -270,6 +270,11 @@ def test_cada_salida_sin_tabla_es_una_llamada_con_su_titulo_y_su_error(resultado
     assert _texto(_entre(html, '<footer class="r-pie">', "</footer>")) == "falso · intento 2 · 1.5 s"
 
 
+def test_la_revision_del_sql_tiene_su_titulo():
+    # C12: un primer intento revisado que no tuvo reintento se enseña como las demás salidas.
+    assert TITULO_DEL_RESULTADO["revisada"] == "la revisión del SQL la devolvió al modelo"
+
+
 def test_sin_sql_es_una_llamada_informativa():
     html = _pintar(flujo.Respuesta("¿y?", "sin_sql", explicacion="no hay datos de eso",
                                    modelo="falso"))

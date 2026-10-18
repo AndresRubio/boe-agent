@@ -456,3 +456,17 @@ def test_la_marca_de_vacia_es_de_las_notas_y_no_de_otro_campo(entorno, monkeypat
     with pytest.raises(SystemExit) as exc:
         evaluar_preguntas._main(["falso"])
     assert exc.value.code == 2 and "referencia sin filas: p01" in capsys.readouterr().err
+
+
+def test_las_revisiones_se_imprimen_bajo_la_pregunta(entorno, monkeypatch, capsys):
+    # C12: qué comprobación saltó, también en un acierto.
+    monkeypatch.setattr(
+        evaluar_preguntas.flujo, "preguntar",
+        lambda pregunta, **k: Respuesta(pregunta, "filas", sql="SELECT count(*) AS n FROM concesion",
+                                        intento=2, revisiones=("intento 1: group by quitado",
+                                                               "intento 2: nombre comparado tal cual")))
+    evaluar_preguntas._main(["falso"])
+    lineas = capsys.readouterr().out.splitlines()
+    i = next(i for i, linea in enumerate(lineas) if linea.startswith("p01: "))
+    assert lineas[i + 1] == ("   revisión: intento 1: group by quitado;"
+                             " intento 2: nombre comparado tal cual")

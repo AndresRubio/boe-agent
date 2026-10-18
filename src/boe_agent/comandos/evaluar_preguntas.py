@@ -24,6 +24,8 @@ Invariantes:
   columna prohibida es una de la referencia, sale con 2 sin tocar el modelo:
   un conjunto de preguntas roto no debe gastar la corrida de un tramo que se
   puntúa una vez.
+- Bajo la línea de cada pregunta, si la revisión del SQL saltó (C12), una
+  línea `revisión:` con lo que saltó y en qué intento, acierte o no.
 - Tras las dos líneas de resultado imprime la de abstención (C6), que sólo
   describe: cuántas preguntas sin respuesta posible se contestaron `sql: null`.
 - La primera línea es la huella del prompt: el tramo reservado se puntúa
@@ -260,6 +262,8 @@ def _puntuar_el_tramo(tramo: str, dsn: str, traductor, esquema_texto: str, ejemp
         puntuaciones.append(pt)
         marca = "acierto" if pt.acierto else "fallo"
         print(f"{p.id}: {marca} (intento {r.intento}, {r.segundos} s)")
+        if r.revisiones:
+            print(f"   revisión: {'; '.join(r.revisiones)}")
         if ilegible:
             print(f"   {ilegible}")
         if pt.suma_prohibida:

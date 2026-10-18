@@ -227,6 +227,7 @@ TITULO_DEL_RESULTADO = {
     "modelo": "no hubo respuesta del modelo",
     "salida_no_valida": "la salida del modelo no es el JSON pedido (sin interpretar)",
     "cara": "la consulta no corrió: es demasiado cara",
+    "revisada": "la revisión del SQL la devolvió al modelo",
 }
 
 #: Las salidas que no son una respuesta del modelo ni de la base y van sin tarjeta

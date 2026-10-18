@@ -54,6 +54,20 @@ PREDICADO_ADJUDICATARIO = (
     "normalizar_busqueda(adjudicatario_raw) LIKE '%' || normalizar_busqueda('texto') || '%'"
 )
 
+#: La suma del dinero de un conjunto de lotes (S9): `importe_lote` se repite en cada
+#: adjudicatario del lote, y sólo la fila que representa al lote lo cuenta.
+SUMA_DE_LOTES = "sum(importe_lote) FILTER (WHERE representa_al_lote)"
+
+#: Cómo se busca cada clase de nombre. La regla de los nombres se escribe con estas formas,
+#: y la revisión del SQL (`revision`, C12) las repite al devolver una consulta que compara
+#: un nombre tal cual: el texto del prompt, y su huella, no cambian por tenerlas aquí.
+COMO_SE_BUSCA = {
+    "convocante": "v_concesion_rollup r JOIN buscar_convocantes('texto') b ON b.id = r.convocante_id",
+    "beneficiario": "JOIN buscar_entidades('texto') e ON e.nif = nif_beneficiario",
+    "organo": "buscar_organos('texto'), que da nif_organo",
+    "adjudicatario": f"{PREDICADO_ADJUDICATARIO}, que no distingue mayúsculas ni tildes",
+}
+
 REGLAS = (
     'Responde sólo con un objeto JSON {"sql": ..., "explicacion": ...}.',
     "sql es UNA consulta de PostgreSQL 16 que empieza por SELECT o WITH, o null si los datos"
@@ -63,17 +77,15 @@ REGLAS = (
     "Las filas vigentes son las de valid_to IS NULL; las vistas ya lo aplican.",
     "El dinero de una concesión es ayuda_equivalente.",
     "El dinero de contratos de un adjudicatario es sum(importe_propio); el de un conjunto de"
-    " lotes (por órgano, procedimiento, tipo o fecha) es sum(importe_lote) FILTER (WHERE"
-    " representa_al_lote), o con WHERE representa_al_lote. Sin ese filtro importe_lote nunca"
+    f" lotes (por órgano, procedimiento, tipo o fecha) es {SUMA_DE_LOTES},"
+    " o con WHERE representa_al_lote. Sin ese filtro importe_lote nunca"
     " se suma: se repite en cada adjudicatario del lote, y un lote compartido contaría una vez"
     " por cada uno.",
     "Un nombre nunca se compara tal cual con = ni con LIKE: las fuentes lo escriben en"
-    " mayúsculas, minúsculas o abreviado. Convocante: v_concesion_rollup r JOIN"
-    " buscar_convocantes('texto') b ON b.id = r.convocante_id. Beneficiario: JOIN"
-    " buscar_entidades('texto') e ON e.nif = nif_beneficiario. Convocatoria:"
-    " buscar_convocatorias('texto'), que da id_convocatoria. Órgano: buscar_organos('texto'),"
-    f" que da nif_organo. Adjudicatario: {PREDICADO_ADJUDICATARIO}, que no distingue"
-    " mayúsculas ni tildes.",
+    f" mayúsculas, minúsculas o abreviado. Convocante: {COMO_SE_BUSCA['convocante']}."
+    f" Beneficiario: {COMO_SE_BUSCA['beneficiario']}. Convocatoria:"
+    f" buscar_convocatorias('texto'), que da id_convocatoria. Órgano: {COMO_SE_BUSCA['organo']}."
+    f" Adjudicatario: {COMO_SE_BUSCA['adjudicatario']}.",
     "procedimiento_raw (y procedimientos_raw de v_metrica_procedimiento) y tipo_contrato_raw"
     " son listas cerradas: se comparan con = y su valor exacto ('Abierto', 'Negociado sin"
     " publicidad', 'Servicios'…). El texto libre (descripcion, convocatoria…) se compara con"

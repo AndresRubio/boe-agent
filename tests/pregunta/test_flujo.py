@@ -263,3 +263,60 @@ def test_un_error_de_postgres_fuera_de_la_ejecucion_no_escapa(preguntar, monkeyp
     r = preguntar(falso)
     assert (r.resultado, r.error) == ("error", "UndefinedTable")
     assert len(falso.llamadas) == 1
+
+
+# --- C12: la revisión del SQL antes de correrlo ---------------------------------------------
+
+LOTE = "SELECT sum(importe_lote) AS s FROM v_adjudicacion"
+LOTE_BIEN = "SELECT sum(importe_lote) FILTER (WHERE representa_al_lote) AS s FROM v_adjudicacion"
+
+
+def test_un_group_by_de_solo_agregados_se_quita_y_corre_al_primer_intento(preguntar):
+    falso = Falso(_t("SELECT count(*) AS n FROM concesion GROUP BY 1"))
+    r = preguntar(falso)
+    assert (r.resultado, r.intento, r.sql) == ("filas", 1, "SELECT count(*) AS n FROM concesion")
+    assert r.revisiones == ("intento 1: group by quitado",)
+    assert len(falso.llamadas) == 1
+
+
+def test_una_suma_de_lotes_sin_filtro_vuelve_al_modelo_sin_tocar_la_base(preguntar):
+    falso = Falso(_t(LOTE), _t(LOTE_BIEN))
+    abiertas = []
+
+    def contada():
+        abiertas.append(1)
+        return conectar(preguntar.dsn)
+    r = preguntar(falso, conectar_chat=contada)
+    assert (r.resultado, r.intento, r.sql) == ("filas", 2, LOTE_BIEN)
+    assert len(abiertas) == 1                         # sólo el segundo intento abrió
+    pista = falso.llamadas[1][0][-1].contenido
+    assert "representa_al_lote" in pista
+    assert r.revisiones == ("intento 1: importe_lote sin representa_al_lote",)
+
+
+def test_en_el_segundo_intento_lo_revisado_corre_igual(preguntar):
+    falso = Falso(_t(LOTE), _t(LOTE))
+    r = preguntar(falso)
+    assert (r.resultado, r.intento, r.sql) == ("filas", 2, LOTE)
+    assert r.revisiones == ("intento 1: importe_lote sin representa_al_lote",
+                            "intento 2: importe_lote sin representa_al_lote")
+
+
+def test_sin_tiempo_para_el_reintento_se_ensena_la_revision(preguntar):
+    falso = Falso(_t(LOTE), _t(LOTE_BIEN))
+    r = preguntar(falso, presupuesto=120.0, reloj=_reloj(0.0, 0.0, 105.0, 105.0))
+    assert len(falso.llamadas) == 1
+    assert (r.resultado, r.intento, r.sql) == ("revisada", 1, LOTE)
+    assert "representa_al_lote" in r.error
+    assert r.aviso == flujo.MENSAJE_SIN_TIEMPO.format(segundos=120.0)
+
+
+def test_si_el_modelo_no_responde_al_reintento_se_ensena_la_revision(preguntar):
+    falso = Falso(_t(LOTE), ModeloNoResponde("http://x:1", "ReadTimeout"))
+    r = preguntar(falso)
+    assert (r.resultado, r.intento, r.sql) == ("revisada", 1, LOTE)
+    assert r.aviso == flujo.MENSAJE_SIN_TIEMPO.format(segundos=120.0)
+
+
+def test_sin_nada_que_revisar_no_hay_revisiones(preguntar):
+    assert preguntar(Falso(_t("SELECT 1 AS n"))).revisiones == ()
