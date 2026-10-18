@@ -312,6 +312,26 @@ def test_la_pregunta_tecleada_sale_tapada_y_no_se_registra_entera(demo, capsys):
     assert "<table" in html                            # la respuesta sigue entera
 
 
+@pytest.mark.parametrize("separador", ("\n", "\t", "\r", "\r\n"))
+@pytest.mark.parametrize("forma, crudo", (
+    ("12345678Z", "12345678"), ("X1234567L", "1234567"), ("12.345.678-Z", "12.345.678"),
+))
+def test_el_registro_tapa_antes_de_escapar_un_salto_de_linea(demo, capsys, separador, forma,
+                                                             crudo):
+    # Revisión adversaria: `json.dumps` escribe un salto de línea como `\n`, y tapar la
+    # línea ya escrita no veía el borde izquierdo de `\n12345678Z`. Se tapan la pregunta y
+    # el SQL (que el modelo copia de ella) antes de escribir la línea.
+    texto = f"concesiones de{separador}{forma}"
+    traductor = Falso(f"SELECT 1 AS n WHERE 'de{separador}{forma}' <> ''")
+    _preguntar(demo, traductor, q=texto)
+    salida = capsys.readouterr().out
+    registro = json.loads(salida.strip().splitlines()[-1])
+    assert crudo not in salida
+    assert crudo not in registro["pregunta"] and "****" in registro["pregunta"]
+    assert crudo not in registro["sql"] and "****" in registro["sql"]
+    assert registro["resultado"] == "filas"
+
+
 def test_una_pregunta_de_500_caracteres_llega_al_modelo(demo):
     traductor = Contador("SELECT 1")
     html = _preguntar(demo, traductor, q="a" * 500)

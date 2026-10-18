@@ -354,6 +354,21 @@ class Configuracion:
     periodo: tuple[str, ...] = ()
 
 
+def linea_de_registro_tapada(r: flujo.Respuesta) -> str:
+    """La línea de registro de `r` con lo que el visitante tecleó y lo que el modelo
+    copió de ello (la pregunta y el SQL) ya tapados.
+
+    Por qué se tapa antes de escribir la línea (revisión adversaria, 2026-10-18):
+    `json.dumps` escribe un salto de línea, un tabulador o un retorno como `\\n`,
+    `\\t` o `\\r`, y la `n` de `\\n12345678Z` pega el DNI a una letra: la máscara
+    ya no ve su borde izquierdo. La pasada sobre la línea entera se queda detrás,
+    por si un campo nuevo llega sin tapar."""
+    tapada = replace(
+        r, pregunta=enlaces.enmascarar_personas(r.pregunta),
+        sql=None if r.sql is None else enlaces.enmascarar_personas(r.sql))
+    return enlaces.enmascarar_personas(flujo.linea_de_registro(tapada))
+
+
 def crear_app(config: Configuracion) -> FastAPI:
     """La app con sus rutas. No conecta hasta la primera petición."""
     app = FastAPI(title="boe-agent · demo", docs_url=None, redoc_url=None, openapi_url=None)
@@ -593,8 +608,7 @@ def crear_app(config: Configuracion) -> FastAPI:
                 conectar_chat=lambda: conectar(config.dsn_chat),
                 esquema_texto=config.esquema_texto, ejemplos=config.ejemplos,
                 presupuesto=config.presupuesto, coste_maximo=config.coste_maximo)
-            # El registro tapa lo que el visitante tecleó y lo que el modelo copió de ello.
-            print(enlaces.enmascarar_personas(flujo.linea_de_registro(r)), flush=True)
+            print(linea_de_registro_tapada(r), flush=True)
         return respuesta_del_chat(request, texto, r, sin=sin)
 
     return app
