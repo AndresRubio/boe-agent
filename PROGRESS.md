@@ -2183,11 +2183,11 @@ remaining topics". The branch is cut from `main` `6b49579`. [Design](docs/superp
 applied; no live request.
 
 Facts:
-- **The same view, the same columns.** `0036` re-creates `v_cobertura` from `0032`'s body with the period predicate,
+- `0036` re-creates the same `v_cobertura`, with the same columns, from `0032`'s body plus the period predicate,
   and `v_periodo` gains a `marca` column. The chat reads `v_cobertura` and its schema text lists the columns, so they
   could not change (fingerprint `3ef39f777eb8`); a test compares the chat's schema text before and after `0036`.
   With no period set, `0032`'s 149 rows come back byte for byte and one row is new.
-- **What follows the period.** Under a period, 31 of the 33 rows without `ventana` follow it: grants by award day,
+- Of the 33 rows without `ventana`, 31 follow a period: grants by award day,
   contracts by BOE publication day (a lot whole), L0, queue and observation rows by their `ventana`, compared as ISO
   text so a value the CHECK admits but the calendar does not never reaches a `::date`. Their `poblacion` ends in
   `, del periodo`. The windowed rows return only the period's windows. `beneficiario sin tipo de entidad` and
@@ -2195,13 +2195,13 @@ Facts:
 - **A new companion**, `contrato sin fecha de publicación`: current contracts whose announcement has no L0 row, which
   a period drops from every contracts figure. Never periodised; 0/1,648 today. It is one more figure the prompt's
   list does not name (C8 is now four short).
-- **The reporters.** Under a period, `metricas` prints each libro's companions in two blocks, `(del periodo)` and
+- Under a period, `metricas` prints each libro's companions in two blocks, `(del periodo)` and
   `(de todo lo cargado, no tienen fecha)`; without one, the report is the same plus the new row (one line in each of
   the seven contracts companion blocks). `cobertura [AAAA-MM [AAAA-MM]]` and `/cobertura?desde=&hasta=` take the
   same months as `metricas`, with the same usage errors and 400 page. `Periodo` and its helpers moved to
   `dominio/periodo.py`. Asked for a period on a base without `0036`, both commands exit 2 and the pages answer 503,
   naming it. `ficha`, `cola estado` and the chat set no period and print what they printed, plus the new row.
-- **Cost.** As first written, `0036` read in 2.1–2.2 s with no period, against 1.42–1.64 s for `0032`; three branches
+- As first written, `0036` read in 2.1–2.2 s with no period, against 1.42–1.64 s for `0032`; three branches
   now carry two arms behind a one-time gate (the `0032` body when nothing is set), and the new row is a `LEFT JOIN`.
   It reads in 1.50–1.57 s on 5433, and the chat's two-book card in 1.48–1.55 s. The predicate reads its bounds once
   through scalar subqueries; `0033`'s per-row form is slower under a period, recorded as R-8.
@@ -2350,7 +2350,7 @@ test changed, apart from one line number in a test comment.
   - `tests/fixtures/README.md`: "sesenta líneas más abajo" was about 78 lines before this pass.
   - Typo "anotates" in the revision-correcciones spec.
 
-## 58. A2 + A3 — what was bought (CPV) and whether the winner is an SME (`es_pyme`), stored on `contrato`. Done 2026-10-16, branch `a2-a3`
+## 58. A2 + A3: what was bought (CPV) and whether the winner is an SME (`es_pyme`), stored on `contrato`. Done 2026-10-16, branch `a2-a3`
 
 Asked of a side session on 2026-10-16, after §57, as the next unit of the January–February finish (O-2 waits).
 The branch is cut from `main` `56446b4`. [Design](docs/superpowers/specs/2026-10-16-unidad-a2-a3-cpv-pyme-design.md),
@@ -2434,7 +2434,7 @@ SME. `0010`'s header still says `cpv` and `es_pyme` have no column; it is frozen
 
 ---
 
-## 57. A9, B11, B13 — the cheap fixes: "compromisos, no pagos" everywhere, empty BOE days are not failures, metrics by money. Done 2026-10-16, branch `arreglos-baratos`
+## 57. A9, B11, B13, the cheap fixes: "compromisos, no pagos" everywhere, empty BOE days are not failures, metrics by money. Done 2026-10-16, branch `arreglos-baratos`
 
 The owner said on 2026-10-16 that the app is to be finished on January–February before more months load (O-2
 waits), and of the proposed order chose "fix cheap fixes". The branch was cut from `main` `d686345`, and `main`
@@ -2490,7 +2490,7 @@ Not done here: the web pages were checked by tests, not in a browser (the demo r
 
 ---
 
-## 56. The test template — one migrated database per session, copied to each test that asks for it. Done 2026-10-16, branch `plantilla-tests`
+## 56. The test template: one migrated database per session, copied to each test that asks for it. Done 2026-10-16, branch `plantilla-tests`
 
 Asked by the owner on 2026-10-16 ("improve [the test setup] to avoid spending so much time"). Cut from `main`
 `4efe6d6`; `main` merged back in at `d686345` (A8, `0033`) before the last run.
@@ -2532,7 +2532,7 @@ Facts:
 
 ---
 
-## 55. O-1 and A8 — `0032` applied, and the metrics take a month period that every report states. Done 2026-10-16, branch `a8-periodo`
+## 55. O-1 and A8: `0032` applied, and the metrics take a month period that every report states. Done 2026-10-16, branch `a8-periodo`
 
 Started on 2026-10-16 when the owner, shown the pending list and the suggested order (O-1, then A8 with B8, then
 O-2), said "do it yourself". The branch is cut from `main` `4efe6d6`.
@@ -2602,7 +2602,7 @@ copy is re-rolled.
 
 ---
 
-## 54. E13 — the citations E9's copies showed to be wrong, annotated where they stand. Done 2026-10-16, branch `e13-citas-corregidas`
+## 54. E13: the citations E9's copies showed to be wrong, annotated where they stand. Done 2026-10-16, branch `e13-citas-corregidas`
 
 Started from the E9 session on 2026-10-16, once the owner had merged and pushed `e9-notas-citadas` (`main`
 `bb352c8`); the branch is cut from there.
@@ -2648,7 +2648,7 @@ Also changed: `pendientes.md` marks E13 done; the copies' README says so under i
 
 ---
 
-## 53. E9 — what tracked files cite in `.superpowers/`, copied into the repository. Done 2026-10-16, branch `e9-notas-citadas`
+## 53. E9: what tracked files cite in `.superpowers/`, copied into the repository. Done 2026-10-16, branch `e9-notas-citadas`
 
 Asked for by the owner on 2026-10-16. They asked why `docs/superpowers/` and `.superpowers/` both exist; the answer
 ended on E9 of [`pendientes.md`](docs/superpowers/specs/pendientes.md), and they said *"do it"*.
@@ -2675,7 +2675,7 @@ Facts:
   finding, re-checked two attributions (m-14, I-6) and each "citation is wrong" claim before recording it, and copied
   three passages the agents' reports showed were missing (unit 5's Q4 whole and its open questions D-1 to D-7, unit
   6's teeth-review H1);
-- **a trap worth knowing**: in this environment the shell's `grep` skips gitignored files, so a search inside
+- in this environment the shell's `grep` skips gitignored files, so a search inside
   `.superpowers/` finds nothing; `/usr/bin/grep` finds it. The first search for E9's ids reported them missing;
 - docs only: no code, migration or test changed, so the suite was not re-run (no test reads `docs/`; checked with
   `git grep`). It stands at 3,649;
@@ -2693,7 +2693,7 @@ Also changed: `AGENTS.md` gains a Conventions line (cite tracked files only; whe
 
 ---
 
-## 52. The whole-project review, and its first fixes — B1, B3, B4, B7, F1 and the documents pass. Done 2026-10-15, branch `revision-correcciones`
+## 52. The whole-project review, and its first fixes: B1, B3, B4, B7, F1 and the documents pass. Done 2026-10-15, branch `revision-correcciones`
 
 Asked for by the owner on 2026-10-15, in two steps. First a review: *"I need to know if the implementation is finished
 according the specs without taking into account aws deployment. Search for business logic that it is not ok or needed
@@ -2826,7 +2826,7 @@ deselected**, the same count (no test added; two expectations changed, one asser
 
 ---
 
-## 51. Decision B — one copy of each test, not two. Done 2026-10-15, branch `poda-tests-b`
+## 51. Decision B: one copy of each test, not two. Done 2026-10-15, branch `poda-tests-b`
 
 Asked for by the owner on 2026-10-14: *"I do not want repeated tests."* That approves **Decision B** of the test review
 (`docs/superpowers/specs/2026-10-13-revision-de-tests.md` §3) and reverses the BDD design's "Overlap is accepted". For each
@@ -2923,19 +2923,19 @@ Moved into the side that stays, each red under its mutation and green restored:
 ### What the adversarial review found
 
 Opus, on `3113423`.
-- **Scope.** It re-checked 64 deleted assertions across the five groups with mutations of its own, and re-ran 25 folds.
+- It re-checked 64 deleted assertions across the five groups with mutations of its own, and re-ran 25 folds.
   Every fold was red under its mutation and green restored.
-- **The rest holds.** Every "Keep regardless" item exists and passes. Every remaining feature is bound. The deletions left
+- Every "Keep regardless" item exists and passes. Every remaining feature is bound. The deletions left
   no step, fixture or helper dead.
-- **One gap, fixed.** It was in the half-migrated-base row, the one row where the table deleted both sides.
+- It found one gap, now fixed, in the half-migrated-base row, the one row where the table deleted both sides.
   - The READ ONLY test catches a write that is undone. It doesn't catch completitud running `aplicar` on a writable base
     and swallowing `ReadOnlySqlTransaction`: under that, the whole suite stayed green.
   - `test_barrido.py::TestCompletitudEsDeSoloLectura::test_no_aplica_las_migraciones_pendientes` is back, with its helper.
     Its positive control is stronger: the NUNCA INTENTADOS line with "365 de 365", not a bare "365".
   - It alone goes red under that mutation, and under a mode that aborts before reading.
   - The feature text and the READ ONLY docstring now say which test catches which.
-- **The P7 deviation holds.** The table said to keep the step; B5 kept the unit side instead, and its mutations back that.
-- **Left as they were:**
+- The P7 deviation holds. The table said to keep the step; B5 kept the unit side instead, and its mutations back that.
+- Left as they were:
   - documentation constants that were already dead at `cb0c0e0`;
   - the misleading `test_ninguna_fila_trae_porcentaje` (below).
 
@@ -2953,7 +2953,7 @@ Opus, on `3113423`.
 
 ---
 
-## 50. Lint and type checking — ruff and mypy configured, every finding fixed. Done 2026-10-14, branch `lint-tipos`
+## 50. Lint and type checking: ruff and mypy configured, every finding fixed. Done 2026-10-14, branch `lint-tipos`
 
 Asked for by the owner on 2026-10-14: *"configure lint and type check"*, then *"fix all"* for the open points. Numbered 50
 because §49 is held for `aws-demo` (its §48 must become §49). No migration, no live request, no database outside
@@ -2982,9 +2982,9 @@ testcontainers.
   - One override: `docker` has no stubs.
   - Two `Any`, each explained in place: `json.loads` in `test_backfill._cargar`, and the `**overrides` bag in
     `test_concesiones_versionadas._cuarentenar`.
-- **Behaviour.** Where a "cannot happen" case used to raise `TypeError`/`AttributeError`, it now raises
+- Where a "cannot happen" case used to raise `TypeError`/`AttributeError`, it now raises
   `AssertionError`. Nothing runs with `python -O`.
-- **Open.** No CI runs either command; they are run by hand like the suite. mypy runs at default strictness
+- Still open: no CI runs either command; they are run by hand like the suite. mypy runs at default strictness
   (`--strict` reported 416 errors on `src/` at the start).
 
 ---

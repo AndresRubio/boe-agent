@@ -57,7 +57,7 @@ is a symlink to it, for agents that read skills from there). **`[read-only]`** a
 and writes nothing to the database.
 
 ```bash
-uv sync --extra dev                                                              # Python 3.12, uv only -- never pip
+uv sync --extra dev                                                              # Python 3.12, uv only, never pip
 uv run pytest                                                                    # offline suite; `red` deselected by default
 uv run pytest -m red                                                             # [live] the live-API tests
 uv run ruff check                                                                # lint: defects only (E4/E7/E9, F, W, B), no style rules
@@ -104,15 +104,15 @@ names its code and says why.
 ## Architecture
 
 ```
-dominio/         errores · canonico · mascara · nif · calendario -- one definition each, stdlib only
+dominio/         errores · canonico · mascara · nif · calendario: one definition each, stdlib only
 red/             http: Cliente, fetch + validate. Knows no source.
 fuentes/         source-specific knowledge: URLs, endpoints, response shapes (bdns · boe)
 parseo/          pure parsers: a record in, objects out, nothing opened
 db/              conexion · migraciones · taxonomias · paginas_redactadas ·
                  documentos_integros · conteos · observaciones_boe ·
                  concesiones_versionadas · entidades · contratos
-pregunta/        the demo's text-to-SQL: allowlists, pre-check, execution, Ollama client — imports only db/ and dominio/
-web/             the demo's FastAPI app — only comandos/web.py imports it
+pregunta/        the demo's text-to-SQL: allowlists, pre-check, execution, Ollama client; imports only db/ and dominio/
+web/             the demo's FastAPI app; only comandos/web.py imports it
 comandos/        the `python -m` entry points, one per unit. Nothing below them imports them; `web/` uses their readers and line-builders.
 migraciones/     NNNN_*.sql, applied in filename order, checksum-verified
 ```
@@ -234,3 +234,10 @@ table takes a new migration; editing a frozen one would break its checksum.
   copied in [`docs/superpowers/notas-citadas/`](docs/superpowers/notas-citadas/README.md),
   where `.superpowers/sdd/X` resolves at `notas-citadas/X`. Cite tracked files only; a
   decision or a measurement that matters goes into a tracked doc.
+- **Prose follows the humanizer rules** ([blader/humanizer](https://github.com/blader/humanizer)),
+  whichever agent writes it: docs, specs, `PROGRESS.md` sections, commit messages and PR bodies,
+  in Spanish as in English. Lead with the point, in plain sentences that name who acts. Join
+  clauses with a period, comma, colon or parentheses instead of a dash, and leave out contrasts
+  against a claim nobody made, one-line closers, stock AI words and decorative bold. A rewrite
+  changes prose only: every number, date, migration number, hash, code span, path, link and
+  quotation stays as it is, and so do en-dash ranges such as `enero–febrero`.
