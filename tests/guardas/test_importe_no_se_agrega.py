@@ -22,10 +22,15 @@ un registro rechazado, `importe` incluido, así que
 `sum((parcial->>'importe')::numeric)` es SQL real que alguien de este
 proyecto puede escribir, no un caso de laboratorio.
 
-Límite conocido y deliberado: el escáner no resuelve alias de columna
+Límites conocidos y deliberados: el escáner no resuelve alias de columna
 definidos en un CTE (`WITH x AS (SELECT importe AS total_bruto ...) SELECT
-sum(total_bruto) ...` se colaría). Cubrir eso exigiría analizar SQL de
-verdad, no buscar un patrón de texto, y eso es una herramienta distinta.
+sum(total_bruto) ...` se colaría) ni en una subconsulta del FROM (`SELECT
+sum(t) FROM (SELECT importe AS t FROM concesion) s`, igual). Tampoco mira los
+agregados que no están en `AGREGADOS` (`count`, que cuenta y no suma dinero,
+`string_agg`, `bool_and`, `regr_*`, `corr`, `covar_*`…), un agregado definido
+por alguien ni el SQL armado en una cadena (`format('sum(%I)', 'importe')`).
+Cubrir eso exigiría analizar SQL de verdad, no buscar un patrón de texto, y
+eso es una herramienta distinta.
 """
 
 import re
@@ -50,20 +55,33 @@ RAIZ = Path(__file__).resolve().parents[2]
 # `importe_total` no cuentan, y sí `c.importe`, `"importe"` y la forma extraída
 # de JSON, `parcial->>'importe'`.
 #
+# Desde la revisión adversaria (2026-10-18) los agregados son los de
+# `AGREGADOS`: también los de dispersión, los que juntan en un array o un JSON y
+# los de conjunto ordenado, cuyo `importe` va en `WITHIN GROUP (ORDER BY ...)`,
+# que se mira como un segundo argumento. El nombre puede ir entre comillas
+# (`"sum"(importe)`), con su esquema (`pg_catalog.sum`) y con espacio o salto de
+# línea antes del paréntesis.
+#
 # `total` no está en la alternancia: no es una función de agregado SQL, y
 # una rama que nunca puede acertar en código real solo añade superficie
 # para un falso positivo el día que alguien nombre una columna o variable
 # `total(...)`.
-INICIO_DE_AGREGADO = re.compile(r"\b(?:sum|avg|min|max)\s*\(", re.IGNORECASE)
+AGREGADOS = ("sum", "avg", "min", "max", "stddev", "stddev_pop", "stddev_samp", "variance",
+             "var_pop", "var_samp", "array_agg", "jsonb_agg", "json_agg", "percentile_cont",
+             "percentile_disc", "mode")
+INICIO_DE_AGREGADO = re.compile(
+    rf'(?<![\w"])"?(?:{"|".join(AGREGADOS)})(?!\w)"?\s*\(', re.IGNORECASE)
+DENTRO_DEL_GRUPO = re.compile(r"\s*WITHIN\s+GROUP\s*\(", re.IGNORECASE)
 IMPORTE_SUELTO = re.compile(r"(?<!\w)importe(?!\w)", re.IGNORECASE)
 #: Sólo en los CSV con SQL del chat: el dinero de un contrato se suma por lote
 #: (`importe_lote` donde `representa_al_lote`) o por adjudicatario (`importe_propio`).
 IMPORTE_ADJUDICACION_SUELTO = re.compile(r"(?<!\w)importe_adjudicacion(?!\w)", re.IGNORECASE)
 
 
-def _argumento(texto: str, abre: int) -> str:
+def _argumento(texto: str, abre: int) -> tuple[str, int]:
     """Lo que hay entre el paréntesis de `texto[abre]` y el que lo cierra, sin
-    ellos; hasta el final de `texto` si no se cierra."""
+    ellos, y la posición tras el que cierra; hasta el final de `texto` si no se
+    cierra."""
     profundidad = 0
     for i in range(abre, len(texto)):
         if texto[i] == "(":
@@ -71,8 +89,8 @@ def _argumento(texto: str, abre: int) -> str:
         elif texto[i] == ")":
             profundidad -= 1
             if profundidad == 0:
-                return texto[abre + 1:i]
-    return texto[abre + 1:]
+                return texto[abre + 1:i], i + 1
+    return texto[abre + 1:], len(texto)
 
 
 def _agregados_de_importe(texto: str, *, con_importe_adjudicacion: bool = False) -> list[str]:
@@ -92,7 +110,11 @@ def _agregados_de_importe(texto: str, *, con_importe_adjudicacion: bool = False)
         patrones.append(IMPORTE_ADJUDICACION_SUELTO)
     hallados = []
     for inicio in INICIO_DE_AGREGADO.finditer(texto):
-        argumento = _argumento(texto, inicio.end() - 1)
+        argumento, fin = _argumento(texto, inicio.end() - 1)
+        grupo = DENTRO_DEL_GRUPO.match(texto, fin)
+        if grupo:
+            orden, _ = _argumento(texto, grupo.end() - 1)
+            argumento = f"{argumento}) WITHIN GROUP ({orden}"
         if any(p.search(argumento) for p in patrones):
             hallados.append(f"{inicio.group(0)}{argumento})")
     return hallados
@@ -218,9 +240,47 @@ class TestElEscanerMismo:
         # que seguir pasando con la misma justificación.
         assert not _agregados_de_importe(fragmento)
 
+    # Revisión adversaria (2026-10-18): un espacio ante el paréntesis, más agregados, el
+    # nombre entre comillas o con esquema, y el ORDER BY de un agregado de conjunto ordenado.
+    @pytest.mark.parametrize("fragmento", [
+        "SUM (importe)",
+        "sum\n(importe)",
+        "percentile_cont(0.5) WITHIN GROUP (ORDER BY importe)",
+        "percentile_disc(0.9) within group (order by c.importe desc)",
+        "mode() WITHIN GROUP (ORDER BY importe)",
+        "stddev(importe)",
+        "stddev_pop(importe)",
+        "stddev_samp(importe)",
+        "variance(importe)",
+        "var_pop(importe)",
+        "var_samp(importe)",
+        "array_agg(importe)",
+        "jsonb_agg(importe)",
+        "json_agg(importe)",
+        '"sum"(importe)',
+        '"SUM" (importe)',
+        "pg_catalog.sum(importe)",
+        "sum(importe) OVER (PARTITION BY nivel1)",
+    ])
+    def test_detecta_mas_agregados_y_formas(self, fragmento):
+        assert _agregados_de_importe(fragmento)
+
+    @pytest.mark.parametrize("fragmento", [
+        "percentile_cont(0.5) WITHIN GROUP (ORDER BY ayuda_equivalente)",
+        "mode() WITHIN GROUP (ORDER BY importe_lote)",
+        "percentile_cont(0.5) WITHIN GROUP (ORDER BY x) FILTER (WHERE importe > 0)",
+        "array_agg(ayuda_supera_importe)",
+        "summary(importe)",
+        "maximo(importe)",
+        "count(importe)",          # contar no suma dinero (docstring)
+    ])
+    def test_no_marca_lo_que_no_agrega_importe(self, fragmento):
+        assert not _agregados_de_importe(fragmento)
+
     @pytest.mark.parametrize("fragmento", [
         "sum(importe_adjudicacion)",
         "SUM(a.importe_adjudicacion)",
+        "percentile_cont(0.5) WITHIN GROUP (ORDER BY importe_adjudicacion)",
         "sum(DISTINCT v_adjudicacion.importe_adjudicacion)",
         "avg(coalesce(importe_adjudicacion, 0))",
         "sum(importe)",
