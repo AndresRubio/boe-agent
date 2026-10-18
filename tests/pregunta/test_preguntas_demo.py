@@ -65,6 +65,15 @@ def test_p10_prohibe_la_suma_de_los_dos_libros():
         " WHERE nif = 'A28006104'")
 
 
+def test_p17_no_pide_orden():
+    # La pregunta («¿cuánto … en el último día de cada mes?») no pide un orden; la primera
+    # puntuación de 6e4150687978 la falló sólo por él. Cambiado el 2026-10-17, y las notas
+    # lo dicen.
+    (p17,) = [p for p in evaluacion.cargar_preguntas() if p.id == "p17"]
+    assert p17.orden is False
+    assert "2026-10-17" in p17.notas and "6e4150687978" in p17.notas
+
+
 def test_ninguna_referencia_devuelve_un_cociente_solo():
     """Una tasa se da con sus dos cifras (diseño de las páginas §4): ninguna
     referencia divide; p29 pide la parte y el total, en dos columnas."""
