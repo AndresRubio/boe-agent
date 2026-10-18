@@ -126,6 +126,40 @@ def test_enmascarar_personas_con_prefijo_es_o_en_grupos(entrada, salida):
     assert enmascarar_personas(entrada) == salida
 
 
+@pytest.mark.parametrize("entrada, salida", (
+    # Revisión adversaria (2026-10-18). Un `*` ya no tapa el borde: el negrita de
+    # markdown, o una máscara al lado, no deja un NIF entero.
+    ("**12345678Z**", "******5678***"),
+    ("**X1234567L**", "******4567***"),
+    ("*12345678Z*", "*****5678**"),
+    ("**K1234567A**", "******4567***"),
+    ("****5678*12345678Z", "****5678*****5678*"),
+    ("**12.345.678-Z**", "******5678***"),
+    ("*X-1234567-L*", "*****4567**"),
+    ("**12 345 678Z**", "******5678***"),
+    # El NIE con espacio o guion tras la letra, en cualquier caja.
+    ("X 1234567L", "****4567*"),
+    ("X 1234567-L", "****4567*"),
+    ("x 1234567 L", "****4567*"),
+    ("z-1234567 L", "****4567*"),
+    # Los prefijos pegados: ES también ante K, L o M; NIF, DNI y NIE.
+    ("ESK1234567Z", "ES****4567*"),
+    ("ESL12ABCD5E", "ES****BCD5*"),
+    ("NIF12345678Z", "NIF****5678*"),
+    ("DNI12345678Z", "DNI****5678*"),
+    ("dni12345678z", "dni****5678*"),
+    ("NIEX1234567L", "NIE****4567*"),
+    ("nifK1234567A", "nif****4567*"),
+    # Un punto ante la letra y las comas de los miles.
+    ("12.345.678.Z", "****5678*"),
+    ("12345678.Z", "****5678*"),
+    ("12,345,678Z", "****5678*"),
+    ("12,345,678-Z", "****5678*"),
+))
+def test_enmascarar_personas_tras_la_revision(entrada, salida):
+    assert enmascarar_personas(entrada) == salida
+
+
 @pytest.mark.parametrize("texto", (
     "ES 2025",
     "ES2025",
@@ -146,6 +180,20 @@ def test_enmascarar_personas_con_prefijo_es_o_en_grupos(entrada, salida):
     "1234 5678 Z",
     "12.345.678 Z",
     "12345678 z",
+    # Los vecinos de lo que tapa la revisión de 2026-10-18.
+    "y 1234567 a",
+    "**12.345.678**",
+    "**importe 12345678**",
+    "**MOVILIDAD**",
+    "12,345,678 euros",
+    "12,345,678",
+    "1,234,567Z",
+    "12.345.678. A continuación",
+    "NIFA08435356",
+    "ESA08435356",
+    "2025-01-15",
+    "15/01/2025",
+    "**A08435356**",
 ))
 def test_enmascarar_personas_deja_las_formas_vecinas(texto):
     assert enmascarar_personas(texto) == texto

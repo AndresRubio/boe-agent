@@ -111,7 +111,7 @@ CREATE SCHEMA demo_chat;
 GRANT USAGE ON SCHEMA demo_chat TO boe_demo_chat;
 
 -- La máscara de web/enlaces.py (enmascarar_personas) en SQL: cada NIF de persona física
--- dentro del texto, como token entero (ni pegado a [0-9A-Za-z*] ni troceado), pasa a
+-- dentro del texto, como token entero (ni pegado a [0-9A-Za-z] ni troceado), pasa a
 -- '****' + sus caracteres 5.º a 8.º en mayúsculas + '*': 12345678Z → ****5678*,
 -- nif:X1234567L → nif:****4567*, 12.345.678-Z → ****5678*, K1234567A → ****4567*. Lo demás
 -- queda igual: un CIF, una máscara, MOVILIDAD (forma de M sin dígito, A1). NULL es NULL
@@ -130,11 +130,21 @@ GRANT USAGE ON SCHEMA demo_chat TO boe_demo_chat;
 -- son nueve, los que admite regexp_replace. El residuo es el de Python: un grupo, un
 -- espacio y una letra (12 345 678 Z) no se tapan.
 --
+-- Revisión adversaria (2026-10-18), igual que en Python: un `*` es un borde como otro
+-- (**12345678Z**); el NIE admite un espacio tras la X, Y o Z y la inicial en minúscula
+-- también con el espacio ante la letra (X 1234567L, x 1234567 L); un punto puede ir ante la
+-- letra (12.345.678.Z); los grupos de 2, 3 y 3 admiten comas (12,345,678Z); y los prefijos
+-- pegados son ES, NIF, DNI y NIE, en cualquier caja, también ante K/L/M. Ninguno añade un
+-- grupo de captura. Lo que se sabe que no tapa (cifras que no son ASCII, separadores que
+-- no son espacio, guion, punto o coma) está en el comentario de _CON_SEPARADORES.
+--
 -- La otra pasada, enmascarar_rgat, tapa los K/L/M del RGAT de _TOKEN, cuyo cuerpo admite
 -- letras: la máscara las pone en mayúsculas, y regexp_replace no cambia una letra de caja,
 -- así que va aparte y sólo se llama si el texto tiene uno. Corre antes que la de los
 -- separadores, al revés que en Python, y da lo mismo: los bordes impiden que un token de una
--- pise uno de la otra, y una máscara (con sus `*`) no deja casar nada a su lado.
+-- pise uno de la otra, y una máscara no deja casar nada a su lado: sus cuatro cifras van
+-- entre `*` y ninguna forma acepta un `*` tras una cifra. Su prefijo pegado (ES, NIF, DNI,
+-- NIE) vuelve tal cual en token[1].
 --
 -- LANGUAGE sql de una sola expresión, sin STRICT: el planificador la despliega en la
 -- consulta (una llamada por fila costaría segundos en concesion). Sin un dígito no hay NIF
@@ -142,13 +152,14 @@ GRANT USAGE ON SCHEMA demo_chat TO boe_demo_chat;
 CREATE FUNCTION demo_chat.enmascarar_rgat(texto text) RETURNS text
     LANGUAGE sql IMMUTABLE PARALLEL SAFE STRICT
 AS $$
-    SELECT string_agg(t.trozo || coalesce('****' || upper(substr(m.token[1], 5, 4)) || '*', ''),
+    SELECT string_agg(t.trozo || coalesce(coalesce(m.token[1], '') || '****'
+                                          || upper(substr(m.token[2], 5, 4)) || '*', ''),
                       '' ORDER BY t.n)
     FROM unnest(regexp_split_to_array(texto,
-             '(?<![0-9A-Za-z*])[KLMklm](?=[0-9A-Za-z]{0,6}[0-9])[0-9A-Za-z]{7}[A-Za-z](?![0-9A-Za-z*])'
+             '(?<![0-9A-Za-z])(?:[Ee][Ss]|[Nn][Ii][FfEe]|[Dd][Nn][Ii])?[KLMklm](?=[0-9A-Za-z]{0,6}[0-9])[0-9A-Za-z]{7}[A-Za-z](?![0-9A-Za-z])'
          )) WITH ORDINALITY AS t (trozo, n)
     LEFT JOIN regexp_matches(texto,
-             '(?<![0-9A-Za-z*])([KLMklm](?=[0-9A-Za-z]{0,6}[0-9])[0-9A-Za-z]{7}[A-Za-z])(?![0-9A-Za-z*])',
+             '(?<![0-9A-Za-z])([Ee][Ss]|[Nn][Ii][FfEe]|[Dd][Nn][Ii])?([KLMklm](?=[0-9A-Za-z]{0,6}[0-9])[0-9A-Za-z]{7}[A-Za-z])(?![0-9A-Za-z])',
              'g') WITH ORDINALITY AS m (token, n) USING (n)
 $$;
 
@@ -156,14 +167,14 @@ CREATE FUNCTION demo_chat.enmascarar(texto text) RETURNS text
     LANGUAGE sql IMMUTABLE PARALLEL SAFE
 AS $$
     SELECT CASE WHEN texto !~ '[0-9]' THEN texto ELSE regexp_replace(
-        CASE WHEN texto ~ '(?<![0-9A-Za-z*])[KLMklm](?=[0-9A-Za-z]{0,6}[0-9])[0-9A-Za-z]{7}[A-Za-z](?![0-9A-Za-z*])'
+        CASE WHEN texto ~ '(?<![0-9A-Za-z])(?:[Ee][Ss]|[Nn][Ii][FfEe]|[Dd][Nn][Ii])?[KLMklm](?=[0-9A-Za-z]{0,6}[0-9])[0-9A-Za-z]{7}[A-Za-z](?![0-9A-Za-z])'
              THEN demo_chat.enmascarar_rgat(texto) ELSE texto END,
-        '(?<![0-9A-Za-z*])([Ee][Ss])?(?:'
-            '(?:[0-9]\.?|[XYZxyz]-?)[0-9]\.?[0-9]\.?[0-9]\.?([0-9])\.?([0-9])\.?([0-9])\.?([0-9])-?[A-Za-z]'
-            '|(?:[XYZ][- ]?[0-9]{3}|[0-9]{4})([0-9]{4}) [TRWAGMYFPDXBNJZSQVHLCKE]'
-            '|[0-9]{2}[- ][0-9]{2}([0-9])[- ]([0-9]{3})-?[A-Za-z]'
+        '(?<![0-9A-Za-z])([Ee][Ss]|[Nn][Ii][FfEe]|[Dd][Nn][Ii])?(?:'
+            '(?:[0-9]\.?|[XYZxyz][- ]?)[0-9]\.?[0-9]\.?[0-9]\.?([0-9])\.?([0-9])\.?([0-9])\.?([0-9])[-.]?[A-Za-z]'
+            '|(?:[XYZxyz][- ]?[0-9]{3}|[0-9]{4})([0-9]{4}) [TRWAGMYFPDXBNJZSQVHLCKE]'
+            '|[0-9]{2}[-, ][0-9]{2}([0-9])[-, ]([0-9]{3})-?[A-Za-z]'
             '|[0-9]{4}[- ]([0-9]{4})-?[A-Za-z]'
-        ')(?![0-9A-Za-z*])',
+        ')(?![0-9A-Za-z])',
         '\1****\2\3\4\5\6\7\8\9*', 'g') END
 $$;
 

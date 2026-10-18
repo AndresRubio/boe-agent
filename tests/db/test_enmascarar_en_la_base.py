@@ -134,6 +134,9 @@ OTRAS = (
     "12345678Z\nX1234567L", "nif:12.345.678-Z nif:X-1234567-L", "****5678* y 12345678Z",
     "12345678Z*", "*12345678Z", "é12345678Zé", "12345678ZZ", "112345678Z", "K12345678",
     "MAD12345L", "M1234567", "X12345678", "12.34.5678-Z", "12 345 678 Z",
+    # Lo que se queda sin tapar a propósito (docstring de enlaces.py): las dos lo dejan igual.
+    "１２３４５６７８Ｚ", "١٢٣٤٥٦٧٨Z", "12\u00a0345\u00a0678Z", "1234\u200b5678Z",
+    "12\t345\t678Z", "12\u2013345\u2013678Z", "12345678\u00a0Z",
 )
 
 
@@ -142,7 +145,7 @@ def _azar(semilla: int, cuantas: int) -> list[str]:
     mayúsculas y minúsculas, K/L/M con letras, con el prefijo ES o en grupos) y ruido de
     los caracteres que deciden un borde: dígitos, letras, `.`, `-`, espacio, `*`, `:`."""
     azar = random.Random(semilla)
-    ruido = "0123456789" * 3 + "XYZKLMxyzklmABQTRWÉñéESes" + ".- *:nif"
+    ruido = "0123456789" * 3 + "XYZKLMxyzklmABQTRWÉñéESesNIFDni" + ".- *:nif,**"
 
     def trozo() -> str:
         d = "".join(azar.choice("0123456789") for _ in range(8))
@@ -164,6 +167,17 @@ def _azar(semilla: int, cuantas: int) -> list[str]:
             azar.choice((d[:2] + s + d[2:5] + s + d[5:], d[:4] + s + d[4:], d[:3] + s + d[3:],
                          d[:2] + s + d[2:5] + s + d[5:] + "0", d[:2] + s + d[2:5] + "-" + d[5:]))
             + azar.choice(("", "-", " ", "--")) + azar.choice("ZYzy€"),
+            # Revisión de 2026-10-18: asteriscos alrededor, el NIE con espacio o guion tras la
+            # letra, prefijos pegados (también ante K/L/M), el punto ante la letra y las comas.
+            azar.choice(("*", "**", "")) + azar.choice((d + "Z", "X" + d[:7] + "L", "K" + d[:7] + "A"))
+            + azar.choice(("*", "**", "")),
+            azar.choice("XYZxyz") + azar.choice(" -") + d[:7] + azar.choice(("", "-", " "))
+            + azar.choice("LUla"),
+            azar.choice(("NIF", "nif", "DNI", "NIE", "ES", "es", "NI", "DN", "ESK"))
+            + azar.choice((d + "Z", "X" + d[:7] + "L", azar.choice("KLMklm") + d[:7] + "A")),
+            f"{d[:2]}.{d[2:5]}.{d[5:]}" + azar.choice((".", ". ", "..")) + azar.choice("ZA"),
+            d + azar.choice((".", ",")) + azar.choice("Za"),
+            f"{d[:2]},{d[2:5]},{d[5:]}" + azar.choice(("", "-", " ", ",")) + azar.choice("Ze"),
         ))
 
     def cadena() -> str:
@@ -190,7 +204,7 @@ class TestLaFuncionDeLaBaseEsLaDeLaPagina:
         assert distintas == []
 
     def test_cadenas_al_azar(self, base):
-        cadenas = _azar(18, 6000)
+        cadenas = _azar(18, 8000)
         filas = _enmascarar_en_la_base(base["chat"], cadenas)
         assert sum(x != y for x, y in filas) > 500          # el azar sí tapó cosas
         assert [(x, y) for x, y in filas if y != enmascarar_personas(x)] == []
@@ -680,6 +694,14 @@ FORMAS = (
     ("ESX1234567L", "ESX9874567L"),
     ("12 345 678-Z", "98 765 678-Z"),
     ("1234 5678Z", "9876 5678Z"),
+    # Revisión adversaria (2026-10-18): el negrita, el NIE con espacio, los prefijos
+    # pegados ante K/L/M y ante un DNI, el punto ante la letra y las comas.
+    ("**12345678Z**", "**98765678Z**"),
+    ("X 1234567L", "X 9874567L"),
+    ("ESK1234567Z", "ESK9874567Z"),
+    ("NIF12345678Z", "NIF98765678Z"),
+    ("12.345.678.Z", "98.765.678.Z"),
+    ("12,345,678Z", "98,765,678Z"),
 )
 #: Lo que, sobre el texto crudo, devolvería un oráculo sin pasar por `to_tsvector`: los
 #: operadores de patrón, los de prefijo y los recortes de texto.
@@ -738,7 +760,9 @@ def con_formas(base):
     convocatoria, una grafía de convocante y una de órgano."""
     conn = base["admin"]
     for i, (forma, _) in enumerate(FORMAS):
-        cif = f"B9686376{i}"
+        if "*" in forma:
+            continue        # 0008 no deja un `*` en los nombres de entidad (CHECK ... NOT LIKE)
+        cif = f"B968637{i:02d}"
         _sembrar_entidad(conn, cif, f"MARCA {forma}", "sin_clasificar")
         conn.execute("INSERT INTO entidad_nombre (entidad_clave, nombre_raw, fuente, veces)"
                      " VALUES (%s, %s, 'bdns', 2)", ("nif:" + cif, f"OTRA MARCA {forma}"))
@@ -748,7 +772,7 @@ def con_formas(base):
     ])
     _sembrar_contratos(conn, [
         {"documento_id": f"BOE-B-2025-95{i:02d}", "fila_hash": f"{9_500 + i:064x}",
-         "adjudicatario_raw": f"MARCA {forma}", "nif_adjudicatario": f"A0843535{i}"}
+         "adjudicatario_raw": f"MARCA {forma}", "nif_adjudicatario": f"A084353{i:02d}"}
         for i, (forma, _) in enumerate(FORMAS)
     ] + [
         # Sin NIF completo: la otra rama de buscar_adjudicatarios, una fila por adjudicación.
@@ -782,9 +806,14 @@ def _tapadas(filas: list[tuple]) -> list[tuple]:
             for f in filas]
 
 
+#: Cada búsqueda con cada forma que se puede guardar donde busca: un `*` no cabe en los
+#: nombres de entidad (`0008`), así que `buscar_entidades` no lleva el negrita.
+CONJETURAS = [(funcion, forma, mala) for forma, mala in FORMAS for funcion in BUSQUEDAS
+              if not ("*" in forma and funcion == "buscar_entidades")]
+
+
 class TestLasBusquedasCasanSobreLoTapado:
-    @pytest.mark.parametrize("funcion", BUSQUEDAS)
-    @pytest.mark.parametrize(("forma", "mala"), FORMAS)
+    @pytest.mark.parametrize(("funcion", "forma", "mala"), CONJETURAS)
     def test_la_conjetura_buena_y_la_mala_dan_lo_mismo(self, con_formas, funcion, forma, mala):
         # Sobre el crudo, la buena casa y la mala no: sin el texto tapado, el envoltorio
         # sería un oráculo para esta forma en esta búsqueda.
