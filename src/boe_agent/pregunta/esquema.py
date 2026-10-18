@@ -56,8 +56,9 @@ TAXONOMIAS = (
 )
 
 #: Las tablas base que el modelo ve. `contrato` no: `v_adjudicacion` lleva
-#: sus columnas útiles y la regla del lote (S9c), sin `importe_adjudicacion`,
-#: cuya suma cuenta 5,2 veces el dinero (diseño §1; `COLUMNAS_FUERA_DEL_CHAT`).
+#: sus columnas útiles y la regla del lote (S9c), sin `importe_adjudicacion`
+#: (`COLUMNAS_FUERA_DEL_CHAT`). Eso no quita la trampa de los lotes: el dinero
+#: de un lote se repite en cada adjudicatario y sólo cuenta una vez con la regla.
 TABLAS_DEL_CHAT = (
     "concesion",
     "entidad",
@@ -80,9 +81,18 @@ ESQUEMA_CHAT = "demo_chat"
 #: Las columnas de una relación del chat que su vista de `ESQUEMA_CHAT` no lleva
 #: (C2, diseño C1 a C8): el importe facial de una concesión, que sumado
 #: sobreestima el dinero en las garantías, y el importe de una adjudicación, que se
-#: repite en cada adjudicatario del lote (su suma es 5,2 veces la de la regla del
-#: lote). Las páginas y `ficha` siguen leyéndolas en `public`, y el definidor lee
-#: las dos relaciones enteras: los `buscar_*` leen `public.concesion` como él.
+#: repite en cada adjudicatario del lote. Las páginas y `ficha` siguen leyéndolas en
+#: `public`, y el definidor lee las dos relaciones enteras: los `buscar_*` leen
+#: `public.concesion` como él.
+#:
+#: Lo que esconderlas evita: que el modelo sume esas dos columnas, que ya no
+#: existen para él. Lo que no evita (revisión adversaria, 2026-10-18): la misma
+#: trampa por otra columna. `importe_lote` también se repite en cada adjudicatario
+#: del lote, y sumarlo sin `FILTER (WHERE representa_al_lote)` da 10.466.508.482,06 €
+#: contra los 2.029.756.308,06 € de la regla del lote en la copia de puntuación (5,2
+#: veces). p11 falló así en la corrida de desarrollo de 6e4150687978 y en la de
+#: control del prompt viejo. Eso sólo lo frenan la regla del prompt y la descripción
+#: de `v_adjudicacion`, que lo dicen.
 COLUMNAS_FUERA_DEL_CHAT = {
     "concesion": ("importe",),
     "v_adjudicacion": ("importe_adjudicacion",),
