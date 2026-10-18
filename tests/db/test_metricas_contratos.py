@@ -296,7 +296,7 @@ class TestElPeriodo:
 class TestElChatNoVeLoQueAnade0035:
     """DA5-1: `0035` sólo añade vistas que el chat no lee, y el texto del esquema
     que lee el chat (`pregunta/esquema.texto_del_esquema`, del que sale la huella
-    del prompt `3ef39f777eb8`) es el mismo antes y después, en la forma de
+    del prompt, `instrucciones.HUELLA`) es el mismo antes y después, en la forma de
     `tests/db/test_contratos_esquema.py::TestElChatNoVeLoQueAnade0034`. Sin
     esto, poner `euros_top3` en `v_metrica_concentracion_organo` "de paso"
     cambiaría la huella; eso va con el re-horneado de C8, que es del dueño.

@@ -5,7 +5,8 @@
 
     Los filtros, como antes: `chat_texto` (enmascara, no enlaza) para el SQL,
     los errores, los avisos y las columnas; `chat` (enmascara y enlaza) para
-    la explicación; `celda` para cada valor. Las compañeras son las únicas
+    la explicación; `celda` para cada valor. Las compañeras y el bloque del
+    periodo (B8, el de `metricas`, al final de la tarjeta) son las únicas
     líneas de un comando en la página: cada una, un `.ln` por `bloques.html`.
     Todo funciona sin JavaScript; el de abajo sólo añade la espera, los
     ejemplos sin recarga doble y la copia del SQL. -#}
@@ -83,6 +84,9 @@
   {%- if not r.filas %}
   <p class="r-vacia">La consulta no devolvió ninguna fila.</p>
   {%- endif %}
+  {%- endif %}
+  {%- if periodo %}
+  <div class="t-cuerpo r-periodo">{% for tr in tramos_del_periodo %}{{ b.tramo(tr) }}{% endfor %}</div>
   {%- endif %}
   <footer class="r-pie">
     <span class="punto{% if r.resultado not in ('filas', 'sin_sql') %} mal{% endif %}" aria-hidden="true"></span>

@@ -4,6 +4,11 @@ Capa `pregunta/`. Las preguntas, la normalización de SQL con la que se
 comprueba que ninguna pregunta repite la plantilla de un ejemplo del prompt
 (lo que se puntúa no se le enseñó al puntuado: la regla de P5) y la
 comparación del resultado de una respuesta con el de la referencia (§6).
+
+Cada pregunta puede llevar además una consulta prohibida (`sql_prohibida`):
+una columna de la respuesta igual a una columna suya la hace fallar. Es el
+modo de decir que sumar dos libros que nunca se suman no es una respuesta
+aunque dé también las dos cifras (chat C1 a C8, C1).
 """
 
 import csv
@@ -21,7 +26,12 @@ from boe_agent.pregunta.flujo import Respuesta
 
 _PAQUETE_DATOS = "boe_agent.datos"
 _NOMBRE = "preguntas_demo.csv"
-_COLUMNAS = ["id", "tramo", "pregunta", "sql_referencia", "orden", "decimales", "notas"]
+_COLUMNAS = ["id", "tramo", "pregunta", "sql_referencia", "orden", "decimales", "notas",
+             "sql_prohibida"]
+#: `inedito`: el tramo escrito aparte, antes de tocar el prompt, que se puntúa una vez.
+#: `inedito2`: el de la segunda ronda del prompt (C9), escrito igual, porque `inedito` ya
+#: se puntuó.
+TRAMOS = ("desarrollo", "reservado", "inedito", "inedito2")
 
 
 @dataclass(frozen=True)
@@ -33,6 +43,7 @@ class Pregunta:
     orden: bool
     decimales: int
     notas: str
+    sql_prohibida: str | None = None
 
 
 def cargar_preguntas(*, ruta: Path | None = None) -> tuple[Pregunta, ...]:
@@ -45,11 +56,16 @@ def cargar_preguntas(*, ruta: Path | None = None) -> tuple[Pregunta, ...]:
         raise ValueError(f"{_NOMBRE}: columnas {lector.fieldnames}")
     preguntas = []
     for f in lector:
-        if f["tramo"] not in ("desarrollo", "reservado") or f["orden"] not in ("sí", "no"):
+        if f["tramo"] not in TRAMOS or f["orden"] not in ("sí", "no"):
             raise ValueError(f"{_NOMBRE}: {f['id']}: tramo u orden fuera de la forma")
-        preguntas.append(Pregunta(f["id"], f["tramo"], f["pregunta"].strip(),
-                                  f["sql_referencia"].strip() or None, f["orden"] == "sí",
-                                  int(f["decimales"]), f["notas"].strip()))
+        referencia = f["sql_referencia"].strip() or None
+        prohibida = f["sql_prohibida"].strip() or None
+        if prohibida is not None and referencia is None:
+            raise ValueError(f"{_NOMBRE}: {f['id']}: una pregunta sin referencia no lleva"
+                             " consulta prohibida")
+        preguntas.append(Pregunta(f["id"], f["tramo"], f["pregunta"].strip(), referencia,
+                                  f["orden"] == "sí", int(f["decimales"]), f["notas"].strip(),
+                                  prohibida))
     return tuple(preguntas)
 
 
@@ -121,25 +137,74 @@ def coincide(referencia, candidata, *, orden: bool, decimales: int) -> bool:
     return False
 
 
+def _columnas(filas, decimales: int) -> list[Counter]:
+    """Cada columna de `filas` como multiconjunto de valores cuantizados."""
+    normales = [tuple(_normal(v, decimales) for v in fila) for fila in filas]
+    ancho = len(normales[0]) if normales else 0
+    return [Counter(f[i] for f in normales) for i in range(ancho)]
+
+
+def columna_de_la_suma_prohibida(candidata, prohibida, *, decimales: int) -> bool:
+    """`True` si alguna columna de `candidata` es, como multiconjunto de valores
+    cuantizados, alguna columna de `prohibida`; sin filas en uno de los dos no
+    hay columnas que repetir. Pura."""
+    vistas = _columnas(prohibida, decimales)
+    return any(c == v for c in _columnas(candidata, decimales) for v in vistas)
+
+
+def comprobar_prohibida(referencia, prohibida, *, decimales: int) -> None:
+    """Lanza `ValueError` si una columna de `prohibida` es una de `referencia`:
+    la regla fallaría respuestas buenas, y es la pregunta la que está mal."""
+    if columna_de_la_suma_prohibida(referencia, prohibida, decimales=decimales):
+        raise ValueError("una columna de la consulta prohibida es una columna de la referencia")
+
+
 @dataclass(frozen=True)
 class Puntuacion:
     pregunta: Pregunta
     respuesta: Respuesta
     acierto: bool
     primer_intento: bool
+    suma_prohibida: bool = False
 
 
 def puntuar(pregunta: Pregunta, respuesta: Respuesta,
             leer: Callable[[str], list[tuple]]) -> Puntuacion:
     """Una pregunta sin referencia acierta sólo con `sin_sql`; una con
     referencia, sólo con filas que `coincide` con las suyas, leídas las dos
-    enteras por `leer`."""
+    enteras por `leer`, y sin ninguna columna igual a una de la consulta
+    prohibida de la pregunta, si la tiene (se lee la última, tras la
+    candidata; `suma_prohibida` dice que fue ella la que la hizo fallar).
+
+    Lanza `ValueError` si una columna prohibida es una de la referencia."""
+    suma_prohibida = False
     if pregunta.sql_referencia is None:
         acierto = respuesta.resultado == "sin_sql"
     elif respuesta.resultado != "filas":
         acierto = False
     else:
         assert respuesta.sql is not None  # una respuesta con filas lleva siempre su SQL (`flujo`)
-        acierto = coincide(leer(pregunta.sql_referencia), leer(respuesta.sql),
+        referencia = leer(pregunta.sql_referencia)
+        candidata = leer(respuesta.sql)
+        acierto = coincide(referencia, candidata,
                            orden=pregunta.orden, decimales=pregunta.decimales)
-    return Puntuacion(pregunta, respuesta, acierto, acierto and respuesta.intento == 1)
+        if pregunta.sql_prohibida is not None:
+            prohibida = leer(pregunta.sql_prohibida)
+            comprobar_prohibida(referencia, prohibida, decimales=pregunta.decimales)
+            if columna_de_la_suma_prohibida(candidata, prohibida, decimales=pregunta.decimales):
+                acierto, suma_prohibida = False, True
+    return Puntuacion(pregunta, respuesta, acierto, acierto and respuesta.intento == 1,
+                      suma_prohibida)
+
+
+def linea_de_abstencion(puntuaciones) -> str:
+    """Cuántas preguntas sin referencia se contestaron `sql: null` y cuántas con
+    SQL, y cuántas con referencia se contestaron `sql: null`. Sólo describe: no
+    puntúa (chat C1 a C8, C6). Pura."""
+    sin = [p for p in puntuaciones if p.pregunta.sql_referencia is None]
+    con = [p for p in puntuaciones if p.pregunta.sql_referencia is not None]
+    sin_sql = sum(p.respuesta.resultado == "sin_sql" for p in sin)
+    return (f"abstención: sin referencia y sin SQL {sin_sql}/{len(sin)}"
+            f" · sin referencia y con SQL {len(sin) - sin_sql}/{len(sin)}"
+            f" · con referencia y sin SQL {sum(p.respuesta.resultado == 'sin_sql' for p in con)}"
+            f"/{len(con)}")

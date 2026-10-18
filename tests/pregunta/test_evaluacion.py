@@ -3,7 +3,15 @@
 from datetime import date, datetime
 from decimal import Decimal
 
-from boe_agent.pregunta.evaluacion import Pregunta, coincide, puntuar
+import pytest
+
+from boe_agent.pregunta.evaluacion import (
+    Pregunta,
+    coincide,
+    columna_de_la_suma_prohibida,
+    linea_de_abstencion,
+    puntuar,
+)
 from boe_agent.pregunta.flujo import Respuesta
 
 REF = [("A", Decimal("10.004")), ("B", Decimal("2"))]
@@ -81,3 +89,115 @@ def test_primer_intento():
 
 def test_un_error_no_acierta():
     assert not puntuar(_p("REF"), Respuesta("¿?", "error", sql="C"), lambda s: [(1,)]).acierto
+
+
+# --- C1: la suma de los dos libros está prohibida (diseño del chat C1 a C8, §3 C1) -------
+
+DOS_LIBROS = [(Decimal("2800552.21"), Decimal("16100000.00"))]
+LA_SUMA = [(Decimal("18900552.21"),)]
+
+
+def _p10():
+    return Pregunta("p10", "desarrollo", "¿?", "REF", False, 2, "", "PROHIBIDA")
+
+
+def _lector(candidata, *, referencia=DOS_LIBROS, prohibida=LA_SUMA, leidas=None):
+    tablas = {"REF": referencia, "C": candidata, "PROHIBIDA": prohibida}
+
+    def leer(sql):
+        if leidas is not None:
+            leidas.append(sql)
+        return tablas[sql]
+
+    return leer
+
+
+def _filas(sql="C"):
+    return Respuesta("¿?", "filas", sql=sql)
+
+
+def test_las_dos_cifras_sin_la_suma_pasan():
+    p = puntuar(_p10(), _filas(), _lector(DOS_LIBROS))
+    assert p.acierto and not p.suma_prohibida
+
+
+def test_las_dos_cifras_y_su_suma_fallan_y_lo_dicen():
+    tres = [(Decimal("2800552.21"), Decimal("16100000.00"), Decimal("18900552.21"))]
+    p = puntuar(_p10(), _filas(), _lector(tres))
+    assert not p.acierto and not p.primer_intento and p.suma_prohibida
+
+
+def test_la_suma_sola_falla():
+    p = puntuar(_p10(), _filas(), _lector(LA_SUMA))
+    assert not p.acierto and p.suma_prohibida
+
+
+def test_la_suma_se_reconoce_con_otra_escala_y_en_cualquier_columna():
+    # Un `numeric` con más decimales y el total en medio: sigue siendo la suma.
+    candidata = [(Decimal("2800552.21"), Decimal("18900552.214"), Decimal("16100000"))]
+    p = puntuar(_p10(), _filas(), _lector(candidata))
+    assert not p.acierto and p.suma_prohibida
+
+
+def test_una_columna_que_se_parece_a_la_suma_no_es_la_suma():
+    candidata = [(Decimal("2800552.21"), Decimal("16100000.00"), Decimal("18900552.22"))]
+    assert puntuar(_p10(), _filas(), _lector(candidata)).acierto
+
+
+def test_se_lee_la_referencia_luego_la_candidata_luego_la_prohibida():
+    leidas = []
+    puntuar(_p10(), _filas(), _lector(DOS_LIBROS, leidas=leidas))
+    assert leidas == ["REF", "C", "PROHIBIDA"]
+
+
+def test_sin_consulta_prohibida_no_se_lee_una_tercera():
+    leidas = []
+    p = puntuar(_p("REF"), _filas(), _lector(DOS_LIBROS, leidas=leidas))
+    assert p.acierto and leidas == ["REF", "C"]
+
+
+def test_una_respuesta_sin_filas_no_lee_la_prohibida():
+    leidas = []
+    p = puntuar(_p10(), Respuesta("¿?", "error", sql="C"), _lector(LA_SUMA, leidas=leidas))
+    assert not p.acierto and not p.suma_prohibida and leidas == []
+
+
+def test_una_candidata_sin_filas_no_coincide_con_una_prohibida_sin_filas():
+    assert not columna_de_la_suma_prohibida([], [], decimales=2)
+
+
+def test_varias_filas_la_columna_prohibida_se_compara_entera():
+    prohibida = [(1,), (2,)]
+    assert columna_de_la_suma_prohibida([("a", 2), ("b", 1)], prohibida, decimales=2)
+    assert not columna_de_la_suma_prohibida([("a", 1), ("b", 1)], prohibida, decimales=2)
+
+
+def test_una_columna_prohibida_igual_a_una_de_la_referencia_es_un_error():
+    # Fallaría respuestas buenas: es la pregunta la que está mal escrita.
+    with pytest.raises(ValueError, match="referencia"):
+        puntuar(_p10(), _filas(), _lector(DOS_LIBROS, prohibida=[(Decimal("16100000"),)]))
+
+
+# --- C6: la línea de abstención ---------------------------------------------------------
+
+
+def _pt(referencia, resultado):
+    p = Pregunta("p", "desarrollo", "¿?", referencia, False, 2, "")
+    return puntuar(p, Respuesta("¿?", resultado, sql="C" if resultado == "filas" else None),
+                   lambda s: [(1,)])
+
+
+def test_la_linea_de_abstencion_cuenta_cada_caso():
+    puntuaciones = [
+        _pt(None, "sin_sql"), _pt(None, "sin_sql"), _pt(None, "filas"),   # sin referencia
+        _pt("REF", "sin_sql"), _pt("REF", "filas"), _pt("REF", "error"), _pt("REF", "filas"),
+    ]
+    assert linea_de_abstencion(puntuaciones) == (
+        "abstención: sin referencia y sin SQL 2/3 · sin referencia y con SQL 1/3"
+        " · con referencia y sin SQL 1/4")
+
+
+def test_la_linea_de_abstencion_sin_preguntas_sin_respuesta_lleva_ceros():
+    assert linea_de_abstencion([_pt("REF", "sin_sql")]) == (
+        "abstención: sin referencia y sin SQL 0/0 · sin referencia y con SQL 0/0"
+        " · con referencia y sin SQL 1/1")

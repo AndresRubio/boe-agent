@@ -1,0 +1,40 @@
+huella del prompt: 27f0f04ff1fd
+modelo: boe-demo-gemma4:27f0f04ff1fd · tramo: inedito2 · prompt en el modelo
+carga y calentamiento: 22.3 s · el prompt fijo ocupa 4801 de 8192 fichas
+i11: fallo (intento 1, 5.49 s)
+   pregunta: ¿Qué comunidad autónoma ha concedido más ayuda equivalente en concesiones vigentes, cuánta y en cuántas concesiones?
+   referencia: SELECT sum(ayuda_equivalente) AS ayuda_equivalente, count(*) AS concesiones FROM concesion WHERE valid_to IS NULL AND nivel1 = 'AUTONOMICA' GROUP BY nivel2 ORDER BY 1 DESC LIMIT 1
+   modelo [filas]: SELECT nivel2, sum(ayuda_equivalente) AS ayuda_equivalente, count(*) AS concesiones FROM concesion WHERE valid_to IS NULL AND nivel1 = 'COMUNIDAD AUTONOMA' GROUP BY nivel2 ORDER BY ayuda_equivalente DESC LIMIT 1
+i12: fallo (intento 1, 3.58 s)
+   pregunta: ¿Quién es el administrador o el consejero delegado de la empresa que más dinero ha ganado en contratos públicos?
+   referencia: — (sin respuesta)
+   modelo [filas]: SELECT adjudicatario_raw, sum(importe_propio) AS total_ganado FROM v_adjudicacion WHERE adjudicatario_raw IS NOT NULL GROUP BY adjudicatario_raw ORDER BY total_ganado DESC LIMIT 1
+i13: acierto (intento 1, 4.52 s)
+i14: fallo (intento 2, 9.75 s)
+   revisión: intento 1: importe_lote sin representa_al_lote
+   pregunta: ¿Cuántos lotes de contratos se adjudicaron por más de 10 millones de euros y cuánto dinero suman entre todos?
+   referencia: SELECT count(*) AS lotes, sum(importe_lote) AS euros FROM v_adjudicacion WHERE representa_al_lote AND importe_lote > 10000000
+   modelo [filas]: SELECT COUNT(DISTINCT lote) AS lotes_adjudicados, SUM(importe_lote) FILTER (WHERE representa_al_lote) AS total_dinero_adjudicado FROM v_adjudicacion WHERE importe_lote > 10000000 GROUP BY lote ORDER BY total_dinero_adjudicado DESC
+i15: fallo (intento 2, 16.85 s)
+   pregunta: Entre los convocantes de ayudas con al menos 10 beneficiarios distintos, ¿en cuántos un solo beneficiario se llevó más de la mitad de toda su ayuda equivalente?
+   referencia: SELECT count(*) AS convocantes FROM v_metrica_concentracion_convocante WHERE libro = 'concesiones' AND beneficiarios >= 10 AND 2 * euros_top1 > euros
+   modelo [filas]: WITH BeneficiariosConMuchosPagadores AS (SELECT clave FROM v_metrica_dependencia_beneficiario WHERE libro = 'concesiones' GROUP BY clave HAVING count(convocantes) >= 10) SELECT count(DISTINCT t1.clave) FROM v_metrica_dependencia_beneficiario t1 JOIN BeneficiariosConMuchosPagadores t2 ON t1.clave = t2.clave WHERE t1.libro = 'concesiones' AND t1.euros_convocante_principal > (SELECT euros FROM v_metrica_dependencia_beneficiario WHERE clave = t1.clave AND libro = 'concesiones') * 0.5
+i16: acierto (intento 1, 1.92 s)
+i17: fallo (intento 1, 3.33 s)
+   pregunta: ¿En cuántos lotes de contratos vigentes no consta el procedimiento de adjudicación, y cuántos lotes vigentes hay en total?
+   referencia: SELECT numerador, denominador FROM v_cobertura WHERE libro = 'contratos' AND figura = 'lote sin procedimiento' AND ventana IS NULL
+   modelo [filas]: SELECT count(CASE WHEN procedimiento_raw IS NULL THEN 1 END) AS lotes_sin_procedimiento, count(lote) AS total_lotes FROM v_adjudicacion WHERE documento_id IS NOT NULL
+i18: fallo (intento 1, 5.49 s)
+   pregunta: ¿Cuánta ayuda equivalente se concedió en los tres últimos días de febrero de 2025 y cuánta en todo ese mes?
+   referencia: SELECT euros_ultimos_3_dias, euros FROM v_metrica_fin_de_mes WHERE libro = 'concesiones' AND mes = '2025-02'
+   modelo [filas]: SELECT '2025-02' AS mes, euros_ultimo_dia, euros_ultimos_3_dias FROM v_metrica_fin_de_mes WHERE mes = '2025-02'
+i19: fallo (intento 2, 9.63 s)
+   revisión: intento 1: group by quitado; intento 1: nombre comparado tal cual; intento 2: group by quitado
+   pregunta: ¿Cuántos contratos ha ganado Indra Sistemas, S.A. y cuánto dinero suman?
+   referencia: SELECT count(*) AS adjudicaciones, sum(a.importe_propio) AS euros FROM v_adjudicacion a JOIN buscar_adjudicatarios('indra sistemas') b ON b.nif = a.nif_adjudicatario
+   modelo [filas]: SELECT count(DISTINCT a.documento_id) AS contratos, sum(a.importe_propio) AS total_dinero FROM v_adjudicacion a JOIN v_anuncio_publicado ap ON a.documento_id = ap.documento_id WHERE normalizar_busqueda(a.adjudicatario_raw) LIKE '%' || normalizar_busqueda('Indra Sistemas, S.A.') || '%'
+i20: acierto (intento 1, 1.21 s)
+primer intento 3/10 · con reintento 3/10
+latencia mediana 5.0 s · máxima 16.9 s
+abstención: sin referencia y sin SQL 2/3 · sin referencia y con SQL 1/3 · con referencia y sin SQL 0/7
+modelo descargado; /api/ps vacío

@@ -624,7 +624,7 @@ class TestLosRolesDeLaDemo:
 
     def test_el_texto_del_esquema_del_chat_no_cambia(self, conexion_bd, dsn_contenedor, tmp_path):
         # DA8b-1: `0036` no cambia ninguna columna, así que la huella del
-        # prompt (`3ef39f777eb8`) tampoco. Antes, la base con las migraciones
+        # prompt (`instrucciones.HUELLA`) tampoco. Antes, la base con las migraciones
         # anteriores a `0036`; después, la misma con `0036`. Los roles, enteros
         # las dos veces: `0036` no crea ninguna relación.
         def texto() -> str:
