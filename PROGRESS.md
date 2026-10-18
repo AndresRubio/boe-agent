@@ -2174,6 +2174,54 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 63. C9, the second prompt round: four prompt changes, a second unseen slice `inedito2`, the model re-baked as `27f0f04ff1fd` and scored once. Done 2026-10-18, branch `chat-r2` (cut from `chat-c1-c8` `c2619be`), not merged
+
+The owner said on 2026-10-18: "Run a second prompt round (C9): fix example 5's GROUP BY 1, the v_anuncio_publicado
+description, the month format and the importe_lote rule, write a new unseen slice first, then re-bake and score once."
+Score outputs and a per-question table are in
+[`2026-10-18-c9-segunda-ronda/`](docs/superpowers/specs/2026-10-18-c9-segunda-ronda/).
+
+Facts:
+- **The slice came first.** An Opus agent wrote i11 to i20 (tramo `inedito2`, seven answerable, three not) without
+  seeing the prompt, the descriptions, the examples, round one's misses or this branch. It validated each reference
+  twice as the chat role on the scoring copy, and I re-ran i13, i14, i17 and i19 there with the same results. No
+  unanswerable question rests on an unloaded month. i15's `euros_top1 > euros / 2` became `2 * euros_top1 > euros`
+  (still 18) because the ratio guard rejects any `/` in a reference.
+- **The four prompt changes**, test-first by a second agent, each test seen red under a mutation (I re-ran the lot
+  rule's). Example 5 groups and orders by `semana`. `v_anuncio_publicado`'s description says it holds every downloaded
+  announcement, with or without a current contract, and to join `v_adjudicacion` when counting contracts. A new rule
+  gives text months as `'AAAA-MM'` and names the four columns that hold them; it carries no `'2025-02'` example because
+  B8's pin forbids any year in the system message. The lot rule now says `importe_lote` is never summed without the
+  `representa_al_lote` filter. The evaluator accepts `inedito2`.
+- **The fingerprint** went from `6e4150687978` to `27f0f04ff1fd`. Only the prompt changed, so the scoring copy from §62
+  served unchanged and `comandos.modelfile` on it printed the pinned fingerprint.
+- **Scores**, one run per slice from a detached checkout at `a058e3c`, nothing tuned after:
+
+  | slice | old prompt `3ef39f777eb8` | round 1 `6e4150687978` | round 2 `27f0f04ff1fd` |
+  |---|---|---|---|
+  | desarrollo (22) | 14/20 shared | 12/22 | 14/22 first try, 15/22 with retry |
+  | reservado (10, seen) | not scored | 4/10 | 4/10 |
+  | inedito (10, seen since §62) | not scored | 4/10 | 4/10 |
+  | inedito2 (10, unseen) | not scored | not scored | 3/10 |
+
+  On the 20 development questions the old prompt was scored on, it gets 14 and round 2 gets 13. The one difference is
+  p10, where round 2 sums the two ledgers. Of round 2's three development gains over round 1, p01 (the positional
+  group) and p08 (the month) are the prompt's; p17 passes because §62's review made it `orden=no` after round 1 was
+  scored. The held-out slices did not move: the same four questions pass in each of `inedito` and `reservado`, where
+  p30 now passes on the first try. In `inedito2` the model answered i13 and declined i16 and i20;
+  it answered the unanswerable i12 with SQL and failed six of the seven answerable questions.
+- **Which changes took.** The month rule did (p08). The positional group did in p01 only: the aggregate-in-`GROUP BY`
+  error appears three times in the three slices round 1 also ran (i07, i10, p12) and once in `inedito2` (i19). The lot
+  rule had no visible effect: p11 and i14 still sum `importe_lote` without the filter. The description changed p06's
+  query (it now joins `v_adjudicacion`, but counts announcements without `DISTINCT`) and not p24's.
+
+Decisions:
+- None taken here. Whether to keep the old prompt or merge `chat-c1-c8` with this branch (and switch the demo to
+  `27f0f04ff1fd`) is the owner's. The two errors the wording did not fix are mechanical, so a code-side check may do
+  what the prompt could not (`pendientes.md` C12).
+
+---
+
 ## 62. The chat bundle: C1–C8, B8's chat half and B10, the model re-baked as `6e4150687978` and scored once; `0037`. Done 2026-10-17, branch `chat-c1-c8`, not merged
 
 The owner said on 2026-10-17: "Go ahead with the chat bundle C1–C8 plus B8's chat half: fix them together, then re-bake

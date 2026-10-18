@@ -1,0 +1,56 @@
+== desarrollo
+p01   control ok1  r1 x2   r2 ok1 
+p02   control ok1  r1 ok1  r2 ok1 
+p04   control ok1  r1 ok1  r2 ok1 
+p05   control x1   r1 x1   r2 x1  
+p07   control ok1  r1 ok1  r2 ok1 
+p08   control ok2  r1 x1   r2 ok2 
+p10   control ok1  r1 x1   r2 x1  
+p11   control x1   r1 x1   r2 x1  
+p13   control x2   r1 x2   r2 x2  
+p14   control ok1  r1 ok1  r2 ok1 
+p16   control ok1  r1 ok1  r2 ok1 
+p17   control ok1  r1 x1   r2 ok1 
+p19   control ok1  r1 ok1  r2 ok1 
+p20   control x2   r1 x2   r2 x2  
+p22   control ok1  r1 ok1  r2 ok1 
+p23   control ok1  r1 ok1  r2 ok1 
+p25   control ok1  r1 ok1  r2 ok1 
+p26   control ok1  r1 ok1  r2 ok1 
+p28   control x1   r1 x1   r2 x1  
+p29   control x2   r1 x2   r2 x1  
+p31   control -    r1 ok1  r2 ok1 
+p32   control -    r1 ok1  r2 ok1 
+== reservado
+p03   control -    r1 x2   r2 x2  
+p06   control -    r1 x1   r2 x1  
+p09   control -    r1 ok1  r2 ok1 
+p12   control -    r1 x1   r2 x2  
+p15   control -    r1 ok1  r2 ok1 
+p18   control -    r1 x2   r2 x2  
+p21   control -    r1 x1   r2 x1  
+p24   control -    r1 x1   r2 x1  
+p27   control -    r1 ok1  r2 ok1 
+p30   control -    r1 ok2  r2 ok1 
+== inedito
+i01   control -    r1 x2   r2 x2  
+i02   control -    r1 ok1  r2 ok1 
+i03   control -    r1 ok1  r2 ok1 
+i04   control -    r1 ok1  r2 ok1 
+i05   control -    r1 x1   r2 x2  
+i06   control -    r1 x1   r2 x1  
+i07   control -    r1 x2   r2 x2  
+i08   control -    r1 ok1  r2 ok1 
+i09   control -    r1 x1   r2 x1  
+i10   control -    r1 x2   r2 x2  
+== inedito2
+i11   control -    r1 -    r2 x1  
+i12   control -    r1 -    r2 x1  
+i13   control -    r1 -    r2 ok1 
+i14   control -    r1 -    r2 x1  
+i15   control -    r1 -    r2 x2  
+i16   control -    r1 -    r2 ok1 
+i17   control -    r1 -    r2 x1  
+i18   control -    r1 -    r2 x1  
+i19   control -    r1 -    r2 x2  
+i20   control -    r1 -    r2 ok1 

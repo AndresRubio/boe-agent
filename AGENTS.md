@@ -35,7 +35,7 @@ commits are not reflected here.
   period (`cobertura [AAAA-MM [AAAA-MM]]`, `/cobertura?desde=&hasta=`); its rows that followed it
   end their `poblacion` in `, del periodo`. `buscar` has none (`pendientes.md` A8c), and the
   chat cannot set a period. Since §62 its prompt names no period; the answer card prints the
-  loaded months from data, and the baked model is `boe-demo-gemma4:6e4150687978`.
+  loaded months from data, and the baked model is `boe-demo-gemma4:27f0f04ff1fd` (§63).
 - 5433 holds BDNS and BOE for January–February 2025 (91,236 current grants, 1,648
   contracts; measured in [`hechos-medidos.md`](docs/superpowers/specs/hechos-medidos.md)).
   The rest of 2025 is not loaded; loading it is the owner's call and its cost is in
