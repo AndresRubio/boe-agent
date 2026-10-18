@@ -135,7 +135,14 @@ def _ordenadas(filas: list) -> list:
 
 @pytest.fixture
 def dos_meses(conn):
-    """Enero y febrero de 2025 en los dos libros.
+    """Enero y febrero de 2025 en los dos libros (`sembrar_dos_meses`)."""
+    return sembrar_dos_meses(conn)
+
+
+def sembrar_dos_meses(conn):
+    """Enero y febrero de 2025 en los dos libros. Una función y no sólo la
+    fixture: `tests/db/test_periodo_rapido.py` siembra lo mismo en una base
+    sin `0037`.
 
     Concesiones, un convocante (la base de `_sembrar_concesiones`):
 

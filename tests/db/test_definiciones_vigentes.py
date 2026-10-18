@@ -553,3 +553,50 @@ class TestLaBusqueda:
             if (f.volatilidad, f.lenguaje) != ("s", "sql")
         ]
         assert not infractores, _infractores(infractores, "funciones de búsqueda que no se despliegan")
+
+
+class TestElPeriodoSeLeeUnaVez:
+    """`0037`: cada vista lee `v_periodo` con una subconsulta escalar, que
+    PostgreSQL resuelve una vez por lectura (un InitPlan), y nunca unida en un
+    `JOIN` (el `CROSS JOIN v_periodo` de `0033` (c)). Unida, el planificador
+    despliega `v_periodo` en expresiones de `current_setting(...)` sobre cada
+    fila, estima casi ninguna fila de `concesion` y elige un Nested Loop: 11 s
+    con el rol del chat en una copia de la demo, más que su
+    `statement_timeout` (medido el 2026-10-17). Las dos formas dan las mismas
+    filas (`tests/db/test_periodo_rapido.py`), así que ningún test de
+    comportamiento vería volver la vieja; el del plan
+    (`TestElPlanDeLaConcentracionPorConvocante`) sólo mira una vista.
+
+    `pg_get_viewdef` escribe la subconsulta escalar como
+    `( SELECT v_periodo.desde FROM v_periodo)`: cada aparición de la relación
+    (`v_periodo` sin un `.columna` detrás) ha de ser el `FROM` de una así, y
+    no puede ir seguida de un alias ni de una coma."""
+
+    ESCALAR = re.compile(r"\(\s*SELECT\s[^()]*?\bFROM\s+v_periodo\s*\)", flags=re.IGNORECASE)
+    RELACION = re.compile(r"\bv_periodo\b(?!\.)")
+
+    def _lectoras(self, catalogo: Catalogo) -> dict[str, str]:
+        return {
+            vista: definicion
+            for vista, definicion in sorted(catalogo.vistas.items())
+            if vista != "v_periodo" and self.RELACION.search(definicion)
+        }
+
+    def test_las_doce_metricas_y_la_cobertura_leen_el_periodo(self, catalogo):
+        # Sin esto, la regla de abajo pasaría en una base en la que nadie lee
+        # `v_periodo`.
+        assert set(self._lectoras(catalogo)) >= {*catalogo.metricas(), "v_cobertura"}
+
+    def test_ninguna_vista_une_v_periodo(self, catalogo):
+        infractores = []
+        for vista, definicion in self._lectoras(catalogo).items():
+            # La posición del `v_periodo` de cada `FROM v_periodo)`: el último
+            # de la subconsulta, porque los de antes son `v_periodo.columna`.
+            escalares = {m.start() + m.group(0).rindex("v_periodo") for m in self.ESCALAR.finditer(definicion)}
+            sueltas = [m.start() for m in self.RELACION.finditer(definicion) if m.start() not in escalares]
+            if sueltas:
+                trozo = " ".join(definicion[max(0, sueltas[0] - 40) : sueltas[0] + 30].split())
+                infractores.append(f"{vista}: {len(sueltas)} fuera de una subconsulta escalar (…{trozo}…)")
+        assert not infractores, _infractores(
+            infractores, "vistas que unen `v_periodo` en vez de leerla con `(SELECT ... FROM v_periodo)`"
+        )
