@@ -405,3 +405,42 @@ def test_un_tramo_que_no_existe_sale_con_dos_con_el_uso(entorno, monkeypatch, ca
     err = capsys.readouterr().err
     assert exc.value.code == 2
     assert "desarrollo|reservado|inedito" in err
+
+
+# --- Revisión adversaria (2026-10-18): una referencia sin filas -----------------------------
+
+VACIA = "SELECT 1 AS n WHERE false"
+
+
+def test_una_referencia_sin_filas_sale_con_dos_sin_tocar_el_modelo(entorno, monkeypatch,
+                                                                   tmp_path, capsys):
+    # Sin filas, cualquier candidata vacía acierta: una referencia rota (un filtro con una
+    # grafía que no existe) se puntuaría como buena.
+    _con_csv(monkeypatch, tmp_path, _fila("p01", "desarrollo", "¿nada?", VACIA))
+    contador = Contador()
+    monkeypatch.setattr(evaluar_preguntas, "_traductor", lambda url, modelo, omitir=0: contador)
+    with pytest.raises(SystemExit) as exc:
+        evaluar_preguntas._main(["falso"])
+    captura = capsys.readouterr()
+    assert exc.value.code == 2
+    assert "referencia sin filas: p01" in captura.err
+    assert evaluar_preguntas.MARCA_DE_REFERENCIA_VACIA in captura.err
+    assert contador.llamadas == 0 and "p01" not in captura.out
+
+
+def test_una_referencia_vacia_a_proposito_se_puntua(entorno, monkeypatch, tmp_path, capsys):
+    marca = evaluar_preguntas.MARCA_DE_REFERENCIA_VACIA
+    _con_csv(monkeypatch, tmp_path,
+             f'"p01","desarrollo","¿nada?","{VACIA}","no","2","No hay ninguna: {marca}.",""')
+    monkeypatch.setitem(RESPUESTAS, "¿nada?", VACIA)
+    evaluar_preguntas._main(["falso"])
+    assert "p01: acierto" in capsys.readouterr().out
+
+
+def test_la_marca_de_vacia_es_de_las_notas_y_no_de_otro_campo(entorno, monkeypatch, tmp_path,
+                                                             capsys):
+    marca = evaluar_preguntas.MARCA_DE_REFERENCIA_VACIA
+    _con_csv(monkeypatch, tmp_path, _fila("p01", "desarrollo", f"¿nada? {marca}", VACIA))
+    with pytest.raises(SystemExit) as exc:
+        evaluar_preguntas._main(["falso"])
+    assert exc.value.code == 2 and "referencia sin filas: p01" in capsys.readouterr().err

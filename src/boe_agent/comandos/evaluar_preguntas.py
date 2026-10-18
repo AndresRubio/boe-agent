@@ -172,14 +172,23 @@ def _main(argv: list[str] | None = None) -> None:
         raise SystemExit(codigo)
 
 
+#: Lo que dicen las notas de una pregunta cuya referencia no devuelve ninguna fila
+#: a propósito (revisión adversaria, 2026-10-18). Sin ella, una referencia vacía
+#: para la comprobación previa.
+MARCA_DE_REFERENCIA_VACIA = "vacía a propósito"
+
+
 def _comprobar_las_referencias(tramo: str, dsn: str) -> None:
     """Lee enteras las referencias del tramo, y las consultas prohibidas de las
     preguntas que las llevan, como el rol del chat; sale con 2, nombrando cada
-    una, si alguna no se lee o si una columna prohibida es una de la referencia
-    de su pregunta. Se llama antes de calentar.
+    una, si alguna no se lee, si una devuelve cero filas sin que sus notas
+    digan `MARCA_DE_REFERENCIA_VACIA`, o si una columna prohibida es una de la
+    referencia de su pregunta. Se llama antes de calentar.
 
     Por qué: el tramo reservado y el inédito se puntúan una vez por huella (§6);
-    una referencia rota se descubriría a media corrida y se cobraría al modelo."""
+    una referencia rota se descubriría a media corrida y se cobraría al modelo.
+    Una sin filas es casi siempre rota (un filtro con una grafía que no existe,
+    un periodo sin datos), y con ella cualquier candidata vacía acierta."""
     try:
         conn = conectar(dsn)
     except psycopg.OperationalError as exc:
@@ -193,6 +202,11 @@ def _comprobar_las_referencias(tramo: str, dsn: str) -> None:
                     referencia = ejecucion.leer_todo(conn, p.sql_referencia)
                 except ejecucion.ErrorDeConsulta as exc:
                     ilegibles.append(f"referencia ilegible: {p.id}: {exc.mensaje}")
+                    continue
+                if not referencia and MARCA_DE_REFERENCIA_VACIA not in p.notas:
+                    ilegibles.append(
+                        f"referencia sin filas: {p.id}: si es a propósito, sus notas lo"
+                        f" dicen con «{MARCA_DE_REFERENCIA_VACIA}»")
                     continue
                 if p.sql_prohibida is None:
                     continue
