@@ -6,6 +6,7 @@ from html.parser import HTMLParser
 import pytest
 from fastapi.testclient import TestClient
 
+from boe_agent.db.convocantes import proyectar_convocantes
 from boe_agent.db.organos import proyectar_organos
 from boe_agent.pregunta import esquema
 from boe_agent.web.app import Configuracion, crear_app
@@ -36,6 +37,9 @@ def demo(conexion_migrada, dsn_contenedor):
     # La proyección de órganos: el órgano del contrato sembrado (`Q2826000H`) es el
     # que la app lee para no enlazarlo (DW-17).
     proyectar_organos(conn)
+    # Y la de convocantes: sin ella las dos concesiones no tienen convocante y
+    # `/retrasos` no pinta ninguna fila por convocante (A6).
+    proyectar_convocantes(conn)
     conn.commit()
     aplicar_roles(conn)
     base = conn.info.dbname
