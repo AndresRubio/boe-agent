@@ -1372,6 +1372,11 @@ class TestLasCompaneras:
             "v_metrica_concentracion_organo_top3",
             "v_metrica_dependencia_adjudicatario",
             "v_metrica_pares_organo_adjudicatario",
+            # `0038` (A6): el retraso por convocante. Su libro es
+            # `concesiones`; lo que deja fuera (una concesión sin convocante)
+            # lo cuenta `sin convocante en la dimension`, y su horizonte es
+            # el de `ventanas del mes barridas` (DA6-1).
+            "v_retraso_convocante",
         }, (
             "una vista de servicio que no esté en este conjunto no está "
             "prohibida: le falta su libro en `v_cobertura`. C13 ata las dos "
