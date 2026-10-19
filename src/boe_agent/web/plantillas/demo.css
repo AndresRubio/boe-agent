@@ -87,7 +87,7 @@ h1::first-letter { text-transform: uppercase; }
 /* --- el inicio ------------------------------------------------------------------------ */
 .portada h1 { font-size: 30px; max-width: 24ch; }
 .portada .sub { font-size: 15.5px; max-width: 68ch; margin-bottom: 28px; }
-.accesos { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+.accesos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .acceso { display: flex; flex-direction: column; gap: 4px; padding: 16px 16px 18px; background: var(--papel);
           border: 1px solid var(--linea); border-radius: 12px; color: var(--tinta); text-decoration: none;
           transition: border-color .15s, box-shadow .15s, transform .15s; }
@@ -280,6 +280,21 @@ h1::first-letter { text-transform: uppercase; }
 .r-explicacion { display: flex; gap: 10px; align-items: baseline; margin: 8px 0 0; color: var(--suave); overflow-wrap: anywhere; }
 .chip-modelo { flex: none; font-size: 11px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--acento);
                background: var(--acento-suave); border-radius: 5px; padding: 2px 7px; white-space: nowrap; position: relative; top: -1px; }
+/* C13: la respuesta es un borrador, y las páginas que dan la cifra van en la tarjeta. */
+.chip-borrador { display: inline-block; font-size: 11px; font-weight: 600; letter-spacing: .03em; color: var(--aviso-tinta);
+                 background: var(--aviso-suave); border: 1px solid var(--aviso-borde); border-radius: 5px; padding: 1px 7px;
+                 margin-bottom: 8px; }
+.r-comprobar { padding: 14px var(--borde-tarjeta) 16px; border-top: 1px solid var(--linea); background: var(--fondo); }
+.r-comprobar h3 { margin: 0 0 4px; font-size: 13.5px; font-weight: 650; }
+.r-comprobar p { margin: 0 0 10px; color: var(--suave); font-size: 13px; max-width: 75ch; }
+.r-fichas { display: flex; flex-wrap: wrap; gap: 8px; }
+.r-ficha { font-size: 13px; font-weight: 600; text-decoration: none; color: #fff; background: var(--acento); border-radius: 8px;
+           padding: 5px 12px; }
+.r-comprobar ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+                  gap: 6px 18px; }
+.r-comprobar li { display: flex; gap: 8px; align-items: baseline; font-size: 13px; }
+.r-comprobar li a { flex: none; font-weight: 600; text-decoration: none; }
+.r-comprobar li span { color: var(--suave); }
 .r-explicacion a, .resultado a { color: var(--acento); text-decoration: none; font-weight: 500;
                                  border-bottom: 1px dashed #93c5fd; }
 .r-explicacion a:hover, .resultado a:hover { border-bottom-style: solid; }
@@ -394,6 +409,7 @@ pre.salida { margin: 8px 0 0; padding: 10px 12px; background: rgba(255, 255, 255
   .caja-pregunta { padding-left: 12px; }
   .caja-pregunta .boton { padding: 0 14px; }
   .r-explicacion { flex-direction: column; gap: 6px; }
+  .r-comprobar ul { grid-template-columns: minmax(0, 1fr); }
   .copiar:not([hidden]) + pre.informe-sql { padding-right: 16px; padding-top: 44px; }
   /* Los ejemplos, en una fila que se desliza: no empujan la respuesta hacia abajo. */
   .ejemplos { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 14px calc(-1 * var(--margen)) 22px;

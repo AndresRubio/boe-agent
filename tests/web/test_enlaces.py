@@ -1,9 +1,11 @@
 """Qué se enlaza a una ficha y qué se queda en texto (diseño §4.2, DW-11)."""
 
+import re
+
 import pytest
 
 from boe_agent.web.enlaces import (
-    enlazar, enmascarar_personas, es_enlazable, es_nif_de_persona, para_el_chat,
+    enlazar, enmascarar_personas, es_enlazable, es_nif_de_persona, nifs_enlazables, para_el_chat,
 )
 
 
@@ -247,3 +249,38 @@ def test_en_el_chat_un_nif_de_sin_enlace_es_texto_y_la_mascara_sigue_en_pie():
     assert 'href="/ficha/Q2826000H"' not in html and "Q2826000H" in html
     assert "12345678Z" not in html and "****5678*" in html
     assert '<a href="/ficha/A08435356">A08435356</a>' in html
+
+
+# --- C13: los NIF de una pregunta que llevan a su ficha ------------------------------
+
+
+@pytest.mark.parametrize("texto, nifs", (
+    ("¿Qué recibió Q3918001C?", ("Q3918001C",)),
+    ("A08435356 y q2866001g", ("A08435356", "Q2866001G")),   # en orden y en mayúsculas
+    ("A08435356, otra vez a08435356", ("A08435356",)),       # una vez cada uno
+    ("nif:A08435356", ("A08435356",)),                       # el prefijo de las claves
+    ("12345678Z", ()),                                       # DW-11: una persona, nunca
+    ("****5678*", ()),                                       # lo enmascarado, tampoco
+    ("MOVILIDAD", ()),                                       # una palabra no es un NIF
+    ("A084353567", ()),                                      # ni un token más largo
+    ("", ()),
+    (None, ()),
+))
+def test_nifs_enlazables(texto, nifs):
+    assert nifs_enlazables(texto) == nifs
+
+
+def test_nifs_enlazables_deja_fuera_los_de_sin_enlace():
+    # DW-17: el NIF de un órgano de contratación no lleva a una ficha.
+    assert nifs_enlazables("Q2826000H y A08435356", sin_enlace=frozenset({"Q2826000H"})) == (
+        "A08435356",)
+
+
+@pytest.mark.parametrize("texto", (
+    "Q3918001C", "A08435356 y q2866001g", "nif:A08435356", "12345678Z", "Q2826000H y A08435356"))
+def test_nifs_enlazables_son_los_que_enlazar_enlaza(texto):
+    # Una sola regla: lo que la tarjeta ofrece es lo que `enlazar` haría enlace.
+    sin = frozenset({"Q2826000H"})
+    enlazados = tuple(dict.fromkeys(
+        h for h in re.findall(r'href="/ficha/([^"]+)"', str(enlazar(texto, sin_enlace=sin)))))
+    assert nifs_enlazables(texto, sin_enlace=sin) == enlazados
