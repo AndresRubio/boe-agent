@@ -15,6 +15,7 @@ import pytest
 
 from boe_agent.comandos import ficha as comando
 from boe_agent.db import entidades
+from boe_agent.db import ficha as db_ficha
 from boe_agent.db.entidades import Cuota
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
@@ -27,6 +28,11 @@ from tests.db.test_ficha import (  # noqa: F401
     conn,
     sembrada,
 )
+# La siembra de A2b+A3b con otro nombre, sobre el `conn` de este módulo.
+from tests.db.test_cpv_pyme_paginas import A as ALFA
+from tests.db.test_cpv_pyme_paginas import B as BETA
+from tests.db.test_cpv_pyme_paginas import C as CE
+from tests.db.test_cpv_pyme_paginas import sembrada as sembrada_cpv  # noqa: F401
 from tests.db.test_vistas import (
     _sembrar_concesiones,
     _sembrar_contratos,
@@ -79,21 +85,19 @@ class TestSinConectar:
 
 
 class TestEsquemaIncompleto:
+    @pytest.mark.usefixtures("conexion_migrada")
     def test_sin_0018_un_texto_sale_con_2_nombrando_la_funcion(
-        self, conexion_bd, monkeypatch, capsys, tmp_path
+        self, conexion_bd, monkeypatch, capsys
     ):
-        hasta_0017 = tmp_path / "migraciones"
-        hasta_0017.mkdir()
-        for fichero in Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"):
-            if fichero.name[:4] < "0018":
-                shutil.copy(fichero, hasta_0017 / fichero.name)
-        aplicar(conexion_bd, hasta_0017)
+        # A2b+A3b (DAb-5): una base hasta `0017` ya no llega a la función,
+        # porque le faltan las relaciones de `0039` y la ficha las nombra
+        # antes. La base sin la función es la completa a la que se le quita,
+        # como en la de `0024`.
+        conexion_bd.execute("DROP FUNCTION buscar_entidades(text)")
         conexion_bd.commit()
-        codigo, _, error = _ejecutar(monkeypatch, capsys, conexion_bd, "cruz roja")
-        assert codigo == 2 and "buscar_entidades" in error
-        assert conexion_bd.execute(
-            "SELECT to_regprocedure('buscar_entidades(text)') IS NULL"
-        ).fetchone() == (True,)
+        codigo, salida, error = _ejecutar(monkeypatch, capsys, conexion_bd, "cruz roja")
+        assert codigo == 2 and salida == []
+        assert "buscar_entidades(text) (migración 0018)" in error
 
     @pytest.mark.usefixtures("conexion_migrada")
     def test_sin_0024_un_texto_sale_con_2_y_un_nif_sale_con_0(
@@ -117,14 +121,14 @@ class TestEsquemaIncompleto:
         assert codigo == 0 and salida[0] == f"# nif:{NIF_SOLO_BOE}  (sin fila en entidad)"
 
     @pytest.mark.parametrize("entrada", [NIF_SOLO_BOE, "suministros"])
-    def test_sin_0029_un_nif_y_un_texto_salen_con_2_nombrando_la_funcion(
+    def test_sin_0039_un_nif_y_un_texto_salen_con_2_nombrando_sus_relaciones(
         self, conexion_bd, monkeypatch, capsys, tmp_path, entrada
     ):
-        # S9d, tarea 2. Una base en `0028` tiene todas las relaciones y las
-        # funciones de búsqueda, pero no las columnas de `0029`
-        # (`importe_propio`...): sin la comprobación, el primer `SELECT`
-        # fallaría con `UndefinedColumn`. Mutación: dejar la función fuera de
-        # la ruta del NIF (o del texto) -> `UndefinedColumn` en vez de salida 2.
+        # A2b+A3b (DAb-5). Una base en `0028` no tiene las relaciones de `0039`
+        # que lee la ficha, y la comprobación de tablas las nombra antes que la
+        # función de `0029` (eso lo fija
+        # `tests/db/test_lectura.py::test_exigir_funciones_nombra_la_de_0029`).
+        # Sin ella, el primer `SELECT` fallaría con `UndefinedColumn`.
         hasta_0028 = tmp_path / "migraciones"
         hasta_0028.mkdir()
         for fichero in Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"):
@@ -136,10 +140,9 @@ class TestEsquemaIncompleto:
         codigo, salida, error = _ejecutar(monkeypatch, capsys, conexion_bd, entrada)
 
         assert codigo == 2 and salida == []
-        assert "clave_adjudicatario(text,text) (migración 0029)" in error
-        assert conexion_bd.execute(
-            "SELECT to_regprocedure('clave_adjudicatario(text,text)') IS NULL"
-        ).fetchone() == (True,)
+        for relacion in ("v_adjudicacion_pyme", "v_cobertura_paginas", "v_cpv_anuncio"):
+            assert f"{relacion} (migración 0039)" in error, relacion
+        assert "UndefinedColumn" not in error
 
 
 class TestLaFicha:
@@ -214,8 +217,10 @@ class TestLaFicha:
         assert list(indice.values()) == sorted(indice.values())
 
     def test_toda_companera_sin_ventana_se_imprime(self, sembrada, monkeypatch, capsys):
+        # Las de `v_cobertura` y, desde A2b+A3b (DAb-2), las de `v_cobertura_paginas`.
         esperadas = sembrada.execute(
-            "SELECT count(*) FROM v_cobertura WHERE ventana IS NULL"
+            "SELECT (SELECT count(*) FROM v_cobertura WHERE ventana IS NULL)"
+            " + (SELECT count(*) FROM v_cobertura_paginas WHERE ventana IS NULL)"
         ).fetchone()[0]
         sembrada.rollback()
         _, salida, _ = _ejecutar(monkeypatch, capsys, sembrada, NIF_AMBOS)
@@ -473,3 +478,181 @@ class TestPorNombre:
         assert codigo == 1
         assert salida[0] == f"ningún libro tiene filas para nif:{nif}"
         assert comando.linea_sin_ficha("zaragatona", 1) in salida
+
+
+#: Las líneas que añade A2b+A3b al bloque de contratos de `_ficha_sintetica`,
+#: y a su cobertura.
+NUEVAS_DE_CONTRATOS = [
+    "   qué se compró, por código CPV del anuncio (2 filas)",
+    "   cpv_codigo · cpv_etiquetas · anuncios · contratos",
+    "   45000000 · Trabajos de construcción · 1 · 1",
+    "   - · - · 1 · 1",
+    "   un anuncio con varios códigos cuenta en cada código; estas filas no se suman",
+    "   adjudicaciones con marca PYME: 1/2 = 50.000%  [sus contratos vigentes]",
+    "   sin marca: el anuncio no dice si el adjudicatario es PYME; el BOE no publica un «no»",
+    "   marca PYME por adjudicación (2 filas)",
+    "   documento_id · lote · marca_pyme",
+    "   BOE-B-2025-9301 · - · sí",
+    "   BOE-B-2025-9304 · 1 · sin marca",
+]
+NUEVAS_DE_COBERTURA = [
+    "contratos/adjudicatario sin marca PYME: 1/2 = 50.000%  [contratos vigentes]",
+    "contratos/lote sin CPV legible: 1/2 = 50.000%  [lotes vigentes]",
+]
+
+#: Lo que `lineas_ficha` daba para `_ficha_sintetica()` antes de A2b+A3b,
+#: sacado del código de `d11e863` con estas mismas filas.
+ANTES = [
+    "# nif:A08435356  (sin fila en entidad)",
+    "grafías del BOE (1): ALFA, S.A. ×2",
+    "## concesiones: 0 vigentes",
+    "   (sin filas)",
+    "## contratos: nif_adjudicatario = A08435356 · 2 vigentes · 100.00 importe_propio"
+    " · 2 anuncios",
+    "   por órgano (1 filas)",
+    "   nif_organo · organo · contratos · importe_propio",
+    "   Q2826000H · ORGANO · 2 · 100.00",
+    "   por anuncio (2 filas)",
+    "   documento_id · lote · importe_propio",
+    "   BOE-B-2025-9301 · - · 100.00",
+    "   BOE-B-2025-9304 · 1 · -",
+    "   compartidos (1 filas)",
+    "   documento_id · lote · adjudicatarios · importe_lote",
+    "   BOE-B-2025-9304 · 1 · 2 · 1000.00",
+    "   importe_lote es el del lote entero, no suyo; no se suma a importe_propio",
+    "## cobertura",
+    "periodo barrido [concesiones]:",
+    "   ninguno",
+    "periodo observado [contratos]: ninguna ventana con sumario",
+    "compañeras:",
+    "contratos/cuarentena: 0/3 = 0.000%  [anuncios]",
+    "AVISO: concesiones y contratos son dos libros y aquí no se suman nunca.",
+    "Las cifras cubren sólo los periodos de arriba: fuera de ellos no hay",
+    '"cero", hay "no mirado".',
+]
+
+
+def _ficha_sintetica(**nuevos) -> db_ficha.Ficha:
+    """Una ficha con un lote propio y uno compartido; `nuevos` son los campos
+    de A2b+A3b, del bloque de contratos salvo `companeras_paginas`."""
+    paginas = nuevos.pop("companeras_paginas", None)
+    contratos = db_ficha.BloqueContratos(
+        nif="A08435356", n=2, importe_propio=Decimal("100.00"), anuncios=2,
+        por_organo=(("Q2826000H", "ORGANO", 2, Decimal("100.00")),),
+        por_anuncio=(("BOE-B-2025-9301", None, Decimal("100.00")),
+                     ("BOE-B-2025-9304", "1", None)),
+        compartidos=(("BOE-B-2025-9304", "1", 2, Decimal("1000.00")),),
+        **nuevos,
+    )
+    return db_ficha.Ficha(
+        cabecera=db_ficha.Cabecera("nif:A08435356", None, None),
+        grafias_concesiones=(), grafias_boe=(("ALFA, S.A.", 2),),
+        concesiones=db_ficha.BloqueConcesiones(0, Decimal(0), None, None, (), ()),
+        contratos=contratos,
+        companeras=(("contratos", "cuarentena", None, Decimal(0), Decimal(3), "anuncios"),),
+        periodo=(),
+        **({} if paginas is None else {"companeras_paginas": paginas}),
+    )
+
+
+def _partido(lineas: list[str]) -> list[str]:
+    return [trozo for linea in lineas for trozo in linea.split("\n")]
+
+
+def _nuevas_de_contratos(salida: list[str]) -> list[str]:
+    """Las líneas de A2b+A3b del bloque de contratos: de la agrupación por
+    CPV a la cobertura."""
+    assert "   qué se compró, por código CPV del anuncio (" in "\n".join(salida)
+    inicio = next(i for i, l in enumerate(salida)
+                  if l.startswith("   qué se compró, por código CPV del anuncio ("))
+    assert "## cobertura" in salida
+    return salida[inicio:salida.index("## cobertura")]
+
+
+class TestElCpvYLaMarcaPyme:
+    """A2b+A3b (DAb-4): la ficha añade líneas y no cambia ninguna."""
+
+    def test_las_lineas_de_siempre_no_cambian(self):
+        antes = _partido(comando.lineas_ficha(_ficha_sintetica()))
+        assert antes == ANTES
+
+        despues = _partido(comando.lineas_ficha(_ficha_sintetica(
+            por_cpv=(("45000000", "Trabajos de construcción", 1, 1), (None, None, 1, 1)),
+            con_marca_pyme=1,
+            marca_por_adjudicacion=(("BOE-B-2025-9301", None, True),
+                                    ("BOE-B-2025-9304", "1", None)),
+            companeras_paginas=(
+                ("contratos", "adjudicatario sin marca PYME", None, Decimal(1), Decimal(2),
+                 "contratos vigentes"),
+                ("contratos", "lote sin CPV legible", None, Decimal(1), Decimal(2),
+                 "lotes vigentes"),
+            ),
+        )))
+        nuevas = NUEVAS_DE_CONTRATOS + NUEVAS_DE_COBERTURA
+        assert [l for l in despues if l not in nuevas] == ANTES
+        assert len(despues) == len(ANTES) + len(nuevas)
+        importe_lote = ANTES.index(
+            "   importe_lote es el del lote entero, no suyo; no se suma a importe_propio")
+        assert despues[importe_lote + 1:importe_lote + 1 + len(NUEVAS_DE_CONTRATOS)] == (
+            NUEVAS_DE_CONTRATOS)
+        assert despues[-3 - len(NUEVAS_DE_COBERTURA):-3] == NUEVAS_DE_COBERTURA
+
+    def test_ficha_de_a_con_marcas_mezcladas(self, sembrada_cpv, monkeypatch, capsys):
+        codigo, salida, _ = _ejecutar(monkeypatch, capsys, sembrada_cpv, ALFA)
+        assert codigo == 0
+        assert _nuevas_de_contratos(salida) == [
+            "   qué se compró, por código CPV del anuncio (3 filas)",
+            "   cpv_codigo · cpv_etiquetas · anuncios · contratos",
+            "   45000000 · Trabajos de construcción · 2 · 2",
+            "   50700000 · Servicios de reparación y mantenimiento de equipos de edificios · 1 · 1",
+            "   71000000 · Servicios de ingeniería · 1 · 1",
+            "   un anuncio con varios códigos cuenta en cada código; estas filas no se suman",
+            "   adjudicaciones con marca PYME: 3/4 = 75.000%  [sus contratos vigentes]",
+            "   sin marca: el anuncio no dice si el adjudicatario es PYME; el BOE no publica"
+            " un «no»",
+            "   marca PYME por adjudicación (4 filas)",
+            "   documento_id · lote · marca_pyme",
+            "   BOE-B-2025-9303 · 2 · sin marca",
+            "   BOE-B-2025-9301 · - · sí",
+            "   BOE-B-2025-9307 · - · sí",
+            "   BOE-B-2025-9304 · 1 · sí",
+        ]
+        # A comparte 9304/1 con B: lo nuevo va tras la nota de los compartidos.
+        assert salida[salida.index("   qué se compró, por código CPV del anuncio (3 filas)")
+                      - 1] == (
+            "   importe_lote es el del lote entero, no suyo; no se suma a importe_propio")
+        assert "AVISO: concesiones y contratos son dos libros y aquí no se suman nunca." in salida
+        aviso = salida.index(
+            "AVISO: concesiones y contratos son dos libros y aquí no se suman nunca.")
+        assert salida[aviso - 2:aviso] == [
+            "contratos/adjudicatario sin marca PYME: 4/10 = 40.000%  [contratos vigentes]",
+            "contratos/lote sin CPV legible: 1/8 = 12.500%  [lotes vigentes]",
+        ]
+
+    def test_ficha_de_c_toda_marcada(self, sembrada_cpv, monkeypatch, capsys):
+        codigo, salida, _ = _ejecutar(monkeypatch, capsys, sembrada_cpv, CE)
+        assert codigo == 0
+        assert _nuevas_de_contratos(salida) == [
+            "   qué se compró, por código CPV del anuncio (2 filas)",
+            "   cpv_codigo · cpv_etiquetas · anuncios · contratos",
+            "   45000000 · Trabajos de construcción · 1 · 1",
+            "   50700000 · Servicios de reparación y mantenimiento de equipos de edificios · 1 · 1",
+            "   un anuncio con varios códigos cuenta en cada código; estas filas no se suman",
+            "   adjudicaciones con marca PYME: 2/2 = 100.000%  [sus contratos vigentes]",
+        ]
+
+    def test_ficha_de_b_sin_marca(self, sembrada_cpv, monkeypatch, capsys):
+        codigo, salida, _ = _ejecutar(monkeypatch, capsys, sembrada_cpv, BETA)
+        assert codigo == 0
+        assert _nuevas_de_contratos(salida) == [
+            "   qué se compró, por código CPV del anuncio (2 filas)",
+            "   cpv_codigo · cpv_etiquetas · anuncios · contratos",
+            "   71000000 · Servicios de arquitectura, construcción, ingeniería e inspección"
+            " | Servicios de ingeniería · 2 · 2",
+            "   45000000 · Trabajos de construcción · 1 · 1",
+            "   un anuncio con varios códigos cuenta en cada código; estas filas no se suman",
+            "   adjudicaciones con marca PYME: 0/2 = 0.000%  [sus contratos vigentes]",
+            "   sin marca: el anuncio no dice si el adjudicatario es PYME; el BOE no publica"
+            " un «no»",
+        ]
+        assert not any(l.startswith("   marca PYME por adjudicación") for l in salida)

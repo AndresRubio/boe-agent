@@ -4,8 +4,10 @@
 Imprime la ficha de UNA entidad: cabecera y grafías, el bloque de
 concesiones, el bloque de contratos (su dinero es el propio; los lotes que
 comparte con otros adjudicatarios van aparte, en `compartidos`, con el
-importe del lote entero y sin sumarlo, S9c), las filas de `v_cobertura` de
-los dos libros con los periodos barridos, y el aviso. **No aplica ninguna migración,
+importe del lote entero y sin sumarlo, S9c; después, A2b+A3b, qué se compró
+por código CPV del anuncio y cuántas adjudicaciones marca el BOE como PYME),
+las filas de `v_cobertura` de los dos libros con los periodos barridos y las
+dos de `v_cobertura_paginas`, y el aviso. **No aplica ninguna migración,
 no escribe nada y no sale a la red.** Los dos bloques no se suman en
 ninguna línea. Un texto se busca por su nombre en los dos libros (P3b):
 concesiones y contratos del BOE; lo enmascarado o sin NIF nunca tiene
@@ -21,6 +23,7 @@ NIF o por nombre) sin filas en ningún libro; 2 sin argumento, entrada con
 
 Spec: `docs/superpowers/specs/2026-09-23-unidad-f1-ficha-design.md` §2.4.
 Spec: `docs/superpowers/specs/2026-09-24-unidad-p3b-adjudicatarios-design.md` §2.4.
+Spec: `docs/superpowers/specs/2026-10-19-unidad-a2b-a3b-paginas-design.md` DAb-4.
 """
 
 import sys
@@ -28,6 +31,7 @@ import sys
 from boe_agent.comandos import cobertura
 from boe_agent.db import ficha
 from boe_agent.db.conexion import conectar
+from boe_agent.db.entidades import Cuota
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
 from boe_agent.dominio.entrada_ficha import Enmascarado, clasificar
@@ -55,6 +59,13 @@ def linea_sin_ficha(texto: str, n: int) -> str:
         f' sin ficha (python -m boe_agent.comandos.buscar "{texto}")'
     )
 
+
+#: La nota bajo la agrupación por CPV (A2b+A3b, DAb-4).
+NOTA_CPV = "un anuncio con varios códigos cuenta en cada código; estas filas no se suman"
+
+#: Lo que dice una adjudicación sin la marca PYME: el BOE imprime la frase
+#: cuando lo es y nada cuando no, así que la falta no es un "no" (DAb-2).
+NOTA_SIN_MARCA = "sin marca: el anuncio no dice si el adjudicatario es PYME; el BOE no publica un «no»"
 
 MAXIMO_FILAS = 20
 
@@ -102,6 +113,7 @@ def lineas_cobertura(f: ficha.Ficha) -> list[str]:
     salida = ["## cobertura", *cobertura.lineas_periodo(f.periodo)]
     salida.append("compañeras:")
     salida.extend(cobertura.lineas(f.companeras))
+    salida.extend(cobertura.lineas(f.companeras_paginas))
     return salida
 
 
@@ -164,9 +176,40 @@ def lineas_ficha(f: ficha.Ficha, *, aviso_sin_ficha: str | None = None) -> list[
                 k.compartidos))
             salida.append(
                 "   importe_lote es el del lote entero, no suyo; no se suma a importe_propio")
+        salida.extend(_lineas_cpv_y_pyme(k))
 
     salida.extend(lineas_cobertura(f))
     salida.append(AVISO)
+    return salida
+
+
+def _lineas_cpv_y_pyme(k: ficha.BloqueContratos) -> list[str]:
+    """Las líneas de A2b+A3b del bloque de contratos (DAb-4): qué se compró,
+    por código CPV del anuncio, y la marca PYME de las adjudicaciones. Con los
+    valores por defecto de `BloqueContratos`, ninguna. Pura.
+
+    Por qué la lista por adjudicación sólo con marcas mezcladas: si todas
+    coinciden, el par ya dice lo que lleva cada una."""
+    salida = []
+    if k.por_cpv:
+        salida.extend(_lineas_agrupacion(
+            "qué se compró, por código CPV del anuncio",
+            ("cpv_codigo", "cpv_etiquetas", "anuncios", "contratos"), k.por_cpv))
+        salida.append(f"   {NOTA_CPV}")
+    if k.con_marca_pyme is not None:
+        cuota = Cuota(k.con_marca_pyme, k.n, "sus contratos vigentes")
+        porcentaje = (
+            "sin denominador" if cuota.porcentaje is None else f"{cuota.porcentaje:.3f}%"
+        )
+        salida.append(f"   adjudicaciones con marca PYME: {cuota.numerador}/{cuota.denominador}"
+                      f" = {porcentaje}  [{cuota.poblacion}]")
+        if k.con_marca_pyme < k.n:
+            salida.append(f"   {NOTA_SIN_MARCA}")
+        if 0 < k.con_marca_pyme < k.n:
+            salida.extend(_lineas_agrupacion(
+                "marca PYME por adjudicación", ("documento_id", "lote", "marca_pyme"),
+                tuple((documento_id, lote, "sí" if es_pyme else "sin marca")
+                      for documento_id, lote, es_pyme in k.marca_por_adjudicacion)))
     return salida
 
 

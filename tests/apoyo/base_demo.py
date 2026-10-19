@@ -24,7 +24,10 @@ VISTAS_DE_0038 = ("v_retraso_convocante",)
 #: aplica sin ellas (`roles_sin`), por el mismo motivo que `VISTAS_DE_0038`.
 #: `tests/db/test_cpv_pyme_paginas.py` exige que el chat no vea ninguna y que
 #: el rol de las páginas las lea todas.
-RELACIONES_DE_0039 = ("v_cobertura_paginas", "v_metrica_cpv", "v_metrica_pyme")
+RELACIONES_DE_0039 = (
+    "v_adjudicacion_pyme", "v_cobertura_paginas", "v_cpv_anuncio", "v_metrica_cpv",
+    "v_metrica_pyme",
+)
 
 
 def roles_sin(relaciones: Sequence[str] = ()) -> str:

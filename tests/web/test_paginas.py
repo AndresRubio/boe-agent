@@ -469,6 +469,33 @@ def test_metricas_pinta_cpv_y_pyme_con_el_rol_de_las_paginas(demo):
     assert (pyme.strip(), cpv.strip()) == ("tono-neutro", "tono-mal")
 
 
+def test_la_ficha_pinta_el_cpv_y_la_marca(demo):
+    """A2b+A3b (`0039`, DAb-4): `/ficha` lee con el rol de las páginas el CPV y
+    la marca PYME de lo que ganó el NIF y las dos compañeras de
+    `v_cobertura_paginas`. La siembra de `demo`: A08435356 gana un contrato,
+    BOE-B-2025-9000, sin CPV y sin marca; el otro, BOE-B-2025-9001, es de la
+    persona. Así, una fila sin código con un anuncio y un contrato, 0/1
+    marcadas (sin lista, porque no hay mezcla), y las compañeras en 2/2."""
+    respuesta = demo["cliente"].get("/ficha", params={"q": "A08435356"})
+    assert respuesta.status_code == 200
+    lineas = lineas_de(respuesta.text)
+    assert "   qué se compró, por código CPV del anuncio (1 filas)" in lineas
+    tablas = [t for t in re.findall(r'<table class="tabla">(.*?)</table>', respuesta.text, re.S)
+              if "cpv_codigo" in t.split("</thead>")[0]]
+    assert len(tablas) == 1
+    assert lineas_de(tablas[0]) == ["   cpv_codigo · cpv_etiquetas · anuncios · contratos",
+                                    "   - · - · 1 · 1"]
+    medida = "   adjudicaciones con marca PYME: 0/1 = 0.000%  [sus contratos vigentes]"
+    assert medida in lineas
+    assert not any(l.startswith("   marca PYME por adjudicación") for l in lineas)
+    assert "contratos/lote sin CPV legible: 2/2 = 100.000%  [lotes vigentes]" in lineas
+    assert ("contratos/adjudicatario sin marca PYME: 2/2 = 100.000%  [contratos vigentes]"
+            in lineas)
+    medidas = re.findall(r'<div class="ln medida([^"]*)"[^>]*>(.*?)</div>', respuesta.text, re.S)
+    (marca,) = [clase for clase, texto in medidas if "con marca PYME" in texto]
+    assert marca.strip() == "tono-neutro"
+
+
 def test_retrasos_pinta_cada_mes_por_convocante_como_tabla_y_las_companeras_como_medidas(demo):
     """A6 (diseño DA6-3): la prueba de arriba fija el texto de cada línea, y
     ésta su forma. Cada mes con convocantes es una tabla cuya cabecera nombra

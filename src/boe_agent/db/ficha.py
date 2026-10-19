@@ -1,6 +1,7 @@
 """La ficha de una entidad: lo que recibió en concesiones y lo que ganó en
 contratos, en dos bloques que no se suman nunca, más las filas de
-`v_cobertura` de los dos libros, todo leído en la misma instantánea.
+`v_cobertura` de los dos libros y las de `v_cobertura_paginas`, todo leído en
+la misma instantánea.
 
 Capa `db/`: recibe una conexión abierta, lee y devuelve dataclasses
 congeladas. No abre ni cierra la conexión, no aplica ninguna migración, no
@@ -28,8 +29,15 @@ Invariantes:
   parser del BOE no pasa el NIF a mayúsculas.
 - Una entidad `idp:` no tiene bloque de contratos (`NoAplica`) y no se
   lanza ninguna consulta a `contrato` por ella.
-- Las compañeras y el periodo son filas de `v_cobertura` tal cual; esta
-  ficha no define ninguna cifra de cobertura propia.
+- Las compañeras y el periodo son filas de `v_cobertura` tal cual, y las
+  compañeras de las páginas (A2b+A3b, `lote sin CPV legible` y
+  `adjudicatario sin marca PYME`) filas de `v_cobertura_paginas` tal cual;
+  esta ficha no define ninguna cifra de cobertura propia.
+- Lo que se compró va por código CPV del anuncio (`v_cpv_anuncio`), sin
+  euros: un anuncio con varios códigos cuenta en cada uno, y sumar por código
+  repetiría el dinero propio. La marca PYME es la de cada adjudicación
+  (`v_adjudicacion_pyme`); `con_marca_pyme` cuenta las marcadas y nunca lee
+  `NULL` como "no PYME".
 - Un texto se busca en los dos libros (`buscar_entidades` y
   `buscar_adjudicatarios`, P3b) y las coincidencias se funden por `clave`;
   una coincidencia sin NIF completo nunca es candidata, pero se cuenta en
@@ -38,6 +46,7 @@ Invariantes:
 
 Spec: `docs/superpowers/specs/2026-09-23-unidad-f1-ficha-design.md` §2.3.
 Spec: `docs/superpowers/specs/2026-09-24-unidad-p3b-adjudicatarios-design.md` §2.3.
+Spec: `docs/superpowers/specs/2026-10-19-unidad-a2b-a3b-paginas-design.md` DAb-4.
 """
 
 from __future__ import annotations
@@ -55,7 +64,10 @@ from boe_agent.dominio.entrada_ficha import Nif, Texto
 
 #: Las relaciones que lee la ficha. `comandos/ficha.py` les suma las de
 #: `comandos/cobertura.py`, porque `v_cobertura` lee muchas más.
-TABLAS_EXIGIDAS = ("entidad", "entidad_nombre", "concesion", "v_adjudicacion", "v_cobertura")
+TABLAS_EXIGIDAS = (
+    "entidad", "entidad_nombre", "concesion", "v_adjudicacion", "v_cobertura",
+    "v_adjudicacion_pyme", "v_cpv_anuncio", "v_cobertura_paginas",
+)
 
 #: `exigir_tablas` sólo mira relaciones: una base migrada hasta `0017`
 #: tiene todas las tablas y no la función, y sin esto el primer `SELECT`
@@ -143,6 +155,14 @@ class BloqueContratos:
     los lotes que ganó él solo; `compartidos` lista los lotes que comparte,
     cada uno `(documento_id, lote, adjudicatarios_del_lote, importe_lote)`.
 
+    A2b+A3b: `por_cpv` es `(cpv_codigo, cpv_etiquetas, anuncios, contratos)`
+    por código del anuncio (`None` en los dos primeros para lo que no tiene
+    código legible); `con_marca_pyme`, cuántas de las `n` adjudicaciones marca
+    el BOE como PYME; `marca_por_adjudicacion`, `(documento_id, lote,
+    es_pyme)` de cada una en el orden de `por_anuncio`. Por qué
+    `con_marca_pyme` es `None` por defecto y no `0`: un bloque construido sin
+    leerlo no imprime la línea, donde `0` imprimiría un `0/n` falso.
+
     Por qué `importe_propio` y no `importe_adjudicacion` (S9c): un lote con
     varios adjudicatarios publica un solo importe, y atribuírselo entero a
     cada uno lo contaría varias veces. El de un lote compartido no es de
@@ -155,6 +175,9 @@ class BloqueContratos:
     por_organo: tuple[tuple, ...]
     por_anuncio: tuple[tuple, ...]
     compartidos: tuple[tuple, ...] = ()
+    por_cpv: tuple[tuple, ...] = ()
+    con_marca_pyme: int | None = None
+    marca_por_adjudicacion: tuple[tuple, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -175,6 +198,7 @@ class Ficha:
     contratos: BloqueContratos | NoAplica
     companeras: tuple[tuple, ...]
     periodo: tuple[tuple, ...]
+    companeras_paginas: tuple[tuple, ...] = ()
 
     @property
     def vacia(self) -> bool:
@@ -242,6 +266,10 @@ _CONSULTAS_COMUNES = {
         " WHERE ventana IS NULL ORDER BY libro, figura"
     ),
     "periodo": CONSULTA_PERIODO,
+    "companeras_paginas": (
+        "SELECT libro, figura, ventana, numerador, denominador, poblacion"
+        " FROM v_cobertura_paginas WHERE ventana IS NULL ORDER BY libro, figura"
+    ),
 }
 
 #: `v_adjudicacion` ya es sólo lo vigente. `importe_propio` es `NULL` en un
@@ -269,6 +297,23 @@ _CONSULTAS_DE_CONTRATOS = {
         f"SELECT documento_id, lote, adjudicatarios_del_lote, importe_lote {_DEL_NIF}"
         " AND adjudicatarios_del_lote > 1"
         " ORDER BY importe_lote DESC, documento_id, lote"
+    ),
+    # Un código con dos etiquetas del BOE sale con las dos, como en
+    # `v_metrica_cpv`; lo que no tiene código legible, en la fila `NULL`.
+    "contratos_por_cpv": (
+        "SELECT c.cpv_codigo,"
+        " string_agg(DISTINCT c.cpv_etiqueta, ' | ' ORDER BY c.cpv_etiqueta),"
+        " count(DISTINCT a.documento_id), count(*)"
+        " FROM v_adjudicacion AS a"
+        " LEFT JOIN v_cpv_anuncio AS c ON c.documento_id = a.documento_id"
+        " WHERE upper(a.nif_adjudicatario) = %(nif)s"
+        " GROUP BY c.cpv_codigo"
+        " ORDER BY 4 DESC, 3 DESC, 1 NULLS LAST"
+    ),
+    "contratos_marca_pyme": (
+        "SELECT documento_id, lote, es_pyme FROM v_adjudicacion_pyme"
+        " WHERE upper(nif_adjudicatario) = %(nif)s"
+        " ORDER BY importe_propio DESC NULLS LAST, documento_id, lote"
     ),
 }
 
@@ -377,10 +422,14 @@ def leer_ficha(
     contratos: BloqueContratos | NoAplica = NoAplica()
     if nif is not None:
         m, adjudicado, anuncios = filas["contratos"][0]
+        marcas = tuple(filas["contratos_marca_pyme"])
         contratos = BloqueContratos(
             nif, m, adjudicado, anuncios,
             tuple(filas["contratos_por_organo"]), tuple(filas["contratos_por_anuncio"]),
             tuple(filas["contratos_compartidos"]),
+            por_cpv=tuple(filas["contratos_por_cpv"]),
+            con_marca_pyme=sum(1 for *_, es_pyme in marcas if es_pyme is True),
+            marca_por_adjudicacion=marcas,
         )
     return Ficha(
         cabecera=Cabecera(clave, *cabecera[0][1:]) if cabecera else Cabecera(clave, None, None),
@@ -393,4 +442,5 @@ def leer_ficha(
         contratos=contratos,
         companeras=tuple(filas["companeras"]),
         periodo=tuple(filas["periodo"]),
+        companeras_paginas=tuple(filas["companeras_paginas"]),
     )
