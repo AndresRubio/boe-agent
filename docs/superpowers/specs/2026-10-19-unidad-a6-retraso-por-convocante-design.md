@@ -103,11 +103,14 @@ over-censors; this view inherits it.
    ```
    ## retraso por convocante, 2025-01: 422 convocantes con 41178/41178 concesiones del mes; horizonte 592 días [31/31 ventanas barridas]
       convocante_id · convocante · concesiones · retraso_min · retraso_p50 · retraso_p90 · retraso_max · p90_censurado
-      133 · estado › ministerio para la transformación digital… › entidad pública empresarial red.es · 8896 · 3 · 5 · 12 · 578 · no
-      …
+      133 · estado › ministerio para la transformación digital y de la función pública › entidad pública empresarial red.es · 8896 · 3 · 5 · 12 · 578 · no
+      … (19 more rows)
       … y 402 filas más
-      concesiones en las 20 filas: 33000/41178 = 80.140%  [concesiones del mes con convocante]
+      concesiones en las 20 filas: 33921/41178 = 82.377%  [concesiones del mes con convocante]
    ```
+
+   *(Note 2026-10-19, after Task 2: the lines above are the real output over 5433, with `0038`
+   created inside a transaction that was rolled back; only the 19 middle rows are elided here.)*
 
    The header pairs the month's grants with a body against all its grants (`n/N`), so the
    population of the table is named and its size stated. The rows are ordered by `concesiones`

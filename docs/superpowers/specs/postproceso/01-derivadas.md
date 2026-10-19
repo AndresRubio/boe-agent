@@ -71,6 +71,13 @@ censored. That is one month observed 19–20 months late, not a population fact.
 `nombre_preferido` were unit 5's (`0008`) and are untouched. The LGS benchmark and the
 per-body slicing remain P7's.
 
+*Note 2026-10-19 (A6, `PROGRESS.md` §68): the per-body slicing is built.
+`v_retraso_convocante` (`0038`, not applied on 5433 yet) serves one row per award month and
+granting body with the same quantiles, the month's horizon and the censoring mark;
+`retrasos` prints it with the grants companions ([design](../2026-10-19-unidad-a6-retraso-por-convocante-design.md)).
+The LGS benchmark is not built: no file in this repository cites the statutory number of days
+or its article, and the owner chose to leave it open (`pendientes.md` A6b).*
+
 ## `tipo_entidad` and `dominio_politica`
 
 Both are mappings **published as data alongside the code**, not logic buried in a function. Both emit an explicit unknown class (`sin_clasificar`, and an unmapped buyer) that is counted and surfaced rather than silently dropped.
