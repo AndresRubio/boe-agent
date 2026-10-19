@@ -270,6 +270,10 @@ def contexto_del_chat(valor, r, lineas, *, sin_enlace, periodo) -> dict:
         "titulo": "preguntar", "valor": valor, "r": r, "lineas": lineas,
         "periodo": periodo, "tramos_del_periodo": maqueta.tramos(formar(periodo)),
         "calidad": maqueta.tramos(formar(lineas)),
+        # C13: la ficha de cada NIF de la pregunta, con las reglas de `enlazar`
+        # (nunca una persona, DW-11, ni un órgano de `sin_enlace`, DW-17).
+        "fichas_de_la_pregunta": (
+            enlaces.nifs_enlazables(r.pregunta, sin_enlace=sin_enlace) if r is not None else ()),
         "dos_libros": r is not None and len(r.libros) == 2,
         "aviso_dos_libros": AVISO_DOS_LIBROS,
         "titulo_del_resultado": TITULO_DEL_RESULTADO,

@@ -47,10 +47,10 @@ _DEL_PERIODO = (
 PERIODO = tuple(metricas.lineas_del_periodo(_DEL_PERIODO, None))
 
 
-def _pintar(r=None, valor="", lineas=None, periodo=()):
+def _pintar(r=None, valor="", lineas=None, periodo=(), sin_enlace=frozenset()):
     if lineas is None:
         lineas = _companeras(r.libros) if r is not None else []
-    contexto = contexto_del_chat(valor, r, lineas, sin_enlace=frozenset(), periodo=periodo)
+    contexto = contexto_del_chat(valor, r, lineas, sin_enlace=sin_enlace, periodo=periodo)
     return PLANTILLAS.env.get_template("preguntar.html").render(**contexto)
 
 
@@ -295,3 +295,83 @@ def test_la_pregunta_larga_es_una_llamada_sin_tarjeta():
     assert '<div class="llamada aviso" role="alert">' in html and MENSAJE_PREGUNTA_LARGA in html
     assert 'class="tarjeta respuesta"' not in html and "<table" not in html
     assert f'value="{"a" * 501}"' in html
+
+
+# --- C13: la respuesta es un borrador, y las páginas están al lado --------------------
+
+CHIP_BORRADOR = '<span class="chip-borrador">Borrador</span>'
+PAGINAS_DE_COMPROBAR = ("/ficha", "/buscar", "/metricas", "/cobertura")
+
+
+def _comprobar(html: str) -> str:
+    return _entre(html, '<aside class="r-comprobar"', "</aside>")
+
+
+@pytest.mark.parametrize("r", (
+    _filas(),
+    flujo.Respuesta("¿y?", "sin_sql", explicacion="no hay datos de eso", modelo="falso"),
+    *(flujo.Respuesta("¿y?", resultado, sql="SELECT 1", error="e") for resultado in
+      sorted(TITULO_DEL_RESULTADO)),
+), ids=lambda r: r.resultado)
+def test_cada_tarjeta_lleva_el_chip_de_borrador_en_su_cabecera(r):
+    cabecera = _entre(_pintar(r, lineas=[]), '<header class="r-cab">', "</header>")
+    assert cabecera.count(CHIP_BORRADOR) == 1
+
+
+@pytest.mark.parametrize("r", (
+    None,
+    flujo.Respuesta("", "pregunta_larga", error=MENSAJE_PREGUNTA_LARGA),
+    flujo.Respuesta("", "cupo", error="demasiadas"),
+    flujo.Respuesta("", "ocupado", error="otra en marcha"),
+), ids=("sin pregunta", "larga", "cupo", "ocupado"))
+def test_sin_tarjeta_no_hay_chip_ni_paginas_para_comprobar(r):
+    html = _pintar(r, lineas=[])
+    assert CHIP_BORRADOR not in html and 'class="r-comprobar"' not in html
+
+
+@pytest.mark.parametrize("r", (
+    _filas(),
+    *(flujo.Respuesta("¿y?", resultado, sql="SELECT 1", error="e") for resultado in
+      sorted(TITULO_DEL_RESULTADO)),
+), ids=lambda r: r.resultado)
+def test_la_tarjeta_acaba_con_las_paginas_para_comprobar(r):
+    html = _pintar(r, lineas=[])
+    tarjeta = _entre(html, '<article class="tarjeta respuesta">', "</article>")
+    bloque = _comprobar(tarjeta)
+    assert re.findall(r'<a href="(/[a-z]+)"', bloque) == list(PAGINAS_DE_COMPROBAR)
+    # Antes del pie: es parte de la respuesta, no una nota al margen de la página.
+    assert tarjeta.index('class="r-comprobar"') < tarjeta.index('<footer class="r-pie">')
+
+
+def test_si_el_modelo_declina_no_hay_paginas_para_comprobar():
+    # Lo que los datos no tienen tampoco lo tiene una página.
+    html = _pintar(flujo.Respuesta("¿y?", "sin_sql", explicacion="no hay datos de eso"))
+    assert 'class="r-comprobar"' not in html
+
+
+def test_el_nif_de_una_empresa_en_la_pregunta_lleva_a_su_ficha():
+    html = _pintar(_filas(pregunta="¿Qué organismos dieron ayudas a Q3918001C y a A08435356?"))
+    fichas = re.findall(r'<a class="r-ficha" href="([^"]+)">([^<]+)</a>', _comprobar(html))
+    assert fichas == [("/ficha/Q3918001C", "Ficha de Q3918001C"),
+                      ("/ficha/A08435356", "Ficha de A08435356")]
+
+
+def test_ni_una_persona_ni_un_organo_de_contratacion_llevan_a_una_ficha():
+    # DW-11 y DW-17, aunque la pregunta llegue sin tapar (la app la tapa antes, G1 §2.6).
+    r = _filas(pregunta="¿Cuánto ganaron 12345678Z, Q2826000H y A08435356?")
+    bloque = _comprobar(_pintar(r, sin_enlace=frozenset({"Q2826000H"})))
+    assert re.findall(r'class="r-ficha" href="([^"]+)"', bloque) == ["/ficha/A08435356"]
+    assert "12345678Z" not in bloque and "5678" not in bloque
+
+
+def test_sin_nif_en_la_pregunta_no_hay_enlace_directo_a_una_ficha():
+    assert 'class="r-ficha"' not in _comprobar(_pintar(_filas()))
+
+
+def test_la_pagina_dice_que_la_respuesta_es_un_borrador_sin_dar_una_cifra():
+    # El pie promete "sin cifras añadidas": ningún texto fijo nuevo lleva un número.
+    html = _pintar(_filas(pregunta="¿cuántas?"), lineas=[])
+    sub = _texto(_entre(html, '<p class="sub">', "</p>"))
+    assert "borrador" in sub and "a menudo" in sub
+    fijos = sub + _texto(_comprobar(html)) + _texto(_entre(_pintar(), '<ol class="pasos"', "</ol>"))
+    assert not re.search(r"\d", fijos)

@@ -9,12 +9,13 @@
     periodo (B8, el de `metricas`, al final de la tarjeta) son las únicas
     líneas de un comando en la página: cada una, un `.ln` por `bloques.html`.
     Todo funciona sin JavaScript; el de abajo sólo añade la espera, los
-    ejemplos sin recarga doble y la copia del SQL. -#}
+    ejemplos sin recarga doble y la copia del SQL. Desde C13 (diseño 2026-10-19)
+    la respuesta es un borrador: su chip y las páginas para comprobarla. -#}
 {% set clave = "preguntar" %}
 {% set activo = "preguntar" %}
 {% block contenido %}
 <h1>Preguntar a los datos</h1>
-<p class="sub">Escribe una pregunta en español. Un modelo de lenguaje que corre en este mismo equipo la convierte en una consulta a la base, que se ejecuta en modo de sólo lectura. Verás la consulta, las filas que devuelve y los avisos sobre la calidad de los datos que leyó.</p>
+<p class="sub">Escribe una pregunta en español. Un modelo de lenguaje que corre en este mismo equipo propone una consulta a la base, que se ejecuta en modo de sólo lectura. Lo que devuelve es un borrador: con preguntas nuevas el modelo se equivoca a menudo, y una respuesta equivocada puede parecer buena. Antes de usar una cifra, comprueba la consulta o búscala en las páginas, que calculan cada cifra con reglas fijas.</p>
 <form class="formulario-pagina caja-pregunta" id="form-pregunta" action="/preguntar" method="get">
   {{- b.icono("preguntar") -}}
   <input id="pregunta-q" name="q" value="{{ valor }}" required autofocus autocomplete="off" aria-label="Tu pregunta" placeholder="Escribe tu pregunta…">
@@ -30,14 +31,15 @@
 {%- if not r %}
 <ol class="pasos" aria-label="Cómo funciona">
   <li>{{ b.icono("preguntar") }}<b>Escribes una pregunta</b><span>En español, sobre las ayudas o los contratos cargados.</span></li>
-  <li>{{ b.icono("codigo") }}<b>El modelo escribe la consulta</b><span>Un modelo local la traduce a SQL, que corre en modo de sólo lectura.</span></li>
-  <li>{{ b.icono("calidad") }}<b>Ves la respuesta y sus límites</b><span>La consulta, las filas que devuelve y la calidad de los datos que leyó.</span></li>
+  <li>{{ b.icono("codigo") }}<b>El modelo propone una consulta</b><span>Un modelo local la traduce a SQL, que corre en modo de sólo lectura.</span></li>
+  <li>{{ b.icono("calidad") }}<b>Compruebas el borrador</b><span>La consulta, sus filas y la calidad de los datos que leyó, con enlaces a las páginas que dan cada cifra con reglas fijas.</span></li>
 </ol>
 {%- elif r.resultado in sin_tarjeta %}
 <div class="llamada aviso" role="alert">{{ b.icono("aviso") }}<p>{{ r.error }}</p></div>
 {%- else %}
 <article class="tarjeta respuesta">
   <header class="r-cab">
+    <span class="chip-borrador">Borrador</span>
     <h2 class="r-pregunta">{{ r.pregunta }}</h2>
     {%- if r.explicacion %}
     <p class="r-explicacion"><span class="chip-modelo">El modelo</span><span>{{ r.explicacion | chat(sin_enlace) }}</span></p>
@@ -84,6 +86,24 @@
   {%- if not r.filas %}
   <p class="r-vacia">La consulta no devolvió ninguna fila.</p>
   {%- endif %}
+  {%- endif %}
+  {%- if r.resultado != "sin_sql" %}
+  {#- C13: la respuesta es un borrador; las páginas dan la cifra sin modelo. Si el
+      modelo declina no hay bloque: lo que los datos no tienen tampoco lo tiene una
+      página. -#}
+  <aside class="r-comprobar" aria-labelledby="comprobar-titulo">
+    <h3 id="comprobar-titulo">Comprobar en las páginas</h3>
+    <p>Las páginas no usan el modelo: cada cifra sale de reglas fijas, con la calidad de sus datos al lado.</p>
+    {%- if fichas_de_la_pregunta %}
+    <p class="r-fichas">{% for nif in fichas_de_la_pregunta %}<a class="r-ficha" href="/ficha/{{ nif }}">Ficha de {{ nif }}</a>{% endfor %}</p>
+    {%- endif %}
+    <ul>
+      <li><a href="/ficha">Ficha</a><span>lo que una entidad recibió en ayudas y ganó en contratos, por NIF o nombre</span></li>
+      <li><a href="/buscar">Buscar</a><span>entidades, convocatorias, órganos y adjudicatarios, por nombre o NIF</span></li>
+      <li><a href="/metricas">Métricas</a><span>concentración, procedimientos y composición del gasto, por meses</span></li>
+      <li><a href="/cobertura">Cobertura</a><span>qué está cargado y qué problemas conocidos tiene</span></li>
+    </ul>
+  </aside>
   {%- endif %}
   {%- if periodo %}
   <div class="t-cuerpo r-periodo">{% for tr in tramos_del_periodo %}{{ b.tramo(tr) }}{% endfor %}</div>

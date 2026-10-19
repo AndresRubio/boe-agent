@@ -72,6 +72,12 @@ copia ya creada (volumen con datos) conserva los roles del fichero con el que ar
 que tenga `boe_demo_definidor` y los límites nuevos, `down -v` y `up`, o `roles_demo.sh`
 dentro del contenedor de `db`.
 
+Un contenedor que ya corre ve `roles_demo.sql` por un montaje de un solo fichero, y cuando git
+reescribe el fichero (un `merge`, un `checkout`) el montaje se queda en el de antes y dentro ya
+no se encuentra (O-8, 2026-10-19). Entonces se le pasa desde fuera:
+`docker exec -i boe-demo-db-1 psql -q -v ON_ERROR_STOP=1 -U boe -d boe -f - < despliegue/roles_demo.sql`
+(las claves de los roles no cambian), o se reinicia el contenedor.
+
 ## La demo empaquetada (web + copia)
 
 `web` es la imagen de `despliegue/Dockerfile` (sin datos ni modelo dentro) y escucha en
