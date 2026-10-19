@@ -539,10 +539,16 @@ def _paginas_sinteticas() -> dict[str, list[str]]:
         "cobertura_con_periodo": cobertura.lineas_cobertura(
             _COBERTURA, metricas.leer_periodo(["2025-01"])),
         "companeras": metricas.lineas_companeras("concesiones", _COMPANERAS),
-        "retrasos": retrasos.lineas_retrasos([
-            ("2025-01", 41178, 0, 54, 103, 391, 31, 31, 270, True),
-            ("2025-02", 100, 0, 1, 2, 3, 0, 28, None, False),
-        ]),
+        "retrasos": retrasos.lineas_retrasos(retrasos.Lectura(
+            [
+                ("2025-01", 41178, 0, 54, 103, 391, 31, 31, 270, True),
+                ("2025-02", 100, 0, 1, 2, 3, 0, 28, None, False),
+            ],
+            # A6: una sección cortada (22 convocantes en enero) y una sin filas.
+            [("2025-01", 100 + i, "local", f"ayuntamiento {i}", None, 22 - i, 0, 5, 40, 90,
+              270, i == 0) for i in range(22)],
+            _COMPANERAS,
+        )),
         "buscar": buscar.lineas_busqueda('cruz "roja" · x', resultados),
         "ficha": ficha.lineas_ficha(_ficha(contratos=contratos), aviso_sin_ficha="además casan 2"),
         "ficha_no_aplica": ficha.lineas_ficha(

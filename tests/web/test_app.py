@@ -12,7 +12,7 @@ from boe_agent.comandos import buscar, cobertura, ficha, metricas, retrasos
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.pregunta import esquema
 from boe_agent.web.app import Configuracion, crear_app
-from tests.apoyo.base_demo import aplicar_roles, dsn_de_rol
+from tests.apoyo.base_demo import VISTAS_DE_0038, aplicar_roles, dsn_de_rol
 from tests.conftest import _con_base_de_datos
 from tests.web.conftest import lineas_de
 
@@ -41,7 +41,7 @@ def test_la_cobertura_con_periodo_en_una_base_sin_0036_es_un_503_que_la_nombra(
             shutil.copy(fichero, anteriores / fichero.name)
     aplicar(conexion_bd, anteriores)
     conexion_bd.commit()
-    aplicar_roles(conexion_bd)
+    aplicar_roles(conexion_bd, sin=VISTAS_DE_0038)  # la base no llega a `0038` (A6)
     paginas = dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_PAGINAS)
     cliente = TestClient(crear_app(Configuracion(dsn_paginas=paginas, dsn_chat=paginas)))
     for ruta in ("/cobertura", "/metricas"):
