@@ -280,10 +280,10 @@ AVISO_CPV = (
 )
 
 AVISO_PYME = (
-    "AVISO: pyme cuenta las adjudicaciones cuyo anuncio dice «El adjudicatario es una PYME.».\n"
-    "El BOE no publica un «no»: una adjudicación sin la marca es de un anuncio que no lo dice,\n"
-    "no de una empresa que no sea PYME. lotes_pyme y euros_pyme son los lotes con todos sus\n"
-    "adjudicatarios marcados, y mixtos los que tienen unos marcados y otros no."
+    "AVISO: pyme cuenta las adjudicaciones cuyo adjudicatario lleva la frase «El adjudicatario es\n"
+    "una PYME.» en el anuncio. El BOE no publica un «no»: sin la marca, el anuncio no lo dice de\n"
+    "ese adjudicatario, lo que no quiere decir que no sea PYME. lotes_pyme y euros_pyme son los\n"
+    "lotes con todos sus adjudicatarios marcados, y mixtos los que tienen unos marcados y otros no."
 )
 
 #: El aviso de cada vista que lo lleva, entre su cabecera y sus filas. Un

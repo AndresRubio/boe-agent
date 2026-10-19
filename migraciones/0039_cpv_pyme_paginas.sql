@@ -99,10 +99,12 @@
 --                                 IS NULL` / todas [contratos vigentes]
 --
 -- La figura dice «sin marca» y nunca «no PYME»: la fuente no publica un no,
--- y la búsqueda de §1 no halló otra redacción. Un `NULL` aquí es un anuncio
--- que no lo dice, nunca una empresa que no sea PYME. La guarda contra un
--- cambio de redacción del BOE (contar los pares sin etiqueta que no son la
--- frase) pide cambiar el parser y re-proyectar, y no se construye aquí:
+-- y la búsqueda de §1 no halló otra redacción. Un `NULL` aquí es un
+-- adjudicatario del que el anuncio no lo dice (la marca es de cada
+-- adjudicatario, no del anuncio), nunca una empresa que no sea PYME. La
+-- guarda contra un cambio de redacción del BOE (contar los pares sin
+-- etiqueta que no son la frase) pide cambiar el parser y re-proyectar, y no
+-- se construye aquí:
 -- sigue en `pendientes.md` para la primera carga de meses nuevos.
 --
 -- ## (f) El periodo, y lo que no cambia

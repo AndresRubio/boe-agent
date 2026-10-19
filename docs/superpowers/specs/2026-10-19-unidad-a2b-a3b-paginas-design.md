@@ -153,9 +153,10 @@ list is a parse defect.
   stays byte-identical. `AVISO_CPV` says that an announcement with several codes counts under
   each, so `anuncios`, `lotes` and `euros` do not add across rows, and that the one-per-lot totals
   are in `v_metrica_procedimiento`. `AVISO_PYME` says that `pyme` counts awards whose
-  announcement prints «El adjudicatario es una PYME.», that the BOE prints no "no" so an
-  unmarked award comes from an announcement that does not say, and what `lotes_pyme` and `mixtos`
-  mean.
+  awardee carries «El adjudicatario es una PYME.» in the announcement, that the BOE prints no
+  "no" so for an unmarked award the announcement does not say it of that awardee (the mark is
+  each awardee's, and one announcement can mix marked and unmarked awardees), and what
+  `lotes_pyme` and `mixtos` mean.
 - `Lectura` gains `companeras_paginas`, read in the same `leer_varias` transaction as everything
   else, so the period's `SET LOCAL` reaches it. `lineas_informe` takes it as a required keyword
   argument, as `del_periodo` already is: with a default of `()`, a caller that forgot it would

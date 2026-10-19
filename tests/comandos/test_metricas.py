@@ -1383,11 +1383,13 @@ class TestLosBloquesDelCpvYLasPyme:
             " cuenta una vez; los\ntotales, una vez por lote, están en v_metrica_procedimiento."
         )
         assert metricas.AVISO_PYME == (
-            "AVISO: pyme cuenta las adjudicaciones cuyo anuncio dice «El adjudicatario es una"
-            " PYME.».\nEl BOE no publica un «no»: una adjudicación sin la marca es de un anuncio"
-            " que no lo dice,\nno de una empresa que no sea PYME. lotes_pyme y euros_pyme son"
-            " los lotes con todos sus\nadjudicatarios marcados, y mixtos los que tienen unos"
-            " marcados y otros no."
+            # La marca es de cada adjudicatario: en un anuncio puede haber
+            # adjudicatarios marcados y sin marca.
+            "AVISO: pyme cuenta las adjudicaciones cuyo adjudicatario lleva la frase «El"
+            " adjudicatario es\nuna PYME.» en el anuncio. El BOE no publica un «no»: sin la"
+            " marca, el anuncio no lo dice de\nese adjudicatario, lo que no quiere decir que no"
+            " sea PYME. lotes_pyme y euros_pyme son los\nlotes con todos sus adjudicatarios"
+            " marcados, y mixtos los que tienen unos marcados y otros no."
         )
 
     def test_cada_companera_propia_sale_una_vez_y_en_su_bloque(self, sembrada_cpv):
