@@ -43,11 +43,14 @@ class EsquemaIncompleto(ErrorIngesta):
 #: `/metricas` las exigen, y 5433 no las tiene hasta que el dueño aplique
 #: `0035` (O-7); "aplica las migraciones" a secas no diría cuál falta. Hasta
 #: A5 estaba aquí `v_periodo` (`0033`), que `metricas` exigía con un periodo;
-#: desde que exige las de `0035`, que la leen, ya no la pide aparte.
+#: desde que exige las de `0035`, que la leen, ya no la pide aparte. Y la de
+#: A6 (`0038`): `retrasos` y `/retrasos` la exigen, y 5433 no la tiene hasta
+#: que el dueño aplique `0038` (O-8).
 MIGRACION_DE_RELACION = {
     "v_metrica_concentracion_organo_top3": "0035",
     "v_metrica_dependencia_adjudicatario": "0035",
     "v_metrica_pares_organo_adjudicatario": "0035",
+    "v_retraso_convocante": "0038",
 }
 
 

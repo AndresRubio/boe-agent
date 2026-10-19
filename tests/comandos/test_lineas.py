@@ -27,10 +27,15 @@ FILAS_COBERTURA = [
     ("contratos", "cuarentena", None, Decimal(0), Decimal(0), "anuncios"),
 ]
 
-FILAS_RETRASOS = [
-    ("2025-01", 10, 1, 3, 9, 12, 31, 31, 40, False),
-    ("2025-02", 5, 0, 2, 7, 7, 28, 28, 7, True),
-]
+FILAS_RETRASOS = retrasos.Lectura(
+    [
+        ("2025-01", 10, 1, 3, 9, 12, 31, 31, 40, False),
+        ("2025-02", 5, 0, 2, 7, 7, 28, 28, 7, True),
+    ],
+    # A6: un convocante en enero; febrero, sin ninguno.
+    [("2025-01", 7, "estado", "ministerio uno", None, 10, 1, 3, 9, 12, 40, False)],
+    [("concesiones", "retraso negativo", 0, 15, "concesiones vigentes")],
+)
 
 RESULTADOS_BUSCAR = {
     "entidades": [("nif:Q2866001G", "Q2866001G", "CRUZ ROJA", 2, 9)],
@@ -61,6 +66,22 @@ ESPERADO_RETRASOS = [
         "2025-02: 5 concesiones, retraso min 0 · p50 2 · p90 7 · max 7 días; horizonte 7 días "
         "[28/28 ventanas barridas] · p90 CENSURADO"
     ),
+    (
+        "## retraso por convocante, 2025-01: 1 convocante con 10/10 concesiones del mes;"
+        " horizonte 40 días [31/31 ventanas barridas]"
+    ),
+    (
+        "   convocante_id · convocante · concesiones · retraso_min · retraso_p50 · retraso_p90"
+        " · retraso_max · p90_censurado"
+    ),
+    "   7 · estado › ministerio uno · 10 · 1 · 3 · 9 · 12 · no",
+    (
+        "## retraso por convocante, 2025-02: 0 convocantes con 0/5 concesiones del mes;"
+        " horizonte 7 días [28/28 ventanas barridas]"
+    ),
+    "   (sin filas)",
+    "compañeras [concesiones]:",
+    "   retraso negativo: 0/15 = 0.000%  [concesiones vigentes]",
 ]
 
 ESPERADO_BUSCAR = [

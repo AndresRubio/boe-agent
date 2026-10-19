@@ -22,6 +22,7 @@ ayudantes de `tests/db/test_vistas.py`. Toda siembra se confirma antes de
 `_main`: `leer` deshace la transacción tras cada lectura.
 """
 
+import re
 import shutil
 from datetime import date
 from decimal import Decimal
@@ -1270,9 +1271,11 @@ def test_cada_relacion_sale_de_su_migracion():
     # Cada relación de `MIGRACION_DE_RELACION` la crea el fichero de su número, y
     # ninguno anterior: si el número estuviera mal, el mensaje mandaría a
     # aplicar una migración que no la trae.
-    assert migraciones.MIGRACION_DE_RELACION == dict.fromkeys(VISTAS_DE_A5, "0035")
+    # A6: `v_retraso_convocante` (`0038`) se crea con su lista de columnas.
+    assert migraciones.MIGRACION_DE_RELACION == {
+        **dict.fromkeys(VISTAS_DE_A5, "0035"), "v_retraso_convocante": "0038"}
     ficheros = sorted(Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"))
     for relacion, numero in migraciones.MIGRACION_DE_RELACION.items():
         crean = [f.name[:4] for f in ficheros
-                 if f"CREATE VIEW {relacion} AS" in f.read_text(encoding="utf-8")]
+                 if re.search(rf"CREATE VIEW {relacion} (?:AS|\()", f.read_text(encoding="utf-8"))]
         assert crean == [numero], relacion

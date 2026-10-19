@@ -275,3 +275,24 @@ figures came from `0036`'s body run on 5433 inside a rolled-back transaction. De
   `contrato sin fecha de publicación`, 0/1,648. A full read takes 1.50–1.57 s on 5433 (1.42–1.64 s
   before `0036`).
 
+
+## Publication delay per granting body — measured 2026-10-19 (A6, PROGRESS §68)
+
+5433, read-only, `0001`–`0037`; the per-body figures come from `0038`'s body run on 5433 inside a
+rolled-back transaction. Design:
+[`2026-10-19-unidad-a6-retraso-por-convocante-design.md`](2026-10-19-unidad-a6-retraso-por-convocante-design.md) §1.
+These describe two award months observed 19–20 months late, not a population, and nothing here is
+compared with a legal deadline (no file cites one).
+
+- `v_retraso_publicacion`: 2025-01, 41,178 grants, min 0 · p50 54 · p90 151 · max 624 days,
+  horizon 592, 31/31 windows; 2025-02, 50,058 grants, min 0 · p50 34 · p90 292 · max 590,
+  horizon 577, 28/28. Neither month's p90 is censored.
+- Every current grant has a granting body (`sin convocante en la dimension` 0/91,236). Bodies
+  with grants: **422 in January, 612 in February**. Of them, 119 and 159 have one grant, 174 and
+  251 have 2–9, and 5 and 9 have 1,000 or more (24,729 and 32,314 grants).
+- The 20 largest bodies hold **33,921 of 41,178** grants in January and **38,064 of 50,058** in
+  February. Three bodies have a censored p90 (it reaches the month's horizon): two in January
+  (9 grants and 1 grant) and one in February (1 grant), all `local`.
+- Joining `v_concesion_rollup` to `concesion` on `id` alone gives 41,211 January rows where there
+  are 41,178: `concesion.id` is unique only among current rows.
+- The per-body aggregate takes 152 ms over the 91,236 rows.

@@ -92,6 +92,10 @@ months; among the largest buyers by money top-3 runs well above top-1 (Q2801660H
   statutory number of days.*
   *Note 2026-09-23 (P7): `retraso_publicacion` is P2's view, `v_retraso_publicacion`; P7
   added no timing metric over it.*
+  *Note 2026-10-19 (A6, `PROGRESS.md` §68): per body, `v_retraso_convocante` (`0038`), one row
+  per award month and `convocante_id`, with the month's truncation horizon and mark in the row.
+  Still no statutory number of days in any spec, so nothing is compared with a deadline
+  (`pendientes.md` A6b).*
 - **Month-end and year-end concentration**. 2025-12-01 carries 2,147,632 awards (verified
   2026-09-12), **and it is the second largest day of 2025, not the largest**: 2025-11-03
   is **2,199,126** (measured 2026-09-13, proved by bounding over the twelve month totals;

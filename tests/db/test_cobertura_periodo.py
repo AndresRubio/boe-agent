@@ -37,7 +37,7 @@ from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import proyectar_organos
 from boe_agent.db.rutas import clasificar_rutas
 from boe_agent.pregunta import ejecucion, esquema
-from tests.apoyo.base_demo import aplicar_roles, dsn_de_rol
+from tests.apoyo.base_demo import VISTAS_DE_0038, aplicar_roles, dsn_de_rol
 from tests.apoyo.migracion_texto import RAIZ, cuerpo_de_vista
 from tests.db.test_periodo import _leer
 from tests.db.test_vistas import (
@@ -626,9 +626,10 @@ class TestLosRolesDeLaDemo:
         # DA8b-1: `0036` no cambia ninguna columna, así que la huella del
         # prompt (`instrucciones.HUELLA`) tampoco. Antes, la base con las migraciones
         # anteriores a `0036`; después, la misma con `0036`. Los roles, enteros
-        # las dos veces: `0036` no crea ninguna relación.
+        # las dos veces salvo la vista de `0038`, que la base no tiene: `0036`
+        # no crea ninguna relación.
         def texto() -> str:
-            aplicar_roles(conexion_bd)
+            aplicar_roles(conexion_bd, sin=VISTAS_DE_0038)
             chat = conectar(dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_CHAT))
             try:
                 return esquema.texto_del_esquema(chat)
