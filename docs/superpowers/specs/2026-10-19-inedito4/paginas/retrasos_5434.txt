@@ -1,0 +1,68 @@
+2025-01: 41178 concesiones, retraso min 0 · p50 54 · p90 151 · max 624 días; horizonte 592 días [31/31 ventanas barridas]
+2025-02: 50058 concesiones, retraso min 0 · p50 34 · p90 292 · max 590 días; horizonte 577 días [28/28 ventanas barridas]
+## retraso por convocante, 2025-01: 422 convocantes con 41178/41178 concesiones del mes; horizonte 592 días [31/31 ventanas barridas]
+   convocante_id · convocante · concesiones · retraso_min · retraso_p50 · retraso_p90 · retraso_max · p90_censurado
+   133 · estado › ministerio para la transformación digital y de la función pública › entidad pública empresarial red.es · 8896 · 3 · 5 · 12 · 578 · no
+   129 · estado › ministerio de transportes y movilidad sostenible › dirección general de aviación civil · 6755 · 37 · 58 · 63 · 77 · no
+   113 · estado › ministerio de agricultura, pesca y alimentación › entidad estatal de seguros agrarios - enesa · 5507 · 141 · 142 · 148 · 352 · no
+   80 · autonomica › extremadura › dirección general de política agraria comunitaria · 2470 · 41 · 56 · 60 · 130 · no
+   73 · autonomica › comunitat valenciana › secretaria autonómica de industria, comercio y consumo · 1101 · 8 · 10 · 26 · 432 · no
+   94 · autonomica › illes balears › fondo de garantía agraria y pesquera de las islas baleares (fogaiba) · 983 · 29 · 407 · 407 · 485 · no
+   234 · local › diputación prov. de barcelona › diputación provincial de barcelona · 866 · 1 · 3 · 3 · 22 · no
+   20 · autonomica › cantabria › consejería de desarrollo rural, ganadería, pesca y alimentación · 839 · 11 · 13 · 15 · 362 · no
+   123 · estado › ministerio de industria y turismo › compañía española de reafianzamiento, s.m.e., s.a. · 778 · 30 · 87 · 109 · 616 · no
+   8 · autonomica › aragón › dirección general de comercio, ferias y artesanía · 759 · 131 · 131 · 131 · 131 · no
+   119 · estado › ministerio de economía, comercio y empresa › instituto de crédito oficial · 710 · 11 · 37 · 48 · 470 · no
+   90 · autonomica › galicia › fondo gallego de garantía agraria (fogga) · 646 · 44 · 44 · 45 · 45 · no
+   74 · autonomica › comunitat valenciana › secretaría autonómica de agricultura, ganadería y pesca · 628 · 14 · 14 · 14 · 14 · no
+   48 · autonomica › cataluña › consorci d'educació de barcelona · 617 · 11 · 11 · 11 · 43 · no
+   240 · local › diputación prov. de girona › diputación provincial de girona · 519 · 5 · 142 · 142 · 142 · no
+   243 · local › diputación prov. de huesca › diputación provincial de huesca · 458 · 33 · 94 · 94 · 279 · no
+   120 · estado › ministerio de hacienda › agencia estatal de administración tributaria · 456 · 411 · 531 · 531 · 532 · no
+   256 · local › diputación prov. de toledo › diputación provincial de toledo · 326 · 21 · 21 · 21 · 334 · no
+   85 · autonomica › galicia › consellería de educación, ciencia, universidades e formación profesional · 312 · 61 · 352 · 352 · 352 · no
+   11 · autonomica › aragón › dirección general de transportes · 295 · 32 · 32 · 34 · 481 · no
+   … y 402 filas más
+   concesiones en las 20 filas: 33921/41178 = 82.377%  [concesiones del mes con convocante]
+## retraso por convocante, 2025-02: 612 convocantes con 50058/50058 concesiones del mes; horizonte 577 días [28/28 ventanas barridas]
+   convocante_id · convocante · concesiones · retraso_min · retraso_p50 · retraso_p90 · retraso_max · p90_censurado
+   133 · estado › ministerio para la transformación digital y de la función pública › entidad pública empresarial red.es · 11332 · 3 · 3 · 81 · 545 · no
+   113 · estado › ministerio de agricultura, pesca y alimentación › entidad estatal de seguros agrarios - enesa · 9075 · 112 · 129 · 137 · 341 · no
+   234 · local › diputación prov. de barcelona › diputación provincial de barcelona · 3315 · 1 · 2 · 2 · 374 · no
+   129 · estado › ministerio de transportes y movilidad sostenible › dirección general de aviación civil · 2204 · 40 · 50 · 62 · 73 · no
+   74 · autonomica › comunitat valenciana › secretaría autonómica de agricultura, ganadería y pesca · 1693 · 26 · 28 · 380 · 590 · no
+   94 · autonomica › illes balears › fondo de garantía agraria y pesquera de las islas baleares (fogaiba) · 1479 · 20 · 377 · 416 · 489 · no
+   119 · estado › ministerio de economía, comercio y empresa › instituto de crédito oficial · 1155 · 2 · 18 · 32 · 583 · no
+   34 · autonomica › castilla y león › dirección general de política agraria comunitaria · 1034 · 8 · 13 · 16 · 55 · no
+   67 · autonomica › comunitat valenciana › agencia valenciana de fomento y garantía agraria · 1027 · 254 · 324 · 422 · 516 · no
+   123 · estado › ministerio de industria y turismo › compañía española de reafianzamiento, s.m.e., s.a. · 947 · 30 · 63 · 84 · 252 · no
+   120 · estado › ministerio de hacienda › agencia estatal de administración tributaria · 747 · 123 · 408 · 476 · 495 · no
+   65 · autonomica › comunidad de madrid › consejería economía, hacienda y empleo · 666 · 0 · 4 · 7 · 51 · no
+   237 · local › diputación prov. de cáceres › diputación provincial de cáceres · 612 · 108 · 130 · 179 · 179 · no
+   1319 · autonomica › castilla y león › dirección general de producción agrícola y ganadera · 521 · 21 · 34 · 60 · 60 · no
+   71 · autonomica › comunitat valenciana › instituto valenciano de competitividad empresarial (ivace) · 456 · 2 · 102 · 508 · 508 · no
+   20 · autonomica › cantabria › consejería de desarrollo rural, ganadería, pesca y alimentación · 386 · 16 · 17 · 17 · 326 · no
+   229 · local › diputación foral de bizkaia › diputación foral de bizkaia · 386 · 9 · 351 · 352 · 352 · no
+   39 · autonomica › castilla-la mancha › dirección general agricultura y ganadería · 377 · 1 · 3 · 3 · 3 · no
+   115 · estado › ministerio de ciencia, innovación y universidades › centro para el desarrollo tecnológico y la innovación e.p.e · 330 · 5 · 5 · 7 · 112 · no
+   41 · autonomica › castilla-la mancha › dirección general de discapacidad · 322 · 2 · 2 · 3 · 4 · no
+   … y 592 filas más
+   concesiones en las 20 filas: 38064/50058 = 76.040%  [concesiones del mes con convocante]
+compañeras [concesiones]:
+   bandera blanda: 0/91236 = 0.000%  [concesiones vigentes]
+   beneficiario sin fila en entidad: 0/87854 = 0.000%  [concesiones vigentes con NIF]
+   beneficiario sin tipo de entidad: 2058/58584 = 3.513%  [entidades con NIF]
+   convocatoria sin ruta clasificada: 0/3163 = 0.000%  [convocatorias con concesiones vigentes]
+   cuarentena: 0/91236 = 0.000%  [registros de BDNS intentados (con concesion vigente o cuarentena abierta, cada uno una vez)]
+   cuarentena con concesion vigente: 0/0 = sin denominador  [registros de BDNS en cuarentena abierta (con concesion vigente: una version anterior del registro que sigue en L1)]
+   descartes de L0: 3962781/4054597 = 97.736%  [registros recibidos de BDNS]
+   dias en dead_letter: 0/59 = 0.000%  [dias encolados de BDNS]
+   dinero de beneficiario sin tipo: 56573502.63/4755065909.32 = 1.190%  [euros de ayuda_equivalente vigentes con fila en entidad]
+   dinero de convocatoria sin ruta: 0/4845092115.84 = 0.000%  [euros de ayuda_equivalente vigentes]
+   dinero no atribuido: 90026206.52/4845092115.84 = 1.858%  [euros de ayuda_equivalente vigentes]
+   dinero retirado: 208462/4845300577.84 = 0.004%  [euros de ayuda_equivalente de la ultima version de cada registro visto]
+   no atribuidos: 3382/91236 = 3.707%  [concesiones vigentes]
+   registros retirados: 2/91238 = 0.002%  [registros de BDNS vistos alguna vez (cod_concesion distintos)]
+   retraso negativo: 0/91236 = 0.000%  [concesiones vigentes]
+   sin convocante en la dimension: 0/91236 = 0.000%  [concesiones vigentes]
+   ventanas de L0 sin reflejo en L1: 3/62 = 4.839%  [ventanas de BDNS con paginas en L0 (compara cuantos registros tiene su recorte vigente con cuantos tiene L1, concesion vigente o cuarentena abierta: dos errores que se compensan no se ven)]

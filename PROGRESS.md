@@ -2174,6 +2174,52 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 69. `inedito4`: a second blind set of 25, the chat scored once on it, and what the pages answer. Done 2026-10-19, branch `claude/nervous-pike-0afa4f` (cut from `main` `7d14996`, `main` `1ce3e4f` and `c2c7b0d` merged in)
+
+Started from the session that wrote the chat options for the owner: C13 (the chat as a draft beside the pages)
+needed to know how many questions the pages answer, and C14 (a stronger model) needed a blind set larger than
+`inedito3`'s seven answerable questions. Outputs and the full write-up:
+[`2026-10-19-inedito4/`](docs/superpowers/specs/2026-10-19-inedito4/).
+
+Facts:
+- **The chat scores 3/25 on the first try and 5/25 with retry.** It answers 3 of 20 answerable questions (i32,
+  i50, i51) and declines 2 of 5 unanswerable ones (i40, i53); it wrote SQL for the other three (SMEs, CPV codes,
+  bids per lot). `inedito3` gave 4/10 (1/7 answerable, 3/3 declined, §67). Without the 9 questions that repeat
+  earlier ones, `inedito4` is 1/16 first try and 2/16 with retry. One run: runs are deterministic (§67).
+- **The pages give every reference figure for 11 of the 20 answerable questions**, part of them for 1 (i54) and
+  none for 8. All 11 come from `/ficha` by NIF or by a name that resolves to one NIF (i38, i39, i41, i52) or from a
+  fixed split or ranking of `/metricas` (i31, i34, i36, i37, i48, i50, i55). The 8 misses rank by ministry or
+  region, or split by contract type, region or call. Pages and chat together reach 13 of 20, and the chat adds
+  two the pages miss (i32, i51). Without the repeats, the pages give all figures for 6 of 13.
+- **i52 fails on its reference's shape**: the model gives all four figures, one row per ledger, where the
+  reference has one row, and the question's "Da cada registro por separado" allows the model's reading. Left as
+  written, since a question changed after reading the model's answer is no longer blind. With it the chat would
+  be 4/20 answerable.
+- **Repeats**: i32, i34, i37, i48, i50, i54 and i55 ask an earlier question's figure over the same population
+  (`inedito3` i23 and i25, `inedito` i07, `desarrollo` p05, p14 and p25, `reservado` p21), and i49 and i53 ask for
+  the data `inedito` i08/i09 and `inedito3` i28/i29 asked for. The writer saw none of them. Six of the seven sit in
+  a `/metricas` view.
+- **Blind**: a separate Opus agent wrote all 25 from a brief kept in the folder. Its 32 tool calls, all checked,
+  ran in its scratchpad or ran the worktree's Python with `-I`, against 55442 as `boe_demo_chat` read-only; no
+  path in the repository, no `git`. Every reference ran twice with the same non-empty rows, by the writer and
+  again here. No row was changed.
+- **Code**: `inedito4` added to both `TRAMOS` tuples, and the whole-slice test takes a size per slice (`inedito4`
+  25 with 5 unanswerable). Test-first, five red; three mutations red (the size, the slice out of the check, the
+  slice out of the loader's tuple). Suite on the merged tree 4,364 passed, 7 deselected; `ruff check` and `mypy`
+  clean.
+- **Scoring copy** 127.0.0.1:55442 rebuilt from the 10:06 post-O-7 dump with the roles file of `676d700`, because
+  `main`'s needs `0038` for one pages-role grant. Checked before any model call: fingerprint `27f0f04ff1fd`,
+  migrations `0001` to `0037`, the companion card in about 0.1 s, `importe` unreadable, none of the 9 natural
+  persons' NIFs in the 134 text columns the chat reads. No migration applied, 5433 untouched, `/retrasos` read
+  from 5434 as the pages role.
+
+Decisions:
+- None taken. Open for the owner (`pendientes.md` C13, C14): whether 11 of 20 from the pages and 3 of 20 from the
+  chat support C13 as built, and whether `inedito4` is the set C14's candidate model is judged on, with i52 read as
+  a fair answer. Not merged, not pushed.
+
+---
+
 ## 68. A6: the publication delay per granting body, and the companions `retrasos` lacked, in `0038`. No legal deadline. Done 2026-10-19, branch `claude/a6-plazo-legal-606346` (cut from `main` `a40ff6d`)
 
 Started from another session, which named A6 as the one spec gap that needed no decision from the owner.

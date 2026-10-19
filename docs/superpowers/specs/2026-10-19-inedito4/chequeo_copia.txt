@@ -1,0 +1,9 @@
+contrato vigentes 1648
+concesion vigentes 91236
+filas en migracion 37
+NIF de persona fisica 9
+cobertura pasada 1: 17 filas, 0.12 s
+cobertura pasada 2: 17 filas, 0.10 s
+importe ilegible: UndefinedColumn
+columnas de texto 134
+filas con NIF de persona fisica visibles al chat: 0
