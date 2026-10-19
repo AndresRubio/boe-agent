@@ -25,13 +25,18 @@
 --     es una PYME.» sale en 683 anuncios, justo los 683 con alguna fila
 --     `true`, y ningún anuncio lo dice con otras palabras.
 --
--- ## (b) Vistas que el chat no ve (DAb-1)
+-- ## (b) Cinco vistas que el chat no ve (DAb-1)
 --
 --   v_cpv_anuncio        una fila por (anuncio vigente, código publicado):
 --     documento_id, cpv_codigo, cpv_etiqueta
 --   v_adjudicacion_pyme  una fila por fila de `v_adjudicacion`: sus columnas
 --     y `es_pyme`
 --   v_cobertura_paginas  las dos compañeras, con las columnas de `v_cobertura`
+--   v_metrica_cpv        una fila por código publicado, y una para los lotes
+--     sin código legible: cpv_codigo, cpv_etiquetas, anuncios, lotes, euros
+--   v_metrica_pyme       una fila por comprador (`nif_organo`): contratos,
+--     contratos_pyme, lotes, lotes_pyme, euros, euros_lotes_pyme,
+--     euros_lotes_mixtos
 --
 -- Ninguna está en `pregunta/esquema.VISTAS` ni en `TABLAS_DEL_CHAT`:
 -- `texto_del_esquema` no las nombra y la huella del prompt del chat sigue
@@ -54,7 +59,10 @@
 -- La etiqueta es el texto tras la primera línea de `cpv_raw` que empieza por
 -- el código y un espacio. `(?n)` hace que `^`, `$` y `.` vayan línea a línea.
 -- El código son ocho cifras ASCII por la regla del parser (`_LINEA_CPV`), así
--- que no hace falta escaparlo dentro del patrón. Si dos filas de un anuncio
+-- que no hace falta escaparlo dentro del patrón. La etiqueta es `(.{0,})`,
+-- lo mismo que `(.*)` escrito sin asterisco: `tests/dominio/test_mascara.py`
+-- lee cualquier `*` dentro de una cadena literal como una guarda de la
+-- máscara, y uno aquí sería un falso rojo. Si dos filas de un anuncio
 -- dieran alguna vez dos etiquetas a un código, `DISTINCT ON` se queda con la
 -- menor en `COLLATE "C"`, y la elección no depende de la colación de la base.
 -- Si las filas de un anuncio discreparan en sus listas (0 hoy), sus códigos
@@ -99,7 +107,7 @@
 --
 -- ## (f) El periodo, y lo que no cambia
 --
--- Las dos compañeras siguen el periodo como las filas de
+-- Las dos compañeras y las dos métricas siguen el periodo como las filas de
 -- contratos de `v_cobertura` (`0036`) y las métricas de `0037`: el predicado
 -- de dos brazos sobre `documento_id`, con `v_periodo` leída en subconsultas
 -- escalares y nunca unida, así que un lote entra o sale entero. Las
@@ -108,17 +116,74 @@
 --
 -- `v_adjudicacion`, `v_cobertura`, `v_periodo`, `v_anuncio_publicado` y
 -- `contrato` se leen y no se tocan.
+--
+-- ## (g) `v_metrica_cpv`: por el código publicado, no por división (DA2b-2, DA2b-3)
+--
+-- Una fila por código tal como lo publicó el BOE: 49 en 5433. Agrupar por
+-- división (las dos primeras cifras) fundiría cada código de grupo (374
+-- apariciones) en su división y tiraría lo que el BOE dio. Una fila de
+-- división pediría además un nombre, y sólo lo llevan los códigos de división
+-- que algún anuncio publicó: el repositorio no tiene tabla de CPV, y la
+-- decisión 12 de almacenamiento guarda el CPV tal cual. Un resumen por
+-- división puede venir después, con nombre sólo donde los datos lo dan.
+--
+-- La forma es la de `v_metrica_procedimiento` (S6b): `anuncios` es
+-- `count(DISTINCT documento_id)`, `lotes` cuenta las filas que representan
+-- a su lote y `euros` suma su `importe_lote`, sobre las filas de
+-- `v_adjudicacion` unidas a `v_cpv_anuncio` por `documento_id`. Dentro de una
+-- fila cada lote cuenta una vez, porque `v_cpv_anuncio` tiene una fila por
+-- (anuncio, código). `cpv_etiquetas` junta las etiquetas distintas con ` | `,
+-- como `procedimientos_raw`. Los lotes sin código legible forman una fila con
+-- el código `NULL` (un `LEFT JOIN`), como el procedimiento `NULL` de
+-- `v_metrica_procedimiento`; en 5433 esa fila no existe.
+--
+-- **Las filas no se suman entre sí.** Un anuncio con dos códigos pone el
+-- mismo lote bajo los dos, así que `anuncios`, `lotes` y `euros` no se suman
+-- entre filas: 152 de los 1.238 anuncios de 5433 publican más de un código.
+-- Los totales, una vez por lote, son los de `v_metrica_procedimiento`.
+-- Ninguna columna suma dinero entre los códigos de un anuncio, la regla de
+-- `0034` (d). `euros` se queda: la primera pregunta sobre el CPV es cuánto
+-- fue a obras, servicios o suministros de una clase, y sin la columna el
+-- lector sumaría lotes a mano.
+--
+-- ## (h) `v_metrica_pyme`: un lote es "PYME" sólo con todos sus adjudicatarios marcados (DA3b-2)
+--
+-- Una fila por `nif_organo` sobre las filas con comprador (las que no lo
+-- tienen las cuenta `contrato sin comprador` de `v_cobertura`, 0 en 5433), en
+-- dos pasos: primero por lote, después por comprador.
+--
+-- `contratos` cuenta adjudicaciones (filas) y `contratos_pyme` las marcadas.
+-- `lotes` cuenta lotes y `lotes_pyme` los lotes con TODOS sus adjudicatarios
+-- marcados, escrito "adjudicaciones marcadas = adjudicaciones del lote".
+-- `bool_and(es_pyme)` daría mal: se salta los `NULL`, y un lote con un
+-- adjudicatario marcado y otro sin marca saldría todo marcado.
+--
+-- `euros` es el dinero de los lotes del comprador, cada lote una vez.
+-- `euros_lotes_pyme` es el de los lotes todo marcados y `euros_lotes_mixtos`
+-- el de los que tienen unos marcados y otros no, cada uno con
+-- `coalesce(..., 0)`: cero ahí es "mirado, ninguno", y `metricas._cuota`
+-- imprimiría un numerador `NULL` como `sin clave`, que aquí sería falso. El
+-- resto de `euros` es de lotes sin ningún adjudicatario marcado, y no es una
+-- columna: sería la cuota de lo que falta, que es de la cobertura, y sus
+-- adjudicaciones ya las cuenta `adjudicatario sin marca PYME`. El dinero de
+-- un lote mixto no es ni PYME ni no PYME: 11 lotes así llevan 488,3 M€ de los
+-- 2.029,8 M€ de 5433, y por eso tienen su columna.
+--
+-- `importe_adjudicacion` nunca se suma sobre filas: un lote compartido lo
+-- repite por adjudicatario. Cada columna se suma entre compradores, porque
+-- cada lote tiene un comprador. Ningún `NULL` se lee como "no es PYME": la
+-- vista cuenta lo que la fuente marcó y nada más.
 
 CREATE VIEW v_cpv_anuncio (documento_id, cpv_codigo, cpv_etiqueta) AS
 SELECT DISTINCT ON (k.documento_id, x.cpv_codigo)
        k.documento_id,
        x.cpv_codigo,
-       substring(k.cpv_raw FROM ('(?n)^' || x.cpv_codigo || ' (.*)$'))
+       substring(k.cpv_raw FROM ('(?n)^' || x.cpv_codigo || ' (.{0,})$'))
   FROM contrato AS k
   CROSS JOIN LATERAL unnest(k.cpv_codigos) AS x(cpv_codigo)
  WHERE k.valid_to IS NULL
  ORDER BY k.documento_id, x.cpv_codigo,
-          substring(k.cpv_raw FROM ('(?n)^' || x.cpv_codigo || ' (.*)$')) COLLATE "C";
+          substring(k.cpv_raw FROM ('(?n)^' || x.cpv_codigo || ' (.{0,})$')) COLLATE "C";
 
 CREATE VIEW v_adjudicacion_pyme AS
 SELECT a.*, k.es_pyme
@@ -152,3 +217,46 @@ SELECT 'contratos', 'adjudicatario sin marca PYME', NULL,
     OR documento_id IN (SELECT documento_id FROM v_anuncio_publicado
                          WHERE fecha >= coalesce((SELECT desde FROM v_periodo), '-infinity'::date)
                            AND fecha < coalesce((SELECT hasta FROM v_periodo), 'infinity'::date));
+
+CREATE VIEW v_metrica_cpv AS
+SELECT 'contratos'::text AS libro,
+       c.cpv_codigo,
+       string_agg(DISTINCT c.cpv_etiqueta, ' | ' ORDER BY c.cpv_etiqueta) AS cpv_etiquetas,
+       count(DISTINCT a.documento_id)                          AS anuncios,
+       count(*) FILTER (WHERE a.representa_al_lote)            AS lotes,
+       sum(a.importe_lote) FILTER (WHERE a.representa_al_lote) AS euros
+  FROM v_adjudicacion AS a
+  LEFT JOIN v_cpv_anuncio AS c ON c.documento_id = a.documento_id
+ WHERE (SELECT desde IS NULL AND hasta IS NULL FROM v_periodo)
+    OR a.documento_id IN (SELECT documento_id FROM v_anuncio_publicado
+                           WHERE fecha >= coalesce((SELECT desde FROM v_periodo), '-infinity'::date)
+                             AND fecha < coalesce((SELECT hasta FROM v_periodo), 'infinity'::date))
+ GROUP BY c.cpv_codigo;
+
+CREATE VIEW v_metrica_pyme AS
+SELECT 'contratos'::text AS libro,
+       nif_organo,
+       sum(adjudicaciones)::bigint                                  AS contratos,
+       sum(adjudicaciones_pyme)::bigint                             AS contratos_pyme,
+       count(*)                                                     AS lotes,
+       count(*) FILTER (WHERE adjudicaciones_pyme = adjudicaciones) AS lotes_pyme,
+       sum(euros)                                                   AS euros,
+       coalesce(sum(euros) FILTER (WHERE adjudicaciones_pyme = adjudicaciones), 0)
+                                                                    AS euros_lotes_pyme,
+       coalesce(sum(euros) FILTER (WHERE adjudicaciones_pyme > 0
+                                     AND adjudicaciones_pyme < adjudicaciones), 0)
+                                                                    AS euros_lotes_mixtos
+  FROM (SELECT nif_organo,
+               documento_id,
+               coalesce(lote, '-')                                 AS lote,
+               count(*)                                            AS adjudicaciones,
+               count(*) FILTER (WHERE es_pyme)                     AS adjudicaciones_pyme,
+               sum(importe_lote) FILTER (WHERE representa_al_lote) AS euros
+          FROM v_adjudicacion_pyme
+         WHERE nif_organo IS NOT NULL
+           AND ((SELECT desde IS NULL AND hasta IS NULL FROM v_periodo)
+                OR documento_id IN (SELECT documento_id FROM v_anuncio_publicado
+                                     WHERE fecha >= coalesce((SELECT desde FROM v_periodo), '-infinity'::date)
+                                       AND fecha < coalesce((SELECT hasta FROM v_periodo), 'infinity'::date)))
+         GROUP BY nif_organo, documento_id, coalesce(lote, '-')) AS l
+ GROUP BY nif_organo;

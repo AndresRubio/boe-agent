@@ -50,10 +50,11 @@ from tests.apoyo.p7 import PROHIBIDOS
 
 pytestmark = pytest.mark.db
 
-#: Hoy son doce: las siete de `0019`, `v_metrica_procedimiento` (`0026`),
-#: `v_metrica_ruta` (`0027`) y las tres de contratos de `0035` (A5). Una métrica
-#: nueva sube la cuenta a propósito.
-CUANTAS_METRICAS = 12
+#: Hoy son catorce: las siete de `0019`, `v_metrica_procedimiento` (`0026`),
+#: `v_metrica_ruta` (`0027`), las tres de contratos de `0035` (A5) y
+#: `v_metrica_cpv` y `v_metrica_pyme` de `0039` (A2b+A3b). Una métrica nueva
+#: sube la cuenta a propósito.
+CUANTAS_METRICAS = 14
 
 
 class Funcion(NamedTuple):

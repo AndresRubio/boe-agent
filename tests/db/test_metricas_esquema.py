@@ -1,6 +1,7 @@
-"""Tests de esquema de las doce vistas de métrica
+"""Tests de esquema de las catorce vistas de métrica
 (`migraciones/0019_metricas.sql`, `0026_procedimiento.sql`,
-`0027_ruta_convocatoria.sql` y `0035_metricas_contratos.sql`, criterio
+`0027_ruta_convocatoria.sql`, `0035_metricas_contratos.sql` y
+`0039_cpv_pyme_paginas.sql`, criterio
 P7-C4 del diseño `2026-09-23-unidad-p7-metricas-design.md` §2.1 punto 1).
 
 La enumeración sale de `information_schema.views` con el prefijo
@@ -11,7 +12,7 @@ la comparación de nombres la hace saltar si aparece una vista que no está.
 
 Para que "cada `libro` servido tiene compañeras" no pase en vacío, la
 fixture siembra una fila en cada libro y clasifica su ruta, de modo que las
-doce vistas devuelvan al menos una fila -- y
+catorce vistas devuelvan al menos una fila -- y
 `test_cada_libro_servido_esta_en_v_cobertura` lo comprueba vista a vista
 (`assert servidos`).
 """
@@ -74,6 +75,14 @@ COLUMNAS = {
         "libro", "nif_organo", "nif", "contratos", "anuncios", "meses_distintos", "euros",
         "euros_compartidos",
     ],
+    # A2b+A3b (`0039`): el CPV y la marca PYME, que el chat no ve (diseño DAb-1).
+    "v_metrica_cpv": [
+        "libro", "cpv_codigo", "cpv_etiquetas", "anuncios", "lotes", "euros",
+    ],
+    "v_metrica_pyme": [
+        "libro", "nif_organo", "contratos", "contratos_pyme", "lotes", "lotes_pyme",
+        "euros", "euros_lotes_pyme", "euros_lotes_mixtos",
+    ],
     "v_metrica_ruta": [
         "libro", "version", "nivel1", "convocatorias", "euros",
         "convocatorias_concesion_directa", "euros_concesion_directa",
@@ -91,7 +100,7 @@ def conn(conexion_migrada):
 
 @pytest.fixture
 def sembrada(conn):
-    """Un NIF en los dos libros: basta para que las doce vistas sirvan.
+    """Un NIF en los dos libros: basta para que las catorce vistas sirvan.
     `clasificar_rutas` da ruta al título por defecto de la siembra
     (`CONVOCATORIA`, R7), para que `v_metrica_ruta` sirva una fila."""
     _sembrar_entidad(conn, "A08435356", "EMPRESA EN LOS DOS LIBROS", "empresa")

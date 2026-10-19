@@ -56,6 +56,8 @@ MIGRACION_DE_RELACION = {
     "v_cpv_anuncio": "0039",
     "v_adjudicacion_pyme": "0039",
     "v_cobertura_paginas": "0039",
+    "v_metrica_cpv": "0039",
+    "v_metrica_pyme": "0039",
 }
 
 

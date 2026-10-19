@@ -1377,6 +1377,17 @@ class TestLasCompaneras:
             # lo cuenta `sin convocante en la dimension`, y su horizonte es
             # el de `ventanas del mes barridas` (DA6-1).
             "v_retraso_convocante",
+            # `0039` (A2b+A3b): el CPV y la marca PYME, para las páginas. Las
+            # dos métricas son del libro `contratos`; lo que dejan sin decir
+            # (un lote sin CPV legible, una adjudicación sin marca) lo cuentan
+            # las dos filas de `v_cobertura_paginas`, que va fuera de
+            # `v_cobertura` para no mover la huella del chat (DAb-2). Las dos
+            # de ayuda sólo dan una unión a quien las lee.
+            "v_cpv_anuncio",
+            "v_adjudicacion_pyme",
+            "v_cobertura_paginas",
+            "v_metrica_cpv",
+            "v_metrica_pyme",
         }, (
             "una vista de servicio que no esté en este conjunto no está "
             "prohibida: le falta su libro en `v_cobertura`. C13 ata las dos "

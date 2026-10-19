@@ -50,8 +50,8 @@ from tests.db.test_vistas import (
 
 pytestmark = pytest.mark.db
 
-#: Las doce métricas: las nueve de `0033` y las tres de contratos de `0035`
-#: (A5, DA5-4). Escritas aquí y no enumeradas: una métrica más tendría que
+#: Las catorce métricas: las nueve de `0033`, las tres de contratos de `0035`
+#: (A5, DA5-4) y las dos de `0039` (A2b+A3b). Escritas aquí y no enumeradas: una métrica más tendría que
 #: decidir qué es "en el periodo" (DA8-3), y
 #: `tests/db/test_metricas_esquema.py` ya pone rojo el número.
 METRICAS = (
@@ -67,6 +67,8 @@ METRICAS = (
     "v_metrica_concentracion_organo_top3",
     "v_metrica_dependencia_adjudicatario",
     "v_metrica_pares_organo_adjudicatario",
+    "v_metrica_cpv",
+    "v_metrica_pyme",
 )
 
 #: `(desde, hasta)`: el primer día del primer mes y el primero del mes

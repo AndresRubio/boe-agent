@@ -153,3 +153,78 @@ class TestLasCompaneras:
         paginas = conn.execute(consulta, ("v_cobertura_paginas",)).fetchall()
         assert paginas
         assert paginas == conn.execute(consulta, ("v_cobertura",)).fetchall()
+
+
+class TestLaMetricaCpv:
+    CONSULTA = "SELECT * FROM v_metrica_cpv ORDER BY cpv_codigo NULLS LAST"
+
+    def test_sin_periodo(self, sembrada):
+        # 45: 9301, 9302, 9305 y 9307, 100 + 200 + 600 + 33; 71: 9302 y 9304,
+        # 200 + 1.000; la fila NULL es 9306.
+        assert _leer(sembrada, self.CONSULTA) == [
+            ("contratos", "45000000", "Trabajos de construcción", 4, 4, Decimal("933.00")),
+            ("contratos", "50700000",
+             "Servicios de reparación y mantenimiento de equipos de edificios",
+             1, 2, Decimal("700.00")),
+            ("contratos", "71000000",
+             "Servicios de arquitectura, construcción, ingeniería e inspección"
+             " | Servicios de ingeniería",
+             2, 2, Decimal("1200.00")),
+            ("contratos", None, None, 1, 1, Decimal("50.00")),
+        ]
+
+    def test_con_periodo(self, sembrada):
+        assert _leer(sembrada, self.CONSULTA, ENERO) == [
+            ("contratos", "45000000", "Trabajos de construcción", 3, 3, Decimal("333.00")),
+            ("contratos", "50700000",
+             "Servicios de reparación y mantenimiento de equipos de edificios",
+             1, 2, Decimal("700.00")),
+            ("contratos", "71000000",
+             "Servicios de arquitectura, construcción, ingeniería e inspección",
+             1, 1, Decimal("200.00")),
+        ]
+        assert _leer(sembrada, self.CONSULTA, FEBRERO) == [
+            ("contratos", "45000000", "Trabajos de construcción", 1, 1, Decimal("600.00")),
+            ("contratos", "71000000", "Servicios de ingeniería", 1, 1, Decimal("1000.00")),
+            ("contratos", None, None, 1, 1, Decimal("50.00")),
+        ]
+
+    def test_no_se_suma_entre_codigos(self, sembrada):
+        # 9302 cuenta bajo dos códigos: 9 lotes donde hay 8, y sus 200 dos veces.
+        assert _leer(sembrada, "SELECT sum(lotes), sum(euros) FROM v_metrica_cpv") == [
+            (9, Decimal("2883.00"))]
+        assert _leer(sembrada, "SELECT sum(lotes), sum(euros) FROM v_metrica_procedimiento") == [
+            (8, Decimal("2683.00"))]
+
+
+class TestLaMetricaPyme:
+    CONSULTA = "SELECT * FROM v_metrica_pyme ORDER BY nif_organo"
+
+    def test_sin_periodo(self, sembrada):
+        # UNO: 9301 y 9303/1 todo marcado, 9302 y 9303/2 sin marca, 9304/1
+        # mixto. DOS: 9305/1 todo marcado, 9306 sin marca. 9307 no tiene
+        # comprador y no está.
+        assert _leer(sembrada, self.CONSULTA) == [
+            ("contratos", UNO, 6, 3, 5, 2, Decimal("2000.00"), Decimal("400.00"),
+             Decimal("1000.00")),
+            ("contratos", DOS, 3, 2, 2, 1, Decimal("650.00"), Decimal("600.00"), Decimal("0")),
+        ]
+
+    def test_con_periodo_y_suma_por_meses(self, sembrada):
+        enero = _leer(sembrada, self.CONSULTA, ENERO)
+        febrero = _leer(sembrada, self.CONSULTA, FEBRERO)
+        assert enero == [
+            ("contratos", UNO, 4, 2, 4, 2, Decimal("1000.00"), Decimal("400.00"), Decimal("0")),
+        ]
+        assert febrero == [
+            ("contratos", UNO, 2, 1, 1, 0, Decimal("1000.00"), Decimal("0"), Decimal("1000.00")),
+            ("contratos", DOS, 3, 2, 2, 1, Decimal("650.00"), Decimal("600.00"), Decimal("0")),
+        ]
+        # Cada lote tiene un mes y un comprador: por comprador, enero más
+        # febrero es lo de sin periodo, columna a columna.
+        suma: dict[str, list] = {}
+        for fila in enero + febrero:
+            previa = suma.setdefault(fila[1], [0] * 7)
+            suma[fila[1]] = [x + y for x, y in zip(previa, fila[2:])]
+        assert [("contratos", organo, *cifras) for organo, cifras in sorted(suma.items())] == (
+            _leer(sembrada, self.CONSULTA))
