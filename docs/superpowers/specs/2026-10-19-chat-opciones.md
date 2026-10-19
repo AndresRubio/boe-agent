@@ -1,5 +1,7 @@
 # What to do with the chat. Options for the owner, 2026-10-19
 
+*(Decided 2026-10-19 by the owner: "the first one by now, I will go with better later". Option 3 is `pendientes.md` C13; the stronger model is C14, deferred.)*
+
 Recommendation: present the chat as a draft query that the user checks, and make the deterministic pages
 (`/metricas`, `/cobertura`, `/retrasos`, `/buscar`, `/ficha`) the main interface (option 3). It costs a
 template change, leaves the model and its fingerprint alone, and three of the six questions the chat got wrong

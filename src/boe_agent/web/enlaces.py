@@ -144,6 +144,18 @@ def enlazar(texto, *, sin_enlace: frozenset[str] = frozenset()) -> Markup:
     return Markup("").join(partes)
 
 
+def nifs_enlazables(texto, *, sin_enlace: frozenset[str] = frozenset()) -> tuple[str, ...]:
+    """Los NIF de `texto` que `enlazar` convertiría en enlace, en mayúsculas,
+    en su orden y una vez cada uno. `None` es la cadena vacía. Pura.
+
+    Por qué (C13, diseño 2026-10-19 §5): la tarjeta del chat ofrece la ficha de
+    cada NIF de la pregunta, con las mismas reglas que cualquier otro enlace:
+    ninguna persona física (DW-11) ni órgano de contratación (DW-17)."""
+    texto = "" if texto is None else str(texto)
+    nifs = (m.group(1).upper() for m in _TOKEN.finditer(texto) if es_enlazable(m.group(1)))
+    return tuple(dict.fromkeys(nif for nif in nifs if nif not in sin_enlace))
+
+
 def _enmascarado(valor: str) -> str:
     """La máscara de BDNS de un NIF ya en mayúsculas y sin separadores."""
     return MASCARA * 4 + valor[4:8] + MASCARA
