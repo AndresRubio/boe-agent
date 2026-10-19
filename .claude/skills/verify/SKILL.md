@@ -47,7 +47,7 @@ Clean up afterwards: `docker rm -f verify-clone`, `git worktree remove --force <
 
 ## Web demo
 
-`preview_start {name: "demo-web"}` (5434 + Ollama `boe-demo-gemma4:27f0f04ff1fd` since C9, 2026-10-18, after §62's `6e4150687978`; until the owner rebuilds 5434 after O-7, the merged code refuses today's 5434 and the old model `boe-demo-gemma4:3ef39f777eb8`). `.claude/launch.json`
+`preview_start {name: "demo-web"}` (5434 + Ollama `boe-demo-gemma4:27f0f04ff1fd`; 5434 rebuilt after O-7 on 2026-10-19, at `0037`). `.claude/launch.json`
 is local and not in git; on a fresh machine create a `demo-web` entry that runs `AGENTS.md`'s
 `comandos.web` line with the two DSNs of `despliegue/LEEME.md` (*Conexiones*) and
 `BOE_DEMO_MODELO=boe-demo-gemma4:27f0f04ff1fd`, through `uv run --extra web`, on port 8000.

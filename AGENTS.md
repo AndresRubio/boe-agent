@@ -23,12 +23,12 @@ commits are not reflected here.
   done-when clauses are still unmet, among them S2's `finalidad` and S6's deserted lots; they
   are listed with the review's A items in `pendientes.md`.
   What each unit added: [`estado-actual.md`](docs/superpowers/specs/estado-actual.md).
-- Migrations: `0001`–`0033` are applied and frozen on the dev database (5433), pinned
+- Migrations: `0001`–`0037` are applied and frozen on the dev database (5433), pinned
   offline by sha256 in `tests/db/test_migraciones_congeladas.py` (`0032` and `0033` applied
-  2026-10-16, §55). `0034` (A2 + A3: CPV and `es_pyme` on `contrato`, §58) is written, not
-  applied (`pendientes.md` O-7), and neither are `0035` (A5: three contract metric views,
-  §60), `0036` (A8b: `v_cobertura` with a period, §61) and `0037` (the twelve metric views read
-  the period once, §62); the next new migration is `0038`.
+  2026-10-16, §55; `0034` to `0037` on 2026-10-19, O-7, §65). The last four are `0034` (A2 +
+  A3: CPV and `es_pyme` on `contrato`, §58), `0035` (A5: three contract metric views, §60),
+  `0036` (A8b: `v_cobertura` with a period, §61) and `0037` (the twelve metric views read the
+  period once, §62); the next new migration is `0038`.
 - Periods: the twelve `v_metrica_*` views take a month period through two transaction-local
   settings (`0033`; `metricas [AAAA-MM [AAAA-MM]]`, `/metricas?desde=&hasta=`); grants are dated
   by award day, contracts by BOE publication day. Since `0036` `v_cobertura` takes the same
