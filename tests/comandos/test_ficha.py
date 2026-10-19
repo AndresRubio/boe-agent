@@ -624,8 +624,9 @@ class TestElCpvYLaMarcaPyme:
         assert "AVISO: concesiones y contratos son dos libros y aquí no se suman nunca." in salida
         aviso = salida.index(
             "AVISO: concesiones y contratos son dos libros y aquí no se suman nunca.")
+        # 4 de las 11 filas vigentes de la siembra, 36,364 %.
         assert salida[aviso - 2:aviso] == [
-            "contratos/adjudicatario sin marca PYME: 4/10 = 40.000%  [contratos vigentes]",
+            "contratos/adjudicatario sin marca PYME: 4/11 = 36.364%  [contratos vigentes]",
             "contratos/lote sin CPV legible: 1/8 = 12.500%  [lotes vigentes]",
         ]
 

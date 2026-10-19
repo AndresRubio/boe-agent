@@ -1369,10 +1369,11 @@ class TestLosBloquesDelCpvYLasPyme:
             "   Q2826000H · 6 · pyme = 3/6 = 50.000% · 5 · lotes_pyme = 2/5 = 40.000%"
             " · 2000.00 · euros_pyme = 400.00/2000.00 = 20.000%"
             " · mixtos = 1000.00/2000.00 = 50.000%",
-            "   S2801213F · 3 · pyme = 2/3 = 66.667% · 2 · lotes_pyme = 1/2 = 50.000%"
-            " · 650.00 · euros_pyme = 600.00/650.00 = 92.308% · mixtos = 0/650.00 = 0.000%",
+            # 9306, de 50, es mixto (G marcado, H no): 50/650 = 7,692 %.
+            "   S2801213F · 4 · pyme = 3/4 = 75.000% · 2 · lotes_pyme = 1/2 = 50.000%"
+            " · 650.00 · euros_pyme = 600.00/650.00 = 92.308% · mixtos = 50.00/650.00 = 7.692%",
         ]
-        assert bloque[-1] == "   adjudicatario sin marca PYME: 4/10 = 40.000%  [contratos vigentes]"
+        assert bloque[-1] == "   adjudicatario sin marca PYME: 4/11 = 36.364%  [contratos vigentes]"
 
     def test_los_dos_avisos_dicen_lo_que_no_se_lee(self):
         # DAb-3: el CPV no se suma entre filas; la marca no se lee como "no PYME".

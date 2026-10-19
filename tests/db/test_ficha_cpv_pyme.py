@@ -86,8 +86,9 @@ def test_dos_lotes_de_un_anuncio_son_un_anuncio(sembrada):
 
 def test_las_companeras_de_las_paginas(sembrada):
     f = leer_ficha(sembrada, f"nif:{A}", tablas=comando.TABLAS_EXIGIDAS)
+    # Las de toda la base, no las de A: 4 sin marca de 11 filas, 1 de 8 lotes.
     assert f.companeras_paginas == (
-        ("contratos", "adjudicatario sin marca PYME", None, Decimal("4"), Decimal("10"),
+        ("contratos", "adjudicatario sin marca PYME", None, Decimal("4"), Decimal("11"),
          "contratos vigentes"),
         ("contratos", "lote sin CPV legible", None, Decimal("1"), Decimal("8"),
          "lotes vigentes"),

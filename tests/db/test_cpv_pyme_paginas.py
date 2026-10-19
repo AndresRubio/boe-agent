@@ -55,13 +55,24 @@ FILAS = (
     ("BOE-B-2025-9305", "1", C, "CE, S.L.", "600.00", DOS, "2025-02-04", ["45000000"], L45, True),
     ("BOE-B-2025-9305", "1", G, "GE, S.A.", "600.00", DOS, "2025-02-04", ["45000000"], L45, True),
     # Una lista ilegible: códigos NULL, el texto se queda (DA2-2 del diseño de A2/A3).
-    ("BOE-B-2025-9306", None, H, "PERSONA ENMASCARADA", "50.00", DOS, "2025-02-05",
+    # Dos adjudicatarios, H sin marca y G marcado, para que la compañera cuente
+    # el lote y no sus filas; y el primer día de febrero, para que un periodo
+    # que tomara su `hasta` como incluido metiera 9306 también en enero.
+    ("BOE-B-2025-9306", None, H, "PERSONA ENMASCARADA", "50.00", DOS, "2025-02-01",
      None, "TEXTO SIN CODIGO", None),
+    ("BOE-B-2025-9306", None, G, "GE, S.A.", "50.00", DOS, "2025-02-01",
+     None, "TEXTO SIN CODIGO", True),
     # Sin comprador: en la métrica del CPV y en las dos compañeras, no en `v_metrica_pyme`.
     ("BOE-B-2025-9307", None, A, "ALFA, S.A.", "33.00", None, "2025-01-13", ["45000000"], L45, True),
     # Cerrada tras insertarla: no cuenta en nada.
     ("BOE-B-2025-9399", None, A, "ALFA, S.A.", "99999.00", UNO, "2025-02-06", ["45000000"], L45, True),
 )
+
+#: Una versión anterior de 9301/A, ya cerrada, con otra marca y otro CPV: en
+#: 5433 hay 7 adjudicaciones vigentes con una versión cerrada así. Una unión
+#: que no exigiera `valid_to IS NULL` daría a 9301/A dos filas y dos marcas.
+VERSION_CERRADA = ("BOE-B-2025-9301", None, A, "ALFA, S.A.", "100.00", UNO, "2025-01-10",
+                   ["50700000"], L507, None)
 
 
 @pytest.fixture
@@ -83,21 +94,29 @@ def _contrato(i: int, documento_id, lote, nif, nombre, importe, organo, _dia,
 
 @pytest.fixture
 def sembrada(conn):
-    """Las filas de `FILAS`, cada anuncio con su día en L0, y 9399 cerrada.
+    """Las filas de `FILAS`, cada anuncio con su día en L0, 9399 cerrada y
+    `VERSION_CERRADA` debajo de la vigente de 9301/A.
 
-    Diez filas vigentes, ocho lotes (9301, 9302, 9303/1, 9303/2, 9304/1,
+    Once filas vigentes, ocho lotes (9301, 9302, 9303/1, 9303/2, 9304/1,
     9305/1, 9306, 9307) y siete anuncios. 9304/1 lo comparten A (marcado) y B
     (sin marca): un lote mixto de 1.000. 9305/1 lo comparten C y G, los dos
-    marcados: un lote todo marcado de 600. Enero: 9301, 9302, 9303 y 9307;
-    febrero: 9304, 9305 y 9306.
+    marcados: un lote todo marcado de 600. 9306 lo comparten H (sin marca) y G
+    (marcado): un lote mixto de 50. Enero: 9301, 9302, 9303 y 9307; febrero:
+    9304, 9305 y 9306, éste el día 1.
 
     El CPV por anuncio: 9301, 9305 y 9307 en 45000000; 9302 en 45000000 y
     71000000 (la etiqueta larga); 9303 en 50700000; 9304 en 71000000 una vez,
     con la etiqueta de su primera línea, «Servicios de ingeniería»; 9306 sin
-    ninguno. Lotes sin CPV legible: 9306, 1 de 8 (enero 0 de 5, febrero 1 de 3).
+    ninguno. Lotes sin CPV legible: 9306, 1 de 8 (enero 0 de 5, febrero 1 de 3),
+    un lote aunque tenga dos filas.
 
-    Sin marca PYME: 9302 (B), 9303/2 (A), 9304/1 (B) y 9306 (H), 4 de 10 filas
-    (enero 9302 y 9303/2, 2 de 5; febrero 9304/1 B y 9306, 2 de 5)."""
+    Sin marca PYME: 9302 (B), 9303/2 (A), 9304/1 (B) y 9306 (H), 4 de 11 filas
+    (enero 9302 y 9303/2, 2 de 5; febrero 9304/1 B y 9306 H, 2 de 6)."""
+    # La cerrada va antes y con sus fechas: el índice único de las vigentes no la ve.
+    _sembrar_contratos(conn, [{
+        **_contrato(len(FILAS), *VERSION_CERRADA),
+        "valid_from": "2026-01-01T00:00:00Z", "valid_to": "2026-02-01T00:00:00Z",
+    }])
     _sembrar_contratos(conn, [_contrato(i, *fila) for i, fila in enumerate(FILAS)])
     for documento_id, dia in dict((f[0], f[6]) for f in FILAS).items():
         _anunciar(conn, documento_id, dia)
@@ -129,7 +148,7 @@ class TestLaMarcaPorAdjudicacion:
         orden = f"ORDER BY {columnas}"
         adjudicaciones = _leer(sembrada, f"SELECT {columnas} FROM v_adjudicacion {orden}")
         marca = {(f[0], f[1] or "-", f[3]): f[9] for f in FILAS}
-        assert len(adjudicaciones) == 10
+        assert len(adjudicaciones) == 11
         assert _leer(
             sembrada, f"SELECT {columnas}, es_pyme FROM v_adjudicacion_pyme {orden}"
         ) == [(*fila, marca[fila]) for fila in adjudicaciones]
@@ -140,7 +159,8 @@ class TestLasCompaneras:
 
     def test_sin_periodo(self, sembrada):
         assert _leer(sembrada, self.CONSULTA) == [
-            ("contratos", "adjudicatario sin marca PYME", None, Decimal("4"), Decimal("10"),
+            # 9306 G suma una fila marcada: 4 de 11 (eran 10).
+            ("contratos", "adjudicatario sin marca PYME", None, Decimal("4"), Decimal("11"),
              "contratos vigentes"),
             ("contratos", "lote sin CPV legible", None, Decimal("1"), Decimal("8"),
              "lotes vigentes"),
@@ -153,8 +173,9 @@ class TestLasCompaneras:
              "contratos vigentes, del periodo"),
             ("lote sin CPV legible", Decimal("0"), Decimal("5"), "lotes vigentes, del periodo"),
         ]
+        # Febrero: 9304/1 A y B, 9305/1 C y G, 9306 H y G; sin marca B y H.
         assert sorted(_leer(sembrada, consulta, FEBRERO)) == [
-            ("adjudicatario sin marca PYME", Decimal("2"), Decimal("5"),
+            ("adjudicatario sin marca PYME", Decimal("2"), Decimal("6"),
              "contratos vigentes, del periodo"),
             ("lote sin CPV legible", Decimal("1"), Decimal("3"), "lotes vigentes, del periodo"),
         ]
@@ -216,12 +237,14 @@ class TestLaMetricaPyme:
 
     def test_sin_periodo(self, sembrada):
         # UNO: 9301 y 9303/1 todo marcado, 9302 y 9303/2 sin marca, 9304/1
-        # mixto. DOS: 9305/1 todo marcado, 9306 sin marca. 9307 no tiene
-        # comprador y no está.
+        # mixto. DOS: 9305/1 todo marcado (C y G), 9306 mixto (G marcado, H
+        # no): 4 adjudicaciones, 3 marcadas, 600 todo marcado y 50 mixto. 9307
+        # no tiene comprador y no está.
         assert _leer(sembrada, self.CONSULTA) == [
             ("contratos", UNO, 6, 3, 5, 2, Decimal("2000.00"), Decimal("400.00"),
              Decimal("1000.00")),
-            ("contratos", DOS, 3, 2, 2, 1, Decimal("650.00"), Decimal("600.00"), Decimal("0")),
+            ("contratos", DOS, 4, 3, 2, 1, Decimal("650.00"), Decimal("600.00"),
+             Decimal("50.00")),
         ]
 
     def test_con_periodo_y_suma_por_meses(self, sembrada):
@@ -232,7 +255,8 @@ class TestLaMetricaPyme:
         ]
         assert febrero == [
             ("contratos", UNO, 2, 1, 1, 0, Decimal("1000.00"), Decimal("0"), Decimal("1000.00")),
-            ("contratos", DOS, 3, 2, 2, 1, Decimal("650.00"), Decimal("600.00"), Decimal("0")),
+            ("contratos", DOS, 4, 3, 2, 1, Decimal("650.00"), Decimal("600.00"),
+             Decimal("50.00")),
         ]
         # Cada lote tiene un mes y un comprador: por comprador, enero más
         # febrero es lo de sin periodo, columna a columna.
