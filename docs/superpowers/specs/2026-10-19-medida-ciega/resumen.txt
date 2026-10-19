@@ -1,0 +1,86 @@
+boe-demo-gemma4:27f0f04ff1fd · tres pasadas por tramo · primer intento / con reintento
+
+desarrollo  primer intento  14 14 14 de 22 · mín 14 máx 14 media 14.00
+desarrollo  con reintento   18 18 18 de 22 · mín 18 máx 18 media 18.00
+  por pregunta (aciertos de 3, primer intento / con reintento):
+    p01  3/3  3/3
+    p02  3/3  3/3
+    p04  3/3  3/3
+    p05  0/3  0/3
+    p07  3/3  3/3
+    p08  0/3  3/3
+    p10  0/3  0/3
+    p11  0/3  3/3
+    p13  0/3  0/3
+    p14  3/3  3/3
+    p16  3/3  3/3
+    p17  3/3  3/3
+    p19  3/3  3/3
+    p20  0/3  3/3
+    p22  3/3  3/3
+    p23  3/3  3/3
+    p25  3/3  3/3
+    p26  3/3  3/3
+    p28  0/3  3/3
+    p29  0/3  0/3
+    p31  3/3  3/3
+    p32  3/3  3/3
+
+reservado   primer intento   4  4  4 de 10 · mín 4 máx 4 media 4.00
+reservado   con reintento    5  5  5 de 10 · mín 5 máx 5 media 5.00
+  por pregunta (aciertos de 3, primer intento / con reintento):
+    p03  0/3  0/3
+    p06  0/3  0/3
+    p09  3/3  3/3
+    p12  0/3  0/3
+    p15  3/3  3/3
+    p18  0/3  0/3
+    p21  0/3  3/3
+    p24  0/3  0/3
+    p27  3/3  3/3
+    p30  3/3  3/3
+
+inedito     primer intento   4  4  4 de 10 · mín 4 máx 4 media 4.00
+inedito     con reintento    4  4  4 de 10 · mín 4 máx 4 media 4.00
+  por pregunta (aciertos de 3, primer intento / con reintento):
+    i01  0/3  0/3
+    i02  3/3  3/3
+    i03  3/3  3/3
+    i04  3/3  3/3
+    i05  0/3  0/3
+    i06  0/3  0/3
+    i07  0/3  0/3
+    i08  3/3  3/3
+    i09  0/3  0/3
+    i10  0/3  0/3
+
+inedito2    primer intento   3  3  3 de 10 · mín 3 máx 3 media 3.00
+inedito2    con reintento    3  3  3 de 10 · mín 3 máx 3 media 3.00
+  por pregunta (aciertos de 3, primer intento / con reintento):
+    i11  0/3  0/3
+    i12  0/3  0/3
+    i13  3/3  3/3
+    i14  0/3  0/3
+    i15  0/3  0/3
+    i16  3/3  3/3
+    i17  0/3  0/3
+    i18  0/3  0/3
+    i19  0/3  0/3
+    i20  3/3  3/3
+
+inedito3    primer intento   4  4  4 de 10 · mín 4 máx 4 media 4.00
+inedito3    con reintento    4  4  4 de 10 · mín 4 máx 4 media 4.00
+  sin i26 e i29 primer intento   3  3  3 de 8 · mín 3 máx 3 media 3.00
+  sin i26 e i29 con reintento    3  3  3 de 8 · mín 3 máx 3 media 3.00
+  por pregunta (aciertos de 3, primer intento / con reintento):
+    i21  0/3  0/3
+    i22  0/3  0/3
+    i23  0/3  0/3
+    i24  0/3  0/3
+    i25  3/3  3/3
+    i26  0/3  0/3  (repite i19)
+    i27  0/3  0/3
+    i28  3/3  3/3
+    i29  3/3  3/3  (repite i09)
+    i30  3/3  3/3
+

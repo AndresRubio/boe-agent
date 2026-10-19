@@ -2174,6 +2174,50 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 67. The blind measurement: a third unseen slice `inedito3`, and `27f0f04ff1fd` with C12 scored three times on every set. Done 2026-10-19, branch `claude/inedito3-1c2366` (cut from `main` `a5e175d`, `main` `615a2c9` merged in as `676d700`)
+
+Asked by the session that ran §65: no clean score of the deployed chat existed, because every earlier set had been
+seen while the prompt or C12 was built, and every score was a single run. The owner chose three runs per set and a
+new set written blind. Outputs and the full write-up:
+[`2026-10-19-medida-ciega/`](docs/superpowers/specs/2026-10-19-medida-ciega/).
+
+Facts:
+- **On the one clean set the chat scores 4/10, first try and with retry.** It declines all three unanswerable
+  questions (i28 to i30) and answers one of the seven answerable ones (i25). Without i26 and i29, which repeat
+  earlier questions, it is 3/8.
+- **The three runs are identical.** Per set, first try and with retry: `desarrollo` 14 14 14 and 18 18 18 of 22,
+  `reservado` 4 4 4 and 5 5 5, `inedito` 4 4 4 and 4 4 4, `inedito2` 3 3 3 and 3 3 3, `inedito3` 4 4 4 and
+  4 4 4 (min = max = mean each time). With timings removed, runs 2 and 3 are byte-identical to run 1: the same SQL,
+  check messages and verdicts. Each question passed in all three runs or in none, and on the four older sets every
+  question matches §64's single run attempt for attempt (§66's for `desarrollo`). Re-running measures nothing new;
+  spread can only come from new questions.
+- **Only `inedito3` can judge C12.** `desarrollo`, `reservado`, `inedito` and `inedito2` were all seen while the
+  prompt or the check was built.
+- **`inedito3`** (i21 to i30, 7 answerable, 3 not) was written by a separate Opus agent. Its transcript (27 tool
+  calls, all checked) shows one `head -3` of `preguntas_demo.csv` (the header, p01 and p02), one Read of
+  `pregunta/evaluacion.py`, and read-only queries as `boe_demo_chat` on 55442; no `git`, nothing else in the
+  repository. Still, i26 asks what `inedito2`'s i19 asks (Indra Sistemas on its own, the AYSA UTE as the trap; both
+  references give 11 contracts and 10,551,044.34 euros), and i29 asks what `inedito`'s i09 asks (grant money from
+  January 2025 actually paid). i26 fails like i19; i29 passes while i09 fails. Every reference ran twice with the
+  same non-empty rows, by the writer and again here. The one edit here: i27 says "comunidades o ciudades
+  autónomas", since its reference counts Melilla; its notes say so.
+- **The six `inedito3` failures are the model's**, none a reference that gives it no fair chance: a join on a
+  column that does not exist (i21), the wrong text column (i22, i24), contracting bodies for ministries (i23), Indra
+  split into its five spellings after C12's send-back (i26), and the autonomous-level filter dropped (i27).
+- **Code**: `inedito3` added to `evaluacion.TRAMOS` and `evaluar_preguntas.TRAMOS`, and to the check that an unseen
+  slice has 0 or 10 questions with 3 unanswerable; test-first, and two mutations (the slice dropped from that check,
+  and from the loader's tuple) went red. Suite on the merged tree 4,298 passed, 7 deselected; `ruff check` and
+  `mypy` clean.
+- **Runs** from a detached checkout of `676d700`, clean before and after, one at a time from 11:07:55 to 11:30:48,
+  on the scoring copy 127.0.0.1:55442. Nothing changed between runs.
+
+Decisions:
+- None taken. Open for the owner: whether 4/10 (3/8 without the repeats) on unseen questions is good enough to
+  show, and whether the next measurement should be a larger blind set, since repeated runs add nothing. Not merged,
+  not pushed.
+
+---
+
 ## 66. C12 reviewed adversarially: two false-positive sources and a cut hint fixed, the rewrite found safe, scored once. Done 2026-10-19, branch `c12-revision-adversaria` (cut from `main` `a5e175d`, fast-forwarded to `6d3e008`)
 
 Asked by the session that ran §65: nobody but its author had read §64's check of the model's SQL. Findings and

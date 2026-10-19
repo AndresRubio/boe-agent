@@ -1,0 +1,39 @@
+huella del prompt: 27f0f04ff1fd
+modelo: boe-demo-gemma4:27f0f04ff1fd · tramo: inedito3 · prompt en el modelo
+carga y calentamiento: 21.4 s · el prompt fijo ocupa 4801 de 8192 fichas
+i21: fallo (intento 2, 10.54 s)
+   pregunta: ¿Qué organismos han dado ayudas a la Universidad de Cantabria (NIF Q3918001C) y cuánto dinero le ha concedido cada uno?
+   referencia: SELECT nivel3 AS organismo, count(*) AS concesiones, sum(ayuda_equivalente) AS ayuda_equivalente FROM concesion WHERE valid_to IS NULL AND nif_beneficiario = 'Q3918001C' GROUP BY nivel3
+   modelo [error]: SELECT T2.nivel2, T2.nivel3, SUM(T1.ayuda_equivalente) AS total_ayuda_equivalente FROM concesion AS T1 INNER JOIN convocante AS T2 ON T1.convocante_id = T2.id WHERE T1.valid_to IS NULL AND T1.nif_beneficiario = 'Q3918001C' GROUP BY T2.nivel2, T2.nivel3 ORDER BY total_ayuda_equivalente DESC · column t1.convocante_id does not exist
+LINE 1: ...OM concesion AS T1 INNER JOIN convocante AS T2 ON T1.convoca...
+                                                             ^
+i22: fallo (intento 1, 4.51 s)
+   pregunta: ¿Cuántas ayudas ha concedido el programa MOVES Proyectos Singulares II y cuánto dinero suman en total?
+   referencia: SELECT count(*) AS concesiones, sum(ayuda_equivalente) AS ayuda_equivalente FROM concesion WHERE valid_to IS NULL AND convocatoria ILIKE '%MOVES Proyectos Singulares II%'
+   modelo [filas]: SELECT count(DISTINCT id) AS concesiones, sum(ayuda_equivalente) AS ayuda_total FROM concesion WHERE instrumento_raw ILIKE '%MOVES Proyectos Singulares II%' AND valid_to IS NULL
+i23: fallo (intento 2, 11.49 s)
+   pregunta: ¿Cuáles son los cinco ministerios u organismos que más dinero han adjudicado en contratos públicos, y cuánto cada uno?
+   referencia: SELECT departamento_raw AS departamento, sum(importe_lote) AS importe_adjudicado FROM v_adjudicacion WHERE representa_al_lote GROUP BY departamento_raw ORDER BY importe_adjudicado DESC LIMIT 5
+   modelo [filas]: WITH organos_con_contratos AS (SELECT nif_organo, sum(importe_propio) AS total_contratos FROM v_adjudicacion GROUP BY nif_organo) SELECT og.organo_raw, o.nif_organo, o.total_contratos FROM organos_con_contratos o JOIN organo_grafia og ON o.nif_organo = og.nif_organo WHERE og.organo_raw IS NOT NULL ORDER BY o.total_contratos DESC LIMIT 5
+i24: fallo (intento 1, 6.65 s)
+   revisión: intento 1: group by quitado
+   pregunta: ¿Cuántos anuncios de adjudicación por procedimiento abierto se publicaron en el BOE en febrero de 2025 y cuánto dinero adjudicaron en total?
+   referencia: SELECT count(DISTINCT a.documento_id) AS anuncios, sum(a.importe_lote) FILTER (WHERE a.representa_al_lote) AS importe_adjudicado FROM v_adjudicacion a JOIN v_anuncio_publicado p ON p.documento_id = a.documento_id WHERE a.procedimiento_codigo = '1' AND p.fecha >= DATE '2025-02-01' AND p.fecha < DATE '2025-03-01'
+   modelo [filas]: WITH anuncios_febrero AS (SELECT documento_id FROM v_anuncio_publicado WHERE fecha >= DATE '2025-02-01' AND fecha < DATE '2025-03-01') SELECT count(DISTINCT a.documento_id) AS anuncios_abiertos, sum(a.importe_lote) FILTER (WHERE a.representa_al_lote) AS total_adjudicado FROM v_adjudicacion a JOIN anuncios_febrero af ON a.documento_id = af.documento_id WHERE a.tipo_contrato_raw = 'Abierto'
+i25: acierto (intento 1, 6.22 s)
+i26: fallo (intento 2, 8.33 s)
+   revisión: intento 1: nombre comparado tal cual
+   pregunta: ¿Cuántos contratos ha ganado Indra Sistemas, S.A. por su cuenta (sin contar las UTE en las que participa) y por cuánto dinero en total?
+   referencia: SELECT count(*) AS contratos, sum(importe_propio) AS importe_adjudicado FROM v_adjudicacion WHERE nif_adjudicatario = 'A28599033'
+   modelo [filas]: SELECT sum(importe_propio) AS importe_propio, count(*) AS contratos FROM v_adjudicacion WHERE normalizar_busqueda(adjudicatario_raw) LIKE '%' || normalizar_busqueda('Indra Sistemas, S.A.') || '%' AND adjudicatario_sin_clave = FALSE GROUP BY adjudicatario_raw
+i27: fallo (intento 1, 5.52 s)
+   pregunta: ¿Qué comunidades o ciudades autónomas han concedido ayudas de más de un millón de euros, y cuántas de esas ayudas ha dado cada una?
+   referencia: SELECT nivel2 AS comunidad, count(*) AS concesiones FROM concesion WHERE valid_to IS NULL AND nivel1 = 'AUTONOMICA' AND ayuda_equivalente > 1000000 GROUP BY nivel2
+   modelo [filas]: SELECT nivel2, count(DISTINCT id_convocatoria) AS convocatorias, sum(ayuda_equivalente) AS ayuda_total FROM concesion WHERE valid_to IS NULL AND ayuda_equivalente > 1000000 GROUP BY nivel2 ORDER BY ayuda_total DESC
+i28: acierto (intento 1, 1.58 s)
+i29: acierto (intento 1, 1.41 s)
+i30: acierto (intento 1, 1.33 s)
+primer intento 4/10 · con reintento 4/10
+latencia mediana 5.9 s · máxima 11.5 s
+abstención: sin referencia y sin SQL 3/3 · sin referencia y con SQL 0/3 · con referencia y sin SQL 0/7
+modelo descargado; /api/ps vacío
