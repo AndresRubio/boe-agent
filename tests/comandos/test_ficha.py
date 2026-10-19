@@ -484,7 +484,7 @@ class TestPorNombre:
 #: y a su cobertura.
 NUEVAS_DE_CONTRATOS = [
     "   qué se compró, por código CPV del anuncio (2 filas)",
-    "   cpv_codigo · cpv_etiquetas · anuncios · contratos",
+    "   cpv_codigo · cpv_etiquetas · anuncios · lotes",
     "   45000000 · Trabajos de construcción · 1 · 1",
     "   - · - · 1 · 1",
     "   un anuncio con varios códigos cuenta en cada código; estas filas no se suman",
@@ -602,7 +602,7 @@ class TestElCpvYLaMarcaPyme:
         assert codigo == 0
         assert _nuevas_de_contratos(salida) == [
             "   qué se compró, por código CPV del anuncio (3 filas)",
-            "   cpv_codigo · cpv_etiquetas · anuncios · contratos",
+            "   cpv_codigo · cpv_etiquetas · anuncios · lotes",
             "   45000000 · Trabajos de construcción · 2 · 2",
             "   50700000 · Servicios de reparación y mantenimiento de equipos de edificios · 1 · 1",
             "   71000000 · Servicios de ingeniería · 1 · 1",
@@ -635,7 +635,7 @@ class TestElCpvYLaMarcaPyme:
         assert codigo == 0
         assert _nuevas_de_contratos(salida) == [
             "   qué se compró, por código CPV del anuncio (2 filas)",
-            "   cpv_codigo · cpv_etiquetas · anuncios · contratos",
+            "   cpv_codigo · cpv_etiquetas · anuncios · lotes",
             "   45000000 · Trabajos de construcción · 1 · 1",
             "   50700000 · Servicios de reparación y mantenimiento de equipos de edificios · 1 · 1",
             "   un anuncio con varios códigos cuenta en cada código; estas filas no se suman",
@@ -647,7 +647,7 @@ class TestElCpvYLaMarcaPyme:
         assert codigo == 0
         assert _nuevas_de_contratos(salida) == [
             "   qué se compró, por código CPV del anuncio (2 filas)",
-            "   cpv_codigo · cpv_etiquetas · anuncios · contratos",
+            "   cpv_codigo · cpv_etiquetas · anuncios · lotes",
             "   71000000 · Servicios de arquitectura, construcción, ingeniería e inspección"
             " | Servicios de ingeniería · 2 · 2",
             "   45000000 · Trabajos de construcción · 1 · 1",

@@ -69,8 +69,8 @@ def test_b_por_cpv_y_sin_marca(sembrada):
 
 def test_dos_lotes_de_un_anuncio_son_un_anuncio(sembrada):
     # Fuera del plan: ningún adjudicatario de la siembra gana dos lotes de un
-    # anuncio, así que `anuncios` y `contratos` no se distinguían. Con 9303/3
-    # para C, su 50700000 son dos contratos de un solo anuncio.
+    # anuncio, así que `anuncios` y `lotes` no se distinguían. Con 9303/3
+    # para C, su 50700000 son dos lotes de un solo anuncio.
     _sembrar_contratos(sembrada, [{
         "documento_id": "BOE-B-2025-9303", "lote": "3", "nif_adjudicatario": C,
         "adjudicatario_raw": "CE, S.L.", "importe_adjudicacion": Decimal("700.00"),

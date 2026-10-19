@@ -155,13 +155,16 @@ class BloqueContratos:
     los lotes que ganó él solo; `compartidos` lista los lotes que comparte,
     cada uno `(documento_id, lote, adjudicatarios_del_lote, importe_lote)`.
 
-    A2b+A3b: `por_cpv` es `(cpv_codigo, cpv_etiquetas, anuncios, contratos)`
+    A2b+A3b: `por_cpv` es `(cpv_codigo, cpv_etiquetas, anuncios, lotes)`
     por código del anuncio (`None` en los dos primeros para lo que no tiene
-    código legible); `con_marca_pyme`, cuántas de las `n` adjudicaciones marca
-    el BOE como PYME; `marca_por_adjudicacion`, `(documento_id, lote,
-    es_pyme)` de cada una en el orden de `por_anuncio`. Por qué
-    `con_marca_pyme` es `None` por defecto y no `0`: un bloque construido sin
-    leerlo no imprime la línea, donde `0` imprimiría un `0/n` falso.
+    código legible); `lotes` cuenta sus adjudicaciones, que para un
+    adjudicatario son los lotes que ganó, con el nombre que `0034` (d) da a
+    las cuentas por código; `con_marca_pyme`, cuántas de las `n`
+    adjudicaciones marca el BOE como PYME; `marca_por_adjudicacion`,
+    `(documento_id, lote, es_pyme)` de cada una en el orden de `por_anuncio`.
+    Por qué `con_marca_pyme` es `None` por defecto y no `0`: un bloque
+    construido sin leerlo no imprime la línea, donde `0` imprimiría un `0/n`
+    falso.
 
     Por qué `importe_propio` y no `importe_adjudicacion` (S9c): un lote con
     varios adjudicatarios publica un solo importe, y atribuírselo entero a

@@ -194,7 +194,7 @@ def _lineas_cpv_y_pyme(k: ficha.BloqueContratos) -> list[str]:
     if k.por_cpv:
         salida.extend(_lineas_agrupacion(
             "qué se compró, por código CPV del anuncio",
-            ("cpv_codigo", "cpv_etiquetas", "anuncios", "contratos"), k.por_cpv))
+            ("cpv_codigo", "cpv_etiquetas", "anuncios", "lotes"), k.por_cpv))
         salida.append(f"   {NOTA_CPV}")
     if k.con_marca_pyme is not None:
         cuota = Cuota(k.con_marca_pyme, k.n, "sus contratos vigentes")

@@ -474,7 +474,7 @@ def test_la_ficha_pinta_el_cpv_y_la_marca(demo):
     la marca PYME de lo que ganó el NIF y las dos compañeras de
     `v_cobertura_paginas`. La siembra de `demo`: A08435356 gana un contrato,
     BOE-B-2025-9000, sin CPV y sin marca; el otro, BOE-B-2025-9001, es de la
-    persona. Así, una fila sin código con un anuncio y un contrato, 0/1
+    persona. Así, una fila sin código con un anuncio y un lote, 0/1
     marcadas (sin lista, porque no hay mezcla), y las compañeras en 2/2."""
     respuesta = demo["cliente"].get("/ficha", params={"q": "A08435356"})
     assert respuesta.status_code == 200
@@ -483,7 +483,7 @@ def test_la_ficha_pinta_el_cpv_y_la_marca(demo):
     tablas = [t for t in re.findall(r'<table class="tabla">(.*?)</table>', respuesta.text, re.S)
               if "cpv_codigo" in t.split("</thead>")[0]]
     assert len(tablas) == 1
-    assert lineas_de(tablas[0]) == ["   cpv_codigo · cpv_etiquetas · anuncios · contratos",
+    assert lineas_de(tablas[0]) == ["   cpv_codigo · cpv_etiquetas · anuncios · lotes",
                                     "   - · - · 1 · 1"]
     medida = "   adjudicaciones con marca PYME: 0/1 = 0.000%  [sus contratos vigentes]"
     assert medida in lineas

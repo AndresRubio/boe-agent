@@ -176,7 +176,7 @@ lines only inside the contracts block of a recipient with at least one current c
 
 ```
    qué se compró, por código CPV del anuncio (3 filas)
-   cpv_codigo · cpv_etiquetas · anuncios · contratos
+   cpv_codigo · cpv_etiquetas · anuncios · lotes
    45000000 · Trabajos de construcción · 2 · 2
    50700000 · Servicios de reparación y mantenimiento de equipos de edificios · 1 · 1
    71000000 · Servicios de ingeniería · 1 · 1
@@ -192,8 +192,9 @@ lines only inside the contracts block of a recipient with at least one current c
 ```
 
 - What was bought: one row per code over the recipient's awards (`v_adjudicacion` joined to
-  `v_cpv_anuncio` by `documento_id`), with `anuncios` (distinct announcements) and `contratos`
-  (awards), ordered by `contratos` then `anuncios`, both descending, then the code. A code with
+  `v_cpv_anuncio` by `documento_id`), with `anuncios` (distinct announcements) and `lotes`
+  (awards: for one recipient, the lots they won; `0034` (d) names per-code counts `anuncios` and
+  `lotes`, never "contratos"), ordered by `lotes` then `anuncios`, both descending, then the code. A code with
   two BOE labels prints both, joined by ` | `, as in the metric. Awards whose announcement has no
   readable code fall into a row `- · -`. No euros: the block already prints the recipient's own
   money per announcement, and a per-code sum would repeat it under every code.
