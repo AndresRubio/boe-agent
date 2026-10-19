@@ -304,6 +304,19 @@ class TestPorConvocante:
             "compañeras [concesiones]:",
         ]
 
+    def test_la_cuota_de_lo_mostrado_es_sobre_las_concesiones_con_convocante(self):
+        # Revisión de A6: con dos concesiones del mes sin convocante (32 en
+        # total), la cabecera dice 30/32 y la cuota de las 20 filas, 28/30: su
+        # población son las concesiones con convocante, no todas las del mes.
+        mes, filas = _enero_con_veintidos()
+        mes = (mes[0], 32, *mes[2:])
+        lineas = retrasos.lineas_retrasos(retrasos.Lectura([mes], filas, []))
+
+        assert any(l.startswith("## retraso por convocante, 2025-01: 22 convocantes con 30/32 ")
+                   for l in lineas)
+        assert "   concesiones en las 20 filas: 28/30 = 93.333%" \
+            "  [concesiones del mes con convocante]" in lineas
+
     def test_veinte_convocantes_caben_sin_pie(self):
         mes, filas = _enero_con_veintidos()
         mes = (mes[0], 28, *mes[2:])

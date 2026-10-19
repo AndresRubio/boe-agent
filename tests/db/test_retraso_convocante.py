@@ -150,6 +150,18 @@ class TestElRetrasoPorConvocante:
             assert horizonte == por_mes[mes]
             assert censurado == (None if horizonte is None else p90 >= horizonte)
 
+    def test_un_p90_igual_al_horizonte_sale_censurado(self, conn):
+        # Revisión de A6: el borde. Un retraso igual al horizonte puede ser
+        # el primero que no se ve, así que `>=`, como `0017`.
+        tres = _convocante(conn, ("LOCAL", "AYUNTAMIENTO TRES", None))
+        _sembrar_ventana_barrida(conn, "2025-03-31", "2025-04-30T12:00:00Z")  # horizonte 30
+        _sembrar_concesiones(conn, _de(("LOCAL", "AYUNTAMIENTO TRES", None),
+                                       _concesiones_con_retrasos([("2025-03-05", [30])])))
+        assert conn.execute(
+            "SELECT retraso_p90, horizonte_dias, p90_censurado FROM v_retraso_convocante"
+            " WHERE convocante_id = %s", (tres,),
+        ).fetchone() == (30, 30, True)
+
     def test_un_mes_sin_ventana_barrida_no_tiene_marca(self, sembrada):
         conn, _, _ = sembrada
         assert conn.execute(

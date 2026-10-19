@@ -47,8 +47,11 @@ from boe_agent.db.entidades import Cuota
 from boe_agent.db.lectura import leer_varias
 from boe_agent.db.migraciones import EsquemaIncompleto
 
-#: Las vistas, las que ellas leen y las tablas base -- el grano es la
-#: tabla, por el mismo motivo que `comandos/cobertura.py` da.
+#: Las relaciones que las consultas nombran, `v_ventanas_barridas` y las
+#: tablas base de los retrasos -- el grano es la tabla, por el mismo motivo
+#: que `comandos/cobertura.py` da. No están `v_concesion_rollup` ni lo que
+#: lee `v_cobertura`: una vista no existe sin ellas, y esta lista es también
+#: la de los permisos del rol de las páginas (`RELACIONES_PAGINAS`).
 TABLAS_EXIGIDAS = (
     "v_retraso_publicacion",
     "v_ventanas_barridas",  # revisión de P2: `v_retraso_publicacion` la une
