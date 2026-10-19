@@ -12,16 +12,16 @@ and the done-when criteria. What waits, and every open owner decision, is in
   `PROGRESS.md` §38) and BOE January and February 2025 (1,815 documents, 1,648 contracts in
   1,541 lots, §40–§41), both loaded through the work queue, with 0 quarantined in either
   ledger. No other month is loaded; the owner works with these two first (§38).
-- Migrations: `0001`–`0033` are applied and frozen there and pinned offline in
+- Migrations: `0001`–`0037` are applied and frozen there and pinned offline in
   `tests/db/test_migraciones_congeladas.py` (`0032`, the review fixes of §52, and `0033`, the
-  metrics' period, were both applied 2026-10-16, §55). `0034` (A2 + A3, CPV and `es_pyme` on
-  `contrato`, §58), `0035` (A5, three contract metric views, §60) and `0036` (A8b,
-  `v_cobertura` with a period, §61) and `0037` (the metric views read the period once, §62) are
-  written and **not applied** on 5433; applying them is the owner's call (O-7), and until then
-  `metricas` exits 2 there. The next new migration is `0038`.
-- The demo's copy on 5434 is a dump of 5433 taken for the demo (§44) and shows January and
-  February. The session that built G1 re-rolled 5434 with G1's roles on 2026-10-13, at the
-  owner's request (by that session's record; not checked since).
+  metrics' period, were both applied 2026-10-16, §55). The owner applied `0034` (A2 + A3, CPV
+  and `es_pyme` on `contrato`, §58), `0035` (A5, three contract metric views, §60), `0036`
+  (A8b, `v_cobertura` with a period, §61) and `0037` (the metric views read the period once,
+  §62) on 2026-10-19 with `proyeccion_boe 2025-01-01 2025-02-28` (O-7, §65). The next new
+  migration is `0038`.
+- The demo's copy on 5434 is a dump of 5433 taken after O-7, rebuilt on 2026-10-19 with
+  `down -v` and `up -d db` (§65): `0037` applied, the roles of `roles_demo.sql` on `main`, and the
+  web on `boe-demo-gemma4:27f0f04ff1fd`.
 - Also on `main`, outside the table below: the test pruning (§47, §48, §51) and ruff and
   mypy (§50).
 
@@ -203,7 +203,7 @@ lets them gain it first). Until then its CHECK and its view body are still edita
 (UTC): `0017`–`0020` on 2026-09-23 at 07:38, `0021` at 10:58, and `0022` at 16:05; `0023`–`0025` on
 2026-09-24 at 09:57, at the owner's request, by calling `migraciones.aplicar` directly, so no
 command ran and no request went to BDNS or BOE. Any schema change is now `0026` or later. *(Since 2026-10-02 `0031` is the last frozen, and
-`0032` was written on 2026-10-15 and is not applied: a new one is `0033`.)* *(2026-10-16: `0032` and `0033` applied, §55; a new one is `0034`.)* *(2026-10-17: `0034` to `0037` written, not applied; a new one is `0038`.)*
+`0032` was written on 2026-10-15 and is not applied: a new one is `0033`.)* *(2026-10-16: `0032` and `0033` applied, §55; a new one is `0034`.)* *(2026-10-17: `0034` to `0037` written, not applied; a new one is `0038`.)* *(2026-10-19: `0034` to `0037` applied, §65.)*
 Checked read-only afterwards: `buscar getinsa` → `nif:B84840685`, `ficha telefonica` →
 `nif:A78053147` (1 contract, 2157000.00), and the two views `0025` re-created serve 7 and 0
 rows, as before.

@@ -16,6 +16,8 @@ discrepar sobre qué es "cambiar". Iguales, fichero a fichero, a la tabla
 `migracion` del 5433: 31 filas, `0001`--`0031`, leídas el 2026-10-13; 33 filas,
 `0001`--`0033`, desde que Claude aplicó `0032` (O-1) y `0033` (A8) el 2026-10-16, a la
 palabra del dueño, con `migraciones.aplicar` (PROGRESS §55).
+37 filas, `0001`--`0037`, desde que el dueño aplicó `0034` a `0037` el 2026-10-19
+(O-7) con `proyeccion_boe`; las cuatro huellas, iguales a las de la tabla.
 
 **La política** (`AGENTS.md`, "Migrations are checksummed"):
 
@@ -74,6 +76,10 @@ CONGELADAS = {
     "0031_desempate_dinero_retirado.sql": "c77022f3b1fee3a5f0c2df431860ef3bec9f74e6d0a748532fdf93f3e00ca740",
     "0032_cuarentena_por_registro_y_reflejo.sql": "b694afbdd47f1556ce8dcb07ea2355df3f56df3f2d7b1639165c32b76a9530db",
     "0033_periodo.sql": "680b028d2f7d85794b02f0b8cc3a44b4be0e61ee0d264a900d3593849e6db4a3",
+    "0034_cpv_pyme.sql": "499e2477c0c43905e156e71c96fd6888bd63a9dcc296ef8ab3a609e55a6edbf0",
+    "0035_metricas_contratos.sql": "9d7be276da5aab77fe625fd1f57369a09a324a02ed8b9a33a580f3011a959b21",
+    "0036_cobertura_periodo.sql": "82f83b625ae0a70bce2e4f562f49a83becb46b20b297ff1b542fcfaaab95337f",
+    "0037_periodo_rapido.sql": "3302be0f890b060be1db14f382437d76e77968ad5cd5b575a79a4eea157fcd55",
 }
 
 

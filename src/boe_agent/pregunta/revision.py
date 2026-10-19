@@ -9,7 +9,8 @@ prohíbe, leídos del texto con expresiones regulares sobre una copia enmascarad
   todo el `GROUP BY` es por posición y todo el `SELECT` son agregados, se quita;
   si no, se devuelve;
 - `sum(importe_lote)` sin `representa_al_lote` en ninguna parte: se devuelve;
-- un nombre comparado tal cual, con `=` o `LIKE` y un literal: se devuelve.
+- un nombre comparado tal cual, con `=` o `LIKE` y un literal: se devuelve, un
+  mensaje por forma de búsqueda (nivel2 y nivel3 juntas, uno).
 
 Invariantes:
 - Sólo pide lo que el prompt ya pide (diseño §3, 1): ninguna consulta de
@@ -54,7 +55,11 @@ _AGREGADOS = (
 _LLAMADA_AGREGADA = re.compile(rf"\b(?:{'|'.join(_AGREGADOS)})\s*\(", re.I)
 _SUBCONSULTA_O_VENTANA = re.compile(r"\b(?:select|over)\b", re.I)
 
-_MASCARA = re.compile(r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"|--[^\n]*|/\*.*?\*/", re.S)
+#: Lo que no es SQL: una cadena E'…' (con `\'` dentro), una entre dólares (`$$…$$`,
+#: `$q$…$q$`), un literal, un identificador entre comillas y un comentario.
+_MASCARA = re.compile(
+    r"(?<![\w$])[eE]'(?:[^'\\]|\\.|'')*'|\$((?:[^\W\d]\w*)?)\$.*?\$\1\$"
+    r"|'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"|--[^\n]*|/\*.*?\*/", re.S)
 _SELECT = re.compile(r"\bselect\b", re.I)
 _SELECT_CABEZA = re.compile(r"\s*(?:distinct\s+on\s*\(|distinct\b|all\b)?", re.I)
 _FROM = re.compile(r"\bfrom\b", re.I)
@@ -86,20 +91,21 @@ def _enmascarar(sql: str) -> str:
     rellenado, y cada comentario en blanco, al mismo largo."""
     def tapar(m: re.Match) -> str:
         texto = m.group(0)
-        if texto[0] in "'\"":
-            return texto[0] + "_" * (len(texto) - 2) + texto[-1]
-        return re.sub(r"[^\n]", " ", texto)
+        if texto.startswith(("--", "/*")):
+            return re.sub(r"[^\n]", " ", texto)
+        return texto[0] + "_" * (len(texto) - 2) + texto[-1]
     return _MASCARA.sub(tapar, sql)
 
 
 def _profundidades(mascara: str) -> list[int]:
-    """La profundidad de paréntesis antes de cada carácter."""
+    """La profundidad de paréntesis y corchetes antes de cada carácter: la coma de
+    `ARRAY[1, 2]` no separa la lista del SELECT."""
     salida, nivel = [], 0
     for c in mascara:
-        if c == ")":
+        if c in ")]":
             nivel -= 1
         salida.append(nivel)
-        if c == "(":
+        if c in "([":
             nivel += 1
     return salida
 
@@ -166,7 +172,10 @@ def _group_by(mascara: str, prof: list[int]) -> tuple[list[tuple[int, int]], lis
 
 
 def _nombres(mascara: str) -> list[str]:
-    """Un mensaje por cada columna de nombre comparada con `=` o `LIKE` y un literal."""
+    """Un mensaje por cada forma de búsqueda con alguna columna comparada con `=` o
+    `LIKE` y un literal. Las columnas de una misma forma van juntas: repetir la forma
+    llevaba el mensaje más allá de `instrucciones.LARGO_MAXIMO_ERROR`, y el reintento
+    lo cortaba."""
     vistas: dict[str, str] = {}
     for m in _COLUMNA_DE_NOMBRE.finditer(mascara):
         despues = m.end()
@@ -178,9 +187,17 @@ def _nombres(mascara: str) -> list[str]:
         comparacion = _COMPARACION_CON_LITERAL.match(mascara, despues)
         if comparacion is not None:
             vistas.setdefault(m.group(1).lower(), comparacion.group(1).upper())
-    return [f"{columna} se compara tal cual con {op}, y una fuente escribe un nombre de muchas"
-            f" formas: {COMO_SE_BUSCA[COLUMNAS_DE_NOMBRE[columna]]}"
-            for columna, op in vistas.items()]
+    por_forma: dict[str, dict[str, str]] = {}
+    for columna, op in vistas.items():
+        por_forma.setdefault(COLUMNAS_DE_NOMBRE[columna], {})[columna] = op
+    mensajes = []
+    for forma, columnas in por_forma.items():
+        *antes, ultima = columnas
+        sujeto = f"{', '.join(antes)} y {ultima} se comparan" if antes else f"{ultima} se compara"
+        ops = " y ".join(dict.fromkeys(columnas.values()))
+        mensajes.append(f"{sujeto} tal cual con {ops}, y una fuente escribe un nombre de muchas"
+                        f" formas: {COMO_SE_BUSCA[forma]}")
+    return mensajes
 
 
 def revisar(sql: str) -> Revision:
