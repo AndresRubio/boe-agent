@@ -18,8 +18,10 @@ services:
       - boe_demo_pgdata:/var/lib/postgresql/data
       - ./datos:/datos:ro
       - ./initdb:/docker-entrypoint-initdb.d:ro
-      - ./roles_demo.sql:/despliegue/roles_demo.sql:ro
-      - ./roles_demo.sh:/despliegue/roles_demo.sh:ro
+      # La carpeta entera y no los dos ficheros: un montaje de un solo fichero
+      # se queda con el de antes cuando git lo reescribe (O-8, 2026-10-19), y
+      # roles_demo.sh deja de encontrar roles_demo.sql dentro.
+      - .:/despliegue:ro
     healthcheck:
       # -h 127.0.0.1: durante el initdb el servidor sólo escucha en el socket,
       # así que la base no sale "sana" hasta que la restauración ha terminado.
@@ -41,9 +43,16 @@ services:
       BOE_DEMO_DSN_CHAT: postgresql://boe_demo_chat:${BOE_DEMO_CLAVE_CHAT:-boe_demo_chat}@db:5432/boe
       # Docker en macOS no ve la GPU: el modelo es el Ollama del Mac.
       BOE_DEMO_MODELO_URL: http://host.docker.internal:11434
-      # El modelo elegido (DW-20): gemma4 con el prompt horneado (DW-19). Si no existe en el
-      # Ollama del Mac, `comandos.web` sale con 2 y lo nombra; LEEME dice cómo crearlo.
-      BOE_DEMO_MODELO: ${BOE_DEMO_MODELO:-boe-demo-gemma4:3ef39f777eb8}
+      # El modelo elegido (DW-20): gemma4 con el prompt horneado (DW-19); la etiqueta es
+      # `instrucciones.HUELLA`. Si no existe en el Ollama del Mac, `comandos.web` sale con 2
+      # y lo nombra; LEEME dice cómo crearlo.
+      BOE_DEMO_MODELO: ${BOE_DEMO_MODELO:-boe-demo-gemma4:27f0f04ff1fd}
+      # Los límites del chat (G1, LEEME): lo puesto en la consola antes de `up` llega al
+      # contenedor; sin nada llega vacío, y `comandos.web` toma su valor por defecto.
+      BOE_DEMO_COSTE_MAXIMO: ${BOE_DEMO_COSTE_MAXIMO:-}
+      BOE_DEMO_PREGUNTAS_POR_MINUTO: ${BOE_DEMO_PREGUNTAS_POR_MINUTO:-}
+      BOE_DEMO_PREGUNTAS_POR_DIA: ${BOE_DEMO_PREGUNTAS_POR_DIA:-}
+      BOE_DEMO_CABECERA_IP: ${BOE_DEMO_CABECERA_IP:-}
     ports:
       - "127.0.0.1:8000:8000"
 

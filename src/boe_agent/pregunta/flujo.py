@@ -13,6 +13,11 @@ Invariantes:
   antes del cursor y una consulta por encima de `coste_maximo` no corre). Una
   consulta que la comprobación previa rechaza no se reintenta: se enseña con
   la regla que la paró.
+- La revisión del SQL (`revision`, C12) va tras la comprobación previa y antes
+  de abrir la conexión. Su reescritura vale en los dos intentos; lo que
+  devuelve al modelo sólo se devuelve en el primero, como un reintento más
+  (`revisada`), y en el segundo corre tal cual. `revisiones` dice qué saltó y
+  en qué intento.
 - Un solo `EXPLAIN` por intento: el plan de la puerta es el que `libros` usa.
 - El modelo sólo ve lo que él mismo escribió y el texto del error de Postgres
   (acotado en `instrucciones.reintento`); nunca una fila.
@@ -36,7 +41,7 @@ from dataclasses import dataclass, replace
 
 import psycopg
 
-from boe_agent.pregunta import coste, ejecucion, guarda, instrucciones, libros
+from boe_agent.pregunta import coste, ejecucion, guarda, instrucciones, libros, revision
 from boe_agent.pregunta.traductor import ModeloNoResponde, SalidaNoValida
 
 PRESUPUESTO = 120.0
@@ -65,6 +70,7 @@ class Respuesta:
     intento: int = 1
     segundos: float = 0.0
     modelo: str = ""
+    revisiones: tuple[str, ...] = ()
 
 
 def preguntar(pregunta: str, *, traductor, conectar_chat: Callable[[], psycopg.Connection],
@@ -80,6 +86,7 @@ def preguntar(pregunta: str, *, traductor, conectar_chat: Callable[[], psycopg.C
     mensajes = instrucciones.mensajes(esquema_texto, ejemplos, pregunta)
     base = Respuesta(pregunta, "modelo", modelo=traductor.nombre)
     ultima = base
+    revisiones: tuple[str, ...] = ()
     aviso_sin_tiempo = MENSAJE_SIN_TIEMPO.format(segundos=presupuesto)
     for intento in (1, 2):
         restante = presupuesto - (reloj() - inicio)
@@ -114,6 +121,15 @@ def preguntar(pregunta: str, *, traductor, conectar_chat: Callable[[], psycopg.C
             ultima = replace(base, resultado="rechazada", explicacion=t.explicacion,
                              sql=t.sql, error=exc.regla, intento=intento)
             break
+        rev = revision.revisar(sql)
+        sql = rev.sql
+        revisiones += tuple(f"intento {intento}: {d}" for d in rev.disparadas)
+        if rev.problemas and intento == 1:
+            pista = revision.pista(rev)
+            ultima = replace(base, resultado="revisada", explicacion=t.explicacion, sql=sql,
+                             error=pista, intento=intento)
+            mensajes = mensajes + instrucciones.reintento(t.crudo, pista)
+            continue
         conn = None
         try:
             conn = conectar_chat()
@@ -162,7 +178,7 @@ def preguntar(pregunta: str, *, traductor, conectar_chat: Callable[[], psycopg.C
         finally:
             if conn is not None:
                 conn.close()
-    return replace(ultima, segundos=round(reloj() - inicio, 2))
+    return replace(ultima, revisiones=revisiones, segundos=round(reloj() - inicio, 2))
 
 
 def linea_de_registro(r: Respuesta) -> str:

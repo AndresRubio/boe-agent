@@ -15,8 +15,8 @@ folder copies what they cite (some 400 of them). Copied 2026-10-16, PROGRESS §5
 
 ## Resolving a citation
 
-- **A path** `.superpowers/sdd/<unit>/<note>` resolves at `<unit>/<note>` here.
-- **A bare name or id**: the table below says which unit's note it means. Every copy lists,
+- A path `.superpowers/sdd/<unit>/<note>` resolves at `<unit>/<note>` here.
+- For a bare name or id, the table below says which unit's note it means. Every copy lists,
   under each excerpt, the tracked lines that cite it (`Cited by:`), so `git grep` on a copy
   finds the citations too.
 - A copy holds either the whole note or only the cited passages; its header says which.
@@ -58,25 +58,26 @@ versioned) is not PROGRESS §9's audit defect D1 (truncated batches) nor `pendie
 
 ## How far to trust a copy
 
-- **Verbatim, checked.** Every excerpt was cut by line range and compared byte for byte with
-  its source on 2026-10-16: 117 excerpts in 34 notes, no difference.
+- Every excerpt is verbatim. Each was cut by line range and compared byte for byte with its
+  source on 2026-10-16: 117 excerpts in 34 notes, no difference.
 - **The notes are not frozen records.** They were edited after they were cited. On
   2026-09-16 a rename sweep changed module names in 90 of 146 notes (PROGRESS §14b), so a
   module name in a copy can be newer than the sentence around it; a copy dated 2026-09-16
   was touched that day. Unit 3's `PLAN.md` was corrected after PROGRESS §12 quoted it
   (below).
-- **No natural person's data.** Every copied line was read for it; nothing had to be cut.
+- No copy holds a natural person's data. Every copied line was read for it, and nothing had
+  to be cut.
   The DNI- and NIE-shaped values in the reviews are made-up test values (`12345678Z`,
   `X1234567L`, `K1234567A` …), and `***7919** PERSONA SINTETICA 001` is the committed
   fixture's own synthetic row.
-- **Two passages not copied** because the source holds NUL bytes: unit 4's
+- Two passages are not copied because the source holds NUL bytes: unit 4's
   `revision-tarea-4.md` N-2 and the original NUEVO-1 finding (source lines 258 and 678–721).
   `test_concesiones_versionadas.py:1868` therefore resolves to NUEVO-1's closure, not to the
   finding.
 
 ## Citations the copies show to be wrong
 
-Found while copying, and checked against the sources. None is fixed here; `pendientes.md`
+These were found while copying and checked against the sources. None is fixed here; `pendientes.md`
 E13 holds them. *(2026-10-16, E13 done, PROGRESS §54: each wrong citation in a spec, a
 test's docstring or comment, `tests/fixtures/README.md` or PROGRESS is annotated where it
 stands, with the old wording kept, and two more "`PLAN.md` D-1" sites with it
@@ -89,8 +90,8 @@ premise that note does hold, and are left. Item 11 was fixed with E9.)*
    curation premise for `V` is refuted. The open question, with options (a)–(d) and the
    `A.I.E.` suffix, is `_medido.md` D-1. Cited this way at
    `postproceso/IMPLEMENTATION-ORDER.md:15`, `postproceso/02-busqueda.md:117` and
-   `storage/03-entidades.md:231`; `pendientes.md:85` says its text is in `PLAN.md`.
-2. **"open — `PLAN.md` D-7"** (`storage/03-entidades.md:293`). The plan's D-7 decides it: a
+   `storage/03-entidades.md:234`; `pendientes.md:85` says its text is in `PLAN.md`.
+2. **"open — `PLAN.md` D-7"** (`storage/03-entidades.md:296`). The plan's D-7 decides it: a
    real population, `nifCif=U02560001`. The open wording is `_medido.md` D-7.
 3. **The date slip** that `tests/fixtures/README.md:314` says the plan carries (`2026-11-20`)
    is corrected in the plan, which records the slip under «El coordinador se equivocó».
@@ -109,29 +110,29 @@ premise that note does hold, and are left. Item 11 was fixed with E9.)*
 9. **"mediana ~841 filas/día, 0,085 %"** (`test_concesiones_versionadas_esquema.py:905`) is
    attributed to unit 6's `_medido.md` §7.3, which does not have it (unit 6's task 3 report
    does, not copied).
-10. **PROGRESS §12 (`PROGRESS.md:1312`)** says unit 3's plan "still asserts the retracted
+10. **PROGRESS §12 (`PROGRESS.md:1310`)** says unit 3's plan "still asserts the retracted
     claim verbatim". The plan was corrected afterwards; the copy shows the retraction.
 11. **`pendientes.md`'s E9** called m-14 a `PLAN.md` id; it is a branch-review id.
 
 ## Cited, and not copied
 
-- **Pointers to a whole note for background**, no passage meant:
+- Pointers to a whole note for background, with no passage meant:
   `test_concesiones_versionadas_esquema.py:31` (unit 4's `tarea-1-report.md`, the
-  implementer's report); `tests/bdd/test_proyeccion.py:35` and `PROGRESS.md:1994` (unit 4's
+  implementer's report); `tests/bdd/test_proyeccion.py:35` and `PROGRESS.md:1995` (unit 4's
   `progress.md`, the coordinator's journal).
-- **Notes gone from disk** (checked 2026-10-16):
-  - `2026-09-23-unidad-f1-ficha/progress.md` (`PROGRESS.md:4895`): PROGRESS lists what stayed
+- Notes gone from disk (checked 2026-10-16):
+  - `2026-09-23-unidad-f1-ficha/progress.md` (`PROGRESS.md:5116`): PROGRESS lists what stayed
     open; the full pre-review list is lost.
-  - `2026-10-03-demo-web/eval-qwen2-5-coder-*.txt` (`PROGRESS.md:3432`): moved on 2026-10-07,
+  - `2026-10-03-demo-web/eval-qwen2-5-coder-*.txt` (`PROGRESS.md:3652`): moved on 2026-10-07,
     tracked at `../specs/2026-10-06-demo-latencia/`.
   - The S9c and S9d fixture folders the two plans name: the fixtures are committed,
     `tests/fixtures/boe/anuncios/BOE-B-2025-2696.xml`, `-1075.xml` and `-385.xml`.
   - The final reviews of S9d and S9e ("final review I-1"): no note. PROGRESS §41 describes
     S9d's I-1 in full; §42 gives S9e's only by its fix.
-- **Ids PROGRESS or a tracked spec defines itself**: the audit's D1–D4 (§9), unit 2's C-1
+- Ids that PROGRESS or a tracked spec defines itself: the audit's D1–D4 (§9), unit 2's C-1
   and C-2 (§9d), C-42 to C-57 (§15), unit 6's O6-x and D6-x (§14b), the mask unit's C-1
   (`tests/dominio/test_mascara.py:46`, described in §13 at `PROGRESS.md:1722`), and "revisión de
   tests de 2026-10-13" (`../specs/2026-10-13-revision-de-tests.md`).
-- **Findings described in full where they are cited**, with no note named:
+- Findings described in full where they are cited, with no note named:
   `test_paginas_redactadas.py:1557` (unit 4's integration clean-up) and
   `tests/parseo/test_concesiones.py:1892` (the "toda conversión puede fallar" sweep).

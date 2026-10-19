@@ -4,7 +4,7 @@
 
 **Goal:** Keep every winner of a lot as its own current contract, count a shared lot's money once, and close winners a re-read announcement no longer lists.
 
-**Architecture:** The parser reads each winner's own amount. Migration `0029` defines the winner key once (`clave_adjudicatario`), widens `contrato_vigente_unico` to it, appends lot columns to `v_adjudicacion`, and re-creates the contract money views and `v_cobertura` on the money partition of design §2.2. `db/contratos.py` and `proyeccion_boe` move to the new grain, guard duplicate keys and close absent winners per lot. `organos`, `ficha` and `metricas` read the new columns. Design: `docs/superpowers/specs/2026-10-01-unidad-s9c-varios-adjudicatarios-design.md` — **read §2 in full before starting any task.**
+**Architecture:** The parser reads each winner's own amount. Migration `0029` defines the winner key once (`clave_adjudicatario`), widens `contrato_vigente_unico` to it, appends lot columns to `v_adjudicacion`, and re-creates the contract money views and `v_cobertura` on the money partition of design §2.2. `db/contratos.py` and `proyeccion_boe` move to the new grain, guard duplicate keys and close absent winners per lot. `organos`, `ficha` and `metricas` read the new columns. Design: `docs/superpowers/specs/2026-10-01-unidad-s9c-varios-adjudicatarios-design.md`. **Read §2 in full before starting any task.**
 
 **Tech Stack:** Python 3.12+, psycopg, PostgreSQL (tests in a container), pytest.
 
@@ -29,7 +29,7 @@
 
 **Fixtures:** the controller supplies both files, copied byte-for-byte from L0, at `.superpowers/sdd/2026-10-01-unidad-s9c-varios-adjudicatarios/fixtures/`. Copy them into the fixtures directory unchanged.
 
-- [ ] **Step 1: Failing tests.** 2696 parses to 35 contracts; lot 1 has 7 winners each at `Decimal('91200000.00')`. 1075 lot 1 has two winners with `26174725.00` and `26255000.00` matched to the right names (read the fixture to see which contract is whose). A synthetic announcement with per-contract values where one winner's contract has no value → `ContratoEnCuarentena` with invariant `sin_importe`. A lot with only a lot-level value gives it to every winner. **Keys unchanged:** for every existing fixture, the `(documento_id, lote, adjudicatario_raw, nif_adjudicatario)` tuples equal those produced before this task (compute them with the old code first and pin them in the test).
+- [ ] **Step 1: Failing tests.** 2696 parses to 35 contracts; lot 1 has 7 winners each at `Decimal('91200000.00')`. 1075 lot 1 has two winners with `26174725.00` and `26255000.00` matched to the right names (read the fixture to see which contract is whose). A synthetic announcement with per-contract values where one winner's contract has no value → `ContratoEnCuarentena` with invariant `sin_importe`. A lot with only a lot-level value gives it to every winner. Keys unchanged: for every existing fixture, the `(documento_id, lote, adjudicatario_raw, nif_adjudicatario)` tuples equal those produced before this task (compute them with the old code first and pin them in the test).
 - [ ] **Step 2:** Run; fail. **Step 3: Implement** design §2.2 "Parser": match a winner's group and a value's group on the segments between root and field (`L.C`); lot-level value fallback; `sin_importe` on a missing per-contract value; unmatched values into `parcial`. Bump `PARSER_VERSION`. Do not change how `lote`, name or NIF are extracted.
 - [ ] **Step 4:** All `tests/parseo` and `tests/bdd` pass. **Step 5: Mutations:** match by order instead of segments; drop the lot-level fallback; drop the `sin_importe` branch. Each red; restore; `touch`.
 - [ ] **Step 6: Commit** `S9c, tarea 1: el parser lee el importe de cada contrato, no el del lote`.
@@ -70,4 +70,4 @@
 - [ ] Full suite, two foreground runs.
 - [ ] Final whole-branch review; fixes; merge.
 - [ ] On 5433: the design §2.3 delete (abort unless 213), `proyeccion_boe 2025-01-01 2025-02-28`, `organos`, `cobertura`, `metricas`; check the expectations of §2.3.2.
-- [ ] `PROGRESS.md` §40 (BOE January–February 2025, S9b, S9c), header, suite count; dated notes in `ingestion/IMPLEMENTATION-ORDER.md` §9 and `estado-actual.md`; design status lines.
+- [ ] `PROGRESS.md` §40 (BOE January and February 2025, S9b, S9c), header, suite count; dated notes in `ingestion/IMPLEMENTATION-ORDER.md` §9 and `estado-actual.md`; design status lines.

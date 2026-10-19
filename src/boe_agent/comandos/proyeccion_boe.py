@@ -13,7 +13,11 @@ Invariantes:
   anuncios: meter licitaciones en el denominador diluiría la tasa con la mitad
   del día que nunca puede fallar.
 - Una ventana vacía es un error: "ese día no tuvo contratos" y "ese día no se
-  ha recogido" son afirmaciones distintas.
+  ha recogido" son afirmaciones distintas. Salvo cuando la fuente dice por qué
+  está vacía (B11): si la última observación del día en `observaciones_boe` es
+  `sin_edicion` o `sin_5a`, el día está vacío por la fuente, que no es un fallo
+  (`VentanaVaciaPorLaFuente`); con cualquier otra, o ninguna, sigue siendo
+  `VentanaSinDocumentos`.
 - Cada ventana confirma por su cuenta, y reproyectar es idempotente: lo que ya
   está sale `sin_cambios` sin emitir una escritura.
 - Un contrato vigente por anuncio, lote y adjudicatario (S9c): un anuncio
@@ -29,10 +33,11 @@ from __future__ import annotations
 import sys
 from collections.abc import Callable
 from datetime import date
-from typing import NamedTuple
+from typing import NamedTuple, NoReturn
 
 from boe_agent.db import contratos as db_contratos
 from boe_agent.db import documentos_integros as docs
+from boe_agent.db import observaciones_boe
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.dominio.calendario import dias_del_rango
@@ -86,7 +91,41 @@ INVARIANTE_CLAVE_REPETIDA = "sin_adjudicatarios"
 
 
 class VentanaSinDocumentos(ErrorIngesta):
-    """No hay nada de ese día en L0. Recógelo antes de proyectarlo."""
+    """No hay nada de ese día en L0 y la fuente no ha dicho por qué: el día no
+    se ha recogido, su último intento falló, o su última observación dice que
+    hubo anuncios y L0 la contradice. Recógelo antes de proyectarlo."""
+
+
+#: Los desenlaces de `observaciones_boe` que dicen por qué un día no tiene
+#: anuncios, y la frase que lo explica. Son los dos de un día que la fuente
+#: dejó vacío: sin sumario, o con sumario y sin sección 5A (`0011`).
+#:
+#: Por qué sólo éstos: `completo` e `incompleto` dicen que hubo anuncios (L0
+#: vacío los contradice) y `fallo` dice que no se supo; ninguno explica un
+#: vacío.
+DESENLACES_VACIOS_POR_LA_FUENTE = {
+    observaciones_boe.DESENLACE_SIN_EDICION: "el BOE no publicó sumario ese día",
+    observaciones_boe.DESENLACE_SIN_5A: "el sumario de ese día no trae la sección 5A",
+}
+
+
+class VentanaVaciaPorLaFuente(Exception):
+    """L0 no tiene anuncios de ese día y la última observación del BOE dice
+    por qué (`DESENLACES_VACIOS_POR_LA_FUENTE`): no hay nada que proyectar.
+
+    Por qué una excepción y no un `Resultado` con ceros: un `Resultado` vacío
+    se contaría como una ventana proyectada sin que nadie lo decidiera, que es
+    justo el "día con éxito y ningún contrato" que este módulo no admite. Y
+    por qué no deriva de `ErrorIngesta`: no es un fallo; un `except
+    ErrorIngesta` que lo atrapara lo contaría como uno."""
+
+    def __init__(self, ventana: str, desenlace: str) -> None:
+        super().__init__(
+            f"{ventana}: 0 anuncios en L0 y la última observación del BOE es {desenlace}"
+            f" ({DESENLACES_VACIOS_POR_LA_FUENTE[desenlace]})"
+        )
+        self.ventana = ventana
+        self.desenlace = desenlace
 
 
 class ParadaDelRango(ErrorIngesta):
@@ -227,8 +266,9 @@ _NO_SE_ANOTA = _BUGS_QUE_NO_SE_ANOTAN + _PARADAS_DE_CORRIDA_QUE_NO_SE_ANOTAN
 #: Lo que sí se anota como fallo de una ventana y deja seguir el rango, y es una
 #: **lista blanca**: un `ErrorIngesta` que todavía no existe aborta por defecto en
 #: vez de contarse como "día procesado". `VentanaSinDocumentos` es un agujero de
-#: cobertura --un mes con domingos sin edición los trae por diseño-- y es lo
-#: único que queda aquí. `ContratoIncoherente` (una CHECK que puede violar **la
+#: cobertura --un día sin recoger, o cuyo último intento falló-- y es lo único
+#: que queda aquí. Los domingos sin edición y los días sin 5A ya no: son
+#: `VentanaVaciaPorLaFuente` (B11), que no es un fallo y no está en esta lista. `ContratoIncoherente` (una CHECK que puede violar **la
 #: fuente**) ya no escapa de una ventana: `proyectar_ventana` la atrapa por
 #: anuncio y lo pone en cuarentena (S9b), de modo que un lote rechazado no
 #: cuesta la ventana entera ni la deja como un fallo sin cuarentena que nombrar.
@@ -373,10 +413,7 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
       no cierra nada: un anuncio que no se entiende no dice qué falta."""
     filas = docs.anuncios_de(conn, ventana)
     if not filas:
-        raise VentanaSinDocumentos(
-            f"{ventana}: no hay anuncios en l0_documentos. "
-            f"Recógelo primero con `recogida_boe {ventana}`."
-        )
+        _por_que_esta_vacia(conn, ventana)
 
     # Lo pendiente **antes** de tocar nada: sin esta foto previa, cerrar una
     # cuarentena exigiría un UPDATE por cada anuncio escrito -- 46 sentencias
@@ -506,6 +543,32 @@ def proyectar_ventana(conn, ventana: str) -> Resultado:
         ventana, len(filas), formalizaciones, sin_adjudicacion,
         escritos, sin_cambios, cuarentenados, resueltas, reabiertas, parciales,
         reparseados, retirados, sustituidos,
+    )
+
+
+def _por_que_esta_vacia(conn, ventana: str) -> NoReturn:
+    """Lanza `VentanaVaciaPorLaFuente` si la ÚLTIMA observación de `ventana`
+    explica el vacío (`DESENLACES_VACIOS_POR_LA_FUENTE`), y
+    `VentanaSinDocumentos` si no, nombrando esa observación. Sólo lee.
+
+    Por qué la última: un día puede haberse intentado varias veces, y lo que
+    vale es lo último que se supo de él (`observaciones_boe.ultima_observacion`);
+    un domingo que primero falló por la red y después se vio sin sumario está
+    vacío, y uno visto sin sumario y después fallido ya no se sabe."""
+    ultima = observaciones_boe.ultima_observacion(conn, ventana=ventana)
+    desenlace = None if ultima is None else ultima["desenlace"]
+    if desenlace in DESENLACES_VACIOS_POR_LA_FUENTE:
+        raise VentanaVaciaPorLaFuente(ventana, desenlace)
+    if desenlace is None:
+        observacion = "el día no tiene ninguna observación del BOE"
+    else:
+        observacion = f"la última observación del BOE es {desenlace!r}"
+        if desenlace in (observaciones_boe.DESENLACE_COMPLETO,
+                         observaciones_boe.DESENLACE_INCOMPLETO):
+            observacion += ", que dice que hubo anuncios: L0 contradice su propia observación"
+    raise VentanaSinDocumentos(
+        f"{ventana}: no hay anuncios en l0_documentos y {observacion}. "
+        f"Recógelo primero con `recogida_boe {ventana}`."
     )
 
 
@@ -694,6 +757,7 @@ _RESUMEN_CERO: dict = {
     "sustituidos": 0,
     "fallos": 0,
     "ventanas_con_fallo": [],
+    "vacias_por_la_fuente": {},
 }
 
 
@@ -701,13 +765,14 @@ def _parte_parcial(resumen: dict) -> dict:
     """Una **instantánea** del resumen acumulado, para que viaje con la
     excepción que para la corrida.
 
-    `ventanas_con_fallo` se copia aparte porque `dict()` es superficial y esa
-    lista es la única mutable del resumen.
+    `ventanas_con_fallo` y `vacias_por_la_fuente` se copian aparte porque
+    `dict()` es superficial y son las dos únicas mutables del resumen.
 
     Por qué instantánea y no el diccionario vivo: un parte ya emitido no puede
     cambiar porque alguien siga escribiendo en el resumen."""
     parte = dict(resumen)
     parte["ventanas_con_fallo"] = list(resumen["ventanas_con_fallo"])
+    parte["vacias_por_la_fuente"] = dict(resumen["vacias_por_la_fuente"])
     return parte
 
 
@@ -725,7 +790,9 @@ def proyectar(
     reanudar. No sale a la red.
 
     Un error de `_FALLOS_DE_VENTANA` se anota como `fallo` de esa ventana y el
-    rango sigue. Lo de `_NO_SE_ANOTA` sube en crudo. **Las dos guardas que paran
+    rango sigue. Una `VentanaVaciaPorLaFuente` (B11) no es un fallo: se anota en
+    `vacias_por_la_fuente` (día -> desenlace), no cuenta en `ventanas` ni aporta
+    denominador, y el rango sigue. Lo de `_NO_SE_ANOTA` sube en crudo. **Las dos guardas que paran
     se evalúan después de CADA ventana**, y la de día va **antes** que la de
     rango.
 
@@ -737,6 +804,7 @@ def proyectar(
     ventanas da veredicto distinto según el orden."""
     resumen = dict(_RESUMEN_CERO)
     resumen["ventanas_con_fallo"] = []
+    resumen["vacias_por_la_fuente"] = {}
     dias = dias_del_rango(desde, hasta)
     #: Las ventanas que se han **proyectado**, en orden. No es `resumen["ventanas"]`
     #: (un recuento) ni el complementario de `ventanas_con_fallo`: es lo que las dos
@@ -752,6 +820,9 @@ def proyectar(
             # colocación: si alguien ensancha la lista blanca de abajo hasta
             # `ErrorIngesta`, `PersonaFisicaEnL1` sigue sin anotarse.
             raise
+        except VentanaVaciaPorLaFuente as vacia:
+            resumen["vacias_por_la_fuente"][ventana] = vacia.desenlace
+            continue
         except _FALLOS_DE_VENTANA:
             resumen["fallos"] += 1
             resumen["ventanas_con_fallo"].append(ventana)
@@ -880,8 +951,15 @@ def _main_una_ventana(conn, ventana: str) -> None:
     día: son contratos distintos con el operador -- en un rango una cuarentena
     suelta es un dato que el mes tiene que poder medir --, y correrlo como rango
     le impondría unos suelos que existen justamente para no juzgar una ventana
-    suelta."""
-    r = proyectar_ventana(conn, ventana)
+    suelta.
+
+    Un día vacío por la fuente (`VentanaVaciaPorLaFuente`, B11) lo dice en una
+    línea y sale con 0, como en un rango: no es un fallo."""
+    try:
+        r = proyectar_ventana(conn, ventana)
+    except VentanaVaciaPorLaFuente as vacia:
+        print(f"{vacia}: vacío por la fuente, no es un fallo; nada que proyectar")
+        return
     # Se leen **antes** del `if` de abajo, y por tanto antes de que `_main`
     # cierre la conexión. Leerlas dentro del `if` revienta con "the connection
     # is closed", pero sólo cuando hay cuarentenas: el camino que un día en
@@ -948,8 +1026,14 @@ def _main_un_rango(conn, desde: date, hasta: date) -> None:
         # aporta denominador, así que la tasa de cuarentena puede salir 0 % con
         # el rango entero sin proyectar. Lo que habla aquí es el recuento de
         # fallos y el código de salida, no la tasa.
+        # Sobre todas las ventanas del rango, también las vacías por la fuente:
+        # contadas sólo entre proyectadas y fallidas, "1 de 2" se leería como la
+        # mitad de un rango que tiene tres días.
+        intentadas = (
+            resumen["ventanas"] + resumen["fallos"] + len(resumen["vacias_por_la_fuente"])
+        )
         raise SystemExit(
-            f"{resumen['fallos']} de {resumen['ventanas'] + resumen['fallos']} "
+            f"{resumen['fallos']} de {intentadas} "
             f"ventanas fallaron y NO aportan denominador a ninguna tasa: "
             f"{', '.join(resumen['ventanas_con_fallo'])}"
         )
@@ -972,8 +1056,11 @@ def _ventanas_proyectadas(desde: date, hasta: date, resumen: dict) -> list[str]:
     Por qué se deriva aquí y no se devuelve en el resumen: el resumen es el
     parte que se imprime, y una lista de 31 fechas dentro de él no aporta nada
     que `ventanas_con_fallo` no diga ya."""
-    con_fallo = set(resumen["ventanas_con_fallo"])
-    return [d.isoformat() for d in dias_del_rango(desde, hasta) if d.isoformat() not in con_fallo]
+    no_proyectadas = set(resumen["ventanas_con_fallo"]) | set(resumen["vacias_por_la_fuente"])
+    return [
+        d.isoformat() for d in dias_del_rango(desde, hasta)
+        if d.isoformat() not in no_proyectadas
+    ]
 
 
 def _main() -> None:

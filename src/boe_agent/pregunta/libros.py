@@ -27,6 +27,11 @@ LIBRO_DE: dict[str, frozenset[str]] = {
     "v_metrica_composicion": _C | _K,
     "v_metrica_fin_de_mes": _C,
     "v_metrica_concentracion_organo": _K,
+    # A5 (`0035`): las lee sólo la página `/metricas`, no el chat; van aquí
+    # porque el test pide `LIBRO_DE` igual a `comandos.metricas.LIBROS`.
+    "v_metrica_concentracion_organo_top3": _K,
+    "v_metrica_dependencia_adjudicatario": _K,
+    "v_metrica_pares_organo_adjudicatario": _K,
     # Cruza los dos libros, aunque su columna `libro` diga `contratos` en todas
     # las filas (97 en 5433): `libros_leidos` la trata aparte, sin mirar la columna.
     "v_metrica_solapamiento": _C | _K,
@@ -34,6 +39,9 @@ LIBRO_DE: dict[str, frozenset[str]] = {
     "v_metrica_ruta": _C,
     # Las demás vistas.
     "v_adjudicacion": _K,
+    # B10: el chat lee aquí el día de un anuncio; `l0_documentos`, debajo, sigue más
+    # abajo porque el plan de esta vista la nombra.
+    "v_anuncio_publicado": _K,
     "v_concesion_rollup": _C,
     "v_retraso_publicacion": _C,
     "v_ruta_convocatoria": _C,

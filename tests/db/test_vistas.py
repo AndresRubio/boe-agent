@@ -20,6 +20,7 @@ sintético a propósito -- nunca del plan ni del diseño.
 """
 
 import hashlib
+import re
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -1031,7 +1032,12 @@ class TestLosDosGranos:
         # la convierte a fecha, que es lo que la haría caer ante un valor
         # que no lo sea.
         definicion = _fila(conn, "SELECT pg_get_viewdef('v_cobertura'::regclass)")[0]
-        assert "::date" not in definicion
+        # Desde `0036` (A8b) la vista convierte a fecha dos literales, los
+        # topes del periodo cuando no hay ajuste ('-infinity' e 'infinity'), y
+        # compara cada `ventana` como texto (`0036` (d)). Lo que se vigila es
+        # que no convierta nada más.
+        convertidos = set(re.findall(r"('[^']*'|[\w.]+\)?)::date\b", definicion))
+        assert convertidos <= {"'-infinity'", "'infinity'"}, convertidos
         # Desde `0017`, `v_cobertura` lee `v_ventanas_barridas`, que SÍ
         # convierte `ventana::date` -- una conversión anidada que
         # `pg_get_viewdef` de arriba no ve. Es segura porque `l0_paginas`
@@ -1359,6 +1365,18 @@ class TestLasCompaneras:
             # las leen, con sus compañeras de siempre.
             "v_periodo",
             "v_anuncio_publicado",
+            # `0035` (A5): el top-3, la dependencia y los pares de contratos.
+            # Su libro es `contratos`; lo que dejan fuera (los adjudicatarios
+            # sin clave, el `euros_top3` nulo de un órgano sin ninguno) ya lo
+            # cuentan `adjudicatario sin clave` y `dinero sin clave` (DA5-2).
+            "v_metrica_concentracion_organo_top3",
+            "v_metrica_dependencia_adjudicatario",
+            "v_metrica_pares_organo_adjudicatario",
+            # `0038` (A6): el retraso por convocante. Su libro es
+            # `concesiones`; lo que deja fuera (una concesión sin convocante)
+            # lo cuenta `sin convocante en la dimension`, y su horizonte es
+            # el de `ventanas del mes barridas` (DA6-1).
+            "v_retraso_convocante",
         }, (
             "una vista de servicio que no esté en este conjunto no está "
             "prohibida: le falta su libro en `v_cobertura`. C13 ata las dos "
@@ -2039,6 +2057,7 @@ def _guardar_lote(conn, documento_id: str, lote: str | None, fetched_at) -> None
             departamento_codigo="E05108", departamento_raw="MINISTERIO DE PRUEBA",
             procedimiento_codigo="1", procedimiento_raw="Abierto",
             tipo_contrato_codigo="1", tipo_contrato_raw="Suministros",
+            cpv_codigos=None, cpv_raw=None, es_pyme=None,
             fila_hash=hashlib.sha256(f"{documento_id}/{lote}".encode()).hexdigest(),
         ),
         source_url=SOURCE_URL, fetched_at=fetched_at,

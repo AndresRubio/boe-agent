@@ -219,6 +219,27 @@ def test_un_nif_de_una_parte_se_enlaza_y_el_html_se_escapa():
     assert '<span class="contador cero">0 órganos</span>' in html
 
 
+# --- OD-1: la persona física sale enmascarada (diseño del chat C1 a C8, §3 C4) ----------
+
+
+def test_la_pagina_tapa_a_una_persona_en_la_linea_entera_antes_de_partirla():
+    """`forma` parte `## 12345678 Z` en `12345678` y ` Z`, y ninguna de las dos
+    partes, sola, es un NIF: por eso la máscara va sobre la línea entera, antes
+    de `formar`, y no sólo parte a parte."""
+    html = _pintar(["## 12345678 Z", "## 12 345 678-Z", "   12345678Z · A08435356 · 3"],
+                   "metricas")
+    assert lineas_de(html) == ["## ****5678*", "## ****5678*", "   ****5678* · A08435356 · 3"]
+    assert "12345678" not in html and 'href="/ficha/A08435356"' in html
+
+
+def test_el_filtro_enlazar_tambien_tapa_a_una_persona():
+    """La segunda capa: un texto que una plantilla pase por `enlazar` sin venir
+    de las líneas de la página sale tapado igual, con la empresa enlazada."""
+    pintado = PLANTILLAS.env.from_string("{{ t | enlazar(s) }}").render(
+        t="12345678Z y A08435356", s=frozenset())
+    assert pintado == '****5678* y <a href="/ficha/A08435356">A08435356</a>'
+
+
 def test_la_hoja_de_estilo_no_cambia_la_mayuscula_de_ninguna_linea_de_comando():
     # Lo que se ve es lo que el comando imprime (revisión final, M3): ni `::first-letter` ni
     # `text-transform` sobre títulos de sección o de grupo, leyendas ni cabeceras de tabla.

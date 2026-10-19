@@ -139,7 +139,7 @@ secas»*, y el fragmento «`btrim` quita» suprimido.
 
 ## M-11 (revisión de rama)
 
-Cited by: `migraciones/0008_entidades.sql:72`, `docs/superpowers/specs/storage/03-entidades.md:42`.
+Cited by: `migraciones/0008_entidades.sql:72`, `docs/superpowers/specs/storage/03-entidades.md:43`.
 
 Source lines 335–366:
 
@@ -167,7 +167,7 @@ En `6f2279c` la tarea del esquema ya entregó: `0008` da a `entidad` una PK
 (`0008:821-826`): *«Diferencia con `03-entidades.md` … el spec escribe `nif text
 -> entidad`. Aquí la referencia es `entidad_clave -> entidad(clave)`»*.
 
-`AGENTS.md:229` dice que `docs/superpowers/specs/` **es la fuente de verdad**.
+`AGENTS.md:231` dice que `docs/superpowers/specs/` **es la fuente de verdad**.
 Hoy la clave real de la dimensión sólo está escrita dentro de un comentario de
 migración, y la fuente de verdad describe una clave que ninguna tabla tiene, con
 una promesa de que alguien la diseñará.
@@ -276,7 +276,7 @@ conviene marcarlo: *«reading of O2 by unit 5 (not O2's own words): BOE has no
 
 ## m-11 (revisión de rama)
 
-Cited by: `docs/superpowers/specs/storage/03-entidades.md:202`.
+Cited by: `docs/superpowers/specs/storage/03-entidades.md:205`.
 
 Source lines 465–471:
 

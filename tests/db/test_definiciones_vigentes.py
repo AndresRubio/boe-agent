@@ -50,9 +50,10 @@ from tests.apoyo.p7 import PROHIBIDOS
 
 pytestmark = pytest.mark.db
 
-#: Hoy son nueve: las siete de `0019`, `v_metrica_procedimiento` (`0026`) y
-#: `v_metrica_ruta` (`0027`). Una métrica nueva sube la cuenta a propósito.
-CUANTAS_METRICAS = 9
+#: Hoy son doce: las siete de `0019`, `v_metrica_procedimiento` (`0026`),
+#: `v_metrica_ruta` (`0027`) y las tres de contratos de `0035` (A5). Una métrica
+#: nueva sube la cuenta a propósito.
+CUANTAS_METRICAS = 12
 
 
 class Funcion(NamedTuple):
@@ -205,7 +206,7 @@ class TestNingunaMetricaDefineCobertura:
     las métricas, la guarda de `importe` y la web siguieron verdes (medido el
     2026-10-13).
 
-    `test_son_nueve` y `test_ningun_predicado_de_cobertura` son la única copia
+    `test_son_doce` y `test_ningun_predicado_de_cobertura` son la única copia
     de estas dos reglas: el escenario BDD de P7 que las repetía sobre
     `pg_get_viewdef` se borró con la decisión B (2026-10-14), después de ver
     que cada una de sus mutaciones ponía rojo a este lado."""
@@ -213,7 +214,7 @@ class TestNingunaMetricaDefineCobertura:
     def _vistas(self, catalogo: Catalogo) -> list[str]:
         return [*catalogo.metricas(), "v_ruta_convocatoria"]
 
-    def test_son_nueve(self, catalogo):
+    def test_son_doce(self, catalogo):
         assert len(catalogo.metricas()) == CUANTAS_METRICAS, catalogo.metricas()
 
     def test_ningun_predicado_de_cobertura(self, catalogo):
@@ -280,7 +281,9 @@ class TestElDesempatePorPuntoDeCodigo:
     El representante de un lote (`v_adjudicacion`, `0029`) va por lo mismo:
     pedir la clave MÁS ALTA lo ve `test_vistas.py`, pero sin el `COLLATE "C"`
     los 880 tests de vistas, métricas, ficha, roles y web siguieron verdes
-    (medido el 2026-10-13)."""
+    (medido el 2026-10-13). Los dos desempates de `0035` (A5) van por lo mismo:
+    `tests/db/test_metricas_contratos.py` ve qué fila gana un empate, pero no en
+    qué colación."""
 
     def _buscar_adjudicatarios(self, catalogo: Catalogo) -> list[str]:
         return [" ".join(f.definicion.split()) for f in catalogo.funcion("buscar_adjudicatarios")]
@@ -292,6 +295,22 @@ class TestElDesempatePorPuntoDeCodigo:
     def test_el_orden_final_desempata_el_nombre_con_collate_c(self, catalogo):
         for definicion in self._buscar_adjudicatarios(catalogo):
             assert re.search(r'\bnombre COLLATE "C"', definicion), definicion[:200]
+
+    def test_el_top3_del_organo_desempata_el_nif_con_collate_c(self, catalogo):
+        # A5 (`0035`, DA5-2): el puesto de cada adjudicatario en el top-3.
+        definicion = " ".join(catalogo.vista("v_metrica_concentracion_organo_top3").split())
+        assert re.search(
+            r'ORDER BY (?:\w+\.)?euros DESC, \(?(?:\w+\.)?nif COLLATE "C"\)?\)', definicion
+        ), "el top-3 del órgano no desempata el NIF en `COLLATE \"C\"`"
+
+    def test_el_organo_principal_desempata_con_collate_c(self, catalogo):
+        # A5 (`0035`, DA5-2): el órgano principal de un adjudicatario.
+        definicion = " ".join(catalogo.vista("v_metrica_dependencia_adjudicatario").split())
+        assert re.search(
+            r'array_agg\((?:\w+\.)?nif_organo ORDER BY (?:\w+\.)?euros DESC,'
+            r' \(?(?:\w+\.)?nif_organo COLLATE "C"\)?\)',
+            definicion,
+        ), "el órgano principal no desempata en `COLLATE \"C\"`"
 
     def test_el_representante_del_lote_es_la_clave_mas_baja_en_c(self, catalogo):
         definicion = " ".join(catalogo.vista("v_adjudicacion").split())
@@ -534,3 +553,140 @@ class TestLaBusqueda:
             if (f.volatilidad, f.lenguaje) != ("s", "sql")
         ]
         assert not infractores, _infractores(infractores, "funciones de búsqueda que no se despliegan")
+
+
+class TestElPeriodoSeLeeUnaVez:
+    """`0037`: cada vista lee `v_periodo` con una subconsulta escalar, que
+    PostgreSQL resuelve una vez por lectura (un InitPlan), y nunca como un
+    elemento del `FROM`: ni la relación unida (el `CROSS JOIN v_periodo` de
+    `0033` (c)) ni una subconsulta sobre ella en esa posición
+    (`CROSS JOIN (SELECT desde, hasta FROM v_periodo) AS q`), que el
+    planificador aplana en la misma forma. Unida, el planificador
+    despliega `v_periodo` en expresiones de `current_setting(...)` sobre cada
+    fila, estima casi ninguna fila de `concesion` y elige un Nested Loop: 11 s
+    con el rol del chat en una copia de la demo, más que su
+    `statement_timeout` (medido el 2026-10-17). Las dos formas dan las mismas
+    filas (`tests/db/test_periodo_rapido.py`), así que ningún test de
+    comportamiento vería volver la vieja; el del plan
+    (`TestElPlanDeLaConcentracionPorConvocante`) sólo mira una vista.
+
+    `pg_get_viewdef` escribe la subconsulta escalar como
+    `( SELECT v_periodo.desde FROM v_periodo)`. Lo que se comprueba: cada
+    aparición de la relación (`v_periodo` sin un `.columna` detrás) es el
+    `FROM` de una subconsulta así, y esa subconsulta no está donde va un
+    elemento del `FROM`. Para saberlo se recorre la definición hacia atrás
+    desde su paréntesis, al mismo nivel de paréntesis: si la primera palabra de
+    cláusula es `FROM` o un `JOIN` (también tras una coma de la lista del
+    `FROM`, o dentro de un paréntesis que agrupa uniones), es una unión; si es
+    `SELECT`, `WHERE`, `ON`, `HAVING`… o la subconsulta es un argumento de una
+    función (`coalesce((SELECT …), …)`), es una expresión. Las cadenas entre
+    comillas no se miran: las definiciones de hoy no llevan palabras de
+    cláusula dentro de una."""
+
+    ESCALAR = re.compile(r"\(\s*SELECT\s[^()]*?\bFROM\s+v_periodo\s*\)", flags=re.IGNORECASE)
+    RELACION = re.compile(r"\bv_periodo\b(?!\.)")
+    #: Las palabras que abren una cláusula; `FROM` y `JOIN` ponen lo que sigue en el FROM.
+    CLAUSULAS = frozenset({"SELECT", "FROM", "JOIN", "WHERE", "ON", "USING", "GROUP", "HAVING",
+                           "ORDER", "LIMIT", "OFFSET", "WINDOW", "UNION", "INTERSECT", "EXCEPT",
+                           "VALUES", "RETURNING", "WITH", "LATERAL"})
+
+    @classmethod
+    def _en_el_from(cls, definicion: str, abre: int) -> bool:
+        """`True` si el paréntesis de `definicion[abre]` abre un elemento del FROM."""
+        i, nivel = abre - 1, 0
+        while i >= 0:
+            c = definicion[i]
+            if c == ")":
+                nivel += 1
+            elif c == "(":
+                if nivel:
+                    nivel -= 1
+                else:
+                    # Un paréntesis que abre algo que nos contiene: tras un nombre es una
+                    # llamada a una función (una expresión); si no, agrupa (uniones, una
+                    # expresión) y se sigue mirando hacia fuera.
+                    previa = re.search(r"(\w+)\s*$", definicion[:i])
+                    if previa and previa.group(1).upper() not in cls.CLAUSULAS:
+                        return False
+            elif nivel == 0 and (c.isalnum() or c == "_"):
+                inicio = i
+                while inicio > 0 and (definicion[inicio - 1].isalnum() or definicion[inicio - 1] == "_"):
+                    inicio -= 1
+                palabra = definicion[inicio:i + 1].upper()
+                if palabra in cls.CLAUSULAS:
+                    return palabra in ("FROM", "JOIN", "LATERAL")
+                i = inicio
+            i -= 1
+        return False
+
+    @classmethod
+    def _uniones(cls, definicion: str) -> list[int]:
+        """Dónde lee `definicion` a `v_periodo` como un elemento del FROM: la relación
+        fuera de una subconsulta `(SELECT … FROM v_periodo)`, o una subconsulta así en el
+        FROM. Vacía si sólo la lee con subconsultas escalares."""
+        escalares = {}
+        for m in cls.ESCALAR.finditer(definicion):
+            # La posición del `v_periodo` de cada `FROM v_periodo)`: el último de la
+            # subconsulta, porque los de antes son `v_periodo.columna`.
+            escalares[m.start() + m.group(0).rindex("v_periodo")] = m.start()
+        return [
+            m.start() for m in cls.RELACION.finditer(definicion)
+            if m.start() not in escalares or cls._en_el_from(definicion, escalares[m.start()])
+        ]
+
+    def _lectoras(self, catalogo: Catalogo) -> dict[str, str]:
+        return {
+            vista: definicion
+            for vista, definicion in sorted(catalogo.vistas.items())
+            if vista != "v_periodo" and self.RELACION.search(definicion)
+        }
+
+    def test_las_doce_metricas_y_la_cobertura_leen_el_periodo(self, catalogo):
+        # Sin esto, la regla de abajo pasaría en una base en la que nadie lee
+        # `v_periodo`.
+        assert set(self._lectoras(catalogo)) >= {*catalogo.metricas(), "v_cobertura"}
+
+    @pytest.mark.parametrize("definicion", (
+        # Revisión adversaria (2026-10-18): una subconsulta en el FROM se aplana y vuelve
+        # la forma lenta, aunque se escriba con SELECT.
+        "SELECT x FROM concesion CROSS JOIN ( SELECT v_periodo.desde, v_periodo.hasta"
+        " FROM v_periodo) q WHERE x >= q.desde",
+        "SELECT x FROM concesion c, ( SELECT v_periodo.desde FROM v_periodo) q",
+        "SELECT x FROM (concesion c CROSS JOIN ( SELECT v_periodo.desde FROM v_periodo) q)",
+        "SELECT x FROM concesion c JOIN ( SELECT v_periodo.desde FROM v_periodo)"
+        " unnamed_subquery ON true",
+        "SELECT x FROM ( SELECT v_periodo.desde FROM v_periodo) q",
+        "SELECT x FROM (( SELECT v_periodo.desde FROM v_periodo) q CROSS JOIN concesion c)",
+        "SELECT x FROM concesion CROSS JOIN v_periodo p",
+        "SELECT x FROM concesion, v_periodo",
+    ))
+    def test_la_regla_ve_una_union(self, definicion):
+        assert self._uniones(definicion)
+
+    @pytest.mark.parametrize("definicion", (
+        "SELECT x FROM concesion WHERE f >= COALESCE(( SELECT v_periodo.desde FROM v_periodo),"
+        " '-infinity'::date)",
+        "SELECT ( SELECT v_periodo.desde FROM v_periodo) AS desde, x FROM concesion",
+        "SELECT x, ( SELECT v_periodo.hasta FROM v_periodo) AS hasta FROM concesion",
+        "SELECT x FROM concesion WHERE (( SELECT v_periodo.desde IS NULL AND v_periodo.hasta"
+        " IS NULL FROM v_periodo) OR documento_id IN ( SELECT f.documento_id FROM"
+        " v_anuncio_publicado f WHERE f.fecha >= COALESCE(( SELECT v_periodo.desde FROM"
+        " v_periodo), '-infinity'::date)))",
+        "SELECT x FROM a JOIN b ON b.f >= ( SELECT v_periodo.desde FROM v_periodo)",
+        # Un argumento de una función del FROM sigue siendo una expresión: un InitPlan.
+        "SELECT x FROM generate_series(( SELECT v_periodo.desde FROM v_periodo), now(),"
+        " '1 day') g",
+    ))
+    def test_la_regla_deja_una_subconsulta_escalar(self, definicion):
+        assert self._uniones(definicion) == []
+
+    def test_ninguna_vista_une_v_periodo(self, catalogo):
+        infractores = []
+        for vista, definicion in self._lectoras(catalogo).items():
+            sueltas = self._uniones(definicion)
+            if sueltas:
+                trozo = " ".join(definicion[max(0, sueltas[0] - 40) : sueltas[0] + 30].split())
+                infractores.append(f"{vista}: {len(sueltas)} en el FROM, no en una subconsulta escalar (…{trozo}…)")
+        assert not infractores, _infractores(
+            infractores, "vistas que unen `v_periodo` en vez de leerla con `(SELECT ... FROM v_periodo)`"
+        )

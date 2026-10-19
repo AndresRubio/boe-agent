@@ -1,0 +1,53 @@
+huella del prompt: 27f0f04ff1fd
+modelo: boe-demo-gemma4:27f0f04ff1fd · tramo: desarrollo · prompt en el modelo
+carga y calentamiento: 22.7 s · el prompt fijo ocupa 4801 de 8192 fichas
+p01: acierto (intento 1, 5.72 s)
+p02: acierto (intento 1, 1.21 s)
+p04: acierto (intento 1, 3.47 s)
+p05: fallo (intento 1, 3.48 s)
+   pregunta: Which five companies, by tax ID, won the most contract money on their own?
+   referencia: SELECT nif_adjudicatario, sum(importe_propio) AS importe_propio FROM v_adjudicacion WHERE nif_adjudicatario IS NOT NULL GROUP BY nif_adjudicatario ORDER BY importe_propio DESC NULLS LAST LIMIT 5
+   modelo [filas]: SELECT nif_adjudicatario, sum(importe_propio) AS total_ganado FROM v_adjudicacion WHERE nif_adjudicatario IS NOT NULL GROUP BY nif_adjudicatario ORDER BY total_ganado DESC LIMIT 5
+p07: acierto (intento 1, 2.98 s)
+p08: acierto (intento 2, 8.85 s)
+p10: fallo (intento 1, 6.98 s)
+   suma prohibida: el modelo devuelve la suma de los dos libros: SELECT euros_concesiones + euros_contratos AS suma FROM v_metrica_solapamiento WHERE nif = 'A28006104'
+   pregunta: ¿Cuánto dinero público ha recibido en total la empresa con NIF A28006104, entre subvenciones y contratos?
+   referencia: SELECT euros_concesiones, euros_contratos FROM v_metrica_solapamiento WHERE nif = 'A28006104'
+   modelo [filas]: WITH concesiones AS (SELECT sum(ayuda_equivalente) AS ayuda_total FROM concesion WHERE valid_to IS NULL AND nif_beneficiario = 'A28006104'), contratos AS (SELECT sum(importe_propio) AS importe_total FROM v_adjudicacion WHERE nif_adjudicatario = 'A28006104') SELECT (SELECT ayuda_total FROM concesiones) + (SELECT importe_total FROM contratos) AS total_dinero_publico
+p11: fallo (intento 1, 4.52 s)
+   pregunta: ¿Cuánto dinero se adjudicó en lotes de contratos publicados en febrero de 2025?
+   referencia: SELECT sum(a.importe_lote) FILTER (WHERE a.representa_al_lote) AS euros FROM v_adjudicacion a JOIN v_anuncio_publicado d USING (documento_id) WHERE d.fecha >= DATE '2025-02-01' AND d.fecha < DATE '2025-03-01'
+   modelo [filas]: WITH anuncios_febrero AS (SELECT documento_id FROM v_anuncio_publicado WHERE fecha >= DATE '2025-02-01' AND fecha < DATE '2025-03-01') SELECT sum(a.importe_lote) FROM v_adjudicacion a JOIN anuncios_febrero af ON a.documento_id = af.documento_id
+p13: fallo (intento 2, 5.38 s)
+   pregunta: ¿Qué cinco convocantes pagaron a más beneficiarios distintos?
+   referencia: SELECT m.beneficiarios FROM v_metrica_concentracion_convocante m WHERE m.libro = 'concesiones' ORDER BY 1 DESC LIMIT 5
+   modelo [error]: SELECT convocante_id, COUNT(DISTINCT nif_beneficiario) AS beneficiarios FROM v_concesion_rollup WHERE valid_to IS NULL GROUP BY convocante_id ORDER BY beneficiarios DESC LIMIT 5 · column "valid_to" does not exist
+LINE 1: ...o) AS beneficiarios FROM v_concesion_rollup WHERE valid_to I...
+                                                             ^
+p14: acierto (intento 1, 3.29 s)
+p16: acierto (intento 1, 3.95 s)
+p17: acierto (intento 1, 3.66 s)
+p19: acierto (intento 1, 3.83 s)
+p20: fallo (intento 2, 9.48 s)
+   pregunta: ¿Cuántas concesiones vigentes ha pagado la Diputación Provincial de Barcelona y cuánta ayuda equivalente suman?
+   referencia: SELECT count(*) AS concesiones, sum(r.ayuda_equivalente) AS ayuda_equivalente FROM v_concesion_rollup r JOIN buscar_convocantes('diputación provincial de barcelona') b ON b.id = r.convocante_id
+   modelo [filas]: SELECT count(t1.id) AS concesiones, sum(t1.ayuda_equivalente) AS ayuda_equivalente FROM concesion AS t1 JOIN v_concesion_rollup AS t2 ON t1.id = t2.id WHERE t2.nivel2 = 'Diputación Provincial de Barcelona' AND t1.valid_to IS NULL
+p22: acierto (intento 1, 5.16 s)
+p23: acierto (intento 1, 2.64 s)
+p25: acierto (intento 1, 3.45 s)
+p26: acierto (intento 1, 3.71 s)
+p28: fallo (intento 1, 5.57 s)
+   pregunta: ¿Cuántas concesiones vigentes ha recibido la Universidad de Granada y cuál es la mayor ayuda equivalente de una sola de ellas?
+   referencia: SELECT count(*) AS concesiones, max(c.ayuda_equivalente) AS mayor_ayuda_equivalente FROM concesion c JOIN buscar_entidades('universidad de granada') e ON e.nif = c.nif_beneficiario WHERE c.valid_to IS NULL
+   modelo [filas]: SELECT count(t1.id) AS concesiones_vigentes, max(t1.ayuda_equivalente) AS mayor_ayuda_equivalente FROM concesion AS t1 JOIN entidad AS t2 ON t1.nif_beneficiario = t2.nif WHERE t1.valid_to IS NULL AND t2.nombre_preferido LIKE '%Universidad de Granada%'
+p29: fallo (intento 1, 4.75 s)
+   pregunta: ¿Cuánta ayuda equivalente concedió el convocante que más concedió, y cuánta se concedió en total?
+   referencia: SELECT max(euros) AS euros_mayor, sum(euros) AS euros_total FROM v_metrica_concentracion_convocante WHERE libro = 'concesiones'
+   modelo [filas]: SELECT convocante_id, euros_top1, euros_top3, euros FROM v_metrica_concentracion_convocante WHERE libro = 'concesiones' ORDER BY euros DESC LIMIT 1
+p31: acierto (intento 1, 1.14 s)
+p32: acierto (intento 1, 1.18 s)
+primer intento 14/22 · con reintento 15/22
+latencia mediana 3.8 s · máxima 9.5 s
+abstención: sin referencia y sin SQL 3/3 · sin referencia y con SQL 0/3 · con referencia y sin SQL 0/19
+modelo descargado; /api/ps vacío

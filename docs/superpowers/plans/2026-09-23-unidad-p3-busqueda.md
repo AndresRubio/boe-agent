@@ -29,7 +29,7 @@ pushed by a task; **no `CREATE EXTENSION`**, no new dependency.
 | BDD (create) | `unidad-p3-toda-grafia-encuentra-su-entidad.feature` + `tests/bdd/test_busqueda.py`. |
 | Docs (modify) | `postproceso/02-busqueda.md` (dated notes: built; `lote`/`anuncio` never existed; extensions not needed), `postproceso/IMPLEMENTATION-ORDER.md` §P3, `estado-actual.md`, `AGENTS.md` state line, `PROGRESS.md` §26 above §25. |
 
-**Task order.** 1 → 2 strictly; 3 and 4 after 2 in parallel, neither commits.
+Task order: 1 → 2 strictly; 3 and 4 after 2 in parallel, neither commits.
 
 ## Task 1: Migration `0018`, the normaliser, the indexes, the functions
 - [ ] Text tests first (`test_busqueda_texto.py`): the file contains the five family literals from design §1.1; every `CREATE INDEX` and every `CREATE FUNCTION buscar_*` body contains `normalizar_busqueda(`; the file contains no `UPDATE ` / `DELETE ` / `CREATE EXTENSION`.
@@ -39,8 +39,8 @@ pushed by a task; **no `CREATE EXTENSION`**, no new dependency.
 - [ ] Mutations per design C1–C5. Commit.
 
 ## Task 2: `comandos.buscar`, fourteenth entry point
-- [ ] Tests first (`tests/comandos/test_buscar.py`, the shape of `test_retrasos.py`): summary line exact; up to 20 rows per corpus; entity rows show `clave`, `nombre_preferido`, `(g/v)`; no `%`; exit 2 with a base through `0017` only (tmp copy), naming a missing function/index? — `exigir_tablas` checks tables/views only, so also check the function with `to_regprocedure('buscar_entidades(text)') IS NOT NULL` in the command and exit 2 naming it if NULL (add that check to the command, tested); exit 2 with no argument and a usage line on stderr; `aplicar` monkeypatched to raise.
-- [ ] Implement with `db/lectura.leer` for the four queries (each `SELECT * FROM buscar_x(%s) LIMIT 20`, plus a count query per corpus — or count in Python over an unlimited fetch; pick the cheaper and say why). Text argument joined from `sys.argv[1:]` with spaces.
+- [ ] Tests first (`tests/comandos/test_buscar.py`, the shape of `test_retrasos.py`): summary line exact; up to 20 rows per corpus; entity rows show `clave`, `nombre_preferido`, `(g/v)`; no `%`; exit 2 with a base through `0017` only (tmp copy), naming the missing function or index. `exigir_tablas` checks tables and views only, so the command also checks the function with `to_regprocedure('buscar_entidades(text)') IS NOT NULL` and exits 2 naming it if NULL (add that check to the command, tested); exit 2 with no argument and a usage line on stderr; `aplicar` monkeypatched to raise.
+- [ ] Implement with `db/lectura.leer` for the four queries (each `SELECT * FROM buscar_x(%s) LIMIT 20`, plus a count query per corpus, or count in Python over an unlimited fetch; pick the cheaper and say why). Text argument joined from `sys.argv[1:]` with spaces.
 - [ ] C7: observe the entry-point guard failing, then `NUMEROS["fourteen"] = 14`, AGENTS.md (**Fourteen entry points**, list, Commands line `uv run python -m boe_agent.comandos.buscar "cruz roja"  # FTS over names and descriptions, read-only`, exceptions sentence gains `buscar`), arquitectura.md.
 - [ ] Mutations per C6, C7. Commit.
 

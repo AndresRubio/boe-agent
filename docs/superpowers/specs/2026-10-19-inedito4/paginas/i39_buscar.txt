@@ -1,0 +1,7 @@
+"Fundación Diagrama Intervención Psicosocial": 1 entidades · 0 convocantes · 0 órganos · 0 convocatorias · 0 adjudicatarios
+entidades:
+  nif:G73038457  G73038457 FUNDACION DIAGRAMA INTERVENCION  (1/1)
+convocantes: (ninguna)
+órganos: (ninguna)
+convocatorias: (ninguna)
+adjudicatarios: (ninguna)

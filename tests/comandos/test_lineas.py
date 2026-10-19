@@ -5,6 +5,10 @@ stdout, línea a línea: la web pinta esas líneas y nada más, así que si un
 día divergieran, una página diría otra cosa que su comando. Sin base: las
 filas son tuplas escritas a mano con la forma de cada vista.
 
+Una excepción, a propósito (A9): `metricas._informar` imprime además, al
+final, `ETIQUETA_COMPROMISOS`, que no está en `lineas_informe` porque la página
+la lleva de `base.html`; sin esa diferencia saldría dos veces en `/metricas`.
+
 Por qué hay líneas literales: la función de imprimir sólo imprime las del
 constructor, así que compararlos entre sí no puede fallar. Lo esperado es lo que
 imprimían las funciones de `main` (d69827e) antes de la refactorización.
@@ -15,6 +19,7 @@ from decimal import Decimal
 
 from boe_agent.comandos import buscar, cobertura, ficha, metricas, retrasos
 from boe_agent.db import ficha as db_ficha
+from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
 
 FILAS_COBERTURA = [
     ("concesiones", "ventanas del mes barridas", "2025-01", Decimal(31), Decimal(31),
@@ -22,10 +27,15 @@ FILAS_COBERTURA = [
     ("contratos", "cuarentena", None, Decimal(0), Decimal(0), "anuncios"),
 ]
 
-FILAS_RETRASOS = [
-    ("2025-01", 10, 1, 3, 9, 12, 31, 31, 40, False),
-    ("2025-02", 5, 0, 2, 7, 7, 28, 28, 7, True),
-]
+FILAS_RETRASOS = retrasos.Lectura(
+    [
+        ("2025-01", 10, 1, 3, 9, 12, 31, 31, 40, False),
+        ("2025-02", 5, 0, 2, 7, 7, 28, 28, 7, True),
+    ],
+    # A6: un convocante en enero; febrero, sin ninguno.
+    [("2025-01", 7, "estado", "ministerio uno", None, 10, 1, 3, 9, 12, 40, False)],
+    [("concesiones", "retraso negativo", 0, 15, "concesiones vigentes")],
+)
 
 RESULTADOS_BUSCAR = {
     "entidades": [("nif:Q2866001G", "Q2866001G", "CRUZ ROJA", 2, 9)],
@@ -56,6 +66,22 @@ ESPERADO_RETRASOS = [
         "2025-02: 5 concesiones, retraso min 0 · p50 2 · p90 7 · max 7 días; horizonte 7 días "
         "[28/28 ventanas barridas] · p90 CENSURADO"
     ),
+    (
+        "## retraso por convocante, 2025-01: 1 convocante con 10/10 concesiones del mes;"
+        " horizonte 40 días [31/31 ventanas barridas]"
+    ),
+    (
+        "   convocante_id · convocante · concesiones · retraso_min · retraso_p50 · retraso_p90"
+        " · retraso_max · p90_censurado"
+    ),
+    "   7 · estado › ministerio uno · 10 · 1 · 3 · 9 · 12 · no",
+    (
+        "## retraso por convocante, 2025-02: 0 convocantes con 0/5 concesiones del mes;"
+        " horizonte 7 días [28/28 ventanas barridas]"
+    ),
+    "   (sin filas)",
+    "compañeras [concesiones]:",
+    "   retraso negativo: 0/15 = 0.000%  [concesiones vigentes]",
 ]
 
 ESPERADO_BUSCAR = [
@@ -149,6 +175,18 @@ ESPERADO_METRICAS_SIN_FILAS = [
     "compañeras [concesiones]:",
     "   x: 1/2 = 50.000%  [p]",
     "## v_metrica_concentracion_organo [contratos] (0 filas)",
+    "(sin filas)",
+    "compañeras [contratos]:",
+    "   y: 0/0 = sin denominador  [q]",
+    "## v_metrica_concentracion_organo_top3 [contratos] (0 filas)",
+    "(sin filas)",
+    "compañeras [contratos]:",
+    "   y: 0/0 = sin denominador  [q]",
+    "## v_metrica_dependencia_adjudicatario [contratos] (0 filas)",
+    "(sin filas)",
+    "compañeras [contratos]:",
+    "   y: 0/0 = sin denominador  [q]",
+    "## v_metrica_pares_organo_adjudicatario [contratos] (0 filas)",
     "(sin filas)",
     "compañeras [contratos]:",
     "   y: 0/0 = sin denominador  [q]",
@@ -262,7 +300,7 @@ def test_metricas_sin_filas(capsys):
     lineas = metricas.lineas_informe(filas, companeras, (), del_periodo=[])
     assert _partido(lineas) == ESPERADO_METRICAS_SIN_FILAS
     assert _impreso(capsys, metricas._informar, filas, companeras, (), del_periodo=[]) == (
-        ESPERADO_METRICAS_SIN_FILAS
+        [*ESPERADO_METRICAS_SIN_FILAS, ETIQUETA_COMPROMISOS]
     )
 
 

@@ -1,5 +1,9 @@
 """Métricas, búsqueda y ficha pintan las líneas de su comando; lo enmascarado
-y las personas físicas no llegan a ficha (diseño §4.2, §4.3, DW-11)."""
+y las personas físicas no llegan a ficha (diseño §4.2, §4.3, DW-11).
+
+Desde OD-1 (el dueño, 2026-10-17, diseño del chat C1 a C8 §4) la página pinta
+esas líneas con el NIF de cada persona física enmascarado, con la función del
+chat (`enlaces.enmascarar_personas`); el comando lo sigue imprimiendo entero."""
 
 import re
 
@@ -7,8 +11,10 @@ import pytest
 
 from boe_agent.comandos import buscar, cobertura, ficha, metricas, retrasos
 from boe_agent.db import ficha as db_ficha
+from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
 from boe_agent.dominio.entrada_ficha import Texto, clasificar
 from boe_agent.web.app import MENSAJE_PERSONA
+from boe_agent.web.enlaces import enmascarar_personas
 from tests.web.conftest import DNI, lineas_de, partido
 
 pytestmark = pytest.mark.db
@@ -21,10 +27,15 @@ def test_buscar_sin_texto_es_el_formulario(demo):
     assert '<form class="formulario-pagina" action="/buscar"' in respuesta.text
 
 
-def test_una_persona_fisica_sale_en_texto_y_sin_enlace(demo):
+#: El NIF de la persona sembrada, como lo enmascara BDNS (y el chat, DW-16).
+DNI_TAPADO = "****5678*"
+
+
+def test_una_persona_fisica_sale_enmascarada_y_sin_enlace(demo):
+    # OD-1: la máscara del chat también en las páginas; DW-11 sigue: ni enlace ni ficha.
     html = demo["cliente"].get("/buscar", params={"q": "persona"}).text
-    assert DNI in html
-    assert f'href="/ficha/{DNI}"' not in html
+    assert DNI not in html and DNI_TAPADO in html
+    assert f'href="/ficha/{DNI}"' not in html and 'href="/ficha/*' not in html
 
 
 def test_ficha_por_nif(demo):
@@ -191,6 +202,12 @@ def _lineas_de_metricas(admin, periodo=None):
                                    del_periodo=leida.del_periodo, periodo=periodo)
 
 
+def _lineas_de_cobertura(admin, meses):
+    """Las líneas de `comandos.cobertura` para el periodo de `meses` (A8b)."""
+    periodo = metricas.leer_periodo(meses)
+    return cobertura.lineas_cobertura(cobertura.leer_cobertura(admin, periodo), periodo)
+
+
 def _lineas_de_ficha(admin, texto, forma=None):
     """Las líneas de `comandos.ficha` para `texto`. Con `forma`, exige antes
     que la resolución sea de esa clase: sin eso, una siembra que dejara de
@@ -209,6 +226,10 @@ def _lineas_de_ficha(admin, texto, forma=None):
 PAGINAS = {
     "/": _lineas_de_inicio,
     "/cobertura": lambda admin: cobertura.lineas(cobertura.leer_cobertura(admin)),
+    "/cobertura?desde=&hasta=": lambda admin: cobertura.lineas(cobertura.leer_cobertura(admin)),
+    "/cobertura?desde=2025-01": lambda admin: _lineas_de_cobertura(admin, ["2025-01"]),
+    "/cobertura?desde=2024-12&hasta=2025-02": lambda admin: _lineas_de_cobertura(
+        admin, ["2024-12", "2025-02"]),
     "/retrasos": lambda admin: retrasos.lineas_retrasos(retrasos.leer_retrasos(admin)),
     "/metricas": lambda admin: _lineas_de_metricas(admin),
     "/metricas?desde=&hasta=": lambda admin: _lineas_de_metricas(admin),
@@ -236,12 +257,69 @@ PAGINAS = {
 def test_cada_linea_del_comando_es_un_elemento_con_su_texto_exacto(demo, ruta):
     """Ni una línea de más, ni una de menos, ni un carácter cambiado: el texto
     de cada `.ln`, en orden, es la línea del comando (los separadores ocultos
-    incluidos)."""
+    incluidos), tras la misma máscara que el chat (OD-1).
+
+    Por qué también la sustitución a mano: si la máscara tapara algo más que
+    el NIF de la persona, la página y lo esperado cambiarían juntos y esta
+    prueba no vería la divergencia. La siembra tiene una sola persona física,
+    así que lo esperado es la línea del comando con ese NIF tapado y nada más."""
     respuesta = demo["cliente"].get(ruta)
     assert respuesta.status_code == 200
-    esperadas = partido(PAGINAS[ruta](demo["admin"]))
+    crudas = partido(PAGINAS[ruta](demo["admin"]))
+    esperadas = [enmascarar_personas(linea) for linea in crudas]
+    assert esperadas == [linea.replace(DNI, DNI_TAPADO) for linea in crudas]
     assert lineas_de(respuesta.text) == esperadas
     assert respuesta.text.count('class="ln') == len(esperadas)
+
+
+@pytest.mark.parametrize("ruta", ("/metricas", "/buscar?q=prueba"))
+def test_el_comando_sigue_imprimiendo_el_nif_de_la_persona(demo, ruta):
+    """OD-1 enmascara al pintar, no en el comando; y que estas dos páginas lo
+    traigan es lo que hace que la prueba de arriba mire la máscara."""
+    assert any(DNI in linea for linea in PAGINAS[ruta](demo["admin"]))
+
+
+#: Toda página de la demo, con las entradas por las que un NIF tecleado vuelve
+#: a la pantalla (la caja, el resumen de `buscar`, el motivo de un periodo mal
+#: pedido). `/` y `/retrasos` no tienen ninguna: no listan NIF ni toman texto.
+PAGINAS_SIN_PERSONAS = (
+    "/", "/retrasos", "/metricas", f"/metricas?desde={DNI}", "/cobertura",
+    f"/cobertura?desde={DNI}", "/buscar?q=persona", "/buscar?q=prueba", f"/buscar?q={DNI}",
+    "/buscar?q=12.345.678-Z", f"/ficha?q={DNI}", f"/ficha?q={DNI.lower()}", f"/ficha/{DNI}",
+    "/ficha?q=persona fisica de prueba", f"/preguntar?q=¿qué cobró {DNI}?",
+)
+
+
+@pytest.mark.parametrize("ruta", PAGINAS_SIN_PERSONAS)
+def test_el_nif_de_una_persona_no_llega_al_html_de_ninguna_pagina(demo, ruta):
+    """OD-1: ni en las líneas, ni en la caja, ni en un mensaje de error. Sin
+    sus cuatro primeras cifras, ninguna forma del NIF es legible."""
+    html = demo["cliente"].get(ruta).text
+    assert "12345678" not in html.replace(".", "").replace("-", "").replace(" ", "")
+
+
+@pytest.mark.parametrize("ruta", ("/metricas", "/buscar?q=prueba", "/ficha?q=A08435356"))
+def test_el_nif_de_una_organizacion_sigue_impreso_y_enlazado(demo, ruta):
+    """La máscara sólo toca a las personas: el NIF de una empresa sale entero
+    y enlazado a su ficha, como antes (DW-11)."""
+    html = demo["cliente"].get(ruta).text
+    assert re.search(r'<a href="/ficha/A08435356">(?:nif:)?A08435356</a>', html)
+
+
+@pytest.mark.parametrize("ruta", [*PAGINAS, "/preguntar"])
+def test_cada_pagina_lleva_la_etiqueta_de_los_compromisos_una_vez(demo, ruta):
+    """A9: `base.html` la pone en toda página, fuera de las líneas del
+    comando; y como los constructores de líneas no la llevan, no sale dos
+    veces en las páginas que pintan un comando de dinero."""
+    html = demo["cliente"].get(ruta).text
+    assert html.count(ETIQUETA_COMPROMISOS) == 1
+    assert ETIQUETA_COMPROMISOS not in lineas_de(html)
+
+
+def test_una_pagina_de_error_tambien_lleva_la_etiqueta():
+    respuesta = _cliente_sin_base().get("/metricas")
+    assert respuesta.status_code == 503
+    assert respuesta.text.count(ETIQUETA_COMPROMISOS) == 1
 
 
 def test_la_ficha_con_una_clave_tiene_lineas_de_todas_las_formas(demo):
@@ -312,9 +390,79 @@ def test_un_periodo_mal_pedido_es_un_400_que_dice_la_forma_sin_conectar(params, 
     assert "Traceback" not in respuesta.text
 
 
+@pytest.mark.parametrize("params, motivo", (
+    ({"desde": "2025-13"}, "'2025-13' no es un mes AAAA-MM (de 01 a 12)"),
+    ({"desde": "2025-03", "hasta": "2025-01"}, "2025-03 es posterior a 2025-01"),
+    ({"hasta": "2025-02"}, "hasta sin desde: el periodo empieza por desde"),
+))
+def test_un_periodo_mal_pedido_en_la_cobertura_es_un_400_sin_conectar(params, motivo):
+    # A8b (DA8b-6): `/cobertura` toma el periodo de `/metricas`, y su página de
+    # error dice la forma con su propia ruta.
+    respuesta = _cliente_sin_base().get("/cobertura", params=params)
+    assert respuesta.status_code == 400
+    assert lineas_de(respuesta.text) == [
+        motivo,
+        "el periodo se pide en meses AAAA-MM: /cobertura?desde=AAAA-MM (ese mes) o"
+        " /cobertura?desde=AAAA-MM&hasta=AAAA-MM (de uno a otro, los dos incluidos)",
+    ]
+    assert 'class="aviso-error' in respuesta.text
+
+
+def test_la_cobertura_de_un_mes_dice_su_periodo_y_lleva_la_marca(demo):
+    lineas = lineas_de(demo["cliente"].get("/cobertura", params={"desde": "2025-01"}).text)
+    assert lineas[0] == "## periodo: 2025-01 (1 mes pedido)"
+    assert any(l.endswith(", del periodo]") for l in lineas)
+
+
 def test_la_cabecera_no_dice_un_periodo_escrito_a_mano():
     """`base.html` no tiene datos de los que sacar un periodo; la página de
     inicio dice qué hay cargado (DA8-6)."""
     html = _cliente_sin_base().get("/cobertura").text
     assert "<small>Ayudas (BDNS) y contratos (BOE)</small>" in html
     assert "ene–feb" not in html and "2025" not in html
+
+
+def test_metricas_pinta_los_tres_bloques_de_a5_con_el_rol_de_las_paginas(demo):
+    """A5 (`0035`, DA5-1): el rol de las páginas lee las tres vistas que el chat
+    no ve, y `/metricas` las pinta detrás de `v_metrica_concentracion_organo`.
+    La siembra de `demo`: dos contratos de 1.000,00 del órgano Q2826000H, uno
+    de A08435356 y otro de 12345678Z, sin anuncio en L0; los dos con clave."""
+    respuesta = demo["cliente"].get("/metricas")
+    assert respuesta.status_code == 200
+    lineas = lineas_de(respuesta.text)
+    cabeceras = [l for l in lineas if l.startswith("## v_metrica_")]
+    organo = cabeceras.index("## v_metrica_concentracion_organo [contratos] (1 filas)")
+    assert cabeceras[organo + 1:organo + 4] == [
+        "## v_metrica_concentracion_organo_top3 [contratos] (1 filas)",
+        "## v_metrica_dependencia_adjudicatario [contratos] (2 filas)",
+        "## v_metrica_pares_organo_adjudicatario [contratos] (2 filas)",
+    ]
+    assert "   Q2826000H · 2 · 2000.00 · top3 = 2000.00/2000.00 = 100.000%" in lineas
+    assert ("   A08435356 · 1 · 1 · 1000.00 · principal = 1000.00/1000.00 = 100.000%"
+            " · Q2826000H · 0") in lineas
+    # Sin anuncio en L0, los meses del par son nulos: `-`, nunca 0.
+    assert "   Q2826000H · A08435356 · 1 · 1 · - · 1000.00 · 0" in lineas
+
+
+def test_retrasos_pinta_cada_mes_por_convocante_como_tabla_y_las_companeras_como_medidas(demo):
+    """A6 (diseño DA6-3): la prueba de arriba fija el texto de cada línea, y
+    ésta su forma. Cada mes con convocantes es una tabla cuya cabecera nombra
+    las columnas y cuyas filas son las de la lectura; cada compañera del libro
+    de concesiones, una medida con su barra."""
+    lectura = retrasos.leer_retrasos(demo["admin"])
+    por_mes: dict[str, int] = {}
+    for fila in lectura.por_convocante:
+        por_mes[fila[0]] = por_mes.get(fila[0], 0) + 1
+    assert por_mes and max(por_mes.values()) <= retrasos.MAXIMO_FILAS  # sin corte que contar
+    companeras = [f for libro, f, *_ in lectura.companeras if libro == "concesiones"]
+    assert companeras
+
+    html = demo["cliente"].get("/retrasos").text
+    tablas = [t for t in re.findall(r'<table class="tabla">(.*?)</table>', html, re.S)
+              if "convocante_id" in t.split("</thead>")[0]]
+    assert len(tablas) == len(por_mes)
+    filas = [t.split("<tbody>")[1].count('<tr class="ln">') for t in tablas]
+    assert filas == [por_mes[mes] for mes in sorted(por_mes)]
+    medidas = re.findall(r'<div class="ln medida[^"]*"[^>]*>(.*?)</div>', html, re.S)
+    for figura in companeras:
+        assert any(figura in m for m in medidas), figura

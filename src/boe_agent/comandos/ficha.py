@@ -11,6 +11,10 @@ ninguna línea. Un texto se busca por su nombre en los dos libros (P3b):
 concesiones y contratos del BOE; lo enmascarado o sin NIF nunca tiene
 ficha, sólo se cuenta y se dice en una línea, `linea_sin_ficha`.
 
+Una ficha leída (con filas o vacía) acaba con `ETIQUETA_COMPROMISOS` (A9):
+sus cifras son compromisos, no pagos. La imprime `_main` y no
+`lineas_salida`, porque la página `/ficha` la lleva de `base.html`.
+
 Salidas: 0 ficha impresa; 1 ninguna coincidencia, varias, o una clave (por
 NIF o por nombre) sin filas en ningún libro; 2 sin argumento, entrada con
 `*`, o esquema incompleto. Las dos primeras de 2 salen sin conectar.
@@ -25,6 +29,7 @@ from boe_agent.comandos import cobertura
 from boe_agent.db import ficha
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import EsquemaIncompleto
+from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
 from boe_agent.dominio.entrada_ficha import Enmascarado, clasificar
 
 USO = 'uso: python -m boe_agent.comandos.ficha <NIF | texto>   (p. ej. Q2866001G o "cruz roja")'
@@ -253,6 +258,10 @@ def _main() -> None:
     lineas, codigo = lineas_salida(texto.strip(), resolucion, leida)
     for linea in lineas:
         print(linea)
+    if leida is not None:
+        # Sólo tras una ficha: las candidatas y "ninguna coincide" no
+        # imprimen dinero.
+        print(ETIQUETA_COMPROMISOS)
     if codigo:
         raise SystemExit(codigo)
 

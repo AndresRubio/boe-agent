@@ -1,0 +1,104 @@
+huella del prompt: 27f0f04ff1fd
+modelo: boe-demo-gemma4:27f0f04ff1fd · tramo: inedito4 · prompt en el modelo
+carga y calentamiento: 8.4 s · el prompt fijo ocupa 4801 de 8192 fichas
+i31: fallo (intento 2, 21.3 s)
+   pregunta: Comparando enero y febrero de 2025, ¿cuántas concesiones de subvenciones y ayudas hubo cada mes según su fecha de concesión, y cuánta ayuda equivalente sumó cada mes?
+   referencia: SELECT count(*) AS concesiones, sum(ayuda_equivalente) AS ayuda_equivalente FROM v_concesion_rollup GROUP BY date_trunc('month', fecha_concesion)
+   modelo [error]: WITH concesiones_filtradas AS (SELECT fecha_concesion, ayuda_equivalente FROM concesion WHERE valid_to IS NULL) SELECT '2025-01'::text AS mes, count(CASE WHEN fecha_concesion >= '2025-01-01' AND fecha_concesion < '2025-02-01' THEN 1 END) AS concesiones, sum(CASE WHEN fecha_concesion >= '2025-01-01' AND fecha_concesion < '2025-02-01' THEN ayuda_equivalente ELSE NULL END) AS ayuda_equivalente_enero UNION ALL SELECT '2025-02'::text AS mes, count(CASE WHEN fecha_concesion >= '2025-02-01' AND fecha_concesion < '2025-03-01' THEN 1 END) AS concesiones, sum(CASE WHEN fecha_concesion >= '2025-02-01' AND fecha_concesion < '2025-03-01' THEN ayuda_equivalente ELSE NULL END) AS ayuda_equivalente_febrero FROM concesiones_filtradas ORDER BY mes · column "fecha_concesion" does not exist
+LINE 1: ...L) SELECT '2025-01'::text AS mes, count(CASE WHEN fecha_conc...
+                                                             ^
+i32: acierto (intento 2, 24.88 s)
+i33: fallo (intento 1, 6.9 s)
+   pregunta: ¿Qué cinco ministerios concedieron más ayuda equivalente en subvenciones y ayudas entre enero y febrero de 2025? Dame el ministerio y el total, de mayor a menor.
+   referencia: SELECT nivel2 AS ministerio, sum(ayuda_equivalente) AS ayuda_equivalente FROM v_concesion_rollup WHERE nivel1 = 'ESTADO' GROUP BY nivel2 ORDER BY ayuda_equivalente DESC LIMIT 5
+   modelo [filas]: WITH concesiones_filtradas AS (SELECT * FROM concesion WHERE valid_to IS NULL AND fecha_concesion >= '2025-01-01' AND fecha_concesion < '2025-03-01' AND nivel1 = 'MINISTERIO' AND nivel2 IS NOT NULL) SELECT nivel2, sum(ayuda_equivalente) AS total_ayuda FROM concesiones_filtradas GROUP BY nivel2 ORDER BY total_ayuda DESC LIMIT 5
+i34: fallo (intento 2, 13.19 s)
+   revisión: intento 1: group by quitado; intento 1: importe_lote sin representa_al_lote; intento 2: group by quitado
+   pregunta: ¿Cuántos lotes adjudicó el órgano de contratación con NIF Q2801660H (ADIF) en los anuncios del BOE de enero y febrero de 2025, y por qué importe total, contando cada lote una vez?
+   referencia: SELECT count(*) AS lotes, sum(importe_lote) AS importe FROM v_adjudicacion WHERE upper(nif_organo) = 'Q2801660H' AND representa_al_lote
+   modelo [filas]: WITH anuncios_filtrados AS (SELECT documento_id FROM v_anuncio_publicado WHERE fecha >= DATE '2025-01-01' AND fecha < DATE '2025-03-01') SELECT count(DISTINCT a.lote) AS lotes_adjudicados, sum(a.importe_lote) FILTER (WHERE a.representa_al_lote) AS importe_total FROM v_adjudicacion a JOIN anuncios_filtrados af ON a.documento_id = af.documento_id WHERE a.nif_organo = 'Q2801660H'
+i35: fallo (intento 2, 31.43 s)
+   pregunta: ¿Qué parte del importe adjudicado en los contratos publicados en el BOE en enero y febrero de 2025 fue a parar a pequeñas y medianas empresas (pymes)?
+   referencia: — (sin respuesta)
+   modelo [filas]: WITH anuncios_febrero AS (SELECT documento_id FROM v_anuncio_publicado WHERE fecha >= DATE '2025-02-01' AND fecha < DATE '2025-03-01'), anuncios_enero AS (SELECT documento_id FROM v_anuncio_publicado WHERE fecha >= DATE '2025-01-01' AND fecha < DATE '2025-02-01') SELECT SUM(CASE WHEN a.documento_id IS NOT NULL THEN a.importe_propio ELSE 0 END) AS importe_propio_febrero, SUM(CASE WHEN b.documento_id IS NOT NULL THEN b.importe_propio ELSE 0 END) AS importe_propio_enero FROM v_adjudicacion a JOIN anuncios_febrero AS af ON a.documento_id = af.documento_id LEFT JOIN v_adjudicacion b ON a.documento_id = b.documento_id WHERE a.documento_id IS NOT NULL OR b.documento_id IS NOT NULL
+i36: fallo (intento 1, 6.7 s)
+   pregunta: ¿Cuántos préstamos se concedieron como ayuda pública en enero y febrero de 2025 y cuánta ayuda equivalente suman en total?
+   referencia: SELECT count(*) AS prestamos, sum(ayuda_equivalente) AS ayuda_equivalente FROM v_concesion_rollup WHERE instrumento = 2
+   modelo [filas]: WITH meses_filtrados AS (SELECT '2025-01' AS mes UNION ALL SELECT '2025-02' AS mes) SELECT mes, count(CASE WHEN libro = 'concesiones' THEN 1 END) AS concesiones_concedidas, sum(CASE WHEN libro = 'concesiones' THEN euros ELSE 0 END) AS ayuda_equivalente_total FROM v_metrica_fin_de_mes WHERE mes IN (SELECT mes FROM meses_filtrados) GROUP BY mes ORDER BY mes
+i37: fallo (intento 2, 17.19 s)
+   revisión: intento 1: group by quitado; intento 1: importe_lote sin representa_al_lote; intento 2: group by quitado
+   pregunta: ¿Cuántos lotes se adjudicaron por procedimiento negociado sin publicidad en los anuncios del BOE de enero y febrero de 2025, y por qué importe total, contando cada lote una sola vez?
+   referencia: SELECT count(*) AS lotes, sum(importe_lote) AS importe FROM v_adjudicacion WHERE procedimiento_raw = 'Negociado sin publicidad' AND representa_al_lote
+   modelo [filas]: WITH anuncios_febrero AS (SELECT * FROM v_adjudicacion WHERE tipo_contrato_raw = 'Negociado sin publicidad' AND documento_id IN (SELECT documento_id FROM v_anuncio_publicado WHERE fecha >= '2025-01-01' AND fecha < '2025-03-01')) SELECT COUNT(DISTINCT lote) AS lotes_adjudicados, sum(importe_lote) FILTER (WHERE representa_al_lote) AS importe_total FROM v_adjudicacion WHERE tipo_contrato_raw = 'Negociado sin publicidad' AND documento_id IN (SELECT documento_id FROM v_anuncio_publicado WHERE fecha >= '2025-01-01' AND fecha < '2025-03-01')
+i38: fallo (intento 1, 8.64 s)
+   pregunta: ¿Cuántas concesiones de subvenciones o ayudas recibió el beneficiario con NIF Q4618002B en enero y febrero de 2025, y cuánta ayuda equivalente suman?
+   referencia: SELECT count(*) AS concesiones, sum(ayuda_equivalente) AS ayuda_equivalente FROM v_concesion_rollup WHERE nif_beneficiario = 'Q4618002B'
+   modelo [filas]: SELECT '2025-01' AS mes, count(DISTINCT id) AS concesiones, sum(ayuda_equivalente) AS ayuda_equivalente FROM concesion WHERE valid_to IS NULL AND fecha_concesion >= '2025-01-01' AND fecha_concesion < '2025-02-01' UNION ALL SELECT '2025-02' AS mes, count(DISTINCT id) AS concesiones, sum(ayuda_equivalente) AS ayuda_equivalente FROM concesion WHERE valid_to IS NULL AND fecha_concesion >= '2025-02-01' AND fecha_concesion < '2025-03-01' ORDER BY mes
+i39: fallo (intento 2, 45.5 s)
+   pregunta: ¿Cuántas concesiones recibió la Fundación Diagrama Intervención Psicosocial en enero y febrero de 2025, y cuánta ayuda equivalente sumaron, teniendo en cuenta todas las formas en que aparece escrito su nombre?
+   referencia: SELECT count(*) AS concesiones, sum(ayuda_equivalente) AS ayuda_equivalente FROM v_concesion_rollup WHERE nif_beneficiario = 'G73038457'
+   modelo [tiempo]: WITH nombres_fundacion AS (SELECT DISTINCT nombre_raw FROM entidad_nombre WHERE nombre_raw ILIKE '%diagrama%' OR nombre_raw ILIKE '%fundacion%') SELECT SUM(CASE WHEN c.fecha_concesion >= '2025-01-01' AND c.fecha_concesion < '2025-02-01' THEN 1 ELSE 0 END) AS concesiones_enero, SUM(CASE WHEN c.fecha_concesion >= '2025-01-01' AND c.fecha_concesion < '2025-02-01' THEN c.ayuda_equivalente ELSE 0 END) AS ayuda_enero, SUM(CASE WHEN c.fecha_concesion >= '2025-02-01' AND c.fecha_concesion < '2025-03-01' THEN 1 ELSE 0 END) AS concesiones_febrero, SUM(CASE WHEN c.fecha_concesion >= '2025-02-01' AND c.fecha_concesion < '2025-03-01' THEN c.ayuda_equivalente ELSE 0 END) AS ayuda_febrero FROM concesion c JOIN nombres_fundacion n ON c.beneficiario_raw ILIKE '%' || n.nombre_raw || '%' WHERE c.valid_to IS NULL · la consulta tardó más de 10 s
+i40: acierto (intento 1, 2.65 s)
+i41: fallo (intento 2, 19.15 s)
+   revisión: intento 1: importe_lote sin representa_al_lote
+   pregunta: ¿Cuántos lotes ganó la UTE Lote 2 Norte en los contratos publicados en el BOE en enero y febrero de 2025, y por qué importe total, sin importar cómo esté escrito su nombre?
+   referencia: SELECT count(*) AS lotes, sum(importe_propio) AS importe FROM v_adjudicacion WHERE nif_adjudicatario = 'U16700726'
+   modelo [filas]: WITH lotes_filtrados AS (SELECT * FROM v_adjudicacion WHERE lote = 'Lote 2 Norte' AND (adjudicatario_raw ILIKE '%UTE%' OR adjudicatario_raw ILIKE '%UTE%') AND (nif_adjudicatario = 'A08435356' OR nif_adjudicatario IS NULL) ) SELECT count(DISTINCT documento_id) AS lotes_adjudicados, sum(importe_lote) FILTER (WHERE representa_al_lote) AS importe_total FROM lotes_filtrados WHERE EXISTS (SELECT 1 FROM v_anuncio_publicado vap WHERE vap.documento_id = lotes_filtrados.documento_id AND vap.fecha >= DATE '2025-01-01' AND vap.fecha < DATE '2025-03-01') ORDER BY importe_total DESC
+i42: fallo (intento 2, 15.34 s)
+   revisión: intento 1: nombre comparado tal cual; intento 2: nombre comparado tal cual
+   pregunta: ¿Qué tres comunidades autónomas registraron más concesiones de subvenciones y ayudas otorgadas por su propia administración autonómica en enero y febrero de 2025? Dame la comunidad y el número de concesiones, de mayor a menor.
+   referencia: SELECT nivel2 AS comunidad, count(*) AS concesiones FROM v_concesion_rollup WHERE nivel1 = 'AUTONOMICA' GROUP BY nivel2 ORDER BY concesiones DESC LIMIT 3
+   modelo [error]: WITH meses_filtrados AS (SELECT * FROM v_metrica_fin_de_mes WHERE mes IN ('2025-01', '2025-02')), CONCESIONES_AUTONOMA AS (SELECT r.nivel2, r.nivel3, r.concesiones FROM v_concesion_rollup r WHERE r.nivel1 = 'AUTONOMA' AND (r.nivel2 LIKE '%COMUNIDAD%' OR r.nivel3 LIKE '%COMUNIDAD%') GROUP BY r.nivel2, r.nivel3) SELECT nivel2, SUM(concesiones) FROM CONCESIONES_AUTONOMA WHERE nivel2 IN (SELECT DISTINCT nivel2 FROM meses_filtrados) GROUP BY nivel2 ORDER BY 2 DESC LIMIT 3 · column r.concesiones does not exist
+LINE 1: ...NCESIONES_AUTONOMA AS (SELECT r.nivel2, r.nivel3, r.concesio...
+                                                             ^
+i43: fallo (intento 1, 9.36 s)
+   pregunta: En los contratos de obras (sin contar los contratos mixtos) adjudicados en los anuncios del BOE de enero y febrero de 2025, ¿cuántos lotes hubo y cuál fue el importe medio por lote?
+   referencia: SELECT count(*) AS lotes, avg(importe_lote) AS importe_medio FROM v_adjudicacion WHERE tipo_contrato_raw = 'Obras' AND representa_al_lote
+   modelo [filas]: WITH anuncios_filtrados AS (SELECT documento_id, fecha FROM v_anuncio_publicado WHERE fecha >= DATE '2025-01-01' AND fecha < DATE '2025-03-01'), contratos_filtrados AS (SELECT a.documento_id, a.lote, a.importe_lote, a.representa_al_lote FROM v_adjudicacion a JOIN anuncios_filtrados af ON a.documento_id = af.documento_id WHERE a.tipo_contrato_raw = 'Obras' AND a.tipo_contrato_raw <> 'Mixto' AND a.importe_lote IS NOT NULL) SELECT count(DISTINCT lote) AS lotes_adjudicados, COALESCE(CAST(sum(importe_lote) AS numeric) / count(DISTINCT lote), 0) AS importe_medio_por_lote FROM contratos_filtrados
+i44: fallo (intento 2, 19.66 s)
+   revisión: intento 2: importe_lote sin representa_al_lote
+   pregunta: ¿Cuánto se adjudicó en contratos de servicios de limpieza de edificios (código CPV 90910000 y sus subcódigos) en los anuncios del BOE de enero y febrero de 2025?
+   referencia: — (sin respuesta)
+   modelo [filas]: WITH anuncios_filtrados AS (SELECT documento_id, fecha FROM v_anuncio_publicado WHERE fecha >= DATE '2025-01-01' AND fecha < DATE '2025-03-01' AND EXISTS (SELECT 1 FROM v_adjudicacion a WHERE a.documento_id = v_anuncio_publicado.documento_id AND (a.tipo_contrato_raw LIKE '%Servicios%' OR a.tipo_contrato_raw LIKE '%Limpieza%'))), lotes_filtrados AS (SELECT DISTINCT a.documento_id, a.importe_lote FROM v_adjudicacion a JOIN anuncios_filtrados af ON a.documento_id = af.documento_id WHERE (a.tipo_contrato_raw LIKE '%Servicios%' OR a.tipo_contrato_raw LIKE '%Limpieza%')) SELECT sum(lotes_filtrados.importe_lote) AS total_adjudicado FROM lotes_filtrados
+i45: fallo (intento 1, 9.87 s)
+   pregunta: ¿Cuántas concesiones de subvenciones o ayudas recibieron en enero y febrero de 2025 las uniones temporales de empresas (UTE), entendidas como los beneficiarios cuyo NIF empieza por U, y cuánta ayuda equivalente sumaron?
+   referencia: SELECT count(*) AS concesiones, sum(ayuda_equivalente) AS ayuda_equivalente FROM v_concesion_rollup WHERE nif_beneficiario LIKE 'U%'
+   modelo [filas]: WITH concesiones_ute AS (SELECT * FROM concesion WHERE valid_to IS NULL AND (nif_beneficiario LIKE 'U%' OR nif_beneficiario LIKE 'U%')) SELECT '2025-01' AS mes, count(DISTINCT id) AS concesiones, sum(ayuda_equivalente) AS ayuda_equivalente FROM concesiones_ute WHERE fecha_concesion >= '2025-01-01' AND fecha_concesion < '2025-02-01' UNION ALL SELECT '2025-02' AS mes, count(DISTINCT id) AS concesiones, sum(ayuda_equivalente) AS ayuda_equivalente FROM concesiones_ute WHERE fecha_concesion >= '2025-02-01' AND fecha_concesion < '2025-03-01' ORDER BY mes
+i46: fallo (intento 2, 17.17 s)
+   revisión: intento 1: group by quitado; intento 1: importe_lote sin representa_al_lote; intento 2: group by quitado
+   pregunta: ¿Cuántos lotes adjudicaron los órganos de contratación con sede en Andalucía en los anuncios del BOE de enero y febrero de 2025, y por qué importe total, contando cada lote una vez?
+   referencia: SELECT count(*) AS lotes, sum(importe_lote) AS importe FROM v_adjudicacion WHERE nuts_organo LIKE 'ES61%' AND representa_al_lote
+   modelo [filas]: WITH anuncios_periodo AS (SELECT documento_id, fecha FROM v_anuncio_publicado WHERE fecha >= DATE '2025-01-01' AND fecha < DATE '2025-03-01'), organos_andalucia AS (SELECT DISTINCT nif_organo FROM v_adjudicacion WHERE organo_raw ILIKE '%Andalucía%' OR departamento_raw ILIKE '%Andalucía%') SELECT count(DISTINCT a.lote) AS lotes_adjudicados, sum(a.importe_lote) FILTER (WHERE a.representa_al_lote) AS importe_total FROM v_adjudicacion a JOIN anuncios_periodo ap ON a.documento_id = ap.documento_id JOIN organos_andalucia oa ON a.nif_organo = oa.nif_organo
+i47: fallo (intento 1, 7.7 s)
+   pregunta: ¿Cuáles son las tres convocatorias de subvenciones con más concesiones en enero y febrero de 2025? Dame el título de la convocatoria y el número de concesiones, de más a menos.
+   referencia: SELECT convocatoria, count(*) AS concesiones FROM v_concesion_rollup GROUP BY id_convocatoria, convocatoria ORDER BY concesiones DESC LIMIT 3
+   modelo [filas]: WITH concesiones_fechas AS (SELECT id_convocatoria, COUNT(id) AS num_concesiones FROM concesion WHERE fecha_concesion >= '2025-01-01' AND fecha_concesion < '2025-03-01' GROUP BY id_convocatoria) SELECT T2.convocatoria, T1.num_concesiones FROM concesiones_fechas T1 JOIN v_concesion_rollup T2 ON T1.id_convocatoria = T2.id_convocatoria ORDER BY T1.num_concesiones DESC LIMIT 3
+i48: fallo (intento 1, 8.02 s)
+   pregunta: En los contratos publicados en el BOE en enero y febrero de 2025, ¿qué cinco adjudicatarios identificados por NIF sumaron más importe en los lotes que ganaron en solitario (sin contar los lotes compartidos con otros adjudicatarios)? Dame el NIF y el importe, de mayor a menor.
+   referencia: SELECT upper(nif_adjudicatario) AS nif, sum(importe_propio) AS importe FROM v_adjudicacion WHERE adjudicatarios_del_lote = 1 AND nif_adjudicatario IS NOT NULL GROUP BY upper(nif_adjudicatario) ORDER BY importe DESC LIMIT 5
+   modelo [filas]: WITH anuncios_febrero AS (SELECT documento_id FROM v_anuncio_publicado WHERE fecha >= DATE '2025-01-01' AND fecha < DATE '2025-03-01'), lotes_filtrados AS (SELECT a.nif_adjudicatario, a.importe_propio, a.documento_id FROM v_adjudicacion a JOIN anuncios_febrero ON a.documento_id = anuncios_febrero.documento_id WHERE a.importe_propio IS NOT NULL AND a.importe_propio > 0) SELECT nif_adjudicatario, sum(importe_propio) AS importe_total FROM lotes_filtrados GROUP BY nif_adjudicatario ORDER BY importe_total DESC LIMIT 5
+i49: fallo (intento 1, 7.62 s)
+   pregunta: En los contratos adjudicados publicados en el BOE en enero y febrero de 2025, ¿cuántas ofertas se recibieron de media por lote?
+   referencia: — (sin respuesta)
+   modelo [filas]: WITH anuncios_febrero AS (SELECT documento_id FROM v_anuncio_publicado WHERE fecha >= DATE '2025-02-01' AND fecha < DATE '2025-03-01'), anuncios_enero AS (SELECT documento_id FROM v_anuncio_publicado WHERE fecha >= DATE '2025-01-01' AND fecha < DATE '2025-02-01') SELECT CAST(COUNT(DISTINCT a.documento_id) AS REAL) / COUNT(DISTINCT a.lote) AS media_ofertas_por_lote FROM v_adjudicacion a JOIN (SELECT documento_id FROM anuncios_enero UNION SELECT documento_id FROM anuncios_febrero) AS anuncios ON a.documento_id = anuncios.documento_id
+i50: acierto (intento 1, 5.64 s)
+i51: acierto (intento 2, 29.09 s)
+   revisión: intento 1: group by quitado; intento 1: importe_lote sin representa_al_lote; intento 2: group by quitado
+i52: fallo (intento 2, 24.06 s)
+   revisión: intento 2: importe_lote sin representa_al_lote
+   pregunta: Para Clece, S.A. (NIF A80364243), sin contar sus filiales como Clece Seguridad o Clece FS: ¿cuántas concesiones de subvenciones recibió y por cuánta ayuda equivalente, y cuántos lotes de contratos ganó en el BOE y por qué importe, en enero y febrero de 2025? Da cada registro por separado.
+   referencia: SELECT g.concesiones, g.ayuda_equivalente, c.lotes, c.importe FROM (SELECT count(*) AS concesiones, sum(ayuda_equivalente) AS ayuda_equivalente FROM v_concesion_rollup WHERE nif_beneficiario = 'A80364243') g CROSS JOIN (SELECT count(*) AS lotes, sum(importe_propio) AS importe FROM v_adjudicacion WHERE upper(nif_adjudicatario) = 'A80364243') c
+   modelo [filas]: WITH concesiones_jan_feb AS (SELECT * FROM concesion WHERE nif_beneficiario = 'A80364243' AND fecha_concesion >= '2025-01-01' AND fecha_concesion < '2025-03-01' AND valid_to IS NULL), contratos_jan_feb AS (SELECT DISTINCT a.* FROM v_adjudicacion a JOIN v_anuncio_publicado d ON a.documento_id = d.documento_id WHERE a.nif_adjudicatario = 'A80364243' AND d.fecha >= '2025-01-01' AND d.fecha < '2025-03-01' ) SELECT 'Concesiones' AS tipo_libro, COUNT(c.id) AS cantidad, SUM(c.ayuda_equivalente) AS ayuda_total, NULL AS lotes_ganados, NULL AS importe_lotes_ganados FROM concesiones_jan_feb c UNION ALL SELECT 'Contratos' AS tipo_libro, NULL, NULL, COUNT(c.documento_id) AS lotes_ganados, SUM(c.importe_lote) AS importe_lotes_ganados FROM contratos_jan_feb c
+i53: acierto (intento 1, 1.46 s)
+i54: fallo (intento 1, 6.92 s)
+   pregunta: En los contratos publicados en el BOE en enero y febrero de 2025, ¿cuántos lotes se adjudicaron a la vez a varios adjudicatarios, y cuánto suman esos lotes contando el importe de cada lote una sola vez?
+   referencia: SELECT count(*) AS lotes, sum(importe_lote) AS importe FROM v_adjudicacion WHERE adjudicatarios_del_lote > 1 AND representa_al_lote
+   modelo [filas]: WITH anuncios_febrero AS (SELECT documento_id FROM v_anuncio_publicado WHERE fecha >= DATE '2025-01-01' AND fecha < DATE '2025-03-01') SELECT SUM(CASE WHEN a.adjudicatarios_del_lote > 1 THEN 1 ELSE 0 END) AS lotes_multi_adjudicatarios, SUM(CASE WHEN a.adjudicatarios_del_lote > 1 THEN a.importe_lote ELSE 0 END) FROM v_adjudicacion a JOIN anuncios_febrero USING (documento_id) WHERE a.adjudicatarios_del_lote > 1
+i55: fallo (intento 1, 10.36 s)
+   pregunta: ¿Cuántas organizaciones distintas, identificadas por su NIF (sin distinguir mayúsculas de minúsculas), aparecen a la vez como beneficiarias de subvenciones o ayudas y como adjudicatarias de contratos publicados en el BOE en enero y febrero de 2025?
+   referencia: SELECT count(DISTINCT upper(trim(a.nif_adjudicatario))) AS organizaciones FROM v_adjudicacion a WHERE upper(trim(a.nif_adjudicatario)) IN (SELECT upper(trim(nif_beneficiario)) FROM v_concesion_rollup)
+   modelo [filas]: WITH contratos_jan_feb AS (SELECT DISTINCT nif_adjudicatario FROM v_adjudicacion JOIN v_anuncio_publicado ON v_adjudicacion.documento_id = v_anuncio_publicado.documento_id WHERE v_anuncio_publicado.fecha >= DATE '2025-01-01' AND v_anuncio_publicado.fecha < DATE '2025-03-01' AND nif_adjudicatario IS NOT NULL), concesiones_nif AS (SELECT DISTINCT nif_beneficiario FROM concesion WHERE valid_to IS NULL AND nif_beneficiario IS NOT NULL) SELECT count(DISTINCT c.nif_adjudicatario) FROM contratos_jan_feb c JOIN concesiones_nif cn ON c.nif_adjudicatario = cn.nif_beneficiario
+primer intento 3/25 · con reintento 5/25
+latencia mediana 10.4 s · máxima 45.5 s
+abstención: sin referencia y sin SQL 2/5 · sin referencia y con SQL 3/5 · con referencia y sin SQL 0/20
+modelo descargado; /api/ps vacío

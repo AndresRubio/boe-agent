@@ -10,8 +10,8 @@
 
 ## Global Constraints
 
-- **Frozen migrations:** `0001`–`0029` are applied and frozen; never edit them. S9e adds exactly one migration, `migraciones/0030_cuarentena_parcial.sql`, which never DELETEs.
-- **Exact view texts:**
+- Frozen migrations: `0001`–`0029` are applied and frozen; never edit them. S9e adds exactly one migration, `migraciones/0030_cuarentena_parcial.sql`, which never DELETEs.
+- Exact view texts:
   - The changed row is `('contratos', 'cuarentena', NULL, …)`.
     - Its numerator is `count(DISTINCT documento_id)` of `contrato_cuarentena WHERE resuelta_en IS NULL`.
     - Its denominator is `count(DISTINCT documento_id)` over the `UNION` of current `contrato` (`valid_to IS NULL`) and open `contrato_cuarentena`.
@@ -20,18 +20,18 @@
     - Its numerator is the open-quarantine announcements that also have a current contract.
     - Its denominator is the open-quarantine announcements.
     - Its population is literally `'anuncios en cuarentena abierta (con algun contrato vigente: lotes escritos en esta u otra pasada, o versiones anteriores que siguen vigentes)'`.
-- **`parciales`:**
-  - **Meaning:** an announcement quarantined through the rejected-lot path (`if rechazados:`) after at least one of its lots came back from `guardar_contrato` in the same pass, written or already current and unchanged (`sin cambios`). It is a subset of `cuarentenados`.
-  - **Day guard:** it fires on `cuarentenados - parciales == formalizaciones`.
-  - **Range guard:** it keeps comparing the full `cuarentenados`.
-  - **Printed text:** the parenthesis in `_informar` becomes `({reabiertas} de ellas ya se habían dado por resueltas, {parciales} con lotes escritos)`.
-- **Guard script:** `tests/guardas/test_importe_no_se_agrega.py` scans raw text, comments included. No `sum(`/`avg(`/`min(`/`max(` may be followed by a bare `importe`.
-- **No live access:** no network, no live request, nothing against the dev database on 5433 (tests use their own container).
-- **Spanish:** code, comments and messages are in Spanish, matching the surrounding files. Docstrings carry a "Por qué".
-- **Running tests:**
+- `parciales`:
+  - Meaning: an announcement quarantined through the rejected-lot path (`if rechazados:`) after at least one of its lots came back from `guardar_contrato` in the same pass, written or already current and unchanged (`sin cambios`). It is a subset of `cuarentenados`.
+  - Day guard: it fires on `cuarentenados - parciales == formalizaciones`.
+  - Range guard: it keeps comparing the full `cuarentenados`.
+  - Printed text: the parenthesis in `_informar` becomes `({reabiertas} de ellas ya se habían dado por resueltas, {parciales} con lotes escritos)`.
+- Guard script: `tests/guardas/test_importe_no_se_agrega.py` scans raw text, comments included. No `sum(`/`avg(`/`min(`/`max(` may be followed by a bare `importe`.
+- No live access: no network, no live request, nothing against the dev database on 5433 (tests use their own container).
+- Spanish: code, comments and messages are in Spanish, matching the surrounding files. Docstrings carry a "Por qué".
+- Running tests:
   - Use `PYTHONDONTWRITEBYTECODE=1 uv run pytest -q -p no:cacheprovider …`, with Bash timeout 600000, in the foreground. Never poll a background run with `until tail | grep`.
   - After restoring a mutation, `touch` the file. BSD `sed -i` can silently no-op, so re-check any mutation that stays green.
-- **Commits:**
+- Commits:
   - Commit by explicit path with `git -c user.name=AndresRubio -c user.email=2109109+AndresRubio@users.noreply.github.com commit …`.
   - The message ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
   - Never `git stash`.
@@ -48,8 +48,8 @@
 - Any test pinning the migration count or the latest migration: find them with `grep -rn "0029" tests`.
 
 - [ ] **Step 1: Failing tests.**
-  - **Text test:** pin `0030`'s rows against `0029`'s, row by row. Use `FILAS_CAMBIADAS = {'cuarentena': <new text>}` and `FILAS_ANADIDAS = [<companion row text>]`, inserted right after `cuarentena`. Everything else is equal.
-  - **Behaviour test** (DB container, through the real tables), on these announcements:
+  - Text test: pin `0030`'s rows against `0029`'s, row by row. Use `FILAS_CAMBIADAS = {'cuarentena': <new text>}` and `FILAS_ANADIDAS = [<companion row text>]`, inserted right after `cuarentena`. Everything else is equal.
+  - Behaviour test (DB container, through the real tables), on these announcements:
     - A: fully quarantined. It has an open row and no contract.
     - B: partly written. It has one current contract and an open `contrato_incoherente` row.
     - C: clean. It has current contracts only.
@@ -58,8 +58,8 @@
     - F: resolved, with a contract. It has a current contract and a resolved row.
 
     Expected rows:
-    - `cuarentena` = **3 / 5**: open A, B, D; attempted A, B, C, D, F. The 0029 formula gives 3 / 7, with B and D counted twice. **Recompute this figure from the fixture you actually build and say the derivation in a comment.** It must not be copied from a run.
-    - `cuarentena con contrato vigente` = **2 / 3** (B and D).
+    - `cuarentena` = 3 / 5: open A, B, D; attempted A, B, C, D, F. The 0029 formula gives 3 / 7, with B and D counted twice. **Recompute this figure from the fixture you actually build and say the derivation in a comment.** It must not be copied from a run.
+    - `cuarentena con contrato vigente` = 2 / 3 (B and D).
     - With no open quarantine, `cuarentena con contrato vigente` is `0 / 0`.
 
     Build the rows through `db/contratos.py`'s `guardar_contrato`, `poner_en_cuarentena` and `marcar_cuarentena_resuelta` where possible, as the existing `test_vistas.py` classes do.
@@ -70,27 +70,27 @@
   - Put the denominator back to the sum.
   - Drop `resuelta_en IS NULL` from the union's quarantine branch.
   - Drop `resuelta_en IS NULL` from the companion's numerator.
-- [ ] **Step 6:** Run the full suite as two foreground runs: `tests/db`, then `--ignore=tests/db`. **Commit** with the message `S9e, tarea 1: 0030, la cuota de cuarentena de contratos cuenta cada anuncio una vez y nombra los que siguen con contrato vigente`.
+- [ ] **Step 6:** Run the full suite as two foreground runs: `tests/db`, then `--ignore=tests/db`. Commit with the message `S9e, tarea 1: 0030, la cuota de cuarentena de contratos cuenta cada anuncio una vez y nombra los que siguen con contrato vigente`.
 
 ### Task 2: `proyeccion_boe` counts `parciales`; the day guard ignores them
 
 **Files:** `src/boe_agent/comandos/proyeccion_boe.py`; `tests/comandos/test_proyeccion_boe.py`. The existing helper `_rechazar_el_lote` there makes a lot fail in the database.
 
 - [ ] **Step 1: Failing tests.**
-  - **`proyectar_ventana`:**
+  - `proyectar_ventana`:
     - One announcement with a rejected lot and a good lot gives `cuarentenados == 1`, `parciales == 1` and `contratos == 1`.
     - One announcement with every lot rejected gives `cuarentenados == 1` and `parciales == 0`.
     - A parser quarantine gives `parciales == 0`.
     - A repeated-key quarantine gives `parciales == 0`.
-  - **Day guard** (pure function):
+  - Day guard (pure function):
     - `formalizaciones=2, cuarentenados=2, parciales=1` does **not** raise.
     - `parciales=0` raises as today.
     - Its default `parciales=0` keeps every existing call valid.
-  - **Range guard** (pure function):
+  - Range guard (pure function):
     - Above the threshold it raises whatever `parciales` is.
     - Its message names `P de ellas con lotes escritos` when `P > 0`.
     - The value is stored on `ParadaDelRango`.
-  - **Printed lines:**
+  - Printed lines:
     - The per-window line carries the new parenthesis.
     - The one-window stderr line names `P`.
     - The end-of-range line names `P` when `P > 0`.
@@ -107,7 +107,7 @@
   - `parciales` counted on the parser-quarantine path.
   - The day guard back to `cuarentenados == formalizaciones`.
   - The range guard comparing `cuarentenados - parciales`.
-- [ ] **Step 6:** Run the full suite as two runs. **Commit** with the message `S9e, tarea 2: proyeccion_boe cuenta los anuncios con lotes escritos y en cuarentena; la guarda de día no los cuenta como día entero`.
+- [ ] **Step 6:** Run the full suite as two runs. Commit with the message `S9e, tarea 2: proyeccion_boe cuenta los anuncios con lotes escritos y en cuarentena; la guarda de día no los cuenta como día entero`.
 
 ### Task 3: Review, merge, 5433, records (controller)
 

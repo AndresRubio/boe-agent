@@ -21,16 +21,16 @@ API. Run tests with `uv run pytest` from the worktree, foreground, Bash timeout 
    `v_metrica_*` re-created from their last definitions (`0019`, `0027`, `0029`; find each with
    `tests/apoyo/migracion_texto.ultima_que_define_vista`) plus only the period predicate, per
    design DA8-2/DA8-3. Header comment in the house style (what, why, the design §).
-3. Tests, in `tests/db/test_periodo.py` (new) — design §3's list, seeded with the existing
+3. Tests, in `tests/db/test_periodo.py` (new): design §3's list, seeded with the existing
    helpers of `tests/db/test_metricas.py`. The "same rows as before" test compares each view
    with no setting against the same view with a period covering every seeded date AND against
    a fixture whose expected rows are computed by the existing behaviour tests (those must stay
    green untouched).
 4. `tests/db/test_definiciones_vigentes.py` must pass unedited. If one of its rules does not
-   fit (e.g. "every UNION branch starts with libro"), stop and report rather than editing it.
+   fit (e.g. "every UNION branch starts with libro"), stop and report. Do not edit it.
 5. `despliegue/roles_demo.sql` / `pregunta/esquema.py`: if a test shows the pages or chat role
    cannot read a metric view because of the helper views, fix the grants there (generated
-   block + test) — do not add the helpers to the chat's relations.
+   block + test). Do not add the helpers to the chat's relations.
 
 ## Task 2 — `metricas [AAAA-MM [AAAA-MM]]`
 
@@ -39,8 +39,7 @@ API. Run tests with `uv run pytest` from the worktree, foreground, Bash timeout 
 `lectura.leer_varias` in one transaction, issuing the two `SET LOCAL` first (values from
 `datetime.date`, never from raw text); the period block (DA8-4) built from `v_cobertura`'s
 `ventanas del mes barridas` and `completitud del sumario` rows in range, reusing
-`comandos/ficha.py`'s formatting rather than copying it; the companions' header under a
-period. Keep `lineas_informe`'s existing callers working (web, tests). Tests in
+`comandos/ficha.py`'s formatting; the companions' header under a period. Keep `lineas_informe`'s existing callers working (web, tests). Tests in
 `tests/comandos/test_metricas.py` (and a new class if clearer).
 
 ## Task 3 — the web

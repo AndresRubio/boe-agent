@@ -13,7 +13,8 @@ parámetros: el texto que busca el usuario.
 consultas compartan una sola instantánea: `leer_varias` abre UNA transacción
 `REPEATABLE READ, READ ONLY` para todas ellas, en vez de una por consulta.
 `comandos/metricas.py` (A8) la usa también, y le pasa además los dos ajustes
-del periodo (`ajustes`), que sólo valen dentro de esa transacción.
+del periodo (`ajustes`), que sólo valen dentro de esa transacción; desde A8b
+también `comandos/cobertura.py`, cuando se le pide un periodo.
 
 Invariantes:
 - El esquema se comprueba ANTES de consultar: un esquema a medias sale como

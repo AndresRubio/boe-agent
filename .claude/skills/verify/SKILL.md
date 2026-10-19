@@ -7,7 +7,7 @@ description: How to verify a boe-agent change at its real surfaces (the `python 
 
 Surfaces: the `python -m boe_agent.comandos.*` commands and the demo web app.
 
-**Never run these — they send requests to BDNS or BOE, and only the owner launches them:**
+**Never run these. They send requests to BDNS or BOE, and only the owner launches them:**
 `taxonomias`, `ingesta_de_un_dia`, `barrido`, `barrido_boe`, `recogida_boe`, `conciliacion`
 and `cola procesar`. The `--completitud` mode of `barrido` and `barrido_boe` is the exception:
 it reads the database and sends nothing. `AGENTS.md`'s Commands block tags every command
@@ -36,9 +36,9 @@ docker run -d --rm --name verify-clone -e POSTGRES_USER=boe -e POSTGRES_PASSWORD
 docker exec boe-agent-db-1 pg_dump -U boe -d boe -Fc | docker exec -i verify-clone pg_restore -U boe -d boe --no-owner
 ```
 
-The restore reports 6 ignored errors: a pgvector `chunk` table that is not part of the migrations. Harmless.
+The restore reports 6 ignored errors: a pgvector `chunk` table that is not part of the migrations. They are harmless.
 Point `BOE_AGENT_DSN` at `127.0.0.1:55433`. Useful ranges: `proyeccion 2025-01-15 2025-01-17`,
-`proyeccion_boe 2025-01-01 2025-01-07` (4 holiday/Sunday windows fail, exit 1, expected).
+`proyeccion_boe 2025-01-01 2025-01-07` (exit 0 since 2026-10-16, B11: its 4 holiday/Sunday windows are `vacias_por_la_fuente`, not failures).
 
 For a refactor, the strongest evidence is old against new: `git worktree add --detach <scratch>/antes <base>`,
 `uv sync --extra dev` there, then run the same command list against the clone with each tree and `diff` the
@@ -47,10 +47,10 @@ Clean up afterwards: `docker rm -f verify-clone`, `git worktree remove --force <
 
 ## Web demo
 
-`preview_start {name: "demo-web"}` (5434 + Ollama `boe-demo-gemma4:3ef39f777eb8`). `.claude/launch.json`
+`preview_start {name: "demo-web"}` (5434 + Ollama `boe-demo-gemma4:27f0f04ff1fd`; 5434 rebuilt after O-7 on 2026-10-19, at `0037`). `.claude/launch.json`
 is local and not in git; on a fresh machine create a `demo-web` entry that runs `AGENTS.md`'s
 `comandos.web` line with the two DSNs of `despliegue/LEEME.md` (*Conexiones*) and
-`BOE_DEMO_MODELO=boe-demo-gemma4:3ef39f777eb8`, through `uv run --extra web`, on port 8000.
+`BOE_DEMO_MODELO=boe-demo-gemma4:27f0f04ff1fd`, through `uv run --extra web`, on port 8000.
 The first start sometimes never binds port 8000 and logs nothing: stop it and start it again.
 Pages: `/`, `/metricas` (8 tables), `/cobertura`, `/retrasos`, `/buscar?q=`, `/ficha?q=` (2 tables),
 `/preguntar?q=` (chat, a few seconds per question). Drive the chat through the form at least once.

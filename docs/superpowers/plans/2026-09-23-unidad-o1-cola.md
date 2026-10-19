@@ -25,7 +25,7 @@ la red · Por qué).
   (no `DELETE`/`TRUNCATE`/`DROP` in `0021`; `0020`'s `v_cobertura` body is a prefix of
   `0021`'s, i.e. earlier rows untouched); add the two figuras to
   `tests/db/test_vistas.py`'s pinned `figuras` set for `concesiones` (only `concesiones`
-  is pinned there — check the test) and a seeded test: 1 `dead_letter` + 2 `hecho` for
+  is pinned there; check the test) and a seeded test: 1 `dead_letter` + 2 `hecho` for
   `bdns` → `1/3`; empty table → `0/0`, a row, not absent.
 - Frozen check: `git diff --stat migraciones/` shows only the new file (O1-C8).
 - Commit: `migraciones/0021_cola_de_trabajo.sql tests/db/test_cola_esquema.py
@@ -41,7 +41,7 @@ la red · Por qué).
   `autocommit=True` with `ValueError` like `migraciones.aplicar`. `reclamar`, `completar`,
   `fallar` commit; `encolar` and `reparto` do not.
 - Criteria O1-C1, C2, C3 (the dataclass path; the `v_cobertura` pair is Task 1's), C4, C6.
-  O1-C1 needs **two connections** to the same test database: open a second
+  O1-C1 needs two connections to the same test database: open a second
   `psycopg.connect(conexion_bd.info.dsn)`; first connection claims inside an open
   transaction (call the SQL directly or `reclamar` with a monkeypatched commit) and the
   second must return the other item within `SET statement_timeout = '2s'`.
@@ -53,7 +53,7 @@ la red · Por qué).
 - Design §2.4. Sub-commands `encolar`, `procesar`, `estado`. `procesar` runs each item
   through `barrido.barrer(conn, cliente, desde=v, hasta=v)` / `barrido_boe.barrer(...)`;
   decide `completar` vs `fallar` from the resumen: expose the exit-motivo logic publicly
-  (`barrido.motivos_de_salida(resumen)` and `barrido_boe.motivos_de_salida(resumen)` —
+  (`barrido.motivos_de_salida(resumen)` and `barrido_boe.motivos_de_salida(resumen)`:
   rename the private functions and keep a one-line alias with the old name so nothing else
   moves), `fallar(error="; ".join(motivos))` when non-empty. A `_BUGS_QUE_NO_SE_ANOTAN`
   exception: `fallar` with its text, then re-raise. Output lines and exit codes exactly as
@@ -61,7 +61,7 @@ la red · Por qué).
   never `aplicar` (O1-C9).
 - `AGENTS.md`: "**Sixteen entry points**" + list item 16 `comandos.cola`; the
   "applies pending migrations first, except …" sentence gains `cola estado`;
-  `tests/apoyo/test_puntos_de_entrada.py` `NUMEROS` gains `"sixteen": 16` — observe the
+  `tests/apoyo/test_puntos_de_entrada.py` `NUMEROS` gains `"sixteen": 16`; observe the
   guard red before the file exists (O1-C7).
 - Tests `tests/comandos/test_cola.py`: O1-C5 with `tests/apoyo/servidor_concesiones.py`
   and `httpx.MockTransport` following `tests/comandos/test_barrido.py::_preparar_cli`
@@ -78,7 +78,7 @@ la red · Por qué).
 ## Task 4 — Documentation
 
 - `PROGRESS.md`: new `## 29. Unit O1 — "The work queue". Built 2026-09-23` inserted
-  **above** §28, in the house structure (design link, what was built, table of commits,
+  above §28, in the house structure (design link, what was built, table of commits,
   "What the execution found", suite count after a fresh full run, "What is left": the first
   real `procesar` is the owner's; cron line example; `bdns_convocatorias`). Update the
   header state line (one sentence, dated) and the suite count.

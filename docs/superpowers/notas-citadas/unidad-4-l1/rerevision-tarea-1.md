@@ -6,7 +6,7 @@ exist, and how far to trust them: [`../README.md`](../README.md).
 
 ## N1–N6 (Hallazgos nuevos) and R1 (Residuales), first re-review
 
-Cited by: `tests/db/test_concesiones_versionadas_esquema.py:24-25`, `PROGRESS.md:1994-2005`.
+Cited by: `tests/db/test_concesiones_versionadas_esquema.py:24-25`, `PROGRESS.md:1995-2006`.
 
 Source lines 389–567:
 
@@ -194,7 +194,7 @@ la casa. Confirmo que siguen tal cual y que no son hallazgos contra esta tarea.
 
 ## Ronda 2 — comprobación final de congelación (N1–N6 closed, R1 closed, N7, R2)
 
-Cited by: `tests/db/test_concesiones_versionadas_esquema.py:24-25`, `tests/db/test_concesiones_versionadas_esquema.py:805`, `PROGRESS.md:1994-2005`.
+Cited by: `tests/db/test_concesiones_versionadas_esquema.py:24-25`, `tests/db/test_concesiones_versionadas_esquema.py:805`, `PROGRESS.md:1995-2006`.
 
 Source lines 649–1011:
 

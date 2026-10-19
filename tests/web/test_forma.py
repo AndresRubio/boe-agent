@@ -20,6 +20,7 @@ from boe_agent.db import ficha as db_ficha
 from boe_agent.dominio.clasificador_ruta import VERSION
 from boe_agent.dominio.entrada_ficha import clasificar
 from boe_agent.web.forma import Bloque, Parte, formar, libro_de, todas_las_lineas
+from tests.comandos.test_retrasos import _enero_con_veintidos
 from tests.web.conftest import partido
 
 
@@ -146,6 +147,17 @@ def test_sentido_neutro_los_descartes_de_l0_y_sus_dias(linea):
     """Descartar lo que BDNS manda de más es la ingesta funcionando, no un
     defecto: la barra no alarma (cobertura, sus días y las compañeras)."""
     assert _uno(linea).extra["sentido"] == "neutro"
+
+
+def test_sentido_neutro_las_concesiones_de_las_filas_mostradas():
+    """A6: cuántas concesiones del mes caben en las filas por convocante
+    impresas dice cuánto enseña la tabla, no un defecto: la barra no alarma."""
+    _, filas = _enero_con_veintidos()
+    lineas = retrasos.lineas_retrasos(retrasos.Lectura(
+        [("2025-01", 30, 0, 1, 40, 90, 31, 31, 30, True)], filas, []))
+    medidas = [b for b in formar(lineas) if b.tipo == "medida"]
+    assert len(medidas) == 1
+    assert medidas[0].extra["sentido"] == "neutro"
 
 
 @pytest.mark.parametrize("linea", (
@@ -312,13 +324,15 @@ def test_el_bloque_del_periodo_y_las_companeras_con_periodo():
         " no hay ceros, hay datos sin mirar",
         "## v_metrica_fin_de_mes [concesiones] (0 filas)",
         "(sin filas)",
-        "compañeras [concesiones] (de todo lo cargado, no sólo del periodo):",
-        "   no atribuidos: 1/2 = 50.000%  [p]",
+        "compañeras [concesiones] (del periodo):",
+        "   no atribuidos: 1/2 = 50.000%  [p, del periodo]",
+        "compañeras [concesiones] (de todo lo cargado, no tienen fecha):",
+        "   beneficiario sin tipo de entidad: 1/2 = 50.000%  [entidades con NIF]",
     ]
     bloques = _comprobar(lineas)
     assert [b.tipo for b in bloques] == [
         "seccion", "texto", "grupo", "texto", "medida", "texto", "texto", "texto", "texto",
-        "seccion", "tabla", "grupo", "medida"]
+        "seccion", "tabla", "grupo", "medida", "grupo", "medida"]
     assert _papeles(bloques[0].lineas[0]) == [
         ("sep", "## "), ("titulo", "periodo"), ("sep", ": "),
         ("detalle", "2024-11..2025-02 (4 meses pedidos)")]
@@ -326,8 +340,13 @@ def test_el_bloque_del_periodo_y_las_companeras_con_periodo():
         "concesiones", "concesiones", "concesiones", None, "contratos", "contratos"]
     assert _papeles(bloques[11].lineas[0]) == [
         ("titulo", "compañeras"), ("sep", " ["), ("libro", "concesiones"), ("sep", "]"),
-        ("sep", " "), ("nota", "(de todo lo cargado, no sólo del periodo)"), ("sep", ":")]
+        ("sep", " "), ("nota", "(del periodo)"), ("sep", ":")]
     assert not bloques[11].extra["vacio"]
+    # A8b (DA8b-6): las que no tienen fecha, otro grupo de su libro con su nota.
+    assert _papeles(bloques[13].lineas[0]) == [
+        ("titulo", "compañeras"), ("sep", " ["), ("libro", "concesiones"), ("sep", "]"),
+        ("sep", " "), ("nota", "(de todo lo cargado, no tienen fecha)"), ("sep", ":")]
+    assert not bloques[13].extra["vacio"]
 
 
 def test_lista_de_cada_corpus_de_buscar():
@@ -472,6 +491,15 @@ _COBERTURA = [
     ("contratos", "completitud del sumario", "2025-02", 0, 0, "dias"),
 ]
 
+#: Como las da `v_cobertura` con un periodo (`0036`): las que lo siguieron,
+#: con la marca en su población.
+_COMPANERAS_CON_MARCA = [
+    ("concesiones", "cuarentena", 3, 41178, "concesiones, del periodo"),
+    ("concesiones", "sin tipo", 1, 2, "entidades"),
+    ("contratos", "organo sin nif", 0, 0, "contratos, del periodo"),
+    ("contratos", "sin fecha", 0, 5, "contratos"),
+]
+
 
 def _ficha(*, contratos, vacia_concesiones=False) -> db_ficha.Ficha:
     por_convocatoria = tuple(
@@ -518,13 +546,21 @@ def _paginas_sinteticas() -> dict[str, list[str]]:
         "metricas": metricas.lineas_informe(
             _filas_metricas(), _COMPANERAS, metricas.medidas(), del_periodo=_COBERTURA[1:]),
         "metricas_con_periodo": metricas.lineas_informe(
-            _filas_metricas(), _COMPANERAS, metricas.medidas(), del_periodo=_COBERTURA[1:],
-            periodo=metricas.leer_periodo(["2025-01", "2025-03"])),
+            _filas_metricas(), _COMPANERAS_CON_MARCA, metricas.medidas(),
+            del_periodo=_COBERTURA[1:], periodo=metricas.leer_periodo(["2025-01", "2025-03"])),
+        "cobertura_con_periodo": cobertura.lineas_cobertura(
+            _COBERTURA, metricas.leer_periodo(["2025-01"])),
         "companeras": metricas.lineas_companeras("concesiones", _COMPANERAS),
-        "retrasos": retrasos.lineas_retrasos([
-            ("2025-01", 41178, 0, 54, 103, 391, 31, 31, 270, True),
-            ("2025-02", 100, 0, 1, 2, 3, 0, 28, None, False),
-        ]),
+        "retrasos": retrasos.lineas_retrasos(retrasos.Lectura(
+            [
+                ("2025-01", 41178, 0, 54, 103, 391, 31, 31, 270, True),
+                ("2025-02", 100, 0, 1, 2, 3, 0, 28, None, False),
+            ],
+            # A6: una sección cortada (22 convocantes en enero) y una sin filas.
+            [("2025-01", 100 + i, "local", f"ayuntamiento {i}", None, 22 - i, 0, 5, 40, 90,
+              270, i == 0) for i in range(22)],
+            _COMPANERAS,
+        )),
         "buscar": buscar.lineas_busqueda('cruz "roja" · x', resultados),
         "ficha": ficha.lineas_ficha(_ficha(contratos=contratos), aviso_sin_ficha="además casan 2"),
         "ficha_no_aplica": ficha.lineas_ficha(

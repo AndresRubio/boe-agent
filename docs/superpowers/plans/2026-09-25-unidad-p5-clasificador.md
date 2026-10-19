@@ -10,27 +10,27 @@
 - `comandos/evaluar_ruta.py`, a read-only entry point with no database, prints the held-out block and then the development block.
 - The held-out matrix of `regex-v1` is pinned by a test.
 
-**Tech Stack:** Python 3.12, standard library only in `dominio/`, pytest, and `uv run`. Postgres 5433 is used **read-only** once, for the draw.
+**Tech Stack:** Python 3.12, standard library only in `dominio/`, pytest, and `uv run`. Postgres 5433 is used read-only once, for the draw.
 
 **Spec:** [`docs/superpowers/specs/2026-09-24-unidad-p5-clasificador-design.md`](../specs/2026-09-24-unidad-p5-clasificador-design.md). The labelling guide: [`docs/superpowers/specs/2026-09-24-p4-guia-de-etiquetado.md`](../specs/2026-09-24-p4-guia-de-etiquetado.md).
 
 ## Global Constraints
 
-- **Workspace.** Work in the worktree `/Users/autobot/Desktop/projects/boe-agent/.claude/worktrees/p5`, on branch `p5-clasificador`. Run `uv sync --all-extras` once there. Run tests with `uv run pytest -q <paths>`.
-- **Commits.** Author with `git -c user.name=AndresRubio -c user.email=2109109+AndresRubio@users.noreply.github.com commit`. Write messages in Spanish, like the repo's history. Every message ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. No `--no-verify`. No push.
-- **No live requests.** Nothing touches BDNS or BOE. The only database contact in the whole plan is Task 1's draw: a `SELECT` on 5433 whose transaction is always rolled back.
-- **The held-out file.** Implementers and reviewers of Tasks 3, 4 and 5 must never open `src/boe_agent/datos/ruta_concesion_prueba.csv`, or print, read or inspect its rows by any means (a DP5-4 requirement). The only code of theirs that may touch it is the membership guard in Task 3, which asserts `clase in CLASES` and prints nothing.
-- **Names and values.** These are exact and are copied verbatim:
+- Workspace. Work in the worktree `/Users/autobot/Desktop/projects/boe-agent/.claude/worktrees/p5`, on branch `p5-clasificador`. Run `uv sync --all-extras` once there. Run tests with `uv run pytest -q <paths>`.
+- Commits. Author with `git -c user.name=AndresRubio -c user.email=2109109+AndresRubio@users.noreply.github.com commit`. Write messages in Spanish, like the repo's history. Every message ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. No `--no-verify`. No push.
+- No live requests. Nothing touches BDNS or BOE. The only database contact in the whole plan is Task 1's draw: a `SELECT` on 5433 whose transaction is always rolled back.
+- The held-out file. Implementers and reviewers of Tasks 3, 4 and 5 must never open `src/boe_agent/datos/ruta_concesion_prueba.csv`, or print, read or inspect its rows by any means (a DP5-4 requirement). The only code of theirs that may touch it is the membership guard in Task 3, which asserts `clase in CLASES` and prints nothing.
+- Names and values. These are exact and are copied verbatim:
   - classes: `CLASES` (from `boe_agent.dominio.ruta_concesion`), never redefined;
   - `METODO = "regex"` and `VERSION = "regex-v1"`;
   - the seed: `SEMILLA_PRUEBA = "p5-prueba-2026-09-24"`;
   - the quotas: `CUOTAS_PRUEBA = {"ESTADO": 54, "AUTONOMICA": 60, "LOCAL": 60, "OTROS": 0}`;
   - `etiquetador = "claude-opus-5-5"`;
   - `nota = "R<n> · <alta|media|baja> · <motivo>"`.
-- **Figures are pairs.** Every figure is printed as a pair: `n/d = x.x%`. A zero denominator prints `0/0 = sin filas`. A bare percentage is never printed.
-- **Library boundaries.** `dominio/` imports the standard library and `boe_agent.dominio.*` only. `comandos/evaluar_ruta.py` imports nothing from `boe_agent.db`.
-- **House style.** Identifiers, docstrings and messages are in Spanish. Docstrings carry a `Por qué:` paragraph where the reason isn't obvious, as the neighbouring modules do.
-- **Suite baseline.** `main` at the start of this plan: **2,843 passed, 11 deselected, 1 xfailed**.
+- Every figure is printed as a pair: `n/d = x.x%`. A zero denominator prints `0/0 = sin filas`. A bare percentage is never printed.
+- Library boundaries. `dominio/` imports the standard library and `boe_agent.dominio.*` only. `comandos/evaluar_ruta.py` imports nothing from `boe_agent.db`.
+- House style. Identifiers, docstrings and messages are in Spanish. Docstrings carry a `Por qué:` paragraph where the reason isn't obvious, as the neighbouring modules do.
+- Suite baseline. `main` at the start of this plan: 2,843 passed, 11 deselected, 1 xfailed.
 
 ---
 
@@ -216,7 +216,7 @@ Expected: `ESTADO: 54`, `AUTONOMICA: 60`, `LOCAL: 60`, `OTROS: 0` and `total: 17
 
 - [ ] **Step 10: Write the packaged-file tests** (in `tests/fixtures/test_poblaciones.py`, after the P4 tests)
 
-`HONORIFICOS_REVISADOS_PRUEBA` is the set of ids from Step 9's `honorífico:` lines, **as reviewed and approved by the controller**. It is `set()` if none were flagged. The comment above it says, per id, why that title names no natural-person recipient.
+`HONORIFICOS_REVISADOS_PRUEBA` is the set of ids from Step 9's `honorífico:` lines, as reviewed and approved by the controller. It is `set()` if none were flagged. The comment above it says, per id, why that title names no natural-person recipient.
 
 ```python
 RUTA_PRUEBA = FIXTURES.parents[1] / "src" / "boe_agent" / "datos" / "ruta_concesion_prueba.csv"
@@ -298,7 +298,7 @@ The controller does this task itself, using the P4 protocol (guide §4). No rege
 
 - [ ] **Step 1: First pass.** Label each of the 174 titles with the guide's rules R1–R8, writing a rule, a confidence and a reason to `$S/primera_prueba.csv` (`id_convocatoria,regla,confianza,motivo`).
 
-- [ ] **Step 2: Blind second pass.** Dispatch an **Opus** subagent, the same brief as P4's second reading. It may read only the guide and a copy of the unlabelled held-out CSV, and it writes `$S/segunda_prueba.csv`. It must not see the first pass.
+- [ ] **Step 2: Blind second pass.** Dispatch an Opus subagent, the same brief as P4's second reading. It may read only the guide and a copy of the unlabelled held-out CSV, and it writes `$S/segunda_prueba.csv`. It must not see the first pass.
 
 - [ ] **Step 3: Compare and settle.** Compute class agreement, rule agreement and Cohen's κ, with the script used for P4 (`comparar.py`) pointed at the two P5 files. Settle each class disagreement by guide §4: a genuine ambiguity stays `sin_determinar` or takes the lower confidence, and the `nota` records the other reading.
 
@@ -358,7 +358,7 @@ def normalizar(titulo: str) -> str: ...
 def clasificar(titulo: str) -> Clasificacion: ...
 ```
 
-**Why this task has no pattern code in the plan.** DP5-4 requires the regex to be written by someone who has never seen the held-out titles. The controller has seen them (Task 2), so it cannot write the patterns into this plan. The implementer writes them from:
+Why this task has no pattern code in the plan: DP5-4 requires the regex to be written by someone who has never seen the held-out titles. The controller has seen them (Task 2), so it cannot write the patterns into this plan. The implementer writes them from:
 - the labelling guide (its §1 rules, §3 traps);
 - the development CSV `src/boe_agent/datos/ruta_concesion_etiquetas.csv`, whose `nota` column cites the rule behind every label.
 
