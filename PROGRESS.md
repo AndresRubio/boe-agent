@@ -2216,7 +2216,8 @@ Facts:
 Decisions:
 - None taken. Open for the owner (`pendientes.md` C13, C14): whether 11 of 20 from the pages and 3 of 20 from the
   chat support C13 as built, and whether `inedito4` is the set C14's candidate model is judged on, with i52 read as
-  a fair answer. Not merged, not pushed.
+  a fair answer. Merged into `main` as `9096281` (its tree is `a07966a`'s, where the suite
+  passed), not pushed.
 
 ---
 
