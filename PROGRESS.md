@@ -2174,6 +2174,33 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 70. The suite in parallel: pytest-xdist in the `dev` extra, `uv run pytest -n auto`. Done 2026-10-16, merged 2026-10-19, branch `xdist-tests` (cut from `main` `ca85bc0`, `main` `73b5761` merged in as `839422f`)
+
+Asked by the owner on 2026-10-16 as the next step after the test template (§56): with Postgres round trips
+cut, about 60 s of the serial run was Python CPU, so the rest could only go faster with more processes. The
+owner approved the new dev dependency after seeing a throwaway measurement (`uv run --with pytest-xdist`).
+
+Facts:
+- **The offline suite runs about 4× faster.** On `ca85bc0`, 3,721 passed in 75 to 111 s with `-n auto` (ten
+  workers, six runs, all green) against 338 to 355 s serially. On the merged tree, 4,364 passed in 92 s with
+  `-n auto` and in 391 s serially. Other sessions had up to seven containers running during the 2026-10-16
+  runs, so every figure is noisy. `-n 4` took 114 s, `-n 6` and `-n 8` 90 s each;
+- **no test changed.** Each worker is its own pytest session, so it starts its own container and migrates its
+  own template (6 to 9 s, all workers at once). The demo roles are cluster-level (`roles_demo.sql`), and each
+  worker's live in that worker's cluster, so they never cross. A scan found no fixed port and no fixed path;
+  every file a test writes goes to `tmp_path`. The two module-scoped fixtures (`test_metricas_ruta.py`,
+  `test_definiciones_vigentes.py`) run once per worker that gets their module, which is correct and costs a
+  few seconds;
+- **one container for all workers was rejected**: it would save a few seconds of start-up and needs a lock
+  file, a rule for which worker stops it, and concurrent `CREATE ROLE` from `roles_demo.sql`;
+- the three tests that wait 10 s on purpose (the chat role's `statement_timeout`, in
+  `tests/pregunta/test_flujo.py` and `test_ejecucion.py`) keep their 10 s; in parallel other tests run meanwhile;
+- `pyproject.toml` takes `pytest-xdist>=3`; the lock adds `pytest-xdist` 3.8.0 and `execnet` 2.1.2 and moves
+  nothing else. `AGENTS.md` has the command. `pruebas.md` §Environment says what a new test must avoid,
+  keeps the serial run as the reference, and forbids `-n` with `-m red` (ten workers against BDNS or BOE).
+
+---
+
 ## 69. `inedito4`: a second blind set of 25, the chat scored once on it, and what the pages answer. Done 2026-10-19, branch `claude/nervous-pike-0afa4f` (cut from `main` `7d14996`, `main` `1ce3e4f` and `c2c7b0d` merged in)
 
 Started from the session that wrote the chat options for the owner: C13 (the chat as a draft beside the pages)
