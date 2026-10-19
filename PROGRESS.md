@@ -2174,6 +2174,64 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 71. A2b and A3b: what was bought (CPV) and the winner's SME mark on the pages, in `0039`. The chat does not see them. Done 2026-10-20, branch `a2b-a3b-paginas` (cut from `main` `449ebe8`)
+
+The owner asked on 2026-10-19: "Yes, build A2b and A3b on the pages now, leaving the chat untouched."
+[Design](docs/superpowers/specs/2026-10-19-unidad-a2b-a3b-paginas-design.md),
+[plan](docs/superpowers/plans/2026-10-19-unidad-a2b-a3b-paginas.md). One migration, `0039`, written and tested and
+not applied (O-9, below). No parser change, no live request, no re-projection. The chat's fingerprint `27f0f04ff1fd`
+does not change. Each step went to its own subagent: a Sonnet agent mapped the code and another measured 5433, an
+Opus agent wrote the design and the plan, three Opus agents built Tasks 1 and 2, Task 3 and Task 4, an Opus agent
+reviewed the branch adversarially, an Opus agent fixed what it found, and a Sonnet agent updated the docs.
+
+Facts:
+- Measured first, read-only on 5433 (`hechos-medidos.md`). CPV is the announcement's: every one of the 1,238 current
+  announcements has it, the same list on every lot, 49 coarse codes (division or group level) in 40 divisions, each
+  with one BOE label in `cpv_raw`. `es_pyme` is per award: 882 marked, 766 without the mark, 11 lots mixing both. The
+  §58 review's worry, that the sentence could appear in other wordings, measured zero: with the label `Número de
+  ofertas recibidas de PYMEs:` removed, none of the 555 announcements without a mark mentions PYME.
+- Five views, none in `esquema.VISTAS` (DAb-1): `v_cpv_anuncio` (an announcement's codes and the first label BOE
+  printed for each, DA2b-1), `v_adjudicacion_pyme` (`v_adjudicacion` plus `es_pyme`, joined on
+  `contrato_vigente_unico`'s key, DA3b-1), `v_metrica_cpv` (per published code: `anuncios`, `lotes`, `euros`, DA2b-2
+  and DA2b-3), `v_metrica_pyme` (per buyer; a lot counts as SME only when every awardee is marked, and mixed lots get
+  their own euros, DA3b-2) and `v_cobertura_paginas`, which holds the two companions `lote sin CPV legible` and
+  `adjudicatario sin marca PYME` (DAb-2). They stay out of `v_cobertura` because its figures are interpolated into
+  the chat's prompt. `TestElChatNoVeLoQueAnade0039` finds the chat's schema text identical with and without `0039`,
+  and the role `boe_demo_chat` cannot read any of the five. `RELACIONES_PAGINAS` and the generated block of
+  `roles_demo.sql` gain them.
+- `metricas` and `/metricas` print two new blocks after the procedure mix, each with a warning and its own companion
+  (DAb-3). The CPV warning says a multi-code announcement counts under each code, so the rows do not add. The SME
+  warning says a missing mark means the announcement says nothing about that awardee, never that it is not an SME.
+  `ficha` and `/ficha` add what the recipient's contracts bought, per code, with `anuncios` and `lotes`. They also add
+  the marked share of its awards, and a per-award list only when the marks disagree (DAb-4). Every ficha's coverage
+  block gains the two companion lines. Without `0039`, `metricas` and `ficha` exit 2 and the pages answer 503, each
+  naming it (DAb-5).
+- Not built: the wording-drift guard (DA3b-3; it needs a parser bump, and zero other wordings were measured). An
+  `es_pyme` NULL on a row projected before `anuncios_l1/7` would mean "never read", which the companion would count
+  as silence; 5433 is fully re-projected, so it does not bite today (`pendientes.md` A3).
+- Checked on a copy of 5433 (a `pg_dump` restored into a throwaway container, `0039` applied there, then `main`
+  `449ebe8` and the branch run against it). `metricas`, `metricas 2025-01` and `ficha` for `A28512598`, `B06215057`
+  (only marked), `B74024472` (only unmarked) and `B85489276` (both) exit 0 in both trees, and no old line changes in
+  any of the six outputs. The new lines are additions only, 91 in `metricas` and 93 in `metricas 2025-01`.
+  `v_metrica_cpv` has 49 rows whose `anuncios` add to 1,451. `v_metrica_pyme` has 185 buyers adding to 1,648 awards,
+  882 marked, 1,541 lots, 845 lots with every awardee marked, €2,029,756,308.06 (exactly `v_adjudicacion`'s lot
+  total), €349,819,448.54 in fully marked lots and €488,272,174.00 in mixed ones. The companions read 0/1,541 and
+  766/1,648. Before that, `0039`'s body ran on 5433 inside a rolled-back transaction with the same figures.
+- The review found no chat leak and no wrong figure. It found three tests that could not fail, and the fixes closed
+  them. A closed earlier version of an award now sits in the seed (`ON k.valid_to IS NULL` changed to `ON true`
+  had survived). One announcement now falls on 2025-02-01 (all four `fecha < hasta` changed to `<=` had survived).
+  The unreadable lot now has two awardees (the companion's `representa_al_lote` had survived). Each mutation now
+  fails on an assertion; Claude re-ran the first itself (5 failures). The review also reworded the SME warning so
+  the mark belongs to the awardee, and renamed the ficha's per-code count from `contratos` to `lotes`, following
+  `0034`'s grain rule.
+- Suite: 4,405 passed with `uv run pytest -n auto` (85 s), against 4,364 at `449ebe8`; `ruff check` and `mypy` clean.
+
+O-9, the owner's step: apply `0039` on 5433 and on 5434 as O-8 did `0038` (a `pg_dump`, `migraciones.aplicar` on
+both, `roles_demo.sh` on 5434, then `0039`'s line in `CONGELADAS`). Until then `metricas` and `ficha` exit 2 on 5433
+and `/metricas` and `/ficha` answer 503 on 5434 once the web runs this code.
+
+---
+
 ## 70. The suite in parallel: pytest-xdist in the `dev` extra, `uv run pytest -n auto`. Done 2026-10-16, merged 2026-10-19, branch `xdist-tests` (cut from `main` `ca85bc0`, `main` `73b5761` merged in as `839422f`)
 
 Asked by the owner on 2026-10-16 as the next step after the test template (§56): with Postgres round trips

@@ -3,7 +3,7 @@
 What is computable from the agreed schema, and what was deliberately given up.
 
 > **Built 2026-09-23 (unit P7).** Migration `0019_metricas.sql` (unapplied on 5433; *applied and frozen there on 2026-09-23*) publishes
-> seven plain views (nine since S6b and P5b, twelve since A5), `comandos/metricas.py` prints them; design
+> seven plain views (nine since S6b and P5b, twelve since A5, fourteen since A2b and A3b), `comandos/metricas.py` prints them; design
 > [`../2026-09-23-unidad-p7-metricas-design.md`](../2026-09-23-unidad-p7-metricas-design.md),
 > `PROGRESS.md` §27. Every view is named `v_metrica_*` and its **first column is `libro`**
 > (`'concesiones'` or `'contratos'`, the value `v_cobertura.libro` carries):
@@ -18,6 +18,8 @@ What is computable from the agreed schema, and what was deliberately given up.
 > | `v_metrica_concentracion_organo` | one row per órgano with current contracts | `nif_organo, contratos, adjudicatarios, euros, euros_top1, hhi` (awardees without a usable key excluded from the count, their euros in `euros_sin_clave`) |
 > | `v_metrica_solapamiento` | one row per NIF in both ledgers | `nif, contratos, euros_contratos, concesiones, euros_concesiones` |
 > | `v_metrica_procedimiento` (S6b, `0026`) | one row per `procedimiento_codigo`, NULL included | `procedimiento_codigo, procedimientos_raw, anuncios, lotes, euros, euros_sin_clave` |
+> | `v_metrica_cpv` (A2b, `0039`) | one row per published CPV code, plus one for lots with no readable code | `cpv_codigo, cpv_etiquetas, anuncios, lotes, euros` |
+> | `v_metrica_pyme` (A3b, `0039`) | one row per órgano with current contracts | `nif_organo, contratos, contratos_pyme, lotes, lotes_pyme, euros, euros_lotes_pyme, euros_lotes_mixtos` |
 > | `v_metrica_ruta` (P5b, `0027`) | one row per (version, nivel1) with classified convocatorias | `version, nivel1, convocatorias, euros`, then `convocatorias_<clase>, euros_<clase>` for the four classes, with `convocatorias_r5/euros_r5` and `convocatorias_r6/euros_r6` inside `concesion_directa` |
 > | `v_metrica_concentracion_organo_top3` (A5, `0035`) | one row per órgano with current contracts | `nif_organo, adjudicatarios, euros, euros_top3` (`euros` is the órgano's total, as in `v_metrica_concentracion_organo`; `euros_top3` the own money of its three largest keyed awardees) |
 > | `v_metrica_dependencia_adjudicatario` (A5, `0035`) | one row per keyed awardee | `nif, contratos, organos, euros, euros_organo_principal, organo_principal, euros_compartidos` |
@@ -161,6 +163,28 @@ per NIF in both ledgers with `euros_contratos` and `euros_concesiones` as two co
 **never summed**. January 2025 plus one BOE day: **0 of 7** awardee NIFs overlap.*
 
 *Note 2026-09-25 (S6b): procedure mix is built as `v_metrica_procedimiento`: one row per `procedimiento_codigo` including the NULL one, `anuncios` and `lotes` (never "contratos"), `euros` and `euros_sin_clave`, no share column; its companion is `v_cobertura`'s `lote sin procedimiento`. The mix shows which procedure was used, never why: lawful grounds for *negociado sin publicidad* exist, and no view renders a verdict. Deserted lots stay `no computable:`.*
+
+*Note 2026-10-20 (A2b and A3b, `0039`, PROGRESS §71): the CPV and the SME mark are served on the
+pages, and the chat does not see them (fingerprint `27f0f04ff1fd`). `v_metrica_cpv` has one row per
+code as the BOE published it (49 on 5433), with `anuncios` (distinct announcements), `lotes` and
+`euros` (the money of the lots whose announcement lists the code), the shape of
+`v_metrica_procedimiento`. An announcement with several codes counts under each, so these columns
+do not add across rows; the one-per-lot totals are the procedure mix's, and `metricas` says so in
+`AVISO_CPV`. No pair, because a share of one code over all lots would invite a sum to 100%.
+`v_metrica_pyme` has one row per buyer with `contratos` (awards) and `contratos_pyme`, `lotes` and
+`lotes_pyme` (lots whose every awardee is marked), `euros` (each lot once), `euros_lotes_pyme` and
+`euros_lotes_mixtos` (lots with some awardees marked and some not; their money is neither SME nor
+non-SME); its pairs are `pyme`, `lotes_pyme`, `euros_pyme` and `mixtos`. `NULL` is never read as
+"not an SME": the BOE prints «El adjudicatario es una PYME.» for some awardees and no negative for
+the rest, so an unmarked award comes from an announcement that says nothing (`AVISO_PYME`).
+`importe_adjudicacion` is never summed over rows, since a shared lot repeats it per awardee. The
+companions are `lote sin CPV legible` and `adjudicatario sin marca PYME`, kept in
+`v_cobertura_paginas` and not in `v_cobertura` (a new figure there moves the chat's fingerprint,
+and no metric view may define a coverage figure); `metricas` prints each after its own block.
+On 5433: `v_metrica_pyme` has 185 buyers, 882 of 1,648 awards marked and 845 of 1,541 lots with
+every awardee marked, and the companions read 0/1,541 and 766/1,648. The guard against a change in
+the BOE's wording is not built (`pendientes.md` A3, DA3b-3 of the
+[design](../2026-10-19-unidad-a2b-a3b-paginas-design.md)).*
 
 ## Data quality, published as first-class numbers
 

@@ -296,3 +296,61 @@ compared with a legal deadline (no file cites one).
 - Joining `v_concesion_rollup` to `concesion` on `id` alone gives 41,211 January rows where there
   are 41,178: `concesion.id` is unique only among current rows.
 - The per-body aggregate takes 152 ms over the 91,236 rows.
+
+
+## CPV and the SME mark on the pages — measured 2026-10-19 and 2026-10-20 (A2b + A3b, PROGRESS §71)
+
+5433, `0001`–`0038`, read-only `SELECT`s each inside `BEGIN READ ONLY; … ROLLBACK;` on
+2026-10-19. "Current" means `valid_to IS NULL`; euros are `importe_lote` on `representa_al_lote`
+rows of `v_adjudicacion`. Design:
+[`2026-10-19-unidad-a2b-a3b-paginas-design.md`](2026-10-19-unidad-a2b-a3b-paginas-design.md) §1.
+
+CPV:
+
+- 1,648 current `contrato` rows (1,655 with history). `cpv_codigos` is non-empty on all 1,648 and
+  `cpv_raw` is never `NULL`; the line count of `cpv_raw` equals `cardinality(cpv_codigos)` on every
+  row, and no row repeats a code.
+- Codes per row: 1 in 1,359 rows, 2 in 205, 3 in 25, 4 in 22, 5 in 19, 7 in 18. All 2,153
+  occurrences match `^\d{8}$`; none has a check digit or a `-N` suffix.
+- 49 distinct codes in 40 divisions. 1,779 occurrences are division-level (`NN000000`), 374
+  group-level (`NNN00000`), none finer.
+- CPV belongs to the announcement: no announcement has two different lists, in `cpv_codigos` or in
+  `cpv_raw`. Codes per announcement: 1 in 1,086, 2 in 116, 3 in 21, 4 in 9, 5 in 4, 7 in 2: 1,451
+  distinct (announcement, code) pairs over 1,238 announcements.
+- Grain: 1,238 announcements, 1,541 lots, 1,648 rows. 1,123 announcements have one lot and 115
+  have more (the largest has 28). A lot is `(documento_id, coalesce(lote, '-'))`.
+- Lots without a readable CPV list: 0 of 1,541.
+- No CPV taxonomy table is loaded. The only labels are BOE's own, one per line of `cpv_raw`, and
+  each of the 49 codes has exactly one. Nothing in the data names the 40 divisions.
+- 272 rows touch 2 to 7 divisions, so euros per division add up to more than the real total of
+  €2,029,756,308.06 over 1,541 lots. By division (lots / announcements / euros): 50 is 270 / 217 /
+  €264.8M; 45 is 126 / 106 / €439.2M; 30 has the most money, €467.3M over 49 lots.
+
+The SME mark (`es_pyme`):
+
+- Rows: `true` 882, `NULL` 766, `false` 0 (the CHECK forbids it). Every row has an awardee.
+- Announcements: 683 have at least one marked awardee, 555 have none, 29 mix both. Lots: 11 mix
+  marked and unmarked awardees.
+- Awardees by `clave_adjudicatario(nif, raw)`: 1,065; 616 always marked, 423 never, 26 marked in
+  one announcement and not in another.
+- Money by lot: every awardee marked, 845 lots and €349.8M; mixed, 11 lots and €488.3M; none
+  marked, 685 lots and €1,191.7M. Summing `importe_adjudicacion` over rows counts a shared lot once
+  per awardee: one lot with 26 awardees gives €4.94bn on rows against €190M for the lot.
+- The source wording is `12.13) El adjudicatario es una PYME.` inside each awardee's group. 683 of
+  the 1,238 current contract announcements in `l0_documentos` contain it, exactly the 683 with a
+  `true` row, and a case-insensitive `es una pyme` finds no other wording. Of the 555 without a
+  mark, 509 contain "pyme", and every hit is the label `Número de ofertas recibidas de PYMEs:`
+  (bid data that storage decision 16 drops). With that label removed, 0 of the 555 mention PYME,
+  and "pequeña y mediana" appears in none.
+
+Clone check, 2026-10-20: a `pg_dump` of 5433 restored into a throwaway container, `0039` applied
+there, `main` `449ebe8` against the branch:
+
+- `metricas`, `metricas 2025-01` and `ficha` for `A28512598`, `B06215057` (only marked),
+  `B74024472` (only unmarked) and `B85489276` (both) exit 0 in both trees. In the six outputs,
+  0 old lines changed and only lines were added (91 in `metricas`, 93 in `metricas 2025-01`).
+- `v_metrica_cpv`: 49 rows, `anuncios` adding to 1,451.
+- `v_metrica_pyme`: 185 buyers; summed over rows, `contratos` 1,648, `contratos_pyme` 882, `lotes`
+  1,541, `lotes_pyme` 845, `euros` €2,029,756,308.06, `euros_lotes_pyme` €349,819,448.54 and
+  `euros_lotes_mixtos` €488,272,174.00. The euros equal `v_adjudicacion`'s lot total exactly.
+- Companions: `lote sin CPV legible` 0/1,541 and `adjudicatario sin marca PYME` 766/1,648.
