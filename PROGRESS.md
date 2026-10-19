@@ -2201,7 +2201,8 @@ Facts:
 - **Mutations.** Six against the merged code (windows and subqueries, `ILIKE`, the lot filter, the second attempt,
   comment masking, a mixed `GROUP BY`) all went red; four against the fixes each turned a new test red. Every
   file was restored byte-identical (sha256). `test_flujo.py` errored during the first round because Docker Desktop
-  was down from about 10:22 to 10:26; the second-attempt mutation went red once it came back.
+  and Ollama were down from about 10:22 to 10:26, until the session that ran §65 started Docker and the
+  scoring copy again at the owner's word; the second-attempt mutation went red once it came back. The score ran later.
 - **The fix**, `7b2c911`: brackets count as depth, the mask covers `E'…'` and dollar-quoted strings, and name
   messages group by form. Ten new test cases. The prompt did not change: `HUELLA` is `27f0f04ff1fd`. Suite
   4,296 passed, 7 deselected (`tests/db` 1,802, the rest 2,494); `ruff check` and `mypy` clean.
