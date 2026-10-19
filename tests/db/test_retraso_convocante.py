@@ -139,16 +139,21 @@ class TestElRetrasoPorConvocante:
         ).fetchone() == (1, 7)
 
     def test_el_horizonte_y_la_marca_son_los_del_mes(self, sembrada):
-        conn, _, _ = sembrada
-        por_mes = dict(conn.execute(
-            "SELECT mes, horizonte_dias FROM v_retraso_publicacion").fetchall())
-        filas = conn.execute(
-            "SELECT mes, horizonte_dias, p90_censurado, retraso_p90 FROM v_retraso_convocante"
-        ).fetchall()
-        assert {mes for mes, *_ in filas} == {"2025-01", "2025-02"}
-        for mes, horizonte, censurado, p90 in filas:
-            assert horizonte == por_mes[mes]
-            assert censurado == (None if horizonte is None else p90 >= horizonte)
+        # Lo esperado, a mano desde la siembra: enero tiene horizonte 30 y
+        # febrero ninguno, en las dos vistas; UNO (p90 10) queda dentro y DOS
+        # (p90 40) fuera. No se recalcula con la regla de la vista.
+        conn, uno, dos = sembrada
+        assert dict(conn.execute(
+            "SELECT mes, horizonte_dias FROM v_retraso_publicacion").fetchall()
+        ) == {"2025-01": 30, "2025-02": None}
+        assert conn.execute(
+            "SELECT mes, convocante_id, horizonte_dias, p90_censurado"
+            "  FROM v_retraso_convocante ORDER BY mes, convocante_id"
+        ).fetchall() == [
+            ("2025-01", uno, 30, False),
+            ("2025-01", dos, 30, True),
+            ("2025-02", uno, None, None),
+        ]
 
     def test_un_p90_igual_al_horizonte_sale_censurado(self, conn):
         # Revisión de A6: el borde. Un retraso igual al horizonte puede ser
