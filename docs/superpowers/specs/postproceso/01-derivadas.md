@@ -72,7 +72,7 @@ censored. That is one month observed 19–20 months late, not a population fact.
 per-body slicing remain P7's.
 
 *Note 2026-10-19 (A6, `PROGRESS.md` §68): the per-body slicing is built.
-`v_retraso_convocante` (`0038`, not applied on 5433 yet) serves one row per award month and
+`v_retraso_convocante` (`0038`, applied on 5433 the same day) serves one row per award month and
 granting body with the same quantiles, the month's horizon and the censoring mark;
 `retrasos` prints it with the grants companions ([design](../2026-10-19-unidad-a6-retraso-por-convocante-design.md)).
 The LGS benchmark is not built: no file in this repository cites the statutory number of days

@@ -2178,8 +2178,8 @@ mode this repository's phase-1 post-mortem identified:
 
 Started from another session, which named A6 as the one spec gap that needed no decision from the owner.
 [Design](docs/superpowers/specs/2026-10-19-unidad-a6-retraso-por-convocante-design.md),
-[plan](docs/superpowers/plans/2026-10-19-unidad-a6-retraso-por-convocante.md). One migration, `0038`, written and
-**not applied**; no parser change, no live request, no re-projection. The chat's fingerprint `27f0f04ff1fd` does not
+[plan](docs/superpowers/plans/2026-10-19-unidad-a6-retraso-por-convocante.md). One migration, `0038`, applied on
+5433 and 5434 after the merge at the owner's word (O-8, below); no parser change, no live request, no re-projection. The chat's fingerprint `27f0f04ff1fd` does not
 change.
 
 Facts:
@@ -2235,11 +2235,25 @@ Facts:
 - **Suite 4,316 passed, 7 deselected**, fresh, on the final code (`a888adb`), in 6:19; 18 more than §67's 4,298.
   `ruff check` and `mypy` are clean.
 
+- **O-8, done the same day** after the merge (`7d14996`), at the owner's word ("apply 0038 on 5433 and on the
+  demo copy, with a pg_dump first"):
+  - a `pg_dump` of 5433 into the session's scratchpad (23 MB, 26 tables with data), then `migraciones.aplicar` on
+    5433, which applied `0038_retraso_convocante` alone. Its checksum in `migracion`, `1826148161d6…`, is the
+    file's. `retrasos` exits 0 with the same 68 lines the rolled-back read gave; `cobertura` and `metricas` still
+    exit 0;
+  - on 5434, `migraciones.aplicar` with the admin role, then `roles_demo.sql` fed to `psql` from the host. The
+    container's single-file mount of that file had gone stale when the merge rewrote it, so `roles_demo.sh` could
+    not read it inside; `despliegue/LEEME.md` now says so. The script rebuilt the chat's 32 views. The pages role can
+    read the new view and the chat role cannot. As the pages role, `retrasos` prints the same 68 lines as on 5433.
+    The chat's schema text gives fingerprint `27f0f04ff1fd`, equal to `instrucciones.HUELLA`, and does not name the
+    view;
+  - the demo web, started from this branch, logged "huella 27f0f04ff1fd"; `/retrasos` answered 200 with 68 lines,
+    two tables and 40 body rows. The server was stopped afterwards;
+  - `0038`'s line went into `CONGELADAS`. The test was seen red with a comment appended to the file, and the file
+    was restored.
+
 ### Open for the owner
 
-- **O-8**: apply `0038` on 5433 (any writing command, or `migraciones.aplicar`; it adds one view and needs no
-  re-projection), then on the demo copy with `roles_demo.sh`. Until then `retrasos` exits 2 on 5433 naming
-  `v_retraso_convocante (migración 0038)`, and `/retrasos` answers 503 on 5434 once the web runs this code.
 - **A6b**: the legal deadline, its starting date and its article, if the benchmark is wanted.
 - **push** `main` after the merge, if wanted.
 

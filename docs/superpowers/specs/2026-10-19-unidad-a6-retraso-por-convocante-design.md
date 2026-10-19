@@ -144,6 +144,9 @@ and changes nothing else. Until it is applied, `retrasos` exits 2 on 5433 and `/
 503 on the demo copy (5434), each naming `v_retraso_convocante (migración 0038)`; the demo copy
 also needs `roles_demo.sh` re-run, since its generated block now grants on the view.
 
+*(Note 2026-10-19: applied on 5433 and on 5434 the same day, at the owner's word (O-8,
+`PROGRESS.md` §68), and frozen in `CONGELADAS`.)*
+
 ## 4. What the tests fix
 
 - The view on a seeded database, numbers computed by hand from the seed: two bodies in one month
