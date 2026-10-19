@@ -442,3 +442,27 @@ def test_metricas_pinta_los_tres_bloques_de_a5_con_el_rol_de_las_paginas(demo):
             " · Q2826000H · 0") in lineas
     # Sin anuncio en L0, los meses del par son nulos: `-`, nunca 0.
     assert "   Q2826000H · A08435356 · 1 · 1 · - · 1000.00 · 0" in lineas
+
+
+def test_retrasos_pinta_cada_mes_por_convocante_como_tabla_y_las_companeras_como_medidas(demo):
+    """A6 (diseño DA6-3): la prueba de arriba fija el texto de cada línea, y
+    ésta su forma. Cada mes con convocantes es una tabla cuya cabecera nombra
+    las columnas y cuyas filas son las de la lectura; cada compañera del libro
+    de concesiones, una medida con su barra."""
+    lectura = retrasos.leer_retrasos(demo["admin"])
+    por_mes: dict[str, int] = {}
+    for fila in lectura.por_convocante:
+        por_mes[fila[0]] = por_mes.get(fila[0], 0) + 1
+    assert por_mes and max(por_mes.values()) <= retrasos.MAXIMO_FILAS  # sin corte que contar
+    companeras = [f for libro, f, *_ in lectura.companeras if libro == "concesiones"]
+    assert companeras
+
+    html = demo["cliente"].get("/retrasos").text
+    tablas = [t for t in re.findall(r'<table class="tabla">(.*?)</table>', html, re.S)
+              if "convocante_id" in t.split("</thead>")[0]]
+    assert len(tablas) == len(por_mes)
+    filas = [t.split("<tbody>")[1].count('<tr class="ln">') for t in tablas]
+    assert filas == [por_mes[mes] for mes in sorted(por_mes)]
+    medidas = re.findall(r'<div class="ln medida[^"]*"[^>]*>(.*?)</div>', html, re.S)
+    for figura in companeras:
+        assert any(figura in m for m in medidas), figura

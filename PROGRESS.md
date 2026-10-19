@@ -2252,6 +2252,20 @@ Facts:
   - `0038`'s line went into `CONGELADAS`. The test was seen red with a comment appended to the file, and the file
     was restored.
 
+- **Audit follow-up, the same day**, after the owner asked for an account of shortcuts and then for fixes:
+  - the plan's page test for `/retrasos` was missing, and the demo fixture had no granting bodies, so the
+    byte-exact page test never saw a per-body row. `tests/web/conftest.py` now runs `proyectar_convocantes`, and
+    `test_paginas.py` checks that each month is a table with the reading's rows and each grants companion a
+    measure (seen red with the template's rows cut by one);
+  - `test_el_horizonte_y_la_marca_son_los_del_mes` recomputed its expectation with the view's own `>=`; it now
+    asserts hand values from the seed (seen red with the horizon read from a fixed month);
+  - two tests had no mutation on record. `percentile_cont` turned the quantile test red, and a column added to
+    `concesion` in a copy of `0038` turned the chat-schema test red;
+  - the pre-`0038` dump was test-restored into a throwaway container (37 migrations, 91,271 grant rows) and kept in
+    the git-ignored `despliegue/datos/`;
+  - compose mounts `despliegue/` whole at `/despliegue`, so a git rewrite of `roles_demo.sql` no longer leaves a
+    stale mount; `LEEME.md` says how to recreate the container.
+
 ### Open for the owner
 
 - **A6b**: the legal deadline, its starting date and its article, if the benchmark is wanted.

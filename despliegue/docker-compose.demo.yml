@@ -18,8 +18,10 @@ services:
       - boe_demo_pgdata:/var/lib/postgresql/data
       - ./datos:/datos:ro
       - ./initdb:/docker-entrypoint-initdb.d:ro
-      - ./roles_demo.sql:/despliegue/roles_demo.sql:ro
-      - ./roles_demo.sh:/despliegue/roles_demo.sh:ro
+      # La carpeta entera y no los dos ficheros: un montaje de un solo fichero
+      # se queda con el de antes cuando git lo reescribe (O-8, 2026-10-19), y
+      # roles_demo.sh deja de encontrar roles_demo.sql dentro.
+      - .:/despliegue:ro
     healthcheck:
       # -h 127.0.0.1: durante el initdb el servidor sólo escucha en el socket,
       # así que la base no sale "sana" hasta que la restauración ha terminado.
