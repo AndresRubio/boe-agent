@@ -31,7 +31,9 @@ _COLUMNAS = ["id", "tramo", "pregunta", "sql_referencia", "orden", "decimales", 
 #: `inedito`: el tramo escrito aparte, antes de tocar el prompt, que se puntúa una vez.
 #: `inedito2`: el de la segunda ronda del prompt (C9), escrito igual, porque `inedito` ya
 #: se puntuó.
-TRAMOS = ("desarrollo", "reservado", "inedito", "inedito2")
+#: `inedito3`: el de la medida ciega de C12, escrito por un agente que no vio el prompt, la
+#: revisión del SQL ni las preguntas de antes.
+TRAMOS = ("desarrollo", "reservado", "inedito", "inedito2", "inedito3")
 
 
 @dataclass(frozen=True)
