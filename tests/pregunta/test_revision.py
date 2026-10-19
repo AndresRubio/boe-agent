@@ -73,6 +73,11 @@ def test_i07_quita_el_group_by_y_ademas_devuelve_el_nombre():
     "SELECT count(*) AS n, 'sum()' AS t FROM x GROUP BY 2",       # un literal no es un agregado
     "SELECT count(*) AS n FROM t -- GROUP BY 1\n",               # dentro de un comentario
     "SELECT nivel2, count(*) AS n FROM t GROUP BY 1",
+    # Una coma que no separa la lista del SELECT (revisión adversaria de C12): sin contarla,
+    # el 3 caería en count(*) y una consulta que Postgres acepta volvería al modelo.
+    "SELECT ARRAY[1, 2] AS a, count(*) AS n, nivel1 FROM t GROUP BY 1, 3",
+    "SELECT $$a, b$$ AS a, count(*) AS n, nivel1 FROM t GROUP BY 1, 3",
+    "SELECT E'a\\', b' AS a, count(*) AS n, nivel1 FROM t GROUP BY 1, 3",
 ))
 def test_lo_que_el_group_by_deja_pasar(sql):
     assert _limpia(sql)
@@ -129,6 +134,9 @@ def test_lo_que_la_suma_de_lotes_deja_pasar(sql):
     ("SELECT 1 FROM organo_grafia WHERE departamento_raw = 'x'", "departamento_raw", "organo"),
     ("SELECT 1 FROM entidad WHERE lower(nombre_preferido) LIKE '%granada%'",
      "nombre_preferido", "beneficiario"),
+    # Tras una cadena E'…' con una comilla escapada, lo que sigue vuelve a ser SQL.
+    ("SELECT 1 FROM concesion WHERE descripcion ILIKE E'%d\\'hebron%' AND nivel2 = 'x'",
+     "nivel2", "convocante"),
 ))
 def test_un_nombre_comparado_tal_cual_se_devuelve(sql, columna, forma):
     r = revisar(sql)
@@ -142,6 +150,20 @@ def test_dos_nombres_de_la_misma_columna_dan_un_solo_problema():
     assert len(r.problemas) == 1
 
 
+@pytest.mark.parametrize("forma", ("beneficiario", "convocante", "organo"))  # las de más de una
+def test_las_columnas_de_una_misma_forma_dan_un_solo_problema(forma):
+    # Revisión adversaria de C12: nivel2 y nivel3 juntas repetían la forma del convocante, y con
+    # la suma de lotes el mensaje pasaba de LARGO_MAXIMO_ERROR y el reintento lo cortaba.
+    columnas = [c for c, f in revision.COLUMNAS_DE_NOMBRE.items() if f == forma]
+    donde = " AND ".join(f"{c} {'LIKE' if i % 2 else '='} 'x'" for i, c in enumerate(columnas))
+    r = revisar(f"SELECT sum(importe_lote) FROM t WHERE {donde}")
+    assert r.disparadas == (revision.LOTE, revision.NOMBRE)
+    (lote, nombre) = r.problemas
+    assert all(c in nombre for c in columnas)
+    assert nombre.count(instrucciones.COMO_SE_BUSCA[forma]) == 1
+    assert len(revision.pista(r)) <= instrucciones.LARGO_MAXIMO_ERROR
+
+
 @pytest.mark.parametrize("sql", (
     "SELECT 1 FROM v_adjudicacion WHERE " + instrucciones.PREDICADO_ADJUDICATARIO,
     "SELECT sum(importe_propio) FROM v_adjudicacion WHERE adjudicatario_raw ILIKE '%acciona%'",  # p23
@@ -151,6 +173,9 @@ def test_dos_nombres_de_la_misma_columna_dan_un_solo_problema():
     "SELECT 1 FROM entidad WHERE nombre_preferido NOT LIKE '%x%'",
     "SELECT 'nivel2 = ''a''' AS t",
     "SELECT 1 FROM t WHERE xnivel2 = 'a'",
+    "SELECT $$ nivel2 = 'x' $$ AS t",                                            # entre dólares
+    "SELECT $q$nivel2 LIKE 'x'$q$ AS t",
+    "SELECT E'l\\'hospitalet' AS t, 'nivel2 = ' AS u",                          # E'…' escapada
 ))
 def test_lo_que_el_nombre_deja_pasar(sql):
     assert _limpia(sql)
