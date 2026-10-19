@@ -8,10 +8,24 @@ Las cifras esperadas se derivan a mano en el docstring de `sembrada`; los
 importes son distintos entre sí para que una suma equivocada no cuadre por azar.
 """
 
+import re
+import shutil
 from decimal import Decimal
 
+import psycopg
 import pytest
+from psycopg import sql
 
+from boe_agent.db.conexion import conectar
+from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from boe_agent.pregunta import esquema
+from tests.apoyo.base_demo import (
+    RELACIONES_DE_0039,
+    ROLES_SQL,
+    aplicar_roles,
+    dsn_de_rol,
+    roles_sin,
+)
 from tests.db.test_periodo import ENERO, FEBRERO, _anunciar, _leer
 from tests.db.test_vistas import ORGANO_DOS, ORGANO_UNO, _sembrar_contratos
 
@@ -228,3 +242,77 @@ class TestLaMetricaPyme:
             suma[fila[1]] = [x + y for x, y in zip(previa, fila[2:])]
         assert [("contratos", organo, *cifras) for organo, cifras in sorted(suma.items())] == (
             _leer(sembrada, self.CONSULTA))
+
+
+class TestElChatNoVeLoQueAnade0039:
+    """DAb-1: `0039` sólo añade relaciones que el chat no lee, y el texto del
+    esquema que lee el chat (`pregunta/esquema.texto_del_esquema`, del que sale
+    la huella del prompt `27f0f04ff1fd`) es el mismo antes y después, en la forma
+    de `tests/db/test_retraso_convocante.py::TestElChatNoVeLoQueAnade0038`.
+
+    Antes es una base con las migraciones anteriores a `0039` y los roles sin los
+    `GRANT` de sus relaciones (`base_demo.roles_sin`), que en ella no existen;
+    después, la misma base con `0039` y los roles enteros, como al desplegar."""
+
+    def _texto_del_chat(self, conexion_bd, dsn_contenedor, sin: tuple[str, ...]) -> str:
+        aplicar_roles(conexion_bd, sin=sin)
+        conn = conectar(dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_CHAT))
+        try:
+            return esquema.texto_del_esquema(conn)
+        finally:
+            conn.close()
+
+    def test_el_texto_del_esquema_del_chat_no_cambia(self, conexion_bd, dsn_contenedor, tmp_path):
+        # Ninguna está en la lista del chat (y así ni en su `SET` del bloque generado).
+        assert set(RELACIONES_DE_0039).isdisjoint(esquema.RELACIONES_CHAT)
+        # Sin ellas, el fichero pierde exactamente una línea por relación, el
+        # `GRANT` del rol de las páginas, y ninguna otra línea las nombra.
+        lineas = ROLES_SQL.read_text(encoding="utf-8").splitlines()
+        sin_ellas = roles_sin(RELACIONES_DE_0039).splitlines()
+        assert len(lineas) - len(sin_ellas) == len(RELACIONES_DE_0039)
+        concesiones = [f"GRANT SELECT ON public.{r} TO {esquema.ROL_PAGINAS};"
+                       for r in sorted(RELACIONES_DE_0039)]
+        assert [l for l in lineas if l not in sin_ellas] == concesiones
+        nombre = re.compile(r"\b(?:" + "|".join(RELACIONES_DE_0039) + r")\b")
+        assert [l for l in lineas if nombre.search(l)] == concesiones
+
+        antes_de_0039 = tmp_path / "migraciones"
+        antes_de_0039.mkdir()
+        for fichero in sorted(DIRECTORIO_POR_DEFECTO.glob("*.sql")):
+            if fichero.name < "0039":
+                shutil.copy(fichero, antes_de_0039 / fichero.name)
+        aplicar(conexion_bd, antes_de_0039)
+        conexion_bd.commit()
+        antes = self._texto_del_chat(conexion_bd, dsn_contenedor, RELACIONES_DE_0039)
+
+        shutil.copy(DIRECTORIO_POR_DEFECTO / "0039_cpv_pyme_paginas.sql", antes_de_0039)
+        assert aplicar(conexion_bd, antes_de_0039) == ["0039_cpv_pyme_paginas"]
+        conexion_bd.commit()
+        despues = self._texto_del_chat(conexion_bd, dsn_contenedor, ())
+
+        assert despues == antes
+        assert "cpv" not in despues.lower()
+        assert "pyme" not in despues.lower()
+
+
+def test_el_rol_de_las_paginas_lee_las_nuevas(conexion_migrada, dsn_contenedor):
+    """DAb-1: el bloque generado de `roles_demo.sql` concede al rol de las
+    páginas cada relación de `0039` que leen sus comandos. Una que faltara sería
+    un 503 en `/metricas` (o en `/ficha`) el día del despliegue."""
+    aplicar_roles(conexion_migrada)
+    conn = conectar(
+        dsn_de_rol(dsn_contenedor, conexion_migrada.info.dbname, esquema.ROL_PAGINAS))
+    denegadas = []
+    try:
+        for relacion in RELACIONES_DE_0039:
+            try:
+                conn.execute(sql.SQL("SELECT count(*) FROM public.{}").format(
+                    sql.Identifier(relacion))).fetchone()
+            except psycopg.errors.InsufficientPrivilege:
+                denegadas.append(relacion)
+            finally:
+                conn.rollback()
+    finally:
+        conn.close()
+    assert RELACIONES_DE_0039
+    assert denegadas == []

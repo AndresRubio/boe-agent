@@ -362,7 +362,8 @@ def _bloque_del_periodo_de_metricas(admin):
     """Las primeras líneas de `comandos.metricas` sin periodo, hasta la primera vista."""
     leida = metricas.leer_metricas(admin)
     informe = metricas.lineas_informe(leida.filas, leida.companeras, metricas.medidas(),
-                                      del_periodo=leida.del_periodo)
+                                      del_periodo=leida.del_periodo,
+                                      companeras_paginas=leida.companeras_paginas)
     return list(takewhile(lambda linea: not linea.startswith("## v_metrica_"), informe))
 
 

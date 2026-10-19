@@ -34,7 +34,7 @@ from boe_agent.db.conexion import conectar
 from boe_agent.db.convocantes import proyectar_convocantes
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.pregunta import esquema, instrucciones
-from tests.apoyo.base_demo import VISTAS_DE_0038, aplicar_roles, dsn_de_rol
+from tests.apoyo.base_demo import RELACIONES_DE_0039, VISTAS_DE_0038, aplicar_roles, dsn_de_rol
 from tests.db.test_metricas import _g
 from tests.db.test_periodo import ENERO, FEBRERO, METRICAS, SIN_DATOS, sembrar_dos_meses
 from tests.db.test_vistas import _sembrar_concesiones
@@ -126,10 +126,10 @@ def test_las_doce_dan_las_mismas_filas_antes_y_despues(conexion_bd, tmp_path):
 def test_el_texto_del_esquema_del_chat_no_cambia(conexion_bd, dsn_contenedor, tmp_path):
     # `0037` no cambia ninguna columna ni crea ninguna relación: el texto que
     # lee el chat y la huella de su prompt son los mismos, y los roles se
-    # aplican enteros las dos veces, salvo la vista de `0038`, que la base no
-    # tiene.
+    # aplican enteros las dos veces, salvo las vistas de `0038` y `0039`, que
+    # la base no tiene.
     def texto() -> str:
-        aplicar_roles(conexion_bd, sin=VISTAS_DE_0038)
+        aplicar_roles(conexion_bd, sin=VISTAS_DE_0038 + RELACIONES_DE_0039)
         chat = conectar(dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_CHAT))
         try:
             return esquema.texto_del_esquema(chat)

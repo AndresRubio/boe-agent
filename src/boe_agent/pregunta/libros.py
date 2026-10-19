@@ -36,6 +36,9 @@ LIBRO_DE: dict[str, frozenset[str]] = {
     # las filas (97 en 5433): `libros_leidos` la trata aparte, sin mirar la columna.
     "v_metrica_solapamiento": _C | _K,
     "v_metrica_procedimiento": _K,
+    # A2b+A3b (`0039`): como las de A5, sólo de `/metricas`.
+    "v_metrica_cpv": _K,
+    "v_metrica_pyme": _K,
     "v_metrica_ruta": _C,
     # Las demás vistas.
     "v_adjudicacion": _K,

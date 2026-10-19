@@ -20,6 +20,7 @@ from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.pregunta import esquema
 from tests.apoyo.base_demo import (
     ROLES_SQL,
+    RELACIONES_DE_0039,
     VISTAS_DE_0038,
     aplicar_roles,
     dsn_de_rol,
@@ -313,8 +314,9 @@ class TestElChatNoVeLoQueAnade0035:
     haría al desplegar."""
 
     def _texto_del_chat(self, conexion_bd, dsn_contenedor, sin: tuple[str, ...]) -> str:
-        # Ni antes ni después hay `0038`: su vista tampoco se concede (A6).
-        aplicar_roles(conexion_bd, sin=sin + VISTAS_DE_0038)
+        # Ni antes ni después hay `0038` ni `0039`: sus vistas tampoco se
+        # conceden (A6, A2b+A3b).
+        aplicar_roles(conexion_bd, sin=sin + VISTAS_DE_0038 + RELACIONES_DE_0039)
         conn = conectar(dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_CHAT))
         try:
             return esquema.texto_del_esquema(conn)

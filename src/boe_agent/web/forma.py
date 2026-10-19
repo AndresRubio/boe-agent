@@ -92,8 +92,11 @@ ETIQUETAS_ALTO_ES_BUENO = ("ventanas del mes barridas", "completitud del sumario
 #:   dato. Un 35 % de dinero en lotes compartidos no es un 35 % de algo mal cargado.
 #: - `concesiones en las 20 filas` (A6, `retrasos`): cuánto del mes enseña la tabla por
 #:   convocante cuando se corta, no un defecto.
+#: - `marca PYME` (A3b, `adjudicatario sin marca PYME` y la línea de la ficha): el BOE no
+#:   publica un "no", así que una adjudicación sin la marca es un anuncio que no lo dice, no un
+#:   dato que falte. Un 46 % en rojo se leería como un 46 % mal cargado (diseño A2b+A3b DAb-2).
 ETIQUETAS_NEUTRAS = ("descartes de L0", "dinero en lotes compartidos", "lote con varios adjudicatarios",
-                     "concesiones en las 20 filas")
+                     "concesiones en las 20 filas", "marca PYME")
 
 #: Los libros que encabezan una etiqueta de `v_cobertura` (`libro/figura…`).
 LIBROS = ("concesiones", "contratos")
