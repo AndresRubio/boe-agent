@@ -1,0 +1,155 @@
+"""El CPV de cada anuncio y la marca PYME de cada adjudicación en las páginas
+(A2b y A3b, `migraciones/0039_cpv_pyme_paginas.sql`, diseño
+`docs/superpowers/specs/2026-10-19-unidad-a2b-a3b-paginas-design.md` §4).
+
+Sintético, sembrado con los ayudantes de `tests/db/test_vistas.py` y con el día
+del BOE de cada anuncio en `l0_documentos` (`tests/db/test_periodo.py::_anunciar`).
+Las cifras esperadas se derivan a mano en el docstring de `sembrada`; los
+importes son distintos entre sí para que una suma equivocada no cuadre por azar.
+"""
+
+from decimal import Decimal
+
+import pytest
+
+from tests.db.test_periodo import ENERO, FEBRERO, _anunciar, _leer
+from tests.db.test_vistas import ORGANO_DOS, ORGANO_UNO, _sembrar_contratos
+
+pytestmark = pytest.mark.db
+
+UNO, DOS = ORGANO_UNO, ORGANO_DOS
+A, B, C, G = "A08435356", "B96863766", "B12345674", "G28197564"
+#: Enmascarado: su clave es el nombre.
+H = "****6603*"
+L45 = "45000000 Trabajos de construcción"
+L71 = "71000000 Servicios de arquitectura, construcción, ingeniería e inspección"
+L71B = "71000000 Servicios de ingeniería"
+L507 = "50700000 Servicios de reparación y mantenimiento de equipos de edificios"
+
+#: `(documento, lote, nif, nombre, importe, órgano, día, cpv_codigos, cpv_raw, es_pyme)`.
+FILAS = (
+    ("BOE-B-2025-9301", None, A, "ALFA, S.A.", "100.00", UNO, "2025-01-10", ["45000000"], L45, True),
+    ("BOE-B-2025-9302", None, B, "BETA, S.L.", "200.00", UNO, "2025-01-11",
+     ["45000000", "71000000"], f"{L45}\n{L71}", None),
+    ("BOE-B-2025-9303", "1", C, "CE, S.L.", "300.00", UNO, "2025-01-12", ["50700000"], L507, True),
+    ("BOE-B-2025-9303", "2", A, "ALFA, S.A.", "400.00", UNO, "2025-01-12", ["50700000"], L507, None),
+    # Un código repetido, y la etiqueta de la primera línea no es la menor.
+    ("BOE-B-2025-9304", "1", A, "ALFA, S.A.", "1000.00", UNO, "2025-02-03",
+     ["71000000", "71000000"], f"{L71B}\n{L71}", True),
+    ("BOE-B-2025-9304", "1", B, "BETA, S.L.", "1000.00", UNO, "2025-02-03",
+     ["71000000", "71000000"], f"{L71B}\n{L71}", None),
+    ("BOE-B-2025-9305", "1", C, "CE, S.L.", "600.00", DOS, "2025-02-04", ["45000000"], L45, True),
+    ("BOE-B-2025-9305", "1", G, "GE, S.A.", "600.00", DOS, "2025-02-04", ["45000000"], L45, True),
+    # Una lista ilegible: códigos NULL, el texto se queda (DA2-2 del diseño de A2/A3).
+    ("BOE-B-2025-9306", None, H, "PERSONA ENMASCARADA", "50.00", DOS, "2025-02-05",
+     None, "TEXTO SIN CODIGO", None),
+    # Sin comprador: en la métrica del CPV y en las dos compañeras, no en `v_metrica_pyme`.
+    ("BOE-B-2025-9307", None, A, "ALFA, S.A.", "33.00", None, "2025-01-13", ["45000000"], L45, True),
+    # Cerrada tras insertarla: no cuenta en nada.
+    ("BOE-B-2025-9399", None, A, "ALFA, S.A.", "99999.00", UNO, "2025-02-06", ["45000000"], L45, True),
+)
+
+
+@pytest.fixture
+def conn(conexion_migrada):
+    return conexion_migrada
+
+
+def _contrato(i: int, documento_id, lote, nif, nombre, importe, organo, _dia,
+              cpv_codigos, cpv_raw, es_pyme) -> dict:
+    """Una fila de `contrato` con las mismas claves en todas (`_sembrar_contratos`
+    toma las columnas de la primera)."""
+    return {
+        "documento_id": documento_id, "lote": lote, "nif_adjudicatario": nif,
+        "adjudicatario_raw": nombre, "importe_adjudicacion": Decimal(importe),
+        "nif_organo": organo, "cpv_codigos": cpv_codigos, "cpv_raw": cpv_raw,
+        "es_pyme": es_pyme, "fila_hash": f"{93_000 + i:064x}",
+    }
+
+
+@pytest.fixture
+def sembrada(conn):
+    """Las filas de `FILAS`, cada anuncio con su día en L0, y 9399 cerrada.
+
+    Diez filas vigentes, ocho lotes (9301, 9302, 9303/1, 9303/2, 9304/1,
+    9305/1, 9306, 9307) y siete anuncios. 9304/1 lo comparten A (marcado) y B
+    (sin marca): un lote mixto de 1.000. 9305/1 lo comparten C y G, los dos
+    marcados: un lote todo marcado de 600. Enero: 9301, 9302, 9303 y 9307;
+    febrero: 9304, 9305 y 9306.
+
+    El CPV por anuncio: 9301, 9305 y 9307 en 45000000; 9302 en 45000000 y
+    71000000 (la etiqueta larga); 9303 en 50700000; 9304 en 71000000 una vez,
+    con la etiqueta de su primera línea, «Servicios de ingeniería»; 9306 sin
+    ninguno. Lotes sin CPV legible: 9306, 1 de 8 (enero 0 de 5, febrero 1 de 3).
+
+    Sin marca PYME: 9302 (B), 9303/2 (A), 9304/1 (B) y 9306 (H), 4 de 10 filas
+    (enero 9302 y 9303/2, 2 de 5; febrero 9304/1 B y 9306, 2 de 5)."""
+    _sembrar_contratos(conn, [_contrato(i, *fila) for i, fila in enumerate(FILAS)])
+    for documento_id, dia in dict((f[0], f[6]) for f in FILAS).items():
+        _anunciar(conn, documento_id, dia)
+    conn.execute("UPDATE contrato SET valid_to = now() WHERE documento_id = 'BOE-B-2025-9399'")
+    conn.commit()
+    return conn
+
+
+class TestElCpvDelAnuncio:
+    def test_las_filas_son_exactas(self, sembrada):
+        # 9304 una vez pese al repetido, con la etiqueta de su primera línea;
+        # 9306 (lista ilegible) y 9399 (cerrada) no están.
+        assert _leer(sembrada, "SELECT * FROM v_cpv_anuncio ORDER BY documento_id, cpv_codigo") == [
+            ("BOE-B-2025-9301", "45000000", "Trabajos de construcción"),
+            ("BOE-B-2025-9302", "45000000", "Trabajos de construcción"),
+            ("BOE-B-2025-9302", "71000000",
+             "Servicios de arquitectura, construcción, ingeniería e inspección"),
+            ("BOE-B-2025-9303", "50700000",
+             "Servicios de reparación y mantenimiento de equipos de edificios"),
+            ("BOE-B-2025-9304", "71000000", "Servicios de ingeniería"),
+            ("BOE-B-2025-9305", "45000000", "Trabajos de construcción"),
+            ("BOE-B-2025-9307", "45000000", "Trabajos de construcción"),
+        ]
+
+
+class TestLaMarcaPorAdjudicacion:
+    def test_una_fila_por_fila_de_v_adjudicacion(self, sembrada):
+        columnas = "documento_id, coalesce(lote, '-'), adjudicatario_raw"
+        orden = f"ORDER BY {columnas}"
+        adjudicaciones = _leer(sembrada, f"SELECT {columnas} FROM v_adjudicacion {orden}")
+        marca = {(f[0], f[1] or "-", f[3]): f[9] for f in FILAS}
+        assert len(adjudicaciones) == 10
+        assert _leer(
+            sembrada, f"SELECT {columnas}, es_pyme FROM v_adjudicacion_pyme {orden}"
+        ) == [(*fila, marca[fila]) for fila in adjudicaciones]
+
+
+class TestLasCompaneras:
+    CONSULTA = "SELECT * FROM v_cobertura_paginas ORDER BY figura"
+
+    def test_sin_periodo(self, sembrada):
+        assert _leer(sembrada, self.CONSULTA) == [
+            ("contratos", "adjudicatario sin marca PYME", None, Decimal("4"), Decimal("10"),
+             "contratos vigentes"),
+            ("contratos", "lote sin CPV legible", None, Decimal("1"), Decimal("8"),
+             "lotes vigentes"),
+        ]
+
+    def test_con_periodo(self, sembrada):
+        consulta = "SELECT figura, numerador, denominador, poblacion FROM v_cobertura_paginas"
+        assert sorted(_leer(sembrada, consulta, ENERO)) == [
+            ("adjudicatario sin marca PYME", Decimal("2"), Decimal("5"),
+             "contratos vigentes, del periodo"),
+            ("lote sin CPV legible", Decimal("0"), Decimal("5"), "lotes vigentes, del periodo"),
+        ]
+        assert sorted(_leer(sembrada, consulta, FEBRERO)) == [
+            ("adjudicatario sin marca PYME", Decimal("2"), Decimal("5"),
+             "contratos vigentes, del periodo"),
+            ("lote sin CPV legible", Decimal("1"), Decimal("3"), "lotes vigentes, del periodo"),
+        ]
+
+    def test_las_columnas_son_las_de_v_cobertura(self, conn):
+        consulta = (
+            "SELECT column_name, data_type FROM information_schema.columns"
+            " WHERE table_name = %s ORDER BY ordinal_position"
+        )
+        paginas = conn.execute(consulta, ("v_cobertura_paginas",)).fetchall()
+        assert paginas
+        assert paginas == conn.execute(consulta, ("v_cobertura",)).fetchall()

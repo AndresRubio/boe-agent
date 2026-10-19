@@ -1271,9 +1271,11 @@ def test_cada_relacion_sale_de_su_migracion():
     # Cada relación de `MIGRACION_DE_RELACION` la crea el fichero de su número, y
     # ninguno anterior: si el número estuviera mal, el mensaje mandaría a
     # aplicar una migración que no la trae.
-    # A6: `v_retraso_convocante` (`0038`) se crea con su lista de columnas.
+    # A6: `v_retraso_convocante` (`0038`) se crea con su lista de columnas, y
+    # A2b+A3b (`0039`) las tres de las páginas, con o sin ella.
     assert migraciones.MIGRACION_DE_RELACION == {
-        **dict.fromkeys(VISTAS_DE_A5, "0035"), "v_retraso_convocante": "0038"}
+        **dict.fromkeys(VISTAS_DE_A5, "0035"), "v_retraso_convocante": "0038",
+        **dict.fromkeys(("v_cpv_anuncio", "v_adjudicacion_pyme", "v_cobertura_paginas"), "0039")}
     ficheros = sorted(Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"))
     for relacion, numero in migraciones.MIGRACION_DE_RELACION.items():
         crean = [f.name[:4] for f in ficheros

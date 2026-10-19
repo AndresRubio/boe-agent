@@ -320,6 +320,16 @@ class TestElDesempatePorPuntoDeCodigo:
             definicion,
         ), "`representa_al_lote` no es la clave más baja en `COLLATE \"C\"`"
 
+    def test_la_etiqueta_del_cpv_desempata_con_collate_c(self, catalogo):
+        # A2b (`0039`, DA2b-1): si dos filas de un anuncio dieran dos etiquetas
+        # a un código, `DISTINCT ON` se queda con la menor byte a byte.
+        definicion = " ".join(catalogo.vista("v_cpv_anuncio").split())
+        assert re.search(
+            r'ORDER BY (?:\w+\.)?documento_id, (?:\w+\.)?cpv_codigo,'
+            r' \(?"?substring"?\(.*\) COLLATE "C"\)?;?$',
+            definicion,
+        ), "la etiqueta del CPV no desempata en `COLLATE \"C\"`"
+
 
 class TestLaMascaraSeEscribeUnaVez:
     """`v_adjudicacion` es la definición ÚNICA del predicado de la máscara
@@ -644,7 +654,8 @@ class TestElPeriodoSeLeeUnaVez:
     def test_las_doce_metricas_y_la_cobertura_leen_el_periodo(self, catalogo):
         # Sin esto, la regla de abajo pasaría en una base en la que nadie lee
         # `v_periodo`.
-        assert set(self._lectoras(catalogo)) >= {*catalogo.metricas(), "v_cobertura"}
+        assert set(self._lectoras(catalogo)) >= {
+            *catalogo.metricas(), "v_cobertura", "v_cobertura_paginas"}
 
     @pytest.mark.parametrize("definicion", (
         # Revisión adversaria (2026-10-18): una subconsulta en el FROM se aplana y vuelve

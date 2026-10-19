@@ -45,12 +45,17 @@ class EsquemaIncompleto(ErrorIngesta):
 #: A5 estaba aquí `v_periodo` (`0033`), que `metricas` exigía con un periodo;
 #: desde que exige las de `0035`, que la leen, ya no la pide aparte. Y la de
 #: A6 (`0038`): `retrasos` y `/retrasos` la exigen, y 5433 no la tiene hasta
-#: que el dueño aplique `0038` (O-8).
+#: que el dueño aplique `0038` (O-8). Y las de A2b+A3b (`0039`): `metricas`,
+#: `ficha` y sus páginas las exigen, y 5433 no las tiene hasta que el dueño
+#: aplique `0039` (O-9).
 MIGRACION_DE_RELACION = {
     "v_metrica_concentracion_organo_top3": "0035",
     "v_metrica_dependencia_adjudicatario": "0035",
     "v_metrica_pares_organo_adjudicatario": "0035",
     "v_retraso_convocante": "0038",
+    "v_cpv_anuncio": "0039",
+    "v_adjudicacion_pyme": "0039",
+    "v_cobertura_paginas": "0039",
 }
 
 
