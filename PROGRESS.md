@@ -2174,6 +2174,77 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 68. A6: the publication delay per granting body, and the companions `retrasos` lacked, in `0038`. No legal deadline. Done 2026-10-19, branch `claude/a6-plazo-legal-606346` (cut from `main` `a40ff6d`)
+
+Started from another session, which named A6 as the one spec gap that needed no decision from the owner.
+[Design](docs/superpowers/specs/2026-10-19-unidad-a6-retraso-por-convocante-design.md),
+[plan](docs/superpowers/plans/2026-10-19-unidad-a6-retraso-por-convocante.md). One migration, `0038`, written and
+**not applied**; no parser change, no live request, no re-projection. The chat's fingerprint `27f0f04ff1fd` does not
+change.
+
+Facts:
+- **The legal benchmark is not built.** No file in the repository states the statutory number of days or its
+  article: `04-metricas.md` and the P2 design say so, and a search of `docs/`, `src/`, `migraciones/`, `tests/` and
+  `datos/` for `38/2003`, `887/2006`, `130/2019`, "plazo legal" and "statutory deadline" found none. Claude stopped
+  and asked. The owner chose to build the rest now ("b") and leave the benchmark open as A6b in `pendientes.md`.
+  Nothing compares a delay with a deadline, prints "on time" or "late", or ranks bodies by delay.
+- **Measured first**, read-only on 5433. The classifier refused Claude's first reads there (`docker exec … psql`,
+  then the same query typed into the owner's terminal panel); after the owner said "do it yourself", the queries
+  went through inline with `SET default_transaction_read_only = on`. Every current grant has a body (0/91,236
+  without). There are 422 bodies with grants in January and 612 in February. Most are small (119 and 159 with one
+  grant), and a few hold most grants (5 and 9 bodies with 1,000 or more hold 24,729 and 32,314). The figures are in
+  `hechos-medidos.md`.
+- **A join trap, found while measuring.** `concesion.id` is the BDNS id, unique only among current rows; the primary
+  key is `version_id`. Joining `v_concesion_rollup` to `concesion` on `id` alone gave 41,211 January rows where there
+  are 41,178. `0038` joins on `c.id = r.id AND c.valid_to IS NULL`, and a test with a closed version pins it.
+- **`v_retraso_convocante`** (DA6-1): one row per award month and `convocante_id`, with `concesiones`, `min`,
+  `percentile_disc` p50 and p90, `max`, the month's `horizonte_dias` from `v_ventanas_barridas` and `p90_censurado`
+  (`NULL` with no swept window). The body comes from `v_concesion_rollup`, the delay from
+  `concesion.retraso_publicacion`, so each keeps one definition. The month's horizon is never larger than a per-day
+  bound for the body, so it never calls a truncated quantile whole (DA6-2; it over-censors, as B14 already notes).
+  The view is not in `esquema.VISTAS`: `TestElChatNoVeLoQueAnade0038` finds the chat's schema text identical with
+  and without `0038`. `RELACIONES_PAGINAS` and the generated block of `roles_demo.sql` gain it.
+- **The report** (DA6-3): `retrasos` and `/retrasos` print the month lines byte for byte as before, then a section per
+  month, then `compañeras [concesiones]:` with every grants row of `v_cobertura` without `ventana`, all read in one
+  transaction. Each section's header pairs the grants with a body against the month's grants (`41178/41178`) and
+  carries the horizon and the swept windows; its rows go by number of grants, then id, at most 20, with a footer and
+  a line pairing the grants shown with the grants that have a body when rows are cut. `/retrasos` draws that line as
+  a neutral measure, since it says how much the table shows and is no defect.
+- **Checked on real data** without applying `0038`. Its body ran on 5433 inside a rolled-back transaction (422 and 612
+  rows, adding to 41,178 and 50,058; `to_regclass` NULL afterwards), and the report printed from that transaction had
+  68 lines. The 20 largest bodies hold 33,921 of 41,178 January grants and 38,064 of 50,058 February grants. Three
+  bodies have a censored p90, all local and small (9, 1 and 1 grants), so none reaches the printed 20. No body name
+  holds `·` or `›`, the two separators the table uses.
+- **Demo roles on older bases.** The roles block now grants on the view, so a test that runs `roles_demo.sql` on a
+  base older than `0038` would stop at that `GRANT`. Five such tests now pass `sin=VISTAS_DE_0038`
+  (`tests/apoyo/base_demo.py`).
+- Each new test was seen red under one mutation, restored byte-identical: seven on the view (`percentile_cont`; the
+  `valid_to` guard dropped; the `convocante_id IS NOT NULL` filter dropped; `coalesce(…, false)` on the mark; the
+  horizon of a fixed month; `count(DISTINCT …)`; p90 as p50) and twelve on the reporter (order by id only;
+  `MAXIMO_FILAS` 21; the footer count; `sí`/`no` swapped; companions dropped; the header's numerator; `>=` for `>`
+  on the cut; the share's numerator; a `%` on a month line; the per-month filter; the view and its migration name
+  dropped from the schema check), plus the neutral measure and the migration-map test.
+- **The full suite at `b496feb` had 3 failures** that the touched-file runs had not shown: `test_lineas` still built
+  the old list, `test_cada_relacion_sale_de_su_migracion` lacked `0038` (and matched only `CREATE VIEW x AS`, while
+  `0038` names its columns), and C13's list of serving views lacked the new one. Fixed in `d13a07f`.
+- **An Opus review** (read-only, mutations in a scratch worktree) found those same three, and two test gaps: a share
+  line over the month's grants instead of the grants with a body stayed green (every fixture grant had a body), and
+  `>` for `>=` on the per-body mark stayed green (no seeded p90 equalled the horizon). Both are pinned now and seen
+  red. It found the join, the arithmetic, the order, the web blocks, the chat and the read-only discipline sound.
+  It also flagged an overstated comment on `TABLAS_EXIGIDAS`, now reworded.
+- **Suite 4,316 passed, 7 deselected**, fresh, on the final code (`a888adb`), in 6:19; 18 more than §67's 4,298.
+  `ruff check` and `mypy` are clean.
+
+### Open for the owner
+
+- **O-8**: apply `0038` on 5433 (any writing command, or `migraciones.aplicar`; it adds one view and needs no
+  re-projection), then on the demo copy with `roles_demo.sh`. Until then `retrasos` exits 2 on 5433 naming
+  `v_retraso_convocante (migración 0038)`, and `/retrasos` answers 503 on 5434 once the web runs this code.
+- **A6b**: the legal deadline, its starting date and its article, if the benchmark is wanted.
+- **push** `main` after the merge, if wanted.
+
+---
+
 ## 67. The blind measurement: a third unseen slice `inedito3`, and `27f0f04ff1fd` with C12 scored three times on every set. Done 2026-10-19, branch `claude/inedito3-1c2366` (cut from `main` `a5e175d`, `main` `615a2c9` merged in as `676d700`)
 
 Asked by the session that ran §65: no clean score of the deployed chat existed, because every earlier set had been

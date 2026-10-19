@@ -399,6 +399,7 @@ GRANT SELECT ON public.v_metrica_pares_repetidos TO boe_demo_paginas;
 GRANT SELECT ON public.v_metrica_procedimiento TO boe_demo_paginas;
 GRANT SELECT ON public.v_metrica_ruta TO boe_demo_paginas;
 GRANT SELECT ON public.v_metrica_solapamiento TO boe_demo_paginas;
+GRANT SELECT ON public.v_retraso_convocante TO boe_demo_paginas;
 GRANT SELECT ON public.v_retraso_publicacion TO boe_demo_paginas;
 GRANT SELECT ON public.v_ruta_convocatoria TO boe_demo_paginas;
 GRANT SELECT ON public.v_ventanas_barridas TO boe_demo_paginas;

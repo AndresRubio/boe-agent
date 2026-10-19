@@ -17,8 +17,9 @@ and the done-when criteria. What waits, and every open owner decision, is in
   metrics' period, were both applied 2026-10-16, §55). The owner applied `0034` (A2 + A3, CPV
   and `es_pyme` on `contrato`, §58), `0035` (A5, three contract metric views, §60), `0036`
   (A8b, `v_cobertura` with a period, §61) and `0037` (the metric views read the period once,
-  §62) on 2026-10-19 with `proyeccion_boe 2025-01-01 2025-02-28` (O-7, §65). The next new
-  migration is `0038`.
+  §62) on 2026-10-19 with `proyeccion_boe 2025-01-01 2025-02-28` (O-7, §65). `0038` (A6, the
+  delay per granting body, §68) is written and not applied (O-8). The next new migration is
+  `0039`.
 - The demo's copy on 5434 is a dump of 5433 taken after O-7, rebuilt on 2026-10-19 with
   `down -v` and `up -d db` (§65): `0037` applied, the roles of `roles_demo.sql` on `main`, and the
   web on `boe-demo-gemma4:27f0f04ff1fd`.
@@ -90,6 +91,7 @@ taxonomy dimension tables. Then units 2, 3, 4 and 5 of the ingestion order:
 | A2, A3 | what was bought (`<materias_cpv>`: `cpv_codigos`, `cpv_raw`) and whether the winner is an SME (`es_pyme`, `true` or `NULL`) stored on `contrato`; parser `anuncios_l1/7`; not served yet (`v_adjudicacion` is the chat's) | migration `0034` (written, not applied), `parseo/anuncios.py`, `db/contratos.py` (§58) |
 | A5 | the contract metrics the grants side had: top-3 per órgano, each awardee's dependency on its main buyer, repeat órgano→awardee pairs with announcements and publication months; printed by `metricas` and `/metricas`, not seen by the chat | migration `0035` (written, not applied), `comandos/metricas.py`, `pregunta/esquema.py`, `despliegue/roles_demo.sql` (§60) |
 | A8b | the coverage companions take the metrics' month period: 31 of `v_cobertura`'s 33 rows without `ventana` follow it and say so (`, del periodo`), the windowed rows return the period's windows, two lookup-table figures stay of everything loaded; a new companion `contrato sin fecha de publicación`; `cobertura [AAAA-MM [AAAA-MM]]`, `/cobertura?desde=&hasta=`, and split companion blocks in `metricas` | migration `0036` (written, not applied), `dominio/periodo.py`, `comandos/cobertura.py`, `comandos/metricas.py`, `web/app.py` (§61) |
+| A6 | the publication delay per granting body and award month (`percentile_disc` quantiles, the month's horizon and censoring mark in each row); `retrasos` and `/retrasos` print it after the month lines, at most 20 bodies per month by number of grants, then the grants companions; not seen by the chat; no legal deadline (A6b) | migration `0038` (written, not applied), `comandos/retrasos.py`, `pregunta/esquema.py`, `despliegue/roles_demo.sql`, `web/forma.py` (§68) |
 | chat bundle | C1–C8, B8's chat half and B10: the evaluator fails a grants+contracts sum and has an unseen slice; the chat cannot name `importe` or `importe_adjudicacion`; awardees matched by normalised text; the prompt names every `v_cobertura` figure, no period, and the date of each ledger; pages mask natural-person NIFs; the model re-baked as `boe-demo-gemma4:6e4150687978` and scored once (lower than the old prompt, C9), then, after C9's four prompt changes, as `boe-demo-gemma4:27f0f04ff1fd` (dev 15/22, held-out unchanged) | `pregunta/`, `web/`, `comandos/evaluar_preguntas.py`, `despliegue/`, migration `0037` (§62, §63) |
 
 P5 (the award-route classifier) waits on P4's labels: the file ships with 0 of 200, and they are the owner's.

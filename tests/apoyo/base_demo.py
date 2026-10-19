@@ -14,6 +14,11 @@ from boe_agent.pregunta import esquema
 ROLES_SQL = Path(__file__).parents[2] / "despliegue" / "roles_demo.sql"
 CLAVE = "clave-de-prueba"
 
+#: La vista de `0038` (A6) que el bloque generado concede al rol de las
+#: páginas. Un test que aplica los roles a una base anterior a `0038` los
+#: aplica sin ella (`roles_sin`): la vista no existe ahí y el `GRANT` fallaría.
+VISTAS_DE_0038 = ("v_retraso_convocante",)
+
 
 def roles_sin(relaciones: Sequence[str] = ()) -> str:
     """El texto de `roles_demo.sql` sin el `GRANT` del rol de las páginas de

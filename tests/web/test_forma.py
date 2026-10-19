@@ -20,6 +20,7 @@ from boe_agent.db import ficha as db_ficha
 from boe_agent.dominio.clasificador_ruta import VERSION
 from boe_agent.dominio.entrada_ficha import clasificar
 from boe_agent.web.forma import Bloque, Parte, formar, libro_de, todas_las_lineas
+from tests.comandos.test_retrasos import _enero_con_veintidos
 from tests.web.conftest import partido
 
 
@@ -146,6 +147,17 @@ def test_sentido_neutro_los_descartes_de_l0_y_sus_dias(linea):
     """Descartar lo que BDNS manda de más es la ingesta funcionando, no un
     defecto: la barra no alarma (cobertura, sus días y las compañeras)."""
     assert _uno(linea).extra["sentido"] == "neutro"
+
+
+def test_sentido_neutro_las_concesiones_de_las_filas_mostradas():
+    """A6: cuántas concesiones del mes caben en las filas por convocante
+    impresas dice cuánto enseña la tabla, no un defecto: la barra no alarma."""
+    _, filas = _enero_con_veintidos()
+    lineas = retrasos.lineas_retrasos(retrasos.Lectura(
+        [("2025-01", 30, 0, 1, 40, 90, 31, 31, 30, True)], filas, []))
+    medidas = [b for b in formar(lineas) if b.tipo == "medida"]
+    assert len(medidas) == 1
+    assert medidas[0].extra["sentido"] == "neutro"
 
 
 @pytest.mark.parametrize("linea", (
@@ -539,10 +551,16 @@ def _paginas_sinteticas() -> dict[str, list[str]]:
         "cobertura_con_periodo": cobertura.lineas_cobertura(
             _COBERTURA, metricas.leer_periodo(["2025-01"])),
         "companeras": metricas.lineas_companeras("concesiones", _COMPANERAS),
-        "retrasos": retrasos.lineas_retrasos([
-            ("2025-01", 41178, 0, 54, 103, 391, 31, 31, 270, True),
-            ("2025-02", 100, 0, 1, 2, 3, 0, 28, None, False),
-        ]),
+        "retrasos": retrasos.lineas_retrasos(retrasos.Lectura(
+            [
+                ("2025-01", 41178, 0, 54, 103, 391, 31, 31, 270, True),
+                ("2025-02", 100, 0, 1, 2, 3, 0, 28, None, False),
+            ],
+            # A6: una sección cortada (22 convocantes en enero) y una sin filas.
+            [("2025-01", 100 + i, "local", f"ayuntamiento {i}", None, 22 - i, 0, 5, 40, 90,
+              270, i == 0) for i in range(22)],
+            _COMPANERAS,
+        )),
         "buscar": buscar.lineas_busqueda('cruz "roja" · x', resultados),
         "ficha": ficha.lineas_ficha(_ficha(contratos=contratos), aviso_sin_ficha="además casan 2"),
         "ficha_no_aplica": ficha.lineas_ficha(

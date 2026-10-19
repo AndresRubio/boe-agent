@@ -18,7 +18,13 @@ from psycopg import sql
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.pregunta import esquema
-from tests.apoyo.base_demo import ROLES_SQL, aplicar_roles, dsn_de_rol, roles_sin
+from tests.apoyo.base_demo import (
+    ROLES_SQL,
+    VISTAS_DE_0038,
+    aplicar_roles,
+    dsn_de_rol,
+    roles_sin,
+)
 from tests.db.test_periodo import ENERO, FEBRERO, _anunciar
 from tests.db.test_vistas import ORGANO_DOS, ORGANO_UNO, _sembrar_contratos
 
@@ -307,7 +313,8 @@ class TestElChatNoVeLoQueAnade0035:
     haría al desplegar."""
 
     def _texto_del_chat(self, conexion_bd, dsn_contenedor, sin: tuple[str, ...]) -> str:
-        aplicar_roles(conexion_bd, sin=sin)
+        # Ni antes ni después hay `0038`: su vista tampoco se concede (A6).
+        aplicar_roles(conexion_bd, sin=sin + VISTAS_DE_0038)
         conn = conectar(dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_CHAT))
         try:
             return esquema.texto_del_esquema(conn)

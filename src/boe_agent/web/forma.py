@@ -90,7 +90,10 @@ ETIQUETAS_ALTO_ES_BUENO = ("ventanas del mes barridas", "completitud del sumario
 #: - `dinero en lotes compartidos` y `lote con varios adjudicatarios`: dicen cómo están hechos los
 #:   lotes del BOE (un acuerdo marco adjudica un lote a varias empresas), no que falte o falle un
 #:   dato. Un 35 % de dinero en lotes compartidos no es un 35 % de algo mal cargado.
-ETIQUETAS_NEUTRAS = ("descartes de L0", "dinero en lotes compartidos", "lote con varios adjudicatarios")
+#: - `concesiones en las 20 filas` (A6, `retrasos`): cuánto del mes enseña la tabla por
+#:   convocante cuando se corta, no un defecto.
+ETIQUETAS_NEUTRAS = ("descartes de L0", "dinero en lotes compartidos", "lote con varios adjudicatarios",
+                     "concesiones en las 20 filas")
 
 #: Los libros que encabezan una etiqueta de `v_cobertura` (`libro/figura…`).
 LIBROS = ("concesiones", "contratos")

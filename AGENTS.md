@@ -15,8 +15,8 @@ This section describes the state as of the last commit that touched this file, w
 `git log -1 --format=%h -- AGENTS.md` names (a commit cannot carry its own hash). It was
 written for PROGRESS §52, on top of `main` `2b84fd5`; §53 (on top of `1e08733`) added only the
 line on `.superpowers/` under Conventions, §55 (on top of `4efe6d6`) the migrations line, the
-period and the `metricas` usage, and §58 (on top of `56446b4`) `0034` and A2/A3. Later
-commits are not reflected here.
+period and the `metricas` usage, §58 (on top of `56446b4`) `0034` and A2/A3, and §68 (on top of
+`a40ff6d`) `0038` and the `retrasos` usage. Later commits are not reflected here.
 
 - Built: every unit of the three `IMPLEMENTATION-ORDER.md` files except P6 (the owner's
   call) and the loads, plus the local demo (`web/`, `pregunta/`) and its guardrails (G1). Some
@@ -28,7 +28,8 @@ commits are not reflected here.
   2026-10-16, §55; `0034` to `0037` on 2026-10-19, O-7, §65). The last four are `0034` (A2 +
   A3: CPV and `es_pyme` on `contrato`, §58), `0035` (A5: three contract metric views, §60),
   `0036` (A8b: `v_cobertura` with a period, §61) and `0037` (the twelve metric views read the
-  period once, §62); the next new migration is `0038`.
+  period once, §62). `0038` (A6: `v_retraso_convocante`, the delay per granting body, §68) is
+  written and **not applied** on 5433 (O-8); the next new migration is `0039`.
 - Periods: the twelve `v_metrica_*` views take a month period through two transaction-local
   settings (`0033`; `metricas [AAAA-MM [AAAA-MM]]`, `/metricas?desde=&hasta=`); grants are dated
   by award day, contracts by BOE publication day. Since `0036` `v_cobertura` takes the same
@@ -74,7 +75,7 @@ uv run python -m boe_agent.comandos.entidades                                   
 uv run python -m boe_agent.comandos.convocantes                                  # [writes] recompute the payer dimension
 uv run python -m boe_agent.comandos.organos                                      # [writes] recompute the BOE buyer dimension
 uv run python -m boe_agent.comandos.cobertura [AAAA-MM [AAAA-MM]]                # [read-only] print v_cobertura, for a month period (none: all loaded)
-uv run python -m boe_agent.comandos.retrasos                                     # [read-only] v_retraso_publicacion per award month
+uv run python -m boe_agent.comandos.retrasos                                     # [read-only] the delay per award month, then per granting body, then the grants companions
 uv run python -m boe_agent.comandos.buscar "cruz roja"                           # [read-only] FTS over names, descriptions and BOE awardees
 uv run python -m boe_agent.comandos.metricas [AAAA-MM [AAAA-MM]]                 # [read-only] the v_metrica_* views for a month period (none: all loaded), each with its companions
 uv run python -m boe_agent.comandos.ficha "cruz roja"                            # [read-only] one recipient: grants and contracts, never summed
