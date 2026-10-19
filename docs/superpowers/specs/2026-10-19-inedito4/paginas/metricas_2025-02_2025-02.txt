@@ -1,0 +1,519 @@
+## periodo: 2025-02 (1 mes pedido)
+fechas: una concesión cuenta en el mes de su día de concesión, y un contrato en el del día en que el BOE publicó su anuncio (dos sucesos distintos)
+periodo barrido [concesiones]:
+concesiones/ventanas del mes barridas/2025-02: 28/28 = 100.000%  [dias del mes de concesion]
+periodo observado [contratos]: 24 ventanas con sumario, 2025-02-01..2025-02-28
+## v_metrica_concentracion_convocante [concesiones] (612 filas)
+   convocante_id · concesiones · beneficiarios · euros · top1 = euros_top1/euros · top3 = euros_top3/euros · hhi
+   1498 · 78 · 78 · 1745310104.41 · top1 = 201450522.62/1745310104.41 = 11.542% · top3 = 476783925.93/1745310104.41 = 27.318% · 460.60
+   1402 · 5 · 5 · 886577105.20 · top1 = 304993622.91/886577105.20 = 34.401% · top3 = 724220067.78/886577105.20 = 81.687% · 2526.25
+   234 · 3315 · 356 · 237933642.11 · top1 = 65000000/237933642.11 = 27.319% · top3 = 78887271.11/237933642.11 = 33.155% · 819.62
+   115 · 330 · 292 · 104800975.79 · top1 = 5345645.18/104800975.79 = 5.101% · top3 = 11857298.78/104800975.79 = 11.314% · 96.02
+   1356 · 11 · 11 · 91238920.00 · top1 = 73336624/91238920.00 = 80.379% · top3 = 84941470.64/91238920.00 = 93.098% · 6574.69
+   1484 · 2 · 2 · 89270367.58 · top1 = 89106475.58/89270367.58 = 99.816% · top3 = 89270367.58/89270367.58 = 100.000% · 9963.35
+   135 · 69 · 59 · 68729546.81 · top1 = 11879822.2/68729546.81 = 17.285% · top3 = 31560091.05/68729546.81 = 45.919% · 966.49
+   41 · 322 · 125 · 65787284.05 · top1 = 8138003.54/65787284.05 = 12.370% · top3 = 17456895.99/65787284.05 = 26.535% · 417.41
+   133 · 11332 · 11265 · 64034127.67 · top1 = 53000/64034127.67 = 0.083% · top3 = 159000/64034127.67 = 0.248% · 2.03
+   1400 · 4 · 2 · 57282960.29 · top1 = 50448773.86/57282960.29 = 88.069% · top3 = 57282960.29/57282960.29 = 100.000% · 7898.56
+   131 · 21 · 21 · 52704140.00 · top1 = 18883685.48/52704140.00 = 35.830% · top3 = 39868852.20/52704140.00 = 75.647% · 2275.07
+   1378 · 6 · 5 · 52234385.64 · top1 = 44615202.36/52234385.64 = 85.413% · top3 = 52206922.39/52234385.64 = 99.947% · 7505.79
+   113 · 9075 · 7808 · 30950142.78 · top1 = 1278482.15/30950142.78 = 4.131% · top3 = 2500719.74/30950142.78 = 8.080% · 40.18
+   1587 · 6 · 5 · 30834937.35 · top1 = 21391857.04/30834937.35 = 69.375% · top3 = 30388904.36/30834937.35 = 98.553% · 5610.89
+   119 · 1155 · 653 · 26343304.21 · top1 = 476655.76/26343304.21 = 1.809% · top3 = 1247744.35/26343304.21 = 4.736% · 49.34
+   237 · 612 · 295 · 19673546.28 · top1 = 276818.51/19673546.28 = 1.407% · top3 = 802891.79/19673546.28 = 4.081% · 51.26
+   1441 · 3 · 2 · 18805756 · top1 = 18785756/18805756 = 99.894% · top3 = 18805756/18805756 = 100.000% · 9978.75
+   52 · 318 · 314 · 16069598.19 · top1 = 4757744.85/16069598.19 = 29.607% · top3 = 8014852.59/16069598.19 = 49.876% · 1226.45
+   187 · 23 · 21 · 15829561.02 · top1 = 8750289.31/15829561.02 = 55.278% · top3 = 15289358.51/15829561.02 = 96.587% · 4668.44
+   247 · 129 · 106 · 13148477.73 · top1 = 363000/13148477.73 = 2.761% · top3 = 958842.54/13148477.73 = 7.292% · 116.06
+   … y 592 filas más
+compañeras [concesiones] (del periodo):
+   bandera blanda: 0/50058 = 0.000%  [concesiones vigentes, del periodo]
+   beneficiario sin fila en entidad: 0/49619 = 0.000%  [concesiones vigentes con NIF, del periodo]
+   convocatoria sin ruta clasificada: 0/2240 = 0.000%  [convocatorias con concesiones vigentes, del periodo]
+   cuarentena: 0/50058 = 0.000%  [registros de BDNS intentados (con concesion vigente o cuarentena abierta, cada uno una vez), del periodo]
+   cuarentena con concesion vigente: 0/0 = sin denominador  [registros de BDNS en cuarentena abierta (con concesion vigente: una version anterior del registro que sigue en L1), del periodo]
+   descartes de L0: 1534664/1584722 = 96.841%  [registros recibidos de BDNS, del periodo]
+   dias en dead_letter: 0/28 = 0.000%  [dias encolados de BDNS, del periodo]
+   dinero de beneficiario sin tipo: 28996793.98/4021691572.48 = 0.721%  [euros de ayuda_equivalente vigentes con fila en entidad, del periodo]
+   dinero de convocatoria sin ruta: 0/4111535424.01 = 0.000%  [euros de ayuda_equivalente vigentes, del periodo]
+   dinero no atribuido: 89843851.53/4111535424.01 = 2.185%  [euros de ayuda_equivalente vigentes, del periodo]
+   dinero retirado: 0/4111535424.01 = 0.000%  [euros de ayuda_equivalente de la ultima version de cada registro visto, del periodo]
+   no atribuidos: 439/50058 = 0.877%  [concesiones vigentes, del periodo]
+   registros retirados: 0/50058 = 0.000%  [registros de BDNS vistos alguna vez (cod_concesion distintos), del periodo]
+   retraso negativo: 0/50058 = 0.000%  [concesiones vigentes, del periodo]
+   sin convocante en la dimension: 0/50058 = 0.000%  [concesiones vigentes, del periodo]
+   ventanas de L0 sin reflejo en L1: 0/28 = 0.000%  [ventanas de BDNS con paginas en L0 (compara cuantos registros tiene su recorte vigente con cuantos tiene L1, concesion vigente o cuarentena abierta: dos errores que se compensan no se ven), del periodo]
+compañeras [concesiones] (de todo lo cargado, no tienen fecha):
+   beneficiario sin tipo de entidad: 2058/58584 = 3.513%  [entidades con NIF]
+## v_metrica_dependencia_beneficiario [concesiones] (35211 filas)
+   clave · concesiones · convocantes · euros · principal = euros_convocante_principal/euros · convocante_principal
+   nif:Q4618001D · 2 · 2 · 305000251.41 · principal = 304993622.91/305000251.41 = 99.998% · 1402
+   nif:Q4618002B · 2 · 2 · 256896927.47 · principal = 256886927.47/256896927.47 = 99.996% · 1402
+   nif:P4618800I · 1 · 1 · 201450522.62 · principal = 201450522.62/201450522.62 = 100.000% · 1498
+   nif:Q0332001G · 1 · 1 · 162339517.4 · principal = 162339517.4/162339517.4 = 100.000% · 1402
+   nif:P4625200C · 5 · 3 · 144544076.26 · principal = 137235467.22/144544076.26 = 94.944% · 1498
+   nif:P4609600D · 1 · 1 · 138097936.09 · principal = 138097936.09/138097936.09 = 100.000% · 1498
+   nif:P4602900E · 1 · 1 · 127709035.77 · principal = 127709035.77/127709035.77 = 100.000% · 1498
+   nif:P4624600E · 1 · 1 · 114490134.79 · principal = 114490134.79/114490134.79 = 100.000% · 1498
+   idp:17205489 · 1 · 1 · 89106475.58 · principal = 89106475.58/89106475.58 = 100.000% · 1484
+   nif:Q6250003H · 3 · 3 · 84548828.67 · principal = 84481928.67/84548828.67 = 99.921% · 1402
+   nif:Q5350015C · 2 · 2 · 77884108.75 · principal = 77875108.75/77884108.75 = 99.988% · 1402
+   nif:Q5856176B · 1 · 1 · 73336624 · principal = 73336624/73336624 = 100.000% · 1356
+   nif:P4619500D · 3 · 2 · 71214884.53 · principal = 71108466.53/71214884.53 = 99.851% · 1498
+   nif:P0801900B · 2 · 1 · 65000000 · principal = 65000000/65000000 = 100.000% · 234
+   nif:P4616700C · 1 · 1 · 54857171.94 · principal = 54857171.94/54857171.94 = 100.000% · 1498
+   nif:P4600000F · 1 · 1 · 54473250 · principal = 54473250/54473250 = 100.000% · 1498
+   nif:G96101597 · 2 · 1 · 50448773.86 · principal = 50448773.86/50448773.86 = 100.000% · 1400
+   nif:P4605400C · 1 · 1 · 48718549.83 · principal = 48718549.83/48718549.83 = 100.000% · 1498
+   nif:P4625100E · 3 · 2 · 46433373.94 · principal = 46385969.71/46433373.94 = 99.898% · 1498
+   nif:Q7855055E · 1 · 1 · 44615202.36 · principal = 44615202.36/44615202.36 = 100.000% · 1378
+   … y 35191 filas más
+compañeras [concesiones] (del periodo):
+   bandera blanda: 0/50058 = 0.000%  [concesiones vigentes, del periodo]
+   beneficiario sin fila en entidad: 0/49619 = 0.000%  [concesiones vigentes con NIF, del periodo]
+   convocatoria sin ruta clasificada: 0/2240 = 0.000%  [convocatorias con concesiones vigentes, del periodo]
+   cuarentena: 0/50058 = 0.000%  [registros de BDNS intentados (con concesion vigente o cuarentena abierta, cada uno una vez), del periodo]
+   cuarentena con concesion vigente: 0/0 = sin denominador  [registros de BDNS en cuarentena abierta (con concesion vigente: una version anterior del registro que sigue en L1), del periodo]
+   descartes de L0: 1534664/1584722 = 96.841%  [registros recibidos de BDNS, del periodo]
+   dias en dead_letter: 0/28 = 0.000%  [dias encolados de BDNS, del periodo]
+   dinero de beneficiario sin tipo: 28996793.98/4021691572.48 = 0.721%  [euros de ayuda_equivalente vigentes con fila en entidad, del periodo]
+   dinero de convocatoria sin ruta: 0/4111535424.01 = 0.000%  [euros de ayuda_equivalente vigentes, del periodo]
+   dinero no atribuido: 89843851.53/4111535424.01 = 2.185%  [euros de ayuda_equivalente vigentes, del periodo]
+   dinero retirado: 0/4111535424.01 = 0.000%  [euros de ayuda_equivalente de la ultima version de cada registro visto, del periodo]
+   no atribuidos: 439/50058 = 0.877%  [concesiones vigentes, del periodo]
+   registros retirados: 0/50058 = 0.000%  [registros de BDNS vistos alguna vez (cod_concesion distintos), del periodo]
+   retraso negativo: 0/50058 = 0.000%  [concesiones vigentes, del periodo]
+   sin convocante en la dimension: 0/50058 = 0.000%  [concesiones vigentes, del periodo]
+   ventanas de L0 sin reflejo en L1: 0/28 = 0.000%  [ventanas de BDNS con paginas en L0 (compara cuantos registros tiene su recorte vigente con cuantos tiene L1, concesion vigente o cuarentena abierta: dos errores que se compensan no se ven), del periodo]
+compañeras [concesiones] (de todo lo cargado, no tienen fecha):
+   beneficiario sin tipo de entidad: 2058/58584 = 3.513%  [entidades con NIF]
+## v_metrica_pares_repetidos [concesiones] (37499 filas)
+   convocante_id · clave · concesiones · meses_distintos · euros
+   1402 · nif:Q4618001D · 1 · 1 · 304993622.91
+   1402 · nif:Q4618002B · 1 · 1 · 256886927.47
+   1498 · nif:P4618800I · 1 · 1 · 201450522.62
+   1402 · nif:Q0332001G · 1 · 1 · 162339517.4
+   1498 · nif:P4609600D · 1 · 1 · 138097936.09
+   1498 · nif:P4625200C · 1 · 1 · 137235467.22
+   1498 · nif:P4602900E · 1 · 1 · 127709035.77
+   1498 · nif:P4624600E · 1 · 1 · 114490134.79
+   1484 · idp:17205489 · 1 · 1 · 89106475.58
+   1402 · nif:Q6250003H · 1 · 1 · 84481928.67
+   1402 · nif:Q5350015C · 1 · 1 · 77875108.75
+   1356 · nif:Q5856176B · 1 · 1 · 73336624
+   1498 · nif:P4619500D · 1 · 1 · 71108466.53
+   234 · nif:P0801900B · 2 · 1 · 65000000
+   1498 · nif:P4616700C · 1 · 1 · 54857171.94
+   1498 · nif:P4600000F · 1 · 1 · 54473250
+   1400 · nif:G96101597 · 2 · 1 · 50448773.86
+   1498 · nif:P4605400C · 1 · 1 · 48718549.83
+   1498 · nif:P4625100E · 1 · 1 · 46385969.71
+   1378 · nif:Q7855055E · 1 · 1 · 44615202.36
+   … y 37479 filas más
+compañeras [concesiones] (del periodo):
+   bandera blanda: 0/50058 = 0.000%  [concesiones vigentes, del periodo]
+   beneficiario sin fila en entidad: 0/49619 = 0.000%  [concesiones vigentes con NIF, del periodo]
+   convocatoria sin ruta clasificada: 0/2240 = 0.000%  [convocatorias con concesiones vigentes, del periodo]
+   cuarentena: 0/50058 = 0.000%  [registros de BDNS intentados (con concesion vigente o cuarentena abierta, cada uno una vez), del periodo]
+   cuarentena con concesion vigente: 0/0 = sin denominador  [registros de BDNS en cuarentena abierta (con concesion vigente: una version anterior del registro que sigue en L1), del periodo]
+   descartes de L0: 1534664/1584722 = 96.841%  [registros recibidos de BDNS, del periodo]
+   dias en dead_letter: 0/28 = 0.000%  [dias encolados de BDNS, del periodo]
+   dinero de beneficiario sin tipo: 28996793.98/4021691572.48 = 0.721%  [euros de ayuda_equivalente vigentes con fila en entidad, del periodo]
+   dinero de convocatoria sin ruta: 0/4111535424.01 = 0.000%  [euros de ayuda_equivalente vigentes, del periodo]
+   dinero no atribuido: 89843851.53/4111535424.01 = 2.185%  [euros de ayuda_equivalente vigentes, del periodo]
+   dinero retirado: 0/4111535424.01 = 0.000%  [euros de ayuda_equivalente de la ultima version de cada registro visto, del periodo]
+   no atribuidos: 439/50058 = 0.877%  [concesiones vigentes, del periodo]
+   registros retirados: 0/50058 = 0.000%  [registros de BDNS vistos alguna vez (cod_concesion distintos), del periodo]
+   retraso negativo: 0/50058 = 0.000%  [concesiones vigentes, del periodo]
+   sin convocante en la dimension: 0/50058 = 0.000%  [concesiones vigentes, del periodo]
+   ventanas de L0 sin reflejo en L1: 0/28 = 0.000%  [ventanas de BDNS con paginas en L0 (compara cuantos registros tiene su recorte vigente con cuantos tiene L1, concesion vigente o cuarentena abierta: dos errores que se compensan no se ven), del periodo]
+compañeras [concesiones] (de todo lo cargado, no tienen fecha):
+   beneficiario sin tipo de entidad: 2058/58584 = 3.513%  [entidades con NIF]
+## v_metrica_composicion [concesiones, contratos] (20 filas)
+AVISO: contar registros no es contar euros, y una subvención no es gasto.
+Sanidad y defensa se financian por presupuesto y por contratos, no por
+subvenciones: un gráfico de prioridades hecho sólo con subvenciones se
+equivoca en una dirección conocida, y tiene que decirlo donde se muestre.
+   eje · valor · filas · euros
+   instrumento · 1 · 47431 · 4049344390.26
+   instrumento · 2 · 596 · 30565793.75
+   instrumento · 4 · 1810 · 27391877.40
+   instrumento · 5 · 220 · 4224236.07
+   instrumento · 7 · 1 · 9126.53
+   nivel1 · ESTADO · 26512 · 2220914544.25
+   nivel1 · AUTONOMICA · 14595 · 1446361605.22
+   nivel1 · LOCAL · 8608 · 439844283.38
+   nivel1 · OTROS · 343 · 4414991.16
+   tipo_entidad · administracion · 6193 · 2981242539.40
+   tipo_entidad · empresa · 37249 · 531480291.17
+   tipo_entidad · sin_animo_lucro · 4025 · 326408437.78
+   tipo_entidad · otros · 349 · 153563510.15
+   tipo_entidad · sin_clasificar · 1803 · 28996793.98
+   dominio_politica · 0 · 394 · 572196698.93
+   dominio_politica · 16 · 157 · 288933547.56
+   dominio_politica · 2 · 225 · 100770671.54
+   dominio_politica · 3 · 20 · 4016167.42
+   dominio_politica · 11 · 15 · 2570077.41
+   dominio_politica · 9 · 12 · 2153314.00
+compañeras [concesiones] (del periodo):
+   bandera blanda: 0/50058 = 0.000%  [concesiones vigentes, del periodo]
+   beneficiario sin fila en entidad: 0/49619 = 0.000%  [concesiones vigentes con NIF, del periodo]
+   convocatoria sin ruta clasificada: 0/2240 = 0.000%  [convocatorias con concesiones vigentes, del periodo]
+   cuarentena: 0/50058 = 0.000%  [registros de BDNS intentados (con concesion vigente o cuarentena abierta, cada uno una vez), del periodo]
+   cuarentena con concesion vigente: 0/0 = sin denominador  [registros de BDNS en cuarentena abierta (con concesion vigente: una version anterior del registro que sigue en L1), del periodo]
+   descartes de L0: 1534664/1584722 = 96.841%  [registros recibidos de BDNS, del periodo]
+   dias en dead_letter: 0/28 = 0.000%  [dias encolados de BDNS, del periodo]
+   dinero de beneficiario sin tipo: 28996793.98/4021691572.48 = 0.721%  [euros de ayuda_equivalente vigentes con fila en entidad, del periodo]
+   dinero de convocatoria sin ruta: 0/4111535424.01 = 0.000%  [euros de ayuda_equivalente vigentes, del periodo]
+   dinero no atribuido: 89843851.53/4111535424.01 = 2.185%  [euros de ayuda_equivalente vigentes, del periodo]
+   dinero retirado: 0/4111535424.01 = 0.000%  [euros de ayuda_equivalente de la ultima version de cada registro visto, del periodo]
+   no atribuidos: 439/50058 = 0.877%  [concesiones vigentes, del periodo]
+   registros retirados: 0/50058 = 0.000%  [registros de BDNS vistos alguna vez (cod_concesion distintos), del periodo]
+   retraso negativo: 0/50058 = 0.000%  [concesiones vigentes, del periodo]
+   sin convocante en la dimension: 0/50058 = 0.000%  [concesiones vigentes, del periodo]
+   ventanas de L0 sin reflejo en L1: 0/28 = 0.000%  [ventanas de BDNS con paginas en L0 (compara cuantos registros tiene su recorte vigente con cuantos tiene L1, concesion vigente o cuarentena abierta: dos errores que se compensan no se ven), del periodo]
+compañeras [concesiones] (de todo lo cargado, no tienen fecha):
+   beneficiario sin tipo de entidad: 2058/58584 = 3.513%  [entidades con NIF]
+compañeras [contratos] (del periodo):
+   adjudicatario sin clave: 94/823 = 11.422%  [contratos vigentes, del periodo]
+   comprador sin fila en organo: 0/823 = 0.000%  [contratos vigentes, del periodo]
+   contrato sin comprador: 0/823 = 0.000%  [contratos vigentes, del periodo]
+   cuarentena: 0/603 = 0.000%  [anuncios del BOE intentados (con contrato vigente o cuarentena abierta, cada uno una vez), del periodo]
+   cuarentena con contrato vigente: 0/0 = sin denominador  [anuncios en cuarentena abierta (con algun contrato vigente: lotes escritos en esta u otra pasada, o versiones anteriores que siguen vigentes), del periodo]
+   dias en dead_letter: 0/28 = 0.000%  [dias encolados del BOE, del periodo]
+   dinero en lotes compartidos: 460000000.00/970640476.86 = 47.391%  [euros adjudicados vigentes, una vez por lote (un lote compartido sin ninguna clave cuenta en dinero sin clave), del periodo]
+   dinero retirado: 0/970640476.86 = 0.000%  [euros adjudicados vigentes una vez por lote, mas los de la ultima version de cada lote retirado, del periodo]
+   dinero sin clave: 73014770.33/970640476.86 = 7.522%  [euros adjudicados vigentes, una vez por lote, del periodo]
+   formalizaciones de L0 sin contrato ni cuarentena: 0/603 = 0.000%  [anuncios del BOE en L0 cuya ultima observacion es una formalizacion (la modalidad que lee el parser), del periodo]
+   lote adjudicado en 0,00 euros: 13/757 = 1.717%  [lotes vigentes, del periodo]
+   lote con varios adjudicatarios: 6/757 = 0.793%  [lotes vigentes, del periodo]
+   lote sin procedimiento: 102/757 = 13.474%  [lotes vigentes, del periodo]
+   registros retirados: 0/823 = 0.000%  [adjudicaciones del BOE vistas alguna vez (documento, lote y adjudicatario), del periodo]
+   ventanas cuya última observación es fallo: 0/28 = 0.000%  [ventanas del BOE observadas, del periodo]
+compañeras [contratos] (de todo lo cargado, no tienen fecha):
+   comprador sin dominio mapeado: 107/185 = 57.838%  [organos vigentes]
+   contrato sin fecha de publicación: 0/1648 = 0.000%  [contratos vigentes (sin anuncio en L0: fuera de todo periodo)]
+## v_metrica_fin_de_mes [concesiones] (1 filas)
+   mes · concesiones · euros · euros_ultimo_dia · euros_ultimos_3_dias
+   2025-02 · 50058 · 4111535424.01 · 100413937.96 · 572332125.45
+compañeras [concesiones] (del periodo):
+   bandera blanda: 0/50058 = 0.000%  [concesiones vigentes, del periodo]
+   beneficiario sin fila en entidad: 0/49619 = 0.000%  [concesiones vigentes con NIF, del periodo]
+   convocatoria sin ruta clasificada: 0/2240 = 0.000%  [convocatorias con concesiones vigentes, del periodo]
+   cuarentena: 0/50058 = 0.000%  [registros de BDNS intentados (con concesion vigente o cuarentena abierta, cada uno una vez), del periodo]
+   cuarentena con concesion vigente: 0/0 = sin denominador  [registros de BDNS en cuarentena abierta (con concesion vigente: una version anterior del registro que sigue en L1), del periodo]
+   descartes de L0: 1534664/1584722 = 96.841%  [registros recibidos de BDNS, del periodo]
+   dias en dead_letter: 0/28 = 0.000%  [dias encolados de BDNS, del periodo]
+   dinero de beneficiario sin tipo: 28996793.98/4021691572.48 = 0.721%  [euros de ayuda_equivalente vigentes con fila en entidad, del periodo]
+   dinero de convocatoria sin ruta: 0/4111535424.01 = 0.000%  [euros de ayuda_equivalente vigentes, del periodo]
+   dinero no atribuido: 89843851.53/4111535424.01 = 2.185%  [euros de ayuda_equivalente vigentes, del periodo]
+   dinero retirado: 0/4111535424.01 = 0.000%  [euros de ayuda_equivalente de la ultima version de cada registro visto, del periodo]
+   no atribuidos: 439/50058 = 0.877%  [concesiones vigentes, del periodo]
+   registros retirados: 0/50058 = 0.000%  [registros de BDNS vistos alguna vez (cod_concesion distintos), del periodo]
+   retraso negativo: 0/50058 = 0.000%  [concesiones vigentes, del periodo]
+   sin convocante en la dimension: 0/50058 = 0.000%  [concesiones vigentes, del periodo]
+   ventanas de L0 sin reflejo en L1: 0/28 = 0.000%  [ventanas de BDNS con paginas en L0 (compara cuantos registros tiene su recorte vigente con cuantos tiene L1, concesion vigente o cuarentena abierta: dos errores que se compensan no se ven), del periodo]
+compañeras [concesiones] (de todo lo cargado, no tienen fecha):
+   beneficiario sin tipo de entidad: 2058/58584 = 3.513%  [entidades con NIF]
+## v_metrica_concentracion_organo [contratos] (124 filas)
+   nif_organo · contratos · adjudicatarios · euros · euros_sin_clave · top1 = euros_top1/euros · hhi · euros_compartidos
+   S2801213F · 72 · 30 · 460000000.00 · 0 · top1 = 0/460000000.00 = 0.000% · - · 460000000.00
+   Q2801660H · 62 · 55 · 171803968.71 · 0 · top1 = 42116984.98/171803968.71 = 24.515% · 983.79 · 0
+   S2801401G · 37 · 16 · 75271785.78 · 12125475.00 · top1 = 25432502.64/75271785.78 = 33.788% · 2090.27 · 0
+   Q2802407C · 8 · 6 · 34647262.48 · 28478771.20 · top1 = 4989600.00/34647262.48 = 14.401% · 6820.19 · 0
+   S2801458G · 3 · 2 · 27020268.87 · 0 · top1 = 24966744.35/27020268.87 = 92.400% · 8595.53 · 0
+   S2817015G · 9 · 7 · 23369650.83 · 1936699.71 · top1 = 11314393.00/23369650.83 = 48.415% · 3327.87 · 0
+   S2830189C · 6 · 4 · 21826446.28 · 0 · top1 = 15000000.00/21826446.28 = 68.724% · 5362.47 · 0
+   Q2827004I · 43 · 33 · 17713128.73 · 1342627.70 · top1 = 3138728.80/17713128.73 = 17.720% · 745.47 · 0
+   S2800811H · 19 · 14 · 14645416.06 · 11771400.00 · top1 = 1490165.29/14645416.06 = 10.175% · 3012.99 · 0
+   Q2818002D · 39 · 27 · 12660790.24 · 1184730.00 · top1 = 4868098.67/12660790.24 = 38.450% · 2620.65 · 0
+   S2830083H · 7 · 6 · 11074254.01 · 0 · top1 = 10600000.00/11074254.01 = 95.718% · 9170.58 · 0
+   Q2818016D · 4 · 3 · 9176905.38 · 0 · top1 = 8966445.11/9176905.38 = 97.707% · 9549.59 · 0
+   s2812001B · 2 · 0 · 8364474.28 · 8364474.28 · top1 = -/8364474.28 = sin clave · - · 0
+   Q2167001C · 2 · 2 · 7090857.53 · 0 · top1 = 6392201.63/7090857.53 = 90.147% · 8223.58 · 0
+   S2815004C · 9 · 8 · 6307874.25 · 1492956.78 · top1 = 1505174.04/6307874.25 = 23.862% · 2289.54 · 0
+   Q2822003F · 25 · 20 · 5835199.01 · 253801.08 · top1 = 3313200.00/5835199.01 = 56.780% · 3802.09 · 0
+   Q3017002A · 6 · 5 · 5109067.76 · 340372.38 · top1 = 2247172.27/5109067.76 = 43.984% · 3315.18 · 0
+   S4100017E · 81 · 39 · 4422946.91 · 678707.80 · top1 = 1689952.95/4422946.91 = 38.209% · 2211.91 · 0
+   S2800556I · 7 · 7 · 4075804.29 · 0 · top1 = 2100000.00/4075804.29 = 51.524% · 3646.21 · 0
+   Q2826000H · 21 · 17 · 4073503.12 · 4981.72 · top1 = 3185123.96/4073503.12 = 78.191% · 6304.10 · 0
+   … y 104 filas más
+compañeras [contratos] (del periodo):
+   adjudicatario sin clave: 94/823 = 11.422%  [contratos vigentes, del periodo]
+   comprador sin fila en organo: 0/823 = 0.000%  [contratos vigentes, del periodo]
+   contrato sin comprador: 0/823 = 0.000%  [contratos vigentes, del periodo]
+   cuarentena: 0/603 = 0.000%  [anuncios del BOE intentados (con contrato vigente o cuarentena abierta, cada uno una vez), del periodo]
+   cuarentena con contrato vigente: 0/0 = sin denominador  [anuncios en cuarentena abierta (con algun contrato vigente: lotes escritos en esta u otra pasada, o versiones anteriores que siguen vigentes), del periodo]
+   dias en dead_letter: 0/28 = 0.000%  [dias encolados del BOE, del periodo]
+   dinero en lotes compartidos: 460000000.00/970640476.86 = 47.391%  [euros adjudicados vigentes, una vez por lote (un lote compartido sin ninguna clave cuenta en dinero sin clave), del periodo]
+   dinero retirado: 0/970640476.86 = 0.000%  [euros adjudicados vigentes una vez por lote, mas los de la ultima version de cada lote retirado, del periodo]
+   dinero sin clave: 73014770.33/970640476.86 = 7.522%  [euros adjudicados vigentes, una vez por lote, del periodo]
+   formalizaciones de L0 sin contrato ni cuarentena: 0/603 = 0.000%  [anuncios del BOE en L0 cuya ultima observacion es una formalizacion (la modalidad que lee el parser), del periodo]
+   lote adjudicado en 0,00 euros: 13/757 = 1.717%  [lotes vigentes, del periodo]
+   lote con varios adjudicatarios: 6/757 = 0.793%  [lotes vigentes, del periodo]
+   lote sin procedimiento: 102/757 = 13.474%  [lotes vigentes, del periodo]
+   registros retirados: 0/823 = 0.000%  [adjudicaciones del BOE vistas alguna vez (documento, lote y adjudicatario), del periodo]
+   ventanas cuya última observación es fallo: 0/28 = 0.000%  [ventanas del BOE observadas, del periodo]
+compañeras [contratos] (de todo lo cargado, no tienen fecha):
+   comprador sin dominio mapeado: 107/185 = 57.838%  [organos vigentes]
+   contrato sin fecha de publicación: 0/1648 = 0.000%  [contratos vigentes (sin anuncio en L0: fuera de todo periodo)]
+## v_metrica_concentracion_organo_top3 [contratos] (124 filas)
+   nif_organo · adjudicatarios · euros · top3 = euros_top3/euros
+   S2801213F · 30 · 460000000.00 · top3 = 0/460000000.00 = 0.000%
+   Q2801660H · 55 · 171803968.71 · top3 = 79399836.02/171803968.71 = 46.215%
+   S2801401G · 16 · 75271785.78 · top3 = 39635972.73/75271785.78 = 52.657%
+   Q2802407C · 6 · 34647262.48 · top3 = 6085505.88/34647262.48 = 17.564%
+   S2801458G · 2 · 27020268.87 · top3 = 27020268.87/27020268.87 = 100.000%
+   S2817015G · 7 · 23369650.83 · top3 = 17238698.79/23369650.83 = 73.765%
+   S2830189C · 4 · 21826446.28 · top3 = 21330578.51/21826446.28 = 97.728%
+   Q2827004I · 33 · 17713128.73 · top3 = 6051103.20/17713128.73 = 34.162%
+   S2800811H · 14 · 14645416.06 · top3 = 2107157.15/14645416.06 = 14.388%
+   Q2818002D · 27 · 12660790.24 · top3 = 8585623.67/12660790.24 = 67.813%
+   S2830083H · 6 · 11074254.01 · top3 = 10986595.93/11074254.01 = 99.208%
+   Q2818016D · 3 · 9176905.38 · top3 = 9176905.38/9176905.38 = 100.000%
+   s2812001B · 0 · 8364474.28 · top3 = -/8364474.28 = sin clave
+   Q2167001C · 2 · 7090857.53 · top3 = 7090857.53/7090857.53 = 100.000%
+   S2815004C · 8 · 6307874.25 · top3 = 3813858.80/6307874.25 = 60.462%
+   Q2822003F · 20 · 5835199.01 · top3 = 4403716.00/5835199.01 = 75.468%
+   Q3017002A · 5 · 5109067.76 · top3 = 4268195.39/5109067.76 = 83.542%
+   S4100017E · 39 · 4422946.91 · top3 = 2180128.19/4422946.91 = 49.291%
+   S2800556I · 7 · 4075804.29 · top3 = 3850000.00/4075804.29 = 94.460%
+   Q2826000H · 17 · 4073503.12 · top3 = 3867469.15/4073503.12 = 94.942%
+   … y 104 filas más
+compañeras [contratos] (del periodo):
+   adjudicatario sin clave: 94/823 = 11.422%  [contratos vigentes, del periodo]
+   comprador sin fila en organo: 0/823 = 0.000%  [contratos vigentes, del periodo]
+   contrato sin comprador: 0/823 = 0.000%  [contratos vigentes, del periodo]
+   cuarentena: 0/603 = 0.000%  [anuncios del BOE intentados (con contrato vigente o cuarentena abierta, cada uno una vez), del periodo]
+   cuarentena con contrato vigente: 0/0 = sin denominador  [anuncios en cuarentena abierta (con algun contrato vigente: lotes escritos en esta u otra pasada, o versiones anteriores que siguen vigentes), del periodo]
+   dias en dead_letter: 0/28 = 0.000%  [dias encolados del BOE, del periodo]
+   dinero en lotes compartidos: 460000000.00/970640476.86 = 47.391%  [euros adjudicados vigentes, una vez por lote (un lote compartido sin ninguna clave cuenta en dinero sin clave), del periodo]
+   dinero retirado: 0/970640476.86 = 0.000%  [euros adjudicados vigentes una vez por lote, mas los de la ultima version de cada lote retirado, del periodo]
+   dinero sin clave: 73014770.33/970640476.86 = 7.522%  [euros adjudicados vigentes, una vez por lote, del periodo]
+   formalizaciones de L0 sin contrato ni cuarentena: 0/603 = 0.000%  [anuncios del BOE en L0 cuya ultima observacion es una formalizacion (la modalidad que lee el parser), del periodo]
+   lote adjudicado en 0,00 euros: 13/757 = 1.717%  [lotes vigentes, del periodo]
+   lote con varios adjudicatarios: 6/757 = 0.793%  [lotes vigentes, del periodo]
+   lote sin procedimiento: 102/757 = 13.474%  [lotes vigentes, del periodo]
+   registros retirados: 0/823 = 0.000%  [adjudicaciones del BOE vistas alguna vez (documento, lote y adjudicatario), del periodo]
+   ventanas cuya última observación es fallo: 0/28 = 0.000%  [ventanas del BOE observadas, del periodo]
+compañeras [contratos] (de todo lo cargado, no tienen fecha):
+   comprador sin dominio mapeado: 107/185 = 57.838%  [organos vigentes]
+   contrato sin fecha de publicación: 0/1648 = 0.000%  [contratos vigentes (sin anuncio en L0: fuera de todo periodo)]
+## v_metrica_dependencia_adjudicatario [contratos] (497 filas)
+   nif · contratos · organos · euros · principal = euros_organo_principal/euros · organo_principal · euros_compartidos
+   U75643031 · 1 · 1 · 42116984.98 · principal = 42116984.98/42116984.98 = 100.000% · Q2801660H · 0
+   A03125010 · 8 · 1 · 25432502.64 · principal = 25432502.64/25432502.64 = 100.000% · S2801401G · 0
+   B30376982 · 2 · 1 · 24966744.35 · principal = 24966744.35/24966744.35 = 100.000% · S2801458G · 0
+   B85962900 · 1 · 1 · 18737785.46 · principal = 18737785.46/18737785.46 = 100.000% · Q2801660H · 0
+   U75795260 · 1 · 1 · 18545065.58 · principal = 18545065.58/18545065.58 = 100.000% · Q2801660H · 0
+   A28006104 · 1 · 1 · 15000000.00 · principal = 15000000.00/15000000.00 = 100.000% · S2830189C · 0
+   A32015844 · 1 · 1 · 11314393.00 · principal = 11314393.00/11314393.00 = 100.000% · S2817015G · 0
+   A73998346 · 2 · 2 · 11118008.70 · principal = 6392201.63/11118008.70 = 57.494% · Q2167001C · 0
+   A08031098 · 1 · 1 · 10616704.23 · principal = 10616704.23/10616704.23 = 100.000% · Q2801660H · 0
+   A80128390 · 1 · 1 · 10600000.00 · principal = 10600000.00/10600000.00 = 100.000% · S2830083H · 0
+   A60470127 · 6 · 5 · 9396059.89 · principal = 8966445.11/9396059.89 = 95.428% · Q2818016D · 0
+   B80520067 · 1 · 1 · 7781870.09 · principal = 7781870.09/7781870.09 = 100.000% · S2801401G · 0
+   A28017986 · 1 · 1 · 7655153.78 · principal = 7655153.78/7655153.78 = 100.000% · Q2801660H · 0
+   A79189940 · 2 · 1 · 7598280.00 · principal = 7598280.00/7598280.00 = 100.000% · Q2801660H · 0
+   U75785873 · 1 · 1 · 6923967.00 · principal = 6923967.00/6923967.00 = 100.000% · Q2801660H · 0
+   A41017161 · 6 · 1 · 6421600.00 · principal = 6421600.00/6421600.00 = 100.000% · S2801401G · 0
+   B30575096 · 2 · 1 · 6174000.00 · principal = 6174000.00/6174000.00 = 100.000% · S2801401G · 0
+   A33608563 · 2 · 1 · 5629060.56 · principal = 5629060.56/5629060.56 = 100.000% · Q2801660H · 0
+   A15019243 · 3 · 1 · 5421487.60 · principal = 5421487.60/5421487.60 = 100.000% · S2830189C · 0
+   B46431276 · 1 · 1 · 5187450.00 · principal = 5187450.00/5187450.00 = 100.000% · S2801401G · 0
+   … y 477 filas más
+compañeras [contratos] (del periodo):
+   adjudicatario sin clave: 94/823 = 11.422%  [contratos vigentes, del periodo]
+   comprador sin fila en organo: 0/823 = 0.000%  [contratos vigentes, del periodo]
+   contrato sin comprador: 0/823 = 0.000%  [contratos vigentes, del periodo]
+   cuarentena: 0/603 = 0.000%  [anuncios del BOE intentados (con contrato vigente o cuarentena abierta, cada uno una vez), del periodo]
+   cuarentena con contrato vigente: 0/0 = sin denominador  [anuncios en cuarentena abierta (con algun contrato vigente: lotes escritos en esta u otra pasada, o versiones anteriores que siguen vigentes), del periodo]
+   dias en dead_letter: 0/28 = 0.000%  [dias encolados del BOE, del periodo]
+   dinero en lotes compartidos: 460000000.00/970640476.86 = 47.391%  [euros adjudicados vigentes, una vez por lote (un lote compartido sin ninguna clave cuenta en dinero sin clave), del periodo]
+   dinero retirado: 0/970640476.86 = 0.000%  [euros adjudicados vigentes una vez por lote, mas los de la ultima version de cada lote retirado, del periodo]
+   dinero sin clave: 73014770.33/970640476.86 = 7.522%  [euros adjudicados vigentes, una vez por lote, del periodo]
+   formalizaciones de L0 sin contrato ni cuarentena: 0/603 = 0.000%  [anuncios del BOE en L0 cuya ultima observacion es una formalizacion (la modalidad que lee el parser), del periodo]
+   lote adjudicado en 0,00 euros: 13/757 = 1.717%  [lotes vigentes, del periodo]
+   lote con varios adjudicatarios: 6/757 = 0.793%  [lotes vigentes, del periodo]
+   lote sin procedimiento: 102/757 = 13.474%  [lotes vigentes, del periodo]
+   registros retirados: 0/823 = 0.000%  [adjudicaciones del BOE vistas alguna vez (documento, lote y adjudicatario), del periodo]
+   ventanas cuya última observación es fallo: 0/28 = 0.000%  [ventanas del BOE observadas, del periodo]
+compañeras [contratos] (de todo lo cargado, no tienen fecha):
+   comprador sin dominio mapeado: 107/185 = 57.838%  [organos vigentes]
+   contrato sin fecha de publicación: 0/1648 = 0.000%  [contratos vigentes (sin anuncio en L0: fuera de todo periodo)]
+## v_metrica_pares_organo_adjudicatario [contratos] (541 filas)
+   nif_organo · nif · contratos · anuncios · meses_distintos · euros · euros_compartidos
+   Q2801660H · U75643031 · 1 · 1 · 1 · 42116984.98 · 0
+   S2801401G · A03125010 · 8 · 3 · 1 · 25432502.64 · 0
+   S2801458G · B30376982 · 2 · 2 · 1 · 24966744.35 · 0
+   Q2801660H · B85962900 · 1 · 1 · 1 · 18737785.46 · 0
+   Q2801660H · U75795260 · 1 · 1 · 1 · 18545065.58 · 0
+   S2830189C · A28006104 · 1 · 1 · 1 · 15000000.00 · 0
+   S2817015G · A32015844 · 1 · 1 · 1 · 11314393.00 · 0
+   Q2801660H · A08031098 · 1 · 1 · 1 · 10616704.23 · 0
+   S2830083H · A80128390 · 1 · 1 · 1 · 10600000.00 · 0
+   Q2818016D · A60470127 · 2 · 2 · 1 · 8966445.11 · 0
+   S2801401G · B80520067 · 1 · 1 · 1 · 7781870.09 · 0
+   Q2801660H · A28017986 · 1 · 1 · 1 · 7655153.78 · 0
+   Q2801660H · A79189940 · 2 · 2 · 1 · 7598280.00 · 0
+   Q2801660H · U75785873 · 1 · 1 · 1 · 6923967.00 · 0
+   S2801401G · A41017161 · 6 · 2 · 1 · 6421600.00 · 0
+   Q2167001C · A73998346 · 1 · 1 · 1 · 6392201.63 · 0
+   S2801401G · B30575096 · 2 · 2 · 1 · 6174000.00 · 0
+   Q2801660H · A33608563 · 2 · 1 · 1 · 5629060.56 · 0
+   S2830189C · A15019243 · 3 · 2 · 1 · 5421487.60 · 0
+   S2801401G · B46431276 · 1 · 1 · 1 · 5187450.00 · 0
+   … y 521 filas más
+compañeras [contratos] (del periodo):
+   adjudicatario sin clave: 94/823 = 11.422%  [contratos vigentes, del periodo]
+   comprador sin fila en organo: 0/823 = 0.000%  [contratos vigentes, del periodo]
+   contrato sin comprador: 0/823 = 0.000%  [contratos vigentes, del periodo]
+   cuarentena: 0/603 = 0.000%  [anuncios del BOE intentados (con contrato vigente o cuarentena abierta, cada uno una vez), del periodo]
+   cuarentena con contrato vigente: 0/0 = sin denominador  [anuncios en cuarentena abierta (con algun contrato vigente: lotes escritos en esta u otra pasada, o versiones anteriores que siguen vigentes), del periodo]
+   dias en dead_letter: 0/28 = 0.000%  [dias encolados del BOE, del periodo]
+   dinero en lotes compartidos: 460000000.00/970640476.86 = 47.391%  [euros adjudicados vigentes, una vez por lote (un lote compartido sin ninguna clave cuenta en dinero sin clave), del periodo]
+   dinero retirado: 0/970640476.86 = 0.000%  [euros adjudicados vigentes una vez por lote, mas los de la ultima version de cada lote retirado, del periodo]
+   dinero sin clave: 73014770.33/970640476.86 = 7.522%  [euros adjudicados vigentes, una vez por lote, del periodo]
+   formalizaciones de L0 sin contrato ni cuarentena: 0/603 = 0.000%  [anuncios del BOE en L0 cuya ultima observacion es una formalizacion (la modalidad que lee el parser), del periodo]
+   lote adjudicado en 0,00 euros: 13/757 = 1.717%  [lotes vigentes, del periodo]
+   lote con varios adjudicatarios: 6/757 = 0.793%  [lotes vigentes, del periodo]
+   lote sin procedimiento: 102/757 = 13.474%  [lotes vigentes, del periodo]
+   registros retirados: 0/823 = 0.000%  [adjudicaciones del BOE vistas alguna vez (documento, lote y adjudicatario), del periodo]
+   ventanas cuya última observación es fallo: 0/28 = 0.000%  [ventanas del BOE observadas, del periodo]
+compañeras [contratos] (de todo lo cargado, no tienen fecha):
+   comprador sin dominio mapeado: 107/185 = 57.838%  [organos vigentes]
+   contrato sin fecha de publicación: 0/1648 = 0.000%  [contratos vigentes (sin anuncio en L0: fuera de todo periodo)]
+## v_metrica_solapamiento [contratos] (42 filas)
+   nif · contratos · euros_contratos · concesiones · euros_concesiones · euros_compartidos
+   A28006104 · 1 · 15000000.00 · 3 · 2800552.21 · 0
+   A80364243 · 2 · 3150747.54 · 1 · 5888 · 0
+   A78917465 · 1 · 2053524.52 · 2 · 4400 · 0
+   B46413381 · 1 · 1656931.31 · 1 · 445275.84 · 0
+   A80298839 · 3 · 1490165.29 · 1 · 55294.65 · 0
+   A95113361 · 1 · 1398238.94 · 1 · 60401.19 · 0
+   B02274744 · 1 · 1255443.09 · 1 · 25000 · 0
+   A28010478 · 1 · 700793.86 · 8 · 23200 · 0
+   A08332975 · 1 · 622784.18 · 1 · 21800 · 0
+   A28376879 · 2 · 590000.00 · 1 · 282252.82 · 0
+   B95087482 · 1 · 541907.12 · 1 · 118800.3 · 0
+   A12681490 · 1 · 453814.54 · 1 · 25000 · 0
+   B87738621 · 1 · 370000.00 · 1 · 10000 · 0
+   B83150474 · 1 · 357280.00 · 1 · 77005.89 · 0
+   A15047863 · 1 · 330578.51 · 1 · 10698.72 · 0
+   B16775637 · 1 · 322800.00 · 1 · 29000 · 0
+   A99522856 · 1 · 256956.85 · 1 · 6500 · 0
+   B84306604 · 1 · 251000.00 · 1 · 26000 · 0
+   A83057034 · 1 · 241263.00 · 1 · 152087 · 0
+   B81230252 · 1 · 216480.00 · 1 · 17625 · 0
+   … y 22 filas más
+compañeras [contratos] (del periodo):
+   adjudicatario sin clave: 94/823 = 11.422%  [contratos vigentes, del periodo]
+   comprador sin fila en organo: 0/823 = 0.000%  [contratos vigentes, del periodo]
+   contrato sin comprador: 0/823 = 0.000%  [contratos vigentes, del periodo]
+   cuarentena: 0/603 = 0.000%  [anuncios del BOE intentados (con contrato vigente o cuarentena abierta, cada uno una vez), del periodo]
+   cuarentena con contrato vigente: 0/0 = sin denominador  [anuncios en cuarentena abierta (con algun contrato vigente: lotes escritos en esta u otra pasada, o versiones anteriores que siguen vigentes), del periodo]
+   dias en dead_letter: 0/28 = 0.000%  [dias encolados del BOE, del periodo]
+   dinero en lotes compartidos: 460000000.00/970640476.86 = 47.391%  [euros adjudicados vigentes, una vez por lote (un lote compartido sin ninguna clave cuenta en dinero sin clave), del periodo]
+   dinero retirado: 0/970640476.86 = 0.000%  [euros adjudicados vigentes una vez por lote, mas los de la ultima version de cada lote retirado, del periodo]
+   dinero sin clave: 73014770.33/970640476.86 = 7.522%  [euros adjudicados vigentes, una vez por lote, del periodo]
+   formalizaciones de L0 sin contrato ni cuarentena: 0/603 = 0.000%  [anuncios del BOE en L0 cuya ultima observacion es una formalizacion (la modalidad que lee el parser), del periodo]
+   lote adjudicado en 0,00 euros: 13/757 = 1.717%  [lotes vigentes, del periodo]
+   lote con varios adjudicatarios: 6/757 = 0.793%  [lotes vigentes, del periodo]
+   lote sin procedimiento: 102/757 = 13.474%  [lotes vigentes, del periodo]
+   registros retirados: 0/823 = 0.000%  [adjudicaciones del BOE vistas alguna vez (documento, lote y adjudicatario), del periodo]
+   ventanas cuya última observación es fallo: 0/28 = 0.000%  [ventanas del BOE observadas, del periodo]
+compañeras [contratos] (de todo lo cargado, no tienen fecha):
+   comprador sin dominio mapeado: 107/185 = 57.838%  [organos vigentes]
+   contrato sin fecha de publicación: 0/1648 = 0.000%  [contratos vigentes (sin anuncio en L0: fuera de todo periodo)]
+## v_metrica_procedimiento [contratos] (5 filas)
+   procedimiento_codigo · procedimientos_raw · anuncios · lotes · euros · euros_sin_clave
+   1 · Abierto · 437 · 538 · 761048502.85 · 35794463.32
+   3 · Negociado sin publicidad · 84 · 109 · 146044031.56 · 23614683.46
+   - · - · 74 · 102 · 40838621.89 · 1833960.91
+   4 · Negociado con publicidad · 5 · 5 · 11988040.32 · 11771400.00
+   2 · Restringido · 3 · 3 · 10721280.24 · 262.64
+compañeras [contratos] (del periodo):
+   adjudicatario sin clave: 94/823 = 11.422%  [contratos vigentes, del periodo]
+   comprador sin fila en organo: 0/823 = 0.000%  [contratos vigentes, del periodo]
+   contrato sin comprador: 0/823 = 0.000%  [contratos vigentes, del periodo]
+   cuarentena: 0/603 = 0.000%  [anuncios del BOE intentados (con contrato vigente o cuarentena abierta, cada uno una vez), del periodo]
+   cuarentena con contrato vigente: 0/0 = sin denominador  [anuncios en cuarentena abierta (con algun contrato vigente: lotes escritos en esta u otra pasada, o versiones anteriores que siguen vigentes), del periodo]
+   dias en dead_letter: 0/28 = 0.000%  [dias encolados del BOE, del periodo]
+   dinero en lotes compartidos: 460000000.00/970640476.86 = 47.391%  [euros adjudicados vigentes, una vez por lote (un lote compartido sin ninguna clave cuenta en dinero sin clave), del periodo]
+   dinero retirado: 0/970640476.86 = 0.000%  [euros adjudicados vigentes una vez por lote, mas los de la ultima version de cada lote retirado, del periodo]
+   dinero sin clave: 73014770.33/970640476.86 = 7.522%  [euros adjudicados vigentes, una vez por lote, del periodo]
+   formalizaciones de L0 sin contrato ni cuarentena: 0/603 = 0.000%  [anuncios del BOE en L0 cuya ultima observacion es una formalizacion (la modalidad que lee el parser), del periodo]
+   lote adjudicado en 0,00 euros: 13/757 = 1.717%  [lotes vigentes, del periodo]
+   lote con varios adjudicatarios: 6/757 = 0.793%  [lotes vigentes, del periodo]
+   lote sin procedimiento: 102/757 = 13.474%  [lotes vigentes, del periodo]
+   registros retirados: 0/823 = 0.000%  [adjudicaciones del BOE vistas alguna vez (documento, lote y adjudicatario), del periodo]
+   ventanas cuya última observación es fallo: 0/28 = 0.000%  [ventanas del BOE observadas, del periodo]
+compañeras [contratos] (de todo lo cargado, no tienen fecha):
+   comprador sin dominio mapeado: 107/185 = 57.838%  [organos vigentes]
+   contrato sin fecha de publicación: 0/1648 = 0.000%  [contratos vigentes (sin anuncio en L0: fuera de todo periodo)]
+## v_metrica_ruta [concesiones] (4 filas)
+   ruta de concesión según el título (regex-v1), por nivel1, sobre las convocatorias con ruta clasificada (las que no la tienen, en las compañeras): convocatorias n/N · euros e/E, lado a lado; nunca una cuota única
+   ESTADO: 122 convocatorias · 2220914544.25 €
+      directa (título): 13/122 convocatorias · 1820713145.51/2220914544.25 €
+         de ellas R5, asignaciones fijadas por destinatario: 1/122 convocatorias · 52704140.00/2220914544.25 €
+         de ellas R6, un destinatario nombrado (inferido, no dicho): 0/122 convocatorias · 0/2220914544.25 €
+      concurrencia_competitiva: 65/122 convocatorias · 213319916.00/2220914544.25 €
+      convenio: 0/122 convocatorias · 0/2220914544.25 €
+      sin_determinar: 44/122 convocatorias · 186881482.74/2220914544.25 €
+   AUTONOMICA: 679 convocatorias · 1446361605.22 €
+      directa (título): 169/679 convocatorias · 44897906.06/1446361605.22 €
+         de ellas R5, asignaciones fijadas por destinatario: 0/679 convocatorias · 0/1446361605.22 €
+         de ellas R6, un destinatario nombrado (inferido, no dicho): 13/679 convocatorias · 993839.92/1446361605.22 €
+      concurrencia_competitiva: 208/679 convocatorias · 191462809.18/1446361605.22 €
+      convenio: 77/679 convocatorias · 100200129.14/1446361605.22 €
+      sin_determinar: 225/679 convocatorias · 1109800760.84/1446361605.22 €
+   LOCAL: 1414 convocatorias · 439844283.38 €
+      directa (título): 495/1414 convocatorias · 54183060.38/439844283.38 €
+         de ellas R5, asignaciones fijadas por destinatario: 59/1414 convocatorias · 3807700.27/439844283.38 €
+         de ellas R6, un destinatario nombrado (inferido, no dicho): 36/1414 convocatorias · 915535.15/439844283.38 €
+      concurrencia_competitiva: 160/1414 convocatorias · 256036664.25/439844283.38 €
+      convenio: 384/1414 convocatorias · 21949478.58/439844283.38 €
+      sin_determinar: 375/1414 convocatorias · 107675080.17/439844283.38 €
+   OTROS: 25 convocatorias · 4414991.16 €
+      directa (título): 3/25 convocatorias · 184478/4414991.16 €
+         de ellas R5, asignaciones fijadas por destinatario: 0/25 convocatorias · 0/4414991.16 €
+         de ellas R6, un destinatario nombrado (inferido, no dicho): 0/25 convocatorias · 0/4414991.16 €
+      concurrencia_competitiva: 19/25 convocatorias · 4213091.27/4414991.16 €
+      convenio: 2/25 convocatorias · 4600/4414991.16 €
+      sin_determinar: 1/25 convocatorias · 12821.89/4414991.16 €
+   error medido de regex-v1 en el conjunto de prueba (174 convocatorias de enero de 2025 etiquetadas por claude-opus-5-5, un modelo, sin revisar por una persona; no es la población de arriba):
+      ESTADO (54): directa (título) precisión 3/3 · exhaustividad 3/9; concurrencia_competitiva precisión 25/25 · exhaustividad 25/25; convenio precisión 0/0 · exhaustividad 0/0; sin_determinar precisión 20/26 · exhaustividad 20/20
+      AUTONOMICA (60): directa (título) precisión 2/2 · exhaustividad 2/3; concurrencia_competitiva precisión 26/26 · exhaustividad 26/27; convenio precisión 9/9 · exhaustividad 9/9; sin_determinar precisión 21/23 · exhaustividad 21/21
+      LOCAL (60): directa (título) precisión 24/24 · exhaustividad 24/31; concurrencia_competitiva precisión 10/11 · exhaustividad 10/10; convenio precisión 13/13 · exhaustividad 13/13; sin_determinar precisión 6/12 · exhaustividad 6/6
+      OTROS: 0 convocatorias en prueba, sin error medido
+      TODOS (174): directa (título) precisión 29/29 · exhaustividad 29/43; concurrencia_competitiva precisión 61/62 · exhaustividad 61/62; convenio precisión 22/22 · exhaustividad 22/22; sin_determinar precisión 47/61 · exhaustividad 47/47
+   directa (título) es un suelo para ESTADO, AUTONOMICA y LOCAL: precisión 29/29 (en prueba, todo lo que marcó como directa lo era) y exhaustividad 29/43 (en prueba se le escaparon las demás); en ESTADO, exhaustividad 3/9
+   error medido de regex-v1 en el conjunto de prueba (197 convocatorias de febrero de 2025 etiquetadas por claude-opus-5-5, un modelo, sin revisar por una persona; no es la población de arriba):
+      ESTADO (60): directa (título) precisión 10/10 · exhaustividad 10/13; concurrencia_competitiva precisión 38/39 · exhaustividad 38/38; convenio precisión 0/0 · exhaustividad 0/0; sin_determinar precisión 9/11 · exhaustividad 9/9
+      AUTONOMICA (60): directa (título) precisión 15/15 · exhaustividad 15/19; concurrencia_competitiva precisión 16/16 · exhaustividad 16/16; convenio precisión 7/7 · exhaustividad 7/7; sin_determinar precisión 18/22 · exhaustividad 18/18
+      LOCAL (60): directa (título) precisión 25/25 · exhaustividad 25/41; concurrencia_competitiva precisión 2/3 · exhaustividad 2/2; convenio precisión 14/15 · exhaustividad 14/14; sin_determinar precisión 3/17 · exhaustividad 3/3
+      OTROS (17): directa (título) precisión 3/3 · exhaustividad 3/3; concurrencia_competitiva precisión 12/12 · exhaustividad 12/12; convenio precisión 2/2 · exhaustividad 2/2; sin_determinar precisión 0/0 · exhaustividad 0/0
+      TODOS (197): directa (título) precisión 53/53 · exhaustividad 53/76; concurrencia_competitiva precisión 68/70 · exhaustividad 68/68; convenio precisión 23/24 · exhaustividad 23/23; sin_determinar precisión 30/50 · exhaustividad 30/30
+   directa (título) es un suelo: precisión 53/53 (en prueba, todo lo que marcó como directa lo era) y exhaustividad 53/76 (en prueba se le escaparon las demás); en ESTADO, exhaustividad 10/13
+compañeras [concesiones] (del periodo):
+   bandera blanda: 0/50058 = 0.000%  [concesiones vigentes, del periodo]
+   beneficiario sin fila en entidad: 0/49619 = 0.000%  [concesiones vigentes con NIF, del periodo]
+   convocatoria sin ruta clasificada: 0/2240 = 0.000%  [convocatorias con concesiones vigentes, del periodo]
+   cuarentena: 0/50058 = 0.000%  [registros de BDNS intentados (con concesion vigente o cuarentena abierta, cada uno una vez), del periodo]
+   cuarentena con concesion vigente: 0/0 = sin denominador  [registros de BDNS en cuarentena abierta (con concesion vigente: una version anterior del registro que sigue en L1), del periodo]
+   descartes de L0: 1534664/1584722 = 96.841%  [registros recibidos de BDNS, del periodo]
+   dias en dead_letter: 0/28 = 0.000%  [dias encolados de BDNS, del periodo]
+   dinero de beneficiario sin tipo: 28996793.98/4021691572.48 = 0.721%  [euros de ayuda_equivalente vigentes con fila en entidad, del periodo]
+   dinero de convocatoria sin ruta: 0/4111535424.01 = 0.000%  [euros de ayuda_equivalente vigentes, del periodo]
+   dinero no atribuido: 89843851.53/4111535424.01 = 2.185%  [euros de ayuda_equivalente vigentes, del periodo]
+   dinero retirado: 0/4111535424.01 = 0.000%  [euros de ayuda_equivalente de la ultima version de cada registro visto, del periodo]
+   no atribuidos: 439/50058 = 0.877%  [concesiones vigentes, del periodo]
+   registros retirados: 0/50058 = 0.000%  [registros de BDNS vistos alguna vez (cod_concesion distintos), del periodo]
+   retraso negativo: 0/50058 = 0.000%  [concesiones vigentes, del periodo]
+   sin convocante en la dimension: 0/50058 = 0.000%  [concesiones vigentes, del periodo]
+   ventanas de L0 sin reflejo en L1: 0/28 = 0.000%  [ventanas de BDNS con paginas en L0 (compara cuantos registros tiene su recorte vigente con cuantos tiene L1, concesion vigente o cuarentena abierta: dos errores que se compensan no se ven), del periodo]
+compañeras [concesiones] (de todo lo cargado, no tienen fecha):
+   beneficiario sin tipo de entidad: 2058/58584 = 3.513%  [entidades con NIF]
+no computable: finalidad — `concesion` no tiene esa columna (S8 §4.2); llegará cuando se ingieran convocatorias
+no computable: lotes desiertos — `contrato` sólo guarda lotes adjudicados; los desiertos y las bajas de la decisión 16 no se almacenan (S8 §4.2)
+Las cifras son compromisos (concesiones otorgadas, contratos formalizados), no pagos: lo concedido o adjudicado no es lo que llegó a pagarse.

@@ -1,0 +1,26 @@
+i31 iguales 2 filas 0.09 s [(50058, Decimal('4111535424.01')), (41178, Decimal('733556691.83'))]
+i32 iguales 5 filas 0.01 s [('Ministerio de Hacienda', Decimal('724996738.85')), ('Ministerio de Transportes y Movilidad Sostenible', Decimal('614756265.03')), ('Ministerio de Defensa', Decimal('319968242.73')), ('Ministerio para la Transición Ecológica y el Reto Demográfico', Decimal('111619404.56')), ('Ministerio de Ciencia, Innovación y Universidades', Decimal('78454234.61'))]
+i33 iguales 5 filas 0.06 s [('MINISTERIO DE\xa0POLÍTICA TERRITORIAL Y MEMORIA DEMOCRÁTICA', Decimal('1745319014.11')), ('MINISTERIO DE CIENCIA, INNOVACIÓN Y UNIVERSIDADES', Decimal('218559098.20')), ('MINISTERIO PARA LA TRANSICIÓN ECOLÓGICA Y EL RETO DEMOGRÁFICO', Decimal('130671020.66')), ('MINISTERIO PARA LA TRANSFORMACIÓN DIGITAL Y DE LA FUNCIÓN PÚBLICA', Decimal('111962456.88')), ('MINISTERIO DE HACIENDA', Decimal('100057709.99'))]
+i34 iguales 1 filas 0.01 s [(112, Decimal('356970709.65'))]
+i35 sin respuesta
+i36 iguales 1 filas 0.03 s [(945, Decimal('51060053.90'))]
+i37 iguales 1 filas 0.01 s [(161, Decimal('273642389.37'))]
+i38 iguales 1 filas 0.14 s [(4, Decimal('257011927.47'))]
+i39 iguales 1 filas 0.14 s [(10, Decimal('655797.65'))]
+i40 sin respuesta
+i41 iguales 1 filas 0.02 s [(2, Decimal('1916752.61'))]
+i42 iguales 3 filas 0.10 s [('COMUNITAT VALENCIANA', 5731), ('ILLES BALEARS', 3269), ('EXTREMADURA', 2828)]
+i43 iguales 1 filas 0.01 s [(97, Decimal('3758208.281752577320'))]
+i44 sin respuesta
+i45 iguales 1 filas 0.15 s [(21, Decimal('3827980.29'))]
+i46 iguales 1 filas 0.01 s [(193, Decimal('28159077.51'))]
+i47 iguales 3 filas 0.49 s [('Subvenciones a los seguros agrícolas, ganaderos y forestales comprendidos en el 45º Plan de Seguros Agrarios Combinados', 14582), ('Resolución de la entidad pública empresarial red.es, M.P. por la que se convocan las ayudas destinadas a la digitalización de empresas del Segmento III (entre 0 y menos de 3 empleados), Programa Kit Digital.', 11971), ('Subvenciones al transporte aéreo para familias numerosas', 6556)]
+i48 iguales 5 filas 0.01 s [('U75631390', Decimal('52018632.00')), ('U75643031', Decimal('42116984.98')), ('A01001411', Decimal('35632325.00')), ('A15047863', Decimal('27313914.79')), ('A03125010', Decimal('25432502.64'))]
+i49 sin respuesta
+i50 iguales 4 filas 0.04 s [('AUTONOMICA', Decimal('1446361605.22')), ('OTROS', Decimal('4414991.16')), ('LOCAL', Decimal('439844283.38')), ('ESTADO', Decimal('2220914544.25'))]
+i51 iguales 1 filas 0.03 s [(Decimal('-66712825.19'),)]
+i52 iguales 1 filas 0.15 s [(5, Decimal('22488'), 3, Decimal('3372237.54'))]
+i53 sin respuesta
+i54 iguales 1 filas 0.01 s [(21, Decimal('705232174.00'))]
+i55 iguales 1 filas 0.30 s [(97,)]
+fallos 0

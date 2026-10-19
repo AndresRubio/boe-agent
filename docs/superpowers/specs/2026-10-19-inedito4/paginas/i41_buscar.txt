@@ -1,0 +1,7 @@
+"UTE Lote 2 Norte": 0 entidades · 0 convocantes · 0 órganos · 0 convocatorias · 1 adjudicatarios
+entidades: (ninguna)
+convocantes: (ninguna)
+órganos: (ninguna)
+convocatorias: (ninguna)
+adjudicatarios:
+  nif:U16700726  UTE LOTE 2 NORTE  (2/2)

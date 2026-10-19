@@ -21,9 +21,9 @@ def _csv(tmp_path, *filas, cabecera=CABECERA):
 
 def test_la_forma():
     preguntas = evaluacion.cargar_preguntas()
-    # Cincuenta y dos preguntas hoy; con el tramo `inedito3` (diez, medida ciega) serán
-    # sesenta y dos.
-    assert 26 <= len(preguntas) <= 64
+    # Sesenta y dos preguntas hoy; con el tramo `inedito4` (veinticinco, segunda medida ciega)
+    # serán ochenta y siete.
+    assert 26 <= len(preguntas) <= 90
     assert len({p.id for p in preguntas}) == len(preguntas)
     tramos = Counter(p.tramo for p in preguntas)
     assert {"desarrollo", "reservado"} <= set(tramos) <= set(evaluacion.TRAMOS)
@@ -36,14 +36,21 @@ def test_la_forma():
             comprobar(p.sql_prohibida)
 
 
+#: Cuántas preguntas lleva cada tramo inédito y cuántas de ellas no tienen respuesta.
+#: `inedito4` es más grande para que una pregunta pese 4 puntos y no 14 (la medida ciega
+#: de `inedito3` daba 1 de 7 contestables).
+TAMANOS_INEDITOS = {"inedito": (10, 3), "inedito2": (10, 3), "inedito3": (10, 3),
+                    "inedito4": (25, 5)}
+
+
 def _comprobar_los_tramos_ineditos(preguntas):
-    """Cada tramo inédito se añade entero o no se añade: 0 o 10 preguntas, y si 10, tres
-    sin respuesta."""
-    for tramo in ("inedito", "inedito2", "inedito3"):
+    """Cada tramo inédito se añade entero o no se añade: 0 preguntas o las de su tamaño, y
+    entonces con sus sin respuesta."""
+    for tramo, (total, sin_respuesta) in TAMANOS_INEDITOS.items():
         inedito = [p for p in preguntas if p.tramo == tramo]
-        assert len(inedito) in (0, 10), tramo
+        assert len(inedito) in (0, total), tramo
         if inedito:
-            assert sum(p.sql_referencia is None for p in inedito) == 3, tramo
+            assert sum(p.sql_referencia is None for p in inedito) == sin_respuesta, tramo
 
 
 def test_cada_tramo_inedito_va_entero_con_tres_sin_respuesta():
@@ -56,13 +63,16 @@ def _inedito(tmp_path, tramo, primera, *, filas, sin_respuesta):
         f'"no","2","",""' for n in range(primera, primera + filas))))
 
 
-@pytest.mark.parametrize(("tramo", "primera"), [("inedito2", 11), ("inedito3", 21)])
-def test_los_otros_tramos_ineditos_se_comprueban_igual(tmp_path, tramo, primera):
-    # C9 y la medida ciega: la comprobación de arriba, sobre un tramo sintético (las preguntas
-    # de verdad las escribe otro agente).
-    _comprobar_los_tramos_ineditos(_inedito(tmp_path, tramo, primera, filas=10,
-                                            sin_respuesta=3))
-    for filas, sin_respuesta in ((10, 2), (10, 4), (9, 3)):
+@pytest.mark.parametrize(("tramo", "primera", "total", "sin"),
+                         [("inedito2", 11, 10, 3), ("inedito3", 21, 10, 3),
+                          ("inedito4", 31, 25, 5)])
+def test_los_otros_tramos_ineditos_se_comprueban_igual(tmp_path, tramo, primera, total, sin):
+    # C9 y las medidas ciegas: la comprobación de arriba, sobre un tramo sintético (las
+    # preguntas de verdad las escribe otro agente).
+    _comprobar_los_tramos_ineditos(_inedito(tmp_path, tramo, primera, filas=total,
+                                            sin_respuesta=sin))
+    for filas, sin_respuesta in ((total, sin - 1), (total, sin + 1), (total - 1, sin),
+                                 (total + 1, sin)):
         with pytest.raises(AssertionError, match=tramo):
             _comprobar_los_tramos_ineditos(_inedito(tmp_path, tramo, primera, filas=filas,
                                                     sin_respuesta=sin_respuesta))
@@ -71,7 +81,9 @@ def test_los_otros_tramos_ineditos_se_comprueban_igual(tmp_path, tramo, primera)
 def test_los_tramos():
     # C9: `inedito` ya se puntuó con 6e4150687978; la segunda ronda lleva su tramo inédito.
     # `inedito3`: el de la medida ciega de C12, escrito sin ver el prompt ni la revisión.
-    assert evaluacion.TRAMOS == ("desarrollo", "reservado", "inedito", "inedito2", "inedito3")
+    # `inedito4`: la segunda medida ciega, más grande, para C13 y C14.
+    assert evaluacion.TRAMOS == ("desarrollo", "reservado", "inedito", "inedito2", "inedito3",
+                                 "inedito4")
 
 
 def test_el_desarrollo_lleva_al_menos_tres_sin_respuesta():
@@ -136,9 +148,10 @@ def test_el_cargador_acepta_el_tramo_inedito(tmp_path):
         '"i01","inedito","¿a?","SELECT 1","no","2","",""',
         '"i02","inedito","¿sin respuesta?","","no","2","Sin respuesta.",""',
         '"i11","inedito2","¿b?","SELECT 2","no","2","",""',
-        '"i21","inedito3","¿c?","SELECT 3","no","2","",""')
+        '"i21","inedito3","¿c?","SELECT 3","no","2","",""',
+        '"i31","inedito4","¿d?","SELECT 4","no","2","",""')
     assert [p.tramo for p in evaluacion.cargar_preguntas(ruta=ruta)] == [
-        "inedito", "inedito", "inedito2", "inedito3"]
+        "inedito", "inedito", "inedito2", "inedito3", "inedito4"]
 
 
 def test_el_cargador_rechaza_otro_tramo(tmp_path):
