@@ -199,7 +199,8 @@ def _lineas_de_metricas(admin, periodo=None):
     """Las líneas de `comandos.metricas` para `periodo` (`None`: todo lo cargado)."""
     leida = metricas.leer_metricas(admin, periodo)
     return metricas.lineas_informe(leida.filas, leida.companeras, metricas.medidas(),
-                                   del_periodo=leida.del_periodo, periodo=periodo)
+                                   del_periodo=leida.del_periodo,
+                                   companeras_paginas=leida.companeras_paginas, periodo=periodo)
 
 
 def _lineas_de_cobertura(admin, meses):
@@ -442,6 +443,57 @@ def test_metricas_pinta_los_tres_bloques_de_a5_con_el_rol_de_las_paginas(demo):
             " · Q2826000H · 0") in lineas
     # Sin anuncio en L0, los meses del par son nulos: `-`, nunca 0.
     assert "   Q2826000H · A08435356 · 1 · 1 · - · 1000.00 · 0" in lineas
+
+
+def test_metricas_pinta_cpv_y_pyme_con_el_rol_de_las_paginas(demo):
+    """A2b+A3b (`0039`, DAb-1, DAb-3): el rol de las páginas lee las dos métricas
+    y su vista de compañeras, que el chat no ve. La siembra de `demo`: dos
+    contratos de 1.000,00 del órgano Q2826000H en dos anuncios de un lote y un
+    adjudicatario cada uno, sin CPV y sin marca PYME. Así, una fila sin código
+    con los dos lotes, un órgano sin ningún lote marcado, y las dos compañeras
+    en 2/2; la de la marca, una medida neutra."""
+    respuesta = demo["cliente"].get("/metricas")
+    assert respuesta.status_code == 200
+    lineas = lineas_de(respuesta.text)
+    assert "## v_metrica_cpv [contratos] (1 filas)" in lineas
+    assert "   - · - · 2 · 2 · 2000.00" in lineas
+    assert "## v_metrica_pyme [contratos] (1 filas)" in lineas
+    assert ("   Q2826000H · 2 · pyme = 0/2 = 0.000% · 2 · lotes_pyme = 0/2 = 0.000% · 2000.00"
+            " · euros_pyme = 0/2000.00 = 0.000% · mixtos = 0/2000.00 = 0.000%") in lineas
+    assert "   lote sin CPV legible: 2/2 = 100.000%  [lotes vigentes]" in lineas
+    assert "   adjudicatario sin marca PYME: 2/2 = 100.000%  [contratos vigentes]" in lineas
+    medidas = re.findall(r'<div class="ln medida([^"]*)"[^>]*>(.*?)</div>', respuesta.text, re.S)
+    (pyme,) = [clase for clase, texto in medidas if "sin marca PYME" in texto]
+    (cpv,) = [clase for clase, texto in medidas if "sin CPV legible" in texto]
+    # La marca, gris pizarra; el CPV ilegible al 100 %, rojo (`bloques.html`).
+    assert (pyme.strip(), cpv.strip()) == ("tono-neutro", "tono-mal")
+
+
+def test_la_ficha_pinta_el_cpv_y_la_marca(demo):
+    """A2b+A3b (`0039`, DAb-4): `/ficha` lee con el rol de las páginas el CPV y
+    la marca PYME de lo que ganó el NIF y las dos compañeras de
+    `v_cobertura_paginas`. La siembra de `demo`: A08435356 gana un contrato,
+    BOE-B-2025-9000, sin CPV y sin marca; el otro, BOE-B-2025-9001, es de la
+    persona. Así, una fila sin código con un anuncio y un lote, 0/1
+    marcadas (sin lista, porque no hay mezcla), y las compañeras en 2/2."""
+    respuesta = demo["cliente"].get("/ficha", params={"q": "A08435356"})
+    assert respuesta.status_code == 200
+    lineas = lineas_de(respuesta.text)
+    assert "   qué se compró, por código CPV del anuncio (1 filas)" in lineas
+    tablas = [t for t in re.findall(r'<table class="tabla">(.*?)</table>', respuesta.text, re.S)
+              if "cpv_codigo" in t.split("</thead>")[0]]
+    assert len(tablas) == 1
+    assert lineas_de(tablas[0]) == ["   cpv_codigo · cpv_etiquetas · anuncios · lotes",
+                                    "   - · - · 1 · 1"]
+    medida = "   adjudicaciones con marca PYME: 0/1 = 0.000%  [sus contratos vigentes]"
+    assert medida in lineas
+    assert not any(l.startswith("   marca PYME por adjudicación") for l in lineas)
+    assert "contratos/lote sin CPV legible: 2/2 = 100.000%  [lotes vigentes]" in lineas
+    assert ("contratos/adjudicatario sin marca PYME: 2/2 = 100.000%  [contratos vigentes]"
+            in lineas)
+    medidas = re.findall(r'<div class="ln medida([^"]*)"[^>]*>(.*?)</div>', respuesta.text, re.S)
+    (marca,) = [clase for clase, texto in medidas if "con marca PYME" in texto]
+    assert marca.strip() == "tono-neutro"
 
 
 def test_retrasos_pinta_cada_mes_por_convocante_como_tabla_y_las_companeras_como_medidas(demo):

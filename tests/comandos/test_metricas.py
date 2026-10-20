@@ -2,7 +2,7 @@
 
 Criterio P7-C5 del diseño
 (`docs/superpowers/specs/2026-09-23-unidad-p7-metricas-design.md` §2.1, §3).
-`TestElInforme` fija la forma: doce cabeceras en orden, un bloque de
+`TestElInforme` fija la forma: catorce cabeceras en orden, un bloque de
 compañeras tras CADA métrica, las cuotas como pares, el aviso entre la
 cabecera de la composición y sus filas, y las dos ausencias nombradas;
 y la horquilla de la ruta con su error medido antes de sus compañeras.
@@ -13,7 +13,10 @@ DA8-5): `TestLosArgumentos` y `TestUnUsoMalSaleConDos` sin base;
 `TestElBloqueDelPeriodo` sobre filas escritas a mano; `TestUnaSolaTransaccion` y
 `TestElPeriodoSobreDosMeses` sobre la base. Las tres de A5 (`0035`, diseño
 `2026-10-17-unidad-a5-metricas-contratos-design.md`): `TestLasMetricasDeA5` y
-`TestSinLaMigracionDeA5`.
+`TestSinLaMigracionDeA5`. Las dos de A2b y A3b (`0039`, diseño
+`2026-10-19-unidad-a2b-a3b-paginas-design.md` DAb-3, DAb-5), sobre la siembra de
+`tests/db/test_cpv_pyme_paginas.py`: `TestLosBloquesDelCpvYLasPyme` y
+`TestSinLaMigracionDeA2b`.
 
 La población es la de `tests/db/test_metricas.py` (un convocante con
 {60, 30, 10}, dos de ellos sin NIF), más un contrato con órgano y una
@@ -25,6 +28,7 @@ ayudantes de `tests/db/test_vistas.py`. Toda siembra se confirma antes de
 import re
 import shutil
 from datetime import date
+from itertools import takewhile
 from decimal import Decimal
 from pathlib import Path
 
@@ -41,6 +45,9 @@ from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import proyectar_organos
 from boe_agent.db.rutas import clasificar_rutas
 from tests.apoyo.escaner_red import nombres_de_red_importados
+# `sembrada` es una fixture: importarla la registra en este módulo, con otro
+# nombre porque este módulo ya tiene la suya.
+from tests.db.test_cpv_pyme_paginas import sembrada as sembrada_cpv  # noqa: F401
 from tests.db.test_metricas import _g
 from tests.db.test_periodo import _anunciar
 from tests.db.test_vistas import (
@@ -66,6 +73,9 @@ ESPERADO = (
     ("v_metrica_pares_organo_adjudicatario", ("contratos",)),
     ("v_metrica_solapamiento", ("contratos",)),
     ("v_metrica_procedimiento", ("contratos",)),
+    # A2b y A3b (`0039`, DAb-3): tras la mezcla de procedimientos.
+    ("v_metrica_cpv", ("contratos",)),
+    ("v_metrica_pyme", ("contratos",)),
     ("v_metrica_ruta", ("concesiones",)),
 )
 
@@ -855,7 +865,7 @@ COMPANERAS = [("concesiones", "x", Decimal(1), Decimal(2), "p"),
 def _informe(periodo) -> list[str]:
     filas: dict[str, list[tuple]] = {vista: [] for vista in metricas.VISTAS}
     return metricas.lineas_informe(filas, COMPANERAS, (), del_periodo=DEL_PERIODO,
-                                   periodo=periodo)
+                                   companeras_paginas=[], periodo=periodo)
 
 
 def _bloque_del_periodo(lineas: list[str]) -> list[str]:
@@ -946,8 +956,8 @@ class TestElBloqueDelPeriodo:
 
     def test_sin_periodo_las_companeras_como_siempre(self):
         cabeceras = [l for l in _informe(None) if l.startswith("compañeras")]
-        # Doce métricas, la composición con dos libros: trece bloques.
-        assert len(cabeceras) == 13
+        # Catorce métricas (A2b+A3b), la composición con dos libros: quince bloques.
+        assert len(cabeceras) == 15
         assert set(cabeceras) == {"compañeras [concesiones]:", "compañeras [contratos]:"}
 
 
@@ -972,6 +982,7 @@ class TestLasCompanerasConPeriodo:
     def test_cada_libro_en_dos_bloques_con_su_cabecera(self):
         filas: dict[str, list[tuple]] = {vista: [] for vista in metricas.VISTAS}
         lineas = metricas.lineas_informe(filas, COMPANERAS_CON_MARCA, (), del_periodo=DEL_PERIODO,
+                                         companeras_paginas=[],
                                          periodo=metricas.leer_periodo(["2025-01"]))
         assert _bloque(lineas, "v_metrica_fin_de_mes")[2:] == [
             f"compañeras [concesiones] {NOTA_DEL_PERIODO}:",
@@ -987,7 +998,7 @@ class TestLasCompanerasConPeriodo:
             "   sin dominio: 1/2 = 50.000%  [organos vigentes]",
         ]
         cabeceras = [l for l in lineas if l.startswith("compañeras")]
-        assert len(cabeceras) == 2 * 13
+        assert len(cabeceras) == 2 * 15
 
     def test_con_periodo_un_libro_sin_marca_va_entero_a_sin_fecha(self):
         # Revisión de A8b: con periodo, una fila sin marca nunca va bajo la
@@ -997,7 +1008,7 @@ class TestLasCompanerasConPeriodo:
                                   if f[0] == "concesiones" or not f[4].endswith(", del periodo")]
         filas: dict[str, list[tuple]] = {vista: [] for vista in metricas.VISTAS}
         lineas = metricas.lineas_informe(filas, sin_marca_en_contratos, (),
-                                         del_periodo=DEL_PERIODO,
+                                         del_periodo=DEL_PERIODO, companeras_paginas=[],
                                          periodo=metricas.leer_periodo(["2025-01"]))
         assert _bloque(lineas, "v_metrica_procedimiento")[2:] == [
             f"compañeras [contratos] {NOTA_DEL_PERIODO}:",
@@ -1074,8 +1085,8 @@ class ConexionQueAnota:
 
 
 class TestUnaSolaTransaccion:
-    """DA8-5: las doce vistas, las compañeras y el periodo, en UNA
-    transacción, con los dos `SET LOCAL` antes de la primera, y ninguna otra:
+    """DA8-5: las catorce vistas, las compañeras de `v_cobertura` y las de
+    `v_cobertura_paginas` (DAb-3) y el periodo, en UNA transacción, con los dos `SET LOCAL` antes de la primera, y ninguna otra:
     desde A5 no hay una comprobación aparte de la función de `0029`."""
 
     def _transacciones(self, conn, periodo) -> list[list[str]]:
@@ -1091,7 +1102,8 @@ class TestUnaSolaTransaccion:
             "SET LOCAL \"boe\".\"periodo_hasta\" = '2025-03-01'",
         ]
         lecturas = [*(f"FROM {vista} ORDER BY" for vista in metricas.VISTAS),
-                    metricas.CONSULTA_COMPANERAS, CONSULTA_PERIODO]
+                    metricas.CONSULTA_COMPANERAS, metricas.CONSULTA_COMPANERAS_PAGINAS,
+                    CONSULTA_PERIODO]
         for lectura in lecturas:
             assert sum(lectura in c for c in datos[3:]) == 1, lectura
 
@@ -1236,11 +1248,13 @@ class TestSinLaMigracionDeA5:
 
 
 class TestSinLaMigracionDeA8b:
-    """Una base sin `0036` (5433 hasta que el dueño la aplique, O-7): sin
-    periodo, el informe de siempre; con periodo sale con 2 nombrando `0036`,
-    porque sus compañeras serían de todo lo cargado bajo la cabecera de un mes
-    (DA8b-6). El rol de las páginas no lee `v_periodo`, así que se sabe por
-    las filas: ninguna lleva la marca."""
+    """Una base sin `0036` (hasta `0035`). Hasta A2b+A3b, sin periodo daba el
+    informe de siempre y con periodo salía con 2 nombrando `0036`, porque sus
+    compañeras serían de todo lo cargado bajo la cabecera de un mes (DA8b-6).
+    Una base sin `0036` tampoco tiene `0039`, así que ya no da informe con ni
+    sin periodo: sale con 2 nombrando las relaciones de `0039` (diseño DAb-5).
+    La comprobación del periodo de `0036` sigue probada en los tests de
+    `cobertura`, que no leen `0039` (`tests/comandos/test_cobertura.py`)."""
 
     @pytest.fixture
     def hasta_0035(self, conexion_bd, monkeypatch, tmp_path):
@@ -1254,26 +1268,168 @@ class TestSinLaMigracionDeA8b:
         monkeypatch.setattr(metricas, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd))
         return conexion_bd
 
-    def test_con_periodo_sale_con_2_y_nombra_0036(self, hasta_0035, capsys):
+    @pytest.mark.parametrize("argumentos", [[], ["2025-01"]], ids=["sin periodo", "con periodo"])
+    def test_sale_con_2_y_nombra_las_de_0039(self, hasta_0035, capsys, argumentos):
         with pytest.raises(SystemExit) as info:
-            metricas._main(["2025-01"])
+            metricas._main(argumentos)
         assert info.value.code == 2
         captura = capsys.readouterr()
         assert captura.out == ""
-        assert "migración 0036" in captura.err
+        for relacion in RELACIONES_DE_METRICAS_EN_0039:
+            assert f"{relacion} (migración 0039)" in captura.err, relacion
 
-    def test_sin_periodo_el_informe_de_siempre(self, hasta_0035, capsys):
-        lineas = _ejecutar(capsys)
-        assert "compañeras [contratos]:" in lineas
+
+#: Lo que `metricas` lee de `0039` (A2b+A3b), escrito aquí y no leído del módulo:
+#: las dos métricas y la vista de sus compañeras. Las dos auxiliares no: las
+#: métricas las leen con los derechos de su dueño (DAb-3).
+RELACIONES_DE_METRICAS_EN_0039 = ("v_cobertura_paginas", "v_metrica_cpv", "v_metrica_pyme")
+
+
+class TestSinLaMigracionDeA2b:
+    """Una base hasta `0038` (5433 hasta que el dueño aplique `0039`, O-9): el
+    informe no sale, con periodo o sin él, y el mensaje nombra cada relación de
+    `0039` que lee con su migración (DAb-5), como hizo sin `0035` (A5)."""
+
+    @pytest.fixture
+    def hasta_0038(self, conexion_bd, monkeypatch, tmp_path):
+        directorio = tmp_path / "migraciones"
+        directorio.mkdir()
+        for fichero in Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"):
+            if fichero.name[:4] < "0039":
+                shutil.copy(fichero, directorio / fichero.name)
+        aplicar(conexion_bd, directorio)
+        conexion_bd.commit()
+        monkeypatch.setattr(metricas, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd))
+        return conexion_bd
+
+    @pytest.mark.parametrize("argumentos", [[], ["2025-01"]], ids=["sin periodo", "con periodo"])
+    def test_sale_con_2_y_nombra_las_tres_con_su_migracion(self, hasta_0038, capsys,
+                                                             argumentos):
+        with pytest.raises(SystemExit) as info:
+            metricas._main(argumentos)
+        assert info.value.code == 2
+        captura = capsys.readouterr()
+        assert captura.out == ""
+        for relacion in RELACIONES_DE_METRICAS_EN_0039:
+            assert f"{relacion} (migración 0039)" in captura.err, relacion
+        assert "UndefinedTable" not in captura.err
+
+
+def _informe_cpv(conn, periodo=None) -> list[str]:
+    """`lineas_informe` sobre `leer_metricas`, como la pinta `/metricas`."""
+    leida = metricas.leer_metricas(conn, periodo)
+    return metricas.lineas_informe(leida.filas, leida.companeras, (),
+                                   del_periodo=leida.del_periodo,
+                                   companeras_paginas=leida.companeras_paginas, periodo=periodo)
+
+
+class TestLosBloquesDelCpvYLasPyme:
+    """DAb-3 sobre la siembra de `tests/db/test_cpv_pyme_paginas.py` (sus cifras,
+    derivadas a mano en el docstring de su `sembrada`): los dos bloques tras
+    `v_metrica_procedimiento`, cada uno con su aviso, sus pares y su compañera
+    propia de `v_cobertura_paginas` tras las de `v_cobertura`."""
+
+    def test_las_dos_vistas_van_tras_el_procedimiento(self, sembrada_cpv):
+        cabeceras = [l for l in _informe_cpv(sembrada_cpv) if l.startswith("## v_metrica_")]
+        i = next(n for n, l in enumerate(cabeceras)
+                 if l.startswith("## v_metrica_procedimiento "))
+        assert cabeceras[i + 1:i + 3] == [
+            "## v_metrica_cpv [contratos] (4 filas)",
+            "## v_metrica_pyme [contratos] (2 filas)",
+        ]
+        assert cabeceras[i + 3].startswith("## v_metrica_ruta ")
+
+    def test_el_bloque_del_cpv(self, sembrada_cpv):
+        bloque = _bloque(_informe_cpv(sembrada_cpv), "v_metrica_cpv")
+        fin = bloque.index("compañeras [contratos]:")
+        # 71: 1.200 (9302 y 9304, con sus dos etiquetas); 45: 933; 50700000:
+        # 700 en dos lotes de un anuncio; la fila sin código, 9306.
+        assert bloque[:fin] == [
+            "## v_metrica_cpv [contratos] (4 filas)",
+            metricas.AVISO_CPV,
+            "   cpv_codigo · cpv_etiquetas · anuncios · lotes · euros",
+            "   71000000 · Servicios de arquitectura, construcción, ingeniería e inspección"
+            " | Servicios de ingeniería · 2 · 2 · 1200.00",
+            "   45000000 · Trabajos de construcción · 4 · 4 · 933.00",
+            "   50700000 · Servicios de reparación y mantenimiento de equipos de edificios"
+            " · 1 · 2 · 700.00",
+            "   - · - · 1 · 1 · 50.00",
+        ]
+        assert bloque[-1] == "   lote sin CPV legible: 1/8 = 12.500%  [lotes vigentes]"
+
+    def test_el_bloque_de_las_pyme(self, sembrada_cpv):
+        bloque = _bloque(_informe_cpv(sembrada_cpv), "v_metrica_pyme")
+        fin = bloque.index("compañeras [contratos]:")
+        assert bloque[:fin] == [
+            "## v_metrica_pyme [contratos] (2 filas)",
+            metricas.AVISO_PYME,
+            "   nif_organo · contratos · pyme = contratos_pyme/contratos · lotes"
+            " · lotes_pyme = lotes_pyme/lotes · euros · euros_pyme = euros_lotes_pyme/euros"
+            " · mixtos = euros_lotes_mixtos/euros",
+            "   Q2826000H · 6 · pyme = 3/6 = 50.000% · 5 · lotes_pyme = 2/5 = 40.000%"
+            " · 2000.00 · euros_pyme = 400.00/2000.00 = 20.000%"
+            " · mixtos = 1000.00/2000.00 = 50.000%",
+            # 9306, de 50, es mixto (G marcado, H no): 50/650 = 7,692 %.
+            "   S2801213F · 4 · pyme = 3/4 = 75.000% · 2 · lotes_pyme = 1/2 = 50.000%"
+            " · 650.00 · euros_pyme = 600.00/650.00 = 92.308% · mixtos = 50.00/650.00 = 7.692%",
+        ]
+        assert bloque[-1] == "   adjudicatario sin marca PYME: 4/11 = 36.364%  [contratos vigentes]"
+
+    def test_los_dos_avisos_dicen_lo_que_no_se_lee(self):
+        # DAb-3: el CPV no se suma entre filas; la marca no se lee como "no PYME".
+        assert metricas.AVISO_CPV == (
+            "AVISO: un anuncio con varios códigos CPV cuenta en cada uno de ellos, así que"
+            " anuncios,\nlotes y euros no se suman entre filas. Dentro de una fila cada lote"
+            " cuenta una vez; los\ntotales, una vez por lote, están en v_metrica_procedimiento."
+        )
+        assert metricas.AVISO_PYME == (
+            # La marca es de cada adjudicatario: en un anuncio puede haber
+            # adjudicatarios marcados y sin marca.
+            "AVISO: pyme cuenta las adjudicaciones cuyo adjudicatario lleva la frase «El"
+            " adjudicatario es\nuna PYME.» en el anuncio. El BOE no publica un «no»: sin la"
+            " marca, el anuncio no lo dice de\nese adjudicatario, lo que no quiere decir que no"
+            " sea PYME. lotes_pyme y euros_pyme son los\nlotes con todos sus adjudicatarios"
+            " marcados, y mixtos los que tienen unos marcados y otros no."
+        )
+
+    def test_cada_companera_propia_sale_una_vez_y_en_su_bloque(self, sembrada_cpv):
+        lineas = _informe_cpv(sembrada_cpv)
+        for figura, vista in (("lote sin CPV legible", "v_metrica_cpv"),
+                              ("adjudicatario sin marca PYME", "v_metrica_pyme")):
+            con_ella = [l for l in lineas if l.startswith(f"   {figura}: ")]
+            assert len(con_ella) == 1, figura
+            assert con_ella[0] in _bloque(lineas, vista), figura
+
+    def test_con_periodo_las_propias_van_con_las_del_periodo(self, sembrada_cpv):
+        # Enero: 9301, 9302, 9303/1, 9303/2 y 9307, todos con CPV legible.
+        bloque = _bloque(_informe_cpv(sembrada_cpv, metricas.leer_periodo(["2025-01"])),
+                         "v_metrica_cpv")
+        inicio = bloque.index(f"compañeras [contratos] {NOTA_DEL_PERIODO}:")
+        del_periodo = list(takewhile(lambda l: not l.startswith("compañeras"),
+                                     bloque[inicio + 1:]))
+        assert ("   lote sin CPV legible: 0/5 = 0.000%  [lotes vigentes, del periodo]"
+                in del_periodo)
+
+    def test_las_companeras_propias_son_las_de_la_vista(self, conn):
+        # DAb-2: una figura nueva de `v_cobertura_paginas` no puede quedar sin imprimir.
+        try:
+            figuras = {f for (f,) in conn.execute(
+                "SELECT DISTINCT figura FROM v_cobertura_paginas").fetchall()}
+        finally:
+            conn.rollback()
+        assert figuras == {f for fs in metricas.COMPANERAS_PROPIAS.values() for f in fs}
 
 
 def test_cada_relacion_sale_de_su_migracion():
     # Cada relación de `MIGRACION_DE_RELACION` la crea el fichero de su número, y
     # ninguno anterior: si el número estuviera mal, el mensaje mandaría a
     # aplicar una migración que no la trae.
-    # A6: `v_retraso_convocante` (`0038`) se crea con su lista de columnas.
+    # A6: `v_retraso_convocante` (`0038`) se crea con su lista de columnas, y
+    # A2b+A3b (`0039`) las cinco de las páginas, con o sin ella.
     assert migraciones.MIGRACION_DE_RELACION == {
-        **dict.fromkeys(VISTAS_DE_A5, "0035"), "v_retraso_convocante": "0038"}
+        **dict.fromkeys(VISTAS_DE_A5, "0035"), "v_retraso_convocante": "0038",
+        **dict.fromkeys(("v_cpv_anuncio", "v_adjudicacion_pyme", "v_cobertura_paginas",
+                         "v_metrica_cpv", "v_metrica_pyme"), "0039")}
     ficheros = sorted(Path(DIRECTORIO_POR_DEFECTO).glob("*.sql"))
     for relacion, numero in migraciones.MIGRACION_DE_RELACION.items():
         crean = [f.name[:4] for f in ficheros

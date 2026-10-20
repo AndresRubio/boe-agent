@@ -14,7 +14,7 @@ import pytest
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.pregunta import esquema
-from tests.apoyo.base_demo import ROLES_SQL, aplicar_roles, dsn_de_rol, roles_sin
+from tests.apoyo.base_demo import RELACIONES_DE_0039, ROLES_SQL, aplicar_roles, dsn_de_rol, roles_sin
 from tests.db.test_vistas import (
     _concesiones_con_retrasos,
     _sembrar_concesiones,
@@ -195,7 +195,8 @@ class TestElChatNoVeLoQueAnade0038:
     NUEVAS = ("v_retraso_convocante",)
 
     def _texto_del_chat(self, conexion_bd, dsn_contenedor, sin: tuple[str, ...]) -> str:
-        aplicar_roles(conexion_bd, sin=sin)
+        # Ni antes ni después hay `0039`: sus relaciones tampoco se conceden (A2b+A3b).
+        aplicar_roles(conexion_bd, sin=sin + RELACIONES_DE_0039)
         conn = conectar(dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_CHAT))
         try:
             return esquema.texto_del_esquema(conn)

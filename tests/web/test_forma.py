@@ -173,6 +173,16 @@ def test_sentido_neutro_los_lotes_compartidos(linea):
     assert _uno(linea).extra["sentido"] == "neutro"
 
 
+def test_sentido_neutro_la_marca_pyme_y_el_cpv_ilegible_alarma():
+    """A3b (DAb-2): una adjudicación sin la marca PYME es un anuncio que no lo
+    dice, no un dato que falte: la barra no alarma. Un lote sin CPV legible sí
+    es un defecto del análisis, y alarma."""
+    assert _uno("   adjudicatario sin marca PYME: 766/1648 = 46.481%  [contratos vigentes]"
+                ).extra["sentido"] == "neutro"
+    assert _uno("   lote sin CPV legible: 1/8 = 12.500%  [lotes vigentes]"
+                ).extra["sentido"] == "bajo_es_bueno"
+
+
 def test_los_vecinos_de_los_lotes_compartidos_siguen_alarmando():
     # `dinero sin clave` y `lote sin procedimiento` sí son defectos: no casan por subcadena.
     for linea in ("   dinero sin clave: 305883832.99/2029756308.06 = 15.070%  [euros]",
@@ -520,6 +530,13 @@ def _ficha(*, contratos, vacia_concesiones=False) -> db_ficha.Ficha:
     )
 
 
+#: Las dos de `v_cobertura_paginas` (A2b+A3b), una del periodo y otra no.
+_COMPANERAS_PAGINAS = [
+    ("contratos", "adjudicatario sin marca PYME", 766, 1648, "contratos vigentes"),
+    ("contratos", "lote sin CPV legible", 0, 5, "lotes vigentes, del periodo"),
+]
+
+
 def _paginas_sinteticas() -> dict[str, list[str]]:
     contratos = db_ficha.BloqueContratos(
         "Q2866001G", 3, Decimal("900.00"), 2,
@@ -544,10 +561,12 @@ def _paginas_sinteticas() -> dict[str, list[str]]:
     return {
         "cobertura": cobertura.lineas(_COBERTURA),
         "metricas": metricas.lineas_informe(
-            _filas_metricas(), _COMPANERAS, metricas.medidas(), del_periodo=_COBERTURA[1:]),
+            _filas_metricas(), _COMPANERAS, metricas.medidas(), del_periodo=_COBERTURA[1:],
+            companeras_paginas=_COMPANERAS_PAGINAS),
         "metricas_con_periodo": metricas.lineas_informe(
             _filas_metricas(), _COMPANERAS_CON_MARCA, metricas.medidas(),
-            del_periodo=_COBERTURA[1:], periodo=metricas.leer_periodo(["2025-01", "2025-03"])),
+            del_periodo=_COBERTURA[1:], companeras_paginas=_COMPANERAS_PAGINAS,
+            periodo=metricas.leer_periodo(["2025-01", "2025-03"])),
         "cobertura_con_periodo": cobertura.lineas_cobertura(
             _COBERTURA, metricas.leer_periodo(["2025-01"])),
         "companeras": metricas.lineas_companeras("concesiones", _COMPANERAS),
@@ -614,7 +633,8 @@ def test_ninguna_linea_se_pierde_en_las_paginas_de_la_semilla(demo):
     }
     leida = metricas.leer_metricas(conn)
     paginas["metricas"] = metricas.lineas_informe(
-        leida.filas, leida.companeras, metricas.medidas(), del_periodo=leida.del_periodo)
+        leida.filas, leida.companeras, metricas.medidas(), del_periodo=leida.del_periodo,
+        companeras_paginas=leida.companeras_paginas)
     for libro in ("concesiones", "contratos"):
         paginas[f"companeras {libro}"] = metricas.lineas_companeras(libro, leida.companeras)
     for q in ("prueba", "cruz", "persona", "nadie de nada"):

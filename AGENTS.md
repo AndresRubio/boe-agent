@@ -15,8 +15,9 @@ This section describes the state as of the last commit that touched this file, w
 `git log -1 --format=%h -- AGENTS.md` names (a commit cannot carry its own hash). It was
 written for PROGRESS §52, on top of `main` `2b84fd5`; §53 (on top of `1e08733`) added only the
 line on `.superpowers/` under Conventions, §55 (on top of `4efe6d6`) the migrations line, the
-period and the `metricas` usage, §58 (on top of `56446b4`) `0034` and A2/A3, and §68 (on top of
-`a40ff6d`) `0038` and the `retrasos` usage. Later commits are not reflected here.
+period and the `metricas` usage, §58 (on top of `56446b4`) `0034` and A2/A3, §68 (on top of
+`a40ff6d`) `0038` and the `retrasos` usage, and §71 (on top of `449ebe8`) `0039`, A2b/A3b and the
+`metricas` and `ficha` usage. Later commits are not reflected here.
 
 - Built: every unit of the three `IMPLEMENTATION-ORDER.md` files except P6 (the owner's
   call) and the loads, plus the local demo (`web/`, `pregunta/`) and its guardrails (G1). Some
@@ -29,12 +30,14 @@ period and the `metricas` usage, §58 (on top of `56446b4`) `0034` and A2/A3, an
   A3: CPV and `es_pyme` on `contrato`, §58), `0035` (A5: three contract metric views, §60),
   `0036` (A8b: `v_cobertura` with a period, §61) and `0037` (the twelve metric views read the
   period once, §62). `0038` (A6: `v_retraso_convocante`, the delay per granting body, §68) was
-  applied on 2026-10-19 (O-8); the next new migration is `0039`.
-- Periods: the twelve `v_metrica_*` views take a month period through two transaction-local
-  settings (`0033`; `metricas [AAAA-MM [AAAA-MM]]`, `/metricas?desde=&hasta=`); grants are dated
-  by award day, contracts by BOE publication day. Since `0036` `v_cobertura` takes the same
-  period (`cobertura [AAAA-MM [AAAA-MM]]`, `/cobertura?desde=&hasta=`); its rows that followed it
-  end their `poblacion` in `, del periodo`. `buscar` has none (`pendientes.md` A8c), and the
+  applied on 2026-10-19 (O-8). `0039` (A2b and A3b: five pages-only views that put the CPV and the
+  SME mark in `metricas` and `ficha`, §71) is written and **not applied** on 5433 (O-9); the next
+  new migration is `0040`.
+- Periods: the twelve `v_metrica_*` views (fourteen with `0039`'s two) take a month period
+  through two transaction-local settings (`0033`; `metricas [AAAA-MM [AAAA-MM]]`,
+  `/metricas?desde=&hasta=`); grants are dated by award day, contracts by BOE publication day.
+  Since `0036` `v_cobertura` takes the same period (`cobertura [AAAA-MM [AAAA-MM]]`,
+  `/cobertura?desde=&hasta=`); its rows that followed it end their `poblacion` in `, del periodo`. `buscar` has none (`pendientes.md` A8c), and the
   chat cannot set a period. Since §62 its prompt names no period; the answer card prints the
   loaded months from data, and the baked model is `boe-demo-gemma4:27f0f04ff1fd` (§63).
 - 5433 holds BDNS and BOE for January–February 2025 (91,236 current grants, 1,648
@@ -44,7 +47,8 @@ period and the `metricas` usage, §58 (on top of `56446b4`) `0034` and A2/A3, an
 - What waits, and every open owner decision: [`pendientes.md`](docs/superpowers/specs/pendientes.md),
   the one register. The 2026-10-15 review's spec gaps (its A items: BDNS convocatorias and
   `finalidad`, awardees in `entidad`, …) are not built and wait there for the owner's ranking;
-  A2 and A3 (CPV, `es_pyme`) are stored on `contrato` since §58, not yet served.
+  A2 and A3 (CPV, `es_pyme`) are stored on `contrato` since §58 and served on the pages by `0039`
+  (§71, not applied: O-9); the chat does not see them.
 - Labels: the award-route labels (200 in January, 197 in February) are Claude's, at the
   owner's delegation, not a person's (`PROGRESS.md` §34, §39).
 - **Don't read whole**: `PROGRESS.md` (542 KB; §1–§13b are the first units, then the newest
@@ -78,8 +82,8 @@ uv run python -m boe_agent.comandos.organos                                     
 uv run python -m boe_agent.comandos.cobertura [AAAA-MM [AAAA-MM]]                # [read-only] print v_cobertura, for a month period (none: all loaded)
 uv run python -m boe_agent.comandos.retrasos                                     # [read-only] the delay per award month, then per granting body, then the grants companions
 uv run python -m boe_agent.comandos.buscar "cruz roja"                           # [read-only] FTS over names, descriptions and BOE awardees
-uv run python -m boe_agent.comandos.metricas [AAAA-MM [AAAA-MM]]                 # [read-only] the v_metrica_* views for a month period (none: all loaded), each with its companions
-uv run python -m boe_agent.comandos.ficha "cruz roja"                            # [read-only] one recipient: grants and contracts, never summed
+uv run python -m boe_agent.comandos.metricas [AAAA-MM [AAAA-MM]]                 # [read-only] the v_metrica_* views for a month period (none: all loaded), each with its companions (CPV and SME mark since 0039)
+uv run python -m boe_agent.comandos.ficha "cruz roja"                            # [read-only] one recipient: grants and contracts, never summed (CPV and SME mark since 0039)
 uv run python -m boe_agent.comandos.conciliacion 2025                            # [live, read-only] totals vs `grandesbeneficiarios`, ~15 requests
 uv run python -m boe_agent.comandos.recogida_boe 2025-03-12                      # [live, writes] BOE: one day's 5A announcements into L0
 uv run python -m boe_agent.comandos.recogida_boe --re-observar 2025-03-12        # [live, writes] …re-asking BOE for the ones already stored

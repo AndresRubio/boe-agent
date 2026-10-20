@@ -198,6 +198,25 @@ ESPERADO_METRICAS_SIN_FILAS = [
     "(sin filas)",
     "compañeras [contratos]:",
     "   y: 0/0 = sin denominador  [q]",
+    # A2b+A3b (`0039`): cada una con su aviso y, tras las de `v_cobertura`, su
+    # compañera propia de `v_cobertura_paginas`.
+    "## v_metrica_cpv [contratos] (0 filas)",
+    "AVISO: un anuncio con varios códigos CPV cuenta en cada uno de ellos, así que anuncios,",
+    "lotes y euros no se suman entre filas. Dentro de una fila cada lote cuenta una vez; los",
+    "totales, una vez por lote, están en v_metrica_procedimiento.",
+    "(sin filas)",
+    "compañeras [contratos]:",
+    "   y: 0/0 = sin denominador  [q]",
+    "   lote sin CPV legible: 0/3 = 0.000%  [lotes vigentes]",
+    "## v_metrica_pyme [contratos] (0 filas)",
+    "AVISO: pyme cuenta las adjudicaciones cuyo adjudicatario lleva la frase «El adjudicatario es",
+    "una PYME.» en el anuncio. El BOE no publica un «no»: sin la marca, el anuncio no lo dice de",
+    "ese adjudicatario, lo que no quiere decir que no sea PYME. lotes_pyme y euros_pyme son los",
+    "lotes con todos sus adjudicatarios marcados, y mixtos los que tienen unos marcados y otros no.",
+    "(sin filas)",
+    "compañeras [contratos]:",
+    "   y: 0/0 = sin denominador  [q]",
+    "   adjudicatario sin marca PYME: 1/4 = 25.000%  [contratos vigentes]",
     "## v_metrica_ruta [concesiones] (0 filas)",
     "(sin filas)",
     "compañeras [concesiones]:",
@@ -297,9 +316,14 @@ def test_metricas_sin_filas(capsys):
     filas = {vista: [] for vista in metricas.VISTAS}
     companeras = [("concesiones", "x", Decimal(1), Decimal(2), "p"),
                   ("contratos", "y", Decimal(0), Decimal(0), "q")]
-    lineas = metricas.lineas_informe(filas, companeras, (), del_periodo=[])
+    paginas = [("contratos", "adjudicatario sin marca PYME", Decimal(1), Decimal(4),
+                "contratos vigentes"),
+               ("contratos", "lote sin CPV legible", Decimal(0), Decimal(3), "lotes vigentes")]
+    lineas = metricas.lineas_informe(filas, companeras, (), del_periodo=[],
+                                     companeras_paginas=paginas)
     assert _partido(lineas) == ESPERADO_METRICAS_SIN_FILAS
-    assert _impreso(capsys, metricas._informar, filas, companeras, (), del_periodo=[]) == (
+    assert _impreso(capsys, metricas._informar, filas, companeras, (), del_periodo=[],
+                    companeras_paginas=paginas) == (
         [*ESPERADO_METRICAS_SIN_FILAS, ETIQUETA_COMPROMISOS]
     )
 

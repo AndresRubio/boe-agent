@@ -19,6 +19,16 @@ CLAVE = "clave-de-prueba"
 #: aplica sin ella (`roles_sin`): la vista no existe ahí y el `GRANT` fallaría.
 VISTAS_DE_0038 = ("v_retraso_convocante",)
 
+#: Las relaciones de `0039` (A2b+A3b) que el bloque generado concede al rol de
+#: las páginas. Un test que aplica los roles a una base anterior a `0039` los
+#: aplica sin ellas (`roles_sin`), por el mismo motivo que `VISTAS_DE_0038`.
+#: `tests/db/test_cpv_pyme_paginas.py` exige que el chat no vea ninguna y que
+#: el rol de las páginas las lea todas.
+RELACIONES_DE_0039 = (
+    "v_adjudicacion_pyme", "v_cobertura_paginas", "v_cpv_anuncio", "v_metrica_cpv",
+    "v_metrica_pyme",
+)
+
 
 def roles_sin(relaciones: Sequence[str] = ()) -> str:
     """El texto de `roles_demo.sql` sin el `GRANT` del rol de las páginas de

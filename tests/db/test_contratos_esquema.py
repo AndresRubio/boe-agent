@@ -11,7 +11,7 @@ from boe_agent.db import contratos
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.pregunta import esquema
-from tests.apoyo.base_demo import VISTAS_DE_0038, aplicar_roles, dsn_de_rol
+from tests.apoyo.base_demo import RELACIONES_DE_0039, VISTAS_DE_0038, aplicar_roles, dsn_de_rol
 from tests.parseo.test_anuncios import CAMPOS_DE_L1
 
 #: Las cinco columnas que `0013` añade a `contrato`, en el orden del ALTER.
@@ -372,10 +372,10 @@ class TestElChatNoVeLoQueAnade0034:
     misma base con `0034` aplicada y los roles de la demo vueltos a correr,
     como se haría al desplegar. Ninguna de las dos tiene `0035`, así que los
     roles van sin los `GRANT` de sus tres vistas (A5, `base_demo.roles_sin`),
-    ni `0038`, así que tampoco el de la suya (A6)."""
+    ni `0038`, así que tampoco el de la suya (A6), ni `0039` (A2b+A3b)."""
 
     def _texto_del_chat(self, conexion_bd, dsn_contenedor) -> str:
-        aplicar_roles(conexion_bd, sin=VISTAS_DE_0035 + VISTAS_DE_0038)
+        aplicar_roles(conexion_bd, sin=VISTAS_DE_0035 + VISTAS_DE_0038 + RELACIONES_DE_0039)
         conn = conectar(
             dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_CHAT)
         )

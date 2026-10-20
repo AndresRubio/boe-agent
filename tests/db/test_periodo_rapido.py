@@ -34,7 +34,7 @@ from boe_agent.db.conexion import conectar
 from boe_agent.db.convocantes import proyectar_convocantes
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.pregunta import esquema, instrucciones
-from tests.apoyo.base_demo import VISTAS_DE_0038, aplicar_roles, dsn_de_rol
+from tests.apoyo.base_demo import RELACIONES_DE_0039, VISTAS_DE_0038, aplicar_roles, dsn_de_rol
 from tests.db.test_metricas import _g
 from tests.db.test_periodo import ENERO, FEBRERO, METRICAS, SIN_DATOS, sembrar_dos_meses
 from tests.db.test_vistas import _sembrar_concesiones
@@ -42,6 +42,11 @@ from tests.db.test_vistas import _sembrar_concesiones
 pytestmark = pytest.mark.db
 
 MIGRACION = "0037_periodo_rapido.sql"
+
+#: Las doce que reescribe `0037`. Las dos de `0039` (A2b+A3b) no existen en una
+#: base que acaba en `0037`, y nacen ya con su forma escalar.
+METRICAS_DE_0037 = tuple(v for v in METRICAS if v not in ("v_metrica_cpv", "v_metrica_pyme"))
+assert len(METRICAS_DE_0037) == 12
 
 #: `(desde, hasta)`, `None` el ajuste que no se pone. El 1 de febrero tiene una
 #: concesión (BETA, 500) y un anuncio (8104): con sólo `desde` entran, con sólo
@@ -90,7 +95,7 @@ def _leer(conn, vista: str, desde: str | None, hasta: str | None) -> Counter:
 def _todas(conn) -> dict[tuple[str, str], Counter]:
     return {
         (vista, nombre): _leer(conn, vista, desde, hasta)
-        for vista in METRICAS
+        for vista in METRICAS_DE_0037
         for nombre, (desde, hasta) in PERIODOS.items()
     }
 
@@ -101,9 +106,9 @@ def test_las_doce_dan_las_mismas_filas_antes_y_despues(conexion_bd, tmp_path):
     antes = _todas(conexion_bd)
     # Que la comparación mire algo: cada vista tiene filas sin periodo, y el
     # periodo la cambia (ninguna da lo mismo en los seis).
-    vacias = [v for v in METRICAS if not antes[(v, "sin periodo")]]
+    vacias = [v for v in METRICAS_DE_0037 if not antes[(v, "sin periodo")]]
     assert not vacias, f"vistas sin filas en la siembra: {vacias}"
-    ciegas = [v for v in METRICAS if len({frozenset(antes[(v, n)].items()) for n in PERIODOS}) == 1]
+    ciegas = [v for v in METRICAS_DE_0037 if len({frozenset(antes[(v, n)].items()) for n in PERIODOS}) == 1]
     assert not ciegas, f"vistas que dan lo mismo con cualquier periodo: {ciegas}"
 
     _aplicar_0037(conexion_bd, anteriores)
@@ -121,10 +126,10 @@ def test_las_doce_dan_las_mismas_filas_antes_y_despues(conexion_bd, tmp_path):
 def test_el_texto_del_esquema_del_chat_no_cambia(conexion_bd, dsn_contenedor, tmp_path):
     # `0037` no cambia ninguna columna ni crea ninguna relación: el texto que
     # lee el chat y la huella de su prompt son los mismos, y los roles se
-    # aplican enteros las dos veces, salvo la vista de `0038`, que la base no
-    # tiene.
+    # aplican enteros las dos veces, salvo las vistas de `0038` y `0039`, que
+    # la base no tiene.
     def texto() -> str:
-        aplicar_roles(conexion_bd, sin=VISTAS_DE_0038)
+        aplicar_roles(conexion_bd, sin=VISTAS_DE_0038 + RELACIONES_DE_0039)
         chat = conectar(dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_CHAT))
         try:
             return esquema.texto_del_esquema(chat)

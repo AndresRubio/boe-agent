@@ -491,7 +491,9 @@ def crear_app(config: Configuracion) -> FastAPI:
         with conexion() as conn:
             leida = metricas.leer_metricas(conn, periodo)
         lineas = metricas.lineas_informe(leida.filas, leida.companeras, medidas,
-                                         del_periodo=leida.del_periodo, periodo=periodo)
+                                         del_periodo=leida.del_periodo,
+                                         companeras_paginas=leida.companeras_paginas,
+                                         periodo=periodo)
         return pagina(request, "métricas", lineas, clave="metricas", activo="metricas")
 
     @app.get("/buscar", response_class=HTMLResponse)
