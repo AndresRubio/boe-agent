@@ -32,6 +32,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from tests.apoyo.registro import capturado
 from tests.comandos.test_barrido import (
     ENERO_30,
     ENERO_31,
@@ -467,6 +468,91 @@ class TestProcesarBoe:
         fila = _fila(conexion_bd, "boe", "2025-01-02")
         assert fila["estado"] == "fallido"
         assert "constan fallidos en el libro: 2025-01-02" in fila["ultimo_error"]
+
+
+class TestRegistroDeEventos:
+    """Cada día que sale de la cola deja un `cola.trabajo` con su estado al
+    cerrarse y, si falló, el motivo que va a su fila (diseño
+    2026-10-20-registro)."""
+
+    def test_un_dia_hecho_es_info_y_uno_fallido_es_warning_con_el_motivo_de_su_fila(
+        self, correr, conexion_bd
+    ):
+        fuente = fuente_con((ENERO_30, ENERO_31))
+        fuente.alterar = _cortar(ENERO_31.isoformat())
+        correr(None, "encolar", "bdns", "2026-01-30", "2026-01-31")
+
+        with capturado() as eventos:
+            correr(fuente, "procesar", "bdns")
+
+        trabajos = eventos.de("cola.trabajo")
+        assert [t["ventana"] for t in trabajos] == ["2026-01-30", "2026-01-31"]
+        assert {t["fuente"] for t in trabajos} == {"bdns"}
+
+        hecho, fallido = trabajos
+        assert (hecho["level"], hecho["estado"]) == ("INFO", "hecho")
+        assert hecho["intentos"] == 1
+        assert hecho["error"] is None
+        assert hecho["segundos"] >= 0
+
+        assert (fallido["level"], fallido["estado"]) == ("WARNING", "fallido")
+        assert fallido["intentos"] == 1
+        fila = _fila(conexion_bd, "bdns", "2026-01-31")
+        # El motivo del evento es el de la fila, motivos unidos con "; ".
+        assert fallido["error"] == fila["ultimo_error"]
+        assert "fallaron: 2026-01-31" in fallido["error"]
+        assert "; " in fallido["error"]
+
+    @pytest.mark.usefixtures("conexion_migrada")
+    def test_el_quinto_fallo_se_registra_como_dead_letter_en_error(self, correr, conexion_bd):
+        antes = datetime(2025, 1, 1, tzinfo=timezone.utc)
+        db_cola.encolar(conexion_bd, fuente="bdns", ventanas=["2026-01-30"], ahora=antes)
+        conexion_bd.commit()
+        for n in range(db_cola.MAXIMO_INTENTOS - 1):
+            instante = antes + timedelta(days=n)
+            [trabajo] = db_cola.reclamar(conexion_bd, fuente="bdns", ahora=instante)
+            db_cola.fallar(conexion_bd, trabajo, error="caída previa", ahora=instante)
+        fuente = fuente_con((ENERO_30,))
+        fuente.alterar = _cortar(ENERO_30.isoformat())
+
+        with capturado() as eventos:
+            correr(fuente, "procesar", "bdns")
+
+        [trabajo] = eventos.de("cola.trabajo")
+        assert trabajo["level"] == "ERROR"
+        assert trabajo["estado"] == "dead_letter"
+        assert trabajo["intentos"] == db_cola.MAXIMO_INTENTOS
+        assert "constan fallidos en el libro: 2026-01-30" in trabajo["error"]
+
+    def test_un_bug_del_barrido_se_registra_fallido_con_su_texto_antes_de_subir(
+        self, correr, conexion_bd, monkeypatch
+    ):
+        correr(None, "encolar", "bdns", "2026-01-30", "2026-01-30")
+
+        def explota(conn, cliente, *, desde, hasta):
+            raise paginas_redactadas.ContenidoAlterado("bytes que no se hashearon")
+
+        monkeypatch.setattr(barrido, "barrer", explota)
+        with capturado() as eventos:
+            with pytest.raises(paginas_redactadas.ContenidoAlterado):
+                correr(FuenteFalsa(), "procesar", "bdns")
+
+        [trabajo] = eventos.de("cola.trabajo")
+        assert (trabajo["level"], trabajo["estado"]) == ("WARNING", "fallido")
+        assert trabajo["ventana"] == "2026-01-30"
+        assert trabajo["error"] == "ContenidoAlterado: bytes que no se hashearon"
+
+    def test_un_dia_del_boe_lleva_su_fuente(self, correr, conexion_bd):
+        fuente = BoeFalso()
+        fuente.publica(EL_2, 2)
+        correr(None, "encolar", "boe", "2025-01-02", "2025-01-02")
+
+        with capturado() as eventos:
+            correr(fuente, "procesar", "boe")
+
+        [trabajo] = eventos.de("cola.trabajo")
+        assert (trabajo["fuente"], trabajo["ventana"]) == ("boe", "2025-01-02")
+        assert (trabajo["level"], trabajo["estado"]) == ("INFO", "hecho")
 
 
 # ----------------------------------------------------------- estado (O1-C9)

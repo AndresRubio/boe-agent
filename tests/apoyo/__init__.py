@@ -17,6 +17,7 @@ la lección tiene su gemela en `src/`: `boe_agent.dominio`.
     migracion_texto      leer una migración como TEXTO y recortar el trozo que toca
     p7                   los predicados que sólo `v_cobertura` puede definir
     servidor_concesiones un BDNS de mentira sobre el que barrer de verdad
+    registro             las líneas JSON del registro de eventos, como las lee un panel
 
 Sin dependencias fuera de la librería estándar los cuatro primeros: cualquier
 fichero de test tiene que poder importarlos sin arrastrar pytest-bdd, psycopg

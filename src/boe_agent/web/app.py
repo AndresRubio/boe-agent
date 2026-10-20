@@ -16,7 +16,10 @@ Invariantes:
 - Una persona física no tiene enlace ni ficha (DW-11).
 """
 
+import json
+import logging
 import re
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -40,6 +43,49 @@ from boe_agent.web.cupo import Cupo
 from boe_agent.web.forma import formar
 
 PLANTILLAS = Jinja2Templates(directory=str(Path(__file__).parent / "plantillas"))
+
+#: `web.peticion`, `web.error`, `chat.pregunta` y `chat.rechazo` (diseño
+#: 2026-10-20-registro). Ninguno lleva la consulta de la URL, la dirección del
+#: visitante ni una fila: el chat tapa lo suyo antes de emitirlo.
+log = logging.getLogger(__name__)
+
+
+class Cronometro:
+    """Middleware ASGI: `web.peticion` por cada petición HTTP, con el método,
+    la ruta **de la plantilla** (`/ficha/{nif}`, no la ruta pedida: un NIF de
+    persona tecleado en la URL no llega al registro), el estado y los
+    milisegundos.
+
+    Por qué un `async def` en un proyecto sin async (AGENTS.md): el estado de la
+    respuesta sólo se ve desde un middleware, y Starlette sólo los llama así. No
+    hace más que mirar pasar el mensaje de inicio de la respuesta."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        inicio = time.monotonic()
+        estado = {"codigo": 500}
+
+        async def enviar(mensaje) -> None:
+            if mensaje["type"] == "http.response.start":
+                estado["codigo"] = mensaje["status"]
+            await send(mensaje)
+
+        try:
+            await self.app(scope, receive, enviar)
+        finally:
+            ruta = scope.get("route")
+            codigo = estado["codigo"]
+            log.log(logging.ERROR if codigo >= 500 else logging.INFO, "web.peticion",
+                    extra={"campos": {
+                        "metodo": scope.get("method", ""),
+                        "ruta": getattr(ruta, "path", None) or "sin_ruta",
+                        "estado": codigo,
+                        "ms": round((time.monotonic() - inicio) * 1000)}})
 
 
 # Los filtros reciben el conjunto de órganos como argumento posicional de Jinja
@@ -374,9 +420,27 @@ def linea_de_registro_tapada(r: flujo.Respuesta) -> str:
     return enlaces.enmascarar_personas(flujo.linea_de_registro(tapada))
 
 
+def registrar_pregunta(r: flujo.Respuesta) -> None:
+    """`chat.pregunta`: los campos de `linea_de_registro_tapada`, releídos de la
+    línea ya tapada entera (así la segunda pasada de la máscara sigue cubriendo
+    cada campo), más las revisiones y los libros leídos, que no llevan texto
+    del visitante."""
+    campos = json.loads(linea_de_registro_tapada(r))
+    campos["revisiones"] = len(r.revisiones)
+    campos["libros"] = sorted(r.libros)
+    nivel = logging.INFO if r.resultado == "filas" else logging.WARNING
+    log.log(nivel, "chat.pregunta", extra={"campos": campos})
+
+
+def registrar_rechazo(motivo: str, estado: int) -> None:
+    """`chat.rechazo`: una pregunta que no llegó al modelo, y por qué."""
+    log.warning("chat.rechazo", extra={"campos": {"motivo": motivo, "estado": estado}})
+
+
 def crear_app(config: Configuracion) -> FastAPI:
     """La app con sus rutas. No conecta hasta la primera petición."""
     app = FastAPI(title="boe-agent · demo", docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(Cronometro)
 
     @contextmanager
     def conexion():
@@ -426,8 +490,16 @@ def crear_app(config: Configuracion) -> FastAPI:
             status_code=estado,
         )
 
+    def _registrar_error(request: Request, exc: Exception) -> None:
+        # `web.error`: sólo la clase y la ruta de la plantilla, como la página.
+        ruta = request.scope.get("route")
+        log.error("web.error", extra={"campos": {
+            "ruta": getattr(ruta, "path", None) or "sin_ruta",
+            "excepcion": type(exc).__name__}})
+
     @app.exception_handler(EsquemaIncompleto)
     def esquema_incompleto(request: Request, exc: EsquemaIncompleto):
+        _registrar_error(request, exc)
         return pagina(
             request, "a la copia le falta esquema", [str(exc)], clave="error", estado=503,
             con_enlaces=False)
@@ -437,6 +509,7 @@ def crear_app(config: Configuracion) -> FastAPI:
         # Sólo el nombre de la clase: el mensaje puede llevar el DSN o datos.
         # Cubre la copia parada o inalcanzable y `QueryCanceled` (el
         # `statement_timeout` de 30 s de las páginas).
+        _registrar_error(request, exc)
         return pagina(
             request, "la base de la demo no responde", [type(exc).__name__], clave="error",
             estado=503, con_enlaces=False)
@@ -445,6 +518,7 @@ def crear_app(config: Configuracion) -> FastAPI:
     def entrada_no_valida(request: Request, exc: psycopg.DataError):
         # Lo que Postgres no acepta como texto (un NUL en `q`): culpa de la
         # entrada, no de la base. Sólo la clase, por lo mismo que arriba.
+        _registrar_error(request, exc)
         return pagina(
             request, "la entrada no es válida", [type(exc).__name__], clave="error",
             estado=400, con_enlaces=False)
@@ -585,11 +659,13 @@ def crear_app(config: Configuracion) -> FastAPI:
         texto = q.strip()
         if len(texto) > LARGO_MAXIMO_PREGUNTA:
             # Ni modelo ni base: no hay nada que preguntar con eso.
+            registrar_rechazo("pregunta_larga", 200)
             return respuesta_del_chat(
                 request, texto, flujo.Respuesta("", "pregunta_larga", error=MENSAJE_PREGUNTA_LARGA))
         if not texto:
             return respuesta_del_chat(request, texto, None)
         if config.traductor is None:
+            registrar_rechazo("sin_modelo", 200)
             return respuesta_del_chat(
                 request, texto, flujo.Respuesta(texto, "modelo", error="la demo arrancó sin modelo"))
         # La plaza y el cupo (G1 §2.3), antes de tocar el modelo: lo que no
@@ -597,6 +673,7 @@ def crear_app(config: Configuracion) -> FastAPI:
         # por plaza ocupada o por la copia caída, no gasta el minuto ni el día.
         with el_cupo.plaza() as libre:
             if not libre:
+                registrar_rechazo("ocupado", 503)
                 return respuesta_del_chat(
                     request, texto, flujo.Respuesta("", "ocupado", error=MENSAJE_OCUPADO),
                     estado=503, espera=cupo.ESPERA_DE_LA_PLAZA)
@@ -607,6 +684,7 @@ def crear_app(config: Configuracion) -> FastAPI:
             if rechazo is not None:
                 mensaje = (MENSAJE_CUPO_MINUTO.format(segundos=rechazo.espera)
                            if rechazo.motivo == "minuto" else MENSAJE_CUPO_DIA)
+                registrar_rechazo(f"cupo_{rechazo.motivo}", 429)
                 return respuesta_del_chat(
                     request, texto, flujo.Respuesta("", "cupo", error=mensaje),
                     estado=429, espera=rechazo.espera)
@@ -615,7 +693,7 @@ def crear_app(config: Configuracion) -> FastAPI:
                 conectar_chat=lambda: conectar(config.dsn_chat),
                 esquema_texto=config.esquema_texto, ejemplos=config.ejemplos,
                 presupuesto=config.presupuesto, coste_maximo=config.coste_maximo)
-            print(linea_de_registro_tapada(r), flush=True)
+            registrar_pregunta(r)
         return respuesta_del_chat(request, texto, r, sin=sin)
 
     return app

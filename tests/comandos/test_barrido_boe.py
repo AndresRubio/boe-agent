@@ -26,6 +26,8 @@ from datetime import date
 import httpx
 import pytest
 
+from tests.apoyo.registro import capturado
+
 from boe_agent.comandos import barrido, barrido_boe, recogida_boe
 from boe_agent.db import observaciones_boe as obs
 from boe_agent.fuentes import boe
@@ -629,6 +631,66 @@ class TestElResumenDescribeElRango:
         _barrer(conn, fuente, EL_1, EL_5)
         segunda = _barrer(conn, _mes(BoeFalso()), EL_1, EL_5)
         assert segunda["omitidos"] == 4   # 2 + 1 + 1 anuncios ya en disco
+
+
+class TestRegistroDeEventos:
+    """El barrido deja una línea `barrido.dia` por día y una `barrido.rango` al
+    final, con `fuente` boe (diseño 2026-10-20-registro). Se lee la línea que
+    escribió el manejador de verdad."""
+
+    def test_un_mes_limpio_deja_un_barrido_dia_por_dia_en_info(self, conn):
+        with capturado() as eventos:
+            _barrer(conn, _mes(BoeFalso()), EL_1, EL_5)
+
+        dias = eventos.de("barrido.dia")
+        assert [(e["ventana"], e["desenlace"]) for e in dias] == [
+            ("2025-01-01", obs.DESENLACE_SIN_5A),
+            ("2025-01-02", obs.DESENLACE_COMPLETO),
+            ("2025-01-03", obs.DESENLACE_COMPLETO),
+            ("2025-01-04", obs.DESENLACE_COMPLETO),
+            ("2025-01-05", obs.DESENLACE_SIN_EDICION),
+        ]
+        assert {e["level"] for e in dias} == {"INFO"}
+        assert {e["fuente"] for e in dias} == {"boe"}
+        assert all(e["segundos"] >= 0 for e in dias)
+
+        (rango,) = eventos.de("barrido.rango")
+        assert rango["level"] == "INFO"
+        assert rango["fuente"] == "boe"
+        assert rango["dias_pedidos"] == 5
+        assert rango["completitud"]["completo"] is True
+
+    def test_un_dia_fallido_sube_a_warning_y_el_rango_tambien(self, conn):
+        fuente = _mes(BoeFalso())
+        fuente.corte_de_red(EL_3)
+        with capturado() as eventos:
+            _barrer(conn, fuente, EL_1, EL_5)
+
+        por_dia = {e["ventana"]: e for e in eventos.de("barrido.dia")}
+        assert len(por_dia) == 5
+        malo = por_dia["2025-01-03"]
+        assert malo["level"] == "WARNING"
+        assert malo["desenlace"] == obs.DESENLACE_FALLO
+        assert malo["error"].startswith("ConnectError")
+        assert [e["level"] for v, e in por_dia.items() if v != "2025-01-03"] == ["INFO"] * 4
+
+        (rango,) = eventos.de("barrido.rango")
+        assert rango["level"] == "WARNING"
+        assert rango["fallos"] == 1
+        assert rango["completitud"]["completo"] is False
+
+    def test_un_dia_incompleto_tambien_es_warning(self, conn):
+        fuente = _mes(BoeFalso())
+        fuente.publica(EL_3, 2, fallan=(_ids(EL_3, 2)[1],))
+        with capturado() as eventos:
+            _barrer(conn, fuente, EL_1, EL_5)
+
+        por_dia = {e["ventana"]: e for e in eventos.de("barrido.dia")}
+        assert por_dia["2025-01-03"]["desenlace"] == obs.DESENLACE_INCOMPLETO
+        assert por_dia["2025-01-03"]["level"] == "WARNING"
+        assert por_dia["2025-01-02"]["level"] == "INFO"
+        (rango,) = eventos.de("barrido.rango")
+        assert rango["level"] == "WARNING"
 
 
 class TestMotivosDeSalida:

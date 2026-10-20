@@ -17,6 +17,7 @@ from boe_agent.red.cliente import (
     Cliente,
     RespuestaInvalida,
 )
+from tests.apoyo.registro import capturado
 
 # La página real que devuelve BDNS cuando el WAF rechaza, con HTTP 200.
 PAGINA_WAF = (
@@ -528,3 +529,58 @@ class TestCicloDeVida:
                 assert ctx is c
                 assert not c._http.is_closed
             assert c._http.is_closed
+
+
+class TestRegistro:
+    """Los eventos `http.*` (diseño 2026-10-20-registro): la salud de la fuente,
+    que un reintento que acaba bien no dejaba ver."""
+
+    def test_cada_respuesta_deja_su_linea_sin_la_consulta(self):
+        with capturado() as eventos:
+            with cliente_con(lambda r: httpx.Response(200, content=b'[{"id":1}]')) as c:
+                c.get_json("https://example.test/api/concesiones", {"page": 3, "nif": "X"})
+        [linea] = eventos.de("http.respuesta")
+        assert linea["host"] == "example.test" and linea["ruta"] == "/api/concesiones"
+        assert linea["estado"] == 200 and linea["bytes"] == 10 and linea["level"] == "INFO"
+        assert isinstance(linea["ms"], int) and linea["espera_ritmo_ms"] == 0
+        assert "page" not in eventos.texto and "nif" not in eventos.texto
+
+    def test_un_waf_que_se_reintenta_deja_dos_reintentos_y_tres_respuestas(self):
+        intentos = {"n": 0}
+
+        def handler(request):
+            intentos["n"] += 1
+            if intentos["n"] < 3:
+                return httpx.Response(200, content=PAGINA_WAF)
+            return httpx.Response(200, content=b"[]")
+
+        with capturado() as eventos:
+            with cliente_con(handler, reintentos=3, espera_base=0) as c:
+                c.get_json("https://example.test/api")
+        reintentos = eventos.de("http.reintento")
+        assert [(r["motivo"], r["intento"], r["level"]) for r in reintentos] == [
+            ("BloqueoWAF", 1, "WARNING"), ("BloqueoWAF", 2, "WARNING")]
+        assert len(eventos.de("http.respuesta")) == 3
+        assert eventos.de("http.agotado") == []
+
+    def test_los_reintentos_agotados_dejan_un_error(self):
+        with capturado() as eventos:
+            with cliente_con(lambda r: httpx.Response(200, content=CUERPO_MANTENIMIENTO[:20]),
+                             reintentos=2, espera_base=0) as c:
+                with pytest.raises(RespuestaInvalida):
+                    c.get_json("https://example.test/api")
+        [agotado] = eventos.de("http.agotado")
+        assert agotado["level"] == "ERROR" and agotado["motivo"] == "RespuestaInvalida"
+        assert agotado["intento"] == 2 and agotado["reintentos"] == 2
+
+    def test_un_corte_de_red_se_registra_sin_respuesta(self):
+        def handler(request):
+            raise httpx.ConnectError("sin red", request=request)
+
+        with capturado() as eventos:
+            with cliente_con(handler, reintentos=2, espera_base=0) as c:
+                with pytest.raises(httpx.ConnectError):
+                    c.get_json("https://example.test/api")
+        assert eventos.de("http.respuesta") == []
+        assert [e["motivo"] for e in eventos.de("http.reintento")] == ["ConnectError"]
+        assert [e["motivo"] for e in eventos.de("http.agotado")] == ["ConnectError"]

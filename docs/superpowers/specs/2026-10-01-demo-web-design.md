@@ -758,6 +758,9 @@ Every outcome of `flujo.preguntar` is logged as one line to stdout: question, SQ
 rows (their number), latency, model, attempt. Two paths are not logged, because the flow never
 runs: the over-long question and a demo started without a model. Nothing is written to the
 database.
+*(2026-10-20: the line moved to stderr as the event `chat.pregunta`, and the two paths that were
+not logged now leave a `chat.rechazo`; see
+[`2026-10-20-registro-design.md`](2026-10-20-registro-design.md).)*
 
 ## 10. Testing
 

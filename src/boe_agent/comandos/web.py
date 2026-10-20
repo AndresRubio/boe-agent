@@ -32,6 +32,7 @@ Spec: `docs/superpowers/specs/2026-10-01-demo-web-design.md` §2, §5.4.
 """
 
 import argparse
+import logging
 import math
 import os
 import sys
@@ -51,6 +52,8 @@ MARGEN = 1024
 URL_POR_DEFECTO = "http://localhost:11434"
 PREGUNTA_DE_CALENTAMIENTO = "¿Cuántas concesiones vigentes hay?"
 PUERTO = 8000
+
+log = logging.getLogger("boe_agent.comandos.web")  # no `__name__`: bajo `python -m` vale `__main__`
 
 
 def calentar(traductor, esquema_texto: str, ejemplos, *, num_ctx: int = NUM_CTX,
@@ -181,6 +184,12 @@ def _main(argv: list[str] | None = None) -> None:
     print(f"modelo {traductor.nombre} listo: el prompt fijo ocupa {fichas} de {NUM_CTX} fichas;"
           f" huella {instrucciones.huella(esquema_texto, ejemplos)}"
           + (" · prompt en el modelo" if omitir else ""), flush=True)
+    # `web.listo` (diseño 2026-10-20-registro): con qué arrancó esta demo, para que
+    # un panel sepa qué modelo y qué huella había detrás de cada pregunta.
+    log.info("web.listo", extra={"campos": {
+        "modelo": traductor.nombre, "huella": instrucciones.huella(esquema_texto, ejemplos),
+        "fichas": fichas, "num_ctx": NUM_CTX, "prompt_en_el_modelo": bool(omitir),
+        "periodo": list(periodo), **limites}})
 
     import uvicorn
 
@@ -196,4 +205,6 @@ def _main(argv: list[str] | None = None) -> None:
 
 
 if __name__ == "__main__":
-    _main()
+    from boe_agent.comandos import registro
+
+    registro.correr("web", _main, argumentos=sys.argv[1:])

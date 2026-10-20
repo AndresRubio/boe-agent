@@ -2174,6 +2174,51 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 73. The event log: JSON lines on stderr for monitoring and dashboards. Done 2026-10-20, branch `registro-monitorizacion` (cut from `main` `2a8c17b`)
+
+The owner asked: "Review the code and add better logs thinking in the monitorization and possible dashboards".
+[Design](docs/superpowers/specs/2026-10-20-registro-design.md), with the event catalogue, the three boards it
+supports and example queries. No migration, no prompt change (huella `27f0f04ff1fd`), no live request, nothing run
+against 5433 or 5434. The number §72 is taken by the unmerged `aws-demo` branch, so this one is §73.
+
+Facts:
+- Before this change the project had no log at all: no `import logging` anywhere. Retries in `red/cliente.py` were
+  silent (a WAF block cleared on the second try left no trace), `proyeccion` and `proyeccion_boe` counted a failed
+  window and dropped its reason, and the chat's 429 and 503 refusals were not recorded.
+- `comandos/registro.py` writes one JSON object per line to stderr: `ts`, `level`, `logger`, `evento`,
+  `componente`, `ejecucion` (one id per process), then the event's fields. All 22 entry points go through
+  `registro.correr` in their `__main__` block, which logs `comando.inicio` and `comando.fin` (exit code, seconds)
+  and turns SIGTERM into exit 143 so `docker stop` still leaves a `comando.fin`. A `NullHandler` on `boe_agent`
+  keeps everything silent when nothing configured it. No new dependency.
+- Events added: `http.respuesta`, `http.reintento`, `http.agotado`; `barrido.dia` and `barrido.rango` for both
+  ledgers; `cola.trabajo`; `proyeccion.ventana`, `.ventana_fallida`, `.vacia`, `.parada`, `.rango`; `web.listo`,
+  `web.peticion` (a small ASGI middleware, the one `async def`, logging the route template), `web.error`,
+  `chat.pregunta` and `chat.rechazo`. No event carries a row, a query string, a visitor's address, a psycopg
+  message or unmasked typed text. `buscar` and `ficha` do not log their arguments.
+- Changed behaviour: the chat's per-question JSON line moved from stdout to the log as `chat.pregunta`, with the
+  same masking (the fields are re-read from the line masked whole) plus `revisiones` and `libros`. Every other
+  command's stdout is unchanged. The "modelo … listo" print stays, since `despliegue/LEEME.md` waits for it.
+- Review (an Opus agent, read-only) found that a module run with `python -m` is named `__main__`, so
+  `getLogger(__name__)` fell outside `boe_agent` and the commands' own events reached no handler; only
+  `cola procesar`, which imports the sweeps, worked. The seven command modules now name their logger literally,
+  and a test loads each one under another name and checks it. The same review found the SIGTERM gap, two silent
+  paths (`proyeccion --reprocesar-cuarentena` and the single-day `proyeccion_boe`) and one vacuous test; all fixed.
+- Tests: 4,459 in the offline suite, all green, with `ruff` and `mypy` clean. A Sonnet agent wrote the 19 tests
+  on the ingest events (its report said 21; the files hold 19) and ran 39 mutations, all red; I re-ran three of
+  them, also red. My own tests each have a mutation that turns them red, re-run by me. The subprocess tests check
+  the `NullHandler` outside pytest and a real `python -m` run of `evaluar_ruta`.
+- Checked at the real surfaces (`verify` skill). 5433 was down, so `cobertura 2025-01` and `cola estado` failed
+  the same way on `main` and on the branch: identical (empty) stdout, and on the branch three JSON lines whose
+  `comando.excepcion` holds only `OperationalError`. The demo ran from the branch's tree on 5434 with
+  `boe-demo-gemma4:27f0f04ff1fd`: `/ficha/12345678Z` logged as `/ficha/{nif}`, no query string reached a line, and
+  a question with a DNI typed in logged `chat.pregunta` with `****5678*` in the question and the SQL. Each page is
+  followed by a `sin_ruta` 404, the browser asking for `/favicon.ico`.
+- Not done, for the owner (design §7): where the lines go once deployed. Docker's default `json-file` driver does
+  not rotate; the AWS branch could ship to CloudWatch. No metrics endpoint, and the chat's `segundos` is not split
+  into model time and SQL time.
+
+---
+
 ## 71. A2b and A3b: what was bought (CPV) and the winner's SME mark on the pages, in `0039`. The chat does not see them. Done 2026-10-20, branch `a2b-a3b-paginas` (cut from `main` `449ebe8`)
 
 The owner asked on 2026-10-19: "Yes, build A2b and A3b on the pages now, leaving the chat untouched."

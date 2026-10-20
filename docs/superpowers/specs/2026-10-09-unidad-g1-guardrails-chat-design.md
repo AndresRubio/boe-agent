@@ -74,6 +74,8 @@ generous on purpose and the role's `statement_timeout` of 10 s stays the real cl
    pass through `enmascarar_personas`; uvicorn's access log, which prints the URL with `q`,
    is off (the app prints its own line). The URL itself keeps the question (DW-15: an answer
    stays linkable); that is the owner's call to revisit, noted in §5.
+   *(2026-10-20: the JSON line now goes to stderr as `chat.pregunta`, masked the same way;
+   [`2026-10-20-registro-design.md`](2026-10-20-registro-design.md).)*
 
 ## 3. What does not change
 

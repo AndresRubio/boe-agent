@@ -733,4 +733,8 @@ def _main() -> None:
 
 
 if __name__ == "__main__":
-    _main()
+    import sys
+
+    from boe_agent.comandos import registro
+
+    registro.correr("conciliacion", _main, argumentos=sys.argv[1:])

@@ -16,8 +16,9 @@ This section describes the state as of the last commit that touched this file, w
 written for PROGRESS §52, on top of `main` `2b84fd5`; §53 (on top of `1e08733`) added only the
 line on `.superpowers/` under Conventions, §55 (on top of `4efe6d6`) the migrations line, the
 period and the `metricas` usage, §58 (on top of `56446b4`) `0034` and A2/A3, §68 (on top of
-`a40ff6d`) `0038` and the `retrasos` usage, and §71 (on top of `449ebe8`) `0039`, A2b/A3b and the
-`metricas` and `ficha` usage. Later commits are not reflected here.
+`a40ff6d`) `0038` and the `retrasos` usage, §71 (on top of `449ebe8`) `0039`, A2b/A3b and the
+`metricas` and `ficha` usage, and §73 (on top of `2a8c17b`) the event-log line under Conventions.
+Later commits are not reflected here.
 
 - Built: every unit of the three `IMPLEMENTATION-ORDER.md` files except P6 (the owner's
   call) and the loads, plus the local demo (`web/`, `pregunta/`) and its guardrails (G1). Some
@@ -235,6 +236,14 @@ table takes a new migration; editing a frozen one would break its checksum.
   [`pruebas.md`](docs/superpowers/specs/pruebas.md).
 - **Never reuse a measured number from memory.** Look it up in
   [`hechos-medidos.md`](docs/superpowers/specs/hechos-medidos.md).
+- The event log is JSON lines on stderr, one per event, for monitoring and dashboards
+  ([`2026-10-20-registro-design.md`](docs/superpowers/specs/2026-10-20-registro-design.md) has the
+  catalogue). A module emits `logging.getLogger(__name__).info("evento", extra={"campos": {...}})`
+  and imports nothing for it; only an entry point's `__main__` block configures it, through
+  `comandos/registro.py`, and a command module names its logger literally (`"boe_agent.comandos.X"`:
+  under `python -m` its `__name__` is `__main__`). A command's stdout does not change, except the
+  web's: its per-question line moved to the log as `chat.pregunta`. An event never carries a
+  database row, a query string, a visitor's address, unmasked typed text or a psycopg message.
 - Plans in `docs/superpowers/plans/` are records: a rename does not reach
   them, so a plan's paths are the ones that existed when it was written.
 - **`.superpowers/` is ignored by git**: the plugin's per-unit working notes. What tracked
