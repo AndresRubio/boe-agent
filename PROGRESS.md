@@ -2226,9 +2226,23 @@ Facts:
   `0034`'s grain rule.
 - Suite: 4,405 passed with `uv run pytest -n auto` (85 s), against 4,364 at `449ebe8`; `ruff check` and `mypy` clean.
 
-O-9, the owner's step: apply `0039` on 5433 and on 5434 as O-8 did `0038` (a `pg_dump`, `migraciones.aplicar` on
-both, `roles_demo.sh` on 5434, then `0039`'s line in `CONGELADAS`). Until then `metricas` and `ficha` exit 2 on 5433
-and `/metricas` and `/ficha` answer 503 on 5434 once the web runs this code.
+- O-9, done the same day after the merge (`523e55e`), at the owner's word ("merge a2b-a3b-paginas into main, then
+  apply 0039 on 5433 and 5434 the way O-8 did"):
+  - a `pg_dump` of 5433 into `despliegue/datos/boe-5433-antes-de-0039.dump` (23 MB, 26 tables with data), then
+    `migraciones.aplicar` on 5433, which applied `0039_cpv_pyme_paginas` alone. Its checksum in `migracion`,
+    `da627af1ed10…`, is the file's;
+  - on 5434, `migraciones.aplicar` with the admin role, then `roles_demo.sh` run inside the container, which now
+    mounts the whole `despliegue/` folder and so read today's file. The pages role reads the five views (1,451,
+    1,648, 2, 49 and 185 rows); the chat role gets `InsufficientPrivilege` on each in `public` and finds none in
+    `demo_chat`. The chat's schema text gives fingerprint `27f0f04ff1fd`, equal to `instrucciones.HUELLA`, and names
+    neither CPV nor PYME;
+  - `metricas`, `metricas 2025-01` and the four fichas exit 0 on 5433 and, as the pages role, on 5434, with
+    identical bytes on both. Against the clone check above, they differ only in the review's two rewordings (the
+    SME warning and the ficha's `lotes` column);
+  - the demo web, started from `main`, answered 200 on `/metricas` and on `/ficha` for `B85489276` and
+    `A28512598`, each with the CPV block and both companions. The server was stopped afterwards;
+  - `0039`'s line went into `CONGELADAS`. The test was seen red with a comment appended to the file, and the file
+    was restored. No text guard read `0039`'s SQL, so none was deleted.
 
 ---
 

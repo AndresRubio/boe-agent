@@ -31,8 +31,8 @@ period and the `metricas` usage, §58 (on top of `56446b4`) `0034` and A2/A3, §
   `0036` (A8b: `v_cobertura` with a period, §61) and `0037` (the twelve metric views read the
   period once, §62). `0038` (A6: `v_retraso_convocante`, the delay per granting body, §68) was
   applied on 2026-10-19 (O-8). `0039` (A2b and A3b: five pages-only views that put the CPV and the
-  SME mark in `metricas` and `ficha`, §71) is written and **not applied** on 5433 (O-9); the next
-  new migration is `0040`.
+  SME mark in `metricas` and `ficha`, §71) was applied on 2026-10-20 (O-9); the next new
+  migration is `0040`.
 - Periods: the twelve `v_metrica_*` views (fourteen with `0039`'s two) take a month period
   through two transaction-local settings (`0033`; `metricas [AAAA-MM [AAAA-MM]]`,
   `/metricas?desde=&hasta=`); grants are dated by award day, contracts by BOE publication day.
@@ -48,7 +48,7 @@ period and the `metricas` usage, §58 (on top of `56446b4`) `0034` and A2/A3, §
   the one register. The 2026-10-15 review's spec gaps (its A items: BDNS convocatorias and
   `finalidad`, awardees in `entidad`, …) are not built and wait there for the owner's ranking;
   A2 and A3 (CPV, `es_pyme`) are stored on `contrato` since §58 and served on the pages by `0039`
-  (§71, not applied: O-9); the chat does not see them.
+  (§71, applied 2026-10-20: O-9); the chat does not see them.
 - Labels: the award-route labels (200 in January, 197 in February) are Claude's, at the
   owner's delegation, not a person's (`PROGRESS.md` §34, §39).
 - **Don't read whole**: `PROGRESS.md` (542 KB; §1–§13b are the first units, then the newest
