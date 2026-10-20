@@ -2174,6 +2174,44 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 74. The agents' environment: a guardrail, a Python pin, a mutation helper. Done 2026-10-20, branch `entorno-agente` (cut from `registro-monitorizacion` `3b5eddd`)
+
+The owner ran a retrospective on §73's session and asked to apply its improvements with test-first agents. The
+branch sits on top of `registro-monitorizacion` because both edit `AGENTS.md`; it merges after that branch. No
+migration, no prompt change, no `src/` change, nothing run against 5433 or 5434.
+
+Facts:
+- Until now no check ran by itself: no pre-commit hook and no CI job. `.githooks/pre-commit` runs
+  `uv run --frozen ruff check` and `uv run --frozen mypy` (a few seconds) and is switched on once per clone with
+  `git config core.hooksPath .githooks`. That setting is shared by every worktree and every session on this
+  machine, so switching it on is the owner's call; it is not set. `.github/workflows/comprobaciones.yml` runs
+  `uv sync --extra dev --locked`, ruff, mypy and `uv run pytest -n auto` on every push and pull request. It has not
+  run on GitHub yet, and `actionlint` is not installed here, so it is unlinted. The `db` tests need only Docker,
+  which GitHub's Ubuntu runners have; no test points at 5433, 5434 or `despliegue/datos/`.
+- `.python-version` pins 3.12. In §73's session a fresh worktree got a 3.13 venv without `ruff`; with the pin, a
+  plain `uv sync --extra dev` in this branch's new worktree built 3.12.13.
+- `tests/guardas/test_comprobaciones.py` (9 tests) fails if the hook or the workflow drifts: a lost `--locked`, a
+  `-m red`, a hook that is no longer executable, or a `.python-version` that disagrees with mypy's and ruff's
+  Python in `pyproject.toml`.
+- `tests/apoyo/mutar.py` replaces the mutation scripts each agent used to write. It changes one occurrence of a
+  string, runs the given pytest arguments with `PYTHONDONTWRITEBYTECODE=1`, restores the file's bytes and mtime,
+  and answers `atrapada` (exit 0), `sobrevive` (1) or `no_prueba_nada` (2). The last one covers a filter that
+  selected nothing, a `--objetivo` test that did not run or was skipped, a mutation that broke collection, and a
+  string count that does not match. Run on the real repo, §73's `-k reprocesar` mistake now reads
+  `no_prueba_nada` instead of a green run.
+- The verify skill gained three things: how to check and start 5433 and 5434 by container name (the root
+  `docker-compose.yml` has no `name:`, so `docker compose up` from a worktree would create an empty database), how
+  to make `preview_start` serve a worktree's code and confirm it with `ps`, and how to use the mutation helper.
+- `AGENTS.md` lost its sediment: the "Current state" preamble listing which PROGRESS section changed which line
+  (now a pointer to `git log -p`), the 2026-09-23 rewording note on `comandos/` imports (now the rule alone), and
+  the literal-logger rule in the event-log line, which the runpy test from §73 enforces. It gained the hook and
+  mutation lines in Commands and one sentence on CI. The stale `0001`–`0038` range now reads `0039`.
+- Tests: 4,483 in the offline suite, all green (4,459 plus 15 for the helper and 9 guards), `ruff` and `mypy`
+  clean, and the hook exits 0 on the tree. Two Sonnet agents wrote the hook, workflow and guards, and the helper,
+  each red first. I re-ran a guard mutation (dropping `--locked`: 1 failed) and both smoke runs of the helper, and
+  added the skipped-test case myself, red before the fix.
+- For the owner: switching the hook on, and pushing so the workflow runs for the first time.
+
 ## 73. The event log: JSON lines on stderr for monitoring and dashboards. Done 2026-10-20, branch `registro-monitorizacion` (cut from `main` `2a8c17b`)
 
 The owner asked: "Review the code and add better logs thinking in the monitorization and possible dashboards".

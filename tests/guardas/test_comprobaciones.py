@@ -1,0 +1,92 @@
+"""Las comprobaciones automáticas (gancho de git y trabajo de GitHub Actions)
+siguen haciendo lo que dicen: ruff, mypy y la suite sin red.
+
+Los ficheros se leen como texto: el proyecto no depende de un lector de YAML, y
+lo que se fija es una línea por comando, que el texto dice sin ambigüedad."""
+
+import os
+import tomllib
+from pathlib import Path
+
+RAIZ = Path(__file__).parents[2]
+GANCHO = RAIZ / ".githooks" / "pre-commit"
+FLUJO = RAIZ / ".github" / "workflows" / "comprobaciones.yml"
+VERSION_PYTHON = RAIZ / ".python-version"
+PYPROJECT = RAIZ / "pyproject.toml"
+
+
+def lineas_de_comandos(texto: str) -> list[str]:
+    """Las líneas sin comentarios, recortadas, para buscar comandos enteros."""
+    return [linea.strip() for linea in texto.splitlines()
+            if linea.strip() and not linea.strip().startswith("#")]
+
+
+def test_el_gancho_existe_y_es_ejecutable() -> None:
+    """Git sólo lanza un gancho que existe y tiene el bit de ejecución."""
+    assert GANCHO.is_file()
+    assert os.access(GANCHO, os.X_OK)
+
+
+def test_el_gancho_empieza_con_shebang_y_corta_al_primer_fallo() -> None:
+    """Sin `set -e`, un ruff que falla no impediría que mypy dejara pasar el commit."""
+    lineas = lineas_de_comandos(GANCHO.read_text(encoding="utf-8"))
+    assert GANCHO.read_text(encoding="utf-8").startswith("#!/bin/sh\n")
+    assert "set -e" in lineas
+
+
+def test_el_gancho_corre_ruff_y_mypy_y_no_la_suite() -> None:
+    """Sólo lo rápido: la suite tarda y necesita Docker, va en el trabajo de CI."""
+    lineas = lineas_de_comandos(GANCHO.read_text(encoding="utf-8"))
+    assert "uv run --frozen ruff check" in lineas
+    assert "uv run --frozen mypy" in lineas
+    assert not any("pytest" in linea for linea in lineas)
+
+
+def test_el_flujo_corre_ruff_mypy_y_la_suite_sin_red() -> None:
+    """Los tres comandos que AGENTS.md pide que pasen antes de dar algo por hecho."""
+    lineas = lineas_de_comandos(FLUJO.read_text(encoding="utf-8"))
+    assert "- run: uv run ruff check" in lineas
+    assert "- run: uv run mypy" in lineas
+    assert "- run: uv run pytest -n auto" in lineas
+
+
+def test_el_flujo_instala_con_el_bloqueo_y_sin_fijar_otro_python() -> None:
+    """`--locked` falla si `uv.lock` no casa con `pyproject.toml`; el Python sale de `.python-version`."""
+    texto = FLUJO.read_text(encoding="utf-8")
+    assert "- run: uv sync --extra dev --locked" in lineas_de_comandos(texto)
+    assert "python-version:" not in texto
+    assert "actions/setup-python" not in texto
+
+
+def test_el_flujo_nunca_lanza_las_pruebas_contra_la_api_real() -> None:
+    """`-m red` pega a BDNS y BOE, que son servicios públicos: sólo lo lanza la dueña."""
+    texto = FLUJO.read_text(encoding="utf-8")
+    assert "-m red" not in texto
+    assert "-m modelo" not in texto
+
+
+def test_el_flujo_corre_en_push_y_pull_request_con_permisos_minimos() -> None:
+    """Lectura del repositorio y nada más; y una ejecución nueva cancela la anterior de la misma rama."""
+    lineas = lineas_de_comandos(FLUJO.read_text(encoding="utf-8"))
+    assert "push:" in lineas
+    assert "pull_request:" in lineas
+    assert "permissions:" in lineas
+    assert "contents: read" in lineas
+    assert "concurrency:" in lineas
+    assert "cancel-in-progress: true" in lineas
+
+
+def test_el_flujo_fija_las_acciones_a_una_version_mayor() -> None:
+    """Un `@main` o sin versión cambiaría bajo los pies del repositorio."""
+    lineas = lineas_de_comandos(FLUJO.read_text(encoding="utf-8"))
+    assert "- uses: actions/checkout@v4" in lineas
+    assert "- uses: astral-sh/setup-uv@v6" in lineas
+
+
+def test_python_version_es_3_12_y_casa_con_mypy_y_ruff() -> None:
+    """El CI toma el Python de `.python-version`; mypy y ruff deben mirar a la misma versión."""
+    version = VERSION_PYTHON.read_text(encoding="utf-8").strip()
+    config = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["tool"]
+    assert version == "3.12"
+    assert config["mypy"]["python_version"] == version
+    assert config["ruff"]["target-version"] == "py" + version.replace(".", "")

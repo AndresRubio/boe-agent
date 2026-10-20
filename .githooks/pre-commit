@@ -1,0 +1,8 @@
+#!/bin/sh
+# Antes de cada commit corre ruff y mypy (lo rápido; la suite va en el CI).
+# Se activa una vez por clon con: git config core.hooksPath .githooks
+set -e
+cd "$(git rev-parse --show-toplevel)"
+trap 'status=$?; [ "$status" -eq 0 ] || echo "pre-commit: ruff o mypy han fallado; git commit --no-verify se lo salta." >&2' EXIT
+uv run --frozen ruff check
+uv run --frozen mypy
