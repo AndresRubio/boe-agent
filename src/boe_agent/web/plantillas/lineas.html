@@ -3,7 +3,7 @@
 {#- La descripción fija de cada página: texto del diseño, sin ninguna cifra (§1). -#}
 {% set descripciones = {
   "cobertura": "Qué parte de cada fuente está cargada y cuánto de lo cargado tiene un problema conocido.",
-  "retrasos": "Los días entre la fecha de cada concesión y su publicación en la BDNS, por mes de concesión, siempre con el límite de observación que acota la medida.",
+  "retrasos": "Los días entre la fecha de cada concesión y su publicación en la BDNS, por mes de concesión y por convocante, siempre con el límite de observación que acota la medida y, al final, las compañeras de las concesiones.",
   "metricas": "Indicadores sobre los datos cargados, cada uno seguido de la calidad de los datos en que se basa: lo que falta se nombra, nunca se cuenta como cero.",
   "buscar": "Entidades, convocantes, órganos, convocatorias y adjudicatarios que casan con el texto, por nombre o por NIF.",
   "ficha": "Lo que una entidad recibió en ayudas y ganó en contratos, cada libro por su lado y nunca sumados.",
@@ -12,12 +12,15 @@
   "buscar": "Busca en los nombres de entidades, convocantes y órganos, en los títulos de las convocatorias y en los adjudicatarios del BOE.",
   "ficha": "Con un NIF, la ficha sale directa; con un nombre, salen las claves que casan para que elijas una.",
 } %}
+{#- C13 (diseño 2026-10-19): primero las páginas, que calculan cada cifra con reglas
+    fijas; el chat, el último y como un borrador. -#}
 {% set accesos = [
-  ("/preguntar", "preguntar", "Preguntar", "Escribe una pregunta en español: un modelo local la convierte en una consulta, que ves junto a la respuesta.", true),
-  ("/buscar", "buscar", "Buscar", "Entidades, convocantes, órganos, convocatorias y adjudicatarios, por nombre o NIF.", false),
+  ("/buscar", "buscar", "Buscar", "Entidades, convocantes, órganos, convocatorias y adjudicatarios, por nombre o NIF.", true),
+  ("/ficha", "ficha", "Ficha", "Lo que una entidad recibió en ayudas y ganó en contratos, cada libro por su lado.", false),
   ("/metricas", "metricas", "Métricas", "Concentración, dependencia y composición del gasto, cada una con la calidad de sus datos.", false),
   ("/cobertura", "cobertura", "Cobertura", "Qué parte de cada fuente está cargada y qué problemas conocidos tiene.", false),
-  ("/retrasos", "retrasos", "Retrasos", "Cuánto tarda en publicarse una concesión, mes a mes, con el límite de lo observado.", false),
+  ("/retrasos", "retrasos", "Retrasos", "Cuánto tarda en publicarse una concesión, mes a mes y por convocante, con el límite de lo observado.", false),
+  ("/preguntar", "preguntar", "Preguntar", "Un modelo local propone una consulta para tu pregunta. Es un borrador: compruébalo antes de usar una cifra.", false),
 ] %}
 {% block contenido %}
 {%- if estado >= 400 %}

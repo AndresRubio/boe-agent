@@ -45,23 +45,19 @@ class TestLaReglaEsLaEtiqueta:
             (i, t) for i, t in _todas() if "Formalización contrato" in t
         ]
         assert len(formalizaciones) == 32, "la fixtura cambió de población"
+        # Entre ellas, los 3 anuncios de plantilla B (raíz `5`): un parser
+        # anclado en el número los perdería, que es el 11,4% histórico del §03.
+        # 26 + las dos de S9c + la de S9d (385), que son de plantilla A.
+        por_raiz = Counter(
+            re.search(r"<dt>\s*(\d+)\.\s*Adjudicatarios", t).group(1)
+            for _, t in formalizaciones
+        )
+        assert por_raiz == {"12": 29, "5": 3}, "la fixtura cambió de población"
         for identificador, texto in formalizaciones:
             salida = parsear(texto, identificador)
             assert isinstance(salida, list), f"{identificador}: {salida}"
+            # Cuarto invariante: un resultado vacío es un error, no un dato.
             assert salida, f"{identificador}: lista vacía"
-
-    def test_la_raiz_5_se_lee_igual_que_la_12(self):
-        # Los 3 anuncios de plantilla B. Un parser anclado en el número los
-        # perdería, que es el 11,4% histórico del §03.
-        por_raiz = {"12": 0, "5": 0}
-        for identificador, texto in _todas():
-            m = re.search(r"<dt>\s*(\d+)\.\s*Adjudicatarios", texto)
-            if not m:
-                continue
-            por_raiz[m.group(1)] = por_raiz.get(m.group(1), 0) + 1
-            assert isinstance(parsear(texto, identificador), list)
-        # 26 + las dos de S9c + la de S9d (385), que son de plantilla A.
-        assert por_raiz == {"12": 29, "5": 3}
 
 
 class TestLaProfundidadDecideSiHayLotes:
@@ -82,7 +78,13 @@ class TestElImporteEsElDeLaOfertaSeleccionada:
     def test_lee_el_formato_espanol(self):
         # 9001: seleccionada 627.792,00, mayor 32,45, menor 20,00. Si el parser
         # cogiera "el primer importe del bloque" o "el menor", esto lo dice.
-        salida = parsear(_anuncio("BOE-B-2025-9001"), "BOE-B-2025-9001")
+        texto = _anuncio("BOE-B-2025-9001")
+        # Control positivo: la seleccionada supera a la de mayor coste (precio
+        # unitario, `TestL1NoLlevaNadaDeLaPuja`). Un parser que la recortara a
+        # la de mayor coste daría 32,45; sin la anomalía en la fixtura, esto
+        # ya no lo vería.
+        assert "627.792,00 euros" in texto and "32,45 euros" in texto
+        salida = parsear(texto, "BOE-B-2025-9001")
         assert salida[0].importe_adjudicacion == Decimal("627792.00")
 
     def test_cada_lote_lleva_el_suyo(self):
@@ -109,6 +111,10 @@ class TestElImporteEsElDeLaOfertaSeleccionada:
 #: *2026-09-25, S6b:* crece en exactamente cuatro nombres, el procedimiento y el
 #: tipo de contrato (código y texto). Describen cómo contrató el comprador, no
 #: a los licitadores: nota fechada en `00-decisions.md`, decisión 16.
+#:
+#: *2026-10-16, A2+A3:* crece en exactamente tres nombres, el CPV de
+#: `<materias_cpv>` (códigos y texto) y `es_pyme`. El CPV describe lo que se
+#: compró y `es_pyme` al ganador, no a los licitadores (diseño A2+A3, DA-5).
 CAMPOS_DE_L1 = (
     "documento_id",
     "lote",
@@ -124,6 +130,9 @@ CAMPOS_DE_L1 = (
     "procedimiento_raw",
     "tipo_contrato_codigo",
     "tipo_contrato_raw",
+    "cpv_codigos",
+    "cpv_raw",
+    "es_pyme",
     "fila_hash",
 )
 
@@ -156,9 +165,10 @@ class TestL1NoLlevaNadaDeLaPuja:
         # llegó con los cinco campos del comprador en la tupla hasheada; el /4
         # (S6b), con el procedimiento y el tipo de contrato; el /5 (S9c), con
         # el importe de cada contrato en vez del del lote; el /6 (S9d), con los
-        # adjudicatarios de un mismo contrato sin lotes en un solo lote. Fijar
-        # la vigente descarta cada una de las anteriores.
-        assert anuncios.PARSER_VERSION == "anuncios_l1/6"
+        # adjudicatarios de un mismo contrato sin lotes en un solo lote; el /7
+        # (A2+A3), con el CPV y `es_pyme` en la tupla hasheada. Fijar la
+        # vigente descarta cada una de las anteriores.
+        assert anuncios.PARSER_VERSION == "anuncios_l1/7"
 
 
 class TestUnaLicitacionNoEsUnDefecto:
@@ -170,33 +180,19 @@ class TestUnaLicitacionNoEsUnDefecto:
         with pytest.raises(NoEsUnaFormalizacion):
             parsear(_anuncio(licitacion), licitacion)
 
-    def test_y_no_devuelve_lista_vacia(self):
-        # Cuarto invariante: un resultado vacío es un error, no un dato.
-        for identificador, texto in _todas():
-            try:
-                salida = parsear(texto, identificador)
-            except NoEsUnaFormalizacion:
-                continue
-            if isinstance(salida, list):
-                assert salida, f"{identificador} devolvió []"
-
 
 class TestLoQueNoSeEntiendeSeCuarentena:
     def test_una_formalizacion_sin_bloque_de_adjudicatarios_se_cuarentena(self):
         texto = _anuncio("BOE-B-2025-8960").replace("Adjudicatarios", "Agraciados")
         salida = parsear(texto, "BOE-B-2025-8960")
         assert isinstance(salida, ContratoEnCuarentena)
+        assert salida.invariante == "sin_adjudicatarios"
         assert "Adjudicatarios" in salida.detalle
 
     def test_una_formalizacion_sin_importe_se_cuarentena(self):
         texto = _anuncio("BOE-B-2025-8960").replace("Valor de las ofertas", "Precio")
         salida = parsear(texto, "BOE-B-2025-8960")
         assert isinstance(salida, ContratoEnCuarentena)
-
-    def test_la_cuarentena_dice_que_invariante_se_rompio(self):
-        texto = _anuncio("BOE-B-2025-8960").replace("Adjudicatarios", "Agraciados")
-        salida = parsear(texto, "BOE-B-2025-8960")
-        assert salida.invariante in {"sin_adjudicatarios", "sin_importe", "xml_ilegible"}
 
     def test_un_xml_roto_se_cuarentena_y_no_revienta(self):
         salida = parsear("<documento", "BOE-B-2025-0000")
@@ -401,8 +397,11 @@ class TestElProcedimientoEntraEnFilaHash:
     def _par(self, viejo: str, nuevo: str) -> tuple[Contrato, Contrato]:
         texto = _anuncio("BOE-B-2025-8960")
         assert texto.count(viejo) == 1, viejo
-        (antes,) = parsear(texto, "BOE-B-2025-8960")
-        (despues,) = parsear(texto.replace(viejo, nuevo), "BOE-B-2025-8960")
+        primero = parsear(texto, "BOE-B-2025-8960")
+        segundo = parsear(texto.replace(viejo, nuevo), "BOE-B-2025-8960")
+        assert isinstance(primero, list) and isinstance(segundo, list)
+        (antes,) = primero
+        (despues,) = segundo
         return antes, despues
 
     def test_cambiar_solo_el_procedimiento_mueve_el_hash(self):
@@ -426,6 +425,10 @@ class TestElProcedimientoEntraEnFilaHash:
         assert antes.fila_hash != despues.fila_hash
 
 
+#: La clave de un adjudicatario fijado: `(documento_id, lote,
+#: adjudicatario_raw, nif_adjudicatario)`; el lote y el NIF pueden faltar.
+Clave = tuple[str, str | None, str, str | None]
+
 #: Lo que el parser `anuncios_l1/4` daba de cada fixtura, **antes de S9c**:
 #: `(documento_id, lote, adjudicatario_raw, nif_adjudicatario) -> importe`,
 #: en el orden en que los devolvía. Calculado el 2026-10-01 con el código de
@@ -436,7 +439,7 @@ class TestElProcedimientoEntraEnFilaHash:
 #: cómo extrae el lote, el nombre o el NIF, cada fila cambiaría de clave y la
 #: re-proyección la leería como un adjudicatario nuevo más otro retirado.
 #: El importe sólo cambia donde S9c dice que cambie: el lote 1 de 1075.
-ANTES_DE_S9C = {
+ANTES_DE_S9C: dict[Clave, Decimal] = {
     ('BOE-B-2025-1075', '1', 'Logística Fabricados Cuatro, S.A', 'B20912408'): Decimal('26255000.00'),
     ('BOE-B-2025-1075', '1', 'Mantenimientos Fabricados Cuatro, S.A', 'A80473424'): Decimal('26255000.00'),
     ('BOE-B-2025-1075', '2', 'Instalaciones Fabricados Cuatro, S.A', None): Decimal('12222000.00'),
@@ -512,7 +515,7 @@ ANTES_DE_S9C = {
 #: porque no es lo que `/4` daba: `/4` y `/5` ponían al segundo adjudicatario
 #: en el lote `"2"`. Las dos en el lote `"1"` es lo que S9d dice (diseño
 #: §2.1): un contrato sin lotes con dos adjudicatarios.
-DESDE_S9D = {
+DESDE_S9D: dict[Clave, Decimal] = {
     ('BOE-B-2025-385', '1', 'Servicios Fabricados Cinco, S.A', 'A81608077'): Decimal('2017174.00'),
     ('BOE-B-2025-385', '1', 'Suministros Fabricados Cinco, S.A', 'B78891421'): Decimal('2017174.00'),
 }
@@ -887,3 +890,273 @@ class TestLoQueS9cDejoSinProbar:
         assert isinstance(original, list), original
         salida = parsear(_plantilla_b(_anuncio(identificador)), identificador)
         assert salida == original
+
+
+#: El `<materias_cpv>` de BOE-B-2025-8960, tal cual: una línea.
+CPV_8960 = "90000000 Servicios de alcantarillado, basura, limpieza y medio ambiente"
+
+
+def _con_cpv(texto: str, cpv: str) -> str:
+    """El anuncio con otro `<materias_cpv>` (o ninguno si `cpv` es `""` y se
+    quiere el elemento vacío). Se comprueba antes que hay uno solo."""
+    elemento = re.search(r"<materias_cpv>[^<]*</materias_cpv>", texto)
+    assert elemento is not None and texto.count("<materias_cpv>") == 1
+    return texto[: elemento.start()] + cpv + texto[elemento.end() :]
+
+
+class TestElCpvSaleDeMateriasCpv:
+    """A2 (diseño A2+A3, DA2-1 y DA2-2). El CPV es el de
+    `<analisis>/<materias_cpv>`, una línea `NNNNNNNN etiqueta` por código.
+    Se guardan el texto tal cual y el código de cada línea, en su orden; una
+    lista a medias no pasa nunca por la entera.
+
+    Medido en la fixtura el 2026-10-16: las 32 formalizaciones traen el
+    elemento; 30 con una línea y 2 con dos (385 y 8983); ninguna línea sin
+    sus ocho cifras y su espacio."""
+
+    def test_una_linea_da_un_codigo_y_el_texto_tal_cual(self):
+        (contrato,) = parsear(_anuncio("BOE-B-2025-8960"), "BOE-B-2025-8960")
+        assert contrato.cpv_codigos == ("90000000",)
+        assert contrato.cpv_raw == CPV_8960
+
+    def test_varias_lineas_dan_sus_codigos_en_orden_y_en_cada_fila(self):
+        # 385: dos líneas y dos adjudicatarios; el CPV es del anuncio y se
+        # repite en las dos filas (DA2-3).
+        salida = parsear(_anuncio(CONTRATO_COMPARTIDO), CONTRATO_COMPARTIDO)
+        assert [c.cpv_codigos for c in salida] == [("48000000", "72000000")] * 2
+        assert {c.cpv_raw for c in salida} == {
+            "48000000 Paquetes de software y sistemas de información\n"
+            "72000000 Servicios TI: consultoría, desarrollo de software, "
+            "Internet y apoyo"
+        }
+
+    def test_un_codigo_repetido_se_conserva(self):
+        texto = _con_cpv(
+            _anuncio("BOE-B-2025-8960"),
+            f"<materias_cpv>{CPV_8960}\n45000000 Obras\n{CPV_8960}</materias_cpv>",
+        )
+        (contrato,) = parsear(texto, "BOE-B-2025-8960")
+        assert contrato.cpv_codigos == ("90000000", "45000000", "90000000")
+
+    def test_sin_el_elemento_los_dos_son_none_y_no_es_una_cuarentena(self):
+        salida = parsear(_con_cpv(_anuncio("BOE-B-2025-8960"), ""), "BOE-B-2025-8960")
+        assert isinstance(salida, list), salida
+        assert [(c.cpv_codigos, c.cpv_raw) for c in salida] == [(None, None)]
+
+    @pytest.mark.parametrize(
+        "vacio",
+        ["<materias_cpv/>", "<materias_cpv></materias_cpv>", "<materias_cpv>  \n  </materias_cpv>"],
+    )
+    def test_un_elemento_vacio_es_none_y_nunca_la_cadena_vacia(self, vacio):
+        # `0034` rechaza `''` y la lista vacía. Sólo blancos también es vacío
+        # (DA2-2, revisión de la unidad): no hay nada publicado que guardar.
+        salida = parsear(_con_cpv(_anuncio("BOE-B-2025-8960"), vacio), "BOE-B-2025-8960")
+        assert isinstance(salida, list), salida
+        assert [(c.cpv_codigos, c.cpv_raw) for c in salida] == [(None, None)]
+
+    @pytest.mark.parametrize(
+        "linea",
+        [
+            "Trabajos de construcción",
+            "4500000 Siete cifras",
+            "45000000",
+            " 45000000 Con blanco",
+            # Cifras arábigo-índicas: `\d` las admite y `[0-9]` no.
+            "\u0664\u0665\u0660\u0660\u0660\u0660\u0660\u0660 Otras cifras",
+        ],
+    )
+    def test_una_linea_ilegible_deja_los_codigos_a_none_y_el_texto(self, linea):
+        cpv = f"{CPV_8960}\n{linea}"
+        texto = _con_cpv(_anuncio("BOE-B-2025-8960"), f"<materias_cpv>{cpv}</materias_cpv>")
+        (contrato,) = parsear(texto, "BOE-B-2025-8960")
+        assert contrato.cpv_codigos is None
+        assert contrato.cpv_raw == cpv
+
+    def test_una_linea_en_blanco_no_es_una_linea_ilegible(self):
+        cpv = f"{CPV_8960}\n\n45000000 Trabajos de construcción\n"
+        texto = _con_cpv(_anuncio("BOE-B-2025-8960"), f"<materias_cpv>{cpv}</materias_cpv>")
+        (contrato,) = parsear(texto, "BOE-B-2025-8960")
+        assert contrato.cpv_codigos == ("90000000", "45000000")
+        assert contrato.cpv_raw == cpv
+
+    def test_un_hijo_dentro_del_elemento_no_corta_la_lista(self):
+        # Medido: ningún `<materias_cpv>` trae hijos (1.764 de 1.764). Si uno
+        # los trajera, `.text` se quedaría con lo de antes del primero y una
+        # lista a medias pasaría por la entera; se lee el texto entero.
+        texto = _con_cpv(
+            _anuncio("BOE-B-2025-8960"),
+            "<materias_cpv>90000000 A<b>x</b>\n45000000 B</materias_cpv>",
+        )
+        (contrato,) = parsear(texto, "BOE-B-2025-8960")
+        assert contrato.cpv_codigos == ("90000000", "45000000")
+        assert contrato.cpv_raw == "90000000 Ax\n45000000 B"
+
+    def test_se_lee_del_bloque_analisis_y_de_ningun_otro_sitio(self):
+        texto = (
+            _anuncio("BOE-B-2025-8960")
+            .replace("<analisis>", "<otro>")
+            .replace("</analisis>", "</otro>")
+        )
+        (contrato,) = parsear(texto, "BOE-B-2025-8960")
+        assert (contrato.cpv_codigos, contrato.cpv_raw) == (None, None)
+
+    def test_la_fixtura_entera(self):
+        # 70 filas: 67 con un código y las 3 de 385 y 8983 con dos.
+        por_numero = Counter()
+        for identificador, texto in _todas():
+            try:
+                salida = parsear(texto, identificador)
+            except NoEsUnaFormalizacion:
+                continue
+            for c in salida:
+                assert c.cpv_codigos is not None, identificador
+                por_numero[len(c.cpv_codigos)] += 1
+        assert por_numero == {1: 67, 2: 3}
+
+
+#: La frase con la que el BOE marca a un adjudicatario PYME, como la publica.
+FRASE_PYME_PUBLICADA = "<dd>El adjudicatario es una PYME.</dd>"
+
+
+class TestEsPymeSaleDeLaFraseDelAdjudicatario:
+    """A3 (diseño A2+A3, DA3-1). `es_pyme` nunca es un campo con etiqueta:
+    es un par sin etiqueta dentro del grupo del adjudicatario
+    (`<dt>12.1.13) </dt><dd>El adjudicatario es una PYME.</dd>`). `True`
+    si el grupo de ESE adjudicatario la imprime; `None` si no, que quiere
+    decir «el anuncio no lo dice». Nunca `False`: la fuente no imprime un no
+    (decisión del dueño, 2026-10-16).
+
+    Medido en la fixtura el 2026-10-16: 20 frases en 19 de las 32
+    formalizaciones (8986 la imprime en sus dos lotes); las tres de plantilla
+    B (raíz `5`: 8963, 8987, 8988) la traen."""
+
+    def test_en_un_anuncio_por_lotes_solo_la_lleva_su_adjudicatario(self):
+        # 1075: el lote 1 tiene dos contratos y la frase sólo en el grupo del
+        # primero (`12.1.1.13`); el lote 2 no la trae.
+        salida = parsear(_anuncio("BOE-B-2025-1075"), "BOE-B-2025-1075")
+        assert {(c.lote, c.nif_adjudicatario): c.es_pyme for c in salida} == {
+            ("1", "B20912408"): True,
+            ("1", "A80473424"): None,
+            ("2", None): None,
+        }
+
+    def test_en_un_contrato_sin_lotes_solo_la_lleva_su_adjudicatario(self):
+        # 385: dos adjudicatarios del mismo contrato, que comparten lote (S9d);
+        # la frase está en el grupo `12.1`, el de B78891421.
+        salida = parsear(_anuncio(CONTRATO_COMPARTIDO), CONTRATO_COMPARTIDO)
+        assert {c.nif_adjudicatario: c.es_pyme for c in salida} == {
+            "B78891421": True,
+            "A81608077": None,
+        }
+
+    @pytest.mark.parametrize(
+        "identificador", ["BOE-B-2025-8963", "BOE-B-2025-8987", "BOE-B-2025-8988"]
+    )
+    def test_la_plantilla_b_tambien_la_trae(self, identificador):
+        texto = _anuncio(identificador)
+        assert "<dt>5.13) </dt>" in texto and texto.count(FRASE_PYME_PUBLICADA) == 1
+        (contrato,) = parsear(texto, identificador)
+        assert contrato.es_pyme is True
+
+    def test_sin_la_frase_es_none_y_nunca_false(self):
+        texto = _anuncio("BOE-B-2025-8961")
+        assert "PYME" not in texto.replace("PYMEs", "")
+        (contrato,) = parsear(texto, "BOE-B-2025-8961")
+        assert contrato.es_pyme is None
+
+    def test_otro_par_sin_etiqueta_no_es_la_frase(self):
+        # Ni siquiera una negación: la fuente no la publica, y si la
+        # publicara no sería esta frase. `None`, no `False`.
+        texto = _anuncio("BOE-B-2025-8960")
+        assert texto.count(FRASE_PYME_PUBLICADA) == 1
+        (contrato,) = parsear(
+            texto.replace(FRASE_PYME_PUBLICADA, "<dd>El adjudicatario no es una PYME.</dd>"),
+            "BOE-B-2025-8960",
+        )
+        assert contrato.es_pyme is None
+
+    def test_la_frase_antes_del_nombre_tambien_cuenta(self):
+        # Toda la fixtura la imprime después del `Nombre`, y el orden no se
+        # midió en 5433: la frase marca el grupo, esté donde esté dentro de él.
+        texto = _anuncio("BOE-B-2025-8960")
+        par = re.search(r"<dt>12\.13\) </dt>\s*" + re.escape(FRASE_PYME_PUBLICADA), texto)
+        assert par is not None and texto.count("<dt>12.1) Nombre: </dt>") == 1
+        sin_frase = texto[: par.start()] + texto[par.end() :]
+        antes = sin_frase.replace(
+            "<dt>12.1) Nombre: </dt>", par.group(0) + "<dt>12.1) Nombre: </dt>"
+        )
+        assert antes.index(FRASE_PYME_PUBLICADA) < antes.index("<dt>12.1) Nombre: </dt>")
+        (contrato,) = parsear(antes, "BOE-B-2025-8960")
+        assert contrato.es_pyme is True
+
+    def test_la_frase_en_un_par_con_etiqueta_no_es_la_marca(self):
+        # La marca es un par SIN etiqueta; con una, es el valor de otro campo.
+        texto = _anuncio("BOE-B-2025-8960")
+        assert texto.count("<dt>12.13) </dt>") == 1
+        (contrato,) = parsear(
+            texto.replace("<dt>12.13) </dt>", "<dt>12.13) Observaciones: </dt>"),
+            "BOE-B-2025-8960",
+        )
+        assert contrato.es_pyme is None
+
+    def test_la_frase_fuera_del_bloque_de_adjudicatarios_no_cuenta(self):
+        # La misma frase en el bloque del comprador (`1.`) no es del
+        # adjudicatario: se mueve allí y el adjudicatario se queda sin ella.
+        texto = _anuncio("BOE-B-2025-8960")
+        par = re.search(r"<dt>12\.13\) </dt>\s*" + re.escape(FRASE_PYME_PUBLICADA), texto)
+        assert par is not None
+        sin_frase = texto[: par.start()] + texto[par.end() :]
+        movida = sin_frase.replace(
+            "<dt>1. Poder adjudicador: </dt>\n      <dd>\n        <dl>",
+            "<dt>1. Poder adjudicador: </dt>\n      <dd>\n        <dl>"
+            f"<dt>1.13) </dt>{FRASE_PYME_PUBLICADA}",
+        )
+        assert movida.count(FRASE_PYME_PUBLICADA) == 1
+        (contrato,) = parsear(movida, "BOE-B-2025-8960")
+        assert contrato.es_pyme is None
+
+    def test_la_fixtura_entera(self):
+        # Una fila marcada por cada frase, contada FUERA del parser, por regex
+        # sobre el texto: 20 de 70, y las otras 50 `None`.
+        marcadas = Counter()
+        for identificador, texto in _todas():
+            try:
+                salida = parsear(texto, identificador)
+            except NoEsUnaFormalizacion:
+                continue
+            frases = texto.count(FRASE_PYME_PUBLICADA)
+            assert sum(c.es_pyme is True for c in salida) == frases, identificador
+            for c in salida:
+                marcadas[c.es_pyme] += 1
+        assert marcadas == {True: 20, None: 50}
+
+
+class TestElCpvYEsPymeEntranEnFilaHash:
+    """Los mismos bytes con otro CPV u otra marca PYME son otro contrato:
+    `fila_hash` cubre los tres campos (A2+A3). Sin eso, una corrección de la
+    fuente pasaría por `sin_cambios` y se quedaría fuera de L1."""
+
+    def _par(self, viejo: str, nuevo: str) -> tuple[Contrato, Contrato]:
+        texto = _anuncio("BOE-B-2025-8960")
+        assert texto.count(viejo) == 1, viejo
+        primero = parsear(texto, "BOE-B-2025-8960")
+        segundo = parsear(texto.replace(viejo, nuevo), "BOE-B-2025-8960")
+        assert isinstance(primero, list) and isinstance(segundo, list)
+        (antes,) = primero
+        (despues,) = segundo
+        return antes, despues
+
+    def test_cambiar_solo_es_pyme_mueve_el_hash(self):
+        antes, despues = self._par(FRASE_PYME_PUBLICADA, "<dd>Otra cosa.</dd>")
+        assert (antes.es_pyme, despues.es_pyme) == (True, None)
+        vaciar = dict(es_pyme=None, fila_hash="")
+        assert antes._replace(**vaciar) == despues._replace(**vaciar)
+        assert antes.fila_hash != despues.fila_hash
+
+    def test_cambiar_solo_el_texto_del_cpv_mueve_el_hash(self):
+        # El código no cambia; sólo la etiqueta.
+        antes, despues = self._par(CPV_8960, "90000000 Otra etiqueta")
+        assert antes.cpv_codigos == despues.cpv_codigos == ("90000000",)
+        vaciar = dict(cpv_raw=None, fila_hash="")
+        assert antes._replace(**vaciar) == despues._replace(**vaciar)
+        assert antes.fila_hash != despues.fila_hash

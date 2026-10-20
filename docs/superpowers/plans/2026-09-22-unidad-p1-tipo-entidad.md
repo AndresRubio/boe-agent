@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Give every `entidad` row a `tipo_entidad` from a mapping **published as data**
+**Goal:** Give every `entidad` row a `tipo_entidad` from a mapping published as data
 (a prefix file and a curated `Q` exception file), with `sin_clasificar` as the explicit,
-counted unknown — never `NULL`, never a `KeyError` — written by the existing `entidades`
+counted unknown (never `NULL`, never a `KeyError`), written by the existing `entidades`
 projection and published as two quotas in the command and three rows of `v_cobertura`.
 `Q2866001G` types as `sin_animo_lucro`. `V` stays `sin_clasificar` by an explicit row
 (owner decision D-1 stays open). No new entry point, no network, no dependency.
@@ -23,7 +23,7 @@ Read it first. Its §5 is the done-when table; every mutation step below points 
 
 ## Global Constraints
 
-- **Domain names are Spanish, never translated.** All comments and docstrings in Spanish.
+- Domain names are Spanish, never translated. All comments and docstrings in Spanish.
   Module docstring ≤ 15 lines in the house order (*what it is · layer and what it does not
   do · `Invariantes:` · `Spec:`*); function docstrings contract-first with a `Por qué:` of
   ≤ 4 lines at the end; `Transacción: del llamante.` / `No sale a la red.` are literal lines.
@@ -35,11 +35,11 @@ Read it first. Its §5 is the done-when table; every mutation step below points 
   it pins, run, confirm red, restore byte-identical (`git diff` empty on the restored
   file). Mutate the sentence the operator reads, not only the number. Assert the wrong
   value is absent, not only that the right one is present.
-- **Commit locally by explicit path**, author
+- Commit locally by explicit path, author
   `-c user.name=AndresRubio -c user.email=2109109+AndresRubio@users.noreply.github.com`,
   Spanish narrative subject line, body ending with
   `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>`. **Nothing is pushed.**
-- **Do not add rows to either CSV from memory.** The twenty exception rows are the ones the
+- Do not add rows to either CSV from memory. The twenty exception rows are the ones the
   design names (§3.1), all observed in January 2025.
 - Test commands: `uv run pytest tests/dominio -q -p no:cacheprovider` (pure),
   `uv run pytest tests/db/test_entidades_esquema.py -q -p no:cacheprovider` etc. (Docker).
@@ -66,9 +66,9 @@ Read it first. Its §5 is the done-when table; every mutation step below points 
 | `tests/bdd/features/unidades/unidad-p1-el-tipo-sin-clasificar-se-cuenta.feature` + `tests/bdd/test_tipo_entidad.py` (create) | Acceptance gates P1-C1, P1-C2, P1-C6. |
 | Docs (modify) | `storage/03-entidades.md` §Mapping, `postproceso/01-derivadas.md`, `postproceso/IMPLEMENTATION-ORDER.md` §P1, `storage/00-decisions.md` row 18, `estado-actual.md` (Built table + frozen paragraph), `AGENTS.md` state line, `PROGRESS.md` §24. |
 
-**Task order.** 1 → 2 → 3 strictly (2 imports `TIPOS` from 1; 3 needs the column from 2).
-Tasks 4 and 5 after 3, may run in parallel, **and neither commits** — the conductor commits
-them together.
+Task order: 1, 2 and 3 strictly in that order (2 imports `TIPOS` from 1; 3 needs the
+column from 2). Tasks 4 and 5 come after 3 and may run in parallel. Neither commits: the
+conductor commits them together.
 
 ---
 
@@ -88,7 +88,7 @@ def tipo_de(nif: str | None) -> str: ...
 - [ ] **Step 1: Write the two CSVs.** Prefix rows exactly as File Structure says, `nota`
   citing Orden EHA/451/2008 (arts. 2–5) per letter, and for `V` the D-1 sentence. Exception
   rows: the twenty of design §3.1 with the NIF, the name as observed (design §1.2 table
-  lists them by name; the NIFs are in the design's provenance query — re-read them from
+  lists them by name; the NIFs are in the design's provenance query; re-read them from
   5433 with a read-only `SELECT nif, nombre_preferido FROM entidad WHERE nif IN (...)`, do
   not type them from memory), the `tipo`, and a `nota` naming the legal nature (public
   university / organismo público / corporación de derecho público / asociación de utilidad
@@ -107,7 +107,7 @@ def tipo_de(nif: str | None) -> str: ...
     `SIN_CLASIFICAR` and none is `None` (P1-C2).
   - `TestElFicheroMalFormadoSeQueja` (tmp files): unknown `tipo`; prefix not in
     `LETRAS_DE_PERSONA_JURIDICA` (e.g. `K`); a `Q` prefix row; an exception NIF not starting
-    with `Q`; an exception with `tipo = sin_clasificar`; a repeated key; an empty key —
+    with `Q`; an exception with `tipo = sin_clasificar`; a repeated key; an empty key:
     each `pytest.raises(ValueError)`.
   - `TestSinRed`: the module imports nothing outside stdlib (reuse
     `tests.apoyo.escaner_red.nombres_de_red_importados` as `test_entidades.py` does).
@@ -150,7 +150,7 @@ def tipo_de(nif: str | None) -> str: ...
     `"beneficiario sin fila en entidad"`. New class `TestElTipoSinClasificarSeCuenta`: seed
     two `entidad` rows (one `sin_clasificar`, one `empresa`) and three current `concesion`
     rows (one per entidad, plus one with a NIF that has no `entidad` row) and assert the
-    three pairs and populations of design §3.3 exactly — in particular that the money
+    three pairs and populations of design §3.3 exactly, in particular that the money
     denominator **excludes** the grant with no `entidad` row and the companion row counts
     it as `1/3` (P1-C7).
   - `tests/comandos/test_cobertura.py`: if a row count or figure set is pinned, extend it.
@@ -201,17 +201,17 @@ def tipo_de(nif: str | None) -> str: ...
 `tests/db/test_entidades.py`.
 
 **Interfaces:** `ResultadoEntidades` gains `cuota_sin_clasificar: Cuota` and
-`cuota_dinero_sin_clasificar: Cuota` (appended last — it is a `NamedTuple`, keep positional
+`cuota_dinero_sin_clasificar: Cuota` (appended last; it is a `NamedTuple`, so keep positional
 construction working). `cuota_de_sin_clasificar(conn) -> Cuota` over `POBLACION_ENTIDADES_CON_NIF`;
 `cuota_de_dinero_sin_clasificar(conn) -> Cuota` with population
-`"euros de ayuda_equivalente vigentes con fila en entidad"` — the **same SQL** as the view's
+`"euros de ayuda_equivalente vigentes con fila en entidad"`. It is the same SQL as the view's
 row, written once here and once in `0016` because a view cannot call Python; note that in
 the docstring.
 
 - [ ] **Step 1: Failing tests** (`test_entidades.py`, `@pytest.mark.db` like its
   neighbours): after `cruz_roja` projects, `Q2866001G`'s row reads `sin_animo_lucro` and no
   row reads `NULL`; a seeded `B…` NIF reads `empresa` and a seeded `N…` reads
-  `sin_clasificar`; **second pass after a CSV change moves the row** — use a tmp exception
+  `sin_clasificar`; second pass after a CSV change moves the row: use a tmp exception
   file via `monkeypatch` on the loader's cache (call `cargar_excepciones.cache_clear()` and
   patch `_NOMBRE_CSV`/`ruta`, whichever the module exposes; do not edit the packaged file)
   and assert the type changed (P1-C5). The two quotas equal independent `SELECT`s and name
@@ -242,8 +242,8 @@ the docstring.
 **Files:** `tests/bdd/features/unidades/unidad-p1-el-tipo-sin-clasificar-se-cuenta.feature`,
 `tests/bdd/test_tipo_entidad.py`.
 
-Three scenarios, `@db`, one step per line, English steps like the unit-5 features, **every
-`Then` its own `SELECT`** (the rule at the top of `tests/bdd/test_entidades.py`): (1) Cruz
+Three scenarios, `@db`, one step per line, English steps like the unit-5 features, every
+`Then` its own `SELECT` (the rule at the top of `tests/bdd/test_entidades.py`): (1) Cruz
 Roja's concesiones current → projected → `entidad.tipo_entidad = 'sin_animo_lucro'` for
 `Q2866001G` and the prefix file has no `Q` row; (2) a seeded `N…` NIF → projected → its row
 reads `sin_clasificar`, not `NULL`, and `v_cobertura` serves `beneficiario sin tipo de entidad`
@@ -261,7 +261,7 @@ population). Run `uv run pytest tests/bdd/test_tipo_entidad.py -q -p no:cachepro
   empresa` with the Orden citation, `V` explicit row. Keep old text as dated quotes.
 - `postproceso/01-derivadas.md`: the `tipo_entidad` row and the "`tipo_entidad` and
   `dominio_politica`" section: built 2026-09-22.
-- `postproceso/IMPLEMENTATION-ORDER.md` §P1: **Done** — `Q2866001G` types as
+- `postproceso/IMPLEMENTATION-ORDER.md` §P1: **Done**. `Q2866001G` types as
   `sin_animo_lucro`; the buyer rows were filled 2026-09-22 (§23); `V` = D-1, still open.
 - `storage/00-decisions.md` row 18: dated note.
 - `estado-actual.md`: Built table row `P1`; the frozen-migrations paragraph gains "`0016`
@@ -271,10 +271,10 @@ population). Run `uv run pytest tests/bdd/test_tipo_entidad.py -q -p no:cachepro
   inserted above §23, in the house form (what was built, the measured facts, decisions,
   mutations that did not bite if any, what is left: D-1, the schools, running `entidades`
   on 5433).
-- Then run the **full suite** once: `uv run pytest -q -p no:cacheprovider`, record the
+- Then run the full suite once: `uv run pytest -q -p no:cacheprovider`, record the
   count in PROGRESS §24 and the header line.
 
 ## What this plan does not do
 
-Close D-1. Type the 414 schools. Add an entry point. Touch `0001`–`0015`. Run anything on
-5433. Push.
+This plan does not close D-1, type the 414 schools, add an entry point, touch `0001`–`0015`,
+run anything on 5433 or push.

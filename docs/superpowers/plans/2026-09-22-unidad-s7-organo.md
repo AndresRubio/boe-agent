@@ -5,23 +5,23 @@
 **Goal:** Give BOE's buyer a row. The buyer reaches L1 for the first time (it is in no
 column of `contrato` today), one `organo` row per published `nif_organo`, every observed
 `(nombre, nuts, departamento)` retained beside it, and a `dominio_politica` derived from a
-mapping **published as data** whose unmapped case is an explicit, counted value and never a
+mapping published as data whose unmapped case is an explicit, counted value and never a
 null. Recomputed from the current rows of `contrato` by upsert, never versioned, never
 `DELETE`d, never touching the network.
 
-**Architecture:** `convocante`'s shape, one ledger over, minus the normaliser — BOE
+**Architecture:** `convocante`'s shape, one ledger over, minus the normaliser. BOE
 publishes a payer NIF, so there is no key to derive and no new `dominio/` key module. What
 S5 did not need and this does: a parser change, because `contrato` carries no buyer at all
 (design §1.7). `parseo/anuncios.py` extracts the buyer; `0013_organos.sql` adds five
 nullable buyer columns to `contrato` by `ALTER TABLE`, creates `organo` and `organo_grafia`,
 and closes S5's open finding F6 on `convocante_grafia`; `db/contratos.py` persists the
 buyer; `dominio/dominio_politica.py` reads `datos/dominio_politica.csv`; `db/organos.py`
-projects; `comandos/organos.py` is the **eleventh** entry point. **`0012` is never edited**,
+projects; `comandos/organos.py` is the eleventh entry point. **`0012` is never edited**,
 and `contrato` gains columns but no foreign key in either direction.
 
 **Tech Stack:** Python 3.12, `uv` only (never pip). `psycopg[binary]`. `pytest`,
-`pytest-bdd`, `testcontainers` (`postgres:16-alpine`). Stdlib only in `dominio/` — `csv`
-and `importlib.resources` are stdlib. **No new dependency** — `AGENTS.md` requires asking
+`pytest-bdd`, `testcontainers` (`postgres:16-alpine`). Stdlib only in `dominio/` (`csv`
+and `importlib.resources` are stdlib). **No new dependency**: `AGENTS.md` requires asking
 before adding one.
 
 Spec: [`2026-09-22-unidad-s7-organo-design.md`](../specs/2026-09-22-unidad-s7-organo-design.md).
@@ -34,10 +34,10 @@ is the done-when table, and every mutation step below points at a row of it.
   `dominio_politica`, `departamento`). English only for lineage columns. **All comments and
   docstrings in Spanish**, matching every file you touch.
 - **The comment-style guide is binding.** Module docstring ≤ 15 lines *unless the sibling
-  you are mirroring is longer, in which case match the sibling and say so in the commit* —
+  you are mirroring is longer, in which case match the sibling and say so in the commit*.
   `db/convocantes.py` is 19 and S5 recorded the contradiction rather than resolving it at
   random. Order: *what it is · layer and what it does not do · `Invariantes:` · `Spec:`*.
-  Function docstrings contract-first, with a `Por qué:` block of ≤ 4 lines **at the end**.
+  Function docstrings contract-first, with a `Por qué:` block of ≤ 4 lines at the end.
   `Transacción: del llamante.` / `Transacción: commitea por dentro.` / `No sale a la red.`
   are literal lines. `#:` blocks ≤ 4 lines. **No history, no test names in a docstring, at
   most one spec reference per docstring.**
@@ -47,14 +47,14 @@ is the done-when table, and every mutation step below points at a row of it.
 - **No network.** This unit issues zero HTTP requests. There is no `red` test in it, and no
   task may re-capture a fixture.
 - **Every test is mutation-tested before it is committed:** break the production behaviour
-  it pins, run it, confirm red, restore. **Mutate the sentence the operator reads**, not
-  only the number in it (`pruebas.md`). **A mutation that does not bite is not a step that
-  passed** — S5 shipped three that did not (PROGRESS §20); if one here does not bite,
+  it pins, run it, confirm red, restore. **Mutate the sentence the operator reads** as
+  well as the number in it (`pruebas.md`). **A mutation that does not bite is not a step that
+  passed**: S5 shipped three that did not (PROGRESS §20); if one here does not bite,
   strengthen the assertion and record it inline in this file.
 - **Assert that the wrong value is absent, not only that the right one is present.** That
   is the specific weakness that let three of S5's mutations survive.
 - **A migration, once applied, is frozen.** **Never edit `0001`–`0012`**, including `0012`,
-  including for finding F6 — F6 is closed *by* `0013` (design §4.5). Add `0013` only.
+  including for finding F6: F6 is closed *by* `0013` (design §4.5). Add `0013` only.
 - **Gherkin steps are one line each.** pytest-bdd reads one step per line and treats a
   continuation as a new, unmatched step.
 - `BOE_AGENT_DSN` defaults silently to port 5432 while the dev database listens on
@@ -75,12 +75,12 @@ is the done-when table, and every mutation step below points at a row of it.
 | `src/boe_agent/datos/dominio_politica.csv` (create) | The buyer → policy-area mapping, published as data. |
 | `src/boe_agent/dominio/dominio_politica.py` (create) | Load it; `DOMINIO_SIN_MAPEAR`. Stdlib only. |
 | `src/boe_agent/db/organos.py` (create) | `proyectar_organos`: the `GROUP BY` over current `contrato`, the upsert, the guards, the quotas. |
-| `src/boe_agent/comandos/organos.py` (create) | `python -m boe_agent.comandos.organos`. The **eleventh** entry point. |
+| `src/boe_agent/comandos/organos.py` (create) | `python -m boe_agent.comandos.organos`. The eleventh entry point. |
 | `tests/apoyo/test_puntos_de_entrada.py` (modify) | `NUMEROS` gains `"eleven": 11`. It stops at `ten` today. |
 | `AGENTS.md` (modify) | `**Ten entry points**` → `**Eleven entry points**`, the new command in the list and in Commands. |
 | `docs/superpowers/specs/arquitectura.md` (modify) | *"ten of them"* → eleven, plus the new name. |
 | `docs/superpowers/specs/storage/01-model.md` (modify) | The `organo` sketch, `dominio_politica`'s type and where it lives. |
-| `docs/superpowers/specs/storage/IMPLEMENTATION-ORDER.md` (modify) | §S7 gains its **Done when**, which it does not have today. |
+| `docs/superpowers/specs/storage/IMPLEMENTATION-ORDER.md` (modify) | §S7 gains its Done when, which it does not have today. |
 | `docs/superpowers/specs/postproceso/IMPLEMENTATION-ORDER.md` (modify) | §P1 loses the half S7 delivered, keeps the half it did not. |
 | `docs/superpowers/specs/estado-actual.md` (modify) | Unit 8's row says `anuncio`/`lote`; those tables do not exist. |
 | `tests/parseo/test_anuncios.py` (modify) | The buyer's extraction; the closed-set test that pins `Contrato._fields`. |
@@ -94,7 +94,7 @@ is the done-when table, and every mutation step below points at a row of it.
 | `tests/bdd/features/unidades/unidad-s7-*.feature` (create) | The acceptance gates C1/C2, C4, C6. |
 | `tests/bdd/test_organos.py` (create) | Step definitions for the above. |
 
-**Task independence.** Tasks **1, 2 and 4** touch disjoint files and can run in any order or
+Task independence. Tasks 1, 2 and 4 touch disjoint files and can run in any order or
 in parallel. Task 3 needs 1 and 2. Task 5 needs 3 and 4. Tasks 6, 7 and 8 are strictly
 sequential after 5.
 
@@ -118,38 +118,38 @@ sequential after 5.
 Header first, in Spanish, in the house shape: what the tables are, which spec line they
 implement, **which population every figure was measured on and on what date**, and what the
 file deliberately does not do. A migration freezes on first apply, so a loose figure in it
-can never be corrected. Take the figures from design §1 — 47 announcements over the two
+can never be corrected. Take the figures from design §1: 47 announcements over the two
 published fixture days, 30 `contrato` rows, 26 / 18 distinct `nif_organo`, 15 / 12 distinct
 departamentos, 3 of 26 NIFs under two names, 1 of 26 under two NUTS, 0 of 26 under two
-departamentos, 0 of 26 masked, 0 of 26 failing `CIF` — and say for each which of the two
+departamentos, 0 of 26 masked, 0 of 26 failing `CIF`. Say for each which of the two
 populations it belongs to. Never present a population-A figure as a population-B one.
 
 The header must also carry, because each is a decision that stops being one on first apply:
 
-- **(a) Why the buyer columns are `ALTER TABLE` on `contrato` and not an edit to `0010`.**
+- (a) Why the buyer columns are `ALTER TABLE` on `contrato` and not an edit to `0010`.
   `0010` is applied nowhere and is therefore still editable; it is not edited anyway.
   Design DS7-1.
-- **(b) Why `nif_organo` is nullable** — 29 of 29 formalizaciones carry a buyer and 4 of 47
+- (b) Why `nif_organo` is nullable: 29 of 29 formalizaciones carry a buyer and 4 of 47
   announcements prove the block is optional in the template; a formalización without one is
   stored and counted, never quarantined, and `0010`'s
   `contrato_cuarentena_invariante_conocido` is a closed set this file does not reopen.
-- **(c) Why `nif_organo` gets no format CHECK** although 26 of 26 match `dominio.nif.CIF` —
+- **(c) Why `nif_organo` gets no format CHECK** although 26 of 26 match `dominio.nif.CIF`:
   the awardee column next to it deliberately admits masks, and a format CHECK frozen on the
   strength of two days is the same bet `0010`'s header refused. What it gets is
   `nif_organo <> ''` and a published count of non-matching rows.
-- **(d) Why `organo` carries neither `nombre` nor `nuts`.** Design DS7-2, with the three
+- (d) Why `organo` carries neither `nombre` nor `nuts`. Design DS7-2, with the three
   NIFs named.
-- **(e) Why `dominio_politica` is `integer NOT NULL` with `0` meaning unmapped**, and why
+- (e) Why `dominio_politica` is `integer NOT NULL` with `0` meaning unmapped, and why
   there is no upper-bound CHECK (DS5-4's lesson: the command publishes the distinct-value
   count instead) and no FK to `finalidades` (several versions per id).
-- **(f) The F6 fix, and why it is in this file.** `0012` gave `convocante` a
+- (f) The F6 fix, and why it is in this file. `0012` gave `convocante` a
   `convocante_niveles_sin_control` CHECK and gave `convocante_grafia`'s four raw columns
   none, so a `\x1F` inside a raw level would be absorbed by `clave_grafia`'s encoding and
-  two different raw triples could produce one key — in the table whose only job is to retain
+  two different raw triples could produce one key, in the table whose only job is to retain
   what the source published. `0012` cannot be corrected; `0013` adds
   `convocante_grafia_sin_control`.
 
-Then the DDL. Shape, with every constraint **named**:
+Then the DDL. Shape, with every constraint named:
 
 ```sql
 ALTER TABLE contrato
@@ -216,7 +216,7 @@ CREATE INDEX organo_por_dominio ON organo (dominio_politica);
 
 `tests/db/test_organos_esquema.py`, in the shape of the existing
 `tests/db/test_convocantes_esquema.py`: raw `conn.execute` inserts, each asserting the
-**named** constraint rejects, never just "something failed". The `conn` fixture applies
+named constraint rejects, never just "something failed". The `conn` fixture applies
 `0001`..`0013`.
 
 Cover, one test each: the generated `clave_grafia` rejects an `INSERT` that names it; two
@@ -228,7 +228,7 @@ containing `\x1f` is rejected by `organo_grafia_sin_control`.
 
 In `tests/db/test_contratos_esquema.py`: extend the existing closed-set test that reads
 `contrato`'s columns from `information_schema` so it expects the five new ones **and no
-others** — it must go red both when a buyer column is missing and when a sixth appears.
+others**. It must go red both when a buyer column is missing and when a sixth appears.
 Add one test per new `_no_vacio` CHECK, by name.
 
 In `tests/db/test_convocantes_esquema.py`: one test that a `convocante_grafia` row with
@@ -237,18 +237,18 @@ In `tests/db/test_convocantes_esquema.py`: one test that a `convocante_grafia` r
 - [ ] **Step 3: Run and confirm failure**
 
 Run: `uv run pytest tests/db/test_organos_esquema.py tests/db/test_contratos_esquema.py tests/db/test_convocantes_esquema.py -q -m db`
-Expected before Step 1's file exists: FAIL — `relation "organo" does not exist`. If the
+Expected before Step 1's file exists: FAIL with `relation "organo" does not exist`. If the
 order forces the migration to be written first, the confirmation of failure is done by
 mutation in Step 5 instead, and **say so in the commit**.
 
 - [ ] **Step 4: Confirm the migration is well-formed and additive**
 
-- `uv run pytest tests/db/test_migraciones.py -q -m db` — the checksum runner accepts the
+- `uv run pytest tests/db/test_migraciones.py -q -m db`: the checksum runner accepts the
   new file and still rejects an edit to an applied one.
-- `git diff --stat migraciones/` must show **only** `0013_organos.sql` added. If it shows
+- `git diff --stat migraciones/` must show only `0013_organos.sql` added. If it shows
   `0012_convocantes.sql`, stop: that is the one thing this task must not do.
 - `grep -n 'REFERENCES contrato\|REFERENCES concesion' migraciones/0013_organos.sql` must
-  print nothing — no FK from or to a ledger.
+  print nothing (no FK from or to a ledger).
 - `uv run pytest -q -m db` whole-suite: the `ALTER TABLE contrato` must not break any of
   unit 8's existing tests.
 
@@ -266,7 +266,7 @@ For each: break it, confirm red, restore.
    must fail.
 5. Replace `coalesce(nuts_raw, E'\x1E')` with `coalesce(nuts_raw, '')` in `clave_grafia`
    → the null-vs-`'ES300'` pair test must fail. **If it does not bite, check first whether
-   a `_no_vacio` CHECK makes the colliding pair unreachable** — that is exactly what
+   a `_no_vacio` CHECK makes the colliding pair unreachable**: that is exactly what
    happened to S5's equivalent mutation (PROGRESS §20, item 2). If so, record it inline
    here rather than weakening the schema to make a mutation work.
 
@@ -274,7 +274,7 @@ For each: break it, confirm red, restore.
    `TestOrganoGrafiaClaveGenerada::test_dos_grafias_de_un_nif_que_solo_difieren_en_nuts_raw_null_vs_valor`
    still passes 2/2 after the mutation, because the only way `coalesce(nuts_raw, '')` could
    collide with a real `nuts_raw` value is a row where `nuts_raw = ''`, and
-   `organo_grafia_nuts_raw_no_vacio` makes that row unreachable — confirmed by inserting
+   `organo_grafia_nuts_raw_no_vacio` makes that row unreachable. Confirmed by inserting
    `nuts_raw=''` directly and watching it die on that CHECK, not on `organo_grafia_grano`.
    The mutation is inert on this schema, same as S5's; not strengthened, because the guard
    that neutralises it (`_no_vacio`) is itself asserted by a separate, already-mutated test
@@ -283,8 +283,8 @@ For each: break it, confirm red, restore.
    `MigracionAlterada`. Restore immediately. This is C11's second half and it is why F6
    could not be fixed at source.
 
-- [ ] **Step 6: Commit** — `migraciones/0013_organos.sql`, `tests/db/test_organos_esquema.py`,
-  `tests/db/test_contratos_esquema.py`, `tests/db/test_convocantes_esquema.py`, by explicit path.
+- [ ] **Step 6: Commit** `migraciones/0013_organos.sql`, `tests/db/test_organos_esquema.py`,
+  `tests/db/test_contratos_esquema.py` and `tests/db/test_convocantes_esquema.py`, by explicit path.
 
 ---
 
@@ -331,7 +331,7 @@ class TestLaVersionDelParserSeMueveCuandoLoQueProduceCambia:
         assert PARSER_VERSION != "anuncios_l1/2"
 ```
 
-Extend the **existing** closed-set test that pins `Contrato._fields` (it is in this file,
+Extend the existing closed-set test that pins `Contrato._fields` (it is in this file,
 named for decision 16 and for the bid fields) so the expected tuple holds the five new
 names **and nothing else**. Do not delete it and do not relax it into a superset check:
 its whole value is that it is a closed set, and `00-decisions.md` §16 records what a
@@ -340,7 +340,7 @@ blacklist let through.
 - [ ] **Step 2: Run them and confirm they fail**
 
 Run: `uv run pytest tests/parseo/test_anuncios.py -q`
-Expected: FAIL — `AttributeError: 'Contrato' object has no attribute 'nif_organo'` and the
+Expected: FAIL with `AttributeError: 'Contrato' object has no attribute 'nif_organo'` and the
 closed-set test red on a tuple mismatch.
 
 - [ ] **Step 3: Implement**
@@ -349,7 +349,7 @@ A module-level `#:` block of ≤ 4 lines for the new label constants
 (`1. Poder adjudicador`, and the `Nombre` / `Código NUTS` / fiscal-identifier labels),
 beside the two that already exist. One private helper that returns the buyer as a tuple,
 with a `Por qué:` of ≤ 4 lines saying it anchors on the label because the root numbers vary
-between templates — the same sentence the module docstring already makes for the awardee
+between templates, the same sentence the module docstring already makes for the awardee
 block.
 
 Three things it must do, each measured:
@@ -362,7 +362,7 @@ Three things it must do, each measured:
   and `05-scope-rules.md`'s retention rule is what the source published. `organo_raw` is
   raw.
 
-`PARSER_VERSION = "anuncios_l1/3"`, with its existing `#:` comment left intact — it already
+`PARSER_VERSION = "anuncios_l1/3"`, with its existing `#:` comment left intact: it already
 says the version moves when the same bytes stop producing the same `fila_hash`, and that is
 exactly what adding five fields to the hashed tuple does.
 
@@ -388,7 +388,7 @@ must print nothing new.
    indistinguishable from a re-observation, and `fila_hash` stops meaning anything.
 5. Add a sixth field to `Contrato` → the closed-set test must fail.
 
-- [ ] **Step 6: Commit** — `src/boe_agent/parseo/anuncios.py`, `tests/parseo/test_anuncios.py`.
+- [ ] **Step 6: Commit** `src/boe_agent/parseo/anuncios.py` and `tests/parseo/test_anuncios.py`.
 
 ---
 
@@ -402,7 +402,7 @@ must print nothing new.
 
 **Interfaces:**
 - Consumes: `boe_agent.parseo.anuncios.Contrato`'s five new fields; `0013`'s five new columns.
-- Produces: no new public name. `guardar_contrato`'s signature does not change — the buyer
+- Produces: no new public name. `guardar_contrato`'s signature does not change: the buyer
   travels on the `Contrato`, where the parser put it.
 
 - [ ] **Step 1: Write the failing tests**
@@ -427,7 +427,7 @@ class TestElCompradorLlegaAL1:
 - [ ] **Step 2: Run and confirm failure**
 
 Run: `uv run pytest tests/db/test_contratos.py -q -m db`
-Expected: FAIL — the new columns are `NULL` after a save.
+Expected: FAIL; the new columns are `NULL` after a save.
 
 - [ ] **Step 3: Implement**
 
@@ -435,7 +435,7 @@ Add the five columns to `guardar_contrato`'s `INSERT` column list and parameter 
 is a mechanical change and it has exactly one trap: **`_vigente` compares `fila_hash` and
 must not be widened**. The hash already covers the new fields because `parsear` builds it
 from the whole `campos` tuple, so the unchanged path keeps issuing zero writes and a
-changed buyer opens a new version — both without a second definition of "changed".
+changed buyer opens a new version, both without a second definition of "changed".
 
 - [ ] **Step 4: Run and confirm pass**
 
@@ -448,11 +448,11 @@ thing to fix, not the parser.
 
 1. Drop `nif_organo` from the `INSERT` → the round-trip test must fail.
 2. Swap `nuts_organo` and `departamento_codigo` in the parameter tuple → the round-trip
-   test must fail. **If it does not, the test is asserting presence rather than value** —
+   test must fail. **If it does not, the test is asserting presence rather than value**:
    strengthen it, per the global constraint.
 3. Make `guardar_contrato` write a new version on every call → the zero-writes test must fail.
 
-- [ ] **Step 6: Commit** — `src/boe_agent/db/contratos.py`, `tests/db/test_contratos.py`.
+- [ ] **Step 6: Commit** `src/boe_agent/db/contratos.py` and `tests/db/test_contratos.py`.
 
 ---
 
@@ -520,7 +520,7 @@ class TestElFicheroMalFormadoSeQueja:
 `src/boe_agent/dominio/dominio_politica.py`. Module docstring ≤ 15 lines in the house order.
 `cargar_dominios` reads the packaged CSV with `importlib.resources.files`, keys on
 `departamento_codigo`, ignores `departamento_nombre` and `nota`, and **raises on a repeated
-code** rather than letting the last row win — a mapping that silently overwrites itself is
+code** rather than letting the last row win: a mapping that silently overwrites itself is
 a mapping nobody reviewed. `dominio_de` returns `DOMINIO_SIN_MAPEAR` for `None` and for any
 code with no row, and **never raises `KeyError`**: `03-entidades.md` §Mapping states that
 rule for the sibling mapping *"with teeth"*, and it applies here for the same reason.
@@ -536,7 +536,7 @@ uv build --wheel && python -c "import zipfile,glob; print([n for n in zipfile.Zi
 ```
 
 It must list `boe_agent/datos/dominio_politica.csv`. If it does not, the fix is a
-`[tool.hatch.build]` include — **ask before changing `pyproject.toml`** and record the
+`[tool.hatch.build]` include. **Ask before changing `pyproject.toml`** and record the
 answer here. Delete `dist/` afterwards; it is not committed.
 
 - [ ] **Step 5: Mutation-test** (design §5, C6, C7)
@@ -549,8 +549,8 @@ answer here. Delete `dist/` afterwards; it is not committed.
 4. Make `dominio_de` raise `KeyError` for a missing code → the absent-code test must fail.
 5. Let a repeated code silently take the last row → the repeated-code test must fail.
 
-- [ ] **Step 6: Commit** — `src/boe_agent/datos/dominio_politica.csv`,
-  `src/boe_agent/dominio/dominio_politica.py`, `tests/dominio/test_dominio_politica.py`.
+- [ ] **Step 6: Commit** `src/boe_agent/datos/dominio_politica.csv`,
+  `src/boe_agent/dominio/dominio_politica.py` and `tests/dominio/test_dominio_politica.py`.
 
 ---
 
@@ -564,19 +564,19 @@ answer here. Delete `dist/` afterwards; it is not committed.
 
 **Interfaces:**
 - Consumes: `boe_agent.dominio.dominio_politica.{dominio_de, DOMINIO_SIN_MAPEAR}`,
-  `boe_agent.dominio.convocante.{SEPARADOR, AUSENTE}` (design R2 — imported, never
+  `boe_agent.dominio.convocante.{SEPARADOR, AUSENTE}` (design R2: imported, never
   re-declared), `boe_agent.dominio.nif.CIF`, `boe_agent.dominio.errores.ErrorIngesta`,
   `psycopg`.
 - Produces: `proyectar_organos(conn) -> ResultadoOrganos`; `Cuota`; exceptions
   `DimensionVacia`, `DimensionMenguada`, `OrganoIncoherente`; `UMBRAL_MERMA_ORGANOS`.
-- Does **not** produce: anything that opens a connection, prints, or talks to the network.
+- Does not produce: anything that opens a connection, prints, or talks to the network.
 
 - [ ] **Step 1: Write the failing tests**
 
 `tests/db/test_organos.py`, `@pytest.mark.db`, mirroring the existing
 `tests/db/test_convocantes.py`. The population for every test is built by inserting rows
 into `contrato` directly (the projection's only input), and each test states in a comment
-where its values come from — the fixture corpus, never this plan.
+where its values come from: the fixture corpus, never this plan.
 
 ```python
 class TestTodoContratoConOrganoTieneFila:
@@ -621,7 +621,7 @@ class TestLasGuardas:
 - [ ] **Step 2: Run and confirm failure**
 
 Run: `uv run pytest tests/db/test_organos.py -q -m db`
-Expected: FAIL — `ModuleNotFoundError: No module named 'boe_agent.db.organos'`.
+Expected: FAIL with `ModuleNotFoundError: No module named 'boe_agent.db.organos'`.
 
 - [ ] **Step 3: Implement**
 
@@ -632,15 +632,15 @@ counting `min(before, after)` survivors per buyer; `DimensionVacia` distinguishi
 to destroy" from "would destroy something"; money accumulated in `Decimal`; the coverage
 denominator from its own `SELECT`; and the `ON CONFLICT DO UPDATE` naming its columns.
 
-What is **not** copied, and the module must not grow it back:
+What is not copied, and the module must not grow it back:
 
 - **No normaliser and no generated `clave` on `organo`.** The key is `nif_organo` as
   published. `_plegar`'s grouping key is that string.
 - **`nombre` and `nuts` are never compared for equality across buyers**, only retained per
   grafía. The only field under the refuse-don't-arbitrate rule is `departamento_codigo`.
 
-The quotas to publish, each with its own denominator and population name — the populations
-travel inside the `Cuota`, as they do in `db/convocantes.py`:
+The quotas to publish, each with its own denominator and population name (the populations
+travel inside the `Cuota`, as they do in `db/convocantes.py`):
 
 | line | numerator / denominator | population |
 |---|---|---|
@@ -672,14 +672,14 @@ For each: break it, confirm red, restore.
 4. Key `organo` on `organo_raw` → the two-names-one-buyer test must fail.
 5. Keep only the first-seen grafía per NIF → the retention test must fail and `grafias`
    must read 1 where the corpus shows 2.
-6. Replace `OrganoIncoherente` with `max(codigos)` → the conflict test must fail **and** its
+6. Replace `OrganoIncoherente` with `max(codigos)` → the conflict test must fail and its
    sibling asserting zero rows written must fail. Assert on the database, not the exception.
 7. Substitute `None` for `DOMINIO_SIN_MAPEAR` → the NOT NULL insert must fail loudly.
 8. Replace the retain-at-zero branch with `DELETE` → `TestNuncaBorra` must fail.
 9. Set `UMBRAL_MERMA_ORGANOS = 0.0` → the shrink test must fail.
 10. Turn the upsert into a plain `INSERT` → the two-passes test must fail.
 
-- [ ] **Step 6: Commit** — `src/boe_agent/db/organos.py`, `tests/db/test_organos.py`.
+- [ ] **Step 6: Commit** `src/boe_agent/db/organos.py` and `tests/db/test_organos.py`.
 
 ---
 
@@ -697,7 +697,7 @@ For each: break it, confirm red, restore.
 - Consumes: `db.conexion.conectar`, `db.migraciones.aplicar` + `DIRECTORIO_POR_DEFECTO`,
   `db.organos.proyectar_organos`.
 - Produces: `python -m boe_agent.comandos.organos`. A script, not a CLI: no `argparse`, no
-  options, no date range — the projection is of the whole current table.
+  options, no date range, because the projection covers the whole current table.
 - **Nothing imports this module.**
 
 - [ ] **Step 1: Observe the entry-point guard failing, twice, before editing anything**
@@ -706,8 +706,8 @@ Write `src/boe_agent/comandos/organos.py` **first**, then run:
 
 Run: `uv run pytest tests/apoyo/test_puntos_de_entrada.py -q`
 
-Expected: FAIL. **Two distinct failures, in this order, and both must be seen** — this is
-where S5's plan and S7's diverge and getting it wrong makes the whole edit untested:
+Expected: FAIL. **Two distinct failures, in this order, and both must be seen**. This is
+where S5's plan and S7's diverge, and getting it wrong makes the whole edit untested:
 
 1. With `AGENTS.md` still saying `Ten`: the count mismatch, ten against eleven names.
 2. After `AGENTS.md` says `Eleven` but before the test file is touched: `NUMEROS` in
@@ -763,7 +763,7 @@ repository's recorded failure mode, twice over.
 - [ ] **Step 5: Run and confirm pass**
 
 Run: `uv run pytest tests/apoyo/test_puntos_de_entrada.py tests/comandos/ -q -m db`
-Then: `grep -rn 'if __name__ == "__main__"' src/ | wc -l` → **11**, and read the eleven
+Then: `grep -rn 'if __name__ == "__main__"' src/ | wc -l` → 11, and read the eleven
 names to confirm they are the eleven `AGENTS.md` lists. Keep the `== "__main__"`: the
 looser grep matches `comandos/__init__.py`'s own docstring.
 
@@ -781,8 +781,8 @@ looser grep matches `comandos/__init__.py`'s own docstring.
 6. Move `conn.commit()` above `proyectar_organos` → `test_una_proyeccion_fallida…` and
    `test_confirma_la_proyeccion_tras_escribirla` must fail.
 
-- [ ] **Step 7: Commit** — `src/boe_agent/comandos/organos.py`,
-  `tests/comandos/test_organos.py`, `tests/apoyo/test_puntos_de_entrada.py`, `AGENTS.md`,
+- [ ] **Step 7: Commit** `src/boe_agent/comandos/organos.py`,
+  `tests/comandos/test_organos.py`, `tests/apoyo/test_puntos_de_entrada.py`, `AGENTS.md` and
   `docs/superpowers/specs/arquitectura.md`, by explicit path.
 
 ---
@@ -802,7 +802,7 @@ looser grep matches `comandos/__init__.py`'s own docstring.
 - [ ] **Step 1: Write the features**
 
 English keywords, Spanish domain nouns verbatim, per `pruebas.md`. **Tag the scenarios, not
-the features**, with `@db`. **One line per step** — pytest-bdd reads one step per line and
+the features**, with `@db`. **One line per step**: pytest-bdd reads one step per line and
 treats a continuation as a new, unmatched step, which is the error S5's plan shipped.
 
 ```gherkin
@@ -828,11 +828,11 @@ Run: `uv run pytest tests/bdd/ -q -m db`
 
 - [ ] **Step 4: Mutation-test every scenario**
 
-Per `pruebas.md`, no exceptions: a scenario never observed failing is a promise, not a test.
-Reuse Task 5's mutations 3, 5 and 7 — one per feature — and confirm **each named scenario**
+Per `pruebas.md`, no exceptions: a scenario nobody has seen fail proves nothing.
+Reuse Task 5's mutations 3, 5 and 7 (one per feature) and confirm each named scenario
 goes red, not merely that the run does.
 
-- [ ] **Step 5: Commit** — the three feature files and the step module, by explicit path.
+- [ ] **Step 5: Commit** the three feature files and the step module, by explicit path.
 
 ---
 
@@ -845,30 +845,30 @@ goes red, not merely that the run does.
 
 **Needs:** Task 7.
 
-**Interfaces:** none — this task produces corrections, not code.
+**Interfaces:** none; this task produces corrections, not code.
 
 - [ ] **Step 1: Correct `01-model.md`.** Three separate errors, amended in the style that
-  file already uses for the `-> entidad` and `convocante` amendments — say what it said
+  file already uses for the `-> entidad` and `convocante` amendments: say what it said
   before and why it changed, never silently overwrite.
   - Its `organo` sketch carries `nombre` and `nuts`; what is built carries neither, because
     3 of 26 NIFs publish two names and 1 publishes two NUTS. Name the three.
-  - Its `anuncio` and `lote` blocks describe tables that **do not exist**; what exists is
+  - Its `anuncio` and `lote` blocks describe tables that do not exist; what exists is
     `contrato`, and the buyer columns are on it. Say that decision 16's reaffirmation
     collapsed them and that the buyer went missing with the bid fields until S7.
   - `dominio_politica` is drawn as `text` on `anuncio`; what is built is an `integer`
-    `finalidad` id on `organo`, `0` for unmapped, deliberately **not** denormalised onto the
+    `finalidad` id on `organo`, `0` for unmapped, deliberately not denormalised onto the
     contract row. Give the reason: a mapping edit must be a re-run, not a re-version.
 
 - [ ] **Step 2: Give `IMPLEMENTATION-ORDER.md` §S7 a Done when.** It has none today. Write
   it from design §5. **Each clause must name something that can fail**, and the section must
-  say plainly that **the mapping ships nearly empty by decision**, with its measured
+  say plainly that the mapping ships nearly empty by decision, with its measured
   populations and dates, so a later reader does not read `1/12` as a bug.
 
 - [ ] **Step 3: Narrow `postproceso/IMPLEMENTATION-ORDER.md` §P1.** It currently owns both
-  mappings. S7 delivered the buyer → `dominio_politica` **mechanism**, the explicit unknown
-  and its quota; P1 keeps `tipo_entidad`, the curated `Q` list, and the `V` decision D-1 —
-  and inherits **filling** the buyer mapping's rows unless the owner does it first (design
-  DS7-5). Amend its **Done when** so the clause *"an unmapped buyer yields an explicit
+  mappings. S7 delivered the buyer → `dominio_politica` mechanism, the explicit unknown
+  and its quota; P1 keeps `tipo_entidad`, the curated `Q` list, and the `V` decision D-1,
+  and inherits filling the buyer mapping's rows unless the owner does it first (design
+  DS7-5). Amend its Done when so the clause *"an unmapped buyer yields an explicit
   unknown, not a null that disappears"* points at S7's test rather than claiming P1 will
   build it.
 
@@ -878,9 +878,8 @@ goes red, not merely that the run does.
 
 - [ ] **Step 5: Record the unit in `PROGRESS.md`**, as §20 records S5: the commit table,
   what it delivers, **the figures with their populations and denominators**, what the plan
-  and design said that executing them contradicted, and — the line the section exists to
-  carry — that `0013` is applied to no persistent database, so the unit closes **on a
-  demonstration, not on a run**, and the owner launches the first recompute. **Do not copy
+  and design said that executing them contradicted, and that `0013` is applied to no persistent database (the line the section exists to
+  carry), so the unit closes on a demonstration, not on a run, and the owner launches the first recompute. **Do not copy
   this plan's or the design's figures as if they were a run's**: they are the fixture
   corpus measured on 2026-09-22 and the run is its own measurement. State that the first
   run must be preceded by a re-projection of every BOE day, because `PARSER_VERSION` moved
@@ -896,27 +895,25 @@ grep -rn 'anuncios_l1/2' src/ tests/ docs/
 ```
 Every hit is either already amended by Task 6 or Steps 1–4, or is a new one to amend here.
 
-- [ ] **Step 7: Commit** — the five documents, by explicit path.
+- [ ] **Step 7: Commit** the five documents, by explicit path.
 
 ---
 
 ## What this plan does not do
 
-Named so that a later reader does not take the silence for an oversight.
-
-- **It does not fill the mapping.** One row, the one `04-taxonomias.md` writes out in prose.
+- It does not fill the mapping. One row, the one `04-taxonomias.md` writes out in prose.
   Design DS7-5: the ~22 buyers are named in no spec here, and writing them would mean
   writing them from memory.
-- **It does not store the `Licitación` buyers.** 14 of the 16 licitaciones publish a full
+- It does not store the `Licitación` buyers. 14 of the 16 licitaciones publish a full
   `Poder adjudicador` block and `contrato` holds formalizaciones only. `l0_documentos` keeps
   the bytes, so recovering them is a new projection and never a re-fetch.
-- **It does not build a serving view.** `v_adjudicacion` and `v_cobertura` are S8.
-- **It does not re-project any BOE day into a persistent database.** Tests use throwaway
+- It does not build a serving view. `v_adjudicacion` and `v_cobertura` are S8.
+- It does not re-project any BOE day into a persistent database. Tests use throwaway
   containers; the first real run and the re-projection it needs are the owner's, and Task 8
   Step 5 says so.
-- **It does not edit `0010`, `0011` or `0012`**, although all three are technically still
+- It does not edit `0010`, `0011` or `0012`, although all three are technically still
   editable. Design DS7-1 and §4.5.
-- **It does not add a CHECK closing `dominio_politica`'s value set**, nor one on
+- It does not add a CHECK closing `dominio_politica`'s value set, nor one on
   `nif_organo`'s format. Both are published as counts instead, so a new value is reported
   rather than fatal against a frozen file.
-- **It issues zero HTTP requests and has no `red` test.**
+- It issues zero HTTP requests and has no `red` test.

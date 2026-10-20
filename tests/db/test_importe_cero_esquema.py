@@ -3,7 +3,9 @@ todas las migraciones (unidad S9b, diseño
 `docs/superpowers/specs/2026-09-30-unidad-s9b-importe-cero-design.md`, §2.1).
 
 - **un lote a 0,00 euros entra**: es lo que el BOE publica (42 de 1.648
-  contratos de enero y febrero de 2025), no un error del parser;
+  contratos de enero y febrero de 2025), no un error del parser (lo prueba
+  por el camino de escritura real `test_contratos.py::…::test_un_importe_de_cero_se_guarda`,
+  y aquí `TestLaCompaneraDelCero` siembra lotes a cero);
 - **un céntimo negativo sigue sin entrar**, y la guarda que salta es
   `contrato_importe_no_negativo` (el negativo entero, `NaN` e `Infinity`
   los prueba `test_contratos_esquema.py`; que `contrato_importe_positivo`
@@ -23,12 +25,12 @@ ayudantes se reutilizan: lo que se prueba es el esquema, no
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 
 import psycopg
 import pytest
 
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from tests.db.test_contratos_esquema import _anclar, _cuarentena, _fila
 from tests.db.test_vistas import _sembrar_contratos
 
@@ -36,18 +38,11 @@ pytestmark = pytest.mark.db
 
 
 @pytest.fixture
-def conn(conexion_bd):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+def conn(conexion_migrada):
+    return conexion_migrada
 
 
 class TestElImporte:
-    def test_un_lote_a_cero_entra(self, conn):
-        _fila(conn, importe_adjudicacion="0.00")
-        with conn.cursor() as cur:
-            cur.execute("SELECT importe_adjudicacion FROM contrato")
-            assert cur.fetchall() == [(Decimal("0.00"),)]
-
     def test_lo_que_no_es_un_importe_no_negativo_no_entra(self, conn):
         # El céntimo negativo, la frontera de `>= 0`. El negativo entero,
         # `NaN` e `Infinity` los rechaza `test_contratos_esquema.py`.
@@ -78,6 +73,25 @@ class TestElInvariante:
         assert (
             exc.value.diag.constraint_name == "contrato_cuarentena_invariante_conocido"
         )
+
+    def test_el_conjunto_es_exactamente_los_cuatro_que_escribe_el_parser(self, conn):
+        # Rechazar `otra_cosa` no dice que no haya un quinto valor admitido:
+        # con `'invariante_extra'` añadido a la CHECK la tanda entera seguía
+        # verde (segunda verificación de los borrados de la ronda 2 de la
+        # poda, 2026-10-14). Se lee la CHECK vigente en el catálogo; los
+        # cuatro son los que `parseo/anuncios.py` escribe.
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint"
+                " WHERE conname = 'contrato_cuarentena_invariante_conocido'"
+            )
+            (definicion,) = cur.fetchone()
+        assert set(re.findall(r"'([^']*)'", definicion)) == {
+            "xml_ilegible",
+            "sin_adjudicatarios",
+            "sin_importe",
+            "contrato_incoherente",
+        }, definicion
 
 
 class TestLaCompaneraDelCero:

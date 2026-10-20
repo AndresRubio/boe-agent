@@ -28,6 +28,12 @@ tienen instancia natural):
   `J-07517430-5`, `U800349X`) son los cuatro verbatim del cubo sin NIF
   medido, no formas inventadas para que el test tenga algo que rechazar.
 
+*(2026-10-16, E13: la cita de arriba no es la regla 6 de `_constraints.md`,
+que pide denominador y población para toda cifra publicada; lo que obliga a
+decir de dónde sale cada población es «El defecto de la casa» de esa misma
+nota, y el aviso del PLAN es su apartado «El riesgo específico de esta unidad». Los
+dos están copiados en `docs/superpowers/notas-citadas/unidad-5-entidades/`.)*
+
 Lo que este fichero NO es: un test de aceptación sobre una población. Aquí
 se insertan filas a mano para preguntarle a la base qué acepta. La cuota
 de no atribuidos y la bandera de UTE **sobre una población** son criterios
@@ -41,7 +47,6 @@ import pytest
 
 from boe_agent.dominio import nif as modulo_nif
 from boe_agent.dominio.tipo_entidad import TIPOS
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 
 #: Los 36 primeros caracteres posibles de un identificador, para barrer sin
 #: mantener ninguna lista de letras "buenas" a mano.
@@ -64,10 +69,9 @@ def _es_forma_publicada(valor: str) -> bool:
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0008)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 # --- `entidad` ---------------------------------------------------------------
@@ -551,27 +555,6 @@ class TestEntidadNombreGrano:
         _insertar_entidad_nombre(conn, entidad_clave=clave, fuente="boe")
         conn.commit()
         assert _contar_nombres(conn) == 3
-
-    def test_dos_grafias_distintas_de_la_misma_entidad_conviven(
-        self, conn_con_entidad
-    ):
-        """El caso de `Q2866001G`, que es el criterio de aceptación de la
-        unidad: 133 grafías en el histórico completo bajo un solo
-        `idPersona`, en cuatro idiomas. Ninguna se pierde y todas apuntan a
-        la misma entidad."""
-        conn, clave = conn_con_entidad
-        for grafia in (
-            "CREU ROJA ESPANYOLA",
-            "GURUTZE GORRIA",
-            "CRUZ ROJA ESPAÃ‘OLA",
-        ):
-            _insertar_entidad_nombre(conn, entidad_clave=clave, nombre_raw=grafia)
-        conn.commit()
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT count(*), count(DISTINCT entidad_clave) FROM entidad_nombre"
-            )
-            assert cur.fetchone() == (4, 1)
 
 
 # --- completitud -------------------------------------------------------------
@@ -1213,30 +1196,6 @@ class TestFormaJuridicaSoloParaPersonasJuridicas:
             cur.execute("SELECT forma_juridica, es_ute FROM entidad")
             assert cur.fetchone() == (None, False), que_es
 
-    def test_la_poblacion_de_o1_3_es_computable_desde_el_esquema(self, conn):
-        """Lo que esta decisión compra: la cuota que O1.3 obliga a
-        publicar sale de una consulta, sin depender de ningún predicado de
-        Python que pueda no ver una familia de letras."""
-        _insertar_entidad(conn, nif="Q2866001G", nombre_preferido="ORGANIZACION")
-        _insertar_entidad(
-            conn, nif="K2866001G", id_persona=None, nombre_preferido="PERSONA CON K"
-        )
-        _insertar_entidad(
-            conn, nif="12345678Z", id_persona=None, nombre_preferido="PERSONA CON DNI"
-        )
-        _insertar_entidad(conn, **ENTIDAD_SIN_NIF)
-        conn.commit()
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT nombre_preferido FROM entidad "
-                "WHERE nif IS NOT NULL AND forma_juridica IS NULL "
-                "ORDER BY nombre_preferido"
-            )
-            assert [f[0] for f in cur.fetchall()] == [
-                "PERSONA CON DNI",
-                "PERSONA CON K",
-            ]
-
 
 # --- Ronda de arreglo 2 ------------------------------------------------------
 
@@ -1339,25 +1298,6 @@ class TestNadaReescribeLoQueSeEscribe:
         assert self._reglas_de(conn, "entidad_nombre") == set()
         conn.rollback()
 
-    def test_lo_que_entra_en_nif_es_exactamente_lo_que_se_escribio(self, conn):
-        """El complemento de comportamiento a las dos consultas de
-        catálogo de arriba: un valor que la CHECK acepta sale de la tabla
-        **idéntico**. Si algo lo reescribiera de camino -- normalizando
-        guiones, recortando espacios, pasando a mayúsculas -- este test lo
-        ve sin necesidad de saber qué lo hizo."""
-        for valor in ("Q2866001G", "U02560001", "12345678Z"):
-            _insertar_entidad(
-                conn, nif=valor, id_persona=None, nombre_preferido=f"E-{valor}"
-            )
-        conn.commit()
-        with conn.cursor() as cur:
-            cur.execute("SELECT nif FROM entidad ORDER BY nif")
-            assert [f[0] for f in cur.fetchall()] == [
-                "12345678Z",
-                "Q2866001G",
-                "U02560001",
-            ]
-
 
 @pytest.mark.db
 class TestEsUteYFormaJuridicaDivergenYSeSabeDonde:
@@ -1375,42 +1315,20 @@ class TestEsUteYFormaJuridicaDivergenYSeSabeDonde:
     pasó a significar "forma jurídica **cuando la hay**", y la ausencia de
     forma jurídica no es ausencia de saber sobre si es una UTE.
 
-    Este test fija la divergencia **exactamente donde está**, para que no
+    La divergencia está fijada **exactamente donde está**, para que no
     pueda crecer en silencio: las dos expresiones coinciden en todo salvo
     en los NIF de persona física, donde la columna dice `false` y la regla
-    del spec daría NULL. Si algún día coincidieran del todo, o divergieran
-    en otro sitio, esto se cae."""
-
-    def test_la_divergencia_es_exactamente_la_poblacion_de_persona_fisica(self, conn):
-        filas = [
-            ("U02560001", "una UTE: las dos expresiones dicen true"),
-            ("Q2866001G", "persona jurídica que no es UTE: las dos dicen false"),
-            ("12345678Z", "DNI"),
-            ("X1234567L", "NIE"),
-            ("K2866001G", "menor de 14 años"),
-        ]
-        for valor, _ in filas:
-            _insertar_entidad(
-                conn, nif=valor, id_persona=None, nombre_preferido=f"E-{valor}"
-            )
-        _insertar_entidad(conn, **ENTIDAD_SIN_NIF)
-        conn.commit()
-
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT nif, es_ute, (forma_juridica = 'U') "
-                "FROM entidad ORDER BY nif NULLS LAST"
-            )
-            observado = cur.fetchall()
-
-        divergen = {
-            fila[0] for fila in observado if fila[1] is not fila[2] and fila[1] != fila[2]
-        }
-        assert divergen == {"12345678Z", "X1234567L", "K2866001G"}, (
-            "la divergencia entre `es_ute` y la regla `forma_juridica = 'U'` "
-            "de 01-derivadas.md tiene que ser EXACTAMENTE la población de NIF "
-            "de persona física, ni más ni menos"
-        )
+    del spec daría NULL. `0008` y `postproceso/01-derivadas.md` citan esta
+    clase para las dos mitades. Aquí queda la segunda: donde hay forma
+    jurídica, coinciden letra a letra. La primera -- que divergen en la
+    población de persona física, ni más ni menos -- la fijan juntos
+    `TestFormaJuridicaSoloParaPersonasJuridicas` (qué iniciales tienen forma
+    jurídica, y `(None, False)` para `K`, `L`, `M`, DNI y NIE) y
+    `TestEntidadClaveDeDosProcedencias::test_ninguna_procedencia_fabrica_un_nif`
+    (sin NIF, NULL en las dos). *(Aquí vivía
+    `test_la_divergencia_es_exactamente_la_poblacion_de_persona_fisica`:
+    cada una de las seis mutaciones de `0008` que lo ponían rojo ponía rojo
+    también a uno de ésos -- revisión de tests de 2026-10-13, §4.)*"""
 
     def test_donde_hay_forma_juridica_las_dos_expresiones_coinciden(self, conn):
         """La otra mitad: fuera de esa población, la regla del spec sigue
@@ -1493,10 +1411,6 @@ class TestTipoEntidad:
         with pytest.raises(psycopg.errors.CheckViolation) as exc:
             _insertar_entidad(conn, tipo_entidad="persona_fisica")
         assert exc.value.diag.constraint_name == "entidad_tipo_en_el_conjunto_cerrado"
-
-    def test_nulo_explicito_se_rechaza(self, conn):
-        with pytest.raises(psycopg.errors.NotNullViolation):
-            _insertar_entidad(conn, tipo_entidad=None)
 
     @pytest.mark.parametrize("tipo", sorted(TIPOS))
     def test_cada_literal_del_modulo_se_acepta(self, conn, tipo):

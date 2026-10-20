@@ -8,10 +8,20 @@ Feature: The conciliación publishes its cobertura, with a denominador, or it is
   that reports "they all match" over the dozen entities it managed to cross
   is not a conciliación -- it is face 5 of this project's defect (*a broken
   sweep returns zero and the zero reads as clean*) wearing a report. The
-  scenario that matters most here is the one with L1 empty: the output says
+  case that matters most is L1 empty: the output says
   `discrepan: 0 de 4` -- the exact shape of "everything checks out" -- and
   next to it `COBERTURA (comparadas): 0 de 4 (0.000 %)`, and the CLI exits
   non-zero. Over the real population those two figures are `0 de 32.934`.
+  The last scenario here runs that CLI. Since Decision B (2026-10-14), which
+  keeps one copy of each test, the two lines of the report, the four states
+  and the denominador of every cuota over L1 empty are pinned by
+  tests/comandos/test_conciliacion.py::TestDeExtremoAExtremo::
+  test_con_l1_vacio_la_cobertura_es_cero_y_no_hay_discrepancias; the partial
+  cobertura (2 de 4, and 1 de 4 conciliada, never 1 de 2) by
+  test_los_estados_salen_de_los_datos_y_no_de_una_etiqueta in the same
+  class; and the población with no row of the ejercicio by
+  TestLaCoberturaVaPegadaAlResultado::
+  test_una_poblacion_vacia_no_es_una_conciliacion_con_cobertura_cero.
 
   **Where the población of each scenario comes from**, because a scenario
   whose población cannot make it fail is the house's favourite way of
@@ -46,14 +56,6 @@ Feature: The conciliación publishes its cobertura, with a denominador, or it is
   figure is the defect this project keeps paying for.
 
   @db
-  Scenario: With L1 empty, zero discrepancias and zero cobertura are published together
-    Given the 4 rows of ejercicio 2025 of grandesbeneficiarios, and nothing in L1
-    When the ejercicio 2025 is reconciled against L1
-    Then the informe says discrepan 0 de 4 and COBERTURA 0 de 4 at 0.000 per cent
-    And every row is sin contrapartida en L1, and none of them is a casación
-    And no cuota takes as its denominador the rows it managed to cross
-
-  @db
   Scenario: The totals are summed over ayuda_equivalente, never over importe
     Given the 2739 organisations of the day 2025-11-20 are current in L1
     And an agregado whose ayudaETotal is each NIF's ayuda_equivalente, recounted from concesion
@@ -61,14 +63,6 @@ Feature: The conciliación publishes its cobertura, with a denominador, or it is
     Then every row of the agregado casa al céntimo, over the whole población
     And 66 of those entidades publish an importe that differs from their ayuda_equivalente
     And the difference between the two columns over the day is not zero
-
-  @db
-  Scenario: A partial cobertura is published as partial, never over the crossed subset
-    Given the 4 rows of ejercicio 2025 of grandesbeneficiarios, and only two of the four entidades current in L1
-    When the ejercicio 2025 is reconciled against L1
-    Then the cobertura is 2 de 4 and the cuota conciliada is 1 de 4, never 1 de 2
-    And the two entidades without a counterpart have no diferencia, not a diferencia of their whole importe
-    And the thinned entidad discrepa by the money its fixture does not carry, recounted against concesion
 
   # El cruce es por NIF y por `idPersona`, y no hay una tercera clave. El
   # nombre no es una clave ni siquiera "sólo para los que no casan".
@@ -79,11 +73,6 @@ Feature: The conciliación publishes its cobertura, with a denominador, or it is
     When the ejercicio 2025 is reconciled against L1
     Then that row is sin clave cruzable and carries no total from L1
     And the entidad whose nombre it copied is in L1 with its own total
-
-  Scenario: A población with no rows for the ejercicio is refused, not reported as zero cobertura
-    Given an agregado with rows of every ejercicio except 2025
-    When the ejercicio 2025 is reconciled against a L1 with no rows either
-    Then it is refused as a población vacía, and no resultado is produced
 
   # La conciliación es el segundo modo de sólo lectura del proyecto y copia
   # al primero: lo que necesita de la base lo COMPRUEBA, no lo fabrica.

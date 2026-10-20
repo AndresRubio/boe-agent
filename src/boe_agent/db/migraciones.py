@@ -36,6 +36,37 @@ class EsquemaIncompleto(ErrorIngesta):
     para. Ver `exigir_tablas`."""
 
 
+#: De qué migración sale cada relación que un camino de lectura exige y que
+#: una base por lo demás al día puede no tener todavía, para que
+#: `exigir_tablas` la nombre con ella, como `lectura.MIGRACION_DE_FUNCION`
+#: con las funciones (`0029`). Hoy las tres de A5 (`0035`): `metricas` y
+#: `/metricas` las exigen, y 5433 no las tiene hasta que el dueño aplique
+#: `0035` (O-7); "aplica las migraciones" a secas no diría cuál falta. Hasta
+#: A5 estaba aquí `v_periodo` (`0033`), que `metricas` exigía con un periodo;
+#: desde que exige las de `0035`, que la leen, ya no la pide aparte. Y la de
+#: A6 (`0038`): `retrasos` y `/retrasos` la exigen, y 5433 no la tiene hasta
+#: que el dueño aplique `0038` (O-8). Y las de A2b+A3b (`0039`): `metricas`,
+#: `ficha` y sus páginas las exigen, y 5433 no las tiene hasta que el dueño
+#: aplique `0039` (O-9).
+MIGRACION_DE_RELACION = {
+    "v_metrica_concentracion_organo_top3": "0035",
+    "v_metrica_dependencia_adjudicatario": "0035",
+    "v_metrica_pares_organo_adjudicatario": "0035",
+    "v_retraso_convocante": "0038",
+    "v_cpv_anuncio": "0039",
+    "v_adjudicacion_pyme": "0039",
+    "v_cobertura_paginas": "0039",
+    "v_metrica_cpv": "0039",
+    "v_metrica_pyme": "0039",
+}
+
+
+def _nombrar(tabla: str) -> str:
+    """`tabla`, o `tabla (migración NNNN)` si `MIGRACION_DE_RELACION` la tiene."""
+    migracion = MIGRACION_DE_RELACION.get(tabla)
+    return tabla if migracion is None else f"{tabla} (migración {migracion})"
+
+
 def exigir_tablas(conn: psycopg.Connection, tablas: Sequence[str]) -> None:
     """Comprueba que `tablas` existen. **No las crea, ni las repara, ni
     escribe nada.** Lanza `EsquemaIncompleto` si falta alguna.
@@ -67,7 +98,7 @@ def exigir_tablas(conn: psycopg.Connection, tablas: Sequence[str]) -> None:
 
     if faltan:
         raise EsquemaIncompleto(
-            f"falta(n) en la base la(s) tabla(s) {', '.join(sorted(faltan))} "
+            f"falta(n) en la base la(s) tabla(s) {', '.join(_nombrar(t) for t in sorted(faltan))} "
             f"de la(s) {len(pedidas)} que hacen falta para contestar. "
             f"Esto es una consulta de sólo lectura y no las crea: aplica "
             f"las migraciones con un comando que escriba, y vuelve a "
@@ -80,7 +111,9 @@ def _checksum(fichero: Path) -> str:
 
 
 def _tabla_migracion_existe(conn: psycopg.Connection) -> bool:
-    (existe,) = conn.execute("SELECT to_regclass('migracion') IS NOT NULL").fetchone()
+    fila = conn.execute("SELECT to_regclass('migracion') IS NOT NULL").fetchone()
+    assert fila is not None  # un SELECT sin FROM devuelve siempre una fila
+    (existe,) = fila
     return existe
 
 

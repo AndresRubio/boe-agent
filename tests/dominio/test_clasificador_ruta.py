@@ -4,6 +4,7 @@ Puros: sin red, sin base."""
 
 from __future__ import annotations
 
+from dataclasses import FrozenInstanceError
 from datetime import date
 
 import pytest
@@ -90,7 +91,7 @@ def test_constantes():
 
 def test_la_clasificacion_es_inmutable():
     c = clasificar("Premios de pintura 2025")
-    with pytest.raises(Exception):
+    with pytest.raises(FrozenInstanceError):
         c.clase = "convenio"
 
 

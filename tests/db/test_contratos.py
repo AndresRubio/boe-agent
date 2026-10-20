@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from decimal import Decimal
+from pathlib import Path
 
+import psycopg
 import pytest
 
 from boe_agent.db import contratos
 from boe_agent.db.conexion import conectar
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.parseo import anuncios
 from boe_agent.parseo.anuncios import Contrato, ContratoEnCuarentena
 from tests.conftest import _con_base_de_datos
@@ -18,31 +19,40 @@ pytestmark = pytest.mark.db
 
 
 @pytest.fixture
-def conn(conexion_bd):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+def conn(conexion_migrada):
+    return conexion_migrada
 
 
 def _contrato(**cambios) -> Contrato:
-    base = {
-        "documento_id": "BOE-B-2025-8960",
-        "lote": None,
-        "adjudicatario_raw": "Suministros Fabricados Uno, S.A.",
-        "nif_adjudicatario": "A08435356",
-        "importe_adjudicacion": Decimal("4526.60"),
-        "nif_organo": "Q2826000H",
-        "organo_raw": "Agencia Estatal de Administración Tributaria",
-        "nuts_organo": "ES300",
-        "departamento_codigo": "E05108",
-        "departamento_raw": "MINISTERIO DE HACIENDA",
-        "procedimiento_codigo": "1",
-        "procedimiento_raw": "Abierto",
-        "tipo_contrato_codigo": "1",
-        "tipo_contrato_raw": "Suministros",
-        "fila_hash": "c" * 64,
-    }
-    base.update(cambios)
-    return Contrato(**base)
+    base = Contrato(
+        documento_id="BOE-B-2025-8960",
+        lote=None,
+        adjudicatario_raw="Suministros Fabricados Uno, S.A.",
+        nif_adjudicatario="A08435356",
+        importe_adjudicacion=Decimal("4526.60"),
+        nif_organo="Q2826000H",
+        organo_raw="Agencia Estatal de Administración Tributaria",
+        nuts_organo="ES300",
+        departamento_codigo="E05108",
+        departamento_raw="MINISTERIO DE HACIENDA",
+        procedimiento_codigo="1",
+        procedimiento_raw="Abierto",
+        tipo_contrato_codigo="1",
+        tipo_contrato_raw="Suministros",
+        cpv_codigos=("33600000", "33100000"),
+        cpv_raw=(
+            "33600000 Productos farmacéuticos\n"
+            "33100000 Equipamiento médico"
+        ),
+        es_pyme=True,
+        fila_hash="c" * 64,
+    )
+    return base._replace(**cambios)
+
+
+def _anuncio_de_la_fixtura(identificador: str) -> str:
+    ruta = Path(__file__).parents[1] / "fixtures" / "boe" / "anuncios" / f"{identificador}.xml"
+    return ruta.read_text(encoding="utf-8")
 
 
 def _ahora(conn):
@@ -766,6 +776,107 @@ class TestElProcedimientoLlegaAL1:
     def test_un_anuncio_sin_procedimiento_se_guarda_con_nulos(self, conn):
         _guardar(conn, procedimiento_codigo=None, procedimiento_raw=None)
         assert self._cuatro(conn) == (None, None, "1", "Suministros")
+
+
+class TestElCpvYLaPymeLleganAL1:
+    """`0034` le da tres columnas al CPV y a `es_pyme` (A2+A3): que viajen tal
+    cual (los códigos, una tupla en `Contrato`, salen como lista de `text[]`),
+    que su ausencia se guarde como `NULL`, que no rompan el camino sin cambios
+    y que las filas de `/6` pasen a `/7` como `reparseado`, no como una
+    corrección del BOE (diseño A2+A3, DA-6)."""
+
+    def _tres(self, conn):
+        with conn.cursor() as cur:
+            cur.execute("SELECT cpv_codigos, cpv_raw, es_pyme FROM contrato")
+            return cur.fetchall()
+
+    def test_las_tres_columnas_guardan_lo_que_el_parser_saco(self, conn):
+        _guardar(conn)
+        assert self._tres(conn) == [(
+            ["33600000", "33100000"],
+            "33600000 Productos farmacéuticos\n33100000 Equipamiento médico",
+            True,
+        )]
+
+    def test_un_anuncio_que_no_dice_nada_se_guarda_con_nulos(self, conn):
+        _guardar(conn, cpv_codigos=None, cpv_raw=None, es_pyme=None)
+        assert self._tres(conn) == [(None, None, None)]
+
+    def test_volver_a_proyectar_el_mismo_anuncio_no_escribe_nada(self, conn):
+        # Con el parser de verdad y los mismos bytes leídos dos veces, como
+        # hace cada pasada de `proyeccion_boe`: el `fila_hash` de `/7` es
+        # función de los bytes y el segundo guardado no escribe nada.
+        texto = _anuncio_de_la_fixtura("BOE-B-2025-8960")
+        (primero,) = anuncios.parsear(texto, "BOE-B-2025-8960")
+        assert primero.es_pyme is True and primero.cpv_codigos == ("90000000",)
+        assert contratos.guardar_contrato(
+            conn, primero, source_url="https://www.boe.es/x", fetched_at=OBSERVADO_ANTES,
+        ) == contratos.CONTRATO_NUEVO
+        (ingested_at,) = conn.execute("SELECT ingested_at FROM contrato").fetchone()
+        conn.rollback()
+
+        (segundo,) = anuncios.parsear(texto, "BOE-B-2025-8960")
+        assert contratos.guardar_contrato(
+            conn, segundo, source_url="https://www.boe.es/x", fetched_at=OBSERVADO_ANTES,
+        ) == contratos.CONTRATO_SIN_CAMBIOS
+        with conn.cursor() as cur:
+            cur.execute("SELECT count(*), max(ingested_at) FROM contrato")
+            assert cur.fetchone() == (1, ingested_at)
+
+    def test_una_fila_de_l1_6_reproyectada_por_l1_7_es_reparseado(self, conn, monkeypatch):
+        # Lo que 5433 guarda hoy: las tres a `NULL` y el `fila_hash` de `/6`,
+        # sobre los catorce primeros campos. Los bytes son los mismos, así que
+        # no es una corrección del BOE.
+        texto = _anuncio_de_la_fixtura("BOE-B-2025-8960")
+        (actual,) = anuncios.parsear(texto, "BOE-B-2025-8960")
+        de_l1_6 = actual._replace(
+            cpv_codigos=None, cpv_raw=None, es_pyme=None,
+            fila_hash=anuncios._fila_hash(tuple(actual)[:14]),
+        )
+        monkeypatch.setattr(anuncios, "PARSER_VERSION", "anuncios_l1/6")
+        assert contratos.guardar_contrato(
+            conn, de_l1_6, source_url="https://www.boe.es/x", fetched_at=OBSERVADO_ANTES,
+        ) == contratos.CONTRATO_NUEVO
+        monkeypatch.undo()
+
+        assert contratos.guardar_contrato(
+            conn, actual, source_url="https://www.boe.es/x", fetched_at=OBSERVADO_ANTES,
+        ) == contratos.CONTRATO_REPARSEADO
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT parser_version, valid_to IS NULL, cpv_codigos, es_pyme"
+                " FROM contrato ORDER BY version_id"
+            )
+            assert cur.fetchall() == [
+                ("anuncios_l1/6", False, None, None),
+                ("anuncios_l1/7", True, ["90000000"], True),
+            ]
+
+    def test_un_cpv_raw_vacio_es_una_anomalia_de_la_fuente(self, conn):
+        # El texto es lo que el anuncio publicó: vacío, se anota y se sigue
+        # (`_CHECKS_DE_LA_FUENTE`, como el procedimiento de `0026`).
+        with pytest.raises(contratos.ContratoIncoherente) as exc:
+            _guardar(conn, cpv_raw="")
+        assert exc.value.restriccion == "contrato_cpv_raw_no_vacio"
+
+    @pytest.mark.parametrize(
+        "cambios, restriccion",
+        [
+            ({"cpv_codigos": ()}, "contrato_cpv_codigos_no_vacio"),
+            ({"es_pyme": False}, "contrato_es_pyme_solo_si"),
+        ],
+    )
+    def test_codigos_vacios_o_un_false_son_nuestros_y_suben_crudos(
+        self, conn, cambios, restriccion
+    ):
+        # Ninguno de los dos se publica: los códigos los deriva el parser de
+        # las líneas, y `es_pyme` de que la frase esté. El parser no da nunca
+        # una tupla vacía ni `False`; si llega uno, el parser está roto y
+        # tiene que parar la pasada, no pasar por una cuarentena del BOE.
+        with pytest.raises(psycopg.errors.CheckViolation) as exc:
+            _guardar(conn, **cambios)
+        assert not isinstance(exc.value, contratos.ContratoIncoherente)
+        assert exc.value.diag.constraint_name == restriccion
 
 
 class TestLaFixturaEnteraEntra:

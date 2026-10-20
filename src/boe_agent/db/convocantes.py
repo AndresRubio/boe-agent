@@ -215,7 +215,9 @@ def _concesiones_vigentes(conn: psycopg.Connection) -> int:
                 t=sql.Identifier(_TABLA_CONCESION)
             )
         )
-        return cur.fetchone()[0]
+        fila = cur.fetchone()
+        assert fila is not None  # un agregado sin GROUP BY devuelve siempre una fila
+        return fila[0]
 
 
 def _agregado_de_l1(conn: psycopg.Connection) -> list[tuple]:

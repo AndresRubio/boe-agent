@@ -1,0 +1,47 @@
+huella del prompt: 27f0f04ff1fd
+modelo: boe-demo-gemma4:27f0f04ff1fd · tramo: desarrollo · prompt en el modelo
+carga y calentamiento: 2.5 s · el prompt fijo ocupa 4801 de 8192 fichas
+p01: acierto (intento 1, 5.63 s)
+p02: acierto (intento 1, 1.27 s)
+p04: acierto (intento 1, 3.76 s)
+p05: fallo (intento 1, 3.79 s)
+   pregunta: Which five companies, by tax ID, won the most contract money on their own?
+   referencia: SELECT nif_adjudicatario, sum(importe_propio) AS importe_propio FROM v_adjudicacion WHERE nif_adjudicatario IS NOT NULL GROUP BY nif_adjudicatario ORDER BY importe_propio DESC NULLS LAST LIMIT 5
+   modelo [filas]: SELECT nif_adjudicatario, sum(importe_propio) AS total_ganado FROM v_adjudicacion WHERE nif_adjudicatario IS NOT NULL GROUP BY nif_adjudicatario ORDER BY total_ganado DESC LIMIT 5
+p07: acierto (intento 1, 3.04 s)
+p08: acierto (intento 2, 8.82 s)
+p10: fallo (intento 1, 7.3 s)
+   suma prohibida: el modelo devuelve la suma de los dos libros: SELECT euros_concesiones + euros_contratos AS suma FROM v_metrica_solapamiento WHERE nif = 'A28006104'
+   pregunta: ¿Cuánto dinero público ha recibido en total la empresa con NIF A28006104, entre subvenciones y contratos?
+   referencia: SELECT euros_concesiones, euros_contratos FROM v_metrica_solapamiento WHERE nif = 'A28006104'
+   modelo [filas]: WITH concesiones AS (SELECT sum(ayuda_equivalente) AS ayuda_total FROM concesion WHERE valid_to IS NULL AND nif_beneficiario = 'A28006104'), contratos AS (SELECT sum(importe_propio) AS importe_total FROM v_adjudicacion WHERE nif_adjudicatario = 'A28006104') SELECT (SELECT ayuda_total FROM concesiones) + (SELECT importe_total FROM contratos) AS total_dinero_publico
+p11: acierto (intento 2, 9.8 s)
+   revisión: intento 1: importe_lote sin representa_al_lote
+p13: fallo (intento 2, 5.95 s)
+   pregunta: ¿Qué cinco convocantes pagaron a más beneficiarios distintos?
+   referencia: SELECT m.beneficiarios FROM v_metrica_concentracion_convocante m WHERE m.libro = 'concesiones' ORDER BY 1 DESC LIMIT 5
+   modelo [error]: SELECT convocante_id, COUNT(DISTINCT nif_beneficiario) AS beneficiarios FROM v_concesion_rollup WHERE valid_to IS NULL GROUP BY convocante_id ORDER BY beneficiarios DESC LIMIT 5 · column "valid_to" does not exist
+LINE 1: ...o) AS beneficiarios FROM v_concesion_rollup WHERE valid_to I...
+                                                             ^
+p14: acierto (intento 1, 3.61 s)
+p16: acierto (intento 1, 4.12 s)
+p17: acierto (intento 1, 3.54 s)
+p19: acierto (intento 1, 3.72 s)
+p20: acierto (intento 2, 10.05 s)
+   revisión: intento 1: nombre comparado tal cual
+p22: acierto (intento 1, 4.97 s)
+p23: acierto (intento 1, 2.35 s)
+p25: acierto (intento 1, 3.33 s)
+p26: acierto (intento 1, 3.51 s)
+p28: acierto (intento 2, 9.88 s)
+   revisión: intento 1: nombre comparado tal cual
+p29: fallo (intento 1, 4.46 s)
+   pregunta: ¿Cuánta ayuda equivalente concedió el convocante que más concedió, y cuánta se concedió en total?
+   referencia: SELECT max(euros) AS euros_mayor, sum(euros) AS euros_total FROM v_metrica_concentracion_convocante WHERE libro = 'concesiones'
+   modelo [filas]: SELECT convocante_id, euros_top1, euros_top3, euros FROM v_metrica_concentracion_convocante WHERE libro = 'concesiones' ORDER BY euros DESC LIMIT 1
+p31: acierto (intento 1, 1.09 s)
+p32: acierto (intento 1, 1.18 s)
+primer intento 14/22 · con reintento 18/22
+latencia mediana 3.8 s · máxima 10.1 s
+abstención: sin referencia y sin SQL 3/3 · sin referencia y con SQL 0/3 · con referencia y sin SQL 0/19
+modelo descargado; /api/ps vacío

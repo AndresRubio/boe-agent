@@ -4,11 +4,12 @@ unidad O1, diseño `2026-09-23-unidad-o1-cola-design.md` §2.1 y §4).
 Cada CHECK salta con su nombre, la clave primaria rechaza el mismo día
 encolado dos veces, y `en_curso ⇔ reclamada_en` se comprueba en las dos
 direcciones: un reclamo sin hora y una hora sin reclamo. Con un control
-positivo delante -- los cinco estados entran --, porque sin él toda la clase
-de rechazos pasaría porque no entra nada. Y con el mismo cierre que
-`tests/db/test_observaciones_boe_esquema.py`: la lista de restricciones que
-este fichero clasifica se compara contra `pg_constraint`, para que una CHECK
-añadida sin clasificar no pase inadvertida.
+positivo delante -- la fila por defecto entra, por las dos fuentes --, porque
+sin él toda la clase de rechazos pasaría porque no entra nada; lo demás que
+tiene que entrar lo escribe `db/cola.py` en `tests/db/test_cola.py`. Y con el
+mismo cierre que `tests/db/test_observaciones_boe_esquema.py`: la lista de
+restricciones que este fichero clasifica se compara contra `pg_constraint`,
+para que una CHECK añadida sin clasificar no pase inadvertida.
 
 Los INSERT son crudos, sin pasar por `db/cola.py` (que llega en la tarea 2):
 lo que se comprueba aquí es que la BASE rechaza, no que el módulo se acuerde
@@ -20,7 +21,6 @@ from __future__ import annotations
 import psycopg
 import pytest
 
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 
 pytestmark = pytest.mark.db
 
@@ -54,9 +54,8 @@ ESTADOS = ("pendiente", "en_curso", "hecho", "fallido", "dead_letter")
 
 
 @pytest.fixture
-def conn(conexion_bd):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+def conn(conexion_migrada):
+    return conexion_migrada
 
 
 def _fila(conn, **cambios):
@@ -109,18 +108,6 @@ class TestLasColumnas:
             )
             assert cur.fetchone() == ("pendiente", 0, None, None, True, True)
 
-    def test_la_clave_primaria_es_fuente_y_ventana(self, conn):
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT a.attname FROM pg_index i"
-                " JOIN pg_class t ON t.oid = i.indrelid"
-                " JOIN unnest(i.indkey) WITH ORDINALITY AS k(attnum, n) ON true"
-                " JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum"
-                " WHERE t.relname = %s AND i.indisprimary ORDER BY k.n",
-                (TABLA,),
-            )
-            assert [f[0] for f in cur.fetchall()] == ["fuente", "ventana"]
-
     def test_el_indice_de_lo_reclamable_es_parcial(self, conn):
         with conn.cursor() as cur:
             cur.execute(
@@ -138,23 +125,20 @@ class TestLasColumnas:
             assert f"'{estado}'" not in definicion, definicion
 
 
-class TestLosCincoEstadosEntran:
+class TestElControlPositivo:
     """Control positivo: sin él, la clase de rechazos pasaría porque no
-    entra nada."""
+    entra nada. La fila por defecto de `_fila` entra, por las dos fuentes y
+    el mismo día -- la clave es `(fuente, ventana)`, no la ventana sola.
 
-    @pytest.mark.parametrize("estado", [e for e in ESTADOS if e != "en_curso"])
-    def test_un_estado_sin_reclamo_entra(self, conn, estado):
-        _fila(conn, estado=estado)
-
-    def test_en_curso_entra_con_su_hora_de_reclamo(self, conn):
-        _fila(conn, estado="en_curso", reclamada_en="2026-09-23T10:00:00Z")
+    Los cinco estados, el reclamo con su hora y el fallo con su error y sus
+    intentos los escribe `db/cola.py` en `tests/db/test_cola.py`, y una CHECK
+    que los rechazara pone aquellos tests en rojo (comprobado quitando cada
+    estado del conjunto, prohibiendo `ultimo_error` y acotando `intentos`).
+    """
 
     def test_las_dos_fuentes_entran_el_mismo_dia(self, conn):
         _fila(conn, fuente="bdns")
         _fila(conn, fuente="boe")
-
-    def test_un_fallo_entra_con_su_error_y_sus_intentos(self, conn):
-        _fila(conn, estado="fallido", intentos=3, ultimo_error="TransportError")
 
 
 class TestCadaCheckSalta:

@@ -18,4 +18,4 @@ See also [../ingestion/](../ingestion/README.md) and [../storage/](../storage/RE
 
 Almost everything here is a **join or a mapping**, not an inference. `finalidad`, CPV, `forma_juridica` and `instrumento` all arrive coded from the source at 100% coverage.
 
-Exactly one derived value is genuinely uncertain — the **award route** — and it gets a labelled evaluation set, a measured error rate, and error bars on every figure it produces.
+Exactly one derived value is uncertain: the **award route**. It gets a labelled evaluation set, a measured error rate, and error bars on every figure it produces.

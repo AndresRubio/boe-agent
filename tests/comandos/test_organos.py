@@ -17,7 +17,6 @@ from decimal import Decimal
 import pytest
 
 from boe_agent.comandos import organos
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 
 pytestmark = pytest.mark.db
 
@@ -122,11 +121,11 @@ class TestElOrdenDeLasTransacciones:
 
         assert _tabla_existe(cli, "organo")
 
+    @pytest.mark.usefixtures("conexion_migrada")
     def test_confirma_la_proyeccion_tras_escribirla(self, cli):
         """Las filas que escribe `proyectar_organos` tienen que quedar
         confirmadas, no sólo visibles en la propia sesión: un `rollback`
         posterior a `_main` no debe poder deshacerlas."""
-        aplicar(cli, DIRECTORIO_POR_DEFECTO)
         _sembrar_contratos(cli, FILAS)
         cli.commit()
 
@@ -170,10 +169,10 @@ class TestElOrdenDeLasTransacciones:
 
 @pytest.mark.usefixtures("cli")
 class TestLaFraseQueLeeElOperador:
+    @pytest.mark.usefixtures("conexion_migrada")
     def test_cada_cuota_nombra_su_poblacion(self, cli, capsys):
         """1/12 [órganos vigentes] y 1/30 [contratos vigentes] son dos
         afirmaciones distintas y se leen igual sin el corchete."""
-        aplicar(cli, DIRECTORIO_POR_DEFECTO)
         _sembrar_contratos(cli, FILAS)
         cli.commit()
 
@@ -186,10 +185,10 @@ class TestLaFraseQueLeeElOperador:
             "cobertura: 2/2 = 100.000%  [contratos vigentes con órgano" in salida
         ), salida
 
+    @pytest.mark.usefixtures("conexion_migrada")
     def test_las_dos_coberturas_salen_en_dos_lineas(self, cli, capsys):
         """`nif_organo` es nullable: cobertura y contratos-con-órgano son
         dos cuotas y no una, con dos denominadores distintos."""
-        aplicar(cli, DIRECTORIO_POR_DEFECTO)
         _sembrar_contratos(cli, FILAS)
         cli.commit()
 
@@ -204,10 +203,10 @@ class TestLaFraseQueLeeElOperador:
         assert len(lineas_con_organo) == 1, salida
         assert "contratos con órgano: 2/2 = " in salida, salida
 
+    @pytest.mark.usefixtures("conexion_migrada")
     def test_publica_cuantos_dominios_distintos_ha_visto(self, cli, capsys):
         """No hay CHECK sobre `dominio_politica` (design DS7-4): lo que hay
         es esta cifra, para que un tercer valor se vea el día que llegue."""
-        aplicar(cli, DIRECTORIO_POR_DEFECTO)
         _sembrar_contratos(cli, FILAS)
         cli.commit()
 

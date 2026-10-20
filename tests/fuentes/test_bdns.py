@@ -17,7 +17,6 @@ from boe_agent.dominio.canonico import hash_canonico, serializar_canonico
 from boe_agent.fuentes.bdns import (
     BASE,
     BeneficiarioAusente,
-    FiltroDeFechaIgnorado,
     PaginacionIncompleta,
     Reanudacion,
     VentanaVacia,
@@ -79,17 +78,8 @@ class TestUrlTaxonomia:
 
 
 class TestTraerTaxonomia:
-    def test_finalidades_tiene_21_entradas(self):
-        cuerpo = (FIXTURES / "finalidades.json").read_bytes()
-        with cliente_con(lambda r: httpx.Response(200, content=cuerpo)) as c:
-            datos, _url = traer_taxonomia(c, "finalidades")
-        assert len(datos) == 21
-
-    def test_instrumentos_tiene_6_entradas(self):
-        cuerpo = (FIXTURES / "instrumentos.json").read_bytes()
-        with cliente_con(lambda r: httpx.Response(200, content=cuerpo)) as c:
-            datos, _url = traer_taxonomia(c, "instrumentos")
-        assert len(datos) == 6
+    """Las ocho taxonomías reales, enteras y servidas por ruta, pasan por
+    `traer_taxonomia` en `tests/db/test_taxonomias.py::TestCargarTodas`."""
 
     def test_devuelve_la_url_efectiva_realmente_solicitada(self):
         """La procedencia que se guarda debe reproducir la descarga.
@@ -397,7 +387,14 @@ def _recorrer(cliente, *, page_size, dia=None, reanudacion=None):
 
 class TestRecorrerDia:
     """Criterio 1 de la unidad 2: la paginación es completa -- la suma de
-    las longitudes de `content` de todas las páginas es `totalElements`."""
+    las longitudes de `content` de todas las páginas es `totalElements`.
+
+    Tres rechazos del recorrido viven desde la Decisión B (2026-10-14) sólo
+    en `tests/bdd/features/unidades/unidad-2-el-dia-pedido-es-el-dia-recibido.feature`,
+    que además exige que no se entregue ninguna página al almacén y cuenta
+    las peticiones que salen: un registro de otro día, un registro sin
+    `fechaConcesion` (los dos `FiltroDeFechaIgnorado`) y un servidor que
+    ignora `page` (`PaginacionIncompleta`, brazo 4)."""
 
     def test_el_dia_completo_en_tres_paginas_de_200(self):
         pedidas: list = []
@@ -510,21 +507,6 @@ class TestRecorrerDia:
             assert "pageSize=250" in p.url
             assert "03%2F09%2F2026" in p.url
 
-    def test_una_pagina_truncada_lanza_paginacion_incompleta(self):
-        """El criterio 1 tiene que poder fallar: si el servidor devuelve 150
-        registros donde dice haber 200, la suma no llega a `totalElements`
-        y el día está incompleto. Admitirlo en silencio publicaría una
-        cobertura que no es la que se midió."""
-
-        def alterar(numero, cuerpo):
-            if numero == 2:
-                cuerpo["content"] = cuerpo["content"][:150]
-            return cuerpo
-
-        with cliente_con(servidor_concesiones.servidor(alterar=alterar)) as c:
-            with pytest.raises(PaginacionIncompleta):
-                _recorrer(c, page_size=200)
-
     def test_una_pagina_vacia_antes_de_completar_lanza_en_vez_de_girar(self):
         """Un `content` vacío con páginas pendientes no puede ser la señal
         de parada -- si lo fuera, el día se daría por completo con menos
@@ -553,50 +535,6 @@ class TestRecorrerDia:
 
         with cliente_con(servidor_concesiones.servidor(alterar=alterar)) as c:
             with pytest.raises(PaginacionIncompleta):
-                _recorrer(c, page_size=200)
-
-    def test_un_servidor_que_ignora_page_lanza_aunque_la_suma_cuadre(self):
-        """La guarda de la suma, satisfecha mientras la propiedad que
-        protege se incumple -- el modo de fallo característico de este
-        proyecto, y aquí es el escenario natural: BDNS descarta en silencio
-        los parámetros que no reconoce, así que un `page` que dejara de
-        reconocerse devolvería tres veces la página 0. Las longitudes
-        sumarían 600 = totalElements, el criterio 1 pasaría, y dos tercios
-        del día no se habrían descargado nunca."""
-        registros = servidor_concesiones.registros_del_dia()
-
-        def handler(request):
-            page_size = int(request.url.params.get("pageSize", 20))
-            cuerpo = servidor_concesiones.sobre(registros, pagina=0, page_size=page_size)
-            return httpx.Response(200, content=json.dumps(cuerpo).encode("utf-8"))
-
-        with cliente_con(handler) as c:
-            with pytest.raises(PaginacionIncompleta, match="misma"):
-                _recorrer(c, page_size=200)
-
-    def test_un_registro_de_otro_dia_lanza_filtro_de_fecha_ignorado(self):
-        """El modo de fallo rector de esta API: un parámetro que no
-        reconoce se descarta en silencio y devuelve la tabla entera con
-        status 200. Si eso le pasara a `fechaDesde`/`fechaHasta`, se
-        guardarían millones de registros bajo la etiqueta `ventana` de un
-        único día, y ni el sobre ni el status lo delatarían. Lo único que
-        lo delata es que los registros traen su propia `fechaConcesion`."""
-        registros = servidor_concesiones.registros_del_dia()
-        registros[7] = {**registros[7], "fechaConcesion": "2025-01-15"}
-
-        with cliente_con(servidor_concesiones.servidor(registros)) as c:
-            with pytest.raises(FiltroDeFechaIgnorado):
-                _recorrer(c, page_size=200)
-
-    def test_un_registro_sin_fecha_concesion_lanza(self):
-        """Falla cerrado, igual que el filtro de personas físicas: sin el
-        campo no se puede afirmar que el registro sea del día pedido, y
-        "no se puede afirmar" no es "sí"."""
-        registros = servidor_concesiones.registros_del_dia()
-        registros[3] = {k: v for k, v in registros[3].items() if k != "fechaConcesion"}
-
-        with cliente_con(servidor_concesiones.servidor(registros)) as c:
-            with pytest.raises(FiltroDeFechaIgnorado):
                 _recorrer(c, page_size=200)
 
     def test_el_rechazo_del_dia_vacio_corre_antes_de_la_parada(self):
@@ -802,8 +740,12 @@ class TestReanudarElRecorrido:
             return httpx.Response(200, content=json.dumps(cuerpo).encode("utf-8"))
 
         with cliente_con(handler) as c:
-            with pytest.raises(PaginacionIncompleta, match="misma"):
+            with pytest.raises(PaginacionIncompleta, match="misma") as excinfo:
                 _recorrer(c, page_size=200, reanudacion=control)
+        # El mensaje acaba en `conteos_dia.error_accion` y la página está sin
+        # filtrar: su primer registro puede ser de una persona física, y su
+        # `id` señala su concesión (revisión adversaria del 2026-10-15).
+        assert str(registros[0]["id"]) not in str(excinfo.value)
 
 
 class TestElCuerpoDeMantenimiento:

@@ -47,7 +47,7 @@ Feature: The cuota of no atribuidos is computable, and it is not zero
     Given the 2739 organisations of the day 2025-11-20 are current in L1
     When the entidad dimension is projected
     Then the entidades without nif are one per distinct idPersona of the concesiones without nif
-    And there is more than one of them, and none of them carries a fabricated nif
+    And there is more than one of them, and none of them carries a fabricated nif, forma_juridica or es_ute
 
   @db
   Scenario: The money of the no atribuidos is its own cuota, over ayuda_equivalente

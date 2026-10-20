@@ -11,7 +11,6 @@ import hashlib
 import pytest
 
 from boe_agent.db import documentos_integros as docs
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 
 pytestmark = pytest.mark.db
 
@@ -19,10 +18,9 @@ DOC = '<?xml version="1.0"?><documento><metadatos/></documento>'
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0009)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 def _guardar(conn, contenido=DOC, documento_id="BOE-B-2025-8957"):

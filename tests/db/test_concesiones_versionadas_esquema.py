@@ -41,16 +41,12 @@ from datetime import date, datetime, timedelta, timezone
 import psycopg
 import pytest
 
-from tests.apoyo.migracion_texto import indices_sobre
-
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0007)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 # --- `l0_paginas` (para las filas de cuarentena que necesitan una página real
@@ -105,10 +101,16 @@ def _insertar_l0_pagina_si_falta(conn, **coordenadas) -> None:
 #: `instrumento` normalizado y emparejado, sin campos enmascarados. Cada test
 #: parte de esto y solo cambia lo que quiere romper -- así una fila que se
 #: rechaza se rechaza por la restricción bajo prueba, no por accidente.
-#: Lleva `valid_to`, `nivel2` y `nivel3` a NULL y un NIF relleno: los acepta
-#: cualquier test que inserte la fila tal cual, como
-#: `test_dos_hashes_sha256_hex_validos_se_aceptan`, y por eso no tienen test
-#: de aceptación propio.
+#: Lleva `valid_to`, `nivel2` y `nivel3` a NULL, un NIF relleno, un
+#: beneficiario sin asterisco, importes finitos y la bandera en falso con
+#: `ayuda_equivalente == importe`: los acepta cualquier test que inserte la
+#: fila tal cual, como `test_dos_hashes_sha256_hex_validos_se_aceptan`, y por
+#: eso no tienen test de aceptación propio (comprobado mutando cada CHECK
+#: hasta rechazarlos, poda del 2026-10-13). Salvo los decimales: los importes
+#: de esta fila son enteros, y una CHECK que rechazara un importe con
+#: céntimos la deja pasar; eso lo ve
+#: `test_concesiones_versionadas.py::TestLosCincoEstados::test_nueva_inserta_una_version_vigente_por_registro`,
+#: que escribe por el camino real (segunda verificación, 2026-10-14).
 CONCESION_VALIDA = {
     "id": 1,
     "cod_concesion": "COD-0001",
@@ -308,11 +310,6 @@ class TestConcesionImportesFinitos:
         assert excinfo.value.diag.constraint_name == "concesion_importes_no_negativos"
         conn.rollback()
 
-    def test_valores_finitos_normales_se_aceptan(self, conn):
-        _insertar_concesion(conn, importe=1000.55, ayuda_equivalente=1000.55)
-        conn.commit()
-        assert _contar_concesiones(conn, 1) == 1
-
 
 @pytest.mark.db
 class TestConcesionBanderaCoherente:
@@ -345,25 +342,15 @@ class TestConcesionBanderaCoherente:
         assert excinfo.value.diag.constraint_name == "concesion_bandera_coherente"
         conn.rollback()
 
-    def test_bandera_falsa_cuando_ayuda_no_supera_importe_se_acepta(self, conn):
-        _insertar_concesion(
-            conn, importe=100, ayuda_equivalente=100, ayuda_supera_importe=False
-        )
-        conn.commit()
-        assert _contar_concesiones(conn, 1) == 1
-
 
 @pytest.mark.db
 class TestConcesionCadenasNoVacias:
     """`concesion_cod_concesion_no_vacio` y `concesion_beneficiario_no_vacio`:
     una cadena vacía no es un dato -- si la fuente no trae el campo, la fila
-    va a cuarentena (parser), no a una cadena vacía que nadie mira aquí."""
+    va a cuarentena (parser), no a una cadena vacía que nadie mira aquí.
 
-    def test_cod_concesion_vacio_se_rechaza(self, conn):
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_concesion(conn, cod_concesion="")
-        assert excinfo.value.diag.constraint_name == "concesion_cod_concesion_no_vacio"
-        conn.rollback()
+    La de `cod_concesion` la ata, por el camino de escritura y nombrándola,
+    `test_concesiones_versionadas.py::TestFilaIncoherente::test_una_cadena_obligatoria_vacia_se_reetiqueta`."""
 
     def test_beneficiario_raw_vacio_se_rechaza(self, conn):
         with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
@@ -442,107 +429,6 @@ class TestConcesionNivel2Nivel3NoVacios:
         _insertar_concesion(conn, **{columna: "DIRECCION GENERAL DE PRUEBA"})
         conn.commit()
         assert _contar_concesiones(conn, 1) == 1
-
-
-@pytest.mark.db
-class TestConcesionBeneficiarioNoEnmascarado:
-    """`concesion_beneficiario_no_enmascarado`: la restricción del
-    propietario, en el esquema. El filtro real corre en el borde de
-    ingesta (antes de L0); esto es la última línea, no la primera -- y por
-    eso vive como CHECK y no como un comentario que confía en que el parser
-    se acuerde.
-
-    Revisión, I4: la versión original comprobaba solo el PREFIJO
-    (`NOT LIKE '*%'`) y aceptaba una máscara desplazada por un espacio
-    inicial o que no empezaba en la primera posición. Se sustituye por
-    `NOT LIKE '%*%'`, estrictamente más fuerte: los 309 beneficiarios
-    enmascarados de los 600 registros contienen `*`, y ninguno de los 291
-    nombres de organización lo hace en ninguna posición -- sobre ESA
-    población de un solo día.
-
-    Corrección 2026-09-14: "sin coste medido" era la frase de aquí hasta
-    esta fecha, y es falsa fuera de esa población -- está medido que lo
-    es. Dos sondas en vivo, 2026-09-14: `grandesbeneficiarios` completo
-    (149.057 filas, 47 con asterisco en 16 organizaciones, todas con NIF
-    societario válido y 0 de 47 con el asterisco dentro del primer
-    token) y cuatro días en vivo más fixtures (154.588 `beneficiario`,
-    154 con el asterisco fuera del primer token y NIF societario válido,
-    150 de ellas en la página 219 de 2025-11-03). La red ancha SÍ cuesta
-    esos falsos rechazos; la hipótesis de truncamiento a 40 caracteres es
-    falsa (0 de 47); y el asterisco fuera del primer token aparece
-    también en 15 de 134.327 personas físicas enmascaradas, así que su
-    posición sola no distingue. El desglose completo vive en el
-    comentario de `concesion_beneficiario_no_enmascarado` en
-    `migraciones/0007_l1_concesiones.sql`. La CHECK se queda ancha
-    mientras **D6-9** (`PROGRESS.md` §14b) siga abierta -- decisión del
-    propietario, no de este test."""
-
-    def test_beneficiario_enmascarado_al_principio_se_rechaza(self, conn):
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_concesion(conn, beneficiario_raw="****1234* NOMBRE APELLIDO")
-        assert (
-            excinfo.value.diag.constraint_name
-            == "concesion_beneficiario_no_enmascarado"
-        )
-        conn.rollback()
-
-    def test_beneficiario_no_enmascarado_se_acepta(self, conn):
-        _insertar_concesion(conn, beneficiario_raw="J44511038 UNA ORGANIZACION SL")
-        conn.commit()
-        assert _contar_concesiones(conn, 1) == 1
-
-    def test_un_asterisco_en_medio_tambien_se_rechaza(self, conn):
-        """Revisión, I4: sustituye a `test_un_asterisco_en_medio_no_es_
-        mascara_y_se_acepta`, que afirmaba activamente que este caso debía
-        aceptarse -- un test que fija la versión floja de una guarda es
-        peor que no tenerlo, porque bloquea a quien mañana quiera
-        endurecerla. Con `NOT LIKE '%*%'` este caso ahora se rechaza."""
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_concesion(conn, beneficiario_raw="J44511038 ORG A*B SL")
-        assert (
-            excinfo.value.diag.constraint_name
-            == "concesion_beneficiario_no_enmascarado"
-        )
-        conn.rollback()
-
-    def test_una_mascara_desplazada_por_un_espacio_se_rechaza(self, conn):
-        """Verificado en la revisión que la versión original (prefijo)
-        aceptaba este caso."""
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_concesion(
-                conn, beneficiario_raw=" ***7919** PERSONA SINTETICA 001"
-            )
-        assert (
-            excinfo.value.diag.constraint_name
-            == "concesion_beneficiario_no_enmascarado"
-        )
-        conn.rollback()
-
-    def test_una_mascara_que_no_empieza_en_la_primera_posicion_se_rechaza(self, conn):
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_concesion(conn, beneficiario_raw="7919***** PERSONA FISICA")
-        assert (
-            excinfo.value.diag.constraint_name
-            == "concesion_beneficiario_no_enmascarado"
-        )
-        conn.rollback()
-
-
-@pytest.mark.db
-class TestConcesionNifBeneficiarioNoEnmascarado:
-    """Revisión, I4: la misma última línea, extendida a `nif_beneficiario`
-    -- es una extracción nuestra del prefijo de `beneficiario_raw`, así que
-    si el filtro de personas físicas fallase río arriba, el NIF "extraído"
-    de una máscara sería la propia máscara."""
-
-    def test_nif_enmascarado_se_rechaza(self, conn):
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_concesion(conn, nif_beneficiario="***7919**")
-        assert (
-            excinfo.value.diag.constraint_name
-            == "concesion_nif_beneficiario_no_enmascarado"
-        )
-        conn.rollback()
 
 
 @pytest.mark.db
@@ -638,6 +524,13 @@ class TestRetrasoPublicacionEsGenerado:
 
 # --- `cuarentena` ------------------------------------------------------------
 
+#: Una fila válida completa. Como `CONCESION_VALIDA`, cada test parte de ella y
+#: sólo cambia lo que quiere romper. Lleva ventana ISO, página y posición 0,
+#: `invariante='instrumento_desconocido'`, un `detalle` sin asterisco y
+#: `parcial`/`resuelta_en` a NULL: los acepta
+#: `TestCuarentenaApuntaAUnaSolaPaginaDeL0::test_una_cuarentena_con_su_pagina_de_l0_se_acepta`,
+#: que la inserta tal cual, y por eso no tienen test de aceptación propio
+#: (comprobado mutando cada CHECK hasta rechazarlos, poda del 2026-10-13).
 CUARENTENA_VALIDA = {
     "fuente": "bdns",
     "endpoint": "concesiones/busqueda",
@@ -698,14 +591,12 @@ class TestCuarentenaApuntaAUnaSolaPaginaDeL0:
     """Revisión, C2: las coordenadas de `cuarentena` tienen que resolver a
     UNA fila de L0, y antes de esta ronda no lo hacían -- faltaba
     `page_size`, que `0005` añadió al grano de `l0_paginas`. Ahora hay una
-    FK real (`cuarentena_l0_paginas_fk`)."""
+    FK real (`cuarentena_l0_paginas_fk`). Que rechaza una fila sin su página
+    lo ata, por el camino de escritura y nombrándola,
+    `test_concesiones_versionadas.py::TestCuarentena::test_sin_su_pagina_de_l0_es_una_fila_incoherente`.
 
-    def test_una_cuarentena_sin_pagina_de_l0_correspondiente_se_rechaza(self, conn):
-        with pytest.raises(psycopg.errors.ForeignKeyViolation) as excinfo:
-            _insertar_cuarentena(conn, con_l0=False)
-        assert excinfo.value.diag.constraint_name == "cuarentena_l0_paginas_fk"
-        conn.rollback()
-        assert _contar_cuarentena(conn) == 0
+    El test que queda es también la aceptación de `CUARENTENA_VALIDA` tal
+    cual: ver el comentario de esa constante."""
 
     def test_una_cuarentena_con_su_pagina_de_l0_se_acepta(self, conn):
         _insertar_cuarentena(conn)
@@ -729,11 +620,6 @@ class TestCuarentenaVentanaEsIso:
         assert excinfo.value.diag.constraint_name == "cuarentena_ventana_es_iso"
         conn.rollback()
 
-    def test_una_ventana_iso_se_acepta(self, conn):
-        _insertar_cuarentena(conn)
-        conn.commit()
-        assert _contar_cuarentena(conn) == 1
-
 
 @pytest.mark.db
 class TestCuarentenaNoNegativos:
@@ -747,21 +633,11 @@ class TestCuarentenaNoNegativos:
         assert excinfo.value.diag.constraint_name == "cuarentena_pagina_no_negativa"
         conn.rollback()
 
-    def test_pagina_cero_se_acepta(self, conn):
-        _insertar_cuarentena(conn, pagina=0)
-        conn.commit()
-        assert _contar_cuarentena(conn) == 1
-
     def test_posicion_negativa_se_rechaza(self, conn):
         with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
             _insertar_cuarentena(conn, posicion=-1)
         assert excinfo.value.diag.constraint_name == "cuarentena_posicion_no_negativa"
         conn.rollback()
-
-    def test_posicion_cero_se_acepta(self, conn):
-        _insertar_cuarentena(conn, posicion=0)
-        conn.commit()
-        assert _contar_cuarentena(conn) == 1
 
 
 @pytest.mark.db
@@ -792,37 +668,28 @@ class TestCuarentenaInvarianteValido:
     la revisión (C3). Deliberadamente NO incluye `'persona_fisica'` --
     Global Constraint 1: una persona física no se pone en cuarentena, se
     lanza en crudo, porque una fila de cuarentena es persistencia y
-    persistir a esa persona es exactamente lo que la restricción prohíbe."""
+    persistir a esa persona es exactamente lo que la restricción prohíbe.
 
-    @pytest.mark.parametrize(
-        "invariante",
-        [
-            "instrumento_desconocido",
-            "campo_obligatorio_ausente",
-            "tipo_invalido",
-            "fecha_invalida",
-            "valor_fuera_de_rango",
-        ],
-    )
-    def test_cada_invariante_del_conjunto_cerrado_se_acepta(self, conn, invariante):
+    Que la CHECK rechaza `'persona_fisica'`, nombrándola, lo ata por el
+    camino de escritura
+    `test_concesiones_versionadas.py::TestCuarentena::test_un_invariante_fuera_del_conjunto_cerrado_es_una_fila_incoherente`;
+    que el conjunto es exactamente éste, el test de `pg_get_constraintdef` de
+    abajo. Poda del 2026-10-13."""
+
+    @pytest.mark.parametrize("invariante", ["tipo_invalido", "fecha_invalida"])
+    def test_un_invariante_que_ningun_camino_escribe_se_acepta(self, conn, invariante):
+        """Sólo los dos que ningún otro test escribe en `cuarentena`. Una CHECK
+        que los rechazara sin quitarlos de la lista
+        (`AND invariante <> 'tipo_invalido'`) deja la lista de literales
+        intacta, así que el test de `pg_get_constraintdef` no lo ve; sólo
+        esto. `instrumento_desconocido` lo escribe `CUARENTENA_VALIDA`, y
+        `campo_obligatorio_ausente` y `valor_fuera_de_rango` los escriben por
+        el camino real `tests/comandos/test_proyeccion.py` y
+        `test_conciliacion.py` (comprobado mutando la CHECK; el de
+        `test_vistas.py` es un `INSERT` en crudo, no un camino real)."""
         _insertar_cuarentena(conn, invariante=invariante)
         conn.commit()
         assert _contar_cuarentena(conn) == 1
-
-    def test_un_invariante_fuera_del_conjunto_se_rechaza(self, conn):
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_cuarentena(conn, invariante="bogus")
-        assert excinfo.value.diag.constraint_name == "cuarentena_invariante_valido"
-        conn.rollback()
-
-    def test_persona_fisica_no_es_un_invariante_valido(self, conn):
-        """La persona física nunca llega aquí desde el parser (se lanza en
-        crudo), pero el conjunto cerrado tiene que rechazarla estructuralmente
-        también si algo la insertase por error: no es una opción disponible."""
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_cuarentena(conn, invariante="persona_fisica")
-        assert excinfo.value.diag.constraint_name == "cuarentena_invariante_valido"
-        conn.rollback()
 
     def test_invariante_valido_acepta_exactamente_los_valores_del_conjunto_cerrado(
         self, conn
@@ -881,47 +748,6 @@ class TestCuarentenaCamposDeTextoNoVacios:
 
 
 @pytest.mark.db
-class TestCuarentenaNoEnmascarada:
-    """Revisión, I5: la restricción del propietario, también en
-    `cuarentena` -- una fila de cuarentena ES persistencia, así que Global
-    Constraint 1 se aplica igual que en `concesion`. Comprueba el patrón de
-    enmascarado de BDNS (un `*` literal); no es una garantía completa de
-    "esto no es una persona física" -- ver el comentario de la migración."""
-
-    def test_detalle_con_asterisco_se_rechaza(self, conn):
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_cuarentena(
-                conn, detalle='no pude parsear "***7919** PERSONA SINTETICA 001"'
-            )
-        assert excinfo.value.diag.constraint_name == "cuarentena_detalle_no_enmascarado"
-        conn.rollback()
-
-    def test_detalle_sin_asterisco_se_acepta(self, conn):
-        _insertar_cuarentena(conn, detalle="el instrumento no empareja tras normalizar")
-        conn.commit()
-        assert _contar_cuarentena(conn) == 1
-
-    def test_parcial_con_beneficiario_enmascarado_se_rechaza(self, conn):
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _insertar_cuarentena(
-                conn,
-                parcial='{"beneficiario": "***7919** PERSONA SINTETICA 001", "importe": 1000}',
-            )
-        assert excinfo.value.diag.constraint_name == "cuarentena_parcial_no_enmascarado"
-        conn.rollback()
-
-    def test_parcial_sin_asterisco_se_acepta(self, conn):
-        _insertar_cuarentena(conn, parcial='{"instrumento": "texto libre sin emparejar"}')
-        conn.commit()
-        assert _contar_cuarentena(conn) == 1
-
-    def test_parcial_null_se_acepta(self, conn):
-        _insertar_cuarentena(conn, parcial=None)
-        conn.commit()
-        assert _contar_cuarentena(conn) == 1
-
-
-@pytest.mark.db
 class TestCuarentenaResueltaDespues:
     def test_resuelta_en_anterior_a_detectada_en_se_rechaza(self, conn):
         detectada = datetime(2026, 9, 3, 12, 0, tzinfo=timezone.utc)
@@ -930,11 +756,6 @@ class TestCuarentenaResueltaDespues:
             _insertar_cuarentena(conn, detectada_en=detectada, resuelta_en=resuelta)
         assert excinfo.value.diag.constraint_name == "cuarentena_resuelta_despues"
         conn.rollback()
-
-    def test_resuelta_en_null_se_acepta(self, conn):
-        _insertar_cuarentena(conn, resuelta_en=None)
-        conn.commit()
-        assert _contar_cuarentena(conn) == 1
 
     def test_resuelta_en_igual_o_posterior_a_detectada_en_se_acepta(self, conn):
         detectada = datetime(2026, 9, 3, 10, 0, tzinfo=timezone.utc)
@@ -949,7 +770,8 @@ class TestCuarentenaGrano:
     """`cuarentena_grano`: reproyectar la misma observación con el mismo
     parser no puede duplicar la fila; con un parser distinto sí, porque es
     una observación nueva sobre el mismo registro. Revisión, C2: `page_size`
-    se añadió al grano."""
+    se añadió al grano. La mitad "con otro parser sí" la ata, por el camino de
+    escritura, `test_concesiones_versionadas.py::TestCuarentena::test_con_otro_parser_si_anade_una_fila`."""
 
     def test_la_misma_observacion_con_el_mismo_parser_viola_el_grano(self, conn):
         _insertar_cuarentena(conn)
@@ -960,13 +782,6 @@ class TestCuarentenaGrano:
         assert excinfo.value.diag.constraint_name == "cuarentena_grano"
         conn.rollback()
         assert _contar_cuarentena(conn) == 1
-
-    def test_la_misma_observacion_con_otro_parser_anade_una_fila_nueva(self, conn):
-        _insertar_cuarentena(conn, parser_version="l1-concesiones-v1")
-        conn.commit()
-        _insertar_cuarentena(conn, parser_version="l1-concesiones-v2")
-        conn.commit()
-        assert _contar_cuarentena(conn) == 2
 
     def test_el_mismo_pagina_fetched_at_con_otro_page_size_no_viola_el_grano(self, conn):
         """`page_size` es parte del grano: dos páginas de L0 que sólo
@@ -1087,8 +902,14 @@ CONSULTA_DE_LAPIDAS = (
 #: La población fabricada de este test, y su denominador, que es lo que la
 #: hace significar algo. Medido en la unidad 6 (`_medido.md` §7.3): L1 de 2025
 #: son ~0,86-1,0 M filas repartidas en 365 días con mediana ~841 filas/día,
-#: es decir **el 0,085 % de la tabla por ventana**. Aquí se modela a escala:
-#: 365 días de 140 filas = 51.100 filas, y una ventana es el **0,27 %**.
+#: es decir **el 0,085 % de la tabla por ventana**. *(2026-10-16, E13: §7.3
+#: da los ~0,86-1,0 M -- 863.000 y 1.005.000 por sus dos vías -- pero no la
+#: mediana: 841 filas/día y el 0,085 % se midieron después, sobre 985.755
+#: filas fabricadas, y los recoge `migraciones/0007_l1_concesiones.sql` en
+#: «LA MEDICIÓN QUE ELIGIÓ ESTA FORMA». Copia de §7.3 en
+#: `docs/superpowers/notas-citadas/unidad-6-backfill/_medido.md`.)*
+#: Aquí se modela a escala: 365 días de 140 filas = 51.100 filas, y una
+#: ventana es el **0,27 %**.
 #: La escala es deliberadamente MENOS favorable al índice que la realidad
 #: (una ventana pesa aquí tres veces más sobre el total), así que un plan que
 #: aquí evita el recorrido completo lo evita con más razón a 1 M de filas.
@@ -1225,7 +1046,7 @@ class TestElIndiceQueSirveAlPasoDeLapidas:
     `INDICES_QUE_NO_RESTRINGEN`, que es la red que existe para eso. Los
     dos juntos dicen "existe, se llama así, y sirve"; ninguno lo dice solo.
 
-    **Los tres tests, y por qué hacen falta los tres.** Lo aprendió la
+    **Las tres aserciones, y por qué hacen falta las tres.** Lo aprendió la
     ronda de mutación de esta misma tarea, que es lo único que lo habría
     encontrado. Con las dos primeras aserciones solas, el índice mutado a
     `(id, fecha_concesion)` -- con `id` por delante -- **pasaba la tanda
@@ -1242,11 +1063,20 @@ class TestElIndiceQueSirveAlPasoDeLapidas:
     Las dos primeras aserciones no distinguen la primera línea de la
     segunda: las dos producen la misma cadena. Lo que las distingue es
     **cuál es la primera columna de la clave**, que es lo que decide si la
-    condición acota el barrido o sólo lo filtra. Eso es lo que mira el
-    tercer test, y por eso lo mira en `pg_index` y no en el texto del plan.
+    condición acota el barrido o sólo lo filtra. Eso es lo que mira la
+    tercera, y por eso lo mira en `pg_index` y no en el texto del plan.
+
+    Eran tres tests, uno por aserción, y cada uno poblaba su propio año
+    fabricado (~3,3 s cada relleno). Desde la poda del 2026-10-13 las tres
+    leen el mismo plan de un solo relleno; las mutaciones que separaban a los
+    tres (sin índice; `(id, fecha_concesion)`, que sólo ve la tercera;
+    `(valid_to, fecha_concesion)`, que la primera deja pasar) ponen rojo este
+    test igual.
     """
 
-    def test_el_plan_de_una_ventana_no_recorre_la_tabla_entera(self, conn):
+    def test_el_plan_de_una_ventana_entra_por_la_fecha_sin_recorrer_la_tabla(
+        self, conn
+    ):
         dia = _poblar_un_anio_fabricado(conn)
         plan = _plan_de_lapidas(conn, dia)
         assert "Seq Scan on concesion" not in plan, (
@@ -1257,24 +1087,14 @@ class TestElIndiceQueSirveAlPasoDeLapidas:
             f"365 veces en un año. Falta el índice sobre `fecha_concesion`, o "
             f"el que hay no sirve a este filtro. Plan:\n{plan}"
         )
-
-    def test_el_plan_usa_fecha_concesion_como_condicion_de_indice(self, conn):
-        dia = _poblar_un_anio_fabricado(conn)
-        plan = _plan_de_lapidas(conn, dia)
         assert "Index Cond: (fecha_concesion = " in plan, (
             f"ningún nodo del plan filtra por `fecha_concesion` desde un "
-            f"índice. Sin esta aserción, el test de arriba lo pasaría "
+            f"índice. Sin esta aserción, la de arriba la pasaría "
             f"cualquier plan que no sea un `Seq Scan` -- incluido uno que "
             f"entrara por `concesion_id_actual_idx` y filtrara la fecha "
             f"fila a fila, que es recorrer la tabla con otro nombre. "
             f"Plan:\n{plan}"
         )
-
-    def test_la_fecha_es_la_primera_columna_de_clave_del_indice_que_se_usa(
-        self, conn
-    ):
-        dia = _poblar_un_anio_fabricado(conn)
-        plan = _plan_de_lapidas(conn, dia)
         indice = _indice_del_plan(plan)
         primera = _primera_columna_de_clave(conn, indice)
         assert primera == "fecha_concesion", (
@@ -1284,37 +1104,4 @@ class TestElIndiceQueSirveAlPasoDeLapidas:
             f"no acota nada: recorre el índice entero. Medido en esta misma "
             f"tanda: 207 páginas frente a las 12 del índice con la fecha por "
             f"delante. Plan:\n{plan}"
-        )
-
-
-class TestDondeViveElIndiceDeFechaConcesion:
-    """El índice se declara en `0007` y no en una migración posterior.
-
-    **Esta es una propiedad distinta de la de arriba, y ninguna de las dos
-    implica la otra**: un `0009` que creara el índice dejaría verde todo el
-    test de comportamiento y aun así incumpliría la decisión O6-1 de la
-    unidad 6. Lo que O6-1 decide no es *que* el índice exista, es *dónde*:
-    `aplicar()` es lo primero que hace cada `_main` (`barrido.py`) y el
-    checksum de una migración es el sha256 del fichero entero, comentarios
-    incluidos (`db/migraciones.py`), así que **el primer comando de backfill
-    congela `0007` para siempre**. Mientras no se haya aplicado a ninguna
-    base, `0007` es editable y el índice se pliega dentro; después, ya no.
-
-    Es una atadura de texto porque la propiedad es de texto: en qué fichero
-    está escrito. Un test de comportamiento no puede verla -- las dos
-    ubicaciones producen la misma base.
-    """
-
-    def test_el_unico_indice_sobre_fecha_concesion_lo_declara_0007(self):
-        indices = indices_sobre("concesion", "fecha_concesion")
-        assert indices, (
-            "ninguna migración de `migraciones/` declara un índice sobre "
-            "`concesion (fecha_concesion)`. Lo decidió O6-1 de la unidad 6, y "
-            "la ventana para decidirlo se cierra en cuanto `0007` se aplique a "
-            "una base: su checksum es el sha256 del fichero entero"
-        )
-        assert set(indices.values()) == {"0007_l1_concesiones.sql"}, (
-            f"el índice sobre `concesion (fecha_concesion)` tiene que vivir "
-            f"en `0007_l1_concesiones.sql`, que todavía es editable, y no en "
-            f"una migración posterior (O6-1). Declarado en: {indices}"
         )

@@ -41,6 +41,7 @@ from collections.abc import Collection
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import psycopg
 import pytest
@@ -66,7 +67,6 @@ from boe_agent.db.concesiones_versionadas import (
     poner_en_cuarentena,
     vigentes,
 )
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes.bdns import es_persona_fisica
 from boe_agent.parseo.concesiones import (
@@ -221,10 +221,9 @@ class EspiaSQL:
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0007)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 def _filas(conn, id_: int | None = None) -> list[dict]:
@@ -420,9 +419,10 @@ class TestElPlanDeEscritura:
     """`_planificar` es la decisión sin la ejecución: recibe las
     escribibles y lo vigente por id, y devuelve qué se escribe, con qué
     estado y qué versión cierra. No abre ninguna conexión, así que los
-    cuatro desenlaces se pueden afirmar sin Postgres -- y la tabla
-    `_ESTADO_POR_HASHES` que los decide se comprueba entera, para que
-    ninguna de las cuatro combinaciones quede implícita.
+    cuatro desenlaces se pueden afirmar sin Postgres -- y cada una de las
+    cuatro claves de `_ESTADO_POR_HASHES` tiene aquí su test con su estado
+    exacto: una combinación que faltara sería un `KeyError` en el suyo, y
+    un valor equivocado, una aserción en rojo.
 
     **Mutación obligatoria**: la misma que la clase de arriba -- poner
     `(True, False)` a `sin_cambios` en la tabla -- y además la que sólo
@@ -499,15 +499,6 @@ class TestElPlanDeEscritura:
             (nueva.id, concesiones_versionadas.ESTADO_NUEVA),
             (corregida.id, concesiones_versionadas.ESTADO_CORREGIDA),
         ]
-
-    def test_la_tabla_de_estados_cubre_las_cuatro_combinaciones(self):
-        """Las claves son `(¿coincide content_hash?, ¿coincide fila_hash?)`
-        y tienen que estar las cuatro: una combinación ausente sería un
-        `KeyError` en mitad de una ventana, no un estado."""
-        tabla = concesiones_versionadas._ESTADO_POR_HASHES
-        assert set(tabla) == {(True, True), (True, False), (False, True), (False, False)}
-        assert set(tabla.values()) <= set(concesiones_versionadas._CONTADOR)
-        assert concesiones_versionadas.ESTADO_NUEVA not in tabla.values()
 
 
 # --- cero SQL en el camino sin cambios ---------------------------------------
@@ -788,11 +779,12 @@ class TestLoteVacio:
     **Mutación obligatoria**: quitar la guarda. El primer test se pone
     rojo, y sin ella el día entero queda con lápida."""
 
-    def test_un_lote_vacio_sobre_una_ventana_poblada_lanza(self, conn):
+    def test_un_lote_vacio_sobre_una_ventana_poblada_lanza(self, conn, monkeypatch):
         _guardar(conn, _parsear(_organizaciones(5)))
         conn.commit()
         antes = _filas(conn)
 
+        espia = EspiaSQL(monkeypatch)
         with pytest.raises(LoteVacio):
             guardar_concesiones(
                 conn,
@@ -810,27 +802,13 @@ class TestLoteVacio:
         # demostró moviendo la excepción detrás de las escrituras.
         conn.commit()
 
+        # Y ninguna sentencia de escritura emitida: comparar filas no ve una
+        # escritura que deja los mismos valores (`SET valid_to = valid_to`),
+        # el espía sí (poda del 2026-10-13: era un test aparte).
+        assert espia.escrituras() == []
         assert _filas(conn) == antes
         assert all(f["valid_to"] is None for f in _filas(conn))
         assert len(vigentes(conn, ventana=VENTANA)) == 5
-
-    def test_no_escribe_nada_al_lanzar(self, conn, monkeypatch):
-        _guardar(conn, _parsear(_organizaciones(5)))
-        conn.commit()
-
-        espia = EspiaSQL(monkeypatch)
-        with pytest.raises(LoteVacio):
-            guardar_concesiones(
-                conn,
-                ventana=VENTANA,
-                concesiones=[],
-                source_url_por_id={},
-                cuarentenar=Recolector(),
-                ids_cuarentenados=(),
-            )
-        conn.rollback()
-
-        assert espia.escrituras() == []
 
     def test_un_lote_vacio_sobre_una_ventana_vacia_no_es_un_error(self, conn):
         """No hay nada que destruir: el reparto vuelve a cero y no se
@@ -905,7 +883,9 @@ class TestVentanaAjena:
 
     **Mutación obligatoria**: quitar la guarda -> el primer test en rojo."""
 
-    def test_un_registro_de_otro_dia_lanza_y_no_deja_ninguna_lapida(self, conn):
+    def test_un_registro_de_otro_dia_lanza_y_no_deja_ninguna_lapida(
+        self, conn, monkeypatch
+    ):
         _guardar(conn, _parsear(_organizaciones(5)))
         conn.commit()
 
@@ -913,6 +893,7 @@ class TestVentanaAjena:
         ajeno[0]["id"] = 999_000_002
         ajeno[0]["fechaConcesion"] = OTRA_VENTANA
 
+        espia = EspiaSQL(monkeypatch)
         with pytest.raises(VentanaAjena):
             _guardar(conn, _parsear(ajeno))
         # Sin `rollback()`: ver `TestLoteVacio` y la revisión, N-1. Es la
@@ -921,25 +902,13 @@ class TestVentanaAjena:
         # incapaz de fallar.
         conn.commit()
 
+        # Ninguna sentencia de escritura, tampoco una que deje los mismos
+        # valores: ver `TestLoteVacio`.
+        assert espia.escrituras() == []
         filas = _filas(conn)
         assert len(filas) == 5
         assert [f["valid_to"] for f in filas] == [None] * 5
         assert len(vigentes(conn, ventana=VENTANA)) == 5
-
-    def test_no_escribe_nada_al_lanzar(self, conn, monkeypatch):
-        _guardar(conn, _parsear(_organizaciones(3)))
-        conn.commit()
-
-        ajeno = _organizaciones(1)
-        ajeno[0]["id"] = 999_000_003
-        ajeno[0]["fechaConcesion"] = OTRA_VENTANA
-
-        espia = EspiaSQL(monkeypatch)
-        with pytest.raises(VentanaAjena):
-            _guardar(conn, _parsear(ajeno))
-        conn.rollback()
-
-        assert espia.escrituras() == []
 
     def test_basta_un_registro_ajeno_entre_muchos_propios(self, conn):
         """El caso que de verdad se dará: la ventana entera bien y uno
@@ -1028,7 +997,17 @@ class TestFilaIncoherente:
         """El subconjunto tiene que serlo de verdad: si un nombre de
         `RESTRICCIONES_ESPEJADAS_EN_PYTHON` no estuviera en
         `RESTRICCIONES_DE_ESTE_CODIGO`, el test de completitud contra el
-        catálogo lo daría por no clasificado."""
+        catálogo lo daría por no clasificado.
+
+        **Y es el único que vigila el espejo cuando se renombra una CHECK**
+        (revisión adversaria de la ronda 2 de la poda, 2026-10-14; la ronda lo
+        había borrado como duplicado). El test de completitud obliga a poner el
+        nombre nuevo en `RESTRICCIONES_DE_ESTE_CODIGO`, `TestElEspejo` en
+        `CHECK_DE_MASCARA`, y nada obliga a ponerlo en este conjunto: con el
+        nombre viejo aquí, `_traducir` diagnosticaría esa CHECK como fallo de
+        este código y no como espejo que dejó de coincidir. Con
+        `cuarentena_detalle_no_enmascarad` en lugar del nombre real, sólo este
+        test se pone rojo."""
         assert (
             concesiones_versionadas.RESTRICCIONES_ESPEJADAS_EN_PYTHON <= concesiones_versionadas.RESTRICCIONES_DE_ESTE_CODIGO
         )
@@ -1442,58 +1421,6 @@ class TestEnterosQueNoCabenEnSuColumna:
         conn.commit()
         assert len(reparto["rechazos"]) == 1
 
-    def test_los_limites_coinciden_con_lo_que_acepta_la_base(self, conn):
-        """La igualdad valor a valor también para el rango, contra la
-        base: el espejo dice lo mismo que la columna."""
-        for campo, valor, cabe in [
-            ("id_persona", 2**63 - 1, True),
-            ("id_persona", 2**63, False),
-            ("instrumento", 2**31 - 1, True),
-            ("instrumento", 2**31, False),
-        ]:
-            minimo, maximo = concesiones_versionadas._RANGOS_ENTEROS[("concesion", campo)]
-            espejo_lo_acepta = minimo <= valor <= maximo
-            assert espejo_lo_acepta == cabe, (campo, valor)
-
-            rechazada = self._la_base_rechaza(conn, campo, valor)
-            assert espejo_lo_acepta == (not rechazada), (campo, valor)
-
-    def _la_base_rechaza(self, conn, campo: str, valor: int) -> bool:
-        columnas = {
-            "id": 1,
-            "cod_concesion": "C",
-            "fecha_concesion": "2026-09-03",
-            "fecha_alta": "2026-09-03",
-            "beneficiario_raw": "B",
-            "id_persona": 1,
-            "importe": 0,
-            "ayuda_equivalente": 0,
-            "ayuda_supera_importe": False,
-            "instrumento": 1,
-            "instrumento_raw": "i",
-            "id_convocatoria": 1,
-            "numero_convocatoria": "n",
-            "convocatoria": "c",
-            "nivel1": "N1",
-            "tiene_proyecto": False,
-            "content_hash": "a" * 64,
-            "fila_hash": "b" * 64,
-            "source_url": "u",
-            "parser_version": "p",
-        }
-        columnas[campo] = valor
-        marcas = ", ".join(f"%({c})s" for c in columnas)
-        try:
-            conn.execute(
-                f"INSERT INTO concesion ({', '.join(columnas)}) VALUES ({marcas})",
-                columnas,
-            )
-        except psycopg.errors.DataError:
-            conn.rollback()
-            return True
-        conn.rollback()
-        return False
-
 
 @pytest.mark.db
 class TestLaMascaraInicialGanaAlResto:
@@ -1733,7 +1660,25 @@ class TestElEspejoCoincideConElEsquema:
 
     "Refuse" incluye las dos maneras: `CheckViolation` (la máscara) y
     `DataError` (el `NUL`). Que el motor rechace por una vía o por otra no
-    cambia lo que el módulo tiene que saber, que es si puede escribirlo."""
+    cambia lo que el módulo tiene que saber, que es si puede escribirlo.
+
+    Una `CheckViolation`, en cambio, tiene que traer el nombre de la CHECK de
+    máscara de esa columna (`CHECK_DE_MASCARA`): es el nombre lo que
+    `_traducir` busca en `RESTRICCIONES_ESPEJADAS_EN_PYTHON`, y dos CHECK con
+    los nombres cruzados rechazarían los mismos valores con el catálogo igual
+    de completo. Lo afirmaban, valor a valor, los rechazos de
+    `test_concesiones_versionadas_esquema.py`, podados el 2026-10-13 a favor
+    de esta igualdad, que inserta en crudo los mismos valores. Desde el
+    2026-10-14 también los dos que no insertaba: la máscara con forma de NIF
+    sin espacios y el asterisco dentro de una palabra."""
+
+    #: La CHECK que tiene que rechazar el asterisco en cada columna espejada.
+    CHECK_DE_MASCARA = {
+        ("concesion", "beneficiario_raw"): "concesion_beneficiario_no_enmascarado",
+        ("concesion", "nif_beneficiario"): "concesion_nif_beneficiario_no_enmascarado",
+        ("cuarentena", "detalle"): "cuarentena_detalle_no_enmascarado",
+        ("cuarentena", "parcial"): "cuarentena_parcial_no_enmascarado",
+    }
 
     VALORES = [
         "J44511038 UNA ORGANIZACION SL",
@@ -1743,6 +1688,13 @@ class TestElEspejoCoincideConElEsquema:
         "7919***** ORGANIZACION",
         "TERMINA EN ASTERISCO *",
         "* EMPIEZA POR ASTERISCO",
+        # Los dos que faltaban (segunda verificación de los borrados de la
+        # ronda 2, 2026-10-14): una máscara con forma de NIF, sin espacios,
+        # que es lo que llega a `nif_beneficiario` (con una CHECK que dejara
+        # pasar el asterisco cuando no hay espacio, la tanda entera seguía
+        # verde), y un asterisco dentro de una palabra.
+        "***7919**",
+        "ORG A*B SL",
         "CON UN NUL EN MEDIO \x00 Y MAS TEXTO",
         "\x00EMPIEZA POR NUL",
     ]
@@ -1776,7 +1728,11 @@ class TestElEspejoCoincideConElEsquema:
             conn.execute(
                 f"INSERT INTO concesion ({', '.join(fila)}) VALUES ({marcas})", fila
             )
-        except (psycopg.errors.CheckViolation, psycopg.errors.DataError):
+        except psycopg.errors.CheckViolation as exc:
+            conn.rollback()
+            assert exc.diag.constraint_name == self.CHECK_DE_MASCARA[("concesion", columna)]
+            return True
+        except psycopg.errors.DataError:
             conn.rollback()
             return True
         conn.rollback()
@@ -1804,7 +1760,11 @@ class TestElEspejoCoincideConElEsquema:
             conn.execute(
                 f"INSERT INTO cuarentena ({', '.join(fila)}) VALUES ({marcas})", fila
             )
-        except (psycopg.errors.CheckViolation, psycopg.errors.DataError):
+        except psycopg.errors.CheckViolation as exc:
+            conn.rollback()
+            assert exc.diag.constraint_name == self.CHECK_DE_MASCARA[("cuarentena", columna)]
+            return True
+        except psycopg.errors.DataError:
             conn.rollback()
             return True
         conn.rollback()
@@ -2204,7 +2164,9 @@ def _insertar_l0_pagina(conn, *, pagina: int = 0, page_size: int = 200) -> None:
 
 
 def _cuarentenar(conn, **overrides) -> str:
-    argumentos = {
+    # `dict[str, Any]`: los valores van tal cual a `poner_en_cuarentena`,
+    # mezclados con `overrides`, que a propósito admite cualquier campo.
+    argumentos: dict[str, Any] = {
         "fuente": "bdns",
         "endpoint": "concesiones/busqueda",
         "ventana": VENTANA,
@@ -2435,6 +2397,85 @@ class TestMarcarResuelta:
         conn.rollback()
 
 
+@pytest.mark.db
+class TestMarcarSustituida:
+    """B3 (diseño `2026-10-15-revision-correcciones-design.md`, DR-3): una
+    fila que una proyección posterior de su ventana ha vuelto a juzgar desde
+    otra observación de L0, o con otro parser, se cierra -- pero no como
+    admitida. `resuelta_en` se pone igual que en `marcar_resuelta`, y el
+    `detalle` se queda con la nota que lo distingue, como ya hace una fila
+    reabierta."""
+
+    def _una_pendiente(self, conn):
+        _insertar_l0_pagina(conn)
+        _cuarentenar(conn)
+        conn.commit()
+        (fila,) = cuarentena_pendiente(conn)
+        return fila
+
+    def _leer(self, conn, id_cuarentena: int):
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT resuelta_en, detectada_en, detalle FROM cuarentena WHERE id = %s",
+                (id_cuarentena,),
+            )
+            return cur.fetchone()
+
+    def test_cierra_la_fila_y_le_cuelga_la_nota(self, conn):
+        fila = self._una_pendiente(conn)
+
+        concesiones_versionadas.marcar_sustituida(conn, id_cuarentena=fila.id)
+        conn.commit()
+
+        assert cuarentena_pendiente(conn) == []
+        resuelta_en, detectada_en, detalle = self._leer(conn, fila.id)
+        assert resuelta_en is not None and resuelta_en >= detectada_en
+        # El detalle de antes, entero, y la nota detrás: lo que se supo del
+        # registro no se pierde por cerrarlo.
+        assert detalle == fila.detalle + concesiones_versionadas.NOTA_SUSTITUIDA
+
+    def test_la_nota_dice_que_no_se_admitio_y_la_tabla_la_acepta(self):
+        # `cuarentena_detalle_no_enmascarado` rechaza un `*`, y Postgres no
+        # guarda un NUL en `text`: la nota no puede llevar ninguno de los dos,
+        # o cerrar la fila tiraría la ventana entera.
+        nota = concesiones_versionadas.NOTA_SUSTITUIDA
+        assert mascara.MASCARA not in nota
+        assert "\x00" not in nota
+        assert "sustituida" in nota and "no se admiti" in nota
+
+    def test_una_fila_ya_resuelta_no_se_toca(self, conn, monkeypatch):
+        """Ni `resuelta_en` ni el `detalle` se mueven, y no sale ninguna
+        escritura: una fila admitida no pasa a sustituida por una segunda
+        marca, y cerrar dos veces no reescribe cuándo se cerró."""
+        fila = self._una_pendiente(conn)
+        marcar_resuelta(conn, id_cuarentena=fila.id)
+        conn.commit()
+        antes = self._leer(conn, fila.id)
+
+        espia = EspiaSQL(monkeypatch)
+        concesiones_versionadas.marcar_sustituida(conn, id_cuarentena=fila.id)
+        conn.commit()
+
+        assert espia.escrituras() == []
+        assert self._leer(conn, fila.id) == antes
+
+    def test_un_id_que_no_existe_es_un_error_de_uso(self, conn):
+        with pytest.raises(ValueError):
+            concesiones_versionadas.marcar_sustituida(conn, id_cuarentena=424242)
+        conn.rollback()
+
+    def test_sin_transaccion_no_escribe(self, conn):
+        fila = self._una_pendiente(conn)
+        conn.rollback()  # la lectura de arriba dejó una transacción abierta
+        conn.autocommit = True
+        try:
+            with pytest.raises(ValueError):
+                concesiones_versionadas.marcar_sustituida(conn, id_cuarentena=fila.id)
+        finally:
+            conn.autocommit = False
+        assert [f.id for f in cuarentena_pendiente(conn)] == [fila.id]
+
+
 # --- completitud contra el catálogo -----------------------------------------
 
 
@@ -2450,7 +2491,10 @@ class TestCompletitudDeLosRangosEnteros:
     persiguiendo, aplicada a los tipos en vez de a las restricciones.
 
     La verdad está en el catálogo, así que se le pregunta: qué columnas de
-    `concesion` y `cuarentena` son de verdad enteras, y con qué ancho.
+    `concesion` y `cuarentena` son de verdad enteras, y con qué ancho. (La
+    comprobación valor a valor contra la base, en `TestEnterosQueNoCabenEnSuColumna`,
+    se podó el 2026-10-13: cada mutación de un rango o del tipo de una columna
+    que veía la pone roja también `test_cada_rango_coincide_con_el_ancho_de_su_tipo`.)
 
     **Las dos columnas `GENERATED ALWAYS AS IDENTITY` quedan fuera, y no
     por una lista de nombres escrita a mano**: se excluyen preguntando al
@@ -2652,6 +2696,12 @@ class TestCompletitudClasificacion:
 class TestUnIdPersonaNoPositivoVaACuarentena:
     """El espejo en Python de `concesion_id_persona_positivo`, que la
     revisión de costuras de la unidad 5 añadió a `0007` (C-1).
+
+    *(2026-10-16, E13: la revisión no la añadió. Su C-1 proponía cerrar la
+    costura en `_revisar_escribible` o en `_resolver`; la CHECK de `0007` es
+    decisión de la ronda de arreglo, que puso la defensa en tres sitios
+    (`tests/db/test_entidades.py::TestUnIdPersonaNoPositivo`). Copia de C-1 en
+    `docs/superpowers/notas-citadas/unidad-5-entidades/revision-rama-costuras.md`.)*
 
     **Esta clase existe porque la mutación la pidió.** Apagar la quinta
     comprobación de `_revisar_escribible` dejaba `tests/db/test_concesiones_versionadas.py` entero

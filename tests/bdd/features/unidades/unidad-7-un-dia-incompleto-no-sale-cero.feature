@@ -34,7 +34,7 @@ Feature: A día that is not whole never exits zero, and says with its denominado
     When the día 2025-03-12 is recogido from the línea de órdenes
     Then the código de salida is 1
     And the parte names the cifra 45 with its denominador 46
-    And the parte names BOE-B-2025-8957 as the one to ask for again
+    And the parte names BOE-B-2025-8957 as the 1 of 46 to ask for again
     And l0_documentos holds 45 anuncios of that día, counted with its own SELECT
 
   # El contrapeso. Sin él, un conductor que saliera 1 siempre cumple el

@@ -17,7 +17,6 @@ import psycopg
 import pytest
 
 from boe_agent.db import observaciones_boe as obs
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 
 pytestmark = pytest.mark.db
 
@@ -25,9 +24,8 @@ TABLA = "observaciones_boe"
 
 
 @pytest.fixture
-def conn(conexion_bd):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+def conn(conexion_migrada):
+    return conexion_migrada
 
 
 def _fila(conn, **cambios):
@@ -57,64 +55,25 @@ def _fila(conn, **cambios):
         )
 
 
-class TestLosCincoDesenlacesMedidosEntran:
-    """Control positivo, y calibrado sobre enero de 2025 (31 días, medidos el
-    2026-09-17 con 31 peticiones).
+class TestElControlPositivo:
+    """Control positivo: sin él, toda la clase de rechazos pasaría porque no
+    entra nada.
 
-    Los tres primeros son los tres desenlaces que el mes REALMENTE produjo;
-    los dos últimos no se observaron en enero y entran igual.
+    Calibrado sobre enero de 2025 (31 días, medidos el 2026-09-17 con 31
+    peticiones). `sin_5a`, `sin_edicion`, `incompleto` y el `fallo` sin
+    cifras entran por `registrar_observacion` en `test_observaciones_boe.py`
+    (`test_el_dia_sin_5a_declara_cero_y_no_es_lo_mismo`,
+    `test_el_dia_sin_edicion_queda_registrado_sin_cifras`,
+    `test_un_dia_incompleto_conserva_las_dos_cifras` y
+    `test_un_fallo_con_otro_diagnostico_escribe`), que una CHECK que los
+    rechazara pondría en rojo igual. Aquí quedan la fila por defecto de
+    `_fila`, de la que parten los rechazos de abajo, y el `fallo` que
+    conserva sus cifras, que ningún test del módulo escribe.
     """
 
     def test_un_dia_completo_entra(self, conn):
         # 24 de los 27 días de publicación llevaron sección 5A.
         _fila(conn)
-
-    def test_un_dia_con_edicion_y_sin_5a_entra_con_declarados_cero(self, conn):
-        """**La restricción que `0006` no pudo dar.**
-
-        3 de los 27 días de publicación de enero de 2025 (11%) publicaron
-        edición sin ninguna sección 5A: 2025-01-01, 2025-01-06 y
-        2025-01-07 -- un martes corriente, no festivo. Son observaciones con
-        ÉXITO cuyo conteo es cero, y `conteos_dia_total_elements_positivo`
-        las declara inescribibles en el libro de BDNS.
-
-        Esa restricción es exactamente por lo que este libro no puede ser
-        aquél, y este test es el que lo fija. Se comprueba
-        por COMPORTAMIENTO y no por el texto de las definiciones:
-        `observaciones_boe_desenlace_coherente` sí contiene un
-        `declarados > 0` -- para `completo` e `incompleto`, donde un cero
-        declarado sería el otro desenlace -- así que un test textual daría
-        rojo sobre una tabla correcta. Lo que hay que demostrar es que el día
-        real entra.
-        """
-        _fila(
-            conn, ventana="2025-01-07", desenlace="sin_5a",
-            sumario_id="BOE-S-2025-6", declarados=0, almacenados=0,
-        )
-
-    def test_un_dia_sin_edicion_entra_sin_sumario_y_sin_cifras(self, conn):
-        """Los 4 domingos de enero de 2025 (05, 12, 19 y 26) dieron 404.
-
-        Es el motivo entero de esta tabla: en `l0_documentos` un domingo no
-        deja nada, y `sin_edicion` y `nunca_intentado` son indistinguibles.
-        """
-        _fila(
-            conn, ventana="2025-01-05", desenlace="sin_edicion",
-            sumario_id=None, declarados=None, almacenados=None,
-        )
-
-    def test_un_dia_incompleto_entra(self, conn):
-        # No observado en enero de 2025: ningún anuncio declarado dejó de
-        # llegar. La rama existe por construcción del conjunto cerrado.
-        _fila(conn, desenlace="incompleto", declarados=42, almacenados=41)
-
-    def test_un_fallo_entra_con_su_diagnostico(self, conn):
-        # Tampoco observado en enero: ni un `SumarioIlegible`, ni limitación
-        # de ritmo a 1 petición/segundo.
-        _fila(
-            conn, desenlace="fallo", sumario_id=None,
-            declarados=None, almacenados=None, error="SumarioIlegible",
-        )
 
     def test_un_fallo_conserva_lo_que_llego_a_saber(self, conn):
         """El caso que `0006` tuvo que partir en dos columnas para no perder:

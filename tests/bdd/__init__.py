@@ -7,7 +7,9 @@ docstring de cada módulo, que es donde sirve para encontrar su spec:
     test_proyeccion.py          unidad 4: de L0 a L1, versionado y cuarentena
     test_entidades.py           unidad 5: la dimensión de entidades
     test_backfill.py            unidad 6: el relleno de 2025 y sus guardas
-    test_invariantes.py         los cuatro invariantes de diseño, transversales
+    test_invariantes.py         tres de los cuatro invariantes de diseño, transversales
+                                (el cuarto, "nada filtra hasta probarlo", es el test
+                                `red` tests/fuentes/test_filtros_diferenciales.py)
 
 `features/` cuelga de aquí y no de `tests/` porque `scenarios(...)` resuelve
 sus rutas contra el directorio del módulo que lo llama: los `.feature` viven

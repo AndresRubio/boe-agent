@@ -9,22 +9,58 @@ Aplicar migraciones congela sus checksums, comentarios incluidos, para
 siempre; ese gesto se reserva al propietario, no a quien sólo quiere leer
 una métrica.
 
-Uso: `python -m boe_agent.comandos.metricas` (sin argumentos).
+Uso: `python -m boe_agent.comandos.metricas [AAAA-MM [AAAA-MM]]`: sin meses,
+todo lo cargado; con uno, ese mes; con dos, de uno a otro, los dos incluidos
+(A8, DA8-1). Un mes mal escrito, un periodo al revés o más de dos argumentos
+salen con 2 y el uso, antes de medir ni de conectar.
 
 Invariantes:
+- Antes de la primera métrica, siempre, el bloque `## periodo: …` (DA8-4,
+  B8): qué meses se pidieron (o `todo lo cargado`), cómo se fecha cada libro,
+  y de los datos -- las filas de `v_cobertura` de `FIGURAS_DE_PERIODO` --
+  qué meses de BDNS se barrieron y qué días del BOE tienen sumario. Un mes
+  pedido sin datos en un libro (sin ventana barrida; sin ningún día con
+  sumario) sale diciéndolo en ese libro, nunca se omite; los meses seguidos
+  sin datos, en una sola línea con su cuenta (`cobertura.lineas_periodo`).
+- Con un periodo, las catorce vistas, `v_cobertura` y `v_cobertura_paginas`
+  lo leen de `SET LOCAL boe.periodo_desde` y `boe.periodo_hasta` (`0033`,
+  `0036`, `0039`), puestos en la MISMA transacción que todas las lecturas
+  (`lectura.leer_varias`). Una base sin `0036` sale con 2 nombrándola: sus
+  compañeras serían de todo lo cargado.
 - Cada vista sale como un bloque `## <vista> [<libro>] (N filas)`, con la
   cuenta VERDADERA, una línea con los nombres de columna (salvo
   `v_metrica_ruta`, que lleva su propia cabecera) y como mucho
   `MAXIMO_FILAS` filas (el resto, `… y M filas más`), e **inmediatamente
   después** `compañeras [<libro>]:` con TODAS las filas de `v_cobertura` de ese libro
-  (`ventana IS NULL`) en la forma de `comandos/cobertura.py`. Una métrica
-  sin sus compañeras no se imprime: las dos salen del mismo bucle.
+  (`ventana IS NULL`) en la forma de `comandos/cobertura.py`. Con un periodo,
+  ese bloque se parte en dos por la marca de la población (A8b, DA8b-6):
+  `compañeras [<libro>] (del periodo):` y `compañeras [<libro>] (de todo lo
+  cargado, no tienen fecha):`. Una métrica sin sus compañeras no se imprime:
+  las dos salen del mismo bucle.
+- Las compañeras de `v_cobertura_paginas` (`0039`) salen sólo en el bloque de
+  su vista, tras las de `v_cobertura` y en su misma cabecera
+  (`COMPANERAS_PROPIAS`): `lote sin CPV legible` tras `v_metrica_cpv`,
+  `adjudicatario sin marca PYME` tras `v_metrica_pyme`. Las doce vistas de
+  antes imprimen lo mismo que sin ellas.
 - Ninguna cuota sale como porcentaje suelto: `top1 = euros_top1/euros = %`,
   con `db.entidades.Cuota` como única definición del cociente. `hhi` se
   imprime tal cual, porque no tiene forma de par.
-- `AVISO_PRIORIDADES` va entre la cabecera de `v_metrica_composicion` y sus
-  filas; `NO_COMPUTABLES` cierra el informe: lo que falta se nombra, nunca
-  se imprime como cero.
+- Las tres vistas de contratos de `0035` (A5: el top-3 del órgano, la
+  dependencia del adjudicatario y los pares órgano→adjudicatario) van justo
+  detrás de `v_metrica_concentracion_organo`. El chat no las ve (diseño
+  `2026-10-17-unidad-a5-metricas-contratos-design.md` DA5-1); el informe y la
+  página `/metricas`, sí. Una base sin `0035` sale con 2 nombrándolas.
+- Las dos de `0039` (A2b+A3b: el CPV del anuncio y la marca PYME de cada
+  adjudicación) van justo detrás de `v_metrica_procedimiento`. El chat tampoco
+  las ve (diseño `2026-10-19-unidad-a2b-a3b-paginas-design.md` DAb-1). Una base
+  sin `0039` sale con 2 nombrándolas, con `v_cobertura_paginas`.
+- `AVISOS` pone su aviso entre la cabecera de su vista y sus filas:
+  `AVISO_PRIORIDADES` en `v_metrica_composicion`, `AVISO_CPV` (las filas del CPV
+  no se suman entre sí) y `AVISO_PYME` (sin la marca no es "no PYME").
+  `NO_COMPUTABLES` cierra el informe: lo que falta se nombra, nunca se
+  imprime como cero. Tras él, el comando imprime `ETIQUETA_COMPROMISOS`
+  (A9): las cifras son compromisos, no pagos. No es de `lineas_informe`: la
+  página `/metricas` la lleva de `base.html`, y con las dos saldría dos veces.
 - `v_metrica_ruta` (P5b) sale como horquilla: por nivel1, las cuatro rutas
   lado a lado en pares `n/N` y `e/E`, R5 y R6 debajo de la directa, **ningún
   porcentaje**, y debajo el error medido de `regex-v1` en cada conjunto de
@@ -43,13 +79,24 @@ Spec: `docs/superpowers/specs/2026-09-23-unidad-p7-metricas-design.md` §2.1.
 """
 
 import sys
+from collections.abc import Sequence
 from typing import NamedTuple
 
+# `comandos/cobertura.py`: los ayudantes puros de un comando hermano
+# (AGENTS.md): `lineas_periodo`, que también escribe el periodo de la ficha,
+# la marca de las compañeras que siguieron el periodo y su comprobación.
+from boe_agent.comandos.cobertura import MARCA_DEL_PERIODO, exigir_el_periodo, lineas_periodo
 from boe_agent.db.conexion import conectar
 from boe_agent.db.entidades import Cuota
-from boe_agent.db.lectura import FUNCION_DE_0029, exigir_funciones, leer
+from boe_agent.db.ficha import CONSULTA_PERIODO, FIGURAS_DE_PERIODO
+from boe_agent.db.lectura import leer_varias
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.dominio.clasificador_ruta import ORDEN_CLASES, VERSION, Evaluacion, evaluar
+from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
+
+# `dominio/periodo.py` (A8b): estaban aquí, y `web/app.py` los sigue nombrando
+# `metricas.Periodo`, `metricas.PeriodoNoValido` y `metricas.leer_periodo`.
+from boe_agent.dominio.periodo import LINEA_DE_FECHAS, Periodo, PeriodoNoValido, leer_periodo
 from boe_agent.dominio.ruta_concesion import (
     ConjuntoSinEtiquetar,
     cargar_prueba,
@@ -73,15 +120,26 @@ VISTAS = (
     "v_metrica_composicion",
     "v_metrica_fin_de_mes",
     "v_metrica_concentracion_organo",
+    # A5 (`0035`): las tres de contratos que el libro de concesiones ya tenía.
+    "v_metrica_concentracion_organo_top3",
+    "v_metrica_dependencia_adjudicatario",
+    "v_metrica_pares_organo_adjudicatario",
     "v_metrica_solapamiento",
     "v_metrica_procedimiento",  # S6b (`0026`): la mezcla de procedimientos.
+    # A2b+A3b (`0039`): el CPV del anuncio y la marca PYME, sólo en las páginas.
+    "v_metrica_cpv",
+    "v_metrica_pyme",
     "v_metrica_ruta",  # P5b (`0027`): la horquilla de la ruta de concesión.
 )
 
-#: Las vistas, `v_cobertura` y las tablas base que leen -- el grano es
-#: la tabla, por el mismo motivo que `comandos/cobertura.py` da.
+#: Las vistas, `v_cobertura`, `v_cobertura_paginas` y las tablas base que leen
+#: -- el grano es la tabla, por el mismo motivo que `comandos/cobertura.py` da.
+#: Las dos vistas auxiliares de `0039` (`v_cpv_anuncio`, `v_adjudicacion_pyme`)
+#: no están: las métricas las leen con los derechos de su dueño, y esta lista es
+#: la de los permisos del rol de las páginas (DAb-3).
 TABLAS_EXIGIDAS = VISTAS + (
     "v_cobertura",
+    "v_cobertura_paginas",
     "concesion",
     "convocante",
     "convocante_grafia",
@@ -101,40 +159,80 @@ LIBROS = {
     "v_metrica_composicion": ("concesiones", "contratos"),
     "v_metrica_fin_de_mes": ("concesiones",),
     "v_metrica_concentracion_organo": ("contratos",),
+    "v_metrica_concentracion_organo_top3": ("contratos",),
+    "v_metrica_dependencia_adjudicatario": ("contratos",),
+    "v_metrica_pares_organo_adjudicatario": ("contratos",),
     "v_metrica_solapamiento": ("contratos",),
     "v_metrica_procedimiento": ("contratos",),
+    "v_metrica_cpv": ("contratos",),
+    "v_metrica_pyme": ("contratos",),
     "v_metrica_ruta": ("concesiones",),
 }
 
 #: Las columnas tras `libro` y el orden de las filas, por vista.
 #:
+#: El orden es por dinero, de mayor a menor, con la clave como desempate
+#: (B13): `MAXIMO_FILAS` corta ahí, y por clave las filas impresas eran las
+#: de los ids más bajos, no las cifras más grandes; la clave hace que dos
+#: corridas coincidan. La composición va por libro y eje, y dentro de cada
+#: eje por dinero; el solapamiento, por los euros de contratos y después por
+#: los de concesiones, nunca sumados, ni para ordenar. `fin_de_mes` es una
+#: serie y va por mes; la ruta, en su orden fijo de nivel1. `NULLS LAST`: un
+#: dinero nulo no encabeza la lista (`DESC` los pondría primero).
+#:
 #: `euros_compartidos` (S9c, `0029`) es el dinero de los lotes con varios
 #: adjudicatarios, cada lote una vez: en el órgano, la parte de `euros` que
 #: ningún adjudicatario reparte (`euros_top1` y `hhi` son sólo del dinero
 #: propio); en el solapamiento, el de los lotes que el NIF comparte, que
-#: `euros_contratos` no incluye.
+#: `euros_contratos` no incluye. En la dependencia y en los pares (A5, `0035`)
+#: es lo mismo que en el solapamiento, por adjudicatario o por par: cada lote
+#: compartido una vez POR ADJUDICATARIO, así que nunca se suma a `euros` ni
+#: entre filas (un lote de 39 adjudicatarios contaría 39 veces).
+#:
+#: En `v_metrica_cpv` (A2b, `0039`) un anuncio con varios códigos cuenta en cada
+#: uno, así que `anuncios`, `lotes` y `euros` no se suman entre filas (DA2b-3):
+#: los totales, una vez por lote, son los de `v_metrica_procedimiento`. En
+#: `v_metrica_pyme` (A3b) cada lote tiene un comprador, y todo se suma entre
+#: filas (DA3b-2).
 COLUMNAS = {
     "v_metrica_concentracion_convocante": (
         ("convocante_id", "concesiones", "beneficiarios", "euros",
-         "euros_top1", "euros_top3", "hhi"), "convocante_id"),
+         "euros_top1", "euros_top3", "hhi"), "euros DESC NULLS LAST, convocante_id"),
     "v_metrica_dependencia_beneficiario": (
         ("clave", "concesiones", "convocantes", "euros",
-         "euros_convocante_principal", "convocante_principal"), "clave"),
+         "euros_convocante_principal", "convocante_principal"), "euros DESC NULLS LAST, clave"),
     "v_metrica_pares_repetidos": (
         ("convocante_id", "clave", "concesiones", "meses_distintos", "euros"),
-        "convocante_id, clave"),
-    "v_metrica_composicion": (("eje", "valor", "filas", "euros"), "libro, eje, valor"),
+        "euros DESC NULLS LAST, convocante_id, clave"),
+    "v_metrica_composicion": (
+        ("eje", "valor", "filas", "euros"), "libro, eje, euros DESC NULLS LAST, valor"),
     "v_metrica_fin_de_mes": (
         ("mes", "concesiones", "euros", "euros_ultimo_dia", "euros_ultimos_3_dias"), "mes"),
     "v_metrica_concentracion_organo": (
         ("nif_organo", "contratos", "adjudicatarios", "euros", "euros_sin_clave",
-         "euros_top1", "hhi", "euros_compartidos"), "nif_organo"),
+         "euros_top1", "hhi", "euros_compartidos"), "euros DESC NULLS LAST, nif_organo"),
+    "v_metrica_concentracion_organo_top3": (
+        ("nif_organo", "adjudicatarios", "euros", "euros_top3"),
+        "euros DESC NULLS LAST, nif_organo"),
+    "v_metrica_dependencia_adjudicatario": (
+        ("nif", "contratos", "organos", "euros", "euros_organo_principal", "organo_principal",
+         "euros_compartidos"), "euros DESC NULLS LAST, nif"),
+    "v_metrica_pares_organo_adjudicatario": (
+        ("nif_organo", "nif", "contratos", "anuncios", "meses_distintos", "euros",
+         "euros_compartidos"), "euros DESC NULLS LAST, nif_organo, nif"),
     "v_metrica_solapamiento": (
         ("nif", "contratos", "euros_contratos", "concesiones", "euros_concesiones",
-         "euros_compartidos"), "nif"),
+         "euros_compartidos"),
+        "euros_contratos DESC NULLS LAST, euros_concesiones DESC NULLS LAST, nif"),
     "v_metrica_procedimiento": (
         ("procedimiento_codigo", "procedimientos_raw", "anuncios", "lotes", "euros",
-         "euros_sin_clave"), "procedimiento_codigo"),
+         "euros_sin_clave"), "euros DESC NULLS LAST, procedimiento_codigo"),
+    "v_metrica_cpv": (
+        ("cpv_codigo", "cpv_etiquetas", "anuncios", "lotes", "euros"),
+        "euros DESC NULLS LAST, cpv_codigo"),
+    "v_metrica_pyme": (
+        ("nif_organo", "contratos", "contratos_pyme", "lotes", "lotes_pyme", "euros",
+         "euros_lotes_pyme", "euros_lotes_mixtos"), "euros DESC NULLS LAST, nif_organo"),
     "v_metrica_ruta": (
         ("version", "nivel1", "convocatorias", "euros",
          "convocatorias_concesion_directa", "euros_concesion_directa",
@@ -147,12 +245,25 @@ COLUMNAS = {
 
 #: Las columnas que son numerador de una cuota: `columna -> (etiqueta,
 #: denominador)`. Se imprimen como `etiqueta = n/d = %`, nunca sueltas.
+#:
+#: `v_metrica_cpv` no tiene par (DAb-3): la cuota de un código sobre todos los
+#: lotes invitaría a sumar las filas hasta un 100 %, y los códigos se solapan.
 PARES = {
     "v_metrica_concentracion_convocante": {
         "euros_top1": ("top1", "euros"), "euros_top3": ("top3", "euros")},
     "v_metrica_dependencia_beneficiario": {
         "euros_convocante_principal": ("principal", "euros")},
     "v_metrica_concentracion_organo": {"euros_top1": ("top1", "euros")},
+    "v_metrica_concentracion_organo_top3": {"euros_top3": ("top3", "euros")},
+    "v_metrica_dependencia_adjudicatario": {
+        "euros_organo_principal": ("principal", "euros")},
+    # A3b (DAb-3): un lote es PYME si lo son todos sus adjudicatarios, y mixto
+    # si unos sí y otros no; el resto de `euros` es de lotes sin ninguno marcado.
+    "v_metrica_pyme": {
+        "contratos_pyme": ("pyme", "contratos"),
+        "lotes_pyme": ("lotes_pyme", "lotes"),
+        "euros_lotes_pyme": ("euros_pyme", "euros"),
+        "euros_lotes_mixtos": ("mixtos", "euros")},
 }
 
 AVISO_PRIORIDADES = (
@@ -161,6 +272,36 @@ AVISO_PRIORIDADES = (
     "subvenciones: un gráfico de prioridades hecho sólo con subvenciones se\n"
     "equivoca en una dirección conocida, y tiene que decirlo donde se muestre."
 )
+
+AVISO_CPV = (
+    "AVISO: un anuncio con varios códigos CPV cuenta en cada uno de ellos, así que anuncios,\n"
+    "lotes y euros no se suman entre filas. Dentro de una fila cada lote cuenta una vez; los\n"
+    "totales, una vez por lote, están en v_metrica_procedimiento."
+)
+
+AVISO_PYME = (
+    "AVISO: pyme cuenta las adjudicaciones cuyo adjudicatario lleva la frase «El adjudicatario es\n"
+    "una PYME.» en el anuncio. El BOE no publica un «no»: sin la marca, el anuncio no lo dice de\n"
+    "ese adjudicatario, lo que no quiere decir que no sea PYME. lotes_pyme y euros_pyme son los\n"
+    "lotes con todos sus adjudicatarios marcados, y mixtos los que tienen unos marcados y otros no."
+)
+
+#: El aviso de cada vista que lo lleva, entre su cabecera y sus filas. Un
+#: elemento de varias líneas, como lo imprime un solo `print`.
+AVISOS = {
+    "v_metrica_composicion": AVISO_PRIORIDADES,
+    "v_metrica_cpv": AVISO_CPV,
+    "v_metrica_pyme": AVISO_PYME,
+}
+
+#: Las figuras de `v_cobertura_paginas` (`0039`) que cada vista imprime tras las
+#: de `v_cobertura` (DAb-2). Una figura sale sólo tras su vista: las doce de
+#: antes no cambian. Un test exige que cada figura de la vista esté aquí, para
+#: que una nueva no quede sin imprimir.
+COMPANERAS_PROPIAS = {
+    "v_metrica_cpv": ("lote sin CPV legible",),
+    "v_metrica_pyme": ("adjudicatario sin marca PYME",),
+}
 
 #: S6b (2026-09-25) quitó "mezcla de procedimientos": es `v_metrica_procedimiento`.
 #: P5b (2026-09-25) quitó "ruta de concesión": es `v_metrica_ruta`, con su error.
@@ -179,6 +320,42 @@ CONSULTA_COMPANERAS = (
     "SELECT libro, figura, numerador, denominador, poblacion FROM v_cobertura"
     " WHERE ventana IS NULL ORDER BY libro, figura"
 )
+
+#: Las compañeras de las páginas (`0039`), en la forma de `CONSULTA_COMPANERAS`.
+CONSULTA_COMPANERAS_PAGINAS = (
+    "SELECT libro, figura, numerador, denominador, poblacion FROM v_cobertura_paginas"
+    " WHERE ventana IS NULL ORDER BY libro, figura"
+)
+
+USO = (
+    "uso: python -m boe_agent.comandos.metricas [AAAA-MM [AAAA-MM]]"
+    "   (sin meses: todo lo cargado; uno: ese mes; dos: de uno a otro, los dos incluidos)"
+)
+
+#: `v_periodo` (`0033`), la vista que lee los dos ajustes, no se exige aparte:
+#: las tres vistas de `0035`, que están en `TABLAS_EXIGIDAS`, la leen, así que
+#: una base que las tiene la tiene. Tampoco está en `TABLAS_EXIGIDAS`: el rol
+#: de las páginas no la lee (la lee la métrica, con los derechos de su dueño),
+#: y esa lista es la de sus permisos. Que `v_cobertura` siga el periodo
+#: (`0036`) se sabe por sus filas (`cobertura.exigir_el_periodo`).
+
+#: Las dos cabeceras de las compañeras con un periodo (A8b, DA8b-6): las filas
+#: cuya población lleva `MARCA_DEL_PERIODO`, y las que no tienen fecha.
+NOTA_DEL_PERIODO = "(del periodo)"
+NOTA_SIN_FECHA = "(de todo lo cargado, no tienen fecha)"
+
+
+class Lectura(NamedTuple):
+    """Lo que el informe lee, todo de una misma instantánea: las filas de
+    cada vista, las compañeras sin ventana, las filas del periodo de los
+    datos (`CONSULTA_PERIODO`: de todo lo cargado, y con un periodo sólo las
+    ventanas de dentro, `0036`) y las compañeras de las páginas
+    (`CONSULTA_COMPANERAS_PAGINAS`, `0039`)."""
+
+    filas: dict[str, list[tuple]]
+    companeras: list[tuple]
+    del_periodo: list[tuple]
+    companeras_paginas: list[tuple]
 
 
 def _consulta(vista: str) -> str:
@@ -236,17 +413,39 @@ def _cabecera_columnas(vista: str) -> str:
     return "   " + " · ".join(nombres)
 
 
-def lineas_companeras(libro: str, companeras: list[tuple]) -> list[str]:
+def _linea_companera(fila: tuple) -> str:
+    _, figura, numerador, denominador, poblacion = fila
+    return f"   {figura}: {_cuota(numerador, denominador)}  [{poblacion}]"
+
+
+def lineas_companeras(
+    libro: str, companeras: list[tuple], *, con_periodo: bool = False
+) -> list[str]:
     """El bloque `compañeras [<libro>]:` con las filas de ese libro, en la
-    forma de `comandos/cobertura.py`.
+    forma de `comandos/cobertura.py`, en su orden. Con `con_periodo`
+    (`v_cobertura` leída con un periodo, `0036`), nunca esa cabecera sino dos
+    bloques: `compañeras [<libro>] (del periodo):`, siempre, con las filas
+    cuya población lleva `MARCA_DEL_PERIODO`, y, si queda alguna,
+    `compañeras [<libro>] (de todo lo cargado, no tienen fecha):` con las
+    demás. La población sale tal como la da la vista, marca incluida.
+
+    Por qué cada fila va a su bloque por su marca (DA8b-2, DA8b-6): una fila
+    nueva no puede quedar en el bloque equivocado por una lista que la
+    olvidó. Por qué la cabecera la decide `con_periodo` y no las filas: con
+    un periodo, una fila sin marca es de todo lo cargado, y bajo la cabecera
+    de siempre se leería como del periodo (revisión de A8b). La tarjeta del
+    chat, que lee sin periodo, no lo pasa y sale como siempre.
 
     Por qué es público: la página de chat de la demo imprime con él la
     cobertura de un libro, con el mismo texto que el informe."""
-    lineas = [f"compañeras [{libro}]:"]
-    for libro_fila, figura, numerador, denominador, poblacion in companeras:
-        if libro_fila != libro:
-            continue
-        lineas.append(f"   {figura}: {_cuota(numerador, denominador)}  [{poblacion}]")
+    del_libro = [fila for fila in companeras if fila[0] == libro]
+    if not con_periodo:
+        return [f"compañeras [{libro}]:", *map(_linea_companera, del_libro)]
+    del_periodo = [fila for fila in del_libro if fila[4].endswith(MARCA_DEL_PERIODO)]
+    sin_fecha = [fila for fila in del_libro if not fila[4].endswith(MARCA_DEL_PERIODO)]
+    lineas = [f"compañeras [{libro}] {NOTA_DEL_PERIODO}:", *map(_linea_companera, del_periodo)]
+    if sin_fecha:
+        lineas += [f"compañeras [{libro}] {NOTA_SIN_FECHA}:", *map(_linea_companera, sin_fecha)]
     return lineas
 
 
@@ -434,28 +633,53 @@ def _lineas_ruta(filas: list[tuple], medidas: tuple[Medida, ...]) -> list[str]:
     return lineas
 
 
+def lineas_del_periodo(del_periodo: Sequence[tuple], periodo: Periodo | None) -> list[str]:
+    """El bloque `## periodo: …` (DA8-4): lo pedido, `LINEA_DE_FECHAS` y lo
+    que dicen los datos (`cobertura.lineas_periodo`), de todo lo cargado sin
+    periodo y sólo de sus meses con él. Pura.
+
+    Por qué siempre, también sin periodo (B8): un informe dice de qué meses
+    es a partir de los datos, no de una frase escrita a mano."""
+    if periodo is None:
+        return ["## periodo: todo lo cargado, sin filtro de meses", LINEA_DE_FECHAS,
+                *lineas_periodo(del_periodo)]
+    return [f"## periodo: {periodo.rotulo()}", LINEA_DE_FECHAS,
+            *lineas_periodo(del_periodo, periodo.meses())]
+
+
 def lineas_informe(
     filas: dict[str, list[tuple]],
     companeras: list[tuple],
     medidas: tuple[Medida, ...],
+    *,
+    del_periodo: Sequence[tuple],
+    companeras_paginas: Sequence[tuple],
+    periodo: Periodo | None = None,
 ) -> list[str]:
-    """Las líneas del informe, por vista y en el orden de `VISTAS`: su
-    cabecera, sus filas y en seguida el bloque de compañeras de cada libro
-    que sirve; después, las líneas de `NO_COMPUTABLES`. No toca la base y no
-    sale a la red. La ruta sale con su error medido de cada mes debajo, del
-    mismo paso del bucle. `AVISO_PRIORIDADES` es un solo elemento (de varias
-    líneas), como lo imprime un solo `print`.
+    """Las líneas del informe: primero el bloque del periodo
+    (`lineas_del_periodo`); después, por vista y en el orden de `VISTAS`, su
+    cabecera, su aviso (`AVISOS`), sus filas y en seguida el bloque de
+    compañeras de cada libro que sirve, con las de `companeras_paginas` que
+    `COMPANERAS_PROPIAS` da a la vista detrás de las de `companeras`; al final,
+    las líneas de `NO_COMPUTABLES`. No toca la base y no sale a la red. La ruta
+    sale con su error medido de cada mes debajo, del mismo paso del bucle. Cada
+    aviso es un solo elemento (de varias líneas), como lo imprime un solo
+    `print`.
+
+    `del_periodo` no tiene valor por defecto: sin él el bloque diría
+    `ninguno` de unos datos que nadie leyó. `companeras_paginas` tampoco: sin
+    ellas, los bloques del CPV y de las PYME saldrían sin su compañera propia.
 
     Por qué: la métrica y sus compañeras salen del mismo paso del bucle
     para que no exista un camino que dé una sin las otras; y lo que el
     comando imprime y lo que pinta la web son estas mismas líneas."""
-    lineas: list[str] = []
+    lineas: list[str] = lineas_del_periodo(del_periodo, periodo)
     for vista in VISTAS:
         filas_vista = filas[vista]
         libros = tuple(dict.fromkeys(f[0] for f in filas_vista)) or LIBROS[vista]
         lineas.append(f"## {vista} [{', '.join(libros)}] ({len(filas_vista)} filas)")
-        if vista == "v_metrica_composicion":
-            lineas.append(AVISO_PRIORIDADES)
+        if vista in AVISOS:
+            lineas.append(AVISOS[vista])
         if not filas_vista:
             lineas.append("(sin filas)")
         elif vista == "v_metrica_ruta":
@@ -466,8 +690,10 @@ def lineas_informe(
                 lineas.append(_fila(vista, fila))
             if len(filas_vista) > MAXIMO_FILAS:
                 lineas.append(f"   … y {len(filas_vista) - MAXIMO_FILAS} filas más")
+        propias = COMPANERAS_PROPIAS.get(vista, ())
+        de_la_vista = [*companeras, *(f for f in companeras_paginas if f[1] in propias)]
         for libro in libros:
-            lineas.extend(lineas_companeras(libro, companeras))
+            lineas.extend(lineas_companeras(libro, de_la_vista, con_periodo=periodo is not None))
     lineas.extend(NO_COMPUTABLES)
     return lineas
 
@@ -476,10 +702,20 @@ def _informar(
     filas: dict[str, list[tuple]],
     companeras: list[tuple],
     medidas: tuple[Medida, ...],
+    *,
+    del_periodo: Sequence[tuple],
+    companeras_paginas: Sequence[tuple],
+    periodo: Periodo | None = None,
 ) -> None:
-    """Imprime `lineas_informe`, una por línea. No devuelve nada."""
-    for linea in lineas_informe(filas, companeras, medidas):
+    """Imprime `lineas_informe`, una por línea, y después
+    `ETIQUETA_COMPROMISOS` (A9). No devuelve nada.
+
+    Por qué la etiqueta aquí y no en `lineas_informe`: la web pinta esas
+    líneas dentro de `base.html`, que ya la lleva en toda página."""
+    for linea in lineas_informe(filas, companeras, medidas, del_periodo=del_periodo,
+                                companeras_paginas=companeras_paginas, periodo=periodo):
         print(linea)
+    print(ETIQUETA_COMPROMISOS)
 
 
 class MedidaImposible(Exception):
@@ -524,53 +760,89 @@ def _medir(mes: str, fichero: str, cargar) -> Medida:
         raise SystemExit(2) from exc
 
 
-def leer_metricas(conn) -> tuple[dict[str, list[tuple]], list[tuple]]:
-    """Las filas de cada vista de `VISTAS` y las compañeras sin ventana.
-    Comprueba antes la función de `0029`. Lanza `EsquemaIncompleto` (sin
-    envolverla). No cierra `conn`; cada lectura la deshace `leer`.
-
-    Por qué: `0029` añade `euros_compartidos` a vistas que `0028` ya tiene:
-    sin la comprobación, el primer `SELECT` que la lee fallaría con
-    `UndefinedColumn`."""
-    exigir_funciones(conn, tablas=TABLAS_EXIGIDAS, firmas=(FUNCION_DE_0029,))
-    filas = {
-        vista: leer(conn, tablas=TABLAS_EXIGIDAS, consulta=_consulta(vista)) for vista in VISTAS
-    }
-    companeras = leer(conn, tablas=TABLAS_EXIGIDAS, consulta=CONSULTA_COMPANERAS)
-    return filas, companeras
+#: Los nombres de las tres lecturas que no son una vista de `VISTAS`.
+_COMPANERAS = "compañeras"
+_DEL_PERIODO = "periodo"
+_COMPANERAS_PAGINAS = "compañeras de las páginas"
 
 
-def _main() -> None:
-    """Lee las vistas `v_metrica_*` y las filas de `v_cobertura` sin
-    ventana de la base configurada en `BOE_AGENT_DSN` e imprime el informe.
-    **No aplica ninguna migración y no escribe nada**: lo que necesita del
-    esquema lo comprueba `db.lectura.leer`; si falta algo lo nombra por
-    stderr y sale con 2. Cierra siempre la conexión. No sale a la red.
+def leer_metricas(conn, periodo: Periodo | None = None) -> Lectura:
+    """Las filas de cada vista de `VISTAS`, las compañeras sin ventana (de
+    `v_cobertura` y de `v_cobertura_paginas`) y las filas del periodo de los
+    datos, todas en UNA transacción de sólo lectura
+    (`leer_varias`), que antes de la primera consulta comprueba
+    `TABLAS_EXIGIDAS`; con `periodo`, sus dos ajustes (`Periodo.ajustes`) se
+    ponen con `SET LOCAL` antes de todo. Lanza `EsquemaIncompleto` (sin
+    envolverla), también con un periodo sobre una base sin `0036`, en la que
+    ninguna compañera lleva la marca (`cobertura.exigir_el_periodo`). No
+    cierra `conn`; la transacción se deshace.
 
-    Transacción: la deshace `leer` con `rollback()` tras cada lectura --
-    este comando no confirma nada porque no cambia nada.
+    Por qué una sola: los ajustes de `SET LOCAL` mueren con su transacción,
+    y una vista leída en otra saldría de todo lo cargado bajo la cabecera de
+    un mes; y una instantánea para todo hace que las métricas, sus
+    compañeras y el periodo describan los mismos datos (pendientes D5).
+    Por qué basta con las tablas: las tres vistas de `0035` leen `v_periodo`
+    (`0033`) y las columnas de `0029`, así que una base que las tiene tiene
+    también esas dos migraciones; una que no, sale nombrándolas con la suya
+    (`migraciones.MIGRACION_DE_RELACION`). Hasta A5 se comprobaban aparte la
+    función de `0029` y, con periodo, `v_periodo`: ya no podían faltar solas."""
+    consultas: dict = {vista: (_consulta(vista), None) for vista in VISTAS}
+    consultas[_COMPANERAS] = (CONSULTA_COMPANERAS, None)
+    consultas[_DEL_PERIODO] = (CONSULTA_PERIODO, {"figuras": list(FIGURAS_DE_PERIODO)})
+    consultas[_COMPANERAS_PAGINAS] = (CONSULTA_COMPANERAS_PAGINAS, None)
+    leidas = leer_varias(
+        conn, tablas=TABLAS_EXIGIDAS, consultas=consultas,
+        ajustes=None if periodo is None else periodo.ajustes(),
+    )
+    if periodo is not None:
+        exigir_el_periodo(fila[4] for fila in leidas[_COMPANERAS])
+    return Lectura(
+        filas={vista: leidas[vista] for vista in VISTAS},
+        companeras=leidas[_COMPANERAS],
+        del_periodo=leidas[_DEL_PERIODO],
+        companeras_paginas=leidas[_COMPANERAS_PAGINAS],
+    )
+
+
+def _main(argv: list[str] | None = None) -> None:
+    """Lee el periodo de `argv` (por defecto `sys.argv[1:]`; si no es uno,
+    el motivo y `USO` por stderr y sale con 2, antes de medir ni conectar),
+    las vistas `v_metrica_*`, las filas de `v_cobertura` sin ventana y las
+    del periodo de la base configurada en `BOE_AGENT_DSN`, e imprime el
+    informe. **No aplica ninguna migración y no escribe nada**: lo que
+    necesita del esquema lo comprueba `db.lectura`; si falta algo lo nombra
+    por stderr y sale con 2. Cierra siempre la conexión. No sale a la red.
+
+    Transacción: las de `leer_metricas`, deshechas -- este comando no
+    confirma nada porque no cambia nada.
 
     Por qué: aplicar migraciones congela sus checksums para siempre, y ese
     gesto se reserva al propietario; una base sin `0019` no tiene métricas
-    que leer, y una sin `0029` (`clave_adjudicatario(text,text)`) tiene las
-    vistas pero no `euros_compartidos`: decirlo, nombrando la migración que
-    falta, es la única salida honesta. El error de `regex-v1`
+    que leer, una sin `0035` no tiene las tres de contratos de A5, y una sin
+    `0039` no tiene las del CPV y las PYME ni sus compañeras: decirlo,
+    nombrando lo que falta, es la única salida honesta. El error de `regex-v1`
     se mide antes de conectar, en los dos meses: sin él no hay horquilla, y
     sin horquilla no se abre la base."""
+    try:
+        periodo = leer_periodo(sys.argv[1:] if argv is None else argv)
+    except PeriodoNoValido as exc:
+        print(f"{exc}\n{USO}", file=sys.stderr)
+        raise SystemExit(2) from exc
     medidas = (
         _medir("enero de 2025", "ruta_concesion_prueba.csv", cargar_prueba),
         _medir("febrero de 2025", "ruta_concesion_prueba_febrero.csv", cargar_prueba_febrero),
     )
     conn = conectar()
     try:
-        filas, companeras = leer_metricas(conn)
+        leida = leer_metricas(conn, periodo)
     except EsquemaIncompleto as exc:
         print(f"no se pueden leer las métricas: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
     finally:
         conn.close()
 
-    _informar(filas, companeras, medidas)
+    _informar(leida.filas, leida.companeras, medidas, del_periodo=leida.del_periodo,
+              companeras_paginas=leida.companeras_paginas, periodo=periodo)
 
 
 if __name__ == "__main__":

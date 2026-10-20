@@ -62,7 +62,8 @@ from boe_agent.comandos.conciliacion import (
     totales_de_l1,
 )
 from boe_agent.db.entidades import Cuota
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
+from boe_agent.dominio.nif import extraer_nif
 from boe_agent.parseo.concesiones import (
     PARSER_VERSION,
     Concesion,
@@ -302,6 +303,14 @@ class TestLaCoberturaVaPegadaAlResultado:
         assert "ayuda_equivalente" in informe
         assert "SIN CONTRAPARTIDA" in informe.upper()
 
+    def test_el_informe_acaba_con_la_etiqueta_de_los_compromisos(self):
+        """A9: una conciliación de cifras de dinero, que son compromisos."""
+        filas = [_fila(f"G1111111{i}", 2025, 100.0, 700000 + i) for i in range(5)]
+        informe = conciliar(filas, ejercicio=2025, totales=_totales(), retencion=_retencion()).informe()
+
+        assert informe.splitlines()[-1] == ETIQUETA_COMPROMISOS
+        assert informe.count(ETIQUETA_COMPROMISOS) == 1
+
     def test_no_hay_ningun_recuento_almacenado_del_que_fiarse(self):
         """La propiedad estructural: el resultado guarda **una celda por
         fila** y deriva todo lo demás. No hay forma de entregarle un
@@ -458,24 +467,6 @@ class TestNoSePuedePublicarUnaDiscrepanciaSinSepararLaCuarentenaPropia:
 
         linea = _la_linea_de(r.informe(), "G11111111")
         assert "200.00" in linea and "120.00" in linea and "80.00" in linea
-
-    def test_el_parte_publica_las_discrepancias_y_no_las_publica_nadie_mas(self):
-        """El detalle de discrepancias vivía en `_main`, que las imprimía
-        con la diferencia a secas. Publicarlas desde `informe()` es lo que
-        hace que no haya un sitio donde se puedan sacar sin la retención al
-        lado."""
-        fuente = (
-            Path(__file__).resolve().parents[2]
-            / "src/boe_agent/comandos/conciliacion.py"
-        ).read_text(encoding="utf-8")
-        cuerpo_de_main = fuente.split("def _main()", 1)[1]
-        assert "for celda" not in cuerpo_de_main, (
-            "si _main vuelve a recorrer las celdas por su cuenta, vuelve a "
-            "poder publicarlas sin la retención al lado"
-        )
-        # `print` sólo el parte entero: ése y el de stderr del esquema.
-        assert cuerpo_de_main.count("print(") == 2, cuerpo_de_main
-        assert "print(resultado.informe())" in cuerpo_de_main
 
     def test_una_entidad_que_L1_no_tiene_porque_la_cuarentenamos_lo_dice(self):
         """El caso que el parte ocultaba peor. Si TODAS las filas de una
@@ -720,11 +711,8 @@ class TestLaGuardaSobreLaFixturaNueva:
         # Toda fila trae el NIF de su entidad como primer token: es lo
         # único que demuestra que `nifCif` filtró de verdad al capturar.
         assert {r["beneficiario"].split()[0] for r in doc["registros"]} == declarados
-
-    def test_la_procedencia_reproduce_la_captura(self):
-        doc = _cargar(F_GB)
-        raiz = FIXTURES.parent.parent
-        assert (raiz / doc["reconstruible_con"]).resolve().exists()
+        # Y la procedencia: el guion que la reconstruye existe donde dice.
+        assert (FIXTURES.parent.parent / doc["reconstruible_con"]).resolve().exists()
 
 
 # ---------------------------------------------------------------- con BD
@@ -765,10 +753,28 @@ def _sembrar(conn, concesiones: list[Concesion]) -> None:
 
 
 @pytest.fixture
-def bd(conexion_bd):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    conexion_bd.commit()
-    return conexion_bd
+def bd(conexion_migrada):
+    return conexion_migrada
+
+
+class ConexionQueNoSeCierra:
+    """La conexión que ve `_main`: la usa como gestor de contexto, que al
+    salir la cerraría, y el test necesita seguir leyendo la base después."""
+
+    def __init__(self, conn):
+        self._conn = conn
+
+    def __getattr__(self, nombre):
+        return getattr(self._conn, nombre)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        return False
+
+    def close(self):
+        pass
 
 
 @pytest.mark.db
@@ -1009,6 +1015,155 @@ class TestLaRetencionSeLeeDeL0PorLasCoordenadasDeCuarentena:
                 bd.autocommit = False
 
 
+#: Dos observaciones de la misma página de L0, para un registro que se
+#: cuarentenó en las dos (la base de antes de B3 las dejaba abiertas).
+Q_FETCHED_AT_NUEVA = "2026-10-01T10:00:00+00:00"
+
+
+def _sembrar_observacion(conn, registros: list[dict], *, fetched_at: str) -> None:
+    """Como `_sembrar_l0`, con la hora de la observación nombrada."""
+    from boe_agent.dominio.canonico import hash_canonico, serializar_canonico
+
+    contenido = serializar_canonico(registros)
+    conn.execute(
+        "INSERT INTO l0_paginas (fuente, endpoint, ventana, page_size, pagina, "
+        "total_elements, fetched_at, contenido, content_hash, registros, "
+        "registros_descartados, source_url, parser_version) "
+        "VALUES ('bdns', 'concesiones/busqueda', %s, 10000, 0, %s, %s, %s, %s, "
+        "%s, 0, %s, 'concesiones_l0/1')",
+        (Q_VENTANA, len(registros), fetched_at, contenido, hash_canonico(contenido),
+         len(registros), SOURCE_URL),
+    )
+
+
+def _cuarentenar_registro(conn, posicion: int, *, id_origen, fetched_at: str = Q_FETCHED_AT):
+    conn.execute(
+        "INSERT INTO cuarentena (fuente, endpoint, ventana, page_size, pagina, "
+        "fetched_at, posicion, id_origen, invariante, detalle, parser_version) "
+        "VALUES ('bdns', 'concesiones/busqueda', %s, 10000, 0, %s, %s, %s, "
+        "'valor_fuera_de_rango', 'sintetico', 'concesiones/1')",
+        (Q_VENTANA, fetched_at, posicion, id_origen),
+    )
+
+
+def _vigente_de(registro: dict, **cambios) -> Concesion:
+    """Una versión vigente del mismo registro (`id`), en su celda de la
+    conciliación --su NIF, su `idPersona`, su día-- salvo lo que `cambios`
+    mueva. La forma de la fila sale de una concesión real de la fixtura."""
+    base = _concesiones(F_UTE)[0]._replace(
+        id=registro["id"],
+        nif_beneficiario=extraer_nif(registro["beneficiario"]),
+        beneficiario_raw=registro["beneficiario"],
+        id_persona=registro["idPersona"],
+        fecha_concesion=date.fromisoformat(Q_VENTANA),
+        fecha_alta=date.fromisoformat(Q_VENTANA),
+    )
+    return base._replace(**cambios)
+
+
+@pytest.mark.db
+class TestLaRetencionCuentaCadaRegistroUnaVez:
+    """B3 (diseño `2026-10-15-revision-correcciones-design.md`, DR-5): la
+    retención es por REGISTRO, no por fila. Un registro con varias filas
+    abiertas -- una por observación o por parser, lo que la base de antes de
+    B3 acumulaba -- retiene sus euros una vez, los de su fila más reciente; y
+    un registro cuyo `id` tiene concesión vigente no retiene nada: sus euros ya
+    están en el total de L1 (los de la versión anterior), y sumarle los de la
+    observación cuarentenada lo contaría dos veces."""
+
+    def test_un_registro_con_dos_filas_abiertas_retiene_una_vez_lo_mas_reciente(self, bd):
+        vieja = _registro_l0("G11111111 ENTIDAD FABRICADA", 100.0, 700001)
+        nueva = {**vieja, "ayudaEquivalente": 150.0}
+        _sembrar_observacion(bd, [vieja], fetched_at=Q_FETCHED_AT)
+        _sembrar_observacion(bd, [nueva], fetched_at=Q_FETCHED_AT_NUEVA)
+        _cuarentenar_registro(bd, 0, id_origen=vieja["id"], fetched_at=Q_FETCHED_AT)
+        _cuarentenar_registro(bd, 0, id_origen=vieja["id"], fetched_at=Q_FETCHED_AT_NUEVA)
+
+        retencion = retencion_de_cuarentena(bd, ejercicio=2025)
+
+        assert retencion.filas == 1
+        assert retencion.dinero == Decimal("150.0")
+        assert retencion.por_nif == {"G11111111": Decimal("150.0")}
+
+    def test_un_registro_con_concesion_vigente_en_su_celda_no_retiene_nada(self, bd):
+        """Su versión vigente está en la misma celda de la conciliación --mismo
+        NIF, mismo ejercicio--, así que sus euros ya están en el total de L1.
+        Con su control: un registro sin versión vigente sí retiene, en la misma
+        página y con el mismo invariante."""
+        con_vigente = _registro_l0("G11111111 ENTIDAD FABRICADA", 100.0, 700001)
+        sin_vigente = _registro_l0("A22222222 ENTIDAD FABRICADA", 20.0, 700002)
+        _sembrar_observacion(bd, [con_vigente, sin_vigente], fetched_at=Q_FETCHED_AT)
+        _cuarentenar_registro(bd, 0, id_origen=con_vigente["id"])
+        _cuarentenar_registro(bd, 1, id_origen=sin_vigente["id"])
+        _sembrar(bd, [_vigente_de(con_vigente)])
+
+        retencion = retencion_de_cuarentena(bd, ejercicio=2025)
+
+        assert retencion.filas == 1
+        assert retencion.por_nif == {"A22222222": Decimal("20.0")}
+
+    def test_una_vigente_con_otro_nif_no_saca_al_registro(self, bd):
+        """La fuente corrigió el beneficiario: los euros de la versión vigente
+        están en la celda del NIF viejo, y los del registro en cuarentena no
+        están en ninguna de L1. Sacarlo los dejaría fuera de las dos."""
+        registro = _registro_l0("G11111111 ENTIDAD FABRICADA", 100.0, 700001)
+        _sembrar_observacion(bd, [registro], fetched_at=Q_FETCHED_AT)
+        _cuarentenar_registro(bd, 0, id_origen=registro["id"])
+        _sembrar(bd, [_vigente_de(registro, nif_beneficiario="B33333333",
+                                  beneficiario_raw="B33333333 ENTIDAD FABRICADA")])
+
+        assert retencion_de_cuarentena(bd, ejercicio=2025).por_nif == {
+            "G11111111": Decimal("100.0")
+        }
+
+    def test_una_vigente_de_otro_ejercicio_no_saca_al_registro(self, bd):
+        """La versión vigente es de otro año: está en el total de L1 de ese
+        ejercicio, no en el de éste."""
+        registro = _registro_l0("G11111111 ENTIDAD FABRICADA", 100.0, 700001)
+        _sembrar_observacion(bd, [registro], fetched_at=Q_FETCHED_AT)
+        _cuarentenar_registro(bd, 0, id_origen=registro["id"])
+        _sembrar(bd, [_vigente_de(registro, fecha_concesion=date(2024, 12, 31),
+                                  fecha_alta=date(2024, 12, 31))])
+
+        assert retencion_de_cuarentena(bd, ejercicio=2025).por_nif == {
+            "G11111111": Decimal("100.0")
+        }
+
+    def test_sin_nif_la_celda_es_el_id_persona(self, bd):
+        """Un registro sin NIF extraíble se imputa por `idPersona`: sale si su
+        versión vigente lleva el mismo, y se queda si lleva otro."""
+        mismo = _registro_l0("ENTIDAD FABRICADA SIN NIF", 30.0, 700003)
+        otro = _registro_l0("OTRA ENTIDAD FABRICADA SIN NIF", 40.0, 700004)
+        _sembrar_observacion(bd, [mismo, otro], fetched_at=Q_FETCHED_AT)
+        _cuarentenar_registro(bd, 0, id_origen=mismo["id"])
+        _cuarentenar_registro(bd, 1, id_origen=otro["id"])
+        _sembrar(bd, [
+            _vigente_de(mismo, cod_concesion="SINTETICO-3"),
+            _vigente_de(otro, cod_concesion="SINTETICO-4", id_persona=799999),
+        ])
+
+        retencion = retencion_de_cuarentena(bd, ejercicio=2025)
+
+        assert retencion.filas == 1
+        assert retencion.por_id_persona == {700004: Decimal("40.0")}
+
+    def test_una_version_cerrada_no_saca_al_registro(self, bd):
+        """Sólo una concesión VIGENTE: una lápida no pone los euros en L1."""
+        registro = _registro_l0("G11111111 ENTIDAD FABRICADA", 100.0, 700001)
+        _sembrar_observacion(bd, [registro], fetched_at=Q_FETCHED_AT)
+        _cuarentenar_registro(bd, 0, id_origen=registro["id"])
+        _sembrar(bd, [_concesiones(F_UTE)[0]._replace(id=registro["id"])])
+        bd.execute("UPDATE concesion SET valid_to = valid_from WHERE id = %s", (registro["id"],))
+
+        assert retencion_de_cuarentena(bd, ejercicio=2025).filas == 1
+
+    def test_la_poblacion_dice_que_cuenta_registros(self, bd):
+        poblacion = retencion_de_cuarentena(bd, ejercicio=2025).poblacion
+        assert poblacion == nombre_de_la_poblacion_retenida(2025)
+        assert "la mas reciente de cada registro" in poblacion
+        assert "sin los que tienen concesion vigente en su misma celda" in poblacion
+
+
 @pytest.mark.db
 class TestElParteDelAnioNoLeEchaABdnsLoQueEsNuestro:
     """La costura entera, de punta a punta y sobre Postgres: L1 sembrada a
@@ -1076,6 +1231,61 @@ class TestElParteDelAnioNoLeEchaABdnsLoQueEsNuestro:
         celda = next(c for c in r.celdas if c.nif == NIF_DISCREPA)
         assert celda.retenido == Decimal("1234.56")
 
+    def test_el_parte_publica_las_discrepancias_y_no_las_publica_nadie_mas(
+        self, bd, monkeypatch, capsys
+    ):
+        """El detalle de discrepancias vivía en `_main`, que las imprimía
+        con la diferencia a secas. Publicarlas desde `informe()` es lo que
+        hace que no haya un sitio donde se puedan sacar sin la retención al
+        lado: lo que el punto de entrada escribe es el parte entero y nada
+        más, ni una línea por celda ni una cifra suelta.
+
+        Corre `_main` de verdad sobre Postgres con un agregado de mentira.
+        `conectar` y `Cliente` se importan dentro de `_main`, así que se
+        parchean en su módulo de origen."""
+        import sys
+
+        import httpx
+
+        from boe_agent.comandos import conciliacion
+        from boe_agent.db import conexion as modulo_conexion
+        from boe_agent.red import cliente as modulo_cliente
+
+        _sembrar(bd, _concesiones(F_CRUZ_ROJA))
+        _sembrar_l0(
+            bd,
+            [_registro_l0(f"{NIF_DISCREPA} ENTIDAD FABRICADA *", 1234.56, 700009)],
+        )
+        _cuarentenar(bd, posicion=0)
+        bd.commit()  # `_main` deshace su transacción al terminar
+        filas = _cargar(F_GB)["registros"]
+        sobre = {"advertencia": "x", "totalElements": len(filas), "content": filas}
+        clase_cliente = modulo_cliente.Cliente
+
+        def cliente(**_opciones):
+            return clase_cliente(
+                transport=httpx.MockTransport(lambda _r: httpx.Response(200, json=sobre)),
+                reintentos=1,
+            )
+
+        monkeypatch.setattr(
+            modulo_conexion, "conectar", lambda *_a, **_k: ConexionQueNoSeCierra(bd)
+        )
+        monkeypatch.setattr(modulo_cliente, "Cliente", cliente)
+        monkeypatch.setattr(sys, "argv", ["conciliacion", "2025"])
+
+        with pytest.raises(SystemExit) as salida:
+            conciliacion._main()
+        impreso = capsys.readouterr()
+
+        with cliente() as c:
+            esperado = conciliacion.conciliar_ejercicio(bd, c, ejercicio=2025)
+        assert esperado.discrepancias, "sin discrepancias no habría nada que vigilar"
+        assert impreso.out == esperado.informe() + "\n"
+        assert "1234.56" in _la_linea_de(impreso.out, NIF_DISCREPA)
+        assert impreso.err == ""
+        assert salida.value.code == 1
+
 
 @pytest.mark.db
 class TestDeExtremoAExtremo:
@@ -1131,11 +1341,33 @@ class TestDeExtremoAExtremo:
     def test_con_l1_vacio_la_cobertura_es_cero_y_no_hay_discrepancias(self, bd):
         """El estado del proyecto hoy, sobre datos reales: nada sembrado.
         Cero discrepancias **y** cobertura 0 de 4. La primera cifra sola
-        se leería como «todo cuadra»."""
+        se leería como «todo cuadra».
+
+        Las dos cifras se leen en **su** línea del parte y no en el texto
+        entero, que trae «0 de 4» en media docena de líneas: con la línea de
+        `discrepan` o la de `COBERTURA` publicando otra cosa, un `in` sobre
+        el informe seguía en verde. Y ninguna cuota se normaliza sobre lo
+        que se consiguió cruzar: se recorren **todas**, derivadas del tipo y
+        no de una lista escrita a mano, para que una cuota nueva con otro
+        denominador rompa aquí. Las tres cosas venían del escenario «With
+        L1 empty…» de unidad-6-la-conciliacion-publica-su-cobertura.feature,
+        que se fue con la Decisión B (2026-10-14); cada una se vio en rojo
+        mutando su línea o su denominador."""
         totales = totales_de_l1(bd, ejercicio=2025)
         r = conciliar(_cargar(F_GB)["registros"], ejercicio=2025, totales=totales, retencion=_retencion())
         assert r.discrepancias == ()
         assert r.cuota_cubierta == Cuota(0, 4, nombre_de_la_poblacion(2025))
         assert r.cuota_conciliada.porcentaje == 0.0
         assert len(r.sin_contrapartida) == 4
-        assert "0 de 4" in r.informe()
+        informe = r.informe()
+        assert _la_linea_de(informe, "discrepan").strip().endswith("0 de 4")
+        assert "0 de 4 (0.000 %)" in _la_linea_de(informe, "COBERTURA")
+        enteros = {r.filas, r.dinero_de_la_fuente}
+        cuotas = [n for n in dir(type(r)) if n.startswith("cuota_")]
+        assert cuotas
+        for nombre in cuotas:
+            cuota = getattr(r, nombre)
+            if cuota.denominador == 0:
+                assert cuota.porcentaje is None, nombre
+            else:
+                assert cuota.denominador in enteros, (nombre, cuota)

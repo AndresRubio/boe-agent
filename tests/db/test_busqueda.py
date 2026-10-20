@@ -1,8 +1,10 @@
 """Comportamiento de `migraciones/0018_busqueda.sql` (unidad P3): el
 normalizador, las cuatro funciones `buscar_*` y los índices que las sirven.
 Criterios P3-C1, C2, C4 y C5 del diseño
-(`docs/superpowers/specs/2026-09-23-unidad-p3-busqueda-design.md` §4); C3 y
-la mitad textual de C4 viven en `tests/db/test_busqueda_texto.py`.
+(`docs/superpowers/specs/2026-09-23-unidad-p3-busqueda-design.md` §4). C3, el
+normalizador a los dos lados, se lee en la última definición de cada índice y
+función (`tests/db/test_definiciones_vigentes.py`); C4, lo crudo no se toca, es
+`TestLoCrudoNoSeRepara`, que aplica `0018` y `0024` sobre grafías ya guardadas.
 
 ## De dónde sale cada población
 
@@ -112,9 +114,8 @@ def _sembrar_senuelo(conn) -> None:
 
 
 @pytest.fixture
-def conn(conexion_bd):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+def conn(conexion_migrada):
+    return conexion_migrada
 
 
 @pytest.fixture
@@ -250,6 +251,59 @@ class TestLasGrafiasCorrompidasCuentan:
         assert corrompida == limpia
 
 
+# --- P3-C4: lo crudo no se repara nunca ---------------------------------------
+
+
+class TestLoCrudoNoSeRepara:
+    """`entidad_nombre.nombre_raw` es la prueba de lo que la fuente publicó,
+    byte a byte; la forma normalizada vive sólo en los índices y en las
+    consultas. Sólo es falsable si `0018` (y `0024`, que usa su normalizador)
+    corren sobre grafías que ya existen: sobre una base vacía, un `UPDATE
+    entidad_nombre` metido en ellas no tocaría ninguna fila. Así que se migra
+    sin ellas, se siembra y se proyecta, y sólo entonces se aplica el directorio
+    real.
+
+    La misma maniobra fija que `aplicar` llena un hueco: aplica `0018` y `0024`
+    aunque `0031` ya esté aplicada. Con `aplicar` saltándose lo que queda por
+    debajo de la última aplicada, `tests/db/test_migraciones.py` sigue verde.
+
+    Hasta la decisión B (2026-10-14) lo llevaba sólo un escenario BDD de P3,
+    que se borró. Un `UPDATE` de reparación metido en `0018` lo ve también la
+    huella de `tests/db/test_migraciones_congeladas.py`, como edición de un
+    congelado; este test dice qué regla rompe."""
+
+    def test_0018_y_0024_sobre_grafias_ya_guardadas_no_tocan_ninguna(
+        self, conexion_bd, tmp_path
+    ):
+        sin_0018 = tmp_path / "migraciones"
+        sin_0018.mkdir()
+        for fichero in DIRECTORIO_POR_DEFECTO.glob("*.sql"):
+            if not fichero.name.startswith(DEPENDEN_DE_0018):
+                shutil.copyfile(fichero, sin_0018 / fichero.name)
+        aplicar(conexion_bd, sin_0018)
+        _sembrar(conexion_bd, _concesiones(F_CRUZ_ROJA))
+        entidades.proyectar_entidades(conexion_bd)
+        conexion_bd.commit()
+
+        assert aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO) == [
+            "0018_busqueda",
+            "0024_buscar_adjudicatarios",
+        ]
+        grafias = [
+            f["nombre_raw"]
+            for f in _filas(
+                conexion_bd,
+                "SELECT nombre_raw FROM entidad_nombre WHERE entidad_clave = %s",
+                (f"nif:{NIF_CRUZ_ROJA}",),
+            )
+        ]
+        # Con el mojibake dentro, o no habría nada que reparar.
+        assert any("¿" in g for g in grafias)
+        assert sorted(g.encode("utf-8") for g in grafias) == sorted(
+            b.encode("utf-8") for b in _beneficiarios_de_la_fixtura()
+        )
+
+
 # --- una consulta vacía es vacía ---------------------------------------------
 
 
@@ -269,46 +323,6 @@ class TestLaConsultaVaciaNoDevuelveNada:
             )
             == ""
         )
-
-
-# --- P3-C4: lo crudo no se toca ----------------------------------------------
-
-
-class TestLoCrudoNoSeToca:
-    def test_aplicar_0018_no_cambia_ninguna_grafia(self, conexion_bd, tmp_path):
-        """Base migrada hasta `0017` (copia de `migraciones/` sin
-        `DEPENDEN_DE_0018`), sembrada y proyectada; se toma el conjunto de
-        `nombre_raw` y la cuenta de grafías con mojibake; se aplica el
-        directorio real (sólo faltan `0018` y `0024`) y las dos cosas
-        tienen que ser idénticas."""
-        hasta_0017 = tmp_path / "migraciones"
-        hasta_0017.mkdir()
-        for fichero in DIRECTORIO_POR_DEFECTO.glob("*.sql"):
-            if not fichero.name.startswith(DEPENDEN_DE_0018):
-                shutil.copyfile(fichero, hasta_0017 / fichero.name)
-        aplicar(conexion_bd, hasta_0017)
-        _sembrar(conexion_bd, _concesiones(F_CRUZ_ROJA))
-        entidades.proyectar_entidades(conexion_bd)
-        conexion_bd.commit()
-
-        def _foto():
-            grafias = {
-                f["nombre_raw"]
-                for f in _filas(conexion_bd, "SELECT nombre_raw FROM entidad_nombre")
-            }
-            corrompidas = _uno(
-                conexion_bd,
-                "SELECT count(*) FROM entidad_nombre WHERE nombre_raw ~ '[¿ÃÐ]'",
-            )
-            conexion_bd.rollback()
-            return grafias, corrompidas
-
-        antes = _foto()
-        assert antes[1] > 0, "la población no lleva mojibake: el test no probaría nada"
-        assert aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO) == [
-            "0018_busqueda", "0024_buscar_adjudicatarios"
-        ]
-        assert _foto() == antes
 
 
 # --- P3-C5: la búsqueda usa el índice -----------------------------------------

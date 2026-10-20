@@ -3,8 +3,15 @@
 > **Applied the same day, on branch `poda-tests` (PROGRESS §47):** the §1 fixes except §1.9, and the §4 rows not marked
 > (med): 267 tests out, 74 in, 4,101 → 3,908 collected. **Two claims below were wrong.** §1.5: `9bd0e4f` removed the two
 > scanner classes on purpose, so only the stale docstring was fixed. §4, `test_convocantes::test_una_poblacion_vacia_da_none_y_no_cero`:
-> not a copy, since `db/convocantes.py` has its own `Cuota`; it is kept, in `tests/db/test_cuotas.py`. **§2 and §3 are not
-> applied; they are the owner's decisions.** The review below is otherwise kept as written.
+> not a copy, since `db/convocantes.py` has its own `Cuota`; it is kept, in `tests/db/test_cuotas.py`. **§3 is not
+> applied; it is the owner's decision.** The review below is otherwise kept as written.
+>
+> **Round 2, branch `poda-tests-2` (PROGRESS §48), at the owner's "do A and verify the med rows":** §2 applied (the 31
+> frozen migrations pinned by sha256 in `tests/db/test_migraciones_congeladas.py`; the rules about the current schema that
+> no behaviour test catches moved to `tests/db/test_definiciones_vigentes.py`), and every (med) row verified by mutation:
+> 248 tests out net, 3,951 → 3,703. **The review was wrong more often in its (med) rows:** 16 tests kept as the only catch
+> of their defect, about 13 assertions folded into the cover that missed them, and 10 of §2's "replaceable" rules had no
+> behaviour cover.
 
 This reviews all of `tests/` at `132b4b3`. That is 4,101 tests collected offline, plus 12 deselected `red`/`modelo` tests, in about 65k lines. They test about 21.6k lines of `src/` and 8.3k lines of SQL.
 
@@ -34,7 +41,7 @@ How to read the lists:
 
 The reviewers flagged about 740 tests in total. That count includes both halves of about 70 BDD/unit pairs, and only one side of each pair should go (§3). The net is **about 650 tests, roughly 16% of the suite, that catch nothing the rest of the suite does not already catch.**
 
-**What is good, and it is a lot.** The core invariants are tested the way `pruebas.md` asks:
+The core invariants are tested the way `pruebas.md` asks:
 - Zero writes are proven with statement spies that carry canaries, with `xmin` snapshots and with the sequence's `last_value`.
 - Boundaries are tested as hand-worked pairs on the measured populations (289/291 passes, 290/291 fails).
 - Expected values come from independent oracles, not from the output (`percentile_disc`, a separate SELECT, the money partition recomputed in Python).
@@ -42,7 +49,7 @@ The reviewers flagged about 740 tests in total. That count includes both halves 
 - The schema is checked against living Python constants (`MASCARA`, the NIF regexes, `TIPOS`, `ACCIONES`).
 - Text-to-SQL security is tested adversarially: a DNI cut in half, leaks through EXPLAIN, `pg_stats`, COPY and error text, and a double ROLLBACK.
 
-**Where the waste comes from.** It is not careless tests. It is review rounds that added a stronger test and kept the weaker one, checks on migrations that have since been frozen, and a BDD layer whose design note says *"Overlap is accepted"*.
+The waste comes from review rounds that added a stronger test and kept the weaker one, from checks on migrations that have since been frozen, and from a BDD layer whose design note says *"Overlap is accepted"*.
 
 ---
 
@@ -419,7 +426,7 @@ This reverses "Overlap is accepted", so it is your call.
 
 ## Cost
 
-The full offline run ended with 4,100 passed, 12 deselected and 1 xfailed. It took 19m48s, inflated because ten reviewers were running Docker tests at the same time. What the timings show:
+The full offline run ended with 4,100 passed, 12 deselected and 1 xfailed. It took 19m48s, inflated because ten reviewers were running Docker tests at the same time.
 
 - **Four tests take 10 s each.** They are `pregunta/test_flujo.py` ×2, `db/test_roles_demo.py::…mas_de_diez_segundos…` and `pregunta/test_ejecucion.py::test_el_tiempo`. §4 and §5 delete or merge three of them, saving 30 s.
 - **The planner tests** (`TestElIndiceQueSirveAlPasoDeLapidas`, 3 × ~3 s) fill 51,100 rows each time.

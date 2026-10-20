@@ -1,8 +1,16 @@
 """Bindings de pytest-bdd para las puertas de aceptación de la unidad 4
 ("BDNS parse to L1"): una corrección deja historial de versiones, la
-cuarentena se reprocesa desde L0 sin ninguna llamada de red, un lote vacío
-no entierra un día que L1 ya sostiene, y el instrumento decide qué columna
-de dinero es de fiar.
+cuarentena se reprocesa desde L0 sin ninguna llamada de red y un lote vacío
+no entierra un día que L1 ya sostiene.
+
+Decisión B (2026-10-14, "no quiero tests repetidos"): el `.feature` de "el
+instrumento decide el dinero" se fue entero, porque repetía sobre `parsear`
+los tests de `tests/parseo/test_concesiones.py` (`TestLaTrampaDelEmparejamiento`,
+`TestInstrumentoNoTextoRonda5`, `TestAyudaSuperaImporte`), que se quedan; y
+también el Outline del escáner de imports y el escenario que lo pasaba por el
+fuente de `comandos/proyeccion.py`, que ya ven `tests/apoyo/test_escaner_red.py`
+(la tabla de formas y el barrido de los módulos que no hablan con la red) y
+`tests/comandos/test_proyeccion.py::TestPurezaEstructural`.
 
 Ronda de arreglo de la revisión de aceptación
 (`.superpowers/sdd/unidad-4-l1/revision-aceptacion.md`). La regla que
@@ -24,18 +32,6 @@ y tests/db/test_concesiones_versionadas.py ya tengan versiones equivalentes: son
 no una librería compartida, y una dependencia entre tandas de test podría
 romper ésta por un cambio pensado sólo para la otra.
 
-**Excepción, deliberada y única**: el escáner de imports de red
-(`nombres_de_red_importados`, de `tests/apoyo/escaner_red.py`) sí se importa.
-No es "otro fichero de test" en el sentido de arriba -- es una librería
-sin tests propios ni dependencias fuera de la estándar, igual que
-`tests/apoyo/migracion_texto.py` -- y la regla que calcula es una propiedad de
-aceptación que este fichero, `tests/db/test_entidades.py` y
-`tests/bdd/test_entidades.py` afirman por separado sobre el mismo hecho.
-Cuatro copias de esa regla, una de ellas sin corregir durante dos
-unidades (instancia #21 de `PROGRESS.md` §13), es justo el riesgo que el
-andamiaje de fixtures no corre: nadie afirma la misma fixture dos veces
-con la esperanza de que no diverjan.
-
 Ver PROGRESS.md §13 y .superpowers/sdd/unidad-4-l1/progress.md.
 """
 
@@ -50,18 +46,16 @@ import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from tests.apoyo import servidor_concesiones
-from tests.apoyo.escaner_red import nombres_de_red_importados
 
 from boe_agent.comandos import proyeccion
+from boe_agent.comandos.proyeccion import ResultadoVentana
 from boe_agent.red import cliente as red_cliente
 from boe_agent.db import paginas_redactadas, concesiones_versionadas, taxonomias
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.fuentes import bdns
 from boe_agent.fuentes.bdns import es_persona_fisica
 from boe_agent.parseo.concesiones import (
-    INVARIANTE_INSTRUMENTO,
     Concesion,
-    RegistroEnCuarentena,
     indice_de_instrumentos,
     parsear,
 )
@@ -69,7 +63,6 @@ from boe_agent.parseo.concesiones import (
 scenarios("features/unidades/unidad-4-una-correccion-deja-historial.feature")
 scenarios("features/unidades/unidad-4-la-cuarentena-se-reprocesa-sin-red.feature")
 scenarios("features/unidades/unidad-4-un-lote-vacio-no-entierra-un-dia.feature")
-scenarios("features/unidades/unidad-4-el-instrumento-decide-el-dinero.feature")
 
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
@@ -159,18 +152,9 @@ def _indice_instrumentos_fixture() -> dict[str, int]:
     return indice_de_instrumentos([(t["id"], t["descripcion"]) for t in _cargar_json("instrumentos")])
 
 
-def _normalizar_para_indice(descripcion: str) -> str:
-    """Copia deliberada, y no una importación, de la normalización de
-    `parseo.concesiones._normalizar_instrumento`: lo que este paso
-    necesita es construir la MISMA clave que usa `indice_de_instrumentos`
-    para poder mirar qué id le tocó a una descripción, no reutilizar la
-    función privada del módulo bajo prueba."""
-    return " ".join(descripcion.split()).casefold()
-
-
 def _plantilla() -> dict:
-    """Un registro real de organización, copiado, para fabricar variantes
-    de un solo campo sin retipear los diecinueve campos a mano."""
+    """Un registro real de organización, copiado, para fabricar una variante
+    sin retipear los diecinueve campos a mano."""
     organizacion = next(r for r in servidor_concesiones.registros_del_dia() if not es_persona_fisica(r))
     return copy.deepcopy(organizacion)
 
@@ -254,15 +238,6 @@ class _EspiaSQL:
     def escrituras(self) -> list[str]:
         return self.de_tipo("INSERT") + self.de_tipo("UPDATE") + self.de_tipo("DELETE")
 
-
-# El escáner de imports de red ya no vive aquí. Esta misma revisión de
-# aceptación lo escribió por segunda vez -- ensanchando a `socket` y al
-# prefijo `http.` -- en vez de corregir la primera versión, la de
-# tests/comandos/test_proyeccion.py, que se quedó por detrás durante dos unidades
-# (instancia #21 de PROGRESS.md §13). La limpieza de la unidad 5 consolidó
-# esa copia y las otras dos que la unidad 5 añadió (test_entidades.py,
-# test_bdd_unidad_5.py) en tests/apoyo/escaner_red.py; nombres_de_red_importados
-# se importa de ahí.
 
 # ---------------------------------------------------------------------------
 # unidad-4-una-correccion-deja-historial.feature (@db)
@@ -395,13 +370,23 @@ def _cero_sql_mas_alla_de_la_lectura(contexto_historial):
     )
 )
 def _el_reparto_cuadra(contexto_historial, corregidas, sin_cambios):
-    resultado = contexto_historial["resultado"]
-    assert resultado.corregidas == corregidas
-    assert resultado.sin_cambios == sin_cambios
-    assert resultado.nuevas == 0
-    assert resultado.reparseadas == 0
-    assert resultado.lapidas == 0
-    assert resultado.cuarentenados == 0
+    """El `ResultadoVentana` entero, no campo a campo: "nothing else moved"
+    incluye la ventana, `leidos` y `reabiertas`. Decisión B: es lo que
+    afirmaba `tests/comandos/test_proyeccion.py::TestIdempotencia`, que se
+    fue; torcer cualquiera de esos tres en una pasada con `sin_cambios`
+    dejaba este paso en verde mientras sólo aquél se ponía rojo."""
+    assert contexto_historial["resultado"] == ResultadoVentana(
+        ventana=contexto_historial["ventana"],
+        leidos=REGISTROS_DEL_DIA,
+        nuevas=0,
+        sin_cambios=sin_cambios,
+        corregidas=corregidas,
+        reparseadas=0,
+        lapidas=0,
+        cuarentenados=0,
+        reabiertas=0,
+        sustituidas=0,
+    )
 
 
 @when(
@@ -498,33 +483,8 @@ def _el_reparto_de_reparseadas_cuadra(contexto_historial, reparseadas, sin_cambi
 
 
 # ---------------------------------------------------------------------------
-# unidad-4-la-cuarentena-se-reprocesa-sin-red.feature
+# unidad-4-la-cuarentena-se-reprocesa-sin-red.feature (@db)
 # ---------------------------------------------------------------------------
-
-
-@given(parsers.parse('a source fragment that reads "{fragmento}"'), target_fixture="contexto_red")
-def _dado_fragmento(fragmento):
-    return {"codigo": fragmento}
-
-
-@given("the source of boe_agent.comandos.proyeccion", target_fixture="contexto_red")
-def _dado_fuente_del_modulo():
-    return {"codigo": Path(proyeccion.__file__).read_text(encoding="utf-8")}
-
-
-@when("it is scanned for an import of the network client")
-def _escanea_importaciones(contexto_red):
-    contexto_red["colados"] = nombres_de_red_importados(contexto_red["codigo"])
-
-
-@then("a network import is detected")
-def _se_detecta_import(contexto_red):
-    assert contexto_red["colados"] != []
-
-
-@then("no network import is detected")
-def _no_se_detecta_import(contexto_red):
-    assert contexto_red["colados"] == []
 
 
 @given(
@@ -696,15 +656,23 @@ def _nada_escrito_en_l1(contexto_lote_vacio):
 
 @then("the result is all zero and nothing is refused")
 def _resultado_a_cero_sin_error(contexto_lote_vacio):
+    """El `ResultadoVentana` entero, ventana y `reabiertas` incluidas: lo
+    que afirmaba `tests/comandos/test_proyeccion.py::TestVentanaAjena`, que
+    se fue con la Decisión B. Campo a campo, este paso dejaba pasar una
+    ventana virgen con `reabiertas = 1` o con otra ventana en el parte."""
     assert "error" not in contexto_lote_vacio
-    resultado = contexto_lote_vacio["resultado"]
-    assert resultado.leidos == 0
-    assert resultado.nuevas == 0
-    assert resultado.sin_cambios == 0
-    assert resultado.corregidas == 0
-    assert resultado.reparseadas == 0
-    assert resultado.lapidas == 0
-    assert resultado.cuarentenados == 0
+    assert contexto_lote_vacio["resultado"] == ResultadoVentana(
+        ventana=contexto_lote_vacio["ventana"],
+        leidos=0,
+        nuevas=0,
+        sin_cambios=0,
+        corregidas=0,
+        reparseadas=0,
+        lapidas=0,
+        cuarentenados=0,
+        reabiertas=0,
+        sustituidas=0,
+    )
 
 
 @then("L1 still holds nothing at all for that window")
@@ -724,124 +692,3 @@ def _l1_sigue_sin_sostener_nada(contexto_lote_vacio):
         (versiones,) = cur.fetchone()
     assert versiones == 0
     assert concesiones_versionadas.cuarentena_pendiente(conn, ventana=ventana) == []
-
-
-# ---------------------------------------------------------------------------
-# unidad-4-el-instrumento-decide-el-dinero.feature
-# (funciones puras: ni red ni Postgres, sin @db)
-# ---------------------------------------------------------------------------
-
-
-@given(
-    "the 291 organisations of the day 2026-09-03 fixture and the real "
-    "instrumentos taxonomy",
-    target_fixture="contexto_instrumento",
-)
-def _dado_organizaciones_y_taxonomia():
-    orgs = [r for r in servidor_concesiones.registros_del_dia() if not es_persona_fisica(r)]
-    assert len(orgs) == 291
-    return {"registros": orgs, "instrumentos": _indice_instrumentos_fixture()}
-
-
-@given(
-    "a record whose instrumento text matches nothing in the taxonomy",
-    target_fixture="contexto_instrumento",
-)
-def _dado_instrumento_sin_pareja():
-    registro = _plantilla()
-    registro["instrumento"] = "UN INSTRUMENTO QUE NO EXISTE EN LA TAXONOMÍA"
-    return {"registro": registro, "instrumentos": _indice_instrumentos_fixture()}
-
-
-@given(
-    parsers.parse(
-        "a record whose importe is {importe:f} and whose ayudaEquivalente is {ayuda:f}"
-    ),
-    target_fixture="contexto_instrumento",
-)
-def _dado_importe_y_ayuda(importe, ayuda):
-    registro = _plantilla()
-    registro["importe"] = importe
-    registro["ayudaEquivalente"] = ayuda
-    return {"registro": registro, "instrumentos": _indice_instrumentos_fixture()}
-
-
-@when("each record is parsed")
-def _parsea_cada_registro(contexto_instrumento):
-    instrumentos = contexto_instrumento["instrumentos"]
-    contexto_instrumento["resultados"] = [
-        parsear(r, instrumentos=instrumentos) for r in contexto_instrumento["registros"]
-    ]
-
-
-@when("it is parsed")
-def _parsea_un_registro(contexto_instrumento):
-    contexto_instrumento["resultado"] = parsear(
-        contexto_instrumento["registro"], instrumentos=contexto_instrumento["instrumentos"]
-    )
-
-
-@then("all 291 produce a Concesion and none is quarantined for its instrumento")
-def _ninguna_cuarentena_de_instrumento(contexto_instrumento):
-    resultados = contexto_instrumento["resultados"]
-    cuarentenas_de_instrumento = [
-        r
-        for r in resultados
-        if isinstance(r, RegistroEnCuarentena) and r.invariante == INVARIANTE_INSTRUMENTO
-    ]
-    assert cuarentenas_de_instrumento == []
-    assert all(isinstance(r, Concesion) for r in resultados)
-
-
-@then(
-    parsers.parse(
-        '{con_subvencion:d} match the id of "{descripcion_subvencion}" and '
-        '{con_garantia:d} match "{descripcion_garantia}"'
-    )
-)
-def _cuentas_por_instrumento(
-    contexto_instrumento, con_subvencion, descripcion_subvencion, con_garantia, descripcion_garantia
-):
-    resultados = contexto_instrumento["resultados"]
-    indice = contexto_instrumento["instrumentos"]
-    id_subvencion = indice[_normalizar_para_indice(descripcion_subvencion)]
-    id_garantia = indice[_normalizar_para_indice(descripcion_garantia)]
-
-    con_id_subvencion = sum(
-        1 for r in resultados if isinstance(r, Concesion) and r.instrumento == id_subvencion
-    )
-    con_id_garantia = sum(
-        1 for r in resultados if isinstance(r, Concesion) and r.instrumento == id_garantia
-    )
-    assert con_id_subvencion == con_subvencion
-    assert con_id_garantia == con_garantia
-    # Y las dos cifras agotan el total: ningún registro fue a parar a un
-    # tercer instrumento ni se perdió por el camino.
-    assert con_id_subvencion + con_id_garantia == len(resultados)
-
-
-@then(
-    "it is quarantined as an unknown instrumento, and the detail quotes the "
-    "unmatched text itself"
-)
-def _cuarentena_por_instrumento_desconocido(contexto_instrumento):
-    """El listón es el de la unidad 2 (`tests/bdd/test_ingesta_de_un_dia.py`: el
-    mensaje nombra **los valores**, no la palabra): `"instrumento" in
-    resultado.detalle` se cumple con un `detalle` que sea literalmente
-    `"instrumento"`, y medido -- un `detalle` que dejaba de nombrar el
-    texto sin pareja dejaba los 16 escenarios en verde (revisión de
-    aceptación, Major 3). Quien lee una fila de cuarentena necesita el
-    texto que no emparejó, que es lo único que le dice qué falta en la
-    taxonomía."""
-    resultado = contexto_instrumento["resultado"]
-    assert isinstance(resultado, RegistroEnCuarentena)
-    assert resultado.invariante == INVARIANTE_INSTRUMENTO
-    assert contexto_instrumento["registro"]["instrumento"] in resultado.detalle
-
-
-@then(parsers.parse("it produces a Concesion whose ayuda_supera_importe is {bandera}"))
-def _bandera_de_ayuda(contexto_instrumento, bandera):
-    resultado = contexto_instrumento["resultado"]
-    assert isinstance(resultado, Concesion)
-    esperado = {"true": True, "false": False}[bandera]
-    assert resultado.ayuda_supera_importe is esperado

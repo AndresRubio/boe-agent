@@ -17,7 +17,7 @@ import pytest
 from psycopg.pq import TransactionStatus
 
 from boe_agent.db.lectura import leer, leer_varias
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, EsquemaIncompleto, aplicar
+from boe_agent.db.migraciones import EsquemaIncompleto
 
 pytestmark = pytest.mark.db
 
@@ -71,10 +71,8 @@ def test_no_importa_comandos():
 
 
 @pytest.fixture
-def conn(conexion_bd):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    conexion_bd.commit()
-    return conexion_bd
+def conn(conexion_migrada):
+    return conexion_migrada
 
 
 class TestUnaSolaInstantanea:
@@ -189,3 +187,30 @@ class TestNombrarAusentes:
             boe_agent.db.ficha.FUNCIONES_EXIGIDAS
         )
         assert exigidas <= set(MIGRACION_DE_FUNCION)
+
+
+def test_exigir_funciones_nombra_la_de_0029(conexion_bd, tmp_path):
+    """Una base en `0028` tiene `v_adjudicacion` y `contrato` pero no la función
+    de `0029`, y la falta se nombra con su migración. Lo fijaba la ficha sobre
+    esa base hasta A2b+A3b, cuando las relaciones de `0039` pasaron a nombrarse
+    antes (diseño DAb-5)."""
+    import shutil
+
+    from boe_agent.db.lectura import FUNCION_DE_0029, exigir_funciones
+    from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+
+    hasta_0028 = tmp_path / "migraciones"
+    hasta_0028.mkdir()
+    for fichero in DIRECTORIO_POR_DEFECTO.glob("*.sql"):
+        if fichero.name[:4] < "0029":
+            shutil.copy(fichero, hasta_0028 / fichero.name)
+    aplicar(conexion_bd, hasta_0028)
+    conexion_bd.commit()
+
+    with pytest.raises(EsquemaIncompleto) as error:
+        exigir_funciones(
+            conexion_bd, tablas=("v_adjudicacion", "contrato"), firmas=(FUNCION_DE_0029,))
+    assert "clave_adjudicatario(text,text) (migración 0029)" in str(error.value)
+    assert conexion_bd.execute(
+        "SELECT to_regprocedure('clave_adjudicatario(text,text)') IS NULL"
+    ).fetchone() == (True,)

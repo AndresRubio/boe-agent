@@ -30,7 +30,6 @@ import psycopg
 import pytest
 
 from boe_agent.db import organos
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import (
     CLAVE_DE_CANDADO,
     UMBRAL_MERMA_ORGANOS,
@@ -91,10 +90,9 @@ COMPRADORES_MEDIDOS = [
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0013)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 def _sembrar_contratos(
@@ -224,6 +222,12 @@ class TestLaClaveEsElNifQuePublicaLaFuente:
         assert _uno(conn, "SELECT nif_organo FROM organo") == "Q2801660H"
         assert _uno(conn, "SELECT grafias FROM organo") == 2
         assert _uno(conn, "SELECT count(*) FROM organo_grafia") == 2
+        # Cada nombre baja tal y como la fuente lo escribe: ni normalizado ni
+        # arbitrado entre los dos.
+        assert sorted(n for (n,) in _todo(conn, "SELECT organo_raw FROM organo_grafia")) == [
+            "ADIF - Presidencia",
+            "ADIF -Consejo de Administración",
+        ]
         assert _uno(conn, "SELECT contratos_vigentes FROM organo") == 2
         assert resultado.organos_nuevos == 1
 
@@ -253,7 +257,9 @@ class TestLaClaveEsElNifQuePublicaLaFuente:
                 "WHERE table_name = 'organo'",
             )
         }
-        assert "organo_raw" not in columnas and "nuts_organo" not in columnas
+        # Ni con el nombre de `contrato` ni con el corto: una columna escalar
+        # tendría que arbitrar entre dos valores igual de reales.
+        assert {"organo_raw", "nombre", "nuts_organo", "nuts"}.isdisjoint(columnas), columnas
         assert sorted(n for (n,) in _todo(conn, "SELECT nuts_raw FROM organo_grafia")) \
             == ["ES300", "ES511"]
         assert _uno(conn, "SELECT grafias FROM organo") == 2
@@ -335,6 +341,7 @@ class TestElDominioDesconocidoSeCuenta:
         # 1 de los 3 órganos está mapeado; sobre contratos sería 2 de 10.
         assert (cuota.numerador, cuota.denominador) == (1, 3)
         assert "órganos vigentes" in cuota.poblacion
+        assert "contratos vigentes" not in cuota.poblacion
         assert cuota.denominador != resultado.contratos_vigentes
 
     def test_los_valores_distintos_de_dominio_se_publican(self, conn):
@@ -462,8 +469,13 @@ class TestLasGuardas:
         assert "órganos" in mensaje
         assert _uno(conn, "SELECT sum(contratos_vigentes) FROM organo") == 50
 
-    def test_no_hay_bandera_para_saltarse_la_guarda(self, conn):
-        assert "forzar" not in inspect.signature(proyectar_organos).parameters
+    def test_no_hay_bandera_para_saltarse_la_guarda(self):
+        # La lista entera de parámetros, no la ausencia de un nombre: una
+        # bandera puede llamarse `forzar`, `saltar_guarda` o `**opciones`.
+        # El precio es que un parámetro inocuo también pone esto en rojo, y
+        # quien lo añada tiene que venir aquí a decir que no salta ninguna
+        # guarda.
+        assert list(inspect.signature(proyectar_organos).parameters) == ["conn"]
 
     def test_dos_pasadas_seguidas_no_mueven_ninguna_fila(self, conn):
         _sembrar_contratos(conn, COMPRADORES_MEDIDOS, veces=3)

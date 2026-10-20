@@ -10,7 +10,8 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 from boe_agent.comandos import metricas
-from boe_agent.pregunta import flujo
+from boe_agent.dominio.periodo import LINEA_DE_FECHAS
+from boe_agent.pregunta import flujo, instrucciones
 from boe_agent.pregunta.evaluacion import cargar_preguntas
 from boe_agent.web.app import (
     AVISO_DOS_LIBROS, EJEMPLOS_DE_PREGUNTA, MENSAJE_PREGUNTA_LARGA, PLANTILLAS,
@@ -33,10 +34,23 @@ def _companeras(libros):
     return lineas
 
 
-def _pintar(r=None, valor="", lineas=None):
+#: Las filas con ventana de `v_cobertura` de una copia de dos meses
+#: (`db.ficha.CONSULTA_PERIODO`), de las que sale el bloque del periodo (B8).
+_DEL_PERIODO = (
+    ("concesiones", "ventanas del mes barridas", "2025-01", Decimal(31), Decimal(31), "dias del mes"),
+    ("concesiones", "ventanas del mes barridas", "2025-02", Decimal(28), Decimal(28), "dias del mes"),
+    ("contratos", "completitud del sumario", "2025-01-02", Decimal(1), Decimal(1), "sumarios"),
+    ("contratos", "completitud del sumario", "2025-02-28", Decimal(1), Decimal(1), "sumarios"),
+)
+
+#: El bloque que imprime `metricas` sin periodo, y el que la tarjeta pinta al final.
+PERIODO = tuple(metricas.lineas_del_periodo(_DEL_PERIODO, None))
+
+
+def _pintar(r=None, valor="", lineas=None, periodo=(), sin_enlace=frozenset()):
     if lineas is None:
         lineas = _companeras(r.libros) if r is not None else []
-    contexto = contexto_del_chat(valor, r, lineas, sin_enlace=frozenset())
+    contexto = contexto_del_chat(valor, r, lineas, sin_enlace=sin_enlace, periodo=periodo)
     return PLANTILLAS.env.get_template("preguntar.html").render(**contexto)
 
 
@@ -44,7 +58,7 @@ def _filas(**resto):
     datos = {"pregunta": "¿cuántas?", "resultado": "filas", "explicacion": "cuenta las filas",
              "sql": "SELECT count(*) AS n FROM concesion", "columnas": ("n",), "filas": ((7,),),
              "libros": frozenset({"concesiones"}), "intento": 1, "segundos": 2.31,
-             "modelo": "boe-demo-gemma4:3ef39f777eb8"}
+             "modelo": f"boe-demo-gemma4:{instrucciones.HUELLA}"}
     datos.update(resto)
     return flujo.Respuesta(**datos)
 
@@ -104,7 +118,7 @@ def test_la_respuesta_lleva_pregunta_explicacion_sql_tabla_y_pie():
     assert '<pre class="informe-sql">SELECT count(*) AS n FROM concesion</pre>' in tarjeta
     assert '<div class="tabla-desliza"><table class="tabla resultado">' in tarjeta
     pie = _texto(_entre(tarjeta, '<footer class="r-pie">', "</footer>"))
-    assert pie == "boe-demo-gemma4:3ef39f777eb8 · intento 1 · 2.31 s"
+    assert pie == f"boe-demo-gemma4:{instrucciones.HUELLA} · intento 1 · 2.31 s"
     assert "más de 200 filas" not in html
 
 
@@ -186,6 +200,61 @@ def test_los_dos_libros_llevan_su_aviso_dentro_de_la_tarjeta():
     assert '<div class="llamada aviso" role="note">' in tarjeta and AVISO_DOS_LIBROS in tarjeta
 
 
+# --- B8 y B10: la tarjeta acaba con el periodo de los datos ----------------------------
+
+
+@pytest.mark.parametrize("r", (
+    _filas(),
+    _filas(filas=()),
+    flujo.Respuesta("¿y?", "sin_sql", explicacion="no hay datos de eso", modelo="falso"),
+    flujo.Respuesta("¿y?", "error", sql="SELECT 1/0", error="division by zero", modelo="falso"),
+), ids=("filas", "cero filas", "sin_sql", "error"))
+def test_la_tarjeta_acaba_con_el_bloque_del_periodo_de_metricas(r):
+    """B8: el chat no dice el periodo en el prompt; la tarjeta lo pinta de los
+    datos, con las líneas que imprime `metricas` (cada una un `.ln` exacto, por
+    `forma`), y bajo un cero también. B10: una de ellas dice que los dos libros
+    se fechan por sucesos distintos."""
+    html = _pintar(r, lineas=[], periodo=PERIODO)
+    tarjeta = _entre(html, '<article class="tarjeta respuesta">', "</article>")
+    assert lineas_de(tarjeta) == partido(PERIODO)
+    assert LINEA_DE_FECHAS in lineas_de(tarjeta)
+    # Al final de la tarjeta: tras la tabla y las llamadas, y después sólo el pie, que no
+    # es línea de ningún comando.
+    for antes in ("</table>", '<div class="r-llamadas">', '<p class="r-vacia">'):
+        if antes in tarjeta:
+            assert tarjeta.index(antes) < tarjeta.index('class="ln'), antes
+    assert tarjeta.rindex('class="ln') < tarjeta.index('<footer class="r-pie">')
+    assert 'class="ln' not in tarjeta.split('<footer class="r-pie">')[1]
+
+
+def test_el_periodo_va_en_la_tarjeta_y_las_companeras_en_la_suya():
+    r = _filas(libros=frozenset({"contratos"}))
+    html = _pintar(r, periodo=PERIODO)
+    assert lineas_de(html) == partido([*PERIODO, *_companeras({"contratos"})])
+    assert html.count('class="ln') == len(lineas_de(html))
+
+
+def test_las_lineas_del_chat_tambien_se_tapan():
+    """OD-1, una regla en toda la pantalla: las compañeras y el periodo se tapan
+    como las páginas, la línea entera antes de `forma` (`## 12345678 Z` se
+    parte en dos piezas que, solas, no son un NIF)."""
+    html = _pintar(_filas(), lineas=["## 12345678 Z", "   12345678Z: 1/2 = 50.000%  [x]"],
+                   periodo=("## periodo: 12 345 678-Z",))
+    assert lineas_de(html) == ["## periodo: ****5678*", "## ****5678*",
+                               "   ****5678*: 1/2 = 50.000%  [x]"]
+    assert "12345678" not in html
+
+
+@pytest.mark.parametrize("r", (
+    None,
+    flujo.Respuesta("", "pregunta_larga", error=MENSAJE_PREGUNTA_LARGA),
+    flujo.Respuesta("", "cupo", error="demasiadas"),
+    flujo.Respuesta("", "ocupado", error="otra en marcha"),
+), ids=("sin pregunta", "larga", "cupo", "ocupado"))
+def test_sin_tarjeta_no_hay_bloque_del_periodo(r):
+    assert lineas_de(_pintar(r, lineas=[], periodo=PERIODO)) == []
+
+
 # --- las demás salidas, cada una su llamada con el texto de hoy -----------------------
 
 
@@ -199,6 +268,11 @@ def test_cada_salida_sin_tabla_es_una_llamada_con_su_titulo_y_su_error(resultado
     assert '<pre class="salida">falló &lt;b&gt;&amp;</pre>' in llamada
     assert "<table" not in html
     assert _texto(_entre(html, '<footer class="r-pie">', "</footer>")) == "falso · intento 2 · 1.5 s"
+
+
+def test_la_revision_del_sql_tiene_su_titulo():
+    # C12: un primer intento revisado que no tuvo reintento se enseña como las demás salidas.
+    assert TITULO_DEL_RESULTADO["revisada"] == "la revisión del SQL la devolvió al modelo"
 
 
 def test_sin_sql_es_una_llamada_informativa():
@@ -221,3 +295,83 @@ def test_la_pregunta_larga_es_una_llamada_sin_tarjeta():
     assert '<div class="llamada aviso" role="alert">' in html and MENSAJE_PREGUNTA_LARGA in html
     assert 'class="tarjeta respuesta"' not in html and "<table" not in html
     assert f'value="{"a" * 501}"' in html
+
+
+# --- C13: la respuesta es un borrador, y las páginas están al lado --------------------
+
+CHIP_BORRADOR = '<span class="chip-borrador">Borrador</span>'
+PAGINAS_DE_COMPROBAR = ("/ficha", "/buscar", "/metricas", "/cobertura")
+
+
+def _comprobar(html: str) -> str:
+    return _entre(html, '<aside class="r-comprobar"', "</aside>")
+
+
+@pytest.mark.parametrize("r", (
+    _filas(),
+    flujo.Respuesta("¿y?", "sin_sql", explicacion="no hay datos de eso", modelo="falso"),
+    *(flujo.Respuesta("¿y?", resultado, sql="SELECT 1", error="e") for resultado in
+      sorted(TITULO_DEL_RESULTADO)),
+), ids=lambda r: r.resultado)
+def test_cada_tarjeta_lleva_el_chip_de_borrador_en_su_cabecera(r):
+    cabecera = _entre(_pintar(r, lineas=[]), '<header class="r-cab">', "</header>")
+    assert cabecera.count(CHIP_BORRADOR) == 1
+
+
+@pytest.mark.parametrize("r", (
+    None,
+    flujo.Respuesta("", "pregunta_larga", error=MENSAJE_PREGUNTA_LARGA),
+    flujo.Respuesta("", "cupo", error="demasiadas"),
+    flujo.Respuesta("", "ocupado", error="otra en marcha"),
+), ids=("sin pregunta", "larga", "cupo", "ocupado"))
+def test_sin_tarjeta_no_hay_chip_ni_paginas_para_comprobar(r):
+    html = _pintar(r, lineas=[])
+    assert CHIP_BORRADOR not in html and 'class="r-comprobar"' not in html
+
+
+@pytest.mark.parametrize("r", (
+    _filas(),
+    *(flujo.Respuesta("¿y?", resultado, sql="SELECT 1", error="e") for resultado in
+      sorted(TITULO_DEL_RESULTADO)),
+), ids=lambda r: r.resultado)
+def test_la_tarjeta_acaba_con_las_paginas_para_comprobar(r):
+    html = _pintar(r, lineas=[])
+    tarjeta = _entre(html, '<article class="tarjeta respuesta">', "</article>")
+    bloque = _comprobar(tarjeta)
+    assert re.findall(r'<a href="(/[a-z]+)"', bloque) == list(PAGINAS_DE_COMPROBAR)
+    # Antes del pie: es parte de la respuesta, no una nota al margen de la página.
+    assert tarjeta.index('class="r-comprobar"') < tarjeta.index('<footer class="r-pie">')
+
+
+def test_si_el_modelo_declina_no_hay_paginas_para_comprobar():
+    # Lo que los datos no tienen tampoco lo tiene una página.
+    html = _pintar(flujo.Respuesta("¿y?", "sin_sql", explicacion="no hay datos de eso"))
+    assert 'class="r-comprobar"' not in html
+
+
+def test_el_nif_de_una_empresa_en_la_pregunta_lleva_a_su_ficha():
+    html = _pintar(_filas(pregunta="¿Qué organismos dieron ayudas a Q3918001C y a A08435356?"))
+    fichas = re.findall(r'<a class="r-ficha" href="([^"]+)">([^<]+)</a>', _comprobar(html))
+    assert fichas == [("/ficha/Q3918001C", "Ficha de Q3918001C"),
+                      ("/ficha/A08435356", "Ficha de A08435356")]
+
+
+def test_ni_una_persona_ni_un_organo_de_contratacion_llevan_a_una_ficha():
+    # DW-11 y DW-17, aunque la pregunta llegue sin tapar (la app la tapa antes, G1 §2.6).
+    r = _filas(pregunta="¿Cuánto ganaron 12345678Z, Q2826000H y A08435356?")
+    bloque = _comprobar(_pintar(r, sin_enlace=frozenset({"Q2826000H"})))
+    assert re.findall(r'class="r-ficha" href="([^"]+)"', bloque) == ["/ficha/A08435356"]
+    assert "12345678Z" not in bloque and "5678" not in bloque
+
+
+def test_sin_nif_en_la_pregunta_no_hay_enlace_directo_a_una_ficha():
+    assert 'class="r-ficha"' not in _comprobar(_pintar(_filas()))
+
+
+def test_la_pagina_dice_que_la_respuesta_es_un_borrador_sin_dar_una_cifra():
+    # El pie promete "sin cifras añadidas": ningún texto fijo nuevo lleva un número.
+    html = _pintar(_filas(pregunta="¿cuántas?"), lineas=[])
+    sub = _texto(_entre(html, '<p class="sub">', "</p>"))
+    assert "borrador" in sub and "a menudo" in sub
+    fijos = sub + _texto(_comprobar(html)) + _texto(_entre(_pintar(), '<ol class="pasos"', "</ol>"))
+    assert not re.search(r"\d", fijos)

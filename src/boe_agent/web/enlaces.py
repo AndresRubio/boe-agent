@@ -20,8 +20,23 @@ from boe_agent.dominio.mascara import MASCARA
 from boe_agent.dominio.nif import tiene_forma_de_persona_fisica
 
 #: Nueve alfanuméricos sueltos, con o sin el prefijo `nif:` de las claves; ni
-#: pegados a otro alfanumérico ni a un `*` (una máscara no se trocea).
+#: pegados a otro alfanumérico ni a un `*`. Sólo para `enlazar`: lo que se
+#: enlaza no cambia con la revisión de la máscara de abajo.
 _TOKEN = re.compile(r"(?<![0-9A-Za-z*])(?:nif:)?([0-9A-Za-z]{9})(?![0-9A-Za-z*])")
+
+#: Los prefijos que se pegan a un NIF y se quedan, como se escribieron, delante
+#: de su máscara: `ES` (C7, 2026-10-17) y, desde la revisión adversaria de
+#: 2026-10-18, `NIF`, `DNI` y `NIE`; en cualquier caja (`ES12345678Z` →
+#: `ES****5678*`, `dni12345678z` → `dni****5678*`).
+_PREFIJO = r"(?:[Ee][Ss]|[Nn][Ii][FfEe]|[Dd][Nn][Ii])"
+
+#: Lo que tapa `enmascarar_personas` tras los separadores: nueve alfanuméricos
+#: sueltos, con `nif:` o un `_PREFIJO` delante. Un `*` es un borde como otro
+#: cualquiera (revisión de 2026-10-18): el negrita de markdown, `**12345678Z**`,
+#: dejaba el NIF entero. Una máscara sigue sin trocearse: sus cuatro cifras van
+#: entre `*` y no forman nueve alfanuméricos con nada.
+_TOKEN_A_TAPAR = re.compile(
+    rf"(?<![0-9A-Za-z])(?P<prefijo>(?:nif:)?{_PREFIJO}?)([0-9A-Za-z]{{9}})(?![0-9A-Za-z])")
 
 #: Un DNI o un NIE escrito con separadores (`12.345.678-Z`, `12345678 Z`,
 #: `X-1234567-L`): puntos entre los dígitos y guion ante la letra (y tras la
@@ -29,13 +44,46 @@ _TOKEN = re.compile(r"(?<![0-9A-Za-z*])(?:nif:)?([0-9A-Za-z]{9})(?![0-9A-Za-z*])
 #: sin puntos y una mayúscula que puede cerrar un DNI: si no, una cifra seguida
 #: de «y», «o» o «a» (`12.345.678 y 11.000.000`) saldría tapada. Sólo sirve
 #: para enmascarar: nunca se enlaza lo que no es un NIF tal cual (DW-16).
+#:
+#: Desde C7 (2026-10-17), dos formas más. El prefijo `ES` pegado (`ES12345678Z`,
+#: `esx1234567l`), en cualquier caja, que queda como se escribió delante de la
+#: máscara (`ES****5678*`), igual que `nif:`. Y los ocho dígitos del DNI en
+#: grupos de 2, 3 y 3 o de 4 y 4 separados por espacios o guiones (`12 345 678`,
+#: `1234 5678`, `12-345-678`), con la letra pegada o tras un guion
+#: (`12 345 678Z`, `12-345-678-Z`).
+#:
+#: Desde la revisión adversaria (2026-10-18): un `*` es un borde
+#: (`**12345678Z**`); el NIE admite un espacio tras la `X`, `Y` o `Z` y, ante la
+#: letra, el espacio con una mayúscula de control también en minúscula la
+#: inicial (`X 1234567L`, `X 1234567-L`, `x 1234567 L`); un punto puede ir ante
+#: la letra (`12.345.678.Z`, `12345678.Z`); los grupos de 2, 3 y 3 admiten comas
+#: (`12,345,678Z`); y los prefijos son los de `_PREFIJO`.
+#:
+#: El residuo, a propósito: un grupo, un espacio y una letra no se tapan
+#: (`12 345 678 Z`, `1234 5678 Z`, `12.345.678 Z`, ni `12345678 z` en
+#: minúscula). En un título en mayúsculas, una cifra de ocho dígitos seguida de
+#: «Y», «A» o «E» como palabra saldría tapada. Ninguna de esas formas está en los
+#: datos (diseño C1 a C8, §1); quien la teclea ve lo que tecleó.
+#:
+#: Tampoco se tapan, y se sabe (revisión de 2026-10-18): las cifras que no son
+#: ASCII (`１２３４５６７８Ｚ` de ancho completo, `١٢٣٤٥٦٧٨Z` arábigas), los
+#: separadores que no son espacio, guion, punto o coma (el espacio duro U+00A0,
+#: el de ancho cero U+200B, el tabulador, la raya corta U+2013) y una letra
+#: pegada a otra palabra. Taparlas pide normalizar el texto igual en Python y en
+#: SQL antes de casar, y la gemela en SQL (`[0-9]` es ASCII) no lo hace. Ninguna
+#: está en los datos (medido en 5433 el 2026-10-18, 75 columnas de texto).
+#:
+#: Los bordes no cambian, así que un IBAN (`ES` y 22 dígitos) no casa. La gemela
+#: en SQL es `demo_chat.enmascarar` (`despliegue/roles_demo.sql`): las dos casan
+#: lo mismo, y un test las compara.
 _LETRA_DE_CONTROL = "TRWAGMYFPDXBNJZSQVHLCKE"
 _CON_SEPARADORES = re.compile(
-    r"(?<![0-9A-Za-z*])(?:"
-    r"[0-9](?:\.?[0-9]){7}-?[A-Za-z]"
-    r"|[XYZxyz]-?[0-9](?:\.?[0-9]){6}-?[A-Za-z]"
-    rf"|(?:[XYZ][- ]?[0-9]{{7}}|[0-9]{{8}}) [{_LETRA_DE_CONTROL}]"
-    r")(?![0-9A-Za-z*])"
+    rf"(?<![0-9A-Za-z])(?P<prefijo>{_PREFIJO})?(?:"
+    r"[0-9](?:\.?[0-9]){7}[-.]?[A-Za-z]"
+    r"|[XYZxyz][- ]?[0-9](?:\.?[0-9]){6}[-.]?[A-Za-z]"
+    rf"|(?:[XYZxyz][- ]?[0-9]{{7}}|[0-9]{{8}}) [{_LETRA_DE_CONTROL}]"
+    r"|(?:[0-9]{2}[-, ][0-9]{3}[-, ][0-9]{3}|[0-9]{4}[- ][0-9]{4})-?[A-Za-z]"
+    r")(?![0-9A-Za-z])"
 )
 
 
@@ -96,6 +144,18 @@ def enlazar(texto, *, sin_enlace: frozenset[str] = frozenset()) -> Markup:
     return Markup("").join(partes)
 
 
+def nifs_enlazables(texto, *, sin_enlace: frozenset[str] = frozenset()) -> tuple[str, ...]:
+    """Los NIF de `texto` que `enlazar` convertiría en enlace, en mayúsculas,
+    en su orden y una vez cada uno. `None` es la cadena vacía. Pura.
+
+    Por qué (C13, diseño 2026-10-19 §5): la tarjeta del chat ofrece la ficha de
+    cada NIF de la pregunta, con las mismas reglas que cualquier otro enlace:
+    ninguna persona física (DW-11) ni órgano de contratación (DW-17)."""
+    texto = "" if texto is None else str(texto)
+    nifs = (m.group(1).upper() for m in _TOKEN.finditer(texto) if es_enlazable(m.group(1)))
+    return tuple(dict.fromkeys(nif for nif in nifs if nif not in sin_enlace))
+
+
 def _enmascarado(valor: str) -> str:
     """La máscara de BDNS de un NIF ya en mayúsculas y sin separadores."""
     return MASCARA * 4 + valor[4:8] + MASCARA
@@ -105,7 +165,8 @@ def enmascarar_personas(texto) -> str:
     """`texto` con cada NIF de persona física (`es_nif_de_persona`) enmascarado
     como lo enmascara BDNS: `MASCARA` cuatro veces, sus caracteres 5.º a 8.º y
     otra `MASCARA` (`12345678Z` → `****5678*`). También el escrito con puntos,
-    guiones o espacios (`12.345.678-Z`): se tapa el texto entero que casó.
+    guiones o espacios (`12.345.678-Z`, `12 345 678-Z`): se tapa el texto entero
+    que casó. Un prefijo `ES` pegado se queda delante (`ES****5678*`).
     `None` es la cadena vacía. Pura.
 
     Por qué (DW-16, el dueño, 2026-10-05): en el chat el modelo puede listar o
@@ -115,16 +176,17 @@ def enmascarar_personas(texto) -> str:
     texto = "" if texto is None else str(texto)
 
     def tapar_con_separadores(m: re.Match) -> str:
-        valor = re.sub(r"[-. ]", "", m.group(0)).upper()
-        return _enmascarado(valor) if es_nif_de_persona(valor) else m.group(0)
+        prefijo = m.group("prefijo") or ""
+        valor = re.sub(r"[-., ]", "", m.group(0)[len(prefijo):]).upper()
+        return prefijo + _enmascarado(valor) if es_nif_de_persona(valor) else m.group(0)
 
     def tapar(m: re.Match) -> str:
-        valor = m.group(1)
+        valor = m.group(2)
         if not es_nif_de_persona(valor):
             return m.group(0)
-        return m.group(0)[: m.start(1) - m.start(0)] + _enmascarado(valor.upper())
+        return m.group("prefijo") + _enmascarado(valor.upper())
 
-    return _TOKEN.sub(tapar, _CON_SEPARADORES.sub(tapar_con_separadores, texto))
+    return _TOKEN_A_TAPAR.sub(tapar, _CON_SEPARADORES.sub(tapar_con_separadores, texto))
 
 
 def para_el_chat(texto, *, sin_enlace: frozenset[str] = frozenset()) -> Markup:

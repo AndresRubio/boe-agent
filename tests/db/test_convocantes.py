@@ -40,7 +40,6 @@ from boe_agent.db.convocantes import (
     DimensionVacia,
     proyectar_convocantes,
 )
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 
 pytestmark = pytest.mark.db
 
@@ -62,10 +61,9 @@ TRIPLES_MEDIDOS = [
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0012)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 def _sembrar_concesiones(conn, triples, veces=1) -> None:
@@ -347,8 +345,13 @@ class TestLasGuardas:
         proyectar_convocantes(conn)
         assert _uno(conn, "SELECT sum(concesiones_vigentes) FROM convocante") == 45
 
-    def test_no_hay_bandera_para_saltarse_la_guarda(self, conn):
-        assert "forzar" not in inspect.signature(proyectar_convocantes).parameters
+    def test_no_hay_bandera_para_saltarse_la_guarda(self):
+        # La lista entera de parámetros, no la ausencia de un nombre: una
+        # bandera puede llamarse `forzar`, `saltar_guarda` o `**opciones`.
+        # El precio es que un parámetro inocuo también pone esto en rojo, y
+        # quien lo añada tiene que venir aquí a decir que no salta ninguna
+        # guarda.
+        assert list(inspect.signature(proyectar_convocantes).parameters) == ["conn"]
 
 
 class TestElCandadoYLaTransaccion:

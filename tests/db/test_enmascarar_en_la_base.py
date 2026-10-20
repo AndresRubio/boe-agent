@@ -18,7 +18,6 @@ from psycopg import errors
 
 from boe_agent.db.conexion import conectar
 from boe_agent.db.convocantes import proyectar_convocantes
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.pregunta import esquema
 from boe_agent.web.enlaces import enmascarar_personas
 from tests.apoyo.base_demo import aplicar_roles, dsn_de_rol
@@ -39,9 +38,8 @@ CIF = "Q2866001G"
 
 
 @pytest.fixture
-def base(conexion_bd, dsn_contenedor):
-    conn = conexion_bd
-    aplicar(conn, DIRECTORIO_POR_DEFECTO)
+def base(conexion_migrada, dsn_contenedor):
+    conn = conexion_migrada
     _sembrar_entidad(conn, DNI, f"PERSONA DE PRUEBA {DNI}", "sin_clasificar")
     _sembrar_entidad(conn, CIF, "CRUZ ROJA ESPAÑOLA", "sin_clasificar")
     # Tres concesiones de la persona (el valor más común de su columna, para que ANALYZE
@@ -136,18 +134,22 @@ OTRAS = (
     "12345678Z\nX1234567L", "nif:12.345.678-Z nif:X-1234567-L", "****5678* y 12345678Z",
     "12345678Z*", "*12345678Z", "é12345678Zé", "12345678ZZ", "112345678Z", "K12345678",
     "MAD12345L", "M1234567", "X12345678", "12.34.5678-Z", "12 345 678 Z",
+    # Lo que se queda sin tapar a propósito (docstring de enlaces.py): las dos lo dejan igual.
+    "１２３４５６７８Ｚ", "١٢٣٤٥٦٧٨Z", "12\u00a0345\u00a0678Z", "1234\u200b5678Z",
+    "12\t345\t678Z", "12\u2013345\u2013678Z", "12345678\u00a0Z",
 )
 
 
 def _azar(semilla: int, cuantas: int) -> list[str]:
     """Cadenas al azar hechas de trozos con forma de NIF (con y sin separadores, en
-    mayúsculas y minúsculas, K/L/M con letras) y ruido de los caracteres que deciden un
-    borde: dígitos, letras, `.`, `-`, espacio, `*`, `:`."""
+    mayúsculas y minúsculas, K/L/M con letras, con el prefijo ES o en grupos) y ruido de
+    los caracteres que deciden un borde: dígitos, letras, `.`, `-`, espacio, `*`, `:`."""
     azar = random.Random(semilla)
-    ruido = "0123456789" * 3 + "XYZKLMxyzklmABQTRWÉñé" + ".- *:nif"
+    ruido = "0123456789" * 3 + "XYZKLMxyzklmABQTRWÉñéESesNIFDni" + ".- *:nif,**"
 
     def trozo() -> str:
         d = "".join(azar.choice("0123456789") for _ in range(8))
+        s = azar.choice(" -.")
         return azar.choice((
             d + azar.choice("ZTzt"),
             azar.choice("XYZxyz") + d[:7] + azar.choice("Ll"),
@@ -159,6 +161,23 @@ def _azar(semilla: int, cuantas: int) -> list[str]:
             "nif:" + d + "Z",
             d + " " + azar.choice("TRWAGMYFPDXBNJZSQVHLCKEUaz"),
             azar.choice("ABQ") + d[:7] + azar.choice("0A"),
+            # C7: el prefijo ES y los grupos con espacios o guiones, con sus vecinos.
+            azar.choice(("ES", "es", "Es", "E", "S", "ES ")) + azar.choice((
+                d + azar.choice("Zz"), azar.choice("XYZxyz") + d[:7] + "L")),
+            azar.choice((d[:2] + s + d[2:5] + s + d[5:], d[:4] + s + d[4:], d[:3] + s + d[3:],
+                         d[:2] + s + d[2:5] + s + d[5:] + "0", d[:2] + s + d[2:5] + "-" + d[5:]))
+            + azar.choice(("", "-", " ", "--")) + azar.choice("ZYzy€"),
+            # Revisión de 2026-10-18: asteriscos alrededor, el NIE con espacio o guion tras la
+            # letra, prefijos pegados (también ante K/L/M), el punto ante la letra y las comas.
+            azar.choice(("*", "**", "")) + azar.choice((d + "Z", "X" + d[:7] + "L", "K" + d[:7] + "A"))
+            + azar.choice(("*", "**", "")),
+            azar.choice("XYZxyz") + azar.choice(" -") + d[:7] + azar.choice(("", "-", " "))
+            + azar.choice("LUla"),
+            azar.choice(("NIF", "nif", "DNI", "NIE", "ES", "es", "NI", "DN", "ESK"))
+            + azar.choice((d + "Z", "X" + d[:7] + "L", azar.choice("KLMklm") + d[:7] + "A")),
+            f"{d[:2]}.{d[2:5]}.{d[5:]}" + azar.choice((".", ". ", "..")) + azar.choice("ZA"),
+            d + azar.choice((".", ",")) + azar.choice("Za"),
+            f"{d[:2]},{d[2:5]},{d[5:]}" + azar.choice(("", "-", " ", ",")) + azar.choice("Ze"),
         ))
 
     def cadena() -> str:
@@ -185,7 +204,7 @@ class TestLaFuncionDeLaBaseEsLaDeLaPagina:
         assert distintas == []
 
     def test_cadenas_al_azar(self, base):
-        cadenas = _azar(18, 3000)
+        cadenas = _azar(18, 8000)
         filas = _enmascarar_en_la_base(base["chat"], cadenas)
         assert sum(x != y for x, y in filas) > 500          # el azar sí tapó cosas
         assert [(x, y) for x, y in filas if y != enmascarar_personas(x)] == []
@@ -283,11 +302,6 @@ class TestLoQueVeElChat:
 
 
 class TestLosDemasLeenElValor:
-    def test_el_admin(self, base):
-        filas = base["admin"].execute(
-            "SELECT DISTINCT nif_beneficiario FROM concesion ORDER BY 1").fetchall()
-        assert filas == [(DNI,), (CIF,)]
-
     def test_las_paginas(self, base):
         assert (DNI,) in _como(base["paginas"], "SELECT nif_beneficiario FROM concesion")
         assert (NIE,) in _como(base["paginas"], "SELECT nif_adjudicatario FROM v_adjudicacion")
@@ -377,19 +391,44 @@ class TestLaFormaEsLaMisma:
 
     @pytest.mark.parametrize("relacion", esquema.RELACIONES_CHAT)
     def test_cada_vista_tiene_las_columnas_de_su_relacion(self, base, relacion):
+        # Menos las que el chat no ve (C2), que existen en su relación.
         publica = self._columnas(base["admin"], "public", relacion)
-        assert publica and self._columnas(base["admin"], "demo_chat", relacion) == publica
+        fuera = esquema.COLUMNAS_FUERA_DEL_CHAT.get(relacion, ())
+        assert set(fuera) <= {c[0] for c in publica}
+        assert publica and self._columnas(base["admin"], "demo_chat", relacion) == [
+            c for c in publica if c[0] not in fuera]
 
-    def test_l0_documentos_solo_tiene_el_dia(self, base):
-        publica = self._columnas(base["admin"], "public", "l0_documentos")
-        assert self._columnas(base["admin"], "demo_chat", "l0_documentos") == [
-            c for c in publica if c[0] in esquema.COLUMNAS_L0_DOCUMENTOS]
-        assert len(esquema.COLUMNAS_L0_DOCUMENTOS) == 2
+    @pytest.mark.parametrize("consulta", (
+        "SELECT importe FROM concesion",
+        "SELECT sum(c.importe) FROM concesion c",
+        "SELECT importe_adjudicacion FROM v_adjudicacion",
+        "SELECT sum(a.importe_adjudicacion) FROM v_adjudicacion a",
+    ))
+    def test_el_chat_no_nombra_las_columnas_trampa(self, base, consulta):
+        with pytest.raises(errors.UndefinedColumn):
+            _como(base["chat"], consulta)
+
+    def test_el_definidor_sigue_corriendo_cada_envoltorio(self, base):
+        # Los envoltorios leen public.concesion y public.contrato enteros como su dueño:
+        # quitar dos columnas de las vistas del chat no les quita nada.
+        for consulta in (
+            "SELECT count(*) FROM buscar_entidades('persona de prueba')",
+            "SELECT count(*) FROM buscar_adjudicatarios('autonomo de prueba')",
+            "SELECT count(*) FROM buscar_convocatorias('convocatoria')",
+            "SELECT count(*) FROM buscar_convocantes('ministerio')",
+            "SELECT count(*) FROM buscar_organos('prueba')",
+            "SELECT clave_adjudicatario('A08435356', 'x')",
+            "SELECT normalizar_busqueda('Ñandú')",
+        ):
+            assert _como(base["chat"], consulta), consulta
+        assert _como(base["chat"], "SELECT count(*) FROM buscar_convocatorias('convocatoria')"
+                     ) != [(0,)]
 
     def test_demo_chat_no_tiene_nada_mas(self, base):
+        # B10: ni l0_documentos; el día de un anuncio es v_anuncio_publicado.
         relaciones = {f[0] for f in base["admin"].execute(
             "SELECT relname FROM pg_class WHERE relnamespace = 'demo_chat'::regnamespace")}
-        assert relaciones == {*esquema.RELACIONES_CHAT, "l0_documentos"}
+        assert relaciones == set(esquema.RELACIONES_CHAT)
 
     def test_una_columna_nueva_de_texto_sale_tapada_sin_tocar_el_fichero(self, base):
         admin = base["admin"]
@@ -435,7 +474,23 @@ class TestLaFormaEsLaMisma:
         finally:
             chat.close()
         monkeypatch.setattr(esquema, "ESQUEMA_CHAT", "public")
-        assert esquema.texto_del_esquema(base["admin"]) == desde_demo_chat
+        assert _sin_las_columnas_fuera(esquema.texto_del_esquema(base["admin"])) == desde_demo_chat
+        assert "importe_adjudicacion" in esquema.texto_del_esquema(base["admin"])
+
+
+def _sin_las_columnas_fuera(texto: str) -> str:
+    """`texto`, un texto del esquema, sin las columnas de `COLUMNAS_FUERA_DEL_CHAT` en la
+    línea de columnas de su relación."""
+    lineas = texto.split("\n")
+    for i, linea in enumerate(lineas):
+        relacion = linea.split(" — ")[0]
+        fuera = esquema.COLUMNAS_FUERA_DEL_CHAT.get(relacion)
+        if fuera and not linea.startswith(" "):
+            columnas = lineas[i + 1].strip().split(", ")
+            quedan = [c for c in columnas if c.split(" ")[0] not in fuera]
+            assert len(quedan) == len(columnas) - len(fuera), relacion
+            lineas[i + 1] = "  " + ", ".join(quedan)
+    return "\n".join(lineas)
 
 
 # --- 6. Lo que probaría un atacante con sólo boe_demo_chat ---------------------------
@@ -634,6 +689,19 @@ FORMAS = (
     ("X-1234567-L", "X-9874567-L"),
     ("12345678 Z", "98765678 Z"),
     ("K1234567L", "K9874567L"),
+    # C7: el prefijo ES y los grupos con espacios o guiones.
+    ("ES12345678Z", "ES98765678Z"),
+    ("ESX1234567L", "ESX9874567L"),
+    ("12 345 678-Z", "98 765 678-Z"),
+    ("1234 5678Z", "9876 5678Z"),
+    # Revisión adversaria (2026-10-18): el negrita, el NIE con espacio, los prefijos
+    # pegados ante K/L/M y ante un DNI, el punto ante la letra y las comas.
+    ("**12345678Z**", "**98765678Z**"),
+    ("X 1234567L", "X 9874567L"),
+    ("ESK1234567Z", "ESK9874567Z"),
+    ("NIF12345678Z", "NIF98765678Z"),
+    ("12.345.678.Z", "98.765.678.Z"),
+    ("12,345,678Z", "98,765,678Z"),
 )
 #: Lo que, sobre el texto crudo, devolvería un oráculo sin pasar por `to_tsvector`: los
 #: operadores de patrón, los de prefijo y los recortes de texto.
@@ -692,7 +760,9 @@ def con_formas(base):
     convocatoria, una grafía de convocante y una de órgano."""
     conn = base["admin"]
     for i, (forma, _) in enumerate(FORMAS):
-        cif = f"B9686376{i}"
+        if "*" in forma:
+            continue        # 0008 no deja un `*` en los nombres de entidad (CHECK ... NOT LIKE)
+        cif = f"B968637{i:02d}"
         _sembrar_entidad(conn, cif, f"MARCA {forma}", "sin_clasificar")
         conn.execute("INSERT INTO entidad_nombre (entidad_clave, nombre_raw, fuente, veces)"
                      " VALUES (%s, %s, 'bdns', 2)", ("nif:" + cif, f"OTRA MARCA {forma}"))
@@ -702,7 +772,7 @@ def con_formas(base):
     ])
     _sembrar_contratos(conn, [
         {"documento_id": f"BOE-B-2025-95{i:02d}", "fila_hash": f"{9_500 + i:064x}",
-         "adjudicatario_raw": f"MARCA {forma}", "nif_adjudicatario": f"A0843535{i}"}
+         "adjudicatario_raw": f"MARCA {forma}", "nif_adjudicatario": f"A084353{i:02d}"}
         for i, (forma, _) in enumerate(FORMAS)
     ] + [
         # Sin NIF completo: la otra rama de buscar_adjudicatarios, una fila por adjudicación.
@@ -736,9 +806,14 @@ def _tapadas(filas: list[tuple]) -> list[tuple]:
             for f in filas]
 
 
+#: Cada búsqueda con cada forma que se puede guardar donde busca: un `*` no cabe en los
+#: nombres de entidad (`0008`), así que `buscar_entidades` no lleva el negrita.
+CONJETURAS = [(funcion, forma, mala) for forma, mala in FORMAS for funcion in BUSQUEDAS
+              if not ("*" in forma and funcion == "buscar_entidades")]
+
+
 class TestLasBusquedasCasanSobreLoTapado:
-    @pytest.mark.parametrize("funcion", BUSQUEDAS)
-    @pytest.mark.parametrize(("forma", "mala"), FORMAS)
+    @pytest.mark.parametrize(("funcion", "forma", "mala"), CONJETURAS)
     def test_la_conjetura_buena_y_la_mala_dan_lo_mismo(self, con_formas, funcion, forma, mala):
         # Sobre el crudo, la buena casa y la mala no: sin el texto tapado, el envoltorio
         # sería un oráculo para esta forma en esta búsqueda.

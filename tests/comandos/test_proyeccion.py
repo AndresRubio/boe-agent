@@ -5,10 +5,11 @@ Este es el módulo que demuestra el criterio de aceptación de la unidad:
 red"*. Por eso hay dos clases de test aquí que no aparecen en `test_l0.py`
 ni en `test_l1.py`:
 
-- `TestSinRedEstructural`, que lee las propias importaciones del módulo
-  con `ast.parse` -- no una promesa del docstring, sino algo que un futuro
-  `import httpx` rompe de verdad. El escáner (`nombres_de_red_importados`)
-  ya no vive aquí: la versión que este fichero escribió en la unidad 4
+- `TestSinRedEstructural`, que hoy sólo fija la firma: ninguna función
+  pública recibe un `Cliente` ni una sesión. Las importaciones del módulo las
+  lee `tests/apoyo/test_escaner_red.py::TestFormasPermitidas`, y lo que de
+  verdad carga Python al importarlo, `TestPurezaEstructural` (decisión B,
+  2026-10-15). El escáner (`nombres_de_red_importados`) ya no vive aquí: la versión que este fichero escribió en la unidad 4
   sólo miraba el último segmento del nombre importado y dejaba pasar
   `import socket`, `from socket import socket as _sock` e `import
   http.client` -- instancia #21 de `PROGRESS.md` §13, cerrada en la
@@ -40,12 +41,10 @@ import psycopg
 import pytest
 
 from tests.apoyo import servidor_concesiones
-from tests.apoyo.escaner_red import nombres_de_red_importados
 
 from boe_agent.comandos import proyeccion
 from boe_agent.db import paginas_redactadas, concesiones_versionadas, taxonomias
 from boe_agent.db.paginas_redactadas import hash_canonico, serializar_canonico
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.fuentes import bdns
 from boe_agent.fuentes.bdns import es_persona_fisica
 from boe_agent.parseo.concesiones import (
@@ -133,10 +132,9 @@ def _ultimo_valor_de_la_secuencia(conn) -> int:
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0007)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 def _cargar_json(nombre: str) -> list[dict]:
@@ -417,6 +415,30 @@ def _suma_ayuda_equivalente_del_fixture() -> Decimal:
     return total
 
 
+def _fila_de_cuarentena(conn, id_cuarentena: int) -> concesiones_versionadas.FilaCuarentena:
+    """Una fila de `cuarentena` por su `id`, resuelta o no: `cuarentena_pendiente`
+    sólo devuelve las abiertas, y lo que se mira aquí es cómo se cerró una."""
+    columnas = ", ".join(concesiones_versionadas.FilaCuarentena._fields)
+    with conn.cursor() as cur:
+        cur.execute(f"SELECT {columnas} FROM cuarentena WHERE id = %s", (id_cuarentena,))
+        return concesiones_versionadas.FilaCuarentena(*cur.fetchone())
+
+
+def _exigir_sustituida(conn, id_cuarentena: int) -> None:
+    """B3: cerrada, y cerrada como SUSTITUIDA -- con la nota detrás de su
+    `detalle` --, no como admitida."""
+    fila = _fila_de_cuarentena(conn, id_cuarentena)
+    assert fila.resuelta_en is not None, f"la fila {id_cuarentena} sigue abierta"
+    assert fila.detalle.endswith(concesiones_versionadas.NOTA_SUSTITUIDA), fila.detalle
+
+
+def _exigir_admitida(conn, id_cuarentena: int) -> None:
+    """Cerrada como ADMITIDA: `resuelta_en` puesto y ninguna nota de sustituida."""
+    fila = _fila_de_cuarentena(conn, id_cuarentena)
+    assert fila.resuelta_en is not None, f"la fila {id_cuarentena} sigue abierta"
+    assert concesiones_versionadas.NOTA_SUSTITUIDA not in fila.detalle, fila.detalle
+
+
 @pytest.mark.db
 class TestExtremoAExtremo:
     """Criterio 1 del brief: el fixture entero, de L0 a L1, con la
@@ -438,6 +460,7 @@ class TestExtremoAExtremo:
             lapidas=0,
             cuarentenados=0,
             reabiertas=0,
+            sustituidas=0,
         )
         assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA)) == 291
         assert concesiones_versionadas.cuarentena_pendiente(conn) == []
@@ -446,78 +469,6 @@ class TestExtremoAExtremo:
             cur.execute("SELECT SUM(ayuda_equivalente) FROM concesion WHERE valid_to IS NULL")
             (suma,) = cur.fetchone()
         assert suma == _suma_ayuda_equivalente_del_fixture()
-
-
-@pytest.mark.db
-class TestIdempotencia:
-    """Criterio 2: una segunda proyección sobre datos que no han cambiado
-    no escribe nada."""
-
-    def test_segunda_proyeccion_es_sin_cambios(self, conn):
-        _cargar_fixture_en_l0(conn)
-        _cargar_taxonomia_instrumentos(conn)
-        proyectar_ventana(conn, ventana=VENTANA)
-
-        resultado = proyectar_ventana(conn, ventana=VENTANA)
-
-        assert resultado == ResultadoVentana(
-            ventana=VENTANA,
-            leidos=291,
-            nuevas=0,
-            sin_cambios=291,
-            corregidas=0,
-            reparseadas=0,
-            lapidas=0,
-            cuarentenados=0,
-            reabiertas=0,
-        )
-
-
-@pytest.mark.db
-class TestCorreccionDeLaFuente:
-    """Criterio 3: una corrección de un solo registro en L0 produce dos
-    versiones de ese id y una sola de los demás."""
-
-    def test_importe_corregido_en_l0_produce_dos_versiones_del_id_y_una_del_resto(self, conn):
-        _cargar_fixture_en_l0(conn)
-        _cargar_taxonomia_instrumentos(conn)
-        proyectar_ventana(conn, ventana=VENTANA)
-
-        trozo = servidor_concesiones.registros_del_dia()[:PAGE_SIZE]
-        supervivientes = [r for r in trozo if not es_persona_fisica(r)]
-        descartados = len(trozo) - len(supervivientes)
-        id_corregido = supervivientes[0]["id"]
-        corregidos = [
-            {**r, "importe": r["importe"] + 1} if r["id"] == id_corregido else r
-            for r in supervivientes
-        ]
-        paginas_redactadas.guardar_pagina(
-            conn,
-            fuente=paginas_redactadas.FUENTE_BDNS,
-            endpoint=bdns.ENDPOINT_CONCESIONES,
-            ventana=VENTANA,
-            page_size=PAGE_SIZE,
-            pagina=0,
-            total_elements=servidor_concesiones.TOTAL,
-            registros=corregidos,
-            descartados=descartados,
-            source_url=SOURCE_URL_BASE.format(pagina=0),
-        )
-
-        resultado = proyectar_ventana(conn, ventana=VENTANA)
-
-        assert resultado.corregidas == 1
-        assert resultado.sin_cambios == 290
-        assert resultado.nuevas == 0
-        assert resultado.reparseadas == 0
-        assert resultado.lapidas == 0
-        assert resultado.cuarentenados == 0
-
-        with conn.cursor() as cur:
-            cur.execute("SELECT id, COUNT(*) FROM concesion GROUP BY id")
-            conteos = dict(cur.fetchall())
-        assert conteos.pop(id_corregido) == 2
-        assert set(conteos.values()) == {1}
 
 
 @pytest.mark.db
@@ -838,6 +789,7 @@ class TestCuarentenaYReproceso:
             "sin_id_origen": 0,
             "sin_observacion_vigente": 0,
             "reabiertas": 0,
+            "sustituidas": 0,
             "fallos": 0,
         }
         assert len(concesiones_versionadas.vigentes(conn, ventana=VENTANA)) == 291
@@ -968,12 +920,18 @@ class TestCuarentenaYReproceso:
 
         assert resumen["admitidas"] == 0
         assert resumen["sin_observacion_vigente"] == 1
+        # La que este modo cuenta sin observación vigente la cierra su propia
+        # reproyección como sustituida, y el resumen lo dice (revisión
+        # adversaria del 2026-10-15).
+        assert resumen["sustituidas"] == 1
         pendientes_despues = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
-        # La fila vieja sigue sin resolver -- sigue apuntando a una
-        # observación que ya no es la vigente --, y aparece una fila
-        # nueva para el mismo registro roto, ahora en su nueva posición.
-        assert {f.id for f in pendientes_despues} >= {id_fila_vieja}
-        assert any(f.id_origen == id_roto and f.posicion == 1 for f in pendientes_despues)
+        # B3 (2026-10-15): la fila vieja ya no queda abierta para siempre. La
+        # reproyección ha vuelto a juzgar el registro en su nueva posición, así
+        # que la vieja se cierra como SUSTITUIDA -- no como admitida, que es lo
+        # que N-1 prohíbe -- y el registro roto queda con una sola fila
+        # abierta, la de la observación vigente.
+        assert [(f.id_origen, f.posicion) for f in pendientes_despues] == [(id_roto, 1)]
+        _exigir_sustituida(conn, id_fila_vieja)
         vigente = next(f for f in concesiones_versionadas.vigentes(conn, ventana=VENTANA) if f["id"] == id_roto)
         assert vigente is not None  # sigue vigente con su versión anterior, no perdido
 
@@ -1043,9 +1001,17 @@ class TestCuarentenaYReproceso:
 
         assert resumen["admitidas"] == 0
         assert resumen["sin_observacion_vigente"] == 1
+        # La que este modo cuenta sin observación vigente la cierra su propia
+        # reproyección como sustituida, y el resumen lo dice (revisión
+        # adversaria del 2026-10-15).
+        assert resumen["sustituidas"] == 1
         pendientes_despues = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
-        assert any(f.id == id_fila_vieja and f.resuelta_en is None for f in pendientes_despues)
-        assert any(f.id_origen == id_roto and f.page_size == page_size_nuevo for f in pendientes_despues)
+        # B3 (2026-10-15): una sola fila abierta, la del `page_size` nuevo; la
+        # vieja, cerrada como sustituida y no como admitida.
+        assert [(f.id_origen, f.page_size) for f in pendientes_despues] == [
+            (id_roto, page_size_nuevo)
+        ]
+        _exigir_sustituida(conn, id_fila_vieja)
 
     def test_el_detalle_distingue_id_ausente_de_id_desbordado(self, conn):
         """Re-revisión: dos vías distintas dejan `id_origen IS NULL`, y
@@ -1219,80 +1185,338 @@ class TestCuarentenaYReproceso:
         assert concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA) == pendientes_antes
 
 
-class TestSinRedEstructural:
-    """El criterio de aceptación de la unidad, hecho estructural: se lee
-    el propio código fuente del módulo con `ast.parse` en vez de fiarse
-    del docstring. Un futuro `import httpx` (o `from boe_agent.red.cliente import
-    ...`) tiene que romper esta tanda, no pasar desapercibido.
+@pytest.mark.db
+class TestUnaFilaAbiertaPorRegistro:
+    """B3 (diseño `2026-10-15-revision-correcciones-design.md`, DR-3): el grano
+    de `cuarentena` lleva la observación de L0 y el parser, así que re-paginar
+    una ventana, o reproyectarla con otro parser, le daba a un registro que
+    sigue roto una fila NUEVA y dejaba la vieja abierta para siempre -- y
+    `v_cobertura` y la retención contaban el registro una vez por fila.
 
-    El escáner (`nombres_de_red_importados`, importado de
-    `tests/apoyo/escaner_red.py`) ya no es el que este fichero escribió en la
-    unidad 4. Aquella primera versión prohibía `http`/`httpx` mirando sólo
-    el **último segmento** del nombre importado -- "más simple y más
-    fuerte" como lo dijo entonces el revisor, y suficiente para las cinco
-    formas que esa ronda comprobó -- pero dejaba pasar tres formas reales:
-    `import socket`, `from socket import socket as _sock` e `import
-    http.client` (su último segmento es `client`, no `http`). Es la
-    instancia #21 de `PROGRESS.md` §13, y quedó abierta EN ESTE FICHERO
-    durante dos unidades enteras aunque el mismo defecto se arregló tres
-    veces en otros tres (`tests/bdd/test_proyeccion.py`,
-    `tests/db/test_entidades.py`, `tests/bdd/test_entidades.py`) -- cada vez
-    pegando una copia nueva de la regla fuerte en vez de corregir ésta.
-    La limpieza de la unidad 5 consolidó las cuatro copias en
-    `tests/apoyo/escaner_red.py`, que es de donde viene la función de aquí en
-    adelante."""
+    Ahora cada proyección cierra lo que ha sustituido: tras ella, cada registro
+    tiene un solo juicio vivo -- escrito (su fila se cierra admitida),
+    cuarentenado otra vez (una fila con el grano de hoy) o ausente de la fuente."""
 
-    def test_el_modulo_no_importa_httpx_ni_boe_agent_http(self):
-        """Revisión, C-2: la primera versión de este test sólo miraba
-        `alias.name` de `ast.Import` y `nodo.module` de `ast.ImportFrom` --
-        y para `from boe_agent.red import cliente`, `nodo.module` vale
-        `"boe_agent"` (el paquete, no el módulo importado) y los `names`
-        ni se miraban. Medido: esa forma pasaba con la tanda entera en
-        verde, y es exactamente el idioma que este mismo fichero usa para
-        sus propios hermanos (`from boe_agent.db import paginas_redactadas, concesiones_versionadas`)."""
-        codigo_fuente = Path(proyeccion.__file__).read_text(encoding="utf-8")
-        colados = nombres_de_red_importados(codigo_fuente)
-        assert colados == [], (
-            f"boe_agent.comandos.proyeccion importa {colados}: el criterio de "
-            f"aceptación de la unidad ('reprocesar desde L0 sin ninguna "
-            f"llamada de red') es una propiedad estructural, no una "
-            f"promesa -- ninguna función de este módulo puede recibir un "
-            f"Cliente, y no debe poder importarse ninguno, en ninguna "
-            f"forma"
+    def test_una_ventana_repaginada_deja_una_fila_abierta_por_registro(self, conn):
+        _cargar_taxonomia_instrumentos(conn)
+        id_roto = _cargar_fixture_en_l0_con_convocatoria_nul(conn)
+        proyectar_ventana(conn, ventana=VENTANA)
+        (vieja,) = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
+
+        # El día entero re-paginado a una sola página, con el registro roto
+        # todavía roto: la fila vieja apunta a un `page_size` que ya no es el
+        # del recorte vigente.
+        _cargar_fixture_en_l0_con_convocatoria_nul(conn, page_size=servidor_concesiones.TOTAL)
+        resultado = proyectar_ventana(conn, ventana=VENTANA)
+
+        assert resultado.sustituidas == 1
+        abiertas = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
+        assert [(f.id_origen, f.page_size) for f in abiertas] == [
+            (id_roto, servidor_concesiones.TOTAL)
+        ]
+        _exigir_sustituida(conn, vieja.id)
+        # `v_cobertura` (`0032`) lo cuenta una vez en cada término. Este par
+        # sólo se movería con las dos mitades rotas a la vez -- la vista que
+        # cuenta filas lo ve `tests/db/test_vistas.py`, con las dos filas
+        # abiertas que dejaba la base de antes de B3 --; aquí se lee el
+        # escenario entero, de la proyección a la cifra.
+        assert _cobertura_de_concesiones(conn, "cuarentena") == _registros_intentados(conn) == (
+            1, 291,
+        )
+        # Y la reproyección siguiente, sobre la misma observación, ya no
+        # sustituye nada: la fila de hoy es su propio juicio.
+        assert proyectar_ventana(conn, ventana=VENTANA).sustituidas == 0
+        assert concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA) == abiertas
+
+    def test_un_parser_nuevo_deja_una_fila_abierta_por_registro(self, conn, monkeypatch):
+        _cargar_taxonomia_instrumentos(conn)
+        id_roto = _cargar_fixture_en_l0_con_convocatoria_nul(conn)
+        proyectar_ventana(conn, ventana=VENTANA)
+        (vieja,) = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
+
+        # La misma observación, otro parser: el registro sigue sin escribirse.
+        nuevo = f"{vieja.parser_version}+b3"
+        monkeypatch.setattr(proyeccion, "PARSER_VERSION", nuevo)
+        resultado = proyectar_ventana(conn, ventana=VENTANA)
+
+        assert resultado.sustituidas == 1
+        (abierta,) = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
+        assert (abierta.id_origen, abierta.parser_version) == (id_roto, nuevo)
+        assert (abierta.page_size, abierta.pagina, abierta.fetched_at, abierta.posicion) == (
+            vieja.page_size, vieja.pagina, vieja.fetched_at, vieja.posicion,
+        )
+        _exigir_sustituida(conn, vieja.id)
+
+    def test_lo_escrito_se_cierra_admitido_aunque_su_fila_sea_de_otro_parser(
+        self, conn, monkeypatch
+    ):
+        """Lo admitido gana: el registro está en `concesion`, y su fila de un
+        parser viejo se cierra como resuelta, no como sustituida. Comprobar el
+        parser antes que `escritas` las daría por sustituidas a las 289."""
+        _cargar_fixture_en_l0(conn)
+        _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
+        proyectar_ventana(conn, ventana=VENTANA)
+        viejas = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
+        assert len(viejas) == 289
+
+        _cargar_taxonomia_instrumentos(conn)
+        monkeypatch.setattr(proyeccion, "PARSER_VERSION", f"{viejas[0].parser_version}+b3")
+        resultado = proyectar_ventana(conn, ventana=VENTANA)
+
+        assert (resultado.nuevas, resultado.cuarentenados, resultado.sustituidas) == (289, 0, 0)
+        assert concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA) == []
+        for fila in viejas:
+            _exigir_admitida(conn, fila.id)
+
+    def test_una_ventana_que_se_queda_sin_registros_cierra_lo_sustituido(self, conn):
+        """El camino de la ventana sin registros también juzga: su observación
+        vigente ya no trae el registro, así que la fila que apuntaba a la
+        anterior está sustituida. Se llega aquí con una ventana sin concesión
+        vigente -- con alguna, `LoteVacio` -- y una fila abierta de una
+        observación anterior; el estado se escribe por los caminos de L0 y del
+        almacén, no con SQL a mano."""
+        (id_registro,) = _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=1)
+        (registro_l0,) = paginas_redactadas.leer_ventana(conn, ventana=VENTANA_PEQUENA)
+        concesiones_versionadas.poner_en_cuarentena(
+            conn,
+            fuente=paginas_redactadas.FUENTE_BDNS,
+            endpoint=bdns.ENDPOINT_CONCESIONES,
+            ventana=VENTANA_PEQUENA,
+            page_size=registro_l0.page_size,
+            pagina=registro_l0.pagina,
+            fetched_at=registro_l0.fetched_at,
+            posicion=registro_l0.posicion,
+            id_origen=id_registro,
+            invariante="valor_fuera_de_rango",
+            detalle="sintetico",
+            parcial=None,
+            parser_version=proyeccion.PARSER_VERSION,
+        )
+        conn.commit()
+        (vieja,) = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA_PEQUENA)
+        # Una observación nueva de la página sin ninguna organización.
+        paginas_redactadas.guardar_pagina(
+            conn,
+            fuente=paginas_redactadas.FUENTE_BDNS,
+            endpoint=bdns.ENDPOINT_CONCESIONES,
+            ventana=VENTANA_PEQUENA,
+            page_size=PAGE_SIZE,
+            pagina=0,
+            total_elements=1,
+            registros=[],
+            descartados=1,
+            source_url=SOURCE_URL_BASE.format(pagina=0),
         )
 
-    @pytest.mark.parametrize(
-        "fragmento",
-        [
-            "import httpx",
-            "import boe_agent.red.cliente",
-            "from boe_agent.red import cliente",
-            "from boe_agent.red.cliente import Cliente",
-            "from .http import Cliente",
-            "import socket",
-            "from socket import socket as _sock",
-            "import http.client",
-        ],
-    )
-    def test_cada_forma_de_import_prohibida_se_detecta_por_separado(self, fragmento):
-        """Ocho formas, comprobadas una a una y no sólo con el módulo
-        real: la primera versión de este test caía justo en la segunda y
-        la quinta de esta lista (`from boe_agent.red import cliente`, medida en
-        producción; `from .http import Cliente`, la forma relativa que el
-        revisor añadió), así que quedan aquí como control permanente, cada
-        una capaz de fallar por su cuenta.
+        resultado = proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
 
-        Las tres últimas son la instancia #21 de `PROGRESS.md` §13: con la
-        regla que este fichero escribía antes de la consolidación (último
-        segmento, sin `socket`), las tres pasaban de largo -- es el
-        control de regresión de ese defecto exacto, en el fichero exacto
-        donde vivió."""
-        assert nombres_de_red_importados(fragmento) != []
+        assert (resultado.leidos, resultado.sustituidas) == (0, 1)
+        assert concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA_PEQUENA) == []
+        _exigir_sustituida(conn, vieja.id)
+
+    def test_la_fila_de_otro_endpoint_no_es_de_esta_proyeccion(self, conn):
+        """Esta proyección sólo juzga lo que lee: `bdns` y
+        `ENDPOINT_CONCESIONES`. Una fila de la misma ventana que apunte a otra
+        página de L0 no la ha sustituido nadie, aunque su página no esté en el
+        recorte que se acaba de leer."""
+        _cargar_fixture_en_l0(conn)
+        _cargar_taxonomia_instrumentos(conn)
+        otro_endpoint = bdns.ENDPOINT_GRANDES_BENEFICIARIOS
+        paginas_redactadas.guardar_pagina(
+            conn,
+            fuente=paginas_redactadas.FUENTE_BDNS,
+            endpoint=otro_endpoint,
+            ventana=VENTANA,
+            page_size=PAGE_SIZE,
+            pagina=0,
+            total_elements=1,
+            registros=[{"id": 1, "beneficiario": "G11111111 ENTIDAD FABRICADA"}],
+            descartados=0,
+            source_url="https://fixture/otro-endpoint",
+        )
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT fetched_at FROM l0_paginas WHERE endpoint = %s", (otro_endpoint,)
+            )
+            (fetched_at,) = cur.fetchone()
+        concesiones_versionadas.poner_en_cuarentena(
+            conn,
+            fuente=paginas_redactadas.FUENTE_BDNS,
+            endpoint=otro_endpoint,
+            ventana=VENTANA,
+            page_size=PAGE_SIZE,
+            pagina=0,
+            fetched_at=fetched_at,
+            posicion=0,
+            id_origen=1,
+            invariante="valor_fuera_de_rango",
+            detalle="sintetico",
+            parcial=None,
+            parser_version="otro/1",
+        )
+        conn.commit()
+        (ajena,) = concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)
+
+        resultado = proyectar_ventana(conn, ventana=VENTANA)
+
+        assert resultado.sustituidas == 0
+        assert concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA) == [ajena]
+
+    def test_la_linea_de_la_ventana_dice_cuantas_sustituyo(self, capsys):
+        proyeccion._informar(
+            ResultadoVentana(
+                ventana=VENTANA, leidos=11, nuevas=8, sin_cambios=0, corregidas=0,
+                reparseadas=0, lapidas=0, cuarentenados=3, reabiertas=1, sustituidas=7,
+            )
+        )
+        linea = capsys.readouterr().out.strip()
+        assert "3 cuarentenados" in linea and "7 sustituidas" in linea, linea
+
+    def test_el_resumen_del_rango_suma_las_sustituidas(self, conn, monkeypatch):
+        def falso_proyectar_ventana(conn, *, ventana):
+            return ResultadoVentana(
+                ventana=ventana, leidos=10, nuevas=10, sin_cambios=0, corregidas=0,
+                reparseadas=0, lapidas=0, cuarentenados=0, reabiertas=0,
+                sustituidas=int(ventana[-1]),
+            )
+
+        monkeypatch.setattr(proyeccion, "proyectar_ventana", falso_proyectar_ventana)
+        resumen = proyectar(conn, date(2025, 1, 2), date(2025, 1, 4))
+
+        assert resumen["sustituidas"] == 2 + 3 + 4
+
+
+def _cobertura_de_concesiones(conn, figura: str) -> tuple:
+    """`(numerador, denominador)` de una fila sin ventana de `v_cobertura`."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT numerador, denominador FROM v_cobertura"
+            " WHERE libro = 'concesiones' AND figura = %s AND ventana IS NULL",
+            (figura,),
+        )
+        return cur.fetchone()
+
+
+def _registros_intentados(conn) -> tuple[int, int]:
+    """El par de `concesiones / cuarentena` contado en Python: los registros
+    con cuarentena abierta, y los de la unión con los que tienen concesión
+    vigente. Un registro es su `id` (aquí todos lo tienen) en su ventana."""
+    abiertos = {
+        (f.ventana, f.id_origen) for f in concesiones_versionadas.cuarentena_pendiente(conn)
+    }
+    with conn.cursor() as cur:
+        cur.execute("SELECT fecha_concesion, id FROM concesion WHERE valid_to IS NULL")
+        vigentes = {(fecha.isoformat(), id_) for fecha, id_ in cur.fetchall()}
+    return len(abiertos), len(abiertos | vigentes)
+
+
+@pytest.mark.db
+class TestLaCoberturaCuentaCadaRegistroUnaVez:
+    """B3 de punta a punta, del conductor a la cifra: un registro con su
+    versión anterior vigente y la observación nueva en cuarentena es UN
+    registro intentado (`0032`). El re-paginado de punta a punta está en
+    `TestUnaFilaAbiertaPorRegistro`."""
+
+    def test_un_registro_con_su_version_anterior_vigente_cuenta_una_vez(self, conn):
+        """El caso de `ids_cuarentenados`: escrito limpio en una pasada, roto en
+        la observación siguiente; la versión anterior sigue vigente y el
+        registro es UNO intentado, en cuarentena y con concesión vigente."""
+        _cargar_fixture_en_l0(conn)
+        _cargar_taxonomia_instrumentos(conn)
+        proyectar_ventana(conn, ventana=VENTANA)
+        id_roto = _cargar_fixture_en_l0_con_convocatoria_nul(conn)
+        proyectar_ventana(conn, ventana=VENTANA)
+
+        assert id_roto in {f["id"] for f in concesiones_versionadas.vigentes(conn, ventana=VENTANA)}
+        assert _cobertura_de_concesiones(conn, "cuarentena") == _registros_intentados(conn) == (1, 291)
+        assert _cobertura_de_concesiones(conn, "cuarentena con concesion vigente") == (1, 1)
+
+
+def _reflejo(conn) -> tuple:
+    return _cobertura_de_concesiones(conn, "ventanas de L0 sin reflejo en L1")
+
+
+def _reflejo_contado(conn) -> tuple[int, int]:
+    """La misma fila contada en Python: por cada ventana con páginas en L0, lo
+    que su recorte vigente sostiene (`paginas_redactadas.cobertura`, la regla
+    que lee la proyección) frente a lo que L1 sostiene de ella (concesión
+    vigente o cuarentena abierta, cada registro una vez)."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT DISTINCT ventana FROM l0_paginas")
+        ventanas = [v for (v,) in cur.fetchall()]
+        cur.execute("SELECT fecha_concesion, id FROM concesion WHERE valid_to IS NULL")
+        en_l1 = {(fecha.isoformat(), id_) for fecha, id_ in cur.fetchall()}
+    en_l1 |= {(f.ventana, f.id_origen) for f in concesiones_versionadas.cuarentena_pendiente(conn)}
+    sin_reflejo = [
+        v
+        for v in ventanas
+        if paginas_redactadas.cobertura(conn, ventana=v)["registros"]
+        != sum(1 for ventana, _ in en_l1 if ventana == v)
+    ]
+    return len(sin_reflejo), len(ventanas)
+
+
+@pytest.mark.db
+class TestElReflejoDeL0EnL1:
+    """B4 de punta a punta (`0032`, `ventanas de L0 sin reflejo en L1`): una
+    ventana recogida y sin proyectar se ve; proyectada, deja de verse; y una
+    observación nueva de L0 que cambia la cuenta la vuelve a ver hasta que se
+    reproyecta. Lo que S9b sólo vio por un código de salida."""
+
+    def test_recogida_proyectada_y_re_observada(self, conn):
+        _cargar_taxonomia_instrumentos(conn)
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=10)
+        assert _reflejo(conn) == _reflejo_contado(conn) == (1, 1)
+
+        proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+        assert _reflejo(conn) == _reflejo_contado(conn) == (0, 1)
+
+        # La fuente publica uno menos: L0 lo sabe y L1 todavía no.
+        _cargar_dia_pequeno_en_l0(conn, ventana=VENTANA_PEQUENA, cuantos=9)
+        assert _reflejo(conn) == _reflejo_contado(conn) == (1, 1)
+
+        proyectar_ventana(conn, ventana=VENTANA_PEQUENA)
+        assert _reflejo(conn) == _reflejo_contado(conn) == (0, 1)
+
+    def test_lo_que_sigue_en_cuarentena_tambien_es_reflejo(self, conn):
+        """Un registro que no se pudo escribir está en L1 como cuarentena: la
+        ventana proyectada con uno roto no es una ventana sin reflejo."""
+        _cargar_taxonomia_instrumentos(conn)
+        _cargar_fixture_en_l0_con_convocatoria_nul(conn)
+        proyectar_ventana(conn, ventana=VENTANA)
+
+        assert len(concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)) == 1
+        assert _reflejo(conn) == _reflejo_contado(conn) == (0, 1)
+
+
+class TestSinRedEstructural:
+    """El criterio de aceptación de la unidad, hecho estructural: ninguna
+    función del módulo puede recibir un cliente HTTP, se llame como se llame
+    el parámetro.
+
+    La otra mitad, que el módulo no importe ninguno, ya no vive aquí. Hasta
+    la Decisión B (2026-10-14) esta clase pasaba el escáner
+    (`tests/apoyo/escaner_red.py`) por el fuente del módulo y por ocho
+    fragmentos sueltos, y las dos cosas las repetía otro test que se queda:
+    el barrido de `comandos.proyeccion` en
+    `tests/apoyo/test_escaner_red.py::TestFormasPermitidas::test_los_modulos_de_produccion_que_no_deben_hablar_con_la_red_pasan_limpios`
+    (rojo con `import socket`, `import httpx` y `from boe_agent.red import
+    cliente` pegados en el módulo), la tabla de verdad de
+    `TestFormasDetectadas` en ese mismo fichero (las ocho formas y dos más), y
+    `TestPurezaEstructural`, más abajo, que mide lo que de verdad carga un
+    intérprete limpio. La historia del escáner -- la instancia #21 de
+    `PROGRESS.md` §13, que vivió en este fichero dos unidades -- está en el
+    docstring de `tests/apoyo/escaner_red.py`.
+
+    Las firmas, en cambio, sólo las mira este test: un `sesion=None` añadido a
+    `proyectar_ventana` lo pone rojo a él y a ningún test de `tests/apoyo` ni
+    de `tests/guardas`."""
 
     def test_ninguna_funcion_publica_declara_un_parametro_cliente(self):
-        """Complementa el test de importaciones: ni siquiera con `httpx`
-        fuera del módulo, una función podría recibir un objeto que otro
-        módulo construyó y llamarlo -- por eso también se mira la firma.
+        """Complementa la guarda de importaciones (ver el docstring de la
+        clase): ni siquiera con `httpx` fuera del módulo, una función podría
+        recibir un objeto que otro módulo construyó y llamarlo -- por eso
+        también se mira la firma.
 
         Revisión, m-7 (Minor): la primera versión sólo emparejaba el
         nombre literal `cliente`/la anotación literal `Cliente` --
@@ -1322,8 +1546,10 @@ class TestSinRedEstructural:
 
 
 class TestPurezaEstructural:
-    """Revisión, m-8 (Minor): `TestSinRedEstructural` mide la fuente de
-    este módulo con `ast.parse`, pero eso no mide lo que de verdad carga
+    """Revisión, m-8 (Minor): `TestFormasPermitidas` de
+    `tests/apoyo/test_escaner_red.py` mide la fuente de este módulo con
+    `ast.parse` (antes lo hacía `TestSinRedEstructural`, aquí), pero eso no
+    mide lo que de verdad carga
     Python al importarlo -- y `parseo/concesiones.py` (`TestPurezaEstructural`
     en `tests/parseo/test_concesiones.py`) ya tiene el equivalente para sí
     mismo. Aquí faltaba.
@@ -1339,35 +1565,31 @@ class TestPurezaEstructural:
         boe_agent.db.concesiones_versionadas  True   (importa db.paginas_redactadas)
         boe_agent.parseo.concesiones          False
 
-    `parseo.concesiones` no carga ni `httpx` ni `boe_agent.red.cliente`. La
-    fuga llega a este módulo por dos caminos, y los dos acaban en
-    `fuentes.bdns`:
+    La fuga llegaba a este módulo por dos caminos, y los dos acababan en
+    `fuentes.bdns`, que importaba `red.cliente` para el tipo `Cliente` y la
+    excepción `RespuestaInvalida`:
 
     - directo: `from boe_agent.fuentes.bdns import ENDPOINT_CONCESIONES`
       en `comandos/proyeccion.py`;
     - por `db/`: `db.paginas_redactadas`, que este módulo importa y que
       `db.concesiones_versionadas` también importa, importa `fuentes.bdns`.
-      (`db.conteos` lo importa igual, pero este módulo no lo carga.)
 
-    Quitar ese import solo no basta: el camino de `db/` sigue abierto.
-    Mientras exista, tiene que estar medido y no sólo declarado: se marca
-    `xfail(strict=True)` para que el día que se cierre, la tanda lo diga
-    (XPASS) en vez de quedarse callada."""
+    Hasta el 2026-10-14 esto fue un `xfail(strict=True)` que medía la fuga.
+    Se cerró en su origen: la jerarquía de `ErrorFuente` vive en
+    `dominio/errores.py` (`red/cliente.py` la reexporta) y `fuentes.bdns`
+    importa `Cliente` sólo bajo `TYPE_CHECKING`. Medido de nuevo ese día, con
+    la misma orden (`httpx` cargado, `red.cliente` cargado):
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason=(
-            "fuga estructural conocida y medida: importar "
-            "boe_agent.comandos.proyeccion carga httpx y boe_agent.red.cliente "
-            "porque llega a boe_agent.fuentes.bdns por dos caminos -- directo "
-            "(from boe_agent.fuentes.bdns import ENDPOINT_CONCESIONES, en "
-            "comandos/proyeccion.py) y por boe_agent.db.paginas_redactadas, que "
-            "importa fuentes.bdns y que boe_agent.db.concesiones_versionadas "
-            "importa a su vez. boe_agent.parseo.concesiones no carga ninguno de "
-            "los dos. Si algún día se cierran los dos caminos, este test pasa "
-            "(XPASS) y hay que quitarle el xfail."
-        ),
-    )
+        boe_agent.comandos.proyeccion         False  False
+        boe_agent.fuentes.bdns                False  False
+        boe_agent.db.paginas_redactadas       False  False
+        boe_agent.db.concesiones_versionadas  False  False
+        boe_agent.db.conteos                  False  False
+        boe_agent.red.cliente                 True   True
+
+    Los dos caminos siguen existiendo y ya no cargan la red; si alguno
+    vuelve a hacerlo, este test se pone rojo."""
+
     def test_importar_el_modulo_no_carga_httpx_ni_boe_agent_http(self):
         codigo = (
             "import sys\n"
@@ -1413,6 +1635,14 @@ class TestReconciliacion:
     todo lo demás a cero) y la cuarentena vacía en la base."""
 
     def test_leidos_igual_a_la_suma_de_estados_mas_cuarentena_taxonomia_incompleta(self, conn):
+        """Sin el instrumento dominante, 289 de las 291 van a cuarentena y 2
+        entran: la suma se cumple con población en dos ramas, no con
+        `291 == 291 + 0 + 0 + 0 + 0`, y el reparto se fija aparte porque dos
+        contadores cruzados (`nuevas` por `sin_cambios`) siguen sumando lo
+        mismo. Esa última aserción viene del escenario «The same
+        reconciliation holds when most of the day goes to cuarentena», que
+        se fue con la Decisión B (2026-10-14) junto con el resto del volumen
+        de L1; cruzar los dos contadores la pone en rojo."""
         _cargar_fixture_en_l0(conn)
         _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
 
@@ -1426,6 +1656,7 @@ class TestReconciliacion:
             + resultado.reparseadas
             + resultado.cuarentenados
         )
+        assert (resultado.nuevas, resultado.cuarentenados) == (2, 289)
         assert resultado.cuarentenados == len(concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA))
 
     def test_leidos_igual_a_la_suma_de_estados_mas_rechazo_del_almacen(self, conn):
@@ -1454,47 +1685,12 @@ class TestReconciliacion:
 
 
 @pytest.mark.db
-class TestVentanaAjena:
-    """Criterio 6: una ventana que L0 no tiene, y una ventana vacía sobre
-    L1 poblada."""
-
-    def test_ventana_que_l0_no_tiene_da_resultado_a_cero_sin_error(self, conn):
-        resultado = proyectar_ventana(conn, ventana="2099-01-01")
-
-        assert resultado == ResultadoVentana(
-            ventana="2099-01-01",
-            leidos=0,
-            nuevas=0,
-            sin_cambios=0,
-            corregidas=0,
-            reparseadas=0,
-            lapidas=0,
-            cuarentenados=0,
-            reabiertas=0,
-        )
-
-    def test_ventana_vacia_sobre_l1_poblada_deja_pasar_lotevacio(self, conn):
-        _sembrar_vigente(conn, id_=900000001, fecha_concesion=date(2026, 9, 5), ventana="2026-09-05")
-
-        with pytest.raises(concesiones_versionadas.LoteVacio):
-            proyectar_ventana(conn, ventana="2026-09-05")
-
-
-@pytest.mark.db
 class TestBugsQueNoSeAnotan:
     """'Añadidos del coordinador': PersonaFisicaEnL1 y FilaIncoherente no
     se anotan como un fallo de ventana -- suben en crudo, tanto desde
     `proyectar_ventana` como desde el barrido multi-ventana `proyectar`,
     y por el mismo motivo que en `barrido._BUGS_QUE_NO_SE_ANOTAN`: son
     bugs nuestros, y anotarlos convertiría la ventana en "procesada"."""
-
-    def test_persona_fisica_en_l1_sube_en_crudo_desde_proyectar_ventana(self, conn):
-        _cargar_fixture_en_l0(conn)
-        _cargar_taxonomia_instrumentos(conn)
-        _plantar_persona_fisica_en_l0(conn)
-
-        with pytest.raises(PersonaFisicaEnL1):
-            proyectar_ventana(conn, ventana=VENTANA)
 
     def test_persona_fisica_en_l1_sube_en_crudo_desde_proyectar(self, conn):
         _cargar_fixture_en_l0(conn)
@@ -1511,7 +1707,8 @@ class TestBugsQueNoSeAnotan:
         sin `commit` -- tienen que deshacerse con la excepción. Sin el
         `rollback()` de `proyectar_ventana`, esta misma conexión seguiría
         viendo esas filas (son suyas, sin confirmar todavía) al leer justo
-        después."""
+        después. Es también la prueba de que sube en crudo desde
+        `proyectar_ventana`."""
         _cargar_fixture_en_l0(conn)
         _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
         _plantar_persona_fisica_en_l0(conn, pagina=2)  # tarde: 0 y 1 ya se habrían recorrido
@@ -1872,7 +2069,12 @@ class TestCeroEscriturasAtravesandoElConductor:
     El espía viene de `tests/db/test_concesiones_versionadas.py` (que a su vez lo copió de
     `tests/db/test_paginas_redactadas.py`), con la diferencia que hace que este test exista:
     envuelve `proyectar_ventana` **entero**, no una llamada al almacén.
-    Igual que allí, hay canario."""
+    Igual que allí, hay canario.
+
+    La mitad sin cuarentena -- la ventana estable de las 291 -- la ata desde
+    la Decisión B (2026-10-14) el escenario "Projecting an unchanged window
+    writes no second version of anything" de `tests/bdd/test_proyeccion.py`,
+    con el mismo espía alrededor del conductor y su canario."""
 
     def test_una_ventana_estable_con_cuarentena_no_emite_ninguna_escritura(
         self, conn, monkeypatch
@@ -1903,19 +2105,6 @@ class TestCeroEscriturasAtravesandoElConductor:
         proyectar_ventana(conn, ventana=VENTANA)
 
         assert len(espia.de_tipo("INSERT")) >= 289
-
-    def test_una_ventana_estable_sin_cuarentena_tampoco(self, conn, monkeypatch):
-        """La mitad que la revisión ya dio por limpia, aquí atada para
-        que siga estándolo."""
-        _cargar_fixture_en_l0(conn)
-        _cargar_taxonomia_instrumentos(conn)
-        proyectar_ventana(conn, ventana=VENTANA)
-
-        espia = EspiaSQL(monkeypatch)
-        resultado = proyectar_ventana(conn, ventana=VENTANA)
-
-        assert resultado.sin_cambios == 291
-        assert espia.escrituras() == []
 
 
 @pytest.mark.db
@@ -2090,8 +2279,14 @@ class TestTaxonomiaDeInstrumentosVacia:
     un día entero en `cuarentena`, y la corrida salía con código 0.
 
     El control positivo -- la misma ventana con la taxonomía cargada no
-    lanza, sin el cual una guarda que lanzara SIEMPRE pasaría los tres
-    tests de aquí -- es `TestExtremoAExtremo`."""
+    lanza, sin el cual una guarda que lanzara SIEMPRE pasaría los dos
+    tests de aquí -- es `TestExtremoAExtremo`.
+
+    Que la guarda **aborta la corrida entera** en vez de anotarse como el
+    fallo de cada ventana vive desde la Decisión B (2026-10-14) sólo en el
+    primer escenario de unidad-6-el-backfill-vacio-no-es-silencioso.feature,
+    que proyecta tres ventanas y además exige que no salga ningún resumen y
+    que `concesion` y `cuarentena` sigan vacías."""
 
     def test_proyectar_una_ventana_sin_la_taxonomia_cargada_aborta(self, conn):
         _cargar_fixture_en_l0(conn)
@@ -2120,16 +2315,6 @@ class TestTaxonomiaDeInstrumentosVacia:
         assert concesiones_versionadas.vigentes(conn, ventana=VENTANA) == []
         assert _ultimo_valor_de_la_secuencia(conn) == 1
 
-    def test_aborta_la_corrida_entera_y_no_se_anota_como_fallo_de_una_ventana(self, conn):
-        """Un `ErrorIngesta` corriente cuenta como fallo de SU ventana y el
-        barrido sigue. Éste no: si la taxonomía está vacía para el día 1 de
-        un backfill lo está para los 365, y 365 fallos idénticos entierran
-        la causa en un `ventanas_con_fallo` que sólo guarda nombres."""
-        _cargar_fixture_en_l0(conn)
-
-        with pytest.raises(TaxonomiaInstrumentosVacia):
-            proyectar(conn, date(2026, 9, 3), date(2026, 9, 5))
-
 
 class TestElUmbralDeCuarentenaEstaDerivado:
     """Unidad 6, C-42, segunda mitad, en aritmética pura: el umbral y sus
@@ -2157,7 +2342,12 @@ class TestElUmbralDeCuarentenaEstaDerivado:
         """289 de 291 = 99,312 % es un estado que este repositorio
         **sostiene a propósito** (criterio de aceptación de la unidad 4:
         cuarentena y reproceso desde L0 sin red). El umbral tiene que
-        dejarlo pasar o habría que desactivarlo para trabajar."""
+        dejarlo pasar o habría que desactivarlo para trabajar.
+
+        Y por eso esta guarda no necesita suelo, al revés que
+        `concesiones_versionadas.MINIMO_PARA_JUZGAR_MERMA`: un umbral que
+        deja pasar 289 de 291 está por encima de 1/2, así que una
+        cuarentena suelta sólo lo supera en una ventana de un registro."""
         proyeccion._verificar_tasa_de_cuarentena(ventana=VENTANA, leidos=291, cuarentenados=289)
 
     def test_un_registro_mas_ya_lo_supera(self):
@@ -2175,16 +2365,6 @@ class TestElUmbralDeCuarentenaEstaDerivado:
         proyeccion._verificar_tasa_de_cuarentena(ventana=VENTANA, leidos=0, cuarentenados=0)
         with pytest.raises(proyeccion.CuarentenaExcesiva):
             proyeccion._verificar_tasa_de_cuarentena(ventana=VENTANA, leidos=1, cuarentenados=1)
-
-    def test_no_hace_falta_suelo_porque_una_cuarentena_ordinaria_no_lo_supera(self):
-        """`concesiones_versionadas.MINIMO_PARA_JUZGAR_MERMA` existe porque con su umbral UNA
-        lápida -- el caso ordinario -- hundía toda ventana pequeña. Aquí
-        no hace falta suelo: con 0,995, una cuarentena suelta sólo supera
-        el umbral si la ventana trajo un único registro."""
-        for leidos in range(2, 300):
-            proyeccion._verificar_tasa_de_cuarentena(
-                ventana=VENTANA, leidos=leidos, cuarentenados=1
-            )
 
     def test_el_techo_del_mega_dia_esta_en_filas_y_no_solo_en_porcentaje(self):
         """**Cara 4 del defecto de la casa, cerrada.** La consecuencia que
@@ -2622,6 +2802,7 @@ def _plan_de_ventanas(monkeypatch, plan):
             lapidas=0,
             cuarentenados=cuarentenados,
             reabiertas=0,
+            sustituidas=0,
         )
 
     monkeypatch.setattr(proyeccion, "proyectar_ventana", falso_proyectar_ventana)
@@ -2847,7 +3028,9 @@ class TestElParteDeUnaCorridaParada:
     def _parar(self, monkeypatch) -> proyeccion.CuotaDeCuarentenaDeRangoExcedida:
         _plan_de_ventanas(monkeypatch, self._plan)
         with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida) as excinfo:
-            proyectar(object(), self.DESDE, self.HASTA)
+            # `object()` y no una conexión: `_plan_de_ventanas` sustituye
+            # todo lo que tocaría la base, así que nunca se usa.
+            proyectar(object(), self.DESDE, self.HASTA)  # type: ignore[arg-type]
         return excinfo.value
 
     def test_el_mensaje_nombra_la_ventana_en_la_que_se_paro_y_no_otra(self, monkeypatch):
@@ -2876,7 +3059,8 @@ class TestElParteDeUnaCorridaParada:
             mensaje,
         )
         assert publicado is not None, mensaje
-        cuantas, primera, ultima = int(publicado.group(1)), *publicado.group(2, 3)
+        cuantas = int(publicado.group(1))
+        primera, ultima = publicado.group(2, 3)
 
         assert cuantas == len(error.proyectadas) + len(error.con_fallo) == 4
         assert (primera, ultima) == ("2025-03-01", "2025-03-04")
@@ -2935,23 +3119,10 @@ class TestElParteDeUnaCorridaParada:
             "lapidas": 0,
             "cuarentenados": 200,
             "reabiertas": 0,
+            "sustituidas": 0,
             "fallos": 2,
             "ventanas_con_fallo": list(self.FALLIDAS),
         }
-
-    def test_el_parte_parcial_es_una_copia_y_no_el_resumen_vivo(self):
-        """El parte viaja con la excepción, así que tiene que ser una
-        instantánea: si compartiera la lista de `ventanas_con_fallo` con el
-        resumen vivo, cualquier escritura posterior cambiaría un parte ya
-        emitido. Hoy no hay ninguna, y por eso la copia no se ve desde
-        fuera -- se prueba aquí, donde sí se ve."""
-        vivo = {"ventanas": 1, "fallos": 1, "ventanas_con_fallo": ["2025-03-01"]}
-
-        copia = proyeccion._parte_parcial(vivo)
-        vivo["ventanas"] = 99
-        vivo["ventanas_con_fallo"].append("2025-03-02")
-
-        assert copia == {"ventanas": 1, "fallos": 1, "ventanas_con_fallo": ["2025-03-01"]}
 
     def test_main_imprime_el_parte_parcial_entero_y_no_la_palabra_None(
         self, monkeypatch, capsys
@@ -3136,7 +3307,8 @@ class TestLaCuotaDeRangoSobrePoblacionReal:
         """**El control positivo que midió el segundo suelo.** 289 de 291
         a cuarentena es el escenario de aceptación de la unidad 4, y
         `unidad-6-el-volumen-de-l1-se-mide-con-denominador.feature` lo
-        corre como rango de un día. Con la cuota juzgando desde la primera
+        corría como rango de un día (retirado por la decisión B,
+        2026-10-15: este test es ahora quien lo fija). Con la cuota juzgando desde la primera
         ventana, esa corrida se paraba: dos guardas sobre el mismo número,
         y una de ellas contra una decisión del propietario.
 

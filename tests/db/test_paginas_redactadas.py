@@ -1,7 +1,9 @@
-"""Capa L0 para concesiones: serialización canónica, hash de contenido y
-almacén append-only por página.
+"""Capa L0 para concesiones: hash de contenido y almacén append-only por
+página.
 
-Los seis criterios de la unidad 2 viven aquí y en tests/fuentes/test_bdns.py. Cada
+Los seis criterios de la unidad 2 viven aquí y en tests/fuentes/test_bdns.py,
+salvo el sexto (la serialización canónica es determinista), que desde la poda
+del 2026-10-13 vive junto a su módulo, en tests/dominio/test_canonico.py. Cada
 uno tiene que poder fallar; donde el criterio es "una guarda existe", el
 test comprueba que la guarda *rechaza*, no solo que el camino feliz pasa.
 
@@ -25,16 +27,13 @@ from boe_agent.db import paginas_redactadas
 from boe_agent.db.paginas_redactadas import (
     PARSER_VERSION,
     CoberturaIrreconciliable,
-    PaginaIncoherente,
     PersonaFisicaEnL0,
     RegistroL0,
     cobertura,
     guardar_pagina,
-    hash_canonico,
     leer_ventana,
     serializar_canonico,
 )
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
 from boe_agent.fuentes.bdns import BeneficiarioAusente, VentanaVacia
@@ -100,10 +99,9 @@ def cobertura_esperada(registros: list[dict], *, paginas: int, page_size: int) -
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0004)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 _COLUMNAS = (
@@ -183,55 +181,6 @@ class EspiaSQL:
 
     def de_tipo(self, verbo: str) -> list[str]:
         return [s for s in self.sentencias if s.lstrip().upper().startswith(verbo)]
-
-
-class TestSerializarCanonico:
-    """Criterio 6: el serializador es determinista. Es de carga ahora que
-    el hash es sobre *nuestra* serialización y no sobre los bytes de la
-    respuesta: si el mismo contenido produjera bytes distintos, cada
-    re-ejecución parecería una corrección y L0 crecería sin límite
-    fabricando eventos de cambio que nunca ocurrieron."""
-
-    def test_el_orden_de_las_claves_no_cambia_los_bytes(self):
-        uno = [{"id": 1, "beneficiario": "A ORG", "importe": 10.5}]
-        otro = [{"importe": 10.5, "beneficiario": "A ORG", "id": 1}]
-
-        assert serializar_canonico(uno) == serializar_canonico(otro)
-        assert hash_canonico(serializar_canonico(uno)) == hash_canonico(
-            serializar_canonico(otro)
-        )
-
-    def test_el_dia_entero_serializa_igual_con_las_claves_barajadas(self):
-        """El caso pequeño puede pasar por casualidad; este recorre los 600
-        registros reales con sus 19 claves invertidas una a una."""
-        registros = servidor_concesiones.registros_del_dia()
-        barajados = [dict(reversed(list(r.items()))) for r in registros]
-        assert [list(r) for r in barajados] != [list(r) for r in registros]
-
-        assert serializar_canonico(barajados) == serializar_canonico(registros)
-
-    def test_el_orden_de_los_registros_si_importa(self):
-        """La posición dentro de la página forma parte de lo que se
-        almacena: el serializador no debe ordenar los registros. Si los
-        ordenara, dos páginas distintas de la misma fuente podrían hashear
-        igual y una corrección que solo cambiase el orden se perdería."""
-        assert serializar_canonico(
-            [UNA_ORGANIZACION, OTRA_ORGANIZACION]
-        ) != serializar_canonico([OTRA_ORGANIZACION, UNA_ORGANIZACION])
-
-    def test_no_escapa_los_caracteres_no_ascii(self):
-        """`ensure_ascii=False`: lo que se guarda y lo que se hashea son
-        los mismos bytes UTF-8. Con el escapado por defecto, "ESPAÑA"
-        ocuparía `ESPA\\u00d1A` y el texto almacenado dejaría de parecerse
-        al que devolvió la fuente."""
-        canonico = serializar_canonico([{"descripcion": "ES - ESPAÑA "}])
-        assert "ESPAÑA" in canonico
-        assert "\\u" not in canonico
-
-    def test_conserva_los_artefactos_del_servidor(self):
-        """"Store what the source said": el espacio final de
-        `"ES - ESPAÑA "` sobrevive a la serialización."""
-        assert '"ES - ESPAÑA "' in serializar_canonico([{"x": "ES - ESPAÑA "}])
 
 
 @pytest.mark.db
@@ -354,6 +303,31 @@ class TestGuardarPagina:
 
         assert _filas(conn) == []
 
+    def test_el_mensaje_dice_donde_esta_la_persona_y_no_quien_es(self, conn):
+        """B7 de la revisión del 2026-10-15: el mensaje acaba en
+        `cola_de_trabajo.ultimo_error` y en las trazas, así que lleva la
+        ventana, la página y la posición del registro -- con eso se
+        encuentra -- y ningún valor suyo. La persona es inventada, y la
+        página y la posición difieren para que una no pase por la otra."""
+        persona = {
+            "id": 918273,
+            "beneficiario": "****1234* NOMBRE INVENTADO",
+            "importe": 4321.5,
+            "codConcesion": "SB-INVENTADA-77",
+        }
+        with pytest.raises(PersonaFisicaEnL0) as info:
+            _guardar(conn, [UNA_ORGANIZACION, OTRA_ORGANIZACION, persona], pagina=3)
+
+        mensaje = str(info.value)
+        assert VENTANA in mensaje
+        assert "página 3" in mensaje
+        assert "posición 2" in mensaje
+        assert "****1234*" not in mensaje
+        assert "NOMBRE INVENTADO" not in mensaje
+        for valor in persona.values():
+            assert str(valor) not in mensaje, valor
+        assert _filas(conn) == []
+
     def test_un_registro_sin_beneficiario_lanza_y_no_escribe_nada(self, conn):
         """Falla cerrado también aquí: si el campo desapareciera, la guarda
         no puede responder "entonces no hay ninguna persona física"."""
@@ -367,12 +341,18 @@ class TestGuardarPagina:
         más no choca contra ninguna restricción: pasaría inadvertido y
         triplicaría el almacén en cada re-backfill. Se comprueba a la vez
         que no se emite la sentencia, que no aparece la fila y que el
-        `fetched_at` de la que ya estaba no se ha movido."""
-        _guardar(conn, [UNA_ORGANIZACION], descartados=5)
+        `fetched_at` de la que ya estaba no se ha movido.
+
+        `total_elements=9` y no el que `_guardar` deriva (1 + 5): en un día
+        de varias páginas la ventana declara más registros de los que trae
+        cada página, y con el total derivado una comparación que mirase la
+        cuenta de la propia página en vez del total declarado seguiría en
+        verde aquí (comprobado mutando el código, poda del 2026-10-13)."""
+        _guardar(conn, [UNA_ORGANIZACION], descartados=5, total_elements=9)
         antes = _filas(conn)
 
         espia = EspiaSQL(monkeypatch)
-        estado = _guardar(conn, [UNA_ORGANIZACION], descartados=5)
+        estado = _guardar(conn, [UNA_ORGANIZACION], descartados=5, total_elements=9)
 
         assert estado == "sin_cambios"
         assert espia.de_tipo("INSERT") == []
@@ -568,22 +548,6 @@ class TestGuardarPagina:
         )
         assert len(_filas(conn)) == 4
 
-    def test_reguardar_con_el_mismo_total_sigue_sin_escribir(self, conn, monkeypatch):
-        """La otra cara de haber ampliado la comparación por tercera vez:
-        no puede convertir una re-ejecución idéntica en una escritura. Si
-        lo hiciera, el criterio 5 de la unidad 2 -- re-ejecutar es gratis --
-        se cumpliría por no comparar nada, y un re-backfill del histórico
-        duplicaría L0 entero."""
-        _guardar(conn, [UNA_ORGANIZACION], descartados=5, total_elements=9)
-        antes = _filas(conn)
-
-        espia = EspiaSQL(monkeypatch)
-        estado = _guardar(conn, [UNA_ORGANIZACION], descartados=5, total_elements=9)
-
-        assert estado == "sin_cambios"
-        assert espia.de_tipo("INSERT") == []
-        assert _filas(conn) == antes
-
     def test_todo_estado_que_devuelve_guardar_pagina_tiene_contador(self, conn):
         """`ingerir_dia` traduce cada estado a un contador con
         `CONTADOR[estado]`, así que un estado nuevo sin entrada allí no es
@@ -608,20 +572,6 @@ class TestGuardarPagina:
         }
 
         assert estados == set(paginas_redactadas.CONTADOR)
-
-    def test_reguardar_con_el_mismo_descarte_sigue_sin_escribir(self, conn, monkeypatch):
-        """La otra cara: ampliar la comparación no puede convertir una
-        re-ejecución idéntica en una escritura. Si lo hiciera, el criterio
-        5 se cumpliría por no comparar nada."""
-        _guardar(conn, [UNA_ORGANIZACION], descartados=5)
-        antes = _filas(conn)
-
-        espia = EspiaSQL(monkeypatch)
-        estado = _guardar(conn, [UNA_ORGANIZACION], descartados=5)
-
-        assert estado == "sin_cambios"
-        assert espia.de_tipo("INSERT") == []
-        assert _filas(conn) == antes
 
     def test_paginas_distintas_del_mismo_dia_son_filas_distintas(self, conn):
         _guardar(conn, [UNA_ORGANIZACION], pagina=0, descartados=1)
@@ -989,73 +939,22 @@ class TestCoberturaReconcilia:
     significa nada por sí sola -- la página 3 con pageSize=200 y la página
     3 con pageSize=10000 son recortes distintos de la fuente -- y la tabla
     no guardaba ni `page_size` ni `total_elements`, así que ninguna guarda
-    *podía* cazarlo."""
+    *podía* cazarlo.
 
-    def test_un_dia_que_encoge_no_devuelve_cobertura_sino_que_lanza(self, conn):
-        """Reproducción (a). El día pasa de 600 a 380 registros con el
-        mismo pageSize. Las páginas 0 y 1 reciben observación nueva; la
-        página 2 ya no existe en la fuente, pero su observación vieja sigue
-        en la tabla. Sumar la última observación de cada página da
-        281/299/580 para un día que tiene 210/170/380.
-
-        No se puede declarar la cobertura de esa ventana, así que no se
-        declara. Re-paginar un día que encoge es de la unidad 3."""
-        with cliente_con(servidor_concesiones.servidor()) as cliente:
-            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
-
-        encogido = servidor_concesiones.registros_del_dia()[:380]
-        with cliente_con(servidor_concesiones.servidor(encogido)) as cliente:
-            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
-
-        with pytest.raises(CoberturaIrreconciliable) as excinfo:
-            cobertura(conn, ventana=VENTANA)
-
-        # Lo caza la primera de las dos comprobaciones -- las páginas
-        # vigentes ya no declaran el mismo `totalElements` --, que es el
-        # diagnóstico más preciso de los dos: dice *por qué* no cuadra, no
-        # solo que no cuadra. El mensaje tiene que nombrar los dos estados
-        # que conviven; un operador que lea "no cuadra" a secas no sabe
-        # por dónde empezar.
-        mensaje = str(excinfo.value)
-        assert "380" in mensaje and "600" in mensaje
-
-    def test_reingerir_con_otro_page_size_no_mezcla_los_dos_recortes(self, conn):
-        """Reproducción (b). El mismo día, primero a pageSize=200 (3
-        páginas) y luego a 10000 (1 página). Sin `page_size` en el grano,
-        la página 0 de 10000 se comparaba contra la página 0 de 200 y
-        salía `modificada` -- un evento de corrección que no ocurrió -- y
-        la cobertura sumaba las dos particiones: 477/523/1000 para un día
-        de 291/309/600.
-
-        Son dos recortes distintos de la misma ventana y los dos son
-        observaciones válidas. La cobertura es la del recorte más
-        reciente."""
-        with cliente_con(servidor_concesiones.servidor()) as cliente:
-            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
-
-        with cliente_con(servidor_concesiones.servidor()) as cliente:
-            resumen = ingerir_dia(conn, cliente, servidor_concesiones.DIA)
-
-        assert resumen["nuevas"] == 1
-        assert resumen["modificadas"] == 0
-        assert resumen["recontadas"] == 0
-
-        assert cobertura(conn, ventana=VENTANA) == {
-            "paginas": 1,
-            "page_size": paginas_redactadas.PAGE_SIZE_POR_DEFECTO,
-            "registros": servidor_concesiones.ORGANIZACIONES,
-            "descartados": servidor_concesiones.PERSONAS_FISICAS,
-            "recibidos": servidor_concesiones.TOTAL,
-            "total_elements": servidor_concesiones.TOTAL,
-        }
-        # Las cuatro filas siguen ahí: L0 no borra nada.
-        assert len(_filas(conn)) == 4
+    Desde la Decisión B (2026-10-14) las dos reproducciones, la ventana que
+    no se ingirió nunca, la ventana entera y coherente y el día a medias
+    viven en un solo sitio, los escenarios de
+    `tests/bdd/features/unidades/unidad-2-cobertura-o-ninguna-cifra.feature`,
+    que además exigen las dos cifras en el mensaje. Aquí queda el caso que
+    ninguno de ellos ejercita."""
 
     def test_una_ventana_que_suma_de_mas_tampoco_declara_cobertura(self, conn):
         """La mitad que faltaba de la tercera comprobación. Su docstring
         dice que la suma no puede "llegar (o pasarse)" del total
-        declarado, y el caso de quedarse corta estaba cubierto por el día
-        a medias; el de pasarse, por nada -- una propiedad documentada sin
+        declarado, y el caso de quedarse corta lo cubre el día a medias
+        (el escenario «A window whose pages do not sum…» de
+        unidad-2-cobertura-o-ninguna-cifra.feature); el de pasarse, nada
+        -- una propiedad documentada sin
         ningún test que la sostenga, que es la forma más barata del fallo
         característico de este proyecto. Encontrado mutando `!=` a `<` en
         la comprobación: la suite entera seguía en verde.
@@ -1088,73 +987,6 @@ class TestCoberturaReconcilia:
 
         mensaje = str(excinfo.value)
         assert "600" in mensaje and "500" in mensaje
-
-    def test_una_ventana_sin_observaciones_lanza_en_vez_de_devolver_cero(self, conn):
-        """Un cero con aspecto de dato es el cuarto invariante del
-        proyecto al revés. "No he ingerido esa ventana" y "esa ventana no
-        tiene registros" son cosas distintas y la diferencia importa
-        justo cuando se publica una cobertura."""
-        with pytest.raises(CoberturaIrreconciliable):
-            cobertura(conn, ventana="2026-01-01")
-
-    def test_una_ventana_completa_y_coherente_si_devuelve_su_cobertura(self, conn):
-        """La cara contraria: la guarda no puede rechazar siempre. Una
-        ventana ingerida entera y sin observaciones huérfanas cuadra."""
-        with cliente_con(servidor_concesiones.servidor()) as cliente:
-            ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
-
-        assert cobertura(conn, ventana=VENTANA) == {
-            "paginas": 3,
-            "page_size": 200,
-            "registros": servidor_concesiones.ORGANIZACIONES,
-            "descartados": servidor_concesiones.PERSONAS_FISICAS,
-            "recibidos": servidor_concesiones.TOTAL,
-            "total_elements": servidor_concesiones.TOTAL,
-        }
-
-    def test_un_dia_a_medias_no_declara_cobertura(self, conn):
-        """El otro camino de la guarda, y el caso más corriente de los
-        dos: un recorrido que se rompe a mitad -- aquí un bloqueo del WAF
-        en la tercera página -- deja el día incompleto. Las páginas que
-        hay declaran todas el mismo `totalElements`, así que la primera
-        comprobación no salta; lo que no cuadra es la suma, 400 de 600.
-
-        Es el día parcial que la decisión de confirmar por página produce
-        a propósito, así que tiene que poder existir en la tabla -- pero
-        no puede declarar cobertura mientras esté a medias."""
-
-        def alterar(numero, cuerpo):
-            if numero == 2:
-                return httpx.Response(200, content=b"<html>Rechazada</html>")
-            return cuerpo
-
-        with cliente_con(servidor_concesiones.servidor(alterar=alterar)) as cliente:
-            with pytest.raises(BloqueoWAF):
-                ingerir_dia(conn, cliente, servidor_concesiones.DIA, page_size=200)
-
-        assert len(_filas(conn)) == 2
-
-        with pytest.raises(CoberturaIrreconciliable, match="400"):
-            cobertura(conn, ventana=VENTANA)
-
-    def test_una_pagina_mas_grande_que_su_page_size_es_un_error_de_ingesta(self, conn):
-        """Las restricciones CHECK de 0005 protegen invariantes reales,
-        pero una violación llegaba como `psycopg.errors.CheckViolation`
-        cruda. `AGENTS.md` promete una única base de la que derivan todos
-        los fallos esperados, y "la fuente devolvió más filas de las que se
-        le pidieron" es un fallo esperado de esta API -- descarta en
-        silencio los parámetros que no reconoce --, no un error de
-        programación. El orquestador tiene que poder capturarlo con el
-        mismo `except` que todo lo demás."""
-        registros = [
-            {"id": i, "beneficiario": f"A{i:08d} ORG {i}"} for i in range(5)
-        ]
-
-        with pytest.raises(PaginaIncoherente) as excinfo:
-            _guardar(conn, registros, descartados=0, page_size=3, total_elements=5)
-
-        assert isinstance(excinfo.value, ErrorIngesta)
-        assert _filas(conn) == []
 
 
 @pytest.mark.db
@@ -1198,37 +1030,6 @@ class TestLeerVentana:
             if not r["beneficiario"].strip().startswith("*")
         ]
         assert [r.registro for r in registros] == esperados
-
-    def test_una_pagina_con_dos_observaciones_devuelve_solo_la_ultima(self, conn):
-        """`total_elements` se fija a mano en las dos escrituras -- igual
-        que en los tests de `guardar_pagina` -- para que lo único que
-        pueda haber cambiado sea el contenido, y así la lectura de vuelta
-        no pueda confundir "dos observaciones" con "no cuadra".
-
-        Nota de la revisión (I2 la nombra sobre el test 5, pero es la
-        misma observación aquí): bajo la mutación obligatoria (quitar el
-        `DISTINCT ON` de `_recorte_vigente`) esto también se pone rojo,
-        pero por `CoberturaIrreconciliable` -- las dos observaciones
-        duplicadas suman `totalElements` distintos (6 y 7) antes de que
-        la aserción de abajo llegue a evaluarse -- y no por la aserción
-        que seguiría a esta docstring. Se deja igual el `total_elements`
-        distinto entre las dos escrituras, que es lo que hace falta para
-        que el camino feliz no pueda confundir "contenido cambiado" con
-        "total redeclarado" (ver el comentario equivalente en
-        `TestGuardarPagina`); demostrar que esta aserción concreta
-        también puede fallar por sí sola no es lo que este test necesita
-        proteger."""
-        _guardar(conn, [UNA_ORGANIZACION], descartados=5, total_elements=6)
-        _guardar(
-            conn,
-            [UNA_ORGANIZACION, OTRA_ORGANIZACION],
-            descartados=5,
-            total_elements=7,
-        )
-
-        registros = leer_ventana(conn, ventana=VENTANA)
-
-        assert [r.registro for r in registros] == [UNA_ORGANIZACION, OTRA_ORGANIZACION]
 
     def test_dos_page_size_distintos_devuelve_solo_el_recorte_mas_reciente(
         self, conn
@@ -1505,84 +1306,6 @@ class TestLeerVentana:
 
 
 @pytest.mark.db
-class TestRecorteVigenteTiposDeFila:
-    """Revisión de la tarea 2, ronda 2. `_recorte_vigente` devolvía un
-    único tipo de fila con `contenido: str | None`, y `None` era el valor
-    real cuando se llamaba con `con_contenido=False` (el caso de
-    `cobertura`): un contrato implícito -- "si vas a leer `contenido`,
-    acuérdate de pasar `con_contenido=True`" -- que un tercer llamante
-    futuro (la tarea 5 lo será) podía pisar sin ningún aviso, obteniendo
-    `None` donde espera texto y notándolo, si acaso, muy lejos de aquí.
-
-    Ahora son dos tipos: `_FilaVigenteConContenido` tiene el campo,
-    `_FilaVigenteSinContenido` no lo tiene en absoluto. Pisar el contrato
-    es un `AttributeError` inmediato, en el sitio exacto donde se pisa,
-    no un valor que viaja."""
-
-    def test_sin_con_contenido_leer_el_campo_lanza_attributeerror(self, conn):
-        _guardar(conn, [UNA_ORGANIZACION], descartados=5)
-
-        recorte = paginas_redactadas._recorte_vigente(
-            conn,
-            ventana=VENTANA,
-            fuente=paginas_redactadas.FUENTE_BDNS,
-            endpoint=bdns.ENDPOINT_CONCESIONES,
-        )
-
-        assert isinstance(recorte.filas[0], paginas_redactadas._FilaVigenteSinContenido)
-        with pytest.raises(AttributeError):
-            recorte.filas[0].contenido
-
-    def test_con_con_contenido_el_campo_esta_disponible_y_es_correcto(self, conn):
-        _guardar(conn, [UNA_ORGANIZACION], descartados=5)
-
-        recorte = paginas_redactadas._recorte_vigente(
-            conn,
-            ventana=VENTANA,
-            fuente=paginas_redactadas.FUENTE_BDNS,
-            endpoint=bdns.ENDPOINT_CONCESIONES,
-            con_contenido=True,
-        )
-
-        assert isinstance(recorte.filas[0], paginas_redactadas._FilaVigenteConContenido)
-        assert recorte.filas[0].contenido == serializar_canonico([UNA_ORGANIZACION])
-
-    def test_los_campos_numericos_no_se_confunden_entre_si(self, conn):
-        """Defensa en profundidad, añadida en la ronda 3 junto con el
-        arreglo de raíz de `_recorte_vigente` (una sola lista de columnas,
-        generada desde `_fields`, en vez de dos cadenas de texto escritas
-        a mano). El arreglo de raíz es lo que cierra la clase de bug que
-        la re-revisión encontró -- `registros`/`registros_descartados`
-        desincronizados dentro de una rama --, pero un valor por campo que
-        se distinga de los demás es barato y deja una segunda red si
-        alguna vez se vuelve a escribir una lista de columnas a mano en
-        algún sitio nuevo: cuatro cifras distintas (`pagina=0`,
-        `registros=2`, `registros_descartados=5`, `total_elements=7`) para
-        que intercambiar cualquier par de campos numéricos se note aquí
-        también, y no solo en el test que ata `leer_ventana` con
-        `cobertura`."""
-        _guardar(
-            conn,
-            [UNA_ORGANIZACION, OTRA_ORGANIZACION],
-            descartados=5,
-            total_elements=7,
-        )
-
-        recorte = paginas_redactadas._recorte_vigente(
-            conn,
-            ventana=VENTANA,
-            fuente=paginas_redactadas.FUENTE_BDNS,
-            endpoint=bdns.ENDPOINT_CONCESIONES,
-        )
-
-        (fila,) = recorte.filas
-        assert fila.pagina == 0
-        assert fila.registros == 2
-        assert fila.registros_descartados == 5
-        assert fila.total_elements == 7
-
-
-@pytest.mark.db
 class TestUnDiaMultipaginaQueCambiaDeTamano:
     """Qué le pasa a una ventana de varias páginas cuando el día se mueve
     después de ingerido.
@@ -1808,37 +1531,14 @@ class TestQueSeEnvuelveYQueNo:
     proceso continuaría: una guarda que convierte un bug en un fallo
     esperado se cumple mientras la propiedad que protege -- que los bugs
     salgan a la luz -- se incumple. Es lo que dice el propio docstring de
-    `ErrorIngesta`."""
+    `ErrorIngesta`.
 
-    def test_una_anomalia_de_la_fuente_se_envuelve(self, conn):
-        """Más filas de las que se pidieron: la fuente descarta en
-        silencio los parámetros que no reconoce, así que un `pageSize`
-        que dejara de reconocerse produce exactamente esto. Es un fallo
-        esperado y el orquestador tiene que poder capturarlo."""
-        registros = [{"id": i, "beneficiario": f"A{i:08d} ORG {i}"} for i in range(5)]
-
-        with pytest.raises(PaginaIncoherente):
-            _guardar(conn, registros, descartados=0, page_size=3, total_elements=5)
-
-        assert _filas(conn) == []
-
-    def test_un_hash_roto_no_se_disfraza_de_anomalia_de_la_fuente(
-        self, conn, monkeypatch
-    ):
-        """El caso que motiva la distinción. Si nuestra propia función de
-        hash devolviera algo que no es un sha256, la restricción salta --
-        y eso no es que la fuente haya hecho nada raro, es que este módulo
-        está roto. Tiene que subir crudo, fuera de `ErrorIngesta`, para
-        que el orquestador no lo anote como una página anómala más y siga
-        adelante con el hash estropeado."""
-        monkeypatch.setattr(paginas_redactadas, "hash_canonico", lambda _canonico: "no-es-un-sha256")
-
-        with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
-            _guardar(conn, [UNA_ORGANIZACION], descartados=1)
-
-        assert not isinstance(excinfo.value, ErrorIngesta)
-        conn.rollback()
-        assert _filas(conn) == []
+    Los dos casos que motivan la distinción -- la página que no cabe en su
+    `page_size` se envuelve, el hash roto sube crudo -- viven desde la
+    Decisión B (2026-10-14) sólo en
+    `tests/bdd/features/unidades/unidad-2-un-bug-no-es-una-anomalia-de-la-fuente.feature`,
+    que además exige que el mensaje nombre la restricción y que la conexión
+    vuelva utilizable sin un `rollback` a mano."""
 
     def test_una_pagina_negativa_tampoco_se_envuelve(self, conn):
         """`pagina` la pone `recorrer_dia` con un contador que empieza en
@@ -2279,6 +1979,80 @@ class TestReanudarUnDiaInterrumpido:
             registros, paginas=3, page_size=200
         )
 
+    def test_una_pagina_guardada_dos_veces_cuenta_por_su_ultima_observacion(
+        self, conn
+    ):
+        """La página 0 está guardada dos veces, y sólo la última declara el
+        total de hoy.
+
+        Así lo deja una historia corriente: una primera pasada guardó la
+        página 0 cuando el día declaraba 700 y se cortó; el día creció a
+        800; la segunda pasada empezó otra vez por la 0 --con una sola
+        página almacenada no hay reanudación--, la volvió a guardar
+        (`redeclarada`: mismo contenido, mismos descartes, otro total),
+        guardó la 1 y se cortó en la 2. L0 es append-only, así que la
+        observación de las 10:00 sigue al lado de la de las 14:00.
+
+        Contando la última observación de cada página, el prefijo es
+        contiguo, declara un solo total (800) y no llega a él: se reanuda
+        desde la 1. Contando la más antigua de la 0, el prefijo declara 700
+        y 800, la condición 3 lo rechaza y un día que ya se podía seguir se
+        vuelve a pedir entero. Con `fetched_at ASC` en el `ORDER BY` de
+        `reanudacion_almacenada`, los 272 tests de este fichero,
+        `test_vistas.py`, `test_conteos.py`, `comandos/test_cobertura.py` y
+        `comandos/test_barrido.py` seguían en verde (medido el 2026-10-14):
+        los demás de esta clase llegan a preguntar por la reanudación sin
+        ninguna página guardada dos veces.
+
+        Las filas se escriben a mano porque la hora de cada observación es
+        el dato. El `id DESC` que desempata detrás de `fetched_at` no se
+        prueba: `fetched_at` está en el grano `l0_paginas_grano`, así que
+        dos observaciones de la misma página nunca empatan."""
+        # (pagina, fetched_at, total_elements, registros, descartados). El
+        # hash sale del número de página: las dos observaciones de la 0 son
+        # el mismo contenido. `contenido` no lo lee la función.
+        for pagina, fetched_at, total, registros, descartados in (
+            (0, "2026-09-03T10:00:00+00:00", 700, 190, 10),
+            (0, "2026-09-03T14:00:00+00:00", 800, 190, 10),
+            (1, "2026-09-03T14:00:05+00:00", 800, 185, 15),
+        ):
+            conn.execute(
+                "INSERT INTO l0_paginas (fuente, endpoint, ventana, page_size,"
+                " pagina, fetched_at, total_elements, contenido, content_hash,"
+                " registros, registros_descartados, source_url, parser_version)"
+                " VALUES (%s, %s, %s, 200, %s, %s, %s, '[]', %s, %s, %s, %s, %s)",
+                (
+                    paginas_redactadas.FUENTE_BDNS,
+                    bdns.ENDPOINT_CONCESIONES,
+                    VENTANA,
+                    pagina,
+                    fetched_at,
+                    total,
+                    hashlib.sha256(f"pagina {pagina}".encode()).hexdigest(),
+                    registros,
+                    descartados,
+                    SOURCE_URL,
+                    PARSER_VERSION,
+                ),
+            )
+        conn.commit()
+
+        reanudacion = paginas_redactadas.reanudacion_almacenada(
+            conn,
+            ventana=VENTANA,
+            fuente=paginas_redactadas.FUENTE_BDNS,
+            endpoint=bdns.ENDPOINT_CONCESIONES,
+            page_size=200,
+        )
+
+        assert reanudacion == bdns.Reanudacion(
+            pagina_control=1,
+            recibidos_antes=200,
+            total_elements=800,
+            content_hash=hashlib.sha256(b"pagina 1").hexdigest(),
+            descartados=15,
+        )
+
     def test_una_pagina_rezagada_en_medio_del_prefijo_no_se_reanuda(self, conn):
         """Una página del prefijo declara un total viejo, y las de su
         alrededor el de hoy.
@@ -2324,3 +2098,40 @@ class TestReanudarUnDiaInterrumpido:
         assert cobertura(conn, ventana=VENTANA) == cobertura_esperada(
             dia, paginas=4, page_size=200
         )
+
+
+class TestRecorteVigenteTiposDeFila:
+    """Revisión de la tarea 2, ronda 2. `_recorte_vigente` devolvía un
+    único tipo de fila con `contenido: str | None`, y `None` era el valor
+    real cuando se llamaba con `con_contenido=False` (el caso de
+    `cobertura`): un contrato implícito -- "si vas a leer `contenido`,
+    acuérdate de pasar `con_contenido=True`" -- que un tercer llamante
+    futuro podía pisar sin ningún aviso, obteniendo `None` donde espera
+    texto y notándolo, si acaso, muy lejos de aquí.
+
+    Ahora son dos tipos: `_FilaVigenteConContenido` tiene el campo,
+    `_FilaVigenteSinContenido` no lo tiene en absoluto. Pisar el contrato
+    es un `AttributeError` inmediato, en el sitio exacto donde se pisa,
+    no un valor que viaja.
+
+    Se quitó el 2026-10-13 y volvió el 2026-10-14: con `fila_cls =
+    _FilaVigenteConContenido` también cuando no se pide el contenido, la
+    tanda entera seguía verde, porque ningún llamante de hoy lee el campo
+    sin pedirlo. Este test es el contrato para el siguiente. Sus dos
+    hermanos siguen fuera: lo que veían lo ven
+    `TestLeerVentana::test_las_coordenadas_apuntan_a_la_fila_de_l0_de_cada_registro`
+    y `TestCoberturaReconcilia`."""
+
+    def test_sin_con_contenido_leer_el_campo_lanza_attributeerror(self, conn):
+        _guardar(conn, [UNA_ORGANIZACION], descartados=5)
+
+        recorte = paginas_redactadas._recorte_vigente(
+            conn,
+            ventana=VENTANA,
+            fuente=paginas_redactadas.FUENTE_BDNS,
+            endpoint=bdns.ENDPOINT_CONCESIONES,
+        )
+
+        assert isinstance(recorte.filas[0], paginas_redactadas._FilaVigenteSinContenido)
+        with pytest.raises(AttributeError):
+            _ = recorte.filas[0].contenido

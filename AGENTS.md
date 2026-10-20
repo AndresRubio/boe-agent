@@ -5,92 +5,146 @@ the source of truth (`ingestion/`, `storage/`, `postproceso/`, each with a
 `README`, numbered topics and an `IMPLEMENTATION-ORDER.md`).
 
 `boe-agent` audits Spanish public spending from two ledgers that are **never
-cross-summed**: **subvenciones** from BDNS/SNPSAP (`infosubvenciones.es`,
-unauthenticated JSON REST) and **contratos** from BOE section 5A (XML per
-announcement). Current state: phase 1, ingestion units 2-5 and the BOE units
-7-9 are built; unit 6 (the 2025 backfill) is in progress and **no year has
-been backfilled**; the dev database on 5433 holds `0001`-`0015`, frozen on
-2026-09-22 by the first real run (one BOE day, 2025-01-15); `0016` (P1, `tipo_entidad`) was applied and frozen there on 2026-09-23; `0017` (P2), `0018` (P3), `0019` (P7) and `0020` (the buyerless-contract companion) were applied and frozen there on 2026-09-23, and `0021` (O1, the work queue) the same day, and `0022` (the withdrawn-record companions, D6-3), and `0023` (S8b, `descartes de L0` counts each page once), `0024` (P3b, `buscar_adjudicatarios`) and `0025` (P7b, awardee NIF in two metric views) were applied and frozen there on 2026-09-24 at the owner's request, so **0001–0025 are frozen**; `0026` (S6b, the award procedure on `contrato` and `v_metrica_procedimiento`) is written and unapplied there, and so is `0027` (P5b, `ruta_convocatoria` and the award-route bracket `v_metrica_ruta`); the next migration is `0028`; P4's labelled set shipped with 0 of 200 labels and was labelled 200/200 on 2026-09-24 by Claude at the owner's delegation (a written guide, a blind second reading agreeing 199/200; not a person's labels, `PROGRESS.md` §34). What exists and what the backfill costs:
-[`estado-actual.md`](docs/superpowers/specs/estado-actual.md).
+cross-summed**: subvenciones from BDNS/SNPSAP (`infosubvenciones.es`,
+unauthenticated JSON REST) and contratos from BOE section 5A (XML per
+announcement).
+
+## Current state (2026-10-16)
+
+This section describes the state as of the last commit that touched this file, which
+`git log -1 --format=%h -- AGENTS.md` names (a commit cannot carry its own hash). It was
+written for PROGRESS §52, on top of `main` `2b84fd5`; §53 (on top of `1e08733`) added only the
+line on `.superpowers/` under Conventions, §55 (on top of `4efe6d6`) the migrations line, the
+period and the `metricas` usage, §58 (on top of `56446b4`) `0034` and A2/A3, §68 (on top of
+`a40ff6d`) `0038` and the `retrasos` usage, and §71 (on top of `449ebe8`) `0039`, A2b/A3b and the
+`metricas` and `ficha` usage. Later commits are not reflected here.
+
+- Built: every unit of the three `IMPLEMENTATION-ORDER.md` files except P6 (the owner's
+  call) and the loads, plus the local demo (`web/`, `pregunta/`) and its guardrails (G1). Some
+  done-when clauses are still unmet, among them S2's `finalidad` and S6's deserted lots; they
+  are listed with the review's A items in `pendientes.md`.
+  What each unit added: [`estado-actual.md`](docs/superpowers/specs/estado-actual.md).
+- Migrations: `0001`–`0038` are applied and frozen on the dev database (5433), pinned
+  offline by sha256 in `tests/db/test_migraciones_congeladas.py` (`0032` and `0033` applied
+  2026-10-16, §55; `0034` to `0037` on 2026-10-19, O-7, §65). The last four are `0034` (A2 +
+  A3: CPV and `es_pyme` on `contrato`, §58), `0035` (A5: three contract metric views, §60),
+  `0036` (A8b: `v_cobertura` with a period, §61) and `0037` (the twelve metric views read the
+  period once, §62). `0038` (A6: `v_retraso_convocante`, the delay per granting body, §68) was
+  applied on 2026-10-19 (O-8). `0039` (A2b and A3b: five pages-only views that put the CPV and the
+  SME mark in `metricas` and `ficha`, §71) was applied on 2026-10-20 (O-9); the next new
+  migration is `0040`.
+- Periods: the twelve `v_metrica_*` views (fourteen with `0039`'s two) take a month period
+  through two transaction-local settings (`0033`; `metricas [AAAA-MM [AAAA-MM]]`,
+  `/metricas?desde=&hasta=`); grants are dated by award day, contracts by BOE publication day.
+  Since `0036` `v_cobertura` takes the same period (`cobertura [AAAA-MM [AAAA-MM]]`,
+  `/cobertura?desde=&hasta=`); its rows that followed it end their `poblacion` in `, del periodo`. `buscar` has none (`pendientes.md` A8c), and the
+  chat cannot set a period. Since §62 its prompt names no period; the answer card prints the
+  loaded months from data, and the baked model is `boe-demo-gemma4:27f0f04ff1fd` (§63).
+- 5433 holds BDNS and BOE for January–February 2025 (91,236 current grants, 1,648
+  contracts; measured in [`hechos-medidos.md`](docs/superpowers/specs/hechos-medidos.md)).
+  The rest of 2025 is not loaded; loading it is the owner's call and its cost is in
+  `estado-actual.md`.
+- What waits, and every open owner decision: [`pendientes.md`](docs/superpowers/specs/pendientes.md),
+  the one register. The 2026-10-15 review's spec gaps (its A items: BDNS convocatorias and
+  `finalidad`, awardees in `entidad`, …) are not built and wait there for the owner's ranking;
+  A2 and A3 (CPV, `es_pyme`) are stored on `contrato` since §58 and served on the pages by `0039`
+  (§71, applied 2026-10-20: O-9); the chat does not see them.
+- Labels: the award-route labels (200 in January, 197 in February) are Claude's, at the
+  owner's delegation, not a person's (`PROGRESS.md` §34, §39).
+- **Don't read whole**: `PROGRESS.md` (542 KB; §1–§13b are the first units, then the newest
+  section comes first) and `docs/superpowers/plans/` (records). Read the section you need.
 
 ## Commands
 
+Every `boe_agent` command carries a tag. **`[live]`** sends requests to BDNS or BOE, a public
+service: only the owner launches it. **`[writes]`** writes the database and first applies
+pending migrations, which freezes them there for good: on 5433 that is the owner's call, and a
+change is verified on a clone (`.claude/skills/verify/SKILL.md`; `.agents/skills/verify/SKILL.md`
+is a symlink to it, for agents that read skills from there). **`[read-only]`** applies nothing
+and writes nothing to the database.
+
 ```bash
-uv sync --extra dev                                                              # Python 3.12, uv only -- never pip
+uv sync --extra dev                                                              # Python 3.12, uv only, never pip
 uv run pytest                                                                    # offline suite; `red` deselected by default
-uv run pytest -m red                                                             # live API -- hits a public government service
-uv run python -m boe_agent.comandos.taxonomias                                   # load the 8 taxonomies
-uv run python -m boe_agent.comandos.ingesta_de_un_dia 2026-09-03                 # ingest one day into L0
-uv run python -m boe_agent.comandos.barrido 2026-09-01 2026-09-12                # sweep a day range
-uv run python -m boe_agent.comandos.barrido --completitud 2025-01-01 2025-12-31  # which days were never attempted
-uv run python -m boe_agent.comandos.proyeccion 2026-09-01 2026-09-12             # project L0 -> L1
-uv run python -m boe_agent.comandos.proyeccion --reprocesar-cuarentena           # reprocess cuarentena from L0
-uv run python -m boe_agent.comandos.entidades                                    # recompute the entity dimension (writes tipo_entidad since P1)
-uv run python -m boe_agent.comandos.convocantes                                  # recompute the payer dimension
-uv run python -m boe_agent.comandos.organos                                      # recompute the BOE buyer dimension
-uv run python -m boe_agent.comandos.cobertura                                     # print v_cobertura, read-only
-uv run python -m boe_agent.comandos.retrasos  # print v_retraso_publicacion per award month, read-only
-uv run python -m boe_agent.comandos.buscar "cruz roja"  # FTS over names, descriptions and BOE awardees, read-only
-uv run python -m boe_agent.comandos.metricas  # print the v_metrica_* views, each followed by its companions, read-only
-uv run python -m boe_agent.comandos.ficha "cruz roja"  # one recipient: grants and contracts, never summed, read-only
-uv run python -m boe_agent.comandos.conciliacion 2025                            # totals vs `grandesbeneficiarios`
-uv run python -m boe_agent.comandos.recogida_boe 2025-03-12                      # BOE: one day's 5A announcements into L0
-uv run python -m boe_agent.comandos.recogida_boe --re-observar 2025-03-12        # …re-asking BOE for the ones already stored
-uv run python -m boe_agent.comandos.barrido_boe 2025-01-01 2025-01-31            # BOE: a range of days, one ledger row each
-uv run python -m boe_agent.comandos.barrido_boe --completitud 2025-01-01 2025-01-31  # which BOE days were never attempted
-uv run python -m boe_agent.comandos.proyeccion_boe 2025-03-12                    # BOE: project one day L0 -> L1
-uv run python -m boe_agent.comandos.proyeccion_boe 2025-01-01 2025-01-31         # …a range, under the three quarantine guards
-uv run python -m boe_agent.comandos.cola encolar bdns 2025-01-01 2025-01-31     # queue a range of days (O1)
-uv run python -m boe_agent.comandos.cola procesar bdns --maximo 31             # claim and sweep one day at a time, backoff on failure
-uv run python -m boe_agent.comandos.cola estado bdns 2025-01-01 2025-01-31      # the queue's state over a range, read-only
-uv run python -m boe_agent.comandos.cola reabrir bdns 2025-01-03 2025-01-03     # a person reopens a dead_letter day
-uv run python -m boe_agent.comandos.evaluar_ruta   # P5: the award-route regex scored, held-out first (no database)
-uv run python -m boe_agent.comandos.rutas          # P5b: classify every convocatoria's title into ruta_convocatoria (writes; no request)
-BOE_DEMO_DSN_PAGINAS=… BOE_DEMO_DSN_CHAT=… BOE_DEMO_MODELO=… uv run python -m boe_agent.comandos.web  # the demo on 127.0.0.1:8000, read-only (despliegue/LEEME.md)
-BOE_DEMO_DSN_CHAT=… uv run python -m boe_agent.comandos.evaluar_preguntas gemma4:latest desarrollo  # score a model on the demo questions, read-only
-BOE_DEMO_DSN_CHAT=… uv run python -m boe_agent.comandos.modelfile gemma4:latest > Modelfile && ollama create boe-demo-gemma4:<huella> -f Modelfile  # bake the prompt into a model (DW-19)
+uv run pytest -n auto                                                            # the same suite, one worker per core (pytest-xdist); never with -m red
+uv run pytest -m red                                                             # [live] the live-API tests
+uv run ruff check                                                                # lint: defects only (E4/E7/E9, F, W, B), no style rules
+uv run mypy                                                                      # type check over src/ and tests/
+uv run python -m boe_agent.comandos.taxonomias                                   # [live, writes] load the 8 taxonomies
+uv run python -m boe_agent.comandos.ingesta_de_un_dia 2026-09-03                 # [live, writes] ingest one day into L0
+uv run python -m boe_agent.comandos.barrido 2026-09-01 2026-09-12                # [live, writes] sweep a day range
+uv run python -m boe_agent.comandos.barrido --completitud 2025-01-01 2025-12-31  # [read-only] which days were never attempted
+uv run python -m boe_agent.comandos.proyeccion 2026-09-01 2026-09-12             # [writes] project L0 -> L1
+uv run python -m boe_agent.comandos.proyeccion --reprocesar-cuarentena           # [writes] reprocess cuarentena from L0
+uv run python -m boe_agent.comandos.entidades                                    # [writes] recompute the entity dimension (and tipo_entidad)
+uv run python -m boe_agent.comandos.convocantes                                  # [writes] recompute the payer dimension
+uv run python -m boe_agent.comandos.organos                                      # [writes] recompute the BOE buyer dimension
+uv run python -m boe_agent.comandos.cobertura [AAAA-MM [AAAA-MM]]                # [read-only] print v_cobertura, for a month period (none: all loaded)
+uv run python -m boe_agent.comandos.retrasos                                     # [read-only] the delay per award month, then per granting body, then the grants companions
+uv run python -m boe_agent.comandos.buscar "cruz roja"                           # [read-only] FTS over names, descriptions and BOE awardees
+uv run python -m boe_agent.comandos.metricas [AAAA-MM [AAAA-MM]]                 # [read-only] the v_metrica_* views for a month period (none: all loaded), each with its companions (CPV and SME mark since 0039)
+uv run python -m boe_agent.comandos.ficha "cruz roja"                            # [read-only] one recipient: grants and contracts, never summed (CPV and SME mark since 0039)
+uv run python -m boe_agent.comandos.conciliacion 2025                            # [live, read-only] totals vs `grandesbeneficiarios`, ~15 requests
+uv run python -m boe_agent.comandos.recogida_boe 2025-03-12                      # [live, writes] BOE: one day's 5A announcements into L0
+uv run python -m boe_agent.comandos.recogida_boe --re-observar 2025-03-12        # [live, writes] …re-asking BOE for the ones already stored
+uv run python -m boe_agent.comandos.barrido_boe 2025-01-01 2025-01-31            # [live, writes] BOE: a range of days, one ledger row each (also --re-observar)
+uv run python -m boe_agent.comandos.barrido_boe --completitud 2025-01-01 2025-01-31  # [read-only] which BOE days were never attempted
+uv run python -m boe_agent.comandos.proyeccion_boe 2025-03-12                    # [writes] BOE: project one day L0 -> L1
+uv run python -m boe_agent.comandos.proyeccion_boe 2025-01-01 2025-01-31         # [writes] …a range, under the three quarantine guards
+uv run python -m boe_agent.comandos.cola encolar bdns 2025-01-01 2025-01-31      # [writes] queue the days of a range not queued yet (O1)
+uv run python -m boe_agent.comandos.cola rebarrer bdns 2025-01-01 2025-01-31     # [writes] queue them and re-arm the done ones (BDNS daily re-sweep: then procesar, proyeccion)
+uv run python -m boe_agent.comandos.cola procesar bdns --maximo 31               # [live, writes] claim and sweep one day at a time, backoff on failure
+uv run python -m boe_agent.comandos.cola estado bdns 2025-01-01 2025-01-31       # [read-only] the queue's state over a range
+uv run python -m boe_agent.comandos.cola reabrir bdns 2025-01-03 2025-01-03      # [writes] a person reopens a dead_letter day
+uv run python -m boe_agent.comandos.evaluar_ruta                                 # [read-only] P5: the award-route regex scored, held-out first (no database)
+uv run python -m boe_agent.comandos.rutas                                        # [writes] P5b: classify every convocatoria's title into ruta_convocatoria
+BOE_DEMO_DSN_PAGINAS=… BOE_DEMO_DSN_CHAT=… BOE_DEMO_MODELO=… uv run python -m boe_agent.comandos.web  # [read-only] the demo on 127.0.0.1:8000 (despliegue/LEEME.md)
+BOE_DEMO_DSN_CHAT=… uv run python -m boe_agent.comandos.evaluar_preguntas gemma4:latest desarrollo  # [read-only] score a model on the demo questions
+BOE_DEMO_DSN_CHAT=… uv run python -m boe_agent.comandos.modelfile gemma4:latest > "$TMPDIR/Modelfile" && ollama create boe-demo-gemma4:<huella> -f "$TMPDIR/Modelfile"  # [read-only] bake the prompt into a model (DW-19)
 ```
 
 Every command applies pending migrations first, **except `--completitud`,
-`conciliacion`, `cobertura`, `retrasos`, `buscar`, `metricas`, `cola estado`, `ficha`, `evaluar_ruta`, `web`, `evaluar_preguntas` and `modelfile`** — read-only means *the database*;
-`conciliacion` still costs BDNS ~15 requests. No linter or formatter.
+`conciliacion`, `cobertura`, `retrasos`, `buscar`, `metricas`, `cola estado`, `ficha`, `evaluar_ruta`, `web`, `evaluar_preguntas` and `modelfile`**. Read-only means *the database*:
+`conciliacion` still costs BDNS ~15 requests. `ruff check` and `mypy` must pass
+(config in `pyproject.toml`); there is no formatter, and a `noqa` or `type: ignore`
+names its code and says why.
 
 ## Architecture
 
 ```
-dominio/         errores · canonico · mascara · nif · calendario -- one definition each, stdlib only
+dominio/         errores · canonico · mascara · nif · calendario: one definition each, stdlib only
 red/             http: Cliente, fetch + validate. Knows no source.
 fuentes/         source-specific knowledge: URLs, endpoints, response shapes (bdns · boe)
 parseo/          pure parsers: a record in, objects out, nothing opened
 db/              conexion · migraciones · taxonomias · paginas_redactadas ·
                  documentos_integros · conteos · observaciones_boe ·
                  concesiones_versionadas · entidades · contratos
-pregunta/        the demo's text-to-SQL: allowlists, pre-check, execution, Ollama client — imports only db/ and dominio/
-web/             the demo's FastAPI app — only comandos/web.py imports it
+pregunta/        the demo's text-to-SQL: allowlists, pre-check, execution, Ollama client; imports only db/ and dominio/
+web/             the demo's FastAPI app; only comandos/web.py imports it
 comandos/        the `python -m` entry points, one per unit. Nothing below them imports them; `web/` uses their readers and line-builders.
 migraciones/     NNNN_*.sql, applied in filename order, checksum-verified
 ```
 
-**Every module lives in the package of its layer** — the package a file sits
+**Every module lives in the package of its layer.** The package a file sits
 in is the first thing that says what it may import:
 
 - `red/` must not learn about BDNS or BOE.
 - `fuentes/` must not do HTTP handling, retries or status branching.
-- **Nothing under `dominio/` may acquire a dependency** — those are the leaves
+- **Nothing under `dominio/` may acquire a dependency.** Its modules are the leaves
   of the import graph, each the only definition of its concept.
 - `web/` imports `db/`, `dominio/`, `pregunta/` and the readers and line-builders of
   `comandos/`, and only its entry point imports it.
 - `pregunta/traductor.py` speaks HTTP to a local Ollama with plain `httpx`, outside `red/`:
   `red.Cliente` exists for the public administration APIs, not for localhost.
-- **Nothing below `comandos/` imports it** — no module in `dominio/`, `red/`,
+- **Nothing below `comandos/` imports it.** No module in `dominio/`, `red/`,
   `fuentes/` or `db/` ever does (comment in `src/boe_agent/db/__init__.py`
   ~line 9). *(Reworded, 2026-09-23, F1's final review: the rule was stated as
   "nothing imports `comandos/`", which stopped being true once one command
-  started importing another's pure helpers — `comandos/barrido_boe.py`
+  started importing another's pure helpers: `comandos/barrido_boe.py`
   imports `comandos/recogida_boe` (comment ~line 50), and `comandos/cola.py`
-  and `comandos/ficha.py` import `comandos/cobertura`. What never happens is
-  a module BELOW `comandos/` importing it; a command importing a sibling
-  command's pure helper is allowed and named at each import site.)*
+  and `comandos/ficha.py` import `comandos/cobertura`. A module BELOW
+  `comandos/` never imports it; a command may import a sibling command's pure
+  helper, and each import site names it.)*
 
 **Twenty-two entry points**, checkable: `grep -rn 'if __name__ == "__main__"' src/` must
 return exactly `comandos.taxonomias` (1), `comandos.ingesta_de_un_dia` (2),
@@ -107,16 +161,16 @@ return exactly `comandos.taxonomias` (1), `comandos.ingesta_de_un_dia` (2),
 
 **BDNS has six known ways of not giving a clean answer; most arrive as HTTP 200.**
 
-1. A WAF block arrives as a latin-1 HTML page titled *"Página Rechazada"* — 200.
-2. An unrecognised query parameter is silently dropped and the full unfiltered table comes back — 200.
+1. A WAF block arrives as a latin-1 HTML page titled *"Página Rechazada"*, status 200.
+2. An unrecognised query parameter is silently dropped and the full unfiltered table comes back, status 200.
 3. Error bodies are latin-1 where success bodies are UTF-8.
-4. `204 No Content` with an empty body — a success status, so `raise_for_status()` never fires.
+4. `204 No Content` with an empty body is a success status, so `raise_for_status()` never fires.
 5. **An impossible date does not error**: month 13, day 32 roll forward silently to a valid date.
 6. **An expensive query answers 200 with valid JSON saying the database is down** (`ERR_MANTENIMIENTO_BBDD`), after ~60 s.
 
 Full characterisation: [`02-api-bdns.md`](docs/superpowers/specs/ingestion/02-api-bdns.md)
 and [`06-validation.md`](docs/superpowers/specs/ingestion/06-validation.md). Four
-rules follow, and most of the code exists to enforce them:
+rules follow, and most of the code enforces them:
 
 - **Validate content shape before status code.** A body starting `<html` is a block whatever the status says.
 - **Nothing is a filter until a differential test proves it.** A bogus value must return 0, a valid one strictly fewer than unfiltered.
@@ -129,20 +183,32 @@ rules follow, and most of the code exists to enforce them:
 `valid_to`, `ingested_at`, `source_url`, `parser_version`; current state is
 `WHERE valid_to IS NULL`. A record that disappears gets a tombstone, **nothing
 is ever `DELETE`d**, and an unchanged record must issue *zero* SQL.
-*(Exception, 2026-09-23, unit O1: `cola_de_trabajo` is `UPDATE`d in place — a row there is
-a lock and a counter, not a record of what a source published; it is never `DELETE`d either,
+*(Exception, 2026-09-23, unit O1: `cola_de_trabajo` is `UPDATE`d in place, because a row there
+is a lock and a counter, not a record of what a source published. It is never `DELETE`d either,
 and `dead_letter` rows stay until a person reopens them.)*
 
 **Migrations are checksummed** over the whole file, comments included.
 Editing an already-applied one raises `MigracionAlterada`; add a new numbered
-file instead.
+file instead. That error fires only against a database that applied the file,
+so the frozen ones are also pinned offline, by sha256, in
+`tests/db/test_migraciones_congeladas.py`. When a migration is applied to 5433,
+its line goes into `CONGELADAS` in the same change that deletes its text checks:
+text checks on a migration's SQL live only while it is unfrozen. The hash is
+`migraciones._checksum`, the function `aplicar` stores, and a line of `CONGELADAS`
+never changes once written: a test that only passes after editing one is a frozen
+migration being edited. A new migration takes a number above the last frozen one.
+Rules about the current schema are checked against what a migrated database
+holds (its catalog, in `tests/db/test_definiciones_vigentes.py`), never against
+one numbered file. Bindings
+between a migration's literals and living Python constants are not text checks in
+this sense and stay (`docs/superpowers/specs/pruebas.md` lists them).
 
 **L0 is two sibling stores, one per source, `concesiones_versionadas` is L1.**
-`paginas_redactadas` is BDNS's L0 (redacted — the individual filter runs
-before it); `documentos_integros` is BOE's L0 (verbatim — no filter runs at
-the edge, publication is a statutory duty). The tables kept their old names —
-`l0_paginas`, `l0_documentos`, `concesion`, `cuarentena` — because renaming a
-table means a new migration, not an edit to a frozen checksum.
+`paginas_redactadas` is BDNS's L0 (redacted: the individual filter runs
+before it); `documentos_integros` is BOE's L0 (verbatim: no filter runs at
+the edge, since publication is a statutory duty). The tables kept their old names
+(`l0_paginas`, `l0_documentos`, `concesion`, `cuarentena`) because renaming a
+table takes a new migration; editing a frozen one would break its checksum.
 
 ## Conventions
 
@@ -151,11 +217,12 @@ table means a new migration, not an edit to a frozen checksum.
   request fields that keep the source's own names (`page_size`,
   `total_elements`).
 - **Organisations only, with two bounded exceptions**, and only one is
-  measured: BDNS's foreign-natural-person residue is **29 of 29,413
-  organisations (0.099%)** on the measured branch; BOE's sole-trader exception
+  measured: BDNS's foreign-natural-person residue is 29 of 29,413
+  organisations (0.099%) on the measured branch; BOE's sole-trader exception
   is bounded by statute and cannot be measured. Never unmask, never
-  re-identify. Figures: [`05-scope-rules.md`](docs/superpowers/specs/ingestion/05-scope-rules.md).
-- **`ayuda_equivalente` is authoritative for money, not `importe`** — for
+  re-identify. Figures: [`05-scope-rules.md`](docs/superpowers/specs/ingestion/05-scope-rules.md)
+  and [`hechos-medidos.md`](docs/superpowers/specs/hechos-medidos.md).
+- **`ayuda_equivalente` is authoritative for money, not `importe`**: for
   GARANTÍA instruments `importe` overstates by up to 16.7×.
 - Runtime dependencies are `httpx` and `psycopg[binary]`, plus the `web` extra
   (`fastapi`, `uvicorn`, `jinja2`, `markupsafe`) used only by the demo; ask before adding
@@ -166,7 +233,19 @@ table means a new migration, not an edit to a frozen checksum.
   `tests/fixtures/`. Tests marked `db` need Docker (testcontainers); the dev
   database is on port **5433** and `BOE_AGENT_DSN` defaults silently:
   [`pruebas.md`](docs/superpowers/specs/pruebas.md).
-- **Never reuse a measured number from memory** — look it up in
+- **Never reuse a measured number from memory.** Look it up in
   [`hechos-medidos.md`](docs/superpowers/specs/hechos-medidos.md).
 - Plans in `docs/superpowers/plans/` are records: a rename does not reach
   them, so a plan's paths are the ones that existed when it was written.
+- **`.superpowers/` is ignored by git**: the plugin's per-unit working notes. What tracked
+  files cite there (`PLAN.md` §O1, `_medido.md` §4.3, review ids such as I-6 or m-14) is
+  copied in [`docs/superpowers/notas-citadas/`](docs/superpowers/notas-citadas/README.md),
+  where `.superpowers/sdd/X` resolves at `notas-citadas/X`. Cite tracked files only; a
+  decision or a measurement that matters goes into a tracked doc.
+- **Prose follows the humanizer rules** ([blader/humanizer](https://github.com/blader/humanizer)),
+  whichever agent writes it: docs, specs, `PROGRESS.md` sections, commit messages and PR bodies,
+  in Spanish as in English. Lead with the point, in plain sentences that name who acts. Join
+  clauses with a period, comma, colon or parentheses instead of a dash, and leave out contrasts
+  against a claim nobody made, one-line closers, stock AI words and decorative bold. A rewrite
+  changes prose only: every number, date, migration number, hash, code span, path, link and
+  quotation stays as it is, and so do en-dash ranges such as `enero–febrero`.

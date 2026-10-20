@@ -232,7 +232,9 @@ def _contratos_vigentes(conn: psycopg.Connection) -> tuple[int, int]:
                 "WHERE valid_to IS NULL"
             ).format(t=sql.Identifier(_TABLA_CONTRATO))
         )
-        todos, con_organo = cur.fetchone()
+        fila = cur.fetchone()
+        assert fila is not None  # un agregado sin GROUP BY devuelve siempre una fila
+        todos, con_organo = fila
         return todos, con_organo
 
 

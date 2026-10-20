@@ -5,18 +5,18 @@ rationale: [`2026-09-12-bdd-gherkin-design.md`](2026-09-12-bdd-gherkin-design.md
 
 ## Layout
 
-`tests/` is a package and mirrors the package it tests — `tests/<paquete>/test_<modulo>.py`
-for each `src/boe_agent/<paquete>/<modulo>.py` — plus four folders that mirror nothing,
+`tests/` is a package and mirrors the package it tests (`tests/<paquete>/test_<modulo>.py`
+for each `src/boe_agent/<paquete>/<modulo>.py`), plus four folders that mirror nothing,
 because their subject is not a module:
 
 | | |
 |---|---|
-| `tests/apoyo/` | what several test files share and must not be duplicated: `escaner_red`, `importaciones`, `migracion_texto`, `servidor_concesiones`, `base_demo` |
+| `tests/apoyo/` | what several test files share and must not be duplicated: `escaner_red`, `importaciones`, `migracion_texto`, `p7` (the predicates only `v_cobertura` may define; one user since §51), `servidor_concesiones`, `base_demo` |
 | `tests/bdd/` | the Gherkin acceptance gates, with `features/` beside them |
 | `tests/guardas/` | checks over the whole tree rather than over a module: `importe` is never aggregated, and the package import rules of `AGENTS.md` (`test_capas.py`) |
 | `tests/fixtures/` | data captured from the real API, and the scripts that capture it |
 
-Two consequences worth knowing before adding a file:
+Two consequences to know before adding a file:
 
 - **`__init__.py` everywhere** (except `fixtures/`), so a test module is imported by its
   full dotted path. That is what lets `tests/bdd/test_proyeccion.py` and
@@ -25,7 +25,7 @@ Two consequences worth knowing before adding a file:
   resolves because pytest put `tests/` on `sys.path`.
 - **A path derived from `__file__` is now two levels from the root**, not one
   (`Path(__file__).resolve().parents[2]`). `tests/apoyo/migracion_texto.py` derives the
-  repo root this way, and three test modules derive `migraciones/` from it.
+  repo root this way, and `tests/dominio/test_mascara.py` derives `migraciones/` from it.
 
 ### The migrations point at the old names, and cannot be corrected
 
@@ -33,8 +33,8 @@ Two consequences worth knowing before adding a file:
 `tests/test_mascara.py`, `tests/test_proyeccion.py`, `tests/test_l1_esquema.py`,
 `tests/test_bdd_unidad_4.py` and `tests/test_entidades_esquema.py` in its comments. Those
 files exist, under other names. **The comments cannot be updated**: a migration's checksum
-covers the whole file, comments included, so editing one raises `MigracionAlterada` — the
-runner working as designed. The map, once:
+covers the whole file, comments included, so editing one raises `MigracionAlterada`, which
+is the runner working as designed. Where each file went:
 
 | the migrations say | it is now |
 |---|---|
@@ -53,16 +53,105 @@ One more pointer `0008` cannot correct: its header says
 pinned by `tests/parseo/test_concesiones.py` (`test_las_291_…` and `test_las_309_…`),
 against the real predicate.
 
+And one more: `0008` cites `TestEsUteYFormaJuridicaDivergenYSeSabeDonde` for both halves of
+the divergence between `es_ute` and `forma_juridica`. Since 2026-10-13 that class keeps only
+the half where they agree; the half where they diverge, exactly on natural-person NIFs, is
+pinned by `TestFormaJuridicaSoloParaPersonasJuridicas` and
+`TestEntidadClaveDeDosProcedencias::test_ninguna_procedencia_fabrica_un_nif`, all three in
+`tests/db/test_entidades_esquema.py`.
+
+Since 2026-10-13 the frozen migrations also cite text checks that no longer exist:
+`0018`–`0026`, `0028` and `0029` name `tests/db/test_<tema>_texto.py` files (and `0020` a
+class of one) that went when their migrations were pinned (next section). What those checks
+pinned about their own file, the pin covers; the rules about the current schema they carried
+live on the live definition, in `tests/db/test_definiciones_vigentes.py`, or in a behaviour
+test that was mutated red first. `test_ventanas_barridas_texto.py` (cited by `0017`) and
+`test_ruta_convocatoria_texto.py` (cited by `0027`) still exist, and so does
+`test_cobertura_texto.py` (cited by `0032`). `0032`'s own text checks,
+`test_cuarentena_por_registro_y_reflejo_texto.py`, went on 2026-10-16 in the change that added
+`0032` to `CONGELADAS` (unit A8).
+
+### Frozen migrations are pinned, and rules go on the live definition
+
+- **`tests/db/test_migraciones_congeladas.py`** holds `CONGELADAS`, the sha256 of every
+  migration applied to 5433 (`0001`–`0032`, equal to that database's `migracion` table on
+  2026-10-16), computed with `migraciones._checksum`, the function `aplicar` uses. It checks
+  that each pinned file exists and keeps its hash, and that the pinned files are the start of
+  `migraciones/` in apply order: a new file slotted before a frozen one, or a frozen one
+  renamed, would make 5433 and a fresh database diverge. It runs offline because
+  `MigracionAlterada` fires only against a database that already applied the file, and every
+  `db` test runs on a fresh container that applies an edited file silently.
+- **Text checks on a migration's own SQL live only while it is unfrozen.** "Writes no data",
+  "the body is the previous one plus X", "`0029` is the last that defines…": once the file is
+  applied to 5433 only a forbidden edit could break them. Its line goes into `CONGELADAS` in
+  the same change that deletes its text checks.
+- **A rule about the current schema goes on the live definition of the object**, never on
+  one numbered file: **`tests/db/test_definiciones_vigentes.py`** applies every migration to a
+  test database and reads its catalog (`pg_get_viewdef`, `pg_get_functiondef`, the
+  attributes in `pg_proc`, `pg_indexes`). The migration that redefines, alters or drops the
+  object is checked with no edit to the test, whatever form its SQL takes. Write the
+  expressions against PostgreSQL's canonical form (qualified columns, `LIKE` as `~~`,
+  `'spanish'::regconfig`), not the migration's. Until 2026-10-14 it parsed `migraciones/`
+  with regular expressions, and each SQL form it hadn't foreseen was a hole. It holds only what
+  no behaviour test sees (the P7 rules, `upper(nif_adjudicatario)`, `COLLATE "C"`, the search
+  normaliser on both sides, among others). Before adding a rule there, mutate the last
+  definition and run the area's behaviour tests: if one goes red, the rule isn't needed. And
+  check the mutation can change behaviour at all: `id DESC` after `fetched_at DESC` on
+  `l0_paginas` can't, because `l0_paginas_grano` makes `fetched_at` unique within a page of a
+  cut.
+- **A binding between SQL literals and living Python stays**: `test_ventanas_barridas_texto.py`,
+  `test_ruta_convocatoria_texto.py`, `test_cobertura_texto.py` (the formalización pattern,
+  literal and endpoint of `v_cobertura`, bound to `anuncios.PATRON_MODALIDAD` and
+  `MODALIDAD_ADJUDICA`, and the quarantine record key it shares with
+  `concesiones_versionadas`), and the bindings in `dominio/test_mascara.py`,
+  `test_nif.py`, `test_tipo_entidad.py` and `parseo/test_concesiones.py`. They go red when the
+  Python side moves. Most read the last definition (`tests/apoyo/migracion_texto.py`, which
+  goes red when the last migration to mention the object drops it); `test_tipo_entidad.py`
+  (`0016`) and `parseo/test_concesiones.py` (`0007`) still name their file.
+- **`.gitattributes` turns off line-ending conversion** for `migraciones/*.sql` and the three
+  fixtures `HUELLAS` pins: a checkout with `core.autocrlf=true` would otherwise rewrite their
+  bytes, and both pins would go red.
+
 ## Environment
 
-There is no linter or formatter configured.
+`uv run ruff check` (defects only: E4/E7/E9, F, W, B) and `uv run mypy` (over `src/` and `tests/`) must pass;
+see `AGENTS.md`. There is no formatter.
 
 Database tests start a real Postgres via testcontainers (`postgres:16-alpine`,
 overridable with `BOE_AGENT_TEST_IMAGE`); they skip cleanly if Docker is
-unavailable.
+unavailable. That container starts with `fsync`, `synchronous_commit` and
+`full_page_writes` off: its databases are thrown away, so durability buys nothing.
+
+Each test gets its own database, one of two kinds (`tests/conftest.py`):
+
+| Ask for | You get |
+|---|---|
+| `conexion_bd` only | a new, **empty** database, for tests of the migrations themselves (partial `aplicar`, upgrades over data, ordering) |
+| `conexion_migrada`, anywhere in the test's fixture closure | a copy (`CREATE DATABASE … TEMPLATE`) of a database migrated once per session; `conexion_bd` is then the **same** connection |
+
+A test or fixture that needs the full schema asks for `conexion_migrada` instead of
+calling `aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)`: the copy costs ~65 ms, migrating
+from scratch ~380 ms (median of 15, 2026-10-16). Inside a test body that already takes
+`conexion_bd` or a `cli` fixture, use `@pytest.mark.usefixtures("conexion_migrada")`.
+Ask for it by parameter, never by `request.getfixturevalue`: the copy is chosen from the
+closure, and `conexion_migrada` fails rather than migrate an empty database in silence.
+**pytest-bdd steps are that case**: they request fixtures at run time, so the `conn`
+fixtures under `tests/bdd/` keep calling `aplicar(conexion_bd, …)` themselves (about
+50 scenarios, ~20 s). `tests/apoyo/test_bases_de_prueba.py` pins all of this.
+
+`uv run pytest -n auto` runs the offline suite over one pytest-xdist worker per core. On
+the 10-core Mac it took 75–111 s, against 338–355 s serially (3,721 tests, 2026-10-16,
+with other sessions' containers running too). Each worker is its own pytest session, so it
+starts its own container and migrates its own template (~6–9 s, all workers at once).
+Nothing is shared across workers: the demo roles are cluster-level (`roles_demo.sql`),
+and each worker's roles live in that worker's own cluster. A new test must therefore stay
+inside its own database, `tmp_path` and monkeypatches: no fixed port, no fixed path, no
+state another test reads. Keep the serial run as the reference: a test that passes only
+one way has a hidden dependency. Never add `-n` to `-m red`: ten workers against BDNS or
+BOE is ten times the load on a public service behind a WAF.
 
 `BOE_AGENT_DSN` selects the target database and **defaults silently** to
-`postgresql://boe:boe@localhost:5432/boe` — set it explicitly before running the
+`postgresql://boe:boe@localhost:5432/boe`. Set it explicitly before running the
 loader, or you may write to the wrong place.
 
 ### Bringing up the dev database
@@ -80,11 +169,16 @@ anything else that talks to this database.
 
 `tests/bdd/features/` holds pytest-bdd scenarios in two groups:
 
-- `invariantes/` — the four cross-cutting design invariants; step definitions in
-  `tests/bdd/test_invariantes.py`.
-- `unidades/` — per-unit acceptance gates: today `unidad-2-*.feature` (bound in
+- `invariantes/`: three of the four cross-cutting design invariants; step definitions in
+  `tests/bdd/test_invariantes.py`. The fourth, "nothing filters until proven", is the `red` test
+  `tests/fuentes/test_filtros_diferenciales.py` (Decision B, §51).
+- `unidades/`: per-unit acceptance gates. Today `unidad-2-*.feature` (bound in
   `tests/bdd/test_ingesta_de_un_dia.py`), `unidad-4-*.feature`, `unidad-5-*.feature` and
-  `unidad-6-*.feature`, each bound in the module named for it.
+  `unidad-6-*.feature`, `unidad-7-*`, `unidad-8-*` and `unidad-p1-*`, each bound in the module named for it.
+  **One copy of each test, not two** (Decision B, 2026-10-14, `PROGRESS.md` §51): a scenario stays
+  only where it is stronger than its unit twin, crosses modules, drives a CLI end to end or is one of
+  the invariants; when the two are equal the unit test stays. Don't add a scenario that replays a unit
+  test, or a unit test that replays a scenario.
 
 One step-definition module per group, named for it, so scenarios in the same
 group share their steps.
@@ -94,7 +188,7 @@ verbatim** (`Given the 'finalidades' taxonomy is loaded with all 21 records`).
 Comments and docstrings in the bindings stay Spanish, like the rest of the suite.
 
 Tags become pytest marks automatically, so `@red` and `@db` behave exactly as
-they do elsewhere — **tag scenarios, not features**, or a scenario that needs no
+they do elsewhere. **Tag scenarios, not features**, or a scenario that needs no
 database drags a Postgres container behind it.
 
 Absolute figures from the live API are reported as drift (a `UserWarning` naming
@@ -104,9 +198,9 @@ documented, measured and gap), never asserted.
 
 **Every scenario is mutation-tested before it is committed**: break the
 production behaviour it claims to pin, run it, confirm it goes red, restore. A
-scenario never observed failing is a promise, not a test — the first cut shipped
-one that counted live *rows* where it should have checked *which ids* were live,
-and it survived the exact mutation it existed to catch.
+scenario nobody has seen fail proves nothing yet: the first cut shipped one that
+counted live *rows* where it should have checked *which ids* were live, and it
+survived the exact mutation it existed to catch.
 
 ### Mutate the sentence the operator reads, not only the number it contains
 
@@ -123,5 +217,5 @@ Two rules fall out, both cheap:
    that is also a range endpoint, also a line of the per-window report, or also
    the threshold itself, proves nothing.
 2. **Give every published population a quantity.** `"for the 2 window(s) of the
-   range that were projected"` cannot be quietly turned into `"of the whole range
+   range that were projected"` cannot be silently turned into `"of the whole range
    requested"`; the count contradicts it.

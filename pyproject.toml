@@ -15,6 +15,9 @@ dev = [
     "pytest-bdd>=8.1.0",
     "testcontainers[postgres]>=4",
     "boe-agent[web]",
+    "ruff==0.14.0",
+    "mypy==1.18.2",
+    "pytest-xdist>=3",
 ]
 # La demo (diseño 2026-10-01-demo-web §2): sólo la usan `web/` y
 # `comandos/web.py`; el resto del proyecto sigue con httpx y psycopg.
@@ -46,3 +49,34 @@ markers = [
 # sobre este addopts. Los tests `modelo` se deseleccionan por lo mismo que los
 # `red`: necesitan un servicio que un `pytest` pelado no tiene.
 addopts = "-m 'not red and not modelo'"
+
+# `uv run ruff check` y `uv run mypy`. Sin formateador: ruff sólo busca
+# defectos, no impone estilo (ni E501 ni el orden de los imports).
+[tool.ruff]
+target-version = "py312"
+src = ["src", "tests"]
+# Los guiones de docs/ son registros de lo que se ejecutó una vez, no código vivo.
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "W", "B"]
+ignore = [
+    "E741",  # `l` por línea es idiomático aquí
+    "B905",  # zip(strict=...): añadirlo cambia el comportamiento; se decide caso a caso
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Una fixture importada se redefine como parámetro del test que la usa.
+"tests/**" = ["F811"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src", "tests"]
+warn_unused_ignores = true
+warn_redundant_casts = true
+
+# docker no trae tipos ni hay stubs instalados; sólo lo importa
+# tests/conftest.py para distinguir sus excepciones.
+[[tool.mypy.overrides]]
+module = ["docker", "docker.*"]
+ignore_missing_imports = true

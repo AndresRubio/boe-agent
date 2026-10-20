@@ -1,16 +1,24 @@
 """Bindings de pytest-bdd para las puertas de aceptación de la unidad 6
 («el backfill de BDNS de 2025»).
 
-Los cinco ficheros `.feature` de la unidad, uno por criterio más uno por
+Cuatro ficheros `.feature` de la unidad, uno por criterio más uno por
 las guardas que la unidad añadió:
 
 * la conciliación publica su cobertura con denominador (criterio 1);
 * el mega-día completa, y el que no, no se llama completo (criterio 2);
-* el volumen de L1 se mide con su denominador (criterio 3);
 * el rango sabe qué días no se intentaron nunca (criterio 4) y el modo
-  `--completitud` no aplica migraciones (C-44);
+  `--completitud` no pide nada a la fuente (C-44);
 * un backfill que no escribe nada no es silencioso
-  (`TaxonomiaInstrumentosVacia`, `CuarentenaExcesiva`).
+  (`TaxonomiaInstrumentosVacia`).
+
+El quinto, el del volumen de L1 (criterio 3), se fue entero con la
+Decisión B (2026-10-14), que deja una sola copia de cada test: su
+reconciliación vive en `tests/comandos/test_proyeccion.py::TestReconciliacion`
+y su cobertura en los escenarios de la unidad 2. Con ella se fueron también
+los escenarios que repetían un unitario -- la reanudación del mega-día, la
+media base y la base sin tablas de `--completitud`, el año vacío, los tres
+de la conciliación que no corren el CLI y los dos umbrales de
+`CuarentenaExcesiva` --; cada `.feature` dice dónde viven ahora.
 
 ## La regla que ordena todos los pasos de este fichero
 
@@ -18,7 +26,7 @@ las guardas que la unidad añadió:
 está juzgando**, que es la regla que dejó escrita la unidad 5 y que este
 proyecto ha pagado varias veces. Aquí significa que ningún `Then` se
 conforma con el diccionario que devuelve `barrer`, `proyectar` o
-`ingerir_dia`: la completitud se relee del libro y de L0, el volumen se
+`ingerir_dia`: la completitud se relee del libro y de L0, lo proyectado se
 recuenta contra `concesion` y `cuarentena` con un `SELECT` propio, y la
 conciliación se contrasta contra una suma que este fichero calcula por su
 cuenta.
@@ -73,15 +81,15 @@ import warnings
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from boe_agent.comandos import barrido, conciliacion, ingesta_de_un_dia, proyeccion
+from boe_agent.comandos import barrido, conciliacion, proyeccion
 from boe_agent.red import cliente as red_cliente
 from boe_agent.db import conteos, paginas_redactadas, taxonomias
-from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.fuentes import bdns
 from boe_agent.parseo.concesiones import (
@@ -94,7 +102,6 @@ from boe_agent.parseo.concesiones import (
 
 scenarios("features/unidades/unidad-6-la-conciliacion-publica-su-cobertura.feature")
 scenarios("features/unidades/unidad-6-el-mega-dia-completa.feature")
-scenarios("features/unidades/unidad-6-el-volumen-de-l1-se-mide-con-denominador.feature")
 scenarios("features/unidades/unidad-6-el-rango-sabe-que-dias-no-se-intentaron.feature")
 scenarios("features/unidades/unidad-6-el-backfill-vacio-no-es-silencioso.feature")
 
@@ -106,27 +113,13 @@ FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 F_GB = "grandesbeneficiarios_2026-09-13.json"
 F_DIA_2025 = "organizaciones_2025-11-20.json"
 F_DIA_600 = "concesiones_2026-09-03.json"
-F_UTE = "concesiones_nif_U02560001.json"
-F_CRUZ_ROJA = "concesiones_nif_Q2866001G.json"
 
 SOURCE_URL = "https://fixture/bdd-unidad-6"
 
-#: El día de la fixtura de 600 registros y su reparto medido: 291
-#: organizaciones y 309 personas físicas enmascaradas, en tres páginas de
-#: 200. Es el denominador de todo el criterio 3.
+#: El día de la fixtura de 600 registros y sus 291 organizaciones, la
+#: población de las dos guardas del backfill vacío.
 DIA_600 = "2026-09-03"
-TOTAL_600 = 600
 ORGANIZACIONES_600 = 291
-ENMASCARADOS_600 = 309
-PAGE_SIZE_600 = 200
-
-#: El id de "SUBVENCIÓN Y ENTREGA DINERARIA SIN CONTRAPRESTACIÓN " en
-#: `tests/fixtures/instrumentos.json`. Medido: 289 de las 291
-#: organizaciones del día lo usan; las otras 2 son GARANTÍA. Quitar esta
-#: fila de la taxonomía es lo que produce la tasa de cuarentena del
-#: 99,312 % que fijó `UMBRAL_CUARENTENA`.
-ID_INSTRUMENTO_DOMINANTE = 1
-CUARENTENADOS_SIN_DOMINANTE = 289
 
 #: La divergencia medida entre las dos columnas sobre el día verbatim de
 #: 2025-11-20. Es la población que hace falsificable el criterio 1: sin
@@ -150,7 +143,9 @@ DERIVA_TOLERADA = 0.05
 PAUSA_RED = 1.0
 
 
-def _cargar(nombre: str) -> dict:
+def _cargar(nombre: str) -> Any:
+    """El JSON de la fixtura `nombre`: un objeto o, como `instrumentos.json`,
+    una lista; cada llamante sabe cuál lee."""
     return json.loads((FIXTURES / nombre).read_text(encoding="utf-8"))
 
 
@@ -262,21 +257,6 @@ def _migraciones_aplicadas(conn) -> list[tuple]:
     return filas
 
 
-def _cuotas_publicadas(resultado) -> dict[str, object]:
-    """Todas las cuotas que `ResultadoConciliacion` publica, **derivadas
-    del tipo** y no de una lista escrita a mano.
-
-    Una lista literal envejece cada vez que alguien añade una cuota, y
-    nadie se entera hasta que importa -- la unidad 5 lo midió en su propio
-    escáner de funciones públicas. Así, una cuota nueva con un denominador
-    equivocado rompe aquí en vez de publicarse sin que nada lo mire."""
-    return {
-        nombre: getattr(resultado, nombre)
-        for nombre in dir(type(resultado))
-        if nombre.startswith("cuota_")
-    }
-
-
 def _linea_con(texto: str, aguja: str) -> str:
     lineas = [linea for linea in texto.splitlines() if aguja in linea]
     assert len(lineas) == 1, (aguja, texto)
@@ -284,7 +264,7 @@ def _linea_con(texto: str, aguja: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# La fuente falsa: BDNS paginando un día
+# La fuente falsa: el agregado de la conciliación, y las páginas del mega-día
 # ---------------------------------------------------------------------------
 
 ADVERTENCIA = (
@@ -296,8 +276,8 @@ def _organizaciones(dia: date, cuantas: int, *, desplazamiento: int = 0) -> list
     """`cuantas` concesiones de organización fechadas en `dia`.
 
     Fabricadas a propósito y sin un solo nombre de persona: donde hace
-    falta población real (la conciliación, el volumen, la cuarentena) se
-    usan las fixturas verbatim; aquí lo que se ejercita son **recuentos de
+    falta población real (la conciliación, la taxonomía vacía) se usan las
+    fixturas verbatim; aquí lo que se ejercita son **recuentos de
     página**, y una fixtura real no diría nada más sobre ellos."""
     base = dia.toordinal() * 100_000 + desplazamiento
     return [
@@ -309,52 +289,6 @@ def _organizaciones(dia: date, cuantas: int, *, desplazamiento: int = 0) -> list
         }
         for i in range(cuantas)
     ]
-
-
-class FuenteFalsa:
-    """El BDNS de mentira de este módulo: un día paginado, y la lista de
-    las páginas que se le han pedido.
-
-    Las páginas pedidas se cuentan aquí y no en el resumen del recorrido:
-    «la reanudación no vuelve a la página 0» es una afirmación sobre las
-    peticiones que salen, y preguntárselo al propio recorrido sería
-    acreditar la cosa juzgada con su propio parte."""
-
-    def __init__(self, dia: date, registros: list[dict], *, total: int | None = None):
-        self.dia = dia
-        self.registros = registros
-        #: Lo que la fuente DECLARA. Se puede separar de lo que sirve para
-        #: reproducir un día que se ha movido entre dos pasadas.
-        self.total = len(registros) if total is None else total
-        self.paginas_pedidas: list[int] = []
-
-    def handler(self, request: httpx.Request) -> httpx.Response:
-        params = request.url.params
-        pagina = int(params.get("page", 0))
-        page_size = int(params.get("pageSize", 20))
-        if page_size != 1:
-            self.paginas_pedidas.append(pagina)
-        trozo = self.registros[pagina * page_size : (pagina + 1) * page_size]
-        total_paginas = max(1, -(-self.total // page_size))
-        cuerpo = {
-            "content": trozo,
-            "totalElements": self.total,
-            "totalPages": total_paginas,
-            "last": pagina >= total_paginas - 1,
-            "number": pagina,
-            "size": page_size,
-            "advertencia": ADVERTENCIA,
-        }
-        return httpx.Response(
-            200,
-            content=json.dumps(cuerpo, ensure_ascii=False).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-        )
-
-    def cliente(self) -> red_cliente.Cliente:
-        return red_cliente.Cliente(
-            transport=httpx.MockTransport(self.handler), reintentos=1
-        )
 
 
 class ClienteDeFixtura:
@@ -458,24 +392,6 @@ def _dado_agregado_sin_l1(conn, cuantas, ejercicio):
 
 
 @given(
-    parsers.parse(
-        "the {cuantas:d} rows of ejercicio {ejercicio:d} of grandesbeneficiarios, "
-        "and only two of the four entidades current in L1"
-    ),
-    target_fixture="contexto",
-)
-def _dado_agregado_con_dos_entidades(conn, cuantas, ejercicio):
-    """La UTE entera y la Cruz Roja adelgazada: entre las dos dan los
-    tres estados que no son «sin clave» -- casa, discrepa y sin
-    contrapartida -- sobre una sola población."""
-    _sembrar(conn, _concesiones(F_UTE))
-    _sembrar(conn, _concesiones(F_CRUZ_ROJA))
-    filas = _filas_del_agregado()
-    assert len([f for f in filas if f["ejercicio"] == ejercicio]) == cuantas
-    return {"conn": conn, "filas": filas, "ejercicio": ejercicio, "esperadas": cuantas}
-
-
-@given(
     parsers.parse("the {cuantas:d} organisations of the day {dia} are current in L1"),
     target_fixture="contexto",
 )
@@ -545,16 +461,6 @@ def _dado_agregado_solo_con_nombre(contexto):
 
 
 @given(
-    parsers.parse("an agregado with rows of every ejercicio except {ejercicio:d}"),
-    target_fixture="contexto",
-)
-def _dado_agregado_de_otros_ejercicios(ejercicio):
-    filas = [f for f in _filas_del_agregado() if f["ejercicio"] != ejercicio]
-    assert filas and all(f["ejercicio"] != ejercicio for f in filas)
-    return {"filas": filas, "ejercicio": ejercicio}
-
-
-@given(
     parsers.parse("a base with only the migraciones up to {hasta} applied"),
     target_fixture="contexto",
 )
@@ -563,9 +469,11 @@ def _dada_base_a_medias(conexion_bd, tmp_path, hasta):
     persistente del proyecto: `0001`..`0006` aplicadas, `0007` y `0008`
     nunca aplicadas a ninguna base (`_estado-bd.md`).
 
-    Sin esta población el escenario de C-44 no existe: sobre una base con
-    las ocho puestas, «no aplica ninguna migración» no se distingue de «no
-    había ninguna que aplicar»."""
+    Sin esta población el escenario del CLI de la conciliación sobre una
+    base sin L1 no existe: sobre una base con todas puestas, «no aplica
+    ninguna migración» no se distingue de «no había ninguna que aplicar».
+    (La misma población para `--completitud` vive desde la Decisión B en
+    `tests/comandos/test_barrido.py::TestCompletitudEsDeSoloLectura`.)"""
     directorio = tmp_path / "migraciones"
     directorio.mkdir()
     copiadas = [
@@ -602,78 +510,6 @@ def _concilia(contexto, ejercicio):
     contexto["resultado"] = conciliacion.conciliar(
         contexto["filas"], ejercicio=ejercicio, totales=totales, retencion=retencion
     )
-
-
-@when(
-    parsers.parse(
-        "the ejercicio {ejercicio:d} is reconciled against a L1 with no rows either"
-    )
-)
-def _concilia_sin_base(contexto, ejercicio):
-    """Sin Postgres: `TotalesL1` es un valor, y una L1 vacía es un valor
-    vacío. El escenario que separa «población vacía» de «cobertura cero»
-    no necesita una base para existir."""
-    totales = conciliacion.TotalesL1(ejercicio=ejercicio, por_nif={}, por_id_persona={})
-    # Y una cuarentena vacía es otro valor vacío: «de este ejercicio no
-    # retenemos nada» es una respuesta medida, con su denominador cero,
-    # distinta de no haber mirado.
-    retencion = conciliacion.RetencionCuarentena(ejercicio=ejercicio, celdas=())
-    try:
-        contexto["resultado"] = conciliacion.conciliar(
-            contexto["filas"], ejercicio=ejercicio, totales=totales, retencion=retencion
-        )
-    except conciliacion.PoblacionVacia as exc:
-        contexto["error"] = exc
-
-
-@then(
-    parsers.parse(
-        "the informe says discrepan {discrepan:d} de {filas:d} and COBERTURA "
-        "{cubiertas:d} de {denominador:d} at {porcentaje} per cent"
-    )
-)
-def _el_informe_dice_las_dos_cosas(contexto, discrepan, filas, cubiertas, denominador, porcentaje):
-    """Las dos cifras juntas, que es el escenario entero.
-
-    `discrepan: 0 de 4` es el aspecto exacto de «todo cuadra»; al lado, la
-    cobertura dice que no se ha comparado nada. Las dos palabras que este
-    paso fija -- «discrepan» y «COBERTURA» -- son las del criterio, no
-    vocabulario de un mensaje: el criterio dice *publica su cobertura con
-    denominador*."""
-    informe = contexto["resultado"].informe()
-    assert _linea_con(informe, "discrepan").strip().endswith(f"{discrepan} de {filas}")
-    assert f"{cubiertas} de {denominador} ({porcentaje} %)" in _linea_con(
-        informe, "COBERTURA"
-    )
-    assert contexto["resultado"].filas == filas
-
-
-@then("every row is sin contrapartida en L1, and none of them is a casación")
-def _todas_sin_contrapartida(contexto):
-    resultado = contexto["resultado"]
-    assert len(resultado.sin_contrapartida) == resultado.filas
-    assert resultado.casan == ()
-    assert resultado.discrepancias == ()
-    assert resultado.sin_clave == ()
-
-
-@then("no cuota takes as its denominador the rows it managed to cross")
-def _ninguna_cuota_sobre_el_subconjunto(contexto):
-    """La propiedad que `ResultadoConciliacion` existe para hacer
-    imposible, comprobada sobre **todas** sus cuotas y no sobre una lista
-    escrita a mano.
-
-    Cada cuota o toma la población entera como denominador -- en filas o
-    en euros --, o se publica **sin denominador**. Lo que no puede pasar
-    es que una cuota se normalice sobre lo que consiguió cruzar y salga
-    100 %."""
-    resultado = contexto["resultado"]
-    enteros = {resultado.filas, resultado.dinero_de_la_fuente}
-    for nombre, cuota in _cuotas_publicadas(resultado).items():
-        if cuota.denominador == 0:
-            assert cuota.porcentaje is None, nombre
-        else:
-            assert cuota.denominador in enteros, (nombre, cuota)
 
 
 @then("every row of the agregado casa al céntimo, over the whole población")
@@ -718,50 +554,6 @@ def _la_diferencia_no_es_cero(contexto):
     assert importe - ayuda == DIFERENCIA_IMPORTE_MENOS_AYUDA, importe - ayuda
 
 
-@then(
-    parsers.parse(
-        "the cobertura is {cubiertas:d} de {filas:d} and the cuota conciliada is "
-        "{casan:d} de {denominador:d}, never {casan_mal:d} de {cruzadas:d}"
-    )
-)
-def _cobertura_parcial(contexto, cubiertas, filas, casan, denominador, casan_mal, cruzadas):
-    resultado = contexto["resultado"]
-    assert (resultado.cuota_cubierta.numerador, resultado.cuota_cubierta.denominador) == (
-        cubiertas,
-        filas,
-    )
-    assert (
-        resultado.cuota_conciliada.numerador,
-        resultado.cuota_conciliada.denominador,
-    ) == (casan, denominador)
-    # Y la cifra que NO se publica: la casación normalizada sobre lo que
-    # se consiguió cruzar, que es la forma que el criterio prohíbe.
-    assert cruzadas == len(resultado.casan) + len(resultado.discrepancias)
-    assert (casan, denominador) != (casan_mal, cruzadas)
-
-
-@then("the two entidades without a counterpart have no diferencia, not a diferencia of their whole importe")
-def _sin_contrapartida_sin_diferencia(contexto):
-    resultado = contexto["resultado"]
-    assert len(resultado.sin_contrapartida) == 2, resultado.sin_contrapartida
-    for celda in resultado.sin_contrapartida:
-        assert celda.l1 is None
-        assert celda.diferencia is None
-        assert celda.fuente > 0
-
-
-@then("the thinned entidad discrepa by the money its fixture does not carry, recounted against concesion")
-def _la_adelgazada_discrepa(contexto):
-    """La discrepancia se recuenta contra `concesion`, no se lee del
-    parte de la conciliación."""
-    (celda,) = contexto["resultado"].discrepancias
-    sumas = _sumas_por_nif(contexto["conn"], contexto["ejercicio"])
-    ayuda_en_l1, _importe, _idp = sumas[celda.nif]
-    assert celda.l1 == ayuda_en_l1
-    assert celda.diferencia == celda.fuente - ayuda_en_l1
-    assert celda.diferencia > 0
-
-
 @then("that row is sin clave cruzable and carries no total from L1")
 def _la_fila_del_nombre_no_cruza(contexto):
     resultado = contexto["resultado"]
@@ -780,11 +572,6 @@ def _la_entidad_copiada_si_esta(contexto):
     sumas = _sumas_por_nif(contexto["conn"], contexto["ejercicio"])
     assert contexto["nif_copiado"] in sumas, contexto["nif_copiado"]
     assert sumas[contexto["nif_copiado"]][0] > 0
-
-
-@then("it is refused as a población vacía, and no resultado is produced")
-def _poblacion_vacia(contexto):
-    assert isinstance(contexto.get("error"), conciliacion.PoblacionVacia)
 
 
 # ---------------------------------------------------------------------------
@@ -841,22 +628,10 @@ def _sale_distinto_de_cero_nombrando_la_tabla(contexto):
     assert "concesion" in mensaje or "l0_paginas" in mensaje, mensaje
 
 
-@then(parsers.parse("it exits non-zero because the {pedidos:d} days of the year were never attempted"))
-def _sale_distinto_de_cero_por_el_ano_entero(contexto, pedidos):
-    """El modo **contesta** sobre la base a medias en vez de fabricar el
-    esquema para poder contestar. Que conteste es la mitad que hace
-    falsificable la otra: si se hubiera negado, «no aplicó migraciones»
-    sería cierto por no haber llegado a nada."""
-    assert contexto["salida"].code not in (0, None)
-    salida = contexto["impreso"].out
-    assert f"{pedidos} de {pedidos}" in _linea_con(salida, "NUNCA INTENTADOS"), salida
-    assert "completo: False" in salida, salida
-
-
 @then("the migraciones the base had applied are exactly the ones it still has, row by row")
 def _no_se_aplico_ninguna_migracion(contexto):
-    """C-44 dicho por donde duele: no «no se creó ninguna tabla», sino
-    **el libro de migraciones fila por fila**.
+    """O6-1 y O6-2 dichas por donde duele: no «no se creó ninguna tabla»,
+    sino **el libro de migraciones fila por fila**.
 
     Aplicar `0007` congela su checksum -- fichero entero, comentarios
     incluidos -- para siempre, y eso pasa aunque la tabla ya existiera.
@@ -996,17 +771,6 @@ def _dado_libro_a_medias(conn, desde):
 
 
 @given(
-    parsers.parse("a book with a vacía observación for each of the {cuantos:d} days of 2025"),
-    target_fixture="contexto",
-)
-def _dado_libro_entero_vacio(conn, cuantos):
-    dias = barrido.dias_del_rango(date(2025, 1, 1), date(2025, 12, 31))
-    assert len(dias) == cuantos
-    _anotar_vacias(conn, dias)
-    return {"conn": conn, "anotados": len(dias)}
-
-
-@given(
     parsers.parse("a book that says {ventana} was ingerida, and nothing in L0"),
     target_fixture="contexto",
 )
@@ -1081,8 +845,8 @@ def _motivos(completitud: dict) -> list[str]:
     decisión**: `_motivos_de_salida` es la función que el CLI usa para
     decidir el código de salida, tiene sus propias pruebas, y correr el
     enganche completo en cada escenario de mega-día multiplicaría su coste
-    sin acreditar nada más. El CLI entero sí se corre, dos veces, en los
-    escenarios de `--completitud`."""
+    sin acreditar nada más. El CLI entero sí se corre en el escenario de
+    `--completitud` que no le pide nada a la fuente."""
     return barrido._motivos_de_salida(
         {
             "dias": completitud["dias_pedidos"],
@@ -1186,12 +950,21 @@ def _rango_incompleto_nombrando_el_dia(contexto):
     assert len(culpables) == 1, motivos
 
 
-@then("L0 refuses to declare any cobertura for the day rather than declaring a smaller one")
+@then(
+    "L0 refuses to declare any cobertura for the day, naming it, rather than "
+    "declaring a smaller one"
+)
 def _l0_se_niega_a_declarar(contexto):
+    """La negativa nombra la ventana: quien lea el fallo de un barrido de
+    365 días tiene que saber de cuál. Venía del escenario «A volume that does
+    not reconcile…» del volumen de L1, que se fue con la Decisión B
+    (2026-10-14); quitar `{ventana!r}` del mensaje de la suma que no cuadra
+    pone este paso en rojo."""
     conn = contexto["conn"]
-    with pytest.raises(paginas_redactadas.CoberturaIrreconciliable):
+    with pytest.raises(paginas_redactadas.CoberturaIrreconciliable) as excinfo:
         paginas_redactadas.cobertura(conn, ventana=contexto["ventana"])
     conn.rollback()
+    assert contexto["ventana"] in str(excinfo.value)
 
 
 @then(
@@ -1236,25 +1009,6 @@ def _motivo_con_tramo_y_denominador(contexto):
     assert f"de los {completitud['dias_pedidos']} días" in texto, texto
 
 
-@then(
-    parsers.parse(
-        "{vacios:d} of the {pedidos:d} days are vacíos and none is cubierto"
-    )
-)
-def _todos_vacios(contexto, vacios, pedidos):
-    completitud = contexto["completitud"]
-    assert completitud["vacios"] == vacios
-    assert completitud["dias_pedidos"] == pedidos
-    # La pareja entera del escenario anterior: los dos tienen cubiertos 0.
-    assert completitud["cubiertos"] == 0
-
-
-@then("the rango is completo, and no motivo de salida is raised for that rango")
-def _rango_completo_sin_motivos(contexto):
-    assert contexto["completitud"]["completo"] is True
-    assert _motivos(contexto["completitud"]) == []
-
-
 @then("it exits non-zero, and what it printed carries every cifra with its denominador")
 def _el_cli_de_completitud_publica_denominadores(contexto):
     assert contexto["salida"].code not in (0, None)
@@ -1272,174 +1026,12 @@ def _el_cli_nombra_los_tramos(contexto, cuantos):
 
 
 # ---------------------------------------------------------------------------
-# La reanudación de un día interrumpido
-# ---------------------------------------------------------------------------
-
-#: El día pequeño de los dos escenarios de reanudación, y su forma: 20
-#: páginas de 5. La propiedad -- «se empieza por la página de control y no
-#: por la 0» -- se decide por índices de página, así que 20 páginas la
-#: ejercitan igual que 220 y no hay nada que ganar pagando las otras 200.
-DIA_REANUDACION = date(2026, 9, 5)
-PAGE_SIZE_REANUDACION = 5
-PAGINAS_REANUDACION = 20
-ALMACENADAS_REANUDACION = 18
-
-
-def _sembrar_prefijo(conn, fuente: FuenteFalsa, *, cuantas: int, total: int) -> None:
-    """Escribe en L0 las `cuantas` primeras páginas **tal y como las sirve
-    la fuente**, para que la página de control coincida de verdad.
-
-    Si el prefijo se fabricara aparte, el hash de la página de control no
-    casaría y la reanudación se abandonaría siempre: el escenario pasaría
-    por el camino equivocado."""
-    ventana = fuente.dia.isoformat()
-    for numero in range(cuantas):
-        trozo = fuente.registros[
-            numero * PAGE_SIZE_REANUDACION : (numero + 1) * PAGE_SIZE_REANUDACION
-        ]
-        supervivientes, descartados = bdns.filtrar_personas_fisicas(trozo)
-        paginas_redactadas.guardar_pagina(
-            conn,
-            fuente=paginas_redactadas.FUENTE_BDNS,
-            endpoint=bdns.ENDPOINT_CONCESIONES,
-            ventana=ventana,
-            page_size=PAGE_SIZE_REANUDACION,
-            pagina=numero,
-            total_elements=total,
-            registros=supervivientes,
-            descartados=descartados,
-            source_url=f"{SOURCE_URL}/{ventana}/{numero}",
-        )
-    conn.commit()
-
-
-@given(
-    parsers.parse(
-        "a day of {paginas:d} pages whose first {almacenadas:d} pages are already in L0"
-    ),
-    target_fixture="contexto",
-)
-def _dado_dia_interrumpido(conn, paginas, almacenadas):
-    total = paginas * PAGE_SIZE_REANUDACION
-    fuente = FuenteFalsa(
-        DIA_REANUDACION, _organizaciones(DIA_REANUDACION, total), total=total
-    )
-    _sembrar_prefijo(conn, fuente, cuantas=almacenadas, total=total)
-    return {
-        "conn": conn,
-        "fuente": fuente,
-        "ventana": DIA_REANUDACION.isoformat(),
-        "paginas": paginas,
-        "almacenadas": almacenadas,
-        "total": total,
-    }
-
-
-@given(
-    parsers.parse(
-        "a day of {paginas:d} pages whose stored prefix declares a total the "
-        "fuente no longer declares"
-    ),
-    target_fixture="contexto",
-)
-def _dado_dia_que_se_movio(conn, paginas):
-    """El contrapeso. Entre dos pasadas separadas por horas el total se
-    mueve -- 2025 perdió 3.956 registros netos en uno o dos días --, y
-    entonces lo almacenado y lo que viene ahora describen dos estados
-    distintos que no se pueden sumar."""
-    total_almacenado = paginas * PAGE_SIZE_REANUDACION
-    total_ahora = total_almacenado + PAGE_SIZE_REANUDACION
-    fuente = FuenteFalsa(
-        DIA_REANUDACION,
-        _organizaciones(DIA_REANUDACION, total_ahora),
-        total=total_ahora,
-    )
-    _sembrar_prefijo(
-        conn, fuente, cuantas=ALMACENADAS_REANUDACION, total=total_almacenado
-    )
-    return {
-        "conn": conn,
-        "fuente": fuente,
-        "ventana": DIA_REANUDACION.isoformat(),
-        "paginas": paginas + 1,
-        "total": total_ahora,
-    }
-
-
-@when("the day is ingested again")
-def _ingiere_de_nuevo(contexto):
-    fuente = contexto["fuente"]
-    fuente.paginas_pedidas.clear()
-    with fuente.cliente() as cliente:
-        contexto["resumen"] = ingesta_de_un_dia.ingerir_dia(
-            contexto["conn"],
-            cliente,
-            fuente.dia,
-            page_size=PAGE_SIZE_REANUDACION,
-        )
-
-
-@then("the pages asked of the fuente start at the control page, not at page 0")
-def _empieza_por_la_pagina_de_control(contexto):
-    """Las peticiones que SALEN, contadas por la fuente falsa. El resumen
-    del recorrido también trae `desde_pagina`, y creérselo sería acreditar
-    la reanudación con el parte de la reanudación."""
-    control = contexto["almacenadas"] - 1
-    esperadas = list(range(control, contexto["paginas"]))
-    assert contexto["fuente"].paginas_pedidas == esperadas
-    assert 0 not in contexto["fuente"].paginas_pedidas
-    # Y el ahorro, dicho como cifra con su denominador: 3 de 20.
-    assert len(esperadas) < contexto["paginas"]
-
-
-@then("nothing is raised, and every page from 0 is asked of the fuente")
-def _paga_el_dia_entero(contexto):
-    pedidas = contexto["fuente"].paginas_pedidas
-    assert set(range(contexto["paginas"])) <= set(pedidas), pedidas
-    # Se pidió la de control primero y se abandonó: no se lanzó nada.
-    assert contexto["resumen"]["desde_pagina"] == 0
-
-
-@then("every page of the day is in L0 afterwards, and its cobertura cuadra")
-def _el_dia_queda_entero(contexto):
-    conn = contexto["conn"]
-    cobertura = paginas_redactadas.cobertura(conn, ventana=contexto["ventana"])
-    conn.rollback()
-    assert cobertura["paginas"] == contexto["paginas"]
-    assert cobertura["recibidos"] == contexto["total"]
-    assert cobertura["total_elements"] == contexto["total"]
-
-
-# ---------------------------------------------------------------------------
-# El volumen de L1, y las dos guardas del backfill vacío
+# Las dos guardas del backfill vacío
 # ---------------------------------------------------------------------------
 
 
 def _registros_del_dia_600() -> list[dict]:
     return copy.deepcopy(_cargar(F_DIA_600)["registros"])
-
-
-def _sembrar_600_en_l0(conn, *, page_size: int = PAGE_SIZE_600) -> None:
-    """Las tres páginas reales del día de 600, filtradas en el borde como
-    las filtra la ingesta: L0 no admite jamás una persona física."""
-    registros = _registros_del_dia_600()
-    assert len(registros) == TOTAL_600
-    for numero, inicio in enumerate(range(0, len(registros), page_size)):
-        trozo = registros[inicio : inicio + page_size]
-        supervivientes, descartados = bdns.filtrar_personas_fisicas(trozo)
-        paginas_redactadas.guardar_pagina(
-            conn,
-            fuente=paginas_redactadas.FUENTE_BDNS,
-            endpoint=bdns.ENDPOINT_CONCESIONES,
-            ventana=DIA_600,
-            page_size=page_size,
-            pagina=numero,
-            total_elements=TOTAL_600,
-            registros=supervivientes,
-            descartados=descartados,
-            source_url=f"{SOURCE_URL}/{DIA_600}/{numero}",
-        )
-    conn.commit()
 
 
 def _organizaciones_del_dia_600() -> list[dict]:
@@ -1448,62 +1040,13 @@ def _organizaciones_del_dia_600() -> list[dict]:
     return supervivientes
 
 
-#: El índice de instrumentos sin el dominante. Se construye una vez.
-INSTRUMENTOS_SIN_EL_DOMINANTE = indice_de_instrumentos(
-    [
-        (t["id"], t["descripcion"])
-        for t in _instrumentos_fixture()
-        if t["id"] != ID_INSTRUMENTO_DOMINANTE
-    ]
-)
-
-
-def _que_la_taxonomia_reducida_no_cubre(registros: list[dict]) -> list[dict]:
-    """Los registros que el parser manda a cuarentena con la taxonomía sin
-    el instrumento dominante. Medido: 289 de 291; los otros 2 son GARANTÍA.
-
-    La clasificación la hace **el parser de producción** y no una
-    comparación de cadenas escrita aquí: la fuente publica
-    `"SUBVENCIÓN y ENTREGA..."` con `y` minúscula y la taxonomía
-    `"SUBVENCIÓN Y ENTREGA..."`, así que comparar literales daría cero
-    coincidencias y el escenario ejercitaría lo contrario de lo que dice."""
-    return [
-        r
-        for r in registros
-        if not isinstance(
-            parsear(copy.deepcopy(r), instrumentos=INSTRUMENTOS_SIN_EL_DOMINANTE),
-            Concesion,
-        )
-    ]
-
-
-def _cargar_taxonomia(conn, *, excluir: frozenset[int] = frozenset()) -> None:
-    registros = [t for t in _instrumentos_fixture() if t["id"] not in excluir]
+def _cargar_taxonomia(conn) -> None:
     taxonomias.cargar(
-        conn, "instrumentos", registros, source_url=f"{SOURCE_URL}/instrumentos"
+        conn,
+        "instrumentos",
+        _instrumentos_fixture(),
+        source_url=f"{SOURCE_URL}/instrumentos",
     )
-    conn.commit()
-
-
-@given(
-    parsers.parse("the {cuantos:d} records of {ventana} are in L0 in their three real pages"),
-    target_fixture="contexto",
-)
-def _dado_el_dia_de_600(conn, cuantos, ventana):
-    assert (cuantos, ventana) == (TOTAL_600, DIA_600)
-    _sembrar_600_en_l0(conn)
-    return {"conn": conn, "ventana": ventana, "dia": date.fromisoformat(ventana)}
-
-
-@given("one of the three pages is missing from L0")
-def _dada_una_de_las_tres_que_falta(contexto):
-    conn = contexto["conn"]
-    with conn.cursor() as cur:
-        cur.execute(
-            "DELETE FROM l0_paginas WHERE ventana = %s AND pagina = 1",
-            (contexto["ventana"],),
-        )
-        assert cur.rowcount == 1
     conn.commit()
 
 
@@ -1519,11 +1062,6 @@ def _dada_taxonomia_vacia(contexto):
     principio de un backfill."""
     assert _contar(contexto["conn"], "instrumentos", "WHERE valid_to IS NULL") == 0
     contexto["conn"].rollback()
-
-
-@given("the instrumentos taxonomy is loaded without its dominant instrumento")
-def _dada_taxonomia_sin_el_dominante(contexto):
-    _cargar_taxonomia(contexto["conn"], excluir=frozenset({ID_INSTRUMENTO_DOMINANTE}))
 
 
 def _sembrar_ventana(conn, *, ventana: str, registros: list[dict]) -> None:
@@ -1569,39 +1107,6 @@ def _dadas_las_291_en_tres_ventanas(conn, cuantas, dia):
     return {"conn": conn, "ventanas": list(VENTANAS_TRES), "esperadas": cuantas}
 
 
-@given(
-    parsers.parse("the {cuantas:d} organisations of {dia} are in L0 under one ventana"),
-    target_fixture="contexto",
-)
-def _dadas_las_291_en_una_ventana(conn, cuantas, dia):
-    organizaciones = _organizaciones_del_dia_600()
-    assert (cuantas, dia) == (len(organizaciones), DIA_600)
-    ventana = VENTANAS_TRES[0]
-    _sembrar_ventana(conn, ventana=ventana, registros=organizaciones)
-    return {"conn": conn, "ventanas": [ventana], "esperadas": cuantas}
-
-
-@given(
-    parsers.parse(
-        "a ventana of {cuantas:d} organisations in L0 whose instrumento the "
-        "taxonomy does not cover"
-    ),
-    target_fixture="contexto",
-)
-def _dada_ventana_que_se_cuarentena_entera(conn, cuantas):
-    """La población que hace alcanzable la rama de `CuarentenaExcesiva`:
-    `cuantas` organizaciones que usan **todas** el instrumento dominante,
-    con la taxonomía cargada sin él. 200 de 200 = 100 %, por encima del
-    umbral de 99,5 %."""
-    sin_cubrir = _que_la_taxonomia_reducida_no_cubre(_organizaciones_del_dia_600())
-    assert len(sin_cubrir) == CUARENTENADOS_SIN_DOMINANTE, len(sin_cubrir)
-    assert len(sin_cubrir) >= cuantas
-    ventana = VENTANAS_TRES[0]
-    _sembrar_ventana(conn, ventana=ventana, registros=sin_cubrir[:cuantas])
-    _cargar_taxonomia(conn, excluir=frozenset({ID_INSTRUMENTO_DOMINANTE}))
-    return {"conn": conn, "ventanas": [ventana], "esperadas": cuantas}
-
-
 @when("the three ventanas are projected")
 def _proyecta_las_ventanas(contexto):
     """La corrida entera, que es donde se ve la diferencia entre «aborta»
@@ -1619,38 +1124,6 @@ def _proyecta_las_ventanas(contexto):
     conn.rollback()
 
 
-@when("the ventana is projected")
-def _proyecta_una_ventana(contexto):
-    """Una ventana sola, y no la corrida: `proyectar` atraparía la
-    `CuarentenaExcesiva` y la convertiría en un contador, y lo que el
-    escenario tiene que poder mirar es el rechazo con sus dos cifras."""
-    conn = contexto["conn"]
-    try:
-        contexto["resultado_ventana"] = proyeccion.proyectar_ventana(
-            conn, ventana=contexto["ventanas"][0]
-        )
-    except ErrorIngesta as exc:
-        contexto["error"] = exc
-    conn.rollback()
-
-
-@when("the day is projected into L1")
-def _proyecta_el_dia_600(contexto):
-    conn = contexto["conn"]
-    contexto["resumen"] = proyeccion.proyectar(conn, contexto["dia"], contexto["dia"])
-    conn.rollback()
-
-
-@when("the cobertura of the day is asked")
-def _pregunta_cobertura(contexto):
-    conn = contexto["conn"]
-    try:
-        contexto["cobertura"] = paginas_redactadas.cobertura(conn, ventana=contexto["ventana"])
-    except paginas_redactadas.CoberturaIrreconciliable as exc:
-        contexto["error"] = exc
-    conn.rollback()
-
-
 @then("the run aborts naming the taxonomía, and no resumen of failed ventanas is produced")
 def _la_corrida_aborta(contexto):
     """Lo que se afirma no es la redacción del mensaje sino **qué clase de
@@ -1663,7 +1136,6 @@ def _la_corrida_aborta(contexto):
 
 
 @then("concesion and cuarentena are both empty")
-@then("concesion and cuarentena are both empty, so not even the cuarentena was written")
 def _nada_escrito(contexto):
     conn = contexto["conn"]
     assert _contar(conn, "concesion") == 0
@@ -1678,152 +1150,6 @@ def _concesion_entera(contexto, cuantas):
     assert _contar(conn, "cuarentena") == 0
     conn.rollback()
     assert cuantas == contexto["esperadas"]
-
-
-@then("it is refused as cuarentena excesiva, naming the two figures and the umbral")
-def _cuarentena_excesiva(contexto):
-    """Las dos cifras y el umbral, no la redacción: lo que un operador
-    necesita para distinguir una pérdida de tres de una de doscientas es
-    el numerador, el denominador y el listón."""
-    error = contexto.get("error")
-    assert isinstance(error, proyeccion.CuarentenaExcesiva), contexto
-    mensaje = str(error)
-    assert str(contexto["esperadas"]) in mensaje, mensaje
-    assert f"{proyeccion.UMBRAL_CUARENTENA:.1%}" in mensaje, mensaje
-
-
-@then("the ventana counts as a fallo of the run and is named among the ventanas con fallo")
-def _la_ventana_cuenta_como_fallo(contexto):
-    """`CuarentenaExcesiva` es una anomalía de una ventana, no un bug
-    nuestro: el barrido la anota y sigue. Se comprueba sobre una segunda
-    corrida, porque la primera se dejó subir para poder mirar el
-    mensaje."""
-    conn = contexto["conn"]
-    ventana = contexto["ventanas"][0]
-    dia = date.fromisoformat(ventana)
-    resumen = proyeccion.proyectar(conn, dia, dia)
-    conn.rollback()
-    assert resumen["fallos"] == 1
-    assert resumen["ventanas_con_fallo"] == [ventana]
-
-
-@then(
-    parsers.parse(
-        "nothing is refused, and cuarentena holds {cuantas:d} pending rows of "
-        "the {leidos:d} read"
-    )
-)
-def _la_cuarentena_del_criterio_de_la_unidad_4(contexto, cuantas, leidos):
-    conn = contexto["conn"]
-    assert "error" not in contexto, contexto.get("error")
-    assert _contar(conn, "cuarentena", "WHERE resuelta_en IS NULL") == cuantas
-    conn.rollback()
-    assert leidos == contexto["esperadas"]
-    contexto["cuarentenados"] = cuantas
-
-
-@then(parsers.parse("concesion holds the {cuantas:d} that did not go to cuarentena"))
-def _las_dos_que_pasaron(contexto, cuantas):
-    conn = contexto["conn"]
-    assert _contar(conn, "concesion", "WHERE valid_to IS NULL") == cuantas
-    conn.rollback()
-    assert cuantas + contexto["cuarentenados"] == contexto["esperadas"]
-
-
-@then("the rate it tolerated is below the umbral, and one more would have been above it")
-def _el_umbral_esta_justo_encima(contexto):
-    """El control positivo del contrapeso: sin él, «nada se rechaza» lo
-    cumpliría también una tasa del 1 %, y el escenario no diría nada sobre
-    dónde está el listón. 289/291 pasa; 290/291 no."""
-    leidos = contexto["esperadas"]
-    cuarentenados = contexto["cuarentenados"]
-    assert cuarentenados <= proyeccion.UMBRAL_CUARENTENA * leidos
-    assert not (cuarentenados + 1 <= proyeccion.UMBRAL_CUARENTENA * leidos)
-
-
-@then(
-    parsers.parse(
-        "L0 declares {registros:d} registros and {descartados:d} descartados over "
-        "{recibidos:d} recibidos, and {total:d} is the total the fuente declared"
-    )
-)
-def _el_volumen_con_su_denominador(contexto, registros, descartados, recibidos, total):
-    conn = contexto["conn"]
-    cobertura = paginas_redactadas.cobertura(conn, ventana=contexto["ventana"])
-    conn.rollback()
-    assert cobertura["registros"] == registros
-    assert cobertura["descartados"] == descartados
-    assert cobertura["recibidos"] == recibidos
-    assert cobertura["total_elements"] == total
-    contexto["cobertura"] = cobertura
-
-
-@then(parsers.parse("concesion holds exactly the {cuantas:d} that L0 sostiene, counted against the table"))
-def _l1_tiene_lo_que_l0_sostiene(contexto, cuantas):
-    conn = contexto["conn"]
-    vigentes = _contar(conn, "concesion", "WHERE valid_to IS NULL")
-    conn.rollback()
-    assert vigentes == cuantas == contexto["cobertura"]["registros"]
-
-
-@then("the descartados are more than a third of the day, so the volume is not the total")
-def _el_descarte_es_grande(contexto):
-    """El control positivo de la población: si el descarte fuera
-    despreciable, «el volumen lleva su denominador» pasaría con un volumen
-    que ignorase el descarte. Aquí son 309 de 600."""
-    cobertura = contexto["cobertura"]
-    assert cobertura["descartados"] * 3 > cobertura["total_elements"]
-    assert cobertura["registros"] != cobertura["total_elements"]
-
-
-@then("L0 refuses to declare it, naming the ventana")
-def _se_niega_nombrando_la_ventana(contexto):
-    error = contexto.get("error")
-    assert isinstance(error, paginas_redactadas.CoberturaIrreconciliable), contexto
-    assert contexto["ventana"] in str(error)
-
-
-@then(
-    "the leídos equal the nuevas plus sin cambios plus corregidas plus reparseadas "
-    "plus cuarentenados"
-)
-def _la_reconciliacion_de_la_ventana(contexto):
-    resumen = contexto["resumen"]
-    assert resumen["leidos"] == (
-        resumen["nuevas"]
-        + resumen["sin_cambios"]
-        + resumen["corregidas"]
-        + resumen["reparseadas"]
-        + resumen["cuarentenados"]
-    )
-    assert resumen["fallos"] == 0
-
-
-@then(
-    parsers.parse(
-        "the reparto has población in two branches: {nuevas:d} nuevas and "
-        "{cuarentenados:d} cuarentenados"
-    )
-)
-def _el_reparto_tiene_dos_ramas(contexto, nuevas, cuarentenados):
-    """El control positivo de la reconciliación: sin él la suma se cumple
-    con `291 == 291 + 0 + 0 + 0 + 0` y no vigila ninguno de los otros
-    cuatro sumandos."""
-    resumen = contexto["resumen"]
-    assert resumen["nuevas"] == nuevas
-    assert resumen["cuarentenados"] == cuarentenados
-    assert resumen["fallos"] == 0
-
-
-@then("the leídos are the registros L0 sostiene for the day, not a count of its own")
-def _los_leidos_salen_de_l0(contexto):
-    """La mitad que impide que la reconciliación se cumpla sola: un
-    `leidos` producido por el propio bucle cuadraría con cualquier
-    reparto. Se recuenta contra L0."""
-    conn = contexto["conn"]
-    cobertura = paginas_redactadas.cobertura(conn, ventana=contexto["ventana"])
-    conn.rollback()
-    assert contexto["resumen"]["leidos"] == cobertura["registros"]
 
 
 # ---------------------------------------------------------------------------

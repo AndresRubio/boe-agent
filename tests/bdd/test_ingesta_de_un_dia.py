@@ -82,7 +82,7 @@ def _cliente_con(handler):
 @pytest.fixture
 def conn(conexion_bd):
     """Conexión con las migraciones ya aplicadas -- mismo patrón que
-    tests/db/test_paginas_redactadas.py y tests/bdd/test_invariantes.py, redefinido aquí
+    tests/db/test_paginas_redactadas.py, redefinido aquí
     porque tests/conftest.py no se toca."""
     aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
     return conexion_bd
@@ -99,7 +99,7 @@ def _filas_l0(conn) -> int:
 
 # ---------------------------------------------------------------------------
 # unidad-2-el-dia-pedido-es-el-dia-recibido.feature
-# y los escenarios de recorrido de ninguna-persona-fisica-llega-a-disco
+# y el escenario de recorrido de ninguna-persona-fisica-llega-a-disco
 # (ninguno necesita base de datos)
 # ---------------------------------------------------------------------------
 
@@ -209,7 +209,7 @@ def _recorre_el_dia(contexto_recorrido):
         # absorbería un fallo de programación ajeno y lo dejaría pasar por
         # el rechazo esperado.
         try:
-            contexto_recorrido["resumen"] = recorrer_dia(
+            recorrer_dia(
                 cliente,
                 dia=contexto_recorrido["dia"],
                 page_size=contexto_recorrido["page_size"],
@@ -270,26 +270,6 @@ def _rechazo_en_la_repeticion(contexto_recorrido):
     assert servidor_concesiones.TOTAL == contexto_recorrido["page_size"] * 3
 
 
-@then(
-    parsers.parse(
-        "{recibidos:d} records are received, {registros:d} stored and "
-        "{descartados:d} discarded by scope"
-    )
-)
-def _resumen_del_recorrido(contexto_recorrido, recibidos, registros, descartados):
-    """La cara positiva del alcance. Sin ella, tres guardas que solo saben
-    rechazar quedarían satisfechas por un filtro que tirase el día entero:
-    lo que hay que sostener es que descarta *y cuenta*."""
-    resumen = contexto_recorrido["resumen"]
-    assert resumen["recibidos"] == recibidos
-    assert resumen["registros"] == registros
-    assert resumen["descartados"] == descartados
-    # Y lo que se entrega al almacén es lo mismo que dice el resumen, no
-    # una cifra paralela: la suma por página tiene que cuadrar con él.
-    assert sum(len(p.registros) for p in contexto_recorrido["paginas"]) == registros
-    assert sum(p.descartados for p in contexto_recorrido["paginas"]) == descartados
-
-
 # ---------------------------------------------------------------------------
 # unidad-2-el-dia-pedido-es-el-dia-recibido.feature, escenario @red
 # (toca la API real de BDNS)
@@ -302,7 +282,7 @@ def _resumen_del_recorrido(contexto_recorrido, recibidos, registros, descartados
 DIA_RED = "03/09/2026"
 DIA_RED_INTERCAMBIADO = "09/03/2026"
 #: La cifra documentada (124471) no se duplica aquí: vive en el texto del
-#: .feature y llega al step ya parseada, igual que el 26143 de
+#: .feature y llega al step ya parseada, igual que el 26143 del ya retirado
 #: nada-filtra-hasta-probarlo.feature.
 
 
@@ -443,8 +423,8 @@ def _dado_dia_que_encoge(conn, dia, page_size, encogido):
 def _dado_dia_en_dos_recortes(conn, dia, chico, grande):
     jornada = date.fromisoformat(dia)
     _ingerir(conn, dia=jornada, page_size=chico)
-    _ingerir(conn, dia=jornada, page_size=grande)
-    return {"conn": conn, "ventana": dia}
+    segunda = _ingerir(conn, dia=jornada, page_size=grande)
+    return {"conn": conn, "ventana": dia, "resumen_segunda": segunda}
 
 
 @given("nothing has been ingested", target_fixture="contexto_cobertura")
@@ -545,6 +525,22 @@ def _sobre_el_recorte_vigente(contexto_cobertura, paginas, page_size, mezcladas)
 
 
 @then(
+    "the second ingestion stored its page as nueva, not as a correction of "
+    "the first slice"
+)
+def _la_segunda_pasada_es_nueva(contexto_cobertura):
+    """Sin `page_size` en el grano de `guardar_pagina`, la página 0 de 10000
+    se comparaba contra la página 0 de 200 y salía `modificada`: un evento
+    de corrección que la fuente no produjo. La cobertura no lo ve -- la fila
+    se escribe igual en los dos casos y las cuatro siguen en la tabla --, así
+    que lo dice el reparto de la propia ingesta. Probado por mutación
+    (quitar `AND page_size = %s` de la lectura de la observación anterior):
+    este paso es el único del escenario que se pone en rojo."""
+    resumen = contexto_cobertura["resumen_segunda"]
+    assert (resumen["nuevas"], resumen["modificadas"], resumen["recontadas"]) == (1, 0, 0)
+
+
+@then(
     parsers.parse(
         "it is stated over the {paginas:d} pages of {page_size:d} that were "
         "ingested"
@@ -557,7 +553,7 @@ def _sobre_las_paginas_ingeridas(contexto_cobertura, paginas, page_size):
 
 # ---------------------------------------------------------------------------
 # unidad-2-un-bug-no-es-una-anomalia-de-la-fuente.feature (@db)
-# y los escenarios de persistencia de ninguna-persona-fisica-llega-a-disco
+# y el escenario de persistencia de ninguna-persona-fisica-llega-a-disco
 # ---------------------------------------------------------------------------
 
 #: Nombre de la restricción que se añade en vivo para el escenario del
@@ -637,19 +633,6 @@ def _dado_check_sin_clasificar(conn, monkeypatch):
     conn.commit()
     monkeypatch.setattr(paginas_redactadas, "PARSER_VERSION", "sin-clasificar")
     return _contexto_de_pagina(conn)
-
-
-@given(
-    "a page whose registros include a masked beneficiario",
-    target_fixture="contexto_pagina",
-)
-def _dado_pagina_con_persona_fisica(conn):
-    return _contexto_de_pagina(
-        conn,
-        registros=[UNA_ORGANIZACION, UNA_PERSONA_FISICA],
-        descartados=0,
-        total_elements=2,
-    )
 
 
 @given(

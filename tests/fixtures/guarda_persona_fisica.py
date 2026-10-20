@@ -369,8 +369,14 @@ def revisar(registros: list[dict]) -> list[Sospecha]:
         # sospecha. Un registro sólo puede estar en una de las dos listas
         # -- `revisar_listas` lo comprueba.
         id_persona = registro.get("idPersona")
-        fabricado = ENTIDADES_SIN_NIF_FABRICADAS.get(id_persona)
-        adjudicada = fabricado or ENTIDADES_SIN_NIF_REVISADAS.get(id_persona)
+        # Sin `idPersona` ninguna lista lo adjudica, igual que hacía
+        # `.get(None)` sobre unas listas con claves enteras.
+        fabricado = (
+            None if id_persona is None else ENTIDADES_SIN_NIF_FABRICADAS.get(id_persona)
+        )
+        adjudicada = fabricado or (
+            None if id_persona is None else ENTIDADES_SIN_NIF_REVISADAS.get(id_persona)
+        )
         if adjudicada is None:
             sospechas.append(Sospecha(registro.get("id"), "sin revisar"))
             continue

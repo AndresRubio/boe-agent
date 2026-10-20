@@ -11,7 +11,15 @@ Tres hechos distintos sobre un día, y ninguno puede leerse como otro:
 Los dos primeros son días completos y salen 0; el tercero sale 1. Colapsar
 los dos primeros en uno es exactamente la conflación que `Seccion5AAusente`
 tenía dentro y que se partió en `SinSeccion5A` y `SumarioIlegible`, así que
-aquí se fijan por separado en el tipo, en la salida y en el código de salida.
+se fijan por separado en el tipo, en la salida y en el código de salida.
+
+Desde la decisión B (2026-10-14) no se repite aquí lo que ya fijan los
+escenarios de `tests/bdd/features/unidades/unidad-7-*`: el domingo (que se
+pide, y su salida y su código), el 404 entre semana que sube, la salida y el
+código del día completo y del incompleto, y que una re-ejecución sólo pida el
+sumario. Aquí queda lo que ninguno de ellos ve: las banderas del domingo frente
+al día sin 5A (`TestUnDiaPublicadoSinSeccion5A`), la salida del día sin 5A, la
+reanudación de un día cortado a mitad y `--re-observar`.
 
 No sale ni un socket: todo va por `httpx.MockTransport`, como
 `tests/red/test_cliente_texto.py`.
@@ -26,9 +34,8 @@ import pytest
 
 from boe_agent.comandos import recogida_boe
 from boe_agent.db import documentos_integros as docs
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.fuentes.boe import DocumentoInesperado, SumarioIlegible
-from boe_agent.red.cliente import AusenciaEsperada, Cliente
+from boe_agent.red.cliente import Cliente
 
 pytestmark = pytest.mark.db
 
@@ -41,10 +48,9 @@ EL_1_DE_ENERO = date(2025, 1, 1)
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0009)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 class ConexionQueNoSeCierra:
@@ -128,6 +134,12 @@ def _todo_bien(ids, *, identificador="BOE-S-2025-61"):
 
 
 def _solo_sumario(cuerpo: str):
+    """Sirve el sumario y nada más: pedir otra cosa revienta el test. Es lo
+    que fija, en `TestUnDiaPublicadoSinSeccion5A`, que un día sin 5A no pide
+    ni un anuncio -- mientras el fallo de esa petición de más suba. Si el
+    código la envolviera en un `try/except`, aquí todo seguiría verde; lo ven
+    las cuentas de `anuncios_pedidos` de `test_barrido_boe.py` (segunda
+    verificación de los borrados de la ronda 2, 2026-10-14)."""
     def handler(request):
         assert _es_sumario(request), f"no debería pedirse {request.url}"
         return httpx.Response(200, content=cuerpo.encode())
@@ -144,19 +156,27 @@ def _con_cuaderno(ids, *, cuerpo: str = ANUNCIO, fallan: frozenset[str] = frozen
     sentencia. El cuaderno guarda identificadores y no URLs para que el
     aserto diga qué se volvió a pedir, no cuántas veces se pidió algo.
     """
-    pedidos: list[str] = []
+    return _Cuaderno(ids, cuerpo, fallan)
 
-    def handler(request):
+
+class _Cuaderno:
+    """El manejador de `_con_cuaderno`: se llama como uno de `MockTransport`
+    y apunta en `pedidos` cada anuncio pedido."""
+
+    def __init__(self, ids, cuerpo: str, fallan: frozenset[str]) -> None:
+        self.ids = ids
+        self.cuerpo = cuerpo
+        self.fallan = fallan
+        self.pedidos: list[str] = []
+
+    def __call__(self, request):
         if _es_sumario(request):
-            return httpx.Response(200, content=_sumario_json(ids).encode())
+            return httpx.Response(200, content=_sumario_json(self.ids).encode())
         identificador = str(request.url).rsplit("id=", 1)[-1]
-        pedidos.append(identificador)
-        if identificador in fallan:
+        self.pedidos.append(identificador)
+        if identificador in self.fallan:
             return httpx.Response(404, content=b"<response/>")
-        return httpx.Response(200, content=cuerpo.encode())
-
-    handler.pedidos = pedidos
-    return handler
+        return httpx.Response(200, content=self.cuerpo.encode())
 
 
 def _observaciones(conn, documento_id: str) -> list[str]:
@@ -224,7 +244,10 @@ class TestLoQueYaEstaNoSeVuelveAPedir:
     `guardar_documento` no escribe nada cuando el documento no cambió --,
     así que un día íntegramente re-descargado deja cero SQL y cero rastro.
     La factura que este proyecto le pasa a un servicio público está en el
-    transporte, y por eso el transporte es lo que se mide aquí.
+    transporte, y por eso el transporte es lo que se mide aquí. El día
+    entero re-ejecutado (sólo el sumario, ni un anuncio, y el resultado con
+    sus omitidos) lo fija el escenario «Re-running 2025-03-12 asks the BOE
+    for the sumario and for not one anuncio» de la unidad 7.
 
     El salto es **por documento y no por día**: un día que se cortó a mitad
     tiene que reanudarse y pedir sólo el resto. Un salto por día -- «esta
@@ -232,24 +255,6 @@ class TestLoQueYaEstaNoSeVuelveAPedir:
     día medio recogido, que es justo el que hace falta poder terminar para
     que un barrido de un mes sea reanudable.
     """
-
-    def test_la_segunda_pasada_no_pide_ni_un_anuncio(self, conn):
-        ids = ["BOE-B-2025-1", "BOE-B-2025-2", "BOE-B-2025-3"]
-
-        primera = _con_cuaderno(ids)
-        with _cliente(primera) as c:
-            recogida_boe.recoger_dia(conn, c, MIERCOLES)
-        # Control positivo: sin él, un cuaderno que no apuntara nada dejaría
-        # el aserto de abajo en verde por no haber mirado.
-        assert primera.pedidos == ids
-
-        segunda = _con_cuaderno(ids)
-        with _cliente(segunda) as c:
-            r = recogida_boe.recoger_dia(conn, c, MIERCOLES)
-        assert segunda.pedidos == []
-        # Y el día sigue estando completo: omitir no es dejar de cubrir.
-        assert (r.declarados, r.almacenados, r.faltan) == (3, 3, [])
-        assert r.omitidos == 3
 
     def test_un_dia_cortado_a_mitad_pide_sólo_el_resto(self, conn):
         """La propiedad que hace reanudable un barrido de un mes.
@@ -315,30 +320,6 @@ class TestLoQueYaEstaNoSeVuelveAPedir:
         assert len(observaciones) == 2
         assert observaciones[0] != observaciones[1]
 
-    def test_el_sumario_se_vuelve_a_pedir_siempre(self, conn):
-        """El sumario no se salta, y no es un descuido.
-
-        Es **de donde sale el conjunto declarado**: sin él no hay contra qué
-        comparar lo que hay en disco, así que saltárselo convertiría la
-        cobertura en una creencia. Es una petición por día, no N.
-        """
-        ids = ["BOE-B-2025-1"]
-        pedidas: list[str] = []
-
-        def handler(request):
-            pedidas.append(str(request.url))
-            if _es_sumario(request):
-                return httpx.Response(200, content=_sumario_json(ids).encode())
-            return httpx.Response(200, content=ANUNCIO.encode())
-
-        for _ in range(2):
-            with _cliente(handler) as c:
-                recogida_boe.recoger_dia(conn, c, MIERCOLES)
-
-        assert len([u for u in pedidas if "sumario" in u]) == 2
-        assert len(pedidas) == 3  # dos sumarios y un solo anuncio
-
-
 class TestUnDiaIncompletoNoSeDaPorBueno:
     """El criterio que la unidad 6 tuvo que añadir como cláusula 4: sin él,
     todos los demás los cumple una ejecución que pierde anuncios y sale 0."""
@@ -372,41 +353,6 @@ class TestUnDiaIncompletoNoSeDaPorBueno:
             r = recogida_boe.recoger_dia(conn, c, MIERCOLES)
         assert r.faltan == ["BOE-B-2025-1"]
         assert (r.sin_edicion, r.sin_5a) == (False, False)
-
-
-class TestElDomingo:
-    def test_se_pide_y_la_ausencia_se_observa(self, conn):
-        pedidas = []
-
-        def handler(request):
-            pedidas.append(str(request.url))
-            return httpx.Response(404, content=b"<response/>")
-
-        with _cliente(handler) as c:
-            r = recogida_boe.recoger_dia(conn, c, DOMINGO)
-        # La petición se hizo: cerrar el día por calendario cumpliría "los
-        # domingos no dan error" sin preguntar, y no vería nunca una edición
-        # extraordinaria.
-        assert len(pedidas) == 1
-        assert r.sin_edicion is True and r.faltan == []
-        assert r.sin_5a is False
-
-    def test_un_domingo_con_edicion_se_guarda_como_cualquier_dia(self, conn):
-        ids = ["BOE-B-2025-7"]
-        with _cliente(_todo_bien(ids)) as c:
-            r = recogida_boe.recoger_dia(conn, c, DOMINGO)
-        assert r.sin_edicion is False
-        assert docs.documentos_de(conn, "2025-03-09") == set(ids)
-
-
-class TestUn404EntreSemanaEsUnaAnomalia:
-    def test_propaga(self, conn):
-        def handler(request):
-            return httpx.Response(404, content=b"<response/>")
-
-        with _cliente(handler) as c:
-            with pytest.raises(AusenciaEsperada):
-                recogida_boe.recoger_dia(conn, c, MIERCOLES)
 
 
 class TestElSobreDeErrorNoSeGuarda:
@@ -448,17 +394,6 @@ class TestUnDiaPublicadoSinSeccion5A:
         with _cliente(_solo_sumario(_sumario_sin_5a())) as c:
             recogida_boe.recoger_dia(conn, c, EL_1_DE_ENERO)
         assert _sumarios(conn) == ["BOE-S-2025-1"]
-
-    def test_no_se_pide_ningun_anuncio(self, conn):
-        pedidas = []
-
-        def handler(request):
-            pedidas.append(str(request.url))
-            return httpx.Response(200, content=_sumario_sin_5a().encode())
-
-        with _cliente(handler) as c:
-            recogida_boe.recoger_dia(conn, c, EL_1_DE_ENERO)
-        assert len(pedidas) == 1
 
     def test_no_se_confunde_con_un_domingo(self, conn):
         """Dos hechos distintos sobre un día, dos banderas distintas.
@@ -525,22 +460,6 @@ def correr(conexion_bd, monkeypatch, capsys):
 
 
 class TestCodigosDeSalida:
-    def test_un_dia_completo_sale_0(self, correr):
-        ids = ["BOE-B-2025-1", "BOE-B-2025-2"]
-        codigo, salida = correr(_todo_bien(ids), MIERCOLES)
-        assert codigo == 0
-        assert "2 de 2" in salida.out
-
-    def test_un_domingo_sale_0_y_dice_que_no_hubo_edicion(self, correr):
-        codigo, salida = correr(
-            lambda _: httpx.Response(404, content=b"<response/>"), DOMINGO
-        )
-        assert codigo == 0
-        assert "sin edición" in salida.out
-        # Lo que el operador lee del domingo no puede hablar de la 5A: el
-        # BOE no publicó nada, así que no hay sección que echar en falta.
-        assert "5A" not in salida.out
-
     def test_un_dia_sin_5a_sale_0_y_no_se_lee_como_un_domingo(self, correr):
         codigo, salida = correr(
             _solo_sumario(_sumario_sin_5a()), EL_1_DE_ENERO
@@ -551,24 +470,6 @@ class TestCodigosDeSalida:
         assert "sin sección 5A" in salida.out
         assert "0 anuncios" in salida.out
         assert "sin edición" not in salida.out
-
-    def test_un_dia_incompleto_sale_1_y_nombra_lo_que_falta(self, correr):
-        ids = ["BOE-B-2025-1", "BOE-B-2025-2"]
-
-        def handler(request):
-            if _es_sumario(request):
-                return httpx.Response(200, content=_sumario_json(ids).encode())
-            if "BOE-B-2025-2" in str(request.url):
-                return httpx.Response(404, content=b"<response/>")
-            return httpx.Response(200, content=ANUNCIO.encode())
-
-        codigo, salida = correr(handler, MIERCOLES)
-        assert codigo == 1
-        # La cifra va con su denominador **y con los nombres**: un recuento
-        # solo deja al operador sin saber qué volver a pedir.
-        assert "1 de 2" in salida.err
-        assert "BOE-B-2025-2" in salida.err
-
 
 class TestLaReejecucionNoSeLeeComoUnDiaVacio:
     """La cuarta invariante del proyecto: un resultado vacío es un estado de

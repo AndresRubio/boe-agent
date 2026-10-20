@@ -1,6 +1,7 @@
-"""Tests de esquema de las nueve vistas de métrica
-(`migraciones/0019_metricas.sql`, `0026_procedimiento.sql` y
-`0027_ruta_convocatoria.sql`, criterio
+"""Tests de esquema de las catorce vistas de métrica
+(`migraciones/0019_metricas.sql`, `0026_procedimiento.sql`,
+`0027_ruta_convocatoria.sql`, `0035_metricas_contratos.sql` y
+`0039_cpv_pyme_paginas.sql`, criterio
 P7-C4 del diseño `2026-09-23-unidad-p7-metricas-design.md` §2.1 punto 1).
 
 La enumeración sale de `information_schema.views` con el prefijo
@@ -11,7 +12,7 @@ la comparación de nombres la hace saltar si aparece una vista que no está.
 
 Para que "cada `libro` servido tiene compañeras" no pase en vacío, la
 fixture siembra una fila en cada libro y clasifica su ruta, de modo que las
-nueve vistas devuelvan al menos una fila -- y
+catorce vistas devuelvan al menos una fila -- y
 `test_cada_libro_servido_esta_en_v_cobertura` lo comprueba vista a vista
 (`assert servidos`).
 """
@@ -19,7 +20,6 @@ nueve vistas devuelvan al menos una fila -- y
 import pytest
 
 from boe_agent.db.convocantes import proyectar_convocantes
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import proyectar_organos
 from boe_agent.db.rutas import clasificar_rutas
 from tests.db.test_vistas import (
@@ -63,6 +63,26 @@ COLUMNAS = {
         "libro", "procedimiento_codigo", "procedimientos_raw", "anuncios", "lotes",
         "euros", "euros_sin_clave",
     ],
+    # A5 (`0035`): las tres de contratos que el chat no ve (diseño DA5-1).
+    "v_metrica_concentracion_organo_top3": [
+        "libro", "nif_organo", "adjudicatarios", "euros", "euros_top3",
+    ],
+    "v_metrica_dependencia_adjudicatario": [
+        "libro", "nif", "contratos", "organos", "euros", "euros_organo_principal",
+        "organo_principal", "euros_compartidos",
+    ],
+    "v_metrica_pares_organo_adjudicatario": [
+        "libro", "nif_organo", "nif", "contratos", "anuncios", "meses_distintos", "euros",
+        "euros_compartidos",
+    ],
+    # A2b+A3b (`0039`): el CPV y la marca PYME, que el chat no ve (diseño DAb-1).
+    "v_metrica_cpv": [
+        "libro", "cpv_codigo", "cpv_etiquetas", "anuncios", "lotes", "euros",
+    ],
+    "v_metrica_pyme": [
+        "libro", "nif_organo", "contratos", "contratos_pyme", "lotes", "lotes_pyme",
+        "euros", "euros_lotes_pyme", "euros_lotes_mixtos",
+    ],
     "v_metrica_ruta": [
         "libro", "version", "nivel1", "convocatorias", "euros",
         "convocatorias_concesion_directa", "euros_concesion_directa",
@@ -74,14 +94,13 @@ COLUMNAS = {
 }
 
 @pytest.fixture
-def conn(conexion_bd):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+def conn(conexion_migrada):
+    return conexion_migrada
 
 
 @pytest.fixture
 def sembrada(conn):
-    """Un NIF en los dos libros: basta para que las nueve vistas sirvan.
+    """Un NIF en los dos libros: basta para que las catorce vistas sirvan.
     `clasificar_rutas` da ruta al título por defecto de la siembra
     (`CONVOCATORIA`, R7), para que `v_metrica_ruta` sirva una fila."""
     _sembrar_entidad(conn, "A08435356", "EMPRESA EN LOS DOS LIBROS", "empresa")
@@ -122,14 +141,14 @@ class TestLaEnumeracion:
     def test_son_exactamente_las_del_diseno(self, conn):
         assert _vistas(conn) == sorted(COLUMNAS)
 
-    def test_cada_una_tiene_libro_primero_y_de_texto(self, conn):
-        for vista in _vistas(conn):
-            primera = _columnas(conn, vista)[0]
-            assert primera == ("libro", "text"), f"{vista}: {primera}"
-
     def test_columnas_en_el_orden_del_diseno(self, conn):
+        # `libro` va primero porque cada lista de `COLUMNAS` lo pone primero
+        # (P7-C4); su tipo, `text`, no lo ve ninguna comparación de nombres
+        # ni de valores (un `varchar` vuelve a Python como el mismo `str`).
         for vista in _vistas(conn):
-            assert [c for c, _ in _columnas(conn, vista)] == COLUMNAS[vista], vista
+            columnas = _columnas(conn, vista)
+            assert [c for c, _ in columnas] == COLUMNAS[vista], vista
+            assert columnas[0] == ("libro", "text"), f"{vista}: {columnas[0]}"
 
     def test_hhi_es_numeric(self, conn):
         for vista in ("v_metrica_concentracion_convocante", "v_metrica_concentracion_organo"):

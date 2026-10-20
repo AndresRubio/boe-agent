@@ -63,24 +63,13 @@ class TestConstantes:
         assert m.RUTA_FEBRERO.name == "ruta_concesion_prueba_febrero.csv"
         assert m.RUTA_FEBRERO.parent == m.RUTA_PRUEBA.parent
 
-    def test_la_semilla_de_febrero_no_es_la_de_enero(self):
-        assert m.SEMILLA_FEBRERO not in {m.SEMILLA, m.SEMILLA_PRUEBA}
-
 
 class TestMuestrearLaVentana:
-    def test_sin_ventana_manda_desde_y_hasta_nulos(self):
-        conn = _Conexion()
-        m.muestrear(conn, semilla="s", cuotas={"ESTADO": 1})
-        (_, params), = conn.llamadas
-        assert params["desde"] is None
-        assert params["hasta"] is None
-
-    def test_con_ventana_manda_las_dos_fechas(self):
-        conn = _Conexion()
-        m.muestrear(conn, semilla="s", cuotas={"ESTADO": 1}, ventana=m.VENTANA_FEBRERO)
-        (_, params), = conn.llamadas
-        assert params["desde"] == "2025-02-01"
-        assert params["hasta"] == "2025-02-28"
+    """Que `muestrear` mande la ventana que recibe lo comprueban los tres
+    modos de `main` en `TestMainFebrero`. Que sin ella mande `None` (su valor
+    por defecto) no lo ve ningún test sin base, porque `main` siempre la
+    pasa: lo ven cinco de `tests/db/test_muestrear_ruta_concesion.py`
+    (medido el 2026-10-14)."""
 
     def test_la_consulta_filtra_por_fecha_de_concesion(self):
         conn = _Conexion()
@@ -100,6 +89,9 @@ class TestMainFebrero:
         assert set(params["excluir"]) == desarrollo | enero
         assert len(params["excluir"]) == 374
         assert params["semilla"] == m.SEMILLA_FEBRERO
+        # Ni la de P4 ni la de la prueba de enero: ninguna de las dos está
+        # fijada por valor, así que sólo esto ve que una se iguale a ésta.
+        assert params["semilla"] not in {m.SEMILLA, m.SEMILLA_PRUEBA}
         assert json.loads(params["cuotas"]) == m.CUOTAS_FEBRERO
         assert params["desde"] == "2025-02-01"
         assert params["hasta"] == "2025-02-28"

@@ -2,8 +2,8 @@
 
 What is computable from the agreed schema, and what was deliberately given up.
 
-> **Built 2026-09-23 (unit P7).** Migration `0019_metricas.sql` (unapplied on 5433) publishes
-> seven plain views (nine since S6b and P5b), `comandos/metricas.py` prints them; design
+> **Built 2026-09-23 (unit P7).** Migration `0019_metricas.sql` (unapplied on 5433; *applied and frozen there on 2026-09-23*) publishes
+> seven plain views (nine since S6b and P5b, twelve since A5, fourteen since A2b and A3b), `comandos/metricas.py` prints them; design
 > [`../2026-09-23-unidad-p7-metricas-design.md`](../2026-09-23-unidad-p7-metricas-design.md),
 > `PROGRESS.md` §27. Every view is named `v_metrica_*` and its **first column is `libro`**
 > (`'concesiones'` or `'contratos'`, the value `v_cobertura.libro` carries):
@@ -18,7 +18,12 @@ What is computable from the agreed schema, and what was deliberately given up.
 > | `v_metrica_concentracion_organo` | one row per órgano with current contracts | `nif_organo, contratos, adjudicatarios, euros, euros_top1, hhi` (awardees without a usable key excluded from the count, their euros in `euros_sin_clave`) |
 > | `v_metrica_solapamiento` | one row per NIF in both ledgers | `nif, contratos, euros_contratos, concesiones, euros_concesiones` |
 > | `v_metrica_procedimiento` (S6b, `0026`) | one row per `procedimiento_codigo`, NULL included | `procedimiento_codigo, procedimientos_raw, anuncios, lotes, euros, euros_sin_clave` |
+> | `v_metrica_cpv` (A2b, `0039`) | one row per published CPV code, plus one for lots with no readable code | `cpv_codigo, cpv_etiquetas, anuncios, lotes, euros` |
+> | `v_metrica_pyme` (A3b, `0039`) | one row per órgano with current contracts | `nif_organo, contratos, contratos_pyme, lotes, lotes_pyme, euros, euros_lotes_pyme, euros_lotes_mixtos` |
 > | `v_metrica_ruta` (P5b, `0027`) | one row per (version, nivel1) with classified convocatorias | `version, nivel1, convocatorias, euros`, then `convocatorias_<clase>, euros_<clase>` for the four classes, with `convocatorias_r5/euros_r5` and `convocatorias_r6/euros_r6` inside `concesion_directa` |
+> | `v_metrica_concentracion_organo_top3` (A5, `0035`) | one row per órgano with current contracts | `nif_organo, adjudicatarios, euros, euros_top3` (`euros` is the órgano's total, as in `v_metrica_concentracion_organo`; `euros_top3` the own money of its three largest keyed awardees) |
+> | `v_metrica_dependencia_adjudicatario` (A5, `0035`) | one row per keyed awardee | `nif, contratos, organos, euros, euros_organo_principal, organo_principal, euros_compartidos` |
+> | `v_metrica_pares_organo_adjudicatario` (A5, `0035`) | one row per (órgano, keyed awardee) | `nif_organo, nif, contratos, anuncios, meses_distintos, euros, euros_compartidos` |
 >
 > The `libro` contract is enforced at three points: `tests/db/test_metricas_esquema.py`
 > enumerates `information_schema.views` by the prefix and requires `libro` first and a
@@ -26,11 +31,29 @@ What is computable from the agreed schema, and what was deliberately given up.
 > `compañeras [<libro>]:` with that libro's `v_cobertura` rows immediately after every
 > metric, from the same loop step; and a text test asserts `0019` defines no coverage
 > predicate of its own. **Shares are served as pairs** (`euros_top1`, `euros`), never as
-> percentages — the reporter divides and names the population. Money is
+> percentages; the reporter divides and names the population. Money is
 > `ayuda_equivalente` for grants (never `importe`) and `importe_adjudicacion` for contracts.
 > The recipient key is the `entidad` key, `'nif:' || nif` or `'idp:' || id_persona`, so
 > no-NIF recipients count one per `idPersona`, never as one lump. `hhi` is Σ share² ×
 > 10,000 over **euros**, `numeric`, the one derived number because it has no pair form.
+
+> **Period, 2026-10-16 (unit A8, `0033`, PROGRESS §55).** Every view above takes a month
+> period through two transaction-local settings, `boe.periodo_desde` and `boe.periodo_hasta`
+> (half-open, read by `v_periodo`); unset, each returns what it returned before. The filter
+> sits on the rows a view aggregates: grants by `fecha_concesion`, contracts by the BOE day
+> their announcement was published (`v_anuncio_publicado`), each side of
+> `v_metrica_solapamiento` by its own date, and a lot is kept or dropped whole. `metricas
+> [AAAA-MM [AAAA-MM]]` prints the period block first (from `v_cobertura`'s month and day rows,
+> each requested month with nothing swept named) and, under a period, labels the companions
+> as covering everything loaded: `v_cobertura` has no period yet (`pendientes.md` A8b).
+> [Design](../2026-10-16-unidad-a8-periodo-design.md).
+>
+> *2026-10-17 (A8b, `0036`, PROGRESS §61): `v_cobertura` now takes the same period, so under one
+> each libro's companions print in two blocks, `compañeras [<libro>] (del periodo):` with the rows
+> whose `poblacion` ends in `, del periodo`, then `compañeras [<libro>] (de todo lo cargado, no
+> tienen fecha):` with the two lookup-table figures and `contrato sin fecha de publicación`.
+> Without a period the report is the same as before plus that one new row.
+> [Design](../2026-10-17-unidad-a8b-cobertura-periodo-design.md).*
 
 ## Concentration — both ledgers
 
@@ -45,75 +68,93 @@ against the recipient's); `v_metrica_pares_repetidos` with `meses_distintos`, th
 distinct award months per pair. January 2025: 126 of 421 convocantes have one recipient,
 26,501 of 27,374 recipients one funder, and 0 pairs span months by construction.*
 
+*Note 2026-10-17 (A5, `0035`, PROGRESS §60): the contracts side has all three now, in three
+new views the chat does not see (its fingerprint would change with a new column on
+`v_metrica_concentracion_organo`, C8). Top-3 per órgano is `v_metrica_concentracion_organo_top3`,
+paired with the same `euros` as `euros_top1`, so top-1 ≤ top-3 ≤ euros on every row. Funder
+dependency is `v_metrica_dependencia_adjudicatario` and repeat pairs are
+`v_metrica_pares_organo_adjudicatario`, which counts `anuncios` besides `contratos` (two lots of
+one tender are one announcement) and dates `meses_distintos` by publication. The key is the
+upper-cased NIF and the money is own money (`importe_propio`), as in
+`v_metrica_concentracion_organo`; a shared lot's amount is `euros_compartidos`, per awardee,
+never added to `euros` and never summed across rows. January and February 2025, on a clone of
+5433: 942 keyed awardees, 115 of them with more than one buyer; 1,107 pairs, 31 of them in both
+months; among the largest buyers by money top-3 runs well above top-1 (Q2801660H 33.4% against
+14.6%, S2801401G 52.6% against 33.8%). [Design](../2026-10-17-unidad-a5-metricas-contratos-design.md).*
+
 ## Timing — BDNS only
 
 - **`retraso_publicacion` per body**, against the LGS statutory deadline. Population
   figures withdrawn 2026-09-12 as unreproducible (see `ingestion/08-measurements.md`);
   measure per award month and mark truncation. **A statutory compliance metric must not
   be published on figures that cannot be reproduced.**
-  *Note 2026-09-23: the per-award-month distribution and its truncation mark now exist —
+  *Note 2026-09-23: the per-award-month distribution and its truncation mark now exist:
   `v_retraso_publicacion`, migration `0017` (P2, `PROGRESS.md` §25). Slicing it per body
   against the LGS deadline is still P7's, and no spec in this repository cites the
   statutory number of days.*
   *Note 2026-09-23 (P7): `retraso_publicacion` is P2's view, `v_retraso_publicacion`; P7
   added no timing metric over it.*
+  *Note 2026-10-19 (A6, `PROGRESS.md` §68): per body, `v_retraso_convocante` (`0038`), one row
+  per award month and `convocante_id`, with the month's truncation horizon and mark in the row.
+  Still no statutory number of days in any spec, so nothing is compared with a deadline
+  (`pendientes.md` A6b).*
 - **Month-end and year-end concentration**. 2025-12-01 carries 2,147,632 awards (verified
-  2026-09-12) — **and it is the second largest day of 2025, not the largest**: 2025-11-03
+  2026-09-12), **and it is the second largest day of 2025, not the largest**: 2025-11-03
   is **2,199,126** (measured 2026-09-13, proved by bounding over the twelve month totals;
   see `../ingestion/04-sync.md` §Pagination). The 2,147,632 was never wrong, only never
   the ceiling, and this bullet read as if it were. Nov+Dec 2025 together **9,280,724**
-  (3,203,308 + 6,077,416, measured 2026-09-12 — the earlier 7.15M was wrong); re-measured
+  (3,203,308 + 6,077,416, measured 2026-09-12; the earlier 7.15M was wrong); re-measured
   2026-09-13 the same two months are 3,203,426 + 6,073,310 = **9,276,736**, so even a
   closed year is an instant, not a constant. Both figures count records the no-individuals
   rule discards.
 
   > **What the store holds for 2025-12-01 is now measured, not estimated: 4,291 rows**
-  > (unit 6 task 6, 2026-09-14 — the day swept end to end, 215 pages, 2,147,632 records
+  > (unit 6 task 6, 2026-09-14: the day swept end to end, 215 pages, 2,147,632 records
   > received, 2,143,341 masked individuals discarded; **0.1998%** survives). For
   > 2025-11-03, the year's largest day: **4,596 of 2,199,126 (0.209%)**.
   >
   > Two withdrawn estimates preceded it, and both ran long. **134,226** is the day's
   > records *outside* `finalidad=15`, which became a store estimate by assuming every
-  > non-transport record is an organisation — ~31x long. **~30,000** (the "1.385%" from
+  > non-transport record is an organisation, which made it ~31x long. **~30,000** (the "1.385%" from
   > 20,000 records, pages 0 and 100) corrected that by ~4x but was still ~7x long,
   > because page 0 carries almost all of a mega-day's organisations: 276 of that
-  > sample's 277. **A mega-day cannot be sampled by page** — the organisation share
+  > sample's 277. **A mega-day cannot be sampled by page**: the organisation share
   > falls with offset depth. The weaker form of the same false premise ("roughly half")
   > is what put the 3-4M L1 estimate in `../ingestion/08-measurements.md` too high.
 
-  *Note 2026-09-23 (P7): month-end concentration is built as `v_metrica_fin_de_mes` — per
+  *Note 2026-09-23 (P7): month-end concentration is built as `v_metrica_fin_de_mes`: per
   award month, the euros of the last 1 and last 3 calendar days against the month's euros
   (DP7-6), never a claim about why.*
 
 ## Composition
 
-- Money by `tipo_entidad` — empresa / sin_animo_lucro / administracion / otros
+- Money by `tipo_entidad`: empresa / sin_animo_lucro / administracion / otros
 - Money by `finalidad` (grants) and `dominio_politica` (both)
-- Money by `nivel1` — ESTATAL / AUTONOMICA / LOCAL
+- Money by `nivel1`: ESTATAL / AUTONOMICA / LOCAL
 - Money by `instrumento`, using `ayuda_equivalente`
 
 *Note 2026-09-23 (P7): built as `v_metrica_composicion` for `tipo_entidad` (only grants whose
-NIF has an `entidad` row — the rest is `beneficiario sin fila en entidad` in `v_cobertura`),
+NIF has an `entidad` row; the rest is `beneficiario sin fila en entidad` in `v_cobertura`),
 `nivel1`, `instrumento` (`ayuda_equivalente`) and `dominio_politica` (contracts,
 `importe_adjudicacion`). **Money by `finalidad` is not computable**: `concesion` has no such
 column (S8 §4.2); the reporter prints it as a `no computable:` line, never as zero.*
 
 ## Award route — grants
 
-Direct-award share by level. **Gated on [03](03-clasificacion.md)** — no labelled set, no publication.
+Direct-award share by level. **Blocked on [03](03-clasificacion.md)**: without a labelled set, nothing is published.
 
-*Note 2026-09-23 (P7): still gated on P4/P5; not built, and named by a `no computable:` line
+*Note 2026-09-23 (P7): still blocked on P4/P5; not built, and named by a `no computable:` line
 in `comandos/metricas.py`.*
 
-*Note 2026-09-25 (P5b): built — `v_metrica_ruta` (`0027`), printed by `metricas` as a bracket per `nivel1` with `regex-v1`'s held-out error beneath, computed at runtime; the unclassified are `v_cobertura`'s `convocatoria sin ruta clasificada` and its money. The `no computable:` line is gone. Never a single direct-award share (the owner, `PROGRESS.md` §35).*
+*Note 2026-09-25 (P5b): built: `v_metrica_ruta` (`0027`), printed by `metricas` as a bracket per `nivel1` with `regex-v1`'s held-out error beneath, computed at runtime; the unclassified are `v_cobertura`'s `convocatoria sin ruta clasificada` and its money. The `no computable:` line is gone. It is never shown as a single direct-award share (the owner, `PROGRESS.md` §35).*
 
 *Note 2026-09-28 (P5c): beneath the bracket, `metricas` prints `regex-v1`'s held-out error once per month, January then February, each with its own floor line; the two months are never summed (`PROGRESS.md` §39).*
 
 ## Contracts — BOE
 
 - **Procedure mix**. Sample: 52% Abierto, 23% Abierto simplificado, 3% Negociado con publicidad. *Negociado sin publicidad* is a named risk indicator in CNMC guidance and the EU anti-corruption literature
-- **Deserted-lot rate per body** — `BOE-B-2026-24087` announced 22 lots and awarded 13. Procurement that failed to attract a bidder
-- **Cross-ledger entity overlap** — 10% of sampled awardees also received grants. Eurostar Mediagroup S.L. holds a state contract and EUR 632k in grants
+- **Deserted-lot rate per body**: procurement that failed to attract a bidder. `BOE-B-2026-24087` announced 22 lots and awarded 13
+- **Cross-ledger entity overlap**: 10% of sampled awardees also received grants. Eurostar Mediagroup S.L. holds a state contract and EUR 632k in grants
 
 *Note 2026-09-23 (P7): procedure mix and deserted lots are **not computable** from
 `contrato`, which stores neither the procedure nor unawarded lots (S8 §4.2); both are
@@ -121,32 +162,54 @@ in `comandos/metricas.py`.*
 per NIF in both ledgers with `euros_contratos` and `euros_concesiones` as two columns,
 **never summed**. January 2025 plus one BOE day: **0 of 7** awardee NIFs overlap.*
 
-*Note 2026-09-25 (S6b): procedure mix is built as `v_metrica_procedimiento` — one row per `procedimiento_codigo` including the NULL one, `anuncios` and `lotes` (never "contratos"), `euros` and `euros_sin_clave`, no share column; its companion is `v_cobertura`'s `lote sin procedimiento`. The mix shows which procedure was used, never why: lawful grounds for *negociado sin publicidad* exist, and no view renders a verdict. Deserted lots stay `no computable:`.*
+*Note 2026-09-25 (S6b): procedure mix is built as `v_metrica_procedimiento`: one row per `procedimiento_codigo` including the NULL one, `anuncios` and `lotes` (never "contratos"), `euros` and `euros_sin_clave`, no share column; its companion is `v_cobertura`'s `lote sin procedimiento`. The mix shows which procedure was used, never why: lawful grounds for *negociado sin publicidad* exist, and no view renders a verdict. Deserted lots stay `no computable:`.*
+
+*Note 2026-10-20 (A2b and A3b, `0039`, PROGRESS §71): the CPV and the SME mark are served on the
+pages, and the chat does not see them (fingerprint `27f0f04ff1fd`). `v_metrica_cpv` has one row per
+code as the BOE published it (49 on 5433), with `anuncios` (distinct announcements), `lotes` and
+`euros` (the money of the lots whose announcement lists the code), the shape of
+`v_metrica_procedimiento`. An announcement with several codes counts under each, so these columns
+do not add across rows; the one-per-lot totals are the procedure mix's, and `metricas` says so in
+`AVISO_CPV`. No pair, because a share of one code over all lots would invite a sum to 100%.
+`v_metrica_pyme` has one row per buyer with `contratos` (awards) and `contratos_pyme`, `lotes` and
+`lotes_pyme` (lots whose every awardee is marked), `euros` (each lot once), `euros_lotes_pyme` and
+`euros_lotes_mixtos` (lots with some awardees marked and some not; their money is neither SME nor
+non-SME); its pairs are `pyme`, `lotes_pyme`, `euros_pyme` and `mixtos`. `NULL` is never read as
+"not an SME": the BOE prints «El adjudicatario es una PYME.» for some awardees and no negative for
+the rest, so an unmarked award comes from an announcement that says nothing (`AVISO_PYME`).
+`importe_adjudicacion` is never summed over rows, since a shared lot repeats it per awardee. The
+companions are `lote sin CPV legible` and `adjudicatario sin marca PYME`, kept in
+`v_cobertura_paginas` and not in `v_cobertura` (a new figure there moves the chat's fingerprint,
+and no metric view may define a coverage figure); `metricas` prints each after its own block.
+On 5433: `v_metrica_pyme` has 185 buyers, 882 of 1,648 awards marked and 845 of 1,541 lots with
+every awardee marked, and the companions read 0/1,541 and 766/1,648. The guard against a change in
+the BOE's wording is not built (`pendientes.md` A3, DA3b-3 of the
+[design](../2026-10-19-unidad-a2b-a3b-paginas-design.md)).*
 
 ## Data quality, published as first-class numbers
 
 Quarantine rate · unattributed share · `sin_clasificar` share · `sin_determinar` share · soft-flag rate (`ayuda_equivalente > importe`) · per-day discard counts · reconciliation delta against `grandesbeneficiarios`.
 
-*Note 2026-09-23 (P7): the companions come from `v_cobertura` and no other query — no
-`v_metrica_*` view defines a coverage figure (text test) — and `comandos/metricas.py` prints
+*Note 2026-09-23 (P7): the companions come from `v_cobertura` and no other query (no
+`v_metrica_*` view defines a coverage figure, per the text test), and `comandos/metricas.py` prints
 that libro's `v_cobertura` rows after every metric.*
 
 **The reconciliation delta is a delta on `ayuda_equivalente`, and it is never publishable
 without its coverage.** Measured 2026-09-13 (`../ingestion/06-validation.md`
 §"Reconciling by the wrong column"): `ayudaETotal` matches the sum of `ayudaEquivalente`
-in 19 of 19 (entity, year) cells and the sum of `importe` in only 17 of 19 — so a delta
+in 19 of 19 (entity, year) cells and the sum of `importe` in only 17 of 19, so a delta
 computed on `importe` would report a spread of small, patternless discrepancies and look
 like source noise. Its denominator is measured too: of the **32,934** rows
 `grandesbeneficiarios` holds for `ejercicio=2025`, **32,665 (99.18%)** can be crossed by
 NIF, carrying **99.00% of the money**; the other 269 rows are **€387,541,216.28**. A
 reconciliation metric renders as "N of 32,934 entities, €X of €38,638,483,597.36, and here
-is what did not cross" — never as a bare delta, and never as "they reconcile".
+is what did not cross"; never as a bare delta, and never as "they reconcile".
 
 ## Removed by decision 16
 
 **Single-bidder rate** (measured 33.1%), the **10x spread across ministries** (Sanidad 64.7% down to Interior 6.1%), **PYME participation**, and **award-vs-lowest-offer spread**.
 
-These were the strongest findings in the contracts corpus and BDNS cannot supply them. Recorded so the absence is a decision on the record, not a mystery. Restoring them means storing `numero_ofertas_recibidas` and `numero_ofertas_pymes` — two integers per lot, no bidder identities.
+These were the strongest findings in the contracts corpus and BDNS cannot supply them. They are listed here so the absence reads as a recorded decision. Restoring them means storing `numero_ofertas_recibidas` and `numero_ofertas_pymes`: two integers per lot, no bidder identities.
 
 ## The caveat that must accompany any priorities chart
 

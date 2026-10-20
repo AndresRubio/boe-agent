@@ -1,9 +1,11 @@
 """Qué se enlaza a una ficha y qué se queda en texto (diseño §4.2, DW-11)."""
 
+import re
+
 import pytest
 
 from boe_agent.web.enlaces import (
-    enlazar, enmascarar_personas, es_enlazable, es_nif_de_persona, para_el_chat,
+    enlazar, enmascarar_personas, es_enlazable, es_nif_de_persona, nifs_enlazables, para_el_chat,
 )
 
 
@@ -84,12 +86,6 @@ def test_enmascarar_personas(entrada, salida):
     assert enmascarar_personas(entrada) == salida
 
 
-def test_en_el_chat_una_persona_sale_enmascarada_y_sin_enlace():
-    html = str(para_el_chat("12345678Z y A08435356"))
-    assert "12345678Z" not in html and "****5678*" in html
-    assert '<a href="/ficha/A08435356">A08435356</a>' in html
-
-
 @pytest.mark.parametrize("entrada, salida", (
     ("12345678-Z", "****5678*"),
     ("12.345.678-Z", "****5678*"),
@@ -103,6 +99,106 @@ def test_en_el_chat_una_persona_sale_enmascarada_y_sin_enlace():
 ))
 def test_enmascarar_personas_con_separadores(entrada, salida):
     assert enmascarar_personas(entrada) == salida
+
+
+@pytest.mark.parametrize("entrada, salida", (
+    # C7: el prefijo ES pegado a un DNI o un NIE, en cualquier caja; el prefijo queda
+    # como se escribió, igual que `nif:`.
+    ("ES12345678Z", "ES****5678*"),
+    ("ESX1234567L", "ES****4567*"),
+    ("es12345678z", "es****5678*"),
+    ("Es12345678Z", "Es****5678*"),
+    ("esx1234567l", "es****4567*"),
+    ("ES12.345.678-Z", "ES****5678*"),
+    ("ESX-1234567-L", "ES****4567*"),
+    ("NIF ES12345678Z del autónomo", "NIF ES****5678* del autónomo"),
+    # Los ocho dígitos en grupos separados por espacios o guiones, con la letra pegada o
+    # tras un guion.
+    ("12 345 678Z", "****5678*"),
+    ("12 345 678-Z", "****5678*"),
+    ("12-345-678-Z", "****5678*"),
+    ("12-345-678Z", "****5678*"),
+    ("1234 5678Z", "****5678*"),
+    ("1234 5678-Z", "****5678*"),
+    ("1234-5678-z", "****5678*"),
+    ("ES12 345 678Z", "ES****5678*"),
+    ("a 12 345 678-Z y A08435356", "a ****5678* y A08435356"),
+))
+def test_enmascarar_personas_con_prefijo_es_o_en_grupos(entrada, salida):
+    assert enmascarar_personas(entrada) == salida
+
+
+@pytest.mark.parametrize("entrada, salida", (
+    # Revisión adversaria (2026-10-18). Un `*` ya no tapa el borde: el negrita de
+    # markdown, o una máscara al lado, no deja un NIF entero.
+    ("**12345678Z**", "******5678***"),
+    ("**X1234567L**", "******4567***"),
+    ("*12345678Z*", "*****5678**"),
+    ("**K1234567A**", "******4567***"),
+    ("****5678*12345678Z", "****5678*****5678*"),
+    ("**12.345.678-Z**", "******5678***"),
+    ("*X-1234567-L*", "*****4567**"),
+    ("**12 345 678Z**", "******5678***"),
+    # El NIE con espacio o guion tras la letra, en cualquier caja.
+    ("X 1234567L", "****4567*"),
+    ("X 1234567-L", "****4567*"),
+    ("x 1234567 L", "****4567*"),
+    ("z-1234567 L", "****4567*"),
+    # Los prefijos pegados: ES también ante K, L o M; NIF, DNI y NIE.
+    ("ESK1234567Z", "ES****4567*"),
+    ("ESL12ABCD5E", "ES****BCD5*"),
+    ("NIF12345678Z", "NIF****5678*"),
+    ("DNI12345678Z", "DNI****5678*"),
+    ("dni12345678z", "dni****5678*"),
+    ("NIEX1234567L", "NIE****4567*"),
+    ("nifK1234567A", "nif****4567*"),
+    # Un punto ante la letra y las comas de los miles.
+    ("12.345.678.Z", "****5678*"),
+    ("12345678.Z", "****5678*"),
+    ("12,345,678Z", "****5678*"),
+    ("12,345,678-Z", "****5678*"),
+))
+def test_enmascarar_personas_tras_la_revision(entrada, salida):
+    assert enmascarar_personas(entrada) == salida
+
+
+@pytest.mark.parametrize("texto", (
+    "ES 2025",
+    "ES2025",
+    "ES12345678",              # sin letra
+    "ES9121000418450200051332",          # un IBAN: ES y 22 dígitos
+    "ES91 2100 0418 4502 0005 1332",     # el mismo IBAN en grupos
+    "12 345 678 Y 11 000 000",           # una cifra en un título en mayúsculas
+    "12 345 678 y",
+    "12 345 678 €",
+    "12 345 678",
+    "12-345-678",
+    "123 456 789Z",            # nueve dígitos en grupos
+    "12 345 6789Z",
+    "12-345-678 Zaragoza",
+    "12 345 678Zaragoza",      # la letra empieza una palabra pegada
+    # El residuo de siempre: grupo, espacio y letra no se tapa (docstring de enlaces.py).
+    "12 345 678 Z",
+    "1234 5678 Z",
+    "12.345.678 Z",
+    "12345678 z",
+    # Los vecinos de lo que tapa la revisión de 2026-10-18.
+    "y 1234567 a",
+    "**12.345.678**",
+    "**importe 12345678**",
+    "**MOVILIDAD**",
+    "12,345,678 euros",
+    "12,345,678",
+    "1,234,567Z",
+    "12.345.678. A continuación",
+    "NIFA08435356",
+    "ESA08435356",
+    "2025-01-15",
+    "15/01/2025",
+    "**A08435356**",
+))
+def test_enmascarar_personas_deja_las_formas_vecinas(texto):
+    assert enmascarar_personas(texto) == texto
 
 
 @pytest.mark.parametrize("texto", (
@@ -153,3 +249,38 @@ def test_en_el_chat_un_nif_de_sin_enlace_es_texto_y_la_mascara_sigue_en_pie():
     assert 'href="/ficha/Q2826000H"' not in html and "Q2826000H" in html
     assert "12345678Z" not in html and "****5678*" in html
     assert '<a href="/ficha/A08435356">A08435356</a>' in html
+
+
+# --- C13: los NIF de una pregunta que llevan a su ficha ------------------------------
+
+
+@pytest.mark.parametrize("texto, nifs", (
+    ("¿Qué recibió Q3918001C?", ("Q3918001C",)),
+    ("A08435356 y q2866001g", ("A08435356", "Q2866001G")),   # en orden y en mayúsculas
+    ("A08435356, otra vez a08435356", ("A08435356",)),       # una vez cada uno
+    ("nif:A08435356", ("A08435356",)),                       # el prefijo de las claves
+    ("12345678Z", ()),                                       # DW-11: una persona, nunca
+    ("****5678*", ()),                                       # lo enmascarado, tampoco
+    ("MOVILIDAD", ()),                                       # una palabra no es un NIF
+    ("A084353567", ()),                                      # ni un token más largo
+    ("", ()),
+    (None, ()),
+))
+def test_nifs_enlazables(texto, nifs):
+    assert nifs_enlazables(texto) == nifs
+
+
+def test_nifs_enlazables_deja_fuera_los_de_sin_enlace():
+    # DW-17: el NIF de un órgano de contratación no lleva a una ficha.
+    assert nifs_enlazables("Q2826000H y A08435356", sin_enlace=frozenset({"Q2826000H"})) == (
+        "A08435356",)
+
+
+@pytest.mark.parametrize("texto", (
+    "Q3918001C", "A08435356 y q2866001g", "nif:A08435356", "12345678Z", "Q2826000H y A08435356"))
+def test_nifs_enlazables_son_los_que_enlazar_enlaza(texto):
+    # Una sola regla: lo que la tarjeta ofrece es lo que `enlazar` haría enlace.
+    sin = frozenset({"Q2826000H"})
+    enlazados = tuple(dict.fromkeys(
+        h for h in re.findall(r'href="/ficha/([^"]+)"', str(enlazar(texto, sin_enlace=sin)))))
+    assert nifs_enlazables(texto, sin_enlace=sin) == enlazados

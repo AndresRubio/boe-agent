@@ -1,9 +1,11 @@
 """El conductor de la cola de trabajo: encolar un rango de días, procesarlos
-uno a uno por el barrido de su fuente y ver cómo está un calendario.
+uno a uno por el barrido de su fuente, volver a barrer los ya hechos y ver
+cómo está un calendario.
 
     python -m boe_agent.comandos.cola encolar  bdns 2025-01-01 2025-01-31
     python -m boe_agent.comandos.cola procesar bdns --maximo 31
     python -m boe_agent.comandos.cola estado   bdns 2025-01-01 2025-01-31
+    python -m boe_agent.comandos.cola rebarrer bdns 2025-01-01 2025-01-31
 
 Capa `comandos/`. Es el decimosexto punto de entrada y **no añade nada al
 día**: cada ventana que reclama la pasa por el barrido público de su fuente
@@ -76,8 +78,9 @@ _USO = (
     "     python -m boe_agent.comandos.cola procesar bdns|boe [--maximo N]\n"
     "     python -m boe_agent.comandos.cola estado   bdns|boe AAAA-MM-DD AAAA-MM-DD\n"
     "     python -m boe_agent.comandos.cola reabrir  bdns|boe AAAA-MM-DD AAAA-MM-DD\n"
-    "  (encolar, procesar y reabrir aplican las migraciones pendientes; estado no, y "
-    "no sale a la red; exporta BOE_AGENT_DSN: el puerto por defecto es 5432 "
+    "     python -m boe_agent.comandos.cola rebarrer bdns|boe AAAA-MM-DD AAAA-MM-DD\n"
+    "  (encolar, procesar, reabrir y rebarrer aplican las migraciones pendientes; "
+    "estado no, y no sale a la red; exporta BOE_AGENT_DSN: el puerto por defecto es 5432 "
     "y la base de desarrollo escucha en 5433)"
 )
 
@@ -133,6 +136,33 @@ def reabrir(conn: psycopg.Connection, *, fuente: str, desde: date, hasta: date) 
     print(f"{cuenta['reabiertas']}/{len(ventanas)} reabiertos [dias del rango]")
 
 
+def rebarrer(conn: psycopg.Connection, *, fuente: str, desde: date, hasta: date) -> None:
+    """Re-arma los días de `[desde, hasta]` que estén `hecho` para `fuente`
+    (vuelven a `pendiente` con `intentos = 0`), encola los que no estaban, y
+    lo dice en una línea: `n/total nuevas, m/total rearmadas [dias del rango]`. Un
+    `en_curso`, un `fallido` o un `dead_letter` del rango no se toca.
+
+    Lanza `ValueError` si el rango va al revés (`dias_del_rango`).
+
+    Transacción: confirma la de `db.cola.encolar`, que no lo hace. No sale a
+    la red: sale `procesar`, un día cada vez, por el `barrer` de la fuente,
+    que vuelve a sondear el día y sólo re-pagina si su conteo se movió
+    (`ingestion/04-sync.md`).
+
+    Por qué existe: un día `hecho` no se vuelve a reclamar nunca, y la fuente
+    sigue moviéndose detrás de él -- BDNS ha registrado una concesión 562
+    días después de su fecha (`hechos-medidos.md`), y retira otras --. Con
+    `encolar` el re-barrido diario sólo barre los días que nunca se habían
+    encolado; con éste, el rango entero."""
+    ventanas = [dia.isoformat() for dia in dias_del_rango(desde, hasta)]
+    cuenta = cola.encolar(conn, fuente=fuente, ventanas=ventanas, rebarrer=True)
+    conn.commit()
+    print(
+        f"{cuenta['nuevas']}/{len(ventanas)} nuevas, "
+        f"{cuenta['rearmadas']}/{len(ventanas)} rearmadas [dias del rango]"
+    )
+
+
 def _disponible_en(conn: psycopg.Connection, trabajo: cola.Trabajo) -> datetime:
     """El `disponible_en` que `fallar` acaba de escribir, leído de la fila y
     no recalculado: la hora la puso el reloj de Postgres. Deshace la lectura.
@@ -145,7 +175,11 @@ def _disponible_en(conn: psycopg.Connection, trabajo: cola.Trabajo) -> datetime:
                 ).format(t=sql.Identifier(cola.TABLA)),
                 (trabajo.fuente, trabajo.ventana),
             )
-            (disponible,) = cur.fetchone()
+            fila = cur.fetchone()
+            # La fila del trabajo existe: se reclamó de la cola, `fallar` la
+            # acaba de escribir y la cola nunca borra.
+            assert fila is not None
+            (disponible,) = fila
     finally:
         conn.rollback()
     return disponible
@@ -287,7 +321,7 @@ def _argumentos(argv: list[str]) -> tuple[str, str, dict]:
     if len(argv) < 2 or argv[1] not in _BARRIDOS:
         raise SystemExit(_USO)
     subcomando, fuente, resto = argv[0], argv[1], argv[2:]
-    if subcomando in ("encolar", "estado", "reabrir") and len(resto) == 2:
+    if subcomando in ("encolar", "estado", "reabrir", "rebarrer") and len(resto) == 2:
         try:
             desde, hasta = (date.fromisoformat(v) for v in resto)
         except ValueError as exc:
@@ -309,8 +343,9 @@ def _argumentos(argv: list[str]) -> tuple[str, str, dict]:
 def _main() -> None:
     """Punto de entrada contra la base configurada en `BOE_AGENT_DSN`.
 
-    `encolar` y `procesar` aplican las migraciones pendientes: escriben, y el
-    esquema que necesitan es suyo de crear. **`estado` no las aplica**:
+    `encolar`, `procesar`, `reabrir` y `rebarrer` aplican las migraciones
+    pendientes: escriben, y el esquema que necesitan es suyo de crear.
+    **`estado` no las aplica**:
     aplicarlas congelaría sus checksums -- fichero entero, comentarios
     incluidos -- para contestar una pregunta; si falta una tabla lo dice por
     stderr y sale con 2.
@@ -337,6 +372,9 @@ def _main() -> None:
             return
         if subcomando == "reabrir":
             reabrir(conn, fuente=fuente, **opciones)
+            return
+        if subcomando == "rebarrer":
+            rebarrer(conn, fuente=fuente, **opciones)
             return
         with Cliente() as cliente:
             limpio = procesar(conn, cliente, fuente=fuente, **opciones)

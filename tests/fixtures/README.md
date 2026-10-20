@@ -3,8 +3,8 @@
 Capturas reales de la API de BDNS, congeladas para que la tanda de tests
 corra sin red. Las ocho taxonomías (`finalidades.json`, `instrumentos.json`,
 `actividades.json`, `regiones.json`, `beneficiarios.json`, `objetivos.json`,
-`reglamentos.json`, `sectores.json`) son verbatim: son listas de etiquetas,
-no contienen datos de nadie.
+`reglamentos.json`, `sectores.json`) son verbatim: son listas de etiquetas
+y no contienen datos de nadie.
 
 Los ficheros de concesiones son cuatro y **no son intercambiables**:
 
@@ -25,8 +25,8 @@ Y tres ficheros de código los acompañan, todos bajo `tests/fixtures/`:
 
 `test_poblaciones.py` está ahí, y no junto a los demás `test_*.py`, por la
 frontera de ficheros de la tarea que lo escribió. Moverlo a `tests/` cuesta
-**una línea** —la constante `FIXTURES`—, y eso está comprobado corriendo la
-sonda, no supuesto: durante una ronda fue falso, porque el módulo pasó a
+una línea (la constante `FIXTURES`), y se comprobó corriendo la sonda:
+durante una ronda fue falso, porque el módulo pasó a
 depender de que pytest metiera `tests/fixtures/` en `sys.path`. Hoy el
 `sys.path` lo pone el propio módulo a partir de `FIXTURES`, así que el
 import sigue a la constante.
@@ -38,14 +38,14 @@ real.**
 
 La restricción vinculante del propietario (`PROGRESS.md` §6) es que **de
 BDNS no se persista ninguna persona física en ninguna capa, ni siquiera en
-la cruda** --del BOE se quedan todas, que es la regla contraria y también
-del propietario (`05-scope-rules.md`)--, y que **ninguna de las dos fuentes
+la cruda** (del BOE se quedan todas: es la regla contraria, también del
+propietario, `05-scope-rules.md`), y que **ninguna de las dos fuentes
 meta una persona física en git**. Esa segunda mitad es la que manda aquí y
 **no tiene excepciones**: un fichero versionado en git es persistencia, este
 repositorio puede hacerse público, y la decisión D7-7 (2026-09-16) extiende
-la misma sustitución a las fixturas del BOE. Pero el filtro de personas
-físicas no se puede demostrar
-que filtra si su entrada no contiene registros que deba descartar. Las dos
+la misma sustitución a las fixturas del BOE. Pero no se puede demostrar que
+el filtro de personas físicas filtra si su entrada no contiene registros que
+deba descartar. Las dos
 cosas se resuelven a la vez sustituyendo cada registro enmascarado por uno
 fabricado de la misma forma:
 
@@ -72,14 +72,14 @@ propósito, y esa correlación se acepta: sirve para que cualquiera vea de
 un vistazo qué registros son fabricados, y ningún código mira el `id`
 para decidir si un registro es una persona física.
 
-Lo que se conserva verbatim en ellos —convocatoria, órgano concedente,
-instrumento, fechas— describe **quién da la ayuda y bajo qué convocatoria**,
+Lo que se conserva verbatim en ellos (convocatoria, órgano concedente,
+instrumento, fechas) describe **quién da la ayuda y bajo qué convocatoria**,
 no quién la recibe, y se publica lícitamente.
 
-Se conservan el **recuento** y la **posición dentro de la página** de cada
+Se conservan el recuento y la posición dentro de la página de cada
 registro, de modo que la aritmética de paginación y el reparto
-600 = 291 organizaciones + 309 personas físicas son reales: son los de la
-descarga, no una invención.
+600 = 291 organizaciones + 309 personas físicas son reales, los de la
+descarga.
 
 Los 291 registros de organización son verbatim de la API. Son datos que la
 administración publica por obligación legal y son el objeto mismo del
@@ -129,8 +129,8 @@ sosteniendo la constante en silencio.
 
 > Corregido 2026-09-13 (revisión de rama, m-3): este párrafo decía
 > **«cuatro sitios»** y **«las otras tres»**. La cuenta ya se había
-> revisado una vez en esta rama — de ahí el «hay un sitio más que
-> actualizar del que esta lista solía decir» con que abría — y **aun así
+> revisado una vez en esta rama (de ahí el «hay un sitio más que
+> actualizar del que esta lista solía decir» con que abría) y **aun así
 > quedó corta**: faltaba `tests/parseo/test_concesiones.py:325`, que ya
 > existía en `fba2a32`, y `tests/db/test_entidades_esquema.py:1371`, que
 > **esta rama añadió**. Por eso ahora dice «al menos seis» y no un número
@@ -151,8 +151,8 @@ unidad 5 **no tienen ni una sola instancia natural** en
 | `Q2866001G` bajo muchas grafías | 4 registros, **1** grafía |
 
 Un test que afirme «la cuota de no atribuidos es 0 %» sobre esa población
-pasa para siempre y no vigila nada. Es el defecto de la casa —una guarda
-satisfecha mientras la propiedad que protege se incumple— en su forma más
+pasa para siempre y no vigila nada. Es el defecto de la casa (una guarda
+satisfecha mientras la propiedad que protege se incumple) en su forma más
 barata. Estos tres ficheros traen poblaciones **donde esos tests se pueden
 poner rojos**, y cada uno se rompió a propósito para comprobarlo antes de
 comitearse.
@@ -165,7 +165,7 @@ ficheros nuevos.
 **Todos se capturaron el 2026-09-13** con el cliente del proyecto
 (`boe_agent.red.cliente.Cliente` + `boe_agent.fuentes.bdns`), secuencialmente y
 con pausa entre páginas, nunca con `httpx` a pelo: la escalera de
-validación es lo que distingue un bloqueo del WAF —HTML con status 200— de
+validación es lo que distingue un bloqueo del WAF (HTML con status 200) de
 un dato.
 
 ## Antes de nada: `nifCif` filtra, y está probado que filtra
@@ -184,7 +184,7 @@ no reconoce lo descarta en silencio y devuelve la tabla entera con status
 | `ZZZnifCif=Q2866001G` (nombre de parámetro bogus) | **29.605.348** |
 
 Valor bogus → 0, valor válido → estrictamente menos que sin filtro, y un
-nombre de parámetro mal escrito devuelve la tabla entera — que es justo el
+nombre de parámetro mal escrito devuelve la tabla entera, que es justo el
 modo de fallo que la prueba existe para detectar. Además, **durante la
 captura se comprobó registro a registro** que el primer token de cada
 `beneficiario` es el NIF pedido: es la versión en tiempo de ejecución de la
@@ -212,7 +212,7 @@ grafías **de este fichero**, que es una propiedad del fichero.
 **Adelgazamiento, que es la única decisión de forma que hubo aquí.** El
 fichero trae **1.925 de los 5.867 registros**, todos verbatim:
 
-- las **132 grafías no dominantes, enteras** — 1.530 registros;
+- las **132 grafías no dominantes, enteras**: 1.530 registros;
 - de la grafía dominante (4.337 registros, el 73,9 % del corpus),
   **uno de cada 11** → 395.
 
@@ -223,9 +223,9 @@ El fichero es por tanto una **subsecuencia de la respuesta, en su orden**
 1. **Las 133 grafías siguen estando.** Es la propiedad entera del fichero.
 2. **La dominante sigue ganando por goleada** (395 frente a 191 de la
    segunda, ×2,07), así que `nombre_preferido` por frecuencia tiene un
-   ganador estricto. Un techo plano —«máximo 100 por grafía»— habría
+   ganador estricto. Un techo plano («máximo 100 por grafía») habría
    empatado la primera con la segunda y dejado la elección a merced del
-   orden de iteración, que es un fallo que no se ve hasta comparar dos
+   orden de iteración, un fallo que no se ve hasta comparar dos
    ejecuciones.
 3. **El span de fechas de la dominante se conserva** (2022-02-04 →
    2026-09-10). Quedarse con los 395 primeros la habría reducido a los
@@ -246,13 +246,13 @@ Una página, **180 registros verbatim**, un solo NIF, un solo `idPersona`,
 180.
 
 **Por qué una consulta por NIF y no un día.** Las UTE son **5 de 29.413
-organizaciones (0,017 %)** en la muestra de doce días de `_medido.md` — 32
-veces más raras que el «4 de 726» de `03-entidades.md`, y el 2,4 % de
+organizaciones (0,017 %)** en la muestra de doce días de `_medido.md`, 32
+veces más raras que el «4 de 726» de `03-entidades.md`; y el 2,4 % de
 `05-scope-rules.md` es una cifra de adjudicatarios de BOE que no es
 trasladable a BDNS. Ningún día alcanza para ejercitar la bandera.
 
 **Y por qué no una UTE declarada a mano:** fabricar el registro fabricaría
-el prefijo `U`, que es exactamente y únicamente lo que la bandera lee. El
+el prefijo `U`, que es lo único que la bandera lee. El
 test pasaría comprobando su propio dato de entrada.
 
 ## `organizaciones_2025-11-20.json` — la cuota de no atribuidos
@@ -277,19 +277,22 @@ organizaciones + 20.507 personas físicas descartadas.**
 **Este fichero no es una página de la API.** Son los supervivientes del
 filtro de persona física, que es exactamente lo que `l0_paginas` almacena
 (`AGENTS.md`: *«BDNS's L0 is a redaction layer, not raw bytes; BOE's is the
-raw bytes»* --la mitad citada es la de BDNS, y es la que aplica a este
+raw bytes»*; la mitad citada es la de BDNS, y es la que aplica a este
 fichero). Los 20.507
 descartados **no están aquí, ni verbatim ni fabricados**: lo que la fuente
 enmascaró no se guarda, y fabricar 20.507 registros para conservar la
 aritmética de página habría dado un fichero de 20 MB para sostener una
 cifra que la cabecera ya declara. Por eso el nombre empieza por
 `organizaciones_` y no por `concesiones_`: quien lo lea no debe confundir
-2.739 con «el día entero». La resta la comprueban
-`tests/fixtures/test_poblaciones.py::TestCuotaDeNoAtribuidos::test_la_declaracion_del_dia_es_internamente_coherente`
-y `tests/fixtures/test_poblaciones.py::test_las_paginas_declaradas_suman_lo_recibido`.
+2.739 con «el día entero». La resta la comprobaban
+`test_poblaciones.py::TestCuotaDeNoAtribuidos::test_la_declaracion_del_dia_es_internamente_coherente`
+y `test_poblaciones.py::test_las_paginas_declaradas_suman_lo_recibido`; desde el 2026-10-13 el
+fichero entero está fijado por su huella (`TestLaCapturaEstaCongelada`, `HUELLAS`), que no deja
+cambiar ni una cifra de la cabecera, y la resta se vuelve a mirar a mano al recapturar (paso 3
+de abajo).
 
 > Corregido 2026-09-13 (revisión de rama, m-2): esta frase citaba
-> `test_la_aritmetica_del_dia_cuadra`, que **no existe** — el
+> `test_la_aritmetica_del_dia_cuadra`, que **no existe**: el
 > identificador devuelve «no tests collected», así que quien fuera a
 > comprobar la resta concluía que nadie la comprueba. Los dos de arriba
 > resuelven y pasan.
@@ -302,7 +305,7 @@ inventada con formato JSON.
 **Por qué este día.** Es el más denso de los doce medidos (5,26 % frente al
 0,673 % de la muestra agrupada, y 0,00 % el día de la fixture vieja). Los
 144 sin NIF **no son «falta el primer token»**: todos traen un
-identificador, sólo que extranjero — numéricos largos de cooperación al
+identificador, sólo que extranjero: numéricos largos de cooperación al
 desarrollo, números fiscales alemanes con barras de asociaciones de
 emigrantes españoles, y el registro consular de centros españoles en el
 exterior. El cubo de no atribuidos de BDNS es, casi enteramente, gasto
@@ -310,15 +313,19 @@ español fuera de España.
 
 **Aviso sobre una fecha.** El brief y el `PLAN.md` de la unidad citan este
 día como «2026-11-20». Es un error de tecleo: `contar_dia(2026-11-20)`
-devuelve **0** —es una fecha futura y `recorrer_dia` lanzaría
-`VentanaVacia`— y **2025-11-20** devuelve los 23.246 que la tabla de
-`_medido.md` recoge. El día bueno es 2025-11-20.
+devuelve **0** (es una fecha futura, y `recorrer_dia` lanzaría
+`VentanaVacia`), y **2025-11-20** devuelve los 23.246 que la tabla de
+`_medido.md` recoge. El día bueno es 2025-11-20. *(2026-10-16, E13: el
+`PLAN.md` ya no lo dice. Se corrigió después: su §O2 trae 2025-11-20, y la
+errata queda registrada en «El coordinador se equivocó», punto 1
+([copia](../../docs/superpowers/notas-citadas/unidad-5-entidades/PLAN.md)).
+El brief no se corrigió.)*
 
 ## La comprobación de persona física, y qué encontró
 
 **Un fichero en git es persistencia**, y la restricción vinculante del
 propietario es que en git no entre ninguna persona física, venga de la
-fuente que venga. (La otra mitad --*en ninguna capa, ni en la cruda*-- es
+fuente que venga. (La otra mitad, *en ninguna capa, ni en la cruda*, es
 sólo de BDNS: el BOE conserva a todos sus adjudicatarios en
 `l0_documentos`, `05-scope-rules.md`. La mitad que gobierna este directorio
 es la de git, y esa **no se ha estrechado**: D7-7 la extiende al BOE.)
@@ -364,7 +371,7 @@ Tres cortes, cualquiera de los cuales **aborta la escritura entera**:
    > rama cerró.
 
    Fuente: AEAT, *Guía práctica de cumplimentación del
-   modelo censal 036*, anexo «Composición del NIF · Personas físicas» —
+   modelo censal 036*, anexo «Composición del NIF · Personas físicas»:
    *«L, para los españoles residentes en el extranjero; K, para los
    españoles que, residiendo en España, sean menores de 14 años»*, y la
    `M` para extranjeros sin NIE.
@@ -384,14 +391,19 @@ Tres cortes, cualquiera de los cuales **aborta la escritura entera**:
    **La absorción no fue completa, y lo que queda es deliberado.** El hueco
    residual es más estrecho que el que este README describía: un K/L/M con
    carácter de verificación **numérico** (`K12345678`, `L00000000`,
-   `M99999999`), que el RGAT no reconoce como K/L/M — por eso el predicado
-   de `src/` dice `False` — y que esta guarda marca igual, **por prefijo, a
-   propósito**. La diferencia va en la dirección segura y está fijada, no
-   descubierta por accidente, en
+   `M99999999`), que el RGAT no reconoce como K/L/M (por eso el predicado
+   de `src/` dice `False`) y que esta guarda marca igual, **por prefijo, a
+   propósito**. La diferencia va en la dirección segura y se fijó
+   deliberadamente en
    `tests/fixtures/test_poblaciones.py::TestLaGuardaDeFixturasEsMasAnchaAProposito`:
    la guarda es más ancha porque decide qué se **comitea a git**, donde la
    regla sigue siendo «en la duda, persona» (`_constraints.md` 1), mientras
-   que el predicado de `src/` responde sobre la forma.
+   que el predicado de `src/` responde sobre la forma. *(2026-10-16, E13:
+   la frase no está en `_constraints.md` 1, que sólo da la premisa (un
+   fichero en git es persistencia aparte, y O1 es sobre la base de datos).
+   «En la duda, persona» es la regla de esta guarda: la escribió el informe
+   de la tarea 3, y el de la integración la fijó como decisión en su I-3
+   ([copia](../../docs/superpowers/notas-citadas/unidad-5-entidades/tarea-integracion-report.md)).)*
 3. **sin NIF español: por defecto, FABRICAR.** Es el único corte que ve la
    población del hallazgo de `_medido.md`, y **ninguna heurística sobre el
    nombre decide aquí**.
@@ -410,18 +422,18 @@ Tres cortes, cualquiera de los cuales **aborta la escritura entera**:
    siempre por detrás.
 
    La salida es la que este proyecto ya usa cuando una población es pequeña
-   y estable: **curar en vez de heurizar** — `03-entidades.md` lo argumenta
+   y estable: **curar en vez de heurizar**, como argumenta `03-entidades.md`
    con esas palabras para `Q`/`V`. Y aquí encaja de verdad, que es lo que
    no pasaba con `V`: la población sin NIF de este día son **31 entidades**,
    se leyeron **una a una**, y `ENTIDADES_SIN_NIF_REVISADAS` es esa
-   adjudicación escrita — `idPersona` → (primer token, **huella**, forma
+   adjudicación escrita: `idPersona` → (primer token, **huella**, forma
    jurídica observada), tres campos, como dice el apartado de
    mantenimiento sesenta líneas más abajo y como declara la firma
    (`guarda_persona_fisica.py:178`, `dict[int, tuple[str, str, str]]`).
 
    > Corregido 2026-09-13 (revisión de rama, m-4): esta frase describía la
-   > adjudicación con **dos** campos — «(primer token, forma jurídica
-   > observada)» — y el que se dejaba fuera era precisamente **la
+   > adjudicación con **dos** campos, «(primer token, forma jurídica
+   > observada)», y el que se dejaba fuera era precisamente **la
    > huella**, que es lo que `_lecciones.md` registra como la lección de
    > este corte: *anclar a un identificador estable no ancla el
    > contenido*. La adjudicación por `(idPersona, primer token)` seguía
@@ -439,8 +451,8 @@ Tres cortes, cualquiera de los cuales **aborta la escritura entera**:
    queda es **red de seguridad que sólo puede añadir sospechas**, nunca
    conservar nada.
 
-**Y esto deja de emparejar nombres para decidir.** La clave es `idPersona`,
-un identificador **de la fuente** — la misma clave alternativa que el
+**Con esto la guarda deja de emparejar nombres para decidir.** La clave es
+`idPersona`, un identificador **de la fuente**: la misma clave alternativa que el
 propietario eligió en `PLAN.md` §O2 para el cubo de no atribuidos. La
 decisión 2 de `ingestion/00-decisions.md` prohíbe emparejar nombres; esta
 guarda ya no lo hace.
@@ -456,7 +468,7 @@ personas físicas extranjeras aparece en este día.
 **Que la guarda comprueba algo** no se da por supuesto: «cero sospechas»
 tiene exactamente la forma de una guarda vacua. `TestLosTresCortes`
 ejercita cada corte con registros **fabricados**, y usa
-`concesiones_2026-09-03.json` como **columna de control** — sobre sus 309
+`concesiones_2026-09-03.json` como **columna de control**: sobre sus 309
 registros enmascarados a propósito la guarda señala exactamente 309.
 
 Se afirma: **los tres cortes no señalan ninguno de los 4.844 registros
@@ -470,8 +482,8 @@ uv run python -m tests.fixtures.capturar_unidad_5 capturar /tmp/crudo
 uv run python -m tests.fixtures.capturar_unidad_5 construir /tmp/crudo
 ```
 
-Dos fases a propósito: `capturar` es lo único que toca la red —diez
-peticiones secuenciales con pausa— y `construir` es determinista, así que
+Dos fases a propósito: `capturar` es lo único que toca la red (diez
+peticiones secuenciales con pausa) y `construir` es determinista, así que
 se puede rehacer la fixtura, cambiar el adelgazamiento o volver a pasar la
 guarda **sin volver a descargar 23.246 registros**. El directorio crudo no
 se comitea: puede contener personas físicas que aún no han pasado la
@@ -480,7 +492,7 @@ solo registro.
 
 Quien recapture tiene que:
 
-1. **Volver a pasar los tres cortes** — `construir` los pasa solo y aborta
+1. **Volver a pasar los tres cortes**: `construir` los pasa solo y aborta
    sin escribir nada si señalan algo.
 
    **Mirar cada sospecha antes de fabricar nada.** Una sospecha no es un
@@ -491,7 +503,7 @@ Quien recapture tiene que:
    en un registro inventado, que es la forma silenciosa de degradar la
    fixtura.
 
-   Para cada sospecha, una de dos — y **las dos tienen camino verde**:
+   Para cada sospecha, una de dos, y **las dos tienen camino verde**:
 
    - **es una organización** → **adjudícala**. Añade su `idPersona` a
      `ENTIDADES_SIN_NIF_REVISADAS` con **tres** campos:
@@ -510,15 +522,15 @@ Quien recapture tiene que:
      fabricado y decláralo en la casilla de fabricados.** Son tres gestos y
      hacen falta los tres:
 
-     1. sustituye el registro por uno fabricado de la misma forma —mismas
-        claves, misma posición, mismo recuento—, como se hizo con los 309
+     1. sustituye el registro por uno fabricado de la misma forma (mismas
+        claves, misma posición, mismo recuento), como se hizo con los 309
         de `concesiones_2026-09-03.json`. Dentro del cubo de no atribuidos,
         dale además un `idPersona` y un primer token **fabricados** (rango
         reservado `9000000xx`, como la fixtura vieja), para conservar el
         1:1 entre `idPersona` y primer token que la decisión O2 necesita;
      2. declara esa entidad en **`ENTIDADES_SIN_NIF_FABRICADAS`**, con la
-        misma forma de tres campos, y en el tercero **qué sustituye** —la
-        *forma*, nunca el nombre: «persona física extranjera sin máscara,
+        misma forma de tres campos, y en el tercero **qué sustituye**, que
+        es la *forma* y nunca el nombre: «persona física extranjera sin máscara,
         identificador numérico de 12 dígitos»;
      3. declara el registro en `_LEEME` y en `registros_sinteticos`, que
         existe para que un cero sea una afirmación y no un olvido.
@@ -527,8 +539,8 @@ Quien recapture tiene que:
      lista de revisadas.** Se probó a hacerlo sin ella y **el
      procedimiento no tenía salida verde**: dejarlo en la lista de
      revisadas obliga a escribir una «forma jurídica observada» que nadie
-     observó —mentir justo donde el mecanismo guarda su justificación—;
-     quitar la adjudicación lo deja en `sin revisar` para siempre; y darle
+     observó, es decir, mentir justo donde el mecanismo guarda su
+     justificación; quitar la adjudicación lo deja en `sin revisar` para siempre; y darle
      un CIF lo saca del cubo de no atribuidos y **mueve el numerador de la
      cuota**, que es el criterio de aceptación de la unidad. Un registro
      fabricado no es una sospecha sin resolver ni una entidad real
@@ -540,27 +552,30 @@ Quien recapture tiene que:
    registro que fabrique dentro del cubo de no atribuidos: la decisión O2
    es *una entidad por `idPersona`*, y fundir dos borraría una entidad
    real.
-3. **Actualizar las constantes de `test_poblaciones.py`**, que están
-   escritas allí *además* de en la cabecera de cada fichero justamente para
-   que ajustar la cabecera no baste para poner el test verde sobre una
-   población que ya no existe.
+3. **Actualizar `HUELLAS` en `test_poblaciones.py`**, el sha256 de cada
+   fichero, en el mismo commit que la recaptura: ajustar la cabecera no basta
+   para poner el test verde sobre una población que ya no existe, porque
+   cualquier byte cambiado lo pone rojo. Antes de escribir la huella nueva,
+   comprobar a mano lo que hasta el 2026-10-13 comprobaban tests que la huella
+   hizo redundantes: en F3, organizaciones + descartados = recibidos =
+   `total_elements`; en los tres, que las páginas declaradas suman lo
+   recibido. La huella fija un fichero; no dice que el fichero nuevo cuadre.
 
 4. **Contar con que la deriva cosmética pondrá la fixtura roja.** La huella
    es `sha256` de la cadena exacta: un espacio doblado, un espacio final,
    un cambio de mayúsculas o una corrección de mojibake dan `cambio de
-   beneficiario`. Es deliberado —cero falsos negativos— y en un corpus
+   beneficiario`. Es deliberado (cero falsos negativos), y en un corpus
    donde una sola entidad aparece bajo 133 grafías con cinco familias de
    mojibake, **va a pasar**. Cuando pase, se vuelve a mirar el registro y
-   se **re-adjudica** con la huella nueva. Eso es una revisión, no un
-   trámite: es la ocasión de comprobar que sigue siendo la misma
-   organización.
+   se **re-adjudica** con la huella nueva. Esa revisión es la ocasión de
+   comprobar que sigue siendo la misma organización.
 
 ### El coste de la lista curada, dicho con su número
 
 La adjudicación sustituyó a una heurística léxica que decidía por el
 nombre, y eso fue lo correcto: la heurística perdía una carrera
-armamentística sin final —cada raíz que cerraba un caso abría un
-apellido— y decidir por el nombre es lo que la decisión 2 de
+armamentística sin final (cada raíz que cerraba un caso abría un
+apellido), y decidir por el nombre es lo que la decisión 2 de
 `ingestion/00-decisions.md` prohíbe. Pero **tiene un precio y conviene
 saberlo antes de capturar, no después**:
 
@@ -570,22 +585,22 @@ saberlo antes de capturar, no después**:
 | lista curada (la que hay) | **0 de 144** |
 
 **El 100 % de la población sin NIF de cualquier día nuevo pasa al ojo de
-quien recaptura.** No es un fallo, es la elección: el juicio queda escrito
-y auditable en vez de disuelto en una lista de raíces. Pero significa que
+quien recaptura.** Se eligió así: el juicio queda escrito y auditable en
+vez de disuelto en una lista de raíces. Pero significa que
 recapturar un día denso **no es apretar un botón**: 2025-11-20 trae 144
 registros y 31 entidades que adjudicar una a una.
 
 Y significa una segunda cosa, que está en el docstring de la guarda y se
 repite aquí porque es donde se lee: **la red de seguridad no te va a salvar
 de una adjudicación equivocada.** Sólo ve nombres que repiten un apellido
-con cuatro tokens o menos; la forma española corriente —`APELLIDO1 NOMBRE
-APELLIDO2`, dos apellidos distintos— no repite ninguno y es invisible para
+con cuatro tokens o menos; la forma española corriente (`APELLIDO1 NOMBRE
+APELLIDO2`, dos apellidos distintos) no repite ninguno y es invisible para
 ella. La defensa es la revisión.
 
 Las cifras se moverán: el corpus de `Q2866001G` creció 3 registros en dos
 días durante la medición, y el día de la fixture vieja pasó de 527 a 600 a
-668 en nueve días. Eso no es un fallo de la captura; es la razón por la que
-cada fichero lleva su fecha escrita al lado.
+668 en nueve días. Por eso cada fichero lleva su fecha escrita al lado; la
+deriva no es un fallo de la captura.
 
 ---
 
@@ -613,7 +628,7 @@ El agregado viene ordenado por `beneficiario` **descendente**, así que la
 página 0 es la cola de identificadores extranjeros que empiezan por
 dígito: el 94 % de sus filas no cruza, frente al 0,82 % del conjunto
 (`_medido.md` §4.3). Comitearla habría exigido **fabricar 941
-registros** —la guarda los señala los 941, y hace bien— y el resultado
+registros** (la guarda señala los 941, y hace bien), y el resultado
 habría sido una fixtura casi enteramente inventada que ya no mide nada de
 la fuente. **La cuota con NIF extraíble del agregado (32.665 de 32.934
 filas de 2025, 99,183 %) está medida en `_medido.md`, no aquí, y ningún
@@ -646,8 +661,8 @@ cero de la fuente:**
 - **Ninguna fila enmascarada**, y no por falta de población: hay al menos
   una en las primeras 1.000 filas del agregado (un solo `*`, en posición
   interior). El corte 1 de la guarda rechaza cualquier `*` en cualquier
-  posición y **no tiene salida por fabricación** —marca la sospecha antes
-  de llegar al corte 3—, así que una fila enmascarada no es comiteable ni
+  posición y **no tiene salida por fabricación** (marca la sospecha antes
+  de llegar al corte 3), así que una fila enmascarada no es comiteable ni
   sustituyéndola.
 
 **La guarda se le pasa, aunque `test_poblaciones.py` no lo haga.**
@@ -697,7 +712,7 @@ tiene que fijar es **que levanta**, y eso cabe en `manifiesto.json`.
 
 **El tercero no estaba en el plan de la tarea 7.** El conductor almacena el
 sumario **entero**, no sólo su 5A, y la sección 2A (*Nombramientos*) lleva
-nombres: 10 de 16 títulos del 2025-03-12. La 5A no lleva ninguno — la
+nombres: 10 de 16 títulos del 2025-03-12. La 5A no lleva ninguno: la
 exposición estaba entera en las secciones que la unidad no lee pero sí guarda.
 
 **No se clasifica.** `05-scope-rules.md` dice que la distinción
@@ -720,7 +735,7 @@ en el mismo par, y la palabra está en el **padre** (`12. Adjudicatarios:`)
 mientras el nombre está en el **hijo** (`12.1) Nombre:`). Y el número tampoco
 sirve: medido sobre lo capturado, `12.` es *Adjudicatarios* en 26 anuncios y
 *Tipo de procedimiento* en 14. Es literalmente el aviso que encabeza
-`03-api-boe.md` — «Field numbers are not a schema» — y el script cayó en él.
+`03-api-boe.md` («Field numbers are not a schema»), y el script cayó en él.
 Sólo la suerte de que esos 26 adjudicatarios fueran sociedades evitó comitear a
 alguien.
 
@@ -744,8 +759,8 @@ uv run pytest tests/fixtures/test_fixtura_boe.py -q
 ```
 
 Son ~50 peticiones a un servicio público. `tests/fixtures/test_fixtura_boe.py`
-comprueba sobre **lo escrito** — no sobre el script, que se puede haber
-cambiado entre capturar y comitear — que no hay nombre sin fabricar tras un
+comprueba sobre **lo escrito** (no sobre el script, que se puede haber
+cambiado entre capturar y comitear) que no hay nombre sin fabricar tras un
 tratamiento, ni adjudicatario sin fabricar, ni NIF entero con forma de DNI o
 NIE, y que los distintos siguen siendo distintos. Sus tres guardas están
 comprobadas por mutación: plantar un nombre real de adjudicatario, un `don
@@ -765,7 +780,7 @@ les pasó el mismo `Sustituidor` de `sustitucion_boe.py` (D7-7): 38 nombres de
 adjudicatario (12 originales distintos) y 2 líneas de firma. Se sembró con
 los nombres ya comiteados, para que ningún fabricado nuevo coincidiera con
 uno de otra fixtura (fundir identidades, el defecto 2 de arriba). Todo lo
-demás —claves, NIF, importes, metadatos— es el byte de la fuente. Los tests
+demás (claves, NIF, importes, metadatos) es el byte de la fuente. Los tests
 casan por NIF, nunca por nombre.
 
 No son del día capturado, pero las pruebas de base de datos leen el

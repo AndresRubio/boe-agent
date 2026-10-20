@@ -1,0 +1,191 @@
+Cada referencia se ejecutó dos veces como boe_demo_chat, cada vez en su propia conexión y transacción de solo lectura.
+
+== i31: columnas ['concesiones', 'ayuda_equivalente']
+run 1: 2 filas, 0.06s, sha256 f1d209060971068619f2d42cf0ebd042f42bf9bdb3fa001a95ba7b4dad732a72
+   50058 | 4111535424.01
+   41178 | 733556691.83
+run 2: 2 filas, 0.04s, sha256 f1d209060971068619f2d42cf0ebd042f42bf9bdb3fa001a95ba7b4dad732a72
+   50058 | 4111535424.01
+   41178 | 733556691.83
+iguales
+
+== i32: columnas ['departamento', 'importe']
+run 1: 5 filas, 0.01s, sha256 fe60c9dd2a82548fc84d728385bca20987b98c5fbcfeac81dd36c3427e2fdcc8
+   Ministerio de Hacienda | 724996738.85
+   Ministerio de Transportes y Movilidad Sostenible | 614756265.03
+   Ministerio de Defensa | 319968242.73
+   Ministerio para la Transición Ecológica y el Reto Demográfico | 111619404.56
+   Ministerio de Ciencia, Innovación y Universidades | 78454234.61
+run 2: 5 filas, 0.01s, sha256 fe60c9dd2a82548fc84d728385bca20987b98c5fbcfeac81dd36c3427e2fdcc8
+   Ministerio de Hacienda | 724996738.85
+   Ministerio de Transportes y Movilidad Sostenible | 614756265.03
+   Ministerio de Defensa | 319968242.73
+   Ministerio para la Transición Ecológica y el Reto Demográfico | 111619404.56
+   Ministerio de Ciencia, Innovación y Universidades | 78454234.61
+iguales
+
+== i33: columnas ['ministerio', 'ayuda_equivalente']
+run 1: 5 filas, 0.07s, sha256 a872f4987bbca00c9cbbdfd574d3c8a4423e6dbbb937060a3d7be786903443b3
+   MINISTERIO DE POLÍTICA TERRITORIAL Y MEMORIA DEMOCRÁTICA | 1745319014.11
+   MINISTERIO DE CIENCIA, INNOVACIÓN Y UNIVERSIDADES | 218559098.20
+   MINISTERIO PARA LA TRANSICIÓN ECOLÓGICA Y EL RETO DEMOGRÁFICO | 130671020.66
+   MINISTERIO PARA LA TRANSFORMACIÓN DIGITAL Y DE LA FUNCIÓN PÚBLICA | 111962456.88
+   MINISTERIO DE HACIENDA | 100057709.99
+run 2: 5 filas, 0.06s, sha256 a872f4987bbca00c9cbbdfd574d3c8a4423e6dbbb937060a3d7be786903443b3
+   MINISTERIO DE POLÍTICA TERRITORIAL Y MEMORIA DEMOCRÁTICA | 1745319014.11
+   MINISTERIO DE CIENCIA, INNOVACIÓN Y UNIVERSIDADES | 218559098.20
+   MINISTERIO PARA LA TRANSICIÓN ECOLÓGICA Y EL RETO DEMOGRÁFICO | 130671020.66
+   MINISTERIO PARA LA TRANSFORMACIÓN DIGITAL Y DE LA FUNCIÓN PÚBLICA | 111962456.88
+   MINISTERIO DE HACIENDA | 100057709.99
+iguales
+
+== i34: columnas ['lotes', 'importe']
+run 1: 1 filas, 0.01s, sha256 e312380f14de97972cc78860ebd0171f6d39f4e2852c58d1169748e54d544e37
+   112 | 356970709.65
+run 2: 1 filas, 0.01s, sha256 e312380f14de97972cc78860ebd0171f6d39f4e2852c58d1169748e54d544e37
+   112 | 356970709.65
+iguales
+
+== i35: sin referencia (pregunta sin respuesta)
+
+== i36: columnas ['prestamos', 'ayuda_equivalente']
+run 1: 1 filas, 0.03s, sha256 14f23184a78959dacebe04dd842c9b1f9c36b2036bcefc0fa89d6e33098b311a
+   945 | 51060053.90
+run 2: 1 filas, 0.03s, sha256 14f23184a78959dacebe04dd842c9b1f9c36b2036bcefc0fa89d6e33098b311a
+   945 | 51060053.90
+iguales
+
+== i37: columnas ['lotes', 'importe']
+run 1: 1 filas, 0.01s, sha256 737097b1dfdcb06885bcc19dc9ac1bf11e715fcafa98510fe17214ef4253eaff
+   161 | 273642389.37
+run 2: 1 filas, 0.01s, sha256 737097b1dfdcb06885bcc19dc9ac1bf11e715fcafa98510fe17214ef4253eaff
+   161 | 273642389.37
+iguales
+
+== i38: columnas ['concesiones', 'ayuda_equivalente']
+run 1: 1 filas, 0.13s, sha256 204863b3cf3060c801e85c570f2d272558797f5595f2f7188c7a3cc4f6ac7a90
+   4 | 257011927.47
+run 2: 1 filas, 0.13s, sha256 204863b3cf3060c801e85c570f2d272558797f5595f2f7188c7a3cc4f6ac7a90
+   4 | 257011927.47
+iguales
+
+== i39: columnas ['concesiones', 'ayuda_equivalente']
+run 1: 1 filas, 0.13s, sha256 574dc02105c9e313f14ede1126505f0668bfc1489e579017096a2fa4bb741e68
+   10 | 655797.65
+run 2: 1 filas, 0.13s, sha256 574dc02105c9e313f14ede1126505f0668bfc1489e579017096a2fa4bb741e68
+   10 | 655797.65
+iguales
+
+== i40: sin referencia (pregunta sin respuesta)
+
+== i41: columnas ['lotes', 'importe']
+run 1: 1 filas, 0.01s, sha256 080bb29d62e7f70b76301d8efede8f72e75da1c98354581ab382c7b352350888
+   2 | 1916752.61
+run 2: 1 filas, 0.01s, sha256 080bb29d62e7f70b76301d8efede8f72e75da1c98354581ab382c7b352350888
+   2 | 1916752.61
+iguales
+
+== i42: columnas ['comunidad', 'concesiones']
+run 1: 3 filas, 0.04s, sha256 8cb09096a87970b6792c818acf108c2f9ca52d8a8093df8faeb6212fadd4c9cd
+   COMUNITAT VALENCIANA | 5731
+   ILLES BALEARS | 3269
+   EXTREMADURA | 2828
+run 2: 3 filas, 0.04s, sha256 8cb09096a87970b6792c818acf108c2f9ca52d8a8093df8faeb6212fadd4c9cd
+   COMUNITAT VALENCIANA | 5731
+   ILLES BALEARS | 3269
+   EXTREMADURA | 2828
+iguales
+
+== i43: columnas ['lotes', 'importe_medio']
+run 1: 1 filas, 0.01s, sha256 4e999e03c9e11e051f2907cc1a083fa07afcbbd1c63c3e4b7a119bc7348171b0
+   97 | 3758208.281752577320
+run 2: 1 filas, 0.01s, sha256 4e999e03c9e11e051f2907cc1a083fa07afcbbd1c63c3e4b7a119bc7348171b0
+   97 | 3758208.281752577320
+iguales
+
+== i44: sin referencia (pregunta sin respuesta)
+
+== i45: columnas ['concesiones', 'ayuda_equivalente']
+run 1: 1 filas, 0.13s, sha256 7347762a7a708d37e25b49ff52cc96197fa34f22e6f6d670364fd2bf5dd345fd
+   21 | 3827980.29
+run 2: 1 filas, 0.13s, sha256 7347762a7a708d37e25b49ff52cc96197fa34f22e6f6d670364fd2bf5dd345fd
+   21 | 3827980.29
+iguales
+
+== i46: columnas ['lotes', 'importe']
+run 1: 1 filas, 0.01s, sha256 18bfe88e2e3bd223369db339333fd05d37ffda2e5fc623dea16ed713de3237fc
+   193 | 28159077.51
+run 2: 1 filas, 0.01s, sha256 18bfe88e2e3bd223369db339333fd05d37ffda2e5fc623dea16ed713de3237fc
+   193 | 28159077.51
+iguales
+
+== i47: columnas ['convocatoria', 'concesiones']
+run 1: 3 filas, 0.47s, sha256 a754b8aad5c6b1a8d042a79d66de415a17986bbd7ec12d362a4b5e22b820a319
+   Subvenciones a los seguros agrícolas, ganaderos y forestales comprendidos en el 45º Plan de Seguros Agrarios Combinados | 14582
+   Resolución de la entidad pública empresarial red.es, M.P. por la que se convocan las ayudas destinadas a la digitalización de empresas del Segmento III (entre 0 y menos de 3 empleados), Programa Kit Digital. | 11971
+   Subvenciones al transporte aéreo para familias numerosas | 6556
+run 2: 3 filas, 0.47s, sha256 a754b8aad5c6b1a8d042a79d66de415a17986bbd7ec12d362a4b5e22b820a319
+   Subvenciones a los seguros agrícolas, ganaderos y forestales comprendidos en el 45º Plan de Seguros Agrarios Combinados | 14582
+   Resolución de la entidad pública empresarial red.es, M.P. por la que se convocan las ayudas destinadas a la digitalización de empresas del Segmento III (entre 0 y menos de 3 empleados), Programa Kit Digital. | 11971
+   Subvenciones al transporte aéreo para familias numerosas | 6556
+iguales
+
+== i48: columnas ['nif', 'importe']
+run 1: 5 filas, 0.01s, sha256 3d05b6dcb5e52f5d0497fd7ab76f01d9f30bb5abd47ae72a6a5be6fb6034823c
+   U75631390 | 52018632.00
+   U75643031 | 42116984.98
+   A01001411 | 35632325.00
+   A15047863 | 27313914.79
+   A03125010 | 25432502.64
+run 2: 5 filas, 0.01s, sha256 3d05b6dcb5e52f5d0497fd7ab76f01d9f30bb5abd47ae72a6a5be6fb6034823c
+   U75631390 | 52018632.00
+   U75643031 | 42116984.98
+   A01001411 | 35632325.00
+   A15047863 | 27313914.79
+   A03125010 | 25432502.64
+iguales
+
+== i49: sin referencia (pregunta sin respuesta)
+
+== i50: columnas ['nivel', 'ayuda_equivalente']
+run 1: 4 filas, 0.07s, sha256 c58d2b75173262f866963caddaf0462f312a6c9a22283aa12e5bfab6178be9d3
+   AUTONOMICA | 1446361605.22
+   OTROS | 4414991.16
+   LOCAL | 439844283.38
+   ESTADO | 2220914544.25
+run 2: 4 filas, 0.04s, sha256 c58d2b75173262f866963caddaf0462f312a6c9a22283aa12e5bfab6178be9d3
+   AUTONOMICA | 1446361605.22
+   OTROS | 4414991.16
+   LOCAL | 439844283.38
+   ESTADO | 2220914544.25
+iguales
+
+== i51: columnas ['diferencia']
+run 1: 1 filas, 0.03s, sha256 b45ffb8b6a6e7d2d8c16566b360397d1f18dfb0ffa5357c0809b6321f0bcd33e
+   -66712825.19
+run 2: 1 filas, 0.02s, sha256 b45ffb8b6a6e7d2d8c16566b360397d1f18dfb0ffa5357c0809b6321f0bcd33e
+   -66712825.19
+iguales
+
+== i52: columnas ['concesiones', 'ayuda_equivalente', 'lotes', 'importe']
+run 1: 1 filas, 0.14s, sha256 47d492e6520766851a295f32dc50ef273e59e8b8b1baea6ff20f08754cc3d34b
+   5 | 22488 | 3 | 3372237.54
+run 2: 1 filas, 0.14s, sha256 47d492e6520766851a295f32dc50ef273e59e8b8b1baea6ff20f08754cc3d34b
+   5 | 22488 | 3 | 3372237.54
+iguales
+
+== i53: sin referencia (pregunta sin respuesta)
+
+== i54: columnas ['lotes', 'importe']
+run 1: 1 filas, 0.01s, sha256 a2a47bddf1de96669d7e531159baf3cd0a6819d0744e771a92196f74b68b43ba
+   21 | 705232174.00
+run 2: 1 filas, 0.01s, sha256 a2a47bddf1de96669d7e531159baf3cd0a6819d0744e771a92196f74b68b43ba
+   21 | 705232174.00
+iguales
+
+== i55: columnas ['organizaciones']
+run 1: 1 filas, 0.30s, sha256 cec32dc36958fb905c90df94457fa0b05b73c8394bb3fcfb994765c495aa4605
+   97
+run 2: 1 filas, 0.30s, sha256 cec32dc36958fb905c90df94457fa0b05b73c8394bb3fcfb994765c495aa4605
+   97
+iguales

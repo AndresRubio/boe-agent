@@ -29,6 +29,16 @@ Invariantes:
   texto tal y como se publican, sin mapear. Un `codigo=""` es `None`. No
   son datos de la puja: describen cómo contrató el comprador (decisión 16,
   nota del 2026-09-25).
+- El CPV sale de `<analisis>/<materias_cpv>` (A2): el texto tal cual y el
+  código de cada línea (`NNNNNNNN etiqueta`), en su orden y con repetidos.
+  Si una línea no vacía no empieza por ocho cifras y un espacio, los códigos
+  son `None` y el texto se conserva: una lista a medias no pasa nunca por la
+  entera. Sin elemento, o vacío, los dos son `None`.
+- `es_pyme` (A3) es `True` cuando el grupo de ESE adjudicatario, en el
+  bloque `Adjudicatarios`, trae el par sin etiqueta «El adjudicatario es una
+  PYME.»; `None` en otro caso, que quiere decir «el anuncio no lo dice».
+  **Nunca `False`**: la fuente no publica un no, y leer la ausencia como no
+  afirmaría lo que no se publicó (decisión del dueño, 2026-10-16).
 
 Spec: `docs/superpowers/specs/storage/00-decisions.md`.
 """
@@ -53,11 +63,20 @@ from boe_agent.dominio.errores import ErrorIngesta
 #: sin valor pasa a cuarentena. `/6` (S9d, 2026-10-01): sin lotes, los
 #: adjudicatarios de un mismo contrato comparten como lote el `N` más bajo de
 #: sus entradas (un id vacío no agrupa); los mismos bytes de
-#: `BOE-B-2025-385` dan otro lote al segundo.
-PARSER_VERSION = "anuncios_l1/6"
+#: `BOE-B-2025-385` dan otro lote al segundo. `/7` (A2+A3, 2026-10-16): el
+#: CPV de `<materias_cpv>` (códigos y texto) y `es_pyme` entran en la tupla;
+#: los mismos bytes dan otro `fila_hash` a cada fila.
+PARSER_VERSION = "anuncios_l1/7"
 
 #: La modalidad que adjudica. `Licitación` convoca y `Otros` es otra cosa.
 MODALIDAD_ADJUDICA = "Formalización contrato"
+
+#: Dónde se lee la modalidad: el texto del primer `<modalidad …>` hasta el `<`
+#: siguiente, que `parsear` compara con `MODALIDAD_ADJUDICA` tras quitarle los
+#: blancos. Constante y no un literal dentro de `parsear` porque `v_cobertura`
+#: (`0032`, `formalizaciones de L0 sin contrato ni cuarentena`) repite la misma
+#: prueba en SQL, y `tests/db/test_cobertura_texto.py` ata las dos copias.
+PATRON_MODALIDAD = r"<modalidad[^>]*>([^<]*)<"
 
 #: Las etiquetas de bloque en las que se ancla. Nunca un número.
 ETIQUETA_ADJUDICATARIOS = "Adjudicatarios"
@@ -82,6 +101,18 @@ CAMPO_NUTS = "NUTS"
 #: en otro sitio no es éste.
 ELEMENTO_PROCEDIMIENTO = "analisis/procedimiento"
 ELEMENTO_TIPO = "analisis/tipo"
+
+#: El CPV (A2, diseño A2+A3 DA2-1): el único que publican todas las
+#: formalizaciones (1.238 de 1.238 en enero y febrero de 2025, diseño §2), en
+#: el mismo `<analisis>` y por el mismo motivo leído del árbol. Los códigos de
+#: ocho cifras del texto libre (bloque «Códigos CPV», 90,6%) no se leen: A2b.
+ELEMENTO_CPV = "analisis/materias_cpv"
+
+#: La frase con la que el BOE marca a un adjudicatario PYME (A3), sin el punto
+#: final que la fuente escribe en cada `<dd>`. Va en un par sin etiqueta del
+#: grupo del adjudicatario: `<dt>12.1.13) </dt><dd>El adjudicatario es una
+#: PYME.</dd>`, o `5.13)` en la plantilla B.
+FRASE_PYME = "El adjudicatario es una PYME"
 
 
 class NoEsUnaFormalizacion(ErrorIngesta):
@@ -110,7 +141,8 @@ class Contrato(NamedTuple):
     (ver docstring del módulo). El campo es `importe_adjudicacion`, no
     `importe`, para que nadie lo sume con el `importe` de `concesion` (una
     subvención, otro concepto). El procedimiento y el tipo de contrato (S6b)
-    son del anuncio y se repiten en cada lote.
+    y el CPV (A2) son del anuncio y se repiten en cada lote; `es_pyme` (A3)
+    es del adjudicatario, y sólo `True` o `None`.
     """
 
     documento_id: str
@@ -127,11 +159,18 @@ class Contrato(NamedTuple):
     procedimiento_raw: str | None
     tipo_contrato_codigo: str | None
     tipo_contrato_raw: str | None
+    cpv_codigos: tuple[str, ...] | None
+    cpv_raw: str | None
+    es_pyme: bool | None
     fila_hash: str
 
 
 _PAR = re.compile(r"<dt>\s*([\d.]+)\)?\s*([^<]*?):?\s*</dt>\s*<dd>([^<]*)</dd>")
 _IMPORTE = re.compile(r"([\d.]*\d,\d{2})\s*euros")
+#: Una línea de `<materias_cpv>` legible: ocho cifras ASCII y un espacio al
+#: principio. `[0-9]` y no `\d`, que en Python admite cifras de otras
+#: escrituras.
+_LINEA_CPV = re.compile(r"([0-9]{8}) ")
 _DEPARTAMENTO = re.compile(r'<departamento\s+codigo="([^"]*)"\s*>([^<]*)</departamento>')
 #: Una cabecera de segundo nivel de un bloque (`12.1) Contrato esDONES/1:`,
 #: `12.1) Lote 1:`): raíz, `N`, qué es `N` y el resto del rótulo. Es un
@@ -209,6 +248,32 @@ def _codigo_y_texto(raiz: ET.Element, ruta: str) -> tuple[str | None, str | None
         return None, None
     codigo = (elemento.get("codigo") or "").strip() or None
     return codigo, elemento.text or None
+
+
+def _cpv(raiz: ET.Element) -> tuple[tuple[str, ...] | None, str | None]:
+    """`(codigos, texto)` del `<materias_cpv>` de `<analisis>`.
+
+    El texto es el del elemento tal cual (`*_raw`), `None` si falta o está
+    vacío o sólo trae blancos. Es el texto entero, hijos incluidos
+    (`itertext`), no sólo el de antes del primer hijo: medido, ninguno trae
+    hijos, pero `.text` cortaría ahí la lista. Los códigos son las ocho
+    cifras del principio de cada línea no vacía, en el orden publicado y con
+    los repetidos. Si una línea no vacía
+    no empieza por ocho cifras y un espacio, o no hay ninguna línea con algo,
+    los códigos son `None` y el texto se queda: nunca una tupla vacía, que
+    `0034` rechaza, ni una lista a medias que se lea como la entera.
+
+    Por qué no se mira qué códigos existen: dos meses de anuncios no enseñan
+    el vocabulario, el mismo motivo que el de `_codigo_y_texto`."""
+    elemento = raiz.find(ELEMENTO_CPV)
+    texto = "".join(elemento.itertext()) if elemento is not None else None
+    if not texto or not texto.strip():
+        return None, None
+    lineas = [linea for linea in texto.split("\n") if linea.strip()]
+    legibles = [_LINEA_CPV.match(linea) for linea in lineas]
+    if not legibles or any(m is None for m in legibles):
+        return None, texto
+    return tuple(m.group(1) for m in legibles if m is not None), texto
 
 
 def _lote_de(clave: str) -> str | None:
@@ -340,7 +405,7 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
     except ET.ParseError as exc:
         return ContratoEnCuarentena(documento_id, "xml_ilegible", str(exc), None)
 
-    modalidad = re.search(r"<modalidad[^>]*>([^<]*)<", texto)
+    modalidad = re.search(PATRON_MODALIDAD, texto)
     if modalidad is None or modalidad.group(1).strip() != MODALIDAD_ADJUDICA:
         raise NoEsUnaFormalizacion(
             f"{documento_id}: modalidad "
@@ -360,20 +425,24 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
     # Sin lotes, las entradas de un mismo contrato van a un lote (S9d).
     lote_del_contrato = _lote_de_cada_contrato(raiz_adj, bloque_adj)
 
-    # Nombre y NIF viven en el mismo grupo de clave, así que se indexan por
-    # su prefijo y no por su posición. El prefijo es también lo que casa al
-    # adjudicatario con el valor de su contrato (`_segmentos`).
-    nombres: dict[str, tuple[str | None, str, str | None]] = {}
+    # Nombre, NIF y la frase PYME viven en el mismo grupo de clave, así que se
+    # indexan por su prefijo y no por su posición: la frase cae en la fila de
+    # su adjudicatario y en ninguna otra (A3). El prefijo es también lo que
+    # casa al adjudicatario con el valor de su contrato (`_segmentos`).
+    nombres: dict[str, tuple[str | None, str, str | None, bool | None]] = {}
     for par in _PAR.finditer(bloque_adj):
         clave, etiqueta, valor = par.group(1), par.group(2).strip(), par.group(3).strip()
         grupo = _grupo(clave)
         lote = _lote_de(clave)
-        lote = lote_del_contrato.get(lote, lote)
-        anterior = nombres.get(grupo, (lote, "", None))
+        if lote is not None:
+            lote = lote_del_contrato.get(lote, lote)
+        anterior = nombres.get(grupo, (lote, "", None, None))
         if etiqueta == "Nombre":
-            nombres[grupo] = (lote, valor.rstrip("."), anterior[2])
+            nombres[grupo] = (lote, valor.rstrip("."), anterior[2], anterior[3])
         elif "identificaci" in etiqueta.lower() and "fiscal" in etiqueta.lower():
-            nombres[grupo] = (anterior[0], anterior[1], valor.rstrip(".") or None)
+            nombres[grupo] = (anterior[0], anterior[1], valor.rstrip(".") or None, anterior[3])
+        elif not etiqueta and valor.removesuffix(".") == FRASE_PYME:
+            nombres[grupo] = (anterior[0], anterior[1], anterior[2], True)
 
     nombres = {g: v for g, v in nombres.items() if v[1]}
     if not nombres:
@@ -406,6 +475,7 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
     analisis = (
         *_codigo_y_texto(raiz, ELEMENTO_PROCEDIMIENTO),
         *_codigo_y_texto(raiz, ELEMENTO_TIPO),
+        *_cpv(raiz),
     )
 
     asignados = {
@@ -418,7 +488,7 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
 
     contratos = []
     ordenados = sorted(nombres.items(), key=lambda gv: (gv[1][0] or "", gv[1][1]))
-    for grupo, (lote, nombre, nif) in ordenados:
+    for grupo, (lote, nombre, nif, es_pyme) in ordenados:
         importe, _ = asignados[grupo]
         if importe is None:
             return ContratoEnCuarentena(
@@ -433,6 +503,6 @@ def parsear(texto: str, documento_id: str) -> list[Contrato] | ContratoEnCuarent
                     "importes_sin_adjudicatario": sin_adjudicatario,
                 },
             )
-        campos = (documento_id, lote, nombre, nif, importe, *comprador, *analisis)
+        campos = (documento_id, lote, nombre, nif, importe, *comprador, *analisis, es_pyme)
         contratos.append(Contrato(*campos, _fila_hash(campos)))
     return contratos

@@ -42,7 +42,6 @@ from typing import NamedTuple
 
 import httpx
 import psycopg
-from psycopg import sql
 
 from boe_agent.comandos.ingesta_de_un_dia import ingerir_dia
 from boe_agent.db import conteos, paginas_redactadas
@@ -358,15 +357,20 @@ def completitud_del_rango(
                 f"esta función no sabe clasificar"
             )
 
-    resultado = {
-        "desde": desde.isoformat(),
-        "hasta": hasta.isoformat(),
+    # Las cifras, aparte y con su tipo: el resultado mezcla enteros, listas y
+    # un booleano, y la comprobación de abajo sólo suma enteros.
+    cifras: dict[str, int] = {
         "dias_pedidos": len(dias),
         "cubiertos": len(cubiertas),
         "vacios": len(vacias),
         "fallidos": len(fallidas),
         "nunca_intentados": len(nunca),
         "sin_respaldo_en_l0": len(sin_respaldo),
+    }
+    resultado = {
+        "desde": desde.isoformat(),
+        "hasta": hasta.isoformat(),
+        **cifras,
         "ventanas_fallidas": fallidas,
         "ventanas_sin_respaldo_en_l0": sin_respaldo,
         "tramos_nunca_intentados": tramos(nunca),
@@ -377,17 +381,17 @@ def completitud_del_rango(
     # de sumar el denominador, la cifra publicada tendría un agujero silencioso
     # del tamaño de la diferencia.
     repartidos = (
-        resultado["cubiertos"]
-        + resultado["vacios"]
-        + resultado["fallidos"]
-        + resultado["nunca_intentados"]
-        + resultado["sin_respaldo_en_l0"]
+        cifras["cubiertos"]
+        + cifras["vacios"]
+        + cifras["fallidos"]
+        + cifras["nunca_intentados"]
+        + cifras["sin_respaldo_en_l0"]
     )
-    if repartidos != resultado["dias_pedidos"]:
+    if repartidos != cifras["dias_pedidos"]:
         raise ValueError(
             f"el reparto de [{desde.isoformat()}, {hasta.isoformat()}] "
-            f"clasifica {repartidos} días de los {resultado['dias_pedidos']} "
-            f"del calendario: faltan {resultado['dias_pedidos'] - repartidos}"
+            f"clasifica {repartidos} días de los {cifras['dias_pedidos']} "
+            f"del calendario: faltan {cifras['dias_pedidos'] - repartidos}"
         )
     return resultado
 
@@ -534,15 +538,17 @@ def barrer(
         )
     dias = dias_del_rango(desde, hasta)
 
-    resumen = {
+    # Los contadores y la lista de fallos, aparte y con su tipo, mientras el
+    # bucle los mueve; el resumen que mezcla los dos se compone al terminar.
+    contadores: dict[str, int] = {
         "dias": 0,
         "ingeridas": 0,
         "repaginadas": 0,
         "sin_cambios": 0,
         "vacias": 0,
         "fallos": 0,
-        "ventanas_con_fallo": [],
     }
+    ventanas_con_fallo: list[str] = []
 
     for dia in dias:
         resultado = _barrer_dia(conn, cliente, dia, page_size=page_size)
@@ -561,10 +567,10 @@ def barrer(
         )
         conn.commit()
 
-        resumen["dias"] += 1
-        resumen[_CONTADOR[resultado.accion]] += 1
+        contadores["dias"] += 1
+        contadores[_CONTADOR[resultado.accion]] += 1
         if resultado.accion == conteos.ACCION_FALLO:
-            resumen["ventanas_con_fallo"].append(resultado.ventana)
+            ventanas_con_fallo.append(resultado.ventana)
         # Después de confirmar: lo que se informa es lo que ya es
         # duradero, no lo que se espera que lo sea.
         if al_completar is not None:
@@ -573,6 +579,7 @@ def barrer(
     # El denominador se cuenta sobre el calendario, no sobre las vueltas del
     # bucle: si el bucle dejara de cubrir su rango, `dias` y `dias_pedidos` se
     # separarían y `_motivos_de_salida` lo convertiría en salida distinta de 0.
+    resumen: dict[str, object] = {**contadores, "ventanas_con_fallo": ventanas_con_fallo}
     resumen["desde"] = desde.isoformat()
     resumen["hasta"] = hasta.isoformat()
     resumen["dias_pedidos"] = len(dias)

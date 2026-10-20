@@ -4,25 +4,29 @@ el mismo patrón que `tests/db/test_entidades_esquema.py` -- donde el
 criterio es "una guarda existe", el test comprueba que la guarda
 **rechaza**, nombrando la restricción exacta, no sólo que "algo falló".
 
-Esta tarea es sólo el esquema (`migraciones/0012_convocantes.sql`): todavía
-no existe ningún módulo Python que envuelva estas dos tablas, así que
-todos los INSERT de este fichero son crudos, con `conn.execute`
-directamente -- el mismo motivo que en `test_entidades_esquema.py`: la
-guarda que se prueba es la de la COLUMNA, no la de ningún `if` que aún no
-existe.
+Se escribió con el esquema (`migraciones/0012_convocantes.sql`), antes de
+que ningún módulo Python envolviera estas dos tablas, y por eso todos los
+INSERT de este fichero son crudos, con `conn.execute` directamente -- el
+mismo motivo que en `test_entidades_esquema.py`: la guarda que se prueba es
+la de la COLUMNA, no la de ningún `if`.
+
+Lo que cada guarda tiene que dejar entrar -- `nivel2`, `nivel3`,
+`codigo_invente` y `nivel3_raw` a NULL, contadores y ayuda a cero,
+`veces = 0`, una grafía con su convocante -- lo escribe
+`proyectar_convocantes` en `tests/db/test_convocantes.py`, y una CHECK que lo
+rechazara pone aquellos tests en rojo (comprobado estrechando cada una);
+aquí queda lo que las guardas rechazan.
 """
 
 import psycopg
 import pytest
 
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0012)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 # --- `convocante` -------------------------------------------------------------
@@ -127,20 +131,6 @@ class TestConvocanteNivelesNoVacios:
         assert excinfo.value.diag.column_name == "nivel1"
         conn.rollback()
 
-    def test_nivel2_null_es_valido(self, conn):
-        """Medido: `nivel2 IS NULL` en 0 de 41.170 filas vigentes -- el
-        esquema lo permite igualmente porque la población no lo ha
-        enseñado nunca, no porque no pueda pasar."""
-        _insertar(conn, nivel2=None)
-        conn.commit()
-        assert _contar(conn) == 1
-
-    def test_nivel3_null_es_valido(self, conn):
-        """251 de 41.170 filas vigentes (0,610 %) traen `nivel3` NULL."""
-        _insertar(conn, nivel3=None)
-        conn.commit()
-        assert _contar(conn) == 1
-
 
 @pytest.mark.db
 class TestConvocanteNivelesSinControl:
@@ -182,11 +172,6 @@ class TestConvocanteCodigoInvente:
         )
         conn.rollback()
 
-    def test_codigo_invente_null_se_acepta(self, conn):
-        _insertar(conn, codigo_invente=None)
-        conn.commit()
-        assert _contar(conn) == 1
-
 
 @pytest.mark.db
 class TestConvocanteContadoresNoNegativos:
@@ -203,13 +188,6 @@ class TestConvocanteContadoresNoNegativos:
             == "convocante_concesiones_no_negativas"
         )
         conn.rollback()
-
-    def test_concesiones_vigentes_cero_se_acepta(self, conn):
-        """Cero es legítimo: un convocante que deja de tener concesiones
-        vigentes conserva su fila con el contador a cero, nunca se borra."""
-        _insertar(conn, concesiones_vigentes=0)
-        conn.commit()
-        assert _contar(conn) == 1
 
     def test_grafias_cero_se_rechaza(self, conn):
         with pytest.raises(psycopg.errors.CheckViolation) as excinfo:
@@ -249,11 +227,6 @@ class TestConvocanteAyudaFinita:
             _insertar(conn, ayuda_equivalente_vigente=-0.01)
         assert excinfo.value.diag.constraint_name == "convocante_ayuda_finita"
         conn.rollback()
-
-    def test_cero_se_acepta(self, conn):
-        _insertar(conn, ayuda_equivalente_vigente=0)
-        conn.commit()
-        assert _contar(conn) == 1
 
 
 # --- `convocante_grafia` ------------------------------------------------------
@@ -334,12 +307,6 @@ class TestConvocanteGrafiaFk:
             _insertar_grafia(conn, convocante_id=999999)
         conn.rollback()
 
-    def test_una_grafia_con_su_convocante_se_acepta(self, conn_con_convocante):
-        conn, id_ = conn_con_convocante
-        _insertar_grafia(conn, convocante_id=id_)
-        conn.commit()
-        assert _contar_grafias(conn) == 1
-
 
 @pytest.mark.db
 class TestConvocanteGrafiaPorTriple:
@@ -410,12 +377,6 @@ class TestConvocanteGrafiaNivelesNoVacios:
         )
         conn.rollback()
 
-    def test_nivel3_raw_null_se_acepta(self, conn_con_convocante):
-        conn, id_ = conn_con_convocante
-        _insertar_grafia(conn, convocante_id=id_, nivel3_raw=None)
-        conn.commit()
-        assert _contar_grafias(conn) == 1
-
 
 @pytest.mark.db
 class TestConvocanteGrafiaVeces:
@@ -429,10 +390,3 @@ class TestConvocanteGrafiaVeces:
         )
         conn.rollback()
 
-    def test_veces_cero_se_acepta(self, conn_con_convocante):
-        """Cero es legítimo: una grafía retenida cuya única fila de
-        `concesion` fue superseded, igual que en `entidad_nombre.veces`."""
-        conn, id_ = conn_con_convocante
-        _insertar_grafia(conn, convocante_id=id_, veces=0)
-        conn.commit()
-        assert _contar_grafias(conn) == 1

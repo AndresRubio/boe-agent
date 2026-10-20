@@ -8,8 +8,10 @@ Capa `comandos/`: es lo único que importa `web/`. **No aplica ninguna
 migración y no escribe nada**: lee la copia de la demo con sus dos roles.
 
 Invariantes:
-- Antes de servir: lee del catálogo el esquema del chat, carga los ejemplos
-  y calienta el modelo con el prompt fijo. Si el prompt no cabe en
+- Antes de servir: lee del catálogo el esquema del chat, con el rol de las
+  páginas el periodo de los datos (`web.app.leer_periodo_cargado`, B8: el
+  bloque con que acaba cada tarjeta del chat), carga los ejemplos y calienta
+  el modelo con el prompt fijo. Si el prompt no cabe en
   `NUM_CTX` con `MARGEN` de holgura, sale con 2 sin servir nada: Ollama lo
   truncaría en silencio por el principio, que es el esquema.
 - Antes de calentar lee lo que el modelo trae horneado (`/api/show`, DW-19):
@@ -142,6 +144,22 @@ def _main(argv: list[str] | None = None) -> None:
         _salir(f"la copia de la demo no tiene el esquema: {exc}")
     finally:
         conn.close()
+    # El bloque del periodo, una vez y con el rol de las páginas (B8): lo cargado no
+    # cambia mientras la copia sirve, como el esquema.
+    from boe_agent.web import app as web_app
+
+    try:
+        conn = conectar(dsn_paginas)
+    except psycopg.OperationalError as exc:
+        _salir(f"no se puede conectar a la copia de la demo: {exc}")
+    try:
+        periodo = web_app.leer_periodo_cargado(conn)
+    except psycopg.OperationalError as exc:
+        _salir(f"no se puede conectar a la copia de la demo: {exc}")
+    except EsquemaIncompleto as exc:
+        _salir(f"la copia de la demo no tiene el esquema: {exc}")
+    finally:
+        conn.close()
     ejemplos = instrucciones.cargar_ejemplos()
     modelo = os.environ["BOE_DEMO_MODELO"]
     try:
@@ -166,14 +184,12 @@ def _main(argv: list[str] | None = None) -> None:
 
     import uvicorn
 
-    from boe_agent.web import app as web_app
-
     app = web_app.crear_app(web_app.Configuracion(
         dsn_paginas=dsn_paginas, dsn_chat=dsn_chat, traductor=traductor,
         esquema_texto=esquema_texto, ejemplos=ejemplos,
         coste_maximo=limites["coste_maximo"],
         cupo=cupo.Cupo(por_minuto=limites["por_minuto"], por_dia=limites["por_dia"]),
-        cabecera_ip=limites["cabecera_ip"]))
+        cabecera_ip=limites["cabecera_ip"], periodo=periodo))
     # Sin el registro de accesos de uvicorn (G1 §2.6): imprime la URL entera, con la
     # pregunta tecleada; la app imprime su propia línea, tapada.
     uvicorn.run(app, host=argumentos.host, port=PUERTO, access_log=False)

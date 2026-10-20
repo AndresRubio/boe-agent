@@ -15,6 +15,13 @@ Feature: el tipo sin clasificar se cuenta
   mirar, y meterla en el denominador diluiría la cifra con filas que
   ningún mapeo podría clasificar nunca.
 
+  La línea que el comando imprime con esa población ya no es un escenario
+  de aquí (Decisión B, 2026-10-14: una sola copia de cada test). La
+  comprueba `tests/db/test_entidades.py::TestLaFraseDeSinTipo`, sobre un día
+  con entidades sin NIF, donde «entidades» y «entidades con NIF» son cifras
+  distintas; sobre la única fila `N` de este escenario eran la misma, y un
+  denominador que contara también las entidades sin NIF lo dejaba en verde.
+
   @db
   Scenario: Cruz Roja types through the curated list
     Given the concesiones of the NIF Q2866001G are current in L1
@@ -28,9 +35,3 @@ Feature: el tipo sin clasificar se cuenta
     When the entidad dimension is projected
     Then that entidad has tipo_entidad sin_clasificar and not NULL
     And v_cobertura serves beneficiario sin tipo de entidad as one over the entidades con NIF
-
-  @db
-  Scenario: The command names its population
-    Given a current concesion whose beneficiario NIF starts with N
-    When the entidad dimension is projected and the report is printed
-    Then the printed line for sin tipo de entidad carries the population of entidades con NIF

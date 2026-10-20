@@ -12,9 +12,7 @@ from pathlib import Path
 import pytest
 
 from boe_agent.comandos import rutas
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.dominio.clasificador_ruta import VERSION
-from boe_agent.dominio.ruta_concesion import CLASES
 from tests.apoyo.escaner_red import nombres_de_red_importados
 from tests.db.test_rutas import ABIERTA, DIRECTA, GRUPOS, _g
 from tests.db.test_vistas import _sembrar_concesiones, _todo
@@ -42,10 +40,10 @@ def cli(conexion_bd, monkeypatch):
 
 
 @pytest.fixture
-def sembrada(cli):
-    aplicar(cli, DIRECTORIO_POR_DEFECTO)
-    _sembrar_concesiones(cli, [_g(0, 1, DIRECTA), _g(1, 2, GRUPOS), _g(2, 3, ABIERTA)])
-    cli.commit()
+def sembrada(cli, conexion_migrada):
+    # `cli` y `conexion_migrada` son la misma conexión (tests/conftest.py).
+    _sembrar_concesiones(conexion_migrada, [_g(0, 1, DIRECTA), _g(1, 2, GRUPOS), _g(2, 3, ABIERTA)])
+    conexion_migrada.commit()
     return cli
 
 
@@ -70,15 +68,15 @@ def test_clasifica_confirma_e_imprime(sembrada, capsys):
         "  con más de un título vigente: 0/3  [convocatorias con concesiones vigentes]",
         "  la horquilla y su error medido: python -m boe_agent.comandos.metricas",
     ]
-
-
-def test_no_imprime_ningun_reparto_ni_porcentaje(sembrada, capsys):
+    # La segunda pasada no cambia nada y lo dice con las mismas tres líneas:
+    # ni ahí aparece un reparto por clase ni un porcentaje.
     rutas._main()
-    rutas._main()
-    salida = capsys.readouterr().out
-    assert "%" not in salida
-    for clase in CLASES:
-        assert clase not in salida
+    assert capsys.readouterr().out.splitlines() == [
+        f"{VERSION}: 3 convocatorias con concesiones vigentes; 0 nuevas, 0 cambiadas,"
+        " 3 sin cambios; 0 filas retenidas sin concesiones vigentes",
+        "  con más de un título vigente: 0/3  [convocatorias con concesiones vigentes]",
+        "  la horquilla y su error medido: python -m boe_agent.comandos.metricas",
+    ]
 
 
 def test_no_importa_nada_de_red():

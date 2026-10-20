@@ -21,7 +21,7 @@ from boe_agent.red.cliente import Cliente, RespuestaInvalida
 
 #: Un solo día, no el año. `finalidad=15` sobre 2025 completo falló cinco
 #: intentos seguidos a un timeout de 300s (docs/superpowers/specs/ingestion/
-#: 08-measurements.md:133); el mismo conteo funciona mes a mes, y
+#: 08-measurements.md:135); el mismo conteo funciona mes a mes, y
 #: 04-sync.md:63 fija la regla general: "Day-scoped only". Un conteo que
 #: se cuelga se acaba silenciando, y entonces nadie vigila el invariante.
 #:
@@ -100,9 +100,18 @@ def test_finalidad_y_ventana_de_fechas_filtran_de_verdad():
     Si cualquiera de los conteos falla, el test debe fallar: nunca se
     trata un conteo fallido como cero (Global Constraint 4). No se
     envuelve ninguna llamada en try/except -- `total_elements` ya lanza en
-    vez de devolver 0, así que basta con no capturar esa excepción."""
+    vez de devolver 0, así que basta con no capturar esa excepción.
+
+    Y la trampa misma, sobre este endpoint: un parámetro que BDNS no
+    reconoce se descarta en silencio y devuelve la base sin filtrar. Lo
+    pedía el escenario `@red` de `nada-filtra-hasta-probarlo.feature`, que
+    con la decisión B (2026-10-14) dejó aquí su aserto y una petición: sus
+    otros escenarios repetían, con menos, las de arriba."""
     with Cliente(reintentos=3, timeout=60.0) as cliente:
         base = contar_concesiones(cliente, fechaDesde=DIA, fechaHasta=DIA)
+        desconocido = contar_concesiones(
+            cliente, ZZZbogus=1, fechaDesde=DIA, fechaHasta=DIA
+        )
         bogus = contar_concesiones(
             cliente, finalidad=999, fechaDesde=DIA, fechaHasta=DIA
         )
@@ -117,6 +126,7 @@ def test_finalidad_y_ventana_de_fechas_filtran_de_verdad():
         )
 
     print(f"\nbase (sin filtro, {DIA}) = {base}")
+    print(f"ZZZbogus=1 (parámetro que BDNS no reconoce) = {desconocido}")
     print(f"finalidad=999 (inexistente) = {bogus}")
     print(f"finalidad=12 (real) = {real}")
     print(f"{DIA}..{DIA_SIGUIENTE} (dos días, fechaHasta ensanchado) = {dos_dias}")
@@ -124,6 +134,15 @@ def test_finalidad_y_ventana_de_fechas_filtran_de_verdad():
         f"{DIA_ANTERIOR}..{DIA} (dos días, fechaDesde ensanchado) = {dos_dias_atras}"
     )
 
+    # Un conteo es un entero: las relaciones de abajo pasarían igual con
+    # floats, y un `contar_concesiones` que convirtiera su resultado no se
+    # vería en ninguna otra parte.
+    assert isinstance(base, int), f"el conteo no es un entero: {base!r}"
+    assert desconocido == base, (
+        "un parámetro que BDNS no reconoce debe devolver la base sin filtrar: "
+        "si dejara de hacerlo, esta API habría cambiado su modo de fallo "
+        "rector y la prueba diferencial entera habría que rehacerla"
+    )
     assert bogus == 0, "un id de finalidad inexistente debe dar 0, no la base sin filtrar"
     assert real > 0, "finalidad=12 es un id real, debe haber concesiones ese día"
     assert real < base, "un filtro real debe reducir el recuento frente a la base"

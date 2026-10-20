@@ -13,14 +13,21 @@ Invariantes:
 Spec: docs/superpowers/specs/ingestion/02-api-bdns.md
 """
 
+from __future__ import annotations
+
 from collections.abc import Callable
 from datetime import date
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from boe_agent.dominio.canonico import hash_canonico, serializar_canonico
-from boe_agent.dominio.errores import ErrorIngesta
-from boe_agent.red.cliente import Cliente, RespuestaInvalida
+from boe_agent.dominio.errores import ErrorIngesta, RespuestaInvalida
 from boe_agent.dominio.mascara import es_mascara_inicial
+
+if TYPE_CHECKING:
+    # Sólo para las anotaciones: importar `red.cliente` carga `httpx`, y este
+    # módulo lo importan `db/paginas_redactadas.py` y `comandos/proyeccion.py`,
+    # que no salen a la red.
+    from boe_agent.red.cliente import Cliente
 
 BASE = "https://www.infosubvenciones.es/bdnstrans/api/"
 
@@ -268,8 +275,11 @@ def recorrer_grandes_beneficiarios(
             huella = _huella_grande_beneficiario(contenido[0], numero, url)
             if huella in primeros:
                 raise PaginacionIncompleta(
+                    # Sin la huella: la página está sin filtrar y su primera
+                    # fila puede ser de una persona física, a la que su
+                    # `idPersona` señala en BDNS.
                     f"la página {numero} empieza por la misma fila "
-                    f"{huella} que la página {primeros[huella]}: se está "
+                    f"que la página {primeros[huella]}: se está "
                     f"devolviendo la misma página una y otra vez, y la suma "
                     f"de longitudes llegaría igualmente a {total} con el "
                     f"agregado a medias"
@@ -739,8 +749,11 @@ def recorrer_dia(
             primero = _primer_id(contenido, numero, url)
             if primero in primeros:
                 raise PaginacionIncompleta(
+                    # Sin el `id`: la página está sin filtrar, su primer
+                    # registro puede ser de una persona física, y el mensaje
+                    # acaba en `conteos_dia.error_accion`.
                     f"la página {numero} de {dia_iso} empieza por el mismo "
-                    f"registro (id {primero}) que la página "
+                    f"registro que la página "
                     f"{primeros[primero]}: se está devolviendo la misma "
                     f"página una y otra vez, y la suma de longitudes "
                     f"llegaría igualmente a {total} con el día a medias"

@@ -1,0 +1,1 @@
+no se pueden leer los retrasos: falta(n) en la base la(s) tabla(s) v_retraso_convocante (migración 0038) de la(s) 8 que hacen falta para contestar. Esto es una consulta de sólo lectura y no las crea: aplica las migraciones con un comando que escriba, y vuelve a preguntar

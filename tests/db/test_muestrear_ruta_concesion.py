@@ -16,7 +16,6 @@ from decimal import Decimal
 
 import pytest
 
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from tests.fixtures.muestrear_ruta_concesion import (
     CABECERA,
     escribir_csv,
@@ -30,9 +29,8 @@ POBLACION = {"ESTADO": 70, "AUTONOMICA": 65, "LOCAL": 80, "OTROS": 12}
 
 
 @pytest.fixture
-def conn(conexion_bd):
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+def conn(conexion_migrada):
+    return conexion_migrada
 
 
 def _fila(indice: int, id_convocatoria: int, convocatoria: str, nivel1: str) -> dict:
@@ -70,7 +68,7 @@ def _fila(indice: int, id_convocatoria: int, convocatoria: str, nivel1: str) -> 
 def _sembrar(conn, convocatorias: list[tuple[int, str, str, bool]]) -> None:
     """`(id_convocatoria, convocatoria, nivel1, lapida)`: cada convocatoria
     con 1 o 2 concesiones (alterna); `lapida` cierra todas sus filas."""
-    filas = []
+    filas: list[dict] = []
     for id_conv, titulo, nivel1, lapida in convocatorias:
         for _ in range(1 + id_conv % 2):
             fila = _fila(len(filas), id_conv, titulo, nivel1)

@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Make BOE contract awardees searchable by name — a `buscar_adjudicatarios(text)` SQL function in migration `0024`, a fifth corpus in `buscar`, and name lookup across both ledgers in `ficha`.
+**Goal:** Make BOE contract awardees searchable by name: a `buscar_adjudicatarios(text)` SQL function in migration `0024`, a fifth corpus in `buscar`, and name lookup across both ledgers in `ficha`.
 
 **Architecture:** One SQL function over the GIN index `0018` already built on `contrato.adjudicatario_raw`: full NIFs group under `upper(nif_adjudicatario)`, masked or NIF-less rows come back one row per contract, never aggregated. `comandos/buscar.py` prints it as the last corpus. `db/ficha.resolver` runs `buscar_entidades` and `buscar_adjudicatarios` in one snapshot and merges hits by `clave`; masked hits are never candidates but are counted and reported.
 
@@ -18,7 +18,7 @@
 - Code, comments, docstrings, identifiers and user-facing strings are in Spanish, matching the surrounding files. Docs (`PROGRESS.md`, specs) are in English.
 - **Never** touch the dev database on port 5433 with anything but read-only `SELECT`s, never apply a migration there, never run anything that calls BDNS or BOE live. `0024` is applied on 5433 only by the owner.
 - Migrations `0001`–`0023` must not be edited (0001–0022 are frozen on 5433 by checksum; `0023` belongs to S8b). `0018`'s comment "tiene índice y ninguna función" is corrected in `0024`'s header, not in `0018`.
-- The two ledgers are never summed — not money, not counts. No output line and no sort key may add a grants figure to a contracts figure.
+- The two ledgers are never summed, neither money nor counts. No output line and no sort key may add a grants figure to a contracts figure.
 - A masked NIF (`*` anywhere) is never grouped, joined, compared or merged with anything; masked hits are one row per `contrato` row.
 - Every new test must be shown to fail under its criterion's mutation (spec §5), then the mutation reverted byte-identically (`git diff --stat` shows only intended files). macOS BSD `sed -i` needs `sed -i ''` and can silently no-op: after applying a mutation, `git diff` must show it.
 - Python is CPython 3.12 (the worktree's `.venv` was created with `uv sync --extra dev --python 3.12`; the suite's recorded figures are on 3.12.13). Run tests with `uv run pytest <path> -q` (the `db` marker needs Docker; it is enabled by default in this repo). The full offline suite is `uv run pytest -q`.
@@ -56,7 +56,7 @@
 
 **Interfaces:**
 - Produces: SQL `buscar_adjudicatarios(texto text) RETURNS TABLE (clave text, nif text, nombre text, grafias_coincidentes bigint, adjudicaciones bigint, con_ficha boolean, documento_id text, lote text)`.
-- Produces: `tests/db/test_busqueda.py::DEPENDEN_DE_0018 = ("0018", "0024")` — the migration-number prefixes a "base without `0018`" must leave out; imported by the two other test files.
+- Produces: `tests/db/test_busqueda.py::DEPENDEN_DE_0018 = ("0018", "0024")`: the migration-number prefixes a "base without `0018`" must leave out; imported by the two other test files.
 
 - [ ] **Step 1: Fix the three "base without `0018`" tests first (they break as soon as `0024` exists)**
 
@@ -105,7 +105,7 @@ In `tests/bdd/test_busqueda.py`, add `from tests.db.test_busqueda import DEPENDE
     ]
 ```
 
-(These three still pass before `0024` exists? No: the `aplicar` assertions will list only `0018_busqueda`. That is expected — they go green in Step 5.)
+(These three still pass before `0024` exists? No: the `aplicar` assertions will list only `0018_busqueda`. That is expected; they go green in Step 5.)
 
 - [ ] **Step 2: Write the behaviour tests**
 
@@ -443,7 +443,7 @@ class TestSoloUnaFuncion:
 - [ ] **Step 4: Run both new test files and see them fail**
 
 Run: `uv run pytest tests/db/test_adjudicatarios.py tests/db/test_adjudicatarios_texto.py -q`
-Expected: FAIL — `UndefinedFunction: function buscar_adjudicatarios(unknown) does not exist` in the db tests, and `FileNotFoundError` for `0024_buscar_adjudicatarios.sql` in the text tests.
+Expected: FAIL: `UndefinedFunction: function buscar_adjudicatarios(unknown) does not exist` in the db tests, and `FileNotFoundError` for `0024_buscar_adjudicatarios.sql` in the text tests.
 
 - [ ] **Step 5: Write the migration**
 
@@ -601,7 +601,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 - [ ] **Step 1: Write the failing tests**
 
-Append to `tests/db/test_lectura.py` (it has no `pytestmark = db` requirement for this class — the helper is pure; put the class at the end of the file and give it no fixtures):
+Append to `tests/db/test_lectura.py` (it has no `pytestmark = db` requirement for this class, because the helper is pure; put the class at the end of the file and give it no fixtures):
 
 ```python
 class TestNombrarAusentes:
@@ -625,7 +625,7 @@ class TestNombrarAusentes:
         }
 ```
 
-(If `tests/db/test_lectura.py` has a module-level `pytestmark = pytest.mark.db`, these two tests still run under it — they just don't use a connection. That is fine.)
+(If `tests/db/test_lectura.py` has a module-level `pytestmark = pytest.mark.db`, these two tests still run under it; they just don't use a connection. That is fine.)
 
 In `tests/comandos/test_buscar.py`:
 
@@ -699,7 +699,7 @@ and add `assert _cuenta(cruz_roja, "adjudicatarios", "CREU ROJA") == 0` next to 
         assert len(_seccion(lineas, "adjudicatarios")) == 1 + MAXIMO_FILAS_ESPERADO
 ```
 
-(`ALCORNOCAL, S.L.` and `Alcornocal SL` tie at one row each; the name goes to the smaller by code point, `ALCORNOCAL, S.L.` — uppercase sorts before lowercase in `"C"`.)
+(`ALCORNOCAL, S.L.` and `Alcornocal SL` tie at one row each; the name goes to the smaller by code point, `ALCORNOCAL, S.L.`; uppercase sorts before lowercase in `"C"`.)
 
 7. Add to `TestSoloLee`:
 
@@ -731,12 +731,12 @@ and add `assert _cuenta(cruz_roja, "adjudicatarios", "CREU ROJA") == 0` next to 
         )[0] is True
 ```
 
-8. In `test_sobre_una_base_sin_0018_sale_con_2_nombra_la_funcion_y_no_crea_nada`, keep `assert "buscar_entidades" in capsys.readouterr().err` — it still holds (the message now reads `buscar_entidades(text) (migración 0018), …`).
+8. In `test_sobre_una_base_sin_0018_sale_con_2_nombra_la_funcion_y_no_crea_nada`, keep `assert "buscar_entidades" in capsys.readouterr().err`; it still holds (the message now reads `buscar_entidades(text) (migración 0018), …`).
 
 - [ ] **Step 2: Run them and see them fail**
 
 Run: `uv run pytest tests/comandos/test_buscar.py tests/db/test_lectura.py -q`
-Expected: FAIL — `ImportError: cannot import name 'nombrar_ausentes'`; summary lines without `adjudicatarios`; `KeyError: 'adjudicatarios'` in `_seccion`.
+Expected: FAIL: `ImportError: cannot import name 'nombrar_ausentes'`; summary lines without `adjudicatarios`; `KeyError: 'adjudicatarios'` in `_seccion`.
 
 - [ ] **Step 3: Implement the helper in `db/lectura.py`**
 
@@ -814,7 +814,7 @@ and in `_main`'s docstring "las funciones de `0018` una consulta a `to_regproced
 - [ ] **Step 5: Run the tests**
 
 Run: `uv run pytest tests/comandos/test_buscar.py tests/db/test_lectura.py tests/bdd/test_busqueda.py -q`
-Expected: PASS. If `tests/bdd/test_busqueda.py` asserts a four-count summary line, update its expected line the same way as item 3 of Step 1 (append ` · 0 adjudicatarios`, or the true count if its seeds contain matching `contrato` rows — compute it, do not guess).
+Expected: PASS. If `tests/bdd/test_busqueda.py` asserts a four-count summary line, update its expected line the same way as item 3 of Step 1 (append ` · 0 adjudicatarios`, or the true count if its seeds contain matching `contrato` rows; compute it, do not guess).
 
 - [ ] **Step 6: Mutation checks**
 
@@ -850,7 +850,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 **Interfaces:**
 - Consumes: `buscar_adjudicatarios(text)` (Task 1); `lectura.nombrar_ausentes` (Task 2).
 - Produces:
-  - `ficha.Unica(clave: str, sin_ficha: int = 0)`, `ficha.Candidatas(filas: tuple[tuple, ...], total: int, sin_ficha: int = 0)`, `ficha.Ninguna(sin_ficha: int = 0)` — defaults keep F1's `Unica("nif:X")` and `Ninguna()` equal to what they were.
+  - `ficha.Unica(clave: str, sin_ficha: int = 0)`, `ficha.Candidatas(filas: tuple[tuple, ...], total: int, sin_ficha: int = 0)`, `ficha.Ninguna(sin_ficha: int = 0)`: defaults keep F1's `Unica("nif:X")` and `Ninguna()` equal to what they were.
   - `Candidatas.filas`: tuples `(clave, nombre, grafias_concesiones, veces_concesiones, grafias_contratos, adjudicaciones)`; a ledger with no hit has `None` in both of its positions.
   - `comandos.ficha.informar(f: Ficha, *, aviso_sin_ficha: str | None = None) -> None`.
   - `comandos.ficha.linea_sin_ficha(texto: str, n: int) -> str`.
@@ -1052,7 +1052,7 @@ In `tests/bdd/test_ficha.py`, `_entonces_candidatas`: `'"zorzalera": 3 entidades
 - [ ] **Step 3: Run them and see them fail**
 
 Run: `uv run pytest tests/db/test_ficha.py tests/comandos/test_ficha.py tests/bdd/test_ficha.py -q`
-Expected: FAIL — `TypeError` on `Ninguna(sin_ficha=2)` / `Unica(..., sin_ficha=2)`, `AttributeError: linea_sin_ficha`, `Ninguna` for `"solo boe"`, old wording.
+Expected: FAIL: `TypeError` on `Ninguna(sin_ficha=2)` / `Unica(..., sin_ficha=2)`, `AttributeError: linea_sin_ficha`, `Ninguna` for `"solo boe"`, old wording.
 
 - [ ] **Step 4: Implement `db/ficha.py`**
 
@@ -1397,7 +1397,7 @@ def _entonces_sin_ficha_impresa(contexto):
     assert not any(l.startswith("#") for l in contexto["salida"])
 ```
 
-(`_sembrar_concesiones` fills every other column from its base row; check its signature in `tests/db/test_vistas.py` — if it requires `ayuda_equivalente`/`importe`, add `"ayuda_equivalente": Decimal("10.00"), "importe": Decimal("10.00")` and import `Decimal`.)
+(`_sembrar_concesiones` fills every other column from its base row; check its signature in `tests/db/test_vistas.py`; if it requires `ayuda_equivalente`/`importe`, add `"ayuda_equivalente": Decimal("10.00"), "importe": Decimal("10.00")` and import `Decimal`.)
 
 - [ ] **Step 3: Run it**
 
@@ -1418,7 +1418,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ### Task 5: Documentation and the full suite
 
 **Files:**
-- Modify: `PROGRESS.md` (header state line, suite line, new §32 inserted **above** §31)
+- Modify: `PROGRESS.md` (header state line, suite line, new §32 inserted above §31)
 - Modify: `AGENTS.md` (line 13's migration state; the `buscar` example comment at line 33)
 - Modify: `docs/superpowers/specs/estado-actual.md` (Built table row; a paragraph on `0024` unapplied)
 - Modify: `docs/superpowers/specs/postproceso/IMPLEMENTATION-ORDER.md` (a dated note under P3)
@@ -1445,7 +1445,7 @@ with psycopg.connect("postgresql://boe:boe@localhost:5433/boe") as c:
 EOF
 ```
 
-Expected: `(22,)` and `(None,)` — `0023` and `0024` unapplied. Do not run `buscar` or `ficha` against 5433: they would exit 2, which is the documented state, and nothing more is learned.
+Expected: `(22,)` and `(None,)`, so `0023` and `0024` are unapplied. Do not run `buscar` or `ficha` against 5433: they would exit 2, which is the documented state, and nothing more is learned.
 
 - [ ] **Step 3: Write `PROGRESS.md` §32, above §31**
 
@@ -1490,7 +1490,7 @@ seeded rows until the BOE backfill. C14 runs over the 30-contract fixture.
 <the exact line from Step 1>, offline on CPython 3.12.
 ```
 
-Fill both `<…>` placeholders with real output — never leave them in the file.
+Fill both `<…>` placeholders with real output, and never leave them in the file.
 
 Update the header: append to the `**State:**` paragraph, after F1's parenthesis,
 `*(2026-09-24: **unit P3b built** — BOE awardees searchable by name: `buscar_adjudicatarios` in migration `0024` (**written, unapplied on 5433**, with `0023`), a fifth corpus in `buscar`, and `ficha <texto>` across both ledgers merged by `clave`; masked hits one row per contract, never aggregated, never a dossier. §32.)*`
@@ -1511,7 +1511,7 @@ Expected: only the frozen `migraciones/0018_busqueda.sql` (not in the grep paths
 
 - [ ] **Step 6: Run the suite once more and commit**
 
-Run: `uv run pytest -q 2>&1 | tail -3` — the figure must match what §32 says.
+Run: `uv run pytest -q 2>&1 | tail -3`; the figure must match what §32 says.
 
 ```bash
 git add PROGRESS.md AGENTS.md docs/superpowers/specs/estado-actual.md docs/superpowers/specs/postproceso/IMPLEMENTATION-ORDER.md docs/superpowers/specs/2026-09-23-unidad-p3-busqueda-design.md docs/superpowers/specs/2026-09-23-unidad-f1-ficha-design.md

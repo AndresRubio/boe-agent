@@ -53,7 +53,9 @@ Las claves por defecto se cambian con `BOE_DEMO_CLAVE_ADMIN` (el dueño, `boe`),
 ## Los límites del chat (unidad G1)
 
 Opcionales, leídos por `comandos.web` al arrancar (y `BOE_DEMO_COSTE_MAXIMO` también por
-`comandos.evaluar_preguntas`); con un valor mal escrito sale con 2 y nombra la variable:
+`comandos.evaluar_preguntas`); con un valor mal escrito sale con 2 y nombra la variable. En la
+demo empaquetada, `docker-compose.demo.yml` los pasa a `web`: se ponen en la consola antes de
+`up`, y sin ponerlos llegan vacíos, que es el valor por defecto:
 
 - `BOE_DEMO_COSTE_MAXIMO` (`10000000`): el coste estimado del plan por encima del cual una
   consulta del modelo no corre; `0` apaga la puerta.
@@ -70,6 +72,13 @@ copia ya creada (volumen con datos) conserva los roles del fichero con el que ar
 que tenga `boe_demo_definidor` y los límites nuevos, `down -v` y `up`, o `roles_demo.sh`
 dentro del contenedor de `db`.
 
+Hasta el 2026-10-19 el contenedor veía `roles_demo.sql` y `roles_demo.sh` por dos montajes de
+un solo fichero. Cuando git reescribía el fichero (un `merge`, un `checkout`), el montaje se
+quedaba en el de antes y dentro ya no se encontraba (O-8). Desde ese día compose monta la carpeta
+`despliegue/` entera en `/despliegue`, y el contenedor ve siempre el fichero de hoy. Un contenedor
+creado antes sigue con los montajes viejos hasta que se recrea:
+`docker compose -f despliegue/docker-compose.demo.yml up -d db` (sin `down -v`, conserva los datos).
+
 ## La demo empaquetada (web + copia)
 
 `web` es la imagen de `despliegue/Dockerfile` (sin datos ni modelo dentro) y escucha en
@@ -82,22 +91,32 @@ docker compose -f despliegue/docker-compose.demo.yml up -d --build
 docker compose -f despliegue/docker-compose.demo.yml logs web | tail -5   # esperar "modelo … listo"
 ```
 
-El modelo es `boe-demo-gemma4:3ef39f777eb8` (DW-20): gemma4 con el prompt de la demo horneado
+El modelo es `boe-demo-gemma4:27f0f04ff1fd` (DW-20): gemma4 con el prompt de la demo horneado
 (DW-19), así que la web envía sólo la pregunta. `BOE_DEMO_MODELO` lo cambia. Si el modelo no
 existe en el Ollama del Mac, `web` sale con 2 y lo nombra. Se crea así, con la copia arriba:
 
 ```bash
 BOE_DEMO_DSN_CHAT=postgresql://boe_demo_chat:boe_demo_chat@localhost:5434/boe uv run python -m boe_agent.comandos.modelfile gemma4:latest > "$TMPDIR/Modelfile"
-ollama create boe-demo-gemma4:3ef39f777eb8 -f "$TMPDIR/Modelfile"
+ollama create boe-demo-gemma4:27f0f04ff1fd -f "$TMPDIR/Modelfile"
 ```
 
 La etiqueta es la huella del prompt: si el esquema o las reglas cambian, la huella cambia, `web`
 no arranca con el modelo viejo (sale con 2) y hay que hornear otro. Con el volumen vacío, el primer
 `up` restaura el volcado y aplica los roles antes de que `web` arranque.
 
+*2026-10-17, chat C1 a C8:* la huella pasó a `6e4150687978`. Su `roles_demo.sql` da al chat
+`v_anuncio_publicado` (`0033`), así que la copia ha de venir de un volcado de 5433 con `0033` a
+`0036` aplicadas y la proyección del BOE rehecha (O-7): primero eso, después un volcado nuevo en
+`despliegue/datos/`, `down -v`, `up -d db` y `up -d --build web` con el modelo nuevo horneado. Una
+copia anterior no toma los roles nuevos, y el modelo de la huella anterior ya no arranca.
+
+*2026-10-18, segunda ronda del prompt (C9):* la huella pasó a `27f0f04ff1fd`. Cambian una regla nueva, otra
+reescrita, una descripción y un ejemplo, no los roles ni las vistas: la misma copia sirve, y basta
+hornear el modelo nuevo.
+
 Para parar: `docker compose -f despliegue/docker-compose.demo.yml down` (sin `-v`) quita los
 contenedores y guarda la copia; `stop web` sólo para la web. Para descargar el modelo del
-Ollama: `curl -s http://localhost:11434/api/generate -d '{"model":"boe-demo-gemma4:3ef39f777eb8","keep_alive":0}'`.
+Ollama: `curl -s http://localhost:11434/api/generate -d '{"model":"boe-demo-gemma4:27f0f04ff1fd","keep_alive":0}'`.
 
 ## En AWS
 

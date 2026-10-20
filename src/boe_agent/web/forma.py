@@ -90,7 +90,13 @@ ETIQUETAS_ALTO_ES_BUENO = ("ventanas del mes barridas", "completitud del sumario
 #: - `dinero en lotes compartidos` y `lote con varios adjudicatarios`: dicen cómo están hechos los
 #:   lotes del BOE (un acuerdo marco adjudica un lote a varias empresas), no que falte o falle un
 #:   dato. Un 35 % de dinero en lotes compartidos no es un 35 % de algo mal cargado.
-ETIQUETAS_NEUTRAS = ("descartes de L0", "dinero en lotes compartidos", "lote con varios adjudicatarios")
+#: - `concesiones en las 20 filas` (A6, `retrasos`): cuánto del mes enseña la tabla por
+#:   convocante cuando se corta, no un defecto.
+#: - `marca PYME` (A3b, `adjudicatario sin marca PYME` y la línea de la ficha): el BOE no
+#:   publica un "no", así que en una adjudicación sin la marca el anuncio no lo dice de ese
+#:   adjudicatario, y no es un dato que falte. Un 46 % en rojo se leería como un 46 % mal cargado (diseño A2b+A3b DAb-2).
+ETIQUETAS_NEUTRAS = ("descartes de L0", "dinero en lotes compartidos", "lote con varios adjudicatarios",
+                     "concesiones en las 20 filas", "marca PYME")
 
 #: Los libros que encabezan una etiqueta de `v_cobertura` (`libro/figura…`).
 LIBROS = ("concesiones", "contratos")
@@ -110,7 +116,13 @@ _SIN_FILAS = re.compile(r"^(?P<sangria> *)(?P<nota>\(sin filas\))$")
 #: Una columna de cabecera: un nombre de columna, o el par `etiqueta =
 #: numerador/denominador` con que `metricas` nombra una cuota.
 _COLUMNA = re.compile(r"^[a-z0-9_]+(?: = [a-z0-9_]+/[a-z0-9_]+)?$")
-_GRUPO = re.compile(r"^(?P<nombre>[^ :][^:]*?)(?P<libro> \[[^\]]+\])?(?P<dos>:)(?P<ninguna> \(ninguna\))?$")
+#: Un grupo: `nombre:`, `nombre [libro]:`, `nombre: (ninguna)`, y con una
+#: aclaración entre paréntesis tras el libro (`compañeras [libro] (de todo lo
+#: cargado, no sólo del periodo):`, A8), que es su nota.
+_GRUPO = re.compile(
+    r"^(?P<nombre>[^ :][^:]*?)(?P<libro> \[[^\]]+\])?(?P<aclaracion> \([^()]*\))?(?P<dos>:)"
+    r"(?P<ninguna> \(ninguna\))?$"
+)
 _LISTA = re.compile(r"^  [^ ]")
 _RESUMEN = re.compile(
     r'^(?P<consulta>".*")(?P<dos>: )(?P<cuentas>[0-9]+ [^ ·]+(?: · [0-9]+ [^ ·]+)*)$'
@@ -137,8 +149,7 @@ def _linea(texto: str, partes: list[Parte]) -> Linea:
     la prueba de la unión sobre las líneas de todas las páginas, y un
     arreglo silencioso aquí (volver a una sola parte) le escondería el
     fallo."""
-    partes = tuple(p for p in partes if p.texto)
-    return Linea(texto=texto, partes=partes, nivel=_nivel(texto))
+    return Linea(texto=texto, partes=tuple(p for p in partes if p.texto), nivel=_nivel(texto))
 
 
 def _con_sangria(texto: str) -> tuple[list[Parte], str]:
@@ -253,6 +264,8 @@ def _partes_grupo(m: re.Match) -> list[Parte]:
     partes = [Parte(m["nombre"], "titulo")]
     if m["libro"]:
         partes += [Parte(" [", "sep"), Parte(m["libro"][2:-1], "libro"), Parte("]", "sep")]
+    if m["aclaracion"]:
+        partes += [Parte(" ", "sep"), Parte(m["aclaracion"][1:], "nota")]
     partes.append(Parte(m["dos"], "sep"))
     if m["ninguna"]:
         partes += [Parte(" ", "sep"), Parte(m["ninguna"][1:], "nota")]
@@ -340,7 +353,8 @@ def formar(lineas: Iterable[str]) -> list[Bloque]:
        una línea con ` · ` y sangría → fila de la tabla abierta, o su
        cabecera si sus celdas son nombres de columna y se espera una, o la
        primera fila de una tabla sin cabecera si no empieza por `etiqueta: `;
-    6. `grupo:`, `grupo: (ninguna)`, `grupo [libro]:` sin sangría → `grupo`;
+    6. `grupo:`, `grupo: (ninguna)`, `grupo [libro]:`, `grupo [libro]
+       (aclaración):` sin sangría → `grupo`;
     7. dos espacios de sangría → fila de `lista` (las seguidas, un bloque);
     8. `"q": N a · N b · …` → `resumen`;
     9. `AVISO: …` → `aviso`, con las líneas sin sangría que le siguen y que
@@ -417,16 +431,18 @@ def formar(lineas: Iterable[str]) -> list[Bloque]:
             continue
         if _es_linea_de_tabla(texto):
             abierta = tabla is not None and tabla.nivel == _nivel(texto) and tabla.pie is None
-            vacia_aun = abierta and tabla.cabecera is None and not tabla.filas
+            vacia_aun = abierta and tabla is not None and tabla.cabecera is None and not tabla.filas
             if (vacia_aun or (not abierta and espera_cabecera)) and _es_cabecera(texto):
                 if not abierta:
                     cerrar()
                     tabla = _Tabla(_nivel(texto))
+                assert tabla is not None  # `abierta` exige una tabla, y si no lo estaba se acaba de abrir
                 tabla.cabecera = _linea(texto, _celdas(texto, "columna"))
                 tabla.lineas.append(tabla.cabecera)
                 espera_cabecera = False
                 continue
             if abierta:
+                assert tabla is not None  # `abierta` exige una tabla
                 fila = _linea(texto, _celdas(texto, "celda"))
                 tabla.filas.append(fila)
                 tabla.lineas.append(fila)

@@ -1,0 +1,66 @@
+# nif:G73038457  G73038457 FUNDACION DIAGRAMA INTERVENCION  · tipo sin_animo_lucro
+grafías de concesiones (6): G73038457 FUNDACION DIAGRAMA INTERVENCION ×5 · G73038457 FUNDACION DIAGRAMA   ×1 · G73038457 FUNDACION DIAGRAMA INTERVENCION PSICOSCIAL ×1 · G73038457 FUNDACION DIAGRAMA INTERVENCION PSICOSOCIAL ×1 · G73038457 FUNDACION DIAGRAMA-INTERVENCION PSICOSOC IAL ×1 · G73038457 FUND DIAGRAMA-INTERVENCION PSICOSOCIAL ×1
+## concesiones: 10 vigentes · 655797.65 ayuda_equivalente · 2025-01-03..2025-02-28
+   por convocante (6 filas)
+   nivel1 · nivel2 · nivel3 · concesiones · ayuda_equivalente
+   AUTONOMICA · CASTILLA-LA MANCHA · VICECONSEJERÍA DE PROMOCIÓN DE LA AUTONOMÍA Y ATENCIÓN A LA DEPENDENCIA · 5 · 348755
+   AUTONOMICA · CIUDAD AUTÓNOMA DE MELILLA · CONSEJERÍA DE POLÍTICAS SOCIALES Y SALUD PÚBLICA · 1 · 229545.52
+   AUTONOMICA · CANTABRIA · CONSEJERÍA DE EDUCACIÓN, FORMACIÓN PROFESIONAL Y UNIVERSIDADES · 1 · 26400
+   AUTONOMICA · ANDALUCÍA · CONSEJERÍA DE INCLUSIÓN SOCIAL, JUVENTUD, FAMILIAS E IGUALDAD · 1 · 26219.96
+   AUTONOMICA · EXTREMADURA · SERVICIO EXTREMEÑO PÚBLICO DE EMPLEO (SEXPE) · 1 · 24705
+   AUTONOMICA · COMUNITAT VALENCIANA · SECRETARÍA AUTONÓMICA DE AGRICULTURA, GANADERÍA Y PESCA · 1 · 172.17
+   por convocatoria (6 filas)
+   id_convocatoria · convocatoria · concesiones · ayuda_equivalente
+   996313 · Resolución de 04/11/2024: convocatoria ayudas SEPAP 2025 · 5 · 348755
+   985764 · Orden 2024002715 - 03/09/2024 - Convocatoria concurrencia competitiva  para el año 2024 de subvenci… · 1 · 229545.52
+   992791 · Subvenciones para entidades privadas sin ánimo de lucro para el desarrollo de programas de Formació… · 1 · 26400
+   979656 · Orden de 30 de julio de 2024,de la Consej. de Inc. Soc.,Juventud, Familias e Igualdad, conv. subv.,… · 1 · 26219.96
+   1007829 · Subvención 2025 a empresas y entidades sin ánimo de lucro para acciones Reskilling/Upskilling en se… · 1 · 24705
+   967615 · Resolución de la Conselleria de Agricultura, Ganadería y Pesca, por la que se convocan para el ejer… · 1 · 172.17
+## contratos: nif_adjudicatario = G73038457 · 0 vigentes
+   (sin filas)
+## cobertura
+periodo barrido [concesiones]:
+concesiones/ventanas del mes barridas/2025-01: 31/31 = 100.000%  [dias del mes de concesion]
+concesiones/ventanas del mes barridas/2025-02: 28/28 = 100.000%  [dias del mes de concesion]
+concesiones/ventanas del mes barridas/2026-09: 3/30 = 10.000%  [dias del mes de concesion]
+periodo observado [contratos]: 51 ventanas con sumario, 2025-01-01..2025-02-28
+compañeras:
+concesiones/bandera blanda: 0/91236 = 0.000%  [concesiones vigentes]
+concesiones/beneficiario sin fila en entidad: 0/87854 = 0.000%  [concesiones vigentes con NIF]
+concesiones/beneficiario sin tipo de entidad: 2058/58584 = 3.513%  [entidades con NIF]
+concesiones/convocatoria sin ruta clasificada: 0/3163 = 0.000%  [convocatorias con concesiones vigentes]
+concesiones/cuarentena: 0/91236 = 0.000%  [registros de BDNS intentados (con concesion vigente o cuarentena abierta, cada uno una vez)]
+concesiones/cuarentena con concesion vigente: 0/0 = sin denominador  [registros de BDNS en cuarentena abierta (con concesion vigente: una version anterior del registro que sigue en L1)]
+concesiones/descartes de L0: 3962781/4054597 = 97.736%  [registros recibidos de BDNS]
+concesiones/dias en dead_letter: 0/59 = 0.000%  [dias encolados de BDNS]
+concesiones/dinero de beneficiario sin tipo: 56573502.63/4755065909.32 = 1.190%  [euros de ayuda_equivalente vigentes con fila en entidad]
+concesiones/dinero de convocatoria sin ruta: 0/4845092115.84 = 0.000%  [euros de ayuda_equivalente vigentes]
+concesiones/dinero no atribuido: 90026206.52/4845092115.84 = 1.858%  [euros de ayuda_equivalente vigentes]
+concesiones/dinero retirado: 208462/4845300577.84 = 0.004%  [euros de ayuda_equivalente de la ultima version de cada registro visto]
+concesiones/no atribuidos: 3382/91236 = 3.707%  [concesiones vigentes]
+concesiones/registros retirados: 2/91238 = 0.002%  [registros de BDNS vistos alguna vez (cod_concesion distintos)]
+concesiones/retraso negativo: 0/91236 = 0.000%  [concesiones vigentes]
+concesiones/sin convocante en la dimension: 0/91236 = 0.000%  [concesiones vigentes]
+concesiones/ventanas de L0 sin reflejo en L1: 3/62 = 4.839%  [ventanas de BDNS con paginas en L0 (compara cuantos registros tiene su recorte vigente con cuantos tiene L1, concesion vigente o cuarentena abierta: dos errores que se compensan no se ven)]
+contratos/adjudicatario sin clave: 165/1648 = 10.012%  [contratos vigentes]
+contratos/comprador sin dominio mapeado: 107/185 = 57.838%  [organos vigentes]
+contratos/comprador sin fila en organo: 0/1648 = 0.000%  [contratos vigentes]
+contratos/contrato sin comprador: 0/1648 = 0.000%  [contratos vigentes]
+contratos/contrato sin fecha de publicación: 0/1648 = 0.000%  [contratos vigentes (sin anuncio en L0: fuera de todo periodo)]
+contratos/cuarentena: 0/1238 = 0.000%  [anuncios del BOE intentados (con contrato vigente o cuarentena abierta, cada uno una vez)]
+contratos/cuarentena con contrato vigente: 0/0 = sin denominador  [anuncios en cuarentena abierta (con algun contrato vigente: lotes escritos en esta u otra pasada, o versiones anteriores que siguen vigentes)]
+contratos/dias en dead_letter: 0/59 = 0.000%  [dias encolados del BOE]
+contratos/dinero en lotes compartidos: 705232174.00/2029756308.06 = 34.745%  [euros adjudicados vigentes, una vez por lote (un lote compartido sin ninguna clave cuenta en dinero sin clave)]
+contratos/dinero retirado: 0/2029756308.06 = 0.000%  [euros adjudicados vigentes una vez por lote, mas los de la ultima version de cada lote retirado]
+contratos/dinero sin clave: 305883832.99/2029756308.06 = 15.070%  [euros adjudicados vigentes, una vez por lote]
+contratos/formalizaciones de L0 sin contrato ni cuarentena: 0/1238 = 0.000%  [anuncios del BOE en L0 cuya ultima observacion es una formalizacion (la modalidad que lee el parser)]
+contratos/lote adjudicado en 0,00 euros: 33/1541 = 2.141%  [lotes vigentes]
+contratos/lote con varios adjudicatarios: 21/1541 = 1.363%  [lotes vigentes]
+contratos/lote sin procedimiento: 246/1541 = 15.964%  [lotes vigentes]
+contratos/registros retirados: 0/1648 = 0.000%  [adjudicaciones del BOE vistas alguna vez (documento, lote y adjudicatario)]
+contratos/ventanas cuya última observación es fallo: 0/59 = 0.000%  [ventanas del BOE observadas]
+AVISO: concesiones y contratos son dos libros y aquí no se suman nunca.
+Las cifras cubren sólo los periodos de arriba: fuera de ellos no hay
+"cero", hay "no mirado".
+Las cifras son compromisos (concesiones otorgadas, contratos formalizados), no pagos: lo concedido o adjudicado no es lo que llegó a pagarse.

@@ -7,7 +7,7 @@ from boe_agent.comandos import web
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.pregunta import instrucciones
 from boe_agent.pregunta.traductor import (
-    Mensaje, ModeloNoResponde, SalidaNoValida, Traduccion,
+    ModeloNoResponde, SalidaNoValida, Traduccion,
 )
 
 
@@ -76,6 +76,8 @@ def entorno(monkeypatch):
     monkeypatch.setattr(web, "conectar", lambda dsn: conexion)
     monkeypatch.setattr(web.esquema, "texto_del_esquema", lambda conn: "E")
     monkeypatch.setattr(web, "prompt_del_modelo", lambda url, modelo: ("", ()))  # nada horneado
+    from boe_agent.web import app as web_app
+    monkeypatch.setattr(web_app, "leer_periodo_cargado", lambda conn: ("## periodo: x",))
     return conexion
 
 
@@ -232,4 +234,61 @@ def test_main_sale_con_dos_si_a_la_copia_le_falta_esquema(entorno, monkeypatch, 
         web._main([])
     assert exc.value.code == 2
     assert "el chat no ve: concesion" in capsys.readouterr().err
+    assert entorno.cerrada
+
+
+# --- B8: el periodo de los datos se lee una vez, al arrancar, con el rol de las páginas ---
+
+
+def _configuraciones(monkeypatch):
+    import uvicorn
+
+    from boe_agent.web import app as web_app
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: None)
+    configuraciones = []
+    monkeypatch.setattr(web_app, "crear_app",
+                        lambda config: configuraciones.append(config) or object())
+    return configuraciones
+
+
+def test_main_lee_el_periodo_una_vez_con_el_rol_de_las_paginas(entorno, monkeypatch):
+    from boe_agent.web import app as web_app
+
+    _con_modelo(monkeypatch, Traduccion("SELECT 1", "x", "{}", 6000))
+    configuraciones = _configuraciones(monkeypatch)
+    abiertas = []
+
+    def conectar(dsn):
+        abiertas.append((dsn, _Conexion()))
+        return abiertas[-1][1]
+
+    lecturas = []
+    monkeypatch.setattr(web, "conectar", conectar)
+    monkeypatch.setattr(web_app, "leer_periodo_cargado",
+                        lambda conn: lecturas.append(conn) or ("## periodo: leído",))
+    web._main([])
+    (config,) = configuraciones
+    assert config.periodo == ("## periodo: leído",)
+    (paginas,) = [conn for dsn, conn in abiertas if dsn == "dsn-paginas"]
+    assert lecturas == [paginas] and paginas.cerrada
+
+
+@pytest.mark.parametrize("fallo, mensaje", (
+    (EsquemaIncompleto("faltan: v_cobertura"), "faltan: v_cobertura"),
+    (psycopg.OperationalError("connection refused"), "no se puede conectar a la copia"),
+))
+def test_main_sale_con_dos_si_el_periodo_no_se_puede_leer(entorno, monkeypatch, capsys,
+                                                         fallo, mensaje):
+    from boe_agent.web import app as web_app
+
+    def falla(conn):
+        raise fallo
+
+    monkeypatch.setattr(web_app, "leer_periodo_cargado", falla)
+    import uvicorn
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: pytest.fail("no debía servir"))
+    with pytest.raises(SystemExit) as exc:
+        web._main([])
+    assert exc.value.code == 2
+    assert mensaje in capsys.readouterr().err
     assert entorno.cerrada

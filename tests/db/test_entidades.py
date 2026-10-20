@@ -14,13 +14,23 @@ de esta unidad **no tienen ni una sola instancia natural** en
 `tests/fixtures/concesiones_2026-09-03.json` (cero registros sin NIF, cero
 NIF con prefijo `U`, sobre 291 organizaciones). Un test que afirmara «la
 cuota de no atribuidos es 0 %» sobre esa población pasaría para siempre y
-no vigilaría nada.
+no vigilaría nada. *(2026-10-16, E13: no es la regla 6 de `_constraints.md`,
+que pide denominador y población para toda cifra publicada; la obligación
+de decirlo está en «El defecto de la casa» de esa misma nota y en «El riesgo
+específico de esta unidad» del PLAN, copiados en
+`docs/superpowers/notas-citadas/unidad-5-entidades/`.)*
 
 | fixtura | lo que ejercita aquí | cifra que la hace falsificable |
 |---|---|---|
 | `concesiones_nif_Q2866001G.json` | un NIF bajo muchas grafías -> **una** entidad | 1.925 registros, 1 `idPersona` |
 | `concesiones_nif_U02560001.json` | la bandera de UTE con prefijo real | 180 registros, `forma_juridica = 'U'` |
 | `organizaciones_2025-11-20.json` | la cuota de no atribuidos **distinta de cero** | 144 de 2.739 = 5,257 % |
+
+Los tres criterios mismos -- una entidad por NIF, la bandera de UTE y las
+cifras de la cuota -- los afirman desde la Decisión B (2026-10-14) los
+escenarios de `tests/bdd/test_entidades.py`, sobre estas mismas fixturas; los
+tests de aquí que los repetían se fueron. Las tres siguen siendo aquí la
+población de las guardas, la retención y el resto.
 
 **Ningún test de este fichero afirma un número de grafías.** 42 era una
 propiedad de una ventana móvil y el histórico completo da 133; el criterio
@@ -56,11 +66,9 @@ from urllib.parse import urlsplit, urlunsplit
 
 import psycopg
 import pytest
-from tests.apoyo.escaner_red import nombres_de_red_importados
 
 from boe_agent.db import entidades
 from boe_agent.comandos import entidades as comando_entidades
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.dominio import tipo_entidad as dominio_tipo_entidad
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.parseo.concesiones import (
@@ -252,10 +260,9 @@ def _beneficiarios_vigentes(conn) -> set[str]:
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0008)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 @pytest.fixture
@@ -270,85 +277,6 @@ def dia_sin_nif(conn):
     return conn
 
 
-# --- el criterio de aceptación -----------------------------------------------
-
-
-class TestUnaSolaEntidadBajoTodasSusGrafias:
-    """El criterio de la unidad: `Q2866001G` resuelve a **exactamente una**
-    entidad a través de todas sus grafías observadas, sean las que sean.
-
-    Población: `concesiones_nif_Q2866001G.json`, 1.925 registros verbatim
-    de las 5.867 concesiones del histórico, capturadas con `nifCif` (filtro
-    probado diferencialmente antes de capturar). Sobre la fixtura vieja
-    este criterio tenía 4 registros y 1 grafía: no podía fallar.
-    """
-
-    def test_todas_las_grafias_caen_en_una_sola_entidad(self, cruz_roja):
-        entidades.proyectar_entidades(cruz_roja)
-        filas = _entidades(cruz_roja)
-        assert len(filas) == 1, (
-            f"el criterio de la unidad es UNA entidad; hay {len(filas)}: "
-            f"{sorted(filas)[:5]}"
-        )
-        (entidad,) = filas.values()
-        assert entidad["nif"] == "Q2866001G"
-        assert entidad["forma_juridica"] == "Q"
-        assert entidad["es_ute"] is False
-
-    def test_ninguna_grafia_observada_se_pierde(self, cruz_roja):
-        """La relación, no el número: el conjunto de grafías retenidas es
-        exactamente el de `beneficiario_raw` distintos de `concesion`
-        vigente. Afirmar «133» ataría el test a una ventana de la fuente
-        (42 en 2026-YTD, 100 en 2025, 133 en el histórico); afirmar la
-        relación no caduca nunca."""
-        entidades.proyectar_entidades(cruz_roja)
-        observadas = _beneficiarios_vigentes(cruz_roja)
-        retenidas = {nombre for _, nombre, _ in _grafias(cruz_roja)}
-        assert retenidas == observadas
-        # Control positivo: la población tiene que traer MUCHAS grafías, o
-        # este test pasaría sobre una fixtura de una sola y no vigilaría
-        # nada. No se afirma cuántas, sólo que no es trivial.
-        assert len(observadas) > 1
-
-    def test_las_veces_suman_las_concesiones_vigentes(self, cruz_roja):
-        """`veces` cuenta filas vigentes, así que la suma sobre las grafías
-        de una entidad es el número de concesiones vigentes que la
-        nombran. Sin esto, `veces` podría ser cualquier cosa monótona y el
-        resto de la clase seguiría en verde."""
-        entidades.proyectar_entidades(cruz_roja)
-        with cruz_roja.cursor() as cur:
-            cur.execute("SELECT count(*) FROM concesion WHERE valid_to IS NULL")
-            (vigentes,) = cur.fetchone()
-        assert sum(_grafias(cruz_roja).values()) == vigentes
-
-    def test_la_entidad_lleva_el_id_persona_de_la_fuente(self, cruz_roja):
-        """La otra mitad de la comprobación cruzada: la fuente agrupa esas
-        mismas grafías bajo un solo `idPersona`, y la fila lo guarda al
-        lado del NIF."""
-        entidades.proyectar_entidades(cruz_roja)
-        (entidad,) = _entidades(cruz_roja).values()
-        with cruz_roja.cursor() as cur:
-            cur.execute(
-                "SELECT DISTINCT id_persona FROM concesion WHERE valid_to IS NULL"
-            )
-            observados = {f[0] for f in cur.fetchall()}
-        assert observados == {entidad["id_persona"]}
-
-
-class TestBanderaDeUte:
-    """`U02560001`: una UTE real con 180 concesiones. La fixtura vieja trae
-    cero NIF con prefijo `U` sobre 291 organizaciones, y una UTE declarada
-    a mano fabricaría exactamente el prefijo que la bandera lee."""
-
-    def test_una_ute_real_sale_marcada(self, conn):
-        _sembrar(conn, _concesiones(F_UTE))
-        entidades.proyectar_entidades(conn)
-        (entidad,) = _entidades(conn).values()
-        assert entidad["nif"] == "U02560001"
-        assert entidad["forma_juridica"] == "U"
-        assert entidad["es_ute"] is True
-
-
 # --- la cuota de no atribuidos ------------------------------------------------
 
 
@@ -359,74 +287,18 @@ class TestCuotaDeNoAtribuidos:
     `organizaciones_2025-11-20.json`: 144 de 2.739 organizaciones del día
     sin NIF español extraíble = 5,257 %. La fixtura vieja da 0/291 y lo
     seguirá dando: un test sobre ella pasaría con la cuota cableada a cero.
+
+    Las cifras de esa población -- 144 de 2.739, no cero, con su población;
+    los no atribuidos uno por `idPersona`, ninguno con un NIF, una
+    `forma_juridica` o un `es_ute` fabricados; el dinero sobre
+    `ayuda_equivalente` -- las afirman los tres escenarios de
+    `tests/bdd/features/unidades/unidad-5-la-cuota-de-no-atribuidos-es-computable.feature`,
+    recontadas contra `concesion`. Los seis tests de aquí que las repetían
+    se fueron con la Decisión B (2026-10-14). Quedan los dos que ningún
+    escenario ve: el numerador del dinero sobre una fila donde `importe` y
+    `ayuda_equivalente` divergen, y que `ResultadoEntidades` publique las
+    mismas cuotas que sus funciones.
     """
-
-    def test_la_cuota_es_la_medida_en_la_fixtura(self, dia_sin_nif):
-        declarada = _cargar(F_DIA_SIN_NIF)["cuota_no_atribuidos"]
-        cuota = entidades.cuota_de_no_atribuidos(dia_sin_nif)
-        assert cuota.numerador == declarada["numerador"]
-        assert cuota.denominador == declarada["denominador"]
-        assert round(cuota.porcentaje, 3) == declarada["porcentaje"]
-
-    def test_la_cuota_no_es_cero_en_esta_poblacion(self, dia_sin_nif):
-        """El control positivo que exige `_constraints.md`: sobre esta
-        población el numerador **no** es cero, así que un cero cableado se
-        vería. Sobre la fixtura vieja este mismo test pasaría con cualquier
-        implementación."""
-        cuota = entidades.cuota_de_no_atribuidos(dia_sin_nif)
-        assert cuota.numerador > 0
-        assert 0 < cuota.porcentaje < 100
-
-    def test_la_cuota_nombra_su_poblacion(self, dia_sin_nif):
-        """Una cifra sin el nombre de su población no afirma nada
-        comprobable: 505/600 sobre el día entero son 199/291 sobre las
-        organizaciones, y confundirlas ya costó una decisión."""
-        cuota = entidades.cuota_de_no_atribuidos(dia_sin_nif)
-        assert isinstance(cuota.poblacion, str) and cuota.poblacion.strip()
-
-    def test_los_no_atribuidos_no_se_funden_en_un_solo_cubo(self, dia_sin_nif):
-        """La decisión O2 del propietario: una entidad por `idPersona`, no
-        una entidad sintética por fuente. Sobre este día eso son 31
-        entidades distintas que la propia BDNS separa 1:1; fundirlas
-        enterraría, entre otras, las 114 concesiones de una sola aerolínea."""
-        entidades.proyectar_entidades(dia_sin_nif)
-        with dia_sin_nif.cursor() as cur:
-            cur.execute(
-                "SELECT count(DISTINCT id_persona) FROM concesion "
-                "WHERE valid_to IS NULL AND nif_beneficiario IS NULL"
-            )
-            (esperadas,) = cur.fetchone()
-        sin_nif = [e for e in _entidades(dia_sin_nif).values() if e["nif"] is None]
-        assert len(sin_nif) == esperadas > 1
-
-    def test_ninguna_entidad_sin_nif_lleva_un_nif_fabricado(self, dia_sin_nif):
-        entidades.proyectar_entidades(dia_sin_nif)
-        sin_nif = [e for e in _entidades(dia_sin_nif).values() if e["nif"] is None]
-        assert sin_nif
-        for entidad in sin_nif:
-            assert entidad["clave"].startswith("idp:")
-            assert entidad["forma_juridica"] is None
-            assert entidad["es_ute"] is None
-
-    def test_el_dinero_no_atribuido_tambien_es_computable(self, dia_sin_nif):
-        """`05-scope-rules.md` publica la cuota **junto a los rankings de
-        entidades**, y lo que un ranking ordena es dinero. El numerador se
-        comprueba contra la suma que la propia tabla sostiene, no contra un
-        número escrito aquí."""
-        cuota = entidades.cuota_de_dinero_no_atribuido(dia_sin_nif)
-        # **m-4 de la revisión.** La versión anterior copiaba el `SELECT ...
-        # FILTER` literal del módulo y comparaba las dos copias: eso detecta
-        # que el módulo se aparte de la copia, no que la copia sea correcta.
-        # Ahora el oráculo es independiente -- se suma en Python sobre las
-        # `Concesion` que salieron del parser, sin pasar por SQL.
-        concesiones = _concesiones(F_DIA_SIN_NIF)
-        numerador = sum(
-            (c.ayuda_equivalente for c in concesiones if c.nif_beneficiario is None),
-            Decimal(0),
-        )
-        denominador = sum((c.ayuda_equivalente for c in concesiones), Decimal(0))
-        assert (cuota.numerador, cuota.denominador) == (numerador, denominador)
-        assert cuota.numerador > 0
 
     def test_el_numerador_del_dinero_lee_ayuda_equivalente_y_no_importe(self, conn):
         """**Hallazgo de la mutación R14 de esta ronda, y era mío.**
@@ -518,9 +390,15 @@ class TestLaPoblacionDeO1_3:
     def test_se_cuenta_y_no_aborta(self, conn):
         conn = self._con_un_nif_de_persona_fisica(conn)
         resultado = entidades.proyectar_entidades(conn)
+        # O1: la fila se conserva, clavada por su NIF y sin forma jurídica.
+        # Lo que sigue siendo absoluto es no desenmascarar lo que la fuente
+        # ocultó, y eso lo imponen las dos CHECK de máscara del esquema.
+        filas = _entidades(conn)
+        assert "nif:K2866001G" in filas
+        assert filas["nif:K2866001G"]["forma_juridica"] is None
         cuota = resultado.cuota_nif_sin_forma_juridica
         assert cuota.numerador == 1
-        assert cuota.denominador == len(_entidades(conn))
+        assert cuota.denominador == len(filas)
         assert cuota.poblacion.strip()
 
     def test_sin_ella_el_numerador_es_cero(self, conn):
@@ -530,16 +408,6 @@ class TestLaPoblacionDeO1_3:
         _sembrar(conn, _concesiones(F_UTE))
         resultado = entidades.proyectar_entidades(conn)
         assert resultado.cuota_nif_sin_forma_juridica.numerador == 0
-
-    def test_la_fila_se_conserva_con_su_nombre(self, conn):
-        """O1: se conserva tal cual, con el nombre. Lo que sigue siendo
-        absoluto es no desenmascarar lo que la fuente ocultó, y eso lo
-        imponen las dos CHECK de máscara del esquema."""
-        conn = self._con_un_nif_de_persona_fisica(conn)
-        entidades.proyectar_entidades(conn)
-        filas = _entidades(conn)
-        assert "nif:K2866001G" in filas
-        assert filas["nif:K2866001G"]["forma_juridica"] is None
 
 
 # --- la referencia que sustituye a la FOREIGN KEY -----------------------------
@@ -581,7 +449,8 @@ class TestNombrePreferido:
     """Por frecuencia sobre **cadenas exactas**, jamás por parecido. Y con
     el empate roto de forma determinista: dos ejecuciones sobre los mismos
     datos tienen que dar el mismo `nombre_preferido`, o la dimensión no es
-    recomputable -- que es su única justificación."""
+    recomputable -- que es su única justificación. Las dos pasadas las
+    compara enteras, nombre incluido, `TestIdempotencia`."""
 
     def test_gana_la_grafia_mas_frecuente(self, cruz_roja):
         entidades.proyectar_entidades(cruz_roja)
@@ -596,12 +465,6 @@ class TestNombrePreferido:
         # de «cualquiera».
         segundas = sorted(grafias.values(), reverse=True)
         assert segundas[0] > segundas[1]
-
-    def test_dos_ejecuciones_dan_el_mismo_nombre(self, cruz_roja):
-        entidades.proyectar_entidades(cruz_roja)
-        primera = _entidades(cruz_roja)
-        entidades.proyectar_entidades(cruz_roja)
-        assert _entidades(cruz_roja) == primera
 
     def test_el_empate_se_rompe_igual_en_las_dos_bases(self, conn):
         """Un empate real, fabricado a propósito: dos grafías con el mismo
@@ -1258,7 +1121,18 @@ class TestDerivaEntreNifEIdPersona:
 
 
 class TestSinRedEstructural:
-    """Que este fichero no nombre un cliente HTTP en sus imports.
+    """Que ninguna función pública de la dimensión reciba un cliente HTTP.
+
+    Que el módulo no nombre ninguno en sus imports lo afirmaba esta clase
+    hasta la Decisión B (2026-10-14), con el escáner sobre el fuente de
+    `db/entidades.py` y sobre nueve fragmentos sueltos. Las dos cosas las
+    repite otro test que se queda: el barrido de todo `db/` en
+    `tests/apoyo/test_escaner_red.py::TestFormasPermitidas::test_los_modulos_de_produccion_que_no_deben_hablar_con_la_red_pasan_limpios`
+    (rojo con `import socket` y con `import httpx` pegados en el módulo) y la
+    tabla de verdad de `TestFormasDetectadas` en ese mismo fichero. Las
+    firmas no las mira nadie más: un `cliente=None` en `cuota_de_utes` o en
+    `comandos.entidades._main` pone rojo este test y ninguno de `tests/apoyo`
+    ni de `tests/guardas`.
 
     **Lo que esta clase NO da, dicho aquí para que nadie lo herede mal**
     (M-1 de la revisión): no es «ni una llamada de red». Mirar imports no
@@ -1269,46 +1143,9 @@ class TestSinRedEstructural:
     que sí cubre eso es `TestNiUnaLlamadaDeRed`, más abajo, y es de
     conducta.
 
-    El escáner en sí (`nombres_de_red_importados`) ya no se define aquí.
-    La tarea 6 lo arregló en este mismo fichero -- `socket` y el prefijo
-    `http.`, con la medición delante: la versión anterior prohibía
-    `{http, httpx}` por el ÚLTIMO segmento y dejaba pasar `import socket`,
-    `from socket import socket as _sock` e `import http.client`; pegado
-    ese alias en `src/boe_agent/db/entidades.py`, este fichero entero se
-    quedó en **65 passed** -- pero lo arregló **pegando una copia más**
-    de la misma regla en vez de corregir la original de
-    `tests/comandos/test_proyeccion.py`, que se quedó atrás durante dos unidades
-    (instancia #21 de `PROGRESS.md` §13). La limpieza de la unidad 5
-    consolidó esa copia, la de aquí y la de `tests/bdd/test_entidades.py`
-    en `tests/apoyo/escaner_red.py`, que es de donde viene la función ahora."""
-
-    def test_el_modulo_no_importa_httpx_ni_boe_agent_http(self):
-        codigo = Path(entidades.__file__).read_text(encoding="utf-8")
-        assert nombres_de_red_importados(codigo) == []
-
-    @pytest.mark.parametrize(
-        "fragmento",
-        [
-            "import httpx",
-            "import boe_agent.red.cliente",
-            "from boe_agent.red import cliente",
-            "from boe_agent.red.cliente import Cliente",
-            "from .http import Cliente",
-            "from boe_agent.red.cliente import Cliente as _c",
-            "import socket",
-            "from socket import socket as _sock",
-            "import http.client",
-        ],
-    )
-    def test_cada_forma_de_import_prohibida_se_detecta(self, fragmento):
-        """La sexta forma es la del incidente de la unidad 4: con alias. Un
-        detector que mirase el nombre local no la vería.
-
-        Las tres últimas las añade la tarea 6 con la medición delante: con
-        la regla anterior (`{http, httpx}` por el último segmento) las tres
-        pasaban de largo, y pegar la del alias en el módulo dejaba este
-        fichero entero en verde."""
-        assert nombres_de_red_importados(fragmento) != []
+    La historia del escáner -- la tarea 6 lo arregló en este fichero
+    pegando una copia más de la regla, instancia #21 de `PROGRESS.md` §13 --
+    está en el docstring de `tests/apoyo/escaner_red.py`."""
 
     def test_ninguna_funcion_publica_declara_un_parametro_cliente(self):
         """No basta con el import: una función podría recibir un objeto que
@@ -1391,8 +1228,15 @@ class TestCuotaLlevaSiempreSuDenominador:
     población no afirma nada comprobable. Aquí es imposible publicar una
     suelta porque el tipo no lo permite."""
 
-    def test_los_tres_campos_son_obligatorios(self):
-        assert entidades.Cuota._fields == ("numerador", "denominador", "poblacion")
+    def test_sin_denominador_o_sin_poblacion_no_se_construye(self):
+        # La promesa de arriba, como comportamiento: ninguno de los dos tiene
+        # valor por defecto. Con un `= 1` en `denominador` la tanda entera
+        # seguía verde (segunda verificación de los borrados de la ronda 2 de
+        # la poda, 2026-10-14).
+        with pytest.raises(TypeError):
+            entidades.Cuota(numerador=144, poblacion="prueba")
+        with pytest.raises(TypeError):
+            entidades.Cuota(numerador=144, denominador=2739)
 
     def test_el_porcentaje_se_calcula_de_los_dos(self):
         cuota = entidades.Cuota(numerador=144, denominador=2739, poblacion="prueba")
@@ -1403,36 +1247,6 @@ class TestCuotaLlevaSiempreSuDenominador:
             numerador=Decimal("1"), denominador=Decimal("4"), poblacion="prueba"
         )
         assert cuota.porcentaje == 25.0
-
-
-#: Las **dos** formas que puede tomar una línea de la salida del CLI, y no
-#: hay una tercera. Copia deliberada de `tests/bdd/test_entidades.py` -- son
-#: ficheros de test, no una librería compartida, y aquí no hay ninguna lista
-#: de contenido que pueda desincronizarse: lo que se declara es la FORMA.
-_LINEA_DE_CUOTA = re.compile(
-    r"^ {2}(?P<etiqueta>[^:]+): "
-    r"(?P<numerador>-?[\d.]+)/(?P<denominador>-?[\d.]+) = "
-    r"(?P<porcentaje>sin denominador|-?[\d.]+%)"
-    r" {2}\[(?P<poblacion>.+)\]$"
-)
-_CABECERA_DEL_REPARTO = re.compile(r"\d+ concesiones vigentes")
-_ITEM_DEL_REPARTO = re.compile(r"\d+ [^\d,;]+")
-
-
-def _es_linea_de_reparto(linea: str) -> bool:
-    """El reparto: una cabecera con el denominador de todo lo demás, y tras
-    ella grupos `nombre: N cosa, N cosa` donde cada cifra va pegada a lo que
-    cuenta."""
-    partes = linea.split("; ")
-    if not _CABECERA_DEL_REPARTO.fullmatch(partes[0]):
-        return False
-    for grupo in partes[1:]:
-        if ": " not in grupo:
-            return False
-        _nombre, items = grupo.split(": ", 1)
-        if not all(_ITEM_DEL_REPARTO.fullmatch(i) for i in items.split(", ")):
-            return False
-    return True
 
 
 #: El escáner de sentencias destructivas. **No clasifica por la primera
@@ -1479,51 +1293,15 @@ class TestCLI:
     """El punto de entrada. Un script, no un CLI: sin argparse y sin
     opciones, igual que `taxonomias._main`. No toma rango de fechas, y eso
     es la API haciéndose visible -- la proyección es de toda la tabla
-    vigente, no de una ventana."""
+    vigente, no de una ventana.
 
-    def test_proyecta_confirma_y_publica_todas_las_cuotas(
-        self, conn, monkeypatch, capsys
-    ):
-        _sembrar(conn, _concesiones(F_UTE))
-        # `migraciones.aplicar` termina con un `rollback()` deliberado (deja
-        # la conexión limpia cuando no hay nada pendiente), y `_main` la
-        # llama antes de proyectar: lo sembrado tiene que estar confirmado
-        # o desaparece antes de que la proyección lo vea.
-        conn.commit()
-        monkeypatch.setattr(
-            comando_entidades, "conectar", lambda: ConexionQueNoSeCierra(conn)
-        )
-        comando_entidades._main()
-
-        assert _entidades(conn), "el CLI no dejó nada escrito"
-        salida = capsys.readouterr().out
-        todas = salida.splitlines()
-
-        # Las cuotas ENTREGABLES de la unidad, por su nombre. Aquí había un
-        # inventario de las seis y un `len(lineas) == 6`, y los dos
-        # envejecen igual: cuántas cifras publica el reparto es una decisión
-        # de la proyección que crece cuando aprende a medir algo nuevo
-        # (revisión de dientes, m-1 -- el paso BDD equivalente ya estaba
-        # arreglado y éste se quedó atrás).
-        lineas = [l for l in todas if l.startswith("  ")]
-        assert lineas, salida
-        etiquetas = {_LINEA_DE_CUOTA.match(l)["etiqueta"] for l in lineas}
-        assert {"no atribuidos", "dinero no atribuido"} <= etiquetas, etiquetas
-
-        # Y ninguna cifra se publica suelta (`_constraints.md` 6): **toda**
-        # línea de la salida es una de las dos formas declaradas, no sólo
-        # las sangradas ni sólo las que llevan `%` (M-3).
-        for linea in todas:
-            assert _LINEA_DE_CUOTA.match(linea) or _es_linea_de_reparto(linea), linea
-        repartos = [l for l in todas if _es_linea_de_reparto(l)]
-        assert len(repartos) == 1 and todas[0] == repartos[0], todas[:2]
-        for linea in lineas:
-            emparejada = _LINEA_DE_CUOTA.match(linea)
-            assert emparejada["poblacion"].strip(), linea
-            # Denominador cero se publica como tal, nunca como un cero
-            # tranquilizador donde no hay nada medido.
-            if Decimal(emparejada["denominador"]) == 0:
-                assert emparejada["porcentaje"] == "sin denominador", linea
+    El camino feliz -- proyecta, confirma y publica cada cuota con su
+    denominador y su población -- lo afirma el escenario "The whole CLI runs
+    with every socket and the HTTP client rigged to explode" de
+    `tests/bdd/features/unidades/unidad-5-la-dimension-no-lleva-red.feature`,
+    que además lee lo confirmado desde una segunda conexión: quitarle el
+    `commit()` a `_main` lo pone rojo a él y dejaba en verde el test de aquí
+    que lo repetía, que se fue con la Decisión B (2026-10-14)."""
 
     def test_una_proyeccion_vacia_no_deja_la_base_a_medias(
         self, conn, monkeypatch
@@ -1873,18 +1651,6 @@ class TestNiUnaLlamadaDeRed:
         )
         entidades.proyectar_entidades(conn)
         assert intentos == []
-
-    def test_la_guarda_de_red_ve_una_conexion_de_verdad(self, conn, monkeypatch):
-        """Control positivo del arnés: si el parche no interceptara nada, el
-        test de arriba pasaría con cualquier implementación."""
-        vistos: list[str] = []
-        monkeypatch.setattr(
-            socket.socket,
-            "connect_ex",
-            lambda self, direccion: vistos.append(direccion) or 1,
-        )
-        socket.socket(socket.AF_INET, socket.SOCK_STREAM).connect_ex(("192.0.2.1", 80))
-        assert vistos == [("192.0.2.1", 80)]
 
 
 class TestNoSeTocaElOtroLibro:
@@ -2394,23 +2160,6 @@ class TestNingunIdPersonaSeReclamaDosVeces:
         resueltas, _promociones = self._resolver(agregado, almacenadas)
         assert self._duplicados(resueltas) == []
 
-    def test_el_prefijo_del_cubo_ordena_antes_que_el_del_nif(self):
-        """El hecho del que depende que una entidad `idp:N` nunca ceda su
-        `id_persona`: `'idp:' < 'nif:'`, así que el desempate genérico por
-        orden de puntos de código ya la protege y no hace falta ninguna
-        excepción escrita aparte.
-
-        Se fija **el hecho** y no la excepción porque la excepción era
-        código muerto -- una mutación que la borraba dejaba la tanda entera
-        en verde. Lo que sí se rompería de verdad es que alguien cambiara
-        uno de los dos prefijos de `0008`, y eso rompe aquí."""
-        generada = Path("migraciones/0008_entidades.sql").read_text(
-            encoding="utf-8"
-        )
-        assert "'nif:' || nif" in generada
-        assert "'idp:' || id_persona" in generada
-        assert "idp:" < "nif:"
-
     def test_una_entidad_idp_nunca_pierde_su_id_persona(self):
         """El desempate no puede quitarle el `id_persona` a una entidad
         `idp:N`: es parte de su clave generada, y sin él la fila no sería
@@ -2591,7 +2340,12 @@ class TestLaFronteraDeErrores:
     solo `try/except` en 1.353 líneas y cinco caminos que escapaban de
     `ErrorIngesta`, cuatro de ellos permanentes. Tres se cierran en su
     origen (C-1, C-2 y la criba); el tramo de escritura entero se
-    reetiqueta."""
+    reetiqueta.
+
+    *(2026-10-16, E13: la tabla de M-6 marca permanentes tres, no cuatro
+    -- C-1, C-2 y M-4 --; el de M-6 dura «hasta que se corrija el código» y
+    el de la criba, la pasada. Copia en
+    `docs/superpowers/notas-citadas/unidad-5-entidades/revision-rama-costuras.md`.)*"""
 
     def test_un_fallo_al_escribir_llega_como_error_de_ingesta(
         self, conn, monkeypatch
@@ -2770,12 +2524,11 @@ def _pareja_de_dinero_independiente(conn) -> tuple[Decimal, Decimal]:
 
 
 class TestTipoEntidadSeEscribe:
-    """P1-C5: toda fila sale con un tipo del conjunto cerrado, y la lista
-    curada gana al prefijo."""
-
-    def test_cruz_roja_es_sin_animo_lucro(self, cruz_roja):
-        entidades.proyectar_entidades(cruz_roja)
-        assert _tipo(cruz_roja, "Q2866001G") == "sin_animo_lucro"
+    """P1-C5: toda fila sale con un tipo del conjunto cerrado. Que la lista
+    curada gane al prefijo (Cruz Roja, `Q` sin fila de prefijo) lo afirma el
+    escenario "Cruz Roja types through the curated list" de
+    `tests/bdd/features/unidades/unidad-p1-el-tipo-sin-clasificar-se-cuenta.feature`;
+    el test de aquí que lo repetía se fue con la Decisión B (2026-10-14)."""
 
     def test_el_prefijo_b_es_empresa_y_el_n_sin_clasificar(self, conn):
         _con_un_b_y_un_n(conn)

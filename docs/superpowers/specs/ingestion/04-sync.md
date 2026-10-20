@@ -2,6 +2,12 @@
 
 ## Trailing re-sweep, not a forward watermark
 
+> *How it runs (2026-10-15, `PROGRESS.md` §52): `cola rebarrer bdns <hoy-N> <hoy>` re-arms the
+> window's done days and `cola procesar bdns` re-probes each one, re-paging only a day whose
+> count moved; `proyeccion <hoy-N> <hoy>` then carries what moved into L1, and `entidades`,
+> `convocantes` and `rutas` into the dimensions (`procesar` writes L0 only). N is the owner's decision; the lags below are why it is long. A periodic full
+> re-sweep for in-place corrections (the known gap below) is not built.*
+
 The API filters on `fechaConcesion` (award date), but records appear far later. Sampling 2,000 January-2026 grants:
 
 ```
@@ -14,10 +20,10 @@ lag: withdrawn 2026-09-12, see 08-measurements.md - the figures are unreproducib
 
 **A forward watermark on award date would miss a great deal.** For award months old
 enough not to be truncated the median lag is around 112 days, and a 2025 day sampled
-on 2026-09-12 reached 416 days — **re-measured 2026-09-13, another 2025 day reaches 562**
-(see below) — so records keep arriving behind any watermark for well over a year. The
-stronger claim this paragraph used to make — that *nothing* is
-published inside 21 days — is false: 527 records awarded 2026-09-03 carried lags of
+on 2026-09-12 reached 416 days (**re-measured 2026-09-13, another 2025 day reaches 562**;
+see below), so records keep arriving behind any watermark for well over a year. This
+paragraph used to make a stronger claim, that *nothing* is
+published inside 21 days, and it is false: 527 records awarded 2026-09-03 carried lags of
 0 to 8 days. The conclusion holds; the absolute bound does not, and every maximum quoted
 here so far has been beaten by the next measurement.
 
@@ -36,7 +42,7 @@ One probe per day detects late arrivals and deletions. Full re-paging happens on
 **Known gap:** an in-place correction leaving the count unchanged is invisible to the probe. BDNS exposes no modification timestamp, so mitigate with per-record content hashing plus a periodic full re-sweep.
 
 **This paragraph said "at the 2025-only seed the daily job will find almost nothing —
-2025 closed beyond the maximum observed lag". Measured false, 2026-09-13** — see "The
+2025 closed beyond the maximum observed lag". Measured false, 2026-09-13**; see "The
 2025-only seed is not settled" below. Run the daily job at the 2025 seed because it will
 find real changes, not merely to prove the machinery.
 
@@ -55,18 +61,18 @@ their surviving organisations, 13,770 of them):
 
 An award dated 2025-01-01 was registered **562 days later**, on 2026-07-17. Of
 2025-12-02's 4,917 organisations, **160 (3.25%) entered BDNS in the preceding six
-weeks** — nine months after the award date.
+weeks**, nine months after the award date.
 
 **And 2025 also shrinks.** Against the month totals `08-measurements.md` recorded on
 2026-09-11/12, the same twelve months measured on 2026-09-13 are ten up and two down,
 for a **net loss of 3,956 records over one or two days** (19,692,438 → 19,688,482);
-December alone lost 4,105 and October 105. Caveat stated: the two columns are readings
-from different sessions, so this is strong evidence rather than proof — but the twelve
-2026-09-13 months sum exactly to the 2026-09-13 year total, so that column is at least
+December alone lost 4,105 and October 105. Caveat: the two columns are readings from
+different sessions, so this is strong evidence and not proof. The twelve 2026-09-13
+months do sum exactly to the 2026-09-13 year total, so that column is at least
 internally consistent.
 
 Two consequences the backfill cannot skip. **A day seen is not a day settled**, at any
-age — which is what the count ledger exists for. And **the sweep has no final
+age, and the count ledger exists for exactly that. And **the sweep has no final
 photograph**: any figure it publishes ("L1 for 2025 holds N rows") carries a cut-off
 date or it is wrong the week after.
 
@@ -79,8 +85,8 @@ losing 4,105 in two days, it will happen.
 > *It happened on 2026-09-23, on January 2025 re-swept through the queue (`PROGRESS.md`
 > §29): 6 of 31 days moved, 3 of them shrinking by one record, and the projection wrote
 > two tombstones. Asked by `nifCif` (3 requests, owner-ordered), **one record had been
-> re-dated** — `SB89121518`, `fechaConcesion` 2025-01-31 → 2026-09-08, `fechaAlta`
-> 2026-09-18, €204,717 → €140,036.82 — and **one annulled** (`SB130547713`, absent under its
+> re-dated** (`SB89121518`, `fechaConcesion` 2025-01-31 → 2026-09-08, `fechaAlta`
+> 2026-09-18, €204,717 → €140,036.82) and **one annulled** (`SB130547713`, absent under its
 > NIF). So "a day that shrinks" is at least two things: a correction that moved the record
 > to a day the window will reach (the tombstone is right for the old day and the code comes
 > back `reabierta`), and a withdrawal. The store's behaviour needs no change for either;
@@ -90,11 +96,11 @@ losing 4,105 in two days, it will happen.
 
 ## Pagination
 
-Daily volume is extremely bursty — sampled award-days ranged from **1 to 2,199,126**
+Daily volume is extremely bursty: sampled award-days ranged from **1 to 2,199,126**
 records. *(This line read "1 to 2,147,632" until 2026-09-13. The top of the range is
 **2025-11-03, 2,199,126**, not 2025-12-01's 2,147,632; the 2,147,632 was never wrong,
 it just was not the maximum. Population of the new top: all 365 days of 2025, bounded
-via the twelve month totals — see below.)*
+via the twelve month totals; see below.)*
 
 **The largest day of 2025 is 2025-11-03, not 2025-12-01.** Measured 2026-09-13:
 
@@ -104,12 +110,12 @@ via the twelve month totals — see below.)*
 | 2025-12-01 | 2,147,632 | 215 | 10,739 |
 | 2025-12-19 | 1,507,295 | 151 | 7,537 |
 
-Not "no larger day found": a day can only exceed 2,147,632 if its month does, only
-three of the twelve months of 2025 do (Jan 2,468,555 · Nov 3,203,426 · Dec 6,073,310),
-and all three were swept day by day — **92 days, zero failures, each month's days
-summing exactly to its month total**. The other nine months are excluded by upper bound
-without spending a request. A sweep whose days do not sum to its month is a sweep that
-skipped a day in silence; that is the check that makes this claim falsifiable.
+The claim is stronger than "no larger day found": a day can only exceed 2,147,632 if its
+month does, only three of the twelve months of 2025 do (Jan 2,468,555 · Nov 3,203,426 ·
+Dec 6,073,310), and all three were swept day by day: **92 days, zero failures, each
+month's days summing exactly to its month total**. The other nine months are excluded by
+upper bound without spending a request. A sweep whose days do not sum to its month
+skipped a day in silence, and that check makes this claim falsifiable.
 
 Deep offsets degrade badly. On 2025-12-01 (`2,147,632` records), measured 2026-09-11:
 
@@ -139,25 +145,25 @@ Measured on 2025-11-03, 2026-09-13:
 | 10,000 | 219 | 2,190,000 | 14.35 |
 
 **Past roughly 400,000 of offset a request costs 11-14 s whether it returns 200 rows or
-10,000** — the signature of a scanning `OFFSET`. So the mega-day is ~41 minutes at
+10,000**, the signature of a scanning `OFFSET`. So the mega-day is ~41 minutes at
 `pageSize=10000` and **~35 hours at `pageSize=200`**: two orders of magnitude, not a
-tuning preference. Any future reason to lower the page size — memory, retry
-granularity — has to pay that. It also means a budget built from "pages × the cost of
+tuning preference. Any future reason to lower the page size (memory, retry
+granularity) has to pay that. It also means a budget built from "pages × the cost of
 page 0" is short by about 4x.
 
-**Partitioning by `finalidad` does not help.** It is pathologically skewed: on 2025-12-01, `finalidad=15` alone holds `2,013,406` of `2,147,632` (94%). Slice counts sum exactly to the day total, so the filter is sound — it just doesn't balance.
+**Partitioning by `finalidad` does not help.** It is pathologically skewed: on 2025-12-01, `finalidad=15` alone holds `2,013,406` of `2,147,632` (94%). Slice counts sum exactly to the day total, so the filter is sound; it just doesn't balance.
 
 ## Both dates
 
 Store `fechaConcesion` and `fechaAlta` on every row.
 
-Time-series views by award date must render recent incomplete months in a visually distinct band labelled "still being published", never silently omit them. Completeness is estimated from settled months of the same year. A "recently published" feed buckets by `fechaAlta` — the only honest answer to "what's new".
+Time-series views by award date must render recent incomplete months in a visually distinct band labelled "still being published", never silently omit them. Completeness is estimated from settled months of the same year. A "recently published" feed buckets by `fechaAlta`, the only honest answer to "what's new".
 
 **This said "dormant at the 2025-only seed — 2025 is settled; nothing to annotate until
 2026 is added". 2025 is not settled** (measured 2026-09-13, see above: a 562-day lag, and
 2025-12-02 taking 3.25% of its organisations in the preceding six weeks). The truncation
 band is less urgent for 2025 than for an open month, because the bulk of the year has
-long since arrived — but "settled" is the wrong word for it and the annotation is not
+long since arrived, but "settled" is the wrong word for it and the annotation is not
 dormant.
 
 ## Query scoping
@@ -173,19 +179,19 @@ only"; measured 2026-09-13 with the project's own client, that generalises from 
 | **2025 entire, `finalidad=15`** | **fails**, 60.2 s per attempt (ReadTimeout at 181.7 s across three retries) |
 
 So `08-measurements.md`'s "`finalidad=15` over the full 2025 year failed five attempts at
-a 300-second timeout" stands exactly as written — and must not be read as "no wide range
+a 300-second timeout" stands exactly as written, and must not be read as "no wide range
 answers". What is unanswerable is the **filtered** year-scope aggregate.
 
 **Fetching *rows* over a wide range is still unmeasured and still forbidden**: the sweep
 is 365 day-paginations, and none of the above is a pagination. What changes is that the
 year total and the month totals are **one cheap request each**, so the backfill has a
-measured baseline to reconcile against instead of an estimate — which is precisely what
+measured baseline to reconcile against instead of an estimate. That baseline is what
 "a broken sweep returns zero and the zero reads as clean" needs in order to be
 impossible rather than merely deprecated.
 
 Day-scoped counts stay answerable.
 
-Count probes need generous timeouts and retry, and a failed probe is an explicit error state that aborts the run for that day — never a zero.
+Count probes need generous timeouts and retry, and a failed probe is an explicit error state that aborts the run for that day, never a zero.
 
 ## Request discipline
 
@@ -198,8 +204,8 @@ cost model in [07-layers.md](07-layers.md) does not assume it.** What has been m
 four hours, and still less about doing them 2-4 at a time. The absence of a block in a
 small sample is not evidence of permission in a large one.
 
-**The discipline applies to exploration too, not only to the code being written.** Unit
-5 paginated an aggregate endpoint end to end — **149 consecutive requests with no pause**
-— while exploring, and said so. That is the moment of greatest risk precisely because the
+**The discipline applies to exploration as much as to the code being written.** Unit
+5 paginated an aggregate endpoint end to end while exploring (**149 consecutive requests
+with no pause**), and said so. Exploration is the moment of greatest risk, because the
 `pausa` parameter that would enforce the rule does not exist yet. Pause by hand, from the
 first request.

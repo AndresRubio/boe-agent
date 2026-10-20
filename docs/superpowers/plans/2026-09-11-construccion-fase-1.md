@@ -1,6 +1,6 @@
 # Plan — Construcción fase 1: cliente HTTP, base de datos y dimensiones de taxonomía
 
-Implements ingestion unit **1** and storage unit **S1**, plus the two foundations they
+Implements ingestion unit 1 and storage unit S1, plus the two foundations they
 need (an HTTP client that cannot be fooled by an HTTP-200 failure, and a migration
 runner).
 
@@ -27,33 +27,33 @@ Tasks 1 and 2 are independent and run in parallel worktrees. Tasks 3 and 4 are s
 
 These bind every task. A violation is a review finding.
 
-1. **TDD is mandatory.** Write the test, run it, paste the failing output into your
+1. TDD is mandatory. Write the test, run it, paste the failing output into your
    report, then write the minimal code to pass. No production code exists before a
    test that failed for the right reason. Never weaken or delete an existing test to
-   make it pass — if a test looks wrong, report it, do not edit it.
-2. **Domain field names stay in Spanish and are never translated.** `finalidad`,
+   make it pass; if a test looks wrong, report it, do not edit it.
+2. Domain field names stay in Spanish and are never translated. `finalidad`,
    `descripcion`, `importe`, `ayuda_equivalente`, `beneficiario`. Only the lineage /
    system columns are English: `content_hash`, `valid_from`, `valid_to`,
    `ingested_at`, `source_url`, `parser_version`.
 3. **Validate content shape before status code.** A body whose first non-whitespace
    bytes are `<html` or `<!doctype html` is a WAF block, whatever the status says.
    This ordering is the whole point of the client; do not reorder it.
-4. **A failed count is never folded into a sum.** An unanswered or invalid count is an
+4. A failed count is never folded into a sum. An unanswered or invalid count is an
    explicit error state that aborts the aggregate. Never coerce it to 0, never
    `except: return 0`, never `.get(key, 0)` on a count.
-5. **Nothing is a filter until a differential test proves it.** BDNS silently drops
+5. Nothing is a filter until a differential test proves it. BDNS silently drops
    unknown parameters and returns the full unfiltered table with HTTP 200.
-6. **No personal data.** Only taxonomy reference data is fetched in this plan, so this
-   is not yet exercised — but do not add code paths that would store a private
+6. No personal data. Only taxonomy reference data is fetched in this plan, so this
+   is not yet exercised, but do not add code paths that would store a private
    individual's name or NIF.
-7. **No new runtime dependencies** beyond `httpx` and `psycopg[binary]` without asking
+7. No new runtime dependencies beyond `httpx` and `psycopg[binary]` without asking
    the coordinator first. Dev dependencies already present: `pytest`,
    `pytest-asyncio`, `testcontainers[postgres]`.
-8. **Python 3.12, `uv` only.** Run everything as `uv run pytest ...`. Never invoke
+8. Python 3.12, `uv` only. Run everything as `uv run pytest ...`. Never invoke
    `pip` or a bare `python`.
-9. **Commit locally. Never push, never open a PR.** Small commits with Spanish or
+9. Commit locally. Never push, never open a PR. Small commits with Spanish or
    English messages, consistent within a task.
-10. **YAGNI.** Build what the task specifies. No config systems, no plugin registries,
+10. YAGNI. Build what the task specifies. No config systems, no plugin registries,
     no async variants, no retry policies beyond what a test demands.
 
 ---
@@ -73,7 +73,7 @@ Exceptions, all subclasses of a base `ErrorFuente(Exception)`:
 
 | Exception | Meaning |
 |---|---|
-| `BloqueoWAF` | body is an HTML page — the WAF rejected us, whatever the status |
+| `BloqueoWAF` | body is an HTML page; the WAF rejected us, whatever the status |
 | `AusenciaEsperada` | the resource legitimately does not exist (BOE Sunday 404) |
 | `RespuestaInvalida` | reachable but the payload is not the shape we require |
 
@@ -89,9 +89,8 @@ Cliente(
 )
 ```
 
-- `reintentos` is the **total number of attempts**, not the number of extra attempts.
-  `reintentos=1` means one attempt.
-- `espera_base=0` disables sleeping (tests depend on this — a test suite must not sleep).
+- `reintentos` is the total number of attempts, so `reintentos=1` means one attempt.
+- `espera_base=0` disables sleeping (tests depend on this: a test suite must not sleep).
 - `transport` is injected so tests use `httpx.MockTransport`. This is the only seam;
   do not add a mockable HTTP wrapper of your own.
 
@@ -102,14 +101,14 @@ Methods:
 
 ### Validation order inside `get_json` — this order is the requirement
 
-1. Perform the request and read `response.content` as **raw bytes**.
+1. Perform the request and read `response.content` as raw bytes.
 2. Strip leading ASCII whitespace. If the result, lowercased, starts with `<html` or
    `<!doctype html` → raise `BloqueoWAF`. **This check precedes any status inspection.**
 3. If `status_code == 404` → raise `AusenciaEsperada`.
 4. If `status_code >= 400` → raise `RespuestaInvalida`.
 5. Decode as UTF-8 and parse JSON. Either failing → raise `RespuestaInvalida`.
    (Success bodies are UTF-8; error and block pages are latin-1. Do not "helpfully"
-   fall back to latin-1 for a success path — a latin-1 body on a success path is an
+   fall back to latin-1 for a success path: a latin-1 body on a success path is an
    error, and `RespuestaInvalida` is the right answer.)
 6. If the parsed value is a `dict` and `exige_advertencia` is true and `advertencia`
    is absent → raise `RespuestaInvalida`. A bare `list` (taxonomy shape) skips this.
@@ -126,8 +125,8 @@ Methods:
   `tests/test_http.py::TestReintentos::test_ausencia_esperada_no_se_reintenta` asserts
   exactly one request was made.
 - Backoff: `espera_base * (2 ** (attempt - 1))`, skipped entirely when `espera_base` is 0.
-- After the last attempt, re-raise the last exception unchanged — the caller must be
-  able to tell a WAF block from a bad payload.
+- After the last attempt, re-raise the last exception unchanged, so the caller can
+  tell a WAF block from a bad payload.
 
 ### Also required
 
@@ -135,7 +134,7 @@ Methods:
   government API. Define it as a module constant.
 - Add tests of your own for: a `500` being retried and then surfacing as
   `RespuestaInvalida`; an `httpx.TransportError` (e.g. `httpx.ConnectTimeout`) being
-  retried; `espera_base=0` producing no sleep. Follow the existing file's style —
+  retried; `espera_base=0` producing no sleep. Follow the existing file's style:
   Spanish test names and docstrings, grouped in classes.
 
 ### Done when
@@ -151,20 +150,20 @@ Methods:
 `migraciones/0001_migracion.sql`, `tests/conftest.py`, `tests/test_migraciones.py`.
 
 No other task touches these paths. Do not modify `src/boe_agent/http.py` or
-`tests/test_http.py` — another agent owns them concurrently.
+`tests/test_http.py`; another agent owns them concurrently.
 
 ### `conexion.py`
 
 - `dsn() -> str` reads `BOE_AGENT_DSN`, defaulting to
   `postgresql://boe:boe@localhost:5432/boe`.
-- `conectar(dsn: str | None = None) -> psycopg.Connection` — thin, no pooling, no
+- `conectar(dsn: str | None = None) -> psycopg.Connection`: thin, no pooling, no
   singleton, no global. Callers own the lifetime.
 
 ### `migraciones.py`
 
 - Migrations are plain `.sql` files in a `migraciones/` directory at the repo root,
   named `NNNN_nombre.sql`, applied in filename order.
-- `aplicar(conn, directorio) -> list[str]` returns the versions applied by **this**
+- `aplicar(conn, directorio) -> list[str]` returns the versions applied by this
   call (empty on a second run).
 - Bookkeeping table, created by `0001_migracion.sql`:
 
@@ -182,7 +181,7 @@ CREATE TABLE migracion (
 - Each migration applies inside its own transaction together with the `migracion` row
   insert. A migration that raises leaves **no** partial schema and **no** row.
 - Before applying anything, verify every already-applied migration's checksum against
-  the file on disk. A mismatch raises `MigracionAlterada` and applies nothing — an
+  the file on disk. A mismatch raises `MigracionAlterada` and applies nothing. An
   edited migration that has already run is a corruption, not a no-op.
 - A recorded version whose file is missing raises `MigracionAlterada` too.
 - `0001_migracion.sql` must be self-bootstrapping: it creates the `migracion` table,
@@ -190,14 +189,14 @@ CREATE TABLE migracion (
 
 ### `conftest.py`
 
-- A **session-scoped** fixture starting a Postgres container via
+- A session-scoped fixture starting a Postgres container via
   `testcontainers.postgres.PostgresContainer`, yielding the DSN.
-- A function-scoped fixture yielding a connection to a **freshly created, uniquely
-  named database** per test, so tests cannot see each other's schema. Drop it after.
+- A function-scoped fixture yielding a connection to a freshly created, uniquely
+  named database per test, so tests cannot see each other's schema. Drop it after.
 - Both live behind the `db` marker (already declared in `pyproject.toml`). Tests using
   them carry `@pytest.mark.db`.
-- If Docker is unavailable, the fixture should `pytest.skip` with a clear message
-  rather than erroring the whole run.
+- If Docker is unavailable, the fixture should `pytest.skip` with a clear message,
+  so the run does not error as a whole.
 
 ### Tests (write each before its code)
 
@@ -219,7 +218,7 @@ CREATE TABLE migracion (
 
 ## Task 3 — Fuente BDNS: endpoints de taxonomía y prueba diferencial de filtros
 
-**Depends on Task 1.** `src/boe_agent/http.py` exists and is green — use it, do not
+**Depends on Task 1.** `src/boe_agent/http.py` exists and is green. Use it; do not
 reimplement HTTP handling.
 
 **Files:** create `src/boe_agent/fuentes/bdns.py`, `tests/test_bdns.py`,
@@ -237,17 +236,17 @@ TAXONOMIAS = (
 ```
 
 - `url_taxonomia(nombre: str) -> str` → `{BASE}{nombre}`, with `vpd=GE` passed as a
-  query parameter. An unknown `nombre` raises `ValueError` — the tuple above is the
+  query parameter. An unknown `nombre` raises `ValueError`; the tuple above is the
   whole allowed set.
-- `traer_taxonomia(cliente, nombre) -> list[dict]` — taxonomy endpoints return a **bare
-  JSON array**, not the paged envelope. If the response is not a list, raise
+- `traer_taxonomia(cliente, nombre) -> list[dict]`: taxonomy endpoints return a bare
+  JSON array, not the paged envelope. If the response is not a list, raise
   `RespuestaInvalida`. Do not pass `exige_advertencia`.
-- `aplanar_regiones(arbol: list[dict]) -> list[dict]` — `regiones` is a nested tree
+- `aplanar_regiones(arbol: list[dict]) -> list[dict]`: `regiones` is a nested tree
   whose children live under a `children` key. Flatten depth-first to
   `{"id", "descripcion", "id_padre", "nivel"}` where a root has `id_padre=None` and
-  `nivel=0`. This is a **pure function** — test it with a hand-written nested fixture,
+  `nivel=0`. This is a pure function. Test it with a hand-written nested fixture,
   no HTTP. A cycle or a repeated id must raise rather than loop forever.
-- `contar_concesiones(cliente, **filtros) -> int` — calls
+- `contar_concesiones(cliente, **filtros) -> int`: calls
   `{BASE}concesiones/busqueda` with `page=0`, `pageSize=1` plus the filters, and
   returns `cliente.total_elements(...)`. Dates are `dd/mm/yyyy` strings; pass filters
   through verbatim, since inventing a parameter name is exactly the failure mode the
@@ -255,8 +254,7 @@ TAXONOMIAS = (
 
 ### Fixtures
 
-Capture the **real** responses once, so offline tests are faithful rather than
-imagined. Write a small throwaway script that fetches
+Capture the real responses once, so offline tests use what the API actually returns. Write a small throwaway script that fetches
 `finalidades`, `instrumentos` and `regiones` and saves the raw bytes to
 `tests/fixtures/finalidades.json`, `tests/fixtures/instrumentos.json`,
 `tests/fixtures/regiones.json`. Commit the fixtures; do not commit the script.
@@ -282,7 +280,7 @@ window (`fechaDesde=01/01/2025`, `fechaHasta=31/12/2025`):
 - `finalidad=12` → strictly greater than 0 **and** strictly less than the baseline
 
 Use a client with a generous timeout and `reintentos=3`. If a count request fails, the
-test **fails** — it never treats the failure as 0 (Global Constraint 4).
+test **fails**. It never treats the failure as 0 (Global Constraint 4).
 
 Known values for orientation only; assert the relationships, not these numbers, since
 the source is dynamic: 2025 unfiltered ≈ 19,692,438 and `finalidad=12` ≈ 2,555,645.
@@ -328,13 +326,13 @@ CREATE TABLE <nombre> (
   versions. Enforce instead a partial unique index giving at most one current row per id:
   `CREATE UNIQUE INDEX ... ON <nombre> (id) WHERE valid_to IS NULL;`
 - `regiones` additionally carries `id_padre integer` and `nivel integer NOT NULL`.
-  **No foreign key** on `id_padre` — with multiple versions per id there is no single
+  **No foreign key** on `id_padre`: with multiple versions per id there is no single
   row to point at. Say so in a SQL comment so the omission reads as deliberate.
 
 ### `taxonomias.py`
 
 - `PARSER_VERSION` module constant, e.g. `"taxonomias/1"`.
-- `hash_contenido(registro: dict) -> str` — hex sha256 over a canonical JSON encoding
+- `hash_contenido(registro: dict) -> str`: hex sha256 over a canonical JSON encoding
   (`sort_keys=True`, `ensure_ascii=False`, no incidental whitespace). The same record
   must hash identically across runs and processes.
 - `cargar(conn, tabla, registros, source_url) -> dict` applying append-only versioning
@@ -351,7 +349,7 @@ CREATE TABLE <nombre> (
 - `cargar_todas(conn, cliente) -> dict[str, dict]` loops `bdns.TAXONOMIAS`, flattening
   `regiones` through `bdns.aplanar_regiones` first.
 - A `python -m boe_agent.db.taxonomias` entry point that runs migrations then
-  `cargar_todas`, printing one line per table. Keep it to a handful of lines — this is
+  `cargar_todas`, printing one line per table. Keep it to a handful of lines; this is
   a script, not a CLI framework.
 
 ### Tests — `tests/test_taxonomias.py`, marked `db`, fed from `tests/fixtures/`
@@ -359,15 +357,15 @@ CREATE TABLE <nombre> (
 1. Loading the `finalidades` fixture into an empty database produces 21 current rows.
 2. Loading the identical batch again reports `sin_cambios=21`, `nuevos=0`, and **no**
    row's `ingested_at` changed.
-3. Changing one record's `descripcion` and reloading produces two rows for that id —
-   one with `valid_to` set, one current — and the current one carries the new
+3. Changing one record's `descripcion` and reloading produces two rows for that id:
+   one with `valid_to` set, one current, and the current one carries the new
    description. (This is the spec's "simulated in-place edit produces two versions".)
 4. Dropping a record from the batch tombstones it: the row still exists, `valid_to` is
    set, and the current-row count falls by one.
 5. The partial unique index rejects a second current row for the same id.
 6. `regiones` loads from the real fixture with `id_padre` and `nivel` populated, and
    every non-null `id_padre` matches some loaded id.
-7. `hash_contenido` is stable across key ordering — `{"a":1,"b":2}` and `{"b":2,"a":1}`
+7. `hash_contenido` is stable across key ordering: `{"a":1,"b":2}` and `{"b":2,"a":1}`
    hash equal.
 
 ### Done when
@@ -377,8 +375,8 @@ CREATE TABLE <nombre> (
 - A live run of `uv run python -m boe_agent.db.taxonomias` loads all 8 tables; quote
   the per-table row counts in your report. Spec expects `finalidades` 21,
   `instrumentos` 6, `actividades` 22, `beneficiarios` 5, `objetivos` 186,
-  `reglamentos` 9, `sectores` 24, `regiones` a tree. Report any count that differs
-  rather than adjusting the expectation silently.
+  `reglamentos` 9, `sectores` 24, `regiones` a tree. Report any count that differs;
+  do not adjust the expectation silently.
 - Running the loader a second time reports only `sin_cambios`.
 
 ---
@@ -388,27 +386,27 @@ CREATE TABLE <nombre> (
 Recorded because the plan was wrong in ways the implementations then inherited.
 Six defects, all in this document rather than in the code written from it:
 
-1. **BDNS envelope vocabulary was specified into the generic HTTP client.**
+1. BDNS envelope vocabulary was specified into the generic HTTP client.
    `exige_advertencia` and `totalElements` are BDNS's envelope, but the plan put
    them in `http.py` while also casting that module as source-agnostic. The
    consequence is live: a `RespuestaInvalida` raised inside `Cliente` is retried,
    while the same exception raised in `bdns.py` is not, and a caller cannot tell
-   which it received. **Parked deliberately** — this wants resolving when phase 2
+   which it received. Parked deliberately: this wants resolving when phase 2
    adds a second source, not as a late patch.
-2. **`url_taxonomia`'s handling of `vpd=GE` was ambiguous, and its second
-   consumer was never named.** Task 3 reasonably left the parameter to the
+2. `url_taxonomia`'s handling of `vpd=GE` was ambiguous, and its second
+   consumer was never named. Task 3 reasonably left the parameter to the
    caller; task 4 then used the same function's output as the `source_url`
    lineage column. Nobody owned the join, so every stored row recorded a URL
    that would not reproduce the fetch.
-3. **`cargar_todas` was specified without a test** — the single function joining
+3. `cargar_todas` was specified without a test: the single function joining
    two independently built units was the one seam left uncovered.
-4. **Fixtures were specified for three of the eight taxonomies**, leaving five
+4. Fixtures were specified for three of the eight taxonomies, leaving five
    tables' record shape resting on one live run.
-5. **The live-API test was introduced without deciding marker deselection**, so
+5. The live-API test was introduced without deciding marker deselection, so
    a bare `pytest` fired at a public government API behind a WAF.
-6. **Global Constraint 4 stopped at counts.** "A failed count is never folded
+6. Global Constraint 4 stopped at counts. "A failed count is never folded
    into a sum" was never extended to a degenerate *batch*, which is the same
-   failure family one layer down — and that omission is exactly the Critical
+   failure family one layer down, and that omission is exactly the Critical
    finding the final review caught. Now generalised in
    [06-validation](../specs/ingestion/06-validation.md).
 
@@ -417,7 +415,7 @@ when it has 30, and specified a `User-Agent` containing a personal email
 address, which would have been sent to a third-party government service on
 every request.
 
-**The pattern.** Five of the six are seam defects — each unit did what it was
-told, and the gap was between the instructions. Parallel construction does not
-create those gaps, it makes them visible late. Naming the owner of each shared
+Five of the six are seam defects: each unit did what it was told, and the gap
+was between the instructions. Parallel construction does not create those gaps;
+it makes them visible late. Naming the owner of each shared
 value (a lineage column, a URL, an envelope) is what the plan should have done.

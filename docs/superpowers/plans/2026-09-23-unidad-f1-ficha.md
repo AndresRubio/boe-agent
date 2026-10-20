@@ -22,18 +22,18 @@ Design: `docs/superpowers/specs/2026-09-23-unidad-f1-ficha-design.md` (criteria 
 
 ## Global constraints
 
-- Every task: failing tests first; **one mutation per criterion**, observed red, restored
-  **byte-identical** (`git diff --stat` empty for the source file afterwards), re-run green.
+- Every task: failing tests first; one mutation per criterion, observed red, restored
+  byte-identical (`git diff --stat` empty for the source file afterwards), re-run green.
   macOS BSD `sed -i` can no-op silently: a run that stays green after a mutation must be
   re-checked by `git diff` before it is believed.
-- Commit by **explicit path**, never `git add -A`, with identity
+- Commit by explicit path, never `git add -A`, with identity
   `-c user.name=AndresRubio -c user.email=2109109+AndresRubio@users.noreply.github.com` and
-  the trailer exactly `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>` — not your
-  own model name. Commit messages in Spanish, in the house style of `git log`.
+  the trailer exactly `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>` (not your
+  own model name). Commit messages in Spanish, in the house style of `git log`.
 - **No live requests. No writes to 5433.** `BOE_AGENT_DSN` must not point at 5433 while
   tests run; the suite uses testcontainers. Task 5's acceptance runs are read-only against
   5433 by construction (the command applies nothing).
-- **No migration** is written in this unit. `migraciones/` must show no diff.
+- No migration is written in this unit. `migraciones/` must show no diff.
 - Runtime dependencies stay `httpx` and `psycopg[binary]`.
 - Money: grants `ayuda_equivalente`, contracts `importe_adjudicacion`. **Never read or
   aggregate `importe`** (`tests/guardas/test_importe_no_se_agrega.py` scans `src/`).
@@ -363,7 +363,7 @@ class TestLoQueRechaza:
 ```
 
 The interleaved-write test relies on `leer_varias` iterating `consultas.items()` exactly
-once, in order — state it in the docstring.
+once, in order; state it in the docstring.
 
 - [ ] **Step 2: Run to verify they fail**
 
@@ -463,19 +463,19 @@ git -c user.name=AndresRubio -c user.email=2109109+AndresRubio@users.noreply.git
 - Produces (Task 4 relies on every name):
   - `TABLAS_EXIGIDAS: tuple[str, ...]`, `FUNCIONES_EXIGIDAS: tuple[str, ...]`,
     `MAXIMO_CANDIDATAS = 20`, `FIGURAS_DE_PERIODO = ("ventanas del mes barridas", "completitud del sumario")`
-  - `Unica(clave: str)`, `Candidatas(filas: tuple[tuple, ...], total: int)` — each fila is
-    `(clave, nombre_preferido, grafias_coincidentes, veces_coincidentes)` — `Ninguna()`
+  - `Unica(clave: str)`, `Candidatas(filas: tuple[tuple, ...], total: int)` (each fila is
+    `(clave, nombre_preferido, grafias_coincidentes, veces_coincidentes)`), `Ninguna()`
   - `Cabecera(clave: str, nombre_preferido: str | None, tipo_entidad: str | None)`
   - `BloqueConcesiones(n: int, ayuda_equivalente: Decimal, desde: date | None, hasta: date | None, por_convocante: tuple[tuple, ...], por_convocatoria: tuple[tuple, ...])`
-    — `por_convocante` rows `(nivel1, nivel2, nivel3, n, ayuda_equivalente)`,
+    with `por_convocante` rows `(nivel1, nivel2, nivel3, n, ayuda_equivalente)`,
     `por_convocatoria` rows `(id_convocatoria, convocatoria, n, ayuda_equivalente)`
   - `BloqueContratos(nif: str, n: int, importe_adjudicacion: Decimal, anuncios: int, por_organo: tuple[tuple, ...], por_anuncio: tuple[tuple, ...])`
-    — `por_organo` rows `(nif_organo, organo_raw, n, importe_adjudicacion)`,
+    with `por_organo` rows `(nif_organo, organo_raw, n, importe_adjudicacion)`,
     `por_anuncio` rows `(documento_id, lote, importe_adjudicacion)`
   - `NoAplica(motivo: str = "sin NIF, el BOE sólo se cruza por NIF")`
   - `Ficha(cabecera, grafias_concesiones: tuple[tuple[str, int], ...], grafias_boe: tuple[tuple[str, int], ...], concesiones: BloqueConcesiones, contratos: BloqueContratos | NoAplica, companeras: tuple[tuple, ...], periodo: tuple[tuple, ...])`
     with property `vacia -> bool`. `companeras` and `periodo` rows are `v_cobertura`'s six
-    columns in order `(libro, figura, ventana, numerador, denominador, poblacion)` — the
+    columns in order `(libro, figura, ventana, numerador, denominador, poblacion)`, the
     shape `cobertura.informar` takes.
   - `resolver(conn, entrada: Nif | Texto) -> Unica | Candidatas | Ninguna`
   - `leer_ficha(conn, clave: str, *, tablas: Sequence[str] = TABLAS_EXIGIDAS) -> Ficha`
@@ -1036,7 +1036,7 @@ def leer_ficha(
 
 A query without placeholders gets `None`, not the dict: psycopg is not asked to reconcile
 parameters with a text that names none. Queries that name only some keys of the dict are
-fine — psycopg reads the keys the text names.
+fine: psycopg reads the keys the text names.
 
 - [ ] **Step 4: Run to verify they pass**
 
@@ -1073,7 +1073,7 @@ git -c user.name=AndresRubio -c user.email=2109109+AndresRubio@users.noreply.git
 - Create: `tests/bdd/features/unidades/unidad-f1-dos-libros-nunca-una-suma.feature`
 - Create: `tests/bdd/test_ficha.py`
 - Modify: `tests/apoyo/test_puntos_de_entrada.py` (`NUMEROS` gains `"seventeen": 17`)
-- Modify: `AGENTS.md` — `**Sixteen entry points**` → `**Seventeen entry points**`; the list
+- Modify: `AGENTS.md`: `**Sixteen entry points**` becomes `**Seventeen entry points**`; the list
   gains `` `comandos.ficha` (17) `` after `` `comandos.cola` (16) ``; the command block gains
   `uv run python -m boe_agent.comandos.ficha "cruz roja"  # one recipient: grants and contracts, never summed, read-only`
   after the `metricas` line; the sentence "except `--completitud`, `conciliacion`,
@@ -1679,7 +1679,7 @@ git -c user.name=AndresRubio -c user.email=2109109+AndresRubio@users.noreply.git
 
 **Files:**
 - Modify: `PROGRESS.md`, `docs/superpowers/specs/estado-actual.md`,
-  `docs/superpowers/specs/arquitectura.md` (only if it counts entry points — check with
+  `docs/superpowers/specs/arquitectura.md` (only if it counts entry points; check with
   `grep -n -i 'sixteen\|dieciséis\|16' docs/superpowers/specs/arquitectura.md`).
 
 - [ ] **Step 1: Full offline suite, fresh**
@@ -1706,9 +1706,9 @@ design's table, which is a measurement of one moment. At design time they were: 
 
 - [ ] **Step 3: `PROGRESS.md`**
 
-A new `## 30. Unit F1 — "The entity dossier". Built 2026-09-23` inserted **above** §29, in
+A new `## 30. Unit F1 — "The entity dossier". Built 2026-09-23` inserted above §29, in
 the house structure: design link; what was built (one bullet per file, as §29 does); the
-commits table; "What the execution found" (numbered, true things only — include whatever
+commits table; "What the execution found" (numbered, true things only, so include whatever
 the mutations or the 5433 run showed that the design did not predict); the suite line from
 Step 1; "What is left": payer and buyer dossiers; a BOE name search (the GIN index
 `contrato_busqueda_idx` from `0018` already exists and no `buscar_*` reads it); the

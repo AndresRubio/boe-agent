@@ -20,6 +20,7 @@ sintético a propósito -- nunca del plan ni del diseño.
 """
 
 import hashlib
+import re
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -27,10 +28,10 @@ import pytest
 
 from boe_agent.db import contratos as db_contratos
 from boe_agent.db.convocantes import proyectar_convocantes
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.db.organos import proyectar_organos
 from boe_agent.db.paginas_redactadas import CoberturaIrreconciliable, cobertura
 from boe_agent.fuentes.bdns import ENDPOINT_CONCESIONES
+from boe_agent.parseo import anuncios
 from boe_agent.parseo.anuncios import Contrato, ContratoEnCuarentena
 
 pytestmark = pytest.mark.db
@@ -40,10 +41,9 @@ PARSER_VERSION = "test-vistas"
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0014)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 def _uno(conn, consulta: str, parametros=()):
@@ -265,8 +265,16 @@ def _sembrar_observacion_boe(
 
 class TestElRollupNoPierdeNiMultiplicaFilas:
     def test_una_fila_vigente_es_una_fila_de_la_vista(self, conn):
-        _sembrar_concesiones(conn, [{}])
+        # `importe` y `ayuda_equivalente` distintos a propósito: la cifra que
+        # la vista sirve es la segunda (DS8-6), y con las dos iguales servir
+        # la facial bajo ese nombre pasaría en vacío.
+        _sembrar_concesiones(
+            conn, [{"importe": Decimal("1000.00"), "ayuda_equivalente": Decimal("100.00")}]
+        )
         assert _uno(conn, "SELECT count(*) FROM v_concesion_rollup") == 1
+        assert _uno(conn, "SELECT ayuda_equivalente FROM v_concesion_rollup") == Decimal(
+            "100.00"
+        )
 
     def test_una_lapida_no_sale(self, conn):
         _sembrar_concesiones(conn, [{}])
@@ -780,7 +788,7 @@ def _concesiones_con_retrasos(mes_y_retrasos, *, desde: int = 0) -> list[dict]:
     """Un `dict` por concesión, con `fecha_alta` puesta a `retraso` días de
     `fecha_concesion`: `[("2025-03-10", [5, 30])]` son dos concesiones del
     10 de marzo registradas a los 5 y a los 30 días."""
-    filas = []
+    filas: list[dict] = []
     for dia, retrasos in mes_y_retrasos:
         concedida = date.fromisoformat(dia)
         for retraso in retrasos:
@@ -1024,7 +1032,12 @@ class TestLosDosGranos:
         # la convierte a fecha, que es lo que la haría caer ante un valor
         # que no lo sea.
         definicion = _fila(conn, "SELECT pg_get_viewdef('v_cobertura'::regclass)")[0]
-        assert "::date" not in definicion
+        # Desde `0036` (A8b) la vista convierte a fecha dos literales, los
+        # topes del periodo cuando no hay ajuste ('-infinity' e 'infinity'), y
+        # compara cada `ventana` como texto (`0036` (d)). Lo que se vigila es
+        # que no convierta nada más.
+        convertidos = set(re.findall(r"('[^']*'|[\w.]+\)?)::date\b", definicion))
+        assert convertidos <= {"'-infinity'", "'infinity'"}, convertidos
         # Desde `0017`, `v_cobertura` lee `v_ventanas_barridas`, que SÍ
         # convierte `ventana::date` -- una conversión anidada que
         # `pg_get_viewdef` de arriba no ve. Es segura porque `l0_paginas`
@@ -1244,6 +1257,11 @@ class TestLasCompaneras:
         }
         assert figuras == {
             "cuarentena",
+            # `0032` (B3): su compañera, la de los registros en cuarentena que
+            # siguen con una versión vigente en `concesion`.
+            "cuarentena con concesion vigente",
+            # `0032` (B4): las ventanas de L0 que L1 no refleja.
+            "ventanas de L0 sin reflejo en L1",
             "no atribuidos",
             "dinero no atribuido",
             "bandera blanda",
@@ -1276,6 +1294,16 @@ class TestLasCompaneras:
             conn,
             "SELECT 1 FROM v_cobertura WHERE libro = 'contratos'"
             "   AND figura = 'cuarentena' AND ventana IS NULL",
+        )
+        assert filas == [(1,)]
+
+    def test_contratos_trae_las_formalizaciones_de_l0_que_l1_no_sostiene(self, conn):
+        # `0032` (B4): la fila que dice si L1 sostiene lo que L0 adjudica.
+        filas = _todo(
+            conn,
+            "SELECT 1 FROM v_cobertura WHERE libro = 'contratos'"
+            "   AND figura = 'formalizaciones de L0 sin contrato ni cuarentena'"
+            "   AND ventana IS NULL",
         )
         assert filas == [(1,)]
 
@@ -1330,6 +1358,36 @@ class TestLasCompaneras:
             # `convocatoria sin ruta clasificada` y su dinero.
             "v_ruta_convocatoria",
             "v_metrica_ruta",
+            # `0033` (A8): las dos piezas del periodo de las métricas. No
+            # sirven ninguna cifra ni llevan `libro`: `v_periodo` es una fila
+            # con los dos ajustes locales, y `v_anuncio_publicado` el día del
+            # BOE de cada anuncio de L0. Lo que sirven son las métricas que
+            # las leen, con sus compañeras de siempre.
+            "v_periodo",
+            "v_anuncio_publicado",
+            # `0035` (A5): el top-3, la dependencia y los pares de contratos.
+            # Su libro es `contratos`; lo que dejan fuera (los adjudicatarios
+            # sin clave, el `euros_top3` nulo de un órgano sin ninguno) ya lo
+            # cuentan `adjudicatario sin clave` y `dinero sin clave` (DA5-2).
+            "v_metrica_concentracion_organo_top3",
+            "v_metrica_dependencia_adjudicatario",
+            "v_metrica_pares_organo_adjudicatario",
+            # `0038` (A6): el retraso por convocante. Su libro es
+            # `concesiones`; lo que deja fuera (una concesión sin convocante)
+            # lo cuenta `sin convocante en la dimension`, y su horizonte es
+            # el de `ventanas del mes barridas` (DA6-1).
+            "v_retraso_convocante",
+            # `0039` (A2b+A3b): el CPV y la marca PYME, para las páginas. Las
+            # dos métricas son del libro `contratos`; lo que dejan sin decir
+            # (un lote sin CPV legible, una adjudicación sin marca) lo cuentan
+            # las dos filas de `v_cobertura_paginas`, que va fuera de
+            # `v_cobertura` para no mover la huella del chat (DAb-2). Las dos
+            # de ayuda sólo dan una unión a quien las lee.
+            "v_cpv_anuncio",
+            "v_adjudicacion_pyme",
+            "v_cobertura_paginas",
+            "v_metrica_cpv",
+            "v_metrica_pyme",
         }, (
             "una vista de servicio que no esté en este conjunto no está "
             "prohibida: le falta su libro en `v_cobertura`. C13 ata las dos "
@@ -1476,7 +1534,14 @@ class TestCadaPaginaCuentaUnaVez:
     y un día `repaginada` que reescribe su recorte entero con otro
     `total_elements`. Un mismo día a dos `page_size`, y una misma página
     bajo dos `endpoint`, no se han medido nunca: 34 ventanas, 34 recortes y
-    un solo `endpoint` hoy."""
+    un solo `endpoint` hoy.
+
+    Las dos copias de la regla se miran juntas: C1 y C2 leen también
+    `cobertura()`, como C4 y el desempate del paso 1 más abajo. El `id DESC`
+    del paso 2 (la última recogida de cada página) no lo puede ver ningún
+    test, en ninguna de las dos copias: `l0_paginas_grano` no deja guardar
+    dos recogidas de la misma página del mismo recorte a la misma hora, así
+    que el `fetched_at` nunca empata ahí."""
 
     def test_una_pagina_guardada_dos_veces_cuenta_una(self, conn):
         # S8b-C1. La página 0 de 2025-02-03 se recogió dos veces (90 + 10 y
@@ -1495,6 +1560,10 @@ class TestCadaPaginaCuentaUnaVez:
         assert filas["2025-02-04"] == (Decimal("2"), Decimal("42"))
         assert filas[None] == (Decimal("13"), Decimal("148"))
         assert len(filas) == 3
+        # La otra copia de la regla, el paso 2 de `_recorte_vigente`, sobre
+        # la misma recogida doble: la vieja también cuadra (90 + 10 = 100).
+        python = cobertura(conn, ventana="2025-02-03")
+        assert (python["descartados"], python["recibidos"]) == (11, 106)
 
     def test_la_recogida_que_cuenta_es_la_ultima_y_no_la_ultima_insertada(self, conn):
         # S8b-C2. La recogida más reciente se INSERTA primero (su `id` es el
@@ -1509,6 +1578,10 @@ class TestCadaPaginaCuentaUnaVez:
         filas = _descartes_de_l0(conn)
         assert filas["2025-02-03"] == (Decimal("11"), Decimal("106"))
         assert filas[None] == (Decimal("11"), Decimal("106"))
+        # En Python: con el paso 2 de `_recorte_vigente` ordenado por `id` solo,
+        # sólo esta aserción se pone roja (medido el 2026-10-14).
+        python = cobertura(conn, ventana="2025-02-03")
+        assert (python["descartados"], python["recibidos"]) == (11, 106)
 
     def test_solo_cuenta_el_recorte_vigente(self, conn):
         # S8b-C3. 2025-02-05 se pidió a `page_size` 100 (páginas 0 y 1) y
@@ -1643,7 +1716,13 @@ class TestCadaPaginaCuentaUnaVez:
         assert (python["page_size"], python["descartados"], python["recibidos"]) == (
             200, 11, 106,
         )
-        assert _descartes_de_l0(conn)["2025-02-07"] == (Decimal("11"), Decimal("106"))
+        filas = _descartes_de_l0(conn)
+        assert filas["2025-02-07"] == (Decimal("11"), Decimal("106"))
+        # La fila de toda la población lleva su propia copia de la
+        # subconsulta: con `id ASC` sólo en el paso 1 de ésa, sólo esta
+        # aserción se pone roja (segunda verificación de la ronda 2 de la
+        # poda, 2026-10-14).
+        assert filas[None] == (Decimal("11"), Decimal("106"))
 
     def test_un_recorte_que_no_cuadra_se_sirve_tal_cual_y_python_se_niega(self, conn):
         # O-S8b-2, fijado como es HOY, no como debería ser: `cobertura()`
@@ -1989,6 +2068,7 @@ def _guardar_lote(conn, documento_id: str, lote: str | None, fetched_at) -> None
             departamento_codigo="E05108", departamento_raw="MINISTERIO DE PRUEBA",
             procedimiento_codigo="1", procedimiento_raw="Abierto",
             tipo_contrato_codigo="1", tipo_contrato_raw="Suministros",
+            cpv_codigos=None, cpv_raw=None, es_pyme=None,
             fila_hash=hashlib.sha256(f"{documento_id}/{lote}".encode()).hexdigest(),
         ),
         source_url=SOURCE_URL, fetched_at=fetched_at,
@@ -2182,3 +2262,408 @@ class TestDineroRetiradoDesempataLaUltimaVersionPorVersionId:
         ids = _todo(conn, "SELECT version_id FROM contrato ORDER BY version_id")
         assert ids[0][0] < ids[1][0]
         assert _par_de_cobertura(conn, "dinero retirado")[:2] == (segunda, segunda)
+
+    # `version_id` sólo DESEMPATA: decide `valid_from`. Aquí la versión
+    # insertada después (mayor `version_id`) es la más antigua, así que la
+    # última es la otra. Con `version_id DESC` delante de `valid_from DESC`
+    # en cualquiera de las dos filas, la tanda entera seguía verde (segunda
+    # verificación de los borrados de la ronda 2 de la poda, 2026-10-14).
+    RECIENTE, ANTIGUA = ("2026-09-14", "2026-09-16"), ("2026-09-10", "2026-09-12")
+
+    def test_concesiones_decide_valid_from_antes_que_version_id(self, conn):
+        _sembrar_concesiones(
+            conn,
+            [
+                {"cod_concesion": "V31", "importe": Decimal("500.00"),
+                 "ayuda_equivalente": Decimal("500.00"),
+                 "valid_from": self.RECIENTE[0], "valid_to": self.RECIENTE[1]},
+                {"cod_concesion": "V31", "importe": Decimal("100.00"),
+                 "ayuda_equivalente": Decimal("100.00"),
+                 "valid_from": self.ANTIGUA[0], "valid_to": self.ANTIGUA[1]},
+            ],
+        )
+        assert _par_de_cobertura(conn, "dinero retirado", "concesiones")[:2] == (
+            Decimal("500.00"), Decimal("500.00"),
+        )
+
+    def test_contratos_decide_valid_from_antes_que_version_id(self, conn):
+        caso = ("BOE-B-2025-8301", "1", "A08435356", "ALFA, S.A.", "0", ORGANO_UNO, "1")
+        _sembrar_contratos(
+            conn,
+            [
+                _adjudicacion(0, caso, importe_adjudicacion=Decimal("500.00"),
+                              valid_from=self.RECIENTE[0], valid_to=self.RECIENTE[1]),
+                _adjudicacion(1, caso, importe_adjudicacion=Decimal("100.00"),
+                              valid_from=self.ANTIGUA[0], valid_to=self.ANTIGUA[1]),
+            ],
+        )
+        assert _par_de_cobertura(conn, "dinero retirado")[:2] == (
+            Decimal("500.00"), Decimal("500.00"),
+        )
+
+
+# ------------- cada registro de BDNS cuenta una vez (0032, B3) y el reflejo de L0 (B4)
+
+VENTANA_B3 = "2025-01-15"
+
+#: Dos observaciones de una misma página: la de antes de re-paginar y la de
+#: después. Explícitas porque `(..., pagina, fetched_at)` es el grano de L0.
+OBSERVACION_VIEJA = "2026-09-14T10:00:00Z"
+OBSERVACION_NUEVA = "2026-09-23T11:00:00Z"
+
+
+def _cuarentenar_registro(
+    conn,
+    *,
+    id_origen: int | None,
+    fetched_at: str,
+    ventana: str = VENTANA_B3,
+    page_size: int = 100,
+    pagina: int = 0,
+    posicion: int = 0,
+    parser_version: str = PARSER_VERSION,
+    resuelta: bool = False,
+) -> None:
+    """Una fila de `cuarentena` sobre una página ya sembrada en L0 (la FK lo
+    exige), abierta o resuelta. Por INSERT, como el resto de este fichero:
+    lo que se prueba es la vista, no el conductor que las escribe."""
+    conn.execute(
+        "INSERT INTO cuarentena (fuente, endpoint, ventana, page_size, pagina,"
+        " fetched_at, posicion, id_origen, invariante, detalle, parser_version,"
+        " resuelta_en) VALUES ('bdns', %s, %s, %s, %s, %s, %s, %s,"
+        " 'valor_fuera_de_rango', 'sintetico', %s,"
+        " CASE WHEN %s THEN now() + interval '1 day' END)",
+        (ENDPOINT_CONCESIONES, ventana, page_size, pagina, fetched_at, posicion,
+         id_origen, parser_version, resuelta),
+    )
+
+
+def _registros_de_bdns(conn) -> tuple[set, set, set]:
+    """Lo que la vista tiene que contar, contado en Python y no con su SQL:
+    `(con_vigente, abiertos, ids_vigentes)`. Un registro es `(ventana, id)` o,
+    sin `id`, `(ventana, sus coordenadas de L0)` -- el parser NO es parte de él."""
+    vigentes = _todo(conn, "SELECT id, fecha_concesion FROM concesion WHERE valid_to IS NULL")
+    con_vigente = {(fecha.isoformat(), ("id", id_)) for id_, fecha in vigentes}
+    abiertos = {
+        (ventana, ("id", id_origen) if id_origen is not None
+         else ("l0", page_size, pagina, fetched_at, posicion))
+        for ventana, id_origen, page_size, pagina, fetched_at, posicion in _todo(
+            conn,
+            "SELECT ventana, id_origen, page_size, pagina, fetched_at, posicion"
+            " FROM cuarentena WHERE resuelta_en IS NULL",
+        )
+    }
+    return con_vigente, abiertos, {id_ for id_, _ in vigentes}
+
+
+def _cuarentena_esperada(conn) -> tuple[Decimal, Decimal]:
+    con_vigente, abiertos, _ = _registros_de_bdns(conn)
+    return Decimal(len(abiertos)), Decimal(len(con_vigente | abiertos))
+
+
+def _companera_esperada(conn) -> tuple[Decimal, Decimal]:
+    _, abiertos, ids_vigentes = _registros_de_bdns(conn)
+    con_version = {r for r in abiertos if r[1][0] == "id" and r[1][1] in ids_vigentes}
+    return Decimal(len(con_version)), Decimal(len(abiertos))
+
+
+class TestCadaRegistroDeBdnsCuentaUnaVez:
+    """`0032` (B3, DR-4): `concesiones / cuarentena` cuenta REGISTROS, no
+    filas. El grano de `cuarentena` lleva la observación y el parser, así que
+    un registro que sigue roto tras re-paginar o cambiar de parser tenía una
+    fila por cada vez (la base de antes de B3 las dejaba abiertas), y uno con
+    su versión anterior vigente en `concesion` entraba dos veces en el
+    denominador -- el caso que `0030` arregló para el BOE."""
+
+    def test_un_registro_con_dos_filas_abiertas_cuenta_una_vez(self, conn):
+        # 900000 y 900001 vigentes; 777 roto en las dos observaciones de la
+        # página, y 778 con una fila resuelta, que no cuenta en nada.
+        _sembrar_concesiones(conn, [{"id": 900_000}, {"id": 900_001}])
+        for fetched_at in (OBSERVACION_VIEJA, OBSERVACION_NUEVA):
+            _sembrar_recogida(conn, VENTANA_B3, fetched_at=fetched_at, registros=3,
+                              descartados=0, total_elements=3)
+            _cuarentenar_registro(conn, id_origen=777, fetched_at=fetched_at)
+        _cuarentenar_registro(conn, id_origen=778, fetched_at=OBSERVACION_NUEVA,
+                              posicion=1, resuelta=True)
+
+        fila = _par_de_cobertura(conn, "cuarentena", "concesiones")
+        assert fila[:2] == _cuarentena_esperada(conn)
+        assert fila == (
+            Decimal("1"), Decimal("3"),
+            "registros de BDNS intentados (con concesion vigente o cuarentena abierta,"
+            " cada uno una vez)",
+        )
+        # La compañera cuenta los mismos registros abiertos: 777 una vez.
+        assert _par_de_cobertura(conn, "cuarentena con concesion vigente", "concesiones")[:2] == (
+            _companera_esperada(conn)
+        ) == (Decimal("0"), Decimal("1"))
+
+    def test_una_version_vigente_y_su_cuarentena_son_un_solo_registro(self, conn):
+        # La versión de una pasada anterior sigue vigente (`ids_cuarentenados`)
+        # y las dos observaciones siguientes del mismo registro están en
+        # cuarentena (la base de antes de B3 dejaba abiertas las dos): un
+        # registro intentado, no tres, y uno con concesión vigente, no dos.
+        _sembrar_concesiones(conn, [{"id": 900_000}])
+        for fetched_at in (OBSERVACION_VIEJA, OBSERVACION_NUEVA):
+            _sembrar_recogida(conn, VENTANA_B3, fetched_at=fetched_at, registros=1,
+                              descartados=0, total_elements=1)
+            _cuarentenar_registro(conn, id_origen=900_000, fetched_at=fetched_at)
+
+        assert _par_de_cobertura(conn, "cuarentena", "concesiones")[:2] == (
+            _cuarentena_esperada(conn)
+        ) == (Decimal("1"), Decimal("1"))
+        assert _par_de_cobertura(conn, "cuarentena con concesion vigente", "concesiones")[:2] == (
+            _companera_esperada(conn)
+        ) == (Decimal("1"), Decimal("1"))
+
+    def test_un_registro_sin_id_es_sus_coordenadas_y_no_su_parser(self, conn):
+        # Dos registros sin `id` legible (posiciones 0 y 1); el de la 0, con
+        # una fila por cada parser. Sin `id` no hay nada que diga que dos
+        # posiciones son el mismo registro, y el parser no es parte de él.
+        _sembrar_recogida(conn, VENTANA_B3, fetched_at=OBSERVACION_NUEVA, registros=2,
+                          descartados=0, total_elements=2)
+        _cuarentenar_registro(conn, id_origen=None, fetched_at=OBSERVACION_NUEVA,
+                              parser_version="concesiones_l1/viejo")
+        _cuarentenar_registro(conn, id_origen=None, fetched_at=OBSERVACION_NUEVA)
+        _cuarentenar_registro(conn, id_origen=None, fetched_at=OBSERVACION_NUEVA, posicion=1)
+
+        assert _par_de_cobertura(conn, "cuarentena", "concesiones")[:2] == (
+            _cuarentena_esperada(conn)
+        ) == (Decimal("2"), Decimal("2"))
+
+    def test_la_companera_nombra_los_que_tienen_concesion_vigente(self, conn):
+        # Abiertos: 900000 (vigente), 900001 (sólo una versión cerrada) y 555
+        # (nunca escrito). Sólo el primero tiene concesión vigente.
+        _sembrar_concesiones(conn, [{"id": 900_000}, {"id": 900_001}])
+        conn.execute("UPDATE concesion SET valid_to = valid_from WHERE id = 900001")
+        _sembrar_recogida(conn, VENTANA_B3, fetched_at=OBSERVACION_NUEVA, registros=3,
+                          descartados=0, total_elements=3)
+        for posicion, id_origen in enumerate((900_000, 900_001, 555)):
+            _cuarentenar_registro(conn, id_origen=id_origen, fetched_at=OBSERVACION_NUEVA,
+                                  posicion=posicion)
+
+        assert _par_de_cobertura(conn, "cuarentena con concesion vigente", "concesiones") == (
+            *_companera_esperada(conn),
+            "registros de BDNS en cuarentena abierta (con concesion vigente: una version"
+            " anterior del registro que sigue en L1)",
+        )
+        assert _companera_esperada(conn) == (Decimal("1"), Decimal("3"))
+        assert _par_de_cobertura(conn, "cuarentena", "concesiones")[:2] == (
+            _cuarentena_esperada(conn)
+        ) == (Decimal("3"), Decimal("3"))
+
+    def test_sin_cuarentena_abierta_la_companera_es_cero_entre_cero(self, conn):
+        _sembrar_concesiones(conn, [{"id": 900_000}])
+        assert _par_de_cobertura(conn, "cuarentena con concesion vigente", "concesiones")[:2] == (
+            Decimal("0"), Decimal("0"),
+        )
+        assert _par_de_cobertura(conn, "cuarentena", "concesiones")[:2] == (
+            Decimal("0"), Decimal("1"),
+        )
+
+
+def _reflejo_esperado(conn) -> tuple[Decimal, Decimal]:
+    """`ventanas de L0 sin reflejo en L1`, contada sin el SQL de la vista: lo
+    que L0 sostiene de cada ventana lo dice `paginas_redactadas.cobertura` -- la
+    otra copia de la regla del recorte vigente, la que lee la proyección --, y
+    lo que L1 sostiene, los registros de `_registros_de_bdns`."""
+    con_vigente, abiertos, _ = _registros_de_bdns(conn)
+    en_l1: dict[str, int] = {}
+    for ventana, _clave in con_vigente | abiertos:
+        en_l1[ventana] = en_l1.get(ventana, 0) + 1
+    ventanas = [v for (v,) in _todo(conn, "SELECT DISTINCT ventana FROM l0_paginas")]
+    sin_reflejo = [
+        v for v in ventanas if cobertura(conn, ventana=v)["registros"] != en_l1.get(v, 0)
+    ]
+    return Decimal(len(sin_reflejo)), Decimal(len(ventanas))
+
+
+class TestUnaVentanaDeL0SinReflejoEnL1:
+    """`0032` (B4, DR-6): cuántas ventanas con páginas en L0 no tienen en L1
+    tantos registros como su recorte vigente -- recogidas y nunca proyectadas,
+    o proyectadas desde una observación anterior. Es una comparación de
+    CUENTAS: dos errores que se compensan pasan, y la población lo dice."""
+
+    def _sembrar_las_siete(self, conn) -> None:
+        """Siete ventanas, cada una por un motivo (`n` en L0 frente a `m` en L1):
+
+        - 01-15: 2 = concesión + cuarentena de otro registro         -> reflejada
+        - 01-16: 3 frente a nada (recogida, nunca proyectada)        -> SIN reflejo
+        - 01-17: 1 = concesión vigente y su cuarentena, UN registro  -> reflejada
+        - 01-18: 1 (la última recogida; la vieja traía 2) frente a 2 -> SIN reflejo
+        - 01-19: sólo en L1, sin páginas en L0                       -> fuera
+        - 01-20: re-cortada de `page_size` 100 a 200: 2 = 2          -> reflejada
+        - 01-21: 2 = concesión + registro sin `id` en cuarentena     -> reflejada
+        """
+        _sembrar_concesiones(conn, [
+            {"id": 900_000, "fecha_concesion": "2025-01-15"},
+            {"id": 900_001, "fecha_concesion": "2025-01-17"},
+            {"id": 900_002, "fecha_concesion": "2025-01-18"},
+            {"id": 900_003, "fecha_concesion": "2025-01-18"},
+            {"id": 900_004, "fecha_concesion": "2025-01-19"},
+            {"id": 900_005, "fecha_concesion": "2025-01-20"},
+            {"id": 900_006, "fecha_concesion": "2025-01-20"},
+            {"id": 900_007, "fecha_concesion": "2025-01-21"},
+        ])
+        for ventana, registros in (("2025-01-15", 2), ("2025-01-16", 3),
+                                   ("2025-01-17", 1), ("2025-01-21", 2)):
+            _sembrar_recogida(conn, ventana, fetched_at=OBSERVACION_NUEVA,
+                              registros=registros, descartados=1,
+                              total_elements=registros + 1)
+        _cuarentenar_registro(conn, ventana="2025-01-15", id_origen=777,
+                              fetched_at=OBSERVACION_NUEVA, posicion=1)
+        _cuarentenar_registro(conn, ventana="2025-01-17", id_origen=900_001,
+                              fetched_at=OBSERVACION_NUEVA)
+        _cuarentenar_registro(conn, ventana="2025-01-21", id_origen=None,
+                              fetched_at=OBSERVACION_NUEVA, posicion=1)
+        _sembrar_recogida(conn, "2025-01-18", fetched_at=OBSERVACION_VIEJA,
+                          registros=2, descartados=0, total_elements=2)
+        _sembrar_recogida(conn, "2025-01-18", fetched_at=OBSERVACION_NUEVA,
+                          registros=1, descartados=0, total_elements=1)
+        for pagina in (0, 1):
+            _sembrar_recogida(conn, "2025-01-20", fetched_at=OBSERVACION_VIEJA,
+                              pagina=pagina, page_size=100, registros=1,
+                              descartados=0, total_elements=2)
+        _sembrar_recogida(conn, "2025-01-20", fetched_at=OBSERVACION_NUEVA,
+                          page_size=200, registros=2, descartados=0, total_elements=2)
+
+    def test_cada_ventana_cuenta_su_recorte_vigente_contra_l1(self, conn):
+        self._sembrar_las_siete(conn)
+        fila = _par_de_cobertura(conn, "ventanas de L0 sin reflejo en L1", "concesiones")
+        assert fila[:2] == _reflejo_esperado(conn)
+        assert fila == (
+            Decimal("2"), Decimal("6"),
+            "ventanas de BDNS con paginas en L0 (compara cuantos registros tiene su"
+            " recorte vigente con cuantos tiene L1, concesion vigente o cuarentena"
+            " abierta: dos errores que se compensan no se ven)",
+        )
+
+    def test_va_sin_ventana_y_con_l0_vacio_es_cero_entre_cero(self, conn):
+        _sembrar_concesiones(conn, [{"id": 900_000}])
+        filas = _todo(
+            conn,
+            "SELECT ventana, numerador, denominador FROM v_cobertura"
+            " WHERE figura = 'ventanas de L0 sin reflejo en L1'",
+        )
+        assert filas == [(None, Decimal("0"), Decimal("0"))]
+
+
+#: Los anuncios de las formalizaciones, sintéticos: la modalidad es lo único
+#: que la fila mira del texto, y `anuncios.parsear` los clasifica igual que a
+#: uno real (se comprueba en `_formalizaciones_esperadas`).
+def _anuncio(modalidad: str, codigo: str = "F") -> str:
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n<documento><metadatos>'
+        f'<modalidad codigo="{codigo}">{modalidad}</modalidad></metadatos></documento>'
+    )
+
+
+FORMALIZACION = _anuncio("Formalización contrato")
+LICITACION = _anuncio("Licitación", "L")
+
+
+def _guardar_anuncio(conn, documento_id: str, contenido: str, fetched_at: str,
+                     endpoint: str = "anuncio") -> None:
+    conn.execute(
+        "INSERT INTO l0_documentos (fuente, endpoint, ventana, documento_id, fetched_at,"
+        " contenido, content_hash, source_url, parser_version)"
+        " VALUES ('boe', %s, %s, %s, %s, %s, %s, %s, %s)",
+        (endpoint, VENTANA_B3, documento_id, fetched_at, contenido,
+         hashlib.sha256(f"{documento_id}/{fetched_at}".encode()).hexdigest(),
+         SOURCE_URL, PARSER_VERSION),
+    )
+
+
+def _cuarentenar_documento(conn, documento_id: str, fetched_at: str, *, resuelta: bool) -> None:
+    conn.execute(
+        "INSERT INTO contrato_cuarentena (fuente, endpoint, ventana, documento_id,"
+        " fetched_at, invariante, detalle, parser_version, resuelta_en)"
+        " VALUES ('boe', 'anuncio', %s, %s, %s, 'sin_importe', 'sintetico', %s,"
+        " CASE WHEN %s THEN now() + interval '1 day' END)",
+        (VENTANA_B3, documento_id, fetched_at, PARSER_VERSION, resuelta),
+    )
+
+
+def _formalizaciones_esperadas(conn) -> tuple[Decimal, Decimal]:
+    """La fila contada sin su SQL: la última observación de cada anuncio,
+    clasificada por `anuncios.parsear` -- el parser mismo, no su expresión
+    regular --, y L1 leído de las dos tablas."""
+    ultimas: dict[str, tuple] = {}
+    for documento_id, fetched_at, contenido in _todo(
+        conn,
+        "SELECT documento_id, fetched_at, contenido FROM l0_documentos"
+        " WHERE endpoint = 'anuncio'",
+    ):
+        if documento_id not in ultimas or fetched_at > ultimas[documento_id][0]:
+            ultimas[documento_id] = (fetched_at, contenido)
+    formalizaciones = set()
+    for documento_id, (_, contenido) in ultimas.items():
+        try:
+            anuncios.parsear(contenido, documento_id)
+        except anuncios.NoEsUnaFormalizacion:
+            continue
+        formalizaciones.add(documento_id)
+    en_l1 = {d for (d,) in _todo(conn, "SELECT documento_id FROM contrato WHERE valid_to IS NULL")}
+    en_l1 |= {d for (d,) in _todo(
+        conn, "SELECT documento_id FROM contrato_cuarentena WHERE resuelta_en IS NULL"
+    )}
+    return Decimal(len(formalizaciones - en_l1)), Decimal(len(formalizaciones))
+
+
+class TestUnaFormalizacionDeL0SinContratoNiCuarentena:
+    """`0032` (B4, DR-6): de los anuncios cuya última observación en L0 es una
+    formalización, cuántos no tienen ni contrato vigente ni cuarentena abierta.
+    Toda formalización rinde contratos o una fila de cuarentena
+    (`anuncios.parsear` nunca devuelve una lista vacía), así que el numerador es
+    0 exactamente cuando L1 sostiene todo lo que L0 adjudica."""
+
+    def _sembrar_los_diez(self, conn) -> None:
+        """- 6001: formalización con contrato vigente                    -> cubierta
+        - 6002: formalización con cuarentena abierta                     -> cubierta
+        - 6003: formalización sin nada en L1                             -> SIN reflejo
+        - 6004: licitación                                               -> fuera
+        - 6005: formalización con su cuarentena resuelta y nada más      -> SIN reflejo
+        - 6006: formalización antes, licitación en su última observación -> fuera
+        - 6007: licitación antes, formalización en la última, contrato   -> cubierta
+        - 6008: formalización con blancos alrededor de la modalidad      -> SIN reflejo
+        - 6009: formalización cuyo único contrato está cerrado           -> SIN reflejo
+        - BOE-S: un sumario, aunque su texto dijera formalización        -> fuera"""
+        for numero, contenido in ((6001, FORMALIZACION), (6002, FORMALIZACION),
+                                  (6003, FORMALIZACION), (6004, LICITACION),
+                                  (6005, FORMALIZACION), (6009, FORMALIZACION),
+                                  (6008, _anuncio("\n   Formalización contrato \r\n"))):
+            _guardar_anuncio(conn, f"BOE-B-2025-{numero}", contenido, OBSERVACION_NUEVA)
+        for numero, vieja, nueva in ((6006, FORMALIZACION, LICITACION),
+                                     (6007, LICITACION, FORMALIZACION)):
+            _guardar_anuncio(conn, f"BOE-B-2025-{numero}", vieja, OBSERVACION_VIEJA)
+            _guardar_anuncio(conn, f"BOE-B-2025-{numero}", nueva, OBSERVACION_NUEVA)
+        _guardar_anuncio(conn, "BOE-S-2025-15", FORMALIZACION, OBSERVACION_NUEVA,
+                         endpoint="sumario")
+        # 6006 y 6007 se cruzan a propósito (sin contrato la que deja de ser
+        # formalización, con contrato la que pasa a serlo): leer la observación
+        # más VIEJA daría otro par, y no el mismo con otros anuncios.
+        _sembrar_contratos(conn, [{"documento_id": "BOE-B-2025-6001"},
+                                  {"documento_id": "BOE-B-2025-6007"},
+                                  {"documento_id": "BOE-B-2025-6009"}])
+        conn.execute("UPDATE contrato SET valid_to = now() WHERE documento_id = 'BOE-B-2025-6009'")
+        _cuarentenar_documento(conn, "BOE-B-2025-6002", OBSERVACION_NUEVA, resuelta=False)
+        _cuarentenar_documento(conn, "BOE-B-2025-6005", OBSERVACION_NUEVA, resuelta=True)
+
+    def test_cuenta_las_formalizaciones_que_l1_no_sostiene(self, conn):
+        self._sembrar_los_diez(conn)
+        fila = _par_de_cobertura(conn, "formalizaciones de L0 sin contrato ni cuarentena")
+        assert fila[:2] == _formalizaciones_esperadas(conn)
+        assert fila == (
+            Decimal("4"), Decimal("7"),
+            "anuncios del BOE en L0 cuya ultima observacion es una formalizacion (la"
+            " modalidad que lee el parser)",
+        )
+
+    def test_va_sin_ventana_y_con_l0_vacio_es_cero_entre_cero(self, conn):
+        _sembrar_contratos(conn, [{}])
+        filas = _todo(
+            conn,
+            "SELECT ventana, numerador, denominador FROM v_cobertura"
+            " WHERE figura = 'formalizaciones de L0 sin contrato ni cuarentena'",
+        )
+        assert filas == [(None, Decimal("0"), Decimal("0"))]

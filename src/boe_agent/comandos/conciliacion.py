@@ -40,14 +40,15 @@ Spec: `docs/superpowers/specs/storage/02-importes.md`.
 
 from __future__ import annotations
 
-from datetime import date
 from decimal import Decimal
 from typing import NamedTuple
 
 import psycopg
 
 from boe_agent.db import concesiones_versionadas
-from boe_agent.db.concesiones_versionadas import (
+# CeldaRetenida, TotalL1 y nombre_de_la_poblacion_retenida se reexportan: los tests
+# de la conciliación las importan de aquí.
+from boe_agent.db.concesiones_versionadas import (  # noqa: F401
     CeldaRetenida,
     RetencionCuarentena,
     TotalL1,
@@ -58,6 +59,7 @@ from boe_agent.db.concesiones_versionadas import (
 )
 from boe_agent.db.entidades import Cuota
 from boe_agent.db.paginas_redactadas import TABLA as TABLA_L0
+from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
 from boe_agent.dominio.nif import extraer_nif
@@ -195,6 +197,8 @@ class Celda(_CeldaBase):
         diferencia = self.diferencia
         if diferencia is None:
             return None
+        # Con contrapartida hay clave, y con clave `__new__` exige `retenido`.
+        assert self.retenido is not None
         return diferencia - self.retenido
 
     def linea(self) -> str:
@@ -214,6 +218,14 @@ class Celda(_CeldaBase):
             f"retenido en nuestra cuarentena {self.retenido}, "
             f"sin explicar {self.diferencia_no_retenida}"
         )
+
+
+def _tamano_de_la_diferencia(celda: Celda) -> Decimal:
+    """`abs(diferencia)` de una celda que discrepa: la clave con la que el
+    parte ordena sus discrepancias."""
+    diferencia = celda.diferencia
+    assert diferencia is not None  # una celda que discrepa tiene contrapartida
+    return abs(diferencia)
 
 
 class ResultadoConciliacion(NamedTuple):
@@ -413,12 +425,15 @@ class ResultadoConciliacion(NamedTuple):
         **El detalle de las celdas lo publica este método, no el llamante.**
         Se imprimen las 20 mayores por diferencia absoluta y, **antes**, las
         que nuestra cuarentena explica aunque no discrepen -- las *sin
-        contrapartida* con retención, el caso que el parte oculta peor."""
+        contrapartida* con retención, el caso que el parte oculta peor.
+
+        La última línea es `ETIQUETA_COMPROMISOS` (A9): lo conciliado son
+        concesiones otorgadas, no pagos."""
         retenidas_sin_comparar = tuple(
             c for c in self.con_retencion if c.l1 is None
         )
         mayores = sorted(
-            self.discrepancias, key=lambda c: abs(c.diferencia), reverse=True
+            self.discrepancias, key=_tamano_de_la_diferencia, reverse=True
         )[:20]
         return "\n".join(
             [
@@ -464,6 +479,7 @@ class ResultadoConciliacion(NamedTuple):
                 f"de {self.filas}",
                 *[c.linea() for c in retenidas_sin_comparar[:20]],
                 *[c.linea() for c in mayores],
+                ETIQUETA_COMPROMISOS,
             ]
         )
 

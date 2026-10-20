@@ -1,0 +1,59 @@
+Ronda 2 (r2, 2026-10-18-c9-segunda-ronda/) frente a C12, mismo modelo boe-demo-gemma4:27f0f04ff1fd y misma copia.
+ok1/x1: acierto/fallo al primer intento; ok2/x2: con el reintento. A la derecha, lo que la revisión del SQL disparó.
+
+== desarrollo
+p01   r2 ok1  c12 ok1
+p02   r2 ok1  c12 ok1
+p04   r2 ok1  c12 ok1
+p05   r2 x1   c12 x1
+p07   r2 ok1  c12 ok1
+p08   r2 ok2  c12 ok2
+p10   r2 x1   c12 x1
+p11   r2 x1   c12 ok2   GANA   intento 1: importe_lote sin representa_al_lote
+p13   r2 x2   c12 x2
+p14   r2 ok1  c12 ok1
+p16   r2 ok1  c12 ok1
+p17   r2 ok1  c12 ok1
+p19   r2 ok1  c12 ok1
+p20   r2 x2   c12 ok2   GANA   intento 1: nombre comparado tal cual
+p22   r2 ok1  c12 ok1
+p23   r2 ok1  c12 ok1
+p25   r2 ok1  c12 ok1
+p26   r2 ok1  c12 ok1
+p28   r2 x1   c12 ok2   GANA   intento 1: nombre comparado tal cual
+p29   r2 x1   c12 x1
+p31   r2 ok1  c12 ok1
+p32   r2 ok1  c12 ok1
+== reservado
+p03   r2 x2   c12 x2
+p06   r2 x1   c12 x1
+p09   r2 ok1  c12 ok1
+p12   r2 x2   c12 x1           intento 1: group by quitado
+p15   r2 ok1  c12 ok1
+p18   r2 x2   c12 x2
+p21   r2 x1   c12 ok2   GANA   intento 1: importe_lote sin representa_al_lote
+p24   r2 x1   c12 x1
+p27   r2 ok1  c12 ok1
+p30   r2 ok1  c12 ok1
+== inedito
+i01   r2 x2   c12 x2
+i02   r2 ok1  c12 ok1
+i03   r2 ok1  c12 ok1
+i04   r2 ok1  c12 ok1
+i05   r2 x2   c12 x2
+i06   r2 x1   c12 x1
+i07   r2 x2   c12 x2           intento 1: group by quitado; intento 1: nombre comparado tal cual; intento 2: group by quitado
+i08   r2 ok1  c12 ok1
+i09   r2 x1   c12 x1
+i10   r2 x2   c12 x1           intento 1: group by quitado
+== inedito2
+i11   r2 x1   c12 x1
+i12   r2 x1   c12 x1
+i13   r2 ok1  c12 ok1
+i14   r2 x1   c12 x2           intento 1: importe_lote sin representa_al_lote
+i15   r2 x2   c12 x2
+i16   r2 ok1  c12 ok1
+i17   r2 x1   c12 x1
+i18   r2 x1   c12 x1
+i19   r2 x2   c12 x2           intento 1: group by quitado; intento 1: nombre comparado tal cual; intento 2: group by quitado
+i20   r2 ok1  c12 ok1

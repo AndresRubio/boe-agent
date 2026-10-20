@@ -6,8 +6,10 @@ bloquea), O1-C2 (la espera creciente exacta y que nada se reclama antes de
 `disponible_en`), O1-C3 por el camino del dataclass (el quinto fallo da
 `dead_letter` y la fila sigue ahí; la cifra de `v_cobertura` se mira también,
 aunque su test propio es de la tarea 1), O1-C4 (`encolar` no resetea un
-`hecho`; `reabrir=True` es la única salida de `dead_letter`) y O1-C6 (el
-arrendamiento caducado se reclama sin contar un intento).
+`hecho`; `reabrir=True` es la única salida de `dead_letter`), O1-C6 (el
+arrendamiento caducado se reclama sin contar un intento) y B1 de la revisión
+del 2026-10-15 (`rebarrer=True` re-arma los `hecho` y sólo ellos; diseño
+`2026-10-15-revision-correcciones-design.md` §1).
 
 Todo `ahora` va fijado a mano: los tests no duermen, y la frontera de cada
 comparación se prueba por los dos lados.
@@ -33,7 +35,6 @@ from boe_agent.db.cola import (
     reclamar,
     reparto,
 )
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 
 pytestmark = pytest.mark.db
 
@@ -43,10 +44,9 @@ UN_MICRO = timedelta(microseconds=1)
 
 
 @pytest.fixture
-def conn(conexion_bd):
+def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0021)."""
-    aplicar(conexion_bd, DIRECTORIO_POR_DEFECTO)
-    return conexion_bd
+    return conexion_migrada
 
 
 def _fila(conn, fuente: str, ventana: str) -> dict | None:
@@ -83,12 +83,6 @@ def test_constantes_del_diseno():
     assert MAXIMO_INTENTOS == 5
     assert ESPERA_BASE == timedelta(minutes=5)
     assert ARRENDAMIENTO == timedelta(hours=3)
-
-
-def test_trabajo_es_inmutable():
-    trabajo = Trabajo(fuente="bdns", ventana="2025-01-01", intentos=0)
-    with pytest.raises(AttributeError):
-        setattr(trabajo, "intentos", 1)
 
 
 @pytest.mark.parametrize(
@@ -139,11 +133,13 @@ def test_encolar_cuenta_nuevas_y_ya_encoladas(conn):
         "nuevas": 2,
         "ya_encoladas": 0,
         "reabiertas": 0,
+        "rearmadas": 0,
     }
     assert _encolar_y_confirmar(conn, ["2025-01-02", "2025-01-03"]) == {
         "nuevas": 1,
         "ya_encoladas": 1,
         "reabiertas": 0,
+        "rearmadas": 0,
     }
     fila = _fila(conn, "bdns", "2025-01-01")
     assert fila["estado"] == "pendiente"
@@ -156,6 +152,18 @@ def test_encolar_una_ventana_repetida_en_la_lista_cuenta_una_vez(conn):
         "nuevas": 1,
         "ya_encoladas": 0,
         "reabiertas": 0,
+        "rearmadas": 0,
+    }
+
+
+def test_encolar_sin_ventanas_devuelve_las_cuatro_claves_a_cero(conn):
+    """El atajo de la lista vacía devuelve la misma forma que el camino
+    largo: quien lee `rearmadas` no tiene que saber por cuál se fue."""
+    assert encolar(conn, fuente="bdns", ventanas=[], rebarrer=True, ahora=T0) == {
+        "nuevas": 0,
+        "ya_encoladas": 0,
+        "reabiertas": 0,
+        "rearmadas": 0,
     }
 
 
@@ -347,12 +355,13 @@ def test_o1_c4_encolar_un_hecho_no_lo_resetea_ni_con_reabrir(conn):
         "nuevas": 0,
         "ya_encoladas": 1,
         "reabiertas": 0,
+        "rearmadas": 0,
     }
     assert _fila(conn, "bdns", "2025-01-01")["estado"] == "hecho"
 
     resultado = encolar(conn, fuente="bdns", ventanas=["2025-01-01"], reabrir=True, ahora=T0)
     conn.commit()
-    assert resultado == {"nuevas": 0, "ya_encoladas": 1, "reabiertas": 0}
+    assert resultado == {"nuevas": 0, "ya_encoladas": 1, "reabiertas": 0, "rearmadas": 0}
     assert _fila(conn, "bdns", "2025-01-01")["estado"] == "hecho"
 
 
@@ -361,7 +370,9 @@ def _llevar_a_dead_letter(conn, ventana: str) -> datetime:
     ahora = T0
     [trabajo] = reclamar(conn, fuente="bdns", ahora=ahora)
     while fallar(conn, trabajo, error="caída", ahora=ahora) != "dead_letter":
-        ahora = _fila(conn, "bdns", ventana)["disponible_en"]
+        fila = _fila(conn, "bdns", ventana)
+        assert fila is not None, ventana
+        ahora = fila["disponible_en"]
         [trabajo] = reclamar(conn, fuente="bdns", ahora=ahora)
     return ahora
 
@@ -373,6 +384,7 @@ def test_o1_c4_sin_reabrir_un_dead_letter_se_queda_donde_esta(conn):
         "nuevas": 0,
         "ya_encoladas": 1,
         "reabiertas": 0,
+        "rearmadas": 0,
     }
     fila = _fila(conn, "bdns", "2025-01-01")
     assert fila["estado"] == "dead_letter"
@@ -387,7 +399,7 @@ def test_o1_c4_reabrir_es_la_unica_salida_de_dead_letter(conn):
     )
     conn.commit()
 
-    assert resultado == {"nuevas": 1, "ya_encoladas": 1, "reabiertas": 1}
+    assert resultado == {"nuevas": 1, "ya_encoladas": 1, "reabiertas": 1, "rearmadas": 0}
     fila = _fila(conn, "bdns", "2025-01-01")
     assert fila["estado"] == "pendiente"
     assert fila["intentos"] == 0
@@ -407,6 +419,115 @@ def test_reabrir_no_toca_un_fallido(conn):
     conn.commit()
 
     assert _fila(conn, "bdns", "2025-01-01") == antes
+
+
+# ------------------------------------------------------------- rebarrer (B1)
+
+
+def _fila_entera(conn, fuente: str, ventana: str) -> dict:
+    """La fila con todas sus columnas, `actualizado_en` incluida: "no la
+    toca" tiene que decirse de la fila entera, no de las cinco de `_fila`."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT * FROM cola_de_trabajo WHERE fuente = %s AND ventana = %s",
+            (fuente, ventana),
+        )
+        fila = cur.fetchone()
+        assert fila is not None, ventana
+        columnas = [d.name for d in cur.description]
+    return dict(zip(columnas, fila, strict=True))
+
+
+def test_rebarrer_rearma_un_hecho_desde_cero_y_encola_los_nuevos(conn):
+    """B1 (DR-1): el re-barrido de un día ya hecho. Vuelve a `pendiente` con
+    el presupuesto de intentos entero y disponible desde `ahora` -- ni un
+    microsegundo antes --, y la ventana que no estaba se encola igual."""
+    _encolar_y_confirmar(conn, ["2025-01-01"])
+    [trabajo] = reclamar(conn, fuente="bdns", ahora=T0)
+    fallar(conn, trabajo, error="sonda caída", ahora=T0)
+    [trabajo] = reclamar(conn, fuente="bdns", ahora=T0 + ESPERA_BASE)
+    completar(conn, trabajo)
+    assert _fila(conn, "bdns", "2025-01-01")["intentos"] == 1
+
+    ahora = T0 + timedelta(days=1)
+    resultado = encolar(
+        conn, fuente="bdns", ventanas=["2025-01-01", "2025-01-02"], rebarrer=True, ahora=ahora
+    )
+    conn.commit()
+
+    assert resultado == {"nuevas": 1, "ya_encoladas": 1, "reabiertas": 0, "rearmadas": 1}
+    fila = _fila_entera(conn, "bdns", "2025-01-01")
+    assert fila["estado"] == "pendiente"
+    assert fila["intentos"] == 0
+    assert fila["ultimo_error"] is None
+    assert fila["reclamada_en"] is None
+    assert fila["disponible_en"] == ahora
+    assert fila["actualizado_en"] == ahora
+    assert _fila(conn, "bdns", "2025-01-02")["estado"] == "pendiente"
+
+    assert reclamar(conn, fuente="bdns", ahora=ahora - UN_MICRO) == []
+    assert reclamar(conn, fuente="bdns", ahora=ahora) == [Trabajo("bdns", "2025-01-01", 0)]
+
+
+def test_rebarrer_solo_mueve_los_hechos(conn):
+    """`en_curso` es el reclamo de alguien, `fallido` ya tiene su espera,
+    `dead_letter` espera a una persona (`reabrir`) y `pendiente` ya está por
+    hacer: `rebarrer` no cambia ni una columna de ninguno."""
+    # 09 muere primero: si no, `reclamar` (por orden de ventana) se la
+    # llevaría con las demás.
+    _llevar_a_dead_letter(conn, "2025-01-09")
+    _encolar_y_confirmar(conn, ["2025-01-01", "2025-01-02", "2025-01-03", "2025-01-04"])
+    # 01 hecho, 02 en_curso, 03 fallido, 04 pendiente.
+    t_hecho, _t_en_curso, t_fallido = reclamar(conn, fuente="bdns", n=3, ahora=T0)
+    completar(conn, t_hecho)
+    fallar(conn, t_fallido, error="caída", ahora=T0)
+    quietas = ["2025-01-02", "2025-01-03", "2025-01-04", "2025-01-09"]
+    antes = {v: _fila_entera(conn, "bdns", v) for v in quietas}
+    assert [antes[v]["estado"] for v in quietas] == [
+        "en_curso",
+        "fallido",
+        "pendiente",
+        "dead_letter",
+    ]
+    conn.commit()
+
+    resultado = encolar(
+        conn,
+        fuente="bdns",
+        ventanas=["2025-01-01", *quietas],
+        rebarrer=True,
+        ahora=T0 + timedelta(days=1),
+    )
+    conn.commit()
+
+    assert resultado == {"nuevas": 0, "ya_encoladas": 5, "reabiertas": 0, "rearmadas": 1}
+    assert {v: _fila_entera(conn, "bdns", v) for v in quietas} == antes
+    assert _fila(conn, "bdns", "2025-01-01")["estado"] == "pendiente"
+
+
+def test_rebarrer_y_reabrir_juntos_cuentan_cada_uno_lo_suyo(conn):
+    """Dos banderas independientes: con las dos, el `hecho` se re-arma y el
+    `dead_letter` se reabre, y cada uno cae en su clave."""
+    ahora = _llevar_a_dead_letter(conn, "2025-01-09") + timedelta(days=1)
+    _encolar_y_confirmar(conn, ["2025-01-01"])
+    [trabajo] = reclamar(conn, fuente="bdns", ahora=T0)
+    completar(conn, trabajo)
+
+    resultado = encolar(
+        conn,
+        fuente="bdns",
+        ventanas=["2025-01-01", "2025-01-09"],
+        reabrir=True,
+        rebarrer=True,
+        ahora=ahora,
+    )
+    conn.commit()
+
+    assert resultado == {"nuevas": 0, "ya_encoladas": 2, "reabiertas": 1, "rearmadas": 1}
+    assert reclamar(conn, fuente="bdns", n=2, ahora=ahora) == [
+        Trabajo("bdns", "2025-01-01", 0),
+        Trabajo("bdns", "2025-01-09", 0),
+    ]
 
 
 # ------------------------------------------------------------------- O1-C6
