@@ -95,6 +95,7 @@ def test_un_objetivo_que_no_esta_entre_las_pruebas_elegidas_no_prueba_nada(tmp_p
     )
     assert resultado.veredicto == "no_prueba_nada"
     assert "mas_tres" in resultado.motivo
+    assert "dos_mas_uno" in resultado.salida    # para ver qué pruebas sí corrieron
 
 
 @pytest.mark.parametrize("filtro", ((), ("-k", "mas_tres")), ids=("con_otras", "sola"))

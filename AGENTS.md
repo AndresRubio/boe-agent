@@ -106,7 +106,7 @@ Every command applies pending migrations first, **except `--completitud`,
 `conciliacion` still costs BDNS ~15 requests. `ruff check` and `mypy` must pass
 (config in `pyproject.toml`); there is no formatter, and a `noqa` or `type: ignore`
 names its code and says why. CI (`.github/workflows/comprobaciones.yml`) runs ruff, mypy and the
-offline suite on every push.
+offline suite on every push and pull request.
 
 ## Architecture
 
@@ -138,8 +138,9 @@ in is the first thing that says what it may import:
 - **Nothing below `comandos/` imports it.** No module in `dominio/`, `red/`,
   `fuentes/` or `db/` ever does (comment in `src/boe_agent/db/__init__.py`
   ~line 9). A command may import a sibling command's pure helper, and each import
-  site names it: `barrido_boe` imports `recogida_boe`, `cola` and `ficha` import
-  `cobertura`.
+  site names it: for example `comandos/barrido_boe.py` imports `comandos/recogida_boe`
+  (comment ~line 50), and `comandos/cola.py` and `comandos/ficha.py` import
+  `comandos/cobertura`.
 
 **Twenty-two entry points**, checkable: `grep -rn 'if __name__ == "__main__"' src/` must
 return exactly `comandos.taxonomias` (1), `comandos.ingesta_de_un_dia` (2),
@@ -232,10 +233,12 @@ table takes a new migration; editing a frozen one would break its checksum.
   [`hechos-medidos.md`](docs/superpowers/specs/hechos-medidos.md).
 - The event log is JSON lines on stderr, one per event
   ([`2026-10-20-registro-design.md`](docs/superpowers/specs/2026-10-20-registro-design.md) has the
-  catalogue). A module emits `logging.getLogger(__name__).info("evento", extra={"campos": {...}})`;
-  only an entry point's `__main__` block configures it, through `comandos/registro.py`. An event
-  never carries a database row, a query string, a visitor's address, unmasked typed text or a
-  psycopg message.
+  catalogue). A module emits `logging.getLogger(__name__).info("evento", extra={"campos": {...}})`
+  and imports nothing for it; only an entry point's `__main__` block configures it, through
+  `comandos/registro.py`, and a command module names its logger literally (`"boe_agent.comandos.X"`:
+  under `python -m` its `__name__` is `__main__`). A command's stdout does not change, except the
+  web's: its per-question line moved to the log as `chat.pregunta`. An event never carries a
+  database row, a query string, a visitor's address, unmasked typed text or a psycopg message.
 - Plans in `docs/superpowers/plans/` are records: a rename does not reach
   them, so a plan's paths are the ones that existed when it was written.
 - **`.superpowers/` is ignored by git**: the plugin's per-unit working notes. What tracked

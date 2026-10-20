@@ -115,7 +115,9 @@ def mutar(
     fallidas = tuple(_id(c) for c in casos if _falla(c))
     if objetivo is not None:
         if not any(objetivo in _id(c) for c in casos):
-            return Resultado(NO_PRUEBA_NADA, f"ninguna de las pruebas elegidas contiene {objetivo!r}")
+            return Resultado(
+                NO_PRUEBA_NADA, f"ninguna de las pruebas elegidas contiene {objetivo!r}", salida=salida
+            )
         propias = tuple(i for i in fallidas if objetivo in i)
         if fallidas and not propias:
             return Resultado(

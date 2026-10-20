@@ -33,10 +33,27 @@ against a database that is down fails the same way on every tree and proves noth
 
 Every unit is built in a worktree, but `preview_start` reads the main checkout's
 `.claude/launch.json` and its `uv run` starts the main checkout's `.venv`, whatever entry you
-name, so the preview serves `main`'s code. Add a temporary entry to that file that runs
-`uv run --directory <worktree> --extra web python -m boe_agent.comandos.web` with the same
-environment as `demo-web` (copy the file to the scratchpad first and put it back afterwards:
-it is local and not in git). Confirm the right code is running before you read any page:
+name, so the preview serves `main`'s code. Copy that file to the scratchpad (it is local and
+not in git), add this entry to its `configurations`, start it with
+`preview_start {name: "demo-web-worktree"}`, and put the copy back when you are done:
+
+```json
+{
+  "name": "demo-web-worktree",
+  "runtimeExecutable": "env",
+  "runtimeArgs": [
+    "BOE_DEMO_DSN_PAGINAS=postgresql://boe_demo_paginas:boe_demo_paginas@localhost:5434/boe",
+    "BOE_DEMO_DSN_CHAT=postgresql://boe_demo_chat:boe_demo_chat@localhost:5434/boe",
+    "BOE_DEMO_MODELO=boe-demo-gemma4:27f0f04ff1fd",
+    "PYTHONDONTWRITEBYTECODE=1",
+    "uv", "run", "--directory", "<absolute path of the worktree>", "--extra", "web",
+    "python", "-m", "boe_agent.comandos.web"
+  ],
+  "port": 8000
+}
+```
+
+Only one entry can hold port 8000: stop `demo-web` first if it runs. Confirm the right code is running before you read any page:
 `ps -o command= -p $(lsof -ti tcp:8000)` must show `<worktree>/.venv/bin/python`. Commands need
 no trick: `uv run` inside the worktree uses its own `.venv` (3.12, pinned by `.python-version`).
 

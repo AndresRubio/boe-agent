@@ -2202,15 +2202,26 @@ Facts:
 - The verify skill gained three things: how to check and start 5433 and 5434 by container name (the root
   `docker-compose.yml` has no `name:`, so `docker compose up` from a worktree would create an empty database), how
   to make `preview_start` serve a worktree's code and confirm it with `ps`, and how to use the mutation helper.
-- `AGENTS.md` lost its sediment: the "Current state" preamble listing which PROGRESS section changed which line
-  (now a pointer to `git log -p`), the 2026-09-23 rewording note on `comandos/` imports (now the rule alone), and
-  the literal-logger rule in the event-log line, which the runpy test from §73 enforces. It gained the hook and
-  mutation lines in Commands and one sentence on CI. The stale `0001`–`0038` range now reads `0039`.
+- `AGENTS.md` lost two pieces of history: the "Current state" preamble listing which PROGRESS section changed
+  which line (now a pointer to `git log -p`) and the 2026-09-23 rewording note on `comandos/` imports (now the
+  rule, with its examples). It gained the hook and mutation lines in Commands and one sentence on CI. The stale
+  `0001`–`0038` range now reads `0039`. The file went from 20,669 to 20,377 bytes; the "Current state" bullets
+  are untouched, so most of its size remains.
+- Review (two agents, read-only: Opus on the repo's standards, Sonnet against the retro). Fixed: I had cut the
+  literal-logger rule from the event-log line, which left AGENTS.md telling a command module to do what the
+  runpy test rejects; the line is back whole. The `comandos/` examples read as a complete list (eight commands
+  import a sibling) and now say "for example", with their paths. The CI sentence now says push and pull request.
+  `pruebas.md` lists `mutar`, `registro` and `test_comprobaciones.py`; the guard test resolves its root like its
+  neighbours; a `--objetivo` that matches no test now prints pytest's output (red before the fix); the verify
+  skill spells out the worktree launch entry. Left as they are: the smells (a string verdict where an Enum would
+  fit, repeated file reads in the guard test, the hidden `--raiz`).
 - Tests: 4,483 in the offline suite, all green (4,459 plus 15 for the helper and 9 guards), `ruff` and `mypy`
   clean, and the hook exits 0 on the tree. Two Sonnet agents wrote the hook, workflow and guards, and the helper,
   each red first. I re-ran a guard mutation (dropping `--locked`: 1 failed) and both smoke runs of the helper, and
   added the skipped-test case myself, red before the fix.
-- For the owner: switching the hook on, and pushing so the workflow runs for the first time.
+- For the owner: switching the hook on, and pushing so the workflow runs for the first time. The workflow uses
+  two third-party actions, `actions/checkout@v4` and `astral-sh/setup-uv@v6`; `AGENTS.md` asks before a new
+  dependency, so they are yours to accept.
 
 ## 73. The event log: JSON lines on stderr for monitoring and dashboards. Done 2026-10-20, branch `registro-monitorizacion` (cut from `main` `2a8c17b`)
 

@@ -8,7 +8,7 @@ import os
 import tomllib
 from pathlib import Path
 
-RAIZ = Path(__file__).parents[2]
+RAIZ = Path(__file__).resolve().parents[2]
 GANCHO = RAIZ / ".githooks" / "pre-commit"
 FLUJO = RAIZ / ".github" / "workflows" / "comprobaciones.yml"
 VERSION_PYTHON = RAIZ / ".python-version"
