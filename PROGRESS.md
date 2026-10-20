@@ -2233,6 +2233,21 @@ the merged tree. qwen 3b's 6/20 and 4/10 belong to the old prompt, so it has no 
 and the measurement in the LEEME is the first. The dump in `despliegue/datos/` predates `0038` and
 `0039`; `preparar.sh` refuses it until 5433 is dumped again. AWS suite 60, unchanged.
 
+**The baked name follows the prompt (2026-10-20).** The name had been typed into `infra.py` and moved
+twice (`3ef39f777eb8`, `6e4150687978`, `27f0f04ff1fd`) with nothing failing, and the first
+boot would have stopped on the name check. Now `despliegue/aws/nombre_modelo.py` (no Pulumi, no `boe_agent`)
+reads the `HUELLA = "<12 hex>"` line of `instrucciones.py`, found from its own location, and raises unless
+it matches exactly once; `infra.MODELO` is that name for `qwen2.5-coder:3b`, and the stack's `modelo` key
+still overrides it. The root suite gets `tests/guardas/test_modelo_aws.py`: the derived name equals
+`instrucciones.nombre_horneado`, and no live deployment file (both LEEME, `despliegue/aws/*.py`, `*.sh*`,
+`despliegue/*.yml`) names a `boe-demo-<name>:<12 hex>` with another hash, so `main` goes red the next time the
+prompt moves; dated notes that give old hashes without the `boe-demo-` prefix are not matched. The AWS LEEME
+no longer types the tag: its measuring command reads `BOE_DEMO_MODELO` from `/opt/boe-demo/claves.env`. Suites:
+AWS **75** (60 + 15, in `tests/test_nombre_modelo.py`), root **4,414** (4,405 + 9). Mutations, each red and
+restored byte-identical: `HUELLA` changed (the scan fails on `despliegue/LEEME.md` and `docker-compose.demo.yml`),
+the old hash hardcoded in `modelo_horneado` (the root equality test and two AWS tests), and the old tag put back
+in the AWS LEEME (the scan). Still nothing run against AWS.
+
 ---
 
 ## 71. A2b and A3b: what was bought (CPV) and the winner's SME mark on the pages, in `0039`. The chat does not see them. Done 2026-10-20, branch `a2b-a3b-paginas` (cut from `main` `449ebe8`)

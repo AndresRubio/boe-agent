@@ -110,6 +110,12 @@ checks `eu-south-2` first), `boe-demo-aws:tipoInstancia` (`m7i-flex.large`),
 (`qwen2.5-coder:3b`), `boe-demo-aws:correoAvisos` (required), `boe-demo-aws:limiteMensualUsd`
 (`10`).
 
+*2026-10-20:* the `modelo` default is no longer typed by hand. `infra.MODELO` is
+`despliegue/aws/nombre_modelo.py` applied to `modeloBase` and the `HUELLA` it reads from
+`src/boe_agent/pregunta/instrucciones.py`, so it follows the chat prompt; a stack `modelo` value
+still overrides it. `tests/guardas/test_modelo_aws.py` (root suite) pins it to
+`instrucciones.nombre_horneado` and fails when a live deployment file names a tag with another hash.
+
 **Outputs**: `idInstancia`, `bucket`, `region`.
 
 The auto-assigned public IPv4 is released on stop, so it is billed only while running; no

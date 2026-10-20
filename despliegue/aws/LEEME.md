@@ -3,7 +3,8 @@
 Una instancia `m7i-flex.large` del plan gratuito, creada y quitada con Pulumi, sin
 ningún puerto de entrada: se llega por un túnel de SSM y se enseña el navegador en
 una pantalla compartida. Corre qwen2.5-coder 3b horneado
-(`boe-demo-qwen25coder3b:27f0f04ff1fd`), no gemma4: gemma4 no cabe en 8 GiB. Diseño:
+(`boe-demo-qwen25coder3b:<huella>`, con la huella del prompt de hoy, que `infra.py` lee de
+`instrucciones.py`), no gemma4: gemma4 no cabe en 8 GiB. Diseño:
 `docs/superpowers/specs/2026-10-13-demo-aws-design.md`.
 
 Todo lo que crea recursos o gasta dinero lo corres tú. Las órdenes van desde la raíz
@@ -137,7 +138,7 @@ cd /opt/boe-demo/repo
 C="docker compose --env-file /opt/boe-demo/claves.env -f despliegue/docker-compose.demo.yml"
 C="$C -f despliegue/compose.aws.yml"
 time $C exec web uv run --no-sync python -m boe_agent.comandos.evaluar_preguntas \
-  boe-demo-qwen25coder3b:27f0f04ff1fd desarrollo
+  "$(sed -n 's/^BOE_DEMO_MODELO=//p' /opt/boe-demo/claves.env)" desarrollo
 ```
 
 **Mide `desarrollo`**. Los 6/20 y 4/10 de qwen 3b son del prompt `3ef39f777eb8`; con el de hoy

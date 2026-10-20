@@ -13,6 +13,8 @@ from pathlib import Path
 import pulumi
 import pulumi_aws as aws
 
+import nombre_modelo
+
 #: La AMI de Ubuntu 24.04 (x86_64, gp3) que Canonical publica en SSM.
 PARAMETRO_AMI = (
     "/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id"
@@ -21,9 +23,11 @@ POLITICA_SSM = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 #: Porcentajes del límite mensual a los que avisa el presupuesto.
 UMBRALES = (50, 80, 100)
 TIPO_INSTANCIA = "m7i-flex.large"
-#: El modelo horneado con la huella del prompt congelado (DA-1) y su base.
-MODELO = "boe-demo-qwen25coder3b:27f0f04ff1fd"
-MODELO_BASE = "qwen2.5-coder:3b"
+#: El modelo horneado con la huella del prompt congelado (DA-1) y su base. El nombre se
+#: calcula al cargar con la huella de `instrucciones.py` (ver `nombre_modelo.py`); el stack puede
+#: fijar otro con la clave `modelo` (`__main__.py`).
+MODELO_BASE = nombre_modelo.MODELO_BASE
+MODELO = nombre_modelo.modelo_horneado(MODELO_BASE)
 PLANTILLA = Path(__file__).with_name("arranque.sh.plantilla")
 
 
