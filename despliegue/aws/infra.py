@@ -22,7 +22,7 @@ POLITICA_SSM = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 UMBRALES = (50, 80, 100)
 TIPO_INSTANCIA = "m7i-flex.large"
 #: El modelo horneado con la huella del prompt congelado (DA-1) y su base.
-MODELO = "boe-demo-qwen25coder3b:3ef39f777eb8"
+MODELO = "boe-demo-qwen25coder3b:27f0f04ff1fd"
 MODELO_BASE = "qwen2.5-coder:3b"
 PLANTILLA = Path(__file__).with_name("arranque.sh.plantilla")
 

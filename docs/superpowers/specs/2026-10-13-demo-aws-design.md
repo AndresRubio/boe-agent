@@ -33,7 +33,10 @@ Chosen with the owner, 2026-10-13:
   sees it (DW-21).
 - **The prompt is unchanged since the freeze**: DW-22 (`PROGRESS.md` §44) and G1 (§46, "the
   prompt, the huella `3ef39f777eb8` and the scores are unchanged") left it as it was, so the qwen
-  3b model baked from it is the one that was scored.
+  3b model baked from it is the one that was scored. *(2026-10-20, merging `main` `2a8c17b`: no
+  longer true. The chat rounds C1 to C8 and C9 changed the prompt twice; its hash is now
+  `27f0f04ff1fd` and `infra.MODELO` follows it. The scores above belong to `3ef39f777eb8`, so qwen
+  3b has no score on today's prompt and §6's measurement is the first.)*
 - **Latency on 2 vCPU is estimated, not measured**: cold first answer about 179 s, warm about
   17 s for the 3b on `m7i-flex.large` (latency note §7, [E]); on the Mac at 2 threads, cold
   103.0 s and warm 5.3–6.6 s (§2, E9). The app's warm-up at start allows **600 s**
@@ -103,7 +106,7 @@ suite, and the `Dockerfile` copies only `src`.
 
 **Config** (`Pulumi.demo.yaml`, stack `demo`): `aws:region` (default `eu-west-1`; the runbook
 checks `eu-south-2` first), `boe-demo-aws:tipoInstancia` (`m7i-flex.large`),
-`boe-demo-aws:modelo` (`boe-demo-qwen25coder3b:3ef39f777eb8`), `boe-demo-aws:modeloBase`
+`boe-demo-aws:modelo` (`boe-demo-qwen25coder3b:27f0f04ff1fd` since 2026-10-20; `3ef39f777eb8` before), `boe-demo-aws:modeloBase`
 (`qwen2.5-coder:3b`), `boe-demo-aws:correoAvisos` (required), `boe-demo-aws:limiteMensualUsd`
 (`10`).
 
@@ -187,7 +190,7 @@ the Docker bridge address, so the per-address quota (6/min) is one presenter's �
 
 The first time the instance is `LISTO`, the owner runs on it (through `aws ssm start-session`)
 `docker compose … exec web uv run --no-sync python -m boe_agent.comandos.evaluar_preguntas
-boe-demo-qwen25coder3b:3ef39f777eb8 desarrollo`, and the time from `encender` to `LISTO`.
+boe-demo-qwen25coder3b:27f0f04ff1fd desarrollo`, and the time from `encender` to `LISTO`.
 **Only the development slice**: the held-out slice is scored once per model and frozen prompt
 (demo design §6), and qwen 3b's was. The score, the median and maximum latency and the cold
 start go to `PROGRESS.md`. If the warm median is over 60 s, the demo is not worth showing on

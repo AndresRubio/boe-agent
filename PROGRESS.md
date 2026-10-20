@@ -2223,6 +2223,16 @@ Its review (Approved with fixes) found that `encender` could name an AWS error f
 that is fixed, the boot-test `docker` stub now fails on any call it does not know, `preparar.sh` runs its image
 with `--pull never` (the test checks the whole call), and the suite is **60**.
 
+**Merged with `main` `2a8c17b` (2026-10-20).** `main` had moved 186 commits since the fork. Two
+files conflicted: this section was §48 and is now §72, above §71, and `despliegue/LEEME.md` keeps
+`main`'s gemma4 tag `27f0f04ff1fd` with the "En AWS" paragraph after it. The chat rounds C1 to C8
+and C9 had changed the prompt twice, so the baked name `boe-demo-qwen25coder3b:3ef39f777eb8` would
+have stopped every first boot at the name check. `infra.MODELO` is now
+`boe-demo-qwen25coder3b:27f0f04ff1fd`, which is what `comandos.modelfile qwen2.5-coder:3b` prints on
+the merged tree. qwen 3b's 6/20 and 4/10 belong to the old prompt, so it has no score on today's,
+and the measurement in the LEEME is the first. The dump in `despliegue/datos/` predates `0038` and
+`0039`; `preparar.sh` refuses it until 5433 is dumped again. AWS suite 60, unchanged.
+
 ---
 
 ## 71. A2b and A3b: what was bought (CPV) and the winner's SME mark on the pages, in `0039`. The chat does not see them. Done 2026-10-20, branch `a2b-a3b-paginas` (cut from `main` `449ebe8`)
