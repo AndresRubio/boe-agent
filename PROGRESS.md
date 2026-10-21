@@ -2219,6 +2219,13 @@ Facts:
   clean, and the hook exits 0 on the tree. Two Sonnet agents wrote the hook, workflow and guards, and the helper,
   each red first. I re-ran a guard mutation (dropping `--locked`: 1 failed) and both smoke runs of the helper, and
   added the skipped-test case myself, red before the fix.
+- A second retro (2026-10-21) added `tests/guardas/test_pruebas_md.py` (3 tests): every module of
+  `tests/apoyo/` and every guard of `tests/guardas/` must be named in `pruebas.md`'s table, and the guards row
+  may name no file that is gone. It was red first (the row lacked `test_despliegue.py` and
+  `test_importe_no_se_agrega.py`), and taking `registro` out of the row, §73's drift, turns it red again. The
+  same retro fixed three misfires of the owner's global humanizer hook (`~/.claude/hooks/`, outside this repo,
+  with 14 tests of its own): a script line that only mentions git and commit no longer counts as a commit, a
+  line edited inside a fenced block is read as code, and `MEMORY.md`'s index lines keep their prescribed dash.
 - For the owner: switching the hook on, and pushing so the workflow runs for the first time. The workflow uses
   two third-party actions, `actions/checkout@v4` and `astral-sh/setup-uv@v6`; `AGENTS.md` asks before a new
   dependency, so they are yours to accept.

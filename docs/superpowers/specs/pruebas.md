@@ -13,7 +13,7 @@ because their subject is not a module:
 |---|---|
 | `tests/apoyo/` | what several test files share and must not be duplicated: `escaner_red`, `importaciones`, `migracion_texto`, `p7` (the predicates only `v_cobertura` may define; one user since §51), `servidor_concesiones`, `base_demo`, `registro` (captures the event log, §73); and `mutar`, the mutation check agents run from the command line (`python -m tests.apoyo.mutar`, §74), with its own tests in `test_mutar.py` |
 | `tests/bdd/` | the Gherkin acceptance gates, with `features/` beside them |
-| `tests/guardas/` | checks over the whole tree rather than over a module: `importe` is never aggregated, and the package import rules of `AGENTS.md` (`test_capas.py`), and the pre-commit hook, the CI workflow and `.python-version` agree with what they should run (`test_comprobaciones.py`, §74) |
+| `tests/guardas/` | checks over the whole tree rather than over a module: `importe` is never aggregated (`test_importe_no_se_agrega.py`); the package import rules of `AGENTS.md` (`test_capas.py`); the packaged demo passes `web` what `comandos.web` reads and names the model of today's huella (`test_despliegue.py`); the pre-commit hook, the CI workflow and `.python-version` agree with what they should run (`test_comprobaciones.py`, §74); and this table names every module of `tests/apoyo/` and every guard here (`test_pruebas_md.py`, §74) |
 | `tests/fixtures/` | data captured from the real API, and the scripts that capture it |
 
 Two consequences to know before adding a file:
