@@ -25,6 +25,7 @@ from typing import Any
 import pytest
 
 from tests.apoyo.escaner_red import nombres_de_red_importados
+from tests.apoyo.registro import capturado
 
 from boe_agent.comandos import proyeccion_boe
 from boe_agent.db import contratos, documentos_integros as docs, observaciones_boe
@@ -1689,6 +1690,27 @@ class TestLosReparseadosSeInforman:
             in capsys.readouterr().out
         )
 
+    def test_una_ventana_suelta_deja_su_proyeccion_ventana(self, monkeypatch):
+        monkeypatch.setattr(
+            proyeccion_boe, "proyectar_ventana", lambda conn, ventana: self._resultado()
+        )
+        with capturado() as eventos:
+            proyeccion_boe._main_una_ventana(None, VENTANA)
+        [ventana] = eventos.de("proyeccion.ventana")
+        assert ventana["ventana"] == VENTANA and ventana["contratos"] == 30
+        assert ventana["fuente"] == "boe"
+
+    def test_una_ventana_suelta_vacia_por_la_fuente_deja_proyeccion_vacia(self, monkeypatch):
+        def vacia(conn, ventana):
+            raise proyeccion_boe.VentanaVaciaPorLaFuente(ventana, "sin_5a")
+
+        monkeypatch.setattr(proyeccion_boe, "proyectar_ventana", vacia)
+        with capturado() as eventos:
+            proyeccion_boe._main_una_ventana(None, VENTANA)
+        [evento] = eventos.de("proyeccion.vacia")
+        assert evento["ventana"] == VENTANA and evento["desenlace"] == "sin_5a"
+        assert eventos.de("proyeccion.ventana") == []
+
     def test_el_resumen_del_rango_los_suma(self, monkeypatch):
         _plan_de_ventanas(
             monkeypatch,
@@ -2964,3 +2986,135 @@ class TestLaParadaLlevaLasVaciasPorLaFuente:
 
         assert primera["vacias_por_la_fuente"] == {domingo: "sin_edicion"}
         assert segunda["vacias_por_la_fuente"] == {}
+
+
+# --- El registro de eventos (diseño 2026-10-20-registro) ----------------------
+
+
+class TestRegistroDeEventos:
+    """`proyectar` deja `proyeccion.ventana` por ventana, `proyeccion.vacia` por
+    un día que la fuente dejó vacío, `proyeccion.ventana_fallida`,
+    `proyeccion.parada` y `proyeccion.rango`, todos con `fuente` boe."""
+
+    def test_un_rango_limpio_deja_una_proyeccion_ventana_por_dia_y_el_rango_en_info(
+        self, monkeypatch
+    ):
+        dias = _dias(date(2025, 1, 1), date(2025, 1, 3))
+        _plan_de_ventanas(
+            monkeypatch, {dia: _resultado(dia, FORMALIZACIONES_DEL_DIA, 2) for dia in dias}
+        )
+
+        with capturado() as eventos:
+            proyeccion_boe.proyectar(_ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 3))
+
+        ventanas = eventos.de("proyeccion.ventana")
+        assert [e["ventana"] for e in ventanas] == dias
+        assert {e["level"] for e in ventanas} == {"INFO"}
+        assert {e["fuente"] for e in ventanas} == {"boe"}
+        assert {(e["formalizaciones"], e["cuarentenados"]) for e in ventanas} == {
+            (FORMALIZACIONES_DEL_DIA, 2)
+        }
+        (rango,) = eventos.de("proyeccion.rango")
+        assert rango["level"] == "INFO"
+        assert rango["fuente"] == "boe"
+        assert (rango["desde"], rango["hasta"]) == ("2025-01-01", "2025-01-03")
+        assert rango["ventanas"] == 3
+        assert rango["fallos"] == 0
+
+    def test_una_ventana_sin_documentos_deja_su_motivo_en_error_y_el_rango_en_warning(
+        self, monkeypatch
+    ):
+        dias = _dias(date(2025, 1, 1), date(2025, 1, 3))
+        plan = {dia: _resultado(dia, FORMALIZACIONES_DEL_DIA, 0) for dia in dias}
+        plan[dias[1]] = proyeccion_boe.VentanaSinDocumentos("no hay anuncios")
+        _plan_de_ventanas(monkeypatch, plan)
+
+        with capturado() as eventos:
+            proyeccion_boe.proyectar(_ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 3))
+
+        assert [e["ventana"] for e in eventos.de("proyeccion.ventana")] == [dias[0], dias[2]]
+        (fallida,) = eventos.de("proyeccion.ventana_fallida")
+        assert fallida["level"] == "ERROR"
+        assert fallida["fuente"] == "boe"
+        assert fallida["ventana"] == dias[1]
+        assert fallida["motivo"] == "VentanaSinDocumentos"
+        assert fallida["error"] == "no hay anuncios"
+        (rango,) = eventos.de("proyeccion.rango")
+        assert rango["level"] == "WARNING"
+        assert rango["fallos"] == 1
+        assert rango["ventanas_con_fallo"] == [dias[1]]
+
+    def test_el_mensaje_de_una_ventana_fallida_se_corta_a_400_caracteres(self, monkeypatch):
+        dia = "2025-01-02"
+        _plan_de_ventanas(
+            monkeypatch, {dia: proyeccion_boe.VentanaSinDocumentos("x" * 1000)}
+        )
+
+        with capturado() as eventos:
+            proyeccion_boe.proyectar(_ConexionDePapel(), date(2025, 1, 2), date(2025, 1, 2))
+
+        (fallida,) = eventos.de("proyeccion.ventana_fallida")
+        assert fallida["error"] == "x" * proyeccion_boe.LARGO_DEL_ERROR
+        assert len(fallida["error"]) == 400
+
+    def test_un_dia_vacio_por_la_fuente_deja_proyeccion_vacia_en_info_y_ningun_fallo(
+        self, monkeypatch
+    ):
+        domingo, lunes = "2025-01-05", "2025-01-06"
+        _plan_de_ventanas(monkeypatch, {
+            domingo: proyeccion_boe.VentanaVaciaPorLaFuente(domingo, "sin_edicion"),
+            lunes: _resultado(lunes, FORMALIZACIONES_DEL_DIA, 0),
+        })
+
+        with capturado() as eventos:
+            proyeccion_boe.proyectar(_ConexionDePapel(), date(2025, 1, 5), date(2025, 1, 6))
+
+        (vacia,) = eventos.de("proyeccion.vacia")
+        assert vacia["level"] == "INFO"
+        assert vacia["fuente"] == "boe"
+        assert vacia["ventana"] == domingo
+        assert vacia["desenlace"] == "sin_edicion"
+        assert [e["ventana"] for e in eventos.de("proyeccion.ventana")] == [lunes]
+        assert eventos.de("proyeccion.ventana_fallida") == []
+        (rango,) = eventos.de("proyeccion.rango")
+        assert rango["level"] == "INFO"
+        assert rango["vacias_por_la_fuente"] == {domingo: "sin_edicion"}
+
+    @pytest.mark.db
+    def test_un_domingo_sin_edicion_de_la_base_deja_proyeccion_vacia(self, conn):
+        _cargar_l0(conn, ventana=VENTANA_ANTERIOR, desplazamiento=100_000)
+        _cargar_l0(conn, ventana=VENTANA, desplazamiento=0)
+        _observar(conn, VENTANA_INTERMEDIA, "sin_edicion")
+
+        with capturado() as eventos:
+            proyeccion_boe.proyectar(conn, RANGO_DESDE, RANGO_HASTA)
+
+        (vacia,) = eventos.de("proyeccion.vacia")
+        assert (vacia["ventana"], vacia["desenlace"]) == (VENTANA_INTERMEDIA, "sin_edicion")
+        assert [e["ventana"] for e in eventos.de("proyeccion.ventana")] == [
+            VENTANA_ANTERIOR,
+            VENTANA,
+        ]
+        assert eventos.de("proyeccion.ventana_fallida") == []
+
+    def test_la_cuota_de_cuarentena_del_rango_deja_proyeccion_parada_en_error(self, monkeypatch):
+        dias = _dias(date(2025, 1, 1), date(2025, 1, 31))
+        _plan_de_ventanas(
+            monkeypatch, {dia: _resultado(dia, FORMALIZACIONES_DEL_DIA, 12) for dia in dias}
+        )
+
+        with capturado() as eventos:
+            with pytest.raises(proyeccion_boe.CuotaDeCuarentenaDeRangoExcedida):
+                proyeccion_boe.proyectar(
+                    _ConexionDePapel(), date(2025, 1, 1), date(2025, 1, 31)
+                )
+
+        assert [e["ventana"] for e in eventos.de("proyeccion.ventana")] == dias[:2]
+        (parada,) = eventos.de("proyeccion.parada")
+        assert parada["level"] == "ERROR"
+        assert parada["fuente"] == "boe"
+        assert parada["motivo"] == "CuotaDeCuarentenaDeRangoExcedida"
+        assert parada["ventana"] == "2025-01-02"
+        assert parada["ventanas"] == 2
+        assert parada["cuarentenados"] == 24
+        assert eventos.de("proyeccion.rango") == []

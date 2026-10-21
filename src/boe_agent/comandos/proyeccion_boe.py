@@ -30,6 +30,7 @@ Spec: `docs/superpowers/specs/2026-09-17-unidad-9-boe-barrido-design.md`.
 
 from __future__ import annotations
 
+import logging
 import sys
 from collections.abc import Callable
 from datetime import date
@@ -44,6 +45,14 @@ from boe_agent.dominio.calendario import dias_del_rango
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.parseo import anuncios
 from boe_agent.parseo.concesiones import PersonaFisicaEnL1
+
+#: Los eventos `proyeccion.*` con `fuente` boe (diseño 2026-10-20-registro), más
+#: `proyeccion.vacia`: un día que el BOE dejó vacío no es un fallo.
+log = logging.getLogger("boe_agent.comandos.proyeccion_boe")  # no `__name__`: bajo `python -m` vale `__main__`
+
+#: Hasta dónde se copia el mensaje de un fallo de ventana en su evento, el mismo
+#: tope que `proyeccion.LARGO_DEL_ERROR` (sin importar el comando de BDNS por él).
+LARGO_DEL_ERROR = 400
 
 #: La cuota de cuarentena de RANGO del BOE: perder una de cada cuatro
 #: formalizaciones de lo que el rango ha llegado a leer ya no es anomalía de la
@@ -822,10 +831,15 @@ def proyectar(
             raise
         except VentanaVaciaPorLaFuente as vacia:
             resumen["vacias_por_la_fuente"][ventana] = vacia.desenlace
+            log.info("proyeccion.vacia", extra={"campos": {
+                "fuente": "boe", "ventana": ventana, "desenlace": vacia.desenlace}})
             continue
-        except _FALLOS_DE_VENTANA:
+        except _FALLOS_DE_VENTANA as exc:
             resumen["fallos"] += 1
             resumen["ventanas_con_fallo"].append(ventana)
+            log.error("proyeccion.ventana_fallida", extra={"campos": {
+                "fuente": "boe", "ventana": ventana, "motivo": type(exc).__name__,
+                "error": str(exc)[:LARGO_DEL_ERROR]}})
             continue
 
         resumen["ventanas"] += 1
@@ -842,6 +856,8 @@ def proyectar(
         resumen["reparseados"] += resultado.reparseados
         resumen["retirados"] += resultado.retirados
         resumen["sustituidos"] += resultado.sustituidos
+        log.info("proyeccion.ventana",
+                 extra={"campos": {"fuente": "boe", **resultado._asdict()}})
         if al_completar is not None:
             al_completar(resultado)
 
@@ -873,8 +889,14 @@ def proyectar(
             # imprime rotulado, y sin él la única salida de una corrida parada
             # sería la palabra `None`.
             parada.resumen = _parte_parcial(resumen)
+            log.error("proyeccion.parada", extra={"campos": {
+                "fuente": "boe", "motivo": type(parada).__name__, "ventana": ventana,
+                **parada.resumen}})
             raise
 
+    log.log(logging.WARNING if resumen["fallos"] else logging.INFO, "proyeccion.rango",
+            extra={"campos": {"fuente": "boe", "desde": desde.isoformat(),
+                              "hasta": hasta.isoformat(), **resumen}})
     return resumen
 
 
@@ -958,8 +980,11 @@ def _main_una_ventana(conn, ventana: str) -> None:
     try:
         r = proyectar_ventana(conn, ventana)
     except VentanaVaciaPorLaFuente as vacia:
+        log.info("proyeccion.vacia", extra={"campos": {
+            "fuente": "boe", "ventana": ventana, "desenlace": vacia.desenlace}})
         print(f"{vacia}: vacío por la fuente, no es un fallo; nada que proyectar")
         return
+    log.info("proyeccion.ventana", extra={"campos": {"fuente": "boe", **r._asdict()}})
     # Se leen **antes** del `if` de abajo, y por tanto antes de que `_main`
     # cierre la conexión. Leerlas dentro del `if` revienta con "the connection
     # is closed", pero sólo cuando hay cuarentenas: el camino que un día en
@@ -1095,4 +1120,6 @@ def _main() -> None:
 
 
 if __name__ == "__main__":
-    _main()
+    from boe_agent.comandos import registro
+
+    registro.correr("proyeccion_boe", _main, argumentos=sys.argv[1:])

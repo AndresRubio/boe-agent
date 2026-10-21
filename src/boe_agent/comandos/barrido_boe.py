@@ -33,7 +33,9 @@ Invariantes:
 Spec: `docs/superpowers/specs/2026-09-17-unidad-9-boe-barrido-design.md`.
 """
 
+import logging
 import sys
+import time
 from collections.abc import Callable
 from datetime import date
 from typing import NamedTuple
@@ -61,6 +63,10 @@ from boe_agent.dominio.calendario import describir, dias_del_rango, tramos
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import boe
 from boe_agent.red.cliente import Cliente
+
+#: `barrido.dia` y `barrido.rango` con `fuente` boe (diseño 2026-10-20-registro):
+#: los mismos eventos que el barrido de BDNS, con los campos del libro del BOE.
+log = logging.getLogger("boe_agent.comandos.barrido_boe")  # no `__name__`: bajo `python -m` vale `__main__`
 
 #: Lo que un día puede lanzar sin tumbar el barrido: se anota como `fallo` y se
 #: sigue. Mismo par que `barrido._FALLOS_DE_UN_DIA`: el fallo de transporte no
@@ -593,6 +599,7 @@ def barrer(
     ventanas_con_fallo: list[str] = []
 
     for dia in dias:
+        empieza = time.monotonic()
         resultado = _observar_dia(conn, cliente, dia, re_observar=re_observar)
         # Deliberadamente **fuera** de cualquier `except`: si anotar falla, el
         # barrido se cae. `_observar_dia` ya convirtió en `ResultadoDia` todo lo
@@ -615,6 +622,13 @@ def barrer(
         contadores["omitidos"] += resultado.omitidos
         if resultado.desenlace == obs.DESENLACE_FALLO:
             ventanas_con_fallo.append(resultado.ventana)
+        log.log(
+            logging.WARNING if resultado.desenlace in (obs.DESENLACE_FALLO,
+                                                       obs.DESENLACE_INCOMPLETO)
+            else logging.INFO,
+            "barrido.dia",
+            extra={"campos": {"fuente": "boe", **resultado._asdict(),
+                              "segundos": round(time.monotonic() - empieza, 3)}})
         if al_completar is not None:
             al_completar(resultado)
 
@@ -627,7 +641,11 @@ def barrer(
     resumen["dias_pedidos"] = len(dias)
     # Releído del libro y de L0, no copiado de los contadores de arriba: una
     # cifra que se comprueba a sí misma no comprueba nada.
-    resumen["completitud"] = completitud_del_rango(conn, desde=desde, hasta=hasta)
+    completitud = completitud_del_rango(conn, desde=desde, hasta=hasta)
+    resumen["completitud"] = completitud
+    completo = bool(completitud["completo"])
+    log.log(logging.INFO if completo else logging.WARNING, "barrido.rango",
+            extra={"campos": {"fuente": "boe", **resumen}})
     # La lectura de completitud deja una transacción abierta (es del
     # llamante, y ni `cobertura_del_rango` ni `documentos_de` la cierran).
     conn.rollback()
@@ -771,4 +789,6 @@ def _main() -> None:
 
 
 if __name__ == "__main__":
-    _main()
+    from boe_agent.comandos import registro
+
+    registro.correr("barrido_boe", _main, argumentos=sys.argv[1:])

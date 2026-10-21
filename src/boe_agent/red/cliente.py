@@ -15,7 +15,9 @@ Spec: `docs/superpowers/specs/ingestion/02-api-bdns.md`.
 
 from collections.abc import Callable
 import json
+import logging
 import time
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -54,6 +56,18 @@ PAUSA_POR_DEFECTO = 1.0
 #: Se reintentan los fallos transitorios o de forma. Nunca la ausencia
 #: legítima del recurso (AusenciaEsperada no está en esta tupla).
 _REINTENTABLES = (BloqueoWAF, RespuestaInvalida, httpx.TransportError)
+
+#: Los eventos `http.*` del registro (diseño 2026-10-20-registro): la salud de la
+#: fuente, que hasta aquí no dejaba rastro. Un reintento que acaba bien era
+#: invisible, y el WAF o el mantenimiento de BDNS sólo se veían si agotaban.
+log = logging.getLogger(__name__)
+
+
+def _donde(url: str) -> dict[str, str]:
+    """El servidor y la ruta de `url`, sin la consulta: los paneles agrupan por
+    ruta, y los parámetros (página, fechas) harían de cada petición un grupo."""
+    partes = urlsplit(url)
+    return {"host": partes.hostname or "", "ruta": partes.path}
 
 
 def _ritmo(pausa: float | None, *, va_a_la_fuente: bool) -> float:
@@ -121,6 +135,8 @@ class Cliente:
         #: Comienzo de la última petición, en el reloj monótono. `None`
         #: mientras no haya salido ninguna: la primera nunca espera.
         self._ultima_peticion: float | None = None
+        #: Lo que esperó la última petición por el ritmo, para `http.respuesta`.
+        self._espera_del_turno = 0.0
         self._http = httpx.Client(
             transport=transport,
             timeout=timeout,
@@ -179,11 +195,16 @@ class Cliente:
         for intento in range(1, self._reintentos + 1):
             try:
                 return intentar()
-            except _REINTENTABLES:
+            except _REINTENTABLES as exc:
+                motivo = {"motivo": type(exc).__name__, "intento": intento,
+                          "reintentos": self._reintentos}
                 if intento == self._reintentos:
+                    log.error("http.agotado", extra={"campos": motivo})
                     raise
+                espera = self._espera_base * (2 ** (intento - 1))
+                log.warning("http.reintento", extra={"campos": {**motivo, "espera_s": espera}})
                 if self._espera_base:
-                    time.sleep(self._espera_base * (2 ** (intento - 1)))
+                    time.sleep(espera)
         raise AssertionError("inalcanzable: __init__ exige reintentos >= 1")
 
     def _esperar_turno(self) -> None:
@@ -195,6 +216,7 @@ class Cliente:
         if espera > 0:
             time.sleep(espera)
         self._ultima_peticion = time.monotonic()
+        self._espera_del_turno = espera
 
     def _total_elements_una_vez(self, url: str, params: dict | None) -> int:
         datos, _url_efectiva = self._get_json_una_vez(
@@ -218,8 +240,16 @@ class Cliente:
         #    proyecto y también los reintentos.
         self._esperar_turno()
 
+        sale = time.monotonic()
         response = self._http.get(url, params=params)
         contenido = response.content
+        # Antes de la escalera: el hecho crudo (estado, bytes, tiempo) se anota
+        # también cuando el peldaño de abajo lo rechaza. El tiempo es el de
+        # pedir y leer el cuerpo entero, sin la espera del ritmo, que va aparte.
+        log.info("http.respuesta", extra={"campos": {
+            **_donde(str(response.request.url)), "estado": response.status_code,
+            "bytes": len(contenido), "ms": round((time.monotonic() - sale) * 1000),
+            "espera_ritmo_ms": round(self._espera_del_turno * 1000)}})
 
         # 2. Forma antes que estado: un bloqueo del WAF llega como HTML con
         #    status 200, así que esto precede a cualquier otra comprobación.

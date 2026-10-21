@@ -6,6 +6,7 @@ import pytest
 from boe_agent.comandos import web
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.pregunta import instrucciones
+from tests.apoyo.registro import capturado
 from boe_agent.pregunta.traductor import (
     ModeloNoResponde, SalidaNoValida, Traduccion,
 )
@@ -108,6 +109,21 @@ def test_main_calienta_y_sirve_en_el_puerto_8000(entorno, monkeypatch, capsys):
     assert "falso:1b listo" in salida and "6000 de 8192" in salida and "huella" in salida
     assert "prompt en el modelo" not in salida and creados[0].omitir == 0
     assert entorno.cerrada
+
+
+def test_main_deja_web_listo_con_el_modelo_y_los_limites(entorno, monkeypatch):
+    _con_modelo(monkeypatch, Traduccion("SELECT 1", "x", "{}", 6000))
+    import uvicorn
+
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: None)
+    monkeypatch.setenv("BOE_DEMO_PREGUNTAS_POR_MINUTO", "2")
+    with capturado() as eventos:
+        web._main([])
+    [listo] = eventos.de("web.listo")
+    assert listo["modelo"] == "falso:1b" and listo["fichas"] == 6000 and listo["num_ctx"] == 8192
+    assert len(listo["huella"]) == 12 and listo["prompt_en_el_modelo"] is False
+    assert listo["por_minuto"] == 2 and "coste_maximo" in listo and "periodo" in listo
+    assert "dsn-paginas" not in eventos.texto and "dsn-chat" not in eventos.texto   # sin los DSN
 
 
 def test_main_pasa_los_limites_del_entorno_a_la_app(entorno, monkeypatch):

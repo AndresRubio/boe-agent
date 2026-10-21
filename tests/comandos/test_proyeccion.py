@@ -41,6 +41,7 @@ import psycopg
 import pytest
 
 from tests.apoyo import servidor_concesiones
+from tests.apoyo.registro import capturado
 
 from boe_agent.comandos import proyeccion
 from boe_agent.db import paginas_redactadas, concesiones_versionadas, taxonomias
@@ -1174,9 +1175,14 @@ class TestCuarentenaYReproceso:
             source_url=SOURCE_URL_BASE.format(pagina=0),
         )
 
-        resumen = reprocesar_cuarentena(conn)
+        with capturado() as eventos:
+            resumen = reprocesar_cuarentena(conn)
 
         assert resumen["fallos"] == 1
+        # El motivo, que el resumen no lleva, queda en el registro.
+        [fallida] = eventos.de("proyeccion.ventana_fallida")
+        assert fallida["ventana"] == VENTANA and fallida["reprocesando"] is True
+        assert fallida["level"] == "ERROR" and fallida["motivo"]
         assert resumen["ventanas"] == 0
         assert resumen["admitidas"] == 0
         assert resumen["siguen_en_cuarentena"] == 0
@@ -3198,6 +3204,91 @@ class TestElParteDeUnaCorridaParada:
 
         with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida):
             proyectar(object(), ENERO, NOCHEVIEJA)
+
+
+class TestRegistroDeEventos:
+    """`proyectar` deja `proyeccion.ventana` por ventana, `proyeccion.rango` al
+    final y, cuando algo sale mal, `proyeccion.ventana_fallida` o
+    `proyeccion.parada` (diseño 2026-10-20-registro)."""
+
+    def test_un_rango_limpio_deja_una_proyeccion_ventana_por_dia_y_el_rango_en_info(
+        self, monkeypatch
+    ):
+        _plan_de_ventanas(monkeypatch, lambda _v: (291, 1))
+
+        with capturado() as eventos:
+            proyectar(object(), ENERO, ENERO + timedelta(days=2))
+
+        ventanas = eventos.de("proyeccion.ventana")
+        assert [e["ventana"] for e in ventanas] == ["2025-01-01", "2025-01-02", "2025-01-03"]
+        assert {e["level"] for e in ventanas} == {"INFO"}
+        assert {e["fuente"] for e in ventanas} == {"bdns"}
+        assert {(e["leidos"], e["nuevas"], e["cuarentenados"]) for e in ventanas} == {(291, 290, 1)}
+        assert eventos.de("proyeccion.ventana_fallida") == []
+
+        (rango,) = eventos.de("proyeccion.rango")
+        assert rango["level"] == "INFO"
+        assert rango["fuente"] == "bdns"
+        assert (rango["desde"], rango["hasta"]) == ("2025-01-01", "2025-01-03")
+        assert rango["ventanas"] == 3
+        assert rango["fallos"] == 0
+        assert rango["leidos"] == 3 * 291
+
+    @pytest.mark.db
+    def test_una_ventana_que_falla_deja_su_motivo_en_error_y_el_rango_en_warning(self, conn):
+        _sembrar_vigente(conn, id_=900000002, fecha_concesion=date(2026, 9, 5), ventana="2026-09-05")
+        _cargar_fixture_en_l0(conn)
+        _cargar_taxonomia_instrumentos(conn)
+
+        with capturado() as eventos:
+            proyectar(conn, date(2026, 9, 3), date(2026, 9, 5))
+
+        assert [e["ventana"] for e in eventos.de("proyeccion.ventana")] == ["2026-09-03", "2026-09-04"]
+        (fallida,) = eventos.de("proyeccion.ventana_fallida")
+        assert fallida["level"] == "ERROR"
+        assert fallida["fuente"] == "bdns"
+        assert fallida["ventana"] == "2026-09-05"
+        assert fallida["motivo"] == "LoteVacio"
+        assert fallida["error"]
+
+        (rango,) = eventos.de("proyeccion.rango")
+        assert rango["level"] == "WARNING"
+        assert rango["fallos"] == 1
+        assert rango["ventanas_con_fallo"] == ["2026-09-05"]
+
+    def test_el_mensaje_de_una_ventana_fallida_se_corta_a_400_caracteres(self, monkeypatch):
+        def plan(ventana):
+            return concesiones_versionadas.LoteVacio("x" * 1000)
+
+        _plan_de_ventanas(monkeypatch, plan)
+        with capturado() as eventos:
+            proyectar(object(), ENERO, ENERO)
+
+        (fallida,) = eventos.de("proyeccion.ventana_fallida")
+        assert fallida["motivo"] == "LoteVacio"
+        assert fallida["error"] == "x" * proyeccion.LARGO_DEL_ERROR
+        assert len(fallida["error"]) == 400
+
+    def test_la_cuota_de_cuarentena_del_rango_deja_proyeccion_parada_en_error(self, monkeypatch):
+        _plan_de_ventanas(monkeypatch, lambda _v: (4596, 4573))
+
+        with capturado() as eventos:
+            with pytest.raises(proyeccion.CuotaDeCuarentenaDeRangoExcedida):
+                proyectar(object(), ENERO, NOCHEVIEJA)
+
+        assert [e["ventana"] for e in eventos.de("proyeccion.ventana")] == [
+            "2025-01-01",
+            "2025-01-02",
+        ]
+        (parada,) = eventos.de("proyeccion.parada")
+        assert parada["level"] == "ERROR"
+        assert parada["fuente"] == "bdns"
+        assert parada["motivo"] == "CuotaDeCuarentenaDeRangoExcedida"
+        assert parada["ventana"] == "2025-01-02"
+        assert parada["ventanas"] == 2
+        assert parada["leidos"] == 2 * 4596
+        # La corrida no llegó al final: no hay parte de rango.
+        assert eventos.de("proyeccion.rango") == []
 
 
 #: Las 2.739 organizaciones reales del 2025-11-20 (`organizaciones_2025-11-20.json`),

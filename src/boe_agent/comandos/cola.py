@@ -31,7 +31,9 @@ Invariantes:
 Spec: `docs/superpowers/specs/2026-09-23-unidad-o1-cola-design.md` (§2.4, §5).
 """
 
+import logging
 import sys
+import time
 from datetime import date, datetime, timezone
 
 import psycopg
@@ -52,6 +54,33 @@ from boe_agent.db.migraciones import (
 )
 from boe_agent.dominio.calendario import describir, dias_del_rango
 from boe_agent.red.cliente import Cliente
+
+#: `cola.trabajo` (diseño 2026-10-20-registro): cada día que sale de la cola, con
+#: su estado al cerrarse y, si falló, el motivo que va a su fila.
+log = logging.getLogger("boe_agent.comandos.cola")  # no `__name__`: bajo `python -m` vale `__main__`
+
+#: Hasta dónde se copia el motivo de un fallo en `cola.trabajo` (la fila lo
+#: guarda entero).
+LARGO_DEL_ERROR = 400
+
+_NIVEL_DEL_ESTADO = {
+    cola.ESTADO_HECHO: logging.INFO,
+    cola.ESTADO_FALLIDO: logging.WARNING,
+    cola.ESTADO_DEAD_LETTER: logging.ERROR,
+}
+
+
+def _registrar_trabajo(trabajo: cola.Trabajo, estado: str, empieza: float,
+                       error: str | None = None) -> None:
+    log.log(_NIVEL_DEL_ESTADO.get(estado, logging.WARNING), "cola.trabajo",
+            extra={"campos": {"fuente": trabajo.fuente, "ventana": trabajo.ventana,
+                              # Las veces que se ha intentado el día, ésta incluida, como la
+                              # línea de `_informar_trabajo`; la fila cuenta los fallos.
+                              "estado": estado, "intentos": trabajo.intentos + 1,
+                              # Con tope, como el de la proyección: el de un sumario ilegible
+                              # copia el elemento que no entendió.
+                              "error": None if error is None else error[:LARGO_DEL_ERROR],
+                              "segundos": round(time.monotonic() - empieza, 3)}})
 
 #: Qué barrido procesa cada `fuente` de la cola. Módulos y no funciones: se
 #: leen `barrer`, `motivos_de_salida` y `BUGS_QUE_NO_SE_ANOTAN` en el momento
@@ -225,18 +254,24 @@ def _procesar_uno(
     aunque el bucle no haya visto fallar nada."""
     modulo = _BARRIDOS[trabajo.fuente]
     dia = date.fromisoformat(trabajo.ventana)
+    empieza = time.monotonic()
     try:
         resumen = modulo.barrer(conn, cliente, desde=dia, hasta=dia)
     except modulo.BUGS_QUE_NO_SE_ANOTAN as bug:
         conn.rollback()
-        _informar_trabajo(
-            conn, trabajo, cola.fallar(conn, trabajo, error=describir(bug))
-        )
+        error = describir(bug)
+        estado = cola.fallar(conn, trabajo, error=error)
+        _registrar_trabajo(trabajo, estado, empieza, error)
+        _informar_trabajo(conn, trabajo, estado)
         raise
     motivos = modulo.motivos_de_salida(resumen)
     if motivos:
-        return cola.fallar(conn, trabajo, error="; ".join(motivos))
+        error = "; ".join(motivos)
+        estado = cola.fallar(conn, trabajo, error=error)
+        _registrar_trabajo(trabajo, estado, empieza, error)
+        return estado
     cola.completar(conn, trabajo)
+    _registrar_trabajo(trabajo, cola.ESTADO_HECHO, empieza)
     return cola.ESTADO_HECHO
 
 
@@ -386,4 +421,6 @@ def _main() -> None:
 
 
 if __name__ == "__main__":
-    _main()
+    from boe_agent.comandos import registro
+
+    registro.correr("cola", _main, argumentos=sys.argv[1:])

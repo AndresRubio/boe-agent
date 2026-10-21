@@ -300,4 +300,8 @@ def _main(argv: list[str] | None = None) -> None:
 
 
 if __name__ == "__main__":
-    _main()
+    import sys
+
+    from boe_agent.comandos import registro
+
+    registro.correr("cobertura", _main, argumentos=sys.argv[1:])

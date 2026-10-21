@@ -35,7 +35,9 @@ Invariantes:
 Spec: `docs/superpowers/specs/ingestion/09-orquestacion.md`.
 """
 
+import logging
 import sys
+import time
 from collections.abc import Callable
 from datetime import date
 from typing import NamedTuple
@@ -56,6 +58,10 @@ from boe_agent.dominio.calendario import describir, dias_del_rango, tramos
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import bdns
 from boe_agent.red.cliente import Cliente, RespuestaInvalida
+
+#: `barrido.dia` y `barrido.rango` (diseño 2026-10-20-registro): lo que el libro
+#: anota, más los segundos de cada día, para el panel de la ingesta.
+log = logging.getLogger("boe_agent.comandos.barrido")  # no `__name__`: bajo `python -m` vale `__main__`
 
 #: Lo que un día puede lanzar sin tumbar el barrido: se anota como fallo y se
 #: sigue. El fallo de transporte no es `ErrorIngesta` y hace falta nombrarlo
@@ -551,6 +557,7 @@ def barrer(
     ventanas_con_fallo: list[str] = []
 
     for dia in dias:
+        empieza = time.monotonic()
         resultado = _barrer_dia(conn, cliente, dia, page_size=page_size)
         # Deliberadamente **fuera** de cualquier `except`: si anotar falla, el
         # barrido se cae. `_barrer_dia` ya convirtió en `ResultadoDia` todo lo
@@ -573,6 +580,11 @@ def barrer(
             ventanas_con_fallo.append(resultado.ventana)
         # Después de confirmar: lo que se informa es lo que ya es
         # duradero, no lo que se espera que lo sea.
+        log.log(
+            logging.WARNING if resultado.accion == conteos.ACCION_FALLO else logging.INFO,
+            "barrido.dia",
+            extra={"campos": {"fuente": "bdns", **resultado._asdict(),
+                              "segundos": round(time.monotonic() - empieza, 3)}})
         if al_completar is not None:
             al_completar(resultado)
 
@@ -585,7 +597,12 @@ def barrer(
     resumen["dias_pedidos"] = len(dias)
     # Releído del libro y de L0, no copiado de los contadores de arriba:
     # una cifra que se comprueba a sí misma no comprueba nada.
-    resumen["completitud"] = completitud_del_rango(conn, desde=desde, hasta=hasta)
+    completitud = completitud_del_rango(conn, desde=desde, hasta=hasta)
+    resumen["completitud"] = completitud
+    # En WARNING si el rango no quedó completo: es lo que pone la salida en rojo.
+    completo = bool(completitud["completo"])
+    log.log(logging.INFO if completo else logging.WARNING, "barrido.rango",
+            extra={"campos": {"fuente": "bdns", **resumen}})
     # La lectura de completitud deja una transacción abierta (es del llamante,
     # y ni `reparto_del_rango` ni `paginas_redactadas.cobertura` la cierran).
     # `barrer` sí es dueña de la suya y devuelve la conexión como la exige a la
@@ -710,4 +727,6 @@ def _main() -> None:
 
 
 if __name__ == "__main__":
-    _main()
+    from boe_agent.comandos import registro
+
+    registro.correr("barrido", _main, argumentos=sys.argv[1:])

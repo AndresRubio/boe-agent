@@ -25,6 +25,7 @@ import psycopg
 import pytest
 
 from tests.apoyo import servidor_concesiones
+from tests.apoyo.registro import capturado
 # `cliente_con` vive en test_bdns.py y `EspiaSQL` en test_l0.py; se
 # importan en vez de copiarse por el mismo motivo que test_l0 importa el
 # primero: dos copias del mismo protocolo de prueba pueden divergir sin
@@ -1489,6 +1490,58 @@ class TestElResumenDescribeElRango:
             barrer(conn, cliente, desde=ENERO_30, hasta=ENERO_30, page_size=10)
 
         assert conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
+
+
+@pytest.mark.db
+class TestRegistroDeEventos:
+    """El barrido deja una línea `barrido.dia` por día y una `barrido.rango` al
+    final (diseño 2026-10-20-registro). Se lee la línea que escribió el
+    manejador de verdad, no los argumentos del `log.log`."""
+
+    def test_un_barrido_limpio_deja_un_barrido_dia_por_cada_dia_del_rango(self, conn):
+        with capturado() as eventos:
+            with cliente_con(fuente_con(CUATRO_DIAS).handler) as cliente:
+                barrer(conn, cliente, desde=ENERO_30, hasta=FEBRERO_2, page_size=10)
+
+        dias = eventos.de("barrido.dia")
+        assert [e["ventana"] for e in dias] == [d.isoformat() for d in CUATRO_DIAS]
+        assert {e["level"] for e in dias} == {"INFO"}
+        assert {e["fuente"] for e in dias} == {"bdns"}
+        assert {e["accion"] for e in dias} == {conteos.ACCION_INGERIDA}
+        assert all(e["segundos"] >= 0 for e in dias)
+
+        (rango,) = eventos.de("barrido.rango")
+        assert rango["level"] == "INFO"
+        assert rango["fuente"] == "bdns"
+        assert rango["dias_pedidos"] == 4
+        assert rango["completitud"]["completo"] is True
+
+    def test_un_dia_que_falla_se_registra_en_warning_y_con_el_rango_incompleto(self, conn):
+        def alterar(peticion, cuerpo):
+            if peticion.ventana == "2026-01-31" and peticion.page_size == 1:
+                raise httpx.ConnectError("la red se cayó")
+            return cuerpo
+
+        fuente = FuenteFalsa(
+            {d.isoformat(): registros(d, 5) for d in CUATRO_DIAS}, alterar=alterar
+        )
+        with capturado() as eventos:
+            with cliente_con(fuente.handler) as cliente:
+                barrer(conn, cliente, desde=ENERO_30, hasta=FEBRERO_2, page_size=10)
+
+        por_dia = {e["ventana"]: e for e in eventos.de("barrido.dia")}
+        assert list(por_dia) == [d.isoformat() for d in CUATRO_DIAS]
+        malo = por_dia["2026-01-31"]
+        assert malo["level"] == "WARNING"
+        assert malo["accion"] == conteos.ACCION_FALLO
+        assert "ConnectError" in malo["error"]
+        assert [e["level"] for v, e in por_dia.items() if v != "2026-01-31"] == ["INFO"] * 3
+
+        (rango,) = eventos.de("barrido.rango")
+        assert rango["level"] == "WARNING"
+        assert rango["fallos"] == 1
+        assert rango["ventanas_con_fallo"] == ["2026-01-31"]
+        assert rango["completitud"]["completo"] is False
 
 
 class TestMotivosDeSalida:

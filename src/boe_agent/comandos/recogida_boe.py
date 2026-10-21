@@ -244,4 +244,6 @@ def _main() -> None:
 
 
 if __name__ == "__main__":
-    _main()
+    from boe_agent.comandos import registro
+
+    registro.correr("recogida_boe", _main, argumentos=sys.argv[1:])

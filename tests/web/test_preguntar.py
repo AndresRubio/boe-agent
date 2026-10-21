@@ -13,6 +13,7 @@ from boe_agent.pregunta.traductor import SalidaNoValida, Traduccion
 from boe_agent.web import app as web_app
 from boe_agent.web import cupo as cupo_mod
 from boe_agent.web.app import AVISO_DOS_LIBROS, Configuracion, crear_app
+from tests.apoyo.registro import capturado
 from tests.web.conftest import DNI, lineas_de, partido
 
 pytestmark = pytest.mark.db
@@ -49,9 +50,10 @@ def test_sin_pregunta_es_el_formulario(demo):
     assert 'class="tarjeta respuesta"' not in html
 
 
-def test_una_respuesta(demo, capsys):
-    html = _cliente(demo, "SELECT nif_adjudicatario, importe_propio FROM v_adjudicacion").get(
-        "/preguntar", params={"q": "¿quién?"}).text
+def test_una_respuesta(demo):
+    with capturado() as eventos:
+        html = _cliente(demo, "SELECT nif_adjudicatario, importe_propio FROM v_adjudicacion").get(
+            "/preguntar", params={"q": "¿quién?"}).text
     assert '<span class="chip-modelo">El modelo</span><span>cuenta algo</span>' in html
     assert "SELECT nif_adjudicatario, importe_propio FROM v_adjudicacion" in html
     assert 'href="/ficha/A08435356"' in html            # un CIF se enlaza
@@ -64,8 +66,9 @@ def test_una_respuesta(demo, capsys):
     assert html.count('class="ln') == len(lineas)
     assert "Calidad de los datos" in html
     assert AVISO_DOS_LIBROS not in html
-    registro = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
-    assert registro["resultado"] == "filas"
+    [registro] = eventos.de("chat.pregunta")
+    assert registro["resultado"] == "filas" and registro["level"] == "INFO"
+    assert registro["libros"] == ["contratos"] and registro["revisiones"] == 0
 
 
 def test_los_dos_libros_llevan_el_aviso(demo):
@@ -284,6 +287,17 @@ def test_la_copia_caida_es_un_503_que_no_gasta_el_cupo(demo):
     assert _con_cupo(demo, c).get("/preguntar", params={"q": "¿n?"}).status_code == 200
 
 
+def test_un_429_deja_su_rechazo_con_el_motivo_del_cupo(demo):
+    c = cupo_mod.Cupo(por_minuto=1, por_dia=500, reloj=lambda: 1000.0)
+    cliente = _con_cupo(demo, c)
+    with capturado() as eventos:
+        assert cliente.get("/preguntar", params={"q": "¿n?"}).status_code == 200
+        assert cliente.get("/preguntar", params={"q": "¿n?"}).status_code == 429
+    assert [(e["motivo"], e["estado"]) for e in eventos.de("chat.rechazo")] == [("cupo_minuto", 429)]
+    assert len(eventos.de("chat.pregunta")) == 1
+    assert "testclient" not in eventos.texto            # la dirección del visitante no se registra
+
+
 def test_la_direccion_puede_venir_de_una_cabecera(demo):
     c = cupo_mod.Cupo(por_minuto=1, por_dia=500, reloj=lambda: 1000.0)
     cliente = _con_cupo(demo, c, cabecera_ip="X-Forwarded-For")
@@ -305,10 +319,12 @@ def test_sin_cabecera_configurada_la_cabecera_no_cuenta(demo):
                        headers={"X-Forwarded-For": "2.2.2.2"}).status_code == 429
 
 
-def test_la_pregunta_tecleada_sale_tapada_y_no_se_registra_entera(demo, capsys):
-    html = _preguntar(demo, "SELECT 1 AS n", q=f"¿qué cobró {DNI}?")
+def test_la_pregunta_tecleada_sale_tapada_y_no_se_registra_entera(demo):
+    with capturado() as eventos:
+        html = _preguntar(demo, "SELECT 1 AS n", q=f"¿qué cobró {DNI}?")
     assert DNI not in html and "****5678*" in html
-    assert DNI not in capsys.readouterr().out
+    [registro] = eventos.de("chat.pregunta")          # la línea existe: no se calla
+    assert DNI not in eventos.texto and "****5678*" in registro["pregunta"]
     assert "<table" in html                            # la respuesta sigue entera
 
 
@@ -316,17 +332,16 @@ def test_la_pregunta_tecleada_sale_tapada_y_no_se_registra_entera(demo, capsys):
 @pytest.mark.parametrize("forma, crudo", (
     ("12345678Z", "12345678"), ("X1234567L", "1234567"), ("12.345.678-Z", "12.345.678"),
 ))
-def test_el_registro_tapa_antes_de_escapar_un_salto_de_linea(demo, capsys, separador, forma,
-                                                             crudo):
+def test_el_registro_tapa_antes_de_escapar_un_salto_de_linea(demo, separador, forma, crudo):
     # Revisión adversaria: `json.dumps` escribe un salto de línea como `\n`, y tapar la
     # línea ya escrita no veía el borde izquierdo de `\n12345678Z`. Se tapan la pregunta y
     # el SQL (que el modelo copia de ella) antes de escribir la línea.
     texto = f"concesiones de{separador}{forma}"
     traductor = Falso(f"SELECT 1 AS n WHERE 'de{separador}{forma}' <> ''")
-    _preguntar(demo, traductor, q=texto)
-    salida = capsys.readouterr().out
-    registro = json.loads(salida.strip().splitlines()[-1])
-    assert crudo not in salida
+    with capturado() as eventos:
+        _preguntar(demo, traductor, q=texto)
+    [registro] = eventos.de("chat.pregunta")
+    assert crudo not in eventos.texto
     assert crudo not in registro["pregunta"] and "****" in registro["pregunta"]
     assert crudo not in registro["sql"] and "****" in registro["sql"]
     assert registro["resultado"] == "filas"

@@ -21,6 +21,7 @@ Invariantes:
 Spec: `docs/superpowers/specs/ingestion/07-layers.md`.
 """
 
+import logging
 import sys
 from collections.abc import Callable
 from datetime import date, datetime
@@ -44,6 +45,15 @@ from boe_agent.parseo.concesiones import (
     indice_de_instrumentos,
     parsear,
 )
+
+#: `proyeccion.ventana`, `proyeccion.ventana_fallida`, `proyeccion.parada` y
+#: `proyeccion.rango` (diseño 2026-10-20-registro).
+log = logging.getLogger("boe_agent.comandos.proyeccion")  # no `__name__`: bajo `python -m` vale `__main__`
+
+#: Hasta dónde se copia el mensaje de un fallo de ventana en su evento: lo
+#: escribe este proyecto (cuentas, ids, la ventana), pero una lista de ids no
+#: tiene por qué caber entera en una línea de registro.
+LARGO_DEL_ERROR = 400
 
 #: Fracción de lo que una ventana **trajo** que puede acabar en cuarentena sin
 #: que se rechace; por encima, `CuarentenaExcesiva` y no se escribe nada. Lo fija
@@ -748,9 +758,13 @@ def proyectar(
             resultado = proyectar_ventana(conn, ventana=ventana)
         except _NO_SE_ANOTA:
             raise
-        except ErrorIngesta:
+        except ErrorIngesta as exc:
             resumen["fallos"] += 1
             resumen["ventanas_con_fallo"].append(ventana)
+            # El motivo sólo queda aquí: el resumen cuenta la ventana y nada más.
+            log.error("proyeccion.ventana_fallida", extra={"campos": {
+                "fuente": "bdns", "ventana": ventana, "motivo": type(exc).__name__,
+                "error": str(exc)[:LARGO_DEL_ERROR]}})
             continue
         resumen["ventanas"] += 1
         proyectadas.append(ventana)
@@ -763,6 +777,8 @@ def proyectar(
         resumen["cuarentenados"] += resultado.cuarentenados
         resumen["reabiertas"] += resultado.reabiertas
         resumen["sustituidas"] += resultado.sustituidas
+        log.info("proyeccion.ventana",
+                 extra={"campos": {"fuente": "bdns", **resultado._asdict()}})
         if al_completar is not None:
             al_completar(resultado)
 
@@ -783,8 +799,14 @@ def proyectar(
             # imprime rotulado, y sin él la única salida de una corrida parada
             # sería la palabra `None`.
             excedida.resumen = _parte_parcial(resumen)
+            log.error("proyeccion.parada", extra={"campos": {
+                "fuente": "bdns", "motivo": type(excedida).__name__, "ventana": ventana,
+                **excedida.resumen}})
             raise
 
+    log.log(logging.WARNING if resumen["fallos"] else logging.INFO, "proyeccion.rango",
+            extra={"campos": {"fuente": "bdns", "desde": desde.isoformat(),
+                              "hasta": hasta.isoformat(), **resumen}})
     return resumen
 
 
@@ -848,8 +870,11 @@ def reprocesar_cuarentena(conn: psycopg.Connection, *, ventana: str | None = Non
             resultado, escritas, paginas_vigentes = _proyectar_ventana_con_detalle(conn, v)
         except _NO_SE_ANOTA:
             raise
-        except ErrorIngesta:
+        except ErrorIngesta as exc:
             resumen["fallos"] += 1
+            log.error("proyeccion.ventana_fallida", extra={"campos": {
+                "fuente": "bdns", "ventana": v, "motivo": type(exc).__name__,
+                "error": str(exc)[:LARGO_DEL_ERROR], "reprocesando": True}})
             continue
 
         resumen["reabiertas"] += resultado.reabiertas
@@ -952,4 +977,6 @@ def _main() -> None:
 
 
 if __name__ == "__main__":
-    _main()
+    from boe_agent.comandos import registro
+
+    registro.correr("proyeccion", _main, argumentos=sys.argv[1:])

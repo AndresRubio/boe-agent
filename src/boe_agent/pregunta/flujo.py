@@ -182,7 +182,8 @@ def preguntar(pregunta: str, *, traductor, conectar_chat: Callable[[], psycopg.C
 
 
 def linea_de_registro(r: Respuesta) -> str:
-    """Una línea JSON con lo que pasó, para stdout (§9). Sin filas: su número."""
+    """Una línea JSON con lo que pasó (§9). Sin filas: su número. La web la tapa y
+    la emite como el evento `chat.pregunta` (diseño 2026-10-20-registro)."""
     return json.dumps({
         "pregunta": r.pregunta, "sql": r.sql, "resultado": r.resultado,
         "filas": len(r.filas), "segundos": r.segundos, "modelo": r.modelo,

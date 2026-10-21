@@ -71,4 +71,6 @@ def _main(argv: list[str] | None = None) -> None:
 
 
 if __name__ == "__main__":
-    _main()
+    from boe_agent.comandos import registro
+
+    registro.correr("modelfile", _main, argumentos=sys.argv[1:])
