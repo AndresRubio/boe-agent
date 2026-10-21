@@ -13,6 +13,61 @@ and `cola procesar`. The `--completitud` mode of `barrido` and `barrido_boe` is 
 it reads the database and sends nothing. `AGENTS.md`'s Commands block tags every command
 `live`, `writes` or `read-only`.
 
+## Before you start: the databases are up
+
+`docker ps --format '{{.Names}} {{.Ports}}'` must list `boe-agent-db-1` on 5433 and, for the
+demo, `boe-demo-db-1` on 5434. If one is missing, start the existing container by name, and stop
+it again when you are done if you started it:
+
+```bash
+docker start boe-agent-db-1    # 5433
+docker start boe-demo-db-1     # 5434, the demo's copy
+```
+
+Starting a stopped container changes no data. Avoid `docker compose up` from a worktree: the root
+`docker-compose.yml` has no `name:`, so compose names the project after the folder and creates a
+new, empty database. If the container does not exist, say which check could not run; a run
+against a database that is down fails the same way on every tree and proves nothing.
+
+## From a worktree
+
+Every unit is built in a worktree, but `preview_start` reads the main checkout's
+`.claude/launch.json` and its `uv run` starts the main checkout's `.venv`, whatever entry you
+name, so the preview serves `main`'s code. Copy that file to the scratchpad (it is local and
+not in git), add this entry to its `configurations`, start it with
+`preview_start {name: "demo-web-worktree"}`, and put the copy back when you are done:
+
+```json
+{
+  "name": "demo-web-worktree",
+  "runtimeExecutable": "env",
+  "runtimeArgs": [
+    "BOE_DEMO_DSN_PAGINAS=postgresql://boe_demo_paginas:boe_demo_paginas@localhost:5434/boe",
+    "BOE_DEMO_DSN_CHAT=postgresql://boe_demo_chat:boe_demo_chat@localhost:5434/boe",
+    "BOE_DEMO_MODELO=boe-demo-gemma4:27f0f04ff1fd",
+    "PYTHONDONTWRITEBYTECODE=1",
+    "uv", "run", "--directory", "<absolute path of the worktree>", "--extra", "web",
+    "python", "-m", "boe_agent.comandos.web"
+  ],
+  "port": 8000
+}
+```
+
+Only one entry can hold port 8000: stop `demo-web` first if it runs. Confirm the right code is running before you read any page:
+`ps -o command= -p $(lsof -ti tcp:8000)` must show `<worktree>/.venv/bin/python`. Commands need
+no trick: `uv run` inside the worktree uses its own `.venv` (3.12, pinned by `.python-version`).
+
+## Does a test guard it? A mutation check
+
+Use `tests/apoyo/mutar.py` (its line is in `AGENTS.md`'s Commands block) and keep its verdict as
+it prints it. It changes one occurrence of a string, runs the pytest arguments you give it and puts
+the file back byte for byte with its mtime. It answers `no_prueba_nada` (exit 2) when the filter
+selected no test, when `--objetivo` names a test that did not run or was skipped, when the
+mutation broke collection, or when the string occurs a different number of times than asked.
+Pass `--objetivo` with the test you mean to prove. One trap it cannot see: a mutation the test
+harness itself hides, such as lowering an event to DEBUG while `tests/apoyo/registro.py`
+captures DEBUG. Mutate something the assertion reads.
+
 ## Read-only commands, straight on 5433
 
 ```bash
@@ -42,12 +97,12 @@ Point `BOE_AGENT_DSN` at `127.0.0.1:55433`. Useful ranges: `proyeccion 2025-01-1
 
 For a refactor, the strongest evidence is old against new: `git worktree add --detach <scratch>/antes <base>`,
 `uv sync --extra dev` there, then run the same command list against the clone with each tree and `diff` the
-outputs. Tracebacks differ only in paths and caret lines (the venvs' Python versions differ).
+outputs. Tracebacks differ only in paths (and in caret lines, if the base predates `.python-version` and its venv got another Python).
 Clean up afterwards: `docker rm -f verify-clone`, `git worktree remove --force <scratch>/antes`.
 
 ## Web demo
 
-`preview_start {name: "demo-web"}` (5434 + Ollama `boe-demo-gemma4:27f0f04ff1fd`; 5434 rebuilt after O-7 on 2026-10-19, at `0037`). `.claude/launch.json`
+`preview_start {name: "demo-web"}` (5434 + Ollama `boe-demo-gemma4:27f0f04ff1fd`; 5434 rebuilt after O-7 on 2026-10-19, at `0039` since O-9). `.claude/launch.json`
 is local and not in git; on a fresh machine create a `demo-web` entry that runs `AGENTS.md`'s
 `comandos.web` line with the two DSNs of `despliegue/LEEME.md` (*Conexiones*) and
 `BOE_DEMO_MODELO=boe-demo-gemma4:27f0f04ff1fd`, through `uv run --extra web`, on port 8000.

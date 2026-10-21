@@ -11,21 +11,16 @@ announcement).
 
 ## Current state (2026-10-16)
 
-This section describes the state as of the last commit that touched this file, which
-`git log -1 --format=%h -- AGENTS.md` names (a commit cannot carry its own hash). It was
-written for PROGRESS §52, on top of `main` `2b84fd5`; §53 (on top of `1e08733`) added only the
-line on `.superpowers/` under Conventions, §55 (on top of `4efe6d6`) the migrations line, the
-period and the `metricas` usage, §58 (on top of `56446b4`) `0034` and A2/A3, §68 (on top of
-`a40ff6d`) `0038` and the `retrasos` usage, §71 (on top of `449ebe8`) `0039`, A2b/A3b and the
-`metricas` and `ficha` usage, and §73 (on top of `2a8c17b`) the event-log line under Conventions.
-Later commits are not reflected here.
+This section is the state as of the last commit that touched this file
+(`git log -1 --format=%h -- AGENTS.md`); later commits are not reflected here, and
+`git log -p -- AGENTS.md` shows which PROGRESS section changed which line.
 
 - Built: every unit of the three `IMPLEMENTATION-ORDER.md` files except P6 (the owner's
   call) and the loads, plus the local demo (`web/`, `pregunta/`) and its guardrails (G1). Some
   done-when clauses are still unmet, among them S2's `finalidad` and S6's deserted lots; they
   are listed with the review's A items in `pendientes.md`.
   What each unit added: [`estado-actual.md`](docs/superpowers/specs/estado-actual.md).
-- Migrations: `0001`–`0038` are applied and frozen on the dev database (5433), pinned
+- Migrations: `0001`–`0039` are applied and frozen on the dev database (5433), pinned
   offline by sha256 in `tests/db/test_migraciones_congeladas.py` (`0032` and `0033` applied
   2026-10-16, §55; `0034` to `0037` on 2026-10-19, O-7, §65). The last four are `0034` (A2 +
   A3: CPV and `es_pyme` on `contrato`, §58), `0035` (A5: three contract metric views, §60),
@@ -65,12 +60,14 @@ is a symlink to it, for agents that read skills from there). **`[read-only]`** a
 and writes nothing to the database.
 
 ```bash
-uv sync --extra dev                                                              # Python 3.12, uv only, never pip
+uv sync --extra dev                                                              # Python 3.12 (.python-version), uv only, never pip
 uv run pytest                                                                    # offline suite; `red` deselected by default
 uv run pytest -n auto                                                            # the same suite, one worker per core (pytest-xdist); never with -m red
 uv run pytest -m red                                                             # [live] the live-API tests
 uv run ruff check                                                                # lint: defects only (E4/E7/E9, F, W, B), no style rules
 uv run mypy                                                                      # type check over src/ and tests/
+git config core.hooksPath .githooks                                              # runs ruff and mypy before each commit; once per clone
+uv run python -m tests.apoyo.mutar FICHERO VIEJO NUEVO -- tests/x.py -q          # mutation check: exit 0 a test went red, 1 none did, 2 it proved nothing
 uv run python -m boe_agent.comandos.taxonomias                                   # [live, writes] load the 8 taxonomies
 uv run python -m boe_agent.comandos.ingesta_de_un_dia 2026-09-03                 # [live, writes] ingest one day into L0
 uv run python -m boe_agent.comandos.barrido 2026-09-01 2026-09-12                # [live, writes] sweep a day range
@@ -108,7 +105,8 @@ Every command applies pending migrations first, **except `--completitud`,
 `conciliacion`, `cobertura`, `retrasos`, `buscar`, `metricas`, `cola estado`, `ficha`, `evaluar_ruta`, `web`, `evaluar_preguntas` and `modelfile`**. Read-only means *the database*:
 `conciliacion` still costs BDNS ~15 requests. `ruff check` and `mypy` must pass
 (config in `pyproject.toml`); there is no formatter, and a `noqa` or `type: ignore`
-names its code and says why.
+names its code and says why. CI (`.github/workflows/comprobaciones.yml`) runs ruff, mypy and the
+offline suite on every push and pull request.
 
 ## Architecture
 
@@ -139,13 +137,10 @@ in is the first thing that says what it may import:
   `red.Cliente` exists for the public administration APIs, not for localhost.
 - **Nothing below `comandos/` imports it.** No module in `dominio/`, `red/`,
   `fuentes/` or `db/` ever does (comment in `src/boe_agent/db/__init__.py`
-  ~line 9). *(Reworded, 2026-09-23, F1's final review: the rule was stated as
-  "nothing imports `comandos/`", which stopped being true once one command
-  started importing another's pure helpers: `comandos/barrido_boe.py`
-  imports `comandos/recogida_boe` (comment ~line 50), and `comandos/cola.py`
-  and `comandos/ficha.py` import `comandos/cobertura`. A module BELOW
-  `comandos/` never imports it; a command may import a sibling command's pure
-  helper, and each import site names it.)*
+  ~line 9). A command may import a sibling command's pure helper, and each import
+  site names it: for example `comandos/barrido_boe.py` imports `comandos/recogida_boe`
+  (comment ~line 50), and `comandos/cola.py` and `comandos/ficha.py` import
+  `comandos/cobertura`.
 
 **Twenty-two entry points**, checkable: `grep -rn 'if __name__ == "__main__"' src/` must
 return exactly `comandos.taxonomias` (1), `comandos.ingesta_de_un_dia` (2),
@@ -236,7 +231,7 @@ table takes a new migration; editing a frozen one would break its checksum.
   [`pruebas.md`](docs/superpowers/specs/pruebas.md).
 - **Never reuse a measured number from memory.** Look it up in
   [`hechos-medidos.md`](docs/superpowers/specs/hechos-medidos.md).
-- The event log is JSON lines on stderr, one per event, for monitoring and dashboards
+- The event log is JSON lines on stderr, one per event
   ([`2026-10-20-registro-design.md`](docs/superpowers/specs/2026-10-20-registro-design.md) has the
   catalogue). A module emits `logging.getLogger(__name__).info("evento", extra={"campos": {...}})`
   and imports nothing for it; only an entry point's `__main__` block configures it, through
