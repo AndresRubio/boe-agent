@@ -12,66 +12,90 @@ del repositorio salvo que se diga otra cosa.
 
 ## Una vez: la cuenta y el Mac
 
-1. **La cuenta.** MFA en el usuario raíz. Un usuario administrador en IAM Identity
-   Center, y en el Mac:
+1. La cuenta, como raíz. El usuario raíz sólo sirve para esto; después se usa un
+   usuario de IAM. IAM Identity Center no vale en el plan gratuito: para dar acceso a la
+   cuenta necesita AWS Organizations, y crear una organización pasa la cuenta al plan de
+   pago y acaba con los créditos.
+   - MFA en el raíz: menú de la cuenta (arriba a la derecha) → *Security credentials* →
+     *Assign MFA device*.
+   - Acceso de IAM a la facturación: menú de la cuenta → *Account* → *IAM user and role
+     access to Billing information* → *Edit* → activarlo. Sin esto el usuario de IAM no ve
+     *Budgets* ni *Free Tier*, y sólo el raíz puede cambiarlo.
+   - El usuario: *IAM → Users → Create user*, con acceso a la consola, contraseña propia y
+     la política `AdministratorAccess` (*Attach policies directly*). Sin claves de acceso.
+     Apunta la URL de entrada que enseña (`https://<cuenta>.signin.aws.amazon.com/console`).
+   - Sal del raíz, entra con ese usuario por esa URL y ponle MFA también.
+
+2. El Mac. `aws login` abre el navegador, entras con el usuario de IAM (no con el raíz)
+   y la CLI recibe credenciales temporales que se renuevan solas; ninguna clave fija queda
+   en el disco. Cuando la sesión caduque, `aws login --profile boe-demo` otra vez.
 
    ```bash
-   aws configure sso --profile boe-demo
-   export AWS_PROFILE=boe-demo
-   aws sso login
+   aws login --profile boe-demo --region eu-west-1
+   aws configure set region eu-west-1 --profile boe-demo   # aws login no guarda la región
+   aws sts get-caller-identity --profile boe-demo          # el Arn acaba en :user/<tu usuario>
    ```
 
-2. **El plan gratuito.** *Billing → Free Tier* tiene que decir que la cuenta está en el
-   plan gratuito. Y que el tipo sigue siendo gratuito:
+   Si al final pregunta por las habilidades y el servidor MCP de AWS para agentes, `n`: el
+   despliegue no los usa.
+
+3. El plan gratuito y la región. La cuenta tiene que estar en el plan gratuito (`FREE`,
+   `ACTIVE`); la orden dice también los créditos que quedan y el día en que acaba el plan,
+   que es el último en que la demo puede correr sin pasar al de pago. La región es Irlanda
+   (`eu-west-1`), y `m7i-flex.large` tiene que salir entre los tipos gratuitos:
 
    ```bash
-   aws ec2 describe-instance-types --region eu-west-1 \
+   aws freetier get-account-plan-state --profile boe-demo --region us-east-1
+   aws ec2 describe-instance-types --profile boe-demo --region eu-west-1 \
      --filters Name=free-tier-eligible,Values=true --query 'InstanceTypes[].InstanceType'
    ```
 
-3. **La región.** España (`eu-south-2`) si tiene el tipo; si no, Irlanda (`eu-west-1`).
-   `eu-south-2` es una región que hay que activar: antes de mirarla, actívala en la consola
-   (*Account → AWS Regions*, *Enable*) y espera a que diga que está activa. Después:
+   España (`eu-south-2`) también podría valer, pero hay que activarla (*Account → AWS
+   Regions*) y comprobar antes que tiene el tipo; para una demo en pantalla compartida la
+   distancia no se nota.
 
-   ```bash
-   aws ec2 describe-instance-type-offerings --region eu-south-2 --location-type region \
-     --filters Name=instance-type,Values=m7i-flex.large \
-     --query 'InstanceTypeOfferings[].InstanceType'
-   ```
-
-4. **Las herramientas.**
+4. Las herramientas.
 
    ```bash
    brew install pulumi/tap/pulumi
    brew install --cask session-manager-plugin
    ```
 
-5. **El stack.** El estado de Pulumi queda en `~/.pulumi` (DA-4: el paso siguiente lo
+5. El stack. El estado de Pulumi queda en `~/.pulumi` (DA-4: el paso siguiente lo
    lleva a S3), cifrado con una frase de paso que vive en un fichero fuera del repositorio,
    para que ni `pulumi` ni `demo.sh` la pidan cada vez. **Guarda esa carpeta y ese
    fichero** (la frase, también en tu gestor de contraseñas): sin ellos Pulumi olvida lo
    que creó y habría que borrarlo a mano en la consola. Guarda también
    `despliegue/aws/Pulumi.demo.yaml`: no se versiona, lleva la región y la sal de la frase
    de paso (`encryptionsalt`), y sin él `pulumi config get aws:region` falla al quitarlo todo
-   y `AWS_REGION` queda vacía. Como mínimo, apunta la región.
+   y `AWS_REGION` queda vacía. Vive en la carpeta del repositorio donde lo crees: si es un
+   worktree y lo quitas, se va con él. Por eso se copia a `~/.config/boe-demo/` tras cada
+   cambio. Nada de esto entra nunca en git.
 
    ```bash
    mkdir -p ~/.config/boe-demo
    (umask 077; openssl rand -base64 32 > ~/.config/boe-demo/frase-pulumi)
    chmod 600 ~/.config/boe-demo/frase-pulumi
+   pbcopy < ~/.config/boe-demo/frase-pulumi    # pégala en tu gestor de contraseñas
    export PULUMI_CONFIG_PASSPHRASE_FILE="$HOME/.config/boe-demo/frase-pulumi"
    cd despliegue/aws
    uv sync
    pulumi login --local
    pulumi stack init demo                      # toma la frase del fichero
-   pulumi config set aws:region eu-west-1      # o eu-south-2, según el paso 3
+   pulumi config set aws:region eu-west-1
    pulumi config set correoAvisos <tu-correo>  # los avisos del presupuesto
-   pulumi config set limiteMensualUsd 10       # opcional; 10 por defecto
+   pulumi config set limiteMensualUsd 5        # 10 si no se pone
+   cp Pulumi.demo.yaml ~/.config/boe-demo/     # otra vez tras cada `config set`
    cd -                                        # de vuelta a la raíz
    ```
 
+   Con 5 USD, un mes con la instancia apagada no avisa (el disco solo cuesta unos 2,40 USD) y
+   el primer aviso llega hacia las 12 horas encendida. El presupuesto cuenta el gasto antes de
+   los créditos, así que avisa aunque los créditos lo paguen todo; el plan gratuito no cobra a
+   la tarjeta, y cuando se acaban los créditos la cuenta se para hasta pasar al de pago.
+
    `Pulumi.demo.yaml` no se versiona: lleva tu correo. En cada terminal donde uses `aws`,
-   `pulumi` o `demo.sh`, junto a `AWS_PROFILE` (o en tu `~/.zshrc`):
+   `pulumi` o `demo.sh` (mejor en tu `~/.zshrc`):
 
    ```bash
    export AWS_PROFILE=boe-demo
@@ -108,6 +132,14 @@ del repositorio salvo que se diga otra cosa.
                     # versión, la del proveedor de aws
    pulumi up
    cd -             # de vuelta a la raíz
+   ```
+
+   Si `pulumi` dice que no encuentra credenciales, puede que su proveedor de AWS aún no lea
+   las de `aws login`. La CLI se las pasa como variables, válidas hasta que caduque la
+   sesión (tras otro `aws login`, repítelo):
+
+   ```bash
+   eval "$(aws configure export-credentials --format env)"
    ```
 
 4. **Encender**, desde la raíz. La primera vez tarda más de 20 minutos: instala Docker,
@@ -173,6 +205,39 @@ vuelve con su respuesta.
 presupuesto `mensual-…` tiene que enseñar un gasto real (*actual*) mayor que 0. Si sigue en 0
 mientras *Billing → Credits* enseña créditos gastados, quitar los créditos del presupuesto no
 hace lo que creemos y no avisaría nunca: díselo a Claude.
+
+## Cambiar de modelo, a mano
+
+La instancia aguanta modelos de hasta unos 4.000 millones de parámetros cuantizados a 4 bits:
+el contenedor de Ollama tiene 4 GiB para que la base y la web conserven los suyos. Caben, por
+ejemplo, `qwen2.5-coder:1.5b`, `qwen2.5-coder:3b`, `llama3.2:3b` y `phi4-mini`; uno de 7b
+necesitaría una instancia mayor, de pago. Cada modelo ocupa 2 o 3 GB del disco de 30.
+
+En una sesión en la instancia, con `sudo -i` y `C` como en *Medir*. `comandos.modelfile`
+hornea el prompt de hoy en el modelo base y deja en su salida de errores la orden
+`ollama create` con el nombre horneado (`boe-demo-<base>:<huella>`):
+
+```bash
+cd /opt/boe-demo/repo
+BASE=llama3.2:3b
+$C exec -T ollama ollama pull "$BASE"
+$C run --rm --no-deps -T web uv run --no-sync python -m boe_agent.comandos.modelfile "$BASE" \
+  > /opt/boe-demo/Modelfile 2> /opt/boe-demo/modelfile.err
+NOMBRE=$(awk '/^ollama create / {print $3}' /opt/boe-demo/modelfile.err); echo "$NOMBRE"
+$C cp /opt/boe-demo/Modelfile ollama:/tmp/Modelfile
+$C exec -T ollama ollama create "$NOMBRE" -f /tmp/Modelfile
+sed -i "s|^BOE_DEMO_MODELO=.*|BOE_DEMO_MODELO=$NOMBRE|" /opt/boe-demo/claves.env
+$C up -d web       # recrea la web con el modelo nuevo; `restart` no relee claves.env
+$C logs -f web     # sale «modelo … listo»; Ctrl-C deja de mirar
+```
+
+Después mide como en *Medir*: la orden toma el modelo de `claves.env`. `desarrollo` se puede
+repetir cuanto quieras; `reservado`, una sola vez por modelo y prompt, cuando quieras una nota
+para comparar. Para volver a qwen, el mismo `sed` con el nombre de qwen y otra vez `up -d web`;
+`$C exec ollama ollama list` enseña los que hay y `ollama rm` libera disco. Un reemplazo de la
+instancia (*Cambiar el código*) vuelve a empezar con qwen. Tras el primer despliegue,
+`demo.sh modelo` hará esto en una orden, también para un GGUF propio, como un ajuste fino de
+Unsloth. Ese ajuste nunca se entrena con las 30 preguntas de la demo: su nota no diría nada.
 
 ## El día de la demo
 
