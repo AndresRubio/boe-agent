@@ -45,38 +45,108 @@ PREFIJOS_PUBLICADOS = {
 
 #: El CSV de excepciones entero, fila a fila.
 EXCEPCIONES_PUBLICADAS = {
+    "Q0300549C": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q0300750G": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q0332001G": "administracion",  # febrero de 2025, umbral de 1 M€
+    "Q0618001B": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q0700451H": "otros",
+    "Q0718001A": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q0818001J": "administracion",
+    "Q0818002H": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q0818003F": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q0863003J": "otros",  # marzo–junio de 2025, umbral de 1 M€
     "Q0876006H": "administracion",  # febrero de 2025, umbral de 1 M€
     "Q0921001D": "otros",  # febrero de 2025, umbral de 1 M€
     "Q0968272E": "administracion",
+    "Q1132001G": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q1173005H": "otros",  # marzo–junio de 2025, umbral de 1 M€
+    "Q1173007D": "otros",  # marzo–junio de 2025, umbral de 1 M€
+    "Q1418001B": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q1500256A": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q1500336A": "administracion",
+    "Q1500378C": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q1500422I": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q1518001A": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q1800796C": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q1818002F": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q2432001B": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q2618002F": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q2671003H": "otros",  # marzo–junio de 2025, umbral de 1 M€
     "Q2802152E": "administracion",
+    "Q2803011B": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q2818002D": "administracion",
+    "Q2818013A": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q2818014I": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q2818015F": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q2818018J": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q2818029G": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q2818058F": "administracion",
     "Q2861004F": "otros",
+    "Q2863002H": "otros",  # marzo–junio de 2025, umbral de 1 M€
     "Q2863007G": "otros",  # febrero de 2025, umbral de 1 M€
     "Q2866001G": "sin_animo_lucro",
     "Q2871007G": "otros",
+    "Q2873001H": "otros",  # marzo–junio de 2025, umbral de 1 M€
+    "Q2878003I": "sin_animo_lucro",  # marzo–junio de 2025, umbral de 1 M€
     "Q2878009F": "sin_animo_lucro",
     "Q2918001E": "administracion",
+    "Q3018001B": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q3318001I": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q3518001G": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q3563001A": "otros",  # marzo–junio de 2025, umbral de 1 M€
+    "Q3573002G": "otros",  # marzo–junio de 2025, umbral de 1 M€
     "Q3667002D": "administracion",
+    "Q3718001E": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q3800444F": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q3800480J": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q3811001A": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q3818001D": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q3863001H": "otros",  # marzo–junio de 2025, umbral de 1 M€
     "Q3918001C": "administracion",
+    "Q3963001G": "otros",  # marzo–junio de 2025, umbral de 1 M€
+    "Q3973001E": "otros",  # marzo–junio de 2025, umbral de 1 M€
+    "Q4118001I": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q4167008D": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q4421002I": "otros",
+    "Q4601122G": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q4601479A": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q4601572C": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q4618001D": "administracion",  # febrero de 2025, umbral de 1 M€
     "Q4618002B": "administracion",
+    "Q4673002D": "otros",  # marzo–junio de 2025, umbral de 1 M€
+    "Q4700649I": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q4718001C": "administracion",
+    "Q4818001B": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q5000838B": "otros",  # marzo–junio de 2025, umbral de 1 M€
+    "Q5018001G": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q5063001A": "otros",  # marzo–junio de 2025, umbral de 1 M€
+    "Q5350007J": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q5350015C": "administracion",  # febrero de 2025, umbral de 1 M€
+    "Q5450008G": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q5850011G": "administracion",
+    "Q5850017D": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q5855012J": "otros",  # febrero de 2025, umbral de 1 M€
     "Q5855029D": "administracion",  # febrero de 2025, umbral de 1 M€
     "Q5856176B": "otros",  # febrero de 2025, umbral de 1 M€
+    "Q5856181B": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q5856257J": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q5856358F": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q6250003H": "administracion",  # febrero de 2025, umbral de 1 M€
+    "Q6550005J": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q6550006H": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q6750002E": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q7350006H": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q7550001G": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q7855055E": "otros",  # febrero de 2025, umbral de 1 M€
+    "Q8050008E": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q8050013E": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q8255003I": "sin_animo_lucro",
     "Q8650002B": "administracion",
+    "Q9150016E": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q9350003A": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q9655140C": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q9655801J": "otros",  # febrero de 2025, umbral de 1 M€
+    "Q9750007H": "otros",  # marzo–junio de 2025, umbral de 1 M€
 }
 
 

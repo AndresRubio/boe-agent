@@ -234,7 +234,9 @@ Read-only queries on 5433 right after the load, before any re-sweep.
   June 102,733. Largest day: 2025-03-18, 431,602 records.
 - **No NIF: 5,486 of 433,859 current grants (1.264%), €224,849,456.64 of the money (1.506%).**
 - **Money without an entity type: 788,893,405.43/14,701,361,274.12 = 5.366%**, with 73 untyped `Q`
-  NIFs at ≥ €1M holding €573,067,439 of the `Q` gap's €655,865,963.
+  NIFs at ≥ €1M holding €573,067,439 of the `Q` gap's €655,865,963. After 70 of them were typed the same day
+  (TQ-2): **222,374,682.83/14,701,361,274.12 = 1.513%**, and 4,866 of 182,257 entities with a NIF
+  without a type.
 - **BOE, January–June 2025: 6,554 documents and 5,247 current contracts**, 327 buyers. March–June
   alone: 4,739 documents, 3,599 contracts, 8 announcements quarantined (`sin_adjudicatarios`).
   Money once per lot by publication month: March €564,923,696.36, April €1,150,030,107.69, May
