@@ -42,13 +42,16 @@ DENEGADO = ("An error occurred (AccessDeniedException) when calling the SendComm
 @pytest.fixture
 def nube(tmp_path):
     """Un `pulumi` y un `aws` de mentira delante en el PATH; `$SSM` dice qué contesta
-    send-command (`bien`, `sin_registrar`, `denegado`, o `lento`: sin registrar las dos
-    primeras veces y después la instancia contesta `Failed`), y `sleep` no espera."""
+    send-command (`bien`, `sin_registrar`, `denegado`, `lento`: sin registrar las dos
+    primeras veces y después la instancia contesta `Failed`, o `ejecutar`: corre la orden
+    con `sh`, con `demo.instancia` en lugar de `/var/log` y de `/opt/boe-demo/repo`), y
+    `sleep` no espera. Cada `aws` apunta en `$LLAMADAS.paginador` el `AWS_PAGER` que ve."""
     stubs = tmp_path / "stubs"
     stubs.mkdir()
     orden(stubs, "pulumi", 'case "$3" in idInstancia) echo i-0prueba ;; region) echo eu-west-1 ;;'
                            ' esac\n')
-    orden(stubs, "aws", f'''case "$*" in
+    orden(stubs, "aws", f'''echo "[${{AWS_PAGER-sin definir}}]" >>"$LLAMADAS.paginador"
+case "$*" in
   *describe-instances*) echo running ;;
   *send-command*)
     case "$SSM" in
@@ -57,23 +60,33 @@ def nube(tmp_path):
       lento)
         n=$(( $(cat "$LLAMADAS.n" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$LLAMADAS.n"
         if [ "$n" -le 2 ]; then echo "{SIN_REGISTRAR}" >&2; exit 254; fi ;;
+      ejecutar)
+        while [ "$1" != --parameters ]; do shift; done
+        a=$(python3 -c 'import json, sys; print(json.loads(sys.argv[1])["commands"][0])' "$2")
+        a=$(printf '%s' "$a" | sed "s|/var/log|$INSTANCIA|; s|/opt/boe-demo/repo|$INSTANCIA|")
+        sh -c "$a" >"$LLAMADAS.salida" 2>&1 ;;
     esac
     echo cmd-1 ;;
   *get-command-invocation*)
     if [ "$SSM" = lento ]; then printf 'Failed\\t\\n'; exit 0; fi
+    if [ "$SSM" = ejecutar ]; then printf 'Success\\t'; cat "$LLAMADAS.salida"; exit 0; fi
     printf 'Success\\tprimer arranque: terminado\\n' ;;
 esac
 ''')
     orden(stubs, "sleep", "")
+    orden(stubs, "docker", 'echo "web  | modelo listo"\n')
     llamadas = tmp_path / "llamadas"
+    instancia = tmp_path / "instancia"
+    instancia.mkdir()
 
     def demo(*argumentos, ssm="bien"):
         entorno = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}",
-                   "LLAMADAS": str(llamadas), "SSM": ssm}
+                   "LLAMADAS": str(llamadas), "SSM": ssm, "INSTANCIA": str(instancia)}
         return subprocess.run([str(AQUI / "demo.sh"), *argumentos], capture_output=True,
                               text=True, env=entorno, timeout=60)
 
     demo.llamadas = llamadas
+    demo.instancia = instancia
     return demo
 
 
@@ -140,6 +153,36 @@ def test_tunel_con_un_puerto_valido_abre_el_tunel(nube, argumentos, puerto):
     sesion = [linea for linea in nube.llamadas.read_text().splitlines() if "start-session" in linea]
     assert len(sesion) == 1
     assert f'"localPortNumber":["{puerto}"]' in sesion[0]
+
+
+def test_ninguna_llamada_a_aws_pagina_aunque_el_entorno_pida_less(nube, monkeypatch):
+    monkeypatch.setenv("AWS_PAGER", "less")
+    r = nube("estado")
+    assert r.returncode == 0, r.stderr
+    vistos = (nube.llamadas.parent / "llamadas.paginador").read_text().splitlines()
+    assert len(vistos) == 4  # describe-instances, send-command, wait, get-command-invocation
+    assert set(vistos) == {"[]"}
+
+
+#: Lo que `ollama pull` deja en `/var/log/boe-demo.log`.
+PROGRESO = ["pulling manifest", "pulling 5a3e1f: 100% ▕████████▏ 1.9 GB",
+            "verifying sha256 digest", "writing manifest"]
+
+
+def test_registro_quita_el_progreso_de_ollama_pull_antes_de_las_50_lineas(nube):
+    pasos = [f"paso {n}" for n in range(1, 61)]
+    (nube.instancia / "boe-demo.log").write_text(
+        "\n".join(pasos[:30] + PROGRESO * 30 + pasos[30:] + PROGRESO * 40) + "\n")
+    r = nube("registro", ssm="ejecutar")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines() == ["Success\tpaso 11", *pasos[11:], "web  | modelo listo"]
+
+
+def test_registro_con_solo_progreso_no_falla_y_sigue_con_la_web(nube):
+    (nube.instancia / "boe-demo.log").write_text("\n".join(PROGRESO) + "\n")
+    r = nube("registro", ssm="ejecutar")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines() == ["Success\tweb  | modelo listo"]
 
 
 @pytest.fixture

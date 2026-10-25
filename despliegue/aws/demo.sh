@@ -7,6 +7,8 @@
 #   tunel [puerto]    http://localhost:<puerto> (8080 por defecto) -> su 127.0.0.1:8000
 #   registro          las últimas líneas del arranque y de la web
 set -euo pipefail
+# Sin paginador: la CLI de AWS pasa su salida por `less` y `registro` se quedaba en él.
+export AWS_PAGER=""
 USO="uso: demo.sh encender | apagar | estado | tunel [puerto-local] | registro"
 if [ $# -lt 1 ]; then echo "$USO" >&2; exit 2; fi
 case "$1" in
@@ -115,6 +117,10 @@ case "$1" in
       --parameters "{\"portNumber\":[\"8000\"],\"localPortNumber\":[\"$PUERTO\"]}"
     ;;
   registro)
-    remoto "tail -n 50 /var/log/boe-demo.log; cd /opt/boe-demo/repo && $COMPOSE logs --tail 50 web"
+    # Por qué filtrar antes de `tail` y en la instancia: el progreso de `ollama pull` llena el
+    # registro, y así las 50 líneas son pasos. Que grep -v salga con 1 si no deja ninguna no
+    # importa: allí no hay pipefail y la tubería sale con lo que diga tail.
+    SIN_PROGRESO="grep -v -E 'pulling|verifying sha256|writing manifest' /var/log/boe-demo.log"
+    remoto "$SIN_PROGRESO | tail -n 50; cd /opt/boe-demo/repo && $COMPOSE logs --tail 50 web"
     ;;
 esac

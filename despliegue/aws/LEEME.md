@@ -3,8 +3,7 @@
 Una instancia `m7i-flex.large` del plan gratuito, creada y quitada con Pulumi, sin
 ningún puerto de entrada: se llega por un túnel de SSM y se enseña el navegador en
 una pantalla compartida. Corre qwen2.5-coder 3b horneado
-(`boe-demo-qwen25coder3b:<huella>`, con la huella del prompt de hoy, que `infra.py` lee de
-`instrucciones.py`), no gemma4: gemma4 no cabe en 8 GiB. Diseño:
+(`boe-demo-qwen25coder3b:<huella>`, con la huella del prompt de hoy). Diseño:
 `docs/superpowers/specs/2026-10-13-demo-aws-design.md`.
 
 Todo lo que crea recursos o gasta dinero lo corres tú. Las órdenes van desde la raíz
@@ -27,17 +26,14 @@ del repositorio salvo que se diga otra cosa.
    - Sal del raíz, entra con ese usuario por esa URL y ponle MFA también.
 
 2. El Mac. `aws login` abre el navegador, entras con el usuario de IAM (no con el raíz)
-   y la CLI recibe credenciales temporales que se renuevan solas; ninguna clave fija queda
-   en el disco. Cuando la sesión caduque, `aws login --profile boe-demo` otra vez.
+   y la CLI recibe credenciales temporales. Cuando la sesión caduque,
+   `aws login --profile boe-demo` otra vez.
 
    ```bash
    aws login --profile boe-demo --region eu-west-1
    aws configure set region eu-west-1 --profile boe-demo   # aws login no guarda la región
    aws sts get-caller-identity --profile boe-demo          # el Arn acaba en :user/<tu usuario>
    ```
-
-   Si al final pregunta por las habilidades y el servidor MCP de AWS para agentes, `n`: el
-   despliegue no los usa.
 
 3. El plan gratuito y la región. La cuenta tiene que estar en el plan gratuito (`FREE`,
    `ACTIVE`); la orden dice también los créditos que quedan y el día en que acaba el plan,
@@ -50,10 +46,6 @@ del repositorio salvo que se diga otra cosa.
      --filters Name=free-tier-eligible,Values=true --query 'InstanceTypes[].InstanceType'
    ```
 
-   España (`eu-south-2`) también podría valer, pero hay que activarla (*Account → AWS
-   Regions*) y comprobar antes que tiene el tipo; para una demo en pantalla compartida la
-   distancia no se nota.
-
 4. Las herramientas.
 
    ```bash
@@ -61,9 +53,9 @@ del repositorio salvo que se diga otra cosa.
    brew install --cask session-manager-plugin
    ```
 
-5. El stack. El estado de Pulumi queda en `~/.pulumi` (DA-4: el paso siguiente lo
-   lleva a S3), cifrado con una frase de paso que vive en un fichero fuera del repositorio,
-   para que ni `pulumi` ni `demo.sh` la pidan cada vez. **Guarda esa carpeta y ese
+5. El stack. El estado de Pulumi queda en `~/.pulumi`, cifrado con una frase de paso que
+   vive en un fichero fuera del repositorio, para que ni `pulumi` ni `demo.sh` la pidan cada
+   vez. **Guarda esa carpeta y ese
    fichero** (la frase, también en tu gestor de contraseñas): sin ellos Pulumi olvida lo
    que creó y habría que borrarlo a mano en la consola. Guarda también
    `despliegue/aws/Pulumi.demo.yaml`: no se versiona, lleva la región y la sal de la frase
@@ -94,8 +86,7 @@ del repositorio salvo que se diga otra cosa.
    los créditos, así que avisa aunque los créditos lo paguen todo; el plan gratuito no cobra a
    la tarjeta, y cuando se acaban los créditos la cuenta se para hasta pasar al de pago.
 
-   `Pulumi.demo.yaml` no se versiona: lleva tu correo. En cada terminal donde uses `aws`,
-   `pulumi` o `demo.sh` (mejor en tu `~/.zshrc`):
+   En cada terminal donde uses `aws`, `pulumi` o `demo.sh` (mejor en tu `~/.zshrc`):
 
    ```bash
    export AWS_PROFILE=boe-demo
@@ -121,8 +112,7 @@ del repositorio salvo que se diga otra cosa.
    despliegue/aws/preparar.sh
    ```
 
-3. **Mirar y crear.** `pulumi` corre desde `despliegue/aws`; si confirmaste algo después
-   de `preparar.sh`, para y pide repetirlo.
+3. **Mirar y crear.** `pulumi` corre desde `despliegue/aws`.
 
    ```bash
    cd despliegue/aws
@@ -132,14 +122,6 @@ del repositorio salvo que se diga otra cosa.
                     # versión, la del proveedor de aws
    pulumi up
    cd -             # de vuelta a la raíz
-   ```
-
-   Si `pulumi` dice que no encuentra credenciales, puede que su proveedor de AWS aún no lea
-   las de `aws login`. La CLI se las pasa como variables, válidas hasta que caduque la
-   sesión (tras otro `aws login`, repítelo):
-
-   ```bash
-   eval "$(aws configure export-credentials --format env)"
    ```
 
 4. **Encender**, desde la raíz. La primera vez tarda más de 20 minutos: instala Docker,
@@ -173,29 +155,24 @@ time $C exec web uv run --no-sync python -m boe_agent.comandos.evaluar_preguntas
   "$(sed -n 's/^BOE_DEMO_MODELO=//p' /opt/boe-demo/claves.env)" desarrollo
 ```
 
-**Mide `desarrollo`**. Los 6/20 y 4/10 de qwen 3b son del prompt `3ef39f777eb8`; con el de hoy
-(`27f0f04ff1fd`, tras las rondas C1 a C8 y C9 del chat) no tiene nota todavía. El tramo
-reservado se puntúa una sola vez por modelo y prompt: si lo quieres para este, es una pasada
-más con `reservado` en lugar de `desarrollo`, y su nota queda como la única de ese prompt.
+**Mide `desarrollo`**. El tramo reservado se puntúa una sola vez por modelo y prompt: si lo
+quieres para este, es una pasada más con `reservado` en lugar de `desarrollo`, y su nota queda
+como la única de ese prompt.
 Apunta los aciertos, la **mediana en caliente** y el máximo (la línea
 `latencia mediana … · máxima …`), y también cuánto tarda `apagar` + `encender` en volver.
 *En caliente* quiere decir con el modelo ya cargado: `evaluar_preguntas` lo carga y lo calienta
 antes de la primera pregunta (la línea `carga y calentamiento`, que es el arranque en frío) y
-sólo después mide cada una; es lo que espera quien pregunta cuando `encender` ya dijo `lista`.
-Si la mediana en caliente pasa de 60 s, esta instancia no vale para enseñarla, y la elección
-entre A y B vuelve a ti.
+sólo después mide cada una. Si la mediana en caliente pasa de 60 s, esta instancia no vale
+para enseñarla, y la elección entre A y B vuelve a ti.
 
-**Al acabar, la demo queda fría**: `evaluar_preguntas` descarga el modelo (`keep_alive: 0`) y
-la web no lo sabe, así que la pregunta siguiente pagaría la carga (unos 179 s estimados, más
-que los 120 s que tiene) aunque `encender` diga `lista`. Reinicia la web, que lo calienta
-otra vez, y espera a que diga `modelo … listo`:
+**Al acabar, la demo queda fría**: `evaluar_preguntas` descarga el modelo y la pregunta
+siguiente pagaría la carga. Reinicia la web, que lo calienta otra vez, y espera a que diga
+`modelo … listo`:
 
 ```bash
 $C restart web
 $C logs -f web     # sale «modelo … listo» tras unos minutos; Ctrl-C deja de mirar
 ```
-
-Desde el Mac, `despliegue/aws/demo.sh registro` enseña las mismas líneas.
 
 **Comprobar** (diseño §7.3): con `despliegue/aws/demo.sh tunel` abierto, en
 `http://localhost:8080` cargan `/` y `/metricas`, y una pregunta en el chat (`/preguntar`)
@@ -235,9 +212,8 @@ Después mide como en *Medir*: la orden toma el modelo de `claves.env`. `desarro
 repetir cuanto quieras; `reservado`, una sola vez por modelo y prompt, cuando quieras una nota
 para comparar. Para volver a qwen, el mismo `sed` con el nombre de qwen y otra vez `up -d web`;
 `$C exec ollama ollama list` enseña los que hay y `ollama rm` libera disco. Un reemplazo de la
-instancia (*Cambiar el código*) vuelve a empezar con qwen. Tras el primer despliegue,
-`demo.sh modelo` hará esto en una orden, también para un GGUF propio, como un ajuste fino de
-Unsloth. Ese ajuste nunca se entrena con las 30 preguntas de la demo: su nota no diría nada.
+instancia (*Cambiar el código*) vuelve a empezar con qwen. Un ajuste fino del modelo nunca se
+entrena con las 30 preguntas de la demo: su nota no diría nada.
 
 ## El día de la demo
 
@@ -247,20 +223,17 @@ despliegue/aws/demo.sh tunel          # abre http://localhost:8080 y compártelo
 despliegue/aws/demo.sh apagar         # al terminar: sólo se paga el disco
 ```
 
-`tunel 9000` usa otro puerto local. La demo local del Mac sigue en el 8000.
+`tunel 9000` usa otro puerto local.
 
 ## Si el primer arranque se para
 
 `despliegue/aws/demo.sh registro` enseña las últimas 50 líneas de `/var/log/boe-demo.log`
-(cada paso, y cada `falló (n/5)` de lo que se reintenta) y de la web. Los primeros minutos,
-`demo.sh estado` dice `en curso (SSM aún no la ve)`: el agente de SSM aún no se ha registrado.
+(cada paso, y cada `falló (n/5)` de lo que se reintenta), sin el progreso de `ollama pull`, y
+de la web.
 
 El arranque se puede correr otra vez y termina lo que falte: cada paso mira antes si ya está
-hecho. Él mismo sólo reintenta, cinco veces, lo que sale a la red (apt, snap, S3, `build web`,
-`ollama pull`); `up --wait` no se reintenta, y la espera de snap se rinde a los 10 minutos. Si
-se para ahí, o tras los cinco intentos de otro paso, lo que lo cubre es correrlo otra vez.
-cloud-init guarda el script tal cual en `/var/lib/cloud/instance/user-data.txt`. En una sesión
-en la instancia (como en *Medir*), con `sudo -i`:
+hecho. cloud-init guarda el script tal cual en `/var/lib/cloud/instance/user-data.txt`. En una
+sesión en la instancia (como en *Medir*), con `sudo -i`:
 
 ```bash
 cloud-init status                    # tiene que decir done o error, no running
@@ -268,14 +241,9 @@ systemd-run /bin/bash /var/lib/cloud/instance/user-data.txt
 tail -f /var/log/boe-demo.log        # escribe ahí, no en pantalla; Ctrl-C deja de mirar
 ```
 
-`bash /var/lib/cloud/instance/user-data.txt` a secas hace lo mismo, pero se corta si se cierra
-la sesión (SSM cierra las que no hacen nada); `systemd-run` lo deja corriendo aparte.
-
 **Si lo que falló fue la restauración de la copia** (el registro acaba en `web no dijo
-'listo'` o en un error de `up --wait` sobre db, y `$C logs db` muestra el de `pg_restore`):
-postgres sólo corre `initdb/` sobre un volumen vacío, así que después arranca con la copia a
-medias y sin los roles de la demo. Borra sólo el volumen de la base y vuelve a correr el
-arranque (con `C` como en *Medir*):
+'listo'` o en un error de `up --wait` sobre db, y `$C logs db` muestra el de `pg_restore`),
+borra sólo el volumen de la base y vuelve a correr el arranque (con `C` como en *Medir*):
 
 ```bash
 cd /opt/boe-demo/repo
@@ -306,14 +274,9 @@ pulumi up --replace 'urn:pulumi:demo::boe-demo-aws::aws:ec2/instance:Instance::d
 cd -
 ```
 
-La AMI no cuenta como cambio (`ignore_changes`): un `pulumi up` no reemplaza la instancia
-porque Canonical publique otra imagen, y un reemplazo, por la causa que sea, arranca con la
-misma imagen de Ubuntu que la primera.
-
 ## Quitarlo todo
 
-Desde `despliegue/aws`, la región primero: `aws:region` sigue en la configuración después del
-`destroy`, y así cada orden de abajo mira la región del stack.
+Desde `despliegue/aws`, la región primero: así cada orden de abajo mira la región del stack.
 
 ```bash
 cd despliegue/aws

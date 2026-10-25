@@ -190,7 +190,8 @@ the Docker bridge address, so the per-address quota (6/min) is one presenter's â
     remote 8000, local **8080** by default so the local demo on 8000 can keep running;
   - `apagar`: `stop-instances` and `wait instance-stopped`;
   - `estado`: the instance state and whether `LISTO` exists;
-  - `registro`: the last 50 lines of `/var/log/boe-demo.log` and of `docker compose logs web`.
+  - `registro`: the last 50 lines of `/var/log/boe-demo.log`, without the `ollama pull` progress
+    lines, and of `docker compose logs web`.
 
 ## 6. Measuring before demoing
 
