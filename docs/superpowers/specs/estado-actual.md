@@ -29,7 +29,7 @@ and the done-when criteria. What waits, and every open owner decision, is in
   web on `boe-demo-gemma4:27f0f04ff1fd`. `0038` and the roles that grant on its view were added
   in place on 2026-10-19 (O-8, §68). `0039` and the grants on its five views were added in place on 2026-10-20 (O-9, §71).
   *(2026-10-25, §76: rebuilt with `down -v` and `up -d db` from a dump of 5433 holding January–June. The pages work,
-  slower; the chat's coverage read now passes its 10 s limit, CH-1.)*
+  slower; the chat's coverage read passed its 10 s limit (CH-1, fixed the same day with its own 30 s), and the view stays slow, CH-2.)*
 - Also on `main`, outside the table below: the test pruning (§47, §48, §51) and ruff and
   mypy (§50).
 
