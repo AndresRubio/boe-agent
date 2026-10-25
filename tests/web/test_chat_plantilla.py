@@ -14,7 +14,8 @@ from boe_agent.dominio.periodo import LINEA_DE_FECHAS
 from boe_agent.pregunta import flujo, instrucciones
 from boe_agent.pregunta.evaluacion import cargar_preguntas
 from boe_agent.web.app import (
-    AVISO_DOS_LIBROS, AVISO_LIBROS_EN_UNA_COLUMNA, EJEMPLOS_DE_PREGUNTA, MENSAJE_PREGUNTA_LARGA, PLANTILLAS,
+    AVISO_DOS_LIBROS, AVISO_LIBROS_EN_UNA_COLUMNA, AVISO_SIN_FILAS, AVISO_SOLO_CEROS,
+    EJEMPLOS_DE_PREGUNTA, MENSAJE_PREGUNTA_LARGA, PLANTILLAS, ROTULO_ADVERTENCIA,
     TITULO_DEL_RESULTADO, contexto_del_chat,
 )
 from tests.web.conftest import lineas_de, partido
@@ -170,9 +171,38 @@ def test_una_celda_larga_se_parte_y_una_corta_no():
     assert f'<td class="largo">{"x" * 49}</td><td>{"y" * 48}</td>' in tabla
 
 
-def test_sin_filas_la_tabla_dice_que_no_hay():
-    html = _pintar(_filas(filas=()))
-    assert "La consulta no devolvió ninguna fila." in html and "<tbody>\n    </tbody>" in html
+def test_sin_filas_la_tabla_queda_vacia_y_la_llamada_lo_dice():
+    # D1: `vacia` lo pone `flujo`; la tabla se pinta vacía y la llamada dice por qué.
+    html = _pintar(_filas(filas=(), vacia=True))
+    assert "<tbody>\n    </tbody>" in html and "La consulta no devolvió ninguna fila" not in html
+    tarjeta = _entre(html, '<article class="tarjeta respuesta">', "</article>")
+    assert '<div class="llamada aviso r-vacia" role="note">' in tarjeta
+    assert AVISO_SIN_FILAS in tarjeta and AVISO_SOLO_CEROS not in tarjeta
+    assert '<span class="punto vacia" aria-hidden="true"></span>' in tarjeta
+    assert "Calidad de los datos" in html                 # la cobertura sigue debajo
+
+
+def test_una_fila_de_ceros_lleva_la_llamada_de_los_ceros_y_la_tabla():
+    html = _pintar(_filas(columnas=("n", "s"), filas=((0, None),), vacia=True))
+    assert AVISO_SOLO_CEROS in html and AVISO_SIN_FILAS not in html
+    assert "<td class=\"num\">0</td>" in html and 'class="punto vacia"' in html
+
+
+def test_una_respuesta_con_algo_no_lleva_la_llamada_ni_el_punto_ambar():
+    html = _pintar(_filas())
+    assert "r-vacia" not in html and 'class="punto"' in html
+    assert AVISO_SIN_FILAS not in html and AVISO_SOLO_CEROS not in html
+
+
+def test_las_advertencias_del_segundo_intento_van_una_a_una_con_su_rotulo():
+    r = _filas(intento=2, advertencias=("importe_lote se repite: suma con <filtro>", "otra"))
+    tarjeta = _entre(_pintar(r), '<article class="tarjeta respuesta">', "</article>")
+    llamadas = re.findall(r'<div class="llamada aviso r-advertencia" role="note">.*?</div>', tarjeta)
+    assert len(llamadas) == 2
+    assert f"{ROTULO_ADVERTENCIA}: importe_lote se repite: suma con &lt;filtro&gt;" in llamadas[0]
+    assert f"{ROTULO_ADVERTENCIA}: otra" in llamadas[1]
+    # Van en la caja de las llamadas, antes de la tabla.
+    assert tarjeta.index("r-advertencia") < tarjeta.index("<table")
 
 
 # --- las compañeras, por `forma` ------------------------------------------------------
@@ -234,7 +264,7 @@ def test_sin_filas_el_union_no_lleva_el_aviso_de_la_columna():
 
 @pytest.mark.parametrize("r", (
     _filas(),
-    _filas(filas=()),
+    _filas(filas=(), vacia=True),
     flujo.Respuesta("¿y?", "sin_sql", explicacion="no hay datos de eso", modelo="falso"),
     flujo.Respuesta("¿y?", "error", sql="SELECT 1/0", error="division by zero", modelo="falso"),
 ), ids=("filas", "cero filas", "sin_sql", "error"))
@@ -249,7 +279,7 @@ def test_la_tarjeta_acaba_con_el_bloque_del_periodo_de_metricas(r):
     assert LINEA_DE_FECHAS in lineas_de(tarjeta)
     # Al final de la tarjeta: tras la tabla y las llamadas, y después sólo el pie, que no
     # es línea de ningún comando.
-    for antes in ("</table>", '<div class="r-llamadas">', '<p class="r-vacia">'):
+    for antes in ("</table>", '<div class="r-llamadas">'):
         if antes in tarjeta:
             assert tarjeta.index(antes) < tarjeta.index('class="ln'), antes
     assert tarjeta.rindex('class="ln') < tarjeta.index('<footer class="r-pie">')

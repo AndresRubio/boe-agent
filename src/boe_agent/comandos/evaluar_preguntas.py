@@ -120,6 +120,7 @@ def _main(argv: list[str] | None = None) -> None:
         conn = conectar(dsn)
         try:
             esquema_texto = esquema.texto_del_esquema(conn)
+            listas = esquema.listas_cerradas(conn)
         finally:
             conn.close()
     except (psycopg.OperationalError, EsquemaIncompleto) as exc:
@@ -160,7 +161,7 @@ def _main(argv: list[str] | None = None) -> None:
                   f" · el prompt fijo ocupa {fichas} de {web.NUM_CTX} fichas")
             try:
                 _puntuar_el_tramo(tramo, dsn, traductor, esquema_texto, ejemplos,
-                                  coste_maximo=coste_maximo)
+                                  coste_maximo=coste_maximo, listas=listas)
             except psycopg.OperationalError as exc:
                 print(f"la copia de la demo dejó de responder: {exc}", file=sys.stderr)
                 codigo = 2
@@ -235,7 +236,7 @@ def _comprobar_las_referencias(tramo: str, dsn: str) -> None:
 
 
 def _puntuar_el_tramo(tramo: str, dsn: str, traductor, esquema_texto: str, ejemplos, *,
-                      coste_maximo: float = coste.COSTE_MAXIMO) -> None:
+                      coste_maximo: float = coste.COSTE_MAXIMO, listas=None) -> None:
     puntuaciones = []
     for p in evaluacion.cargar_preguntas(ruta=RUTA_PREGUNTAS):
         if p.tramo != tramo:
@@ -243,7 +244,7 @@ def _puntuar_el_tramo(tramo: str, dsn: str, traductor, esquema_texto: str, ejemp
         r = flujo.preguntar(p.pregunta, traductor=traductor,
                             conectar_chat=lambda: conectar(dsn),
                             esquema_texto=esquema_texto, ejemplos=ejemplos,
-                            coste_maximo=coste_maximo)
+                            coste_maximo=coste_maximo, listas_cerradas=listas)
         lectura = conectar(dsn)
         leidas: list[str] = []
         ilegible = None
@@ -266,6 +267,10 @@ def _puntuar_el_tramo(tramo: str, dsn: str, traductor, esquema_texto: str, ejemp
         print(f"{p.id}: {marca} (intento {r.intento}, {r.segundos} s)")
         if r.revisiones:
             print(f"   revisión: {'; '.join(r.revisiones)}")
+        for advertencia in r.advertencias:
+            print(f"   advertencia: {advertencia}")
+        if r.vacia:
+            print("   vacía: " + ("una fila de ceros y vacíos" if r.filas else "ninguna fila"))
         if ilegible:
             print(f"   {ilegible}")
         if pt.suma_prohibida:

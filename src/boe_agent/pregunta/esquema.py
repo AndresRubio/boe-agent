@@ -15,6 +15,9 @@ envoltorio por función de `FUNCIONES`. Las vistas las crea un `DO` de
 
 from collections import defaultdict
 
+from psycopg import errors
+from psycopg.sql import SQL, Identifier
+
 from boe_agent.db.migraciones import EsquemaIncompleto
 
 ROL_PAGINAS = "boe_demo_paginas"
@@ -312,6 +315,46 @@ def bloque_de_permisos() -> str:
                   for r in sorted(RELACIONES_CHAT))
     lineas.append("';")
     return "".join(f"{linea}\n" for linea in lineas)
+
+
+#: Las columnas de lista cerrada que la revisión del SQL comprueba (diseño
+#: 2026-10-25-unidad-chat-vacias-y-fallos, D4), y las relaciones del chat de las que se
+#: leen sus valores. `nivel1` está también en `v_ruta_convocatoria` y `v_metrica_ruta`,
+#: con los valores de `concesion`: leerlas costaría 0,3 y 0,8 s más al arrancar por nada
+#: nuevo (medido en la copia con enero–junio, 2026-10-25).
+LISTAS_CERRADAS = {
+    "nivel1": ("concesion", "v_concesion_rollup", "convocante"),
+    "procedimiento_raw": ("v_adjudicacion",),
+    "procedimientos_raw": ("v_metrica_procedimiento",),
+    "tipo_contrato_raw": ("v_adjudicacion",),
+}
+CONSULTA_LISTA = SQL("SELECT DISTINCT {c} FROM {e}.{r} WHERE {c} IS NOT NULL")
+
+
+def listas_cerradas(conn) -> dict[str, dict[str, frozenset[str]]]:
+    """Los valores distintos y no nulos de cada columna de `LISTAS_CERRADAS` en
+    cada una de sus relaciones, leídos de `ESQUEMA_CHAT` como los lee el rol del
+    chat, en el orden de `LISTAS_CERRADAS`. Deshace. Lanza `EsquemaIncompleto`
+    si falta una relación o su columna.
+
+    Por qué de la copia y no escritos aquí: `convocante` guarda `nivel1` en
+    minúsculas y `concesion` en mayúsculas, y un mes nuevo puede traer un tipo
+    de contrato más. Lo que el modelo compara es lo que hay."""
+    listas: dict[str, dict[str, frozenset[str]]] = {}
+    try:
+        for columna, relaciones in LISTAS_CERRADAS.items():
+            listas[columna] = {}
+            for relacion in relaciones:
+                consulta = CONSULTA_LISTA.format(
+                    c=Identifier(columna), e=Identifier(ESQUEMA_CHAT), r=Identifier(relacion))
+                try:
+                    filas = conn.execute(consulta).fetchall()
+                except (errors.UndefinedTable, errors.UndefinedColumn, errors.InsufficientPrivilege) as exc:
+                    raise EsquemaIncompleto(f"el chat no ve {relacion}.{columna}") from exc
+                listas[columna][relacion] = frozenset(str(v) for (v,) in filas)
+    finally:
+        conn.rollback()
+    return listas
 
 
 def texto_del_esquema(conn) -> str:

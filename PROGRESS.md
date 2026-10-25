@@ -2175,6 +2175,77 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 77. The chat says when a query found nothing, what the retry left as it was, and why a retry gave no query. Done 2026-10-25, branch `chat-vacias-y-fallos` (cut from `main` `8e88b18`)
+
+The 2026-10-25 review (read-only, on the demo copy while it held January–February) found that
+the chat's weakest path is a query that runs and finds nothing, or a retry that fails: the page
+showed both as ordinary answers. The owner held the fix until the March–June load (§76) was
+done, then said "it is finishing". Design:
+[`2026-10-25-unidad-chat-vacias-y-fallos-design.md`](docs/superpowers/specs/2026-10-25-unidad-chat-vacias-y-fallos-design.md).
+The prompt is untouched: the fingerprint is still `27f0f04ff1fd`, and no model was re-baked.
+
+**Measured** (the figures are in `hechos-medidos.md`): of the 48 failed answers with SQL in
+the recorded runs of `27f0f04ff1fd`, 40 ended `[filas]`; replayed on the copy, 4 of those
+returned no row and 9 one row of zeros and NULLs, so 13 "answers with rows" had found nothing.
+7 of the 48 compare a closed-list column with a value that does not exist (`nivel1 =
+'MINISTERIO'`, `tipo_contrato_raw = 'Negociado sin publicidad'`…) or use a NIF the question
+never gave (`A08435356`, the prompt's third example, copied into i41).
+
+**Built**, each a decision of the design:
+
+- D1, `vacia`: `Respuesta.vacia` is true when the result has no row or every cell is NULL or a
+  numeric zero (`flujo._sin_hallazgo`; a boolean `false` is not a zero). The card shows one of
+  two notices (`AVISO_SIN_FILAS`, `AVISO_SOLO_CEROS`) above the table, the footer dot turns
+  amber, and `chat.pregunta` logs the answer at WARNING with the new field `vacia`. The old
+  "La consulta no devolvió ninguna fila" line and its style are gone. `evaluar_preguntas`
+  prints `vacía: …` under a failed answer.
+- D2, `advertencias`: when the second attempt runs SQL the revision had sent back (C12, point
+  5), `Respuesta.advertencias` carries the check's messages, minus the `UNION` one that C15
+  already draws, and the card prints each one under `ROTULO_ADVERTENCIA`; the log counts them.
+- D3, `MENSAJE_REINTENTO_FALLIDO`: a retry on which the model does not answer, declines
+  (`sql: null`) or returns something that is not the JSON asked for keeps the first attempt and
+  says which of the three it was (the model's error carries its `detalle`, a decline its
+  explanation). Before, the first two read as "no quedó tiempo" and the third wiped attempt 1.
+  `MENSAJE_SIN_TIEMPO` stays for the retry that never started.
+- D4, two checks in `revision`, sent back on attempt 1 like the others: a closed-list column
+  (`nivel1`, `procedimiento_raw`, `procedimientos_raw`, `tipo_contrato_raw`) compared with `=`
+  or `IN` to a literal that is in no relation's list, with the hint listing each relation's
+  values (`convocante` holds `nivel1` in lowercase, the rest in uppercase); and a NIF literal
+  the question does not give. The lists come from the copy: `esquema.listas_cerradas` reads
+  them once at startup (`comandos/web.py`, `evaluar_preguntas`; 0.6 s on January–June) and the
+  web passes them through `Configuracion.listas_cerradas` to `flujo.preguntar`, which hands the
+  question and the lists to `revisar`. Three reference queries (i26, i39, i41) use a NIF their
+  question does not give: a person wrote them with the database at hand, and the test says so.
+
+**Checked.** The offline suite: 4,584 passed (`uv run pytest -n auto`, 82 s), ruff and mypy clean. Thirteen mutation checks with `tests/apoyo/mutar.py`, twelve caught by
+the test named as `--objetivo`; the one that survived (the wrapper skip in the list check) was
+dead code, since a `)` after the column already stops the comparison from matching, and it was
+removed. An adversarial review by an Opus subagent, its claims re-run here, found three
+defects, all fixed before the commit: a relation with no rows (a copy with one ledger unloaded)
+made `_enumerar` raise inside `preguntar`, which never raises, so a column with no list is now
+skipped; with a name, a list value and a NIF wrong at once the hint passed `LARGO_MAXIMO_ERROR`
+and the cut took the NIF instruction, so the two new messages now go first; and the card's
+label claimed attempt 1 had been sent back when attempt 2 can bring a new problem, so it now
+says only that the revision warns and the query ran. It also listed forms the checks let pass
+(`E'…'`, dollar quotes, `= ANY(ARRAY[…])`, `CASE … WHEN`, a NIF in a `LIKE`, a CTE that renames
+the column) and a NIF with a leading zero the question drops; none occurs in the recorded runs,
+and the module's rule stays: what it does not understand, Postgres judges. On the worktree's
+demo against 5434 (January–June, `27f0f04ff1fd`): i41's question
+(the UTE Lote 2 Norte) went back to the model on attempt 1 (two revisions) and attempt 2
+answered `(0, NULL)` in 18.9 s, which the card now marks "no encontró nada: una fila de ceros
+y vacíos" with the amber dot, logged at WARNING with `vacia: true`; i33's question (the five
+ministries) went back once on attempt 1 and attempt 2 answered five rows with `nivel1 IN
+('ESTADO', 'AUTONOMICA')` in 21.4 s, where the recorded run had `nivel1 = 'MINISTERIO'` and no
+row.
+
+**Left for the owner.** Merge. Whether the three NIF references should be rewritten by name,
+so the evaluator rewards the search the prompt asks for. D5 of the design, three
+simplifications of `flujo` the review named (a cause field for `error`, the `restante <= 0`
+check before attempt 1, a helper for the seven `replace(base, …)` builds), untouched. The rest
+of the review (pages, ingestion) is in `pendientes.md`, «The review of 2026-10-25».
+
+---
+
 ## 76. March–June 2025 in production, and `organos` accepts several departments of one domain. Loaded 2026-10-25, branch `organos-mismo-dominio` (cut from `main` `14ce5d7`)
 
 On 2026-10-25 the owner asked Claude to "ingest more remaining data until June included". Claude ran every

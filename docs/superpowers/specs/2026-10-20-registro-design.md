@@ -70,7 +70,7 @@ the ones that take dates, source names and flags do.
 | `web.listo` | INFO | `comandos/web.py` | `modelo`, `huella`, `fichas`, `num_ctx`, `prompt_en_el_modelo`, `periodo`, the chat limits |
 | `web.peticion` | INFO; ERROR on 5xx | `web/app.py`, middleware | `metodo`, `ruta` (template or `sin_ruta`), `estado`, `ms` |
 | `web.error` | ERROR | `web/app.py`, the three exception handlers | `ruta`, `excepcion` |
-| `chat.pregunta` | INFO on `filas`, WARNING otherwise | `web/app.py` | `pregunta` and `sql` masked, `resultado`, `filas`, `segundos`, `modelo`, `intento`, `revisiones`, `libros` |
+| `chat.pregunta` | INFO on `filas` that found something, WARNING otherwise (a `vacia` answer too, since §77) | `web/app.py` | `pregunta` and `sql` masked, `resultado`, `filas`, `vacia` (no row, or only zeros and NULLs; §77), `segundos`, `modelo`, `intento`, `revisiones`, `advertencias` (§77), `libros` |
 | `chat.rechazo` | WARNING | `web/app.py` | `motivo` (`pregunta_larga`, `sin_modelo`, `ocupado`, `cupo_minuto`, `cupo_dia`), `estado` |
 
 The `ejecucion` of a `cola procesar` run is shared by its `cola.trabajo`, `barrido.dia` and

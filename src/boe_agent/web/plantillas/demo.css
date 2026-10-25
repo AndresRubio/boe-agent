@@ -330,11 +330,11 @@ pre.informe-sql::selection { background: rgba(147, 197, 253, .4); color: #fff; }
 .resultado tbody tr:last-child::after { border-bottom: 0; }
 .resultado tbody tr:hover::after { background: #fbfcfe; }
 .r-periodo { border-top: 1px solid var(--linea); }
-.r-vacia { margin: 0; padding: 14px var(--borde-tarjeta); color: var(--tenue); font-size: 13px; border-top: 1px solid var(--linea-suave); }
 .r-pie { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 11px var(--borde-tarjeta); background: var(--fondo);
          border-top: 1px solid var(--linea); color: var(--suave); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .r-pie .punto { margin-right: 0; }
 .r-pie .punto.mal { background: var(--mal); }
+.r-pie .punto.vacia { background: var(--aviso); }
 .r-pie .sep { color: var(--tenue); }
 .r-modelo { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 .r-mas { margin-left: auto; color: var(--aviso-tinta); background: var(--aviso-suave); border-color: var(--aviso-borde); }

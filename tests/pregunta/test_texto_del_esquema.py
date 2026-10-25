@@ -75,3 +75,40 @@ def test_la_regla_del_mes_nombra_cada_columna_mes_del_chat(conexion_bd, dsn_cont
         assert "mes text" in columnas[relacion], relacion
         assert relacion in regla, relacion
     assert "ventana text" in columnas["v_cobertura"] and "v_cobertura" in regla
+
+
+# --- Las listas cerradas salen de la copia (diseño 2026-10-25, D4) ------------------------
+
+
+@pytest.mark.usefixtures("conexion_migrada")
+def test_las_listas_cerradas_salen_de_la_copia(conexion_bd, dsn_contenedor):
+    from boe_agent.pregunta import revision
+    from tests.db.test_vistas import _sembrar_contratos
+
+    _sembrar_contratos(conexion_bd, [
+        {"procedimiento_raw": "Abierto", "tipo_contrato_raw": "Obras"},
+        {"documento_id": "BOE-B-2025-9001", "procedimiento_raw": None, "tipo_contrato_raw": "Obras"},
+    ])
+    conexion_bd.commit()
+    aplicar_roles(conexion_bd)
+    conn = conectar(dsn_de_rol(dsn_contenedor, conexion_bd.info.dbname, esquema.ROL_CHAT))
+    try:
+        listas = esquema.listas_cerradas(conn)
+        assert conn.info.transaction_status == conn.info.transaction_status.IDLE
+    finally:
+        conn.close()
+    assert list(listas) == list(esquema.LISTAS_CERRADAS) == [
+        "nivel1", "procedimiento_raw", "procedimientos_raw", "tipo_contrato_raw"]
+    assert listas["procedimiento_raw"] == {"v_adjudicacion": frozenset({"Abierto"})}  # sin el NULL
+    assert listas["procedimientos_raw"] == {"v_metrica_procedimiento": frozenset({"Abierto"})}
+    assert listas["tipo_contrato_raw"] == {"v_adjudicacion": frozenset({"Obras"})}
+    assert set(listas["nivel1"]) == {"concesion", "v_concesion_rollup", "convocante"}
+    # Y la revisión las usa tal cual: un tipo que la copia no tiene vuelve al modelo.
+    r = revision.revisar("SELECT 1 FROM v_adjudicacion WHERE tipo_contrato_raw = 'Servicios'",
+                         listas=listas)
+    assert r.disparadas == (revision.VALOR_FUERA_DE_LISTA,) and "Obras" in r.problemas[0]
+
+
+def test_sin_esquema_las_listas_lo_dicen(conexion_bd):
+    with pytest.raises(EsquemaIncompleto):
+        esquema.listas_cerradas(conexion_bd)

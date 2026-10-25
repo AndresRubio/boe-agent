@@ -8,7 +8,8 @@ Capa `comandos/`: es lo único que importa `web/`. **No aplica ninguna
 migración y no escribe nada**: lee la copia de la demo con sus dos roles.
 
 Invariantes:
-- Antes de servir: lee del catálogo el esquema del chat, con el rol de las
+- Antes de servir: lee del catálogo el esquema del chat y de la copia las
+  listas cerradas que la revisión del SQL comprueba, con el rol de las
   páginas el periodo de los datos (`web.app.leer_periodo_cargado`, B8: el
   bloque con que acaba cada tarjeta del chat), carga los ejemplos y calienta
   el modelo con el prompt fijo. Si el prompt no cabe en
@@ -143,6 +144,9 @@ def _main(argv: list[str] | None = None) -> None:
         _salir(f"no se puede conectar a la copia de la demo: {exc}")
     try:
         esquema_texto = esquema.texto_del_esquema(conn)
+        # Las listas cerradas que la revisión del SQL comprueba (D4): una vez, con el rol
+        # del chat, como el esquema; lo cargado no cambia mientras la copia sirve.
+        listas = esquema.listas_cerradas(conn)
     except EsquemaIncompleto as exc:
         _salir(f"la copia de la demo no tiene el esquema: {exc}")
     finally:
@@ -198,7 +202,7 @@ def _main(argv: list[str] | None = None) -> None:
         esquema_texto=esquema_texto, ejemplos=ejemplos,
         coste_maximo=limites["coste_maximo"],
         cupo=cupo.Cupo(por_minuto=limites["por_minuto"], por_dia=limites["por_dia"]),
-        cabecera_ip=limites["cabecera_ip"], periodo=periodo))
+        cabecera_ip=limites["cabecera_ip"], periodo=periodo, listas_cerradas=listas))
     # Sin el registro de accesos de uvicorn (G1 §2.6): imprime la URL entera, con la
     # pregunta tecleada; la app imprime su propia línea, tapada.
     uvicorn.run(app, host=argumentos.host, port=PUERTO, access_log=False)

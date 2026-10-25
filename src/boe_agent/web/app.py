@@ -20,8 +20,9 @@ import json
 import logging
 import re
 import time
+from collections.abc import Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import psycopg
@@ -260,6 +261,21 @@ AVISO_DOS_LIBROS = "esta consulta leyó tablas de los dos libros; los dos libros
 AVISO_LIBROS_EN_UNA_COLUMNA = (
     "esta consulta apila con UNION filas de concesiones y de contratos en una misma columna:"
     " son cifras de dos libros, que nunca se suman, aunque compartan cabecera")
+#: Una respuesta `vacia` (diseño 2026-10-25, D1): la consulta corrió y no encontró nada. La
+#: causa más vista en las corridas es un filtro que no casa con los datos tal como están
+#: escritos; la página lo dice para que un cero no se lea como un cero medido.
+AVISO_SIN_FILAS = (
+    "la consulta no encontró nada: ninguna fila. Suele ser un filtro que no casa con los datos"
+    " tal como están escritos (un nombre, un valor de una lista, un NIF): compruébalo en las"
+    " páginas antes de leerlo como un cero")
+AVISO_SOLO_CEROS = (
+    "la consulta no encontró nada: una fila de ceros y vacíos, que es lo que count y sum dan"
+    " cuando el filtro no casa con ninguna fila. Compruébalo en las páginas antes de leerlo"
+    " como un cero")
+#: Delante de cada `advertencias` de la respuesta (D2): lo que la revisión del SQL dice de
+#: la consulta que corrió en el segundo intento. No dice que el primero lo tuviera: el
+#: segundo intento puede traer un problema nuevo (revisión adversaria del 2026-10-25).
+ROTULO_ADVERTENCIA = "la revisión del SQL avisa de esto, y la consulta corrió igual"
 
 #: Las preguntas de ejemplo del chat (diseño de la interfaz §3): p16, p14 y
 #: p25 de `datos/preguntas_demo.csv`, del tramo de desarrollo, que el gemma4
@@ -331,6 +347,9 @@ def contexto_del_chat(valor, r, lineas, *, sin_enlace, periodo) -> dict:
         "libros_en_una_columna": (r is not None and r.sql is not None
                                   and revision.junta_libros(r.sql)),
         "aviso_libros_en_una_columna": AVISO_LIBROS_EN_UNA_COLUMNA,
+        "aviso_sin_filas": AVISO_SIN_FILAS,
+        "aviso_solo_ceros": AVISO_SOLO_CEROS,
+        "rotulo_advertencia": ROTULO_ADVERTENCIA,
         "titulo_del_resultado": TITULO_DEL_RESULTADO,
         "sin_tarjeta": SIN_TARJETA,
         "ejemplos": EJEMPLOS_DE_PREGUNTA,
@@ -412,6 +431,9 @@ class Configuracion:
     cupo: Cupo | None = None
     cabecera_ip: str = ""
     periodo: tuple[str, ...] = ()
+    #: Las listas cerradas que la revisión del SQL comprueba (`esquema.listas_cerradas`,
+    #: diseño 2026-10-25, D4); vacías, no se comprueban.
+    listas_cerradas: Mapping[str, Mapping[str, frozenset[str]]] = field(default_factory=dict)
 
 
 def linea_de_registro_tapada(r: flujo.Respuesta) -> str:
@@ -432,12 +454,14 @@ def linea_de_registro_tapada(r: flujo.Respuesta) -> str:
 def registrar_pregunta(r: flujo.Respuesta) -> None:
     """`chat.pregunta`: los campos de `linea_de_registro_tapada`, releídos de la
     línea ya tapada entera (así la segunda pasada de la máscara sigue cubriendo
-    cada campo), más las revisiones y los libros leídos, que no llevan texto
-    del visitante."""
+    cada campo), más las revisiones, las advertencias y los libros leídos, que no
+    llevan texto del visitante. INFO sólo con filas que encontraron algo: una
+    respuesta `vacia` es un aviso, como las demás salidas (D1)."""
     campos = json.loads(linea_de_registro_tapada(r))
     campos["revisiones"] = len(r.revisiones)
+    campos["advertencias"] = len(r.advertencias)
     campos["libros"] = sorted(r.libros)
-    nivel = logging.INFO if r.resultado == "filas" else logging.WARNING
+    nivel = logging.INFO if r.resultado == "filas" and not r.vacia else logging.WARNING
     log.log(nivel, "chat.pregunta", extra={"campos": campos})
 
 
@@ -703,7 +727,8 @@ def crear_app(config: Configuracion) -> FastAPI:
                 texto, traductor=config.traductor,
                 conectar_chat=lambda: conectar(config.dsn_chat),
                 esquema_texto=config.esquema_texto, ejemplos=config.ejemplos,
-                presupuesto=config.presupuesto, coste_maximo=config.coste_maximo)
+                presupuesto=config.presupuesto, coste_maximo=config.coste_maximo,
+                listas_cerradas=config.listas_cerradas)
             registrar_pregunta(r)
         return respuesta_del_chat(request, texto, r, sin=sin)
 

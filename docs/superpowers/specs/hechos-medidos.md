@@ -223,6 +223,33 @@ no measurement behind them here; nothing was re-measured for it.
   (0.099%)**, 29 of 205,485 records received, over 12 days measured live on 2026-09-13
   ([`05-scope-rules.md`](ingestion/05-scope-rules.md), `08-measurements.md`).
 
+## The chat's failed answers — measured 2026-10-25 (review of 2026-10-25, PROGRESS §77)
+
+Source: the recorded runs of `27f0f04ff1fd` in `2026-10-18-c9-segunda-ronda/` (desarrollo,
+reservado, inedito, inedito2, inedito3) and `2026-10-19-inedito4/eval-27f0f04ff1fd-inedito4.txt`.
+Each failed answer's SQL was replayed read-only on the demo copy (5434) on 2026-10-25, while it
+held January–February, before §76 rebuilt it with January–June.
+
+- Failed answers with SQL: 48. Ended `[filas]` 40, `[error]` 7, `[tiempo]` 1, `[sin_sql]` 0.
+- Of the 40 with rows: 4 returned no row; 26 returned one row, and 9 of those only zeros and
+  NULLs (for example `(0, None)`). So 13 of the 40 had found nothing.
+- Of the 48: 6 compare a closed-list column with a value that does not exist (`nivel1 =
+  'MINISTERIO'`, `'AUTONOMA'`, `'COMUNIDAD AUTONOMA'`; `tipo_contrato_raw = 'Negociado sin
+  publicidad'` and `'Abierto'`, procedure values in the contract-type column), and 1 uses a
+  NIF the question never gave (`A08435356`, the prompt's third example, in i41).
+- Closed lists on 5434 with January–June (2026-10-25): `nivel1` on `concesion`,
+  `v_concesion_rollup`, `v_ruta_convocatoria` and `v_metrica_ruta` is AUTONOMICA 204,266,
+  ESTADO 148,082, LOCAL 79,983, OTROS 1,528 (rows of `v_concesion_rollup`); on `convocante`
+  the same four in lowercase. `procedimiento_raw` on `v_adjudicacion`: Abierto 3,615, NULL
+  932, Negociado sin publicidad 496, Negociado con publicidad 111, Restringido 93.
+  `tipo_contrato_raw`: Servicios 2,817, Suministros 1,968, Obras 423, Mixto - Suministros 27,
+  Mixto - Servicios 8, Mixto - Obras 3, NULL 1. `SELECT DISTINCT` of each: 0.40 s on
+  `v_concesion_rollup`, 0.21 s on `concesion`, 0.27 s on `v_ruta_convocatoria`, 0.84 s on
+  `v_metrica_ruta`, under 10 ms on the rest.
+- Live on the worktree's demo (2026-10-25, 5434 with January–June): i41's question answered
+  `(0, NULL)` on attempt 2 in 18.9 s; i33's question answered five rows on attempt 2 in 21.4 s
+  after the list check sent `nivel1 = 'MINISTERIO'` back.
+
 ## The dev database's loads, March–June 2025 — measured 2026-10-25 (PROGRESS §76)
 
 Read-only queries on 5433 right after the load, before any re-sweep.

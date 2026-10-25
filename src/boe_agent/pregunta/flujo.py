@@ -24,8 +24,17 @@ Invariantes:
 - Cada llamada recibe como `timeout` lo que queda del presupuesto, y
   ninguna empieza si no queda nada; el segundo intento, además, sólo empieza
   si quedan `MINIMO_REINTENTO` segundos.
-- Si el segundo intento no llega a empezar o el modelo no responde, se enseña
-  el primero tal cual, con `MENSAJE_SIN_TIEMPO` como aviso.
+- Si el segundo intento no llega a empezar, se enseña el primero tal cual, con
+  `MENSAJE_SIN_TIEMPO` como aviso. Si empieza y no da una consulta (el modelo
+  no responde, declina o no devuelve el JSON pedido), también, y el aviso es
+  `MENSAJE_REINTENTO_FALLIDO` con la causa (diseño 2026-10-25, D3). Dos salidas
+  que no son el JSON pedido enseñan la segunda: no hay consulta que conservar.
+- Lo que la revisión devolvió y en el segundo intento corrió tal cual sale en
+  `advertencias`, para la tarjeta (D2); el `UNION` de los dos libros no, que
+  ya lleva su aviso (C15). `revisar` recibe la pregunta y las listas cerradas
+  (`listas_cerradas`, de `esquema.listas_cerradas`; sin ellas no se comprueban).
+- Una respuesta sin filas, o cuyas celdas son todas nulas o cero, lleva
+  `vacia` (D1): la consulta corrió y no encontró nada, que no es un cero medido.
 - Nunca se cancela una consulta en marcha desde aquí: toda cancelación se lee
   como `"tiempo"` (el `statement_timeout` del rol es el único reloj de Postgres).
 - Una cobertura que pasa de `LIMITE_COBERTURA` no tira la respuesta: las filas se quedan,
@@ -40,6 +49,7 @@ import json
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from decimal import Decimal
 
 import psycopg
 from psycopg import errors
@@ -53,6 +63,9 @@ PRESUPUESTO = 120.0
 MINIMO_REINTENTO = 20.0
 MENSAJE_SIN_TIEMPO = (
     "no quedó tiempo para reintentar: el presupuesto de {segundos:.0f} s se acabó"
+)
+MENSAJE_REINTENTO_FALLIDO = (
+    "el reintento no dio una consulta ({causa}): se enseña el primer intento tal cual"
 )
 MENSAJE_BASE_CAIDA = "la base de la demo no responde"
 MENSAJE_COBERTURA_LENTA = (
@@ -78,12 +91,30 @@ class Respuesta:
     segundos: float = 0.0
     modelo: str = ""
     revisiones: tuple[str, ...] = ()
+    #: Sin filas, o todas sus celdas nulas o cero: la consulta no encontró nada (D1).
+    vacia: bool = False
+    #: Lo que la revisión devolvió al modelo y en el segundo intento corrió igual (D2).
+    advertencias: tuple[str, ...] = ()
+
+
+def _nada(valor) -> bool:
+    """`NULL` o un cero numérico. Un booleano no: `false` es una respuesta."""
+    return valor is None or (isinstance(valor, (int, float, Decimal))
+                             and not isinstance(valor, bool) and valor == 0)
+
+
+def _sin_hallazgo(filas) -> bool:
+    """Ninguna fila, o todas sus celdas `_nada`: lo que `count` y `sum` dan cuando
+    el filtro no casa con nada (9 de las 40 respuestas falladas con filas de
+    `27f0f04ff1fd` eran una fila así; 4 más, ninguna fila)."""
+    return all(_nada(v) for fila in filas for v in fila)
 
 
 def preguntar(pregunta: str, *, traductor, conectar_chat: Callable[[], psycopg.Connection],
               esquema_texto: str, ejemplos, presupuesto: float = PRESUPUESTO,
               coste_maximo: float = coste.COSTE_MAXIMO,
-              reloj: Callable[[], float] = time.monotonic) -> Respuesta:
+              reloj: Callable[[], float] = time.monotonic,
+              listas_cerradas: revision.Listas | None = None) -> Respuesta:
     """La respuesta a `pregunta`. Nunca lanza por algo que el modelo o
     Postgres hagan: cada salida es un `resultado` de `Respuesta`.
 
@@ -95,6 +126,11 @@ def preguntar(pregunta: str, *, traductor, conectar_chat: Callable[[], psycopg.C
     ultima = base
     revisiones: tuple[str, ...] = ()
     aviso_sin_tiempo = MENSAJE_SIN_TIEMPO.format(segundos=presupuesto)
+
+    def reintento_fallido(causa: str) -> Respuesta:
+        """El primer intento, tal cual, con la causa de que el segundo no diera consulta."""
+        return replace(ultima, aviso=MENSAJE_REINTENTO_FALLIDO.format(causa=causa))
+
     for intento in (1, 2):
         restante = presupuesto - (reloj() - inicio)
         if intento == 1 and restante <= 0:
@@ -111,16 +147,22 @@ def preguntar(pregunta: str, *, traductor, conectar_chat: Callable[[], psycopg.C
         except ModeloNoResponde as exc:
             if intento == 2:
                 # Con un primer intento que enseñar, el fallo del modelo no lo tapa.
-                ultima = replace(ultima, aviso=aviso_sin_tiempo)
+                ultima = reintento_fallido(f"{exc} ({exc.detalle})")
             else:
                 ultima = replace(base, resultado="modelo", error=str(exc), intento=intento)
             break
         except SalidaNoValida as exc:
+            if intento == 2 and ultima.sql is not None:
+                ultima = reintento_fallido("la salida no es el JSON pedido")
+                break
             ultima = replace(base, resultado="salida_no_valida", error=exc.crudo, intento=intento)
             mensajes = mensajes + instrucciones.reintento(exc.crudo, "no es el JSON pedido")
             continue
         if t.sql is None:
-            ultima = replace(base, resultado="sin_sql", explicacion=t.explicacion, intento=intento)
+            if intento == 2 and ultima.sql is not None:
+                ultima = reintento_fallido(f"el modelo declinó: {t.explicacion or 'sin explicación'}")
+            else:
+                ultima = replace(base, resultado="sin_sql", explicacion=t.explicacion, intento=intento)
             break
         try:
             sql = guarda.comprobar(t.sql)
@@ -128,7 +170,7 @@ def preguntar(pregunta: str, *, traductor, conectar_chat: Callable[[], psycopg.C
             ultima = replace(base, resultado="rechazada", explicacion=t.explicacion,
                              sql=t.sql, error=exc.regla, intento=intento)
             break
-        rev = revision.revisar(sql)
+        rev = revision.revisar(sql, pregunta=pregunta, listas=listas_cerradas)
         sql = rev.sql
         revisiones += tuple(f"intento {intento}: {d}" for d in rev.disparadas)
         if rev.problemas and intento == 1:
@@ -137,6 +179,8 @@ def preguntar(pregunta: str, *, traductor, conectar_chat: Callable[[], psycopg.C
                              error=pista, intento=intento)
             mensajes = mensajes + instrucciones.reintento(t.crudo, pista)
             continue
+        # En el segundo intento lo revisado corre tal cual (C12, 5), y la tarjeta lo dice.
+        advertencias = revision.advertencias(rev)
         conn = None
         try:
             conn = conectar_chat()
@@ -169,7 +213,8 @@ def preguntar(pregunta: str, *, traductor, conectar_chat: Callable[[], psycopg.C
                 aviso = MENSAJE_COBERTURA_LENTA.format(limite=ejecucion.LIMITE_COBERTURA)
             ultima = replace(base, resultado="filas", explicacion=t.explicacion, sql=sql,
                              columnas=r.columnas, filas=r.filas, hay_mas=r.hay_mas,
-                             libros=leidos, cobertura=cobertura, aviso=aviso, intento=intento)
+                             libros=leidos, cobertura=cobertura, aviso=aviso, intento=intento,
+                             vacia=_sin_hallazgo(r.filas), advertencias=advertencias)
             break
         except ejecucion.ErrorDeConsulta as exc:
             es_tiempo = exc.tipo == "tiempo"
@@ -200,6 +245,6 @@ def linea_de_registro(r: Respuesta) -> str:
     la emite como el evento `chat.pregunta` (diseño 2026-10-20-registro)."""
     return json.dumps({
         "pregunta": r.pregunta, "sql": r.sql, "resultado": r.resultado,
-        "filas": len(r.filas), "segundos": r.segundos, "modelo": r.modelo,
+        "filas": len(r.filas), "vacia": r.vacia, "segundos": r.segundos, "modelo": r.modelo,
         "intento": r.intento,
     }, ensure_ascii=False)

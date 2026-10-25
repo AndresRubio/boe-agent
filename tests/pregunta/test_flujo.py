@@ -1,14 +1,16 @@
 """Una pregunta de principio a fin, con un traductor falso (diseño §5.1, §5.4, §9)."""
 
 import json
+from decimal import Decimal
 
 import psycopg
 import pytest
 
 from boe_agent.db.conexion import conectar
-from boe_agent.pregunta import esquema, flujo
+from boe_agent.pregunta import esquema, flujo, revision
 from boe_agent.pregunta.traductor import ModeloNoResponde, SalidaNoValida, Traduccion
 from tests.apoyo.base_demo import aplicar_roles, dsn_de_rol
+from tests.pregunta.test_revision import LISTAS
 
 pytestmark = pytest.mark.db
 
@@ -40,9 +42,10 @@ def preguntar(conexion_migrada, dsn_contenedor):
     dsn = dsn_de_rol(dsn_contenedor, conexion_migrada.info.dbname, esquema.ROL_CHAT)
 
     def _preguntar(traductor, **extra):
-        # `conectar_chat` se puede cambiar por una que falle, como la base caída.
+        # `conectar_chat` se puede cambiar por una que falle, como la base caída; `pregunta`,
+        # por una que dé el NIF que el SQL usa (la revisión del NIF la lee).
         conectar_chat = extra.pop("conectar_chat", None) or (lambda: conectar(dsn))
-        return flujo.preguntar("¿pregunta?", traductor=traductor,
+        return flujo.preguntar(extra.pop("pregunta", "¿pregunta?"), traductor=traductor,
                                conectar_chat=conectar_chat,
                                esquema_texto="ESQUEMA", ejemplos=(), **extra)
     _preguntar.dsn = dsn
@@ -158,7 +161,9 @@ def test_el_modelo_no_responde_en_el_segundo_intento(preguntar):
     assert len(falso.llamadas) == 2
     assert (r.resultado, r.intento, r.sql) == ("error", 1, "SELECT nada")
     assert "nada" in r.error
-    assert r.aviso == flujo.MENSAJE_SIN_TIEMPO.format(segundos=120.0)
+    assert r.aviso == flujo.MENSAJE_REINTENTO_FALLIDO.format(
+        causa="el modelo no responde en http://x:1 (ReadTimeout)")
+    assert "ReadTimeout" in r.aviso and "presupuesto" not in r.aviso
 
 
 def test_la_base_caida_al_conectar_no_se_reintenta(preguntar):
@@ -249,7 +254,9 @@ def test_un_solo_explain_por_pregunta(preguntar, monkeypatch):
 def test_la_linea_de_registro(preguntar):
     r = preguntar(Falso(_t("SELECT 1 AS n")))
     linea = json.loads(flujo.linea_de_registro(r))
-    assert set(linea) == {"pregunta", "sql", "resultado", "filas", "segundos", "modelo", "intento"}
+    assert set(linea) == {"pregunta", "sql", "resultado", "filas", "segundos", "modelo", "intento",
+                          "vacia"}
+    assert linea["vacia"] is False
 
 
 def test_un_error_de_postgres_fuera_de_la_ejecucion_no_escapa(preguntar, monkeypatch):
@@ -343,7 +350,8 @@ def test_si_el_modelo_no_responde_al_reintento_se_ensena_la_revision(preguntar):
     falso = Falso(_t(LOTE), ModeloNoResponde("http://x:1", "ReadTimeout"))
     r = preguntar(falso)
     assert (r.resultado, r.intento, r.sql) == ("revisada", 1, LOTE)
-    assert r.aviso == flujo.MENSAJE_SIN_TIEMPO.format(segundos=120.0)
+    assert r.aviso == flujo.MENSAJE_REINTENTO_FALLIDO.format(
+        causa="el modelo no responde en http://x:1 (ReadTimeout)")
 
 
 #: p10 el 2026-10-25 (qwen2.5-coder 3b), y la referencia de p10.
@@ -356,7 +364,7 @@ P10_BIEN = ("SELECT euros_concesiones, euros_contratos FROM v_metrica_solapamien
 
 def test_el_union_de_los_dos_libros_vuelve_al_modelo_una_vez(preguntar):
     falso = Falso(_t(P10_UNION), _t(P10_BIEN))
-    r = preguntar(falso)
+    r = preguntar(falso, pregunta="¿y A28006104?")
     assert (r.resultado, r.intento, r.sql) == ("filas", 2, P10_BIEN)
     assert "CROSS JOIN" in falso.llamadas[1][0][-1].contenido
     assert r.revisiones == ("intento 1: dos libros en una columna",)
@@ -364,3 +372,91 @@ def test_el_union_de_los_dos_libros_vuelve_al_modelo_una_vez(preguntar):
 
 def test_sin_nada_que_revisar_no_hay_revisiones(preguntar):
     assert preguntar(Falso(_t("SELECT 1 AS n"))).revisiones == ()
+
+
+# --- Lo que no encuentra nada, y lo que el reintento no arregla (diseño 2026-10-25) --------
+
+
+def test_sin_filas_la_respuesta_es_vacia(preguntar):
+    r = preguntar(Falso(_t("SELECT 1 AS n WHERE false")))
+    assert (r.resultado, r.filas, r.vacia) == ("filas", (), True)
+    assert json.loads(flujo.linea_de_registro(r))["vacia"] is True
+
+
+def test_una_fila_de_ceros_y_nulos_es_vacia(preguntar):
+    # Lo que un `count` y un `sum` dan cuando el filtro no casa con nada: i41 en inedito4.
+    r = preguntar(Falso(_t("SELECT count(*) AS n, sum(ayuda_equivalente) AS s, 0.0::numeric AS d"
+                           " FROM concesion WHERE false")))
+    assert (r.resultado, r.filas, r.vacia) == ("filas", ((0, None, Decimal("0.0")),), True)
+
+
+@pytest.mark.parametrize("sql", (
+    "SELECT 0 AS n, 'x' AS t",
+    "SELECT false AS b",                       # un booleano no es un cero
+    "SELECT 0 AS a UNION ALL SELECT 1",
+    "SELECT '' AS t",                          # texto vacío: algo que ver
+))
+def test_una_fila_con_algo_no_es_vacia(preguntar, sql):
+    r = preguntar(Falso(_t(sql)))
+    assert (r.resultado, r.vacia) == ("filas", False)
+
+
+def test_lo_revisado_que_corre_en_el_segundo_intento_lo_avisa(preguntar):
+    r = preguntar(Falso(_t(LOTE), _t(LOTE)))
+    assert (r.resultado, r.intento) == ("filas", 2)
+    assert r.advertencias == revision.advertencias(revision.revisar(LOTE))
+    assert len(r.advertencias) == 1 and "representa_al_lote" in r.advertencias[0]
+
+
+def test_lo_que_corre_al_primer_intento_no_lleva_advertencias(preguntar):
+    assert preguntar(Falso(_t(LOTE_BIEN))).advertencias == ()
+
+
+def test_el_union_de_los_dos_libros_no_repite_su_aviso(preguntar):
+    # C15 le dio el suyo en la tarjeta: aquí no va otra vez.
+    r = preguntar(Falso(_t(P10_UNION), _t(P10_UNION)), pregunta="¿y A28006104?")
+    assert (r.resultado, r.intento, r.advertencias) == ("filas", 2, ())
+
+
+def test_si_el_modelo_declina_el_reintento_se_ensena_el_primer_intento(preguntar):
+    falso = Falso(_t("SELECT nada"), _t(None, "los datos no lo dicen"))
+    r = preguntar(falso)
+    assert (r.resultado, r.intento, r.sql) == ("error", 1, "SELECT nada")
+    assert r.aviso == flujo.MENSAJE_REINTENTO_FALLIDO.format(
+        causa="el modelo declinó: los datos no lo dicen")
+    assert len(falso.llamadas) == 2
+
+
+def test_si_el_reintento_no_es_el_json_pedido_se_ensena_el_primer_intento(preguntar):
+    r = preguntar(Falso(_t("SELECT nada"), SalidaNoValida("basura", 1)))
+    assert (r.resultado, r.intento, r.sql) == ("error", 1, "SELECT nada")
+    assert r.aviso == flujo.MENSAJE_REINTENTO_FALLIDO.format(causa="la salida no es el JSON pedido")
+
+
+def test_un_reintento_declinado_tras_una_salida_no_valida_es_sin_sql(preguntar):
+    # Sin consulta que conservar, lo que se enseña es el segundo intento, como antes.
+    r = preguntar(Falso(SalidaNoValida("a", 1), _t(None, "no")))
+    assert (r.resultado, r.intento, r.aviso) == ("sin_sql", 2, None)
+
+
+def test_las_listas_cerradas_llegan_a_la_revision(preguntar):
+    falso = Falso(_t("SELECT count(*) AS n FROM concesion WHERE nivel1 = 'MINISTERIO'"),
+                  _t("SELECT count(*) AS n FROM concesion WHERE nivel1 = 'ESTADO'"))
+    r = preguntar(falso, listas_cerradas=LISTAS)
+    assert (r.resultado, r.intento) == ("filas", 2)
+    assert r.revisiones == ("intento 1: valor fuera de la lista cerrada",)
+    assert "AUTONOMICA, ESTADO, LOCAL u OTROS" in falso.llamadas[1][0][-1].contenido
+
+
+def test_sin_listas_el_valor_no_se_comprueba(preguntar):
+    falso = Falso(_t("SELECT count(*) AS n FROM concesion WHERE nivel1 = 'MINISTERIO'"))
+    r = preguntar(falso)
+    assert (r.resultado, r.intento, r.revisiones, r.vacia) == ("filas", 1, (), True)
+
+
+def test_la_pregunta_llega_a_la_revision(preguntar):
+    falso = Falso(_t("SELECT count(*) AS n FROM v_adjudicacion WHERE nif_adjudicatario = 'A08435356'"),
+                  _t("SELECT 1 AS n"))
+    r = preguntar(falso)
+    assert r.revisiones == ("intento 1: nif que la pregunta no da",)
+    assert "A08435356" in falso.llamadas[1][0][-1].contenido

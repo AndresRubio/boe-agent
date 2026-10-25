@@ -54,11 +54,19 @@
     </div>
   </details>
   {%- endif %}
-  {%- if r.aviso or (r.resultado == "filas" and (dos_libros or libros_en_una_columna)) or r.resultado != "filas" %}
+  {%- if r.aviso or r.vacia or r.advertencias or (r.resultado == "filas" and (dos_libros or libros_en_una_columna)) or r.resultado != "filas" %}
   <div class="r-llamadas">
     {%- if r.aviso %}
     <div class="llamada aviso" role="note">{{ b.icono("aviso") }}<p>{{ r.aviso | chat_texto }}</p></div>
     {%- endif %}
+    {#- D1: la consulta corrió y no encontró nada; D2: lo que la revisión devolvió y el
+        segundo intento corrió igual. Antes de los avisos de los libros. -#}
+    {%- if r.vacia %}
+    <div class="llamada aviso r-vacia" role="note">{{ b.icono("aviso") }}<p>{{ aviso_solo_ceros if r.filas else aviso_sin_filas }}</p></div>
+    {%- endif %}
+    {%- for advertencia in r.advertencias %}
+    <div class="llamada aviso r-advertencia" role="note">{{ b.icono("aviso") }}<p>{{ rotulo_advertencia }}: {{ advertencia | chat_texto }}</p></div>
+    {%- endfor %}
     {%- if r.resultado == "filas" and libros_en_una_columna %}
     <div class="llamada aviso" role="note">{{ b.icono("aviso") }}<p>{{ aviso_libros_en_una_columna }}</p></div>
     {%- elif r.resultado == "filas" and dos_libros %}
@@ -85,9 +93,6 @@
     {%- endfor %}
     </tbody>
   </table></div>
-  {%- if not r.filas %}
-  <p class="r-vacia">La consulta no devolvió ninguna fila.</p>
-  {%- endif %}
   {%- endif %}
   {%- if r.resultado != "sin_sql" %}
   {#- C13: la respuesta es un borrador; las páginas dan la cifra sin modelo. Si el
@@ -111,7 +116,7 @@
   <div class="t-cuerpo r-periodo">{% for tr in tramos_del_periodo %}{{ b.tramo(tr) }}{% endfor %}</div>
   {%- endif %}
   <footer class="r-pie">
-    <span class="punto{% if r.resultado not in ('filas', 'sin_sql') %} mal{% endif %}" aria-hidden="true"></span>
+    <span class="punto{% if r.resultado not in ('filas', 'sin_sql') %} mal{% elif r.vacia %} vacia{% endif %}" aria-hidden="true"></span>
     {%- if r.modelo %}<span class="r-modelo">{{ r.modelo }}</span><span class="sep" aria-hidden="true">·</span>{% endif -%}
     <span>intento {{ r.intento }}</span><span class="sep" aria-hidden="true">·</span><span>{{ r.segundos }} s</span>
     {%- if r.resultado == "filas" and r.hay_mas %}<span class="etq r-mas">más de 200 filas</span>{% endif %}

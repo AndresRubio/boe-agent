@@ -76,6 +76,7 @@ def entorno(monkeypatch):
     conexion = _Conexion()
     monkeypatch.setattr(web, "conectar", lambda dsn: conexion)
     monkeypatch.setattr(web.esquema, "texto_del_esquema", lambda conn: "E")
+    monkeypatch.setattr(web.esquema, "listas_cerradas", lambda conn: {"nivel1": {"concesion": frozenset({"ESTADO"})}})
     monkeypatch.setattr(web, "prompt_del_modelo", lambda url, modelo: ("", ()))  # nada horneado
     from boe_agent.web import app as web_app
     monkeypatch.setattr(web_app, "leer_periodo_cargado", lambda conn: ("## periodo: x",))
@@ -143,6 +144,8 @@ def test_main_pasa_los_limites_del_entorno_a_la_app(entorno, monkeypatch):
     (config,) = configuraciones
     assert (config.coste_maximo, config.cabecera_ip) == (5.0, "X-Real-IP")
     assert (config.cupo.por_minuto, config.cupo.por_dia) == (2, 3)
+    # D4: las listas cerradas, leídas de la copia al arrancar, llegan a la app.
+    assert config.listas_cerradas == {"nivel1": {"concesion": frozenset({"ESTADO"})}}
 
 
 def test_los_limites_por_defecto_y_uno_mal_escrito():

@@ -13,8 +13,12 @@ from boe_agent.pregunta import flujo
 from boe_agent.pregunta.traductor import SalidaNoValida, Traduccion
 from boe_agent.web import app as web_app
 from boe_agent.web import cupo as cupo_mod
-from boe_agent.web.app import AVISO_DOS_LIBROS, Configuracion, crear_app
+from boe_agent.web.app import (
+    AVISO_DOS_LIBROS, AVISO_SIN_FILAS, AVISO_SOLO_CEROS, ROTULO_ADVERTENCIA, Configuracion,
+    crear_app,
+)
 from tests.apoyo.registro import capturado
+from tests.pregunta.test_revision import LISTAS
 from tests.web.conftest import DNI, lineas_de, partido
 
 pytestmark = pytest.mark.db
@@ -107,8 +111,9 @@ def test_sin_modelo_lo_dice(demo):
 
 
 def test_el_error_de_postgres_con_un_dato_sale_enmascarado(demo):
-    # `invalid input syntax for type integer: "12345678Z"` repite el dato (A5).
-    html = _preguntar(demo, f"SELECT '{DNI}'::int", presupuesto=15.0)
+    # `invalid input syntax for type integer: "12345678Z"` repite el dato (A5). La pregunta
+    # da el DNI: si no, la revisión del NIF devolvería la consulta antes de que Postgres hable.
+    html = _preguntar(demo, f"SELECT '{DNI}'::int", q=f"¿{DNI}?", presupuesto=15.0)
     assert "Postgres la rechazó" in html
     assert DNI not in html and "****5678*" in html
 
@@ -417,3 +422,71 @@ def test_el_periodo_no_se_lee_en_cada_pregunta(demo, monkeypatch):
     for _ in range(2):
         html = cliente.get("/preguntar", params={"q": "¿n?"}).text
         assert lineas_de(_tarjeta(html)) == ["## periodo: el de la configuración"]
+
+
+# --- Lo que no encuentra nada, y lo que el reintento no arregla (diseño 2026-10-25) --------
+
+
+def test_una_fila_de_ceros_lleva_su_aviso_y_se_registra_como_aviso(demo):
+    with capturado() as eventos:
+        html = _preguntar(demo, "SELECT count(*) AS n, sum(ayuda_equivalente) AS s FROM concesion"
+                                " WHERE nivel1 = 'MINISTERIO'")
+    assert AVISO_SOLO_CEROS in html and AVISO_SIN_FILAS not in html
+    assert 'class="punto vacia"' in html and "<table" in html
+    [registro] = eventos.de("chat.pregunta")
+    assert registro["level"] == "WARNING" and registro["vacia"] is True
+    assert (registro["resultado"], registro["filas"]) == ("filas", 1)
+
+
+def test_sin_filas_lleva_el_otro_aviso(demo):
+    with capturado() as eventos:
+        html = _preguntar(demo, "SELECT nif_beneficiario FROM concesion WHERE nivel1 = 'MINISTERIO'")
+    assert AVISO_SIN_FILAS in html and "La consulta no devolvió ninguna fila" not in html
+    [registro] = eventos.de("chat.pregunta")
+    assert registro["level"] == "WARNING" and registro["vacia"] is True and registro["filas"] == 0
+
+
+def test_una_respuesta_con_algo_sigue_en_info_y_sin_aviso(demo):
+    with capturado() as eventos:
+        html = _preguntar(demo, "SELECT count(*) AS n FROM concesion")
+    assert AVISO_SOLO_CEROS not in html and 'class="punto"' in html
+    [registro] = eventos.de("chat.pregunta")
+    assert registro["level"] == "INFO" and registro["vacia"] is False
+    assert registro["advertencias"] == 0
+
+
+LOTE = "SELECT sum(importe_lote) AS s FROM v_adjudicacion"
+
+
+def test_lo_revisado_que_corre_en_el_segundo_intento_lo_avisa_en_la_tarjeta(demo):
+    # El falso contesta lo mismo las dos veces: la revisión lo devuelve y luego corre igual.
+    with capturado() as eventos:
+        html = _preguntar(demo, LOTE)
+    assert f"{ROTULO_ADVERTENCIA}: importe_lote se repite" in html
+    assert "representa_al_lote" in html and "intento 2" in html
+    [registro] = eventos.de("chat.pregunta")
+    assert registro["advertencias"] == 1 and registro["revisiones"] == 2
+
+
+def test_las_listas_cerradas_de_la_configuracion_llegan_a_la_revision(demo):
+    sql = "SELECT count(*) AS n FROM concesion WHERE nivel1 = 'MINISTERIO'"
+    html = _preguntar(demo, sql, listas_cerradas=LISTAS)
+    assert f"{ROTULO_ADVERTENCIA}: nivel1 no vale &#39;MINISTERIO&#39;" in html
+    assert "AUTONOMICA, ESTADO, LOCAL u OTROS" in html and AVISO_SOLO_CEROS in html
+    assert ROTULO_ADVERTENCIA not in _preguntar(demo, sql)   # sin listas, nada que avisar
+
+
+def test_un_reintento_que_no_responde_dice_la_causa(demo):
+    class Caido(Falso):
+        llamadas = 0
+
+        def traducir(self, mensajes, *, timeout):
+            self.llamadas += 1
+            if self.llamadas == 2:
+                raise flujo.ModeloNoResponde("http://x:1", "ReadTimeout")
+            return super().traducir(mensajes, timeout=timeout)
+
+    html = _preguntar(demo, Caido("SELECT 1/0"))
+    assert flujo.MENSAJE_REINTENTO_FALLIDO.format(
+        causa="el modelo no responde en http://x:1 (ReadTimeout)") in html
+    assert "Postgres la rechazó" in html and "presupuesto" not in html
