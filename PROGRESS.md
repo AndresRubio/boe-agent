@@ -2267,16 +2267,44 @@ several codes each turn tests red. Suite: 4,515 passed. The S7 design (§4.2, C5
 ### What moved
 
 - **Money without an entity type rose to 5.366%** (788,893,405.43/14,701,361,274.12), from 1.190% after §38. 73
-  untyped `Q` NIFs each hold at least €1M, €573,067,439 of the `Q` gap's €655,865,963. §38's rule (type every
-  untyped `Q` with ≥ €1M through `datos/tipo_entidad_excepciones.csv`) has not been run for these months.
+  untyped `Q` NIFs each hold at least €1M, €573,067,439 of the `Q` gap's €655,865,963. *(Closed the same day: the
+  next subsection.)*
 - The buyer → domain map (DP-map) has 7 rows against 327 buyers; `cobertura` prints `comprador sin dominio
   mapeado: 220/327`.
 - March is the third month P5-v2 asked for: `regex-v1` has not been scored on it.
 
+### The curated `Q` list for March–June (TQ-2), added 2026-10-25
+
+At the owner's word, §38's rule again: **every untyped `Q` NIF with at least €1M of current `ayuda_equivalente`**,
+typed through `datos/tipo_entidad_excepciones.csv` on the legal nature its name states, as the P1 design asks.
+There were 73. **70 got a row** and the CSV goes from 32 rows to 102; `test_tipo_entidad.py` pins it row by row.
+No code changed.
+
+- `administracion` (54): 33 public universities; 6 consortia (public-law entities under Ley 40/2015, art. 118:
+  two waste consortia, IFMIF-DONES, MACBA, the Auditori i Orquestra, Bucle); 3 mancomunidades; two regional health
+  services (Galicia, Murcia); IAC and IFAE (public research consortia); the Autoridad Portuaria de Sevilla; TEA
+  Tenerife (an EPE); and six regional public bodies (INEGA, Augas de Galicia, the Axencia Galega da Industria
+  Forestal, the Instituto Canario de la Vivienda, IVAM, IVCR+i).
+- `otros` (15, DP1-6, corporaciones de derecho público): 6 bar associations, 6 chambers of commerce and 2 regional
+  councils of chambers (Ley 4/2014, art. 2), and the Rioja regulatory council.
+- `sin_animo_lucro` (1): the Real Federación Española de Atletismo, as the other sports federations.
+
+**Three are left out**, as `TESORERO SCE` was in P1, because the name does not say what kind of body it is:
+`INICIATIVA PROMOCION ECONOMICA TALA` (`Q4500488D`, €2,560,716, the name is cut off), `INSTITUCION FERIAL DE
+CANARIAS` (`Q3500398G`, €1,088,000) and `MUSEU DE CIÈNCIES NATURALS DE BARCELONA` (`Q0801897J`, €2,900,000).
+Names are copied as BDNS publishes them, `¿` included (`Q5000838B`).
+
+Measured read-only before the run, and then printed by `entidades` on 5433 (0 new, 182,653 updated, 433,859/433,859
+counts conserved): **money without a type 222,374,682.83/14,701,361,274.12 = 1.513%**, down from 5.366%, and
+**entities without a type 4,866/182,257 = 2.670%**, down from 4,936. Per award month: January 3.756%, February
+0.652%, March 1.405%, April 4.216%, May 1.290%, June 1.153%. What stays untyped: `V` €114,907,459.21 (2,892 NIFs,
+D-1, the owner's), `Q` €89,347,240.05 (1,885 NIFs, all below €1M but the three above), `N` €16,881,399.53, `W`
+€1,233,582.72, and €5,001.32 without a legal form. Suite: 4,515 passed.
+
 ### Open for the owner
 
 - July–December (the rest of O-2).
-- The `Q` list for March–June, D6-9 for the 89 rows, and re-rolling 5434 with the new months.
+- D6-9 for the 89 rows, and re-rolling 5434 with the new months.
 
 ---
 
