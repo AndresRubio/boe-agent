@@ -265,6 +265,34 @@ def test_un_error_de_postgres_fuera_de_la_ejecucion_no_escapa(preguntar, monkeyp
     assert len(falso.llamadas) == 1
 
 
+def test_la_cobertura_que_se_pasa_del_limite_conserva_las_filas(preguntar, monkeypatch):
+    """CH-2: `QueryCanceled` es un `OperationalError`, y la cobertura lenta se leía como
+    "la base no responde" y tiraba una respuesta correcta. Las filas se quedan, sin
+    cobertura, y el aviso dice el límite que no alcanzó."""
+    def lenta(conn, libros_):
+        raise psycopg.errors.QueryCanceled("canceling statement due to statement timeout")
+
+    monkeypatch.setattr(flujo.ejecucion, "cobertura_de", lenta)
+    falso = Falso(_t("SELECT 'concesiones' AS libro, 1 AS n"), _t("SELECT 2 AS n"))
+    r = preguntar(falso)
+    assert (r.resultado, r.filas, r.cobertura) == ("filas", (("concesiones", 1),), ())
+    assert r.libros == {"concesiones"} and r.error is None
+    assert r.aviso == flujo.MENSAJE_COBERTURA_LENTA.format(limite=flujo.ejecucion.LIMITE_COBERTURA)
+    assert flujo.ejecucion.LIMITE_COBERTURA in r.aviso and "no responde" not in r.aviso
+    assert len(falso.llamadas) == 1
+
+
+def test_una_conexion_perdida_en_la_cobertura_sigue_siendo_la_base_caida(preguntar, monkeypatch):
+    def perdida(conn, libros_):
+        raise psycopg.OperationalError("server closed the connection unexpectedly")
+
+    monkeypatch.setattr(flujo.ejecucion, "cobertura_de", perdida)
+    falso = Falso(_t("SELECT 'concesiones' AS libro, 1 AS n"), _t("SELECT 2 AS n"))
+    r = preguntar(falso)
+    assert (r.resultado, r.error, r.aviso) == ("error", flujo.MENSAJE_BASE_CAIDA, None)
+    assert len(falso.llamadas) == 1
+
+
 # --- C12: la revisión del SQL antes de correrlo ---------------------------------------------
 
 LOTE = "SELECT sum(importe_lote) AS s FROM v_adjudicacion"
