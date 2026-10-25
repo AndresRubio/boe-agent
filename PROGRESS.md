@@ -5,7 +5,8 @@
 > units 2–5 *as they stood then*: "Units 1 and 2 of 10", "No spending data is ingested" and
 > "Next step — unit 2" are not current. From §62 down *(§52 until 2026-10-16, then §53, §55, §57, §59, §60, §61)* the newest section comes first (§49 is
 > held for the unmerged `aws-demo` branch), and §14b, §14 and §19 close the file. What is true
-> today: `AGENTS.md`'s current-state block and `docs/superpowers/specs/estado-actual.md`; what
+> today: `docs/superpowers/specs/estado-actual.md` (*Now*; until 2026-10-25 also `AGENTS.md`'s
+> current-state block); what
 > waits, and every open owner decision: `docs/superpowers/specs/pendientes.md`.
 
 Handoff record for `boe-agent`. Written 2026-09-11 for phase 1; §11 added

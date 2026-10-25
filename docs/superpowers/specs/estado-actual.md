@@ -6,30 +6,57 @@ substance unchanged. Each area's `IMPLEMENTATION-ORDER.md` holds the build seque
 and the done-when criteria. What waits, and every open owner decision, is in
 [`pendientes.md`](pendientes.md).
 
-## Now (2026-10-15)
+## Now (2026-10-25)
 
-- The dev database on 5433 holds BDNS January and February 2025 (91,236 current grants,
-  `PROGRESS.md` §38) and BOE January and February 2025 (1,815 documents, 1,648 contracts in
-  1,541 lots, §40–§41), both loaded through the work queue, with 0 quarantined in either
-  ledger. No other month is loaded; the owner works with these two first (§38).
-  *(2026-10-25, §76: March–June are loaded too, at the owner's word. 5433 holds 433,859 current
-  grants and 5,247 contracts for January–June 2025; 89 grants and 8 announcements are
-  quarantined. July–December are not loaded.)*
-- Migrations: `0001`–`0038` are applied and frozen there and pinned offline in
-  `tests/db/test_migraciones_congeladas.py` (`0032`, the review fixes of §52, and `0033`, the
-  metrics' period, were both applied 2026-10-16, §55). The owner applied `0034` (A2 + A3, CPV
-  and `es_pyme` on `contrato`, §58), `0035` (A5, three contract metric views, §60), `0036`
-  (A8b, `v_cobertura` with a period, §61) and `0037` (the metric views read the period once,
-  §62) on 2026-10-19 with `proyeccion_boe 2025-01-01 2025-02-28` (O-7, §65). Claude applied `0038` (A6, the
-  delay per granting body, §68) on 2026-10-19 at the owner's word, with `migraciones.aplicar`
-  (O-8). Claude applied `0039` (A2b and A3b, the CPV and the SME mark on the pages, §71) on
+This section is the one place for the project's current state; `AGENTS.md` points here
+(its own current-state block moved here on 2026-10-25). A change that moves the state
+updates this section together with its `PROGRESS.md` section.
+
+- Built: every unit of the three `IMPLEMENTATION-ORDER.md` files except P6 (the owner's
+  call) and the loads, plus the local demo (`web/`, `pregunta/`) and its guardrails (G1). Some
+  done-when clauses are still unmet, among them S2's `finalidad` and S6's deserted lots; they
+  are listed with the review's A items in `pendientes.md`. What each unit added: the table under
+  *Built* below.
+- 5433 holds BDNS and BOE for January–June 2025 (433,859 current grants, 5,247 contracts,
+  89 grants and 8 announcements quarantined; loaded 2026-10-25 at the owner's word, §76;
+  measured in [`hechos-medidos.md`](hechos-medidos.md)). July–December are not loaded;
+  loading them is the owner's call (O-2), and the procedure is
+  [`carga-de-meses.md`](carga-de-meses.md). Before §76 it held January and February only:
+  BDNS with 91,236 current grants (`PROGRESS.md` §38) and BOE with 1,815 documents and 1,648
+  contracts in 1,541 lots (§40–§41), both loaded through the work queue, with 0 quarantined in
+  either ledger; the owner worked with these two first (§38).
+- Migrations: `0001`–`0039` are applied and frozen on 5433, pinned offline by sha256 in
+  `tests/db/test_migraciones_congeladas.py`. `0032` (the review fixes of §52) and `0033` (the
+  metrics' period) were both applied 2026-10-16, §55. The owner applied `0034` (A2 + A3: CPV
+  and `es_pyme` on `contrato`, §58), `0035` (A5: three contract metric views, §60), `0036`
+  (A8b: `v_cobertura` with a period, §61) and `0037` (the twelve metric views read the period
+  once, §62) on 2026-10-19 with `proyeccion_boe 2025-01-01 2025-02-28` (O-7, §65). Claude
+  applied `0038` (A6: `v_retraso_convocante`, the delay per granting body, §68) on 2026-10-19
+  at the owner's word, with `migraciones.aplicar` (O-8). Claude applied `0039` (A2b and A3b:
+  five pages-only views that put the CPV and the SME mark in `metricas` and `ficha`, §71) on
   2026-10-20 at the owner's word, the same way (O-9). The next new migration is `0040`.
-- The demo's copy on 5434 is a dump of 5433 taken after O-7, rebuilt on 2026-10-19 with
-  `down -v` and `up -d db` (§65): `0037` applied, the roles of `roles_demo.sql` on `main`, and the
-  web on `boe-demo-gemma4:27f0f04ff1fd`. `0038` and the roles that grant on its view were added
-  in place on 2026-10-19 (O-8, §68). `0039` and the grants on its five views were added in place on 2026-10-20 (O-9, §71).
-  *(2026-10-25, §76: rebuilt with `down -v` and `up -d db` from a dump of 5433 holding January–June. The pages work,
-  slower; the chat's coverage read passed its 10 s limit (CH-1, fixed the same day with its own 30 s), and the view stays slow, CH-2.)*
+- Periods: the twelve `v_metrica_*` views (fourteen with `0039`'s two) take a month period
+  through two transaction-local settings (`0033`; `metricas [AAAA-MM [AAAA-MM]]`,
+  `/metricas?desde=&hasta=`); grants are dated by award day, contracts by BOE publication day.
+  Since `0036` `v_cobertura` takes the same period (`cobertura [AAAA-MM [AAAA-MM]]`,
+  `/cobertura?desde=&hasta=`); its rows that followed it end their `poblacion` in `, del periodo`.
+  `buscar` has none (`pendientes.md` A8c), and the chat cannot set a period. Since §62 its prompt
+  names no period; the answer card prints the loaded months from data, and the baked model is
+  `boe-demo-gemma4:27f0f04ff1fd` (§63).
+- The demo's copy on 5434 was rebuilt on 2026-10-25 with `down -v` and `up -d db` from a dump
+  of 5433 holding January–June (§76), with the roles of `roles_demo.sql` on `main` and the web
+  on `boe-demo-gemma4:27f0f04ff1fd`. The pages work, slower; the chat's coverage read passed
+  its 10 s limit (CH-1, fixed the same day with its own 30 s), and the view stays slow (CH-2 in
+  `pendientes.md`). Before that it was a dump of 5433 taken after O-7, rebuilt on 2026-10-19
+  (§65) with `0037` applied; `0038` and the roles that grant on its view were added in place on
+  2026-10-19 (O-8, §68), and `0039` and the grants on its five views on 2026-10-20 (O-9, §71).
+- What waits, and every open owner decision: [`pendientes.md`](pendientes.md), the one
+  register. The 2026-10-15 review's spec gaps (its A items: BDNS convocatorias and
+  `finalidad`, awardees in `entidad`, …) are not built and wait there for the owner's ranking;
+  A2 and A3 (CPV, `es_pyme`) are stored on `contrato` since §58 and served on the pages by
+  `0039` (§71, applied 2026-10-20: O-9); the chat does not see them.
+- Labels: the award-route labels (200 in January, 197 in February) are Claude's, at the
+  owner's delegation, not a person's (`PROGRESS.md` §34, §39).
 - Also on `main`, outside the table below: the test pruning (§47, §48, §51) and ruff and
   mypy (§50).
 

@@ -22,10 +22,10 @@ per-recipient dossier and a coverage view in which every figure carries its deno
 A local web demo (search, dossier, metrics and a text-to-SQL chat) reads a copy of the
 database.
 
-The development database holds January and February 2025 from both sources (91,236
-current grants, 1,648 contracts). The rest of 2025 is not loaded, because loading a year is a
-deliberate run against a public service. The exact state, and what waits on decisions, is
-in [`AGENTS.md`](AGENTS.md) (*Current state*) and
+The development database holds part of 2025 from both sources; the rest is loaded month by
+month, because each load is a deliberate run against a public service. Which months, and the
+exact state, is in [`docs/superpowers/specs/estado-actual.md`](docs/superpowers/specs/estado-actual.md)
+(*Now*); what waits on decisions is in
 [`docs/superpowers/specs/pendientes.md`](docs/superpowers/specs/pendientes.md).
 
 *From 2026-09-12 to 2026-10-15 this section was titled "What already works" and read: "Phase 1
