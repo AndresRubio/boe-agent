@@ -2327,11 +2327,27 @@ the 17 `concesiones` figures take 0.24 to 1.62 s each, because each one scans th
 every month loaded, so July–December would also push the pages toward their 30 s. Not fixed: it is the owner's call
 (CH-1 in `pendientes.md`).
 
+**CH-1, the quick fix, the same day, at the owner's word.** `ejecucion.cobertura_de` now runs
+`SET LOCAL statement_timeout = '30s'` (`LIMITE_COBERTURA`, the pages role's limit and the chat role's
+`idle_in_transaction_session_timeout`) before `CONSULTA_COBERTURA`, inside its own transaction; the `ROLLBACK` it
+always does undoes it, so the model's SQL keeps the role's 10 s. A first try with `set_config(..., true)` failed:
+`roles_demo.sql` revokes `set_config` from the chat role on purpose, so the model cannot raise its own limit. The
+model cannot send a `SET` either, because its SQL runs only in a named cursor, which takes a `SELECT`. Two tests in
+`tests/pregunta/test_ejecucion.py`: a coverage read slower than a 200 ms session limit returns its rows, and after
+it the session is back at 200 ms and the model's `pg_sleep(0.5)` still times out. Mutations: removing the `SET`
+or setting `100ms` turns the first red; removing the rollback turns both red; a plain `SET` survives, and is
+equivalent here, since Postgres undoes a `SET` with the transaction. Suite: 4,517 passed. Merged as `8f13718`.
+
+Asked again through the web: the June question gives 102,733 (13.71 s), and the page's three examples answer with
+rows: the commonest instrument (13.51 s), the lots awarded without publicity (3.98 s, contracts only) and the NIFs in
+both ledgers (13.22 s). About 10 s of each grants answer is the coverage read; making `v_cobertura` cheaper is still
+open (CH-2).
+
 ### Open for the owner
 
 - July–December (the rest of O-2).
 - D6-9 for the 89 rows.
-- CH-1: the chat's coverage read over its 10 s limit, and the pages' latency.
+- CH-2: `v_cobertura` scans the grants ledger once per figure (about 10 s for the chat, 7–19 s for the pages), and grows with each month.
 
 ---
 
