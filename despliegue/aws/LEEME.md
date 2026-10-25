@@ -172,13 +172,14 @@ cd /opt/boe-demo/repo
 C="docker compose --env-file /opt/boe-demo/claves.env -f despliegue/docker-compose.demo.yml"
 C="$C -f despliegue/compose.aws.yml"
 M=$(sed -n 's/^BOE_DEMO_MODELO=//p' /opt/boe-demo/claves.env)
-$C exec ollama ollama stop "$M"    # la web lo dejó cargado; así la carga se mide en frío
-time $C exec web uv run --no-sync python -m boe_agent.comandos.evaluar_preguntas "$M" desarrollo \
-  | tee /opt/boe-demo/medicion-desarrollo.txt
+$C exec -T ollama ollama stop "$M"    # la web lo dejó cargado; así la carga se mide en frío
+systemd-run --unit=medir-desarrollo --collect /bin/bash -c "$C exec -T web uv run --no-sync \
+  python -u -m boe_agent.comandos.evaluar_preguntas $M desarrollo > /opt/boe-demo/medicion-desarrollo.txt 2>&1"
+tail -f /opt/boe-demo/medicion-desarrollo.txt    # Ctrl-C deja de mirar; la medición sigue
 ```
 
-Son 22 preguntas y tarda unos 15 minutos. Lo que salga queda también en
-`/opt/boe-demo/medicion-desarrollo.txt`, aunque se corte la sesión.
+Son 22 preguntas y tardó 22 minutos el 2026-10-25. `systemd-run` la corre aparte: SSM cierra
+la sesión a los 20 minutos sin teclear, y la medición sigue y termina en el fichero.
 
 **Mide `desarrollo`**. El tramo reservado se puntúa una sola vez por modelo y prompt: si lo
 quieres para este, es una pasada más con `reservado` en lugar de `desarrollo`, y su nota queda
