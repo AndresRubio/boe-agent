@@ -12,6 +12,9 @@ and the done-when criteria. What waits, and every open owner decision, is in
   `PROGRESS.md` §38) and BOE January and February 2025 (1,815 documents, 1,648 contracts in
   1,541 lots, §40–§41), both loaded through the work queue, with 0 quarantined in either
   ledger. No other month is loaded; the owner works with these two first (§38).
+  *(2026-10-25, §76: March–June are loaded too, at the owner's word. 5433 holds 433,859 current
+  grants and 5,247 contracts for January–June 2025; 89 grants and 8 announcements are
+  quarantined. July–December are not loaded.)*
 - Migrations: `0001`–`0038` are applied and frozen there and pinned offline in
   `tests/db/test_migraciones_congeladas.py` (`0032`, the review fixes of §52, and `0033`, the
   metrics' period, were both applied 2026-10-16, §55). The owner applied `0034` (A2 + A3, CPV
@@ -157,7 +160,7 @@ invocation) and `conciliacion.py`, which compares per-entity totals against
 `grandesbeneficiarios` summing `ayuda_equivalente` and publishes its coverage
 with a denominator.
 
-**No year has been backfilled.** The 2025 run is the owner's to launch, costed at
+**No year has been backfilled.** *(2026-10-25: January–June 2025 are loaded, §76; the whole database is 666 MB.)* The 2025 run is the owner's to launch, costed at
 **~2,400-2,700 requests, ~4 h and ~14 GB** against a public service. *(Still true of the whole year on 2026-10-15: January and February are loaded, §16 and §38. The same estimate adds ~65–73 min of local work, `PROGRESS.md` §14b, O6-2.)*
 
 **Contracts are no longer untouched, and contracts are now parsed.** Unit 7

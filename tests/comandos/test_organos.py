@@ -216,3 +216,29 @@ class TestLaFraseQueLeeElOperador:
         assert "dominios distintos" in salida, salida
         assert "2 dominios distintos: 2/2 = " not in salida, salida
         assert "dominios distintos: 2/2 = " in salida, salida
+
+    @pytest.mark.usefixtures("conexion_migrada")
+    def test_nombra_cada_organo_con_varios_departamentos(self, cli, capsys):
+        """Un órgano con dos códigos del mismo dominio se escribe con el
+        departamento vacío, y la salida dice cuál es y qué códigos lleva:
+        la cifra sola no deja ir a mirarlo."""
+        _sembrar_contratos(
+            cli,
+            [
+                ("Q2801660H", "ADIF - Presidencia", None, "9575", "UNO"),
+                ("Q2801660H", "ADIF - Presidencia", None, "9586", "OTRO"),
+                ("Q2826000H", "AYUNTAMIENTO DE X", "ES300", None, None),
+            ],
+        )
+        cli.commit()
+
+        organos._main()
+
+        salida = capsys.readouterr().out
+        assert (
+            "con varios departamentos del mismo dominio: 1/2 = 50.000%  "
+            "[órganos vigentes" in salida
+        ), salida
+        assert (
+            "    Q2801660H: 9575, 9586 -> departamento vacío, dominio 16" in salida
+        ), salida

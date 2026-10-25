@@ -205,6 +205,8 @@ A missing procedure is published as `<procedimiento codigo=""/>` and stored as `
 
 ## The dev database's loads — measured 2026-09-28 to 2026-10-05 (PROGRESS §38, §40–§44)
 
+*(2026-10-25: March–June were added; the next section has the six-month figures, §76.)*
+
 What 5433 holds, as `AGENTS.md`'s current-state block states it. Added 2026-10-15 by the
 code review of branch `revision-correcciones`, which found `AGENTS.md` quoting these with
 no measurement behind them here; nothing was re-measured for it.
@@ -220,6 +222,26 @@ no measurement behind them here; nothing was re-measured for it.
 - **BDNS's foreign natural persons without a mask: 29 of 29,413 surviving organisations
   (0.099%)**, 29 of 205,485 records received, over 12 days measured live on 2026-09-13
   ([`05-scope-rules.md`](ingestion/05-scope-rules.md), `08-measurements.md`).
+
+## The dev database's loads, March–June 2025 — measured 2026-10-25 (PROGRESS §76)
+
+Read-only queries on 5433 right after the load, before any re-sweep.
+
+- **BDNS, January–June 2025: 433,859 current grants**, €14,926,210,730.76 `ayuda_equivalente`;
+  `convocantes` found 433,859/433,859 with a payer. March–June alone: 122/122 days, 3,856,268
+  records received and stored equals declared on every day, **342,712 organisations (8.887%)**,
+  342,623 grants and 89 quarantined. Per award month: March 65,466, April 67,856, May 106,568,
+  June 102,733. Largest day: 2025-03-18, 431,602 records.
+- **No NIF: 5,486 of 433,859 current grants (1.264%), €224,849,456.64 of the money (1.506%).**
+- **Money without an entity type: 788,893,405.43/14,701,361,274.12 = 5.366%**, with 73 untyped `Q`
+  NIFs at ≥ €1M holding €573,067,439 of the `Q` gap's €655,865,963.
+- **BOE, January–June 2025: 6,554 documents and 5,247 current contracts**, 327 buyers. March–June
+  alone: 4,739 documents, 3,599 contracts, 8 announcements quarantined (`sin_adjudicatarios`).
+  Money once per lot by publication month: March €564,923,696.36, April €1,150,030,107.69, May
+  €5,185,246,236.20 (two MUFACE lots are €4,302,029,205.93 of it), June €1,117,579,112.54.
+- **One buyer NIF, two ministries: `S2800568D`** publishes `9589` (2 contracts) and `9595` (1); both
+  unmapped, so domain 0. The only such NIF among 327.
+- **Size: 666 MB** for the whole database with six months of both ledgers.
 
 ## CPV and the winner's SME flag in BOE's L0 — measured 2026-10-16 (A2 + A3, PROGRESS §58)
 

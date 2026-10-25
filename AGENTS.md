@@ -9,7 +9,7 @@ cross-summed**: subvenciones from BDNS/SNPSAP (`infosubvenciones.es`,
 unauthenticated JSON REST) and contratos from BOE section 5A (XML per
 announcement).
 
-## Current state (2026-10-16)
+## Current state (2026-10-25)
 
 This section is the state as of the last commit that touched this file
 (`git log -1 --format=%h -- AGENTS.md`); later commits are not reflected here, and
@@ -36,10 +36,11 @@ This section is the state as of the last commit that touched this file
   `/cobertura?desde=&hasta=`); its rows that followed it end their `poblacion` in `, del periodo`. `buscar` has none (`pendientes.md` A8c), and the
   chat cannot set a period. Since §62 its prompt names no period; the answer card prints the
   loaded months from data, and the baked model is `boe-demo-gemma4:27f0f04ff1fd` (§63).
-- 5433 holds BDNS and BOE for January–February 2025 (91,236 current grants, 1,648
-  contracts; measured in [`hechos-medidos.md`](docs/superpowers/specs/hechos-medidos.md)).
-  The rest of 2025 is not loaded; loading it is the owner's call and its cost is in
-  `estado-actual.md`.
+- 5433 holds BDNS and BOE for January–June 2025 (433,859 current grants, 5,247 contracts,
+  89 grants and 8 announcements quarantined; loaded 2026-10-25 at the owner's word, §76;
+  measured in [`hechos-medidos.md`](docs/superpowers/specs/hechos-medidos.md)). July–December
+  are not loaded; loading them is the owner's call. 5434, the demo copy, still holds
+  January–February.
 - What waits, and every open owner decision: [`pendientes.md`](docs/superpowers/specs/pendientes.md),
   the one register. The 2026-10-15 review's spec gaps (its A items: BDNS convocatorias and
   `finalidad`, awardees in `entidad`, …) are not built and wait there for the owner's ranking;
