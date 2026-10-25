@@ -109,6 +109,8 @@ Every command applies pending migrations first, **except `--completitud`,
 names its code and says why. CI (`.github/workflows/comprobaciones.yml`) runs ruff, mypy and the
 offline suite on every push and pull request.
 
+Loading or re-sweeping months: follow [`carga-de-meses.md`](docs/superpowers/specs/carga-de-meses.md), the runbook from backup to demo copy.
+
 ## Architecture
 
 ```
