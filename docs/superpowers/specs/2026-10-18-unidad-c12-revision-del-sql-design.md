@@ -72,6 +72,16 @@ On 2026-10-18, as `boe_demo_chat` on the scoring copy (`127.0.0.1:55442`), read-
    with its attempt. `evaluar_preguntas` prints them under each question; `linea_de_registro`
    keeps its keys.
 
+*(Amended 2026-10-25, PROGRESS §75: a fourth check, `dos libros en una columna`. On 2026-10-25
+qwen2.5-coder 3b answered p10 with a `UNION` of the grant sum and the contract sum, two figures
+under one header that the `suma prohibida` check could not see. A `UNION` in a query whose text
+names relations of both ledgers (`revision.junta_libros`, with `libros.por_nombres`) now goes back
+to the model on the first attempt, like the other three, and runs on the second (point 5). It
+departs from point 1: the prompt forbids summing the two ledgers but never names `UNION`, and
+naming it would move the fingerprint. The answer card shows its own warning for such rows, and the
+evaluator prints a line without changing the score. No reference query and no prompt example
+fires it.)*
+
 ## 4. How the text is read
 
 `revision.py` masks the SQL first: the inside of each `'…'` literal and `"…"` identifier is

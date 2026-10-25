@@ -1,7 +1,7 @@
 """La revisión del SQL del modelo antes de correrlo (C12, diseño
 2026-10-18-unidad-c12-revision-del-sql §3 y §4).
 
-Capa `pregunta/`, pura. Tres errores que el modelo comete aunque el prompt los
+Capa `pregunta/`, pura. Cuatro errores que el modelo comete aunque el prompt los
 prohíbe, leídos del texto con expresiones regulares sobre una copia enmascarada
 (sin analizador de SQL: `sqlglot` no es dependencia):
 
@@ -10,12 +10,17 @@ prohíbe, leídos del texto con expresiones regulares sobre una copia enmascarad
   si no, se devuelve;
 - `sum(importe_lote)` sin `representa_al_lote` en ninguna parte: se devuelve;
 - un nombre comparado tal cual, con `=` o `LIKE` y un literal: se devuelve, un
-  mensaje por forma de búsqueda (nivel2 y nivel3 juntas, uno).
+  mensaje por forma de búsqueda (nivel2 y nivel3 juntas, uno);
+- un `UNION` en una consulta que lee los dos libros (`junta_libros`): se devuelve.
+  Apila cifras de concesiones y de contratos bajo una cabecera, el paso antes de
+  sumarlas, y una suma sobre la unión las suma (p10, 2026-10-25).
 
 Invariantes:
 - Sólo pide lo que el prompt ya pide (diseño §3, 1): ninguna consulta de
   referencia ni ningún ejemplo del prompt dispara nada, y `ILIKE` sobre un
-  nombre pasa (la referencia de p23 lo usa).
+  nombre pasa (la referencia de p23 lo usa). El `UNION` de los dos libros lo
+  prohíbe la regla de los dos libros, que no se suman: el prompt no lo nombra, y
+  nombrarlo movería la huella.
 - La máscara tiene el largo del original: una posición en ella es la misma en
   el texto, y la única reescritura corta el texto original.
 - Lo que no entiende lo deja pasar: el error que quede lo dirá Postgres.
@@ -24,12 +29,20 @@ Invariantes:
 import re
 from dataclasses import dataclass
 
+from boe_agent.pregunta import libros
 from boe_agent.pregunta.instrucciones import COMO_SE_BUSCA, SUMA_DE_LOTES
 
 QUITADO = "group by quitado"
 AGRUPA_AGREGADO = "group by sobre un agregado"
 LOTE = "importe_lote sin representa_al_lote"
 NOMBRE = "nombre comparado tal cual"
+LIBROS_EN_UNA_COLUMNA = "dos libros en una columna"
+
+#: Lo que vuelve al modelo con un `UNION` de los dos libros. Corto: con el mensaje de un
+#: nombre de adjudicatario tiene que caber en `instrucciones.LARGO_MAXIMO_ERROR`.
+MENSAJE_LIBROS_EN_UNA_COLUMNA = (
+    "UNION apila cifras de concesiones y de contratos en una columna, y los dos libros nunca"
+    " se suman: da cada libro en su columna, con dos subconsultas y CROSS JOIN")
 
 #: Las columnas con nombres de personas u organizaciones que el chat ve, y la forma de
 #: buscar cada una (`instrucciones.COMO_SE_BUSCA`). `nivel1` no está: es una lista cerrada.
@@ -74,6 +87,8 @@ _COLUMNA_DE_NOMBRE = re.compile(
 _COMPARACION_CON_LITERAL = re.compile(r"\s*(=|like\b)\s*'", re.I)
 _ENVOLTORIO = re.compile(r"\b(?:lower|upper|unaccent|trim|btrim)\s*\(\s*\Z", re.I)
 _CIERRE = re.compile(r"\s*\)")
+#: Sólo `UNION` apila filas de las dos ramas: `INTERSECT` y `EXCEPT` dan valores de un lado.
+_UNION = re.compile(r"\bunion\b", re.I)
 
 
 @dataclass(frozen=True)
@@ -200,6 +215,18 @@ def _nombres(mascara: str) -> list[str]:
     return mensajes
 
 
+def junta_libros(sql: str) -> bool:
+    """`True` si `sql` tiene un `UNION` fuera de literales, identificadores entre comillas
+    y comentarios, y nombra relaciones de los dos libros (`libros.por_nombres`).
+
+    Por qué todo el texto y no rama por rama: una CTE o una subconsulta llevan un libro a
+    una rama con otro nombre, y el texto entero las nombra. El error va hacia avisar de
+    más: un `UNION` dentro de un libro en una consulta que lee también el otro, o dos ramas
+    de `v_metrica_composicion` filtradas por el mismo libro, también cuentan."""
+    return (bool(_UNION.search(_enmascarar(sql)))
+            and libros.por_nombres(sql) == {libros.CONCESIONES, libros.CONTRATOS})
+
+
 def revisar(sql: str) -> Revision:
     """La revisión de `sql`, ya pasado por `guarda.comprobar`."""
     mascara = _enmascarar(sql)
@@ -222,6 +249,9 @@ def revisar(sql: str) -> Revision:
     if nombres:
         disparadas.append(NOMBRE)
         problemas += nombres
+    if junta_libros(sql):
+        disparadas.append(LIBROS_EN_UNA_COLUMNA)
+        problemas.append(MENSAJE_LIBROS_EN_UNA_COLUMNA)
     return Revision(sql, tuple(disparadas), tuple(problemas))
 
 

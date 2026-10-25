@@ -2174,6 +2174,73 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 75. Two ledgers in one column: a `UNION` of grants and contracts goes back to the model and carries its own warning. Done 2026-10-25, branch `libros-en-una-columna` (cut from `main` `4a0d0ac`)
+
+On 2026-10-25 the AWS instance's model (qwen2.5-coder 3b, fingerprint `27f0f04ff1fd`) answered p10, "¿Cuánto
+dinero público ha recibido en total la empresa con NIF A28006104, entre subvenciones y contratos?", at the first
+attempt with `SELECT sum(ayuda_equivalente) AS ayuda_equivalente FROM concesion WHERE nif_beneficiario =
+'A28006104' AND valid_to IS NULL UNION SELECT sum(importe_propio) AS importe_propio FROM v_adjudicacion WHERE
+nif_adjudicatario = 'A28006104'` (the run is in the `aws-demo` branch, `medicion-desarrollo-2026-10-25.txt`). It
+scored `fallo`, but C1's `suma prohibida` did not flag it: that check looks for the sum's value in a column, and a
+`UNION` stacks the two figures as two rows under the header `ayuda_equivalente`. The card showed them with the
+general warning that the two ledgers are never summed, and nothing said that the second row is contract money.
+No migration, no prompt change (the fingerprint stays `27f0f04ff1fd`), nothing run against 5433 or 5434, and no
+model run.
+
+Facts:
+- Where the fix goes. `guarda.comprobar` is a courtesy that parses nothing, and a refusal there is never
+  retried, so a text rule there would cost the model its second chance. The plan cannot tell the ledgers apart
+  inside a `UNION`: `v_cobertura` and `v_metrica_composicion` are themselves built from both ledgers, so a rule on
+  the plan's `Append` nodes would fire on p07 and p15. C12's revision (`pregunta/revision.py`) already reads the
+  model's SQL before it runs and sends a problem back once, so the rule went there as its fourth check, named
+  `dos libros en una columna`.
+- The rule (`revision.junta_libros`): the masked SQL has a `UNION` (also `UNION ALL`) outside literals, quoted
+  identifiers and comments, and `libros.por_nombres` finds relations of both ledgers in the text. It reads the
+  whole text at once, so a CTE or a subquery that carries a ledger into a branch under another
+  name still counts, and so does a `sum()` over the union, which is the cross-sum itself. `INTERSECT` and
+  `EXCEPT` do not count: they return values from one side and stack nothing (i55's question, the NIFs in both
+  ledgers, could be written that way).
+- What it does. On the first attempt the query goes back to the model with "UNION apila cifras de concesiones y
+  de contratos en una columna, y los dos libros nunca se suman: da cada libro en su columna, con dos subconsultas
+  y CROSS JOIN" (the form of i52's reference). On the second attempt it runs as it is, as C12's point 5 says for
+  every check. When the rows on the card come from such a query, the card replaces the general warning with "esta
+  consulta apila con UNION filas de concesiones y de contratos en una misma columna: son cifras de dos libros, que
+  nunca se suman, aunque compartan cabecera". The evaluator prints `dos libros en una columna:` under the
+  question; the score does not change, because the text rule also marks a `UNION` that mixes nothing.
+- With p10's SQL: the first attempt now ends as `revisada` and the model gets one more try. On AWS a try took
+  48.5 s for p10, so the retry fits the 120 s budget only if the model is about as fast the second time.
+- The demo questions. I ran the rule over the reference SQL text of all 87 questions in
+  `preguntas_demo.csv` (69 with a reference; the static rule only, no model, so `reservado` was not scored) and
+  over the 8 prompt examples: none fires it, and none contains `UNION`. Five references read both ledgers (p10,
+  p15, p25, i52, i55) and pass. C12's own test, that no reference and no example fires any check, covers the new
+  one.
+- Over-flags, accepted: a `UNION` inside one ledger in a query that also reads the other, two branches of
+  `v_metrica_composicion` filtered by the same ledger (`por_nombres` counts that view as both), a `UNION` of NIFs
+  across the ledgers, and a `UNION` whose branches carry a correct `libro` label. Each costs one retry and, if
+  the model insists, a warning on the card that is stronger than needed.
+- It departs from C12's point 1: the prompt says "nunca sumes una cifra de uno con una del otro" and does not
+  name `UNION`. Naming it would move the fingerprint, which means re-baking and re-scoring. The C12 design and
+  `pendientes.md` (C15) record the departure.
+- Tests: 4,510 in the offline suite, all green (4,486 plus 24), `ruff` and `mypy` clean. Each new test was red
+  first with p10's exact SQL. `tests.apoyo.mutar` caught 12 of 14 mutations at the first pass: dropping the check,
+  a broken `UNION` pattern, `INTERSECT` and `EXCEPT` counted, no masking, one ledger enough, a longer message, the
+  evaluator's mark, its rows condition, its field and its line, and the card's warning in the context and in the
+  template. Two survived. The card's context required rows, which the template already requires, so the
+  condition left the context and a mutation of the template's own condition is caught. The warning block opened
+  only for two ledgers read, and a test where a `libro` column names one ledger now catches that.
+- At the real surface: on the demo copy (5434, started for the check and stopped after, read as
+  `boe_demo_chat`), `flujo.preguntar` with a fake model that wrote p10's `UNION` twice returned the two rows
+  2,800,552.21 and 16,100,000.00 under `ayuda_equivalente` at the second attempt, with the check in both
+  attempts, and the real card template showed the new warning and not the general one. A fake that corrected
+  itself after the hint got p10's reference rows (`euros_concesiones`, `euros_contratos`) and the general warning.
+  The demo web and gemma4 were not run: whether a real model writes the `UNION` is not something one question
+  can show.
+- For the owner: whether to block a stacked answer on the second attempt instead of showing it with the warning
+  (it would lose a legitimate `UNION` of NIFs and depart from C12's point 5), whether a `UNION` with a correct
+  `libro` label per branch should pass, and whether to name `UNION` in the prompt. My recommendation is to keep
+  it as built and re-measure p10 on the AWS instance; block on the second attempt only if a run shows the model
+  writing the `UNION` twice.
+
 ## 74. The agents' environment: a guardrail, a Python pin, a mutation helper. Done 2026-10-20, branch `entorno-agente` (cut from `registro-monitorizacion` `3b5eddd`)
 
 The owner ran a retrospective on §73's session and asked to apply its improvements with test-first agents. The

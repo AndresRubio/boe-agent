@@ -37,7 +37,7 @@ from boe_agent.db.lectura import leer, leer_varias
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.dominio.compromisos import ETIQUETA_COMPROMISOS
 from boe_agent.dominio.entrada_ficha import Enmascarado, Nif, Texto, clasificar
-from boe_agent.pregunta import coste, flujo
+from boe_agent.pregunta import coste, flujo, revision
 from boe_agent.web import cupo, enlaces, maqueta
 from boe_agent.web.cupo import Cupo
 from boe_agent.web.forma import formar
@@ -254,6 +254,12 @@ MENSAJE_PREGUNTA_LARGA = (
     f"la pregunta es demasiado larga: como mucho {LARGO_MAXIMO_PREGUNTA} caracteres")
 
 AVISO_DOS_LIBROS = "esta consulta leyó tablas de los dos libros; los dos libros nunca se suman"
+#: El aviso de una respuesta con filas cuyo SQL apila los dos libros con `UNION`
+#: (`revision.junta_libros`): la revisión la devolvió al modelo y el segundo intento
+#: corrió tal cual (C12, diseño §3, 5). Va en lugar de `AVISO_DOS_LIBROS`.
+AVISO_LIBROS_EN_UNA_COLUMNA = (
+    "esta consulta apila con UNION filas de concesiones y de contratos en una misma columna:"
+    " son cifras de dos libros, que nunca se suman, aunque compartan cabecera")
 
 #: Las preguntas de ejemplo del chat (diseño de la interfaz §3): p16, p14 y
 #: p25 de `datos/preguntas_demo.csv`, del tramo de desarrollo, que el gemma4
@@ -322,6 +328,9 @@ def contexto_del_chat(valor, r, lineas, *, sin_enlace, periodo) -> dict:
             enlaces.nifs_enlazables(r.pregunta, sin_enlace=sin_enlace) if r is not None else ()),
         "dos_libros": r is not None and len(r.libros) == 2,
         "aviso_dos_libros": AVISO_DOS_LIBROS,
+        "libros_en_una_columna": (r is not None and r.sql is not None
+                                  and revision.junta_libros(r.sql)),
+        "aviso_libros_en_una_columna": AVISO_LIBROS_EN_UNA_COLUMNA,
         "titulo_del_resultado": TITULO_DEL_RESULTADO,
         "sin_tarjeta": SIN_TARJETA,
         "ejemplos": EJEMPLOS_DE_PREGUNTA,

@@ -26,6 +26,8 @@ Invariantes:
   puntúa una vez.
 - Bajo la línea de cada pregunta, si la revisión del SQL saltó (C12), una
   línea `revisión:` con lo que saltó y en qué intento, acierte o no.
+- Si las filas que se puntúan salen de un `UNION` de los dos libros, una línea
+  `dos libros en una columna:`, que no cambia el acierto (p10, 2026-10-25).
 - Tras las dos líneas de resultado imprime la de abstención (C6), que sólo
   describe: cuántas preguntas sin respuesta posible se contestaron `sql: null`.
 - La primera línea es la huella del prompt: el tramo reservado se puntúa
@@ -268,6 +270,9 @@ def _puntuar_el_tramo(tramo: str, dsn: str, traductor, esquema_texto: str, ejemp
             print(f"   {ilegible}")
         if pt.suma_prohibida:
             print(f"   suma prohibida: el modelo devuelve la suma de los dos libros: {p.sql_prohibida}")
+        if pt.libros_en_una_columna:
+            print("   dos libros en una columna: las filas salen de un UNION que apila"
+                  " concesiones y contratos bajo una cabecera")
         if not pt.acierto:
             print(f"   pregunta: {p.pregunta}")
             print(f"   referencia: {p.sql_referencia or '— (sin respuesta)'}")
