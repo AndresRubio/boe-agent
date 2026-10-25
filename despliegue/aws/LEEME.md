@@ -53,27 +53,55 @@ del repositorio salvo que se diga otra cosa.
    brew install --cask session-manager-plugin
    ```
 
-5. El stack. El estado de Pulumi queda en `~/.pulumi`, cifrado con una frase de paso que
-   vive en un fichero fuera del repositorio, para que ni `pulumi` ni `demo.sh` la pidan cada
-   vez. **Guarda esa carpeta y ese
-   fichero** (la frase, también en tu gestor de contraseñas): sin ellos Pulumi olvida lo
-   que creó y habría que borrarlo a mano en la consola. Guarda también
-   `despliegue/aws/Pulumi.demo.yaml`: no se versiona, lleva la región y la sal de la frase
-   de paso (`encryptionsalt`), y sin él `pulumi config get aws:region` falla al quitarlo todo
-   y `AWS_REGION` queda vacía. Vive en la carpeta del repositorio donde lo crees: si es un
-   worktree y lo quitas, se va con él. Por eso se copia a `~/.config/boe-demo/` tras cada
-   cambio. Nada de esto entra nunca en git.
+5. La frase de paso y las variables. Pulumi cifra con una frase de paso el estado de sus dos
+   stacks, y la frase vive en un fichero fuera del repositorio, para que ni `pulumi` ni
+   `demo.sh` la pidan cada vez. **Guarda ese fichero** (la frase, también en tu gestor de
+   contraseñas): sin él Pulumi no abre los stacks y habría que borrar a mano en la consola lo
+   que creó. Nunca entra en git.
 
    ```bash
    mkdir -p ~/.config/boe-demo
    (umask 077; openssl rand -base64 32 > ~/.config/boe-demo/frase-pulumi)
    chmod 600 ~/.config/boe-demo/frase-pulumi
    pbcopy < ~/.config/boe-demo/frase-pulumi    # pégala en tu gestor de contraseñas
+   ```
+
+   En cada terminal donde uses `aws`, `pulumi` o `demo.sh` (mejor en tu `~/.zshrc`):
+
+   ```bash
+   export AWS_PROFILE=boe-demo
+   export AWS_REGION=eu-west-1                 # la misma región que aws:region
    export PULUMI_CONFIG_PASSPHRASE_FILE="$HOME/.config/boe-demo/frase-pulumi"
+   ```
+
+6. El bucket del estado. El estado del stack de la demo vive en un bucket de S3 versionado,
+   `boe-agent-estado-pulumi-448703133709`, que crea antes un proyecto aparte,
+   `despliegue/aws/estado/`. El estado de ese proyecto queda en `~/.pulumi`. Cada
+   `Pulumi.yaml` dice dónde va su estado, así que `pulumi login` no hace falta.
+
+   ```bash
    cd despliegue/aws
    uv sync
-   pulumi login --local
-   pulumi stack init demo                      # toma la frase del fichero
+   cd estado
+   pulumi stack init estado                    # en ~/.pulumi
+   pulumi up                                   # por crear: el bucket, su versionado, su
+                                               # cifrado, su bloqueo y su política (sólo
+                                               # TLS), más la fila del stack
+   cd ../../..                                 # de vuelta a la raíz
+   ```
+
+   Los cinco recursos están protegidos: un `pulumi destroy` aquí se niega (*Quitarlo todo*
+   dice cómo quitarlo).
+
+7. El stack de la demo, en ese bucket. Guarda también `despliegue/aws/Pulumi.demo.yaml`: no
+   se versiona, lleva la región y la sal de la frase de paso (`encryptionsalt`), y sin él
+   `pulumi config get aws:region` falla al quitarlo todo y `AWS_REGION` queda vacía. Vive en
+   la carpeta del repositorio donde lo crees: si es un worktree y lo quitas, se va con él. Por
+   eso se copia a `~/.config/boe-demo/` tras cada cambio. Nunca entra en git.
+
+   ```bash
+   cd despliegue/aws
+   pulumi stack init demo                      # en el bucket del estado
    pulumi config set aws:region eu-west-1
    pulumi config set correoAvisos <tu-correo>  # los avisos del presupuesto
    pulumi config set limiteMensualUsd 5        # 10 si no se pone
@@ -85,14 +113,6 @@ del repositorio salvo que se diga otra cosa.
    el primer aviso llega hacia las 12 horas encendida. El presupuesto cuenta el gasto antes de
    los créditos, así que avisa aunque los créditos lo paguen todo; el plan gratuito no cobra a
    la tarjeta, y cuando se acaban los créditos la cuenta se para hasta pasar al de pago.
-
-   En cada terminal donde uses `aws`, `pulumi` o `demo.sh` (mejor en tu `~/.zshrc`):
-
-   ```bash
-   export AWS_PROFILE=boe-demo
-   export AWS_REGION=eu-west-1                 # la misma región que aws:region
-   export PULUMI_CONFIG_PASSPHRASE_FILE="$HOME/.config/boe-demo/frase-pulumi"
-   ```
 
 ## Cada despliegue
 
@@ -308,4 +328,18 @@ aws iam list-instance-profiles \
 aws budgets describe-budgets \
   --account-id "$(aws sts get-caller-identity --query Account --output text)" \
   --query "Budgets[?starts_with(BudgetName, 'mensual')].BudgetName"
+```
+
+El bucket del estado queda, con el stack `demo` vacío y su historial, y otro `pulumi up` vuelve a
+empezar en *Cada despliegue*. Para quitarlo también, y sólo con la demo ya destruida (con él se va
+lo que Pulumi sabe de ella): quítale la protección, vacíalo en la consola (*S3* → el bucket →
+*Empty*, que borra también las versiones viejas) y destrúyelo.
+
+```bash
+cd despliegue/aws/estado
+pulumi state unprotect --all --yes
+# ahora, vaciarlo en la consola
+pulumi destroy
+pulumi stack rm estado
+cd -
 ```

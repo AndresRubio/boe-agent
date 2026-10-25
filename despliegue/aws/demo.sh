@@ -1,6 +1,6 @@
 #!/bin/bash
 # La demo en AWS desde el Mac (diseño 2026-10-13-demo-aws §5). Lee la instancia y
-# la región de `pulumi stack output`; corre desde cualquier sitio.
+# la región de `pulumi stack output` del stack `demo`; corre desde cualquier sitio.
 #   encender          arranca la instancia y espera a que la web conteste (20 min)
 #   apagar            la para: sólo se paga el disco
 #   estado            si está en marcha y si su primer arranque terminó
@@ -30,8 +30,10 @@ if [ "$1" = tunel ]; then
   fi
 fi
 cd "$(dirname "$0")"
-ID=$(pulumi stack output idInstancia)
-REGION=$(pulumi stack output region)
+# Por qué `--stack demo`: el stack seleccionado se apunta por carpeta, y en otro clon o
+# worktree no habría ninguno.
+ID=$(pulumi stack output --stack demo idInstancia)
+REGION=$(pulumi stack output --stack demo region)
 COMPOSE="docker compose --env-file /opt/boe-demo/claves.env"
 COMPOSE+=" -f despliegue/docker-compose.demo.yml -f despliegue/compose.aws.yml"
 

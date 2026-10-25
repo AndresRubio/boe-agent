@@ -48,8 +48,8 @@ def nube(tmp_path):
     `sleep` no espera. Cada `aws` apunta en `$LLAMADAS.paginador` el `AWS_PAGER` que ve."""
     stubs = tmp_path / "stubs"
     stubs.mkdir()
-    orden(stubs, "pulumi", 'case "$3" in idInstancia) echo i-0prueba ;; region) echo eu-west-1 ;;'
-                           ' esac\n')
+    orden(stubs, "pulumi", 'case "${@: -1}" in idInstancia) echo i-0prueba ;;'
+                           ' region) echo eu-west-1 ;; esac\n')
     orden(stubs, "aws", f'''echo "[${{AWS_PAGER-sin definir}}]" >>"$LLAMADAS.paginador"
 case "$*" in
   *describe-instances*) echo running ;;
@@ -88,6 +88,14 @@ esac
     demo.llamadas = llamadas
     demo.instancia = instancia
     return demo
+
+
+def test_demo_lee_las_salidas_del_stack_demo_y_no_del_seleccionado(nube):
+    r = nube("estado")
+    assert r.returncode == 0, r.stderr
+    assert [linea for linea in nube.llamadas.read_text().splitlines()
+            if linea.startswith("pulumi ")] == [
+        "pulumi stack output --stack demo idInstancia", "pulumi stack output --stack demo region"]
 
 
 def test_estado_con_el_agente_sin_registrar_dice_en_curso(nube):

@@ -1,0 +1,14 @@
+name: boe-agent-estado
+description: El bucket de S3 donde el stack demo de boe-demo-aws guarda su estado de Pulumi.
+runtime:
+  name: python
+  options:
+    toolchain: uv
+    # El entorno y las dependencias de despliegue/aws: uv encuentra su pyproject.toml subiendo
+    # desde aquí, y así no hay un segundo uv.lock con los mismos pulumi y pulumi-aws.
+    virtualenv: ../.venv
+# Su estado, en ~/.pulumi pase lo que pase con `pulumi login`: no puede vivir en el bucket que crea.
+backend:
+  url: file://~
+config:
+  aws:region: eu-west-1

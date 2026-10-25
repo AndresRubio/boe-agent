@@ -1,14 +1,18 @@
 """Los mocks de Pulumi para las pruebas de la demo en AWS: ninguna llamada sale a
 AWS. `recursos` declara la pila una vez y devuelve lo registrado por
-`(tipo, nombre)`, con sus entradas tal como Pulumi las pasa al proveedor."""
+`(tipo, nombre)`, con sus entradas tal como Pulumi las pasa al proveedor;
+`recursos_estado`, lo mismo para la del bucket del estado (`estado/`)."""
 
 import sys
 from pathlib import Path
 
 import pulumi
 import pytest
+from pulumi.runtime.mocks import MockMonitor
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+AQUI = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(AQUI))
+sys.path.insert(0, str(AQUI / "estado"))
 
 AMI_FALSA = "ami-0prueba"
 AMI_SECRETA = "ami-0marcada-secreta"
@@ -18,6 +22,8 @@ class Mocks(pulumi.runtime.Mocks):
     def __init__(self):
         self.registrados = []
         self.invocaciones = []
+        #: Por `(tipo, nombre)`, las opciones `protect` y `retainOnDelete` que llegan al motor.
+        self.opciones = {}
 
     def new_resource(self, args):
         self.registrados.append(args)
@@ -26,7 +32,9 @@ class Mocks(pulumi.runtime.Mocks):
         estado.setdefault("name", args.name)
         estado.setdefault("arn", f"arn:prueba:{args.name}")
         if args.typ == "aws:s3/bucket:Bucket":
-            estado.update(bucket="boe-demo-prueba", arn="arn:aws:s3:::boe-demo-prueba")
+            # El nombre que pide la pila o, con `bucket_prefix`, uno de prueba.
+            estado.setdefault("bucket", "boe-demo-prueba")
+            estado["arn"] = f"arn:aws:s3:::{estado['bucket']}"
         return f"{args.name}-id", estado
 
     def call(self, args):
@@ -40,8 +48,30 @@ class Mocks(pulumi.runtime.Mocks):
         return {}
 
 
+class Monitor(MockMonitor):
+    """El monitor de los mocks, que además apunta las opciones que `new_resource` no recibe."""
+
+    def RegisterResource(self, request):
+        self.mocks.opciones[(request.type, request.name)] = {
+            "protect": request.protect, "retainOnDelete": request.retainOnDelete}
+        return super().RegisterResource(request)
+
+
 MOCKS = Mocks()
-pulumi.runtime.set_mocks(MOCKS, preview=False)
+pulumi.runtime.set_mocks(MOCKS, preview=False, monitor=Monitor(MOCKS))
+
+
+def declarar(crear) -> dict:
+    """Llama a `crear` con los mocks, espera sus salidas y devuelve lo que registró, y sólo
+    eso, por `(tipo, nombre)`: las dos pilas comparten los mocks."""
+    antes = len(MOCKS.registrados)
+
+    @pulumi.runtime.test
+    def esperar():
+        return pulumi.Output.all(*crear().values())
+
+    esperar()
+    return {(r.typ, r.name): r.inputs for r in MOCKS.registrados[antes:]}
 
 
 @pytest.fixture(scope="session")
@@ -61,9 +91,11 @@ def ajustes(tmp_path_factory):
 def recursos(ajustes):
     import infra
 
-    @pulumi.runtime.test
-    def declarar():
-        return pulumi.Output.all(*infra.crear(ajustes, "eu-west-1").values())
+    return declarar(lambda: infra.crear(ajustes, "eu-west-1"))
 
-    declarar()
-    return {(r.typ, r.name): r.inputs for r in MOCKS.registrados}
+
+@pytest.fixture(scope="session")
+def recursos_estado():
+    import bucket_estado
+
+    return declarar(bucket_estado.crear)

@@ -19,7 +19,7 @@ Chosen with the owner, 2026-10-13:
 | DA-1 | **Path C**: the cloud runs **qwen2.5-coder 3b**, baked as `boe-demo-qwen25coder3b:3ef39f777eb8`, on a **free-plan `m7i-flex.large`** (2 vCPU, 8 GiB). Not A (gemma4 on a paid 16 GiB Graviton) nor B (Bedrock). The local demo keeps gemma4 (DW-20); the difference is one environment variable | owner |
 | DA-2 | No EKS (control-plane fee, nothing gained for one presenter); k3s on the same VM is a possible later learning step, not this design | owner |
 | DA-3 | Infrastructure as code with **Pulumi, in Python** | owner |
-| DA-4 | Pulumi state in the **local backend** (`pulumi login --local`) now; **the next step moves it to an S3 backend** in the owner's account | owner |
+| DA-4 | Pulumi state in the **local backend** (`pulumi login --local`) first; since 2026-10-25 the `demo` stack keeps it in an **S3 bucket** of the owner's account, made by its own small project (`despliegue/aws/estado/`, whose state stays local). The owner destroyed the local stack and started over: no state was migrated | owner |
 | DA-5 | The shape: one VM, Docker Compose, no inbound rule, SSM tunnel, `apagar`/`encender` between demos, measure on the instance before demoing | owner (approved design, 2026-10-13) |
 
 ## 1. What is known, and from where
@@ -72,7 +72,10 @@ Chosen with the owner, 2026-10-13:
 ```
 despliegue/aws/                  its own uv project — not in the app's dependencies or image
   pyproject.toml, uv.lock        pulumi, pulumi-aws; dev: pytest
-  Pulumi.yaml                    name boe-demo-aws, runtime python (toolchain uv)
+  Pulumi.yaml                    name boe-demo-aws, runtime python (toolchain uv), backend the
+                                 state bucket (s3://boe-agent-estado-pulumi-448703133709)
+  estado/                        the state bucket's own Pulumi project (boe-agent-estado): its
+                                 Pulumi.yaml pins its state to file://~ and uses ../.venv
   __main__.py                    reads config, calls infra.crear(...), exports outputs
   infra.py                       the resources (one function, testable with mocks)
   arranque.sh.plantilla          the first-boot script, rendered with the bucket and model
@@ -120,6 +123,17 @@ still overrides it. `tests/guardas/test_modelo_aws.py` (root suite) pins it to
 
 The auto-assigned public IPv4 is released on stop, so it is billed only while running; no
 Elastic IP is created.
+
+*2026-10-25, the state bucket (DA-4):* `despliegue/aws/estado/` declares
+`boe-agent-estado-pulumi-448703133709` (`bucket_estado.py`), with versioning, SSE-S3 (`AES256`),
+the four public-access flags, and a bucket policy that denies any request without TLS. All five
+resources carry `protect=True`, so `pulumi destroy` there refuses and a program change that drops
+one of them fails too; there is no `force_destroy`, since AWS does not delete a bucket that holds
+objects; there is no `retain_on_delete` either, because removing the bucket already takes a
+deliberate unprotect. The name does not start with `boe-demo-`, which the runbook's teardown check
+greps for, and it is written twice (`bucket_estado.NOMBRE` and the demo's `Pulumi.yaml`, which
+does not interpolate), so `tests/test_estado.py` ties the two. No lifecycle rule: the state files
+are small and the old versions are the backups.
 
 ## 4. The first boot (`arranque.sh.plantilla`, rendered into `user_data`)
 
@@ -182,7 +196,8 @@ the Docker bridge address, so the per-address quota (6/min) is one presenter's �
   `despliegue/LEEME.md`) **and its own `migracion` table holds the repository's last migration**
   (read with `pg_restore --data-only --table=migracion` inside the local
   `pgvector/pgvector:pg16` image; file dates would say nothing after a fresh checkout).
-- `demo.sh` reads `idInstancia` and `region` from `pulumi stack output`:
+- `demo.sh` reads `idInstancia` and `region` from `pulumi stack output --stack demo` (Pulumi
+  keeps the selected stack per checkout, so another clone or worktree has none):
   - `encender`: `start-instances`, `wait instance-running`, then polls `test -f
     /opt/boe-demo/LISTO && curl -fsS -o /dev/null http://127.0.0.1:8000/` through `aws ssm
     send-command` until it succeeds (20 min at most);
@@ -219,8 +234,9 @@ this instance, and the choice between A and B comes back to the owner.
 MFA on the root user; an admin user through IAM Identity Center and `aws configure sso`;
 *Billing → Free Tier* shows the free plan; `aws ec2 describe-instance-type-offerings` for
 `m7i-flex.large` in `eu-south-2` and `eu-west-1`; `brew install pulumi/tap/pulumi` and the
-Session Manager plugin; `pulumi login --local`; `pulumi stack init demo` with a passphrase the
-owner keeps.
+Session Manager plugin; `pulumi stack init estado` and `pulumi up` in `despliegue/aws/estado/`
+(the state bucket); `pulumi stack init demo` with a passphrase the owner keeps. No `pulumi
+login`: each `Pulumi.yaml` names its backend.
 
 ## 9. Testing (no AWS needed)
 
@@ -229,6 +245,11 @@ owner keeps.
   four public-access flags are on; the role trusts only EC2; the inline policy names only that
   bucket and only `GetObject`/`ListBucket`; the budget notifies at 50/80/100; the AMI comes
   from the Canonical parameter. Each with a mutation in the plan.
+- **The state bucket** (`tests/test_estado.py`, same mocks): exactly the five resources;
+  versioning on, `AES256`, the four flags, the deny-without-TLS policy on the bucket and its
+  objects; `protect` on all five and no `retain_on_delete` or `force_destroy`; the name free of
+  `boe-demo-`; the demo's `Pulumi.yaml` backend is `s3://<that name>?region=<estado's
+  aws:region>`; the estado project keeps `file://~` and `../.venv`.
 - **The script** (`tests/test_arranque.py`): the rendered template has no placeholder left,
   carries the bucket, model and base model, and passes `bash -n`; no secret appears in it.
 - **The compose merge** (`tests/test_compose.py`): `docker compose -f … -f … config` (no
@@ -241,10 +262,8 @@ owner keeps.
 - No HTTPS, login, domain or public URL: there is no inbound port.
 - No CI/CD: code reaches the instance as a bundle; a change means `preparar.sh` and `pulumi up`
   (which replaces the instance, since `user_data` changes).
-- No S3 state backend yet (DA-4: the next step).
 - No GPU, no Bedrock, no gemma4 on AWS.
 
 ## 11. Open for the owner
 
 1. After §6: is qwen 3b on this instance good enough to show, or back to A/B?
-2. The next step after this works: the Pulumi state to S3 (DA-4).
