@@ -151,9 +151,14 @@ sudo -i
 cd /opt/boe-demo/repo
 C="docker compose --env-file /opt/boe-demo/claves.env -f despliegue/docker-compose.demo.yml"
 C="$C -f despliegue/compose.aws.yml"
-time $C exec web uv run --no-sync python -m boe_agent.comandos.evaluar_preguntas \
-  "$(sed -n 's/^BOE_DEMO_MODELO=//p' /opt/boe-demo/claves.env)" desarrollo
+M=$(sed -n 's/^BOE_DEMO_MODELO=//p' /opt/boe-demo/claves.env)
+$C exec ollama ollama stop "$M"    # la web lo dejó cargado; así la carga se mide en frío
+time $C exec web uv run --no-sync python -m boe_agent.comandos.evaluar_preguntas "$M" desarrollo \
+  | tee /opt/boe-demo/medicion-desarrollo.txt
 ```
+
+Son 22 preguntas y tarda unos 15 minutos. Lo que salga queda también en
+`/opt/boe-demo/medicion-desarrollo.txt`, aunque se corte la sesión.
 
 **Mide `desarrollo`**. El tramo reservado se puntúa una sola vez por modelo y prompt: si lo
 quieres para este, es una pasada más con `reservado` en lugar de `desarrollo`, y su nota queda
@@ -166,13 +171,15 @@ sólo después mide cada una. Si la mediana en caliente pasa de 60 s, esta insta
 para enseñarla, y la elección entre A y B vuelve a ti.
 
 **Al acabar, la demo queda fría**: `evaluar_preguntas` descarga el modelo y la pregunta
-siguiente pagaría la carga. Reinicia la web, que lo calienta otra vez, y espera a que diga
-`modelo … listo`:
+siguiente pagaría la carga. Si vas a usar la demo antes de apagar, reinicia la web, que lo
+calienta otra vez, y espera a que diga `modelo … listo`:
 
 ```bash
 $C restart web
 $C logs -f web     # sale «modelo … listo» tras unos minutos; Ctrl-C deja de mirar
 ```
+
+Si apagas, no hace falta: al encender, la web lo calienta sola.
 
 **Comprobar** (diseño §7.3): con `despliegue/aws/demo.sh tunel` abierto, en
 `http://localhost:8080` cargan `/` y `/metricas`, y una pregunta en el chat (`/preguntar`)
