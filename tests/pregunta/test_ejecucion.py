@@ -107,3 +107,37 @@ def test_la_cobertura_de_un_libro(chat):
     filas = ejecucion.cobertura_de(chat, {"contratos"})
     assert filas and {f[0] for f in filas} == {"contratos"}
     assert _libre(chat)
+
+
+#: La consulta de la cobertura con medio segundo de espera delante: más que el límite
+#: que el test pone a la sesión, menos que el de la cobertura.
+_COBERTURA_LENTA = (
+    "SELECT libro, figura, numerador, denominador, poblacion"
+    " FROM v_cobertura CROSS JOIN pg_sleep(0.5)"
+    " WHERE ventana IS NULL AND libro = ANY(%s) ORDER BY libro, figura"
+)
+
+
+def _limite_de_sesion(conn, limite):
+    conn.execute(f"SET statement_timeout = '{limite}'")
+    conn.commit()
+
+
+def test_la_cobertura_tiene_su_propio_limite(chat, monkeypatch):
+    """CH-1 (2026-10-25): con enero-junio, la cobertura de `concesiones` tarda 10,3 s
+    y el rol corta a los 10. Es consulta nuestra, no del modelo: lleva su límite."""
+    _limite_de_sesion(chat, "200ms")
+    monkeypatch.setattr(ejecucion, "CONSULTA_COBERTURA", _COBERTURA_LENTA)
+    filas = ejecucion.cobertura_de(chat, {"contratos"})
+    assert filas and {f[0] for f in filas} == {"contratos"}
+    assert _libre(chat)
+
+
+def test_el_limite_de_la_cobertura_no_llega_al_sql_del_modelo(chat):
+    _limite_de_sesion(chat, "200ms")
+    ejecucion.cobertura_de(chat, {"contratos"})
+    assert chat.execute("SHOW statement_timeout").fetchone() == ("200ms",)
+    chat.rollback()
+    with pytest.raises(ErrorDeConsulta) as exc:
+        ejecucion.ejecutar(chat, "SELECT pg_sleep(0.5)")
+    assert exc.value.tipo == "tiempo"
