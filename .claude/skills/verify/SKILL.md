@@ -55,7 +55,8 @@ not in git), add this entry to its `configurations`, start it with
 
 Only one entry can hold port 8000: stop `demo-web` first if it runs. Confirm the right code is running before you read any page:
 `ps -o command= -p $(lsof -ti tcp:8000)` must show `<worktree>/.venv/bin/python`. Commands need
-no trick: `uv run` inside the worktree uses its own `.venv` (3.12, pinned by `.python-version`).
+no trick: `uv run` inside the worktree uses its own `.venv` (3.12, pinned by `.python-version`). A new
+worktree's `.venv` holds only the base dependencies, so run `uv sync --extra dev` there before `pytest`, ruff or mypy.
 
 ## Does a test guard it? A mutation check
 
@@ -109,3 +110,24 @@ is local and not in git; on a fresh machine create a `demo-web` entry that runs 
 The first start sometimes never binds port 8000 and logs nothing: stop it and start it again.
 Pages: `/`, `/metricas` (8 tables), `/cobertura`, `/retrasos`, `/buscar?q=`, `/ficha?q=` (2 tables),
 `/preguntar?q=` (chat, a few seconds per question). Drive the chat through the form at least once.
+
+## After months are loaded into 5433 and 5434 is rebuilt
+
+The coverage read that goes with every chat answer (`ejecucion.CONSULTA_COBERTURA`) scans a ledger once
+per figure, so it grows with each month loaded. Time it for each ledger as the chat role, with that role's
+10 s limit lifted for the session, and compare it with `ejecucion.LIMITE_COBERTURA` (30 s) and the pages
+role's 30 s `statement_timeout` (`despliegue/roles_demo.sql`):
+
+```bash
+docker exec -i -e PGPASSWORD=boe_demo_chat boe-demo-db-1 psql -U boe_demo_chat -d boe -h localhost <<'SQL'
+\timing on
+SET statement_timeout = '120s';
+SELECT libro, figura, numerador, denominador, poblacion FROM v_cobertura WHERE ventana IS NULL AND libro = ANY('{concesiones}') ORDER BY libro, figura;
+SELECT libro, figura, numerador, denominador, poblacion FROM v_cobertura WHERE ventana IS NULL AND libro = ANY('{contratos}') ORDER BY libro, figura;
+SQL
+```
+
+On January–June, `concesiones` took 10.3 s and `contratos` about a second or less (PROGRESS §76; timings
+move with load). A time near 30 s means the chat will show the coverage-timeout notice and the pages are
+close to their own limit. Then ask the chat one question per ledger through the form (a grants count, a
+contracts count) and check that each card shows rows and its quality lines, not that notice.
