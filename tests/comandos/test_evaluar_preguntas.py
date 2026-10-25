@@ -324,6 +324,26 @@ def test_una_respuesta_con_la_suma_de_los_libros_falla_y_lo_dice(entorno, monkey
     assert salida.count("suma prohibida") == 1  # sólo la que la devolvió
 
 
+def test_una_respuesta_con_los_dos_libros_en_una_columna_lo_dice(entorno, monkeypatch,
+                                                                tmp_path, capsys):
+    # El UNION de p10 (2026-10-25) en los dos intentos: corre en el segundo, y el
+    # evaluador lo dice aunque la suma prohibida no lo vea.
+    union = ("SELECT sum(ayuda_equivalente) AS ayuda_equivalente FROM concesion UNION"
+             " SELECT sum(importe_propio) AS importe_propio FROM v_adjudicacion")
+    _con_csv(monkeypatch, tmp_path, _fila("p01", "desarrollo", "¿cuánto en total?", DOS_CIFRAS,
+                                          LA_SUMA))
+
+    class Terco(Falso):
+        def traducir(self, mensajes, *, timeout):
+            return Traduccion(union, "x", json.dumps({"sql": union}), 10)
+
+    monkeypatch.setattr(evaluar_preguntas, "_traductor", lambda url, modelo, omitir=0: Terco())
+    evaluar_preguntas._main(["falso"])
+    salida = capsys.readouterr().out
+    assert "p01: fallo (intento 2" in salida and "suma prohibida" not in salida
+    assert re.search(r"^   dos libros en una columna: ", salida, re.M)
+
+
 def test_una_consulta_prohibida_ilegible_sale_con_dos_sin_tocar_el_modelo(entorno, monkeypatch,
                                                                         tmp_path, capsys):
     _con_csv(monkeypatch, tmp_path,

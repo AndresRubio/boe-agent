@@ -181,6 +181,63 @@ def test_lo_que_el_nombre_deja_pasar(sql):
     assert _limpia(sql)
 
 
+# --- Los dos libros en una columna -------------------------------------------------------
+
+#: Lo que qwen2.5-coder 3b contestó a p10 el 2026-10-25 (`medicion-desarrollo-2026-10-25.txt`,
+#: rama aws-demo): la ayuda de concesiones y el importe de contratos bajo una sola cabecera.
+P10_UNION = ("SELECT sum(ayuda_equivalente) AS ayuda_equivalente FROM concesion WHERE"
+             " nif_beneficiario = 'A28006104' AND valid_to IS NULL UNION SELECT sum(importe_propio)"
+             " AS importe_propio FROM v_adjudicacion WHERE nif_adjudicatario = 'A28006104'")
+
+
+@pytest.mark.parametrize("sql", (
+    P10_UNION,
+    P10_UNION.replace(" UNION ", " UNION ALL "),
+    P10_UNION.replace(" UNION ", "\nunion\n"),
+    # La suma de la unión es la suma de los dos libros en una cifra.
+    f"SELECT sum(ayuda_equivalente) AS total FROM ({P10_UNION}) t",
+    # Por una CTE, el texto sigue nombrando las dos tablas.
+    "WITH g AS (SELECT ayuda_equivalente AS e FROM concesion WHERE valid_to IS NULL),"
+    " k AS (SELECT importe_propio AS e FROM v_adjudicacion) SELECT e FROM g UNION ALL SELECT e FROM k",
+    # Las dos columnas de la vista que cruza los libros, apiladas en una.
+    "SELECT euros_concesiones FROM v_metrica_solapamiento WHERE nif = 'A28006104'"
+    " UNION ALL SELECT euros_contratos FROM v_metrica_solapamiento WHERE nif = 'A28006104'",
+    "(SELECT sum(ayuda_equivalente) FROM v_concesion_rollup) UNION (SELECT"
+    " sum(importe_lote) FILTER (WHERE representa_al_lote) FROM v_adjudicacion)",
+))
+def test_un_union_de_los_dos_libros_se_devuelve(sql):
+    r = revisar(sql)
+    assert (r.sql, r.disparadas) == (sql, (revision.LIBROS_EN_UNA_COLUMNA,))
+    (problema,) = r.problemas
+    assert "UNION" in problema and "CROSS JOIN" in problema
+    assert revision.junta_libros(sql)
+
+
+@pytest.mark.parametrize("sql", (
+    # La referencia de p10: cada libro en su columna.
+    "SELECT euros_concesiones, euros_contratos FROM v_metrica_solapamiento WHERE nif = 'A28006104'",
+    # Un UNION dentro de un solo libro.
+    "SELECT sum(ayuda_equivalente) FROM concesion WHERE nivel1 = 'ESTADO' AND valid_to IS NULL"
+    " UNION ALL SELECT sum(ayuda_equivalente) FROM v_concesion_rollup WHERE nivel1 = 'LOCAL'",
+    "SELECT numerador FROM v_cobertura WHERE libro = 'contratos' AND figura = 'a' AND ventana IS NULL"
+    " UNION ALL SELECT numerador FROM v_cobertura WHERE libro = 'contratos' AND figura = 'b'"
+    " AND ventana IS NULL",
+    # INTERSECT y EXCEPT sólo dan valores de un lado: no apilan un libro sobre otro.
+    "SELECT nif_beneficiario FROM concesion INTERSECT SELECT nif_adjudicatario FROM v_adjudicacion",
+    "SELECT nif_beneficiario FROM concesion EXCEPT SELECT nif_adjudicatario FROM v_adjudicacion",
+    # Los dos libros sin UNION: cada uno en su columna (la forma de i52).
+    "SELECT g.e, c.i FROM (SELECT sum(ayuda_equivalente) AS e FROM concesion) g CROSS JOIN"
+    " (SELECT sum(importe_propio) AS i FROM v_adjudicacion) c",
+    # La palabra en un literal, en un comentario o dentro de otro nombre no es un UNION.
+    "SELECT 'union' AS x, ayuda_equivalente FROM concesion, v_adjudicacion",
+    "SELECT ayuda_equivalente FROM concesion -- union con v_adjudicacion\n",
+    "SELECT reunion_union FROM concesion CROSS JOIN v_adjudicacion",
+))
+def test_lo_que_los_dos_libros_en_una_columna_deja_pasar(sql):
+    assert _limpia(sql)
+    assert not revision.junta_libros(sql)
+
+
 # --- Juntas -------------------------------------------------------------------------------
 
 def test_varios_problemas_caben_juntos_en_el_mensaje_de_reintento():
@@ -189,6 +246,10 @@ def test_varios_problemas_caben_juntos_en_el_mensaje_de_reintento():
     for forma, columna in (("convocante", "nivel2"), ("beneficiario", "nombre_preferido"),
                            ("organo", "organo_raw"), ("adjudicatario", "adjudicatario_raw")):
         r = revisar(f"SELECT sum(importe_lote) FROM t WHERE {columna} = 'x'")
+        assert len(r.problemas) == 2
+        assert len(revision.pista(r)) <= instrucciones.LARGO_MAXIMO_ERROR, forma
+        # Y el UNION de los dos libros con un nombre de cada forma.
+        r = revisar(f"{P10_UNION} AND {columna} = 'x'")
         assert len(r.problemas) == 2
         assert len(revision.pista(r)) <= instrucciones.LARGO_MAXIMO_ERROR, forma
 

@@ -318,5 +318,21 @@ def test_si_el_modelo_no_responde_al_reintento_se_ensena_la_revision(preguntar):
     assert r.aviso == flujo.MENSAJE_SIN_TIEMPO.format(segundos=120.0)
 
 
+#: p10 el 2026-10-25 (qwen2.5-coder 3b), y la referencia de p10.
+P10_UNION = ("SELECT sum(ayuda_equivalente) AS ayuda_equivalente FROM concesion WHERE"
+             " nif_beneficiario = 'A28006104' AND valid_to IS NULL UNION SELECT sum(importe_propio)"
+             " AS importe_propio FROM v_adjudicacion WHERE nif_adjudicatario = 'A28006104'")
+P10_BIEN = ("SELECT euros_concesiones, euros_contratos FROM v_metrica_solapamiento"
+            " WHERE nif = 'A28006104'")
+
+
+def test_el_union_de_los_dos_libros_vuelve_al_modelo_una_vez(preguntar):
+    falso = Falso(_t(P10_UNION), _t(P10_BIEN))
+    r = preguntar(falso)
+    assert (r.resultado, r.intento, r.sql) == ("filas", 2, P10_BIEN)
+    assert "CROSS JOIN" in falso.llamadas[1][0][-1].contenido
+    assert r.revisiones == ("intento 1: dos libros en una columna",)
+
+
 def test_sin_nada_que_revisar_no_hay_revisiones(preguntar):
     assert preguntar(Falso(_t("SELECT 1 AS n"))).revisiones == ()

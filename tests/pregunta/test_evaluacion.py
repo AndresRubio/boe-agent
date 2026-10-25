@@ -178,6 +178,34 @@ def test_una_columna_prohibida_igual_a_una_de_la_referencia_es_un_error():
         puntuar(_p10(), _filas(), _lector(DOS_LIBROS, prohibida=[(Decimal("16100000"),)]))
 
 
+# --- Los dos libros en una columna: lo dice, sin cambiar el acierto ----------------------
+
+#: La respuesta de qwen2.5-coder 3b a p10 el 2026-10-25, y sus dos filas en una columna.
+P10_UNION = ("SELECT sum(ayuda_equivalente) AS ayuda_equivalente FROM concesion WHERE"
+             " nif_beneficiario = 'A28006104' AND valid_to IS NULL UNION SELECT sum(importe_propio)"
+             " AS importe_propio FROM v_adjudicacion WHERE nif_adjudicatario = 'A28006104'")
+APILADAS = [(Decimal("2800552.21"),), (Decimal("16100000.00"),)]
+
+
+def test_el_union_de_p10_falla_y_lo_dice():
+    tablas = {"REF": DOS_LIBROS, P10_UNION: APILADAS, "PROHIBIDA": LA_SUMA}
+    p = puntuar(_p10(), _filas(P10_UNION), tablas.__getitem__)
+    assert not p.acierto and not p.suma_prohibida and p.libros_en_una_columna
+
+
+def test_los_dos_libros_en_una_columna_no_cambian_el_acierto():
+    # Un UNION que da las filas de la referencia sigue acertando: la marca sólo informa.
+    tablas = {"REF": [(1,)], P10_UNION: [(1,)]}
+    p = puntuar(_p("REF"), _filas(P10_UNION), tablas.__getitem__)
+    assert p.acierto and p.libros_en_una_columna
+
+
+def test_sin_union_ni_filas_no_hay_marca():
+    assert not puntuar(_p10(), _filas(), _lector(DOS_LIBROS)).libros_en_una_columna
+    p = puntuar(_p10(), Respuesta("¿?", "revisada", sql=P10_UNION), _lector(LA_SUMA))
+    assert not p.libros_en_una_columna   # sin filas, nadie vio la columna
+
+
 # --- C6: la línea de abstención ---------------------------------------------------------
 
 

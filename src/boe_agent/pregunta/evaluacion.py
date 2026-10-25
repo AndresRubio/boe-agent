@@ -9,6 +9,11 @@ Cada pregunta puede llevar además una consulta prohibida (`sql_prohibida`):
 una columna de la respuesta igual a una columna suya la hace fallar. Es el
 modo de decir que sumar dos libros que nunca se suman no es una respuesta
 aunque dé también las dos cifras (chat C1 a C8, C1).
+
+Una respuesta con filas cuyo SQL apila los dos libros con `UNION`
+(`revision.junta_libros`) lleva `libros_en_una_columna`. La marca sólo informa:
+el acierto no cambia, porque la regla de texto también marca un `UNION` que no
+mezcla nada (p10, 2026-10-25, que la suma prohibida no vio).
 """
 
 import csv
@@ -22,6 +27,7 @@ from decimal import Decimal, InvalidOperation
 from importlib import resources
 from pathlib import Path
 
+from boe_agent.pregunta import revision
 from boe_agent.pregunta.flujo import Respuesta
 
 _PAQUETE_DATOS = "boe_agent.datos"
@@ -170,6 +176,7 @@ class Puntuacion:
     acierto: bool
     primer_intento: bool
     suma_prohibida: bool = False
+    libros_en_una_columna: bool = False
 
 
 def puntuar(pregunta: Pregunta, respuesta: Respuesta,
@@ -179,6 +186,8 @@ def puntuar(pregunta: Pregunta, respuesta: Respuesta,
     enteras por `leer`, y sin ninguna columna igual a una de la consulta
     prohibida de la pregunta, si la tiene (se lee la última, tras la
     candidata; `suma_prohibida` dice que fue ella la que la hizo fallar).
+    `libros_en_una_columna` dice que las filas salieron de un `UNION` de los
+    dos libros, con referencia o sin ella, y no cambia el acierto.
 
     Lanza `ValueError` si una columna prohibida es una de la referencia."""
     suma_prohibida = False
@@ -197,8 +206,10 @@ def puntuar(pregunta: Pregunta, respuesta: Respuesta,
             comprobar_prohibida(referencia, prohibida, decimales=pregunta.decimales)
             if columna_de_la_suma_prohibida(candidata, prohibida, decimales=pregunta.decimales):
                 acierto, suma_prohibida = False, True
+    en_una_columna = (respuesta.resultado == "filas" and respuesta.sql is not None
+                      and revision.junta_libros(respuesta.sql))
     return Puntuacion(pregunta, respuesta, acierto, acierto and respuesta.intento == 1,
-                      suma_prohibida)
+                      suma_prohibida, en_una_columna)
 
 
 def linea_de_abstencion(puntuaciones) -> str:

@@ -54,12 +54,14 @@
     </div>
   </details>
   {%- endif %}
-  {%- if r.aviso or (r.resultado == "filas" and dos_libros) or r.resultado != "filas" %}
+  {%- if r.aviso or (r.resultado == "filas" and (dos_libros or libros_en_una_columna)) or r.resultado != "filas" %}
   <div class="r-llamadas">
     {%- if r.aviso %}
     <div class="llamada aviso" role="note">{{ b.icono("aviso") }}<p>{{ r.aviso | chat_texto }}</p></div>
     {%- endif %}
-    {%- if r.resultado == "filas" and dos_libros %}
+    {%- if r.resultado == "filas" and libros_en_una_columna %}
+    <div class="llamada aviso" role="note">{{ b.icono("aviso") }}<p>{{ aviso_libros_en_una_columna }}</p></div>
+    {%- elif r.resultado == "filas" and dos_libros %}
     <div class="llamada aviso" role="note">{{ b.icono("aviso") }}<p>{{ aviso_dos_libros }}</p></div>
     {%- elif r.resultado == "sin_sql" %}
     <div class="llamada info" role="note">{{ b.icono("info") }}<p>los datos no pueden contestar esta pregunta</p></div>

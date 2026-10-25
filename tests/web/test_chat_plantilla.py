@@ -14,7 +14,7 @@ from boe_agent.dominio.periodo import LINEA_DE_FECHAS
 from boe_agent.pregunta import flujo, instrucciones
 from boe_agent.pregunta.evaluacion import cargar_preguntas
 from boe_agent.web.app import (
-    AVISO_DOS_LIBROS, EJEMPLOS_DE_PREGUNTA, MENSAJE_PREGUNTA_LARGA, PLANTILLAS,
+    AVISO_DOS_LIBROS, AVISO_LIBROS_EN_UNA_COLUMNA, EJEMPLOS_DE_PREGUNTA, MENSAJE_PREGUNTA_LARGA, PLANTILLAS,
     TITULO_DEL_RESULTADO, contexto_del_chat,
 )
 from tests.web.conftest import lineas_de, partido
@@ -198,6 +198,35 @@ def test_los_dos_libros_llevan_su_aviso_dentro_de_la_tarjeta():
     html = _pintar(_filas(libros=frozenset({"concesiones", "contratos"})))
     tarjeta = _entre(html, '<article class="tarjeta respuesta">', "</article>")
     assert '<div class="llamada aviso" role="note">' in tarjeta and AVISO_DOS_LIBROS in tarjeta
+    assert AVISO_LIBROS_EN_UNA_COLUMNA not in tarjeta
+
+
+#: La respuesta de qwen2.5-coder 3b a p10 el 2026-10-25: dos libros bajo una cabecera.
+P10_UNION = ("SELECT sum(ayuda_equivalente) AS ayuda_equivalente FROM concesion WHERE"
+             " nif_beneficiario = 'A28006104' AND valid_to IS NULL UNION SELECT sum(importe_propio)"
+             " AS importe_propio FROM v_adjudicacion WHERE nif_adjudicatario = 'A28006104'")
+
+
+@pytest.mark.parametrize("libros", (
+    frozenset({"concesiones", "contratos"}),
+    # Una columna `libro` que dice un solo libro manda en `libros_leidos`; el texto, no.
+    frozenset({"concesiones"}),
+))
+def test_los_dos_libros_en_una_columna_llevan_su_propio_aviso(libros):
+    r = _filas(sql=P10_UNION, columnas=("ayuda_equivalente",),
+               filas=((Decimal("2800552.21"),), (Decimal("16100000.00"),)),
+               libros=libros, intento=2)
+    tarjeta = _entre(_pintar(r), '<article class="tarjeta respuesta">', "</article>")
+    llamadas = _entre(tarjeta, '<div class="r-llamadas">', '<div class="tabla-desliza">')
+    assert _texto(llamadas) == AVISO_LIBROS_EN_UNA_COLUMNA
+    assert AVISO_DOS_LIBROS not in tarjeta      # el suyo lo dice ya, y más claro
+    # La columna sigue en la tarjeta: el aviso no quita la respuesta (C12, diseño §3, 5).
+    assert "16100000" in _texto(tarjeta).replace(".", "").replace(",", "")
+
+
+def test_sin_filas_el_union_no_lleva_el_aviso_de_la_columna():
+    r = flujo.Respuesta("¿?", "revisada", sql=P10_UNION, error="UNION…", modelo="falso")
+    assert AVISO_LIBROS_EN_UNA_COLUMNA not in _pintar(r)
 
 
 # --- B8 y B10: la tarjeta acaba con el periodo de los datos ----------------------------
