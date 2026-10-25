@@ -92,7 +92,8 @@ are absent from `organo`** in `information_schema.columns` and both of `Q2826000
 and both of its NUTS (`ES300`, `ES511`) are retained in `organo_grafia`; **two current rows
 sharing a `nif_organo` with two different non-null `departamento_codigo` raise
 `OrganoIncoherente` and write nothing**, asserted against the database as well as against
-the exception; **an unmapped departamento yields `dominio_politica = 0`**, a row that
+the exception *(2026-10-25, `PROGRESS.md` §76: only when the codes lead to different
+`dominio_politica`; codes of one domain write a NULL department)*; **an unmapped departamento yields `dominio_politica = 0`**, a row that
 exists, and a mapped share printed as `n/m [órganos vigentes]` and never over `contratos
 vigentes`, which is a different claim; **the CSV keys on the code**, so renaming a row's
 `departamento_nombre` to nonsense still maps and a `finalidad` the `finalidades` array does

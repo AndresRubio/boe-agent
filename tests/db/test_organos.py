@@ -307,6 +307,20 @@ class TestElDepartamentoSeRechazaNoSeArbitra:
         assert _uno(conn, "SELECT count(*) FROM organo") == 0
         assert _uno(conn, "SELECT count(*) FROM organo_grafia") == 0
 
+    def test_el_mensaje_nombra_los_dominios_que_chocan(self, conn):
+        # `9586` es Transportes (16) y `4335` Sanidad (9): dos dominios, así
+        # que el dinero tendría dos áreas posibles y la guarda sigue en pie.
+        _sembrar_contratos(
+            conn,
+            [
+                ("Q2801660H", "ADIF - Presidencia", "ES300", "9586", "Adif"),
+                ("Q2801660H", "ADIF - Presidencia", "ES300", "4335", "Adif"),
+            ],
+        )
+        with pytest.raises(OrganoIncoherente) as excinfo:
+            proyectar_organos(conn)
+        assert "dominio" in str(excinfo.value)
+
     def test_un_departamento_ausente_no_contradice_al_publicado(self, conn):
         _sembrar_contratos(
             conn,
@@ -317,6 +331,69 @@ class TestElDepartamentoSeRechazaNoSeArbitra:
         )
         proyectar_organos(conn)
         assert _uno(conn, "SELECT departamento_codigo FROM organo") == "9586"
+
+
+#: Un código que ningún ministerio lleva, sintético a propósito: hace falta un
+#: segundo código sin fila en el CSV junto a `DEPARTAMENTO_SIN_MAPEAR`, y uno
+#: real podría ganar fila el día que alguien la rellene.
+DEPARTAMENTO_SIN_MAPEAR_SINTETICO = "0000"
+
+
+class TestVariosDepartamentosDelMismoDominio:
+    """Medido el 2026-10-25 sobre enero-junio de 2025 en 5433: `S2800568D`
+    publica `9589` (Economía) en dos contratos y `9595` (Transformación
+    Digital) en uno. Ninguno de los dos tiene fila en el CSV, así que el
+    dominio es 0 con cualquiera de ellos y no hay dinero que atribuir mal."""
+
+    def test_dos_codigos_sin_mapear_dejan_el_departamento_vacio(self, conn):
+        _sembrar_contratos(
+            conn,
+            [
+                ("S2800568D", "Junta de Contratación", "ES300",
+                 DEPARTAMENTO_SIN_MAPEAR, "Uno"),
+                ("S2800568D", "Secretaría General", "ES300",
+                 DEPARTAMENTO_SIN_MAPEAR_SINTETICO, "Otro"),
+            ],
+        )
+        resultado = proyectar_organos(conn)
+        assert _uno(conn, "SELECT departamento_codigo FROM organo") is None
+        assert _uno(conn, "SELECT dominio_politica FROM organo") == 0
+        # Los dos códigos siguen a la vista, cada uno en su grafía.
+        assert _uno(
+            conn,
+            "SELECT array_agg(departamento_codigo_raw ORDER BY departamento_codigo_raw) "
+            "FROM organo_grafia",
+        ) == sorted([DEPARTAMENTO_SIN_MAPEAR, DEPARTAMENTO_SIN_MAPEAR_SINTETICO])
+        assert resultado.organos_con_varios_departamentos == (
+            ("S2800568D",
+             tuple(sorted([DEPARTAMENTO_SIN_MAPEAR, DEPARTAMENTO_SIN_MAPEAR_SINTETICO])),
+             0),
+        )
+        cuota = resultado.cuota_varios_departamentos
+        assert (cuota.numerador, cuota.denominador) == (1, 1)
+        assert "órganos vigentes" in cuota.poblacion
+
+    def test_dos_codigos_del_mismo_dominio_mapeado_conservan_el_dominio(self, conn):
+        # `9575` y `9586` mapean los dos a 16 en el CSV publicado. El
+        # dominio sale del conjunto de códigos, no de un departamento vacío:
+        # `dominio_de(None)` daría 0 y borraría un área que sí se conoce.
+        _sembrar_contratos(
+            conn,
+            [
+                ("Q2801660H", "ADIF - Presidencia", "ES300", "9575", "Uno"),
+                ("Q2801660H", "ADIF - Presidencia", "ES300", "9586", "Otro"),
+            ],
+        )
+        resultado = proyectar_organos(conn)
+        assert _uno(conn, "SELECT departamento_codigo FROM organo") is None
+        assert _uno(conn, "SELECT dominio_politica FROM organo") == 16
+        assert resultado.cuota_con_dominio.numerador == 1
+
+    def test_un_solo_departamento_no_entra_en_la_lista(self, conn):
+        _sembrar_contratos(conn, COMPRADORES_MEDIDOS)
+        resultado = proyectar_organos(conn)
+        assert resultado.organos_con_varios_departamentos == ()
+        assert resultado.cuota_varios_departamentos.numerador == 0
 
 
 class TestElDominioDesconocidoSeCuenta:

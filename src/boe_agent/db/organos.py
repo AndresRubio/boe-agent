@@ -15,8 +15,9 @@ Invariantes:
   cuota de cobertura la que lo hace visible.
 - Un resultado vacío o menguado es un error: no se escribe nada y no hay
   bandera para saltárselo.
-- Un `departamento_codigo` en conflicto dentro de un órgano se rechaza; no
-  se arbitra.
+- Varios `departamento_codigo` dentro de un órgano se rechazan si llevan a
+  dominios distintos; no se arbitra. Si llevan al mismo, el órgano se
+  escribe con el departamento vacío, ese dominio, y su NIF en la salida.
 - Transacción: del llamante.
 
 Spec: `docs/superpowers/specs/2026-09-22-unidad-s7-organo-design.md`.
@@ -97,14 +98,19 @@ class DimensionMenguada(ErrorIngesta):
 
 
 class OrganoIncoherente(ErrorIngesta):
-    """Dos filas vigentes con el mismo `nif_organo` traen dos
-    `departamento_codigo` distintos. No se escribe nada, y la transacción
-    del llamante sigue viva: se lanza antes de tocar la base.
+    """Las filas vigentes de un mismo `nif_organo` traen varios
+    `departamento_codigo` que llevan a `dominio_politica` distintos. No se
+    escribe nada, y la transacción del llamante sigue viva: se lanza antes
+    de tocar la base.
 
-    Por qué no se arbitra: medido, el conflicto es 0 de 26 y 0 de 18, así
-    que no hay distribución sobre la que calibrar un criterio. Elegir uno
-    de los dos en silencio publicaría una atribución de dinero a un
-    ministerio que nadie ha comprobado; el umbral es cualquier desacuerdo."""
+    Por qué no se arbitra: elegir un código en silencio publicaría una
+    atribución de dinero a un área de política pública que nadie ha
+    comprobado. Por qué sólo cuando los dominios difieren: el departamento
+    del órgano no se publica en ninguna vista, sólo su dominio, así que dos
+    códigos del mismo dominio no mueven un euro de área. El primer caso
+    real (`S2800568D`, `9589` y `9595`, ambos sin fila en el CSV) apareció
+    al cargar marzo-junio de 2025; hasta entonces el conflicto era 0 de 26
+    y 0 de 18."""
 
 
 class Cuota(NamedTuple):
@@ -132,10 +138,12 @@ class Cuota(NamedTuple):
 
 
 class ResultadoOrganos(NamedTuple):
-    """El reparto de una pasada, con las siete cuotas que publica:
+    """El reparto de una pasada, con las ocho cuotas que publica:
     `cuota_cobertura`, `cuota_contratos_con_organo`, `cuota_nif_valido`,
     `cuota_con_dominio`, `cuota_con_varias_grafias`,
-    `cuota_retenidos_a_cero` y `cuota_dominios_distintos`.
+    `cuota_retenidos_a_cero`, `cuota_dominios_distintos` y
+    `cuota_varios_departamentos`, más la lista de los órganos que cuenta
+    la última, cada uno con sus códigos y su dominio.
 
     Las dos primeras son dos y no una a propósito: `nif_organo` es
     nullable, y fundirlas publicaría el 100 % sobre una tabla donde una
@@ -157,6 +165,8 @@ class ResultadoOrganos(NamedTuple):
     cuota_con_varias_grafias: Cuota
     cuota_retenidos_a_cero: Cuota
     cuota_dominios_distintos: Cuota
+    cuota_varios_departamentos: Cuota
+    organos_con_varios_departamentos: tuple[tuple[str, tuple[str, ...], int], ...]
 
 
 _Grafia = tuple[str, str | None, str | None, str | None]
@@ -300,8 +310,9 @@ def _grafias_almacenadas(conn: psycopg.Connection) -> dict[tuple[str, str], int]
 
 def _plegar(agregado: list[tuple]) -> dict[str, _Organo]:
     """Del agregado de cuádruples crudos a los órganos, por su NIF
-    publicado. Lanza `OrganoIncoherente` si dentro de uno hay dos
-    `departamento_codigo` distintos. No toca la base y no sale a la red.
+    publicado. Lanza `OrganoIncoherente` si dentro de uno hay códigos de
+    departamento que llevan a dominios distintos. No toca la base y no sale
+    a la red.
 
     Por qué se ordena aquí y no en SQL: `ORDER BY` depende de la colación
     de la base, así que la misma tabla proyectada en dos bases daría dos
@@ -316,27 +327,30 @@ def _plegar(agregado: list[tuple]) -> dict[str, _Organo]:
             organo.codigos.add(dep_codigo)
         organo.grafias[(nombre, nuts, dep_codigo, dep_raw)] = veces
     for organo in organos.values():
-        _exigir_un_solo_departamento(organo)
+        _exigir_un_solo_dominio(organo)
     return dict(sorted(organos.items()))
 
 
-def _exigir_un_solo_departamento(organo: _Organo) -> None:
-    """Lanza `OrganoIncoherente` si `organo` reúne más de un
-    `departamento_codigo` distinto entre sus filas vigentes. No toca la
-    base.
+def _exigir_un_solo_dominio(organo: _Organo) -> None:
+    """Lanza `OrganoIncoherente` si los `departamento_codigo` de `organo`
+    llevan a más de un `dominio_politica`. No toca la base.
 
-    Por qué: dos departamentos dentro del mismo NIF no tienen un valor
-    correcto que elegir sin arbitrar, y el `dominio_politica` que sale de
-    ellos atribuye dinero a un área de política pública."""
-    if len(organo.codigos) <= 1:
+    Por qué el dominio y no el código: es el dominio lo que atribuye dinero
+    a un área de política pública. Dos códigos que dan el mismo no tienen
+    nada que arbitrar; dos que dan dominios distintos no tienen un valor
+    correcto que elegir."""
+    dominios = {dominio_de(codigo) for codigo in organo.codigos}
+    if len(dominios) <= 1:
         return
-    encontrados = ", ".join(sorted(organo.codigos))
+    encontrados = ", ".join(
+        f"{codigo} (dominio {dominio_de(codigo)})" for codigo in sorted(organo.codigos)
+    )
     raise OrganoIncoherente(
         f"el órgano {organo.nif} sostiene {len(organo.codigos)} valores "
-        f"distintos de departamento_codigo en sus filas vigentes: "
-        f"{encontrados}. No se escribe nada y no se arbitra: elegir uno "
-        f"publicaría una atribución de dinero a un área de política "
-        f"pública que nadie ha comprobado"
+        f"distintos de departamento_codigo en sus filas vigentes, de "
+        f"{len(dominios)} dominios distintos: {encontrados}. No se escribe "
+        f"nada y no se arbitra: elegir uno publicaría una atribución de "
+        f"dinero a un área de política pública que nadie ha comprobado"
     )
 
 
@@ -416,7 +430,7 @@ def _upsert_organos(conn: psycopg.Connection, organos: dict[str, _Organo]) -> No
                 {
                     "nif": organo.nif,
                     "departamento": _departamento_de(organo),
-                    "dominio": dominio_de(_departamento_de(organo)),
+                    "dominio": _dominio_del_organo(organo),
                     "veces": organo.veces,
                     "importe": organo.importe,
                     "grafias": len(organo.grafias),
@@ -428,12 +442,27 @@ def _upsert_organos(conn: psycopg.Connection, organos: dict[str, _Organo]) -> No
 
 def _departamento_de(organo: _Organo) -> str | None:
     """El único `departamento_codigo` del órgano, o `None` si ninguna de
-    sus filas lo publicó. No toca la base.
+    sus filas lo publicó o si publicaron varios. No toca la base.
 
-    Por qué no arbitra: `_exigir_un_solo_departamento` ya ha corrido sobre
-    todos los órganos, así que aquí el conjunto tiene como mucho un
-    elemento y `next` no elige entre nada."""
-    return next(iter(organo.codigos), None)
+    Por qué `None` con varios: `_exigir_un_solo_dominio` ya ha corrido, así
+    que todos llevan al mismo dominio, pero quedarse con uno sería elegir
+    un ministerio. Los códigos siguen en `organo_grafia`."""
+    if len(organo.codigos) != 1:
+        return None
+    return next(iter(organo.codigos))
+
+
+def _dominio_del_organo(organo: _Organo) -> int:
+    """El `dominio_politica` del órgano: el de sus códigos, que tras
+    `_exigir_un_solo_dominio` es uno solo, o el de ningún código si no
+    publicó ninguno. No toca la base.
+
+    Por qué no `dominio_de(_departamento_de(organo))`: con varios códigos el
+    departamento es `None`, y `dominio_de(None)` daría el centinela de sin
+    mapear aunque los códigos sí mapeen."""
+    if not organo.codigos:
+        return dominio_de(None)
+    return dominio_de(min(organo.codigos))
 
 
 def _retener_organos_a_cero(conn: psycopg.Connection, nifs: list[str]) -> None:
@@ -505,12 +534,12 @@ def _retener_grafias_a_cero(
 
 def proyectar_organos(conn: psycopg.Connection) -> ResultadoOrganos:
     """Recomputa la dimensión entera desde `contrato` vigente y devuelve el
-    reparto con sus siete cuotas (ver `ResultadoOrganos`).
+    reparto con sus ocho cuotas (ver `ResultadoOrganos`).
 
     Exige `conn.autocommit is False`. Transacción: del llamante, que
     también suelta el candado; esta función no comitea ni deshace. Las
-    tres guardas -- departamento en conflicto, dimensión vacía y dimensión
-    menguada -- corren antes de escribir nada. Lanza `OrganoIncoherente`,
+    tres guardas -- departamentos de dominios distintos, dimensión vacía
+    y dimensión menguada -- corren antes de escribir nada. Lanza `OrganoIncoherente`,
     `DimensionVacia` o `DimensionMenguada`. No sale a la red.
 
     Por qué sobre toda la tabla vigente y no sobre una ventana: los
@@ -557,9 +586,14 @@ def proyectar_organos(conn: psycopg.Connection) -> ResultadoOrganos:
     _upsert_grafias(conn, organos)
     _retener_grafias_a_cero(conn, grafias_a_cero)
 
-    dominios = {dominio_de(_departamento_de(o)) for o in organos.values()}
-    con_dominio = sum(1 for d in map(_departamento_de, organos.values())
-                      if dominio_de(d) != DOMINIO_SIN_MAPEAR)
+    dominios = {_dominio_del_organo(o) for o in organos.values()}
+    con_dominio = sum(1 for o in organos.values()
+                      if _dominio_del_organo(o) != DOMINIO_SIN_MAPEAR)
+    varios = tuple(
+        (o.nif, tuple(sorted(o.codigos)), _dominio_del_organo(o))
+        for o in organos.values()
+        if len(o.codigos) > 1
+    )
     con_nif_valido = sum(1 for nif in organos if CIF.match(nif))
     con_varias = sum(1 for o in organos.values() if len(o.grafias) > 1)
     cubiertos = sum(o.veces for o in organos.values())
@@ -588,4 +622,6 @@ def proyectar_organos(conn: psycopg.Connection) -> ResultadoOrganos:
         cuota_dominios_distintos=Cuota(
             len(dominios), len(organos), POBLACION_ORGANOS
         ),
+        cuota_varios_departamentos=Cuota(len(varios), len(organos), POBLACION_ORGANOS),
+        organos_con_varios_departamentos=varios,
     )

@@ -2174,6 +2174,112 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 76. March–June 2025 in production, and `organos` accepts several departments of one domain. Loaded 2026-10-25, branch `organos-mismo-dominio` (cut from `main` `14ce5d7`)
+
+On 2026-10-25 the owner asked Claude to "ingest more remaining data until June included". Claude ran every
+step on 5433, the live ones included, at that word: a `pg_dump` first
+(`despliegue/datos/boe-5433-antes-de-marzo-junio.dump`, git-ignored), then both queues, the projections and the
+recomputes. One recompute, `organos`, refused to write, and the owner chose how to narrow its guard. No
+migration: 5433 is still at `0039`. The demo copy on 5434 was not touched and still holds January–February.
+
+| Stage | Wall clock | Result |
+|---|---|---|
+| `cola encolar bdns 2025-03-01 2025-06-30` | — | 122/122 nuevas |
+| `cola procesar bdns --maximo 122` | ~15.5 min (14:27:01 → 14:42:30 UTC) | 122/122 `hecho`, 1 attempt each, 461 pages, 0 `fallido`, 0 `dead_letter` |
+| `cola encolar boe` + `cola procesar boe --maximo 122`, in parallel with BDNS | ~80 min (14:27:24 → 15:47:43 UTC) | 122/122 `hecho`, 1 attempt each |
+| `proyeccion 2025-03-01 2025-06-30` | ~63 s | 342,712 read, **342,623 nuevas, 89 cuarentenados**, 0 fallos |
+| `entidades` | seconds | 123,986 new, 58,667 updated, 2 retained; 91,236/91,236 counts conserved |
+| `convocantes` | seconds | 722 new, 1,485 current; 433,859/433,859 grants with a payer |
+| `rutas` | seconds | `regex-v1`: 16,461 new, 3,163 unchanged, 19,624 in all |
+| `proyeccion_boe 2025-03-01 2025-06-30` | ~13 s | 92 windows, 4,635 documents, 2,979 formalizations, **3,599 contracts, 8 quarantined**; exit 1 (below the quota, not a clean range) |
+| `organos` (`main`) | — | **`OrganoIncoherente`** on `S2800568D`, nothing written |
+| `organos` (this branch) | seconds | 327 current, 142 new, 185 updated; 1 with several departments of one domain |
+| `cobertura`, `metricas`, both `--completitud` over 2025-01-01..2025-06-30 | seconds | exit 0; 0 of 181 days never attempted on either source |
+
+### What the sources contain, March to June
+
+**BDNS: 3,856,268 records received, stored equals declared on all 122 days** (the latest fetch of each page, summed
+per day, against `conteos_dia.total_elements`). **342,712 are organisations: 8.887%**, against February's 3.159%. The
+largest day is 2025-03-18, 431,602 records. Grants by award month:
+
+| month | records declared | grants | share | `ayuda_equivalente` | no NIF | its `ayuda_equivalente` |
+|---|---|---|---|---|---|---|
+| 2025-03 | 1,519,159 | 65,466 | 4.309% | €1,982,387,618.90 | 1,274 | €29,617,747.42 |
+| 2025-04 | 766,029 | 67,856 | 8.858% | €1,520,501,204.52 | 398 | €47,020,589.03 |
+| 2025-05 | 743,274 | 106,568 | 14.338% | €2,876,161,218.34 | 140 | €46,950,881.95 |
+| 2025-06 | 827,806 | 102,733 | 12.410% | €3,702,068,573.16 | 292 | €11,234,031.72 |
+
+Ledger-wide, January–June: **433,859 current grants**, €14,926,210,730.76 `ayuda_equivalente`, 5,486 of them
+(1.264%) with no NIF carrying €224,849,456.64 (1.506% of the money).
+
+**BOE: 4,739 documents for March–June** in `l0_documentos` (6,554 in all), 92 publishing days and 30 empty ones
+(18 Sundays without an edition, 12 days with an edition and no section 5A). Contracts by publication month, money
+once per lot:
+
+| month | contracts | announcements | money, once per lot |
+|---|---|---|---|
+| 2025-03 | 821 | 622 | €564,923,696.36 |
+| 2025-04 | 841 | 715 | €1,150,030,107.69 |
+| 2025-05 | 905 | 773 | €5,185,246,236.20 |
+| 2025-06 | 1,032 | 861 | €1,117,579,112.54 |
+
+January and February still read €2,029,756,308.06, as after §41. May is mostly two MUFACE lots,
+`BOE-B-2025-17606` (€2,366,116,063.26) and `BOE-B-2025-17466` (€1,935,913,142.67): 83% of the month.
+**5,247 current contracts** January–June. The database is 666 MB, far under the ~14 GB the year was costed at.
+
+### The quarantines
+
+- **BDNS, 89 rows, all `valor_fuera_de_rango` on `beneficiario`.** Each is an organisation whose published name
+  has an asterisk after the start, in the shape `NIF NAME … *`; 80 come from 4 calls, and the largest days are
+  2025-03-25 (45 rows) and 2025-04-09 (30). `concesion_beneficiario_no_enmascarado` refuses an asterisk anywhere, so the
+  parser quarantines it. This is D6-9's case (150 such rows on 2025-11-03); they stay quarantined until that
+  decision. `cobertura`: 89/433,948 = 0.021%. They are BDNS's first quarantines on 5433.
+- **BOE, 8 announcements, all `sin_adjudicatarios`.** Seven award and carry no `Adjudicatarios` block
+  (`BOE-B-2025-12874`, `-15286`, `-15450`, `-15636`, `-16216`, `-21510`, `-21582`); one, `BOE-B-2025-17982`,
+  names the awardee `B79386991` twice in lot 1. `cobertura`: 8/4,217 = 0.190%.
+
+### `organos`: several departments of one domain
+
+`S2800568D` publishes `9589` (Ministerio de Economía, Comercio y Empresa, through the Junta de Contratación del
+Ministerio de Asuntos Económicos y Transformación Digital, 2 contracts) and `9595` (Ministerio para la
+Transformación Digital y de la Función Pública, through the Secretaría General de Administración Digital, 1
+contract, February). The two ministries were one before the 2023 split. S7's rule C5 refused any disagreement
+(measured 0 of 26 and 0 of 18 when it was written), so the dimension stopped at February.
+
+Neither code has a row in `dominio_politica.csv`, so both give domain 0, and no view reads
+`organo.departamento_codigo`: the views read `dominio_politica`. The owner chose to narrow the rule:
+
+- `OrganoIncoherente` fires only when a buyer's codes lead to **different domains**; the message names each code
+  with its domain.
+- Codes of one domain write the buyer with `departamento_codigo` NULL and that domain, taken from the codes
+  (`_dominio_del_organo`), because `dominio_de(None)` would give 0 even when both codes map. The codes stay in
+  `organo_grafia`.
+- `ResultadoOrganos` gains `cuota_varios_departamentos` and `organos_con_varios_departamentos`, and the command
+  prints `con varios departamentos del mismo dominio: n/m [órganos vigentes ...]` with one line per NIF:
+  `S2800568D: 9589, 9595 -> departamento vacío, dominio 0`.
+
+Tests: four in `tests/db/test_organos.py` (two unmapped codes, `9575` and `9586` that both map to 16, a single
+code not listed, the message naming domains) and one in `tests/comandos/test_organos.py`. Mutations re-run with
+`tests.apoyo.mutar`: refusing on the codes again, taking the domain from the empty department, and keeping one of
+several codes each turn tests red. Suite: 4,515 passed. The S7 design (§4.2, C5) and
+`storage/IMPLEMENTATION-ORDER.md` carry a dated note.
+
+### What moved
+
+- **Money without an entity type rose to 5.366%** (788,893,405.43/14,701,361,274.12), from 1.190% after §38. 73
+  untyped `Q` NIFs each hold at least €1M, €573,067,439 of the `Q` gap's €655,865,963. §38's rule (type every
+  untyped `Q` with ≥ €1M through `datos/tipo_entidad_excepciones.csv`) has not been run for these months.
+- The buyer → domain map (DP-map) has 7 rows against 327 buyers; `cobertura` prints `comprador sin dominio
+  mapeado: 220/327`.
+- March is the third month P5-v2 asked for: `regex-v1` has not been scored on it.
+
+### Open for the owner
+
+- July–December (the rest of O-2).
+- The `Q` list for March–June, D6-9 for the 89 rows, and re-rolling 5434 with the new months.
+
+---
+
 ## 75. Two ledgers in one column: a `UNION` of grants and contracts goes back to the model and carries its own warning. Done 2026-10-25, branch `libros-en-una-columna` (cut from `main` `4a0d0ac`)
 
 On 2026-10-25 the AWS instance's model (qwen2.5-coder 3b, fingerprint `27f0f04ff1fd`) answered p10, "¿Cuánto

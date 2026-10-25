@@ -19,8 +19,9 @@ from boe_agent.db.organos import ResultadoOrganos, proyectar_organos
 
 
 def _informar(resultado: ResultadoOrganos) -> None:
-    """Imprime por pantalla el reparto y las siete cuotas del resultado,
-    cada una con su denominador y el nombre de su población. No devuelve
+    """Imprime por pantalla el reparto y las ocho cuotas del resultado,
+    cada una con su denominador y el nombre de su población, y bajo la
+    última una línea por órgano con varios departamentos. No devuelve
     nada, no toca la base y no sale a la red.
 
     Por qué: se imprime `numerador/denominador` y **después** el
@@ -45,6 +46,8 @@ def _informar(resultado: ResultadoOrganos) -> None:
         ("con varias grafías", resultado.cuota_con_varias_grafias),
         ("retenidos a cero", resultado.cuota_retenidos_a_cero),
         ("dominios distintos", resultado.cuota_dominios_distintos),
+        ("con varios departamentos del mismo dominio",
+         resultado.cuota_varios_departamentos),
     ):
         porcentaje = (
             "sin denominador" if cuota.porcentaje is None else f"{cuota.porcentaje:.3f}%"
@@ -52,6 +55,11 @@ def _informar(resultado: ResultadoOrganos) -> None:
         print(
             f"  {etiqueta}: {cuota.numerador}/{cuota.denominador} = "
             f"{porcentaje}  [{cuota.poblacion}]"
+        )
+    for nif, codigos, dominio in resultado.organos_con_varios_departamentos:
+        print(
+            f"    {nif}: {', '.join(codigos)} -> departamento vacío, "
+            f"dominio {dominio}"
         )
 
 
