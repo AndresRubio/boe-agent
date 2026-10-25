@@ -2301,10 +2301,37 @@ counts conserved): **money without a type 222,374,682.83/14,701,361,274.12 = 1.5
 D-1, the owner's), `Q` €89,347,240.05 (1,885 NIFs, all below €1M but the three above), `N` €16,881,399.53, `W`
 €1,233,582.72, and €5,001.32 without a legal form. Suite: 4,515 passed.
 
+### The demo copy on 5434, rebuilt with January–June, added 2026-10-25
+
+At the owner's word, `despliegue/LEEME.md`'s procedure: the old dump kept as
+`despliegue/datos/boe_demo-enero-febrero.dump`, a new `pg_dump -Fc --exclude-table=chunk` of 5433 into
+`boe_demo.dump` (98 MB, from 22 MB), then `down -v` and `up -d db`. Healthy after about 60 s with no restore error.
+The copy matches 5433: 433,859 current grants, 5,247 current contracts, 39 migrations, award dates
+2025-01-01..2025-06-30. The roles came from `roles_demo.sql` on `main`. The web ran from `.claude/launch.json`
+(`demo-web`, `boe-demo-gemma4:27f0f04ff1fd`, no new bake: since §62 the prompt names no period).
+
+The pages, through the web on 127.0.0.1:8000: every one answers 200 and the browser console shows no error. The home
+page lists the six BDNS months at 31/31, 28/28, 31/31, 30/30, 31/31, 30/30 and 155 BOE days with a summary up to
+2025-06-30, none incomplete. `/ficha/Q3018001B` shows `tipo administracion` and €190,179,077.40 dated
+2025-02-27..2025-06-27; `/metricas?desde=2025-03&hasta=2025-06` states its period and its four swept months.
+They are slower than before, timed once each with `curl`: `/metricas` 18.9 s (18.1 s with a period), `/ficha` about
+13 s, `/retrasos` 11.9 s, `/cobertura` 7.4 s (13.8 s with a period). The pages role's `statement_timeout` is 30 s.
+
+**The chat breaks on every answer that reads grants.** Asked "¿Cuántas concesiones vigentes tienen fecha de concesión
+en junio de 2025?", the model wrote the right SQL, which runs in 94 ms as `boe_demo_chat` and gives 102,733. The card
+then said "la base de la demo no responde" (`chat.pregunta`, `resultado` `error`, 13.28 s). The cause is the step
+after the query: `ejecucion.cobertura_de` reads `v_cobertura`'s windowless rows for the ledgers the answer used, and
+for `concesiones` that read now takes 10.3 s, over the chat role's 10 s `statement_timeout`. `QueryCanceled` is a
+`psycopg.OperationalError`, so `flujo` reports it as the database being down. No figure dominates: timed one by one,
+the 17 `concesiones` figures take 0.24 to 1.62 s each, because each one scans the whole ledger. The cost grows with
+every month loaded, so July–December would also push the pages toward their 30 s. Not fixed: it is the owner's call
+(CH-1 in `pendientes.md`).
+
 ### Open for the owner
 
 - July–December (the rest of O-2).
-- D6-9 for the 89 rows, and re-rolling 5434 with the new months.
+- D6-9 for the 89 rows.
+- CH-1: the chat's coverage read over its 10 s limit, and the pages' latency.
 
 ---
 

@@ -39,8 +39,8 @@ This section is the state as of the last commit that touched this file
 - 5433 holds BDNS and BOE for January–June 2025 (433,859 current grants, 5,247 contracts,
   89 grants and 8 announcements quarantined; loaded 2026-10-25 at the owner's word, §76;
   measured in [`hechos-medidos.md`](docs/superpowers/specs/hechos-medidos.md)). July–December
-  are not loaded; loading them is the owner's call. 5434, the demo copy, still holds
-  January–February.
+  are not loaded; loading them is the owner's call. 5434, the demo copy, was rebuilt from
+  it the same day; there the chat fails on answers that read grants (CH-1 in `pendientes.md`).
 - What waits, and every open owner decision: [`pendientes.md`](docs/superpowers/specs/pendientes.md),
   the one register. The 2026-10-15 review's spec gaps (its A items: BDNS convocatorias and
   `finalidad`, awardees in `entidad`, …) are not built and wait there for the owner's ranking;
