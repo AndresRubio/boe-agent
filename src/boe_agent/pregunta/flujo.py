@@ -28,6 +28,8 @@ Invariantes:
   el primero tal cual, con `MENSAJE_SIN_TIEMPO` como aviso.
 - Nunca se cancela una consulta en marcha desde aquí: toda cancelación se lee
   como `"tiempo"` (el `statement_timeout` del rol es el único reloj de Postgres).
+- Una cobertura que pasa de `LIMITE_COBERTURA` no tira la respuesta: las filas se quedan,
+  sin cobertura, y `aviso` dice el límite (`MENSAJE_COBERTURA_LENTA`).
 - Una conexión perdida no se reintenta: llega como `psycopg.OperationalError`
   crudo (los dos `ROLLBACK` de `ejecucion` fallan) y acaba en `MENSAJE_BASE_CAIDA`.
 - Ninguna cifra sale del modelo: `explicacion` se enseña como lo que hace la
@@ -40,6 +42,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 import psycopg
+from psycopg import errors
 
 from boe_agent.pregunta import coste, ejecucion, guarda, instrucciones, libros, revision
 from boe_agent.pregunta.traductor import ModeloNoResponde, SalidaNoValida
@@ -52,6 +55,10 @@ MENSAJE_SIN_TIEMPO = (
     "no quedó tiempo para reintentar: el presupuesto de {segundos:.0f} s se acabó"
 )
 MENSAJE_BASE_CAIDA = "la base de la demo no responde"
+MENSAJE_COBERTURA_LENTA = (
+    "las filas son las de la consulta, pero la cobertura de los datos no se pudo leer"
+    " dentro del límite de {limite}: no se enseñan las cifras de calidad de los datos"
+)
 
 
 @dataclass(frozen=True)
@@ -152,10 +159,17 @@ def preguntar(pregunta: str, *, traductor, conectar_chat: Callable[[], psycopg.C
             r = ejecucion.ejecutar(conn, sql)
             # El plan ya está leído: `libros` no vuelve a Postgres por él.
             leidos = libros.libros_leidos(r.columnas, r.filas, sql, lambda: plan)  # noqa: B023 -- se llama aquí mismo
-            cobertura = ejecucion.cobertura_de(conn, leidos) if leidos else ()
+            cobertura: tuple[tuple, ...] = ()
+            aviso = None
+            try:
+                cobertura = ejecucion.cobertura_de(conn, leidos) if leidos else ()
+            except errors.QueryCanceled:
+                # `QueryCanceled` es un `OperationalError`: sin este `except` la cobertura
+                # lenta se leería como base caída y tiraría las filas, que están bien.
+                aviso = MENSAJE_COBERTURA_LENTA.format(limite=ejecucion.LIMITE_COBERTURA)
             ultima = replace(base, resultado="filas", explicacion=t.explicacion, sql=sql,
                              columnas=r.columnas, filas=r.filas, hay_mas=r.hay_mas,
-                             libros=leidos, cobertura=cobertura, intento=intento)
+                             libros=leidos, cobertura=cobertura, aviso=aviso, intento=intento)
             break
         except ejecucion.ErrorDeConsulta as exc:
             es_tiempo = exc.tipo == "tiempo"

@@ -3,6 +3,7 @@
 import json
 from itertools import takewhile
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
@@ -185,6 +186,18 @@ def test_el_aviso_de_los_libros_no_sabidos_sale_con_las_filas(demo, monkeypatch)
     assert "no se sabe qué libros leyó" in html
     assert DNI not in html and "****5678*" in html
     assert "compañeras" not in html
+
+
+def test_la_cobertura_lenta_enseña_las_filas_con_su_aviso_y_sin_companeras(demo, monkeypatch):
+    # CH-2: sin cobertura la tarjeta no pinta una cabecera `compañeras [...]:` vacía.
+    def lenta(conn, libros_):
+        raise psycopg.errors.QueryCanceled("canceling statement due to statement timeout")
+
+    monkeypatch.setattr(flujo.ejecucion, "cobertura_de", lenta)
+    html = _preguntar(demo, "SELECT nif_adjudicatario FROM v_adjudicacion LIMIT 1")
+    assert flujo.MENSAJE_COBERTURA_LENTA.format(limite="30s") in html
+    assert "A08435356" in html and "no responde" not in html
+    assert lineas_de(html) == []
 
 
 # --- La pregunta tiene un largo máximo (fuera del contexto del modelo se trunca el esquema) ---

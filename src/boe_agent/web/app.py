@@ -650,7 +650,9 @@ def crear_app(config: Configuracion) -> FastAPI:
 
     def respuesta_del_chat(request, texto, r, *, sin=frozenset(), estado=200, espera=None):
         lineas = []
-        if r is not None:
+        # Sin cobertura (se pasó del límite, CH-2) no hay compañeras: sólo la cabecera
+        # vacía de cada libro, y el aviso de la respuesta ya dice por qué.
+        if r is not None and r.cobertura:
             for libro in sorted(r.libros):
                 lineas.extend(metricas.lineas_companeras(libro, r.cobertura))
         cabeceras = {"Retry-After": str(espera)} if espera is not None else None
