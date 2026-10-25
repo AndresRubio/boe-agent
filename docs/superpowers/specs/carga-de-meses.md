@@ -1,0 +1,200 @@
+# Loading months
+
+The procedure for loading a range of months from both sources into the dev database (5433),
+or re-sweeping months already loaded, and carrying the result to the demo copy (5434). Run the
+steps in order; each one ends on a check, and the next step starts only when that check holds.
+The last run is `PROGRESS.md` §76 (March–June 2025, 2026-10-25); its timings below are a guide
+for planning, not a measurement to quote.
+
+## Who decides
+
+Step 2 is `[live]` (it sends requests to BDNS and BOE) and steps 2 to 9 write 5433. Both run
+only on the owner's explicit word for this range. A refusal from the session's permission
+policy is a stop: ask the owner and wait for their word on that same command.
+
+## Setup
+
+```bash
+export BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe   # the default is port 5432, a different database
+DESDE=2025-07-01 HASTA=2025-12-31                               # the range, inclusive, ISO days
+```
+
+Every command below is `uv run python -m boe_agent.comandos.<name> ...`, written here as the
+bare name. N is the number of days in the range.
+
+## Steps
+
+### 1. The database is up and backed up
+
+```bash
+docker start boe-agent-db-1        # if `docker ps` does not list it on 5433
+docker exec boe-agent-db-1 pg_dump -U boe -d boe -Fc > despliegue/datos/boe-5433-antes-de-<what>.dump
+```
+
+`despliegue/datos/` is git-ignored. Done when the dump file exists and is not empty.
+
+### 2. Fill L0 through the work queue `[live]`
+
+```bash
+cola estado bdns $DESDE $HASTA          # read-only: which days are queued, done, failed
+cola estado boe  $DESDE $HASTA
+cola encolar bdns $DESDE $HASTA         # queues the days not queued yet
+cola encolar boe  $DESDE $HASTA
+cola procesar bdns --maximo N  2> "$TMPDIR/cola-bdns.jsonl"
+cola procesar boe  --maximo N  2> "$TMPDIR/cola-boe.jsonl"
+```
+
+The two `procesar` runs can go in parallel: different servers and separate queue rows. In §76,
+122 days took about 15.5 min for BDNS and about 80 min for BOE, which the client paces at about
+one request per second. Each day writes one `cola.trabajo` event to stderr with its `estado` and
+`intentos` (catalogue: `2026-10-20-registro-design.md`).
+
+Done when `procesar` exits 0 and `cola estado` shows every day of the range `hecho` for both
+sources, with 0 `fallido` and 0 `dead_letter`. Exit 1 means some day ended `fallido` or
+`dead_letter`; a `dead_letter` day waits for a person (`cola reabrir`).
+
+### 3. Project BDNS to L1
+
+```bash
+proyeccion $DESDE $HASTA
+```
+
+About 63 s for four months in §76. Rows that break an invariant go to `cuarentena`; read them
+before moving on:
+
+```sql
+SELECT ventana, invariante, detalle, count(*) FROM cuarentena
+WHERE resuelta_en IS NULL GROUP BY 1, 2, 3 ORDER BY 1;
+```
+
+Done when the summary shows 0 `fallos` and every quarantined row has a known cause. In §76 the
+89 rows were all `valor_fuera_de_rango` on `beneficiario`, the asterisk case D6-9 in
+`pendientes.md`. A new cause goes into `pendientes.md` before step 4.
+
+### 4. Recompute the BDNS dimensions
+
+```bash
+entidades
+convocantes
+rutas
+```
+
+Done when each exits 0, `entidades` prints its counts conserved (`n/n`), and `convocantes`
+finds every current grant with a payer.
+
+### 5. Project BOE to L1
+
+```bash
+proyeccion_boe $DESDE $HASTA
+```
+
+Done when the range ends `resumen COMPLETO` with no `ventanas_con_fallo`, and every quarantined
+announcement in `contrato_cuarentena` has a known cause. How to read the exit:
+
+- exit 0: complete and clean.
+- exit 1 with `resumen COMPLETO` and the line saying the quarantines are below the quota
+  (`por debajo de la cuota`): the range finished but is not clean. §76 ended this way, with 8
+  `sin_adjudicatarios`.
+- exit 1 naming `ventanas_con_fallo`: real failures; those days give no denominator.
+- a `PARCIAL` label: a guard stopped the run before the end of the range.
+
+Days with no announcements come back under `vacias_por_la_fuente` as `sin_edicion` (no edition,
+a Sunday) or `sin_5a` (an edition with no section 5A). They are not failures.
+
+### 6. Recompute the BOE buyers
+
+```bash
+organos
+```
+
+Done when it exits 0. It raises `OrganoIncoherente` and writes nothing only when one buyer's
+department codes lead to different policy domains (since §76); a buyer whose codes share a
+domain is printed under `con varios departamentos del mismo dominio`. An `OrganoIncoherente`
+is the owner's call.
+
+### 7. Check what was written (read-only)
+
+```bash
+barrido --completitud 2025-01-01 $HASTA        # from the first loaded day
+barrido_boe --completitud 2025-01-01 $HASTA
+cobertura
+metricas
+```
+
+Done when all four exit 0 and both `--completitud` runs report 0 days never attempted. After
+any writing command, read the table it writes (§38's lesson), for example current rows by month:
+
+```sql
+SELECT to_char(fecha_concesion, 'YYYY-MM') AS mes, count(*)
+FROM concesion WHERE valid_to IS NULL GROUP BY 1 ORDER BY 1;
+
+SELECT left(d.ventana, 7) AS mes, count(*)
+FROM contrato c
+JOIN (SELECT DISTINCT documento_id, ventana FROM l0_documentos) d USING (documento_id)
+WHERE c.valid_to IS NULL GROUP BY 1 ORDER BY 1;
+```
+
+Run SQL read-only:
+`docker exec boe-agent-db-1 psql -U boe -d boe -c "SET default_transaction_read_only = on" -c "..."`.
+
+### 8. Extend the curated `Q` list
+
+Every untyped `Q` NIF with at least €1M of current `ayuda_equivalente` gets a row in
+`src/boe_agent/datos/tipo_entidad_excepciones.csv`, typed by the legal nature its name states
+(`2026-09-22-unidad-p1-tipo-entidad-design.md`, DP1-4 and DP1-6). A name that does not say what
+kind of body it is stays out, as `TESORERO SCE` did. The list:
+
+```sql
+SELECT e.nif, e.nombre_preferido, sum(c.ayuda_equivalente) AS ayuda_equivalente
+FROM concesion c
+JOIN entidad e ON e.nif = c.nif_beneficiario
+WHERE c.valid_to IS NULL
+  AND e.tipo_entidad = 'sin_clasificar'
+  AND e.forma_juridica = 'Q'
+GROUP BY e.nif, e.nombre_preferido
+HAVING sum(c.ayuda_equivalente) >= 1000000
+ORDER BY 3 DESC;
+```
+
+Pin each new row in `EXCEPCIONES_PUBLICADAS` in `tests/dominio/test_tipo_entidad.py`, run that
+test, then run `entidades` again. Done when the query returns only the NIFs left out on
+purpose, each named in the PROGRESS section with its reason.
+
+### 9. Rebuild the demo copy on 5434
+
+Follow `despliegue/LEEME.md` (*Hacer el volcado*, *Rehacerla desde cero*). First keep the old
+dump under another name (`mv despliegue/datos/boe_demo.dump despliegue/datos/boe_demo-<months>.dump`),
+then dump, `down -v`, `up -d db`, and wait for `healthy` (about 60 s in §76). Done when 5434
+answers the step 7 counts with the same figures as 5433 (`docker exec boe-demo-db-1 psql -U boe -d boe ...`).
+
+### 10. Check the web
+
+Start the demo with `preview_start {name: "demo-web"}` and check it as
+`.claude/skills/verify/SKILL.md` (*Web demo*) says. Done when every page answers 200 with the new
+months on the home page, and the chat answers one question about grants and one about contracts
+with rows. In §76 the chat's coverage read passed its 10 s limit (CH-1, fixed); slow pages are
+CH-2 in `pendientes.md`.
+
+### 11. Record
+
+Write a new `PROGRESS.md` section, and update `hechos-medidos.md` (the figures),
+`estado-actual.md` (*Now*: months loaded, counts, quarantines) and `pendientes.md` (O-2 and any
+new item). Take every number from this run's output or a fresh query; never reuse one from
+memory. Done when the four files agree with each other and with the database.
+
+## Re-sweeping months already loaded
+
+Step 2 changes and the rest stays. `cola rebarrer bdns|boe $DESDE $HASTA` re-arms the `hecho`
+days of the range and queues the missing ones; `cola procesar` then re-probes each day and
+re-pages BDNS only where the day's count moved. To ask BOE again for announcements already
+stored, `barrido_boe --re-observar $DESDE $HASTA` (outside the queue). Then steps 3 to 7, and
+8 to 11 if the figures moved.
+
+## Gotchas
+
+- Commands that write apply pending migrations first, which freezes them on 5433. A range load
+  needs none: before step 2, check that `migraciones/` holds no file above the last line of
+  `CONGELADAS` in `tests/db/test_migraciones_congeladas.py`, and settle any such file with the owner.
+- `docker compose up` from a worktree creates a new, empty database (verify skill, *Before you
+  start*). Start the existing containers by name.
+- `cola estado`, `--completitud`, `cobertura` and `metricas` apply nothing and are safe at any time.

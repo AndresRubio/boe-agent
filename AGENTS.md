@@ -9,46 +9,14 @@ cross-summed**: subvenciones from BDNS/SNPSAP (`infosubvenciones.es`,
 unauthenticated JSON REST) and contratos from BOE section 5A (XML per
 announcement).
 
-## Current state (2026-10-25)
+## Current state
 
-This section is the state as of the last commit that touched this file
-(`git log -1 --format=%h -- AGENTS.md`); later commits are not reflected here, and
-`git log -p -- AGENTS.md` shows which PROGRESS section changed which line.
-
-- Built: every unit of the three `IMPLEMENTATION-ORDER.md` files except P6 (the owner's
-  call) and the loads, plus the local demo (`web/`, `pregunta/`) and its guardrails (G1). Some
-  done-when clauses are still unmet, among them S2's `finalidad` and S6's deserted lots; they
-  are listed with the review's A items in `pendientes.md`.
-  What each unit added: [`estado-actual.md`](docs/superpowers/specs/estado-actual.md).
-- Migrations: `0001`–`0039` are applied and frozen on the dev database (5433), pinned
-  offline by sha256 in `tests/db/test_migraciones_congeladas.py` (`0032` and `0033` applied
-  2026-10-16, §55; `0034` to `0037` on 2026-10-19, O-7, §65). The last four are `0034` (A2 +
-  A3: CPV and `es_pyme` on `contrato`, §58), `0035` (A5: three contract metric views, §60),
-  `0036` (A8b: `v_cobertura` with a period, §61) and `0037` (the twelve metric views read the
-  period once, §62). `0038` (A6: `v_retraso_convocante`, the delay per granting body, §68) was
-  applied on 2026-10-19 (O-8). `0039` (A2b and A3b: five pages-only views that put the CPV and the
-  SME mark in `metricas` and `ficha`, §71) was applied on 2026-10-20 (O-9); the next new
-  migration is `0040`.
-- Periods: the twelve `v_metrica_*` views (fourteen with `0039`'s two) take a month period
-  through two transaction-local settings (`0033`; `metricas [AAAA-MM [AAAA-MM]]`,
-  `/metricas?desde=&hasta=`); grants are dated by award day, contracts by BOE publication day.
-  Since `0036` `v_cobertura` takes the same period (`cobertura [AAAA-MM [AAAA-MM]]`,
-  `/cobertura?desde=&hasta=`); its rows that followed it end their `poblacion` in `, del periodo`. `buscar` has none (`pendientes.md` A8c), and the
-  chat cannot set a period. Since §62 its prompt names no period; the answer card prints the
-  loaded months from data, and the baked model is `boe-demo-gemma4:27f0f04ff1fd` (§63).
-- 5433 holds BDNS and BOE for January–June 2025 (433,859 current grants, 5,247 contracts,
-  89 grants and 8 announcements quarantined; loaded 2026-10-25 at the owner's word, §76;
-  measured in [`hechos-medidos.md`](docs/superpowers/specs/hechos-medidos.md)). July–December
-  are not loaded; loading them is the owner's call. 5434, the demo copy, was rebuilt from
-  it the same day; its coverage figures are slow (CH-2 in `pendientes.md`).
+- What is built, which months 5433 holds, the migrations, the demo copy:
+  [`estado-actual.md`](docs/superpowers/specs/estado-actual.md) (*Now*). A change that moves
+  the state updates *Now* there.
 - What waits, and every open owner decision: [`pendientes.md`](docs/superpowers/specs/pendientes.md),
-  the one register. The 2026-10-15 review's spec gaps (its A items: BDNS convocatorias and
-  `finalidad`, awardees in `entidad`, …) are not built and wait there for the owner's ranking;
-  A2 and A3 (CPV, `es_pyme`) are stored on `contrato` since §58 and served on the pages by `0039`
-  (§71, applied 2026-10-20: O-9); the chat does not see them.
-- Labels: the award-route labels (200 in January, 197 in February) are Claude's, at the
-  owner's delegation, not a person's (`PROGRESS.md` §34, §39).
-- **Don't read whole**: `PROGRESS.md` (542 KB; §1–§13b are the first units, then the newest
+  the one register.
+- **Don't read whole**: `PROGRESS.md` (673 KB; §1–§13b are the first units, then the newest
   section comes first) and `docs/superpowers/plans/` (records). Read the section you need.
 
 ## Commands
@@ -108,6 +76,8 @@ Every command applies pending migrations first, **except `--completitud`,
 (config in `pyproject.toml`); there is no formatter, and a `noqa` or `type: ignore`
 names its code and says why. CI (`.github/workflows/comprobaciones.yml`) runs ruff, mypy and the
 offline suite on every push and pull request.
+
+Loading or re-sweeping months: follow [`carga-de-meses.md`](docs/superpowers/specs/carga-de-meses.md), the runbook from backup to demo copy.
 
 ## Architecture
 
