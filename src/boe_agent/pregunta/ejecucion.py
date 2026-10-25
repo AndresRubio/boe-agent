@@ -18,6 +18,7 @@ from dataclasses import dataclass
 
 import psycopg
 from psycopg import errors
+from psycopg.sql import SQL, Literal
 
 MAXIMO_FILAS = 200
 MENSAJE_TIEMPO = "la consulta tardó más de 10 s"
@@ -27,6 +28,11 @@ CONSULTA_COBERTURA = (
     "SELECT libro, figura, numerador, denominador, poblacion FROM v_cobertura"
     " WHERE ventana IS NULL AND libro = ANY(%s) ORDER BY libro, figura"
 )
+
+#: El `statement_timeout` de `CONSULTA_COBERTURA`, sólo dentro de su transacción. El
+#: mismo que el rol de las páginas, que lee esa vista entera, y que el
+#: `idle_in_transaction_session_timeout` del rol del chat.
+LIMITE_COBERTURA = "30s"
 
 
 class ErrorDeConsulta(Exception):
@@ -124,8 +130,19 @@ def plan(conn: psycopg.Connection, sql: str):
 
 def cobertura_de(conn: psycopg.Connection, libros) -> tuple[tuple, ...]:
     """Las filas sin ventana de `v_cobertura` de `libros`, ordenadas por
-    libro y figura. Deshace siempre."""
+    libro y figura, con `LIMITE_COBERTURA` en vez del límite del rol.
+    Deshace siempre, y con ello el límite.
+
+    Por qué su propio límite (CH-1, 2026-10-25): los 10 s del rol son para el
+    SQL del modelo. Esta consulta es nuestra y fija, y con enero-junio la de
+    `concesiones` tarda 10,3 s, porque cada figura recorre el libro entero.
+    `SET LOCAL` muere con el `ROLLBACK` de `_deshacer`, así que no llega a la
+    consulta siguiente. Por qué `SET` y no `set_config`: el rol del chat no
+    puede ejecutar `set_config` (`roles_demo.sql`), para que el modelo no se
+    suba su propio límite; el modelo no puede mandar un `SET`, porque su SQL
+    sólo corre dentro de un cursor con nombre, que exige un `SELECT`."""
     try:
+        conn.execute(SQL("SET LOCAL statement_timeout = {}").format(Literal(LIMITE_COBERTURA)))
         return tuple(conn.execute(CONSULTA_COBERTURA, (sorted(libros),)).fetchall())
     finally:
         _deshacer(conn)
