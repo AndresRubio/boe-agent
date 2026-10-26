@@ -2177,7 +2177,8 @@ mode this repository's phase-1 post-mortem identified:
 ## 79. `v_cobertura` reads each source once (`0040`), and connections start with JIT off (CH-2). Done 2026-10-26, branch `cobertura-barata` (cut from `main` `d40ccce`)
 
 On 2026-10-26 the owner asked for a cheaper `v_cobertura` in migration `0040`, verified on a clone, with applying it on
-5433 left to them. `0040` is written, tested and verified on a clone of 5433. **It is not applied on 5433 or 5434.**
+5433 left to them. `0040` was written, tested and verified on a clone of 5433, then applied on 5433 and 5434 the same
+day at the owner's word ("apply for me", below).
 
 ### What was slow
 
@@ -2238,12 +2239,23 @@ then compared the views over eight periods on empty tables and on a crafted stat
 Its one finding was the `PGOPTIONS` loss above, now fixed and tested. Its two test gaps (a period with only one
 setting, empty tables) now have a test for the first; the second matched in its run.
 
-### Open for the owner
+### Applied on 5433 and 5434, added 2026-10-26
 
-- Apply `0040` on 5433 (any writing command applies it, or `migraciones.aplicar`), then move its line into
-  `CONGELADAS` (`tests/db/test_migraciones_congeladas.py`) in the same change that deletes its text checks. 5434 needs
-  it too: a rebuild from a new dump, or the same `aplicar` against the copy. JIT off reaches the web and the chat as
-  soon as they run this code, with or without `0040`.
+At the owner's word, Claude ran `migraciones.aplicar` from `main` `69b575c`: on 5433 in 5.45 s and on the demo copy
+in 4.40 s (its admin password is `docker-compose.demo.yml`'s default). Both now hold 40 migrations, `0040`'s checksum
+`fb74a6fc…` equal to the file's, and a 74 MB `concesion_por_codigo_idx`. No session was active on either first. Its
+line went into `CONGELADAS` in branch `congelar-0040`; `0040` has no text checks to delete (`test_cobertura_texto.py`
+binds the newest definition to Python constants, which stay).
+
+The grants coverage read with JIT off, timed with psql, load average about 5 from other sessions: 5.24 s cold and
+3.13 s warm as `boe_demo_chat` on 5434 (16.3–17.0 s on 2026-10-26 before), 5.88 s and 3.56 s on 5433; contracts 1.14 s.
+The demo web, restarted on `main`'s code (JIT off), every page 200 and timed once with `curl`: `/` 7.4 s (20.1 s before,
+§78), `/cobertura` 5.9 s (20.3), `/retrasos` 8.0 s (23.3), `/ficha?q=Q2866001G` 11.6 s (23.1), `/metricas` 27.6 s (38.4),
+`/buscar` 0.13 s. Through the chat's form, the December grants question gave 157,371 in 7.15 s (23.16 s before) and
+the contracts question 10,526 in 3.03 s (3.43), each card with its quality lines and no slow-coverage notice.
+
+`/metricas` is the slow page now, at 27.6 s. It reads the same coverage rows as `/cobertura` (5.9 s), so most of
+the rest is its metric views; not timed one by one. The pages role's limit is 30 s per statement.
 
 ---
 

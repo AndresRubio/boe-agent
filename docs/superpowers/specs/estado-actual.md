@@ -23,7 +23,7 @@ updates this section together with its `PROGRESS.md` section.
   word; measured in [`hechos-medidos.md`](hechos-medidos.md). Loading or re-sweeping months
   follows [`carga-de-meses.md`](carga-de-meses.md). Money without an entity type is 1.654% after
   the curated `Q` list grew to 210 rows (§78).
-- Migrations: `0001`–`0039` are applied and frozen on 5433, pinned offline by sha256 in
+- Migrations: `0001`–`0040` are applied and frozen on 5433, pinned offline by sha256 in
   `tests/db/test_migraciones_congeladas.py`. `0032` (the review fixes of §52) and `0033` (the
   metrics' period) were both applied 2026-10-16, §55. The owner applied `0034` (A2 + A3: CPV
   and `es_pyme` on `contrato`, §58), `0035` (A5: three contract metric views, §60), `0036`
@@ -32,9 +32,9 @@ updates this section together with its `PROGRESS.md` section.
   applied `0038` (A6: `v_retraso_convocante`, the delay per granting body, §68) on 2026-10-19
   at the owner's word, with `migraciones.aplicar` (O-8). Claude applied `0039` (A2b and A3b:
   five pages-only views that put the CPV and the SME mark in `metricas` and `ficha`, §71) on
-  2026-10-20 at the owner's word, the same way (O-9). `0040` (a cheaper `v_cobertura` and the index
-  `concesion_por_codigo_idx`, CH-2, §79) is on `main` and **not applied** on 5433 or 5434; applying
-  it is the owner's. The next new migration is `0041`. Since §79 `db/conexion.conectar` starts every
+  2026-10-20 at the owner's word, the same way (O-9). Claude applied `0040` (a cheaper `v_cobertura` and the index
+  `concesion_por_codigo_idx`, CH-2, §79) on 5433 and 5434 on 2026-10-26 at the owner's word, with
+  `migraciones.aplicar`. `0001`–`0040` are frozen. The next new migration is `0041`. Since §79 `db/conexion.conectar` starts every
   connection with `-c jit=off`.
 - Periods: the twelve `v_metrica_*` views (fourteen with `0039`'s two) take a month period
   through two transaction-local settings (`0033`; `metricas [AAAA-MM [AAAA-MM]]`,
@@ -46,9 +46,8 @@ updates this section together with its `PROGRESS.md` section.
   `boe-demo-gemma4:27f0f04ff1fd` (§63).
 - The demo's copy on 5434 was rebuilt on 2026-10-26 with `down -v` and `up -d db` from a dump
   of 5433 holding the whole of 2025 (§78), with the roles of `roles_demo.sql` on `main` and the
-  web on `boe-demo-gemma4:27f0f04ff1fd`. The pages work and are slow (20–38 s against the pages
-  role's 30 s per statement); the chat's coverage read takes about 17 s of every grants answer,
-  under its own 30 s (CH-1). Making `v_cobertura` cheaper is CH-2 in `pendientes.md`. The copy
+  web on `boe-demo-gemma4:27f0f04ff1fd`. Since `0040` (applied there too, §79) the pages take 6–12 s, `/metricas` 27.6 s, and a grants
+  answer about 7 s, its coverage read 3–5 s. The copy
   before it held January–June (2026-10-25, §76), and before that January–February (§65).
 - The chat since §77 (2026-10-25, branch `chat-vacias-y-fallos`, not merged): an answer that
   found nothing is marked `vacia` on the card and in the log, the revision's warnings reach the

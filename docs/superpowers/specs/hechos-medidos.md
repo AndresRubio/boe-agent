@@ -261,6 +261,9 @@ On a clone of 5433 holding the whole of 2025, read-only, one run each.
   read. `concesion_por_codigo_idx` is 74 MB and built in 2.1 s.
 - **Commands** (seconds, `0036` JIT on / off, `0040` JIT on / off): `cobertura` 20.95 / 15.03 / 9.49 / 4.09,
   `metricas` 38.35 / 38.95 / 29.49 / 20.59, `ficha Q2866001G` 27.44 / 21.03 / 15.79 / 8.07.
+- **After applying `0040` on 5434** (JIT off, load about 5): the grants read as `boe_demo_chat` 5.24 s cold,
+  3.13 s warm; a grants chat answer 7.15 s; pages `/` 7.4 s, `/cobertura` 5.9 s, `/retrasos` 8.0 s, `/ficha` 11.6 s,
+  `/metricas` 27.6 s.
 
 ## The dev database's loads, July–December 2025 — measured 2026-10-26 (PROGRESS §78)
 
