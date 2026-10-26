@@ -1,6 +1,7 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+The guidance for this repository is AGENTS.md, imported below so Claude Code loads it
+at startup. It is the single source of guidance and applies to Claude Code as written.
+Edit it there, not here.
 
-See **[AGENTS.md](AGENTS.md)**. It is the single source of guidance for this
-repository and applies to Claude Code as written. Read it before making changes.
+@AGENTS.md
