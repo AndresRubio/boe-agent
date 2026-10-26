@@ -6,7 +6,7 @@ substance unchanged. Each area's `IMPLEMENTATION-ORDER.md` holds the build seque
 and the done-when criteria. What waits, and every open owner decision, is in
 [`pendientes.md`](pendientes.md).
 
-## Now (2026-10-25)
+## Now (2026-10-26)
 
 This section is the one place for the project's current state; `AGENTS.md` points here
 (its own current-state block moved here on 2026-10-25). A change that moves the state
@@ -17,14 +17,12 @@ updates this section together with its `PROGRESS.md` section.
   done-when clauses are still unmet, among them S2's `finalidad` and S6's deserted lots; they
   are listed with the review's A items in `pendientes.md`. What each unit added: the table under
   *Built* below.
-- 5433 holds BDNS and BOE for January–June 2025 (433,859 current grants, 5,247 contracts,
-  89 grants and 8 announcements quarantined; loaded 2026-10-25 at the owner's word, §76;
-  measured in [`hechos-medidos.md`](hechos-medidos.md)). July–December are not loaded;
-  loading them is the owner's call (O-2), and the procedure is
-  [`carga-de-meses.md`](carga-de-meses.md). Before §76 it held January and February only:
-  BDNS with 91,236 current grants (`PROGRESS.md` §38) and BOE with 1,815 documents and 1,648
-  contracts in 1,541 lots (§40–§41), both loaded through the work queue, with 0 quarantined in
-  either ledger; the owner worked with these two first (§38).
+- 5433 holds BDNS and BOE for the whole of 2025 (1,007,532 current grants, 12,839 contracts,
+  577 grants and 15 announcements quarantined). January and February came first (§38, §40–§41),
+  March–June on 2026-10-25 (§76) and July–December on 2026-10-26 (§78), each at the owner's
+  word; measured in [`hechos-medidos.md`](hechos-medidos.md). Loading or re-sweeping months
+  follows [`carga-de-meses.md`](carga-de-meses.md). Money without an entity type is 1.654% after
+  the curated `Q` list grew to 210 rows (§78).
 - Migrations: `0001`–`0039` are applied and frozen on 5433, pinned offline by sha256 in
   `tests/db/test_migraciones_congeladas.py`. `0032` (the review fixes of §52) and `0033` (the
   metrics' period) were both applied 2026-10-16, §55. The owner applied `0034` (A2 + A3: CPV
@@ -43,13 +41,12 @@ updates this section together with its `PROGRESS.md` section.
   `buscar` has none (`pendientes.md` A8c), and the chat cannot set a period. Since §62 its prompt
   names no period; the answer card prints the loaded months from data, and the baked model is
   `boe-demo-gemma4:27f0f04ff1fd` (§63).
-- The demo's copy on 5434 was rebuilt on 2026-10-25 with `down -v` and `up -d db` from a dump
-  of 5433 holding January–June (§76), with the roles of `roles_demo.sql` on `main` and the web
-  on `boe-demo-gemma4:27f0f04ff1fd`. The pages work, slower; the chat's coverage read passed
-  its 10 s limit (CH-1, fixed the same day with its own 30 s), and the view stays slow (CH-2 in
-  `pendientes.md`). Before that it was a dump of 5433 taken after O-7, rebuilt on 2026-10-19
-  (§65) with `0037` applied; `0038` and the roles that grant on its view were added in place on
-  2026-10-19 (O-8, §68), and `0039` and the grants on its five views on 2026-10-20 (O-9, §71).
+- The demo's copy on 5434 was rebuilt on 2026-10-26 with `down -v` and `up -d db` from a dump
+  of 5433 holding the whole of 2025 (§78), with the roles of `roles_demo.sql` on `main` and the
+  web on `boe-demo-gemma4:27f0f04ff1fd`. The pages work and are slow (20–38 s against the pages
+  role's 30 s per statement); the chat's coverage read takes about 17 s of every grants answer,
+  under its own 30 s (CH-1). Making `v_cobertura` cheaper is CH-2 in `pendientes.md`. The copy
+  before it held January–June (2026-10-25, §76), and before that January–February (§65).
 - The chat since §77 (2026-10-25, branch `chat-vacias-y-fallos`, not merged): an answer that
   found nothing is marked `vacia` on the card and in the log, the revision's warnings reach the
   card when attempt 2 runs them anyway, a retry that gives no query keeps attempt 1 with its

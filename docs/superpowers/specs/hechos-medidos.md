@@ -250,6 +250,30 @@ held January–February, before §76 rebuilt it with January–June.
   `(0, NULL)` on attempt 2 in 18.9 s; i33's question answered five rows on attempt 2 in 21.4 s
   after the list check sent `nivel1 = 'MINISTERIO'` back.
 
+## The dev database's loads, July–December 2025 — measured 2026-10-26 (PROGRESS §78)
+
+Read-only queries on 5433 right after the load, before any re-sweep.
+
+- **BDNS, the whole of 2025: 1,007,532 current grants**, €43,027,101,507.67 `ayuda_equivalente`;
+  `convocantes` found 1,007,532/1,007,532 with a payer. July–December alone: 184/184 days,
+  11,769,699 records received and stored equals declared on every day, **574,161 organisations
+  (4.878%)**, 573,673 grants and 488 quarantined. Per award month: July 83,555, August 47,177,
+  September 81,599, October 98,334, November 105,637, December 157,371. Largest day: 2025-11-03,
+  2,199,112 records. 2025-08-16 was declared empty by the source.
+- **No NIF: 8,137 of 1,007,532 current grants (0.808%), €403,621,104.48 of the money (0.938%).**
+- **Money without an entity type: 1,556,478,645.44/42,623,480,403.19 = 3.652%** after the load, with
+  111 untyped `Q` NIFs at ≥ €1M. After 108 of them were typed the same day:
+  **704,889,575.09/42,623,480,403.19 = 1.654%**, and 9,056 of 328,195 entities with a NIF without a type.
+- **BOE, the whole of 2025: 15,308 documents and 12,839 current contracts**, 417 buyers,
+  €19,291,436,036.74 once per lot. July–December alone: 8,596 announcements and 158 summaries, 7,592
+  contracts, 7 announcements quarantined (`sin_adjudicatarios`). Money once per lot by publication month:
+  July €718,615,346.74, August €4,567,824,589.08 (one lot, `BOE-B-2025-29863` lot 1, is €3,400,000,000.00
+  of it), September €672,567,359.68, October €1,249,433,860.53, November €852,428,940.42, December
+  €1,183,030,479.44.
+- **The coverage read with the year (CH-2):** `v_cobertura`'s `concesiones` rows take 16.3–17.0 s as
+  `boe_demo_chat` on 5434 and 17.0–17.3 s as `boe` on 5433; `contratos` 1.1 s.
+- **Size: 1,546 MB** for the whole database with the year of both ledgers.
+
 ## The dev database's loads, March–June 2025 — measured 2026-10-25 (PROGRESS §76)
 
 Read-only queries on 5433 right after the load, before any re-sweep.

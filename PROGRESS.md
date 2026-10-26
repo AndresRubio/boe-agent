@@ -2175,6 +2175,125 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 78. July–December 2025 in production: the whole year on 5433 and 5434. Loaded 2026-10-26, branch `q-julio-diciembre` (cut from `main` `861e818`)
+
+On 2026-10-26 the owner asked Claude to "ingest until December to have 2025 complete". Claude ran every step of
+[`carga-de-meses.md`](docs/superpowers/specs/carga-de-meses.md) on 5433 at that word, the live ones included: a
+`pg_dump` first (`despliegue/datos/boe-5433-antes-de-julio-diciembre.dump`, 103 MB, git-ignored), then both queues,
+the projections, the recomputes, the curated `Q` list and the demo copy. No migration: 5433 is still at `0039`.
+
+| Stage | Wall clock | Result |
+|---|---|---|
+| `cola encolar bdns` and `boe 2025-07-01 2025-12-31` | not timed | 184/184 nuevas each |
+| `cola procesar bdns --maximo 184` | ~2 h 54 min (07:29:24 → 10:23:44 UTC) | 184/184 `hecho`, 1 attempt each, 1,289 pages, 0 `fallido`, 0 `dead_letter` |
+| `cola procesar boe --maximo 184`, in parallel | ~2 h 28 min (07:29:24 → 09:57:37 UTC) | 184/184 `hecho`, 1 attempt each |
+| `proyeccion_boe 2025-07-01 2025-12-31` | seconds | 136 windows, 8,596 announcements, 6,324 formalizations, **7,592 contracts, 7 quarantined**; exit 1 (below the quota, not a clean range) |
+| `proyeccion 2025-07-01 2025-12-31` | 1 min 52 s | 574,161 read, **573,673 nuevas, 488 cuarentenados**, 0 fallos |
+| `entidades` | seconds | 147,230 new, 182,654 updated, 1 retained; 433,859/433,859 counts conserved |
+| `convocantes` | seconds | 503 new, 1,988 current; 1,007,532/1,007,532 grants with a payer |
+| `rutas` | seconds | `regex-v1`: 30,797 new, 19,624 unchanged, 50,421 in all |
+| `organos` | seconds | 417 current, 90 new, 327 updated; 1 with several departments of one domain (`S2800568D`, as in §76) |
+| `entidades` again, with 108 more `Q` rows | seconds | 0 new, 329,884 updated; 1,007,532/1,007,532 counts conserved |
+| both `--completitud` over 2025-01-01..2025-12-31, `cobertura`, `metricas` | 19.5 s and 36.7 s for the last two | exit 0; 0 of 365 days never attempted on either source |
+
+The BDNS sweep took longer than §76's pace suggested because of four days: 2025-11-03 (3,730.7 s, 2,199,112
+records, the largest day of the year), 2025-12-01 (2,585.4 s), 2025-12-19 (2,261.3 s) and 2025-12-18 (631.7 s).
+
+### What the sources contain, July to December
+
+**BDNS: 11,769,699 records received, stored equals declared on all 184 days** (the latest fetch of each page, kept
+and dropped records summed per day, against `conteos_dia.total_elements`). **574,161 are organisations: 4.878%.**
+Grants by award month:
+
+| month | records declared | grants | share | `ayuda_equivalente` | no NIF | its `ayuda_equivalente` |
+|---|---|---|---|---|---|---|
+| 2025-07 | 422,377 | 83,555 | 19.782% | €5,939,916,295.62 | 170 | €15,816,361.95 |
+| 2025-08 | 511,688 | 47,177 | 9.220% | €2,126,446,887.43 | 159 | €5,708,172.89 |
+| 2025-09 | 696,652 | 81,599 | 11.713% | €2,336,100,379.59 | 263 | €12,294,417.47 |
+| 2025-10 | 857,822 | 98,334 | 11.463% | €3,589,452,024.27 | 427 | €28,355,698.45 |
+| 2025-11 | 3,201,947 | 105,637 | 3.299% | €4,090,862,045.11 | 891 | €87,341,469.53 |
+| 2025-12 | 6,079,213 | 157,371 | 2.589% | €10,018,113,144.89 | 741 | €29,255,527.55 |
+
+The whole year: **1,007,532 current grants**, €43,027,101,507.67 `ayuda_equivalente`, 8,137 of them (0.808%) with no
+NIF carrying €403,621,104.48 (0.938% of the money). Saturday 2025-08-16 is the first BDNS day the source declared
+empty: the sweep recorded it as `vacia` and stored no page, so `v_cobertura`'s `ventanas del mes barridas` reads
+August as 30/31 (CO-1 in `pendientes.md`).
+
+**The 488 quarantined grants are D6-9's case again**, read from their L0 records: all 488 are a company NIF followed
+by a name with an asterisk, from 33 calls, the largest two from the Valencian health department (149) and the
+Valencian security and emergencies agency (131). They stay quarantined; 577 are open in all.
+
+**BOE: 8,596 announcements and 158 daily summaries for July–December** (15,308 documents in `l0_documentos`), 136
+publishing days and 48 empty ones (26 without an edition, 22 with an edition and no section 5A). The 7 quarantined
+announcements have the causes §76 named: 4 award without an `Adjudicatarios` block, 3 repeat an awardee key in one
+lot. Contracts by publication month, money once per lot:
+
+| month | contracts | announcements | money, once per lot |
+|---|---|---|---|
+| 2025-07 | 1,005 | 880 | €718,615,346.74 |
+| 2025-08 | 906 | 755 | €4,567,824,589.08 |
+| 2025-09 | 1,142 | 1,001 | €672,567,359.68 |
+| 2025-10 | 1,291 | 1,130 | €1,249,433,860.53 |
+| 2025-11 | 1,406 | 1,214 | €852,428,940.42 |
+| 2025-12 | 1,842 | 1,337 | €1,183,030,479.44 |
+
+January–June still read as in §76. August is mostly one lot, `BOE-B-2025-29863` lot 1, €3,400,000,000.00 to
+IBERDROLA CLIENTES S.A.U. **12,839 current contracts** for the year, €19,291,436,036.74 once per lot, 417 buyers.
+The database is 1,546 MB.
+
+### The curated `Q` list, July–December
+
+After the first `entidades`, money without an entity type had risen to 1,556,478,645.44/42,623,480,403.19 =
+3.652%. The runbook's query found 111 untyped `Q` NIFs with at least €1M. 108 are typed as in §38 and §76 (CSV
+102 → 210 rows, each pinned in `EXCEPCIONES_PUBLICADAS`):
+
+- `administracion` (52): 4 public universities and a public university school; 5 port authorities; consortia
+  (the Madrid transport consortium, ALBA, PLOCAN, CRAG and others, and `Q0801897J`, whose name now says *consorci*);
+  state bodies (AEAT, INSS, ADIF, ENAIRE, SEPES, CIEMAT, INTA, ISCIII, the security infrastructure manager, the
+  prison work body); regional and local public bodies (EPSAR, ATMV, ESAMUR, IRTA, IVIA, IFAPA, CITA and others).
+  Four research centres whose names do not state their form were looked up first: CVC, CIMNE and CREI are public
+  consortia, and the Centre d'Alt Rendiment is a public-law entity of the Generalitat (Decret 132/2020); Gestió de
+  Serveis Sanitaris sits under the Generalitat's public-law entities in its budget.
+- `sin_animo_lucro` (32): 31 Spanish sports federations and the Catalan sailing federation.
+- `otros` (24, DP1-6): 7 bar and court-agent associations, 12 chambers of commerce, 2 councils of chambers, the
+  architects' council, a regulatory council and the Acequia Real del Júcar (an irrigation community).
+
+**Three are left out**: `Q3500398G` INSTITUCION FERIAL DE CANARIAS (€2,995,000.00) and `Q4500488D` INSTITUTO PARA LA
+PROMOCION ECONOMI (€2,766,271.84), as in §76, and `Q2812008G` (€1,487,951.44), whose name is a postal address.
+
+`entidades` then printed **money without a type 704,889,575.09/42,623,480,403.19 = 1.654%** and entities without a
+type 9,056/328,195 = 2.759%. What stays untyped: `V` €397,917,913.66 (4,588 NIFs, D-1), `Q` €251,182,144.82 (4,286,
+all below €1M but the three above), `W` €28,665,832.18, `N` €26,931,530.25 and €192,154.18 without a legal form.
+Per award month, July to December: 2.069%, 1.299%, 1.341%, 2.252%, 1.987%, 1.730%.
+Suite on this branch: 4,584 passed; `ruff` and `mypy` clean.
+
+### The demo copy on 5434, rebuilt with the year
+
+`despliegue/LEEME.md`'s procedure: the old dump kept as `despliegue/datos/boe_demo-enero-junio.dump`, a new
+`pg_dump -Fc --exclude-table=chunk` into `boe_demo.dump` (236 MB), then `down -v` and `up -d db`, healthy after
+about 140 s. No session was connected to 5434 first. The copy matches 5433: 1,007,532 grants, 12,839 contracts, 39
+migrations, 9,056 untyped entities, 730 queue rows `hecho`.
+
+The coverage read (CH-2), timed as `boe_demo_chat` with its limit lifted: **`concesiones` 17.0 s and 16.3 s**,
+`contratos` 1.1 s, against 10.3 s for `concesiones` on January–June. The 30 s of `LIMITE_COBERTURA` still holds on
+an idle machine; on 2026-10-25, with the test suite running on every core, the January–June read took 27.8 s.
+
+The pages, timed once each with `curl`: all answer 200 and the home page lists all twelve months. `/` 20.1 s,
+`/metricas` 38.4 s (13 tables), `/cobertura` 20.3 s, `/retrasos` 23.3 s, `/ficha?q=Q2866001G` 23.1 s (5 tables),
+`/buscar` 0.08 s. `/ficha?q=cruz roja` now asks for one of two keys. Through the chat's form, "¿Cuántas concesiones
+vigentes hay con fecha de concesión en diciembre de 2025?" gave 157,371 (23.16 s, with its quality lines), and
+"¿Cuántos contratos vigentes hay?" gave 10,526 (3.43 s): the model counted distinct announcements, not the 12,839
+contract rows, a reading the card's warning covers.
+
+### Open for the owner
+
+- CH-2: the coverage read is about 17 s of every grants answer and of most pages. A cheaper `v_cobertura` is `0040`.
+- CO-1: a day the source declares empty reads as not swept in `ventanas del mes barridas`.
+- D6-9: 577 grants quarantined for the asterisk case.
+- The three `Q` NIFs left out.
+
+---
+
 ## 77. The chat says when a query found nothing, what the retry left as it was, and why a retry gave no query. Done 2026-10-25, branch `chat-vacias-y-fallos` (cut from `main` `8e88b18`)
 
 The 2026-10-25 review (read-only, on the demo copy while it held January–February) found that
