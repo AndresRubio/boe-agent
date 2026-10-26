@@ -3,8 +3,8 @@
 The procedure for loading a range of months from both sources into the dev database (5433),
 or re-sweeping months already loaded, and carrying the result to the demo copy (5434). Run the
 steps in order; each one ends on a check, and the next step starts only when that check holds.
-The last run is `PROGRESS.md` §76 (March–June 2025, 2026-10-25); its timings below are a guide
-for planning, not a measurement to quote.
+The runs so far are `PROGRESS.md` §76 (March–June 2025, 2026-10-25) and §78 (July–December, 2026-10-26);
+their timings below are a guide for planning, not a measurement to quote.
 
 ## Who decides
 
@@ -46,7 +46,8 @@ cola procesar boe  --maximo N  2> "$TMPDIR/cola-boe.jsonl"
 
 The two `procesar` runs can go in parallel: different servers and separate queue rows. In §76,
 122 days took about 15.5 min for BDNS and about 80 min for BOE, which the client paces at about
-one request per second. Each day writes one `cola.trabajo` event to stderr with its `estado` and
+one request per second. In §78, 184 days took about 2 h 54 min for BDNS, most of it four large days
+in November and December, and about 2 h 28 min for BOE. Each day writes one `cola.trabajo` event to stderr with its `estado` and
 `intentos` (catalogue: `2026-10-20-registro-design.md`).
 
 Done when `procesar` exits 0 and `cola estado` shows every day of the range `hecho` for both
@@ -69,7 +70,7 @@ WHERE resuelta_en IS NULL GROUP BY 1, 2, 3 ORDER BY 1;
 
 Done when the summary shows 0 `fallos` and every quarantined row has a known cause. In §76 the
 89 rows were all `valor_fuera_de_rango` on `beneficiario`, the asterisk case D6-9 in
-`pendientes.md`. A new cause goes into `pendientes.md` before step 4.
+`pendientes.md`. §78 added 488 of the same case. A new cause goes into `pendientes.md` before step 4.
 
 ### 4. Recompute the BDNS dimensions
 
