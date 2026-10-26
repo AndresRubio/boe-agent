@@ -2175,6 +2175,79 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 79. `v_cobertura` reads each source once (`0040`), and connections start with JIT off (CH-2). Done 2026-10-26, branch `cobertura-barata` (cut from `main` `d40ccce`)
+
+On 2026-10-26 the owner asked for a cheaper `v_cobertura` in migration `0040`, verified on a clone, with applying it on
+5433 left to them. `0040` is written, tested and verified on a clone of 5433. **It is not applied on 5433 or 5434.**
+
+### What was slow
+
+On a clone of 5433 with the whole of 2025 (`verify-clone`, port 55433), the chat's grants coverage read
+(`ejecucion.CONSULTA_COBERTURA`) took 16.4–20.2 s. Two causes, read from `EXPLAIN (ANALYZE, BUFFERS)`:
+
+- The view scanned `concesion` (893 MB) about twelve times, 1,451,278 blocks read, and two figures deduplicated a
+  million text keys on disk: `cuarentena` (its denominator, a `UNION` of every current grant with the open quarantine)
+  and `ventanas de L0 sin reflejo en L1` (the same `UNION` per window).
+- PostgreSQL's JIT compiled 1,016 functions in 5.0 s before reading a row, including the branches that never run.
+  `EXPLAIN` with `COSTS OFF`, the project's habit, hides that block. JIT is on in 5433, 5434 and the clone.
+
+### The change
+
+`0040` replaces `v_cobertura` with the same columns, rows and values (header (b)–(e)). The two `UNION` figures become
+|A| + |B| − |A ∩ B|, exact because `concesion_id_actual_idx` makes `id` unique among current grants. Six figures of
+the current grants come from one aggregate, `vigentes`. Its `LEFT JOIN entidad` cannot multiply rows, because
+`entidad.clave` is `'nif:' || nif` and the primary key. The two retired figures share one `DISTINCT ON`, served by a
+new index `concesion_por_codigo_idx` (74 MB, built in 2.1 s on the clone, one more entry per version written). The two
+route figures read their two arms once. The three shared parts are `WITH ... MATERIALIZED`: computed once, and only
+when a branch that reads them runs. The other branches are 0036's, copied as they were.
+
+With JIT on, those `WITH` parts made a contracts-only read slower (1.1 s with `0036`, 4.9 s with `0040`): JIT costs the
+whole plan, unexecuted parts included. So `db/conexion.conectar` now starts every connection with `-c jit=off`
+(`OPCIONES_DE_SESION`), after any `options` the DSN carries. It goes at startup because a `ROLLBACK` undoes a `SET`.
+Every command, the web pages and the chat open their connections there.
+It keeps the DSN's own `options` and, when the DSN has none, `PGOPTIONS`, which libpq would otherwise lose
+once `options` is passed (found by the review below).
+
+### Verified
+
+- On the clone, `0036`'s body as a view and `0040`'s gave identical rows, `numerador` and
+  `denominador` compared as text: with no period and six periods (727 rows with none). Then again, inside a rolled-back
+  transaction, after adding quarantine rows that overlap current grants, two current grants sharing a
+  `cod_concesion`, retired records, a closed version with the same `valid_from` as the current one and amounts with
+  three decimals, with no period and four periods.
+- `tests/db/test_cobertura_barata.py` compares `0036`'s body with the live view on the seed of
+  `test_cobertura_periodo.py` for seven periods, pins the index, and checks that a contracts read or a single figure
+  outside `vigentes` does not read `concesion`. `tests/db/test_conexion.py` pins JIT off and the DSN's own options.
+  Seven mutations each turned a test red (the `− |A ∩ B|` term, its per-window twin, the retired filter, the
+  untyped filter, the no-row filter, the no-period shortcut, `jit=on`). The index went into
+  `INDICES_QUE_NO_RESTRINGEN`, as `TestCompletitudClasificacion` demands. Suite: 4,600 passed; ruff and mypy clean.
+- The chat's grants read on the clone took 16.4–20.2 s before, 7.3–8.4 s with `0040` and JIT on, and 3.2–3.7 s with
+  JIT off. The commands, run serially with `main`'s code and `PGOPTIONS` choosing JIT, in seconds:
+
+| command | `0036`, JIT on | `0036`, JIT off | `0040`, JIT on | `0040`, JIT off |
+|---|---|---|---|---|
+| `cobertura` | 20.95 | 15.03 | 9.49 | 4.09 |
+| `metricas` | 38.35 | 38.95 | 29.49 | 20.59 |
+| `ficha Q2866001G` | 27.44 | 21.03 | 15.79 | 8.07 |
+
+JIT off never cost more than the 0.6 s of `metricas` on `0036`.
+
+A fresh Opus reviewer, given the diff and not this reasoning, looked for a state where the two views differ and
+found none. It diffed the bodies (only the CTEs and the ten figures change). It checked each claim against the
+constraints, among them that `fecha_concesion` can't be infinite because `retraso_publicacion` subtracts it. It
+then compared the views over eight periods on empty tables and on a crafted state with BC dates and mixed scales.
+Its one finding was the `PGOPTIONS` loss above, now fixed and tested. Its two test gaps (a period with only one
+setting, empty tables) now have a test for the first; the second matched in its run.
+
+### Open for the owner
+
+- Apply `0040` on 5433 (any writing command applies it, or `migraciones.aplicar`), then move its line into
+  `CONGELADAS` (`tests/db/test_migraciones_congeladas.py`) in the same change that deletes its text checks. 5434 needs
+  it too: a rebuild from a new dump, or the same `aplicar` against the copy. JIT off reaches the web and the chat as
+  soon as they run this code, with or without `0040`.
+
+---
+
 ## 78. July–December 2025 in production: the whole year on 5433 and 5434. Loaded 2026-10-26, branch `q-julio-diciembre` (cut from `main` `861e818`)
 
 On 2026-10-26 the owner asked Claude to "ingest until December to have 2025 complete". Claude ran every step of

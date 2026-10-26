@@ -250,6 +250,18 @@ held January–February, before §76 rebuilt it with January–June.
   `(0, NULL)` on attempt 2 in 18.9 s; i33's question answered five rows on attempt 2 in 21.4 s
   after the list check sent `nivel1 = 'MINISTERIO'` back.
 
+## The coverage read before and after `0040` — measured 2026-10-26 (PROGRESS §79)
+
+On a clone of 5433 holding the whole of 2025, read-only, one run each.
+
+- **The chat's grants coverage read** (`ejecucion.CONSULTA_COBERTURA`, `concesiones`): 16.4–20.2 s with `0036`
+  and JIT on, 11.3 s with JIT off; 7.3–8.4 s with `0040` and JIT on, 3.2–3.7 s with JIT off.
+- **JIT alone** compiled 1,016 functions in 5.0 s for that read with `0036`, and 870 in 4.2–4.3 s with `0040`.
+- **`concesion` is 893 MB** (973 MB with indexes) for 1,007,567 rows; `0036` read 1,451,278 blocks for one grants
+  read. `concesion_por_codigo_idx` is 74 MB and built in 2.1 s.
+- **Commands** (seconds, `0036` JIT on / off, `0040` JIT on / off): `cobertura` 20.95 / 15.03 / 9.49 / 4.09,
+  `metricas` 38.35 / 38.95 / 29.49 / 20.59, `ficha Q2866001G` 27.44 / 21.03 / 15.79 / 8.07.
+
 ## The dev database's loads, July–December 2025 — measured 2026-10-26 (PROGRESS §78)
 
 Read-only queries on 5433 right after the load, before any re-sweep.
