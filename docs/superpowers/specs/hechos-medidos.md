@@ -429,3 +429,26 @@ there, `main` `449ebe8` against the branch:
   1,541, `lotes_pyme` 845, `euros` €2,029,756,308.06, `euros_lotes_pyme` €349,819,448.54 and
   `euros_lotes_mixtos` €488,272,174.00. The euros equal `v_adjudicacion`'s lot total exactly.
 - Companions: `lote sin CPV legible` 0/1,541 and `adjudicatario sin marca PYME` 766/1,648.
+
+## The chat model on the AWS instance, measured 2026-10-25 (AWS demo design §6)
+
+`m7i-flex.large` in eu-west-1 (2 vCPU, no GPU), Ollama in Docker, model
+`boe-demo-qwen25coder3b:27f0f04ff1fd` (qwen2.5-coder 3b with the prompt baked in; the fixed prompt
+takes 4,847 of 8,192 tokens), the demo copy of 5433 at `0039` dumped 2026-10-24, branch `aws-demo`
+at `8d8002e`. `evaluar_preguntas … desarrollo`, with `ollama stop` first so the load is cold. Raw
+output: [`2026-10-13-demo-aws/medicion-desarrollo-2026-10-25.txt`](2026-10-13-demo-aws/medicion-desarrollo-2026-10-25.txt).
+
+- Development slice, 22 questions: **8/22 on the first attempt, 10/22 with the retry**. This is the
+  first score for prompt `27f0f04ff1fd`. The 6/20 in the web demo design is prompt `3ef39f777eb8`
+  on 20 questions, and the two do not compare.
+- Warm latency: median **44.2 s**, maximum 90.9 s. One-attempt answers took 14.34–48.5 s and
+  two-attempt ones 62.04–90.94 s. The median is under the 60 s the AWS `LEEME.md` sets for showing
+  the demo on this instance.
+- Cold load and warm-up: 224.9 s. The whole run: 1,308 s.
+- Abstention: of the 3 questions with no answer in the data, 1 got no SQL; p31 (employees) and p32
+  (next year's grants) got SQL. All 19 questions with a reference got SQL.
+- The 12 misses: placeholder identifiers instead of the `buscar_*` functions (p20, p28, p31);
+  columns that do not exist or the wrong one (p08, p11, p22, p29); a wrong filter (p05, p23); a
+  statement the pre-check rejected because it did not start with `SELECT` (p13); no abstention
+  (p32); and p10, which puts grants and contracts in one column with `UNION`. The `suma prohibida`
+  check does not flag p10, since it looks for the two ledgers summed.

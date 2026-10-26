@@ -1,0 +1,5 @@
+# El bundle y la revisión que prepara preparar.sh.
+salida/
+# La configuración de cada stack (también la de estado/) lleva la sal de los secretos, y la
+# de demo, el correo de los avisos.
+Pulumi.*.yaml

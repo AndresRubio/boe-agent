@@ -1,0 +1,10 @@
+name: boe-demo-aws
+description: La demo de boe-agent en una VM del plan gratuito de AWS, sin puerto de entrada.
+runtime:
+  name: python
+  options:
+    toolchain: uv
+# El estado del stack, en el bucket que crea estado/ (LEEME, «Una vez»). Un PULUMI_BACKEND_URL
+# en el entorno manda sobre esto, y un `pulumi login`, no.
+backend:
+  url: s3://boe-agent-estado-pulumi-448703133709?region=eu-west-1

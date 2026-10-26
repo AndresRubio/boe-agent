@@ -117,3 +117,8 @@ hornear el modelo nuevo.
 Para parar: `docker compose -f despliegue/docker-compose.demo.yml down` (sin `-v`) quita los
 contenedores y guarda la copia; `stop web` sólo para la web. Para descargar el modelo del
 Ollama: `curl -s http://localhost:11434/api/generate -d '{"model":"boe-demo-gemma4:27f0f04ff1fd","keep_alive":0}'`.
+
+## En AWS
+
+La misma demo en una instancia del plan gratuito, con qwen2.5-coder 3b en lugar de gemma4 y
+`compose.aws.yml` encima de este compose: `despliegue/aws/LEEME.md`.

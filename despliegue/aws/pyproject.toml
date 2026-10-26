@@ -1,0 +1,19 @@
+[project]
+name = "boe-demo-aws"
+version = "0.1.0"
+description = "La demo de boe-agent en una VM del plan gratuito de AWS (diseño 2026-10-13-demo-aws)."
+requires-python = ">=3.12"
+dependencies = [
+    "pulumi>=3.268,<4",
+    "pulumi-aws>=7.50,<8",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Por qué la s de -rfEs: sin docker o sin sus imágenes, las pruebas que las usan se saltan,
+# y así el resumen dice cuáles y por qué en lugar de esconderlo en una «s». Por qué fE:
+# son las de pytest por defecto (fallos y errores), y un -rs a secas las quitaría.
+addopts = "-rfEs"

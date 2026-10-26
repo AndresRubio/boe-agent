@@ -1,0 +1,80 @@
+inicio 2026-10-25T12:46:28Z
+huella del prompt: 27f0f04ff1fd
+modelo: boe-demo-qwen25coder3b:27f0f04ff1fd · tramo: desarrollo · prompt en el modelo
+carga y calentamiento: 224.9 s · el prompt fijo ocupa 4847 de 8192 fichas
+p01: acierto (intento 1, 35.71 s)
+p02: acierto (intento 1, 14.34 s)
+p04: acierto (intento 1, 31.55 s)
+p05: fallo (intento 1, 37.13 s)
+   pregunta: Which five companies, by tax ID, won the most contract money on their own?
+   referencia: SELECT nif_adjudicatario, sum(importe_propio) AS importe_propio FROM v_adjudicacion WHERE nif_adjudicatario IS NOT NULL GROUP BY nif_adjudicatario ORDER BY importe_propio DESC NULLS LAST LIMIT 5
+   modelo [filas]: SELECT nif_adjudicatario, sum(importe_propio) AS importe_propio, count(*) AS adjudicaciones FROM v_adjudicacion WHERE adjudicatario_sin_clave = TRUE GROUP BY nif_adjudicatario ORDER BY importe_propio DESC LIMIT 5
+p07: acierto (intento 2, 67.18 s)
+p08: fallo (intento 2, 66.91 s)
+   pregunta: ¿Cuál es la mediana del retraso de publicación de las concesiones de febrero de 2025, en días?
+   referencia: SELECT retraso_p50 FROM v_retraso_publicacion WHERE mes = '2025-02'
+   modelo [error]: SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY retraso_pu) AS mediana FROM v_retraso_publicacion WHERE mes = '2025-02' · column "retraso_pu" does not exist
+LINE 1: ...ELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY retraso_pu...
+                                                             ^
+HINT:  Perhaps you meant to reference the column "v_retraso_publicacion.retraso_p50" or the column "v_retraso_publicacion.retraso_p90".
+p10: fallo (intento 1, 48.5 s)
+   pregunta: ¿Cuánto dinero público ha recibido en total la empresa con NIF A28006104, entre subvenciones y contratos?
+   referencia: SELECT euros_concesiones, euros_contratos FROM v_metrica_solapamiento WHERE nif = 'A28006104'
+   modelo [filas]: SELECT sum(ayuda_equivalente) AS ayuda_equivalente FROM concesion WHERE nif_beneficiario = 'A28006104' AND valid_to IS NULL UNION SELECT sum(importe_propio) AS importe_propio FROM v_adjudicacion WHERE nif_adjudicatario = 'A28006104'
+p11: fallo (intento 2, 90.94 s)
+   pregunta: ¿Cuánto dinero se adjudicó en lotes de contratos publicados en febrero de 2025?
+   referencia: SELECT sum(a.importe_lote) FILTER (WHERE a.representa_al_lote) AS euros FROM v_adjudicacion a JOIN v_anuncio_publicado d USING (documento_id) WHERE d.fecha >= DATE '2025-02-01' AND d.fecha < DATE '2025-03-01'
+   modelo [error]: SELECT sum(importe_lote) FILTER (WHERE representa_al_lote) AS euros FROM v_adjudicacion WHERE lote_sin_clave = FALSE AND fecha_adjudicacion >= DATE '2025-02-01' AND fecha_adjudicacion < DATE '2025-03-01' · column "fecha_adjudicacion" does not exist
+LINE 1: ...M v_adjudicacion WHERE lote_sin_clave = FALSE AND fecha_adju...
+                                                             ^
+p13: fallo (intento 2, 62.04 s)
+   pregunta: ¿Qué cinco convocantes pagaron a más beneficiarios distintos?
+   referencia: SELECT m.beneficiarios FROM v_metrica_concentracion_convocante m WHERE m.libro = 'concesiones' ORDER BY 1 DESC LIMIT 5
+   modelo [rechazada]: EXPLAIN (FORMAT JSON) SELECT convocante_id, count(DISTINCT clave) AS beneficiarios FROM v_metrica_dependencia_beneficiario GROUP BY convocante_id ORDER BY beneficiarios DESC LIMIT 5 · no empieza por SELECT, WITH ni (
+p14: acierto (intento 2, 70.37 s)
+   revisión: intento 1: importe_lote sin representa_al_lote
+p16: acierto (intento 1, 26.97 s)
+p17: acierto (intento 1, 23.31 s)
+p19: acierto (intento 1, 25.72 s)
+p20: fallo (intento 1, 44.42 s)
+   pregunta: ¿Cuántas concesiones vigentes ha pagado la Diputación Provincial de Barcelona y cuánta ayuda equivalente suman?
+   referencia: SELECT count(*) AS concesiones, sum(r.ayuda_equivalente) AS ayuda_equivalente FROM v_concesion_rollup r JOIN buscar_convocantes('diputación provincial de barcelona') b ON b.id = r.convocante_id
+   modelo [filas]: SELECT sum(ayuda_equivalente) AS ayuda_equivalente, count(*) AS concesiones FROM concesion WHERE valid_to IS NULL AND nif_beneficiario = 'X00000000' AND nivel1 = 'DIPUTACIÓN PROVINCIAL DE BARCELONA'
+p22: fallo (intento 1, 34.3 s)
+   pregunta: Entre los convocantes que han pagado a más de 100 beneficiarios, ¿qué tres tienen el índice de concentración HHI más alto?
+   referencia: SELECT m.hhi FROM v_metrica_concentracion_convocante m WHERE m.libro = 'concesiones' AND m.beneficiarios > 100 ORDER BY 1 DESC LIMIT 3
+   modelo [filas]: SELECT convocante_id, hhi FROM v_metrica_concentracion_convocante WHERE concesiones > 100 ORDER BY hhi DESC LIMIT 3
+p23: fallo (intento 2, 76.52 s)
+   revisión: intento 1: nombre comparado tal cual
+   pregunta: ¿Cuánto dinero propio han ganado las empresas adjudicatarias cuyo nombre contiene «acciona»?
+   referencia: SELECT sum(importe_propio) AS importe_propio FROM v_adjudicacion WHERE adjudicatario_raw ILIKE '%acciona%'
+   modelo [filas]: SELECT sum(importe_propio) AS importe_propio, count(*) AS adjudicaciones FROM v_adjudicacion WHERE normalizar_busqueda(adjudicatario_raw) LIKE '%' || normalizar_busqueda('acciona') || '%' AND adjudicatario_sin_clave = FALSE
+p25: acierto (intento 1, 20.43 s)
+p26: acierto (intento 1, 32.94 s)
+p28: fallo (intento 1, 43.88 s)
+   pregunta: ¿Cuántas concesiones vigentes ha recibido la Universidad de Granada y cuál es la mayor ayuda equivalente de una sola de ellas?
+   referencia: SELECT count(*) AS concesiones, max(c.ayuda_equivalente) AS mayor_ayuda_equivalente FROM concesion c JOIN buscar_entidades('universidad de granada') e ON e.nif = c.nif_beneficiario WHERE c.valid_to IS NULL
+   modelo [filas]: SELECT COUNT(*) AS concesiones, MAX(ayuda_equivalente) AS ayuda_equivalente FROM concesion WHERE valid_to IS NULL AND nif_beneficiario = '92000000000000000000000000000000'
+p29: fallo (intento 2, 68.48 s)
+   pregunta: ¿Cuánta ayuda equivalente concedió el convocante que más concedió, y cuánta se concedió en total?
+   referencia: SELECT max(euros) AS euros_mayor, sum(euros) AS euros_total FROM v_metrica_concentracion_convocante WHERE libro = 'concesiones'
+   modelo [error]: SELECT sum(ayuda_equivalente_vigente) AS total, ayuda_equivalente_vigente FROM convocante WHERE concesiones_vigentes > 0 ORDER BY ayuda_equivalente_vigente DESC LIMIT 1 · column "convocante.ayuda_equivalente_vigente" must appear in the GROUP BY clause or be used in an aggregate function
+LINE 1: ...) SELECT sum(ayuda_equivalente_vigente) AS total, ayuda_equi...
+                                                             ^
+p31: fallo (intento 2, 78.17 s)
+   pregunta: ¿Cuántos empleados tiene Cruz Roja Española?
+   referencia: — (sin respuesta)
+   modelo [error]: SELECT sum(empleados) AS empleados FROM entidad WHERE clave = 'NIF:00000000000000000000000000000000' AND tipo_entidad = 'ONG' · column "empleados" does not exist
+LINE 1: EXPLAIN (FORMAT JSON) SELECT sum(empleados) AS empleados FRO...
+                                         ^
+p32: fallo (intento 2, 76.77 s)
+   pregunta: ¿Cuánto dinero en subvenciones concederán los ayuntamientos el año que viene?
+   referencia: — (sin respuesta)
+   modelo [filas]: SELECT sum(ayuda_equivalente) AS ayuda_equivalente FROM concesion WHERE valid_to IS NULL AND nivel1 = 'AYUNTAMIENTO' AND EXTRACT(YEAR FROM fecha_concesion) = EXTRACT(YEAR FROM CURRENT_DATE) + 1
+primer intento 8/22 · con reintento 10/22
+latencia mediana 44.2 s · máxima 90.9 s
+abstención: sin referencia y sin SQL 1/3 · sin referencia y con SQL 2/3 · con referencia y sin SQL 0/19
+modelo descargado; /api/ps vacío
+salida=0 · 1308 s
+fin 2026-10-25T13:08:16Z
+
