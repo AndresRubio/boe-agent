@@ -216,6 +216,9 @@ INDICES_QUE_NO_RESTRINGEN = frozenset(
         # `0018` (unidad P3): el GIN de expresión que sirve a
         # `buscar_convocatorias`, parcial sobre las vigentes. No es único.
         "concesion_busqueda_idx",
+        # `0040` (CH-2): el orden del `DISTINCT ON` de lo retirado en
+        # `v_cobertura`, con las columnas que lee. No es único.
+        "concesion_por_codigo_idx",
     }
 )
 

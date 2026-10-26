@@ -113,8 +113,8 @@ Pages: `/`, `/metricas` (8 tables), `/cobertura`, `/retrasos`, `/buscar?q=`, `/f
 
 ## After months are loaded into 5433 and 5434 is rebuilt
 
-The coverage read that goes with every chat answer (`ejecucion.CONSULTA_COBERTURA`) scans a ledger once
-per figure, so it grows with each month loaded. Time it for each ledger as the chat role, with that role's
+The coverage read that goes with every chat answer (`ejecucion.CONSULTA_COBERTURA`) grows with each month
+loaded (since `0040` it reads each source once, PROGRESS §79). Time it for each ledger as the chat role, with that role's
 10 s limit lifted for the session, and compare it with `ejecucion.LIMITE_COBERTURA` (30 s) and the pages
 role's 30 s `statement_timeout` (`despliegue/roles_demo.sql`):
 
@@ -122,12 +122,15 @@ role's 30 s `statement_timeout` (`despliegue/roles_demo.sql`):
 docker exec -i -e PGPASSWORD=boe_demo_chat boe-demo-db-1 psql -U boe_demo_chat -d boe -h localhost <<'SQL'
 \timing on
 SET statement_timeout = '120s';
+SET jit = off;
 SELECT libro, figura, numerador, denominador, poblacion FROM v_cobertura WHERE ventana IS NULL AND libro = ANY('{concesiones}') ORDER BY libro, figura;
 SELECT libro, figura, numerador, denominador, poblacion FROM v_cobertura WHERE ventana IS NULL AND libro = ANY('{contratos}') ORDER BY libro, figura;
 SQL
 ```
 
-On January–June, `concesiones` took 10.3 s and `contratos` about a second or less (PROGRESS §76; timings
-move with load). A time near 30 s means the chat will show the coverage-timeout notice and the pages are
+`SET jit = off` is what `db/conexion.conectar` does for the code (§79): psql alone keeps JIT on and adds 4–5 s.
+Time the exact query: wrapped in `count(*)` the planner drops the figures' subqueries and the time means
+nothing. On January–June with `0036`, `concesiones` took 10.3 s and `contratos` about a second or less
+(PROGRESS §76); on the whole of 2025 with `0040` and JIT off, 3.2–3.7 s on a clone (§79). Timings move with load. A time near 30 s means the chat will show the coverage-timeout notice and the pages are
 close to their own limit. Then ask the chat one question per ledger through the form (a grants count, a
 contracts count) and check that each card shows rows and its quality lines, not that notice.

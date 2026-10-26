@@ -32,7 +32,10 @@ updates this section together with its `PROGRESS.md` section.
   applied `0038` (A6: `v_retraso_convocante`, the delay per granting body, §68) on 2026-10-19
   at the owner's word, with `migraciones.aplicar` (O-8). Claude applied `0039` (A2b and A3b:
   five pages-only views that put the CPV and the SME mark in `metricas` and `ficha`, §71) on
-  2026-10-20 at the owner's word, the same way (O-9). The next new migration is `0040`.
+  2026-10-20 at the owner's word, the same way (O-9). `0040` (a cheaper `v_cobertura` and the index
+  `concesion_por_codigo_idx`, CH-2, §79) is on `main` and **not applied** on 5433 or 5434; applying
+  it is the owner's. The next new migration is `0041`. Since §79 `db/conexion.conectar` starts every
+  connection with `-c jit=off`.
 - Periods: the twelve `v_metrica_*` views (fourteen with `0039`'s two) take a month period
   through two transaction-local settings (`0033`; `metricas [AAAA-MM [AAAA-MM]]`,
   `/metricas?desde=&hasta=`); grants are dated by award day, contracts by BOE publication day.
