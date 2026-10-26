@@ -2174,6 +2174,18 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 80. A month of year 1 is `0001-01` on Linux too. Done 2026-10-26, branch `anio-con-ceros` (cut from `main` `6d57c50`)
+
+CI on `main` had failed since 2026-10-25 (`8e88b18`) on one test,
+`tests/comandos/test_metricas.py::TestElBloqueDelPeriodo::test_meses_seguidos_sin_datos_son_una_linea_con_su_cuenta`:
+it asks for `0001-01..9998-12`, and the report said `1-01`. `dominio/periodo.py` wrote each month with
+`f"{mes:%Y-%m}"`, and glibc's `strftime` does not pad the year, while macOS's does, so the suite passed here and failed
+on the CI's Linux. Confirmed in a `python:3.12-slim` container: `1-01` before, `0001-01` with the fix. `Periodo.meses`
+now writes `f"{mes.year:04d}-{mes.month:02d}"`; `tests/dominio/test_periodo.py` pins years 1 and 999 and the form of
+all 119,976 months. Suite: 4,611 passed; ruff and mypy clean. Pushed at the owner's word.
+
+---
+
 ## 79. `v_cobertura` reads each source once (`0040`), and connections start with JIT off (CH-2). Done 2026-10-26, branch `cobertura-barata` (cut from `main` `d40ccce`)
 
 On 2026-10-26 the owner asked for a cheaper `v_cobertura` in migration `0040`, verified on a clone, with applying it on

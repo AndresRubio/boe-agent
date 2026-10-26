@@ -67,7 +67,9 @@ class Periodo(NamedTuple):
         """Los meses del periodo, `AAAA-MM`, en orden."""
         meses, mes = [], self.primero
         while mes <= self.ultimo:
-            meses.append(f"{mes:%Y-%m}")
+            # Con ceros a mano: `strftime` de glibc escribe el año 1 como `1`, y
+            # el de macOS como `0001` (el CI corre en Linux).
+            meses.append(f"{mes.year:04d}-{mes.month:02d}")
             mes = _mes_siguiente(mes)
         return meses
 
