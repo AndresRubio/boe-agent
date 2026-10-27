@@ -2174,6 +2174,119 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 81. January–October 2026 on 5433. Loaded 2026-10-27 on `main` (`c8c1b76`)
+
+On 2026-10-27 the owner asked Claude to "continue ingesting 2026 data". Claude ran steps 1 to 8 and 11 of
+[`carga-de-meses.md`](docs/superpowers/specs/carga-de-meses.md) on 5433 at that word, the live queues included,
+over 2026-01-01..2026-10-26 (299 days; the 27th, the day of the run, is not over). A `pg_dump` came first
+(`despliegue/datos/boe-5433-antes-de-2026.dump`, 236 MB, git-ignored). No migration: 5433 is still at `0040`.
+Steps 9 and 10 (the demo copy on 5434 and its web) were not run: 5434 still holds 2025 only.
+
+| Stage | Wall clock | Result |
+|---|---|---|
+| `cola encolar bdns` and `boe 2026-01-01 2026-10-26` | not timed | 299/299 nuevas each |
+| `cola procesar bdns --maximo 299` | 2,346 s, ~39 min (17:54:33 → 18:33:39 UTC) | 299/299 `hecho`, 1 attempt each, 0 `fallido`, 0 `dead_letter` |
+| `cola procesar boe --maximo 299`, in parallel | ~3 h 1 min (17:54:33 → 20:55:44 UTC) | 299/299 `hecho`, 1 attempt each |
+| `proyeccion 2026-01-01 2026-10-26` | 1 min 37 s | 469,158 read, **469,013 nuevas, 16 corregidas, 129 cuarentenados**, 0 fallos |
+| `entidades` | seconds | 50,933 new, 329,884 updated, 1 retained; 1,007,532/1,007,532 counts conserved |
+| `convocantes` | seconds | 96 new, 2,084 current; 1,476,545/1,476,545 grants with a payer |
+| `rutas` | seconds | `regex-v1`: 27,176 new, 50,421 unchanged, 77,597 in all |
+| `proyeccion_boe 2026-01-01 2026-10-26` | 37 s | 215 windows, 10,438 announcements, 7,100 formalizations, **8,929 contracts, 15 quarantined**; exit 1 (`resumen COMPLETO`, below the quota) |
+| `organos` | seconds | 462 current (417 before); 21,768/21,768 contracts with a buyer; 1 with several departments of one domain (`S2800568D`, as in §76) |
+| `entidades` again, with 40 more `Q` rows | seconds | 0 new, 380,817 updated; 1,476,545/1,476,545 counts conserved |
+| both `--completitud` over 2025-01-01..2026-10-26, `cobertura`, `metricas` | seconds | exit 0; 0 of 664 days never attempted on either source |
+
+The BDNS sweep was fast because 2026 has no day like November 2025's: the largest is 2026-07-28 with 516,886
+records, then 2026-05-20 (400,099) and 2026-03-17 (358,141).
+
+### What the sources contain, January to October 2026
+
+**BDNS: 7,630,981 records received, the same as the 299 days' declared counts summed** (`conteos_dia`, the
+latest observation per day, against the records `v_cobertura` counts as received). **469,158 are organisations:
+6.148%.** Three days were declared empty by the source and stored no page: Saturday 2026-01-03, Sunday 2026-01-11
+and Saturday 2026-10-24. Under CO-1 they make `ventanas del mes barridas` read January and October one or two days
+short. Grants by award month:
+
+| month | records declared | grants | `ayuda_equivalente` | no NIF | its `ayuda_equivalente` |
+|---|---|---|---|---|---|
+| 2026-01 | 769,857 | 16,454 | €453,365,154.96 | 411 | €236,068.67 |
+| 2026-02 | 1,002,980 | 35,280 | €1,268,908,091.01 | 17 | €178,813.22 |
+| 2026-03 | 1,474,370 | 59,928 | €2,021,317,611.10 | 192 | €429,491.80 |
+| 2026-04 | 726,859 | 43,713 | €2,500,250,455.72 | 666 | €1,454,150.80 |
+| 2026-05 | 876,022 | 50,360 | €1,902,088,791.98 | 302 | €19,515,183.50 |
+| 2026-06 | 693,074 | 97,225 | €4,215,105,949.11 | 568 | €167,292,288.95 |
+| 2026-07 | 900,067 | 59,237 | €3,931,304,738.79 | 924 | €18,148,776.63 |
+| 2026-08 | 411,447 | 25,271 | €1,124,865,069.11 | 556 | €5,754,384.06 |
+| 2026-09 | 565,227 | 47,644 | €1,342,950,810.49 | 91 | €7,461,803.62 |
+| 2026-10 | 211,078 | 33,917 | €1,081,977,889.87 | 45 | €2,188,504.24 |
+
+"Records declared" is by sweep day and "grants" by award day, so a row does not divide into a share. The period
+holds **469,029 current grants**, €19,842,134,562.14, 3,772 of them (0.804%) with no NIF carrying €222,659,465.49
+(1.122%). With 2025, 5433 holds **1,476,545 current grants**, €62,862,026,473.68 `ayuda_equivalente`; 11,909
+(0.807%) have no NIF, with €626,280,569.97 (0.996%).
+
+**The 129 quarantined grants are D6-9's case again.** Read from their L0 pages: 129 recipients carry an asterisk,
+all 129 a company NIF followed by a name, from 20 calls; 91 come from one resolution of the Valencian security and
+emergencies agency. They stay quarantined; 706 are open in all.
+
+**BOE: 10,438 announcements and 258 daily summaries** (10,696 documents in `l0_documentos`), 215 publishing days
+and 84 empty ones (41 without an edition, 43 with an edition and no section 5A). The 15 quarantined announcements
+are all `sin_adjudicatarios`, the causes §76 named: 12 award without an `Adjudicatarios` block and 3 repeat an
+awardee key in one lot. Contracts by publication month, money once per lot (`cobertura AAAA-MM`):
+
+| month | contracts | announcements | money, once per lot |
+|---|---|---|---|
+| 2026-01 | 778 | 525 | €717,871,438.34 |
+| 2026-02 | 743 | 622 | €561,091,820.83 |
+| 2026-03 | 922 | 618 | €672,430,715.92 |
+| 2026-04 | 825 | 731 | €455,792,159.26 |
+| 2026-05 | 778 | 667 | €645,028,677.20 |
+| 2026-06 | 1,127 | 1,034 | €768,993,995.59 |
+| 2026-07 | 1,161 | 1,018 | €641,435,059.83 |
+| 2026-08 | 686 | 582 | €550,721,778.57 |
+| 2026-09 | 1,227 | 678 | €724,095,811.49 |
+| 2026-10 | 682 | 610 | €484,593,516.06 |
+
+The period: **8,929 current contracts** in 7,085 announcements, €6,222,054,973.09 once per lot, 14.180% of it
+without an awardee key. With 2025, **21,768 current contracts**, €25,513,491,009.83 once per lot, 462 buyers.
+
+**Size: 2,293 MB** (2,404,744,215 bytes, `pg_database_size`), against 1,620 MB measured just before the load
+(§78's 1,546 MB plus the 74 MB index of `0040`, §79): 673 MB more. `concesion` alone is 1,586 MB.
+
+### The curated `Q` list, 2026
+
+After the first `entidades`, money without an entity type had risen to 1,254,011,050.62/62,235,745,903.71 =
+2.015%. The runbook's query found 44 untyped `Q` NIFs with at least €1M. Most first appeared in 2025 and crossed
+€1M with 2026's money. 40 are typed as in §38, §76 and §78 (CSV 210 → 250 rows, each pinned in
+`EXCEPCIONES_PUBLICADAS`):
+
+- `administracion` (20): six port authorities whose BDNS name is `AP <port>` (A Coruña, Castellón, Las Palmas,
+  Tarragona, Gijón, Ferrol-San Ciprián), read as *autoridad portuaria* from the abbreviation and the `Q..67…` NIFs
+  the other port authorities carry; four consortia (the Vigo free zone, the Balearic coastal observing system,
+  a waste-plan consortium, Puntos Vuela); INJUVE; FGC; the Madrid social housing agency; IACS; the Institut
+  Català d'Oncologia; the Duero-Douro AECT; two island water councils; a municipal sports body and Cartagena's
+  local development agency.
+- `otros` (16, DP1-6): 7 chambers of commerce, the Andalusian council of chambers, the Huesca bar association,
+  two royal academies, four regulatory councils and the Riegos de Levante irrigation community.
+- `sin_animo_lucro` (4): the Spanish baseball, modern pentathlon, pelota and lifesaving federations.
+
+**Four are left out**: `Q8855008B` TESORERO SCE (as in §24), `Q3500398G` INSTITUCION FERIAL DE CANARIAS and
+`Q4500488D` INSTITUTO PARA LA PROMOCION ECONOMI (as in §76 and §78), and `Q2812008G`, whose name is a postal address
+(as in §78). Claude first typed `Q4500488D` and took it back after reading §78.
+
+`entidades` then printed **money without a type 971,704,196.41/62,235,745,903.71 = 1.561%** and entities without a
+type 9,761/378,821 = 2.577%. For 2026 alone, `cobertura 2026-01 2026-10` reads 287,595,817.31/19,619,475,096.65 =
+1.466%. Suite on `main` with the CSV: 4,611 passed.
+
+### Open for the owner
+
+- The demo copy on 5434 and the dump `boe_demo.dump` still hold 2025 only (runbook steps 9 and 10).
+- D6-9: 706 grants quarantined for the asterisk case.
+- CO-1: three more source-empty days.
+- The four `Q` NIFs left out, and the six `AP` rows read from an abbreviation.
+
+---
+
 ## 80. A month of year 1 is `0001-01` on Linux too. Done 2026-10-26, branch `anio-con-ceros` (cut from `main` `6d57c50`)
 
 CI on `main` had failed since 2026-10-25 (`8e88b18`) on one test,

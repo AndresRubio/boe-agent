@@ -265,6 +265,30 @@ On a clone of 5433 holding the whole of 2025, read-only, one run each.
   3.13 s warm; a grants chat answer 7.15 s; pages `/` 7.4 s, `/cobertura` 5.9 s, `/retrasos` 8.0 s, `/ficha` 11.6 s,
   `/metricas` 27.6 s.
 
+## The dev database's loads, January–October 2026, measured 2026-10-27 (PROGRESS §81)
+
+Read-only queries on 5433 right after the load of 2026-01-01..2026-10-26, before any re-sweep.
+
+- **BDNS, January–October 2026: 469,029 current grants**, €19,842,134,562.14 `ayuda_equivalente`.
+  299/299 days, 7,630,981 records received, equal to the declared counts summed, **469,158
+  organisations (6.148%)**, 469,013 new grants, 16 corrected and 129 quarantined. Per award month:
+  January 16,454, February 35,280, March 59,928, April 43,713, May 50,360, June 97,225, July 59,237,
+  August 25,271, September 47,644, October 33,917. Largest day: 2026-07-28, 516,886 records.
+  2026-01-03, 2026-01-11 and 2026-10-24 were declared empty by the source.
+- **No NIF in 2026: 3,772 of 469,029 (0.804%), €222,659,465.49 of the money (1.122%).** With 2025:
+  11,909 of 1,476,545 (0.807%), €626,280,569.97 of €62,862,026,473.68 (0.996%).
+- **Money without an entity type: 1,254,011,050.62/62,235,745,903.71 = 2.015%** after the load, with
+  44 untyped `Q` NIFs at ≥ €1M. After 40 of them were typed the same day:
+  **971,704,196.41/62,235,745,903.71 = 1.561%**, and 9,761 of 378,821 entities with a NIF without a type.
+  2026 alone: 287,595,817.31/19,619,475,096.65 = 1.466%.
+- **BOE, January–October 2026: 10,438 announcements and 258 summaries, 8,929 current contracts** in
+  7,085 announcements, €6,222,054,973.09 once per lot; 15 announcements quarantined (`sin_adjudicatarios`).
+  215 publishing days, 41 without an edition, 43 with an edition and no section 5A. With 2025: 21,768
+  current contracts, €25,513,491,009.83 once per lot, 462 buyers.
+- **Time:** the BDNS queue took 2,346 s for 299 days and the BOE queue about 3 h 1 min, in parallel.
+- **Size: 2,293 MB** (2,404,744,215 bytes) with 2025 and January–October 2026, 1,620 MB just before.
+  `concesion` is 1,586 MB.
+
 ## The dev database's loads, July–December 2025 — measured 2026-10-26 (PROGRESS §78)
 
 Read-only queries on 5433 right after the load, before any re-sweep.

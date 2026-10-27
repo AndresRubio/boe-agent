@@ -6,7 +6,7 @@ substance unchanged. Each area's `IMPLEMENTATION-ORDER.md` holds the build seque
 and the done-when criteria. What waits, and every open owner decision, is in
 [`pendientes.md`](pendientes.md).
 
-## Now (2026-10-26)
+## Now (2026-10-27)
 
 This section is the one place for the project's current state; `AGENTS.md` points here
 (its own current-state block moved here on 2026-10-25). A change that moves the state
@@ -17,12 +17,13 @@ updates this section together with its `PROGRESS.md` section.
   done-when clauses are still unmet, among them S2's `finalidad` and S6's deserted lots; they
   are listed with the review's A items in `pendientes.md`. What each unit added: the table under
   *Built* below.
-- 5433 holds BDNS and BOE for the whole of 2025 (1,007,532 current grants, 12,839 contracts,
-  577 grants and 15 announcements quarantined). January and February came first (§38, §40–§41),
-  March–June on 2026-10-25 (§76) and July–December on 2026-10-26 (§78), each at the owner's
-  word; measured in [`hechos-medidos.md`](hechos-medidos.md). Loading or re-sweeping months
-  follows [`carga-de-meses.md`](carga-de-meses.md). Money without an entity type is 1.654% after
-  the curated `Q` list grew to 210 rows (§78).
+- 5433 holds BDNS and BOE for the whole of 2025 and for 2026-01-01..2026-10-26 (1,476,545 current
+  grants, 21,768 contracts, 706 grants and 30 announcements quarantined). January and February 2025
+  came first (§38, §40–§41), March–June on 2026-10-25 (§76), July–December on 2026-10-26 (§78) and
+  January–October 2026 on 2026-10-27 (§81), each at the owner's word; measured in
+  [`hechos-medidos.md`](hechos-medidos.md). Loading or re-sweeping months follows
+  [`carga-de-meses.md`](carga-de-meses.md). Money without an entity type is 1.561% after the curated
+  `Q` list grew to 250 rows (§81). The database is 2,293 MB.
 - Migrations: `0001`–`0040` are applied and frozen on 5433, pinned offline by sha256 in
   `tests/db/test_migraciones_congeladas.py`. `0032` (the review fixes of §52) and `0033` (the
   metrics' period) were both applied 2026-10-16, §55. The owner applied `0034` (A2 + A3: CPV
@@ -44,7 +45,8 @@ updates this section together with its `PROGRESS.md` section.
   `buscar` has none (`pendientes.md` A8c), and the chat cannot set a period. Since §62 its prompt
   names no period; the answer card prints the loaded months from data, and the baked model is
   `boe-demo-gemma4:27f0f04ff1fd` (§63).
-- The demo's copy on 5434 was rebuilt on 2026-10-26 with `down -v` and `up -d db` from a dump
+- The demo's copy on 5434 holds 2025 only: the 2026 load (§81) did not rebuild it, nor the dump
+  `boe_demo.dump`. It was rebuilt on 2026-10-26 with `down -v` and `up -d db` from a dump
   of 5433 holding the whole of 2025 (§78), with the roles of `roles_demo.sql` on `main` and the
   web on `boe-demo-gemma4:27f0f04ff1fd`. Since `0040` (applied there too, §79) the pages take 6–12 s, `/metricas` 27.6 s, and a grants
   answer about 7 s, its coverage read 3–5 s. The copy
