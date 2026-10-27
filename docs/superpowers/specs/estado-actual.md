@@ -45,8 +45,9 @@ updates this section together with its `PROGRESS.md` section.
   `buscar` has none (`pendientes.md` A8c), and the chat cannot set a period. Since §62 its prompt
   names no period; the answer card prints the loaded months from data, and the baked model is
   `boe-demo-gemma4:27f0f04ff1fd` (§63).
-- The demo's copy on 5434 holds 2025 only: the 2026 load (§81) did not rebuild it, nor the dump
-  `boe_demo.dump`. It was rebuilt on 2026-10-26 with `down -v` and `up -d db` from a dump
+- The demo's copy on 5434 was rebuilt on 2026-10-27 from a 348 MB dump of 5433 holding 2025 and
+  January–October 2026 (§81); it matches 5433. The pages take 9.6–28.3 s, `/metricas` 49.0 s, and a
+  grants answer about 13 s, its coverage read 6–7 s once the copy has its statistics. Before that it was rebuilt on 2026-10-26 with `down -v` and `up -d db` from a dump
   of 5433 holding the whole of 2025 (§78), with the roles of `roles_demo.sql` on `main` and the
   web on `boe-demo-gemma4:27f0f04ff1fd`. Since `0040` (applied there too, §79) the pages take 6–12 s, `/metricas` 27.6 s, and a grants
   answer about 7 s, its coverage read 3–5 s. The copy

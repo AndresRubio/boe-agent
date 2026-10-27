@@ -2174,13 +2174,14 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
-## 81. January–October 2026 on 5433. Loaded 2026-10-27 on `main` (`c8c1b76`)
+## 81. January–October 2026 on 5433 and 5434. Loaded 2026-10-27 on `main` (`c8c1b76`; the load committed as `07841b2`)
 
-On 2026-10-27 the owner asked Claude to "continue ingesting 2026 data". Claude ran steps 1 to 8 and 11 of
+On 2026-10-27 the owner asked Claude to "continue ingesting 2026 data". Claude ran every step of
 [`carga-de-meses.md`](docs/superpowers/specs/carga-de-meses.md) on 5433 at that word, the live queues included,
 over 2026-01-01..2026-10-26 (299 days; the 27th, the day of the run, is not over). A `pg_dump` came first
 (`despliegue/datos/boe-5433-antes-de-2026.dump`, 236 MB, git-ignored). No migration: 5433 is still at `0040`.
-Steps 9 and 10 (the demo copy on 5434 and its web) were not run: 5434 still holds 2025 only.
+Steps 9 and 10 (the demo copy on 5434 and its web) came after the owner's second word, "rebuild the demo copy on
+5434 and the dump with 2026".
 
 | Stage | Wall clock | Result |
 |---|---|---|
@@ -2278,9 +2279,28 @@ After the first `entidades`, money without an entity type had risen to 1,254,011
 type 9,761/378,821 = 2.577%. For 2026 alone, `cobertura 2026-01 2026-10` reads 287,595,817.31/19,619,475,096.65 =
 1.466%. Suite on `main` with the CSV: 4,611 passed.
 
+### The demo copy on 5434, rebuilt with 2026
+
+`despliegue/LEEME.md`'s procedure: the old dump kept as `despliegue/datos/boe_demo-2025.dump`, a new
+`pg_dump -Fc --exclude-table=chunk` into `boe_demo.dump` (348 MB), then `down -v` and `up -d db`, healthy after
+about 220 s. No session was connected to 5434 first. The copy matches 5433: 1,476,545 grants, 21,768 contracts, 40
+migrations, 9,761 untyped entities, 1,328 queue rows `hecho`, 706 open grant quarantines, 462 buyers and the same
+`ayuda_equivalente`. It is 2,180 MB. The restore log's one error is an autovacuum task the restore cancelled.
+
+The coverage read, timed as `boe_demo_chat` with its limit lifted and JIT off: `concesiones` took **26.9 s and 22.3 s
+right after `healthy`**, then **7.0 s and 5.9 s** once autovacuum had analysed `concesion` (21:39 UTC); `contratos`
+1.5–1.7 s. The first figures were a copy without planner statistics, so the runbook's gotchas now say to wait for
+`last_autoanalyze`. On 5433 the same read took 14.6 s cold and 8.5 s warm.
+
+The pages, timed once each with `curl`: all answer 200 and the home page lists the 22 months from 2025-01 to
+2026-10. `/` 13.8 s, `/metricas` 49.0 s, `/cobertura` 9.6 s, `/retrasos` 14.5 s, `/ficha?q=Q2866001G` 28.3 s,
+`/buscar?q=cruz roja` 0.25 s. Through the chat's form, "¿Cuántas concesiones vigentes hay con fecha de concesión en
+junio de 2026?" gave 97,225 (13.3 s, with its quality lines), and "¿Cuántos contratos vigentes hay?" gave 17,611
+(5.44 s): distinct announcements, as in §78 (10,526 for 2025, plus 2026's 7,085), not the 21,768 contract rows.
+
 ### Open for the owner
 
-- The demo copy on 5434 and the dump `boe_demo.dump` still hold 2025 only (runbook steps 9 and 10).
+- `/metricas` takes 49.0 s with 2026 (27.6 s with 2025 alone, §79).
 - D6-9: 706 grants quarantined for the asterisk case.
 - CO-1: three more source-empty days.
 - The four `Q` NIFs left out, and the six `AP` rows read from an abbreviation.

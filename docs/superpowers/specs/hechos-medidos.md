@@ -288,6 +288,10 @@ Read-only queries on 5433 right after the load of 2026-01-01..2026-10-26, before
 - **Time:** the BDNS queue took 2,346 s for 299 days and the BOE queue about 3 h 1 min, in parallel.
 - **Size: 2,293 MB** (2,404,744,215 bytes) with 2025 and January–October 2026, 1,620 MB just before.
   `concesion` is 1,586 MB.
+- **The demo copy on 5434 with 2026:** a 348 MB dump, 2,180 MB restored, healthy after about 220 s. The chat's
+  coverage read for `concesiones` took 26.9 s before autovacuum analysed `concesion` and 7.0 s, then 5.9 s,
+  after; `contratos` 1.5–1.7 s. Pages: `/` 13.8 s, `/metricas` 49.0 s, `/cobertura` 9.6 s, `/retrasos` 14.5 s,
+  `/ficha?q=Q2866001G` 28.3 s. A grants answer 13.3 s, a contracts answer 5.44 s.
 
 ## The dev database's loads, July–December 2025 — measured 2026-10-26 (PROGRESS §78)
 

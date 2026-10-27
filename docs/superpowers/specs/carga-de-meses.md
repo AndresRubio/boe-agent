@@ -199,3 +199,6 @@ stored, `barrido_boe --re-observar $DESDE $HASTA` (outside the queue). Then step
 - `docker compose up` from a worktree creates a new, empty database (verify skill, *Before you
   start*). Start the existing containers by name.
 - `cola estado`, `--completitud`, `cobertura` and `metricas` apply nothing and are safe at any time.
+- A copy just restored on 5434 has no planner statistics until autovacuum analyses it, a few minutes
+  after `healthy`. Time the coverage read only once `pg_stat_user_tables.last_autoanalyze` is set for
+  `concesion`: in §81 the grants read took 26.9 s before and 7.0 s after.
