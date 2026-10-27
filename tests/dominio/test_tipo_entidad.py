@@ -7,6 +7,8 @@ Puros, sin marcas -- no abren conexión ni tocan la red. `cargar_prefijos` y
 
 from __future__ import annotations
 
+import csv
+from importlib import resources
 from pathlib import Path
 
 import pytest
@@ -304,6 +306,39 @@ class TestElMapaEsUnDato:
 
     def test_las_excepciones_se_cargan_del_csv_empaquetado(self):
         assert cargar_excepciones() == EXCEPCIONES_PUBLICADAS
+
+
+#: Los `Q` que la consulta del paso 8 de `carga-de-meses.md` devuelve y quedan
+#: fuera de la lista curada a propósito, porque su nombre no dice qué clase de
+#: entidad son. El fichero es lo que se consulta antes de curar.
+FUERA_PUBLICADOS = {"Q2812008G", "Q3500398G", "Q4500488D", "Q8855008B"}
+
+
+def _filas_fuera() -> list[dict[str, str]]:
+    texto = (
+        resources.files("boe_agent.datos")
+        .joinpath("tipo_entidad_fuera.csv")
+        .read_text(encoding="utf-8")
+    )
+    return list(csv.DictReader(texto.splitlines()))
+
+
+class TestLosQueQuedanFuera:
+    def test_el_fichero_trae_exactamente_los_publicados(self):
+        nifs = [fila["nif"] for fila in _filas_fuera()]
+        assert sorted(nifs) == sorted(FUERA_PUBLICADOS)
+
+    def test_cada_fila_es_un_q_con_su_motivo(self):
+        for fila in _filas_fuera():
+            assert fila["nif"].startswith("Q"), fila
+            assert fila["nombre_observado"].strip(), fila
+            assert fila["nota"].strip(), fila
+
+    def test_ninguno_esta_tambien_en_la_lista_curada(self):
+        # Un NIF en los dos ficheros es una curación que contradice una
+        # decisión ya tomada (2026-10-27: Q4500488D, tipado y retirado).
+        assert FUERA_PUBLICADOS.isdisjoint(cargar_excepciones())
+        assert {fila["nif"] for fila in _filas_fuera()}.isdisjoint(cargar_excepciones())
 
 
 class TestCruzRoja:

@@ -70,7 +70,23 @@ WHERE resuelta_en IS NULL GROUP BY 1, 2, 3 ORDER BY 1;
 
 Done when the summary shows 0 `fallos` and every quarantined row has a known cause. In §76 the
 89 rows were all `valor_fuera_de_rango` on `beneficiario`, the asterisk case D6-9 in
-`pendientes.md`. §78 added 488 of the same case. A new cause goes into `pendientes.md` before step 4.
+`pendientes.md`. §78 added 488 of the same case and §81 129. A new cause goes into `pendientes.md` before step 4.
+
+To see what a quarantined record says, read it back from its L0 page. `cuarentena.parcial` is
+empty for this case, and `posicion` indexes the page BDNS served, not the redacted array L0
+stores, so search the page for the field instead (here, the asterisk):
+
+```sql
+WITH paginas AS (
+  SELECT DISTINCT p.id, p.contenido
+  FROM cuarentena c
+  JOIN l0_paginas p USING (fuente, endpoint, ventana, pagina, fetched_at)
+  WHERE c.resuelta_en IS NULL AND c.ventana BETWEEN :'desde' AND :'hasta'
+)
+SELECT r->>'beneficiario', left(r->>'convocatoria', 80)
+FROM paginas, jsonb_array_elements(contenido::jsonb) r
+WHERE r->>'beneficiario' LIKE '%*%';
+```
 
 ### 4. Recompute the BDNS dimensions
 
@@ -137,16 +153,23 @@ WHERE c.valid_to IS NULL GROUP BY 1 ORDER BY 1;
 
 Run SQL read-only:
 `docker exec boe-agent-db-1 psql -U boe -d boe -c "SET default_transaction_read_only = on" -c "..."`.
+psql substitutes `:'desde'` and `:'hasta'` only in what it reads from stdin, never in `-c`, so the
+queries that use them go in on stdin with the range as variables:
+`docker exec -i boe-agent-db-1 psql -U boe -d boe -v desde=$DESDE -v hasta=$HASTA <<'SQL'`, with
+`SET default_transaction_read_only = on;` as the script's first line.
 
 ### 8. Extend the curated `Q` list
 
 Every untyped `Q` NIF with at least €1M of current `ayuda_equivalente` gets a row in
 `src/boe_agent/datos/tipo_entidad_excepciones.csv`, typed by the legal nature its name states
 (`2026-09-22-unidad-p1-tipo-entidad-design.md`, DP1-4 and DP1-6). A name that does not say what
-kind of body it is stays out, as `TESORERO SCE` did. The list:
+kind of body it is stays out with a row in `src/boe_agent/datos/tipo_entidad_fuera.csv`, which holds
+every earlier decision to leave one out: read it before typing a NIF. The list, with the name as the
+CSV wants it and the first award month the row's `nota` cites:
 
 ```sql
-SELECT e.nif, e.nombre_preferido, sum(c.ayuda_equivalente) AS ayuda_equivalente
+SELECT e.nif, regexp_replace(e.nombre_preferido, '^' || e.nif || ' ', '') AS nombre_observado,
+       to_char(min(c.fecha_concesion), 'YYYY-MM') AS desde, sum(c.ayuda_equivalente) AS ayuda_equivalente
 FROM concesion c
 JOIN entidad e ON e.nif = c.nif_beneficiario
 WHERE c.valid_to IS NULL
@@ -154,18 +177,18 @@ WHERE c.valid_to IS NULL
   AND e.forma_juridica = 'Q'
 GROUP BY e.nif, e.nombre_preferido
 HAVING sum(c.ayuda_equivalente) >= 1000000
-ORDER BY 3 DESC;
+ORDER BY 4 DESC;
 ```
 
-Pin each new row in `EXCEPCIONES_PUBLICADAS` in `tests/dominio/test_tipo_entidad.py`, run that
-test, then run `entidades` again. Done when the query returns only the NIFs left out on
-purpose, each named in the PROGRESS section with its reason.
+Pin each new typed row in `EXCEPCIONES_PUBLICADAS` and each new left-out one in `FUERA_PUBLICADOS`,
+both in `tests/dominio/test_tipo_entidad.py`, run that test (it fails when a NIF sits in both files),
+then run `entidades` again. Done when every NIF the query returns is in `tipo_entidad_fuera.csv`.
 
 ### 9. Rebuild the demo copy on 5434
 
 Follow `despliegue/LEEME.md` (*Hacer el volcado*, *Rehacerla desde cero*). First keep the old
 dump under another name (`mv despliegue/datos/boe_demo.dump despliegue/datos/boe_demo-<months>.dump`),
-then dump, `down -v`, `up -d db`, and wait for `healthy` (about 60 s in §76). Done when 5434
+then dump, `down -v`, `up -d db`, and wait for `healthy` (about 220 s in §81, `ANALYZE` included). Done when 5434
 answers the step 7 counts with the same figures as 5433 (`docker exec boe-demo-db-1 psql -U boe -d boe ...`).
 
 ### 10. Check the web
@@ -183,6 +206,40 @@ Write a new `PROGRESS.md` section, and update `hechos-medidos.md` (the figures),
 new item). Take every number from this run's output or a fresh query; never reuse one from
 memory. Done when the four files agree with each other and with the database.
 
+The per-month figures the earlier sections give, read-only on 5433. Records declared per sweep
+month, grants per award month with the ones lacking a NIF:
+
+```sql
+WITH ultimo AS (
+  SELECT DISTINCT ON (ventana) ventana, total_elements FROM conteos_dia
+  WHERE fuente = 'bdns' AND ventana BETWEEN :'desde' AND :'hasta' AND error IS NULL
+  ORDER BY ventana, observado_en DESC
+)
+SELECT left(ventana, 7) AS mes, sum(total_elements) AS declarados FROM ultimo GROUP BY 1 ORDER BY 1;
+
+SELECT to_char(fecha_concesion, 'YYYY-MM') AS mes, count(*), sum(ayuda_equivalente),
+       count(*) FILTER (WHERE nif_beneficiario IS NULL) AS sin_nif,
+       sum(ayuda_equivalente) FILTER (WHERE nif_beneficiario IS NULL) AS su_ayuda
+FROM concesion WHERE valid_to IS NULL AND fecha_concesion BETWEEN :'desde' AND :'hasta'
+GROUP BY 1 ORDER BY 1;
+```
+
+Contracts and announcements per publication month, then the money once per lot, which is the
+denominator of `contratos/dinero sin clave` in each month's `cobertura`:
+
+```sql
+SELECT left(d.ventana, 7) AS mes, count(*) AS contratos, count(DISTINCT c.documento_id) AS anuncios
+FROM contrato c
+JOIN (SELECT DISTINCT documento_id, ventana FROM l0_documentos) d USING (documento_id)
+WHERE c.valid_to IS NULL AND d.ventana BETWEEN :'desde' AND :'hasta' GROUP BY 1 ORDER BY 1;
+```
+
+```bash
+for m in 2026-01 2026-02; do printf "$m "; cobertura $m $m 2>/dev/null | grep '^contratos/dinero sin clave:' | sed -E 's#.*/([0-9.]+) = .*#\1#'; done
+```
+
+The size: `SELECT pg_size_pretty(pg_database_size('boe'))`.
+
 ## Re-sweeping months already loaded
 
 Step 2 changes and the rest stays. `cola rebarrer bdns|boe $DESDE $HASTA` re-arms the `hecho`
@@ -199,6 +256,3 @@ stored, `barrido_boe --re-observar $DESDE $HASTA` (outside the queue). Then step
 - `docker compose up` from a worktree creates a new, empty database (verify skill, *Before you
   start*). Start the existing containers by name.
 - `cola estado`, `--completitud`, `cobertura` and `metricas` apply nothing and are safe at any time.
-- A copy just restored on 5434 has no planner statistics until autovacuum analyses it, a few minutes
-  after `healthy`. Time the coverage read only once `pg_stat_user_tables.last_autoanalyze` is set for
-  `concesion`: in §81 the grants read took 26.9 s before and 7.0 s after.

@@ -2174,6 +2174,41 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 82. The retro of the 2026 load: the `Q` NIFs left out live in a file, the demo copy is analysed on restore, and the runbook has the record's queries. Done 2026-10-27, branch `retro-carga-2026` (cut from `main` `76add03`)
+
+Three fixes from the retrospective of §81, at the owner's word.
+
+**The `Q` NIFs left out on purpose are data now.** In §81 Claude typed `Q4500488D`, which §76 and §78 had
+left out, and caught it only by reading §78 while writing the record: the runbook's step 8 query returns
+those NIFs on every load, and the decisions lived only in PROGRESS prose. `src/boe_agent/datos/tipo_entidad_fuera.csv`
+now holds the four, each with its observed name and reason (`Q2812008G`, `Q3500398G`, `Q4500488D`,
+`Q8855008B`). `tests/dominio/test_tipo_entidad.py` pins them in `FUERA_PUBLICADOS` and fails when a NIF sits in
+both files. A mutation check proved it: `tests.apoyo.mutar` putting `Q4500488D` in place of `Q4473002F` in the
+curated list turned `test_ninguno_esta_tambien_en_la_lista_curada` red (exit 0). Nothing reads the file at run
+time; it is what the curator consults, and the test keeps it consistent.
+
+**The demo copy runs `ANALYZE` after `pg_restore`** (`despliegue/initdb/10-restaurar.sh`). In §81, 5434 went
+healthy without planner statistics and the chat's grants coverage read took 26.9 s, against 7.0 s once
+autovacuum had analysed `concesion`. `healthy` now waits for the statistics, here and on AWS, whose compose
+file layers over this one. Checked on a throwaway `pgvector/pgvector:pg16` on port 55434 restoring the §81
+dump with this branch's script, healthy after about 309 s (the offline suite was running beside it), with
+`concesion` analysed by the script and not yet by autovacuum. As `boe_demo_chat` with JIT off, the grants
+coverage read took 9.2 s and then 8.1 s, against 26.9 s and 22.3 s on 5434 in §81 before autovacuum ran;
+`contratos` 1.8 s. 1,476,545 current grants, as on 5433.
+
+**The runbook has the record's queries** (`carga-de-meses.md`). Step 3 reads quarantined grants back from
+their L0 pages (four tries in §81: `parcial` is empty and `posicion` does not index the redacted array).
+Step 8's query gives the name without its NIF prefix and the first award month, and points at the new file.
+Step 11 gives the per-month figures (records declared, grants with the ones lacking a NIF, contracts and
+announcements, money once per lot) and the size. The SQL section says how to pass `:'desde'` and `:'hasta'`
+to psql, which substitutes them only on stdin. Every query ran read-only on 5433 over 2026-01-01..2026-10-26:
+the L0 query returns the 129 quarantined recipients and step 8's returns exactly the four NIFs of the new
+file. The gotcha §81 added about timing before autovacuum is gone, since the restore now analyses.
+
+Suite on the branch: 4,614 passed (4,611 plus the three new tests); ruff and mypy clean.
+
+---
+
 ## 81. January–October 2026 on 5433 and 5434. Loaded 2026-10-27 on `main` (`c8c1b76`; the load committed as `07841b2`)
 
 On 2026-10-27 the owner asked Claude to "continue ingesting 2026 data". Claude ran every step of
