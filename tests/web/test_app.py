@@ -76,3 +76,18 @@ def test_una_copia_que_no_responde_es_un_503_sin_traza():
     assert "OperationalError" in respuesta.text
     assert "Traceback" not in respuesta.text
     assert "127.0.0.1" not in respuesta.text and "x:y" not in respuesta.text
+
+
+def test_una_url_desconocida_es_la_pagina_de_error_y_no_json(demo):
+    # RV-6: sin el manejador, FastAPI contesta `{"detail":"Not Found"}`.
+    respuesta = demo["cliente"].get("/no-existe-esta-pagina")
+    assert respuesta.status_code == 404
+    assert respuesta.headers["content-type"].startswith("text/html")
+    assert "404: ninguna página tiene esa dirección" in respuesta.text
+    assert "Not Found" not in respuesta.text
+
+
+def test_la_ruta_tecleada_no_se_repite_en_la_pagina_del_404(demo):
+    respuesta = demo["cliente"].get("/zyx-tecleado-raro")
+    assert respuesta.status_code == 404
+    assert "zyx-tecleado-raro" not in respuesta.text

@@ -28,7 +28,12 @@ from boe_agent.db import migraciones
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from tests.comandos.test_metricas import ConexionQueAnota
 from tests.db.test_periodo import _anunciar
-from tests.db.test_vistas import _sembrar_concesiones, _sembrar_contratos, _sembrar_ventana_barrida
+from tests.db.test_vistas import (
+    _sembrar_concesiones,
+    _sembrar_contratos,
+    _sembrar_observacion_boe,
+    _sembrar_ventana_barrida,
+)
 
 pytestmark = pytest.mark.db
 
@@ -278,6 +283,7 @@ def dos_meses(conn):
     ])
     _sembrar_contratos(conn, [{"documento_id": "BOE-B-2025-9101"}])
     _anunciar(conn, "BOE-B-2025-9101", "2025-01-15")
+    _sembrar_observacion_boe(conn, "2025-01-15", declarados=1, almacenados=1)
     _sembrar_ventana_barrida(conn, "2025-01-15", "2025-02-20 06:00:00+00")
     _sembrar_ventana_barrida(conn, "2025-02-03", "2025-02-20 06:00:00+00")
     conn.commit()
@@ -325,6 +331,24 @@ class TestElPeriodo:
             "SET LOCAL \"boe\".\"periodo_hasta\" = '2025-03-01'",
         ]
         assert lectura[-1] == cobertura.CONSULTA
+
+    def test_un_mes_pedido_sin_datos_lo_dice(self, dos_meses, capsys):
+        # RV-5 (DR-1): antes, un mes sin barrer imprimía sus `0/0` y callaba.
+        lineas = _salida(capsys, ["2025-04"])
+        assert ("concesiones/ventanas del mes barridas/2025-04:"
+                " ninguna ventana barrida; no hay ceros, hay datos sin mirar") in lineas
+        assert ("contratos/completitud del sumario/2025-04:"
+                " ninguna ventana con sumario; no hay ceros, hay datos sin mirar") in lineas
+
+    def test_los_meses_seguidos_sin_datos_van_en_un_tramo(self, dos_meses, capsys):
+        lineas = _salida(capsys, ["2025-03", "2025-05"])
+        assert ("concesiones/ventanas del mes barridas/2025-03..2025-05 (3 meses):"
+                " ninguna ventana barrida; no hay ceros, hay datos sin mirar") in lineas
+
+    def test_un_mes_con_datos_en_los_dos_libros_no_lleva_lineas_de_hueco(self, dos_meses, capsys):
+        # Enero tiene ventana barrida (2025-01-15) y día con sumario (el anuncio).
+        lineas = _salida(capsys, ["2025-01"])
+        assert not [linea for linea in lineas if cobertura.SIN_MIRAR in linea]
 
 
 class TestSinLaMigracionDeA8b:

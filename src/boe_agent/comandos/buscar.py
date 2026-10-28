@@ -30,7 +30,7 @@ P3b: `docs/superpowers/specs/2026-09-24-unidad-p3b-adjudicatarios-design.md` §2
 import sys
 
 from boe_agent.db.conexion import conectar
-from boe_agent.db.lectura import exigir_funciones, leer
+from boe_agent.db.lectura import exigir_funciones, leer_varias
 from boe_agent.db.migraciones import EsquemaIncompleto
 
 #: Las tablas que leen las cinco funciones -- el grano es la tabla, por el
@@ -120,13 +120,19 @@ FORMATO = {
 
 def leer_busqueda(conn, texto: str) -> dict[str, list[tuple]]:
     """Comprueba las tablas y las funciones de `0018` y `0024` y lee los
-    cinco corpus para `texto`, en el orden de `CORPUS`. Lanza
-    `EsquemaIncompleto` (sin envolverla) si falta algo. No cierra `conn`."""
+    cinco corpus para `texto`, en el orden de `CORPUS`, en UNA transacción
+    `REPEATABLE READ, READ ONLY` (`leer_varias`, RV-7): una proyección que
+    confirme entre dos corpus ya no puede partir el resultado, la regla de
+    la ficha y las métricas (pendientes D5). Lanza `EsquemaIncompleto` (sin
+    envolverla) si falta algo. No cierra `conn`; la transacción se deshace
+    (la de `exigir_funciones` también, así que `leer_varias` encuentra la
+    conexión sin transacción abierta)."""
     exigir_funciones(conn, tablas=TABLAS_EXIGIDAS, firmas=list(FUNCIONES_EXIGIDAS))
-    return {
-        corpus: leer(conn, tablas=TABLAS_EXIGIDAS, consulta=consulta, parametros=(texto,))
-        for corpus, consulta in CORPUS
-    }
+    return leer_varias(
+        conn,
+        tablas=TABLAS_EXIGIDAS,
+        consultas={corpus: (consulta, (texto,)) for corpus, consulta in CORPUS},
+    )
 
 
 def lineas_busqueda(texto: str, resultados: dict[str, list[tuple]]) -> list[str]:
@@ -157,14 +163,15 @@ def _main() -> None:
     """Busca el texto de `sys.argv[1:]` (unido con espacios) en la base
     configurada en `BOE_AGENT_DSN` e imprime el informe. Sin texto, dice el
     uso por stderr y sale con 2 sin conectar. **No aplica ninguna migración
-    y no escribe nada**: las tablas las comprueba `db.lectura.leer` y las
-    funciones de `0018` y `0024` `db.lectura.exigir_funciones` (una consulta
-    a `to_regprocedure`, la misma que usan `ficha` y `metricas`); si falta
-    algo lo nombra y sale con 2. Cierra siempre la conexión. No sale a la
-    red.
+    y no escribe nada**: las tablas las comprueba `db.lectura.leer_varias` y
+    las funciones de `0018` y `0024` `db.lectura.exigir_funciones` (una
+    consulta a `to_regprocedure`, la misma que usan `ficha` y `metricas`);
+    si falta algo lo nombra y sale con 2. Cierra siempre la conexión. No
+    sale a la red.
 
-    Transacción: la deshace `leer` con `rollback()` tras cada lectura --
-    este comando no confirma nada porque no cambia nada.
+    Transacción: la de `leer_busqueda` (una instantánea para los cinco
+    corpus, RV-7), deshecha al salir -- este comando no confirma nada porque
+    no cambia nada.
 
     Por qué: se cuenta en Python sobre la lectura entera, y no con un
     `count(*)` aparte por corpus, porque cada función ya devuelve una fila

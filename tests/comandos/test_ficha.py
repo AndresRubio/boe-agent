@@ -657,3 +657,43 @@ class TestElCpvYLaMarcaPyme:
             " un «no»",
         ]
         assert not any(l.startswith("   marca PYME por adjudicación") for l in salida)
+
+
+class TestLasLineasEnLaWeb:
+    """RV-6 (DR-2): la página pinta las líneas del comando, pero no puede dar
+    órdenes de terminal como siguiente paso; con `en_la_web` las dos líneas
+    que las daban nombran lo que hay en la página."""
+
+    CANDIDATAS = db_ficha.Candidatas(
+        filas=(("nif:B12345674", "FUNDACION ALCORNOQUE", 1, 1, None, None),),
+        total=1)
+
+    def test_la_linea_sin_ficha_no_da_una_orden_de_terminal(self):
+        linea = comando.linea_sin_ficha("alcornoque", 2, en_la_web=True)
+        assert "python -m" not in linea
+        assert linea == (
+            "además casan 2 adjudicaciones del BOE con NIF enmascarado o ausente;"
+            " sin ficha (la búsqueda de la página los lista con el mismo texto)"
+        )
+
+    def test_las_candidatas_no_dan_una_orden_de_terminal(self):
+        salida = comando.lineas_candidatas("alcornoque", self.CANDIDATAS, en_la_web=True)
+        assert salida[-1] == "repite con el NIF: cada clave de la lista enlaza a su ficha"
+        assert not any("python -m" in linea for linea in salida)
+
+    def test_lineas_salida_pasa_en_la_web_a_las_dos(self):
+        lineas, codigo = comando.lineas_salida(
+            "alcornoque", db_ficha.Ninguna(sin_ficha=1), None, en_la_web=True)
+        assert codigo == 1
+        assert not any("python -m" in linea for linea in lineas)
+        lineas, codigo = comando.lineas_salida(
+            "alcornoque", self.CANDIDATAS, None, en_la_web=True)
+        assert codigo == 1
+        assert not any("python -m" in linea for linea in lineas)
+
+    def test_sin_el_parametro_el_comando_imprime_lo_de_siempre(self):
+        assert 'python -m boe_agent.comandos.buscar "alcornoque"' in comando.linea_sin_ficha(
+            "alcornoque", 1)
+        assert comando.lineas_candidatas("alcornoque", self.CANDIDATAS)[-1] == (
+            "repite con el NIF: python -m boe_agent.comandos.ficha <NIF>"
+        )

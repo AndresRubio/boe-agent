@@ -30,6 +30,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from markupsafe import escape
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from boe_agent.comandos import buscar, cobertura, ficha, metricas, retrasos
 from boe_agent.db import ficha as db_ficha
@@ -556,6 +557,21 @@ def crear_app(config: Configuracion) -> FastAPI:
             request, "la entrada no es válida", [type(exc).__name__], clave="error",
             estado=400, con_enlaces=False)
 
+    @app.exception_handler(StarletteHTTPException)
+    def ruta_desconocida(request: Request, exc: StarletteHTTPException):
+        # RV-6: sin esto, una URL desconocida contesta el JSON de FastAPI
+        # (`{"detail":"Not Found"}`) donde todo lo demás es una página. La
+        # línea es fija: la ruta tecleada no se repite (es entrada del
+        # visitante). Sin `web.error`: una URL desconocida es del visitante
+        # (o de un escáner), no un fallo de la app, y `web.peticion` ya la
+        # registra como `sin_ruta`.
+        if exc.status_code == 404:
+            return pagina(request, "esa página no existe",
+                          ["404: ninguna página tiene esa dirección"], clave="error",
+                          estado=404, con_enlaces=False)
+        return pagina(request, "la petición no se puede atender", [str(exc.status_code)],
+                      clave="error", estado=exc.status_code, con_enlaces=False)
+
     @app.get("/", response_class=HTMLResponse)
     def inicio(request: Request):
         with conexion() as conn:
@@ -614,20 +630,26 @@ def crear_app(config: Configuracion) -> FastAPI:
             request, "buscar", buscar.lineas_busqueda(texto, resultados),
             clave="buscar", formulario="buscar", valor=texto)
 
-    def lineas_de_ficha(texto: str) -> list[str]:
-        """Lo que `comandos.ficha` imprimiría para `texto`, salvo las dos
+    def lineas_de_ficha(texto: str) -> tuple[list[str], int]:
+        """Lo que `comandos.ficha` imprimiría para `texto` (con el siguiente
+        paso de la web, `en_la_web`, RV-6) y el estado HTTP, salvo las dos
         negativas de la demo: lo enmascarado (como el comando, antes de
         conectar) y un NIF de persona física, tecleado o resuelto (DW-11).
+
+        El estado (RV-7): 404 cuando nada coincide (`Ninguna`), porque esa
+        dirección no nombra ningún recurso; 200 en el resto, también las
+        candidatas y la ficha vacía (páginas con contenido) y las dos
+        negativas (una política de la demo, no un recurso ausente).
 
         Por qué `Texto` para `LANZAROTE`: `clasificar` lo da por `Nif` (las
         formas K, L y M aceptan cuerpos sin dígitos); sin dígito no es una
         persona ni un NIF, y se busca como un nombre (A1)."""
         entrada = clasificar(texto)
         if isinstance(entrada, Enmascarado):
-            return [ficha.MENSAJE_ENMASCARADO]
+            return [ficha.MENSAJE_ENMASCARADO], 200
         if isinstance(entrada, Nif):
             if enlaces.es_nif_de_persona(entrada.valor):
-                return [MENSAJE_PERSONA]
+                return [MENSAJE_PERSONA], 200
             if not enlaces.es_enlazable(entrada.valor):
                 entrada = Texto(texto)
         with conexion() as conn:
@@ -635,11 +657,11 @@ def crear_app(config: Configuracion) -> FastAPI:
             leida = None
             if isinstance(resolucion, db_ficha.Unica):
                 if _es_de_persona(resolucion.clave):
-                    return [MENSAJE_PERSONA]
+                    return [MENSAJE_PERSONA], 200
                 leida = db_ficha.leer_ficha(
                     conn, resolucion.clave, tablas=ficha.TABLAS_EXIGIDAS)
-        lineas, _codigo = ficha.lineas_salida(texto, resolucion, leida)
-        return lineas
+        lineas, _codigo = ficha.lineas_salida(texto, resolucion, leida, en_la_web=True)
+        return lineas, 404 if isinstance(resolucion, db_ficha.Ninguna) else 200
 
     @app.get("/ficha/{nif}", response_class=HTMLResponse)
     def ficha_por_nif(request: Request, nif: str):
@@ -647,9 +669,10 @@ def crear_app(config: Configuracion) -> FastAPI:
         if not texto:  # `clasificar` lanza con una entrada vacía
             return pagina(request, "ficha", [], clave="ficha", activo="ficha",
                           formulario="ficha")
+        lineas, estado = lineas_de_ficha(texto)
         return pagina(
-            request, "ficha", lineas_de_ficha(texto), clave="ficha", activo="ficha",
-            formulario="ficha", valor=texto)
+            request, "ficha", lineas, clave="ficha", activo="ficha",
+            formulario="ficha", valor=texto, estado=estado)
 
     @app.get("/ficha", response_class=HTMLResponse)
     def ficha_por_texto(request: Request, q: str = ""):
@@ -657,9 +680,10 @@ def crear_app(config: Configuracion) -> FastAPI:
         if not texto:
             return pagina(request, "ficha", [], clave="ficha", activo="ficha",
                           formulario="ficha")
+        lineas, estado = lineas_de_ficha(texto)
         return pagina(
-            request, "ficha", lineas_de_ficha(texto), clave="ficha", activo="ficha",
-            formulario="ficha", valor=texto)
+            request, "ficha", lineas, clave="ficha", activo="ficha",
+            formulario="ficha", valor=texto, estado=estado)
 
     el_cupo = config.cupo if config.cupo is not None else cupo.Cupo()
 

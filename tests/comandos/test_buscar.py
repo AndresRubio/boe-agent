@@ -26,9 +26,9 @@ fila con su forma y ni un solo porcentaje.
   por INSERT directo; ninguna se proyecta, porque `buscar_adjudicatarios`
   lee `contrato` tal cual.
 
-Toda siembra se CONFIRMA antes de llamar a `_main`: el comando hace cinco
-lecturas y `leer` deshace la transacción al salir de cada una, así que una
-siembra sin confirmar sólo la vería la primera.
+Toda siembra se CONFIRMA antes de llamar a `_main`: la lectura va en su
+propia transacción (`leer_varias`, una instantánea para los cinco corpus,
+RV-7) y se deshace al salir, así que una siembra sin confirmar no la vería.
 """
 
 import re
@@ -401,3 +401,22 @@ class TestSoloLee:
         assert nombres_de_red_importados(codigo) == []
         assert "boe_agent.red" not in codigo
         assert "import red" not in codigo
+
+
+class TestUnaInstantanea:
+    """RV-7 (DR-5): los cinco corpus en UNA transacción `REPEATABLE READ,
+    READ ONLY`, como la ficha y las métricas (pendientes D5): una proyección
+    que confirme entre dos corpus ya no puede partir el resultado."""
+
+    def test_los_cinco_corpus_se_leen_en_una_transaccion(self, conn):
+        from tests.comandos.test_metricas import ConexionQueAnota
+        anotada = ConexionQueAnota(conn)
+        buscar.leer_busqueda(anotada, "zorzalera")
+        con_corpus = [
+            t for t in anotada.transacciones
+            if any(consulta in t for _, consulta in buscar.CORPUS)
+        ]
+        (lectura,) = con_corpus
+        assert lectura[0] == "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
+        for corpus, consulta in buscar.CORPUS:
+            assert consulta in lectura, corpus
