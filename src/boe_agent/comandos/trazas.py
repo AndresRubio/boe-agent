@@ -9,8 +9,10 @@ prompt y el SQL íntegros, que el registro no guarda sin tapar (diseño §4;
 2026-10-20-registro-design §2).
 """
 
+import atexit
 import json
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
 
 from boe_agent.pregunta.traductor import (
     NUM_PREDICT, Mensaje, SalidaNoValida, Traduccion, Traductor,
@@ -70,3 +72,33 @@ class TraductorTrazado:
             if r.tokens_respuesta is not None:
                 span.set_attribute(FICHAS_RESPUESTA, r.tokens_respuesta)
             return r
+
+
+def _sdk() -> tuple[Any, Any, Any, Any]:
+    from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+    from opentelemetry.sdk.resources import Resource
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import BatchSpanProcessor
+    return OTLPSpanExporter, Resource, TracerProvider, BatchSpanProcessor
+
+
+def instrumentar(traductor: Traductor, *, servicio: str,
+                 entorno: Mapping[str, str]) -> Traductor:
+    """El `traductor` envuelto en trazas si `BOE_TRAZAS_ENDPOINT` está puesto;
+    tal cual si no. Con la variable puesta y el extra `trazas` sin instalar
+    lanza `ValueError`: un interruptor puesto nunca funciona a medias."""
+    destino = (entorno.get(VARIABLE) or "").strip()
+    if not destino:
+        return traductor
+    try:
+        Exportador, Recurso, Proveedor, Procesador = _sdk()
+    except ImportError as exc:
+        raise ValueError(f"{VARIABLE} está puesto pero el extra `trazas` no está"
+                         " instalado (`uv sync --extra dev` lo trae)") from exc
+    proveedor = Proveedor(resource=Recurso.create({"service.name": servicio}))
+    proveedor.add_span_processor(Procesador(Exportador(endpoint=destino)))
+    # El procesador exporta por lotes en su hilo: un Phoenix caído pierde
+    # tramos y nunca retrasa una llamada. El shutdown vacía la cola al salir,
+    # que en una tanda de evaluación es donde está la cola.
+    atexit.register(proveedor.shutdown)
+    return TraductorTrazado(traductor, proveedor.get_tracer("boe_agent.comandos.trazas"))

@@ -107,3 +107,31 @@ def test_los_nombres_son_los_de_openinference():
     assert OpenInferenceSpanKindValues.LLM.value == "LLM"
     assert MessageAttributes.MESSAGE_ROLE == "message.role"
     assert MessageAttributes.MESSAGE_CONTENT == "message.content"
+
+
+def test_sin_variable_vuelve_el_mismo_traductor():
+    fijo = _Fijo()
+    assert trazas.instrumentar(fijo, servicio="boe-evaluar", entorno={}) is fijo
+    assert trazas.instrumentar(fijo, servicio="boe-evaluar",
+                               entorno={trazas.VARIABLE: "   "}) is fijo
+
+
+def test_con_variable_vuelve_envuelto():
+    # El BatchSpanProcessor queda registrado en atexit; sin tramos creados,
+    # su shutdown al salir no exporta nada y no toca la red.
+    envuelto = trazas.instrumentar(
+        _Fijo(), servicio="boe-evaluar",
+        entorno={trazas.VARIABLE: "http://127.0.0.1:6006/v1/traces"})
+    assert isinstance(envuelto, trazas.TraductorTrazado)
+    assert envuelto.nombre == "modelo-x"
+
+
+def test_sin_el_extra_el_error_nombra_el_extra(monkeypatch):
+    def roto():
+        raise ImportError("no está opentelemetry")
+
+    monkeypatch.setattr(trazas, "_sdk", roto)
+    with pytest.raises(ValueError, match="trazas"):
+        trazas.instrumentar(
+            _Fijo(), servicio="boe-web",
+            entorno={trazas.VARIABLE: "http://127.0.0.1:6006/v1/traces"})
