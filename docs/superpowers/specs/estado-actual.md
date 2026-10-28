@@ -17,6 +17,11 @@ updates this section together with its `PROGRESS.md` section.
   done-when clauses are still unmet, among them S2's `finalidad` and S6's deserted lots; they
   are listed with the review's A items in `pendientes.md`. What each unit added: the table under
   *Built* below.
+- Model-call traces (unit trazas-phoenix, §85): with `BOE_TRAZAS_ENDPOINT` set,
+  `comandos/trazas.py` wraps the traductor and sends one OpenInference span per call
+  (prompt, raw answer, token counts) to a local Phoenix; `web` and `evaluar_preguntas`
+  wire it. Development and evaluation only, never where visitors type
+  ([the design's §4](2026-10-28-trazas-phoenix-design.md)). New `trazas` extra, inside `dev`.
 - 5433 holds BDNS and BOE for the whole of 2025 and for 2026-01-01..2026-10-26 (1,476,545 current
   grants, 21,768 contracts, 706 grants and 30 announcements quarantined). January and February 2025
   came first (§38, §40–§41), March–June on 2026-10-25 (§76), July–December on 2026-10-26 (§78) and

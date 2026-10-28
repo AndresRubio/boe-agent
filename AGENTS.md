@@ -187,7 +187,9 @@ table takes a new migration; editing a frozen one would break its checksum.
 - **`ayuda_equivalente` is authoritative for money, not `importe`**: for
   GARANTÍA instruments `importe` overstates by up to 16.7×.
 - Runtime dependencies are `httpx` and `psycopg[binary]`, plus the `web` extra
-  (`fastapi`, `uvicorn`, `jinja2`, `markupsafe`) used only by the demo; ask before adding
+  (`fastapi`, `uvicorn`, `jinja2`, `markupsafe`) used only by the demo and the `trazas` extra
+  (OpenTelemetry and the OpenInference names) that only `comandos/trazas.py` uses, under
+  `BOE_TRAZAS_ENDPOINT`, in development and evaluation; ask before adding
   one. YAGNI is enforced in review: no ORM, no CLI framework, no async (FastAPI
   endpoints are plain `def`), no caching layer, no config system.
 - `tests/` is a package mirroring `src/boe_agent/`, plus `tests/apoyo/`

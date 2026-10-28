@@ -67,6 +67,15 @@ demo empaquetada, `docker-compose.demo.yml` los pasa a `web`: se ponen en la con
   dirección que ve, no añadirse a la que traiga el cliente: si la añade, el cliente pone
   la suya y cambia de dirección a voluntad (el día y la plaza siguen contando).
 
+`BOE_TRAZAS_ENDPOINT` (vacía) va aparte: puesta, cada llamada al modelo deja una traza
+OpenTelemetry con la pregunta, el prompt y el SQL íntegros en el Phoenix local que la
+variable nombra (`docker run --rm -d --name phoenix -p 127.0.0.1:6006:6006
+arizephoenix/phoenix:latest`; el endpoint es `http://127.0.0.1:6006/v1/traces` y hace
+falta el extra `trazas`, que `uv sync --extra dev` trae). Sólo en desarrollo y
+evaluación: ningún compose la pasa y **nunca se pone donde escriben visitantes**, porque
+el registro no guarda texto tecleado sin tapar
+(`docs/superpowers/specs/2026-10-28-trazas-phoenix-design.md` §4).
+
 Una pregunta a la vez llega al modelo: la segunda recibe un 503 con `Retry-After: 5`. Una
 copia ya creada (volumen con datos) conserva los roles del fichero con el que arrancó: para
 que tenga `boe_demo_definidor` y los límites nuevos, `down -v` y `up`, o `roles_demo.sh`
