@@ -140,3 +140,16 @@ def test_las_congeladas_son_el_principio_de_migraciones():
         + "\n  ".join(infractores or ["el orden de migraciones/ no es el de CONGELADAS"])
         + "\nuna migración nueva lleva un número mayor que la última congelada"
     )
+
+
+def test_la_cronica_del_modulo_nombra_la_ultima_congelada_y_su_cuenta():
+    """La confesión del 2026-10-28: al congelar `0041` una edición pisó la
+    línea de `0040` de la crónica del docstring y sólo la salvó releerla.
+    Que la crónica nombre la cuenta y el tramo vigentes los ata a
+    `CONGELADAS`; una línea histórica pisada ya no cuadraría con la que su
+    congelación añadió."""
+    cronica = __doc__ or ""
+    ultima = sorted(CONGELADAS)[-1][:4]
+    assert f"{len(CONGELADAS)} filas, `0001`--`{ultima}`" in cronica
+    for numero in ("0038", "0039", "0040"):
+        assert f"`0001`--`{numero}`" in cronica, f"la línea histórica de {numero} ya no está"

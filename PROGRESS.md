@@ -2252,8 +2252,12 @@ full tables: [the unit's design](docs/superpowers/specs/2026-10-28-unidad-metric
   line into `CONGELADAS`. Until then the metrics keep working with `0037`'s form. *(Done the
   same day at the owner's word, by Claude: `pg_dump` to
   `despliegue/datos/boe-5433-antes-de-0041.dump`, both bases applied, `metricas` exits 0 on
-  both, `/metricas` on 5434 from 49-57 s to 27.3 s warm and 10.1 s for `2026-01`, the chat
-  answers with rows and its fingerprint unmoved, `0041` frozen in `CONGELADAS`.)*
+  both, `/metricas` on 5434 from 49-57 s to 27.3 s warm and 10.1 s for `2026-01` (cache states
+  differ; the controlled pair is the design's copy, 34.7 s → 24.6 s), the chat answers with
+  rows and its fingerprint, recomputed against the live 5434, is still `27f0f04ff1fd`, `0041`
+  frozen in `CONGELADAS`. Equality was then also measured on 5433's own data: the pre-apply
+  dump restored into a scratch container prints a `metricas` byte-identical, 639 lines, to the
+  5433 with `0041`.)*
 
 ---
 

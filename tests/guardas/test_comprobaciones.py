@@ -90,3 +90,12 @@ def test_python_version_es_3_12_y_casa_con_mypy_y_ruff() -> None:
     assert version == "3.12"
     assert config["mypy"]["python_version"] == version
     assert config["ruff"]["target-version"] == "py" + version.replace(".", "")
+
+
+def test_los_tests_red_y_modelo_siguen_deseleccionados() -> None:
+    """La confesión del 2026-10-28: `pytest -n auto -q` no imprime la cuenta de
+    deseleccionados, así que si alguien quitara el `addopts` los tests `red`
+    (BDNS y BOE en vivo) correrían sin que la salida lo delatara."""
+    config = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["tool"]
+    addopts = config["pytest"]["ini_options"]["addopts"]
+    assert "not red" in addopts and "not modelo" in addopts
