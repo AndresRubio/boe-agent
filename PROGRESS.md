@@ -2249,7 +2249,11 @@ full tables: [the unit's design](docs/superpowers/specs/2026-10-28-unidad-metric
 ### Open for the owner (§83)
 
 - **O-10**: apply `0041` on 5433 and 5434 (`migraciones.aplicar`, as O-8 and O-9), then its
-  line into `CONGELADAS`. Until then the metrics keep working with `0037`'s form.
+  line into `CONGELADAS`. Until then the metrics keep working with `0037`'s form. *(Done the
+  same day at the owner's word, by Claude: `pg_dump` to
+  `despliegue/datos/boe-5433-antes-de-0041.dump`, both bases applied, `metricas` exits 0 on
+  both, `/metricas` on 5434 from 49-57 s to 27.3 s warm and 10.1 s for `2026-01`, the chat
+  answers with rows and its fingerprint unmoved, `0041` frozen in `CONGELADAS`.)*
 
 ---
 

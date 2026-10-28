@@ -27,6 +27,9 @@ la tabla en el 5433 y en la copia de la demo (5434).
 40 filas, `0001`--`0040`, desde que Claude aplicó `0040` (CH-2) el 2026-10-26, a la palabra
 del dueño, con `migraciones.aplicar` (PROGRESS §79); su huella, igual a la de la tabla en el
 5433 y en la copia de la demo (5434).
+41 filas, `0001`--`0041`, desde que Claude aplicó `0041` (O-10) el 2026-10-28, a la palabra
+del dueño, con `migraciones.aplicar` (PROGRESS §83); su huella, igual a la de la tabla en el
+5433 y en la copia de la demo (5434).
 
 **La política** (`AGENTS.md`, "Migrations are checksummed"):
 
@@ -92,6 +95,7 @@ CONGELADAS = {
     "0038_retraso_convocante.sql": "1826148161d60a3d2b5508b1b790a6c80632a88bb6e881fca6d462c6cff15c59",
     "0039_cpv_pyme_paginas.sql": "da627af1ed10fd3c067e7e1bd9a14693e134def757932dac7ad2e6df33566ed7",
     "0040_cobertura_barata.sql": "fb74a6fc301fff9eecc6707b251208b10c7ebee412afbe8537460ef02ab7629b",
+    "0041_metricas_paralelas.sql": "54c3cb393b9b2d05ac983972cfde89eb3bdbb15c24a798315dcf4223ebb67ab8",
 }
 
 
