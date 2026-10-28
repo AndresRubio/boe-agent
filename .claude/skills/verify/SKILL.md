@@ -93,6 +93,10 @@ docker exec boe-agent-db-1 pg_dump -U boe -d boe -Fc | docker exec -i verify-clo
 ```
 
 The restore reports 6 ignored errors: a pgvector `chunk` table that is not part of the migrations. They are harmless.
+Restoring `despliegue/datos/boe_demo.dump` instead reports 2 (the `vector` extension; `chunk` is excluded from that dump).
+A `VACUUM ANALYZE` on the fresh clone can fail with `could not resize shared memory segment … No space left on device`:
+the container's `/dev/shm` is 64 MB and parallel maintenance wants more. Run `SET max_parallel_maintenance_workers = 0`
+first (same psql session), or skip the VACUUM when you don't need index-only scans or the visibility map.
 Point `BOE_AGENT_DSN` at `127.0.0.1:55433`. Useful ranges: `proyeccion 2025-01-15 2025-01-17`,
 `proyeccion_boe 2025-01-01 2025-01-07` (exit 0 since 2026-10-16, B11: its 4 holiday/Sunday windows are `vacias_por_la_fuente`, not failures).
 
