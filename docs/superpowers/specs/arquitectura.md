@@ -30,7 +30,7 @@ table is a new numbered migration, not an edit. L0/L1 remain the vocabulary for 
 symbol that already carried them.
 
 Entry points (`python -m`) sit above the stack, one per unit of the ingestion
-order, **nineteen of them**: `comandos.taxonomias` (1),
+order, **twenty-two of them**: `comandos.taxonomias` (1),
 `comandos.ingesta_de_un_dia` (2), `comandos.barrido` (3, plus `--completitud`),
 `comandos.proyeccion` (4), `comandos.entidades` (5), `comandos.conciliacion` (6),
 `comandos.recogida_boe` (7), `comandos.proyeccion_boe` (8),
@@ -43,7 +43,12 @@ order, **nineteen of them**: `comandos.taxonomias` (1),
 `comandos.cola` (16, plus `estado`, which is read-only and applies no migration),
 `comandos.ficha` (17, read-only, applies no migration),
 `comandos.evaluar_ruta` (18, read-only, applies no migration, opens no connection),
-`comandos.rutas` (19, writes `ruta_convocatoria`, applies migrations, makes no request).
+`comandos.rutas` (19, writes `ruta_convocatoria`, applies migrations, makes no request),
+`comandos.web` (20, read-only, applies no migration: the demo's FastAPI app),
+`comandos.evaluar_preguntas` (21, read-only, applies no migration: scores a model
+on the demo questions against a local Ollama),
+`comandos.modelfile` (22, read-only, applies no migration: prints the Modelfile
+that bakes the chat prompt, DW-19).
 
 > *Until 2026-09-23 this paragraph read "**fifteen of them**" and the list stopped at
 > `comandos.metricas` (15). Unit O1 added `comandos.cola` (16) the same day and never
@@ -53,6 +58,14 @@ order, **nineteen of them**: `comandos.taxonomias` (1),
 > *2026-09-25, P5: this paragraph read "**seventeen of them**" and the list stopped at
 > `comandos.ficha` (17). Unit P5 added `comandos.evaluar_ruta` (18) on 2026-09-25 and this
 > file went unupdated again, caught by the unit's own final review.*
+
+> *2026-10-28: this paragraph read "**nineteen of them**" and the list stopped at
+> `comandos.rutas` (19), three units behind since the demo added `comandos.web` (20),
+> `comandos.evaluar_preguntas` (21) and `comandos.modelfile` (22) on 2026-10-05 and
+> 2026-10-06 (E7 of the 2026-10-15 review). Found by the retro of 2026-10-28, which also
+> made this file the one place that lists them: `AGENTS.md` now states only the count and
+> the grep, and `tests/apoyo/test_puntos_de_entrada.py` holds its claimed count to the
+> real one.*
 
 > *2026-09-25, P5b: this paragraph read "**eighteen of them**" until unit P5b added `comandos.rutas` (19).*
 
@@ -71,8 +84,9 @@ spends the reader's trust before it fails.
 `red/` must not learn about BDNS or BOE. `fuentes/` must not do HTTP handling,
 retries, or status branching.
 
-Nothing under `dominio/` may acquire a dependency: those four modules are the
-leaves of the import graph, each the **only** definition of its concept precisely
+Nothing under `dominio/` may acquire a dependency: its modules (four when this
+page was written, thirteen on 2026-10-28) are the leaves of the import graph,
+each the **only** definition of its concept precisely
 so that a copy cannot drift. The project has paid for that twice already (see
 the docstring of `dominio/mascara.py` for the `CHECK` that widened without its
 Python predicate following it).

@@ -114,14 +114,9 @@ in is the first thing that says what it may import:
   `comandos/cobertura`.
 
 **Twenty-two entry points**, checkable: `grep -rn 'if __name__ == "__main__"' src/` must
-return exactly `comandos.taxonomias` (1), `comandos.ingesta_de_un_dia` (2),
-`comandos.barrido` (3), `comandos.proyeccion` (4), `comandos.entidades` (5),
-`comandos.conciliacion` (6), `comandos.recogida_boe` (7),
-`comandos.proyeccion_boe` (8), `comandos.barrido_boe` (9),
-`comandos.convocantes` (10), `comandos.organos` (11),
-`comandos.cobertura` (12), `comandos.retrasos` (13),
-`comandos.buscar` (14), `comandos.metricas` (15),
-`comandos.cola` (16), `comandos.ficha` (17), `comandos.evaluar_ruta` (18), `comandos.rutas` (19), `comandos.web` (20), `comandos.evaluar_preguntas` (21), `comandos.modelfile` (22). Full reasoning and the migration contract:
+return one hit per module under `comandos/` and none anywhere else
+(`tests/apoyo/test_puntos_de_entrada.py` holds the count to this line). The list with
+each one's role, the full reasoning and the migration contract:
 [`arquitectura.md`](docs/superpowers/specs/arquitectura.md).
 
 ## The thing that shapes everything

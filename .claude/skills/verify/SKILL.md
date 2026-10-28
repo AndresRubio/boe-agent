@@ -60,6 +60,10 @@ worktree's `.venv` holds only the base dependencies, so run `uv sync --extra dev
 
 ## Does a test guard it? A mutation check
 
+Before recording a unit, run `mutar` once against each new behavior's key string: a test
+written in the same pass as its code was never seen red, and the mutation is what proves it
+bites (2026-10-28: two of that day's tests were only proven this way, after the fact).
+
 Use `tests/apoyo/mutar.py` (its line is in `AGENTS.md`'s Commands block) and keep its verdict as
 it prints it. It changes one occurrence of a string, runs the pytest arguments you give it and puts
 the file back byte for byte with its mtime. It answers `no_prueba_nada` (exit 2) when the filter

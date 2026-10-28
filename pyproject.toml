@@ -74,6 +74,10 @@ python_version = "3.12"
 files = ["src", "tests"]
 warn_unused_ignores = true
 warn_redundant_casts = true
+# Sin las notas `annotation-unchecked`: los cuerpos sin tipos de tests/ lo son
+# a propósito, y las ~55 notas por pasada ahogaban el resultado en el gancho
+# de cada commit (retro de 2026-10-28). No oculta ningún error: sólo la nota.
+disable_error_code = ["annotation-unchecked"]
 
 # docker no trae tipos ni hay stubs instalados; sólo lo importa
 # tests/conftest.py para distinguir sus excepciones.
