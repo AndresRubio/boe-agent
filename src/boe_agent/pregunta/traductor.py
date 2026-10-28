@@ -46,12 +46,14 @@ class Mensaje:
 @dataclass(frozen=True)
 class Traduccion:
     """Lo que el modelo contestó. `sql` es `None` si dice que los datos no
-    pueden responder. `tokens_prompt` es el `prompt_eval_count` de Ollama."""
+    pueden responder. `tokens_prompt` es el `prompt_eval_count` de Ollama y
+    `tokens_respuesta` su `eval_count`."""
 
     sql: str | None
     explicacion: str
     crudo: str
     tokens_prompt: int | None
+    tokens_respuesta: int | None = None
 
 
 class SalidaNoValida(Exception):
@@ -121,6 +123,7 @@ class TraductorOllama:
             raise ModeloNoResponde(self.url, f"respuesta sin message.content: "
                                    f"{respuesta.text[:300]}")
         tokens = datos.get("prompt_eval_count")
+        fichas_respuesta = datos.get("eval_count")
         try:
             objeto = json.loads(crudo)
         except json.JSONDecodeError as exc:
@@ -131,7 +134,7 @@ class TraductorOllama:
             raise SalidaNoValida(crudo, tokens)
         sql = objeto["sql"]
         return Traduccion(sql if sql and sql.strip() else None, objeto["explicacion"],
-                          crudo, tokens)
+                          crudo, tokens, fichas_respuesta)
 
 
 def prompt_del_modelo(url: str, modelo: str, *, cliente: httpx.Client | None = None,

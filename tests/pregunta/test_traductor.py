@@ -25,10 +25,12 @@ def _traductor(manejador, **opciones) -> tuple[TraductorOllama, list]:
     return TraductorOllama(URL, "qwen2.5-coder:7b", cliente=cliente, **opciones), pedidas
 
 
-def _respuesta(contenido: str, tokens=1234):
-    return lambda _p: httpx.Response(
-        200, json={"message": {"role": "assistant", "content": contenido},
-                   "prompt_eval_count": tokens, "done": True})
+def _respuesta(contenido: str, tokens=1234, fichas_respuesta=None):
+    cuerpo = {"message": {"role": "assistant", "content": contenido},
+              "prompt_eval_count": tokens, "done": True}
+    if fichas_respuesta is not None:
+        cuerpo["eval_count"] = fichas_respuesta
+    return lambda _p: httpx.Response(200, json=cuerpo)
 
 
 def test_una_respuesta_buena():
@@ -45,6 +47,17 @@ def test_una_respuesta_buena():
     assert cuerpo["options"] == {"temperature": 0, "num_ctx": 8192, "num_predict": 512}
     assert cuerpo["messages"] == [{"role": "system", "content": "s"},
                                   {"role": "user", "content": "¿cuántas?"}]
+
+
+def test_las_fichas_de_la_respuesta():
+    t, _ = _traductor(_respuesta(json.dumps({"sql": "SELECT 1", "explicacion": "uno"}),
+                                 fichas_respuesta=55))
+    assert t.traducir(MENSAJES, timeout=30).tokens_respuesta == 55
+
+
+def test_sin_eval_count_las_fichas_de_la_respuesta_son_none():
+    t, _ = _traductor(_respuesta(json.dumps({"sql": "SELECT 1", "explicacion": "uno"})))
+    assert t.traducir(MENSAJES, timeout=30).tokens_respuesta is None
 
 
 @pytest.mark.parametrize("sql", (None, "", "   "))
