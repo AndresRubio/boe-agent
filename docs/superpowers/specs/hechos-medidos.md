@@ -495,3 +495,22 @@ output: [`2026-10-13-demo-aws/medicion-desarrollo-2026-10-25.txt`](2026-10-13-de
   statement the pre-check rejected because it did not start with `SELECT` (p13); no abstention
   (p32); and p10, which puts grants and contracts in one column with `UNION`. The `suma prohibida`
   check does not flag p10, since it looks for the two ledgers summed.
+
+## LFM2.5-1.2B-Instruct as the chat model, measured 2026-10-27 (Liquid AI research note)
+
+The owner's Mac (M1 Pro), Ollama 0.40.11, model `boe-demo-lfm2512binstructq4km:27f0f04ff1fd`:
+`hf.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF:Q4_K_M` copied to `lfm2.5-1.2b-instruct:q4_K_M` and
+baked with `comandos.modelfile` (the fixed prompt takes 5,184 of 8,192 tokens). The demo copy on
+5434 held 2025 and January–October 2026, 1,476,545 current grants. Raw output:
+[`2026-10-27-liquid-ai/eval-27f0f04ff1fd-lfm25-1.2b-instruct-desarrollo.txt`](2026-10-27-liquid-ai/eval-27f0f04ff1fd-lfm25-1.2b-instruct-desarrollo.txt).
+
+- Development slice, 22 questions: **0/22 on the first attempt, 0/22 with the retry**. gemma4
+  scored 14/22 and 15/22 on the same prompt, on the January–February copy (2026-10-18).
+- Of the 22 last answers, 18 ended `[error]` (tables and columns that do not exist, such as
+  `buscar_entidades` used as a table or `nif` on `v_adjudicacion`, and one unterminated string), 2
+  were rejected (two statements in one) and 2 returned rows that did not match.
+- Abstention: it wrote SQL for all 3 questions with no answer in the data.
+- Warm latency: median 2.6 s, maximum 11.6 s. Load and warm-up: 11.5 s.
+- The first two runs stopped before the model: the reference reads of p28, and then of p10's
+  forbidden sum, p13 and p28, passed the chat role's 10 s limit while another session's tests and a
+  restore loaded the Mac (load average 25). On the idle Mac, p28's reference took 8.6 s, then 6.1 s warm.

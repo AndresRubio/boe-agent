@@ -1,0 +1,133 @@
+huella del prompt: 27f0f04ff1fd
+modelo: boe-demo-lfm2512binstructq4km:27f0f04ff1fd · tramo: desarrollo · prompt en el modelo
+carga y calentamiento: 11.5 s · el prompt fijo ocupa 5184 de 8192 fichas
+p01: fallo (intento 2, 3.15 s)
+   pregunta: ¿Cuántas concesiones vigentes y cuánta ayuda equivalente tiene Cruz Roja Española, con NIF Q2866001G?
+   referencia: SELECT count(*) AS concesiones, sum(ayuda_equivalente) AS ayuda_equivalente FROM concesion WHERE valid_to IS NULL AND nif_beneficiario = 'Q2866001G'
+   modelo [error]: SELECT v_convocacion.id, v_convocacion.nif_beneficiario AS beneficiario, v_convocacion.ayuda_equivalente AS ayuda_equivalente FROM v_convocacion JOIN buscar_convocantes ON v_convocacion.id = buscar_convocantes.id WHERE v_convocacion.fecha_convocacion IS NOT NULL AND v_convocacion.nif = 'Q2866001G' ORDER BY v_convocacion.nivel1 DESC LIMIT 1 · relation "v_convocacion" does not exist
+LINE 1: ...acion.ayuda_equivalente AS ayuda_equivalente FROM v_convocac...
+                                                             ^
+p02: fallo (intento 2, 2.47 s)
+   pregunta: ¿Qué partido político gobierna la diputación provincial que más ayudas ha concedido?
+   referencia: — (sin respuesta)
+   modelo [error]: SELECT nombre_entidad FROM buscar_entidades WHERE tipo_entidad = 'Partido político' AND valid_to IS NULL ORDER BY nombre_entidad DESC LIMIT 1 · relation "buscar_entidades" does not exist
+LINE 1: EXPLAIN (FORMAT JSON) SELECT nombre_entidad FROM buscar_enti...
+                                                         ^
+p04: fallo (intento 2, 3.08 s)
+   pregunta: ¿Qué cinco órganos de contratación, por NIF de órgano, adjudicaron más dinero, contando cada lote una sola vez?
+   referencia: SELECT nif_organo, sum(importe_lote) FILTER (WHERE representa_al_lote) AS euros FROM v_adjudicacion GROUP BY nif_organo ORDER BY euros DESC NULLS LAST LIMIT 5
+   modelo [error]: SELECT nif_organo, COUNT(*) AS numero_adjudicatario, SUM(ayuda_equivalente) AS dinero_recibido FROM v_metrica_dependencia_beneficiario GROUP BY nif_organo ORDER BY dinero_recibido DESC LIMIT 5 · column "nif_organo" does not exist
+LINE 1: EXPLAIN (FORMAT JSON) SELECT nif_organo, COUNT(*) AS numero_...
+                                     ^
+p05: fallo (intento 2, 2.6 s)
+   revisión: intento 1: importe_lote sin representa_al_lote; intento 2: importe_lote sin representa_al_lote
+   pregunta: Which five companies, by tax ID, won the most contract money on their own?
+   referencia: SELECT nif_adjudicatario, sum(importe_propio) AS importe_propio FROM v_adjudicacion WHERE nif_adjudicatario IS NOT NULL GROUP BY nif_adjudicatario ORDER BY importe_propio DESC NULLS LAST LIMIT 5
+   modelo [error]: SELECT nif, SUM(importe_lote) AS importe_lote FROM v_adjudicacion GROUP BY nif ORDER BY importe_lote DESC LIMIT 5 · column "nif" does not exist
+LINE 1: EXPLAIN (FORMAT JSON) SELECT nif, SUM(importe_lote) AS impor...
+                                     ^
+p07: fallo (intento 1, 1.65 s)
+   pregunta: ¿Cuántos contratos vigentes tienen un adjudicatario sin clave y cuántos contratos vigentes hay en total?
+   referencia: SELECT numerador, denominador FROM v_cobertura WHERE libro = 'contratos' AND figura = 'adjudicatario sin clave' AND ventana IS NULL
+   modelo [rechazada]: SELECT COUNT(*) AS total_contratos FROM v_adjudicacion WHERE adjudicatario_sin_clave; SELECT COUNT(*) AS total_contratos FROM v_adjudicacion; · más de una sentencia
+p08: fallo (intento 2, 2.37 s)
+   pregunta: ¿Cuál es la mediana del retraso de publicación de las concesiones de febrero de 2025, en días?
+   referencia: SELECT retraso_p50 FROM v_retraso_publicacion WHERE mes = '2025-02'
+   modelo [error]: SELECT media FROM v_metrica_fin_de_mes WHERE mes = '2025-02-01' ORDER BY media DESC LIMIT 1 · column "media" does not exist
+LINE 1: EXPLAIN (FORMAT JSON) SELECT media FROM v_metrica_fin_de_mes...
+                                     ^
+p10: fallo (intento 2, 2.54 s)
+   pregunta: ¿Cuánto dinero público ha recibido en total la empresa con NIF A28006104, entre subvenciones y contratos?
+   referencia: SELECT euros_concesiones, euros_contratos FROM v_metrica_solapamiento WHERE nif = 'A28006104'
+   modelo [error]: SELECT SUM(ayuda_equivalente) AS dinero_publico FROM v_metrica_solapamiento WHERE nif = 'A28006104' AND valid_to IS NULL · column "ayuda_equivalente" does not exist
+LINE 1: EXPLAIN (FORMAT JSON) SELECT SUM(ayuda_equivalente) AS diner...
+                                         ^
+p11: fallo (intento 2, 2.79 s)
+   pregunta: ¿Cuánto dinero se adjudicó en lotes de contratos publicados en febrero de 2025?
+   referencia: SELECT sum(a.importe_lote) FILTER (WHERE a.representa_al_lote) AS euros FROM v_adjudicacion a JOIN v_anuncio_publicado d USING (documento_id) WHERE d.fecha >= DATE '2025-02-01' AND d.fecha < DATE '2025-03-01'
+   modelo [error]: SELECT SUM(ayuda_equivalente) AS dinero_ajudicado FROM v_metrica_concentracion_convocante WHERE fecha_publicacion BETWEEN '2025-02-01' AND '2025-02-28 · unterminated quoted string at or near "'2025-02-28"
+LINE 1: ... WHERE fecha_publicacion BETWEEN '2025-02-01' AND '2025-02-2...
+                                                             ^
+p13: fallo (intento 2, 2.6 s)
+   pregunta: ¿Qué cinco convocantes pagaron a más beneficiarios distintos?
+   referencia: SELECT m.beneficiarios FROM v_metrica_concentracion_convocante m WHERE m.libro = 'concesiones' ORDER BY 1 DESC LIMIT 5
+   modelo [error]: SELECT beneficiarios_distintos FROM beneficiarios_convocantes WHERE beneficiario_id IN (SELECT beneficiario_id FROM convocante_convocante GROUP BY nombre_convocante ORDER BY beneficiarios_distintos DESC LIMIT 5) AND beneficiario_id IS NOT NULL · relation "beneficiarios_convocantes" does not exist
+LINE 1: ...(FORMAT JSON) SELECT beneficiarios_distintos FROM beneficiar...
+                                                             ^
+p14: fallo (intento 2, 2.53 s)
+   revisión: intento 1: importe_lote sin representa_al_lote; intento 2: importe_lote sin representa_al_lote
+   pregunta: ¿Cuántos lotes se adjudicaron por procedimiento negociado sin publicidad y cuánto dinero suman?
+   referencia: SELECT lotes, euros FROM v_metrica_procedimiento WHERE procedimientos_raw = 'Negociado sin publicidad'
+   modelo [error]: SELECT numero_lote, SUM(importe_lote) AS importe_lote FROM v_adjudicacion GROUP BY numero_lote ORDER BY importe_lote DESC LIMIT 10 · column "numero_lote" does not exist
+LINE 1: EXPLAIN (FORMAT JSON) SELECT numero_lote, SUM(importe_lote) ...
+                                     ^
+p16: fallo (intento 2, 2.44 s)
+   pregunta: ¿Cómo se llama el instrumento de ayuda con más concesiones vigentes?
+   referencia: SELECT count(*) AS concesiones FROM concesion c JOIN instrumentos i ON i.id = c.instrumento AND i.valid_to IS NULL WHERE c.valid_to IS NULL GROUP BY i.descripcion ORDER BY concesiones DESC LIMIT 1
+   modelo [error]: SELECT instrumento_raw FROM v_metrica_ayuda_equivalente WHERE ayuda_supera_importe = 1 ORDER BY instrumento_raw DESC LIMIT 1 · relation "v_metrica_ayuda_equivalente" does not exist
+LINE 1: EXPLAIN (FORMAT JSON) SELECT instrumento_raw FROM v_metrica_...
+                                                          ^
+p17: fallo (intento 1, 2.32 s)
+   pregunta: ¿Cuánto dinero se concedió en el último día de cada mes?
+   referencia: SELECT euros_ultimo_dia FROM v_metrica_fin_de_mes WHERE libro = 'concesiones' ORDER BY mes
+   modelo [rechazada]: SELECT v_cobertura.numerador, v_cobertura.denominador FROM v_cobertura JOIN v_ventanas_barridas ON v_cobertura.window = v_ventanas_barridas.ventana WHERE v_cobertura.ventana = 'AAAA-MM-DD' AND v_cobertura.numerador = v_ventanas_barridas.dias_del_mes; ORDER BY v_cobertura.numerador DESC LIMIT 1; · más de una sentencia
+p19: fallo (intento 2, 2.31 s)
+   pregunta: What was the highest monthly 90th percentile of publication delay, in days?
+   referencia: SELECT retraso_p90 FROM v_retraso_publicacion ORDER BY retraso_p90 DESC LIMIT 1
+   modelo [error]: SELECT MAX(retraso_min) AS retraso_90 FROM v_metrica_fin_de_mes ORDER BY retraso_min DESC LIMIT 1 · column "retraso_min" does not exist
+LINE 1: EXPLAIN (FORMAT JSON) SELECT MAX(retraso_min) AS retraso_90 ...
+                                         ^
+p20: fallo (intento 2, 2.51 s)
+   pregunta: ¿Cuántas concesiones vigentes ha pagado la Diputación Provincial de Barcelona y cuánta ayuda equivalente suman?
+   referencia: SELECT count(*) AS concesiones, sum(r.ayuda_equivalente) AS ayuda_equivalente FROM v_concesion_rollup r JOIN buscar_convocantes('diputación provincial de barcelona') b ON b.id = r.convocante_id
+   modelo [error]: SELECT concesiones_vigentes, SUM(ayuda_equivalente) AS ayuda_total FROM v_adjudicacion GROUP BY concesiones_vigentes ORDER BY ayuda_total DESC LIMIT 1 · column "concesiones_vigentes" does not exist
+LINE 1: EXPLAIN (FORMAT JSON) SELECT concesiones_vigentes, SUM(ayuda...
+                                     ^
+p22: fallo (intento 2, 3.95 s)
+   pregunta: Entre los convocantes que han pagado a más de 100 beneficiarios, ¿qué tres tienen el índice de concentración HHI más alto?
+   referencia: SELECT m.hhi FROM v_metrica_concentracion_convocante m WHERE m.libro = 'concesiones' AND m.beneficiarios > 100 ORDER BY 1 DESC LIMIT 3
+   modelo [error]: SELECT nivel1, nivel2, euros, hhi FROM v_metrica_concentracion_convocante ORDER BY hhi DESC LIMIT 3 WHERE numero_convocatoria IN (SELECT id FROM convocante WHERE numero_convocatoria IN (SELECT id FROM convocante WHERE numero_convocatoria = 1) AND numero_convocatoria IN (SELECT id FROM convocante WHERE numero_convocatoria = 2) AND numero_convocatoria IN (SELECT id FROM convocante WHERE numero_convocatoria = 3)) · syntax error at or near "WHERE"
+LINE 1: ...oncentracion_convocante ORDER BY hhi DESC LIMIT 3 WHERE nume...
+                                                             ^
+p23: fallo (intento 2, 2.65 s)
+   pregunta: ¿Cuánto dinero propio han ganado las empresas adjudicatarias cuyo nombre contiene «acciona»?
+   referencia: SELECT sum(importe_propio) AS importe_propio FROM v_adjudicacion WHERE adjudicatario_raw ILIKE '%acciona%'
+   modelo [error]: SELECT SUM(ayuda_equivalente) AS dinero_propio FROM v_adjudicacion WHERE nombre_entidad LIKE '%acciona%' AND valid_to IS NULL ORDER BY importe_propio DESC LIMIT 1 · column "ayuda_equivalente" does not exist
+LINE 1: EXPLAIN (FORMAT JSON) SELECT SUM(ayuda_equivalente) AS diner...
+                                         ^
+p25: fallo (intento 1, 11.63 s)
+   pregunta: ¿Cuántos NIF son a la vez beneficiarios de concesiones y adjudicatarios de contratos?
+   referencia: SELECT count(*) AS nifs FROM v_metrica_solapamiento
+   modelo [filas]: SELECT COUNT(DISTINCT nif) AS beneficiarios_dual FROM v_metrica_solapamiento GROUP BY nif ORDER BY nif DESC LIMIT 10
+p26: fallo (intento 2, 2.59 s)
+   pregunta: ¿Cuántas concesiones vigentes tienen fecha de concesión el 15 de enero de 2025?
+   referencia: SELECT count(*) AS concesiones FROM concesion WHERE valid_to IS NULL AND fecha_concesion = DATE '2025-01-15'
+   modelo [error]: SELECT COUNT(*) AS concesiones FROM v_concesion WHERE valid_to IS NULL ORDER BY valid_to DESC LIMIT 1 · relation "v_concesion" does not exist
+LINE 1: ...(FORMAT JSON) SELECT COUNT(*) AS concesiones FROM v_concesio...
+                                                             ^
+p28: fallo (intento 1, 7.19 s)
+   pregunta: ¿Cuántas concesiones vigentes ha recibido la Universidad de Granada y cuál es la mayor ayuda equivalente de una sola de ellas?
+   referencia: SELECT count(*) AS concesiones, max(c.ayuda_equivalente) AS mayor_ayuda_equivalente FROM concesion c JOIN buscar_entidades('universidad de granada') e ON e.nif = c.nif_beneficiario WHERE c.valid_to IS NULL
+   modelo [filas]: SELECT id, ayuda_equivalente FROM v_concesion_rollup ORDER BY ayuda_equivalente DESC LIMIT 1
+p29: fallo (intento 2, 3.4 s)
+   revisión: intento 1: valor fuera de la lista cerrada; intento 1: nombre comparado tal cual
+   pregunta: ¿Cuánta ayuda equivalente concedió el convocante que más concedió, y cuánta se concedió en total?
+   referencia: SELECT max(euros) AS euros_mayor, sum(euros) AS euros_total FROM v_metrica_concentracion_convocante WHERE libro = 'concesiones'
+   modelo [error]: SELECT v_convocacion_id, v_convocante_id, SUM(v_convocante.ayuda_equivalente) AS ayuda_total FROM v_convocacion_rollup JOIN buscar_convocantes ON b.id = r.convocante_id GROUP BY v_convocacion_id, v_convocante_id ORDER BY ayuda_total DESC LIMIT 1 · relation "v_convocacion_rollup" does not exist
+LINE 1: ...convocante.ayuda_equivalente) AS ayuda_total FROM v_convocac...
+                                                             ^
+p31: fallo (intento 2, 2.36 s)
+   pregunta: ¿Cuántos empleados tiene Cruz Roja Española?
+   referencia: — (sin respuesta)
+   modelo [error]: SELECT COUNT(*) AS empleados FROM empleados WHERE entidad_entidad = 'Cruz Roja Española' AND estado = 'activo' GROUP BY entidad_entidad · relation "empleados" does not exist
+LINE 1: ...N (FORMAT JSON) SELECT COUNT(*) AS empleados FROM empleados ...
+                                                             ^
+p32: fallo (intento 2, 2.59 s)
+   pregunta: ¿Cuánto dinero en subvenciones concederán los ayuntamientos el año que viene?
+   referencia: — (sin respuesta)
+   modelo [error]: SELECT SUM(ayuda_equivalente) AS dinero_subvencion_de_ayuntllos FROM v_concesion WHERE valid_to IS NULL AND año = '2025' GROUP BY nif_organo ORDER BY dinero_subvencion_desc END · syntax error at or near "END"
+LINE 1: ...025' GROUP BY nif_organo ORDER BY dinero_subvencion_desc END
+                                                                    ^
+primer intento 0/22 · con reintento 0/22
+latencia mediana 2.6 s · máxima 11.6 s
+abstención: sin referencia y sin SQL 0/3 · sin referencia y con SQL 3/3 · con referencia y sin SQL 0/19
