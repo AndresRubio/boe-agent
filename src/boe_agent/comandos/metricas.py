@@ -723,7 +723,7 @@ class MedidaImposible(Exception):
 
     Por qué una excepción y no `SystemExit`: la página `/metricas` de la demo
     tiene que poder decirlo en una página; el comando lo sigue imprimiendo
-    por stderr y saliendo con 2 (`_medir`)."""
+    por stderr y saliendo con 2 (`_main`)."""
 
     def __init__(self, fichero: str, causa: Exception):
         super().__init__(f"no se puede medir el error de {VERSION} en {fichero}: {causa}")
@@ -747,17 +747,6 @@ def medidas() -> tuple[Medida, Medida]:
         medir("enero de 2025", "ruta_concesion_prueba.csv", cargar_prueba),
         medir("febrero de 2025", "ruta_concesion_prueba_febrero.csv", cargar_prueba_febrero),
     )
-
-
-def _medir(mes: str, fichero: str, cargar) -> Medida:
-    """`medir`, y si no se puede, el mensaje por stderr y salida con 2.
-
-    Por qué: con dos ficheros, un mensaje sin nombre no diría cuál falló."""
-    try:
-        return medir(mes, fichero, cargar)
-    except MedidaImposible as exc:
-        print(str(exc), file=sys.stderr)
-        raise SystemExit(2) from exc
 
 
 #: Los nombres de las tres lecturas que no son una vista de `VISTAS`.
@@ -828,10 +817,14 @@ def _main(argv: list[str] | None = None) -> None:
     except PeriodoNoValido as exc:
         print(f"{exc}\n{USO}", file=sys.stderr)
         raise SystemExit(2) from exc
-    medidas = (
-        _medir("enero de 2025", "ruta_concesion_prueba.csv", cargar_prueba),
-        _medir("febrero de 2025", "ruta_concesion_prueba_febrero.csv", cargar_prueba_febrero),
-    )
+    try:
+        medidas_del_error = medidas()
+    except MedidaImposible as exc:
+        # El mensaje nombra el fichero (`MedidaImposible`), así que con dos
+        # ficheros se sabe cuál falló; los pares mes-fichero viven una sola
+        # vez, en `medidas` (RV-7).
+        print(str(exc), file=sys.stderr)
+        raise SystemExit(2) from exc
     conn = conectar()
     try:
         leida = leer_metricas(conn, periodo)
@@ -841,7 +834,7 @@ def _main(argv: list[str] | None = None) -> None:
     finally:
         conn.close()
 
-    _informar(leida.filas, leida.companeras, medidas, del_periodo=leida.del_periodo,
+    _informar(leida.filas, leida.companeras, medidas_del_error, del_periodo=leida.del_periodo,
               companeras_paginas=leida.companeras_paginas, periodo=periodo)
 
 

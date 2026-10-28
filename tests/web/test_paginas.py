@@ -42,7 +42,7 @@ def test_ficha_por_nif(demo):
     entrada = clasificar("A08435356")
     resolucion = db_ficha.resolver(demo["admin"], entrada)
     leida = db_ficha.leer_ficha(demo["admin"], resolucion.clave, tablas=ficha.TABLAS_EXIGIDAS)
-    esperadas, _ = ficha.lineas_salida("A08435356", resolucion, leida)
+    esperadas, _ = ficha.lineas_salida("A08435356", resolucion, leida, en_la_web=True)
     assert lineas_de(demo["cliente"].get("/ficha/A08435356").text) == partido(esperadas)
 
 
@@ -63,7 +63,7 @@ def test_una_palabra_con_forma_de_persona_pero_sin_digitos_se_busca_como_texto(
     """`clasificar("LANZAROTE")` es un `Nif` (A1): sin dígito no es una persona,
     y tampoco un NIF; se busca como un nombre."""
     resolucion = db_ficha.resolver(demo["admin"], Texto("lanzarote"))
-    esperadas, _ = ficha.lineas_salida("lanzarote", resolucion, None)
+    esperadas, _ = ficha.lineas_salida("lanzarote", resolucion, None, en_la_web=True)
     lineas = lineas_de(demo["cliente"].get(ruta, params=params).text)
     assert MENSAJE_PERSONA not in lineas
     assert lineas == esperadas
@@ -220,7 +220,7 @@ def _lineas_de_ficha(admin, texto, forma=None):
     leida = None
     if isinstance(resolucion, db_ficha.Unica):
         leida = db_ficha.leer_ficha(admin, resolucion.clave, tablas=ficha.TABLAS_EXIGIDAS)
-    return ficha.lineas_salida(texto, resolucion, leida)[0]
+    return ficha.lineas_salida(texto, resolucion, leida, en_la_web=True)[0]
 
 
 #: Cada página de §4 y lo que imprime su comando, leído con el rol de administración.
@@ -253,6 +253,11 @@ PAGINAS = {
     f"/ficha/{DNI}": lambda admin: [MENSAJE_PERSONA],
 }
 
+#: Las rutas de `PAGINAS` que contestan 404 (RV-7): nada coincide, así que la
+#: dirección no nombra ningún recurso. Las candidatas y la ficha vacía son
+#: páginas con contenido, y las dos negativas de la demo una política: 200.
+NO_ENCONTRADAS = frozenset({"/ficha?q=nadie de nada"})
+
 
 @pytest.mark.parametrize("ruta", PAGINAS)
 def test_cada_linea_del_comando_es_un_elemento_con_su_texto_exacto(demo, ruta):
@@ -265,7 +270,7 @@ def test_cada_linea_del_comando_es_un_elemento_con_su_texto_exacto(demo, ruta):
     prueba no vería la divergencia. La siembra tiene una sola persona física,
     así que lo esperado es la línea del comando con ese NIF tapado y nada más."""
     respuesta = demo["cliente"].get(ruta)
-    assert respuesta.status_code == 200
+    assert respuesta.status_code == (404 if ruta in NO_ENCONTRADAS else 200)
     crudas = partido(PAGINAS[ruta](demo["admin"]))
     esperadas = [enmascarar_personas(linea) for linea in crudas]
     assert esperadas == [linea.replace(DNI, DNI_TAPADO) for linea in crudas]
@@ -518,3 +523,16 @@ def test_retrasos_pinta_cada_mes_por_convocante_como_tabla_y_las_companeras_como
     medidas = re.findall(r'<div class="ln medida[^"]*"[^>]*>(.*?)</div>', html, re.S)
     for figura in companeras:
         assert any(figura in m for m in medidas), figura
+
+
+def test_ninguna_pagina_de_ficha_da_una_orden_de_terminal(demo):
+    # RV-6 (DR-2): las candidatas y la línea de los casados sin NIF nombran
+    # la página, no una orden de terminal.
+    for params in ({"q": "cruz"}, {"q": "nadie de nada"}):
+        assert "python -m" not in demo["cliente"].get("/ficha", params=params).text, params
+
+
+def test_una_ficha_que_no_coincide_es_un_404_con_sus_lineas(demo):
+    respuesta = demo["cliente"].get("/ficha", params={"q": "nadie de nada"})
+    assert respuesta.status_code == 404
+    assert "ninguna entidad ni adjudicatario coincide" in respuesta.text

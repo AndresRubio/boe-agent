@@ -6,7 +6,7 @@ substance unchanged. Each area's `IMPLEMENTATION-ORDER.md` holds the build seque
 and the done-when criteria. What waits, and every open owner decision, is in
 [`pendientes.md`](pendientes.md).
 
-## Now (2026-10-27)
+## Now (2026-10-28)
 
 This section is the one place for the project's current state; `AGENTS.md` points here
 (its own current-state block moved here on 2026-10-25). A change that moves the state
@@ -35,7 +35,10 @@ updates this section together with its `PROGRESS.md` section.
   five pages-only views that put the CPV and the SME mark in `metricas` and `ficha`, §71) on
   2026-10-20 at the owner's word, the same way (O-9). Claude applied `0040` (a cheaper `v_cobertura` and the index
   `concesion_por_codigo_idx`, CH-2, §79) on 5433 and 5434 on 2026-10-26 at the owner's word, with
-  `migraciones.aplicar`. `0001`–`0040` are frozen. The next new migration is `0041`. Since §79 `db/conexion.conectar` starts every
+  `migraciones.aplicar`. `0001`–`0040` are frozen. `0041` (the seven grants metric views with the
+  two-arm period predicate, and `v_metrica_ruta` reading the rollup once, unit metricas-paralelas,
+  §83) is written and NOT applied: the owner applies it on 5433 and 5434 (O-10). The next new
+  migration is `0042`. Since §79 `db/conexion.conectar` starts every
   connection with `-c jit=off`.
 - Periods: the twelve `v_metrica_*` views (fourteen with `0039`'s two) take a month period
   through two transaction-local settings (`0033`; `metricas [AAAA-MM [AAAA-MM]]`,

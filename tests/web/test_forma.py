@@ -651,3 +651,12 @@ def test_ninguna_linea_se_pierde_en_las_paginas_de_la_semilla(demo):
     tipos = {b.tipo for lineas in paginas.values() for b in formar(lineas)}
     assert tipos >= {"titulo", "seccion", "medida", "tabla", "grupo", "lista", "resumen",
                      "aviso", "texto"}
+
+
+def test_la_etiqueta_del_recorte_es_la_de_retrasos():
+    # RV-6: la copia a mano ("concesiones en las 20 filas") dejaba de ser
+    # neutra en la página si `retrasos.MAXIMO_FILAS` cambiara.
+    from boe_agent.comandos import retrasos
+    from boe_agent.web.forma import ETIQUETAS_NEUTRAS
+    assert retrasos.ETIQUETA_RECORTE in ETIQUETAS_NEUTRAS
+    assert str(retrasos.MAXIMO_FILAS) in retrasos.ETIQUETA_RECORTE

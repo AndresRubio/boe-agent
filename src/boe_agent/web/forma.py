@@ -28,6 +28,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
+from boe_agent.comandos.retrasos import ETIQUETA_RECORTE
+
 
 @dataclass(frozen=True)
 class Parte:
@@ -96,7 +98,7 @@ ETIQUETAS_ALTO_ES_BUENO = ("ventanas del mes barridas", "completitud del sumario
 #:   publica un "no", así que en una adjudicación sin la marca el anuncio no lo dice de ese
 #:   adjudicatario, y no es un dato que falte. Un 46 % en rojo se leería como un 46 % mal cargado (diseño A2b+A3b DAb-2).
 ETIQUETAS_NEUTRAS = ("descartes de L0", "dinero en lotes compartidos", "lote con varios adjudicatarios",
-                     "concesiones en las 20 filas", "marca PYME")
+                     ETIQUETA_RECORTE, "marca PYME")
 
 #: Los libros que encabezan una etiqueta de `v_cobertura` (`libro/figura…`).
 LIBROS = ("concesiones", "contratos")

@@ -241,16 +241,47 @@ def lineas_periodo(filas, meses=None) -> list[str]:
     return salida
 
 
+def _huecos_del_periodo(filas, meses) -> list[str]:
+    """La línea de cada tramo de meses pedidos sin datos (RV-5): sin ventana
+    barrida en concesiones, sin día con sumario en contratos. Las filas con
+    ventana de `filas` ya son sólo las del periodo (`0036`), así que los
+    huecos se saben sin otra consulta. Pura.
+
+    Por qué: un mes no cargado imprimía sus `0/0 = sin denominador` y nada
+    más, y un cero sobre datos sin mirar se lee como un cero; `metricas` ya
+    lo dice en su bloque del periodo, con estas mismas líneas."""
+    barridos = {f[2] for f in filas if f[0] == "concesiones" and f[1] == FIGURA_MESES_BARRIDOS}
+    con_sumario = {
+        f[2][:7] for f in filas
+        if f[0] == "contratos" and f[1] == FIGURA_DIAS_CON_SUMARIO and f[2] is not None
+    }
+    salida = [
+        _linea_sin_datos("concesiones", FIGURA_MESES_BARRIDOS, primero, ultimo, cuantos,
+                         "ninguna ventana barrida")
+        for primero, ultimo, cuantos, con_datos in _tramos(meses, barridos)
+        if not con_datos
+    ]
+    salida.extend(
+        _linea_sin_datos("contratos", FIGURA_DIAS_CON_SUMARIO, primero, ultimo, cuantos,
+                         "ninguna ventana con sumario")
+        for primero, ultimo, cuantos, con_datos in _tramos(meses, con_sumario)
+        if not con_datos
+    )
+    return salida
+
+
 def lineas_cobertura(filas, periodo: Periodo | None = None) -> list[str]:
     """Las líneas del comando: sin `periodo`, `lineas(filas)` y nada más; con
-    él, `## periodo: <rótulo>` y `LINEA_DE_FECHAS` delante. Pura.
+    él, `## periodo: <rótulo>` y `LINEA_DE_FECHAS` delante, y detrás de las
+    filas los meses pedidos sin datos (`_huecos_del_periodo`). Pura.
 
     Por qué las dos líneas: con un periodo las cifras son de unos meses, y
     los dos libros se fechan por sucesos distintos; las mismas que abren el
     bloque del periodo de `metricas`."""
     if periodo is None:
         return lineas(filas)
-    return [f"## periodo: {periodo.rotulo()}", LINEA_DE_FECHAS, *lineas(filas)]
+    return [f"## periodo: {periodo.rotulo()}", LINEA_DE_FECHAS, *lineas(filas),
+            *_huecos_del_periodo(filas, periodo.meses())]
 
 
 def informar(filas) -> None:

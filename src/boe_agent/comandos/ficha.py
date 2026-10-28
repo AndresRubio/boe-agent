@@ -50,13 +50,22 @@ AVISO = (
 )
 
 
-def linea_sin_ficha(texto: str, n: int) -> str:
+def linea_sin_ficha(texto: str, n: int, *, en_la_web: bool = False) -> str:
     """La línea que dice cuántos contratos casaron sin NIF completo: no
     tienen ficha, y sin esta línea una ficha abierta por nombre se leería
-    como si el nombre sólo hubiera casado con ella."""
+    como si el nombre sólo hubiera casado con ella.
+
+    `en_la_web` (RV-6): la página pinta estas líneas tal cual, y una página
+    no puede dar una orden de terminal como siguiente paso; en la web el
+    paso es la búsqueda de la propia demo."""
+    como = (
+        "la búsqueda de la página los lista con el mismo texto"
+        if en_la_web
+        else f'python -m boe_agent.comandos.buscar "{texto}"'
+    )
     return (
         f"además casan {n} adjudicaciones del BOE con NIF enmascarado o ausente;"
-        f' sin ficha (python -m boe_agent.comandos.buscar "{texto}")'
+        f" sin ficha ({como})"
     )
 
 
@@ -229,14 +238,20 @@ def _candidata(fila: tuple) -> str:
     return "   " + " · ".join(partes)
 
 
-def lineas_candidatas(texto: str, r: ficha.Candidatas) -> list[str]:
+def lineas_candidatas(texto: str, r: ficha.Candidatas, *, en_la_web: bool = False) -> list[str]:
     """Las claves que casan, con su cuenta total, y cómo repetir con una sola.
-    Pura."""
+    Pura. `en_la_web` (RV-6): en la página los NIF de la lista ya salen
+    enlazados a su ficha, así que el paso es pulsar uno, no teclear un
+    comando."""
     salida = [f'"{texto}": {r.total} claves coinciden; la ficha necesita una.']
     salida.extend(_candidata(fila) for fila in r.filas)
     if r.total > len(r.filas):
         salida.append(f"   … y {r.total - len(r.filas)} más")
-    salida.append("repite con el NIF: python -m boe_agent.comandos.ficha <NIF>")
+    salida.append(
+        "repite con el NIF: cada clave de la lista enlaza a su ficha"
+        if en_la_web
+        else "repite con el NIF: python -m boe_agent.comandos.ficha <NIF>"
+    )
     return salida
 
 
@@ -245,20 +260,26 @@ def _candidatas(texto: str, r: ficha.Candidatas) -> None:
         print(linea)
 
 
-def lineas_salida(buscado: str, resolucion, leida) -> tuple[list[str], int]:
+def lineas_salida(buscado: str, resolucion, leida, *, en_la_web: bool = False) -> tuple[list[str], int]:
     """Lo que `_main` imprime por stdout tras leer, y su código de salida: 0
     con una ficha con filas, 1 con ninguna coincidencia, con candidatas o
     con una ficha vacía. `leida` es `None` salvo con `Unica`. Pura.
 
     Por qué: la página `/ficha` de la demo pinta exactamente esto; con la
     rama de cada caso escrita una sola vez, la página no puede olvidar la
-    línea de los contratos sin ficha ni la cobertura de una ficha vacía."""
-    sin_ficha = linea_sin_ficha(buscado, resolucion.sin_ficha) if resolucion.sin_ficha else None
+    línea de los contratos sin ficha ni la cobertura de una ficha vacía.
+    `en_la_web` (RV-6) sólo cambia el siguiente paso de las dos líneas que
+    en el terminal es un comando."""
+    sin_ficha = (
+        linea_sin_ficha(buscado, resolucion.sin_ficha, en_la_web=en_la_web)
+        if resolucion.sin_ficha
+        else None
+    )
     extra = [sin_ficha] if sin_ficha else []
     if isinstance(resolucion, ficha.Ninguna):
         return [f'"{buscado}": ninguna entidad ni adjudicatario coincide', *extra], 1
     if isinstance(resolucion, ficha.Candidatas):
-        return [*lineas_candidatas(buscado, resolucion), *extra], 1
+        return [*lineas_candidatas(buscado, resolucion, en_la_web=en_la_web), *extra], 1
     if leida.vacia:
         return [f"ningún libro tiene filas para {leida.cabecera.clave}", *extra,
                 *lineas_cobertura(leida)], 1

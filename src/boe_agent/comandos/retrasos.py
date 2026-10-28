@@ -78,6 +78,11 @@ CONSULTA_POR_CONVOCANTE = (
 #: Las filas por convocante que cada sección imprime, como `metricas`.
 MAXIMO_FILAS = 20
 
+#: La etiqueta de la cuota que acompaña a un mes recortado, escrita una vez:
+#: `web/forma.py` la lista entre las neutras (RV-6), y una copia a mano
+#: dejaría de casar si `MAXIMO_FILAS` cambiara.
+ETIQUETA_RECORTE = f"concesiones en las {MAXIMO_FILAS} filas"
+
 COLUMNAS_POR_CONVOCANTE = (
     "convocante_id", "convocante", "concesiones", "retraso_min", "retraso_p50",
     "retraso_p90", "retraso_max", "p90_censurado",
@@ -155,7 +160,7 @@ def _seccion(mes_fila: tuple, filas: list[tuple]) -> list[str]:
         porcentaje = "sin denominador" if cuota.porcentaje is None else f"{cuota.porcentaje:.3f}%"
         salida += [
             f"   … y {len(filas) - MAXIMO_FILAS} filas más",
-            f"   concesiones en las {MAXIMO_FILAS} filas: {cuota.numerador}/{cuota.denominador}"
+            f"   {ETIQUETA_RECORTE}: {cuota.numerador}/{cuota.denominador}"
             f" = {porcentaje}  [{cuota.poblacion}]",
         ]
     return salida
