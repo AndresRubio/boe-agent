@@ -91,3 +91,11 @@ def test_la_ruta_tecleada_no_se_repite_en_la_pagina_del_404(demo):
     respuesta = demo["cliente"].get("/zyx-tecleado-raro")
     assert respuesta.status_code == 404
     assert "zyx-tecleado-raro" not in respuesta.text
+
+
+def test_un_metodo_que_no_vale_tambien_es_la_pagina_de_error(demo):
+    # La otra rama del manejador: un POST a una ruta de GET es un 405.
+    respuesta = demo["cliente"].post("/cobertura")
+    assert respuesta.status_code == 405
+    assert respuesta.headers["content-type"].startswith("text/html")
+    assert "la petición no se puede atender" in respuesta.text
