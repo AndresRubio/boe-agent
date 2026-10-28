@@ -2174,6 +2174,49 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 83. Unit metricas-paralelas: the grants metric views read in parallel, and `v_metrica_ruta` reads the rollup once. Done 2026-10-28, branch `worktree-metricas-rapidas` (cut from `main` `d4ff020`)
+
+R-7 and R-8 asked for this measurement once a full year was loaded; 5433 holds almost two.
+`metricas` without a period took 51.1 s on 5434 and 34.7 s on a fresh copy of `boe_demo.dump`,
+and the seven metric views that read `v_concesion_rollup` put 24 of those seconds. The cause is
+the period predicate `0037` gave them: `fecha_concesion >= coalesce((SELECT desde FROM
+v_periodo), '-infinity'::date)` is a range with two endpoints the planner does not know, it
+estimates `rows=2` of 1,476,545, and with that estimate the serial Index Scan beats every
+parallel plan, also without a period, when the truth is the whole table. The same aggregation
+with literal dates runs on two workers in 2.4 s where the view took 5.2 s.
+
+**Migration `0041`** (written, NOT applied: O-10) rewrites those seven
+(`v_metrica_concentracion_convocante`, `v_metrica_dependencia_beneficiario`,
+`v_metrica_pares_repetidos`, `v_metrica_composicion`, `v_metrica_fin_de_mes`,
+`v_metrica_solapamiento`, `v_metrica_ruta`) with `0033` (c)'s two-arm condition written as
+scalar subqueries (`0037`'s once-per-read evaluation): `((SELECT desde FROM v_periodo) IS NULL
+OR fecha_concesion >= (SELECT desde FROM v_periodo)) AND (…)`. An `OR` with a parameter cannot
+use the index, so the planner sees the big read and picks the parallel Seq Scan. It also closes
+**R-7**: `v_metrica_ruta` joined `v_ruta_convocatoria` (a second full aggregate over the
+rollup) only to fetch `(id_convocatoria, clase, regla, version)`, which is the
+`ruta_convocatoria` table with `version = 'regex-v1'`; it now joins the table. The five
+contracts-only views keep `0037`'s form (0.1-0.4 s each), and so do the contracts arms of
+`composicion` and `solapamiento`.
+
+Measured on the copy, warm for warm: pares_repetidos 4.7 → 2.1 s, concentracion_convocante
+2.9 → 2.4 s, dependencia_beneficiario 3.4 → 2.5 s, composicion 3.3 → 2.7 s, fin_de_mes 1.4 →
+0.5 s, solapamiento 1.7 → 1.7 s, ruta 2.9 → 0.6 s; `metricas` without a period 34.7 → 24.6 s
+with byte-identical output, and `metricas 2026-01` 7.3 → 8.2 s, the price of losing the index
+under a period, with holgura under the pages role's 30 s. The chat role turns parallelism off
+(G1) and never sets the period, so for it nothing changes either way. Same rows proved twice:
+28 md5 fingerprints (seven views by four period states) identical on the copy's real data, and
+`tests/db/test_metricas_paralelas.py` (the mirror of `test_periodo_rapido.py`: same rows across
+the six seeded period states, the chat's schema text and fingerprint `27f0f04ff1fd` unchanged,
+and the plan no longer estimating the `concesion` read under 5% of the table). Details and the
+full tables: [the unit's design](docs/superpowers/specs/2026-10-28-unidad-metricas-paralelas-design.md).
+
+### Open for the owner (§83)
+
+- **O-10**: apply `0041` on 5433 and 5434 (`migraciones.aplicar`, as O-8 and O-9), then its
+  line into `CONGELADAS`. Until then the metrics keep working with `0037`'s form.
+
+---
+
 ## 82. The retro of the 2026 load: the `Q` NIFs left out live in a file, the demo copy is analysed on restore, and the runbook has the record's queries. Done 2026-10-27, branch `retro-carga-2026` (cut from `main` `76add03`)
 
 Three fixes from the retrospective of §81, at the owner's word.
