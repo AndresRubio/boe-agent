@@ -49,6 +49,9 @@ import psycopg
 # `web.NUM_CTX` y `web.calentar`, para que la puntuación corra con el contexto
 # y el calentamiento de la demo.
 from boe_agent.comandos import web
+# `comandos/evaluar_preguntas.py` importa a su hermano `comandos/trazas`
+# (AGENTS.md: un comando puede importar el ayudante puro de otro).
+from boe_agent.comandos import trazas
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.pregunta import coste, ejecucion, esquema, evaluacion, flujo, instrucciones
@@ -144,6 +147,12 @@ def _main(argv: list[str] | None = None) -> None:
         print(f"{exc} ({exc.detalle})", file=sys.stderr)
         raise SystemExit(2) from exc
     traductor = _traductor(url, modelo, omitir)
+    try:
+        traductor = trazas.instrumentar(traductor, servicio="boe-evaluar",
+                                        entorno=os.environ)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        raise SystemExit(2) from exc
     print(f"huella del prompt: {instrucciones.huella(esquema_texto, ejemplos)}")
     print(f"modelo: {modelo} · tramo: {tramo}" + (" · prompt en el modelo" if omitir else ""))
 

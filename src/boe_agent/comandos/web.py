@@ -40,11 +40,14 @@ import sys
 
 import psycopg
 
+# `comandos/web.py` importa a su hermano `comandos/trazas` (AGENTS.md: un
+# comando puede importar el ayudante puro de otro).
+from boe_agent.comandos import trazas
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import EsquemaIncompleto
 from boe_agent.pregunta import coste, esquema, instrucciones
 from boe_agent.pregunta.traductor import (
-    ModeloNoResponde, SalidaNoValida, TraductorOllama, prompt_del_modelo,
+    ModeloNoResponde, SalidaNoValida, Traductor, TraductorOllama, prompt_del_modelo,
 )
 from boe_agent.web import cupo
 
@@ -179,7 +182,12 @@ def _main(argv: list[str] | None = None) -> None:
         _salir(f"{modelo}: {exc}")
     except ModeloNoResponde as exc:
         _salir(f"{exc} ({exc.detalle})")
-    traductor = TraductorOllama(url, modelo, num_ctx=NUM_CTX, omitir=omitir)
+    traductor: Traductor = TraductorOllama(url, modelo, num_ctx=NUM_CTX, omitir=omitir)
+    try:
+        traductor = trazas.instrumentar(traductor, servicio="boe-web",
+                                        entorno=os.environ)
+    except ValueError as exc:
+        _salir(str(exc))
     try:
         fichas = calentar(traductor, esquema_texto, ejemplos)
     except (ModeloNoResponde, ValueError) as exc:
