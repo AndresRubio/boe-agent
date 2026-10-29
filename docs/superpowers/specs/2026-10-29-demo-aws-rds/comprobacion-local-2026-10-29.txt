@@ -1,0 +1,68 @@
+== 1. The master user and the server
+PostgreSQL 16.15 (Debian 16.15-1.pgdg12+2) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit
+boe_admin|f|t|t
+
+createrole_self_grant =  (user)
+maintenance_work_mem = 65536kB (user)
+max_connections = 100 (postmaster)
+shared_buffers = 163848kB (postmaster)
+temp_file_limit = -1kB (superuser)
+work_mem = 4096kB (user)
+== 2. Database, pgvector and the schema without data
+ERROR:  database "boe_demo" already exists
+CREATE EXTENSION
+NOTICE:  extension "vector" already exists, skipping
+schema restored
+== 3. roles_demo.sql as it is
+    118 line 32: WARNING:  no privileges could be revoked for <a function>
+      1 line 42: WARNING:  no privileges could be revoked for <a function>
+      1 line 43: WARNING:  no privileges could be revoked for <a function>
+      1 line 44: WARNING:  no privileges could be revoked for <a function>
+      1 line 563: ERROR:  must be able to SET ROLE "boe_demo_definidor"
+     37 line 67: WARNING:  no privileges could be revoked for <a function>
+    118 line 79: WARNING:  no privileges could be revoked for <a function>
+    118 line 86: WARNING:  no privileges could be revoked for <a function>
+      1 line 96: ERROR:  permission denied to set parameter "temp_file_limit"
+-- pg_catalog functions the chat role can still execute (signatures, executable):
+40|40
+-- the chat role's settings:
+default_transaction_read_only=on
+statement_timeout=10s
+idle_in_transaction_session_timeout=30s
+work_mem=16MB
+lock_timeout=2s
+max_parallel_workers_per_gather=0
+search_path=demo_chat
+-- owners of what demo_chat holds (relations, then functions):
+boe_admin|32
+boe_admin|9
+== 4. roles_demo.sql again, with the two grants the ownership step needed locally
+GRANT ROLE
+    118 line 32: WARNING:  no privileges could be revoked for <a function>
+      1 line 42: WARNING:  no privileges could be revoked for <a function>
+      1 line 43: WARNING:  no privileges could be revoked for <a function>
+      1 line 44: WARNING:  no privileges could be revoked for <a function>
+     37 line 67: WARNING:  no privileges could be revoked for <a function>
+    118 line 79: WARNING:  no privileges could be revoked for <a function>
+    118 line 86: WARNING:  no privileges could be revoked for <a function>
+      1 line 96: ERROR:  permission denied to set parameter "temp_file_limit"
+-- pg_catalog functions the chat role can still execute (signatures, executable):
+40|40
+-- the chat role's settings:
+default_transaction_read_only=on
+statement_timeout=10s
+idle_in_transaction_session_timeout=30s
+work_mem=16MB
+lock_timeout=2s
+max_parallel_workers_per_gather=0
+search_path=demo_chat
+-- owners of what demo_chat holds (relations, then functions):
+boe_demo_definidor|32
+boe_demo_definidor|9
+== 5. The other databases, as roles_demo.sh closes them
+      1 WARNING:  no privileges could be revoked for <a function>
+      1 WARNING:  no privileges could be revoked for <a function>
+boe_demo: connect true, temporary false
+postgres: connect true, temporary true
+template1: connect true, temporary false
+== done

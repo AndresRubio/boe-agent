@@ -1,0 +1,63 @@
+== 1. The master user and the server
+PostgreSQL 16.15 on aarch64-unknown-linux-gnu, compiled by aarch64-unknown-linux-gnu-gcc (GCC) 12.4.0, 64-bit
+boe_admin|f|t|t
+member of: rds_superuser
+createrole_self_grant =  (user)
+maintenance_work_mem = 65536kB (user)
+max_connections = 79 (postmaster)
+shared_buffers = 230818kB (postmaster)
+temp_file_limit = -1kB (rds_superuser)
+work_mem = 4096kB (user)
+== 2. Database, pgvector and the schema without data
+CREATE DATABASE
+CREATE EXTENSION
+schema restored
+== 3. roles_demo.sql as it is (lines 32, 79 and 86 are pgvector's functions in public)
+      1 line 42: WARNING:  no privileges could be revoked for <a function>
+      1 line 43: WARNING:  no privileges could be revoked for <a function>
+      1 line 44: WARNING:  no privileges could be revoked for <a function>
+     37 line 67: WARNING:  no privileges could be revoked for <a function>
+-- pg_catalog functions the chat role can still execute (signatures, executable):
+40|40
+-- the chat role's settings:
+default_transaction_read_only=on
+statement_timeout=10s
+idle_in_transaction_session_timeout=30s
+temp_file_limit=256MB
+work_mem=16MB
+lock_timeout=2s
+max_parallel_workers_per_gather=0
+search_path=demo_chat
+-- owners of what demo_chat holds (relations, then functions):
+boe_demo_definidor|32
+boe_demo_definidor|9
+== 4. roles_demo.sql again, with the two grants the ownership step needed locally
+GRANT ROLE
+      1 line 42: WARNING:  no privileges could be revoked for <a function>
+      1 line 43: WARNING:  no privileges could be revoked for <a function>
+      1 line 44: WARNING:  no privileges could be revoked for <a function>
+     37 line 67: WARNING:  no privileges could be revoked for <a function>
+-- pg_catalog functions the chat role can still execute (signatures, executable):
+40|40
+-- the chat role's settings:
+default_transaction_read_only=on
+statement_timeout=10s
+idle_in_transaction_session_timeout=30s
+temp_file_limit=256MB
+work_mem=16MB
+lock_timeout=2s
+max_parallel_workers_per_gather=0
+search_path=demo_chat
+-- owners of what demo_chat holds (relations, then functions):
+boe_demo_definidor|32
+boe_demo_definidor|9
+== 5. The other databases, as roles_demo.sh closes them
+-- REVOKE on postgres:
+REVOKE
+-- REVOKE on template1:
+REVOKE
+boe_demo: connect true, temporary false
+postgres: connect false, temporary false
+rdsadmin: connect false, temporary false
+template1: connect false, temporary false
+== done
