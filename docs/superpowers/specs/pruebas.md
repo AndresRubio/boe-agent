@@ -13,7 +13,7 @@ because their subject is not a module:
 |---|---|
 | `tests/apoyo/` | what several test files share and must not be duplicated: `escaner_red`, `importaciones`, `migracion_texto`, `p7` (the predicates only `v_cobertura` may define; one user since §51), `servidor_concesiones`, `base_demo`, `registro` (captures the event log, §73); and `mutar`, the mutation check agents run from the command line (`python -m tests.apoyo.mutar`, §74), with its own tests in `test_mutar.py` |
 | `tests/bdd/` | the Gherkin acceptance gates, with `features/` beside them |
-| `tests/guardas/` | checks over the whole tree rather than over a module: `importe` is never aggregated (`test_importe_no_se_agrega.py`); the package import rules of `AGENTS.md` (`test_capas.py`); the packaged demo passes `web` what `comandos.web` reads and names the model of today's huella (`test_despliegue.py`); the pre-commit hook, the CI workflow and `.python-version` agree with what they should run (`test_comprobaciones.py`, §74); the AWS demo's model carries today's huella and no live deployment file names another (`test_modelo_aws.py`, §72, merged 2026-10-26); and this table names every module of `tests/apoyo/` and every guard here (`test_pruebas_md.py`, §74) |
+| `tests/guardas/` | checks over the whole tree rather than over a module: `importe` is never aggregated (`test_importe_no_se_agrega.py`); the package import rules of `AGENTS.md` (`test_capas.py`); the packaged demo passes `web` what `comandos.web` reads and names the model of today's huella (`test_despliegue.py`); the pre-commit hook, the CI workflow, `.python-version` and the smoke layer written here and in `AGENTS.md` agree with what they should run (`test_comprobaciones.py`, §74); the AWS demo's model carries today's huella and no live deployment file names another (`test_modelo_aws.py`, §72, merged 2026-10-26); and this table names every module of `tests/apoyo/` and every guard here (`test_pruebas_md.py`, §74) |
 | `tests/fixtures/` | data captured from the real API, and the scripts that capture it |
 
 Two consequences to know before adding a file:
@@ -164,6 +164,57 @@ export BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe   # required: defau
 `docker-compose.yml` publishes Postgres on `5433`, not `5432`, so the DSN default
 above does not match it. Export `BOE_AGENT_DSN` before running the loader or
 anything else that talks to this database.
+
+## Which tests to run while developing
+
+Run only the tests the change implies, and the whole suite once at the end. "The change"
+is the diff against the merge-base with `main` plus the working tree: what CI will judge
+when the branch lands. CI runs the full offline suite on every push either way. The
+ladder, measured 2026-10-29 on the 10-core Mac with Docker warm:
+
+| Rung | When | Command | Measured cost |
+|---|---|---|---|
+| mirror file | after an edit to `src/boe_agent/<paquete>/<modulo>.py` | `uv run pytest tests/<paquete>/test_<modulo>*.py` | seconds |
+| mirror package | before moving to another package, or before a commit | `uv run pytest -n auto tests/<paquete>/` | tens of seconds (`tests/db/`, the largest: 50 s) |
+| smoke layer | after a batch of edits | `uv run pytest -n auto -m "not db and not red and not modelo"` | 1,962 tests, 13–14 s |
+| full suite | the finish line: before merging to `main` or reporting a unit done | `uv run pytest -n auto` | 4,645 tests, 95–122 s |
+
+A `-m` on the command line replaces the one in `addopts`, so the smoke layer repeats
+`not red and not modelo`. The rules around the ladder:
+
+- A changed test file runs itself; a new or renamed guard also runs
+  `tests/guardas/test_pruebas_md.py`, which pins the table of guards above.
+- A module with no mirror file (`comandos/entidades.py`, `comandos/taxonomias.py`) goes
+  straight to its package rung.
+- A change that touches `tests/conftest.py`, `tests/apoyo/`, `tests/fixtures/`,
+  `pyproject.toml`, `uv.lock`, `migraciones/`, `src/boe_agent/datos/` or `despliegue/`
+  skips the ladder and runs the full suite: data and roles that many tests read, or a
+  blast radius the mirror layout cannot name. `despliegue/aws/` is also its own uv
+  project with its own suite, which neither the root suite nor CI runs: run
+  `uv run pytest` inside it too.
+- A change confined to docs and other prose runs the doc guards,
+  `uv run pytest tests/guardas tests/apoyo/test_puntos_de_entrada.py` (165 tests, under
+  a second): guards read `AGENTS.md`, this file and the `despliegue/` LEEMEs, and
+  `test_comprobaciones.py` pins `.github/`, `.githooks/` and `.python-version`, so the
+  same command covers a change there.
+- A claim that the suite passes, in `PROGRESS.md` or a handoff, is backed by the
+  finish-line run, never by a subset.
+
+The selection is a convention and carries no tooling. The `db`-marked tests are 2,683 of
+the 4,645 (58%) and take about 88% of the wall time (full minus smoke, over full, in
+both timed runs), and 850 of them live outside `tests/db/` (in `comandos/`, `web/`,
+`bdd/`, `pregunta/` and `apoyo/`), so no directory skip removes them. pytest-testmon
+would select them by real dependency, and its release notes say it supports pytest-xdist
+since its 1.4 (not tried here); what rules it out is the price of a dev dependency and
+its per-clone state against a full run of about two minutes. The blind spot, accepted:
+between smoke runs, a regression in a `db`-marked test, or in a reverse dependency the
+mirror cannot see (a change in `comandos/` breaking `tests/web/`), stays invisible until
+the finish-line run, and CI repeats the full suite on every push. The longest waits are
+real Postgres waits: three tests sleep past the chat role's 10 s `statement_timeout`
+with `SELECT pg_sleep(11)` (two in `tests/pregunta/test_flujo.py`, one in
+`test_ejecucion.py`), and each worker pays its container start and template migration
+(~6–9 s, measured 2026-10-16 in the xdist paragraph above). Cutting those waits is
+T-reloj in [`pendientes.md`](pendientes.md).
 
 ## Gherkin scenarios
 

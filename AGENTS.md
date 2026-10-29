@@ -32,6 +32,7 @@ and writes nothing to the database.
 uv sync --extra dev                                                              # Python 3.12 (.python-version), uv only, never pip
 uv run pytest                                                                    # offline suite; `red` deselected by default
 uv run pytest -n auto                                                            # the same suite, one worker per core (pytest-xdist); never with -m red
+uv run pytest -n auto -m "not db and not red and not modelo"                     # the smoke layer: the offline tests that need no Docker, ~13 s
 uv run pytest -m red                                                             # [live] the live-API tests
 uv run ruff check                                                                # lint: defects only (E4/E7/E9, F, W, B), no style rules
 uv run mypy                                                                      # type check over src/ and tests/
@@ -76,6 +77,14 @@ Every command applies pending migrations first, **except `--completitud`,
 (config in `pyproject.toml`); there is no formatter, and a `noqa` or `type: ignore`
 names its code and says why. CI (`.github/workflows/comprobaciones.yml`) runs ruff, mypy and the
 offline suite on every push and pull request.
+
+While developing, run the tests the change implies: the changed module's mirror file
+(`tests/<paquete>/test_<modulo>*.py`), its package before moving on, the smoke layer
+above after a batch of edits, and the full offline suite (`uv run pytest -n auto`, about
+2 minutes) once at the finish line, before merging to `main` or reporting a unit done.
+Only that full run backs a claim that the suite passes. The rules, including which
+changes skip the ladder and run the full suite directly, are in
+[`pruebas.md`](docs/superpowers/specs/pruebas.md).
 
 Loading or re-sweeping months: follow [`carga-de-meses.md`](docs/superpowers/specs/carga-de-meses.md), the runbook from backup to demo copy.
 

@@ -1,10 +1,13 @@
-"""Las comprobaciones automáticas (gancho de git y trabajo de GitHub Actions)
-siguen haciendo lo que dicen: ruff, mypy y la suite sin red.
+"""Las comprobaciones automáticas (gancho de git, trabajo de GitHub Actions y la
+capa de humo que `AGENTS.md` y `pruebas.md` escriben en literal) siguen haciendo
+lo que dicen: ruff, mypy y la suite sin red.
 
 Los ficheros se leen como texto: el proyecto no depende de un lector de YAML, y
 lo que se fija es una línea por comando, que el texto dice sin ambigüedad."""
 
 import os
+import re
+import shlex
 import tomllib
 from pathlib import Path
 
@@ -13,6 +16,8 @@ GANCHO = RAIZ / ".githooks" / "pre-commit"
 FLUJO = RAIZ / ".github" / "workflows" / "comprobaciones.yml"
 VERSION_PYTHON = RAIZ / ".python-version"
 PYPROJECT = RAIZ / "pyproject.toml"
+AGENTS = RAIZ / "AGENTS.md"
+PRUEBAS = RAIZ / "docs" / "superpowers" / "specs" / "pruebas.md"
 
 
 def lineas_de_comandos(texto: str) -> list[str]:
@@ -90,6 +95,21 @@ def test_python_version_es_3_12_y_casa_con_mypy_y_ruff() -> None:
     assert version == "3.12"
     assert config["mypy"]["python_version"] == version
     assert config["ruff"]["target-version"] == "py" + version.replace(".", "")
+
+
+def test_la_capa_de_humo_excluye_lo_de_addopts_mas_db() -> None:
+    """`AGENTS.md` y `pruebas.md` escriben la capa de humo con sus marcas en
+    literal, y un `-m` en la línea de órdenes sustituye al de `addopts`: si
+    `addopts` ganara una marca nueva y los documentos no, la capa de humo
+    documentada correría esos tests sin que nada lo delatara."""
+    config = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["tool"]
+    addopts = shlex.split(config["pytest"]["ini_options"]["addopts"])
+    esperada = "not db and " + addopts[addopts.index("-m") + 1]
+    for doc in (AGENTS, PRUEBAS):
+        expresiones = re.findall(r"-m ([\"'])(.+?)\1", doc.read_text(encoding="utf-8"))
+        assert expresiones, f"{doc.name} ya no escribe la capa de humo"
+        for _, expresion in expresiones:
+            assert expresion == esperada, f"{doc.name}: {expresion!r} != {esperada!r}"
 
 
 def test_los_tests_red_y_modelo_siguen_deseleccionados() -> None:
