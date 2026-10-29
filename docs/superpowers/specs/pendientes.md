@@ -139,4 +139,7 @@ Done in §52: **B1, B3, B4, B7, F1**, and the documents pass **E1–E6, F2, F3**
 
 ## 5. Next
 
-Nothing is queued. The next unit is whichever item above the owner ranks first.
+Queued: the web's log in CloudWatch, behind a switch ([design](2026-10-29-registro-cloudwatch-design.md),
+approved by the owner 2026-10-29). Its plan and build come next, then the owner's `pulumi up`
+and the live checks of its §10. After it, the next unit is whichever item above the owner ranks
+first.
