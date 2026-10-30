@@ -3,6 +3,7 @@
 los ficheros, no arranca nada ni descarga ninguna imagen."""
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -83,3 +84,13 @@ def test_ollama_es_la_version_medida_y_guarda_sus_modelos(servicios):
 def test_ollama_esta_sano_cuando_contesta_ollama_list(servicios):
     # La web lo espera (`service_healthy`) y `up --wait` también.
     assert servicios["ollama"]["healthcheck"]["test"] == ["CMD", "ollama", "list"]
+
+
+def test_el_leeme_nunca_levanta_la_web_con_su_base(servicios):
+    # El fichero base hace que la web dependa de `db`, y compose.aws.yml no puede quitarlo: un
+    # `up` de la web sin --no-deps arrancaría en la instancia el contenedor de la base vieja.
+    assert "db" in servicios["web"]["depends_on"]
+    texto = (DESPLIEGUE / "aws" / "LEEME.md").read_text(encoding="utf-8")
+    ups = re.findall(r"\bup\b[^\n`]*\bweb\b", texto)
+    assert ups
+    assert all("--no-deps" in up for up in ups), ups

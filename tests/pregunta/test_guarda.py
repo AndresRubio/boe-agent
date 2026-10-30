@@ -48,6 +48,7 @@ FORMAS = (
     "SELECT 1 FROM concesion WHERE {n}(1) IS NULL",
     "WITH x AS (SELECT {n}(1)) SELECT * FROM x",
     "SELECT '{n}'",
+    "SELECT $a${n}$a$",
 )
 
 
@@ -69,6 +70,8 @@ def test_rechaza_cada_funcion_vetada_en_cada_forma(nombre, forma):
     "SELECT U&\"\\0073et_config\"('work_mem', '1GB', true)",
     "SELECT u&'\\0073et_config'",
     "SELECT 1 FROM concesion WHERE nombre = U&'d\\0061t\\+000061'",
+    # PostgreSQL lee el U& justo después de una cadena entre dólares.
+    "SELECT $a$x$a$U&\"\\0073et_config\"",
 ))
 def test_rechaza_lo_escrito_con_u_ampersand(entrada):
     with pytest.raises(Rechazo) as exc:

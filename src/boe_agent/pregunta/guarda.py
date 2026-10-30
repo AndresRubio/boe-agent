@@ -34,8 +34,10 @@ _COMENTARIO = re.compile(r"\A\s*(?:--[^\n]*(?:\n|\Z)|/\*.*?\*/)", re.S)
 _INICIO = re.compile(r"\A(?:(?:select|with)\b|\()", re.I)
 #: Lo que PostgreSQL deja dentro de un nombre sin comillas: una vetada sólo cuenta si no
 #: es parte de otro nombre (`set_configuracion` pasa). Con comillas o con esquema delante
-#: también cuenta: ni `"` ni `.` son de esta clase.
-_LETRA_DE_NOMBRE = r"[A-Za-z0-9_$]"
+#: también cuenta: ni `"` ni `.` son de esta clase. Por qué sin `$`, que PostgreSQL deja
+#: dentro de un nombre: junto a uno vetado es el de una cadena entre dólares
+#: (`$a$set_config$a$`), y un nombre como `set_config$x` no lo necesita ninguna pregunta.
+_LETRA_DE_NOMBRE = r"[A-Za-z0-9_]"
 _VETADA = re.compile(
     rf"(?<!{_LETRA_DE_NOMBRE})({'|'.join(FUNCIONES_VETADAS)})(?!{_LETRA_DE_NOMBRE})", re.I)
 #: `U&"…"` y `U&'…'` deletrean con escapes cualquier nombre o cadena: `U&"\0073et_config"`.

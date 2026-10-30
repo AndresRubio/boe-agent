@@ -229,6 +229,24 @@ def test_la_maquina_para_la_base_solo_si_la_demo_no_esta_encendida(
     assert camino[-3:-1] == ["Instancia", "Encendida"]
 
 
+@pytest.mark.parametrize("estados_base", [["stopped"], ["starting", "stopping"]])
+def test_la_maquina_termina_si_alguien_paro_la_base_mientras_esperaba(recursos, estados_base):
+    definicion = json.loads(recursos[MAQUINA]["definition"])
+    camino = recorrer(definicion, estados_base, "stopped")
+    assert camino[-1] == "Parada"
+    assert "Parar" not in camino
+
+
+def test_cada_paso_de_la_maquina_que_llama_a_aws_reintenta_unas_pocas_veces(recursos):
+    # Un error pasajero de AWS (un throttle) no deja la base encendida otros 7 días.
+    estados = json.loads(recursos[MAQUINA]["definition"])["States"]
+    tareas = {nombre: e for nombre, e in estados.items() if e["Type"] == "Task"}
+    assert set(tareas) == {"Base", "Instancia", "Parar"}
+    for tarea in tareas.values():
+        assert tarea["Retry"] == [{"ErrorEquals": ["States.ALL"], "IntervalSeconds": 30,
+                                   "MaxAttempts": 5, "BackoffRate": 2}]
+
+
 def test_la_maquina_habla_de_esa_base_y_esa_instancia_y_se_rinde_a_las_6_horas(recursos):
     definicion = json.loads(recursos[MAQUINA]["definition"])
     estados = definicion["States"]

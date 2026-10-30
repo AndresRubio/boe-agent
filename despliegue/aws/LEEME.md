@@ -127,6 +127,19 @@ del repositorio salvo que se diga otra cosa.
      --filters Name=instance-type,Values=m7i-flex.large --query 'InstanceTypeOfferings[].Location'
    ```
 
+   El stack `demo` que ya existe se creó antes de la base en RDS: guarda `limiteMensualUsd` 5 y
+   no tiene zona, así que la zona sería `eu-west-1a` sin que nadie la haya mirado. Antes de su
+   primer `pulumi up` con la base, elige la zona con la orden de arriba y pon las dos:
+
+   ```bash
+   cd despliegue/aws
+   [ -f Pulumi.demo.yaml ] || cp ~/.config/boe-demo/Pulumi.demo.yaml .
+   pulumi config set --stack demo limiteMensualUsd 12
+   pulumi config set --stack demo zona <una zona de la lista>
+   cp Pulumi.demo.yaml ~/.config/boe-demo/
+   cd -
+   ```
+
 ## Cada despliegue
 
 1. El volcado, si falta o es anterior al código (sólo lee 5433):
@@ -241,13 +254,17 @@ en el Mac desde la raíz.
    grep -E '^== |funciones de pg_catalog' /var/log/boe-demo.log
    ```
 
-2. El chat no puede subir su `temp_file_limit`: la última orden tiene que contestar
-   `permission denied to set parameter "temp_file_limit"`:
+2. El chat no puede subir su `temp_file_limit`: la primera de las dos órdenes de `psql` tiene
+   que contestar `permission denied to set parameter "temp_file_limit"`. La segunda cuenta las
+   funciones de `pg_catalog` y tiene que decir `3286`, las de PostgreSQL 16 tal cual
+   (`hechos-medidos.md`). Otra cifra quiere decir que RDS añade funciones que las pruebas no
+   ven: hay que mirarlas antes de enseñar el chat.
 
    ```bash
    . /opt/boe-demo/claves.env
    CHAT="postgresql://boe_demo_chat:$BOE_DEMO_CLAVE_CHAT@$BOE_DEMO_BASE/boe?sslmode=verify-full&sslrootcert=/opt/boe-demo/rds-ca.pem"
    psql "$CHAT" -c "SELECT set_config('temp_file_limit', '1GB', true)"
+   psql "$CHAT" -Atc "SELECT count(*) FROM pg_proc WHERE pronamespace = 'pg_catalog'::regnamespace"
    ```
 
 3. Lo que tarda la base. Primero la lectura de cobertura de concesiones del chat, la misma
@@ -328,13 +345,15 @@ NOMBRE=$(awk '/^ollama create / {print $3}' /opt/boe-demo/modelfile.err); echo "
 $C cp /opt/boe-demo/Modelfile ollama:/tmp/Modelfile
 $C exec -T ollama ollama create "$NOMBRE" -f /tmp/Modelfile
 sed -i "s|^BOE_DEMO_MODELO=.*|BOE_DEMO_MODELO=$NOMBRE|" /opt/boe-demo/claves.env
-$C up -d web       # recrea la web con el modelo nuevo; `restart` no relee claves.env
+$C up -d --no-deps web   # recrea la web con el modelo nuevo; `restart` no relee claves.env
 $C logs -f web     # sale «modelo … listo»; Ctrl-C deja de mirar
 ```
 
 Después mide como en *Medir*: la orden toma el modelo de `claves.env`. `desarrollo` se puede
 repetir cuanto quieras; `reservado`, una sola vez por modelo y prompt, cuando quieras una nota
-para comparar. Para volver a qwen, el mismo `sed` con el nombre de qwen y otra vez `up -d web`;
+para comparar. Para volver a qwen, el mismo `sed` con el nombre de qwen y otra vez
+`up -d --no-deps web` (sin `--no-deps`, Compose arrancaría también `db`, la base en Docker que
+en AWS no se usa);
 `$C exec ollama ollama list` enseña los que hay y `ollama rm` libera disco. Un reemplazo de la
 instancia (*Cambiar el código*) vuelve a empezar con qwen. Un ajuste fino del modelo nunca se
 entrena con las 30 preguntas de la demo: su nota no diría nada.
@@ -392,9 +411,11 @@ tail -f /var/log/boe-demo.log        # escribe ahí, no en pantalla; Ctrl-C deja
 ```
 
 **Si lo que falló fue la restauración de la copia** (el registro acaba en un error de
-`pg_restore` o de `psql`), vuelve a correr el arranque y nada más: la huella de la copia sólo se
-escribe en la base cuando todo salió bien, así que restaura otra vez desde cero. Si acaba en `la
-base no quedó disponible en 30 min`, mira la base con `demo.sh estado` antes de repetirlo.
+`pg_restore` o de `psql`), vuelve a correr el arranque: la huella de la copia sólo se escribe en
+la base cuando todo salió bien, así que restaura otra vez desde cero. Si falla otra vez con el
+mismo error, repetirlo no lo arregla: la copia no entra en RDS tal como está. Apaga la demo y
+lleva ese error a una sesión. Si acaba en `la base no quedó disponible en 30 min`, mira la base
+con `demo.sh estado` antes de repetirlo.
 
 No uses `$C down -v`: borraría `boe-demo_ollama_modelos`, con qwen descargado y horneado, y el
 arranque lo bajaría otra vez.

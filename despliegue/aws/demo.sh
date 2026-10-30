@@ -47,18 +47,46 @@ estado_base() {
 }
 
 # Deja la base disponible (diseño 2026-10-29-demo-aws-rds §5): una parada se arranca, y una
-# que se está parando se deja parar antes. 60 vueltas de 30 s: 30 min.
+# que se está parando se deja parar antes. 60 vueltas de 30 s: 30 min. Un error pasajero de
+# AWS es una vuelta más, como en el arranque de la instancia.
 base_en_marcha() {
   local estado
   for _ in $(seq 1 60); do
-    estado=$(estado_base)
+    estado=$(estado_base) || estado="sin respuesta"
     case "$estado" in
       available) return 0 ;;
-      stopped) aws_ rds start-db-instance --db-instance-identifier "$BASE" >/dev/null ;;
+      stopped) aws_ rds start-db-instance --db-instance-identifier "$BASE" >/dev/null || true ;;
     esac
     sleep 30
   done
   echo "la base no quedó disponible en 30 min: demo.sh estado" >&2
+  return 1
+}
+
+# Para la base. Sólo una disponible se puede parar, así que una que arranca, se modifica o
+# hace una copia se espera; una parada o parándose se deja. 60 vueltas de 30 s: 30 min.
+base_parada() {
+  local estado avisado=""
+  for _ in $(seq 1 60); do
+    estado=$(estado_base) || estado="sin respuesta"
+    case "$estado" in
+      available)
+        if aws_ rds stop-db-instance --db-instance-identifier "$BASE" >/dev/null; then
+          echo "base parándose: sólo se pagan los discos"
+          return 0
+        fi ;;
+      stopped | stopping)
+        echo "base parada"
+        return 0 ;;
+      *)
+        if [ -z "$avisado" ]; then
+          echo "la base está en '$estado': espero a poder pararla (hasta 30 min)"
+          avisado=1
+        fi ;;
+    esac
+    sleep 30
+  done
+  echo "la base sigue en '$estado' tras 30 min: demo.sh apagar otra vez" >&2
   return 1
 }
 
@@ -119,13 +147,7 @@ case "$1" in
     aws_ ec2 stop-instances --instance-ids "$ID" >/dev/null
     aws_ ec2 wait instance-stopped --instance-ids "$ID"
     echo "instancia parada"
-    ESTADO_BASE=$(estado_base)
-    if [ "$ESTADO_BASE" = available ]; then
-      aws_ rds stop-db-instance --db-instance-identifier "$BASE" >/dev/null
-      echo "base parándose: sólo se pagan los discos"
-    else
-      echo "la base está en '$ESTADO_BASE': no la paro (demo.sh estado)"
-    fi
+    base_parada
     ;;
   estado)
     ESTADO=$(aws_ ec2 describe-instances --instance-ids "$ID" \

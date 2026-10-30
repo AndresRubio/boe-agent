@@ -37,6 +37,8 @@ SIN_REGISTRAR = ("An error occurred (InvalidInstanceId) when calling the SendCom
 DENEGADO = ("An error occurred (AccessDeniedException) when calling the SendCommand operation: "
             "User: arn:aws:sts::123456789012:assumed-role/x is not authorized to perform: "
             "ssm:SendCommand")
+PASAJERO = ("An error occurred (Throttling) when calling the DescribeDBInstances operation: "
+            "Rate exceeded")
 
 
 @pytest.fixture
@@ -54,6 +56,8 @@ def nube(tmp_path):
 case "$*" in
   *describe-instances*) echo running ;;
   *describe-db-instances*)
+    n=$(( $(cat "$LLAMADAS.nbase" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$LLAMADAS.nbase"
+    if [ "$n" = "$BASE_FALLA" ]; then echo "{PASAJERO}" >&2; exit 254; fi
     e=$(cat "$LLAMADAS.base" 2>/dev/null || echo "$BASE_ESTADO"); echo "$e"
     case "$e" in starting) echo available >"$LLAMADAS.base" ;;
                  stopping) echo stopped >"$LLAMADAS.base" ;; esac ;;
@@ -85,10 +89,10 @@ esac
     instancia = tmp_path / "instancia"
     instancia.mkdir()
 
-    def demo(*argumentos, ssm="bien", base="available"):
+    def demo(*argumentos, ssm="bien", base="available", base_falla=""):
         entorno = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}",
                    "LLAMADAS": str(llamadas), "SSM": ssm, "INSTANCIA": str(instancia),
-                   "BASE_ESTADO": base}
+                   "BASE_ESTADO": base, "BASE_FALLA": base_falla}
         return subprocess.run([str(AQUI / "demo.sh"), *argumentos], capture_output=True,
                               text=True, env=entorno, timeout=60)
 
@@ -188,11 +192,48 @@ def test_apagar_para_la_instancia_y_despues_la_base(nube):
     assert instancia < base
 
 
-def test_apagar_no_toca_una_base_que_no_esta_disponible(nube):
+def test_encender_espera_a_la_base_que_arranca_sin_arrancarla_otra_vez(nube):
+    r = nube("encender", base="starting")
+    assert r.returncode == 0, r.stderr
+    assert not [linea for linea in aws_(nube) if "start-db-instance" in linea]
+
+
+def test_encender_sigue_si_aws_falla_una_vez_al_mirar_la_base(nube):
+    # La primera mirada es la de antes de arrancar la instancia; la segunda, la del bucle.
+    r = nube("encender", base="available", base_falla="2")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines()[-1] == "lista: demo.sh tunel"
+
+
+def test_apagar_espera_a_la_base_que_arranca_y_despues_la_para(nube):
     r = nube("apagar", base="starting")
     assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines()[1:] == [
+        "la base está en 'starting': espero a poder pararla (hasta 30 min)",
+        "base parándose: sólo se pagan los discos"]
+    assert len([linea for linea in aws_(nube) if "stop-db-instance" in linea]) == 1
+
+
+@pytest.mark.parametrize("base", ["stopped", "stopping"])
+def test_apagar_no_toca_una_base_ya_parada(nube, base):
+    r = nube("apagar", base=base)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines()[-1] == "base parada"
     assert not [linea for linea in aws_(nube) if "stop-db-instance" in linea]
-    assert "la base está en 'starting': no la paro" in r.stdout
+
+
+def test_apagar_se_rinde_si_la_base_no_queda_disponible_en_30_min(nube):
+    r = nube("apagar", base="modifying")
+    assert r.returncode == 1
+    assert r.stderr.splitlines() == [
+        "la base sigue en 'modifying' tras 30 min: demo.sh apagar otra vez"]
+    assert not [linea for linea in aws_(nube) if "stop-db-instance" in linea]
+
+
+def test_apagar_sigue_si_aws_falla_una_vez_al_mirar_la_base(nube):
+    r = nube("apagar", base="available", base_falla="1")
+    assert r.returncode == 0, r.stderr
+    assert len([linea for linea in aws_(nube) if "stop-db-instance" in linea]) == 1
 
 
 def test_estado_dice_el_de_la_base(nube):

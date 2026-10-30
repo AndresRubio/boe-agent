@@ -139,9 +139,15 @@ def maquina_vigia(id_base: str, id_instancia: str) -> str:
     disponible se puede parar, y entonces mira la instancia: si está en marcha o arrancando,
     la deja, para no quitarle la base a una demo que se encendió mientras esperaba.
 
+    Una base que alguien paró mientras tanto termina la máquina en `Parada`.
+
     Por qué un tope de 6 h: una base que no llega a disponible no deja la máquina dando
-    vueltas, y gastando transiciones, para siempre. Los campos de RDS van con los nombres del
-    SDK de Step Functions (`DbInstanceIdentifier`), no con los de la API de RDS."""
+    vueltas, y gastando transiciones, para siempre. Por qué cada paso que llama a AWS
+    reintenta: sin eso, un error pasajero (un throttle) termina la ejecución y la base sigue
+    encendida hasta el aviso siguiente, 7 días después. Los campos de RDS van con los nombres
+    del SDK de Step Functions (`DbInstanceIdentifier`), no con los de la API de RDS."""
+    reintentos = [{"ErrorEquals": ["States.ALL"], "IntervalSeconds": 30, "MaxAttempts": 5,
+                   "BackoffRate": 2}]
     return json.dumps({
         "Comment": "boe-demo: vuelve a parar la base que AWS arrancó a los 7 días",
         "TimeoutSeconds": 6 * 3600,
@@ -152,17 +158,21 @@ def maquina_vigia(id_base: str, id_instancia: str) -> str:
                 "Type": "Task", "Resource": "arn:aws:states:::aws-sdk:rds:describeDBInstances",
                 "Parameters": {"DbInstanceIdentifier": id_base},
                 "ResultSelector": {"estado.$": "$.DbInstances[0].DbInstanceStatus"},
-                "Next": "Disponible"},
+                "Retry": reintentos, "Next": "Disponible"},
             "Disponible": {
                 "Type": "Choice",
-                "Choices": [{"Variable": "$.estado", "StringEquals": "available",
-                             "Next": "Instancia"}],
+                "Choices": [
+                    {"Variable": "$.estado", "StringEquals": "available", "Next": "Instancia"},
+                    {"Or": [{"Variable": "$.estado", "StringEquals": "stopped"},
+                            {"Variable": "$.estado", "StringEquals": "stopping"}],
+                     "Next": "Parada"}],
                 "Default": "Esperar"},
+            "Parada": {"Type": "Succeed"},
             "Instancia": {
                 "Type": "Task", "Resource": "arn:aws:states:::aws-sdk:ec2:describeInstances",
                 "Parameters": {"InstanceIds": [id_instancia]},
                 "ResultSelector": {"estado.$": "$.Reservations[0].Instances[0].State.Name"},
-                "Next": "Encendida"},
+                "Retry": reintentos, "Next": "Encendida"},
             "Encendida": {
                 "Type": "Choice",
                 "Choices": [{"Or": [
@@ -172,7 +182,8 @@ def maquina_vigia(id_base: str, id_instancia: str) -> str:
                 "Default": "Parar"},
             "Parar": {
                 "Type": "Task", "Resource": "arn:aws:states:::aws-sdk:rds:stopDBInstance",
-                "Parameters": {"DbInstanceIdentifier": id_base}, "End": True},
+                "Parameters": {"DbInstanceIdentifier": id_base}, "Retry": reintentos,
+                "End": True},
             "Dejarla": {"Type": "Succeed"},
         },
     })

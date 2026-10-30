@@ -129,7 +129,9 @@ Added to the stack beside today's resources:
   it describes the demo instance: if it is running or pending, it ends and leaves the database on;
   otherwise it stops the database. Checking the instance last means a demo started during the wait
   keeps its database. *(Amended 2026-10-30 when built: the first draft checked the instance before
-  waiting.)*
+  waiting. Amended again after the code review: a database found `stopped` or `stopping` ends the
+  run, where it used to poll for 6 h, and each of the three AWS calls retries up to 5 times from
+  30 s apart, doubling, so a throttle does not leave the database on for another 7 days.)*
 - The rendered boot script gains two marks, the database's address and the secret's ARN, so
   the instance is created after the database.
 - Outputs: `idInstancia`, `bucket` and `idBase` (the database's identifier, for `demo.sh`).
@@ -183,7 +185,12 @@ at the bundle, mounted read-only. The 2 GB the database container had are free f
   that comes up before the database answers exits with 2 and Docker starts it again, as it does
   today while Ollama loads.
 - `apagar` stops the instance, waits for it, then stops the database if it is `available`. In any
-  other state it prints the state and leaves it alone.
+  other state it prints the state and leaves it alone. *(Amended 2026-10-30 after the code review:
+  a database left `starting`, `modifying` or `backing-up` stayed on until someone noticed, at about
+  0.41 USD a day, since the watchdog only answers `RDS-EVENT-0154`. `apagar` now waits up to
+  30 min for one it can stop, leaves one that is `stopped` or `stopping`, and says to run it again
+  if the wait runs out. `demo.sh` also counts a failed `aws` call as one more turn of its loops,
+  as the boot does.)*
 - `estado` prints the database's state beside the instance's.
 
 ## 6. The chat's guards on RDS
@@ -297,3 +304,16 @@ recomputed when this is built.
 - Rotation of the RDS-managed secret while the database is stopped. Not known. The boot reads
   the current value every time, so a rotation that runs or fails between boots does not break it.
   The first weeks of use will show whether a stopped database leaves the secret in a bad state.
+- One query that builds a 1 GB value restarts the whole database. Found by the code review on
+  2026-10-30, measured on a local `postgres:16` with 1 GiB of memory and no swap, as a plain role
+  with the chat's 10 s and 16 MB: `SELECT length(repeat('xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', 20000000))`
+  and `SELECT length(format('%1000000000s', 'x'))` both pass `guarda.comprobar`, the kernel kills
+  the backend, and the server resets every connection and runs crash recovery. With 1 GB of swap
+  the first one finished in 7.7 s. `string_agg` over `generate_series(1, 20000000)` does the same,
+  so a list of names cannot close this, and PostgreSQL has no per-query memory cap. (`lpad`
+  refuses a width above about 268 million characters; at 250 million it finished in 1.4 s.) The
+  old Docker database had the same gap with 2 GiB: one 1 GB `repeat` finished, two in one query
+  crashed it. The cost is a few
+  seconds of outage for pages and chat, with no data lost; the demo is reachable only through the
+  owner's SSM tunnel, and the SQL comes from the model. Accepting it or refusing some names is the
+  owner's call (pendientes O-14).

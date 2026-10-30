@@ -27,6 +27,9 @@ TEXTO_MODELFILE = "aviso-de-modelfile: la huella sale del prompt congelado"
 TEXTO_FALLO = "Traceback-de-prueba: falta BOE_DEMO_DSN_CHAT"
 
 REGISTRO = 'echo "$(basename "$0") $*" >>/tmp/llamadas\n'
+#: Quien habla con la base apunta si no le llegó la clave del secreto; la clave, nunca.
+CON_CLAVE = ('[ "${PGPASSWORD:-}" = clave-de-mentira ] '
+             '|| echo "$(basename "$0") sin la clave del secreto" >>/tmp/llamadas\n')
 STUBS = {
     "apt-get": REGISTRO + 'case " $* " in *" install "*) touch /tmp/apt-instalado ;; esac\n',
     "systemctl": REGISTRO,
@@ -38,26 +41,32 @@ STUBS = {
   destino="${@: -1}"; mkdir -p "$destino/.git" "$destino/despliegue"
   printf '%s\n' '#!/bin/bash' \
     'echo "roles_demo.sh $POSTGRES_USER $POSTGRES_DB $PGHOST $PGSSLMODE $BOE_DEMO_CLAVE_CHAT" >>/tmp/llamadas' \
+    '[ "${PGPASSWORD:-}" = clave-de-mentira ] || echo "roles_demo.sh sin la clave del secreto" >>/tmp/llamadas' \
     >"$destino/despliegue/roles_demo.sh" ;;
 esac
 ''',
     "openssl": 'echo 00112233445566778899aabbccddeeff0011223344556677\n',
-    # La lectura del JSON del secreto: el `python3` de mentira devuelve la clave.
-    "python3": "cat >/dev/null\necho clave-de-mentira\n",
+    # La lectura del JSON del secreto: el `python3` de mentira hace con sed lo que pide su
+    # código, `json.load(sys.stdin)["<campo>"]`, así que un campo mal leído se ve.
+    "python3": r'''campo=$(printf '%s' "$2" | sed -n 's/.*\["\([a-z_]*\)"\].*/\1/p')
+sed -n "s/.*\"$campo\": \"\([^\"]*\)\".*/\1/p"
+''',
     "curl": REGISTRO + 'while [ "$1" != -o ]; do shift; done\necho certificado >"$2"\n',
-    "psql": REGISTRO + r'''case "$*" in
+    "psql": REGISTRO + CON_CLAVE + r'''case "$*" in
   *shobj_description*) cat /tmp/comentario 2>/dev/null || true ;;
   *"COMMENT ON DATABASE boe IS"*)
     todo="$*"; c=${todo#*IS \'}; echo "${c%\'*}" >/tmp/comentario ;;
   *has_function_privilege*) echo "40 de 40" ;;
 esac
 ''',
-    "pg_restore": REGISTRO + r'''if [ "$ESCENARIO" = restauracion_falla ] && [ ! -f /tmp/fallo_uno ]; then
+    "pg_restore": REGISTRO + CON_CLAVE + r'''if [ "$ESCENARIO" = restauracion_falla ] && [ ! -f /tmp/fallo_uno ]; then
   touch /tmp/fallo_uno; echo "pg_restore: error: de mentira" >&2; exit 1
 fi
 ''',
     "sleep": "exit 0\n",
-    "docker": REGISTRO + r'''case "$*" in
+    # Docker no necesita la clave: el arranque la quita antes.
+    "docker": REGISTRO + '[ -z "${PGPASSWORD:-}" ] || echo "docker con la clave del secreto"'
+              ' >>/tmp/llamadas\n' + r'''case "$*" in
   "compose version") [ -f /tmp/apt-instalado ] ;;
   *" exec -T ollama ollama pull "*)
     n=$(( $(cat /tmp/pull 2>/dev/null || echo 0) + 1 )); echo "$n" >/tmp/pull
@@ -303,6 +312,15 @@ def test_una_restauracion_fallida_no_deja_huella_y_la_siguiente_vuelta_restaura(
     assert not con(primera, "COMMENT ON DATABASE")
     assert len(con(segunda, "pg_restore")) == 1
     assert len(con(segunda, "COMMENT ON DATABASE")) == 1
+
+
+def test_la_clave_del_secreto_llega_a_la_base_y_no_a_docker(tmp_path):
+    r = arrancar(tmp_path, "normal")
+    assert r["rc"] == [0] and r["listo"]
+    llamadas = r["llamadas"][0]
+    assert con(llamadas, "psql ") and con(llamadas, "pg_restore ") and con(llamadas, "docker ")
+    assert not con(llamadas, "sin la clave del secreto")
+    assert not con(llamadas, "con la clave del secreto")
 
 
 def test_la_clave_del_administrador_no_llega_a_ningun_fichero(tmp_path):

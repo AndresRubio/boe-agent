@@ -527,6 +527,26 @@ connection per query (`sondas.py`), before `guarda.comprobar` refused the names:
 Server defaults on the RDS instance: `max_connections` 79, `shared_buffers` 230,818 kB, `work_mem`
 4 MB, `maintenance_work_mem` 64 MB, `temp_file_limit` none.
 
+`pg_catalog` on a plain PostgreSQL 16.15 (`pgvector/pgvector:pg16`, 2026-10-30) holds 3,286
+functions. A minor release never changes the catalog, so another count on RDS means RDS adds
+functions there (LEEME, first-deploy check 2).
+
+### One query can restart the database (2026-10-30)
+
+Found by the code review of unit aws-rds, measured on local `postgres:16` containers as a plain
+role with the chat's `statement_timeout` 10 s and `work_mem` 16 MB. Each query below passes
+`guarda.comprobar`.
+
+| Container | Query | Result |
+|---|---|---|
+| 1 GiB, no swap, `shared_buffers` 230 MB (as the micro) | `SELECT length(repeat('<50 x>', 20000000))`, a 1 GB string | backend killed (signal 9); the server resets every connection and runs crash recovery |
+| the same | `SELECT length(format('%1000000000s', 'x'))` | the same |
+| the same | `SELECT length(string_agg('<50 x>', '')) FROM generate_series(1, 20000000)` | the same |
+| the same | `SELECT length(lpad('', 250000000, '<50 x>'))` | 250,000,000 in 1.4 s; above about 268 million characters `lpad` answers `requested length too large` |
+| the same | `SELECT length(repeat('x', 1000000000))` | cancelled at 10 s |
+| 1 GiB plus 1 GiB of swap | the 1 GB `repeat` | 1,000,000,000 in 7.7 s |
+| 2 GiB, no swap, default `shared_buffers` (the old Docker database) | the 1 GB `repeat`, then two in one query | the first finishes in 3.1 s; the two together crash it |
+
 ## LFM2.5-1.2B-Instruct as the chat model, measured 2026-10-27 (Liquid AI research note)
 
 The owner's Mac (M1 Pro), Ollama 0.40.11, model `boe-demo-lfm2512binstructq4km:27f0f04ff1fd`:

@@ -28,7 +28,8 @@ updates this section together with its `PROGRESS.md` section.
   changed ([the design](2026-10-29-demo-aws-rds-design.md)). On RDS the role script's 40
   `pg_catalog` revokes do not apply, so `guarda.comprobar` now refuses those 29 functions and
   `ts_stat` and `ts_rewrite` by name, on the Mac too. Built and tested without AWS; deploying it
-  and the design's six first-deploy checks are the owner's (O-11).
+  and the design's six first-deploy checks are the owner's (O-11). The code review left one owner
+  decision: a single query that builds a 1 GB value restarts the micro's database (O-14).
 - 5433 holds BDNS and BOE for the whole of 2025 and for 2026-01-01..2026-10-26 (1,476,545 current
   grants, 21,768 contracts, 706 grants and 30 announcements quarantined). January and February 2025
   came first (§38, §40–§41), March–June on 2026-10-25 (§76), July–December on 2026-10-26 (§78) and

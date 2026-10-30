@@ -163,6 +163,8 @@ psql -d boe -v ON_ERROR_STOP=1 -At -F ' de ' -c "
 if [ -n "$RESTAURADA" ]; then
   psql -d postgres -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE boe IS '$HUELLA'"
 fi
+# Lo que sigue no habla con la base como administrador: la clave sale del entorno.
+unset PGPASSWORD
 
 cd "$REPO"
 C=(docker compose --env-file "$CLAVES"
