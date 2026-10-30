@@ -47,8 +47,9 @@ def nube(tmp_path):
     con `sh`, con `demo.instancia` en lugar de `/var/log` y de `/opt/boe-demo`, y contesta
     `Failed` si la orden sale con otro código que 0). En `demo.instancia` está el
     `compose.sh` de verdad, y `BOE_DEMO_RAIZ` lo apunta ahí. El `docker` de mentira da un
-    contenedor para `ps -a -q web` si existe `web-creada`, y para `inspect` el contenido de
-    `driver`. `sleep` no espera. Cada `aws` apunta en `$LLAMADAS.paginador` el `AWS_PAGER`
+    contenedor para `ps -a -q web` si existe `web-creada` (falla si existe `ps-falla`, y avisa
+    por el error estándar si existe `ps-aviso`), para `inspect` el contenido de `driver`, y
+    `up -d web` falla si existe `up-falla`. `sleep` no espera. Cada `aws` apunta en `$LLAMADAS.paginador` el `AWS_PAGER`
     que ve."""
     stubs = tmp_path / "stubs"
     stubs.mkdir()
@@ -85,9 +86,13 @@ esac
     orden(stubs, "sleep", "")
     orden(stubs, "curl", "")
     orden(stubs, "docker", '''case "$*" in
-  *" ps -a -q web") if [ -f "$INSTANCIA/web-creada" ]; then echo c0ffee; fi ;;
+  *" ps -a -q web")
+    if [ -f "$INSTANCIA/ps-falla" ]; then echo "ps roto: sin región" >&2; exit 1; fi
+    if [ -f "$INSTANCIA/ps-aviso" ]; then echo "aviso: variable sin definir" >&2; fi
+    if [ -f "$INSTANCIA/web-creada" ]; then echo c0ffee; fi ;;
   "inspect "*) cat "$INSTANCIA/driver" ;;
-  *" up -d web") ;;
+  *" up -d web")
+    if [ -f "$INSTANCIA/up-falla" ]; then echo "up roto: sin imagen" >&2; exit 1; fi ;;
   *) echo "web  | modelo listo" ;;
 esac
 ''')
@@ -314,6 +319,45 @@ def test_cloudwatch_en_una_instancia_sin_compose_sh_no_escribe_nada_y_lo_dice(nu
     assert not (nube.instancia / "cloudwatch").exists()
 
 
+def test_cloudwatch_con_ps_roto_deja_escrito_el_interruptor_y_falla_sin_tocar_la_web(nube):
+    # Un `ps` que falla no es «la web no existe»: no se salta el `up` dando por bueno el cambio.
+    (nube.instancia / "web-creada").touch()
+    (nube.instancia / "LISTO").touch()
+    (nube.instancia / "ps-falla").touch()
+    r = nube("cloudwatch", "no", ssm="ejecutar")
+    assert r.returncode == 1
+    assert (nube.instancia / "cloudwatch").read_text() == "no\n"
+    assert not ups(nube)
+    assert "lista" not in r.stdout
+    assert "interruptor no escrito; compose.sh ps falló" in r.stderr
+    assert "ps roto: sin región" in r.stderr
+    assert len(envios(nube)) == 1
+
+
+def test_cloudwatch_con_un_aviso_en_el_error_de_ps_no_lo_toma_por_un_contenedor(nube):
+    # El aviso sale por el error estándar de un `ps` que acierta y no da ningún contenedor.
+    (nube.instancia / "ps-aviso").touch()
+    r = nube("cloudwatch", "no", ssm="ejecutar")
+    assert r.returncode == 0, r.stderr
+    assert not ups(nube)
+    assert "el primer arranque no ha terminado" in r.stdout
+
+
+def test_cloudwatch_con_up_roto_deja_escrito_el_interruptor_y_dice_que_la_web_no_se_recreo(nube):
+    (nube.instancia / "web-creada").touch()
+    (nube.instancia / "LISTO").touch()
+    (nube.instancia / "up-falla").touch()
+    r = nube("cloudwatch", "no", ssm="ejecutar")
+    assert r.returncode == 1
+    assert (nube.instancia / "cloudwatch").read_text() == "no\n"
+    assert ups(nube) == [compose_en(nube.instancia, cloudwatch=False) + " up -d web"]
+    assert "lista" not in r.stdout
+    assert "interruptor no escrito; la web no se recreó" in r.stderr
+    assert "up roto: sin imagen" in r.stderr
+    assert "no cambió" not in r.stderr
+    assert len(envios(nube)) == 1
+
+
 @pytest.mark.parametrize(("interruptor", "web", "lineas"), [
     ("no\n", "json-file", ["cloudwatch: interruptor no; registro de la web: json-file"]),
     (None, "awslogs", ["cloudwatch: interruptor si; registro de la web: awslogs"]),
@@ -334,6 +378,29 @@ def test_estado_dice_el_interruptor_y_con_que_registra_la_web(nube, interruptor,
     assert r.stdout.splitlines() == [
         "instancia i-0prueba: running", "Success\tprimer arranque: terminado", *lineas]
     # En la misma orden de SSM que antes: describe-instances, send-command, wait, invocation.
+    assert len([linea for linea in nube.llamadas.read_text().splitlines()
+                if linea.startswith("aws ")]) == 4
+
+
+@pytest.mark.parametrize(("estropeo", "razon"), [
+    ("ps-falla", "compose.sh falló"),
+    ("sin-compose", "la instancia no tiene compose.sh")])
+def test_estado_con_compose_sh_roto_o_ausente_dice_desconocido_y_no_sin_crear(
+        nube, estropeo, razon):
+    # La web existe y registra con awslogs: no saberlo no es «sin crear» ni un desajuste.
+    (nube.instancia / "LISTO").touch()
+    (nube.instancia / "web-creada").touch()
+    (nube.instancia / "driver").write_text("awslogs\n")
+    (nube.instancia / "cloudwatch").write_text("no\n")
+    if estropeo == "sin-compose":
+        (nube.instancia / "repo" / "despliegue" / "aws" / "compose.sh").unlink()
+    else:
+        (nube.instancia / estropeo).touch()
+    r = nube("estado", ssm="ejecutar")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines() == [
+        "instancia i-0prueba: running", "Success\tprimer arranque: terminado",
+        f"cloudwatch: interruptor no; registro de la web: desconocido ({razon})"]
     assert len([linea for linea in nube.llamadas.read_text().splitlines()
                 if linea.startswith("aws ")]) == 4
 

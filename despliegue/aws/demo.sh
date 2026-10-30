@@ -108,11 +108,28 @@ esperar_web() {
 # interruptor nuevo (`up -d web` sólo la recrea si su registro cambia). Si no, no toca
 # ningún contenedor: el arranque lee el interruptor al crearla. Acaba diciendo si el
 # arranque terminó.
+# Por qué el `ps` y el `up` se comprueban: un `ps` que falla (p. ej. a `compose.sh` le falta
+# la región) no es «la web no existe», y dejarlo pasar daría el cambio por hecho. SSM sólo
+# devuelve la salida estándar, así que los errores se dicen en ella; el del `ps` va a un
+# fichero para que un aviso no se lea como el identificador del contenedor.
 orden_interruptor() {
   cat <<EOF
 [ -x $COMPOSE ] || { echo "la instancia no tiene $COMPOSE: pulumi up la reemplaza"; exit 1; }
 printf '%s\n' $1 >/opt/boe-demo/cloudwatch || exit 1
-if [ -n "\$($COMPOSE ps -a -q web)" ]; then $COMPOSE up -d web 2>&1 || exit 1; fi
+E=\$(mktemp) || exit 1
+trap 'rm -f "\$E"' EXIT
+if ! W=\$($COMPOSE ps -a -q web 2>"\$E"); then
+  echo "interruptor $1 escrito; compose.sh ps falló y la web no se tocó:"
+  cat "\$E"
+  exit 1
+fi
+if [ -n "\$W" ]; then
+  if ! U=\$($COMPOSE up -d web 2>&1); then
+    echo "interruptor $1 escrito; la web no se recreó (compose.sh up falló):"
+    printf '%s\n' "\$U"
+    exit 1
+  fi
+fi
 $LISTO
 EOF
 }
@@ -120,16 +137,23 @@ EOF
 # Lo que `estado` pregunta a la instancia, en una sola orden de SSM: si el arranque terminó,
 # el interruptor como lo lee compose.sh (sin fichero, si) y el driver con que se creó la web.
 # El driver es lo que de verdad envía; el interruptor sólo dice qué usará el próximo `up`.
+# Por qué «desconocido» y no «sin crear»: sin compose.sh o con un `ps` que falla no se sabe si
+# la web existe, y decir que no existe esconde el desajuste. Entonces tampoco hay «no coinciden».
 pregunta_estado() {
   cat <<EOF
 $LISTO
 I=\$(cat /opt/boe-demo/cloudwatch 2>/dev/null || echo si)
-W=\$($COMPOSE ps -a -q web 2>/dev/null)
 D="sin crear"
-if [ -n "\$W" ]; then D=\$(docker inspect -f '{{.HostConfig.LogConfig.Type}}' "\$W"); fi
+if [ ! -x $COMPOSE ]; then
+  D="desconocido (la instancia no tiene compose.sh)"
+elif ! W=\$($COMPOSE ps -a -q web 2>/dev/null); then
+  D="desconocido (compose.sh falló)"
+elif [ -n "\$W" ]; then
+  D=\$(docker inspect -f '{{.HostConfig.LogConfig.Type}}' "\$W")
+fi
 echo "cloudwatch: interruptor \$I; registro de la web: \$D"
 case "\$I \$D" in
-  "si awslogs" | "no json-file" | *" sin crear") ;;
+  "si awslogs" | "no json-file" | *" sin crear" | *" desconocido "*) ;;
   *) echo "cloudwatch: no coinciden; demo.sh cloudwatch \$I los iguala (reinicia la web)" ;;
 esac
 EOF
@@ -191,7 +215,7 @@ case "$1" in
     case "$SALIDA" in
       Success*) ;;
       *)
-        echo "la instancia no cambió el interruptor:" >&2
+        echo "la orden del interruptor falló en la instancia:" >&2
         echo "$SALIDA" >&2
         exit 1
         ;;
