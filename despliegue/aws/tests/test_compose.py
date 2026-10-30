@@ -20,7 +20,8 @@ pytestmark = pytest.mark.skipif(shutil.which("docker") is None, reason="sin dock
 @pytest.fixture(scope="module")
 def servicios(tmp_path_factory):
     entorno = tmp_path_factory.mktemp("compose") / "claves.env"
-    entorno.write_text(f"BOE_DEMO_MODELO={infra.MODELO}\n")
+    entorno.write_text(f"BOE_DEMO_MODELO={infra.MODELO}\nBOE_DEMO_BASE=base.prueba\n"
+                       "BOE_DEMO_CLAVE_PAGINAS=cp\nBOE_DEMO_CLAVE_CHAT=cc\n")
     salida = subprocess.run(
         ["docker", "compose", "--env-file", str(entorno),
          "-f", str(DESPLIEGUE / "docker-compose.demo.yml"),
@@ -41,14 +42,15 @@ def test_ningun_puerto_sale_de_localhost(servicios):
     assert not servicios["ollama"].get("ports")
 
 
-def test_los_tres_se_reinician_solos(servicios):
-    assert {n: s.get("restart") for n, s in servicios.items()} == {
-        "db": "unless-stopped", "ollama": "unless-stopped", "web": "unless-stopped"}
+def test_ollama_y_web_se_reinician_solos(servicios):
+    # `db` sigue en el fichero base para el Mac; en AWS no arranca (el arranque usa --no-deps).
+    assert {n: servicios[n].get("restart") for n in ("ollama", "web")} == {
+        "ollama": "unless-stopped", "web": "unless-stopped"}
 
 
-def test_los_limites_de_memoria_caben_en_7_gib(servicios):
-    limites = {n: int(s["mem_limit"]) for n, s in servicios.items()}
-    assert limites == {"db": 2 * GIB, "ollama": 4 * GIB, "web": 1 * GIB}
+def test_lo_que_corre_en_aws_cabe_en_7_gib(servicios):
+    limites = {n: int(servicios[n]["mem_limit"]) for n in ("ollama", "web")}
+    assert limites == {"ollama": 4 * GIB, "web": 1 * GIB}
     assert sum(limites.values()) <= 7 * GIB
 
 
@@ -57,7 +59,17 @@ def test_la_web_habla_con_el_ollama_de_la_instancia_y_lo_espera(servicios):
     assert web["environment"]["BOE_DEMO_MODELO_URL"] == "http://ollama:11434"
     assert web["environment"]["BOE_DEMO_MODELO"] == infra.MODELO
     assert web["depends_on"]["ollama"]["condition"] == "service_healthy"
-    assert web["depends_on"]["db"]["condition"] == "service_healthy"
+
+
+def test_la_web_habla_con_rds_por_tls_comprobando_el_certificado(servicios):
+    web = servicios["web"]
+    tls = "sslmode=verify-full&sslrootcert=/certificados/rds-ca.pem"
+    assert web["environment"]["BOE_DEMO_DSN_PAGINAS"] == (
+        f"postgresql://boe_demo_paginas:cp@base.prueba:5432/boe?{tls}")
+    assert web["environment"]["BOE_DEMO_DSN_CHAT"] == (
+        f"postgresql://boe_demo_chat:cc@base.prueba:5432/boe?{tls}")
+    assert [(v["type"], v["source"], v["target"], v.get("read_only")) for v in web["volumes"]] == [
+        ("bind", "/opt/boe-demo/rds-ca.pem", "/certificados/rds-ca.pem", True)]
 
 
 def test_ollama_es_la_version_medida_y_guarda_sus_modelos(servicios):
@@ -71,11 +83,3 @@ def test_ollama_es_la_version_medida_y_guarda_sus_modelos(servicios):
 def test_ollama_esta_sano_cuando_contesta_ollama_list(servicios):
     # La web lo espera (`service_healthy`) y `up --wait` también.
     assert servicios["ollama"]["healthcheck"]["test"] == ["CMD", "ollama", "list"]
-
-
-def test_la_base_tiene_15_min_para_restaurar_la_copia(servicios):
-    # `up --wait --wait-timeout 900` no puede esperar más de lo que el healthcheck aguante.
-    salud = servicios["db"]["healthcheck"]
-    assert salud["start_period"] == "15m0s"
-    # Se funde con el del fichero base: su `test` sigue ahí.
-    assert salud["test"] == ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U boe -d boe"]

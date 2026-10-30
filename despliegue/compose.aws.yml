@@ -1,16 +1,11 @@
-# La demo en AWS (diseño 2026-10-13-demo-aws §4): se aplica encima de
-# docker-compose.demo.yml con `-f docker-compose.demo.yml -f compose.aws.yml`.
-# Añade el Ollama de la instancia, que en el Mac es el de la máquina, y las
-# reglas de reinicio. Ningún puerto sale de 127.0.0.1: la instancia no tiene
-# ninguna entrada y se llega por un túnel de SSM.
+# La demo en AWS (diseños 2026-10-13-demo-aws §4 y 2026-10-29-demo-aws-rds §4): se aplica
+# encima de docker-compose.demo.yml con `-f docker-compose.demo.yml -f compose.aws.yml`.
+# Añade el Ollama de la instancia, que en el Mac es el de la máquina, las reglas de
+# reinicio y la base en RDS: el servicio `db` del fichero base no arranca aquí (el arranque
+# levanta `web` con --no-deps), y la web habla con RDS por TLS, comprobando el certificado
+# con la autoridad de RDS que el arranque descarga. Ningún puerto sale de 127.0.0.1: la
+# instancia no tiene ninguna entrada y se llega por un túnel de SSM.
 services:
-  db:
-    restart: unless-stopped
-    # Se funde con el healthcheck del fichero base (su `test` sigue). Por qué: allí
-    # 60 intentos de 5 s dan unos 5 min, y restaurar la copia en la instancia tarda
-    # más; los fallos dentro de start_period no cuentan, y `up --wait` espera 15 min.
-    healthcheck:
-      start_period: 15m
   ollama:
     # La versión medida en el Mac (2026-10-06-demo-latencia.md).
     image: ollama/ollama:0.35.1
@@ -26,10 +21,17 @@ services:
   web:
     environment:
       BOE_DEMO_MODELO_URL: http://ollama:11434
+      # La dirección y las dos claves vienen de claves.env (el arranque). verify-full: el
+      # certificado tiene que ser el de esa base y estar firmado por la autoridad de RDS.
+      BOE_DEMO_DSN_PAGINAS: postgresql://boe_demo_paginas:${BOE_DEMO_CLAVE_PAGINAS}@${BOE_DEMO_BASE}:5432/boe?sslmode=verify-full&sslrootcert=/certificados/rds-ca.pem
+      BOE_DEMO_DSN_CHAT: postgresql://boe_demo_chat:${BOE_DEMO_CLAVE_CHAT}@${BOE_DEMO_BASE}:5432/boe?sslmode=verify-full&sslrootcert=/certificados/rds-ca.pem
+    volumes:
+      - /opt/boe-demo/rds-ca.pem:/certificados/rds-ca.pem:ro
     depends_on:
       ollama:
         condition: service_healthy
-    # Si web arranca antes de que ollama conteste, sale con 2 y Docker la vuelve a lanzar.
+    # Si web arranca antes de que ollama o la base contesten, sale con 2 y Docker la vuelve
+    # a lanzar.
     mem_limit: 1g
     restart: unless-stopped
 
