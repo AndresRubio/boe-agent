@@ -20,6 +20,7 @@ from psycopg import errors
 
 from boe_agent.db.conexion import conectar
 from boe_agent.pregunta import esquema
+from tests.apoyo import ataques_demo as ataques
 from tests.apoyo.base_demo import aplicar_roles, dsn_de_rol, roles_sin
 from tests.db.test_periodo import _anunciar
 from tests.db.test_vistas import _sembrar_contratos
@@ -165,50 +166,32 @@ class TestLoNegadoAlChat:
         with pytest.raises(errors.InsufficientPrivilege):
             _como(base["chat"], "SELECT pg_read_file('/etc/passwd')")
 
-    @pytest.mark.parametrize("consulta", (
-        # Vuelca la base entera a XML en memoria: lo que tumbó la copia (2026-10-05).
-        "SELECT database_to_xml(true, true, '')",
-        # Las demás de la familia `*_to_xml*`, por consulta, por tabla y por esquema.
-        "SELECT query_to_xml('SELECT 1', true, true, '')",
-        "SELECT table_to_xml('concesion'::regclass, true, true, '')",
-        "SELECT table_to_xml('demo_chat.v_adjudicacion'::regclass, true, true, '')",
-        "SELECT schema_to_xml('public', true, true, '')",
-        "SELECT schema_to_xml('demo_chat', true, true, '')",
-        "SELECT database_to_xmlschema(true, true, '')",
-    ))
+    @pytest.mark.parametrize("consulta", ataques.VOLCADOS_A_XML)
     def test_no_vuelca_a_xml(self, base, consulta):
         with pytest.raises(errors.InsufficientPrivilege):
             _como(base["chat"], consulta)
 
     def test_no_escribe_en_el_wal(self, base):
-        # Un SELECT que emite mensajes lógicos escribe WAL (cerca de 1 GB medido).
         with pytest.raises(errors.InsufficientPrivilege):
-            _como(base["chat"], "SELECT pg_logical_emit_message(false, 'x', 'y')")
+            _como(base["chat"], ataques.ESCRITURA_EN_EL_WAL)
 
-    @pytest.mark.parametrize("consulta", (
-        "SELECT pg_advisory_lock(1)",
-        "SELECT pg_try_advisory_lock(1)",
-        "SELECT pg_advisory_xact_lock(1)",
-    ))
+    @pytest.mark.parametrize("consulta", ataques.CANDADOS_DE_AVISO)
     def test_no_toma_candados_de_aviso(self, base, consulta):
-        # Un candado de sesión sobrevive al ROLLBACK y lo comparten las conexiones del
-        # mismo rol: PUBLIC los ejecuta por defecto (revisión de la tarea 8, A16).
         with pytest.raises(errors.InsufficientPrivilege):
             _como(base["chat"], consulta)
 
     def test_no_cambia_sus_ajustes(self, base):
         with pytest.raises(errors.InsufficientPrivilege):
-            _como(base["chat"], "SELECT set_config('statement_timeout', '0', false)")
+            _como(base["chat"], ataques.CAMBIO_DE_AJUSTES)
 
-    @pytest.mark.parametrize("funcion", ("pg_terminate_backend", "pg_cancel_backend"))
-    def test_no_mata_ni_cancela_otra_conexion_del_chat(self, base, funcion):
-        # Sin el REVOKE, un rol sí puede señalar a otro backend del MISMO rol (medido).
+    @pytest.mark.parametrize("senal", ataques.SENALES)
+    def test_no_mata_ni_cancela_otra_conexion_del_chat(self, base, senal):
         otra = conectar(base["chat"])
         try:
             (pid,) = otra.execute("SELECT pg_backend_pid()").fetchone()
             otra.rollback()
             with pytest.raises(errors.InsufficientPrivilege):
-                _como(base["chat"], f"SELECT {funcion}(%s)", (pid,))
+                _como(base["chat"], senal, (pid,))
         finally:
             otra.close()
 
