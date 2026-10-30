@@ -265,6 +265,10 @@ def test_sin_huella_restaura_y_la_huella_va_al_final(tmp_path):
     assert all(len(con(llamadas, paso)) == 1 for paso in PASOS)
     assert "funciones de pg_catalog que PUBLIC aún ejecuta: 40 de 40" in r["registro"]
     assert not con(llamadas, "start-db-instance")
+    # El registro fecha el principio y el final de la restauración (diseño §8, comprobación 1).
+    marcas = re.findall(r"^== \S+ (restaurando la copia en la base|copia restaurada y analizada)$",
+                        r["registro"], re.M)
+    assert marcas == ["restaurando la copia en la base", "copia restaurada y analizada"]
 
 
 def test_con_la_misma_copia_no_restaura_pero_pone_las_claves(tmp_path):

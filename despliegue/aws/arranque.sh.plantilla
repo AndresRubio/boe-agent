@@ -139,6 +139,7 @@ if [ "$GUARDADA" != "$HUELLA" ]; then
   # pg_restore no deja estadísticas: sin ANALYZE la cobertura tarda 26,9 s en vez de 7,0 s
   # (despliegue/initdb/10-restaurar.sh).
   psql -d boe -v ON_ERROR_STOP=1 -c ANALYZE
+  echo "== $(date -u +%FT%TZ) copia restaurada y analizada"
   RESTAURADA=1
 fi
 # Los roles y sus claves, en cada instancia nueva: claves.env es de esta instancia.
