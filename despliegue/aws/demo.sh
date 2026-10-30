@@ -3,18 +3,20 @@
 # la región de `pulumi stack output` del stack `demo`; corre desde cualquier sitio.
 #   encender          arranca la instancia y espera a que la web conteste (20 min)
 #   apagar            la para: sólo se paga el disco
-#   estado            si está en marcha y si su primer arranque terminó
+#   estado            si está en marcha, si su primer arranque terminó y el interruptor
 #   tunel [puerto]    http://localhost:<puerto> (8080 por defecto) -> su 127.0.0.1:8000
 #   registro          las últimas líneas del arranque y de la web
+#   cloudwatch si|no  envía o deja de enviar el registro de la web a CloudWatch; recrea
+#                     la web (diseño 2026-10-29-registro-cloudwatch §5)
 #   eventos [desde]   el registro de la web en CloudWatch, en vivo (desde 1h por defecto)
 set -euo pipefail
 # Sin paginador: la CLI de AWS pasa su salida por `less` y `registro` se quedaba en él.
 export AWS_PAGER=""
 USO="uso: demo.sh encender | apagar | estado | tunel [puerto-local] | registro"
-USO+=" | eventos [desde]"
+USO+=" | cloudwatch si|no | eventos [desde]"
 if [ $# -lt 1 ]; then echo "$USO" >&2; exit 2; fi
 case "$1" in
-  encender | apagar | estado | tunel | registro | eventos) ;;
+  encender | apagar | estado | tunel | registro | cloudwatch | eventos) ;;
   *) echo "$USO" >&2; exit 2 ;;
 esac
 # Por qué aquí y no en `tunel`: como el uso, un puerto mal escrito se dice antes de
@@ -31,6 +33,17 @@ if [ "$1" = tunel ]; then
     exit 2
   fi
 fi
+# Como el puerto, un valor del interruptor mal escrito se dice antes de preguntar nada.
+if [ "$1" = cloudwatch ]; then
+  case "${2:-}" in
+    si | no) ;;
+    *)
+      echo "demo.sh cloudwatch: si o no, no '${2:-}'" >&2
+      echo "$USO" >&2
+      exit 2
+      ;;
+  esac
+fi
 cd "$(dirname "$0")"
 # Por qué `--stack demo`: el stack seleccionado se apunta por carpeta, y en otro clon o
 # worktree no habría ninguno.
@@ -40,6 +53,8 @@ REGION=$(pulumi stack output --stack demo region)
 # lee el interruptor de CloudWatch, y un `up` con otros ficheros recrearía la web con otro
 # registro.
 COMPOSE=/opt/boe-demo/repo/despliegue/aws/compose.sh
+LISTO='test -f /opt/boe-demo/LISTO && echo "primer arranque: terminado"'
+LISTO+=' || echo "primer arranque: en curso"'
 
 aws_() { aws --region "$REGION" "$@"; }
 
@@ -58,36 +73,74 @@ remoto() {
     --query '[Status, StandardOutputContent]' --output text
 }
 
+# Espera a que la web conteste, hasta 40 intentos de 30 s (20 min), y termina el script:
+# «lista» y 0, o el último error de AWS y 1. La usan `encender` y `cloudwatch`.
+esperar_web() {
+  # Por qué capturar la salida y no `remoto … | grep -q`: grep sale al primer acierto y,
+  # con pipefail, el SIGPIPE de quien escribe vuelve falso el `if`. Los errores de AWS
+  # van a un fichero para decir el último si se rinde.
+  ERRORES=$(mktemp "${TMPDIR:-/tmp}/demo-esperar.XXXXXX")
+  trap 'rm -f "$ERRORES"' EXIT
+  ULTIMO_ERROR=""
+  CONTESTA='test -f /opt/boe-demo/LISTO && curl -fsS -o /dev/null http://127.0.0.1:8000/'
+  for _ in $(seq 1 40); do
+    SALIDA=$(remoto "$CONTESTA" 2>"$ERRORES") || SALIDA=""
+    # Por qué siempre: un intento sin error lo borra, y al rendirse sólo sale el del último.
+    ULTIMO_ERROR=$(cat "$ERRORES")
+    case "$SALIDA" in
+      Success*)
+        echo "lista: demo.sh tunel"
+        exit 0
+        ;;
+    esac
+    sleep 30
+  done
+  echo "no contestó en 20 min: demo.sh registro" >&2
+  if [ -n "$ULTIMO_ERROR" ]; then
+    echo "el último error de AWS:" >&2
+    echo "$ULTIMO_ERROR" >&2
+  fi
+  exit 1
+}
+
+# La orden del interruptor en la instancia ($1: si o no). Sin compose.sh, la instancia es
+# anterior a este código y no escribe nada. Si el arranque ya creó la web, la recrea con el
+# interruptor nuevo (`up -d web` sólo la recrea si su registro cambia). Si no, no toca
+# ningún contenedor: el arranque lee el interruptor al crearla. Acaba diciendo si el
+# arranque terminó.
+orden_interruptor() {
+  cat <<EOF
+[ -x $COMPOSE ] || { echo "la instancia no tiene $COMPOSE: pulumi up la reemplaza"; exit 1; }
+printf '%s\n' $1 >/opt/boe-demo/cloudwatch || exit 1
+if [ -n "\$($COMPOSE ps -a -q web)" ]; then $COMPOSE up -d web 2>&1 || exit 1; fi
+$LISTO
+EOF
+}
+
+# Lo que `estado` pregunta a la instancia, en una sola orden de SSM: si el arranque terminó,
+# el interruptor como lo lee compose.sh (sin fichero, si) y el driver con que se creó la web.
+# El driver es lo que de verdad envía; el interruptor sólo dice qué usará el próximo `up`.
+pregunta_estado() {
+  cat <<EOF
+$LISTO
+I=\$(cat /opt/boe-demo/cloudwatch 2>/dev/null || echo si)
+W=\$($COMPOSE ps -a -q web 2>/dev/null)
+D="sin crear"
+if [ -n "\$W" ]; then D=\$(docker inspect -f '{{.HostConfig.LogConfig.Type}}' "\$W"); fi
+echo "cloudwatch: interruptor \$I; registro de la web: \$D"
+case "\$I \$D" in
+  "si awslogs" | "no json-file" | *" sin crear") ;;
+  *) echo "cloudwatch: no coinciden; demo.sh cloudwatch \$I los iguala (reinicia la web)" ;;
+esac
+EOF
+}
+
 case "$1" in
   encender)
     aws_ ec2 start-instances --instance-ids "$ID" >/dev/null
     aws_ ec2 wait instance-running --instance-ids "$ID"
     echo "en marcha; esperando a la web (hasta 20 min; la primera vez, más: descarga y hornea)"
-    # Por qué capturar la salida y no `remoto … | grep -q`: grep sale al primer acierto y,
-    # con pipefail, el SIGPIPE de quien escribe vuelve falso el `if`. Los errores de AWS
-    # van a un fichero para decir el último si se rinde.
-    ERRORES=$(mktemp "${TMPDIR:-/tmp}/demo-encender.XXXXXX")
-    trap 'rm -f "$ERRORES"' EXIT
-    ULTIMO_ERROR=""
-    CONTESTA='test -f /opt/boe-demo/LISTO && curl -fsS -o /dev/null http://127.0.0.1:8000/'
-    for _ in $(seq 1 40); do
-      SALIDA=$(remoto "$CONTESTA" 2>"$ERRORES") || SALIDA=""
-      # Por qué siempre: un intento sin error lo borra, y al rendirse sólo sale el del último.
-      ULTIMO_ERROR=$(cat "$ERRORES")
-      case "$SALIDA" in
-        Success*)
-          echo "lista: demo.sh tunel"
-          exit 0
-          ;;
-      esac
-      sleep 30
-    done
-    echo "no contestó en 20 min: demo.sh registro" >&2
-    if [ -n "$ULTIMO_ERROR" ]; then
-      echo "el último error de AWS:" >&2
-      echo "$ULTIMO_ERROR" >&2
-    fi
-    exit 1
+    esperar_web
     ;;
   apagar)
     aws_ ec2 stop-instances --instance-ids "$ID" >/dev/null
@@ -99,15 +152,13 @@ case "$1" in
       --query 'Reservations[0].Instances[0].State.Name' --output text)
     echo "instancia $ID: $ESTADO"
     if [ "$ESTADO" = running ]; then
-      LISTO='test -f /opt/boe-demo/LISTO && echo "primer arranque: terminado"'
-      LISTO+=' || echo "primer arranque: en curso"'
       # Por qué sólo InvalidInstanceId: es el error de send-command mientras el agente de
       # SSM no se ha registrado; cualquier otro (permisos, región, credenciales) se dice.
       # Ojo: también lo da un agente que no se registrará nunca (sin perfil de instancia o
       # sin salida a SSM); si dura más de 10 min tras arrancar, no es un arranque lento.
       ERRORES=$(mktemp "${TMPDIR:-/tmp}/demo-estado.XXXXXX")
       trap 'rm -f "$ERRORES"' EXIT
-      if ! remoto "$LISTO" 2>"$ERRORES"; then
+      if ! remoto "$(pregunta_estado)" 2>"$ERRORES"; then
         if grep -qF '(InvalidInstanceId) when calling the SendCommand operation' "$ERRORES"; then
           echo "primer arranque: en curso (SSM aún no la ve)"
         else
@@ -128,6 +179,33 @@ case "$1" in
     # importa: allí no hay pipefail y la tubería sale con lo que diga tail.
     SIN_PROGRESO="grep -v -E 'pulling|verifying sha256|writing manifest' /var/log/boe-demo.log"
     remoto "$SIN_PROGRESO | tail -n 50; $COMPOSE logs --tail 50 web"
+    ;;
+  cloudwatch)
+    ESTADO=$(aws_ ec2 describe-instances --instance-ids "$ID" \
+      --query 'Reservations[0].Instances[0].State.Name' --output text)
+    if [ "$ESTADO" != running ]; then
+      echo "instancia $ID: $ESTADO; el interruptor vive en ella: demo.sh encender primero" >&2
+      exit 1
+    fi
+    SALIDA=$(remoto "$(orden_interruptor "$2")") || exit 1
+    case "$SALIDA" in
+      Success*) ;;
+      *)
+        echo "la instancia no cambió el interruptor:" >&2
+        echo "$SALIDA" >&2
+        exit 1
+        ;;
+    esac
+    echo "interruptor de CloudWatch: $2"
+    case "$SALIDA" in
+      *"primer arranque: terminado"*)
+        # Un minuto, o unos 4 si Ollama sacó el modelo de memoria (224,9 s en frío,
+        # hechos-medidos.md, 2026-10-25).
+        echo "esperando a que la web conteste"
+        esperar_web
+        ;;
+      *) echo "el primer arranque no ha terminado: creará la web con este interruptor" ;;
+    esac
     ;;
   eventos)
     # Por qué aquí y no arriba con la instancia: un stack anterior al registro en CloudWatch

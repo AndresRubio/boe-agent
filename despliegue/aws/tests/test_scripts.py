@@ -83,6 +83,7 @@ case "$*" in
 esac
 ''')
     orden(stubs, "sleep", "")
+    orden(stubs, "curl", "")
     orden(stubs, "docker", '''case "$*" in
   *" ps -a -q web") if [ -f "$INSTANCIA/web-creada" ]; then echo c0ffee; fi ;;
   "inspect "*) cat "$INSTANCIA/driver" ;;
@@ -243,6 +244,98 @@ def test_eventos_acepta_otro_desde(nube):
     assert [linea for linea in nube.llamadas.read_text().splitlines() if "logs tail" in linea] == [
         "aws --region eu-west-1 logs tail /prueba/grupo-del-stack --follow --since 2d"
         " --format short"]
+
+
+def envios(nube) -> list[str]:
+    return [linea for linea in nube.llamadas.read_text().splitlines() if "send-command" in linea]
+
+
+def ups(nube) -> list[str]:
+    return [linea for linea in nube.llamadas.read_text().splitlines()
+            if linea.startswith("docker compose ") and linea.endswith(" up -d web")]
+
+
+@pytest.mark.parametrize("argumentos", [(), ("sí",), ("off",), ("",)])
+def test_cloudwatch_sin_si_ni_no_dice_el_uso_y_no_llama_a_nadie(nube, argumentos):
+    r = nube("cloudwatch", *argumentos)
+    assert r.returncode == 2
+    assert "demo.sh cloudwatch: si o no" in r.stderr
+    assert "uso: demo.sh encender" in r.stderr
+    assert not nube.llamadas.exists()
+
+
+def test_cloudwatch_con_la_instancia_parada_pide_encender_y_no_manda_nada(nube):
+    r = nube("cloudwatch", "no", ec2="stopped")
+    assert r.returncode == 1
+    assert "demo.sh encender" in r.stderr
+    assert not envios(nube)
+
+
+def test_cloudwatch_antes_de_crear_la_web_escribe_el_interruptor_y_no_toca_contenedores(nube):
+    r = nube("cloudwatch", "no", ssm="ejecutar")
+    assert r.returncode == 0, r.stderr
+    assert (nube.instancia / "cloudwatch").read_text() == "no\n"
+    assert not ups(nube)
+    assert "el primer arranque no ha terminado" in r.stdout
+    assert len(envios(nube)) == 1
+
+
+def test_cloudwatch_con_la_web_creada_y_el_arranque_a_medias_la_recrea_sin_esperar(nube):
+    (nube.instancia / "web-creada").touch()
+    r = nube("cloudwatch", "no", ssm="ejecutar")
+    assert r.returncode == 0, r.stderr
+    assert ups(nube) == [compose_en(nube.instancia, cloudwatch=False) + " up -d web"]
+    assert "el primer arranque no ha terminado" in r.stdout
+    assert len(envios(nube)) == 1
+
+
+@pytest.mark.parametrize(("valor", "antes", "con_cloudwatch"), [
+    ("si", "no\n", True), ("no", "si\n", False)])
+def test_cloudwatch_con_la_demo_lista_recrea_la_web_y_espera_a_que_conteste(
+        nube, valor, antes, con_cloudwatch):
+    (nube.instancia / "web-creada").touch()
+    (nube.instancia / "LISTO").touch()
+    (nube.instancia / "cloudwatch").write_text(antes)
+    r = nube("cloudwatch", valor, ssm="ejecutar")
+    assert r.returncode == 0, r.stderr
+    assert (nube.instancia / "cloudwatch").read_text() == f"{valor}\n"
+    assert ups(nube) == [compose_en(nube.instancia, cloudwatch=con_cloudwatch) + " up -d web"]
+    # La segunda orden es la espera de `encender`, y la web contesta.
+    assert len(envios(nube)) == 2
+    assert r.stdout.splitlines()[-1] == "lista: demo.sh tunel"
+
+
+def test_cloudwatch_en_una_instancia_sin_compose_sh_no_escribe_nada_y_lo_dice(nube):
+    # Una instancia arrancada con un código anterior: el `pulumi up` va primero.
+    (nube.instancia / "repo" / "despliegue" / "aws" / "compose.sh").unlink()
+    r = nube("cloudwatch", "no", ssm="ejecutar")
+    assert r.returncode == 1
+    assert "pulumi up la reemplaza" in r.stderr
+    assert not (nube.instancia / "cloudwatch").exists()
+
+
+@pytest.mark.parametrize(("interruptor", "web", "lineas"), [
+    ("no\n", "json-file", ["cloudwatch: interruptor no; registro de la web: json-file"]),
+    (None, "awslogs", ["cloudwatch: interruptor si; registro de la web: awslogs"]),
+    (None, None, ["cloudwatch: interruptor si; registro de la web: sin crear"]),
+    ("no\n", "awslogs", ["cloudwatch: interruptor no; registro de la web: awslogs",
+                         "cloudwatch: no coinciden; demo.sh cloudwatch no los iguala"
+                         " (reinicia la web)"]),
+])
+def test_estado_dice_el_interruptor_y_con_que_registra_la_web(nube, interruptor, web, lineas):
+    (nube.instancia / "LISTO").touch()
+    if interruptor is not None:
+        (nube.instancia / "cloudwatch").write_text(interruptor)
+    if web is not None:
+        (nube.instancia / "web-creada").touch()
+        (nube.instancia / "driver").write_text(web + "\n")
+    r = nube("estado", ssm="ejecutar")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines() == [
+        "instancia i-0prueba: running", "Success\tprimer arranque: terminado", *lineas]
+    # En la misma orden de SSM que antes: describe-instances, send-command, wait, invocation.
+    assert len([linea for linea in nube.llamadas.read_text().splitlines()
+                if linea.startswith("aws ")]) == 4
 
 
 @pytest.fixture
