@@ -49,10 +49,16 @@ def nube(tmp_path):
     stubs = tmp_path / "stubs"
     stubs.mkdir()
     orden(stubs, "pulumi", 'case "${@: -1}" in idInstancia) echo i-0prueba ;;'
-                           ' region) echo eu-west-1 ;; esac\n')
+                           ' idBase) echo base-prueba ;; region) echo eu-west-1 ;; esac\n')
     orden(stubs, "aws", f'''echo "[${{AWS_PAGER-sin definir}}]" >>"$LLAMADAS.paginador"
 case "$*" in
   *describe-instances*) echo running ;;
+  *describe-db-instances*)
+    e=$(cat "$LLAMADAS.base" 2>/dev/null || echo "$BASE_ESTADO"); echo "$e"
+    case "$e" in starting) echo available >"$LLAMADAS.base" ;;
+                 stopping) echo stopped >"$LLAMADAS.base" ;; esac ;;
+  *start-db-instance*) echo starting >"$LLAMADAS.base" ;;
+  *stop-db-instance*) echo stopping >"$LLAMADAS.base" ;;
   *send-command*)
     case "$SSM" in
       sin_registrar) echo "{SIN_REGISTRAR}" >&2; exit 254 ;;
@@ -79,9 +85,10 @@ esac
     instancia = tmp_path / "instancia"
     instancia.mkdir()
 
-    def demo(*argumentos, ssm="bien"):
+    def demo(*argumentos, ssm="bien", base="available"):
         entorno = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}",
-                   "LLAMADAS": str(llamadas), "SSM": ssm, "INSTANCIA": str(instancia)}
+                   "LLAMADAS": str(llamadas), "SSM": ssm, "INSTANCIA": str(instancia),
+                   "BASE_ESTADO": base}
         return subprocess.run([str(AQUI / "demo.sh"), *argumentos], capture_output=True,
                               text=True, env=entorno, timeout=60)
 
@@ -95,14 +102,16 @@ def test_demo_lee_las_salidas_del_stack_demo_y_no_del_seleccionado(nube):
     assert r.returncode == 0, r.stderr
     assert [linea for linea in nube.llamadas.read_text().splitlines()
             if linea.startswith("pulumi ")] == [
-        "pulumi stack output --stack demo idInstancia", "pulumi stack output --stack demo region"]
+        "pulumi stack output --stack demo idInstancia", "pulumi stack output --stack demo region",
+        "pulumi stack output --stack demo idBase"]
 
 
 def test_estado_con_el_agente_sin_registrar_dice_en_curso(nube):
     r = nube("estado", ssm="sin_registrar")
     assert r.returncode == 0, r.stderr
     assert r.stdout.splitlines() == [
-        "instancia i-0prueba: running", "primer arranque: en curso (SSM aún no la ve)"]
+        "instancia i-0prueba: running", "base base-prueba: available",
+        "primer arranque: en curso (SSM aún no la ve)"]
     assert r.stderr == ""
 
 
@@ -144,6 +153,54 @@ def test_encender_que_se_rinde_no_dice_un_error_de_aws_ya_pasado(nube):
     assert r.stderr.splitlines() == ["no contestó en 20 min: demo.sh registro"]
 
 
+def aws_(nube) -> list[str]:
+    return [linea for linea in nube.llamadas.read_text().splitlines() if linea.startswith("aws ")]
+
+
+def test_encender_arranca_la_base_parada_antes_que_la_instancia(nube):
+    r = nube("encender", base="stopped")
+    assert r.returncode == 0, r.stderr
+    assert "lista" in r.stdout
+    llamadas = aws_(nube)
+    base = next(i for i, linea in enumerate(llamadas) if "start-db-instance" in linea)
+    instancia = next(i for i, linea in enumerate(llamadas) if "start-instances" in linea)
+    assert base < instancia
+
+
+def test_encender_con_la_base_disponible_no_la_arranca(nube):
+    r = nube("encender", base="available")
+    assert r.returncode == 0, r.stderr
+    assert not [linea for linea in aws_(nube) if "start-db-instance" in linea]
+
+
+def test_encender_deja_parar_la_base_que_se_esta_parando_y_luego_la_arranca(nube):
+    r = nube("encender", base="stopping")
+    assert r.returncode == 0, r.stderr
+    assert len([linea for linea in aws_(nube) if "start-db-instance" in linea]) == 1
+
+
+def test_apagar_para_la_instancia_y_despues_la_base(nube):
+    r = nube("apagar", base="available")
+    assert r.returncode == 0, r.stderr
+    llamadas = aws_(nube)
+    instancia = next(i for i, linea in enumerate(llamadas) if "stop-instances" in linea)
+    base = next(i for i, linea in enumerate(llamadas) if "stop-db-instance" in linea)
+    assert instancia < base
+
+
+def test_apagar_no_toca_una_base_que_no_esta_disponible(nube):
+    r = nube("apagar", base="starting")
+    assert r.returncode == 0, r.stderr
+    assert not [linea for linea in aws_(nube) if "stop-db-instance" in linea]
+    assert "la base está en 'starting': no la paro" in r.stdout
+
+
+def test_estado_dice_el_de_la_base(nube):
+    r = nube("estado", base="stopped")
+    assert r.returncode == 0, r.stderr
+    assert "base base-prueba: stopped" in r.stdout
+
+
 @pytest.mark.parametrize("puerto", ["0", "abc", "65536", "08080", "-1", "123456"])
 def test_tunel_con_un_puerto_que_no_vale_sale_con_2_sin_llamar_a_nadie(nube, puerto):
     r = nube("tunel", puerto)
@@ -168,7 +225,8 @@ def test_ninguna_llamada_a_aws_pagina_aunque_el_entorno_pida_less(nube, monkeypa
     r = nube("estado")
     assert r.returncode == 0, r.stderr
     vistos = (nube.llamadas.parent / "llamadas.paginador").read_text().splitlines()
-    assert len(vistos) == 4  # describe-instances, send-command, wait, get-command-invocation
+    # describe-instances, describe-db-instances, send-command, wait, get-command-invocation
+    assert len(vistos) == 5
     assert set(vistos) == {"[]"}
 
 

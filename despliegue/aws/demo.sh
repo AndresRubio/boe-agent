@@ -1,9 +1,10 @@
 #!/bin/bash
-# La demo en AWS desde el Mac (diseño 2026-10-13-demo-aws §5). Lee la instancia y
-# la región de `pulumi stack output` del stack `demo`; corre desde cualquier sitio.
-#   encender          arranca la instancia y espera a que la web conteste (20 min)
-#   apagar            la para: sólo se paga el disco
-#   estado            si está en marcha y si su primer arranque terminó
+# La demo en AWS desde el Mac (diseños 2026-10-13-demo-aws §5 y 2026-10-29-demo-aws-rds §5).
+# Lee la instancia, la región y la base de `pulumi stack output` del stack `demo`; corre
+# desde cualquier sitio.
+#   encender          arranca la base y la instancia y espera a que la web conteste (20 min)
+#   apagar            para la instancia y después la base: sólo se pagan los discos
+#   estado            si están en marcha y si su primer arranque terminó
 #   tunel [puerto]    http://localhost:<puerto> (8080 por defecto) -> su 127.0.0.1:8000
 #   registro          las últimas líneas del arranque y de la web
 set -euo pipefail
@@ -34,10 +35,32 @@ cd "$(dirname "$0")"
 # worktree no habría ninguno.
 ID=$(pulumi stack output --stack demo idInstancia)
 REGION=$(pulumi stack output --stack demo region)
+BASE=$(pulumi stack output --stack demo idBase)
 COMPOSE="docker compose --env-file /opt/boe-demo/claves.env"
 COMPOSE+=" -f despliegue/docker-compose.demo.yml -f despliegue/compose.aws.yml"
 
 aws_() { aws --region "$REGION" "$@"; }
+
+estado_base() {
+  aws_ rds describe-db-instances --db-instance-identifier "$BASE" \
+    --query 'DBInstances[0].DBInstanceStatus' --output text
+}
+
+# Deja la base disponible (diseño 2026-10-29-demo-aws-rds §5): una parada se arranca, y una
+# que se está parando se deja parar antes. 60 vueltas de 30 s: 30 min.
+base_en_marcha() {
+  local estado
+  for _ in $(seq 1 60); do
+    estado=$(estado_base)
+    case "$estado" in
+      available) return 0 ;;
+      stopped) aws_ rds start-db-instance --db-instance-identifier "$BASE" >/dev/null ;;
+    esac
+    sleep 30
+  done
+  echo "la base no quedó disponible en 30 min: demo.sh estado" >&2
+  return 1
+}
 
 # Corre una orden de shell en la instancia por SSM. Con `--output text`, la consulta
 # `[Status, StandardOutputContent]` sale en una línea, `Status<TAB>salida` (Status es
@@ -56,8 +79,15 @@ remoto() {
 
 case "$1" in
   encender)
+    # La base primero: arrancar las dos a la vez acorta la espera, y una web que llegue
+    # antes que la base sale con 2 y Docker la vuelve a lanzar.
+    if [ "$(estado_base)" = stopped ]; then
+      aws_ rds start-db-instance --db-instance-identifier "$BASE" >/dev/null
+    fi
     aws_ ec2 start-instances --instance-ids "$ID" >/dev/null
     aws_ ec2 wait instance-running --instance-ids "$ID"
+    echo "en marcha; esperando a la base"
+    base_en_marcha
     echo "en marcha; esperando a la web (hasta 20 min; la primera vez, más: descarga y hornea)"
     # Por qué capturar la salida y no `remoto … | grep -q`: grep sale al primer acierto y,
     # con pipefail, el SIGPIPE de quien escribe vuelve falso el `if`. Los errores de AWS
@@ -88,12 +118,20 @@ case "$1" in
   apagar)
     aws_ ec2 stop-instances --instance-ids "$ID" >/dev/null
     aws_ ec2 wait instance-stopped --instance-ids "$ID"
-    echo "parada"
+    echo "instancia parada"
+    ESTADO_BASE=$(estado_base)
+    if [ "$ESTADO_BASE" = available ]; then
+      aws_ rds stop-db-instance --db-instance-identifier "$BASE" >/dev/null
+      echo "base parándose: sólo se pagan los discos"
+    else
+      echo "la base está en '$ESTADO_BASE': no la paro (demo.sh estado)"
+    fi
     ;;
   estado)
     ESTADO=$(aws_ ec2 describe-instances --instance-ids "$ID" \
       --query 'Reservations[0].Instances[0].State.Name' --output text)
     echo "instancia $ID: $ESTADO"
+    echo "base $BASE: $(estado_base)"
     if [ "$ESTADO" = running ]; then
       LISTO='test -f /opt/boe-demo/LISTO && echo "primer arranque: terminado"'
       LISTO+=' || echo "primer arranque: en curso"'
