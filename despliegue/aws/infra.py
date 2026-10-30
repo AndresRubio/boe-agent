@@ -143,8 +143,8 @@ def crear(a: Ajustes, region: str) -> dict[str, pulumi.Output]:
 
     Por qué la instancia depende de los dos objetos y de los permisos del rol: su
     primer arranque descarga los objetos con ese rol, y sin ellos fallaría al primer
-    paso; y con el de escribir el registro, las líneas del primer arranque llegan desde
-    el principio y no tras los reintentos de Docker."""
+    paso; y con el permiso de escribir el registro, las líneas del primer arranque llegan
+    desde el principio y no tras los reintentos de Docker."""
     bucket = aws.s3.Bucket("datos", bucket_prefix="boe-demo-", force_destroy=True)
     aws.s3.BucketPublicAccessBlock(
         "datos", bucket=bucket.id, block_public_acls=True, block_public_policy=True,

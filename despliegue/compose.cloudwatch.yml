@@ -1,6 +1,6 @@
 # El registro de la web en CloudWatch Logs (diseño 2026-10-29-registro-cloudwatch §5).
 # despliegue/aws/compose.sh lo añade detrás de compose.aws.yml cuando el interruptor
-# (/opt/boe-demo/cloudwatch) dice si. Con otro driver, Compose no funde las opciones: el
+# (/opt/boe-demo/cloudwatch) dice `si`. Con otro driver, Compose no funde las opciones: el
 # `logging` de web es éste entero. El grupo es infra.GRUPO_REGISTRO (tests/test_compose.py).
 # Por qué la región escrita: sin ella Docker la pregunta al servicio de metadatos, y si eso
 # falla la web no arranca. Por qué non-blocking: con el modo por defecto la web esperaría a

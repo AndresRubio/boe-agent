@@ -1,6 +1,7 @@
 #!/bin/bash
-# La demo en AWS desde el Mac (diseño 2026-10-13-demo-aws §5). Lee la instancia y
-# la región de `pulumi stack output` del stack `demo`; corre desde cualquier sitio.
+# La demo en AWS desde el Mac (diseño 2026-10-13-demo-aws §5). Lee la instancia, la región
+# y (`eventos`) el grupo del registro de `pulumi stack output` del stack `demo`; corre desde
+# cualquier sitio.
 #   encender          arranca la instancia y espera a que la web conteste (20 min)
 #   apagar            la para: sólo se paga el disco
 #   estado            si está en marcha, si su primer arranque terminó y el interruptor
@@ -140,6 +141,8 @@ EOF
 # El driver es lo que de verdad envía; el interruptor sólo dice qué usará el próximo `up`.
 # Por qué «desconocido» y no «sin crear»: sin compose.sh o con un `ps` que falla no se sabe si
 # la web existe, y decir que no existe esconde el desajuste. Entonces tampoco hay «no coinciden».
+# Lo mismo si `docker inspect` falla: un driver vacío no es un dato, y aconsejaría reiniciar la
+# web sin pruebas.
 pregunta_estado() {
   cat <<EOF
 $LISTO
@@ -150,7 +153,7 @@ if [ ! -x $COMPOSE ]; then
 elif ! W=\$($COMPOSE ps -a -q web 2>/dev/null); then
   D="desconocido (compose.sh falló)"
 elif [ -n "\$W" ]; then
-  D=\$(docker inspect -f '{{.HostConfig.LogConfig.Type}}' "\$W")
+  D=\$(docker inspect -f '{{.HostConfig.LogConfig.Type}}' "\$W" 2>/dev/null) || D="desconocido (docker inspect falló)"
 fi
 echo "cloudwatch: interruptor \$I; registro de la web: \$D"
 case "\$I \$D" in
@@ -217,8 +220,9 @@ case "$1" in
       Success*) ;;
       Pending* | InProgress* | Delayed*)
         # Por qué no «falló»: `remoto` espera a SSM 100 s (5 s × 20) y se rinde, y la orden
-        # puede seguir con el `up` de la web. El interruptor ya está escrito (es su primer
-        # paso), pero nada está confirmado.
+        # puede seguir con el `up` de la web. Con InProgress el interruptor ya está escrito
+        # (es su primer paso); con Pending o Delayed la orden aún no ha corrido y lo escribirá.
+        # En los tres, nada está confirmado.
         echo "la orden del interruptor sigue en marcha en la instancia (SSM dejó de esperarla):" >&2
         echo "demo.sh estado dirá en unos minutos el interruptor y con qué registra la web" >&2
         exit 1
@@ -232,12 +236,12 @@ case "$1" in
     echo "interruptor de CloudWatch: $2"
     case "$SALIDA" in
       *"primer arranque: terminado"*)
-        # Un minuto, o unos 4 si Ollama sacó el modelo de memoria (224,9 s en frío,
-        # hechos-medidos.md, 2026-10-25).
-        echo "esperando a que la web conteste"
+        # El plazo del mensaje: un minuto, o unos 4 si Ollama sacó el modelo de memoria
+        # (224,9 s en frío, hechos-medidos.md, 2026-10-25).
+        echo "esperando a que la web conteste (un minuto, o unos 4 si Ollama sacó el modelo de memoria)"
         esperar_web
         ;;
-      *) echo "el primer arranque no ha terminado: creará la web con este interruptor" ;;
+      *) echo "el primer arranque no ha terminado: la web usará este interruptor (si el arranque se paró: LEEME, «Si el primer arranque se para»)" ;;
     esac
     ;;
   eventos)

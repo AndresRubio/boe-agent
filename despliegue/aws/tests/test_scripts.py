@@ -43,16 +43,18 @@ DENEGADO = ("An error occurred (AccessDeniedException) when calling the SendComm
 def nube(tmp_path):
     """Un `pulumi` y un `aws` de mentira delante en el PATH; `$SSM` dice qué contesta
     send-command (`bien`, `sin_registrar`, `denegado`, `lento`: sin registrar las dos
-    primeras veces y después la instancia contesta `Failed`, o `ejecutar`: corre la orden
-    con `sh`, con `demo.instancia` en lugar de `/var/log` y de `/opt/boe-demo`, y contesta
-    `Failed` si la orden sale con otro código que 0, o un estado de SSM: `Pending`,
-    `InProgress`, `Delayed`, `Cancelled` o `TimedOut`, que get-command-invocation contesta
-    sin salida y sin correr nada). En `demo.instancia` está el
-    `compose.sh` de verdad, y `BOE_DEMO_RAIZ` lo apunta ahí. El `docker` de mentira da un
-    contenedor para `ps -a -q web` si existe `web-creada` (falla si existe `ps-falla`, y avisa
-    por el error estándar si existe `ps-aviso`), para `inspect` el contenido de `driver`, y
-    `up -d web` falla si existe `up-falla`. `sleep` no espera. Cada `aws` apunta en `$LLAMADAS.paginador` el `AWS_PAGER`
-    que ve."""
+    primeras veces y después la instancia contesta `Failed`, `ejecutar`: corre la orden con
+    `dash` (con `sh` si no lo hay: la instancia usa dash), con `demo.instancia` en lugar de
+    `/var/log` y de `/opt/boe-demo`, y contesta `Failed` si la orden sale con otro código que
+    0, o un estado de SSM: `Pending`, `InProgress`, `Delayed`, `Cancelled` o `TimedOut`, que
+    get-command-invocation contesta sin salida y sin correr nada). Como SSM, `ejecutar`
+    devuelve sólo la salida estándar de la orden; la de errores va a `$LLAMADAS.errores` y no
+    llega a `demo.sh`. En `demo.instancia` está el `compose.sh` de verdad, y `BOE_DEMO_RAIZ`
+    lo apunta ahí. El `docker` de mentira da un contenedor para `ps -a -q web` si existe
+    `web-creada` (falla si existe `ps-falla`, y avisa por el error estándar si existe
+    `ps-aviso`), para `inspect` el contenido de `driver` (falla si no existe), y `up -d web`
+    falla si existe `up-falla`. `sleep` no espera. Cada `aws` apunta en `$LLAMADAS.paginador`
+    el `AWS_PAGER` que ve."""
     stubs = tmp_path / "stubs"
     stubs.mkdir()
     orden(stubs, "pulumi", 'case "${@: -1}" in idInstancia) echo i-0prueba ;;'
@@ -72,7 +74,8 @@ case "$*" in
         while [ "$1" != --parameters ]; do shift; done
         a=$(python3 -c 'import json, sys; print(json.loads(sys.argv[1])["commands"][0])' "$2")
         a=$(printf '%s' "$a" | sed "s|/var/log|$INSTANCIA|g; s|/opt/boe-demo|$INSTANCIA|g")
-        rc=0; sh -c "$a" >"$LLAMADAS.salida" 2>&1 || rc=$?
+        interprete=sh; if command -v dash >/dev/null; then interprete=dash; fi
+        rc=0; "$interprete" -c "$a" >"$LLAMADAS.salida" 2>"$LLAMADAS.errores" || rc=$?
         echo "$rc" >"$LLAMADAS.rc" ;;
     esac
     echo cmd-1 ;;
@@ -242,6 +245,8 @@ def test_eventos_sigue_el_grupo_del_stack_desde_hace_una_hora(nube):
     r = nube("eventos")
     assert r.returncode == 0, r.stderr
     llamadas = nube.llamadas.read_text().splitlines()
+    # Con `--stack demo`: en otro clon o worktree no hay stack seleccionado.
+    assert "pulumi stack output --stack demo grupoRegistro" in llamadas
     assert ("aws --region eu-west-1 logs tail /prueba/grupo-del-stack --follow --since 1h"
             " --format short") in llamadas
     # Lee CloudWatch: no pregunta por la instancia, así que vale con ella parada.
@@ -405,6 +410,21 @@ def test_estado_dice_el_interruptor_y_con_que_registra_la_web(nube, interruptor,
     assert r.stdout.splitlines() == [
         "instancia i-0prueba: running", "Success\tprimer arranque: terminado", *lineas]
     # En la misma orden de SSM que antes: describe-instances, send-command, wait, invocation.
+    assert len([linea for linea in nube.llamadas.read_text().splitlines()
+                if linea.startswith("aws ")]) == 4
+
+
+def test_estado_con_docker_inspect_roto_dice_desconocido_y_no_aconseja_reiniciar(nube):
+    # La web existe (`ps` da su contenedor) y `docker inspect` falla (aquí, no hay `driver`):
+    # un driver vacío no es un dato, y «no coinciden» aconsejaría reiniciar la web sin pruebas.
+    (nube.instancia / "LISTO").touch()
+    (nube.instancia / "web-creada").touch()
+    r = nube("estado", ssm="ejecutar")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines() == [
+        "instancia i-0prueba: running", "Success\tprimer arranque: terminado",
+        "cloudwatch: interruptor si; registro de la web: desconocido (docker inspect falló)"]
+    assert "no coinciden" not in r.stdout
     assert len([linea for linea in nube.llamadas.read_text().splitlines()
                 if linea.startswith("aws ")]) == 4
 
