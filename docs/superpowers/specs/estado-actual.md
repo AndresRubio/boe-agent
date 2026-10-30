@@ -6,7 +6,7 @@ substance unchanged. Each area's `IMPLEMENTATION-ORDER.md` holds the build seque
 and the done-when criteria. What waits, and every open owner decision, is in
 [`pendientes.md`](pendientes.md).
 
-## Now (2026-10-28)
+## Now (2026-10-30)
 
 This section is the one place for the project's current state; `AGENTS.md` points here
 (its own current-state block moved here on 2026-10-25). A change that moves the state
@@ -22,6 +22,13 @@ updates this section together with its `PROGRESS.md` section.
   (prompt, raw answer, token counts) to a local Phoenix; `web` and `evaluar_preguntas`
   wire it. Development and evaluation only, never where visitors type
   ([the design's §4](2026-10-28-trazas-phoenix-design.md)). New `trazas` extra, inside `dev`.
+- The AWS demo's database moves to RDS (unit aws-rds, §86, branch `aws-rds`, not merged): a
+  `db.t4g.micro` that `demo.sh` starts and stops with the instance, a watchdog that stops it again
+  when AWS restarts it after 7 days, and a first boot that restores the dump only when its hash
+  changed ([the design](2026-10-29-demo-aws-rds-design.md)). On RDS the role script's 40
+  `pg_catalog` revokes do not apply, so `guarda.comprobar` now refuses those 29 functions and
+  `ts_stat` and `ts_rewrite` by name, on the Mac too. Built and tested without AWS; deploying it
+  and the design's six first-deploy checks are the owner's (O-11).
 - 5433 holds BDNS and BOE for the whole of 2025 and for 2026-01-01..2026-10-26 (1,476,545 current
   grants, 21,768 contracts, 706 grants and 30 announcements quarantined). January and February 2025
   came first (§38, §40–§41), March–June on 2026-10-25 (§76), July–December on 2026-10-26 (§78) and

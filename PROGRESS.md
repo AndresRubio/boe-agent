@@ -2174,6 +2174,63 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 86. Unit aws-rds: the AWS demo's database on RDS, asleep while the demo is off. Built 2026-10-30, branch `aws-rds` (cut from `main` `1659131`)
+
+The design ([`2026-10-29-demo-aws-rds-design.md`](docs/superpowers/specs/2026-10-29-demo-aws-rds-design.md))
+moves the demo's Postgres from a container on the EC2 instance to RDS for PostgreSQL 16 on
+`db.t4g.micro`, the only class the Free plan allows besides `db.t3.micro`. Measured on a real RDS
+instance on 2026-10-29 (now in `hechos-medidos.md`, *RDS sin superusuario*): the RDS master is not a
+superuser, and of `roles_demo.sql` only the 40 `pg_catalog` revokes fail; the rest holds unchanged.
+The plan is [`2026-10-29-demo-aws-rds.md`](docs/superpowers/plans/2026-10-29-demo-aws-rds.md),
+built inline in nine tasks.
+
+What was built:
+
+- `guarda.comprobar` refuses SQL that names any of `FUNCIONES_VETADAS` anywhere in its text, in any
+  case, quoted or with `pg_catalog.`: the 29 names the revokes cover, plus `ts_stat` and `ts_rewrite`,
+  which run SQL from a string. It also refuses `U&` identifiers and strings. For those functions the
+  text check is the guard on RDS; on the Mac the revokes still hold underneath.
+- `tests/apoyo/ataques_demo.py`, the attack SQL that `test_roles_demo.py` and the new
+  `tests/db/test_guarda_sin_revokes.py` share. The new file reopens RDS's gap on a test database
+  (it grants `EXECUTE` back on what `roles_demo.sql` revoked), shows the role no longer stops the
+  attacks there, shows the guard refuses them, and checks against the catalog that the guard's list
+  covers every revoked name.
+- Pulumi (`infra.py`): the database, its security group (5432 from the instance's group only), the
+  instance role's two permissions (read the RDS-managed secret; describe and start the database), a
+  fixed `zona` for both, and the watchdog: an EventBridge rule on `RDS-EVENT-0154` for this database
+  and a Step Functions machine that waits until the database is available, then stops it unless the
+  instance is running or pending. New outputs `idBase` and `maquinaVigia`.
+- The first boot: `postgresql-client-16`, the RDS CA bundle, the admin password from the secret into
+  the script's environment only, a 30-minute loop that starts a stopped database, a restore only when
+  the dump's sha256 differs from the comment on database `boe` (written last), `roles_demo.sh`
+  against RDS, and a log line counting the `pg_catalog` functions PUBLIC can still run. `claves.env`
+  no longer holds an admin password. Compose on AWS starts `ollama`, then `web` with `--no-deps`; the
+  web connects with `verify-full`.
+- `demo.sh` starts the database with the instance and stops it after; `estado` prints its state.
+- The LEEME: the budget at 12 USD, the zone, a section *La base*, the six first-deploy checks, and
+  the sections the move made wrong (the resource count, a failed restore, the leftovers check after
+  `pulumi destroy`).
+
+Changes against the plan, each small: ruff's B023 on the test walker's nested function (moved out of
+the loop); two `test_scripts.py` assertions the plan missed (`estado`'s exact lines and its count of
+`aws` calls, both one more with the database); a log line dating the restore's end, so check 1 can
+read its time; and the spec's §3 and §4 amended to the order and the loop that were built.
+
+Mutation checks, all red: `set_config` out of the list, the trailing name boundary, `U&'…'`
+unrefused (`mutar`, Task 1); `pg_logical_emit_message` out of the list and the gap's `GRANT` skipped
+(Task 2, eleven tests red); and by hand in the AWS suite, the database's group opened to
+`0.0.0.0/0`, the role's actions widened to `rds:*`, the watchdog's choice flipped, the hash written
+before `pg_restore`, and the hash check removed.
+
+Suites: the root offline suite 4,934 passed, the `db` tests run; ruff and mypy clean. The AWS suite
+115 passed, nothing skipped (the Ubuntu boot tests ran). Entry points still 22.
+
+Not verified, because nothing here touches AWS: the full restore with data on RDS (the dump holds one
+extension, `vector`, and its comment, which the master should own; no grants), the Step Functions
+field names (`DbInstanceIdentifier`, from an AWS re:Post guide, not a reference page), and the
+timings on the micro instance. The six checks of the design's §8 cover them; they wait for the owner
+with the merge and the first deploy (`pendientes.md` O-11 to O-13).
+
 ## 85. Unit trazas-phoenix: one trace per model call, viewable in a local Phoenix. Built 2026-10-28, branch `worktree-trazas-phoenix`
 
 The design ([`2026-10-28-trazas-phoenix-design.md`](docs/superpowers/specs/2026-10-28-trazas-phoenix-design.md))

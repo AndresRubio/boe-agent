@@ -496,6 +496,37 @@ output: [`2026-10-13-demo-aws/medicion-desarrollo-2026-10-25.txt`](2026-10-13-de
   (p32); and p10, which puts grants and contracts in one column with `UNION`. The `suma prohibida`
   check does not flag p10, since it looks for the two ledgers summed.
 
+## RDS sin superusuario (2026-10-29)
+
+The role script `roles_demo.sql`, unchanged, on two databases whose admin is not a superuser: a
+local `pgvector/pgvector:pg16` whose admin has `CREATEROLE` and `CREATEDB`, and a real RDS instance
+(PostgreSQL 16.15, `db.t4g.micro`, master `boe_admin`, member of `rds_superuser`), each with the
+schema of `boe_demo.dump` and no data ([AWS RDS design](2026-10-29-demo-aws-rds-design.md) §1.3).
+Script and raw outputs: [`2026-10-29-demo-aws-rds/`](2026-10-29-demo-aws-rds/).
+
+| What | Local stand-in | Real RDS |
+|---|---|---|
+| The 40 `pg_catalog` revokes | warn, change nothing; the chat role can run all 40 | the same |
+| `ALTER ROLE boe_demo_chat SET temp_file_limit` | refused | works (RDS gives the parameter the context `rds_superuser`) |
+| `demo_chat` objects handed to `boe_demo_definidor` | fails until the admin is granted that role and the definer gets `CREATE` on the schema | works with the script unchanged |
+| `REVOKE CONNECT, TEMPORARY` on `postgres` and `template1` (`roles_demo.sh`) | warns, changes nothing | works: the chat role cannot connect to `postgres`, `template1` or `rdsadmin` |
+| Revokes on pgvector's functions in `public` | warn | work |
+
+On RDS the only gap is the 40 revokes, 40 signatures under 29 names. What the chat's SQL can do
+through it, measured on the local stand-in through `guarda.comprobar` and `ejecucion.ejecutar`, one
+connection per query (`sondas.py`), before `guarda.comprobar` refused the names:
+
+- `set_config` runs, and it cannot lift the 10 s limit of the query that calls it: both forms tried
+  were cancelled at 10.0 s.
+- It can raise `work_mem` mid-query: a sort that spilled 41,128 kB to disk at the role's 16 MB ran in
+  192,055 kB of memory after `set_config('work_mem', '900MB', true)` in an outer row.
+- `pg_logical_emit_message` wrote about 46 MB of WAL in 0.5 s inside the read-only transaction.
+- `query_to_xml` and `ts_stat` run SQL written inside a string; `ts_stat` ran `set_config` that way.
+- `pg_advisory_lock` takes a session lock, which dies with the per-request connection.
+
+Server defaults on the RDS instance: `max_connections` 79, `shared_buffers` 230,818 kB, `work_mem`
+4 MB, `maintenance_work_mem` 64 MB, `temp_file_limit` none.
+
 ## LFM2.5-1.2B-Instruct as the chat model, measured 2026-10-27 (Liquid AI research note)
 
 The owner's Mac (M1 Pro), Ollama 0.40.11, model `boe-demo-lfm2512binstructq4km:27f0f04ff1fd`:

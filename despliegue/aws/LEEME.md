@@ -3,8 +3,10 @@
 Una instancia `m7i-flex.large` del plan gratuito, creada y quitada con Pulumi, sin
 ningún puerto de entrada: se llega por un túnel de SSM y se enseña el navegador en
 una pantalla compartida. Corre qwen2.5-coder 3b horneado
-(`boe-demo-qwen25coder3b:<huella>`, con la huella del prompt de hoy). Diseño:
-`docs/superpowers/specs/2026-10-13-demo-aws-design.md`.
+(`boe-demo-qwen25coder3b:<huella>`, con la huella del prompt de hoy). La copia de la base vive
+en RDS (`db.t4g.micro`, PostgreSQL 16) y duerme con la demo. Diseños:
+`docs/superpowers/specs/2026-10-13-demo-aws-design.md` y
+`docs/superpowers/specs/2026-10-29-demo-aws-rds-design.md`.
 
 Todo lo que crea recursos o gasta dinero lo corres tú. Las órdenes van desde la raíz
 del repositorio salvo que se diga otra cosa.
@@ -104,19 +106,30 @@ del repositorio salvo que se diga otra cosa.
    pulumi stack init demo                      # en el bucket del estado
    pulumi config set aws:region eu-west-1
    pulumi config set correoAvisos <tu-correo>  # los avisos del presupuesto
-   pulumi config set limiteMensualUsd 5        # 10 si no se pone
+   pulumi config set limiteMensualUsd 12       # 10 si no se pone
+   pulumi config set zona eu-west-1a           # la de la base y la instancia; eu-west-1a si no se pone
    cp Pulumi.demo.yaml ~/.config/boe-demo/     # otra vez tras cada `config set`
    cd -                                        # de vuelta a la raíz
    ```
 
-   Con 5 USD, un mes con la instancia apagada no avisa (el disco solo cuesta unos 2,40 USD) y
-   el primer aviso llega hacia las 12 horas encendida. El presupuesto cuenta el gasto antes de
-   los créditos, así que avisa aunque los créditos lo paguen todo; el plan gratuito no cobra a
-   la tarjeta, y cuando se acaban los créditos la cuenta se para hasta pasar al de pago.
+   Con 12 USD, un mes con todo parado no avisa: el disco de la instancia cuesta unos
+   2,40 USD y la base dormida unos 2,97, 5,37 en total, y el primer aviso salta a los 6. El
+   presupuesto cuenta el gasto antes de los créditos, así que avisa aunque los créditos lo
+   paguen todo; el plan gratuito no cobra a la tarjeta, y cuando se acaban los créditos la
+   cuenta se para hasta pasar al de pago.
+
+   La zona tiene que ofrecer `m7i-flex.large` (la orden de abajo la lista). Elígela antes del
+   primer `pulumi up`: cambiarla después reemplaza la base, y el arranque siguiente restaura la
+   copia otra vez.
+
+   ```bash
+   aws ec2 describe-instance-type-offerings --region eu-west-1 --location-type availability-zone \
+     --filters Name=instance-type,Values=m7i-flex.large --query 'InstanceTypeOfferings[].Location'
+   ```
 
 ## Cada despliegue
 
-1. **El volcado**, si falta o es anterior al código (sólo lee 5433):
+1. El volcado, si falta o es anterior al código (sólo lee 5433):
 
    ```bash
    mkdir -p despliegue/datos
@@ -124,7 +137,7 @@ del repositorio salvo que se diga otra cosa.
      > despliegue/datos/boe_demo.dump
    ```
 
-2. **Preparar** el bundle del código confirmado; se niega, diciendo por qué, si hay cambios
+2. Preparar el bundle del código confirmado; se niega, diciendo por qué, si hay cambios
    sin confirmar, si no puede leer el volcado (Docker parado, por ejemplo) o si el volcado
    no tiene la última migración:
 
@@ -132,20 +145,22 @@ del repositorio salvo que se diga otra cosa.
    despliegue/aws/preparar.sh
    ```
 
-3. **Mirar y crear.** `pulumi` corre desde `despliegue/aws`.
+3. Mirar y crear. `pulumi` corre desde `despliegue/aws`.
 
    ```bash
    cd despliegue/aws
-   pulumi preview   # por crear: los once recursos (bucket, su bloqueo, dos objetos,
-                    # rol, anexo, política, perfil, grupo sin entrada, instancia y
-                    # presupuesto) más la fila del propio stack de Pulumi y, según la
+   pulumi preview   # por crear: los 21 recursos (bucket, su bloqueo, dos objetos, rol,
+                    # anexo, política, perfil, grupo sin entrada, instancia, presupuesto;
+                    # la base, su grupo y el permiso del rol sobre ella; y los siete de la
+                    # vigía: dos roles, sus dos políticas, la máquina, la regla y su
+                    # destino) más la fila del propio stack de Pulumi y, según la
                     # versión, la del proveedor de aws
-   pulumi up
+   pulumi up        # la primera vez espera a que RDS cree la base
    cd -             # de vuelta a la raíz
    ```
 
-4. **Encender**, desde la raíz. La primera vez tarda más de 20 minutos: instala Docker,
-   construye la web, restaura la copia, baja qwen (1,9 GB), lo hornea y lo calienta. Si
+4. Encender, desde la raíz. La primera vez tarda más de 20 minutos: instala Docker,
+   construye la web, restaura la copia en RDS, baja qwen (1,9 GB), lo hornea y lo calienta. Si
    `encender` se rinde antes, `registro` dice dónde va, y `encender` otra vez sigue
    esperando. Si se para del todo: *Si el primer arranque se para*, abajo.
 
@@ -211,10 +226,91 @@ presupuesto `mensual-…` tiene que enseñar un gasto real (*actual*) mayor que 
 mientras *Billing → Credits* enseña créditos gastados, quitar los créditos del presupuesto no
 hace lo que creemos y no avisaría nunca: díselo a Claude.
 
+### Las seis comprobaciones de la base
+
+Una vez, en el primer despliegue con RDS (diseño 2026-10-29-demo-aws-rds §8). Apunta cada
+resultado en `docs/superpowers/specs/2026-10-29-demo-aws-rds/medicion-primer-despliegue.txt`.
+Las tres primeras van en una sesión en la instancia (como en *Medir*, con `sudo -i`); las demás,
+en el Mac desde la raíz.
+
+1. La restauración con datos, que nunca ha corrido en RDS. Las dos horas que la enmarcan dan
+   lo que tardó, y la línea de las funciones tiene que decir `40 de 40` (en RDS los REVOKE de
+   `pg_catalog` no se aplican, y las veta `guarda.comprobar`):
+
+   ```bash
+   grep -E '^== |funciones de pg_catalog' /var/log/boe-demo.log
+   ```
+
+2. El chat no puede subir su `temp_file_limit`: la última orden tiene que contestar
+   `permission denied to set parameter "temp_file_limit"`:
+
+   ```bash
+   . /opt/boe-demo/claves.env
+   CHAT="postgresql://boe_demo_chat:$BOE_DEMO_CLAVE_CHAT@$BOE_DEMO_BASE/boe?sslmode=verify-full&sslrootcert=/opt/boe-demo/rds-ca.pem"
+   psql "$CHAT" -c "SELECT set_config('temp_file_limit', '1GB', true)"
+   ```
+
+3. Lo que tarda la base. Primero la lectura de cobertura de concesiones del chat, la misma
+   que en el Mac tardó 7,0 s (`hechos-medidos.md`), con su plazo de 30 s:
+
+   ```bash
+   psql "$CHAT" -c '\timing on' -c "SET statement_timeout = '30s'" \
+     -c "SELECT libro, figura, numerador, denominador, poblacion FROM v_cobertura WHERE ventana IS NULL AND libro = 'concesiones'"
+   ```
+
+   Después las páginas, desde el Mac con `demo.sh tunel` abierto, frente a las de la copia del
+   Mac en `hechos-medidos.md`. El rol de las páginas corta a los 30 s: una página que pase de ahí
+   no carga, y quedarse con `db.t4g.micro` o volver a la base en Docker es decisión tuya (diseño
+   §12).
+
+   ```bash
+   for p in / /metricas /cobertura /retrasos '/ficha?q=Q2866001G'; do
+     curl -s -o /dev/null -w "$p %{http_code} %{time_total}\n" "http://localhost:8080$p"
+   done
+   ```
+
+   Y las 22 preguntas de `desarrollo`, como arriba, frente a
+   `docs/superpowers/specs/2026-10-13-demo-aws/medicion-desarrollo-2026-10-25.txt`.
+
+4. Un ciclo entero: `apagar` deja las dos paradas (la base pasa por `stopping`; `estado` hasta
+   que diga `stopped`), y `encender` las trae de vuelta: apunta lo que tarda hasta `lista`.
+
+   ```bash
+   time despliegue/aws/demo.sh apagar
+   despliegue/aws/demo.sh estado
+   time despliegue/aws/demo.sh encender
+   ```
+
+5. La vigía. La regla tiene que casar con un aviso `RDS-EVENT-0154` de esta base (contesta
+   `"Result": true`), y la máquina, arrancada a mano como se ve en *La base*, abajo, para la base
+   con la instancia parada y la deja con la instancia en marcha.
+
+   ```bash
+   cd despliegue/aws
+   BASE=$(pulumi stack output --stack demo idBase)
+   ARN=$(aws rds describe-db-instances --db-instance-identifier "$BASE" \
+     --query 'DBInstances[0].DBInstanceArn' --output text)
+   REGLA=$(aws events list-rules --name-prefix siete-dias --query 'Rules[0].Name' --output text)
+   aws events test-event-pattern \
+     --event-pattern "$(aws events describe-rule --name "$REGLA" --query EventPattern --output text)" \
+     --event "{\"id\": \"1\", \"detail-type\": \"RDS DB Instance Event\", \"source\": \"aws.rds\",
+               \"account\": \"123456789012\", \"time\": \"2026-11-01T00:00:00Z\",
+               \"region\": \"eu-west-1\", \"resources\": [\"$ARN\"],
+               \"detail\": {\"EventID\": \"RDS-EVENT-0154\"}}"
+   cd -
+   ```
+
+6. Un despliegue sólo de código, y otro con una copia nueva. Tras cualquier confirmación,
+   `preparar.sh` y `pulumi up` (*Cambiar el código*): en la instancia nueva, la orden de la
+   comprobación 1 no enseña `restaurando la copia en la base`. Después, con un volcado nuevo y
+   `pulumi up --replace` (*Sólo una copia nueva*), sí la enseña, y el arranque llega a `listo`:
+   así se ve también que el administrador sigue entrando en `postgres` después de que
+   `roles_demo.sh` se la cerrara a PUBLIC.
+
 ## Cambiar de modelo, a mano
 
 La instancia aguanta modelos de hasta unos 4.000 millones de parámetros cuantizados a 4 bits:
-el contenedor de Ollama tiene 4 GiB para que la base y la web conserven los suyos. Caben, por
+el contenedor de Ollama tiene 4 GiB (`compose.aws.yml`). Caben, por
 ejemplo, `qwen2.5-coder:1.5b`, `qwen2.5-coder:3b`, `llama3.2:3b` y `phi4-mini`; uno de 7b
 necesitaría una instancia mayor, de pago. Cada modelo ocupa 2 o 3 GB del disco de 30.
 
@@ -248,10 +344,36 @@ entrena con las 30 preguntas de la demo: su nota no diría nada.
 ```bash
 despliegue/aws/demo.sh encender
 despliegue/aws/demo.sh tunel          # abre http://localhost:8080 y compártelo
-despliegue/aws/demo.sh apagar         # al terminar: sólo se paga el disco
+despliegue/aws/demo.sh apagar         # al terminar: sólo se pagan los discos
 ```
 
 `tunel 9000` usa otro puerto local.
+
+## La base
+
+La copia vive en RDS (`db.t4g.micro`), no en la instancia, y duerme con la demo: `encender`
+la arranca y `apagar` la para. AWS arranca una base que lleva 7 días parada; la vigía la vuelve
+a parar si la instancia no está en marcha.
+
+- Un commit sólo reemplaza la instancia: `pulumi up` funciona con la base parada, y el arranque
+  de la instancia nueva la arranca. Un cambio en la base misma necesita `demo.sh encender` antes
+  de `pulumi up`.
+- Una copia nueva (otro `boe_demo.dump`) se restaura sola en el primer arranque de la instancia
+  siguiente. La misma copia no se vuelve a restaurar.
+- `pulumi destroy` se lleva la base sin instantánea final, y el bucket con ella: la copia sigue en
+  el Mac, en `despliegue/datos/boe_demo.dump`. Destrúyelo todo antes de que acabe el plan gratuito.
+
+Para probar la vigía sin esperar 7 días, con la instancia parada y la base disponible (`aws rds
+start-db-instance --db-instance-identifier <idBase>` y `demo.sh estado` hasta que diga
+`available`):
+
+```bash
+aws stepfunctions start-execution --profile boe-demo --region eu-west-1 \
+  --state-machine-arn "$(cd despliegue/aws && pulumi stack output --stack demo maquinaVigia)"
+```
+
+A los pocos minutos la base pasa a `stopping` (`demo.sh estado`). Con la instancia en marcha,
+la ejecución termina en `Dejarla` y la base sigue disponible.
 
 ## Si el primer arranque se para
 
@@ -269,32 +391,26 @@ systemd-run /bin/bash /var/lib/cloud/instance/user-data.txt
 tail -f /var/log/boe-demo.log        # escribe ahí, no en pantalla; Ctrl-C deja de mirar
 ```
 
-**Si lo que falló fue la restauración de la copia** (el registro acaba en `web no dijo
-'listo'` o en un error de `up --wait` sobre db, y `$C logs db` muestra el de `pg_restore`),
-borra sólo el volumen de la base y vuelve a correr el arranque (con `C` como en *Medir*):
+**Si lo que falló fue la restauración de la copia** (el registro acaba en un error de
+`pg_restore` o de `psql`), vuelve a correr el arranque y nada más: la huella de la copia sólo se
+escribe en la base cuando todo salió bien, así que restaura otra vez desde cero. Si acaba en `la
+base no quedó disponible en 30 min`, mira la base con `demo.sh estado` antes de repetirlo.
 
-```bash
-cd /opt/boe-demo/repo
-$C rm --stop --force db web
-docker volume rm boe-demo_boe_demo_pgdata
-systemd-run /bin/bash /var/lib/cloud/instance/user-data.txt
-```
-
-No uses `$C down -v`: borraría también `boe-demo_ollama_modelos`, con qwen descargado y
-horneado, y el arranque lo bajaría otra vez.
+No uses `$C down -v`: borraría `boe-demo_ollama_modelos`, con qwen descargado y horneado, y el
+arranque lo bajaría otra vez.
 
 ## Cambiar el código
 
 Confirma, `preparar.sh` y `pulumi up` (desde `despliegue/aws`). Como el script de arranque
-lleva la revisión, la instancia se **reemplaza**: arranque nuevo, copia nueva, modelo
-descargado otra vez. Ojo: `pulumi up` se niega si `salida/REVISION` no es el `HEAD`, así que,
+lleva la revisión, la instancia se **reemplaza**: arranque nuevo y modelo descargado otra vez.
+La base guarda la huella de su copia, así que la misma copia no se restaura de nuevo. Ojo: `pulumi up` se niega si `salida/REVISION` no es el `HEAD`, así que,
 tras **cualquier** confirmación nueva (también una fusión o un cambio de documentos), incluso
 un cambio sólo de configuración, como `limiteMensualUsd`, pasa por `preparar.sh` y reemplaza
 la instancia.
 
 **Sólo una copia nueva** (el volcado rehecho y el mismo código): `pulumi up` sube el objeto
-nuevo, pero el script de la instancia no cambia, así que no la reemplaza y ella sigue con la
-copia vieja. Fuerza el reemplazo:
+nuevo, pero el script de la instancia no cambia, así que no la reemplaza y la base sigue con la
+copia vieja. Fuerza el reemplazo; el arranque nuevo ve otra huella y restaura:
 
 ```bash
 cd despliegue/aws
@@ -321,9 +437,12 @@ aws ec2 describe-instances --filters Name=tag:Name,Values=boe-demo \
   --query 'Reservations[].Instances[].State.Name'
 aws ec2 describe-volumes --filters Name=status,Values=available --query 'Volumes[].VolumeId'
 aws s3 ls | grep boe-demo-
+aws rds describe-db-instances --query "DBInstances[?starts_with(DBInstanceIdentifier, 'base')].DBInstanceIdentifier"
+aws stepfunctions list-state-machines --query "stateMachines[?starts_with(name, 'vigia')].name"
+aws events list-rules --name-prefix siete-dias --query 'Rules[].Name'
 aws ec2 describe-security-groups \
-  --query "SecurityGroups[?starts_with(GroupName, 'sin-entrada')].GroupId"
-aws iam list-roles --query "Roles[?starts_with(RoleName, 'instancia')].RoleName"
+  --query "SecurityGroups[?starts_with(GroupName, 'sin-entrada') || starts_with(GroupName, 'solo-instancia')].GroupId"
+aws iam list-roles --query "Roles[?starts_with(RoleName, 'instancia') || starts_with(RoleName, 'vigia') || starts_with(RoleName, 'avisos')].RoleName"
 aws iam list-instance-profiles \
   --query "InstanceProfiles[?starts_with(InstanceProfileName, 'instancia')].InstanceProfileName"
 aws budgets describe-budgets \

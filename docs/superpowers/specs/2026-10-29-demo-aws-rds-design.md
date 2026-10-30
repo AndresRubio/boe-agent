@@ -124,9 +124,12 @@ Added to the stack beside today's resources:
   database's ARN; a target that starts a Step Functions state machine; the machine, built from
   direct SDK integrations (no Lambda); a role for the machine (`rds:DescribeDBInstances` and
   `rds:StopDBInstance` on the database, `ec2:DescribeInstances`, which takes no resource) and one
-  for EventBridge (`states:StartExecution` on the machine). The machine first describes the demo
-  instance: if it is running, it ends and leaves the database on. Otherwise it waits 60 s, describes
-  the database, loops until it is `available`, and stops it.
+  for EventBridge (`states:StartExecution` on the machine). The machine waits 60 s, describes the
+  database and loops until it is `available`, since only an available database can be stopped. Then
+  it describes the demo instance: if it is running or pending, it ends and leaves the database on;
+  otherwise it stops the database. Checking the instance last means a demo started during the wait
+  keeps its database. *(Amended 2026-10-30 when built: the first draft checked the instance before
+  waiting.)*
 - The rendered boot script gains two marks, the database's address and the secret's ARN, so
   the instance is created after the database.
 - Outputs: `idInstancia`, `bucket` and `idBase` (the database's identifier, for `demo.sh`).
@@ -145,9 +148,11 @@ missing.
 1. Installs `postgresql-client-16` from Ubuntu next to Docker and git.
 2. Reads the admin password from the RDS-managed secret into the script's environment. It never
    reaches a file, `user_data` or Pulumi's state.
-3. Describes the database. If it is stopped, it starts it, and in every case it waits with
-   `aws rds wait db-instance-available`. A start made by a person or by this script raises
-   `RDS-EVENT-0088`, which the watchdog ignores.
+3. Describes the database every 30 s, up to 60 times, until it is `available`, starting it when it
+   finds it `stopped`. A loop and not `aws rds wait db-instance-available`: the waiter does not start
+   a stopped database, and one that is stopping has to finish first. *(Amended 2026-10-30 when
+   built.)* A start made by a person or by this script raises `RDS-EVENT-0088`, which the watchdog
+   ignores.
 4. Downloads the RDS certificate bundle for eu-west-1 into `/opt/boe-demo`.
 5. Compares the dump's sha256 with the comment on database `boe`. If they differ or there is no
    comment, it drops `boe` (connected to `postgres`), creates it, runs
@@ -163,7 +168,7 @@ missing.
 8. Then as today: Ollama, the baked model, the web, `LISTO`.
 
 Every failure exits 1 with a line in `/var/log/boe-demo.log`: a secret it cannot read, a database
-that is not available within the waiter's 30 minutes, a failed restore.
+that is not available within the loop's 30 minutes, a failed restore.
 
 ### Compose on AWS
 
