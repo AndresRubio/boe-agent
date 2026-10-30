@@ -111,21 +111,22 @@ esperar_web() {
 # Por qué el `ps` y el `up` se comprueban: un `ps` que falla (p. ej. a `compose.sh` le falta
 # la región) no es «la web no existe», y dejarlo pasar daría el cambio por hecho. SSM sólo
 # devuelve la salida estándar, así que los errores se dicen en ella; el del `ps` va a un
-# fichero para que un aviso no se lea como el identificador del contenedor.
+# fichero para que un aviso no se lea como el identificador del contenedor. El valor va entre
+# comillas porque «interruptor no escrito» se leería como «el interruptor no se escribió».
 orden_interruptor() {
   cat <<EOF
 [ -x $COMPOSE ] || { echo "la instancia no tiene $COMPOSE: pulumi up la reemplaza"; exit 1; }
-printf '%s\n' $1 >/opt/boe-demo/cloudwatch || exit 1
-E=\$(mktemp) || exit 1
+printf '%s\n' $1 >/opt/boe-demo/cloudwatch || { echo "el interruptor no se escribió: no se pudo escribir /opt/boe-demo/cloudwatch"; exit 1; }
+E=\$(mktemp) || { echo "interruptor '$1' escrito; mktemp falló y la web no se tocó"; exit 1; }
 trap 'rm -f "\$E"' EXIT
 if ! W=\$($COMPOSE ps -a -q web 2>"\$E"); then
-  echo "interruptor $1 escrito; compose.sh ps falló y la web no se tocó:"
+  echo "interruptor '$1' escrito; compose.sh ps falló y la web no se tocó:"
   cat "\$E"
   exit 1
 fi
 if [ -n "\$W" ]; then
   if ! U=\$($COMPOSE up -d web 2>&1); then
-    echo "interruptor $1 escrito; la web no se recreó (compose.sh up falló):"
+    echo "interruptor '$1' escrito; la web no se recreó (compose.sh up falló):"
     printf '%s\n' "\$U"
     exit 1
   fi
@@ -214,6 +215,14 @@ case "$1" in
     SALIDA=$(remoto "$(orden_interruptor "$2")") || exit 1
     case "$SALIDA" in
       Success*) ;;
+      Pending* | InProgress* | Delayed*)
+        # Por qué no «falló»: `remoto` espera a SSM 100 s (5 s × 20) y se rinde, y la orden
+        # puede seguir con el `up` de la web. El interruptor ya está escrito (es su primer
+        # paso), pero nada está confirmado.
+        echo "la orden del interruptor sigue en marcha en la instancia (SSM dejó de esperarla):" >&2
+        echo "demo.sh estado dirá en unos minutos el interruptor y con qué registra la web" >&2
+        exit 1
+        ;;
       *)
         echo "la orden del interruptor falló en la instancia:" >&2
         echo "$SALIDA" >&2

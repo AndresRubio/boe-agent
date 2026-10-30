@@ -45,7 +45,9 @@ def nube(tmp_path):
     send-command (`bien`, `sin_registrar`, `denegado`, `lento`: sin registrar las dos
     primeras veces y después la instancia contesta `Failed`, o `ejecutar`: corre la orden
     con `sh`, con `demo.instancia` en lugar de `/var/log` y de `/opt/boe-demo`, y contesta
-    `Failed` si la orden sale con otro código que 0). En `demo.instancia` está el
+    `Failed` si la orden sale con otro código que 0, o un estado de SSM: `Pending`,
+    `InProgress`, `Delayed`, `Cancelled` o `TimedOut`, que get-command-invocation contesta
+    sin salida y sin correr nada). En `demo.instancia` está el
     `compose.sh` de verdad, y `BOE_DEMO_RAIZ` lo apunta ahí. El `docker` de mentira da un
     contenedor para `ps -a -q web` si existe `web-creada` (falla si existe `ps-falla`, y avisa
     por el error estándar si existe `ps-aviso`), para `inspect` el contenido de `driver`, y
@@ -76,6 +78,9 @@ case "$*" in
     echo cmd-1 ;;
   *get-command-invocation*)
     if [ "$SSM" = lento ]; then printf 'Failed\\t\\n'; exit 0; fi
+    case "$SSM" in
+      Pending | InProgress | Delayed | Cancelled | TimedOut) printf '%s\\t\\n' "$SSM"; exit 0 ;;
+    esac
     if [ "$SSM" = ejecutar ]; then
       if [ "$(cat "$LLAMADAS.rc")" = 0 ]; then printf 'Success\\t'; else printf 'Failed\\t'; fi
       cat "$LLAMADAS.salida"; exit 0
@@ -329,9 +334,31 @@ def test_cloudwatch_con_ps_roto_deja_escrito_el_interruptor_y_falla_sin_tocar_la
     assert (nube.instancia / "cloudwatch").read_text() == "no\n"
     assert not ups(nube)
     assert "lista" not in r.stdout
-    assert "interruptor no escrito; compose.sh ps falló" in r.stderr
+    assert "interruptor 'no' escrito; compose.sh ps falló" in r.stderr
     assert "ps roto: sin región" in r.stderr
     assert len(envios(nube)) == 1
+
+
+@pytest.mark.parametrize("estado", ["Pending", "InProgress", "Delayed"])
+def test_cloudwatch_con_la_orden_aun_en_marcha_no_dice_que_fallo(nube, estado):
+    # El `wait` de SSM se rinde a los 100 s y la orden (el `up` de la web) puede seguir: el
+    # interruptor ya está escrito, y nada está confirmado.
+    r = nube("cloudwatch", "no", ssm=estado)
+    assert r.returncode == 1
+    assert "sigue en marcha en la instancia" in r.stderr
+    assert "demo.sh estado" in r.stderr
+    assert "falló" not in r.stderr
+    assert "lista" not in r.stdout
+    assert len(envios(nube)) == 1
+
+
+@pytest.mark.parametrize("estado", ["Cancelled", "TimedOut"])
+def test_cloudwatch_con_otro_estado_de_ssm_que_no_es_exito_dice_que_fallo(nube, estado):
+    r = nube("cloudwatch", "no", ssm=estado)
+    assert r.returncode == 1
+    assert "la orden del interruptor falló en la instancia" in r.stderr
+    assert "sigue en marcha" not in r.stderr
+    assert "lista" not in r.stdout
 
 
 def test_cloudwatch_con_un_aviso_en_el_error_de_ps_no_lo_toma_por_un_contenedor(nube):
@@ -352,7 +379,7 @@ def test_cloudwatch_con_up_roto_deja_escrito_el_interruptor_y_dice_que_la_web_no
     assert (nube.instancia / "cloudwatch").read_text() == "no\n"
     assert ups(nube) == [compose_en(nube.instancia, cloudwatch=False) + " up -d web"]
     assert "lista" not in r.stdout
-    assert "interruptor no escrito; la web no se recreó" in r.stderr
+    assert "interruptor 'no' escrito; la web no se recreó" in r.stderr
     assert "up roto: sin imagen" in r.stderr
     assert "no cambió" not in r.stderr
     assert len(envios(nube)) == 1
