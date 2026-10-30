@@ -36,17 +36,27 @@ def test_una_marca_sin_rellenar_es_un_error(monkeypatch, tmp_path):
 
 def test_ninguna_clave_viaja_en_el_script():
     script = infra.renderizar_arranque(**VALORES)
-    # Las tres claves salen de openssl en la instancia; ningún valor fijo las precede.
-    for clave in ("BOE_DEMO_CLAVE_ADMIN", "BOE_DEMO_CLAVE_PAGINAS", "BOE_DEMO_CLAVE_CHAT"):
+    # Las dos de la web salen de openssl en la instancia; ningún valor fijo las precede.
+    for clave in ("BOE_DEMO_CLAVE_PAGINAS", "BOE_DEMO_CLAVE_CHAT"):
         assert re.findall(rf"{clave}=(\S+)", script) == ["$(openssl"]
+    # La del administrador no se genera ni se guarda: se lee del secreto de RDS.
+    assert "BOE_DEMO_CLAVE_ADMIN" not in script
+    assert re.findall(r"PGPASSWORD=(\S+)", script) == ["$(printf"]
 
 
-def test_la_web_arranca_despues_del_modelo_horneado():
+def test_la_base_esta_lista_antes_que_la_web_y_la_huella_va_al_final():
     script = infra.renderizar_arranque(**VALORES)
     orden = [script.index(paso) for paso in (
-        "up -d --wait --wait-timeout 900 db ollama", "ollama pull", "ollama create",
-        "up -d web", 'touch "$RAIZ/LISTO"')]
+        "if ! base_disponible; then", "pg_restore --exit-on-error", "roles_demo.sh",
+        "funciones de pg_catalog que PUBLIC", "COMMENT ON DATABASE boe",
+        "up -d --wait --wait-timeout 900 ollama", "ollama pull", "run --rm --no-deps -T web",
+        "ollama create", "up -d --no-deps web", 'touch "$RAIZ/LISTO"')]
     assert orden == sorted(orden)
+
+
+def test_compose_nunca_arranca_db():
+    script = infra.renderizar_arranque(**VALORES)
+    assert not re.search(r"\bup\b[^\n]*\bdb\b", script)
 
 
 def test_para_si_el_prompt_cambio():
@@ -64,9 +74,10 @@ def test_reintenta_lo_que_sale_a_la_red():
     script = infra.renderizar_arranque(**VALORES)
     lineas = [linea.strip() for linea in script.splitlines()]
     for orden in ("aws s3 cp", "ollama pull", "apt-get update", "apt-get -o", "snap install",
-                  "build web"):
+                  "build web", "curl -fsS", "aws secretsmanager"):
         usos = [linea for linea in lineas if orden in linea and not linea.startswith("#")]
-        assert usos and all(linea.startswith("reintentar ") for linea in usos), orden
+        assert usos and all(linea.startswith("reintentar ") or "$(reintentar " in linea
+                            for linea in usos), orden
     assert sum("aws s3 cp" in linea for linea in lineas) == 2
 
 
@@ -90,5 +101,5 @@ def test_reintentar_repite_y_se_rinde_bajo_set_e(tmp_path, aciertos_en, rc, fall
                       + f"reintentar bash {orden}\necho SIGUE\n")
     r = subprocess.run(["bash", str(prueba)], capture_output=True, text=True)
     assert r.returncode == rc
-    assert r.stdout.count("falló (") == fallos
+    assert r.stderr.count("falló (") == fallos
     assert ("SIGUE" in r.stdout) == (rc == 0)

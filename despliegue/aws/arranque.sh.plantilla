@@ -1,7 +1,8 @@
 #!/bin/bash
-# El primer arranque de la demo en AWS (diseño 2026-10-13-demo-aws §4). Lo pinta
-# infra.renderizar_arranque y cloud-init lo corre una vez por instancia. Correrlo
-# otra vez termina lo que falte: cada paso mira antes si ya está hecho.
+# El primer arranque de la demo en AWS (diseños 2026-10-13-demo-aws §4 y
+# 2026-10-29-demo-aws-rds §4). Lo pinta infra.renderizar_arranque y cloud-init lo
+# corre una vez por instancia. Correrlo otra vez termina lo que falte: cada paso
+# mira antes si ya está hecho.
 # Revisión del código: @@REVISION@@
 set -euo pipefail
 exec >>/var/log/boe-demo.log 2>&1
@@ -11,14 +12,16 @@ export PATH="$PATH:/snap/bin"
 
 # Corre la orden hasta 5 veces, 30 s entre intentos: la red, apt, S3 y el registro
 # de Ollama fallan a ratos en un primer arranque. Por qué `if "$@"`: dentro de la
-# condición de un `if`, `set -e` no corta el script en el primer fallo.
+# condición de un `if`, `set -e` no corta el script en el primer fallo. Por qué a
+# stderr: así un $(reintentar …) sólo recoge la salida de la orden; el registro
+# recibe las dos.
 reintentar() {
   local intento
   for intento in 1 2 3 4 5; do
     if "$@"; then
       return 0
     fi
-    echo "falló ($intento/5): $*"
+    echo "falló ($intento/5): $*" >&2
     if [ "$intento" -lt 5 ]; then sleep 30; fi
   done
   return 1
@@ -34,14 +37,17 @@ SECRETO="@@SECRETO@@"
 RAIZ=/opt/boe-demo
 REPO="$RAIZ/repo"
 CLAVES="$RAIZ/claves.env"
+VOLCADO="$REPO/despliegue/datos/boe_demo.dump"
+CA_RDS="$RAIZ/rds-ca.pem"
 
 export DEBIAN_FRONTEND=noninteractive
 # Por qué el plazo del candado: unattended-upgrades lo tiene en el primer arranque.
 # Sólo sirve a `install`: `update` no lo espera (apt 2.7), y para eso está reintentar.
 if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1 \
-    || ! command -v git >/dev/null; then
+    || ! command -v git >/dev/null || ! command -v psql >/dev/null; then
   reintentar apt-get update -q
-  reintentar apt-get -o DPkg::Lock::Timeout=600 install -y -q docker.io docker-compose-v2 git
+  reintentar apt-get -o DPkg::Lock::Timeout=600 install -y -q docker.io docker-compose-v2 git \
+    postgresql-client-16
 fi
 systemctl enable --now docker
 if ! command -v aws >/dev/null; then
@@ -61,32 +67,110 @@ if [ ! -d "$REPO/.git" ]; then
   git -c advice.detachedHead=false clone -q "$RAIZ/boe-agent.bundle" "$REPO"
 fi
 mkdir -p "$REPO/despliegue/datos"
-if [ ! -f "$REPO/despliegue/datos/boe_demo.dump" ]; then
+if [ ! -f "$VOLCADO" ]; then
   reintentar aws s3 cp --only-show-errors --region "$REGION" \
-    "s3://$BUCKET/datos/boe_demo.dump" "$REPO/despliegue/datos/boe_demo.dump"
+    "s3://$BUCKET/datos/boe_demo.dump" "$VOLCADO"
 fi
 
-# Las claves nacen aquí y no salen de la instancia: ni Pulumi ni user_data las ven.
+# Las claves de la web nacen aquí y no salen de la instancia: ni Pulumi ni user_data las
+# ven. La del administrador no está: vive en el secreto que gestiona RDS.
 if [ ! -f "$CLAVES" ]; then
   (
     umask 077
     {
-      echo "BOE_DEMO_CLAVE_ADMIN=$(openssl rand -hex 24)"
       echo "BOE_DEMO_CLAVE_PAGINAS=$(openssl rand -hex 24)"
       echo "BOE_DEMO_CLAVE_CHAT=$(openssl rand -hex 24)"
       echo "BOE_DEMO_MODELO=$MODELO"
+      echo "BOE_DEMO_BASE=$BASE"
     } >"$CLAVES"
   )
+fi
+
+# La base en RDS (diseño 2026-10-29-demo-aws-rds §4). psql y pg_restore leen de estas
+# variables a quién hablan y cómo: TLS comprobando el certificado con la autoridad de RDS.
+if [ ! -s "$CA_RDS" ]; then
+  reintentar curl -fsS -o "$CA_RDS" \
+    "https://truststore.pki.rds.amazonaws.com/$REGION/$REGION-bundle.pem"
+fi
+export PGHOST="$BASE" PGPORT=5432 PGUSER=boe PGSSLMODE=verify-full PGSSLROOTCERT="$CA_RDS"
+# La clave del administrador va sólo al entorno de este script: ningún fichero la guarda.
+SECRETO_JSON=$(reintentar aws secretsmanager get-secret-value --region "$REGION" \
+  --secret-id "$SECRETO" --query SecretString --output text)
+export PGPASSWORD
+PGPASSWORD=$(printf '%s' "$SECRETO_JSON" \
+  | python3 -c 'import json, sys; print(json.load(sys.stdin)["password"])')
+unset SECRETO_JSON
+
+# Por qué un bucle y no sólo `aws rds wait`: el waiter no arranca una base parada, y una que
+# se está parando hay que dejarla parar antes de arrancarla. 60 vueltas de 30 s: 30 min.
+base_disponible() {
+  local estado vuelta
+  for vuelta in $(seq 1 60); do
+    estado=$(aws rds describe-db-instances --region "$REGION" --db-instance-identifier "$ID_BASE" \
+      --query 'DBInstances[0].DBInstanceStatus' --output text) || estado="sin respuesta"
+    case "$estado" in
+      available) return 0 ;;
+      stopped)
+        aws rds start-db-instance --region "$REGION" --db-instance-identifier "$ID_BASE" \
+          >/dev/null || true ;;
+    esac
+    echo "la base está en '$estado' ($vuelta/60)"
+    sleep 30
+  done
+  return 1
+}
+if ! base_disponible; then
+  echo "la base no quedó disponible en 30 min"
+  exit 1
+fi
+
+# La copia sólo se restaura si no es la que ya tiene la base: su huella va en un comentario
+# de la base `boe`, que se escribe al final, cuando todo lo de antes salió bien. Una
+# restauración a medias no deja huella, y la vuelta siguiente empieza de cero.
+HUELLA="boe-demo volcado sha256 $(sha256sum "$VOLCADO" | cut -d' ' -f1)"
+GUARDADA=$(psql -d postgres -v ON_ERROR_STOP=1 -Atc \
+  "SELECT coalesce(shobj_description(oid, 'pg_database'), '') FROM pg_database WHERE datname = 'boe'")
+RESTAURADA=""
+if [ "$GUARDADA" != "$HUELLA" ]; then
+  echo "== $(date -u +%FT%TZ) restaurando la copia en la base"
+  psql -d postgres -v ON_ERROR_STOP=1 \
+    -c 'DROP DATABASE IF EXISTS boe WITH (FORCE)' -c 'CREATE DATABASE boe'
+  pg_restore --exit-on-error -d boe "$VOLCADO"
+  # pg_restore no deja estadísticas: sin ANALYZE la cobertura tarda 26,9 s en vez de 7,0 s
+  # (despliegue/initdb/10-restaurar.sh).
+  psql -d boe -v ON_ERROR_STOP=1 -c ANALYZE
+  RESTAURADA=1
+fi
+# Los roles y sus claves, en cada instancia nueva: claves.env es de esta instancia.
+(
+  set -a
+  # shellcheck source=/dev/null
+  . "$CLAVES"
+  set +a
+  POSTGRES_USER=boe POSTGRES_DB=boe bash "$REPO/despliegue/roles_demo.sh"
+)
+# Qué guarda quedó: en RDS los REVOKE de pg_catalog sólo avisan, y las veta guarda.comprobar.
+psql -d boe -v ON_ERROR_STOP=1 -At -F ' de ' -c "
+  SELECT count(*) FILTER (WHERE has_function_privilege('public', oid, 'EXECUTE')), count(*)
+  FROM pg_proc WHERE pronamespace = 'pg_catalog'::regnamespace
+    AND (proname IN ('set_config', 'pg_terminate_backend', 'pg_cancel_backend',
+                     'pg_logical_emit_message')
+         OR proname LIKE '%\_to\_xml' OR proname LIKE '%\_to\_xmlschema'
+         OR proname LIKE '%\_to\_xml\_and\_xmlschema'
+         OR proname LIKE 'pg\_advisory%' OR proname LIKE 'pg\_try\_advisory%')" \
+  | sed 's/^/funciones de pg_catalog que PUBLIC aún ejecuta: /'
+if [ -n "$RESTAURADA" ]; then
+  psql -d postgres -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE boe IS '$HUELLA'"
 fi
 
 cd "$REPO"
 C=(docker compose --env-file "$CLAVES"
    -f despliegue/docker-compose.demo.yml -f despliegue/compose.aws.yml)
 reintentar "${C[@]}" build web
-# Por qué `up --wait` sin reintentar: si db no queda sana en 15 min (la restauración
-# falló), otro intento esperaría otros 15 sobre un volumen a medias. Correr el arranque
-# otra vez (LEEME, «Si el primer arranque se para») lo cubre.
-"${C[@]}" up -d --wait --wait-timeout 900 db ollama
+# Por qué `up --wait` sin reintentar: si ollama no queda sana en 15 min, otro intento
+# esperaría otros 15. Correr el arranque otra vez (LEEME, «Si el primer arranque se para»)
+# lo cubre. `db` no arranca aquí: la base es la de RDS.
+"${C[@]}" up -d --wait --wait-timeout 900 ollama
 reintentar "${C[@]}" exec -T ollama ollama pull "$MODELO_BASE"
 
 # Por qué awk con END y no `grep -q` tras una tubería: `grep -q` sale en cuanto
@@ -114,7 +198,8 @@ if ! horneado; then
   "${C[@]}" exec -T ollama ollama create "$MODELO" -f /tmp/Modelfile
 fi
 
-"${C[@]}" up -d web
+# --no-deps: el fichero base hace a web depender de db, que en AWS no existe.
+"${C[@]}" up -d --no-deps web
 for _ in $(seq 1 90); do
   if "${C[@]}" logs web 2>/dev/null | awk '/modelo .* listo/ {hay = 1} END {exit !hay}'; then
     touch "$RAIZ/LISTO"

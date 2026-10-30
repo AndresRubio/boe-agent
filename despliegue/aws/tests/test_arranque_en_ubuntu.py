@@ -33,8 +33,29 @@ STUBS = {
     # `snap install aws-cli` deja el `aws` de mentira donde lo dejaría el de verdad.
     "snap": REGISTRO + 'if [ "$1" = install ]; then\n'
             '  mkdir -p /snap/bin && cp /e/extra/aws /snap/bin/aws\nfi\n',
-    "git": REGISTRO + 'case " $* " in *" clone "*) mkdir -p "${@: -1}/.git" ;; esac\n',
+    # Un clone deja un `roles_demo.sh` de mentira que apunta lo que ve.
+    "git": REGISTRO + r'''case " $* " in *" clone "*)
+  destino="${@: -1}"; mkdir -p "$destino/.git" "$destino/despliegue"
+  printf '%s\n' '#!/bin/bash' \
+    'echo "roles_demo.sh $POSTGRES_USER $POSTGRES_DB $PGHOST $PGSSLMODE $BOE_DEMO_CLAVE_CHAT" >>/tmp/llamadas' \
+    >"$destino/despliegue/roles_demo.sh" ;;
+esac
+''',
     "openssl": 'echo 00112233445566778899aabbccddeeff0011223344556677\n',
+    # La lectura del JSON del secreto: el `python3` de mentira devuelve la clave.
+    "python3": "cat >/dev/null\necho clave-de-mentira\n",
+    "curl": REGISTRO + 'while [ "$1" != -o ]; do shift; done\necho certificado >"$2"\n',
+    "psql": REGISTRO + r'''case "$*" in
+  *shobj_description*) cat /tmp/comentario 2>/dev/null || true ;;
+  *"COMMENT ON DATABASE boe IS"*)
+    todo="$*"; c=${todo#*IS \'}; echo "${c%\'*}" >/tmp/comentario ;;
+  *has_function_privilege*) echo "40 de 40" ;;
+esac
+''',
+    "pg_restore": REGISTRO + r'''if [ "$ESCENARIO" = restauracion_falla ] && [ ! -f /tmp/fallo_uno ]; then
+  touch /tmp/fallo_uno; echo "pg_restore: error: de mentira" >&2; exit 1
+fi
+''',
     "sleep": "exit 0\n",
     "docker": REGISTRO + r'''case "$*" in
   "compose version") [ -f /tmp/apt-instalado ] ;;
@@ -53,7 +74,7 @@ STUBS = {
     echo "FROM $MODELO_BASE"
     echo "$TEXTO_MODELFILE" >&2
     echo "ollama create $nombre -f Modelfile" >&2 ;;
-  *" build web" | *" up -d --wait --wait-timeout 900 db ollama" | *" up -d web") ;;
+  *" build web" | *" up -d --wait --wait-timeout 900 ollama" | *" up -d --no-deps web") ;;
   *" cp "*"/Modelfile ollama:/tmp/Modelfile") ;;
   *" logs web")
     echo "web-1  | modelo $MODELO listo"
@@ -65,18 +86,32 @@ STUBS = {
 esac
 ''',
 }
-AWS = REGISTRO + ('if [ "$1" = s3 ] && [ "$2" = cp ]; then echo contenido >"${@: -1}"; fi\n')
+AWS = REGISTRO + r'''case "$1 $2" in
+  "s3 cp") echo contenido >"${@: -1}" ;;
+  "secretsmanager get-secret-value") echo '{"username": "boe", "password": "clave-de-mentira"}' ;;
+  "rds describe-db-instances")
+    estado=$(cat /tmp/base 2>/dev/null || echo "$BASE_INICIAL")
+    echo "$estado"
+    # Lo que arranca queda disponible a la vuelta siguiente; lo que se para, parado.
+    case "$estado" in starting) echo available >/tmp/base ;; esac ;;
+  "rds start-db-instance") echo starting >/tmp/base ;;
+esac
+'''
 #: Corre el arranque `VECES` veces seguidas en el mismo contenedor y deja fuera, en
 #: /e/salida, la salida de cada vez, sus llamadas, el registro y si quedó LISTO.
 CORRER = r'''set -u
 export PATH=/e/bin:$PATH
 if [ "$ESCENARIO" = horneado ]; then echo "$MODELO" >/tmp/creado; fi
+if [ "$ESCENARIO" = misma_copia ]; then
+  echo "boe-demo volcado sha256 $(printf 'contenido\n' | sha256sum | cut -d' ' -f1)" >/tmp/comentario
+fi
 for i in $(seq 1 "$VECES"); do
   rc=0; bash /e/arranque.sh || rc=$?
   echo "$rc" >/e/salida/rc.$i
   mv /tmp/llamadas /e/salida/llamadas.$i
 done
 cp /var/log/boe-demo.log /e/salida/registro
+cp /opt/boe-demo/claves.env /e/salida/claves.env 2>/dev/null || true
 if [ -f /opt/boe-demo/LISTO ]; then touch /e/salida/LISTO; fi
 '''
 
@@ -120,7 +155,9 @@ def arrancar(tmp_path: Path, escenario: str, veces: int = 1) -> dict:
     (tmp_path / "correr.sh").write_text(CORRER)
     entorno = {"ESCENARIO": escenario, "VECES": str(veces), "MODELO": infra.MODELO,
                "MODELO_BASE": infra.MODELO_BASE, "OTRO_MODELO": OTRO_MODELO,
-               "TEXTO_MODELFILE": TEXTO_MODELFILE, "TEXTO_FALLO": TEXTO_FALLO}
+               "TEXTO_MODELFILE": TEXTO_MODELFILE, "TEXTO_FALLO": TEXTO_FALLO,
+               "BASE_INICIAL": {"base_parada": "stopped",
+                                "base_atascada": "stopping"}.get(escenario, "available")}
     variables = [a for clave, valor in entorno.items() for a in ("-e", f"{clave}={valor}")]
     # Por qué limpiar el nombre: pytest deja letras con tilde, y docker no las admite.
     limpio = re.sub(r"[^A-Za-z0-9_.-]", "_", tmp_path.name)
@@ -141,6 +178,7 @@ def arrancar(tmp_path: Path, escenario: str, veces: int = 1) -> dict:
                      for i in range(1, veces + 1)],
         "registro": (salida / "registro").read_text(),
         "listo": (salida / "LISTO").exists(),
+        "claves": (salida / "claves.env").read_text() if (salida / "claves.env").exists() else "",
     }
 
 
@@ -206,4 +244,67 @@ def test_correrlo_otra_vez_no_baja_ni_clona_lo_que_ya_tiene(tmp_path):
     assert not con(segunda, " clone ")
     assert not con(segunda, "apt-get")
     assert not con(segunda, "ollama create")
+    assert not con(segunda, "pg_restore")
+
+
+#: Los pasos de una restauración, en el orden en que tienen que ocurrir.
+PASOS = ("DROP DATABASE IF EXISTS boe WITH (FORCE)", "pg_restore --exit-on-error -d boe",
+         "-c ANALYZE", "roles_demo.sh boe boe base-prueba.x verify-full",
+         "COMMENT ON DATABASE boe IS", "run --rm --no-deps -T web")
+
+
+def indices(llamadas: list[str], pasos) -> list[int]:
+    return [next(i for i, linea in enumerate(llamadas) if paso in linea) for paso in pasos]
+
+
+def test_sin_huella_restaura_y_la_huella_va_al_final(tmp_path):
+    r = arrancar(tmp_path, "normal")
+    assert r["rc"] == [0] and r["listo"]
+    llamadas = r["llamadas"][0]
+    assert indices(llamadas, PASOS) == sorted(indices(llamadas, PASOS))
+    assert all(len(con(llamadas, paso)) == 1 for paso in PASOS)
+    assert "funciones de pg_catalog que PUBLIC aún ejecuta: 40 de 40" in r["registro"]
+    assert not con(llamadas, "start-db-instance")
+
+
+def test_con_la_misma_copia_no_restaura_pero_pone_las_claves(tmp_path):
+    r = arrancar(tmp_path, "misma_copia")
+    assert r["rc"] == [0] and r["listo"]
+    llamadas = r["llamadas"][0]
+    for paso in ("pg_restore", "DROP DATABASE", "COMMENT ON DATABASE"):
+        assert not con(llamadas, paso), paso
+    assert len(con(llamadas, "roles_demo.sh boe boe")) == 1
+
+
+def test_arranca_la_base_parada_antes_de_tocarla(tmp_path):
+    r = arrancar(tmp_path, "base_parada")
+    assert r["rc"] == [0] and r["listo"]
+    llamadas = r["llamadas"][0]
+    assert len(con(llamadas, "aws rds start-db-instance")) == 1
+    assert indices(llamadas, ("start-db-instance", "pg_restore")) == sorted(
+        indices(llamadas, ("start-db-instance", "pg_restore")))
+
+
+def test_una_base_que_no_llega_a_disponible_para_el_arranque(tmp_path):
+    r = arrancar(tmp_path, "base_atascada")
+    assert r["rc"] == [1] and not r["listo"]
+    assert "la base no quedó disponible en 30 min" in r["registro"]
+    assert not con(r["llamadas"][0], "pg_restore")
+
+
+def test_una_restauracion_fallida_no_deja_huella_y_la_siguiente_vuelta_restaura(tmp_path):
+    r = arrancar(tmp_path, "restauracion_falla", veces=2)
+    assert r["rc"] == [1, 0] and r["listo"]
+    primera, segunda = r["llamadas"]
+    assert not con(primera, "COMMENT ON DATABASE")
+    assert len(con(segunda, "pg_restore")) == 1
+    assert len(con(segunda, "COMMENT ON DATABASE")) == 1
+
+
+def test_la_clave_del_administrador_no_llega_a_ningun_fichero(tmp_path):
+    r = arrancar(tmp_path, "normal")
+    assert "clave-de-mentira" not in r["claves"]
+    assert "clave-de-mentira" not in r["registro"]
+    assert "BOE_DEMO_CLAVE_ADMIN" not in r["claves"]
+    assert "BOE_DEMO_BASE=base-prueba.x" in r["claves"]
 
