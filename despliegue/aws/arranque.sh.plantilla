@@ -72,29 +72,36 @@ if [ ! -f "$CLAVES" ]; then
       echo "BOE_DEMO_CLAVE_PAGINAS=$(openssl rand -hex 24)"
       echo "BOE_DEMO_CLAVE_CHAT=$(openssl rand -hex 24)"
       echo "BOE_DEMO_MODELO=$MODELO"
+      # Para compose.cloudwatch.yml: con la región escrita, Docker no la pregunta.
+      echo "BOE_DEMO_REGION=$REGION"
     } >"$CLAVES"
   )
 fi
 
-cd "$REPO"
-C=(docker compose --env-file "$CLAVES"
-   -f despliegue/docker-compose.demo.yml -f despliegue/compose.aws.yml)
-reintentar "${C[@]}" build web
+# El interruptor del registro en CloudWatch (diseño 2026-10-29-registro-cloudwatch §5): una
+# instancia nueva nace enviando. Si el fichero ya está, se respeta, también un `no` del dueño.
+if [ ! -f "$RAIZ/cloudwatch" ]; then
+  echo si >"$RAIZ/cloudwatch"
+fi
+# Toda orden de compose pasa por compose.sh, que lee el interruptor: un `up` con otros
+# ficheros recrearía la web con otro registro.
+C="$REPO/despliegue/aws/compose.sh"
+reintentar "$C" build web
 # Por qué `up --wait` sin reintentar: si db no queda sana en 15 min (la restauración
 # falló), otro intento esperaría otros 15 sobre un volumen a medias. Correr el arranque
 # otra vez (LEEME, «Si el primer arranque se para») lo cubre.
-"${C[@]}" up -d --wait --wait-timeout 900 db ollama
-reintentar "${C[@]}" exec -T ollama ollama pull "$MODELO_BASE"
+"$C" up -d --wait --wait-timeout 900 db ollama
+reintentar "$C" exec -T ollama ollama pull "$MODELO_BASE"
 
 # Por qué awk con END y no `grep -q` tras una tubería: `grep -q` sale en cuanto
 # acierta, quien escribe recibe SIGPIPE (141) y, con pipefail, el `if` es falso. awk
 # lee hasta el final siempre; `grep >/dev/null` también, pero sólo según qué grep.
 horneado() {
-  "${C[@]}" exec -T ollama ollama list \
+  "$C" exec -T ollama ollama list \
     | awk -v m="$MODELO" 'NR > 1 && $1 == m {hay = 1} END {exit !hay}'
 }
 if ! horneado; then
-  if ! "${C[@]}" run --rm --no-deps -T web \
+  if ! "$C" run --rm --no-deps -T web \
       uv run --no-sync python -m boe_agent.comandos.modelfile "$MODELO_BASE" \
       >"$RAIZ/Modelfile" 2>"$RAIZ/modelfile.err"; then
     echo "comandos.modelfile falló; su salida de errores:"
@@ -107,18 +114,18 @@ if ! horneado; then
     cat "$RAIZ/modelfile.err"
     exit 1
   fi
-  "${C[@]}" cp "$RAIZ/Modelfile" ollama:/tmp/Modelfile
-  "${C[@]}" exec -T ollama ollama create "$MODELO" -f /tmp/Modelfile
+  "$C" cp "$RAIZ/Modelfile" ollama:/tmp/Modelfile
+  "$C" exec -T ollama ollama create "$MODELO" -f /tmp/Modelfile
 fi
 
-"${C[@]}" up -d web
+"$C" up -d web
 for _ in $(seq 1 90); do
-  if "${C[@]}" logs web 2>/dev/null | awk '/modelo .* listo/ {hay = 1} END {exit !hay}'; then
+  if "$C" logs web 2>/dev/null | awk '/modelo .* listo/ {hay = 1} END {exit !hay}'; then
     touch "$RAIZ/LISTO"
     echo "== $(date -u +%FT%TZ) listo"
     exit 0
   fi
   sleep 10
 done
-echo "web no dijo 'listo' en 15 min: docker compose logs web"
+echo "web no dijo 'listo' en 15 min: $C logs web"
 exit 1

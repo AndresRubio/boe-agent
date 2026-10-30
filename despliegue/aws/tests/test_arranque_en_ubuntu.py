@@ -33,7 +33,11 @@ STUBS = {
     # `snap install aws-cli` deja el `aws` de mentira donde lo dejaría el de verdad.
     "snap": REGISTRO + 'if [ "$1" = install ]; then\n'
             '  mkdir -p /snap/bin && cp /e/extra/aws /snap/bin/aws\nfi\n',
-    "git": REGISTRO + 'case " $* " in *" clone "*) mkdir -p "${@: -1}/.git" ;; esac\n',
+    # El clone deja el repositorio con el compose.sh de verdad: el arranque lo llama.
+    "git": REGISTRO + 'case " $* " in *" clone "*)\n'
+           '  mkdir -p "${@: -1}/.git" "${@: -1}/despliegue/aws"\n'
+           '  cp /e/extra/compose.sh "${@: -1}/despliegue/aws/compose.sh"\n'
+           '  chmod 755 "${@: -1}/despliegue/aws/compose.sh" ;;\nesac\n',
     "openssl": 'echo 00112233445566778899aabbccddeeff0011223344556677\n',
     "sleep": "exit 0\n",
     "docker": REGISTRO + r'''case "$*" in
@@ -71,12 +75,15 @@ AWS = REGISTRO + ('if [ "$1" = s3 ] && [ "$2" = cp ]; then echo contenido >"${@:
 CORRER = r'''set -u
 export PATH=/e/bin:$PATH
 if [ "$ESCENARIO" = horneado ]; then echo "$MODELO" >/tmp/creado; fi
+if [ "$ESCENARIO" = interruptor_no ]; then mkdir -p /opt/boe-demo && echo no >/opt/boe-demo/cloudwatch; fi
 for i in $(seq 1 "$VECES"); do
   rc=0; bash /e/arranque.sh || rc=$?
   echo "$rc" >/e/salida/rc.$i
   mv /tmp/llamadas /e/salida/llamadas.$i
 done
 cp /var/log/boe-demo.log /e/salida/registro
+cp /opt/boe-demo/cloudwatch /e/salida/cloudwatch
+cp /opt/boe-demo/claves.env /e/salida/claves
 if [ -f /opt/boe-demo/LISTO ]; then touch /e/salida/LISTO; fi
 '''
 
@@ -111,6 +118,7 @@ def arrancar(tmp_path: Path, escenario: str, veces: int = 1) -> dict:
     for nombre, cuerpo in STUBS.items():
         (tmp_path / "bin" / nombre).write_text("#!/bin/bash\n" + cuerpo)
     (tmp_path / "extra" / "aws").write_text("#!/bin/bash\n" + AWS)
+    shutil.copy(infra.PLANTILLA.with_name("compose.sh"), tmp_path / "extra" / "compose.sh")
     for orden in [*(tmp_path / "bin").iterdir(), tmp_path / "extra" / "aws"]:
         orden.chmod(0o755)
     (tmp_path / "arranque.sh").write_text(infra.renderizar_arranque(
@@ -140,11 +148,25 @@ def arrancar(tmp_path: Path, escenario: str, veces: int = 1) -> dict:
                      for i in range(1, veces + 1)],
         "registro": (salida / "registro").read_text(),
         "listo": (salida / "LISTO").exists(),
+        "cloudwatch": (salida / "cloudwatch").read_text(),
+        "claves": (salida / "claves").read_text(),
     }
 
 
 def con(llamadas: list[str], texto: str) -> list[str]:
     return [linea for linea in llamadas if texto in linea]
+
+
+#: Lo que `compose.sh` pasa a docker, sin y con el fichero de CloudWatch.
+COMPOSE_DE_LA_DEMO = ("docker compose --env-file /opt/boe-demo/claves.env"
+                      " -f despliegue/docker-compose.demo.yml -f despliegue/compose.aws.yml")
+CLOUDWATCH = " -f despliegue/compose.cloudwatch.yml"
+
+
+def de_compose(llamadas: list[str]) -> list[str]:
+    """Las llamadas a `docker compose` del arranque, sin la comprobación de la instalación."""
+    return [linea for linea in llamadas
+            if linea.startswith("docker compose ") and linea != "docker compose version"]
 
 
 def test_un_arranque_normal_reintenta_el_pull_y_deja_listo(tmp_path):
@@ -153,7 +175,7 @@ def test_un_arranque_normal_reintenta_el_pull_y_deja_listo(tmp_path):
     assert r["listo"]
     llamadas = r["llamadas"][0]
     assert len(con(llamadas, f"ollama pull {infra.MODELO_BASE}")) == 2
-    assert "falló (1/5): docker compose" in r["registro"]
+    assert ("falló (1/5): /opt/boe-demo/repo/despliegue/aws/compose.sh exec -T ollama ollama pull" in r["registro"])
     assert "falló (2/5)" not in r["registro"]
     # Lo que instala, lo que baja de S3 y el horneado, una vez cada uno.
     assert len(con(llamadas, "apt-get -o DPkg::Lock::Timeout=600 install")) == 1
@@ -206,3 +228,22 @@ def test_correrlo_otra_vez_no_baja_ni_clona_lo_que_ya_tiene(tmp_path):
     assert not con(segunda, "apt-get")
     assert not con(segunda, "ollama create")
 
+
+def test_un_arranque_nuevo_enciende_el_interruptor_y_compose_lo_lee(tmp_path):
+    r = arrancar(tmp_path, "normal")
+    assert r["rc"] == [0]
+    assert r["cloudwatch"] == "si\n"
+    llamadas = de_compose(r["llamadas"][0])
+    assert llamadas and all(linea.startswith(COMPOSE_DE_LA_DEMO + CLOUDWATCH + " ")
+                            for linea in llamadas)
+    assert "BOE_DEMO_REGION=eu-west-1" in r["claves"].splitlines()
+
+
+def test_un_interruptor_apagado_se_respeta_y_compose_no_anade_cloudwatch(tmp_path):
+    r = arrancar(tmp_path, "interruptor_no")
+    assert r["rc"] == [0]
+    assert r["listo"]
+    assert r["cloudwatch"] == "no\n"
+    llamadas = de_compose(r["llamadas"][0])
+    assert llamadas and all(linea.startswith(COMPOSE_DE_LA_DEMO + " ")
+                            and CLOUDWATCH not in linea for linea in llamadas)
