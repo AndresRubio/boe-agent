@@ -107,18 +107,101 @@ def politica_base(arn_secreto: str, arn_base: str) -> str:
     })
 
 
-CONFIANZA_EC2 = json.dumps({
-    "Version": "2012-10-17",
-    "Statement": [{
-        "Effect": "Allow",
-        "Principal": {"Service": "ec2.amazonaws.com"},
-        "Action": "sts:AssumeRole",
-    }],
-})
+def confianza(servicio: str) -> str:
+    """La política de confianza de un rol que sólo asume `servicio`."""
+    return json.dumps({
+        "Version": "2012-10-17",
+        "Statement": [{
+            "Effect": "Allow",
+            "Principal": {"Service": servicio},
+            "Action": "sts:AssumeRole",
+        }],
+    })
+
+
+CONFIANZA_EC2 = confianza("ec2.amazonaws.com")
+
+#: Lo que RDS emite cuando arranca una base que lleva 7 días parada (diseño
+#: 2026-10-29-demo-aws-rds §1.1). Un arranque de una persona o del primer arranque es
+#: otro aviso, y la vigía no lo mira.
+EVENTO_SIETE_DIAS = "RDS-EVENT-0154"
+
+
+def patron_siete_dias(arn_base: str) -> str:
+    """El patrón de EventBridge: sólo ese aviso y sólo de esa base."""
+    return json.dumps({"source": ["aws.rds"], "detail-type": ["RDS DB Instance Event"],
+                       "resources": [arn_base], "detail": {"EventID": [EVENTO_SIETE_DIAS]}})
+
+
+def maquina_vigia(id_base: str, id_instancia: str) -> str:
+    """La máquina de Step Functions que vuelve a parar la base que AWS arrancó a los 7 días
+    (diseño 2026-10-29-demo-aws-rds §3). Espera a que esté disponible, porque sólo una base
+    disponible se puede parar, y entonces mira la instancia: si está en marcha o arrancando,
+    la deja, para no quitarle la base a una demo que se encendió mientras esperaba.
+
+    Por qué un tope de 6 h: una base que no llega a disponible no deja la máquina dando
+    vueltas, y gastando transiciones, para siempre. Los campos de RDS van con los nombres del
+    SDK de Step Functions (`DbInstanceIdentifier`), no con los de la API de RDS."""
+    return json.dumps({
+        "Comment": "boe-demo: vuelve a parar la base que AWS arrancó a los 7 días",
+        "TimeoutSeconds": 6 * 3600,
+        "StartAt": "Esperar",
+        "States": {
+            "Esperar": {"Type": "Wait", "Seconds": 60, "Next": "Base"},
+            "Base": {
+                "Type": "Task", "Resource": "arn:aws:states:::aws-sdk:rds:describeDBInstances",
+                "Parameters": {"DbInstanceIdentifier": id_base},
+                "ResultSelector": {"estado.$": "$.DbInstances[0].DbInstanceStatus"},
+                "Next": "Disponible"},
+            "Disponible": {
+                "Type": "Choice",
+                "Choices": [{"Variable": "$.estado", "StringEquals": "available",
+                             "Next": "Instancia"}],
+                "Default": "Esperar"},
+            "Instancia": {
+                "Type": "Task", "Resource": "arn:aws:states:::aws-sdk:ec2:describeInstances",
+                "Parameters": {"InstanceIds": [id_instancia]},
+                "ResultSelector": {"estado.$": "$.Reservations[0].Instances[0].State.Name"},
+                "Next": "Encendida"},
+            "Encendida": {
+                "Type": "Choice",
+                "Choices": [{"Or": [
+                    {"Variable": "$.estado", "StringEquals": "running"},
+                    {"Variable": "$.estado", "StringEquals": "pending"}],
+                    "Next": "Dejarla"}],
+                "Default": "Parar"},
+            "Parar": {
+                "Type": "Task", "Resource": "arn:aws:states:::aws-sdk:rds:stopDBInstance",
+                "Parameters": {"DbInstanceIdentifier": id_base}, "End": True},
+            "Dejarla": {"Type": "Succeed"},
+        },
+    })
+
+
+def politica_vigia(arn_base: str) -> str:
+    """La máquina ve y para esa base, y ve instancias (`DescribeInstances` no admite recurso)."""
+    return json.dumps({
+        "Version": "2012-10-17",
+        "Statement": [
+            {"Effect": "Allow", "Action": ["rds:DescribeDBInstances", "rds:StopDBInstance"],
+             "Resource": arn_base},
+            {"Effect": "Allow", "Action": "ec2:DescribeInstances", "Resource": "*"},
+        ],
+    })
+
+
+def politica_avisos(arn_maquina: str) -> str:
+    """EventBridge sólo arranca esa máquina."""
+    return json.dumps({
+        "Version": "2012-10-17",
+        "Statement": [{"Effect": "Allow", "Action": "states:StartExecution",
+                       "Resource": arn_maquina}],
+    })
 
 
 def crear(a: Ajustes, region: str) -> dict[str, pulumi.Output]:
-    """Declara los recursos y devuelve las salidas `idInstancia`, `bucket` e `idBase`.
+    """Declara los recursos y devuelve las salidas `idInstancia`, `bucket`, `idBase` y
+    `maquinaVigia`.
 
     Por qué la instancia depende de los dos objetos y de los dos permisos del rol:
     su primer arranque descarga los objetos con ese rol, y sin ellos fallaría al
@@ -202,6 +285,22 @@ def crear(a: Ajustes, region: str) -> dict[str, pulumi.Output]:
         opts=pulumi.ResourceOptions(depends_on=[codigo, volcado, anexo, lectura, lectura_base],
                                     ignore_changes=["ami"]))
 
+    # La vigía (diseño 2026-10-29-demo-aws-rds §3): AWS arranca una base parada a los 7
+    # días, y esto la vuelve a parar si la demo no está encendida.
+    rol_vigia = aws.iam.Role("vigia", assume_role_policy=confianza("states.amazonaws.com"))
+    aws.iam.RolePolicy("vigia", role=rol_vigia.id, policy=base.arn.apply(politica_vigia))
+    maquina = aws.sfn.StateMachine(
+        "vigia", role_arn=rol_vigia.arn,
+        definition=pulumi.Output.all(base.identifier, instancia.id).apply(
+            lambda v: maquina_vigia(v[0], v[1])))
+    regla = aws.cloudwatch.EventRule(
+        "siete-dias", description="boe-demo: RDS arrancó la base a los 7 días parada",
+        event_pattern=base.arn.apply(patron_siete_dias))
+    rol_avisos = aws.iam.Role("avisos", assume_role_policy=confianza("events.amazonaws.com"))
+    aws.iam.RolePolicy("avisos", role=rol_avisos.id, policy=maquina.arn.apply(politica_avisos))
+    aws.cloudwatch.EventTarget("siete-dias", rule=regla.name, arn=maquina.arn,
+                               role_arn=rol_avisos.arn)
+
     # Por qué sin créditos: en el plan gratuito el gasto se paga con créditos, y con
     # ellos dentro el coste neto queda en 0 y el presupuesto no avisaría nunca.
     aws.budgets.Budget(
@@ -212,4 +311,5 @@ def crear(a: Ajustes, region: str) -> dict[str, pulumi.Output]:
             threshold_type="PERCENTAGE", subscriber_email_addresses=[a.correo_avisos])
             for umbral in UMBRALES])
 
-    return {"idInstancia": instancia.id, "bucket": bucket.bucket, "idBase": base.identifier}
+    return {"idInstancia": instancia.id, "bucket": bucket.bucket, "idBase": base.identifier,
+            "maquinaVigia": maquina.arn}

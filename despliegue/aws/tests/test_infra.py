@@ -19,6 +19,14 @@ PRESUPUESTO = ("aws:budgets/budget:Budget", "mensual")
 BASE = ("aws:rds/instance:Instance", "base")
 GRUPO_BASE = ("aws:ec2/securityGroup:SecurityGroup", "solo-instancia")
 POLITICA_BASE = ("aws:iam/rolePolicy:RolePolicy", "base")
+ROL_VIGIA = ("aws:iam/role:Role", "vigia")
+POLITICA_VIGIA = ("aws:iam/rolePolicy:RolePolicy", "vigia")
+MAQUINA = ("aws:sfn/stateMachine:StateMachine", "vigia")
+REGLA = ("aws:cloudwatch/eventRule:EventRule", "siete-dias")
+DESTINO = ("aws:cloudwatch/eventTarget:EventTarget", "siete-dias")
+ROL_AVISOS = ("aws:iam/role:Role", "avisos")
+POLITICA_AVISOS = ("aws:iam/rolePolicy:RolePolicy", "avisos")
+VIGIA = (ROL_VIGIA, POLITICA_VIGIA, MAQUINA, REGLA, DESTINO, ROL_AVISOS, POLITICA_AVISOS)
 
 
 def test_declara_exactamente_los_recursos_del_diseno(recursos):
@@ -27,7 +35,7 @@ def test_declara_exactamente_los_recursos_del_diseno(recursos):
         ("aws:s3/bucketObjectv2:BucketObjectv2", "codigo"),
         ("aws:s3/bucketObjectv2:BucketObjectv2", "volcado"),
         ROL, ANEXO, POLITICA, PERFIL, GRUPO, INSTANCIA, PRESUPUESTO,
-        GRUPO_BASE, BASE, POLITICA_BASE])
+        GRUPO_BASE, BASE, POLITICA_BASE, *VIGIA])
 
 
 def test_el_grupo_no_tiene_ninguna_entrada(recursos):
@@ -164,3 +172,81 @@ def test_el_script_de_la_instancia_lleva_la_base_y_su_clave(recursos):
     assert 'BASE="base-prueba.abc.eu-west-1.rds.amazonaws.com"' in script
     assert 'ID_BASE="base-prueba"' in script
     assert f'SECRETO="{SECRETO_FALSO}"' in script
+
+
+def cumple(regla: dict, entrada: dict) -> bool:
+    """Si `entrada` cumple una regla de un Choice: un StringEquals o un Or de ellos."""
+    if "Or" in regla:
+        return any(cumple(r, entrada) for r in regla["Or"])
+    return entrada[regla["Variable"].removeprefix("$.")] == regla["StringEquals"]
+
+
+def recorrer(definicion: dict, estados_base: list[str], estado_instancia: str) -> list[str]:
+    """Los estados por los que pasa la máquina, con respuestas de mentira: la base contesta
+    `estados_base` en orden (el último se repite) y la instancia, `estado_instancia`. Entiende
+    lo que la máquina usa: Wait, Task con ResultSelector de un campo, Choice con StringEquals
+    y Or, Succeed y End."""
+    camino, nombre, entrada, respuestas = [], definicion["StartAt"], {}, list(estados_base)
+    for _ in range(200):
+        camino.append(nombre)
+        estado = definicion["States"][nombre]
+        if estado["Type"] == "Succeed" or estado.get("End"):
+            return camino
+        if estado["Type"] == "Task":
+            if "describeDBInstances" in estado["Resource"]:
+                entrada = {"estado": respuestas.pop(0) if len(respuestas) > 1 else respuestas[0]}
+            elif "describeInstances" in estado["Resource"]:
+                entrada = {"estado": estado_instancia}
+        if estado["Type"] == "Choice":
+            nombre = next((r["Next"] for r in estado["Choices"] if cumple(r, entrada)),
+                          estado["Default"])
+        else:
+            nombre = estado["Next"]
+    raise AssertionError(f"la máquina no termina: {camino[-10:]}")
+
+
+def test_la_regla_solo_mira_el_arranque_a_los_7_dias_de_esa_base(recursos):
+    assert json.loads(recursos[REGLA]["eventPattern"]) == {
+        "source": ["aws.rds"], "detail-type": ["RDS DB Instance Event"],
+        "resources": ["arn:prueba:base"], "detail": {"EventID": ["RDS-EVENT-0154"]}}
+    assert recursos[DESTINO]["arn"] == "arn:prueba:vigia"
+    assert recursos[DESTINO]["roleArn"] == "arn:prueba:avisos"
+
+
+@pytest.mark.parametrize(("estados_base", "instancia", "final"), [
+    (["available"], "stopped", "Parar"),
+    (["starting", "starting", "available"], "stopped", "Parar"),
+    (["available"], "running", "Dejarla"),
+    (["available"], "pending", "Dejarla"),
+    (["starting", "available"], "stopping", "Parar"),
+])
+def test_la_maquina_para_la_base_solo_si_la_demo_no_esta_encendida(
+        recursos, estados_base, instancia, final):
+    definicion = json.loads(recursos[MAQUINA]["definition"])
+    camino = recorrer(definicion, estados_base, instancia)
+    assert camino[-1] == final
+    # La instancia se mira cuando la base ya está disponible, justo antes de parar.
+    assert camino[-3:-1] == ["Instancia", "Encendida"]
+
+
+def test_la_maquina_habla_de_esa_base_y_esa_instancia_y_se_rinde_a_las_6_horas(recursos):
+    definicion = json.loads(recursos[MAQUINA]["definition"])
+    estados = definicion["States"]
+    assert estados["Base"]["Parameters"] == {"DbInstanceIdentifier": "base-prueba"}
+    assert estados["Parar"]["Parameters"] == {"DbInstanceIdentifier": "base-prueba"}
+    assert estados["Instancia"]["Parameters"] == {"InstanceIds": ["demo-id"]}
+    assert definicion["TimeoutSeconds"] == 6 * 3600
+    assert recursos[MAQUINA]["roleArn"] == "arn:prueba:vigia"
+
+
+def test_cada_rol_de_la_vigia_hace_justo_su_parte(recursos):
+    assert json.loads(recursos[ROL_VIGIA]["assumeRolePolicy"])["Statement"][0]["Principal"] == {
+        "Service": "states.amazonaws.com"}
+    assert json.loads(recursos[POLITICA_VIGIA]["policy"])["Statement"] == [
+        {"Effect": "Allow", "Action": ["rds:DescribeDBInstances", "rds:StopDBInstance"],
+         "Resource": "arn:prueba:base"},
+        {"Effect": "Allow", "Action": "ec2:DescribeInstances", "Resource": "*"}]
+    assert json.loads(recursos[ROL_AVISOS]["assumeRolePolicy"])["Statement"][0]["Principal"] == {
+        "Service": "events.amazonaws.com"}
+    assert json.loads(recursos[POLITICA_AVISOS]["policy"])["Statement"] == [
+        {"Effect": "Allow", "Action": "states:StartExecution", "Resource": "arn:prueba:vigia"}]
