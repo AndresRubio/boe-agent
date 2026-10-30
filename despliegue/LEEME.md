@@ -130,4 +130,4 @@ Ollama: `curl -s http://localhost:11434/api/generate -d '{"model":"boe-demo-gemm
 ## En AWS
 
 La misma demo en una instancia del plan gratuito, con qwen2.5-coder 3b en lugar de gemma4 y
-`compose.aws.yml` encima de este compose: `despliegue/aws/LEEME.md`.
+`compose.aws.yml` encima de este compose (y, con el interruptor del registro, `compose.cloudwatch.yml`): `despliegue/aws/LEEME.md`.
