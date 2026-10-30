@@ -285,13 +285,18 @@ despliegue/aws/demo.sh estado         # el interruptor y con qué registra la we
 Cambiarlo recrea la web: un minuto sin contestar, o unos 4 si Ollama había sacado el modelo de
 memoria. No lo cambies en mitad de una demo. Aguanta `apagar` y `encender`. Con el interruptor
 en `no`, el registro se queda en la instancia (5 ficheros de 10 MB) y `registro` lo enseña
-igual. La primera vez, `pulumi up` antes que nada: una instancia arrancada con un código
-anterior no tiene `compose.sh`, y `cloudwatch` se niega diciéndolo.
+igual. `cloudwatch` necesita la instancia en marcha (`demo.sh encender` primero).
 
-Si `eventos` no enseña nada nuevo con el interruptor en `si`, Docker no puede escribir en el
-grupo: la web sigue contestando y esas líneas se pierden. En una sesión en la instancia (como
-en *Medir*), `journalctl -u docker | grep awslogs` dice por qué, y `demo.sh cloudwatch no`
-corta los reintentos.
+Antes de usar estas órdenes por primera vez hacen falta `preparar.sh` y `pulumi up` (*Cambiar
+el código*), que reemplaza la instancia. Una instancia arrancada con un código anterior no
+tiene `compose.sh`: `cloudwatch` se niega diciéndolo, `estado` dice `desconocido (la instancia
+no tiene compose.sh)` y `registro` no enseña la parte de la web. Con un stack anterior,
+`eventos` no encuentra la salida `grupoRegistro`.
+
+Si `eventos` no enseña nada nuevo con el interruptor en `si`, aunque la web esté recibiendo
+peticiones, Docker no puede escribir en el grupo: la web sigue contestando y esas líneas se
+pierden. En una sesión en la instancia (como en *Medir*), `journalctl -u docker | grep awslogs`
+dice por qué, y `demo.sh cloudwatch no` corta los reintentos.
 
 ## Si el primer arranque se para
 
@@ -308,6 +313,12 @@ cloud-init status                    # tiene que decir done o error, no running
 systemd-run /bin/bash /var/lib/cloud/instance/user-data.txt
 tail -f /var/log/boe-demo.log        # escribe ahí, no en pantalla; Ctrl-C deja de mirar
 ```
+
+**Si lo que falló fue `awslogs`** (el `docker.io` de Ubuntu sin el driver, o una opción que
+el driver rechaza): el arranque se para en el paso `run --rm … comandos.modelfile` o en el
+`up -d web`, y `registro` enseña un error de Docker que nombra `awslogs`. Pon el interruptor
+en `no` (`despliegue/aws/demo.sh cloudwatch no`) y corre el arranque otra vez como arriba:
+crea la web con el registro local.
 
 **Si lo que falló fue la restauración de la copia** (el registro acaba en `web no dijo
 'listo'` o en un error de `up --wait` sobre db, y `$C logs db` muestra el de `pg_restore`),
