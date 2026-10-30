@@ -44,15 +44,20 @@ def nube(tmp_path):
     """Un `pulumi` y un `aws` de mentira delante en el PATH; `$SSM` dice qué contesta
     send-command (`bien`, `sin_registrar`, `denegado`, `lento`: sin registrar las dos
     primeras veces y después la instancia contesta `Failed`, o `ejecutar`: corre la orden
-    con `sh`, con `demo.instancia` en lugar de `/var/log` y de `/opt/boe-demo/repo`), y
-    `sleep` no espera. Cada `aws` apunta en `$LLAMADAS.paginador` el `AWS_PAGER` que ve."""
+    con `sh`, con `demo.instancia` en lugar de `/var/log` y de `/opt/boe-demo`, y contesta
+    `Failed` si la orden sale con otro código que 0). En `demo.instancia` está el
+    `compose.sh` de verdad, y `BOE_DEMO_RAIZ` lo apunta ahí. El `docker` de mentira da un
+    contenedor para `ps -a -q web` si existe `web-creada`, y para `inspect` el contenido de
+    `driver`. `sleep` no espera. Cada `aws` apunta en `$LLAMADAS.paginador` el `AWS_PAGER`
+    que ve."""
     stubs = tmp_path / "stubs"
     stubs.mkdir()
     orden(stubs, "pulumi", 'case "${@: -1}" in idInstancia) echo i-0prueba ;;'
-                           ' region) echo eu-west-1 ;; esac\n')
+                           ' region) echo eu-west-1 ;;'
+                           ' grupoRegistro) echo /prueba/grupo-del-stack ;; esac\n')
     orden(stubs, "aws", f'''echo "[${{AWS_PAGER-sin definir}}]" >>"$LLAMADAS.paginador"
 case "$*" in
-  *describe-instances*) echo running ;;
+  *describe-instances*) echo "${{ESTADO_EC2:-running}}" ;;
   *send-command*)
     case "$SSM" in
       sin_registrar) echo "{SIN_REGISTRAR}" >&2; exit 254 ;;
@@ -63,25 +68,38 @@ case "$*" in
       ejecutar)
         while [ "$1" != --parameters ]; do shift; done
         a=$(python3 -c 'import json, sys; print(json.loads(sys.argv[1])["commands"][0])' "$2")
-        a=$(printf '%s' "$a" | sed "s|/var/log|$INSTANCIA|; s|/opt/boe-demo/repo|$INSTANCIA|")
-        sh -c "$a" >"$LLAMADAS.salida" 2>&1 ;;
+        a=$(printf '%s' "$a" | sed "s|/var/log|$INSTANCIA|g; s|/opt/boe-demo|$INSTANCIA|g")
+        rc=0; sh -c "$a" >"$LLAMADAS.salida" 2>&1 || rc=$?
+        echo "$rc" >"$LLAMADAS.rc" ;;
     esac
     echo cmd-1 ;;
   *get-command-invocation*)
     if [ "$SSM" = lento ]; then printf 'Failed\\t\\n'; exit 0; fi
-    if [ "$SSM" = ejecutar ]; then printf 'Success\\t'; cat "$LLAMADAS.salida"; exit 0; fi
+    if [ "$SSM" = ejecutar ]; then
+      if [ "$(cat "$LLAMADAS.rc")" = 0 ]; then printf 'Success\\t'; else printf 'Failed\\t'; fi
+      cat "$LLAMADAS.salida"; exit 0
+    fi
     printf 'Success\\tprimer arranque: terminado\\n' ;;
 esac
 ''')
     orden(stubs, "sleep", "")
-    orden(stubs, "docker", 'echo "web  | modelo listo"\n')
+    orden(stubs, "docker", '''case "$*" in
+  *" ps -a -q web") if [ -f "$INSTANCIA/web-creada" ]; then echo c0ffee; fi ;;
+  "inspect "*) cat "$INSTANCIA/driver" ;;
+  *" up -d web") ;;
+  *) echo "web  | modelo listo" ;;
+esac
+''')
     llamadas = tmp_path / "llamadas"
     instancia = tmp_path / "instancia"
     instancia.mkdir()
+    (instancia / "repo" / "despliegue" / "aws").mkdir(parents=True)
+    shutil.copy(AQUI / "compose.sh", instancia / "repo" / "despliegue" / "aws" / "compose.sh")
 
-    def demo(*argumentos, ssm="bien"):
+    def demo(*argumentos, ssm="bien", ec2="running"):
         entorno = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}",
-                   "LLAMADAS": str(llamadas), "SSM": ssm, "INSTANCIA": str(instancia)}
+                   "LLAMADAS": str(llamadas), "SSM": ssm, "INSTANCIA": str(instancia),
+                   "BOE_DEMO_RAIZ": str(instancia), "ESTADO_EC2": ec2}
         return subprocess.run([str(AQUI / "demo.sh"), *argumentos], capture_output=True,
                               text=True, env=entorno, timeout=60)
 
@@ -177,6 +195,13 @@ PROGRESO = ["pulling manifest", "pulling 5a3e1f: 100% ▕███████�
             "verifying sha256 digest", "writing manifest"]
 
 
+def compose_en(instancia: Path, *, cloudwatch: bool) -> str:
+    """La llamada a docker que hace `compose.sh` en la instancia de mentira, sin la orden."""
+    base = (f"docker compose --env-file {instancia}/claves.env"
+            " -f despliegue/docker-compose.demo.yml -f despliegue/compose.aws.yml")
+    return base + (" -f despliegue/compose.cloudwatch.yml" if cloudwatch else "")
+
+
 def test_registro_quita_el_progreso_de_ollama_pull_antes_de_las_50_lineas(nube):
     pasos = [f"paso {n}" for n in range(1, 61)]
     (nube.instancia / "boe-demo.log").write_text(
@@ -191,6 +216,33 @@ def test_registro_con_solo_progreso_no_falla_y_sigue_con_la_web(nube):
     r = nube("registro", ssm="ejecutar")
     assert r.returncode == 0, r.stderr
     assert r.stdout.splitlines() == ["Success\tweb  | modelo listo"]
+
+
+def test_registro_pide_la_web_a_compose_sh(nube):
+    # Por la orden de la instancia, que lee el interruptor (sin fichero: si).
+    (nube.instancia / "boe-demo.log").write_text("paso 1\n")
+    r = nube("registro", ssm="ejecutar")
+    assert r.returncode == 0, r.stderr
+    assert (compose_en(nube.instancia, cloudwatch=True) + " logs --tail 50 web"
+            in nube.llamadas.read_text().splitlines())
+
+
+def test_eventos_sigue_el_grupo_del_stack_desde_hace_una_hora(nube):
+    r = nube("eventos")
+    assert r.returncode == 0, r.stderr
+    llamadas = nube.llamadas.read_text().splitlines()
+    assert ("aws --region eu-west-1 logs tail /prueba/grupo-del-stack --follow --since 1h"
+            " --format short") in llamadas
+    # Lee CloudWatch: no pregunta por la instancia, así que vale con ella parada.
+    assert not [linea for linea in llamadas if "ec2 " in linea or "ssm " in linea]
+
+
+def test_eventos_acepta_otro_desde(nube):
+    r = nube("eventos", "2d")
+    assert r.returncode == 0, r.stderr
+    assert [linea for linea in nube.llamadas.read_text().splitlines() if "logs tail" in linea] == [
+        "aws --region eu-west-1 logs tail /prueba/grupo-del-stack --follow --since 2d"
+        " --format short"]
 
 
 @pytest.fixture

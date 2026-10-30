@@ -6,13 +6,15 @@
 #   estado            si está en marcha y si su primer arranque terminó
 #   tunel [puerto]    http://localhost:<puerto> (8080 por defecto) -> su 127.0.0.1:8000
 #   registro          las últimas líneas del arranque y de la web
+#   eventos [desde]   el registro de la web en CloudWatch, en vivo (desde 1h por defecto)
 set -euo pipefail
 # Sin paginador: la CLI de AWS pasa su salida por `less` y `registro` se quedaba en él.
 export AWS_PAGER=""
 USO="uso: demo.sh encender | apagar | estado | tunel [puerto-local] | registro"
+USO+=" | eventos [desde]"
 if [ $# -lt 1 ]; then echo "$USO" >&2; exit 2; fi
 case "$1" in
-  encender | apagar | estado | tunel | registro) ;;
+  encender | apagar | estado | tunel | registro | eventos) ;;
   *) echo "$USO" >&2; exit 2 ;;
 esac
 # Por qué aquí y no en `tunel`: como el uso, un puerto mal escrito se dice antes de
@@ -34,8 +36,10 @@ cd "$(dirname "$0")"
 # worktree no habría ninguno.
 ID=$(pulumi stack output --stack demo idInstancia)
 REGION=$(pulumi stack output --stack demo region)
-COMPOSE="docker compose --env-file /opt/boe-demo/claves.env"
-COMPOSE+=" -f despliegue/docker-compose.demo.yml -f despliegue/compose.aws.yml"
+# La orden de compose de la instancia, la única (diseño 2026-10-29-registro-cloudwatch §5):
+# lee el interruptor de CloudWatch, y un `up` con otros ficheros recrearía la web con otro
+# registro.
+COMPOSE=/opt/boe-demo/repo/despliegue/aws/compose.sh
 
 aws_() { aws --region "$REGION" "$@"; }
 
@@ -123,6 +127,12 @@ case "$1" in
     # registro, y así las 50 líneas son pasos. Que grep -v salga con 1 si no deja ninguna no
     # importa: allí no hay pipefail y la tubería sale con lo que diga tail.
     SIN_PROGRESO="grep -v -E 'pulling|verifying sha256|writing manifest' /var/log/boe-demo.log"
-    remoto "$SIN_PROGRESO | tail -n 50; cd /opt/boe-demo/repo && $COMPOSE logs --tail 50 web"
+    remoto "$SIN_PROGRESO | tail -n 50; $COMPOSE logs --tail 50 web"
+    ;;
+  eventos)
+    # Por qué aquí y no arriba con la instancia: un stack anterior al registro en CloudWatch
+    # no tiene esa salida, y leerla arriba rompería todas las órdenes hasta el `pulumi up`.
+    GRUPO=$(pulumi stack output --stack demo grupoRegistro)
+    aws_ logs tail "$GRUPO" --follow --since "${2:-1h}" --format short
     ;;
 esac
