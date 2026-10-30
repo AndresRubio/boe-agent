@@ -5,7 +5,9 @@ alguna prueba lo notó.
         [--objetivo TEXTO] -- <argumentos de pytest>
 
 Salida 0 si la mutación queda atrapada, 1 si sobrevive, 2 si la comprobación no
-prueba nada. Sólo biblioteca estándar.
+prueba nada; el veredicto es la última línea. Un FICHERO de otro proyecto del repo
+(`despliegue/aws`, con su pyproject.toml) corre el pytest de ese proyecto, en su
+carpeta: las rutas de pytest son las de allí. Sólo biblioteca estándar.
 """
 
 from dataclasses import dataclass
@@ -67,6 +69,24 @@ def _mutado(original: bytes, viejo: bytes, nuevo: bytes, ocurrencia: int | None)
     return original[:posicion] + nuevo + original[posicion + len(viejo) :]
 
 
+def proyecto_de(ruta: Path, raiz: Path) -> Path:
+    """La carpeta del pyproject.toml más cercano a `ruta` por debajo de `raiz`, o `raiz`."""
+    for carpeta in ruta.parents:
+        if carpeta == raiz or raiz not in carpeta.parents:
+            return raiz
+        if (carpeta / "pyproject.toml").is_file():
+            return carpeta
+    return raiz
+
+
+def orden_de_pytest(proyecto: Path, raiz: Path) -> list[str]:
+    """Cómo correr pytest en `proyecto`. Por qué uv fuera de la raíz: el Python de la raíz
+    no tiene las dependencias de otro proyecto (pulumi, en `despliegue/aws`)."""
+    if proyecto == raiz:
+        return [sys.executable, "-m", "pytest"]
+    return ["uv", "--directory", str(proyecto), "run", "--frozen", "python", "-m", "pytest"]
+
+
 def mutar(
     fichero: Path | str,
     viejo: str,
@@ -78,7 +98,13 @@ def mutar(
     raiz: Path = RAIZ,
 ) -> Resultado:
     """Cambia `viejo` por `nuevo` en `fichero`, corre pytest y deja el fichero igual."""
-    ruta = raiz / fichero
+    raiz = raiz.resolve()
+    ruta = (raiz / fichero).resolve()
+    proyecto = proyecto_de(ruta, raiz)
+    entorno = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    if proyecto != raiz:
+        # El entorno de la raíz, activo si mutar corre con `uv run`, no es el del proyecto.
+        entorno.pop("VIRTUAL_ENV", None)
     estado = ruta.stat()  # antes de leer: leer ya mueve el atime
     original = ruta.read_bytes()
     mutado = _mutado(original, viejo.encode(), nuevo.encode(), ocurrencia)
@@ -92,9 +118,9 @@ def mutar(
         os.utime(ruta, ns=(estado.st_atime_ns, estado.st_mtime_ns + 2_000_000_000))
         try:
             proceso = subprocess.run(
-                [sys.executable, "-m", "pytest", *argumentos_pytest, f"--junitxml={xml}"],
-                cwd=raiz,
-                env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+                [*orden_de_pytest(proyecto, raiz), *argumentos_pytest, f"--junitxml={xml}"],
+                cwd=proyecto,
+                env=entorno,
                 capture_output=True,
                 text=True,
             )
@@ -149,11 +175,12 @@ def main(argv: list[str] | None = None) -> int:
         ocurrencia=args.ocurrencia, objetivo=args.objetivo,
         argumentos_pytest=de_pytest, raiz=args.raiz,
     )
-    print(f"{resultado.veredicto}: {resultado.motivo}")
+    # Por qué el veredicto al final: quien lee la salida con `tail` se queda con él.
     for id_ in resultado.fallidas:
         print(f"  {id_}")
     if resultado.veredicto == NO_PRUEBA_NADA and resultado.salida:
         print("\n".join(resultado.salida.splitlines()[-15:]))
+    print(f"{resultado.veredicto}: {resultado.motivo}")
     return resultado.codigo_de_salida
 
 

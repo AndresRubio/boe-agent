@@ -229,3 +229,53 @@ def test_la_orden_de_consola_devuelve_el_codigo_del_veredicto(tmp_path):
     assert (atrapada.returncode, sobrevive.returncode, nada.returncode) == (0, 1, 2)
     assert "atrapada" in atrapada.stdout and "test_dos_mas_uno" in atrapada.stdout
     assert "sobrevive" in sobrevive.stdout and "no_prueba_nada" in nada.stdout
+
+
+def test_el_veredicto_es_la_ultima_linea(tmp_path):
+    # Quien lee la salida con `tail` se queda con el veredicto, haya ids o salida de pytest.
+    proyecto(tmp_path)
+
+    def ultima(viejo: str, nuevo: str, *extra: str) -> str:
+        salida = subprocess.run(
+            [
+                sys.executable, "-m", "tests.apoyo.mutar", "suma.py", viejo, nuevo,
+                "--raiz", str(tmp_path), "--", *pytest_de(tmp_path, *extra),
+            ],
+            cwd=modulo_mutar.RAIZ, capture_output=True, text=True,
+        ).stdout
+        return salida.splitlines()[-1]
+
+    assert ultima("return a + b\n", "return a - b\n") == "atrapada: 1 prueba(s) en rojo"
+    assert ultima("return a + b\n", "return a - b\n", "-k", "no_existe").startswith(
+        "no_prueba_nada: ")
+
+
+def test_un_fichero_de_un_subproyecto_corre_pytest_en_su_carpeta(tmp_path, monkeypatch):
+    # Como `despliegue/aws`: su propio pyproject.toml, y las rutas de pytest son las de allí.
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    (sub / "pyproject.toml").write_text('[project]\nname = "sub"\nversion = "0"\n')
+    proyecto(sub)
+    vistos = []
+
+    def orden(carpeta: Path, raiz: Path) -> list[str]:
+        vistos.append(carpeta)
+        return [sys.executable, "-m", "pytest"]
+
+    monkeypatch.setattr(modulo_mutar, "orden_de_pytest", orden)
+    resultado = mutar(
+        "sub/suma.py", "return a + b\n", "return a - b\n",
+        argumentos_pytest=pytest_de(sub), raiz=tmp_path,
+    )
+    assert resultado.veredicto == "atrapada", resultado.salida
+    assert vistos == [sub.resolve()]
+
+
+def test_el_subproyecto_de_aws_corre_con_su_propio_entorno():
+    raiz = modulo_mutar.RAIZ
+    aws = raiz / "despliegue" / "aws"
+    assert modulo_mutar.proyecto_de(aws / "demo.sh", raiz) == aws
+    assert modulo_mutar.proyecto_de(raiz / "src" / "boe_agent" / "pregunta" / "guarda.py", raiz) == raiz
+    assert modulo_mutar.orden_de_pytest(aws, raiz) == [
+        "uv", "--directory", str(aws), "run", "--frozen", "python", "-m", "pytest"]
+    assert modulo_mutar.orden_de_pytest(raiz, raiz) == [sys.executable, "-m", "pytest"]

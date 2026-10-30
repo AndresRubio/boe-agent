@@ -190,8 +190,11 @@ A `-m` on the command line replaces the one in `addopts`, so the smoke layer rep
   `pyproject.toml`, `uv.lock`, `migraciones/`, `src/boe_agent/datos/` or `despliegue/`
   skips the ladder and runs the full suite: data and roles that many tests read, or a
   blast radius the mirror layout cannot name. `despliegue/aws/` is also its own uv
-  project with its own suite, which neither the root suite nor CI runs: run
-  `uv run pytest` inside it too.
+  project with its own suite, which the root suite does not collect: run
+  `uv --directory despliegue/aws run pytest` too (127 tests, 40–80 s on 2026-10-30). CI
+  runs it after the root suite, with `ubuntu:latest` pulled so the boot tests run.
+  `mutar` mutates a file there through that project's own environment, with pytest paths
+  relative to `despliegue/aws`.
 - A change confined to docs and other prose runs the doc guards,
   `uv run pytest tests/guardas tests/apoyo/test_puntos_de_entrada.py` (165 tests, under
   a second): guards read `AGENTS.md`, this file and the `despliegue/` LEEMEs, and

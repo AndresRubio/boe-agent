@@ -1,7 +1,9 @@
 """El script del primer arranque (diseño 2026-10-13-demo-aws §4, §9)."""
 
+import json
 import re
 import subprocess
+import sys
 
 import pytest
 
@@ -42,6 +44,17 @@ def test_ninguna_clave_viaja_en_el_script():
     # La del administrador no se genera ni se guarda: se lee del secreto de RDS.
     assert "BOE_DEMO_CLAVE_ADMIN" not in script
     assert re.findall(r"PGPASSWORD=(\S+)", script) == ["$(printf"]
+
+
+def test_la_clave_sale_del_json_del_secreto_con_el_python_de_verdad():
+    # El arnés de Ubuntu cambia python3 por uno de mentira: aquí corre el código tal cual.
+    script = infra.renderizar_arranque(**VALORES)
+    codigos = re.findall(r"python3 -c '([^']*)'", script)
+    assert len(codigos) == 1
+    secreto = json.dumps({"username": "boe", "password": "a$b!c#d%e"})
+    salida = subprocess.run([sys.executable, "-c", codigos[0]], input=secreto,
+                            capture_output=True, text=True, check=True).stdout
+    assert salida == "a$b!c#d%e\n"
 
 
 def test_la_base_esta_lista_antes_que_la_web_y_la_huella_va_al_final():

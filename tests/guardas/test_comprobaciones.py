@@ -119,3 +119,17 @@ def test_los_tests_red_y_modelo_siguen_deseleccionados() -> None:
     config = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["tool"]
     addopts = config["pytest"]["ini_options"]["addopts"]
     assert "not red" in addopts and "not modelo" in addopts
+
+
+def test_el_flujo_corre_tambien_la_suite_de_aws_con_su_bloqueo() -> None:
+    """`despliegue/aws` es otro proyecto de uv (pulumi): la suite de la raíz no lo recoge.
+    Con `ubuntu:latest` descargada, las pruebas del arranque corren en vez de saltarse."""
+    lineas = lineas_de_comandos(FLUJO.read_text(encoding="utf-8"))
+    pasos = [
+        "- run: docker pull ubuntu:latest",
+        "- run: uv --directory despliegue/aws sync --locked",
+        "- run: uv --directory despliegue/aws run pytest",
+    ]
+    assert all(paso in lineas for paso in pasos), pasos
+    assert [lineas.index(paso) for paso in pasos] == sorted(lineas.index(paso) for paso in pasos)
+    assert "uv --directory despliegue/aws run pytest" in AGENTS.read_text(encoding="utf-8")

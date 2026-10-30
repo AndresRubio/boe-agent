@@ -1,11 +1,12 @@
 ---
 name: verify
-description: How to verify a boe-agent change at its real surfaces (the `python -m` commands and the web demo) without touching 5433's data or hitting BDNS/BOE live.
+description: How to verify a boe-agent change at its real surfaces (the `python -m` commands, the web demo, and the AWS deploy files under `despliegue/aws/`) without touching 5433's data or hitting BDNS/BOE live.
 ---
 
 # Verifying boe-agent
 
-Surfaces: the `python -m boe_agent.comandos.*` commands and the demo web app.
+Surfaces: the `python -m boe_agent.comandos.*` commands, the demo web app, and for the AWS deploy
+files their own suite (*AWS deploy files*, below).
 
 **Never run these. They send requests to BDNS or BOE, and only the owner launches them:**
 `taxonomias`, `ingesta_de_un_dia`, `barrido`, `barrido_boe`, `recogida_boe`, `conciliacion`
@@ -64,14 +65,23 @@ Before recording a unit, run `mutar` once against each new behavior's key string
 written in the same pass as its code was never seen red, and the mutation is what proves it
 bites (2026-10-28: two of that day's tests were only proven this way, after the fact).
 
-Use `tests/apoyo/mutar.py` (its line is in `AGENTS.md`'s Commands block) and keep its verdict as
-it prints it. It changes one occurrence of a string, runs the pytest arguments you give it and puts
+Use `tests/apoyo/mutar.py` (its line is in `AGENTS.md`'s Commands block) and keep its verdict, its
+last line, as it prints it. It changes one occurrence of a string, runs the pytest arguments you give it and puts
 the file back byte for byte with its mtime. It answers `no_prueba_nada` (exit 2) when the filter
 selected no test, when `--objetivo` names a test that did not run or was skipped, when the
 mutation broke collection, or when the string occurs a different number of times than asked.
 Pass `--objetivo` with the test you mean to prove. One trap it cannot see: a mutation the test
 harness itself hides, such as lowering an event to DEBUG while `tests/apoyo/registro.py`
 captures DEBUG. Mutate something the assertion reads.
+
+## AWS deploy files
+
+`despliegue/aws/` (Pulumi, the boot script, `demo.sh`) and the compose files run nowhere on this
+machine: deploying them, and every `aws` or `pulumi` command, is the owner's. Their surface is the
+AWS suite, `uv --directory despliegue/aws run pytest`, and its summary lists no skipped test (the
+boot tests skip without Docker or a local `ubuntu:latest`). `mutar` mutates a file there through
+that project's own environment, with pytest paths relative to it:
+`uv run python -m tests.apoyo.mutar despliegue/aws/demo.sh VIEJO NUEVO -- tests/test_scripts.py -q`.
 
 ## Read-only commands, straight on 5433
 

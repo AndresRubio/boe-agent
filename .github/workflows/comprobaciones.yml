@@ -21,3 +21,8 @@ jobs:
       - run: uv run ruff check
       - run: uv run mypy
       - run: uv run pytest -n auto
+      # La suite de despliegue/aws, que es otro proyecto de uv (pulumi). Con la imagen de
+      # Ubuntu descargada, sus pruebas del arranque corren en vez de saltarse.
+      - run: docker pull ubuntu:latest
+      - run: uv --directory despliegue/aws sync --locked
+      - run: uv --directory despliegue/aws run pytest

@@ -34,6 +34,7 @@ uv run pytest                                                                   
 uv run pytest -n auto                                                            # the same suite, one worker per core (pytest-xdist); never with -m red
 uv run pytest -n auto -m "not db and not red and not modelo"                     # the smoke layer: the offline tests that need no Docker, ~13 s
 uv run pytest -m red                                                             # [live] the live-API tests
+uv --directory despliegue/aws run pytest                                         # the AWS deploy suite, its own uv project (Pulumi); its boot tests need Docker and ubuntu:latest
 uv run ruff check                                                                # lint: defects only (E4/E7/E9, F, W, B), no style rules
 uv run mypy                                                                      # type check over src/ and tests/
 git config core.hooksPath .githooks                                              # runs ruff and mypy before each commit; once per clone
