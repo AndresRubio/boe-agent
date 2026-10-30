@@ -1,11 +1,19 @@
 # La demo en AWS (diseño 2026-10-13-demo-aws §4): se aplica encima de
-# docker-compose.demo.yml con `-f docker-compose.demo.yml -f compose.aws.yml`.
+# docker-compose.demo.yml. En la instancia lo hace despliegue/aws/compose.sh, que añade
+# compose.cloudwatch.yml detrás si el interruptor del registro lo pide.
 # Añade el Ollama de la instancia, que en el Mac es el de la máquina, y las
 # reglas de reinicio. Ningún puerto sale de 127.0.0.1: la instancia no tiene
 # ninguna entrada y se llega por un túnel de SSM.
 services:
   db:
     restart: unless-stopped
+    # Docker no rota su registro por defecto: 5 ficheros de 10 MB por contenedor (diseño
+    # 2026-10-29-registro-cloudwatch DC-6). compose.cloudwatch.yml cambia el de web.
+    logging: &rotado
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
     # Se funde con el healthcheck del fichero base (su `test` sigue). Por qué: allí
     # 60 intentos de 5 s dan unos 5 min, y restaurar la copia en la instancia tarda
     # más; los fallos dentro de start_period no cuentan, y `up --wait` espera 15 min.
@@ -14,6 +22,7 @@ services:
   ollama:
     # La versión medida en el Mac (2026-10-06-demo-latencia.md).
     image: ollama/ollama:0.35.1
+    logging: *rotado
     volumes:
       - ollama_modelos:/root/.ollama
     mem_limit: 4g
@@ -24,6 +33,7 @@ services:
       retries: 30
     restart: unless-stopped
   web:
+    logging: *rotado
     environment:
       BOE_DEMO_MODELO_URL: http://ollama:11434
     depends_on:

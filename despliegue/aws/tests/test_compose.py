@@ -1,6 +1,7 @@
-"""La composición de la demo en AWS: el fichero base más `compose.aws.yml`
-(diseño 2026-10-13-demo-aws §4, §9). Sólo `docker compose config`: lee y funde
-los ficheros, no arranca nada ni descarga ninguna imagen."""
+"""La composición de la demo en AWS: el fichero base más `compose.aws.yml`, con y sin
+`compose.cloudwatch.yml` (diseño 2026-10-13-demo-aws §4, §9; diseño 2026-10-29-registro-cloudwatch
+§5, §8). Sólo `docker compose config`: lee y funde los ficheros, no arranca nada ni descarga
+ninguna imagen."""
 
 import json
 import shutil
@@ -17,16 +18,33 @@ GIB = 1024**3
 pytestmark = pytest.mark.skipif(shutil.which("docker") is None, reason="sin docker")
 
 
-@pytest.fixture(scope="module")
-def servicios(tmp_path_factory):
-    entorno = tmp_path_factory.mktemp("compose") / "claves.env"
-    entorno.write_text(f"BOE_DEMO_MODELO={infra.MODELO}\n")
-    salida = subprocess.run(
+#: El registro de Docker rotado: 5 ficheros de 10 MB por contenedor (DC-6).
+ROTADO = {"driver": "json-file", "options": {"max-size": "10m", "max-file": "5"}}
+
+
+def componer(entorno: Path, *ficheros: str) -> subprocess.CompletedProcess:
+    """`docker compose config` sobre el fichero base, `compose.aws.yml` y `ficheros`."""
+    rutas = ["docker-compose.demo.yml", "compose.aws.yml", *ficheros]
+    return subprocess.run(
         ["docker", "compose", "--env-file", str(entorno),
-         "-f", str(DESPLIEGUE / "docker-compose.demo.yml"),
-         "-f", str(DESPLIEGUE / "compose.aws.yml"), "config", "--format", "json"],
-        check=True, capture_output=True, text=True).stdout
-    return json.loads(salida)["services"]
+         *[a for f in rutas for a in ("-f", str(DESPLIEGUE / f))], "config", "--format", "json"],
+        capture_output=True, text=True)
+
+
+@pytest.fixture(scope="module")
+def claves(tmp_path_factory):
+    entorno = tmp_path_factory.mktemp("compose") / "claves.env"
+    entorno.write_text(f"BOE_DEMO_MODELO={infra.MODELO}\nBOE_DEMO_REGION=eu-west-1\n")
+    return entorno
+
+
+@pytest.fixture(scope="module", params=["sin_cloudwatch", "con_cloudwatch"])
+def servicios(request, claves):
+    """Las dos fusiones que corre la instancia: lo de abajo vale en las dos."""
+    extra = ("compose.cloudwatch.yml",) if request.param == "con_cloudwatch" else ()
+    r = componer(claves, *extra)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)["services"]
 
 
 def test_son_los_tres_servicios(servicios):
@@ -79,3 +97,37 @@ def test_la_base_tiene_15_min_para_restaurar_la_copia(servicios):
     assert salud["start_period"] == "15m0s"
     # Se funde con el del fichero base: su `test` sigue ahí.
     assert salud["test"] == ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U boe -d boe"]
+
+
+def test_sin_cloudwatch_los_tres_rotan_su_registro(claves):
+    r = componer(claves)
+    assert r.returncode == 0, r.stderr
+    assert {n: s.get("logging") for n, s in json.loads(r.stdout)["services"].items()} == {
+        "db": ROTADO, "ollama": ROTADO, "web": ROTADO}
+
+
+def test_con_cloudwatch_la_web_escribe_en_el_grupo_y_las_otras_rotan(claves):
+    r = componer(claves, "compose.cloudwatch.yml")
+    assert r.returncode == 0, r.stderr
+    servicios = json.loads(r.stdout)["services"]
+    # Con otro driver, Compose no funde las opciones de compose.aws.yml: llegan sólo estas.
+    assert servicios["web"]["logging"] == {"driver": "awslogs", "options": {
+        "awslogs-group": infra.GRUPO_REGISTRO, "awslogs-region": "eu-west-1",
+        "mode": "non-blocking", "max-buffer-size": "1m"}}
+    assert servicios["db"]["logging"] == ROTADO
+    assert servicios["ollama"]["logging"] == ROTADO
+
+
+def test_con_cloudwatch_y_sin_region_compose_se_niega_y_la_nombra(tmp_path):
+    entorno = tmp_path / "claves.env"
+    entorno.write_text(f"BOE_DEMO_MODELO={infra.MODELO}\n")
+    r = componer(entorno, "compose.cloudwatch.yml")
+    assert r.returncode != 0
+    assert "falta BOE_DEMO_REGION en claves.env" in r.stderr
+
+
+def test_sin_cloudwatch_la_region_no_hace_falta(tmp_path):
+    entorno = tmp_path / "claves.env"
+    entorno.write_text(f"BOE_DEMO_MODELO={infra.MODELO}\n")
+    r = componer(entorno)
+    assert r.returncode == 0, r.stderr
