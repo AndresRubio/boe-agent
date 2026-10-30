@@ -2174,6 +2174,147 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 86. Unit registro-cloudwatch: the AWS demo's web log in CloudWatch, behind a switch. Built 2026-10-30, branch `cloudwatch`
+
+The `web` container of the AWS demo now sends its log to the CloudWatch Logs group
+`/boe-demo/web`, and the owner turns that on and off from the Mac with `demo.sh cloudwatch si|no`.
+The design is
+[`2026-10-29-registro-cloudwatch-design.md`](docs/superpowers/specs/2026-10-29-registro-cloudwatch-design.md)
+and the plan is
+[`2026-10-30-registro-cloudwatch.md`](docs/superpowers/plans/2026-10-30-registro-cloudwatch.md).
+No application code, migration or measured figure changed: every edit is under `despliegue/`,
+plus the docs.
+
+The owner's decisions, by number. DC-1: only the `web` container's log goes to CloudWatch; `db`,
+Ollama and the first-boot log stay on the instance. DC-2: Docker's own `awslogs` driver ships it,
+with no agent. DC-3: the switch `demo.sh cloudwatch si|no`, on for a new instance. DC-4: one group,
+kept 90 days, deleted by `pulumi destroy`. DC-5: five saved Logs Insights queries and
+`demo.sh eventos` for reading. DC-6: `json-file` rotation at 10 MB × 5 for `db`, `ollama` and
+`web` while shipping is off.
+
+What was built, in eight files. `despliegue/aws/infra.py` declares the log group (90 days, no
+`skip_destroy`), the role policy `escritura-registro` (`logs:CreateLogStream` and
+`logs:PutLogEvents` on the group's ARN followed by `:*`, no `logs:CreateLogGroup`), the five saved
+queries (`boe-demo/preguntas`, `peticiones`, `errores`, `rechazos`, `arranques`) and the stack
+output `grupoRegistro`; the instance's `depends_on` gains the policy.
+`despliegue/compose.cloudwatch.yml` is a new third override: `web` gets the `awslogs` driver in
+`non-blocking` mode with a 1 MB buffer and an explicit region from `BOE_DEMO_REGION`, which
+Compose refuses to run without. `despliegue/compose.aws.yml` gives `db`, `ollama` and `web` the
+rotated `json-file` log. `despliegue/aws/compose.sh` (mode 755) is the instance's one
+`docker compose` command: it reads `/opt/boe-demo/cloudwatch` (`si` or `no`, a missing file reads
+as `si`, anything else exits 2 before Docker is called) and adds the third file when the switch
+says `si`. `despliegue/aws/arranque.sh.plantilla` writes the switch (only when the file is
+missing, so a re-run keeps a `no`), puts `BOE_DEMO_REGION` in `claves.env` and sends every compose
+call through `compose.sh`. `despliegue/aws/demo.sh` runs `registro` through `compose.sh`, gains
+`eventos [desde]` (`aws logs tail` on the stack's `grupoRegistro`, following, one hour back by
+default) and `cloudwatch si|no` (writes the switch over SSM and recreates only `web`), and its
+`estado` prints the switch and the driver the running `web` was created with. The two runbooks,
+`despliegue/aws/LEEME.md` and `despliegue/LEEME.md`, make `$C` the wrapper, count 18 resources in
+the `pulumi preview` comment, document the switch and add two `aws logs` checks to *Quitarlo
+todo*. Test support in `despliegue/aws/tests/conftest.py` gives the mocked log group a real-looking
+ARN, records each resource's dependencies and returns the resolved outputs.
+
+Tests, by file. The AWS suite went from 89 to 153 (+64): `test_infra.py` +10 (the new resource
+list, the write policy, the retention, the instance's dependency, the outputs and the five
+queries as parametrized cases), `test_compose.py` +12 (the eight existing tests now run on both
+merges, switch off and on, plus four new ones: the rotation, the `awslogs` block, the refusal
+without a region, and no region needed with the switch off), `test_compose_sh.py` +11 (new file),
+`test_arranque.py` +2, `test_arranque_en_ubuntu.py` +2 and `test_scripts.py` +27 (`registro`,
+`eventos`, `cloudwatch si|no`, `estado` and the failure paths of the two fix rounds below).
+
+Final runs on 2026-10-30, from the worktree: `uv run --project despliegue/aws pytest
+despliegue/aws/tests -q -rs` 153 passed in 39.57 s, no skips (the 25 `pulumi_aws`
+`DeprecationWarning`s were there before the unit); `uv run pytest -n auto` 4,645 passed in
+161.41 s; `ruff check` and `mypy` (260 source files) clean; `tests/guardas` and
+`tests/apoyo/test_puntos_de_entrada.py` pass.
+
+Deviations from the plan, and the rulings. Task 4: the plan expected every old harness scenario to
+pass unchanged, but one asserted the retry log's `falló (1/5): docker compose`. With the wrapper
+that line names the `compose.sh` path, so the assertion in `test_arranque_en_ubuntu.py` now
+matches that path and the `ollama pull` after it; the plan missed it, and the change was approved
+at the time. Task 6 departs from the plan's code in its failure paths. The review found two
+problems: a failing `compose.sh ps` read as "the web does not exist" in the switch order and as
+`sin crear` in `estado`, and a failing `up -d web` printed that the switch had not changed
+although the file already held the new value. The ruling was that the AGENTS.md rule "a
+suspiciously empty result is an error state, not data" outranks the plan's literal code. Round 1
+(`88c0bed`): a failing `ps` is an error with its message (the switch stays written, the web is
+untouched, exit 1); a failing `up -d web` says the switch was written and the web was not
+recreated; `estado` says `desconocido (…)` when `compose.sh` is missing or fails. Round 2
+(`38e47ab`): an SSM status of Pending, InProgress or Delayed after the waiter gives up says the
+order is still running and points at `demo.sh estado`; the switch-write and `mktemp` failures
+print a line; the value sits in quotes in the "escrito" lines, since `interruptor no escrito`
+reads as the opposite of what happened.
+
+Mutation checks, 43, each run with `tests/apoyo/mutar.py` against the AWS project and each caught
+(exit 0). "Red" is how many tests went red. Task 7 (the runbook) is prose and has none.
+
+| Task | File | Mutation | Test that went red | Red |
+|---|---|---|---|---|
+| 1 | `infra.py` | policy actions gain `logs:CreateLogGroup` | `test_el_rol_solo_crea_flujos_y_escribe_lineas_en_el_registro` | 1 |
+| 1 | `infra.py` | policy `Resource` `{arn_grupo}:*` becomes `arn_grupo` | same | 1 |
+| 1 | `infra.py` | the log group gains `skip_destroy=True` | `test_el_registro_de_la_web_guarda_90_dias_y_se_va_con_la_pila` | 1 |
+| 1 | `infra.py` | instance `depends_on` loses `escritura` | `test_la_instancia_espera_a_sus_objetos_y_a_los_permisos_del_rol` | 1 |
+| 1 | `infra.py` | output `grupoRegistro` renamed `grupo` | `test_las_salidas_dicen_la_instancia_el_bucket_y_el_grupo_del_registro` | 1 |
+| 1 | `infra.py` | `arranques` filters `web.inicio` instead of `web.listo` | `test_cada_consulta_guardada` | 1 |
+| 1 | `infra.py` | queries point at `/boe-demo/otro` | `test_cada_consulta_guardada` | 5 |
+| 2 | `compose.cloudwatch.yml` | `non-blocking` becomes `blocking` | `test_con_cloudwatch_la_web_escribe_en_el_grupo_y_las_otras_rotan` | 1 |
+| 2 | `compose.cloudwatch.yml` | `awslogs-group` becomes `/boe-demo/otro` | same | 1 |
+| 2 | `compose.cloudwatch.yml` | `${BOE_DEMO_REGION:?…}` becomes `${BOE_DEMO_REGION:-eu-west-1}` | `test_con_cloudwatch_y_sin_region_compose_se_niega_y_la_nombra` | 1 |
+| 2 | `compose.aws.yml` | `max-file: "5"` becomes `"3"` | `test_sin_cloudwatch_los_tres_rotan_su_registro` | 1 |
+| 2 | `compose.aws.yml` | `web` loses `logging: *rotado` | same | 1 |
+| 3 | `compose.sh` | `si)` stops adding `compose.cloudwatch.yml` | `test_el_interruptor_decide_los_ficheros` | 2 |
+| 3 | `compose.sh` | default `INTERRUPTOR=si` becomes `no` | same | 1 |
+| 3 | `compose.sh` | `exit 2` on a bad switch becomes `exit 0` | `test_un_interruptor_que_no_dice_si_ni_no_sale_con_2_sin_llamar_a_docker` | 5 |
+| 3 | `compose.sh` | `"$@"` loses its quotes | `test_los_argumentos_llegan_tal_cual` | 1 |
+| 3 | `compose.sh` | `--env-file "$RAIZ/claves.env"` dropped | `test_el_interruptor_decide_los_ficheros` | 3 |
+| 4 | `arranque.sh.plantilla` | `echo si >"$RAIZ/cloudwatch"` becomes `echo no` | `test_un_arranque_nuevo_enciende_el_interruptor_y_compose_lo_lee` | 1 |
+| 4 | `arranque.sh.plantilla` | `if [ ! -f "$RAIZ/cloudwatch" ]` becomes `if true` | `test_un_interruptor_apagado_se_respeta_y_compose_no_anade_cloudwatch` | 1 |
+| 4 | `arranque.sh.plantilla` | `BOE_DEMO_REGION=` becomes `BOE_DEMO_REGIONES=` | `test_un_arranque_nuevo_enciende_el_interruptor_y_compose_lo_lee` | 1 |
+| 4 | `arranque.sh.plantilla` | `"$C" up -d web` becomes `docker compose up -d web` | `test_toda_orden_de_compose_pasa_por_compose_sh` | 1 |
+| 5 | `demo.sh` | `registro` runs an explicit `docker compose … logs` instead of `$COMPOSE` | `test_registro_pide_la_web_a_compose_sh` | 1 |
+| 5 | `demo.sh` | `--since "${2:-1h}"` becomes `2h` | `test_eventos_sigue_el_grupo_del_stack_desde_hace_una_hora` | 1 |
+| 5 | `demo.sh` | `logs tail "$GRUPO"` becomes `logs tail /boe-demo/web` | same | 1 |
+| 6 | `demo.sh` | the switch is written as a literal `si` | `test_cloudwatch_antes_de_crear_la_web_escribe_el_interruptor_y_no_toca_contenedores` | 1 |
+| 6 | `demo.sh` | `if [ -n "$($COMPOSE ps -a -q web)" ]` becomes `if true` | same | 1 |
+| 6 | `demo.sh` | the first-boot-finished pattern becomes `*"nunca"*` | `test_cloudwatch_con_la_demo_lista_recrea_la_web_y_espera_a_que_conteste` | 2 |
+| 6 | `demo.sh` | `"no json-file"` pair becomes `"no awslogs"` | `test_estado_dice_el_interruptor_y_con_que_registra_la_web` | 2 |
+| 6 | `demo.sh` | `[ -x $COMPOSE ] \|\|` becomes `true \|\|` | `test_cloudwatch_en_una_instancia_sin_compose_sh_no_escribe_nada_y_lo_dice` | 1 |
+| 6 | `demo.sh` | `si \| no)` also accepts `sí` | `test_cloudwatch_sin_si_ni_no_dice_el_uso_y_no_llama_a_nadie` | 1 |
+| 6 | `demo.sh` | `if [ "$ESTADO" != running ]` becomes `if false` | `test_cloudwatch_con_la_instancia_parada_pide_encender_y_no_manda_nada` | 1 |
+| 6, round 1 | `demo.sh` | a failing `ps` no longer exits | `test_cloudwatch_con_ps_roto_deja_escrito_el_interruptor_y_falla_sin_tocar_la_web` | 1 |
+| 6, round 1 | `demo.sh` | a failing `up` no longer exits | `test_cloudwatch_con_up_roto_deja_escrito_el_interruptor_y_dice_que_la_web_no_se_recreo` | 1 |
+| 6, round 1 | `demo.sh` | `estado` driver for a failing `ps` becomes `sin crear` | `test_estado_con_compose_sh_roto_o_ausente_dice_desconocido_y_no_sin_crear` (`ps-falla`) | 1 |
+| 6, round 1 | `demo.sh` | `estado` driver without `compose.sh` becomes `sin crear` | same (`sin-compose`) | 1 |
+| 6, round 1 | `demo.sh` | `desconocido` leaves the accepted pairs | same | 2 |
+| 6, round 1 | `demo.sh` | the failure line returns to "no cambió el interruptor" | `test_cloudwatch_con_up_roto_deja_escrito_el_interruptor_y_dice_que_la_web_no_se_recreo` | 1 |
+| 6, round 1 | `demo.sh` | `ps` stderr merged into the id (`2>&1`) | `test_cloudwatch_con_un_aviso_en_el_error_de_ps_no_lo_toma_por_un_contenedor` | 1 |
+| 6, round 2 | `demo.sh` | the still-running pattern loses `InProgress` | `test_cloudwatch_con_la_orden_aun_en_marcha_no_dice_que_fallo` | 1 |
+| 6, round 2 | `demo.sh` | the still-running pattern loses `Delayed` | same | 1 |
+| 6, round 2 | `demo.sh` | the still-running pattern gains `Cancelled` and `TimedOut` | `test_cloudwatch_con_otro_estado_de_ssm_que_no_es_exito_dice_que_fallo` | 2 |
+| 6, round 2 | `demo.sh` | the still-running branch's `exit 1` becomes `exit 0` | `test_cloudwatch_con_la_orden_aun_en_marcha_no_dice_que_fallo` | 3 |
+| 6, round 2 | `demo.sh` | the quotes around the value in the `ps falló` line dropped | `test_cloudwatch_con_ps_roto_deja_escrito_el_interruptor_y_falla_sin_tocar_la_web` | 1 |
+
+What is not verified. Nothing ran on AWS: no `pulumi preview`, no `pulumi up`, no AWS call of any
+kind. Those and the live checks of the design's §10.2–10.6 are the owner's, in the order of §12:
+`preparar.sh`, `pulumi preview` (seven resources to create, the instance's replacement and the
+`codigo` object's update), `pulumi up`, then the checks. `pulumi up` comes before the new
+`demo.sh` is used, because an instance booted from an older commit has no `compose.sh`. Whether
+Ubuntu's `docker.io` build carries the `awslogs` driver is unknown until §10.3
+(`docker info --format '{{.Plugins.Log}}'`). Real SSM behaviour is modelled by fakes: that it
+returns stdout only, and how long its waiter lasts (about 100 s, 5 s × 20, a figure from the
+review and not measured here), are assumptions the fake `aws` encodes. The compose merges are
+checked against the real `docker compose config` (v5.6.0), and the boot script runs for real in
+a local `ubuntu:latest` container with fake `aws`, `git`, `docker` and the other system commands
+ahead on the `PATH`; that image is not the instance's AMI, so differences between the two do not
+show.
+
+Not merged, not pushed. The branch holds the design (`4a7eafb`), the plan (`7eb5383`) and the
+tasks: `c70be09` (Pulumi), `743a004` (compose files), `4c436cf` (`compose.sh`), `44c9eca` (boot
+script), `938b2d7` (`registro`, `eventos`), `cde2391`, `88c0bed` and `38e47ab` (`cloudwatch`,
+`estado` and their two fix rounds), `541456e` (runbooks).
+
+Final review: pending.
+
 ## 85. Unit trazas-phoenix: one trace per model call, viewable in a local Phoenix. Built 2026-10-28, branch `worktree-trazas-phoenix`
 
 The design ([`2026-10-28-trazas-phoenix-design.md`](docs/superpowers/specs/2026-10-28-trazas-phoenix-design.md))
