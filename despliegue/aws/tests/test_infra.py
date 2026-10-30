@@ -5,7 +5,7 @@ import json
 import pytest
 
 import infra
-from conftest import AMI_FALSA, MOCKS
+from conftest import AMI_FALSA, MOCKS, SECRETO_FALSO
 
 INSTANCIA = ("aws:ec2/instance:Instance", "demo")
 GRUPO = ("aws:ec2/securityGroup:SecurityGroup", "sin-entrada")
@@ -16,6 +16,9 @@ POLITICA = ("aws:iam/rolePolicy:RolePolicy", "lectura-bucket")
 ANEXO = ("aws:iam/rolePolicyAttachment:RolePolicyAttachment", "ssm")
 PERFIL = ("aws:iam/instanceProfile:InstanceProfile", "instancia")
 PRESUPUESTO = ("aws:budgets/budget:Budget", "mensual")
+BASE = ("aws:rds/instance:Instance", "base")
+GRUPO_BASE = ("aws:ec2/securityGroup:SecurityGroup", "solo-instancia")
+POLITICA_BASE = ("aws:iam/rolePolicy:RolePolicy", "base")
 
 
 def test_declara_exactamente_los_recursos_del_diseno(recursos):
@@ -23,7 +26,8 @@ def test_declara_exactamente_los_recursos_del_diseno(recursos):
         BUCKET, BLOQUEO,
         ("aws:s3/bucketObjectv2:BucketObjectv2", "codigo"),
         ("aws:s3/bucketObjectv2:BucketObjectv2", "volcado"),
-        ROL, ANEXO, POLITICA, PERFIL, GRUPO, INSTANCIA, PRESUPUESTO])
+        ROL, ANEXO, POLITICA, PERFIL, GRUPO, INSTANCIA, PRESUPUESTO,
+        GRUPO_BASE, BASE, POLITICA_BASE])
 
 
 def test_el_grupo_no_tiene_ninguna_entrada(recursos):
@@ -111,3 +115,52 @@ def test_la_revision_preparada_tiene_que_ser_el_head():
     with pytest.raises(RuntimeError, match=r"salida/REVISION es b{12} y el repositorio está en "
                                            r"a{12}: corre despliegue/aws/preparar.sh otra vez"):
         infra.comprobar_revision("b" * 40, "a" * 40)
+
+
+def test_la_base_es_postgres_16_micro_privada_cifrada_y_sin_instantanea_final(recursos):
+    base = recursos[BASE]
+    assert {k: base[k] for k in (
+        "engine", "engineVersion", "instanceClass", "allocatedStorage", "storageType",
+        "storageEncrypted", "publiclyAccessible", "multiAz", "backupRetentionPeriod",
+        "skipFinalSnapshot", "deletionProtection", "username", "dbName",
+        "manageMasterUserPassword", "engineLifecycleSupport", "applyImmediately")} == {
+        "engine": "postgres", "engineVersion": "16", "instanceClass": "db.t4g.micro",
+        "allocatedStorage": 20, "storageType": "gp3", "storageEncrypted": True,
+        "publiclyAccessible": False, "multiAz": False, "backupRetentionPeriod": 1,
+        "skipFinalSnapshot": True, "deletionProtection": False, "username": "boe",
+        "dbName": "boe", "manageMasterUserPassword": True,
+        "engineLifecycleSupport": "open-source-rds-extended-support-disabled",
+        "applyImmediately": True}
+    # Sin clave en el programa: la genera y la guarda RDS.
+    assert "password" not in base
+
+
+def test_la_base_y_la_instancia_estan_en_la_zona_de_la_configuracion(recursos):
+    assert recursos[BASE]["availabilityZone"] == "eu-west-1a"
+    assert recursos[INSTANCIA]["availabilityZone"] == "eu-west-1a"
+
+
+def test_a_la_base_solo_llega_la_instancia(recursos):
+    assert recursos[BASE]["vpcSecurityGroupIds"] == ["solo-instancia-id"]
+    grupo = recursos[GRUPO_BASE]
+    assert grupo["ingress"] == [{"protocol": "tcp", "fromPort": 5432, "toPort": 5432,
+                                 "securityGroups": ["sin-entrada-id"]}]
+    assert not grupo.get("egress")
+    # El grupo de la instancia sigue sin ninguna entrada.
+    assert not recursos[GRUPO].get("ingress")
+
+
+def test_el_rol_lee_una_clave_y_ve_y_arranca_una_base(recursos):
+    politica = json.loads(recursos[POLITICA_BASE]["policy"])
+    assert recursos[POLITICA_BASE]["role"] == "instancia-id"
+    assert politica["Statement"] == [
+        {"Effect": "Allow", "Action": "secretsmanager:GetSecretValue", "Resource": SECRETO_FALSO},
+        {"Effect": "Allow", "Action": ["rds:DescribeDBInstances", "rds:StartDBInstance"],
+         "Resource": "arn:prueba:base"}]
+
+
+def test_el_script_de_la_instancia_lleva_la_base_y_su_clave(recursos):
+    script = recursos[INSTANCIA]["userData"]
+    assert 'BASE="base-prueba.abc.eu-west-1.rds.amazonaws.com"' in script
+    assert 'ID_BASE="base-prueba"' in script
+    assert f'SECRETO="{SECRETO_FALSO}"' in script

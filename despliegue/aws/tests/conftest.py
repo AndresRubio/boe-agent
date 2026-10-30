@@ -16,6 +16,8 @@ sys.path.insert(0, str(AQUI / "estado"))
 
 AMI_FALSA = "ami-0prueba"
 AMI_SECRETA = "ami-0marcada-secreta"
+#: La clave que RDS gestiona para el administrador, como la daría al crear la base.
+SECRETO_FALSO = "arn:aws:secretsmanager:eu-west-1:123456789012:secret:rds!db-prueba"
 
 
 class Mocks(pulumi.runtime.Mocks):
@@ -35,6 +37,11 @@ class Mocks(pulumi.runtime.Mocks):
             # El nombre que pide la pila o, con `bucket_prefix`, uno de prueba.
             estado.setdefault("bucket", "boe-demo-prueba")
             estado["arn"] = f"arn:aws:s3:::{estado['bucket']}"
+        if args.typ == "aws:rds/instance:Instance":
+            # Lo que RDS da al crearla: el identificador, su nombre en DNS y la clave que gestiona.
+            estado.setdefault("identifier", "base-prueba")
+            estado.setdefault("address", "base-prueba.abc.eu-west-1.rds.amazonaws.com")
+            estado.setdefault("masterUserSecrets", [{"secretArn": SECRETO_FALSO}])
         return f"{args.name}-id", estado
 
     def call(self, args):
@@ -84,7 +91,8 @@ def ajustes(tmp_path_factory):
     return infra.Ajustes(
         tipo_instancia="m7i-flex.large", modelo=infra.MODELO, modelo_base=infra.MODELO_BASE,
         correo_avisos="avisos@example.org", limite_mensual_usd="10", revision="abc123",
-        bundle=str(d / "boe-agent.bundle"), volcado=str(d / "boe_demo.dump"))
+        bundle=str(d / "boe-agent.bundle"), volcado=str(d / "boe_demo.dump"),
+        zona="eu-west-1a")
 
 
 @pytest.fixture(scope="session")

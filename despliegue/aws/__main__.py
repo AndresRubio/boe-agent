@@ -36,6 +36,8 @@ ajustes = infra.Ajustes(
     revision=preparada,
     bundle=str(SALIDA / "boe-agent.bundle"),
     volcado=str(VOLCADO),
+    # Una zona fija para la base y la instancia (diseño 2026-10-29-demo-aws-rds §3).
+    zona=config.get("zona") or f"{region}a",
 )
 for nombre, valor in infra.crear(ajustes, region).items():
     pulumi.export(nombre, valor)

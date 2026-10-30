@@ -1,7 +1,8 @@
 """Los recursos de la demo en AWS (diseño 2026-10-13-demo-aws §3): un bucket
-privado con el código y el volcado, un rol que sólo lee ese bucket y habla con
-SSM, un grupo de seguridad sin ninguna entrada, la instancia y un presupuesto
-con avisos. `crear` los declara; `__main__.py` le pasa la configuración.
+privado con el código y el volcado, un rol que lee ese bucket, habla con SSM,
+lee la clave de la base y la arranca, un grupo de seguridad sin ninguna entrada,
+la instancia, la base en RDS con su grupo y un presupuesto con avisos. `crear`
+los declara; `__main__.py` le pasa la configuración.
 
 Por qué una función y no código suelto en `__main__.py`: las pruebas la llaman
 con los mocks de Pulumi y sin cuenta de AWS."""
@@ -29,6 +30,14 @@ TIPO_INSTANCIA = "m7i-flex.large"
 MODELO_BASE = nombre_modelo.MODELO_BASE
 MODELO = nombre_modelo.modelo_horneado(MODELO_BASE)
 PLANTILLA = Path(__file__).with_name("arranque.sh.plantilla")
+#: La base en RDS (diseño 2026-10-29-demo-aws-rds §3): el PostgreSQL mayor del contenedor de
+#: la copia (`pgvector/pgvector:pg16`), la clase del plan gratuito, y el usuario y la base del
+#: contenedor (`docker-compose.demo.yml`), para que el volcado restaure con su dueño.
+MOTOR_BASE = "16"
+CLASE_BASE = "db.t4g.micro"
+USUARIO_BASE = "boe"
+NOMBRE_BASE = "boe"
+PUERTO_BASE = 5432
 
 
 @dataclass(frozen=True)
@@ -43,17 +52,19 @@ class Ajustes:
     revision: str
     bundle: str
     volcado: str
+    zona: str
 
 
 def renderizar_arranque(*, bucket: str, region: str, modelo: str, modelo_base: str,
-                        revision: str) -> str:
-    """El script del primer arranque con sus cinco marcas `@@…@@` rellenas.
+                        revision: str, base: str, id_base: str, secreto: str) -> str:
+    """El script del primer arranque con sus ocho marcas `@@…@@` rellenas.
     Lanza `ValueError` si queda alguna.
 
     Por qué marcas `@@…@@` y no `string.Template`: el script es bash y usa `$`."""
     texto = PLANTILLA.read_text()
     valores = {"BUCKET": bucket, "REGION": region, "MODELO": modelo,
-               "MODELO_BASE": modelo_base, "REVISION": revision}
+               "MODELO_BASE": modelo_base, "REVISION": revision, "BASE": base,
+               "ID_BASE": id_base, "SECRETO": secreto}
     for clave, valor in valores.items():
         texto = texto.replace(f"@@{clave}@@", valor)
     if "@@" in texto:
@@ -82,6 +93,20 @@ def politica_lectura(arn_bucket: str) -> str:
     })
 
 
+def politica_base(arn_secreto: str, arn_base: str) -> str:
+    """La política en línea del rol para la base: leer la clave del administrador, y ver y
+    arrancar esa base, nada más. El primer arranque la arranca si la encuentra parada."""
+    return json.dumps({
+        "Version": "2012-10-17",
+        "Statement": [
+            {"Effect": "Allow", "Action": "secretsmanager:GetSecretValue",
+             "Resource": arn_secreto},
+            {"Effect": "Allow", "Action": ["rds:DescribeDBInstances", "rds:StartDBInstance"],
+             "Resource": arn_base},
+        ],
+    })
+
+
 CONFIANZA_EC2 = json.dumps({
     "Version": "2012-10-17",
     "Statement": [{
@@ -93,7 +118,7 @@ CONFIANZA_EC2 = json.dumps({
 
 
 def crear(a: Ajustes, region: str) -> dict[str, pulumi.Output]:
-    """Declara los recursos y devuelve las salidas `idInstancia` y `bucket`.
+    """Declara los recursos y devuelve las salidas `idInstancia`, `bucket` e `idBase`.
 
     Por qué la instancia depende de los dos objetos y de los dos permisos del rol:
     su primer arranque descarga los objetos con ese rol, y sin ellos fallaría al
@@ -121,16 +146,43 @@ def crear(a: Ajustes, region: str) -> dict[str, pulumi.Output]:
         egress=[aws.ec2.SecurityGroupEgressArgs(
             protocol="-1", from_port=0, to_port=0, cidr_blocks=["0.0.0.0/0"])])
 
+    # La base (diseño 2026-10-29-demo-aws-rds §3). Por qué la zona fija: cambiarle la zona a
+    # una base la reemplaza, y la instancia se reemplaza en cada commit; las dos en la misma,
+    # para que la restauración no cruce zonas.
+    grupo_base = aws.ec2.SecurityGroup(
+        "solo-instancia",
+        description="boe-demo: la base; sólo entra la instancia, por 5432",
+        ingress=[aws.ec2.SecurityGroupIngressArgs(
+            protocol="tcp", from_port=PUERTO_BASE, to_port=PUERTO_BASE,
+            security_groups=[grupo.id])])
+    base = aws.rds.Instance(
+        "base",
+        engine="postgres", engine_version=MOTOR_BASE, instance_class=CLASE_BASE,
+        allocated_storage=20, storage_type="gp3", storage_encrypted=True,
+        publicly_accessible=False, multi_az=False, availability_zone=a.zona,
+        vpc_security_group_ids=[grupo_base.id],
+        username=USUARIO_BASE, db_name=NOMBRE_BASE, manage_master_user_password=True,
+        backup_retention_period=1, skip_final_snapshot=True, deletion_protection=False,
+        # Que falle si la versión pasa a soporte extendido, que se paga aparte.
+        engine_lifecycle_support="open-source-rds-extended-support-disabled",
+        apply_immediately=True)
+    secreto = base.master_user_secrets.apply(lambda secretos: secretos[0].secret_arn)
+    lectura_base = aws.iam.RolePolicy(
+        "base", role=rol.id,
+        policy=pulumi.Output.all(secreto, base.arn).apply(lambda v: politica_base(v[0], v[1])))
+
     # Por qué `insecure_value`: el id de una AMI pública no es secreto, y `value` sale
     # marcado como secreto en el plan y en el estado.
     ami = aws.ssm.get_parameter_output(name=PARAMETRO_AMI).insecure_value
-    user_data = bucket.bucket.apply(lambda nombre: renderizar_arranque(
-        bucket=nombre, region=region, modelo=a.modelo, modelo_base=a.modelo_base,
-        revision=a.revision))
+    user_data = pulumi.Output.all(bucket.bucket, base.address, base.identifier, secreto).apply(
+        lambda v: renderizar_arranque(
+            bucket=v[0], region=region, modelo=a.modelo, modelo_base=a.modelo_base,
+            revision=a.revision, base=v[1], id_base=v[2], secreto=v[3]))
     instancia = aws.ec2.Instance(
         "demo",
         ami=ami,
         instance_type=a.tipo_instancia,
+        availability_zone=a.zona,
         iam_instance_profile=perfil.name,
         vpc_security_group_ids=[grupo.id],
         associate_public_ip_address=True,
@@ -147,7 +199,7 @@ def crear(a: Ajustes, region: str) -> dict[str, pulumi.Output]:
         # Por qué ignorar `ami`: el parámetro apunta a la última imagen de Ubuntu, y un
         # `pulumi up` sin otro cambio reemplazaría la instancia cuando Canonical publica
         # una nueva. Un reemplazo por otra causa también conserva la primera imagen.
-        opts=pulumi.ResourceOptions(depends_on=[codigo, volcado, anexo, lectura],
+        opts=pulumi.ResourceOptions(depends_on=[codigo, volcado, anexo, lectura, lectura_base],
                                     ignore_changes=["ami"]))
 
     # Por qué sin créditos: en el plan gratuito el gasto se paga con créditos, y con
@@ -160,4 +212,4 @@ def crear(a: Ajustes, region: str) -> dict[str, pulumi.Output]:
             threshold_type="PERCENTAGE", subscriber_email_addresses=[a.correo_avisos])
             for umbral in UMBRALES])
 
-    return {"idInstancia": instancia.id, "bucket": bucket.bucket}
+    return {"idInstancia": instancia.id, "bucket": bucket.bucket, "idBase": base.identifier}

@@ -115,7 +115,8 @@ def arrancar(tmp_path: Path, escenario: str, veces: int = 1) -> dict:
         orden.chmod(0o755)
     (tmp_path / "arranque.sh").write_text(infra.renderizar_arranque(
         bucket="boe-demo-x", region="eu-west-1", modelo=infra.MODELO,
-        modelo_base=infra.MODELO_BASE, revision="abc123"))
+        modelo_base=infra.MODELO_BASE, revision="abc123",
+        base="base-prueba.x", id_base="base-prueba", secreto="arn:prueba:secreto"))
     (tmp_path / "correr.sh").write_text(CORRER)
     entorno = {"ESCENARIO": escenario, "VECES": str(veces), "MODELO": infra.MODELO,
                "MODELO_BASE": infra.MODELO_BASE, "OTRO_MODELO": OTRO_MODELO,

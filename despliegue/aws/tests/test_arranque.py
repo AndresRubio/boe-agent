@@ -8,7 +8,8 @@ import pytest
 import infra
 
 VALORES = {"bucket": "boe-demo-x", "region": "eu-west-1", "modelo": infra.MODELO,
-           "modelo_base": infra.MODELO_BASE, "revision": "abc123"}
+           "modelo_base": infra.MODELO_BASE, "revision": "abc123",
+           "base": "base-prueba.x", "id_base": "base-prueba", "secreto": "arn:prueba:secreto"}
 
 
 def test_no_queda_ninguna_marca_y_bash_lo_acepta(tmp_path):
@@ -17,7 +18,8 @@ def test_no_queda_ninguna_marca_y_bash_lo_acepta(tmp_path):
     # Cada valor en su variable: dos marcas cruzadas también dejarían el texto sin `@@`.
     lineas = script.splitlines()
     for linea in ('BUCKET="boe-demo-x"', 'REGION="eu-west-1"', f'MODELO="{infra.MODELO}"',
-                  f'MODELO_BASE="{infra.MODELO_BASE}"', "# Revisión del código: abc123"):
+                  f'MODELO_BASE="{infra.MODELO_BASE}"', "# Revisión del código: abc123",
+                  'BASE="base-prueba.x"', 'ID_BASE="base-prueba"', 'SECRETO="arn:prueba:secreto"'):
         assert linea in lineas, linea
     fichero = tmp_path / "arranque.sh"
     fichero.write_text(script)
