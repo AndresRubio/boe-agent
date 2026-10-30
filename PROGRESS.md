@@ -2214,9 +2214,10 @@ the `pulumi preview` comment, document the switch and add two `aws logs` checks 
 todo*. Test support in `despliegue/aws/tests/conftest.py` gives the mocked log group a real-looking
 ARN, records each resource's dependencies and returns the resolved outputs.
 
-Tests, by file. The AWS suite went from 89 to 153 (+64): `test_infra.py` +10 (the new resource
-list, the write policy, the retention, the instance's dependency, the outputs and the five
-queries as parametrized cases), `test_compose.py` +12 (the eight existing tests now run on both
+Tests, by file. The AWS suite went from 89 to 153 (+64): `test_infra.py` +10 (the log
+group, the write policy, the five saved queries as parametrized cases, the no-`periodo` check on
+`arranques`, the instance's dependency and the outputs; the existing resource-list test was
+rewritten, not added), `test_compose.py` +12 (the eight existing tests now run on both
 merges, switch off and on, plus four new ones: the rotation, the `awslogs` block, the refusal
 without a region, and no region needed with the switch off), `test_compose_sh.py` +11 (new file),
 `test_arranque.py` +2, `test_arranque_en_ubuntu.py` +2 and `test_scripts.py` +27 (`registro`,
@@ -2231,13 +2232,14 @@ despliegue/aws/tests -q -rs` 153 passed in 39.57 s, no skips (the 25 `pulumi_aws
 Deviations from the plan, and the rulings. Task 4: the plan expected every old harness scenario to
 pass unchanged, but one asserted the retry log's `falló (1/5): docker compose`. With the wrapper
 that line names the `compose.sh` path, so the assertion in `test_arranque_en_ubuntu.py` now
-matches that path and the `ollama pull` after it; the plan missed it, and the change was approved
-at the time. Task 6 departs from the plan's code in its failure paths. The review found two
-problems: a failing `compose.sh ps` read as "the web does not exist" in the switch order and as
-`sin crear` in `estado`, and a failing `up -d web` printed that the switch had not changed
-although the file already held the new value. The ruling was that the AGENTS.md rule "a
-suspiciously empty result is an error state, not data" outranks the plan's literal code. Round 1
-(`88c0bed`): a failing `ps` is an error with its message (the switch stays written, the web is
+matches that path and the `ollama pull` after it. The plan missed it, and the controller (the
+session running the unit) approved the change. Task 6 departs from the plan's code in its failure
+paths. The reviewer found two problems: a failing `compose.sh ps` read as "the web does not
+exist" in the switch order and as `sin crear` in `estado`, and a failing `up -d web` printed that
+the switch had not changed although the file already held the new value. The controller ruled
+that the AGENTS.md rule "a suspiciously empty result is an error state, not data" outranks the
+plan's literal code, and sent both findings back for fixing; the owner did not rule on them.
+Round 1 (`88c0bed`): a failing `ps` is an error with its message (the switch stays written, the web is
 untouched, exit 1); a failing `up -d web` says the switch was written and the web was not
 recreated; `estado` says `desconocido (…)` when `compose.sh` is missing or fails. Round 2
 (`38e47ab`): an SSM status of Pending, InProgress or Delayed after the waiter gives up says the
@@ -2303,10 +2305,16 @@ Ubuntu's `docker.io` build carries the `awslogs` driver is unknown until §10.3
 (`docker info --format '{{.Plugins.Log}}'`). Real SSM behaviour is modelled by fakes: that it
 returns stdout only, and how long its waiter lasts (about 100 s, 5 s × 20, a figure from the
 review and not measured here), are assumptions the fake `aws` encodes. The compose merges are
-checked against the real `docker compose config` (v5.6.0), and the boot script runs for real in
-a local `ubuntu:latest` container with fake `aws`, `git`, `docker` and the other system commands
-ahead on the `PATH`; that image is not the instance's AMI, so differences between the two do not
-show.
+checked against the real `docker compose config` of the Mac (v5.6.0), and the boot script runs
+for real in a local `ubuntu:latest` container with fake `aws`, `git`, `docker` and the other
+system commands ahead on the `PATH`; that image is not the instance's AMI, so differences between
+the two do not show. The Compose on the instance is Ubuntu's `docker-compose-v2` package
+(`arranque.sh.plantilla`, the `apt-get install` line), and its version is unchecked. That matters
+for one rule: with an `awslogs` override, Compose replaces the base file's `json-file` options
+instead of merging them (the design's §1.3, `test_compose.py`). If the instance's Compose merged
+them, `web` would get `max-size` and `max-file` on `awslogs` and fail to be created. The owner's
+live check of §10.4 settles it: the boot reaching `web.listo` in CloudWatch proves the rule holds
+there.
 
 Not merged, not pushed. The branch holds the design (`4a7eafb`), the plan (`7eb5383`) and the
 tasks: `c70be09` (Pulumi), `743a004` (compose files), `4c436cf` (`compose.sh`), `44c9eca` (boot
