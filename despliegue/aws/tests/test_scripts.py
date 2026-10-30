@@ -62,7 +62,11 @@ case "$*" in
     case "$e" in starting) echo available >"$LLAMADAS.base" ;;
                  stopping) echo stopped >"$LLAMADAS.base" ;; esac ;;
   *start-db-instance*) echo starting >"$LLAMADAS.base" ;;
-  *stop-db-instance*) echo stopping >"$LLAMADAS.base" ;;
+  *stop-db-instance*)
+    if [ -n "$PARADA_FALLA" ] && [ ! -f "$LLAMADAS.parada" ]; then
+      touch "$LLAMADAS.parada"; echo "{PASAJERO}" >&2; exit 254
+    fi
+    echo stopping >"$LLAMADAS.base" ;;
   *send-command*)
     case "$SSM" in
       sin_registrar) echo "{SIN_REGISTRAR}" >&2; exit 254 ;;
@@ -89,10 +93,11 @@ esac
     instancia = tmp_path / "instancia"
     instancia.mkdir()
 
-    def demo(*argumentos, ssm="bien", base="available", base_falla=""):
+    def demo(*argumentos, ssm="bien", base="available", base_falla="", parada_falla=""):
         entorno = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}",
                    "LLAMADAS": str(llamadas), "SSM": ssm, "INSTANCIA": str(instancia),
-                   "BASE_ESTADO": base, "BASE_FALLA": base_falla}
+                   "BASE_ESTADO": base, "BASE_FALLA": base_falla,
+                   "PARADA_FALLA": parada_falla}
         return subprocess.run([str(AQUI / "demo.sh"), *argumentos], capture_output=True,
                               text=True, env=entorno, timeout=60)
 
@@ -231,9 +236,21 @@ def test_apagar_se_rinde_si_la_base_no_queda_disponible_en_30_min(nube):
 
 
 def test_apagar_sigue_si_aws_falla_una_vez_al_mirar_la_base(nube):
+    # El error de AWS ya sale en la salida de errores: no se dice que espera a una base
+    # en un estado que no existe.
     r = nube("apagar", base="available", base_falla="1")
     assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines() == [
+        "instancia parada", "base parándose: sólo se pagan los discos"]
     assert len([linea for linea in aws_(nube) if "stop-db-instance" in linea]) == 1
+
+
+def test_apagar_vuelve_a_parar_la_base_si_la_primera_orden_falla(nube):
+    r = nube("apagar", base="available", parada_falla="1")
+    assert r.returncode == 0, r.stderr
+    assert PASAJERO in r.stderr
+    assert r.stdout.splitlines()[-1] == "base parándose: sólo se pagan los discos"
+    assert len([linea for linea in aws_(nube) if "stop-db-instance" in linea]) == 2
 
 
 def test_estado_dice_el_de_la_base(nube):

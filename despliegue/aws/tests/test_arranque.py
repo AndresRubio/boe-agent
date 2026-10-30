@@ -89,8 +89,10 @@ def test_reintenta_lo_que_sale_a_la_red():
     for orden in ("aws s3 cp", "ollama pull", "apt-get update", "apt-get -o", "snap install",
                   "build web", "curl -fsS", "aws secretsmanager"):
         usos = [linea for linea in lineas if orden in linea and not linea.startswith("#")]
-        assert usos and all(linea.startswith("reintentar ") or "$(reintentar " in linea
-                            for linea in usos), orden
+        # `reintentar` al principio de la línea o de un `NOMBRE=$(…)`, y la orden en esa
+        # misma llamada: sin `;`, `|` ni `&` que la separen.
+        reintentada = re.compile(rf"(?:[A-Z_]+=\$\()?reintentar [^;|&]*{re.escape(orden)}")
+        assert usos and all(reintentada.match(linea) for linea in usos), orden
     assert sum("aws s3 cp" in linea for linea in lineas) == 2
 
 

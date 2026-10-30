@@ -2237,8 +2237,9 @@ finding was re-run or re-read here before it was acted on:
 - The existing `demo` stack holds `limiteMensualUsd` 5 and no `zona` (read in
   `~/.config/boe-demo/Pulumi.demo.yaml`). The LEEME and O-11 now set both before the first
   `pulumi up` with the database.
-- One query that builds a 1 GB value with `repeat`, `format` or `string_agg` restarts the database:
-  measured on local `postgres:16` with 1 GiB and no swap (`hechos-medidos.md`). No list of names
+- One query that builds a 1 GB value with `repeat`, `format` or `string_agg` restarts a PostgreSQL
+  with the micro's 1 GiB: measured on local `postgres:16` with no swap (`hechos-medidos.md`); RDS
+  has not been tried. No list of names
   closes it, and the old Docker database had the same gap with two such values. Left to the owner
   as O-14, and added to the spec's §12.
 - The Ubuntu boot harness could not tell whether the password was read: its `python3` ignored its
@@ -2281,10 +2282,34 @@ changes:
 
 Suites after the retro: the root suite 4,970 passed (four new tests), the AWS suite 127; ruff and mypy clean.
 
-The confession's other findings stay as listed there, unfixed: among them, `estado-actual.md` and
-O-14's title say the 1 GB query restarts the micro's database, measured only on local containers,
-and `hechos-medidos.md` gives the 1 GiB container's swap and `lpad`'s limit without having measured
-them.
+Then the confession's findings that need no AWS, at the owner's word:
+
+- `estado-actual.md`, O-14's title, the spec's §12 and the review note above said the 1 GB query
+  restarts the micro's database. It was measured only on local containers with the micro's
+  1 GiB, and each now says so and that RDS has not been tried.
+- `hechos-medidos.md` now has both figures it lacked, measured. The probe container got 1 GiB of
+  swap (`MemorySwap` 2 GiB, `memory.swap.max` 1 GiB, and the Docker VM has 1 GiB). `lpad`, bisected
+  in a UTF8 database, accepts 268,435,454 characters and refuses 268,435,455; the earlier "about
+  268 million" was worked out, and one too high.
+- O-14 no longer says legitimate queries need `string_agg`: `revision.py` lists it in
+  `_AGREGADOS`, the aggregates its GROUP BY check recognises, and nothing shows a demo question
+  using it.
+- `test_reintenta_lo_que_sale_a_la_red` had been widened to any line holding `$(reintentar `. It
+  now wants `reintentar` at the start of the line or of a `NOMBRE=$(…)`, with the command in that
+  same call; `X=$(reintentar true); SECRETO_JSON=$(aws secretsmanager …` passed the wide form and
+  turns the new one red.
+- `apagar` printed a wait for a database in state `sin respuesta` after a failed `aws` call; it
+  now says nothing, since AWS's error is already on stderr. A failed stop is retried, now under a
+  test, which goes red when that `if` is dropped.
+- The guard's last mutation, recounted with `mutar`'s verdict line: `atrapada: 32 prueba(s) en
+  rojo`, the number reported to the owner earlier before that line had been read.
+
+Suites after these fixes: the root suite 4,970 passed, the AWS suite 128 (one new test), nothing
+skipped; ruff and mypy clean.
+
+What stays: the gap test passes on any failure other than the revoked permission, and only the
+test walker reads the watchdog's `Retry`. Both need either AWS or a decision about what the gap
+test should demand.
 
 Not verified, because nothing here touches AWS: the full restore with data on RDS (the dump holds one
 extension, `vector`, and its comment, which the master should own; no grants), the Step Functions

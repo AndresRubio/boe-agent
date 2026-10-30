@@ -78,6 +78,8 @@ base_parada() {
       stopped | stopping)
         echo "base parada"
         return 0 ;;
+      # El error de AWS ya salió por la salida de errores; la vuelta siguiente vuelve a mirar.
+      "sin respuesta") ;;
       *)
         if [ -z "$avisado" ]; then
           echo "la base está en '$estado': espero a poder pararla (hasta 30 min)"
