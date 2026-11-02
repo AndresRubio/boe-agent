@@ -22,7 +22,7 @@ updates this section together with its `PROGRESS.md` section.
   (prompt, raw answer, token counts) to a local Phoenix; `web` and `evaluar_preguntas`
   wire it. Development and evaluation only, never where visitors type
   ([the design's §4](2026-10-28-trazas-phoenix-design.md)). New `trazas` extra, inside `dev`.
-- The AWS demo's database moves to RDS (unit aws-rds, §86, branch `aws-rds`, not merged): a
+- The AWS demo's database moves to RDS (unit aws-rds, §86, merged into `main` on 2026-10-30): a
   `db.t4g.micro` that `demo.sh` starts and stops with the instance, a watchdog that stops it again
   when AWS restarts it after 7 days, and a first boot that restores the dump only when its hash
   changed ([the design](2026-10-29-demo-aws-rds-design.md)). On RDS the role script's 40

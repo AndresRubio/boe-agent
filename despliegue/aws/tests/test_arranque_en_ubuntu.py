@@ -122,6 +122,10 @@ done
 cp /var/log/boe-demo.log /e/salida/registro
 cp /opt/boe-demo/claves.env /e/salida/claves.env 2>/dev/null || true
 if [ -f /opt/boe-demo/LISTO ]; then touch /e/salida/LISTO; fi
+# Por qué: en Linux lo que root escribe aquí sigue siendo de root fuera, y claves.env nace
+# con umask 077, así que la prueba no podría leerlo (el CI lo vio el 2026-10-30). Docker
+# Desktop en macOS da los ficheros al usuario y lo esconde.
+chown -R "$(stat -c %u:%g /e)" /e/salida
 '''
 
 

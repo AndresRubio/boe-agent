@@ -2311,6 +2311,15 @@ What stays: the gap test passes on any failure other than the revoked permission
 test walker reads the watchdog's `Retry`. Both need either AWS or a decision about what the gap
 test should demand.
 
+The owner merged the branch into `main` on 2026-10-30 (fast-forward to `c1ae627`) and pushed it.
+The first CI run with the AWS suite (run 41055310839) failed there: 115 passed, and all 13 boot
+tests of `test_arranque_en_ubuntu.py` stopped with `PermissionError` before their own checks. The
+boot writes `claves.env` under `umask 077`, the container runs as root, and on the Linux runner the
+copy left in the shared folder stayed root's, mode 600, where the tests (the runner's user) read
+it. Docker Desktop on the Mac gives those files to the user, which is why it never showed here.
+The harness now gives `/e/salida` to the shared folder's owner at the end of its run. The boot
+script is unchanged. Only CI can show the fix works, since the Mac cannot reproduce it.
+
 Not verified, because nothing here touches AWS: the full restore with data on RDS (the dump holds one
 extension, `vector`, and its comment, which the master should own; no grants), the Step Functions
 field names (`DbInstanceIdentifier`, from an AWS re:Post guide, not a reference page), and the
