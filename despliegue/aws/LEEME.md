@@ -162,12 +162,13 @@ del repositorio salvo que se diga otra cosa.
 
    ```bash
    cd despliegue/aws
-   pulumi preview   # por crear: los 21 recursos (bucket, su bloqueo, dos objetos, rol,
-                    # anexo, política, perfil, grupo sin entrada, instancia, presupuesto;
-                    # la base, su grupo y el permiso del rol sobre ella; y los siete de la
+   pulumi preview   # por crear: los 28 recursos (bucket, su bloqueo, dos objetos, rol,
+                    # anexo, dos políticas, perfil, grupo sin entrada, instancia, presupuesto;
+                    # la base, su grupo y el permiso del rol sobre ella; los siete de la
                     # vigía: dos roles, sus dos políticas, la máquina, la regla y su
-                    # destino) más la fila del propio stack de Pulumi y, según la
-                    # versión, la del proveedor de aws
+                    # destino; y el grupo del registro y sus cinco consultas guardadas) más
+                    # la fila del propio stack de Pulumi y, según la versión, la del
+                    # proveedor de aws
    pulumi up        # la primera vez espera a que RDS cree la base
    cd -             # de vuelta a la raíz
    ```
@@ -197,8 +198,8 @@ Y en ella:
 ```bash
 sudo -i
 cd /opt/boe-demo/repo
-C="docker compose --env-file /opt/boe-demo/claves.env -f despliegue/docker-compose.demo.yml"
-C="$C -f despliegue/compose.aws.yml"
+# La orden de compose de la demo, la única: lee el interruptor de CloudWatch.
+C=/opt/boe-demo/repo/despliegue/aws/compose.sh
 M=$(sed -n 's/^BOE_DEMO_MODELO=//p' /opt/boe-demo/claves.env)
 $C exec -T ollama ollama stop "$M"    # la web lo dejó cargado; así la carga se mide en frío
 systemd-run --unit=medir-desarrollo --collect /bin/bash -c "$C exec -T web uv run --no-sync \
@@ -394,6 +395,50 @@ aws stepfunctions start-execution --profile boe-demo --region eu-west-1 \
 A los pocos minutos la base pasa a `stopping` (`demo.sh estado`). Con la instancia en marcha,
 la ejecución termina en `Dejarla` y la base sigue disponible.
 
+## El registro de la web en CloudWatch
+
+La salida de la web va también al grupo `/boe-demo/web` de CloudWatch Logs, que la guarda 90
+días (diseño `docs/superpowers/specs/2026-10-29-registro-cloudwatch-design.md`). Es lo mismo
+que enseña `registro`: una línea JSON por evento, con la pregunta y el SQL tapados. Los de
+Ollama y del primer arranque se quedan en la instancia. Cabe en el cupo gratuito: al tope
+diario del chat la web escribe 16,2 MB al mes, y el cupo es de 5 GB (diseño §1.5).
+
+Para leerlo desde el Mac, también con la instancia parada:
+
+```bash
+despliegue/aws/demo.sh eventos        # la última hora y lo que vaya llegando; Ctrl-C deja de mirar
+despliegue/aws/demo.sh eventos 2d     # desde hace dos días
+```
+
+En la consola, *CloudWatch → Logs Insights → Consultas guardadas*, la carpeta `boe-demo` tiene
+cinco: `preguntas` (cuántas por resultado y día, con la mediana y el p95 de los segundos),
+`peticiones`, `errores`, `rechazos` y `arranques` (qué modelo y qué huella sirvieron desde
+cada arranque).
+
+**El interruptor.** Una instancia nueva nace enviando. Para dejar de enviar, y para volver:
+
+```bash
+despliegue/aws/demo.sh cloudwatch no
+despliegue/aws/demo.sh cloudwatch si
+despliegue/aws/demo.sh estado         # el interruptor y con qué registra la web ahora
+```
+
+Cambiarlo recrea la web: un minuto sin contestar, o unos 4 si Ollama había sacado el modelo de
+memoria. No lo cambies en mitad de una demo. Aguanta `apagar` y `encender`. Con el interruptor
+en `no`, el registro se queda en la instancia (5 ficheros de 10 MB) y `registro` lo enseña
+igual. `cloudwatch` necesita la instancia en marcha (`demo.sh encender` primero).
+
+Antes de usar estas órdenes por primera vez hacen falta `preparar.sh` y `pulumi up` (*Cambiar
+el código*), que reemplaza la instancia. Una instancia arrancada con un código anterior no
+tiene `compose.sh`: `cloudwatch` se niega diciéndolo, `estado` dice `desconocido (la instancia
+no tiene compose.sh)` y `registro` no enseña la parte de la web. Con un stack anterior,
+`eventos` no encuentra la salida `grupoRegistro`.
+
+Si `eventos` no enseña nada nuevo con el interruptor en `si`, aunque la web esté recibiendo
+peticiones, Docker no puede escribir en el grupo: la web sigue contestando y esas líneas se
+pierden. En una sesión en la instancia (como en *Medir*), `journalctl -u docker | grep awslogs`
+dice por qué, y `demo.sh cloudwatch no` corta los reintentos.
+
 ## Si el primer arranque se para
 
 `despliegue/aws/demo.sh registro` enseña las últimas 50 líneas de `/var/log/boe-demo.log`
@@ -409,6 +454,12 @@ cloud-init status                    # tiene que decir done o error, no running
 systemd-run /bin/bash /var/lib/cloud/instance/user-data.txt
 tail -f /var/log/boe-demo.log        # escribe ahí, no en pantalla; Ctrl-C deja de mirar
 ```
+
+**Si lo que falló fue `awslogs`** (el `docker.io` de Ubuntu sin el driver, o una opción que
+el driver rechaza): el arranque se para en el paso `run --rm … comandos.modelfile` o en el
+`up -d --no-deps web`, y `registro` enseña un error de Docker que nombra `awslogs`. Pon el
+interruptor en `no` (`despliegue/aws/demo.sh cloudwatch no`) y corre el arranque otra vez como
+arriba: crea la web con el registro local.
 
 **Si lo que falló fue la restauración de la copia** (el registro acaba en un error de
 `pg_restore` o de `psql`), vuelve a correr el arranque: la huella de la copia sólo se escribe en
@@ -469,6 +520,10 @@ aws iam list-instance-profiles \
 aws budgets describe-budgets \
   --account-id "$(aws sts get-caller-identity --query Account --output text)" \
   --query "Budgets[?starts_with(BudgetName, 'mensual')].BudgetName"
+aws logs describe-log-groups --log-group-name-prefix /boe-demo \
+  --query 'logGroups[].logGroupName'
+aws logs describe-query-definitions --query-definition-name-prefix boe-demo/ \
+  --query 'queryDefinitions[].name'
 ```
 
 El bucket del estado queda, con el stack `demo` vacío y su historial, y otro `pulumi up` vuelve a

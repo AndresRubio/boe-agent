@@ -118,3 +118,17 @@ def test_reintentar_repite_y_se_rinde_bajo_set_e(tmp_path, aciertos_en, rc, fall
     assert r.returncode == rc
     assert r.stderr.count("falló (") == fallos
     assert ("SIGUE" in r.stdout) == (rc == 0)
+
+
+def test_toda_orden_de_compose_pasa_por_compose_sh():
+    # Un `up` con otros ficheros recrearía la web con otro registro (diseño
+    # 2026-10-29-registro-cloudwatch §5). Sólo queda la comprobación de la instalación.
+    script = infra.renderizar_arranque(**VALORES)
+    assert [linea.strip() for linea in script.splitlines() if "docker compose" in linea] == [
+        "if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1 \\"]
+    assert 'C="$REPO/despliegue/aws/compose.sh"' in script.splitlines()
+
+
+def test_el_interruptor_se_escribe_antes_de_la_primera_orden_de_compose():
+    script = infra.renderizar_arranque(**VALORES)
+    assert script.index('if [ ! -f "$RAIZ/cloudwatch" ]; then') < script.index('"$C" build web')

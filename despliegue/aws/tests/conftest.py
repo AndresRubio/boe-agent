@@ -1,7 +1,9 @@
 """Los mocks de Pulumi para las pruebas de la demo en AWS: ninguna llamada sale a
 AWS. `recursos` declara la pila una vez y devuelve lo registrado por
 `(tipo, nombre)`, con sus entradas tal como Pulumi las pasa al proveedor;
-`recursos_estado`, lo mismo para la del bucket del estado (`estado/`)."""
+`recursos_estado`, lo mismo para la del bucket del estado (`estado/`); `salidas`, las
+salidas de `infra.crear` ya resueltas; `MOCKS.dependencias`, de qué recursos depende cada
+uno (por URN)."""
 
 import sys
 from pathlib import Path
@@ -26,6 +28,8 @@ class Mocks(pulumi.runtime.Mocks):
         self.invocaciones = []
         #: Por `(tipo, nombre)`, las opciones `protect` y `retainOnDelete` que llegan al motor.
         self.opciones = {}
+        #: Por `(tipo, nombre)`, las URN de los recursos de los que depende.
+        self.dependencias = {}
 
     def new_resource(self, args):
         self.registrados.append(args)
@@ -42,6 +46,10 @@ class Mocks(pulumi.runtime.Mocks):
             estado.setdefault("identifier", "base-prueba")
             estado.setdefault("address", "base-prueba.abc.eu-west-1.rds.amazonaws.com")
             estado.setdefault("masterUserSecrets", [{"secretArn": SECRETO_FALSO}])
+        if args.typ == "aws:cloudwatch/logGroup:LogGroup":
+            # Como lo da el proveedor: sin el `:*` que añade la API (diseño
+            # 2026-10-29-registro-cloudwatch §1.4).
+            estado["arn"] = f"arn:aws:logs:eu-west-1:123456789012:log-group:{estado['name']}"
         return f"{args.name}-id", estado
 
     def call(self, args):
@@ -61,6 +69,7 @@ class Monitor(MockMonitor):
     def RegisterResource(self, request):
         self.mocks.opciones[(request.type, request.name)] = {
             "protect": request.protect, "retainOnDelete": request.retainOnDelete}
+        self.mocks.dependencias[(request.type, request.name)] = list(request.dependencies)
         return super().RegisterResource(request)
 
 
@@ -68,17 +77,19 @@ MOCKS = Mocks()
 pulumi.runtime.set_mocks(MOCKS, preview=False, monitor=Monitor(MOCKS))
 
 
-def declarar(crear) -> dict:
+def declarar(crear) -> tuple[dict, dict]:
     """Llama a `crear` con los mocks, espera sus salidas y devuelve lo que registró, y sólo
-    eso, por `(tipo, nombre)`: las dos pilas comparten los mocks."""
+    eso, por `(tipo, nombre)`, junto con las salidas ya resueltas: las dos pilas comparten
+    los mocks."""
     antes = len(MOCKS.registrados)
+    resueltas: dict = {}
 
     @pulumi.runtime.test
     def esperar():
-        return pulumi.Output.all(*crear().values())
+        return pulumi.Output.all(**crear()).apply(resueltas.update)
 
     esperar()
-    return {(r.typ, r.name): r.inputs for r in MOCKS.registrados[antes:]}
+    return {(r.typ, r.name): r.inputs for r in MOCKS.registrados[antes:]}, resueltas
 
 
 @pytest.fixture(scope="session")
@@ -96,14 +107,24 @@ def ajustes(tmp_path_factory):
 
 
 @pytest.fixture(scope="session")
-def recursos(ajustes):
+def declarada(ajustes):
     import infra
 
     return declarar(lambda: infra.crear(ajustes, "eu-west-1"))
 
 
 @pytest.fixture(scope="session")
+def recursos(declarada):
+    return declarada[0]
+
+
+@pytest.fixture(scope="session")
+def salidas(declarada):
+    return declarada[1]
+
+
+@pytest.fixture(scope="session")
 def recursos_estado():
     import bucket_estado
 
-    return declarar(bucket_estado.crear)
+    return declarar(bucket_estado.crear)[0]

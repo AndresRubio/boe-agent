@@ -1,5 +1,6 @@
 # La demo en AWS (diseños 2026-10-13-demo-aws §4 y 2026-10-29-demo-aws-rds §4): se aplica
-# encima de docker-compose.demo.yml con `-f docker-compose.demo.yml -f compose.aws.yml`.
+# encima de docker-compose.demo.yml. En la instancia lo hace despliegue/aws/compose.sh, que
+# añade compose.cloudwatch.yml detrás si el interruptor del registro lo pide.
 # Añade el Ollama de la instancia, que en el Mac es el de la máquina, las reglas de
 # reinicio y la base en RDS: el servicio `db` del fichero base no arranca aquí (el arranque
 # levanta `web` con --no-deps), y la web habla con RDS por TLS, comprobando el certificado
@@ -9,6 +10,13 @@ services:
   ollama:
     # La versión medida en el Mac (2026-10-06-demo-latencia.md).
     image: ollama/ollama:0.35.1
+    # Docker no rota su registro por defecto: 5 ficheros de 10 MB por contenedor (diseño
+    # 2026-10-29-registro-cloudwatch DC-6). compose.cloudwatch.yml cambia el de web.
+    logging: &rotado
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
     volumes:
       - ollama_modelos:/root/.ollama
     mem_limit: 4g
@@ -19,6 +27,7 @@ services:
       retries: 30
     restart: unless-stopped
   web:
+    logging: *rotado
     environment:
       BOE_DEMO_MODELO_URL: http://ollama:11434
       # La dirección y las dos claves vienen de claves.env (el arranque). verify-full: el

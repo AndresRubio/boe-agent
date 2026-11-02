@@ -6,7 +6,7 @@ substance unchanged. Each area's `IMPLEMENTATION-ORDER.md` holds the build seque
 and the done-when criteria. What waits, and every open owner decision, is in
 [`pendientes.md`](pendientes.md).
 
-## Now (2026-10-30)
+## Now (2026-11-02)
 
 This section is the one place for the project's current state; `AGENTS.md` points here
 (its own current-state block moved here on 2026-10-25). A change that moves the state
@@ -31,6 +31,12 @@ updates this section together with its `PROGRESS.md` section.
   and the design's six first-deploy checks are the owner's (O-11). The code review left one owner
   decision: a single query that builds a 1 GB value restarted a local PostgreSQL with the micro's
   1 GiB, and may do the same on RDS, which has not been tried (O-14).
+- The AWS demo's web log in CloudWatch (unit registro-cloudwatch, §87, merged into `main` on
+  2026-11-02, on top of aws-rds): Pulumi adds the group `/boe-demo/web` (90 days), a write policy
+  and five saved queries; `despliegue/aws/compose.sh` is the instance's one compose command and
+  reads the switch `demo.sh cloudwatch si|no`; `demo.sh eventos` follows the group. Nothing ran
+  on AWS: it deploys with O-11, then the live checks of
+  [the design's §10](2026-10-29-registro-cloudwatch-design.md).
 - 5433 holds BDNS and BOE for the whole of 2025 and for 2026-01-01..2026-10-26 (1,476,545 current
   grants, 21,768 contracts, 706 grants and 30 announcements quarantined). January and February 2025
   came first (§38, §40–§41), March–June on 2026-10-25 (§76), July–December on 2026-10-26 (§78) and

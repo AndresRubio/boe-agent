@@ -5,7 +5,7 @@ its detail lives. A change that settles an item, or opens one, updates this page
 commit. Nothing else in the repository is the list: the "Open for the owner" subsections of
 `PROGRESS.md` record when each item was raised, and they keep their wording.
 
-Updated 2026-11-02: branch `aws-rds` was merged on 2026-10-30, so O-11 holds only the first deploy. *(Updated 2026-10-30, with the unit aws-rds (O-11, O-12, O-13) and its code review (O-14); updated 2026-10-29, with the test ladder of `pruebas.md` (T-reloj); updated 2026-10-28, with the column audit (COL-1), then with the units metricas-paralelas (O-10, R-7, R-8) and remates-demo (RV-5, RV-6, RV-7); updated 2026-10-25, with branch `chat-vacias-y-fallos`, PROGRESS §77, C16 and the review of 2026-10-25; updated 2026-10-17, with branch `chat-c1-c8`, PROGRESS §62; Updated 2026-10-20 with `a2b-a3b-paginas`, §71, in A2, A3 and O-9; updated 2026-10-19 with `inedito4`, §69, in C13 and C14; updated 2026-10-19 with C13 and C14, the owner's choice for the chat; updated 2026-10-17, with `a8b-cobertura-periodo`, §61, with `a5-metricas-contratos`, §60; 2026-10-16, with `a2-a3`, §58, with
+Updated 2026-11-02: branch `aws-rds` was merged on 2026-10-30, so O-11 holds only the first deploy; branch `cloudwatch` (unit registro-cloudwatch, §87) was merged on 2026-11-02 on top of it, so §5 waits for the same deploy. *(Updated 2026-10-30, with the unit registro-cloudwatch (§5), then built on branch `cloudwatch`; updated 2026-10-30, with the unit aws-rds (O-11, O-12, O-13) and its code review (O-14); updated 2026-10-29, with the test ladder of `pruebas.md` (T-reloj); updated 2026-10-28, with the column audit (COL-1), then with the units metricas-paralelas (O-10, R-7, R-8) and remates-demo (RV-5, RV-6, RV-7); updated 2026-10-25, with branch `chat-vacias-y-fallos`, PROGRESS §77, C16 and the review of 2026-10-25; updated 2026-10-17, with branch `chat-c1-c8`, PROGRESS §62; Updated 2026-10-20 with `a2b-a3b-paginas`, §71, in A2, A3 and O-9; updated 2026-10-19 with `inedito4`, §69, in C13 and C14; updated 2026-10-19 with C13 and C14, the owner's choice for the chat; updated 2026-10-17, with `a8b-cobertura-periodo`, §61, with `a5-metricas-contratos`, §60; 2026-10-16, with `a2-a3`, §58, with
 `arreglos-baratos`, §57, `a8-periodo`, §55, `e13-citas-corregidas`, §54, and `e9-notas-citadas`, §53, and before that 2026-10-15, with `revision-correcciones`, §52.)*
 
 ## 1. Actions only the owner takes
@@ -143,4 +143,8 @@ Done in §52: **B1, B3, B4, B7, F1**, and the documents pass **E1–E6, F2, F3**
 
 ## 5. Next
 
-Nothing is queued. The next unit is whichever item above the owner ranks first.
+Merged into `main` on 2026-11-02, waiting for the owner's deploy: the web's log in CloudWatch,
+behind a switch ([design](2026-10-29-registro-cloudwatch-design.md), `PROGRESS.md` §87). The
+first deploy of the RDS unit (O-11) takes it too: one `preparar.sh`, `pulumi preview` and
+`pulumi up`, then the live checks of the design's §10 beside O-11's six. After it, the next unit
+is whichever item above the owner ranks first.

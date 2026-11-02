@@ -157,7 +157,11 @@ sum by (motivo) (count_over_time({app="boe-demo"} | json | evento="chat.rechazo"
   driver, which does not rotate by default. A long-running demo should set
   `logging: {driver: json-file, options: {max-size: "10m", max-file: "5"}}` or ship to
   CloudWatch (`awslogs`) on the AWS branch. Not changed here, to keep this branch apart from
-  `aws-demo`.
+  `aws-demo`. *(2026-10-29: designed for the AWS demo in
+  [`2026-10-29-registro-cloudwatch-design.md`](2026-10-29-registro-cloudwatch-design.md): the
+  web's log to CloudWatch behind a switch the owner flips from `demo.sh`, and `json-file`
+  rotation for the rest. Built 2026-10-30 on branch `cloudwatch`, merged into `main` on
+  2026-11-02, `PROGRESS.md` §87.)*
 - Metrics (Prometheus counters) and traces are not built. The lines above are enough to
   derive counters in Loki or CloudWatch; a `/metrics` endpoint would be a new dependency.
 - The chat's `segundos` is the whole question; splitting model time from SQL time would

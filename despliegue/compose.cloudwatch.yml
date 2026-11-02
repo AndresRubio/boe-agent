@@ -1,0 +1,17 @@
+# El registro de la web en CloudWatch Logs (diseño 2026-10-29-registro-cloudwatch §5).
+# despliegue/aws/compose.sh lo añade detrás de compose.aws.yml cuando el interruptor
+# (/opt/boe-demo/cloudwatch) dice `si`. Con otro driver, Compose no funde las opciones: el
+# `logging` de web es éste entero. El grupo es infra.GRUPO_REGISTRO (tests/test_compose.py).
+# Por qué la región escrita: sin ella Docker la pregunta al servicio de metadatos, y si eso
+# falla la web no arranca. Por qué non-blocking: con el modo por defecto la web esperaría a
+# CloudWatch en cada línea y no arrancaría si no puede crear su flujo; así, con el búfer
+# lleno, las líneas se pierden y la web sigue contestando.
+services:
+  web:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-group: /boe-demo/web
+        awslogs-region: ${BOE_DEMO_REGION:?falta BOE_DEMO_REGION en claves.env}
+        mode: non-blocking
+        max-buffer-size: 1m

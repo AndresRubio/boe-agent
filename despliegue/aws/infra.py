@@ -1,8 +1,10 @@
 """Los recursos de la demo en AWS (diseño 2026-10-13-demo-aws §3): un bucket
 privado con el código y el volcado, un rol que lee ese bucket, habla con SSM,
-lee la clave de la base y la arranca, un grupo de seguridad sin ninguna entrada,
-la instancia, la base en RDS con su grupo y un presupuesto con avisos. `crear`
-los declara; `__main__.py` le pasa la configuración.
+lee la clave de la base y la arranca, y escribe el registro de la web, un grupo de
+seguridad sin ninguna entrada, la instancia, la base en RDS con su grupo, un presupuesto
+con avisos y el grupo de CloudWatch Logs del registro con sus consultas guardadas (diseño
+2026-10-29-registro-cloudwatch §4). `crear` los declara; `__main__.py` le pasa la
+configuración.
 
 Por qué una función y no código suelto en `__main__.py`: las pruebas la llaman
 con los mocks de Pulumi y sin cuenta de AWS."""
@@ -38,6 +40,35 @@ CLASE_BASE = "db.t4g.micro"
 USUARIO_BASE = "boe"
 NOMBRE_BASE = "boe"
 PUERTO_BASE = 5432
+#: El grupo de CloudWatch Logs del registro de la web. `despliegue/compose.cloudwatch.yml`
+#: lo repite, y `tests/test_compose.py` ata los dos.
+GRUPO_REGISTRO = "/boe-demo/web"
+RETENCION_REGISTRO_DIAS = 90
+#: Las consultas guardadas de Logs Insights, por su nombre tras `boe-demo/`, que la consola
+#: enseña como una carpeta. El panel de la demo del diseño 2026-10-20-registro §4. Por qué
+#: `arranques` no pide `periodo`: es una lista, y Logs Insights la parte en `periodo.0`,
+#: `periodo.1`.
+CONSULTAS = {
+    "preguntas": (
+        "fields @timestamp, resultado, segundos, intento\n"
+        '| filter evento = "chat.pregunta"\n'
+        "| stats count(*) as preguntas, pct(segundos, 50) as p50,"
+        " pct(segundos, 95) as p95 by resultado, bin(1d)"),
+    "peticiones": (
+        'filter evento = "web.peticion"\n'
+        "| stats count(*) as peticiones, pct(ms, 95) as p95_ms by ruta, estado"),
+    "errores": (
+        "fields @timestamp, evento, ruta, estado, excepcion\n"
+        '| filter level = "ERROR"\n'
+        "| sort @timestamp desc"),
+    "rechazos": (
+        'filter evento = "chat.rechazo"\n'
+        "| stats count(*) as rechazos by motivo, bin(1h)"),
+    "arranques": (
+        "fields @timestamp, modelo, huella, prompt_en_el_modelo\n"
+        '| filter evento = "web.listo"\n'
+        "| sort @timestamp desc"),
+}
 
 
 @dataclass(frozen=True)
@@ -104,6 +135,20 @@ def politica_base(arn_secreto: str, arn_base: str) -> str:
             {"Effect": "Allow", "Action": ["rds:DescribeDBInstances", "rds:StartDBInstance"],
              "Resource": arn_base},
         ],
+    })
+
+
+def politica_escritura(arn_grupo: str) -> str:
+    """La política en línea que deja a Docker escribir el registro de la web: crear los
+    flujos del grupo y poner sus líneas, nada más. Por qué `:*`: el proveedor da el ARN
+    del grupo sin él, y los flujos cuelgan de ahí."""
+    return json.dumps({
+        "Version": "2012-10-17",
+        "Statement": [{
+            "Effect": "Allow",
+            "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
+            "Resource": f"{arn_grupo}:*",
+        }],
     })
 
 
@@ -211,12 +256,13 @@ def politica_avisos(arn_maquina: str) -> str:
 
 
 def crear(a: Ajustes, region: str) -> dict[str, pulumi.Output]:
-    """Declara los recursos y devuelve las salidas `idInstancia`, `bucket`, `idBase` y
-    `maquinaVigia`.
+    """Declara los recursos y devuelve las salidas `idInstancia`, `bucket`, `idBase`,
+    `maquinaVigia` y `grupoRegistro`.
 
-    Por qué la instancia depende de los dos objetos y de los dos permisos del rol:
-    su primer arranque descarga los objetos con ese rol, y sin ellos fallaría al
-    primer paso."""
+    Por qué la instancia depende de los dos objetos y de los permisos del rol: su
+    primer arranque descarga los objetos con ese rol, y sin ellos fallaría al primer
+    paso; y con el permiso de escribir el registro, las líneas del primer arranque llegan
+    desde el principio y no tras los reintentos de Docker."""
     bucket = aws.s3.Bucket("datos", bucket_prefix="boe-demo-", force_destroy=True)
     aws.s3.BucketPublicAccessBlock(
         "datos", bucket=bucket.id, block_public_acls=True, block_public_policy=True,
@@ -233,6 +279,17 @@ def crear(a: Ajustes, region: str) -> dict[str, pulumi.Output]:
     lectura = aws.iam.RolePolicy(
         "lectura-bucket", role=rol.id, policy=bucket.arn.apply(politica_lectura))
     perfil = aws.iam.InstanceProfile("instancia", role=rol.name)
+
+    # Sin `skip_destroy`: `pulumi destroy` se lo lleva con lo demás. Sin clave de KMS:
+    # CloudWatch Logs cifra siempre lo guardado.
+    registro = aws.cloudwatch.LogGroup(
+        "web", name=GRUPO_REGISTRO, retention_in_days=RETENCION_REGISTRO_DIAS)
+    escritura = aws.iam.RolePolicy(
+        "escritura-registro", role=rol.id, policy=registro.arn.apply(politica_escritura))
+    for clave, consulta in CONSULTAS.items():
+        aws.cloudwatch.QueryDefinition(
+            f"consulta-{clave}", name=f"boe-demo/{clave}", log_group_names=[registro.name],
+            query_string=consulta)
 
     grupo = aws.ec2.SecurityGroup(
         "sin-entrada",
@@ -293,7 +350,8 @@ def crear(a: Ajustes, region: str) -> dict[str, pulumi.Output]:
         # Por qué ignorar `ami`: el parámetro apunta a la última imagen de Ubuntu, y un
         # `pulumi up` sin otro cambio reemplazaría la instancia cuando Canonical publica
         # una nueva. Un reemplazo por otra causa también conserva la primera imagen.
-        opts=pulumi.ResourceOptions(depends_on=[codigo, volcado, anexo, lectura, lectura_base],
+        opts=pulumi.ResourceOptions(depends_on=[codigo, volcado, anexo, lectura, lectura_base,
+                                                escritura],
                                     ignore_changes=["ami"]))
 
     # La vigía (diseño 2026-10-29-demo-aws-rds §3): AWS arranca una base parada a los 7
@@ -323,4 +381,4 @@ def crear(a: Ajustes, region: str) -> dict[str, pulumi.Output]:
             for umbral in UMBRALES])
 
     return {"idInstancia": instancia.id, "bucket": bucket.bucket, "idBase": base.identifier,
-            "maquinaVigia": maquina.arn}
+            "maquinaVigia": maquina.arn, "grupoRegistro": registro.name}
