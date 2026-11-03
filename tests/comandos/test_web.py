@@ -308,7 +308,9 @@ def test_main_lee_el_periodo_una_vez_con_el_rol_de_las_paginas(entorno, monkeypa
 
 @pytest.mark.parametrize("fallo, mensaje", (
     (EsquemaIncompleto("faltan: v_cobertura"), "faltan: v_cobertura"),
-    (psycopg.OperationalError("connection refused"), "no se puede conectar a la copia"),
+    # Ya conectó: lo que falló es la lectura, y con la caché fría suele ser el límite del rol.
+    (psycopg.errors.QueryCanceled("canceling statement due to statement timeout"),
+     "no se puede leer la copia"),
 ))
 def test_main_sale_con_dos_si_el_periodo_no_se_puede_leer(entorno, monkeypatch, capsys,
                                                          fallo, mensaje):

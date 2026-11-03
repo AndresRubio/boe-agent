@@ -167,7 +167,7 @@ def _main(argv: list[str] | None = None) -> None:
     try:
         periodo = web_app.leer_periodo_cargado(conn)
     except psycopg.OperationalError as exc:
-        _salir(f"no se puede conectar a la copia de la demo: {exc}")
+        _salir(f"no se puede leer la copia de la demo: {exc}")
     except EsquemaIncompleto as exc:
         _salir(f"la copia de la demo no tiene el esquema: {exc}")
     finally:

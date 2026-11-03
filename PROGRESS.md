@@ -29,7 +29,7 @@ on `entidad` from two published CSVs, the curated `Q` list of twenty NIFs, migra
 (`v_metrica_concentracion_organo`, `v_metrica_solapamiento`) now read
 `upper(nif_adjudicatario)`, the identity F1 and P3b already use; latent, 0 lowercase NIFs
 today; migration `0025` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0023` and `0024`)*. §33.)* *(2026-09-24: **P4's 200 labels done, by Claude at the owner's delegation**, not a person: a written guide (R1–R8), a blind second reading agreeing on 199/200 (κ 0.993), `etiquetador = claude-opus-5-5`; P5 is unblocked but must not be derived from the guide, or must score on a fresh draw. §34.)* *(2026-09-25: **unit P5 built**: `regex-v1` scored once on a January held-out set (54/60/60) labelled before the regex existed: 159/174, `concesion_directa` precision 29/29 but recall 29/43, and uneven: ESTADO 3/9, LOCAL 24/31, so the predicted direct share is biased down everywhere and relatively more so for ESTADO (a third of its labelled share predicted, against three quarters of LOCAL's); `evaluar_ruta` is the eighteenth entry point, no database. Adequacy / P6 is the owner's call. §35.)* *(2026-09-25: **unit S6b built**: the award procedure and contract type on `contrato` (four raw columns from `<analisis>`, `anuncios_l1/4`), a `reparseado` outcome in `proyeccion_boe`, and `v_metrica_procedimiento` in place of P7's `no computable:` line; migration `0026` **written, unapplied on 5433**. §36.)* *(2026-09-25: **unit P5b built**: `regex-v1`'s route stored per version in `ruta_convocatoria` and served by `metricas` as a per-`nivel1` bracket of the four routes, R5 and R6 as sub-rows, with the held-out error computed at runtime beneath it; `rutas` is the nineteenth entry point; migration `0027` **written, unapplied on 5433**. §37.)* *(2026-09-28: **February 2025 loaded** through the queue: 28/28 days, 50,058 grants, 0 quarantined, €4.11B, two calls (DANA, the Valencian universities) 64% of it; the curated `Q` list grows from 20 to 32 NIFs, every untyped `Q` with ≥ €1M, so money without a type falls from 17.589% to 1.190% once `entidades` runs; the owner keeps R2 as it is for the February labelled set. §38.)* *(2026-09-28: **unit P5c built**: `regex-v1`, unchanged, scored once on a fresh February draw (60/60/60 + all 17 OTROS) labelled blind by two fresh Opus instances agreeing 197/197: 174/197, `concesion_directa` precision 53/53, recall 53/76; the lowest stratum recall is ESTADO in January (3/9) and LOCAL in February (25/41), a difference these n cannot tell from chance. `evaluar_ruta` and `metricas` print each month separately, never summed. P6 is the owner's call. §39.)* *(2026-09-30/10-01: **BOE January and February 2025 loaded on 5433** (1,815 documents, 1,648 contracts), and two units built from what it exposed: **S9b** stores awards published at 0,00 euros as published and keeps a rejected lot from dropping its day (`0028`, applied); **S9c** keeps every winner of a shared lot (`0029`, `clave_adjudicatario`, applied) and counts a shared lot's money once: €2,031,773,482.06 in all, €703,215,000.00 of it shared. The 213 false versions the old index left were deleted on 5433. §40.)* *(2026-10-01: **unit S9d built**: in a lot-less announcement, winners naming the same contract share a lot (`anuncios_l1/6`; only `BOE-B-2025-385`, whose €2,017,174.00 counted twice); the tests S9c left out; `ficha` and `metricas` name a missing `0029`; the 5433 deletion scripts kept in `docs/superpowers/registros/`. Re-projected on 5433: €2,029,756,308.06 once per lot. Merged locally, pushed by the owner 2026-10-02 (`1135455`). §41.)* *(2026-10-02: **unit S9e built**: with `0030` the contracts quarantine share counts each announcement once (a partly written one, or one quarantined behind a still-current earlier version, was in both terms) and a companion row names the quarantined announcements that still have a current contract; `proyeccion_boe` counts `parciales`, the day guard stops treating them as a whole day and the range guard keeps counting them. Latent on 5433 (0 quarantine rows ever); `0030` applied there. Merged locally; pushed by the owner 2026-10-02 (`b05edad`). §42.)* *(2026-10-02: **unit S9f built**, the deferred review minors: `0031` gives `dinero retirado` a deterministic last version (`version_id` breaks a `valid_from` tie, 0 ties on 5433), `buscar` names a missing migration like `ficha` and `metricas`, the test recorder sees writes inside `WITH` or after a comment, and three test shortcuts closed. No figure moves; `0031` applied on 5433. Merged locally, **not pushed**. §43.)* *(2026-10-05: **the demo is built, on branch `demo-web-propuesta`, not merged, not pushed**: a read-only web app (search, dossier, metrics, coverage) and a text-to-SQL chat over a copy of 5433 on 5434, two roles that close PUBLIC, a local Ollama, the twentieth and twenty-first entry points (`comandos.web`, `comandos.evaluar_preguntas`); no migration, no live request. `gemma4:latest`, the only model scored, gets 13/20 on the development questions at the first attempt and 5/10 held-out, 3.2 GB resident, 100% GPU *(2026-10-06: the 3.2 GB is VRAM only; the real footprint is about 9.6 GB, §44)*; **the model is not picked** (the owner's) and AWS is not started. §44.)* *(2026-10-06: **qwen compared, latency measured, prompt baked**: qwen2.5-coder 7b and 3b scored on the frozen prompt, both below gemma4; the prefill found already cached in memory while the model stays loaded, and persisted across restarts only by llama.cpp's slot restore; gemma4's footprint corrected to about 9.6 GB; `num_predict` 512 and `comandos.modelfile`, the twenty-second entry point (`910f3d6`). Still unmerged and unpushed; the model is still the owner's pick. §44 and `docs/superpowers/specs/2026-10-06-demo-latencia.md`.)* *(2026-10-13: the demo on AWS is built and not deployed, §72; merged with `main` `2a8c17b` on 2026-10-20.)*
-Test suite: **4,974 passed** offline (2026-11-03, on branch `claude/charming-gagarin-08b4c2`, §89, run with `-n auto`; 4,970 on 2026-11-02, on `main` merged with branch `cloudwatch`, §87, run with `-n auto`; the CloudWatch unit adds no root test; 4,970 on 2026-10-30, on branch `aws-rds` with §86, its code review's fixes and its retro, run with `-n auto`; 4,966 before the retro; 4,934 before the review's fixes; 4,644 passed, 7 deselected on 2026-10-28, with the 11 tests of §85, unit trazas-phoenix, run with `-n auto`, whose summary omits the deselected count; 4,633 before it, with the two guards of the confession and the retro's fixes; 4,631 at the freeze of `0041` (O-10), 4,630 at §84 and 4,617 at §83 the same day on branch `worktree-metricas-rapidas`, run with `-n auto`, whose summary omits the deselected count: `--collect-only` says the 7 deselected are the `red` and `modelo` tests, and ruff and mypy ran clean; every earlier count, unit by unit back to 2,400, is in «The suite's count history», the last section of this file),
+Test suite: **4,976 passed** offline (2026-11-03, on branch `claude/charming-gagarin-08b4c2`, §89, with `test_un_limite_propio_pasa_del_del_rol`, run with `-n auto`; 4,974 before that test; 4,970 on 2026-11-02, on `main` merged with branch `cloudwatch`, §87, run with `-n auto`; the CloudWatch unit adds no root test; 4,970 on 2026-10-30, on branch `aws-rds` with §86, its code review's fixes and its retro, run with `-n auto`; 4,966 before the retro; 4,934 before the review's fixes; 4,644 passed, 7 deselected on 2026-10-28, with the 11 tests of §85, unit trazas-phoenix, run with `-n auto`, whose summary omits the deselected count; 4,633 before it, with the two guards of the confession and the retro's fixes; 4,631 at the freeze of `0041` (O-10), 4,630 at §84 and 4,617 at §83 the same day on branch `worktree-metricas-rapidas`, run with `-n auto`, whose summary omits the deselected count: `--collect-only` says the 7 deselected are the `red` and `modelo` tests, and ruff and mypy ran clean; every earlier count, unit by unit back to 2,400, is in «The suite's count history», the last section of this file),
 and **11** tests carry `-m red`, of which unit 7's byte-identity test is the only one
 ever run (it passed, 2026-09-17). *(6 since §51 removed the five `@red` scenarios of `nada-filtra`; the 7 deselected are those 6 and the one `modelo` test, which needs a live Ollama. Counted with `--collect-only` on 2026-10-15.)* *(This line read 1,815 from 2026-09-17 to 2026-09-22.)*
 
@@ -2189,20 +2189,28 @@ around those reads, so a read that passes even 5 minutes exits 2 and names the c
 
 The model's SQL keeps its 10 s. The limit dies with the `rollback` in the function's `finally`, the
 boot closes that connection, and the app and the evaluator run the model's SQL on a new connection
-from `conectar_chat`. After the boot, a new chat connection on the throttled copy still showed `10s`.
+from `conectar_chat`. The two no-leak tests below hold that.
 
-Why 5 minutes: at 11 MiB/s and 1 GiB the slowest read took 119.66 s, and AWS publishes 10.88 MB/s for
+Why 5 minutes: at 11 MiB/s and 1 GiB the slowest read took 119.60 s, and AWS publishes 10.88 MB/s for
 a `t4g.micro` once its burst is spent. The table is in
 [`hechos-medidos.md`](docs/superpowers/specs/hechos-medidos.md). A clean retry was the other candidate.
 It does pass at 125 MiB/s (13.93 s, on what the first attempt read), but it leaves every cold start
 failing once, and it was not tried at 11 MiB/s.
 
-Tests: four new, in `tests/pregunta/test_texto_del_esquema.py` and `tests/comandos/test_web.py`. Two
+Tests: six new, in `tests/pregunta/test_texto_del_esquema.py` and `tests/comandos/test_web.py`. Two
 were red before the fix, on `QueryCanceled`: `test_las_listas_cerradas_tienen_su_propio_limite` and
 `test_main_sale_con_dos_si_la_lectura_de_las_listas_no_acaba`. The slow read uses a `UNION` because a
 `CROSS JOIN` with the template's empty tables may never run the wait; its row comes back in the
 result, so the test knows the wait ran. The two no-leak tests passed before the fix, so `mutar` is
-what shows they bite. Its verdicts:
+what shows they bite.
+
+A retro of this unit found a hole in that first set. `LIMITE_LISTAS` and `LIMITE_COBERTURA` both
+survived a mutation back to `"10s"`, the value that made the boot fail, because their tests only needed
+a limit above waits of a few tenths of a second. `test_un_limite_propio_pasa_del_del_rol` (both limits,
+hence two of the six) closes it: on a real chat connection it reads the role's limit and then the
+constant's from `pg_settings`, and requires the constant above the role's and `LIMITE_LISTAS` above the
+slowest read measured. `pruebas.md` now says to mutate a constant back to the value it replaced, and
+`AGENTS.md`'s `mutar` line points there. Its verdicts:
 
 | Mutation | Test named with `--objetivo` | Verdict |
 |---|---|---|
@@ -2211,29 +2219,49 @@ what shows they bite. Its verdicts:
 | The `finally`'s `conn.rollback()` to `pass` | `..._no_llega_al_sql_del_modelo` | `atrapada: 1 prueba(s) en rojo` |
 | The same | `..._tampoco_queda_si_la_lectura_falla` | `atrapada: 1 prueba(s) en rojo` |
 | The boot's new `except` to `psycopg.InterfaceError` | `..._lectura_de_las_listas_no_acaba` | `atrapada: 1 prueba(s) en rojo` |
+| `LIMITE_LISTAS` to `"10s"` | `..._limite_propio_...` | `atrapada: 1 prueba(s) en rojo` |
+| `LIMITE_LISTAS` to `"1min"` | `..._limite_propio_...` | `atrapada: 1 prueba(s) en rojo` |
+| `LIMITE_COBERTURA` to `"10s"` | `..._limite_propio_...` | `atrapada: 1 prueba(s) en rojo` |
+| `LIMITE_COBERTURA` to `"0"` (no limit) | `..._limite_propio_...` | `atrapada: 1 prueba(s) en rojo` |
 | `SET LOCAL` to plain `SET` | `..._no_llega_al_sql_del_modelo` | `sobrevive: todas las pruebas pasan` |
 
 The survivor changes nothing: PostgreSQL also undoes a session `SET` when its transaction rolls back,
 so the `rollback` is the guard, and removing it is caught.
 
-Verification, with a cold cache made the same way each time. `docker restart` clears the server's
-shared buffers; `dd iflag=nocache count=0` on each of the database's 474 files drops them from the
-Docker VM's page cache, and `fincore` then showed 0 B of `concesion` resident. That eviction alone did
-not reproduce the failure: on 5434 the code before the fix booted, because the cold read takes 5.34 s
-there. So the red-to-green comparison ran on a physical copy of the volume, in a container limited with
-`--device-read-bps`, `--memory=1g` and `--cpus=2`, removed afterwards. Each run below is the real
-`comandos.web` through `preview_start`, from this worktree's `.venv`, on the first try:
+The boot's period read also gave a wrong message: when cancelled it said "no se puede conectar",
+though the connection had worked. It now says "no se puede leer", and its test went red on the old
+message first.
 
-| Where, cold | Before the fix | With the fix |
-|---|---|---|
-| Copy at 125 MiB/s, 1 GiB | `QueryCanceled`, exit 1, 10.47 s | `web.listo` in 17.9 s |
-| Copy at 11 MiB/s, 1 GiB | not run | `web.listo` in 178.1 s |
-| 5434, no throttle | booted | answered in 9.5 s |
+Verification, with a cold cache made the same way each time. `docker restart` clears the server's
+shared buffers; `dd iflag=nocache count=0` on each of the database's files drops them from the Docker
+VM's page cache, and `fincore` then showed 0 B of `concesion` resident. That eviction alone did not
+reproduce the failure: on 5434 the code before the fix booted, because the cold read takes 5.34 s
+there. So the red-to-green comparison ran on a copy of the volume, in a container limited with
+`--device-read-bps`, `--memory=1g` and `--cpus=2`, removed afterwards. The recipe is now
+[`.claude/skills/verify/copia-lenta.md`](.claude/skills/verify/copia-lenta.md), and it makes the copy with
+`pg_basebackup`, so 5434 keeps serving. Each run below is the real `comandos.web` through
+`preview_start`, from this worktree's `.venv`, on the first try:
+
+| Where, cold | Before the fix | With the fix, swap available | With the fix, no swap |
+|---|---|---|---|
+| Copy at 125 MiB/s, 1 GiB | `QueryCanceled`, exit 1, 10.47 s | `web.listo` in 17.9 s | `web.listo` in 21.4 s |
+| Copy at 11 MiB/s, 1 GiB | not run | `web.listo` in 178.1 s | `web.listo` in 174.3 s |
+| 5434, no throttle | booted | answered in 9.5 s | |
+
+The first copy left out `--memory-swap=1g`, so `--memory=1g` still allowed 1 GiB of swap. Running again
+without swap changed no conclusion, and those runs are the ones `hechos-medidos.md` tabulates, each with
+its count and the machine's load. "Before the fix" was not repeated without swap, but `concesion.nivel1`
+took at least 10.49 s in all six no-swap runs at 125 MiB/s.
+
+The same runs found what O-12 needs. At 11 MiB/s and 1 GiB, `/` answered 503 on all 13 tries over six
+minutes, and this change does not touch the pages role's 30 s. The boot passes on such a disk, and the
+home page `demo.sh` waits for may not.
 
 On 5434 with the fix, `/`, `/metricas`, `/cobertura`, `/retrasos`, `/buscar` and `/ficha` answered 200,
 and the chat form answered "¿Cuántas concesiones vigentes hay?" with 1,476,545. In this session
 `preview_start` read the worktree's own `.claude/launch.json`, and `ps` confirmed the worktree's Python.
-The verify skill says it reads the main checkout's; the skill was left alone on purpose.
+The verify skill says it reads the main checkout's; the skill was left alone on purpose, so the recipe
+has no pointer from it yet.
 
 What this does not prove. Nothing here ran on RDS: the throttle caps throughput only, without EBS's
 latency or its 3,000 IOPS, the Mac's CPU has no credits to run out of, and shared buffers were 128 MB

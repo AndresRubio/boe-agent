@@ -1,7 +1,7 @@
 """El esquema que lee el modelo sale del catálogo, como lo ve el rol del chat (§5.2)."""
 
 import pytest
-from psycopg.sql import SQL
+from psycopg.sql import SQL, Literal
 
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import EsquemaIncompleto
@@ -160,3 +160,29 @@ def test_el_limite_de_las_listas_tampoco_queda_si_la_lectura_falla(chat, monkeyp
     with pytest.raises(EsquemaIncompleto):
         esquema.listas_cerradas(chat)
     assert chat.execute("SHOW statement_timeout").fetchone() == ("200ms",)
+
+
+#: `concesion.nivel1` con la caché fría a 11 MiB/s y 1 GiB, la lectura de lista más lenta que se
+#: ha medido (`hechos-medidos.md`), en milisegundos como `pg_settings`.
+_LISTA_MAS_LENTA_MS = 119_660
+
+_LEER_LIMITE = "SELECT setting::int FROM pg_settings WHERE name = 'statement_timeout'"
+
+
+@pytest.mark.parametrize(("limite", "suelo_ms"), [
+    pytest.param(esquema.LIMITE_LISTAS, _LISTA_MAS_LENTA_MS, id="listas"),
+    pytest.param(ejecucion.LIMITE_COBERTURA, 0, id="cobertura"),
+])
+def test_un_limite_propio_pasa_del_del_rol(limite, suelo_ms, conexion_migrada, dsn_contenedor):
+    # Los tests de arriba y el de la cobertura sólo piden más que sus esperas de décimas de
+    # segundo: los dos límites seguían en verde vueltos a "10s", el valor del rol con el que
+    # el arranque fallaba.
+    aplicar_roles(conexion_migrada)
+    conn = conectar(dsn_de_rol(dsn_contenedor, conexion_migrada.info.dbname, esquema.ROL_CHAT))
+    try:
+        (del_rol,) = conn.execute(_LEER_LIMITE).fetchone()
+        conn.execute(SQL("SET LOCAL statement_timeout = {}").format(Literal(limite)))
+        (propio,) = conn.execute(_LEER_LIMITE).fetchone()
+    finally:
+        conn.close()
+    assert propio > max(del_rol, suelo_ms)

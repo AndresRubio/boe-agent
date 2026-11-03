@@ -257,6 +257,14 @@ scenario nobody has seen fail proves nothing yet: the first cut shipped one that
 counted live *rows* where it should have checked *which ids* were live, and it
 survived the exact mutation it existed to catch.
 
+### Mutate a constant back to the value it replaced
+
+Added 2026-11-03. `LIMITE_LISTAS` went red at `"1ms"` and stayed green at `"10s"`, the role's limit
+that made the web's boot fail, because its tests only needed a limit above their 0.3 s waits.
+`LIMITE_COBERTURA` survived `"10s"` too. A distant value shows that something reads the constant; the
+old value and its neighbours show that a test holds what the constant is for. So a new or changed
+constant gets at least one mutation to the value it replaced.
+
 ### Mutate the sentence the operator reads, not only the number it contains
 
 Added 2026-09-14 after two independent reviews of the same guard. Its threshold
