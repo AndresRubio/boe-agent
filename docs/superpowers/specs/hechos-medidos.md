@@ -547,6 +547,41 @@ role with the chat's `statement_timeout` 10 s and `work_mem` 16 MB. Each query b
 | 1 GiB plus 1 GiB of swap (Docker's default with `--memory=1g` alone: `MemorySwap` 2 GiB, `memory.swap.max` 1 GiB, and the Docker VM has 1 GiB of swap) | the 1 GB `repeat` | 1,000,000,000 in 7.7 s |
 | 2 GiB, no swap, default `shared_buffers` (the old Docker database) | the 1 GB `repeat`, then two in one query | the first finishes in 3.1 s; the two together crash it |
 
+## The web's boot reads on a cold cache, measured 2026-11-03 (PROGRESS §89)
+
+`esquema.listas_cerradas` and the period read, one by one, as their roles, on the demo copy of
+January 2025 to October 2026 (`concesion` heap 1,314 MB, database 2,180 MB). Before each run the
+server was restarted, which clears its shared buffers, and each of the database's 474 files was
+dropped from the Docker VM's page cache with `dd iflag=nocache count=0`; `fincore` then showed 0 B
+of `concesion` resident. The throttled rows are a physical copy of the volume in a container with
+`--device-read-bps /dev/vda:…`, `--memory=1g` and `--cpus=2`. All seconds.
+
+| Where | `concesion.nivel1` | `v_concesion_rollup.nivel1` | `convocante` and the contract lists | Period | Whole |
+|---|---|---|---|---|---|
+| 5434 unthrottled (2 GiB), warm | 1.46 | 0.88 | 0.12 | 0.07 | 2.64 |
+| 5434 unthrottled (2 GiB), cold | 5.34 | 2.38 | 0.38 | 0.58 | 8.87 |
+| 125 MiB/s, 1 GiB, cold | 10.48 | 4.84 | 0.14 | 0.22 | 15.87 |
+| 11 MiB/s, 1 GiB, cold | 119.66 | 51.02 | 1.30 | 0.10 | 172.48 |
+
+The speeds stand for a `db.t4g.micro` on 20 GiB of gp3: AWS publishes 125 MiB/s for that volume and,
+for a `t4g.micro`, 260.62 MB/s for at least 30 minutes every 24 hours and 10.88 MB/s after that. No
+row is RDS. On the Mac, the cold row does not reach the chat role's 10 s, so a boot after this
+eviction also passes on the code before the fix; the real failures of 2026-11-03 needed a slower
+read than this eviction gives. At 125 MiB/s the code before the fix did fail: `QueryCanceled`, exit
+1, after 10.47 s. An immediate second start with no new eviction passed in 13.93 s, with 786 MB of
+`concesion` in the page cache by its end. So at this speed a retry passes on what the first attempt
+read; that it would at 11 MiB/s was not tried.
+
+With `LIMITE_LISTAS`, each from a cold cache and on the first try, `comando.inicio` to `web.listo`
+took 178.1 s at 11 MiB/s and 17.9 s at 125 MiB/s, model warm-up included; 5434 answered its first
+request 9.5 s after `comando.inicio`.
+
+The pages have their own limit, 30 s on the pages role, and this change does not touch it. Right
+after that boot at 125 MiB/s and 1 GiB, `/` answered 503 twice (31.5 s, overlapping 30.3 s), then
+200 in 26.8 s and 23.9 s. On 5434 at full speed, right after its boot, `/` took 14.4 s, `/metricas`
+41.2 s (several reads, each under the limit), `/cobertura` 13.4 s and `/retrasos` 15.6 s. `/` was not
+tried at 11 MiB/s.
+
 ## LFM2.5-1.2B-Instruct as the chat model, measured 2026-10-27 (Liquid AI research note)
 
 The owner's Mac (M1 Pro), Ollama 0.40.11, model `boe-demo-lfm2512binstructq4km:27f0f04ff1fd`:

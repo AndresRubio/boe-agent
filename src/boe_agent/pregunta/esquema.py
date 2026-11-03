@@ -16,7 +16,7 @@ envoltorio por función de `FUNCIONES`. Las vistas las crea un `DO` de
 from collections import defaultdict
 
 from psycopg import errors
-from psycopg.sql import SQL, Identifier
+from psycopg.sql import SQL, Identifier, Literal
 
 from boe_agent.db.migraciones import EsquemaIncompleto
 
@@ -329,19 +329,32 @@ LISTAS_CERRADAS = {
     "tipo_contrato_raw": ("v_adjudicacion",),
 }
 CONSULTA_LISTA = SQL("SELECT DISTINCT {c} FROM {e}.{r} WHERE {c} IS NOT NULL")
+#: El `statement_timeout` de cada lectura de `listas_cerradas`, sólo dentro de su transacción.
+#: Unas 2,5 veces lo que tardó la más lenta con la caché fría a 11 MiB/s y 1 GiB, cerca de lo
+#: peor de un `db.t4g.micro` (`hechos-medidos.md`), y las dos que recorren `concesion` caben
+#: en los 20 min que `demo.sh` espera a la web.
+LIMITE_LISTAS = "5min"
 
 
 def listas_cerradas(conn) -> dict[str, dict[str, frozenset[str]]]:
     """Los valores distintos y no nulos de cada columna de `LISTAS_CERRADAS` en
     cada una de sus relaciones, leídos de `ESQUEMA_CHAT` como los lee el rol del
-    chat, en el orden de `LISTAS_CERRADAS`. Deshace. Lanza `EsquemaIncompleto`
-    si falta una relación o su columna.
+    chat, en el orden de `LISTAS_CERRADAS`, con `LIMITE_LISTAS` en vez del límite
+    del rol. Deshace, y con ello el límite. Lanza `EsquemaIncompleto` si falta
+    una relación o su columna.
 
     Por qué de la copia y no escritos aquí: `convocante` guarda `nivel1` en
     minúsculas y `concesion` en mayúsculas, y un mes nuevo puede traer un tipo
-    de contrato más. Lo que el modelo compara es lo que hay."""
+    de contrato más. Lo que el modelo compara es lo que hay.
+
+    Por qué su propio límite (2026-11-03): los 10 s del rol son para el SQL del
+    modelo. Esta lectura es nuestra y fija, y con la caché fría recorre
+    `concesion` entera. `SET LOCAL` muere con el `rollback`, como en
+    `ejecucion.cobertura_de`, y quien llama abre otra conexión para el SQL del
+    modelo."""
     listas: dict[str, dict[str, frozenset[str]]] = {}
     try:
+        conn.execute(SQL("SET LOCAL statement_timeout = {}").format(Literal(LIMITE_LISTAS)))
         for columna, relaciones in LISTAS_CERRADAS.items():
             listas[columna] = {}
             for relacion in relaciones:

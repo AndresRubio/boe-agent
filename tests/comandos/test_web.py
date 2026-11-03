@@ -256,6 +256,20 @@ def test_main_sale_con_dos_si_a_la_copia_le_falta_esquema(entorno, monkeypatch, 
     assert entorno.cerrada
 
 
+def test_main_sale_con_dos_si_la_lectura_de_las_listas_no_acaba(entorno, monkeypatch, capsys):
+    # `QueryCanceled` es un `OperationalError`: sin él sería una traza y la salida 1.
+    def cancelada(conn):
+        raise psycopg.errors.QueryCanceled("canceling statement due to statement timeout")
+
+    monkeypatch.setattr(web.esquema, "listas_cerradas", cancelada)
+    with pytest.raises(SystemExit) as exc:
+        web._main([])
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert "no se puede leer la copia de la demo" in err and "statement timeout" in err
+    assert entorno.cerrada
+
+
 # --- B8: el periodo de los datos se lee una vez, al arrancar, con el rol de las páginas ---
 
 

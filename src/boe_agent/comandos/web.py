@@ -152,6 +152,8 @@ def _main(argv: list[str] | None = None) -> None:
         listas = esquema.listas_cerradas(conn)
     except EsquemaIncompleto as exc:
         _salir(f"la copia de la demo no tiene el esquema: {exc}")
+    except psycopg.OperationalError as exc:
+        _salir(f"no se puede leer la copia de la demo: {exc}")
     finally:
         conn.close()
     # El bloque del periodo, una vez y con el rol de las páginas (B8): lo cargado no
