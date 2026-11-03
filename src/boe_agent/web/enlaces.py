@@ -236,9 +236,15 @@ def _tapar_iban(m: re.Match[str]) -> str:
 #: letra. Tampoco un IBAN en grupos irregulares (`ES91 2100 0418 45 0200051332` deja
 #: el final) ni un correo con espacios (`ana @ x.es`). Y al revés, salen tapados: un
 #: importe de nueve cifras sin puntos que empiece por 6 a 9 (`importe > 600000000`,
-#: también `600 000 000`), la parte decimal de nueve cifras de un número escrito en el
-#: texto (`0.612345678`) y un código de dos letras, dos cifras y sólo cifras detrás
-#: (`CO2024000123456`). Es una línea de registro, no la respuesta: perderlo cuesta poco.
+#: también `600 000 000`), un identificador igual (`900000309`), la parte decimal de
+#: nueve cifras de un número escrito en el texto (`0.612345678`) y un código de dos
+#: letras, dos cifras y sólo cifras detrás (`CO2024000123456`). Es una línea de registro,
+#: no la respuesta: perderlo cuesta poco.
+#:
+#: Se escapan también, sin haberlo decidido (probado el 2026-11-03): `(91) 234 56 78`,
+#: `91 2345678`, un teléfono con el espacio duro U+00A0, `612/345/678`,
+#: `ES91.2100.0418.4502.0005.1332`, `gb29 nwbk 6016 1331 9268 19` y `ana@localhost`. La
+#: lista es sólo lo probado, y puede haber más.
 _CONTACTOS: tuple[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]], ...] = (
     (re.compile(r"(?<![\w.+-])[\w.+-]+(?:'[\w.+-]+)*@[\w-]+(?:\.[\w-]+)+"), "[correo]"),
     (re.compile(
@@ -263,7 +269,9 @@ def enmascarar_para_el_registro(texto) -> str:
     puede escribir ahí su correo o su teléfono. La pantalla no la usa: quien
     teclea ve lo que tecleó, y una fila con un importe de nueve cifras no debe
     salir como teléfono. La base tampoco: `demo_chat.enmascarar` es la gemela
-    de `enmascarar_personas`, y en los datos no hay contactos que tapar.
+    de `enmascarar_personas`. Los anuncios de BOE sí traen correos y teléfonos
+    publicados (49 de los 51 XML de `tests/fixtures/boe` llevan `@`), y cuántos
+    llegan a las vistas del chat está sin medir.
 
     Por qué un rótulo y no `MASCARA`: quien lee el registro distingue un correo
     tapado de un NIF tapado, y para estos datos no hay una máscara de la fuente

@@ -438,8 +438,9 @@ class Configuracion:
 
 
 def _tapar_valores(valor):
-    """`valor` leído de una línea JSON, con cada cadena que lleve dentro, a cualquier
-    profundidad, pasada por `enlaces.enmascarar_para_el_registro`."""
+    """`valor` leído de una línea JSON, con cada valor de texto, a cualquier
+    profundidad, pasado por `enlaces.enmascarar_para_el_registro`. Las claves de un
+    objeto se quedan como están."""
     if isinstance(valor, str):
         return enlaces.enmascarar_para_el_registro(valor)
     if isinstance(valor, dict):
