@@ -184,6 +184,7 @@ table takes a new migration; editing a frozen one would break its checksum.
 
 ## Conventions
 
+- Reviewing a diff means applying [`CODING_STANDARDS.md`](CODING_STANDARDS.md).
 - **Domain names are Spanish and never translated** (`finalidad`, `importe`,
   `concesion`, `entidad`, `nif`…). English is for lineage columns and envelope/
   request fields that keep the source's own names (`page_size`,

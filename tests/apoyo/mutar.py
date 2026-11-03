@@ -3,9 +3,22 @@ alguna prueba lo notó.
 
     uv run python -m tests.apoyo.mutar FICHERO VIEJO NUEVO [--ocurrencia N] \\
         [--objetivo TEXTO] -- <argumentos de pytest>
+    uv run python -m tests.apoyo.mutar --lote FICHERO -- <argumentos de pytest>
 
 Salida 0 si la mutación queda atrapada, 1 si sobrevive, 2 si la comprobación no
-prueba nada; el veredicto es la última línea. Un FICHERO de otro proyecto del repo
+prueba nada; el veredicto es la última línea.
+
+Con `--lote`, FICHERO contiene un solo literal de Python (se lee con
+`ast.literal_eval`, no se ejecuta nada): una lista de dicts con las claves
+`fichero`, `viejo`, `nuevo` y, opcionales, `objetivo` y `ocurrencia`, con el
+sentido de las opciones de arriba. Cadenas crudas y triples comillas valen, así
+que una expresión regular o un texto de varias líneas no piden escapes. Cada
+entrada corre como una llamada suelta, una a una, y deja su fichero intacto. Se
+imprime una línea por cada entrada que no quedó atrapada (posición desde 1,
+fichero, objetivo o `-`, veredicto y motivo) y al final un resumen
+`lote: N atrapadas, N sobreviven, N no prueban nada`. Salida 2 si alguna no
+prueba nada, si no 1 si alguna sobrevive, si no 0; un lote mal formado sale con 2
+antes de mutar nada. Un FICHERO de otro proyecto del repo
 (`despliegue/aws`, con su pyproject.toml) corre el pytest de ese proyecto, en su
 carpeta: las rutas de pytest son las de allí. Sólo biblioteca estándar.
 """
@@ -13,6 +26,7 @@ carpeta: las rutas de pytest son las de allí. Sólo biblioteca estándar.
 from dataclasses import dataclass
 from pathlib import Path
 import argparse
+import ast
 import os
 import subprocess
 import sys
@@ -156,6 +170,66 @@ def mutar(
     return Resultado(SOBREVIVE, "todas las pruebas pasan")
 
 
+CLAVES_DE_LOTE = {"fichero", "viejo", "nuevo", "objetivo", "ocurrencia"}
+OBLIGATORIAS_DE_LOTE = {"fichero", "viejo", "nuevo"}
+
+
+def leer_lote(ruta: Path | str) -> list[dict[str, object]]:
+    """Las entradas de un fichero de lote. Por qué `literal_eval`: el fichero es datos, y
+    así nada de lo que contiene se ejecuta. Lanza ValueError con el motivo si está mal."""
+    try:
+        valor = ast.literal_eval(Path(ruta).read_text(encoding="utf-8"))
+    except (OSError, ValueError, SyntaxError, MemoryError, RecursionError) as error:
+        raise ValueError(f"no se pudo leer el lote {ruta}: {error}") from error
+    if not isinstance(valor, list) or not valor:
+        raise ValueError("el lote debe ser una lista de dicts, con al menos uno")
+    for posicion, entrada in enumerate(valor, 1):
+        if not isinstance(entrada, dict):
+            raise ValueError(f"lote, entrada {posicion}: no es un dict")
+        faltan = OBLIGATORIAS_DE_LOTE - entrada.keys()
+        sobran = entrada.keys() - CLAVES_DE_LOTE
+        if faltan or sobran:
+            raise ValueError(
+                f"lote, entrada {posicion}: faltan {sorted(faltan)} y sobran {sorted(sobran)}"
+            )
+        for clave in OBLIGATORIAS_DE_LOTE | {"objetivo"}:
+            if clave in entrada and not isinstance(entrada[clave], str):
+                raise ValueError(f"lote, entrada {posicion}: `{clave}` debe ser texto")
+        ocurrencia = entrada.get("ocurrencia")
+        if ocurrencia is not None and (isinstance(ocurrencia, bool) or not isinstance(ocurrencia, int)):
+            raise ValueError(f"lote, entrada {posicion}: `ocurrencia` debe ser un entero")
+    return valor
+
+
+def correr_lote(
+    entradas: list[dict[str, object]], argumentos_pytest: list[str], raiz: Path = RAIZ
+) -> int:
+    """Corre cada entrada con `mutar`, una a una; imprime las no atrapadas y el resumen."""
+    cuentas = {ATRAPADA: 0, SOBREVIVE: 0, NO_PRUEBA_NADA: 0}
+    for posicion, entrada in enumerate(entradas, 1):
+        objetivo = entrada.get("objetivo")
+        ocurrencia = entrada.get("ocurrencia")
+        resultado = mutar(
+            str(entrada["fichero"]), str(entrada["viejo"]), str(entrada["nuevo"]),
+            ocurrencia=ocurrencia if isinstance(ocurrencia, int) else None,
+            objetivo=objetivo if isinstance(objetivo, str) else None,
+            argumentos_pytest=argumentos_pytest, raiz=raiz,
+        )
+        cuentas[resultado.veredicto] += 1
+        if resultado.veredicto != ATRAPADA:
+            print(
+                f"{posicion} {entrada['fichero']} {objetivo or '-'}: "
+                f"{resultado.veredicto}: {resultado.motivo}"
+            )
+    print(
+        f"lote: {cuentas[ATRAPADA]} atrapadas, {cuentas[SOBREVIVE]} sobreviven, "
+        f"{cuentas[NO_PRUEBA_NADA]} no prueban nada"
+    )
+    if cuentas[NO_PRUEBA_NADA]:
+        return CODIGOS[NO_PRUEBA_NADA]
+    return CODIGOS[SOBREVIVE] if cuentas[SOBREVIVE] else CODIGOS[ATRAPADA]
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     propios, de_pytest = _partir(argv)
@@ -163,13 +237,26 @@ def main(argv: list[str] | None = None) -> int:
         prog="python -m tests.apoyo.mutar",
         description="Cambia VIEJO por NUEVO en FICHERO, corre pytest (los argumentos tras --) y dice si alguna prueba lo notó.",
     )
-    analizador.add_argument("fichero")
-    analizador.add_argument("viejo")
-    analizador.add_argument("nuevo")
+    analizador.add_argument("fichero", nargs="?")
+    analizador.add_argument("viejo", nargs="?")
+    analizador.add_argument("nuevo", nargs="?")
+    analizador.add_argument("--lote", type=Path, help="fichero con una lista de mutaciones (ver el docstring)")
     analizador.add_argument("--ocurrencia", type=int, help="cuál de las apariciones de VIEJO (1 = la primera)")
     analizador.add_argument("--objetivo", help="texto que debe tener el id de la prueba que se pone en rojo")
     analizador.add_argument("--raiz", type=Path, default=RAIZ, help=argparse.SUPPRESS)
     args = analizador.parse_args(propios)
+    sueltas = [args.fichero, args.viejo, args.nuevo]
+    if args.lote is not None:
+        if any(x is not None for x in sueltas) or args.ocurrencia is not None or args.objetivo is not None:
+            analizador.error("--lote no se combina con FICHERO VIEJO NUEVO, --ocurrencia ni --objetivo")
+        try:
+            entradas = leer_lote(args.lote)
+        except ValueError as error:
+            print(f"lote: {error}", file=sys.stderr)
+            return CODIGOS[NO_PRUEBA_NADA]
+        return correr_lote(entradas, de_pytest, args.raiz.resolve())
+    if any(x is None for x in sueltas):
+        analizador.error("faltan FICHERO VIEJO NUEVO (o usa --lote FICHERO)")
     resultado = mutar(
         args.fichero, args.viejo, args.nuevo,
         ocurrencia=args.ocurrencia, objetivo=args.objetivo,

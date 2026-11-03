@@ -2174,6 +2174,48 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 90. Retro of the log-mask work: reviewer standards, verify skill fixes, `mutar --lote`. Built 2026-11-03, branch `retro-entorno`
+
+The owner ran a retro after the confession on branch `registro-mascara` (§88) and chose six of its
+nine candidates. Four of them live in this repo. The numbers §88 and §89 belong to
+`registro-mascara` and `claude/charming-gagarin-08b4c2`, both unmerged on 2026-11-03, so a merge
+keeps all three sections.
+
+`CODING_STANDARDS.md` is new: four judgement rules a review agent applies to a diff, on factual
+claims, completeness words, mask and validator tests, and unused branches. `AGENTS.md` gains one
+line pointing to it. The reason: the review of §88 read that section and passed its claim that the
+database holds no contact details, while 49 of 51 BOE XML fixtures contain `@`.
+
+The verify skill changed in five places. `lsof -ti tcp:8000 -sTCP:LISTEN` replaces a check that
+errored while nothing listened and could return the browser pane's own process. It has a wait loop,
+because `preview_start` says "Server started" before the server listens. "The first start
+sometimes never binds port 8000" became its measured cause, `QueryCanceled` in
+`esquema.listas_cerradas` on a cold cache; that sentence goes when §89 merges. A live chat check now
+needs a plain question with real SQL and a report of the inputs tried. The mutation rule now asks
+for every lookaround, alternative and branch of a new regex or function.
+
+`tests/apoyo/mutar.py` gains `--lote FICHERO`: one Python literal holding a list of mutations, read
+with `ast.literal_eval`, printing only what was not caught and a summary line. Exit 2 if any entry
+proved nothing, otherwise 1 if any survived, otherwise 0. The first batch against this code, 24
+mutations aimed at its branches, left 8 survivors, each a missing test. The tests went in and the
+same batch now gives `lote: 24 atrapadas, 0 sobreviven, 0 no prueban nada`.
+`tests/web/test_enlaces.py` now says in its docstring that its `parametrize` strings also feed the
+SQL parity test.
+
+`uv run pytest -n auto` passed 4,994 tests, the 4,970 on `main` plus the 24 new ones
+(`--collect-only` on `tests/apoyo/test_mutar.py` gives 18 before and 42 after); `ruff check` and
+`mypy` pass. The skill's `lsof` check and wait loop ran on the demo during §88's live check. The
+loop's `murio` and `espera_agotada` branches have never fired; macOS `pgrep -f` was only checked
+not to match its own shell, with a made-up string.
+
+The other two chosen candidates changed files outside this repo, so git does not record them: the
+agent's memory files were pruned (`branches-awaiting-owner.md` from 49,894 bytes to about 2,900,
+`MEMORY.md` from 4,971 to 2,694), and the owner's global `CLAUDE.md` gained an `--include='*.py'`
+example. Candidates not chosen: the mask guard tests, a rule on when to commit, and moving
+`AGENTS.md`'s operator commands behind a pointer.
+
+---
+
 ## 87. Unit registro-cloudwatch: the AWS demo's web log in CloudWatch, behind a switch. Built 2026-10-30, branch `cloudwatch`
 
 The `web` container of the AWS demo now sends its log to the CloudWatch Logs group

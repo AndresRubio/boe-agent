@@ -1,4 +1,9 @@
-"""Qué se enlaza a una ficha y qué se queda en texto (diseño §4.2, DW-11)."""
+"""Qué se enlaza a una ficha y qué se queda en texto (diseño §4.2, DW-11).
+
+Cada cadena de las tablas `parametrize` de este fichero entra también en la prueba de
+paridad con la máscara SQL `demo_chat.enmascarar`, por `_cadenas_de_test_enlaces` en
+`tests/db/test_enmascarar_en_la_base.py`.
+"""
 
 import re
 

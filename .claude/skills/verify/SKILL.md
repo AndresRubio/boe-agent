@@ -54,19 +54,34 @@ not in git), add this entry to its `configurations`, start it with
 }
 ```
 
-Only one entry can hold port 8000: stop `demo-web` first if it runs. Confirm the right code is running before you read any page:
-`ps -o command= -p $(lsof -ti tcp:8000)` must show `<worktree>/.venv/bin/python`. Commands need
+Only one entry can hold port 8000: stop `demo-web` first if it runs. `preview_start` reports
+"Server started on port 8000" before the server listens, and also for a run that dies without
+answering. Wait with this loop (`run_in_background`); it is done when it prints `listo`, and
+`murio` or `espera_agotada` send you to `preview_logs`:
+
+```bash
+for i in $(seq 1 150); do lsof -ti tcp:8000 -sTCP:LISTEN >/dev/null && { echo listo; exit 0; }; pgrep -f comandos.web >/dev/null || { echo murio; exit 1; }; sleep 1; done; echo espera_agotada
+```
+
+Then confirm the right code is running before you read any page:
+`ps -o command= -p $(lsof -ti tcp:8000 -sTCP:LISTEN)` must show `<worktree>/.venv/bin/python3 -m boe_agent.comandos.web`. Commands need
 no trick: `uv run` inside the worktree uses its own `.venv` (3.12, pinned by `.python-version`). A new
 worktree's `.venv` holds only the base dependencies, so run `uv sync --extra dev` there before `pytest`, ruff or mypy.
 
 ## Does a test guard it? A mutation check
 
-Before recording a unit, run `mutar` once against each new behavior's key string: a test
-written in the same pass as its code was never seen red, and the mutation is what proves it
-bites (2026-10-28: two of that day's tests were only proven this way, after the fact).
+Before recording a unit, run `mutar` against every lookaround, alternative and branch of each
+new regex or function. A survivor gets a test, or goes as dead code. A test written in the same
+pass as its code was never seen red, and hand-picked mutations miss: on 2026-11-03, 29 were
+caught and two picked later survived (an IBAN pattern's left border, and a `.upper()` that did nothing).
 
 Use `tests/apoyo/mutar.py` (its line is in `AGENTS.md`'s Commands block) and keep its verdict, its
-last line, as it prints it. It changes one occurrence of a string, runs the pytest arguments you give it and puts
+last line, as it prints it. For many mutations, one run takes a batch:
+`uv run python -m tests.apoyo.mutar --lote FICHERO -- <pytest args>`. FICHERO is one Python
+literal, a list of dicts with keys `fichero`, `viejo`, `nuevo` and optionally `objetivo` and
+`ocurrencia` (raw strings and triple quotes work, so regexes need no escaping). It prints only
+what was not caught, then a summary line, and exits 0 when all were caught, 1 if any survived,
+2 if any proved nothing. A single mutation changes one occurrence of a string, runs the pytest arguments you give it and puts
 the file back byte for byte with its mtime. It answers `no_prueba_nada` (exit 2) when the filter
 selected no test, when `--objetivo` names a test that did not run or was skipped, when the
 mutation broke collection, or when the string occurs a different number of times than asked.
@@ -125,9 +140,18 @@ Clean up afterwards: `docker rm -f verify-clone`, `git worktree remove --force <
 is local and not in git; on a fresh machine create a `demo-web` entry that runs `AGENTS.md`'s
 `comandos.web` line with the two DSNs of `despliegue/LEEME.md` (*Conexiones*) and
 `BOE_DEMO_MODELO=boe-demo-gemma4:27f0f04ff1fd`, through `uv run --extra web`, on port 8000.
-The first start sometimes never binds port 8000 and logs nothing: stop it and start it again.
+After idle, a start can exit 1 with `psycopg.errors.QueryCanceled` in `esquema.listas_cerradas`: the chat
+role's 10 s `statement_timeout` catches its first query (`concesion.nivel1`) on a cold cache (0.83 s once warm).
+`preview_logs` shows the traceback, and a second start works.
 Pages: `/`, `/metricas` (8 tables), `/cobertura`, `/retrasos`, `/buscar?q=`, `/ficha?q=` (2 tables),
-`/preguntar?q=` (chat, a few seconds per question). Drive the chat through the form at least once.
+`/preguntar?q=` (chat, a few seconds per question).
+
+Drive the chat through the form, and read each result in its `chat.pregunta` log line
+(`preview_logs` with a search for `chat.pregunta`, repeated until the line appears). A line with
+`"sql": null` proves nothing about the `sql` field: on 2026-11-03 gemma4 answered `sin_sql` twice
+to a data question padded with contact details. So after the last code change, ask one plain data
+question and confirm a line with real SQL. The report names the inputs tried and says whether `sql`
+was null. Write "every" only when the list of inputs is the whole set.
 
 ## After months are loaded into 5433 and 5434 is rebuilt
 
