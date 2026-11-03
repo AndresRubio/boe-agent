@@ -46,6 +46,12 @@ exception message from psycopg (it can carry the DSN). The web logs the route
 reach the log. The chat's line keeps G1's rule: the question and the SQL are masked before
 the line is written and the whole line is masked again (`web/app.py`,
 `linea_de_registro_tapada`); `chat.pregunta` re-reads those fields from that masked line.
+*(2026-11-03, `PROGRESS.md` §88: the line is now read back and every text value in it masked,
+never the written text, whose JSON escapes a label could break. The log's mask is wider than the
+screen's: besides a natural person's NIF it replaces an email with `[correo]`, a Spanish phone
+number with `[teléfono]` and an IBAN with `[IBAN]` (`web/enlaces.py`,
+`enmascarar_para_el_registro`). A name typed into a question still reaches the line as typed: no
+pattern tells a person's name from an organisation's.)*
 Commands whose arguments are typed text (`buscar`, `ficha`) do not log their arguments;
 the ones that take dates, source names and flags do.
 

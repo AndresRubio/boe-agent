@@ -346,6 +346,17 @@ def test_la_pregunta_tecleada_sale_tapada_y_no_se_registra_entera(demo):
     assert "<table" in html                            # la respuesta sigue entera
 
 
+def test_un_correo_un_telefono_y_un_iban_tecleados_no_llegan_al_registro(demo):
+    q = "¿qué cobró ana@x.es, 612345678, ES9121000418450200051332?"
+    with capturado() as eventos:
+        html = _preguntar(demo, "SELECT 1 AS n", q=q)
+    [registro] = eventos.de("chat.pregunta")
+    for crudo in ("ana@x.es", "612345678", "ES9121000418450200051332"):
+        assert crudo not in eventos.texto
+    assert registro["pregunta"] == "¿qué cobró [correo], [teléfono], [IBAN]?"
+    assert "<table" in html
+
+
 @pytest.mark.parametrize("separador", ("\n", "\t", "\r", "\r\n"))
 @pytest.mark.parametrize("forma, crudo", (
     ("12345678Z", "12345678"), ("X1234567L", "1234567"), ("12.345.678-Z", "12.345.678"),

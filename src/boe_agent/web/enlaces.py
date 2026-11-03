@@ -9,6 +9,10 @@ Una persona física es un NIF con forma de persona **y al menos un dígito**
 (enmienda A1, 2026-10-05): `K`, `L` y `M` más siete alfanuméricos y una letra
 casan con palabras de nueve letras (`MOVILIDAD`, `MUNICIPAL`, `LANZAROTE`), y
 una palabra no es un NIF ni se enmascara ni se enlaza.
+
+La línea de registro del chat lleva una máscara más ancha,
+`enmascarar_para_el_registro`: también los correos, teléfonos e IBAN que el
+visitante teclee (2026-11-03). La pantalla y la base no la usan.
 """
 
 import re
@@ -187,6 +191,60 @@ def enmascarar_personas(texto) -> str:
         return m.group("prefijo") + _enmascarado(valor.upper())
 
     return _TOKEN_A_TAPAR.sub(tapar, _CON_SEPARADORES.sub(tapar_con_separadores, texto))
+
+
+#: Lo que `enmascarar_para_el_registro` tapa antes que las personas, cada cosa con su
+#: rótulo. El correo va primero, porque `612345678@gmail.com` empieza por un teléfono,
+#: y las personas al final, porque `12345678z@gmail.com` empieza por un DNI: tapado
+#: antes, el correo pierde su nombre y el dominio se queda.
+#:
+#: El correo pide un punto en el dominio (`a@b` y los `@@` y `@>` del SQL pasan). El
+#: IBAN son dos letras y dos cifras con diez a treinta alfanuméricos pegados, o en
+#: grupos de cuatro en mayúsculas separados por un espacio o un guion: en minúsculas,
+#: un grupo se comería la palabra siguiente. El teléfono es español: nueve cifras que
+#: empiezan por 6, 7, 8 o 9, con `+34` o `0034` delante si los lleva, seguidas o en los
+#: grupos de siempre (3, 3 y 3; 3, 2, 2 y 2; 2, 3, 2 y 2) separados por espacios o
+#: guiones. Sólo esos grupos: con un separador cualquiera entre cifras, un CPV con su
+#: dígito de control (`72000000-5`) salía como teléfono.
+#:
+#: El residuo, a propósito: una cifra con puntos es un importe (`612.345.678`), así
+#: que un teléfono escrito así no se tapa, ni uno pegado a una letra, ni uno con
+#: decimales detrás. Y al revés: un importe de nueve cifras sin puntos que empiece por
+#: 6 a 9 (`importe > 600000000`, también `600 000 000`) sale como teléfono. Es una
+#: línea de registro, no la respuesta: perderlo cuesta poco.
+_CONTACTOS = (
+    (re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"), "[correo]"),
+    (re.compile(
+        r"(?<![0-9A-Za-z])[A-Za-z]{2}[0-9]{2}"
+        r"(?:[0-9A-Za-z]{10,30}|(?:[ -][0-9A-Z]{4}){2,7}(?:[ -][0-9A-Z]{1,3})?)"
+        r"(?![0-9A-Za-z])"), "[IBAN]"),
+    (re.compile(
+        r"(?<![0-9A-Za-z.,])(?:(?:\+|00)34[ -]?)?[6-9]"
+        r"(?:[0-9]{8}|[0-9]{2}(?:[ -][0-9]{3}){2}|[0-9]{2}(?:[ -][0-9]{2}){3}"
+        r"|[0-9][ -][0-9]{3}(?:[ -][0-9]{2}){2})"
+        r"(?![0-9A-Za-z])(?![.,][0-9])"), "[teléfono]"),
+)
+
+
+def enmascarar_para_el_registro(texto) -> str:
+    """`texto` con los correos, los IBAN y los teléfonos cambiados por su rótulo
+    (`[correo]`, `[IBAN]`, `[teléfono]`) y después cada NIF de persona física
+    como lo tapa `enmascarar_personas`. `None` es la cadena vacía. Pura.
+
+    Por qué sólo en el registro (2026-11-03): la línea `chat.pregunta` guarda lo
+    que el visitante tecleó y desde §87 puede viajar a CloudWatch; un visitante
+    puede escribir ahí su correo o su teléfono. La pantalla no la usa: quien
+    teclea ve lo que tecleó, y una fila con un importe de nueve cifras no debe
+    salir como teléfono. La base tampoco: `demo_chat.enmascarar` es la gemela
+    de `enmascarar_personas`, y en los datos no hay contactos que tapar.
+
+    Por qué un rótulo y no `MASCARA`: quien lee el registro distingue un correo
+    tapado de un NIF tapado, y para estos datos no hay una máscara de la fuente
+    que imitar."""
+    texto = "" if texto is None else str(texto)
+    for patron, rotulo in _CONTACTOS:
+        texto = patron.sub(rotulo, texto)
+    return enmascarar_personas(texto)
 
 
 def para_el_chat(texto, *, sin_enlace: frozenset[str] = frozenset()) -> Markup:
