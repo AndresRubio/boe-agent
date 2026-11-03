@@ -45,9 +45,7 @@ PUERTO_BASE = 5432
 GRUPO_REGISTRO = "/boe-demo/web"
 RETENCION_REGISTRO_DIAS = 90
 #: Las consultas guardadas de Logs Insights, por su nombre tras `boe-demo/`, que la consola
-#: enseña como una carpeta. El panel de la demo del diseño 2026-10-20-registro §4. Por qué
-#: `arranques` no pide `periodo`: es una lista, y Logs Insights la parte en `periodo.0`,
-#: `periodo.1`.
+#: enseña como una carpeta. El panel de la demo del diseño 2026-10-20-registro §4.
 CONSULTAS = {
     "preguntas": (
         "fields @timestamp, resultado, segundos, intento\n"
@@ -65,7 +63,7 @@ CONSULTAS = {
         'filter evento = "chat.rechazo"\n'
         "| stats count(*) as rechazos by motivo, bin(1h)"),
     "arranques": (
-        "fields @timestamp, modelo, huella, prompt_en_el_modelo\n"
+        "fields @timestamp, modelo, huella, prompt_en_el_modelo, arranque_s, listas_s\n"
         '| filter evento = "web.listo"\n'
         "| sort @timestamp desc"),
 }
