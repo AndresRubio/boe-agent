@@ -2178,9 +2178,9 @@ mode this repository's phase-1 post-mortem identified:
 
 Before `chat.pregunta` is written, `linea_de_registro_tapada` (`web/app.py`) now reads the line
 back and passes every text value in it, the question and the SQL among them, through
-`enmascarar_para_el_registro` (`web/enlaces.py`). That function replaces an email with `[correo]`, a Spanish phone number with
-`[teléfono]` and an IBAN with `[IBAN]`, then masks natural-person NIFs as `enmascarar_personas`
-always did. No migration, no measured figure and nothing on screen or in the database changed.
+`enmascarar_para_el_registro` (`web/enlaces.py`). That function replaces an email with
+`[correo]`, a Spanish phone number with `[teléfono]` and an IBAN with `[IBAN]`, then masks
+natural-person NIFs as `enmascarar_personas` always did. No migration, no measured figure and nothing on screen or in the database changed.
 
 The owner asked on 2026-11-03 whether Presidio made sense here. It does not fit the ingestion:
 BDNS marks natural persons itself with the `*` mask, and the owner's decisions keep what BDNS and
@@ -2197,18 +2197,27 @@ number. For the same reason the new tests live in `tests/web/test_enlaces_regist
 parity test does not read them.
 
 The comment above `_CONTACTOS` in `web/enlaces.py` lists what each pattern takes. An email needs
-a dot in its domain, so `a@b` and the SQL operators `@@` and `@>` pass. An IBAN is two letters and
-two digits followed by 10 to 30 alphanumerics in one token, or by groups of four uppercase
-alphanumerics separated by a space or a hyphen; lowercase groups would swallow the next word. A
-phone number is nine digits starting with 6, 7, 8 or 9, with `+34` or `0034` in front if it has
-one, written together or in the usual groups (3, 3 and 3; 3, 2, 2 and 2; 2, 3, 2 and 2) separated
-by spaces or hyphens. The email is masked first, because
+a dot in its domain, so `a@b` and the SQL operators `@@` and `@>` pass; its name starts at a
+boundary and may hold an apostrophe between letters (`o'neil@x.es`), while the quote of a SQL
+literal (`= 'ana@x.es'`) stays. An IBAN is two letters and two digits followed by 10 to 30
+alphanumerics in one token (a space may follow the first four), or by groups of four uppercase
+alphanumerics separated by a space or a hyphen; lowercase groups would swallow the next word.
+`_tapar_iban` then decides: only digits after the first four is an IBAN, and with letters there
+its ISO 13616 check digits must add up (mod 97). A phone number is nine digits starting with 6,
+7, 8 or 9, with `+34`, `0034` or `34` in front if it has one, written together or in the usual
+groups: 3, 3 and 3 with spaces or hyphens, and 3, 2, 2 and 2 or 2, 3, 2 and 2 with dots too.
+Anything that is not a letter or a digit may come before it, and one or two digits after a dot
+or a comma may not follow it (`612345678,50` is an amount). The email is masked first, because
 `612345678@gmail.com` starts with a phone number, and the NIF last, because
-`12345678z@gmail.com` starts with a DNI. Some forms stay unmasked on purpose: a phone number
-written with dots (`612.345.678` reads as an amount), glued to a letter, or followed by decimals.
-One is masked by mistake, and accepted: a nine-digit amount without dots that starts with 6 to 9,
-such as `importe > 600000000` in the model's SQL. A personal name typed into a question still
-reaches the line as typed. Whether the production log keeps the question's text at all is O-15 in
+`12345678z@gmail.com` starts with a DNI.
+
+Some forms stay unmasked on purpose: a phone number in three groups of three with dots
+(`612.345.678` reads as an amount) or glued to a letter, an IBAN in irregular groups, and an email
+with spaces around the `@`. Some are masked by mistake, and accepted: a nine-digit amount without
+dots that starts with 6 to 9, such as `importe > 600000000` in the model's SQL, a nine-digit
+decimal part written in the text (`0.612345678`), and a code of two letters, two digits and only
+digits after them (`CO2024000123456`). A personal name typed into a question still reaches the
+line as typed. Whether the production log keeps the question's text at all is O-15 in
 `pendientes.md`.
 
 My review of the first draft, before the commit, found two problems, and each got a failing
@@ -2217,21 +2226,52 @@ safety net, the way the NIF mask had worked since G1. On that text the email pat
 `\n@x.es` as the address `n@x.es`, and its label swallowed the `n` of the escape, leaving
 `\[correo]`, which is not JSON: `registrar_pregunta` would have raised on that request. The line
 is now parsed back and each value masked, at any depth (`_tapar_valores`), so no pattern sees an
-escape. The NIF mask never had this problem, because it keeps the prefix it matched. The draft's
+escape. The NIF mask never broke the line this way: its patterns need a character that is
+neither a letter nor a digit before them, so after the `n` of `\n` they do not match at all, and
+when an escape letter starts a prefix such as `nIF` they keep the prefix as written. The draft's
 phone pattern also took a space or hyphen between any two digits, so a CPV code with its check
 digit (`72000000-5`, in the chat's schema since `0039`) came out as a phone number; it now takes
 only the usual groups.
 
-The change adds 79 tests: 59 for the function, 19 for the log line in
+A second review of commit `59d33a8`, by a separate agent on Fable, found more, and I reproduced
+each finding before fixing it with a failing test first. Phone numbers reached the line in a
+comma list without spaces (`612345678,612345679`), after a dot (`Tel.612345678`), in dotted
+groups of 3, 2, 2 and 2 or 2, 3, 2 and 2, and with `34` and no `+`. The glued IBAN form took any
+token of two letters, two digits and ten more alphanumerics, so hex ids and hashes
+(`af06b740fe82537a`) came out as `[IBAN]`. The email pattern reread a long word from every letter
+(40,000 letters took 5 s) and cut `o'neil@x.es` at the apostrophe, and the docstring of
+`registrar_pregunta` still described the second pass. The reviewer's fix for the comma list would
+not have worked, because the digit and comma before the second number still blocked it, so the
+left border now refuses only letters and digits; a nine-digit decimal written as text is the
+price, and the line's own numbers no longer pass through the mask. The reviewer also called a
+32-character id from BDNS's `urlBR` field a BOE expediente number; none of the 49 expedientes in
+`tests/fixtures/boe` is touched by the IBAN pattern. Running every fixture file through the
+patterns then found one more: the space or hyphen I had allowed after an IBAN's first four
+characters let a UUID's tail from a `urlBR` through, and it passed the check digits by chance,
+so only a space is allowed there now. Over the 54 XML and JSON files in `tests/fixtures/boe` the
+patterns change 146 spans, all of them published emails (68) and phone numbers (78) of
+contracting bodies, and over all 67 XML and JSON files in `tests/fixtures` no IBAN matches. Real BDNS ids do not look like phone
+numbers: in `tests/fixtures/organizaciones_2025-11-20.json` the 2,731 concession ids have nine
+digits starting with 1, and the person ids seven or eight. Seen and left alone, since it belongs
+to the screen's mask: 3 of those 49 expedientes (`2024/AR40U/00002010E`) are masked by the NIF
+mask as if they were DNIs, on screen and in the chat's views too.
+
+The change adds 99 tests: 79 for the function, 19 for the log line in
 `tests/web/test_app_registro.py` (no database) and one end to end through `/preguntar` in
-`tests/web/test_preguntar.py`. Eighteen mutations went through `tests/apoyo/mutar.py` on the
-final code, and each turned a test red. In the email and IBAN patterns: the domain's dot, `%` in
-an email's name, lowercase IBAN groups and the IBAN's minimum length. In the phone pattern: its
-first digit, each of its three groupings, a loose separator between any two digits, its left
-border at a decimal point, its decimal guard and its `+34` prefix. The order of the masks, twice.
-In `web/app.py`: masking the written line instead of its values, the NIF-only mask on a value,
-and skipping lists or nested objects. `uv run pytest -n auto` passed 5,049 tests in 83 s, the
-4,970 that were there plus the 79 new; `ruff check` and `mypy` pass.
+`tests/web/test_preguntar.py`. Twenty-nine mutations went through `tests/apoyo/mutar.py` on the
+final code, and each turned a test red. In the email pattern: the domain's dot, `%` in a name,
+the apostrophe between letters, an apostrophe anywhere, and the left boundary (the timing test).
+In the IBAN pattern and `_tapar_iban`: lowercase groups, the minimum length, the space after the
+first four, a hyphen there, the digits-only rule, and check digits that always or never add up.
+In the phone pattern: its first digit, a dot or comma blocking its left border, `34` without
+`+`, the whole prefix, the groups of three, dots in the 3, 2, 2 and 2 groups, dots in the 2, 3, 2
+and 2 groups, dots in the groups of three, a loose separator between any two digits, a guard
+that refuses any decimal, and no guard at all. The order of the masks, twice. In `web/app.py`:
+masking the written line instead of its values, the NIF-only mask on a value, and skipping lists
+or nested objects. `uv run pytest -n auto` passed 5,069 tests in 113 s, the 4,970 that were there
+plus the 99 new; `ruff check` and `mypy` pass. On the local demo against 5434, after each round, a
+question typed through the form with every form above reached `chat.pregunta` with only the
+labels, and the hex id `af06b740fe82537a` as typed.
 
 Docs: [`2026-10-20-registro-design.md`](docs/superpowers/specs/2026-10-20-registro-design.md)
 §2, *Now* in [`estado-actual.md`](docs/superpowers/specs/estado-actual.md) and O-15 in

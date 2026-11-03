@@ -50,9 +50,11 @@ def test_un_campo_nuevo_en_una_lista_o_un_objeto_sale_tapado(monkeypatch):
 
 
 def test_los_numeros_de_la_linea_no_se_tocan():
-    r = flujo.Respuesta("mi móvil es 612345678", "filas", sql="SELECT 1", segundos=1.61,
-                        modelo="boe-demo-gemma4:612345678abc", intento=2)
+    # Un número no pasa por la máscara aunque su parte decimal parezca un teléfono: se
+    # tapan los valores de texto, y `segundos` no lo es.
+    r = flujo.Respuesta("mi móvil es 612345678", "filas", sql="SELECT 1",
+                        segundos=1.612345678, modelo="boe-demo-gemma4:612345678abc", intento=2)
     campos = json.loads(linea_de_registro_tapada(r))
     assert campos["pregunta"] == "mi móvil es [teléfono]"
     assert (campos["segundos"], campos["modelo"], campos["intento"]) == (
-        1.61, "boe-demo-gemma4:612345678abc", 2)
+        1.612345678, "boe-demo-gemma4:612345678abc", 2)

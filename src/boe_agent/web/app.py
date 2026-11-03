@@ -466,10 +466,9 @@ def linea_de_registro_tapada(r: flujo.Respuesta) -> str:
 
 
 def registrar_pregunta(r: flujo.Respuesta) -> None:
-    """`chat.pregunta`: los campos de `linea_de_registro_tapada`, releídos de la
-    línea ya tapada entera (así la segunda pasada de la máscara sigue cubriendo
-    cada campo), más las revisiones, las advertencias y los libros leídos, que no
-    llevan texto del visitante. INFO sólo con filas que encontraron algo: una
+    """`chat.pregunta`: los campos de `linea_de_registro_tapada`, con cada valor de
+    texto ya tapado, más las revisiones, las advertencias y los libros leídos, que
+    no llevan texto del visitante. INFO sólo con filas que encontraron algo: una
     respuesta `vacia` es un aviso, como las demás salidas (D1)."""
     campos = json.loads(linea_de_registro_tapada(r))
     campos["revisiones"] = len(r.revisiones)

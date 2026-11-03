@@ -16,6 +16,7 @@ visitante teclee (2026-11-03). La pantalla y la base no la usan.
 """
 
 import re
+from collections.abc import Callable
 
 from markupsafe import Markup, escape
 
@@ -193,36 +194,62 @@ def enmascarar_personas(texto) -> str:
     return _TOKEN_A_TAPAR.sub(tapar, _CON_SEPARADORES.sub(tapar_con_separadores, texto))
 
 
+def _tapar_iban(m: re.Match[str]) -> str:
+    """`[IBAN]` si lo que casó es un IBAN y, si no, lo que casó tal cual. Lo es si
+    tras sus cuatro primeros caracteres sólo hay cifras (un IBAN español mal
+    copiado se tapa igual) o, con letras ahí, si cuadra su dígito de control
+    (ISO 13616: los cuatro primeros al final, cada letra su número, módulo 97).
+
+    Por qué el control (revisión de 2026-11-03): sin él, una huella o un
+    identificador en hexadecimal que empiece por dos letras y dos cifras
+    (`af06b740fe82537a`) salía como IBAN. Uno de cada 97 cuadra por azar."""
+    compacto = re.sub(r"[ -]", "", m.group(0)).upper()
+    if compacto[4:].isdigit():
+        return "[IBAN]"
+    cifras = "".join(str(int(c, 36)) for c in compacto[4:] + compacto[:4])
+    return "[IBAN]" if int(cifras) % 97 == 1 else m.group(0)
+
+
 #: Lo que `enmascarar_para_el_registro` tapa antes que las personas, cada cosa con su
 #: rótulo. El correo va primero, porque `612345678@gmail.com` empieza por un teléfono,
 #: y las personas al final, porque `12345678z@gmail.com` empieza por un DNI: tapado
 #: antes, el correo pierde su nombre y el dominio se queda.
 #:
-#: El correo pide un punto en el dominio (`a@b` y los `@@` y `@>` del SQL pasan). El
-#: IBAN son dos letras y dos cifras con diez a treinta alfanuméricos pegados, o en
-#: grupos de cuatro en mayúsculas separados por un espacio o un guion: en minúsculas,
-#: un grupo se comería la palabra siguiente. El teléfono es español: nueve cifras que
-#: empiezan por 6, 7, 8 o 9, con `+34` o `0034` delante si los lleva, seguidas o en los
-#: grupos de siempre (3, 3 y 3; 3, 2, 2 y 2; 2, 3, 2 y 2) separados por espacios o
-#: guiones. Sólo esos grupos: con un separador cualquiera entre cifras, un CPV con su
-#: dígito de control (`72000000-5`) salía como teléfono.
+#: El correo pide un punto en el dominio (`a@b` y los `@@` y `@>` del SQL pasan) y
+#: admite un apóstrofo entre letras de su nombre (`o'neil@x.es`), nunca delante: el de
+#: un literal del SQL (`= 'ana@x.es'`) se queda. Su nombre empieza en un borde, para no
+#: volver a leer una palabra larga desde cada letra. El IBAN son dos letras y dos cifras
+#: con diez a treinta alfanuméricos pegados (con un espacio delante, si lo llevan; un
+#: guion no, porque así acaba un UUID), o en grupos de cuatro en mayúsculas
+#: separados por un espacio o un guion (en minúsculas, un grupo se comería la palabra
+#: siguiente), y `_tapar_iban` decide si lo es. El teléfono es español: nueve cifras
+#: que empiezan por 6, 7, 8 o 9, con `+34`, `0034` o `34` delante si los lleva, seguidas
+#: o en los grupos de siempre: 3, 3 y 3 con espacios o guiones, y 3, 2, 2 y 2 o 2, 3, 2
+#: y 2 también con puntos. Sólo esos grupos: con un separador cualquiera entre cifras,
+#: un CPV con su dígito de control (`72000000-5`) salía como teléfono. Lo que va delante
+#: sólo tiene que no ser una letra ni una cifra (`Tel.612345678`, el segundo de
+#: `612345678,612345679`), y detrás no puede haber una o dos cifras tras un punto o una
+#: coma (`612345678,50` es un importe).
 #:
-#: El residuo, a propósito: una cifra con puntos es un importe (`612.345.678`), así
-#: que un teléfono escrito así no se tapa, ni uno pegado a una letra, ni uno con
-#: decimales detrás. Y al revés: un importe de nueve cifras sin puntos que empiece por
-#: 6 a 9 (`importe > 600000000`, también `600 000 000`) sale como teléfono. Es una
-#: línea de registro, no la respuesta: perderlo cuesta poco.
-_CONTACTOS = (
-    (re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"), "[correo]"),
+#: El residuo, a propósito: tres grupos de tres con puntos son un importe
+#: (`612.345.678`), así que un teléfono escrito así no se tapa, ni uno pegado a una
+#: letra. Tampoco un IBAN en grupos irregulares (`ES91 2100 0418 45 0200051332` deja
+#: el final) ni un correo con espacios (`ana @ x.es`). Y al revés, salen tapados: un
+#: importe de nueve cifras sin puntos que empiece por 6 a 9 (`importe > 600000000`,
+#: también `600 000 000`), la parte decimal de nueve cifras de un número escrito en el
+#: texto (`0.612345678`) y un código de dos letras, dos cifras y sólo cifras detrás
+#: (`CO2024000123456`). Es una línea de registro, no la respuesta: perderlo cuesta poco.
+_CONTACTOS: tuple[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]], ...] = (
+    (re.compile(r"(?<![\w.+-])[\w.+-]+(?:'[\w.+-]+)*@[\w-]+(?:\.[\w-]+)+"), "[correo]"),
     (re.compile(
         r"(?<![0-9A-Za-z])[A-Za-z]{2}[0-9]{2}"
-        r"(?:[0-9A-Za-z]{10,30}|(?:[ -][0-9A-Z]{4}){2,7}(?:[ -][0-9A-Z]{1,3})?)"
-        r"(?![0-9A-Za-z])"), "[IBAN]"),
+        r"(?: ?[0-9A-Za-z]{10,30}|(?:[ -][0-9A-Z]{4}){2,7}(?:[ -][0-9A-Z]{1,3})?)"
+        r"(?![0-9A-Za-z])"), _tapar_iban),
     (re.compile(
-        r"(?<![0-9A-Za-z.,])(?:(?:\+|00)34[ -]?)?[6-9]"
-        r"(?:[0-9]{8}|[0-9]{2}(?:[ -][0-9]{3}){2}|[0-9]{2}(?:[ -][0-9]{2}){3}"
-        r"|[0-9][ -][0-9]{3}(?:[ -][0-9]{2}){2})"
-        r"(?![0-9A-Za-z])(?![.,][0-9])"), "[teléfono]"),
+        r"(?<![0-9A-Za-z])(?:(?:\+|00)?34[ -]?)?[6-9]"
+        r"(?:[0-9]{8}|[0-9]{2}(?:[ -][0-9]{3}){2}|[0-9]{2}(?:[ .-][0-9]{2}){3}"
+        r"|[0-9][ .-][0-9]{3}(?:[ .-][0-9]{2}){2})"
+        r"(?![0-9A-Za-z])(?![.,][0-9]{1,2}(?![0-9]))"), "[teléfono]"),
 )
 
 
@@ -242,8 +269,8 @@ def enmascarar_para_el_registro(texto) -> str:
     tapado de un NIF tapado, y para estos datos no hay una máscara de la fuente
     que imitar."""
     texto = "" if texto is None else str(texto)
-    for patron, rotulo in _CONTACTOS:
-        texto = patron.sub(rotulo, texto)
+    for patron, reemplazo in _CONTACTOS:
+        texto = patron.sub(reemplazo, texto)
     return enmascarar_personas(texto)
 
 
