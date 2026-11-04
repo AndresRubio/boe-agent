@@ -1,10 +1,11 @@
 """El esquema que lee el modelo sale del catálogo, como lo ve el rol del chat (§5.2)."""
 
 import pytest
+from psycopg.sql import SQL, Literal
 
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import EsquemaIncompleto
-from boe_agent.pregunta import esquema, instrucciones
+from boe_agent.pregunta import ejecucion, esquema, instrucciones
 from tests.apoyo.base_demo import aplicar_roles, dsn_de_rol
 
 pytestmark = pytest.mark.db
@@ -112,3 +113,76 @@ def test_las_listas_cerradas_salen_de_la_copia(conexion_bd, dsn_contenedor):
 def test_sin_esquema_las_listas_lo_dicen(conexion_bd):
     with pytest.raises(EsquemaIncompleto):
         esquema.listas_cerradas(conexion_bd)
+
+
+# --- Las listas son lectura nuestra, con su propio límite (2026-11-03) ----------------------
+
+
+#: Una lectura de lista con 0,3 s de espera: más que el límite que el test pone a la sesión,
+#: menos que el de las listas. Por qué un `UNION` y no el `CROSS JOIN` de la cobertura: las
+#: tablas de la plantilla están vacías, y un `CROSS JOIN` con una tabla vacía puede no llegar
+#: a correr la espera. La fila de la espera vuelve en el resultado, así que el test sabe que
+#: corrió.
+_LISTA_LENTA = SQL("SELECT {c}::text FROM {e}.{r} UNION SELECT 'esperó' FROM pg_sleep(0.3)")
+
+
+@pytest.fixture
+def chat(conexion_migrada, dsn_contenedor):
+    """El rol del chat con un límite de sesión de 200 ms, en lugar de sus 10 s."""
+    aplicar_roles(conexion_migrada)
+    conn = conectar(dsn_de_rol(dsn_contenedor, conexion_migrada.info.dbname, esquema.ROL_CHAT))
+    conn.execute("SET statement_timeout = '200ms'")
+    conn.commit()
+    yield conn
+    conn.close()
+
+
+def test_las_listas_cerradas_tienen_su_propio_limite(chat, monkeypatch):
+    # 2026-11-03: tras un rato sin uso, `concesion.nivel1` pasa de los 10 s del rol y la web
+    # no arrancaba. Es lectura nuestra y fija, no SQL del modelo: lleva su límite.
+    monkeypatch.setattr(esquema, "CONSULTA_LISTA", _LISTA_LENTA)
+    listas = esquema.listas_cerradas(chat)
+    assert listas["nivel1"]["concesion"] == frozenset({"esperó"})
+    assert chat.info.transaction_status == chat.info.transaction_status.IDLE
+
+
+def test_el_limite_de_las_listas_no_llega_al_sql_del_modelo(chat):
+    esquema.listas_cerradas(chat)
+    assert chat.execute("SHOW statement_timeout").fetchone() == ("200ms",)
+    chat.rollback()
+    with pytest.raises(ejecucion.ErrorDeConsulta) as exc:
+        ejecucion.ejecutar(chat, "SELECT pg_sleep(0.5)")
+    assert exc.value.tipo == "tiempo"
+
+
+def test_el_limite_de_las_listas_tampoco_queda_si_la_lectura_falla(chat, monkeypatch):
+    monkeypatch.setitem(esquema.LISTAS_CERRADAS, "nivel1", ("relacion_que_no_existe",))
+    with pytest.raises(EsquemaIncompleto):
+        esquema.listas_cerradas(chat)
+    assert chat.execute("SHOW statement_timeout").fetchone() == ("200ms",)
+
+
+#: `concesion.nivel1` con la caché fría a 11 MiB/s y 1 GiB, la lectura de lista más lenta que se
+#: ha medido (`hechos-medidos.md`), en milisegundos como `pg_settings`.
+_LISTA_MAS_LENTA_MS = 119_660
+
+_LEER_LIMITE = "SELECT setting::int FROM pg_settings WHERE name = 'statement_timeout'"
+
+
+@pytest.mark.parametrize(("limite", "suelo_ms"), [
+    pytest.param(esquema.LIMITE_LISTAS, _LISTA_MAS_LENTA_MS, id="listas"),
+    pytest.param(ejecucion.LIMITE_COBERTURA, 0, id="cobertura"),
+])
+def test_un_limite_propio_pasa_del_del_rol(limite, suelo_ms, conexion_migrada, dsn_contenedor):
+    # Los tests de arriba y el de la cobertura sólo piden más que sus esperas de décimas de
+    # segundo: los dos límites seguían en verde vueltos a "10s", el valor del rol con el que
+    # el arranque fallaba.
+    aplicar_roles(conexion_migrada)
+    conn = conectar(dsn_de_rol(dsn_contenedor, conexion_migrada.info.dbname, esquema.ROL_CHAT))
+    try:
+        (del_rol,) = conn.execute(_LEER_LIMITE).fetchone()
+        conn.execute(SQL("SET LOCAL statement_timeout = {}").format(Literal(limite)))
+        (propio,) = conn.execute(_LEER_LIMITE).fetchone()
+    finally:
+        conn.close()
+    assert propio > max(del_rol, suelo_ms)

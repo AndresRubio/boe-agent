@@ -6,7 +6,7 @@ substance unchanged. Each area's `IMPLEMENTATION-ORDER.md` holds the build seque
 and the done-when criteria. What waits, and every open owner decision, is in
 [`pendientes.md`](pendientes.md).
 
-## Now (2026-11-02)
+## Now (2026-11-04)
 
 This section is the one place for the project's current state; `AGENTS.md` points here
 (its own current-state block moved here on 2026-10-25). A change that moves the state
@@ -37,6 +37,10 @@ updates this section together with its `PROGRESS.md` section.
   reads the switch `demo.sh cloudwatch si|no`; `demo.sh eventos` follows the group. Nothing ran
   on AWS: it deploys with O-11, then the live checks of
   [the design's §10](2026-10-29-registro-cloudwatch-design.md).
+- The web starts on the first try after the demo database has been idle (§89, merged into `main` on
+  2026-11-04): `esquema.listas_cerradas` reads under its own
+  5-minute limit, only inside its transaction, and the model's SQL keeps the chat role's 10 s. Checked
+  on 5434 and on a throttled copy, never on RDS; O-11 says what the first boot there should check.
 - 5433 holds BDNS and BOE for the whole of 2025 and for 2026-01-01..2026-10-26 (1,476,545 current
   grants, 21,768 contracts, 706 grants and 30 announcements quarantined). January and February 2025
   came first (§38, §40–§41), March–June on 2026-10-25 (§76), July–December on 2026-10-26 (§78) and

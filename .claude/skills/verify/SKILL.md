@@ -83,6 +83,10 @@ boot tests skip without Docker or a local `ubuntu:latest`). `mutar` mutates a fi
 that project's own environment, with pytest paths relative to it:
 `uv run python -m tests.apoyo.mutar despliegue/aws/demo.sh VIEJO NUEVO -- tests/test_scripts.py -q`.
 
+A check that depends on a cold cache or a slow disk, such as the web's boot or a page near the pages
+role's 30 s on a `db.t4g.micro`, runs on a throttled copy of the demo database:
+[`.claude/skills/verify/copia-lenta.md`](copia-lenta.md).
+
 ## Read-only commands, straight on 5433
 
 ```bash

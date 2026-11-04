@@ -547,6 +547,62 @@ role with the chat's `statement_timeout` 10 s and `work_mem` 16 MB. Each query b
 | 1 GiB plus 1 GiB of swap (Docker's default with `--memory=1g` alone: `MemorySwap` 2 GiB, `memory.swap.max` 1 GiB, and the Docker VM has 1 GiB of swap) | the 1 GB `repeat` | 1,000,000,000 in 7.7 s |
 | 2 GiB, no swap, default `shared_buffers` (the old Docker database) | the 1 GB `repeat`, then two in one query | the first finishes in 3.1 s; the two together crash it |
 
+## The web's boot reads on a cold cache, measured 2026-11-03 (PROGRESS §89)
+
+`esquema.listas_cerradas` and the period read, one by one, as their roles, on the demo copy of
+January 2025 to October 2026 (`concesion` heap 1,314 MB, database 2,180 MB). Before each run the
+server was restarted, which clears its shared buffers, and each of the database's files was dropped
+from the Docker VM's page cache with `dd iflag=nocache count=0`; `fincore` then showed 0 B of
+`concesion` resident. The throttled rows are a copy of the volume in a container with
+`--device-read-bps /dev/vda:…`, `--memory=1g` and `--cpus=2`, and "no swap" adds `--memory-swap=1g`.
+Each cell is the range over the runs. Load is the Mac's one-minute average, with other sessions at
+work. All seconds. The commands: [`copia-lenta.md`](../../../.claude/skills/verify/copia-lenta.md).
+
+| Where | Runs | `concesion.nivel1` | `v_concesion_rollup.nivel1` | `convocante` and the contract lists | Period | Whole |
+|---|---|---|---|---|---|---|
+| 5434 unthrottled (2 GiB), warm | 1 | 1.46 | 0.88 | 0.12 | 0.07 | 2.64 |
+| 5434 unthrottled (2 GiB), cold | 1 | 5.34 | 2.38 | 0.38 | 0.58 | 8.87 |
+| 125 MiB/s, 1 GiB, no swap, cold, load 6 | 3 | 10.49–10.50 | 4.26–4.54 | 0.13–0.16 | 0.07–0.17 | 15.12–15.35 |
+| 125 MiB/s, 1 GiB, no swap, cold, load 10 to 17 | 3 | 11.46–13.45 | 8.87–12.70 | 0.50–0.87 | 0.46–1.88 | 23.60–26.52 |
+| 125 MiB/s, 1 GiB plus 1 GiB of swap, cold, load 8 to 9 | 2 | 10.46–10.83 | 5.60–6.40 | 0.16–0.28 | 0.20–0.28 | 16.69–17.99 |
+| 11 MiB/s, 1 GiB, no swap, cold, load 6 to 9 | 2 | 119.53–119.60 | 45.60–52.05 | 1.36–1.51 | 0.08–0.89 | 166.83–174.44 |
+
+The read of `concesion.nivel1` is the heap divided by the disk speed: 1,314 MiB at 125 MiB/s is 10.51 s
+and at 11 MiB/s is 119.45 s. Swap made no visible difference. The first runs of 2026-11-03, one per
+speed with swap available, gave 10.48 s and 119.66 s for that read, and the fastest whole runs at
+125 MiB/s had no swap. A busy machine does matter at that speed: the same no-swap runs reached 13.45 s
+for that read and 26.52 s whole at load 10 to 17.
+
+The speeds stand for a `db.t4g.micro` on 20 GiB of gp3: AWS publishes 125 MiB/s for that volume and,
+for a `t4g.micro`, 260.62 MB/s for at least 30 minutes every 24 hours and 10.88 MB/s after that.
+`11mb` is 11.53 MB/s, so the published baseline is about 6% slower, and the same division gives 127 s
+there (calculated, not run). No row is RDS. On the Mac, the cold row does not reach the chat role's
+10 s, so a boot after this eviction also passes on the code before the fix; the real failures of
+2026-11-03 needed a slower read than this eviction gives. At 125 MiB/s with swap available the code
+before the fix did fail: `QueryCanceled`, exit 1, after 10.47 s. An immediate second start with no new
+eviction passed in 13.93 s, with 786 MB of `concesion` in the page cache by its end. So at this speed
+a retry passes on what the first attempt read; that it would at 11 MiB/s was not tried.
+
+With `LIMITE_LISTAS`, each from a cold cache and on the first try, one run per speed with no swap,
+`comando.inicio` to `web.listo` took 174.3 s at 11 MiB/s and 21.4 s at 125 MiB/s (load 6 to 7 both),
+model warm-up included. With swap available the same boots took 178.1 s and 17.9 s. 5434 answered its
+first request 9.5 s after `comando.inicio`.
+
+The pages have their own limit, 30 s on the pages role, and this change does not touch it. These are
+`/` right after those boots, with no swap, one request after another. At each speed the first request
+overlapped the preview tab's own.
+
+| Speed, load | `/`, in order | Afterwards |
+|---|---|---|
+| 125 MiB/s, load 7 to 9 | 503, 503, 503, 200 in 26.4 s, 503, 503, 503, 200 in 28.5 s | 719 MiB of the database cached |
+| 11 MiB/s, load 6 to 7 | 503 on all 13 tries over six minutes, each at 30 to 31 s; stopped there | 914 MiB of the database cached |
+
+`concesion` does not fit in the cache under the 1 GiB ceiling, and one scan of it takes about 120 s at
+11 MiB/s against the pages role's 30 s. That would explain the 13 failures; it was not tested further.
+With swap available at 125 MiB/s, `/` answered 503 twice, then 200 in 26.8 s and 23.9 s. On 5434 at
+full speed, right after its boot, `/` took 14.4 s, `/metricas` 41.2 s (several reads, each under the
+limit), `/cobertura` 13.4 s and `/retrasos` 15.6 s.
+
 ## LFM2.5-1.2B-Instruct as the chat model, measured 2026-10-27 (Liquid AI research note)
 
 The owner's Mac (M1 Pro), Ollama 0.40.11, model `boe-demo-lfm2512binstructq4km:27f0f04ff1fd`:

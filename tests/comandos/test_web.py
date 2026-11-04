@@ -256,6 +256,20 @@ def test_main_sale_con_dos_si_a_la_copia_le_falta_esquema(entorno, monkeypatch, 
     assert entorno.cerrada
 
 
+def test_main_sale_con_dos_si_la_lectura_de_las_listas_no_acaba(entorno, monkeypatch, capsys):
+    # `QueryCanceled` es un `OperationalError`: sin él sería una traza y la salida 1.
+    def cancelada(conn):
+        raise psycopg.errors.QueryCanceled("canceling statement due to statement timeout")
+
+    monkeypatch.setattr(web.esquema, "listas_cerradas", cancelada)
+    with pytest.raises(SystemExit) as exc:
+        web._main([])
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert "no se puede leer la copia de la demo" in err and "statement timeout" in err
+    assert entorno.cerrada
+
+
 # --- B8: el periodo de los datos se lee una vez, al arrancar, con el rol de las páginas ---
 
 
@@ -294,7 +308,9 @@ def test_main_lee_el_periodo_una_vez_con_el_rol_de_las_paginas(entorno, monkeypa
 
 @pytest.mark.parametrize("fallo, mensaje", (
     (EsquemaIncompleto("faltan: v_cobertura"), "faltan: v_cobertura"),
-    (psycopg.OperationalError("connection refused"), "no se puede conectar a la copia"),
+    # Ya conectó: lo que falló es la lectura, y con la caché fría suele ser el límite del rol.
+    (psycopg.errors.QueryCanceled("canceling statement due to statement timeout"),
+     "no se puede leer la copia"),
 ))
 def test_main_sale_con_dos_si_el_periodo_no_se_puede_leer(entorno, monkeypatch, capsys,
                                                          fallo, mensaje):
