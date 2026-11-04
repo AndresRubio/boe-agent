@@ -2207,7 +2207,7 @@ what shows they bite.
 A retro of this unit found a hole in that first set. `LIMITE_LISTAS` and `LIMITE_COBERTURA` both
 survived a mutation back to `"10s"`, the value that made the boot fail, because their tests only needed
 a limit above waits of a few tenths of a second. `test_un_limite_propio_pasa_del_del_rol` (both limits,
-hence two of the six) closes it: on a real chat connection it reads the role's limit and then the
+hence two of the six) holds the two constants: on a real chat connection it reads the role's limit and then the
 constant's from `pg_settings`, and requires the constant above the role's and `LIMITE_LISTAS` above the
 slowest read measured. `pruebas.md` now says to mutate a constant back to the value it replaced, and
 `AGENTS.md`'s `mutar` line points there. Its verdicts:
@@ -2224,9 +2224,16 @@ slowest read measured. `pruebas.md` now says to mutate a constant back to the va
 | `LIMITE_COBERTURA` to `"10s"` | `..._limite_propio_...` | `atrapada: 1 prueba(s) en rojo` |
 | `LIMITE_COBERTURA` to `"0"` (no limit) | `..._limite_propio_...` | `atrapada: 1 prueba(s) en rojo` |
 | `SET LOCAL` to plain `SET` | `..._no_llega_al_sql_del_modelo` | `sobrevive: todas las pruebas pasan` |
+| `Literal(LIMITE_LISTAS)` to `Literal("10s")` in `listas_cerradas` | none, over `tests/pregunta`, `tests/web`, `tests/comandos` | `sobrevive: todas las pruebas pasan` |
+| `Literal(LIMITE_COBERTURA)` to `Literal("10s")` in `cobertura_de` | none, over the same three | `sobrevive: todas las pruebas pasan` |
 
-The survivor changes nothing: PostgreSQL also undoes a session `SET` when its transaction rolls back,
-so the `rollback` is the guard, and removing it is caught.
+The `SET` survivor changes nothing: PostgreSQL also undoes a session `SET` when its transaction rolls
+back, so the `rollback` is the guard, and removing it is caught.
+
+The two `Literal` survivors are a gap the owner chose to leave, on 2026-11-04. The new test reads the
+constants, and nothing reads the limit the query really runs under. A value hard-coded on the `SET LOCAL`
+line of `listas_cerradas` would bring the boot failure back with the tests green, and on the line of
+`cobertura_de` it would shorten the coverage read's limit unnoticed. Both lines use their constants today.
 
 The boot's period read also gave a wrong message: when cancelled it said "no se puede conectar",
 though the connection had worked. It now says "no se puede leer", and its test went red on the old
