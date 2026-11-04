@@ -153,7 +153,8 @@ BOE is ten times the load on a public service behind a WAF.
 CI runs the same suite split across four parallel jobs, because CPU is what it lacks. A
 private repository's `ubuntu-latest` has 2 vCPUs, so `-n auto` gets 2 workers there, and pytest
 took 309–537 s, median 407 s, while no other step passed 19 s (the 14 green runs from 2026-10-26
-to 2026-11-04, read with `gh run view`). `BOE_AGENT_TEST_TROZO=N/M` makes `tests/conftest.py` keep only shard N of M. The shard
+to 2026-11-04, read with `gh run view`). The first run split this way finished 149 s after the
+push (one run, §93). `BOE_AGENT_TEST_TROZO=N/M` makes `tests/conftest.py` keep only shard N of M. The shard
 comes from the crc32 of the test's node id (`tests/apoyo/trozos.py`), so each test lands in
 exactly one shard whatever the order, and `test_comprobaciones.py` holds the workflow's list of
 jobs to 1..M. Without the variable nothing changes, and a malformed value stops the run. To

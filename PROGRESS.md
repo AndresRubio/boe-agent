@@ -2176,8 +2176,13 @@ Measured on the 10-core Mac at CI's two workers, one shard after another:
 Compared on `--collect-only`, the four add up to the whole collection of 5,128 with none missing and none in
 two shards. `main` at `-n 2` took 270.65 s for 5,101 tests. Weighing those 5,101 with that run's own timings,
 the heaviest shard over the mean is 1.145 for three shards, 1.085 for four, 1.262 for five and 1.351 for six.
-GitHub's time is unmeasured until a push runs the workflow. Six jobs replace one, so billed minutes should
-about double, which is also an estimate.
+
+The first run on GitHub (41922455897, commit `17b8b81`) passed and finished 149 s after the push, against a
+single job of 325–559 s, median 431 s, in the 14 green runs above. Its shards held the same 1,295, 1,291, 1,238
+and 1,304 tests at 2 workers each, with pytest at 115–130 s and each job at 126–145 s. `estaticas` took 19 s and
+`aws` 39 s, with its 194 tests. That is one run, and the old job's range shows how much a run can vary. The six
+jobs add up to 607 s of runner time against that median of 431 s, or 14 minutes against 8 if each job rounds up
+to a whole minute.
 
 Three tests waited out the chat role's 10 s `statement_timeout` with `SELECT pg_sleep(11)`: `test_el_tiempo` in
 `test_ejecucion.py`, and `test_el_tiempo_de_postgres_se_reintenta` and
@@ -2213,8 +2218,8 @@ the action versions behind the Node 20 warning.
 `uv run pytest tests/guardas tests/apoyo/test_puntos_de_entrada.py` passed 167, rerun on the final text. The AWS suite passed 194 with none skipped from a clean
 checkout with no root `.venv`, which is what its job now has. ruff and mypy are clean, and PyYAML reads the
 workflow as those three jobs. `mutar` caught 21 of 21: 16 on the shards, the hook and the workflow, 4 on the
-production code behind the three tests, and the role's 10 s. Nothing is merged or pushed; both wait for the
-owner's word.
+production code behind the three tests, and the role's 10 s. The branch was pushed at the owner's word, and the
+owner said to merge it into `main` the same day.
 
 ---
 
