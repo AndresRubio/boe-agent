@@ -73,7 +73,7 @@ the ones that take dates, source names and flags do.
 | `proyeccion.vacia` | INFO | `proyeccion_boe` (range and single day) | `ventana`, `desenlace` (`sin_edicion`, `sin_5a`) |
 | `proyeccion.parada` | ERROR | same | `fuente`, `motivo`, `ventana`, the partial summary |
 | `proyeccion.rango` | INFO; WARNING if `fallos` | same | `fuente`, `desde`, `hasta`, the summary |
-| `web.listo` | INFO | `comandos/web.py` | `modelo`, `huella`, `fichas`, `num_ctx`, `prompt_en_el_modelo`, `periodo`, the chat limits |
+| `web.listo` | INFO | `comandos/web.py` | `modelo`, `huella`, `fichas`, `num_ctx`, `prompt_en_el_modelo`, `periodo_lineas` (how many lines the period block has; §91 took the lines out, since they are formatted from `v_cobertura`), `listas_s` (the seconds in `esquema.listas_cerradas`), `arranque_s` (from the start of `_main` to this event), the chat limits |
 | `web.peticion` | INFO; ERROR on 5xx | `web/app.py`, middleware | `metodo`, `ruta` (template or `sin_ruta`), `estado`, `ms` |
 | `web.error` | ERROR | `web/app.py`, the three exception handlers | `ruta`, `excepcion` |
 | `chat.pregunta` | INFO on `filas` that found something, WARNING otherwise (a `vacia` answer too, since §77) | `web/app.py` | `pregunta` and `sql` masked, `resultado`, `filas`, `vacia` (no row, or only zeros and NULLs; §77), `segundos`, `modelo`, `intento`, `revisiones`, `advertencias` (§77), `libros` |
@@ -103,7 +103,7 @@ Three boards, each answerable from the lines alone.
    `segundos`, share with `intento > 1`, `revisiones`, the most-read `libros`;
    `chat.rechazo` by `motivo` (sustained `ocupado` means one model slot is too few;
    `cupo_dia` means the daily cap is reached); `web.error` by `excepcion`; `web.listo` as an
-   annotation that marks which model and huella served each period.
+   annotation that marks which model and huella served each period and how long the boot took.
 
 The database still answers "is the range complete": `barrido --completitud`,
 `cola estado` and `v_cobertura`. The log answers "what happened, when, and how long it

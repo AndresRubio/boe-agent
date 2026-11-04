@@ -413,7 +413,7 @@ despliegue/aws/demo.sh eventos 2d     # desde hace dos días
 En la consola, *CloudWatch → Logs Insights → Consultas guardadas*, la carpeta `boe-demo` tiene
 cinco: `preguntas` (cuántas por resultado y día, con la mediana y el p95 de los segundos),
 `peticiones`, `errores`, `rechazos` y `arranques` (qué modelo y qué huella sirvieron desde
-cada arranque).
+cada arranque, y cuánto tardó: `arranque_s` en total, `listas_s` en las listas cerradas).
 
 **El interruptor.** Una instancia nueva nace enviando. Para dejar de enviar, y para volver:
 

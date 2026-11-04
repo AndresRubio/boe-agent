@@ -46,6 +46,9 @@ updates this section together with its `PROGRESS.md` section.
   2026-11-04): `esquema.listas_cerradas` reads under its own
   5-minute limit, only inside its transaction, and the model's SQL keeps the chat role's 10 s. Checked
   on 5434 and on a throttled copy, never on RDS; O-11 says what the first boot there should check.
+- `web.listo` says how long the boot took (§91, merged into `main` on 2026-11-04):
+  `arranque_s` and `listas_s`, both in the saved query `boe-demo/arranques`, and `periodo_lineas` in
+  place of the period block, so the event holds no text from `v_cobertura`. Checked on 5434, never on AWS.
 - 5433 holds BDNS and BOE for the whole of 2025 and for 2026-01-01..2026-10-26 (1,476,545 current
   grants, 21,768 contracts, 706 grants and 30 announcements quarantined). January and February 2025
   came first (§38, §40–§41), March–June on 2026-10-25 (§76), July–December on 2026-10-26 (§78) and

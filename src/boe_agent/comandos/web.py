@@ -33,10 +33,12 @@ Spec: `docs/superpowers/specs/2026-10-01-demo-web-design.md` §2, §5.4.
 """
 
 import argparse
+from collections.abc import Callable
 import logging
 import math
 import os
 import sys
+import time
 
 import psycopg
 
@@ -128,7 +130,9 @@ def _salir(mensaje: str) -> None:
     raise SystemExit(2)
 
 
-def _main(argv: list[str] | None = None) -> None:
+def _main(argv: list[str] | None = None, *,
+          reloj: Callable[[], float] = time.monotonic) -> None:
+    inicio = reloj()
     analizador = argparse.ArgumentParser(prog="python -m boe_agent.comandos.web")
     analizador.add_argument("--host", default="127.0.0.1")
     argumentos = analizador.parse_args(sys.argv[1:] if argv is None else argv)
@@ -149,7 +153,9 @@ def _main(argv: list[str] | None = None) -> None:
         esquema_texto = esquema.texto_del_esquema(conn)
         # Las listas cerradas que la revisión del SQL comprueba (D4): una vez, con el rol
         # del chat, como el esquema; lo cargado no cambia mientras la copia sirve.
+        antes_de_las_listas = reloj()
         listas = esquema.listas_cerradas(conn)
+        listas_s = round(reloj() - antes_de_las_listas, 3)
     except EsquemaIncompleto as exc:
         _salir(f"la copia de la demo no tiene el esquema: {exc}")
     except psycopg.OperationalError as exc:
@@ -198,12 +204,14 @@ def _main(argv: list[str] | None = None) -> None:
     print(f"modelo {traductor.nombre} listo: el prompt fijo ocupa {fichas} de {NUM_CTX} fichas;"
           f" huella {instrucciones.huella(esquema_texto, ejemplos)}"
           + (" · prompt en el modelo" if omitir else ""), flush=True)
-    # `web.listo` (diseño 2026-10-20-registro): con qué arrancó esta demo, para que
-    # un panel sepa qué modelo y qué huella había detrás de cada pregunta.
+    # `web.listo` (diseño 2026-10-20-registro): con qué arrancó esta demo y cuánto tardó, para
+    # que un panel sepa qué modelo y qué huella había detrás de cada pregunta. Del periodo, sólo
+    # cuántas líneas tiene: salen de `v_cobertura`, y un evento no lleva filas de la base.
     log.info("web.listo", extra={"campos": {
         "modelo": traductor.nombre, "huella": instrucciones.huella(esquema_texto, ejemplos),
         "fichas": fichas, "num_ctx": NUM_CTX, "prompt_en_el_modelo": bool(omitir),
-        "periodo": list(periodo), **limites}})
+        "periodo_lineas": len(periodo), "listas_s": listas_s,
+        "arranque_s": round(reloj() - inicio, 3), **limites}})
 
     import uvicorn
 

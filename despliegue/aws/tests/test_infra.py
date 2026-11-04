@@ -5,6 +5,7 @@ import json
 import pytest
 
 import infra
+import nombre_modelo
 from conftest import AMI_FALSA, MOCKS, SECRETO_FALSO
 
 INSTANCIA = ("aws:ec2/instance:Instance", "demo")
@@ -309,9 +310,14 @@ def test_cada_consulta_guardada_lee_el_registro_y_su_evento(recursos, clave, fil
     assert filtro in consulta["queryString"]
 
 
-def test_arranques_no_pide_la_lista_periodo(recursos):
-    # Logs Insights parte una lista JSON en `periodo.0`, `periodo.1`: no daría una columna.
-    assert "periodo" not in recursos[(CONSULTA, "consulta-arranques")]["queryString"]
+def test_arranques_pide_cuanto_tardo_cada_arranque(recursos):
+    # El primer despliegue ha de decirlo. La consulta no corre en ninguna parte antes de ese
+    # despliegue, y una errata en un nombre saldría entonces: cada uno se busca en quien lo emite.
+    (primera, *_) = recursos[(CONSULTA, "consulta-arranques")]["queryString"].splitlines()
+    campos = set(primera.removeprefix("fields ").split(", ")) - {"@timestamp"}
+    assert {"arranque_s", "listas_s"} <= campos
+    emisor = (nombre_modelo.RAIZ / "src/boe_agent/comandos/web.py").read_text()
+    assert [c for c in sorted(campos) if f'"{c}"' not in emisor] == []
 
 
 def test_la_instancia_espera_a_sus_objetos_y_a_los_permisos_del_rol(recursos):

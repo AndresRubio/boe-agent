@@ -123,8 +123,64 @@ def test_main_deja_web_listo_con_el_modelo_y_los_limites(entorno, monkeypatch):
     [listo] = eventos.de("web.listo")
     assert listo["modelo"] == "falso:1b" and listo["fichas"] == 6000 and listo["num_ctx"] == 8192
     assert len(listo["huella"]) == 12 and listo["prompt_en_el_modelo"] is False
-    assert listo["por_minuto"] == 2 and "coste_maximo" in listo and "periodo" in listo
+    assert listo["por_minuto"] == 2 and "coste_maximo" in listo
     assert "dsn-paginas" not in eventos.texto and "dsn-chat" not in eventos.texto   # sin los DSN
+
+
+class _Reloj:
+    """Sólo avanza cuando un paso sustituido dice cuánto tardó: las cuentas salen exactas."""
+
+    def __init__(self):
+        self.ahora = 1000.0
+
+    def __call__(self):
+        return self.ahora
+
+    def paso(self, segundos, devuelve):
+        def hacer(*args, **kwargs):
+            self.ahora += segundos
+            return devuelve
+
+        return hacer
+
+
+def test_main_dice_en_web_listo_cuanto_tardo_el_arranque_y_las_listas(entorno, monkeypatch):
+    # Cada paso tarda una potencia de dos: si la cuenta se deja uno, el total dice cuál.
+    from boe_agent.web import app as web_app
+
+    _con_modelo(monkeypatch, Traduccion("SELECT 1", "x", "{}", 6000))
+    import uvicorn
+
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: None)
+    reloj = _Reloj()
+    monkeypatch.setattr(web, "conectar", reloj.paso(1.0, entorno))   # dos veces: chat y páginas
+    monkeypatch.setattr(web.esquema, "texto_del_esquema", reloj.paso(4.0, "E"))
+    monkeypatch.setattr(web.esquema, "listas_cerradas", reloj.paso(8.1254, {"nivel1": {}}))
+    monkeypatch.setattr(web_app, "leer_periodo_cargado", reloj.paso(16.0, ("## periodo: x",)))
+    monkeypatch.setattr(web, "calentar", reloj.paso(32.0, 6000))
+    monkeypatch.setattr(web_app, "crear_app", reloj.paso(64.0, object()))   # tras el evento
+    with capturado() as eventos:
+        web._main([], reloj=reloj)
+    [listo] = eventos.de("web.listo")
+    assert listo["listas_s"] == 8.125      # sólo las listas, en milésimas
+    assert listo["arranque_s"] == 62.125   # 1 + 1 + 4 + 8.1254 + 16 + 32, sin `crear_app`
+
+
+def test_web_listo_cuenta_las_lineas_del_periodo_y_no_las_lleva(entorno, monkeypatch):
+    # Salen de `v_cobertura`, y un evento no lleva filas de la base. La app sí recibe el
+    # bloque: es con lo que acaba cada tarjeta del chat (B8).
+    from boe_agent.web import app as web_app
+
+    _con_modelo(monkeypatch, Traduccion("SELECT 1", "x", "{}", 6000))
+    configuraciones = _configuraciones(monkeypatch)
+    bloque = ("## periodo: todo lo cargado", "las fechas", "enero: 41178 de 41178")
+    monkeypatch.setattr(web_app, "leer_periodo_cargado", lambda conn: bloque)
+    with capturado() as eventos:
+        web._main([])
+    [listo] = eventos.de("web.listo")
+    assert listo["periodo_lineas"] == 3 and "periodo" not in listo
+    assert not any(linea in eventos.texto for linea in bloque)
+    assert configuraciones[0].periodo == bloque
 
 
 def test_main_pasa_los_limites_del_entorno_a_la_app(entorno, monkeypatch):

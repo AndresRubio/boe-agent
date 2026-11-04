@@ -29,7 +29,7 @@ on `entidad` from two published CSVs, the curated `Q` list of twenty NIFs, migra
 (`v_metrica_concentracion_organo`, `v_metrica_solapamiento`) now read
 `upper(nif_adjudicatario)`, the identity F1 and P3b already use; latent, 0 lowercase NIFs
 today; migration `0025` **written, unapplied on 5433** *(applied and frozen there 2026-09-24, with `0023` and `0024`)*. §33.)* *(2026-09-24: **P4's 200 labels done, by Claude at the owner's delegation**, not a person: a written guide (R1–R8), a blind second reading agreeing on 199/200 (κ 0.993), `etiquetador = claude-opus-5-5`; P5 is unblocked but must not be derived from the guide, or must score on a fresh draw. §34.)* *(2026-09-25: **unit P5 built**: `regex-v1` scored once on a January held-out set (54/60/60) labelled before the regex existed: 159/174, `concesion_directa` precision 29/29 but recall 29/43, and uneven: ESTADO 3/9, LOCAL 24/31, so the predicted direct share is biased down everywhere and relatively more so for ESTADO (a third of its labelled share predicted, against three quarters of LOCAL's); `evaluar_ruta` is the eighteenth entry point, no database. Adequacy / P6 is the owner's call. §35.)* *(2026-09-25: **unit S6b built**: the award procedure and contract type on `contrato` (four raw columns from `<analisis>`, `anuncios_l1/4`), a `reparseado` outcome in `proyeccion_boe`, and `v_metrica_procedimiento` in place of P7's `no computable:` line; migration `0026` **written, unapplied on 5433**. §36.)* *(2026-09-25: **unit P5b built**: `regex-v1`'s route stored per version in `ruta_convocatoria` and served by `metricas` as a per-`nivel1` bracket of the four routes, R5 and R6 as sub-rows, with the held-out error computed at runtime beneath it; `rutas` is the nineteenth entry point; migration `0027` **written, unapplied on 5433**. §37.)* *(2026-09-28: **February 2025 loaded** through the queue: 28/28 days, 50,058 grants, 0 quarantined, €4.11B, two calls (DANA, the Valencian universities) 64% of it; the curated `Q` list grows from 20 to 32 NIFs, every untyped `Q` with ≥ €1M, so money without a type falls from 17.589% to 1.190% once `entidades` runs; the owner keeps R2 as it is for the February labelled set. §38.)* *(2026-09-28: **unit P5c built**: `regex-v1`, unchanged, scored once on a fresh February draw (60/60/60 + all 17 OTROS) labelled blind by two fresh Opus instances agreeing 197/197: 174/197, `concesion_directa` precision 53/53, recall 53/76; the lowest stratum recall is ESTADO in January (3/9) and LOCAL in February (25/41), a difference these n cannot tell from chance. `evaluar_ruta` and `metricas` print each month separately, never summed. P6 is the owner's call. §39.)* *(2026-09-30/10-01: **BOE January and February 2025 loaded on 5433** (1,815 documents, 1,648 contracts), and two units built from what it exposed: **S9b** stores awards published at 0,00 euros as published and keeps a rejected lot from dropping its day (`0028`, applied); **S9c** keeps every winner of a shared lot (`0029`, `clave_adjudicatario`, applied) and counts a shared lot's money once: €2,031,773,482.06 in all, €703,215,000.00 of it shared. The 213 false versions the old index left were deleted on 5433. §40.)* *(2026-10-01: **unit S9d built**: in a lot-less announcement, winners naming the same contract share a lot (`anuncios_l1/6`; only `BOE-B-2025-385`, whose €2,017,174.00 counted twice); the tests S9c left out; `ficha` and `metricas` name a missing `0029`; the 5433 deletion scripts kept in `docs/superpowers/registros/`. Re-projected on 5433: €2,029,756,308.06 once per lot. Merged locally, pushed by the owner 2026-10-02 (`1135455`). §41.)* *(2026-10-02: **unit S9e built**: with `0030` the contracts quarantine share counts each announcement once (a partly written one, or one quarantined behind a still-current earlier version, was in both terms) and a companion row names the quarantined announcements that still have a current contract; `proyeccion_boe` counts `parciales`, the day guard stops treating them as a whole day and the range guard keeps counting them. Latent on 5433 (0 quarantine rows ever); `0030` applied there. Merged locally; pushed by the owner 2026-10-02 (`b05edad`). §42.)* *(2026-10-02: **unit S9f built**, the deferred review minors: `0031` gives `dinero retirado` a deterministic last version (`version_id` breaks a `valid_from` tie, 0 ties on 5433), `buscar` names a missing migration like `ficha` and `metricas`, the test recorder sees writes inside `WITH` or after a comment, and three test shortcuts closed. No figure moves; `0031` applied on 5433. Merged locally, **not pushed**. §43.)* *(2026-10-05: **the demo is built, on branch `demo-web-propuesta`, not merged, not pushed**: a read-only web app (search, dossier, metrics, coverage) and a text-to-SQL chat over a copy of 5433 on 5434, two roles that close PUBLIC, a local Ollama, the twentieth and twenty-first entry points (`comandos.web`, `comandos.evaluar_preguntas`); no migration, no live request. `gemma4:latest`, the only model scored, gets 13/20 on the development questions at the first attempt and 5/10 held-out, 3.2 GB resident, 100% GPU *(2026-10-06: the 3.2 GB is VRAM only; the real footprint is about 9.6 GB, §44)*; **the model is not picked** (the owner's) and AWS is not started. §44.)* *(2026-10-06: **qwen compared, latency measured, prompt baked**: qwen2.5-coder 7b and 3b scored on the frozen prompt, both below gemma4; the prefill found already cached in memory while the model stays loaded, and persisted across restarts only by llama.cpp's slot restore; gemma4's footprint corrected to about 9.6 GB; `num_predict` 512 and `comandos.modelfile`, the twenty-second entry point (`910f3d6`). Still unmerged and unpushed; the model is still the owner's pick. §44 and `docs/superpowers/specs/2026-10-06-demo-latencia.md`.)* *(2026-10-13: the demo on AWS is built and not deployed, §72; merged with `main` `2a8c17b` on 2026-10-20.)*
-Test suite: **4,976 passed** offline (2026-11-03, on branch `claude/charming-gagarin-08b4c2`, §89, with `test_un_limite_propio_pasa_del_del_rol`, run with `-n auto`; 4,974 before that test; 4,970 on 2026-11-02, on `main` merged with branch `cloudwatch`, §87, run with `-n auto`; the CloudWatch unit adds no root test; 4,970 on 2026-10-30, on branch `aws-rds` with §86, its code review's fixes and its retro, run with `-n auto`; 4,966 before the retro; 4,934 before the review's fixes; 4,644 passed, 7 deselected on 2026-10-28, with the 11 tests of §85, unit trazas-phoenix, run with `-n auto`, whose summary omits the deselected count; 4,633 before it, with the two guards of the confession and the retro's fixes; 4,631 at the freeze of `0041` (O-10), 4,630 at §84 and 4,617 at §83 the same day on branch `worktree-metricas-rapidas`, run with `-n auto`, whose summary omits the deselected count: `--collect-only` says the 7 deselected are the `red` and `modelo` tests, and ruff and mypy ran clean; every earlier count, unit by unit back to 2,400, is in «The suite's count history», the last section of this file),
+Test suite: **5,101 passed** offline (2026-11-04, on `main` `2c328fd` merged with §88, §90 and §91, run with `-n auto`; 4,976 on 2026-11-03, on branch `claude/charming-gagarin-08b4c2`, §89, with `test_un_limite_propio_pasa_del_del_rol`, run with `-n auto`; 4,974 before that test; 4,970 on 2026-11-02, on `main` merged with branch `cloudwatch`, §87, run with `-n auto`; the CloudWatch unit adds no root test; 4,970 on 2026-10-30, on branch `aws-rds` with §86, its code review's fixes and its retro, run with `-n auto`; 4,966 before the retro; 4,934 before the review's fixes; 4,644 passed, 7 deselected on 2026-10-28, with the 11 tests of §85, unit trazas-phoenix, run with `-n auto`, whose summary omits the deselected count; 4,633 before it, with the two guards of the confession and the retro's fixes; 4,631 at the freeze of `0041` (O-10), 4,630 at §84 and 4,617 at §83 the same day on branch `worktree-metricas-rapidas`, run with `-n auto`, whose summary omits the deselected count: `--collect-only` says the 7 deselected are the `red` and `modelo` tests, and ruff and mypy ran clean; every earlier count, unit by unit back to 2,400, is in «The suite's count history», the last section of this file),
 and **11** tests carry `-m red`, of which unit 7's byte-identity test is the only one
 ever run (it passed, 2026-09-17). *(6 since §51 removed the five `@red` scenarios of `nada-filtra`; the 7 deselected are those 6 and the one `modelo` test, which needs a live Ollama. Counted with `--collect-only` on 2026-10-15.)* *(This line read 1,815 from 2026-09-17 to 2026-09-22.)*
 
@@ -2171,6 +2171,114 @@ mode this repository's phase-1 post-mortem identified:
    decision (`PLAN.md` D4) and now also because `entidad` is no longer keyed by
    `nif` alone. A test replaces it after projection exists. The spec drawings in
    `storage/01-model.md` now say so.
+
+---
+
+## 91. `web.listo` says how long the boot took, and the period block left the log. Built 2026-11-03, branch `claude/sharp-hermann-4ce9d4` (cut from `main` `10fb5c4`)
+
+The first AWS deploy has to report how long the web's boot took. Until now that meant subtracting the
+timestamps of `comando.inicio` and `web.listo` by hand, and each read of the event returned the whole
+period block. `comandos/web.py` now emits three new fields and has dropped `periodo`. No migration and
+no prompt change; the pages and the chat show what they showed. §88, §89 and §90 are taken on
+`registro-mascara`, `claude/charming-gagarin-08b4c2` and `retro-entorno`, so this is §91.
+
+| Field | What it holds |
+|---|---|
+| `arranque_s` | seconds from the first line of `_main` to the event |
+| `listas_s` | seconds inside `esquema.listas_cerradas`, the read that §89 found slow on a cold cache |
+| `periodo_lineas` | how many lines the period block has |
+
+`_main` takes a `reloj`, `time.monotonic` by default, as `registro.correr` does. `arranque_s` counts
+from the point where Python reaches `_main`, so the container's start, the interpreter's and the
+imports at the top of `web.py` fall outside it, as they fall before `comando.inicio`. It includes the
+model's warm-up, and `listas_s` is the only step split out.
+
+Nothing read the list from the log. The search covered `src/`, `tests/`, `despliegue/`,
+`docs/superpowers/specs/` and `.claude/skills/`, then the same code on the three unmerged branches. The
+one reader was an assertion in `tests/comandos/test_web.py`. `demo.sh` does not name the field, and
+`arranque.sh.plantilla` waits for the stdout line `modelo … listo`, which stays. The app still receives
+the block through `Configuracion.periodo`, and a new test checks that it does.
+
+`web.listo` was breaking the rule that an event never carries a database row, and this settles it for
+this event. The lines were `v_cobertura`'s rows with a window, one per month and formatted as text
+(`concesiones/ventanas del mes barridas/2025-01: 31/31 = 100.000%  [dias del mes de concesion]`), with
+two fixed lines and a summary for contracts. They count swept days and name no organisation, so no
+private data reached a log. The event now holds counts, times, the model's name, the prompt's
+fingerprint and the limits from the environment, and the new test checks that no line of the block
+appears in it. The other events were not audited here.
+
+The saved query `boe-demo/arranques` gains `arranque_s` and `listas_s`. The comment and the test about
+`periodo.0` and `periodo.1` went with the list. The new test also looks up every field the query names
+in `comandos/web.py`, because the query runs nowhere before the first deploy and a misspelt name would
+surface only then. The catalogue row, §4 of the CloudWatch design and the LEEME's line on `arranques`
+say the same.
+
+Tests: two new in `tests/comandos/test_web.py`, and one in `despliegue/aws/tests/test_infra.py` in place
+of the old one. All three were red first, on the missing `reloj`, on `KeyError: 'periodo_lineas'` and on
+the missing query fields. The fake clock moves only when a replaced step says how long it took, and
+each step takes a different power of two, so a total that misses a step says which one. `mutar`'s
+verdicts:
+
+| Mutation (`comandos/web.py` unless it says otherwise) | Test named with `--objetivo` | Verdict |
+|---|---|---|
+| `listas_s` counted from `inicio` | `test_main_dice_en_web_listo…` | `atrapada: 1 prueba(s) en rojo` |
+| `listas_s` rounded to 5 places | the same | `atrapada: 1 prueba(s) en rojo` |
+| `arranque_s` counted from `antes_de_las_listas` | the same | `atrapada: 1 prueba(s) en rojo` |
+| `inicio` fixed one second late (`1001.0`) | the same | `atrapada: 1 prueba(s) en rojo` |
+| `periodo_lineas` plus one | `test_web_listo_cuenta…` | `atrapada: 1 prueba(s) en rojo` |
+| The `periodo` list back beside the count | the same | `atrapada: 1 prueba(s) en rojo` |
+| `infra.py`: the query without `arranque_s` | `test_arranques_pide…` | `atrapada: 1 prueba(s) en rojo` |
+| `infra.py`: the query without `listas_s` | the same | `atrapada: 1 prueba(s) en rojo` |
+| `infra.py`: `prompt_en_el_modelo` misspelt, which only the lookup in `web.py` can catch | the same | `atrapada: 1 prueba(s) en rojo` |
+
+Verification: `uv run pytest -n auto` 4,972 passed, the AWS suite 194 passed with none skipped, ruff and
+mypy clean. A real boot on 5434 through `preview_start`, with `ps` showing this worktree's `.venv`, wrote:
+
+```
+"periodo_lineas": 26, "listas_s": 3.844, "arranque_s": 24.222
+```
+
+Subtracting the two timestamps gives 24.223 s. The whole line is 433 bytes. The same line with the block
+read through the pages role in place of the three fields comes to 2,817 bytes, computed and not logged.
+The chat answered "¿Cuántas concesiones vigentes hay?" with 1,476,545, and its card still ends with the
+26 lines.
+
+What this does not prove: nothing ran on AWS, so `boe-demo/arranques` has not run on Logs Insights and
+`arranque_s` has no figure from RDS yet.
+
+Seen in passing and left alone: both chat answers (33.33 s and 32.51 s) showed the notice that the
+coverage could not be read within 30 s, on a path this change does not touch. The same read as the chat
+role with its limit lifted then took 25.7 s and 11.9 s, against the 7.0 s and 5.9 s in
+[`hechos-medidos.md`](docs/superpowers/specs/hechos-medidos.md). The 5434 container had restarted about
+half an hour before, and a container `boe-frio` that this unit did not start was running beside it. The
+cause was not established.
+
+O-11 is unchanged here: the sentence that asks for the time from `comando.inicio` to `web.listo` exists
+only on branch `claude/charming-gagarin-08b4c2`, which has not merged. Once both branches are in `main`,
+it can ask for `arranque_s` and `listas_s` from `boe-demo/arranques`. `git merge-tree` against the three
+unmerged branches conflicts only in `PROGRESS.md`, and in `estado-actual.md` on two of them; the code
+merges clean, and both sides of each conflict stay. The merge of 2026-11-04 put both in `main`, and O-11
+now asks for the two fields.
+
+The merge of 2026-11-04 took §88, §90 and §91 onto `main` `2c328fd`. On the combined tree
+`uv run pytest -n auto` passed 5,101 tests (the 4,976 on `main` plus the 99, 24 and 2 these branches add),
+the AWS suite 194 with none skipped, and ruff and mypy are clean. A real boot on 5434 wrote:
+
+```
+"periodo_lineas": 26, "listas_s": 16.254, "arranque_s": 41.16
+```
+
+The closed lists took longer than the chat role's 10 s and the boot went on, with the fingerprint still
+`27f0f04ff1fd`. The first pass over the pages came right after that boot and the two suites. `/`, `/metricas`
+and `/cobertura` answered 503 with `QueryCanceled`, in 30.58 s, 68.95 s and 30.53 s, and `/retrasos` answered
+200 in 62.96 s. The next pass answered 200 on all four, in 10.18 s, 47.00 s, 8.90 s and 10.48 s. This merge
+changes no page query, and the same pass was not run on `main`, so it says nothing about a change between the
+two. It does show the pages role's 30 s biting on the local copy with an empty cache, which is O-12's question.
+
+The chat, through the form, on the same run: "¿Cuántas concesiones vigentes hay?" gave 1,476,545, with real SQL
+in `chat.pregunta`. The same question with a made-up email and phone number in front logged
+`Soy [correo], teléfono [teléfono]: ¿cuántas concesiones vigentes hay?` with the same SQL, and `example.com`
+appears nowhere in the log. No IBAN was asked live on this tree; the offline tests cover it.
 
 ---
 

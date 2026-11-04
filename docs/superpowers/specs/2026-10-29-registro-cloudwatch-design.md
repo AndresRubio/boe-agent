@@ -176,14 +176,16 @@ filter evento = "chat.rechazo"
 | stats count(*) as rechazos by motivo, bin(1h)
 
 boe-demo/arranques
-fields @timestamp, modelo, huella, prompt_en_el_modelo
+fields @timestamp, modelo, huella, prompt_en_el_modelo, arranque_s, listas_s
 | filter evento = "web.listo"
 | sort @timestamp desc
 ```
 
 `boe-demo/arranques` says which model and prompt fingerprint served each period, which is what a
-comparison of models on the instance needs. It leaves out `web.listo`'s `periodo`: the field is a
-list, and Logs Insights flattens a JSON array into numbered fields (`periodo.0`, `periodo.1`).
+comparison of models on the instance needs, and how long each boot took (`arranque_s`) and how much
+of that was the closed lists (`listas_s`), which is what the first deploy must report. *(Until §91
+`web.listo` carried a `periodo` list, which this query left out because Logs Insights flattens a JSON
+array into numbered fields. The event now carries only the list's length, `periodo_lineas`.)*
 
 ## 5. What changes on the instance
 
