@@ -279,3 +279,171 @@ def test_el_subproyecto_de_aws_corre_con_su_propio_entorno():
     assert modulo_mutar.orden_de_pytest(aws, raiz) == [
         "uv", "--directory", str(aws), "run", "--frozen", "python", "-m", "pytest"]
     assert modulo_mutar.orden_de_pytest(raiz, raiz) == [sys.executable, "-m", "pytest"]
+
+
+def lote_de(tmp_path: Path, contenido: str, *extra: str) -> subprocess.CompletedProcess[str]:
+    """Corre `--lote` sobre un fichero con `contenido`, contra el proyecto de `tmp_path`."""
+    fichero = tmp_path / "lote.txt"
+    fichero.write_text(contenido)
+    return subprocess.run(
+        [
+            sys.executable, "-m", "tests.apoyo.mutar", "--lote", str(fichero),
+            "--raiz", str(tmp_path), *extra, "--", *pytest_de(tmp_path),
+        ],
+        cwd=modulo_mutar.RAIZ, capture_output=True, text=True,
+    )
+
+
+def test_un_lote_que_atrapa_todo_solo_imprime_el_resumen_y_sale_con_0(tmp_path):
+    proyecto(tmp_path)
+    lote = '''[
+    {"fichero": "suma.py", "viejo": "return a + b\\n", "nuevo": "return a - b\\n"},
+    {"fichero": "suma.py", "viejo": "a + b", "nuevo": "a - b", "ocurrencia": 2,
+     "objetivo": "mas_tres"},
+]'''
+    corrida = lote_de(tmp_path, lote)
+    assert corrida.returncode == 0, corrida.stdout + corrida.stderr
+    assert corrida.stdout.splitlines() == ["lote: 2 atrapadas, 0 sobreviven, 0 no prueban nada"]
+
+
+def test_un_lote_nombra_solo_las_entradas_que_no_se_atraparon(tmp_path):
+    modulo = proyecto(tmp_path)
+    antes = instantanea(modulo)
+    lote = '''[
+    {"fichero": "suma.py", "viejo": "return a + b\\n", "nuevo": "return a - b\\n"},
+    {"fichero": "suma.py", "viejo": "return a * 2", "nuevo": "return a * 3", "objetivo": "dos_mas_uno"},
+]'''
+    corrida = lote_de(tmp_path, lote)
+    lineas = corrida.stdout.splitlines()
+    assert corrida.returncode == 1
+    assert len(lineas) == 2
+    assert lineas[0].startswith("2 suma.py dos_mas_uno: sobrevive")
+    assert lineas[1] == "lote: 1 atrapadas, 1 sobreviven, 0 no prueban nada"
+    assert instantanea(modulo) == antes
+
+
+def test_un_lote_con_una_entrada_que_no_prueba_nada_sale_con_2_aunque_otra_sobreviva(tmp_path):
+    proyecto(tmp_path)
+    lote = '''[
+    {"fichero": "suma.py", "viejo": "return a * 2", "nuevo": "return a * 3"},
+    {"fichero": "suma.py", "viejo": "no sale", "nuevo": "x"},
+]'''
+    corrida = lote_de(tmp_path, lote)
+    lineas = corrida.stdout.splitlines()
+    assert corrida.returncode == 2
+    assert lineas[0].startswith("1 suma.py -: sobrevive")
+    assert lineas[1].startswith("2 suma.py") and "no_prueba_nada" in lineas[1]
+    assert lineas[-1] == "lote: 0 atrapadas, 1 sobreviven, 1 no prueban nada"
+
+
+def test_un_lote_acepta_cadenas_crudas_y_triples_comillas(tmp_path):
+    modulo = proyecto(tmp_path)
+    lote = 'espacio = None\n[{"fichero": "suma.py", "viejo": r"""return a + b\n""", "nuevo": r"""return a - b\n"""}]'
+    # Dos sentencias no son un literal: se rechaza antes de mutar.
+    assert lote_de(tmp_path, lote).returncode == 2
+    bueno = '[{"fichero": "suma.py", "viejo": r"""return a + b\n""", "nuevo": """return a - b\n"""}]'
+    corrida = lote_de(tmp_path, bueno)
+    assert corrida.returncode == 0, corrida.stdout
+    assert modulo.read_text() == SUMA
+
+
+@pytest.mark.parametrize(
+    "contenido",
+    (
+        "esto no es python (",
+        "{'fichero': 'suma.py'}",
+        "['suma.py']",
+        "[{'fichero': 'suma.py', 'viejo': 'a'}]",
+        "[{'fichero': 'suma.py', 'viejo': 'a', 'nuevo': 'b', 'sobra': 1}]",
+        "[{'fichero': 'suma.py', 'viejo': 'return a * 2', 'nuevo': 'return a * 3'}, 7]",
+        "[{'fichero': 'suma.py', 'viejo': 1, 'nuevo': 'b'}]",
+        "[{'fichero': 'suma.py', 'viejo': 'a', 'nuevo': 'b', 'ocurrencia': 'x'}]",
+        "[]",
+        "__import__('os').system('true')",
+        "5",
+        "[{'fichero': 'suma.py', 'viejo': 'a', 'nuevo': 'b', 'objetivo': 1}]",
+        "[{'fichero': 'suma.py', 'viejo': 'a', 'nuevo': 'b', 'ocurrencia': True}]",
+    ),
+)
+def test_un_fichero_de_lote_malo_sale_con_2_antes_de_mutar(tmp_path, contenido):
+    modulo = proyecto(tmp_path)
+    antes = instantanea(modulo)
+    corrida = lote_de(tmp_path, contenido)
+    assert corrida.returncode == 2
+    assert "lote:" in corrida.stderr    # exit 2 solo no distingue un fichero malo de una entrada que no probó nada
+    assert "atrapadas" not in corrida.stdout
+    assert instantanea(modulo) == antes
+
+
+def test_un_lote_junto_a_una_mutacion_suelta_es_un_error(tmp_path):
+    proyecto(tmp_path)
+    fichero = tmp_path / "lote.txt"
+    fichero.write_text("[]")
+    corrida = subprocess.run(
+        [
+            sys.executable, "-m", "tests.apoyo.mutar", "suma.py", "a", "b",
+            "--lote", str(fichero), "--raiz", str(tmp_path), "--", *pytest_de(tmp_path),
+        ],
+        cwd=modulo_mutar.RAIZ, capture_output=True, text=True,
+    )
+    assert corrida.returncode == 2
+    assert "--lote" in corrida.stderr
+
+
+def test_sin_lote_ni_mutacion_es_un_error_de_uso(tmp_path):
+    corrida = subprocess.run(
+        [sys.executable, "-m", "tests.apoyo.mutar", "suma.py"],
+        cwd=modulo_mutar.RAIZ, capture_output=True, text=True,
+    )
+    assert corrida.returncode == 2
+
+
+def test_un_fichero_de_lote_que_no_existe_sale_con_2_y_el_mensaje(tmp_path):
+    proyecto(tmp_path)
+    corrida = subprocess.run(
+        [
+            sys.executable, "-m", "tests.apoyo.mutar", "--lote", str(tmp_path / "no_hay.txt"),
+            "--raiz", str(tmp_path), "--", *pytest_de(tmp_path),
+        ],
+        cwd=modulo_mutar.RAIZ, capture_output=True, text=True,
+    )
+    assert corrida.returncode == 2
+    assert "lote:" in corrida.stderr and "Traceback" not in corrida.stderr
+
+
+def test_el_objetivo_de_una_entrada_llega_a_mutar(tmp_path):
+    proyecto(tmp_path)
+    # La mutación rompe una prueba, pero la entrada nombra otra que no existe.
+    lote = '[{"fichero": "suma.py", "viejo": "return a + b\\n", "nuevo": "return a - b\\n", "objetivo": "no_existe"}]'
+    corrida = lote_de(tmp_path, lote)
+    assert corrida.returncode == 2
+    assert "no_prueba_nada" in corrida.stdout and "no_existe" in corrida.stdout
+
+
+@pytest.mark.parametrize("opcion", (("--ocurrencia", "1"), ("--objetivo", "x")))
+def test_lote_junto_a_una_opcion_suelta_es_un_error_de_uso(tmp_path, opcion):
+    proyecto(tmp_path)
+    corrida = lote_de(tmp_path, "[]", *opcion)
+    assert corrida.returncode == 2
+    assert "--lote no se combina" in corrida.stderr
+
+
+def test_un_lote_con_texto_no_ascii_se_lee_como_utf8(tmp_path):
+    (tmp_path / "test_suma.py").write_text(
+        'from tel import telefono\n\n\ndef test_telefono():\n    assert telefono() == "teléfono"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "tel.py").write_text('def telefono():\n    return "teléfono"\n', encoding="utf-8")
+    fichero = tmp_path / "lote.txt"
+    fichero.write_text(
+        '[{"fichero": "tel.py", "viejo": "teléfono", "nuevo": "teléfono2"}]', encoding="utf-8"
+    )
+    corrida = subprocess.run(
+        [
+            sys.executable, "-m", "tests.apoyo.mutar", "--lote", str(fichero),
+            "--raiz", str(tmp_path), "--", *pytest_de(tmp_path),
+        ],
+        cwd=modulo_mutar.RAIZ, capture_output=True, text=True,
+        env={**os.environ, "PYTHONUTF8": "0", "LC_ALL": "C", "LANG": "C"},
+    )
+    assert corrida.returncode == 0, corrida.stdout + corrida.stderr
