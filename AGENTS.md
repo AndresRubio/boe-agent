@@ -16,6 +16,9 @@ announcement).
   the state updates *Now* there.
 - What waits, and every open owner decision: [`pendientes.md`](docs/superpowers/specs/pendientes.md),
   the one register.
+- A unit's suite count goes in its own `PROGRESS.md` section, and `git log` says when a page changed.
+  A line every unit would rewrite conflicts between any two parallel branches, so `estado-actual.md`,
+  `pendientes.md` and the `PROGRESS.md` header hold no running date or count (§92).
 - **Don't read whole**: `PROGRESS.md` (673 KB; §1–§13b are the first units, then the newest
   section comes first) and `docs/superpowers/plans/` (records). Read the section you need.
 
