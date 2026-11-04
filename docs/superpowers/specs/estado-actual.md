@@ -37,6 +37,11 @@ updates this section together with its `PROGRESS.md` section.
   reads the switch `demo.sh cloudwatch si|no`; `demo.sh eventos` follows the group. Nothing ran
   on AWS: it deploys with O-11, then the live checks of
   [the design's §10](2026-10-29-registro-cloudwatch-design.md).
+- The chat's log line masks contact details (§88, merged into `main` on 2026-11-04): before
+  `chat.pregunta` is written, an email, a Spanish phone number or an IBAN in the question or the
+  SQL becomes `[correo]`, `[teléfono]` or `[IBAN]`, on top of the NIF mask. The screen and the
+  database keep the NIF-only mask. Whether the production log should keep the question's text
+  at all is O-15.
 - The web starts on the first try after the demo database has been idle (§89, merged into `main` on
   2026-11-04): `esquema.listas_cerradas` reads under its own
   5-minute limit, only inside its transaction, and the model's SQL keeps the chat role's 10 s. Checked

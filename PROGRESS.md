@@ -2287,6 +2287,139 @@ sides stay.
 
 ---
 
+## 88. The chat's log line masks emails, phone numbers and IBANs. Built 2026-11-03, branch `registro-mascara`
+
+Before `chat.pregunta` is written, `linea_de_registro_tapada` (`web/app.py`) now reads the line
+back and passes every text value in it, the question and the SQL among them, through
+`enmascarar_para_el_registro` (`web/enlaces.py`). That function replaces an email with
+`[correo]`, a Spanish phone number with `[teléfono]` and an IBAN with `[IBAN]`, then masks
+natural-person NIFs as `enmascarar_personas` always did. No migration, no measured figure and nothing on screen or in the database changed.
+
+The owner asked on 2026-11-03 whether Presidio made sense here. It does not fit the ingestion:
+BDNS marks natural persons itself with the `*` mask, and the owner's decisions keep what BDNS and
+BOE publish, names included. For the log line, my judgement was that its name recognition would
+blank many of the organisation names the chat's questions are full of. Presidio was never run
+here, so that is unmeasured, and so are its speed at this volume and how it reads names in
+capitals. The one place I found where strangers' free text gets stored is this log line, which
+§87 can ship to CloudWatch for 90 days, so the owner chose to widen the existing mask with
+patterns.
+
+The mask is a new function so that `enmascarar_personas` stays as it is. That function has a SQL
+twin, `demo_chat.enmascarar`, and `tests/db/test_enmascarar_en_la_base.py` holds the two equal
+over every string in the tables of `tests/web/test_enlaces.py`, so the new tests live in
+`tests/web/test_enlaces_registro.py`, where the parity test does not read them. On screen a
+nine-digit amount in a result row must not turn into a phone number. BOE announcements do carry
+published emails and phone numbers (49 of the 51 XML files in `tests/fixtures/boe` contain `@`);
+how many of those reach the chat's views is unmeasured.
+
+The comment above `_CONTACTOS` in `web/enlaces.py` lists what each pattern takes. An email needs
+a dot in its domain, so `a@b` and the SQL operators `@@` and `@>` pass; its name starts at a
+boundary and may hold an apostrophe between letters (`o'neil@x.es`), while the quote of a SQL
+literal (`= 'ana@x.es'`) stays. An IBAN is two letters and two digits followed by 10 to 30
+alphanumerics in one token (a space may follow the first four), or by groups of four uppercase
+alphanumerics separated by a space or a hyphen; lowercase groups would swallow the next word.
+`_tapar_iban` then decides: only digits after the first four is an IBAN, and with letters there
+its ISO 13616 check digits must add up (mod 97). A phone number is nine digits starting with 6,
+7, 8 or 9, with `+34`, `0034` or `34` in front if it has one, written together or in the usual
+groups: 3, 3 and 3 with spaces or hyphens, and 3, 2, 2 and 2 or 2, 3, 2 and 2 with dots too.
+Anything that is not a letter or a digit may come before it, and one or two digits after a dot
+or a comma may not follow it (`612345678,50` is an amount). The email is masked first, because
+`612345678@gmail.com` starts with a phone number, and the NIF last, because
+`12345678z@gmail.com` starts with a DNI.
+
+Some forms stay unmasked on purpose: a phone number in three groups of three with dots
+(`612.345.678` reads as an amount) or glued to a letter, an IBAN in irregular groups, and an email
+with spaces around the `@`. Others leak with no decision behind them. These were tried on
+2026-11-03, and the list is only what was tried: `(91) 234 56 78`, `91 2345678`, a phone number
+with non-breaking spaces, `612/345/678`, `ES91.2100.0418.4502.0005.1332`,
+`gb29 nwbk 6016 1331 9268 19` and `ana@localhost`. Some are masked by mistake, and accepted: a
+nine-digit amount or id without dots that starts with 6 to 9, such as `importe > 600000000` in the
+model's SQL, a nine-digit decimal part written in the text (`0.612345678`), and a code of two
+letters, two digits and only digits after them (`CO2024000123456`). A personal name typed into a
+question still reaches the line as typed. Whether the production log keeps the question's text at all is O-15 in
+`pendientes.md`.
+
+My review of the first draft, before the commit, found two problems, and each got a failing
+test before its fix. The draft masked the question and the SQL, then the written JSON line as a
+safety net, the way the NIF mask had worked since G1. On that text the email pattern read
+`\n@x.es` as the address `n@x.es`, and its label swallowed the `n` of the escape, leaving
+`\[correo]`, which is not JSON: `registrar_pregunta` would have raised on that request. The line
+is now parsed back and each value masked, at any depth (`_tapar_valores`), so no pattern sees an
+escape. The NIF mask never broke the line this way: its patterns need a character that is
+neither a letter nor a digit before them, so after the `n` of `\n` they do not match at all, and
+when an escape letter starts a prefix such as `nIF` they keep the prefix as written. The draft's
+phone pattern also took a space or hyphen between any two digits, so a CPV code with its check
+digit (`72000000-5`, in the chat's schema since `0039`) came out as a phone number; it now takes
+only the usual groups.
+
+A second review of commit `59d33a8`, by a separate agent on Fable, found more. I reproduced each
+finding, and each code fix got a failing test first; the docstring and the PROGRESS sentence it
+flagged are prose and have no test. Two of its small residue cases stay, listed above. Phone numbers reached the line in a
+comma list without spaces (`612345678,612345679`), after a dot (`Tel.612345678`), in dotted
+groups of 3, 2, 2 and 2 or 2, 3, 2 and 2, and with `34` and no `+`. The glued IBAN form took any
+token of two letters, two digits and ten more alphanumerics, so hex ids and hashes
+(`af06b740fe82537a`) came out as `[IBAN]`. The email pattern reread a long word from every letter
+(40,000 letters took 5 s) and cut `o'neil@x.es` at the apostrophe, and the docstring of
+`registrar_pregunta` still described the second pass. The reviewer's fix for the comma list does
+not work (run through its pattern, `612345678,612345679` stays unmasked), because its right guard
+blocks the first number and the digit and comma block the second, so the left border now refuses
+only letters and digits; a nine-digit decimal written as text is the
+price, and the line's own numbers no longer pass through the mask. The reviewer also called a
+32-character id from BDNS's `urlBR` field a BOE expediente number; none of the 49 expedientes in
+`tests/fixtures/boe` is touched by the IBAN pattern. Running every fixture file through the
+patterns then found one more: the space or hyphen I had allowed after an IBAN's first four
+characters let a UUID's tail from a `urlBR` through, and it passed the check digits by chance,
+so only a space is allowed there now.
+
+The same sweep on the final patterns measures the false positives on fixture text; it does not
+measure the log's own input, which is visitors' questions and the model's SQL. Over the 54 XML and
+JSON files in `tests/fixtures/boe` the patterns change 146 spans: 68 emails, 37 of them distinct
+and all institutional when read as a list, and 78 phone numbers, read as a list and not each in
+context. Over the other 13 files they change 621: one email and 620 numeric ids that come out as
+phone numbers. Of those, 618 are the `id` and `idPersona` of the 309 fabricated records in
+`tests/fixtures/concesiones_2026-09-03.json` (`900000001` to `900000309`), and 2 are ids inside
+`urlBR` web addresses (`807520002`, `819600000`). No fixture file gives an IBAN match. Run through
+the mask, the 87 demo questions and 69 reference SQL queries of `evaluacion.cargar_preguntas`
+change in no span beyond the NIF mask. The captured BDNS ids in
+`tests/fixtures/organizaciones_2025-11-20.json` do not collide: of its 2,739 concession ids, 2,731
+have nine digits starting with 1 and 8 have eight digits, and its person ids have seven or eight.
+That is one fixture for one day, and 5433 was not checked. Seen and left alone, since it belongs
+to the screen's mask: 3 of those 49 expedientes (`2024/AR40U/00002010E`) are masked by the NIF
+mask as if they were DNIs, on screen and in the chat's views too.
+
+The change adds 99 tests: 79 for the function, 19 for the log line in
+`tests/web/test_app_registro.py` (no database) and one end to end through `/preguntar` in
+`tests/web/test_preguntar.py`. Twenty-nine mutations went through `tests/apoyo/mutar.py` on the
+final code, and each turned a test red. In the email pattern: the domain's dot, `%` in a name,
+the apostrophe between letters, an apostrophe anywhere, and the left boundary (the timing test).
+In the IBAN pattern and `_tapar_iban`: lowercase groups, the minimum length, the space after the
+first four, a hyphen there, the digits-only rule, and check digits that always or never add up.
+In the phone pattern: its first digit, a dot or comma blocking its left border, `34` without
+`+`, the whole prefix, the groups of three, dots in the 3, 2, 2 and 2 groups, dots in the 2, 3, 2
+and 2 groups, dots in the groups of three, a loose separator between any two digits, a guard
+that refuses any decimal, and no guard at all. The order of the masks, twice. In `web/app.py`:
+masking the written line instead of its values, the NIF-only mask on a value, and skipping lists
+or nested objects. Two tried later survive: removing the IBAN pattern's left border, and removing
+the `.upper()` in `_tapar_iban`, which does nothing. `uv run pytest -n auto` passed 5,069 tests in
+113 s, the 4,970 that were there plus the 99 new; `ruff check` and `mypy` pass.
+
+The local demo against 5434 was checked twice through the form, reading `chat.pregunta`. The first
+question held an email, a phone number in groups and a grouped IBAN, and a plain question after it
+kept its SQL and numbers. The second, on the final code, held `o'neil@example.com`,
+`Tel.612345678`, `612345678,712345678`, `612.34.56.78`, `GB29NWBK60161331926819` and the hex id
+`af06b740fe82537a`: each came out as its label, and the hex id as typed. That leaves
+`91.234.56.78`, `34612345678` and `ES91 21000418450200051332` to the offline tests. Both questions
+with contact details came back `sin_sql`, so `sql` was null and the live runs never carried a
+contact in the SQL field; `tests/web/test_app_registro.py` covers that offline. No plain question
+was asked live on the final code.
+
+Docs: [`2026-10-20-registro-design.md`](docs/superpowers/specs/2026-10-20-registro-design.md)
+§2, *Now* in [`estado-actual.md`](docs/superpowers/specs/estado-actual.md) and O-15 in
+[`pendientes.md`](docs/superpowers/specs/pendientes.md). The branch is cut from `main` `10fb5c4`
+and was merged into `main` on 2026-11-04.
+
+---
+
 ## 87. Unit registro-cloudwatch: the AWS demo's web log in CloudWatch, behind a switch. Built 2026-10-30, branch `cloudwatch`
 
 The `web` container of the AWS demo now sends its log to the CloudWatch Logs group

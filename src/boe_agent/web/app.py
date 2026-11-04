@@ -437,26 +437,39 @@ class Configuracion:
     listas_cerradas: Mapping[str, Mapping[str, frozenset[str]]] = field(default_factory=dict)
 
 
-def linea_de_registro_tapada(r: flujo.Respuesta) -> str:
-    """La línea de registro de `r` con lo que el visitante tecleó y lo que el modelo
-    copió de ello (la pregunta y el SQL) ya tapados.
+def _tapar_valores(valor):
+    """`valor` leído de una línea JSON, con cada valor de texto, a cualquier
+    profundidad, pasado por `enlaces.enmascarar_para_el_registro`. Las claves de un
+    objeto se quedan como están."""
+    if isinstance(valor, str):
+        return enlaces.enmascarar_para_el_registro(valor)
+    if isinstance(valor, dict):
+        return {clave: _tapar_valores(v) for clave, v in valor.items()}
+    if isinstance(valor, list):
+        return [_tapar_valores(v) for v in valor]
+    return valor
 
-    Por qué se tapa antes de escribir la línea (revisión adversaria, 2026-10-18):
-    `json.dumps` escribe un salto de línea, un tabulador o un retorno como `\\n`,
-    `\\t` o `\\r`, y la `n` de `\\n12345678Z` pega el DNI a una letra: la máscara
-    ya no ve su borde izquierdo. La pasada sobre la línea entera se queda detrás,
-    por si un campo nuevo llega sin tapar."""
-    tapada = replace(
-        r, pregunta=enlaces.enmascarar_personas(r.pregunta),
-        sql=None if r.sql is None else enlaces.enmascarar_personas(r.sql))
-    return enlaces.enmascarar_personas(flujo.linea_de_registro(tapada))
+
+def linea_de_registro_tapada(r: flujo.Respuesta) -> str:
+    """La línea de registro de `r` con cada valor de texto tapado: la pregunta que el
+    visitante tecleó, el SQL que el modelo copió de ella y cualquier campo nuevo que
+    llegue. Se tapan los NIF de personas físicas y, desde 2026-11-03, los correos,
+    teléfonos e IBAN (`enlaces.enmascarar_para_el_registro`).
+
+    Por qué los valores y nunca el texto de la línea: `json.dumps` escribe un salto
+    de línea, un tabulador o un retorno como `\\n`, `\\t` o `\\r`. La `n` de
+    `\\n12345678Z` pega el DNI a una letra y la máscara ya no ve su borde izquierdo
+    (revisión adversaria, 2026-10-18), y en `\\n@x.es` el correo es `n@x.es`: su
+    rótulo se comía la `n` y dejaba `\\[correo]`, que no es JSON (revisión del
+    2026-11-03). Cada valor, leído de vuelta, es el texto tal cual."""
+    campos = _tapar_valores(json.loads(flujo.linea_de_registro(r)))
+    return json.dumps(campos, ensure_ascii=False)
 
 
 def registrar_pregunta(r: flujo.Respuesta) -> None:
-    """`chat.pregunta`: los campos de `linea_de_registro_tapada`, releídos de la
-    línea ya tapada entera (así la segunda pasada de la máscara sigue cubriendo
-    cada campo), más las revisiones, las advertencias y los libros leídos, que no
-    llevan texto del visitante. INFO sólo con filas que encontraron algo: una
+    """`chat.pregunta`: los campos de `linea_de_registro_tapada`, con cada valor de
+    texto ya tapado, más las revisiones, las advertencias y los libros leídos, que
+    no llevan texto del visitante. INFO sólo con filas que encontraron algo: una
     respuesta `vacia` es un aviso, como las demás salidas (D1)."""
     campos = json.loads(linea_de_registro_tapada(r))
     campos["revisiones"] = len(r.revisiones)
