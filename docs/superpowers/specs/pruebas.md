@@ -11,7 +11,7 @@ because their subject is not a module:
 
 | | |
 |---|---|
-| `tests/apoyo/` | what several test files share and must not be duplicated: `escaner_red`, `importaciones`, `migracion_texto`, `p7` (the predicates only `v_cobertura` may define; one user since §51), `servidor_concesiones`, `base_demo`, `registro` (captures the event log, §73), `ataques_demo` (the chat's attack SQL that `test_roles_demo.py` and `test_guarda_sin_revokes.py` share); and `mutar`, the mutation check agents run from the command line (`python -m tests.apoyo.mutar`, §74), with its own tests in `test_mutar.py` |
+| `tests/apoyo/` | what several test files share and must not be duplicated: `escaner_red`, `importaciones`, `migracion_texto`, `p7` (the predicates only `v_cobertura` may define; one user since §51), `servidor_concesiones`, `base_demo`, `registro` (captures the event log, §73), `ataques_demo` (the chat's attack SQL that `test_roles_demo.py` and `test_guarda_sin_revokes.py` share), `trozos` (which CI job runs which tests, §93); and `mutar`, the mutation check agents run from the command line (`python -m tests.apoyo.mutar`, §74), with its own tests in `test_mutar.py` |
 | `tests/bdd/` | the Gherkin acceptance gates, with `features/` beside them |
 | `tests/guardas/` | checks over the whole tree rather than over a module: `importe` is never aggregated (`test_importe_no_se_agrega.py`); the package import rules of `AGENTS.md` (`test_capas.py`); the packaged demo passes `web` what `comandos.web` reads and names the model of today's huella (`test_despliegue.py`); the pre-commit hook, the CI workflow, `.python-version` and the smoke layer written here and in `AGENTS.md` agree with what they should run (`test_comprobaciones.py`, §74); the AWS demo's model carries today's huella and no live deployment file names another (`test_modelo_aws.py`, §72, merged 2026-10-26); and this table names every module of `tests/apoyo/` and every guard here (`test_pruebas_md.py`, §74) |
 | `tests/fixtures/` | data captured from the real API, and the scripts that capture it |
@@ -150,6 +150,18 @@ state another test reads. Keep the serial run as the reference: a test that pass
 one way has a hidden dependency. Never add `-n` to `-m red`: ten workers against BDNS or
 BOE is ten times the load on a public service behind a WAF.
 
+CI runs the same suite split across four parallel jobs, because CPU is what it lacks. A
+private repository's `ubuntu-latest` has 2 vCPUs, so `-n auto` gets 2 workers there, and pytest
+took 309–537 s, median 407 s, while no other step passed 19 s (the 14 green runs from 2026-10-26
+to 2026-11-04, read with `gh run view`). The first run split this way finished 149 s after the
+push (one run, §93). `BOE_AGENT_TEST_TROZO=N/M` makes `tests/conftest.py` keep only shard N of M. The shard
+comes from the crc32 of the test's node id (`tests/apoyo/trozos.py`), so each test lands in
+exactly one shard whatever the order, and `test_comprobaciones.py` holds the workflow's list of
+jobs to 1..M. Without the variable nothing changes, and a malformed value stops the run. To
+repeat a job here: `BOE_AGENT_TEST_TROZO=2/4 uv run pytest -n 2`. Cheaper Postgres settings did
+not help (§93): with the data directory on tmpfs, four alternating pairs over four
+database-heavy files took 52.0 s against 53.4 s on the Mac, and CI's disk was not measured.
+
 `BOE_AGENT_DSN` selects the target database and **defaults silently** to
 `postgresql://boe:boe@localhost:5432/boe`. Set it explicitly before running the
 loader, or you may write to the wrong place.
@@ -192,7 +204,7 @@ A `-m` on the command line replaces the one in `addopts`, so the smoke layer rep
   blast radius the mirror layout cannot name. `despliegue/aws/` is also its own uv
   project with its own suite, which the root suite does not collect: run
   `uv --directory despliegue/aws run pytest` too (194 tests, 65 s on 2026-11-02, with the
-  CloudWatch unit; 127 tests, 40–80 s on 2026-10-30). CI runs it after the root suite, with
+  CloudWatch unit; 127 tests, 40–80 s on 2026-10-30). CI runs it in its own job, with
   `ubuntu:latest` pulled so the boot tests run. `mutar` mutates a file there through that
   project's own environment, with pytest paths relative to `despliegue/aws`; a file elsewhere
   under `despliegue/`, such as `compose.aws.yml`, runs the root project, so mutate it by hand.
@@ -213,12 +225,12 @@ since its 1.4 (not tried here); what rules it out is the price of a dev dependen
 its per-clone state against a full run of about two minutes. The blind spot, accepted:
 between smoke runs, a regression in a `db`-marked test, or in a reverse dependency the
 mirror cannot see (a change in `comandos/` breaking `tests/web/`), stays invisible until
-the finish-line run, and CI repeats the full suite on every push. The longest waits are
-real Postgres waits: three tests sleep past the chat role's 10 s `statement_timeout`
-with `SELECT pg_sleep(11)` (two in `tests/pregunta/test_flujo.py`, one in
-`test_ejecucion.py`), and each worker pays its container start and template migration
-(~6–9 s, measured 2026-10-16 in the xdist paragraph above). Cutting those waits is
-T-reloj in [`pendientes.md`](pendientes.md).
+the finish-line run, and CI repeats the full suite on every push. The longest wait left
+is each worker's container start and template migration (~6–9 s, measured 2026-10-16 in
+the xdist paragraph above), with no known fix. A test that needs a statement cut short
+sets a 200 ms limit on its own session instead of sleeping past the chat role's 10 s
+(`test_ejecucion.py`, `test_flujo.py`); `TestLosAjustes` in `test_roles_demo.py` pins the
+10 s itself.
 
 ## Gherkin scenarios
 

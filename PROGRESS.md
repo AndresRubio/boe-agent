@@ -2148,6 +2148,81 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 93. CI runs the suite in four parallel jobs, and three tests stopped waiting 10 s. Built 2026-11-04, branch `worktree-ci-en-paralelo` (cut from `main` `57a49d0`)
+
+The owner asked how to speed up CI. Pytest was nearly all of it: 309–537 s, median 407 s, in the 14 green runs
+of the 18 that `gh run list` holds (2026-10-26 to 2026-11-04), out of a job of 325–559 s. The next slowest step
+took at most 19 s, the AWS suite. The log says `created: 2/2 workers`,
+because a private repository's `ubuntu-latest` has 2 vCPUs. Larger runners need an organization on Team or
+Enterprise Cloud, so this account gets more CPU by running more jobs.
+
+The workflow now has three jobs: `estaticas` (ruff and mypy), `suite` (a matrix of four) and `aws`.
+`BOE_AGENT_TEST_TROZO=N/M` makes `tests/conftest.py` keep shard N of M, chosen by the crc32 of the test's
+node id (`tests/apoyo/trozos.py`), so each test lands in exactly one shard whatever the order and whatever
+`-m` removes. It adds no dependency. A malformed value stops the run in `pytest_configure`, before xdist
+starts its workers: failing only at collection, it ended in an xdist `INTERNALERROR` after 14 s, exit code 3.
+`fail-fast: false` lets a run show every red test, as the single job did. `test_comprobaciones.py` holds the
+matrix to 1..M and pins `fail-fast`.
+
+Measured on the 10-core Mac at CI's two workers, one shard after another:
+
+| Shard | Tests | Time |
+|---|---|---|
+| 1/4 | 1,295 | 68.57 s |
+| 2/4 | 1,291 | 69.46 s |
+| 3/4 | 1,238 | 64.71 s |
+| 4/4 | 1,304 | 68.71 s |
+
+Compared on `--collect-only`, the four add up to the whole collection of 5,128 with none missing and none in
+two shards. `main` at `-n 2` took 270.65 s for 5,101 tests. Weighing those 5,101 with that run's own timings,
+the heaviest shard over the mean is 1.145 for three shards, 1.085 for four, 1.262 for five and 1.351 for six.
+
+The first run on GitHub (41922455897, commit `17b8b81`) passed and finished 149 s after the push, against a
+single job of 325–559 s, median 431 s, in the 14 green runs above. Its shards held the same 1,295, 1,291, 1,238
+and 1,304 tests at 2 workers each, with pytest at 115–130 s and each job at 126–145 s. `estaticas` took 19 s and
+`aws` 39 s, with its 194 tests. That is one run, and the old job's range shows how much a run can vary. The six
+jobs add up to 607 s of runner time against that median of 431 s, or 14 minutes against 8 if each job rounds up
+to a whole minute.
+
+Three tests waited out the chat role's 10 s `statement_timeout` with `SELECT pg_sleep(11)`: `test_el_tiempo` in
+`test_ejecucion.py`, and `test_el_tiempo_de_postgres_se_reintenta` and
+`test_el_reintento_tras_el_tiempo_pide_una_consulta_mas_barata` in `test_flujo.py`. They now set 200 ms on
+their own session and sleep 0.5 s. In `test_flujo.py` only the first connection gets the short limit: `flujo`
+opens one connection per attempt, so the retry keeps the role's 10 s and a loaded runner cannot cut it too.
+`TestLosAjustes` in `test_roles_demo.py` logs in as the role and reads `10s` back, and changing
+`roles_demo.sql` to `11s` turns it red. The cost: no test now waits for that 10 s limit to fire on a real
+statement. T-reloj in `pendientes.md` is closed.
+
+Cheaper Postgres settings did not earn a place. Copying the template and dropping the copy, mean of 110 cycles
+on a throwaway `postgres:16-alpine`:
+
+| Data directory and strategy | Copy and drop |
+|---|---|
+| Disk, `WAL_LOG` (today) | 41.4 ms, 35.9 ms in a second run |
+| Disk, `FILE_COPY` | 37.1 ms |
+| Disk, `WAL_LOG`, `wal_level=minimal` | 45.6 ms |
+| tmpfs, `WAL_LOG` | 20.8 ms |
+| tmpfs, `FILE_COPY` | 22.7 ms |
+| tmpfs, `FILE_COPY`, `wal_level=minimal` | 22.8 ms |
+
+On real tests tmpfs gained about 3%: four alternating pairs over `test_enmascarar_en_la_base.py`,
+`test_entidades.py`, `test_vistas.py` and `test_proyeccion.py` at two workers averaged 53.4 s on disk and
+52.0 s on tmpfs. One full suite on tmpfs took 359.56 s under a load average of 31 from other sessions, and says
+nothing about tmpfs: in that run `tests/db` got slower while `tests/pregunta` and `tests/web` got faster. CI's
+disk was not measured, so tmpfs could do better there.
+
+Two things wait for the owner in `pendientes.md`: O-17, whether a docs-only push skips the suite, and T-node20,
+the action versions behind the Node 20 warning.
+
+`uv run pytest -n auto` passed 5,128 tests in 1:52, and
+`uv run pytest tests/guardas tests/apoyo/test_puntos_de_entrada.py` passed 167, rerun on the final text. The AWS suite passed 194 with none skipped from a clean
+checkout with no root `.venv`, which is what its job now has. ruff and mypy are clean, and PyYAML reads the
+workflow as those three jobs. `mutar` caught 21 of 21: 16 on the shards, the hook and the workflow, 4 on the
+production code behind the three tests, and the role's 10 s. The branch was pushed at the owner's word, and the
+owner said to merge it into `main` the same day.
+
+---
+
 ## 92. The three lines every unit rewrote are gone from the docs. Built 2026-11-04, branch `claude/interesting-bassi-c2881e` (cut from `main` `9842e53`)
 
 Units kept rewriting `pendientes.md`'s `Updated ...` sentence, the date in `estado-actual.md`'s
@@ -2198,7 +2273,7 @@ without a conflict. Whether to adopt it is O-16 in `pendientes.md`.
 
 `uv run pytest -n auto` passed 5,101 tests, the same as `main`, in 2:09, and
 `uv run pytest tests/guardas tests/apoyo/test_puntos_de_entrada.py` passed 166, rerun on the final text.
-Nothing is merged or pushed; both wait for the owner's word. *(2026-11-04: the owner said to merge, and this branch went into `main` the same day. The push waits for their word.)*
+Nothing is merged or pushed; both wait for the owner's word. *(2026-11-04: the owner said to merge, and this branch went into `main` the same day. The push waits for their word.)* *(2026-11-04: pushed the same day at their word; CI run 41890890896 on `57a49d0` passed.)*
 
 ---
 

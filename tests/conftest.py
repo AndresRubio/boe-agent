@@ -13,6 +13,8 @@ Dos bases por test, según lo que pida su cierre de fixtures:
 
 Por qué: migrar una base desde cero cuesta ~380 ms y copiar la plantilla ~65 ms
 (mediana de 15, medido el 2026-10-16), y unos 1.700 tests lo hacían.
+
+Aparte, los dos ganchos que parten la suite en trozos para el CI (`tests/apoyo/trozos.py`).
 """
 
 import os
@@ -34,6 +36,7 @@ with warnings.catch_warnings():
 
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from tests.apoyo.trozos import VARIABLE, leer_trozo, pertenece
 
 # La imagen oficial de Postgres, en su variante alpine: es la más ligera de las
 # que sirven Postgres de verdad (411 MB frente a los 640 MB de pgvector/pgvector,
@@ -49,6 +52,24 @@ IMAGEN_POSTGRES = os.environ.get("BOE_AGENT_TEST_IMAGE", "postgres:16-alpine")
 ARRANQUE_SIN_DISCO = (
     "postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off"
 )
+
+
+def pytest_configure() -> None:
+    """Un `BOE_AGENT_TEST_TROZO` mal escrito para la corrida aquí, antes de lanzar los workers:
+    si fallara al recoger, cada worker se caería y xdist acabaría en un `INTERNALERROR`."""
+    try:
+        leer_trozo(os.environ.get(VARIABLE))
+    except ValueError as exc:
+        raise pytest.UsageError(str(exc)) from exc
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Con `BOE_AGENT_TEST_TROZO=N/M`, deja sólo el trozo N de M (`tests/apoyo/trozos.py`)."""
+    trozo = leer_trozo(os.environ.get(VARIABLE))
+    if trozo is None:
+        return
+    config.hook.pytest_deselected(items=[item for item in items if not pertenece(item.nodeid, *trozo)])
+    items[:] = [item for item in items if pertenece(item.nodeid, *trozo)]
 
 
 def _con_base_de_datos(dsn: str, nombre_bd: str) -> str:

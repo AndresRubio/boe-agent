@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  comprobaciones:
+  estaticas:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,9 +20,31 @@ jobs:
       - run: uv sync --extra dev --locked
       - run: uv run ruff check
       - run: uv run mypy
+
+  # La suite, partida en cuatro trabajos a la vez: un repositorio privado tiene 2 vCPU por
+  # trabajo, y la suite es lo único que tarda (pruebas.md). Cada test cae en un trozo y sólo
+  # uno (tests/apoyo/trozos.py). Para repetir uno en local: BOE_AGENT_TEST_TROZO=2/4 uv run pytest -n 2
+  suite:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        trozo: [1, 2, 3, 4]
+    env:
+      BOE_AGENT_TEST_TROZO: ${{ matrix.trozo }}/4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --extra dev --locked
       - run: uv run pytest -n auto
-      # La suite de despliegue/aws, que es otro proyecto de uv (pulumi). Con la imagen de
-      # Ubuntu descargada, sus pruebas del arranque corren en vez de saltarse.
+
+  # La suite de despliegue/aws, que es otro proyecto de uv (pulumi). Con la imagen de
+  # Ubuntu descargada, sus pruebas del arranque corren en vez de saltarse.
+  aws:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
       - run: docker pull ubuntu:latest
       - run: uv --directory despliegue/aws sync --locked
       - run: uv --directory despliegue/aws run pytest

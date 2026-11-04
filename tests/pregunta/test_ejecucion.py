@@ -76,8 +76,11 @@ def test_un_permiso_negado_es_un_error_de_postgres(chat):
 
 
 def test_el_tiempo(chat):
+    """Con un límite de sesión de 200 ms: los 10 s del rol los fija `TestLosAjustes` en
+    `test_roles_demo.py`, y lo que se prueba aquí es qué pasa cuando un límite corta."""
+    _limite_de_sesion(chat, "200ms")
     with pytest.raises(ErrorDeConsulta) as exc:
-        ejecucion.ejecutar(chat, "SELECT pg_sleep(11)")
+        ejecucion.ejecutar(chat, "SELECT pg_sleep(0.5)")
     assert (exc.value.tipo, exc.value.mensaje) == ("tiempo", ejecucion.MENSAJE_TIEMPO)
     assert _libre(chat)
 

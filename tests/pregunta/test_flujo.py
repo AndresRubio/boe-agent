@@ -58,6 +58,22 @@ def _reloj(*horas):
     return lambda: next(it)
 
 
+def _primer_intento_con_prisa(dsn):
+    """Un `conectar_chat` cuya primera conexión corta a los 200 ms. `flujo` abre una por
+    intento, así que el segundo conserva los 10 s del rol y una máquina cargada no lo corta
+    también. Esos 10 s los fija `TestLosAjustes` en `test_roles_demo.py`."""
+    abiertas = []
+
+    def conectar_chat():
+        conn = conectar(dsn)
+        if not abiertas:
+            conn.execute("SET statement_timeout = '200ms'")
+            conn.commit()
+        abiertas.append(conn)
+        return conn
+    return conectar_chat
+
+
 def test_una_respuesta_con_filas(preguntar):
     r = preguntar(Falso(_t("SELECT 'contratos' AS libro, 1 AS n")))
     assert (r.resultado, r.intento, r.filas, r.libros) == ("filas", 1, (("contratos", 1),),
@@ -110,7 +126,8 @@ def test_dos_salidas_no_validas(preguntar):
 
 
 def test_el_tiempo_de_postgres_se_reintenta(preguntar):
-    r = preguntar(Falso(_t("SELECT pg_sleep(11)"), _t("SELECT 1 AS n")))
+    r = preguntar(Falso(_t("SELECT pg_sleep(0.5)"), _t("SELECT 1 AS n")),
+                  conectar_chat=_primer_intento_con_prisa(preguntar.dsn))
     assert (r.resultado, r.intento) == ("filas", 2)
 
 
@@ -190,8 +207,8 @@ def test_la_conexion_perdida_al_ejecutar_no_se_reintenta(preguntar):
 
 
 def test_el_reintento_tras_el_tiempo_pide_una_consulta_mas_barata(preguntar):
-    falso = Falso(_t("SELECT pg_sleep(11)"), _t("SELECT 1 AS n"))
-    preguntar(falso)
+    falso = Falso(_t("SELECT pg_sleep(0.5)"), _t("SELECT 1 AS n"))
+    preguntar(falso, conectar_chat=_primer_intento_con_prisa(preguntar.dsn))
     assert "escribe una más barata" in falso.llamadas[1][0][-1].contenido
 
 
