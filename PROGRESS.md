@@ -2260,8 +2260,9 @@ home page `demo.sh` waits for may not.
 On 5434 with the fix, `/`, `/metricas`, `/cobertura`, `/retrasos`, `/buscar` and `/ficha` answered 200,
 and the chat form answered "¿Cuántas concesiones vigentes hay?" with 1,476,545. In this session
 `preview_start` read the worktree's own `.claude/launch.json`, and `ps` confirmed the worktree's Python.
-The verify skill says it reads the main checkout's; the skill was left alone on purpose, so the recipe
-has no pointer from it yet.
+The verify skill says it reads the main checkout's, and that sentence stays, because the brief left the
+skill alone. At the owner's word the skill gained one line, under *AWS deploy files*, that points at the
+recipe.
 
 What this does not prove. Nothing here ran on RDS: the throttle caps throughput only, without EBS's
 latency or its 3,000 IOPS, the Mac's CPU has no credits to run out of, and shared buffers were 128 MB
