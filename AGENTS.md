@@ -80,7 +80,7 @@ Every command applies pending migrations first, **except `--completitud`,
 `conciliacion` still costs BDNS ~15 requests. `ruff check` and `mypy` must pass
 (config in `pyproject.toml`); there is no formatter, and a `noqa` or `type: ignore`
 names its code and says why. CI (`.github/workflows/comprobaciones.yml`) runs ruff, mypy and the
-offline suite on every push and pull request.
+offline suite, split into four parallel jobs, on every push and pull request.
 
 While developing, run the tests the change implies: the changed module's mirror file
 (`tests/<paquete>/test_<modulo>*.py`), its package before moving on, the smoke layer

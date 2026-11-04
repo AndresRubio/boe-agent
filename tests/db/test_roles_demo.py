@@ -208,6 +208,8 @@ class TestLoNegadoAlChat:
 class TestLosAjustes:
     @pytest.mark.parametrize("rol, ajuste, valor", (
         ("paginas", "statement_timeout", "30s"),
+        # Sólo aquí se fijan los 10 s. Qué pasa cuando un límite corta lo prueban
+        # `pregunta/test_ejecucion.py::test_el_tiempo` y `test_flujo.py`, con uno de 200 ms.
         ("chat", "statement_timeout", "10s"),
         # Que el tope corte de verdad una consulta del chat lo prueba
         # `pregunta/test_ejecucion.py::test_un_lote_que_pasa_del_disco…`.

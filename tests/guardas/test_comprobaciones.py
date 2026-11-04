@@ -11,6 +11,8 @@ import shlex
 import tomllib
 from pathlib import Path
 
+from tests.apoyo.trozos import VARIABLE
+
 RAIZ = Path(__file__).resolve().parents[2]
 GANCHO = RAIZ / ".githooks" / "pre-commit"
 FLUJO = RAIZ / ".github" / "workflows" / "comprobaciones.yml"
@@ -53,6 +55,19 @@ def test_el_flujo_corre_ruff_mypy_y_la_suite_sin_red() -> None:
     assert "- run: uv run ruff check" in lineas
     assert "- run: uv run mypy" in lineas
     assert "- run: uv run pytest -n auto" in lineas
+
+
+def test_los_trabajos_del_flujo_cubren_todos_los_trozos() -> None:
+    """Los trozos parten la suite por el nombre del test (`tests/apoyo/trozos.py`): si la lista
+    no fuera de 1 a M, los tests de los trozos que faltan no correrían en ningún trabajo, y el
+    flujo seguiría en verde. Con `fail-fast: false`, un fallo no cancela los otros trozos y
+    se ven todos los tests rojos, como cuando la suite era un solo trabajo."""
+    texto = FLUJO.read_text(encoding="utf-8")
+    lista = re.search(r"^\s*trozo: \[([0-9, ]+)\]$", texto, re.MULTILINE)
+    total = re.search(rf"^\s*{VARIABLE}: \$\{{\{{ matrix\.trozo \}}\}}/([0-9]+)$", texto, re.MULTILINE)
+    assert lista and total, "el flujo ya no escribe la lista de trozos o su total"
+    assert [int(n) for n in lista[1].split(",")] == list(range(1, int(total[1]) + 1))
+    assert "fail-fast: false" in lineas_de_comandos(texto)
 
 
 def test_el_flujo_instala_con_el_bloqueo_y_sin_fijar_otro_python() -> None:
