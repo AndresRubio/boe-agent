@@ -2198,7 +2198,7 @@ without a conflict. Whether to adopt it is O-16 in `pendientes.md`.
 
 `uv run pytest -n auto` passed 5,101 tests, the same as `main`, in 2:09, and
 `uv run pytest tests/guardas tests/apoyo/test_puntos_de_entrada.py` passed 166, rerun on the final text.
-Nothing is merged or pushed; both wait for the owner's word.
+Nothing is merged or pushed; both wait for the owner's word. *(2026-11-04: the owner said to merge, and this branch went into `main` the same day. The push waits for their word.)*
 
 ---
 
