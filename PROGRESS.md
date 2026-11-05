@@ -2173,7 +2173,9 @@ The owner left out four candidates, and a fifth stayed as the two figures above.
 
 A fresh agent then reviewed this diff, as the new line asks: 144,816 tokens, 50 tool calls and under 6 minutes, by the same task notice. It found no blocker. The author fixed its five should-fix findings and its seven nits, except one part of the last: `test_un_trozo_dice_cuantos_tests_deja_fuera` would turn red for the wrong reason if a `red` or `modelo` test ever joined `tests/guardas`. A low-confidence note also stays open: two bullets of `pruebas.md` may both apply to an edit of `despliegue/aws/LEEME.md`, and only one of them runs `test_compose.py`.
 
-After those fixes `uv run pytest -n auto` passed 5,128 tests in 99.36 s, with no test added, and `uv run pytest tests/guardas tests/apoyo/test_puntos_de_entrada.py` passed 167, rerun on the final text. ruff and mypy are clean. The AWS suite did not run, because nothing under `despliegue/` changed.
+After those fixes `uv run pytest -n auto` passed 5,128 tests in 99.36 s, with no test added, and `uv run pytest tests/guardas tests/apoyo/test_puntos_de_entrada.py` passed 167, rerun on the final text. ruff and mypy are clean. The AWS suite did not run locally, because nothing under `despliegue/` changed.
+
+The branch was pushed at the owner's word. CI run 42027064840 on `d0874c7` passed in all six jobs, the AWS one included (`gh run view 42027064840 --json conclusion,jobs`), 177 s after the push. The owner then said to merge it into `main`.
 
 ---
 
