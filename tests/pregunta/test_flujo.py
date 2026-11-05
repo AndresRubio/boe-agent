@@ -60,8 +60,9 @@ def _reloj(*horas):
 
 def _primer_intento_con_prisa(dsn):
     """Un `conectar_chat` cuya primera conexión corta a los 200 ms. `flujo` abre una por
-    intento, así que el segundo conserva los 10 s del rol y una máquina cargada no lo corta
-    también. Esos 10 s los fija `TestLosAjustes` en `test_roles_demo.py`."""
+    intento, así que el segundo conserva los 10 s del rol, y sólo una espera así de larga en
+    una máquina cargada lo cortaría también (sin medir). Esos 10 s los fija `TestLosAjustes`
+    en `test_roles_demo.py`."""
     abiertas = []
 
     def conectar_chat():

@@ -2148,6 +2148,35 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 94. Retro of the CI work: a fresh review before each merge, and what the first one found. Built 2026-11-05, branch `worktree-retro-ci` (cut from `main` `ae9aa5d`)
+
+The owner ran a confession and a retro on §93's session, then asked which of the retro's nine candidates were worth doing. To answer, a fresh Opus agent reviewed `git diff 57a49d0 ae9aa5d` against `CODING_STANDARDS.md` with no hint of what the author had missed. The session's task notice gives 137,259 tokens, 18 tool calls and under 6 minutes, on that one diff. Its report is not in the repo.
+
+It did not call out the three overclaims the author already knew of: it passed over "cannot" in §93, flagged the tmpfs sentence only for naming no command, and questioned the `deselected` assertion on another ground without mentioning the test's name. It did find three things the author's self-review and confession had missed, each checked against the code afterwards:
+
+- `2026-10-01-demo-web-design.md` still listed `SELECT pg_sleep(11)` is cancelled under *Done when*, and §93 had removed the only tests that ran it.
+- O-17 said one test outside `tests/guardas` opens a doc, from a search that left out `despliegue/aws/tests/`. `test_compose.py` there reads `despliegue/aws/LEEME.md`.
+- `tests/apoyo/trozos.py` said `conftest.py` imports it before anything else, while `conftest.py` imports `docker`, `pytest` and `psycopg` first.
+
+The owner took this shortlist:
+
+- `AGENTS.md`: before a merge to `main` or a unit's report, a fresh agent reviews the diff against `CODING_STANDARDS.md`, and the author fixes what it finds. Until now `AGENTS.md`, `pruebas.md` and the verify skill did not say when a review runs (`grep` for "review agent", "reviewing a diff", "code-review" and "fresh agent").
+- `CODING_STANDARDS.md`: "cannot" and "never" join the completeness words, and test names join the factual claims. One review has run with this wording, on this diff, and it found the same overclaim still standing in a docstring of `test_flujo.py`.
+- The spec, at the owner's choice on 2026-11-05: it now says what the tests cover, and that no test waits out the real 10 s (`git grep pg_sleep -- tests` shows at most 0.5 s). Restoring one real wait was the alternative. T-reloj in `pendientes.md` records that the chat proposal behind §93 did not mention that cost, although §93 itself does.
+- O-17 names its commands and the second test. Rerun: 4 of the 17 updates of `origin/main` up to `57a49d0` changed only docs, and the doc guards ran 167 tests in 0.49 s.
+- `test_un_trozo_dice_cuantos_tests_deja_fuera` compares the printed count with the collection. With the hook's list cut to one item, `mutar` reported a survivor before the change and a red test after it.
+- §93's two overclaims are reworded in place, along with the one in `test_flujo.py`'s docstring, the false docstring sentence is gone, and `AGENTS.md` describes CI's jobs without counting them. Its two figures are deleted, and `test_comprobaciones.py` pins neither: `PROGRESS.md`'s size, 673 KB against 796,196 bytes, and the smoke layer's ~13 s. The smoke layer's 2,409 tests took 20.90 s at a load of about 3 to 5 and 60.45 s at a load of 44, so one number would mislead.
+
+Outside the repo: the owner's global `cleanup.py` accepts a time ending in `Z`, which it crashed on under Python 3.9.6 (`scan` now exits 0 with `Z` and with an offset, and the script has no test file to hold that). The author's memory files were pruned and now describe the fresh review.
+
+The owner left out four candidates, and a fifth stayed as the two figures above. A memory line about quoting a register row's options: the global instructions already ask what each option changes, and the author broke that rule anyway. CI steps in the verify skill: `git log` shows the workflow file changed 3 times in 775 commits. Moving the commands out of `AGENTS.md`: it would take the `[live]` tags out of view with nothing enforcing them. Billing access: it widens the `gh` token for a rare question. The rest of the stale figures, such as `pruebas.md`'s, stay until a change passes through them.
+
+A fresh agent then reviewed this diff, as the new line asks: 144,816 tokens, 50 tool calls and under 6 minutes, by the same task notice. It found no blocker. The author fixed its five should-fix findings and its seven nits, except one part of the last: `test_un_trozo_dice_cuantos_tests_deja_fuera` would turn red for the wrong reason if a `red` or `modelo` test ever joined `tests/guardas`. A low-confidence note also stays open: two bullets of `pruebas.md` may both apply to an edit of `despliegue/aws/LEEME.md`, and only one of them runs `test_compose.py`.
+
+After those fixes `uv run pytest -n auto` passed 5,128 tests in 99.36 s, with no test added, and `uv run pytest tests/guardas tests/apoyo/test_puntos_de_entrada.py` passed 167, rerun on the final text. ruff and mypy are clean. The AWS suite did not run, because nothing under `despliegue/` changed.
+
+---
+
 ## 93. CI runs the suite in four parallel jobs, and three tests stopped waiting 10 s. Built 2026-11-04, branch `worktree-ci-en-paralelo` (cut from `main` `57a49d0`)
 
 The owner asked how to speed up CI. Pytest was nearly all of it: 309–537 s, median 407 s, in the 14 green runs
@@ -2188,7 +2217,7 @@ Three tests waited out the chat role's 10 s `statement_timeout` with `SELECT pg_
 `test_ejecucion.py`, and `test_el_tiempo_de_postgres_se_reintenta` and
 `test_el_reintento_tras_el_tiempo_pide_una_consulta_mas_barata` in `test_flujo.py`. They now set 200 ms on
 their own session and sleep 0.5 s. In `test_flujo.py` only the first connection gets the short limit: `flujo`
-opens one connection per attempt, so the retry keeps the role's 10 s and a loaded runner cannot cut it too.
+opens one connection per attempt, so the retry keeps the role's 10 s, and only a stall that long on a loaded runner would cut it too (not measured).
 `TestLosAjustes` in `test_roles_demo.py` logs in as the role and reads `10s` back, and changing
 `roles_demo.sql` to `11s` turns it red. The cost: no test now waits for that 10 s limit to fire on a real
 statement. T-reloj in `pendientes.md` is closed.
@@ -2207,7 +2236,7 @@ on a throwaway `postgres:16-alpine`:
 
 On real tests tmpfs gained about 3%: four alternating pairs over `test_enmascarar_en_la_base.py`,
 `test_entidades.py`, `test_vistas.py` and `test_proyeccion.py` at two workers averaged 53.4 s on disk and
-52.0 s on tmpfs. One full suite on tmpfs took 359.56 s under a load average of 31 from other sessions, and says
+52.0 s on tmpfs. One full suite on tmpfs took 359.56 s under a load average of 31, whose source was not measured, and says
 nothing about tmpfs: in that run `tests/db` got slower while `tests/pregunta` and `tests/web` got faster. CI's
 disk was not measured, so tmpfs could do better there.
 

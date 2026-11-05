@@ -19,8 +19,8 @@ announcement).
 - A unit's suite count goes in its own `PROGRESS.md` section, and `git log` says when a page changed.
   A line every unit would rewrite conflicts between any two parallel branches, so `estado-actual.md`,
   `pendientes.md` and the `PROGRESS.md` header hold no running date or count (§92).
-- **Don't read whole**: `PROGRESS.md` (673 KB; §1–§13b are the first units, then the newest
-  section comes first) and `docs/superpowers/plans/` (records). Read the section you need.
+- **Don't read whole**: `PROGRESS.md` (§1–§13b are the first units, then the newest section
+  comes first) and `docs/superpowers/plans/` (records). Read the section you need.
 
 ## Commands
 
@@ -35,7 +35,7 @@ and writes nothing to the database.
 uv sync --extra dev                                                              # Python 3.12 (.python-version), uv only, never pip
 uv run pytest                                                                    # offline suite; `red` deselected by default
 uv run pytest -n auto                                                            # the same suite, one worker per core (pytest-xdist); never with -m red
-uv run pytest -n auto -m "not db and not red and not modelo"                     # the smoke layer: the offline tests that need no Docker, ~13 s
+uv run pytest -n auto -m "not db and not red and not modelo"                     # the smoke layer: the offline tests that need no Docker
 uv run pytest -m red                                                             # [live] the live-API tests
 uv --directory despliegue/aws run pytest                                         # the AWS deploy suite, its own uv project (Pulumi); its boot tests need Docker and ubuntu:latest
 uv run ruff check                                                                # lint: defects only (E4/E7/E9, F, W, B), no style rules
@@ -79,8 +79,9 @@ Every command applies pending migrations first, **except `--completitud`,
 `conciliacion`, `cobertura`, `retrasos`, `buscar`, `metricas`, `cola estado`, `ficha`, `evaluar_ruta`, `web`, `evaluar_preguntas` and `modelfile`**. Read-only means *the database*:
 `conciliacion` still costs BDNS ~15 requests. `ruff check` and `mypy` must pass
 (config in `pyproject.toml`); there is no formatter, and a `noqa` or `type: ignore`
-names its code and says why. CI (`.github/workflows/comprobaciones.yml`) runs ruff, mypy and the
-offline suite, split into four parallel jobs, on every push and pull request.
+names its code and says why. CI (`.github/workflows/comprobaciones.yml`) runs ruff and mypy in one
+job, the offline suite split across parallel jobs and the AWS suite in another, on every push and
+pull request.
 
 While developing, run the tests the change implies: the changed module's mirror file
 (`tests/<paquete>/test_<modulo>*.py`), its package before moving on, the smoke layer
@@ -89,6 +90,9 @@ above after a batch of edits, and the full offline suite (`uv run pytest -n auto
 Only that full run backs a claim that the suite passes. The rules, including which
 changes skip the ladder and run the full suite directly, are in
 [`pruebas.md`](docs/superpowers/specs/pruebas.md).
+
+Before a merge to `main` or a unit's report, a fresh agent reviews the diff against
+[`CODING_STANDARDS.md`](CODING_STANDARDS.md), and the author fixes what it finds.
 
 Loading or re-sweeping months: follow [`carga-de-meses.md`](docs/superpowers/specs/carga-de-meses.md), the runbook from backup to demo copy.
 

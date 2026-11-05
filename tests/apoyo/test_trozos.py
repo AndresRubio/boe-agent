@@ -76,7 +76,8 @@ def test_los_trozos_suman_la_coleccion_entera_sin_repetir() -> None:
 def test_un_trozo_dice_cuantos_tests_deja_fuera() -> None:
     """Sin workers, para quien repite un trozo en local. Con workers, xdist no lo cuenta: lo
     que dice cuántos corren es su cabecera, `2 workers [1295 items]`."""
-    assert "deselected" in _pytest("1/2", "--collect-only", "-q").stdout
+    fuera = len(_ids(None)) - len(_ids("1/2"))
+    assert f"({fuera} deselected)" in _pytest("1/2", "--collect-only", "-q").stdout
 
 
 @pytest.mark.parametrize("workers", ((), ("-n", "2")), ids=("sin_workers", "con_workers"))
