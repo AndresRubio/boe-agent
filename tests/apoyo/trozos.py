@@ -3,8 +3,6 @@
 Un repositorio privado tiene ejecutores de 2 vCPU, así que `-n auto` da 2 workers y la suite
 tarda allí minutos. Partirla en varios trabajos a la vez es lo que da más CPU (`pruebas.md`).
 `tests/conftest.py` aplica esto; la lista de trabajos está en `comprobaciones.yml`.
-
-Sólo librería estándar: `conftest.py` lo importa antes de nada.
 """
 
 import re

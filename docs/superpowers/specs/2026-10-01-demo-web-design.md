@@ -279,8 +279,11 @@ deployment would hold, so the local run rehearses it.
   `observaciones_boe`, `cola_de_trabajo`, `migracion`; `pg_read_file`;
   `set_config('statement_timeout','0',false)`; `pg_terminate_backend` on a page
   connection, and `pg_terminate_backend` / `pg_cancel_backend` on another chat connection
-  (a role may signal its own role's backends by default); `SELECT pg_sleep(11)` is
-  cancelled; a fetch over `temp_file_limit` is an error the app reports, never a
+  (a role may signal its own role's backends by default); the chat role's
+  `statement_timeout` is 10 s (`TestLosAjustes` logs in as the role and reads it) and a
+  statement over a limit is cancelled (`test_el_tiempo`, with a 200 ms session limit; no test
+  waits out the real 10 s, the owner's choice on 2026-11-05, PROGRESS §94); a fetch over
+  `temp_file_limit` is an error the app reports, never a
   connection left in a failed transaction; `database_to_xml(true, true, '')` and the
   rest of the `*_to_xml` family (`query_to_xml`, `table_to_xml`, `schema_to_xml`,
   `database_to_xmlschema`) (A2); `pg_logical_emit_message` (A3); `pg_advisory_lock`,
