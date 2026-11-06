@@ -41,6 +41,7 @@ uv --directory despliegue/aws run pytest                                        
 uv run ruff check                                                                # lint: defects only (E4/E7/E9, F, W, B), no style rules
 uv run mypy                                                                      # type check over src/ and tests/
 git config core.hooksPath .githooks                                              # runs ruff and mypy before each commit; once per clone
+scripts/check.sh                                                                 # every offline check: ruff, mypy and the smoke layer, all steps run, failed ones listed; a passed tree is remembered, `--force` reruns
 uv run python -m tests.apoyo.mutar FICHERO VIEJO NUEVO -- tests/x.py -q          # mutation check: exit 0 a test went red, 1 none did, 2 it proved nothing; what to mutate: `pruebas.md`
 uv run python -m boe_agent.comandos.taxonomias                                   # [live, writes] load the 8 taxonomies
 uv run python -m boe_agent.comandos.ingesta_de_un_dia 2026-09-03                 # [live, writes] ingest one day into L0
