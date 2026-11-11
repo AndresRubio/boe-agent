@@ -125,6 +125,11 @@ class BoeFalso:
         con status 200 (diseño T1 §2.1)."""
         self._dias[dia.isoformat()] = {"tipo": "bloqueo"}
 
+    def no_es_json(self, dia: date) -> None:
+        """El sumario de `dia` llega con 200 y un cuerpo que no es JSON ni
+        HTML (RV-1, diseño T1 §2.5)."""
+        self._dias[dia.isoformat()] = {"tipo": "no_es_json"}
+
     def ids_de(self, dia: date) -> list[str]:
         return list(self._dias[dia.isoformat()]["ids"])
 
@@ -151,6 +156,8 @@ class BoeFalso:
                 raise httpx.ConnectError("")
             if dia["tipo"] == "bloqueo":
                 return httpx.Response(200, content=b"<html>Pagina Rechazada</html>")
+            if dia["tipo"] == "no_es_json":
+                return httpx.Response(200, content=b"<<<")
             if dia["tipo"] == "sin_5a":
                 return httpx.Response(200, content=_sumario_sin_5a(ventana).encode())
             if dia["tipo"] == "ilegible":

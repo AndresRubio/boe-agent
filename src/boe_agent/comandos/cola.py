@@ -20,9 +20,11 @@ Invariantes:
 - Un día es `hecho` si y sólo si los motivos de salida del barrido sobre ese
   día (`motivos_de_salida` de su módulo) salen vacíos -- la misma decisión que
   pone en rojo el código de salida del barrido, no una segunda.
-- Un bug (`BUGS_QUE_NO_SE_ANOTAN` del barrido) no es un día reintentable:
-  se anota con `fallar` y sube crudo. Cualquier otra excepción sube sin
-  anotar y deja la fila `en_curso`; la recoge el arrendamiento.
+- Cada día reclamado acaba en un estado anotado (diseño T1 §2.3): `hecho`,
+  `fallido` o `dead_letter` con la causa del libro al principio de
+  `ultimo_error`, o de vuelta en `pendiente` sin gastar un intento cuando el
+  cliente se paró o subió una `ParadaDura`, que además sigue subiendo. Sólo
+  `KeyboardInterrupt` y `SystemExit` dejan la fila `en_curso`.
 - Se reclama **un día cada vez** y se abre **un `Cliente` por proceso** (DO1-8).
 - `estado` es de sólo lectura, y eso incluye **no aplicar migraciones**:
   comprueba las tablas con `exigir_tablas` y sale con 2 si falta alguna.
@@ -34,6 +36,7 @@ Spec: `docs/superpowers/specs/2026-09-23-unidad-o1-cola-design.md` (§2.4, §5).
 import logging
 import sys
 import time
+from dataclasses import dataclass
 from datetime import date, datetime, timezone
 
 import psycopg
@@ -44,7 +47,8 @@ from psycopg import sql
 # `comandos/`, no que un conductor reutilice el barrido de otro. `cobertura`
 # aporta el formato de una fila de `v_cobertura`, para que haya uno solo.
 from boe_agent.comandos import barrido, barrido_boe, cobertura
-from boe_agent.db import cola
+from boe_agent.db import cola, conteos
+from boe_agent.db import observaciones_boe as obs
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import (
     DIRECTORIO_POR_DEFECTO,
@@ -53,7 +57,8 @@ from boe_agent.db.migraciones import (
     exigir_tablas,
 )
 from boe_agent.dominio.calendario import describir, dias_del_rango
-from boe_agent.red.cliente import Cliente
+from boe_agent.dominio.errores import ParadaDura
+from boe_agent.red.cliente import Cliente, Parada
 
 #: `cola.trabajo` (diseño 2026-10-20-registro): cada día que sale de la cola, con
 #: su estado al cerrarse y, si falló, el motivo que va a su fila.
@@ -83,13 +88,50 @@ def _registrar_trabajo(trabajo: cola.Trabajo, estado: str, empieza: float,
                               "segundos": round(time.monotonic() - empieza, 3)}})
 
 #: Qué barrido procesa cada `fuente` de la cola. Módulos y no funciones: se
-#: leen `barrer`, `motivos_de_salida` y `BUGS_QUE_NO_SE_ANOTAN` en el momento
-#: de usarlos, de un mismo sitio, así que no pueden desemparejarse.
+#: leen `barrer` y `motivos_de_salida` en el momento de usarlos, de un mismo
+#: sitio, así que no pueden desemparejarse.
 _BARRIDOS = {"bdns": barrido, "boe": barrido_boe}
 
 #: El libro de `v_cobertura` donde vive la compañera `dias en dead_letter` de
 #: cada fuente (`0021`).
 _LIBROS = {"bdns": "concesiones", "boe": "contratos"}
+
+#: El tope de peticiones por fuente de una corrida diaria sin nadie mirando
+#: (diseño T1 §2.3, DT1-4; respuesta 2 del dueño, 2026-11-11). Cabe el peor
+#: día medido con cada petición enviada tres veces: 663 para BDNS (2025-11-03,
+#: 220 páginas y la sonda) y 504 para el BOE (2025-12-19, con su sumario),
+#: medidos en 5433 el 2026-11-11. Lo usa T2 al construir su `Cliente`; `cola
+#: procesar` a mano no lleva tope.
+TOPE_POR_FUENTE = {"bdns": 1000, "boe": 1000}
+
+
+@dataclass(frozen=True)
+class Pasada:
+    """Lo que dejó una pasada de `procesar` sobre la cola de una fuente.
+
+    - `cerradas`: cada día reclamado y cerrado, `(ventana, estado)`, en orden.
+    - `devueltas`: los días que volvieron a `pendiente` sin gastar un intento
+      porque el cliente se paró.
+    - `parada`: la `Parada` del cliente, o `None`.
+    - `sin_cerrar`: las filas de la ventana que no están `hecho`, leídas de la
+      base cuando el bucle acabó porque no había nada reclamable. Vacío si
+      acabó por `maximo` o porque el cliente se paró.
+    """
+
+    cerradas: tuple[tuple[str, str], ...]
+    devueltas: tuple[str, ...]
+    parada: Parada | None
+    sin_cerrar: tuple[cola.FilaAbierta, ...]
+
+    @property
+    def limpio(self) -> bool:
+        """Cierto si todo día cerrado acabó `hecho`, ninguno volvió y no queda
+        nada sin cerrar: es lo único que deja la salida de `procesar` en 0."""
+        return (
+            all(estado == cola.ESTADO_HECHO for _, estado in self.cerradas)
+            and not self.devueltas
+            and not self.sin_cerrar
+        )
 
 #: Lo que `estado` necesita poder leer: la cola y la vista que la publica.
 TABLAS_DE_ESTADO = (cola.TABLA, "v_cobertura")
@@ -221,102 +263,222 @@ def _informar_trabajo(
 
     `intentos` cuenta las veces que se ha intentado el día **incluida ésta**
     (`trabajo.intentos` son los fallos de antes del reclamo): un día hecho a
-    la primera dice 1, y un fallido dice lo mismo que su fila."""
+    la primera dice 1, y un fallido dice lo mismo que su fila. Un día
+    devuelto dice cuántos fallos lleva, que no cambian."""
     cabeza = f"{trabajo.fuente} {trabajo.ventana}: {estado}"
     intentos = f"(intentos {trabajo.intentos + 1})"
     if estado == cola.ESTADO_FALLIDO:
         disponible = _disponible_en(conn, trabajo).astimezone(timezone.utc)
         print(f"{cabeza}, disponible {disponible.isoformat()} {intentos}")
+    elif estado == cola.ESTADO_PENDIENTE:
+        print(f"{cabeza}, devuelto sin gastar un intento (intentos {trabajo.intentos})")
     else:
         print(f"{cabeza} {intentos}")
+
+
+def _causa(anotados: list[object]) -> str | None:
+    """La causa que el libro anotó del día, si falló: `error_accion` o
+    `error` del `ResultadoDia` de BDNS, `error` del del BOE. Los dos son
+    `describir(exc)`: la clase, dos puntos y el mensaje. `None` si el día no
+    falló o si `barrer` no llegó a anotarlo. No toca la base."""
+    for resultado in anotados:
+        if (isinstance(resultado, barrido.ResultadoDia)
+                and resultado.accion == conteos.ACCION_FALLO):
+            return resultado.error_accion or resultado.error
+        if (isinstance(resultado, barrido_boe.ResultadoDia)
+                and resultado.desenlace == obs.DESENLACE_FALLO):
+            return resultado.error
+    return None
+
+
+def _devolver(conn: psycopg.Connection, trabajo: cola.Trabajo, empieza: float,
+              motivo: str) -> None:
+    """Devuelve `trabajo` a `pendiente` y lo registra con `motivo`. La fila no
+    guarda el motivo (`devolver` no toca `ultimo_error`); el evento sí."""
+    cola.devolver(conn, trabajo)
+    _registrar_trabajo(trabajo, cola.ESTADO_PENDIENTE, empieza, motivo)
 
 
 def _procesar_uno(
     conn: psycopg.Connection, cliente: Cliente, trabajo: cola.Trabajo
 ) -> str:
-    """Pasa `trabajo` por el barrido de su fuente y lo cierra: `completar` si
-    los motivos de salida del barrido sobre ese día salen vacíos, `fallar`
-    con ellos unidos por `; ` si no. Devuelve el estado en que queda.
+    """Pasa `trabajo` por el barrido de su fuente y lo cierra de una de
+    cuatro maneras (diseño T1 §2.3), en este orden:
 
-    Relanza lo de `BUGS_QUE_NO_SE_ANOTAN` después de anotarlo con `fallar`
-    (con `describir` del bug como error) y de imprimir su línea. Cualquier
-    otra excepción sube sin tocar la fila, que queda `en_curso` hasta que
-    caduque su arrendamiento.
+    - subió una `ParadaDura`: `devolver`, y la excepción sigue subiendo;
+    - el cliente quedó parado, haya devuelto o lanzado lo que sea el barrido:
+      `devolver`, y la corrida de esta fuente acaba;
+    - los motivos de salida del barrido sobre el día salen vacíos: `completar`;
+    - quedaron motivos, o subió cualquier otra `Exception`: `fallar`, con la
+      causa que anotó el libro delante de los motivos (`causa; motivos`), o con
+      `describir(exc)`.
 
-    Transacción: `barrer` confirma la del día; `completar`/`fallar`, la suya.
-    Ante un bug se deshace lo que el barrido dejara a medias **antes** de
-    `fallar`, que confirma: si no, confirmaría también eso. Sale a la red a
-    través de `barrer`.
+    Devuelve el estado en que queda la fila: `pendiente` si se devolvió.
+    `KeyboardInterrupt` y `SystemExit` suben sin tocar la fila, que queda
+    `en_curso` hasta que caduque su arrendamiento.
 
-    Por qué los motivos del barrido y no el contador de fallos: son la
-    decisión que ya pone el barrido en rojo, releída del libro y de L0 --
-    un día que el libro da por traído y L0 no sostiene no es `hecho`
-    aunque el bucle no haya visto fallar nada."""
+    Transacción: `barrer` confirma la del día; `completar`, `fallar` y
+    `devolver`, la suya. Ante una excepción se deshace lo que el barrido
+    dejara a medias **antes** de cerrar la fila, que confirma: si no,
+    confirmaría también eso. Sale a la red a través de `barrer`.
+
+    Por qué devolver ante una parada: un bloqueo o un tope no dicen nada del
+    día, y una parada dura es un bug nuestro; contar el intento la resolvería
+    por agotamiento a la quinta corrida (DT1-2, DT1-3). Por qué fallar ante
+    cualquier otra excepción: una fila `en_curso` se reclamaría primero en
+    cada corrida, la tumbaría otra vez y no llegaría nunca a `dead_letter`
+    (§1.5). Por qué los motivos del barrido y no el contador de fallos: son
+    la decisión que ya pone el barrido en rojo, releída del libro y de L0."""
     modulo = _BARRIDOS[trabajo.fuente]
     dia = date.fromisoformat(trabajo.ventana)
     empieza = time.monotonic()
+    anotados: list[object] = []
+    inesperado: Exception | None = None
+    resumen: dict = {}
     try:
-        resumen = modulo.barrer(conn, cliente, desde=dia, hasta=dia)
-    except modulo.BUGS_QUE_NO_SE_ANOTAN as bug:
+        resumen = modulo.barrer(
+            conn, cliente, desde=dia, hasta=dia, al_completar=anotados.append
+        )
+    except ParadaDura as parada_dura:
         conn.rollback()
-        error = describir(bug)
-        estado = cola.fallar(conn, trabajo, error=error)
-        _registrar_trabajo(trabajo, estado, empieza, error)
-        _informar_trabajo(conn, trabajo, estado)
+        _devolver(conn, trabajo, empieza, describir(parada_dura))
+        _informar_trabajo(conn, trabajo, cola.ESTADO_PENDIENTE)
         raise
-    motivos = modulo.motivos_de_salida(resumen)
-    if motivos:
-        error = "; ".join(motivos)
-        estado = cola.fallar(conn, trabajo, error=error)
-        _registrar_trabajo(trabajo, estado, empieza, error)
-        return estado
-    cola.completar(conn, trabajo)
-    _registrar_trabajo(trabajo, cola.ESTADO_HECHO, empieza)
-    return cola.ESTADO_HECHO
+    except Exception as exc:
+        conn.rollback()
+        inesperado = exc
+
+    if cliente.parada is not None:
+        _devolver(conn, trabajo, empieza,
+                  f"cliente parado: {cliente.parada.motivo} tras "
+                  f"{cliente.parada.peticiones} peticiones")
+        return cola.ESTADO_PENDIENTE
+
+    if inesperado is not None:
+        error = describir(inesperado)
+    else:
+        motivos = modulo.motivos_de_salida(resumen)
+        if not motivos:
+            cola.completar(conn, trabajo)
+            _registrar_trabajo(trabajo, cola.ESTADO_HECHO, empieza)
+            return cola.ESTADO_HECHO
+        causa = _causa(anotados)
+        error = "; ".join([causa, *motivos] if causa else motivos)
+    estado = cola.fallar(conn, trabajo, error=error)
+    _registrar_trabajo(trabajo, estado, empieza, error)
+    return estado
+
+
+def _sin_cerrar_en(conn: psycopg.Connection, fuente: str, desde: str | None,
+                   hasta: str | None) -> tuple[cola.FilaAbierta, ...]:
+    """Las filas de `fuente` sin cerrar dentro de `[desde, hasta]`, o de toda
+    la fuente sin ventana. Deshace la lectura. No sale a la red.
+
+    Por qué filtrar por la ventana: una corrida con ventana sólo pudo tocar
+    sus días, y juzgarla por los de fuera sería el parte de salud sobre lo que
+    no se miró que el diseño T1 §1.6 corrige."""
+    try:
+        filas = cola.sin_cerrar(conn, fuente=fuente)
+    finally:
+        conn.rollback()
+    if desde is None or hasta is None:
+        return tuple(filas)
+    return tuple(f for f in filas if desde <= f.ventana <= hasta)
+
+
+def _linea_abierta(fila: cola.FilaAbierta) -> str:
+    """Una línea por día sin cerrar: el `fallido` con su `disponible_en`, el
+    resto con su `ultimo_error` (cortado como en `cola.trabajo`)."""
+    if fila.estado == cola.ESTADO_FALLIDO:
+        detalle = f"disponible {fila.disponible_en.astimezone(timezone.utc).isoformat()}"
+    else:
+        detalle = (fila.ultimo_error or "sin error anotado")[:LARGO_DEL_ERROR]
+    return f"  {fila.ventana} {fila.estado} (intentos {fila.intentos}): {detalle}"
+
+
+def _informar_pasada(conn: psycopg.Connection, fuente: str, pasada: Pasada) -> None:
+    """Las líneas finales de `procesar`: el reparto de las ventanas
+    procesadas, la parada del cliente si la hubo, y lo que la base tiene sin
+    cerrar. `nada que procesar` sólo cuando no se procesó nada, el cliente no
+    se paró y no queda fila sin cerrar. Lee la base y deshace la lectura."""
+    procesadas = list(dict.fromkeys(
+        [ventana for ventana, _ in pasada.cerradas] + list(pasada.devueltas)
+    ))
+    if procesadas:
+        try:
+            reparto = cola.reparto(conn, fuente=fuente, ventanas=procesadas)
+        finally:
+            conn.rollback()
+        print("; ".join(_pares(reparto, "ventanas procesadas")))
+    if pasada.parada is not None:
+        print(
+            f"cliente parado por {pasada.parada.motivo}; vuelven a pendiente sin "
+            f"gastar un intento: {', '.join(pasada.devueltas) or 'ninguno'}"
+        )
+    if pasada.sin_cerrar:
+        cuentas = ", ".join(
+            f"{sum(1 for f in pasada.sin_cerrar if f.estado == estado)}"
+            f"/{len(pasada.sin_cerrar)} {estado}"
+            for estado in (cola.ESTADO_FALLIDO, cola.ESTADO_EN_CURSO, cola.ESTADO_DEAD_LETTER)
+        )
+        print(f"nada reclamable: {cuentas} [dias sin cerrar de {fuente}]")
+        for fila in pasada.sin_cerrar:
+            print(_linea_abierta(fila))
+    elif not procesadas and pasada.parada is None:
+        print("nada que procesar")
 
 
 def procesar(
-    conn: psycopg.Connection, cliente: Cliente, *, fuente: str, maximo: int | None
-) -> bool:
-    """Reclama días de `fuente` de uno en uno y los procesa hasta que la cola
-    no da ninguno o se llega a `maximo`. Imprime una línea por día y, al
-    final, el reparto de las ventanas procesadas; o `nada que procesar`.
+    conn: psycopg.Connection,
+    cliente: Cliente,
+    *,
+    fuente: str,
+    maximo: int | None,
+    desde: date | None = None,
+    hasta: date | None = None,
+) -> Pasada:
+    """Reclama días de `fuente` de uno en uno, dentro de `[desde, hasta]` si
+    se da la ventana, y los procesa hasta que la cola no da ninguno, se llega
+    a `maximo` o el cliente se para. Imprime una línea por día y las de
+    `_informar_pasada`, y devuelve la `Pasada`.
 
-    Devuelve True si todos los días procesados acabaron `hecho` (también si
-    no hubo ninguno), False si alguno acabó `fallido` o `dead_letter`. Lanza
-    lo que `_procesar_uno` relanza, sin reparto final.
+    Lanza la `ParadaDura` que `_procesar_uno` relanza, sin líneas finales.
 
-    Transacción: `reclamar`, `completar` y `fallar` confirman la suya y
-    `barrer` la del día; el reparto final sólo lee y se deshace. Sale a la
+    Transacción: `reclamar`, `completar`, `fallar` y `devolver` confirman la
+    suya y `barrer` la del día; las lecturas finales se deshacen. Sale a la
     red a través de `barrer`.
 
     Por qué un día cada vez: el reclamo confirma antes de empezar, y un
     proceso que se llevara diez y muriese en el primero dejaría nueve
-    `en_curso` tres horas sin que nadie los hiciera (DO1-8)."""
-    procesadas: list[str] = []
-    limpio = True
-    while maximo is None or len(procesadas) < maximo:
-        reclamados = cola.reclamar(conn, fuente=fuente, n=1)
+    `en_curso` tres horas sin que nadie los hiciera (DO1-8). Por qué la
+    ventana: una corrida diaria no puede llevarse por delante de ayer los días
+    viejos que devolvió el re-barrido del domingo (diseño T1 §2.3)."""
+    desde_iso = None if desde is None else desde.isoformat()
+    hasta_iso = None if hasta is None else hasta.isoformat()
+    cerradas: list[tuple[str, str]] = []
+    devueltas: list[str] = []
+    agotada = False
+    while cliente.parada is None and (
+        maximo is None or len(cerradas) + len(devueltas) < maximo
+    ):
+        reclamados = cola.reclamar(
+            conn, fuente=fuente, n=1, desde=desde_iso, hasta=hasta_iso
+        )
         if not reclamados:
+            agotada = True
             break
         [trabajo] = reclamados
-        procesadas.append(trabajo.ventana)
         estado = _procesar_uno(conn, cliente, trabajo)
         _informar_trabajo(conn, trabajo, estado)
-        if estado != cola.ESTADO_HECHO:
-            limpio = False
+        if estado == cola.ESTADO_PENDIENTE:
+            devueltas.append(trabajo.ventana)
+        else:
+            cerradas.append((trabajo.ventana, estado))
 
-    if not procesadas:
-        print("nada que procesar")
-        return True
-
-    distintas = list(dict.fromkeys(procesadas))
-    try:
-        reparto = cola.reparto(conn, fuente=fuente, ventanas=distintas)
-    finally:
-        conn.rollback()
-    print("; ".join(_pares(reparto, "ventanas procesadas")))
-    return limpio
+    sin_cerrar = _sin_cerrar_en(conn, fuente, desde_iso, hasta_iso) if agotada else ()
+    pasada = Pasada(tuple(cerradas), tuple(devueltas), cliente.parada, sin_cerrar)
+    _informar_pasada(conn, fuente, pasada)
+    return pasada
 
 
 def estado(conn: psycopg.Connection, *, fuente: str, desde: date, hasta: date) -> None:
@@ -385,8 +547,8 @@ def _main() -> None:
     incluidos -- para contestar una pregunta; si falta una tabla lo dice por
     stderr y sale con 2.
 
-    Salida de `procesar`: 1 si algún día procesado acabó `fallido` o
-    `dead_letter`, 0 si todos `hecho` o si no había nada que procesar.
+    Salida de `procesar`: 0 si la `Pasada` sale limpia; 1 si algún día
+    acabó `fallido` o `dead_letter`, volvió a `pendiente` o quedó sin cerrar.
     Cierra siempre la conexión. `procesar` sale a la red a través de
     `barrer`, con un único `Cliente` (la pausa y el `User-Agent` de casa)."""
     subcomando, fuente, opciones = _argumentos(sys.argv[1:])
@@ -412,11 +574,11 @@ def _main() -> None:
             rebarrer(conn, fuente=fuente, **opciones)
             return
         with Cliente() as cliente:
-            limpio = procesar(conn, cliente, fuente=fuente, **opciones)
+            pasada = procesar(conn, cliente, fuente=fuente, **opciones)
     finally:
         conn.close()
 
-    if not limpio:
+    if not pasada.limpio:
         raise SystemExit(1)
 
 
