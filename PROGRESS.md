@@ -2148,7 +2148,7 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
-## 96. T1a: a block page or the request cap stops the client, and every claimed queue day ends in a recorded state. Built 2026-11-11 and 2026-11-12, branch `claude/t1a` (cut from `claude/tuberia-diseno` `5f96732`, itself cut from `main` `fc6740a`)
+## 96. T1a: a block page or the request cap stops the client, and a sweep that fails no longer leaves its queue day `en_curso`. Built 2026-11-11 and 2026-11-12, branch `claude/t1a` (cut from `claude/tuberia-diseno` `5f96732`, itself cut from `main` `fc6740a`)
 
 The owner ranked the scheduled pipeline next on 2026-11-11 and accepted the four proposals of unit T1's
 [design](docs/superpowers/specs/2026-11-11-unidad-t1-endurecimiento-design.md) the same day (its §9). T1a is
@@ -2170,7 +2170,7 @@ walks the package and fails if a subclass is added or removed without editing it
 
 The queue. `db/cola.py` gained `devolver` (back to `pendiente` without spending an attempt), `sin_cerrar`
 (the rows not `hecho`) and a `desde`/`hasta` window on `reclamar`, and the last two read one shared
-claimable predicate. `_procesar_uno` in `comandos/cola.py` now closes every claimed day in one of four
+claimable predicate. `_procesar_uno` in `comandos/cola.py` now closes a claimed day in one of four
 ways:
 - `hecho`.
 - `fallar`, with the ledger's recorded cause first and then the motivos.
@@ -2179,6 +2179,8 @@ ways:
 
 Any other exception is a failed attempt, so a poison day no longer sits `en_curso` until a person reopens
 it. A psycopg error is recorded as its class and SQLSTATE only, because its message can quote a row.
+Two cases still leave the row `en_curso` until its 3-hour lease expires: a `KeyboardInterrupt` or
+`SystemExit`, and a database failure while the driver rolls back or records the day.
 `procesar` exits 1 unless every closed day is `hecho`, none went back, the client did not stop, and,
 when the loop ran out of claimable days, nothing was left that it could not claim. It then prints
 `nada reclamable: …` and one line per such day. `encolar`, `rebarrer` and `reabrir` refuse a range

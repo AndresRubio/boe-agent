@@ -235,7 +235,7 @@ Deferred to T2: building the client with the cap (`Cliente(tope=cola.TOPE_POR_FU
 
 No column and no state is added: `pendiente` with `intentos > 0` is already legal.
 
-### 2.3 `comandos/cola.py`: every day ends in a recorded state [T1a, F1, F2, F5, F6, F9, R5]
+### 2.3 `comandos/cola.py`: a claimed day ends in a recorded state [T1a, F1, F2, F5, F6, F9, R5]
 
 `_procesar_uno` closes the day four ways:
 
@@ -249,7 +249,9 @@ No column and no state is added: `pendiente` with `intentos > 0` is already lega
 - The last row fixes RV-1's second half and the poison day: the driver rolls back, records
   the attempt with `describir(exc)` and claims the next day (a `psycopg.Error` goes as its
   class and SQLSTATE, `CheckViolation (sqlstate 23514)`, because its message can quote a row
-  and no event carries one). `KeyboardInterrupt` and `SystemExit` still rise untouched.
+  and no event carries one). `KeyboardInterrupt` and `SystemExit` still rise untouched, and so
+  does a database failure while the driver rolls back or records the day. Each leaves the row
+  `en_curso` until its 3 h lease expires.
 - `boe.SumarioIlegible` becomes a failed attempt under the queue. `barrido_boe` run by hand
   over a range still raises it.
 - `ultimo_error` starts with the day's cause when the ledger has one. The driver passes
@@ -258,11 +260,12 @@ No column and no state is added: `pendiente` with `intentos > 0` is already lega
   `causa; motivos`. With no cause the text is the motivos, as today.
 - `procesar` returns a `Pasada`: `cerradas` (each `ventana` with its estado), `devueltas`,
   `parada`, and `sin_cerrar`, read from the database when the loop ends because nothing was
-  claimable. `Pasada.limpio` is true when every closed day is `hecho`, no day went back,
-  nothing is left unclosed and the client did not stop (a client that was already stopped
-  before the pass is not clean either). `_main` exits 1 unless `limpio`.
+  claimable, and kept to the pass's window when it has one. `Pasada.limpio` is true when every
+  closed day is `hecho`, no day went back, nothing is left unclosed and the client did not
+  stop (a client that was already stopped before the pass is not clean either). `_main`
+  exits 1 unless `limpio`.
 - The last line says what the database holds. `nada que procesar` is printed only when the
-  source has no row outside `hecho`. Otherwise:
+  source has no row outside `hecho` (inside the window, for a pass that has one). Otherwise:
   `nada reclamable: 2/3 fallido, 1/3 en_curso, 0/3 dead_letter [dias sin cerrar de bdns]`, then one
   line per day with its `disponible_en` or its `ultimo_error`.
 - `TOPE_POR_FUENTE = {"bdns": 1000, "boe": 1000}`. One day with every request sent three
@@ -277,6 +280,11 @@ No column and no state is added: `pendiente` with `intentos > 0` is already lega
   (`desde`, `hasta`) and claim only inside it: a daily run claims its own window, and T2 runs
   the Sunday re-sweep as a separate run after the daily one, with its own cap sized on its
   window (§9, answer 2).
+  A windowed pass is judged on its window too: its `sin_cerrar`, its `nada reclamable` line and
+  `Pasada.limpio` leave out the days outside it. Judged on the whole source, T2's daily run would
+  exit 1 every day while one older `dead_letter` waits for a person, and `cola estado` over the
+  source's range still shows that day. The owner chose this on 2026-11-12, after the review of
+  pull request 2 found the code and this section disagreeing.
 - `encolar`, `rebarrer` and `reabrir` refuse a range whose `hasta` is today or later in
   Madrid (`calendario.hoy_en_madrid`, §2.6), with `hoy` injectable for tests. A day queued
   before it ends is probed half-published, and BOE is not asked twice. This changes the recipe
