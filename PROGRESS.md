@@ -2148,6 +2148,81 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 95. 2026-10-27..2026-11-09 on 5433. Loaded 2026-11-10 on `main` (`a1258e8`)
+
+On 2026-11-10 the owner asked Claude to "continue with the ingestion since the last date you have in this year".
+Both queues ended at 2026-10-26 (§81), so Claude ran steps 1 to 8 of
+[`carga-de-meses.md`](docs/superpowers/specs/carga-de-meses.md) on 5433 over 2026-10-27..2026-11-09 (14 days;
+the 10th, the day of the run, is not over), the live queues included. A `pg_dump` came first
+(`despliegue/datos/boe-5433-antes-de-2026-10-27.dump`, 348 MB, git-ignored). No migration: 5433 is still at `0041`.
+Steps 9 and 10 (the demo copy on 5434 and its web) wait for the owner's word, as in §81.
+
+| Stage | Wall clock | Result |
+|---|---|---|
+| `cola encolar bdns` and `boe 2026-10-27 2026-11-09` | seconds | 14/14 nuevas each |
+| `cola procesar bdns --maximo 14` | 30 s | 14/14 `hecho`, 1 attempt each, 0 `fallido`, 0 `dead_letter` |
+| `cola procesar boe --maximo 14`, in parallel | 486 s | 14/14 `hecho`, 1 attempt each |
+| `proyeccion 2026-10-27 2026-11-09` | 2.5 s | 7,534 read, **7,517 nuevas, 15 corregidas, 2 cuarentenados**, 0 fallos |
+| `entidades` | seconds | 841 new, 380,817 updated, 1 retained; 1,476,545/1,476,545 counts conserved |
+| `convocantes` | seconds | 6 new, 2,090 current; 1,484,062/1,484,062 grants with a payer |
+| `rutas` | seconds | `regex-v1`: 714 new, 77,597 unchanged, 78,311 in all |
+| `proyeccion_boe 2026-10-27 2026-11-09` | seconds | 8 windows, 461 announcements, 327 formalizations, **378 contracts, 1 quarantined**; exit 1 (`resumen COMPLETO`, below the quota) |
+| `organos` | seconds | 465 current (462 before), 3 new; 22,146/22,146 contracts with a buyer; `S2800568D` again the one buyer with several departments of one domain |
+| `entidades` again, with 1 more `Q` row | seconds | 0 new, 381,658 updated; 1,484,062/1,484,062 counts conserved |
+| both `--completitud` over 2025-01-01..2026-11-09, `cobertura`, `metricas` | 10 s and 26 s for the last two | exit 0; 0 of 678 days never attempted on either source |
+
+The queue runs started about 1 h 50 min after they were launched (`encolar` at 18:35 UTC, the first `procesar`
+event at 20:25 UTC), most likely waiting on a permission prompt; the times above are the commands' own.
+
+### What the sources contain, 2026-10-27..2026-11-09
+
+**BDNS: 31,410 records received, the same as the 13 non-empty days' declared counts summed.** 7,534 are
+organisations (23.986%). Saturday 2026-11-07 was declared empty and stored no page, so under CO-1
+`ventanas del mes barridas` reads November as 8/30 for 9 days loaded, and October stays 30/31 for 2026-10-24.
+These days are recent: BDNS keeps adding records to a day after it, so the counts will move on a re-sweep (O-2's
+daily re-sweep). Grants by award month, for awards dated inside the range:
+
+| month | grants | `ayuda_equivalente` | no NIF | its `ayuda_equivalente` |
+|---|---|---|---|---|
+| 2026-10 (27–31) | 4,515 | €170,326,899.25 | 5 | €3,223,813.81 |
+| 2026-11 (1–9) | 3,017 | €217,344,558.05 | 2 | €45,000.00 |
+
+With everything loaded, 5433 holds **1,484,062 current grants**, €63,228,486,171.92 `ayuda_equivalente`; 11,916
+(0.803%) have no NIF, with €629,549,383.78 (0.996%).
+
+**The 2 quarantined grants are D6-9's case.** Read from their L0 page (2026-10-29): both recipients are an
+organisation NIF followed by a name with an asterisk, from two nominative grants (a religious federation and a
+neighbours' association). They stay quarantined; 708 are open in all.
+
+**BOE: 461 announcements and 12 daily summaries**, 8 days with section 5A and 6 empty ones: 2026-11-01 and
+2026-11-08 without an edition, 2026-10-31, 2026-11-02, 2026-11-07 and 2026-11-09 with an edition and no section 5A.
+The one quarantined announcement, `BOE-B-2026-35301`, is `sin_adjudicatarios` because lot 1 repeats the awardee
+key `A28599033`, a cause §76 named; 31 are open in all. Contracts by publication month, money once per lot:
+
+| month | contracts | announcements | money, once per lot |
+|---|---|---|---|
+| 2026-10 (27–31) | 204 | 175 | €104,719,757.25 |
+| 2026-11 (1–9) | 174 | 151 | €86,016,966.79 |
+
+The October figure is `cobertura 2026-10 2026-10` (€589,313,273.31) less §81's October (€484,593,516.06): the
+projection wrote no row in the days §81 loaded. The range: **378 current contracts** in 326 announcements,
+€190,736,724.04 once per lot. With everything, **22,146 current contracts**, €25,704,227,733.87 once per lot,
+10.340% of it without an awardee key, 465 buyers.
+
+**Size: 2,306 MB** (2,418,064,407 bytes), against 2,293 MB after §81.
+
+### The curated `Q` list
+
+The runbook's query returned five untyped `Q` NIFs with at least €1M. Four are the ones
+`tipo_entidad_fuera.csv` already leaves out. The fifth, `Q9350012B` (`ORG.AUTON.DESENV.CONCA BARBERA`, €1,084,216.73
+since March 2025), crossed €1M with this load. Its name says it is an *organisme autònom*, the Conca de Barberà's
+development body, so Claude typed it `administracion` like the other autonomous bodies (CSV 250 → 251 rows, pinned
+in `EXCEPCIONES_PUBLICADAS`; `tests/dominio/test_tipo_entidad.py` passes, 25 tests). Money without an entity type
+went from 973,989,262.09/62,598,936,788.14 = 1.556% after the first `entidades` to
+**972,905,045.36/62,598,936,788.14 = 1.554%**, with 9,781 of 379,661 entities with a NIF untyped.
+
+---
+
 ## 94. Retro of the CI work: a fresh review before each merge, and what the first one found. Built 2026-11-05, branch `worktree-retro-ci` (cut from `main` `ae9aa5d`)
 
 The owner ran a confession and a retro on §93's session, then asked which of the retro's nine candidates were worth doing. To answer, a fresh Opus agent reviewed `git diff 57a49d0 ae9aa5d` against `CODING_STANDARDS.md` with no hint of what the author had missed. The session's task notice gives 137,259 tokens, 18 tool calls and under 6 minutes, on that one diff. Its report is not in the repo.

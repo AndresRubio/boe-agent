@@ -49,13 +49,14 @@ updates this section together with its `PROGRESS.md` section.
 - `web.listo` says how long the boot took (§91, merged into `main` on 2026-11-04):
   `arranque_s` and `listas_s`, both in the saved query `boe-demo/arranques`, and `periodo_lineas` in
   place of the period block, so the event holds no text from `v_cobertura`. Checked on 5434, never on AWS.
-- 5433 holds BDNS and BOE for the whole of 2025 and for 2026-01-01..2026-10-26 (1,476,545 current
-  grants, 21,768 contracts, 706 grants and 30 announcements quarantined). January and February 2025
-  came first (§38, §40–§41), March–June on 2026-10-25 (§76), July–December on 2026-10-26 (§78) and
-  January–October 2026 on 2026-10-27 (§81), each at the owner's word; measured in
-  [`hechos-medidos.md`](hechos-medidos.md). Loading or re-sweeping months follows
-  [`carga-de-meses.md`](carga-de-meses.md). Money without an entity type is 1.561% after the curated
-  `Q` list grew to 250 rows (§81). The database is 2,293 MB.
+- 5433 holds BDNS and BOE for the whole of 2025 and for 2026-01-01..2026-11-09 (1,484,062 current
+  grants, 22,146 contracts, 708 grants and 31 announcements quarantined). January and February 2025
+  came first (§38, §40–§41), March–June on 2026-10-25 (§76), July–December on 2026-10-26 (§78),
+  January–October 2026 on 2026-10-27 (§81) and 2026-10-27..2026-11-09 on 2026-11-10 (§95), each at the
+  owner's word; measured in [`hechos-medidos.md`](hechos-medidos.md). Loading or re-sweeping months follows
+  [`carga-de-meses.md`](carga-de-meses.md). Money without an entity type is 1.554% after the curated
+  `Q` list grew to 251 rows (§95). The database is 2,306 MB. The demo copy on 5434 and `boe_demo.dump`
+  still end at 2026-10-26.
 - Migrations: `0001`–`0040` are applied and frozen on 5433, pinned offline by sha256 in
   `tests/db/test_migraciones_congeladas.py`. `0032` (the review fixes of §52) and `0033` (the
   metrics' period) were both applied 2026-10-16, §55. The owner applied `0034` (A2 + A3: CPV

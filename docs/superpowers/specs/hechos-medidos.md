@@ -265,6 +265,26 @@ On a clone of 5433 holding the whole of 2025, read-only, one run each.
   3.13 s warm; a grants chat answer 7.15 s; pages `/` 7.4 s, `/cobertura` 5.9 s, `/retrasos` 8.0 s, `/ficha` 11.6 s,
   `/metricas` 27.6 s.
 
+## The dev database's loads, 2026-10-27..2026-11-09, measured 2026-11-10 (PROGRESS §95)
+
+Read-only queries on 5433 right after the load of 2026-10-27..2026-11-09, before any re-sweep.
+
+- **BDNS: 7,517 new grants**, 15 corrected and 2 quarantined (D6-9's asterisk case; 708 open in all). 14/14
+  days, 31,410 records received, equal to the declared counts summed, **7,534 organisations (23.986%)**.
+  Awards dated in the range: 4,515 in October (27–31), €170,326,899.25, and 3,017 in November (1–9),
+  €217,344,558.05. Saturday 2026-11-07 was declared empty by the source.
+- **With everything loaded: 1,484,062 current grants**, €63,228,486,171.92 `ayuda_equivalente`; 11,916 (0.803%)
+  without a NIF, with €629,549,383.78 (0.996%).
+- Money without an entity type is **972,905,045.36/62,598,936,788.14 = 1.554%** after `Q9350012B` was typed
+  (1.556% before it), and 9,781 of 379,661 entities with a NIF have no type.
+- **BOE: 461 announcements and 12 summaries, 378 current contracts** in 326 announcements, €190,736,724.04 once
+  per lot (October 27–31 €104,719,757.25, November 1–9 €86,016,966.79); 1 announcement quarantined
+  (`sin_adjudicatarios`, 31 open in all). 8 publishing days, 2 without an edition, 4 with an edition and no
+  section 5A. With everything: 22,146 current contracts, €25,704,227,733.87 once per lot, 10.340% without an
+  awardee key, 465 buyers.
+- The BDNS queue took 30 s for 14 days and the BOE queue 486 s, in parallel. The database is now **2,306 MB**
+  (2,418,064,407 bytes), against 2,293 MB before.
+
 ## The dev database's loads, January–October 2026, measured 2026-10-27 (PROGRESS §81)
 
 Read-only queries on 5433 right after the load of 2026-01-01..2026-10-26, before any re-sweep.

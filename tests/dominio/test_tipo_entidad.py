@@ -290,6 +290,7 @@ EXCEPCIONES_PUBLICADAS = {
     "Q8850004F": "administracion",  # enero–octubre de 2026, umbral de 1 M€
     "Q9150016E": "administracion",  # marzo–junio de 2025, umbral de 1 M€
     "Q9350003A": "administracion",  # marzo–junio de 2025, umbral de 1 M€
+    "Q9350012B": "administracion",  # 2026-10-27..2026-11-09, umbral de 1 M€
     "Q9650009E": "administracion",  # julio–diciembre de 2025, umbral de 1 M€
     "Q9650012I": "administracion",  # julio–diciembre de 2025, umbral de 1 M€
     "Q9650026I": "otros",  # julio–diciembre de 2025, umbral de 1 M€
