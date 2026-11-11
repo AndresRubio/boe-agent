@@ -261,7 +261,7 @@ No column and no state is added: `pendiente` with `intentos > 0` is already lega
   nothing is left unclosed. `_main` exits 1 unless `limpio`.
 - The last line says what the database holds. `nada que procesar` is printed only when the
   source has no row outside `hecho`. Otherwise:
-  `nada reclamable: 2 fallido, 1 en_curso, 0 dead_letter [dias sin cerrar de bdns]`, then one
+  `nada reclamable: 2/3 fallido, 1/3 en_curso, 0/3 dead_letter [dias sin cerrar de bdns]`, then one
   line per day with its `disponible_en` or its `ultimo_error`.
 - `TOPE_POR_FUENTE = {"bdns": 1000, "boe": 1000}`. One day with every request sent three
   times fits under it: 3 × 221 = 663 for 2025-11-03 (220 pages and the probe) and 3 × 168 =
