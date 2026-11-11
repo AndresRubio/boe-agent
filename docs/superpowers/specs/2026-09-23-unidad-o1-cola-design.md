@@ -270,3 +270,16 @@ inline. `09-orquestacion.md` amended in place with two dated notes (resumption w
 > re-raised; any other exception leaves the row `en_curso` until the lease expires. (d)
 > `ultimo_error` holds the sweep's motivo text; the transport error stays in the ledgers.
 > (e) The feature file lives in `tests/bdd/features/unidades/`, where the house keeps them.*
+
+> *Note, 2026-11-11, unit T1a (`2026-11-11-unidad-t1-endurecimiento-design.md` §2.3, DT1-3):
+> notes (c) and (d) and the exit codes of §2.4 no longer hold. A hard stop (`ParadaDura`, eleven
+> classes, `PersonaFisicaEnL0` and `ContenidoAlterado` among them) gives the day back to
+> `pendiente` with `devolver`, without an attempt, and re-raises. A stopped client (a block page
+> or the request cap) gives its day back too and ends the run for that source. Any other
+> exception is `fallar`ed with `describir(exc)` and the run claims the next day, so
+> `SumarioIlegible` is a failed attempt under the queue. `ultimo_error` starts with the cause the
+> ledger recorded (`ConnectError: …`), then the motivos. `procesar` exits 1 unless every closed
+> day is `hecho`, none went back, and the queue holds nothing it could not claim; it prints
+> `nada reclamable: …` and one line per such day, and `nada que procesar` only when the run
+> processed nothing, the client did not stop and the source has no row outside `hecho` in the
+> window.*

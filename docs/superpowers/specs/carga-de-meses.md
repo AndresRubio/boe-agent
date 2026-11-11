@@ -38,7 +38,7 @@ docker exec boe-agent-db-1 pg_dump -U boe -d boe -Fc > despliegue/datos/boe-5433
 ```bash
 cola estado bdns $DESDE $HASTA          # read-only: which days are queued, done, failed
 cola estado boe  $DESDE $HASTA
-cola encolar bdns $DESDE $HASTA         # queues the days not queued yet
+cola encolar bdns $DESDE $HASTA         # queues the days not queued yet; $HASTA is yesterday or earlier in Madrid
 cola encolar boe  $DESDE $HASTA
 cola procesar bdns --maximo N  2> "$TMPDIR/cola-bdns.jsonl"
 cola procesar boe  --maximo N  2> "$TMPDIR/cola-boe.jsonl"
@@ -52,7 +52,13 @@ in November and December, and about 2 h 28 min for BOE. Each day writes one `col
 
 Done when `procesar` exits 0 and `cola estado` shows every day of the range `hecho` for both
 sources, with 0 `fallido` and 0 `dead_letter`. Exit 1 means some day ended `fallido` or
-`dead_letter`; a `dead_letter` day waits for a person (`cola reabrir`).
+`dead_letter`, a day went back to `pendiente`, or the queue holds days `procesar` could not
+claim; the last lines name them (`nada reclamable: …`). A day goes back without an attempt when
+the client stopped at a WAF block page (`cliente parado por bloqueo`), and the next run claims it
+again; a hard stop such as `PersonaFisicaEnL0` gives its day back the same way and ends the
+command with the exception, and that day waits for a person. A `dead_letter` day waits for a
+person too (`cola reabrir`). `encolar`, `reabrir` and `rebarrer` refuse a `$HASTA` that is today
+or later in Madrid.
 
 ### 3. Project BDNS to L1
 
