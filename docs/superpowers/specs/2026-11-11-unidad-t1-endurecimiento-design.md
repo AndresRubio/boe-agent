@@ -247,8 +247,9 @@ No column and no state is added: `pendiente` with `intentos > 0` is already lega
 | the sweep left motivos, or any other `Exception` rose | `fallar` | continues with the next day |
 
 - The last row fixes RV-1's second half and the poison day: the driver rolls back, records
-  the attempt with `describir(exc)` and claims the next day. `KeyboardInterrupt` and
-  `SystemExit` still rise untouched.
+  the attempt with `describir(exc)` and claims the next day (a `psycopg.Error` goes as its
+  class and SQLSTATE, `CheckViolation (sqlstate 23514)`, because its message can quote a row
+  and no event carries one). `KeyboardInterrupt` and `SystemExit` still rise untouched.
 - `boe.SumarioIlegible` becomes a failed attempt under the queue. `barrido_boe` run by hand
   over a range still raises it.
 - `ultimo_error` starts with the day's cause when the ledger has one. The driver passes
@@ -257,8 +258,9 @@ No column and no state is added: `pendiente` with `intentos > 0` is already lega
   `causa; motivos`. With no cause the text is the motivos, as today.
 - `procesar` returns a `Pasada`: `cerradas` (each `ventana` with its estado), `devueltas`,
   `parada`, and `sin_cerrar`, read from the database when the loop ends because nothing was
-  claimable. `Pasada.limpio` is true when every closed day is `hecho`, no day went back, and
-  nothing is left unclosed. `_main` exits 1 unless `limpio`.
+  claimable. `Pasada.limpio` is true when every closed day is `hecho`, no day went back,
+  nothing is left unclosed and the client did not stop (a client that was already stopped
+  before the pass is not clean either). `_main` exits 1 unless `limpio`.
 - The last line says what the database holds. `nada que procesar` is printed only when the
   source has no row outside `hecho`. Otherwise:
   `nada reclamable: 2/3 fallido, 1/3 en_curso, 0/3 dead_letter [dias sin cerrar de bdns]`, then one

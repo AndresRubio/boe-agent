@@ -86,9 +86,10 @@ def recoger_dia(
     """Recoge un día. Con `re_observar`, vuelve a pedir **todos** los anuncios
     declarados aunque ya estén almacenados.
 
-    Devuelve un `Resultado`; lanza `RespuestaInvalida` si el sumario no es JSON y
-    `boe.SumarioIlegible` si es JSON con una forma que no conocemos. Sale a la red: una petición por el sumario y una por
-    cada anuncio pendiente. Transacción: un commit por documento guardado.
+    Devuelve un `Resultado`; lanza `RespuestaInvalida` si el sumario no es JSON
+    y `boe.SumarioIlegible` si es JSON con una forma que no conocemos. Sale a la
+    red: una petición por el sumario y una por cada anuncio pendiente.
+    Transacción: un commit por documento guardado.
 
     Por qué por defecto se salta lo que ya está: en el módulo.
     """

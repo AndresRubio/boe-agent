@@ -78,9 +78,7 @@ _FALLOS_DE_UN_DIA = (ErrorIngesta, httpx.TransportError)
 #: día, y sube cruda. No entra `SinSeccion5A` --hermana y no subclase; un día
 #: publicado sin contratación es un desenlace legítimo-- ni
 #: `DocumentoIncoherente`, que es un día malo con su diagnóstico.
-BUGS_QUE_NO_SE_ANOTAN = (boe.SumarioIlegible,)
-#: Alias del nombre anterior; `comandos/cola.py` lee el público (2026-09-23).
-_BUGS_QUE_NO_SE_ANOTAN = BUGS_QUE_NO_SE_ANOTAN
+_BUGS_QUE_NO_SE_ANOTAN = (boe.SumarioIlegible,)
 
 #: Nombre del contador del resumen para cada desenlace del libro. Explícito:
 #: **un desenlace nuevo tiene que romper aquí** en vez de dejar de contarse en
@@ -445,14 +443,14 @@ def motivos_de_salida(resumen: dict) -> list[str]:
 
     Qué rama puede alcanzar cada llamante, dicho en voz alta:
 
-        rama                     barrer            --completitud
-        fallos de la pasada      sí, redundante    no: `_main` la fija a 0
-        dias != dias_pedidos     sí: cliente parado no: `_main` las iguala
-        nunca_intentados         sí                sí
-        incompletos              sí                sí
-        fallidos (del libro)     sí                sí
-        sin_respaldo_en_l0       sí                sí
-        guarda de cierre         no con estas seis no
+        rama                     barrer              --completitud
+        fallos de la pasada      sí, redundante      no: `_main` la fija a 0
+        dias != dias_pedidos     sí: cliente parado  no: `_main` las iguala
+        nunca_intentados         sí                  sí
+        incompletos              sí                  sí
+        fallidos (del libro)     sí                  sí
+        sin_respaldo_en_l0       sí                  sí
+        guarda de cierre         no con estas seis   no
 
     **La redundancia de la primera es deliberada**: es redundante por
     pertenencia --todo día que falló pasó por el libro-- pero dice otra cosa, lo

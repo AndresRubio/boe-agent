@@ -23,11 +23,15 @@ Invariantes:
 - Cada día reclamado acaba en un estado anotado (diseño T1 §2.3): `hecho`,
   `fallido` o `dead_letter` con la causa del libro al principio de
   `ultimo_error`, o de vuelta en `pendiente` sin gastar un intento cuando el
-  cliente se paró o subió una `ParadaDura`, que además sigue subiendo. Sólo
-  `KeyboardInterrupt` y `SystemExit` dejan la fila `en_curso`.
+  cliente se paró o subió una `ParadaDura`, que además sigue subiendo.
+  `KeyboardInterrupt`, `SystemExit` y un fallo de la base al deshacer, devolver
+  o cerrar la fila la dejan `en_curso`, y su arrendamiento caduca.
 - Se reclama **un día cada vez** y se abre **un `Cliente` por proceso** (DO1-8).
 - `estado` es de sólo lectura, y eso incluye **no aplicar migraciones**:
   comprueba las tablas con `exigir_tablas` y sale con 2 si falta alguna.
+- `encolar`, `rebarrer` y `reabrir` rechazan un rango que acaba hoy o después
+  en Madrid, y `reabrir_temporales` reabre los `dead_letter` cuya causa un
+  reintento puede cambiar (diseño T1 §2.3).
 - Ninguna cifra sale suelta: todo es un par `n/m [poblacion]`.
 
 Spec: `docs/superpowers/specs/2026-09-23-unidad-o1-cola-design.md` (§2.4, §5).
@@ -80,9 +84,12 @@ def _registrar_trabajo(trabajo: cola.Trabajo, estado: str, empieza: float,
                        error: str | None = None) -> None:
     log.log(_NIVEL_DEL_ESTADO.get(estado, logging.WARNING), "cola.trabajo",
             extra={"campos": {"fuente": trabajo.fuente, "ventana": trabajo.ventana,
-                              # Las veces que se ha intentado el día, ésta incluida, como la
-                              # línea de `_informar_trabajo`; la fila cuenta los fallos.
-                              "estado": estado, "intentos": trabajo.intentos + 1,
+                              # Lo mismo que imprime `_informar_trabajo`: las veces que se ha
+                              # intentado el día, ésta incluida, y para el día devuelto los
+                              # fallos que lleva, que no cambian.
+                              "estado": estado,
+                              "intentos": trabajo.intentos if estado == cola.ESTADO_PENDIENTE
+                              else trabajo.intentos + 1,
                               # Con tope, como el de la proyección: el de un sumario ilegible
                               # copia el elemento que no entendió.
                               "error": None if error is None else error[:LARGO_DEL_ERROR],
@@ -113,7 +120,8 @@ class Pasada:
     - `cerradas`: cada día reclamado y cerrado, `(ventana, estado)`, en orden.
     - `devueltas`: los días que volvieron a `pendiente` sin gastar un intento
       porque el cliente se paró.
-    - `parada`: la `Parada` del cliente, o `None`.
+    - `parada`: la `Parada` del cliente, o `None`. Un cliente que ya venía
+      parado de antes de la pasada cuenta igual.
     - `sin_cerrar`: las filas de la ventana que no están `hecho`, leídas de la
       base cuando el bucle acabó porque no había nada reclamable. Vacío si
       acabó por `maximo` o porque el cliente se paró.
@@ -126,12 +134,14 @@ class Pasada:
 
     @property
     def limpio(self) -> bool:
-        """Cierto si todo día cerrado acabó `hecho`, ninguno volvió y no queda
-        nada sin cerrar: es lo único que deja la salida de `procesar` en 0."""
+        """Cierto si todo día cerrado acabó `hecho`, ninguno volvió, no queda
+        nada sin cerrar y el cliente no se paró: es lo único que deja la salida
+        de `procesar` en 0."""
         return (
             all(estado == cola.ESTADO_HECHO for _, estado in self.cerradas)
             and not self.devueltas
             and not self.sin_cerrar
+            and self.parada is None
         )
 
 #: Lo que `estado` necesita poder leer: la cola y la vista que la publica.
@@ -151,9 +161,10 @@ _USO = (
     "     python -m boe_agent.comandos.cola estado   bdns|boe AAAA-MM-DD AAAA-MM-DD\n"
     "     python -m boe_agent.comandos.cola reabrir  bdns|boe AAAA-MM-DD AAAA-MM-DD\n"
     "     python -m boe_agent.comandos.cola rebarrer bdns|boe AAAA-MM-DD AAAA-MM-DD\n"
-    "  (el segundo día de encolar, reabrir y rebarrer es ayer o antes, en Madrid; encolar, procesar, reabrir y rebarrer aplican las migraciones pendientes; "
-    "estado no, y no sale a la red; exporta BOE_AGENT_DSN: el puerto por defecto es 5432 "
-    "y la base de desarrollo escucha en 5433)"
+    "  (el último día del rango de encolar, reabrir y rebarrer es ayer o antes, "
+    "en Madrid; encolar, procesar, reabrir y rebarrer aplican las migraciones "
+    "pendientes; estado no, y no sale a la red; exporta BOE_AGENT_DSN: el "
+    "puerto por defecto es 5432 y la base de desarrollo escucha en 5433)"
 )
 
 
@@ -391,6 +402,22 @@ def _causa(anotados: list[object]) -> str | None:
     return None
 
 
+def _texto_del_fallo(exc: Exception) -> str:
+    """El texto con que un día falla por una excepción que el barrido no
+    esperaba: `describir(exc)`, salvo si es un `psycopg.Error`, que va como su
+    clase y su SQLSTATE (`CheckViolation (sqlstate 23514)`), sin el mensaje.
+    No toca la base.
+
+    Por qué: el mensaje de psycopg puede citar una fila de la base (`DETAIL:
+    Failing row contains (...)`) o el DSN, y ningún evento lleva eso
+    (`AGENTS.md`; diseño 2026-10-20-registro §2). El mismo texto va a la fila
+    y al evento. `describir` no se toca: `dominio/` no toma dependencias."""
+    if isinstance(exc, psycopg.Error):
+        clase = type(exc).__name__
+        return clase if exc.sqlstate is None else f"{clase} (sqlstate {exc.sqlstate})"
+    return describir(exc)
+
+
 def _devolver(conn: psycopg.Connection, trabajo: cola.Trabajo, empieza: float,
               motivo: str) -> None:
     """Devuelve `trabajo` a `pendiente` y lo registra con `motivo`. La fila no
@@ -411,11 +438,12 @@ def _procesar_uno(
     - los motivos de salida del barrido sobre el día salen vacíos: `completar`;
     - quedaron motivos, o subió cualquier otra `Exception`: `fallar`, con la
       causa que anotó el libro delante de los motivos (`causa; motivos`), o con
-      `describir(exc)`.
+      `_texto_del_fallo(exc)` (`describir`, sin el mensaje si es de psycopg).
 
     Devuelve el estado en que queda la fila: `pendiente` si se devolvió.
-    `KeyboardInterrupt` y `SystemExit` suben sin tocar la fila, que queda
-    `en_curso` hasta que caduque su arrendamiento.
+    `KeyboardInterrupt` y `SystemExit` suben sin tocar la fila, y un fallo de
+    la base en `rollback`, `devolver`, `fallar` o `completar` también la deja:
+    queda `en_curso` hasta que caduque su arrendamiento.
 
     Transacción: `barrer` confirma la del día; `completar`, `fallar` y
     `devolver`, la suya. Ante una excepción se deshace lo que el barrido
@@ -455,7 +483,7 @@ def _procesar_uno(
         return cola.ESTADO_PENDIENTE
 
     if inesperado is not None:
-        error = describir(inesperado)
+        error = _texto_del_fallo(inesperado)
     else:
         motivos = modulo.motivos_de_salida(resumen)
         if not motivos:
@@ -645,7 +673,8 @@ def _main() -> None:
     **`estado` no las aplica**:
     aplicarlas congelaría sus checksums -- fichero entero, comentarios
     incluidos -- para contestar una pregunta; si falta una tabla lo dice por
-    stderr y sale con 2.
+    stderr y sale con 2. `encolar`, `rebarrer` y `reabrir` rechazan un rango
+    cuyo último día no ha terminado en Madrid (`ValueError`).
 
     Salida de `procesar`: 0 si la `Pasada` sale limpia; 1 si algún día
     acabó `fallido` o `dead_letter`, volvió a `pendiente` o quedó sin cerrar.

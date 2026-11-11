@@ -412,8 +412,8 @@ def fallar(
     Por qué `dead_letter` y no borrar: un día que no se consigue es un hecho
     sobre la cobertura, y `v_cobertura` lo cuenta desde esta fila (`dias en
     dead_letter`). Borrarlo haría que el rango pareciera más corto, no más
-    sano. Por qué la espera crece: una fuente caída o un WAF que bloquea no
-    se arreglan reintentando al segundo, y cada reintento es una petición a
+    sano. Por qué la espera crece: una fuente caída o un corte de transporte
+    no se arreglan reintentando al segundo, y cada reintento es una petición a
     un servicio público."""
     _exigir_transaccion_explicita(conn, "fallar")
     _exigir_zona(ahora)

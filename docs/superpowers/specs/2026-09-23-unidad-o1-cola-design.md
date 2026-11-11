@@ -279,7 +279,9 @@ inline. `09-orquestacion.md` amended in place with two dated notes (resumption w
 > exception is `fallar`ed with `describir(exc)` and the run claims the next day, so
 > `SumarioIlegible` is a failed attempt under the queue. `ultimo_error` starts with the cause the
 > ledger recorded (`ConnectError: …`), then the motivos. `procesar` exits 1 unless every closed
-> day is `hecho`, none went back, and the queue holds nothing it could not claim; it prints
+> day is `hecho`, none went back, the client did not stop and, when the loop ran out of
+> claimable days (a pass that ends on `--maximo` does not look), the queue holds nothing it
+> could not claim; it prints
 > `nada reclamable: …` and one line per such day, and `nada que procesar` only when the run
 > processed nothing, the client did not stop and the source has no row outside `hecho` in the
 > window.*
