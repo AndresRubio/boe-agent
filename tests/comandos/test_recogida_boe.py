@@ -35,7 +35,7 @@ import pytest
 from boe_agent.comandos import recogida_boe
 from boe_agent.db import documentos_integros as docs
 from boe_agent.fuentes.boe import DocumentoInesperado, SumarioIlegible
-from boe_agent.red.cliente import Cliente
+from boe_agent.red.cliente import Cliente, RespuestaInvalida
 
 pytestmark = pytest.mark.db
 
@@ -430,6 +430,19 @@ class TestUnSumarioIlegibleSigueSiendoFatal:
         # clave bajo la que guardar el sumario.
         with _cliente(_solo_sumario(_sumario_sin_identificador())) as c:
             with pytest.raises(SumarioIlegible):
+                recogida_boe.recoger_dia(conn, c, MIERCOLES)
+        assert _sumarios(conn) == []
+
+
+class TestUnSumarioQueNoEsJson:
+    """RV-1 (`pendientes.md`; diseño T1 §2.5). Un sumario que no es JSON es una
+    respuesta mal formada, como un cuerpo que no es UTF-8: `RespuestaInvalida`,
+    que el barrido anota como `fallo` del día. Antes era un `JSONDecodeError`
+    crudo que tumbaba el proceso."""
+
+    def test_es_una_respuesta_invalida_que_nombra_el_dia_y_no_se_guarda(self, conn):
+        with _cliente(_solo_sumario("<<<")) as c:
+            with pytest.raises(RespuestaInvalida, match="2025-03-12"):
                 recogida_boe.recoger_dia(conn, c, MIERCOLES)
         assert _sumarios(conn) == []
 

@@ -42,7 +42,7 @@ from boe_agent.db import documentos_integros as docs
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.fuentes import boe
-from boe_agent.red.cliente import AusenciaEsperada, Cliente
+from boe_agent.red.cliente import AusenciaEsperada, Cliente, RespuestaInvalida
 
 
 class Resultado(NamedTuple):
@@ -86,8 +86,8 @@ def recoger_dia(
     """Recoge un día. Con `re_observar`, vuelve a pedir **todos** los anuncios
     declarados aunque ya estén almacenados.
 
-    Devuelve un `Resultado`; lanza `boe.SumarioIlegible` si el sumario tiene una
-    forma que no conocemos. Sale a la red: una petición por el sumario y una por
+    Devuelve un `Resultado`; lanza `RespuestaInvalida` si el sumario no es JSON y
+    `boe.SumarioIlegible` si es JSON con una forma que no conocemos. Sale a la red: una petición por el sumario y una por
     cada anuncio pendiente. Transacción: un commit por documento guardado.
 
     Por qué por defecto se salta lo que ya está: en el módulo.
@@ -107,7 +107,16 @@ def recoger_dia(
         # convertiría eso en un día vacío en silencio.
         raise
 
-    sumario = json.loads(texto)
+    try:
+        sumario = json.loads(texto)
+    except json.JSONDecodeError as exc:
+        # RV-1: un sumario que no es JSON es una respuesta mal formada, igual
+        # que un cuerpo que no es UTF-8 en la puerta de texto. Sin esto, el
+        # `JSONDecodeError` (un `ValueError`) cruzaba `_observar_dia` sin
+        # anotarse y tumbaba el proceso.
+        raise RespuestaInvalida(
+            f"el sumario del BOE de {ventana} no es JSON: {exc}"
+        ) from exc
 
     # Sin identificador no hay clave bajo la que archivar el sumario, así que
     # `SumarioIlegible` aquí es fatal y correcto.
