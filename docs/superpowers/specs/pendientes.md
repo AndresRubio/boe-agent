@@ -149,3 +149,12 @@ behind a switch ([design](2026-10-29-registro-cloudwatch-design.md), `PROGRESS.m
 first deploy of the RDS unit (O-11) takes it too: one `preparar.sh`, `pulumi preview` and
 `pulumi up`, then the live checks of the design's §10 beside O-11's six. After it, the next unit
 is whichever item above the owner ranks first.
+
+The owner ranked the scheduled pipeline next on 2026-11-11
+([design](2026-11-11-tuberia-programada-design.md)). T1 hardens the queue, the HTTP client and
+the projections for unattended runs ([design](2026-11-11-unidad-t1-endurecimiento-design.md)),
+built as T1a and then T1b if the owner accepts the split; it adds no migration, and its design
+ends with four questions for the owner. T2 builds the pipeline on the Mac: the owner applies its
+migration `0042` on 5433, then starts and watches its first scheduled run. T3 runs it on the AWS
+demo and waits for O-11 and O-12; the owner starts and watches the first AWS run. B6, the
+shrinking day, and RV-3 share the unit after T3.

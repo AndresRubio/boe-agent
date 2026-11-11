@@ -2,6 +2,12 @@
 
 **Decision 21: a Postgres work queue plus cron. No Temporal, no DBOS.**
 
+> *2026-11-11 (the owner; design [`2026-11-11-tuberia-programada-design.md`](../2026-11-11-tuberia-programada-design.md)):
+> the queue stays, and cron becomes launchd on the Mac and a systemd timer on the AWS demo. Both
+> start one pipeline command that runs the whole runbook unattended (units T1–T3). DBOS was
+> weighed again and stays out: its schedules need a resident process, and no step of the
+> pipeline waits for a person, which was the strongest reason to take it.*
+
 ## Why no framework
 
 The count ledger ([04-sync.md](04-sync.md)) already provides what durable execution sells. Each `(fuente, dia)` unit is:
