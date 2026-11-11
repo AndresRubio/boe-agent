@@ -31,7 +31,7 @@ from tests.apoyo.registro import capturado
 from boe_agent.comandos import barrido, barrido_boe, recogida_boe
 from boe_agent.db import observaciones_boe as obs
 from boe_agent.fuentes import boe
-from boe_agent.red.cliente import Cliente
+from boe_agent.red.cliente import PARADA_POR_BLOQUEO, Cliente
 
 pytestmark = pytest.mark.db
 
@@ -120,6 +120,11 @@ class BoeFalso:
     def corte_de_red(self, dia: date) -> None:
         self._dias[dia.isoformat()] = {"tipo": "transporte"}
 
+    def bloqueado(self, dia: date) -> None:
+        """El WAF contesta el sumario de `dia` con su página de bloqueo: HTML
+        con status 200 (diseño T1 §2.1)."""
+        self._dias[dia.isoformat()] = {"tipo": "bloqueo"}
+
     def ids_de(self, dia: date) -> list[str]:
         return list(self._dias[dia.isoformat()]["ids"])
 
@@ -144,6 +149,8 @@ class BoeFalso:
                 # Un corte de red: no es `ErrorIngesta`, y `Cliente` lo
                 # relanza crudo cuando se le acaban los reintentos.
                 raise httpx.ConnectError("")
+            if dia["tipo"] == "bloqueo":
+                return httpx.Response(200, content=b"<html>Pagina Rechazada</html>")
             if dia["tipo"] == "sin_5a":
                 return httpx.Response(200, content=_sumario_sin_5a(ventana).encode())
             if dia["tipo"] == "ilegible":
@@ -329,6 +336,30 @@ class TestUnDiaQueFallaNoAbortaElBarrido:
         # Ni fila del día que lo encontró, ni días posteriores barridos.
         assert list(_desenlaces(conn)) == ["2025-01-01", "2025-01-02"]
         assert fuente.sumarios_pedidos == ["2025-01-01", "2025-01-02", "2025-01-03"]
+
+class TestUnClienteParadoParaElBarrido:
+    """Diseño T1 §2.1: tras anotar el día en que el cliente se paró, el
+    barrido sale del bucle, y `motivos_de_salida` dice hasta dónde llegó."""
+
+    def test_un_bloqueo_en_el_dia_2_de_3_deja_dos_filas_y_no_pide_el_3(self, conn):
+        fuente = BoeFalso()
+        fuente.publica(EL_2, 1)
+        fuente.bloqueado(EL_3)
+        fuente.publica(EL_4, 1)
+
+        with _cliente(fuente.handler) as cliente:
+            resumen = barrido_boe.barrer(conn, cliente, desde=EL_2, hasta=EL_4)
+            assert cliente.parada is not None
+            assert cliente.parada.motivo == PARADA_POR_BLOQUEO
+
+        assert [f[0] for f in _filas(conn)] == ["2025-01-02", "2025-01-03"]
+        assert _desenlaces(conn)["2025-01-03"] == obs.DESENLACE_FALLO
+        assert fuente.sumarios_pedidos == ["2025-01-02", "2025-01-03"]
+        assert (
+            "el barrido recorrió 2 días de los 3 del rango pedido"
+            in barrido_boe.motivos_de_salida(resumen)
+        )
+
 
 # ---------------------------------------------------------------- requisito 3
 

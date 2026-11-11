@@ -11,10 +11,14 @@ import httpx
 import pytest
 
 from boe_agent.red.cliente import (
+    PARADA_POR_BLOQUEO,
+    PARADA_POR_TOPE,
     PAUSA_POR_DEFECTO,
     AusenciaEsperada,
     BloqueoWAF,
     Cliente,
+    ClienteParado,
+    Parada,
     RespuestaInvalida,
 )
 from tests.apoyo.registro import capturado
@@ -71,7 +75,7 @@ def cliente_con(handler, **opciones):
 
 
 class TestBloqueoWAF:
-    """El HTML con 200, con espacios delante y con 404 (reintentado: es un
+    """El HTML con 200, con espacios delante y con 404 (una sola petición: es un
     bloqueo, no una ausencia), y el conteo que nunca se convierte en cero,
     los fija `tests/bdd/features/invariantes/` desde la decisión B
     (2026-10-14): eran el mismo caso en las dos capas."""
@@ -81,6 +85,38 @@ class TestBloqueoWAF:
         with cliente_con(lambda r: httpx.Response(200, content=cuerpo)) as c:
             with pytest.raises(BloqueoWAF):
                 c.get_json("https://example.test/api")
+
+    def test_un_bloqueo_se_pide_una_sola_vez(self):
+        """Diseño T1 §2.1. Reintentar una página de bloqueo sólo insiste
+        contra el bloqueo; con `reintentos=3` sale una petición y sube
+        `BloqueoWAF`, no la negativa del cliente ya parado."""
+        intentos = {"n": 0}
+
+        def handler(request):
+            intentos["n"] += 1
+            return httpx.Response(200, content=PAGINA_WAF)
+
+        with cliente_con(handler, reintentos=3, espera_base=0) as c:
+            with pytest.raises(BloqueoWAF):
+                c.get_json("https://example.test/api")
+        assert intentos["n"] == 1
+
+    def test_tras_un_bloqueo_la_siguiente_peticion_no_sale(self):
+        """El cliente queda parado: lo que se le pida después, por la puerta
+        que sea, lanza `ClienteParado` sin llegar al transporte."""
+        vistas: list[str] = []
+
+        def handler(request):
+            vistas.append(str(request.url))
+            return httpx.Response(200, content=PAGINA_WAF)
+
+        with cliente_con(handler, reintentos=3, espera_base=0) as c:
+            with pytest.raises(BloqueoWAF):
+                c.get_json("https://example.test/api/concesiones")
+            with pytest.raises(ClienteParado):
+                c.get_texto("https://example.test/api/otra")
+            assert c.parada == Parada(PARADA_POR_BLOQUEO, 1)
+        assert vistas == ["https://example.test/api/concesiones"]
 
 
 class TestCabeceras:
@@ -220,6 +256,37 @@ class TestConstruccion:
             Cliente(reintentos=0)
 
 
+class TestElTope:
+    """Diseño T1 §2.1: `Cliente(tope=N)` cuenta cada petición antes de
+    enviarla, reintentos incluidos, y la número `N + 1` no sale."""
+
+    def test_con_tope_2_y_tres_reintentos_salen_dos_peticiones(self):
+        intentos = {"n": 0}
+
+        def handler(request):
+            intentos["n"] += 1
+            return httpx.Response(500, content=b"Internal Server Error")
+
+        with cliente_con(handler, reintentos=3, espera_base=0, tope=2) as c:
+            with pytest.raises(ClienteParado):
+                c.get_json("https://example.test/api")
+            assert c.parada == Parada(PARADA_POR_TOPE, 2)
+            assert c.peticiones == 2
+        assert intentos["n"] == 2
+
+    def test_un_tope_menor_que_uno_lanza_value_error(self):
+        """Un cliente con tope 0 no podría pedir nunca: es un error de uso."""
+        with pytest.raises(ValueError, match="tope"):
+            Cliente(tope=0)
+
+    def test_sin_tope_no_hay_parada(self):
+        with cliente_con(lambda r: httpx.Response(200, content=b"[]")) as c:
+            for _ in range(5):
+                c.get_json("https://example.test/api")
+            assert c.parada is None
+            assert c.peticiones == 5
+
+
 class TestReintentos:
     def test_reintenta_y_acaba_saliendo(self):
         intentos = {"n": 0}
@@ -227,7 +294,7 @@ class TestReintentos:
         def handler(request):
             intentos["n"] += 1
             if intentos["n"] < 3:
-                return httpx.Response(200, content=PAGINA_WAF)
+                return httpx.Response(500, content=b"Internal Server Error")
             return httpx.Response(200, content=b'[{"id":1}]')
 
         with cliente_con(handler, reintentos=3, espera_base=0) as c:
@@ -267,7 +334,7 @@ class TestReintentos:
 
     def test_error_de_transporte_se_reintenta(self):
         """Un timeout de conexión (httpx.TransportError) es transitorio
-        y se reintenta igual que un bloqueo WAF o una forma inválida."""
+        y se reintenta igual que una forma inválida."""
         intentos = {"n": 0}
 
         def handler(request):
@@ -293,10 +360,10 @@ class TestReintentos:
 
         def handler(request):
             intentos["n"] += 1
-            return httpx.Response(200, content=PAGINA_WAF)
+            return httpx.Response(500, content=b"Internal Server Error")
 
         with cliente_con(handler, reintentos=3, espera_base=0) as c:
-            with pytest.raises(BloqueoWAF):
+            with pytest.raises(RespuestaInvalida):
                 c.get_json("https://example.test/api")
         assert llamadas == []
         assert intentos["n"] == 3
@@ -315,11 +382,11 @@ class TestReintentos:
             "boe_agent.red.cliente.time.sleep", lambda segundos: llamadas.append(segundos)
         )
         with cliente_con(
-            lambda r: httpx.Response(200, content=PAGINA_WAF),
+            lambda r: httpx.Response(500, content=b"Internal Server Error"),
             reintentos=4,
             espera_base=0.5,
         ) as c:
-            with pytest.raises(BloqueoWAF):
+            with pytest.raises(RespuestaInvalida):
                 c.get_json("https://example.test/api")
         assert llamadas == [0.5, 1.0, 2.0]
 
@@ -441,7 +508,7 @@ class TestElRitmoContraLaFuente:
         def handler(request):
             intentos["n"] += 1
             if intentos["n"] < 2:
-                return httpx.Response(200, content=PAGINA_WAF)
+                return httpx.Response(500, content=b"Internal Server Error")
             return httpx.Response(200, content=b"[]")
 
         with cliente_con(handler, reintentos=2, espera_base=0, pausa=0.05) as c:
@@ -545,23 +612,31 @@ class TestRegistro:
         assert isinstance(linea["ms"], int) and linea["espera_ritmo_ms"] == 0
         assert "page" not in eventos.texto and "nif" not in eventos.texto
 
-    def test_un_waf_que_se_reintenta_deja_dos_reintentos_y_tres_respuestas(self):
-        intentos = {"n": 0}
-
-        def handler(request):
-            intentos["n"] += 1
-            if intentos["n"] < 3:
-                return httpx.Response(200, content=PAGINA_WAF)
-            return httpx.Response(200, content=b"[]")
-
+    def test_un_waf_no_se_reintenta_y_deja_una_parada(self):
+        """Diseño T1 §2.1: `http.reintento` ya no sale para un bloqueo, y
+        `http.parada` dice por qué se paró el cliente y cuántas peticiones
+        llevaba, sin la consulta."""
         with capturado() as eventos:
-            with cliente_con(handler, reintentos=3, espera_base=0) as c:
-                c.get_json("https://example.test/api")
-        reintentos = eventos.de("http.reintento")
-        assert [(r["motivo"], r["intento"], r["level"]) for r in reintentos] == [
-            ("BloqueoWAF", 1, "WARNING"), ("BloqueoWAF", 2, "WARNING")]
-        assert len(eventos.de("http.respuesta")) == 3
+            with cliente_con(lambda r: httpx.Response(200, content=PAGINA_WAF),
+                             reintentos=3, espera_base=0) as c:
+                with pytest.raises(BloqueoWAF):
+                    c.get_json("https://example.test/api/concesiones", {"page": 3})
+        assert eventos.de("http.reintento") == []
         assert eventos.de("http.agotado") == []
+        assert len(eventos.de("http.respuesta")) == 1
+        [parada] = eventos.de("http.parada")
+        assert (parada["motivo"], parada["host"], parada["ruta"], parada["peticiones"],
+                parada["level"]) == ("bloqueo", "example.test", "/api/concesiones", 1, "ERROR")
+        assert "page" not in eventos.texto
+
+    def test_el_tope_deja_una_parada_en_warning(self):
+        with capturado() as eventos:
+            with cliente_con(lambda r: httpx.Response(200, content=b"[]"), tope=1) as c:
+                c.get_json("https://example.test/api")
+                with pytest.raises(ClienteParado):
+                    c.get_json("https://example.test/api")
+        [parada] = eventos.de("http.parada")
+        assert (parada["motivo"], parada["peticiones"], parada["level"]) == ("tope", 1, "WARNING")
 
     def test_los_reintentos_agotados_dejan_un_error(self):
         with capturado() as eventos:

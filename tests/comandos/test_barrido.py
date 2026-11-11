@@ -38,6 +38,7 @@ from boe_agent.comandos.barrido import barrer, dias_del_rango
 from boe_agent.db import conteos, paginas_redactadas
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.fuentes import bdns
+from boe_agent.red.cliente import PARADA_POR_BLOQUEO
 
 # El rango de trabajo cruza un fin de mes de 31 días: es el sitio donde una
 # aritmética de fechas hecha a mano se rompe, y donde BDNS no avisa de que
@@ -798,36 +799,43 @@ class TestSondaQueFalla:
         assert resumen["fallos"] == 1
         assert libro["2026-02-02"]["accion"] == conteos.ACCION_INGERIDA
 
-    def test_un_bloqueo_del_waf_a_mitad_de_recorrido_no_tumba_el_barrido(self, conn):
-        """El fallo no es de la sonda sino del re-paginado, y en mitad:
-        las páginas ya confirmadas son observaciones válidas y se quedan,
-        el día se anota como fallo, y los días siguientes se barren."""
+    def test_un_bloqueo_del_waf_a_mitad_de_recorrido_para_el_barrido_tras_anotar_el_dia(
+        self, conn
+    ):
+        """Diseño T1 §2.1. El bloqueo llega en mitad del re-paginado del día
+        2 de 3: la página 0 ya confirmada se queda, el día se anota como fallo
+        con el bloqueo por motivo, y el barrido sale del bucle sin pedir el día
+        3, que no tiene fila en el libro. Sin esa salida el día 3 se anotaría
+        como un `ClienteParado` más, uno por cada día que quedara del rango."""
 
         def alterar(peticion, cuerpo):
             if peticion.ventana == "2026-01-31" and peticion.page != 0:
                 return httpx.Response(200, content=b"<html>Rechazada</html>")
             return cuerpo
 
+        tres_dias = (ENERO_30, ENERO_31, FEBRERO_1)
         del_barrido = FuenteFalsa(
-            {d.isoformat(): registros(d, 5) for d in CUATRO_DIAS}, alterar=alterar
+            {d.isoformat(): registros(d, 5) for d in tres_dias}, alterar=alterar
         )
         with cliente_con(del_barrido.handler) as cliente:
             resumen = barrer(
-                conn, cliente, desde=ENERO_30, hasta=FEBRERO_2, page_size=2
+                conn, cliente, desde=ENERO_30, hasta=FEBRERO_1, page_size=2
             )
+            assert cliente.parada is not None
+            assert cliente.parada.motivo == PARADA_POR_BLOQUEO
 
-        libro = {o["ventana"]: o for o in observaciones(conn)}
-        assert libro["2026-01-31"]["accion"] == conteos.ACCION_FALLO
-        assert libro["2026-01-31"]["total_elements"] == 5
-        assert "WAF" in libro["2026-01-31"]["error_accion"]
-        # La página 0 del día roto se confirmó antes del bloqueo y sigue
-        # ahí: es una observación real.
+        libro = observaciones(conn)
+        assert [o["ventana"] for o in libro] == ["2026-01-30", "2026-01-31"]
+        assert libro[1]["accion"] == conteos.ACCION_FALLO
+        assert libro[1]["total_elements"] == 5
+        assert "WAF" in libro[1]["error_accion"]
+        # La página 0 del día roto se confirmó antes del bloqueo y sigue ahí.
         assert [f["pagina"] for f in filas_l0(conn) if f["ventana"] == "2026-01-31"] == [0]
-        # Y los días de después del roto están ingeridos del todo.
-        assert libro["2026-02-02"]["accion"] == conteos.ACCION_INGERIDA
-        assert paginas_redactadas.cobertura(conn, ventana="2026-02-02")["total_elements"] == 5
-        assert resumen["fallos"] == 1
-        assert resumen["dias"] == 4
+        assert "2026-02-01" not in del_barrido.sondas
+        assert (
+            "el barrido recorrió 2 días de los 3 del rango pedido"
+            in barrido.motivos_de_salida(resumen)
+        )
 
 
 @pytest.mark.db

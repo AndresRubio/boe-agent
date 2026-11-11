@@ -5,7 +5,7 @@ o de lote inaceptable, para que el orquestador pueda escribir un solo
 `except` para "un fallo de ingesta esperado".
 
 También define la jerarquía de los errores de fuente (`ErrorFuente` y sus
-tres hijas), que `red/cliente.py` lanza y reexporta. Viven aquí y no allí
+cuatro hijas), que `red/cliente.py` lanza y reexporta. Viven aquí y no allí
 porque `fuentes/` y, a través de ella, `db/` y `comandos/` las lanzan o las
 capturan, e importarlas desde `red/cliente.py` cargaba `httpx` en módulos que
 no salen a la red: era la fuga que medía el `xfail` de
@@ -44,6 +44,17 @@ class AusenciaEsperada(ErrorFuente):
 
 class RespuestaInvalida(ErrorFuente):
     """Hubo respuesta, pero el cuerpo no tiene la forma que exigimos."""
+
+
+class ClienteParado(ErrorFuente):
+    """El cliente se negó a pedir: un bloqueo del WAF o su tope de
+    peticiones lo pararon antes, y un cliente parado ya no sale a la red.
+
+    Es un `ErrorFuente` a propósito (diseño T1 §2.1): los manejadores de día
+    que ya existen (`_FALLOS_DE_UN_DIA` de los dos barridos) convierten la
+    petición negada en la fila `fallo` del día en su libro, y ningún bucle
+    necesita una cláusula nueva. Qué significa la parada para una corrida lo
+    decide quien lee `Cliente.parada`, más arriba."""
 
 
 class ParadaDura(ErrorIngesta):

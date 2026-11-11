@@ -443,12 +443,11 @@ def motivos_de_salida(resumen: dict) -> list[str]:
     **Cada motivo lleva su denominador y el nombre de su población**: "11 de 31
     días de [2025-01-01, 2025-01-31]", nunca "11".
 
-    Qué rama puede alcanzar cada llamante, dicho en voz alta porque a una no
-    llega ninguno:
+    Qué rama puede alcanzar cada llamante, dicho en voz alta:
 
         rama                     barrer            --completitud
         fallos de la pasada      sí, redundante    no: `_main` la fija a 0
-        dias != dias_pedidos     no: el bucle      no: `_main` las iguala
+        dias != dias_pedidos     sí: cliente parado no: `_main` las iguala
         nunca_intentados         sí                sí
         incompletos              sí                sí
         fallidos (del libro)     sí                sí
@@ -570,6 +569,10 @@ def barrer(
     que se informa es lo que ya es duradero, y un informe emitido sólo al
     devolver se lo lleva por delante la excepción.
 
+    Con el cliente parado (`Cliente.parada`, un bloqueo del WAF o su tope)
+    el bucle sale tras anotar ese día: los que quedan no tienen fila y
+    `completitud` los cuenta como nunca intentados.
+
     **Un día que falla no tumba el barrido** pero tampoco desaparece: se anota
     como `fallo` con su diagnóstico y el CLI sale distinto de cero.
     `SumarioIlegible` sí lo tumba, a propósito (D9-5): lo ya anotado queda
@@ -631,6 +634,12 @@ def barrer(
                               "segundos": round(time.monotonic() - empieza, 3)}})
         if al_completar is not None:
             al_completar(resultado)
+        # Después de anotar el día: con el cliente parado (un bloqueo del WAF o
+        # su tope), cada día que quedara pediría en balde y dejaría en el libro
+        # una fila `ClienteParado`. El resto del rango queda sin intentar, y
+        # `motivos_de_salida` lo dice por la rama `dias != dias_pedidos`.
+        if cliente.parada is not None:
+            break  # el cliente se paró: lo que queda del rango, sin pedir
 
     # El denominador se cuenta sobre el calendario, no sobre las vueltas del
     # bucle: si el bucle dejara de cubrir su rango, `dias` y `dias_pedidos` se
