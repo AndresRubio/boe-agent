@@ -93,7 +93,8 @@ changes skip the ladder and run the full suite directly, are in
 [`pruebas.md`](docs/superpowers/specs/pruebas.md).
 
 Before a merge to `main` or a unit's report, a fresh agent reviews the diff against
-[`CODING_STANDARDS.md`](CODING_STANDARDS.md), and the author fixes what it finds.
+[`CODING_STANDARDS.md`](CODING_STANDARDS.md) and the spec it implements, once the unit's
+`PROGRESS.md` section and state-page edits are in the diff, and the author fixes what it finds.
 
 Loading or re-sweeping months: follow [`carga-de-meses.md`](docs/superpowers/specs/carga-de-meses.md), the runbook from backup to demo copy.
 

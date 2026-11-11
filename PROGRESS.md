@@ -2148,6 +2148,29 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 97. Retro of T1a: the fresh review reads the spec and the lead's docs, and a rule for exception text in events. Built 2026-11-12, branch `claude/retro-t1a` (cut from `main` `fc6740a`)
+
+The owner ran a retro on the session that built T1a (§96, on branch `claude/t1a`, pull request 2) and chose which of its candidates to take; the one left out is named below. Most of what follows comes from that session's transcript, which the repo does not keep. Where a commit or a file shows it, the sentence names it.
+
+Two defects reached the pull request, and its review caught them (commit `08d2983`, whose message describes both):
+
+- §96, the RV-1 row and the *Now* bullet said no claimed queue day stays `en_curso`, and the module docstring of `comandos/cola.py` names the two cases that do. The lead had written those docs after the whole-branch review ran, so no review read them before the pull request.
+- `procesar` with a date window judged only its window, while the design's §2.3 judged the whole source, and nobody had edited the design. `08d2983` amended §2.3.
+
+The whole-branch review had caught a third defect before the pull request (§96): the new `except Exception` of `cola procesar` copied a psycopg message into the `cola.trabajo` event. The implementer and the task review had missed it.
+
+What changed:
+
+- `AGENTS.md`: the fresh review before a merge or a unit's report reads the spec as well as `CODING_STANDARDS.md`, and runs once the unit's `PROGRESS.md` section and state-page edits are in the diff.
+- `CODING_STANDARDS.md`: a new rule, *Exception text in events and rows*, with this defect as its example.
+- The lead's memory of the unit workflow, outside the repo, says the same. It adds that a plan which departs from its design edits the design in the same commit. It also says to run `scripts/check.sh` before each commit: by the transcript, the check gate refused three commits, and because it refuses the whole Bash call, a `git add` chained before one of them did not run. Two stale lines went: a commit trailer for subagents, which the session's instructions now forbid, and an old timing of the suite.
+
+Left out, at the owner's choice: a check on the plan's code snippets. By the transcript, the plan shipped a helper that failed mypy, a mutation that could not go red and two over-long lines, and each was caught within its own task. The lead also dropped a suite-wide fixture that fails a test whose events contain `DETAIL:`. It would not have caught this defect, because no queue test raised a psycopg error before the fix: `git grep -n "psycopg.errors\|CheckViolation" 4563e7c -- tests/comandos/test_cola.py` finds nothing, and `bfa0d1d` added the first.
+
+The change touches no code. On this branch's tree before the commit, `uv run --extra dev pytest tests/guardas tests/apoyo/test_puntos_de_entrada.py` passed 167 tests and `scripts/check.sh` passed: ruff, mypy and the smoke layer's 2,409 tests. A fresh Sonnet agent reviewed the diff and found nine things, none blocking; all nine are fixed.
+
+---
+
 ## 95. 2026-10-27..2026-11-09 on 5433. Loaded 2026-11-10 on `main` (`a1258e8`)
 
 On 2026-11-10 the owner asked Claude to "continue with the ingestion since the last date you have in this year".
