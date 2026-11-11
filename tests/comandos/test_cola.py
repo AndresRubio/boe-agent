@@ -30,7 +30,7 @@ from __future__ import annotations
 import re
 import shutil
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
@@ -53,6 +53,7 @@ from boe_agent.comandos import barrido, cola
 from boe_agent.db import cola as db_cola
 from boe_agent.db import paginas_redactadas
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from boe_agent.dominio.calendario import hoy_en_madrid
 from boe_agent.fuentes import bdns
 from boe_agent.red.cliente import PARADA_POR_BLOQUEO, Cliente
 
@@ -257,6 +258,68 @@ class TestRebarrer:
         # La segunda pasada se anota en el libro, que sólo crece.
         libro = [o for o in observaciones(conexion_bd) if o["ventana"] == "2026-01-30"]
         assert len(libro) == 2
+
+
+class TestElDiaDeMadrid:
+    """Diseño T1 §2.3 y §2.6: un día encolado antes de terminar se sondea a
+    medio publicar, y al BOE no se le vuelve a preguntar por un día `hecho`.
+    `encolar`, `reabrir` y `rebarrer` rechazan un rango que acaba hoy o
+    después en Madrid."""
+
+    @pytest.mark.usefixtures("conexion_migrada")
+    @pytest.mark.parametrize(
+        "subcomando", [cola.encolar, cola.reabrir, cola.rebarrer],
+        ids=["encolar", "reabrir", "rebarrer"],
+    )
+    def test_hasta_igual_a_hoy_se_rechaza_y_hasta_ayer_se_encola(self, conexion_bd, subcomando):
+        hoy = date(2026, 11, 11)
+
+        with pytest.raises(ValueError, match="no ha terminado en Madrid"):
+            subcomando(conexion_bd, fuente="bdns", desde=date(2026, 11, 9), hasta=hoy, hoy=hoy)
+        conexion_bd.rollback()
+        assert _fila(conexion_bd, "bdns", "2026-11-09") is None
+
+        subcomando(conexion_bd, fuente="bdns", desde=date(2026, 11, 9), hasta=date(2026, 11, 10), hoy=hoy)
+        assert _fila(conexion_bd, "bdns", "2026-11-10")["estado"] == "pendiente"
+
+    @pytest.mark.usefixtures("conexion_migrada")
+    def test_sin_hoy_lee_el_reloj_de_madrid(self, conexion_bd):
+        hoy = hoy_en_madrid()
+        with pytest.raises(ValueError, match="no ha terminado en Madrid"):
+            cola.encolar(conexion_bd, fuente="bdns", desde=hoy, hasta=hoy)
+
+
+class TestReabrirTemporales:
+    """Diseño T1 §2.3, DT1-5 y DT1-6: sólo vuelve el `dead_letter` cuya causa
+    puede cambiar un reintento, leída del principio de `ultimo_error`."""
+
+    @pytest.mark.usefixtures("conexion_migrada")
+    def test_reabre_un_timeout_y_deja_un_keyerror(self, conexion_bd):
+        db_cola.encolar(conexion_bd, fuente="bdns", ventanas=["2026-01-30", "2026-01-31", "2026-02-01"])
+        temporal = "ReadTimeout: lectura agotada; 1 de 1 días fallaron: 2026-01-30"
+        with conexion_bd.cursor() as cur:
+            for ventana, error in (("2026-01-30", temporal), ("2026-01-31", "KeyError: 'x'")):
+                cur.execute(
+                    "UPDATE cola_de_trabajo SET estado = 'dead_letter', intentos = 5,"
+                    " ultimo_error = %s WHERE fuente = 'bdns' AND ventana = %s",
+                    (error, ventana),
+                )
+        conexion_bd.commit()
+
+        reapertura = cola.reabrir_temporales(conexion_bd, fuente="bdns")
+
+        assert reapertura.reabiertas == (("2026-01-30", temporal),)
+        assert reapertura.se_quedan == (("2026-01-31", "KeyError: 'x'"),)
+        reabierta = _fila(conexion_bd, "bdns", "2026-01-30")
+        assert (reabierta["estado"], reabierta["intentos"], reabierta["ultimo_error"]) == ("pendiente", 0, None)
+        assert _fila(conexion_bd, "bdns", "2026-01-31")["estado"] == "dead_letter"
+        assert _fila(conexion_bd, "bdns", "2026-02-01")["estado"] == "pendiente"
+
+    def test_las_causas_temporales_son_la_forma_y_el_transporte(self):
+        assert {"RespuestaInvalida", "TransportError", "ConnectError", "ReadTimeout"} <= cola.CAUSAS_TEMPORALES
+        assert cola.CAUSAS_TEMPORALES.isdisjoint(
+            {"BloqueoWAF", "AusenciaEsperada", "ClienteParado", "SumarioIlegible", "KeyError"}
+        )
 
 
 # ----------------------------------------------------------- procesar (O1-C5)

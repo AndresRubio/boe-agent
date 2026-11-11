@@ -37,8 +37,9 @@ import logging
 import sys
 import time
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
+import httpx
 import psycopg
 from psycopg import sql
 
@@ -56,9 +57,9 @@ from boe_agent.db.migraciones import (
     aplicar,
     exigir_tablas,
 )
-from boe_agent.dominio.calendario import describir, dias_del_rango
+from boe_agent.dominio.calendario import describir, dias_del_rango, hoy_en_madrid
 from boe_agent.dominio.errores import ParadaDura
-from boe_agent.red.cliente import Cliente, Parada
+from boe_agent.red.cliente import Cliente, Parada, RespuestaInvalida
 
 #: `cola.trabajo` (diseño 2026-10-20-registro): cada día que sale de la cola, con
 #: su estado al cerrarse y, si falló, el motivo que va a su fila.
@@ -150,7 +151,7 @@ _USO = (
     "     python -m boe_agent.comandos.cola estado   bdns|boe AAAA-MM-DD AAAA-MM-DD\n"
     "     python -m boe_agent.comandos.cola reabrir  bdns|boe AAAA-MM-DD AAAA-MM-DD\n"
     "     python -m boe_agent.comandos.cola rebarrer bdns|boe AAAA-MM-DD AAAA-MM-DD\n"
-    "  (encolar, procesar, reabrir y rebarrer aplican las migraciones pendientes; "
+    "  (el segundo día de encolar, reabrir y rebarrer es ayer o antes, en Madrid; encolar, procesar, reabrir y rebarrer aplican las migraciones pendientes; "
     "estado no, y no sale a la red; exporta BOE_AGENT_DSN: el puerto por defecto es 5432 "
     "y la base de desarrollo escucha en 5433)"
 )
@@ -166,17 +167,38 @@ def _pares(reparto: dict[str, int], poblacion: str) -> list[str]:
     return [f"{grupo}: {n}/{total} [{poblacion}]" for grupo, n in reparto.items()]
 
 
-def encolar(conn: psycopg.Connection, *, fuente: str, desde: date, hasta: date) -> None:
+def _exigir_dia_terminado(hasta: date, hoy: date | None) -> None:
+    """Lanza `ValueError` si `hasta` no ha terminado en Madrid: es `hoy` o
+    posterior. `hoy` lo inyectan las pruebas; sin él, `hoy_en_madrid()`. No
+    toca la base.
+
+    Por qué: un día encolado antes de terminar se sondea a medio publicar, y
+    al BOE no se le vuelve a preguntar por un día `hecho` (diseño T1 §2.3)."""
+    hoy = hoy_en_madrid() if hoy is None else hoy
+    if hasta >= hoy:
+        raise ValueError(
+            f"hasta={hasta.isoformat()} no ha terminado en Madrid, donde hoy es "
+            f"{hoy.isoformat()}: el último día que se puede encolar es "
+            f"{(hoy - timedelta(days=1)).isoformat()}"
+        )
+
+
+def encolar(
+    conn: psycopg.Connection, *, fuente: str, desde: date, hasta: date,
+    hoy: date | None = None,
+) -> None:
     """Encola cada día de `[desde, hasta]` para `fuente` y lo dice en una
     línea: `n/total nuevas, m ya encoladas`.
 
-    Lanza `ValueError` si el rango va al revés (`dias_del_rango`).
+    Lanza `ValueError` si el rango va al revés (`dias_del_rango`), o si
+    `hasta` es hoy o después en Madrid (`hoy`, inyectable).
     Transacción: confirma la de `db.cola.encolar`, que no lo hace. No sale a
     la red.
 
     Por qué no reabre: `encolar(..., reabrir=True)` es la única salida de
     `dead_letter` y es una decisión de una persona; este conductor no la
     toma por ella."""
+    _exigir_dia_terminado(hasta, hoy)
     ventanas = [dia.isoformat() for dia in dias_del_rango(desde, hasta)]
     cuenta = cola.encolar(conn, fuente=fuente, ventanas=ventanas)
     conn.commit()
@@ -186,13 +208,17 @@ def encolar(conn: psycopg.Connection, *, fuente: str, desde: date, hasta: date) 
     )
 
 
-def reabrir(conn: psycopg.Connection, *, fuente: str, desde: date, hasta: date) -> None:
+def reabrir(
+    conn: psycopg.Connection, *, fuente: str, desde: date, hasta: date,
+    hoy: date | None = None,
+) -> None:
     """Reabre los días de `[desde, hasta]` que estén en `dead_letter` para
     `fuente` (vuelven a `pendiente` con `intentos = 0`) y lo dice en una
     línea: `n/total reabiertos [dias del rango]`. Los días que no estaban en
     la cola se encolan también, como `pendiente`.
 
-    Lanza `ValueError` si el rango va al revés (`dias_del_rango`).
+    Lanza `ValueError` si el rango va al revés (`dias_del_rango`), o si
+    `hasta` es hoy o después en Madrid (`hoy`, inyectable).
 
     Transacción: confirma la de `db.cola.encolar`, que no lo hace. No sale a
     la red.
@@ -201,19 +227,24 @@ def reabrir(conn: psycopg.Connection, *, fuente: str, desde: date, hasta: date) 
     decisión de una persona (DO1-9, `db/cola.py`), y esa persona no tiene
     por qué abrir un intérprete de Python para tomarla; el rango escrito en
     la línea de comandos es la decisión."""
+    _exigir_dia_terminado(hasta, hoy)
     ventanas = [dia.isoformat() for dia in dias_del_rango(desde, hasta)]
     cuenta = cola.encolar(conn, fuente=fuente, ventanas=ventanas, reabrir=True)
     conn.commit()
     print(f"{cuenta['reabiertas']}/{len(ventanas)} reabiertos [dias del rango]")
 
 
-def rebarrer(conn: psycopg.Connection, *, fuente: str, desde: date, hasta: date) -> None:
+def rebarrer(
+    conn: psycopg.Connection, *, fuente: str, desde: date, hasta: date,
+    hoy: date | None = None,
+) -> None:
     """Re-arma los días de `[desde, hasta]` que estén `hecho` para `fuente`
     (vuelven a `pendiente` con `intentos = 0`), encola los que no estaban, y
     lo dice en una línea: `n/total nuevas, m/total rearmadas [dias del rango]`. Un
     `en_curso`, un `fallido` o un `dead_letter` del rango no se toca.
 
-    Lanza `ValueError` si el rango va al revés (`dias_del_rango`).
+    Lanza `ValueError` si el rango va al revés (`dias_del_rango`), o si
+    `hasta` es hoy o después en Madrid (`hoy`, inyectable).
 
     Transacción: confirma la de `db.cola.encolar`, que no lo hace. No sale a
     la red: sale `procesar`, un día cada vez, por el `barrer` de la fuente,
@@ -225,12 +256,81 @@ def rebarrer(conn: psycopg.Connection, *, fuente: str, desde: date, hasta: date)
     días después de su fecha (`hechos-medidos.md`), y retira otras --. Con
     `encolar` el re-barrido diario sólo barre los días que nunca se habían
     encolado; con éste, el rango entero."""
+    _exigir_dia_terminado(hasta, hoy)
     ventanas = [dia.isoformat() for dia in dias_del_rango(desde, hasta)]
     cuenta = cola.encolar(conn, fuente=fuente, ventanas=ventanas, rebarrer=True)
     conn.commit()
     print(
         f"{cuenta['nuevas']}/{len(ventanas)} nuevas, "
         f"{cuenta['rearmadas']}/{len(ventanas)} rearmadas [dias del rango]"
+    )
+
+
+def _con_sus_subclases(clase: type) -> set[type]:
+    return {clase}.union(*(_con_sus_subclases(hija) for hija in clase.__subclasses__()))
+
+
+#: Las causas que un reintento puede cambiar, por nombre de clase (diseño T1
+#: §2.3, DT1-5): una respuesta mal formada y cualquier fallo de transporte.
+#: Calculadas de las clases al importar, para que una subclase nueva de httpx
+#: entre sola. No están `BloqueoWAF` (un bloqueo ya no llega a `fallar`, se
+#: devuelve) ni `AusenciaEsperada` (un 404 entre semana espera a una persona),
+#: DT1-6. Vive aquí y no en `db/cola.py`, que no sabe nada de HTTP.
+CAUSAS_TEMPORALES = frozenset(
+    clase.__name__
+    for clase in {RespuestaInvalida, *_con_sus_subclases(httpx.TransportError)}
+)
+
+
+@dataclass(frozen=True)
+class Reapertura:
+    """Lo que hizo `reabrir_temporales`: los días reabiertos y los que se
+    quedan en `dead_letter`, cada uno `(ventana, ultimo_error)`."""
+
+    reabiertas: tuple[tuple[str, str | None], ...]
+    se_quedan: tuple[tuple[str, str | None], ...]
+
+
+def _nombre_de_la_causa(ultimo_error: str | None) -> str:
+    """La clase al principio de `ultimo_error` (`describir` la pone antes de
+    los dos puntos), o `""`."""
+    return "" if ultimo_error is None else ultimo_error.split(":", 1)[0]
+
+
+def reabrir_temporales(conn: psycopg.Connection, *, fuente: str) -> Reapertura:
+    """Reabre los días `dead_letter` de `fuente` cuyo `ultimo_error` empieza
+    por un nombre de `CAUSAS_TEMPORALES` (vuelven a `pendiente` con
+    `intentos = 0`, por `encolar(..., reabrir=True)`), y devuelve los
+    reabiertos y los que se quedan, con su `ultimo_error`.
+
+    Transacción: la suya, confirmada antes de volver; si lanza, deshecha. No
+    sale a la red.
+
+    Por qué sólo esos: un reintento cambia un timeout o una respuesta
+    truncada, no una clave que el código no esperaba; esos siguen esperando a
+    una persona (`cola reabrir`). Lo llama T2 una vez por semana."""
+    try:
+        muertas = [
+            fila for fila in cola.sin_cerrar(conn, fuente=fuente)
+            if fila.estado == cola.ESTADO_DEAD_LETTER
+        ]
+        reabiertas = [
+            fila for fila in muertas
+            if _nombre_de_la_causa(fila.ultimo_error) in CAUSAS_TEMPORALES
+        ]
+        if reabiertas:
+            cola.encolar(
+                conn, fuente=fuente, ventanas=[f.ventana for f in reabiertas],
+                reabrir=True,
+            )
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    se_quedan = [fila for fila in muertas if fila not in reabiertas]
+    return Reapertura(
+        tuple((f.ventana, f.ultimo_error) for f in reabiertas),
+        tuple((f.ventana, f.ultimo_error) for f in se_quedan),
     )
 
 
