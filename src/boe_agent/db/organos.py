@@ -33,7 +33,7 @@ from psycopg import sql
 
 from boe_agent.dominio.convocante import AUSENTE, SEPARADOR
 from boe_agent.dominio.dominio_politica import DOMINIO_SIN_MAPEAR, dominio_de
-from boe_agent.dominio.errores import ErrorIngesta
+from boe_agent.dominio.errores import ErrorIngesta, ParadaDura
 from boe_agent.dominio.nif import CIF
 
 #: Proporción mínima de los recuentos vigentes anteriores que una pasada
@@ -76,7 +76,7 @@ POBLACION_ORGANOS_CONOCIDOS = (
 )
 
 
-class DimensionVacia(ErrorIngesta):
+class DimensionVacia(ParadaDura):
     """La proyección produjo cero órganos y aplicarla vaciaría una
     dimensión que sostiene recuentos. No se escribe nada.
 
@@ -86,7 +86,7 @@ class DimensionVacia(ErrorIngesta):
     distinción la primera ejecución de todas no tendría camino de vuelta."""
 
 
-class DimensionMenguada(ErrorIngesta):
+class DimensionMenguada(ParadaDura):
     """La pasada conservaría menos recuentos vigentes de los que
     `UMBRAL_MERMA_ORGANOS` permite. No se escribe nada.
 

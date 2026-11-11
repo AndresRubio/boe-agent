@@ -28,7 +28,7 @@ import psycopg
 from psycopg import sql
 
 from boe_agent.dominio.convocante import AUSENTE, SEPARADOR, clave_convocante
-from boe_agent.dominio.errores import ErrorIngesta
+from boe_agent.dominio.errores import ErrorIngesta, ParadaDura
 
 #: Proporción mínima de los recuentos vigentes anteriores que una pasada
 #: tiene que conservar; por debajo, se rechaza entera. Política **de esta
@@ -63,7 +63,7 @@ POBLACION_RECUENTOS = (
 )
 
 
-class DimensionVacia(ErrorIngesta):
+class DimensionVacia(ParadaDura):
     """La proyección produjo cero convocantes y aplicarla vaciaría una
     dimensión que sostiene recuentos. No se escribe nada.
 
@@ -73,7 +73,7 @@ class DimensionVacia(ErrorIngesta):
     distinción la primera ejecución de todas no tendría camino de vuelta."""
 
 
-class DimensionMenguada(ErrorIngesta):
+class DimensionMenguada(ParadaDura):
     """La pasada conservaría menos recuentos vigentes de los que
     `UMBRAL_MERMA_CONVOCANTES` permite. No se escribe nada.
 

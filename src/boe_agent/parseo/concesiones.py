@@ -31,7 +31,7 @@ from decimal import Decimal
 from typing import NamedTuple
 
 from boe_agent.dominio import canonico
-from boe_agent.dominio.errores import ErrorIngesta
+from boe_agent.dominio.errores import ErrorIngesta, ParadaDura
 from boe_agent.dominio.mascara import MASCARA, contiene_mascara, es_mascara_inicial
 from boe_agent.dominio.nif import extraer_nif as _extraer_nif
 
@@ -122,7 +122,7 @@ _CAMPOS_TEXTO_NULABLES = (
 _CAMPOS_ENTEROS_OBLIGATORIOS = ("id", "idConvocatoria", "idPersona")
 
 
-class PersonaFisicaEnL1(ErrorIngesta):
+class PersonaFisicaEnL1(ParadaDura):
     """Un registro con `beneficiario` enmascarado llegó a L1.
 
     La restricción vinculante del proyecto es estructural **para BDNS**:

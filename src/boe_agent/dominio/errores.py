@@ -10,6 +10,9 @@ porque `fuentes/` y, a través de ella, `db/` y `comandos/` las lanzan o las
 capturan, e importarlas desde `red/cliente.py` cargaba `httpx` en módulos que
 no salen a la red: era la fuga que medía el `xfail` de
 `tests/comandos/test_proyeccion.py::TestPurezaEstructural` (2026-10-14).
+
+Y `ParadaDura`, la base de los fallos que describen un bug nuestro: la
+lista cerrada de once que fija `tests/guardas/test_paradas_duras.py`.
 """
 
 
@@ -41,3 +44,21 @@ class AusenciaEsperada(ErrorFuente):
 
 class RespuestaInvalida(ErrorFuente):
     """Hubo respuesta, pero el cuerpo no tiene la forma que exigimos."""
+
+
+class ParadaDura(ErrorIngesta):
+    """Un fallo que describe un bug nuestro y no una anomalía de la fuente:
+    lo que se escribió, o se iba a escribir, contradice una regla que el
+    código tenía que cumplir.
+
+    Sigue siendo un `ErrorIngesta`, así que ningún `except` que ya existe
+    cambia. Lo que añade es un nombre para la pregunta de quien corre sin
+    nadie mirando: ¿esto se reintenta o se para? Bajo la cola el día vuelve a
+    `pendiente` sin gastar un intento y la excepción sube.
+
+    Por qué no se cuentan intentos: a la quinta corrida el día quedaría en
+    `dead_letter` y la sexta seguiría como si nada, que es resolver la parada
+    por agotamiento (diseño `2026-11-11-unidad-t1-endurecimiento-design.md`
+    §2.4). La lista es cerrada: `tests/guardas/test_paradas_duras.py` compara
+    las subclases con once nombres escritos.
+    """

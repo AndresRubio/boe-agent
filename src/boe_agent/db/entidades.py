@@ -29,7 +29,7 @@ from typing import NamedTuple
 import psycopg
 from psycopg import sql
 
-from boe_agent.dominio.errores import ErrorIngesta
+from boe_agent.dominio.errores import ErrorIngesta, ParadaDura
 from boe_agent.dominio.tipo_entidad import SIN_CLASIFICAR, tipo_de
 
 #: El libro del que salen las grafías que proyecta este módulo. `entidad` no
@@ -90,7 +90,7 @@ POBLACION_RECUENTOS = (
 
 
 
-class DimensionVacia(ErrorIngesta):
+class DimensionVacia(ParadaDura):
     """La proyección produjo cero entidades y aplicarla vaciaría una dimensión
     que sostiene recuentos. No se escribe nada.
 
@@ -106,7 +106,7 @@ class DimensionVacia(ErrorIngesta):
     """
 
 
-class DimensionMenguada(ErrorIngesta):
+class DimensionMenguada(ParadaDura):
     """La proyección conservaría menos grafías con recuento de las que
     `UMBRAL_MERMA` permite. No se escribe nada.
 
@@ -134,7 +134,7 @@ class IdPersonaNoPositivo(ErrorIngesta):
     fuera de `ErrorIngesta` y sin nombrar la fila."""
 
 
-class DimensionIncoherente(ErrorIngesta):
+class DimensionIncoherente(ParadaDura):
     """Una restricción de `entidad` o `entidad_nombre` rechazó una fila que
     esta proyección intentó escribir.
 
