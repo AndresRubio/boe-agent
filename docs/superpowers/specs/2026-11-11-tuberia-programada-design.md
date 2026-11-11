@@ -4,7 +4,7 @@ The daily refresh of both ledgers becomes one command that runs the whole runboo
 [`carga-de-meses.md`](carga-de-meses.md) on its own. It runs on the owner's Mac against 5433 and
 on the AWS demo against RDS, on a schedule, at boot, or by hand, and no step waits for a person.
 The owner settled every choice below in one session on 2026-11-11, and three units build it: T1
-hardens what exists (its design proposes building it as T1a and T1b), T2 builds the pipeline on
+hardens what exists (built as T1a and then T1b), T2 builds the pipeline on
 the Mac, T3 runs it in AWS. Shrinking days (B6) and RV-3's false versions come after T3, in a
 unit of their own.
 
@@ -237,7 +237,7 @@ Each rule comes from the Fable review of 2026-11-11 and is built in T1, except w
 | id | Rule | What it stops |
 |---|---|---|
 | F1 | No retry on a block page; the source stops for the day | Hundreds of requests into a block, and a whole window dead-lettered by repeated blocks |
-| F2 | A request cap per run and source (T1 proposes 1,000 for a daily run, above the 220-page mega-day sent three times) | A loop or a moving count draining the public service |
+| F2 | A request cap per run and source (1,000 for a daily run, above the 220-page mega-day sent three times; the owner accepted it on 2026-11-11) | A loop or a moving count draining the public service |
 | F3 | A migration check that applies nothing | An unattended run freezing a migration on 5433 |
 | F4 | One run at a time | Two writers on the same day or the same dimension |
 | F5 | An error on a day counts as an attempt; RV-1 fixed | One bad day reclaimed and crashing every run |
@@ -260,7 +260,7 @@ A failed check leaves data out, the previous dump stays published, and the run's
 | R4 | Recording the run in `PROGRESS.md` | A row in the runs table; `PROGRESS.md` stays for units of work |
 | R5 | A `dead_letter` day | Temporary causes reopen once a week; the others stay and are listed |
 | R6 | BOE `PARCIAL` | BOE is projected one day per call; a day wholly in quarantine is skipped and named |
-| R7 | Personal data in L0 or L1, altered content, a dimension that shrank or came out empty | Hard stops: that source stops, nothing is published, never resolved automatically |
+| R7 | Personal data in L0 or L1, altered content, a dimension that shrank or came out empty, a row the schema refuses (`FilaIncoherente`, `DimensionIncoherente`, added by the owner on 2026-11-11) | Hard stops: that source stops, nothing is published, never resolved automatically |
 | R8 | A new BDNS instrument | Taxonomies refresh weekly |
 
 Shrinking days (B6) stay in the dead letter and appear in each report until their own unit.

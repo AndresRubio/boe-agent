@@ -11,7 +11,8 @@ with it. T1 builds the library part of each.
 
 Zero live requests were spent on this document. Everything measured is code read by line at
 `fc6740a`, read-only SQL on 5433 (2026-11-11), or one container started with
-`--network none`. The unit is large enough to split in two, T1a and T1b (§3).
+`--network none`. The unit is large enough to split in two, T1a and T1b (§3). The owner
+answered the four questions of §9 on 2026-11-11 and accepted every proposal.
 
 Spec lineage: `ingestion/09-orquestacion.md` (decision 21), `2026-09-23-unidad-o1-cola-design.md`
 (the queue this unit hardens), `carga-de-meses.md` (the runbook the pipeline will run),
@@ -163,7 +164,7 @@ All nine derive from `ErrorIngesta`. Each caller keeps its own tuple of what abo
 Two more classes describe a bug of ours and sit outside the owner's five names:
 `FilaIncoherente` (`db/concesiones_versionadas.py:385`), which aborts a projection, and
 `DimensionIncoherente` (`db/entidades.py:137`), whose docstring says it "describe un bug
-nuestro". Open question 3 asks whether they join the hard stops.
+nuestro". The owner put both among the hard stops on 2026-11-11 (§9, answer 3).
 
 ### 1.11 Quarantine and the projection loops
 
@@ -273,7 +274,7 @@ No column and no state is added: `pendiente` with `intentos > 0` is already lega
   of yesterday by every later daily run. So `reclamar` and `procesar` take an optional window
   (`desde`, `hasta`) and claim only inside it: a daily run claims its own window, and T2 runs
   the Sunday re-sweep as a separate run after the daily one, with its own cap sized on its
-  window (open question 2).
+  window (§9, answer 2).
 - `encolar`, `rebarrer` and `reabrir` refuse a range whose `hasta` is today or later in
   Madrid (`calendario.hoy_en_madrid`, §2.6), with `hoy` injectable for tests. A day queued
   before it ends is probed half-published, and BOE is not asked twice. This changes the recipe
@@ -291,14 +292,16 @@ the report. `cola reabrir` by hand does not change.
 
 ### 2.4 `dominio/errores.py`: one closed list of hard stops [T1a, R7]
 
-`class ParadaDura(ErrorIngesta)`. The nine classes of §1.10 derive from it in place of
-`ErrorIngesta`. Nothing changes for the handlers that exist: each of the nine is already
-caught before `ErrorIngesta` where it matters (`barrido.py:221`, `proyeccion.py:759`,
-`proyeccion_boe.py:827`), and a `ParadaDura` is still an `ErrorIngesta`.
+`class ParadaDura(ErrorIngesta)`. Eleven classes derive from it in place of `ErrorIngesta`:
+the nine of §1.10's table, plus `FilaIncoherente` and `DimensionIncoherente` (§9, answer 3).
+Nothing changes for the handlers that exist: each of the eleven is already caught before
+`ErrorIngesta` where it matters (`barrido.py:221`, `proyeccion.py:759`, `proyeccion_boe.py:827`)
+or has no handler and rises (`DimensionIncoherente` out of the entities recompute), and a
+`ParadaDura` is still an `ErrorIngesta`.
 
 The list is closed by a guard, `tests/guardas/test_paradas_duras.py`: it imports every
 module of `boe_agent`, collects the subclasses of `ParadaDura` and compares them with the
-nine written names. A tenth class fails the guard until someone adds it there on purpose.
+eleven written names. A twelfth class fails the guard until someone adds it there on purpose.
 
 Under the queue a `ParadaDura` gives the day back without counting an attempt (§2.3). The
 day stays first in line, so every run stops at it until a person removes the cause. Counting
@@ -363,7 +366,8 @@ caller that never took the session lock, such as a test.
 
 One thing the runbook loses: step 2 of `carga-de-meses.md` runs `cola procesar bdns` and
 `cola procesar boe` in parallel. Under one lock the second one exits 3. §78's load would
-have taken about 2 h 54 min plus 2 h 28 min in sequence (open question 1).
+have taken about 2 h 54 min plus 2 h 28 min in sequence. The owner accepted sequential fills
+on 2026-11-11 (§9, answer 1), and T1b changes step 2 of the runbook to match.
 
 On the demo copies the lock functions are not open to every role: `despliegue/roles_demo.sql`
 (around lines 45-66) revokes EXECUTE on every `pg_advisory_*` and `pg_try_advisory_*` function
@@ -511,8 +515,8 @@ Each can be undone by a code change.
 - DT1-8. One session-level lock for every command that writes, taken on the working
   connection. Reversible. Rejected: a second connection that only holds the lock. If that
   one drops while the work goes on, the exclusion is lost in silence. Rejected: one lock per
-  source, which keeps the parallel fills and needs the pipeline to take three locks in order
-  (open question 1).
+  source, which keeps the parallel fills and needs the pipeline to take three locks in order.
+  The owner accepted the sequential fills on 2026-11-11.
 - DT1-9. `BOE_AGENT_DSN` is required for every caller. Reversible. Rejected: a second
   function for unattended callers beside a `dsn()` that still defaults. Two behaviours for
   one variable, and the default helps nobody: the dev database does not listen on
@@ -529,10 +533,15 @@ Each can be undone by a code change.
   `Cliente.peticiones`, `ayer_en_madrid`, and the window of `reclamar` and `procesar`. Each
   has tests and no non-test caller in T1. Reversible. `CODING_STANDARDS.md` (*Unused
   branches*) reads against code no caller reaches. Rejected: building them in T2 beside the
-  pipeline. Each has a contract a test can pin today, and T2 is then composition only. If the
-  owner prefers the rule kept to the letter, these eleven move to T2 unchanged.
+  pipeline. Each has a contract a test can pin today, and T2 is then composition only. The
+  owner accepted shipping them before their caller on 2026-11-11.
 - DT1-13. RV-3 and B6 get their own unit. Reversible. Rejected: fixing RV-3 here. It
   changes which observation L1 believes, in the module with the most guards in the house.
+- DT1-14. `FilaIncoherente` and `DimensionIncoherente` are hard stops, by the owner's
+  answer of 2026-11-11. Reversible. By hand nothing changes: both already abort their command.
+  Under T2 a step that meets one stops its source and publishes nothing, where an ordinary
+  failure of the step would let the run go on to the gate. Rejected: ordinary failures, since
+  either one means the code wrote, or tried to write, a row the schema refuses.
 
 ## 5. Guards, and what each refuses
 
@@ -547,7 +556,7 @@ Each can be undone by a code change.
 | `TransicionInvalida` in `devolver` | giving back a row nobody claimed |
 | `except Exception` in `_procesar_uno` | a row left `en_curso` by an error the sweep did not expect |
 | `ParadaDura` before it | a hard stop recorded as an ordinary failure and passed over |
-| `tests/guardas/test_paradas_duras.py` | a tenth hard stop nobody listed, or one of the nine dropped |
+| `tests/guardas/test_paradas_duras.py` | a twelfth hard stop nobody listed, or one of the eleven dropped |
 | `Pasada.limpio` and the last line of `procesar` | exit 0 and `nada que procesar` over days that are stuck |
 | `hasta >= hoy_en_madrid()` in `encolar`, `rebarrer`, `reabrir` | queueing a day that has not ended in Madrid |
 | `RespuestaInvalida` in `recoger_dia` | a sumario that is not JSON crashing the process |
@@ -588,7 +597,7 @@ replace and its replacement; run as
 | `tests/dominio/test_calendario.py` | no | 2026-11-11 23:30 UTC is 2026-11-12 in Madrid; 2026-07-01 21:59 UTC is 2026-07-01 and 22:00 UTC is 2026-07-02 | `"Europe/Madrid"` to `"UTC"` |
 | same | no | an `ahora` with no zone raises `ValueError` | drop the check |
 | `tests/dominio/test_errores.py` | no | `ParadaDura` derives from `ErrorIngesta` and from nothing in `ErrorFuente` | its base to `ErrorFuente` |
-| `tests/guardas/test_paradas_duras.py` (new) | no | the subclasses found in the tree are the nine names of §1.10 | `db/organos.py`: `class DimensionVacia(ParadaDura)` to `(ErrorIngesta)` |
+| `tests/guardas/test_paradas_duras.py` (new) | no | the subclasses found in the tree are the eleven classes of §2.4 | `db/organos.py`: `class DimensionVacia(ParadaDura)` to `(ErrorIngesta)` |
 
 The existing `TestReintentos.test_reintenta_y_acaba_saliendo` uses the block page as its
 transient failure (`tests/red/test_cliente.py:224-235`); it moves to a 500. The new guard
@@ -668,22 +677,21 @@ exits 3 when another holds the lock. Those are the operator's surfaces, outside 
 - Anything about a live day. Every test drives `httpx.MockTransport` or the fake server in
   `tests/apoyo/servidor_concesiones.py`. The first real run is the owner's.
 
-## 9. Open questions for the owner
+## 9. The owner's answers, 2026-11-11
 
-1. One lock ends the parallel `cola procesar bdns` and `cola procesar boe` of the runbook's
-   step 2. Accept sequential backfills (about 5 h 22 min for a load like §78's, against about
-   2 h 54 min), or build one lock per source for the two fills? I would accept sequential:
-   2025 and 2026 are loaded and the daily run is small.
-2. `TOPE_POR_FUENTE` at 1,000 for both sources on a daily run, and no cap for `cola procesar`
-   by hand. The Sunday deep re-sweep runs separately after the daily one, with a window on
+The owner accepted the four proposals as written.
+
+1. One lock for every command that writes. The parallel `cola procesar bdns` and
+   `cola procesar boe` of the runbook's step 2 become sequential: about 5 h 22 min for a load
+   like §78's, against about 2 h 54 min. 2025 and 2026 are loaded and the daily run is small.
+2. `TOPE_POR_FUENTE` is 1,000 for both sources on a daily run, and `cola procesar` by hand
+   has no cap. The Sunday deep re-sweep runs separately after the daily one, with a window on
    `reclamar` and its own cap sized on its window, which T2 fixes once it has counted two
-   weeks of re-paging. Are those the numbers and the shape?
-3. `FilaIncoherente` (`db/concesiones_versionadas.py:385`) aborts a projection today, and
-   `DimensionIncoherente` (`db/entidades.py:137`) aborts the entities recompute. Both describe
-   a bug of ours, and neither is among the five names. Do they join the hard stops, or are
-   they ordinary failures of their step?
-4. The split into T1a and T1b (§3), and DT1-12: do the readers ship in T1b before the
-   pipeline exists, or move to T2?
+   weeks of re-paging.
+3. `FilaIncoherente` (`db/concesiones_versionadas.py:385`) and `DimensionIncoherente`
+   (`db/entidades.py:137`) join the hard stops (§2.4, DT1-14).
+4. T1 is built as T1a and then T1b (§3), and the readers of DT1-12 ship in T1b, before the
+   pipeline that calls them.
 
 ## 10. Provenance
 
