@@ -163,7 +163,7 @@ _USO = (
     "     python -m boe_agent.comandos.cola rebarrer bdns|boe AAAA-MM-DD AAAA-MM-DD\n"
     "  (el último día del rango de encolar, reabrir y rebarrer es ayer o antes, "
     "en Madrid; encolar, procesar, reabrir y rebarrer aplican las migraciones "
-    "pendientes; estado no, y no sale a la red; exporta BOE_AGENT_DSN: el "
+    "pendientes; estado no, y no sale a la red; exporta BOE_AGENT_DSN: "
     "no hay valor por defecto, y la base de desarrollo escucha en 5433)"
 )
 
