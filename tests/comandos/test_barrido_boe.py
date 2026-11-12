@@ -26,7 +26,7 @@ from datetime import date
 import httpx
 import pytest
 
-from tests.apoyo.conexiones import ConexionQueNoSeCierra, abrir_sin_cerrojo
+from tests.apoyo.conexiones import ConexionQueNoSeCierra, abrir_sin_cerrojo, no_abre
 from tests.apoyo.registro import capturado
 
 from boe_agent.comandos import barrido, barrido_boe, recogida_boe
@@ -944,20 +944,29 @@ class TransporteQueNoDebeUsarse(httpx.BaseTransport):
 def correr(conexion_bd, monkeypatch, capsys):
     """Ejecuta `_main` contra una base **virgen** y un BOE de mentira.
 
-    Virgen a propósito: sobre una base ya migrada, abrir el modo que barre
-    con `conectar` en vez de `abrir` dejaría estos tests en verde y la
-    propiedad incumplida. Parchea las dos formas de abrir: `abrir` para el
-    modo que barre y `conectar` para `--completitud`."""
+    Virgen a propósito: sobre una base ya migrada, un `_main` que no migrara
+    dejaría estos tests en verde y la propiedad incumplida. El modo sale de
+    `argv`: `--completitud` abre con `conectar` y el modo que barre con
+    `abrir`, y la otra forma de abrir lanza."""
 
     def _correr(fuente, *argv: str):
         transporte = (
             TransporteQueNoDebeUsarse() if fuente is None
             else httpx.MockTransport(fuente.handler)
         )
-        monkeypatch.setattr(barrido_boe, "abrir", abrir_sin_cerrojo(conexion_bd))
-        monkeypatch.setattr(
-            barrido_boe, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd)
-        )
+        if argv[:1] == ("--completitud",):
+            monkeypatch.setattr(
+                barrido_boe, "abrir", no_abre("--completitud abre con conectar")
+            )
+            monkeypatch.setattr(
+                barrido_boe, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd)
+            )
+        else:
+            monkeypatch.setattr(barrido_boe, "abrir", abrir_sin_cerrojo(conexion_bd))
+            monkeypatch.setattr(
+                barrido_boe, "conectar",
+                no_abre("el modo que barre abre con abrir, no con conectar"),
+            )
         monkeypatch.setattr(
             barrido_boe, "Cliente",
             lambda: Cliente(transport=transporte, reintentos=1),

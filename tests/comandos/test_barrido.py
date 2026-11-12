@@ -25,7 +25,7 @@ import psycopg
 import pytest
 
 from tests.apoyo import servidor_concesiones
-from tests.apoyo.conexiones import ConexionQueNoSeCierra, abrir_sin_cerrojo
+from tests.apoyo.conexiones import ConexionQueNoSeCierra, abrir_sin_cerrojo, no_abre
 from tests.apoyo.registro import capturado
 # `cliente_con` vive en test_bdns.py y `EspiaSQL` en test_l0.py; se
 # importan en vez de copiarse por el mismo motivo que test_l0 importa el
@@ -919,15 +919,25 @@ class TestCLI:
             barrido._main()
 
 
-def _preparar_cli(monkeypatch, conn, fuente: FuenteFalsa, desde: str, hasta: str):
+def _preparar_cli(
+    monkeypatch, conn, fuente: FuenteFalsa, desde: str, hasta: str,
+    *, completitud: bool = False,
+):
     """Sustituye lo que el CLI va a buscar por su cuenta: la conexión, el
-    cliente HTTP y los argumentos. Parchea las dos formas de abrir: `abrir`
-    para el modo que barre y `conectar` para `--completitud`."""
+    cliente HTTP y los argumentos. El modo que barre abre con `abrir` y
+    `--completitud` (`completitud=True`) con `conectar`; la otra forma de
+    abrir lanza, para que un modo que abriera con la equivocada se vea."""
     cliente = barrido.Cliente(
         transport=httpx.MockTransport(fuente.handler), reintentos=1
     )
-    monkeypatch.setattr(barrido, "abrir", abrir_sin_cerrojo(conn))
-    monkeypatch.setattr(barrido, "conectar", lambda: ConexionQueNoSeCierra(conn))
+    if completitud:
+        monkeypatch.setattr(barrido, "abrir", no_abre("--completitud abre con conectar"))
+        monkeypatch.setattr(barrido, "conectar", lambda: ConexionQueNoSeCierra(conn))
+    else:
+        monkeypatch.setattr(barrido, "abrir", abrir_sin_cerrojo(conn))
+        monkeypatch.setattr(
+            barrido, "conectar", no_abre("el modo que barre abre con abrir, no con conectar")
+        )
     monkeypatch.setattr(barrido, "Cliente", lambda *a, **k: cliente)
     monkeypatch.setattr("sys.argv", ["barrido", desde, hasta])
 
@@ -1813,7 +1823,9 @@ class TestCLICompletitud:
                 conn, cliente, desde=barridos[0], hasta=barridos[1], page_size=10
             )
 
-        _preparar_cli(monkeypatch, conn, FuenteFalsa(), "2025-03-01", "2025-03-05")
+        _preparar_cli(
+            monkeypatch, conn, FuenteFalsa(), "2025-03-01", "2025-03-05", completitud=True
+        )
         monkeypatch.setattr(
             "sys.argv", ["barrido", "--completitud", "2025-03-01", "2025-03-05"]
         )
@@ -1832,7 +1844,9 @@ class TestCLICompletitud:
         with cliente_con(fuente_con(CUATRO_DIAS).handler) as cliente:
             barrer(conn, cliente, desde=ENERO_30, hasta=FEBRERO_2, page_size=10)
 
-        _preparar_cli(monkeypatch, conn, FuenteFalsa(), "2026-01-30", "2026-02-02")
+        _preparar_cli(
+            monkeypatch, conn, FuenteFalsa(), "2026-01-30", "2026-02-02", completitud=True
+        )
         monkeypatch.setattr(
             "sys.argv", ["barrido", "--completitud", "2026-01-30", "2026-02-02"]
         )
@@ -1923,7 +1937,7 @@ class TestCompletitudEsDeSoloLectura:
         assert len(antes) == len(HASTA_0006), antes
 
         _preparar_cli(
-            monkeypatch, conexion_bd, FuenteFalsa(), "2025-01-01", "2025-12-31"
+            monkeypatch, conexion_bd, FuenteFalsa(), "2025-01-01", "2025-12-31", completitud=True
         )
         monkeypatch.setattr(
             "sys.argv", ["barrido", "--completitud", "2025-01-01", "2025-12-31"]
@@ -1967,7 +1981,7 @@ class TestCompletitudEsDeSoloLectura:
         conexion_bd.commit()
 
         _preparar_cli(
-            monkeypatch, conexion_bd, FuenteFalsa(), "2025-01-01", "2025-12-31"
+            monkeypatch, conexion_bd, FuenteFalsa(), "2025-01-01", "2025-12-31", completitud=True
         )
         monkeypatch.setattr(
             "sys.argv", ["barrido", "--completitud", "2025-01-01", "2025-12-31"]
@@ -1998,7 +2012,7 @@ class TestCompletitudEsDeSoloLectura:
         **decirlo y salir distinto de cero**, no crear el esquema para
         poder contestar que no hay nada."""
         _preparar_cli(
-            monkeypatch, conexion_bd, FuenteFalsa(), "2025-01-01", "2025-12-31"
+            monkeypatch, conexion_bd, FuenteFalsa(), "2025-01-01", "2025-12-31", completitud=True
         )
         monkeypatch.setattr(
             "sys.argv", ["barrido", "--completitud", "2025-01-01", "2025-12-31"]
@@ -2027,7 +2041,7 @@ class TestCompletitudEsDeSoloLectura:
         aplicar(conexion_bd, _migraciones_recortadas(tmp_path, ("0001", "0006")))
 
         _preparar_cli(
-            monkeypatch, conexion_bd, FuenteFalsa(), "2025-01-01", "2025-12-31"
+            monkeypatch, conexion_bd, FuenteFalsa(), "2025-01-01", "2025-12-31", completitud=True
         )
         monkeypatch.setattr(
             "sys.argv", ["barrido", "--completitud", "2025-01-01", "2025-12-31"]

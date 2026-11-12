@@ -37,7 +37,7 @@ import httpx
 import psycopg
 import pytest
 
-from tests.apoyo.conexiones import ConexionQueNoSeCierra, abrir_sin_cerrojo
+from tests.apoyo.conexiones import ConexionQueNoSeCierra, abrir_sin_cerrojo, no_abre
 from tests.apoyo.registro import capturado
 from tests.comandos.test_barrido import (
     ENERO_30,
@@ -95,8 +95,17 @@ def correr(conexion_bd, monkeypatch, capsys):
             construidos.append(cliente)
             return cliente
 
-        monkeypatch.setattr(cola, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd))
-        monkeypatch.setattr(cola, "abrir", abrir_sin_cerrojo(conexion_bd))
+        # `estado` abre con `conectar` y los demás con `abrir`; la otra forma
+        # de abrir lanza, para que un subcomando que abriera con la
+        # equivocada se vea.
+        if argv[:1] == ("estado",):
+            monkeypatch.setattr(cola, "abrir", no_abre("cola estado abre con conectar"))
+            monkeypatch.setattr(cola, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd))
+        else:
+            monkeypatch.setattr(cola, "abrir", abrir_sin_cerrojo(conexion_bd))
+            monkeypatch.setattr(
+                cola, "conectar", no_abre("un subcomando que escribe abre con abrir")
+            )
         monkeypatch.setattr(cola, "Cliente", fabrica)
         monkeypatch.setattr(sys, "argv", ["cola", *argv])
         construidos.clear()

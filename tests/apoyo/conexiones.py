@@ -9,11 +9,13 @@ conducen el `_main` de un comando.
   `finally` de un `_main` no la cierre.
 - `abrir_sin_cerrojo`: el doble de `escritura.abrir` que parchean las pruebas
   de los comandos que escriben. Aplica las migraciones y no toma el cerrojo.
+- `no_abre`: la forma de abrir que un modo no debe usar, que lanza.
 
 Sólo biblioteca estándar y `boe_agent`, como los demás de `apoyo/`.
 """
 
 from collections.abc import Callable
+from typing import NoReturn
 from urllib.parse import urlsplit, urlunsplit
 
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
@@ -57,3 +59,17 @@ def abrir_sin_cerrojo(conn) -> Callable[..., ConexionQueNoSeCierra]:
         return ConexionQueNoSeCierra(conn)
 
     return abrir
+
+
+def no_abre(motivo: str) -> Callable[..., NoReturn]:
+    """Un `abrir` o un `conectar` que lanza `AssertionError(motivo)`. La
+    prueba de un comando con dos modos parchea con él la forma de abrir que
+    el modo que conduce no debe usar.
+
+    Por qué: con las dos parcheadas sobre la misma conexión, un modo que
+    abriera con la otra pasaría en verde."""
+
+    def _abre(*args, **kwargs) -> NoReturn:
+        raise AssertionError(motivo)
+
+    return _abre
