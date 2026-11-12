@@ -16,6 +16,8 @@ from decimal import Decimal
 
 import pytest
 
+from tests.apoyo.conexiones import abrir_sin_cerrojo
+
 from boe_agent.comandos import organos
 
 pytestmark = pytest.mark.db
@@ -32,28 +34,11 @@ FILAS = [
 ]
 
 
-class ConexionQueNoSeCierra:
-    """`_main` cierra en su `finally` la conexión que abre, y el test
-    necesita seguir leyendo la base después. Misma forma que
-    `tests/comandos/test_convocantes.py`."""
-
-    def __init__(self, conn):
-        self._conn = conn
-
-    def __getattr__(self, nombre):
-        return getattr(self._conn, nombre)
-
-    def close(self):
-        pass
-
-
 @pytest.fixture
 def cli(conexion_bd, monkeypatch):
-    """Conexión virgen (sin migraciones aplicadas) con `conectar` sustituido:
-    `_main` tiene que aplicar las migraciones por sí mismo."""
-    monkeypatch.setattr(
-        organos, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd)
-    )
+    """Conexión virgen (sin migraciones aplicadas) con `abrir` sustituido por
+    su doble: `_main` tiene que aplicar las migraciones al abrir."""
+    monkeypatch.setattr(organos, "abrir", abrir_sin_cerrojo(conexion_bd))
     return conexion_bd
 
 
@@ -157,7 +142,7 @@ class TestElOrdenDeLasTransacciones:
             raise RuntimeError("proyección rota adrede")
 
         monkeypatch.setattr(conexion_bd, "close", _close)
-        monkeypatch.setattr(organos, "conectar", lambda: conexion_bd)
+        monkeypatch.setattr(organos, "abrir", lambda: conexion_bd)
         monkeypatch.setattr(organos, "proyectar_organos", _rota)
 
         with pytest.raises(RuntimeError, match="proyección rota adrede"):
@@ -242,3 +227,34 @@ class TestLaFraseQueLeeElOperador:
         assert (
             "    Q2801660H: 9575, 9586 -> departamento vacío, dominio 16" in salida
         ), salida
+
+    @pytest.mark.usefixtures("conexion_migrada")
+    def test_nombra_cada_organo_escrito_sin_mapear_por_dominios_distintos(
+        self, cli, capsys
+    ):
+        """Un órgano con códigos de dos dominios (`9586` Transportes, `4335`
+        Sanidad) se escribe sin mapear y no para la pasada: la salida trae su
+        cuota y una línea con su NIF y sus códigos."""
+        _sembrar_contratos(
+            cli,
+            [
+                ("Q2801660H", "ADIF - Presidencia", None, "9586", "UNO"),
+                ("Q2801660H", "ADIF - Presidencia", None, "4335", "OTRO"),
+                ("Q2826000H", "AYUNTAMIENTO DE X", "ES300", None, None),
+            ],
+        )
+        cli.commit()
+
+        organos._main()
+
+        salida = capsys.readouterr().out
+        assert (
+            "con códigos de dominios distintos, escritos sin mapear: 1/2 = "
+            "50.000%  [órganos vigentes" in salida
+        ), salida
+        assert (
+            "    Q2801660H: 4335, 9586 -> dominios distintos, escrito sin mapear"
+            in salida
+        ), salida
+        # No es un órgano de varios códigos de un mismo dominio.
+        assert "departamento vacío" not in salida, salida

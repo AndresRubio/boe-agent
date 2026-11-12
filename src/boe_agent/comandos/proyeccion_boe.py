@@ -39,9 +39,8 @@ from typing import NamedTuple, NoReturn
 from boe_agent.db import contratos as db_contratos
 from boe_agent.db import documentos_integros as docs
 from boe_agent.db import observaciones_boe
-from boe_agent.db.conexion import conectar
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
-from boe_agent.dominio.calendario import dias_del_rango
+from boe_agent.db.escritura import abrir
+from boe_agent.dominio.calendario import dias_del_rango, describir
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.parseo import anuncios
 from boe_agent.parseo.concesiones import PersonaFisicaEnL1
@@ -766,6 +765,7 @@ _RESUMEN_CERO: dict = {
     "sustituidos": 0,
     "fallos": 0,
     "ventanas_con_fallo": [],
+    "motivos_de_fallo": {},
     "vacias_por_la_fuente": {},
 }
 
@@ -774,13 +774,15 @@ def _parte_parcial(resumen: dict) -> dict:
     """Una **instantánea** del resumen acumulado, para que viaje con la
     excepción que para la corrida.
 
-    `ventanas_con_fallo` y `vacias_por_la_fuente` se copian aparte porque
-    `dict()` es superficial y son las dos únicas mutables del resumen.
+    `ventanas_con_fallo`, `motivos_de_fallo` y `vacias_por_la_fuente` se copian
+    aparte porque `dict()` es superficial y son las tres únicas mutables del
+    resumen.
 
     Por qué instantánea y no el diccionario vivo: un parte ya emitido no puede
     cambiar porque alguien siga escribiendo en el resumen."""
     parte = dict(resumen)
     parte["ventanas_con_fallo"] = list(resumen["ventanas_con_fallo"])
+    parte["motivos_de_fallo"] = dict(resumen["motivos_de_fallo"])
     parte["vacias_por_la_fuente"] = dict(resumen["vacias_por_la_fuente"])
     return parte
 
@@ -799,7 +801,8 @@ def proyectar(
     reanudar. No sale a la red.
 
     Un error de `_FALLOS_DE_VENTANA` se anota como `fallo` de esa ventana y el
-    rango sigue. Una `VentanaVaciaPorLaFuente` (B11) no es un fallo: se anota en
+    rango sigue; `motivos_de_fallo` del resumen dice la causa de cada una
+    (`ventana` -> `Clase: mensaje`, cortada a `LARGO_DEL_ERROR`). Una `VentanaVaciaPorLaFuente` (B11) no es un fallo: se anota en
     `vacias_por_la_fuente` (día -> desenlace), no cuenta en `ventanas` ni aporta
     denominador, y el rango sigue. Lo de `_NO_SE_ANOTA` sube en crudo. **Las dos guardas que paran
     se evalúan después de CADA ventana**, y la de día va **antes** que la de
@@ -813,6 +816,7 @@ def proyectar(
     ventanas da veredicto distinto según el orden."""
     resumen = dict(_RESUMEN_CERO)
     resumen["ventanas_con_fallo"] = []
+    resumen["motivos_de_fallo"] = {}
     resumen["vacias_por_la_fuente"] = {}
     dias = dias_del_rango(desde, hasta)
     #: Las ventanas que se han **proyectado**, en orden. No es `resumen["ventanas"]`
@@ -837,6 +841,10 @@ def proyectar(
         except _FALLOS_DE_VENTANA as exc:
             resumen["fallos"] += 1
             resumen["ventanas_con_fallo"].append(ventana)
+            # El motivo, también en el resumen (diseño T1 §2.10). `_FALLOS_DE_VENTANA`
+            # no incluye ningún `psycopg.Error`, así que `describir` no copia
+            # aquí un mensaje de psycopg.
+            resumen["motivos_de_fallo"][ventana] = describir(exc)[:LARGO_DEL_ERROR]
             log.error("proyeccion.ventana_fallida", extra={"campos": {
                 "fuente": "boe", "ventana": ventana, "motivo": type(exc).__name__,
                 "error": str(exc)[:LARGO_DEL_ERROR]}})
@@ -1095,7 +1103,9 @@ def _main() -> None:
         python -m boe_agent.comandos.proyeccion_boe AAAA-MM-DD AAAA-MM-DD
 
     Por qué: los argumentos se validan **antes** de conectar, para que un uso
-    incorrecto salga con un mensaje de ayuda sin haber tocado la base."""
+    incorrecto salga con un mensaje de ayuda sin haber tocado la base. Después
+    toma el cerrojo de corrida y aplica las migraciones pendientes; si otra
+    corrida tiene el cerrojo, el comando sale con 3 (`registro.correr`)."""
     if len(sys.argv) not in (2, 3):
         print("uso: python -m boe_agent.comandos.proyeccion_boe AAAA-MM-DD "
               "[AAAA-MM-DD]",
@@ -1105,9 +1115,8 @@ def _main() -> None:
         desde = date.fromisoformat(sys.argv[1])
         hasta = date.fromisoformat(sys.argv[2])
 
-    conn = conectar()
+    conn = abrir()
     try:
-        aplicar(conn, DIRECTORIO_POR_DEFECTO)
         # Los dos caminos leen la cuarentena **con la conexión viva** y sólo
         # después imprimen y salen: el `finally` cierra, también en el camino
         # del `SystemExit`.

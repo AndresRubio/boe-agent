@@ -26,6 +26,10 @@ Las siete reglas, con las palabras de `AGENTS.md`:
    más (ni `red/`, ni `fuentes/`, ni `parseo/`); qué lectores de `comandos/`
    usa no lo decide un import.
 
+El fichero comprueba además que `escritura.abrir` es la única llamada a
+`aplicar` de `src/`, leyendo las llamadas y no los imports
+(`TestSoloEscrituraAplicaMigraciones`).
+
 Cómo se lee: `tests.apoyo.importaciones`, con `ast.walk` (un import dentro de
 una función cuenta: `comandos/web.py` importa `web/` dentro de `_main`) y los
 relativos resueltos contra el paquete del fichero (`from ..red import cliente`
@@ -252,3 +256,49 @@ class TestYNoMarcaLoQuePermite:
         nodo = ast.parse("from ...x import y").body[0]
         with pytest.raises(ValueError):
             modulo_absoluto(nodo, "boe_agent.dominio")
+
+
+def _quien_llama_a_aplicar() -> set[str]:
+    """Los módulos de `src/boe_agent` que llaman a una función `aplicar`, por
+    nombre suelto (`aplicar(...)`) o como atributo (`migraciones.aplicar(...)`).
+    Lee el árbol sintáctico, así que también ve una llamada sin su import."""
+    modulos = set()
+    for modulo, _paquete, ruta in _modulos_de_src():
+        for nodo in ast.walk(ast.parse(ruta.read_text(encoding="utf-8"))):
+            if not isinstance(nodo, ast.Call):
+                continue
+            funcion = nodo.func
+            nombre = (funcion.id if isinstance(funcion, ast.Name)
+                      else funcion.attr if isinstance(funcion, ast.Attribute) else None)
+            if nombre == "aplicar":
+                modulos.add(modulo)
+    return modulos
+
+
+def _quien_importa_aplicar() -> set[str]:
+    """Los módulos de `src/boe_agent` que importan el nombre
+    `boe_agent.db.migraciones.aplicar`, con alias o sin él, a nivel de módulo
+    o dentro de una función. Es la mitad del diseño §6 que no ven las
+    llamadas: `from ...migraciones import aplicar as x; x(conn)` llama a `x`."""
+    return {
+        modulo
+        for modulo, paquete, ruta in _modulos_de_src()
+        if any(
+            i.nombre == "boe_agent.db.migraciones.aplicar"
+            for i in importaciones(ruta.read_text(encoding="utf-8"), paquete)
+        )
+    }
+
+
+class TestSoloEscrituraAplicaMigraciones:
+    """Diseño T1 §2.8, §5 y §6: `escritura.abrir` es la única llamada a
+    `migraciones.aplicar` de `src/` y su módulo el único que importa el
+    nombre, así que ningún comando escribe sin el cerrojo de corrida. Cada
+    igualdad es también el control positivo: con la ruta mal puesta el
+    conjunto saldría vacío."""
+
+    def test_abrir_es_la_unica_que_llama_a_aplicar(self):
+        assert _quien_llama_a_aplicar() == {"boe_agent.db.escritura"}
+
+    def test_escritura_es_la_unica_que_importa_aplicar(self):
+        assert _quien_importa_aplicar() == {"boe_agent.db.escritura"}

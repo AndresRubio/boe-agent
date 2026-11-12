@@ -32,12 +32,14 @@ import pytest
 from boe_agent.db import organos
 from boe_agent.db.organos import (
     CLAVE_DE_CANDADO,
+    POBLACION_ORGANOS,
     UMBRAL_MERMA_ORGANOS,
+    Cuota,
     DimensionMenguada,
     DimensionVacia,
-    OrganoIncoherente,
     proyectar_organos,
 )
+from boe_agent.dominio.dominio_politica import DOMINIO_SIN_MAPEAR
 from tests.db.test_vistas import _sembrar_contratos as _sembrar_contratos_a_medida
 
 pytestmark = pytest.mark.db
@@ -285,10 +287,14 @@ class TestElNifSinNombreSeProyecta:
         assert _uno(conn, "SELECT organo_raw FROM organo_grafia") is None
 
 
-class TestElDepartamentoSeRechazaNoSeArbitra:
-    def test_dos_departamentos_bajo_un_nif_levantan_y_no_escriben_nada(self, conn):
-        # C5. Medido 0 de 26 y 0 de 18: sintético a propósito, y el umbral
-        # es cualquier desacuerdo porque no hay distribución que calibrar.
+class TestElDepartamentoNoSeArbitra:
+    def test_un_comprador_de_dos_dominios_se_escribe_sin_mapear_y_los_demas_con_el_suyo(
+        self, conn
+    ):
+        # C5. Medido 0 de 26 y 0 de 18: sintético a propósito. `9586` es
+        # Transportes (16) y `4335` Sanidad (9): el dinero tendría dos áreas
+        # posibles, así que el órgano se escribe sin mapear (T1 §2.11) y no
+        # arrastra al resto de la dimensión.
         _sembrar_contratos(
             conn,
             [
@@ -297,29 +303,46 @@ class TestElDepartamentoSeRechazaNoSeArbitra:
                 ("S2817015G", "Salud Pública", "ES300", "4335", "Sanidad"),
             ],
         )
-        with pytest.raises(OrganoIncoherente) as excinfo:
-            proyectar_organos(conn)
-        mensaje = str(excinfo.value)
-        assert "9586" in mensaje and "4335" in mensaje
-        assert "no se arbitra" in mensaje
-        # Se afirma sobre la base, no sobre la excepción: el valor
-        # equivocado tiene que estar AUSENTE, no sólo el correcto presente.
-        assert _uno(conn, "SELECT count(*) FROM organo") == 0
-        assert _uno(conn, "SELECT count(*) FROM organo_grafia") == 0
+        resultado = proyectar_organos(conn)
+        conn.commit()
+        assert _todo(
+            conn,
+            "SELECT nif_organo, dominio_politica, departamento_codigo "
+            "FROM organo ORDER BY nif_organo",
+        ) == [
+            ("Q2801660H", DOMINIO_SIN_MAPEAR, None),
+            ("S2817015G", 9, "4335"),
+        ]
+        # Los dos códigos siguen a la vista en `organo_grafia`.
+        assert _uno(
+            conn,
+            "SELECT array_agg(departamento_codigo_raw ORDER BY departamento_codigo_raw) "
+            "FROM organo_grafia WHERE nif_organo = 'Q2801660H'",
+        ) == ["4335", "9586"]
+        assert resultado.incoherentes == (("Q2801660H", ("4335", "9586")),)
+        assert resultado.cuota_incoherentes == Cuota(1, 2, POBLACION_ORGANOS)
+        # Esa lista sigue significando "varios códigos de un mismo dominio".
+        assert resultado.organos_con_varios_departamentos == ()
+        assert resultado.cuota_varios_departamentos.numerador == 0
+        # Las cuotas cuentan lo escrito: el incoherente no tiene dominio, y su
+        # 0 es un valor más de los escritos, junto al 9 del otro.
+        assert resultado.cuota_con_dominio.numerador == 1
+        assert resultado.cuota_dominios_distintos.numerador == 2
 
-    def test_el_mensaje_nombra_los_dominios_que_chocan(self, conn):
-        # `9586` es Transportes (16) y `4335` Sanidad (9): dos dominios, así
-        # que el dinero tendría dos áreas posibles y la guarda sigue en pie.
+    def test_un_comprador_de_un_solo_dominio_no_es_incoherente(self, conn):
         _sembrar_contratos(
             conn,
             [
-                ("Q2801660H", "ADIF - Presidencia", "ES300", "9586", "Adif"),
-                ("Q2801660H", "ADIF - Presidencia", "ES300", "4335", "Adif"),
+                ("Q2801660H", "ADIF - Presidencia", "ES300", "9575", "Uno"),
+                ("Q2801660H", "ADIF - Presidencia", "ES300", "9586", "Otro"),
             ],
         )
-        with pytest.raises(OrganoIncoherente) as excinfo:
-            proyectar_organos(conn)
-        assert "dominio" in str(excinfo.value)
+        resultado = proyectar_organos(conn)
+        assert _uno(conn, "SELECT dominio_politica FROM organo") == 16
+        assert _uno(conn, "SELECT departamento_codigo FROM organo") is None
+        assert resultado.incoherentes == ()
+        assert resultado.cuota_incoherentes == Cuota(0, 1, POBLACION_ORGANOS)
+        assert len(resultado.organos_con_varios_departamentos) == 1
 
     def test_un_departamento_ausente_no_contradice_al_publicado(self, conn):
         _sembrar_contratos(

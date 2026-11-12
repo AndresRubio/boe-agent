@@ -14,15 +14,15 @@ Invariantes:
 Spec: `docs/superpowers/specs/storage/01-model.md`.
 """
 
-from boe_agent.db.conexion import conectar
 from boe_agent.db.convocantes import ResultadoConvocantes, proyectar_convocantes
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from boe_agent.db.escritura import abrir
 
 
 def _informar(resultado: ResultadoConvocantes) -> None:
-    """Imprime por pantalla el reparto y las cuatro cuotas del resultado,
-    cada una con su denominador y el nombre de su población. No devuelve
-    nada, no toca la base y no sale a la red.
+    """Imprime por pantalla el reparto y las cinco cuotas del resultado,
+    cada una con su denominador y el nombre de su población, y bajo la
+    última una línea por convocante escrito sin código por traer dos. No
+    devuelve nada, no toca la base y no sale a la red.
 
     Por qué: se imprime `numerador/denominador` y **después** el
     porcentaje, nunca el porcentaje solo. Un porcentaje suelto no dice
@@ -44,6 +44,7 @@ def _informar(resultado: ResultadoConvocantes) -> None:
         ("con código INVENTE", resultado.cuota_con_codigo_invente),
         ("con varias grafías", resultado.cuota_con_varias_grafias),
         ("recuentos conservados", resultado.cuota_recuentos_conservados),
+        ("con dos códigos INVENTE, escritos sin código", resultado.cuota_incoherentes),
     ):
         porcentaje = (
             "sin denominador" if cuota.porcentaje is None else f"{cuota.porcentaje:.3f}%"
@@ -52,6 +53,8 @@ def _informar(resultado: ResultadoConvocantes) -> None:
             f"  {etiqueta}: {cuota.numerador}/{cuota.denominador} = "
             f"{porcentaje}  [{cuota.poblacion}]"
         )
+    for niveles, codigos in resultado.incoherentes:
+        print(f"    {niveles}: {', '.join(codigos)} -> escrito sin código INVENTE")
 
 
 def _main() -> None:
@@ -59,16 +62,16 @@ def _main() -> None:
     contra la base configurada en `BOE_AGENT_DSN`, confirma e imprime el
     reparto. Cierra siempre la conexión. Un script, no un CLI: sin argparse
     y sin opciones, y sin rango de fechas porque la proyección es de toda
-    la tabla vigente.
+    la tabla vigente. Antes de aplicar toma el cerrojo de corrida; si otra
+    corrida lo tiene, el comando sale con 3 (`registro.correr`).
 
-    Transacción: **dos**, no una. `migraciones.aplicar` commitea por
+    Transacción: **dos**, no una. `escritura.abrir` commitea por
     dentro; la de la proyección es de este script, que la confirma aquí.
 
     Por qué el orden es ése: una migración confirmada antes de una
     proyección fallida deja el esquema puesto y la dimensión intacta."""
-    conn = conectar()
+    conn = abrir()
     try:
-        aplicar(conn, DIRECTORIO_POR_DEFECTO)
         resultado = proyectar_convocantes(conn)
         conn.commit()
         _informar(resultado)

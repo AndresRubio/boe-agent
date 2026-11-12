@@ -97,12 +97,18 @@ updates this section together with its `PROGRESS.md` section.
   cause, and the SQL revision also sends back a closed-list value that does not exist or a NIF
   the question did not give (the lists are read from the copy at startup). The prompt is
   unchanged.
-- The scheduled pipeline's first unit, T1a (§96, 2026-11-12, on branch `claude/t1a`, not merged):
+- The scheduled pipeline's first unit, T1a (§96, 2026-11-12, merged into `main` as pull request 2):
   a WAF block page or a request cap stops the HTTP client for good, and both sweeps stop with it;
   a day whose sweep fails no longer stays `en_curso` (only an interrupt or a database failure while
   recording it leaves the row to its lease), and `cola procesar` exits 1 when anything is left open; eleven hard stops derive from `ParadaDura`; `encolar`, `rebarrer` and `reabrir`
-  refuse a range that ends today or later in Madrid. No migration. T1b, the rest of
-  [the design](2026-11-11-unidad-t1-endurecimiento-design.md), builds on its merge.
+  refuse a range that ends today or later in Madrid. No migration.
+- Its second half, T1b (§98, 2026-11-12, on branch `claude/t1b-970109`, not merged): every
+  writing command takes one session lock per database and exits 3 when another holds it, so the
+  two fills of a load run one after the other; `BOE_AGENT_DSN` is required (`DsnAusente`);
+  `migraciones.estado` reads the schema's difference without applying it; a buyer or payer
+  whose codes conflict is written unmapped instead of stopping its dimension (B12); and the
+  readers T2 will call ship with their tests. No migration. Both halves implement
+  [the design](2026-11-11-unidad-t1-endurecimiento-design.md).
 - What waits, and every open owner decision: [`pendientes.md`](pendientes.md), the one
   register. The 2026-10-15 review's spec gaps (its A items: BDNS convocatorias and
   `finalidad`, awardees in `entidad`, …) are not built and wait there for the owner's ranking;
@@ -182,7 +188,8 @@ taxonomy dimension tables. Then units 2, 3, 4 and 5 of the ingestion order:
 | A6 | the publication delay per granting body and award month (`percentile_disc` quantiles, the month's horizon and censoring mark in each row); `retrasos` and `/retrasos` print it after the month lines, at most 20 bodies per month by number of grants, then the grants companions; not seen by the chat; no legal deadline (A6b) | migration `0038` (applied 2026-10-19, O-8), `comandos/retrasos.py`, `pregunta/esquema.py`, `despliegue/roles_demo.sql`, `web/forma.py` (§68) |
 | chat bundle | C1–C8, B8's chat half and B10: the evaluator fails a grants+contracts sum and has an unseen slice; the chat cannot name `importe` or `importe_adjudicacion`; awardees matched by normalised text; the prompt names every `v_cobertura` figure, no period, and the date of each ledger; pages mask natural-person NIFs; the model re-baked as `boe-demo-gemma4:6e4150687978` and scored once (lower than the old prompt, C9), then, after C9's four prompt changes, as `boe-demo-gemma4:27f0f04ff1fd` (dev 15/22, held-out unchanged) | `pregunta/`, `web/`, `comandos/evaluar_preguntas.py`, `despliegue/`, migration `0037` (§62, §63) |
 | chat-vacias-y-fallos | the chat marks a result with no row or only zeros and NULLs as `vacia` (a notice on the card, an amber dot, WARNING in the log), prints on the card what the SQL revision sent back and the second attempt ran anyway, keeps the first attempt when the retry gives no query and names the cause, and sends back a closed-list value that does not exist or a NIF the question did not give, with the lists read from the copy at startup; the prompt and the fingerprint `27f0f04ff1fd` unchanged (§77, 2026-10-25, not merged) | `pregunta/flujo.py`, `pregunta/revision.py`, `pregunta/esquema.py`, `web/`, `comandos/web.py`, `comandos/evaluar_preguntas.py` |
-| T1a | the client and the queue run unattended: a WAF block page or a request cap stops the client (`ClienteParado`, `http.parada`), and both sweeps stop with it; a claimed queue day ends `hecho`, `fallido`, or back to `pendiente` without an attempt (`devolver`), unless an interrupt or a database failure while recording it leaves it to its lease; eleven hard stops derive from `ParadaDura`; `encolar`, `rebarrer` and `reabrir` refuse a range ending today or later in Madrid; `reabrir_temporales` for T2; RV-1 closed; no migration (§96, 2026-11-12, not merged) | `red/cliente.py`, `dominio/errores.py`, `dominio/calendario.py`, `db/cola.py`, `comandos/cola.py`, `comandos/barrido.py`, `comandos/barrido_boe.py`, `comandos/recogida_boe.py` |
+| T1a | the client and the queue run unattended: a WAF block page or a request cap stops the client (`ClienteParado`, `http.parada`), and both sweeps stop with it; a claimed queue day ends `hecho`, `fallido`, or back to `pendiente` without an attempt (`devolver`), unless an interrupt or a database failure while recording it leaves it to its lease; eleven hard stops derive from `ParadaDura`; `encolar`, `rebarrer` and `reabrir` refuse a range ending today or later in Madrid; `reabrir_temporales` for T2; RV-1 closed; no migration (§96, 2026-11-12, merged as pull request 2) | `red/cliente.py`, `dominio/errores.py`, `dominio/calendario.py`, `db/cola.py`, `comandos/cola.py`, `comandos/barrido.py`, `comandos/barrido_boe.py`, `comandos/recogida_boe.py` |
+| T1b | one writer per database: `escritura.abrir` takes a session advisory lock (`cerrojo`, key `50_000_0001`) before applying migrations, the twelve writing commands open with it, and a hand command that finds it taken exits 3; `BOE_AGENT_DSN` required (`DsnAusente`); `migraciones.estado` reads the schema's difference without applying it; `motivos_de_fallo` in both projections' `resumen`; `ventanas_tocadas`, `causas_abiertas` and `organismos_q_sin_clasificar` for T2; a conflicting buyer or payer is written unmapped (B12 closed); no migration (§98, 2026-11-12, not merged) | `db/migraciones.py`, `db/cerrojo.py`, `db/escritura.py`, `db/conexion.py`, `comandos/registro.py`, the twelve writing commands, `comandos/proyeccion.py`, `comandos/proyeccion_boe.py`, `db/paginas_redactadas.py`, `db/documentos_integros.py`, `db/concesiones_versionadas.py`, `db/contratos.py`, `db/organos.py`, `db/convocantes.py`, `db/entidades.py` |
 
 P5 (the award-route classifier) waits on P4's labels: the file ships with 0 of 200, and they are the owner's.
 
@@ -432,7 +439,10 @@ rewriting them.
 Every command applies pending migrations before doing its work **except the twelve
 read-only modes**, `--completitud`, `conciliacion`, `cobertura`, `retrasos`, `buscar`,
 `metricas`, `cola estado`, `ficha`, `evaluar_ruta`, `web`, `evaluar_preguntas` and
-`modelfile`, which apply none. `AGENTS.md`'s Commands block tags each command.
+`modelfile`, which apply none. `AGENTS.md`'s Commands block tags each command. Since T1b (§98)
+a command that applies them first takes the run lock through `escritura.abrir`, one writing
+session per database, and exits 3 when another session holds it; the read-only modes take no
+lock.
 
 > *Until 2026-10-15 this said "the eight read-only modes" and stopped at `ficha`; P5 and the
 > demo added the other four (`evaluar_ruta` reads no database at all), and `AGENTS.md` listed

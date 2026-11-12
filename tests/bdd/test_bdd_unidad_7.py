@@ -73,6 +73,8 @@ import httpx
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
+from tests.apoyo.conexiones import abrir_sin_cerrojo
+
 from boe_agent.comandos import recogida_boe
 from boe_agent.db import documentos_integros as docs
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
@@ -310,21 +312,6 @@ class ConexionQueApunta:
     @property
     def inserts(self) -> list[str]:
         return [s for s in self.sentencias if s.lstrip().upper().startswith("INSERT")]
-
-
-class ConexionQueNoSeCierra:
-    """`_main` cierra en su `finally` la conexión que abre, y el escenario
-    necesita seguir leyendo la base después. Mismo motivo y misma forma que
-    en `tests/comandos/test_recogida_boe.py`."""
-
-    def __init__(self, conn):
-        self._conn = conn
-
-    def __getattr__(self, nombre):
-        return getattr(self._conn, nombre)
-
-    def close(self):
-        pass
 
 
 # ---------------------------------------------------------------------------
@@ -595,9 +582,7 @@ def _cuando_se_corre_el_mandato(contexto, conexion_bd, monkeypatch, capsys, marc
     if handler is None:
         handler = contexto["transporte"]
 
-    monkeypatch.setattr(
-        recogida_boe, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd)
-    )
+    monkeypatch.setattr(recogida_boe, "abrir", abrir_sin_cerrojo(conexion_bd))
     monkeypatch.setattr(
         recogida_boe,
         "Cliente",

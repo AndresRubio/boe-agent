@@ -25,24 +25,10 @@ import httpx
 import pytest
 
 from tests.apoyo import servidor_concesiones
+from tests.apoyo.conexiones import abrir_sin_cerrojo
 
 from boe_agent.comandos import ingesta_de_un_dia
 from boe_agent.red.cliente import Cliente
-
-
-class ConexionQueNoSeCierra:
-    """`_main` cierra en su `finally` la conexión que abre, y el test necesita
-    seguir leyendo la base después. Mismo motivo y misma forma que en
-    `tests/db/test_entidades.py` y `tests/comandos/test_proyeccion.py`."""
-
-    def __init__(self, conn):
-        self._conn = conn
-
-    def __getattr__(self, nombre):
-        return getattr(self._conn, nombre)
-
-    def close(self):
-        pass
 
 
 @pytest.fixture
@@ -52,9 +38,7 @@ def cli(conexion_bd, monkeypatch):
     El `Cliente` se sustituye por su fábrica y no por una instancia: `_main`
     hace `with Cliente() as cliente`, así que lo que hay que interceptar es la
     construcción. Con `transport` inyectado no sale ni un socket."""
-    monkeypatch.setattr(
-        ingesta_de_un_dia, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd)
-    )
+    monkeypatch.setattr(ingesta_de_un_dia, "abrir", abrir_sin_cerrojo(conexion_bd))
     monkeypatch.setattr(
         ingesta_de_un_dia,
         "Cliente",

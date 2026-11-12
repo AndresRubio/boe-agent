@@ -13,6 +13,7 @@ import pytest
 
 from boe_agent.comandos import rutas
 from boe_agent.dominio.clasificador_ruta import VERSION
+from tests.apoyo.conexiones import abrir_sin_cerrojo
 from tests.apoyo.escaner_red import nombres_de_red_importados
 from tests.db.test_rutas import ABIERTA, DIRECTA, GRUPOS, _g
 from tests.db.test_vistas import _sembrar_concesiones, _todo
@@ -20,22 +21,9 @@ from tests.db.test_vistas import _sembrar_concesiones, _todo
 pytestmark = pytest.mark.db
 
 
-class ConexionQueNoSeCierra:
-    """`_main` cierra la conexión que abre; el test sigue leyendo."""
-
-    def __init__(self, conn):
-        self._conn = conn
-
-    def __getattr__(self, nombre):
-        return getattr(self._conn, nombre)
-
-    def close(self):
-        pass
-
-
 @pytest.fixture
 def cli(conexion_bd, monkeypatch):
-    monkeypatch.setattr(rutas, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd))
+    monkeypatch.setattr(rutas, "abrir", abrir_sin_cerrojo(conexion_bd))
     return conexion_bd
 
 

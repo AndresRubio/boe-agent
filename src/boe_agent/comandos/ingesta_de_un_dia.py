@@ -19,8 +19,7 @@ import sys
 import psycopg
 
 from boe_agent.db import paginas_redactadas
-from boe_agent.db.conexion import conectar
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from boe_agent.db.escritura import abrir
 from boe_agent.fuentes import bdns
 from boe_agent.red.cliente import Cliente
 
@@ -124,7 +123,9 @@ def ingerir_dia(
 
 def _main() -> None:
     """Punto de entrada: aplica las migraciones pendientes e ingiere un día
-    en L0, contra la base configurada en BOE_AGENT_DSN.
+    en L0, contra la base configurada en BOE_AGENT_DSN. Antes de aplicar toma
+    el cerrojo de corrida; si otra corrida lo tiene, el comando sale con 3
+    (`registro.correr`).
 
     Un script, no un CLI: sin argparse, sin opciones. El día se pasa en ISO
     como único argumento.
@@ -135,9 +136,8 @@ def _main() -> None:
         )
     dia = date.fromisoformat(sys.argv[1])
 
-    conn = conectar()
+    conn = abrir()
     try:
-        aplicar(conn, DIRECTORIO_POR_DEFECTO)
         with Cliente() as cliente:
             # Se informa de cada página según se confirma, no al final: si
             # la descarga se rompe a mitad, lo ya escrito sigue siendo

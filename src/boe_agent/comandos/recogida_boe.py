@@ -6,8 +6,8 @@
 
 Capa `comandos/`. Aplica las migraciones pendientes, recoge un día y sale 0 si
 está completo --y un día sin edición y un día sin 5A lo están-- o 1 si falta
-algún anuncio declarado. **Exporta `BOE_AGENT_DSN`**: el valor por defecto
-apunta al 5432 y la base de desarrollo escucha en el 5433.
+algún anuncio declarado. **Exporta `BOE_AGENT_DSN`**: no hay valor por defecto,
+y la base de desarrollo escucha en el 5433.
 
 Invariantes:
 - **Sin edición** (404 en domingo) y **sin 5A** (publicó y no tenía nada que
@@ -39,8 +39,7 @@ from datetime import date
 from typing import NamedTuple
 
 from boe_agent.db import documentos_integros as docs
-from boe_agent.db.conexion import conectar
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from boe_agent.db.escritura import abrir
 from boe_agent.fuentes import boe
 from boe_agent.red.cliente import AusenciaEsperada, Cliente, RespuestaInvalida
 
@@ -186,7 +185,9 @@ def recoger_dia(
 
 def _main() -> None:
     """Punto de entrada: aplica las migraciones pendientes y recoge un día
-    del BOE contra la base configurada en `BOE_AGENT_DSN`.
+    del BOE contra la base configurada en `BOE_AGENT_DSN`. Antes de aplicar
+    toma el cerrojo de corrida; si otra corrida lo tiene, el comando sale con
+    3 (`registro.correr`).
 
     Un script, no un CLI: sin argparse. El día se pasa en ISO como último
     argumento y se valida **antes** de conectar.
@@ -204,14 +205,13 @@ def _main() -> None:
             " AAAA-MM-DD\n"
             "  (--re-observar vuelve a pedirle al BOE los anuncios que ya"
             " están en disco;"
-            " exporta BOE_AGENT_DSN: el puerto por defecto es 5432 y la"
+            " exporta BOE_AGENT_DSN: no hay valor por defecto, y la"
             " base de desarrollo escucha en 5433)"
         )
     dia = date.fromisoformat(sys.argv[-1])
 
-    conn = conectar()
+    conn = abrir()
     try:
-        aplicar(conn, DIRECTORIO_POR_DEFECTO)
         with Cliente() as cliente:
             r = recoger_dia(conn, cliente, dia, re_observar=re_observar)
     finally:

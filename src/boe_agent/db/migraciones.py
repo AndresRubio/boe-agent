@@ -8,6 +8,7 @@ docs/superpowers/specs/storage/01-model.md.
 import hashlib
 from collections.abc import Sequence
 from pathlib import Path
+from typing import NamedTuple
 
 import psycopg
 
@@ -34,6 +35,22 @@ class EsquemaIncompleto(ErrorIngesta):
     Es la contrapartida de `aplicar` para los caminos de sólo lectura: en
     vez de fabricar lo que falta, se dice qué falta y quien pregunta se
     para. Ver `exigir_tablas`."""
+
+
+class EstadoDelEsquema(NamedTuple):
+    """Lo que separa una base de un directorio de migraciones, en tres tuplas
+    de versiones (el nombre del fichero sin `.sql`) en orden.
+
+    - `pendientes`: ficheros sin fila en `migracion`. `aplicar` los aplicaría.
+    - `sobrantes`: filas sin fichero. La base va por delante del código, o
+      alguien borró un fichero.
+    - `alteradas`: filas cuyo fichero ha cambiado desde que se aplicó.
+
+    Las tres vacías quieren decir que el esquema es el que el código espera."""
+
+    pendientes: tuple[str, ...]
+    sobrantes: tuple[str, ...]
+    alteradas: tuple[str, ...]
 
 
 #: De qué migración sale cada relación que un camino de lectura exige y que
@@ -129,6 +146,48 @@ def _aplicadas(conn: psycopg.Connection) -> dict[str, str]:
     return dict(cur.fetchall())
 
 
+def _ficheros(directorio: Path | str) -> dict[str, Path]:
+    """versión -> fichero de `directorio`, en orden de nombre de fichero.
+    Lanza `FileNotFoundError` si el directorio no existe."""
+    directorio = Path(directorio)
+    if not directorio.is_dir():
+        raise FileNotFoundError(f"no existe el directorio de migraciones: {directorio}")
+    ficheros = sorted(directorio.glob("*.sql"), key=lambda fichero: fichero.name)
+    return {fichero.stem: fichero for fichero in ficheros}
+
+
+def estado(conn: psycopg.Connection, directorio: Path | str) -> EstadoDelEsquema:
+    """Compara `directorio` con la tabla `migracion` de `conn` y devuelve lo
+    que los separa (ver `EstadoDelEsquema`). **No aplica nada ni escribe
+    nada.** Lanza `FileNotFoundError` si el directorio no existe.
+
+    Transacción: si la conexión estaba ociosa, deshace la lectura que abre y
+    la deja ociosa; si el llamante ya tenía una transacción abierta, no la
+    toca.
+
+    Por qué existe: hasta T1b sólo `aplicar` sabía si el esquema coincidía con
+    el código, y lo sabía aplicando. Quien corre sin nadie mirando necesita
+    preguntarlo sin cambiar la base (diseño T1 §2.7). La comparación vive
+    aquí una sola vez, y `aplicar` la usa."""
+    ficheros = _ficheros(directorio)
+    ociosa = conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
+    try:
+        aplicadas = _aplicadas(conn)
+    finally:
+        # Sin esto la lectura deja la conexión idle-in-transaction, fijando
+        # xmin y frenando el vacuum.
+        if ociosa:
+            conn.rollback()
+    pendientes = tuple(version for version in ficheros if version not in aplicadas)
+    sobrantes = tuple(sorted(version for version in aplicadas if version not in ficheros))
+    alteradas = tuple(
+        version
+        for version, fichero in ficheros.items()
+        if version in aplicadas and _checksum(fichero) != aplicadas[version]
+    )
+    return EstadoDelEsquema(pendientes, sobrantes, alteradas)
+
+
 def aplicar(conn: psycopg.Connection, directorio: Path | str) -> list[str]:
     """Aplica las migraciones de `directorio` no aplicadas aún en `conn`.
 
@@ -140,6 +199,11 @@ def aplicar(conn: psycopg.Connection, directorio: Path | str) -> list[str]:
     compartan una transacción que `aplicar` confirma o deshace explícitamente;
     en autocommit cada `execute` se confirma por su cuenta y esa garantía
     desaparece sin avisar.
+
+    Compara con `estado` antes de aplicar nada. Si no hay nada pendiente deja
+    la transacción como la encontró (`estado` sólo deshace la lectura que abrió
+    en una conexión ociosa). Si lo hay, confirma cada fichero pendiente, y con
+    él lo que el llamante tuviera abierto.
     """
     if conn.autocommit:
         raise ValueError(
@@ -148,40 +212,23 @@ def aplicar(conn: psycopg.Connection, directorio: Path | str) -> list[str]:
             "transacción explícitamente"
         )
     directorio = Path(directorio)
-    if not directorio.is_dir():
-        raise FileNotFoundError(f"no existe el directorio de migraciones: {directorio}")
-    ficheros = sorted(directorio.glob("*.sql"), key=lambda fichero: fichero.name)
-    ficheros_por_version = {fichero.stem: fichero for fichero in ficheros}
+    esquema = estado(conn, directorio)
 
-    aplicadas = _aplicadas(conn)
-
-    # Antes de aplicar nada, lo ya aplicado debe seguir coincidiendo con el
-    # fichero en disco: editado o desaparecido es corrupción, y se aborta sin
-    # tocar la base. `_aplicadas()` ya dejó abierta una transacción de sólo
-    # lectura (autocommit=False abre una implícita en el primer SELECT), así
-    # que lanzar sin rollback dejaría la conexión idle-in-transaction.
-    try:
-        for version, checksum_guardado in aplicadas.items():
-            fichero = ficheros_por_version.get(version)
-            if fichero is None:
-                raise MigracionAlterada(
-                    f"la migración {version} está aplicada pero su fichero ha desaparecido"
-                )
-            if _checksum(fichero) != checksum_guardado:
-                raise MigracionAlterada(
-                    f"la migración {version} ya se aplicó y su fichero ha cambiado desde entonces"
-                )
-    except Exception:
-        # No sólo MigracionAlterada: cualquier fallo aquí (un PermissionError
-        # de `_checksum`, por ejemplo) deja esa transacción a medias.
-        conn.rollback()
-        raise
+    # Antes de aplicar nada, lo ya aplicado debe seguir coincidiendo con su
+    # fichero: desaparecido o editado es corrupción, y se aborta sin tocar la
+    # base. `estado` ya dejó la conexión como estaba.
+    if esquema.sobrantes:
+        raise MigracionAlterada(
+            f"la migración {esquema.sobrantes[0]} está aplicada pero su fichero ha desaparecido"
+        )
+    if esquema.alteradas:
+        raise MigracionAlterada(
+            f"la migración {esquema.alteradas[0]} ya se aplicó y su fichero ha cambiado desde entonces"
+        )
 
     aplicadas_ahora = []
-    for fichero in ficheros:
-        version = fichero.stem
-        if version in aplicadas:
-            continue
+    for version in esquema.pendientes:
+        fichero = directorio / f"{version}.sql"
         checksum = _checksum(fichero)
         # El DDL de la migración y su fila en `migracion` viven en la misma
         # transacción: o se confirman juntos, o un rollback deshace ambos.
@@ -197,11 +244,4 @@ def aplicar(conn: psycopg.Connection, directorio: Path | str) -> list[str]:
             raise
         conn.commit()
         aplicadas_ahora.append(version)
-
-    # La transacción de sólo lectura de `_aplicadas()` sigue viva si el bucle
-    # no confirmó nada -- el camino normal en producción, donde casi siempre no
-    # hay nada pendiente. Sin este rollback, un llamante que no cierre la
-    # conexión la deja idle-in-transaction, fijando xmin y bloqueando el
-    # vacuum. Inofensivo cuando sí hubo commits: no queda nada abierto.
-    conn.rollback()
     return aplicadas_ahora

@@ -6,7 +6,7 @@ import pytest
 
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
-from tests.conftest import _con_base_de_datos
+from tests.apoyo.conexiones import dsn_de_la_base
 
 pytestmark = pytest.mark.db
 
@@ -44,7 +44,7 @@ def test_lo_que_escribe_un_test_no_llega_a_la_plantilla(
 
     # Se cierra antes de acabar: con una sesión abierta en la plantilla, el
     # `CREATE DATABASE ... TEMPLATE` del test siguiente se negaría.
-    plantilla = conectar(_con_base_de_datos(dsn_contenedor, plantilla_migrada))
+    plantilla = conectar(dsn_de_la_base(dsn_contenedor, plantilla_migrada))
     try:
         assert not _existe(plantilla, "marca_de_este_test")
         assert _existe(plantilla, "migracion")

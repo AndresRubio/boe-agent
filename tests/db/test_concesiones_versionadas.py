@@ -38,7 +38,7 @@ produce de verdad.
 import copy
 import json
 from collections.abc import Collection
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -54,6 +54,7 @@ from boe_agent.db.concesiones_versionadas import (
     CUARENTENA_INSERTADA,
     CUARENTENA_REABIERTA,
     CUARENTENA_REPLAY,
+    CausaAbierta,
     MINIMO_PARA_JUZGAR_MERMA,
     UMBRAL_MERMA,
     FilaIncoherente,
@@ -61,6 +62,7 @@ from boe_agent.db.concesiones_versionadas import (
     LoteVacio,
     VentanaAjena,
     VentanaMenguada,
+    causas_abiertas,
     cuarentena_pendiente,
     guardar_concesiones,
     marcar_resuelta,
@@ -2738,3 +2740,36 @@ class TestUnIdPersonaNoPositivoVaACuarentena:
         assert reparto["nuevas"] == 4
         assert len(recolector.recibidos) == 1
         assert len(_filas(conn)) == 4
+
+
+@pytest.mark.db
+class TestCausasAbiertas:
+    def test_causas_abiertas_una_causa_que_vuelve_no_es_nueva(self, conn):
+        _insertar_l0_pagina(conn)
+        t0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        desde = datetime(2026, 6, 1, tzinfo=timezone.utc)
+        t1 = datetime(2026, 7, 1, tzinfo=timezone.utc)
+        dia = timedelta(days=1)
+        filas = [
+            ("tipo_invalido", "beneficiario", t0, t0 + dia),
+            ("tipo_invalido", "beneficiario", t1, None),
+            ("fecha_invalida", "importe", t1, None),
+            ("fecha_invalida", "importe", t1 + timedelta(hours=1), None),
+            ("tipo_invalido", "otro", t0, t0 + dia),
+        ]
+        for posicion, (invariante, detalle, detectada, resuelta) in enumerate(filas):
+            conn.execute(
+                "INSERT INTO cuarentena (fuente, endpoint, ventana, page_size, "
+                "pagina, fetched_at, posicion, invariante, detalle, parser_version, "
+                "detectada_en, resuelta_en) "
+                "VALUES ('bdns', 'concesiones/busqueda', %s, 200, 0, %s, %s, %s, %s, "
+                "%s, %s, %s)",
+                (VENTANA, FETCHED_AT, posicion, invariante, detalle,
+                 PARSER_VERSION, detectada, resuelta),
+            )
+        conn.commit()
+
+        assert causas_abiertas(conn, desde=desde) == [
+            CausaAbierta("fecha_invalida", "importe", 2, t1, True),
+            CausaAbierta("tipo_invalido", "beneficiario", 1, t0, False),
+        ]

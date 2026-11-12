@@ -12,8 +12,10 @@ import pytest
 from boe_agent.db.migraciones import (
     DIRECTORIO_POR_DEFECTO,
     EsquemaIncompleto,
+    EstadoDelEsquema,
     MigracionAlterada,
     aplicar,
+    estado,
     exigir_tablas,
 )
 
@@ -90,7 +92,7 @@ class TestAplicar:
             "CREATE TABLE cosa_nueva (id integer PRIMARY KEY);"
         )
 
-        with pytest.raises(MigracionAlterada):
+        with pytest.raises(MigracionAlterada, match="ya se aplicó y su fichero ha cambiado"):
             aplicar(conexion_bd, directorio)
 
         # No basta con que una consulta posterior funcione: idle-in-transaction
@@ -194,8 +196,72 @@ class TestAplicar:
 
         (directorio / "0001_migracion.sql").unlink()
 
-        with pytest.raises(MigracionAlterada):
+        with pytest.raises(MigracionAlterada, match="está aplicada pero su fichero ha desaparecido"):
             aplicar(conexion_bd, directorio)
+
+
+
+INTRANS = psycopg.pq.TransactionStatus.INTRANS
+IDLE = psycopg.pq.TransactionStatus.IDLE
+
+
+@pytest.mark.db
+class TestEstado:
+    """`estado` lee la diferencia entre `migraciones/` y la tabla `migracion`
+    sin aplicar nada (diseño T1 §2.7). T2 lo llama para negarse a arrancar
+    sobre una base que no coincide con su código."""
+
+    def test_nombra_el_fichero_sin_fila_y_no_escribe_nada(self, conexion_bd, directorio_con_0001):
+        aplicar(conexion_bd, directorio_con_0001)
+        (directorio_con_0001 / "0002_segunda.sql").write_text(
+            "CREATE TABLE cosa_nueva (id integer PRIMARY KEY);", encoding="utf-8"
+        )
+
+        esquema = estado(conexion_bd, directorio_con_0001)
+
+        # Ociosa: deshizo la lectura que abrió, y no dejó nada a medias.
+        assert conexion_bd.info.transaction_status == IDLE
+        assert esquema == EstadoDelEsquema(pendientes=("0002_segunda",), sobrantes=(), alteradas=())
+        assert _versiones_en(conexion_bd) == ["0001_migracion"]
+        (existe,) = conexion_bd.execute(
+            "SELECT to_regclass('cosa_nueva') IS NOT NULL"
+        ).fetchone()
+        assert existe is False
+
+    def test_una_fila_sin_fichero_sobra_y_un_fichero_editado_esta_alterado(
+        self, conexion_bd, directorio_con_0001
+    ):
+        (directorio_con_0001 / "0002_segunda.sql").write_text(
+            "CREATE TABLE cosa_nueva (id integer PRIMARY KEY);", encoding="utf-8"
+        )
+        aplicar(conexion_bd, directorio_con_0001)
+        (directorio_con_0001 / "0002_segunda.sql").unlink()
+        fichero_0001 = directorio_con_0001 / "0001_migracion.sql"
+        fichero_0001.write_text(
+            fichero_0001.read_text(encoding="utf-8") + "\n-- editado\n", encoding="utf-8"
+        )
+
+        esquema = estado(conexion_bd, directorio_con_0001)
+
+        assert esquema.pendientes == ()
+        assert esquema.sobrantes == ("0002_segunda",)
+        assert esquema.alteradas == ("0001_migracion",)
+
+    def test_sobre_una_base_virgen_todo_esta_pendiente(self, conexion_bd):
+        esperadas = tuple(sorted(f.stem for f in DIRECTORIO_POR_DEFECTO.glob("*.sql")))
+
+        assert estado(conexion_bd, DIRECTORIO_POR_DEFECTO) == EstadoDelEsquema(esperadas, (), ())
+
+    def test_no_deshace_una_transaccion_que_el_llamante_ya_tenia_abierta(
+        self, conexion_bd, directorio_con_0001
+    ):
+        aplicar(conexion_bd, directorio_con_0001)
+        conexion_bd.execute("CREATE TEMP TABLE marca (x integer)")
+
+        estado(conexion_bd, directorio_con_0001)
+
+        assert conexion_bd.info.transaction_status == INTRANS
+        conexion_bd.execute("SELECT 1 FROM marca")  # sigue ahí: nadie la deshizo
 
 
 def _tablas_de(conn) -> set[str]:

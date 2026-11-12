@@ -24,11 +24,13 @@ from typing import Any
 
 import pytest
 
+from tests.apoyo.conexiones import dsn_de_la_base
 from tests.apoyo.escaner_red import nombres_de_red_importados
 from tests.apoyo.registro import capturado
 
 from boe_agent.comandos import proyeccion_boe
 from boe_agent.db import contratos, documentos_integros as docs, observaciones_boe
+from boe_agent.db.conexion import conectar
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.parseo import anuncios
 from boe_agent.parseo.concesiones import PersonaFisicaEnL1
@@ -159,8 +161,7 @@ class TestLaLineaDeOrdenes:
     recorre en verde."""
 
     def _correr(self, conn, monkeypatch, capsys, ventana=VENTANA):
-        monkeypatch.setattr(proyeccion_boe, "conectar", lambda: conn)
-        monkeypatch.setattr(proyeccion_boe, "aplicar", lambda *a, **k: None)
+        monkeypatch.setattr(proyeccion_boe, "abrir", lambda: conn)
         monkeypatch.setattr(proyeccion_boe.sys, "argv",
                             ["proyeccion_boe", ventana])
         codigo: int | str | None = 0
@@ -700,8 +701,7 @@ def _plan_de_ventanas(monkeypatch, plan: dict) -> None:
 
 def _main_con_plan(monkeypatch, plan, desde: str, hasta: str) -> SystemExit:
     _plan_de_ventanas(monkeypatch, plan)
-    monkeypatch.setattr(proyeccion_boe, "conectar", lambda: _ConexionDePapel())
-    monkeypatch.setattr(proyeccion_boe, "aplicar", lambda conn, directorio: None)
+    monkeypatch.setattr(proyeccion_boe, "abrir", lambda: _ConexionDePapel())
     monkeypatch.setattr("sys.argv", ["proyeccion_boe", desde, hasta])
 
     with pytest.raises(SystemExit) as excinfo:
@@ -994,8 +994,7 @@ class TestElParteDeUnaCorridaParada:
         dias = _dias(date(2025, 1, 1), date(2025, 1, 5))
         plan = {dia: _resultado(dia, FORMALIZACIONES_DEL_DIA, 0) for dia in dias}
         _plan_de_ventanas(monkeypatch, plan)
-        monkeypatch.setattr(proyeccion_boe, "conectar", lambda: _ConexionDePapel())
-        monkeypatch.setattr(proyeccion_boe, "aplicar", lambda conn, directorio: None)
+        monkeypatch.setattr(proyeccion_boe, "abrir", lambda: _ConexionDePapel())
         monkeypatch.setattr("sys.argv", ["proyeccion_boe", dias[0], dias[-1]])
 
         proyeccion_boe._main()  # no sale con SystemExit ninguno
@@ -1057,6 +1056,7 @@ class TestLaParadaNoSeDegradaAFalloDeVentana:
         )
         assert resumen["fallos"] == 1
         assert resumen["ventanas_con_fallo"] == [dias[1]]
+        assert resumen["motivos_de_fallo"][dias[1]].startswith("VentanaSinDocumentos: ")
         assert resumen["ventanas"] == 4
 
 
@@ -1302,6 +1302,31 @@ class TestLasDosGuardasSobrePoblacionReal:
         assert error.sin_intentar == (VENTANA_INTERMEDIA, VENTANA)
         assert error.rango_intentado_entero is False
 
+    def test_un_dia_entero_en_cuarentena_llamado_solo_para_con_su_resumen_y_sus_filas(
+        self, conn, dsn_contenedor
+    ):
+        """Diseño T1 §2.10: para BOE, un día entero en cuarentena lanza
+        `DiaEnteroEnCuarentena` con su `resumen`, y sus filas de cuarentena
+        ya están confirmadas. La proyección programada de T2 llama un día por
+        vez y lee de aquí la causa y lo escrito."""
+        _cargar_rango(conn, {VENTANA_ANTERIOR: None})
+
+        with pytest.raises(proyeccion_boe.DiaEnteroEnCuarentena) as excinfo:
+            proyeccion_boe.proyectar(conn, RANGO_DESDE, RANGO_DESDE)
+
+        assert excinfo.value.rango_intentado_entero is True
+        assert excinfo.value.resumen["contratos"] == 0
+        # Confirmadas: las ve otra conexión, que no comparte la transacción.
+        otra = conectar(dsn_de_la_base(dsn_contenedor, conn.info.dbname))
+        try:
+            with otra.cursor() as cur:
+                cur.execute(
+                    "SELECT count(*) FROM contrato_cuarentena WHERE resuelta_en IS NULL"
+                )
+                assert cur.fetchone()[0] == FORMALIZACIONES_DEL_DIA
+        finally:
+            otra.close()
+
     def test_y_las_dos_ventanas_que_no_se_intentaron_no_tienen_ni_un_contrato(self, conn):
         """Lo que la guarda **sí** puede hacer: dejar de escribir. Lo que no
         puede es deshacer, y por eso la cuarentena del primer día sigue ahí --
@@ -1488,8 +1513,7 @@ class TestInformarEsLaTerceraGuarda:
 @pytest.mark.db
 class TestLaLineaDeOrdenesDeUnRango:
     def _correr(self, conn, monkeypatch, capsys, desde: str, hasta: str):
-        monkeypatch.setattr(proyeccion_boe, "conectar", lambda: conn)
-        monkeypatch.setattr(proyeccion_boe, "aplicar", lambda *a, **k: None)
+        monkeypatch.setattr(proyeccion_boe, "abrir", lambda: conn)
         monkeypatch.setattr(proyeccion_boe.sys, "argv", ["proyeccion_boe", desde, hasta])
         codigo: int | str | None = 0
         try:
@@ -1546,8 +1570,7 @@ class TestLaLineaDeOrdenesDeUnRango:
         """El camino de la unidad 8, intacto: dos argumentos son un rango, uno
         es una ventana, y la salida de la ventana no cambia."""
         _cargar_l0(conn)
-        monkeypatch.setattr(proyeccion_boe, "conectar", lambda: conn)
-        monkeypatch.setattr(proyeccion_boe, "aplicar", lambda *a, **k: None)
+        monkeypatch.setattr(proyeccion_boe, "abrir", lambda: conn)
         monkeypatch.setattr(proyeccion_boe.sys, "argv", ["proyeccion_boe", VENTANA])
         proyeccion_boe._main()
 
@@ -1572,7 +1595,7 @@ class TestElUsoDeLaLineaDeOrdenes:
         def no_conectar():
             raise AssertionError("no debería haber conectado")
 
-        monkeypatch.setattr(proyeccion_boe, "conectar", no_conectar)
+        monkeypatch.setattr(proyeccion_boe, "abrir", no_conectar)
         monkeypatch.setattr(proyeccion_boe.sys, "argv", argv)
         with pytest.raises(SystemExit) as excinfo:
             proyeccion_boe._main()
@@ -1582,7 +1605,7 @@ class TestElUsoDeLaLineaDeOrdenes:
         def no_conectar():
             raise AssertionError("no debería haber conectado")
 
-        monkeypatch.setattr(proyeccion_boe, "conectar", no_conectar)
+        monkeypatch.setattr(proyeccion_boe, "abrir", no_conectar)
         monkeypatch.setattr(proyeccion_boe.sys, "argv", ["proyeccion_boe"])
         with pytest.raises(SystemExit):
             proyeccion_boe._main()
@@ -2894,8 +2917,7 @@ class TestUnDiaVacioPorLaFuente:
         assert resumen["formalizaciones"] == 2 * FORMALIZACIONES_DEL_DIA
 
     def _correr(self, conn, monkeypatch, capsys, *argumentos: str):
-        monkeypatch.setattr(proyeccion_boe, "conectar", lambda: conn)
-        monkeypatch.setattr(proyeccion_boe, "aplicar", lambda *a, **k: None)
+        monkeypatch.setattr(proyeccion_boe, "abrir", lambda: conn)
         monkeypatch.setattr(proyeccion_boe.sys, "argv", ["proyeccion_boe", *argumentos])
         codigo: int | str | None = 0
         try:

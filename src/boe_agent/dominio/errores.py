@@ -13,6 +13,9 @@ no salen a la red: era la fuga que medía el `xfail` de
 
 Y `ParadaDura`, la base de los fallos que describen un bug nuestro: la
 lista cerrada de once que fija `tests/guardas/test_paradas_duras.py`.
+
+También `CorridaEnCurso`, que `comandos/registro.correr` captura sin importar
+`db/`; `db/cerrojo.py` la lanza.
 """
 
 
@@ -73,3 +76,9 @@ class ParadaDura(ErrorIngesta):
     §2.4). La lista es cerrada: `tests/guardas/test_paradas_duras.py` compara
     las subclases con once nombres escritos.
     """
+
+
+class CorridaEnCurso(ErrorIngesta):
+    """Otra sesión tiene el cerrojo de corrida de esta base: hay otro comando
+    escribiendo. No se ha escrito nada. Un comando a mano sale con 3
+    (`comandos/registro.correr`)."""

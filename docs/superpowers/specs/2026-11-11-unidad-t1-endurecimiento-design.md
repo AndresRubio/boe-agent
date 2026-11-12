@@ -349,7 +349,10 @@ due since the last pull (overall design, §3).
   and `alteradas` (checksum differs), three tuples of versions in order. Read-only, and it
   rolls back the read it opened.
 - `aplicar` calls `estado` for its check before applying and raises `MigracionAlterada`
-  with the messages it has today. The comparison exists once.
+  with the messages it has today. The comparison exists once. The plan introduced two side
+  effects: `aplicar` no longer rolls back a transaction the caller had open when nothing is
+  pending, and with both kinds present it reports a missing file before an edited one. No
+  caller in `src/` meets the first: `escritura.abrir` always passes an idle connection.
 
 Deferred to T2: refusing to start unless the three tuples are empty, and copying
 `migraciones/` into the image or passing the directory (§1.3). Where
@@ -368,7 +371,11 @@ Deferred to T2: refusing to start unless the three tuples are empty, and copying
   raises. The twelve `_main` functions of §1.3 call it where they call `conectar()` and
   `aplicar(...)` today. Their read-only modes (`--completitud`, `cola estado`) keep
   `conectar()` and take no lock.
-- A hand command that meets the lock prints `CorridaEnCurso` and exits 3.
+- A hand command that meets the lock prints `CorridaEnCurso` and exits 3. The plan
+  (`2026-11-12-unidad-t1b.md`) puts that once in `comandos/registro.correr`, which every entry
+  point's `__main__` already goes through, and logs `comando.fin` at WARNING for 3, as for 143.
+- `tomar` raises `ValueError` on a connection with an open transaction, since its rollback would
+  discard the caller's work (added by the plan).
 
 The lock is per database, so a clone on the same cluster (the verify skill) and 5434 do not
 contend with 5433. The three transaction-level recompute locks stay: they protect a library
@@ -403,12 +410,16 @@ Texts that describe the default change with it: `AGENTS.md` (*Conventions*), `pr
 ### 2.10 Projection: say why a day stayed out, and which days changed [T1b, F7, R1, R6]
 
 - Both `proyectar` functions add `motivos_de_fallo` to their `resumen`: `ventana` to
-  `describir(exc)` for each day in `ventanas_con_fallo`. The count and the list stay.
+  `describir(exc)` for each day in `ventanas_con_fallo`, cut to `LARGO_DEL_ERROR` like the
+  `error` of the `proyeccion.ventana_fallida` event (the plan's choice: `proyeccion.rango`
+  carries the whole `resumen`). The count and the list stay.
 - `paginas_redactadas.ventanas_tocadas(conn, *, desde: datetime) -> list[str]` and
   `documentos_integros.ventanas_tocadas(conn, *, desde)`: the `ventanas` with an L0
   observation whose `fetched_at >= desde`. Since L0 writes only on change (§1.7), these are
   the days whose projection can differ. On 5433 the two reads took 8 ms and 15 ms for
   `desde = 2026-11-10` (13 and 8 days, 2026-11-11).
+  The BDNS one also filters on `fuente = 'bdns'` and on the concesiones endpoint, the one
+  `proyectar_ventana` reads. The BOE one keeps both endpoints, since a changed sumario counts.
 - `concesiones_versionadas.causas_abiertas(conn, *, desde: datetime)`: the open rows grouped
   by `(invariante, detalle)`, each with its count, the first `detectada_en` of the pair over
   all its rows, resolved ones included, and `nueva` when that first instant is `>= desde`.
@@ -617,13 +628,13 @@ gets its row in the table of `pruebas.md`, which `tests/guardas/test_pruebas_md.
 
 | test file | `db` | behaviour | mutation that turns it red |
 |---|---|---|---|
-| `tests/db/test_migraciones.py` | yes | `estado` on a database missing the last file's row names it in `pendientes`, and `migracion` has the same rows after the call | `db/migraciones.py`: make `estado` call `aplicar` |
+| `tests/db/test_migraciones.py` | yes | `estado` on a database missing the last file's row names it in `pendientes`, and `migracion` has the same rows after the call | `db/migraciones.py`: empty `pendientes`; and drop `estado`'s rollback, which leaves the connection in a transaction (the plan's change: once `aplicar` calls `estado`, making `estado` call `aplicar` recurses and proves nothing) |
 | same | yes | a row whose file is absent comes back in `sobrantes`; an edited file in `alteradas` | swap the two tuples in the return |
 | same | yes | `aplicar` still raises `MigracionAlterada` with today's two messages | covered by the tests that exist |
 | `tests/db/test_cerrojo.py` (new) | yes | a second connection gets `CorridaEnCurso` while the first is open, also after the first rolls back; it gets the lock once the first closes | `pg_try_advisory_lock` to `pg_try_advisory_xact_lock` |
 | `tests/db/test_escritura.py` (new) | yes | `abrir` returns an idle connection that holds the lock, with migrations applied; when the lock is held it raises and leaves no connection open | swap `tomar` and `aplicar`, with a test that a locked-out caller applies nothing |
 | `tests/guardas/test_capas.py` | no | in `comandos/`, `aplicar` is not imported; `escritura.abrir` is its only caller outside `db/migraciones.py` | add `aplicar(conn, ...)` back to one `_main` |
-| `tests/db/test_conexion.py` | yes (the file is marked `db`) | `dsn()` with the variable unset or empty raises `DsnAusente` naming `BOE_AGENT_DSN` | restore a fallback literal |
+| `tests/db/test_conexion_dsn.py` | no | `dsn()` with the variable unset or empty raises `DsnAusente` naming `BOE_AGENT_DSN` | restore a fallback literal |
 | `tests/comandos/test_proyeccion.py` | yes | a `CuarentenaExcesiva` day appears in `motivos_de_fallo` with that class name; a one-day call above the range quota's rate does not raise | drop the assignment to `motivos_de_fallo` |
 | `tests/comandos/test_proyeccion_boe.py` | yes | the same for `VentanaSinDocumentos`; a one-day call wholly in quarantine raises `DiaEnteroEnCuarentena` with `rango_intentado_entero` true and its rows committed | the same |
 | `tests/db/test_paginas_redactadas.py`, `test_documentos_integros.py` | yes | `ventanas_tocadas` returns a day re-paged with a changed page and omits a day re-fetched identical | `fetched_at >= %s` to `fetched_at <= %s` |
@@ -641,7 +652,8 @@ held on a connection it does not close. Only `test_escritura.py` drives the real
 
 `comandos/entidades.py` and `comandos/taxonomias.py` have no mirror file (`pruebas.md`);
 their `_main` change runs the package rung. T1b touches no file that skips the ladder. Each
-half ends on the full suite, `uv run pytest -n auto`.
+half ends on the full suite, `uv run pytest -n auto`. The `DsnAusente` tests moved to an
+unmarked file so the smoke layer runs them (final review of T1b).
 
 ## 7. What changes in a figure the demo shows
 

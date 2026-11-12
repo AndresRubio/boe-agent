@@ -128,7 +128,9 @@ and produces the same table.
 The consequence that matters: **`organo` cannot carry `nombre` or
 `nuts` as scalar columns without arbitrating between real published values.** S5's answer
 to a field that disagrees within one payer is `ConvocanteIncoherente`: refuse, write
-nothing. Apply that here and 3 of 26 payers abort the whole projection on data that is
+nothing. *(2026-11-12, unit T1b: `ConvocanteIncoherente` no longer exists; the payer is written with
+no code and listed in `incoherentes`, design `2026-11-11-unidad-t1-endurecimiento-design.md` §2.11.)*
+Apply that here and 3 of 26 payers abort the whole projection on data that is
 correct. So the columns move to the child table and `organo` keeps only what the corpus
 shows to be single-valued per NIF. §3.2.
 
@@ -465,7 +467,9 @@ together, the exact defect that review finding `9277ecd` fixed on `convocante`'s
 
 S5's `ConvocanteIncoherente`, one field over: two current `contrato` rows sharing a
 `nif_organo` and carrying two different non-null `departamento_codigo` raise
-`OrganoIncoherente` and **write nothing**. Measured 0 of 26 and 0 of 18.
+`OrganoIncoherente` and **write nothing**. Measured 0 of 26 and 0 of 18. *(2026-11-12, unit
+T1b: no longer refused. The buyer is written unmapped and listed in `incoherentes`; design
+`2026-11-11-unidad-t1-endurecimiento-design.md` §2.11.)*
 
 The threshold is *any* disagreement, for S5's stated reason: there is no distribution to
 calibrate on, and picking one in silence would publish a policy-domain attribution (money
@@ -480,6 +484,10 @@ lead to one, the buyer is written with `departamento_codigo` NULL and that domai
 the codes, never `dominio_de(None)`), its codes stay in `organo_grafia`, and the command
 prints `con varios departamentos del mismo dominio: n/m [órganos vigentes]` with one line per
 NIF. No view reads `organo.departamento_codigo`; they read `dominio_politica`.)*
+
+*(2026-11-12, unit T1b: no longer refused. The buyer is written unmapped (domain 0, no
+department) and listed in `incoherentes`, with its own quota; design
+`2026-11-11-unidad-t1-endurecimiento-design.md` §2.11.)*
 
 **`organo_raw` and `nuts_raw` are explicitly *not* under this rule** (§1.3): they disagree
 on 3 of 26 and 1 of 26 respectively, legitimately, and refusing there would abort the
@@ -554,7 +562,7 @@ S5's execution found three of its own mutations failing to bite (PROGRESS §20).
 | **C2** | The two coverage quotas are two. The command prints buyer-coverage **and** rows-with-a-buyer separately, each with its own denominator and population name. On a corpus seeded with one buyer-less row: `29/29` and `29/30`. | Merge the two lines into one → the second quota's test fails. Delete the buyer-less row from the seed → both read 30/30 and the test asserting they *differ* on that fixture fails, which is why the fixture carries the row. |
 | **C3** | The key is the published NIF and nothing is folded. Two `contrato` rows whose buyer names differ (`ADIF - Presidencia`, `ADIF -Consejo de Administración`) under one NIF produce **one** `organo` row with `grafias = 2`; two rows with different NIFs produce two `organo` rows however similar their names. | Key `organo` on `organo_raw` instead of `nif_organo` → the first assertion fails (2 rows where 1 is expected). Add any name normalisation that folds two distinct NIFs → the second fails. |
 | **C4** | `nombre` and `nuts` are not on `organo`. `information_schema.columns` for `organo` contains neither, and `Q2826000H`'s two names and two NUTS (`ES300`, `ES511`) are both retained, in `organo_grafia`, under one `organo` row. | Add `nombre text` to `organo` and populate it with any single observed value → the `information_schema` test fails. Keep only the first-seen grafía → the retention test fails and `grafias` reads 1 where the corpus shows 2. |
-| **C5** | `departamento_codigo` is refused, never arbitrated. Two current `contrato` rows with one `nif_organo` and two different non-null `departamento_codigo` raise `OrganoIncoherente` and **write nothing**. | Replace the raise with `max(...)` → the test fails *and* its sibling asserting the row count is unchanged fails. Assert on the database, not only on the exception. S5's Task 4 mutation 5 survived exactly that weakness. *(2026-10-25, §76: refused only when the codes lead to different `dominio_politica`; codes of one domain write a NULL department, §4.2.)* |
+| **C5** | `departamento_codigo` is refused, never arbitrated. Two current `contrato` rows with one `nif_organo` and two different non-null `departamento_codigo` raise `OrganoIncoherente` and **write nothing**. | Replace the raise with `max(...)` → the test fails *and* its sibling asserting the row count is unchanged fails. Assert on the database, not only on the exception. S5's Task 4 mutation 5 survived exactly that weakness. *(2026-10-25, §76: refused only when the codes lead to different `dominio_politica`; codes of one domain write a NULL department, §4.2.)* *(2026-11-12, unit T1b: no longer refused. The buyer is written unmapped and listed in `incoherentes`; design `2026-11-11-unidad-t1-endurecimiento-design.md` §2.11.)* |
 | **C6** | An unmapped buyer yields an explicit unknown that is counted. A departamento with no CSV row gives `dominio_politica = 0`, the row exists, and the command prints the mapped share as `1/12 [órganos vigentes]`. | Make the loader return `None` for a missing key and the column nullable → the NOT NULL test fails. Delete the mapped-share line from the report → its test fails (a deleted report survives every numeric mutation). Swap `[órganos vigentes]` for `[contratos vigentes]` on that line → the population test fails: 1/12 and 1/30 are different claims. |
 | **C7** | The mapping is data, and the loader keys on the code. `dominio_politica.csv` parses, its `finalidad` values are ids the `finalidades` array holds, and a row whose `departamento_nombre` is changed to nonsense still maps; the name is documentation. | Make the loader match on `departamento_nombre` → the renamed-row test fails. Put `finalidad = 99` in the CSV → the "every codomain value is a real `finalidad` id" test fails. |
 | **C8** | Never `DELETE`, never `TRUNCATE`; a shrunken or empty dimension is refused. A buyer whose rows leave the current set keeps its row with both counters at zero and its grafías; below `UMBRAL_MERMA_ORGANOS`, `DimensionMenguada`; on an empty aggregate, `DimensionVacia`; neither has a flag to skip it. | Delete rows absent from the new aggregate → the retain-at-zero test fails. Set the threshold to `0.0` → the shrink test fails. Change the refusal message to drop `[órganos vigentes]` → the message test fails, per `pruebas.md`'s rule that the sentence the operator reads is mutated. |

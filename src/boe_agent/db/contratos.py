@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable, Sequence
 from datetime import datetime
+from typing import NamedTuple
 
 import psycopg
 
@@ -635,3 +636,42 @@ def cuarentena_pendiente(conn, ventana: str) -> list[tuple]:
             (ventana,),
         )
         return cur.fetchall()
+
+
+class CausaAbierta(NamedTuple):
+    """Una causa de cuarentena con filas abiertas: su `invariante`, cuántas
+    filas siguen abiertas, la primera vez que se vio (entre todas sus filas,
+    resueltas incluidas) y si esa primera vez es posterior al `desde` que se
+    preguntó."""
+
+    invariante: str
+    abiertas: int
+    primera_deteccion: datetime
+    nueva: bool
+
+
+def causas_abiertas(conn: psycopg.Connection, *, desde: datetime) -> list[CausaAbierta]:
+    """Las filas abiertas de `contrato_cuarentena` agrupadas por `invariante`,
+    en orden. `nueva` es que la causa se vio por primera vez en `desde` o
+    después. `desde` lleva zona. Transacción: del llamante. No escribe ni
+    sale a la red.
+
+    Por qué el `detalle` no entra en el grupo: el de un anuncio del BOE es una
+    frase que puede llevar un identificador (cinco de seis distintos en 5433
+    traían un NIF, diseño §1.11), y agrupar por él haría de cada fila su
+    propia causa. Por qué la primera vez entre todas las filas y no sólo las
+    abiertas: una causa vista, resuelta y vuelta no es nueva. Por qué se
+    ordena en Python: `ORDER BY` depende de la colación de la base."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT invariante, "
+            "       count(*) FILTER (WHERE resuelta_en IS NULL), "
+            "       min(detectada_en) "
+            f"FROM {TABLA_CUARENTENA} GROUP BY invariante "
+            "HAVING count(*) FILTER (WHERE resuelta_en IS NULL) > 0"
+        )
+        filas = cur.fetchall()
+    return sorted(
+        CausaAbierta(invariante, abiertas, primera, primera >= desde)
+        for invariante, abiertas, primera in filas
+    )

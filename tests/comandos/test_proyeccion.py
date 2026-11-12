@@ -41,6 +41,7 @@ import psycopg
 import pytest
 
 from tests.apoyo import servidor_concesiones
+from tests.apoyo.conexiones import abrir_sin_cerrojo
 from tests.apoyo.registro import capturado
 
 from boe_agent.comandos import proyeccion
@@ -2188,24 +2189,18 @@ class TestProyectarRangoDeVentanas:
         assert resumen["nuevas"] == 291
         assert resumen["leidos"] == 291
 
+    def test_un_rango_sin_fallos_trae_los_motivos_de_fallo_vacios(self, conn):
+        _cargar_fixture_en_l0(conn)
+        _cargar_taxonomia_instrumentos(conn)
+
+        resumen = proyectar(conn, date(2026, 9, 3), date(2026, 9, 4))
+
+        assert resumen["fallos"] == 0
+        assert resumen["motivos_de_fallo"] == {}
+
     def test_rango_al_reves_lanza(self, conn):
         with pytest.raises(ValueError):
             proyectar(conn, date(2026, 9, 5), date(2026, 9, 3))
-
-
-class ConexionQueNoSeCierra:
-    """La conexión que ve el CLI en los tests: `_main` cierra la que abre,
-    pero el test necesita seguir leyendo la base después. Copiado de
-    `tests/comandos/test_barrido.py`, mismo motivo."""
-
-    def __init__(self, conn):
-        self._conn = conn
-
-    def __getattr__(self, nombre):
-        return getattr(self._conn, nombre)
-
-    def close(self):
-        pass
 
 
 @pytest.mark.db
@@ -2215,7 +2210,7 @@ class TestCLI:
 
     def test_sin_los_dos_argumentos_ni_el_flag_no_hace_nada(self, monkeypatch):
         """Los argumentos se validan **antes** de conectar. Sin el doble de
-        `conectar`, una validación que se moviera detrás conectaría a la base
+        `abrir`, una validación que se moviera detrás conectaría a la base
         de `BOE_AGENT_DSN` -- la que exporte la shell, quizá la de 5433 -- y
         le aplicaría las migraciones; con él, el test cae sin tocar nada.
         Mismo doble que `tests/comandos/test_proyeccion_boe.py`."""
@@ -2223,7 +2218,7 @@ class TestCLI:
         def no_conectar():
             raise AssertionError("no debería haber conectado")
 
-        monkeypatch.setattr(proyeccion, "conectar", no_conectar)
+        monkeypatch.setattr(proyeccion, "abrir", no_conectar)
         monkeypatch.setattr("sys.argv", ["proyeccion", VENTANA])
         with pytest.raises(SystemExit):
             proyeccion._main()
@@ -2231,7 +2226,7 @@ class TestCLI:
     def test_sale_con_cero_cuando_ninguna_ventana_falla(self, conn, monkeypatch):
         _cargar_fixture_en_l0(conn)
         _cargar_taxonomia_instrumentos(conn)
-        monkeypatch.setattr(proyeccion, "conectar", lambda: ConexionQueNoSeCierra(conn))
+        monkeypatch.setattr(proyeccion, "abrir", abrir_sin_cerrojo(conn))
         monkeypatch.setattr("sys.argv", ["proyeccion", VENTANA, VENTANA])
 
         proyeccion._main()  # no lanza SystemExit: el código de salida es 0
@@ -2240,7 +2235,7 @@ class TestCLI:
 
     def test_sale_con_codigo_no_cero_cuando_alguna_ventana_falla(self, conn, monkeypatch, capsys):
         _sembrar_vigente(conn, id_=900000003, fecha_concesion=date(2026, 9, 6), ventana="2026-09-06")
-        monkeypatch.setattr(proyeccion, "conectar", lambda: ConexionQueNoSeCierra(conn))
+        monkeypatch.setattr(proyeccion, "abrir", abrir_sin_cerrojo(conn))
         monkeypatch.setattr("sys.argv", ["proyeccion", "2026-09-06", "2026-09-06"])
 
         with pytest.raises(SystemExit) as excinfo:
@@ -2254,7 +2249,7 @@ class TestCLI:
         _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
         proyectar_ventana(conn, ventana=VENTANA)
         _cargar_taxonomia_instrumentos(conn)
-        monkeypatch.setattr(proyeccion, "conectar", lambda: ConexionQueNoSeCierra(conn))
+        monkeypatch.setattr(proyeccion, "abrir", abrir_sin_cerrojo(conn))
         monkeypatch.setattr("sys.argv", ["proyeccion", "--reprocesar-cuarentena"])
 
         proyeccion._main()
@@ -2467,6 +2462,8 @@ class TestTasaDeCuarentenaSobreLaVentana:
         assert resumen["fallos"] == 1
         assert resumen["ventanas_con_fallo"] == [VENTANA]
         assert resumen["ventanas"] == 1  # el 2026-09-04, que L0 no sostiene
+        assert list(resumen["motivos_de_fallo"]) == [VENTANA]
+        assert resumen["motivos_de_fallo"][VENTANA].startswith("CuarentenaExcesiva: ")
 
 
 #: **Las cinco tasas de cuarentena que este repositorio ha medido sobre
@@ -2830,8 +2827,7 @@ def _main_con_plan(monkeypatch, plan, desde: str, hasta: str) -> SystemExit:
     de `_plan_de_ventanas`, sin base y sin migraciones. Devuelve el
     `SystemExit` con el que sale."""
     _plan_de_ventanas(monkeypatch, plan)
-    monkeypatch.setattr(proyeccion, "conectar", lambda: _ConexionDePapel())
-    monkeypatch.setattr(proyeccion, "aplicar", lambda conn, directorio: None)
+    monkeypatch.setattr(proyeccion, "abrir", lambda: _ConexionDePapel())
     monkeypatch.setattr("sys.argv", ["proyeccion", desde, hasta])
 
     with pytest.raises(SystemExit) as excinfo:
@@ -3128,6 +3124,10 @@ class TestElParteDeUnaCorridaParada:
             "sustituidas": 0,
             "fallos": 2,
             "ventanas_con_fallo": list(self.FALLIDAS),
+            "motivos_de_fallo": {
+                ventana: f"LoteVacio: {ventana}: L1 sostiene lo que L0 ya no trae"
+                for ventana in self.FALLIDAS
+            },
         }
 
     def test_main_imprime_el_parte_parcial_entero_y_no_la_palabra_None(
@@ -3418,6 +3418,26 @@ class TestLaCuotaDeRangoSobrePoblacionReal:
         assert resumen["cuarentenados"] == 289
         assert len(concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)) == 289
 
+    def test_una_llamada_de_un_dia_no_alcanza_la_cuota_de_rango(self, conn):
+        """Diseño T1 §1.11 y §2.10: la proyección programada de T2 proyecta un
+        día por llamada, y con un solo día la cuota de rango no puede
+        dispararse (`MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO = 2`).
+
+        La población es la misma que para el rango de arriba, que sí lanza
+        `CuotaDeCuarentenaDeRangoExcedida` sobre estos mismos días: el día real
+        al 89,01 %, por debajo de `UMBRAL_CUARENTENA`. Llamado solo, el día
+        se confirma, el resumen sale sin fallos y sus filas quedan escritas."""
+        _cargar_dia_real_de_2025_en_l0(conn)
+        _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
+
+        resumen = proyectar(conn, date(2025, 11, 20), date(2025, 11, 20))
+
+        assert resumen["fallos"] == 0
+        assert resumen["ventanas"] == 1
+        assert resumen["cuarentenados"] == CUARENTENA_REAL_SIN_SUBVENCION
+        vigentes = concesiones_versionadas.vigentes(conn, ventana=VENTANA_REAL_2025)
+        assert len(vigentes) == ORGANIZACIONES_REALES_2025 - CUARENTENA_REAL_SIN_SUBVENCION
+
     def test_control_positivo_el_mismo_dia_con_la_taxonomia_completa_entra_entero(self, conn):
         """**Cara 2.** La misma población, el mismo rango, la taxonomía
         completa: 2.739 de 2.739 entran y la corrida llega al final. Sin
@@ -3451,7 +3471,7 @@ class TestLaCuotaDeRangoSobrePoblacionReal:
         _cargar_dia_real_de_2025_en_l0(conn)
         _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
         conn.commit()
-        monkeypatch.setattr(proyeccion, "conectar", lambda: ConexionQueNoSeCierra(conn))
+        monkeypatch.setattr(proyeccion, "abrir", abrir_sin_cerrojo(conn))
         monkeypatch.setattr("sys.argv", ["proyeccion", "2025-11-20", "2025-11-30"])
 
         with pytest.raises(SystemExit) as excinfo:

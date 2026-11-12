@@ -37,12 +37,12 @@ import httpx
 import psycopg
 import pytest
 
+from tests.apoyo.conexiones import ConexionQueNoSeCierra, abrir_sin_cerrojo, no_abre
 from tests.apoyo.registro import capturado
 from tests.comandos.test_barrido import (
     ENERO_30,
     ENERO_31,
     FEBRERO_1,
-    ConexionQueNoSeCierra,
     FuenteFalsa,
     fuente_con,
     observaciones,
@@ -95,7 +95,17 @@ def correr(conexion_bd, monkeypatch, capsys):
             construidos.append(cliente)
             return cliente
 
-        monkeypatch.setattr(cola, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd))
+        # `estado` abre con `conectar` y los demás con `abrir`; la otra forma
+        # de abrir lanza, para que un subcomando que abriera con la
+        # equivocada se vea.
+        if argv[:1] == ("estado",):
+            monkeypatch.setattr(cola, "abrir", no_abre("cola estado abre con conectar"))
+            monkeypatch.setattr(cola, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd))
+        else:
+            monkeypatch.setattr(cola, "abrir", abrir_sin_cerrojo(conexion_bd))
+            monkeypatch.setattr(
+                cola, "conectar", no_abre("un subcomando que escribe abre con abrir")
+            )
         monkeypatch.setattr(cola, "Cliente", fabrica)
         monkeypatch.setattr(sys, "argv", ["cola", *argv])
         construidos.clear()
@@ -993,14 +1003,18 @@ class TestEstado:
         )
 
     @pytest.mark.usefixtures("conexion_migrada")
-    def test_no_aplica_migraciones(self, correr, conexion_bd, monkeypatch):
+    def test_no_aplica_migraciones(self, conexion_bd, monkeypatch):
+        """`estado` nunca abre con `abrir`: ni cerrojo ni migraciones. Conduce
+        `_main` sin la fixture `correr`, que parchea `abrir` con el doble y
+        taparía este `_rota`."""
 
         def _rota(*args, **kwargs):
-            raise AssertionError("cola estado no debe aplicar migraciones")
+            raise AssertionError("cola estado no debe abrir con abrir")
 
-        monkeypatch.setattr(cola, "aplicar", _rota)
-        codigo, _, _, _ = correr(None, "estado", "bdns", "2025-01-01", "2025-01-02")
-        assert codigo == 0
+        monkeypatch.setattr(cola, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd))
+        monkeypatch.setattr(cola, "abrir", _rota)
+        monkeypatch.setattr(sys, "argv", ["cola", "estado", "bdns", "2025-01-01", "2025-01-02"])
+        cola._main()  # no lanza SystemExit: `estado` sale con 0
 
 
 # --------------------------------------------------------------- el uso
@@ -1031,6 +1045,7 @@ class TestUso:
             raise AssertionError("un uso mal escrito no puede abrir la base")
 
         monkeypatch.setattr(cola, "conectar", _no)
+        monkeypatch.setattr(cola, "abrir", _no)
         monkeypatch.setattr(sys, "argv", ["cola", *argv])
         with pytest.raises(SystemExit) as info:
             cola._main()

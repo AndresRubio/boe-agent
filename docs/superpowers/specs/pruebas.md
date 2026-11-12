@@ -11,7 +11,7 @@ because their subject is not a module:
 
 | | |
 |---|---|
-| `tests/apoyo/` | what several test files share and must not be duplicated: `escaner_red`, `importaciones`, `migracion_texto`, `p7` (the predicates only `v_cobertura` may define; one user since §51), `servidor_concesiones`, `base_demo`, `registro` (captures the event log, §73), `ataques_demo` (the chat's attack SQL that `test_roles_demo.py` and `test_guarda_sin_revokes.py` share), `trozos` (which CI job runs which tests, §93); and `mutar`, the mutation check agents run from the command line (`python -m tests.apoyo.mutar`, §74), with its own tests in `test_mutar.py` |
+| `tests/apoyo/` | what several test files share and must not be duplicated: `escaner_red`, `importaciones`, `migracion_texto`, `p7` (the predicates only `v_cobertura` may define; one user since §51), `servidor_concesiones`, `base_demo`, `registro` (captures the event log, §73), `ataques_demo` (the chat's attack SQL that `test_roles_demo.py` and `test_guarda_sin_revokes.py` share), `trozos` (which CI job runs which tests, §93), `conexiones` (a second session on a test's base, and the double of `escritura.abrir` that command tests use, unit T1b); and `mutar`, the mutation check agents run from the command line (`python -m tests.apoyo.mutar`, §74), with its own tests in `test_mutar.py` |
 | `tests/bdd/` | the Gherkin acceptance gates, with `features/` beside them |
 | `tests/guardas/` | checks over the whole tree rather than over a module: `importe` is never aggregated (`test_importe_no_se_agrega.py`); the package import rules of `AGENTS.md` (`test_capas.py`); the packaged demo passes `web` what `comandos.web` reads and names the model of today's huella (`test_despliegue.py`); the pre-commit hook, the CI workflow, `.python-version` and the smoke layer written here and in `AGENTS.md` agree with what they should run (`test_comprobaciones.py`, §74); the AWS demo's model carries today's huella and no live deployment file names another (`test_modelo_aws.py`, §72, merged 2026-10-26); the eleven subclasses of `ParadaDura` are the closed list of hard stops (`test_paradas_duras.py`, unit T1a); and this table names every module of `tests/apoyo/` and every guard here (`test_pruebas_md.py`, §74) |
 | `tests/fixtures/` | data captured from the real API, and the scripts that capture it |
@@ -162,20 +162,18 @@ repeat a job here: `BOE_AGENT_TEST_TROZO=2/4 uv run pytest -n 2`. Cheaper Postgr
 not help (§93): with the data directory on tmpfs, four alternating pairs over four
 database-heavy files took 52.0 s against 53.4 s on the Mac, and CI's disk was not measured.
 
-`BOE_AGENT_DSN` selects the target database and **defaults silently** to
-`postgresql://boe:boe@localhost:5432/boe`. Set it explicitly before running the
-loader, or you may write to the wrong place.
+`BOE_AGENT_DSN` selects the target database and is **required**: a command run without it
+stops with `DsnAusente`. Set it explicitly before running the loader.
 
 ### Bringing up the dev database
 
 ```bash
 docker compose up -d                                          # starts db on host port 5433
-export BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe   # required: default DSN assumes 5432
+export BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe   # required: there is no default
 ```
 
-`docker-compose.yml` publishes Postgres on `5433`, not `5432`, so the DSN default
-above does not match it. Export `BOE_AGENT_DSN` before running the loader or
-anything else that talks to this database.
+`docker-compose.yml` publishes Postgres on `5433`. Export `BOE_AGENT_DSN` before
+running the loader or anything else that talks to this database.
 
 ## Which tests to run while developing
 

@@ -21,7 +21,6 @@ import os
 import uuid
 import warnings
 from collections.abc import Iterator
-from urllib.parse import urlsplit, urlunsplit
 
 import docker.errors
 import pytest
@@ -36,6 +35,7 @@ with warnings.catch_warnings():
 
 from boe_agent.db.conexion import conectar
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from tests.apoyo.conexiones import dsn_de_la_base
 from tests.apoyo.trozos import VARIABLE, leer_trozo, pertenece
 
 # La imagen oficial de Postgres, en su variante alpine: es la más ligera de las
@@ -70,12 +70,6 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         return
     config.hook.pytest_deselected(items=[item for item in items if not pertenece(item.nodeid, *trozo)])
     items[:] = [item for item in items if pertenece(item.nodeid, *trozo)]
-
-
-def _con_base_de_datos(dsn: str, nombre_bd: str) -> str:
-    """Devuelve `dsn` apuntando a `nombre_bd` en vez de a su base original."""
-    partes = urlsplit(dsn)
-    return urlunsplit(partes._replace(path=f"/{nombre_bd}"))
 
 
 def _administrar(dsn_contenedor: str, orden: sql.Composed) -> None:
@@ -128,7 +122,7 @@ def plantilla_migrada(dsn_contenedor) -> Iterator[str]:
     nombre = f"plantilla_{uuid.uuid4().hex}"
     _administrar(dsn_contenedor, sql.SQL("CREATE DATABASE {}").format(sql.Identifier(nombre)))
     try:
-        conn = conectar(_con_base_de_datos(dsn_contenedor, nombre))
+        conn = conectar(dsn_de_la_base(dsn_contenedor, nombre))
         try:
             aplicar(conn, DIRECTORIO_POR_DEFECTO)
         finally:
@@ -156,7 +150,7 @@ def conexion_bd(request, dsn_contenedor):
         )
     _administrar(dsn_contenedor, crear)
 
-    conn = conectar(_con_base_de_datos(dsn_contenedor, nombre_bd))
+    conn = conectar(dsn_de_la_base(dsn_contenedor, nombre_bd))
     try:
         yield conn
     finally:

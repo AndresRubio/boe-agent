@@ -15,7 +15,7 @@ policy is a stop: ask the owner and wait for their word on that same command.
 ## Setup
 
 ```bash
-export BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe   # the default is port 5432, a different database
+export BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe   # required: commands stop with DsnAusente without it
 DESDE=2025-07-01 HASTA=2025-12-31                               # the range, inclusive, ISO days
 ```
 
@@ -44,7 +44,9 @@ cola procesar bdns --maximo N  2> "$TMPDIR/cola-bdns.jsonl"
 cola procesar boe  --maximo N  2> "$TMPDIR/cola-boe.jsonl"
 ```
 
-The two `procesar` runs can go in parallel: different servers and separate queue rows. In §76,
+Run the two `procesar` one after the other: every writing command takes the run lock, so a second
+one started while the first runs exits 3 (since unit T1b, design T1 §2.8). §78's load would have
+taken about 2 h 54 min plus 2 h 28 min in sequence. In §76,
 122 days took about 15.5 min for BDNS and about 80 min for BOE, which the client paces at about
 one request per second. In §78, 184 days took about 2 h 54 min for BDNS, most of it four large days
 in November and December, and about 2 h 28 min for BOE. Each day writes one `cola.trabajo` event to stderr with its `estado` and
@@ -132,10 +134,14 @@ a Sunday) or `sin_5a` (an edition with no section 5A). They are not failures.
 organos
 ```
 
-Done when it exits 0. It raises `OrganoIncoherente` and writes nothing only when one buyer's
-department codes lead to different policy domains (since §76); a buyer whose codes share a
-domain is printed under `con varios departamentos del mismo dominio`. An `OrganoIncoherente`
-is the owner's call.
+Done when it exits 0. A buyer whose department codes lead to different policy domains no longer
+stops the recompute: `organos` writes that buyer with domain 0 (unmapped) and no department,
+prints it under `con códigos de dominios distintos, escritos sin mapear` with its codes, and
+exits 0. The line is for the owner to read, and a person decides whether a code needs a row in
+the domain CSV. A buyer whose codes share a domain is still printed under `con varios
+departamentos del mismo dominio`. `convocantes` (step 4) does the same for a payer with two
+INVENTE codes: it writes the payer with none and prints it under `con dos códigos INVENTE,
+escritos sin código`.
 
 ### 7. Check what was written (read-only)
 
@@ -173,24 +179,17 @@ Every untyped `Q` NIF with at least €1M of current `ayuda_equivalente` gets a 
 (`2026-09-22-unidad-p1-tipo-entidad-design.md`, DP1-4 and DP1-6). A name that does not say what
 kind of body it is stays out with a row in `src/boe_agent/datos/tipo_entidad_fuera.csv`, which holds
 every earlier decision to leave one out: read it before typing a NIF. The list, with the name as the
-CSV wants it and the first award month the row's `nota` cites:
+CSV wants it and the first award month the row's `nota` cites, is `entidades.organismos_q_sin_clasificar`
+(nif, observed name, first award month, current `ayuda_equivalente`; threshold `MINIMO_AYUDA_Q`),
+which reads and writes nothing:
 
-```sql
-SELECT e.nif, regexp_replace(e.nombre_preferido, '^' || e.nif || ' ', '') AS nombre_observado,
-       to_char(min(c.fecha_concesion), 'YYYY-MM') AS desde, sum(c.ayuda_equivalente) AS ayuda_equivalente
-FROM concesion c
-JOIN entidad e ON e.nif = c.nif_beneficiario
-WHERE c.valid_to IS NULL
-  AND e.tipo_entidad = 'sin_clasificar'
-  AND e.forma_juridica = 'Q'
-GROUP BY e.nif, e.nombre_preferido
-HAVING sum(c.ayuda_equivalente) >= 1000000
-ORDER BY 4 DESC;
+```bash
+uv run python -c "from boe_agent.db.conexion import conectar; from boe_agent.db.entidades import organismos_q_sin_clasificar; c = conectar(); [print(*o, sep='\t') for o in organismos_q_sin_clasificar(c)]; c.close()"
 ```
 
 Pin each new typed row in `EXCEPCIONES_PUBLICADAS` and each new left-out one in `FUERA_PUBLICADOS`,
 both in `tests/dominio/test_tipo_entidad.py`, run that test (it fails when a NIF sits in both files),
-then run `entidades` again. Done when every NIF the query returns is in `tipo_entidad_fuera.csv`.
+then run `entidades` again. Done when every NIF the list returns is in `tipo_entidad_fuera.csv`.
 
 ### 9. Rebuild the demo copy on 5434
 

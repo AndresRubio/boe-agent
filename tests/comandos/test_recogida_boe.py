@@ -32,6 +32,8 @@ from datetime import date
 import httpx
 import pytest
 
+from tests.apoyo.conexiones import abrir_sin_cerrojo
+
 from boe_agent.comandos import recogida_boe
 from boe_agent.db import documentos_integros as docs
 from boe_agent.fuentes.boe import DocumentoInesperado, SumarioIlegible
@@ -51,21 +53,6 @@ EL_1_DE_ENERO = date(2025, 1, 1)
 def conn(conexion_migrada):
     """Conexión con las migraciones aplicadas (0001..0009)."""
     return conexion_migrada
-
-
-class ConexionQueNoSeCierra:
-    """`_main` cierra en su `finally` la conexión que abre, y el test necesita
-    seguir leyendo la base después. Mismo motivo y misma forma que en
-    `tests/comandos/test_ingesta_de_un_dia.py`."""
-
-    def __init__(self, conn):
-        self._conn = conn
-
-    def __getattr__(self, nombre):
-        return getattr(self._conn, nombre)
-
-    def close(self):
-        pass
 
 
 def _sumario_json(ids, *, identificador="BOE-S-2025-61"):
@@ -451,13 +438,12 @@ class TestUnSumarioQueNoEsJson:
 def correr(conexion_bd, monkeypatch, capsys):
     """Ejecuta `_main` contra una base **virgen** y un BOE de mentira.
 
-    Virgen a propósito: sobre una base ya migrada, quitar el `aplicar` de
-    `_main` dejaría estos tests en verde y la propiedad incumplida.
+    Virgen a propósito: el doble de `abrir` aplica las migraciones como el
+    `abrir` de verdad, y sobre una base ya migrada un `_main` que no
+    migrara dejaría estos tests en verde y la propiedad incumplida.
     """
     def _correr(handler, dia: date, *banderas: str):
-        monkeypatch.setattr(
-            recogida_boe, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd)
-        )
+        monkeypatch.setattr(recogida_boe, "abrir", abrir_sin_cerrojo(conexion_bd))
         monkeypatch.setattr(
             recogida_boe, "Cliente",
             lambda: Cliente(transport=httpx.MockTransport(handler), reintentos=1),

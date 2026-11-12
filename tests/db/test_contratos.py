@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -13,7 +13,7 @@ from boe_agent.db import contratos
 from boe_agent.db.conexion import conectar
 from boe_agent.parseo import anuncios
 from boe_agent.parseo.anuncios import Contrato, ContratoEnCuarentena
-from tests.conftest import _con_base_de_datos
+from tests.apoyo.conexiones import dsn_de_la_base
 
 pytestmark = pytest.mark.db
 
@@ -683,7 +683,7 @@ class TestElAnuncioQueSeArreglaYVuelveARomperse:
         anotada. Con el `WHERE`, el desenlace es el que de verdad ha pasado:
         un replay."""
         fetched_at = _anclar(conn)
-        intruso = conectar(_con_base_de_datos(dsn_contenedor, conn.info.dbname))
+        intruso = conectar(dsn_de_la_base(dsn_contenedor, conn.info.dbname))
         try:
             desenlace = contratos.poner_en_cuarentena(
                 _ConexionConUnIntruso(
@@ -922,3 +922,39 @@ class TestLaFixturaEnteraEntra:
                 " GROUP BY 1 ORDER BY 1"
             )
             assert cur.fetchall() == [("1", 29), ("3", 3), (None, 38)]
+
+
+class TestCausasAbiertas:
+    def test_causas_abiertas_agrupa_por_invariante_y_no_por_detalle(self, conn):
+        t0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        desde = datetime(2026, 6, 1, tzinfo=timezone.utc)
+        t1 = datetime(2026, 7, 1, tzinfo=timezone.utc)
+        dia = timedelta(days=1)
+        filas = [
+            # Una causa con dos detalles distintos (uno con un NIF inventado):
+            # cuenta como una sola, y es nueva.
+            ("sin_importe", "no trae valor", t1, None),
+            ("sin_importe", "adjudicatario A00000000 sin importe", t1 + dia, None),
+            # Vista, resuelta y vuelta: no es nueva.
+            ("sin_adjudicatarios", "sin adjudicatarios", t0, t0 + dia),
+            ("sin_adjudicatarios", "sin adjudicatarios", t1, None),
+            # Sin filas abiertas: no aparece.
+            ("xml_ilegible", "no se lee", t0, t0 + dia),
+        ]
+        for n, (invariante, detalle, detectada, resuelta) in enumerate(filas):
+            documento_id = f"BOE-B-2025-{9001 + n}"
+            fetched_at = _anclar(conn, documento_id=documento_id)
+            conn.execute(
+                "INSERT INTO contrato_cuarentena (fuente, endpoint, ventana, "
+                "documento_id, fetched_at, invariante, detalle, parser_version, "
+                "detectada_en, resuelta_en) "
+                "VALUES ('boe', 'anuncio', %s, %s, %s, %s, %s, 'test/1', %s, %s)",
+                (VENTANA_CUARENTENA, documento_id, fetched_at, invariante, detalle,
+                 detectada, resuelta),
+            )
+        conn.commit()
+
+        assert contratos.causas_abiertas(conn, desde=desde) == [
+            contratos.CausaAbierta("sin_adjudicatarios", 1, t0, False),
+            contratos.CausaAbierta("sin_importe", 2, t1, True),
+        ]

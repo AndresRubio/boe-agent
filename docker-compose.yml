@@ -7,11 +7,10 @@ services:
     # para fase 2 sí la va a necesitar.
     image: pgvector/pgvector:pg16
     ports:
-      # 5433, no 5432: src/boe_agent/db/conexion.py usa por defecto
-      # postgresql://boe:boe@localhost:5432/boe, que NO coincide con este
-      # puerto. Quien use este compose debe exportar
-      # BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe -- el
-      # desajuste es real, no se "arregla" cambiando el puerto ni el código.
+      # 5433, no 5432: los comandos no tienen dirección por defecto y la base
+      # de desarrollo se publica en 5433. Quien use este compose debe exportar
+      # BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe, o el comando
+      # se detiene con DsnAusente.
       - "5433:5432"
     environment:
       POSTGRES_DB: boe

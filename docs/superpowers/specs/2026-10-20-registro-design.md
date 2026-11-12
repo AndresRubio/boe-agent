@@ -60,7 +60,7 @@ the ones that take dates, source names and flags do.
 | Evento | Level | Emitted by | Fields |
 |---|---|---|---|
 | `comando.inicio` | INFO | every entry point | `pid`, `argumentos` (dated commands only) |
-| `comando.fin` | INFO on 0; WARNING on 143 (SIGTERM) or `interrumpido` (Ctrl-C); ERROR otherwise | every entry point | `salida` (exit code, or `interrumpido`), `segundos` |
+| `comando.fin` | INFO on 0; WARNING on 143 (SIGTERM), 3 (another run holds the lock, unit T1b) or `interrumpido` (Ctrl-C); ERROR otherwise | every entry point | `salida` (exit code, or `interrumpido`), `segundos` |
 | `comando.excepcion` | ERROR | every entry point | `excepcion` (class only) |
 | `http.respuesta` | INFO | `red/cliente.py`, every request that got an answer | `host`, `ruta` (path, no query), `estado`, `bytes`, `ms`, `espera_ritmo_ms` |
 | `http.reintento` | WARNING | `red/cliente.py` | `motivo` (`RespuestaInvalida`, `ConnectError`…; a `BloqueoWAF` is no longer retried since unit T1a), `intento`, `reintentos`, `espera_s` |

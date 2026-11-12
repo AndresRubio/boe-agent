@@ -1407,6 +1407,47 @@ def cuarentena_pendiente(
         return [FilaCuarentena(*fila) for fila in cur.fetchall()]
 
 
+class CausaAbierta(NamedTuple):
+    """Una causa de cuarentena con filas abiertas: su `(invariante, detalle)`,
+    cuántas filas siguen abiertas, la primera vez que se vio el par (entre
+    todas sus filas, resueltas incluidas) y si esa primera vez es posterior al
+    `desde` que se preguntó."""
+
+    invariante: str
+    detalle: str
+    abiertas: int
+    primera_deteccion: datetime
+    nueva: bool
+
+
+def causas_abiertas(conn: psycopg.Connection, *, desde: datetime) -> list[CausaAbierta]:
+    """Las filas abiertas de `cuarentena` agrupadas por `(invariante,
+    detalle)`, en ese orden. `nueva` es que el par se vio por primera vez en
+    `desde` o después. `desde` lleva zona. Transacción: del llamante. No
+    escribe ni sale a la red.
+
+    Por qué la primera vez entre todas las filas y no sólo las abiertas: una
+    causa que se vio, se resolvió y volvió no es nueva, y un informe que la
+    llamara nueva cada vez que vuelve gritaría por lo conocido (diseño T1
+    §2.10). Por qué se ordena en Python: `ORDER BY` depende de la colación de
+    la base."""
+    with conn.cursor() as cur:
+        cur.execute(
+            sql.SQL(
+                "SELECT invariante, detalle, "
+                "       count(*) FILTER (WHERE resuelta_en IS NULL), "
+                "       min(detectada_en) "
+                "FROM {t} GROUP BY invariante, detalle "
+                "HAVING count(*) FILTER (WHERE resuelta_en IS NULL) > 0"
+            ).format(t=sql.Identifier(CUARENTENA)),
+        )
+        filas = cur.fetchall()
+    return sorted(
+        CausaAbierta(invariante, detalle, abiertas, primera, primera >= desde)
+        for invariante, detalle, abiertas, primera in filas
+    )
+
+
 def marcar_resuelta(conn: psycopg.Connection, *, id_cuarentena: int) -> None:
     """Marca una fila de cuarentena como resuelta (`resuelta_en = now()`).
 
