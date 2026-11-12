@@ -56,7 +56,7 @@ updates this section together with its `PROGRESS.md` section.
   owner's word; measured in [`hechos-medidos.md`](hechos-medidos.md). Loading or re-sweeping months follows
   [`carga-de-meses.md`](carga-de-meses.md). Money without an entity type is 1.554% after the curated
   `Q` list grew to 251 rows (§95). The database is 2,306 MB. The demo copy on 5434 and `boe_demo.dump`
-  still end at 2026-10-26.
+  were rebuilt with the same days on 2026-11-11 and match 5433 (§95).
 - Migrations: `0001`–`0040` are applied and frozen on 5433, pinned offline by sha256 in
   `tests/db/test_migraciones_congeladas.py`. `0032` (the review fixes of §52) and `0033` (the
   metrics' period) were both applied 2026-10-16, §55. The owner applied `0034` (A2 + A3: CPV
@@ -82,9 +82,11 @@ updates this section together with its `PROGRESS.md` section.
   `buscar` has none (`pendientes.md` A8c), and the chat cannot set a period. Since §62 its prompt
   names no period; the answer card prints the loaded months from data, and the baked model is
   `boe-demo-gemma4:27f0f04ff1fd` (§63).
-- The demo's copy on 5434 was rebuilt on 2026-10-27 from a 348 MB dump of 5433 holding 2025 and
-  January–October 2026 (§81); it matches 5433. The pages take 9.6–28.3 s, `/metricas` 49.0 s, and a
-  grants answer about 13 s, its coverage read 6–7 s once the copy has its statistics. Before that it was rebuilt on 2026-10-26 with `down -v` and `up -d db` from a dump
+- The demo's copy on 5434 was rebuilt on 2026-11-11 from a 351 MB dump of 5433 holding 2025 and
+  2026-01-01..2026-11-09 (§95); it matches 5433. The pages take 9.0–19.3 s, `/metricas` 33.1 s, and a
+  grants answer about 9.4 s, its coverage read about 10 s. Before that it was rebuilt on 2026-10-27 from a
+  348 MB dump holding 2025 and January–October 2026 (§81): pages 9.6–28.3 s, `/metricas` 49.0 s, a grants
+  answer about 13 s, its coverage read 6–7 s once the copy had its statistics. Before that it was rebuilt on 2026-10-26 with `down -v` and `up -d db` from a dump
   of 5433 holding the whole of 2025 (§78), with the roles of `roles_demo.sql` on `main` and the
   web on `boe-demo-gemma4:27f0f04ff1fd`. Since `0040` (applied there too, §79) the pages take 6–12 s, `/metricas` 27.6 s, and a grants
   answer about 7 s, its coverage read 3–5 s. The copy
