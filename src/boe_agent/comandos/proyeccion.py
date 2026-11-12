@@ -32,7 +32,7 @@ import psycopg
 from boe_agent.db import paginas_redactadas, concesiones_versionadas, taxonomias
 from boe_agent.db.escritura import abrir
 from boe_agent.db.paginas_redactadas import RegistroL0
-from boe_agent.dominio.calendario import dias_del_rango
+from boe_agent.dominio.calendario import dias_del_rango, describir
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes.bdns import ENDPOINT_CONCESIONES
 from boe_agent.parseo.concesiones import (
@@ -700,6 +700,7 @@ _RESUMEN_CERO: dict = {
     "sustituidas": 0,
     "fallos": 0,
     "ventanas_con_fallo": [],
+    "motivos_de_fallo": {},
 }
 
 
@@ -707,13 +708,14 @@ def _parte_parcial(resumen: dict) -> dict:
     """Una **instantánea** del resumen acumulado, para que viaje con la
     excepción que para la corrida.
 
-    `ventanas_con_fallo` se copia aparte porque `dict()` es superficial y esa
-    lista es la única mutable del resumen.
+    `ventanas_con_fallo` y `motivos_de_fallo` se copian aparte porque `dict()`
+    es superficial y son las dos únicas mutables del resumen.
 
     Por qué instantánea y no el diccionario vivo: un parte ya emitido no puede
     cambiar porque alguien siga escribiendo en el resumen."""
     parte = dict(resumen)
     parte["ventanas_con_fallo"] = list(resumen["ventanas_con_fallo"])
+    parte["motivos_de_fallo"] = dict(resumen["motivos_de_fallo"])
     return parte
 
 
@@ -734,6 +736,8 @@ def proyectar(
     Un `ErrorIngesta` de una ventana concreta (`LoteVacio`, `VentanaAjena`,
     `CuarentenaExcesiva`, ...) se anota como `fallo` de esa ventana y la corrida
     sigue. Lo de `_NO_SE_ANOTA` sube en crudo y aborta la corrida entera.
+    `motivos_de_fallo` del resumen dice la causa de cada ventana fallida
+    (`ventana` -> `Clase: mensaje`, cortada a `LARGO_DEL_ERROR`).
 
     **La cuota de rango se evalúa después de CADA ventana**, no al final.
 
@@ -745,6 +749,7 @@ def proyectar(
     porque se juzga el prefijo tal y como es, no como habría acabado."""
     resumen = dict(_RESUMEN_CERO)
     resumen["ventanas_con_fallo"] = []
+    resumen["motivos_de_fallo"] = {}
     dias = dias_del_rango(desde, hasta)
     #: Las ventanas **confirmadas**, en orden. No es `resumen["ventanas"]` (un
     #: recuento) ni el complementario de `ventanas_con_fallo`: es lo que la cuota
@@ -760,7 +765,12 @@ def proyectar(
         except ErrorIngesta as exc:
             resumen["fallos"] += 1
             resumen["ventanas_con_fallo"].append(ventana)
-            # El motivo sólo queda aquí: el resumen cuenta la ventana y nada más.
+            # El motivo, también en el resumen (diseño T1 §2.10): quien proyecta
+            # sin nadie mirando lo informa sin leer el registro de eventos. Este
+            # `except` sólo atrapa `ErrorIngesta`, nunca un `psycopg.Error`, así
+            # que `describir` no copia aquí un mensaje de psycopg.
+            resumen["motivos_de_fallo"][ventana] = describir(exc)[:LARGO_DEL_ERROR]
+            # El motivo va al resumen y aquí, con la misma longitud.
             log.error("proyeccion.ventana_fallida", extra={"campos": {
                 "fuente": "bdns", "ventana": ventana, "motivo": type(exc).__name__,
                 "error": str(exc)[:LARGO_DEL_ERROR]}})

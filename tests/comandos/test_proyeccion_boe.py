@@ -24,11 +24,13 @@ from typing import Any
 
 import pytest
 
+from tests.apoyo.conexiones import dsn_de_la_base
 from tests.apoyo.escaner_red import nombres_de_red_importados
 from tests.apoyo.registro import capturado
 
 from boe_agent.comandos import proyeccion_boe
 from boe_agent.db import contratos, documentos_integros as docs, observaciones_boe
+from boe_agent.db.conexion import conectar
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.parseo import anuncios
 from boe_agent.parseo.concesiones import PersonaFisicaEnL1
@@ -1054,6 +1056,7 @@ class TestLaParadaNoSeDegradaAFalloDeVentana:
         )
         assert resumen["fallos"] == 1
         assert resumen["ventanas_con_fallo"] == [dias[1]]
+        assert resumen["motivos_de_fallo"][dias[1]].startswith("VentanaSinDocumentos: ")
         assert resumen["ventanas"] == 4
 
 
@@ -1298,6 +1301,31 @@ class TestLasDosGuardasSobrePoblacionReal:
         assert error.proyectadas == (VENTANA_ANTERIOR,)
         assert error.sin_intentar == (VENTANA_INTERMEDIA, VENTANA)
         assert error.rango_intentado_entero is False
+
+    def test_un_dia_entero_en_cuarentena_llamado_solo_para_con_su_resumen_y_sus_filas(
+        self, conn, dsn_contenedor
+    ):
+        """Diseño T1 §2.10: para BOE, un día entero en cuarentena lanza
+        `DiaEnteroEnCuarentena` con su `resumen`, y sus filas de cuarentena
+        ya están confirmadas. La proyección programada de T2 llama un día por
+        vez y lee de aquí la causa y lo escrito."""
+        _cargar_rango(conn, {VENTANA_ANTERIOR: None})
+
+        with pytest.raises(proyeccion_boe.DiaEnteroEnCuarentena) as excinfo:
+            proyeccion_boe.proyectar(conn, RANGO_DESDE, RANGO_DESDE)
+
+        assert excinfo.value.rango_intentado_entero is True
+        assert excinfo.value.resumen["contratos"] == 0
+        # Confirmadas: las ve otra conexión, que no comparte la transacción.
+        otra = conectar(dsn_de_la_base(dsn_contenedor, conn.info.dbname))
+        try:
+            with otra.cursor() as cur:
+                cur.execute(
+                    "SELECT count(*) FROM contrato_cuarentena WHERE resuelta_en IS NULL"
+                )
+                assert cur.fetchone()[0] == FORMALIZACIONES_DEL_DIA
+        finally:
+            otra.close()
 
     def test_y_las_dos_ventanas_que_no_se_intentaron_no_tienen_ni_un_contrato(self, conn):
         """Lo que la guarda **sí** puede hacer: dejar de escribir. Lo que no

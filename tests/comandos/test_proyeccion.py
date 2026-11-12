@@ -2189,6 +2189,15 @@ class TestProyectarRangoDeVentanas:
         assert resumen["nuevas"] == 291
         assert resumen["leidos"] == 291
 
+    def test_un_rango_sin_fallos_trae_los_motivos_de_fallo_vacios(self, conn):
+        _cargar_fixture_en_l0(conn)
+        _cargar_taxonomia_instrumentos(conn)
+
+        resumen = proyectar(conn, date(2026, 9, 3), date(2026, 9, 4))
+
+        assert resumen["fallos"] == 0
+        assert resumen["motivos_de_fallo"] == {}
+
     def test_rango_al_reves_lanza(self, conn):
         with pytest.raises(ValueError):
             proyectar(conn, date(2026, 9, 5), date(2026, 9, 3))
@@ -2453,6 +2462,8 @@ class TestTasaDeCuarentenaSobreLaVentana:
         assert resumen["fallos"] == 1
         assert resumen["ventanas_con_fallo"] == [VENTANA]
         assert resumen["ventanas"] == 1  # el 2026-09-04, que L0 no sostiene
+        assert list(resumen["motivos_de_fallo"]) == [VENTANA]
+        assert resumen["motivos_de_fallo"][VENTANA].startswith("CuarentenaExcesiva: ")
 
 
 #: **Las cinco tasas de cuarentena que este repositorio ha medido sobre
@@ -3113,6 +3124,10 @@ class TestElParteDeUnaCorridaParada:
             "sustituidas": 0,
             "fallos": 2,
             "ventanas_con_fallo": list(self.FALLIDAS),
+            "motivos_de_fallo": {
+                ventana: f"LoteVacio: {ventana}: L1 sostiene lo que L0 ya no trae"
+                for ventana in self.FALLIDAS
+            },
         }
 
     def test_main_imprime_el_parte_parcial_entero_y_no_la_palabra_None(
@@ -3402,6 +3417,26 @@ class TestLaCuotaDeRangoSobrePoblacionReal:
         assert resumen["leidos"] == 291
         assert resumen["cuarentenados"] == 289
         assert len(concesiones_versionadas.cuarentena_pendiente(conn, ventana=VENTANA)) == 289
+
+    def test_una_llamada_de_un_dia_no_alcanza_la_cuota_de_rango(self, conn):
+        """Diseño T1 §1.11 y §2.10: la proyección programada de T2 proyecta un
+        día por llamada, y con un solo día la cuota de rango no puede
+        dispararse (`MINIMO_DE_VENTANAS_PARA_JUZGAR_EL_RANGO = 2`).
+
+        La población es la misma que para el rango de arriba, que sí lanza
+        `CuotaDeCuarentenaDeRangoExcedida` sobre estos mismos días: el día real
+        al 89,01 %, por debajo de `UMBRAL_CUARENTENA`. Llamado solo, el día
+        se confirma, el resumen sale sin fallos y sus filas quedan escritas."""
+        _cargar_dia_real_de_2025_en_l0(conn)
+        _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
+
+        resumen = proyectar(conn, date(2025, 11, 20), date(2025, 11, 20))
+
+        assert resumen["fallos"] == 0
+        assert resumen["ventanas"] == 1
+        assert resumen["cuarentenados"] == CUARENTENA_REAL_SIN_SUBVENCION
+        vigentes = concesiones_versionadas.vigentes(conn, ventana=VENTANA_REAL_2025)
+        assert len(vigentes) == ORGANIZACIONES_REALES_2025 - CUARENTENA_REAL_SIN_SUBVENCION
 
     def test_control_positivo_el_mismo_dia_con_la_taxonomia_completa_entra_entero(self, conn):
         """**Cara 2.** La misma población, el mismo rango, la taxonomía
