@@ -1,8 +1,10 @@
-"""El almacén: un módulo por tabla (o par L0/L1), más `conexion` y
-`migraciones` como infraestructura del paquete.
+"""El almacén: un módulo por tabla (o par L0/L1), más `conexion`,
+`migraciones`, `cerrojo` y `escritura` como infraestructura del paquete.
 
-Capa `db/`: aquí vive el SQL de cada store. Nada de aquí abre la conexión ni
-aplica migraciones por su cuenta -- eso es de `comandos/`.
+Capa `db/`: aquí vive el SQL de cada store. Ningún store abre la conexión ni
+aplica migraciones: eso lo decide el `_main` de un comando de `comandos/`, que
+abre con `conexion.conectar` para leer o con `escritura.abrir` para escribir
+(esta toma el cerrojo de corrida y aplica las migraciones pendientes).
 
 Invariantes:
 - Importa `dominio/` y, hoy, `fuentes/` y `red/` (los stores que paginan);
