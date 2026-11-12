@@ -60,6 +60,7 @@ import socket
 import re
 import string
 import warnings
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
@@ -1176,7 +1177,12 @@ class TestSinRedEstructural:
         assert publicas, entidades.__name__
         for nombre, funcion in sorted(publicas.items()):
             parametros = list(inspect.signature(funcion).parameters)
-            assert parametros == ["conn"], (nombre, parametros)
+            # La lista de organismos `Q` lleva además su listón (`minimo`, un
+            # `Decimal`): un número, no un cliente ni una sesión.
+            esperados = (
+                ["conn", "minimo"] if nombre == "organismos_q_sin_clasificar" else ["conn"]
+            )
+            assert parametros == esperados, (nombre, parametros)
         assert list(inspect.signature(comando_entidades._main).parameters) == []
 
 
@@ -2665,3 +2671,65 @@ class TestLaFraseDeSinTipo:
             cur.execute("SELECT count(*) FROM entidad")
             (todas,) = cur.fetchone()
         assert f"sin tipo de entidad: {cuota.numerador}/{todas} = " not in salida
+
+
+# --- organismos Q sin tipo (unidad T1b, tarea 8) ------------------------------
+#
+# Tres NIF `Q` sintéticos y declarados. `Q2826004J` y `Q2826005B` no están en
+# ningún CSV curado, así que salen `sin_clasificar`; `Q2866001G` (Cruz Roja) sí
+# está en la lista curada y sale `sin_animo_lucro`: es el `Q` ya tipado, sin
+# tocar la tabla a mano.
+
+_Q_MILLON = "Q2826004J"
+_Q_POR_DEBAJO = "Q2826005B"
+_Q_TIPADO = "Q2866001G"
+
+
+def _con_tres_q(conn):
+    base = _concesiones(F_UTE)[0]
+
+    def q(i, nif, nombre, importe, fecha, idp):
+        return _fila(
+            base, i, nif_beneficiario=nif,
+            beneficiario_raw=f"{nif} {nombre}",
+            id_persona=base.id_persona + idp * 1_000_000,
+            # `importe` igual a la ayuda: así la bandera `ayuda_supera_importe`
+            # de la fila base sigue siendo coherente (CHECK de `concesion`).
+            importe=Decimal(importe),
+            ayuda_equivalente=Decimal(importe),
+            ayuda_supera_importe=False,
+            fecha_concesion=fecha,
+        )
+
+    _sembrar(
+        conn,
+        [
+            # El millón exacto, en dos filas: la suma es lo que se compara.
+            q(201, _Q_MILLON, "AYUNTAMIENTO DE PRUEBA (SINTETICO)", "600000.00", date(2025, 3, 20), 201),
+            q(202, _Q_MILLON, "AYUNTAMIENTO DE PRUEBA (SINTETICO)", "400000.00", date(2025, 2, 5), 201),
+            q(203, _Q_POR_DEBAJO, "CONSORCIO DE PRUEBA (SINTETICO)", "999999.99", date(2025, 4, 1), 203),
+            q(204, _Q_TIPADO, "FUNDACION TIPADA DE PRUEBA (SINTETICA)", "2000000.00", date(2025, 5, 1), 204),
+        ],
+    )
+    entidades.proyectar_entidades(conn)
+    assert _tipo(conn, _Q_MILLON) == "sin_clasificar"
+    assert _tipo(conn, _Q_POR_DEBAJO) == "sin_clasificar"
+    assert _tipo(conn, _Q_TIPADO) != "sin_clasificar"
+
+
+class TestOrganismosQSinClasificar:
+    def test_lista_el_q_sin_tipo_desde_un_millon_y_no_el_de_debajo_ni_el_tipado(self, conn):
+        _con_tres_q(conn)
+        assert [o.nif for o in entidades.organismos_q_sin_clasificar(conn)] == [_Q_MILLON]
+        [organismo] = entidades.organismos_q_sin_clasificar(conn)
+        assert organismo.ayuda_equivalente == Decimal("1000000.00")
+        assert organismo.desde == "2025-02"
+        assert organismo.nombre_observado == "AYUNTAMIENTO DE PRUEBA (SINTETICO)"
+        assert not organismo.nombre_observado.startswith(_Q_MILLON)
+        assert entidades.MINIMO_AYUDA_Q == Decimal("1000000")
+
+    def test_con_un_minimo_menor_salen_los_dos_sin_tipo_el_de_mas_dinero_primero(self, conn):
+        _con_tres_q(conn)
+        lista = entidades.organismos_q_sin_clasificar(conn, minimo=Decimal("999999.99"))
+        assert [o.nif for o in lista] == [_Q_MILLON, _Q_POR_DEBAJO]
+        assert lista[0].ayuda_equivalente > lista[1].ayuda_equivalente

@@ -1044,6 +1044,52 @@ def cuota_de_dinero_sin_clasificar(conn: psycopg.Connection) -> Cuota:
     return Cuota(numerador, denominador, POBLACION_DINERO_CON_ENTIDAD)
 
 
+#: El listón de la lista de organismos `Q` sin tipar del paso 8 de
+#: `carga-de-meses.md`: un millón de euros de `ayuda_equivalente` vigente.
+MINIMO_AYUDA_Q = Decimal("1000000")
+
+
+class OrganismoSinTipo(NamedTuple):
+    """Un NIF `Q` (organismo público) sin `tipo_entidad`, con el nombre que
+    observó la fuente (sin el NIF delante), el primer mes en que se le
+    concedió algo (`AAAA-MM`, el que cita la `nota` del CSV) y su
+    `ayuda_equivalente` vigente."""
+
+    nif: str
+    nombre_observado: str
+    desde: str
+    ayuda_equivalente: Decimal
+
+
+def organismos_q_sin_clasificar(
+    conn: psycopg.Connection, *, minimo: Decimal = MINIMO_AYUDA_Q
+) -> list[OrganismoSinTipo]:
+    """Los NIF `Q` que siguen `sin_clasificar` y suman al menos `minimo` de
+    `ayuda_equivalente` vigente, de más a menos dinero y por NIF en el empate.
+    Transacción: del llamante. No escribe ni sale a la red.
+
+    Es la consulta del paso 8 de `carga-de-meses.md`, que ahora cita esta
+    función. Los organismos siguen `sin_clasificar`: tipar uno sigue siendo una
+    persona editando el CSV (diseño T1 §2.12, R3). Por qué se ordena en Python:
+    `ORDER BY` depende de la colación de la base."""
+    with conn.cursor() as cur:
+        cur.execute(
+            sql.SQL(
+                "SELECT e.nif, "
+                "       regexp_replace(e.nombre_preferido, '^' || e.nif || ' ', ''), "
+                "       to_char(min(c.fecha_concesion), 'YYYY-MM'), "
+                "       sum(c.ayuda_equivalente) "
+                "FROM {c} c JOIN {e} e ON e.nif = c.nif_beneficiario "
+                "WHERE c.valid_to IS NULL AND e.tipo_entidad = %s AND e.forma_juridica = 'Q' "
+                "GROUP BY e.nif, e.nombre_preferido "
+                "HAVING sum(c.ayuda_equivalente) >= %s"
+            ).format(c=sql.Identifier(_TABLA_CONCESION), e=sql.Identifier(_TABLA_ENTIDAD)),
+            (SIN_CLASIFICAR, minimo),
+        )
+        filas = [OrganismoSinTipo(*fila) for fila in cur.fetchall()]
+    return sorted(filas, key=lambda o: (-o.ayuda_equivalente, o.nif))
+
+
 # --- la proyección ------------------------------------------------------------
 
 
