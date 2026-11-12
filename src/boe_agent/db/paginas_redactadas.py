@@ -529,6 +529,26 @@ def tiene_observaciones(
     return existe
 
 
+def ventanas_tocadas(conn: psycopg.Connection, *, desde: datetime) -> list[str]:
+    """Las ventanas de BDNS con alguna página guardada en L0 desde `desde`
+    (incluido), en orden. `desde` lleva zona: uno sin ella se leería en la
+    zona de la sesión. Transacción: del llamante. No sale a la red.
+
+    Por qué basta `fetched_at`: `guardar_pagina` sólo escribe cuando cambió el
+    contenido, los descartes o el total declarado, así que una ventana sin
+    página nueva no puede proyectarse distinto. El error va hacia más días,
+    nunca hacia menos (diseño T1 §1.7 y §2.10, DT1-11)."""
+    with conn.cursor() as cur:
+        cur.execute(
+            sql.SQL(
+                "SELECT DISTINCT ventana FROM {t} "
+                "WHERE fuente = %s AND endpoint = %s AND fetched_at >= %s"
+            ).format(t=sql.Identifier(TABLA)),
+            (FUENTE_BDNS, bdns.ENDPOINT_CONCESIONES, desde),
+        )
+        return sorted(fila[0] for fila in cur.fetchall())
+
+
 class _FilaVigenteConContenido(NamedTuple):
     """Una fila del recorte vigente, con nombre y no por posición, con
     todas las columnas -- la forma que devuelve `_recorte_vigente` cuando

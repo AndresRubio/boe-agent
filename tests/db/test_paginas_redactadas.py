@@ -140,6 +140,7 @@ def _guardar(
     source_url=SOURCE_URL,
     page_size=200,
     total_elements=None,
+    ventana=VENTANA,
 ):
     """`total_elements` por defecto es lo que trajo esta página: en los
     tests de una sola página la ventana entera cabe en ella, que es lo que
@@ -148,7 +149,7 @@ def _guardar(
         conn,
         fuente=paginas_redactadas.FUENTE_BDNS,
         endpoint=bdns.ENDPOINT_CONCESIONES,
-        ventana=VENTANA,
+        ventana=ventana,
         page_size=page_size,
         pagina=pagina,
         total_elements=(
@@ -2135,3 +2136,27 @@ class TestRecorteVigenteTiposDeFila:
         assert isinstance(recorte.filas[0], paginas_redactadas._FilaVigenteSinContenido)
         with pytest.raises(AttributeError):
             _ = recorte.filas[0].contenido
+
+
+def _instante(conn):
+    """El reloj de la base, en una transacción propia que se cierra: la
+    siguiente escritura empieza después y su `now()` es posterior."""
+    (ahora,) = conn.execute("SELECT clock_timestamp()").fetchone()
+    conn.rollback()
+    return ahora
+
+
+class TestVentanasTocadas:
+    def test_ventanas_tocadas_ve_el_dia_repaginado_y_no_el_identico(self, conn):
+        dia_a, dia_b = "2025-03-12", "2025-03-13"
+        antes = _instante(conn)
+        _guardar(conn, [UNA_ORGANIZACION], ventana=dia_a)
+        _guardar(conn, [UNA_ORGANIZACION], ventana=dia_b)
+        desde = _instante(conn)
+
+        cambiada = {**UNA_ORGANIZACION, "importe": 99.0}
+        assert _guardar(conn, [cambiada], ventana=dia_a) == "modificada"
+        assert _guardar(conn, [UNA_ORGANIZACION], ventana=dia_b) == "sin_cambios"
+
+        assert paginas_redactadas.ventanas_tocadas(conn, desde=desde) == [dia_a]
+        assert paginas_redactadas.ventanas_tocadas(conn, desde=antes) == [dia_a, dia_b]

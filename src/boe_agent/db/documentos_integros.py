@@ -12,6 +12,7 @@ identificador propio y no lleva ninguno de los dos.
 """
 
 import hashlib
+from datetime import datetime
 
 import psycopg
 
@@ -144,6 +145,22 @@ def documentos_de(
             (fuente, endpoint, ventana),
         )
         return {f[0] for f in cur.fetchall()}
+
+
+def ventanas_tocadas(conn, *, desde: datetime) -> list[str]:
+    """Las ventanas del BOE con algún documento (sumario o anuncio) guardado
+    en L0 desde `desde` (incluido), en orden. `desde` lleva zona.
+    Transacción: del llamante. No sale a la red.
+
+    Por qué basta `fetched_at`: `guardar_documento` no escribe nada si el
+    documento es idéntico byte a byte a su última observación (diseño T1 §1.7
+    y §2.10, DT1-11)."""
+    with conn.cursor() as cur:
+        cur.execute(
+            f"SELECT DISTINCT ventana FROM {TABLA} WHERE fuente = %s AND fetched_at >= %s",
+            (FUENTE_BOE, desde),
+        )
+        return sorted(fila[0] for fila in cur.fetchall())
 
 
 def anuncios_de(conn, ventana: str, *, fuente: str = FUENTE_BOE) -> list[tuple]:
