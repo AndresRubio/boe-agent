@@ -25,6 +25,7 @@ import psycopg
 import pytest
 
 from tests.apoyo import servidor_concesiones
+from tests.apoyo.conexiones import ConexionQueNoSeCierra, abrir_sin_cerrojo
 from tests.apoyo.registro import capturado
 # `cliente_con` vive en test_bdns.py y `EspiaSQL` en test_l0.py; se
 # importan en vez de copiarse por el mismo motivo que test_l0 importa el
@@ -918,30 +919,14 @@ class TestCLI:
             barrido._main()
 
 
-class ConexionQueNoSeCierra:
-    """La conexión que ve el CLI en los tests.
-
-    `_main` cierra la conexión que abre -- tiene que hacerlo --, pero el
-    test necesita seguir leyendo la base después para comprobar qué quedó
-    escrito. Este envoltorio ignora `close()` y delega todo lo demás; la
-    fixture `conexion_bd` cierra la de verdad al terminar."""
-
-    def __init__(self, conn):
-        self._conn = conn
-
-    def __getattr__(self, nombre):
-        return getattr(self._conn, nombre)
-
-    def close(self) -> None:
-        pass
-
-
 def _preparar_cli(monkeypatch, conn, fuente: FuenteFalsa, desde: str, hasta: str):
     """Sustituye lo que el CLI va a buscar por su cuenta: la conexión, el
-    cliente HTTP y los argumentos."""
+    cliente HTTP y los argumentos. Parchea las dos formas de abrir: `abrir`
+    para el modo que barre y `conectar` para `--completitud`."""
     cliente = barrido.Cliente(
         transport=httpx.MockTransport(fuente.handler), reintentos=1
     )
+    monkeypatch.setattr(barrido, "abrir", abrir_sin_cerrojo(conn))
     monkeypatch.setattr(barrido, "conectar", lambda: ConexionQueNoSeCierra(conn))
     monkeypatch.setattr(barrido, "Cliente", lambda *a, **k: cliente)
     monkeypatch.setattr("sys.argv", ["barrido", desde, hasta])

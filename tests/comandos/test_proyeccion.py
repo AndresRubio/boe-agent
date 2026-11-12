@@ -41,6 +41,7 @@ import psycopg
 import pytest
 
 from tests.apoyo import servidor_concesiones
+from tests.apoyo.conexiones import abrir_sin_cerrojo
 from tests.apoyo.registro import capturado
 
 from boe_agent.comandos import proyeccion
@@ -2193,21 +2194,6 @@ class TestProyectarRangoDeVentanas:
             proyectar(conn, date(2026, 9, 5), date(2026, 9, 3))
 
 
-class ConexionQueNoSeCierra:
-    """La conexión que ve el CLI en los tests: `_main` cierra la que abre,
-    pero el test necesita seguir leyendo la base después. Copiado de
-    `tests/comandos/test_barrido.py`, mismo motivo."""
-
-    def __init__(self, conn):
-        self._conn = conn
-
-    def __getattr__(self, nombre):
-        return getattr(self._conn, nombre)
-
-    def close(self):
-        pass
-
-
 @pytest.mark.db
 class TestCLI:
     """El punto de entrada. Un script, no un CLI, igual que
@@ -2215,7 +2201,7 @@ class TestCLI:
 
     def test_sin_los_dos_argumentos_ni_el_flag_no_hace_nada(self, monkeypatch):
         """Los argumentos se validan **antes** de conectar. Sin el doble de
-        `conectar`, una validación que se moviera detrás conectaría a la base
+        `abrir`, una validación que se moviera detrás conectaría a la base
         de `BOE_AGENT_DSN` -- la que exporte la shell, quizá la de 5433 -- y
         le aplicaría las migraciones; con él, el test cae sin tocar nada.
         Mismo doble que `tests/comandos/test_proyeccion_boe.py`."""
@@ -2223,7 +2209,7 @@ class TestCLI:
         def no_conectar():
             raise AssertionError("no debería haber conectado")
 
-        monkeypatch.setattr(proyeccion, "conectar", no_conectar)
+        monkeypatch.setattr(proyeccion, "abrir", no_conectar)
         monkeypatch.setattr("sys.argv", ["proyeccion", VENTANA])
         with pytest.raises(SystemExit):
             proyeccion._main()
@@ -2231,7 +2217,7 @@ class TestCLI:
     def test_sale_con_cero_cuando_ninguna_ventana_falla(self, conn, monkeypatch):
         _cargar_fixture_en_l0(conn)
         _cargar_taxonomia_instrumentos(conn)
-        monkeypatch.setattr(proyeccion, "conectar", lambda: ConexionQueNoSeCierra(conn))
+        monkeypatch.setattr(proyeccion, "abrir", abrir_sin_cerrojo(conn))
         monkeypatch.setattr("sys.argv", ["proyeccion", VENTANA, VENTANA])
 
         proyeccion._main()  # no lanza SystemExit: el código de salida es 0
@@ -2240,7 +2226,7 @@ class TestCLI:
 
     def test_sale_con_codigo_no_cero_cuando_alguna_ventana_falla(self, conn, monkeypatch, capsys):
         _sembrar_vigente(conn, id_=900000003, fecha_concesion=date(2026, 9, 6), ventana="2026-09-06")
-        monkeypatch.setattr(proyeccion, "conectar", lambda: ConexionQueNoSeCierra(conn))
+        monkeypatch.setattr(proyeccion, "abrir", abrir_sin_cerrojo(conn))
         monkeypatch.setattr("sys.argv", ["proyeccion", "2026-09-06", "2026-09-06"])
 
         with pytest.raises(SystemExit) as excinfo:
@@ -2254,7 +2240,7 @@ class TestCLI:
         _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
         proyectar_ventana(conn, ventana=VENTANA)
         _cargar_taxonomia_instrumentos(conn)
-        monkeypatch.setattr(proyeccion, "conectar", lambda: ConexionQueNoSeCierra(conn))
+        monkeypatch.setattr(proyeccion, "abrir", abrir_sin_cerrojo(conn))
         monkeypatch.setattr("sys.argv", ["proyeccion", "--reprocesar-cuarentena"])
 
         proyeccion._main()
@@ -2830,8 +2816,7 @@ def _main_con_plan(monkeypatch, plan, desde: str, hasta: str) -> SystemExit:
     de `_plan_de_ventanas`, sin base y sin migraciones. Devuelve el
     `SystemExit` con el que sale."""
     _plan_de_ventanas(monkeypatch, plan)
-    monkeypatch.setattr(proyeccion, "conectar", lambda: _ConexionDePapel())
-    monkeypatch.setattr(proyeccion, "aplicar", lambda conn, directorio: None)
+    monkeypatch.setattr(proyeccion, "abrir", lambda: _ConexionDePapel())
     monkeypatch.setattr("sys.argv", ["proyeccion", desde, hasta])
 
     with pytest.raises(SystemExit) as excinfo:
@@ -3451,7 +3436,7 @@ class TestLaCuotaDeRangoSobrePoblacionReal:
         _cargar_dia_real_de_2025_en_l0(conn)
         _cargar_taxonomia_instrumentos(conn, excluir_ids=frozenset({ID_INSTRUMENTO_SUBVENCION}))
         conn.commit()
-        monkeypatch.setattr(proyeccion, "conectar", lambda: ConexionQueNoSeCierra(conn))
+        monkeypatch.setattr(proyeccion, "abrir", abrir_sin_cerrojo(conn))
         monkeypatch.setattr("sys.argv", ["proyeccion", "2025-11-20", "2025-11-30"])
 
         with pytest.raises(SystemExit) as excinfo:

@@ -44,7 +44,9 @@ cola procesar bdns --maximo N  2> "$TMPDIR/cola-bdns.jsonl"
 cola procesar boe  --maximo N  2> "$TMPDIR/cola-boe.jsonl"
 ```
 
-The two `procesar` runs can go in parallel: different servers and separate queue rows. In §76,
+Run the two `procesar` one after the other: every writing command takes the run lock, so a second
+one started while the first runs exits 3 (since unit T1b, design T1 §2.8). §78's load would have
+taken about 2 h 54 min plus 2 h 28 min in sequence. In §76,
 122 days took about 15.5 min for BDNS and about 80 min for BOE, which the client paces at about
 one request per second. In §78, 184 days took about 2 h 54 min for BDNS, most of it four large days
 in November and December, and about 2 h 28 min for BOE. Each day writes one `cola.trabajo` event to stderr with its `estado` and

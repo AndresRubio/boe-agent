@@ -15,8 +15,7 @@ Invariantes:
 Spec: `docs/superpowers/specs/2026-09-25-unidad-p5b-ruta-design.md` (DP5b-6).
 """
 
-from boe_agent.db.conexion import conectar
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from boe_agent.db.escritura import abrir
 from boe_agent.db.rutas import ResultadoRutas, clasificar_rutas
 
 
@@ -40,17 +39,18 @@ def _informar(resultado: ResultadoRutas) -> None:
 
 def _main() -> None:
     """Aplica las migraciones pendientes, clasifica contra la base de
-    `BOE_AGENT_DSN`, confirma e imprime. Cierra siempre la conexión.
+    `BOE_AGENT_DSN`, confirma e imprime. Cierra siempre la conexión. Antes de
+    aplicar toma el cerrojo de corrida; si otra corrida lo tiene, el comando
+    sale con 3 (`registro.correr`).
 
-    Transacción: dos, como `comandos/convocantes.py`. `aplicar` confirma por
-    dentro; la de la clasificación la confirma este script.
+    Transacción: dos, como `comandos/convocantes.py`. `escritura.abrir`
+    confirma por dentro; la de la clasificación la confirma este script.
 
     Por qué aplica migraciones: escribe en `ruta_convocatoria`, que es de
     `0027`. Correrlo contra la base de desarrollo congela esa migración, y
     por eso es decisión del dueño, no de quien construye."""
-    conn = conectar()
+    conn = abrir()
     try:
-        aplicar(conn, DIRECTORIO_POR_DEFECTO)
         resultado = clasificar_rutas(conn)
         conn.commit()
         _informar(resultado)

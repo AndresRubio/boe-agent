@@ -73,6 +73,7 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 import psycopg
 import pytest
+from tests.apoyo.conexiones import abrir_sin_cerrojo
 from tests.apoyo.escaner_red import nombres_de_red_importados
 from pytest_bdd import given, parsers, scenarios, then, when
 
@@ -279,20 +280,6 @@ def _otra_conexion(dsn_contenedor: str, conn) -> psycopg.Connection:
     return conectar(urlunsplit(partes._replace(path=f"/{conn.info.dbname}")))
 
 
-class _ConexionQueNoSeCierra:
-    """La conexión que ve el CLI: `_main` cierra la que abre, y el
-    escenario necesita seguir leyendo la base después."""
-
-    def __init__(self, conn):
-        self._conn = conn
-
-    def __getattr__(self, nombre):
-        return getattr(self._conn, nombre)
-
-    def close(self):
-        pass
-
-
 @pytest.fixture
 def conn(conexion_bd):
     """Conexión con las migraciones ya aplicadas (0001..0008) -- mismo
@@ -472,13 +459,11 @@ def _corre_el_cli(contexto, monkeypatch, capsys):
     verdad: aplica migraciones, proyecta y **confirma** -- el CLI es el
     llamante, y la transacción es del llamante.
 
-    `migraciones.aplicar` termina con un `rollback()` deliberado, así que
-    lo sembrado tiene que estar confirmado antes o desaparece bajo los
-    pies de la proyección."""
+    `migraciones.aplicar`, que corre dentro de `abrir`, termina con un
+    `rollback()` deliberado, así que lo sembrado tiene que estar confirmado
+    antes o desaparece bajo los pies de la proyección."""
     contexto["conn"].commit()
-    monkeypatch.setattr(
-        comando_entidades, "conectar", lambda: _ConexionQueNoSeCierra(contexto["conn"])
-    )
+    monkeypatch.setattr(comando_entidades, "abrir", abrir_sin_cerrojo(contexto["conn"]))
     comando_entidades._main()
     contexto["salida"] = capsys.readouterr().out
 

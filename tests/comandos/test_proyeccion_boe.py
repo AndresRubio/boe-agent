@@ -159,8 +159,7 @@ class TestLaLineaDeOrdenes:
     recorre en verde."""
 
     def _correr(self, conn, monkeypatch, capsys, ventana=VENTANA):
-        monkeypatch.setattr(proyeccion_boe, "conectar", lambda: conn)
-        monkeypatch.setattr(proyeccion_boe, "aplicar", lambda *a, **k: None)
+        monkeypatch.setattr(proyeccion_boe, "abrir", lambda: conn)
         monkeypatch.setattr(proyeccion_boe.sys, "argv",
                             ["proyeccion_boe", ventana])
         codigo: int | str | None = 0
@@ -700,8 +699,7 @@ def _plan_de_ventanas(monkeypatch, plan: dict) -> None:
 
 def _main_con_plan(monkeypatch, plan, desde: str, hasta: str) -> SystemExit:
     _plan_de_ventanas(monkeypatch, plan)
-    monkeypatch.setattr(proyeccion_boe, "conectar", lambda: _ConexionDePapel())
-    monkeypatch.setattr(proyeccion_boe, "aplicar", lambda conn, directorio: None)
+    monkeypatch.setattr(proyeccion_boe, "abrir", lambda: _ConexionDePapel())
     monkeypatch.setattr("sys.argv", ["proyeccion_boe", desde, hasta])
 
     with pytest.raises(SystemExit) as excinfo:
@@ -994,8 +992,7 @@ class TestElParteDeUnaCorridaParada:
         dias = _dias(date(2025, 1, 1), date(2025, 1, 5))
         plan = {dia: _resultado(dia, FORMALIZACIONES_DEL_DIA, 0) for dia in dias}
         _plan_de_ventanas(monkeypatch, plan)
-        monkeypatch.setattr(proyeccion_boe, "conectar", lambda: _ConexionDePapel())
-        monkeypatch.setattr(proyeccion_boe, "aplicar", lambda conn, directorio: None)
+        monkeypatch.setattr(proyeccion_boe, "abrir", lambda: _ConexionDePapel())
         monkeypatch.setattr("sys.argv", ["proyeccion_boe", dias[0], dias[-1]])
 
         proyeccion_boe._main()  # no sale con SystemExit ninguno
@@ -1488,8 +1485,7 @@ class TestInformarEsLaTerceraGuarda:
 @pytest.mark.db
 class TestLaLineaDeOrdenesDeUnRango:
     def _correr(self, conn, monkeypatch, capsys, desde: str, hasta: str):
-        monkeypatch.setattr(proyeccion_boe, "conectar", lambda: conn)
-        monkeypatch.setattr(proyeccion_boe, "aplicar", lambda *a, **k: None)
+        monkeypatch.setattr(proyeccion_boe, "abrir", lambda: conn)
         monkeypatch.setattr(proyeccion_boe.sys, "argv", ["proyeccion_boe", desde, hasta])
         codigo: int | str | None = 0
         try:
@@ -1546,8 +1542,7 @@ class TestLaLineaDeOrdenesDeUnRango:
         """El camino de la unidad 8, intacto: dos argumentos son un rango, uno
         es una ventana, y la salida de la ventana no cambia."""
         _cargar_l0(conn)
-        monkeypatch.setattr(proyeccion_boe, "conectar", lambda: conn)
-        monkeypatch.setattr(proyeccion_boe, "aplicar", lambda *a, **k: None)
+        monkeypatch.setattr(proyeccion_boe, "abrir", lambda: conn)
         monkeypatch.setattr(proyeccion_boe.sys, "argv", ["proyeccion_boe", VENTANA])
         proyeccion_boe._main()
 
@@ -1572,7 +1567,7 @@ class TestElUsoDeLaLineaDeOrdenes:
         def no_conectar():
             raise AssertionError("no debería haber conectado")
 
-        monkeypatch.setattr(proyeccion_boe, "conectar", no_conectar)
+        monkeypatch.setattr(proyeccion_boe, "abrir", no_conectar)
         monkeypatch.setattr(proyeccion_boe.sys, "argv", argv)
         with pytest.raises(SystemExit) as excinfo:
             proyeccion_boe._main()
@@ -1582,7 +1577,7 @@ class TestElUsoDeLaLineaDeOrdenes:
         def no_conectar():
             raise AssertionError("no debería haber conectado")
 
-        monkeypatch.setattr(proyeccion_boe, "conectar", no_conectar)
+        monkeypatch.setattr(proyeccion_boe, "abrir", no_conectar)
         monkeypatch.setattr(proyeccion_boe.sys, "argv", ["proyeccion_boe"])
         with pytest.raises(SystemExit):
             proyeccion_boe._main()
@@ -2894,8 +2889,7 @@ class TestUnDiaVacioPorLaFuente:
         assert resumen["formalizaciones"] == 2 * FORMALIZACIONES_DEL_DIA
 
     def _correr(self, conn, monkeypatch, capsys, *argumentos: str):
-        monkeypatch.setattr(proyeccion_boe, "conectar", lambda: conn)
-        monkeypatch.setattr(proyeccion_boe, "aplicar", lambda *a, **k: None)
+        monkeypatch.setattr(proyeccion_boe, "abrir", lambda: conn)
         monkeypatch.setattr(proyeccion_boe.sys, "argv", ["proyeccion_boe", *argumentos])
         codigo: int | str | None = 0
         try:

@@ -13,9 +13,8 @@ Invariantes:
 Spec: `docs/superpowers/specs/storage/03-entidades.md`.
 """
 
-from boe_agent.db.conexion import conectar
 from boe_agent.db.entidades import ResultadoEntidades, proyectar_entidades
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from boe_agent.db.escritura import abrir
 
 
 def _informar(resultado: ResultadoEntidades) -> None:
@@ -64,16 +63,16 @@ def _main() -> None:
     la base configurada en `BOE_AGENT_DSN`, confirma e imprime el reparto.
     Cierra siempre la conexión. Un script, no un CLI: sin argparse y sin
     opciones, y sin rango de fechas porque la proyección es de toda la tabla
-    vigente.
+    vigente. Antes de aplicar toma el cerrojo de corrida; si otra corrida lo
+    tiene, el comando sale con 3 (`registro.correr`).
 
-    Transacción: **dos**, no una. `migraciones.aplicar` commitea por dentro;
+    Transacción: **dos**, no una. `escritura.abrir` commitea por dentro;
     la de la proyección es de este script, que la confirma aquí.
 
     Por qué el orden es ése: una migración confirmada antes de una proyección
     fallida deja el esquema puesto y la dimensión intacta."""
-    conn = conectar()
+    conn = abrir()
     try:
-        aplicar(conn, DIRECTORIO_POR_DEFECTO)
         resultado = proyectar_entidades(conn)
         conn.commit()
         _informar(resultado)

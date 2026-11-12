@@ -39,8 +39,7 @@ from typing import NamedTuple, NoReturn
 from boe_agent.db import contratos as db_contratos
 from boe_agent.db import documentos_integros as docs
 from boe_agent.db import observaciones_boe
-from boe_agent.db.conexion import conectar
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from boe_agent.db.escritura import abrir
 from boe_agent.dominio.calendario import dias_del_rango
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.parseo import anuncios
@@ -1095,7 +1094,9 @@ def _main() -> None:
         python -m boe_agent.comandos.proyeccion_boe AAAA-MM-DD AAAA-MM-DD
 
     Por qué: los argumentos se validan **antes** de conectar, para que un uso
-    incorrecto salga con un mensaje de ayuda sin haber tocado la base."""
+    incorrecto salga con un mensaje de ayuda sin haber tocado la base. Después
+    toma el cerrojo de corrida y aplica las migraciones pendientes; si otra
+    corrida tiene el cerrojo, el comando sale con 3 (`registro.correr`)."""
     if len(sys.argv) not in (2, 3):
         print("uso: python -m boe_agent.comandos.proyeccion_boe AAAA-MM-DD "
               "[AAAA-MM-DD]",
@@ -1105,9 +1106,8 @@ def _main() -> None:
         desde = date.fromisoformat(sys.argv[1])
         hasta = date.fromisoformat(sys.argv[2])
 
-    conn = conectar()
+    conn = abrir()
     try:
-        aplicar(conn, DIRECTORIO_POR_DEFECTO)
         # Los dos caminos leen la cuarentena **con la conexión viva** y sólo
         # después imprimen y salen: el `finally` cierra, también en el camino
         # del `SystemExit`.

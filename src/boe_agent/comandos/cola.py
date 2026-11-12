@@ -55,12 +55,8 @@ from boe_agent.comandos import barrido, barrido_boe, cobertura
 from boe_agent.db import cola, conteos
 from boe_agent.db import observaciones_boe as obs
 from boe_agent.db.conexion import conectar
-from boe_agent.db.migraciones import (
-    DIRECTORIO_POR_DEFECTO,
-    EsquemaIncompleto,
-    aplicar,
-    exigir_tablas,
-)
+from boe_agent.db.escritura import abrir
+from boe_agent.db.migraciones import EsquemaIncompleto, exigir_tablas
 from boe_agent.dominio.calendario import describir, dias_del_rango, hoy_en_madrid
 from boe_agent.dominio.errores import ParadaDura
 from boe_agent.red.cliente import Cliente, Parada, RespuestaInvalida
@@ -669,8 +665,10 @@ def _main() -> None:
     """Punto de entrada contra la base configurada en `BOE_AGENT_DSN`.
 
     `encolar`, `procesar`, `reabrir` y `rebarrer` aplican las migraciones
-    pendientes: escriben, y el esquema que necesitan es suyo de crear.
-    **`estado` no las aplica**:
+    pendientes: escriben, y el esquema que necesitan es suyo de crear. Antes
+    de aplicar toman el cerrojo de corrida; si otra corrida lo tiene, el
+    comando sale con 3 (`registro.correr`). **`estado` no las aplica** ni
+    toma el cerrojo:
     aplicarlas congelaría sus checksums -- fichero entero, comentarios
     incluidos -- para contestar una pregunta; si falta una tabla lo dice por
     stderr y sale con 2. `encolar`, `rebarrer` y `reabrir` rechazan un rango
@@ -682,17 +680,17 @@ def _main() -> None:
     `barrer`, con un único `Cliente` (la pausa y el `User-Agent` de casa)."""
     subcomando, fuente, opciones = _argumentos(sys.argv[1:])
 
-    conn = conectar()
+    conn = conectar() if subcomando == "estado" else abrir()
     try:
         if subcomando == "estado":
-            # Aquí NO se llama a `aplicar`, y ese hueco es el punto.
+            # Aquí la conexión es de `conectar`, no de `abrir`: ni cerrojo
+            # ni migraciones, y ese hueco es el punto.
             try:
                 estado(conn, fuente=fuente, **opciones)
             except EsquemaIncompleto as falta:
                 print(f"no se puede leer la cola: {falta}", file=sys.stderr)
                 raise SystemExit(2) from falta
             return
-        aplicar(conn, DIRECTORIO_POR_DEFECTO)
         if subcomando == "encolar":
             encolar(conn, fuente=fuente, **opciones)
             return

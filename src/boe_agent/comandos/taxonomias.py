@@ -14,8 +14,7 @@ from collections.abc import Callable
 
 import psycopg
 
-from boe_agent.db.conexion import conectar
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from boe_agent.db.escritura import abrir
 from boe_agent.db.taxonomias import cargar
 from boe_agent.fuentes import bdns
 from boe_agent.red.cliente import Cliente
@@ -55,11 +54,11 @@ def cargar_todas(
 
 def _main() -> None:
     """Punto de entrada: aplica migraciones pendientes y carga las 8
-    taxonomías contra la base configurada en BOE_AGENT_DSN. Un script, no
-    un CLI: sin argparse, sin opciones."""
-    conn = conectar()
+    taxonomías contra la base configurada en BOE_AGENT_DSN. Antes de aplicar
+    toma el cerrojo de corrida; si otra corrida lo tiene, el comando sale con
+    3 (`registro.correr`). Un script, no un CLI: sin argparse, sin opciones."""
+    conn = abrir()
     try:
-        aplicar(conn, DIRECTORIO_POR_DEFECTO)
         with Cliente() as cliente:
             # Se informa de cada tabla según termina, no al final: si una
             # falla, las anteriores ya se vieron y no se pierden en la

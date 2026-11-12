@@ -77,7 +77,9 @@ BOE_DEMO_DSN_CHAT=… uv run python -m boe_agent.comandos.modelfile gemma4:lates
 ```
 
 Every command applies pending migrations first, **except `--completitud`,
-`conciliacion`, `cobertura`, `retrasos`, `buscar`, `metricas`, `cola estado`, `ficha`, `evaluar_ruta`, `web`, `evaluar_preguntas` and `modelfile`**. Read-only means *the database*:
+`conciliacion`, `cobertura`, `retrasos`, `buscar`, `metricas`, `cola estado`, `ficha`, `evaluar_ruta`, `web`, `evaluar_preguntas` and `modelfile`**. A command that writes first takes the run lock
+(`db/cerrojo.py`, one writing session per database); another run holding it makes the command
+exit 3. Read-only means *the database*:
 `conciliacion` still costs BDNS ~15 requests. `ruff check` and `mypy` must pass
 (config in `pyproject.toml`); there is no formatter, and a `noqa` or `type: ignore`
 names its code and says why. CI (`.github/workflows/comprobaciones.yml`) runs ruff and mypy in one
@@ -105,9 +107,9 @@ dominio/         errores · canonico · mascara · nif · calendario: one defini
 red/             http: Cliente, fetch + validate. Knows no source.
 fuentes/         source-specific knowledge: URLs, endpoints, response shapes (bdns · boe)
 parseo/          pure parsers: a record in, objects out, nothing opened
-db/              conexion · migraciones · taxonomias · paginas_redactadas ·
-                 documentos_integros · conteos · observaciones_boe ·
-                 concesiones_versionadas · entidades · contratos
+db/              conexion · migraciones · cerrojo · escritura · taxonomias ·
+                 paginas_redactadas · documentos_integros · conteos ·
+                 observaciones_boe · concesiones_versionadas · entidades · contratos
 pregunta/        the demo's text-to-SQL: allowlists, pre-check, execution, Ollama client; imports only db/ and dominio/
 web/             the demo's FastAPI app; only comandos/web.py imports it
 comandos/        the `python -m` entry points, one per unit. Nothing below them imports them; `web/` uses their readers and line-builders.

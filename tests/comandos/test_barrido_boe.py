@@ -26,6 +26,7 @@ from datetime import date
 import httpx
 import pytest
 
+from tests.apoyo.conexiones import ConexionQueNoSeCierra, abrir_sin_cerrojo
 from tests.apoyo.registro import capturado
 
 from boe_agent.comandos import barrido, barrido_boe, recogida_boe
@@ -928,20 +929,6 @@ class TestElBarridoEsReanudable:
 # ------------------------------------------------------------ el CLI (y el 9)
 
 
-class ConexionQueNoSeCierra:
-    """`_main` cierra en su `finally` la conexión que abre, y el test necesita
-    seguir leyendo la base después."""
-
-    def __init__(self, conn):
-        self._conn = conn
-
-    def __getattr__(self, nombre):
-        return getattr(self._conn, nombre)
-
-    def close(self):
-        pass
-
-
 class TransporteQueNoDebeUsarse(httpx.BaseTransport):
     """Un transporte que levanta si alguien lo usa.
 
@@ -957,14 +944,17 @@ class TransporteQueNoDebeUsarse(httpx.BaseTransport):
 def correr(conexion_bd, monkeypatch, capsys):
     """Ejecuta `_main` contra una base **virgen** y un BOE de mentira.
 
-    Virgen a propósito: sobre una base ya migrada, quitar el `aplicar` de
-    `_main` dejaría estos tests en verde y la propiedad incumplida."""
+    Virgen a propósito: sobre una base ya migrada, abrir el modo que barre
+    con `conectar` en vez de `abrir` dejaría estos tests en verde y la
+    propiedad incumplida. Parchea las dos formas de abrir: `abrir` para el
+    modo que barre y `conectar` para `--completitud`."""
 
     def _correr(fuente, *argv: str):
         transporte = (
             TransporteQueNoDebeUsarse() if fuente is None
             else httpx.MockTransport(fuente.handler)
         )
+        monkeypatch.setattr(barrido_boe, "abrir", abrir_sin_cerrojo(conexion_bd))
         monkeypatch.setattr(
             barrido_boe, "conectar", lambda: ConexionQueNoSeCierra(conexion_bd)
         )

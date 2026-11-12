@@ -53,12 +53,8 @@ from boe_agent.comandos import recogida_boe
 from boe_agent.db import documentos_integros as docs
 from boe_agent.db import observaciones_boe as obs
 from boe_agent.db.conexion import conectar
-from boe_agent.db.migraciones import (
-    DIRECTORIO_POR_DEFECTO,
-    EsquemaIncompleto,
-    aplicar,
-    exigir_tablas,
-)
+from boe_agent.db.escritura import abrir
+from boe_agent.db.migraciones import EsquemaIncompleto, exigir_tablas
 from boe_agent.dominio.calendario import describir, dias_del_rango, tramos
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes import boe
@@ -720,7 +716,9 @@ def _informar_completitud(completitud: dict) -> None:
 
 def _main() -> None:
     """Punto de entrada: aplica las migraciones pendientes y barre un rango
-    de días del BOE contra la base configurada en `BOE_AGENT_DSN`.
+    de días del BOE contra la base configurada en `BOE_AGENT_DSN`. Antes de
+    aplicar toma el cerrojo de corrida; si otra corrida lo tiene, el comando
+    sale con 3 (`registro.correr`).
 
     Un script, no un CLI: sin argparse. Las dos fechas van en ISO y son
     explícitas a propósito -- no hay "ventana activa" implícita. Las banderas se
@@ -754,7 +752,7 @@ def _main() -> None:
     desde = date.fromisoformat(sys.argv[-2])
     hasta = date.fromisoformat(sys.argv[-1])
 
-    conn = conectar()
+    conn = conectar() if modo_completitud else abrir()
     try:
         if modo_completitud:
             # Aquí NO se llama a `aplicar`, y ese hueco es el punto: lo que
@@ -776,10 +774,10 @@ def _main() -> None:
                 }
             )
         else:
-            # El modo que barre SÍ aplica las migraciones pendientes: va a
+            # La conexión del modo que barre vino de `abrir`, que tomó el
+            # cerrojo de corrida y aplicó las migraciones pendientes: va a
             # escribir en L0 y en el libro, así que el esquema que necesita es
             # suyo de crear. La asimetría con la rama de arriba es el punto.
-            aplicar(conn, DIRECTORIO_POR_DEFECTO)
             with Cliente() as cliente:
                 resumen = barrer(
                     conn, cliente, desde=desde, hasta=hasta,

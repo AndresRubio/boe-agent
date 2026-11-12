@@ -67,6 +67,8 @@ from urllib.parse import urlsplit, urlunsplit
 import psycopg
 import pytest
 
+from tests.apoyo.conexiones import abrir_sin_cerrojo
+
 from boe_agent.db import entidades
 from boe_agent.comandos import entidades as comando_entidades
 from boe_agent.dominio import tipo_entidad as dominio_tipo_entidad
@@ -1274,21 +1276,6 @@ def _borra(sentencia: str) -> bool:
     return bool(_VERBO_DESTRUCTIVO.search(_sin_comentarios(sentencia)))
 
 
-class ConexionQueNoSeCierra:
-    """La conexión que ve el CLI en los tests: `_main` cierra la que abre,
-    pero el test necesita seguir leyendo la base después. Copiado de
-    `tests/comandos/test_proyeccion.py`, mismo motivo."""
-
-    def __init__(self, conn):
-        self._conn = conn
-
-    def __getattr__(self, nombre):
-        return getattr(self._conn, nombre)
-
-    def close(self):
-        pass
-
-
 class TestCLI:
     """El punto de entrada. Un script, no un CLI: sin argparse y sin
     opciones, igual que `taxonomias._main`. No toma rango de fechas, y eso
@@ -1311,9 +1298,7 @@ class TestCLI:
         concesiones = _concesiones(F_UTE)
         _sembrar(conn, concesiones)
         conn.commit()
-        monkeypatch.setattr(
-            comando_entidades, "conectar", lambda: ConexionQueNoSeCierra(conn)
-        )
+        monkeypatch.setattr(comando_entidades, "abrir", abrir_sin_cerrojo(conn))
         comando_entidades._main()
         antes = _grafias(conn)
 

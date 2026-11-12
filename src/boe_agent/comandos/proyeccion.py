@@ -30,9 +30,8 @@ from typing import NamedTuple
 import psycopg
 
 from boe_agent.db import paginas_redactadas, concesiones_versionadas, taxonomias
-from boe_agent.db.conexion import conectar
+from boe_agent.db.escritura import abrir
 from boe_agent.db.paginas_redactadas import RegistroL0
-from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.dominio.calendario import dias_del_rango
 from boe_agent.dominio.errores import ErrorIngesta
 from boe_agent.fuentes.bdns import ENDPOINT_CONCESIONES
@@ -914,7 +913,9 @@ def _informar(resultado: ResultadoVentana) -> None:
 def _main() -> None:
     """Punto de entrada: aplica las migraciones pendientes y proyecta un
     rango de días -- o reprocesa la cuarentena pendiente -- contra la base
-    configurada en `BOE_AGENT_DSN`.
+    configurada en `BOE_AGENT_DSN`. Antes de aplicar toma el cerrojo de
+    corrida; si otra corrida lo tiene, el comando sale con 3
+    (`registro.correr`).
 
     Un script, no un CLI: sin argparse, sin opciones.
 
@@ -939,10 +940,8 @@ def _main() -> None:
         desde = date.fromisoformat(sys.argv[1])
         hasta = date.fromisoformat(sys.argv[2])
 
-    conn = conectar()
+    conn = abrir()
     try:
-        aplicar(conn, DIRECTORIO_POR_DEFECTO)
-
         if reprocesar:
             resumen = reprocesar_cuarentena(conn)
             print(resumen)
