@@ -18,8 +18,10 @@ from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 def abrir(cadena: str | None = None) -> psycopg.Connection:
     """Abre una conexión a `cadena` (o a `BOE_AGENT_DSN`), toma el cerrojo de
     corrida y aplica las migraciones pendientes. Devuelve la conexión ociosa;
-    cerrarla suelta el cerrojo. Si tomar el cerrojo o aplicar lanza, cierra la
-    conexión y relanza: `CorridaEnCurso`, `MigracionAlterada`, `DsnAusente`...
+    cerrarla suelta el cerrojo. Si tomar el cerrojo o aplicar lanza
+    (`CorridaEnCurso`, `MigracionAlterada`...), cierra la conexión y relanza.
+    `DsnAusente` sale de `conectar` antes de abrir nada, así que no hay
+    conexión que cerrar.
 
     Por qué el cerrojo antes que las migraciones: dos comandos que aplicaran a
     la vez competirían por el mismo DDL, y uno que encuentra la base ocupada no

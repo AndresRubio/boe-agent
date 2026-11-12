@@ -438,9 +438,9 @@ def _dominio_del_organo(organo: _Organo) -> int:
     publicó ninguno. No toca la base.
 
     Por qué sin mapear con varios: elegir uno publicaría una atribución de
-    dinero a un área que nadie ha comprobado, y negarse a escribir el órgano
-    congelaba la dimensión entera en la pasada anterior (B12, diseño T1
-    §2.11). El órgano cuesta una fila y sus códigos siguen en `organo_grafia`.
+    dinero a un área que nadie ha comprobado. Antes de T1b, negarse a escribir
+    el órgano dejaba la dimensión entera como la había dejado la pasada
+    anterior (B12, diseño T1 §2.11). El órgano cuesta una fila y sus códigos siguen en `organo_grafia`.
     Por qué no `dominio_de(_departamento_de(organo))`: con varios códigos el
     departamento es `None`, y `dominio_de(None)` daría sin mapear aunque los
     códigos sí mapeen a uno."""
@@ -524,7 +524,7 @@ def proyectar_organos(conn: psycopg.Connection) -> ResultadoOrganos:
 
     Exige `conn.autocommit is False`. Transacción: del llamante, que
     también suelta el candado; esta función no comitea ni deshace. Las
-    dos guardas -- dimensión vacía y dimensión menguada -- corren antes de
+    dos guardas (dimensión vacía y dimensión menguada) corren antes de
     escribir nada. Lanza `DimensionVacia` o `DimensionMenguada`. Un órgano de
     dominios distintos no detiene la pasada: se escribe sin mapear y se lista
     en `incoherentes`. No sale a la red.

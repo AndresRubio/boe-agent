@@ -290,6 +290,12 @@ def _plegar(agregado: list[tuple]) -> dict[str, _Convocante]:
     return dict(sorted(convocantes.items()))
 
 
+def _es_incoherente(convocante: _Convocante) -> bool:
+    """¿Trae `convocante` dos o más códigos INVENTE? No hay entre cuáles
+    elegir, y se escribe sin código (diseño T1 §2.11). No toca la base."""
+    return len(convocante.codigos) > 1
+
+
 def _codigo_de(convocante: _Convocante) -> str | None:
     """El `codigo_invente` que se escribe para `convocante`: el único que
     traen sus filas, o ninguno si no traen ninguno o traen varios. No toca la
@@ -299,7 +305,7 @@ def _codigo_de(convocante: _Convocante) -> str | None:
     que nadie ha comprobado, y negarse a escribir congelaba la dimensión entera
     (B12, diseño T1 §2.11). `convocante` no tiene `dominio_politica`, así que
     sin código es lo único que se puede dejar sin mapear."""
-    return None if len(convocante.codigos) > 1 else next(iter(convocante.codigos), None)
+    return None if _es_incoherente(convocante) else next(iter(convocante.codigos), None)
 
 
 # --- las guardas --------------------------------------------------------------
@@ -471,7 +477,7 @@ def proyectar_convocantes(conn: psycopg.Connection) -> ResultadoConvocantes:
 
     Exige `conn.autocommit is False`. Transacción: del llamante, que
     también suelta el candado; esta función no comitea ni deshace. Las
-    dos guardas -- dimensión vacía y dimensión menguada -- corren antes de
+    dos guardas (dimensión vacía y dimensión menguada) corren antes de
     escribir nada. Lanza `DimensionVacia` o `DimensionMenguada`. Un
     convocante con dos códigos INVENTE no detiene la pasada: se escribe sin
     código y se lista en `incoherentes`. No sale a la red.
@@ -525,7 +531,7 @@ def proyectar_convocantes(conn: psycopg.Connection) -> ResultadoConvocantes:
     incoherentes = tuple(
         (" / ".join(n or "(ausente)" for n in c.niveles), tuple(sorted(c.codigos)))
         for c in convocantes.values()
-        if len(c.codigos) > 1
+        if _es_incoherente(c)
     )
     con_varias = sum(1 for c in convocantes.values() if len(c.grafias) > 1)
     cubiertas = sum(c.veces for c in convocantes.values())

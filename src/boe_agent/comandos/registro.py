@@ -32,8 +32,8 @@ import sys
 import time
 import uuid
 
-from boe_agent.db.cerrojo import CorridaEnCurso
 from boe_agent.dominio.calendario import describir
+from boe_agent.dominio.errores import CorridaEnCurso
 
 #: El logger raíz del proyecto: todos los `getLogger(__name__)` cuelgan de él.
 RAIZ = "boe_agent"

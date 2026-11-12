@@ -17,16 +17,10 @@ sale.
 
 import psycopg
 
-from boe_agent.dominio.errores import ErrorIngesta
+from boe_agent.dominio.errores import CorridaEnCurso
 
 #: La clave del cerrojo, en la familia de las de los tres recómputos.
 CLAVE_DE_CORRIDA = 50_000_0001
-
-
-class CorridaEnCurso(ErrorIngesta):
-    """Otra sesión tiene el cerrojo de corrida de esta base: hay otro comando
-    escribiendo. No se ha escrito nada. Un comando a mano sale con 3
-    (`comandos/registro.correr`)."""
 
 
 def tomar(conn: psycopg.Connection) -> None:

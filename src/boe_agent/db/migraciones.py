@@ -200,7 +200,10 @@ def aplicar(conn: psycopg.Connection, directorio: Path | str) -> list[str]:
     en autocommit cada `execute` se confirma por su cuenta y esa garantía
     desaparece sin avisar.
 
-    Compara con `estado` antes de aplicar nada.
+    Compara con `estado` antes de aplicar nada. Si no hay nada pendiente deja
+    la transacción como la encontró (`estado` sólo deshace la lectura que abrió
+    en una conexión ociosa). Si lo hay, confirma cada fichero pendiente, y con
+    él lo que el llamante tuviera abierto.
     """
     if conn.autocommit:
         raise ValueError(
