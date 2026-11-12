@@ -2251,7 +2251,8 @@ Both queues ended at 2026-10-26 (§81), so Claude ran steps 1 to 8 of
 [`carga-de-meses.md`](docs/superpowers/specs/carga-de-meses.md) on 5433 over 2026-10-27..2026-11-09 (14 days;
 the 10th, the day of the run, is not over), the live queues included. A `pg_dump` came first
 (`despliegue/datos/boe-5433-antes-de-2026-10-27.dump`, 348 MB, git-ignored). No migration: 5433 is still at `0041`.
-Steps 9 and 10 (the demo copy on 5434 and its web) wait for the owner's word, as in §81.
+Steps 9 and 10 (the demo copy on 5434 and its web) came on 2026-11-11, after the owner's second word, "rebuild the demo
+copy on 5434 with the new days".
 
 | Stage | Wall clock | Result |
 |---|---|---|
@@ -2316,6 +2317,26 @@ development body, so Claude typed it `administracion` like the other autonomous 
 in `EXCEPCIONES_PUBLICADAS`; `tests/dominio/test_tipo_entidad.py` passes, 25 tests). Money without an entity type
 went from 973,989,262.09/62,598,936,788.14 = 1.556% after the first `entidades` to
 **972,905,045.36/62,598,936,788.14 = 1.554%**, with 9,781 of 379,661 entities with a NIF untyped.
+
+### The demo copy on 5434, rebuilt on 2026-11-11
+
+`despliegue/LEEME.md`'s procedure: the old dump kept as `despliegue/datos/boe_demo-hasta-2026-10-26.dump` (deleted
+after the checks at the owner's word, with three older dumps the day before), a new
+`pg_dump -Fc --exclude-table=chunk` into `boe_demo.dump` (351 MB, 350,618,337 bytes), then `down -v` and `up -d db`,
+healthy after 231 s (07:35:22 → 07:39:13 UTC), `ANALYZE` included. No session was connected to 5434 first. The copy
+matches 5433: 1,484,062 grants with €63,228,486,171.92 `ayuda_equivalente`, 22,146 contracts, 41 migrations, 9,781
+untyped entities, 1,356 queue rows `hecho`, 708 open grant and 31 open announcement quarantines, 465 buyers, and
+`l0_paginas` up to 2026-11-09. It is 2,192 MB. The restore log's one error is an autovacuum task the restore cancelled.
+
+The coverage read, timed twice as `boe_demo_chat` with its limit lifted and JIT off: `concesiones` 10.0 s and 9.7 s,
+`contratos` 1.6 s and 1.4 s. §81 measured 7.0 s and 5.9 s for `concesiones` once the copy had statistics.
+
+The pages, timed once each with `curl` right after the web listened: all answer 200 and the home page lists the 23
+months from 2025-01 to 2026-11. `/` 13.7 s, `/metricas` 33.1 s, `/cobertura` 9.0 s, `/retrasos` 15.4 s,
+`/ficha?q=Q2866001G` 19.3 s, `/buscar?q=cruz roja` 0.11 s. Through the chat's form, "¿Cuántas concesiones vigentes hay
+con fecha de concesión en noviembre de 2026?" gave 3,017 (9.42 s, with its quality lines), the figure of the table
+above, and "¿Cuántos contratos vigentes publicó el BOE en noviembre de 2026?" gave 151 (5.77 s): distinct
+announcements, as in §81, not the 174 contract rows. Both `chat.pregunta` lines carry real SQL.
 
 ---
 
