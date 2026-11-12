@@ -2148,6 +2148,94 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 98. T1b: one writer per database, a stated address, and the readers T2 will call. Built 2026-11-12, branch `claude/t1b-970109` (cut from `main` `a7d634b`)
+
+T1b is §2.7 to §2.12 of unit T1's [design](docs/superpowers/specs/2026-11-11-unidad-t1-endurecimiento-design.md),
+the second half after T1a (§96, merged as pull request 2). It adds no migration. Most of what it ships waits
+for T2's pipeline, which the owner accepted on 2026-11-11 (the design's §9, answer 4).
+
+The schema check. `migraciones.estado(conn, directorio)` returns the files with no row (`pendientes`), the
+rows with no file (`sobrantes`) and the files edited since they were applied (`alteradas`), and applies
+nothing. It rolls back the read it opened and leaves a caller's open transaction alone. `aplicar` now asks
+`estado` first, so the comparison exists once, and it raises `MigracionAlterada` with the same two messages
+as before.
+
+One writer at a time. `db/cerrojo.tomar` takes a session-level advisory lock (`pg_try_advisory_lock`, key
+`50_000_0001`) without waiting, and raises `CorridaEnCurso` when another session holds it. The lock survives a
+rollback or a commit and ends when the connection closes; `tests/db/test_cerrojo.py` pins both halves and
+that a second database does not contend. `db/escritura.abrir` connects, takes the lock, then applies pending
+migrations, and closes the connection if either step raises. The twelve writing commands open with
+`abrir()`; `cola estado` and the two `--completitud` modes keep `conectar()` and take no lock. A guard in
+`tests/guardas/test_capas.py` reads the call sites, so `abrir` stays the only caller of `aplicar` in `src/`.
+A hand command that finds the lock taken prints `CorridaEnCurso: ...` and exits 3; `registro.correr` does
+that once for every entry point and logs `comando.fin` at WARNING, as for SIGTERM. Step 2 of
+`carga-de-meses.md` now fills BDNS and then BOE, one after the other, as the owner chose.
+
+The address. `BOE_AGENT_DSN` is required: `dsn()` raises `DsnAusente` when it is unset or blank, and the
+message names the variable and port 5433. The old default pointed at `localhost:5432`, where the dev
+database does not listen. `conciliacion` lost its own copy of that default. `AGENTS.md`, `pruebas.md`, the
+runbook, `docker-compose.yml` and three usage strings say so.
+
+The projection readers. Both `proyectar` add `motivos_de_fallo` to their `resumen`: each failed day with
+`Clase: mensaje`, cut to 400 characters like the `proyeccion.ventana_fallida` event. Tests pin what a
+one-day call does, which is how T2 will project. The BDNS range quota cannot fire on one day, and a BOE day
+wholly in quarantine raises `DiaEnteroEnCuarentena` with `rango_intentado_entero` true and its quarantine
+rows committed. `ventanas_tocadas` in `paginas_redactadas` and `documentos_integros` lists the days with an
+L0 row fetched since an instant. `causas_abiertas` in `concesiones_versionadas` groups open quarantine by
+`(invariante, detalle)`, and in `contratos` by `invariante` alone because a BOE `detalle` can carry a NIF.
+A cause is new when the first row of its group, resolved ones included, was detected at or after the
+instant. `entidades.organismos_q_sin_clasificar` is step 8's query as a function, with `MINIMO_AYUDA_Q` of
+one million, and the runbook calls it.
+
+B12 is closed. `organos` writes a buyer whose department codes lead to two policy domains with domain 0 and
+no department, keeps its codes in `organo_grafia`, and lists it under `incoherentes` with its own quota.
+`convocantes` writes a payer with two INVENTE codes with none, which lowers the `con código INVENTE` quota by
+one. `OrganoIncoherente` and `ConvocanteIncoherente` are gone. The other buyers and payers are written as
+before. The last `organos` and `convocantes` runs on 5433 wrote their dimensions, so they met no conflict
+then; today's L1 was not checked (design §7). A demo figure moves only when a conflict appears.
+
+Four places where the plan departs from the design are written into the design (`d19a686`):
+- Making `estado` call `aplicar` would recurse once `aplicar` calls `estado`, so its read-only test is
+  pinned by dropping the rollback.
+- Exit 3 lives in `registro.correr`.
+- `tomar` refuses a connection with an open transaction, because its rollback would discard it.
+- `motivos_de_fallo` is cut to 400 characters.
+
+The plan also named one test site wrongly: `tests/bdd/test_backfill.py:610` drives `barrido --completitud`,
+so it keeps `conectar`.
+
+How it was built: the [plan](docs/superpowers/plans/2026-11-12-unidad-t1b.md) has eight tasks. A subagent
+implemented each one test first, on the model the global table gives it, and a second subagent reviewed it
+for spec compliance and quality. Each task ran its plan's mutation checks through `tests/apoyo/mutar.py`,
+36 in all, and every one exited 0. Three task reviews found an Important issue, each fixed in one round and confirmed by a scoped
+re-review:
+- A usage string that read "el no hay valor por defecto".
+- The `db/` package docstring still saying nothing there applies migrations.
+- `barrido`'s sweep could have fallen back to `conectar()`, with no lock and no migrations, and stayed green.
+  That reviewer proved it with a mutation. The `barrido`, `barrido_boe` and `cola` tests now patch the opener
+  a mode must not use with one that raises, and six mutations, one per mode, go red.
+
+Task 7's commit used the humanizer hook's override for pre-existing text in two old designs, next to its new
+dated notes; its review read every added line. The task reviews deferred 27 minor findings to the final review.
+
+At `941aee8`, `uv run pytest -n auto` passed 5,206 tests in 98.77 s with 133 warnings, the same count as at
+T1a's close; none comes from a test T1b added. `scripts/check.sh` passed before every commit. Nothing was sent
+to BDNS or the BOE, and 5433 was not written.
+
+What T2 inherits from T1b:
+- Refuse to start unless `estado` returns three empty tuples. Where `migraciones/` sits inside the image is
+  unverified.
+- Take the lock on the pipeline's own connection.
+- Grant the role without DDL rights EXECUTE on `pg_try_advisory_lock(bigint)` and
+  `pg_advisory_xact_lock(bigint)`, plus USAGE on schema `public`, USAGE on the sequences and TEMP on the
+  database (`despliegue/roles_demo.sql` revokes the lock functions from PUBLIC).
+- Read `desde` from its runs table, and add to `ventanas_tocadas` the days earlier runs failed to project.
+- Report new causes, `motivos_de_fallo`, `incoherentes` and the untyped `Q` list.
+
+RV-3 and RV-4 stay open for the hand commands (design §2.10).
+
+---
+
 ## 97. Retro of T1a: the fresh review reads the spec and the lead's docs, and a rule for exception text in events. Built 2026-11-12, branch `claude/retro-t1a` (cut from `main` `fc6740a`)
 
 The owner ran a retro on the session that built T1a (§96, on branch `claude/t1a`, pull request 2) and chose which of its candidates to take; the one left out is named below. Most of what follows comes from that session's transcript, which the repo does not keep. Where a commit or a file shows it, the sentence names it.
