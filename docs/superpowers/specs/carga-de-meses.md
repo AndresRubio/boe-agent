@@ -134,10 +134,14 @@ a Sunday) or `sin_5a` (an edition with no section 5A). They are not failures.
 organos
 ```
 
-Done when it exits 0. It raises `OrganoIncoherente` and writes nothing only when one buyer's
-department codes lead to different policy domains (since §76); a buyer whose codes share a
-domain is printed under `con varios departamentos del mismo dominio`. An `OrganoIncoherente`
-is the owner's call.
+Done when it exits 0. A buyer whose department codes lead to different policy domains no longer
+stops the recompute: `organos` writes that buyer with domain 0 (unmapped) and no department,
+prints it under `con códigos de dominios distintos, escritos sin mapear` with its codes, and
+exits 0. The line is for the owner to read, and a person decides whether a code needs a row in
+the domain CSV. A buyer whose codes share a domain is still printed under `con varios
+departamentos del mismo dominio`. `convocantes` (step 4) does the same for a payer with two
+INVENTE codes: it writes the payer with none and prints it under `con dos códigos INVENTE,
+escritos sin código`.
 
 ### 7. Check what was written (read-only)
 

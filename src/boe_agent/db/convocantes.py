@@ -12,8 +12,8 @@ Invariantes:
   de aparecer conserva su fila, con sus recuentos a cero.
 - Un resultado vacío o menguado es un error: no se escribe nada y no hay
   bandera para saltárselo.
-- Un `codigo_invente` en conflicto dentro de un convocante se rechaza; no
-  se arbitra.
+- Un `codigo_invente` en conflicto dentro de un convocante no se arbitra:
+  el convocante se escribe sin código y se lista en `incoherentes`.
 - Transacción: del llamante.
 
 Spec: `docs/superpowers/specs/storage/01-model.md`.
@@ -28,7 +28,7 @@ import psycopg
 from psycopg import sql
 
 from boe_agent.dominio.convocante import AUSENTE, SEPARADOR, clave_convocante
-from boe_agent.dominio.errores import ErrorIngesta, ParadaDura
+from boe_agent.dominio.errores import ParadaDura
 
 #: Proporción mínima de los recuentos vigentes anteriores que una pasada
 #: tiene que conservar; por debajo, se rechaza entera. Política **de esta
@@ -85,17 +85,6 @@ class DimensionMenguada(ParadaDura):
     parte de los pagadores no está vacía pero pone el resto a cero."""
 
 
-class ConvocanteIncoherente(ErrorIngesta):
-    """Dos filas vigentes con el mismo triple normalizado traen dos
-    `codigo_invente` distintos. No se escribe nada, y la transacción del
-    llamante sigue viva: se lanza antes de tocar la base.
-
-    Por qué no se arbitra: medido, el conflicto es 0 de 421 y 0 de 48, así
-    que no hay distribución sobre la que calibrar un criterio. Elegir uno
-    de los dos en silencio publicaría un puente hacia INVENTE que nadie ha
-    comprobado; el umbral es cualquier desacuerdo."""
-
-
 class Cuota(NamedTuple):
     """Una cifra publicada, con su denominador y el nombre de su población
     **pegados al valor**.
@@ -121,9 +110,15 @@ class Cuota(NamedTuple):
 
 
 class ResultadoConvocantes(NamedTuple):
-    """El reparto de una pasada, con las cuatro cuotas que publica:
+    """El reparto de una pasada, con las cinco cuotas que publica:
     `cuota_cobertura`, `cuota_con_codigo_invente`,
-    `cuota_con_varias_grafias` y `cuota_recuentos_conservados`.
+    `cuota_con_varias_grafias`, `cuota_recuentos_conservados` y
+    `cuota_incoherentes`, más la lista `incoherentes` de los convocantes que
+    cuenta la última, cada uno con sus niveles y sus códigos.
+
+    Un convocante con dos `codigo_invente` se escribe sin código: entra en
+    `cuota_incoherentes` y en `incoherentes`, y no en
+    `cuota_con_codigo_invente`, que cuenta los códigos escritos.
 
     `niveles1_distintos` viaja aquí porque `0012` no cierra el conjunto de
     primeros niveles con un CHECK: publicarlo es lo que hace visible un
@@ -142,6 +137,8 @@ class ResultadoConvocantes(NamedTuple):
     cuota_con_codigo_invente: Cuota
     cuota_con_varias_grafias: Cuota
     cuota_recuentos_conservados: Cuota
+    cuota_incoherentes: Cuota
+    incoherentes: tuple[tuple[str, tuple[str, ...]], ...]
 
 
 class _Convocante:
@@ -275,8 +272,7 @@ def _grafias_almacenadas(conn: psycopg.Connection) -> dict[str, int]:
 
 def _plegar(agregado: list[tuple]) -> dict[str, _Convocante]:
     """Del agregado de triples crudos a los convocantes, por su clave
-    normalizada. Lanza `ConvocanteIncoherente` si dentro de uno hay dos
-    `codigo_invente` distintos. No toca la base y no sale a la red.
+    normalizada. No toca la base y no sale a la red.
 
     Por qué se ordena aquí y no en SQL: `ORDER BY` depende de la colación
     de la base, así que la misma tabla proyectada en dos bases daría dos
@@ -291,28 +287,19 @@ def _plegar(agregado: list[tuple]) -> dict[str, _Convocante]:
         convocante.ayuda += ayuda
         convocante.codigos.update(codigos or ())
         convocante.grafias[(nivel1, nivel2, nivel3)] = veces
-    for convocante in convocantes.values():
-        _exigir_un_solo_codigo(convocante)
     return dict(sorted(convocantes.items()))
 
 
-def _exigir_un_solo_codigo(convocante: _Convocante) -> None:
-    """Lanza `ConvocanteIncoherente` si `convocante` reúne más de un
-    `codigo_invente` distinto entre sus filas vigentes. No toca la base.
+def _codigo_de(convocante: _Convocante) -> str | None:
+    """El `codigo_invente` que se escribe para `convocante`: el único que
+    traen sus filas, o ninguno si no traen ninguno o traen varios. No toca la
+    base.
 
-    Por qué: dos códigos dentro del mismo convocante no tienen un valor
-    correcto que elegir sin arbitrar, y `_plegar` exige esto de cada
-    convocante antes de devolver nada."""
-    if len(convocante.codigos) <= 1:
-        return
-    encontrados = ", ".join(sorted(convocante.codigos))
-    niveles = " / ".join(n or "(ausente)" for n in convocante.niveles)
-    raise ConvocanteIncoherente(
-        f"el convocante {niveles} sostiene {len(convocante.codigos)} valores "
-        f"distintos de codigo_invente en sus filas vigentes: {encontrados}. "
-        f"No se escribe nada y no se arbitra: elegir uno publicaría un "
-        f"puente hacia INVENTE que nadie ha comprobado"
-    )
+    Por qué ninguno con varios: elegir uno publicaría un puente hacia INVENTE
+    que nadie ha comprobado, y negarse a escribir congelaba la dimensión entera
+    (B12, diseño T1 §2.11). `convocante` no tiene `dominio_politica`, así que
+    sin código es lo único que se puede dejar sin mapear."""
+    return None if len(convocante.codigos) > 1 else next(iter(convocante.codigos), None)
 
 
 # --- las guardas --------------------------------------------------------------
@@ -387,7 +374,7 @@ def _upsert_convocantes(
                     "nivel1": c.niveles[0],
                     "nivel2": c.niveles[1],
                     "nivel3": c.niveles[2],
-                    "codigo": next(iter(c.codigos), None),
+                    "codigo": _codigo_de(c),
                     "veces": c.veces,
                     "ayuda": c.ayuda,
                     "grafias": len(c.grafias),
@@ -480,14 +467,14 @@ def _retener_grafias_a_cero(conn: psycopg.Connection, claves: list[str]) -> None
 
 def proyectar_convocantes(conn: psycopg.Connection) -> ResultadoConvocantes:
     """Recomputa la dimensión entera desde `concesion` vigente y devuelve
-    el reparto con sus cuatro cuotas (ver `ResultadoConvocantes`).
+    el reparto con sus cinco cuotas (ver `ResultadoConvocantes`).
 
     Exige `conn.autocommit is False`. Transacción: del llamante, que
     también suelta el candado; esta función no comitea ni deshace. Las
-    tres guardas -- código en conflicto, dimensión vacía y dimensión
-    menguada -- corren antes de escribir nada. Lanza
-    `ConvocanteIncoherente`, `DimensionVacia` o `DimensionMenguada`.
-    No sale a la red.
+    dos guardas -- dimensión vacía y dimensión menguada -- corren antes de
+    escribir nada. Lanza `DimensionVacia` o `DimensionMenguada`. Un
+    convocante con dos códigos INVENTE no detiene la pasada: se escribe sin
+    código y se lista en `incoherentes`. No sale a la red.
 
     Por qué sobre toda la tabla vigente y no sobre una ventana: los
     recuentos son de toda la población vigente, así que una pasada por día
@@ -534,7 +521,12 @@ def proyectar_convocantes(conn: psycopg.Connection) -> ResultadoConvocantes:
     _upsert_grafias(conn, convocantes, _ids_por_clave(conn))
     _retener_grafias_a_cero(conn, grafias_a_cero)
 
-    con_codigo = sum(1 for c in convocantes.values() if c.codigos)
+    con_codigo = sum(1 for c in convocantes.values() if _codigo_de(c) is not None)
+    incoherentes = tuple(
+        (" / ".join(n or "(ausente)" for n in c.niveles), tuple(sorted(c.codigos)))
+        for c in convocantes.values()
+        if len(c.codigos) > 1
+    )
     con_varias = sum(1 for c in convocantes.values() if len(c.grafias) > 1)
     cubiertas = sum(c.veces for c in convocantes.values())
     return ResultadoConvocantes(
@@ -557,4 +549,8 @@ def proyectar_convocantes(conn: psycopg.Connection) -> ResultadoConvocantes:
         cuota_recuentos_conservados=Cuota(
             supervivientes, anteriores, POBLACION_RECUENTOS
         ),
+        cuota_incoherentes=Cuota(
+            len(incoherentes), len(convocantes), POBLACION_CONVOCANTES
+        ),
+        incoherentes=incoherentes,
     )

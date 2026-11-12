@@ -18,10 +18,11 @@ from boe_agent.db.organos import ResultadoOrganos, proyectar_organos
 
 
 def _informar(resultado: ResultadoOrganos) -> None:
-    """Imprime por pantalla el reparto y las ocho cuotas del resultado,
+    """Imprime por pantalla el reparto y las nueve cuotas del resultado,
     cada una con su denominador y el nombre de su población, y bajo la
-    última una línea por órgano con varios departamentos. No devuelve
-    nada, no toca la base y no sale a la red.
+    última una línea por órgano con varios departamentos y otra por órgano
+    escrito sin mapear por llevar a dominios distintos. No devuelve nada, no
+    toca la base y no sale a la red.
 
     Por qué: se imprime `numerador/denominador` y **después** el
     porcentaje, nunca el porcentaje solo. Un porcentaje suelto no dice
@@ -47,6 +48,8 @@ def _informar(resultado: ResultadoOrganos) -> None:
         ("dominios distintos", resultado.cuota_dominios_distintos),
         ("con varios departamentos del mismo dominio",
          resultado.cuota_varios_departamentos),
+        ("con códigos de dominios distintos, escritos sin mapear",
+         resultado.cuota_incoherentes),
     ):
         porcentaje = (
             "sin denominador" if cuota.porcentaje is None else f"{cuota.porcentaje:.3f}%"
@@ -60,6 +63,8 @@ def _informar(resultado: ResultadoOrganos) -> None:
             f"    {nif}: {', '.join(codigos)} -> departamento vacío, "
             f"dominio {dominio}"
         )
+    for nif, codigos in resultado.incoherentes:
+        print(f"    {nif}: {', '.join(codigos)} -> dominios distintos, escrito sin mapear")
 
 
 def _main() -> None:

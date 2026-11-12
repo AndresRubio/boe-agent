@@ -34,8 +34,9 @@ import pytest
 from boe_agent.db import convocantes
 from boe_agent.db.convocantes import (
     CLAVE_DE_CANDADO,
+    POBLACION_CONVOCANTES,
     UMBRAL_MERMA_CONVOCANTES,
-    ConvocanteIncoherente,
+    Cuota,
     DimensionMenguada,
     DimensionVacia,
     proyectar_convocantes,
@@ -238,36 +239,50 @@ class TestCodigoInvente:
         proyectar_convocantes(conn)
         assert _uno(conn, "SELECT codigo_invente FROM convocante") == "E00123456"
 
-    def test_dos_valores_distintos_no_se_arbitran_se_rechazan(self, conn):
-        # C5. Medido: 0 de 421 y 0 de 48. Sintético a propósito, y el
-        # umbral es "cualquier desacuerdo" porque no hay distribución
-        # sobre la que calibrar otra cosa.
+    def test_un_convocante_con_dos_codigos_se_escribe_sin_codigo_y_los_demas_con_el_suyo(
+        self, conn
+    ):
+        # C5. Medido: 0 de 421 y 0 de 48. Sintético a propósito. Elegir uno
+        # de los dos publicaría un puente hacia INVENTE que nadie ha
+        # comprobado, y parar la dimensión entera costaba más que la fila.
         _sembrar_concesiones(
             conn,
             [
                 ("ESTADO", "MINISTERIO DE X", "DG Y", "E00123456"),
                 ("estado", "ministerio de x", "dg y", "E00999999"),
+                ("LOCAL", "AYUNTAMIENTO DE MACASTRE", "INTERVENCION", "L01000001"),
             ],
         )
-        with pytest.raises(ConvocanteIncoherente) as excinfo:
-            proyectar_convocantes(conn)
-        mensaje = str(excinfo.value)
-        assert "E00123456" in mensaje and "E00999999" in mensaje
-        assert "no se arbitra" in mensaje
+        resultado = proyectar_convocantes(conn)
+        assert _todo(
+            conn,
+            "SELECT nivel1, codigo_invente FROM convocante ORDER BY nivel1",
+        ) == [("estado", None), ("local", "L01000001")]
+        # Las dos grafías del conflictivo siguen a la vista.
+        assert _uno(
+            conn,
+            "SELECT count(*) FROM convocante_grafia g "
+            "JOIN convocante c ON c.id = g.convocante_id WHERE c.nivel1 = 'estado'",
+        ) == 2
+        assert resultado.incoherentes == (
+            ("estado / ministerio de x / dg y", ("E00123456", "E00999999")),
+        )
+        assert resultado.cuota_incoherentes == Cuota(1, 2, POBLACION_CONVOCANTES)
+        # La cuota cuenta los códigos escritos: baja uno por conflicto.
+        assert resultado.cuota_con_codigo_invente.numerador == 1
 
-    def test_un_rechazo_no_deja_nada_escrito(self, conn):
+    def test_un_convocante_con_un_solo_codigo_no_es_incoherente(self, conn):
         _sembrar_concesiones(
             conn,
             [
                 ("ESTADO", "MINISTERIO DE X", "DG Y", "E00123456"),
-                ("estado", "ministerio de x", "dg y", "E00999999"),
-                ("LOCAL", "AYUNTAMIENTO DE MACASTRE", "INTERVENCION", None),
+                ("estado", "ministerio de x", "dg y", "E00123456"),
             ],
         )
-        with pytest.raises(ConvocanteIncoherente):
-            proyectar_convocantes(conn)
-        assert _uno(conn, "SELECT count(*) FROM convocante") == 0
-        assert _uno(conn, "SELECT count(*) FROM convocante_grafia") == 0
+        resultado = proyectar_convocantes(conn)
+        assert resultado.incoherentes == ()
+        assert resultado.cuota_incoherentes == Cuota(0, 1, POBLACION_CONVOCANTES)
+        assert resultado.cuota_con_codigo_invente.numerador == 1
 
 
 class TestNuncaBorra:

@@ -185,7 +185,9 @@ convocante_grafia               -- BDNS, the raw triples that fold into one paye
 >    or abort the projection the way `ConvocanteIncoherente` does, on 3 of 26 payers whose
 >    data is right. So both columns move to the child table, and `organo` keeps only what
 >    the corpus shows to be single-valued per NIF. The name of a buyer is now a query over
->    `organo_grafia`.
+>    `organo_grafia`. *(2026-11-12, unit T1b: `ConvocanteIncoherente` no longer exists. A
+>    payer with two INVENTE codes is written with no code and listed in `incoherentes`;
+>    design `2026-11-11-unidad-t1-endurecimiento-design.md` §2.11.)*
 > 3. **`dominio_politica` is an `integer` `finalidad` id, not `text`, and it is not on the
 >    contract row.** [04-taxonomias.md](04-taxonomias.md) gives both reasons.
 >

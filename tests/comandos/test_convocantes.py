@@ -201,3 +201,33 @@ class TestLaFraseQueLeeElOperador:
         salida = capsys.readouterr().out
         assert "primeros niveles distintos" in salida, salida
         assert "2 primeros niveles distintos" in salida, salida
+
+    @pytest.mark.usefixtures("conexion_migrada")
+    def test_nombra_cada_convocante_escrito_sin_codigo_por_traer_dos(
+        self, cli, capsys
+    ):
+        """Un convocante con dos `codigo_invente` se escribe sin código y no
+        para la pasada: la salida trae su cuota y una línea con sus niveles y
+        sus dos códigos."""
+        _sembrar_concesiones(
+            cli,
+            [
+                ("ESTADO", "MINISTERIO DE X", "DIRECCION GENERAL DE Y", "E00123456"),
+                ("ESTADO", "MINISTERIO DE X", "DIRECCION GENERAL DE Y", "E00999999"),
+                ("AUTONOMICA", None, "CONSEJERIA DE W", None),
+            ],
+        )
+        cli.commit()
+
+        convocantes._main()
+
+        salida = capsys.readouterr().out
+        assert (
+            "con dos códigos INVENTE, escritos sin código: 1/2 = 50.000%  "
+            "[convocantes vigentes" in salida
+        ), salida
+        assert (
+            "    estado / ministerio de x / direccion general de y: "
+            "E00123456, E00999999 -> escrito sin código INVENTE" in salida
+        ), salida
+        assert "con código INVENTE: 0/2 = 0.000%" in salida, salida

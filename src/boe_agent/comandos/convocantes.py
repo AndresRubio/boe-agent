@@ -19,9 +19,10 @@ from boe_agent.db.escritura import abrir
 
 
 def _informar(resultado: ResultadoConvocantes) -> None:
-    """Imprime por pantalla el reparto y las cuatro cuotas del resultado,
-    cada una con su denominador y el nombre de su población. No devuelve
-    nada, no toca la base y no sale a la red.
+    """Imprime por pantalla el reparto y las cinco cuotas del resultado,
+    cada una con su denominador y el nombre de su población, y bajo la
+    última una línea por convocante escrito sin código por traer dos. No
+    devuelve nada, no toca la base y no sale a la red.
 
     Por qué: se imprime `numerador/denominador` y **después** el
     porcentaje, nunca el porcentaje solo. Un porcentaje suelto no dice
@@ -43,6 +44,7 @@ def _informar(resultado: ResultadoConvocantes) -> None:
         ("con código INVENTE", resultado.cuota_con_codigo_invente),
         ("con varias grafías", resultado.cuota_con_varias_grafias),
         ("recuentos conservados", resultado.cuota_recuentos_conservados),
+        ("con dos códigos INVENTE, escritos sin código", resultado.cuota_incoherentes),
     ):
         porcentaje = (
             "sin denominador" if cuota.porcentaje is None else f"{cuota.porcentaje:.3f}%"
@@ -51,6 +53,8 @@ def _informar(resultado: ResultadoConvocantes) -> None:
             f"  {etiqueta}: {cuota.numerador}/{cuota.denominador} = "
             f"{porcentaje}  [{cuota.poblacion}]"
         )
+    for niveles, codigos in resultado.incoherentes:
+        print(f"    {niveles}: {', '.join(codigos)} -> escrito sin código INVENTE")
 
 
 def _main() -> None:
