@@ -172,7 +172,9 @@ charges one attempt to each claimable day in a single pass, so the report should
 one pass failed with the same class.
 
 T2's design ([`2026-11-12-unidad-t2-tuberia-mac-design.md`](2026-11-12-unidad-t2-tuberia-mac-design.md)) takes
-both notes into its report (§2.6) and asks the owner six questions (§9): split T2 into three units, repeat a
-capped fill pass inside one run, stop a source after three failed days in a row, charge an attempt to a day
-left `en_curso` by a dead process, publish the dump when 5434 is stopped, and run a missed Sunday's weekly
-phases at the next run. Nothing of T2 is planned or built before the answers.
+both notes into its report (§2.6). The owner answered its six questions on 2026-11-13 and accepted every
+proposal (§9): T2 is built as three units, T2a (the run against 5433 and `0042`), T2b (backups, the copy on
+5434, the image, launchd) and T2c (the freshness line and the web reload); a capped fill pass repeats inside
+one run while it closes days; a source stops after three failed days in a row; a day left `en_curso` by a dead
+process is charged an attempt; the dump is published when 5434 is stopped; and a missed Sunday's weekly
+phases run at the next run.

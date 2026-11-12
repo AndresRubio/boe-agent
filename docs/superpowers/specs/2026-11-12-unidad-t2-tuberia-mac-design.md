@@ -10,8 +10,9 @@ starts and watches the first run.
 The owner settled the pipeline's shape on 2026-11-11
 ([overall design](2026-11-11-tuberia-programada-design.md), §2 to §4, §6, §7, §9, §10), and T1
 built the library parts it calls ([T1 design](2026-11-11-unidad-t1-endurecimiento-design.md),
-merged as pull requests 2 and 4). This document says what T2 adds, module by module, and ends
-with six questions for the owner (§9). Nothing is planned or built before they answer.
+merged as pull requests 2 and 4). This document says what T2 adds, module by module. The owner
+answered its six questions on 2026-11-13 and accepted every proposal (§9): T2 is built as T2a,
+T2b and T2c, in that order.
 
 Zero live requests were spent on it. Everything measured is code read by line at `2fd551e`,
 read-only SQL on 5433 on 2026-11-12 and 2026-11-13, throwaway containers with no access to 5433
@@ -166,7 +167,7 @@ carry, and `roles_demo.sql` sets every grant on the copies (DT2-15).
 ## 2. What T2 builds
 
 Each part names the fix (F1 to F10) or the rule (R1 to R8) of the overall design it serves.
-§3 proposes splitting the work in three; the letters in brackets say where each part would go.
+§3 splits the work in three; the letters in brackets say where each part goes.
 
 ### 2.1 Migration `0042`: the runs table [T2a, R4, F6]
 
@@ -264,6 +265,7 @@ says so. T3 creates the role on its own database when the pipeline runs there.
 - `registrar(conn, corrida, fuentes) -> int`: one transaction, one row in `corrida` and one per
   source in `corrida_fuente`, committed; returns the `id`.
 - `registrar_publicacion(conn, *, corrida_id, destino, sha256, bytes)`: one row, committed.
+  It lands with T2b, the first part that publishes (§11, item 10).
 - `bloqueadas_hoy(conn, *, hoy) -> set[str]`: the sources some run of `hoy` stopped at a block.
 - `ultima_proyeccion_terminada(conn, *, fuente) -> datetime | None`: `corte_de_proyeccion` of the
   newest run whose projection of that source finished.
@@ -276,22 +278,24 @@ says so. T3 creates the role on its own database when the pipeline runs there.
 - `avisos_anteriores(conn) -> frozenset[str]`: the `avisos` of the newest run.
 - `paradas_recientes(conn, *, fuente, n) -> list[str | None]`: `dia_parado` of the source's last
   `n` rows.
-- `semanal_hecha_desde(conn, *, desde: datetime) -> bool`.
+- `semanal_hecha_desde(conn, *, domingo: date) -> bool`: some run with `semanal` true has
+  `hoy >= domingo` (§11, item 2).
 
 All reads are read-only and leave the transaction to the caller, as T1's readers do.
 
 ### 2.4 Changes to the queue [T2a, F5]
 
-- `db/cola.ultima_ventana(conn, *, fuente) -> str | None`: the newest `ventana` of the source,
+- `db/cola.extremos(conn, *, fuente) -> tuple[str, str] | None` (§11, item 1; this list first
+  named it `ultima_ventana`): the oldest and the newest `ventana` of the source,
   whatever its state. The first new day is the next one. A day re-armed by `rebarrer` is not
   `hecho` any more, so the newest `hecho` day (the overall design's wording in §3) would move back
   after every re-sweep; the newest queued day does not.
-- `comandos/cola.procesar` gains `parar_tras_fallidos: int | None = None` (question 3): after
+- `comandos/cola.procesar` gains `parar_tras_fallidos: int | None = None` (§9, answer 3): after
   that many consecutive days closed `fallido` or `dead_letter`, the pass stops claiming. `Pasada`
   gains `cortada: bool`, and `limpio` is false when it is set. `cola procesar` by hand passes
   `None` and behaves as today. `corrida_fuente.parada = 'fallos_seguidos'` comes from `cortada`:
   the client's `Parada` knows only `bloqueo` and `tope` (`red/cliente.py:69-70`).
-- `comandos/cola.cerrar_huerfanas(conn, *, fuente) -> list[str]` (question 4): every `en_curso`
+- `comandos/cola.cerrar_huerfanas(conn, *, fuente) -> list[str]` (§9, answer 4): every `en_curso`
   row of the source is failed through `cola.fallar` with `ultimo_error` starting
   `CorridaInterrumpida:`. Only a caller holding the run lock may call it, since under the lock no
   live process can own such a row. `CorridaInterrumpida` stays out of `CAUSAS_TEMPORALES`.
@@ -340,18 +344,19 @@ every writing `_main` opens through `escritura.abrir`, which applies migrations.
 3. It backs up 5433 whole [T2b, F10]: `volcar` into `copias/boe-5433-<instant>.dump`, then
    `rotar`. A failure here ends the run before it writes anything but its own row: `fallida`,
    exit 1.
-4. It fails the orphaned `en_curso` rows of both sources with `cerrar_huerfanas` (question 4),
+4. It fails the orphaned `en_curso` rows of both sources with `cerrar_huerfanas` (§9, answer 4),
    after the backup, so a run whose backup failed charges no attempt.
 5. It plans each source. A source a run of `hoy` stopped at a block is skipped (`omitida`,
    F1, DT2-6). A source whose queue is empty is skipped too: the first months of a new database
    are a load by hand. Otherwise, with `ayer = hoy - 1`:
-   - new days: from the day after `ultima_ventana` to `ayer`, queued with `encolar(..., hoy=hoy)`;
+   - new days: from the day after the newest queued day (`extremos`) to `ayer`, queued with
+     `encolar(..., hoy=hoy)`;
    - BDNS re-arms `[ayer - 119, ayer]` with `rebarrer` (the 120-day re-sweep);
    - the claim window ends at `ayer` (F9) and starts at the earliest of: the first new day, the
      re-sweep's start for BDNS, and for BOE its oldest open day that is not `dead_letter`. BDNS
      days older than its window wait for the weekly pass (T1 §2.3).
 6. It runs the weekly phases [R5, R8] when no run with `semanal` true has finished since the most recent
-   Sunday 00:00 in Madrid (question 6): `reabrir_temporales` for both sources, then
+   Sunday 00:00 in Madrid (§9, answer 6): `reabrir_temporales` for both sources, then
    `taxonomias.cargar_todas` with a BDNS client of its own.
 7. It fills L0 [F1, F2, F5]: the BDNS daily window, then BOE, then on a weekly run the BDNS deep
    re-sweep over `[oldest queued BDNS day, ayer - 120]`, the days the daily window does not hold.
@@ -362,7 +367,7 @@ every writing `_main` opens through `escritura.abrir`, which applies migrations.
    Each pass is
    `procesar(conn, Cliente(tope=1000), fuente=..., maximo=None, desde=..., hasta=...,
    parar_tras_fallidos=3)`. A pass repeats, with a new client, while the previous one stopped at
-   its cap, closed at least one day, and its window still holds a claimable day (question 2). A
+   its cap, closed at least one day, and its window still holds a claimable day (§9, answer 2). A
    block, the breaker or a cap that closed nothing ends the source's fill for the run; its
    projection and recompute still run over what it fetched. A `ParadaDura` ends the source (no
    projection, no recompute) and marks the run `parada_dura`.
@@ -373,7 +378,7 @@ every writing `_main` opens through `escritura.abrir`, which applies migrations.
    - a clean day is done;
    - a day in `ventanas_con_fallo` (BDNS `CuarentenaExcesiva`, BOE `VentanaSinDocumentos`, ...)
      or a BOE `DiaEnteroEnCuarentena` stays in `sin_proyectar` with its reason in the report;
-   - any other `Exception` from that day is rolled back, recorded as `_texto_del_fallo` (a
+   - any other `Exception` from that day is rolled back, recorded as `texto_del_fallo` (a
      psycopg error as class and SQLSTATE) and the day stays in `sin_proyectar`;
    - `ParadaDura` ends the source (`parada_dura`); `TaxonomiaInstrumentosVacia` ends the BDNS
      projection as a failed step. Either way the days not reached stay in `sin_proyectar`.
@@ -396,7 +401,7 @@ every writing `_main` opens through `escritura.abrir`, which applies migrations.
     `comprobar_copia`, `cambiar` and `registrar_publicacion(destino='copia_local')`; then the
     rename to `boe_demo.dump` and `registrar_publicacion(destino='volcado')`. A failure keeps the
     old dump and the old copy, and turns the exit code to 1 with the reason in the report. When
-    5434 does not answer at all, the dump is still published after its full read (question 5).
+    5434 does not answer at all, the dump is still published after its full read (§9, answer 5).
 13. stdout ends with the report. `BOE_TUBERIA_DATOS/aviso.txt` is rewritten: empty when
     `resultado` is `al_dia` and no item is new, otherwise one short paragraph for a notification.
     Events `tuberia.paso` (per step: `paso`, `fuente`, `segundos`, counts) and `tuberia.fin`
@@ -466,7 +471,7 @@ design §3 (the full read in place of `--list`, the demo dump without privileges
 ### 2.10 What T2 leaves
 
 - The freshness line on `/` and `/cobertura` and the web reloading its startup data when a newer
-  run appears (overall design §2). T2c in the split, or T3 (question 1).
+  run appears (overall design §2). That is T2c (§9, answer 1).
 - Everything in AWS: the 36-hour rule, the boot check, the restore command, the timer, SNS, the
   `demo.sh` sub-command (T3).
 - The 120-day window and the weekly pass's real cost: T2 records `dias_repaginados` and
@@ -554,8 +559,8 @@ change to the runs table is a new migration.
 | windows ending at `ayer` in Madrid | a day stored before it ends (F9) |
 | `Cliente(tope=1000)` per pass, repeated only after progress | a pass draining the source; a loop of passes that close nothing (F2) |
 | `bloqueadas_hoy` | a second request into a block the same day (F1) |
-| `parar_tras_fallidos=3` | one outage charging an attempt to every day of a window (question 3) |
-| `cerrar_huerfanas` | a day that kills the process being claimed forever without an attempt (question 4) |
+| `parar_tras_fallidos=3` | one outage charging an attempt to every day of a window (§9, answer 3) |
+| `cerrar_huerfanas` | a day that kills the process being claimed forever without an attempt (§9, answer 4) |
 | `ParadaDura` around each step | a hard stop recorded as an ordinary failure and published (R7) |
 | the gate | publishing after a failed step, or after current rows fell (F6) |
 | `comprobar_copia` before `cambiar` | a copy whose counts or migrations differ from 5433 replacing the demo |
@@ -581,7 +586,7 @@ parameter, empty in the image.
 | same | yes | `ultima_proyeccion_terminada` skips a newer run whose projection did not finish | drop `proyeccion_terminada` from the predicate |
 | same | yes | `semanal_hecha_desde` is false before Sunday's run and true after | `>=` to `>` |
 | `tests/db/test_rol_tuberia.py` (new) | yes | as `boe_tuberia`: a projection, the four recomputes and a queue pass run; `CREATE TABLE`, `DELETE` and `INSERT INTO migracion` are refused | grant `CREATE` on `public` in the script |
-| `tests/db/test_cola.py` | yes | `ultima_ventana` returns the newest day although it is `pendiente` after `rebarrer` | add `AND estado = 'hecho'` |
+| `tests/db/test_cola.py` | yes | `extremos` returns the newest day although it is `pendiente` after `rebarrer` | add `AND estado = 'hecho'` |
 | `tests/comandos/test_cola.py` | yes | with `parar_tras_fallidos=3`, five days that all fail: three `fallido`, two never claimed, `cortada` true | `>=` to `>` in the count |
 | same | yes | `cerrar_huerfanas` turns an `en_curso` row into `fallido` with one more attempt and `CorridaInterrumpida` first | `fallar` to `devolver` |
 | `tests/comandos/test_tuberia.py` (new) | yes | a pending migration refuses with exit 2 and writes nothing | drop the `estado` check |
@@ -595,7 +600,7 @@ parameter, empty in the image.
 | same | yes | a weekly run on Sunday reopens a `ReadTimeout` dead letter and loads the taxonomies; Monday's run does neither | the Sunday computation to `hoy` |
 | same | yes | a weekly pass a block cut short leaves days `pendiente`; the next run claims them and re-arms no `hecho` day of the deep range | always call `rebarrer` on the deep range |
 | same | yes | a `Q` body in `tipo_entidad_fuera.csv` is not an item; another is, once | drop the file's filter |
-| same | yes | a psycopg error with a marker in its message, raised while projecting one day: the marker reaches neither the report nor any event (`CODING_STANDARDS.md`) | `_texto_del_fallo` to `describir` |
+| same | yes | a psycopg error with a marker in its message, raised while projecting one day: the marker reaches neither the report nor any event (`CODING_STANDARDS.md`) | `texto_del_fallo` to `describir` |
 | `tests/guardas/test_capas.py` | no | `comandos/tuberia.py` imports neither `aplicar` nor `escritura` | add `from boe_agent.db.escritura import abrir` |
 | `tests/db/test_migraciones_texto` style guard | no | `db/corridas.py` holds no `UPDATE` or `DELETE` | add an `UPDATE corrida` string |
 
@@ -645,13 +650,17 @@ after a restart until the web part lands (§2.10).
 - Docker Desktop's start at login: the wrapper waits five minutes, a number nobody measured.
 - The 1,000 cap per pass, carried from T1, which a moved mega-day of 220 pages fits.
 
-## 9. Questions for the owner
+## 9. The owner's answers, 2026-11-13
+
+The owner accepted the six proposals as written. Each question stays as it was asked,
+followed by what was decided.
 
 1. Split T2 in three: T2a (the run against 5433), T2b (backups, the copy on 5434, the image, the
    launchd job), T2c (the freshness line and the web reload)? Each is one review, and T2a can run
    by hand before T2b exists. The web part was written under AWS in the overall design (§5), but
    the Mac needs it as soon as T2b replaces 5434 under a running web. Proposal: yes, in that
    order, with T2c before T3. The alternative is one unit, about twice T1b's size.
+   Answer: yes. T2a, then T2b, then T2c, each with its own review.
 2. When a pass stops at its cap with days still due and it closed at least one, repeat the fill
    pass inside the same run (a new client with a new cap of 1,000) instead of starting a whole new
    run? One backup, one projection, one publication and one row per start; the overall design's
@@ -659,11 +668,14 @@ after a restart until the web part lands (§2.10).
    number of its own: about 3,850 requests at worst today (§1.3) is four passes of 1,000. Proposal:
    yes. The alternative keeps a whole run per cap, which dumps 5433 and rebuilds 5434 each time,
    and gives the weekly pass a cap of its own, for example 5,000.
+   Answer: yes. A pass repeats inside the run while it closed a day, and the weekly pass has
+   no cap of its own. This replaces the weekly cap of T1's answer 2.
 3. Stop a source for the rest of the run after three consecutive days end `fallido`? A BDNS
    maintenance window answers each request after about 60 s and the client retries it three times,
    so a 120-day window would hold the run about 6 h and charge an attempt to every day; three
    failed days in a row cost about 9 min and three attempts. It changes `cola procesar` (a new
    parameter the hand command leaves off). Proposal: yes, three, whatever the classes.
+   Answer: yes, three, whatever the classes.
 4. At the start, fail every `en_curso` row with `CorridaInterrumpida` (one attempt charged)?
    Under the run lock no live process can own one. Today such a row waits its 3-hour lease and is
    then claimed again without an attempt, so a day that kills the process (out of memory, a crash
@@ -672,15 +684,18 @@ after a restart until the web part lands (§2.10).
    reopen leaves it for a person. An owner's Ctrl-C on a hand `cola procesar` also costs that day
    one attempt. Proposal: yes. The alternative is to give the rows back without an attempt, which
    keeps the poison day.
+   Answer: yes.
 5. When 5434 does not answer at all (the demo copy is stopped), publish `boe_demo.dump` alone
    after its full read? The dump is what `pulumi up` sends to AWS, and the run's gate already held
    on 5433. Without 5434 nothing has restored the dump before it ships; AWS restores it into a
    second database and checks it before switching (T3). Proposal: yes. The alternative publishes
    nothing until 5434 is up.
+   Answer: yes.
 6. When the Mac misses a Sunday, run the weekly phases at the first run after it? The rule
    would be "no run has finished its weekly phases since the most recent Sunday 00:00 in Madrid",
    which runs on Sunday when the Mac is on and returns to Sunday the next week. Proposal: yes. The
    alternative skips that week.
+   Answer: yes.
 
 ## 10. Who does what, and provenance
 
@@ -707,3 +722,34 @@ checking each against the code: the grants a dump carries (§1.5, measured after
 a weekly pass cut short re-arming its whole range on every retry, the carried days of a source
 that did not project, an off-by-one between step 5 and the window test, and the orphans being
 charged before the backup.
+
+## 11. What the T2a plan changed, 2026-11-13
+
+The plan ([`2026-11-12-unidad-t2a.md`](../plans/2026-11-12-unidad-t2a.md)) departs from this
+document in fourteen places, each written here in the same commit. None changes `0042`.
+
+1. `db/cola.extremos` returns the oldest and the newest queued day in one query, in place of
+   `ultima_ventana`: the weekly deep range needs both.
+2. `semanal_hecha_desde` takes the Sunday as a date and compares it with `hoy`. `hoy` comes from
+   the `ahora` the tests inject, while `acabada_en` is the database clock, which tests cannot move.
+3. The BDNS daily re-sweep starts no earlier than the queue's first day,
+   `[max(ayer - 119, primera), ayer]`, so a queue younger than 120 days is not extended backwards
+   by the schedule (DT2-7).
+4. A missing variable refuses before connecting, exit 2, with no row. T2a reads `BOE_AGENT_DSN`,
+   `BOE_TUBERIA_IMAGEN` and `BOE_TUBERIA_DATOS` (an existing directory); `BOE_TUBERIA_DSN_COPIA`
+   comes with T2b.
+5. `maquina` is the constant `mac` in T2; T3 says how a run in AWS sets it.
+6. A failed weekly taxonomy load leaves `semanal` false, keeps the run from `al_dia` and reports
+   `taxonomias:<Clase>`. When its client stopped at a block, BDNS counts as blocked for the run.
+7. Four more item keys: `parada_dura:<fuente>:<Clase>`, `paso_fallido:<fuente>:<paso>:<Clase>`,
+   `menguada:<libro>` and `taxonomias:<Clase>`, so a `fallida` run says why.
+8. `avisos_anteriores` reads the newest run that was not refused.
+9. `dias_repaginados` counts the BDNS days with a page stored during the run's fill, new days
+   included.
+10. `registrar_publicacion` lands with T2b; the `publicacion` table stays in `0042`.
+11. `rol_tuberia.sql` takes no password; the owner sets it with `\password boe_tuberia`, so the
+    tests run the owner's file unchanged.
+12. `comandos/cola.py`'s `texto_del_fallo` and `nombre_de_la_causa` lose the `_` that started
+    their names, since `comandos/tuberia.py` imports both.
+13. `parada_repetida` is this run's `dia_parado` plus the previous two rows'.
+14. The weekly deep pass runs only when BDNS's daily fill ended without a stop.
