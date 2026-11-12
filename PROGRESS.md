@@ -2161,12 +2161,14 @@ nothing. It rolls back the read it opened and leaves a caller's open transaction
 as before.
 
 One writer at a time. `db/cerrojo.tomar` takes a session-level advisory lock (`pg_try_advisory_lock`, key
-`50_000_0001`) without waiting, and raises `CorridaEnCurso` when another session holds it. The lock survives a
+`50_000_0001`) without waiting, and raises `CorridaEnCurso` (in `dominio/errores.py`) when another session holds it. The lock survives a
 rollback or a commit and ends when the connection closes; `tests/db/test_cerrojo.py` pins both halves and
 that a second database does not contend. `db/escritura.abrir` connects, takes the lock, then applies pending
 migrations, and closes the connection if either step raises. The twelve writing commands open with
 `abrir()`; `cola estado` and the two `--completitud` modes keep `conectar()` and take no lock. A guard in
-`tests/guardas/test_capas.py` reads the call sites, so `abrir` stays the only caller of `aplicar` in `src/`.
+`tests/guardas/test_capas.py` reads both the call sites and the imports of `aplicar` in `src/`, and fails
+unless `db/escritura.py` is the only module that has either. A call reached through `getattr` or `importlib`
+would pass it.
 A hand command that finds the lock taken prints `CorridaEnCurso: ...` and exits 3; `registro.correr` does
 that once for every entry point and logs `comando.fin` at WARNING, as for SIGTERM. Step 2 of
 `carga-de-meses.md` now fills BDNS and then BOE, one after the other, as the owner chose.
@@ -2174,7 +2176,8 @@ that once for every entry point and logs `comando.fin` at WARNING, as for SIGTER
 The address. `BOE_AGENT_DSN` is required: `dsn()` raises `DsnAusente` when it is unset or blank, and the
 message names the variable and port 5433. The old default pointed at `localhost:5432`, where the dev
 database does not listen. `conciliacion` lost its own copy of that default. `AGENTS.md`, `pruebas.md`, the
-runbook, `docker-compose.yml` and three usage strings say so.
+runbook, `docker-compose.yml` and three usage strings say so. The tests sit in `tests/db/test_conexion_dsn.py`,
+with no `db` mark, so the smoke layer of `scripts/check.sh` runs them before every commit.
 
 The projection readers. Both `proyectar` add `motivos_de_fallo` to their `resumen`: each failed day with
 `Clase: mensaje`, cut to 400 characters like the `proyeccion.ventana_fallida` event. Tests pin what a
@@ -2218,9 +2221,29 @@ re-review:
 Task 7's commit used the humanizer hook's override for pre-existing text in two old designs, next to its new
 dated notes; its review read every added line. The task reviews deferred 27 minor findings to the final review.
 
-At `941aee8`, `uv run pytest -n auto` passed 5,206 tests in 98.77 s with 133 warnings, the same count as at
+The final review ran on `045b656`, once this section and the state pages were in the diff. Two fresh Opus
+agents read the whole branch: one against the design, one against `CODING_STANDARDS.md` and `AGENTS.md`.
+Neither found a blocker. The spec reviewer re-ran 16 of the design's §6 mutations in a copy of the tree, and
+each went red. The lead checked every finding in the code, and one fix wave (`0cb0d52`, `96ee08d`) closed ten
+items, seven of them from the deferred minors:
+- The `aplicar` guard reads imports as well as calls. The lead re-ran its mutation (an aliased import in
+  `rutas.py`), and the guard caught it.
+- The `DsnAusente` tests moved to an unmarked file.
+- `CorridaEnCurso` moved to `dominio/errores.py`, so `registro.py` no longer pulls psycopg into every entry
+  point.
+- `convocantes` has one `_es_incoherente`, like `organos`.
+- Five docstrings now say what the code does: `abrir` on `DsnAusente`, `aplicar` on an open transaction,
+  `_dominio_del_organo`, and the two `proyectar_*` docstrings that used a dash as a connector.
+- The design records the side effects of `aplicar` and the filters of `ventanas_tocadas`.
+- The S7 design notes that `ConvocanteIncoherente` is gone.
+
+A scoped re-review found all ten addressed and nothing new broken. The other 20 deferred minors stay, as the
+standards reviewer ruled.
+
+At `96ee08d`, `uv run pytest -n auto` passed 5,207 tests in 95.31 s with 133 warnings, the same count as at
 T1a's close; none comes from a test T1b added. `scripts/check.sh` passed before every commit. Nothing was sent
-to BDNS or the BOE, and 5433 was not written.
+to BDNS or the BOE, and 5433 was not written. `origin/main` gained one docs commit after this branch was cut
+(`8123673`, §95's demo copy); `git merge-tree` merges it with this branch without conflicts.
 
 What T2 inherits from T1b:
 - Refuse to start unless `estado` returns three empty tuples. Where `migraciones/` sits inside the image is
