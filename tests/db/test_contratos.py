@@ -13,7 +13,7 @@ from boe_agent.db import contratos
 from boe_agent.db.conexion import conectar
 from boe_agent.parseo import anuncios
 from boe_agent.parseo.anuncios import Contrato, ContratoEnCuarentena
-from tests.conftest import _con_base_de_datos
+from tests.apoyo.conexiones import dsn_de_la_base
 
 pytestmark = pytest.mark.db
 
@@ -683,7 +683,7 @@ class TestElAnuncioQueSeArreglaYVuelveARomperse:
         anotada. Con el `WHERE`, el desenlace es el que de verdad ha pasado:
         un replay."""
         fetched_at = _anclar(conn)
-        intruso = conectar(_con_base_de_datos(dsn_contenedor, conn.info.dbname))
+        intruso = conectar(dsn_de_la_base(dsn_contenedor, conn.info.dbname))
         try:
             desenlace = contratos.poner_en_cuarentena(
                 _ConexionConUnIntruso(

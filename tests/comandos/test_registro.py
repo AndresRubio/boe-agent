@@ -8,6 +8,7 @@ import logging
 import pytest
 
 from boe_agent.comandos import registro
+from boe_agent.db.cerrojo import CorridaEnCurso
 from tests.apoyo.registro import capturado
 
 log = logging.getLogger("boe_agent.prueba")
@@ -120,6 +121,31 @@ def test_una_excepcion_sin_capturar_deja_su_clase_y_salida_1(correr):
     lineas = correr(principal, lanza=KeyError)
     assert [e["evento"] for e in lineas] == ["comando.inicio", "comando.excepcion", "comando.fin"]
     assert lineas[1]["excepcion"] == "KeyError" and lineas[2]["salida"] == 1
+
+
+def test_una_corrida_en_curso_sale_con_3_lo_dice_y_no_es_una_caida(correr, capsys):
+    """Diseño T1 §2.8: un comando a mano que encuentra el cerrojo tomado sale
+    con 3 y dice por qué. No es una caída: WARNING, como una parada pedida."""
+    def principal():
+        raise CorridaEnCurso("otra sesión tiene el cerrojo de corrida")
+
+    lineas = correr(principal, lanza=SystemExit)
+
+    assert lineas[-1]["evento"] == "comando.fin" and lineas[-1]["salida"] == 3
+    assert lineas[-1]["level"] == "WARNING"
+    assert "comando.excepcion" not in [e["evento"] for e in lineas]
+    assert "CorridaEnCurso: otra sesión tiene el cerrojo de corrida" in capsys.readouterr().err
+
+
+def test_una_corrida_en_curso_sale_con_el_codigo_de_salida_3(monkeypatch):
+    def principal():
+        raise CorridaEnCurso("otra sesión")
+
+    with capturado(), monkeypatch.context() as parche:
+        parche.setattr(registro, "configurar", lambda componente: "prueba")
+        with pytest.raises(SystemExit) as salida:
+            registro.correr("prueba", principal)
+    assert salida.value.code == registro.SALIDA_CORRIDA_EN_CURSO == 3
 
 
 def _python(*argumentos):

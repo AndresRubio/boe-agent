@@ -32,11 +32,19 @@ import sys
 import time
 import uuid
 
+from boe_agent.db.cerrojo import CorridaEnCurso
+from boe_agent.dominio.calendario import describir
+
 #: El logger raíz del proyecto: todos los `getLogger(__name__)` cuelgan de él.
 RAIZ = "boe_agent"
 
 #: Pone el nivel desde fuera (`DEBUG`, `INFO`, `WARNING`, `ERROR`); sin ella, INFO.
 VARIABLE_NIVEL = "BOE_AGENT_NIVEL_REGISTRO"
+
+#: La salida de un comando que encuentra el cerrojo de corrida tomado (diseño T1
+#: §2.8): otra corrida escribe en la misma base. Distinta de 1 para que quien
+#: la lance desde un programa sepa que no hubo fallo, sólo turno.
+SALIDA_CORRIDA_EN_CURSO = 3
 
 log = logging.getLogger("boe_agent.comandos.registro")  # no `__name__`: bajo `python -m` vale `__main__`
 
@@ -110,7 +118,8 @@ def correr(componente: str, principal: Callable[[], None], *,
            reloj: Callable[[], float] = time.monotonic) -> None:
     """Configura el registro, emite `comando.inicio`, corre `principal` y
     emite `comando.fin` con su código de salida y sus segundos; relanza lo que
-    `principal` lance, también `SystemExit`.
+    `principal` lance, también `SystemExit`. Un `CorridaEnCurso` que suba de
+    `principal` sale con `SALIDA_CORRIDA_EN_CURSO` y su texto por stderr.
 
     `argumentos` sólo lo dan los comandos cuyos argumentos son fechas, nombres
     de fuente y opciones (`barrido`, `cola`...): `buscar` o `ficha` reciben lo
@@ -129,6 +138,10 @@ def correr(componente: str, principal: Callable[[], None], *,
     salida: int | str = 0
     try:
         principal()
+    except CorridaEnCurso as otra:
+        salida = SALIDA_CORRIDA_EN_CURSO
+        print(describir(otra), file=sys.stderr)
+        raise SystemExit(SALIDA_CORRIDA_EN_CURSO) from otra
     except SystemExit as exc:
         # `SystemExit("texto")` sale con 1 y el texto por stderr: aquí, 1.
         salida = exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
@@ -142,8 +155,9 @@ def correr(componente: str, principal: Callable[[], None], *,
         raise
     finally:
         segundos = round(reloj() - inicio, 3)
-        # Una parada pedida (SIGTERM, Ctrl-C) no es una caída: WARNING, no ERROR.
+        # Una parada pedida (SIGTERM, Ctrl-C) o un turno ocupado no es una caída: WARNING, no ERROR.
         nivel = (logging.INFO if salida == 0
-                 else logging.WARNING if salida in (128 + signal.SIGTERM, "interrumpido")
+                 else logging.WARNING
+                 if salida in (128 + signal.SIGTERM, "interrumpido", SALIDA_CORRIDA_EN_CURSO)
                  else logging.ERROR)
         log.log(nivel, "comando.fin", extra={"campos": {"salida": salida, "segundos": segundos}})

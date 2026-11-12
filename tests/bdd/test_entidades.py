@@ -270,7 +270,7 @@ def _mas_frecuente(recuentos: dict[str, int]) -> str:
 def _otra_conexion(dsn_contenedor: str, conn) -> psycopg.Connection:
     """Una segunda conexión a la MISMA base que usa el escenario.
 
-    Copia deliberada de `tests/conftest.py::_con_base_de_datos` -- mismo
+    Copia deliberada de `tests/apoyo/conexiones.py::dsn_de_la_base` -- mismo
     motivo que el resto del andamiaje de este módulo --, y existe para una
     sola pregunta: **¿está confirmado?**. Lo que la conexión del escenario
     ve puede ser su propia transacción abierta; lo que ve una segunda

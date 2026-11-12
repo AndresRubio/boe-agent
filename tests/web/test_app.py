@@ -13,14 +13,14 @@ from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
 from boe_agent.pregunta import esquema
 from boe_agent.web.app import Configuracion, crear_app
 from tests.apoyo.base_demo import RELACIONES_DE_0039, VISTAS_DE_0038, aplicar_roles, dsn_de_rol
-from tests.conftest import _con_base_de_datos
+from tests.apoyo.conexiones import dsn_de_la_base
 from tests.web.conftest import lineas_de
 
 pytestmark = pytest.mark.db
 
 
 def test_un_esquema_a_medias_es_un_503_que_lo_nombra(conexion_bd, dsn_contenedor):
-    vacia = _con_base_de_datos(dsn_contenedor, conexion_bd.info.dbname)
+    vacia = dsn_de_la_base(dsn_contenedor, conexion_bd.info.dbname)
     cliente = TestClient(crear_app(Configuracion(dsn_paginas=vacia, dsn_chat=vacia)))
     respuesta = cliente.get("/cobertura")
     assert respuesta.status_code == 503
