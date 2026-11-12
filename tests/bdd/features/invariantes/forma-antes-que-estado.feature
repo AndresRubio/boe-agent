@@ -21,8 +21,8 @@ Feature: Shape before status
       empty-bodied Sunday stays an expected absence rather than a retried
       failure;
     - the '<html' rung must stay *above* the 404 rung, so a WAF block that
-      happens to arrive with a 404 stays a retried failure rather than
-      being filed as that same expected absence.
+      happens to arrive with a 404 stays a block that stops the client
+      rather than being filed as that same expected absence.
   Until 2026-09-16 only the first was pinned: moving the '<html' rung below
   the 404 rung left the whole suite green. See AGENTS.md, "The thing that
   shapes everything".
@@ -77,4 +77,5 @@ Feature: Shape before status
     Given a response with status 404 and the WAF rejection page as body
     When the client requests the JSON allowing 5 retries
     Then it is rejected as a WAF block
-    And the request is attempted 5 times
+    And the request is attempted only once
+    And the client stops at the block

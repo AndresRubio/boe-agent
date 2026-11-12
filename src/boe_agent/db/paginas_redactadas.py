@@ -25,7 +25,7 @@ import psycopg
 from psycopg import sql
 
 from boe_agent.dominio.canonico import hash_canonico, serializar_canonico
-from boe_agent.dominio.errores import ErrorIngesta
+from boe_agent.dominio.errores import ErrorIngesta, ParadaDura
 from boe_agent.fuentes import bdns
 
 #: `serializar_canonico`/`hash_canonico` se re-exportan desde
@@ -138,7 +138,7 @@ class CoberturaIrreconciliable(ErrorIngesta):
     """
 
 
-class ContenidoAlterado(ErrorIngesta):
+class ContenidoAlterado(ParadaDura):
     """Lo que Postgres devuelve para `contenido` no son los bytes que se
     hashearon.
 
@@ -158,7 +158,7 @@ class ContenidoAlterado(ErrorIngesta):
     misma transacción, al coste de un SELECT por página."""
 
 
-class PersonaFisicaEnL0(ErrorIngesta):
+class PersonaFisicaEnL0(ParadaDura):
     """Una página a punto de escribirse contiene una persona física.
 
     El filtro vive en la fuente (`bdns.filtrar_personas_fisicas`); esta guarda

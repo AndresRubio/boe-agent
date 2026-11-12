@@ -29,6 +29,8 @@ from boe_agent.red.cliente import (
     BloqueoWAF,
     Cliente,
     RespuestaInvalida,
+    PARADA_POR_BLOQUEO,
+    Parada,
 )
 
 scenarios("features/invariantes/forma-antes-que-estado.feature")
@@ -150,6 +152,7 @@ def _ejecutar(contexto, *, exige_advertencia, reintentos=1):
     except Exception as exc:
         contexto["error"] = exc
     finally:
+        contexto["parada"] = cliente.parada
         cliente.cerrar()
     contexto["intentos"] = intentos["n"]
 
@@ -211,16 +214,17 @@ def _un_solo_intento(contexto):
     assert contexto["intentos"] == 1
 
 
-@then("the request is attempted 5 times")
-def _cinco_intentos(contexto):
+@then("the client stops at the block")
+def _parado_por_el_bloqueo(contexto):
     """La consecuencia que hace visible el orden, no sólo el tipo de error.
 
-    Un bloqueo del WAF es transitorio y se reintenta; una ausencia esperada
-    no. Si el paso 2 cayera por debajo del 3, este mismo cuerpo saldría por
-    `AusenciaEsperada` **con un solo intento**, y un día que la fuente no
-    llegó a servir quedaría anotado como un día que legítimamente no existe.
+    Un bloqueo para el cliente a la primera petición (diseño T1 §2.1); una
+    ausencia esperada no lo para. Si el paso 2 cayera por debajo del 3, este
+    mismo cuerpo saldría por `AusenciaEsperada` con el cliente en pie, y un
+    día que la fuente no llegó a servir quedaría anotado como un día que
+    legítimamente no existe.
     """
-    assert contexto["intentos"] == 5
+    assert contexto["parada"] == Parada(PARADA_POR_BLOQUEO, 1)
 
 
 # ---------------------------------------------------------------------------

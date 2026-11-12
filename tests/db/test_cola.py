@@ -9,7 +9,9 @@ aunque su test propio es de la tarea 1), O1-C4 (`encolar` no resetea un
 `hecho`; `reabrir=True` es la única salida de `dead_letter`), O1-C6 (el
 arrendamiento caducado se reclama sin contar un intento) y B1 de la revisión
 del 2026-10-15 (`rebarrer=True` re-arma los `hecho` y sólo ellos; diseño
-`2026-10-15-revision-correcciones-design.md` §1).
+`2026-10-15-revision-correcciones-design.md` §1) y, de la unidad T1a (diseño
+`2026-11-11-unidad-t1-endurecimiento-design.md` §2.2), `devolver`, `sin_cerrar`
+y la ventana de `reclamar`.
 
 Todo `ahora` va fijado a mano: los tests no duermen, y la frontera de cada
 comparación se prueba por los dos lados.
@@ -30,10 +32,12 @@ from boe_agent.db.cola import (
     Trabajo,
     TransicionInvalida,
     completar,
+    devolver,
     encolar,
     fallar,
     reclamar,
     reparto,
+    sin_cerrar,
 )
 
 pytestmark = pytest.mark.db
@@ -92,9 +96,11 @@ def test_constantes_del_diseno():
         lambda c: reclamar(c, fuente="bdns"),
         lambda c: completar(c, Trabajo("bdns", "2025-01-01", 0)),
         lambda c: fallar(c, Trabajo("bdns", "2025-01-01", 0), error="x"),
+        lambda c: devolver(c, Trabajo("bdns", "2025-01-01", 0)),
         lambda c: reparto(c, fuente="bdns", ventanas=["2025-01-01"]),
+        lambda c: sin_cerrar(c, fuente="bdns"),
     ],
-    ids=["encolar", "reclamar", "completar", "fallar", "reparto"],
+    ids=["encolar", "reclamar", "completar", "fallar", "devolver", "reparto", "sin_cerrar"],
 )
 def test_toda_funcion_rechaza_autocommit(conn, llamada):
     conn.autocommit = True
@@ -591,3 +597,111 @@ def test_reparto_no_mira_la_otra_fuente(conn):
 def test_reparto_de_cero_ventanas_se_rechaza(conn):
     with pytest.raises(ValueError):
         reparto(conn, fuente="bdns", ventanas=[])
+
+
+# ------------------------------------------------- devolver (diseño T1 §2.2)
+
+
+def test_devolver_deja_pendiente_sin_reclamo_y_con_los_mismos_intentos(conn):
+    """Un día que vuelve porque el cliente se paró no gasta un intento: el
+    bloqueo o el tope no dicen nada del día (DT1-2). `ultimo_error` y
+    `disponible_en` se quedan como estaban, y el día se puede reclamar en
+    seguida."""
+    _encolar_y_confirmar(conn, ["2025-01-01"])
+    [trabajo] = reclamar(conn, fuente="bdns", ahora=T0)
+    fallar(conn, trabajo, error="ConnectError: ", ahora=T0)
+    [trabajo] = reclamar(conn, fuente="bdns", ahora=T0 + ESPERA_BASE)
+
+    devolver(conn, trabajo)
+
+    fila = _fila(conn, "bdns", "2025-01-01")
+    assert fila["estado"] == "pendiente"
+    assert fila["reclamada_en"] is None
+    assert fila["intentos"] == 1
+    assert fila["ultimo_error"] == "ConnectError: "
+    assert fila["disponible_en"] == T0 + ESPERA_BASE
+    assert reclamar(conn, fuente="bdns", ahora=T0 + ESPERA_BASE) == [
+        Trabajo("bdns", "2025-01-01", 1)
+    ]
+
+
+def test_devolver_una_fila_que_no_esta_en_curso_lanza(conn):
+    """Sólo quien tiene el reclamo devuelve: devolver un `hecho` lo reabriría
+    por la puerta de atrás."""
+    _encolar_y_confirmar(conn, ["2025-01-01"])
+    [trabajo] = reclamar(conn, fuente="bdns", ahora=T0)
+    completar(conn, trabajo)
+
+    with pytest.raises(TransicionInvalida, match="hecho"):
+        devolver(conn, trabajo)
+
+    assert _fila(conn, "bdns", "2025-01-01")["estado"] == "hecho"
+
+
+# ----------------------------------------------- sin_cerrar (diseño T1 §2.2)
+
+
+def test_sin_cerrar_lista_lo_que_no_esta_hecho_y_reclamable_coincide_con_reclamar(conn):
+    """Un `hecho`, un `fallido` en espera, un `en_curso` con el arrendamiento
+    vivo, un `dead_letter` y un `pendiente`: salen los cuatro últimos, por
+    orden de ventana. `reclamable` es el mismo predicado de `reclamar`, así que
+    lo que dice reclamable es exactamente lo que `reclamar` se lleva."""
+    _encolar_y_confirmar(
+        conn, ["2025-01-01", "2025-01-02", "2025-01-03", "2025-01-04", "2025-01-05"]
+    )
+    [hecho] = reclamar(conn, fuente="bdns", ahora=T0)
+    completar(conn, hecho)
+    [caido] = reclamar(conn, fuente="bdns", ahora=T0)
+    fallar(conn, caido, error="ReadTimeout: lectura agotada", ahora=T0)
+    reclamar(conn, fuente="bdns", ahora=T0)  # 2025-01-03 queda en_curso
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE cola_de_trabajo SET estado = 'dead_letter', intentos = 5,"
+            " ultimo_error = 'KeyError: x' WHERE fuente = 'bdns' AND ventana = '2025-01-04'"
+        )
+    conn.commit()
+
+    filas = sin_cerrar(conn, fuente="bdns", ahora=T0 + UN_MICRO)
+    conn.rollback()
+
+    assert [(f.ventana, f.estado, f.intentos, f.reclamable) for f in filas] == [
+        ("2025-01-02", "fallido", 1, False),
+        ("2025-01-03", "en_curso", 0, False),
+        ("2025-01-04", "dead_letter", 5, False),
+        ("2025-01-05", "pendiente", 0, True),
+    ]
+    assert filas[0].ultimo_error == "ReadTimeout: lectura agotada"
+    assert filas[0].disponible_en == T0 + ESPERA_BASE
+
+    despues = T0 + ESPERA_BASE
+    reclamables = {f.ventana for f in sin_cerrar(conn, fuente="bdns", ahora=despues) if f.reclamable}
+    conn.rollback()
+    assert reclamables == {"2025-01-02", "2025-01-05"}
+    assert {t.ventana for t in reclamar(conn, fuente="bdns", n=10, ahora=despues)} == reclamables
+
+
+# ------------------------------------------- la ventana de reclamar (T1 §2.3)
+
+
+def test_reclamar_con_ventana_se_lleva_el_dia_de_dentro_y_deja_el_mas_antiguo(conn):
+    """El re-barrido del domingo devuelve días viejos a la cola, y `reclamar`
+    se lleva antes el más antiguo: sin ventana, una corrida diaria se los
+    llevaría por delante de ayer (diseño T1 §2.3)."""
+    _encolar_y_confirmar(conn, ["2025-01-01", "2025-01-05"])
+
+    trabajos = reclamar(conn, fuente="bdns", ahora=T0, desde="2025-01-03", hasta="2025-01-10")
+
+    assert trabajos == [Trabajo("bdns", "2025-01-05", 0)]
+    assert _fila(conn, "bdns", "2025-01-01")["estado"] == "pendiente"
+
+
+@pytest.mark.parametrize(
+    ("desde", "hasta"),
+    [("2025-01-03", None), (None, "2025-01-03"), ("2025-01-05", "2025-01-03")],
+    ids=["sin_hasta", "sin_desde", "al_reves"],
+)
+def test_reclamar_rechaza_media_ventana_o_una_al_reves(conn, desde, hasta):
+    """Una ventana al revés no se lleva nada, y eso se leería como "no hay nada
+    que hacer"."""
+    with pytest.raises(ValueError, match="ventana"):
+        reclamar(conn, fuente="bdns", ahora=T0, desde=desde, hasta=hasta)

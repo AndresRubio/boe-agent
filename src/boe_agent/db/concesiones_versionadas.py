@@ -29,7 +29,7 @@ from psycopg.types.json import Jsonb
 
 from boe_agent.db.entidades import Cuota
 from boe_agent.db.paginas_redactadas import TABLA as TABLA_L0
-from boe_agent.dominio.errores import ErrorIngesta
+from boe_agent.dominio.errores import ErrorIngesta, ParadaDura
 from boe_agent.dominio.nif import extraer_nif
 from boe_agent.dominio.mascara import MASCARA, contiene_mascara, es_mascara_inicial
 from boe_agent.parseo.concesiones import (
@@ -382,7 +382,7 @@ class IdRepetido(ErrorIngesta):
     """
 
 
-class FilaIncoherente(ErrorIngesta):
+class FilaIncoherente(ParadaDura):
     """La fila que se iba a escribir incumple una restricción de
     `concesion` o de `cuarentena`.
 
