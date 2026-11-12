@@ -20,6 +20,12 @@ Every lookaround, alternative and branch of a new regex or sanitizer has a test 
 
 Example, 2026-11-03: an IBAN pattern's left border and a `.upper()` that did nothing both survived.
 
+## Exception text in events and rows
+
+When a broad `except` (`Exception`, or any base a `psycopg.Error` inherits) writes the exception's text into an event's `campos` or a stored row, check what a `psycopg.Error` would put there. Its message can quote a database row or carry the DSN (`comandos/registro.py`), and `AGENTS.md` bars a psycopg message from events. Record a psycopg error as its class and SQLSTATE only, and have a test raise one with a marker in its message and assert the marker is absent.
+
+Example, 2026-11-12: the new `except Exception` of `cola procesar` copied `describir(exc)` into the `cola.trabajo` event and the queue row, so a psycopg error's message reached both (pull request 2, fixed in `bfa0d1d` with its test). The task review missed it, and the whole-branch review found it.
+
 ## Unused branches
 
 The YAGNI rule in `AGENTS.md` also covers branches no current caller reaches, such as handling for a data shape the code never produces. A branch that only a test reaches by patching the producer is such a branch.
