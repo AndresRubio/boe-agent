@@ -1,0 +1,709 @@
+# Unit T2: the scheduled pipeline on the Mac, design, 2026-11-12
+
+T2 builds one new command that runs the whole runbook of `carga-de-meses.md` on its own against
+5433, plus what the Mac needs around it: a backup before each run, the copy on 5434 and
+`boe_demo.dump` rebuilt after a run that passes its checks, a container image, and a launchd job
+that starts it at 09:00, on wake and at login. It adds migration `0042`, the runs table. The
+owner applies `0042` on 5433, creates the pipeline's database role, installs the launchd job, and
+starts and watches the first run.
+
+The owner settled the pipeline's shape on 2026-11-11
+([overall design](2026-11-11-tuberia-programada-design.md), §2 to §4, §6, §7, §9, §10), and T1
+built the library parts it calls ([T1 design](2026-11-11-unidad-t1-endurecimiento-design.md),
+merged as pull requests 2 and 4). This document says what T2 adds, module by module, and ends
+with six questions for the owner (§9). Nothing is planned or built before they answer.
+
+Zero live requests were spent on it. Everything measured is code read by line at `2fd551e`,
+read-only SQL on 5433 on 2026-11-12 and 2026-11-13, throwaway containers with no access to 5433
+and one `pg_isready` against 5434 on 2026-11-13, and `man launchd.plist` on this Mac.
+
+## 1. What exists, measured
+
+### 1.1 What T1 left for T2
+
+| T1 section | What waits for T2 |
+|---|---|
+| §2.1 | Build each source's `Cliente` with `tope=TOPE_POR_FUENTE[fuente]` (`comandos/cola.py:109`, 1,000 each), one client per source per run, and write its `parada` into the runs table |
+| §2.3 | Call `reabrir_temporales` (`comandos/cola.py:307`) once a week and list the `dead_letter` days that stay |
+| §2.4 | `except ParadaDura` around each step: that source stops and nothing is published |
+| §2.6 | Compute each window from the database and end it at `ayer_en_madrid()` (`dominio/calendario.py:102`) |
+| §2.7 | Refuse to start unless `migraciones.estado` (`db/migraciones.py:159`) returns three empty tuples, and ship `migraciones/` in the image |
+| §2.8 | Take the lock with `cerrojo.tomar` (`db/cerrojo.py:26`) on the pipeline's own connection and check `estado` instead of calling `aplicar` |
+| §2.10 | `desde` for `ventanas_tocadas` (T1 says the start of the last run whose projection finished; DT2-5 moves it to that projection's own cutoff), the loop over touched days one day per call, the days earlier runs failed to project, and the report of new quarantine causes |
+| §2.12 | List `organismos_q_sin_clasificar` (`db/entidades.py:1064`) in the report |
+| §8 | Say when the same `(fuente, ventana)` stopped the last N runs; decide what to do with an `en_curso` row whose holder died while nobody else can hold the lock |
+
+`pendientes.md` (§5, the T1 paragraph) adds two notes for T2's report: `cola procesar` records
+an unexpected exception as its class and message with no traceback, and a fault that hits every
+day charges one attempt to each claimable day in a single pass, so the report should say when
+several days of one pass failed with the same class.
+
+### 1.2 The database the pipeline will find
+
+Read-only SQL on 5433, 2026-11-12:
+
+- `cola_de_trabajo` holds 678 `hecho` rows per source, 2025-01-01 to 2026-11-09, with
+  `max(intentos)` 0. No row is open.
+- `migracion` holds 41 rows; the last is `0041_metricas_paralelas`.
+- The cluster has one role outside `pg_*`: `boe`, superuser, `CREATEROLE`, `CREATEDB`.
+- Database `boe` has `datacl` NULL, so PUBLIC keeps the defaults: `CONNECT` and `TEMPORARY`.
+  Schema `public` has `{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}`, so PUBLIC
+  may use it and may not create in it.
+- Server `PostgreSQL 16.15 (Debian 16.15-1.pgdg12+2)`, database 2,306 MB.
+- `l0_paginas` stores `fetched_at` with `DEFAULT now()` (`migraciones/0004_l0_paginas.sql:46`),
+  and `l0_documentos` the same (`0009:49`). Both are the database's clock.
+
+No function reads the newest queued day of a source: `db/cola.py` has `encolar`, `reclamar`,
+`completar`, `fallar`, `devolver`, `sin_cerrar` and `reparto`. `src/boe_agent/datos/tipo_entidad_fuera.csv`
+(the `Q` bodies left out of the curated list on purpose) is read only by
+`tests/dominio/test_tipo_entidad.py`; no module in `src/` loads it.
+
+### 1.3 What a run asks the sources for
+
+- BDNS pages per day, `count(DISTINCT pagina)` per `ventana` over `l0_paginas` with endpoint
+  `concesiones/busqueda` (2026-11-12): the 116 days with pages from 2026-07-15 to 2026-11-09 hold
+  286 pages (max 52, p50 1, p90 4); the 557 days before hold 2,889 (max 220, p50 2, p90 11). Five
+  days were declared empty and store no page (`conteos_dia`, `accion = 'vacia'`).
+- A daily BDNS run sends one count request per day of its 120-day window, plus every page of each
+  day whose count moved. If every day moved it would send about 120 + 286 = 406 requests today.
+  How many days move per day is not measured: `conteos_dia` holds 43 repeated probes over 34 days,
+  9 of which saw their count change (2026-11-12, the same figure the overall design §1.2 gives).
+  Recent days hold few pages because BDNS keeps adding records for months (p50 34 to 54 days,
+  `hechos-medidos.md`), so the 286 will grow.
+- The weekly deep re-sweep back to 2025-01-01 would send at least 678 count requests, and about
+  678 + 3,175 = 3,853 if every day moved, which at one request per second is a little over an hour.
+- A BOE day costs its sumario plus one request per announcement: mean 45 documents per day with
+  documents, max 168 (T1 design §1.2). In §95's load 14 BOE days took 486 s and 14 BDNS days 30 s.
+- A BDNS response in maintenance (`ERR_MANTENIMIENTO_BBDD`) arrives after about 60 s (`AGENTS.md`)
+  and the client retries it three times (T1 design §8). Over a 120-day window that is about 6 h
+  of one run, and one attempt charged to every day.
+
+### 1.4 A dump check that reads only the table of contents misses a truncated file
+
+The overall design §3 step 3 checks each backup with `pg_restore --list`. On 2026-11-13 a
+throwaway `postgres:16-alpine` (`--network none`) dumped a 600,000-row database with `pg_dump -Fc`,
+once to a file and once through stdout, about 21.5 MB each. Each was cut to 99%, 90%, 50% and 10%
+of its bytes. `pg_restore --list` exited 0 on all eight cut files. `pg_restore -f /dev/null`,
+which reads every data block, exited 1 on all eight with `could not read from input file: end of
+file`, and 0 on both whole files. So T2 checks a dump with a full read (DT2-9).
+
+### 1.5 Grants travel inside a dump
+
+On 2026-11-13 a second throwaway `postgres:16-alpine` (`--network none`) granted `SELECT, INSERT,
+UPDATE` on a table and its sequence to a role `boe_tuberia`, plus an `ALTER DEFAULT PRIVILEGES`,
+and dumped the database twice. The plain `pg_dump -Fc` held 3 `ACL` or `DEFAULT ACL` entries; the
+one with `-x` (`--no-privileges`) held 0. With the role dropped, `pg_restore --exit-on-error`
+of the first failed with `role "boe_tuberia" does not exist` on its `GRANT`, and the second
+restored with exit 0. Every restore of the demo dump uses `--exit-on-error` without `-x`
+(`despliegue/initdb/10-restaurar.sh:5`, `despliegue/aws/arranque.sh.plantilla:140`), and neither
+5434 nor AWS has the role, so once the role exists on 5433 a plain demo dump would stop both.
+5433 holds no explicit grant today: 0 relations and 0 functions in `public` with an ACL, 0 rows in
+`pg_default_acl` (read-only SQL, 2026-11-13). A `-x` dump therefore carries what today's dumps
+carry, and `roles_demo.sql` sets every grant on the copies (DT2-15).
+
+### 1.6 The image
+
+- `despliegue/Dockerfile` builds the web from `ghcr.io/astral-sh/uv:0.11-python3.12-trixie-slim`,
+  copies `pyproject.toml`, `uv.lock` and `src`, and runs `uv sync --frozen --extra web`. Its base is
+  Debian 13 (trixie) and holds no `pg_dump`, `pg_restore` or `psql` (checked 2026-11-13).
+- Inside the web image built from it (`boe-demo-web:latest`, `--network none`),
+  `DIRECTORIO_POR_DEFECTO` is `/app/migraciones` and the directory does not exist (2026-11-13).
+  Copying `migraciones/` to `/app/migraciones` closes the gap T1 §2.7 left open.
+- The AWS instance builds the same Dockerfile with `compose build web`
+  (`despliegue/aws/arranque.sh.plantilla:179`).
+- This Mac has no `pg_dump` either (`which`, 2026-11-13). The test containers are
+  `postgres:16-alpine` (`tests/conftest.py:47`), which ships the version 16 tools.
+
+### 1.7 The Mac
+
+- The system time zone is `Europe/Madrid` (`/etc/localtime`).
+- `man launchd.plist`: with `StartCalendarInterval`, "launchd will start the job the next time
+  the computer wakes up" when it slept through the time, and several missed firings coalesce into
+  one. A `LaunchAgent` with `RunAtLoad` starts when it is loaded, which is at login.
+- From a container, `host.docker.internal:5434` accepts connections (`pg_isready`, no credentials,
+  2026-11-13), although 5434 is published on the Mac's `127.0.0.1` only. 5433 is published on
+  `0.0.0.0`. No container was pointed at 5433.
+- Free space: 187 GiB on the Mac's data volume, 396 GB on the Docker VM disk that holds 5434's
+  data (2026-11-13). `despliegue/datos/` holds `boe_demo.dump` (350,618,337 bytes) and
+  `boe-5433-antes-de-2026-10-27.dump` (348,185,434 bytes).
+- `boe-agent-db-1` (5433) and `boe-demo-db-1` (5434) are both `pgvector/pgvector:pg16`. The
+  repository's `docker-compose.yml` sets no restart policy for 5433.
+
+### 1.8 The demo copy on 5434
+
+- Its first boot restores `/datos/boe_demo.dump` with `pg_restore --exit-on-error` as the admin
+  `boe`, runs `ANALYZE`, then `roles_demo.sh` (`despliegue/initdb/10-restaurar.sh`, `20-roles.sh`).
+- `roles_demo.sql` changes the database it runs in (`REVOKE CONNECT, TEMPORARY ... FROM PUBLIC`
+  and the grants, by `current_database()`, lines 35 to 37; every `GRANT` and `REVOKE` on
+  relations and functions) and the cluster (`CREATE ROLE`, `ALTER ROLE ... SET`, lines 90 to 105).
+  `roles_demo.sh` adds the two passwords and the `REVOKE` on `postgres` and `template1`, which are
+  cluster-wide and survive a new database. A database restored beside `boe` therefore needs
+  `roles_demo.sql` run in it, and nothing else.
+- The admin's password is the compose default `boe_demo_admin` unless `BOE_DEMO_CLAVE_ADMIN` set
+  another at creation (`despliegue/docker-compose.demo.yml`).
+- The web reads the loaded period and the closed lists once at startup (`comandos/web.py:155` to
+  `:178`). After a copy is replaced under it, it shows the old period until it restarts.
+
+### 1.9 What ends a projection, and what ends only a day
+
+- `proyeccion.proyectar` notes an `ErrorIngesta` of one day in `ventanas_con_fallo` and
+  `motivos_de_fallo` and goes on. `_NO_SE_ANOTA` rises: the two bugs (`PersonaFisicaEnL1`,
+  `FilaIncoherente`, both `ParadaDura`), `TaxonomiaInstrumentosVacia` (an operation error: the
+  taxonomies are missing) and `CuotaDeCuarentenaDeRangoExcedida`, which a one-day call cannot
+  reach (`comandos/proyeccion.py:163` to `:184`, T1 §1.11).
+- `proyeccion_boe.proyectar` rises with `PersonaFisicaEnL1` and `ParadaDelRango`. On a one-day
+  call only `DiaEnteroEnCuarentena` can fire, after that day's quarantine rows are committed
+  (`comandos/proyeccion_boe.py:255` to `:272`, T1 §2.10).
+- The four recomputes (`proyectar_entidades`, `proyectar_convocantes`, `clasificar_rutas`,
+  `proyectar_organos`) each take the connection and leave the commit to their caller. Their hard
+  stops are `DimensionVacia`, `DimensionMenguada` and `DimensionIncoherente`. In §95 each one took
+  "seconds" on the whole of 5433 (`PROGRESS.md` §95).
+- No source code holds `DELETE FROM`, `TRUNCATE`, `ALTER TABLE` or `ANALYZE`; the one DDL is
+  `CREATE TEMP TABLE IF NOT EXISTS _entidad_nombre_cabe` (`db/entidades.py:616`), with
+  `ON COMMIT DROP` per its docstring (`:158`). The pipeline's writes need `SELECT`, `INSERT`,
+  `UPDATE` and `TEMPORARY`, as the overall design §3 said.
+
+## 2. What T2 builds
+
+Each part names the fix (F1 to F10) or the rule (R1 to R8) of the overall design it serves.
+§3 proposes splitting the work in three; the letters in brackets say where each part would go.
+
+### 2.1 Migration `0042`: the runs table [T2a, R4, F6]
+
+Three insert-only tables. Nothing updates or deletes a row.
+
+```sql
+CREATE TABLE corrida (
+  id                bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  maquina           text NOT NULL CHECK (maquina IN ('mac', 'aws')),
+  imagen            text NOT NULL,          -- the commit the image was built from
+  empezada_en       timestamptz NOT NULL,   -- the database clock at the start
+  acabada_en        timestamptz NOT NULL DEFAULT now(),
+  hoy               date NOT NULL,          -- the day in Madrid at the start
+  semanal           boolean NOT NULL,       -- the weekly phases ran to their end
+  resultado         text NOT NULL CHECK (resultado IN
+                      ('al_dia', 'incompleta', 'fallida', 'parada_dura', 'rechazada')),
+  copia_de_seguridad text,                  -- the backup's file name; NULL when none was taken
+  avisos            text[] NOT NULL,        -- the items for the owner, as stable keys (§2.6)
+  cuentas           jsonb NOT NULL,         -- counts and seconds per step, for people to read
+  CHECK (acabada_en >= empezada_en)
+);
+
+CREATE TABLE corrida_fuente (
+  corrida_id        bigint NOT NULL REFERENCES corrida (id),
+  fuente            text NOT NULL CHECK (fuente IN ('bdns', 'boe')),
+  desde             text,                   -- the claim window, ISO days; NULL when skipped
+  hasta             text,
+  omitida           text,                   -- why the source did not run, or NULL
+  pasadas           integer NOT NULL,
+  peticiones        integer NOT NULL,
+  parada            text CHECK (parada IN ('bloqueo', 'tope', 'fallos_seguidos')),
+  dia_parado        text,                   -- the day given back at a stop
+  dias_cerrados     integer NOT NULL,
+  dias_hechos       integer NOT NULL,
+  dias_repaginados  integer,                -- BDNS: days whose count moved (§9 of the overall design)
+  parada_dura       text,                   -- the class name, or NULL
+  corte_de_proyeccion timestamptz,          -- the clock when the projection read its days; NULL if none ran
+  proyeccion_terminada boolean NOT NULL,
+  sin_proyectar     text[] NOT NULL,        -- days still to project, carried to the next run
+  PRIMARY KEY (corrida_id, fuente)
+);
+
+CREATE TABLE publicacion (
+  corrida_id        bigint NOT NULL REFERENCES corrida (id),
+  destino           text NOT NULL CHECK (destino IN ('volcado', 'copia_local')),
+  hecha_en          timestamptz NOT NULL DEFAULT now(),
+  sha256            text NOT NULL,
+  bytes             bigint NOT NULL CHECK (bytes > 0),
+  PRIMARY KEY (corrida_id, destino)
+);
+```
+
+Why three: the code reads back per source (a block today, the cutoff of the last finished
+projection, the days still to project, the day a stop gave back) and wants typed columns with a
+`CHECK`. A publication happens after the run's row is written (§2.6, step 11), because the dump
+must carry the row of the run that produced it: AWS reads its data date from that row (overall
+design, default 1). `cuentas` holds what only people read (seconds per step, the projections'
+`resumen`, the recomputes' quotas), so its shape can grow without a migration. `maquina` and
+the `CHECK` on it are there for T3, since a column added later needs a migration of its own.
+
+Item keys hold no personal data: they name a day, a class, a quarantine `(invariante, detalle)`
+for BDNS (whose `detalle` names a field) or the `invariante` alone for BOE (whose `detalle` can
+carry a NIF, T1 §1.11), a buyer's or a `Q` body's organisation NIF, or a payer's levels.
+
+The demo roles get nothing on these tables in T2. A view for the freshness line, with only the
+columns a page shows, belongs to the web part (§2.10).
+
+### 2.2 The pipeline's role [T2a, overall design §3]
+
+`despliegue/rol_tuberia.sql`, idempotent, run once by the database owner, like
+`roles_demo.sql` and for the same reason: a role is cluster configuration, not schema, so it does
+not go in `migraciones/`. It creates `boe_tuberia` (`LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
+NOINHERIT NOBYPASSRLS`) and grants:
+
+- `CONNECT, TEMPORARY` on the current database and `USAGE` on schema `public`;
+- `SELECT, INSERT, UPDATE` on every table in `public`, minus `INSERT, UPDATE` on `migracion`;
+- `SELECT, USAGE` on every sequence (`pg_dump` reads a sequence's state with `SELECT`);
+- `EXECUTE` on `pg_try_advisory_lock(bigint)` and `pg_advisory_xact_lock(bigint)`, which PUBLIC
+  holds on 5433 and loses on the demo copies;
+- the same table and sequence rights by `ALTER DEFAULT PRIVILEGES FOR ROLE <owner>`, so a
+  migration applied later by the owner reaches the role without re-running the script.
+
+The password comes from a psql variable, as `roles_demo.sh` passes its two. Outside its own
+temporary tables the role cannot create, alter or drop anything, and it cannot truncate or delete
+a row, so a pipeline bug cannot apply a migration (F3) or break the append-only rule. It can
+still `UPDATE` a versioned row's values; only the code stops that (§8).
+
+The role's grants stay on 5433. The demo dump is taken with `--no-privileges`, so it restores on
+5434 and in AWS, where the role does not exist (§1.5, DT2-15). A backup keeps them: restoring one
+into a cluster without the role needs the role created first, or `pg_restore -x`, and the LEEME
+says so. T3 creates the role on its own database when the pipeline runs there.
+
+### 2.3 `db/corridas.py`: write a run, read the last ones [T2a, R4]
+
+- `registrar(conn, corrida, fuentes) -> int`: one transaction, one row in `corrida` and one per
+  source in `corrida_fuente`, committed; returns the `id`.
+- `registrar_publicacion(conn, *, corrida_id, destino, sha256, bytes)`: one row, committed.
+- `bloqueadas_hoy(conn, *, hoy) -> set[str]`: the sources some run of `hoy` stopped at a block.
+- `ultima_proyeccion_terminada(conn, *, fuente) -> datetime | None`: `corte_de_proyeccion` of the
+  newest run whose projection of that source finished.
+- `sin_proyectar(conn, *, fuente) -> list[str]`: the `sin_proyectar` of the newest row of that
+  source. Every row carries the list forward, so the newest one is always the whole list: a source
+  that did not project (skipped, or ended by a hard stop in its fill) writes the previous list
+  unchanged, and one that projected writes the previous list minus the days it projected clean,
+  plus its new failures and the days it did not reach. A refused run writes no `corrida_fuente`
+  row.
+- `avisos_anteriores(conn) -> frozenset[str]`: the `avisos` of the newest run.
+- `paradas_recientes(conn, *, fuente, n) -> list[str | None]`: `dia_parado` of the source's last
+  `n` rows.
+- `semanal_hecha_desde(conn, *, desde: datetime) -> bool`.
+
+All reads are read-only and leave the transaction to the caller, as T1's readers do.
+
+### 2.4 Changes to the queue [T2a, F5]
+
+- `db/cola.ultima_ventana(conn, *, fuente) -> str | None`: the newest `ventana` of the source,
+  whatever its state. The first new day is the next one. A day re-armed by `rebarrer` is not
+  `hecho` any more, so the newest `hecho` day (the overall design's wording in §3) would move back
+  after every re-sweep; the newest queued day does not.
+- `comandos/cola.procesar` gains `parar_tras_fallidos: int | None = None` (question 3): after
+  that many consecutive days closed `fallido` or `dead_letter`, the pass stops claiming. `Pasada`
+  gains `cortada: bool`, and `limpio` is false when it is set. `cola procesar` by hand passes
+  `None` and behaves as today. `corrida_fuente.parada = 'fallos_seguidos'` comes from `cortada`:
+  the client's `Parada` knows only `bloqueo` and `tope` (`red/cliente.py:69-70`).
+- `comandos/cola.cerrar_huerfanas(conn, *, fuente) -> list[str]` (question 4): every `en_curso`
+  row of the source is failed through `cola.fallar` with `ultimo_error` starting
+  `CorridaInterrumpida:`. Only a caller holding the run lock may call it, since under the lock no
+  live process can own such a row. `CorridaInterrumpida` stays out of `CAUSAS_TEMPORALES`.
+
+### 2.5 `db/volcados.py`: dump, check, rotate, restore beside and switch [T2b, F6, F10]
+
+`db/` is the home because T3's restore command reuses the restore and the switch. The module runs
+the version 16 `pg_dump` and `pg_restore` as subprocesses, streams their output, and never puts a
+password on a command line (the DSN goes through the environment of the child process).
+
+- `volcar(dsn, destino, *, excluir=(), sin_privilegios=False) -> Volcado`: `pg_dump -Fc` (with
+  `--no-privileges` when asked) into `destino.parcial`, then `comprobar`, then an atomic rename.
+  Returns the path, `bytes` and `sha256`.
+- `comprobar(fichero)`: `pg_restore -f /dev/null`, a full read (§1.4). Raises
+  `VolcadoIlegible` on a non-zero exit.
+- `rotar(directorio, *, conservar=7)`: deletes the oldest checked backups beyond seven. It runs
+  only after the new one passed `comprobar`, and it never counts a `.parcial` file.
+- `restaurar_al_lado(dsn_admin, volcado, *, roles: Path) -> None`: drops a leftover `boe_nueva`,
+  creates it, `pg_restore --exit-on-error` into it, `ANALYZE`, and runs `roles` (the image's copy
+  of `roles_demo.sql`) inside it.
+- `comprobar_copia(conn_origen, conn_nueva, directorio_migraciones)`: `migraciones.estado` on
+  `boe_nueva` returns three empty tuples, and a fixed list of counts matches the origin's (current
+  grants, current contracts, `entidad`, `organo`, `convocante`, `cola_de_trabajo`, `corrida`,
+  `migracion`). Raises `CopiaDistinta` naming the first difference.
+- `cambiar(dsn_admin)`: takes the run lock in `boe` (try, never wait), sets
+  `ALLOW_CONNECTIONS false` on `boe`, closes the lock's connection, ends the sessions still in
+  `boe`, renames `boe` to `boe_vieja` and `boe_nueva` to `boe`, checks that the new `boe` answers,
+  and drops `boe_vieja` (DT2-13). Each statement that needs no other database runs from `postgres`.
+  On any failure before the renames, `boe_nueva` is dropped and `boe` keeps serving.
+
+### 2.6 `comandos/tuberia.py`: the run [T2a, with T2b's steps]
+
+The twenty-third entry point, tagged `[live, writes]` (overall design §3: the name is settled
+here). It takes no arguments. It reads `BOE_AGENT_DSN` (the pipeline role on 5433, required),
+`BOE_TUBERIA_IMAGEN` (the commit, set by the image), `BOE_TUBERIA_DATOS` (the directory that holds
+`copias/` and `boe_demo.dump`) and `BOE_TUBERIA_DSN_COPIA` (the 5434 admin, database `postgres`).
+A missing one is a refusal. It calls library functions only, never a command's `_main`, because
+every writing `_main` opens through `escritura.abrir`, which applies migrations.
+
+1. The run opens its connection with `conectar()` and takes the lock with `cerrojo.tomar` (another holder: `CorridaEnCurso`, exit 3 through
+   `registro.correr`). `empezada_en` is `SELECT now()` in a transaction of its own, so it is the
+   clock that writes `fetched_at`. `hoy` is `hoy_en_madrid()`, read once.
+2. It refuses to start (exit 2) when `migraciones.estado` is not three empty tuples (F3), or a variable is
+   missing. When the runs table exists the refusal writes its `corrida` row (`rechazada`) and no
+   `corrida_fuente` row; with `0042` pending it cannot, and says so on stderr.
+3. It backs up 5433 whole [T2b, F10]: `volcar` into `copias/boe-5433-<instant>.dump`, then
+   `rotar`. A failure here ends the run before it writes anything but its own row: `fallida`,
+   exit 1.
+4. It fails the orphaned `en_curso` rows of both sources with `cerrar_huerfanas` (question 4),
+   after the backup, so a run whose backup failed charges no attempt.
+5. It plans each source. A source a run of `hoy` stopped at a block is skipped (`omitida`,
+   F1, DT2-6). A source whose queue is empty is skipped too: the first months of a new database
+   are a load by hand. Otherwise, with `ayer = hoy - 1`:
+   - new days: from the day after `ultima_ventana` to `ayer`, queued with `encolar(..., hoy=hoy)`;
+   - BDNS re-arms `[ayer - 119, ayer]` with `rebarrer` (the 120-day re-sweep);
+   - the claim window ends at `ayer` (F9) and starts at the earliest of: the first new day, the
+     re-sweep's start for BDNS, and for BOE its oldest open day that is not `dead_letter`. BDNS
+     days older than its window wait for the weekly pass (T1 §2.3).
+6. It runs the weekly phases [R5, R8] when no run with `semanal` true has finished since the most recent
+   Sunday 00:00 in Madrid (question 6): `reabrir_temporales` for both sources, then
+   `taxonomias.cargar_todas` with a BDNS client of its own.
+7. It fills L0 [F1, F2, F5]: the BDNS daily window, then BOE, then on a weekly run the BDNS deep
+   re-sweep over `[oldest queued BDNS day, ayer - 120]`, the days the daily window does not hold.
+   The deep pass re-arms that range with `rebarrer` only when the range holds no open day. When an
+   earlier weekly pass left days open there (a block, the breaker, a hard stop), it resumes them
+   without re-arming, so a cut-short re-sweep finishes on the next runs instead of starting over.
+   `semanal` is true when the deep range ends with no `pendiente`, `fallido` or `en_curso` day.
+   Each pass is
+   `procesar(conn, Cliente(tope=1000), fuente=..., maximo=None, desde=..., hasta=...,
+   parar_tras_fallidos=3)`. A pass repeats, with a new client, while the previous one stopped at
+   its cap, closed at least one day, and its window still holds a claimable day (question 2). A
+   block, the breaker or a cap that closed nothing ends the source's fill for the run; its
+   projection and recompute still run over what it fetched. A `ParadaDura` ends the source (no
+   projection, no recompute) and marks the run `parada_dura`.
+8. It projects [F7, R1, R6]. Per source whose fill met no hard stop, it reads `corte_de_proyeccion` as
+   `SELECT now()` and then the days: `ventanas_tocadas(desde=ultima_proyeccion_terminada(...) or
+   empezada_en)` together with the previous row's `sin_proyectar`, in order, one
+   `proyectar(conn, dia, dia)` per day (DT2-5):
+   - a clean day is done;
+   - a day in `ventanas_con_fallo` (BDNS `CuarentenaExcesiva`, BOE `VentanaSinDocumentos`, ...)
+     or a BOE `DiaEnteroEnCuarentena` stays in `sin_proyectar` with its reason in the report;
+   - any other `Exception` from that day is rolled back, recorded as `_texto_del_fallo` (a
+     psycopg error as class and SQLSTATE) and the day stays in `sin_proyectar`;
+   - `ParadaDura` ends the source (`parada_dura`); `TaxonomiaInstrumentosVacia` ends the BDNS
+     projection as a failed step. Either way the days not reached stay in `sin_proyectar`.
+   `proyeccion_terminada` is true when the loop reached its last day.
+9. It recomputes the dimensions [R2]. BDNS: `proyectar_entidades`, `proyectar_convocantes`, `clasificar_rutas`;
+   BOE: `proyectar_organos`; each followed by `commit`. They run on every run whose source's
+   projection ran (DT2-10). A `ParadaDura` is `parada_dura`; any other exception fails the step.
+10. The gate [F6]: the run may publish when no step failed, no `ParadaDura` rose, and current grants
+    and current contracts are not fewer than before the fill by more than the tombstones and
+    withdrawals its projections reported. `resultado` is then:
+    - `al_dia`: every source ran, its window holds no `pendiente`, `fallido` or `en_curso` day,
+      and no day is left in `sin_proyectar`;
+    - `incompleta`: the gate holds but something is left open (a block, a cap that closed
+      nothing, the breaker, a day `fallido`, a day not projected, a source skipped);
+    - `fallida` or `parada_dura`: the gate does not hold; nothing is published.
+11. It writes the report's items (below) and its rows with `registrar`, before any publication, so the dump
+    carries this run's row.
+12. It publishes [T2b] when the gate held: `volcar` of 5433 without `chunk` (as
+    `despliegue/LEEME.md` does) and without privileges (§1.5) into `boe_demo.dump.nuevo`; if 5434 answers, `restaurar_al_lado`,
+    `comprobar_copia`, `cambiar` and `registrar_publicacion(destino='copia_local')`; then the
+    rename to `boe_demo.dump` and `registrar_publicacion(destino='volcado')`. A failure keeps the
+    old dump and the old copy, and turns the exit code to 1 with the reason in the report. When
+    5434 does not answer at all, the dump is still published after its full read (question 5).
+13. stdout ends with the report. `BOE_TUBERIA_DATOS/aviso.txt` is rewritten: empty when
+    `resultado` is `al_dia` and no item is new, otherwise one short paragraph for a notification.
+    Events `tuberia.paso` (per step: `paso`, `fuente`, `segundos`, counts) and `tuberia.fin`
+    (`resultado`, `publicada`, `avisos_nuevos`) join the catalogue of
+    `2026-10-20-registro-design.md`; neither carries an item's text. Exit 0 for `al_dia`, 1 for
+    `incompleta`, `fallida` and `parada_dura`, 2 for `rechazada`, 3 for another run.
+
+The report lists, every run:
+
+| item | key | from | new when |
+|---|---|---|---|
+| an open quarantine cause (R1) | `cuarentena:<fuente>:<invariante>[:<detalle>]` | both `causas_abiertas(desde=empezada_en)` | `nueva` is true (T1 §2.10) |
+| a conflicting buyer or payer (R2) | `organo_incoherente:<nif>`, `convocante_incoherente:<niveles>` | `incoherentes` of the recompute results | not in the previous run's `avisos` |
+| a public body to type (R3) | `q_sin_clasificar:<nif>` | `organismos_q_sin_clasificar`, minus `tipo_entidad_fuera.csv` | not in the previous run's `avisos` |
+| a dead-letter day (R5, B6) | `dead_letter:<fuente>:<ventana>` | `sin_cerrar`, after the weekly reopen | not in the previous run's `avisos` |
+| a day stopped three runs in a row (T1 §8) | `parada_repetida:<fuente>:<ventana>` | `paradas_recientes(n=3)` | not in the previous run's `avisos` |
+| days of one pass failed with one class (`pendientes.md`) | `fallos_en_serie:<fuente>:<clase>` | `ultimo_error` of the pass's failed days, two or more | not in the previous run's `avisos` |
+| a day projection skipped (R6) | `sin_proyectar:<fuente>:<ventana>` | the run's `sin_proyectar` | not in the previous run's `avisos` |
+
+The quarantine rows use T1's `nueva`, so a cause seen, resolved and back is not new; the others
+compare with the last run. Reading `tipo_entidad_fuera.csv` moves its parsing from the test into
+`dominio/tipo_entidad.py`, which the test then calls. A failed day's line repeats T1's note: the
+row holds the class and message, and rerunning that day's `barrido` by hand shows the traceback.
+
+### 2.7 The image [T2b]
+
+`despliegue/Dockerfile` becomes three stages: `base` (the four lines of today up to
+`uv sync`), `tuberia` (from `base`: the PostgreSQL apt repository, `postgresql-client-16`,
+`COPY migraciones` to `/app/migraciones`, `COPY despliegue/roles_demo.sql`, `ARG COMMIT` into
+`ENV BOE_TUBERIA_IMAGEN`, and `CMD` the pipeline) and `web` (from `base`, today's `EXPOSE` and
+`CMD`), last, so `compose build web` and the AWS boot build the same web image as today (DT2-12).
+The owner builds `--target tuberia` from a commit they pick with `git archive`, so uncommitted
+edits never reach the image, and tags it `boe-tuberia:<commit>` and `boe-tuberia:fijada`. A
+version 16 client matches 5433, 5434 and the tests' containers.
+
+### 2.8 The Mac [T2b]
+
+- `despliegue/mac/tuberia.sh` (bash, which macOS ships and CI's runners have): waits up to five
+  minutes for Docker and for `boe-agent-db-1` to report `healthy` (`docker inspect`, no
+  connection to 5433), then runs
+  `caffeinate -is docker run --rm --name boe-tuberia --env-file ~/.config/boe-agent/tuberia.env
+  -v <repo>/despliegue/datos:/datos boe-tuberia:fijada`, appending stdout and stderr to
+  `~/Library/Logs/boe-agent/tuberia-<date>.log`. Afterwards it posts `aviso.txt` with `osascript`
+  when the file is not empty, and a fixed text naming the exit code when the container ended
+  without writing it (Docker down, a crash). The exit code 3 notice says another command held
+  the lock.
+- `despliegue/mac/es.boe-agent.tuberia.plist`: `StartCalendarInterval` 09:00, `RunAtLoad` true,
+  `ProgramArguments` the wrapper. The repository path is a placeholder the install command fills.
+- `despliegue/LEEME.md` gains *La tubería en el Mac*: the env file (mode 600, outside the
+  repository), the role script on 5433, the image build, the install and uninstall commands
+  (`launchctl bootstrap` and `bootout gui/$UID`), a first run with `launchctl kickstart`, and how to
+  restore a backup by hand.
+
+### 2.9 Documents
+
+`AGENTS.md`: the dated exception (default 5: the installed launchd job is the owner's standing yes
+for the pipeline's `[live, writes]` on 5433; by hand every rule stands), the command line, the
+list of commands that apply no migrations, and twenty-three entry points, with
+`tests/apoyo/test_puntos_de_entrada.py` taught the word. `arquitectura.md`: entry point 23 and
+`db/corridas`, `db/volcados`. Decision 21 in `ingestion/09-orquestacion.md`: a dated note that
+launchd and the pipeline command replaced cron (default 6). `carga-de-meses.md`: one paragraph on
+when a load by hand and the schedule meet (the lock, exit 3). `pendientes.md`, `estado-actual.md`
+and `PROGRESS.md` §99 at the end. This design's own commit already adds a dated note to the overall
+design §3 (the full read in place of `--list`, the demo dump without privileges) and to T1 §2.10
+(the projection's cutoff, DT2-5), and corrects the state pages that still said T1b waited to merge.
+
+### 2.10 What T2 leaves
+
+- The freshness line on `/` and `/cobertura` and the web reloading its startup data when a newer
+  run appears (overall design §2). T2c in the split, or T3 (question 1).
+- Everything in AWS: the 36-hour rule, the boot check, the restore command, the timer, SNS, the
+  `demo.sh` sub-command (T3).
+- The 120-day window and the weekly pass's real cost: T2 records `dias_repaginados` and
+  `peticiones` per source, and two weeks of rows fix the window (overall design §9).
+
+## 3. The split
+
+| | T2a: the run against 5433 | T2b: the Mac around it | T2c: the web sees the runs |
+|---|---|---|---|
+| parts | §2.1 to §2.4, §2.6 without steps 3 and 12 | §2.5, §2.7, §2.8, steps 3 and 12 | the freshness view and line, the reload |
+| nature | the queue, the projections, a migration, a role | subprocesses, two databases, shell, launchd | one page change and one view |
+| effort | `high`: windows, carried days, the gate | `high`: the switch, rotation, the wrapper | `medium` |
+| runs on its own | by hand, with the owner watching and a backup taken by hand | the first scheduled run | when T2b has replaced a copy under a running web |
+
+T2a and T2b share `comandos/tuberia.py`: T2b adds two steps to a run T2a already tested. `0042`
+goes in T2a. The `AGENTS.md` exception lands with T2b, the first part that runs unattended.
+
+## 4. Decisions
+
+None is irreversible except the shape of `0042`, which freezes once the owner applies it. A later
+change to the runs table is a new migration.
+
+- DT2-1. Three insert-only tables (§2.1). Irreversible once applied. Rejected: one table with
+  per-source columns (`bdns_parada`, `boe_parada`...), which T3 cannot grow without a migration;
+  and a `jsonb` holding what the code reads back, which no `CHECK` guards.
+- DT2-2. The run's row goes in before the publication, and the publication writes its own row.
+  Irreversible with `0042`. Rejected: one row after publishing, which leaves the published copy
+  one run behind its own data date.
+- DT2-3. The role is a script, not a migration. Reversible. Rejected: `CREATE ROLE` in `0042`,
+  which would put a login role and its password into every test database and into AWS's restore.
+- DT2-4. One run per start, with the weekly phases inside it on the weekly day: one backup, one
+  projection, one gate, one publication, one row. Reversible. Rejected: a second run after the
+  daily one, which dumps 5433 twice and rebuilds 5434 twice within minutes. T1's answer 2 asked
+  for the weekly pass to claim its own window after the daily one; step 7 keeps that order.
+- DT2-5. The projection reads `ventanas_tocadas` since the cutoff of the last finished projection,
+  the instant that projection read its own days, plus the days the last row carried. Under the run
+  lock no other process writes L0 between a run's cutoff and the end of that run, so consecutive
+  cutoffs split L0's writes without overlap and each changed day is projected once. T1 §2.10 wrote
+  "the start of the last run whose projection finished"; reading from a run's start would project
+  every day that run fetched a second time in the next run, and write RV-3's false `corregida`
+  versions twice. With no earlier run it reads since this run's start, so the first run projects
+  only what it fetched: 5433 is projected up to 2026-11-09 by hand (§95). Reversible.
+- DT2-6. A block stops its source for the rest of the Madrid day, and the other source runs.
+  Reversible. The overall design says the run refuses to start; it also says a block "stops that
+  source for the day", and BOE has nothing to do with a BDNS firewall.
+- DT2-7. A source with an empty queue is skipped, not loaded from 2025-01-01. Reversible.
+- DT2-8. A `fallido` day waits for the next run; a run does not sleep through a backoff.
+  Reversible. Daily runs then take five days to dead-letter a day, and the weekly reopen gives
+  temporary causes a new cycle.
+- DT2-9. A dump is checked by reading it whole (§1.4). Reversible. It corrects the overall design's
+  `--list`, which passed a file cut to 10%.
+- DT2-10. The recomputes run on every run whose projection ran, even when nothing was written.
+  Reversible. Rejected: skipping them when the projections wrote nothing, which leaves a dimension
+  stale after a run that crashed between projecting and recomputing, since the next run re-projects
+  the same days without changes.
+- DT2-11. The notification text is written by Python into `aviso.txt`, and the wrapper only posts
+  it. Reversible. The rules for "new" live in tested code, and the shell stays dumb.
+- DT2-12. The pipeline is a build stage of the web's Dockerfile. Reversible. It is the same code
+  and the same base on the Mac and in AWS, and the web image the AWS boot builds does not change
+  until T3 asks for the `tuberia` target.
+- DT2-13. `boe_vieja` is dropped as soon as the new `boe` answers, as in AWS (overall design §5).
+  Reversible. Rejected: keeping it until the next run as a rollback, a third copy for a case the
+  gate already guards.
+- DT2-14. Configuration comes from four environment variables, like the web's. Reversible. No
+  config file inside the repository and no flags the wrapper must keep in step.
+- DT2-15. The demo dump is taken with `--no-privileges`; the backup is not (§1.5). Reversible.
+  Rejected: creating `boe_tuberia` on 5434 before every restore, which would put a login role
+  where nothing logs in with it, and still leave AWS's boot restore failing until T3. The copies
+  lose nothing, since 5433 grants nothing explicitly today and `roles_demo.sql` sets every grant
+  they need.
+- DT2-16. A weekly re-sweep cut short resumes its open days on the next runs without re-arming the
+  range again (§2.6, step 7). Reversible. Rejected: re-arming on every retry, which would restart
+  about 560 days after each block and might never finish.
+
+## 5. Guards, and what each refuses
+
+| guard | refuses |
+|---|---|
+| `cerrojo.tomar` on the run's connection | a second writer during the run, by hand or scheduled |
+| `migraciones.estado` with three empty tuples | a run on a schema the code does not expect (F3) |
+| the role without DDL or `DELETE` | a pipeline bug applying a migration, deleting or truncating |
+| `INSERT, UPDATE` revoked on `migracion` | a forged migration row |
+| the backup before any write but a refusal's row, checked whole | a run with no way back, and a truncated backup pushing out a good one (F10) |
+| `--no-privileges` on the demo dump | a published dump that names `boe_tuberia` and stops every restore where that role is missing |
+| windows ending at `ayer` in Madrid | a day stored before it ends (F9) |
+| `Cliente(tope=1000)` per pass, repeated only after progress | a pass draining the source; a loop of passes that close nothing (F2) |
+| `bloqueadas_hoy` | a second request into a block the same day (F1) |
+| `parar_tras_fallidos=3` | one outage charging an attempt to every day of a window (question 3) |
+| `cerrar_huerfanas` | a day that kills the process being claimed forever without an attempt (question 4) |
+| `ParadaDura` around each step | a hard stop recorded as an ordinary failure and published (R7) |
+| the gate | publishing after a failed step, or after current rows fell (F6) |
+| `comprobar_copia` before `cambiar` | a copy whose counts or migrations differ from 5433 replacing the demo |
+| the try-lock in `cambiar` | switching a copy while a command writes it |
+| the insert-only tables (no `UPDATE` or `DELETE` in `db/corridas.py`, a text guard) | rewriting what a run reported |
+
+## 6. Tests
+
+`db` marks the files that need Docker. The mutation column gives the text to replace; each runs
+as `uv run python -m tests.apoyo.mutar FICHERO VIEJO NUEVO -- <test file> -q`. The command's
+tests call the library function with a fixed `ahora`, clients on `httpx.MockTransport` or the fake
+server of `tests/apoyo/servidor_concesiones.py`, and a temporary directory for `BOE_TUBERIA_DATOS`.
+The dump and restore tests run the real version 16 tools inside the test's `postgres:16-alpine`
+through `docker exec`, so the host needs none: the module takes the command prefix as a
+parameter, empty in the image.
+
+### T2a
+
+| test file | `db` | behaviour | mutation |
+|---|---|---|---|
+| `tests/db/test_corridas.py` (new) | yes | `registrar` writes one `corrida` and one row per source in one transaction | drop the commit |
+| same | yes | `bloqueadas_hoy` returns BDNS for a block today and nothing for one yesterday | `hoy = %s` to `hoy <= %s` |
+| same | yes | `ultima_proyeccion_terminada` skips a newer run whose projection did not finish | drop `proyeccion_terminada` from the predicate |
+| same | yes | `semanal_hecha_desde` is false before Sunday's run and true after | `>=` to `>` |
+| `tests/db/test_rol_tuberia.py` (new) | yes | as `boe_tuberia`: a projection, the four recomputes and a queue pass run; `CREATE TABLE`, `DELETE` and `INSERT INTO migracion` are refused | grant `CREATE` on `public` in the script |
+| `tests/db/test_cola.py` | yes | `ultima_ventana` returns the newest day although it is `pendiente` after `rebarrer` | add `AND estado = 'hecho'` |
+| `tests/comandos/test_cola.py` | yes | with `parar_tras_fallidos=3`, five days that all fail: three `fallido`, two never claimed, `cortada` true | `>=` to `>` in the count |
+| same | yes | `cerrar_huerfanas` turns an `en_curso` row into `fallido` with one more attempt and `CorridaInterrumpida` first | `fallar` to `devolver` |
+| `tests/comandos/test_tuberia.py` (new) | yes | a pending migration refuses with exit 2 and writes nothing | drop the `estado` check |
+| same | yes | windows: queue ends 2026-11-09, `ahora` 2026-11-13 08:00 Madrid: BDNS claims `[2026-07-16, 2026-11-12]` (`ayer - 119`), BOE `[2026-11-10, 2026-11-12]`, and the weekly deep range ends at 2026-07-15 | `ayer` to `hoy` |
+| same | yes | a block on BDNS: BOE still runs, `corrida_fuente` says `bloqueo`, a second run the same day skips BDNS | drop the `bloqueadas_hoy` check |
+| same | yes | a pass stopped at its cap after closing days repeats; one that closed none does not | the "closed at least one" condition to `True` |
+| same | yes | a day L0 touched since the last finished projection is projected; an untouched one is not; a day the previous run fetched and projected is not projected again | `corte_de_proyeccion` to `empezada_en` in the reader |
+| same | yes | a BDNS `CuarentenaExcesiva` day is carried to the next run and projected there | drop the carried days from the union |
+| same | yes | a carried day survives a run whose BDNS source was skipped, and is projected by the run after it | write `[]` for a source that did not project |
+| same | yes | `PersonaFisicaEnL0` in the fill: `parada_dura`, nothing published, exit 1 | `except ParadaDura` to `except ()` |
+| same | yes | a weekly run on Sunday reopens a `ReadTimeout` dead letter and loads the taxonomies; Monday's run does neither | the Sunday computation to `hoy` |
+| same | yes | a weekly pass a block cut short leaves days `pendiente`; the next run claims them and re-arms no `hecho` day of the deep range | always call `rebarrer` on the deep range |
+| same | yes | a `Q` body in `tipo_entidad_fuera.csv` is not an item; another is, once | drop the file's filter |
+| same | yes | a psycopg error with a marker in its message, raised while projecting one day: the marker reaches neither the report nor any event (`CODING_STANDARDS.md`) | `_texto_del_fallo` to `describir` |
+| `tests/guardas/test_capas.py` | no | `comandos/tuberia.py` imports neither `aplicar` nor `escritura` | add `from boe_agent.db.escritura import abrir` |
+| `tests/db/test_migraciones_texto` style guard | no | `db/corridas.py` holds no `UPDATE` or `DELETE` | add an `UPDATE corrida` string |
+
+### T2b
+
+| test file | `db` | behaviour | mutation |
+|---|---|---|---|
+| `tests/db/test_volcados.py` (new) | yes | `volcar` leaves a dump that `comprobar` reads whole; a copy cut to 90% raises `VolcadoIlegible` | `-f /dev/null` to `--list` |
+| same | yes | a database whose tables grant to `boe_tuberia`, dumped with `sin_privilegios=True`, restores with `--exit-on-error` into a database of a cluster without that role | drop `--no-privileges` |
+| same | yes | `rotar` keeps seven, never counts `.parcial`, and does nothing when the new dump failed | `conservar` slice off by one |
+| same | yes | `restaurar_al_lado`, `comprobar_copia` and `cambiar` on a second database of the test cluster: the new `boe` has the rows, the roles' grants, and `boe_vieja` is gone | skip `roles` |
+| same | yes | `comprobar_copia` with one row missing raises and `boe` is untouched | compare one count fewer |
+| same | yes | `cambiar` while another session holds the lock in `boe` raises and renames nothing | drop the try-lock |
+| `tests/comandos/test_tuberia.py` | yes | a gate that fails keeps `boe_demo.dump` byte-identical | publish before the gate |
+| same | yes | a backup that fails leaves an orphaned `en_curso` row as it was | move `cerrar_huerfanas` before the backup |
+| `tests/despliegue/test_mac.py` (new) | no | the wrapper with stub `docker`, `caffeinate` and `osascript` on `PATH`: posts `aviso.txt` when it is not empty, posts the fixed text on exit 1 with no file, posts nothing on exit 0 with an empty file | invert the `-s` test |
+| same | no | the plist parses with `plistlib` and holds 09:00 and `RunAtLoad` | none: a structure check |
+| `tests/despliegue/test_imagen.py` (new, deselected by default as `imagen`) | no | the `tuberia` target holds `/app/migraciones` with the repository's files, `pg_dump --version` 16, and resolves `Europe/Madrid` | none: it builds the image |
+
+## 7. What changes in a figure the demo shows
+
+Nothing on the day T2 merges: no run happens until the owner applies `0042`, creates the role and
+starts the first one. After that, 5434 and `boe_demo.dump` move with every run that passes the
+gate, so every figure of the demo moves daily, which is the point. Two companions can move
+because of the schedule itself:
+
+- `dias en dead_letter` (0/678 per source today) can rise when a day fails five daily runs, and
+  falls again on the weekly reopen when its cause was temporary.
+- `contratos/ventanas cuya última observación es fallo` (0/678 today) shows a day a block or the
+  cap stopped until a later run completes it (T1 §7).
+
+The demo's period line reads "data up to" yesterday after a run, but the running web shows it only
+after a restart until the web part lands (§2.10).
+
+## 8. What this design cannot prove
+
+- Anything about a live day: every test drives a mock. The first scheduled run is the owner's.
+- How many days of the 120-day window move per day, and so what a daily run costs. The runs table
+  counts it from the first run; the overall design §9 fixes the window after two weeks.
+- How long `pg_dump` of 5433 and a restore into 5434 take inside the container. §95 restored 5434
+  in 231 s with `ANALYZE` through Docker's initdb; the runs table's `cuentas` times both from the
+  first run.
+- That a `LaunchAgent` fires on wake and posts a notification on this Mac: `man launchd.plist` says
+  the first, and the second depends on the owner allowing notifications for the terminal process
+  launchd starts. The owner's first install shows both.
+- That the role's `UPDATE` right cannot rewrite history. It can; only the code's tests stand there.
+- Docker Desktop's start at login: the wrapper waits five minutes, a number nobody measured.
+- The 1,000 cap per pass, carried from T1, which a moved mega-day of 220 pages fits.
+
+## 9. Questions for the owner
+
+1. Split T2 in three: T2a (the run against 5433), T2b (backups, the copy on 5434, the image, the
+   launchd job), T2c (the freshness line and the web reload)? Each is one review, and T2a can run
+   by hand before T2b exists. The web part was written under AWS in the overall design (§5), but
+   the Mac needs it as soon as T2b replaces 5434 under a running web. Proposal: yes, in that
+   order, with T2c before T3. The alternative is one unit, about twice T1b's size.
+2. When a pass stops at its cap with days still due and it closed at least one, repeat the fill
+   pass inside the same run (a new client with a new cap of 1,000) instead of starting a whole new
+   run? One backup, one projection, one publication and one row per start; the overall design's
+   rule that a pass closing nothing never repeats stays. The weekly deep re-sweep then needs no
+   number of its own: about 3,850 requests at worst today (§1.3) is four passes of 1,000. Proposal:
+   yes. The alternative keeps a whole run per cap, which dumps 5433 and rebuilds 5434 each time,
+   and gives the weekly pass a cap of its own, for example 5,000.
+3. Stop a source for the rest of the run after three consecutive days end `fallido`? A BDNS
+   maintenance window answers each request after about 60 s and the client retries it three times,
+   so a 120-day window would hold the run about 6 h and charge an attempt to every day; three
+   failed days in a row cost about 9 min and three attempts. It changes `cola procesar` (a new
+   parameter the hand command leaves off). Proposal: yes, three, whatever the classes.
+4. At the start, fail every `en_curso` row with `CorridaInterrumpida` (one attempt charged)?
+   Under the run lock no live process can own one. Today such a row waits its 3-hour lease and is
+   then claimed again without an attempt, so a day that kills the process (out of memory, a crash
+   of Docker) would be claimed first and kill every run. Charging the attempt sends it to
+   `dead_letter` after five runs, and `CorridaInterrumpida` is not a temporary cause, so the weekly
+   reopen leaves it for a person. An owner's Ctrl-C on a hand `cola procesar` also costs that day
+   one attempt. Proposal: yes. The alternative is to give the rows back without an attempt, which
+   keeps the poison day.
+5. When 5434 does not answer at all (the demo copy is stopped), publish `boe_demo.dump` alone
+   after its full read? The dump is what `pulumi up` sends to AWS, and the run's gate already held
+   on 5433. Without 5434 nothing has restored the dump before it ships; AWS restores it into a
+   second database and checks it before switching (T3). Proposal: yes. The alternative publishes
+   nothing until 5434 is up.
+6. When the Mac misses a Sunday, run the weekly phases at the first run after it? The rule
+   would be "no run has finished its weekly phases since the most recent Sunday 00:00 in Madrid",
+   which runs on Sunday when the Mac is on and returns to Sunday the next week. Proposal: yes. The
+   alternative skips that week.
+
+## 10. Who does what, and provenance
+
+| step | who |
+|---|---|
+| T2a, T2b, T2c: plan, build, fresh review | Claude, in a worktree; the owner's word to merge each |
+| Apply `0042` on 5433 | the owner (or Claude at their word, with `migraciones.aplicar`) |
+| Create `boe_tuberia` on 5433 with its password | the owner |
+| The env file, the image build from a chosen commit, installing the launchd job | the owner |
+| The first scheduled run | the owner starts and watches it |
+
+Code read at `2fd551e` in the worktree `.claude/worktrees/t2`, lines cited inline. Read-only SQL
+on 5433 on 2026-11-12 (Madrid): the queue's states and ends, `migracion`, the roles, `datacl` and
+`nspacl`, the server version and size, BDNS pages per day, and the repeated probes in
+`conteos_dia`. On 2026-11-13: the count of explicit grants on 5433 (read-only), the truncated-dump
+and the grants-in-a-dump experiments, each in its own `postgres:16-alpine` with `--network none`
+(scripts kept in the session's scratchpad), `DIRECTORIO_POR_DEFECTO` inside `boe-demo-web:latest`
+with `--network none`, the base image's OS and tools, `pg_isready` against 5434 from
+`postgres:16-alpine`, `df` on the Mac and inside `boe-demo-db-1`, `/etc/localtime`, and
+`man launchd.plist`.
+
+A fresh agent read the first draft as a builder would and found five gaps, all fixed here after
+checking each against the code: the grants a dump carries (§1.5, measured after it raised them),
+a weekly pass cut short re-arming its whole range on every retry, the carried days of a source
+that did not project, an off-by-one between step 5 and the window test, and the orphans being
+charged before the backup.

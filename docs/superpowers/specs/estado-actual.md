@@ -102,13 +102,16 @@ updates this section together with its `PROGRESS.md` section.
   a day whose sweep fails no longer stays `en_curso` (only an interrupt or a database failure while
   recording it leaves the row to its lease), and `cola procesar` exits 1 when anything is left open; eleven hard stops derive from `ParadaDura`; `encolar`, `rebarrer` and `reabrir`
   refuse a range that ends today or later in Madrid. No migration.
-- Its second half, T1b (§98, 2026-11-12, on branch `claude/t1b-970109`, not merged): every
+- Its second half, T1b (§98, 2026-11-12, merged into `main` as pull request 4): every
   writing command takes one session lock per database and exits 3 when another holds it, so the
   two fills of a load run one after the other; `BOE_AGENT_DSN` is required (`DsnAusente`);
   `migraciones.estado` reads the schema's difference without applying it; a buyer or payer
   whose codes conflict is written unmapped instead of stopping its dimension (B12); and the
   readers T2 will call ship with their tests. No migration. Both halves implement
   [the design](2026-11-11-unidad-t1-endurecimiento-design.md).
+- The scheduled pipeline on the Mac, T2: designed on 2026-11-12
+  ([the design](2026-11-12-unidad-t2-tuberia-mac-design.md)), with migration `0042` (the runs table)
+  and six questions for the owner in its §9. Nothing of it is built yet.
 - What waits, and every open owner decision: [`pendientes.md`](pendientes.md), the one
   register. The 2026-10-15 review's spec gaps (its A items: BDNS convocatorias and
   `finalidad`, awardees in `entidad`, …) are not built and wait there for the owner's ranking;

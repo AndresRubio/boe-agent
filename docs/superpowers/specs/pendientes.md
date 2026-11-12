@@ -163,10 +163,16 @@ shrinking day, and RV-3 share the unit after T3.
 
 T1a, the client and the queue, was built on 2026-11-12 (`PROGRESS.md` §96) and merged into `main` as pull
 request 2 the same day. T1b, the session lock, the stated address and the readers, was built on 2026-11-12
-(`PROGRESS.md` §98) on branch `claude/t1b-970109`; its push and merge wait for the owner's word. Since T1b
+(`PROGRESS.md` §98) and merged into `main` as pull request 4 the same day. Since T1b
 every writing command exits 3 while another holds the lock, so the two fills of a load run one after the
 other. T1a's final review left two points for
 T2's run report. `cola procesar` records an unexpected exception as its class and message (a psycopg error as its class and
 SQLSTATE), with no traceback, and rerunning that day's `barrido` by hand brings the traceback back. A fault that hits every day
 charges one attempt to each claimable day in a single pass, so the report should say when several days of
 one pass failed with the same class.
+
+T2's design ([`2026-11-12-unidad-t2-tuberia-mac-design.md`](2026-11-12-unidad-t2-tuberia-mac-design.md)) takes
+both notes into its report (§2.6) and asks the owner six questions (§9): split T2 into three units, repeat a
+capped fill pass inside one run, stop a source after three failed days in a row, charge an attempt to a day
+left `en_curso` by a dead process, publish the dump when 5434 is stopped, and run a missed Sunday's weekly
+phases at the next run. Nothing of T2 is planned or built before the answers.
