@@ -733,8 +733,8 @@ def _main() -> None:
     Aplicarlas convertiría una pregunta en la acción más irreversible del
     proyecto -- los checksums cubren el fichero entero, comentarios incluidos.
 
-    **Exporta `BOE_AGENT_DSN`**: el valor por defecto apunta al puerto 5432 y
-    la base de desarrollo escucha en el 5433.
+    **Exporta `BOE_AGENT_DSN`**: no hay valor por defecto, y la base de
+    desarrollo escucha en el 5433.
     """
     modo_completitud = len(sys.argv) == 4 and sys.argv[1] == "--completitud"
     re_observar = len(sys.argv) == 4 and sys.argv[1] == "--re-observar"
@@ -748,7 +748,7 @@ def _main() -> None:
             "  (--re-observar vuelve a pedirle al BOE los anuncios que ya"
             " están en disco; --completitud no barre nada, no aplica"
             " migraciones y cuesta cero peticiones;"
-            " exporta BOE_AGENT_DSN: el puerto por defecto es 5432 y la"
+            " exporta BOE_AGENT_DSN: no hay valor por defecto, y la"
             " base de desarrollo escucha en 5433)"
         )
     desde = date.fromisoformat(sys.argv[-2])

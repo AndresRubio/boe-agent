@@ -162,20 +162,18 @@ repeat a job here: `BOE_AGENT_TEST_TROZO=2/4 uv run pytest -n 2`. Cheaper Postgr
 not help (§93): with the data directory on tmpfs, four alternating pairs over four
 database-heavy files took 52.0 s against 53.4 s on the Mac, and CI's disk was not measured.
 
-`BOE_AGENT_DSN` selects the target database and **defaults silently** to
-`postgresql://boe:boe@localhost:5432/boe`. Set it explicitly before running the
-loader, or you may write to the wrong place.
+`BOE_AGENT_DSN` selects the target database and is **required**: a command run without it
+stops with `DsnAusente`. Set it explicitly before running the loader.
 
 ### Bringing up the dev database
 
 ```bash
 docker compose up -d                                          # starts db on host port 5433
-export BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe   # required: default DSN assumes 5432
+export BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe   # required: there is no default
 ```
 
-`docker-compose.yml` publishes Postgres on `5433`, not `5432`, so the DSN default
-above does not match it. Export `BOE_AGENT_DSN` before running the loader or
-anything else that talks to this database.
+`docker-compose.yml` publishes Postgres on `5433`. Export `BOE_AGENT_DSN` before
+running the loader or anything else that talks to this database.
 
 ## Which tests to run while developing
 

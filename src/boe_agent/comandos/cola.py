@@ -164,7 +164,7 @@ _USO = (
     "  (el último día del rango de encolar, reabrir y rebarrer es ayer o antes, "
     "en Madrid; encolar, procesar, reabrir y rebarrer aplican las migraciones "
     "pendientes; estado no, y no sale a la red; exporta BOE_AGENT_DSN: el "
-    "puerto por defecto es 5432 y la base de desarrollo escucha en 5433)"
+    "no hay valor por defecto, y la base de desarrollo escucha en 5433)"
 )
 
 

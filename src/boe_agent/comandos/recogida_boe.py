@@ -6,8 +6,8 @@
 
 Capa `comandos/`. Aplica las migraciones pendientes, recoge un día y sale 0 si
 está completo --y un día sin edición y un día sin 5A lo están-- o 1 si falta
-algún anuncio declarado. **Exporta `BOE_AGENT_DSN`**: el valor por defecto
-apunta al 5432 y la base de desarrollo escucha en el 5433.
+algún anuncio declarado. **Exporta `BOE_AGENT_DSN`**: no hay valor por defecto,
+y la base de desarrollo escucha en el 5433.
 
 Invariantes:
 - **Sin edición** (404 en domingo) y **sin 5A** (publicó y no tenía nada que
@@ -204,7 +204,7 @@ def _main() -> None:
             " AAAA-MM-DD\n"
             "  (--re-observar vuelve a pedirle al BOE los anuncios que ya"
             " están en disco;"
-            " exporta BOE_AGENT_DSN: el puerto por defecto es 5432 y la"
+            " exporta BOE_AGENT_DSN: no hay valor por defecto, y la"
             " base de desarrollo escucha en 5433)"
         )
     dia = date.fromisoformat(sys.argv[-1])

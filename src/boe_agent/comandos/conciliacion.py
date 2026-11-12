@@ -701,7 +701,6 @@ def _main() -> None:
     cobertura cero es legítimo y se imprime entero --es el estado del proyecto
     hasta que el propietario lance la corrida del año-- pero no es un éxito, y
     salir con 0 lo convertiría en uno a ojos de cualquier automatismo."""
-    import os
     import sys
 
     from boe_agent.db.conexion import conectar
@@ -712,8 +711,7 @@ def _main() -> None:
         raise SystemExit("uso: python -m boe_agent.comandos.conciliacion <ejercicio>")
     ejercicio = int(sys.argv[1])
 
-    dsn = os.environ.get("BOE_AGENT_DSN", "postgresql://boe:boe@localhost:5432/boe")
-    with conectar(dsn) as conn:
+    with conectar() as conn:
         try:
             exigir_tablas(conn, TABLAS_EXIGIDAS)
         except EsquemaIncompleto as exc:

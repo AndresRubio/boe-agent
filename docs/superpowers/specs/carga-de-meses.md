@@ -15,7 +15,7 @@ policy is a stop: ask the owner and wait for their word on that same command.
 ## Setup
 
 ```bash
-export BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe   # the default is port 5432, a different database
+export BOE_AGENT_DSN=postgresql://boe:boe@localhost:5433/boe   # required: commands stop with DsnAusente without it
 DESDE=2025-07-01 HASTA=2025-12-31                               # the range, inclusive, ISO days
 ```
 

@@ -215,7 +215,7 @@ table takes a new migration; editing a frozen one would break its checksum.
 - `tests/` is a package mirroring `src/boe_agent/`, plus `tests/apoyo/`
   (shared helpers), `tests/bdd/` (Gherkin gates), `tests/guardas/` and
   `tests/fixtures/`. Tests marked `db` need Docker (testcontainers); the dev
-  database is on port **5433** and `BOE_AGENT_DSN` defaults silently:
+  database is on port **5433** and `BOE_AGENT_DSN` is required (no default since T1b; a command without it raises `DsnAusente`):
   [`pruebas.md`](docs/superpowers/specs/pruebas.md).
 - **Never reuse a measured number from memory.** Look it up in
   [`hechos-medidos.md`](docs/superpowers/specs/hechos-medidos.md).

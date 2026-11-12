@@ -9,7 +9,20 @@ import os
 import psycopg
 from psycopg.conninfo import conninfo_to_dict
 
-_DSN_POR_DEFECTO = "postgresql://boe:boe@localhost:5432/boe"
+#: La variable de entorno que dice a qué base se conecta quien no pasa una cadena.
+VARIABLE_DSN = "BOE_AGENT_DSN"
+
+
+class DsnAusente(Exception):
+    """`BOE_AGENT_DSN` no está definida, o está vacía, y nadie pasó una cadena.
+
+    No es un `ErrorIngesta`: es configuración, y ningún `except` de un bucle
+    de ingesta debe tragársela.
+
+    Por qué no hay valor por defecto: apuntaba a `localhost:5432`, donde la base
+    de desarrollo no escucha (está en 5433), y un comando sin la variable
+    escribía en lo que contestara allí (diseño T1 §2.9, DT1-9)."""
+
 
 #: Lo que cada conexión pide al arrancar, detrás de las `options` que ya traiga
 #: el DSN. El JIT de PostgreSQL, apagado: con 2025 cargado compilaba unas mil
@@ -21,15 +34,22 @@ OPCIONES_DE_SESION = "-c jit=off"
 
 
 def dsn() -> str:
-    """Lee BOE_AGENT_DSN; si no está definida, usa el valor por defecto local."""
-    return os.environ.get("BOE_AGENT_DSN", _DSN_POR_DEFECTO)
+    """Lee `BOE_AGENT_DSN`. Lanza `DsnAusente` si no está definida o sólo
+    trae espacios."""
+    cadena = os.environ.get(VARIABLE_DSN, "")
+    if not cadena.strip():
+        raise DsnAusente(
+            f"{VARIABLE_DSN} no está definida: di a qué base conectar, por ejemplo "
+            f"`export {VARIABLE_DSN}=postgresql://boe:boe@localhost:5433/boe` para la "
+            f"base de desarrollo. No hay valor por defecto"
+        )
+    return cadena
 
 
 def conectar(cadena: str | None = None) -> psycopg.Connection:
     """Abre una conexión nueva a `cadena` (o a la que devuelva `dsn()` si no
-    se especifica). `dsn()` lee `BOE_AGENT_DSN` y, si no está definida, usa
-    el valor por defecto local -- en silencio, sin avisar de que está usando
-    ese valor por defecto.
+    se especifica). `dsn()` lee `BOE_AGENT_DSN` y lanza `DsnAusente` si no
+    está definida.
 
     autocommit se fija explícitamente a False: cada conexión empieza en una
     transacción implícita que el llamador controla con commit()/rollback().
