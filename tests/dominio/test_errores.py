@@ -7,7 +7,7 @@ import pytest
 
 from boe_agent.db.migraciones import MigracionAlterada
 from boe_agent.db.taxonomias import LoteConIdDuplicado, LoteVacio
-from boe_agent.dominio.errores import ErrorIngesta
+from boe_agent.dominio.errores import ErrorIngesta, ParadaDura
 from boe_agent.red.cliente import (
     AusenciaEsperada,
     BloqueoWAF,
@@ -57,3 +57,13 @@ class TestBaseComun:
             Cliente(reintentos=0)
 
         assert not isinstance(exc.value, ErrorIngesta)
+
+
+class TestParadaDura:
+    def test_es_un_fallo_de_ingesta_y_no_de_la_fuente(self):
+        """Diseño T1 §2.4. Una parada dura describe un bug nuestro: sigue
+        siendo un `ErrorIngesta`, así que ningún `except` que ya existe cambia,
+        y no es un `ErrorFuente`, porque la fuente no tiene nada que ver."""
+        assert issubclass(ParadaDura, ErrorIngesta)
+        assert not issubclass(ParadaDura, ErrorFuente)
+        assert not issubclass(ErrorFuente, ParadaDura)

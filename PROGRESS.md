@@ -2148,6 +2148,79 @@ mode this repository's phase-1 post-mortem identified:
 
 ---
 
+## 96. T1a: a block page or the request cap stops the client, and a sweep that fails no longer leaves its queue day `en_curso`. Built 2026-11-11 and 2026-11-12, branch `claude/t1a` (cut from `claude/tuberia-diseno` `5f96732`, itself cut from `main` `fc6740a`)
+
+The owner ranked the scheduled pipeline next on 2026-11-11 and accepted the four proposals of unit T1's
+[design](docs/superpowers/specs/2026-11-11-unidad-t1-endurecimiento-design.md) the same day (its §9). T1a is
+the design's §2.1 to §2.6: the client and the queue, offline, with no migration. T1b (§2.7 to §2.12) comes
+next, on top of this merge.
+
+The client (`red/cliente.py`). A WAF block page now stops it for good: `parada` becomes
+`Parada("bloqueo", n)`, and every later request raises `ClienteParado` without sending anything.
+`BloqueoWAF` left `_REINTENTABLES`. An optional `tope` stops the client the same way once it has sent that
+many requests, retries included. Each client logs one `http.parada`, at ERROR for a block and WARNING for
+the cap, with host and path and no query. `barrido` and `barrido_boe` write the day's ledger row and then
+stop when the client has stopped. `TOPE_POR_FUENTE` holds 1,000 per source for T2's daily run. `cola
+procesar` by hand runs uncapped, as the owner chose.
+
+The hard stops. `ParadaDura` in `dominio/errores.py` is the base of the eleven exceptions the owner named
+(`PersonaFisicaEnL0`, `ContenidoAlterado`, `PersonaFisicaEnL1`, the three modules' `DimensionVacia` and
+`DimensionMenguada`, `DimensionIncoherente` and `FilaIncoherente`). `tests/guardas/test_paradas_duras.py`
+walks the package and fails if a subclass is added or removed without editing its list.
+
+The queue. `db/cola.py` gained `devolver` (back to `pendiente` without spending an attempt), `sin_cerrar`
+(the rows not `hecho`) and a `desde`/`hasta` window on `reclamar`, and the last two read one shared
+claimable predicate. `_procesar_uno` in `comandos/cola.py` now closes a claimed day in one of four
+ways:
+- `hecho`.
+- `fallar`, with the ledger's recorded cause first and then the motivos.
+- Back to `pendiente` when the client stopped, which ends the run for that source.
+- Back to `pendiente` and re-raised on a `ParadaDura`.
+
+Any other exception is a failed attempt, so a poison day no longer sits `en_curso` until a person reopens
+it. A psycopg error is recorded as its class and SQLSTATE only, because its message can quote a row.
+Two cases still leave the row `en_curso` until its 3-hour lease expires: a `KeyboardInterrupt` or
+`SystemExit`, and a database failure while the driver rolls back or records the day.
+`procesar` exits 1 unless every closed day is `hecho`, none went back, the client did not stop, and,
+when the loop ran out of claimable days, nothing was left that it could not claim. It then prints
+`nada reclamable: …` and one line per such day. `encolar`, `rebarrer` and `reabrir` refuse a range
+that ends today or later in Madrid (`hoy_en_madrid` and `ayer_en_madrid` in `dominio/calendario.py`).
+`reabrir_temporales` reopens the `dead_letter` days whose recorded cause is a transport error or
+`RespuestaInvalida`. It has no subcommand: T2's weekly job calls it.
+
+RV-1 is closed: `recoger_dia` raises `RespuestaInvalida` for a BOE summary that is not JSON, and the
+queue fails that day and claims the next one. Four specs changed to match:
+- `ingestion/04-sync.md`'s re-sweep window ends yesterday.
+- The event catalogue gains `http.parada` and the `pendiente` level of `cola.trabajo`.
+- The O1 design gets a dated note that replaces its notes (c) and (d).
+- Step 2 of `carga-de-meses.md` explains the new exit and that `$HASTA` is yesterday or earlier.
+
+How it was built: the [plan](docs/superpowers/plans/2026-11-11-unidad-t1a.md) has nine tasks. A subagent
+implemented each task, test first, and a second subagent reviewed it for spec compliance and quality.
+Every new test has a mutation check through `tests/apoyo/mutar.py` that exited 0. No task review found a
+Critical or Important issue. A fresh Fable agent then reviewed the whole branch against the design and
+`CODING_STANDARDS.md`, and ruled on the 26 minor findings the task reviews had deferred. It found one
+Important issue, which the lead confirmed in the code. `_procesar_uno` formatted an unexpected exception
+with `describir`, so a psycopg message reached the `cola.trabajo` event. That broke the event-log rule
+on a path T1a created. One fix round (`bfa0d1d`) fixed it, along with eleven minor items:
+- `Pasada.limpio` is false when the client stopped.
+- The event of a day given back no longer counts an attempt.
+- Three test gaps are filled.
+- Stale comments and docstrings are corrected.
+- Two doc sentences now say when `procesar` exits 1.
+
+A scoped re-review found all twelve fixed and nothing new broken. The lead re-ran the mutation check of the psycopg fix: with its `isinstance` test turned to `if False:`, both of its tests went red.
+
+Two points from that review wait for T2, in `pendientes.md`. An unexpected exception keeps only its class
+and message in `ultimo_error`, with no traceback. A systematic unexpected error charges one attempt to
+every claimable day in a single pass.
+
+At `bfa0d1d`, `uv run pytest -n auto` passed 5,176 tests in 145.17 s, with 133 warnings, none from the files T1a touched. `scripts/check.sh` passed: ruff, mypy and the
+smoke layer. Nothing was sent to BDNS or the BOE, and 5433 was not written. Merging into `main` and
+pushing wait for the owner's word.
+
+---
+
 ## 95. 2026-10-27..2026-11-09 on 5433. Loaded 2026-11-10 on `main` (`a1258e8`)
 
 On 2026-11-10 the owner asked Claude to "continue with the ingestion since the last date you have in this year".

@@ -1,11 +1,11 @@
-"""La única aritmética de calendario del proyecto: un rango explícito de días
-y su compresión a tramos contiguos.
+"""La única aritmética de calendario del proyecto: un rango explícito de días,
+su compresión a tramos contiguos y el día de hoy en Madrid.
 
 Capa `dominio/`: sólo librería estándar. No abre conexiones, no sale a la red
 y no sabe de qué libro salen los días que se le pasan.
 
 Invariantes:
-- Es la única copia de estas tres funciones. Vivían duplicadas en cuatro
+- Es la única copia de estas funciones. Vivían duplicadas en cuatro
   comandos y dos guardas del mismo error divergen; ésta es una sola.
 - La contigüidad y el recorrido se deciden por aritmética de `date`, nunca de
   cadenas: la fuente no avisa cuando una fecha sale mal (`32/13/2025` no da
@@ -16,11 +16,20 @@ Invariantes:
   cero días recorridos informarían de que todo está en orden sin haber mirado
   nada, que es exactamente el falso "todo en orden" que el barrido y la
   proyección existen para impedir.
+- "Hoy" es el día de Madrid, nunca el de la máquina ni el de la base, que corre
+  en `Etc/UTC`.
 """
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+#: La zona del calendario del proyecto (diseño T1 §2.6). Los datos de zonas
+#: los pone el sistema: macOS los trae y la imagen base de
+#: `despliegue/Dockerfile` también (comprobado el 2026-11-11 con
+#: `--network none`, diseño T1 §1.8).
+ZONA_DE_MADRID = ZoneInfo("Europe/Madrid")
 
 
 def dias_del_rango(desde: date, hasta: date) -> list[date]:
@@ -68,3 +77,29 @@ def describir(exc: BaseException) -> str:
     mensajes de esta base de código son explícitos, pero `ConnectError('')`
     existe y una fila que solo diga `''` no sirve para decidir nada."""
     return f"{type(exc).__name__}: {exc}"
+
+
+def hoy_en_madrid(ahora: datetime | None = None) -> date:
+    """El día del calendario en Madrid del instante `ahora`, o del reloj si
+    no se pasa.
+
+    Lanza `ValueError` si `ahora` no lleva zona. No sale a la red.
+
+    Por qué Madrid: un día no ha terminado hasta que termina allí, y un día
+    encolado antes de terminar se sondea a medio publicar (diseño T1 §2.3).
+    Por qué rechazar un `ahora` sin zona: `astimezone` lo leería en la hora
+    local de la máquina, y el día dependería de dónde corre el proceso."""
+    if ahora is None:
+        ahora = datetime.now(timezone.utc)
+    elif ahora.tzinfo is None:
+        raise ValueError(
+            f"ahora={ahora!r} no lleva zona horaria: sin ella no se sabe qué "
+            f"día es en Madrid"
+        )
+    return ahora.astimezone(ZONA_DE_MADRID).date()
+
+
+def ayer_en_madrid(ahora: datetime | None = None) -> date:
+    """El día anterior a `hoy_en_madrid(ahora)`: el último en que puede
+    terminar una ventana. Lanza lo mismo que `hoy_en_madrid`."""
+    return hoy_en_madrid(ahora) - timedelta(days=1)

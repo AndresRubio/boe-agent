@@ -2,11 +2,15 @@
 
 ## Trailing re-sweep, not a forward watermark
 
-> *How it runs (2026-10-15, `PROGRESS.md` §52): `cola rebarrer bdns <hoy-N> <hoy>` re-arms the
+> *How it runs (2026-10-15, `PROGRESS.md` §52): `cola rebarrer bdns <hoy-N> <ayer>` re-arms the
 > window's done days and `cola procesar bdns` re-probes each one, re-paging only a day whose
-> count moved; `proyeccion <hoy-N> <hoy>` then carries what moved into L1, and `entidades`,
+> count moved; `proyeccion <hoy-N> <ayer>` then carries what moved into L1, and `entidades`,
 > `convocantes` and `rutas` into the dimensions (`procesar` writes L0 only). N is the owner's decision; the lags below are why it is long. A periodic full
 > re-sweep for in-place corrections (the known gap below) is not built.*
+>
+> *2026-11-11, unit T1a: the window ends yesterday. `encolar`, `rebarrer` and `reabrir` refuse a
+> range whose end is today or later in Madrid (`2026-11-11-unidad-t1-endurecimiento-design.md`
+> §2.3), because a day queued before it ends is probed half-published.*
 
 The API filters on `fechaConcesion` (award date), but records appear far later. Sampling 2,000 January-2026 grants:
 

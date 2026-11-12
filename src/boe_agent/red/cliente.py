@@ -9,11 +9,14 @@ Invariantes:
   equivocados, así que la forma del cuerpo se valida antes.
 - La escalera numerada de `_get_json_una_vez`/`_traer_cuerpo` está ordenada
   a propósito y no se reordena.
+- Un bloqueo del WAF no se reintenta: para el cliente, y un cliente parado no
+  vuelve a pedir (`Cliente.parada`). El tope, si lo hay, también lo para.
 
 Spec: `docs/superpowers/specs/ingestion/02-api-bdns.md`.
 """
 
 from collections.abc import Callable
+from dataclasses import dataclass
 import json
 import logging
 import time
@@ -28,6 +31,7 @@ import httpx
 from boe_agent.dominio.errores import (
     AusenciaEsperada,
     BloqueoWAF,
+    ClienteParado,
     ErrorFuente as ErrorFuente,
     RespuestaInvalida,
 )
@@ -54,8 +58,26 @@ PAUSA_POR_DEFECTO = 1.0
 
 
 #: Se reintentan los fallos transitorios o de forma. Nunca la ausencia
-#: legítima del recurso (AusenciaEsperada no está en esta tupla).
-_REINTENTABLES = (BloqueoWAF, RespuestaInvalida, httpx.TransportError)
+#: legítima del recurso (AusenciaEsperada no está en esta tupla), ni un
+#: bloqueo del WAF: la primera página de bloqueo para el cliente, y repetir la
+#: petición sólo insiste contra el bloqueo (diseño T1 §2.1). Tampoco
+#: `ClienteParado`, que es la negativa de un cliente ya parado.
+_REINTENTABLES = (RespuestaInvalida, httpx.TransportError)
+
+#: Los dos motivos de `Parada`: una página de bloqueo del WAF, o el tope de
+#: peticiones con el que nació el cliente.
+PARADA_POR_BLOQUEO = "bloqueo"
+PARADA_POR_TOPE = "tope"
+
+
+@dataclass(frozen=True)
+class Parada:
+    """Por qué se paró un cliente y cuántas peticiones llevaba enviadas,
+    reintentos incluidos."""
+
+    motivo: str
+    peticiones: int
+
 
 #: Los eventos `http.*` del registro (diseño 2026-10-20-registro): la salud de la
 #: fuente, que hasta aquí no dejaba rastro. Un reintento que acaba bien era
@@ -115,8 +137,10 @@ def _espera_pendiente(pausa: float, ultima: float | None, ahora: float) -> float
 class Cliente:
     """Cliente HTTP de solo lectura que valida forma antes que estado.
 
-    También el sitio donde vive el ritmo con el que se le pide a la fuente:
-    ver `PAUSA_POR_DEFECTO` y `_ritmo`."""
+    También el sitio donde vive el ritmo con el que se le pide a la fuente
+    (ver `PAUSA_POR_DEFECTO` y `_ritmo`), y el estado de parada: tras una
+    página de bloqueo, o al llegar a `tope` peticiones, el cliente no vuelve a
+    salir a la red (`parada`)."""
 
     def __init__(
         self,
@@ -126,12 +150,25 @@ class Cliente:
         espera_base: float = 0.5,
         timeout: float = 60.0,
         pausa: float | None = None,
+        tope: int | None = None,
     ) -> None:
         if reintentos < 1:
             raise ValueError(f"reintentos debe ser >= 1, no {reintentos}")
+        if tope is not None and tope < 1:
+            raise ValueError(
+                f"tope debe ser None o un entero >= 1, no {tope}: un cliente "
+                f"que no puede pedir nada no sirve para nada"
+            )
         self._reintentos = reintentos
         self._espera_base = espera_base
         self._pausa = _ritmo(pausa, va_a_la_fuente=transport is None)
+        #: El número máximo de peticiones, o `None` sin tope. El llamante lo
+        #: pone: `red/` no sabe de fuentes ni de corridas.
+        self._tope = tope
+        #: Las peticiones enviadas, reintentos incluidos.
+        self._peticiones = 0
+        #: `None` mientras el cliente pueda pedir.
+        self._parada: Parada | None = None
         #: Comienzo de la última petición, en el reloj monótono. `None`
         #: mientras no haya salido ninguna: la primera nunca espera.
         self._ultima_peticion: float | None = None
@@ -149,6 +186,19 @@ class Cliente:
         segundos. Se lee, no se cambia: un cliente a medio recorrido no
         puede bajarse el ritmo."""
         return self._pausa
+
+    @property
+    def parada(self) -> Parada | None:
+        """`None` mientras el cliente pueda pedir; la `Parada` desde el
+        bloqueo o el tope que lo paró. Se lee, no se cambia: un cliente parado
+        no se rearma. La leen los dos `barrer` después de cada día y
+        `comandos/cola.py` después de cada día reclamado."""
+        return self._parada
+
+    @property
+    def peticiones(self) -> int:
+        """Las peticiones enviadas por este cliente, reintentos incluidos."""
+        return self._peticiones
 
     def __enter__(self) -> "Cliente":
         return self
@@ -190,8 +240,9 @@ class Cliente:
 
     def _con_reintentos[T](self, intentar: Callable[[], T]) -> T:
         """Ejecuta `intentar` reintentando los fallos transitorios o de
-        forma. Un sobre truncado o un bloqueo del WAF reciben el mismo
-        trato, se detecten en get_json o en total_elements."""
+        forma. Un sobre truncado y un 500 reciben el mismo trato, se
+        detecten en get_json o en total_elements. Un bloqueo del WAF no está
+        entre ellos: para el cliente (`_REINTENTABLES`)."""
         for intento in range(1, self._reintentos + 1):
             try:
                 return intentar()
@@ -218,6 +269,18 @@ class Cliente:
         self._ultima_peticion = time.monotonic()
         self._espera_del_turno = espera
 
+    def _parar(self, motivo: str, url: str) -> None:
+        """Deja el cliente parado y lo anota en `http.parada`, con el servidor
+        y la ruta de `url` y sin la consulta. Ninguna petición posterior sale
+        (`_traer_cuerpo`)."""
+        self._parada = Parada(motivo, self._peticiones)
+        log.log(
+            logging.ERROR if motivo == PARADA_POR_BLOQUEO else logging.WARNING,
+            "http.parada",
+            extra={"campos": {"motivo": motivo, **_donde(url),
+                              "peticiones": self._peticiones}},
+        )
+
     def _total_elements_una_vez(self, url: str, params: dict | None) -> int:
         datos, _url_efectiva = self._get_json_una_vez(
             url, params, exige_advertencia=True
@@ -235,10 +298,28 @@ class Cliente:
         Por qué: los comparten la puerta de JSON y la de texto. Una copia en
         cada una deriva -- así ya pasó con el peldaño 5 (cuerpo vacío).
         """
+        # Antes del peldaño 0, la parada: un cliente parado no vuelve a salir
+        # a la red, venga la petición del bucle que venga. Es lo que hace que
+        # un bloqueo cueste una petición y no una por cada día que quede.
+        if self._parada is not None:
+            raise ClienteParado(
+                f"el cliente está parado ({self._parada.motivo} tras "
+                f"{self._parada.peticiones} peticiones): no se pide {url}"
+            )
+        # Y el tope, contado antes de enviar y aquí, por donde pasan también
+        # los reintentos: la petición número `tope + 1` no sale.
+        if self._tope is not None and self._peticiones >= self._tope:
+            self._parar(PARADA_POR_TOPE, url)
+            raise ClienteParado(
+                f"el cliente llegó a su tope de {self._tope} peticiones: "
+                f"no se pide {url}"
+            )
+
         # 0. El ritmo: va aquí, en la única función que de verdad sale a la
         #    red, para que lo tengan las tres poblaciones de peticiones del
         #    proyecto y también los reintentos.
         self._esperar_turno()
+        self._peticiones += 1
 
         sale = time.monotonic()
         response = self._http.get(url, params=params)
@@ -255,9 +336,10 @@ class Cliente:
         #    status 200, así que esto precede a cualquier otra comprobación.
         #    Recortar antes de limpiar (`contenido[:N].lstrip()`) sí cambiaría
         #    el comportamiento: un prefijo de espacios más largo que N
-        #    escondería el `<html`.
+        #    escondería el `<html`. El cliente se para antes de lanzar.
         inicio = contenido.lstrip()[:16].lower()
         if inicio.startswith(b"<html") or inicio.startswith(b"<!doctype html"):
+            self._parar(PARADA_POR_BLOQUEO, url)
             raise BloqueoWAF(f"el WAF bloqueó la petición a {url}")
 
         # 3. Ausencia legítima del recurso (p. ej. BOE en domingo).

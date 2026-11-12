@@ -73,12 +73,10 @@ _FALLOS_DE_UN_DIA = (ErrorIngesta, httpx.TransportError)
 #: --el filtro de alcance sin aplicar, o L0 devolviendo bytes que no son los
 #: que se hashearon-- y no una anomalía de la fuente. Se comprueban **antes**
 #: que `_FALLOS_DE_UN_DIA` y suben crudas: repetirlas mil veces no las arregla.
-BUGS_QUE_NO_SE_ANOTAN = (
+_BUGS_QUE_NO_SE_ANOTAN = (
     paginas_redactadas.PersonaFisicaEnL0,
     paginas_redactadas.ContenidoAlterado,
 )
-#: Alias del nombre anterior; `comandos/cola.py` lee el público (2026-09-23).
-_BUGS_QUE_NO_SE_ANOTAN = BUGS_QUE_NO_SE_ANOTAN
 
 #: Nombre del contador del resumen para cada `accion` del libro. Explícito,
 #: como `paginas_redactadas._CONTADOR`: una acción nueva tiene que romper aquí
@@ -414,23 +412,24 @@ def motivos_de_salida(resumen: dict) -> list[str]:
 
     No consulta nada: lee el resumen que se le pasa.
 
-    Qué rama puede alcanzar cada llamante, dicho porque a dos no llega ninguno
+    Qué rama puede alcanzar cada llamante, dicho porque a una no llega ninguno
     ("no" significa que el llamante no puede producirla, no que no esté
     probada):
 
         rama                     barrer              --completitud
         fallos                   sí, redundante      no: `_main` la fija a 0
-        dias != dias_pedidos     no: el bucle        no: `_main` las iguala
+        dias != dias_pedidos     sí: cliente parado  no: `_main` las iguala
         nunca_intentados         sí                  sí
         fallidos (del libro)     sí                  sí
         sin_respaldo_en_l0       sí                  sí
         guarda de cierre         no con estas cinco  no
 
-    Por qué se quedan las dos que nadie alcanza. `fallos` es redundante por
+    Por qué se quedan estas dos. `fallos` es redundante por
     pertenencia --todo día que falló pasó por el libro-- pero dice otra cosa: lo
     que rompió ESTA invocación, frente a lo que consta roto de pasadas
-    anteriores. `dias != dias_pedidos` no puede pasar hoy y, si pasa, tiene que
-    ser ruidosa en vez de salir en verde con un denominador más pequeño.
+    anteriores. `dias != dias_pedidos` pasa cuando el cliente se para y el bucle sale
+    antes de acabar el rango (diseño T1 §2.1): dice hasta dónde llegó, y tiene
+    que ser ruidosa en vez de salir en verde con un denominador más pequeño.
 
     Cada motivo lleva su denominador: "200 de 365", no "200"."""
     completitud = resumen["completitud"]
@@ -524,6 +523,10 @@ def barrer(
     lo anotado antes de un fallo es estado real, y un informe emitido sólo al
     devolver se lo lleva por delante la excepción.
 
+    Con el cliente parado (`Cliente.parada`, un bloqueo del WAF o su tope)
+    el bucle sale tras anotar ese día: los que quedan no tienen fila y
+    `completitud` los cuenta como nunca intentados.
+
     Por qué la garantía es sobre el NÚMERO y no sobre el contenido: una
     corrección que no mueva el conteo es invisible a la sonda, y re-barrer no lo
     mitiga porque repite la misma sonda. Detectarlo exigiría volver a traer el
@@ -587,6 +590,12 @@ def barrer(
                               "segundos": round(time.monotonic() - empieza, 3)}})
         if al_completar is not None:
             al_completar(resultado)
+        # Después de anotar el día: con el cliente parado (un bloqueo del WAF o
+        # su tope), cada día que quedara pediría en balde y dejaría en el libro
+        # una fila `ClienteParado`. El resto del rango queda sin intentar, y
+        # `motivos_de_salida` lo dice por la rama `dias != dias_pedidos`.
+        if cliente.parada is not None:
+            break  # el cliente se paró: lo que queda del rango, sin pedir
 
     # El denominador se cuenta sobre el calendario, no sobre las vueltas del
     # bucle: si el bucle dejara de cubrir su rango, `dias` y `dias_pedidos` se

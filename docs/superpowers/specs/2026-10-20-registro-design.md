@@ -63,11 +63,12 @@ the ones that take dates, source names and flags do.
 | `comando.fin` | INFO on 0; WARNING on 143 (SIGTERM) or `interrumpido` (Ctrl-C); ERROR otherwise | every entry point | `salida` (exit code, or `interrumpido`), `segundos` |
 | `comando.excepcion` | ERROR | every entry point | `excepcion` (class only) |
 | `http.respuesta` | INFO | `red/cliente.py`, every request that got an answer | `host`, `ruta` (path, no query), `estado`, `bytes`, `ms`, `espera_ritmo_ms` |
-| `http.reintento` | WARNING | `red/cliente.py` | `motivo` (`BloqueoWAF`, `RespuestaInvalida`, `ConnectError`…), `intento`, `reintentos`, `espera_s` |
+| `http.reintento` | WARNING | `red/cliente.py` | `motivo` (`RespuestaInvalida`, `ConnectError`…; a `BloqueoWAF` is no longer retried since unit T1a), `intento`, `reintentos`, `espera_s` |
 | `http.agotado` | ERROR | `red/cliente.py` | `motivo`, `intento`, `reintentos` |
+| `http.parada` | ERROR on `bloqueo`; WARNING on `tope` | `red/cliente.py`, once per client, when it stops | `motivo` (`bloqueo`: a WAF block page; `tope`: the request cap the caller set), `host`, `ruta` (path, no query), `peticiones` (requests sent, retries included). Every later request of that client raises `ClienteParado` and sends nothing (unit T1a) |
 | `barrido.dia` | INFO; WARNING on `fallo` (BOE: also `incompleto`) | `barrido`, `barrido_boe`, `cola procesar` | `fuente`, `ventana`, the ledger row (`accion` or `desenlace`, counts, `error`), `segundos` |
 | `barrido.rango` | INFO; WARNING if not complete | same | `fuente`, the summary and its `completitud` re-read from the ledger and L0 |
-| `cola.trabajo` | INFO `hecho`, WARNING `fallido`, ERROR `dead_letter` | `cola procesar` | `fuente`, `ventana`, `estado`, `intentos` (attempts including this one, as the command's own line prints it; the queue row counts failures, so a `hecho` day reads one more here than in `cola estado`), `error` (cut at 400), `segundos` |
+| `cola.trabajo` | INFO `hecho`, WARNING `fallido` and `pendiente` (a day given back without an attempt: the client stopped or a hard stop rose, unit T1a), ERROR `dead_letter` | `cola procesar` | `fuente`, `ventana`, `estado`, `intentos` (attempts including this one, as the command's own line prints it; the queue row counts failures, so a `hecho` day reads one more here than in `cola estado`), `error` (cut at 400), `segundos` |
 | `proyeccion.ventana` | INFO | `proyeccion`, `proyeccion_boe` (range and single day) | `fuente` and the window result (`leidos`, `nuevas`, `cuarentenados`, `reabiertas`… for BDNS; `documentos`, `formalizaciones`, `contratos`, `cuarentenados`… for BOE) |
 | `proyeccion.ventana_fallida` | ERROR | same, and `proyeccion --reprocesar-cuarentena` | `fuente`, `ventana`, `motivo` (class), `error` (message, cut at 400), `reprocesando` (only from the reprocess) |
 | `proyeccion.vacia` | INFO | `proyeccion_boe` (range and single day) | `ventana`, `desenlace` (`sin_edicion`, `sin_5a`) |
@@ -88,9 +89,9 @@ Three boards, each answerable from the lines alone.
 
 1. **Source health** (BDNS and BOE). Requests per minute by `host`; `estado` mix; p50 and
    p95 of `ms` by `ruta`; `http.reintento` per hour split by `motivo` (a rise in
-   `BloqueoWAF` is the WAF, in `RespuestaInvalida` usually maintenance or truncation);
-   `http.agotado` count. Alert: any `http.agotado`, or `BloqueoWAF` retries above a few an
-   hour.
+   `RespuestaInvalida` is usually maintenance or truncation; the WAF shows as `http.parada`);
+   `http.agotado` count; `http.parada` by `motivo`. Alert: any `http.agotado`, or any
+   `http.parada` with `motivo` `bloqueo`.
 2. **Ingest progress.** `barrido.dia` by `ventana` coloured by `accion`/`desenlace`;
    failed days; `barrido.rango.completitud` (`nunca_intentados`, `fallidos`); `cola.trabajo`
    by `estado`, with `dead_letter` as an alert; `proyeccion.ventana` quarantine rate

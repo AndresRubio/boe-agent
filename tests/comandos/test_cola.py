@@ -1,5 +1,9 @@
 """El conductor de la cola (`comandos/cola.py`, unidad O1, diseño
-`2026-09-23-unidad-o1-cola-design.md` §2.4 y §5).
+`2026-09-23-unidad-o1-cola-design.md` §2.4 y §5). De la unidad T1a (diseño
+`2026-11-11-unidad-t1-endurecimiento-design.md` §2.3): un cliente parado y una
+parada dura devuelven el día sin gastar un intento, cualquier otra excepción
+falla el día y la corrida sigue, `ultimo_error` empieza por la causa del
+libro, y `procesar` devuelve una `Pasada` y dice qué queda sin cerrar.
 
 Cubre O1-C5 (un día limpio acaba `hecho` y su fila de `conteos_dia` la
 escribió `barrer`; un día cuyo transporte se corta acaba `fallido` con el
@@ -7,7 +11,7 @@ motivo en `ultimo_error`), el mismo camino por el BOE, O1-C9 (`estado` sobre
 una base sin `0021` sale con 2, nombra la tabla y no la crea), O1-C10 (salida
 1 / 0 / `nada que procesar`), que `procesar` respeta `--maximo` y, de la
 revisión del 2026-10-15, B1 (`rebarrer` vuelve a barrer un día `hecho`) y
-B7 (`PersonaFisicaEnL0` se anota en `ultimo_error` sin la persona).
+B7 (`PersonaFisicaEnL0` no lleva la persona a ningún texto).
 
 **No sale ni un socket**: la BDNS de mentira es la `FuenteFalsa` de
 `tests/comandos/test_barrido.py` (que monta el sobre con
@@ -26,10 +30,11 @@ from __future__ import annotations
 import re
 import shutil
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
+import psycopg
 import pytest
 
 from tests.apoyo.registro import capturado
@@ -43,14 +48,15 @@ from tests.comandos.test_barrido import (
     observaciones,
     registros,
 )
-from tests.comandos.test_barrido_boe import EL_2, BoeFalso
+from tests.comandos.test_barrido_boe import EL_2, EL_3, BoeFalso
 
 from boe_agent.comandos import barrido, cola
 from boe_agent.db import cola as db_cola
 from boe_agent.db import paginas_redactadas
 from boe_agent.db.migraciones import DIRECTORIO_POR_DEFECTO, aplicar
+from boe_agent.dominio.calendario import hoy_en_madrid
 from boe_agent.fuentes import bdns
-from boe_agent.red.cliente import Cliente
+from boe_agent.red.cliente import PARADA_POR_BLOQUEO, Cliente
 
 pytestmark = pytest.mark.db
 
@@ -122,6 +128,12 @@ def _fila(conn, fuente: str, ventana: str) -> dict | None:
         columnas = [d.name for d in cur.description]
     conn.rollback()
     return None if fila is None else dict(zip(columnas, fila, strict=True))
+
+
+def _cliente_de(fuente) -> Cliente:
+    """El cliente de prueba de `correr`, para llamar a `procesar` directamente
+    y leer la `Pasada` que devuelve."""
+    return Cliente(transport=httpx.MockTransport(fuente.handler), reintentos=1)
 
 
 # ------------------------------------------------------------------ encolar
@@ -249,6 +261,123 @@ class TestRebarrer:
         assert len(libro) == 2
 
 
+class TestElDiaDeMadrid:
+    """Diseño T1 §2.3 y §2.6: un día encolado antes de terminar se sondea a
+    medio publicar, y al BOE no se le vuelve a preguntar por un día `hecho`.
+    `encolar`, `reabrir` y `rebarrer` rechazan un rango que acaba hoy o
+    después en Madrid."""
+
+    @pytest.mark.usefixtures("conexion_migrada")
+    @pytest.mark.parametrize(
+        "subcomando", [cola.encolar, cola.reabrir, cola.rebarrer],
+        ids=["encolar", "reabrir", "rebarrer"],
+    )
+    def test_hasta_igual_a_hoy_se_rechaza_y_hasta_ayer_se_encola(self, conexion_bd, subcomando):
+        hoy = date(2026, 11, 11)
+
+        with pytest.raises(ValueError, match="no ha terminado en Madrid"):
+            subcomando(conexion_bd, fuente="bdns", desde=date(2026, 11, 9), hasta=hoy, hoy=hoy)
+        conexion_bd.rollback()
+        assert _fila(conexion_bd, "bdns", "2026-11-09") is None
+
+        subcomando(conexion_bd, fuente="bdns", desde=date(2026, 11, 9), hasta=date(2026, 11, 10), hoy=hoy)
+        assert _fila(conexion_bd, "bdns", "2026-11-10")["estado"] == "pendiente"
+
+    @pytest.mark.usefixtures("conexion_migrada")
+    @pytest.mark.parametrize(
+        "subcomando", [cola.encolar, cola.reabrir, cola.rebarrer],
+        ids=["encolar", "reabrir", "rebarrer"],
+    )
+    def test_hasta_mañana_tambien_se_rechaza(self, conexion_bd, subcomando):
+        hoy = date(2026, 11, 11)
+
+        with pytest.raises(ValueError, match="no ha terminado en Madrid"):
+            subcomando(
+                conexion_bd, fuente="bdns", desde=date(2026, 11, 9),
+                hasta=hoy + timedelta(days=1), hoy=hoy,
+            )
+        conexion_bd.rollback()
+        assert _fila(conexion_bd, "bdns", "2026-11-09") is None
+
+    @pytest.mark.usefixtures("conexion_migrada")
+    def test_sin_hoy_lee_el_reloj_de_madrid(self, conexion_bd):
+        hoy = hoy_en_madrid()
+        with pytest.raises(ValueError, match="no ha terminado en Madrid"):
+            cola.encolar(conexion_bd, fuente="bdns", desde=hoy, hasta=hoy)
+
+
+class TestReabrirTemporales:
+    """Diseño T1 §2.3, DT1-5 y DT1-6: sólo vuelve el `dead_letter` cuya causa
+    puede cambiar un reintento, leída del principio de `ultimo_error`."""
+
+    @pytest.mark.usefixtures("conexion_migrada")
+    def test_reabre_un_timeout_y_deja_un_keyerror(self, conexion_bd):
+        db_cola.encolar(conexion_bd, fuente="bdns", ventanas=["2026-01-30", "2026-01-31", "2026-02-01"])
+        temporal = "ReadTimeout: lectura agotada; 1 de 1 días fallaron: 2026-01-30"
+        with conexion_bd.cursor() as cur:
+            for ventana, error in (("2026-01-30", temporal), ("2026-01-31", "KeyError: 'x'")):
+                cur.execute(
+                    "UPDATE cola_de_trabajo SET estado = 'dead_letter', intentos = 5,"
+                    " ultimo_error = %s WHERE fuente = 'bdns' AND ventana = %s",
+                    (error, ventana),
+                )
+        conexion_bd.commit()
+
+        reapertura = cola.reabrir_temporales(conexion_bd, fuente="bdns")
+
+        assert reapertura.reabiertas == (("2026-01-30", temporal),)
+        assert reapertura.se_quedan == (("2026-01-31", "KeyError: 'x'"),)
+        reabierta = _fila(conexion_bd, "bdns", "2026-01-30")
+        assert (reabierta["estado"], reabierta["intentos"], reabierta["ultimo_error"]) == ("pendiente", 0, None)
+        assert _fila(conexion_bd, "bdns", "2026-01-31")["estado"] == "dead_letter"
+        assert _fila(conexion_bd, "bdns", "2026-02-01")["estado"] == "pendiente"
+
+    @pytest.mark.usefixtures("conexion_migrada")
+    def test_un_fallido_con_causa_de_transporte_no_se_toca(self, conexion_bd):
+        """Sólo el `dead_letter` vuelve: un `fallido` ya se reclama solo cuando
+        vence su espera, y reabrirlo ahora se saltaría esa espera."""
+        db_cola.encolar(conexion_bd, fuente="bdns", ventanas=["2026-01-30"])
+        error = "ReadTimeout: lectura agotada; 1 de 1 días fallaron: 2026-01-30"
+        with conexion_bd.cursor() as cur:
+            cur.execute(
+                "UPDATE cola_de_trabajo SET estado = 'fallido', intentos = 2,"
+                " ultimo_error = %s WHERE fuente = 'bdns' AND ventana = '2026-01-30'",
+                (error,),
+            )
+        conexion_bd.commit()
+
+        reapertura = cola.reabrir_temporales(conexion_bd, fuente="bdns")
+
+        assert reapertura.reabiertas == ()
+        assert reapertura.se_quedan == ()
+        fila = _fila(conexion_bd, "bdns", "2026-01-30")
+        assert (fila["estado"], fila["intentos"], fila["ultimo_error"]) == ("fallido", 2, error)
+
+    @pytest.mark.usefixtures("conexion_migrada")
+    def test_reabre_una_respuesta_invalida(self, conexion_bd):
+        db_cola.encolar(conexion_bd, fuente="bdns", ventanas=["2026-01-30"])
+        error = "RespuestaInvalida: cuerpo truncado; 1 de 1 días fallaron: 2026-01-30"
+        with conexion_bd.cursor() as cur:
+            cur.execute(
+                "UPDATE cola_de_trabajo SET estado = 'dead_letter', intentos = 5,"
+                " ultimo_error = %s WHERE fuente = 'bdns' AND ventana = '2026-01-30'",
+                (error,),
+            )
+        conexion_bd.commit()
+
+        reapertura = cola.reabrir_temporales(conexion_bd, fuente="bdns")
+
+        assert reapertura.reabiertas == (("2026-01-30", error),)
+        fila = _fila(conexion_bd, "bdns", "2026-01-30")
+        assert (fila["estado"], fila["intentos"]) == ("pendiente", 0)
+
+    def test_las_causas_temporales_son_la_forma_y_el_transporte(self):
+        assert {"RespuestaInvalida", "TransportError", "ConnectError", "ReadTimeout"} <= cola.CAUSAS_TEMPORALES
+        assert cola.CAUSAS_TEMPORALES.isdisjoint(
+            {"BloqueoWAF", "AusenciaEsperada", "ClienteParado", "SumarioIlegible", "KeyError"}
+        )
+
+
 # ----------------------------------------------------------- procesar (O1-C5)
 
 
@@ -297,8 +426,9 @@ class TestProcesarBdns:
         assert [o["accion"] for o in libro] == ["fallo"]
         assert "ConnectError" in libro[0]["error"]
 
-        # La línea final: el reparto de las ventanas procesadas, en pares.
-        assert lineas[-1] == (
+        # El reparto de las ventanas procesadas, en pares, y después lo que la
+        # cola tiene sin cerrar: el día cortado, en espera.
+        assert lineas[2] == (
             "pendiente: 0/2 [ventanas procesadas]; "
             "en_curso: 0/2 [ventanas procesadas]; "
             "hecho: 1/2 [ventanas procesadas]; "
@@ -306,10 +436,15 @@ class TestProcesarBdns:
             "dead_letter: 0/2 [ventanas procesadas]; "
             "sin_encolar: 0/2 [ventanas procesadas]"
         )
+        assert lineas[3] == "nada reclamable: 1/1 fallido, 0/1 en_curso, 0/1 dead_letter [dias sin cerrar de bdns]"
+        assert lineas[4].startswith("  2026-01-31 fallido (intentos 1): disponible ")
 
-    def test_el_fallido_no_se_vuelve_a_reclamar_antes_de_su_espera(
+    def test_un_fallido_en_espera_no_se_reclama_y_la_salida_lo_nombra(
         self, correr, conexion_bd
     ):
+        """Diseño T1 §1.6 y §2.3. Antes salía 0 con `nada que procesar` sobre
+        una cola con un día atascado. Ahora no se pide nada a la fuente, la
+        última línea dice lo que la base tiene sin cerrar y la salida es 1."""
         fuente = fuente_con((ENERO_30,))
         fuente.alterar = _cortar(ENERO_30.isoformat())
         correr(None, "encolar", "bdns", "2026-01-30", "2026-01-30")
@@ -318,9 +453,19 @@ class TestProcesarBdns:
 
         codigo, out, _, _ = correr(fuente, "procesar", "bdns")
 
-        assert codigo == 0
-        assert out.strip() == "nada que procesar"
+        assert codigo == 1
+        lineas = out.splitlines()
+        assert lineas[0] == "nada reclamable: 1/1 fallido, 0/1 en_curso, 0/1 dead_letter [dias sin cerrar de bdns]"
+        assert lineas[1].startswith("  2026-01-30 fallido (intentos 1): disponible ")
         assert len(fuente.sondas) == sondas, "no se pidió nada a la fuente"
+
+        with _cliente_de(fuente) as cliente:
+            pasada = cola.procesar(conexion_bd, cliente, fuente="bdns", maximo=None)
+        assert pasada.limpio is False
+        assert pasada.cerradas == ()
+        assert [(f.ventana, f.estado, f.reclamable) for f in pasada.sin_cerrar] == [
+            ("2026-01-30", "fallido", False)
+        ]
 
     def test_todo_hecho_sale_0(self, correr, conexion_bd):
         """O1-C10, la mitad verde."""
@@ -364,12 +509,15 @@ class TestProcesarBdns:
         assert fila["estado"] == "dead_letter"
         assert fila["intentos"] == db_cola.MAXIMO_INTENTOS
 
-    def test_un_bug_del_barrido_se_anota_y_sube(self, correr, conexion_bd, monkeypatch):
-        """`BUGS_QUE_NO_SE_ANOTAN`: el día queda `fallido` con el texto del
-        bug y la excepción sale, cruda, del proceso."""
+    def test_una_parada_dura_devuelve_el_dia_sin_gastar_intento_y_sube(
+        self, correr, conexion_bd, monkeypatch
+    ):
+        """Diseño T1 §2.4, DT1-3 (cambia la nota (c) del diseño O1). Contar el
+        intento resolvería la parada por agotamiento a la quinta corrida; el
+        día vuelve a `pendiente` y la excepción sale, cruda, del proceso."""
         correr(None, "encolar", "bdns", "2026-01-30", "2026-01-30")
 
-        def explota(conn, cliente, *, desde, hasta):
+        def explota(conn, cliente, *, desde, hasta, **resto):
             raise paginas_redactadas.ContenidoAlterado("bytes que no se hashearon")
 
         monkeypatch.setattr(barrido, "barrer", explota)
@@ -377,19 +525,20 @@ class TestProcesarBdns:
             correr(FuenteFalsa(), "procesar", "bdns")
 
         fila = _fila(conexion_bd, "bdns", "2026-01-30")
-        assert fila["estado"] == "fallido"
-        assert fila["ultimo_error"] == "ContenidoAlterado: bytes que no se hashearon"
+        assert fila["estado"] == "pendiente"
+        assert fila["intentos"] == 0
+        assert fila["ultimo_error"] is None
+        assert fila["reclamada_en"] is None
 
-    def test_una_persona_en_l0_se_anota_sin_la_persona(
-        self, correr, conexion_bd, monkeypatch
+    def test_una_persona_en_l0_devuelve_el_dia_y_no_lleva_la_persona_a_ningun_texto(
+        self, correr, conexion_bd, monkeypatch, capsys
     ):
-        """B7 de la revisión del 2026-10-15: `PersonaFisicaEnL0` es un bug
-        que se anota con `fallar`, y lo anotado va a `ultimo_error`, una
-        columna sin guarda de máscara. Con el filtro de alcance
-        desconectado -- la forma verosímil del fallo -- la guarda de verdad
-        salta sobre una persona inventada en la posición 2 de la página 0, y
-        ni su NIF enmascarado ni su nombre llegan a la fila ni a la
-        excepción que sube."""
+        """B7 de la revisión del 2026-10-15, con la parada dura del diseño T1
+        §2.4. Con el filtro de alcance desconectado, la guarda de verdad salta
+        sobre una persona inventada en la posición 2 de la página 0. El día
+        vuelve a `pendiente` sin gastar un intento y sin escribir
+        `ultimo_error`, la excepción sube, y ni el NIF enmascarado ni el
+        nombre llegan a la fila, a la excepción ni a la salida."""
         monkeypatch.setattr(
             bdns, "filtrar_personas_fisicas", lambda registros_: (registros_, 0)
         )
@@ -400,15 +549,174 @@ class TestProcesarBdns:
 
         with pytest.raises(paginas_redactadas.PersonaFisicaEnL0) as info:
             correr(fuente, "procesar", "bdns")
+        salida = capsys.readouterr().out
 
         fila = _fila(conexion_bd, "bdns", "2026-01-30")
-        assert fila["estado"] == "fallido"
-        assert fila["ultimo_error"].startswith("PersonaFisicaEnL0: ")
-        assert "página 0" in fila["ultimo_error"]
-        assert "posición 2" in fila["ultimo_error"]
-        for texto in (fila["ultimo_error"], str(info.value)):
+        assert (fila["estado"], fila["intentos"], fila["ultimo_error"]) == ("pendiente", 0, None)
+        assert "página 0" in str(info.value)
+        assert "posición 2" in str(info.value)
+        assert "bdns 2026-01-30: pendiente, devuelto sin gastar un intento" in salida
+        for texto in (str(info.value), salida):
             assert "****1234*" not in texto
             assert "NOMBRE INVENTADO" not in texto
+
+    def test_un_error_que_el_barrido_no_espera_falla_el_dia_y_sigue_con_el_siguiente(
+        self, correr, conexion_bd, monkeypatch
+    ):
+        """El día envenenado (diseño T1 §1.5, §2.3): antes la fila se quedaba
+        `en_curso` tres horas, el día se reclamaba primero en cada corrida y la
+        tumbaba otra vez sin llegar nunca a `dead_letter`. Ahora se deshace lo
+        del día, se anota el intento con `describir(exc)` y se reclama el
+        siguiente."""
+        original = barrido.barrer
+
+        def envenenado(conn, cliente, *, desde, hasta, **resto):
+            if desde == ENERO_30:
+                raise KeyError("una clave que el barrido no esperaba")
+            return original(conn, cliente, desde=desde, hasta=hasta, **resto)
+
+        monkeypatch.setattr(barrido, "barrer", envenenado)
+        fuente = fuente_con((ENERO_30, ENERO_31))
+        correr(None, "encolar", "bdns", "2026-01-30", "2026-01-31")
+
+        codigo, out, _, _ = correr(fuente, "procesar", "bdns")
+
+        assert codigo == 1
+        envenenada = _fila(conexion_bd, "bdns", "2026-01-30")
+        assert envenenada["estado"] == "fallido"
+        assert envenenada["intentos"] == 1
+        assert envenenada["ultimo_error"] == "KeyError: 'una clave que el barrido no esperaba'"
+        assert _fila(conexion_bd, "bdns", "2026-01-31")["estado"] == "hecho"
+        assert "bdns 2026-01-31: hecho (intentos 1)" in out
+
+    def test_un_corte_de_la_sonda_pone_su_causa_al_principio_de_ultimo_error(
+        self, correr, conexion_bd
+    ):
+        """Diseño T1 §2.3, DT1-5: la causa que el libro anotó va delante de los
+        motivos, para que `reabrir_temporales` sepa si un reintento la cambia."""
+        fuente = fuente_con((ENERO_30,))
+        fuente.alterar = _cortar(ENERO_30.isoformat())
+        correr(None, "encolar", "bdns", "2026-01-30", "2026-01-30")
+
+        correr(fuente, "procesar", "bdns")
+
+        error = _fila(conexion_bd, "bdns", "2026-01-30")["ultimo_error"]
+        assert error.startswith("ConnectError: ; ")
+        assert "fallaron: 2026-01-30" in error
+
+    @pytest.mark.usefixtures("conexion_migrada")
+    def test_un_bloqueo_en_el_dia_2_de_3_devuelve_el_dia_y_para_la_pasada(
+        self, conexion_bd, capsys
+    ):
+        """Diseño T1 §2.1 y §2.3, DT1-2. El día 1 queda `hecho`; el 2, donde el
+        WAF bloqueó la sonda, vuelve a `pendiente` sin gastar un intento y con
+        su fila `fallo` en el libro; el 3 no se pide; la pasada dice por qué
+        se paró y no sale limpia."""
+        db_cola.encolar(conexion_bd, fuente="bdns", ventanas=["2026-01-30", "2026-01-31", "2026-02-01"])
+        conexion_bd.commit()
+
+        def alterar(peticion, cuerpo):
+            if peticion.ventana == "2026-01-31":
+                return httpx.Response(200, content=b"<html>Rechazada</html>")
+            return cuerpo
+
+        fuente = fuente_con((ENERO_30, ENERO_31, FEBRERO_1))
+        fuente.alterar = alterar
+        with _cliente_de(fuente) as cliente:
+            pasada = cola.procesar(conexion_bd, cliente, fuente="bdns", maximo=None)
+
+        assert pasada.parada is not None
+        assert pasada.parada.motivo == PARADA_POR_BLOQUEO
+        assert pasada.cerradas == (("2026-01-30", "hecho"),)
+        assert pasada.devueltas == ("2026-01-31",)
+        assert pasada.limpio is False
+        assert fuente.sondas == ["2026-01-30", "2026-01-31"]
+        assert _fila(conexion_bd, "bdns", "2026-01-30")["estado"] == "hecho"
+        devuelta = _fila(conexion_bd, "bdns", "2026-01-31")
+        assert (devuelta["estado"], devuelta["intentos"]) == ("pendiente", 0)
+        assert _fila(conexion_bd, "bdns", "2026-02-01")["estado"] == "pendiente"
+        libro = [o for o in observaciones(conexion_bd) if o["ventana"] == "2026-01-31"]
+        assert [o["accion"] for o in libro] == ["fallo"]
+        assert "cliente parado por bloqueo; " in capsys.readouterr().out
+
+    @pytest.mark.usefixtures("conexion_migrada")
+    def test_un_cliente_que_ya_venia_parado_no_deja_la_pasada_limpia(self, conexion_bd):
+        """Una pasada sobre una cola vacía con un cliente parado de antes no
+        cierra ni devuelve nada, y aun así no es limpia: el cliente no puede
+        pedir, y la salida de `procesar` no puede ser 0."""
+        with _cliente_de(fuente_con(())) as cliente:
+            cliente._parar(PARADA_POR_BLOQUEO, "https://ejemplo.test/ruta")
+            pasada = cola.procesar(conexion_bd, cliente, fuente="bdns", maximo=None)
+
+        assert pasada.parada is not None
+        assert (pasada.cerradas, pasada.devueltas, pasada.sin_cerrar) == ((), (), ())
+        assert pasada.limpio is False
+
+    @pytest.mark.usefixtures("conexion_migrada")
+    def test_un_barrido_que_para_el_cliente_y_luego_lanza_devuelve_el_dia(
+        self, conexion_bd, monkeypatch
+    ):
+        """El cliente parado manda sobre la excepción: un `barrer` que lo para
+        y después lanza una `Exception` corriente devuelve el día sin gastar
+        un intento, no lo falla."""
+        db_cola.encolar(conexion_bd, fuente="bdns", ventanas=["2026-01-30"])
+        conexion_bd.commit()
+
+        def para_y_explota(conn, cliente, *, desde, hasta, **resto):
+            cliente._parar(PARADA_POR_BLOQUEO, "https://ejemplo.test/ruta")
+            raise RuntimeError("tras el bloqueo")
+
+        monkeypatch.setattr(barrido, "barrer", para_y_explota)
+        with _cliente_de(fuente_con(())) as cliente:
+            pasada = cola.procesar(conexion_bd, cliente, fuente="bdns", maximo=None)
+
+        assert pasada.devueltas == ("2026-01-30",)
+        assert pasada.cerradas == ()
+        fila = _fila(conexion_bd, "bdns", "2026-01-30")
+        assert (fila["estado"], fila["intentos"], fila["ultimo_error"]) == ("pendiente", 0, None)
+
+    @pytest.mark.usefixtures("conexion_migrada")
+    def test_un_dia_devuelto_registra_los_intentos_que_ya_llevaba(self, conexion_bd):
+        """El evento dice lo que dice la línea del comando: para un día devuelto,
+        los fallos que lleva, no uno más."""
+        antes = datetime(2025, 1, 1, tzinfo=timezone.utc)
+        db_cola.encolar(conexion_bd, fuente="bdns", ventanas=["2026-01-30"], ahora=antes)
+        conexion_bd.commit()
+        for n in range(2):
+            instante = antes + timedelta(days=n)
+            [trabajo] = db_cola.reclamar(conexion_bd, fuente="bdns", ahora=instante)
+            db_cola.fallar(conexion_bd, trabajo, error="caída previa", ahora=instante)
+        fuente = fuente_con((ENERO_30,))
+        fuente.alterar = lambda peticion, cuerpo: httpx.Response(200, content=b"<html>Rechazada</html>")
+
+        with capturado() as eventos, _cliente_de(fuente) as cliente:
+            cola.procesar(conexion_bd, cliente, fuente="bdns", maximo=None)
+
+        [trabajo] = eventos.de("cola.trabajo")
+        assert trabajo["estado"] == "pendiente"
+        assert trabajo["intentos"] == 2
+        assert _fila(conexion_bd, "bdns", "2026-01-30")["intentos"] == 2
+
+    @pytest.mark.usefixtures("conexion_migrada")
+    def test_con_ventana_procesa_solo_sus_dias_y_no_juzga_los_de_fuera(self, conexion_bd):
+        """Diseño T1 §2.3 y §9, respuesta 2: una corrida con ventana reclama
+        sólo dentro, y lo que queda sin cerrar fuera de ella no la pone en
+        rojo."""
+        db_cola.encolar(conexion_bd, fuente="bdns", ventanas=["2026-01-30", "2026-01-31"])
+        conexion_bd.commit()
+        fuente = fuente_con((ENERO_30, ENERO_31))
+
+        with _cliente_de(fuente) as cliente:
+            pasada = cola.procesar(
+                conexion_bd, cliente, fuente="bdns", maximo=None,
+                desde=ENERO_31, hasta=ENERO_31,
+            )
+
+        assert pasada.cerradas == (("2026-01-31", "hecho"),)
+        assert fuente.sondas == ["2026-01-31"]
+        assert _fila(conexion_bd, "bdns", "2026-01-30")["estado"] == "pendiente"
+        assert pasada.sin_cerrar == ()
+        assert pasada.limpio is True
 
 
 class TestMaximo:
@@ -470,6 +778,43 @@ class TestProcesarBoe:
         assert "constan fallidos en el libro: 2025-01-02" in fila["ultimo_error"]
 
 
+    def test_un_sumario_que_no_es_json_falla_el_dia_con_respuesta_invalida_y_sigue(
+        self, correr, conexion_bd
+    ):
+        """RV-1, las dos mitades (diseño T1 §2.3 y §2.5): el día no tumba el
+        proceso, queda `fallido` con la causa al principio de `ultimo_error`,
+        y el día siguiente se procesa."""
+        fuente = BoeFalso()
+        fuente.no_es_json(EL_2)
+        fuente.publica(EL_3, 1)
+        correr(None, "encolar", "boe", "2025-01-02", "2025-01-03")
+
+        codigo, _, _, _ = correr(fuente, "procesar", "boe")
+
+        assert codigo == 1
+        fila = _fila(conexion_bd, "boe", "2025-01-02")
+        assert fila["estado"] == "fallido"
+        assert fila["ultimo_error"].startswith(
+            "RespuestaInvalida: el sumario del BOE de 2025-01-02 no es JSON"
+        )
+        assert _fila(conexion_bd, "boe", "2025-01-03")["estado"] == "hecho"
+        assert fuente.sumarios_pedidos == ["2025-01-02", "2025-01-03"]
+
+    def test_un_sumario_ilegible_falla_el_dia_bajo_la_cola_y_sigue(self, correr, conexion_bd):
+        """Diseño T1 §2.3: `SumarioIlegible` aborta un `barrido_boe` a mano
+        (D9-5), y bajo la cola es un intento fallido más."""
+        fuente = BoeFalso()
+        fuente.ilegible(EL_2)
+        fuente.publica(EL_3, 1)
+        correr(None, "encolar", "boe", "2025-01-02", "2025-01-03")
+
+        codigo, _, _, _ = correr(fuente, "procesar", "boe")
+
+        assert codigo == 1
+        assert _fila(conexion_bd, "boe", "2025-01-02")["ultimo_error"].startswith("SumarioIlegible: ")
+        assert _fila(conexion_bd, "boe", "2025-01-03")["estado"] == "hecho"
+
+
 class TestRegistroDeEventos:
     """Cada día que sale de la cola deja un `cola.trabajo` con su estado al
     cerrarse y, si falló, el motivo que va a su fila (diseño
@@ -524,12 +869,12 @@ class TestRegistroDeEventos:
         assert trabajo["intentos"] == db_cola.MAXIMO_INTENTOS
         assert "constan fallidos en el libro: 2026-01-30" in trabajo["error"]
 
-    def test_un_bug_del_barrido_se_registra_fallido_con_su_texto_antes_de_subir(
+    def test_una_parada_dura_se_registra_pendiente_con_su_texto_antes_de_subir(
         self, correr, conexion_bd, monkeypatch
     ):
         correr(None, "encolar", "bdns", "2026-01-30", "2026-01-30")
 
-        def explota(conn, cliente, *, desde, hasta):
+        def explota(conn, cliente, *, desde, hasta, **resto):
             raise paginas_redactadas.ContenidoAlterado("bytes que no se hashearon")
 
         monkeypatch.setattr(barrido, "barrer", explota)
@@ -538,9 +883,36 @@ class TestRegistroDeEventos:
                 correr(FuenteFalsa(), "procesar", "bdns")
 
         [trabajo] = eventos.de("cola.trabajo")
-        assert (trabajo["level"], trabajo["estado"]) == ("WARNING", "fallido")
+        assert (trabajo["level"], trabajo["estado"]) == ("WARNING", "pendiente")
         assert trabajo["ventana"] == "2026-01-30"
         assert trabajo["error"] == "ContenidoAlterado: bytes que no se hashearon"
+
+    def test_un_error_de_psycopg_no_lleva_su_mensaje_ni_al_evento_ni_a_la_fila(
+        self, correr, conexion_bd, monkeypatch
+    ):
+        """AGENTS.md y el diseño del registro §2: ningún evento lleva un mensaje
+        de psycopg, que puede citar una fila (`DETAIL: Failing row contains`) o
+        el DSN. El día falla con la clase y el SQLSTATE, el mismo texto en la
+        fila y en el evento."""
+        marca = "Failing row contains (ESTO-NO-DEBE-SALIR)"
+        correr(None, "encolar", "bdns", "2026-01-30", "2026-01-30")
+
+        def explota(conn, cliente, *, desde, hasta, **resto):
+            raise psycopg.errors.CheckViolation(marca)
+
+        monkeypatch.setattr(barrido, "barrer", explota)
+        with capturado() as eventos:
+            correr(FuenteFalsa(), "procesar", "bdns")
+
+        [trabajo] = eventos.de("cola.trabajo")
+        fila = _fila(conexion_bd, "bdns", "2026-01-30")
+        assert trabajo["error"] == "CheckViolation (sqlstate 23514)"
+        assert fila["ultimo_error"] == trabajo["error"]
+        assert "ESTO-NO-DEBE-SALIR" not in eventos.texto
+        assert "ESTO-NO-DEBE-SALIR" not in fila["ultimo_error"]
+
+    def test_un_error_de_psycopg_sin_sqlstate_lleva_solo_la_clase(self):
+        assert cola._texto_del_fallo(psycopg.OperationalError("host=db password=x")) == "OperationalError"
 
     def test_un_dia_del_boe_lleva_su_fuente(self, correr, conexion_bd):
         fuente = BoeFalso()
@@ -553,6 +925,17 @@ class TestRegistroDeEventos:
         [trabajo] = eventos.de("cola.trabajo")
         assert (trabajo["fuente"], trabajo["ventana"]) == ("boe", "2025-01-02")
         assert (trabajo["level"], trabajo["estado"]) == ("INFO", "hecho")
+
+
+class TestTopePorFuente:
+    def test_cabe_el_peor_dia_medido_con_cada_peticion_enviada_tres_veces(self):
+        """Diseño T1 §1.2 y §2.3, medido en 5433 el 2026-11-11: el día BDNS
+        más grande es 2025-11-03 con 220 páginas y la sonda, el del BOE
+        2025-12-19 con 168 documentos, su sumario incluido. Tres veces cada
+        uno (`reintentos=3`) tiene que caber."""
+        assert set(cola.TOPE_POR_FUENTE) == {"bdns", "boe"}
+        assert 3 * 221 < cola.TOPE_POR_FUENTE["bdns"]
+        assert 3 * 168 < cola.TOPE_POR_FUENTE["boe"]
 
 
 # ----------------------------------------------------------- estado (O1-C9)
