@@ -368,7 +368,11 @@ Deferred to T2: refusing to start unless the three tuples are empty, and copying
   raises. The twelve `_main` functions of §1.3 call it where they call `conectar()` and
   `aplicar(...)` today. Their read-only modes (`--completitud`, `cola estado`) keep
   `conectar()` and take no lock.
-- A hand command that meets the lock prints `CorridaEnCurso` and exits 3.
+- A hand command that meets the lock prints `CorridaEnCurso` and exits 3. The plan
+  (`2026-11-12-unidad-t1b.md`) puts that once in `comandos/registro.correr`, which every entry
+  point's `__main__` already goes through, and logs `comando.fin` at WARNING for 3, as for 143.
+- `tomar` raises `ValueError` on a connection with an open transaction, since its rollback would
+  discard the caller's work (added by the plan).
 
 The lock is per database, so a clone on the same cluster (the verify skill) and 5434 do not
 contend with 5433. The three transaction-level recompute locks stay: they protect a library
@@ -403,7 +407,9 @@ Texts that describe the default change with it: `AGENTS.md` (*Conventions*), `pr
 ### 2.10 Projection: say why a day stayed out, and which days changed [T1b, F7, R1, R6]
 
 - Both `proyectar` functions add `motivos_de_fallo` to their `resumen`: `ventana` to
-  `describir(exc)` for each day in `ventanas_con_fallo`. The count and the list stay.
+  `describir(exc)` for each day in `ventanas_con_fallo`, cut to `LARGO_DEL_ERROR` like the
+  `error` of the `proyeccion.ventana_fallida` event (the plan's choice: `proyeccion.rango`
+  carries the whole `resumen`). The count and the list stay.
 - `paginas_redactadas.ventanas_tocadas(conn, *, desde: datetime) -> list[str]` and
   `documentos_integros.ventanas_tocadas(conn, *, desde)`: the `ventanas` with an L0
   observation whose `fetched_at >= desde`. Since L0 writes only on change (§1.7), these are
@@ -617,7 +623,7 @@ gets its row in the table of `pruebas.md`, which `tests/guardas/test_pruebas_md.
 
 | test file | `db` | behaviour | mutation that turns it red |
 |---|---|---|---|
-| `tests/db/test_migraciones.py` | yes | `estado` on a database missing the last file's row names it in `pendientes`, and `migracion` has the same rows after the call | `db/migraciones.py`: make `estado` call `aplicar` |
+| `tests/db/test_migraciones.py` | yes | `estado` on a database missing the last file's row names it in `pendientes`, and `migracion` has the same rows after the call | `db/migraciones.py`: empty `pendientes`; and drop `estado`'s rollback, which leaves the connection in a transaction (the plan's change: once `aplicar` calls `estado`, making `estado` call `aplicar` recurses and proves nothing) |
 | same | yes | a row whose file is absent comes back in `sobrantes`; an edited file in `alteradas` | swap the two tuples in the return |
 | same | yes | `aplicar` still raises `MigracionAlterada` with today's two messages | covered by the tests that exist |
 | `tests/db/test_cerrojo.py` (new) | yes | a second connection gets `CorridaEnCurso` while the first is open, also after the first rolls back; it gets the lock once the first closes | `pg_try_advisory_lock` to `pg_try_advisory_xact_lock` |
