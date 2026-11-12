@@ -349,7 +349,10 @@ due since the last pull (overall design, §3).
   and `alteradas` (checksum differs), three tuples of versions in order. Read-only, and it
   rolls back the read it opened.
 - `aplicar` calls `estado` for its check before applying and raises `MigracionAlterada`
-  with the messages it has today. The comparison exists once.
+  with the messages it has today. The comparison exists once. The plan introduced two side
+  effects: `aplicar` no longer rolls back a transaction the caller had open when nothing is
+  pending, and with both kinds present it reports a missing file before an edited one. No
+  caller in `src/` meets the first: `escritura.abrir` always passes an idle connection.
 
 Deferred to T2: refusing to start unless the three tuples are empty, and copying
 `migraciones/` into the image or passing the directory (§1.3). Where
@@ -415,6 +418,8 @@ Texts that describe the default change with it: `AGENTS.md` (*Conventions*), `pr
   observation whose `fetched_at >= desde`. Since L0 writes only on change (§1.7), these are
   the days whose projection can differ. On 5433 the two reads took 8 ms and 15 ms for
   `desde = 2026-11-10` (13 and 8 days, 2026-11-11).
+  The BDNS one also filters on `fuente = 'bdns'` and on the concesiones endpoint, the one
+  `proyectar_ventana` reads. The BOE one keeps both endpoints, since a changed sumario counts.
 - `concesiones_versionadas.causas_abiertas(conn, *, desde: datetime)`: the open rows grouped
   by `(invariante, detalle)`, each with its count, the first `detectada_en` of the pair over
   all its rows, resolved ones included, and `nueva` when that first instant is `>= desde`.
@@ -629,7 +634,7 @@ gets its row in the table of `pruebas.md`, which `tests/guardas/test_pruebas_md.
 | `tests/db/test_cerrojo.py` (new) | yes | a second connection gets `CorridaEnCurso` while the first is open, also after the first rolls back; it gets the lock once the first closes | `pg_try_advisory_lock` to `pg_try_advisory_xact_lock` |
 | `tests/db/test_escritura.py` (new) | yes | `abrir` returns an idle connection that holds the lock, with migrations applied; when the lock is held it raises and leaves no connection open | swap `tomar` and `aplicar`, with a test that a locked-out caller applies nothing |
 | `tests/guardas/test_capas.py` | no | in `comandos/`, `aplicar` is not imported; `escritura.abrir` is its only caller outside `db/migraciones.py` | add `aplicar(conn, ...)` back to one `_main` |
-| `tests/db/test_conexion.py` | yes (the file is marked `db`) | `dsn()` with the variable unset or empty raises `DsnAusente` naming `BOE_AGENT_DSN` | restore a fallback literal |
+| `tests/db/test_conexion_dsn.py` | no | `dsn()` with the variable unset or empty raises `DsnAusente` naming `BOE_AGENT_DSN` | restore a fallback literal |
 | `tests/comandos/test_proyeccion.py` | yes | a `CuarentenaExcesiva` day appears in `motivos_de_fallo` with that class name; a one-day call above the range quota's rate does not raise | drop the assignment to `motivos_de_fallo` |
 | `tests/comandos/test_proyeccion_boe.py` | yes | the same for `VentanaSinDocumentos`; a one-day call wholly in quarantine raises `DiaEnteroEnCuarentena` with `rango_intentado_entero` true and its rows committed | the same |
 | `tests/db/test_paginas_redactadas.py`, `test_documentos_integros.py` | yes | `ventanas_tocadas` returns a day re-paged with a changed page and omits a day re-fetched identical | `fetched_at >= %s` to `fetched_at <= %s` |
@@ -647,7 +652,8 @@ held on a connection it does not close. Only `test_escritura.py` drives the real
 
 `comandos/entidades.py` and `comandos/taxonomias.py` have no mirror file (`pruebas.md`);
 their `_main` change runs the package rung. T1b touches no file that skips the ladder. Each
-half ends on the full suite, `uv run pytest -n auto`.
+half ends on the full suite, `uv run pytest -n auto`. The `DsnAusente` tests moved to an
+unmarked file so the smoke layer runs them (final review of T1b).
 
 ## 7. What changes in a figure the demo shows
 

@@ -128,7 +128,9 @@ and produces the same table.
 The consequence that matters: **`organo` cannot carry `nombre` or
 `nuts` as scalar columns without arbitrating between real published values.** S5's answer
 to a field that disagrees within one payer is `ConvocanteIncoherente`: refuse, write
-nothing. Apply that here and 3 of 26 payers abort the whole projection on data that is
+nothing. *(2026-11-12, unit T1b: `ConvocanteIncoherente` no longer exists; the payer is written with
+no code and listed in `incoherentes`, design `2026-11-11-unidad-t1-endurecimiento-design.md` §2.11.)*
+Apply that here and 3 of 26 payers abort the whole projection on data that is
 correct. So the columns move to the child table and `organo` keeps only what the corpus
 shows to be single-valued per NIF. §3.2.
 
