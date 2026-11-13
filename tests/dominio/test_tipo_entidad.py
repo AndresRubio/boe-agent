@@ -23,6 +23,7 @@ from boe_agent.dominio.tipo_entidad import (
     TIPOS,
     cargar_excepciones,
     cargar_prefijos,
+    organismos_fuera,
     tipo_de,
 )
 
@@ -326,8 +327,15 @@ def _filas_fuera() -> list[dict[str, str]]:
 
 class TestLosQueQuedanFuera:
     def test_el_fichero_trae_exactamente_los_publicados(self):
-        nifs = [fila["nif"] for fila in _filas_fuera()]
-        assert sorted(nifs) == sorted(FUERA_PUBLICADOS)
+        assert organismos_fuera() == frozenset(FUERA_PUBLICADOS)
+
+    def test_organismos_fuera_lee_la_ruta_que_se_le_da(self, tmp_path):
+        ruta = tmp_path / "fuera.csv"
+        ruta.write_text(
+            "nif,nombre_observado,nota\nQ1111111A,UNO,porque\nQ2222222B,DOS,porque\n",
+            encoding="utf-8",
+        )
+        assert organismos_fuera(ruta) == frozenset({"Q1111111A", "Q2222222B"})
 
     def test_cada_fila_es_un_q_con_su_motivo(self):
         for fila in _filas_fuera():

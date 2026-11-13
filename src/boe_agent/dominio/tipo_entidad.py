@@ -32,6 +32,7 @@ TIPOS = frozenset({"empresa", "sin_animo_lucro", "administracion", "otros", SIN_
 _PAQUETE_DATOS = "boe_agent.datos"
 _NOMBRE_CSV_PREFIJOS = "tipo_entidad_prefijos.csv"
 _NOMBRE_CSV_EXCEPCIONES = "tipo_entidad_excepciones.csv"
+_NOMBRE_CSV_FUERA = "tipo_entidad_fuera.csv"
 
 
 def _leer_csv_empaquetado(nombre: str, ruta: Path | None) -> str:
@@ -147,6 +148,19 @@ def cargar_excepciones(*, ruta: Path | None = None) -> dict[str, str]:
             )
         mapa[nif] = tipo
     return mapa
+
+
+def organismos_fuera(ruta: Path | None = None) -> frozenset[str]:
+    """Los `nif` de los organismos que quedan fuera de la lista curada a
+    propósito, leídos del CSV publicado (o de `ruta`, para los tests).
+
+    Son los `Q` cuyo nombre no dice qué clase de entidad son: la tubería
+    programada los deja fuera de su informe. No sale a la red.
+
+    Por qué: sólo un test leía este fichero; quien deba apartar estos
+    organismos necesita un lector, no otra copia del parseo."""
+    texto = _leer_csv_empaquetado(_NOMBRE_CSV_FUERA, ruta)
+    return frozenset(fila["nif"].strip() for fila in csv.DictReader(texto.splitlines()))
 
 
 def tipo_de(nif: str | None) -> str:
