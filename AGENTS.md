@@ -134,7 +134,7 @@ in is the first thing that says what it may import:
   (comment ~line 50), and `comandos/cola.py` and `comandos/ficha.py` import
   `comandos/cobertura`.
 
-**Twenty-two entry points**, checkable: `grep -rn 'if __name__ == "__main__"' src/` must
+**Twenty-three entry points**, checkable: `grep -rn 'if __name__ == "__main__"' src/` must
 return one hit per module under `comandos/` and none anywhere else
 (`tests/apoyo/test_puntos_de_entrada.py` holds the count to this line). The list with
 each one's role, the full reasoning and the migration contract:
